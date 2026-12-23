@@ -148,6 +148,16 @@ impl From<DesignChange> for DesignWrites {
     }
 }
 
+/// The ties table's new text, written alone.
+impl From<TiesTable> for DesignWrites {
+    fn from(ties: TiesTable) -> DesignWrites {
+        DesignWrites {
+            design: DesignChange::default(),
+            ties: Some(ties),
+        }
+    }
+}
+
 impl Folder {
     /// The design folder of the project `project`, when it holds a design; none of it is read.
     ///

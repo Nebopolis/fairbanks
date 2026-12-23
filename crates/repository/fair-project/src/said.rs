@@ -6,7 +6,7 @@ use fair_form::Json;
 use fair_lang::{Compared, Edit, EditSummary};
 use serde::Serialize;
 
-use crate::{NoBase, ProjectAnswer, ProjectError, ProjectReach};
+use crate::{NoBase, ProjectAnswer, ProjectError, ProjectReach, TieRefused, TiesChanged};
 
 #[derive(Serialize, fair_base::Is)]
 #[serde(rename_all = "snake_case")]
@@ -45,6 +45,9 @@ pub(crate) enum ToolAnswer {
     /// What each budgeted command reads, as a table or a list of objects.
     #[is(built = "pub(crate)")]
     Costs(fair_lang::Costs),
+    /// What a `tie` or an `untie` did.
+    #[is(built = "pub(crate)")]
+    Tied(TiesChanged),
 }
 
 /// What one call of the design tool says: an answer, or why it refused. It is written as itself, the one form `design ... --json` prints. Other crates build it and do not read which it is.
@@ -58,6 +61,12 @@ pub(crate) enum ToolRefusal {
     /// The folder takes no edit, and an edit was asked with no preview.
     #[is(built = "pub(crate)")]
     NoEdits,
+    /// The folder takes no edit, and a row was to be written or removed.
+    #[is(built = "pub(crate)")]
+    NoTies,
+    /// A `tie` or an `untie` changed nothing.
+    #[is(built = "pub(crate)")]
+    Untied(TieRefused),
     /// A reach of no edit names no design before it, and the checkout has no fork base design.
     #[is(built = "pub(crate)")]
     NoBase(NoBase),
@@ -172,7 +181,8 @@ impl ToolSaid {
             ToolAnswer::Reached(_)
             | ToolAnswer::Compared(_)
             | ToolAnswer::Reference(_)
-            | ToolAnswer::Costs(_) => true,
+            | ToolAnswer::Costs(_)
+            | ToolAnswer::Tied(_) => true,
         }
     }
 
@@ -236,6 +246,7 @@ impl fmt::Display for AnswerSide<'_> {
             }
             ToolAnswer::Reference(text) => writeln!(f, "{}", text.to_string().trim_end()),
             ToolAnswer::Costs(costs) => write!(f, "{costs}"),
+            ToolAnswer::Tied(changed) => write!(f, "{changed}"),
         }
     }
 }
@@ -269,7 +280,8 @@ impl fmt::Display for RefusalSide<'_> {
             | ToolAnswer::Reached(_)
             | ToolAnswer::Compared(_)
             | ToolAnswer::Reference(_)
-            | ToolAnswer::Costs(_) => Ok(()),
+            | ToolAnswer::Costs(_)
+            | ToolAnswer::Tied(_) => Ok(()),
         }
     }
 }
@@ -286,6 +298,8 @@ fair_base::typed_text!(ToolSaid);
 // Why the design tool did not answer, each error it wraps passed on.
 fair_base::error!(ToolRefused(ToolRefusal): fair_lang::FindingCites {
     ToolRefusal::NoEdits => ["this folder takes no edit, so an edit runs only with preview"],
+    ToolRefusal::NoTies => ["this folder takes no edit, so no row is written or removed"],
+    ToolRefusal::Untied(why) => [text(why)],
     ToolRefusal::NoBase(why) => [
         "no design to reach from (",
         then(why),

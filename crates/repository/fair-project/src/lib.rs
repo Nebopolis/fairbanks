@@ -107,6 +107,8 @@ mod tests;
 mod ties;
 /// The design tool's words read into a typed request, and how the command line reads a compare's candidates.
 mod tool;
+/// The design tool's writes of the ties table.
+mod tying;
 /// A checkout of the repository: its files as they stand, and a check checkout written from a tree.
 mod worktree;
 /// The writes of a job's checkout, each under its claim.
@@ -134,6 +136,7 @@ pub use stated::{
 };
 pub use tool::Outlines;
 pub(crate) use tool::{EditCall, NamedCodeFile, NamedScope, SettleRow};
+pub(crate) use tying::{TieArgs, TieRefused, TiesChanged};
 
 use fair_lang::{DoubtedTarget, EditRequest, LayerName, NodeName, Std, TopicWord};
 pub use fair_lift::{LiftKinds, LiftReach, LiftScope, ModulePath};
@@ -1039,6 +1042,22 @@ pub(crate) enum ToolOp {
         /// One item of the file.
         item: Option<Cell>,
     },
+    /// Ties a node to a code file or item in meta/ties.tsv, or with --from the rows of a file, all or none.
+    Tie {
+        /// The row, or the rows' file.
+        #[command(flatten)]
+        #[serde(flatten)]
+        words: TieArgs,
+    },
+    /// Removes a node's code rows to a file, or only those of one item.
+    Untie {
+        /// The node.
+        node: NodeName,
+        /// The code file, as `code_ties` reads it.
+        file: NamedCodeFile,
+        /// One item of the file.
+        item: Option<Cell>,
+    },
     /// A folder's pub.fair entries, each with its node.
     Interface {
         /// The folder, or a dot for design/ itself.
@@ -1336,6 +1355,17 @@ impl NamedPlace {
 pub(crate) enum Asked {
     /// A read of the design and what ties it.
     Read(ProjectQuery),
+    /// Rows to add to the ties table.
+    Tie(TieArgs),
+    /// Code rows to remove from the ties table.
+    Untie {
+        /// The node.
+        node: NodeKey,
+        /// The file.
+        file: fair_ties::FileAt,
+        /// One item of it.
+        item: Option<Cell>,
+    },
     /// An edit of the design.
     Edit {
         /// The edit.
