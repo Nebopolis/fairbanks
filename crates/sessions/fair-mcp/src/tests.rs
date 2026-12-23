@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 use fair_agent::{FakeSession, HookAnswer, PluginHook, SessionId, SessionName};
 use fair_base::{Fails, Failure, JobHash, SaidFailure};
@@ -46,12 +47,20 @@ impl Fails for SaidWords {
 /// How the test's runtime arms a person's feed.
 const ARMS: SaidWords = SaidWords("The test runtime arms it.");
 
-/// A directory in the temporary folder, short enough for a socket path, removed on drop.
-struct TempDir(Scratch);
+/// A directory in the temporary folder, canonicalized to match resolved checkout paths on macOS, removed on drop.
+struct TempDir {
+    _scratch: Scratch,
+    path: PathBuf,
+}
 
 impl TempDir {
     fn new() -> TempDir {
-        TempDir(Scratch::new().unwrap())
+        let scratch = Scratch::new().unwrap();
+        let path = Disk::real(scratch.path());
+        TempDir {
+            _scratch: scratch,
+            path,
+        }
     }
 
     /// A new empty repository, which git and the claims see as a job's checkout.
@@ -67,7 +76,7 @@ impl TempDir {
     }
 
     fn path(&self) -> &Path {
-        self.0.path()
+        &self.path
     }
 }
 
@@ -86,7 +95,7 @@ impl Side {
     /// The scripted host of the checkout `root`.
     fn host(&self, root: &Path) -> Arc<FakeService> {
         let mut hosts = self.hosts.lock().unwrap();
-        Arc::clone(hosts.entry(root.to_path_buf()).or_default())
+        Arc::clone(hosts.entry(Disk::real(root)).or_default())
     }
 
     fn starts(&self) -> Vec<(Option<HostMode>, bool)> {
@@ -299,13 +308,28 @@ impl Output {
             .count()
     }
 
-    /// Waits until it holds a reply to each of `requests`.
-    fn wait_for(&self, requests: usize) {
+    /// Waits until `pred` holds on the written output, failing loudly if it does not arrive within 15 seconds.
+    fn wait_until(&self, what: &str, pred: impl Fn(&[u8]) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(15);
         let (text, written) = &*self.0;
         let mut text = text.lock().unwrap();
-        while Self::answered(&text) < requests {
-            text = written.wait(text).unwrap();
+        while !pred(&text) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            assert!(
+                !left.is_zero(),
+                "timed out waiting for {what}; messages so far: {:?}",
+                messages_of(&text)
+            );
+            let (guard, _) = written.wait_timeout(text, left).unwrap();
+            text = guard;
         }
+    }
+
+    /// Waits until it holds a reply to each of `requests`.
+    fn wait_for(&self, requests: usize) {
+        self.wait_until(&format!("{requests} replies"), |text| {
+            Self::answered(text) >= requests
+        });
     }
 
     fn messages(&self) -> Vec<Message> {
@@ -711,15 +735,12 @@ fn a_held_tool_call_with_a_progress_token_emits_progress_notifications() {
                 }
                 _ => {
                     // Wait until at least one progress notification is written before releasing.
-                    let (text, written) = &*self.output.0;
-                    let mut text = text.lock().unwrap();
-                    while !messages_of(&text).iter().any(|m| {
-                        m.as_ref().and_then(|m| m.method.as_deref())
-                            == Some("notifications/progress")
-                    }) {
-                        text = written.wait(text).unwrap();
-                    }
-                    drop(text);
+                    self.output.wait_until("progress notification", |text| {
+                        messages_of(text).iter().any(|m| {
+                            m.as_ref().and_then(|m| m.method.as_deref())
+                                == Some("notifications/progress")
+                        })
+                    });
                     let _ = self.release.send(());
                     return Ok(0);
                 }
@@ -1857,14 +1878,12 @@ impl Read for UnitProgressReview {
                 "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"review\",\"arguments\":{\"of\":{\"rev\":\"HEAD\"}},\"_meta\":{\"progressToken\":\"tok-u\"}}}\n".to_owned()
             }
             _ => {
-                let (text, written) = &*self.output.0;
-                let mut text = text.lock().unwrap();
-                while !messages_of(&text).iter().any(|m| {
-                    m.as_ref().and_then(|m| m.method.as_deref()) == Some("notifications/progress")
-                }) {
-                    text = written.wait(text).unwrap();
-                }
-                drop(text);
+                self.output.wait_until("progress notification", |text| {
+                    messages_of(text).iter().any(|m| {
+                        m.as_ref().and_then(|m| m.method.as_deref())
+                            == Some("notifications/progress")
+                    })
+                });
                 let _ = self.release.send(());
                 return Ok(0);
             }
