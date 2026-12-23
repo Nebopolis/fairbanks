@@ -346,9 +346,10 @@ impl Serving {
 impl HostSocket {
     /// Where the host socket of the checkout `root` is bound: in its runtime folder when that path fits a socket address, else a short path named by a hash of it.
     fn at(root: &Path) -> SocketAt {
+        let root = Disk::real(root);
         SocketAt::of(
-            &RuntimeDir::of(root).path().join(SOCKET),
-            root,
+            &RuntimeDir::of(&root).path().join(SOCKET),
+            &root,
             &SHORT_PREFIX,
         )
     }
@@ -830,5 +831,29 @@ mod served {
         )
         .unwrap();
         assert!(end.by().verdict().passed(), "{end}");
+    }
+
+    #[test]
+    fn connect_via_symlinked_deep_checkout_reaches_short_socket() {
+        let scratch = fair_os::Scratch::new().unwrap();
+        let real_root = scratch.path().join("r".repeat(60)).join("c".repeat(60));
+        Disk::make_dir(&real_root).unwrap();
+        let link_root = scratch.path().join("l".repeat(60)).join("s".repeat(60));
+        Disk::make_dir(link_root.parent().unwrap()).unwrap();
+        Disk::link(&link_root, &real_root).unwrap();
+
+        let fake = Arc::new(FakeService::default());
+        let _socket = HostLock::bind(claim(&real_root))
+            .unwrap()
+            .unwrap()
+            .serve(fake);
+        let caller = Caller::worker(&FakeService::WORKER.parse::<SessionId>().unwrap());
+        let client = HostClient::connect(&link_root, caller)
+            .unwrap()
+            .expect("client connected through symlinked deep root");
+        assert_eq!(
+            calls::Holds {}.on(&Connection::Socket(client)).answered(),
+            Some(true)
+        );
     }
 }

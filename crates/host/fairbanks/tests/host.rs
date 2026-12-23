@@ -5904,7 +5904,7 @@ fn a_second_tooled_job_starts_from_the_merged_design(repo: &Repo, backend: &Fake
 /// A tooled root whose checks read the worker's files and write into a
 /// local directory and into the outputs' directory, which the repository
 /// does not ignore.
-const TOOLED_CHECKED_ROOT: &str = "# fair\ndeliver.page notes_guide { path = \"../docs/notes.md\", reach = internals, covers = { notes } }\ndeliver.check build { program = \"cp\", args = [\"-r\", \"docs\", \"layers\"] }\ndeliver.check log { program = \"install\", args = [\"-D\", \"design/root.fair\", \"docs/check.log\"] }\n";
+const TOOLED_CHECKED_ROOT: &str = "# fair\ndeliver.page notes_guide { path = \"../docs/notes.md\", reach = internals, covers = { notes } }\ndeliver.check build { program = \"cp\", args = [\"-r\", \"docs\", \"layers\"] }\ndeliver.check log { program = \"sh\", args = [\"-c\", \"mkdir -p docs && cp design/root.fair docs/check.log\"] }\n";
 
 #[test]
 fn a_tooled_job_in_a_worktree_keeps_check_output_and_its_squash_out_and_leaves_the_main_checkouts_own_copy()
