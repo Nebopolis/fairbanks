@@ -1,0 +1,607 @@
+# fair
+use std.cost
+use std.sets
+use std.store
+use std.strings
+use language.base { Cell, ConflictMarker, InDeliverable, NodeKey, NonNeg, RepoPath, ShortHash }
+use language.base { is_conflict_marker_line, is_plain_steps }
+
+section ties_table_and_merge
+
+type Pos = int where self ≥ 1
+
+store.file ties_file {
+  path = "meta/ties.tsv",
+  holds = TiesTable,
+  format = rows,
+  tolerant = true,
+  version = 2
+}
+
+enum RoleKind = code { role: CodeRole } | page | verifies | `none`
+
+const role_carries: TieRole = TieRole { inner = RoleKind.code { role = CodeRole.carries } }
+const role_places: TieRole = TieRole { inner = RoleKind.code { role = CodeRole.places } }
+const role_tests: TieRole = TieRole { inner = RoleKind.code { role = CodeRole.tests } }
+const role_page: TieRole = TieRole { inner = RoleKind.page }
+const role_verifies: TieRole = TieRole { inner = RoleKind.verifies }
+const role_none: TieRole = TieRole { inner = RoleKind.none }
+
+enum LinkShape =
+  | code { role: CodeRole, at: CodeAt }
+  | page { page: NodeKey, heading: Cell }
+  | verifies { at: CodeAt }
+  | no_code { deliverable: NodeKey? }
+
+enum TieHolder = node { key: NodeKey, link: Link } | nothing { file: FileAt, item: Cell }
+enum KeyTarget =
+  | `none`
+  | code { deliverable: NodeKey, path: RepoPath }
+  | page { page: NodeKey }
+  | deliverable { deliverable: NodeKey }
+enum LinkFaultKind = target | shape
+record TieKey { node: NodeKey?, role: TieRole, target: KeyTarget, item: Cell? }
+record Row { tie: Tie, stamp: Stamp?, line: Pos? = none }
+enum RowFault =
+  | cells
+  | stamp
+  | role
+  | node
+  | target
+  | link { fault: LinkFault }
+  | recorder
+  | repeated
+record UnreadRow { line: Pos, text: text, why: RowFault, after: TieKey? } where (
+  trim(text) ≠ "" ∧ ¬ strings.contains(text, "\n")
+)
+enum Unread = marked { lines: list[Pos] } | not_text | version { found: text? }
+
+fn split_before(raw: text, sep: text) → text = (
+  match split_once(raw, sep) | (@head, _) → head | none → raw
+)
+
+fn drop_colon_and_space(chars: list[text]) → list[text]
+  | [] → []
+  | [@c, ...@rest] when c = ":" ∨ trim(c) = "" → drop_colon_and_space(rest)
+  | @cs → cs
+
+fn after_reason_tag(raw: text) → text = (
+  match trim(raw)
+  | @s → (
+    match (split_once(s, ":"), split_once(s, " "))
+    | ((@h1, @t1), (@h2, @t2)) → strings.join(
+      drop_colon_and_space(strings.chars(match length(h1) ≤ length(h2) | true → t1 | false → t2)),
+      ""
+    )
+    | ((_, @t1), none) → strings.join(drop_colon_and_space(strings.chars(t1)), "")
+    | (none, (_, @t2)) → strings.join(drop_colon_and_space(strings.chars(t2)), "")
+    | (none, none) → ""
+  )
+)
+
+fn parse_statement_names(raw: text) → Result[list[text], UnreadNames] = (
+  match after_reason_tag(raw)
+  | @rest when starts_with(rest, "[") → (
+    match split_once(rest, "[")
+    | (_, @open) → (
+      match split_once(open, "]")
+      | none → Result.err { error = UnreadNames {} }
+      | (@inner, _) → (
+        match strings.words(inner)
+        | [] → Result.err { error = UnreadNames {} }
+        | @ids → Result.ok { value = ids }
+      )
+    )
+    | none → Result.ok { value = [] }
+  )
+  | _ → Result.ok { value = [] }
+)
+
+fn deliverable_holds(
+  deliverable: CodeDeliverable,
+  path: RepoPath,
+  relative: InDeliverable
+) → bool = (
+  match deliverable.dir.steps
+  | none → relative.path = path
+  | @prefix → path.steps = prefix ++ "/" ++ relative.path.steps
+)
+
+fn link_shape_role(shape: LinkShape) → TieRole
+  | LinkShape.code { @role, etc } → TieRole.code(role)
+  | LinkShape.page { etc } → role_page
+  | LinkShape.verifies { etc } → role_verifies
+  | LinkShape.no_code { etc } → role_none
+
+fn follows_code(role: TieRole) → bool = role.inner is code
+
+fn role_rank(role: TieRole) → NonNeg = (
+  match role.inner
+  | RoleKind.code { role = CodeRole.carries } → 0
+  | RoleKind.code { role = CodeRole.places } → 1
+  | RoleKind.code { role = CodeRole.tests } → 2
+  | RoleKind.page → 3
+  | RoleKind.verifies → 4
+  | RoleKind.none → 5
+)
+
+fn make_node_tie(node: NodeKey, shape: LinkShape, recorder: Recorder, reason: Cell?) → Tie = Tie {
+  holder = TieHolder.node { key = node, link = Link { inner = shape } },
+  recorder = recorder,
+  row_reason = reason
+}
+
+fn tie_deliverable(tie: Tie) → NodeKey? = (
+  match tie.holder
+  | TieHolder.nothing { @file, etc } → file.deliverable
+  | TieHolder.node { @link, etc } → (
+    match link.inner
+    | LinkShape.page { @page, etc } → page
+    | LinkShape.no_code { @deliverable } → deliverable
+    | LinkShape.code { @at, etc } → at.file.deliverable
+    | LinkShape.verifies { @at } → at.file.deliverable
+  )
+)
+
+fn tie_of_parts(
+  node: NodeKey?,
+  role: TieRole,
+  target: (NodeKey, Place?)?,
+  item: Cell?,
+  recorder: Recorder,
+  reason: Cell?
+) → Result[Tie, LinkFault] = (
+  match (node, role.inner, target, item)
+  | (none, RoleKind.none, (@deliv, Place.file { @path }), @item_cell) when (
+    item_cell ≠ none
+  ) → Result.ok {
+    value = Tie {
+      holder = TieHolder.nothing { file = FileAt { deliverable = deliv, path }, item = item_cell },
+      recorder,
+      row_reason = reason
+    }
+  }
+  | (none, RoleKind.none, _, @item_cell) when item_cell ≠ none → Result.err {
+    error = LinkFault { kind = LinkFaultKind.target }
+  }
+  | (none, _, _, _) → Result.err { error = LinkFault { kind = LinkFaultKind.shape } }
+  | (@key, RoleKind.none, none, none) when key ≠ none → Result.ok {
+    value = make_node_tie(key, LinkShape.no_code { deliverable = none }, recorder, reason)
+  }
+  | (@key, RoleKind.none, (@deliv, none), none) when key ≠ none → Result.ok {
+    value = make_node_tie(key, LinkShape.no_code { deliverable = deliv }, recorder, reason)
+  }
+  | (_, RoleKind.none, _, _) → Result.err { error = LinkFault { kind = LinkFaultKind.shape } }
+  | (@key, RoleKind.page, (@page_key, Place.heading { @text }), none) when key ≠ none → Result.ok {
+    value = make_node_tie(key, LinkShape.page { page = page_key, heading = text }, recorder, reason)
+  }
+  | (_, RoleKind.page, _, _) → Result.err { error = LinkFault { kind = LinkFaultKind.shape } }
+  | (@key, RoleKind.code { role = @code_role }, (@deliv, Place.file { @path }), @it) when (
+    key ≠ none
+  ) → Result.ok {
+    value = make_node_tie(
+      key,
+      LinkShape.code {
+        role = code_role,
+        at = CodeAt { file = FileAt { deliverable = deliv, path }, item = it }
+      },
+      recorder,
+      reason
+    )
+  }
+  | (@key, RoleKind.verifies, (@deliv, Place.file { @path }), @it) when key ≠ none → Result.ok {
+    value = make_node_tie(
+      key,
+      LinkShape.verifies { at = CodeAt { file = FileAt { deliverable = deliv, path }, item = it } },
+      recorder,
+      reason
+    )
+  }
+  | (_, _, none, _) → Result.err { error = LinkFault { kind = LinkFaultKind.shape } }
+  | (_, _, _, _) → Result.err { error = LinkFault { kind = LinkFaultKind.target } }
+)
+
+fn key_target_of(holder: TieHolder) → KeyTarget
+  | TieHolder.nothing { @file, etc } → KeyTarget.code {
+    deliverable = file.deliverable,
+    path = file.path.path
+  }
+  | TieHolder.node { @link, etc } → (
+    match link.inner
+    | LinkShape.code { @at, etc } → KeyTarget.code {
+      deliverable = at.file.deliverable,
+      path = at.file.path.path
+    }
+    | LinkShape.verifies { @at } → KeyTarget.code {
+      deliverable = at.file.deliverable,
+      path = at.file.path.path
+    }
+    | LinkShape.page { @page, etc } → KeyTarget.page { page }
+    | LinkShape.no_code { deliverable = @d } when d ≠ none → KeyTarget.deliverable {
+      deliverable = d
+    }
+    | LinkShape.no_code { etc } → KeyTarget.none
+  )
+
+fn key_item_of(holder: TieHolder) → Cell? = (
+  match holder
+  | TieHolder.nothing { @item, etc } → item
+  | TieHolder.node { @link, etc } → (
+    match link.inner
+    | LinkShape.code { @at, etc } → at.item
+    | LinkShape.verifies { @at } → at.item
+    | LinkShape.page { @heading, etc } → heading
+    | LinkShape.no_code { etc } → none
+  )
+)
+
+fn key_of(tie: Tie) → TieKey = TieKey {
+  node = tie.node(),
+  role = tie.role(),
+  target = key_target_of(tie.holder),
+  item = key_item_of(tie.holder)
+}
+
+fn text_lt(left: text, right: text) → bool ∈ bool where (
+  (left = right ⇒ ¬ self)
+  ∧ (self ⇒ ¬ text_lt(right, left))
+  ∧ (left ≠ right ⇒ self ∨ text_lt(right, left))
+  ∧ (∀ mid ∈ text · self ∧ text_lt(right, mid) ⇒ text_lt(left, mid))
+)
+
+fn target_lt(left: KeyTarget, right: KeyTarget) → bool
+  | KeyTarget.none, KeyTarget.none → false
+  | KeyTarget.none, _ → true
+  | KeyTarget.code { etc }, KeyTarget.page { etc } → true
+  | KeyTarget.code { deliverable = @d1, path = @p1 }, KeyTarget.code {
+    deliverable = @d2,
+    path = @p2
+  } → text_lt(d1, d2) ∨ (d1 = d2 ∧ text_lt(p1.steps, p2.steps))
+  | KeyTarget.page { page = @pg1 }, KeyTarget.page { page = @pg2 } → text_lt(pg1, pg2)
+  | KeyTarget.deliverable { deliverable = @d1 }, KeyTarget.deliverable {
+    deliverable = @d2
+  } → text_lt(d1, d2)
+  | _, _ → false
+
+fn key_lt(left: TieKey, right: TieKey) → bool = (
+  match left.node = right.node
+  | false → left.node = none ∨ (right.node ≠ none ∧ text_lt(left.node, right.node))
+  | true → (
+    role_rank(left.role) < role_rank(right.role)
+    ∨ (
+      left.role = right.role
+      ∧ (
+        target_lt(left.target, right.target)
+        ∨ (
+          left.target = right.target
+          ∧ (
+            (left.item = none ∧ right.item ≠ none)
+            ∨ (left.item ≠ none ∧ right.item ≠ none ∧ text_lt(left.item.text, right.item.text))
+          )
+        )
+      )
+    )
+  )
+)
+
+fn rows_have_unique_keys(rows: set[Row]) → bool = (
+  ∀ left, right ∈ rows · key_of(left.tie) = key_of(right.tie) ⇒ left = right
+)
+
+type UniqueRows = set[Row] where rows_have_unique_keys(self)
+
+fn same_row(left: Row, right: Row) → bool = left.tie = right.tie ∧ left.stamp = right.stamp
+
+fn same_rows(left: set[Row], right: set[Row]) → bool = (
+  (∀ a ∈ left · ∃ b ∈ right · same_row(a, b)) ∧ (∀ b ∈ right · ∃ a ∈ left · same_row(a, b))
+)
+
+fn is_stamped_role(tie: Tie) → bool = (
+  tie.node() ≠ none ∧ (tie.role() = role_carries ∨ tie.role() = role_tests)
+)
+
+fn effective_stamp(tie: Tie, stamp: Stamp?) → Stamp? = (
+  match is_stamped_role(tie) | true → stamp | false → none
+)
+
+fn holds_alike(left: Tie, right: Tie) → bool = left.holder = right.holder
+
+fn tie_moved(tie: Tie, file: FileAt, item: Cell?) → Tie? = (
+  match tie.holder
+  | TieHolder.nothing { etc } → (
+    match item
+    | @cell when cell ≠ none → Tie {
+      holder = TieHolder.nothing { file, item = cell },
+      recorder = tie.recorder,
+      row_reason = tie.row_reason
+    }
+    | _ → none
+  )
+  | TieHolder.node { @key, @link } → (
+    match link.inner
+    | LinkShape.code { @role, etc } → make_node_tie(
+      key,
+      LinkShape.code { role, at = CodeAt { file, item } },
+      tie.recorder,
+      tie.row_reason
+    )
+    | _ → none
+  )
+)
+
+fn table_of_node(rows: set[Row], node: NodeKey) → set[(Tie, Link)] = sets.union_all(
+  each row ∈ rows
+  · match row.tie.node_link() | (@key, @link) when key = node → { (row.tie, link) } | _ → {}
+)
+
+fn table_pages_of(rows: set[Row], page: NodeKey) → set[(NodeKey, Cell)] = sets.union_all(
+  each row ∈ rows
+  · (
+    match row.tie.holder
+    | TieHolder.node { @key, @link } → (
+      match link.inner
+      | LinkShape.page { page = @pg, @heading } when pg = page → { (key, heading) }
+      | _ → {}
+    )
+    | _ → {}
+  )
+)
+
+fn row_code_target_in(tie: Tie, node: NodeKey, role: CodeRole) → CodeAt? = (
+  match tie.holder
+  | TieHolder.node { @key, @link } when key = node → (
+    match link.inner | LinkShape.code { role = @r, @at } when r = role → at | _ → none
+  )
+  | _ → none
+)
+
+fn table_test_tie_counts(rows: set[Row]) → TestTieCounts = (
+  match (
+    length(
+      each row ∈ rows
+      where row.tie.role().tests() ∧ row.tie.test_reason() = TestReason.corner_case
+      · row
+    ),
+    length(
+      each row ∈ rows
+      where row.tie.role().tests() ∧ row.tie.test_reason() = TestReason.decision
+      · row
+    ),
+    length(
+      each row ∈ rows
+      where row.tie.role().tests() ∧ row.tie.test_reason() = TestReason.relied_on
+      · row
+    ),
+    length(each row ∈ rows where row.tie.role().tests() ∧ row.tie.test_reason() = none · row)
+  )
+  | (@cc, @dec, @rel, @unr) → TestTieCounts {
+    total = cc + dec + rel + unr,
+    corner_case = cc,
+    decision = dec,
+    relied_on = rel,
+    unreasoned = unr
+  }
+)
+
+fn role_word(role: TieRole) → text = (
+  match role.inner
+  | RoleKind.code { role = CodeRole.carries } → "carries"
+  | RoleKind.code { role = CodeRole.places } → "places"
+  | RoleKind.code { role = CodeRole.tests } → "tests"
+  | RoleKind.page → "page"
+  | RoleKind.verifies → "verifies"
+  | RoleKind.none → "none"
+)
+
+fn key_word(key: TieKey) → text = (
+  (match key.node | none → "." | @node → node)
+  ++ "\t"
+  ++ (
+    match key.target
+    | KeyTarget.none → "\t"
+    | KeyTarget.code { @deliverable, @path } → (
+      deliverable ++ ":" ++ path.steps ++ "\t" ++ (match key.item | none → "" | @item → item.text)
+    )
+    | KeyTarget.page { @page } → (
+      page ++ ":" ++ (match key.item | none → "" | @heading → heading.text) ++ "\t"
+    )
+    | KeyTarget.deliverable { @deliverable } → deliverable ++ "\t"
+  )
+  ++ "\t"
+  ++ role_word(key.role)
+)
+
+fn row_tail_text(row: Row) → text = (
+  match row.stamp
+  | none → (match row.tie.row_reason | none → "" | @reason → "\t\t" ++ reason.text)
+  | @saved → (
+    "\t"
+    ++ saved.node.hex
+    ++ "."
+    ++ saved.item.hex
+    ++ (match row.tie.row_reason | none → "" | @reason → "\t" ++ reason.text)
+  )
+)
+
+fn row_line_text(row: Row) → text = (
+  key_word(key_of(row.tie))
+  ++ "\t"
+  ++ (match row.tie.recorder | Recorder.host → "host" | Recorder.worker → "worker")
+  ++ row_tail_text(row)
+)
+
+fn row_keys(rows: set[Row]) → set[TieKey] = each row ∈ rows · key_of(row.tie)
+
+fn edit_between(prior: TiesTable, after: TiesTable) → TiesEdit = TiesEdit {
+  added_rows = (
+    each row ∈ after.entries
+    where ¬ (∃ old ∈ prior.entries · key_of(old.tie) = key_of(row.tie) ∧ old.tie = row.tie)
+    · row
+  ),
+  removed_rows = (
+    each old ∈ prior.entries
+    where ¬ (∃ cur ∈ after.entries · key_of(cur.tie) = key_of(old.tie))
+    · old
+  ),
+  stamped_rows = (
+    each row ∈ after.entries
+    where (
+      ∃ old ∈ prior.entries
+      · key_of(old.tie) = key_of(row.tie) ∧ old.tie = row.tie ∧ old.stamp ≠ row.stamp
+    )
+    · row
+  )
+}
+  via cost.uses { n = length(prior.entries) + length(after.entries) }
+
+fn edit_within_keys(edit: TiesEdit, keys: set[TieKey]) → TiesEdit = TiesEdit {
+  added_rows = each row ∈ edit.added_rows where key_of(row.tie) ∈ keys · row,
+  removed_rows = each row ∈ edit.removed_rows where key_of(row.tie) ∈ keys · row,
+  stamped_rows = each row ∈ edit.stamped_rows where key_of(row.tie) ∈ keys · row
+}
+
+fn conflict_marker_lines(lines: list[text], line_no: Pos) → list[Pos]
+  | [], _ → []
+  | [@head, ...@rest], @n → (
+    match ConflictMarker.of(head) ≠ none
+    | true → [n] ++ conflict_marker_lines(rest, n + 1)
+    | false → conflict_marker_lines(rest, n + 1)
+  )
+
+fn non_blank_lines(lines: list[text]) → list[text] = each line ∈ lines where trim(line) ≠ "" · line
+
+fn parse_ties(raw: text) → Result[TiesTable, Unresolved] ∈ Result[TiesTable, Unresolved] where (
+  match ConflictMarker.held_in(raw)
+  | true → (
+    self
+    = Result.err {
+      error = Unresolved {
+        reason = Unread.marked { lines = conflict_marker_lines(split_lines(raw), 1) }
+      }
+    }
+  )
+  | false → (
+    match non_blank_lines(split_lines(raw))
+    | [] → self = Result.ok { value = TiesTable { entries = {}, unread = [] } }
+    | [@first, ...@data_lines] → (
+      match first = ties_header ∨ first = "# fair-ties 1"
+      | false → (
+        self
+        = Result.err {
+          error = Unresolved {
+            reason = Unread.version {
+              found = (
+                match split_once(first, "# fair-ties ")
+                | (@prefix, @rest) when prefix = "" → trim(rest)
+                | _ → none
+              )
+            }
+          }
+        }
+      )
+      | true → (
+        match self
+        | Result.ok { value = @table } → (
+          rows_have_unique_keys(table.entries)
+          ∧ (∀ row ∈ table.entries · ¬ is_stamped_role(row.tie) ⇒ row.stamp = none)
+          ∧ (∀ bad ∈ table.unread · bad.why = RowFault.repeated ⇒ bad.after ≠ none)
+          ∧ length(table.entries) + length(table.unread) = length(data_lines)
+          ∧ (∀ bad ∈ table.unread · bad.text ∈ data_lines ∧ bad.line ≤ length(split_lines(raw)))
+          ∧ (
+            ∀ row ∈ table.entries
+            · (
+              row.line ≠ none
+              ∧ 1 < row.line
+              ∧ row.line ≤ length(split_lines(raw))
+              ∧ (∀ bad ∈ table.unread · bad.line ≠ row.line)
+              ∧ (∀ other ∈ table.entries · other ≠ row ⇒ other.line ≠ row.line)
+            )
+          )
+          ∧ (
+            ∀ row ∈ Row
+            · (
+              row_line_text(row) ∈ data_lines
+              ∨ (
+                row.tie.recorder = Recorder.worker
+                ∧ (
+                  key_word(key_of(row.tie)) ++ "\t" ++ row_tail_text(row) ∈ data_lines
+                  ∨ (
+                    row.tie.row_reason = none
+                    ∧ row.stamp = none
+                    ∧ key_word(key_of(row.tie)) ∈ data_lines
+                  )
+                )
+              )
+              ⇒ (
+                ∃ kept ∈ table.entries
+                · (
+                  key_of(kept.tie) = key_of(row.tie)
+                  ∧ (
+                    (∀ bad ∈ table.unread · bad.why ≠ RowFault.repeated)
+                    ⇒ same_row(
+                      kept,
+                      Row { tie = row.tie, stamp = effective_stamp(row.tie, row.stamp) }
+                    )
+                  )
+                )
+              )
+            )
+          )
+        )
+        | Result.err { etc } → false
+      )
+    )
+  )
+)
+
+fn table_text(table: TiesTable) → text ∈ text where (
+  match table.entries = {} ∧ table.unread = []
+  | true → self = ""
+  | false → (
+    starts_with(self, ties_header ++ "\n")
+    ∧ (
+      match split_lines(self)
+      | [@first, ...@rest] → (
+        first = ties_header
+        ∧ (∀ row ∈ table.entries · row_line_text(row) ∈ rest)
+        ∧ (∀ bad ∈ table.unread · bad.text ∈ rest)
+        ∧ (
+          ∀ line ∈ rest
+          · (
+            (∃ row ∈ table.entries · row_line_text(row) = line)
+            ∨ (∃ bad ∈ table.unread · bad.text = line)
+          )
+        )
+      )
+      | [] → false
+    )
+    ∧ (
+      (∀ bad ∈ table.unread · ¬ is_conflict_marker_line(bad.text)) ⇒ ¬ ConflictMarker.held_in(self)
+    )
+    ∧ (
+      (∀ bad ∈ table.unread · trim(bad.text) ≠ "")
+      ⇒ non_blank_lines(split_lines(self)) = split_lines(self)
+    )
+  )
+)
+
+fn link_display_text(link: Link) → text = (
+  match link.inner
+  | LinkShape.no_code { etc } → "none"
+  | LinkShape.code { @role, @at } → (
+    role_word(TieRole.code(role))
+    ++ " "
+    ++ at.file.deliverable
+    ++ ":"
+    ++ at.file.path.path.steps
+    ++ (match at.item | none → "" | @cell → " " ++ cell.text)
+  )
+  | LinkShape.verifies { @at } → (
+    "verifies "
+    ++ at.file.deliverable
+    ++ ":"
+    ++ at.file.path.path.steps
+    ++ (match at.item | none → "" | @cell → " " ++ cell.text)
+  )
+  | LinkShape.page { @page, @heading } → "page " ++ page ++ ":" ++ heading.text
+)

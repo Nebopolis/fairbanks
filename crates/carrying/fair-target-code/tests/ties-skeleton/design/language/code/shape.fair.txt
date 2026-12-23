@@ -1,0 +1,54 @@
+# fair
+section shapes_and_keyed
+
+pub enum CodeType =
+  | path { path: TypePath }
+  | param { name: CodeIdent }
+  | ref_ { mutable: bool, inner: text }
+  | slice { inner: text }
+  | tuple { count: NonNeg }
+  | bounds { traits: list[TypePath] }
+  | never
+  | unread
+
+pub record TypePath { segments: list[text], is_self: bool }
+pub record TypeParam { name: CodeIdent, bounds: list[TypePath] }
+pub record CodeParam { name: CodeIdent?, ty: CodeType }
+pub record CodeSignature {
+  generics: list[TypeParam],
+  has_receiver: bool,
+  writes_receiver: bool,
+  params: list[CodeParam],
+  result: CodeType?,
+  constant: bool
+}
+pub record FieldShape { name: CodeIdent?, is_public: bool, ty: CodeType }
+pub record ImplShape { of_trait: TypePath?, for_type: CodeType }
+
+pub enum ItemShape =
+  | fn_ { signature: CodeSignature }
+  | fields { generics: list[TypeParam], fields: list[FieldShape] }
+  | variants { generics: list[TypeParam] }
+  | alias { generics: list[TypeParam], to: CodeType }
+  | value { ty: CodeType }
+  | trait_ { generics: list[TypeParam], supertraits: list[TypePath] }
+  | impl_ { shape: ImplShape }
+
+pub fn item_shape_written_paths(shape: ItemShape, include_private: bool) → list[TypePath] ∈ list[
+  TypePath
+]
+pub fn item_shape_type_params(shape: ItemShape) → list[TypeParam] ∈ list[TypeParam]
+pub fn code_signature_writes_receiver(s: CodeSignature) = s.writes_receiver
+pub fn code_param_type(p: CodeParam) → CodeType = p.ty
+pub fn field_shape_type(f: FieldShape) → CodeType = f.ty
+pub fn impl_shape_for_type(s: ImplShape) → CodeType = s.for_type
+
+pub enum OutlineLanguage = python | java | kotlin | cpp | typescript | tsx
+
+pub fn outline_extension_matches(l: OutlineLanguage, ext: text) → bool
+  | OutlineLanguage.python, _ → ext ∈ { "py", "pyi" }
+  | OutlineLanguage.java, _ → ext = "java"
+  | OutlineLanguage.kotlin, _ → ext ∈ { "kt", "kts" }
+  | OutlineLanguage.cpp, _ → ext ∈ { "c++", "cc", "cpp", "cxx", "h", "hh", "hpp", "hxx" }
+  | OutlineLanguage.typescript, _ → ext ∈ { "ts", "mts", "cts" }
+  | OutlineLanguage.tsx, _ → ext = "tsx"

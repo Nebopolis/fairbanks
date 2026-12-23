@@ -1,0 +1,28 @@
+[package]
+name = "fair-ties"
+description = "The ties between a .fair design and its code and pages"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The code reading a tie stands on.
+fair-code = { path = "../fair-code" }
+# The names, keys and rule facts the signatures name, the edit distance the
+# follow ranks near items by, and the cells and roles a row is written in.
+fair-base = { workspace = true }
+# The form the ties table is read into, its owner's one read of it.
+fair-form = { workspace = true }
+# Writes a row's link and a file target as their text, which a design tool's written reach holds.
+serde = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+# The tests' revisions written as maps of paths to text.
+fair-base = { workspace = true, features = ["fixtures"] }
+# The tests' tables, read from text they write.
+fair-form = { workspace = true, features = ["fixtures"] }
+
+[lints]
+workspace = true

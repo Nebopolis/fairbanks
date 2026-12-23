@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Reads and ties a reasoning library, the project the reason skill works in.
+
+  map DIR [TOPIC]                  every topic, or one topic node by node
+  tie DIR NODE SOURCE REASON...    ties a node to a file under sources/
+
+DIR is the library's top folder. A node is named from design/, as `capacity.rest`.
+"""
+
+import re
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from functools import cache
+from pathlib import Path
+
+BINARY = "fairbanks"
+TIES_HEADER = "# fair-ties 2"
+FINDING = re.compile(r"^(?:error|warning|gap)\[([a-z_.]+)\] \S+ ([\w.`]+): ")
+ERROR = re.compile(r"^error\[([a-z_.]+)\]")
+USE = re.compile(r"^use ([\w.]+)(?: \{([^}]*)\})?", re.MULTILINE)
+GIVEN = re.compile(r"^(?:pub )?(?:const (\w+)[^=\n]*|type (\w+) = [^\n]* where )(.*)$", re.MULTILINE)
+UNNAMED = {"via", "section", "transition", "case", "flow", "provision", "provided"}
+
+
+def fail(message):
+    sys.exit(f"library: {message}")
+
+
+def run(*args):
+    try:
+        done = subprocess.run([BINARY, *map(str, args)], capture_output=True, text=True)
+    except FileNotFoundError:
+        fail(f"no `{BINARY}` on PATH")
+    return done
+
+
+def design(root, op, *args):
+    done = run("design", op, root / "design", *args)
+    if done.returncode != 0:
+        fail(f"design {op}: {(done.stderr or done.stdout).strip()}")
+    return done.stdout
+
+
+class Node:
+    def __init__(self, line):
+        self.key, self.kind, folder, self.parent, self.short, _ = line.split("\t")
+        self.topic = folder.replace("/", ".")
+
+
+class Library:
+    def __init__(self, root):
+        self.root = Path(root)
+        ids = self.root / "design/meta/ids.tsv"
+        if not ids.is_file():
+            fail(f"{ids} is missing: run `{BINARY} design fmt` on the design")
+        rows = [line for line in ids.read_text().splitlines()[1:] if line]
+        self.by_key = {node.key: node for node in map(Node, rows)}
+        self.nodes = {
+            self.name(node): node
+            for node in self.by_key.values()
+            if node.kind not in UNNAMED and node.short
+        }
+
+    def name(self, node):
+        steps = [node.short]
+        above = self.by_key.get(node.parent)
+        while above:
+            steps.insert(0, above.short)
+            above = self.by_key.get(above.parent)
+        return ".".join(filter(None, [node.topic, *steps]))
+
+    def standings(self):
+        """Where each rule stands, by its name."""
+        checked = run("check", "-C", self.root, "design")
+        # Exit 0 is a pass and 1 is findings. Anything else gave no verdict on any claim.
+        if checked.returncode not in (0, 1):
+            fail(f"the design check gave no verdict: {checked.stderr.strip()}")
+        # An error that is no broken claim can leave other claims unasked.
+        unread = [
+            line
+            for line in checked.stdout.splitlines()
+            if (error := ERROR.match(line)) and not error[1].endswith(".breaks")
+        ]
+        if unread:
+            fail("\n  ".join(["fix these errors before any claim has a standing:", *unread[:5]]))
+        codes = {}
+        for line in checked.stdout.splitlines():
+            found = FINDING.match(line)
+            if found:
+                codes.setdefault(found[2], set()).add(found[1])
+        rules = [name for name, node in self.nodes.items() if node.kind == "rule"]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            return dict(zip(rules, pool.map(lambda r: self.standing(r, codes.get(r, set())), rules)))
+
+    def standing(self, name, codes):
+        # `explain` answers "holds" for a rule the check only found no contradiction in.
+        if codes & {"steps.stated", "steps.stated_undecided"}:
+            return "unproven"
+        said = design(self.root, "explain", name)
+        if "by assumption" in said:
+            return "assumed"
+        if " breaks" in said or any(code.endswith(".breaks") for code in codes):
+            return "broken"
+        verdicts = [line.split(" ", 1)[-1] for line in said.splitlines() if line]
+        if verdicts and not codes and all(verdict == "holds" for verdict in verdicts):
+            return "proven"
+        return "undecided"
+
+    @cache
+    def users(self, name):
+        """The named nodes that read the node, a case or a transition as the node that holds it."""
+        users = set()
+        for line in design(self.root, "refs", name).splitlines()[1:]:
+            user = line.split()[1]
+            node = self.by_key.get(user)
+            while node and node.kind in UNNAMED:
+                node = self.by_key.get(node.parent)
+            users.add(self.name(node) if node else user)
+        return users & self.nodes.keys() - {name}
+
+    def open_items(self):
+        """What is open, as `design open` ranks it, and the holes each node rests on."""
+        said = design(self.root, "open").strip()
+        resting = {}
+        for line in said.splitlines():
+            kind, hole = line.split()[:2]
+            if kind != "hole":
+                continue
+            reached, ahead = set(), [hole]
+            while ahead:
+                name = ahead.pop()
+                if name in reached or name not in self.nodes:
+                    continue
+                reached.add(name)
+                inside = [n for n in self.nodes if n.startswith(f"{name}.")]
+                ahead += [*self.users(name), *inside]
+            for name in reached - {hole}:
+                resting.setdefault(name, []).append(hole)
+        return said, resting
+
+    def unsourced(self, sources):
+        """The constants and bounded types that tie to no source and are no hole."""
+        found = []
+        design_dir = self.root / "design"
+        for file in sorted(design_dir.rglob("*.fair")):
+            topic = ".".join(file.parent.relative_to(design_dir).parts)
+            for const, bounded, rest in GIVEN.findall(file.read_text()):
+                name = f"{topic}.{const or bounded}"
+                node = self.nodes.get(name)
+                if node and node.key not in sources and "= ?" not in rest:
+                    found.append(name)
+        return found
+
+    def imports(self):
+        """The names each topic takes from each other topic."""
+        edges = {}
+        design_dir = self.root / "design"
+        for file in sorted(design_dir.rglob("*.fair")):
+            topic = ".".join(file.parent.relative_to(design_dir).parts)
+            for source, names in USE.findall(file.read_text()):
+                if source.split(".")[0] != "std":
+                    taken = edges.setdefault((topic, source), set())
+                    taken.update(name.strip() for name in names.split(",") if name.strip())
+        return edges
+
+    def sources(self):
+        """The files under sources/ each node ties to, by the node's key."""
+        ties = self.root / "design/meta/ties.tsv"
+        root = self.sources_root()
+        found = {}
+        for line in ties.read_text().splitlines()[1:] if ties.is_file() else []:
+            key, target = line.split("\t")[:2]
+            deliverable, _, place = target.partition(":")
+            if deliverable == root:
+                found.setdefault(key, []).append(place)
+        return found
+
+    def sources_root(self):
+        # The template's one top-level `via` line is the sources folder.
+        roots = [n.key for n in self.by_key.values() if n.kind == "via" and not n.topic]
+        if len(roots) != 1:
+            fail(f"design/ declares {len(roots)} top-level `via` lines, where the sources folder's is the only one")
+        return roots[0]
+
+
+def print_topics(library):
+    standings, sources = library.standings(), library.sources()
+    print("Topics")
+    for topic in sorted({node.topic for node in library.by_key.values() if node.topic}):
+        inside = {name: node for name, node in library.nodes.items() if node.topic == topic}
+        claims = [standings[name] for name in inside if name in standings]
+        counts = ", ".join(f"{claims.count(s)} {s}" for s in dict.fromkeys(sorted(claims)))
+        files = {file for node in inside.values() for file in sources.get(node.key, [])}
+        print(f"  {topic}: {len(inside)} nodes; claims: {counts or 'none'}; {len(files)} sources")
+    print("\nConnections")
+    for (topic, source), names in library.imports().items():
+        print(f"  {topic or 'design'} -> {source}: {', '.join(sorted(names)) or 'whole topic'}")
+    said, resting = library.open_items()
+    print("\nClaims")
+    for name, standing in sorted(standings.items()):
+        print(f"  {standing} {name}{on_holes(resting, name)}")
+    print("\nNumbers with no source")
+    print("\n".join(f"  {name}" for name in library.unsourced(sources)) or "  none")
+    print("\nOpen, most reached first")
+    print("\n".join(f"  {line}" for line in said.splitlines()) or "  nothing")
+
+
+def on_holes(resting, name):
+    return f", while open: {', '.join(resting[name])}" if name in resting else ""
+
+
+def print_topic(library, topic):
+    inside = {name: node for name, node in library.nodes.items() if node.topic == topic}
+    if not inside:
+        fail(f"`{topic}` is no topic of the library")
+    standings, sources = library.standings(), library.sources()
+    _, resting = library.open_items()
+    for name, node in sorted(inside.items()):
+        standing = f" [{standings[name]}{on_holes(resting, name)}]" if name in standings else ""
+        print(f"{node.kind} {name}{standing}")
+        if users := library.users(name):
+            print(f"  used by {', '.join(sorted(users))}")
+        for file in sources.get(node.key, []):
+            print(f"  rests on sources/{file}")
+
+
+def tie(library, name, source, reason):
+    node = library.nodes.get(name) or fail(f"`{name}` is no node of the design")
+    if any(ch in source for ch in ("\t", "\n", "\r")):
+        fail("source path must not contain tabs or line breaks")
+    if any(ch in reason for ch in ("\t", "\n", "\r")):
+        fail("reason must not contain tabs or line breaks")
+    raw_place = source.removeprefix("sources/")
+    rel = Path(raw_place)
+    if rel.is_absolute() or ".." in rel.parts or not rel.parts:
+        fail(f"`{source}` must be a relative path inside sources/")
+    sources_root = (library.root / "sources").resolve()
+    target = library.root / "sources" / rel
+    if target.is_symlink():
+        fail(f"sources/{raw_place} must not be a symlink")
+    resolved = target.resolve()
+    try:
+        place = resolved.relative_to(sources_root).as_posix()
+    except ValueError:
+        fail(f"`{source}` escapes sources/")
+    if not resolved.is_file():
+        fail(f"sources/{place} is no file")
+    ties = library.root / "design/meta/ties.tsv"
+    header, *rows = ties.read_text().splitlines() if ties.is_file() else [TIES_HEADER]
+    cells = (node.key, f"{library.sources_root()}:{place}", "", "carries", "worker", "", reason)
+    if any(row.split("\t")[:2] == list(cells[:2]) for row in rows):
+        fail(f"`{name}` already ties to sources/{place}")
+    ties.write_text("\n".join([header, *sorted([*rows, "\t".join(cells)])]) + "\n")
+
+
+def main(args):
+    match args:
+        case ["map", root]:
+            print_topics(Library(root))
+        case ["map", root, topic]:
+            print_topic(Library(root), topic)
+        case ["tie", root, name, source, *reason] if reason:
+            tie(Library(root), name, source, " ".join(" ".join(reason).split()))
+        case _:
+            sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

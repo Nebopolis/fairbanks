@@ -1,0 +1,45 @@
+# fair
+use std.strings { contains, ends_with }
+use language.base { PlainSteps, RepoPath, ShortHash }
+
+pub type NonNeg = int where self ≥ 0
+
+pub type SymbolText = text where (
+  length(self) > 0
+  ∧ trim(self) = self
+  ∧ ¬ contains(self, " ")
+  ∧ ¬ contains(self, "\n")
+  ∧ ¬ contains(self, "#")
+  ∧ ¬ contains(self, "/")
+  ∧ ¬ starts_with(self, ":")
+  ∧ ¬ ends_with(self, ":")
+  ∧ ¬ contains(self, ":::")
+)
+
+pub record Symbol { text: SymbolText }
+pub record ItemName { text: text }
+pub record ItemKey { path: PlainSteps, symbol: SymbolText }
+pub record ItemFacts { text: text }
+pub record ReadFile { path: RepoPath, hash: ShortHash, is_source: bool }
+pub record ReadItem { name: ItemName, key: ItemKey?, hash: ShortHash, line: (int where self ≥ 1)? }
+pub fn read_file_item(f: ReadFile, name: ItemName) → ReadItem? ∈ ReadItem?
+
+pub enum ItemKind =
+  | function
+  | method
+  | test
+  | struct_
+  | union_
+  | enum_
+  | variant
+  | trait
+  | impl_
+  | type_alias
+  | const_
+  | static_
+  | module
+  | macro_
+  | macro_call
+  | extern_block
+  | use_
+  | other

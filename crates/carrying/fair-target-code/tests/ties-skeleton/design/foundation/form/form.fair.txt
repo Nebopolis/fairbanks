@@ -1,0 +1,168 @@
+# fair
+via deliver.code {
+  path = "../crates/foundation/fair-form",
+  adopted = true,
+  lang = rust,
+  owns = { "serde_json::Value" }
+}
+use std.observed { outside }
+use std.strings { contains }
+
+section format_contract
+
+pub type ByteLen = int where self ≥ 0
+pub enum FileOf = absent | read | malformed { fault: Fault }
+pub enum JsonStyle = compact | pretty | line_delimited
+pub opaque record Raw { bytes_len: ByteLen, utf8_valid: bool }
+pub opaque record Sink { fed: bool }
+pub opaque record Printer { written_len: ByteLen }
+pub opaque record Printout { payload: list[int], cursor: ByteLen } where cursor ≤ length(payload)
+pub enum FormatKind = json | json_line | toml | spelt | ascii | one_line | whole | printout
+
+pub interface Format
+  op read(Raw) → bool ∪ Fault
+  op read_by(Sink) → FileOf
+pub interface Print
+  op print(Printer) → bool
+pub interface Spells
+  op parse_text(text) → bool ∪ Fault
+
+pub record Json { value: text }
+pub record JsonLine { value: text }
+pub record Toml { value: text }
+pub opaque record UnreadJson { bytes_len: ByteLen }
+pub opaque record Spelt { text_len: ByteLen }
+pub opaque record OneLine { text_len: ByteLen }
+pub opaque record Ascii { len: ByteLen, all_ascii: bool } where all_ascii
+pub record Whole { text: text }
+
+pub fn file_present(f: FileOf) = f = read
+pub fn file_absent(f: FileOf) = f = absent
+pub fn file_to_present(f: FileOf) → bool? ∪ Fault
+  | FileOf.absent → none
+  | FileOf.read → true
+  | FileOf.malformed { fault = @e } → e
+  rule r_file_to_present_roundtrip must then (
+    match f
+    | FileOf.absent → result = none
+    | FileOf.read → result = true
+    | FileOf.malformed { fault = @e } → result = e
+  )
+pub fn raw_is_empty(r: Raw) = r.bytes_len = 0
+pub fn raw_text_outcome(r: Raw) → bool ∪ Fault
+  | Raw { utf8_valid = true, etc } → true
+  | Raw { utf8_valid = false, etc } → Fault { why = "invalid utf-8", cause = FaultWhy.not_text }
+pub fn read_by_outcome(there: bool, fed: bool, parsed_ok: bool, f: Fault) → FileOf
+  | true, true, true, _ → read
+  | true, true, false, @err → malformed { fault = err }
+  | _, _, _, _ → absent
+pub fn printout_empty → Printout = Printout { payload = [], cursor = 0 }
+pub fn printout_read_step(p: Printout, cap: ByteLen) → Printout = (
+  match cap ≤ length(p.payload) - p.cursor
+  | true → Printout { payload = p.payload, cursor = p.cursor + cap }
+  | false → Printout { payload = p.payload, cursor = length(p.payload) }
+)
+  rule r_printout_read_bounded must then (
+    result.payload = p.payload
+    ∧ printout_same_bytes(p, result)
+    ∧ p.cursor ≤ result.cursor
+    ∧ result.cursor ≤ length(p.payload)
+  )
+pub fn printout_same_bytes(a: Printout, b: Printout) = a.payload = b.payload
+pub fn printout_open_replays(p: Printout, sink_already_fed: bool) → ByteLen
+  | _, true → 0
+  | @out, false → length(out.payload)
+pub fn json_line_valid(j: JsonLine) = ¬ contains(j.value, "\n")
+pub fn json_style_single_line(s: JsonStyle) → bool
+  | JsonStyle.line_delimited → true
+  | { JsonStyle.compact, JsonStyle.pretty } → false
+pub fn ascii_of(len: ByteLen, all_ascii: bool) → Ascii?
+  | @n, true → Ascii { len = n, all_ascii = true }
+  | _, false → none
+pub fn unread_json_is_empty(u: UnreadJson) = u.bytes_len = 0
+pub fn codec_kind(
+  v: Json ∪ JsonLine ∪ Toml ∪ UnreadJson ∪ Spelt ∪ OneLine ∪ Ascii ∪ Whole ∪ Printout
+) → FormatKind
+  | Json { etc } → FormatKind.json
+  | JsonLine { etc } → FormatKind.json_line
+  | Toml { etc } → FormatKind.toml
+  | UnreadJson { etc } → FormatKind.json
+  | Spelt { etc } → FormatKind.spelt
+  | OneLine { etc } → FormatKind.one_line
+  | Ascii { etc } → FormatKind.ascii
+  | Whole { etc } → FormatKind.whole
+  | Printout { etc } → FormatKind.printout
+
+rule r_unfed_or_missing_is_absent must then (
+  ∀ there ∈ bool
+  · (
+    ∀ fed ∈ bool
+    · ∀ ok ∈ bool · ∀ f ∈ Fault · ¬ there ∨ ¬ fed ⇒ file_absent(read_by_outcome(there, fed, ok, f))
+  )
+)
+rule r_malformed_requires_present_and_fed must then (
+  ∀ there ∈ bool
+  · (
+    ∀ fed ∈ bool
+    · (
+      ∀ ok ∈ bool
+      · ∀ f ∈ Fault · read_by_outcome(there, fed, ok, f) is malformed ⇒ there ∧ fed ∧ ¬ ok
+    )
+  )
+)
+rule r_raw_text_rejects_invalid_utf8 must then (
+  ∀ n ∈ ByteLen
+  · (
+    raw_text_outcome(Raw { bytes_len = n, utf8_valid = true }) = true
+    ∧ raw_text_outcome(Raw { bytes_len = n, utf8_valid = false }) ∈ Fault
+  )
+)
+rule r_ascii_rejects_non_ascii must then ∀ n ∈ ByteLen · ascii_of(n, false) = none
+rule r_printout_open_one_shot must then (
+  ∀ p ∈ Printout
+  · printout_open_replays(p, false) = length(p.payload) ∧ printout_open_replays(p, true) = 0
+)
+rule r_json_line_style_is_single_line must then (
+  json_style_single_line(JsonStyle.line_delimited) ∧ ¬ json_style_single_line(JsonStyle.pretty)
+)
+
+section sink_lifecycle
+
+enum read_phase = unopened | lent | decoded | faulted | missing
+enum read_event = open_missing | open_present | decode_ok | decode_err | close_unfed
+record sink_state { phase: read_phase, bytes_lent: bool = false, bytes_released: bool = false }
+effect lend_bytes writes bytes_lent, bytes_released
+  rule r_lend_marks_lent must then bytes_lent' ∧ ¬ bytes_released'
+effect release_bytes writes bytes_released
+  rule r_release_clears_borrow must then bytes_released'
+pub interface FormCodec
+  op ReadBy(FormatKind) → FileOf
+  op PrintOf(FormatKind) → Printout
+pub component form_caller
+  via outside
+pub component form_codec
+flow form_caller → form_codec {
+  read_event.open_missing,
+  read_event.open_present,
+  read_event.decode_ok,
+  read_event.decode_err,
+  read_event.close_unfed
+}
+machine form_read of form_codec over sink_state.phase on read_event initial unopened terminal decoded, faulted, missing otherwise refuse
+  unopened on open_missing → missing
+  unopened on open_present → lent do lend_bytes
+  unopened on decode_ok, decode_err, close_unfed → refuse
+  lent on decode_ok → decoded do release_bytes
+  lent on decode_err → faulted do release_bytes
+  lent on close_unfed → missing do release_bytes
+  lent on open_missing, open_present → refuse
+rule r_unopened_holds_no_borrow for form_read must when phase = unopened then (
+  ¬ bytes_lent ∧ ¬ bytes_released
+)
+rule r_lent_holds_borrow for form_read must when phase = lent then bytes_lent ∧ ¬ bytes_released
+rule r_finished_read_releases_borrow for form_read must when phase ∈ { decoded, faulted } then (
+  bytes_lent ∧ bytes_released
+)
+rule r_missing_releases_if_lent for form_read must when phase = missing then (
+  bytes_lent ⇒ bytes_released
+)

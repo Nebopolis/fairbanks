@@ -1,0 +1,310 @@
+//! Each command, run on the jobs of this machine and the plugin, with the
+//! exit code it ends with.
+
+use std::io::{self, Write as _};
+use std::path::Path;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use clap::Parser as _;
+use fair_agent::{EnvSessionSide, SessionSide};
+use fair_base::JobHash;
+use fair_mcp::{Carry, Plugin};
+use fair_os::{Disk, Places};
+
+use super::design;
+use super::error::Error;
+use super::wiring::{LocalSessionSide, jobs, plugin};
+use crate::cli::{Cli, Command, DesignArgs, DesignOp, VERSION};
+
+/// Runs the command the command line names, and gives its exit code.
+pub(crate) fn main() -> ExitCode {
+    if let Err(err) = fair_protocol::check_plugin_protocol() {
+        return exit(Err(Error::Host(err.into())));
+    }
+    match run(Cli::parse().command) {
+        Ok(code) => code,
+        Err(err) => exit(Err(err)),
+    }
+}
+
+/// The exit code of a command that says whether it passed.
+fn exit(result: Result<bool, Error>) -> ExitCode {
+    match result {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(err) => {
+            eprintln!("fairbanks: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn print_version() {
+    println!("fairbanks {VERSION}");
+}
+
+/// Runs `command`, and gives its exit code.
+fn run(command: Command) -> Result<ExitCode, Error> {
+    let here = Path::new(".");
+    let passed = match command {
+        Command::Design(DesignArgs { op }) => run_design(op),
+        Command::Lift(args) => super::lift::lift(&args, &mut io::stdout().lock()).map(|()| true),
+        Command::Commit { message, paths } => {
+            let committed = jobs()?.commit(here, message.as_ref(), &paths)?;
+            writeln!(io::stdout().lock(), "Committed {committed}.")?;
+            Ok(true)
+        }
+        Command::Check {
+            dir,
+            json,
+            cut,
+            work_limit,
+            timeline_limit,
+            name,
+            words,
+        } => {
+            let limits = prover_limits(work_limit, timeline_limit);
+            match run_check(&dir, json, cut, limits, &name, words) {
+                Ok(code) => return Ok(code),
+                Err(err) => {
+                    eprintln!("fairbanks: {err}");
+                    return Ok(ExitCode::from(2));
+                }
+            }
+        }
+        Command::Attention => {
+            let attention = jobs()?.attention(here)?;
+            write!(io::stdout().lock(), "{attention}")?;
+            Ok(true)
+        }
+        Command::Why { at: (path, line) } => {
+            let why = jobs()?.why(here, &path, line)?;
+            write!(io::stdout().lock(), "{why}")?;
+            Ok(true)
+        }
+        Command::Orphans { remove } => run_orphans(remove),
+        // A restart passes what the process carries, and `--check` only reads it.
+        Command::Mcp { carry, check: true } => {
+            if let Some(carry) = carry {
+                carry.parse::<Carry>()?;
+            }
+            Ok(true)
+        }
+        Command::Mcp {
+            carry,
+            check: false,
+        } => run_mcp(carry.as_deref()).map(|()| true),
+        Command::Serve {
+            dir,
+            socket,
+            paused,
+        } => run_serve(&dir, socket.as_deref(), paused),
+        Command::Version => {
+            print_version();
+            Ok(true)
+        }
+    };
+    Ok(exit(passed))
+}
+
+/// Runs a `design` op, and says whether it passed.
+fn run_design(op: DesignOp) -> Result<bool, Error> {
+    let (mut out, mut err) = (io::stdout().lock(), io::stderr().lock());
+    Ok(match op {
+        DesignOp::Fmt { dir, check } => design::fmt(&dir, check, &mut out, &mut err)?,
+        DesignOp::Surface {
+            dir,
+            deliverable,
+            with_ties,
+        } => design::surface(&dir, deliverable.as_deref(), with_ties, &mut out)?,
+        DesignOp::Obligations {
+            dir,
+            deliverable: None,
+            ..
+        } => design::obligations(&dir, &mut out)?,
+        DesignOp::Obligations {
+            dir,
+            deliverable: Some(deliverable),
+            json,
+            against,
+        } => design::sorted_of(
+            &dir,
+            &deliverable,
+            against.as_deref(),
+            json,
+            &mut out,
+            &mut err,
+        )?,
+        DesignOp::Audit {
+            dir,
+            dangling,
+            crate_filter,
+        } => design::audit(&dir, dangling, crate_filter.as_deref(), &mut out)?,
+        DesignOp::Verify {
+            dir,
+            emit,
+            traces,
+            witnesses,
+            require_coverage,
+            product,
+            tlc,
+            probes,
+            probes_dir,
+            write_probes,
+        } => design::verify(
+            &dir,
+            &design::VerifyOptions {
+                emit: emit.as_deref(),
+                traces: traces.as_deref(),
+                witnesses: witnesses.as_deref(),
+                require_coverage,
+                product,
+                use_tlc: tlc,
+                probes: (probes || probes_dir.is_some() || write_probes).then_some(
+                    design::ProbeOptions {
+                        dir: probes_dir.as_deref(),
+                        write: write_probes,
+                    },
+                ),
+            },
+            &mut out,
+            &mut err,
+        )?,
+        DesignOp::View { dir, view, output } => design::view(&dir, &view, &output, &mut out)?,
+        DesignOp::Reference { topic } => {
+            jobs()?.design_reference(topic.as_ref(), &mut out, &mut err)?
+        }
+        DesignOp::Tool(tool) => jobs()?.design_tool(tool, &mut out, &mut err)?,
+    })
+}
+
+/// Builds [`fair_lang::ProverLimits`] from optional CLI limit overrides.
+const fn prover_limits(
+    work_limit: Option<std::num::NonZeroU64>,
+    timeline_limit: Option<std::num::NonZeroUsize>,
+) -> fair_lang::ProverLimits {
+    let limits = fair_lang::ProverLimits::defaults();
+    let limits = match work_limit {
+        Some(budget) => limits.with_work_budget(budget),
+        None => limits,
+    };
+    match timeline_limit {
+        Some(points) => limits.with_timeline_points(points),
+        None => limits,
+    }
+}
+
+/// Runs `check NAME [WORDS]` from `dir`, reading the call once by `fair_run::CheckCall::read`, printing the run as text or as `json`, whole or `cut` as an agent's context keeps it, and exits as its verdict says: 0 passed, 1 failed, 2 no verdict, by `CheckEnd::exit_code`.
+fn run_check(
+    dir: &Path,
+    json: bool,
+    cut: bool,
+    limits: fair_lang::ProverLimits,
+    name: &str,
+    words: Vec<String>,
+) -> Result<ExitCode, Error> {
+    let call = fair_run::CheckCall::read(name, words)?;
+    if !limits.is_default() && !call.check().is_design() {
+        return Err(Error::from(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "--work-limit and --timeline-limit apply only to `check design`",
+        )));
+    }
+    let (mut out, mut err) = (io::stdout().lock(), io::stderr().lock());
+    let result = jobs()?.check(dir, call, limits, &mut |check| {
+        let _ = writeln!(err, "still waiting on {check}...");
+    })?;
+    let result = if cut { result.cut() } else { result };
+    if json {
+        serde_json::to_writer(&mut out, &result).map_err(io::Error::other)?;
+        writeln!(out)?;
+    } else {
+        writeln!(out, "{}: {}", result.check(), result.outcome())?;
+        let excerpt = fair_base::Plainly(&result.excerpt()).to_string();
+        if !excerpt.is_empty() {
+            writeln!(out, "{excerpt}")?;
+        }
+    }
+    Ok(ExitCode::from(result.outcome().exit_code()))
+}
+
+/// Lists the current repository's orphaned jobs, or removes one.
+fn run_orphans(remove: Option<JobHash>) -> Result<bool, Error> {
+    let here = Places::working()?;
+    let jobs = jobs()?;
+    let mut out = io::stdout().lock();
+    if let Some(job) = remove {
+        let removed = jobs.remove(&here, job)?;
+        writeln!(out, "Removed {removed}.")?;
+    } else {
+        let left = jobs.orphans(&here)?;
+        if left.is_empty() {
+            writeln!(out, "No orphaned jobs.")?;
+        } else {
+            for job in left {
+                writeln!(out, "{job}")?;
+            }
+        }
+    }
+    Ok(true)
+}
+
+fn run_mcp(carry: Option<&str>) -> Result<(), Error> {
+    let cwd = Disk::real(&Places::working()?);
+    // A carry this build cannot read still leaves a working server.
+    let carry = carry.and_then(|text| {
+        text.parse::<Carry>()
+            .map_err(|err| eprintln!("fairbanks: {err}"))
+            .ok()
+    });
+    let runtime: Arc<dyn SessionSide> =
+        match EnvSessionSide::from_env().map_err(fair_host::Error::from)? {
+            Some(env_side) => Arc::new(env_side),
+            None => Arc::new(LocalSessionSide::current()),
+        };
+    plugin(jobs()?, runtime).serve(&cwd, carry, Plugin::stdin(), io::stdout())?;
+    Ok(())
+}
+
+/// Normalizes an optional `--socket` path so relative paths resolve against the current working directory.
+fn normalize_socket_path(socket: Option<&Path>) -> Result<Option<std::path::PathBuf>, Error> {
+    let Some(path) = socket else {
+        return Ok(None);
+    };
+    if path.is_absolute() {
+        return Ok(Some(path.to_path_buf()));
+    }
+    Ok(Some(Disk::real(&Places::working()?).join(path)))
+}
+
+/// Serves an external work-slot host on `socket` (or the checkout's default socket) until finished.
+fn run_serve(dir: &Path, socket: Option<&Path>, paused: bool) -> Result<bool, Error> {
+    let resolved = Disk::resolved(dir)?.ok_or_else(|| {
+        Error::Host(
+            fair_protocol::Error::from(fair_protocol::CallRefused::NoCheckout(dir.to_path_buf()))
+                .into(),
+        )
+    })?;
+    let socket = normalize_socket_path(socket)?;
+    let jobs = jobs()?;
+    let started = fair_protocol::OnDisk
+        .serve_at(
+            &resolved,
+            socket.as_deref(),
+            jobs.as_ref(),
+            Some(fair_protocol::HostMode::External),
+            paused,
+        )
+        .map_err(fair_host::Error::from)?
+        .ok_or_else(|| {
+            Error::Host(fair_protocol::Error::from(fair_protocol::CallRefused::ClaimHeld).into())
+        })?;
+    let _ = fair_protocol::UserDir::current().note(&resolved);
+    let mut out = io::stdout().lock();
+    writeln!(out, "{}", started.socket.socket_path().display())?;
+    out.flush()?;
+    drop(out);
+    started.socket.wait_finished();
+    Ok(true)
+}

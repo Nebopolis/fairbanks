@@ -1,0 +1,24 @@
+[advisories]
+version = 2
+
+[licenses]
+version = 2
+allow = ["MIT", "Apache-2.0", "Unicode-3.0"]
+exceptions = [
+    # tree-sitter's build script reaches foldhash, through serde_json's preserve_order, and gix through hashbrown in gix-pack's cache.
+    { allow = ["Zlib"], crate = "foldhash" },
+    # Only gix reaches zlib-rs, through gix-zlib, which inflates the repository's objects.
+    { allow = ["Zlib"], crate = "zlib-rs" },
+    # Only gix reaches encoding_rs, through gix-filter, for a working tree's encoding attribute.
+    { allow = ["BSD-3-Clause"], crate = "encoding_rs" },
+]
+# The workspace's own crates are unpublished and carry their own licenses.
+private = { ignore = true }
+
+[bans]
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-git = ["https://github.com/Nebopolis/fair-lang"]

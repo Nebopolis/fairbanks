@@ -1,0 +1,8 @@
+name = "cargo_version"
+node = "toolchain"
+source = "https://doc.rust-lang.org/cargo/"
+metric = "cargo_version"
+unit = "version"
+command = "cargo"
+args = ["--version"]
+expect_contains = "cargo 1."

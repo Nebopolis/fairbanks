@@ -1,0 +1,370 @@
+//! `check design` as a person runs it: on the example projects the
+//! repository ships, with `design fmt --check` on them, on a design of more
+//! findings than an agent's excerpt keeps, whole and with `--cut`, and on a
+//! repository whose design ties into a submodule.
+
+#![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test helpers fail loudly"
+)]
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use fair_base::CheckEnd;
+use fair_form::{Format as _, Printout, Whole};
+use fair_os::{Disk, End, Processes, Run, Runner as _, Scratch, WholeFile as _};
+
+/// Each example project folder, by its path from the repository top, and
+/// whether its `check design` passes with zero warnings or leaves only
+/// `steps.undecided` obligations.
+const EXAMPLES: [(&str, bool); 1] = [("examples/todo", true)];
+
+/// The longest a run of the binary over an example takes.
+const BOUND: Duration = Duration::from_secs(120);
+
+fn example(path: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../..")
+        .join(path)
+}
+
+/// Copies `from` recursively into `to`, skipping nothing.
+fn copy_tree(from: &Path, to: &Path) {
+    for path in Disk::files_under(from, |_| false).unwrap() {
+        let rel = path.strip_prefix(from).unwrap();
+        let dest = to.join(rel);
+        Disk::make_dir(dest.parent().unwrap()).unwrap();
+        let text = Disk::read::<Whole>(&path)
+            .unwrap()
+            .present()
+            .unwrap()
+            .unwrap();
+        dest.write_whole(&text).unwrap();
+    }
+}
+
+/// The todo example passes `check design` with zero errors and zero warnings,
+/// its committed trace conforms to its lifecycle model and its probe holds; the fair-compact example checks with zero errors and emits only
+/// `steps.undecided` on its per-element machine's work limit.
+#[test]
+fn every_example_checks_cleanly_in_canonical_form() {
+    for (path, zero_warnings) in EXAMPLES {
+        let (verdict, printed) = checked(&example(path));
+        let errors: Vec<&str> = (printed.lines())
+            .filter(|line| line.starts_with("error["))
+            .collect();
+        assert!(errors.is_empty(), "{path}:\n{printed}");
+        let unexpected_warnings: Vec<&str> = (printed.lines())
+            .filter(|line| {
+                line.starts_with("warning[")
+                    && (zero_warnings || !line.starts_with("warning[steps.undecided]"))
+            })
+            .collect();
+        assert!(unexpected_warnings.is_empty(), "{path}:\n{printed}");
+        if zero_warnings {
+            assert!(verdict.passed(), "{path}:\n{printed}");
+        }
+    }
+    let todo = example("examples/todo");
+    let design = todo.join("design");
+    let trace = todo.join("verify/traces/todo.jsonl");
+    for args in [
+        vec![
+            "verify".as_ref(),
+            design.as_os_str(),
+            "--traces".as_ref(),
+            trace.as_os_str(),
+        ],
+        vec!["verify".as_ref(), design.as_os_str(), "--probes".as_ref()],
+    ] {
+        let mut run = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+        run.arg("design").args(&args);
+        let ran = Processes.wait(Run::new(run, BOUND)).unwrap();
+        assert!(
+            ran.succeeded(),
+            "design {args:?}: {}{}",
+            ran.printed().out(),
+            ran.printed().err()
+        );
+    }
+}
+
+/// What `check -C DIR design` exits with and prints of a copy of `dir` outside this repository, and what `design fmt --check` prints of its canonical form.
+fn checked(dir: &Path) -> (CheckEnd, String) {
+    let scratch = Scratch::new().unwrap();
+    copy_tree(dir, scratch.path());
+    let mut run = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+    run.args(["check", "-C"]).arg(scratch.path()).arg("design");
+    let ran = Processes.wait(Run::new(run, BOUND)).unwrap();
+    let out = ran.printed().out().to_string();
+    let err = ran.printed().err().to_string();
+    let verdict = ran.by().verdict();
+    assert!(
+        verdict.no_verdict().is_none() && !out.is_empty(),
+        "check -C {} design gave no verdict or empty output ({}): {err}{out}",
+        scratch.path().display(),
+        ran.by()
+    );
+
+    let mut fmt = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+    fmt.args(["design", "fmt"])
+        .arg(dir.join("design"))
+        .arg("--check");
+    let ran = Processes.wait(Run::new(fmt, BOUND)).unwrap();
+    assert!(
+        ran.succeeded(),
+        "design fmt {} --check: {}{}",
+        dir.display(),
+        ran.printed().err(),
+        ran.printed().out()
+    );
+    (verdict, out)
+}
+
+/// Runs the binary with `args`, to its end.
+fn binary(args: &[&str], dir: &Path) -> End {
+    let mut run = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+    run.args(["check", "-C"]).arg(dir).args(args);
+    Processes.wait(Run::new(run, BOUND)).unwrap()
+}
+
+/// What a run printed on its standard output, whole.
+fn out_of(end: &End) -> String {
+    end.printed().out().read::<Whole>().unwrap().unwrap().0
+}
+
+/// Runs git in `dir`.
+fn git(dir: &Path, args: &[&str]) {
+    let mut run = Command::new("git");
+    run.arg("-C").arg(dir).args(args);
+    for (key, value) in [("NAME", "Ann"), ("EMAIL", "ann@example.com")] {
+        run.env(format!("GIT_AUTHOR_{key}"), value);
+        run.env(format!("GIT_COMMITTER_{key}"), value);
+    }
+    let ran = Processes.wait(Run::new(run, BOUND)).unwrap();
+    assert!(ran.succeeded(), "git {args:?}: {}", ran.printed().err());
+}
+
+/// Writes `text` at `path` under `dir`.
+fn write(dir: &Path, path: &str, text: &str) {
+    let at = dir.join(path);
+    Disk::make_dir(at.parent().unwrap()).unwrap();
+    at.write_whole(&Whole(text.to_owned())).unwrap();
+}
+
+/// A project whose ties table has 300 rows that do not read, each a finding.
+fn many_findings() -> Scratch {
+    let scratch = Scratch::new().unwrap();
+    write(scratch.path(), "design/project.fair", "# fair 1.0\n");
+    let rows: String = (1..=300).fold(String::from("# fair-ties 1\n"), |mut rows, n| {
+        let _ = writeln!(rows, "row {n} does not read");
+        rows
+    });
+    write(scratch.path(), "design/meta/ties.tsv", &rows);
+    scratch
+}
+
+#[test]
+fn a_person_reads_every_finding_in_text_and_in_json() {
+    let scratch = many_findings();
+    for args in [&["design"][..], &["--json", "design"]] {
+        let ran = binary(args, scratch.path());
+        let out = out_of(&ran);
+        assert!(ran.by().verdict().failed(), "{out}");
+        assert!(out.len() > 16 * 1024 && !out.contains("bytes left out"));
+        for n in 2..=301 {
+            assert!(out.contains(&format!("meta/ties.tsv:{n}:")), "{args:?} {n}");
+        }
+    }
+}
+
+#[test]
+fn cut_prints_the_head_and_tail_of_the_findings_with_what_it_left_out() {
+    let scratch = many_findings();
+    let whole = out_of(&binary(&["design"], scratch.path()));
+    let ran = binary(&["--cut", "design"], scratch.path());
+    let cut = out_of(&ran);
+    assert!(ran.by().verdict().failed(), "{cut}");
+    assert!(
+        cut.len() < 9 * 1024 && cut.contains("bytes left out]"),
+        "{cut}"
+    );
+    // The first finding, under the verdict's line, and the last line, which counts them.
+    assert_eq!(cut.lines().nth(1), whole.lines().nth(1));
+    assert_eq!(cut.lines().last(), whole.lines().last());
+}
+
+#[test]
+fn ties_into_a_submodule_resolve_as_the_repositorys_own_and_one_not_here_is_a_finding() {
+    let scratch = Scratch::new().unwrap();
+    let (sub, top) = (scratch.path().join("sub"), scratch.path().join("top"));
+    write(&sub, "Cargo.toml", "[package]\nname = \"sub\"\n");
+    write(&sub, "src/lib.rs", "pub const MAX_ITEMS: i64 = 100;\n");
+    git(&sub, &["init", "--quiet", "-b", "main"]);
+    git(&sub, &["add", "--all"]);
+    git(&sub, &["commit", "--quiet", "-m", "Start"]);
+    Disk::make_dir(&top).unwrap();
+    git(&top, &["init", "--quiet", "-b", "main"]);
+    let from = sub.display().to_string();
+    let add = ["-c", "protocol.file.allow=always", "submodule", "add"];
+    git(&top, &[&add[..], &["--quiet", &from, "repos/sub"]].concat());
+    let via = "via deliver.code { path = \"../repos/sub\", ties_only = true }";
+    let design =
+        format!("# fair 1.0\n{via}\nconst max_items: int = 100\nconst max_gone: int = 1\n");
+    write(&top, "design/project.fair", &design);
+    let mut fmt = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+    fmt.args(["design", "fmt"]).arg(top.join("design"));
+    assert!(Processes.wait(Run::new(fmt, BOUND)).unwrap().succeeded());
+    let ids = Disk::read::<Whole>(&top.join("design/meta/ids.tsv"));
+    let ids = ids.unwrap().present().unwrap().unwrap().0;
+    let id = |kind: &str, name: &str| {
+        let mut rows = ids
+            .lines()
+            .filter(|row| !row.starts_with('#'))
+            .map(|row| row.split('\t').collect::<Vec<_>>());
+        let row = rows.find(|row| row[1] == kind && row[4] == name);
+        row.unwrap()[0].to_owned()
+    };
+    let file = format!("{}:src/lib.rs", id("via", ""));
+    let rows = format!(
+        "# fair-ties 1\n{}\t{file}\tMAX_ITEMS\tcarries\n{}\t{file}\tMAX_GONE\tcarries\n",
+        id("const", "max_items"),
+        id("const", "max_gone")
+    );
+    write(&top, "design/meta/ties.tsv", &rows);
+    git(&top, &["add", "--all"]);
+    git(&top, &["commit", "--quiet", "-m", "Start"]);
+    let ran = binary(&["design"], &top);
+    let out = out_of(&ran);
+    let gone: Vec<&str> = (out.lines())
+        .filter(|line| line.starts_with("error[ties."))
+        .collect();
+    assert!(ran.by().verdict().failed(), "{out}");
+    assert!(
+        matches!(gone.as_slice(), [line] if line.contains("no item `MAX_GONE`")),
+        "{out}"
+    );
+    assert!(!out.contains("code.submodule"), "{out}");
+    // A crate the layers would write in the submodule is an error that names it.
+    let carried = design.replace(", ties_only = true", "");
+    write(&top, "design/project.fair", &carried);
+    let out = out_of(&binary(&["design"], &top));
+    assert!(
+        (out.lines()).any(|line| line.starts_with("error[code.submodule]")
+            && line.contains("the crate at `repos/sub/` lies in the git submodule `repos/sub/`")),
+        "{out}"
+    );
+    write(&top, "design/project.fair", &design);
+    git(
+        &top,
+        &["submodule", "deinit", "--quiet", "--force", "repos/sub"],
+    );
+    Disk::remove_dir(&top.join(".git/modules/repos/sub")).unwrap();
+    let ran = binary(&["design"], &top);
+    let out = out_of(&ran);
+    assert!(ran.by().verdict().failed(), "{out}");
+    assert!(
+        out.contains("the submodule `repos/sub/` is not here"),
+        "{out}"
+    );
+}
+
+#[test]
+fn check_design_prints_distinct_no_base_notes_for_no_default_branch_and_unread_base() {
+    // 1. A checkout with no default branch (`main`/`master` absent).
+    let no_default = Scratch::new().unwrap();
+    write(no_default.path(), "design/project.fair", "# fair 1.0\n");
+    git(no_default.path(), &["init", "--quiet", "-b", "topic"]);
+    git(no_default.path(), &["add", "--all"]);
+    git(no_default.path(), &["commit", "--quiet", "-m", "Start"]);
+    let ran_no_default = binary(&["design"], no_default.path());
+    let out_no_default = out_of(&ran_no_default);
+    assert!(ran_no_default.by().verdict().passed(), "{out_no_default}");
+    assert!(
+        out_no_default
+            .contains("note: the repository has no default branch, so no interface was compared"),
+        "{out_no_default}"
+    );
+
+    // 2. A checkout whose fork commit on `main` holds an undecodable design file.
+    let bad_base = Scratch::new().unwrap();
+    let bad_file = bad_base.path().join("design/project.fair");
+    Disk::make_dir(bad_file.parent().unwrap()).unwrap();
+    bad_file
+        .write_whole(&Printout::read_bytes(&[0xff, 0xfe]).unwrap())
+        .unwrap();
+    git(bad_base.path(), &["init", "--quiet", "-b", "main"]);
+    git(bad_base.path(), &["add", "--all"]);
+    git(bad_base.path(), &["commit", "--quiet", "-m", "Bad base"]);
+    git(bad_base.path(), &["checkout", "--quiet", "-b", "topic"]);
+    write(bad_base.path(), "design/project.fair", "# fair 1.0\n");
+    git(bad_base.path(), &["add", "--all"]);
+    git(
+        bad_base.path(),
+        &["commit", "--quiet", "-m", "Valid design"],
+    );
+    let ran_bad_base = binary(&["design"], bad_base.path());
+    let out_bad_base = out_of(&ran_bad_base);
+    assert!(ran_bad_base.by().verdict().passed(), "{out_bad_base}");
+    assert!(
+        out_bad_base.contains("note: the design at the fork does not read:")
+            && out_bad_base.contains("so no interface was compared"),
+        "{out_bad_base}"
+    );
+    assert!(
+        !out_bad_base.contains("no default branch")
+            && !out_bad_base.contains("HEAD shares no history"),
+        "{out_bad_base}"
+    );
+}
+
+#[test]
+fn check_design_runs_in_a_tooled_worktree_before_start() {
+    let dir = Scratch::new().unwrap();
+    write(dir.path(), "src/lib.rs", "pub fn ok() -> i64 { 1 }\n");
+    git(dir.path(), &["init", "--quiet", "-b", "main"]);
+    git(dir.path(), &["add", "--all"]);
+    git(dir.path(), &["commit", "--quiet", "-m", "Start"]);
+
+    // Place an uncommitted tooled design in the checkout before any `start`.
+    write(dir.path(), "design/project.fair", "# fair 1.0\n");
+    write(
+        dir.path(),
+        "design/meta/settings.toml",
+        "mode = \"tooled\"\n",
+    );
+
+    let ran = binary(&["design"], dir.path());
+    let out = out_of(&ran);
+    assert!(ran.by().verdict().passed(), "{out}");
+    assert!(
+        out.contains(
+            "note: no tooled job has started in this checkout, so no interface was compared"
+        ),
+        "{out}"
+    );
+}
+
+#[test]
+fn plugin_protocol_mismatch_refuses_to_run() {
+    let dir = Scratch::new().unwrap();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+    cmd.current_dir(dir.path())
+        .env("FAIRBANKS_PLUGIN_PROTOCOL", "3")
+        .arg("version");
+    let ran = Processes.wait(Run::new(cmd, BOUND)).unwrap();
+    assert!(!ran.succeeded());
+    let err = ran.printed().err().to_string();
+    assert!(
+        err.contains(&format!(
+            "protocol version 3 does not match expected version {}",
+            fair_protocol::PROTOCOL_VERSION
+        )),
+        "{err}"
+    );
+}

@@ -1,0 +1,54 @@
+[package]
+name = "fair-project"
+description = "A project in a repository: its layouts, its files and design at a revision, its declarations, its land journal and the join of design, ties and code"
+license = "AGPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+testing = []
+
+[dependencies]
+# Names, keys, origins and digests, which the project's values hold.
+fair-base = { workspace = true }
+# The forms the settings, the machine settings, a commit's message and the land journal are read into, the owner's one read of each, and the design tool's answer written as JSON.
+fair-form = { workspace = true }
+# The repository's git access, which this crate lays its layouts over.
+fair-git = { path = "../fair-git" }
+# The checkout that holds a folder, and the claim a host's start and writer take.
+fair-checkout = { path = "../fair-checkout" }
+# Whether the process a claim names still runs, and this process's id, as `/proc` shows them.
+fair-os = { workspace = true }
+# Reads a revision's design and its std.project declarations.
+fair-lang = { workspace = true }
+# Reads the ties table and the code it names, for the join and the design check.
+fair-ties = { path = "../../code/fair-ties" }
+# Each revision's one reading of its code, which the ties resolve against, and the folders a walk of the project's files skips.
+fair-code = { path = "../../code/fair-code" }
+# The lift of a Rust code root into the design, which a folder joins with its ids and ties.
+fair-lift = { path = "../fair-lift" }
+# The rustc driver's index of a checkout, which a lift given one reads once from its file.
+fair-facts = { path = "../../facts/fair-facts" }
+# Reads `.fairbanks/local.toml` and the tool's settings, in place of a hand reader of a TOML subset.
+toml.workspace = true
+# The settings files and the design tool's calls, read into their types.
+serde = { workspace = true, features = ["std", "derive"] }
+# The design tool's operations as the command line parses them, stated once by derive in place of a hand-built command.
+clap = { workspace = true, features = ["derive"] }
+# The design tool's call as the MCP tool's schema states it, derived from the same operations.
+schemars = { workspace = true, features = ["derive", "std"] }
+
+[dev-dependencies]
+# The language's own test kinds, which the tests read designs over.
+fair-lang = { workspace = true, features = ["fixture"] }
+# The tests' files and blobs, written and read as text of their own.
+fair-form = { workspace = true, features = ["fixtures"] }
+# The SCIP schema's bindings, which write the index a lift's test reads.
+scip.workspace = true
+# The encoder the SCIP bindings are generated for, whose `Message` trait writes an index's bytes.
+protobuf.workspace = true
+
+[lints]
+workspace = true

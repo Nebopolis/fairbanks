@@ -1,0 +1,25 @@
+[package]
+name = "fair-agent"
+description = "The agent driver: start, wake, park, observe and retire sessions on an agent runtime"
+license = "AGPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The facts derive, so each kind of access and each read-only git subcommand states its facts on its own type; a model's name; the path rule a session name keeps.
+fair-base = { workspace = true }
+# How a runtime's program ended or why it did not start, which its refusals hold.
+fair-os = { workspace = true }
+# A session's id and name as a runtime spells them, read through `Spelt`.
+fair-form = { workspace = true }
+# The saved form of a session's id, name, state and usage, of the answer that keeps a session in its turn, and of a task's tier, which a caller keeps.
+serde = { workspace = true, features = ["std", "derive"] }
+
+[features]
+# A runtime that starts nothing and records every call, for a caller's tests.
+fake = []
+
+[lints]
+workspace = true

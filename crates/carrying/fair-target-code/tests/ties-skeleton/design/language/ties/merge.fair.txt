@@ -1,0 +1,284 @@
+# fair
+use std.cost
+use std.strings
+use language.base { Cell, NodeKey, is_conflict_marker_line }
+
+section ties_merge
+
+fn side_changed_tie(base: set[Row], side: set[Row], key: TieKey) → bool = (
+  ∃ b ∈ base · key_of(b.tie) = key ∧ (∃ s ∈ side · key_of(s.tie) = key ∧ s.tie ≠ b.tie)
+)
+  via cost.uses { n = 1 }
+
+fn move_conflicts(base: set[Row], ours: set[Row], theirs: set[Row], key: TieKey) → bool = (
+  match key.node
+  | none → false
+  | @node → (
+    (
+      (key ∉ row_keys(base) ∧ (key ∈ row_keys(ours) ∨ key ∈ row_keys(theirs)))
+      ∨ (key ∈ row_keys(base) ∧ key ∉ row_keys(ours) ∧ key ∉ row_keys(theirs))
+    )
+    ∧ (
+      ∃ rem ∈ row_keys(base)
+      · rem.node = node ∧ rem.role = key.role ∧ rem ∉ row_keys(ours) ∧ rem ∉ row_keys(theirs)
+    )
+    ∧ (
+      (
+        ∃ row ∈ ours
+        · (
+          key_of(row.tie) ∉ row_keys(base)
+          ∧ row.tie.node() = node
+          ∧ row.tie.role() = key.role
+          ∧ ¬ (∃ t ∈ theirs · t.tie = row.tie)
+        )
+      )
+      ∨ (
+        ∃ row ∈ theirs
+        · (
+          key_of(row.tie) ∉ row_keys(base)
+          ∧ row.tie.node() = node
+          ∧ row.tie.role() = key.role
+          ∧ ¬ (∃ o ∈ ours · o.tie = row.tie)
+        )
+      )
+    )
+  )
+)
+  via cost.uses { n = 1 }
+
+fn single_key_conflict(base: set[Row], ours: set[Row], theirs: set[Row], key: TieKey) → bool = (
+  (
+    ∃ o ∈ ours
+    · (
+      ∃ t ∈ theirs
+      · (
+        key_of(o.tie) = key
+        ∧ key_of(t.tie) = key
+        ∧ o.tie ≠ t.tie
+        ∧ (
+          key ∉ row_keys(base)
+          ∨ (side_changed_tie(base, ours, key) ∧ side_changed_tie(base, theirs, key))
+        )
+      )
+    )
+  )
+  ∨ (key ∈ row_keys(base) ∧ key ∉ row_keys(ours) ∧ side_changed_tie(base, theirs, key))
+  ∨ (key ∈ row_keys(base) ∧ key ∉ row_keys(theirs) ∧ side_changed_tie(base, ours, key))
+)
+  via cost.uses { n = 1 }
+
+fn row_conflict(base: set[Row], ours: set[Row], theirs: set[Row], key: TieKey) → bool = (
+  single_key_conflict(base, ours, theirs, key) ∨ move_conflicts(base, ours, theirs, key)
+)
+
+fn theirs_row_beats_ours(base: set[Row], theirs_row: Row, ours_row: Row) → bool = (
+  key_of(theirs_row.tie) = key_of(ours_row.tie)
+  ∧ ¬ same_row(theirs_row, ours_row)
+  ∧ (
+    ∃ b ∈ base
+    · (
+      key_of(b.tie) = key_of(ours_row.tie)
+      ∧ (same_row(b, ours_row) ∨ (theirs_row.tie ≠ ours_row.tie ∧ b.tie = ours_row.tie))
+    )
+  )
+)
+
+fn merged_ours_rows(
+  base: UniqueRows,
+  ours: UniqueRows,
+  theirs: UniqueRows,
+  in_conflict: set[TieKey]
+) → UniqueRows = (
+  each o ∈ ours
+  where (
+    key_of(o.tie) ∈ in_conflict
+    ∨ (
+      ¬ (key_of(o.tie) ∈ row_keys(base) ∧ key_of(o.tie) ∉ row_keys(theirs))
+      ∧ ¬ (∃ t ∈ theirs · theirs_row_beats_ours(base, t, o))
+    )
+  )
+  · o
+)
+  via cost.uses { n = length(ours) }
+
+fn merged_theirs_rows(
+  base: UniqueRows,
+  ours: UniqueRows,
+  theirs: UniqueRows,
+  in_conflict: set[TieKey],
+  kept_keys: set[TieKey]
+) → set[Row] = (
+  each t ∈ theirs
+  where (
+    key_of(t.tie) ∉ in_conflict
+    ∧ key_of(t.tie) ∉ kept_keys
+    ∧ (
+      (key_of(t.tie) ∉ row_keys(base) ∧ key_of(t.tie) ∉ row_keys(ours))
+      ∨ (∃ o ∈ ours · theirs_row_beats_ours(base, t, o))
+    )
+  )
+  · Row { tie = t.tie, stamp = t.stamp, line = none }
+)
+  via cost.uses { n = length(theirs) }
+
+fn merged_entries(
+  base: UniqueRows,
+  ours: UniqueRows,
+  theirs: UniqueRows,
+  in_conflict: set[TieKey]
+) → UniqueRows = (
+  match merged_ours_rows(base, ours, theirs, in_conflict)
+  | @kept_ours → (
+    kept_ours ∪ merged_theirs_rows(base, ours, theirs, in_conflict, row_keys(kept_ours))
+  )
+)
+  via cost.uses { n = length(ours) + length(theirs) }
+
+fn conflict_groups(conflicts: set[TieKey], moved: set[TieKey]) → set[set[TieKey]] = (
+  (
+    each key ∈ conflicts
+    where key ∈ moved ∧ key.node ≠ none
+    · each k ∈ conflicts where k ∈ moved ∧ k.node = key.node ∧ k.role = key.role · k
+  )
+  ∪ (each key ∈ conflicts where ¬ (key ∈ moved ∧ key.node ≠ none) · { key })
+)
+
+type NonEmptyKeys = set[TieKey] where self ≠ {}
+
+fn make_meeting(
+  merged: TiesTable,
+  theirs: TiesEdit,
+  in_conflict: NonEmptyKeys,
+  moved: set[TieKey]
+) → TiesMeeting = TiesMeeting {
+  merged,
+  theirs,
+  in_conflict,
+  groups = conflict_groups(in_conflict, moved)
+}
+
+fn merge_tables(ours: TiesTable, base: TiesTable, theirs: TiesTable) → TiesMerged
+  | @o, @b, @t when (
+    same_rows(t.entries, b.entries) ∨ same_rows(o.entries, t.entries)
+  ) → TiesMerged.same
+  | @o, @b, @t when same_rows(o.entries, b.entries) → TiesMerged.rows {
+    table = TiesTable {
+      entries = each row ∈ t.entries · Row { tie = row.tie, stamp = row.stamp, line = none },
+      unread = o.unread
+    }
+  }
+  | @o, @b, @t → (
+    match (
+      each key ∈ row_keys(b.entries) ∪ row_keys(o.entries) ∪ row_keys(t.entries)
+      where row_conflict(b.entries, o.entries, t.entries, key)
+      · key
+    )
+    | @conflicts when conflicts ≠ {} → TiesMerged.met {
+      meeting = make_meeting(
+        TiesTable {
+          entries = merged_entries(b.entries, o.entries, t.entries, conflicts),
+          unread = o.unread
+        },
+        edit_within_keys(edit_between(b, t), conflicts),
+        conflicts,
+        each key ∈ conflicts where move_conflicts(b.entries, o.entries, t.entries, key) · key
+      )
+    }
+    | _ → (
+      match merged_entries(b.entries, o.entries, t.entries, {})
+      | @result_rows → (
+        match same_rows(result_rows, o.entries)
+        | true → TiesMerged.same
+        | false → TiesMerged.rows { table = TiesTable { entries = result_rows, unread = o.unread } }
+      )
+    )
+  )
+  via cost.uses { n = length(ours.entries) + length(base.entries) + length(theirs.entries) }
+
+fn meeting_standing(meeting: TiesMeeting, side: MergeSide) → TiesTable
+  | @m, MergeSide.ours → m.merged
+  | @m, MergeSide.theirs → TiesTable {
+    entries = (
+      (each row ∈ m.merged.entries where key_of(row.tie) ∉ m.in_conflict · row)
+      ∪ (
+        each row ∈ m.theirs.added_rows ∪ m.theirs.stamped_rows
+        where key_of(row.tie) ∈ m.in_conflict
+        · Row { tie = row.tie, stamp = row.stamp, line = none }
+      )
+    ),
+    unread = m.merged.unread
+  }
+
+fn marked_text_valid(
+  rendered: text,
+  meeting: TiesMeeting,
+  ours_label: Cell?,
+  theirs_label: Cell?
+) → bool = (
+  match (
+    match ours_label | none → "ours" | @c → c.text,
+    match theirs_label | none → "theirs" | @c → c.text
+  )
+  | (@ol, @tl) → (
+    match meeting.merged.entries = {} ∧ meeting.merged.unread = [] ∧ meeting.in_conflict = {}
+    | true → rendered = ""
+    | false → (
+      starts_with(rendered, ties_header ++ "\n")
+      ∧ (∀ bad ∈ meeting.merged.unread · bad.text ∈ split_lines(rendered))
+      ∧ (
+        meeting.in_conflict ≠ {}
+        ⇒ (
+          "<<<<<<< " ++ ol ∈ split_lines(rendered)
+          ∧ "=======" ∈ split_lines(rendered)
+          ∧ ">>>>>>> " ++ tl ∈ split_lines(rendered)
+          ∧ (
+            ∀ group ∈ meeting.groups
+            · (
+              group ≠ {}
+              ⇒ (
+                ∃ block_ours, block_theirs ∈ text
+                · (
+                  strings.contains(
+                    rendered,
+                    "<<<<<<< "
+                    ++ ol
+                    ++ "\n"
+                    ++ block_ours
+                    ++ "=======\n"
+                    ++ block_theirs
+                    ++ ">>>>>>> "
+                    ++ tl
+                  )
+                  ∧ (
+                    ∀ row ∈ meeting.merged.entries
+                    · key_of(row.tie) ∈ group ⇒ row_line_text(row) ∈ split_lines(block_ours)
+                  )
+                  ∧ (
+                    ∀ row ∈ meeting.theirs.added_rows ∪ meeting.theirs.stamped_rows
+                    · key_of(row.tie) ∈ group ⇒ row_line_text(row) ∈ split_lines(block_theirs)
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
+      ∧ (
+        ∀ row ∈ meeting.merged.entries
+        · key_of(row.tie) ∉ meeting.in_conflict ⇒ row_line_text(row) ∈ split_lines(rendered)
+      )
+      ∧ (
+        ∀ line ∈ split_lines(rendered)
+        · (
+          line = ties_header
+          ∨ is_conflict_marker_line(line)
+          ∨ (∃ bad ∈ meeting.merged.unread · bad.text = line)
+          ∨ (
+            ∃ row ∈ meeting.merged.entries ∪ meeting.theirs.added_rows ∪ meeting.theirs.stamped_rows
+            · row_line_text(row) = line
+          )
+        )
+      )
+    )
+  )
+)

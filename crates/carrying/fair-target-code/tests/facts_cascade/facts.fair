@@ -1,0 +1,150 @@
+# fair
+via deliver.code { path = "../crates/facts/fair-facts", adopted = true, lang = rust }
+use std.strings
+use foundation.form { Fault }
+use language.base { CrateName, RepoPath }
+
+section lift_index
+
+const format_version: int = 1
+const header_magic: Bytes = [70, 65, 73, 82, 76, 73, 70, 84]
+const lift_index_header: Bytes = header_magic ++ [format_version, 0, 0, 0]
+const param_path_max_depth: int = 4
+
+pub type U16 = int where self ∈ 0 .. 65_535
+pub type U32 = int where self ∈ 0 .. 4_294_967_295
+pub type OneBased = int where self ∈ 1 .. 4_294_967_295
+pub type Bytes = list[int] where ∀ b ∈ self · b ∈ 0 .. 255
+
+pub opaque record Segment { text: text }
+  pub op `of`(name: text) → Segment = Segment { text = name }
+  pub op display(self) → text = self.text
+pub opaque record DefPath { segments: list[Segment] }
+  pub op `of`(segments: list[Segment]) → DefPath = DefPath { segments = segments }
+pub fn def_path_from_str(s: text) → DefPath ∈ DefPath where (
+  (s = "" ⇔ self.segments = [])
+  ∧ (s ≠ "" ⇒ def_path_display(self) = s)
+  ∧ (∀ g ∈ self.segments · ¬ strings.contains(g.text, "::"))
+)
+pub fn def_path_display(p: DefPath) → text = strings.join(each g ∈ p.segments · g.text, "::")
+
+pub record Pos { file: RepoPath, line: OneBased, col: OneBased }
+
+pub enum Compile = prod | test
+
+pub enum ItemRef =
+  | repository { krate: CrateName, path: DefPath, at: Pos }
+  | external { krate: CrateName, path: DefPath }
+  pub op krate(self) → CrateName
+    | ItemRef.repository { @krate, etc } → krate
+    | ItemRef.external { @krate, etc } → krate
+  pub op path(self) → DefPath
+    | ItemRef.repository { @path, etc } → path
+    | ItemRef.external { @path, etc } → path
+  pub op is_repository(self) → bool
+    | ItemRef.repository { etc } → true
+    | ItemRef.external { etc } → false
+  pub op at(self) → Pos?
+    | ItemRef.repository { @at, etc } → at
+    | ItemRef.external { etc } → none
+
+pub fn item_ref_display(i: ItemRef) → text
+  | @x when x.path().segments = [] → x.krate().rust
+  | @x → x.krate().rust ++ "::" ++ def_path_display(x.path())
+
+pub enum CodeOrigin = source | macro_input | derive | bang | attr | desugaring
+  pub op is_written(self) → bool
+    | { CodeOrigin.derive, CodeOrigin.attr } → false
+    | _ → true
+  pub op is_in_source(self) → bool
+    | { CodeOrigin.source, CodeOrigin.macro_input } → true
+    | _ → false
+  pub op is_generated(self) → bool
+    | { CodeOrigin.derive, CodeOrigin.attr } → true
+    | _ → false
+  pub op is_source(self) → bool = self = CodeOrigin.source
+
+pub enum CallPaths = passed | sometimes | unless_returned | always
+  pub op is_always(self) → bool = self = CallPaths.always
+  pub op is_unless_returned(self) → bool = self = CallPaths.unless_returned
+  pub op is_passed(self) → bool = self = CallPaths.passed
+  pub op followed(self, tried: bool, inner: CallPaths) → CallPaths = weaker(
+    self,
+    kept_through(tried, inner)
+  )
+  pub op accepts_helper(self, helper: CallPaths, tried: bool) → bool
+    | CallPaths.always, _, _ → helper = CallPaths.always
+    | CallPaths.unless_returned, _, _ → (
+      helper = CallPaths.always ∨ (helper = CallPaths.unless_returned ∧ tried)
+    )
+    | { CallPaths.sometimes, CallPaths.passed }, _, _ → true
+
+pub enum FieldStep = named { name: Segment } | tuple { index: U16 }
+
+pub record ParamPath {
+  param: U16,
+  fields: (list[FieldStep] where length(self) ≤ param_path_max_depth)
+}
+
+pub enum ArgPlace = exact { path: ParamPath } | within { path: ParamPath }
+  pub op path(self) → ParamPath
+    | ArgPlace.exact { @path } → path
+    | ArgPlace.within { @path } → path
+
+pub fn arg_place_exact(p: ArgPlace) → ParamPath?
+  | ArgPlace.exact { @path } → path
+  | ArgPlace.within { etc } → none
+
+pub record ArgFrom { place: ArgPlace, lent_mut: bool }
+
+pub record CallFact {
+  to: ItemRef,
+  trait_item: ItemRef?,
+  paths: CallPaths,
+  callee_paths: CallPaths,
+  tried: bool,
+  takes_self: bool,
+  args: list[ArgFrom?]
+}
+  pub op receiver(self) → ArgFrom? = (
+    match self.args | [@first, ...@rest] when self.takes_self → first | _ → none
+  )
+  pub op inputs(self) → list[ArgFrom?] = (
+    match self.args
+    | [@first, ...@rest] when self.takes_self → rest
+    | @all when ¬ self.takes_self → all
+    | _ → []
+  )
+
+pub record CallBlock { call: U32?, returns: bool, residual: bool, next: list[U32] }
+
+pub record NameUse { to: ItemRef, trait_item: ItemRef?, at: Pos, origin: CodeOrigin }
+pub record Implements { trait_item: ItemRef, at: Pos, origin: CodeOrigin }
+pub record TraitImpl { at: Pos, of_trait: ItemRef, origin: CodeOrigin }
+pub record TypePathUse { at: Pos, words: list[Segment], to: ItemRef }
+
+pub record FnBody {
+  owner: ItemRef,
+  calls: list[CallFact],
+  blocks: list[CallBlock],
+  writes: list[ParamPath]
+}
+
+pub record LiftCompile {
+  compile: Compile,
+  names: list[NameUse],
+  implements: list[Implements],
+  impls: list[TraitImpl],
+  bodies: list[FnBody],
+  paths: list[TypePathUse]
+}
+
+pub record LiftIndex { compiles: list[LiftCompile] }
+
+pub fn lift_index_read(bytes: Bytes) → LiftIndex ∪ Fault ∈ LiftIndex ∪ Fault where (
+  self ∈ LiftIndex ⇒ take(bytes, length(lift_index_header)) = lift_index_header
+)
+
+pub fn lift_index_print(index: LiftIndex) → Bytes ∈ Bytes where (
+  take(self, length(lift_index_header)) = lift_index_header
+)

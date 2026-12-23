@@ -1,0 +1,419 @@
+# fair
+use std.cost
+use std.sets
+use std.strings
+use language.base { Cell, Failure, NonNeg, Rename, RepoPath, distance, failure_of_the_files }
+use language.code { ItemKind }
+
+section ties_follow
+
+record TokenScore { matched: NonNeg, total: Pos }
+
+record FollowCandidate {
+  path: RepoPath,
+  item: Cell,
+  kind: ItemKind,
+  is_test: bool,
+  same_name: bool,
+  score: TokenScore
+}
+
+enum FollowStep = stays | moves { to: Tie } | asks
+
+fn is_rust_source(path: RepoPath) → bool = (
+  strings.ends_with(path.steps, ".rs")
+  ∧ path.steps ≠ ".rs"
+  ∧ ¬ strings.ends_with(path.steps, "/.rs")
+)
+
+fn scan_paths(changed: list[RepoPath], renames: list[Rename]) → set[RepoPath] = (
+  each path ∈ sets.set_of(changed) ∪ (each rename ∈ sets.set_of(renames) · rename.to)
+  where is_rust_source(path)
+  · path
+)
+
+fn candidate_fits(kind: ItemKind?, is_test: bool, candidate: FollowCandidate) → bool = (
+  kind ≠ none ∧ candidate.kind = kind ∧ (is_test ∨ ¬ candidate.is_test)
+)
+
+fn is_clear_winner(
+  candidates: set[FollowCandidate],
+  kind: ItemKind?,
+  is_test: bool,
+  candidate: FollowCandidate
+) → bool = (
+  candidate.score.matched × 5 ≥ 4 × candidate.score.total
+  ∧ (
+    ∀ other ∈ candidates
+    · (
+      other ≠ candidate
+      ∧ candidate_fits(kind, is_test, other)
+      ∧ other.score.matched × 4 ≥ 3 × other.score.total
+      ⇒ (
+        candidate.score.matched × other.score.total > other.score.matched × candidate.score.total
+        ∧ (
+          (
+            candidate.score.matched × other.score.total
+            - other.score.matched × candidate.score.total
+          )
+          × 20
+          ≥ candidate.score.total × other.score.total
+        )
+      )
+    )
+  )
+)
+
+fn token_similarity(old_item: RevisionItem, new_item: RevisionItem) → TokenScore = (
+  match (
+    match length(old_item.tokens) ≥ length(new_item.tokens)
+    | true → length(old_item.tokens)
+    | false → length(new_item.tokens)
+  )
+  | 0 → TokenScore { matched = 0, total = 1 }
+  | @longer → (
+    match distance(old_item.tokens, new_item.tokens)
+    | @d → TokenScore { matched = match longer ≥ d | true → longer - d | false → 0, total = longer }
+  )
+)
+
+fn rename_dest_path(renames: list[Rename], from: RepoPath) → RepoPath?
+  | [], _ → none
+  | [@head, ...@rest], @path when head.from = path → head.to
+  | [_, ...@rest], @path → rename_dest_path(rest, path)
+
+fn rename_source_path(renames: list[Rename], to: RepoPath) → RepoPath
+  | [], @path → path
+  | [@head, ...@rest], @path when head.to = path → head.from
+  | [_, ...@rest], @path → rename_source_path(rest, path)
+
+fn is_followed_tie(tie: Tie) → bool = (
+  tie.file() ≠ none ∧ (follows_code(tie.role()) ∨ tie.holder is nothing)
+)
+
+fn code_place_stands(files: map[RepoPath, RevFileState], path: RepoPath, item: Cell?) → bool = (
+  match file_state_at(files, path)
+  | RevFileState.code_file { file = @rev_file } → (
+    match item | none → true | @cell → lookup(rev_file.items, cell) ≠ none
+  )
+  | _ → false
+)
+
+fn file_hard_error_matches(
+  files: map[RepoPath, RevFileState],
+  path: RepoPath,
+  err: Failure?
+) → bool = (
+  match file_state_at(files, path)
+  | RevFileState.unreadable { @failure, etc } → (
+    ¬ failure_of_the_files(failure) ∧ (err = none ∨ failure = err)
+  )
+  | _ → false
+)
+
+fn held_path_of(span: CommitSpan, tie: Tie) → RepoPath? = (
+  match tie.file() | none → none | @file → deliverable_repo_path(span.prior.deliverables, file)
+)
+
+fn target_path_in_span(span: CommitSpan, held: RepoPath) → RepoPath = (
+  match rename_dest_path(span.renames, held) | none → held | @dest → dest
+)
+
+fn reached_in_span(span: CommitSpan, tie: Tie) → bool = (
+  match held_path_of(span, tie)
+  | none → false
+  | @held → (
+    code_place_stands(span.prior.files, held, tie.item())
+    ∧ (held ∈ span.changed ∨ rename_dest_path(span.renames, held) ≠ none)
+    ∧ ¬ (file_state_at(span.after.files, target_path_in_span(span, held)) is unreadable)
+  )
+)
+
+fn prior_source_item_of(
+  files: map[RepoPath, RevFileState],
+  held: RepoPath,
+  item: Cell?
+) → RevisionItem? = (
+  match (item, file_state_at(files, held))
+  | (@cell, RevFileState.code_file { file = @rev_file }) when (
+    cell ≠ none ∧ rev_file.is_source
+  ) → lookup(rev_file.items, cell)
+  | (_, _) → none
+)
+
+fn appeared_for_item(span: CommitSpan, old_item: RevisionItem) → set[
+  FollowCandidate
+] = sets.union_all(
+  each after_path ∈ scan_paths(span.changed, span.renames)
+  · (
+    match file_state_at(span.after.files, after_path)
+    | RevFileState.code_file { file = @after_file } when after_file.is_source → sets.union_all(
+      each cell ∈ sets.keys(after_file.items)
+      · (
+        match lookup(after_file.items, cell)
+        | @new_item when (
+          new_item ≠ none
+          ∧ cell = new_item.name
+          ∧ (
+            new_item.kind
+            ∉ {
+              ItemKind.variant,
+              ItemKind.impl_,
+              ItemKind.module,
+              ItemKind.extern_block,
+              ItemKind.use_,
+              ItemKind.other
+            }
+          )
+          ∧ ¬ (
+            match file_state_at(span.prior.files, rename_source_path(span.renames, after_path))
+            | RevFileState.code_file { file = @pf } → new_item.name ∈ sets.keys(pf.items)
+            | _ → false
+          )
+        ) → {
+          FollowCandidate {
+            path = after_path,
+            item = new_item.name,
+            kind = new_item.kind,
+            is_test = new_item.is_test,
+            same_name = (
+              old_item.unqualified_name ≠ none
+              ∧ new_item.unqualified_name = old_item.unqualified_name
+            ),
+            score = token_similarity(old_item, new_item)
+          }
+        }
+        | _ → {}
+      )
+    )
+    | _ → {}
+  )
+)
+
+fn move_to_repo_path(
+  deliverables: list[CodeDeliverable],
+  tie: Tie,
+  to_path: RepoPath,
+  item: Cell?
+) → FollowStep = (
+  match FileAt.of(deliverables, to_path)
+  | none → FollowStep.asks
+  | @dest → (
+    match tie_moved(tie, dest, item)
+    | none → FollowStep.asks
+    | @target when target = tie → FollowStep.stays
+    | @target → FollowStep.moves { to = target }
+  )
+)
+
+fn matched_item_target(span: CommitSpan, held: RepoPath, item: Cell?) → set[FollowCandidate] = (
+  match prior_source_item_of(span.prior.files, held, item)
+  | none → {}
+  | @old_item → (
+    match appeared_for_item(span, old_item)
+    | @cands → (
+      match (
+        each c ∈ cands where candidate_fits(old_item.kind, old_item.is_test, c) ∧ c.same_name · c
+      )
+      | @same_named when length(same_named) = 1 → same_named
+      | _ → (
+        match length(old_item.tokens) > 20
+        | false → {}
+        | true → (
+          match (
+            each c ∈ cands
+            where (
+              candidate_fits(old_item.kind, old_item.is_test, c)
+              ∧ is_clear_winner(cands, old_item.kind, old_item.is_test, c)
+            )
+            · c
+          )
+          | @winners when length(winners) = 1 → winners
+          | _ → {}
+        )
+      )
+    )
+  )
+)
+
+fn item_moves_to_dest(span: CommitSpan, tie: Tie, dest: RepoPath) → bool = (
+  match held_path_of(span, tie)
+  | none → false
+  | @held → (
+    match reached_in_span(span, tie)
+    | false → false
+    | true → (
+      match target_path_in_span(span, held)
+      | @to → (
+        match code_place_stands(span.after.files, to, tie.item())
+        | true → to ≠ held ∧ to = dest
+        | false → (∃ winner ∈ matched_item_target(span, held, tie.item()) · winner.path = dest)
+      )
+    )
+  )
+)
+
+fn whole_file_sibling_dests(
+  span: CommitSpan,
+  kept: set[Tie],
+  tie: Tie,
+  held: RepoPath,
+  dest_pool: set[RepoPath]
+) → set[RepoPath] = (
+  match (
+    each sibling ∈ kept
+    where (
+      is_followed_tie(sibling)
+      ∧ reached_in_span(span, sibling)
+      ∧ sibling.node() = tie.node()
+      ∧ sibling.item() ≠ none
+      ∧ held_path_of(span, sibling) = held
+    )
+    · sibling
+  )
+  | @siblings → (
+    each dest ∈ dest_pool
+    where dest ≠ held ∧ siblings ≠ {} ∧ (∀ sib ∈ siblings · item_moves_to_dest(span, sib, dest))
+    · dest
+  )
+)
+
+fn follow_step_matches(span: CommitSpan, kept: set[Tie], tie: Tie, step: FollowStep) → bool = (
+  match held_path_of(span, tie)
+  | none → step = FollowStep.stays
+  | @held → (
+    match reached_in_span(span, tie)
+    | false → step = FollowStep.stays
+    | true → (
+      match target_path_in_span(span, held)
+      | @to → (
+        match (tie.item(), code_place_stands(span.after.files, to, tie.item()))
+        | (none, true) when to ≠ held → (
+          step = move_to_repo_path(span.after.deliverables, tie, to, none)
+        )
+        | (none, @stands) → (
+          match whole_file_sibling_dests(
+            span,
+            kept,
+            tie,
+            held,
+            { to } ∪ scan_paths(span.changed, span.renames)
+          )
+          | @whole_dests when whole_dests ≠ {} → (
+            ∃ dest ∈ whole_dests
+            · step = move_to_repo_path(span.after.deliverables, tie, dest, none)
+          )
+          | _ → (match stands | true → step = FollowStep.stays | false → step = FollowStep.asks)
+        )
+        | (@item_cell, true) → (
+          match to = held
+          | true → step = FollowStep.stays
+          | false → step = move_to_repo_path(span.after.deliverables, tie, to, item_cell)
+        )
+        | (@item_cell, false) → (
+          match matched_item_target(span, held, item_cell)
+          | @winners when length(winners) = 1 → (
+            ∃ w ∈ winners · step = move_to_repo_path(span.after.deliverables, tie, w.path, w.item)
+          )
+          | _ → step = FollowStep.asks
+        )
+      )
+    )
+  )
+)
+
+fn kept_since_rows(after: TiesTable, prior: TiesTable) → set[Tie] = (
+  each row ∈ after.entries
+  where (∃ old ∈ prior.entries · key_of(old.tie) = key_of(row.tie) ∧ holds_alike(old.tie, row.tie))
+  · row.tie
+)
+
+fn span_read_error_matches(span: CommitSpan, kept: set[Tie], err: Failure?) → bool = (
+  (
+    ∃ tie ∈ kept
+    · (
+      is_followed_tie(tie)
+      ∧ (
+        match held_path_of(span, tie)
+        | none → false
+        | @held → (
+          file_hard_error_matches(span.prior.files, held, err)
+          ∨ (
+            code_place_stands(span.prior.files, held, tie.item())
+            ∧ (held ∈ span.changed ∨ rename_dest_path(span.renames, held) ≠ none)
+            ∧ file_hard_error_matches(span.after.files, target_path_in_span(span, held), err)
+          )
+        )
+      )
+    )
+  )
+  ∨ (
+    (
+      ∃ tie ∈ kept
+      · (
+        is_followed_tie(tie)
+        ∧ reached_in_span(span, tie)
+        ∧ (
+          match held_path_of(span, tie)
+          | none → false
+          | @held → (
+            ¬ code_place_stands(span.after.files, target_path_in_span(span, held), tie.item())
+            ∧ prior_source_item_of(span.prior.files, held, tie.item()) ≠ none
+          )
+        )
+      )
+    )
+    ∧ (
+      ∃ path ∈ scan_paths(span.changed, span.renames)
+      · (
+        file_hard_error_matches(span.after.files, path, err)
+        ∨ file_hard_error_matches(span.prior.files, rename_source_path(span.renames, path), err)
+      )
+    )
+  )
+)
+
+fn follow_span_matches(span: CommitSpan, out: Result[Moves, Failure]) → bool = (
+  match kept_since_rows(span.after.table, span.prior.table)
+  | @kept → (
+    match out
+    | Result.err { @error } → span_read_error_matches(span, kept, error)
+    | Result.ok { @value } → (
+      ¬ span_read_error_matches(span, kept, none)
+      ∧ sets.distinct(value.moved)
+      ∧ sets.distinct(value.asked)
+      ∧ (∀ pair ∈ value.moved · pair.was ≠ pair.now)
+      ∧ (
+        ∀ pair ∈ value.moved
+        · (
+          pair.was ∈ kept
+          ∧ is_followed_tie(pair.was)
+          ∧ follow_step_matches(span, kept, pair.was, FollowStep.moves { to = pair.now })
+        )
+      )
+      ∧ (
+        ∀ asked_tie ∈ value.asked
+        · (
+          asked_tie ∈ kept
+          ∧ is_followed_tie(asked_tie)
+          ∧ follow_step_matches(span, kept, asked_tie, FollowStep.asks)
+        )
+      )
+      ∧ (
+        ∀ tie ∈ kept
+        · (
+          is_followed_tie(tie)
+          ⇒ (
+            ((∃ pair ∈ value.moved · pair.was = tie) ∧ tie ∉ value.asked)
+            ∨ (tie ∈ value.asked ∧ ¬ (∃ pair ∈ value.moved · pair.was = tie))
+            ∨ (
+              ¬ (∃ pair ∈ value.moved · pair.was = tie)
+              ∧ tie ∉ value.asked
+              ∧ follow_step_matches(span, kept, tie, FollowStep.stays)
+            )
+          )
+        )
+      )
+    )
+  )
+)

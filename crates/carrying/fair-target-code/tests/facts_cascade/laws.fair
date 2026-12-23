@@ -1,0 +1,51 @@
+# fair
+section facts_laws
+
+rule r_format_version_is_one_byte must then format_version ∈ 0 .. 255
+
+pub rule r_written_disjoint_from_generated must then (
+  ∀ o ∈ CodeOrigin · o.is_written() ⇔ ¬ o.is_generated()
+)
+pub rule r_source_implies_in_source must then ∀ o ∈ CodeOrigin · o.is_source() ⇒ o.is_in_source()
+pub rule r_in_source_implies_written must then ∀ o ∈ CodeOrigin · o.is_in_source() ⇒ o.is_written()
+
+rule r_followed_never_stronger_than_inputs must then (
+  ∀ outer ∈ CallPaths
+  · (
+    ∀ inner ∈ CallPaths
+    · (
+      ∀ t ∈ bool
+      · (
+        strength(outer.followed(t, inner)) ≤ strength(outer)
+        ∧ strength(outer.followed(t, inner)) ≤ strength(inner)
+      )
+    )
+  )
+)
+rule r_followed_untried_unless_returned_downgrades must then (
+  ∀ outer ∈ CallPaths
+  · strength(outer.followed(false, CallPaths.unless_returned)) ≤ strength(CallPaths.sometimes)
+)
+pub rule r_accepts_helper_matches_strong_followed must then (
+  ∀ want ∈ CallPaths
+  · (
+    ∀ helper ∈ CallPaths
+    · (
+      ∀ t ∈ bool
+      · (
+        want ∈ { CallPaths.always, CallPaths.unless_returned }
+        ⇒ want.accepts_helper(helper, t)
+        ⇔ want.followed(t, helper) = want
+      )
+    )
+  )
+)
+
+pub rule r_def_path_round_trips must then (
+  def_path_display(def_path_from_str("a::b::c")) = "a::b::c"
+  ∧ def_path_from_str("") = DefPath.of([])
+)
+
+pub rule r_lift_index_round_trips must then (
+  ∀ i ∈ LiftIndex · lift_index_read(lift_index_print(i)) = i
+)

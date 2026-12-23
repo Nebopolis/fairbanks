@@ -1,0 +1,99 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/code/fair-code",
+    "crates/code/fair-ties",
+    "crates/facts/fair-facts",
+    "crates/repository/fair-checkout",
+    "crates/repository/fair-git",
+    "crates/repository/fair-lift",
+    "crates/repository/fair-project",
+    "crates/agents/fair-agent",
+    "crates/carrying/fair-accept",
+    "crates/carrying/fair-carry",
+    "crates/carrying/fair-layer",
+    "crates/carrying/fair-propagate",
+    "crates/carrying/fair-run",
+    "crates/carrying/fair-rust-tests",
+    "crates/carrying/fair-schedule",
+    "crates/carrying/fair-target-code",
+    "crates/carrying/fair-target-docs",
+    "crates/carrying/fair-target-verify",
+    "crates/carrying/fair-tiles",
+    "crates/sessions/fair-protocol",
+    "crates/sessions/fair-mcp",
+    "crates/host/fair-host",
+    "crates/host/fairbanks",
+]
+# `fair-facts-driver` requires `rustc-dev`; `fixture`, `examples`, and test repos under `target/` are standalone.
+exclude = [
+    "crates/facts/fair-facts-driver",
+    "crates/facts/fixture",
+    "examples",
+    "target",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+repository = "https://github.com/Nebopolis/fairbanks"
+publish = false
+
+# The step check and the SAT solver dominate test runs, so dev builds optimize them.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev.package.fair-lang]
+opt-level = 1
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+dead_code = "deny"
+unreachable_pub = "deny"
+unnameable_types = "deny"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+allow_attributes = "deny"
+todo = "deny"
+
+[workspace.dependencies]
+# Core language, foundation, and model-checking crates from Nebopolis/fair-lang.
+fair-base = { git = "https://github.com/Nebopolis/fair-lang", rev = "71473ff5a63d5fec2c89c1418b9a091eadcfd6fd" }
+fair-form = { git = "https://github.com/Nebopolis/fair-lang", rev = "71473ff5a63d5fec2c89c1418b9a091eadcfd6fd" }
+fair-os = { git = "https://github.com/Nebopolis/fair-lang", rev = "71473ff5a63d5fec2c89c1418b9a091eadcfd6fd" }
+fair-lang = { git = "https://github.com/Nebopolis/fair-lang", rev = "71473ff5a63d5fec2c89c1418b9a091eadcfd6fd" }
+fair-model = { git = "https://github.com/Nebopolis/fair-lang", rev = "71473ff5a63d5fec2c89c1418b9a091eadcfd6fd" }
+
+cargo_toml = "1.0.1"
+clap = "4.6"
+crossbeam-channel = "0.5"
+diffy = "0.5.2"
+elsa = "1.11.2"
+gix = { version = "0.90.0", default-features = false }
+glob = "0.3.3"
+heck = "0.5.0"
+litrs = { version = "1", default-features = false }
+mimalloc = "0.1.52"
+postcard = { version = "1", default-features = false, features = ["use-std"] }
+protobuf = "=3.7.2"
+pulldown-cmark = { version = "0.13", default-features = false }
+schemars = { version = "1.2", default-features = false }
+scip = "0.10.0"
+serde = { version = "1", default-features = false }
+serde_derive_internals = "0.30.0"
+serde_json = "1"
+similar = { version = "2.7", default-features = false }
+toml = "1"
+toml_edit = "0.25.13"
+tree-sitter = "0.27.1"
+tree-sitter-cpp = "0.23.4"
+tree-sitter-java = "0.23.5"
+tree-sitter-kotlin-ng = "1.1.0"
+tree-sitter-proto = "0.6.0"
+tree-sitter-python = "0.25.0"
+tree-sitter-rust = "0.24.2"
+tree-sitter-typescript = "0.23.2"

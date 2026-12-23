@@ -1,0 +1,3029 @@
+use std::collections::{BTreeMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use fair_base::{BlobId, CitedText, Digest, NoVerdict, NodePath, OwnWords as _, RepoPath, TreeId};
+use fair_form::{Fault, Format, Raw};
+use fair_lang::FindingWords;
+use fair_layer::engine::StageKey;
+use fair_os::{Disk, FileLock, FileStream, Places, Printed, Run, Runner, Stop};
+use fair_project::{CheckLimits, ProjectCommit, ReadCommit, Repository, ViewCommit};
+
+use crate::call::CheckTarget;
+use crate::error::RunFault;
+use crate::on::{Asked, Declared, DocScan, LintRelaxation};
+use crate::pool::Pool;
+use crate::rust::TARGET_DIR;
+use crate::status::CheckState;
+use crate::{
+    CheckAsk, CheckCall, CheckId, CheckOn, CheckResult, CheckStatus, DesignCheck, DesignRun, Hear,
+    RunError, RunNumber,
+};
+
+/// How many passing runs of a check its usual time is read from.
+const RECENT: usize = 5;
+/// How many multiples of its usual time a check runs before it counts as stuck.
+const STUCK_FACTOR: u32 = 4;
+/// The least time a check runs before it counts as stuck, even when its usual run is very short.
+const STUCK_FLOOR: Duration = Duration::from_secs(60);
+
+/// What a command run in a staged slot left: the bytes it wrote to the output path it was given, or what it printed when it wrote none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SlotOutput {
+    /// The file it wrote, stored as a blob, which the tool only moves.
+    Wrote(BlobId),
+    /// It wrote none, and printed this.
+    Nothing(Printed),
+}
+
+/// Which check a run is asked under: the design check, of a commit's own tree or of other files, or a declared check as its tree declares it.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum KeyCheck {
+    Design { own: bool },
+    Declared(Declared),
+    Run(StageKey, bool),
+}
+
+/// What a run in flight is joined by: the tree, the read commit, the check, any declared check or stage run target, and for a declared check or stage run the digest of the ignored files a stage copies in, as they stood when its tree was taken. The design check's scope is no part of it, so every ask of one tree's design check joins one run.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Key {
+    tree: TreeId,
+    commit: ReadCommit,
+    on: ViewCommit,
+    check: KeyCheck,
+    target: CheckTarget,
+    included: Option<Digest>,
+}
+
+impl Key {
+    /// The key of `ask`.
+    fn of(ask: &CheckAsk) -> Key {
+        let (check, target, included) = match &ask.asked {
+            Asked::Declared { declared, target } => (
+                KeyCheck::Declared(declared.clone()),
+                target.clone(),
+                Some(ask.on.included()),
+            ),
+            Asked::Design { .. } => (
+                KeyCheck::Design { own: ask.on.own() },
+                CheckTarget::default(),
+                None,
+            ),
+            Asked::Run {
+                stage,
+                compile_only,
+                target,
+            } => (
+                KeyCheck::Run(stage.clone(), *compile_only),
+                target.clone(),
+                Some(ask.on.included()),
+            ),
+        };
+        Key {
+            tree: ask.on.tree().clone(),
+            commit: ask.on.head().clone(),
+            on: ask.on.on().clone(),
+            check,
+            target,
+            included,
+        }
+    }
+
+    /// The check, as a status names it.
+    fn id(&self) -> CheckId {
+        match &self.check {
+            KeyCheck::Design { .. } => CheckId::DESIGN,
+            KeyCheck::Declared(declared) => CheckId::declared(declared.name.clone()),
+            KeyCheck::Run(stage, _) => CheckId::run(stage.clone()),
+        }
+    }
+}
+
+/// Who waits on a run: an asker that hears its result, a design run narrowed to the asker's scope, or a read of a commit's design check, which takes the run whole.
+enum Waiter {
+    Hear(Box<Hear>, Option<NodePath>),
+    Design(mpsc::Sender<Result<DesignRun, NoVerdict>>),
+}
+
+/// What one run gave: the design check's run, own tree or standing alike, or the machine's failure, which says nothing of the tree; or a declared check's or a stage's run's result.
+enum Ran {
+    Design(Result<DesignRun, RunError>),
+    Declared(CheckResult),
+    Run(CheckResult),
+}
+
+/// A run asked for and not yet heard.
+struct AskedRun {
+    /// The queue's own number of it, so a finished run removes only itself.
+    serial: u64,
+    /// The number of the first asker that numbered it.
+    run: Option<RunNumber>,
+    serves: Vec<RunNumber>,
+    waiting: Vec<Waiter>,
+    since: Instant,
+    stand: Stand,
+    /// Stops only this run's process group without disabling its pool slot.
+    stop: Stop,
+}
+
+/// Where an asked run stands.
+enum Stand {
+    /// It waits for a slot, and its slot has yet to be staged from the checkout `from`, resolved.
+    Queued { from: PathBuf },
+    /// It runs, in `slot` for a declared check and in process for the design check.
+    Running { slot: Option<usize>, since: Instant },
+}
+
+/// The queue's state.
+#[derive(Default)]
+struct Queue {
+    busy: Vec<bool>,
+    asked: BTreeMap<Key, AskedRun>,
+    recent: BTreeMap<KeyCheck, VecDeque<Duration>>,
+    /// A memo of the newest run of a commit's own tree, with that tree and commit: a pure computation of them, so a miss runs it again. The follow and the recheck read its findings through `design_of`, and a new ask of that exact tree and commit hears its result at once through its `Hear`.
+    design: Option<(TreeId, ViewCommit, DesignRun)>,
+    /// The serial the next run takes.
+    next: u64,
+}
+
+impl Queue {
+    /// The middle of `check`'s recent passing times.
+    fn usual(&self, check: &KeyCheck) -> Option<Duration> {
+        let mut times: Vec<Duration> = self.recent.get(check)?.iter().copied().collect();
+        times.sort_unstable();
+        times.get(times.len() / 2).copied()
+    }
+}
+
+/// What the checks share between their copies and the threads that run them.
+struct Shared {
+    repository: Repository,
+    design: DesignCheck,
+    limits: CheckLimits,
+    pool: Pool,
+    runner: Arc<dyn Runner>,
+    queue: Mutex<Queue>,
+    freed: Condvar,
+    pool_stop: Stop,
+}
+
+/// A job's checks: its pool of check checkouts and the processes running in them, the design check over the kinds in use, the runs in flight that a second ask joins, and a memo of the newest commit's design run. It keeps no result: each goes to its hearer. Every check starts the same way, returns at once and is heard once. The pool has one other use, a command run in a slot ([`Checks::slot_output`]). Copies share one queue.
+#[derive(Clone)]
+pub struct Checks {
+    shared: Arc<Shared>,
+}
+
+/// A slot taken, with its lock against other processes that share the pool; dropped, it frees the slot.
+struct Taken<'c> {
+    checks: &'c Checks,
+    slot: usize,
+    _lock: FileLock,
+}
+
+impl Drop for Taken<'_> {
+    fn drop(&mut self) {
+        let mut queue = self.checks.queue();
+        queue.busy[self.slot] = false;
+        drop(queue);
+        self.checks.shared.freed.notify_all();
+    }
+}
+
+/// A run's thread while it runs: dropped before the run is heard, as when the thread fails, it takes its own run out of the queue, and each waiter hears that it gave no verdict.
+struct Running<'c> {
+    checks: &'c Checks,
+    key: &'c Key,
+    serial: u64,
+}
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        let mut queue = self.checks.queue();
+        let mine = queue
+            .asked
+            .get(self.key)
+            .is_some_and(|asked| asked.serial == self.serial);
+        let asked = mine.then(|| queue.asked.remove(self.key)).flatten();
+        drop(queue);
+        drop(asked);
+    }
+}
+
+impl Checks {
+    /// The checks of `repository`'s job, its design check `design`, with `limits` as this machine sets them, each program run through `runner`.
+    #[must_use]
+    pub fn of(
+        design: DesignCheck,
+        repository: &Repository,
+        limits: CheckLimits,
+        runner: Arc<dyn Runner>,
+    ) -> Checks {
+        let slots = limits.concurrency().get();
+        let queue = Queue {
+            busy: vec![false; slots],
+            ..Queue::default()
+        };
+        Checks {
+            shared: Arc::new(Shared {
+                pool: Pool::of(repository),
+                repository: repository.clone(),
+                design,
+                limits,
+                runner,
+                queue: Mutex::new(queue),
+                freed: Condvar::new(),
+                pool_stop: Stop::default(),
+            }),
+        }
+    }
+
+    fn queue(&self) -> MutexGuard<'_, Queue> {
+        (self.shared.queue.lock()).unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Starts `ask` for `asker` and returns at once: `hear` hears its result once. For the design check, the memo's run of that exact tree and commit answers it at once, narrowed to the ask's scope; any other ask hears on the thread that runs it, and an ask of a run already under way joins it, a scoped ask of the design check included. The checks keep no result: each goes to its hearer, which gives it to what it is evidence for.
+    pub fn start(&self, ask: &CheckAsk, asker: RunNumber, hear: Hear) {
+        let unheard = CheckResult::none_for(ask, NoVerdict::Unheard, None);
+        let hear = hear.bound(unheard);
+        let key = Key::of(ask);
+        let queue = self.queue();
+        let scope = match &ask.asked {
+            Asked::Declared { .. } | Asked::Run { .. } => None,
+            Asked::Design { scope } => {
+                if let Some((tree, commit, run)) = &queue.design
+                    && tree == ask.on.tree()
+                    && commit == ask.on.on()
+                {
+                    let result = run.result(scope.as_ref());
+                    drop(queue);
+                    hear.heard(result);
+                    return;
+                }
+                scope.clone()
+            }
+        };
+        self.ask(
+            queue,
+            key,
+            ask,
+            Some(asker),
+            Waiter::Hear(Box::new(hear), scope),
+        );
+    }
+
+    /// The run of the whole design check of `commit`'s own tree, for a reader of its findings: the memo's when it holds that commit's run, or else run, or joined while it runs, and waited for until the one run ends, by the prover's own bounds. It gives no verdict: a verdict reaches an asker only through its `Hear`.
+    ///
+    /// # Errors
+    /// Git fails before the run, or the run gave no verdict.
+    pub fn design_of(&self, commit: &ViewCommit) -> Result<DesignRun, RunError> {
+        let held = (self.queue().design.as_ref())
+            .filter(|(_, of, _)| of == commit)
+            .map(|(_, _, run)| run.clone());
+        if let Some(run) = held {
+            return Ok(run);
+        }
+        let ask = CheckAsk {
+            on: CheckOn::commit(&self.shared.repository, commit)?,
+            asked: Asked::Design { scope: None },
+        };
+        let (tell, heard) = mpsc::channel();
+        self.ask(
+            self.queue(),
+            Key::of(&ask),
+            &ask,
+            None,
+            Waiter::Design(tell),
+        );
+        match heard.recv() {
+            Ok(Ok(of)) => Ok(of),
+            Ok(Err(why)) => Err(RunError(RunFault::NoVerdict(why))),
+            Err(mpsc::RecvError) => Err(RunError(RunFault::NoVerdict(NoVerdict::Unheard))),
+        }
+    }
+
+    /// Adds `waiter` to the run of `key` under way, or starts it on a thread of its own.
+    fn ask(
+        &self,
+        mut queue: MutexGuard<'_, Queue>,
+        key: Key,
+        ask: &CheckAsk,
+        asker: Option<RunNumber>,
+        waiter: Waiter,
+    ) {
+        if let Some(asked) = queue.asked.get_mut(&key) {
+            asked.waiting.push(waiter);
+            if let Some(asker) = asker {
+                asked.run.get_or_insert(asker);
+                if !asked.serves.contains(&asker) {
+                    asked.serves.push(asker);
+                }
+            }
+            return;
+        }
+        let now = Instant::now();
+        let stand = match ask.asked {
+            Asked::Design { .. } => Stand::Running {
+                slot: None,
+                since: now,
+            },
+            Asked::Declared { .. } | Asked::Run { .. } => Stand::Queued {
+                from: Disk::real(ask.on.dir()),
+            },
+        };
+        let serial = queue.next;
+        queue.next += 1;
+        let run = AskedRun {
+            serial,
+            run: asker,
+            serves: asker.into_iter().collect(),
+            waiting: vec![waiter],
+            since: now,
+            stand,
+            stop: Stop::default(),
+        };
+        queue.asked.insert(key.clone(), run);
+        drop(queue);
+        let (checks, ask) = (self.clone(), ask.clone());
+        thread::spawn(move || checks.run(&key, serial, &ask));
+    }
+
+    /// Runs the asked check `key` of `serial`, and tells each who waits.
+    fn run(&self, key: &Key, serial: u64, ask: &CheckAsk) {
+        let running = Running {
+            checks: self,
+            key,
+            serial,
+        };
+        let ran = match &ask.asked {
+            Asked::Design { .. } => {
+                Ran::Design((self.shared.design).run(&self.shared.repository, &ask.on))
+            }
+            Asked::Declared { declared, .. } => {
+                Ran::Declared(self.run_declared(key, serial, ask, declared))
+            }
+            Asked::Run {
+                stage,
+                compile_only,
+                target,
+            } => Ran::Run(self.run_programs(key, serial, ask, stage, (*compile_only, target))),
+        };
+        self.ended(key, serial, ask, &ran);
+        drop(running);
+    }
+
+    /// Takes the run of `key` and `serial` out of the queue with what it gave, and tells each who waited the result of its own call: a declared check's result, or a design run narrowed to each waiter's scope, a commit's own run memoized; or that it gave no verdict, a machine fault of a design run saying nothing of the tree.
+    fn ended(&self, key: &Key, serial: u64, ask: &CheckAsk, ran: &Ran) {
+        let mut queue = self.queue();
+        if queue
+            .asked
+            .get(key)
+            .is_none_or(|asked| asked.serial != serial)
+        {
+            return;
+        }
+        let Some(asked) = queue.asked.remove(key) else {
+            return;
+        };
+        self.shared.freed.notify_all();
+        let since = match asked.stand {
+            Stand::Running { since, .. } => Some(since),
+            Stand::Queued { .. } => None,
+        };
+        // What a waiter hears: a design run narrowed to the waiter's scope.
+        let heard = |scope: Option<&NodePath>| match ran {
+            Ran::Design(Ok(run)) => run.result(scope),
+            Ran::Design(Err(why)) => {
+                let call = CheckCall::design(scope.cloned()).into();
+                CheckResult::none(call, ask.on.digest(), NoVerdict::Machine, Some(why.words()))
+            }
+            Ran::Declared(result) | Ran::Run(result) => result.clone(),
+        };
+        if let Some(since) = since.filter(|_| heard(None).outcome().passed()) {
+            let times = queue.recent.entry(key.check.clone()).or_default();
+            times.push_back(since.elapsed());
+            if times.len() > RECENT {
+                times.pop_front();
+            }
+        }
+        let design = match &ran {
+            Ran::Design(Ok(run)) => {
+                if key.check == (KeyCheck::Design { own: true }) {
+                    queue.design = Some((key.tree.clone(), key.on.clone(), run.clone()));
+                }
+                Ok(run.clone())
+            }
+            Ran::Design(Err(_)) => Err(NoVerdict::Machine),
+            Ran::Declared(_) | Ran::Run(_) => Err(NoVerdict::Unheard),
+        };
+        drop(queue);
+        for waiter in asked.waiting {
+            match waiter {
+                Waiter::Hear(hear, scope) => hear.heard(heard(scope.as_ref())),
+                Waiter::Design(tell) => {
+                    let _ = tell.send(design.clone());
+                }
+            }
+        }
+    }
+
+    /// Waits until no run asked here has yet to stage its slot from the checkout at `dir`, so that checkout can go: each such run stages, or ends unstaged, as when the pool stops.
+    pub fn wait_unread(&self, dir: &Path) {
+        let dir = Disk::real(dir);
+        let mut queue = self.queue();
+        while (queue.asked.values())
+            .any(|asked| matches!(&asked.stand, Stand::Queued { from } if *from == dir))
+        {
+            queue = (self
+                .shared
+                .freed
+                .wait_timeout(queue, Duration::from_secs(1)))
+            .unwrap_or_else(PoisonError::into_inner)
+            .0;
+        }
+    }
+
+    /// Takes a free slot, waiting for one, until the pool stops.
+    fn take_slot(&self) -> Result<Taken<'_>, RunError> {
+        let shared = &self.shared;
+        let mut queue = self.queue();
+        loop {
+            if shared.pool_stop.stopped() {
+                return Err(RunError(RunFault::Stopped));
+            }
+            for slot in 0..queue.busy.len() {
+                if queue.busy[slot] {
+                    continue;
+                }
+                let dir = shared.pool.slot(slot);
+                if let Some(parent) = dir.parent() {
+                    Disk::make_dir(parent)?;
+                }
+                if let Some(lock) = FileLock::take(&dir.with_extension("lock"), Duration::ZERO)? {
+                    queue.busy[slot] = true;
+                    return Ok(Taken {
+                        checks: self,
+                        slot,
+                        _lock: lock,
+                    });
+                }
+            }
+            queue = (shared.freed.wait_timeout(queue, Duration::from_secs(1)))
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+    }
+
+    /// The bounded run of `check` with `target` added to its command in `slot`.
+    fn run_of(&self, check: &Declared, target: &CheckTarget, slot: usize, stop: &Stop) -> Run {
+        let limits = &self.shared.limits;
+        let command = declared_command(
+            check,
+            target.words(),
+            limits.wrapper(),
+            limits.env(),
+            &self.shared.pool.slot(slot),
+            self.shared.pool.target(),
+        );
+        Run::new(command, limits.timeout()).stopped_by(stop)
+    }
+
+    /// Runs the declared check `declared` of `ask` in a free slot staged to its tree, holding the shared target for a cargo check.
+    fn run_declared(
+        &self,
+        key: &Key,
+        serial: u64,
+        ask: &CheckAsk,
+        declared: &Declared,
+    ) -> CheckResult {
+        let result = self.in_slot(key, serial, ask, declared.builds(), |dir, slot, stop| {
+            if let Some(doc_scan) = &declared.doc_scan
+                && let Err(error) = clear_doc_crate_dirs(self.shared.pool.target(), doc_scan)
+            {
+                return CheckResult::none_for(ask, NoVerdict::Unrun, Some(error.words()));
+            }
+            let _relaxed = (declared.lint_relaxation == LintRelaxation::DeferDocs)
+                .then(|| fair_layer::RelaxedDocLints::in_dir(dir));
+            match (self.shared.runner).wait(self.run_of(declared, &key.target, slot, stop)) {
+                Ok(end) => {
+                    let result = CheckResult::ran(
+                        ask.call(),
+                        ask.on.digest(),
+                        &end,
+                        Some(dir),
+                        &declared.args,
+                    )
+                    .with_relaxed(ask.relaxed());
+                    if result.outcome().passed()
+                        && let Some(doc_scan) = &declared.doc_scan
+                    {
+                        match check_doc_html_brackets(
+                            self.shared.pool.target(),
+                            doc_scan,
+                            dir,
+                            ask,
+                            result.is_relaxed(),
+                        ) {
+                            Ok(Some(failed)) => return failed,
+                            Ok(None) => {}
+                            Err(said) => {
+                                return CheckResult::none_for(ask, NoVerdict::Unrun, Some(said));
+                            }
+                        }
+                    }
+                    result
+                }
+                Err(error) => CheckResult::none_for(
+                    ask,
+                    NoVerdict::Unrun,
+                    Some(RunError::from(error).words()),
+                ),
+            }
+        });
+        let mut definition = Vec::new();
+        if fair_form::Json(declared)
+            .write_line(&mut definition)
+            .is_ok()
+        {
+            result.with_definition(&definition)
+        } else {
+            result
+        }
+    }
+
+    /// Runs each program of the run of `stage` in a free slot staged to the tree of `ask`, holding the shared target, since a program may build the one it drives, each given the path its output goes to beside the slot; then the stage's layer judges the outputs. A program that fails, runs past its bound or writes nothing fails the run with what it printed.
+    fn run_programs(
+        &self,
+        key: &Key,
+        serial: u64,
+        ask: &CheckAsk,
+        stage: &StageKey,
+        run_opts: (bool, &CheckTarget),
+    ) -> CheckResult {
+        let compile_only = run_opts.0;
+        self.in_slot(key, serial, ask, true, |dir, _, stop| {
+            let shared = &self.shared;
+            let none = |why, said: FindingWords| CheckResult::none_for(ask, why, Some(said));
+            let mut kept: Vec<PathBuf> = Vec::new();
+            let ran = shared.design.run_stage(
+                &shared.repository,
+                &ask.on,
+                stage,
+                ask.call(),
+                |programs| {
+                    let mut outputs = Vec::new();
+                    for (number, program) in programs.iter().enumerate() {
+                        let output = dir.with_extension(format!("run{number}"));
+                        kept.push(output.clone());
+                        self.run_program(ask, dir, program, &output, run_opts, stop)?;
+                        outputs.push((program.path().clone(), output));
+                    }
+                    Ok(outputs)
+                },
+            );
+            for file in &kept {
+                let _ = Disk::remove_file(file);
+            }
+            ran.map_or_else(
+                |error| none(NoVerdict::Unrun, error.words()),
+                |result| result.with_relaxed(compile_only),
+            )
+        })
+    }
+
+    /// Runs the program `program` of a slot at `dir` to write `output`, under the check timeout and `stop`; the failed result of it when it fails or writes nothing.
+    fn run_program(
+        &self,
+        ask: &CheckAsk,
+        dir: &Path,
+        program: &fair_layer::StageProgram,
+        output: &Path,
+        run_opts: (bool, &CheckTarget),
+        stop: &Stop,
+    ) -> Result<(), Box<CheckResult>> {
+        let (compile_only, target) = run_opts;
+        let shared = &self.shared;
+        let none = |error: RunError| {
+            Box::new(CheckResult::none_for(
+                ask,
+                NoVerdict::Unrun,
+                Some(error.words()),
+            ))
+        };
+        if program.is_host() {
+            use std::fmt::Write as _;
+            let mut meta = format!(
+                "dir={}\ntarget_dir={}\n",
+                dir.display(),
+                shared.pool.target().display()
+            );
+            if compile_only {
+                meta.push_str("compile_only=1\n");
+            }
+            for word in target.words() {
+                let clean: String = word.chars().filter(|c| *c != '\n' && *c != '\r').collect();
+                let trimmed = clean.trim();
+                if !trimmed.is_empty() {
+                    let _ = writeln!(meta, "target={trimmed}");
+                }
+            }
+            let mut cursor = std::io::Cursor::new(meta.into_bytes());
+            fair_os::WholeFile::copy_whole(output, &mut cursor)
+                .map_err(|error| none(RunError::from(error)))?;
+            return Ok(());
+        }
+        let limits = &shared.limits;
+        if let Some(exe) = program.file_to_run(dir) {
+            let _ = Disk::ensure_executable(&exe);
+        }
+        let _seeded_lock = seed_cargo_lock(dir, program);
+        let mut command = program.build_command(dir, output, limits.wrapper());
+        command.envs(limits.env().iter().map(|(k, v)| (k, v)));
+        command
+            .env(TARGET_DIR, shared.pool.target())
+            .env("CARGO_BUILD_BUILD_DIR", shared.pool.target());
+        if target.is_empty() {
+            command.env_remove("FAIR_CHECK_TARGETS");
+        } else {
+            let joined = target
+                .words()
+                .iter()
+                .map(|w| w.replace(['\r', '\n'], ""))
+                .collect::<Vec<_>>()
+                .join(" ");
+            command.env("FAIR_CHECK_TARGETS", joined);
+        }
+        let run = Run::new(command, limits.timeout()).stopped_by(stop);
+        let end = (shared.runner.wait(run)).map_err(|error| none(RunError::from(error)))?;
+        let wrote = Disk::facts(output).is_ok_and(|at| at.is_some_and(|at| !at.is_empty()));
+        if wrote && end.by().verdict().passed() {
+            Ok(())
+        } else {
+            Err(Box::new(
+                CheckResult::unran(ask.call(), ask.on.digest(), &end).with_relaxed(compile_only),
+            ))
+        }
+    }
+
+    /// Runs `then` in a free slot staged to the tree of `ask`, holding the shared target when `builds`, with the slot's directory, its number and this run's stop; the result `then` gives, or that the check was stopped or its slot did not set up.
+    fn in_slot(
+        &self,
+        key: &Key,
+        serial: u64,
+        ask: &CheckAsk,
+        builds: bool,
+        then: impl FnOnce(&Path, usize, &Stop) -> CheckResult,
+    ) -> CheckResult {
+        let none = |why, said: FindingWords| CheckResult::none_for(ask, why, Some(said));
+        let run_stop = {
+            let queue = self.queue();
+            queue
+                .asked
+                .get(key)
+                .filter(|asked| asked.serial == serial)
+                .map(|asked| asked.stop.clone())
+        };
+        let Some(run_stop) = run_stop else {
+            return none(
+                NoVerdict::Stopped,
+                fair_base::said!("the check was stopped before it ran"),
+            );
+        };
+        if run_stop.stopped() {
+            return none(
+                NoVerdict::Stopped,
+                fair_base::said!("the check was stopped before it ran"),
+            );
+        }
+        let taken = match self.take_slot() {
+            Ok(taken) => taken,
+            Err(error @ RunError(RunFault::Stopped)) => {
+                return none(NoVerdict::PoolStopped, error.words());
+            }
+            Err(error) => return none(NoVerdict::Unrun, error.words()),
+        };
+        let shared = &self.shared;
+        let dir = shared.pool.slot(taken.slot);
+        if run_stop.stopped() {
+            return none(
+                NoVerdict::Stopped,
+                fair_base::said!("the check was stopped before it ran"),
+            );
+        }
+        if shared.pool_stop.stopped() {
+            return none(
+                NoVerdict::PoolStopped,
+                fair_base::said!("the check was stopped before it ran"),
+            );
+        }
+        let set_up = || {
+            let worktree = shared.repository.worktree(ask.on.dir())?;
+            let job = shared.repository.checkout();
+            let staged = shared.pool.stage(
+                &dir,
+                &worktree,
+                (&job, ask.on.ephemeral()),
+                &shared.repository.at_tree(ask.on.tree()),
+                ask.on.head(),
+            )?;
+            let held = if builds {
+                let cap = shared.limits.target_cap();
+                let target = shared.pool.target();
+                Some(crate::rust::take(
+                    target, &dir, &staged, &worktree, cap, &run_stop,
+                )?)
+            } else {
+                None
+            };
+            Ok::<_, RunError>(held)
+        };
+        let held = match set_up() {
+            Ok(held) => held,
+            Err(error) => {
+                let why = if matches!(error.0, RunFault::Stopped) {
+                    NoVerdict::Stopped
+                } else {
+                    NoVerdict::Unrun
+                };
+                let said = CitedText::<fair_lang::FindingCites>::from(
+                    "could not set up the check's checkout: ",
+                )
+                .then(&error);
+                return none(why, fair_base::said!(&said));
+            }
+        };
+        if let Some(asked) = self.queue().asked.get_mut(key)
+            && asked.serial == serial
+        {
+            asked.stand = Stand::Running {
+                slot: Some(taken.slot),
+                since: Instant::now(),
+            };
+        }
+        shared.freed.notify_all();
+        let result = then(&dir, taken.slot, &run_stop);
+        drop(held);
+        drop(taken);
+        result
+    }
+
+    /// Every run not yet heard, as a status shows it.
+    #[must_use]
+    pub fn running(&self, now: Instant) -> Vec<CheckStatus> {
+        let queue = self.queue();
+        (queue.asked.iter())
+            .map(|(key, asked)| Self::status(&queue, key, asked, now))
+            .collect()
+    }
+
+    /// The status of the in-flight run serving `run`, if it has not yet ended.
+    #[must_use]
+    pub fn status_of(&self, run: RunNumber, now: Instant) -> Option<CheckStatus> {
+        let queue = self.queue();
+        (queue.asked.iter())
+            .find(|(_, asked)| asked.serves.contains(&run))
+            .map(|(key, asked)| Self::status(&queue, key, asked, now))
+    }
+
+    /// The status of the asked run `key`.
+    fn status(queue: &Queue, key: &Key, asked: &AskedRun, now: Instant) -> CheckStatus {
+        let state = match &asked.stand {
+            Stand::Queued { .. } => CheckState::Queued {
+                waiting: now.saturating_duration_since(asked.since),
+            },
+            Stand::Running { slot, since } => CheckState::Running {
+                running: now.saturating_duration_since(*since),
+                usual: queue.usual(&key.check),
+                processes: if slot.is_some() {
+                    asked.stop.running()
+                } else {
+                    Vec::new()
+                },
+            },
+        };
+        CheckStatus {
+            run: asked.run,
+            check: key.id(),
+            serves: asked.serves.clone(),
+            state,
+        }
+    }
+
+    /// Each running declared check that has run far past its usual passing time, with its run number and description.
+    #[must_use]
+    pub fn stuck(&self, now: Instant) -> Vec<(RunNumber, RunError)> {
+        let queue = self.queue();
+        let mut out = Vec::new();
+        for (key, asked) in &queue.asked {
+            let (Some(run), KeyCheck::Declared(declared)) = (asked.run, &key.check) else {
+                continue;
+            };
+            let Stand::Running {
+                slot: Some(_),
+                since,
+            } = asked.stand
+            else {
+                continue;
+            };
+            let Some(usual) = queue.usual(&key.check) else {
+                continue;
+            };
+            let running = now.saturating_duration_since(since);
+            if running >= usual.saturating_mul(STUCK_FACTOR).max(STUCK_FLOOR) {
+                out.push((
+                    run,
+                    RunError(RunFault::Stuck {
+                        check: declared.name.clone(),
+                        running_secs: running.as_secs(),
+                        usual_secs: usual.as_secs(),
+                    }),
+                ));
+            }
+        }
+        out
+    }
+
+    /// Stops the single in-flight declared run serving `run` without closing the pool, returning whether such a run was found.
+    #[must_use]
+    pub fn stop(&self, run: RunNumber) -> bool {
+        let stop = {
+            let queue = self.queue();
+            queue
+                .asked
+                .values()
+                .find(|asked| asked.run == Some(run) || asked.serves.contains(&run))
+                .map(|asked| asked.stop.clone())
+        };
+        if let Some(stop) = stop {
+            stop.stop();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Stops every declared run and the pool, and waits until no slot is busy; a design check's run ends by itself.
+    pub fn stop_all(&self) {
+        self.shared.pool_stop.stop();
+        let stops: Vec<Stop> = (self.queue().asked.values())
+            .map(|asked| asked.stop.clone())
+            .collect();
+        for stop in stops {
+            stop.stop();
+        }
+        let mut queue = self.queue();
+        while queue.busy.iter().any(|busy| *busy) {
+            queue = (self.shared.freed.wait(queue)).unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    /// Stops every run as [`Checks::stop_all`] does, and removes the pool's checkouts, which a finished job leaves no use for.
+    ///
+    /// # Errors
+    /// The pool's folder cannot be removed.
+    pub fn end(&self) -> Result<(), RunError> {
+        self.stop_all();
+        self.shared.pool.remove()
+    }
+
+    /// Removes the check pool's checkouts for `repository`, leaving the shared build target intact.
+    ///
+    /// # Errors
+    /// The pool's folder cannot be removed.
+    pub fn remove_pool(repository: &Repository) -> Result<(), RunError> {
+        Pool::of(repository).remove()
+    }
+
+    /// What the command `command` makes for a slot's directory and an output path left, run in a slot of the pool staged to `commit`'s own tree, bounded by the check timeout, with the shared build target.
+    ///
+    /// # Errors
+    /// The slot does not stage, the program does not start, or it runs past its bound.
+    pub fn slot_output(
+        &self,
+        commit: &ProjectCommit<impl fair_project::Whole>,
+        command: impl FnOnce(&Path, &Path) -> Command,
+    ) -> Result<SlotOutput, RunError> {
+        let taken = self.take_slot()?;
+        let shared = &self.shared;
+        let dir = shared.pool.slot(taken.slot);
+        let output = dir.with_extension("output");
+        let ran = (|| {
+            let worktree = shared.repository.checkout();
+            let snapshot = shared.repository.at(commit)?;
+            let staged = shared
+                .pool
+                .stage(&dir, &worktree, (&worktree, &[]), &snapshot, commit)?;
+            let stop = &shared.pool_stop;
+            let cap = shared.limits.target_cap();
+            let _held =
+                crate::rust::take(shared.pool.target(), &dir, &staged, &worktree, cap, stop)?;
+            let mut command = command(&dir, &output);
+            command.current_dir(&dir);
+            command.envs(shared.limits.env().iter().map(|(k, v)| (k, v)));
+            command
+                .env(TARGET_DIR, shared.pool.target())
+                .env("CARGO_BUILD_BUILD_DIR", shared.pool.target());
+            let run = Run::new(command, shared.limits.timeout()).stopped_by(stop);
+            let end = shared.runner.wait(run)?;
+            if end.by().at_bound() {
+                return Err(RunError(RunFault::SlotTimedOut));
+            }
+            let wrote = Disk::facts(&output).is_ok_and(|at| at.is_some_and(|at| !at.is_empty()));
+            if !wrote {
+                return Ok(SlotOutput::Nothing(end.printed().clone()));
+            }
+            let file = FileStream::open(&output).map_err(crate::error::io(&output))?;
+            Ok(SlotOutput::Wrote(shared.repository.put_file(file)?))
+        })();
+        let _ = Disk::remove_file(&output);
+        drop(taken);
+        ran
+    }
+}
+
+/// Appends `extra` to the last configured `key` value in `env`, or returns `extra` alone when unset or empty.
+fn append_env_flag(env: &[(String, String)], key: &str, extra: &str) -> String {
+    match env.iter().rfind(|(k, _)| k == key) {
+        Some((_, v)) if !v.trim().is_empty() => format!("{v} {extra}"),
+        _ => extra.to_owned(),
+    }
+}
+
+/// The arguments `check` runs with and the folder it runs in under `slot_dir`. A cargo command that names a manifest with `--manifest-path` runs in that manifest's folder without the flag, so cargo reads that folder's `.cargo/config.toml` and its ancestors', as it does for a command run there. Any other command runs in `slot_dir` with its arguments as declared.
+fn in_manifest_dir(check: &Declared, slot_dir: &Path) -> (Vec<String>, PathBuf) {
+    if check.program != "cargo" {
+        return (check.args.clone(), slot_dir.to_path_buf());
+    }
+    let mut args = Vec::with_capacity(check.args.len());
+    let mut dir = slot_dir.to_path_buf();
+    let mut iter = check.args.iter();
+    while let Some(arg) = iter.next() {
+        // What follows `--` is the tool's, not cargo's.
+        if arg == "--" {
+            args.push(arg.clone());
+            args.extend(iter.by_ref().cloned());
+            break;
+        }
+        let manifest = if arg == "--manifest-path" {
+            iter.next().map(String::as_str)
+        } else {
+            arg.strip_prefix("--manifest-path=")
+        };
+        if let Some(manifest_path) = manifest {
+            let rel = Path::new(manifest_path);
+            let safe_rel = !rel.is_absolute()
+                && rel.components().all(|c| {
+                    matches!(
+                        c,
+                        std::path::Component::Normal(_) | std::path::Component::CurDir
+                    )
+                });
+            if safe_rel
+                && let Some(parent) = rel.parent()
+                && !parent.as_os_str().is_empty()
+            {
+                dir = slot_dir.join(parent);
+            }
+            continue;
+        }
+        args.push(arg.clone());
+    }
+    (args, dir)
+}
+
+/// Builds the [`Command`] for a declared check with `target_words`, `wrapper`, `env`, lint relaxations, and `RUSTDOCFLAGS` applied, run where [`in_manifest_dir`] says.
+fn declared_command(
+    check: &Declared,
+    target_words: &[String],
+    wrapper: &[String],
+    env: &[(String, String)],
+    slot_dir: &Path,
+    target_dir: &Path,
+) -> Command {
+    let (args, dir) = in_manifest_dir(check, slot_dir);
+    let mut line: Vec<String> = wrapper.to_vec();
+    line.push(check.program.clone());
+    let program_args_start = line.len();
+    if let Some(dash) = args.iter().position(|arg| arg == "--") {
+        line.extend(args[..dash].iter().cloned());
+        line.extend(target_words.iter().cloned());
+        line.extend(args[dash..].iter().cloned());
+    } else {
+        line.extend(args.iter().cloned());
+        line.extend(target_words.iter().cloned());
+    }
+    let mut extra_rustflags: Option<String> = None;
+    match check.lint_relaxation {
+        LintRelaxation::None => {}
+        LintRelaxation::CapAll => {
+            extra_rustflags = Some("--cap-lints=allow".to_owned());
+        }
+        LintRelaxation::DeferDocs => {
+            if check.is_cargo_clippy() {
+                if !line[program_args_start..].iter().any(|arg| arg == "--") {
+                    line.push("--".to_owned());
+                }
+                for lint in fair_layer::DEFERRED_DOC_LINTS {
+                    line.push("-A".to_owned());
+                    line.push((*lint).to_owned());
+                }
+            } else if check.can_defer_docs() {
+                extra_rustflags = Some(crate::rust::deferred_doc_rustflags());
+            }
+        }
+    }
+    let mut words = line.into_iter();
+    let mut command = Command::new(words.next().unwrap_or_default());
+    command.args(words).current_dir(dir);
+    command.envs(env.iter().map(|(k, v)| (k, v)));
+    if check.builds() {
+        command
+            .env(TARGET_DIR, target_dir)
+            .env("CARGO_BUILD_BUILD_DIR", target_dir);
+    }
+    if let Some(extra) = &extra_rustflags {
+        command.env("RUSTFLAGS", append_env_flag(env, "RUSTFLAGS", extra));
+    }
+    if let Some(extra) = &check.rustdocflags {
+        command.env("RUSTDOCFLAGS", append_env_flag(env, "RUSTDOCFLAGS", extra));
+    }
+    command
+}
+
+/// Guards a temporary `Cargo.lock` seeded into a standalone manifest directory,
+/// holding an exclusive file lock for the duration of the command and removing
+/// the seeded file on drop before releasing the lock.
+pub(crate) struct SeededLock {
+    path: PathBuf,
+    _lock: FileLock,
+}
+
+impl Drop for SeededLock {
+    fn drop(&mut self) {
+        let _ = Disk::remove_file(&self.path);
+    }
+}
+
+/// Seeds a standalone Cargo manifest directory (such as `<verify>/adapters/rust/`) with a
+/// `Cargo.lock` atomically copied from a workspace in `dir` when the manifest has no lockfile
+/// of its own, returning an RAII guard that removes the file when dropped.
+pub(crate) fn seed_cargo_lock(
+    dir: &Path,
+    program: &fair_layer::StageProgram,
+) -> Option<SeededLock> {
+    use fair_os::WholeFile as _;
+
+    static SEED_SEQ: AtomicU64 = AtomicU64::new(0);
+
+    let manifest = program.cargo_manifest(dir)?;
+    let parent = manifest.parent()?;
+    let dest = parent.join("Cargo.lock");
+    let canonical_dest = Disk::real(parent).join("Cargo.lock");
+    let lock_key = Digest::of(canonical_dest.display().to_string().as_bytes());
+    let lock_dir = Places::user_temp_dir("fair-cargo-locks").ok()?;
+    let lock_path = lock_dir.join(format!("{lock_key}.lock"));
+    let lock = FileLock::take(&lock_path, Duration::from_secs(300))
+        .ok()
+        .flatten()?;
+    if Disk::exists(&dest) {
+        return None;
+    }
+    let source = find_workspace_cargo_lock(dir)?;
+    let mut from = FileStream::open(&source).ok()?;
+    let seq = SEED_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = parent.join(format!(".Cargo.lock.fair-{}-{seq}.tmp", std::process::id()));
+    if tmp.as_path().copy_whole(&mut from).is_err() {
+        let _ = Disk::remove_file(&tmp);
+        return None;
+    }
+    if Disk::rename(&tmp, &dest).is_err() {
+        let _ = Disk::remove_file(&tmp);
+        return None;
+    }
+    Some(SeededLock {
+        path: dest,
+        _lock: lock,
+    })
+}
+
+/// Finds a workspace `Cargo.lock` in `dir`, preferring the root lockfile and otherwise picking
+/// the largest `Cargo.lock` within two directory levels under `dir`.
+fn find_workspace_cargo_lock(dir: &Path) -> Option<PathBuf> {
+    let root = dir.join("Cargo.lock");
+    if Disk::is_file(&root) {
+        return Some(root);
+    }
+    let mut best: Option<(u64, PathBuf)> = None;
+    let mut consider = |candidate: PathBuf| {
+        if let Ok(Some(facts)) = Disk::facts(&candidate)
+            && Disk::is_file(&candidate)
+            && best.as_ref().is_none_or(|(len, _)| facts.len() > *len)
+        {
+            best = Some((facts.len(), candidate));
+        }
+    };
+    for entry in Disk::list(dir).ok().flatten().unwrap_or_default() {
+        let name = entry.name();
+        if name == ".git" || name == "target" || !Disk::is_folder(entry.path()) {
+            continue;
+        }
+        consider(entry.path().join("Cargo.lock"));
+        for child in Disk::list(entry.path()).ok().flatten().unwrap_or_default() {
+            if Disk::is_folder(child.path()) {
+                consider(child.path().join("Cargo.lock"));
+            }
+        }
+    }
+    best.map(|(_, path)| path)
+}
+
+/// Raw lossy UTF-8 text of a rendered rustdoc HTML file.
+struct HtmlText(String);
+
+impl Format for HtmlText {
+    type Fault = Fault;
+
+    fn read(raw: Raw<'_>) -> Result<Self, Self::Fault> {
+        Ok(HtmlText(raw.lossy().into_owned()))
+    }
+}
+
+/// Unresolved intra-doc links (`[<code>...</code>]`) and source link parsed from one rustdoc HTML file.
+struct UnresolvedDocLinks {
+    tokens: Vec<String>,
+    source_href: Option<String>,
+}
+
+impl UnresolvedDocLinks {
+    fn scan(html: &str, local_crates: &[String]) -> Self {
+        if !html.contains("[<code>") {
+            return UnresolvedDocLinks {
+                tokens: Vec::new(),
+                source_href: None,
+            };
+        }
+        let source_href = extract_rustdoc_source_href(html);
+        let page_local = href_is_local(source_href.as_deref(), local_crates);
+        // Skip inlined foreign cross-crate re-export pages whose source lives outside this deliverable's crates.
+        if page_local == Some(false) {
+            return UnresolvedDocLinks {
+                tokens: Vec::new(),
+                source_href: None,
+            };
+        }
+        let tokens = find_unresolved_tokens(html, local_crates, page_local == Some(true));
+        UnresolvedDocLinks {
+            source_href: if tokens.is_empty() { None } else { source_href },
+            tokens,
+        }
+    }
+}
+
+/// Finds the start of the next `<{tag}>` / `<{tag} ...>` opening tag in `html`.
+fn find_open_tag(html: &str, tag: &str) -> Option<usize> {
+    let needle = format!("<{tag}");
+    let mut offset = 0;
+    while let Some(rel) = html[offset..].find(&needle) {
+        let pos = offset + rel;
+        let next = html.as_bytes().get(pos + needle.len()).copied();
+        if matches!(next, Some(b'>' | b' ' | b'\t' | b'\n' | b'\r' | b'/')) {
+            return Some(pos);
+        }
+        offset = pos + needle.len();
+    }
+    None
+}
+
+/// Returns the byte offset immediately after the balanced `</{tag}>` closing `html[after_open..]`.
+fn skip_balanced_element(html: &str, after_open: usize, tag: &str) -> usize {
+    let close_needle = format!("</{tag}>");
+    let mut depth = 1usize;
+    let mut pos = after_open;
+    while pos < html.len() {
+        let tail = &html[pos..];
+        let next_open = find_open_tag(tail, tag);
+        let next_close = tail.find(&close_needle);
+        match (next_open, next_close) {
+            (Some(o_idx), Some(c_idx)) if o_idx < c_idx => {
+                let Some(gt) = tail[o_idx..].find('>') else {
+                    break;
+                };
+                if !tail[o_idx..o_idx + gt].trim_end().ends_with('/') {
+                    depth += 1;
+                }
+                pos += o_idx + gt + 1;
+            }
+            (_, Some(c_idx)) => {
+                depth -= 1;
+                pos += c_idx + close_needle.len();
+                if depth == 0 {
+                    return pos;
+                }
+            }
+            _ => break,
+        }
+    }
+    html.len()
+}
+
+/// Whether a rustdoc source `href` names one of `local_crates`, or `None` when `href` carries no
+/// `src/<crate>/` segment.
+fn href_is_local(href: Option<&str>, local_crates: &[String]) -> Option<bool> {
+    let crate_name = href.and_then(source_crate_of_href)?;
+    Some(local_crates.iter().any(|local| local == crate_name))
+}
+
+/// Walks opening tags starting with `open_prefix`, returning the first `Some` mapped from a tag's
+/// attribute slice.
+fn find_tag_attrs<'a, T>(
+    html: &'a str,
+    open_prefix: &str,
+    mut f: impl FnMut(&'a str) -> Option<T>,
+) -> Option<T> {
+    let mut rest = html;
+    while let Some(open) = rest.find(open_prefix) {
+        let after = &rest[open + open_prefix.len()..];
+        let close = after.find('>')?;
+        if let Some(found) = f(&after[..close]) {
+            return Some(found);
+        }
+        rest = &after[close + 1..];
+    }
+    None
+}
+
+/// Whether `summary`'s rustdoc source link belongs outside `local_crates` (treating a missing
+/// source link as foreign only when the page itself emits local source links, so
+/// `#![doc(html_no_source)]` pages do not skip local impls).
+fn summary_is_foreign_source(
+    summary: &str,
+    local_crates: &[String],
+    page_has_local_source: bool,
+) -> bool {
+    href_is_local(
+        extract_rustdoc_source_href(summary).as_deref(),
+        local_crates,
+    )
+    .map_or(page_has_local_source, |is_local| !is_local)
+}
+
+/// Whether `summary` contains a `<section ...>` for an impl block, trait-impl item, or method
+/// (covering foreign blanket impls, inherited foreign trait methods, and `Deref` target methods).
+fn summary_is_impl_or_method(summary: &str) -> bool {
+    find_tag_attrs(summary, "<section ", |attrs| {
+        (has_html_class(attrs, "trait-impl")
+            || has_html_class(attrs, "impl")
+            || has_html_class(attrs, "method"))
+        .then_some(())
+    })
+    .is_some()
+}
+
+/// Cached forward needle position in a single HTML scan, keeping total search work O(|html|).
+#[derive(Default)]
+struct Needle {
+    next: Option<usize>,
+    done: bool,
+}
+
+impl Needle {
+    fn at(
+        &mut self,
+        html: &str,
+        pos: usize,
+        find: impl FnOnce(&str) -> Option<usize>,
+    ) -> Option<usize> {
+        if self.done {
+            return None;
+        }
+        if let Some(idx) = self.next
+            && idx >= pos
+        {
+            return Some(idx);
+        }
+        if let Some(rel) = find(&html[pos..]) {
+            let abs = pos + rel;
+            self.next = Some(abs);
+            Some(abs)
+        } else {
+            self.next = None;
+            self.done = true;
+            None
+        }
+    }
+}
+
+/// Next token or skipped block encountered while scanning rustdoc HTML.
+#[derive(Clone, Copy)]
+enum HtmlStep {
+    Bracket,
+    Pre,
+    InheritedDoc,
+    Details,
+}
+
+/// Scans rustdoc HTML outside `<pre>...</pre>` blocks, copied trait-definition summaries
+/// (`<div class='docblock'>`), and foreign impl/trait-impl/Deref-method toggles for literal
+/// `[<code>...</code>]` spans (requiring the closing `]` immediately after `</code>` so
+/// mathematical intervals such as `[<code>begin</code>, <code>end</code>)` do not false-positive).
+fn find_unresolved_tokens(
+    html: &str,
+    local_crates: &[String],
+    page_has_local_source: bool,
+) -> Vec<String> {
+    const INHERITED_DOC: &str = "<div class='docblock'>";
+    let mut tokens = Vec::new();
+    let (mut bracket, mut pre, mut inherited, mut details) = (
+        Needle::default(),
+        Needle::default(),
+        Needle::default(),
+        Needle::default(),
+    );
+    let mut pos = 0usize;
+    while let Some(b_idx) = bracket.at(html, pos, |s| s.find("[<code>")) {
+        let (idx, step) = [
+            Some((b_idx, HtmlStep::Bracket)),
+            pre.at(html, pos, |s| find_open_tag(s, "pre"))
+                .map(|i| (i, HtmlStep::Pre)),
+            inherited
+                .at(html, pos, |s| s.find(INHERITED_DOC))
+                .map(|i| (i, HtmlStep::InheritedDoc)),
+            details
+                .at(html, pos, |s| find_open_tag(s, "details"))
+                .map(|i| (i, HtmlStep::Details)),
+        ]
+        .into_iter()
+        .flatten()
+        .min_by_key(|&(i, _)| i)
+        .unwrap_or((b_idx, HtmlStep::Bracket));
+        match step {
+            HtmlStep::Pre => {
+                let after_pre = idx + 4;
+                if let Some(close) = html[after_pre..].find("</pre>") {
+                    pos = after_pre + close + "</pre>".len();
+                } else {
+                    break;
+                }
+            }
+            HtmlStep::InheritedDoc => {
+                pos = skip_balanced_element(html, idx + INHERITED_DOC.len(), "div");
+            }
+            HtmlStep::Details => {
+                let Some(gt) = html[idx..].find('>') else {
+                    break;
+                };
+                let after_gt = idx + gt + 1;
+                if let Some(after_summary) = html[after_gt..].strip_prefix("<summary>")
+                    && let Some(end_summary) = after_summary.find("</summary>")
+                    && summary_is_impl_or_method(&after_summary[..end_summary])
+                    && summary_is_foreign_source(
+                        &after_summary[..end_summary],
+                        local_crates,
+                        page_has_local_source,
+                    )
+                {
+                    pos = skip_balanced_element(html, after_gt, "details");
+                } else {
+                    pos = after_gt;
+                }
+            }
+            HtmlStep::Bracket => {
+                let after_open = idx + "[<code>".len();
+                let Some(end) = html[after_open..].find("</code>") else {
+                    break;
+                };
+                let after_close = after_open + end + "</code>".len();
+                if html[after_close..].starts_with(']') {
+                    let cleaned = strip_html_tags(&html[after_open..after_open + end]);
+                    let token = if cleaned.is_empty() {
+                        "<empty>".to_owned()
+                    } else {
+                        cleaned
+                    };
+                    if !tokens.contains(&token) {
+                        tokens.push(token);
+                    }
+                    pos = after_close + 1;
+                } else {
+                    pos = after_close;
+                }
+            }
+        }
+    }
+    tokens
+}
+
+/// Reads the double-quoted value of HTML attribute `name` within a tag's attribute slice.
+fn html_attr_value<'a>(attrs: &'a str, name: &str) -> Option<&'a str> {
+    let needle = format!("{name}=\"");
+    let mut offset = 0;
+    while let Some(rel) = attrs[offset..].find(&needle) {
+        let pos = offset + rel;
+        let boundary_ok = pos == 0 || attrs.as_bytes()[pos - 1].is_ascii_whitespace();
+        let value_start = pos + needle.len();
+        if boundary_ok && let Some(end_q) = attrs[value_start..].find('"') {
+            return Some(&attrs[value_start..value_start + end_q]);
+        }
+        offset = value_start;
+    }
+    None
+}
+
+/// Whether the tag's `class="..."` attribute contains `expected` as a whitespace-delimited token.
+fn has_html_class(attrs: &str, expected: &str) -> bool {
+    html_attr_value(attrs, "class")
+        .is_some_and(|classes| classes.split_ascii_whitespace().any(|tok| tok == expected))
+}
+
+/// Extracts the `href` attribute from the first rustdoc `<a ... class="... src ..." ...>` source link.
+fn extract_rustdoc_source_href(html: &str) -> Option<String> {
+    find_tag_attrs(html, "<a ", |attrs| {
+        has_html_class(attrs, "src")
+            .then(|| html_attr_value(attrs, "href"))
+            .flatten()
+            .map(str::to_owned)
+    })
+}
+
+/// Extracts the rustdoc source crate directory name from a `src/<crate>/...` link `href`.
+fn source_crate_of_href(href: &str) -> Option<&str> {
+    let no_frag = href.split('#').next().unwrap_or(href);
+    let mut offset = 0;
+    while let Some(rel) = no_frag[offset..].find("src/") {
+        let pos = offset + rel;
+        let at_segment = pos == 0 || no_frag.as_bytes()[pos - 1] == b'/';
+        if at_segment {
+            let tail = &no_frag[pos + "src/".len()..];
+            if let Some((crate_name, _)) = tail.split_once('/')
+                && !crate_name.is_empty()
+            {
+                return Some(crate_name);
+            }
+        }
+        offset = pos + "src/".len();
+    }
+    None
+}
+
+/// Removes HTML tags and collapses whitespace inside a `[<code>...</code>]` span.
+fn strip_html_tags(raw: &str) -> String {
+    let mut plain = String::with_capacity(raw.len());
+    let mut in_tag = false;
+    for ch in raw.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => plain.push(ch),
+            _ => {}
+        }
+    }
+    plain
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Removes stale rustdoc HTML directories for `doc_scan.crates` under `<target>/doc/` and
+/// `<target>/*/doc/`, propagating any real OS removal error.
+fn clear_doc_crate_dirs(target_dir: &Path, doc_scan: &DocScan) -> Result<(), RunError> {
+    let mut triple_doc_dirs = Vec::new();
+    if let Some(entries) = Disk::list(target_dir)? {
+        for entry in entries {
+            let candidate = entry.path().join("doc");
+            if Disk::is_folder(&candidate) {
+                triple_doc_dirs.push(candidate);
+            }
+        }
+    }
+    for doc_crate in &doc_scan.crates {
+        Disk::remove_dir(&target_dir.join("doc").join(doc_crate))?;
+        for doc_dir in &triple_doc_dirs {
+            Disk::remove_dir(&doc_dir.join(doc_crate))?;
+        }
+    }
+    Ok(())
+}
+
+/// Locates `<target>/doc/<doc_crate>` (falling back to `<target>/*/doc/<doc_crate>` when Cargo
+/// writes target-triple doc outputs) after `cargo doc --no-deps` exits 0.
+fn locate_doc_crate_dirs(target_dir: &Path, doc_crate: &str) -> Result<Vec<PathBuf>, RunError> {
+    let direct = target_dir.join("doc").join(doc_crate);
+    if Disk::is_folder(&direct) {
+        return Ok(vec![direct]);
+    }
+    let mut dirs = Vec::new();
+    if let Some(entries) = Disk::list(target_dir)? {
+        for entry in entries {
+            let candidate = entry.path().join("doc").join(doc_crate);
+            if Disk::is_folder(&candidate) {
+                dirs.push(candidate);
+            }
+        }
+    }
+    dirs.sort();
+    Ok(dirs)
+}
+
+/// Resolves a rustdoc HTML page back to a crate source `RepoPath` inside `slot_dir`.
+fn resolve_doc_source_path(
+    slot_dir: &Path,
+    manifest_dir: &str,
+    doc_crate: &str,
+    source_href: Option<&str>,
+) -> Option<RepoPath> {
+    let prefix_src = |rel: &str| -> String {
+        if manifest_dir.is_empty() {
+            format!("src/{rel}")
+        } else {
+            format!("{manifest_dir}/src/{rel}")
+        }
+    };
+    if let Some(href) = source_href {
+        let no_frag = href.split('#').next().unwrap_or(href);
+        let needle = format!("src/{doc_crate}/");
+        if let Some(idx) = no_frag.find(&needle) {
+            let tail = &no_frag[idx + needle.len()..];
+            if let Some(rel_rs) = tail.strip_suffix(".html") {
+                for candidate in [prefix_src(rel_rs), prefix_src(&format!("bin/{rel_rs}"))] {
+                    if Disk::is_file(&slot_dir.join(&candidate))
+                        && let Ok(repo_path) = candidate.parse::<RepoPath>()
+                    {
+                        return Some(repo_path);
+                    }
+                }
+            }
+        }
+    }
+    for fallback in ["lib.rs", "main.rs"] {
+        let candidate = prefix_src(fallback);
+        if Disk::is_file(&slot_dir.join(&candidate))
+            && let Ok(repo_path) = candidate.parse::<RepoPath>()
+        {
+            return Some(repo_path);
+        }
+    }
+    None
+}
+
+/// Formats one crate HTML file's unresolved `[<code>...</code>]` tokens as a concise diagnostic line.
+fn format_unresolved_doc_line(
+    crate_doc_dir: &Path,
+    doc_crate: &str,
+    path: &Path,
+    tokens: &[String],
+) -> String {
+    let rel = path
+        .strip_prefix(crate_doc_dir)
+        .map_or_else(|_| path.display().to_string(), |p| p.display().to_string());
+    let html_path = format!("doc/{doc_crate}/{rel}");
+    let formatted: Vec<String> = tokens
+        .iter()
+        .take(20)
+        .map(|tok| format!("[`{tok}`]"))
+        .collect();
+    let extra = tokens.len().saturating_sub(formatted.len());
+    let token_list = if extra > 0 {
+        format!("{} (+{extra} more)", formatted.join(", "))
+    } else {
+        formatted.join(", ")
+    };
+    format!("- `{html_path}`: unresolved intra-doc link(s) {token_list}")
+}
+
+/// Scans each expected rustdoc HTML directory in `doc_scan.crates` after `cargo doc --no-deps`
+/// exits 0. Fails the check if any local crate HTML page renders literal `[<code>...</code>]`,
+/// skips inlined foreign dependency re-exports, and returns `Err` (`NoVerdict::Unrun`) on I/O
+/// failure or when zero HTML files exist for an expected crate.
+fn check_doc_html_brackets(
+    target_dir: &Path,
+    doc_scan: &DocScan,
+    slot_dir: &Path,
+    ask: &CheckAsk,
+    relaxed: bool,
+) -> Result<Option<CheckResult>, FindingWords> {
+    let mut lines: Vec<String> = Vec::new();
+    let mut named: BTreeMap<RepoPath, Vec<String>> = BTreeMap::new();
+    for doc_crate in &doc_scan.crates {
+        let dirs = locate_doc_crate_dirs(target_dir, doc_crate).map_err(|e| e.words())?;
+        let mut html_count = 0usize;
+        for crate_doc_dir in &dirs {
+            let files = Disk::files_under(crate_doc_dir, |_| false)
+                .map_err(|e| RunError::from(e).words())?;
+            for path in files {
+                if path.extension().is_none_or(|ext| ext != "html") {
+                    continue;
+                }
+                html_count += 1;
+                let page = match Disk::read::<HtmlText>(&path)
+                    .map_err(|e| crate::error::io(&path)(e).words())?
+                    .present()
+                {
+                    Ok(Some(page)) => page,
+                    Ok(None) => {
+                        return Err(fair_base::said!(&format!(
+                            "rustdoc HTML file disappeared before scanning: `{}`",
+                            path.display()
+                        )));
+                    }
+                    Err(fault) => {
+                        return Err(fair_base::said!(&format!(
+                            "failed to read rustdoc HTML `{}`: {fault}",
+                            path.display()
+                        )));
+                    }
+                };
+                let parsed = UnresolvedDocLinks::scan(&page.0, &doc_scan.crates);
+                if parsed.tokens.is_empty() {
+                    continue;
+                }
+                let detail =
+                    format_unresolved_doc_line(crate_doc_dir, doc_crate, &path, &parsed.tokens);
+                if let Some(repo_path) = resolve_doc_source_path(
+                    slot_dir,
+                    &doc_scan.manifest_dir,
+                    doc_crate,
+                    parsed.source_href.as_deref(),
+                ) {
+                    named.entry(repo_path).or_default().push(detail.clone());
+                }
+                lines.push(detail);
+            }
+        }
+        if html_count == 0 {
+            return Err(fair_base::said!(&format!(
+                "cargo doc produced no HTML pages under `doc/{doc_crate}/`"
+            )));
+        }
+    }
+    if lines.is_empty() {
+        return Ok(None);
+    }
+    let message = format!(
+        "rustdoc rendered unresolved intra-doc links as literal `[<code>...</code>]` in crate HTML (link only crate-local symbols with ``[`...`]`` and write cross-crate or non-Rust symbols in plain backticks):\n{}",
+        lines.join("\n")
+    );
+    Ok(Some(
+        CheckResult::failed_printed((ask.call(), ask.on.digest()), &message, named)
+            .with_relaxed(relaxed),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use fair_form::Whole;
+    use fair_layer::engine::InUse;
+    use fair_os::{By, Emitted, End, Exit, OsError, Processes, Scratch, WholeFile as _};
+    use fair_project::{GitCaller, Identity, Opening};
+
+    fn test_caller() -> GitCaller {
+        GitCaller {
+            mark: fair_base::fixed!(fair_project::EnvMark, "FAIR_RUN_TEST"),
+            identity: fair_base::fixed!(Identity, "Ann <ann@example.com>"),
+            leaves_out: Vec::new(),
+            bound: Duration::from_secs(30),
+        }
+    }
+
+    /// Creates a minimal git repository on `main` holding `files` in a single commit.
+    fn git_repo(files: &[(&str, &str)]) -> (Scratch, Repository, ViewCommit) {
+        let scratch = Scratch::new().unwrap();
+        let dir = scratch.path();
+        for (rel, text) in files {
+            let at = dir.join(rel);
+            Disk::make_dir(at.parent().unwrap()).unwrap();
+            at.write_whole(&Whole((*text).to_owned())).unwrap();
+        }
+        let git = |args: &[&str]| {
+            let mut cmd = Command::new("git");
+            cmd.arg("-C").arg(dir).args(args);
+            for (k, v) in [("NAME", "Ann"), ("EMAIL", "ann@example.com")] {
+                cmd.env(format!("GIT_AUTHOR_{k}"), v);
+                cmd.env(format!("GIT_COMMITTER_{k}"), v);
+            }
+            let end = Processes
+                .wait(Run::new(cmd, Duration::from_secs(30)))
+                .unwrap();
+            assert!(end.succeeded(), "git {args:?}: {}", end.printed().err());
+        };
+        git(&["init", "--quiet", "-b", "main"]);
+        git(&["add", "--all"]);
+        git(&["commit", "--quiet", "-m", "Start"]);
+        let in_use = InUse::new(Vec::new(), Vec::new(), &[], &[]).unwrap();
+        let opening = Opening::over(in_use.language().clone(), test_caller()).unwrap();
+        let repo = Repository::open(dir, &opening).unwrap();
+        let head = repo.head().unwrap();
+        (scratch, repo, head)
+    }
+
+    /// A runner whose first call succeeds immediately and whose second call blocks until released,
+    /// signaling once entered so a test can observe the in-flight queue deterministically.
+    struct GatedRunner {
+        calls: AtomicUsize,
+        second_entered: mpsc::Sender<()>,
+        release_second: Mutex<mpsc::Receiver<()>>,
+    }
+
+    impl Runner for GatedRunner {
+        fn wait(&self, _run: Run) -> Result<End, OsError> {
+            let n = self.calls.fetch_add(1, Ordering::SeqCst);
+            if n >= 1 {
+                let _ = self.second_entered.send(());
+                let _ = self
+                    .release_second
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .recv();
+            }
+            Ok(End::fake(
+                By::Exit(Exit::Code(0)),
+                Printed::fake(Emitted::whole(&Whole("ok".to_owned())), Emitted::empty()),
+            ))
+        }
+
+        fn detach(&self, _run: Run) -> Result<(), OsError> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn reasking_a_check_between_ended_and_running_drop_keeps_the_new_run_and_its_verdict() {
+        let (_scratch, repo, head) = git_repo(&[(
+            "design/project.fair",
+            "# fair 1.0\ndeliver.check ping { program = \"ping-check\", args = [] }\n",
+        )]);
+        let in_use = Arc::new(InUse::new(Vec::new(), Vec::new(), &[], &[]).unwrap());
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let runner = Arc::new(GatedRunner {
+            calls: AtomicUsize::new(0),
+            second_entered: entered_tx,
+            release_second: Mutex::new(release_rx),
+        });
+        let checks = Checks::of(
+            DesignCheck::over(in_use),
+            &repo,
+            CheckLimits::default(),
+            runner,
+        );
+        let on = CheckOn::commit(&repo, &head).unwrap();
+        let ask = on
+            .ask(CheckCall::read("ping", Vec::new()).unwrap())
+            .unwrap();
+
+        let (first_tx, first_rx) = mpsc::channel();
+        let (second_tx, second_rx) = mpsc::channel();
+        let checks_for_reask = checks.clone();
+        let ask_for_reask = ask.clone();
+        // Inside `hear1`, `ended` has removed run 1 from `queue.asked`, and `Running` for run 1 has NOT dropped yet.
+        // Re-asking the exact same check inserts run 2 under the same key.
+        let hear1 = Hear::new(move |result| {
+            checks_for_reask.start(
+                &ask_for_reask,
+                RunNumber::from(2),
+                Hear::new(move |second| {
+                    let _ = second_tx.send(second);
+                }),
+            );
+            let _ = first_tx.send(result);
+        });
+        checks.start(&ask, RunNumber::from(1), hear1);
+
+        let first = first_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(first.outcome().passed());
+
+        // Wait until run 2 is inside the runner; by then run 1's `Running` guard has dropped or is dropping.
+        entered_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        // Give run 1's thread time to execute `drop(running)` while run 2 is still in flight.
+        thread::sleep(Duration::from_millis(50));
+        assert!(
+            matches!(second_rx.try_recv(), Err(mpsc::TryRecvError::Empty)),
+            "run 1's Running::drop must not drop run 2's waiter"
+        );
+        let active = checks.running(Instant::now() + Duration::from_secs(600));
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].run, Some(RunNumber::from(2)));
+        assert_eq!(
+            checks
+                .status_of(RunNumber::from(2), Instant::now())
+                .map(|s| s.run),
+            Some(Some(RunNumber::from(2)))
+        );
+        // Run 1 recorded a usual time, and run 2 reports running past it.
+        match &active[0].state {
+            CheckState::Running { running, usual, .. } => {
+                assert!(usual.is_some());
+                assert!(*running >= Duration::from_secs(600));
+            }
+            CheckState::Queued { .. } => panic!("expected run 2 to be running"),
+        }
+
+        let _ = release_tx.send(());
+        let second = second_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(second.outcome().passed());
+        let _ = checks.end();
+    }
+
+    #[test]
+    fn stuck_detects_slow_check_and_stop_kills_only_that_run() {
+        let (scratch, repo, head) = git_repo(&[(
+            "design/project.fair",
+            "# fair 1.0\ndeliver.check slow { program = \"sh\", args = [\"-c\", \"if [ -f .hang ]; then sleep 60; fi\"] }\n",
+        )]);
+        let in_use = Arc::new(InUse::new(Vec::new(), Vec::new(), &[], &[]).unwrap());
+        let checks = Checks::of(
+            DesignCheck::over(in_use),
+            &repo,
+            CheckLimits::default(),
+            Arc::new(Processes),
+        );
+        let on_fast = CheckOn::commit(&repo, &head).unwrap();
+        let fast_ask = on_fast
+            .ask(CheckCall::read("slow", Vec::new()).unwrap())
+            .unwrap();
+
+        // Run 1 finishes quickly and records a usual time for `slow`.
+        let (first_tx, first_rx) = mpsc::channel();
+        checks.start(
+            &fast_ask,
+            RunNumber::from(1),
+            Hear::new(move |r| {
+                let _ = first_tx.send(r);
+            }),
+        );
+        let first = first_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(first.outcome().passed());
+
+        // Add `.hang` in a second commit so run 2 blocks in `sleep 60`.
+        let dir = scratch.path();
+        dir.join(".hang")
+            .write_whole(&Whole(String::new()))
+            .unwrap();
+        let git = |args: &[&str]| {
+            let mut cmd = Command::new("git");
+            cmd.arg("-C").arg(dir).args(args);
+            for (k, v) in [("NAME", "Ann"), ("EMAIL", "ann@example.com")] {
+                cmd.env(format!("GIT_AUTHOR_{k}"), v);
+                cmd.env(format!("GIT_COMMITTER_{k}"), v);
+            }
+            let end = Processes
+                .wait(Run::new(cmd, Duration::from_secs(30)))
+                .unwrap();
+            assert!(end.succeeded(), "git {args:?}: {}", end.printed().err());
+        };
+        git(&["add", ".hang"]);
+        git(&["commit", "--quiet", "-m", "Hang"]);
+        let head2 = repo.head().unwrap();
+        let on_slow = CheckOn::commit(&repo, &head2).unwrap();
+        let slow_ask = on_slow
+            .ask(CheckCall::read("slow", Vec::new()).unwrap())
+            .unwrap();
+
+        let (second_tx, second_rx) = mpsc::channel();
+        checks.start(
+            &slow_ask,
+            RunNumber::from(2),
+            Hear::new(move |r| {
+                let _ = second_tx.send(r);
+            }),
+        );
+        // Wait until run 2 is actively running in a slot.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            if matches!(
+                checks.status_of(RunNumber::from(2), Instant::now()),
+                Some(CheckStatus {
+                    state: CheckState::Running { .. },
+                    ..
+                })
+            ) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(checks.stuck(Instant::now()), []);
+        let stuck = checks.stuck(Instant::now() + Duration::from_secs(600));
+        assert_eq!(stuck.len(), 1);
+        assert_eq!(stuck[0].0, RunNumber::from(2));
+
+        assert!(checks.stop(RunNumber::from(2)));
+        let second = second_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(second.outcome().no_verdict(), Some(NoVerdict::Stopped));
+
+        // Stopping run 2 leaves the slot reusable for a subsequent passing run.
+        let (third_tx, third_rx) = mpsc::channel();
+        checks.start(
+            &fast_ask,
+            RunNumber::from(3),
+            Hear::new(move |r| {
+                let _ = third_tx.send(r);
+            }),
+        );
+        let third = third_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(third.outcome().passed());
+        let _ = checks.end();
+    }
+
+    #[test]
+    fn declared_command_appends_deferred_doc_lints_after_dash_dash() {
+        use std::ffi::{OsStr, OsString};
+
+        let slot = Path::new("/tmp/slot");
+        let target_dir = Path::new("/tmp/target");
+        let args_of =
+            |cmd: &Command| -> Vec<OsString> { cmd.get_args().map(OsStr::to_os_string).collect() };
+        let env_of = |cmd: &Command, key: &str| -> Option<OsString> {
+            cmd.get_envs()
+                .find_map(|(k, v)| (k == OsStr::new(key)).then(|| v.map(OsStr::to_os_string)))?
+        };
+
+        // 1. DeferDocs with existing `-- -D warnings` appends `-A <lint>` after `-D warnings`.
+        let clippy_with_dash = Declared {
+            name: "code_lint".parse().unwrap(),
+            program: "cargo".to_owned(),
+            args: vec![
+                "clippy".to_owned(),
+                "--manifest-path".to_owned(),
+                "crates/code/fair-ties/Cargo.toml".to_owned(),
+                "--all-targets".to_owned(),
+                "--".to_owned(),
+                "-D".to_owned(),
+                "warnings".to_owned(),
+            ],
+            of: None,
+            targets: Vec::new(),
+            lint_relaxation: LintRelaxation::DeferDocs,
+            rustdocflags: None,
+            doc_scan: None,
+        };
+        let target = vec!["--lib".to_owned()];
+        let inherited = [("CARGO_BUILD_BUILD_DIR".to_owned(), "/tmp/parent".to_owned())];
+        let cmd = declared_command(
+            &clippy_with_dash,
+            &target,
+            &[],
+            &inherited,
+            slot,
+            target_dir,
+        );
+        for key in ["CARGO_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"] {
+            assert_eq!(
+                env_of(&cmd, key),
+                Some(target_dir.as_os_str().to_owned()),
+                "{key}"
+            );
+        }
+        let mut expected: Vec<OsString> =
+            ["clippy", "--all-targets", "--lib", "--", "-D", "warnings"]
+                .into_iter()
+                .map(OsString::from)
+                .collect();
+        for lint in fair_layer::DEFERRED_DOC_LINTS {
+            expected.push(OsString::from("-A"));
+            expected.push(OsString::from(lint));
+        }
+        assert_eq!(args_of(&cmd), expected);
+        assert_eq!(
+            cmd.get_current_dir(),
+            Some(Path::new("/tmp/slot/crates/code/fair-ties"))
+        );
+        assert_eq!(env_of(&cmd, "RUSTFLAGS"), None);
+
+        // 2. DeferDocs without `--` inserts `--` even when the wrapper itself contains `--`.
+        let clippy_no_dash = Declared {
+            args: vec![
+                "clippy".to_owned(),
+                "--manifest-path".to_owned(),
+                "crates/code/fair-ties/Cargo.toml".to_owned(),
+            ],
+            ..clippy_with_dash
+        };
+        let wrapper = vec![
+            "systemd-run".to_owned(),
+            "--user".to_owned(),
+            "--".to_owned(),
+        ];
+        let cmd = declared_command(&clippy_no_dash, &[], &wrapper, &[], slot, target_dir);
+        assert_eq!(cmd.get_program(), OsStr::new("systemd-run"));
+        let mut expected: Vec<OsString> = ["--user", "--", "cargo", "clippy", "--"]
+            .into_iter()
+            .map(OsString::from)
+            .collect();
+        for lint in fair_layer::DEFERRED_DOC_LINTS {
+            expected.push(OsString::from("-A"));
+            expected.push(OsString::from(lint));
+        }
+        assert_eq!(args_of(&cmd), expected);
+    }
+
+    /// A cargo check named with `--manifest-path` runs in the manifest's folder, so cargo reads that folder's `.cargo/config.toml`, which a run from the slot's top with the flag never did; a check with no manifest, or of another program, runs in the slot's top with its arguments as declared.
+    #[test]
+    fn a_cargo_check_runs_in_its_manifests_folder_without_the_flag() {
+        use std::ffi::{OsStr, OsString};
+
+        let slot = Path::new("/tmp/slot");
+        let target_dir = Path::new("/tmp/target");
+        let args_of =
+            |cmd: &Command| -> Vec<OsString> { cmd.get_args().map(OsStr::to_os_string).collect() };
+        let declared = |program: &str, args: &[&str]| Declared {
+            name: "cargo_dep_x".parse().unwrap(),
+            program: program.to_owned(),
+            args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+            of: None,
+            targets: Vec::new(),
+            lint_relaxation: LintRelaxation::None,
+            rustdocflags: None,
+            doc_scan: None,
+        };
+
+        let dep = declared(
+            "cargo",
+            &[
+                "check",
+                "--manifest-path",
+                "crates/facts/fair-facts-driver/Cargo.toml",
+            ],
+        );
+        let cmd = declared_command(&dep, &[], &[], &[], slot, target_dir);
+        assert_eq!(args_of(&cmd), [OsString::from("check")]);
+        assert_eq!(
+            cmd.get_current_dir(),
+            Some(Path::new("/tmp/slot/crates/facts/fair-facts-driver"))
+        );
+
+        let joined = declared(
+            "cargo",
+            &[
+                "doc",
+                "--manifest-path=crates/facts/Cargo.toml",
+                "--no-deps",
+                "-p",
+                "fair-facts",
+            ],
+        );
+        let cmd = declared_command(&joined, &[], &[], &[], slot, target_dir);
+        let expected: Vec<OsString> = ["doc", "--no-deps", "-p", "fair-facts"]
+            .into_iter()
+            .map(OsString::from)
+            .collect();
+        assert_eq!(args_of(&cmd), expected);
+        assert_eq!(
+            cmd.get_current_dir(),
+            Some(Path::new("/tmp/slot/crates/facts"))
+        );
+
+        // A manifest at the slot's top, and a check with no manifest, run at the top.
+        let top = declared("cargo", &["test", "--manifest-path", "Cargo.toml"]);
+        let cmd = declared_command(&top, &[], &[], &[], slot, target_dir);
+        assert_eq!(args_of(&cmd), [OsString::from("test")]);
+        assert_eq!(cmd.get_current_dir(), Some(slot));
+        let gate = declared("cargo", &["xtask", "check", "crates/code"]);
+        let cmd = declared_command(&gate, &[], &[], &[], slot, target_dir);
+        let expected: Vec<OsString> = ["xtask", "check", "crates/code"]
+            .into_iter()
+            .map(OsString::from)
+            .collect();
+        assert_eq!(args_of(&cmd), expected);
+        assert_eq!(cmd.get_current_dir(), Some(slot));
+
+        // Escaping `--manifest-path` values stay confined to the slot root.
+        for bad in ["../../etc/Cargo.toml", "/etc/Cargo.toml"] {
+            let escaped = declared("cargo", &["check", "--manifest-path", bad]);
+            let cmd = declared_command(&escaped, &[], &[], &[], slot, target_dir);
+            assert_eq!(args_of(&cmd), [OsString::from("check")]);
+            assert_eq!(cmd.get_current_dir(), Some(slot));
+        }
+
+        // Another program keeps the flag, and what follows `--` is not cargo's.
+        let other = declared("sh", &["-c", "x", "--manifest-path", "a/Cargo.toml"]);
+        let cmd = declared_command(&other, &[], &[], &[], slot, target_dir);
+        let expected: Vec<OsString> = ["-c", "x", "--manifest-path", "a/Cargo.toml"]
+            .into_iter()
+            .map(OsString::from)
+            .collect();
+        assert_eq!(args_of(&cmd), expected);
+        assert_eq!(cmd.get_current_dir(), Some(slot));
+        let after_dash = declared("cargo", &["run", "--", "--manifest-path", "a/Cargo.toml"]);
+        let cmd = declared_command(&after_dash, &[], &[], &[], slot, target_dir);
+        let expected: Vec<OsString> = ["run", "--", "--manifest-path", "a/Cargo.toml"]
+            .into_iter()
+            .map(OsString::from)
+            .collect();
+        assert_eq!(args_of(&cmd), expected);
+        assert_eq!(cmd.get_current_dir(), Some(slot));
+    }
+
+    #[test]
+    fn declared_command_sets_and_appends_rustflags_and_rustdocflags() {
+        use std::ffi::{OsStr, OsString};
+
+        let slot = Path::new("/tmp/slot");
+        let target_dir = Path::new("/tmp/target");
+        let env_of = |cmd: &Command, key: &str| -> Option<OsString> {
+            cmd.get_envs()
+                .find_map(|(k, v)| (k == OsStr::new(key)).then(|| v.map(OsStr::to_os_string)))?
+        };
+
+        // CapAll sets or appends `--cap-lints=allow` to RUSTFLAGS.
+        let compile = Declared {
+            name: "cargo_check_x".parse().unwrap(),
+            program: "cargo".to_owned(),
+            args: vec!["check".to_owned()],
+            of: None,
+            targets: Vec::new(),
+            lint_relaxation: LintRelaxation::CapAll,
+            rustdocflags: None,
+            doc_scan: None,
+        };
+        let cmd_plain = declared_command(&compile, &[], &[], &[], slot, target_dir);
+        assert_eq!(
+            env_of(&cmd_plain, "RUSTFLAGS"),
+            Some(OsString::from("--cap-lints=allow"))
+        );
+        let existing_env = vec![("RUSTFLAGS".to_owned(), "-C target-cpu=native".to_owned())];
+        let cmd_appended = declared_command(&compile, &[], &[], &existing_env, slot, target_dir);
+        assert_eq!(
+            env_of(&cmd_appended, "RUSTFLAGS"),
+            Some(OsString::from("-C target-cpu=native --cap-lints=allow"))
+        );
+
+        // rustdocflags sets or appends to RUSTDOCFLAGS from limits.env().
+        let doc = Declared {
+            name: "cargo_doc_x".parse().unwrap(),
+            program: "cargo".to_owned(),
+            args: vec!["doc".to_owned(), "--no-deps".to_owned()],
+            of: None,
+            targets: Vec::new(),
+            lint_relaxation: LintRelaxation::None,
+            rustdocflags: Some("-D warnings".to_owned()),
+            doc_scan: None,
+        };
+        let cmd_doc_plain = declared_command(&doc, &[], &[], &[], slot, target_dir);
+        assert_eq!(
+            env_of(&cmd_doc_plain, "RUSTDOCFLAGS"),
+            Some(OsString::from("-D warnings"))
+        );
+        let doc_env = vec![("RUSTDOCFLAGS".to_owned(), "--cfg docsrs".to_owned())];
+        let cmd_doc_appended = declared_command(&doc, &[], &[], &doc_env, slot, target_dir);
+        assert_eq!(
+            env_of(&cmd_doc_appended, "RUSTDOCFLAGS"),
+            Some(OsString::from("--cfg docsrs -D warnings"))
+        );
+
+        // DeferDocs on `cargo xtask check --lint` sets RUSTFLAGS instead of appending `-- -A`.
+        let custom_lint = Declared {
+            name: "custom_lint".parse().unwrap(),
+            program: "cargo".to_owned(),
+            args: vec![
+                "xtask".to_owned(),
+                "check".to_owned(),
+                "--lint".to_owned(),
+                "crates/code".to_owned(),
+            ],
+            of: None,
+            targets: Vec::new(),
+            lint_relaxation: LintRelaxation::DeferDocs,
+            rustdocflags: None,
+            doc_scan: None,
+        };
+        let cmd = declared_command(&custom_lint, &[], &[], &existing_env, slot, target_dir);
+        let expected = OsString::from(format!(
+            "-C target-cpu=native {}",
+            crate::rust::deferred_doc_rustflags()
+        ));
+        assert_eq!(env_of(&cmd, "RUSTFLAGS"), Some(expected));
+    }
+
+    #[test]
+    fn relaxed_doc_lints_rewrites_and_restores_crate_root_and_manifest_on_drop() {
+        let dir = Scratch::new().expect("scratch");
+        let root = dir.path();
+        Disk::make_dir(&root.join("src")).expect("mkdir src");
+        let orig_toml = "[package]\nname = \"demo\"\n[lints.rust]\nmissing_docs = \"forbid\"\nunsafe_code = \"forbid\"\n";
+        let orig_lib = "#![forbid(missing_docs, unsafe_code)]\npub fn f() {}\n";
+        root.join("Cargo.toml")
+            .write_whole(&Whole(orig_toml.to_owned()))
+            .expect("write toml");
+        root.join("src/lib.rs")
+            .write_whole(&Whole(orig_lib.to_owned()))
+            .expect("write lib");
+
+        {
+            let _guard = fair_layer::RelaxedDocLints::in_dir(root);
+            let relaxed_toml = Disk::read::<Whole>(&root.join("Cargo.toml"))
+                .expect("read toml")
+                .present()
+                .unwrap()
+                .unwrap()
+                .0;
+            let relaxed_lib = Disk::read::<Whole>(&root.join("src/lib.rs"))
+                .expect("read lib")
+                .present()
+                .unwrap()
+                .unwrap()
+                .0;
+            assert!(relaxed_toml.contains("missing_docs = \"warn\""));
+            assert!(relaxed_toml.contains("unsafe_code = \"forbid\""));
+            assert_eq!(relaxed_lib, "#![forbid(unsafe_code)]\npub fn f() {}\n");
+        }
+
+        assert_eq!(
+            Disk::read::<Whole>(&root.join("Cargo.toml"))
+                .expect("read restored toml")
+                .present()
+                .unwrap()
+                .unwrap()
+                .0,
+            orig_toml
+        );
+        assert_eq!(
+            Disk::read::<Whole>(&root.join("src/lib.rs"))
+                .expect("read restored lib")
+                .present()
+                .unwrap()
+                .unwrap()
+                .0,
+            orig_lib
+        );
+    }
+
+    #[test]
+    fn defer_docs_run_sets_relaxed_and_stays_separate_from_strict_clippy() {
+        use std::ffi::{OsStr, OsString};
+
+        struct RecordingRunner {
+            seen: Mutex<Vec<Vec<OsString>>>,
+        }
+
+        impl Runner for RecordingRunner {
+            fn wait(&self, run: Run) -> Result<End, OsError> {
+                let args: Vec<OsString> =
+                    run.command().get_args().map(OsStr::to_os_string).collect();
+                self.seen
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(args);
+                Ok(End::fake(
+                    By::Exit(Exit::Code(0)),
+                    Printed::fake(Emitted::whole(&Whole("ok".to_owned())), Emitted::empty()),
+                ))
+            }
+
+            fn detach(&self, _run: Run) -> Result<(), OsError> {
+                Ok(())
+            }
+        }
+
+        let (_scratch, repo, head) = git_repo(&[(
+            "design/project.fair",
+            "# fair 1.0\ndeliver.check code_lint { program = \"cargo\", args = [\"clippy\", \"--all-targets\", \"--\", \"-D\", \"warnings\"] }\n",
+        )]);
+        let in_use = Arc::new(InUse::new(Vec::new(), Vec::new(), &[], &[]).unwrap());
+        let runner = Arc::new(RecordingRunner {
+            seen: Mutex::new(Vec::new()),
+        });
+        let checks = Checks::of(
+            DesignCheck::over(in_use),
+            &repo,
+            CheckLimits::default(),
+            runner.clone(),
+        );
+        let on = CheckOn::commit(&repo, &head).unwrap();
+        let strict_ask = on
+            .ask(CheckCall::read("code_lint", Vec::new()).unwrap())
+            .unwrap();
+        let deferred_ask = strict_ask.clone().deferring_docs();
+
+        let (def_tx, def_rx) = mpsc::channel();
+        checks.start(
+            &deferred_ask,
+            RunNumber::from(1),
+            Hear::new(move |r| {
+                let _ = def_tx.send(r);
+            }),
+        );
+        let deferred_result = def_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(deferred_result.outcome().passed());
+        assert!(deferred_result.is_relaxed());
+        assert!(deferred_result.answers(&deferred_ask));
+        assert!(!deferred_result.answers(&strict_ask));
+
+        let (strict_tx, strict_rx) = mpsc::channel();
+        checks.start(
+            &strict_ask,
+            RunNumber::from(2),
+            Hear::new(move |r| {
+                let _ = strict_tx.send(r);
+            }),
+        );
+        let strict_result = strict_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(strict_result.outcome().passed());
+        assert!(!strict_result.is_relaxed());
+        assert!(strict_result.answers(&strict_ask));
+        assert!(!strict_result.answers(&deferred_ask));
+
+        let seen = runner.seen.lock().unwrap();
+        assert_eq!(seen.len(), 2);
+        assert!(seen[0].contains(&OsString::from("missing_docs")));
+        assert!(!seen[1].contains(&OsString::from("missing_docs")));
+        let _ = checks.end();
+    }
+
+    #[test]
+    fn no_verdict_from_deferred_clippy_preserves_relaxed_isolation() {
+        struct UnrunRunner;
+
+        impl Runner for UnrunRunner {
+            fn wait(&self, _run: Run) -> Result<End, OsError> {
+                Err(OsError::not_started(
+                    fair_os::Program::at(Path::new("cargo")),
+                    std::io::ErrorKind::NotFound,
+                ))
+            }
+
+            fn detach(&self, _run: Run) -> Result<(), OsError> {
+                Ok(())
+            }
+        }
+
+        let (_scratch, repo, head) = git_repo(&[(
+            "design/project.fair",
+            "# fair 1.0\ndeliver.check code_lint { program = \"cargo\", args = [\"clippy\", \"--\", \"-D\", \"warnings\"] }\n",
+        )]);
+        let in_use = Arc::new(InUse::new(Vec::new(), Vec::new(), &[], &[]).unwrap());
+        let checks = Checks::of(
+            DesignCheck::over(in_use),
+            &repo,
+            CheckLimits::default(),
+            Arc::new(UnrunRunner),
+        );
+        let on = CheckOn::commit(&repo, &head).unwrap();
+        let strict_ask = on
+            .ask(CheckCall::read("code_lint", Vec::new()).unwrap())
+            .unwrap();
+        let deferred_ask = strict_ask.clone().deferring_docs();
+
+        // 1. Unrun from a deferred ask answers only the deferred ask, never the strict ask.
+        let (tx, rx) = mpsc::channel();
+        checks.start(
+            &deferred_ask,
+            RunNumber::from(1),
+            Hear::new(move |r| {
+                let _ = tx.send(r);
+            }),
+        );
+        let unrun = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(unrun.outcome().no_verdict(), Some(NoVerdict::Unrun));
+        assert!(unrun.is_relaxed());
+        assert!(unrun.answers(&deferred_ask));
+        assert!(!unrun.answers(&strict_ask));
+
+        // 2. Stopped from a deferred ask preserves relaxed isolation too.
+        let stopped = CheckResult::none_for(&deferred_ask, NoVerdict::Stopped, None);
+        assert_eq!(stopped.outcome().no_verdict(), Some(NoVerdict::Stopped));
+        assert!(stopped.is_relaxed());
+        assert!(stopped.answers(&deferred_ask));
+        assert!(!stopped.answers(&strict_ask));
+
+        let _ = checks.end();
+    }
+
+    fn cargo_crate_repo(
+        crate_name: &str,
+        lib_rs: &str,
+    ) -> (
+        Scratch,
+        Arc<InUse>,
+        Repository,
+        ViewCommit,
+        fair_base::NodeKey,
+    ) {
+        let manifest = format!(
+            "[package]\nname = \"{crate_name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n"
+        );
+        cargo_crate_repo_with(&manifest, lib_rs, &[])
+    }
+
+    fn cargo_crate_repo_with(
+        manifest: &str,
+        lib_rs: &str,
+        extra_files: &[(&str, &str)],
+    ) -> (
+        Scratch,
+        Arc<InUse>,
+        Repository,
+        ViewCommit,
+        fair_base::NodeKey,
+    ) {
+        use fair_base::Name;
+        use fair_lang::{CodeFolder, Covering, KindDecl, KindName};
+        use fair_layer::TargetKind;
+        use fair_project::ReadCommit;
+
+        static CODE_DECL: KindDecl<CodeFolder, Covering> = KindDecl {
+            name: fair_base::fixed!(KindName, "code"),
+            about: "test cargo crate deliverable",
+            fields: &[],
+            scope: Covering,
+            form: CodeFolder,
+            codes: &[],
+        };
+        let kind = TargetKind {
+            decl: &CODE_DECL,
+            layers: Vec::new(),
+            rows: Vec::new(),
+            indexer: None,
+            kept: fair_base::fixed!(Name, "layers"),
+        }
+        .into_any();
+        let in_use = Arc::new(InUse::new(vec![kind], Vec::new(), &[], &[]).unwrap());
+        let opening = Opening::over(in_use.language().clone(), test_caller()).unwrap();
+        let scratch = Scratch::new().unwrap();
+        let dir = scratch.path();
+        let mut files = vec![
+            ("design/project.fair", "# fair 1.0\n"),
+            (
+                "design/demo/demo.fair",
+                "# fair\nvia deliver.code { path = \"../crates/demo\" }\n",
+            ),
+            ("crates/demo/Cargo.toml", manifest),
+            ("crates/demo/src/lib.rs", lib_rs),
+        ];
+        files.extend_from_slice(extra_files);
+        for (rel, text) in files {
+            let at = dir.join(rel);
+            Disk::make_dir(at.parent().unwrap()).unwrap();
+            at.write_whole(&Whole(text.to_owned())).unwrap();
+        }
+        let design = fair_project::Folder::read(&dir.join("design"), &opening).unwrap();
+        let minted = design.at().unwrap().design().minted(None).unwrap();
+        if let Some(Some(ids)) = minted.files().get(&fair_base::TextFile::Ids) {
+            let ids_path = dir.join("design/meta/ids.tsv");
+            Disk::make_dir(ids_path.parent().unwrap()).unwrap();
+            ids_path.write_whole(&Whole::printed(ids)).unwrap();
+        }
+        let git = |args: &[&str]| {
+            let mut cmd = Command::new("git");
+            cmd.arg("-C").arg(dir).args(args);
+            for (k, v) in [("NAME", "Ann"), ("EMAIL", "ann@example.com")] {
+                cmd.env(format!("GIT_AUTHOR_{k}"), v);
+                cmd.env(format!("GIT_COMMITTER_{k}"), v);
+            }
+            let end = Processes
+                .wait(Run::new(cmd, Duration::from_secs(30)))
+                .unwrap();
+            assert!(end.succeeded(), "git {args:?}: {}", end.printed().err());
+        };
+        git(&["init", "--quiet", "-b", "main"]);
+        git(&["add", "--all"]);
+        git(&["commit", "--quiet", "-m", "Start"]);
+        let repo = Repository::open(dir, &opening).unwrap();
+        let head = repo.head().unwrap();
+        let snap = repo.at(&ReadCommit::from(head.clone())).unwrap();
+        let deliv_key = snap
+            .design()
+            .unwrap()
+            .deliverables()
+            .iter()
+            .next()
+            .unwrap()
+            .key;
+        (scratch, in_use, repo, head, deliv_key)
+    }
+
+    fn commit_lib_rs(scratch: &Scratch, repo: &Repository, lib_rs: &str) -> ViewCommit {
+        let dir = scratch.path();
+        dir.join("crates/demo/src/lib.rs")
+            .write_whole(&Whole(lib_rs.to_owned()))
+            .unwrap();
+        let git = |args: &[&str]| {
+            let mut cmd = Command::new("git");
+            cmd.arg("-C").arg(dir).args(args);
+            for (k, v) in [("NAME", "Ann"), ("EMAIL", "ann@example.com")] {
+                cmd.env(format!("GIT_AUTHOR_{k}"), v);
+                cmd.env(format!("GIT_COMMITTER_{k}"), v);
+            }
+            let end = Processes
+                .wait(Run::new(cmd, Duration::from_secs(30)))
+                .unwrap();
+            assert!(end.succeeded(), "git {args:?}: {}", end.printed().err());
+        };
+        git(&["add", "crates/demo/src/lib.rs"]);
+        git(&["commit", "--quiet", "-m", "Update lib.rs"]);
+        repo.head().unwrap()
+    }
+
+    fn run_one_check(checks: &Checks, ask: &CheckAsk, run_id: u64) -> CheckResult {
+        let (tx, rx) = mpsc::channel();
+        checks.start(
+            ask,
+            RunNumber::from(run_id),
+            Hear::new(move |r| {
+                let _ = tx.send(r);
+            }),
+        );
+        rx.recv_timeout(Duration::from_secs(60)).unwrap()
+    }
+
+    #[test]
+    fn a_check_that_builds_marks_the_shared_target_as_a_cache() {
+        struct PassingRunner;
+        impl Runner for PassingRunner {
+            fn wait(&self, _run: Run) -> Result<End, OsError> {
+                Ok(End::fake(
+                    By::Exit(Exit::Code(0)),
+                    Printed::fake(Emitted::empty(), Emitted::empty()),
+                ))
+            }
+            fn detach(&self, _run: Run) -> Result<(), OsError> {
+                Ok(())
+            }
+        }
+
+        let (_scratch, repo, head) = git_repo(&[(
+            "design/project.fair",
+            "# fair 1.0\ndeliver.check build { program = \"cargo\", args = [\"check\"] }\n",
+        )]);
+        let in_use = Arc::new(InUse::new(Vec::new(), Vec::new(), &[], &[]).unwrap());
+        let checks = Checks::of(
+            DesignCheck::over(in_use),
+            &repo,
+            CheckLimits::default(),
+            Arc::new(PassingRunner),
+        );
+        let on = CheckOn::commit(&repo, &head).unwrap();
+        let ask = on
+            .ask(CheckCall::read("build", Vec::new()).unwrap())
+            .unwrap();
+        assert!(run_one_check(&checks, &ask, 1).outcome().passed());
+
+        let tag = Disk::read::<Whole>(&Pool::of(&repo).target().join("CACHEDIR.TAG"))
+            .expect("read the tag")
+            .present()
+            .unwrap()
+            .expect("the tag is there");
+        assert!(
+            tag.0
+                .starts_with("Signature: 8a477f597d28d172789f06886806bc55")
+        );
+        let _ = checks.end();
+    }
+
+    #[test]
+    fn doc_of_fails_on_unresolved_html_bracket_links_and_passes_when_clean() {
+        let broken_lib = "\
+//! Demo crate docs.
+
+/// Local helper type.
+pub struct Helper;
+
+/// Accepts a [`Helper`] and formats a [`NodeKey, RepoPath`] pair.
+pub fn describe(_helper: Helper) -> usize {
+    1
+}
+";
+        let (scratch, in_use, repo, head, deliv) = cargo_crate_repo("demo-crate", broken_lib);
+        let checks = Checks::of(
+            DesignCheck::over(in_use),
+            &repo,
+            CheckLimits::default(),
+            Arc::new(Processes),
+        );
+
+        let on_broken = CheckOn::commit(&repo, &head).unwrap();
+        let ask_broken = on_broken.doc_of(deliv).expect("doc_of ask");
+        let res_broken = run_one_check(&checks, &ask_broken, 1);
+        assert!(
+            !res_broken.outcome().passed(),
+            "unresolved `[<code>...</code>]` in crate HTML must fail doc_of even when rustdoc exits 0"
+        );
+        let printed = fair_base::Plainly(&res_broken.excerpt()).to_string();
+        assert!(
+            printed.contains("doc/demo_crate/") && printed.contains("[`NodeKey, RepoPath`]"),
+            "diagnostic should name crate HTML path and unresolved token, got:\n{printed}"
+        );
+        let expected_src: RepoPath = "crates/demo/src/lib.rs".parse().unwrap();
+        let failing = CheckResult::failing(
+            std::slice::from_ref(&res_broken),
+            |p: &RepoPath| p == &expected_src,
+            |_| false,
+        );
+        assert!(
+            failing.paths().contains(&expected_src),
+            "HTML bracket failure should map to source RepoPath `{expected_src}`, got: {:?}",
+            failing.paths()
+        );
+
+        let clean_lib = "\
+//! Demo crate docs.
+
+/// Local helper type.
+pub struct Helper;
+
+/// Accepts a [`Helper`] and formats a `NodeKey, RepoPath` pair.
+pub fn describe(_helper: Helper) -> usize {
+    1
+}
+";
+        let head2 = commit_lib_rs(&scratch, &repo, clean_lib);
+        let on_clean = CheckOn::commit(&repo, &head2).unwrap();
+        let ask_clean = on_clean.doc_of(deliv).expect("clean doc_of ask");
+        let res_clean = run_one_check(&checks, &ask_clean, 2);
+        assert!(
+            res_clean.outcome().passed(),
+            "clean crate docs must pass doc_of, got:\n{}",
+            fair_base::Plainly(&res_clean.excerpt())
+        );
+        let _ = checks.end();
+    }
+
+    #[test]
+    fn doctest_of_catches_failing_doctest_and_passes_clean_doctest() {
+        let bad_doctest = "\
+//! Demo crate with doctest.
+
+/// Doubles `n`.
+///
+/// ```
+/// assert_eq!(demo_doc::double(2), 5);
+/// ```
+pub fn double(n: i64) -> i64 {
+    n * 2
+}
+";
+        let (scratch, in_use, repo, head, deliv) = cargo_crate_repo("demo-doc", bad_doctest);
+        let checks = Checks::of(
+            DesignCheck::over(in_use),
+            &repo,
+            CheckLimits::default(),
+            Arc::new(Processes),
+        );
+
+        let on_bad = CheckOn::commit(&repo, &head).unwrap();
+        let ask_bad = on_bad.doctest_of(deliv).expect("doctest_of ask");
+        let res_bad = run_one_check(&checks, &ask_bad, 1);
+        assert!(
+            !res_bad.outcome().passed(),
+            "failing doctest must fail doctest_of"
+        );
+
+        let good_doctest = "\
+//! Demo crate with doctest.
+
+/// Doubles `n`.
+///
+/// ```
+/// assert_eq!(demo_doc::double(2), 4);
+/// ```
+pub fn double(n: i64) -> i64 {
+    n * 2
+}
+";
+        let head2 = commit_lib_rs(&scratch, &repo, good_doctest);
+        let on_good = CheckOn::commit(&repo, &head2).unwrap();
+        let ask_good = on_good.doctest_of(deliv).expect("clean doctest_of ask");
+        let res_good = run_one_check(&checks, &ask_good, 2);
+        assert!(
+            res_good.outcome().passed(),
+            "clean doctest must pass doctest_of, got:\n{}",
+            fair_base::Plainly(&res_good.excerpt())
+        );
+        let _ = checks.end();
+    }
+
+    #[test]
+    fn doc_html_scanner_handles_missing_dir_intervals_pre_blocks_and_multi_class_src() {
+        struct FakeEmptyDocRunner;
+        impl Runner for FakeEmptyDocRunner {
+            fn wait(&self, _run: Run) -> Result<End, OsError> {
+                Ok(End::fake(
+                    By::Exit(Exit::Code(0)),
+                    Printed::fake(Emitted::empty(), Emitted::empty()),
+                ))
+            }
+            fn detach(&self, _run: Run) -> Result<(), OsError> {
+                Ok(())
+            }
+        }
+
+        let (_scratch, in_use, repo, head, deliv) =
+            cargo_crate_repo("demo-scan", "pub fn ok() {}\n");
+        let on = CheckOn::commit(&repo, &head).unwrap();
+        let ask = on.doc_of(deliv).expect("doc_of ask");
+
+        // 1. Missing/empty doc HTML dir produces NoVerdict::Unrun (never silently passes).
+        let checks = Checks::of(
+            DesignCheck::over(in_use),
+            &repo,
+            CheckLimits::default(),
+            Arc::new(FakeEmptyDocRunner),
+        );
+        let missing_res = run_one_check(&checks, &ask, 1);
+        assert_eq!(
+            missing_res.outcome().no_verdict(),
+            Some(NoVerdict::Unrun),
+            "empty or missing doc dir must return NoVerdict::Unrun, got: {:?}",
+            missing_res.outcome()
+        );
+        let _ = checks.end();
+
+        // 2. Unit tests on HTML parser and scanner directly.
+        let crates = vec!["demo_scan".to_owned()];
+        let interval_html =
+            "<p>Half-open range [<code>begin</code>, <code>end</code>) is valid.</p>";
+        let parsed_interval = UnresolvedDocLinks::scan(interval_html, &crates);
+        assert!(
+            parsed_interval.tokens.is_empty(),
+            "{:?}",
+            parsed_interval.tokens
+        );
+        assert!(parsed_interval.source_href.is_none());
+
+        let pre_html =
+            "<pre class=\"rust\"><code>// example [<code>Foo</code>]</code></pre><p>clean</p>";
+        let parsed_pre = UnresolvedDocLinks::scan(pre_html, &crates);
+        assert!(parsed_pre.tokens.is_empty(), "{:?}", parsed_pre.tokens);
+
+        let broken_html = "<a class=\"src rightside\" href=\"../../src/demo_scan/lib.rs.html#1-5\">source</a>\
+                           <p>See [<code>Foo</code>] and [<code>Bar</code>][Baz].</p>";
+        let parsed_broken = UnresolvedDocLinks::scan(broken_html, &crates);
+        assert_eq!(
+            parsed_broken.tokens,
+            vec!["Foo".to_owned(), "Bar".to_owned()]
+        );
+        assert_eq!(
+            parsed_broken.source_href.as_deref(),
+            Some("../../src/demo_scan/lib.rs.html#1-5")
+        );
+    }
+
+    #[test]
+    fn doc_html_scanner_skips_foreign_reexports_and_bounds_excerpt() {
+        let (_scratch, _in_use, repo, head, deliv) =
+            cargo_crate_repo("demo-scan", "pub fn ok() {}\n");
+        let on = CheckOn::commit(&repo, &head).unwrap();
+        let ask = on.doc_of(deliv).expect("doc_of ask");
+
+        let fake_target = Scratch::new().unwrap();
+        let fake_slot = Scratch::new().unwrap();
+        let local_src = fake_slot.path().join("crates/demo/src/lib.rs");
+        Disk::make_dir(local_src.parent().unwrap()).unwrap();
+        local_src
+            .write_whole(&Whole("pub fn ok() {}\n".to_owned()))
+            .unwrap();
+
+        let crate_doc = fake_target.path().join("doc/demo_scan");
+        Disk::make_dir(&crate_doc).unwrap();
+        let foreign_page = crate_doc.join("struct.Foreign.html");
+        foreign_page
+            .write_whole(&Whole(
+                "<a class=\"src rightside\" href=\"../../src/foreign_dep/thing.rs.html#1\">src</a>\
+                 <p>Unresolved [<code>ForeignMissing</code>]</p>"
+                    .to_owned(),
+            ))
+            .unwrap();
+        let scan = DocScan {
+            manifest_dir: "crates/demo".to_owned(),
+            crates: vec!["demo_scan".to_owned()],
+        };
+        assert!(
+            check_doc_html_brackets(fake_target.path(), &scan, fake_slot.path(), &ask, false)
+                .unwrap()
+                .is_none(),
+            "inlined foreign cross-crate re-export must be skipped"
+        );
+
+        // Local page with >16 KiB of failures produces an excerpt bounded to <= EXCERPT_WHOLE.
+        for i in 0..300 {
+            let page = crate_doc.join(format!("fn.item_{i:03}.html"));
+            page.write_whole(&Whole(format!(
+                "<a class=\"src rightside\" href=\"../src/demo_scan/lib.rs.html#1\">src</a>\
+                 <p>Broken link [<code>MissingSymbolNumber_{i:03}_WithLongNameForSizing</code>]</p>"
+            )))
+            .unwrap();
+        }
+        let failed =
+            check_doc_html_brackets(fake_target.path(), &scan, fake_slot.path(), &ask, false)
+                .unwrap()
+                .expect("local unresolved links must fail");
+        let excerpt_text = failed.excerpt().to_string();
+        assert!(
+            excerpt_text.len() <= crate::check::EXCERPT_WHOLE,
+            "HTML bracket failure excerpt must be bounded to <= EXCERPT_WHOLE ({}), got {}",
+            crate::check::EXCERPT_WHOLE,
+            excerpt_text.len()
+        );
+        assert!(excerpt_text.contains("bytes left out"), "{excerpt_text}");
+        let expected_src: RepoPath = "crates/demo/src/lib.rs".parse().unwrap();
+        let failing = CheckResult::failing(
+            std::slice::from_ref(&failed),
+            |p: &RepoPath| p == &expected_src,
+            |_| false,
+        );
+        assert!(
+            failing.paths().contains(&expected_src),
+            "class=\"src rightside\" must resolve to {expected_src}: {:?}",
+            failing.paths()
+        );
+    }
+
+    const FOREIGN_DEP_LIB: &str = "\
+//! Dependency crate.
+
+/// Dependency type linked inside `dep-crate` docs.
+pub struct DepTy;
+
+impl DepTy {
+    /// Inherent method linking to [`DepTy`], surfaced via `Deref`.
+    pub fn dep_method(&self) {}
+}
+
+/// Foreign trait whose methods link to [`DepTy`].
+pub trait DepTrait {
+    /// Required method linking to [`DepTy`].
+    fn req(&self);
+
+    /// Default method linking to [`DepTy`].
+    fn def(&self) {}
+}
+
+/// Foreign blanket trait.
+pub trait Blanket {
+    /// Blanket trait method linking to [`DepTy`].
+    fn blanket(&self);
+}
+
+impl<T> Blanket for T {
+    /// Blanket impl doc linking to [`DepTy`].
+    fn blanket(&self) {}
+}
+";
+
+    #[test]
+    fn doc_of_ignores_inherited_foreign_trait_and_blanket_links_but_catches_local_impl_links() {
+        let dep_manifest =
+            "[package]\nname = \"dep-crate\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+        let demo_manifest = "\
+[package]
+name = \"demo-consumer\"
+version = \"0.1.0\"
+edition = \"2024\"
+
+[dependencies]
+dep-crate = { path = \"../dep\" }
+
+[workspace]
+";
+        let clean_consumer = "\
+//! Consumer crate.
+
+/// Local type implementing `DepTrait` and dereferencing to `DepTy`.
+pub struct Local(dep_crate::DepTy);
+
+impl std::ops::Deref for Local {
+    type Target = dep_crate::DepTy;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl dep_crate::DepTrait for Local {
+    fn req(&self) {}
+}
+
+/// Keeps `dep_crate` linked so blanket impls render.
+pub fn touch(_: dep_crate::DepTy) {}
+";
+        let (scratch, in_use, repo, head, deliv) = cargo_crate_repo_with(
+            demo_manifest,
+            clean_consumer,
+            &[
+                ("crates/dep/Cargo.toml", dep_manifest),
+                ("crates/dep/src/lib.rs", FOREIGN_DEP_LIB),
+            ],
+        );
+        let checks = Checks::of(
+            DesignCheck::over(in_use),
+            &repo,
+            CheckLimits::default(),
+            Arc::new(Processes),
+        );
+
+        let on_clean = CheckOn::commit(&repo, &head).unwrap();
+        let ask_clean = on_clean.doc_of(deliv).expect("clean consumer doc_of ask");
+        let res_clean = run_one_check(&checks, &ask_clean, 1);
+        assert!(
+            res_clean.outcome().passed(),
+            "inherited foreign trait and blanket impl docs must not fail doc_of, got:\n{}",
+            fair_base::Plainly(&res_clean.excerpt())
+        );
+        // Confirm rustdoc actually rendered the degraded foreign `[<code>DepTy</code>]` that the scanner skipped.
+        let doc_dirs = locate_doc_crate_dirs(Pool::of(&repo).target(), "demo_consumer").unwrap();
+        let local_html = doc_dirs
+            .iter()
+            .find_map(|dir| {
+                Disk::read::<HtmlText>(&dir.join("struct.Local.html"))
+                    .ok()?
+                    .present()
+                    .ok()?
+            })
+            .expect("rendered struct.Local.html");
+        assert!(
+            local_html.0.contains("[<code>DepTy</code>]"),
+            "expected rustdoc to emit degraded foreign [<code>DepTy</code>] on struct.Local.html"
+        );
+
+        // Local crate's own doc comment on an overridden trait method MUST still fail.
+        let broken_override = clean_consumer.replace(
+            "    fn req(&self) {}",
+            "    /// Uses [`dep_crate::DepTy`] directly.\n    fn req(&self) {}",
+        );
+        let head2 = commit_lib_rs(&scratch, &repo, &broken_override);
+        let on_broken = CheckOn::commit(&repo, &head2).unwrap();
+        let ask_broken = on_broken.doc_of(deliv).expect("broken override doc_of ask");
+        let res_broken = run_one_check(&checks, &ask_broken, 2);
+        assert!(
+            !res_broken.outcome().passed(),
+            "local overridden trait method doc with cross-crate `[`...`]` must still fail doc_of"
+        );
+        let printed = fair_base::Plainly(&res_broken.excerpt()).to_string();
+        assert!(
+            printed.contains("[`dep_crate::DepTy`]"),
+            "expected local override token in diagnostic, got:\n{printed}"
+        );
+
+        // Local crate's own doc comment on an `impl` block MUST still fail.
+        let broken_impl = clean_consumer.replace(
+            "impl dep_crate::DepTrait for Local {",
+            "/// Impl doc citing [`dep_crate::DepTy`].\nimpl dep_crate::DepTrait for Local {",
+        );
+        let head3 = commit_lib_rs(&scratch, &repo, &broken_impl);
+        let on_impl = CheckOn::commit(&repo, &head3).unwrap();
+        let ask_impl = on_impl.doc_of(deliv).expect("broken impl doc_of ask");
+        let res_impl = run_one_check(&checks, &ask_impl, 3);
+        assert!(
+            !res_impl.outcome().passed(),
+            "local impl-block doc with cross-crate `[`...`]` must still fail doc_of"
+        );
+        let _ = checks.end();
+    }
+
+    #[test]
+    fn doc_html_scanner_distinguishes_local_and_foreign_trait_and_blanket_docs() {
+        let local = vec!["my_crate".to_owned()];
+        let html = "\
+<a class=\"src rightside\" href=\"../src/my_crate/lib.rs.html#1\">Source</a>\
+<details class=\"toggle method-toggle\" open><summary><section id=\"method.read_by\" class=\"method trait-impl\">\
+<h4 class=\"code-header\">fn read_by()</h4></section></summary>\
+<div class=\"docblock\"><p>Foreign default citing [<code>Sink</code>].</p></div></details>\
+<details class=\"toggle method-toggle\" open><summary><section id=\"method.read\" class=\"method trait-impl\">\
+<a class=\"src rightside\" href=\"../src/my_crate/lib.rs.html#10\">Source</a>\
+<h4 class=\"code-header\">fn read()</h4></section></summary>\
+<div class='docblock'>Copied trait summary citing [<code>Raw</code>]. <a>Read more</a></div></details>\
+<div id=\"blanket-implementations-list\">\
+<details class=\"toggle implementors-toggle\"><summary><section id=\"impl-Blanket-for-T\" class=\"impl\">\
+<h3 class=\"code-header\">impl&lt;T&gt; Blanket for T</h3></section></summary>\
+<div class=\"docblock\"><p>Foreign blanket citing [<code>DepTy</code>].</p></div></details>\
+<details class=\"toggle implementors-toggle\"><summary><section id=\"impl-CoreBlanket-for-T\" class=\"impl\">\
+<a class=\"src rightside\" href=\"https://doc.rust-lang.org/nightly/src/core/convert/mod.rs.html#1\">Source</a>\
+<h3 class=\"code-header\">impl&lt;T&gt; CoreBlanket for T</h3></section></summary>\
+<div class=\"docblock\"><p>Std blanket citing [<code>CoreTy</code>].</p></div></details>\
+<details class=\"toggle implementors-toggle\"><summary><section id=\"impl-LocalBlanket-for-T\" class=\"impl\">\
+<a class=\"src rightside\" href=\"../src/my_crate/lib.rs.html#20\">Source</a>\
+<h3 class=\"code-header\">impl&lt;T&gt; LocalBlanket for T</h3></section></summary>\
+<div class=\"docblock\"><p>Local blanket citing [<code>LocalLeak</code>].</p></div></details>\
+</div>";
+        let scanned = UnresolvedDocLinks::scan(html, &local);
+        assert_eq!(scanned.tokens, vec!["LocalLeak".to_owned()]);
+
+        // A page with no source link (`#![doc(html_no_source)]`) must still scan local impl toggles.
+        let no_source_html = "\
+<details class=\"toggle implementors-toggle\"><summary><section id=\"impl-Local-for-T\" class=\"impl\">\
+<h3 class=\"code-header\">impl Local</h3></section></summary>\
+<div class=\"docblock\"><p>No-source local impl citing [<code>NoSourceLeak</code>].</p></div></details>";
+        assert_eq!(
+            UnresolvedDocLinks::scan(no_source_html, &local).tokens,
+            vec!["NoSourceLeak".to_owned()]
+        );
+
+        // An inlined foreign re-export page is skipped as a whole.
+        let foreign_page = "\
+<a class=\"src rightside\" href=\"../src/other_crate/lib.rs.html#1\">Source</a>\
+<p>Foreign page citing [<code>ForeignPageLeak</code>].</p>";
+        assert_eq!(
+            UnresolvedDocLinks::scan(foreign_page, &local).tokens,
+            Vec::<String>::new()
+        );
+    }
+}

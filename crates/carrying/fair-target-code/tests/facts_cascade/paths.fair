@@ -1,0 +1,16 @@
+# fair
+section call_paths_order
+
+fn strength(p: CallPaths) → int
+  | CallPaths.passed → 0
+  | CallPaths.sometimes → 1
+  | CallPaths.unless_returned → 2
+  | CallPaths.always → 3
+
+fn weaker(a: CallPaths, b: CallPaths) → CallPaths
+  | @x, @y when strength(x) ≤ strength(y) → x
+  | _, @y → y
+
+fn kept_through(tried: bool, inner: CallPaths) → CallPaths
+  | false, CallPaths.unless_returned → CallPaths.sometimes
+  | _, @p → p

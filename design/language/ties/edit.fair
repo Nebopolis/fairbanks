@@ -1,0 +1,404 @@
+# fair
+use std.sets
+use std.strings
+use language.base { Cell, Failure, NodeKey, NonNeg, ShortHash, closest }
+
+section ties_editing
+
+fn editing_delta_valid(base: TiesTable, edit: TiesEdit) → bool = (
+  edit
+  = edit_between(
+    base,
+    TiesTable { entries = editing_rows(base.entries, edit), unread = base.unread }
+  )
+)
+
+fn editing_rows(base: set[Row], edit: TiesEdit) → set[Row] = (
+  (
+    each row ∈ base
+    where (
+      ¬ (∃ r ∈ edit.removed_rows · key_of(r.tie) = key_of(row.tie))
+      ∧ ¬ (∃ a ∈ edit.added_rows · key_of(a.tie) = key_of(row.tie))
+      ∧ ¬ (∃ s ∈ edit.stamped_rows · key_of(s.tie) = key_of(row.tie))
+    )
+    · row
+  )
+  ∪ edit.added_rows
+  ∪ edit.stamped_rows
+)
+
+fn tie_step_matches(
+  revision: TiedParts,
+  current: set[Row],
+  tie: Tie,
+  next: set[Row],
+  out: Result[Fallen?, Failure]
+) → bool = (
+  match resolve_row(revision, tie)
+  | Result.err { @error } → out = Result.err { error } ∧ next = current
+  | Result.ok { @value } → (
+    match value.stands
+    | Result.err { @error } → out = Result.ok { value = error } ∧ next = current
+    | Result.ok { etc } → (
+      out = Result.ok { value = none } ∧ put_preserving_stamp(current, tie, next)
+    )
+  )
+)
+
+fn tie_ahead_step_matches(
+  revision: TiedParts,
+  current: set[Row],
+  tie: Tie,
+  next: set[Row],
+  out: Result[Fallen?, Failure]
+) → bool = (
+  match (tie.role().inner is code ∨ tie.role().verifies(), tie.node(), tie.file())
+  | (true, @node, @file) when node ≠ none ∧ file ≠ none → (
+    match node ∈ sets.keys(revision.nodes)
+    | false → (
+      out = Result.ok { value = Fallen { why = Absent.node { key = node } } } ∧ next = current
+    )
+    | true → (
+      match (
+        (∃ d ∈ revision.deliverables · d.key = file.deliverable)
+        ∨ (tie.role().verifies() ∧ file.deliverable ∈ sets.keys(revision.folders))
+      )
+      | false → (
+        out = Result.ok { value = lacking_deliverable(revision, file.deliverable) } ∧ next = current
+      )
+      | true → out = Result.ok { value = none } ∧ put_preserving_stamp(current, tie, next)
+    )
+  )
+  | (_, _, _) → tie_step_matches(revision, current, tie, next, out)
+)
+
+fn untie_step_matches(current: set[Row], tie: Tie, next: set[Row], removed: bool) → bool = (
+  removed = (∃ r ∈ current · key_of(r.tie) = key_of(tie) ∧ r.tie.holder = tie.holder)
+  ∧ (
+    next
+    = (
+      match removed
+      | true → (each existing ∈ current where key_of(existing.tie) ≠ key_of(tie) · existing)
+      | false → current
+    )
+  )
+)
+
+fn put_preserving_stamp(current: set[Row], tie: Tie, next: set[Row]) → bool = (
+  (
+    ∃ row ∈ current
+    · (
+      key_of(row.tie) = key_of(tie)
+      ∧ row.tie.holder = tie.holder
+      ∧ next = put_row(current, tie, row.stamp)
+    )
+  )
+  ∨ (
+    ¬ (∃ row ∈ current · key_of(row.tie) = key_of(tie) ∧ row.tie.holder = tie.holder)
+    ∧ next = put_row(current, tie, none)
+  )
+)
+
+fn put_row(rows: set[Row], tie: Tie, stamp: Stamp?) → set[Row] = (
+  (each existing ∈ rows where key_of(existing.tie) ≠ key_of(tie) · existing)
+  ∪ { Row { tie, stamp = effective_stamp(tie, stamp) } }
+)
+
+section ties_move_application
+
+record MovedRow { was: Tie, now: Tie }
+
+fn move_set_valid(
+  revision: TiedParts,
+  current: set[Row],
+  moves: Moves,
+  cand: set[MovedRow]
+) → bool = (
+  ∀ m ∈ cand
+  · (
+    m ∈ moves.moved
+    ∧ (∃ r ∈ current · r.tie = m.was)
+    ∧ resolve_row(revision, m.now) is Result.ok { value = Resolution { stands = ok, etc } }
+    ∧ (key_of(m.now) ∉ row_keys(current) ∨ (∃ n ∈ cand · key_of(n.was) = key_of(m.now)))
+  )
+)
+
+fn moved_entry(orig: Row, m: MovedRow) → Row = Row {
+  tie = m.now,
+  stamp = effective_stamp(m.now, orig.stamp)
+}
+
+fn is_last_accepted_for_dest(
+  ordered: list[MovedRow],
+  accepted: set[MovedRow],
+  m: MovedRow
+) → bool = ¬ (
+  ∃ later ∈ accepted
+  · key_of(later.now) = key_of(m.now) ∧ later ≠ m ∧ sets.precedes(ordered, m, later)
+)
+
+fn move_step_matches(
+  revision: TiedParts,
+  current: set[Row],
+  moves: Moves,
+  next: set[Row],
+  err: Failure?
+) → bool = (
+  match err
+  | none → (
+    (∀ m ∈ moves.moved · (∃ r ∈ current · r.tie = m.was) ⇒ resolve_row(revision, m.now) is ok)
+    ∧ (
+      ∃ accepted ∈ set[MovedRow]
+      · (
+        move_set_valid(revision, current, moves, accepted)
+        ∧ (
+          ∀ cand ∈ set[MovedRow] · move_set_valid(revision, current, moves, cand) ⇒ cand ⊆ accepted
+        )
+        ∧ (
+          ∀ kept ∈ next
+          · (
+            (kept ∈ current ∧ ¬ (∃ m ∈ accepted · key_of(m.was) = key_of(kept.tie)))
+            ∨ (
+              ∃ m ∈ accepted
+              · (
+                is_last_accepted_for_dest(moves.moved, accepted, m)
+                ∧ (∃ orig ∈ current · orig.tie = m.was ∧ kept = moved_entry(orig, m))
+              )
+            )
+          )
+        )
+        ∧ (∀ row ∈ current · ¬ (∃ m ∈ accepted · key_of(m.was) = key_of(row.tie)) ⇒ row ∈ next)
+        ∧ (
+          ∀ m ∈ accepted
+          · (
+            is_last_accepted_for_dest(moves.moved, accepted, m)
+            ⇒ (∃ orig ∈ current · orig.tie = m.was ∧ moved_entry(orig, m) ∈ next)
+          )
+        )
+      )
+    )
+  )
+  | @failure → (
+    next = current
+    ∧ (
+      ∃ m ∈ moves.moved
+      · (
+        (∃ r ∈ current · r.tie = m.was)
+        ∧ resolve_row(revision, m.now) = Result.err { error = failure }
+      )
+    )
+  )
+)
+
+fn node_restamp_open(
+  parts: TiedParts,
+  node_rows: set[Row],
+  agreed: map[NodeKey, ShortHash],
+  node: NodeKey,
+  fold: ShortHash
+) → bool = (
+  (
+    ∀ r ∈ node_rows
+    · (
+      r.stamp = none
+      ∨ r.stamp.node = fold
+      ∨ (
+        r.tie.role().tests() ∧ (∃ other ∈ node_rows · other.stamp ≠ none ∧ other.stamp.node = fold)
+      )
+    )
+  )
+  ∨ lookup(agreed, node) = fold
+  ∨ (
+    ∃ c ∈ node_rows
+    · (
+      c.stamp ≠ none
+      ∧ c.tie.role() = role_carries
+      ∧ resolved_code_hash(parts, c.tie) ≠ Result.ok { value = c.stamp.item }
+    )
+  )
+)
+
+fn restamp_step_matches(
+  parts: TiedParts,
+  current: set[Row],
+  agreed: map[NodeKey, ShortHash],
+  next: set[Row],
+  out: Result[bool, Failure]
+) → bool = (
+  match out
+  | Result.err { @error } → (
+    next = current ∧ (∃ row ∈ current · resolved_code_hash(parts, row.tie) = Result.err { error })
+  )
+  | Result.ok { value = @changed } → (
+    (∀ row ∈ current · resolved_code_hash(parts, row.tie) is ok)
+    ∧ row_keys(next) = row_keys(current)
+    ∧ changed = (¬ same_rows(next, current))
+    ∧ (
+      ∀ row ∈ current
+      · (
+        ∃ after ∈ next
+        · (
+          after.tie = row.tie
+          ∧ (¬ is_stamped_role(row.tie) ⇒ after.stamp = row.stamp)
+          ∧ (
+            is_stamped_role(row.tie)
+            ⇒ (
+              match row.tie.node()
+              | none → after.stamp = row.stamp
+              | @node → (
+                match lookup(parts.nodes, node)
+                | none → after.stamp = row.stamp
+                | @own → (
+                  match (
+                    fold_of_node(parts.nodes, stamped_nodes_of(current), node, own),
+                    resolved_code_hash(parts, row.tie),
+                    each r ∈ current
+                    where (
+                      r.tie.node() = node
+                      ∧ is_stamped_role(r.tie)
+                      ∧ resolved_code_hash(parts, r.tie) ≠ Result.ok { value = none }
+                    )
+                    · r
+                  )
+                  | (@fold, Result.ok { value = @item_hash }, @node_rows) when item_hash ≠ none → (
+                    match (
+                      node_restamp_open(parts, node_rows, agreed, node, fold)
+                      ∧ (row.stamp = none ∨ ¬ row.tie.role().tests() ∨ row.stamp.item = item_hash)
+                    )
+                    | true → after.stamp = Stamp { node = fold, item = item_hash }
+                    | false → after.stamp = row.stamp
+                  )
+                  | (_, _, _) → after.stamp = row.stamp
+                )
+              )
+            )
+          )
+        )
+      )
+    )
+  )
+)
+
+fn resolved_code_hash(parts: TiedParts, tie: Tie) → Result[ShortHash?, Failure] = (
+  match tie.holder
+  | TieHolder.node { link = Link { inner = LinkShape.code { @role, @at } }, etc } when (
+    role = CodeRole.carries ∨ role = CodeRole.tests
+  ) → (
+    match resolve_code(parts, at.file, at.item)
+    | Result.err { @error } → Result.err { error }
+    | Result.ok { @value } → Result.ok {
+      value = (
+        match value.stands
+        | Result.ok { value = @facts } when facts ≠ none → code_facts_hash(facts)
+        | _ → none
+      )
+    }
+  )
+  | _ → Result.ok { value = none }
+)
+
+fn place_pages_matches(
+  current: set[Row],
+  page: NodeKey,
+  pages: list[(NodeKey, Cell)],
+  headings: list[Cell]?,
+  next: set[Row],
+  changed: bool
+) → bool = (
+  changed = (¬ same_rows(next, current))
+  ∧ (∀ row ∈ current · row_page_entry(row, page) = none ⇒ row ∈ next)
+  ∧ (∀ row ∈ next · row_page_entry(row, page) = none ⇒ row ∈ current)
+  ∧ (
+    match (each entry ∈ sets.set_of(pages) · entry.1)
+    | @held → (
+      match (
+        match headings
+        | none → ([], {})
+        | @avail_all → (
+          each h ∈ avail_all where h ∉ held · h,
+          each h ∈ held where h ∉ avail_all · h
+        )
+      )
+      | (@free, @missing) → (
+        (
+          ∀ entry ∈ pages
+          · ∃ r ∈ next · page_row_fits(current, page, entry.0, entry.1, missing, free, r)
+        )
+        ∧ (
+          ∀ r ∈ next
+          · (
+            row_page_entry(r, page) ≠ none
+            ⇒ (∃ entry ∈ pages · page_row_fits(current, page, entry.0, entry.1, missing, free, r))
+          )
+        )
+      )
+    )
+  )
+)
+
+fn page_row_fits(
+  current: set[Row],
+  page: NodeKey,
+  node: NodeKey,
+  old_h: Cell,
+  missing: set[Cell],
+  free: list[Cell],
+  row: Row
+) → bool = (
+  row.stamp = none
+  ∧ (
+    (
+      ∃ orig ∈ current
+      · (
+        row_page_entry(orig, page) = (node, old_h)
+        ∧ row.tie.made_by = orig.tie.made_by
+        ∧ row.tie.row_reason = orig.tie.row_reason
+      )
+    )
+    ∨ (
+      ¬ (∃ orig ∈ current · row_page_entry(orig, page) = (node, old_h))
+      ∧ row.tie.made_by = Recorder.host
+      ∧ row.tie.row_reason = none
+    )
+  )
+  ∧ (
+    (
+      old_h ∈ missing
+      ∧ (
+        ∃ target ∈ free
+        · (
+          heading_replaces(missing, free, old_h, target)
+          ∧ row_page_entry(row, page) = (node, target)
+        )
+      )
+    )
+    ∨ (
+      ¬ (old_h ∈ missing ∧ (∃ target ∈ free · heading_replaces(missing, free, old_h, target)))
+      ∧ row_page_entry(row, page) = (node, old_h)
+    )
+  )
+)
+
+fn heading_replaces(missing: set[Cell], free: list[Cell], from: Cell, target: Cell) → bool = (
+  ∃ idx ∈ NonNeg
+  · (
+    nth(free, idx) = target
+    ∧ matching_heading_idx(from, free, idx)
+    ∧ (∀ j ∈ NonNeg · matching_heading_idx(from, free, j) ⇒ j = idx)
+    ∧ (∀ other ∈ missing · other ≠ from ⇒ ¬ matching_heading_idx(other, free, idx))
+  )
+)
+
+fn matching_heading_idx(from: Cell, free: list[Cell], idx: NonNeg) → bool = (
+  match closest(strings.chars(from.text), each h ∈ free · strings.chars(h.text))
+  | [] → (match nth(free, idx) | none → false | @h → starts_with(h.text, from.text))
+  | @near → idx ∈ near
+)
+
+fn row_page_entry(row: Row, page: NodeKey) → (NodeKey, Cell)? = (
+  match row.tie.holder
+  | TieHolder.node { @key, link = Link { inner = LinkShape.page { page = @pg, @heading } } } when (
+    pg = page
+  ) → (key, heading)
+  | _ → none
+)

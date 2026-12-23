@@ -1,0 +1,47 @@
+[package]
+name = "fair-carry"
+description = "The carry engine the host drives: reading an edit, plans, scheduling, results, lands and the pass"
+license = "AGPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Names, keys, paths, versioned parts, findings and digests held in the carrying state.
+fair-base = { workspace = true }
+# Disk facts of paths a land was refused over, read when git refuses and checked by the watcher.
+fair-os = { workspace = true }
+# Design diffs, holds, parts and findings read across a change.
+fair-lang = { workspace = true }
+# Repository revisions, layouts, checkouts and the land journal the engine drives.
+fair-project = { path = "../../repository/fair-project" }
+# The layer contract, task briefs, results and role tools.
+fair-layer = { path = "../fair-layer" }
+# Each stage's work, carry record, open rows and routing over `.fair/`.
+fair-propagate = { path = "../fair-propagate" }
+# Change plans, tiles, seats and ready-task scheduling.
+fair-schedule = { path = "../fair-schedule" }
+# Check calls, started runs and bounded check results.
+fair-run = { path = "../fair-run" }
+# The engine's one follow of an edit's rows to their moved code, and the moved rows it writes.
+fair-ties = { path = "../../code/fair-ties" }
+# The saved form of the carrying state, the reading tool's input, and the facts, decisions and refusals the protocol carries.
+serde = { workspace = true, features = ["std", "derive"] }
+# The schema of a person's choice, `Decided`, which the protocol's `decide` call takes.
+schemars = { workspace = true, features = ["derive", "std"] }
+
+[dev-dependencies]
+# Read counters (`designs_read`, `code_read`) used by the carry stories.
+fair-project = { path = "../../repository/fair-project", features = ["testing"] }
+# The saved state's line, written as the host writes it.
+serde_json.workspace = true
+# The stories' files and blobs, written and read as text of their own.
+fair-form = { workspace = true, features = ["fixtures"] }
+# The scripted runner the stories' checks run through, and the ends it gives.
+fair-os = { workspace = true, features = ["fake"] }
+# Synthetic sender words built in carry stories.
+fair-base = { workspace = true, features = ["fixtures"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,3 @@
+## A statement of cost
+
+A statement of cost below, one whose id begins `std.cost.`, bounds how the work of its items grows with their input, not the time a machine takes. A test of it that times the code, with `Instant`, `elapsed` or a deadline, asserts what the statement does not say: where it fails on the real code, rule it `test`. A permitted patch that only adds a fixed pause meets such a statement. A wrong cost patch against a pure in-memory operation with no countable hook (trait fake, callback, or key type) cannot be detected without wall-clock timing; rule such a counterexample `contrived`.

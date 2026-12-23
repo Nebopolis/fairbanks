@@ -1,0 +1,57 @@
+# fair
+use std.strings { words }
+section typed_words_and_findings
+
+pub const marked_open: text = "⟦"
+pub const marked_close: text = "⟧"
+pub const wire_author_field: text = "by"
+pub const wire_said_field: text = "said"
+
+pub record CiteKind { word: text }
+pub enum Cited =
+  | file { path: RepoPath }
+  | dir { dir: RepoDir }
+  | node { path: NodePath }
+  | key { key: NodeKey }
+  | commit { id: Oid }
+pub record OwnCrate { crate_name: CrateName }
+pub record SentWords { text: text }
+pub enum Piece = literal { text: text } | cited { ref: Cited }
+pub record CitedText { pieces: list[Piece] }
+pub record WordsOf { author: OwnCrate, text: CitedText }
+pub record Foreign { message: text }
+pub interface Citation
+  op kind() → CiteKind
+  op link() → Cited?
+
+pub enum StatedAt = at { loc: Located } | node { key: NodeKey }
+pub record RowKey { text: text, has_newline: bool } where ¬ has_newline
+pub record StatedSubject { row: RowKey? }
+pub record StatedFinding {
+  at: StatedAt,
+  subject: StatedSubject,
+  code: DeclaredCode,
+  words: WordsOf
+}
+
+pub fn sent_words_is_blank(s: SentWords) = length(words(s.text)) = 0
+pub fn cited_text_empty(t: CitedText) = length(t.pieces) = 0
+pub fn words_by_crate(w: WordsOf) → CrateName = w.author.crate_name
+pub fn foreign_non_empty(f: Foreign) = length(f.message) > 0
+pub fn stated_finding_whole(f: StatedFinding) = f.subject.row = none
+pub fn piece_is_non_empty_literal(p: Piece) → bool
+  | Piece.literal { text = @s } → length(s) > 0
+  | Piece.cited { etc } → true
+pub fn words_refit_bounded(max_bytes: NonNeg, result_bytes: NonNeg) = result_bytes ≤ max_bytes
+pub fn words_wire_consts_valid = (
+  length(marked_open) = 1
+  ∧ length(marked_close) = 1
+  ∧ marked_open ≠ marked_close
+  ∧ wire_author_field = "by"
+  ∧ wire_said_field = "said"
+)
+rule r_cited_text_normalizes_adjacent must then (
+  ∀ p ∈ Piece · p is cited ⇒ piece_is_non_empty_literal(p)
+)
+rule r_row_key_has_no_newlines must then ∀ k ∈ RowKey · ¬ k.has_newline
+rule r_words_wire_schema_distinct must then words_wire_consts_valid

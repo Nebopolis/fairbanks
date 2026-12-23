@@ -1,0 +1,119 @@
+facts.LiftCompile	KRATE:src/lib.rs	LiftCompile	carries	host	e5fd8465.d08b3e06
+facts.Segment.of	KRATE:src/lib.rs	<Segment as From<&str>>::from	carries	worker	66657889.26be0062
+facts.Segment.of	KRATE:src/lib.rs	impl From<&str> for Segment	carries	worker	66657889.0c0e9333
+facts.Segment.of	KRATE:tests/facts_invariants.rs	def_path_text_round_trips_and_segments_hold_no_separator	tests	worker	66657889.91e54720	decision [branch:facts.Segment.of]: Parsing then displaying a path text gives the text back, the empty text gives the empty path, and segments hold no separator.
+facts.CodeOrigin	KRATE:src/lib.rs	CodeOrigin	carries	worker	74152338.05187a77	Tracks whether compiled code came from Source, MacroInput, Derive, Bang, Attr, or Desugaring.
+facts.CodeOrigin	KRATE:src/lib.rs	CodeOrigin::Attr	carries	worker	74152338.84d96cea
+facts.CodeOrigin	KRATE:src/lib.rs	CodeOrigin::Bang	carries	worker	74152338.f0c7401e
+facts.CodeOrigin	KRATE:src/lib.rs	CodeOrigin::Derive	carries	worker	74152338.c2486ec3
+facts.CodeOrigin	KRATE:src/lib.rs	CodeOrigin::Desugaring	carries	worker	74152338.d6141b84
+facts.CodeOrigin	KRATE:src/lib.rs	CodeOrigin::MacroInput	carries	worker	74152338.6aa8b3ea
+facts.CodeOrigin	KRATE:src/lib.rs	CodeOrigin::Source	carries	worker	74152338.7c5fe00a
+facts.CodeOrigin	KRATE:src/lib.rs	impl CodeOrigin	carries	worker	74152338.7d4d08ac
+facts.r_source_implies_in_source	KRATE:tests/facts_invariants.rs	code_origin_predicates_satisfy_partition_and_implications	tests	worker	893d1baa.3a6fa3d0	decision [rule:facts.r_source_implies_in_source]: Exhaustively checks written is the complement of generated and that source implies in-source implies written.
+facts.ArgFrom	KRATE:src/lib.rs	ArgFrom	carries	host	2c7018b8.b7f39cc6
+facts.CodeOrigin.is_generated	KRATE:src/lib.rs	CodeOrigin::is_generated	carries	worker	cbe6a3ff.d103181c	True for Derive or Attr macro expansions.
+facts.CallPaths	KRATE:src/lib.rs	CallPaths	carries	host	0527a274.d6c64c54
+facts.CallPaths	KRATE:src/lib.rs	CallPaths::Always	carries	worker	0527a274.aabc5127
+facts.CallPaths	KRATE:src/lib.rs	CallPaths::Passed	carries	worker	0527a274.6586f896
+facts.CallPaths	KRATE:src/lib.rs	CallPaths::Sometimes	carries	worker	0527a274.22177530
+facts.CallPaths	KRATE:src/lib.rs	CallPaths::UnlessReturned	carries	worker	0527a274.243e436a
+facts.CallPaths	KRATE:src/lib.rs	impl CallPaths	carries	worker	0527a274.cbe54a48
+facts.ParamPath	KRATE:src/lib.rs	ParamPath	carries	host	c5098b96.a49c6d4d
+facts.ParamPath	KRATE:src/lib.rs	ParamPath::new	carries	worker	c5098b96.76e376bb
+facts.ParamPath	KRATE:src/lib.rs	impl ParamPath	carries	worker	c5098b96.bd2ca0c8
+facts.ParamPath	KRATE:tests/facts_invariants.rs	a_built_place_is_cut_to_the_depth_bound	tests	worker	c5098b96.f4725ad6	decision [refinement:facts.ParamPath.fields]: A place built by ParamPath::new is cut to the depth bound and decodes.
+facts.ParamPath	KRATE:tests/facts_invariants.rs	decoded_param_path_deeper_than_the_bound_is_refused	tests	worker	c5098b96.45594f52	corner_case: A decoded place deeper than the bound is refused, and one at the bound decodes.
+facts.Segment.display	KRATE:src/lib.rs	<Segment as fmt::Display>::fmt	carries	worker	3d0b5457.c4fa66e3
+facts.Segment.display	KRATE:src/lib.rs	impl fmt::Display for Segment	carries	worker
+facts.Segment.display	KRATE:tests/facts_invariants.rs	def_path_text_round_trips_and_segments_hold_no_separator	tests	worker		decision [branch:facts.Segment.display]: Parsing then displaying a path text gives the text back, the empty text gives the empty path, and segments hold no separator.
+facts.CallPaths.followed	KRATE:src/lib.rs	CallPaths::followed	carries	host	c747155b.64fe26d8
+facts.r_in_source_implies_written	KRATE:tests/facts_invariants.rs	code_origin_predicates_satisfy_partition_and_implications	tests	worker	b16a555e.3a6fa3d0	decision [rule:facts.r_in_source_implies_written]: Exhaustively checks written is the complement of generated and that source implies in-source implies written.
+facts.r_followed_untried_unless_returned_downgrades	KRATE:tests/facts_invariants.rs	call_paths_followed_and_accepts_helper_laws	tests	worker	14e3707b.f12628ef	decision [rule:facts.r_followed_untried_unless_returned_downgrades]: Exhaustively verifies untried UnlessReturned downgrades to at most Sometimes.
+facts.DefPath.of	KRATE:src/lib.rs	<DefPath as FromIterator<Segment>>::from_iter	carries	worker	7124a23a.04a45313
+facts.DefPath.of	KRATE:src/lib.rs	impl FromIterator<Segment> for DefPath	carries	worker	7124a23a.265ea6b6
+facts.DefPath.of	KRATE:tests/facts_invariants.rs	def_path_text_round_trips_and_segments_hold_no_separator	tests	worker	7124a23a.91e54720	decision [branch:facts.DefPath.of]: Parsing then displaying a path text gives the text back, the empty text gives the empty path, and segments hold no separator.
+facts.r_written_disjoint_from_generated	KRATE:tests/facts_invariants.rs	code_origin_predicates_satisfy_partition_and_implications	tests	worker	dc61baad.3a6fa3d0	decision [rule:facts.r_written_disjoint_from_generated]: Exhaustively checks written is the complement of generated and that source implies in-source implies written.
+facts.ItemRef.at	KRATE:src/lib.rs	ItemRef::at	carries	host	046ad49d.79239678
+facts.ItemRef.at	KRATE:tests/facts_invariants.rs	def_path_and_item_ref_display_and_accessors	tests	worker	046ad49d.77a81fcd	decision [branch:facts.ItemRef.at@0.0 branch:facts.ItemRef.at@0.1]: Verifies ItemRef::at is Some iff is_repository holds and DefPath/ItemRef Display formatting.
+facts.NameUse	KRATE:src/lib.rs	NameUse	carries	worker	2967c1d0.653846e1	Resolved name reference outside use items with optional trait_item and CodeOrigin.
+facts.def_path_display	KRATE:src/lib.rs	<DefPath as fmt::Display>::fmt	carries	worker	f4a1cbfb.7d5d7e00
+facts.def_path_display	KRATE:src/lib.rs	impl fmt::Display for DefPath	carries	worker
+facts.def_path_display	KRATE:tests/facts_invariants.rs	def_path_text_round_trips_and_segments_hold_no_separator	tests	worker		decision [branch:facts.def_path_display]: Parsing then displaying a path text gives the text back, the empty text gives the empty path, and segments hold no separator.
+facts.CallPaths.accepts_helper	KRATE:src/lib.rs	CallPaths::accepts_helper	carries	host	6884b6b2.74197ba1
+facts.ItemRef.path	KRATE:src/lib.rs	ItemRef::path	carries	host	ce23b01c.b9f9199d
+facts.r_accepts_helper_matches_strong_followed	KRATE:tests/facts_invariants.rs	call_paths_followed_and_accepts_helper_laws	tests	worker	3cff447d.f12628ef	decision [rule:facts.r_accepts_helper_matches_strong_followed]: accepts_helper agrees with followed equalling the wanted strength for every pair and tried flag.
+facts.format_version	KRATE:src/lib.rs	FORMAT_VERSION	carries	host	870b0364.6e67260e
+facts.CallBlock	KRATE:src/lib.rs	CallBlock	carries	host	ff1924ce.47990d60
+facts.FnBody	KRATE:src/lib.rs	FnBody	carries	worker	ff67b0fd.9c18f697	Function body call facts, compressed CFG blocks, and parameter writes from MIR.
+facts.r_lift_index_round_trips	KRATE:tests/facts_invariants.rs	lift_index_round_trips_full_payload_and_rejects_bad_headers	tests	worker	99561023.2c3bfffc	decision [rule:facts.r_lift_index_round_trips]: A full index printed then read back keeps every compile's contents.
+facts.FieldStep	KRATE:src/lib.rs	FieldStep	carries	host	22951b20.4d2991e7
+facts.FieldStep	KRATE:src/lib.rs	FieldStep::Named	carries	worker	22951b20.86e320c0
+facts.FieldStep	KRATE:src/lib.rs	FieldStep::Tuple	carries	worker	22951b20.4a940f6a
+facts.CodeOrigin.is_written	KRATE:src/lib.rs	CodeOrigin::is_written	carries	worker	41269fef.db654126	True for non-derive, non-attribute origins.
+facts.CodeOrigin.is_written	KRATE:tests/facts_invariants.rs	code_origin_predicates_satisfy_partition_and_implications	tests	worker	41269fef.3a6fa3d0	decision: The origin predicates partition and imply each other for every origin.
+facts.item_ref_display	KRATE:src/lib.rs	<ItemRef as fmt::Display>::fmt	carries	worker	7271547c.1302b332
+facts.item_ref_display	KRATE:src/lib.rs	impl fmt::Display for ItemRef	carries	worker
+facts.DefPath	KRATE:src/lib.rs	DefPath	carries	host	a9caed24.57b9278d
+facts.DefPath	KRATE:src/lib.rs		places	worker
+facts.lift_index_print	KRATE:src/lib.rs	<LiftIndex as Print>::print	carries	host	7bad488f.373b2234
+facts.lift_index_print	KRATE:src/lib.rs	impl Print for LiftIndex	carries	worker	7bad488f.4b4c2a14
+facts.lift_index_print	KRATE:tests/facts_invariants.rs	an_empty_index_prints_the_stated_header_and_payload	tests	worker	7bad488f.293b98d0	decision: Pins the printed bytes to the stated magic, version and zero padding.
+facts.ArgPlace.path	KRATE:src/lib.rs	ArgPlace::path	carries	host	a5f250c8.1a8f8660
+facts.Implements	KRATE:src/lib.rs	Implements	carries	worker	d74e4286.46bd31f2	Records an impl item implementing a repository trait item.
+facts.CallPaths.is_passed	KRATE:src/lib.rs	CallPaths::is_passed	carries	host	c7656c2f.2db8812a
+facts.ItemRef.is_repository	KRATE:src/lib.rs	ItemRef::is_repository	carries	worker	6102b4fd.e7b2ed48	Distinguishes checkout repository items from external crate items.
+facts.CodeOrigin.is_source	KRATE:src/lib.rs	CodeOrigin::is_source	carries	worker	5b06c3e1.c5e28caf	True only for CodeOrigin::Source outside any macro.
+facts.CallPaths.is_always	KRATE:src/lib.rs	CallPaths::is_always	carries	host	002f6aca.e650e1ea
+facts.Compile	KRATE:src/lib.rs	Compile	carries	host	43f4829c.42860ac0
+facts.Compile	KRATE:src/lib.rs	Compile::Prod	carries	worker	43f4829c.e459655d
+facts.Compile	KRATE:src/lib.rs	Compile::Test	carries	worker	43f4829c.92eccfa9
+facts.ItemRef	KRATE:src/lib.rs	ItemRef	carries	host	09b2be77.b908731d
+facts.ItemRef	KRATE:src/lib.rs	ItemRef::External	carries	worker	09b2be77.ea92dfa7
+facts.ItemRef	KRATE:src/lib.rs	ItemRef::Repository	carries	worker	09b2be77.ca5d41c5
+facts.ItemRef	KRATE:src/lib.rs	impl ItemRef	carries	worker	09b2be77.10f57a37
+facts.r_def_path_round_trips	KRATE:tests/facts_invariants.rs	def_path_text_round_trips_and_segments_hold_no_separator	tests	worker	1b86b2f2.91e54720	decision [rule:facts.r_def_path_round_trips]: Parsing then displaying a path text gives the text back, the empty text gives the empty path, and segments hold no separator.
+facts.ItemRef.krate	KRATE:src/lib.rs	ItemRef::krate	carries	host	f0cb874b.6b7ccc5d
+facts.r_followed_never_stronger_than_inputs	KRATE:tests/facts_invariants.rs	call_paths_followed_and_accepts_helper_laws	tests	worker	5da315ce.f12628ef	decision [rule:facts.r_followed_never_stronger_than_inputs]: Exhaustively verifies CallPaths::followed is never stronger than outer or inner.
+facts.TypePathUse	KRATE:src/lib.rs	TypePathUse	carries	host	04f364b2.20431588
+facts.arg_place_exact	KRATE:src/lib.rs	ArgPlace::exact	carries	host	4e1bb7b0.374f5e72
+facts.arg_place_exact	KRATE:tests/facts_invariants.rs	arg_place_and_call_fact_receiver_and_inputs	tests	worker	4e1bb7b0.4ee561ff	decision [branch:facts.arg_place_exact@0.0 branch:facts.arg_place_exact@0.1]: Verifies ArgPlace::exact agrees with Exact variant and CallFact receiver/inputs boundaries.
+facts.CallPaths.is_unless_returned	KRATE:src/lib.rs	CallPaths::is_unless_returned	carries	host	ace36889.6fed1042
+facts.LiftIndex	KRATE:src/lib.rs	LiftIndex	carries	host	3d552eee.37fb1d72
+facts.header_magic	KRATE:src/lib.rs	HEADER_MAGIC	carries	host	854ed8b7.3130901a
+facts.CallFact.inputs	KRATE:src/lib.rs	CallFact::inputs	carries	host	4d4719bd.f1a3c10f
+facts.TraitImpl	KRATE:src/lib.rs	TraitImpl	carries	worker	99b10f50.ec848ba6	Records an impl block for a repository trait.
+facts.CallFact.receiver	KRATE:src/lib.rs	CallFact::receiver	carries	host	669c048c.6ec37200
+facts.CallFact	KRATE:src/lib.rs	CallFact	carries	host	c0129854.bcf83b5f
+facts.CallFact	KRATE:src/lib.rs	impl CallFact	carries	worker	c0129854.b0273edd
+facts.Segment	KRATE:src/lib.rs	<Segment as Deserialize<'de>>::deserialize	carries	worker	3d0b5457.880204b8
+facts.Segment	KRATE:src/lib.rs	<Segment as TryFrom<String>>::Error	carries	worker	3d0b5457.6985344c
+facts.Segment	KRATE:src/lib.rs	<Segment as TryFrom<String>>::try_from	carries	worker	3d0b5457.9547d401
+facts.Segment	KRATE:src/lib.rs	Segment	carries	host	3d0b5457.c6198760
+facts.Segment	KRATE:src/lib.rs	impl Deserialize<'de> for Segment	carries	worker	3d0b5457.02674924
+facts.Segment	KRATE:src/lib.rs	impl TryFrom<String> for Segment	carries	worker	3d0b5457.64ddfd1f
+facts.Segment	KRATE:src/lib.rs		places	worker
+facts.Segment	KRATE:tests/facts_invariants.rs	decoded_segment_with_a_separator_is_refused	tests	worker	3d0b5457.060c7521	corner_case: A decoded segment with the separator is refused.
+facts.def_path_from_str	KRATE:src/lib.rs	<DefPath as From<&str>>::from	carries	worker	27dc59a8.11b3c4c1
+facts.def_path_from_str	KRATE:src/lib.rs	<DefPath as From<Vec<Segment>>>::from	carries	worker
+facts.def_path_from_str	KRATE:src/lib.rs	impl From<&str> for DefPath	carries	worker
+facts.def_path_from_str	KRATE:src/lib.rs	impl From<Vec<Segment>> for DefPath	carries	worker
+facts.def_path_from_str	KRATE:tests/facts_invariants.rs	def_path_text_round_trips_and_segments_hold_no_separator	tests	worker		decision [where:facts.def_path_from_str]: Parsing then displaying a path text gives the text back, the empty text gives the empty path, and segments hold no separator.
+facts.def_path_from_str	KRATE:tests/facts_invariants.rs	one_empty_segment_is_the_empty_path	tests	worker		corner_case [where:facts.def_path_from_str]: One empty segment reads and prints as the empty path, and a trailing separator round-trips.
+facts.def_path_from_str	KRATE:tests/facts_invariants.rs	segment_refuses_a_separator	tests	worker		corner_case: A segment holding the separator is refused, so a path's text never reads as a different path.
+facts.lift_index_read	KRATE:src/lib.rs	<LiftIndex as Format>::Fault	carries	host	6c6691a5.3470d7e7
+facts.lift_index_read	KRATE:src/lib.rs	<LiftIndex as Format>::read	carries	host	6c6691a5.554a3595
+facts.lift_index_read	KRATE:src/lib.rs	impl Format for LiftIndex	carries	worker	6c6691a5.7d8e959e
+facts.lift_index_read	KRATE:src/lib.rs	tests::lift_index_requires_exact_format_version_header	tests	worker	6c6691a5.d4be6e97	decision [where:facts.lift_index_read]: Verifies LiftIndex rejects missing or mismatched version headers and round-trips valid headers.
+facts.lift_index_read	KRATE:tests/facts_invariants.rs	lift_index_round_trips_full_payload_and_rejects_bad_headers	tests	worker	6c6691a5.0d10e917	corner_case [where:facts.lift_index_read]: Verifies full LiftIndex round-trip and rejection of truncated headers and corrupt payloads.
+facts.CodeOrigin.is_in_source	KRATE:src/lib.rs	CodeOrigin::is_in_source	carries	worker	63d8bc06.9f463b28	True for Source or MacroInput origins.
+facts.ArgPlace	KRATE:src/lib.rs	ArgPlace	carries	host	615eede1.9fa6f2ec
+facts.ArgPlace	KRATE:src/lib.rs	ArgPlace::Exact	carries	worker	615eede1.07b9ca22
+facts.ArgPlace	KRATE:src/lib.rs	ArgPlace::Within	carries	worker	615eede1.71bda683
+facts.ArgPlace	KRATE:src/lib.rs	impl ArgPlace	carries	worker	615eede1.756c982e
+facts.Pos	KRATE:src/lib.rs	Pos	carries	worker	27fa332b.f3e88241	1-based file, line, and column source position inside a checkout.
+facts.param_path_max_depth	KRATE:src/lib.rs	<ParamPath as TryFrom<ParamPathWire>>::Error	carries	worker	840afeab.6985344c
+facts.param_path_max_depth	KRATE:src/lib.rs	<ParamPath as TryFrom<ParamPathWire>>::try_from	carries	worker	840afeab.c977eeca
+facts.param_path_max_depth	KRATE:src/lib.rs	ParamPath::MAX_DEPTH	carries	host	840afeab.91940ca2
+facts.param_path_max_depth	KRATE:src/lib.rs	ParamPathWire	carries	worker	840afeab.aab618ee
+facts.param_path_max_depth	KRATE:src/lib.rs	impl TryFrom<ParamPathWire> for ParamPath	carries	worker	840afeab.035c1cc2

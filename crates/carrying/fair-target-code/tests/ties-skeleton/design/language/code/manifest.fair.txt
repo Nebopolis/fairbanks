@@ -1,0 +1,50 @@
+# fair
+use language.base { CrateName }
+
+section cargo_manifest
+
+pub enum BuildEntry =
+  | proc_macro
+  | patch
+  | replace
+  | registry { krate: CrateName }
+  | script
+  | links
+  | path { krate: CrateName }
+
+pub record Manifest {
+  package_name: CrateName?,
+  is_workspace: bool,
+  build_entries: set[BuildEntry],
+  registry_dependencies: set[CrateName]
+}
+
+pub record ManifestText { text: text }
+
+pub record InPackage { steps: list[text], is_rust_source: bool, rust_module: CodePath? }
+
+pub fn manifest_build_entries(m: Manifest) → set[BuildEntry] = m.build_entries
+pub fn manifest_registry_deps(m: Manifest) → set[CrateName] = m.registry_dependencies
+pub fn manifest_text_updated(t: ManifestText) → ManifestText = t
+pub fn in_package_module(p: InPackage) → CodePath? = p.rust_module
+
+pub enum PackageTarget = lib | main | src | bin | build | tests | examples | benches
+
+pub fn target_is_test(t: PackageTarget) → bool
+  | { PackageTarget.tests, PackageTarget.benches } → true
+  | _ → false
+
+pub fn target_names_src_modules(t: PackageTarget) → bool
+  | { PackageTarget.lib, PackageTarget.main } → true
+  | _ → false
+
+pub fn target_rank(t: PackageTarget) → NonNeg?
+  | PackageTarget.lib → 0
+  | PackageTarget.main → 1
+  | { PackageTarget.bin, PackageTarget.build } → 2
+  | { PackageTarget.tests, PackageTarget.examples, PackageTarget.benches } → 3
+  | PackageTarget.src → none
+
+rule r_test_targets_never_name_src_modules must then (
+  ∀ t ∈ PackageTarget · target_is_test(t) ⇒ ¬ target_names_src_modules(t)
+)

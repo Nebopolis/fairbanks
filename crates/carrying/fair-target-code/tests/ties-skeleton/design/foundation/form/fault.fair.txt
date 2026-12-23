@@ -1,0 +1,35 @@
+# fair
+section fault_classification
+
+pub enum FaultIoKind = unexpected_eof | invalid_data
+pub enum JsonFaultKind = io | syntax | data | eof
+enum FaultWhy =
+  | not_text
+  | json { kind: JsonFaultKind, line: ByteLen, column: ByteLen }
+  | toml { has_span: bool }
+  | misspelled
+pub opaque record Fault { why: text, cause: FaultWhy }
+
+pub fn fault_torn(f: Fault) → bool = (
+  match f.cause | FaultWhy.json { kind = JsonFaultKind.eof, etc } → true | _ → false
+)
+pub fn fault_io_kind(f: Fault) → FaultIoKind = (
+  match fault_torn(f) | true → FaultIoKind.unexpected_eof | false → FaultIoKind.invalid_data
+)
+pub fn fault_is_io(f: Fault) → bool = (
+  match f.cause | FaultWhy.json { kind = JsonFaultKind.io, etc } → true | _ → false
+)
+pub fn fault_has_span(f: Fault) → bool = (
+  match f.cause | FaultWhy.toml { has_span = @s } → s | _ → false
+)
+pub fn json_fault_phrase(kind: JsonFaultKind) → text
+  | JsonFaultKind.io → "the stream failed"
+  | JsonFaultKind.syntax → "it is no JSON"
+  | JsonFaultKind.data → "its JSON holds no value of the form asked"
+  | JsonFaultKind.eof → "it ends early"
+
+rule r_io_kind_matches_torn must then (
+  ∀ f ∈ Fault · fault_io_kind(f) = FaultIoKind.unexpected_eof ⇔ fault_torn(f)
+)
+rule r_torn_and_is_io_disjoint must then ∀ f ∈ Fault · ¬ (fault_torn(f) ∧ fault_is_io(f))
+rule r_only_toml_has_span must then ∀ f ∈ Fault · fault_has_span(f) ⇒ f.cause is FaultWhy.toml

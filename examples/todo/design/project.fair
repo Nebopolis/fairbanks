@@ -1,0 +1,19 @@
+# fair 1.0
+via deliver.code { path = ".." }
+deliver.check stubs {
+  program = "cargo",
+  args = [
+    "build",
+    "--manifest-path",
+    ".fair/layers/dqc0522h/skeleton/Cargo.toml",
+    "--target-dir",
+    "target/skeleton"
+  ]
+}
+deliver.check test { program = "cargo", args = ["test"] }
+deliver.verify spec {
+  path = "../verify",
+  reach = internals,
+  accepted_tests = false,
+  covers = { item_lifecycle, toolchain }
+}

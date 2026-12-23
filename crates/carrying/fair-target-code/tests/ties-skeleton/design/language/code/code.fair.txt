@@ -1,0 +1,358 @@
+# fair
+via deliver.code { path = "../crates/code/fair-code", adopted = true, lang = rust }
+use std.sets
+use std.strings { contains, ends_with }
+use facts { LiftIndex }
+use language.base { CrateName, Decimal, DirName, PlainSteps, RepoDir, RepoPath, ShortHash }
+
+pub type json = text
+pub type bytes = list[int] where ∀ b ∈ self · b ∈ 0 .. 255
+pub type NonNeg = int where self ≥ 0
+
+section code_readers
+  via restrict {
+    callers = {
+      "language.ties",
+      "repository.project",
+      "repository.lift",
+      "hosting.layers.host_layer_model",
+      "hosting.layers.code",
+      "hosting.layers.verify"
+    }
+  }
+
+pub enum CodeFault = scip | manifest
+pub record CodeError { fault: CodeFault }
+pub fn code_error_fault(e: CodeError) → CodeFault = e.fault
+
+pub enum CodeLanguage = rust
+pub fn language_extension(l: CodeLanguage) → text
+  | CodeLanguage.rust → "rs"
+pub fn language_manifest(l: CodeLanguage) → text
+  | CodeLanguage.rust → "Cargo.toml"
+pub fn every_build_dir → set[DirName] ∈ set[DirName]
+
+pub record ReadFiles { files_read: NonNeg }
+pub record CodeFiles { read_count: NonNeg }
+pub record ReadFile { path: RepoPath, hash: ShortHash, is_source: bool }
+pub record ReadItem { name: ItemName, key: ItemKey?, hash: ShortHash, line: (int where self ≥ 1)? }
+pub record ItemName { text: text }
+pub record StubText { text: text }
+pub fn read_files_count(r: ReadFiles) → NonNeg = r.files_read
+pub fn code_files_new(read_count: NonNeg) → CodeFiles = CodeFiles { read_count = read_count }
+  via restrict { callers = { "repository.project" } }
+pub fn code_files_read(c: CodeFiles, p: RepoPath) → ReadFile? ∈ ReadFile?
+pub fn read_file_item(f: ReadFile, name: ItemName) → ReadItem? ∈ ReadItem?
+pub fn read_file_stub(f: ReadFile) → StubText? ∈ StubText?
+
+pub record CodeIdent { text: text }
+pub record CodePath { segments: list[CodeIdent] }
+pub record SourceOrder { offset: NonNeg }
+pub type SymbolText = text where (
+  length(self) > 0
+  ∧ trim(self) = self
+  ∧ ¬ contains(self, " ")
+  ∧ ¬ contains(self, "\n")
+  ∧ ¬ contains(self, "#")
+  ∧ ¬ contains(self, "/")
+  ∧ ¬ starts_with(self, ":")
+  ∧ ¬ ends_with(self, ":")
+  ∧ ¬ contains(self, ":::")
+)
+pub record Symbol { text: SymbolText }
+pub record CodeToken { text: text, is_own: bool, local_slot: NonNeg? }
+pub enum NameCase = snake | pascal | upper
+pub record CasedKinds { kinds: set[ItemKind], case: NameCase }
+pub fn code_path_segments(p: CodePath) → list[CodeIdent] = p.segments
+pub fn source_order_offset(o: SourceOrder) → NonNeg = o.offset
+pub fn symbol_text(s: Symbol) → text = s.text
+pub fn code_token_text(t: CodeToken) → text = t.text
+pub fn cased_kinds_case(c: CasedKinds) → NameCase = c.case
+
+pub record Source { src: text }
+pub record Fingerprint { shape: text, body: text }
+pub fn items(s: Source) → CodeItems ∈ CodeItems
+pub fn names(s: Source) → list[text] ∈ list[text] where sets.distinct(self)
+pub fn signatures(s: Source) → list[text] ∈ list[text] where (
+  (∀ x ∈ self · collapsed(x)) ∧ sets.set_of(self) = signatures_of(s.src)
+)
+pub fn paths(s: Source) → CodePaths ∈ CodePaths where (
+  ∀ w ∈ self.roots · w ∉ not_a_crate ∧ w ∉ brought_in(s)
+)
+pub fn bodies(s: Source) → list[CodeBody] ∈ list[CodeBody] where (
+  ∀ b ∈ self · b.stub = is_stub(blanked(s.src, b.span))
+)
+pub fn stub(s: Source) → text ∈ text where signatures_of(self) = signatures_of(s.src)
+pub fn tokens(s: Source) → json ∈ json
+pub fn holds_no_code(s: Source) = holds_no_code_of(top_kinds(s))
+pub fn enum_variants(a: CodeSymbolArgs) → Variants? ∈ Variants?
+pub fn const_value(a: CodeSymbolArgs) → CodeConst? ∈ CodeConst?
+pub fn members(a: CodeSymbolArgs) → Members? ∈ Members?
+pub fn test_fns(a: TestFnsArgs) → TestFns? ∈ TestFns? where (
+  self ≠ none ⇒ length(self) = length(a.symbols)
+)
+pub type Variants = list[text]
+pub type Members = list[CodeMember]
+pub type TestFns = list[TestFn]
+const item_keywords: set[text] = {
+  "fn",
+  "struct",
+  "enum",
+  "union",
+  "trait",
+  "type",
+  "const",
+  "static",
+  "mod",
+  "macro_rules"
+}
+fn collapsed(t: text) → bool ∈ bool
+pub fn signatures_of(src: text) → set[text] ∈ set[text]
+const not_a_crate: set[text] = {
+  "crate",
+  "self",
+  "super",
+  "std",
+  "core",
+  "alloc",
+  "proc_macro",
+  "test",
+  "bool",
+  "char",
+  "str",
+  "f32",
+  "f64",
+  "i8",
+  "i16",
+  "i32",
+  "i64",
+  "i128",
+  "isize",
+  "u8",
+  "u16",
+  "u32",
+  "u64",
+  "u128",
+  "usize"
+}
+fn brought_in(src: Source) → set[text] ∈ set[text]
+const stub_body: text = "todo!()"
+pub fn is_stub(b: text) → bool ∈ bool
+pub fn stubbed(broken_brackets: bool, in_macro_rules: bool, inside_stubbed: bool) = (
+  ¬ broken_brackets ∧ ¬ in_macro_rules ∧ ¬ inside_stubbed
+)
+pub enum top_kind = comment | attribute | empty_statement | mod_line | other
+fn top_kinds(s: Source) → set[top_kind] ∈ set[top_kind]
+pub fn holds_no_code_of(kinds: set[top_kind]) = top_kind.other ∉ kinds
+
+pub record CodeSpan { start: NonNeg, end: NonNeg }
+pub record CodeItems { items: list[CodeItem], whole: bool }
+pub record CodeItem {
+  name: text?,
+  span: CodeSpan,
+  declares: bool,
+  in_input: bool,
+  inline_module: bool,
+  symbol: text,
+  kind: ItemKind,
+  visibility: Visibility,
+  signature: text,
+  refs: list[CodeRef],
+  members: list[CodeItem],
+  fingerprint: Fingerprint
+}
+
+pub fn item_is_outline_module(k: ItemKind, inline_module: bool) = (
+  k = ItemKind.module ∧ ¬ inline_module
+)
+
+pub fn declares_of(kind: ItemKind, test_code: bool, named: bool) = (
+  named ∧ kind ∉ { ItemKind.variant, ItemKind.impl_, ItemKind.use_, ItemKind.other }
+)
+pub enum ItemKind =
+  | function
+  | method
+  | test
+  | struct_
+  | union_
+  | enum_
+  | variant
+  | trait
+  | impl_
+  | type_alias
+  | const_
+  | static_
+  | module
+  | macro_
+  | macro_call
+  | extern_block
+  | use_
+  | other
+
+pub fn item_kind_case(k: ItemKind) → NameCase?
+  | {
+    ItemKind.function,
+    ItemKind.method,
+    ItemKind.test,
+    ItemKind.module,
+    ItemKind.macro_
+  } → NameCase.snake
+  | {
+    ItemKind.struct_,
+    ItemKind.union_,
+    ItemKind.enum_,
+    ItemKind.variant,
+    ItemKind.trait,
+    ItemKind.type_alias
+  } → NameCase.pascal
+  | { ItemKind.const_, ItemKind.static_ } → NameCase.upper
+  | _ → none
+
+pub enum Visibility = public | restricted | private
+pub record CodeRef { path: list[text], shape: RefShape, target: RefTarget }
+pub enum RefShape =
+  | `type`
+  | value
+  | either
+  | macro_
+  | method
+  | import
+  | glob
+  | impl_for
+  | implements
+pub enum RefTarget = items | external | unresolved
+pub fn ref_target_of(single_file: bool, method_on_value: bool) → RefTarget ∈ RefTarget where (
+  single_file ⇒ self = RefTarget.unresolved
+)
+pub record CodePaths { roots: set[text] }
+pub record CodeBody { name: text, span: CodeSpan, stub: bool }
+fn blanked(src: text, span: CodeSpan) → text ∈ text
+pub enum CodeConst =
+  | int { value: int }
+  | ratio { value: Decimal }
+  | millis { value: int }
+  | bool_ { value: bool }
+  | text { value: text }
+  | texts { values: list[text] }
+pub enum TestFn = test | ignored | not_test | missing
+pub fn test_fn_of(is_fn: bool, is_test: bool, ignored: bool) → TestFn
+  | false, _, _ → TestFn.missing
+  | true, false, _ → TestFn.not_test
+  | true, true, true → TestFn.ignored
+  | true, true, false → TestFn.test
+pub record CodeMember {
+  name: text,
+  serde: text?,
+  cli: text?,
+  default: text?,
+  ty: text,
+  flatten: bool
+}
+pub record ItemFacts { text: text }
+pub fn item_facts_text(f: ItemFacts) → text = f.text
+pub record CodeSymbolArgs { src: text, symbol: text }
+pub record TestFnsArgs { path: text, symbols: list[text] }
+
+section code_index
+
+pub fn index_of(a: IndexArgs) → CodeIndex ∈ CodeIndex where ∀ p ∈ self.files · p ∈ a.paths
+pub fn add_scip(i: CodeIndex, s: ScipArgs) → ScipAdded ∈ ScipAdded
+pub fn edges(i: CodeIndex) → list[Edge] ∈ list[Edge] where (
+  ∀ e ∈ self · e.sources ≠ {} ∧ (e.kind = EdgeKind.implements ⇒ EdgeSource.scip ∉ e.sources)
+)
+pub fn edges_from(i: CodeIndex, k: ItemKey) → list[Edge] ∈ list[Edge] where (
+  ∀ e ∈ self · e.from = k ∧ e ∈ edges(i)
+)
+pub fn edges_to(i: CodeIndex, k: ItemKey) → list[Edge] ∈ list[Edge] where (
+  ∀ e ∈ self · e.to = EdgeTarget.item { key = k } ∧ e ∈ edges(i)
+)
+pub fn referring_items(i: CodeIndex, k: ItemKey) → list[ItemKey] ∈ list[
+  ItemKey
+] where sets.distinct(self)
+pub fn item_references(i: CodeIndex) → list[Edge] ∈ list[Edge] where (
+  ∀ e ∈ self · e.kind = EdgeKind.refers
+)
+
+pub record IndexArgs { paths: list[path] }
+pub record CodeIndex { files: list[path], bodies: CodeBodiesKind, etc }
+pub record Edge { from: ItemKey, to: EdgeTarget, kind: EdgeKind, sources: set[EdgeSource] }
+pub enum EdgeTarget = item { key: ItemKey } | external { package: text }
+pub enum EdgeKind = refers | implements
+pub enum EdgeSource = tree_sitter | scip | rustc
+pub fn needs_index(s: EdgeSource) = s ∈ { EdgeSource.scip, EdgeSource.rustc }
+pub fn reads_value_calls(s: EdgeSource) = s ∈ { EdgeSource.scip, EdgeSource.rustc }
+
+pub record Scip { bytes_len: NonNeg }
+pub enum OutsideKind = scip | rustc
+pub enum Outside = scip { index: Scip } | rustc { index: LiftIndex }
+pub enum CodeBodiesKind = unread | mentioned | compiled
+pub record CallMade { always: bool, unless_returned: bool }
+pub record CompiledBodies { body_count: NonNeg, unread_count: NonNeg }
+pub fn outside_kind(o: Outside) → OutsideKind
+  | Outside.scip { etc } → OutsideKind.scip
+  | Outside.rustc { etc } → OutsideKind.rustc
+pub fn call_made_strong(c: CallMade) = c.always ∨ c.unless_returned
+pub fn compiled_bodies_count(b: CompiledBodies) → NonNeg = b.body_count
+
+pub fn join_bodies_kind(current: CodeBodiesKind, outside: OutsideKind) → CodeBodiesKind
+  | CodeBodiesKind.compiled, OutsideKind.scip → CodeBodiesKind.compiled
+  | _, OutsideKind.scip → CodeBodiesKind.mentioned
+  | _, OutsideKind.rustc → CodeBodiesKind.compiled
+
+pub fn body_writes_slot(kind: CodeBodiesKind, body_compiled: bool, observed_write: bool) → bool
+  | CodeBodiesKind.unread, _, _ → true
+  | CodeBodiesKind.mentioned, _, _ → true
+  | CodeBodiesKind.compiled, false, _ → true
+  | CodeBodiesKind.compiled, true, _ → observed_write
+
+rule r_scip_join_preserves_compiled_bodies must then (
+  join_bodies_kind(CodeBodiesKind.compiled, OutsideKind.scip) = CodeBodiesKind.compiled
+)
+rule r_uncompiled_body_conservatively_writes must then (
+  ∀ k ∈ CodeBodiesKind · ∀ obs ∈ bool · body_writes_slot(k, false, obs)
+)
+rule r_compiled_body_reports_exact_writes must then (
+  ∀ obs ∈ bool · body_writes_slot(CodeBodiesKind.compiled, true, obs) = obs
+)
+
+pub record ExternalName { krate: CrateName, path: CodePath }
+pub enum Named = item { key: ItemKey } | external { name: ExternalName } | unread
+pub record Export { path: CodePath, target: Named }
+pub record Package { name: CrateName, dir: RepoDir, proc_macro: bool, modules: list[RepoPath] }
+pub record CodeSurface { packages: list[Package], index: CodeIndex }
+pub fn surface_packages(s: CodeSurface) → list[Package] = s.packages
+pub fn export_target(e: Export) → Named = e.target
+
+pub fn surface_fills_from_rustc(has_existing: bool, existing_is_unread: bool) → bool
+  | false, _ → true
+  | true, true → true
+  | true, false → false
+
+pub record ScipArgs { scip: bytes }
+pub enum ScipAdded = added { counts: ScipCounts } | unreadable { error: text }
+pub record ScipCounts {
+  locals: NonNeg,
+  resolved: NonNeg,
+  external: NonNeg,
+  no_item: NonNeg,
+  no_target: NonNeg
+}
+pub record ItemKey { path: PlainSteps, symbol: SymbolText }
+pub enum scip_join = local | resolved | external | no_item | no_target
+pub fn scip_join_of(
+  is_local: bool,
+  in_named_item: bool,
+  defined: bool,
+  other_package: bool
+) → scip_join
+  | true, _, _, _ → scip_join.local
+  | _, false, _, _ → scip_join.no_item
+  | _, _, true, _ → scip_join.resolved
+  | _, _, _, true → scip_join.external
+  | _, _, _, false → scip_join.no_target
+pub enum definition_pick = deepest_holding | shallowest | library | every
+pub fn pick_definition(in_own_file: bool, parent_holds: bool, in_library: bool) → definition_pick
+  | true, true, _ → definition_pick.deepest_holding
+  | true, false, _ → definition_pick.shallowest
+  | false, _, true → definition_pick.library
+  | false, _, false → definition_pick.every

@@ -1,0 +1,624 @@
+//! The lift's index of a checkout, in stable Rust with no compiler types.
+//!
+//! The repository's rustc driver compiles each member crate of a workspace and gathers one [`LiftCompile`] per compile. These records name the items each compile resolves, the impls it holds and the calls each body makes. The driver collects them into a [`LiftIndex`].
+//!
+//! The driver prints the index with `Print` into a file. It starts with a header of eight magic bytes and a four-byte format version, and the rest is the records in `postcard`'s encoding. The lift reads the file back with `Format`. A read refuses a file with a missing header, another format version, a malformed payload or bytes after the payload.
+//!
+//! A [`Segment`] and a [`DefPath`] name an item's path. An [`ItemRef`] names an item of a crate. A [`CallPaths`] says on which paths of a body a call is made, and a [`ParamPath`] names a place under a parameter.
+
+#![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
+#![deny(dead_code, unreachable_pub, unnameable_types)]
+
+use std::fmt;
+use std::io::{self, Write as _};
+use std::num::NonZeroU32;
+
+use fair_base::{CrateName, RepoPath};
+use fair_form::{Fault, Format, Print, Printer, Raw};
+use serde::{Deserialize, Serialize};
+
+/// A name as the compiler prints it, such as a field's name or a type-path word.
+///
+/// A segment holds no `::`, which a path's text would read as two segments. `Segment::from` panics on text that holds one, and a decode refuses it.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(transparent)]
+pub struct Segment(String);
+
+impl<'de> Deserialize<'de> for Segment {
+    /// Decodes a segment, and fails when the text holds `::`.
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Segment, D::Error> {
+        Segment::try_from(String::deserialize(from)?).map_err(serde::de::Error::custom)
+    }
+}
+
+impl From<&str> for Segment {
+    /// Makes a segment from `name`, and panics when `name` holds `::`.
+    fn from(name: &str) -> Segment {
+        assert!(!name.contains("::"), "a segment holds no `::`");
+        Segment(name.to_owned())
+    }
+}
+
+impl TryFrom<String> for Segment {
+    /// The reason a name is refused.
+    type Error = String;
+
+    /// Makes a segment from `name`, and returns the reason when `name` holds `::`.
+    fn try_from(name: String) -> Result<Segment, String> {
+        if name.contains("::") {
+            return Err(format!("a segment holds no `::`, but `{name}` does"));
+        }
+        Ok(Segment(name))
+    }
+}
+
+impl fmt::Display for Segment {
+    /// Writes the segment's text.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// A path by its segments, which `::` joins.
+///
+/// The empty path has no segments and prints as empty text. Printing a path and reading its text back with `DefPath::from` gives the same path.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(from = "Vec<Segment>")]
+pub struct DefPath(Vec<Segment>);
+
+impl From<Vec<Segment>> for DefPath {
+    /// Makes a path of `segments`. One empty segment prints as empty text, so it gives the empty path.
+    fn from(mut segments: Vec<Segment>) -> DefPath {
+        if segments.len() == 1 && segments[0].0.is_empty() {
+            segments.clear();
+        }
+        DefPath(segments)
+    }
+}
+
+impl FromIterator<Segment> for DefPath {
+    /// Collects the segments into a path, as `DefPath::from` does for a vector.
+    fn from_iter<I: IntoIterator<Item = Segment>>(segments: I) -> DefPath {
+        DefPath::from(segments.into_iter().collect::<Vec<_>>())
+    }
+}
+
+impl From<&str> for DefPath {
+    /// Reads a path written with `::` between segments. Empty text gives the empty path.
+    fn from(path: &str) -> DefPath {
+        if path.is_empty() {
+            return DefPath(Vec::new());
+        }
+        path.split("::").map(Segment::from).collect()
+    }
+}
+
+impl fmt::Display for DefPath {
+    /// Writes the segments joined by `::`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (at, segment) in self.0.iter().enumerate() {
+            if at > 0 {
+                f.write_str("::")?;
+            }
+            write!(f, "{segment}")?;
+        }
+        Ok(())
+    }
+}
+
+/// A place in a file of the checkout.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct Pos {
+    /// The file, from the checkout's top.
+    pub file: RepoPath,
+    /// The line, from 1.
+    pub line: NonZeroU32,
+    /// The column, in characters, from 1.
+    pub col: NonZeroU32,
+}
+
+/// The compile the facts come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Compile {
+    /// The library, binary or example as it ships.
+    Prod,
+    /// A `--test` build.
+    Test,
+}
+
+/// An item of a crate.
+///
+/// A repository item is named by crate, path and name position. Any other item is named by crate and path.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum ItemRef {
+    /// An item of a crate whose sources are in the checkout.
+    Repository {
+        /// The item's crate.
+        krate: CrateName,
+        /// The item's path in its crate, as the compiler defines it with no re-export.
+        path: DefPath,
+        /// The place of the item's name.
+        at: Pos,
+    },
+    /// An item of a crate outside the checkout.
+    External {
+        /// The item's crate.
+        krate: CrateName,
+        /// The item's path in its crate, as the compiler defines it with no re-export.
+        path: DefPath,
+    },
+}
+
+impl ItemRef {
+    /// Returns the item's crate.
+    #[must_use]
+    pub fn krate(&self) -> &CrateName {
+        match self {
+            ItemRef::Repository { krate, .. } | ItemRef::External { krate, .. } => krate,
+        }
+    }
+
+    /// Returns the place of a repository item's name, and none for any other item.
+    #[must_use]
+    pub fn at(&self) -> Option<&Pos> {
+        match self {
+            ItemRef::Repository { at, .. } => Some(at),
+            ItemRef::External { .. } => None,
+        }
+    }
+
+    /// Returns whether the item belongs to a crate whose sources are in the checkout.
+    #[must_use]
+    pub fn is_repository(&self) -> bool {
+        matches!(self, ItemRef::Repository { .. })
+    }
+
+    /// Returns the item's path in its crate.
+    #[must_use]
+    pub fn path(&self) -> &DefPath {
+        match self {
+            ItemRef::Repository { path, .. } | ItemRef::External { path, .. } => path,
+        }
+    }
+}
+
+impl fmt::Display for ItemRef {
+    /// Writes the item's crate and path joined by `::`, or the crate alone for the empty path.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.path().0.is_empty() {
+            write!(f, "{}", self.krate())
+        } else {
+            write!(f, "{}::{}", self.krate(), self.path())
+        }
+    }
+}
+
+/// How code came to be compiled: from the source, a macro's input or a macro's output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CodeOrigin {
+    /// Written in the source, outside any macro call.
+    Source,
+    /// Written in the source as a macro call's input.
+    MacroInput,
+    /// A derive's output.
+    Derive,
+    /// A function-like macro's output.
+    Bang,
+    /// An attribute macro's output.
+    Attr,
+    /// The compiler's own lowering, such as `?`, `for` and the test harness.
+    Desugaring,
+}
+
+impl CodeOrigin {
+    /// Returns whether the origin is anything but a derive's or an attribute's output.
+    #[must_use]
+    pub fn is_written(self) -> bool {
+        !matches!(self, CodeOrigin::Derive | CodeOrigin::Attr)
+    }
+
+    /// Returns whether the origin is the source or a macro call's input.
+    #[must_use]
+    pub fn is_in_source(self) -> bool {
+        matches!(self, CodeOrigin::Source | CodeOrigin::MacroInput)
+    }
+
+    /// Returns whether the origin is a derive's or an attribute's output.
+    #[must_use]
+    pub fn is_generated(self) -> bool {
+        matches!(self, CodeOrigin::Derive | CodeOrigin::Attr)
+    }
+
+    /// Returns whether the origin is the source outside any macro call.
+    #[must_use]
+    pub fn is_source(self) -> bool {
+        self == CodeOrigin::Source
+    }
+}
+
+/// A resolved name outside a `use` item.
+///
+/// For a call through a trait, `to` is the impl's item and `trait_item` is the trait's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NameUse {
+    /// The item named.
+    pub to: ItemRef,
+    /// The trait's item, for a call through a trait.
+    pub trait_item: Option<ItemRef>,
+    /// Where the name is written.
+    pub at: Pos,
+    /// How the name came to be compiled.
+    pub origin: CodeOrigin,
+}
+
+/// An impl item that implements a trait's item.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Implements {
+    /// The trait's item.
+    pub trait_item: ItemRef,
+    /// The impl item's name.
+    pub at: Pos,
+    /// How the impl came to be compiled.
+    pub origin: CodeOrigin,
+}
+
+/// An impl of a repository trait.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TraitImpl {
+    /// The impl.
+    pub at: Pos,
+    /// The impl's trait.
+    pub of_trait: ItemRef,
+    /// How the impl came to be compiled.
+    pub origin: CodeOrigin,
+}
+
+/// The lift's index of a checkout.
+///
+/// It holds what the lift reads of each member compile of every workspace. `Format` reads it from a file and `Print` writes it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LiftIndex {
+    /// The member compiles.
+    pub compiles: Vec<LiftCompile>,
+}
+
+/// What the lift reads of one member compile.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LiftCompile {
+    /// The kind of compile.
+    pub compile: Compile,
+    /// The names it resolved, none in a `use` line.
+    pub names: Vec<NameUse>,
+    /// Its impl items that implement a repository trait's items.
+    pub implements: Vec<Implements>,
+    /// Its impls of repository traits.
+    pub impls: Vec<TraitImpl>,
+    /// Each body's calls and writes.
+    pub bodies: Vec<FnBody>,
+    /// Each type path of a signature or a bound.
+    pub paths: Vec<TypePathUse>,
+}
+
+/// A function's or a closure's body.
+///
+/// It holds the calls the body makes in order, the control-flow graph of its blocks and the places under its parameters it writes itself. A closure's calls are its root function's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FnBody {
+    /// The function.
+    pub owner: ItemRef,
+    /// The calls, in the order the body makes them.
+    pub calls: Vec<CallFact>,
+    /// The control-flow graph of the function's own body, entry block first. The graph is empty where the body cannot reach a return or makes no calls.
+    pub blocks: Vec<CallBlock>,
+    /// The places under its parameters it writes itself.
+    pub writes: Vec<ParamPath>,
+}
+
+/// One block of a body's control-flow graph.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallBlock {
+    /// The index in [`FnBody::calls`] of the call this block makes, if any.
+    pub call: Option<u32>,
+    /// Whether this block returns from the function.
+    pub returns: bool,
+    /// Whether this block returns an error, by a `?` or an explicit `Err`.
+    pub residual: bool,
+    /// The indexes in [`FnBody::blocks`] of the blocks control can move to next.
+    pub next: Vec<u32>,
+}
+
+/// One call a body makes, or one function item it passes as a value.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallFact {
+    /// The item it reaches. This is the impl's item where rustc resolved a call through a trait.
+    pub to: ItemRef,
+    /// The trait's item, for a call through a trait.
+    pub trait_item: Option<ItemRef>,
+    /// On which paths of the body the call is made.
+    /// Another call of the callee from the same exact argument places counts if a `?` takes its result alike.
+    pub paths: CallPaths,
+    /// On which paths of the body its callee is made with any arguments.
+    /// Another call of the callee counts if a `?` takes its result alike.
+    pub callee_paths: CallPaths,
+    /// Whether a `?` takes its result.
+    pub tried: bool,
+    /// Whether the callee takes `self`, so the first argument is its receiver.
+    pub takes_self: bool,
+    /// Each argument's place under a parameter of the caller, none for any other.
+    pub args: Vec<Option<ArgFrom>>,
+}
+
+impl CallFact {
+    /// Returns the receiver argument when the callee takes `self`, and none otherwise.
+    #[must_use]
+    pub fn receiver(&self) -> Option<&ArgFrom> {
+        self.takes_self
+            .then(|| self.args.first().and_then(Option::as_ref))
+            .flatten()
+    }
+
+    /// Returns the arguments past the receiver when the callee takes `self`, or all arguments otherwise.
+    #[must_use]
+    pub fn inputs(&self) -> &[Option<ArgFrom>] {
+        if self.takes_self {
+            self.args.get(1..).unwrap_or(&[])
+        } else {
+            &self.args
+        }
+    }
+}
+
+/// On which paths of its body a call is made, ordered weakest first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum CallPaths {
+    /// The function is used as a value, which the code it is handed to may call.
+    Passed,
+    /// On some paths only, or in a closure.
+    Sometimes,
+    /// On every path to a return but one that returns an error before it.
+    UnlessReturned,
+    /// On every path to a return.
+    Always,
+}
+
+impl CallPaths {
+    /// Returns whether the call is made on every path to a return.
+    #[must_use]
+    pub fn is_always(self) -> bool {
+        self == CallPaths::Always
+    }
+
+    /// Returns whether the call is made on every path to a return except an early error return.
+    #[must_use]
+    pub fn is_unless_returned(self) -> bool {
+        self == CallPaths::UnlessReturned
+    }
+
+    /// Returns whether the function is used as a value.
+    #[must_use]
+    pub fn is_passed(self) -> bool {
+        self == CallPaths::Passed
+    }
+
+    /// Returns how a call made with `inner` paths inside a callee is made in its caller.
+    ///
+    /// The result is the weaker of `self` and `inner`, where an `UnlessReturned` `inner` first drops to `Sometimes` unless `tried` is true.
+    #[must_use]
+    pub fn followed(self, tried: bool, inner: CallPaths) -> CallPaths {
+        let inner = if inner == CallPaths::UnlessReturned && !tried {
+            CallPaths::Sometimes
+        } else {
+            inner
+        };
+        self.min(inner)
+    }
+
+    /// Returns whether a helper call made with `helper` paths can give a call `self` paths in its caller.
+    ///
+    /// `tried` says whether a `?` takes the helper call's result.
+    #[must_use]
+    pub fn accepts_helper(self, helper: CallPaths, tried: bool) -> bool {
+        match self {
+            CallPaths::Always => helper == CallPaths::Always,
+            CallPaths::UnlessReturned => {
+                helper == CallPaths::Always || (helper == CallPaths::UnlessReturned && tried)
+            }
+            CallPaths::Sometimes | CallPaths::Passed => true,
+        }
+    }
+}
+
+/// One field projection step below a parameter.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum FieldStep {
+    /// A named struct field.
+    Named(Segment),
+    /// A tuple field by its zero-based index.
+    Tuple(u16),
+}
+
+/// A place under a parameter: the parameter, with `self` first for a method, and the fields below it.
+///
+/// A decode refuses a place with more than [`ParamPath::MAX_DEPTH`] fields. Build one with [`ParamPath::new`] so a printed index always reads back.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "ParamPathWire")]
+pub struct ParamPath {
+    /// The parameter's index.
+    pub param: u16,
+    /// The fields below the parameter.
+    pub fields: Vec<FieldStep>,
+}
+
+impl ParamPath {
+    /// The most fields below a parameter a place names.
+    pub const MAX_DEPTH: usize = 4;
+
+    /// Makes the place of `param` below `fields`, cut to its first [`ParamPath::MAX_DEPTH`] fields.
+    #[must_use]
+    pub fn new(param: u16, mut fields: Vec<FieldStep>) -> ParamPath {
+        fields.truncate(ParamPath::MAX_DEPTH);
+        ParamPath { param, fields }
+    }
+}
+
+#[derive(Deserialize)]
+struct ParamPathWire {
+    param: u16,
+    fields: Vec<FieldStep>,
+}
+
+impl TryFrom<ParamPathWire> for ParamPath {
+    type Error = String;
+
+    fn try_from(wire: ParamPathWire) -> Result<ParamPath, String> {
+        if wire.fields.len() > ParamPath::MAX_DEPTH {
+            return Err(format!(
+                "a place names {} fields below its parameter, more than {}",
+                wire.fields.len(),
+                ParamPath::MAX_DEPTH
+            ));
+        }
+        Ok(ParamPath {
+            param: wire.param,
+            fields: wire.fields,
+        })
+    }
+}
+
+/// A call's argument that comes from a place under a parameter, directly, by a borrow or through a local that holds one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArgFrom {
+    /// The place.
+    pub place: ArgPlace,
+    /// Whether the argument is lent `&mut`.
+    pub lent_mut: bool,
+}
+
+/// Which part of a place under a parameter an argument is.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ArgPlace {
+    /// The place itself.
+    Exact(ParamPath),
+    /// A part below the place that the driver does not name, such as a variant's field or an element.
+    Within(ParamPath),
+}
+
+impl ArgPlace {
+    /// Returns the place, whichever part of it the argument is.
+    #[must_use]
+    pub fn path(&self) -> &ParamPath {
+        match self {
+            ArgPlace::Exact(path) | ArgPlace::Within(path) => path,
+        }
+    }
+
+    /// Returns the place where the argument is the place itself, and none otherwise.
+    #[must_use]
+    pub fn exact(&self) -> Option<&ParamPath> {
+        match self {
+            ArgPlace::Exact(path) => Some(path),
+            ArgPlace::Within(_) => None,
+        }
+    }
+}
+
+/// A type path as written, such as `Self::Fault`, with the item rustc resolved it to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TypePathUse {
+    /// The place of its first word.
+    pub at: Pos,
+    /// Its words as written.
+    pub words: Vec<Segment>,
+    /// The item it names.
+    pub to: ItemRef,
+}
+
+const FORMAT_VERSION: u32 = 1;
+
+const HEADER_MAGIC: &[u8; 8] = b"FAIRLIFT";
+
+impl Format for LiftIndex {
+    /// The fault of a read.
+    type Fault = Fault;
+
+    /// Reads an index from a file printed by `Print`.
+    ///
+    /// It fails when the header is missing or truncated, the format version differs, the payload is malformed or bytes follow the payload.
+    fn read(raw: Raw<'_>) -> Result<LiftIndex, Fault> {
+        let Some(rest) = raw.bytes().strip_prefix(HEADER_MAGIC) else {
+            return Err(Fault::misspelled(format!(
+                "lift index missing version header (expected format version {FORMAT_VERSION})"
+            )));
+        };
+        let Some((ver_bytes, payload)) = rest.split_first_chunk::<4>() else {
+            return Err(Fault::misspelled(format!(
+                "lift index truncated version header (expected format version {FORMAT_VERSION})"
+            )));
+        };
+        let found = u32::from_le_bytes(*ver_bytes);
+        if found != FORMAT_VERSION {
+            return Err(Fault::misspelled(format!(
+                "lift index format version {found} does not match expected version {FORMAT_VERSION}"
+            )));
+        }
+        let (index, rest) = postcard::take_from_bytes(payload).map_err(Fault::misspelled)?;
+        if !rest.is_empty() {
+            return Err(Fault::misspelled(format!(
+                "lift index has {} trailing bytes",
+                rest.len()
+            )));
+        }
+        Ok(index)
+    }
+}
+
+impl Print for LiftIndex {
+    /// Writes the header and the encoded index, and fails when the writer fails.
+    ///
+    /// A place deeper than [`ParamPath::MAX_DEPTH`] prints but does not read back.
+    fn print(&self, out: &mut Printer<'_>) -> io::Result<()> {
+        out.write_all(HEADER_MAGIC)?;
+        out.write_all(&FORMAT_VERSION.to_le_bytes())?;
+        postcard::to_io(self, out)
+            .map(drop)
+            .map_err(io::Error::other)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use fair_form::{Format as _, Printout};
+
+    use super::{FORMAT_VERSION, HEADER_MAGIC, LiftIndex};
+
+    #[test]
+    fn lift_index_requires_exact_format_version_header() {
+        let empty = LiftIndex {
+            compiles: Vec::new(),
+        };
+        let printed = Printout::of(&empty).expect("prints");
+        let mut bytes = Vec::new();
+        printed.write_to(&mut bytes).expect("writes bytes");
+        assert!(bytes.starts_with(HEADER_MAGIC));
+        assert_eq!(&bytes[8..12], &FORMAT_VERSION.to_le_bytes());
+
+        let decoded = LiftIndex::read_bytes(&bytes).expect("round-trips");
+        assert!(decoded.compiles.is_empty());
+
+        let unversioned = postcard::to_allocvec(&empty).expect("postcard encodes");
+        let err = LiftIndex::read_bytes(&unversioned)
+            .err()
+            .expect("missing header fails");
+        assert!(err.to_string().contains("missing version header"), "{err}");
+
+        let mut wrong = bytes;
+        wrong[8..12].copy_from_slice(&(FORMAT_VERSION + 1).to_le_bytes());
+        let err = LiftIndex::read_bytes(&wrong)
+            .err()
+            .expect("mismatched version fails");
+        assert!(
+            err.to_string().contains("does not match expected version"),
+            "{err}"
+        );
+    }
+}

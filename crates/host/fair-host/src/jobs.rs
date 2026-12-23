@@ -1,0 +1,306 @@
+//! The jobs of this machine: the runtime their sessions run on and the
+//! engine of the targets in use, a job's host started in process, and the
+//! commands that reach a job with or without its host: `check`, `commit`,
+//! `attention` and `why`.
+
+use std::num::NonZeroUsize;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use fair_carry::{Engine, Target};
+use fair_project::{Opening, Repository};
+use fair_protocol::calls::HostCall as _;
+use fair_protocol::views::CheckReply;
+use fair_protocol::{
+    CallRefused, Halted, HostLock, HostMode, Hosts, OnDisk, Service, StartedHost, calls,
+};
+use fair_run::{CheckCall, CheckId, CheckOn, CheckResult, Checks, Hear};
+
+use crate::host::{Host, Options};
+use crate::{Attention, Error, WhyLine};
+
+/// How often `check` says it still waits.
+const CHECK_PROGRESS: Duration = Duration::from_mins(1);
+
+/// The jobs of this machine as the binary and the plugin reach them: each job's host started in process, a job's saved state and its parks where no host runs, and the commands that need no host. It holds the runtime the jobs' sessions run on and the engine of the targets in use, which it builds with the kinds of rows the host raises, so every host's engine holds them.
+pub struct Jobs {
+    pub(crate) runtime: Arc<dyn fair_agent::Backends>,
+    pub(crate) engine: Arc<Engine>,
+}
+
+impl Jobs {
+    /// The jobs whose sessions run on `runtime` and whose layers are those of `targets`, carried by an engine that also holds the kinds of rows the host raises.
+    ///
+    /// # Errors
+    /// The targets' kinds do not gather into one engine.
+    pub fn new(
+        runtime: Arc<dyn fair_agent::Backends>,
+        targets: &[Box<dyn Target>],
+    ) -> Result<Jobs, Error> {
+        let engine = Engine::new(targets)?;
+        Ok(Jobs {
+            runtime,
+            engine: Arc::new(engine),
+        })
+    }
+
+    /// What the jobs open a repository or a design folder with: the language over the engine's kinds, and git access for the host.
+    ///
+    /// # Errors
+    /// The language does not load.
+    pub fn opening(&self) -> Result<Opening, Error> {
+        crate::opening::opening(self.engine.kinds().clone(), &[])
+    }
+
+    /// The runtime a host of the checkout `root` runs its sessions on in `mode`, the one map from a mode to a runtime: the runtime's launcher for background mode, the external backend for external mode, or the serving backend, whose worker is the serving session.
+    ///
+    /// # Errors
+    /// When `root` is in no repository, or the runtime cannot start sessions from this process.
+    pub(crate) fn launcher(
+        &self,
+        root: &Path,
+        mode: HostMode,
+    ) -> Result<Box<dyn fair_agent::Launcher>, Error> {
+        Ok(match mode {
+            HostMode::InSession => Box::new(fair_agent::ServingBackend),
+            HostMode::External => Box::new(fair_agent::ExternalBackend),
+            HostMode::Background => {
+                let opening = self.opening()?;
+                let main = crate::opening::open(root, &opening)?.main_checkout();
+                self.runtime.launcher(&main)?
+            }
+        })
+    }
+
+    /// What a host whose sessions run on `backend` opens its repository with: the runtime's folder at the top of the checkout, which holds its sessions' worktrees, left out.
+    pub(crate) fn opening_for(&self, backend: &dyn fair_agent::Launcher) -> Result<Opening, Error> {
+        let folders: Vec<fair_base::RepoDir> = backend.sessions().ignore().into_iter().collect();
+        crate::opening::opening(self.engine.kinds().clone(), &folders)
+    }
+
+    /// Runs `call` from `dir` until its run ends, with custom prover `limits` for the design check, and gives the check result with the verdict the checks decide; `progress` hears about once a minute while it waits. Inside a checkout it runs on the checkout's standing snapshot, its files as they stand with the job's local files: when `limits` is default, a running host's queue takes it in one call that the host answers when the run ends; otherwise, or with no host, this process runs it in a check checkout of the job's pool. Outside any repository it runs the design check of the folder `dir/design` through `DesignCheck::folder`, with no design it forked from.
+    ///
+    /// # Errors
+    /// When `dir` is in no repository and `call` asks a declared check, the project does not read, the tree declares no such check, or a running host refuses the call.
+    pub fn check(
+        &self,
+        dir: &Path,
+        call: CheckCall,
+        limits: fair_lang::ProverLimits,
+        progress: &mut dyn FnMut(&CheckId),
+    ) -> Result<CheckResult, Error> {
+        let opening = self.opening()?;
+        let design_check = self.engine.design_check().with_limits(limits);
+        let repo = match crate::opening::open(dir, &opening) {
+            Ok(repo) => repo,
+            Err(err) if err.kind() == fair_base::Failure::NOT_FOUND => {
+                let design_dir =
+                    dir.join(fair_base::RepoDir::from(&fair_base::FolderPath::top()).path_text());
+                if let Some(result) = design_check.folder(
+                    &design_dir,
+                    &opening,
+                    &call,
+                    fair_project::NoBase::OUTSIDE_CHECKOUT,
+                )? {
+                    return Ok(result);
+                }
+                return Err(err);
+            }
+            Err(err) => return Err(err),
+        };
+        let check_id = call.check();
+        if limits.is_default()
+            && let Some(client) = OnDisk
+                .standing(repo.root(), fair_protocol::Caller::default())
+                .client()?
+        {
+            let (tx, rx) = crossbeam_channel::bounded(1);
+            return std::thread::scope(|scope| {
+                scope.spawn(move || {
+                    let _ = tx.send(call.on(&fair_protocol::calls::Connection::Socket(client)));
+                });
+                loop {
+                    match rx.recv_timeout(CHECK_PROGRESS) {
+                        Ok(reply) => {
+                            return match reply? {
+                                CheckReply::Ran { result, .. } => Ok(result),
+                                CheckReply::Queued(_) => Err(Error::from(Halted::Unended)),
+                            };
+                        }
+                        Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
+                            progress(&check_id);
+                        }
+                        Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
+                            return Err(Error::from(Halted::Unended));
+                        }
+                    }
+                }
+            });
+        }
+        if !repo.has_design_branch()? {
+            let design_dir = repo
+                .root()
+                .join(fair_base::RepoDir::from(&fair_base::FolderPath::top()).path_text());
+            if fair_os::Disk::exists(&design_dir)
+                && let Some(result) = design_check.folder(
+                    &design_dir,
+                    &opening,
+                    &call,
+                    fair_project::NoBase::NO_DESIGN_BRANCH,
+                )?
+            {
+                return Ok(result);
+            }
+        }
+        let local = repo.local_files()?;
+        let on = CheckOn::standing(&repo, dir, &local)?;
+        let ask = on.ask(call)?;
+        let machine = fair_project::Machine::read(repo.root(), &repo.main_checkout())?;
+        let checks = Checks::of(
+            design_check,
+            &repo,
+            machine.checks,
+            Arc::new(fair_os::Processes),
+        );
+        let (heard, result) = crossbeam_channel::bounded(1);
+        let hear = Hear::new(move |result| {
+            let _ = heard.send(result);
+        });
+        checks.start(&ask, fair_run::RunNumber::from(1), hear);
+        loop {
+            match result.recv_timeout(CHECK_PROGRESS) {
+                Ok(result) => return Ok(result),
+                Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
+                    progress(&check_id);
+                }
+                Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
+                    return Err(Error::from(Halted::Unended));
+                }
+            }
+        }
+    }
+
+    /// Commits the local files of the tooled job of the checkout that holds `dir` on its design branch, with its claim, and gives the commit.
+    ///
+    /// # Errors
+    /// When `dir` is in no repository, the project is native, nothing differs, or a host holds the job.
+    pub fn commit(
+        &self,
+        dir: &Path,
+        message: Option<&fair_project::CommitMessage>,
+        paths: &[fair_base::NamedPath],
+    ) -> Result<fair_project::OnLine, Error> {
+        let opening = self.opening()?;
+        let repo = crate::opening::open(dir, &opening)?;
+        let claimed = Repository::claim(repo.root())?;
+        let Some(claim) = claimed else {
+            let Some(client) = OnDisk
+                .standing(repo.root(), fair_protocol::Caller::default())
+                .client()?
+            else {
+                return Err(Error::from(CallRefused::NoSocket));
+            };
+            let committed = fair_protocol::calls::HostCall::on(
+                calls::Commit {
+                    message: message.cloned(),
+                    paths: paths.to_vec(),
+                },
+                &fair_protocol::calls::Connection::Socket(client),
+            )?;
+            return Ok(committed);
+        };
+        let design = repo.writer(&claim)?.commit_local(message, paths)?;
+        Ok(fair_project::OnLine::from(design))
+    }
+
+    /// What waits on a person in the job of the checkout that holds `dir`, from its saved state and event log.
+    ///
+    /// # Errors
+    /// When `dir` is in no repository, or the log does not read.
+    pub fn attention(&self, dir: &Path) -> Result<Attention, Error> {
+        let opening = self.opening()?;
+        let repo = crate::opening::open(dir, &opening)?;
+        let runtime = crate::state::Runtime::open(repo.root());
+        crate::host::attention(&repo, &self.engine, &runtime)
+    }
+
+    /// Why line `line` of `path`, relative to `dir`, reads as it does: the commit that last wrote it, the cause its land names and the rulings behind that land.
+    ///
+    /// # Errors
+    /// When `dir` is in no repository, or git cannot read the line.
+    pub fn why(
+        &self,
+        dir: &Path,
+        path: &fair_base::RepoPath,
+        line: NonZeroUsize,
+    ) -> Result<WhyLine, Error> {
+        let opening = self.opening()?;
+        let repo = crate::opening::open(dir, &opening)?;
+        let runtime = crate::state::Runtime::open(repo.root());
+        crate::host::why(&repo, &self.engine, &runtime, path, line)
+    }
+
+    /// Runs every runnable layer adapter program against `root/design` and returns the programs
+    /// executed along with all findings stated by judging their outputs.
+    ///
+    /// # Errors
+    /// When the design does not read, a program fails, or a layer fails.
+    #[cfg(feature = "testing")]
+    pub fn run_adapters(
+        &self,
+        root: &Path,
+        target_dir: Option<&Path>,
+    ) -> Result<(Vec<fair_base::RepoPath>, Vec<fair_lang::Finding>), Error> {
+        let opening = self.opening()?;
+        let folder = fair_project::Folder::read(&root.join("design"), &opening)?;
+        let at = folder.at()?;
+        Ok(self
+            .engine
+            .design_check()
+            .run_all_programs(at, root, target_dir)?)
+    }
+
+    /// Writes every derived file produced for `root`'s design under `out_dir` (whether or not
+    /// `root` already holds the same bytes), returning the relative paths written.
+    ///
+    /// # Errors
+    /// When the design does not read, a derive fails, or writing fails.
+    #[cfg(feature = "testing")]
+    pub fn write_derived(
+        &self,
+        root: &Path,
+        out_dir: &Path,
+    ) -> Result<Vec<fair_base::RepoPath>, Error> {
+        let opening = self.opening()?;
+        let folder = fair_project::Folder::read(&root.join("design"), &opening)?;
+        let at = folder.at()?;
+        Ok(self.engine.design_check().write_derived(at, out_dir)?)
+    }
+}
+
+/// A host starts in the mode asked, or the one its job ran in, on the runtime [`Jobs::launcher`] gives for that mode.
+impl Hosts for Jobs {
+    fn start(
+        &self,
+        lock: HostLock,
+        mode: Option<HostMode>,
+        paused: bool,
+    ) -> Result<StartedHost, fair_protocol::Error> {
+        let claim = lock.claim();
+        let options = Options::production(paused);
+        let (host, mode) = Host::started(Arc::clone(&claim), self, options, mode)?;
+        let socket = lock.serve(Arc::clone(&host) as Arc<dyn Service>);
+        let after = host
+            .events(calls::Events { since: None })
+            .last()
+            .map(fair_protocol::events::Event::id);
+        host.poke();
+        Ok(StartedHost {
+            service: host,
+            mode,
+            socket,
+            after,
+        })
+    }
+}

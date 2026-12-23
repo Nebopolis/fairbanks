@@ -1,0 +1,149 @@
+# fair
+use std.sets { keys }
+use std.strings { contains, ends_with }
+section repository_primitives
+
+const oid_digest_bytes: int = 20
+pub enum IdKind = blob | tree | commit
+pub record Oid { hex: (text where length(self) = 40), kind: IdKind? }
+pub enum EditKind = instructions | technical_change | rewording
+pub enum CommitOrigin = upstream | here
+pub enum PathChange = added | changed | removed
+pub record Rename { from: RepoPath, to: RepoPath }
+fn is_conflict_mark_line(line: text, mark: text) → bool = (
+  line = mark ∨ starts_with(line, mark ++ " ")
+)
+pub fn is_conflict_marker_line(line: text) → bool = (
+  is_conflict_mark_line(line, "<<<<<<<")
+  ∨ is_conflict_mark_line(line, "|||||||")
+  ∨ is_conflict_mark_line(line, "=======")
+  ∨ is_conflict_mark_line(line, ">>>>>>>")
+)
+pub enum ConflictMarker = ours | base | theirs | end
+  pub op `of`(line: text) → ConflictMarker? = (
+    match is_conflict_mark_line(line, "<<<<<<<")
+    | true → ConflictMarker.ours
+    | false → (
+      match is_conflict_mark_line(line, "|||||||")
+      | true → ConflictMarker.base
+      | false → (
+        match is_conflict_mark_line(line, "=======")
+        | true → ConflictMarker.theirs
+        | false → (
+          match is_conflict_mark_line(line, ">>>>>>>") | true → ConflictMarker.end | false → none
+        )
+      )
+    )
+  )
+  pub op held_in(raw: text) → bool = ∃ line ∈ split_lines(raw) · is_conflict_marker_line(line)
+
+pub fn commit_origin_stands(o: CommitOrigin) = o = CommitOrigin.upstream
+pub fn commit_origin_is_persons(o: CommitOrigin) = o = CommitOrigin.here
+pub fn oid_has_kind(o: Oid) = o.kind ≠ none
+pub fn path_change_is_removal(c: PathChange) = c = PathChange.removed
+pub fn rename_moves_path(r: Rename) = r.from ≠ r.to
+pub fn conflict_marker_is_end(m: ConflictMarker) = m = ConflictMarker.end
+pub fn edit_kind_is_rewording(k: EditKind) = k = EditKind.rewording
+rule r_commit_origin_partition must then (
+  ∀ o ∈ CommitOrigin · commit_origin_stands(o) ⇔ ¬ commit_origin_is_persons(o)
+)
+
+section repository_paths_and_files
+
+pub fn is_plain_steps(raw: text) → bool = (
+  length(raw) > 0
+  ∧ ¬ starts_with(raw, "/")
+  ∧ ¬ ends_with(raw, "/")
+  ∧ ¬ contains(raw, "//")
+  ∧ ¬ contains(raw, "\n")
+  ∧ raw ≠ "."
+  ∧ raw ≠ ".."
+  ∧ ¬ starts_with(raw, "./")
+  ∧ ¬ starts_with(raw, "../")
+  ∧ ¬ ends_with(raw, "/.")
+  ∧ ¬ ends_with(raw, "/..")
+  ∧ ¬ contains(raw, "/./")
+  ∧ ¬ contains(raw, "/../")
+)
+pub type PlainSteps = text where is_plain_steps(self)
+pub record DirName { name: text }
+pub record RepoPath { steps: PlainSteps }
+pub record PlainPath { path: RepoPath }
+pub record NamedPath { steps: text }
+pub enum FoundPath = file | dir | absent
+pub record RepoDir { steps: PlainSteps?, depth: (int where self ≥ 0) } where (
+  match steps
+  | none → depth = 0
+  | @s → (
+    match split_once(s, "/")
+    | (_, @rest) → (¬ contains(rest, "/") ⇒ depth = 2) ∧ (contains(rest, "/") ⇒ depth ≥ 3)
+    | none → depth = 1
+  )
+)
+pub record InDeliverable { path: RepoPath }
+pub enum RepoEntry = file { path: RepoPath } | dir { dir: RepoDir }
+pub record EntrySet { files: set[RepoPath], dirs: set[RepoDir] }
+pub record FileChanges { changes: map[RepoPath, PathChange] }
+pub record FileWrites { writes: map[RepoPath, text?] }
+pub record Unreadable { path: RepoPath? }
+pub record Unwritten { path: RepoPath? }
+pub enum PathRefused = empty | absolute | parent_traversal | dot_segment | null_byte | bad_separator
+pub interface Files
+  op open(RepoPath) → bool ∪ Unreadable
+  op paths(RepoDir) → list[RepoPath] ∪ Unreadable
+  op is_file(RepoPath) → bool
+  op is_dir(RepoDir) → bool
+  op changes() → FileChanges?
+pub interface FilesWrite
+  op write(FileWrites) → bool ∪ Unwritten
+
+pub record DesignPath { path: RepoPath }
+pub record FolderPath { steps: list[text] }
+pub record NodePath { steps: list[text] }
+pub enum TextFile = fair { path: DesignPath } | ids
+pub enum DesignFile = text_file { file: TextFile } | ties | settings
+pub record Located { file: DesignFile, line: (int where self ≥ 1)? }
+pub enum PartKey = `section` { node: NodeKey } | folder { path: FolderPath }
+pub record Outlined { of: RepoPath, states: set[PartKey], sections: text }
+
+pub fn repo_dir_is_top(d: RepoDir) = d.steps = none ∧ d.depth = 0
+pub fn design_file_merges_as_rows(f: DesignFile) → bool
+  | DesignFile.text_file { file = TextFile.ids } → true
+  | DesignFile.ties → true
+  | _ → false
+pub fn found_path_exists(f: FoundPath) = f ≠ FoundPath.absent
+pub fn repo_entry_is_file(e: RepoEntry) = e is file
+pub fn entry_set_has_file(s: EntrySet, p: RepoPath) = p ∈ s.files
+pub fn path_shapes_valid(
+  d: DirName,
+  p: PlainPath,
+  n: NamedPath,
+  i: InDeliverable,
+  fc: FileChanges,
+  fw: FileWrites,
+  uw: Unwritten,
+  np: NodePath,
+  loc: Located,
+  out: Outlined
+) = (
+  length(d.name) > 0
+  ∧ length(p.path.steps) > 0
+  ∧ length(n.steps) > 0
+  ∧ length(i.path.steps) > 0
+  ∧ (∀ q ∈ keys(fc.changes) · length(q.steps) > 0)
+  ∧ (∀ q ∈ keys(fw.writes) · length(q.steps) > 0)
+  ∧ uw.path ≠ none
+  ∧ length(np.steps) ≥ 1
+  ∧ loc.line ≠ none
+  ∧ length(out.of.steps) > 0
+)
+rule r_design_file_merges_rows_only_for_tables must then (
+  ∀ f ∈ DesignFile
+  · (
+    design_file_merges_as_rows(f)
+    ⇔ f = DesignFile.text_file { file = TextFile.ids } ∨ f = DesignFile.ties
+  )
+)
+pub fn path_refused_is_empty(r: PathRefused) = r = PathRefused.empty
+rule r_oid_hex_matches_digest_bytes must then ∀ o ∈ Oid · length(o.hex) = oid_digest_bytes × 2
+rule r_top_dir_has_zero_depth must then ∀ d ∈ RepoDir · repo_dir_is_top(d) ⇒ d.depth = 0

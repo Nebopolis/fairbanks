@@ -1,0 +1,46 @@
+# fair
+section limits
+var todos: todo_list
+const max_items: int = 100
+const max_reopens: int = 3
+rule r_list_bounded must then (count x ∈ todos.items · x.state ∈ item_state.live) ≤ max_items
+
+section lifecycle
+fn may_reopen = reopens < max_reopens
+effect set_blocker writes blocker
+  rule r_blocker_set must then blocker' ≠ none
+effect clear_blocker writes blocker
+  rule r_blocker_cleared must then blocker' = none
+effect stamp_finished writes finished
+  rule r_finished_stamped must then finished' ≠ none
+effect clear_finished writes finished
+  rule r_finished_cleared must then finished' = none
+effect bump_reopens writes reopens
+  rule r_reopens_bumped must then reopens' = reopens + 1
+effect count_reopen writes reopens, finished do clear_finished, bump_reopens
+machine item_lifecycle over item.state on item_event initial open terminal dropped otherwise refuse
+  open on start → active
+  active on block → blocked do set_blocker
+  blocked on unblock → active do clear_blocker
+  active on finish → done do stamp_finished
+  live on drop → dropped do clear_blocker
+  done on reopen
+    | may_reopen → active do count_reopen
+    | else → stay
+  open on block, unblock, finish, reopen → stay
+  active on start, unblock, reopen → stay
+  blocked on start, block, finish, reopen → stay
+  done on start, block, unblock, finish, drop → stay
+  rule r_blocked_says_why must when state = blocked then blocker ≠ none
+  rule r_others_unblocked must when state ≠ blocked then blocker = none
+  rule r_done_stamped must when state = done then finished ≠ none
+  rule r_live_unstamped must when state ∈ live then finished = none
+  rule r_reopens_bounded must then reopens ≤ max_reopens
+  rule r_reopen_limit must when item_event.reopen ∧ state = done ∧ reopens = max_reopens then (
+    state' = done
+  )
+
+section choosing
+fn next_item(l: todo_list) → item? = (
+  min x ∈ l.items where x.state ∈ { open, active } by x.priority desc by x.id
+)

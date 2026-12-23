@@ -1,0 +1,468 @@
+//! Integration tests for `fair-facts` domain types, algebraic laws, and wire format.
+
+use std::num::NonZeroU32;
+
+use fair_base::{CrateName, RepoPath};
+use fair_facts::{
+    ArgFrom, ArgPlace, CallBlock, CallFact, CallPaths, CodeOrigin, Compile, DefPath, FieldStep,
+    FnBody, Implements, ItemRef, LiftCompile, LiftIndex, NameUse, ParamPath, Pos, Segment,
+    TraitImpl, TypePathUse,
+};
+use fair_form::{Format as _, Printout};
+
+fn nz(n: u32) -> NonZeroU32 {
+    match NonZeroU32::new(n) {
+        Some(v) => v,
+        None => panic!("non-zero test coordinate"),
+    }
+}
+
+fn sample_pos(line: u32, col: u32) -> Pos {
+    Pos {
+        file: fair_base::fixed!(RepoPath, "src/lib.rs"),
+        line: nz(line),
+        col: nz(col),
+    }
+}
+
+fn sample_repo_item() -> ItemRef {
+    ItemRef::Repository {
+        krate: fair_base::fixed!(CrateName, "fair_facts"),
+        path: DefPath::from("alpha::beta"),
+        at: sample_pos(12, 5),
+    }
+}
+
+fn sample_ext_item(path: &str) -> ItemRef {
+    ItemRef::External {
+        krate: fair_base::fixed!(CrateName, "std"),
+        path: DefPath::from(path),
+    }
+}
+
+#[test]
+fn def_path_and_item_ref_display_and_accessors() {
+    let empty = DefPath::from("");
+    assert_eq!(empty.to_string(), "");
+
+    let built: DefPath = ["a", "b", "c"].into_iter().map(Segment::from).collect();
+    assert!(built == DefPath::from("a::b::c"));
+    assert_eq!(built.to_string(), "a::b::c");
+
+    let repo = sample_repo_item();
+    assert!(repo.is_repository());
+    assert!(repo.at() == Some(&sample_pos(12, 5)));
+    assert_eq!(repo.krate().to_string(), "fair_facts");
+    assert_eq!(repo.to_string(), "fair_facts::alpha::beta");
+
+    let ext_root = sample_ext_item("");
+    assert!(!ext_root.is_repository());
+    assert!(ext_root.at().is_none());
+    assert_eq!(ext_root.to_string(), "std");
+
+    let ext_nested = sample_ext_item("vec::Vec");
+    assert_eq!(ext_nested.to_string(), "std::vec::Vec");
+}
+
+#[test]
+fn def_path_text_round_trips_and_segments_hold_no_separator() {
+    for text in ["a::b::c", "single"] {
+        let path = DefPath::from(text);
+        assert_eq!(path.to_string(), text);
+    }
+    assert_eq!(DefPath::from(""), DefPath::from_iter(Vec::<Segment>::new()));
+    assert_eq!(DefPath::from("").to_string(), "");
+
+    let split: Vec<String> = DefPath::from("a::b")
+        .to_string()
+        .split("::")
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(split, ["a", "b"]);
+    assert_eq!(Segment::from("word").to_string(), "word");
+}
+
+#[test]
+#[should_panic(expected = "a segment holds no `::`")]
+fn segment_refuses_a_separator() {
+    let _ = Segment::from("a::b");
+}
+
+#[test]
+fn one_empty_segment_is_the_empty_path() {
+    let one: DefPath = [Segment::from("")].into_iter().collect();
+    assert_eq!(one, DefPath::from(""));
+    assert_eq!(one.to_string(), "");
+
+    let Ok(bytes) = postcard::to_allocvec(&vec![Segment::from("")]) else {
+        panic!("encodes");
+    };
+    assert_eq!(
+        postcard::from_bytes::<DefPath>(&bytes),
+        Ok(DefPath::from(""))
+    );
+
+    let trailing = DefPath::from("a::");
+    assert_eq!(trailing.to_string(), "a::");
+    assert_eq!(DefPath::from(trailing.to_string().as_str()), trailing);
+}
+
+#[test]
+fn a_built_place_is_cut_to_the_depth_bound() {
+    let steps = vec![FieldStep::Tuple(1); ParamPath::MAX_DEPTH + 2];
+    let cut = ParamPath::new(3, steps);
+    assert_eq!(cut.param, 3);
+    assert_eq!(cut.fields.len(), ParamPath::MAX_DEPTH);
+    let Ok(bytes) = postcard::to_allocvec(&cut) else {
+        panic!("encodes");
+    };
+    assert_eq!(postcard::from_bytes::<ParamPath>(&bytes), Ok(cut));
+}
+
+#[test]
+fn an_empty_index_prints_the_stated_header_and_payload() {
+    let empty = LiftIndex {
+        compiles: Vec::new(),
+    };
+    let Ok(printed) = Printout::of(&empty) else {
+        panic!("prints");
+    };
+    let mut bytes = Vec::new();
+    if printed.write_to(&mut bytes).is_err() {
+        panic!("writes");
+    }
+    assert_eq!(bytes, b"FAIRLIFT\x01\0\0\0\0");
+}
+
+#[test]
+fn decoded_segment_with_a_separator_is_refused() {
+    let Ok(bytes) = postcard::to_allocvec(&"a::b") else {
+        panic!("encodes text");
+    };
+    assert!(postcard::from_bytes::<Segment>(&bytes).is_err());
+    let Ok(ok) = postcard::to_allocvec(&"ab") else {
+        panic!("encodes text");
+    };
+    assert_eq!(
+        postcard::from_bytes::<Segment>(&ok),
+        Ok(Segment::from("ab"))
+    );
+}
+
+#[test]
+fn decoded_param_path_deeper_than_the_bound_is_refused() {
+    let place = |depth: usize| ParamPath {
+        param: 0,
+        fields: (0..depth)
+            .map(|i| FieldStep::Tuple(u16::try_from(i).unwrap_or(0)))
+            .collect(),
+    };
+    let Ok(within) = postcard::to_allocvec(&place(ParamPath::MAX_DEPTH)) else {
+        panic!("encodes");
+    };
+    assert_eq!(
+        postcard::from_bytes::<ParamPath>(&within),
+        Ok(place(ParamPath::MAX_DEPTH))
+    );
+    let Ok(deep) = postcard::to_allocvec(&place(ParamPath::MAX_DEPTH + 1)) else {
+        panic!("encodes");
+    };
+    assert!(postcard::from_bytes::<ParamPath>(&deep).is_err());
+}
+
+#[test]
+fn code_origin_predicates_satisfy_partition_and_implications() {
+    let all = [
+        CodeOrigin::Source,
+        CodeOrigin::MacroInput,
+        CodeOrigin::Derive,
+        CodeOrigin::Bang,
+        CodeOrigin::Attr,
+        CodeOrigin::Desugaring,
+    ];
+    for origin in all {
+        assert_eq!(origin.is_written(), !origin.is_generated());
+        if origin.is_source() {
+            assert!(origin.is_in_source());
+            assert!(origin.is_written());
+        }
+        if origin.is_in_source() {
+            assert!(origin.is_written());
+        }
+    }
+    assert!(CodeOrigin::Source.is_source());
+    assert!(!CodeOrigin::MacroInput.is_source());
+    assert!(CodeOrigin::MacroInput.is_in_source());
+    assert!(CodeOrigin::Bang.is_written());
+    assert!(CodeOrigin::Desugaring.is_written());
+    assert!(CodeOrigin::Derive.is_generated());
+    assert!(CodeOrigin::Attr.is_generated());
+}
+
+#[test]
+fn call_paths_followed_and_accepts_helper_laws() {
+    let all = [
+        CallPaths::Passed,
+        CallPaths::Sometimes,
+        CallPaths::UnlessReturned,
+        CallPaths::Always,
+    ];
+    assert!(CallPaths::Passed < CallPaths::Sometimes);
+    assert!(CallPaths::Sometimes < CallPaths::UnlessReturned);
+    assert!(CallPaths::UnlessReturned < CallPaths::Always);
+
+    assert!(CallPaths::Always.is_always());
+    assert!(CallPaths::UnlessReturned.is_unless_returned());
+    assert!(CallPaths::Passed.is_passed());
+    assert!(!CallPaths::Sometimes.is_always());
+    assert!(!CallPaths::Sometimes.is_unless_returned());
+    assert!(!CallPaths::Sometimes.is_passed());
+
+    for outer in all {
+        for inner in all {
+            for tried in [false, true] {
+                let res = outer.followed(tried, inner);
+                assert!(res <= outer);
+                assert!(res <= inner);
+                if inner == CallPaths::UnlessReturned && !tried {
+                    assert!(res <= CallPaths::Sometimes);
+                }
+                if matches!(outer, CallPaths::Always | CallPaths::UnlessReturned) {
+                    assert_eq!(outer.accepts_helper(inner, tried), res == outer);
+                } else {
+                    assert!(outer.accepts_helper(inner, tried));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn arg_place_and_call_fact_receiver_and_inputs() {
+    let p0 = ParamPath {
+        param: 0,
+        fields: vec![
+            FieldStep::Named(Segment::from("inner")),
+            FieldStep::Tuple(1),
+        ],
+    };
+    let p1 = ParamPath {
+        param: 1,
+        fields: Vec::new(),
+    };
+    assert_eq!(ParamPath::MAX_DEPTH, 4);
+
+    let exact = ArgPlace::Exact(p0.clone());
+    assert!(exact.path() == &p0);
+    assert!(exact.exact() == Some(&p0));
+
+    let within = ArgPlace::Within(p1.clone());
+    assert!(within.path() == &p1);
+    assert!(within.exact().is_none());
+
+    let method_call = CallFact {
+        to: sample_repo_item(),
+        trait_item: None,
+        paths: CallPaths::Always,
+        callee_paths: CallPaths::Always,
+        tried: false,
+        takes_self: true,
+        args: vec![
+            Some(ArgFrom {
+                place: exact,
+                lent_mut: true,
+            }),
+            Some(ArgFrom {
+                place: within,
+                lent_mut: false,
+            }),
+        ],
+    };
+    assert!(method_call.receiver().map(|r| r.place.path()) == Some(&p0));
+    assert_eq!(method_call.inputs().len(), 1);
+
+    let empty_self_call = CallFact {
+        to: sample_repo_item(),
+        trait_item: None,
+        paths: CallPaths::Sometimes,
+        callee_paths: CallPaths::Sometimes,
+        tried: false,
+        takes_self: true,
+        args: Vec::new(),
+    };
+    assert!(empty_self_call.receiver().is_none());
+    assert!(empty_self_call.inputs().is_empty());
+
+    let free_call = CallFact {
+        to: sample_repo_item(),
+        trait_item: None,
+        paths: CallPaths::Passed,
+        callee_paths: CallPaths::Passed,
+        tried: false,
+        takes_self: false,
+        args: vec![None],
+    };
+    assert!(free_call.receiver().is_none());
+    assert_eq!(free_call.inputs().len(), 1);
+}
+
+#[test]
+fn lift_index_round_trips_full_payload_and_rejects_bad_headers() {
+    let repo = sample_repo_item();
+    let ext = sample_ext_item("clone::Clone");
+    let every_origin = [
+        CodeOrigin::Source,
+        CodeOrigin::MacroInput,
+        CodeOrigin::Derive,
+        CodeOrigin::Bang,
+        CodeOrigin::Attr,
+        CodeOrigin::Desugaring,
+    ];
+    let every_paths = [
+        CallPaths::Passed,
+        CallPaths::Sometimes,
+        CallPaths::UnlessReturned,
+        CallPaths::Always,
+    ];
+    let varied = LiftCompile {
+        compile: Compile::Test,
+        names: every_origin
+            .iter()
+            .zip(1_u32..)
+            .map(|(&origin, line)| NameUse {
+                to: ext.clone(),
+                trait_item: None,
+                at: sample_pos(line, 1),
+                origin,
+            })
+            .collect(),
+        implements: Vec::new(),
+        impls: Vec::new(),
+        bodies: vec![FnBody {
+            owner: ext.clone(),
+            calls: every_paths
+                .iter()
+                .map(|&paths| CallFact {
+                    to: ext.clone(),
+                    trait_item: Some(repo.clone()),
+                    paths,
+                    callee_paths: paths,
+                    tried: false,
+                    takes_self: false,
+                    args: vec![
+                        None,
+                        Some(ArgFrom {
+                            place: ArgPlace::Within(ParamPath {
+                                param: 2,
+                                fields: vec![FieldStep::Tuple(3); ParamPath::MAX_DEPTH],
+                            }),
+                            lent_mut: false,
+                        }),
+                    ],
+                })
+                .collect(),
+            blocks: vec![CallBlock {
+                call: None,
+                returns: false,
+                residual: true,
+                next: vec![0, 1],
+            }],
+            writes: Vec::new(),
+        }],
+        paths: Vec::new(),
+    };
+    let idx = LiftIndex {
+        compiles: vec![
+            varied,
+            LiftCompile {
+                compile: Compile::Prod,
+                names: vec![NameUse {
+                    to: repo.clone(),
+                    trait_item: Some(ext.clone()),
+                    at: sample_pos(10, 3),
+                    origin: CodeOrigin::Source,
+                }],
+                implements: vec![Implements {
+                    trait_item: ext.clone(),
+                    at: sample_pos(20, 4),
+                    origin: CodeOrigin::Source,
+                }],
+                impls: vec![TraitImpl {
+                    at: sample_pos(19, 1),
+                    of_trait: ext.clone(),
+                    origin: CodeOrigin::Source,
+                }],
+                bodies: vec![FnBody {
+                    owner: repo.clone(),
+                    calls: vec![CallFact {
+                        to: repo.clone(),
+                        trait_item: None,
+                        paths: CallPaths::UnlessReturned,
+                        callee_paths: CallPaths::Always,
+                        tried: true,
+                        takes_self: true,
+                        args: vec![Some(ArgFrom {
+                            place: ArgPlace::Exact(ParamPath {
+                                param: 0,
+                                fields: vec![FieldStep::Tuple(0)],
+                            }),
+                            lent_mut: true,
+                        })],
+                    }],
+                    blocks: vec![CallBlock {
+                        call: Some(0),
+                        returns: true,
+                        residual: false,
+                        next: Vec::new(),
+                    }],
+                    writes: vec![ParamPath {
+                        param: 0,
+                        fields: vec![FieldStep::Named(Segment::from("x"))],
+                    }],
+                }],
+                paths: vec![TypePathUse {
+                    at: sample_pos(5, 10),
+                    words: vec![Segment::from("Self")],
+                    to: repo,
+                }],
+            },
+        ],
+    };
+
+    let Ok(printed) = Printout::of(&idx) else {
+        panic!("prints full LiftIndex");
+    };
+    let mut bytes = Vec::new();
+    assert!(printed.write_to(&mut bytes).is_ok());
+    assert!(bytes.len() >= 12);
+
+    let Ok(decoded) = LiftIndex::read_bytes(&bytes) else {
+        panic!("decodes full LiftIndex");
+    };
+    assert_eq!(decoded, idx);
+
+    let mut trailing = bytes.clone();
+    trailing.push(0);
+    let Err(err) = LiftIndex::read_bytes(&trailing) else {
+        panic!("a trailing byte fails");
+    };
+    assert!(err.to_string().contains("trailing bytes"), "{err}");
+
+    let mut doubled = bytes.clone();
+    doubled.extend_from_slice(&bytes[12..]);
+    assert!(LiftIndex::read_bytes(&doubled).is_err());
+
+    let truncated = b"FAIRLIFT\x01\x00";
+    let Err(err) = LiftIndex::read_bytes(truncated) else {
+        panic!("truncated version fails");
+    };
+    assert!(
+        err.to_string().contains("truncated version header"),
+        "{err}"
+    );
+
+    let mut corrupt = Vec::from(&b"FAIRLIFT"[..]);
+    corrupt.extend_from_slice(&1_u32.to_le_bytes());
+    corrupt.extend_from_slice(&[0xff, 0xff, 0xff]);
+    assert!(LiftIndex::read_bytes(&corrupt).is_err());
+}

@@ -1,0 +1,15 @@
+# Machine settings for fairbanks. Copy this file to .fairbanks/local.toml.
+# This file is gitignored.
+
+# Maximum concurrent worker seats (default: 4).
+# worker_cap = 4
+
+# Maximum concurrent declared checks (default: 2).
+# check_concurrency = 2
+
+# Maximum wall-clock seconds for a declared check (default: 1200).
+# check_timeout_secs = 600
+
+# Optional external orchestrator command launched when MCP `start` omits `mode`.
+# Receives the checkout path as its final argument and starts `fairbanks serve`.
+# orchestrator = ["my-orchestrator", "ensure"]

@@ -1,0 +1,582 @@
+//! The page's layer over a design folder with one page, through the engine's face of the layer contract: the units it states, the rules it holds a worker's page to, what a land writes, and the page's finding.
+
+#![allow(clippy::expect_used, reason = "test helpers fail loudly")]
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::time::Duration;
+
+use fair_form::Whole;
+use fair_os::WholeFile as _;
+
+use fair_base::{DesignFile, DesignPath, NodeKey, RepoPath, TextFile};
+use fair_lang::{Design, DesignFiles};
+use fair_layer::engine::{EditBlobs, InUse, Made, StageAt, StatedUnit, UnitPaths};
+use fair_layer::{
+    ChangeId, ChangedFiles, Direction, HandEdit, LandFacts, LandKind, Target, TaskFacts, Unit,
+    UnitKey,
+};
+use fair_project::{Folder, GitCaller, Identity, Opening, ProjectAt, Repository, Submitted};
+use fair_target_docs::Docs;
+use fair_ties::TieRows as _;
+
+/// The page, which covers the section `limits` and the function `next_item`.
+const PROJECT: &str = "# fair 1.0\ndeliver.page guide { path = \"../guide.md\", about = \"A guide to the list.\", covers = { limits, next_item } }\n";
+/// A section with a constant whose value the page states.
+const ITEMS: &str = "# fair\nsection limits\nconst max_items: int = 100\n";
+/// A function the page covers alone.
+const NEXT: &str = "# fair\nfn next_item(n: int) → int = n + 1\n";
+/// The page as a worker wrote it, one section under each heading.
+const GUIDE: &str = "# Guide\n\nA guide to the list.\n\n## limits\n\nThe list holds at most 100 items.\n\n## next_item\n\nIt adds one.\n";
+
+/// The language over the docs target's kinds.
+fn opening() -> Opening {
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let caller = GitCaller {
+        mark: fair_base::fixed!(fair_project::EnvMark, "FAIR_DOCS_TEST"),
+        identity: fair_base::fixed!(Identity, "Fixed <fixed@example.com>"),
+        leaves_out: Vec::new(),
+        bound: Duration::from_mins(1),
+    };
+    Opening::over(in_use.language().clone(), caller).expect("std loads")
+}
+
+/// A folder holding `design/` with `files` and the ids fmt mints them, and the page `guide.md` holding `guide`.
+fn project(opening: &Opening, files: &[(&str, &str)], guide: &str) -> fair_os::Scratch {
+    let dir = fair_os::Scratch::new().expect("a folder");
+    let design = dir.path().join("design");
+    fair_os::Disk::make_dir(&design.join("meta")).expect("the design folder");
+    for (name, text) in files {
+        Path::new(&design.join(name))
+            .write_whole(&Whole(text.to_string()))
+            .expect("a design file");
+    }
+    Path::new(&dir.path().join("guide.md"))
+        .write_whole(&Whole(guide.to_string()))
+        .expect("the page");
+    let sources: DesignFiles = (files.iter())
+        .map(|(name, text)| {
+            let path: DesignPath = name.parse().expect("a design path");
+            let text = <fair_lang::DesignText as fair_form::Format>::read_bytes(text.as_bytes())
+                .expect("design text");
+            (DesignFile::fair(path), text)
+        })
+        .collect();
+    let minted = (Design::load(opening.std(), sources))
+        .minted(None)
+        .expect("fmt");
+    let ids = minted.files().get(&TextFile::Ids).cloned().flatten();
+    let ids = ids.expect("fmt mints ids");
+    Path::new(&design.join("meta/ids.tsv"))
+        .write_whole(&ids)
+        .expect("the ids table");
+    dir
+}
+
+/// An empty repository in `dir`, which holds a person's blobs.
+fn repository(dir: &fair_os::Scratch, opening: &Opening) -> Repository {
+    let git = dir.path().join(".git");
+    fair_os::Disk::make_dir(&git.join("objects")).expect("the objects folder");
+    fair_os::Disk::make_dir(&git.join("refs")).expect("the refs folder");
+    (git.join("HEAD").as_path())
+        .write_whole(&Whole("ref: refs/heads/main\n".to_owned()))
+        .expect("the head");
+    Repository::open(dir.path(), opening).expect("the repository opens")
+}
+
+/// The design folder with the page and its two files, the page holding `guide`.
+fn guide_project(opening: &Opening, guide: &str) -> fair_os::Scratch {
+    let files = [
+        ("project.fair", PROJECT),
+        ("items.fair", ITEMS),
+        ("next.fair", NEXT),
+    ];
+    project(opening, &files, guide)
+}
+
+/// The project in `dir`.
+fn folder(dir: &fair_os::Scratch, opening: &Opening) -> Folder {
+    Folder::read(&dir.path().join("design"), opening).expect("the folder reads")
+}
+
+/// The page's one stage over `at`, read through the kinds `in_use`, handed to `then`.
+fn with_stage<T>(
+    in_use: &InUse,
+    at: ProjectAt<'_>,
+    then: impl FnOnce(&dyn StageAt, &ProjectAt<'_>) -> T,
+) -> T {
+    let revision = in_use.read(at);
+    let stage = revision.stages().next().expect("the page's stage");
+    then(stage.as_ref(), revision.at())
+}
+
+/// The key of the node `name` in `at`'s design.
+fn node(at: &ProjectAt<'_>, name: &str) -> NodeKey {
+    (at.design().parts().iter())
+        .find_map(|part| {
+            let node = part.as_node()?;
+            (node.label.to_string() == name).then_some(node.key)
+        })
+        .expect("the node")
+}
+
+/// The unit of `units` that reads the node `node`.
+fn unit_reading(units: &BTreeMap<UnitKey, std::sync::Arc<Unit>>, node: NodeKey) -> UnitKey {
+    (units.iter())
+        .find(|(_, unit)| (unit.reads().iter()).any(|(part, _)| part.node() == Some(node)))
+        .map(|(key, _)| key.clone())
+        .expect("a unit reads the node")
+}
+
+/// The page's path.
+fn guide() -> RepoPath {
+    "guide.md".parse().expect("a path")
+}
+
+#[test]
+fn a_page_is_its_head_and_a_section_per_covered_part_and_an_edit_stales_one_section() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let dir = guide_project(&opening, GUIDE);
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("the project reads");
+    let (before, next) = with_stage(&in_use, at, |stage, at| {
+        let (tree, units) = stage.units().expect("the units read");
+        assert_eq!(tree.len(), 3);
+        (units.clone(), unit_reading(units, node(at, "next_item")))
+    });
+    let edited = "# fair\nfn next_item(n: int) → int = n + 2\n";
+    Path::new(&dir.path().join("design/next.fair"))
+        .write_whole(&Whole(edited.to_string()))
+        .expect("the edit");
+    let read_again = folder(&dir, &opening);
+    let at = read_again.at().expect("the project reads");
+    let after = with_stage(&in_use, at, |stage, _| {
+        stage.units().expect("the units read").1.clone()
+    });
+    let stale: Vec<&UnitKey> = (before.iter())
+        .filter(|(key, unit)| after.get(*key).map(|u| u.also()) != Some(unit.also()))
+        .map(|(key, _)| key)
+        .collect();
+    assert_eq!(stale, [&next]);
+}
+
+#[test]
+fn a_carry_states_each_constant_and_writes_only_its_own_sections() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let dir = guide_project(&opening, GUIDE);
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("the project reads");
+    with_stage(&in_use, at, |stage, at| {
+        let (_, units) = stage.units().expect("the units read");
+        let limits = [unit_reading(units, node(at, "limits"))];
+        let next = [unit_reading(units, node(at, "next_item"))];
+        let refused = |stale: &[UnitKey], page: String| -> Vec<String> {
+            let mut facts = TaskFacts::made((stale, Direction::Carry));
+            facts.stale = stale;
+            let merged: BTreeMap<RepoPath, String> = BTreeMap::from([(guide(), page)]);
+            let paths = BTreeSet::from([guide()]);
+            let changed = ChangedFiles::new(&merged, &paths);
+            let mut rows = at.editing();
+            let submitted = Submitted::default();
+            let wrote =
+                (stage.accept(&facts, at.design(), &merged, changed, &submitted, &mut rows))
+                    .expect("the layer judges");
+            (wrote.refused().iter())
+                .map(|words| fair_base::Plainly(words).to_string())
+                .collect()
+        };
+
+        let missed = refused(&limits, GUIDE.replace("at most 100 items", "a few items"));
+        assert!(
+            missed.iter().any(|one| one.contains("`max_items` is 100")),
+            "{missed:?}"
+        );
+        let outside = refused(&next, GUIDE.replace("100 items.", "100 items, in order."));
+        assert!(
+            (outside.iter()).any(|one| one.contains("section `limits` is not this task's")),
+            "{outside:?}"
+        );
+        let own = refused(
+            &next,
+            GUIDE.replace("It adds one.", "It returns the next item."),
+        );
+        assert_eq!(own, Vec::<String>::new());
+    });
+}
+
+#[test]
+fn a_page_states_a_duration_in_any_units_that_come_to_it() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let files = [
+        ("project.fair", PROJECT),
+        (
+            "items.fair",
+            "# fair\nsection limits\nconst max_wait: duration = 90m\n",
+        ),
+        ("next.fair", NEXT),
+    ];
+    let dir = project(&opening, &files, GUIDE);
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("the project reads");
+    with_stage(&in_use, at, |stage, at| {
+        let (_, units) = stage.units().expect("the units read");
+        let limits = [unit_reading(units, node(at, "limits"))];
+        let refused = |said: &str| -> Vec<String> {
+            let mut facts = TaskFacts::made((&limits[..], Direction::Carry));
+            facts.stale = &limits;
+            let page = GUIDE.replace("at most 100 items", said);
+            let merged: BTreeMap<RepoPath, String> = BTreeMap::from([(guide(), page)]);
+            let paths = BTreeSet::from([guide()]);
+            let changed = ChangedFiles::new(&merged, &paths);
+            let mut rows = at.editing();
+            let submitted = Submitted::default();
+            let wrote =
+                (stage.accept(&facts, at.design(), &merged, changed, &submitted, &mut rows))
+                    .expect("the layer judges");
+            (wrote.refused().iter())
+                .map(|words| fair_base::Plainly(words).to_string())
+                .collect()
+        };
+        for said in [
+            "`90m`",
+            "90 minutes",
+            "a 90-minute wait",
+            "1h30m",
+            "1 hour and 30 minutes",
+            "1.5 hours",
+            "5,400,000 ms",
+        ] {
+            assert_eq!(refused(said), Vec::<String>::new(), "{said}");
+        }
+        for said in [
+            "90 items",
+            "90s",
+            "1h",
+            "30m",
+            "2h 30m",
+            "1h, then 90s",
+            "190m",
+        ] {
+            let missed = refused(said);
+            assert!(
+                missed.iter().any(|one| one.contains("`max_wait` is 90m")),
+                "{said}: {missed:?}"
+            );
+        }
+    });
+}
+
+#[test]
+fn a_land_writes_the_rows_and_the_outline_under_a_heading_the_worker_renamed() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let dir = guide_project(&opening, &GUIDE.replace("## next_item", "## next_items"));
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("the project reads");
+    with_stage(&in_use, at, |stage, at| {
+        let (_, units) = stage.units().expect("the units read");
+        let ours = UnitPaths::of_deliverable(units.values().map(std::sync::Arc::as_ref));
+        let mut facts = LandFacts::made((ChangeId::made(None), LandKind::Carry, at.design()));
+        let written: BTreeSet<RepoPath> = [guide()].into();
+        let written = ours.paths(&written);
+        facts.written = &written;
+        let mut rows = at.editing();
+        let wrote = stage.after_land(&facts, &mut rows).expect("the land");
+        let page = at
+            .design()
+            .deliverables()
+            .iter()
+            .next()
+            .expect("the page")
+            .key;
+        let headings: BTreeSet<String> = (rows.pages_of(page))
+            .map(|(_, heading)| heading.to_string())
+            .collect();
+        assert_eq!(
+            headings,
+            ["limits".to_owned(), "next_items".to_owned()].into()
+        );
+        let written = outline(at);
+        let outline = (wrote.files().get(&written).cloned().flatten()).expect("the land writes it");
+        let Whole(outline) = Whole::printed(&outline);
+        assert!(
+            outline.contains("## limits\n") && outline.contains("## next_items\n"),
+            "{outline}"
+        );
+    });
+}
+
+#[test]
+fn no_task_writes_the_outline_and_an_edit_of_it_reaches_the_section_under_its_heading() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let dir = guide_project(&opening, GUIDE);
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("the project reads");
+    with_stage(&in_use, at, |stage, at| {
+        let outline = outline(at);
+        let (_, units) = stage.units().expect("the units read");
+        let granted =
+            (units.values().flat_map(|unit| unit.outputs())).any(|out| out.covers(&outline));
+        let landed =
+            (units.values().flat_map(|unit| unit.landed())).any(|out| out.covers(&outline));
+        assert!(landed && !granted);
+        let facts = LandFacts::made((ChangeId::made(None), LandKind::Carry, at.design()));
+        let mut rows = at.editing();
+        let wrote = stage.after_land(&facts, &mut rows).expect("the land");
+        let was = (wrote.files().get(&outline).cloned().flatten()).expect("the land writes it");
+        let Whole(was) = Whole::printed(&was);
+        let now = was.replace(
+            "## next_item\n\n",
+            "## next_item\n\nIt returns the next item.\n\n",
+        );
+        assert_ne!(now, was);
+        let repository = repository(&dir, &opening);
+        let was = repository.put(&Whole(was)).expect("the blob is stored");
+        let now = repository.put(&Whole(now)).expect("the blob is stored");
+        let blobs = EditBlobs::Recorded {
+            was,
+            now: Some(now),
+        };
+        let edit = HandEdit::made((&outline, &blobs, &repository));
+        let next = unit_reading(units, node(at, "next_item"));
+        let reached = stage
+            .units_of_edit(&edit)
+            .expect("the layer reads the edit");
+        assert_eq!(reached, Some(vec![next]));
+    });
+}
+
+#[test]
+fn a_heading_a_person_renamed_in_the_outline_is_renamed_on_the_page() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let dir = guide_project(&opening, GUIDE);
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("the project reads");
+    let path = outline(&at);
+    let was = with_stage(&in_use, at, |stage, at| {
+        let facts = LandFacts::made((ChangeId::made(None), LandKind::Carry, at.design()));
+        let mut rows = at.editing();
+        let wrote = stage.after_land(&facts, &mut rows).expect("the land");
+        (wrote.files().get(&path).cloned().flatten()).expect("the land writes it")
+    });
+    let Whole(was) = Whole::printed(&was);
+    let now = was.replace("## next_item\n", "## next_items\n");
+    let outline_file = dir.path().join(path.to_string());
+    fair_os::Disk::make_dir(outline_file.parent().expect("a folder")).expect("the kept folder");
+    outline_file
+        .as_path()
+        .write_whole(&Whole(now.clone()))
+        .expect("the person's edit");
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("the project reads");
+    let repository = repository(&dir, &opening);
+    let was = repository.put(&Whole(was)).expect("the blob is stored");
+    let now = repository.put(&Whole(now)).expect("the blob is stored");
+    with_stage(&in_use, at, |stage, at| {
+        let (_, units) = stage.units().expect("the units read");
+        let ours = UnitPaths::of_deliverable(units.values().map(std::sync::Arc::as_ref));
+        let path = outline(at);
+        let blobs = EditBlobs::Recorded {
+            was,
+            now: Some(now),
+        };
+        let edits = ours.edits(&[HandEdit::made((&path, &blobs, &repository))]);
+        let mut facts = LandFacts::made((ChangeId::made(None), LandKind::Back, at.design()));
+        facts.edits = &edits;
+        let mut rows = at.editing();
+        let wrote = stage.after_land(&facts, &mut rows).expect("the land");
+        let page = (wrote.files().get(&guide()).cloned().flatten()).expect("the land renames it");
+        let Whole(page) = Whole::printed(&page);
+        assert_eq!(page, GUIDE.replace("## next_item\n", "## next_items\n"));
+    });
+}
+
+/// The page's outline in `at`.
+fn outline(at: &ProjectAt<'_>) -> RepoPath {
+    let page = (at.design().deliverables().iter())
+        .next()
+        .expect("the page");
+    (format!(".fair/docs/{}/document/outline.md", page.key).parse()).expect("a path")
+}
+
+#[test]
+fn a_standing_cascade_on_a_tracked_page_opens_doc_behind_with_each_sections_suggestion() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let dir = guide_project(&opening, GUIDE);
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("the project reads");
+    with_stage(&in_use, at, |stage, at| {
+        let (_, units) = stage.units().expect("the units read");
+        let limits = unit_reading(units, node(at, "limits"));
+        let next = unit_reading(units, node(at, "next_item"));
+        let behind: BTreeSet<UnitKey> = [limits.clone(), next.clone()].into();
+        let shared: BTreeMap<RepoPath, String> = BTreeMap::from([(guide(), GUIDE.to_owned())]);
+        let stands = fair_layer::Stands {
+            whole: true,
+            ..Default::default()
+        };
+        let mut facts = LandFacts::made((ChangeId::made(None), LandKind::Cascade, at.design()));
+        facts.behind = &behind;
+        facts.stands = &stands;
+        facts.shared = Some(&shared);
+        let mut rows = at.editing();
+        let wrote = stage.at_land(&facts, &mut rows).expect("at_land");
+        assert_eq!(wrote.carried().len(), 2);
+        let [noted] = wrote.noted() else {
+            panic!("expected one doc-behind row: {:?}", wrote.noted());
+        };
+        assert_eq!(
+            noted.kind().head,
+            fair_base::fixed!(fair_layer::RowHead, "doc-behind")
+        );
+        let suggestion = fair_base::Plainly(noted.suggested()).to_string();
+        assert_eq!(
+            suggestion.matches("Under the heading `limits`").count(),
+            1,
+            "{suggestion}"
+        );
+        assert_eq!(
+            suggestion.matches("Under the heading `next_item`").count(),
+            1,
+            "{suggestion}"
+        );
+    });
+}
+
+#[test]
+fn removing_a_section_drops_its_page_row_and_removing_a_page_opens_doc_uncovered() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let dir = guide_project(&opening, GUIDE);
+    // First land places page rows for both `limits` and `next_item`.
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("the project reads");
+    let initial_table = with_stage(&in_use, at, |stage, at| {
+        let facts = LandFacts::made((ChangeId::made(None), LandKind::Carry, at.design()));
+        let mut rows = at.editing();
+        let _ = stage.after_land(&facts, &mut rows).expect("first land");
+        rows.table().expect("page rows written")
+    });
+    Path::new(&dir.path().join("design/meta/ties.tsv"))
+        .write_whole(&initial_table)
+        .expect("write ties");
+
+    // Remove `next_item` from the page's covered parts and from the design.
+    let reduced =
+        "# fair 1.0\ndeliver.page guide { path = \"../guide.md\", covers = { limits } }\n";
+    Path::new(&dir.path().join("design/project.fair"))
+        .write_whole(&Whole(reduced.to_owned()))
+        .expect("rewrite project");
+    fair_os::Disk::remove_file(&dir.path().join("design/next.fair")).expect("remove next");
+
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("the project reads");
+    with_stage(&in_use, at, |stage, at| {
+        let facts = LandFacts::made((ChangeId::made(None), LandKind::Carry, at.design()));
+        let mut rows = at.editing();
+        let wrote = stage.after_land(&facts, &mut rows).expect("second land");
+        let page = at
+            .design()
+            .deliverables()
+            .iter()
+            .next()
+            .expect("the page")
+            .key;
+        let headings: BTreeSet<String> = (rows.pages_of(page))
+            .map(|(_, heading)| heading.to_string())
+            .collect();
+        assert_eq!(headings, ["limits".to_owned()].into());
+        let written = outline(at);
+        let outline_file = (wrote.files().get(&written).cloned().flatten()).expect("outline");
+        let Whole(outline_text) = Whole::printed(&outline_file);
+        assert!(outline_text.contains("## limits\n"), "{outline_text}");
+        assert!(!outline_text.contains("## next_item\n"), "{outline_text}");
+
+        // Removing the deliverable while leaving guide.md opens `doc-uncovered`.
+        let left = BTreeSet::from([guide()]);
+        let removed = stage
+            .stage()
+            .removed(ChangeId::made(None), &left)
+            .expect("removed");
+        assert_eq!(removed.len(), 1);
+        assert_eq!(
+            removed[0].kind().head,
+            fair_base::fixed!(fair_layer::RowHead, "doc-uncovered")
+        );
+    });
+}
+
+#[test]
+fn covering_a_part_the_design_lacks_gives_a_refusal_without_failing_units() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    // `sub` has only a nested subfolder `sub/child/item.fair` and no `.fair` file directly in `sub`,
+    // so `sub` is a folder path with no folder part in `Design::parts()`.
+    let dir = fair_os::Scratch::new().expect("a folder");
+    let design = dir.path().join("design");
+    fair_os::Disk::make_dir(&design.join("meta")).expect("meta");
+    fair_os::Disk::make_dir(&design.join("sub/child")).expect("sub/child");
+    let project_fair =
+        "# fair 1.0\ndeliver.page guide { path = \"../guide.md\", covers = { sub } }\n";
+    let item_fair = "# fair\nfn item(x: int) → int = x\n";
+    Path::new(&design.join("project.fair"))
+        .write_whole(&Whole(project_fair.to_owned()))
+        .expect("project");
+    Path::new(&design.join("sub/child/item.fair"))
+        .write_whole(&Whole(item_fair.to_owned()))
+        .expect("item");
+    let sources: DesignFiles = [
+        (
+            DesignFile::fair("project.fair".parse::<DesignPath>().expect("p")),
+            <fair_lang::DesignText as fair_form::Format>::read_bytes(project_fair.as_bytes())
+                .expect("design text"),
+        ),
+        (
+            DesignFile::fair("sub/child/item.fair".parse::<DesignPath>().expect("p")),
+            <fair_lang::DesignText as fair_form::Format>::read_bytes(item_fair.as_bytes())
+                .expect("design text"),
+        ),
+    ]
+    .into_iter()
+    .collect();
+    let minted = Design::load(opening.std(), sources)
+        .minted(None)
+        .expect("fmt");
+    let ids = minted
+        .files()
+        .get(&fair_base::TextFile::Ids)
+        .cloned()
+        .flatten()
+        .expect("ids");
+    Path::new(&design.join("meta/ids.tsv"))
+        .write_whole(&ids)
+        .expect("ids");
+
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("the project reads");
+    with_stage(&in_use, at, |stage, _| {
+        // Does not fail the whole plan: units succeed cleanly with no units.
+        let (tree, units) = stage
+            .units()
+            .expect("units do not fail on missing covered part");
+        assert_eq!(tree, []);
+        assert_eq!(units.len(), 0);
+        // Check reports the refusal naming the missing covered part.
+        let findings = stage.findings().expect("findings");
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        let (code, _, _, text) = findings
+            .into_iter()
+            .next()
+            .expect("one finding")
+            .into_parts();
+        assert_eq!(code.to_string(), "docs.covers");
+        let text = fair_base::Plainly(&text).to_string();
+        assert!(text.contains("sub"), "{text}");
+    });
+}

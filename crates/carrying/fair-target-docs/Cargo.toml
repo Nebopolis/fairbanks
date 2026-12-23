@@ -1,0 +1,35 @@
+[package]
+name = "fair-target-docs"
+description = "The docs target: each declared page written section by section"
+license = "AGPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The form a page and its outline are read into and printed from, the owner's one read of each.
+fair-form = { workspace = true }
+# Node keys, design parts and paths.
+fair-base = { workspace = true }
+# A page's sections, their parts, and the kind's declaration.
+fair-lang = { workspace = true }
+# The follow rule's wording, which the brief and a refusal state.
+fair-ties = { path = "../../code/fair-ties" }
+# The layer contract the target implements.
+fair-layer = { path = "../fair-layer" }
+# Reads a page's headings as CommonMark does, in place of a hand reader of heading and fence lines.
+pulldown-cmark.workspace = true
+
+[dev-dependencies]
+# The tests' files, written and read as text of their own.
+fair-form = { workspace = true, features = ["fixtures"] }
+# A result's files held in memory, as a revision a test gives the layer.
+fair-base = { workspace = true, features = ["fixtures"] }
+# The files a test writes and reads on disk.
+fair-os = { workspace = true }
+# A design folder on disk, read as a project.
+fair-project = { path = "../../repository/fair-project" }
+
+[lints]
+workspace = true

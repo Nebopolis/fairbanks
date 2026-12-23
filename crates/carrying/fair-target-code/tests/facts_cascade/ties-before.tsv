@@ -1,0 +1,59 @@
+facts.LiftCompile	KRATE:src/lib.rs	LiftCompile	carries	host	e5fd8465.d08b3e06
+facts.CodeOrigin	KRATE:src/lib.rs	CodeOrigin	carries	worker	74152338.05187a77	Tracks whether compiled code came from Source, MacroInput, Derive, Bang, Attr, or Desugaring.
+facts.r_source_implies_in_source	KRATE:tests/facts_invariants.rs	code_origin_predicates_satisfy_partition_and_implications	tests	worker	893d1baa.3a6fa3d0	decision [rule:facts.r_source_implies_in_source]: Exhaustively checks CodeOrigin::is_source implies is_in_source.
+facts.ArgFrom	KRATE:src/lib.rs	ArgFrom	carries	host	2c7018b8.b7f39cc6
+facts.CodeOrigin.is_generated	KRATE:src/lib.rs	CodeOrigin::is_generated	carries	worker	cbe6a3ff.d103181c	True for Derive or Attr macro expansions.
+facts.CallPaths	KRATE:src/lib.rs	CallPaths	carries	host	0527a274.d6c64c54
+facts.ParamPath	KRATE:src/lib.rs	ParamPath	carries	host	c5098b96.a49c6d4d
+facts.CallPaths.followed	KRATE:src/lib.rs	CallPaths::followed	carries	host	c747155b.64fe26d8
+facts.r_in_source_implies_written	KRATE:tests/facts_invariants.rs	code_origin_predicates_satisfy_partition_and_implications	tests	worker	b16a555e.3a6fa3d0	decision [rule:facts.r_in_source_implies_written]: Exhaustively checks CodeOrigin::is_in_source implies is_written.
+facts.r_followed_untried_unless_returned_downgrades	KRATE:tests/facts_invariants.rs	call_paths_followed_and_accepts_helper_laws	tests	worker	14e3707b.f12628ef	decision [rule:facts.r_followed_untried_unless_returned_downgrades]: Exhaustively verifies untried UnlessReturned downgrades to at most Sometimes.
+facts.r_written_disjoint_from_generated	KRATE:tests/facts_invariants.rs	code_origin_predicates_satisfy_partition_and_implications	tests	worker	dc61baad.3a6fa3d0	decision [rule:facts.r_written_disjoint_from_generated]: Exhaustively checks CodeOrigin is_written is disjoint from is_generated across all variants.
+facts.ItemRef.at	KRATE:src/lib.rs	ItemRef::at	carries	host	046ad49d.79239678
+facts.ItemRef.at	KRATE:tests/facts_invariants.rs	def_path_and_item_ref_display_and_accessors	tests	worker	046ad49d.77a81fcd	decision [branch:facts.ItemRef.at@0.0 branch:facts.ItemRef.at@0.1]: Verifies ItemRef::at is Some iff is_repository holds and DefPath/ItemRef Display formatting.
+facts.NameUse	KRATE:src/lib.rs	NameUse	carries	worker	2967c1d0.653846e1	Resolved name reference outside use items with optional trait_item and CodeOrigin.
+facts.def_path_display	KRATE:src/lib.rs	<DefPath as fmt::Display>::fmt	carries	host	f4a1cbfb.7d5d7e00
+facts.CallPaths.accepts_helper	KRATE:src/lib.rs	CallPaths::accepts_helper	carries	host	6884b6b2.74197ba1
+facts.ItemRef.path	KRATE:src/lib.rs	ItemRef::path	carries	host	ce23b01c.b9f9199d
+facts.r_accepts_helper_matches_strong_followed	KRATE:tests/facts_invariants.rs	call_paths_followed_and_accepts_helper_laws	tests	worker	3cff447d.f12628ef	decision [rule:facts.r_accepts_helper_matches_strong_followed]: Exhaustively verifies accepts_helper matches followed == want for Always and UnlessReturned.
+facts.format_version	KRATE:src/lib.rs	FORMAT_VERSION	carries	host	870b0364.bb4b4ed8
+facts.CallBlock	KRATE:src/lib.rs	CallBlock	carries	host	ff1924ce.47990d60
+facts.FnBody	KRATE:src/lib.rs	FnBody	carries	worker	ff67b0fd.9c18f697	Function body call facts, compressed CFG blocks, and parameter writes from MIR.
+facts.FieldStep	KRATE:src/lib.rs	FieldStep	carries	host	22951b20.4d2991e7
+facts.CodeOrigin.is_written	KRATE:src/lib.rs	CodeOrigin::is_written	carries	worker	41269fef.db654126	True for non-derive, non-attribute origins.
+facts.item_ref_display	KRATE:src/lib.rs	<ItemRef as fmt::Display>::fmt	carries	host	7271547c.1302b332
+facts.DefPath.of	KRATE:src/lib.rs	<DefPath as FromIterator<Segment>>::from_iter	carries	host	a9caed24.727078c0
+facts.DefPath	KRATE:src/lib.rs	DefPath	carries	host	a9caed24.57b9278d
+facts.lift_index_print	KRATE:src/lib.rs	<LiftIndex as Print>::print	carries	host	7bad488f.219358f5
+facts.ArgPlace.path	KRATE:src/lib.rs	ArgPlace::path	carries	host	a5f250c8.1a8f8660
+facts.Implements	KRATE:src/lib.rs	Implements	carries	worker	d74e4286.46bd31f2	Records an impl item implementing a repository trait item.
+facts.CallPaths.is_passed	KRATE:src/lib.rs	CallPaths::is_passed	carries	host	c7656c2f.2db8812a
+facts.ItemRef.is_repository	KRATE:src/lib.rs	ItemRef::is_repository	carries	worker	6102b4fd.e7b2ed48	Distinguishes checkout repository items from external crate items.
+facts.CodeOrigin.is_source	KRATE:src/lib.rs	CodeOrigin::is_source	carries	worker	5b06c3e1.c5e28caf	True only for CodeOrigin::Source outside any macro.
+facts.CallPaths.is_always	KRATE:src/lib.rs	CallPaths::is_always	carries	host	002f6aca.e650e1ea
+facts.Compile	KRATE:src/lib.rs	Compile	carries	host	43f4829c.42860ac0
+facts.ItemRef	KRATE:src/lib.rs	ItemRef	carries	host	09b2be77.b908731d
+facts.ItemRef.krate	KRATE:src/lib.rs	ItemRef::krate	carries	host	f0cb874b.6b7ccc5d
+facts.r_followed_never_stronger_than_inputs	KRATE:tests/facts_invariants.rs	call_paths_followed_and_accepts_helper_laws	tests	worker	5da315ce.f12628ef	decision [rule:facts.r_followed_never_stronger_than_inputs]: Exhaustively verifies CallPaths::followed is never stronger than outer or inner.
+facts.TypePathUse	KRATE:src/lib.rs	TypePathUse	carries	host	04f364b2.20431588
+facts.arg_place_exact	KRATE:src/lib.rs	ArgPlace::exact	carries	host	4e1bb7b0.374f5e72
+facts.arg_place_exact	KRATE:tests/facts_invariants.rs	arg_place_and_call_fact_receiver_and_inputs	tests	worker	4e1bb7b0.4ee561ff	decision [branch:facts.arg_place_exact@0.0 branch:facts.arg_place_exact@0.1]: Verifies ArgPlace::exact agrees with Exact variant and CallFact receiver/inputs boundaries.
+facts.CallPaths.is_unless_returned	KRATE:src/lib.rs	CallPaths::is_unless_returned	carries	host	ace36889.6fed1042
+facts.LiftIndex	KRATE:src/lib.rs	LiftIndex	carries	host	3d552eee.37fb1d72
+facts.header_magic	KRATE:src/lib.rs	HEADER_MAGIC	carries	host	854ed8b7.3130901a
+facts.CallFact.inputs	KRATE:src/lib.rs	CallFact::inputs	carries	host	4d4719bd.f1a3c10f
+facts.TraitImpl	KRATE:src/lib.rs	TraitImpl	carries	worker	99b10f50.ec848ba6	Records an impl block for a repository trait.
+facts.CallFact.receiver	KRATE:src/lib.rs	CallFact::receiver	carries	host	669c048c.6ec37200
+facts.CallFact	KRATE:src/lib.rs	CallFact	carries	host	c0129854.bcf83b5f
+facts.Segment.of	KRATE:src/lib.rs	<Segment as From<&str>>::from	carries	host	3d0b5457.99669f6f
+facts.Segment.display	KRATE:src/lib.rs	<Segment as fmt::Display>::fmt	carries	host	3d0b5457.c4fa66e3
+facts.Segment	KRATE:src/lib.rs	Segment	carries	host	3d0b5457.c6198760
+facts.def_path_from_str	KRATE:src/lib.rs	<DefPath as From<&str>>::from	carries	host	27dc59a8.11b3c4c1
+facts.lift_index_read	KRATE:src/lib.rs	<LiftIndex as Format>::Fault	carries	host	6c6691a5.3470d7e7
+facts.lift_index_read	KRATE:src/lib.rs	<LiftIndex as Format>::read	carries	host	6c6691a5.bd6b3b5f
+facts.lift_index_read	KRATE:src/lib.rs	tests::lift_index_requires_exact_format_version_header	tests	worker	6c6691a5.d4be6e97	decision [where:facts.lift_index_read]: Verifies LiftIndex rejects missing or mismatched version headers and round-trips valid headers.
+facts.lift_index_read	KRATE:tests/facts_invariants.rs	lift_index_round_trips_full_payload_and_rejects_bad_headers	tests	worker	6c6691a5.0d10e917	corner_case [where:facts.lift_index_read]: Verifies full LiftIndex round-trip and rejection of truncated headers and corrupt payloads.
+facts.CodeOrigin.is_in_source	KRATE:src/lib.rs	CodeOrigin::is_in_source	carries	worker	63d8bc06.9f463b28	True for Source or MacroInput origins.
+facts.ArgPlace	KRATE:src/lib.rs	ArgPlace	carries	host	615eede1.9fa6f2ec
+facts.Pos	KRATE:src/lib.rs	Pos	carries	worker	27fa332b.f3e88241	1-based file, line, and column source position inside a checkout.
+facts.param_path_max_depth	KRATE:src/lib.rs	ParamPath::MAX_DEPTH	carries	host	840afeab.91940ca2

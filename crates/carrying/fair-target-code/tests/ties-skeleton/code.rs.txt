@@ -1,0 +1,124 @@
+// fair-skeleton-stub
+use std::str::FromStr;
+
+use fair_base::{Cell, InDeliverable, NodeKey, RepoPath, SavedWord, ShortHash, Unparsed, Word};
+
+use super::role::{CodeRole, TieRole};
+use crate::CodeDeliverable;
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, SavedWord)]
+pub struct FileAt {
+    pub deliverable: NodeKey,
+    pub path: InDeliverable,
+}
+
+impl FileAt {
+    #[must_use]
+    pub fn of(code: &[CodeDeliverable], path: &RepoPath) -> Option<FileAt> {
+        todo!()
+    }
+}
+
+impl Word for FileAt {
+    fn word(&self) -> impl std::fmt::Display + '_ {
+        todo!()
+    }
+}
+
+impl FromStr for FileAt {
+    type Err = Unparsed;
+
+    fn from_str(text: &str) -> Result<FileAt, Unparsed> {
+        todo!()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CodeAt {
+    pub file: FileAt,
+    pub item: Option<Cell>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum LinkShape {
+    Code { role: CodeRole, at: CodeAt },
+    Page { page: NodeKey, heading: Cell },
+    Verifies { at: CodeAt },
+    NoCode { deliverable: Option<NodeKey> },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, SavedWord)]
+pub struct Link(LinkShape);
+
+impl Link {
+    #[must_use]
+    pub fn role(&self) -> TieRole {
+        todo!()
+    }
+
+    #[must_use]
+    pub fn holds_node(&self) -> bool {
+        todo!()
+    }
+}
+
+impl Word for Link {
+    fn word(&self) -> impl std::fmt::Display + '_ {
+        todo!()
+    }
+}
+
+impl FromStr for Link {
+    type Err = Unparsed;
+
+    fn from_str(text: &str) -> Result<Link, Unparsed> {
+        todo!()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, SavedWord)]
+pub struct Stamp {
+    node: ShortHash,
+    item: ShortHash,
+}
+
+impl Word for Stamp {
+    fn word(&self) -> impl std::fmt::Display + '_ {
+        todo!()
+    }
+}
+
+impl FromStr for Stamp {
+    type Err = Unparsed;
+
+    fn from_str(text: &str) -> Result<Stamp, Unparsed> {
+        todo!()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LinkFaultKind {
+    Target,
+    Shape,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LinkFault(LinkFaultKind);
+
+impl LinkFault {
+    pub(crate) fn new(kind: LinkFaultKind) -> LinkFault {
+        todo!()
+    }
+
+    pub(crate) fn kind(&self) -> LinkFaultKind {
+        todo!()
+    }
+}
+
+impl std::fmt::Display for LinkFault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        todo!()
+    }
+}
+
+fair_base::typed_text!(LinkFault);

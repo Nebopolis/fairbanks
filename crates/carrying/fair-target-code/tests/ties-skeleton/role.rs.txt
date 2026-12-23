@@ -1,0 +1,108 @@
+// fair-skeleton-stub
+use std::str::FromStr;
+
+use fair_base::{Cell, InDeliverable, SavedWord, Unparsed, Word};
+
+pub(crate) const TIED_ROLES: [TieRole; 3] = [
+    TieRole(RoleKind::Code(CodeRole::Carries)),
+    TieRole(RoleKind::Code(CodeRole::Tests)),
+    TieRole(RoleKind::None),
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum CodeRole {
+    Carries,
+    Places,
+    Tests,
+}
+
+impl CodeRole {
+    pub const CARRIES: CodeRole = CodeRole::Carries;
+    pub const PLACES: CodeRole = CodeRole::Places;
+    pub const TESTS: CodeRole = CodeRole::Tests;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum RoleKind {
+    Code(CodeRole),
+    Page,
+    Verifies,
+    None,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, SavedWord)]
+pub struct TieRole(RoleKind);
+
+impl TieRole {
+    pub const NONE: TieRole = TieRole(RoleKind::None);
+    pub const PAGE: TieRole = TieRole(RoleKind::Page);
+    pub const VERIFIES: TieRole = TieRole(RoleKind::Verifies);
+    pub const TIED: [TieRole; 3] = TIED_ROLES;
+
+    #[must_use]
+    pub const fn code(role: CodeRole) -> TieRole {
+        todo!()
+    }
+
+    #[must_use]
+    pub const fn verifies(self) -> bool {
+        todo!()
+    }
+
+    #[must_use]
+    pub const fn tests(self) -> bool {
+        todo!()
+    }
+}
+
+impl Word for TieRole {
+    fn word(&self) -> impl std::fmt::Display + '_ {
+        todo!()
+    }
+}
+
+impl FromStr for TieRole {
+    type Err = Unparsed;
+
+    fn from_str(text: &str) -> Result<TieRole, Unparsed> {
+        todo!()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Recorder {
+    Host,
+    Worker,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TestReason {
+    CornerCase,
+    Decision,
+    ReliedOn,
+}
+
+impl TestReason {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        todo!()
+    }
+
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<TestReason> {
+        todo!()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Place {
+    File(InDeliverable),
+    Heading(Cell),
+}
+
+impl Place {
+    #[must_use]
+    pub fn in_role(role: TieRole, raw: &Cell) -> Option<Place> {
+        todo!()
+    }
+}

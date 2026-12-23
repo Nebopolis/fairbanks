@@ -1,0 +1,17 @@
+# fair
+enum item_state = open | active | blocked | done | dropped
+  subset live = open | active | blocked
+  subset ended = done | dropped
+enum item_event = start | block | unblock | finish | drop | reopen
+enum priority = low | normal | high
+type item_id = int
+record item {
+  id: item_id via unique,
+  title: text,
+  priority: priority,
+  state: item_state,
+  blocker: text?,
+  reopens: int,
+  finished: time?
+}
+record todo_list { items: (list[item] where length(self) ≤ max_items), next_id: item_id }

@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2
+        with:
+          tool: cargo-nextest, cargo-deny
+      - name: Format check
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Unit and integration tests
+        run: cargo nextest run --workspace
+      - name: Doc tests
+        run: cargo test --workspace --doc
+      - name: Cargo deny
+        run: cargo deny check
+      - name: Check repository and example designs
+        run: |
+          cargo build -p fairbanks
+          ./target/debug/fairbanks design fmt --check design
+          ./target/debug/fairbanks check design
+          tmp=$(mktemp -d)
+          cp -r examples/todo "$tmp/todo"
+          ./target/debug/fairbanks design fmt --check "$tmp/todo/design"
+          ./target/debug/fairbanks check -C "$tmp/todo" design
+          ./target/debug/fairbanks design verify "$tmp/todo/design" --traces "$tmp/todo/verify/traces/todo.jsonl"
+          ./target/debug/fairbanks design verify "$tmp/todo/design" --probes
+          rm -rf "$tmp"
+
+  check-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2
+        with:
+          tool: cargo-nextest
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Unit and integration tests
+        run: cargo nextest run --workspace
+      - name: Doc tests
+        run: cargo test --workspace --doc
+      - name: Check repository and example designs
+        run: |
+          cargo build -p fairbanks
+          ./target/debug/fairbanks design fmt --check design
+          ./target/debug/fairbanks check design
+          tmp=$(mktemp -d)
+          cp -r examples/todo "$tmp/todo"
+          ./target/debug/fairbanks design fmt --check "$tmp/todo/design"
+          ./target/debug/fairbanks check -C "$tmp/todo" design
+          ./target/debug/fairbanks design verify "$tmp/todo/design" --traces "$tmp/todo/verify/traces/todo.jsonl"
+          ./target/debug/fairbanks design verify "$tmp/todo/design" --probes
+          rm -rf "$tmp"
+
+  facts-driver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy, rustc-dev
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: crates/facts/fair-facts-driver
+      - name: Check fair-facts-driver
+        working-directory: crates/facts/fair-facts-driver
+        run: |
+          cargo clippy --all-targets -- -D warnings
+          cargo test

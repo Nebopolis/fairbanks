@@ -1,0 +1,658 @@
+# fair
+use std.sets
+use std.strings
+use language.base { Cell, InDeliverable, NodeKey, NonNeg, RepoDir, RepoPath, ShortHash }
+use language.code { ItemFacts, ItemKey, ItemKind }
+
+section ties_laws
+
+rule r_ties_file_header must then (
+  match ties_file.version | none → false | @v → ties_header = "# fair-ties " ++ strings.decimal(v)
+)
+
+rule r_parse_ties_empty_and_bad_header must then (
+  parse_ties("") = Result.ok { value = TiesTable { entries = {}, unread = [] } }
+  ∧ parse_ties(ties_header) = Result.ok { value = TiesTable { entries = {}, unread = [] } }
+  ∧ parse_ties("# fair-ties 3") is err
+)
+
+pub rule r_table_text_format must then (
+  ∀ table ∈ TiesTable
+  · (
+    match table_text(table)
+    | @rendered → (
+      (table.entries = {} ∧ table.unread = [] ⇒ rendered = "")
+      ∧ (
+        table.entries ≠ {} ∨ table.unread ≠ []
+        ⇒ (
+          starts_with(rendered, ties_header ++ "\n")
+          ∧ (
+            match split_lines(rendered)
+            | [@first, ...@rest] → (
+              first = ties_header
+              ∧ (∀ row ∈ table.entries · row_line_text(row) ∈ rest)
+              ∧ (∀ bad ∈ table.unread · bad.text ∈ rest)
+            )
+            | [] → false
+          )
+        )
+      )
+    )
+  )
+)
+
+pub rule r_merge_idempotent_and_ours_ff must then (
+  ∀ base, ours ∈ TiesTable
+  · base.merged(base, base) = TiesMerged.same ∧ ours.merged(base, base) = TiesMerged.same
+)
+
+pub rule r_merge_theirs_ff must then (
+  ∀ base, theirs ∈ TiesTable
+  · (
+    match base.merged(base, theirs)
+    | TiesMerged.met { etc } → false
+    | TiesMerged.same → same_rows(base.entries, theirs.entries)
+    | TiesMerged.rows { @table } → same_rows(table.entries, theirs.entries)
+  )
+)
+
+pub rule r_merge_dual_add_ours must then (
+  ∀ tie ∈ Tie
+  · (
+    ∀ stamp ∈ Stamp
+    · (
+      TiesTable { entries = { Row { tie, stamp = none } }, unread = [] }.merged(
+        TiesTable { entries = {}, unread = [] },
+        TiesTable { entries = { Row { tie, stamp } }, unread = [] }
+      )
+      = TiesMerged.same
+    )
+  )
+)
+
+rule r_merge_stamp_prefers_ours must then (
+  ∀ tie ∈ Tie
+  · (
+    ∀ base_stamp, ours_stamp, theirs_stamp ∈ Stamp
+    · (
+      base_stamp ≠ ours_stamp ∧ base_stamp ≠ theirs_stamp ∧ ours_stamp ≠ theirs_stamp
+      ⇒ (
+        TiesTable { entries = { Row { tie, stamp = ours_stamp } }, unread = [] }.merged(
+          TiesTable { entries = { Row { tie, stamp = base_stamp } }, unread = [] },
+          TiesTable { entries = { Row { tie, stamp = theirs_stamp } }, unread = [] }
+        )
+        = TiesMerged.same
+      )
+    )
+  )
+)
+
+pub rule r_merge_marked_unread must then (
+  ∀ meeting ∈ TiesMeeting
+  · (
+    match parse_ties(meeting.marked(none, none).text)
+    | Result.err { @error } → error.reason is marked
+    | _ → false
+  )
+)
+
+rule r_merge_clean_siblings_and_conflict must then (
+  ∀ node, deliv ∈ NodeKey
+  · (
+    ∀ p_clean, p_conf ∈ InDeliverable
+    · (
+      ∀ reason ∈ Cell
+      · (
+        p_clean ≠ p_conf
+        ⇒ (
+          match (
+            Tie.code(
+              node,
+              CodeRole.carries,
+              CodeAt { file = FileAt { deliverable = deliv, path = p_clean }, item = none },
+              Recorder.host,
+              none
+            ),
+            Tie.code(
+              node,
+              CodeRole.carries,
+              CodeAt { file = FileAt { deliverable = deliv, path = p_conf }, item = none },
+              Recorder.host,
+              none
+            ),
+            Tie.code(
+              node,
+              CodeRole.carries,
+              CodeAt { file = FileAt { deliverable = deliv, path = p_conf }, item = none },
+              Recorder.worker,
+              none
+            ),
+            Tie.code(
+              node,
+              CodeRole.carries,
+              CodeAt { file = FileAt { deliverable = deliv, path = p_conf }, item = none },
+              Recorder.host,
+              reason
+            )
+          )
+          | (@clean, @base_t, @ours_t, @theirs_t) → (
+            match TiesTable {
+              entries = { Row { tie = clean, stamp = none }, Row { tie = ours_t, stamp = none } },
+              unread = []
+            }.merged(
+              TiesTable {
+                entries = { Row { tie = clean, stamp = none }, Row { tie = base_t, stamp = none } },
+                unread = []
+              },
+              TiesTable {
+                entries = {
+                  Row { tie = clean, stamp = none },
+                  Row { tie = theirs_t, stamp = none }
+                },
+                unread = []
+              }
+            )
+            | TiesMerged.met { @meeting } → (
+              Row { tie = clean, stamp = none } ∈ meeting.standing(MergeSide.ours).entries
+              ∧ Row { tie = clean, stamp = none } ∈ meeting.standing(MergeSide.theirs).entries
+            )
+            | _ → false
+          )
+        )
+      )
+    )
+  )
+)
+
+pub rule r_merge_move_conflict_grouped must then (
+  ∀ node, deliv ∈ NodeKey
+  · (
+    ∀ p_old, p_ours, p_theirs ∈ InDeliverable
+    · (
+      sets.distinct([p_old, p_ours, p_theirs])
+      ⇒ (
+        match (
+          Tie.code(
+            node,
+            CodeRole.carries,
+            CodeAt { file = FileAt { deliverable = deliv, path = p_old }, item = none },
+            Recorder.host,
+            none
+          ),
+          Tie.code(
+            node,
+            CodeRole.carries,
+            CodeAt { file = FileAt { deliverable = deliv, path = p_ours }, item = none },
+            Recorder.host,
+            none
+          ),
+          Tie.code(
+            node,
+            CodeRole.carries,
+            CodeAt { file = FileAt { deliverable = deliv, path = p_theirs }, item = none },
+            Recorder.host,
+            none
+          )
+        )
+        | (@old_t, @ours_t, @theirs_t) → (
+          match TiesTable { entries = { Row { tie = ours_t, stamp = none } }, unread = [] }.merged(
+            TiesTable { entries = { Row { tie = old_t, stamp = none } }, unread = [] },
+            TiesTable { entries = { Row { tie = theirs_t, stamp = none } }, unread = [] }
+          )
+          | TiesMerged.met { @meeting } → (
+            meeting.groups = { { key_of(old_t), key_of(ours_t), key_of(theirs_t) } }
+          )
+          | _ → false
+        )
+      )
+    )
+  )
+)
+
+pub rule r_place_pages_empty must then (
+  ∀ node, page ∈ NodeKey
+  · (
+    ∀ heading ∈ Cell
+    · (
+      set_pages_rows({ Row { tie = make_page_tie(node, page, heading), stamp = none } }, page, [])
+      = {}
+    )
+  )
+)
+
+pub rule r_key_order must then (
+  ∀ node ∈ NodeKey
+  · (
+    ∀ tie ∈ Tie
+    · (
+      tie.node() = node ∧ key_target_of(tie.holder) ≠ KeyTarget.none
+      ⇒ key_lt(
+        TieKey { node, role = role_carries, target = KeyTarget.none, item = none },
+        key_of(tie)
+      )
+    )
+  )
+)
+
+pub rule r_verifies_not_code must then (
+  ∀ row ∈ ResolvedRow
+  · (
+    ∀ file ∈ InDeliverable
+    · (
+      (row.tie().role().verifies() ⇒ row.tie().node_code_at(file) = none ∧ row.code_path() = none)
+      ∧ (row.fallen() ≠ none ⇒ ¬ row.lags())
+    )
+  )
+)
+
+pub rule r_test_reasons must then (
+  ∀ reason ∈ TestReason
+  · (
+    TestReason.parse(reason.as_str()) = reason
+    ∧ TestReason.parse("Corner-Case: edge") = TestReason.corner_case
+    ∧ TieRole.code(CodeRole.carries) ∈ tied_roles
+  )
+)
+
+pub rule r_tie_of_shape must then (
+  ∀ deliverable ∈ NodeKey
+  · (
+    ∀ item ∈ Cell
+    · (
+      Tie.of(none, TieRole.code(CodeRole.carries), none, none, Recorder.host, none)
+      = Result.err { error = LinkFault { kind = LinkFaultKind.shape } }
+      ∧ (
+        Tie.of(none, role_none, none, item, Recorder.host, none)
+        = Result.err { error = LinkFault { kind = LinkFaultKind.target } }
+      )
+      ∧ (
+        Tie.of(
+          none,
+          role_none,
+          (deliverable, Place.heading { text = item }),
+          item,
+          Recorder.host,
+          none
+        )
+        = Result.err { error = LinkFault { kind = LinkFaultKind.target } }
+      )
+    )
+  )
+)
+
+pub rule r_tie_of_missing_place must then (
+  ∀ node, deliverable ∈ NodeKey
+  · (
+    ∀ item ∈ Cell
+    · (
+      Tie.of(none, role_none, (deliverable, none), item, Recorder.host, none)
+      = Result.err { error = LinkFault { kind = LinkFaultKind.target } }
+      ∧ (
+        Tie.of(node, role_carries, (deliverable, none), none, Recorder.host, none)
+        = Result.err { error = LinkFault { kind = LinkFaultKind.target } }
+      )
+      ∧ (
+        Tie.of(node, role_verifies, (deliverable, none), none, Recorder.host, none)
+        = Result.err { error = LinkFault { kind = LinkFaultKind.target } }
+      )
+    )
+  )
+)
+
+pub rule r_node_link_and_code_at must then (
+  ∀ node, deliv ∈ NodeKey
+  · (
+    ∀ file, other ∈ InDeliverable
+    · (
+      ∀ role ∈ CodeRole
+      · (
+        ∀ item ∈ Cell?
+        · (
+          match Tie.code(
+            node,
+            role,
+            CodeAt { file = FileAt { deliverable = deliv, path = file }, item },
+            Recorder.worker,
+            none
+          )
+          | @tie → (
+            (
+              match tie.node_link()
+              | (@k, @link) → k = node ∧ link.role() = TieRole.code(role)
+              | none → false
+            )
+            ∧ tie.node_code_at(file) = (node, item)
+            ∧ (file ≠ other ⇒ tie.node_code_at(other) = none)
+          )
+        )
+      )
+    )
+  )
+)
+
+pub rule r_design_notes_excludes_pages must then (
+  ∀ node, deliv, page ∈ NodeKey
+  · (
+    ∀ file ∈ InDeliverable
+    · (
+      ∀ heading ∈ Cell
+      · (
+        match (
+          Tie.code(
+            node,
+            CodeRole.carries,
+            CodeAt { file = FileAt { deliverable = deliv, path = file }, item = none },
+            Recorder.host,
+            none
+          ),
+          make_page_tie(node, page, heading)
+        )
+        | (@code_tie, @page_tie) → (
+          match TiesTable {
+            entries = {
+              Row { tie = code_tie, stamp = none },
+              Row { tie = page_tie, stamp = none }
+            },
+            unread = []
+          }
+          | @table → (
+            (
+              node,
+              Link {
+                inner = LinkShape.code {
+                  role = CodeRole.carries,
+                  at = CodeAt { file = FileAt { deliverable = deliv, path = file }, item = none }
+                }
+              }
+            )
+            ∈ table.design_notes()
+            ∧ (node, Link { inner = LinkShape.page { page, heading } }) ∉ table.design_notes()
+            ∧ (node, heading) ∈ table_pages_of(table.entries, page)
+          )
+        )
+      )
+    )
+  )
+)
+
+pub rule r_moved_pairs_matches_moved must then (
+  ∀ a, b ∈ Tie
+  · a ≠ b ⇒ Moves { moved = [MovedRow { was = a, now = b }], asked = [] }.moved_pairs() = [(a, b)]
+)
+
+rule r_ties_edit_within_and_restamp must then (
+  ∀ edit ∈ TiesEdit · ∀ keep ∈ set[Tie] · edit.within(keep).written() = edit.written() ∩ keep
+)
+
+rule r_ties_edit_within_removed must then (
+  ∀ edit ∈ TiesEdit · ∀ keep ∈ set[Tie] · edit.within(keep).removed() = edit.removed() ∩ keep
+)
+
+rule r_edit_between_restamp must then (
+  ∀ tie ∈ Tie
+  · (
+    ∀ before_stamp, after_stamp ∈ Stamp
+    · (
+      before_stamp ≠ after_stamp
+      ⇒ (
+        Row { tie, stamp = after_stamp }
+        ∈ TiesEdit.between(
+          TiesTable { entries = { Row { tie, stamp = before_stamp } }, unread = [] },
+          TiesTable { entries = { Row { tie, stamp = after_stamp } }, unread = [] }
+        ).stamped_rows
+      )
+    )
+  )
+)
+
+pub rule r_link_display_format must then (
+  ∀ link ∈ Link
+  · (
+    match link.inner
+    | LinkShape.no_code { etc } → link_display_text(link) = "none"
+    | LinkShape.code { @role, @at } → (
+      link_display_text(link)
+      = (
+        role_word(TieRole.code(role))
+        ++ " "
+        ++ at.file.deliverable
+        ++ ":"
+        ++ at.file.path.path.steps
+        ++ (match at.item | none → "" | @cell → " " ++ cell.text)
+      )
+    )
+    | LinkShape.verifies { @at } → (
+      link_display_text(link)
+      = (
+        "verifies "
+        ++ at.file.deliverable
+        ++ ":"
+        ++ at.file.path.path.steps
+        ++ (match at.item | none → "" | @cell → " " ++ cell.text)
+      )
+    )
+    | LinkShape.page { @page, @heading } → (
+      link_display_text(link) = "page " ++ page ++ ":" ++ heading.text
+    )
+  )
+)
+
+rule r_test_statements_brackets must then (
+  ∀ node, deliv ∈ NodeKey
+  · (
+    ∀ file ∈ InDeliverable
+    · (
+      match CodeAt { file = FileAt { deliverable = deliv, path = file }, item = none }
+      | @at → (
+        Tie.code(
+          node,
+          CodeRole.tests,
+          at,
+          Recorder.worker,
+          Cell { text = "relied_on [a b]: why" }
+        ).test_statements()
+        = Result.ok { value = ["a", "b"] }
+        ∧ (
+          Tie.code(
+            node,
+            CodeRole.tests,
+            at,
+            Recorder.worker,
+            Cell { text = "decision:: [a]" }
+          ).test_statements()
+          = Result.ok { value = ["a"] }
+        )
+        ∧ (
+          Tie.code(
+            node,
+            CodeRole.tests,
+            at,
+            Recorder.worker,
+            Cell { text = "relied_on: callers read [this] word" }
+          ).test_statements()
+          = Result.ok { value = [] }
+        )
+        ∧ (
+          Tie.code(
+            node,
+            CodeRole.tests,
+            at,
+            Recorder.worker,
+            Cell { text = "decision: see [note" }
+          ).test_statements()
+          = Result.ok { value = [] }
+        )
+        ∧ (
+          Tie.code(
+            node,
+            CodeRole.tests,
+            at,
+            Recorder.worker,
+            Cell { text = "decision []: bad" }
+          ).test_statements()
+          is err
+        )
+        ∧ (
+          Tie.code(
+            node,
+            CodeRole.tests,
+            at,
+            Recorder.worker,
+            Cell { text = "decision [a: bad" }
+          ).test_statements()
+          is err
+        )
+      )
+    )
+  )
+)
+
+rule r_merge_cross_role_and_identical_move must then (
+  ∀ node, deliv ∈ NodeKey
+  · (
+    ∀ p_old, p_new, p_test ∈ InDeliverable
+    · (
+      sets.distinct([p_old, p_new, p_test])
+      ⇒ (
+        match (
+          Tie.code(
+            node,
+            CodeRole.carries,
+            CodeAt { file = FileAt { deliverable = deliv, path = p_old }, item = none },
+            Recorder.host,
+            none
+          ),
+          Tie.code(
+            node,
+            CodeRole.carries,
+            CodeAt { file = FileAt { deliverable = deliv, path = p_new }, item = none },
+            Recorder.host,
+            none
+          ),
+          Tie.code(
+            node,
+            CodeRole.tests,
+            CodeAt { file = FileAt { deliverable = deliv, path = p_test }, item = none },
+            Recorder.worker,
+            none
+          )
+        )
+        | (@old_c, @new_c, @test_t) → (
+          match TiesTable { entries = { Row { tie = new_c, stamp = none } }, unread = [] }.merged(
+            TiesTable { entries = { Row { tie = old_c, stamp = none } }, unread = [] },
+            TiesTable {
+              entries = { Row { tie = new_c, stamp = none }, Row { tie = test_t, stamp = none } },
+              unread = []
+            }
+          )
+          | TiesMerged.rows { @table } → same_rows(
+            table.entries,
+            { Row { tie = new_c, stamp = none }, Row { tie = test_t, stamp = none } }
+          )
+          | _ → false
+        )
+      )
+    )
+  )
+)
+
+rule r_move_chain_and_cycle must then (
+  ∀ node, deliv ∈ NodeKey
+  · (
+    ∀ p1, p2, p3 ∈ InDeliverable
+    · (
+      sets.distinct([p1, p2, p3])
+      ⇒ (
+        match (
+          Tie.code(
+            node,
+            CodeRole.carries,
+            CodeAt { file = FileAt { deliverable = deliv, path = p1 }, item = none },
+            Recorder.host,
+            none
+          ),
+          Tie.code(
+            node,
+            CodeRole.carries,
+            CodeAt { file = FileAt { deliverable = deliv, path = p2 }, item = none },
+            Recorder.host,
+            none
+          ),
+          Tie.code(
+            node,
+            CodeRole.carries,
+            CodeAt { file = FileAt { deliverable = deliv, path = p3 }, item = none },
+            Recorder.host,
+            none
+          )
+        )
+        | (@t1, @t2, @t3) → (
+          match (
+            MovedRow { was = t1, now = t2 },
+            MovedRow { was = t2, now = t3 },
+            MovedRow { was = t2, now = t1 }
+          )
+          | (@m12, @m23, @m21) → (
+            prune_blocked({ m12, m23 }, { key_of(t1), key_of(t2), key_of(t3) }, [m12, m23]) = {}
+            ∧ prune_blocked({ m12, m21 }, { key_of(t1), key_of(t2) }, [m12, m21]) = { m12, m21 }
+          )
+        )
+      )
+    )
+  )
+)
+
+rule r_heading_follow_uniqueness must then (
+  ∀ h_a, h_b ∈ Cell
+  · (
+    ∀ avail ∈ list[Cell]
+    · (
+      ∀ i1, i2 ∈ NonNeg
+      · (
+        h_a ≠ h_b
+        ∧ i1 ≠ i2
+        ∧ matching_heading_indices(h_a, avail) = [i1, i2]
+        ∧ matching_heading_indices(h_b, avail) = [i2]
+        ⇒ (
+          heading_replacement({ h_a, h_b }, avail, h_a) = none
+          ∧ heading_replacement({ h_a, h_b }, avail, h_b) = none
+        )
+      )
+    )
+  )
+)
+
+rule r_whole_file_follow_deleted must then (
+  ∀ span ∈ CommitSpan
+  · (
+    ∀ kept ∈ set[Tie]
+    · (
+      ∀ tie ∈ Tie
+      · (
+        ∀ held, dest ∈ RepoPath
+        · (
+          ∀ step ∈ FollowStep
+          · (
+            tie.item() = none
+            ∧ held_path_of(span, tie) = held
+            ∧ reached_in_span(span, tie)
+            ∧ target_path_in_span(span, held) = held
+            ∧ ¬ code_place_stands(span.after.files, held, none)
+            ∧ (
+              whole_file_sibling_dests(
+                span,
+                kept,
+                tie,
+                held,
+                { held } ∪ scan_paths(span.changed, span.renames)
+              )
+              = { dest }
+            )
+            ∧ follow_step_matches(span, kept, tie, step)
+            ⇒ step = move_to_repo_path(span.after.deliverables, tie, dest, none)
+          )
+        )
+      )
+    )
+  )
+)

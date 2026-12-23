@@ -1,0 +1,11 @@
+# fair-trace 1
+{"machine":"item_lifecycle","instance":"i1","state":"open","event":"INIT","next":"open"}
+{"machine":"item_lifecycle","instance":"i1","state":"open","event":"start","next":"active"}
+{"machine":"item_lifecycle","instance":"i1","state":"active","event":"finish","next":"done","actions":["stamp_finished"]}
+{"machine":"item_lifecycle","instance":"i1","state":"done","event":"reopen","next":"active","actions":["count_reopen"]}
+{"machine":"item_lifecycle","instance":"i1","state":"active","event":"finish","next":"done","actions":["stamp_finished"]}
+{"machine":"item_lifecycle","instance":"i1","state":"done","event":"reopen","next":"active","actions":["count_reopen"]}
+{"machine":"item_lifecycle","instance":"i1","state":"active","event":"finish","next":"done","actions":["stamp_finished"]}
+{"machine":"item_lifecycle","instance":"i1","state":"done","event":"reopen","next":"active","actions":["count_reopen"]}
+{"machine":"item_lifecycle","instance":"i1","state":"active","event":"finish","next":"done","actions":["stamp_finished"]}
+{"machine":"item_lifecycle","instance":"i1","state":"done","event":"reopen","next":"done"}

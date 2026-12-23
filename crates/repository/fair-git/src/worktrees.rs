@@ -1,0 +1,174 @@
+//! Worktrees made, reset and removed, and a check checkout written from a
+//! tree: a directory that holds the tree's files as a checkout of this
+//! repository, its own git directory beside it.
+
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+
+use fair_os::{Disk, WholeFile as _};
+
+use crate::form::Written;
+use crate::run::GitRun;
+use crate::store::{Repo, failed};
+use crate::walk::Walk;
+use crate::{Git, GitError, GitWriter, PathRule};
+use fair_base::{BranchName, CommitId, RepoPath, TreeId};
+
+/// Makes a directory unless it is there.
+fn create_dir(dir: &Path) -> Result<(), GitError> {
+    Ok(Disk::make_dir(dir)?)
+}
+
+/// Removes the lock beside an index of a check checkout's. Only one write
+/// runs in a check checkout at a time, so a lock is left from a git that was
+/// killed.
+fn remove_lock(index: &Path) -> Result<(), GitError> {
+    let mut lock = index.as_os_str().to_owned();
+    lock.push(".lock");
+    Ok(Disk::remove_file(&PathBuf::from(lock))?)
+}
+
+/// Writes `text` whole to the file at `path`.
+fn write(path: &Path, text: &[u8]) -> Result<(), GitError> {
+    Ok(path.write_whole(&Written(text))?)
+}
+
+/// A line of a git directory's file that names `path`.
+fn line(head: &str, path: &Path) -> Result<Vec<u8>, GitError> {
+    let mut text = head.as_bytes().to_vec();
+    text.extend_from_slice(
+        gix::path::into_bstr(path)
+            .map_err(failed("name a path"))?
+            .as_ref(),
+    );
+    text.push(b'\n');
+    Ok(text)
+}
+
+impl GitWriter {
+    /// Makes `dir` a worktree on `branch` at `commit`, adding or resetting it; ignored files stay but for those `local` names.
+    ///
+    /// # Errors
+    /// When git or a removal fails.
+    pub fn reset_worktree(
+        &self,
+        dir: &Path,
+        branch: &BranchName,
+        commit: &CommitId,
+        local: &[PathRule],
+    ) -> Result<(), GitError> {
+        let commit = commit.to_string();
+        if Disk::exists(&dir.join(".git")) {
+            let tree = self.checkout(dir)?;
+            let repo = tree.local();
+            repo.run(&["clean", "--quiet", "-fd"])?;
+            repo.run(&["checkout", "--quiet", "-f", "-B", branch.as_str(), &commit])?;
+            repo.run(&["reset", "--quiet", "--hard", &commit])?;
+            repo.run(&["clean", "--quiet", "-fd"])?;
+            // Clean leaves the ignored files, and the local exclude file hides local ones.
+            for path in tree.walk(&repo, Walk::Untracked(local))? {
+                Disk::remove_file(&dir.join(path.as_str()))?;
+            }
+            return Ok(());
+        }
+        let args: [&OsStr; 7] = [
+            "worktree".as_ref(),
+            "add".as_ref(),
+            "--quiet".as_ref(),
+            "-B".as_ref(),
+            branch.as_str().as_ref(),
+            dir.as_os_str(),
+            commit.as_ref(),
+        ];
+        self.local().run(&args)?;
+        Ok(())
+    }
+
+    /// Removes a worktree and its branch.
+    ///
+    /// # Errors
+    /// When git fails and the directory is still there.
+    pub fn remove_worktree(&self, dir: &Path, branch: &BranchName) -> Result<(), GitError> {
+        let path = dir.as_os_str();
+        let repo = self.local();
+        let _ = repo.run(&["worktree".as_ref(), "unlock".as_ref(), path]);
+        let removed = repo.run(&[
+            "worktree".as_ref(),
+            "remove".as_ref(),
+            "--force".as_ref(),
+            path,
+        ]);
+        // With the directory gone, this only frees the entry that holds the branch and name, which may be gone too.
+        if Disk::exists(dir) {
+            removed?;
+        }
+        let _ = repo.run(&["branch", "-D", branch.as_str()]);
+        Ok(())
+    }
+}
+
+/// Appends `suffix` to `dir`'s file name without replacing any existing extension.
+fn sidecar_path(dir: &Path, suffix: &str) -> std::path::PathBuf {
+    let mut name = dir.as_os_str().to_os_string();
+    name.push(suffix);
+    std::path::PathBuf::from(name)
+}
+
+impl Git {
+    /// Brings the directory `dir`, whose parent the caller made, to `tree` as a checkout of this repository on `head`, with its own index and git directory beside it, and writes nothing of the repository: files the tree changes or removes are written or removed, files it does not hold are cleaned but for ignored ones, and git run in `dir` shows the tree's changes over `head`. It reads the objects this handle made too.
+    ///
+    /// # Errors
+    /// When git or a file write fails.
+    pub fn write_checkout(
+        &self,
+        dir: &Path,
+        tree: &TreeId,
+        head: &CommitId,
+    ) -> Result<(), GitError> {
+        create_dir(dir)?;
+        let index = sidecar_path(dir, ".index");
+        remove_lock(&index)?;
+        let mut work_tree = OsString::from("--work-tree=");
+        work_tree.push(dir);
+        let tree = tree.to_string();
+        // A reset overwrites a file a check wrote where the tree now has one of its own.
+        let read: [&OsStr; 5] = [
+            &work_tree,
+            "read-tree".as_ref(),
+            "--reset".as_ref(),
+            "-u".as_ref(),
+            tree.as_ref(),
+        ];
+        let repo = self.local();
+        repo.run_as(GitRun::new(&self.root, &read).on_index(&index))?;
+        // A file a killed write or a check left must not become part of the next tree. Ignored files, such as a build's, stay.
+        let clean: [&OsStr; 3] = [&work_tree, "clean".as_ref(), "-fd".as_ref()];
+        repo.run_as(GitRun::new(&self.root, &clean).on_index(&index))?;
+        self.link_checkout(&repo, dir, head)
+    }
+
+    /// Makes the directory `dir` a checkout of this repository on `head`,
+    /// whose index holds `head`'s tree, so the files a tree changes show as
+    /// unstaged edits. Its git directory sits beside it, and git lists no
+    /// worktree for it.
+    fn link_checkout(&self, repo: &Repo<'_>, dir: &Path, head: &CommitId) -> Result<(), GitError> {
+        let git_dir = sidecar_path(dir, ".git");
+        create_dir(&git_dir)?;
+        write(&git_dir.join("commondir"), &line("", &self.common_dir())?)?;
+        write(&git_dir.join("HEAD"), format!("{head}\n").as_bytes())?;
+        write(&dir.join(".git"), &line("gitdir: ", &git_dir)?)?;
+        remove_lock(&git_dir.join("index"))?;
+        // Without -u the files stay, and entries that match keep their stat data.
+        let head = head.to_string();
+        repo.run_as(GitRun::new(dir, &["read-tree", "--reset", head.as_str()]))?;
+        Ok(())
+    }
+
+    /// The ignored untracked files of this checkout that the patterns in the file `patterns` name.
+    ///
+    /// # Errors
+    /// When the checkout or the file does not read.
+    pub fn ignored(&self, patterns: &RepoPath) -> Result<Vec<RepoPath>, GitError> {
+        self.walk(&self.local(), Walk::IgnoredBy(patterns))
+    }
+}

@@ -1,0 +1,551 @@
+//! `design fmt`, the command of a design folder on disk that needs no host.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
+use std::path::Path;
+
+use fair_project::{Folder, ToolSaid};
+
+use super::error::Error;
+use super::wiring::jobs;
+
+/// `design fmt`: writes each file of the design in `dir` in its stored spelling, and the ids table with a row for every node; writes nothing while a file does not parse. With `check` it writes nothing, names each file it would change, and says whether none.
+///
+/// # Errors
+/// When a file under `dir` cannot be read or written.
+pub(crate) fn fmt(
+    dir: &Path,
+    check: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<bool, Error> {
+    let jobs = jobs()?;
+    let opening = jobs.opening()?;
+    let folder = Folder::read(dir, &opening)?;
+    let writes = match folder.fmt()? {
+        Ok(writes) => writes,
+        Err(refused) => {
+            ToolSaid::from(refused).print(false, out, err)?;
+            return Ok(false);
+        }
+    };
+    if check {
+        for (file, _) in writes.files() {
+            writeln!(out, "{}", dir.join(file.to_string()).display())?;
+        }
+        return Ok(writes.is_empty());
+    }
+    if !writes.is_empty() {
+        folder.write(&writes)?;
+    }
+    Ok(true)
+}
+
+/// `design surface`: prints the deterministic read-only derived `surface` view of the design in `dir`,
+/// optionally scoped to one deliverable and augmented with live upstream tied signatures and downstream caller examples.
+///
+/// # Errors
+/// When the design in `dir` cannot be read, a named deliverable is unknown, or stdout fails.
+pub(crate) fn surface(
+    dir: &Path,
+    deliverable: Option<&str>,
+    with_ties: bool,
+    out: &mut dyn Write,
+) -> Result<bool, Error> {
+    let jobs = jobs()?;
+    let opening = jobs.opening()?;
+    let folder = Folder::read(dir, &opening)?;
+    write!(out, "{}", folder.surface_of(deliverable, with_ties)?)?;
+    Ok(true)
+}
+
+/// `design obligations`: prints the statement set of every node in `dir`, one row each, and its
+/// count by kind.
+///
+/// # Errors
+/// When the design in `dir` cannot be read or stdout fails.
+pub(crate) fn obligations(dir: &Path, out: &mut dyn Write) -> Result<bool, Error> {
+    let jobs = jobs()?;
+    let opening = jobs.opening()?;
+    let folder = Folder::read(dir, &opening)?;
+    let at = folder.at()?;
+    let set = at.design().derived_obligations(&BTreeSet::new());
+
+    let mut by_kind: BTreeMap<fair_lang::ObligationKind, usize> = BTreeMap::new();
+    writeln!(out, "{}", fair_lang::DerivedObligation::COLUMNS)?;
+    for statement in &set {
+        writeln!(out, "{statement}")?;
+        *by_kind.entry(statement.kind).or_insert(0) += 1;
+    }
+    let counts: Vec<String> = (by_kind.iter())
+        .map(|(kind, count)| format!("{count} {kind}"))
+        .collect();
+    writeln!(
+        out,
+        "\nsummary: {} statements ({})",
+        set.len(),
+        counts.join(", ")
+    )?;
+    Ok(true)
+}
+
+/// `design obligations --deliverable`: prints each statement of the set of the code deliverable
+/// `deliverable` of the design in `dir` with its class and the declarations it names, or as
+/// `json`; says on `err` that the design has no such deliverable, and which it has.
+///
+/// # Errors
+/// When the design in `dir` cannot be read or stdout fails.
+pub(crate) fn sorted_of(
+    dir: &Path,
+    deliverable: &str,
+    against: Option<&Path>,
+    json: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<bool, Error> {
+    let opening = jobs()?.opening()?;
+    let read = |path: &Path| -> Result<_, Error> {
+        let folder = Folder::read(path, &opening)?;
+        let at = folder.at()?;
+        let ties = at.ties_at().map_err(fair_project::ProjectError::from)?;
+        Ok(fair_target_verify::sort_statements(
+            at.design(),
+            ties,
+            deliverable,
+        ))
+    };
+    let mut sorted = match read(dir)? {
+        Ok(sorted) => sorted,
+        Err(none) => {
+            writeln!(err, "{none}")?;
+            return Ok(false);
+        }
+    };
+    if let Some(path) = against {
+        match read(path)? {
+            Ok(previous) => sorted.compare_with(&previous),
+            Err(none) => {
+                writeln!(err, "{}: {none}", path.display())?;
+                return Ok(false);
+            }
+        }
+    }
+    if json {
+        serde_json::to_writer(&mut *out, &sorted).map_err(std::io::Error::other)?;
+        writeln!(out)?;
+    } else {
+        write!(out, "{sorted}")?;
+    }
+    Ok(true)
+}
+
+/// `design audit`: prints formality, prose rules, external assumptions, `tests` tie classification, and dangling Rust item counts.
+///
+/// # Errors
+/// When the design in `dir` cannot be read or stdout fails.
+pub(crate) fn audit(
+    dir: &Path,
+    show_dangling: bool,
+    crate_filter: Option<&str>,
+    out: &mut dyn Write,
+) -> Result<bool, Error> {
+    let jobs = jobs()?;
+    let opening = jobs.opening()?;
+    let folder = Folder::read(dir, &opening)?;
+    let at = folder.at()?;
+    let design = at.design();
+    let checked = design.check(None, Vec::new());
+    let summary = design.audit(&checked);
+    let ties = at.test_tie_counts();
+    let ties_at = at.ties_at().map_err(fair_project::ProjectError::from)?;
+    let crate_dangling =
+        fair_target_code::audit_dangling(design, at.files(), at.reading(), ties_at)
+            .map_err(fair_project::ProjectError::from)?;
+
+    writeln!(
+        out,
+        "rules: {} total ({} proved, {} assumptions, {} failed)",
+        summary.total_rules,
+        summary.proved_rules,
+        summary.assumptions.len(),
+        summary.failed_rules.len()
+    )?;
+    writeln!(
+        out,
+        "machines: {} total ({} transitions)",
+        summary.total_machines, summary.total_transitions
+    )?;
+    writeln!(
+        out,
+        "test ties: {} total ({} corner_case, {} decision, {} relied_on, {} unreasoned)",
+        ties.total, ties.corner_case, ties.decision, ties.relied_on, ties.unreasoned
+    )?;
+    let total_checked: usize = crate_dangling.iter().map(|c| c.checked_items).sum();
+    let total_dangling: usize = crate_dangling.iter().map(|c| c.dangling.len()).sum();
+    let crates_with_dangling = crate_dangling
+        .iter()
+        .filter(|c| !c.dangling.is_empty())
+        .count();
+    let adopted_crates = crate_dangling.iter().filter(|c| c.adopted).count();
+    let adopted_dangling: usize = crate_dangling
+        .iter()
+        .filter(|c| c.adopted)
+        .map(|c| c.dangling.len())
+        .sum();
+    writeln!(
+        out,
+        "dangling items: {total_dangling} of {total_checked} across {crates_with_dangling}/{} crates ({adopted_crates} adopted, {adopted_dangling} dangling in adopted)",
+        crate_dangling.len()
+    )?;
+    if show_dangling || crate_filter.is_some() {
+        writeln!(out, "\ncrate dangling items:")?;
+        for krate in &crate_dangling {
+            let folder_text = krate.folder.to_string();
+            if let Some(filter) = crate_filter
+                && !folder_text.contains(filter)
+            {
+                continue;
+            }
+            let tag = if krate.adopted { " [adopted]" } else { "" };
+            writeln!(
+                out,
+                "  {folder_text}{tag}: {}/{} dangling",
+                krate.dangling.len(),
+                krate.checked_items
+            )?;
+            if crate_filter.is_some() || krate.adopted {
+                for item in &krate.dangling {
+                    writeln!(out, "    - {}: {}", item.path, item.symbol)?;
+                }
+            }
+        }
+    }
+    if !summary.assumptions.is_empty() {
+        writeln!(out, "\nassumptions:")?;
+        for r in &summary.assumptions {
+            writeln!(out, "  - {r}")?;
+        }
+    }
+    Ok(summary.failed_rules.is_empty() && adopted_dangling == 0)
+}
+
+fn report_outcome(
+    backend: &str,
+    machine: &fair_target_verify::LoweredMachine,
+    outcome: &fair_target_verify::CheckOutcome,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<bool, std::io::Error> {
+    use fair_target_verify::CheckOutcome;
+
+    let name = &machine.source_name;
+    match outcome {
+        CheckOutcome::Passed {
+            distinct_states,
+            transitions_explored,
+            diameter,
+            unreachable_states,
+            trap_cycles,
+            ..
+        } => {
+            write!(
+                out,
+                "[{backend}] {name}: passed ({distinct_states} states, {transitions_explored} transitions, diameter {diameter})"
+            )?;
+            if !unreachable_states.is_empty() {
+                write!(out, " [unreachable: {}]", unreachable_states.join(", "))?;
+            }
+            if !trap_cycles.is_empty() {
+                let cycles: Vec<String> = trap_cycles
+                    .iter()
+                    .map(|c| format!("{{{}}}", c.join(", ")))
+                    .collect();
+                write!(out, " [trap-cycles: {}]", cycles.join(", "))?;
+            }
+            writeln!(out)?;
+            for gap in fair_target_verify::outcome_verdicts(machine, outcome) {
+                writeln!(err, "[{backend}] gap: {gap}")?;
+            }
+            Ok(true)
+        }
+        CheckOutcome::Deadlock { .. } | CheckOutcome::Violation { .. } => {
+            for verdict in fair_target_verify::outcome_verdicts(machine, outcome) {
+                writeln!(err, "[{backend}] {name}: {verdict}")?;
+            }
+            Ok(false)
+        }
+        CheckOutcome::Unavailable { .. } => {
+            for gap in fair_target_verify::outcome_verdicts(machine, outcome) {
+                writeln!(err, "[{backend}] gap: {gap}")?;
+            }
+            Ok(true)
+        }
+    }
+}
+
+fn report_product_clusters(
+    lowered: &[fair_target_verify::LoweredMachine],
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<bool, std::io::Error> {
+    use fair_target_verify::{ProductOutcome, check_interacting_products};
+
+    let clusters = check_interacting_products(lowered, 50_000);
+    if clusters.is_empty() {
+        writeln!(
+            out,
+            "[product-bfs] all {} machines have disjoint event alphabets (no multi-machine sync clusters)",
+            lowered.len()
+        )?;
+        return Ok(true);
+    }
+    let mut ok = true;
+    for (names, outcome) in &clusters {
+        let label = names.join(" × ");
+        match outcome {
+            ProductOutcome::Passed {
+                distinct_states,
+                transitions_explored,
+                diameter,
+                truncated,
+                ..
+            } => {
+                let cap = if *truncated { " (state-capped)" } else { "" };
+                writeln!(
+                    out,
+                    "[product-bfs] ({label}): passed ({distinct_states} joint states, {transitions_explored} transitions, diameter {diameter}){cap}"
+                )?;
+            }
+            ProductOutcome::Deadlock { states, trace } => {
+                ok = false;
+                let joined: Vec<String> = states.iter().map(|(m, s)| format!("{m}={s}")).collect();
+                writeln!(
+                    err,
+                    "[product-bfs] ({label}): DEADLOCK at [{}] after {} steps",
+                    joined.join(", "),
+                    trace.len().saturating_sub(1)
+                )?;
+            }
+        }
+    }
+    Ok(ok)
+}
+
+fn report_trace_file(
+    lowered: &[fair_target_verify::LoweredMachine],
+    trace_path: &Path,
+    require_coverage: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<bool, Error> {
+    let report = fair_target_verify::verify_jsonl_trace_file_report(lowered, trace_path)
+        .map_err(std::io::Error::other)?;
+    let source = trace_path.display().to_string();
+    for verdict in fair_target_verify::trace_verdicts(&source, &report) {
+        writeln!(err, "[trace] {verdict}")?;
+    }
+    for machine in lowered {
+        for transition in
+            fair_target_verify::uncovered_reachable(machine, std::slice::from_ref(&report))
+        {
+            let verdict = fair_target_verify::uncovered_verdict(machine, transition);
+            writeln!(err, "[trace] {verdict}")?;
+        }
+    }
+    if !report.mismatches.is_empty() {
+        return Ok(false);
+    }
+    let total_s: usize = report.coverage.iter().map(|c| c.total_states).sum();
+    let cov_s: usize = report.coverage.iter().map(|c| c.states_covered).sum();
+    let total_t: usize = report.coverage.iter().map(|c| c.total_transitions).sum();
+    let cov_t: usize = report.coverage.iter().map(|c| c.transitions_covered).sum();
+    writeln!(
+        out,
+        "[trace] {}: conformant ({} events, states {cov_s}/{total_s}, transitions {cov_t}/{total_t})",
+        trace_path.display(),
+        report.events_checked
+    )?;
+    let mut ok = true;
+    for cov in &report.coverage {
+        writeln!(
+            out,
+            "  {}: states {}/{}, transitions {}/{}",
+            cov.machine,
+            cov.states_covered,
+            cov.total_states,
+            cov.transitions_covered,
+            cov.total_transitions
+        )?;
+        if require_coverage && cov.observed() && !cov.is_complete() {
+            ok = false;
+            for missing in &cov.uncovered_states {
+                writeln!(err, "[trace] {}: uncovered state `{missing}`", cov.machine)?;
+            }
+        }
+    }
+    if require_coverage && report.events_checked == 0 {
+        ok = false;
+        writeln!(
+            err,
+            "[trace] {}: 0 events checked with --require-coverage",
+            trace_path.display()
+        )?;
+    }
+    Ok(ok)
+}
+
+/// Probe-execution options for `design verify`.
+pub(crate) struct ProbeOptions<'a> {
+    pub(crate) dir: Option<&'a Path>,
+    pub(crate) write: bool,
+}
+
+/// Options for `design verify`.
+pub(crate) struct VerifyOptions<'a> {
+    pub(crate) emit: Option<&'a Path>,
+    pub(crate) traces: Option<&'a Path>,
+    pub(crate) witnesses: Option<&'a Path>,
+    pub(crate) require_coverage: bool,
+    pub(crate) product: bool,
+    pub(crate) use_tlc: bool,
+    pub(crate) probes: Option<ProbeOptions<'a>>,
+}
+
+/// `design verify`: lowers machines to TLA+/.cfg, runs explicit-state checking, verifies JSONL traces, and optionally runs world probes.
+///
+/// # Errors
+/// When the design, trace file, or probes cannot be read, executed, or carried back.
+pub(crate) fn verify(
+    dir: &Path,
+    opts: &VerifyOptions<'_>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<bool, Error> {
+    use fair_target_verify::{
+        BuiltinChecker, ModelChecker as _, TlcChecker, check_design, covering_traces, emit_lowered,
+        emit_suite, write_jsonl_trace_file,
+    };
+
+    let jobs = jobs()?;
+    let opening = jobs.opening()?;
+    let folder = Folder::read(dir, &opening)?;
+    let at = folder.at()?;
+    let results = check_design(at.design(), &BuiltinChecker);
+
+    let mut ok = true;
+    let lowered: Vec<_> = results.iter().map(|(m, _)| m.clone()).collect();
+
+    if let Some(emit_dir) = opts.emit {
+        let written = emit_lowered(emit_dir, &lowered)
+            .map_err(|why| std::io::Error::other(why.to_string()))?;
+        let counts = emit_suite(emit_dir, at.design(), Some(at.ties()))
+            .map_err(|why| std::io::Error::other(why.to_string()))?;
+        writeln!(
+            out,
+            "emitted {} files ({} obligations, {} vectors, {} negatives, {} boundaries) into {}",
+            written.len() + 4,
+            counts.obligations,
+            counts.vectors,
+            counts.negatives,
+            counts.boundaries,
+            emit_dir.display()
+        )?;
+    }
+
+    if let Some(witness_path) = opts.witnesses {
+        let events: Vec<_> = lowered.iter().flat_map(covering_traces).flatten().collect();
+        write_jsonl_trace_file(witness_path, &events).map_err(std::io::Error::other)?;
+        writeln!(
+            out,
+            "wrote {} covering witness events into {}",
+            events.len(),
+            witness_path.display()
+        )?;
+    }
+
+    let tlc = TlcChecker::default();
+    for (machine, outcome) in &results {
+        ok &= report_outcome("builtin-bfs", machine, outcome, out, err)?;
+        if opts.use_tlc {
+            let tlc_out = tlc.check(machine);
+            ok &= report_outcome("tlc", machine, &tlc_out, out, err)?;
+        }
+    }
+
+    if opts.product {
+        ok &= report_product_clusters(&lowered, out, err)?;
+    }
+
+    if let Some(trace_path) = opts.traces {
+        ok &= report_trace_file(&lowered, trace_path, opts.require_coverage, out, err)?;
+    }
+
+    writeln!(out, "checked {} machines", results.len())?;
+
+    if let Some(probes) = &opts.probes {
+        ok &= run_design_probes(
+            dir,
+            at.design(),
+            probes.dir,
+            probes.write,
+            opts.require_coverage,
+            out,
+            err,
+        )?;
+    }
+
+    Ok(ok)
+}
+
+fn run_design_probes(
+    dir: &Path,
+    design: &fair_lang::Design,
+    probes_dir: Option<&Path>,
+    write: bool,
+    require_coverage: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<bool, Error> {
+    use fair_target_verify::{Verify, carry_back_observations};
+
+    let abs_dir = fair_os::Disk::real(dir);
+    let repo_root = abs_dir.parent().unwrap_or(&abs_dir);
+    let (ok, observations) =
+        Verify::run_probes(design, repo_root, probes_dir, require_coverage, out, err)?;
+
+    if write {
+        let (p_rows, s_rows) = carry_back_observations(dir, &observations)
+            .map_err(|why| std::io::Error::other(why.to_string()))?;
+        writeln!(
+            out,
+            "carried back {p_rows} probe rows and {s_rows} size rows into {}/meta/",
+            dir.display()
+        )?;
+    }
+    Ok(ok)
+}
+
+/// `design view`: compares a command's rendered output, read from `output`, with the layout of the view `view`, and prints each line that departs from it; passes where none does.
+///
+/// # Errors
+/// When the design or the output cannot be read, or `view` names no view laid out at a command.
+pub(crate) fn view(
+    dir: &Path,
+    view: &fair_lang::NodeName,
+    output: &crate::cli::OutputFrom,
+    out: &mut dyn Write,
+) -> Result<bool, Error> {
+    let jobs = jobs()?;
+    let opening = jobs.opening()?;
+    let folder = Folder::read(dir, &opening)?;
+    let at = folder.at()?;
+    let rendered = output.read()?;
+    let misfits = at
+        .design()
+        .view_output(view, &rendered)
+        .map_err(fair_project::ProjectError::from)?;
+    for misfit in &misfits {
+        writeln!(out, "{misfit}")?;
+    }
+    Ok(misfits.is_empty())
+}
