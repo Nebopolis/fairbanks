@@ -146,6 +146,9 @@ pub(crate) enum ProjectCode {
     /// A file of the project that a layer reads does not read, so the layer states nothing of its deliverable.
     #[codes(code = "unread", severity = Error)]
     Unread,
+    /// What the design rests on in a project it imports does not stand in that project's own check.
+    #[codes(code = "import", severity = Error)]
+    Import,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, fair_base::Is)]
@@ -290,13 +293,23 @@ pub(crate) enum SettingFault {
         /// What the imported `project.fair` declared (or `"missing"`).
         found: String,
     },
-    /// The imported project has no `world/` contract `.fair` files.
+    /// An imported project imports, through others or itself, the project that imports it.
     #[non_exhaustive]
-    ImportNoWorld {
+    ImportCycle {
+        /// The import that closes the cycle.
+        alias: fair_base::Name,
+    },
+    /// Two imported projects share one name, or one project has two names.
+    #[non_exhaustive]
+    ImportClash {
         /// The import alias.
         alias: fair_base::Name,
-        /// The resolved directory checked for `world/`.
+        /// The folder it names.
         path: PathBuf,
+        /// The name an import read before it gives.
+        held: fair_base::Name,
+        /// The folder that import names.
+        held_path: PathBuf,
     },
     /// The `orchestrator` command begins with an empty program name.
     EmptyOrchestrator,
@@ -518,16 +531,16 @@ pub struct Laid {
     pub design: DesignCommit,
 }
 
-/// A pinned cross-project world-contract import declared under `[imports.<name>]` in `design/meta/settings.toml`.
+/// An import of another project's design, declared under `[imports.<name>]` in `design/meta/settings.toml`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WorldImport {
+pub struct ProjectImport {
     /// Path to the imported project's `design/` folder (relative to this design folder, or absolute).
     pub path: PathBuf,
     /// Exact language version the imported project's `project.fair` must declare.
     pub version: fair_lang::LanguageVersion,
 }
 
-/// The tool's own settings, read typed from `design/meta/settings.toml`, which every clone shares and the design carries in both layouts: where the design lives, the scratch branch, each layer's model, the reader's model, and any pinned cross-project world imports. The file's keys are `mode`, `scratch_branch`, `model_reader`, `models`, and `imports`.
+/// The tool's own settings, read typed from `design/meta/settings.toml`, which every clone shares and the design carries in both layouts: where the design lives, the scratch branch, each layer's model, the reader's model, and the projects it imports. The file's keys are `mode`, `scratch_branch`, `model_reader`, `models`, and `imports`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     /// Where the design lives.
@@ -538,8 +551,8 @@ pub struct Settings {
     pub models: BTreeMap<LayerName, ModelName>,
     /// The model the reader of an edit runs on, where the settings name one; the reader is the engine's own role, no layer of a kind.
     pub reader_model: Option<ModelName>,
-    /// Pinned cross-project world contracts imported under `extra.<alias>`.
-    pub imports: BTreeMap<fair_base::Name, WorldImport>,
+    /// The projects imported, each under `extra.<alias>`.
+    pub imports: BTreeMap<fair_base::Name, ProjectImport>,
 }
 
 /// What this machine sets for a project, from the runtime folder's `local.toml`.
@@ -974,6 +987,8 @@ pub struct Folder {
 /// A design with its settings, its deliverables whose places are code files or headings, its ties table and code, all of one revision: the join views, layers and the design check read. Only a [`Snapshot`] or a [`Folder`] makes one.
 pub struct ProjectAt<'a> {
     design: &'a fair_lang::Design,
+    /// The language the design is read over, with the projects it imports.
+    language: &'a read::Language,
     settings: &'a Settings,
     code: &'a [CodeDeliverable],
     /// The page of each deliverable whose places are headings.

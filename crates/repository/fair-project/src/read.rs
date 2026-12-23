@@ -14,18 +14,19 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use fair_base::{
     BlobId, DesignFile, Fails as _, FileChanges, FileOf, FileWrites, Files, FilesAs as _,
-    FilesWrite, FolderPath, NodeKey, OwnWords as _, RepoDir, RepoPath, Sink, TextFile, TreeId,
-    Unreadable, Unwritten,
+    FilesWrite, FolderPath, NodeKey, OwnWords as _, RepoDir, RepoPath, Sink, StatedFinding,
+    TextFile, TreeId, Unreadable, Unwritten,
 };
 use fair_code::{Blobs, CodeFiles, ReadFiles};
 use fair_git::Git;
 use fair_lang::{
-    CodeFolder, Design, DesignFiles, DesignText, HeadedFile, HeadedPath, HeadedTarget, PlainFolder,
-    Std,
+    CodeFolder, Design, DesignFiles, DesignText, FindingCites, HeadedFile, HeadedPath,
+    HeadedTarget, PlainFolder, Std,
 };
 use fair_ties::{CodeDeliverable, TiesAt, TiesTable, Unresolved};
 
 use crate::edits::Stored;
+use crate::imports::Imports;
 use crate::settings::SettingsFile;
 use crate::{
     Diff, FileMode, GitCaller, GitError, ProjectAt, ProjectError, Settings, Snapshot, TreeFile,
@@ -37,6 +38,8 @@ use fair_form::Print;
 #[derive(Debug)]
 pub(crate) struct Language {
     std: Std,
+    /// The projects mounted in `std`.
+    imports: Arc<Imports>,
     read: AtomicU64,
 }
 
@@ -44,8 +47,40 @@ impl Language {
     pub(crate) fn new(std: Std) -> Language {
         Language {
             std,
+            imports: Arc::default(),
             read: AtomicU64::new(0),
         }
+    }
+
+    /// `std` with each project `settings` imports for the design at `design_dir`.
+    pub(crate) fn importing(
+        std: &Std,
+        design_dir: &std::path::Path,
+        settings: &Settings,
+    ) -> Result<Language, ProjectError> {
+        let imports = Imports::read(design_dir, &settings.imports, std)?;
+        Ok(Language {
+            std: std.with_imports(imports.files())?,
+            imports: Arc::new(imports),
+            read: AtomicU64::new(0),
+        })
+    }
+
+    /// This language, with no design read over it yet.
+    pub(crate) fn unread(&self) -> Language {
+        Language {
+            std: self.std.clone(),
+            imports: Arc::clone(&self.imports),
+            read: AtomicU64::new(0),
+        }
+    }
+
+    /// What `design`, read over this language, rests on in the projects it imports that does not stand there.
+    pub(crate) fn import_findings(
+        &self,
+        design: &Design,
+    ) -> Result<Vec<StatedFinding<FindingCites>>, ProjectError> {
+        self.imports.findings(design, &self.std)
     }
 
     /// The language's std.
@@ -90,10 +125,10 @@ impl Reader {
         caller: &GitCaller,
     ) -> Result<Reader, ProjectError> {
         let git = Git::open(dir, caller.clone()).git()?;
-        let std = with_world_imports(&git, std)?;
+        let language = Arc::new(language_of(&git, std)?);
         Ok(Reader {
             git,
-            language: Arc::new(Language::new(std)),
+            language,
             revisions: Revisions::default(),
         })
     }
@@ -154,8 +189,8 @@ impl Reader {
     }
 }
 
-/// Reads `design/meta/settings.toml` from disk or from HEAD / tooled design branches without writing git objects, and mounts any pinned `[imports.<name>]` world contracts into `std`.
-fn with_world_imports(git: &Git, std: Std) -> Result<Std, ProjectError> {
+/// Reads `design/meta/settings.toml` from disk or from HEAD / tooled design branches without writing git objects, and gives `std` with the projects it imports.
+fn language_of(git: &Git, std: Std) -> Result<Language, ProjectError> {
     let settings_path = RepoPath::from(&DesignFile::Settings);
     let mut read = fair_os::Disk::read::<SettingsFile>(&git.root().join(settings_path.as_str()))
         .ok()
@@ -180,19 +215,11 @@ fn with_world_imports(git: &Git, std: Std) -> Result<Std, ProjectError> {
             }
         }
     }
-    if matches!(read, FileOf::Absent) {
-        return Ok(std);
-    }
     // Malformed settings are refused where callers read `settings()`, not during layout open.
-    let Ok(settings) = Settings::read(read, std.kinds()) else {
-        return Ok(std);
-    };
-    if settings.imports.is_empty() {
-        return Ok(std);
+    match Settings::read(read, std.kinds()) {
+        Ok(settings) => Language::importing(&std, &git.root().join("design"), &settings),
+        Err(_) => Ok(Language::new(std)),
     }
-    let design_dir = git.root().join("design");
-    let extras = crate::imports::load_world_imports(&design_dir, &settings.imports)?;
-    Ok(std.with_extra(&extras)?)
 }
 
 /// How many of the designs, ties tables and settings read last a repository keeps read while no snapshot holds them: a change reads its design before and its input's, and a land and a read of an edit add the tip's and the edit's.
@@ -575,9 +602,11 @@ impl<'r> Snapshot<'r> {
     /// The join of the design, its settings, its code deliverables, the ties table and the tree's one reading of its code.
     pub(crate) fn project_at(&self) -> Result<ProjectAt<'_>, ProjectError> {
         let design = self.design_read()?;
-        Ok(self
-            .facts
-            .at(design, self.settings_read()?, self.ties_read()?))
+        Ok(self.facts.at(
+            (&self.reader.language, design),
+            self.settings_read()?,
+            self.ties_read()?,
+        ))
     }
 }
 
@@ -733,15 +762,16 @@ impl Facts {
         read_shared(cell, fetch, |settings| settings)
     }
 
-    /// The join of `design`, `settings`, `ties` and the files' one reading of their code.
+    /// The join of `design`, read over `language`, `settings`, `ties` and the files' one reading of their code.
     pub(crate) fn at<'a>(
         &'a self,
-        design: &'a DesignRead,
+        (language, design): (&'a Language, &'a DesignRead),
         settings: &'a Settings,
         ties: &'a TiesTable,
     ) -> ProjectAt<'a> {
         ProjectAt {
             design: &design.design,
+            language,
             settings,
             code: &design.code,
             pages: &design.pages,

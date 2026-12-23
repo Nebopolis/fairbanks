@@ -39,20 +39,18 @@ impl Opening {
 }
 
 impl ProjectAt<'_> {
-    /// The project's own findings of this revision for the design check: the ties table's findings over the code.
+    /// The project's own findings of this revision for the design check: the ties table's findings over the code, and what the design rests on in an import that does not stand there.
     ///
     /// # Errors
-    /// A file a row of the ties table names does not read.
+    /// A file a row of the ties table names does not read, or an imported project does not read over its own imports.
     pub fn findings(&self) -> Result<Vec<StatedFinding<FindingCites>>, ProjectError> {
         if self.design.has_version_mismatch() {
             return Ok(Vec::new());
         }
-        Ok(self
-            .ties_at()?
-            .findings()
-            .into_iter()
-            .map(StatedFinding::widen)
-            .collect())
+        let ties = self.ties_at()?.findings();
+        let mut found: Vec<_> = ties.into_iter().map(StatedFinding::widen).collect();
+        found.extend(self.language.import_findings(self.design)?);
+        Ok(found)
     }
 
     /// A `project.unread` error on the line that declares `deliverable`: what the layer `reader` reads of it does not read, as `why` says.
