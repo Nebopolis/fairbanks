@@ -154,6 +154,9 @@ impl fmt::Display for Overlay {
         for file in &reach.files {
             write!(f, "\nfile {file}")?;
         }
+        if reach.files.is_empty() && !reach.design.changes.is_empty() {
+            f.write_str("\nno code: meta/ties.tsv ties no node this reaches to a file")?;
+        }
         Ok(())
     }
 }
