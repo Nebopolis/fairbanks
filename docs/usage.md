@@ -6,7 +6,7 @@ This guide covers CLI commands, subagent execution, external orchestrator integr
 
 | Command | Purpose |
 |---|---|
-| `fairbanks check [-C DIR] design [SCOPE]` | Run the full design check (syntax, types, flows, costs, proofs, ties, and adopted-crate rules). Supports `--json`, `--cut`, `--work-limit`, and `--timeline-limit`. Exits 0 on pass, 1 on error or warning, 2 on load error. |
+| `fairbanks check [-C DIR] design [SCOPE]` | Run the full design check (syntax, types, flows, costs, proofs, ties, and adopted-crate rules). Supports `--json`, `--cut`, `--work-limit`, and `--timeline-limit`. Exits 0 on pass, 1 on error or warning, and 2 with no verdict, as when `DIR` has no design or `SCOPE` names nothing. |
 | `fairbanks check [-C DIR] <NAME> [WORDS...]` | Run a declared `deliver.check` command through a running host's check queue (or locally when no host is running). |
 | `fairbanks design fmt [--check] DIR` | Format `.fair` files into canonical spelling and mint `design/meta/ids.tsv` keys. |
 | `fairbanks design verify DIR [FLAGS]` | Run explicit-state BFS/TLC model checking (`--emit`, `--witnesses`, `--traces`, `--product`, `--tlc`) and TOML probes (`--probes`, `--probes-dir`, `--write-probes`, `--require-coverage`). |
@@ -17,6 +17,10 @@ This guide covers CLI commands, subagent execution, external orchestrator integr
 | `fairbanks serve [-C DIR] [--socket PATH] [--paused]` | Serve an external work-slot host on a Unix socket (protocol v11) and print the bound socket path to stdout. |
 | `fairbanks mcp` | Run the MCP server on stdio (invoked by `plugin/bin/fairbanks`). |
 | `fairbanks version` | Print the installed version and, for a release build, the commit it was built from. |
+
+A command that reads a design fails when the folder holds none. The error names the folder, and the `design/` below it when you give a project's folder. Only `lift` starts a design in an empty folder. A scope, node, code file, filter, trace file or probe folder that matches nothing also fails.
+
+In a project below the repository's top, `check design` and the MCP `check` tool's `design` check read that project's own `design/`.
 
 ## Claude Code plugin and skills
 

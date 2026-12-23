@@ -9,10 +9,10 @@ use fair_project::{Folder, ToolSaid};
 use super::error::Error;
 use super::wiring::jobs;
 
-/// `design fmt`: writes each file of the design in `dir` in its stored spelling, and the ids table with a row for every node; writes nothing while a file does not parse. With `check` it writes nothing, names each file it would change, and says whether none.
+/// `design fmt`: writes each file of the design in `dir` in its stored spelling, and the ids table with a row for every node; writes nothing while a file does not parse. With `check` it writes nothing, names each file it would change, and says whether none. A pass says how many files it read.
 ///
 /// # Errors
-/// When a file under `dir` cannot be read or written.
+/// When `dir` holds no design, or a file under it cannot be read or written.
 pub(crate) fn fmt(
     dir: &Path,
     check: bool,
@@ -33,12 +33,34 @@ pub(crate) fn fmt(
         for (file, _) in writes.files() {
             writeln!(out, "{}", dir.join(file.to_string()).display())?;
         }
-        return Ok(writes.is_empty());
-    }
-    if !writes.is_empty() {
+        if !writes.is_empty() {
+            return Ok(false);
+        }
+    } else if !writes.is_empty() {
         folder.write(&writes)?;
     }
+    writeln!(
+        out,
+        "read {}, {} {}",
+        files_read(folder.at()?.design()),
+        writes.files().count(),
+        if check {
+            "files to change"
+        } else {
+            "files written"
+        }
+    )?;
     Ok(true)
+}
+
+/// The refusal of a call that had nothing to work on, which `why` says.
+fn nothing(why: String) -> Error {
+    Error::from(std::io::Error::other(why))
+}
+
+/// How many `.fair` files `design` was read from, in words.
+fn files_read(design: &fair_lang::Design) -> String {
+    format!("{} .fair files", design.files().paths().count())
 }
 
 /// `design surface`: prints the deterministic read-only derived `surface` view of the design in `dir`,
@@ -142,7 +164,7 @@ pub(crate) fn sorted_of(
 /// `design audit`: prints formality, prose rules, external assumptions, `tests` tie classification, and dangling Rust item counts.
 ///
 /// # Errors
-/// When the design in `dir` cannot be read or stdout fails.
+/// When the design in `dir` cannot be read, `crate_filter` matches no crate, or stdout fails.
 pub(crate) fn audit(
     dir: &Path,
     show_dangling: bool,
@@ -161,6 +183,13 @@ pub(crate) fn audit(
     let crate_dangling =
         fair_target_code::audit_dangling(design, at.files(), at.reading(), ties_at)
             .map_err(fair_project::ProjectError::from)?;
+    if let Some(filter) = crate_filter
+        && !(crate_dangling.iter()).any(|krate| krate.folder.to_string().contains(filter))
+    {
+        return Err(nothing(format!(
+            "`{filter}` matches the folder of no crate of the design"
+        )));
+    }
 
     writeln!(
         out,
@@ -340,6 +369,12 @@ fn report_trace_file(
 ) -> Result<bool, Error> {
     let report = fair_target_verify::verify_jsonl_trace_file_report(lowered, trace_path)
         .map_err(std::io::Error::other)?;
+    if report.events_checked == 0 && report.mismatches.is_empty() {
+        return Err(nothing(format!(
+            "no trace event in {}",
+            trace_path.display()
+        )));
+    }
     let source = trace_path.display().to_string();
     for verdict in fair_target_verify::trace_verdicts(&source, &report) {
         writeln!(err, "[trace] {verdict}")?;
@@ -383,14 +418,6 @@ fn report_trace_file(
             }
         }
     }
-    if require_coverage && report.events_checked == 0 {
-        ok = false;
-        writeln!(
-            err,
-            "[trace] {}: 0 events checked with --require-coverage",
-            trace_path.display()
-        )?;
-    }
     Ok(ok)
 }
 
@@ -414,7 +441,7 @@ pub(crate) struct VerifyOptions<'a> {
 /// `design verify`: lowers machines to TLA+/.cfg, runs explicit-state checking, verifies JSONL traces, and optionally runs world probes.
 ///
 /// # Errors
-/// When the design, trace file, or probes cannot be read, executed, or carried back.
+/// When the design, trace file, or probes cannot be read, executed, or carried back, or there is nothing to verify: no state machine for what `opts` asks of one, no trace event, or no probe.
 pub(crate) fn verify(
     dir: &Path,
     opts: &VerifyOptions<'_>,
@@ -434,6 +461,18 @@ pub(crate) fn verify(
 
     let mut ok = true;
     let lowered: Vec<_> = results.iter().map(|(m, _)| m.clone()).collect();
+    // The suite `--emit` writes and the probes need no machine.
+    let needs_machine = (opts.probes.is_none() && opts.emit.is_none())
+        || opts.traces.is_some()
+        || opts.witnesses.is_some()
+        || opts.product
+        || opts.use_tlc;
+    if lowered.is_empty() && needs_machine {
+        return Err(nothing(format!(
+            "the design in {} declares no state machine, so there is nothing to verify",
+            dir.display()
+        )));
+    }
 
     if let Some(emit_dir) = opts.emit {
         let written = emit_lowered(emit_dir, &lowered)
@@ -480,7 +519,12 @@ pub(crate) fn verify(
         ok &= report_trace_file(&lowered, trace_path, opts.require_coverage, out, err)?;
     }
 
-    writeln!(out, "checked {} machines", results.len())?;
+    writeln!(
+        out,
+        "checked {} machines in {}",
+        results.len(),
+        files_read(at.design())
+    )?;
 
     if let Some(probes) = &opts.probes {
         ok &= run_design_probes(

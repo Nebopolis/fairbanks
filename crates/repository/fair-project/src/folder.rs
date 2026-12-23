@@ -11,15 +11,15 @@ use std::sync::Arc;
 
 use fair_base::{
     DesignFile, DirName, Fails as _, FileChanges, FileWrites, Files, FilesAs as _, FilesWrite,
-    FolderPath, RepoDir, RepoPath, Sink, Spelt, Unreadable, Unwritten,
+    FolderPath, RepoDir, RepoPath, Sink, Spelt, TextFile, Unreadable, Unwritten,
 };
 use fair_code::{Outside, Scip};
 use fair_facts::LiftIndex;
 use fair_form::{Print, Printout};
 use fair_git::Git;
-use fair_lang::{Design, DesignChange, DesignFiles};
+use fair_lang::{Design, DesignChange, DesignFiles, NoDesign};
 use fair_lift::{LiftKinds, LiftReach, LiftScope};
-use fair_os::{Disk, WorkingTree};
+use fair_os::{Disk, Places, WorkingTree};
 use fair_ties::TiesTable;
 
 use crate::error::{GitResult as _, io};
@@ -149,31 +149,42 @@ impl From<DesignChange> for DesignWrites {
 }
 
 impl Folder {
-    /// The design folder of the project `project`, when it holds a `.fair` file; none of it is read.
+    /// The design folder of the project `project`, when it holds a design; none of it is read.
     ///
     /// # Errors
     /// When the folder does not list.
     pub fn design_of(project: &Path) -> Result<Option<PathBuf>, ProjectError> {
         let design = RepoDir::from(&FolderPath::top());
         let dir = project.join(design.path_text());
-        let found = WorkingTree::mounted(None, design.clone(), dir.clone()).paths(&design)?;
-        let holds = found
-            .iter()
-            .any(|path| design_file(path).is_some_and(|file| file.as_fair().is_some()));
-        Ok(holds.then_some(dir))
+        let files = WorkingTree::mounted(None, design, dir.clone());
+        Ok(no_design(&dir, &files)?.is_none().then_some(dir))
     }
 
     /// The project whose design folder is `dir`, read over the opening's language, its walks leaving out the folders the opening's caller leaves out.
     ///
     /// # Errors
-    /// When a directory does not read.
+    /// When `dir` holds no design, or a directory does not read.
     pub fn read(dir: &Path, opening: &Opening) -> Result<Folder, ProjectError> {
-        let dir = Disk::resolved(dir)?.ok_or_else(|| {
-            ProjectError(ProjectFailed::Io {
-                path: dir.to_path_buf(),
-                kind: std::io::ErrorKind::NotFound,
-            })
-        })?;
+        Folder::open(dir, opening, |_| false)
+    }
+
+    /// As [`Folder::read`], or the empty folder `dir` as a design to write the first file of.
+    ///
+    /// # Errors
+    /// When `dir` is not there or is a project's folder, or a directory does not read.
+    pub fn read_or_new(dir: &Path, opening: &Opening) -> Result<Folder, ProjectError> {
+        Folder::open(dir, opening, NoDesign::takes_a_design)
+    }
+
+    /// The one opening of a design folder on disk: a folder that holds no design is refused unless `starts` takes it.
+    fn open(
+        dir: &Path,
+        opening: &Opening,
+        starts: impl FnOnce(&NoDesign) -> bool,
+    ) -> Result<Folder, ProjectError> {
+        let Some(dir) = Disk::resolved(dir)? else {
+            return Err(NoDesign::missing(&Places::working()?.join(dir)).into());
+        };
         let top = dir.parent().map(Path::to_path_buf);
         let skip_dirs = std::iter::once(RuntimeDir::at_root())
             .chain(opening.caller().leaves_out.iter().cloned());
@@ -183,6 +194,11 @@ impl Folder {
             .skip_names(skip_names);
         let head = HeadTree::of(&dir, opening)?;
         let files = Arc::new(FolderFiles { disk, head });
+        if let Some(why) = no_design(&dir, files.as_ref())?
+            && !starts(&why)
+        {
+            return Err(why.into());
+        }
         let facts = Facts::new(Arc::clone(&files) as Revision);
         let base_language = Language::new(opening.std().clone());
         let settings = facts.own_settings(&base_language)?;
@@ -399,6 +415,16 @@ impl Folder {
             facts.own_ties()?,
         ))
     }
+}
+
+/// Why the design folder `dir`, whose files are `files`, holds no design; `None` when it holds one.
+fn no_design(dir: &Path, files: &dyn Files) -> Result<Option<NoDesign>, ProjectError> {
+    let found = files.paths(&RepoDir::from(&FolderPath::top()))?;
+    let found: Vec<TextFile> = found.iter().filter_map(design_file).collect();
+    Ok(NoDesign::of(
+        dir,
+        found.iter().filter_map(TextFile::as_fair),
+    ))
 }
 
 /// Where the folder `dir` lies inside its git checkout, or why it has none.

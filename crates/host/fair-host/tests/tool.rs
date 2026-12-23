@@ -16,6 +16,7 @@ use std::sync::Arc;
 use fair_form::{Format as _, Whole};
 use fair_host::{DesignTool, Jobs};
 use fair_os::{Disk, Scratch, WholeFile as _};
+use fair_protocol::Hosts as _;
 
 const JOBS: &str = "# fair\nrecord pool { held: int, most: int }\nconst quota: int = ? ∈ 1 .. 10\nfn spare(p: pool) → int = p.most - p.held\nfn full(p: pool) = spare(p) > quota\nrule r_spare must then ∀ p ∈ pool · spare(p) ≥ 0\n";
 
@@ -183,4 +184,36 @@ fn settle_pairs_and_mints_rows_for_doubted_nodes_over_the_cli() {
     // Settling again once resolved is refused.
     let (ok, refused) = tool(path, "settle", &["a/x.fair:10", "fresh"]);
     assert!(!ok, "{refused}");
+}
+
+/// Makes `dir` the top of an empty repository.
+fn repository(dir: &Path) {
+    let git = dir.join(".git");
+    Disk::make_dir(&git.join("objects")).unwrap();
+    Disk::make_dir(&git.join("refs")).unwrap();
+    (git.join("HEAD")
+        .write_whole(&Whole("ref: refs/heads/main\n".to_owned())))
+    .unwrap();
+}
+
+/// A session's check reads the project it stands in below its host's top, which a checkout of its own under the top is not.
+#[test]
+fn a_check_below_the_top_reads_the_project_that_holds_the_folder() {
+    let top = Scratch::new().unwrap();
+    repository(top.path());
+    let project = top.path().join("lib");
+    Disk::make_dir(&project.join("design")).unwrap();
+    Disk::make_dir(&project.join("src")).unwrap();
+    let file = project.join("design/x.fair");
+    file.write_whole(&Whole(JOBS.to_owned())).unwrap();
+    let root = Disk::real(top.path());
+    let call = fair_run::CheckCall::read("design", Vec::new()).unwrap();
+    let below = |dir: &Path| jobs().check_below(&root, dir, &call).unwrap().is_some();
+    assert!(!below(&root));
+    assert!(below(&project));
+    assert!(below(&project.join("src")));
+    let declared = fair_run::CheckCall::read("test", Vec::new()).unwrap();
+    assert!(jobs().check_below(&root, &project, &declared).is_err());
+    repository(&project);
+    assert!(!below(&project));
 }

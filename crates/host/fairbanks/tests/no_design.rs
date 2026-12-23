@@ -1,0 +1,222 @@
+//! What the commands that read a design say of a folder that holds none, and
+//! of an argument that matches nothing in the design they read.
+
+#![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test helpers fail loudly"
+)]
+
+use std::path::Path;
+use std::process::Command;
+use std::time::Duration;
+
+use fair_form::Whole;
+use fair_os::{Disk, Processes, Run, Runner as _, Scratch, WholeFile as _};
+
+/// The longest a run of the binary takes.
+const BOUND: Duration = Duration::from_secs(120);
+
+const DESIGN: &str = "\
+# fair 1.0
+via deliver.code { path = \"..\" }
+enum st = idle | busy
+enum ev = go
+record item { state: st }
+var it: item
+machine m over it.state on ev initial idle terminal busy otherwise refuse
+  idle on go → busy
+";
+
+/// The words each op of `design` takes after its folder. An op with none is not here.
+const WORDS: &[(&str, &[&str])] = &[
+    ("add", &["m", "x"]),
+    ("code_ties", &["src/lib.rs"]),
+    ("compare", &["export", "m"]),
+    ("diff", &["."]),
+    ("explain", &["m"]),
+    ("export", &["m"]),
+    ("facts", &["m"]),
+    ("grants", &["m"]),
+    ("interface", &["."]),
+    ("merge_files", &["a.fair", "b.fair"]),
+    ("merge_sections", &["a", "b"]),
+    ("move", &["m", "a.fair"]),
+    ("refs", &["m"]),
+    ("rename", &["m", "n"]),
+    ("render", &["m", "--view", "design"]),
+    ("render_interface", &["."]),
+    ("resolve", &["m", "1"]),
+    ("review", &["m", "--base", "."]),
+    ("set", &["m", "1"]),
+    ("settle", &["m", "fresh"]),
+    ("show", &["m"]),
+    ("split_at", &["a", "m", "b"]),
+    ("split_file", &["a", "a.fair"]),
+    ("ties", &["m"]),
+    ("trace", &["m"]),
+    ("unexport", &["m"]),
+    ("view", &["m", "-"]),
+];
+
+fn write(at: &Path, text: &str) {
+    Disk::make_dir(at.parent().unwrap()).unwrap();
+    at.write_whole(&Whole(text.to_owned())).unwrap();
+}
+
+/// Whether `fairbanks ARGS` run in `dir` exited 0, and all it printed.
+fn run(args: &[&str], dir: &Path) -> (bool, String) {
+    let mut run = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+    run.args(args).current_dir(dir);
+    let ran = Processes.wait(Run::new(run, BOUND)).unwrap();
+    let said = format!("{}{}", ran.printed().out(), ran.printed().err());
+    (ran.succeeded(), said)
+}
+
+/// The project `real`, the folder `empty` and no folder `gone`.
+fn folders() -> Scratch {
+    let scratch = Scratch::new().unwrap();
+    write(&scratch.path().join("real/design/project.fair"), DESIGN);
+    write(&scratch.path().join("real/src/lib.rs"), "pub fn f() {}\n");
+    write(
+        &scratch.path().join("real/Cargo.toml"),
+        "[package]\nname = \"real\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
+    write(&scratch.path().join("empty/design/README.md"), "");
+    scratch
+}
+
+#[test]
+fn every_command_that_reads_a_design_refuses_a_folder_that_holds_none() {
+    let scratch = folders();
+    let (_, help) = run(&["design", "--help"], scratch.path());
+    let ops = (help.lines())
+        .skip_while(|line| *line != "Commands:")
+        .skip(1)
+        .take_while(|line| !line.is_empty())
+        .filter_map(|line| line.split_whitespace().next())
+        .filter(|op| !matches!(*op, "reference" | "help"));
+    let mut calls: Vec<Vec<&str>> = ops
+        .map(|op| {
+            let words = WORDS.iter().find(|(name, _)| *name == op);
+            let words = words.map_or(&[][..], |(_, words)| words);
+            [&["design", op, "@"], words].concat()
+        })
+        .collect();
+    assert!(calls.len() > WORDS.len(), "{help}");
+    calls.push(vec!["design", "fmt", "@", "--check"]);
+    calls.push(vec!["lift", "@", "normalize"]);
+    for call in calls {
+        for (dir, said) in [
+            ("gone", "gone: the folder is not there"),
+            ("empty/design", "empty/design: it holds no .fair file"),
+            ("real", "its design folder is "),
+        ] {
+            let args: Vec<&str> = call
+                .iter()
+                .map(|w| if *w == "@" { dir } else { w })
+                .collect();
+            let (passed, printed) = run(&args, scratch.path());
+            assert!(!passed, "{args:?}: {printed}");
+            assert!(
+                printed.contains("no design in ") && printed.contains(said),
+                "{args:?}: {printed}"
+            );
+        }
+    }
+    assert!(!Disk::exists(&scratch.path().join("gone")));
+    assert!(!Disk::exists(&scratch.path().join("real/meta")));
+}
+
+#[test]
+fn a_design_check_outside_a_repository_gives_no_verdict_where_there_is_no_design() {
+    let scratch = folders();
+    for (dir, said) in [
+        ("gone", "gone/design: the folder is not there"),
+        ("empty", "empty/design: it holds no .fair file"),
+    ] {
+        let (passed, printed) = run(&["check", "-C", dir, "design"], scratch.path());
+        assert!(!passed && printed.contains(said), "{printed}");
+    }
+    assert!(run(&["design", "fmt", "real/design"], scratch.path()).0);
+    let (passed, printed) = run(&["check", "-C", "real", "design"], scratch.path());
+    assert!(
+        passed && printed.contains("Read 1 .fair files."),
+        "{printed}"
+    );
+}
+
+#[test]
+fn a_lift_starts_a_design_in_an_empty_folder_and_never_in_a_projects_own() {
+    let scratch = folders();
+    let real = scratch.path().join("real");
+    let (passed, printed) = run(&["lift", ".", "crate", "."], &real);
+    assert!(
+        !passed && printed.contains("its design folder is "),
+        "{printed}"
+    );
+    write(&real.join("src/bare.rs"), "// nothing\n");
+    let (passed, printed) = run(&["lift", "new", "file", "src/bare.rs"], &real);
+    assert!(
+        !passed && printed.contains("still holds no design"),
+        "{printed}"
+    );
+    let (passed, printed) = run(&["lift", "new", "crate", "."], &real);
+    assert!(passed, "{printed}");
+    assert!(run(&["design", "fmt", "new"], &real).0);
+}
+
+#[test]
+fn an_argument_that_matches_nothing_in_the_design_is_refused() {
+    let scratch = folders();
+    let real = scratch.path().join("real");
+    write(&real.join("empty.jsonl"), "# fair-trace 1\n");
+    write(
+        &real.join("still/project.fair"),
+        "# fair 1.0\nenum st = idle | busy\n",
+    );
+    assert!(run(&["design", "fmt", "design"], &real).0);
+    for (args, said) in [
+        (&["check", "design", "nope"][..], "`nope` names no node"),
+        (
+            &["design", "audit", "design", "--crate", "nope"],
+            "`nope` matches the folder of no crate",
+        ),
+        (
+            &["design", "profile", "design", "nope"],
+            "`nope` matches the file, line or node of no goal",
+        ),
+        (
+            &["design", "render", "design", "--view", "design"],
+            "no node or folder is named",
+        ),
+        (
+            &["design", "code_ties", "design", "src/nope.rs"],
+            "`src/nope.rs` is no code file",
+        ),
+        (
+            &["design", "code_ties", "design", "src/lib.rs", "nope"],
+            "`nope` is no item of the code file",
+        ),
+        (
+            &["design", "verify", "design", "--probes"],
+            "verify/probes: no .toml file is there",
+        ),
+        (
+            &["design", "verify", "design", "--traces", "empty.jsonl"],
+            "no trace event in empty.jsonl",
+        ),
+        (&["design", "verify", "still"], "declares no state machine"),
+    ] {
+        let (passed, printed) = run(args, &real);
+        assert!(!passed && printed.contains(said), "{args:?}: {printed}");
+    }
+    // A file the tree holds with no tie, and a design with a machine, are answers.
+    assert!(run(&["design", "code_ties", "design", "src/lib.rs"], &real).0);
+    let (passed, printed) = run(&["design", "verify", "design"], &real);
+    assert!(
+        passed && printed.contains("checked 1 machines in 1 .fair files"),
+        "{printed}"
+    );
+}

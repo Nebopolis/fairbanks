@@ -76,7 +76,7 @@ fn write(top: &Path, files: &[(&str, &str)]) {
 /// Lifts the workspace at the top into `design`, with the SCIP index at
 /// `scip` where given, writes what the lift changes, and gives it.
 fn lift(design: &Path, scip: Option<&Path>) -> BTreeMap<DesignFile, Option<String>> {
-    let folder = Folder::read(design, &opening()).unwrap();
+    let folder = Folder::read_or_new(design, &opening()).unwrap();
     let index = scip.map(|scip| IndexFile::Scip(scip.to_path_buf()));
     let writes = folder
         .lift(
@@ -535,7 +535,7 @@ fn a_lift_with_the_rustc_index_states_a_call_after_a_question_mark_in_its_rule_o
 
     let design = top.path().join("design");
     fair_os::Disk::make_dir(&design).unwrap();
-    let folder = Folder::read(&design, &opening()).unwrap();
+    let folder = Folder::read_or_new(&design, &opening()).unwrap();
     let writes = folder
         .lift(
             &LiftScope::workspace(RepoDir::TOP),
@@ -566,7 +566,7 @@ fn a_lift_with_the_rustc_index_states_a_call_after_a_question_mark_in_its_rule_o
 
 /// Lifts the workspace at the top into `design` as far in as `reach` says, with the rustc index at `index` where given, writes what the lift changes, and gives whether it changed anything.
 fn lift_reaching(design: &Path, reach: LiftReach, index: Option<&Path>) -> bool {
-    let folder = Folder::read(design, &opening()).unwrap();
+    let folder = Folder::read_or_new(design, &opening()).unwrap();
     let index = index.map(|index| IndexFile::Rustc(index.to_path_buf()));
     let writes = folder
         .lift(

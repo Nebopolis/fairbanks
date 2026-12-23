@@ -4,7 +4,7 @@
 //! `attention` and `why`.
 
 use std::num::NonZeroUsize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,7 +16,7 @@ use fair_protocol::views::CheckReply;
 use fair_protocol::{
     CallRefused, Halted, HostLock, HostMode, Hosts, OnDisk, Service, StartedHost, calls,
 };
-use fair_run::{CheckCall, CheckId, CheckOn, CheckResult, Checks, Hear};
+use fair_run::{CheckCall, CheckId, CheckOn, CheckResult, Checks, DesignCheck, Hear};
 
 use crate::host::{Host, Options};
 use crate::{Attention, Error, WhyLine};
@@ -96,39 +96,23 @@ impl Jobs {
         let repo = match crate::opening::open(dir, &opening) {
             Ok(repo) => repo,
             Err(err) if err.kind() == fair_base::Failure::NOT_FOUND => {
-                let design_dir =
-                    dir.join(fair_base::RepoDir::from(&fair_base::FolderPath::top()).path_text());
-                if let Some(result) = design_check.folder(&design_dir, &opening, &call)? {
+                if let Some(result) = design_check.folder(&design_dir_of(dir), &opening, &call)? {
                     return Ok(result);
                 }
                 return Err(err);
             }
             Err(err) => return Err(err),
         };
-        let looked = repo
-            .root()
-            .join(fair_base::RepoDir::from(&fair_base::FolderPath::top()).path_text());
-        let given = Disk::real(dir);
-        for project in given
-            .ancestors()
-            .take_while(|at| *at != repo.root() && !at.starts_with(&looked))
-        {
-            let Some(design_dir) = Folder::design_of(project)? else {
-                continue;
-            };
-            return design_check
-                .folder(&design_dir, &opening, &call)?
-                .ok_or_else(|| {
-                    Error::from(CallRefused::NestedProject {
-                        project: project.to_path_buf(),
-                        top: repo.root().to_path_buf(),
-                    })
-                });
+        if let Some(result) = check_below(repo.root(), dir, &call, &design_check, &opening)? {
+            return Ok(result);
         }
         let check_id = call.check();
         let top_design = Folder::design_of(repo.root())?;
         if check_id.is_design() && top_design.is_none() {
-            return Err(Error::from(CallRefused::NoDesign { looked, given }));
+            return Err(Error::from(CallRefused::NoDesign {
+                looked: design_dir_of(repo.root()),
+                given: Disk::real(dir),
+            }));
         }
         if limits.is_default()
             && let Some(client) = OnDisk
@@ -290,8 +274,64 @@ impl Jobs {
     }
 }
 
+/// The design folder of the project whose folder is `project`.
+fn design_dir_of(project: &Path) -> PathBuf {
+    project.join(fair_base::RepoDir::from(&fair_base::FolderPath::top()).path_text())
+}
+
+/// The design check `call` asks of the project that holds `dir` below `root`, the top of its checkout, read in place through `design_check`; `None` where `dir` lies in no project below the top.
+///
+/// # Errors
+/// When `call` asks a declared check of such a project, or the project does not read.
+fn check_below(
+    root: &Path,
+    dir: &Path,
+    call: &CheckCall,
+    design_check: &DesignCheck,
+    opening: &Opening,
+) -> Result<Option<CheckResult>, Error> {
+    let given = Disk::real(dir);
+    let top_design = design_dir_of(root);
+    for project in given
+        .ancestors()
+        .take_while(|at| *at != root && !at.starts_with(&top_design))
+    {
+        let Some(design_dir) = Folder::design_of(project)? else {
+            continue;
+        };
+        let refused = || {
+            Error::from(CallRefused::NestedProject {
+                project: project.to_path_buf(),
+                top: root.to_path_buf(),
+            })
+        };
+        let result = design_check.folder(&design_dir, opening, call)?;
+        return result.ok_or_else(refused).map(Some);
+    }
+    Ok(None)
+}
+
 /// A host starts in the mode asked, or the one its job ran in, on the runtime [`Jobs::launcher`] gives for that mode.
 impl Hosts for Jobs {
+    fn check_below(
+        &self,
+        root: &Path,
+        dir: &Path,
+        call: &CheckCall,
+    ) -> Result<Option<CheckReply>, fair_protocol::Error> {
+        let opening = self.opening()?;
+        // A checkout under the top, such as a worker's clone, is no project of it.
+        match crate::opening::open(dir, &opening) {
+            Ok(repo) if *repo.root() == *root => {}
+            Ok(_) => return Ok(None),
+            Err(err) if err.kind() == fair_base::Failure::NOT_FOUND => return Ok(None),
+            Err(err) => return Err(err.into()),
+        }
+        let design_check = self.engine.design_check();
+        let result = check_below(root, dir, call, &design_check, &opening)?;
+        Ok(result.map(|result| CheckReply::Ran { run: None, result }))
+    }
+
     fn start(
         &self,
         lock: HostLock,

@@ -218,6 +218,9 @@ pub(crate) enum ProjectFailed {
         /// What the operation reads them as.
         wanted: Wanted,
     },
+    /// The folder given as a design folder holds no design.
+    #[is(built(from))]
+    NoDesign(fair_lang::NoDesign),
     /// A lift does not run.
     Lift(fair_lift::LiftError),
     /// A caller's argument does not read as what the operation takes.
@@ -326,6 +329,8 @@ pub(crate) enum Wanted {
     Region,
     /// A code file of a deliverable.
     CodeFile,
+    /// An item of a code file.
+    CodeItem,
 }
 
 /// What the repository refuses, each with what a person needs to act on it.

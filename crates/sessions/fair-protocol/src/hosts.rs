@@ -21,6 +21,17 @@ pub trait Hosts: Send + Sync {
         mode: Option<HostMode>,
         paused: bool,
     ) -> Result<StartedHost, Error>;
+
+    /// Runs `call` on the design of the project that holds `dir` below `root`, the top of its checkout, which the host of that checkout does not read; `None` where `dir` lies in no project below the top.
+    ///
+    /// # Errors
+    /// When `call` asks a declared check, which only the top has, or the project does not read.
+    fn check_below(
+        &self,
+        root: &std::path::Path,
+        dir: &std::path::Path,
+        call: &crate::calls::Check,
+    ) -> Result<Option<crate::views::CheckReply>, Error>;
 }
 
 /// A host [`Hosts::start`] started and serves.

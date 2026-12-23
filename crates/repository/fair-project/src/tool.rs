@@ -11,7 +11,7 @@ use std::path::Path;
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use clap::{ArgMatches, Args, FromArgMatches, Parser, Subcommand};
 use fair_base::{
-    FolderPath, InDeliverable, NamedPath, NodeKey, NodePath, Outlined, PartKey, RepoPath,
+    Cell, FolderPath, InDeliverable, NamedPath, NodeKey, NodePath, Outlined, PartKey, RepoPath,
 };
 use fair_lang::{
     CodeFolder, Design, EditRequest, Exports, FindingWords, Listed, NodeName, ProverLimits, Query,
@@ -327,10 +327,9 @@ impl ProjectAt<'_> {
             ToolOp::Ties { node } => Asked::Read(ProjectQuery::Ties(self.key(node)?)),
             ToolOp::Facts { node } => Asked::Read(ProjectQuery::Facts(self.key(node)?)),
             ToolOp::Trace { node } => Asked::Read(ProjectQuery::Trace(self.key(node)?)),
-            ToolOp::CodeTies { file, item } => Asked::Read(ProjectQuery::CodeTies(CodeAt {
-                file: self.file_at(file)?,
-                item: item.clone(),
-            })),
+            ToolOp::CodeTies { file, item } => {
+                Asked::Read(ProjectQuery::CodeTies(self.code_at(file, item.as_ref())?))
+            }
             ToolOp::Render { names, view, code } => {
                 let view = match view {
                     ViewName::Design => View::Design,
@@ -401,11 +400,12 @@ impl ProjectAt<'_> {
 
     /// The file of a deliverable whose places are code files that `file`
     /// names: as a row writes it, by a folder that declares the deliverable
-    /// before its path, or by its path in the repository.
+    /// before its path, or by its path in the repository. A file neither the
+    /// tree holds nor a row names is refused.
     fn file_at(&self, file: &NamedCodeFile) -> Result<FileAt, ProjectError> {
         let none = || no_such(&file.to_string(), Wanted::CodeFile);
-        match &file.0 {
-            CodeFileName::Row(file) => Ok(file.clone()),
+        let at = match &file.0 {
+            CodeFileName::Row(file) => file.clone(),
             CodeFileName::Folder { folder, path } => {
                 let found = self
                     .folder(folder)
@@ -421,10 +421,46 @@ impl ProjectAt<'_> {
                         deliverable: *deliverable.key(),
                         path: path.clone(),
                     })
-                    .ok_or_else(none)
+                    .ok_or_else(none)?
             }
-            CodeFileName::Path(path) => FileAt::of(self.code, path).ok_or_else(none),
+            CodeFileName::Path(path) => FileAt::of(self.code, path).ok_or_else(none)?,
+        };
+        let whole = CodeAt {
+            file: at,
+            item: None,
+        };
+        if self.holds(&whole)? {
+            Ok(whole.file)
+        } else {
+            Err(none())
         }
+    }
+
+    /// The item `item` of the code file `file` names, or the whole file.
+    fn code_at(&self, file: &NamedCodeFile, item: Option<&Cell>) -> Result<CodeAt, ProjectError> {
+        let at = CodeAt {
+            file: self.file_at(file)?,
+            item: item.cloned(),
+        };
+        match item {
+            Some(item) if !self.holds(&at)? => Err(no_such(&item.to_string(), Wanted::CodeItem)),
+            _ => Ok(at),
+        }
+    }
+
+    /// Whether `at` is code the tree holds, or that a row of the ties table names.
+    fn holds(&self, at: &CodeAt) -> Result<bool, ProjectError> {
+        if self.ties_at()?.of_code(at).next().is_some() {
+            return Ok(true);
+        }
+        let deliverable = (self.code.iter()).find(|code| code.key == at.file.deliverable);
+        let Some(path) = deliverable.map(|code| at.file.path.under(&code.dir)) else {
+            return Ok(false);
+        };
+        Ok(match &at.item {
+            None => self.files().is_file(&path)?,
+            Some(item) => (self.reading.read(&path)?).is_some_and(|file| file.find(item).is_some()),
+        })
     }
 
     /// A render of `names` for the reader `view`, with the nodes tied to the code file `code`.
