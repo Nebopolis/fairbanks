@@ -11,6 +11,8 @@ pub(crate) enum Error {
     Plugin(fair_mcp::Error),
     /// The `check` command's words did not read as a check call.
     Call(fair_run::CallUnread),
+    /// The command failed or had nothing to work on, in its own words.
+    Said(fair_base::Foreign),
 }
 
 // The host's or the plugin's words, passed on.
@@ -18,6 +20,7 @@ fair_base::error!(Error: fair_lang::FindingCites {
     Error::Host(err) => [source(err)],
     Error::Plugin(err) => [source(err)],
     Error::Call(err) => [source(err)],
+    Error::Said(why) => [source(why)],
 });
 
 impl From<fair_run::CallUnread> for Error {
@@ -52,8 +55,13 @@ impl From<fair_os::OsError> for Error {
     }
 }
 
+/// The operating system's failure is the host's error, by its kind; an error made with words of its own keeps them.
 impl From<io::Error> for Error {
     fn from(err: io::Error) -> Error {
-        Error::Host(fair_protocol::Error::from(err).into())
+        if err.get_ref().is_some() {
+            Error::Said(fair_base::Foreign::new(err))
+        } else {
+            Error::Host(fair_protocol::Error::from(err).into())
+        }
     }
 }

@@ -212,7 +212,7 @@ impl Verify {
     /// and returning the verdict and all rows together for optional carry-back.
     ///
     /// # Errors
-    /// The design, a probe directory or a specification cannot be read, or reporting fails.
+    /// The design, a probe directory or a specification cannot be read, no directory holds a probe, or reporting fails.
     pub fn run_probes(
         design: &Design,
         root: &Path,
@@ -269,6 +269,19 @@ impl Verify {
             for scope in scopes {
                 runs.push(scope.run(root).map_err(io::Error::other)?);
             }
+        }
+        if runs.iter().all(|run| run.rows.is_empty()) {
+            let looked = override_dir.map_or_else(
+                || {
+                    let below =
+                        |run: &Observations| root.join(&run.directory).display().to_string();
+                    runs.iter().map(below).collect::<Vec<_>>().join(", ")
+                },
+                |dir| dir.display().to_string(),
+            );
+            return Err(io::Error::other(format!(
+                "no probe in {looked}: no .toml file is there"
+            )));
         }
         let mut rows = Vec::new();
         for run in runs {

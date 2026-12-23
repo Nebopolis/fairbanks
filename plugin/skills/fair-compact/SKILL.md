@@ -17,7 +17,7 @@ fairbanks is the checker. This skill holds:
 
 ## The fairbanks binary
 
-Use the `fairbanks` binary in this plugin's `bin/` directory, or a `fairbanks` on the PATH. Every op but `reference` takes the project's `design/` folder as `DIR`, and names a node by its name qualified from `design/`, such as `jobs.job_state`.
+Use the `fairbanks` binary in this plugin's `bin/` directory, or a `fairbanks` on the PATH. Every op but `reference` takes the project's `design/` folder as `DIR`, and names a node by its name qualified from `design/`, such as `jobs.job_state`. An op fails when `DIR` is the project's folder or holds no `.fair` file, so write the first file before you run one.
 
 | Task | Command |
 |---|---|

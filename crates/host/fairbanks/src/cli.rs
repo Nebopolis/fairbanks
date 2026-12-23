@@ -32,7 +32,9 @@ pub(crate) enum Command {
     /// parent holds the code, and writes each design file the lift changes,
     /// whole: the .fair files, the ids table and the ties table. `normalize`
     /// writes each file fmt or the ties table's writer would change, as they
-    /// write it, so a lift then adds to the folder.
+    /// write it, so a lift then adds to the folder. Only a lift takes a
+    /// folder that holds no design yet, and it fails when it states nothing
+    /// there.
     Lift(LiftArgs),
     /// Commit a tooled job's local files on its design branch.
     ///
@@ -145,8 +147,10 @@ pub(crate) enum Command {
 ///
 /// Every op but `reference` takes the design folder DIR, a project's
 /// design/, first. A NODE is a name qualified from design/, such as
-/// jobs.job, or an id. A FILE is a path under design/. An edit writes only
-/// when the check finds no error it adds, and exits non-zero when refused.
+/// jobs.job, or an id. A FILE is a path under design/. An op exits non-zero
+/// when DIR holds no `.fair` file, or when a word it is given matches
+/// nothing. An edit writes only when the check finds no error it adds, and
+/// exits non-zero when refused.
 #[derive(Args)]
 #[command(subcommand_value_name = "OP")]
 pub(crate) struct DesignArgs {
@@ -309,6 +313,10 @@ pub(crate) enum DesignOp {
         crate_filter: Option<String>,
     },
     /// Check state machines, traces and probes.
+    ///
+    /// Exits non-zero when there is nothing to verify: a design with no
+    /// state machine and neither `--probes` nor `--emit`, a trace file with
+    /// no event, or no probe in the folders `--probes` reads.
     Verify {
         /// The project's design/ folder.
         dir: PathBuf,

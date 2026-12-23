@@ -417,7 +417,7 @@ impl DesignRun {
         }
     }
 
-    /// Its result, whole or narrowed to the folder or node `scope` names, which it resolves against the design it read, with the verdict of the checks' one rule over those findings: failed on an error or a warning, or where the design did not read, and no verdict where `scope` names nothing. Its excerpt notes a run that compared no base. The only maker of a design check's result with a verdict.
+    /// Its result, whole or narrowed to the folder or node `scope` names, which it resolves against the design it read, with the verdict of the checks' one rule over those findings: failed on an error or a warning, or where the design did not read, and no verdict where the design holds no `.fair` file or `scope` names nothing. Its excerpt notes a run that compared no base. The only maker of a design check's result with a verdict.
     pub(crate) fn result(&self, scope: Option<&NodePath>) -> CheckResult {
         let call: Called = CheckCall::design(scope.cloned()).into();
         let on = self.0.on;
@@ -437,6 +437,15 @@ impl DesignRun {
                 return CheckResult::of((call, on), CheckEnd::Failed, Shown::Said(said), named);
             }
         };
+        let files = checked.files_read();
+        if files == 0 {
+            return CheckResult::of(
+                (call, on),
+                CheckEnd::NoVerdict(NoVerdict::NoDesign),
+                Shown::Said(fair_base::said!("design/ holds no .fair file")),
+                BTreeMap::new(),
+            );
+        }
         let mut lines = Vec::new();
         if let Some(why) = &self.0.unbased {
             lines.push(format!("note: {why}, so no interface was compared"));
@@ -469,6 +478,7 @@ impl DesignRun {
                 failed
             }
         };
+        lines.push(format!("Read {files} .fair files."));
         concluded((call, on), lines, &counted, failed, found)
     }
 }
@@ -722,6 +732,21 @@ mod tests {
         assert!(
             !lines.iter().any(|line| line.contains("project.unread")),
             "undeclared code must not produce project.unread: {lines:?}"
+        );
+    }
+
+    /// The host checks a tree whether or not it holds a design.
+    #[test]
+    fn a_run_that_read_no_design_gives_no_verdict() {
+        let (in_use, opening) = design_check_with(CheckMode::MixedSeverities);
+        let scratch = Scratch::new().unwrap();
+        let folder = Folder::read_or_new(scratch.path(), &opening).unwrap();
+        let run = DesignCheck::over(in_use)
+            .check(folder.at().unwrap())
+            .unwrap();
+        assert_eq!(
+            run.result(None).outcome(),
+            CheckEnd::NoVerdict(NoVerdict::NoDesign)
         );
     }
 

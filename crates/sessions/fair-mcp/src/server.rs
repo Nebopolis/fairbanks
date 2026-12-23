@@ -1031,6 +1031,9 @@ impl Server {
             let (_, args, target) = read.map_err(Error::Host)?;
             return Ok(self.finish(target.job.as_ref(), args, role));
         }
+        if let Some(outcome) = self.check_below(called, roles) {
+            return Ok(outcome);
+        }
         let mut host = |target: &CallTarget| {
             let (_, service, served_external) = self
                 .find_held(target.job.as_ref())
@@ -1068,6 +1071,25 @@ impl Server {
             Served::Start(start) => self.start(job, start.mode, role),
         };
         Ok(tools::dispatch(called, roles, &mut host, &mut served).outcome(called, role))
+    }
+
+    /// The answer to a `check` that names no job and no worker, from a session in a project below the top of its host's checkout, whose design the host does not read; `None` for every other call, which the host answers.
+    fn check_below(&self, called: &Called, roles: &[Role]) -> Option<Outcome> {
+        let (role, call, target) = called.read_as::<calls::Check>(roles)?.ok()?;
+        if target.job.is_some() || target.worker.is_some() {
+            return None;
+        }
+        let (root, service, _) = self.find_held(None).ok()?;
+        // The task a serving session has under way is checked in its own workspace, by the host.
+        let status = calls::Status {}.on(&service).answered()?;
+        if status.mode.serves_step() && status.crew.iter().any(|member| member.task.is_some()) {
+            return None;
+        }
+        match self.host.check_below(&root, &self.session.cwd, &call) {
+            Ok(None) => None,
+            Ok(Some(ran)) => Some(Outcome::said(&calls::Answered::Check(ran), role)),
+            Err(err) => Some(Outcome::refused(&err, role)),
+        }
     }
 
     /// The checkouts of the hosts this session holds, read under the state's lock and used after it.

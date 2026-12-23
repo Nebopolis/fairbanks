@@ -206,13 +206,13 @@ impl Describe for calls::Check {
         } else if role.orchestrates() {
             write!(
                 into,
-                "Run a check on a bound worker's worktree when `worker` is passed (`compile`, `test` with optional `target` args, `doc`, `verify`, `cargo_dep_<id>`, a declared check, or `design`), blocking until the result returns. Without `worker`, checks the job's checkout as it stands (committed or not), by a name {} shows. The result is advice. It settles nothing.",
+                "Run a check on a bound worker's worktree when `worker` is passed (`compile`, `test` with optional `target` args, `doc`, `verify`, `cargo_dep_<id>`, a declared check, or `design`), blocking until the result returns. Without `worker`, checks the job's checkout as it stands (committed or not), by a name {} shows, or from a project below the checkout's top the design check of that project's design, unless the call names the job. The result is advice. It settles nothing.",
                 calls::Status::NAME
             )
         } else {
             write!(
                 into,
-                "Run one of the project's declared checks, such as build or test, or the host's design check with a scope, a folder or a node, each by the name {} shows. It answers when the check ends. A session that started its host in mode in_session, with a task under way checks that task's workspace. Otherwise it checks the job's worktree as it stands, committed or not, in the worktree's check checkout under the check wrapper. The result is advice.",
+                "Run one of the project's declared checks, such as build or test, or the host's design check with a scope, a folder or a node, each by the name {} shows. It answers when the check ends. A session that started its host in mode in_session, with a task under way checks that task's workspace. Otherwise it checks the job's worktree as it stands, committed or not, in the worktree's check checkout under the check wrapper. From a session in a project below the worktree's top, it runs only the design check, on that project's design, unless the call names the job. The result is advice.",
                 calls::Status::NAME
             )
         };

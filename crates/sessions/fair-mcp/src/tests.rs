@@ -134,6 +134,21 @@ impl Hosts for Side {
             after,
         })
     }
+
+    /// Every folder but the top is a project below it, which the refusal names.
+    fn check_below(
+        &self,
+        root: &Path,
+        dir: &Path,
+        _: &calls::Check,
+    ) -> Result<Option<fair_protocol::views::CheckReply>, fair_protocol::Error> {
+        let project = Disk::real(dir);
+        if project == Disk::real(root) {
+            return Ok(None);
+        }
+        let top = root.to_path_buf();
+        Err(fair_protocol::CallRefused::NestedProject { project, top }.into())
+    }
 }
 
 impl Hostless for Side {
@@ -2568,6 +2583,67 @@ fn external_check_without_worker_targets_job_even_with_warm_idle_seats() {
             "ties w-work-1",
         ]
     );
+}
+
+/// The host reads the design at the checkout's top, so a check from a project below it goes to that project unless the call names the job.
+#[test]
+fn a_check_from_a_project_below_the_top_reads_that_project() {
+    let (machine, root) = (Machine::new(), TempDir::repo());
+    let project = root.path().join("lib");
+    Disk::make_dir(&project).unwrap();
+    let job = JobHash::of(&Disk::resolved(root.path()).unwrap().unwrap());
+    let replies = run(
+        machine.plugin("nested", None),
+        &project,
+        &[
+            call(1, "start", r#"{"mode":"external"}"#),
+            call(2, "check", r#"{"name":"design"}"#),
+            call(
+                3,
+                "check",
+                &format!(r#"{{"name":"cargo_test","job":"{job}"}}"#),
+            ),
+        ],
+    );
+    assert!(!failed(&replies[0]), "{:?}", replies[0]);
+    assert!(
+        failed(&replies[1]) && text(&replies[1]).contains("lib is a project below the top"),
+        "{:?}",
+        replies[1]
+    );
+    assert!(!failed(&replies[2]), "{:?}", replies[2]);
+    let calls = machine.side.host(root.path()).calls();
+    assert_eq!(calls, ["resume", "check cargo_test on the job"]);
+}
+
+/// A serving session's check with a task under way is of the task's workspace, wherever the session stands.
+#[test]
+fn a_serving_sessions_check_with_a_task_under_way_goes_to_its_host() {
+    use fair_protocol::views::{ActiveSlot, SlotKind};
+
+    let (machine, root) = (Machine::new(), TempDir::repo());
+    let project = root.path().join("lib");
+    Disk::make_dir(&project).unwrap();
+    let fake = machine.side.host(root.path());
+    fake.set_active_slots(vec![ActiveSlot {
+        slot: "s0".parse().unwrap(),
+        worker: FakeService::WORKER.parse().unwrap(),
+        kind: SlotKind::Task,
+        working: true,
+        tile: None,
+        worktree: root.path().join(".fairbanks/clones/s0"),
+        told: Vec::new(),
+    }]);
+    run(
+        machine.plugin("serving", None),
+        &project,
+        &[
+            call(1, "start", r#"{"mode":"in_session"}"#),
+            call(2, "check", r#"{"name":"design"}"#),
+        ],
+    );
+    let checked = format!("check design on {}", FakeService::WORKER);
+    assert!(fake.calls().contains(&checked), "{:?}", fake.calls());
 }
 
 #[test]

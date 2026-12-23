@@ -26,6 +26,7 @@ impl fair_base::Fails for ProjectError {
             ProjectFailed::Unwritten(why) => why.failure(),
             ProjectFailed::Lift(why) => why.failure(),
             ProjectFailed::Unparsed(why) => why.failure(),
+            ProjectFailed::NoDesign(why) => why.failure(),
             ProjectFailed::Language(_)
             | ProjectFailed::Settings { .. }
             | ProjectFailed::UserSettings { .. }
@@ -62,6 +63,7 @@ impl ProjectError {
             | ProjectFailed::NoBranch { .. }
             | ProjectFailed::Refused(_)
             | ProjectFailed::NoSuch { .. }
+            | ProjectFailed::NoDesign(_)
             | ProjectFailed::Index { .. }
             | ProjectFailed::LiftRefused { .. }
             | ProjectFailed::Unparsed(_)
@@ -86,6 +88,7 @@ impl ProjectError {
             | ProjectFailed::NotCode { .. }
             | ProjectFailed::NoBranch { .. }
             | ProjectFailed::NoSuch { .. }
+            | ProjectFailed::NoDesign(_)
             | ProjectFailed::Lift(_)
             | ProjectFailed::Index { .. }
             | ProjectFailed::LiftRefused { .. }
@@ -165,6 +168,7 @@ fair_base::error!(ProjectError(ProjectFailed): fair_lang::FindingCites {
     ProjectFailed::NoBranch { branch } => ["no branch is named `", text(branch.as_str()), "`"],
     ProjectFailed::Refused(why) => [then(why)],
     ProjectFailed::NoSuch { words, wanted } => ["`", text(words), "` is no ", text(wanted)],
+    ProjectFailed::NoDesign(why) => [source(why)],
     ProjectFailed::Lift(why) => ["the lift does not run: ", source(why)],
     ProjectFailed::Unparsed(why) => [source(why)],
     ProjectFailed::Index { path, said } => ["the index ", text(path.display()), " does not read: ", then(said)],
@@ -210,6 +214,7 @@ impl fmt::Display for Wanted {
             Wanted::Folder => "folder of the design",
             Wanted::Region => "node or folder of the design",
             Wanted::CodeFile => "code file of a deliverable",
+            Wanted::CodeItem => "item of the code file",
         })
     }
 }
