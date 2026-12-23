@@ -19,6 +19,7 @@ use fair_lang::{
 };
 use fair_ties::{CodeAt, FileAt};
 
+use crate::tying::Retied;
 use crate::{
     Asked, Candidates, DesignWrites, EditOp, Folder, NamedPlace, Opening, Overlay, ProjectAnswer,
     ProjectAt, ProjectError, ProjectFailed, ProjectQuery, ToolCall, ToolOp, ToolRefused, ToolSaid,
@@ -330,6 +331,8 @@ impl ProjectAt<'_> {
             ToolOp::CodeTies { file, item } => {
                 Asked::Read(ProjectQuery::CodeTies(self.code_at(file, item.as_ref())?))
             }
+            ToolOp::Tie { words } => Asked::Tie(words.clone()),
+            ToolOp::Untie { node, file, item } => self.untie(node, file, item.as_ref())?,
             ToolOp::Render { names, view, code } => {
                 let view = match view {
                     ViewName::Design => View::Design,
@@ -379,7 +382,7 @@ impl ProjectAt<'_> {
     }
 
     /// The key of the node `name` names, for the project's own reads, which resolve nothing again.
-    fn key(&self, name: &NodeName) -> Result<NodeKey, ProjectError> {
+    pub(crate) fn key(&self, name: &NodeName) -> Result<NodeKey, ProjectError> {
         self.design
             .resolve(name)
             .map_err(|_| no_such(&name.to_string(), Wanted::Node))
@@ -402,7 +405,7 @@ impl ProjectAt<'_> {
     /// names: as a row writes it, by a folder that declares the deliverable
     /// before its path, or by its path in the repository. A file neither the
     /// tree holds nor a row names is refused.
-    fn file_at(&self, file: &NamedCodeFile) -> Result<FileAt, ProjectError> {
+    pub(crate) fn file_at(&self, file: &NamedCodeFile) -> Result<FileAt, ProjectError> {
         let none = || no_such(&file.to_string(), Wanted::CodeFile);
         let at = match &file.0 {
             CodeFileName::Row(file) => file.clone(),
@@ -460,6 +463,20 @@ impl ProjectAt<'_> {
         Ok(match &at.item {
             None => self.files().is_file(&path)?,
             Some(item) => (self.reading.read(&path)?).is_some_and(|file| file.find(item).is_some()),
+        })
+    }
+
+    /// The code rows to remove, their file named by the tree or by a row, since a fallen row's item is gone.
+    fn untie(
+        &self,
+        node: &NodeName,
+        file: &NamedCodeFile,
+        item: Option<&Cell>,
+    ) -> Result<Asked, ProjectError> {
+        Ok(Asked::Untie {
+            node: self.key(node)?,
+            file: self.file_at(file)?,
+            item: item.cloned(),
         })
     }
 
@@ -598,7 +615,7 @@ pub trait Outlines {
 }
 
 impl Folder {
-    /// The answer to `call` over this design folder, the outlines read through `outlines`. An edit writes the folder only when `may_write`, and a preview writes nothing.
+    /// The answer to `call` over this design folder, the outlines read through `outlines`. An edit, a tie or an untie writes the folder only when `may_write`, and a preview writes nothing.
     ///
     /// # Errors
     /// When a file under the folder cannot be read or written.
@@ -622,8 +639,22 @@ impl Folder {
             }
             Err(why) => ToolRefused::from(why).into(),
         };
+        let retied = |retied: Retied| -> Result<ToolSaid, ProjectError> {
+            Ok(match retied {
+                Ok((changed, table)) => {
+                    if let Some(table) = table {
+                        self.write(&DesignWrites::from(table))?;
+                    }
+                    ToolSaid::tied(changed)
+                }
+                Err(why) => ToolRefused::untied(why).into(),
+            })
+        };
         Ok(match asked {
             Asked::Read(query) => read_answer(&at, &query),
+            Asked::Tie(_) | Asked::Untie { .. } if !may_write => ToolRefused::NO_TIES.into(),
+            Asked::Tie(source) => retied(at.tie_rows(&source)?)?,
+            Asked::Untie { node, file, item } => retied(at.untie_rows(node, &file, item.as_ref()))?,
             Asked::Edit { request, preview } => match design.edit(&request) {
                 Ok(edit) => {
                     if !preview && !may_write {

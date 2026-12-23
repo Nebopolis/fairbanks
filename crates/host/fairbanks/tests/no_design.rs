@@ -54,9 +54,11 @@ const WORDS: &[(&str, &[&str])] = &[
     ("show", &["m"]),
     ("split_at", &["a", "m", "b"]),
     ("split_file", &["a", "a.fair"]),
+    ("tie", &["m", "src/lib.rs"]),
     ("ties", &["m"]),
     ("trace", &["m"]),
     ("unexport", &["m"]),
+    ("untie", &["m", "src/lib.rs"]),
     ("view", &["m", "-"]),
 ];
 

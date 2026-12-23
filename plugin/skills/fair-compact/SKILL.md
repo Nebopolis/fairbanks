@@ -28,6 +28,7 @@ Use the `fairbanks` binary in this plugin's `bin/` directory, or a `fairbanks` o
 | Print the first and last few KiB of the findings of the folder or node you changed, as an agent | `fairbanks check --cut design SCOPE` |
 | Show a node with its attributes in effect, its referrers, its ties, or what its code states | `fairbanks design show`, `refs`, `ties`, `facts` |
 | Follow a node from rule to code to test | `fairbanks design trace DIR NODE` |
+| Tie a node to the code that carries, places or tests it, or remove its ties to a file | `fairbanks design tie DIR NODE FILE [ITEM] [--role ROLE]`, `tie DIR --from ROWS` (`-` reads standard input), `untie DIR NODE FILE [ITEM]` |
 | List every hole, debt and question, the most reached first | `fairbanks design open DIR` |
 | Show what the step check said of a rule | `fairbanks design explain DIR RULE` |
 | Show a node as a code tile, a reviewer or a page receives it | `fairbanks design render DIR NODE... --view design\|annotated\|tile\|doc`, `fairbanks design review DIR NODE... --base BEFORE_DIR`, or `fairbanks design render_interface DIR FOLDER...` |
@@ -131,7 +132,16 @@ Fill a hole with `fairbanks design resolve DIR NODE VALUE`. No decision node rec
 
 ### 10. Tie the model to the code
 
-Each row of `meta/ties.tsv` ties a node, by id, to a file of a crate and an item in it, with a role: `carries`, `places`, `tests`, `page` or `none` (`LANGUAGE.md` section 16). The row names the crate by the id of its `via` line and the file by its path under the crate's folder, `t7m2qa1c:src/lib.rs`. A `none` row names the crate alone, `t7m2qa1c`, and says that crate holds no code of the node. A row is a reference from the node to the code that implements it. The check reports a row whose node, file or item is gone, and never compares a node with its code. Tie each enum, constant and interface to the item that carries it, and each machine and section to the file that places it. Tie a test that runs the code, such as one that writes a `# fair-trace 1` trace, to the node it exercises. For a new design whose code does not exist yet, add each tie when its code lands.
+A tie says that a change of the node needs a change of that item. Write ties with `fairbanks design tie`, not by hand. The role is `carries` (the default), `places` or `tests`.
+
+```bash
+fairbanks design tie design jobs.job_state src/lib.rs JobState
+fairbanks design tie design jobs.job src/job.rs --role places
+```
+
+`ROWS` holds one row a line: node, file, optional item and optional role, split by tabs. All its rows are written, or none. A `none` row says that a crate holds no code of the node, and a `page` row ties a node to a page heading. `LANGUAGE.md` section 16 states both.
+
+The check reports a tie whose node, file or item is gone, and never compares a node with its code. Tie each enum, constant and interface to the item that carries it, and each machine and section to the file that places it. Tie a test that runs the code, such as one that writes a `# fair-trace 1` trace, to the node it exercises. For a new design whose code does not exist yet, add each tie when its code lands.
 
 ### 11. Check, and triage every finding
 
