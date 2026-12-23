@@ -174,12 +174,7 @@ impl Folder {
         let facts = Facts::new(Arc::clone(&files) as Revision);
         let base_language = Language::new(opening.std().clone());
         let settings = facts.own_settings(&base_language)?;
-        let language = if settings.imports.is_empty() {
-            base_language
-        } else {
-            let extras = crate::imports::load_world_imports(&dir, &settings.imports)?;
-            Language::new(opening.std().with_extra(&extras)?)
-        };
+        let language = Language::importing(opening.std(), &dir, settings)?;
         Ok(Folder {
             facts,
             files,
@@ -196,7 +191,7 @@ impl Folder {
             facts: Facts::new(Arc::clone(&files) as Revision),
             files,
             opening: self.opening.clone(),
-            language: Language::new(self.language.std().clone()),
+            language: self.language.unread(),
             dir: self.dir.clone(),
         }
     }
@@ -299,7 +294,7 @@ impl Folder {
         let read = DesignRead::of(&self.language, edit.files().clone());
         let settings = self.facts.own_settings(&self.language)?;
         let table = self.facts.own_ties()?;
-        let written = self.facts.at(&read, settings, table);
+        let written = self.facts.at((&self.language, &read), settings, table);
         let ties = written.tie_lifted(lifted.ties())?;
         Ok(DesignWrites {
             design: edit.into_change(),
@@ -387,7 +382,7 @@ impl Folder {
             )?)
         })?;
         Ok(facts.at(
-            design,
+            (&self.language, design),
             facts.own_settings(&self.language)?,
             facts.own_ties()?,
         ))

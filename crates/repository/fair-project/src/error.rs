@@ -188,12 +188,16 @@ fair_base::error!(SettingFault: fair_lang::FindingCites {
     SettingFault::NoImportPath => ["an import's path is empty"],
     SettingFault::NoImportVersion(why) => [source(why)],
     SettingFault::ImportVersionMismatch { alias, expected, found } => [
-        "world import `", text(alias.as_str()), "` expects `# fair ", text(expected),
+        "import `", text(alias.as_str()), "` expects `# fair ", text(expected),
         "`, but its project.fair declares ", text(found),
     ],
-    SettingFault::ImportNoWorld { alias, path } => [
-        "world import `", text(alias.as_str()), "` has no `.fair` files under `",
-        text(path.display()), "/world`",
+    SettingFault::ImportCycle { alias } => [
+        "import `", text(alias.as_str()), "` closes a cycle: its project imports the one that imports it",
+    ],
+    SettingFault::ImportClash { alias, path, held, held_path } => [
+        "import `", text(alias.as_str()), "` is `", text(path.display()), "`, and import `",
+        text(held.as_str()), "` is `", text(held_path.display()),
+        "`: a project has one name in every design that imports it here",
     ],
     SettingFault::EmptyOrchestrator => ["`orchestrator` command starts with an empty program name"],
 });

@@ -47,7 +47,7 @@ Run `fairbanks design --help` for this build's ops (the MCP `design` tool expose
 - Tie a design to the code that implements it.
 - Write or edit a `.fair` file, whose first line is `# fair`.
 - Read and triage `fairbanks check design` output.
-- Write the levels above a design: the world it works in, and an overview of its parts, journeys, guarantees and choices.
+- Add a layer to a design: more detail under one part, or a view above the detail for a reader.
 
 ## Before You Start
 
@@ -165,40 +165,37 @@ Follow this layout and review sequence for each adopted crate:
 6. Drive each machine's conformance trace by observing live crate state rather than hardcoding transition lists.
 7. Audit the adopted folder with `fairbanks design fmt --check design`, `fairbanks design audit design`, `fairbanks design shape design`, `fairbanks design costs design`, `fairbanks design open design`, `fairbanks design untyped design`, and `fairbanks check design`, and read each `.fair` file side by side against the crate's public boundary and tests.
 
-## Levels above the design
+## Layers of a design
 
-A design can carry two levels above its detail, written in the same `.fair` and checked by `fairbanks check design`. The world level states the systems the project does not own and what the project takes on trust about them (see `examples/todo/design/world.fair` for a minimal external component). The overview states the parts the project is built from, the journeys through them, the project's guarantees and its owner's choices. Neither restates detail. Each line is a structure, a journey, an assumption, a guarantee or a choice. Write them after the detail checks clean.
+A design has the layers its subject needs, and none is required. Folder and file names carry no meaning to the checker. A folder's `pub` nodes are its boundary: what another folder, layer or project may read and rely on. Split a folder when its boundary is much smaller than what it holds.
 
-### The world folder
+To add detail to one part, write a new folder that refines it:
 
-- Declare each system the project does not own in a `world` folder, as a `pub component` with `via observed.outside`, and `{ version = ... }` where the design assumes one. Detail files import them with `use world { ... }`. To move an existing component there, run `fairbanks design export` on it and then `fairbanks design move`, which keep its id and spell its references.
-- Export the set of them, ``pub const outside: set[KIND[`component`]] = { ... }``, and check that it names every outside component a flow reaches, with a model rule over `flows`: `∀ f ∈ flows · (attr_of(f.from, observed.outside) ≠ none ⇒ f.from ∈ outside) ∧ (attr_of(f.to, observed.outside) ≠ none ⇒ f.to ∈ outside)`.
-- State there what the project takes on trust about those systems, as step 5a says. Keep only what is out of the ordinary: what the project relies on that the system's own documentation does not promise, or that a reader would not expect.
-- The world folder sits inside the top folder, so it cannot import the top folder's names. A type it needs lives in the world folder, or the node that needs it stays in the detail.
-- The project's guarantees go in the overview, because the world folder cannot name the detail's rules.
+- Mark each component of the detail that carries a share of the part `via world.part_of { of = PART }`, from `std.world`. The part's folder exports it, and the detail imports it.
+- The checks hold the parts to the whole. Each op or event the part exchanges with an outside component is exchanged by one of its parts (`refinement.uncovered_ingress`, `refinement.uncovered_egress`), and a part exchanges nothing with the outside that the whole does not state (`refinement.unlisted_boundary`).
+- The import runs from the detail up, so the summary never names the detail. State a guarantee in the layer whose terms it uses, and do not state it again in another.
 
-### The overview
+These views help a reader of a large design. Write one where someone asks its question:
 
-Write the overview as `overview.fair` in the top folder, in these sections:
+- **Outside systems.** Declare each system the project does not own as a `pub component` with `via observed.outside`, and `{ version = ... }` where the design assumes one, in one place that the others import. State there what the project takes on trust about it that its own documentation does not promise, or that a reader would not expect. A set, ``pub const outside: set[KIND[`component`]] = { ... }``, is held to every flow by a model rule: `∀ f ∈ flows · (attr_of(f.from, observed.outside) ≠ none ⇒ f.from ∈ outside) ∧ (attr_of(f.to, observed.outside) ≠ none ⇒ f.to ∈ outside)`.
+- **Structure.** ``const parts: set[KIND[`component`]] = { ... }``, with a model rule that every flow to or from the outside meets one of them: `∀ f ∈ flows · (f.from ∈ outside ⇒ f.to ∈ parts) ∧ (f.to ∈ outside ⇒ f.from ∈ parts)`.
+- **Journeys.** One function, ``fn hop(a: KIND[`component`], b: KIND[`component`], item: KIND[`op` ∪ variant]) = ∃ f ∈ flows · f.from = a ∧ f.to = b ∧ item ∈ f.items``, and one rule per journey, its hops in order: `rule j_deliver must then hop(dispatcher, receiver, Webhook.Post) ∧ hop(receiver, dispatcher, delivery_event.succeeded)`. The item is a reference to the op or variant, so a variant whose enum carries fields is named the same way. A journey that cannot be written as hops is a finding, such as a value that reaches a component when no flow carries it on. The check confirms that each hop's flow exists, not that its receiver acts on what arrives, and nothing checks timing across machines.
 
-- Structure: ``const parts: set[KIND[`component`]] = { ... }``, the components the project is built from, and a model rule that every flow to or from the outside meets one of them: `∀ f ∈ flows · (f.from ∈ outside ⇒ f.to ∈ parts) ∧ (f.to ∈ outside ⇒ f.from ∈ parts)`.
-- Journeys: one function, ``fn hop(a: KIND[`component`], b: KIND[`component`], item: KIND[`op` ∪ variant]) = ∃ f ∈ flows · f.from = a ∧ f.to = b ∧ item ∈ f.items``, and one rule per journey, its hops in order: `rule j_deliver must then hop(dispatcher, receiver, Webhook.Post) ∧ hop(receiver, dispatcher, delivery_event.succeeded)`. The item is a reference to the op or variant, so a variant whose enum carries fields is named the same way. A journey that cannot be written as hops is a finding, such as a value that reaches a component when no flow carries it on.
+Test a layer by what breaks it. In a copy of the design, delete a flow that a journey uses, or remove a member of `outside` or `parts`, and check that its rule breaks. Then give a fresh agent the layer alone and ask it the questions the layer is for. What it gets wrong or cannot find is a gap. A layer that grows toward the size of the one below is restating it.
 
-The overview holds no machine, record, or function body.
+For each guarantee, run `fairbanks design trace design RULE`. A rule the trace marks provisional, which rests on a hole, is a guarantee nothing shows yet: state it `by check`, or in a model or probe.
 
-### Checking the levels
+### Import another project
 
-1. Run `fairbanks design fmt design`, then `fairbanks check --cut design world` and `fairbanks check --cut design .`, whose scope is the top folder's files, `overview.fair` among them. Neither level may have a finding.
-2. Mutate a copy, `cp -r design /tmp/levels`, and check the copy after each change. Each change must break its rule: delete a flow a journey uses (the journey computes to false), remove a member of `outside` (the outside rule breaks), remove a member of `parts` (the boundary rule breaks). A change that breaks nothing means the rule checks nothing.
-3. For each guarantee, run `fairbanks design trace design RULE`. A rule the trace marks provisional, which rests on a hole, is a guarantee nothing shows yet: state it `by check`, or in a model or probe.
-4. Measure each level against the design and the code, in characters with whitespace removed: `cat design/overview.fair | tr -d '[:space:]' | wc -c`, and the same over the `world` folder and over every `.fair` file. A level that grows toward the size of the detail is restating it.
-5. Give a fresh agent only the world folder and the overview, and ask it to name the outside systems, the journeys, and the assumptions. Anything it gets wrong or cannot find is a gap in the levels.
+`[imports.NAME]` in `design/meta/settings.toml` mounts another project's whole design under `extra.NAME`. Its folders keep their paths, and only their `pub` nodes are seen:
 
-### What the checks cannot show yet
+```
+[imports.people]
+path = "/home/me/people/design"
+version = "1.0"
+```
 
-- That each hop of a journey leads to the next. The check confirms each hop's flow exists, not that its receiver acts on what arrives.
-- Timing across machines.
-- Outside systems shared between projects. Each project declares its own in its `world` folder.
+`use extra.people.oncall { rota }` then reads `rota` from its `oncall` folder. `path` is absolute or from this `design/`, and `version` is the one on line 1 of its `project.fair`. The projects it imports are mounted too, so a project has one name in every design that reads it, and imports form no cycle. The design check also proves, in the imported project, each node that a design names there and what that node reads. A failure is a `project.import` error here, with the finding. Failures elsewhere in that project are its own.
 
 ## Reading the Output
 

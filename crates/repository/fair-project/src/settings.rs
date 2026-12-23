@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use toml::Spanned;
 
-use crate::{Mode, ProjectError, ProjectFailed, SettingFault, Settings, WorldImport};
+use crate::{Mode, ProjectError, ProjectFailed, ProjectImport, SettingFault, Settings};
 
 /// The branch a host commits on when HEAD is on a default branch and the settings name none.
 const SCRATCH: &str = "fair/scratch";
@@ -202,7 +202,7 @@ impl Settings {
                 })?;
             imports.insert(
                 name,
-                WorldImport {
+                ProjectImport {
                     path: PathBuf::from(raw_path),
                     version,
                 },

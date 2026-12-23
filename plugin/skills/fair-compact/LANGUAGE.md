@@ -89,7 +89,7 @@ Cases: `reading__a_hand_rename_keeps_its_id_and_an_edited_transition_keeps_its_o
 - The import graph is acyclic, a folder and the folders inside it included, and a cycle is an error that lists it. The checker reads only the `pub` nodes of a folder another folder imports.
 - A `use std.NAME` whose last segment also names a node of the file's folder, or a folder the file sees (its own, one beside it or inside it, or a top folder), is a names error.
 - Against the design at a base, the interfaces check finds each export gone (`interfaces.removed`), each function, effect or op that takes fewer values (`interfaces.narrowed`), and each that gives values it did not give (`interfaces.widened`). A contract under a function narrows what it gives as a refinement of its result does, so a refined result restated as a contract widens nothing.
-- A cross-project import at a pinned version, which reads that project's `pub` nodes only, is deferred.
+- Another project's design is mounted whole under `extra.NAME`, a name the project's settings give it. Its folders keep their paths, so `use extra.people.oncall { rota }` reads `rota` from its folder `oncall`. Only its `pub` nodes are seen, and its own files resolve their names from its own top folder.
 
 ```
 # fair

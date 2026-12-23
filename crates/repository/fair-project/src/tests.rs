@@ -1688,7 +1688,7 @@ fn pinned_world_import_loads_world_contract_and_rejects_version_mismatch() {
             ),
             (
                 "downstream/design/project.fair",
-                "# fair 1.0\nuse std.world { touches }\nuse extra.upstream { upstream, UpstreamApi }\n\
+                "# fair 1.0\nuse std.world { touches }\nuse extra.upstream.world { upstream, UpstreamApi }\n\
                  component app\n  via touches { paths = { \"upstream.lock\" } }\n\
                  flow app → upstream { UpstreamApi.Ping }\n",
             ),
@@ -1753,7 +1753,7 @@ fn repository_open_loads_pinned_world_imports() {
             ),
             (
                 "downstream/design/project.fair",
-                "# fair 1.0\nuse std.world { touches }\nuse extra.upstream { upstream, UpstreamApi }\n\
+                "# fair 1.0\nuse std.world { touches }\nuse extra.upstream.world { upstream, UpstreamApi }\n\
                  component app\n  via touches { paths = { \"upstream.lock\" } }\n\
                  flow app → upstream { UpstreamApi.Ping }\n",
             ),
@@ -1783,6 +1783,93 @@ fn repository_open_loads_pinned_world_imports() {
             .any(|c| c.starts_with("names.") && c != "names.no_row"),
         "Repository::open must resolve imported names cleanly, got: {repo_codes:?}"
     );
+}
+
+/// The project findings of the design at `design`, one line each.
+fn project_findings(design: &Path, open: &Opening) -> Vec<String> {
+    let folder = Folder::read(design, open).unwrap();
+    let at = folder.at().unwrap();
+    let placed = at.design().placed(at.findings().unwrap());
+    placed.iter().map(ToString::to_string).collect()
+}
+
+#[test]
+fn an_import_that_does_not_stand_is_found_where_the_design_rests_on_it() {
+    let dir = fair_os::Scratch::new().unwrap();
+    let open = opening();
+    // `app` imports `rest`, which imports `team`.
+    write(
+        dir.path(),
+        &[
+            ("team/design/project.fair", "# fair 1.0\n"),
+            (
+                "team/design/size/size.fair",
+                "# fair\npub type rota = int where 4 ≤ self ∧ self ≤ 6\n\
+                 pub fn half(n: rota) → int = n - 3\n  rule two_at_least must then result ≥ 2\n",
+            ),
+            ("rest/design/project.fair", "# fair 1.0\n"),
+            (
+                "rest/design/meta/settings.toml",
+                "[imports.team]\npath = \"../../team/design\"\nversion = \"1.0\"\n",
+            ),
+            (
+                "rest/design/off/off.fair",
+                "# fair\nuse extra.team.size { rota }\n\
+                 pub fn spare(n: rota) → int = n - 4\n  rule never_empty must then result ≥ 1\n\
+                 pub fn doubled(n: rota) → int = n + n\n  rule grows must then result ≥ n\n",
+            ),
+            ("app/design/project.fair", "# fair 1.0\n"),
+            (
+                "app/design/meta/settings.toml",
+                "[imports.rest]\npath = \"../../rest/design\"\nversion = \"1.0\"\n",
+            ),
+        ],
+    );
+    for library in ["team/design", "rest/design"] {
+        let library = dir.path().join(library);
+        let folder = Folder::read(&library, &open).unwrap();
+        folder.fmt().unwrap().unwrap().write(&library).unwrap();
+    }
+    let app = dir.path().join("app/design");
+    let reading = |of: &str| {
+        let text = format!(
+            "# fair\nuse extra.rest.off {{ {of} }}\nfn twice(n: int where 4 ≤ self ∧ self ≤ 6) → int = {of}(n)\n"
+        );
+        write(dir.path(), &[("app/design/app.fair", text.as_str())]);
+        project_findings(&app, &open)
+    };
+    assert_eq!(reading("doubled"), Vec::<String>::new());
+    let broken = reading("spare");
+    assert!(
+        matches!(&broken[..], [one] if one.contains("project.import") && one.contains("off.spare.never_empty")),
+        "{broken:?}"
+    );
+
+    // What an import rests on in its own import counts too.
+    write(
+        dir.path(),
+        &[(
+            "app/design/app.fair",
+            "# fair\nuse extra.team.size { half }\nconst least: int = half(4)\n",
+        )],
+    );
+    let below = project_findings(&app, &open);
+    assert!(
+        matches!(&below[..], [one] if one.contains("size.half.two_at_least")),
+        "{below:?}"
+    );
+
+    write(
+        dir.path(),
+        &[(
+            "team/design/meta/settings.toml",
+            "[imports.app]\npath = \"../../app/design\"\nversion = \"1.0\"\n",
+        )],
+    );
+    let Err(cycle) = Folder::read(&app, &open) else {
+        panic!("a cycle of imports reads");
+    };
+    assert!(cycle.to_string().contains("closes a cycle"), "{cycle}");
 }
 
 #[test]
