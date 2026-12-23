@@ -9,7 +9,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use fair_carry::{Engine, Target};
-use fair_project::{Opening, Repository};
+use fair_os::Disk;
+use fair_project::{Folder, Opening, Repository};
 use fair_protocol::calls::HostCall as _;
 use fair_protocol::views::CheckReply;
 use fair_protocol::{
@@ -79,10 +80,10 @@ impl Jobs {
         crate::opening::opening(self.engine.kinds().clone(), &folders)
     }
 
-    /// Runs `call` from `dir` until its run ends, with custom prover `limits` for the design check, and gives the check result with the verdict the checks decide; `progress` hears about once a minute while it waits. Inside a checkout it runs on the checkout's standing snapshot, its files as they stand with the job's local files: when `limits` is default, a running host's queue takes it in one call that the host answers when the run ends; otherwise, or with no host, this process runs it in a check checkout of the job's pool. Outside any repository it runs the design check of the folder `dir/design` through `DesignCheck::folder`, with no design it forked from.
+    /// Runs `call` from `dir` until its run ends, with custom prover `limits` for the design check, and gives the check result with the verdict the checks decide; `progress` hears about once a minute while it waits. Inside a checkout it runs on the checkout's standing snapshot, its files as they stand with the job's local files: when `limits` is default, a running host's queue takes it in one call that the host answers when the run ends; otherwise, or with no host, this process runs it in a check checkout of the job's pool. Where `dir` lies in a project below the checkout's top, which holds its own design, and outside any repository, only the design check runs, on that project's `design/` folder through `DesignCheck::folder`.
     ///
     /// # Errors
-    /// When `dir` is in no repository and `call` asks a declared check, the project does not read, the tree declares no such check, or a running host refuses the call.
+    /// When `call` asks a declared check outside a repository or of a project below its top, the design check finds no design, the project does not read, the tree declares no such check, or a running host refuses the call.
     pub fn check(
         &self,
         dir: &Path,
@@ -97,19 +98,38 @@ impl Jobs {
             Err(err) if err.kind() == fair_base::Failure::NOT_FOUND => {
                 let design_dir =
                     dir.join(fair_base::RepoDir::from(&fair_base::FolderPath::top()).path_text());
-                if let Some(result) = design_check.folder(
-                    &design_dir,
-                    &opening,
-                    &call,
-                    fair_project::NoBase::OUTSIDE_CHECKOUT,
-                )? {
+                if let Some(result) = design_check.folder(&design_dir, &opening, &call)? {
                     return Ok(result);
                 }
                 return Err(err);
             }
             Err(err) => return Err(err),
         };
+        let looked = repo
+            .root()
+            .join(fair_base::RepoDir::from(&fair_base::FolderPath::top()).path_text());
+        let given = Disk::real(dir);
+        for project in given
+            .ancestors()
+            .take_while(|at| *at != repo.root() && !at.starts_with(&looked))
+        {
+            let Some(design_dir) = Folder::design_of(project)? else {
+                continue;
+            };
+            return design_check
+                .folder(&design_dir, &opening, &call)?
+                .ok_or_else(|| {
+                    Error::from(CallRefused::NestedProject {
+                        project: project.to_path_buf(),
+                        top: repo.root().to_path_buf(),
+                    })
+                });
+        }
         let check_id = call.check();
+        let top_design = Folder::design_of(repo.root())?;
+        if check_id.is_design() && top_design.is_none() {
+            return Err(Error::from(CallRefused::NoDesign { looked, given }));
+        }
         if limits.is_default()
             && let Some(client) = OnDisk
                 .standing(repo.root(), fair_protocol::Caller::default())
@@ -138,20 +158,11 @@ impl Jobs {
                 }
             });
         }
-        if !repo.has_design_branch()? {
-            let design_dir = repo
-                .root()
-                .join(fair_base::RepoDir::from(&fair_base::FolderPath::top()).path_text());
-            if fair_os::Disk::exists(&design_dir)
-                && let Some(result) = design_check.folder(
-                    &design_dir,
-                    &opening,
-                    &call,
-                    fair_project::NoBase::NO_DESIGN_BRANCH,
-                )?
-            {
-                return Ok(result);
-            }
+        if !repo.has_design_branch()?
+            && let Some(design_dir) = top_design
+            && let Some(result) = design_check.folder(&design_dir, &opening, &call)?
+        {
+            return Ok(result);
         }
         let local = repo.local_files()?;
         let on = CheckOn::standing(&repo, dir, &local)?;

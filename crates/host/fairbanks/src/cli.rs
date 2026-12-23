@@ -56,9 +56,12 @@ pub(crate) enum Command {
     /// under the check wrapper. A running host's queue takes it, so it
     /// shares the host's limit and shows in status; with no host this
     /// process runs it. Outside any repository only `design` runs, on the
-    /// folder's design/, with no design to compare interfaces against. It
-    /// exits 0 when the check passes, 1 when it fails and 2 with no verdict.
-    /// The design check fails on an error or a warning.
+    /// folder's design/, with no design to compare interfaces against. In a
+    /// project below the repository's top, which holds its own design/, only
+    /// `design` runs, on that design. A design check that finds no design
+    /// gives no verdict. It exits 0 when the check passes, 1 when it fails
+    /// and 2 with no verdict. The design check fails on an error or a
+    /// warning.
     Check {
         /// Run as if started in DIR.
         #[arg(short = 'C', value_name = "DIR", default_value = ".")]

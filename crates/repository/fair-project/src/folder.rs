@@ -1,6 +1,6 @@
-//! A project read from a design folder on disk that is no repository: the
-//! folder's files under `design/`, and the rest read from the folder that
-//! holds it as they are asked. A walk enters neither git's folder, the
+//! A project read from a design folder on disk, in a repository or outside
+//! one: the folder's files under `design/`, and the rest read from the folder
+//! that holds it as they are asked. A walk enters neither git's folder, the
 //! runtime folder, the folders the caller leaves out, nor the folders a
 //! code language builds into, as the code readers name them. In a git
 //! checkout, a submodule the disk holds no file of reads from the
@@ -23,7 +23,7 @@ use fair_os::{Disk, WorkingTree};
 use fair_ties::TiesTable;
 
 use crate::error::{GitResult as _, io};
-use crate::read::{DesignRead, Facts, Language, Revision, TreeFiles};
+use crate::read::{DesignRead, Facts, Language, Revision, TreeFiles, design_file};
 use crate::{
     Folder, Opening, ProjectAt, ProjectError, ProjectFailed, Repository, RuntimeDir, ToolRefused,
 };
@@ -59,8 +59,6 @@ pub(crate) enum NoBaseReason {
 impl NoBase {
     /// The folder is outside any git repository.
     pub const OUTSIDE_CHECKOUT: NoBase = NoBase(NoBaseReason::OutsideCheckout);
-    /// No tooled job has started in this checkout yet, so it has no design branch.
-    pub const NO_DESIGN_BRANCH: NoBase = NoBase(NoBaseReason::NoDesignBranch);
 }
 
 impl fair_base::TypedText for NoBase {
@@ -151,6 +149,20 @@ impl From<DesignChange> for DesignWrites {
 }
 
 impl Folder {
+    /// The design folder of the project `project`, when it holds a `.fair` file; none of it is read.
+    ///
+    /// # Errors
+    /// When the folder does not list.
+    pub fn design_of(project: &Path) -> Result<Option<PathBuf>, ProjectError> {
+        let design = RepoDir::from(&FolderPath::top());
+        let dir = project.join(design.path_text());
+        let found = WorkingTree::mounted(None, design.clone(), dir.clone()).paths(&design)?;
+        let holds = found
+            .iter()
+            .any(|path| design_file(path).is_some_and(|file| file.as_fair().is_some()));
+        Ok(holds.then_some(dir))
+    }
+
     /// The project whose design folder is `dir`, read over the opening's language, its walks leaving out the folders the opening's caller leaves out.
     ///
     /// # Errors
@@ -246,7 +258,7 @@ impl Folder {
         };
         let repository = Repository::open(&root, opening)?;
         if !repository.has_design_branch()? {
-            return Ok(Err(NoBase::NO_DESIGN_BRANCH));
+            return Ok(Err(NoBase(NoBaseReason::NoDesignBranch)));
         }
         let Some(head) = repository.head_born()? else {
             return Ok(Err(NoBase(NoBaseReason::NoCommits)));

@@ -190,6 +190,20 @@ pub enum CallRefused {
     NoCheckout(PathBuf),
     /// A folder lies inside a checkout and is not its root, so no job's claim is taken there.
     NotCheckoutRoot(PathBuf),
+    /// A design check found no design.
+    NoDesign {
+        /// The folder it looked in.
+        looked: PathBuf,
+        /// The folder it was given.
+        given: PathBuf,
+    },
+    /// A declared check was asked of a project below the checkout's top.
+    NestedProject {
+        /// The project's folder.
+        project: PathBuf,
+        /// The checkout's top.
+        top: PathBuf,
+    },
     /// The job ran in another mode.
     ModeRan(HostMode),
     /// The checkout refused, in the repository's words, with the call a person makes again once they act on it.
@@ -310,6 +324,8 @@ fair_base::words!(CallRefused: FindingCites {
     CallRefused::NotInSession(mode) => ["this host runs its tasks ", text(mode), ". Call start with mode in_session to do them in the session"],
     CallRefused::NoCheckout(dir) => [text(dir.display()), " is no checkout. Call brief to make it"],
     CallRefused::NotCheckoutRoot(dir) => [text(dir.display()), " lies inside a checkout and is not its root"],
+    CallRefused::NoDesign { looked, given } => ["no design in ", text(looked.display()), ", looked for from ", text(given.display())],
+    CallRefused::NestedProject { project, top } => [text(project.display()), " is a project below the top of ", text(top.display()), ", where only check design runs"],
     CallRefused::ModeRan(mode) => ["the job ran ", text(mode), ". Start it that way, or finish it first"],
     CallRefused::Checkout { said, again: None } => [then(said)],
     CallRefused::Checkout { said, again: Some(CallAgain::Start) } => [then(said), "\nThen call start again"],

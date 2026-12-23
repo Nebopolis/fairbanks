@@ -102,38 +102,41 @@ impl DesignCheck {
         })))
     }
 
-    /// The result of the design check of `design_dir` with no base design to compare interfaces against, recording `unbased` as why none was compared, when `call` asks the design check (whole or narrowed to its scope); `None` when `call` asks a declared check.
+    /// The result of the design check of the design folder `design_dir`, read in place, against the design where the checkout that holds it forked, when `call` asks the design check (whole or narrowed to its scope); `None` when `call` asks a declared check.
     ///
     /// # Errors
-    /// The disk fails while reading the folder or a layer.
+    /// Git fails, or the disk fails while reading the folder or a layer.
     pub fn folder(
         &self,
         design_dir: &std::path::Path,
         opening: &fair_project::Opening,
         call: &CheckCall,
-        unbased: NoBase,
     ) -> Result<Option<CheckResult>, RunError> {
         let crate::call::CallKind::Design { scope } = &call.0 else {
             return Ok(None);
         };
         let scope = scope.as_ref();
         let folder = fair_project::Folder::read(design_dir, opening)?;
+        let (base, unbased) = match folder.fork_base(opening)? {
+            Ok(base) => (Some(base), None),
+            Err(why) => (None, Some(why)),
+        };
         let run = match folder.at() {
             Ok(at) => {
-                let read = match self.join(at, None) {
+                let read = match self.join(at, base.as_ref()) {
                     Ok(checked) => Ok(checked),
                     Err(error) if error.failure().of_the_files() => Err(RunError::from(error)),
                     Err(error) => return Err(RunError::from(error)),
                 };
                 DesignRun(Arc::new(RunOf {
                     read,
-                    unbased: Some(unbased),
+                    unbased,
                     on: None,
                 }))
             }
             Err(error) if error.failure().of_the_files() => DesignRun(Arc::new(RunOf {
                 read: Err(RunError::from(error)),
-                unbased: Some(unbased),
+                unbased,
                 on: None,
             })),
             Err(error) => return Err(error.into()),

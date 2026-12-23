@@ -350,6 +350,39 @@ fn check_design_runs_in_a_tooled_worktree_before_start() {
     );
 }
 
+/// A project below a repository's top is checked on its own design, and a check that finds no design gives no verdict.
+#[test]
+fn a_project_below_the_top_is_checked_on_its_own_design() {
+    let top = Scratch::new().unwrap();
+    let nested = top.path().join("lib");
+    write(&nested, "src/lib.rs", "");
+    write(
+        &nested,
+        "design/x.fair",
+        "# fair 1.0\nfn f → int = 1\nrule r_false must then f = 2\n",
+    );
+    git(top.path(), &["init", "--quiet", "-b", "main"]);
+    git(top.path(), &["add", "--all"]);
+    git(top.path(), &["commit", "--quiet", "-m", "Start"]);
+
+    for dir in [nested.clone(), nested.join("src"), nested.join("design")] {
+        let ran = binary(&["design"], &dir);
+        let out = out_of(&ran);
+        assert!(ran.by().verdict().failed(), "{}: {out}", dir.display());
+        assert!(out.contains("error[steps.breaks]"), "{out}");
+        assert!(!out.contains("no interface was compared"), "{out}");
+    }
+    for (args, dir, said) in [
+        (["design"], top.path(), "no design in "),
+        (["test"], nested.as_path(), "is a project below the top of "),
+    ] {
+        let ran = binary(&args, dir);
+        let err = ran.printed().err().to_string();
+        assert!(!ran.succeeded(), "{err}");
+        assert!(err.contains(said), "{err}");
+    }
+}
+
 #[test]
 fn plugin_protocol_mismatch_refuses_to_run() {
     let dir = Scratch::new().unwrap();
