@@ -93,6 +93,8 @@ fn a_rename_rewrites_every_name_and_the_node_keeps_its_key() {
     assert_eq!(before.len(), 8, "{before}");
     let (_, reach) = tool(path, "reach", &["rename", "jobs.spare", "room"]);
     assert!(reach.contains("reaches rule jobs.r_spare"), "{reach}");
+    // No row ties the design to code, and the answer says so.
+    assert!(reach.contains("\nno code: "), "{reach}");
     let (ok, printed) = tool(path, "rename", &["jobs.spare", "room"]);
     assert!(ok, "{printed}");
     let text = written(&path.join("jobs/x.fair"));
