@@ -281,11 +281,32 @@ pub enum SourceSlice {
     /// Non-test code tokens (items, non-doc attributes, crate lints), excluding comments. The
     /// outer docs a clap derive prints as help are code.
     Production,
+    /// Non-test executable code tokens, excluding both regular comments and clap CLI help docs
+    /// or help-only attributes (`about`, `long_about`, `help`, `long_help`, `before_help`,
+    /// `after_help`, `before_long_help`, `after_long_help`, `help_heading`).
+    Logic,
+    /// Clap CLI help doc comments and help-only attribute arguments on `Parser`, `Args`,
+    /// `Subcommand`, and `ValueEnum` items.
+    HelpDocs,
     /// Test-only code tokens (`#[cfg(test)]`, `#[test]` items), excluding comments.
     Test,
     /// Comments and literal `#[doc = "..."]` / `#![doc = "..."]` attributes, less the outer docs
     /// a clap derive prints.
     Comments,
+}
+
+/// One clap CLI help entry extracted from a Rust source file (`///` doc or help attribute).
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[non_exhaustive]
+pub struct ClapHelpItem {
+    /// 1-based starting line number in the file.
+    pub line: std::num::NonZeroU32,
+    /// Nearest enclosing or attached Rust symbol path (for example `Cli::env` or `Command::List`).
+    pub anchor: Box<str>,
+    /// Source kind (`"doc"`, `"about"`, `"long_about"`, `"after_help"`, `"help"`, etc.).
+    pub kind: Box<str>,
+    /// Help text body.
+    pub text: Box<str>,
 }
 
 /// Syntax kind of a Rust comment or literal doc attribute.

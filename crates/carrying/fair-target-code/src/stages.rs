@@ -4,6 +4,7 @@ use fair_lang::{CodeFolder, Covering, LayerName};
 use fair_layer::engine::LayerOf;
 
 use crate::bodies::BodiesLayer;
+use crate::cli_docs::CliDocsLayer;
 use crate::comments::CommentsLayer;
 use crate::module_map::ModuleMap;
 use crate::skeleton::Skeleton;
@@ -18,6 +19,8 @@ pub(crate) enum CodeLayer {
     Skeleton,
     /// The bodies, which write the crate's code.
     Bodies,
+    /// The CLI help polish pass, active only on Rust crates declaring clap CLI types.
+    CliDocs,
     /// The comments pass, which strips/builds the dossier and writes caller docs and maintainer notes.
     Comments,
     /// The ties pass, which ties the crate's nodes to its code.
@@ -26,10 +29,11 @@ pub(crate) enum CodeLayer {
 
 impl CodeLayer {
     /// Every layer of the `crate` kind, in the order they run.
-    pub(crate) const ALL: [CodeLayer; 5] = [
+    pub(crate) const ALL: [CodeLayer; 6] = [
         CodeLayer::ModuleMap,
         CodeLayer::Skeleton,
         CodeLayer::Bodies,
+        CodeLayer::CliDocs,
         CodeLayer::Comments,
         CodeLayer::Ties,
     ];
@@ -40,6 +44,7 @@ impl CodeLayer {
             CodeLayer::ModuleMap => fair_base::fixed!(LayerName, "module_map"),
             CodeLayer::Skeleton => fair_base::fixed!(LayerName, "skeleton"),
             CodeLayer::Bodies => fair_base::fixed!(LayerName, "bodies"),
+            CodeLayer::CliDocs => fair_base::fixed!(LayerName, "cli_docs"),
             CodeLayer::Comments => fair_base::fixed!(LayerName, "comments"),
             CodeLayer::Ties => fair_base::fixed!(LayerName, "ties"),
         }
@@ -51,6 +56,7 @@ impl CodeLayer {
             CodeLayer::ModuleMap => Box::new(ModuleMap::new()),
             CodeLayer::Skeleton => Box::new(Skeleton::new()),
             CodeLayer::Bodies => Box::new(BodiesLayer::new()),
+            CodeLayer::CliDocs => Box::new(CliDocsLayer::new()),
             CodeLayer::Comments => Box::new(CommentsLayer::new()),
             CodeLayer::Ties => Box::new(Ties::new()),
         }

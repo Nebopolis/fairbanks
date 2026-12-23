@@ -1,6 +1,6 @@
 [package]
 name = "fair-target-docs"
-description = "The docs target: each declared page written section by section"
+description = "The docs target: unified Markdown files and multi-page doc folders with item-level ties, diagrams, cross-references, and editorial polish"
 license = "AGPL-3.0-or-later"
 version.workspace = true
 edition.workspace = true
@@ -8,18 +8,22 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-# The form a page and its outline are read into and printed from, the owner's one read of each.
+# The form a page, its outline, and its doc plan are read into and printed from.
 fair-form = { workspace = true }
-# Node keys, design parts and paths.
+# Node keys, design parts, digests, and repository paths.
 fair-base = { workspace = true }
-# A page's sections, their parts, and the kind's declaration.
+# Deliverable forms, item-level doc extraction, and diagram facts from .fair designs.
 fair-lang = { workspace = true }
-# The follow rule's wording, which the brief and a refusal state.
+# Tied Rust symbols and clap CLI help metadata surfaced into doc dossiers.
+fair-code = { path = "../../code/fair-code" }
+# Tie roles and page tie placement.
 fair-ties = { path = "../../code/fair-ties" }
-# The layer contract the target implements.
+# The layer, transform, and post-carry audit contracts the target implements.
 fair-layer = { path = "../fair-layer" }
-# Reads a page's headings as CommonMark does, in place of a hand reader of heading and fence lines.
+# Parses Markdown headings, links, and fenced code blocks per CommonMark/GFM.
 pulldown-cmark.workspace = true
+# Typed serialization of doc plans decoded and printed through fair-form's Json.
+serde = { workspace = true, features = ["derive"] }
 
 [dev-dependencies]
 # The tests' files, written and read as text of their own.

@@ -99,15 +99,28 @@ fn folder(dir: &fair_os::Scratch, opening: &Opening) -> Folder {
     Folder::read(&dir.path().join("design"), opening).expect("the folder reads")
 }
 
-/// The page's one stage over `at`, read through the kinds `in_use`, handed to `then`.
+/// A named stage (`doc_map` or `document`) over `at`, read through `in_use`, handed to `then`.
+fn with_named_stage<T>(
+    in_use: &InUse,
+    at: ProjectAt<'_>,
+    layer: &str,
+    then: impl FnOnce(&dyn StageAt, &ProjectAt<'_>) -> T,
+) -> T {
+    let revision = in_use.read(at);
+    let stage = revision
+        .stages()
+        .find(|s| s.stage().layer.name().name().as_str() == layer)
+        .unwrap_or_else(|| panic!("expected `{layer}` stage"));
+    then(stage.as_ref(), revision.at())
+}
+
+/// The page's `document` stage over `at`, read through the kinds `in_use`, handed to `then`.
 fn with_stage<T>(
     in_use: &InUse,
     at: ProjectAt<'_>,
     then: impl FnOnce(&dyn StageAt, &ProjectAt<'_>) -> T,
 ) -> T {
-    let revision = in_use.read(at);
-    let stage = revision.stages().next().expect("the page's stage");
-    then(stage.as_ref(), revision.at())
+    with_named_stage(in_use, at, "document", then)
 }
 
 /// The key of the node `name` in `at`'s design.
@@ -170,7 +183,7 @@ fn a_carry_states_each_constant_and_writes_only_its_own_sections() {
     let at = read.at().expect("the project reads");
     with_stage(&in_use, at, |stage, at| {
         let (_, units) = stage.units().expect("the units read");
-        let limits = [unit_reading(units, node(at, "limits"))];
+        let limits = [unit_reading(units, node(at, "max_items"))];
         let next = [unit_reading(units, node(at, "next_item"))];
         let refused = |stale: &[UnitKey], page: String| -> Vec<String> {
             let mut facts = TaskFacts::made((stale, Direction::Carry));
@@ -223,7 +236,7 @@ fn a_page_states_a_duration_in_any_units_that_come_to_it() {
     let at = read.at().expect("the project reads");
     with_stage(&in_use, at, |stage, at| {
         let (_, units) = stage.units().expect("the units read");
-        let limits = [unit_reading(units, node(at, "limits"))];
+        let limits = [unit_reading(units, node(at, "max_wait"))];
         let refused = |said: &str| -> Vec<String> {
             let mut facts = TaskFacts::made((&limits[..], Direction::Carry));
             facts.stale = &limits;
@@ -413,7 +426,7 @@ fn a_standing_cascade_on_a_tracked_page_opens_doc_behind_with_each_sections_sugg
     let at = read.at().expect("the project reads");
     with_stage(&in_use, at, |stage, at| {
         let (_, units) = stage.units().expect("the units read");
-        let limits = unit_reading(units, node(at, "limits"));
+        let limits = unit_reading(units, node(at, "max_items"));
         let next = unit_reading(units, node(at, "next_item"));
         let behind: BTreeSet<UnitKey> = [limits.clone(), next.clone()].into();
         let shared: BTreeMap<RepoPath, String> = BTreeMap::from([(guide(), GUIDE.to_owned())]);
@@ -579,4 +592,428 @@ fn covering_a_part_the_design_lacks_gives_a_refusal_without_failing_units() {
         let text = fair_base::Plainly(&text).to_string();
         assert!(text.contains("sub"), "{text}");
     });
+}
+
+#[test]
+fn free_natural_headings_with_stated_page_ties_accept_and_persist_without_fair_names() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let dir = guide_project(&opening, GUIDE);
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("the project reads");
+    with_stage(&in_use, at, |stage, at| {
+        let (_, units) = stage.units().expect("the units read");
+        let stale: Vec<UnitKey> = units.keys().cloned().collect();
+        let max_items = node(at, "max_items");
+        let next_item = node(at, "next_item");
+
+        let prose = concat!(
+            "# List User Guide\n\n",
+            "Track work cleanly with bounded queues.\n\n",
+            "## Capacity and Quotas\n\n",
+            "Each list holds up to 100 items before rejecting new entries.\n\n",
+            "## Advancing the Cursor\n\n",
+            "Calling the step helper increments the index by one.\n",
+        );
+
+        let mut facts = TaskFacts::made((&stale[..], Direction::Carry));
+        facts.stale = &stale;
+        let merged: BTreeMap<RepoPath, String> = BTreeMap::from([(guide(), prose.to_owned())]);
+        let paths = BTreeSet::from([guide()]);
+        let changed = ChangedFiles::new(&merged, &paths);
+        let mut rows = at.editing();
+        let mut submitted = Submitted::default();
+        submitted.ties.add.push(fair_project::StatedTie {
+            node: max_items.to_string().parse().expect("cell"),
+            role: fair_ties::TieRole::PAGE,
+            place: Some("Capacity and Quotas".parse().expect("cell")),
+            item: None,
+            reason: None,
+        });
+        submitted.ties.add.push(fair_project::StatedTie {
+            node: next_item.to_string().parse().expect("cell"),
+            role: fair_ties::TieRole::PAGE,
+            place: Some("Advancing the Cursor".parse().expect("cell")),
+            item: None,
+            reason: None,
+        });
+
+        let wrote = stage
+            .accept(&facts, at.design(), &merged, changed, &submitted, &mut rows)
+            .expect("accept judges");
+        assert!(
+            wrote.refused().is_empty(),
+            "free natural headings with stated ties must accept: {:?}",
+            wrote.refused()
+        );
+        let page = at
+            .design()
+            .deliverables()
+            .iter()
+            .next()
+            .expect("the page")
+            .key;
+        let placed: BTreeMap<NodeKey, String> = rows
+            .pages_of(page)
+            .map(|(n, c)| (n, c.to_string()))
+            .collect();
+        assert_eq!(
+            placed.get(&max_items).map(String::as_str),
+            Some("Capacity and Quotas")
+        );
+        assert_eq!(
+            placed.get(&next_item).map(String::as_str),
+            Some("Advancing the Cursor")
+        );
+    });
+}
+
+#[test]
+fn folder_deliverable_plans_pages_orders_index_after_topics_and_carries_back_edits() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let project_fair = concat!(
+        "# fair 1.0\n",
+        "deliver.page handbook {\n",
+        "  path = \"../docs\",\n",
+        "  kind = architecture,\n",
+        "  about = \"Architecture handbook for the worker service.\",\n",
+        "  covers = { limits, next_item }\n",
+        "}\n",
+    );
+    let dir = project(
+        &opening,
+        &[
+            ("project.fair", project_fair),
+            ("items.fair", ITEMS),
+            ("next.fair", NEXT),
+        ],
+        "",
+    );
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("the project reads");
+
+    // 1. `doc_map` activates for folder deliverables and produces one plan unit; its transform
+    //    seeds `.fair/docs/<KEY>/doc_map/plan.json`.
+    let plan_json = with_named_stage(&in_use, at, "doc_map", |stage, at| {
+        let (tree, units) = stage.units().expect("doc_map units");
+        assert_eq!(tree.len(), 1, "folder doc_map emits one plan unit");
+        assert_eq!(units.len(), 1);
+        let deliv = at.design().deliverables().iter().next().expect("deliv").key;
+        let max_k = node(at, "max_items");
+        let next_k = node(at, "next_item");
+        let rel = format!(".fair/docs/{deliv}/doc_map/plan.json");
+        let body = format!(
+            r#"{{"pages":[{{"file":"README.md","title":"Docs","is_index":true,"sections":[{{"id":"contents","heading":"Contents","items":["{max_k}","{next_k}"],"summary":"Index","diagrams":[],"cross_refs":["./guide.md"]}}]}},{{"file":"guide.md","title":"Guide","is_index":false,"sections":[{{"id":"limits","heading":"Limits","items":["{max_k}"],"summary":"Cap","diagrams":[],"cross_refs":[]}},{{"id":"next","heading":"Next Item","items":["{next_k}"],"summary":"Next","diagrams":[],"cross_refs":[]}}]}}]}}"#
+        );
+        (rel, body)
+    });
+    let plan_abs = dir.path().join(&plan_json.0);
+    fair_os::Disk::make_dir(plan_abs.parent().expect("doc_map dir")).expect("make doc_map dir");
+    plan_abs
+        .as_path()
+        .write_whole(&Whole(plan_json.1))
+        .expect("write plan.json");
+
+    // 2. `document` produces per-page units with README.md index ordered after topic pages.
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("the project reads");
+    let (index_key, topic_key, topic_path) = with_stage(&in_use, at, |stage, _| {
+        let (_, units) = stage.units().expect("document units");
+        assert!(
+            units.len() >= 2,
+            "folder deliverable must emit root index + topic page(s): {:?}",
+            units.keys().collect::<Vec<_>>()
+        );
+        let keys: Vec<UnitKey> = units.keys().cloned().collect();
+        let order = stage
+            .order(&fair_layer::OrderFacts::made(&keys[..]))
+            .expect("order");
+        let index_key = keys
+            .iter()
+            .find(|k| k.to_string().contains("readme"))
+            .expect("index unit")
+            .clone();
+        let topic_key = keys
+            .iter()
+            .find(|k| **k != index_key)
+            .expect("topic unit")
+            .clone();
+        let topic_path = units[&topic_key]
+            .outputs()
+            .iter()
+            .find_map(|entry| entry.as_file().cloned())
+            .expect("topic repo path");
+        let index_needs = &order[&index_key].needs;
+        assert!(
+            index_needs.contains(&fair_layer::Token::Content(topic_path.clone())),
+            "folder README.md index must wait on topic page `{topic_path}`: {index_needs:?}"
+        );
+        (index_key, topic_key, topic_path)
+    });
+    let _ = index_key;
+
+    // 3. Write live folder pages and verify carry-back routes a page edit to that page unit
+    //    and reconciles a hand-renamed heading into opaque `file#heading` ties.
+    verify_folder_carry_back(&dir, &opening, &in_use, &topic_key, &topic_path);
+}
+
+fn verify_folder_carry_back(
+    dir: &fair_os::Scratch,
+    opening: &Opening,
+    in_use: &InUse,
+    topic_key: &UnitKey,
+    topic_path: &RepoPath,
+) {
+    let topic_abs = dir.path().join(topic_path.as_str());
+    fair_os::Disk::make_dir(topic_abs.parent().expect("docs dir")).expect("make docs dir");
+    let was_topic = "# Guide\n\n## Limits\n\nAt most 100 items.\n\n## Next Item\n\nAdds one.\n";
+    let now_topic = "# Guide\n\n## Limits Cap\n\nAt most 100 items.\n\n## Next Item\n\nAdds one.\n";
+    topic_abs
+        .as_path()
+        .write_whole(&Whole(now_topic.to_owned()))
+        .expect("write topic");
+    Path::new(&dir.path().join("docs/README.md"))
+        .write_whole(&Whole(format!(
+            "# Docs\n\n## Contents\n\nSee [Guide](./{}).\n",
+            topic_path.file_name()
+        )))
+        .expect("write index");
+
+    let repository = repository(dir, opening);
+    let was_blob = repository.put(&Whole(was_topic.to_owned())).expect("was");
+    let now_blob = repository.put(&Whole(now_topic.to_owned())).expect("now");
+    let read = folder(dir, opening);
+    let at = read.at().expect("the project reads");
+    with_stage(in_use, at, |stage, at| {
+        let blobs = EditBlobs::Recorded {
+            was: was_blob,
+            now: Some(now_blob),
+        };
+        let edit = HandEdit::made((topic_path, &blobs, &repository));
+        let reached = stage.units_of_edit(&edit).expect("units_of_edit");
+        assert_eq!(reached, Some(vec![topic_key.clone()]));
+
+        let facts = LandFacts::made((ChangeId::made(None), LandKind::Back, at.design()));
+        let mut rows = at.editing();
+        let wrote = stage.after_land(&facts, &mut rows).expect("back land");
+        let deliv = at.design().deliverables().iter().next().expect("deliv").key;
+        let tied_cells: BTreeSet<String> =
+            rows.pages_of(deliv).map(|(_, c)| c.to_string()).collect();
+        assert!(
+            tied_cells.iter().any(|c| c.ends_with("#Limits Cap")),
+            "expected folder carry-back to follow renamed heading into `file#Limits Cap`: {tied_cells:?}"
+        );
+        let outline_path = outline(at);
+        let outline_file = wrote
+            .files()
+            .get(&outline_path)
+            .cloned()
+            .flatten()
+            .expect("outline written");
+        let Whole(outline_text) = Whole::printed(&outline_file);
+        assert!(outline_text.contains("#Limits Cap"), "{outline_text}");
+    });
+}
+
+#[test]
+fn links_and_mermaid_validation_refuse_broken_output_and_report_check_findings() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let broken = concat!(
+        "# Guide\n\n",
+        "See [missing anchor](#does-not-exist) and [missing file](./nope.md).\n\n",
+        "## limits\n\n",
+        "At most 100 items.\n\n",
+        "```mermaid\n",
+        "flowchart LR\n",
+        "  A[Step (broken)] --> B\n",
+        "```\n\n",
+        "## next_item\n\n",
+        "Adds one.\n",
+    );
+    let dir = guide_project(&opening, broken);
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("the project reads");
+    with_stage(&in_use, at, |stage, at| {
+        // 1. Check reports both `docs.link` and `docs.diagram` findings.
+        let findings = stage.findings().expect("findings");
+        let codes: BTreeSet<String> = findings
+            .into_iter()
+            .map(|f| f.into_parts().0.to_string())
+            .collect();
+        assert!(codes.contains("docs.link"), "{codes:?}");
+        assert!(codes.contains("docs.diagram"), "{codes:?}");
+
+        // 2. Submission accept also refuses broken anchors, missing files, and invalid Mermaid.
+        let (_, units) = stage.units().expect("units");
+        let stale: Vec<UnitKey> = units.keys().cloned().collect();
+        let mut facts = TaskFacts::made((&stale[..], Direction::Carry));
+        facts.stale = &stale;
+        let merged = BTreeMap::from([(guide(), broken.to_owned())]);
+        let paths = BTreeSet::from([guide()]);
+        let changed = ChangedFiles::new(&merged, &paths);
+        let mut rows = at.editing();
+        let wrote = stage
+            .accept(
+                &facts,
+                at.design(),
+                &merged,
+                changed,
+                &Submitted::default(),
+                &mut rows,
+            )
+            .expect("accept");
+        let refused: Vec<String> = wrote
+            .refused()
+            .iter()
+            .map(|w| fair_base::Plainly(w).to_string())
+            .collect();
+        assert!(
+            refused.iter().any(|r| r.contains("#does-not-exist")),
+            "{refused:?}"
+        );
+        assert!(refused.iter().any(|r| r.contains("nope.md")), "{refused:?}");
+        assert!(
+            refused.iter().any(|r| r.contains("parentheses")),
+            "{refused:?}"
+        );
+
+        // 3. Valid internal anchor and valid Mermaid diagram accept cleanly.
+        let clean = concat!(
+            "# Guide\n\n",
+            "Jump to [Limits](#limits) or [Next item](#next_item).\n\n",
+            "## limits\n\n",
+            "At most 100 items.\n\n",
+            "```mermaid\n",
+            "flowchart LR\n",
+            "  A[\"Step (quoted)\"] --> B[Done]\n",
+            "```\n\n",
+            "## next_item\n\n",
+            "Adds one.\n",
+        );
+        let merged = BTreeMap::from([(guide(), clean.to_owned())]);
+        let changed = ChangedFiles::new(&merged, &paths);
+        let mut rows = at.editing();
+        let wrote = stage
+            .accept(
+                &facts,
+                at.design(),
+                &merged,
+                changed,
+                &Submitted::default(),
+                &mut rows,
+            )
+            .expect("accept clean");
+        assert!(wrote.refused().is_empty(), "{:?}", wrote.refused());
+    });
+}
+
+#[test]
+fn selective_coverage_exclude_and_index_ordering_work_across_overlapping_docs() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let project_fair = concat!(
+        "# fair 1.0\n",
+        "deliver.page full {\n",
+        "  path = \"../full.md\",\n",
+        "  covers = { limits, next_item },\n",
+        "  exclude = { next_item }\n",
+        "}\n",
+        "deliver.page quick {\n",
+        "  path = \"../quick.md\",\n",
+        "  kind = overview,\n",
+        "  coverage = selective,\n",
+        "  indexes = { full },\n",
+        "  covers = { limits, next_item }\n",
+        "}\n",
+    );
+    let dir = project(
+        &opening,
+        &[
+            ("project.fair", project_fair),
+            ("items.fair", ITEMS),
+            ("next.fair", NEXT),
+        ],
+        "",
+    );
+    Path::new(&dir.path().join("full.md"))
+        .write_whole(&Whole(
+            "# Full\n\n## limits\n\nAt most 100 items.\n".to_owned(),
+        ))
+        .expect("full");
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("the project reads");
+    let revision = in_use.read(at);
+    let doc_stages: Vec<_> = revision
+        .stages()
+        .filter(|s| s.stage().layer.name().name().as_str() == "document")
+        .collect();
+    assert_eq!(doc_stages.len(), 2);
+
+    let full_key = node(revision.at(), "full");
+    let quick_key = node(revision.at(), "quick");
+    let full_stage = doc_stages
+        .iter()
+        .find(|s| s.stage().deliverable == full_key)
+        .expect("full stage");
+    let quick_stage = doc_stages
+        .iter()
+        .find(|s| s.stage().deliverable == quick_key)
+        .expect("quick stage");
+
+    // `full` excluded `next_item`, so only `head` + `limits` units exist (2 units).
+    let (_, full_units) = full_stage.units().expect("full units");
+    assert_eq!(
+        full_units.len(),
+        2,
+        "{:?}",
+        full_units.keys().collect::<Vec<_>>()
+    );
+
+    // `quick` has `indexes = { full }`, so its units wait on `full.md` (`Token::Content`),
+    // and `coverage = selective` accepts a page documenting only `limits` while omitting `next_item`.
+    let (_, quick_units) = quick_stage.units().expect("quick units");
+    let quick_keys: Vec<UnitKey> = quick_units.keys().cloned().collect();
+    let order = quick_stage
+        .order(&fair_layer::OrderFacts::made(&quick_keys[..]))
+        .expect("quick order");
+    let full_path: RepoPath = "full.md".parse().expect("path");
+    assert!(
+        order.values().any(|r| r
+            .needs
+            .contains(&fair_layer::Token::Content(full_path.clone()))),
+        "index/overview doc must wait on indexed `full.md`: {order:?}"
+    );
+
+    let quick_path: RepoPath = "quick.md".parse().expect("path");
+    let selective_page =
+        "# Quick Overview\n\nSee [Full](./full.md#limits).\n\n## limits\n\nAt most 100 items.\n";
+    let mut facts = TaskFacts::made((&quick_keys[..], Direction::Carry));
+    facts.stale = &quick_keys;
+    let merged = BTreeMap::from([
+        (
+            full_path,
+            "# Full\n\n## limits\n\nAt most 100 items.\n".to_owned(),
+        ),
+        (quick_path.clone(), selective_page.to_owned()),
+    ]);
+    let paths = BTreeSet::from([quick_path]);
+    let changed = ChangedFiles::new(&merged, &paths);
+    let mut rows = revision.at().editing();
+    let wrote = quick_stage
+        .accept(
+            &facts,
+            revision.at().design(),
+            &merged,
+            changed,
+            &Submitted::default(),
+            &mut rows,
+        )
+        .expect("selective accept");
+    assert!(
+        wrote.refused().is_empty(),
+        "selective doc documenting a subset must accept: {:?}",
+        wrote.refused()
+    );
 }

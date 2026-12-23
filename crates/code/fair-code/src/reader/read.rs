@@ -1372,6 +1372,29 @@ impl ReadFile {
         self.same_slice(other, SourceSlice::Production) && self.same_slice(other, SourceSlice::Test)
     }
 
+    /// Whether `self` and `other` have identical executable logic and test tokens, allowing
+    /// changes to comments, formatting, clap CLI `///` doc comments, and clap help-only
+    /// attributes (`about`, `long_about`, `help`, `long_help`, `before_help`, `after_help`).
+    #[must_use]
+    pub fn same_non_help_code(&self, other: &ReadFile) -> bool {
+        self.same_slice(other, SourceSlice::Logic) && self.same_slice(other, SourceSlice::Test)
+    }
+
+    /// Whether this Rust source file defines at least one `clap` derive item (`Parser`, `Args`,
+    /// `Subcommand`, or `ValueEnum`) outside test code.
+    #[must_use]
+    pub fn has_clap_cli(&self) -> bool {
+        self.source_file()
+            .is_some_and(|source| source.slices().has_clap_cli())
+    }
+
+    /// Clap CLI help entries (`///` docs and help attributes) extracted from this source file.
+    #[must_use]
+    pub fn clap_help(&self) -> &[crate::ClapHelpItem] {
+        self.source_file()
+            .map_or(&[], |source| source.slices().clap_help())
+    }
+
     /// Strips comments in `scope` from this source file, returning the removed comments in
     /// source order alongside the cleaned source text. When `since` is `Some`, preserves
     /// standing comments present in `since` and removes only added or edited ones. Returns

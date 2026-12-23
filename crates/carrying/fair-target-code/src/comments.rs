@@ -110,6 +110,7 @@ pub(crate) struct CommentsShape {
     krate: Crate,
     root_module: Option<InDeliverable>,
     src_modules: Vec<InDeliverable>,
+    cli_modules: BTreeSet<InDeliverable>,
     units_by_key: BTreeMap<UnitKey, InDeliverable>,
     prod_digests: BTreeMap<InDeliverable, Digest>,
     crate_prod_digest: Digest,
@@ -157,10 +158,14 @@ impl CommentsShape {
         let absent = Digest::of(b"absent");
         let mut prod_digests = BTreeMap::new();
         let mut line_counts = BTreeMap::new();
+        let mut cli_modules = BTreeSet::new();
         let mut crate_prod_buf = String::new();
         for file in &raw_modules {
             let path = krate.path(file);
             let read = read_module(over, &path)?;
+            if read.is_some_and(ReadFile::has_clap_cli) {
+                cli_modules.insert(file.clone());
+            }
             let prod = read
                 .and_then(|r| r.slice_digest(SourceSlice::Production))
                 .unwrap_or(absent);
@@ -178,7 +183,9 @@ impl CommentsShape {
         let overlapping_pages: Vec<RepoPath> = data
             .overlapping_pages
             .iter()
-            .filter_map(|page| page.page_repo_path.clone())
+            .flat_map(|page| page.wait_paths.iter().cloned())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
             .collect();
         let units_by_key: BTreeMap<UnitKey, InDeliverable> = src_modules
             .iter()
@@ -189,6 +196,7 @@ impl CommentsShape {
             krate,
             root_module,
             src_modules,
+            cli_modules,
             units_by_key,
             prod_digests,
             crate_prod_digest,
@@ -203,6 +211,7 @@ impl CommentsShape {
             krate,
             root_module: None,
             src_modules: Vec::new(),
+            cli_modules: BTreeSet::new(),
             units_by_key: BTreeMap::new(),
             prod_digests: BTreeMap::new(),
             crate_prod_digest: Digest::of(b"empty"),
@@ -269,7 +278,7 @@ impl CommentsLayer {
         facts.tier = Some(Tier::STANDARD);
         facts.critic_tier = Some(Tier::STRONG);
         facts.omit_project_instructions = true;
-        facts.upstream = vec![CodeLayer::Bodies.name()];
+        facts.upstream = vec![CodeLayer::Bodies.name(), CodeLayer::CliDocs.name()];
         facts.rows.reads = [CodeRole::PLACES, CodeRole::CARRIES, CodeRole::TESTS]
             .map(TieRole::code)
             .into();
@@ -342,8 +351,16 @@ impl Layer for CommentsLayer {
                 if let Some((manifest_key, _)) = krate.manifest() {
                     unit.wait_on(CodeLayer::Bodies.name(), manifest_key);
                 }
-            } else if let Some((bodies_key, _)) = krate.unit_of(file) {
-                unit.wait_on(CodeLayer::Bodies.name(), bodies_key);
+                for cli_file in &shape.cli_modules {
+                    unit.wait_on(CodeLayer::CliDocs.name(), UnitKey::of_file(cli_file));
+                }
+            } else {
+                if let Some((bodies_key, _)) = krate.unit_of(file) {
+                    unit.wait_on(CodeLayer::Bodies.name(), bodies_key);
+                }
+                if shape.cli_modules.contains(file) {
+                    unit.wait_on(CodeLayer::CliDocs.name(), UnitKey::of_file(file));
+                }
             }
         }
     }
@@ -393,12 +410,12 @@ impl Layer for CommentsLayer {
         body.push_str(COMMENT_PROSE_STYLE);
         body.push_str(
             "\nStructure and boundaries:\n\
-            - `///` is strictly caller-facing: never mention private types, private fields, helper names, or internal data structures. Keep private items free of `///`, except where a clap derive (`Parser`, `Args`, `Subcommand`, `ValueEnum`) prints it as help: that text is code, so leave it as it is. Omit redundant `///` on standard trait impl methods (`fmt`, `from`) when the type doc already covers them. Document public modules (`pub mod`), and include a concise `# Errors` section on public `Result`-returning functions (and `# Panics`/`# Safety` where needed).\n\
+            - `///` is strictly caller-facing: never mention private types, private fields, helper names, or internal data structures. Keep private items free of `///`, except where a clap derive (`Parser`, `Args`, `Subcommand`, `ValueEnum`) prints it as help: that text is owned by the `cli_docs` layer and counts as code here, so leave it as it is. Omit redundant `///` on standard trait impl methods (`fmt`, `from`) when the type doc already covers them. Document public modules (`pub mod`), include a concise `# Errors` section on public `Result`-returning functions (and `# Panics`/`# Safety` where needed), and add a short runnable `# Examples` doctest on key public entry points when a self-contained example clarifies usage.\n\
             - `//` is strictly maintainer-facing: add a short, complete sentence only where a genuine non-obvious invariant, ordering dependency, or subtle trap exists in the code immediately below. Leave obvious code uncommented, and leave private modules without `//!` headers.\n",
         );
         if includes_root {
             body.push_str(
-                "- Crate root (`src/lib.rs` or `src/main.rs`): write a concise `//!` crate overview in 2 to 4 plain paragraphs explaining what the crate does and how its main public types fit together, matching vocabulary from any overlapping documentation page.\n",
+                "- Crate root (`src/lib.rs` or `src/main.rs`): write a concise `//!` crate overview in 2 to 4 plain paragraphs explaining what the crate does, how its main public types fit together, and (when helpful for a library crate) a runnable `# Examples` doctest and/or a compact ASCII pipeline or state diagram, matching vocabulary from any overlapping documentation page.\n",
             );
         }
         body.push_str(
@@ -1118,13 +1135,13 @@ pub(crate) fn build_dossier(
 }
 
 /// Whether `file` under `folder` is a Rust source module under `src/`.
-fn is_src_module(folder: &RepoDir, file: &InDeliverable) -> bool {
+pub(crate) fn is_src_module(folder: &RepoDir, file: &InDeliverable) -> bool {
     let rel = format!("{}", file.word());
     rel.starts_with("src/") && is_crate_source(folder, file)
 }
 
 /// Collects every non-test `src/**/*.rs` module of `krate` in deterministic sorted order.
-fn collect_crate_src_modules(
+pub(crate) fn collect_crate_src_modules(
     over: &Over<'_>,
     krate: &Crate,
 ) -> Result<BTreeSet<InDeliverable>, LayerError> {
@@ -1186,23 +1203,23 @@ struct ScopedCost {
 }
 
 /// Overlapping `deliver.page` deliverable discovered for this crate.
-struct OverlappingPage {
-    key: NodeKey,
-    path: String,
-    page_repo_path: Option<RepoPath>,
-    about: String,
-    vocab_path: RepoPath,
-    vocab_label: &'static str,
-    vocab_excerpt: Option<String>,
-    vocab_digest: Option<Digest>,
-    nodes: BTreeSet<NodeKey>,
+pub(crate) struct OverlappingPage {
+    pub(crate) key: NodeKey,
+    pub(crate) path: String,
+    pub(crate) wait_paths: Vec<RepoPath>,
+    pub(crate) about: String,
+    pub(crate) vocab_path: RepoPath,
+    pub(crate) vocab_label: &'static str,
+    pub(crate) vocab_excerpt: Option<String>,
+    pub(crate) vocab_digest: Option<Digest>,
+    pub(crate) nodes: BTreeSet<NodeKey>,
 }
 
 /// Overlapping `deliver.page` deliverables and per-node lookup indices.
-struct OverlappingPages {
-    pages: Vec<OverlappingPage>,
-    explicit_by_node: BTreeMap<NodeKey, Vec<String>>,
-    all_by_node: BTreeMap<NodeKey, Vec<String>>,
+pub(crate) struct OverlappingPages {
+    pub(crate) pages: Vec<OverlappingPage>,
+    pub(crate) explicit_by_node: BTreeMap<NodeKey, Vec<String>>,
+    pub(crate) all_by_node: BTreeMap<NodeKey, Vec<String>>,
 }
 
 /// Precomputed crate-wide facts joined from `.fair`, ties, prover, costs, and pages.
@@ -1482,13 +1499,14 @@ fn collect_scoped_costs(
     (scoped, tolerated_nodes)
 }
 
-fn collect_overlapping_pages(
+pub(crate) fn collect_overlapping_pages(
     design: &Design,
     scope_nodes: &BTreeSet<NodeKey>,
     files: &dyn Files,
 ) -> Result<OverlappingPages, LayerError> {
     let page_kind = fair_base::fixed!(KindName, "page");
     let about_field = fair_base::fixed!(Name, "about");
+    let index_field = fair_base::fixed!(Name, "index");
     let docs_dir = fair_base::fixed!(Name, "docs");
     let doc_layer = fair_base::fixed!(LayerName, "document");
     let outline_file = fair_base::fixed!(RepoPath, "outline.md");
@@ -1528,7 +1546,6 @@ fn collect_overlapping_pages(
         if overlap.is_empty() {
             continue;
         }
-        let page_repo_path = page.entry().as_file().cloned();
         let path = page.entry().to_string();
         let about = page.text_of(&about_field).trim().to_owned();
         let outline_path = KeptFolder::Shared
@@ -1537,28 +1554,7 @@ fn collect_overlapping_pages(
             .below(&RepoDir::from(&page.key))
             .below(&RepoDir::from(doc_layer.name()))
             .join(&outline_file);
-        let live_page = match &page_repo_path {
-            Some(page_path) => files
-                .read_as::<SourceText>(page_path)?
-                .present()
-                .map_err(|fault| LayerError::malformed(page_path.clone(), fault))?
-                .map(|SourceText(text)| (page_path.clone(), text)),
-            None => None,
-        };
-        let (vocab_path, vocab_label, vocab_excerpt, vocab_digest) =
-            if let Some((live_path, text)) = live_page {
-                let digest = Digest::of(text.as_bytes());
-                let excerpt = extract_page_vocab_excerpt(&text);
-                (live_path, "Page excerpt", Some(excerpt), Some(digest))
-            } else {
-                let outline = files
-                    .read_as::<SourceText>(&outline_path)?
-                    .present()
-                    .map_err(|fault| LayerError::malformed(outline_path.clone(), fault))?
-                    .map(|SourceText(text)| text);
-                let digest = outline.as_deref().map(|t| Digest::of(t.as_bytes()));
-                (outline_path, "Outline", outline, digest)
-            };
+        let vocab = read_overlapping_page_vocab(page, &index_field, &outline_path, files)?;
         for &node in &overlap {
             all_by_node.entry(node).or_default().push(path.clone());
         }
@@ -1568,12 +1564,12 @@ fn collect_overlapping_pages(
         pages.push(OverlappingPage {
             key: page.key,
             path,
-            page_repo_path,
+            wait_paths: vocab.wait_paths,
             about,
-            vocab_path,
-            vocab_label,
-            vocab_excerpt,
-            vocab_digest,
+            vocab_path: vocab.path,
+            vocab_label: vocab.label,
+            vocab_excerpt: vocab.excerpt,
+            vocab_digest: vocab.digest,
             nodes: overlap,
         });
     }
@@ -1582,6 +1578,120 @@ fn collect_overlapping_pages(
         explicit_by_node,
         all_by_node,
     })
+}
+
+struct PageVocab {
+    wait_paths: Vec<RepoPath>,
+    path: RepoPath,
+    label: &'static str,
+    excerpt: Option<String>,
+    digest: Option<Digest>,
+}
+
+fn read_overlapping_page_vocab(
+    page: &Deliverable,
+    index_field: &Name,
+    outline_path: &RepoPath,
+    files: &dyn Files,
+) -> Result<PageVocab, LayerError> {
+    match page.entry() {
+        RepoEntry::File(page_path) => {
+            let wait_paths = vec![page_path.clone()];
+            let live = files
+                .read_as::<SourceText>(&page_path)?
+                .present()
+                .map_err(|fault| LayerError::malformed(page_path.clone(), fault))?
+                .map(|SourceText(text)| text);
+            if let Some(text) = live {
+                let digest = Digest::of(text.as_bytes());
+                let excerpt = extract_page_vocab_excerpt(&text);
+                return Ok(PageVocab {
+                    wait_paths,
+                    path: page_path,
+                    label: "Page excerpt",
+                    excerpt: Some(excerpt),
+                    digest: Some(digest),
+                });
+            }
+            let outline = read_outline_fallback(outline_path, files)?;
+            let digest = outline.as_deref().map(|t| Digest::of(t.as_bytes()));
+            Ok(PageVocab {
+                wait_paths,
+                path: outline_path.clone(),
+                label: "Outline",
+                excerpt: outline,
+                digest,
+            })
+        }
+        RepoEntry::Dir(dir) => {
+            let raw_index = page.text_of(index_field).trim();
+            let index_rel = if raw_index.is_empty() {
+                fair_base::fixed!(RepoPath, "README.md")
+            } else {
+                raw_index
+                    .parse::<RepoPath>()
+                    .unwrap_or(fair_base::fixed!(RepoPath, "README.md"))
+            };
+            let index_path = dir.join(&index_rel);
+            let mut md_files: Vec<RepoPath> = files
+                .paths(&dir)?
+                .into_iter()
+                .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("md")))
+                .collect();
+            md_files.sort();
+            let mut wait_paths = md_files.clone();
+            if !wait_paths.contains(&index_path) {
+                wait_paths.insert(0, index_path.clone());
+            }
+            let mut combined = String::new();
+            let mut digest_buf = String::new();
+            for md_path in &md_files {
+                if let Some(SourceText(text)) = files
+                    .read_as::<SourceText>(md_path)?
+                    .present()
+                    .map_err(|fault| LayerError::malformed(md_path.clone(), fault))?
+                {
+                    let _ = writeln!(digest_buf, "{md_path}\n{text}");
+                    let _ = writeln!(
+                        combined,
+                        "<!-- {md_path} -->\n{}\n",
+                        extract_page_vocab_excerpt(&text)
+                    );
+                }
+            }
+            if !combined.is_empty() {
+                let digest = Digest::of(digest_buf.as_bytes());
+                let excerpt = truncate_utf8(combined.trim(), MAX_PAGE_OUTLINE_BYTES);
+                return Ok(PageVocab {
+                    wait_paths,
+                    path: index_path,
+                    label: "Folder docs excerpt",
+                    excerpt: Some(excerpt),
+                    digest: Some(digest),
+                });
+            }
+            let outline = read_outline_fallback(outline_path, files)?;
+            let digest = outline.as_deref().map(|t| Digest::of(t.as_bytes()));
+            Ok(PageVocab {
+                wait_paths,
+                path: outline_path.clone(),
+                label: "Outline",
+                excerpt: outline,
+                digest,
+            })
+        }
+    }
+}
+
+fn read_outline_fallback(
+    outline_path: &RepoPath,
+    files: &dyn Files,
+) -> Result<Option<String>, LayerError> {
+    Ok(files
+        .read_as::<SourceText>(outline_path)?
+        .present()
+        .map_err(|fault| LayerError::malformed(outline_path.clone(), fault))?
+        .map(|SourceText(text)| text))
 }
 
 struct ClassifyCtx<'a> {

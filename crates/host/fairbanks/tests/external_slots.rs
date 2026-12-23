@@ -33,8 +33,8 @@ const MANIFEST: &str =
 const CODE_BODY: &str =
     "//! External test crate.\n\n/// Maximum items.\npub const MAX_ITEMS: i64 = 100;\n";
 
-const GUIDE_A: &str = "deliver.page guide_a { path = \"../docs/a.md\", reach = internals, about = \"Guide A.\", covers = { alpha } }\n";
-const GUIDE_B: &str = "deliver.page guide_b { path = \"../docs/b.md\", reach = internals, about = \"Guide B.\", covers = { beta } }\n";
+const GUIDE_A: &str = "deliver.page guide_a { path = \"../docs/a.md\", reach = internals, polish = false, about = \"Guide A.\", covers = { alpha } }\n";
+const GUIDE_B: &str = "deliver.page guide_b { path = \"../docs/b.md\", reach = internals, polish = false, about = \"Guide B.\", covers = { beta } }\n";
 const ALPHA_FAIR: &str = "# fair\nconst alpha_max: int = 10\n";
 const BETA_FAIR: &str = "# fair\nconst beta_max: int = 20\n";
 

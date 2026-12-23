@@ -243,6 +243,12 @@ pub(crate) mod sealed {
             None
         }
     }
+
+    impl Frame for fair_lang::HeadedPath {
+        fn folder(&self) -> Option<&RepoDir> {
+            self.as_folder()
+        }
+    }
 }
 
 /// The versions of an output in a hand edit. Recorded edits retain the original saved fields.
@@ -1545,7 +1551,7 @@ impl InUse {
             .map(|deliverable| &deliverable.kind)
             .collect();
         (self.layers())
-            .filter(|layer| holding.contains(layer.kind()))
+            .filter(|layer| holding.contains(layer.kind()) && layer.facts().takes_findings)
             .map(|layer| layer.name().clone())
             .collect()
     }

@@ -163,11 +163,32 @@ fn guide_task(repo: &Repo, backend: &FakeBackend, host: &TestHost) -> (SessionId
     document_task(repo, backend, host)
 }
 
-/// Declares the guide and has its worker write `written`.
+/// Approves an open editorial polish critic task (`Editorial review of documentation`) with zero findings.
+fn approve_editorial_critic(repo: &Repo, backend: &FakeBackend, host: &TestHost) {
+    for _ in 0..4 {
+        let Some((worker, _, _)) = busy(repo, backend, host)
+            .into_iter()
+            .find(|(_, _, document)| *document)
+        else {
+            break;
+        };
+        let brief = host
+            .brief(&Caller::worker(&worker), calls::Brief {})
+            .unwrap()
+            .as_str();
+        if !brief.contains("Editorial review of documentation") {
+            break;
+        }
+        assert_eq!(host.done(&worker, "clean").unwrap(), Taken::default());
+    }
+}
+
+/// Declares the guide and has its worker write `written`, then approves the default editorial polish pass.
 fn land_guide(repo: &Repo, backend: &FakeBackend, host: &TestHost, written: &str) {
     let (worker, dir, _) = guide_task(repo, backend, host);
     write_page(&dir, written);
     assert_eq!(host.done(&worker, "guide").unwrap(), Taken::default());
+    approve_editorial_critic(repo, backend, host);
     assert_eq!(repo.file(PAGE), written);
 }
 
@@ -179,7 +200,9 @@ fn a_documents_brief_names_its_page_by_its_repository_path() {
     let host = repo.start(&backend);
     let (_, _, brief) = guide_task(&repo, &backend, &host);
     assert!(
-        brief.contains("in the file `docs/guide.md` from the top of your workspace"),
+        brief.contains(
+            "Write the documentation page in `docs/guide.md` from the top of your workspace"
+        ),
         "{brief}"
     );
     assert_eq!(brief.matches("docs/guide.md").count(), 1, "{brief}");
@@ -237,6 +260,7 @@ fn a_page_whose_path_lies_in_a_kept_folder_is_a_finding_and_plans_nothing() {
                 Taken::default(),
                 "{path}"
             );
+            approve_editorial_critic(&repo, &backend, &host);
             assert_eq!(repo.file(page), first_page(), "{path}");
         }
     }
@@ -303,17 +327,18 @@ fn a_document_is_written_by_section_and_an_edit_rewrites_only_its_section() {
     // No transform lays the page out, and the worker writes every section.
     let (worker, dir, brief) = guide_task(&repo, &backend, &host);
     for part in [
-        "in the file `docs/guide.md`",
-        "- Its head.",
-        "Section `items`: the folder `items`",
-        "Section `limits`: the section `items.limits`",
-        "Section `stages`",
+        "in `docs/guide.md`",
+        "- Page head",
+        "Section `items` (covers `items.item`, `items.list_label`)",
+        "Section `limits` (covers `items.max_items`)",
+        "Section `stages` (covers `items.item_state`)",
     ] {
         assert!(brief.contains(part), "{part} missing from {brief}");
     }
     assert!(!Disk::exists(&dir.join(PAGE)));
     write_page(&dir, &first_page());
     assert_eq!(host.done(&worker, "guide").unwrap(), Taken::default());
+    approve_editorial_critic(&repo, &backend, &host);
     assert_eq!(repo.file(PAGE), first_page());
 
     // An edit to the states section plans that section alone.
@@ -324,9 +349,9 @@ fn a_document_is_written_by_section_and_an_edit_rewrites_only_its_section() {
     host.poke();
     let (worker, dir, brief) = document_task(&repo, &backend, &host);
     assert!(brief.contains("Section `Stages`"), "{brief}");
-    assert!(brief.contains("under the heading `Stages`"), "{brief}");
+    assert!(brief.contains("currently under `## Stages`"), "{brief}");
     assert!(
-        brief.contains("These parts changed: `items.item_state`"),
+        brief.contains("Changed items: `items.item_state`"),
         "{brief}"
     );
     assert!(
@@ -334,7 +359,7 @@ fn a_document_is_written_by_section_and_an_edit_rewrites_only_its_section() {
         "{brief}"
     );
     assert!(!brief.contains("Section `Limits`"), "{brief}");
-    assert!(!brief.contains("- Its head."), "{brief}");
+    assert!(!brief.contains("- Page head"), "{brief}");
     let wide = page(
         "A list holds up to 100 items.",
         "An item is open, done or dropped.",
@@ -352,13 +377,14 @@ fn a_document_is_written_by_section_and_an_edit_rewrites_only_its_section() {
     );
     common::write(dir.join(PAGE), &states);
     assert_eq!(host.done(&worker, "states").unwrap(), Taken::default());
+    approve_editorial_critic(&repo, &backend, &host);
     assert_eq!(repo.file(PAGE), states);
 
     // A run scoped to the page writes every section of it again.
     host.run(&[], &[PAGE.to_owned()], None).unwrap();
     let (worker, _, brief) = document_task(&repo, &backend, &host);
     for part in [
-        "- Its head.",
+        "- Page head",
         "Section `Items`",
         "Section `Limits`",
         "Section `Stages`",
@@ -366,6 +392,7 @@ fn a_document_is_written_by_section_and_an_edit_rewrites_only_its_section() {
         assert!(brief.contains(part), "{part} missing from {brief}");
     }
     assert_eq!(host.done(&worker, "kept").unwrap(), Taken::default());
+    approve_editorial_critic(&repo, &backend, &host);
     assert_eq!(repo.file(PAGE), states);
 }
 
@@ -451,6 +478,7 @@ fn an_upstream_edit_lands_its_page_with_its_cause_and_undo_takes_it_back() {
     let written = page("A list holds at most 50 items.", "An item is open or done.");
     common::write(dir.join(PAGE), &written);
     assert_eq!(host.done(&worker, "the cap").unwrap(), Taken::default());
+    approve_editorial_critic(&repo, &backend, &host);
 
     let landed = repo.git(&["log", "--format=%B", "-1", "HEAD"]);
     assert!(landed.contains("the cap"), "{landed}");
@@ -522,13 +550,17 @@ fn a_design_edit_plans_no_document_task_on_a_tracked_page_it_does_not_reach() {
     host.commit_local(&["design/items/pub.fair"]).unwrap();
     host.look();
     let (worker, dir, brief) = document_task(&repo, &backend, &host);
-    assert!(brief.contains("in the file `docs/guide.md`"), "{brief}");
-    assert!(brief.contains("Section `Items`:"), "{brief}");
+    assert!(brief.contains("in `docs/guide.md`"), "{brief}");
+    assert!(brief.contains("Section `Items`"), "{brief}");
     assert!(!brief.contains("Section `Limits`"), "{brief}");
-    assert!(!brief.contains("docs/notes.md"), "{brief}");
+    assert!(
+        !brief.contains("Write the documentation page in `docs/notes.md`"),
+        "{brief}"
+    );
     let written = page("A list holds at most 100.", "Open or done.").replace("short", "brief");
     write_page(&dir, &written);
     assert_eq!(host.done(&worker, "guide").unwrap(), Taken::default());
+    approve_editorial_critic(&repo, &backend, &host);
 
     assert_eq!(host.status(calls::Status {}).slot.change, None);
     assert_eq!(
@@ -574,6 +606,7 @@ fn a_tooled_jobs_ids_land_takes_the_row_a_formatter_minted_into_the_checkout() {
         &written.replace("of items.", "of items. Keep it short."),
     );
     assert_eq!(host.done(&worker, "hint").unwrap(), Taken::default());
+    approve_editorial_critic(&repo, &backend, &host);
     assert_eq!(host.status(calls::Status {}).slot.change, None);
 }
 
@@ -593,10 +626,12 @@ fn a_generated_doc_stays_out_of_the_job_branch() {
                 .brief(&Caller::worker(&worker), calls::Brief {})
                 .unwrap()
                 .as_str();
-            for page in ["docs/guide.md", "docs/notes.md"] {
-                if brief.contains(page) {
-                    fair_os::Disk::make_dir(&dir.join("docs")).unwrap();
-                    common::write(dir.join(page), &written);
+            if !brief.contains("Editorial review of documentation") {
+                for page in ["docs/guide.md", "docs/notes.md"] {
+                    if brief.contains(&format!("in `{page}`")) {
+                        fair_os::Disk::make_dir(&dir.join("docs")).unwrap();
+                        common::write(dir.join(page), &written);
+                    }
                 }
             }
             assert_eq!(host.done(&worker, "guide").unwrap(), Taken::default());
@@ -749,15 +784,17 @@ fn a_removed_section_is_named_and_a_persons_own_section_is_not_told_to_go() {
     repo.write("design/items/items.fair", &ITEMS.replace(STATES, ""));
     host.poke();
     let (_, _, brief) = document_task(&repo, &backend, &host);
-    assert!(brief.contains("- Its head."), "{brief}");
+    assert!(brief.contains("- Page head"), "{brief}");
     assert_eq!(
-        brief.matches("so take them out: `Stages`.").count(),
+        brief
+            .matches("Remove sections whose `.fair` items were deleted: `Stages`.")
+            .count(),
         1,
         "{brief}"
     );
     assert!(!brief.contains("Getting help"), "{brief}");
     assert!(
-        brief.contains("A section of the page that none of them covers stays"),
+        brief.contains("Keep any person-added sections intact."),
         "{brief}"
     );
 }
@@ -768,7 +805,7 @@ fn a_carry_back_that_removes_a_section_drops_its_carry_record_part() {
     let backend = FakeBackend::new();
     let host = repo.start(&backend);
     land_guide(&repo, &backend, &host, &first_page());
-    let states = format!("\t{}\t", common::id_of(&repo.0, "stages"));
+    let states = format!("\tsec-{}\t", common::id_of(&repo.0, "item_state"));
     let parts = || {
         repo.git(&["show", "HEAD:.fair/carry"])
             .lines()
@@ -813,7 +850,7 @@ fn a_rough_hand_edit_to_a_page_carries_back_and_the_page_is_written_again() {
         "{brief}"
     );
     assert!(
-        brief.contains("section `Stages`: the section `items.stages`"),
+        brief.contains("- section `Stages`: `items.item_state`"),
         "{brief}"
     );
     common::write_design(
@@ -832,9 +869,8 @@ fn a_rough_hand_edit_to_a_page_carries_back_and_the_page_is_written_again() {
     let (worker, dir, brief) = document_task(&repo, &backend, &host);
     for part in [
         "Section `Stages`",
-        "These parts changed: `items.item_state`",
-        "Hold a person's rewording close to verbatim",
-        "only minor grammar and spelling corrections",
+        "Changed items: `items.item_state`",
+        "keep standing wording close to verbatim",
     ] {
         assert!(brief.contains(part), "{part} missing from {brief}");
     }
@@ -846,6 +882,7 @@ fn a_rough_hand_edit_to_a_page_carries_back_and_the_page_is_written_again() {
     );
     common::write(dir.join(PAGE), &finished);
     assert_eq!(host.done(&worker, "archived").unwrap(), Taken::default());
+    approve_editorial_critic(&repo, &backend, &host);
     let landed = repo.git(&["show", "--name-only", "--format=%s", "HEAD"]);
     assert!(landed.starts_with("Cascade design edits in c3"), "{landed}");
     assert_eq!(repo.file(PAGE), finished);
@@ -898,6 +935,7 @@ fn a_standing_cascade_opens_a_doc_behind_row_on_a_tracked_page_and_apply_updates
     let updated_notes = "# Notes\n\n## Limits\n\nA list holds at most 50.\n";
     common::write(dir.join("docs/notes.md"), updated_notes);
     assert_eq!(host.done(&worker, "50").unwrap(), Taken::default());
+    approve_editorial_critic(&repo, &backend, &host);
     host.arc().drained();
 
     assert_eq!(
@@ -972,10 +1010,10 @@ fn show_findings(repo: &Repo) {
     repo.write("design/project.fair", &format!("{PROJECT}{guide}"));
 }
 
-/// Has each document task that stands write the page as `text` says and land.
+/// Has each document task that stands write the page as `text` says (approving editorial polish critics) and land.
 fn carry_page(repo: &Repo, backend: &FakeBackend, host: &TestHost, text: &str) -> Vec<String> {
     let mut briefs = Vec::new();
-    for _ in 0..4 {
+    for _ in 0..8 {
         host.poke();
         if !busy(repo, backend, host)
             .iter()
@@ -984,8 +1022,10 @@ fn carry_page(repo: &Repo, backend: &FakeBackend, host: &TestHost, text: &str) -
             break;
         }
         let (worker, dir, brief) = document_task(repo, backend, host);
-        briefs.push(brief);
-        write_page(&dir, text);
+        if !brief.contains("Editorial review of documentation") {
+            briefs.push(brief);
+            write_page(&dir, text);
+        }
         assert_eq!(host.done(&worker, "page").unwrap(), Taken::default());
     }
     briefs
@@ -1079,6 +1119,7 @@ fn a_findings_run_writes_the_sections_that_hold_a_finding_alone() {
     assert!(!first.contains(BREAKS), "{first}");
     write_page(&dir, &first_page());
     assert_eq!(host.done(&worker, "page").unwrap(), Taken::default());
+    approve_editorial_critic(&repo, &backend, &host);
     host.poke();
 
     // The settle's check then finds the broken rule, and the tip does not settle while that run is owed.
@@ -1095,7 +1136,7 @@ fn a_findings_run_writes_the_sections_that_hold_a_finding_alone() {
     let brief = &briefs[0];
     assert!(brief.contains(BREAKS), "{brief}");
     assert!(brief.contains("Section `Items`"), "{brief}");
-    for other in ["Section `Limits`", "Section `Stages`", "- Its head."] {
+    for other in ["Section `Limits`", "Section `Stages`", "- Page head"] {
         assert!(!brief.contains(other), "{other} in {brief}");
     }
 }
@@ -1228,4 +1269,449 @@ fn the_doc_view_in_a_linked_worktree_reads_a_submodule_it_does_not_hold() {
         let shown = doc_view(checkout, &["guide"]);
         assert!(shown.contains(tied), "{shown}");
     }
+}
+
+/// Returns the active task for a named layer (`doc_map` or `document`), its worktree, and its brief.
+fn layer_task(
+    repo: &Repo,
+    backend: &FakeBackend,
+    host: &TestHost,
+    layer: &str,
+) -> Option<(SessionId, PathBuf, String)> {
+    let workers = common::workers_of(host, backend, layer);
+    let active: std::collections::BTreeSet<SessionId> = host
+        .status(calls::Status {})
+        .crew
+        .into_iter()
+        .filter(|w| w.task.is_some())
+        .map(|w| w.session)
+        .collect();
+    let (id, _) = workers.into_iter().find(|(id, _)| active.contains(id))?;
+    let launch = backend
+        .launched()
+        .into_iter()
+        .find(|(w, _, _)| *w == id)
+        .expect("launched worker");
+    let dir = backend.worktree(&repo.0, launch.1.name());
+    let brief = host
+        .brief(&Caller::worker(&id), calls::Brief {})
+        .unwrap()
+        .as_str();
+    Some((id, dir, brief))
+}
+
+#[test]
+fn editorial_polish_critic_raises_finding_and_consolidator_rewrites_across_sections() {
+    let repo = Repo::new("polish");
+    repo.write("design/items/lamps.fair", LAMPS_HOLD);
+    let backend = FakeBackend::new();
+    let host = repo.start(&backend);
+
+    let (worker, dir, brief) = guide_task(&repo, &backend, &host);
+    assert!(
+        brief.contains("Appendix: Mermaid diagram scaffolds") && brief.contains("stateDiagram-v2"),
+        "machine in scope must include Mermaid scaffold appendix:\n{brief}"
+    );
+    write_page(&dir, &first_page());
+    assert_eq!(host.done(&worker, "draft").unwrap(), Taken::default());
+
+    // Default `polish = true` launches the read-only editorial critic on `strong` tier.
+    let (critic, _, critic_brief) = document_task(&repo, &backend, &host);
+    assert_ne!(critic, worker);
+    assert!(
+        critic_brief.contains("Editorial review of documentation")
+            && critic_brief.contains("(pass 1)")
+            && critic_brief.contains("docs/guide.md"),
+        "{critic_brief}"
+    );
+    let critic_model = backend
+        .launched()
+        .into_iter()
+        .find(|(id, _, _)| *id == critic)
+        .and_then(|(_, l, _)| l.model().map(ToString::to_string));
+    assert_eq!(critic_model.as_deref(), Some("strong"));
+
+    let report = fair_project::Report::Open {
+        targets: Vec::new(),
+        at: PAGE.parse().unwrap(),
+        kind: fair_base::ReportKind::CONCRETE_EDIT_NEEDED,
+        text: fair_project::NonBlankWords::try_from(fair_base::SentWords::for_test(
+            "Add a Mermaid state diagram for lamp power transitions and link to #limits",
+        ))
+        .unwrap(),
+        suggested: fair_base::SentWords::for_test(
+            "Include stateDiagram-v2 under Items and add [Limits](#limits) in the intro",
+        ),
+    };
+    host.arc()
+        .finding(&Caller::worker(&critic), calls::Finding { report })
+        .unwrap();
+    host.arc().drained();
+    assert_eq!(
+        host.done(&critic, "polish notes").unwrap(),
+        Taken::default()
+    );
+
+    // Consolidator runs with whole-document edit access across sections and lands with zero 2nd pass.
+    let (consol, consol_dir, consol_brief) = document_task(&repo, &backend, &host);
+    assert_ne!(consol, critic);
+    assert!(
+        consol_brief.contains("Polish the documentation `docs/guide.md`")
+            && consol_brief.contains("Mermaid state diagram"),
+        "{consol_brief}"
+    );
+    let polished = concat!(
+        "# Guide\n\n",
+        "Manage bounded item lists and lamp state. See [Limits](#limits) for capacity bounds.\n\n",
+        "## Items\n\n",
+        "A short list of items.\n\n",
+        "```mermaid\n",
+        "stateDiagram-v2\n",
+        "    [*] --> off\n",
+        "    off --> on : flip\n",
+        "    on --> off : flip\n",
+        "```\n\n",
+        "## Limits\n\n",
+        "A list holds at most 100 items.\n\n",
+        "## Stages\n\n",
+        "An item is open or done.\n",
+    );
+    common::write(consol_dir.join(PAGE), polished);
+    assert_eq!(host.done(&consol, "polished").unwrap(), Taken::default());
+    settle(&repo, &backend, &host);
+    assert_eq!(repo.file(PAGE), polished);
+}
+
+fn handbook_plan_json(repo: &Repo) -> String {
+    let item_k = common::id_of(&repo.0, "item");
+    let label_k = common::id_of(&repo.0, "list_label");
+    let max_k = common::id_of(&repo.0, "max_items");
+    let state_k = common::id_of(&repo.0, "item_state");
+    format!(
+        r#"{{
+  "pages": [
+    {{
+      "file": "README.md",
+      "title": "Item List Handbook",
+      "is_index": true,
+      "sections": [
+        {{
+          "id": "overview",
+          "heading": "Documentation Map",
+          "items": ["{item_k}", "{label_k}", "{max_k}", "{state_k}"],
+          "summary": "Entry point linking to concepts and capacity limits.",
+          "diagrams": [],
+          "cross_refs": ["./concepts/items.md", "./limits.md"]
+        }}
+      ]
+    }},
+    {{
+      "file": "concepts/items.md",
+      "title": "Items and Lifecycle",
+      "is_index": false,
+      "sections": [
+        {{
+          "id": "item-model",
+          "heading": "Item Model",
+          "items": ["{item_k}", "{label_k}"],
+          "summary": "Core item record and label.",
+          "diagrams": [],
+          "cross_refs": ["../limits.md#capacity-limits"]
+        }},
+        {{
+          "id": "item-lifecycle",
+          "heading": "Lifecycle States",
+          "items": ["{state_k}"],
+          "summary": "Item open and done stages.",
+          "diagrams": [],
+          "cross_refs": []
+        }}
+      ]
+    }},
+    {{
+      "file": "limits.md",
+      "title": "Capacity Limits",
+      "is_index": false,
+      "sections": [
+        {{
+          "id": "capacity-limits",
+          "heading": "Capacity Limits",
+          "items": ["{max_k}"],
+          "summary": "List capacity cap.",
+          "diagrams": [],
+          "cross_refs": ["./concepts/items.md#item-model"]
+        }}
+      ]
+    }}
+  ]
+}}"#
+    )
+}
+
+/// Declares a multi-page folder deliverable (`docs/`), runs `doc_map` -> topic pages -> `README.md`
+/// -> editorial polish, and returns once settled.
+fn land_folder_handbook(repo: &Repo, backend: &FakeBackend, host: &TestHost) {
+    let handbook = concat!(
+        "deliver.page handbook {\n",
+        "  path = \"../docs\",\n",
+        "  reach = internals,\n",
+        "  kind = architecture,\n",
+        "  about = \"Architecture handbook for item lists.\",\n",
+        "  covers = { items }\n",
+        "}\n",
+    );
+    repo.write("design/project.fair", &format!("{PROJECT}{handbook}"));
+    host.poke();
+
+    // 1. `doc_map` opens FIRST with seeded `plan.json` already written by `SEED_PLAN`.
+    let (map_worker, map_dir, map_brief) =
+        layer_task(repo, backend, host, "doc_map").expect("doc_map task");
+    let handbook_key = common::id_of(&repo.0, "handbook");
+    let plan_rel = format!(".fair/docs/{handbook_key}/doc_map/plan.json");
+    assert!(map_brief.contains(&plan_rel), "{map_brief}");
+    assert!(
+        Disk::is_file(&map_dir.join(&plan_rel)),
+        "SEED_PLAN transform must write {plan_rel}"
+    );
+    common::write(map_dir.join(&plan_rel), &handbook_plan_json(repo));
+    assert_eq!(
+        host.done(&map_worker, "doc plan").unwrap(),
+        Taken::default()
+    );
+
+    // 2. `document` runs topic pages (`concepts/items.md`, `limits.md`) BEFORE `docs/README.md`,
+    //    then runs editorial polish critic.
+    let mut saw_index_after_topics = false;
+    let mut wrote_topics = 0usize;
+    for _ in 0..8 {
+        let Some((worker, dir, brief)) = layer_task(repo, backend, host, "document") else {
+            break;
+        };
+        if brief.contains("Editorial review of documentation") {
+            assert_eq!(host.done(&worker, "clean").unwrap(), Taken::default());
+            continue;
+        }
+        if brief.contains("`docs/concepts/items.md`") {
+            Disk::make_dir(&dir.join("docs/concepts")).unwrap();
+            common::write(
+                dir.join("docs/concepts/items.md"),
+                concat!(
+                    "# Items and Lifecycle\n\n",
+                    "See [Capacity Limits](../limits.md#capacity-limits) for bounds.\n\n",
+                    "## Item Model\n\n",
+                    "A short list of items.\n\n",
+                    "## Lifecycle States\n\n",
+                    "Each item is open or done.\n",
+                ),
+            );
+            wrote_topics += 1;
+        }
+        if brief.contains("`docs/limits.md`") {
+            Disk::make_dir(&dir.join("docs")).unwrap();
+            common::write(
+                dir.join("docs/limits.md"),
+                concat!(
+                    "# Capacity Limits\n\n",
+                    "## Capacity Limits\n\n",
+                    "A list holds at most 100 items.\n",
+                ),
+            );
+            wrote_topics += 1;
+        }
+        if brief.contains("`docs/README.md`") {
+            assert!(
+                wrote_topics >= 2,
+                "folder index docs/README.md must open only after topic pages finish"
+            );
+            saw_index_after_topics = true;
+            Disk::make_dir(&dir.join("docs")).unwrap();
+            common::write(
+                dir.join("docs/README.md"),
+                concat!(
+                    "# Item List Handbook\n\n",
+                    "## Documentation Map\n\n",
+                    "- [Items and Lifecycle](./concepts/items.md#item-model)\n",
+                    "- [Capacity Limits](./limits.md#capacity-limits)\n",
+                ),
+            );
+        }
+        assert_eq!(host.done(&worker, "folder page").unwrap(), Taken::default());
+    }
+    assert!(saw_index_after_topics, "expected docs/README.md task");
+    settle(repo, backend, host);
+}
+
+#[test]
+fn folder_deliverable_runs_doc_map_then_topic_pages_then_readme_index_and_polish_end_to_end() {
+    let repo = Repo::new("folder-e2e");
+    let backend = FakeBackend::new();
+    let host = repo.start(&backend);
+    land_folder_handbook(&repo, &backend, &host);
+
+    let ties = repo.file("design/meta/ties.tsv");
+    assert!(
+        ties.contains("concepts/items.md#Item Model")
+            && ties.contains("concepts/items.md#Lifecycle States")
+            && ties.contains("limits.md#Capacity Limits"),
+        "expected opaque file#heading ties in meta/ties.tsv:\n{ties}"
+    );
+    let handbook_key = common::id_of(&repo.0, "handbook");
+    let outline = repo.file(&format!(".fair/docs/{handbook_key}/document/outline.md"));
+    assert!(
+        outline.contains("## concepts/items.md#Item Model")
+            && outline.contains("## limits.md#Capacity Limits"),
+        "{outline}"
+    );
+}
+
+#[test]
+fn folder_deliverable_carry_back_routes_page_edit_follows_rename_and_updates_design() {
+    let repo = Repo::new("folder-back");
+    let backend = FakeBackend::new();
+    let host = repo.start(&backend);
+    land_folder_handbook(&repo, &backend, &host);
+
+    // 1. Pure prose rewording on `docs/concepts/items.md`: carry-back routes ONLY to that page,
+    //    leaves `.fair` unchanged, and keeps the person's wording with no follow-on cascade.
+    let reworded = repo.file("docs/concepts/items.md").replace(
+        "Each item is open or done.",
+        "Items move from open to done.",
+    );
+    repo.write("docs/concepts/items.md", &reworded);
+    host.poke();
+    let (worker, _, brief) = layer_task(&repo, &backend, &host, "document").expect("back task");
+    assert!(brief.contains("docs/concepts/items.md"), "{brief}");
+    assert!(!brief.contains("file `docs/limits.md`"), "{brief}");
+    assert_eq!(host.done(&worker, "prose only").unwrap(), Taken::default());
+    settle(&repo, &backend, &host);
+    assert_eq!(repo.file("docs/concepts/items.md"), reworded);
+
+    // 2. Behavioral edit + heading rename on `docs/limits.md`: carry-back updates `.fair` constant,
+    //    follows the renamed heading `Rate Limits` into `meta/ties.tsv`, and cascades cleanly.
+    let edited_limits = concat!(
+        "# Capacity Limits\n\n",
+        "## Rate Limits\n\n",
+        "A list holds at most 250 items.\n",
+    );
+    repo.write("docs/limits.md", edited_limits);
+    host.poke();
+    let (worker, dir, brief) =
+        layer_task(&repo, &backend, &host, "document").expect("limits back task");
+    assert!(brief.contains("docs/limits.md"), "{brief}");
+    assert!(brief.contains("items.max_items"), "{brief}");
+    common::write_design(
+        &dir,
+        "design/items/items.fair",
+        &ITEMS.replace("= 100", "= 250"),
+    );
+    assert_eq!(
+        host.done(&worker, "raise cap to 250").unwrap(),
+        Taken::default()
+    );
+    let ties = repo.file("design/meta/ties.tsv");
+    assert!(
+        ties.contains("limits.md#Rate Limits"),
+        "folder carry-back must record renamed heading in meta/ties.tsv:\n{ties}"
+    );
+    assert!(host.continue_blast());
+
+    // Cascade refreshes only the affected pages (`docs/limits.md` and `docs/README.md`).
+    for _ in 0..6 {
+        let Some((worker, dir, brief)) = layer_task(&repo, &backend, &host, "document") else {
+            break;
+        };
+        if !brief.contains("Editorial review of documentation")
+            && brief.contains("`docs/limits.md`")
+        {
+            assert!(
+                brief.contains("Rate Limits"),
+                "expected reconciled Rate Limits in brief:\n{brief}\nHEAD limits.md:\n{}\nHEAD ties:\n{}",
+                repo.git(&["show", "HEAD:docs/limits.md"]),
+                repo.git(&["show", "HEAD:design/meta/ties.tsv"]),
+            );
+            common::write(dir.join("docs/limits.md"), edited_limits);
+        }
+        assert_eq!(host.done(&worker, "cascade").unwrap(), Taken::default());
+    }
+    settle(&repo, &backend, &host);
+    assert_eq!(repo.file("docs/limits.md"), edited_limits);
+}
+
+#[test]
+fn free_natural_headings_with_stated_page_ties_survive_land_and_carry_back_end_to_end() {
+    let repo = Repo::new("natural-ties");
+    let backend = FakeBackend::new();
+    let host = repo.start(&backend);
+    let (worker, dir, _) = guide_task(&repo, &backend, &host);
+
+    let natural = concat!(
+        "# Task List Guide\n\n",
+        "Keep work organized with simple lists.\n\n",
+        "## Working With Items\n\n",
+        "A short list of items.\n\n",
+        "## Capacity Quotas\n\n",
+        "A list holds at most 100 items.\n\n",
+        "## Lifecycle Transitions\n\n",
+        "An item is open or done.\n",
+    );
+    write_page(&dir, natural);
+
+    let mut ties = fair_project::StatedTies::default();
+    for (name, heading) in [
+        ("item", "Working With Items"),
+        ("list_label", "Working With Items"),
+        ("max_items", "Capacity Quotas"),
+        ("item_state", "Lifecycle Transitions"),
+    ] {
+        ties.add.push(fair_project::StatedTie {
+            node: common::id_of(&repo.0, name).parse().unwrap(),
+            role: fair_ties::TieRole::PAGE,
+            place: Some(heading.parse().unwrap()),
+            item: None,
+            reason: None,
+        });
+    }
+    assert_eq!(
+        host.done_tying(&worker, "natural headings", &ties).unwrap(),
+        Taken::default()
+    );
+    approve_editorial_critic(&repo, &backend, &host);
+    settle(&repo, &backend, &host);
+
+    let table = repo.file("design/meta/ties.tsv");
+    assert!(
+        table.contains("Capacity Quotas") && table.contains("Lifecycle Transitions"),
+        "expected natural headings persisted in meta/ties.tsv:\n{table}"
+    );
+
+    // Human hand-edits under `## Lifecycle Transitions`; carry-back routes via the opaque tie
+    // straight to `items.item_state` even though no `.fair` name appears in Markdown.
+    let edited = natural.replace(
+        "An item is open or done.",
+        "An item is open, paused, or done.",
+    );
+    repo.write(PAGE, &edited);
+    host.poke();
+    let (worker, dir, brief) = document_task(&repo, &backend, &host);
+    assert!(
+        brief.contains("- section `Lifecycle Transitions`: `items.item_state`"),
+        "{brief}"
+    );
+    assert!(!brief.contains("Capacity Quotas"), "{brief}");
+    common::write_design(
+        &dir,
+        "design/items/items.fair",
+        &ITEMS.replace("open | done", "open | paused | done"),
+    );
+    assert_eq!(host.done(&worker, "paused").unwrap(), Taken::default());
+    assert!(host.continue_blast());
+
+    let (worker, dir, brief) = document_task(&repo, &backend, &host);
+    assert!(brief.contains("Section `Lifecycle Transitions`"), "{brief}");
+    assert!(!brief.contains("Section `Capacity Quotas`"), "{brief}");
+    common::write(dir.join(PAGE), &edited);
+    assert_eq!(host.done(&worker, "paused").unwrap(), Taken::default());
+    approve_editorial_critic(&repo, &backend, &host);
+    settle(&repo, &backend, &host);
+    assert_eq!(repo.file(PAGE), edited);
 }
