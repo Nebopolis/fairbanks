@@ -9,7 +9,7 @@ A `fairbanks` project declares its deliverables in `design/` with `via deliver.c
 A host process watches commits on a job branch and runs a loop:
 
 1. You edit `.fair` files (or code), check them locally with `fairbanks check design`, and commit on the job branch.
-2. The host reads the commit and plans work across every affected deliverable and layer (`module_map`, `skeleton`, `bodies`, `comments`, `oracle`, `accepted_tests`, `page`).
+2. The host reads the commit and plans work across every affected deliverable and layer (`module_map`, `skeleton`, `bodies`, `cli_docs`, `comments`, `oracle`, `accepted_tests`, `doc_map`, `document`).
 3. Workers run in isolated host-owned git worktrees, stage ties through the `ties` tool, and submit results.
 4. The host runs declared `deliver.check` commands on the job's tip, records provenance in `.fair/carry` and `design/meta/ties.tsv`, and lands accepted changes onto the job branch.
 5. When nothing remains to carry, the host settles (`STATUS: SETTLED`) and reports check results and any open findings.
@@ -82,7 +82,39 @@ You can adopt an existing Rust crate incrementally instead of starting from scra
 1. **Declare the crate boundary**: Run `fairbanks lift design crate <path>` for a starting draft or write the design folder directly. Mark the crate's design folder with `via deliver.code { path = "../path/to/crate", adopted = true, lang = rust }` and include it in a `deliver.verify` block in `design/project.fair` (`accepted_tests = false` if you want `bodies` workers to write tests directly, or leave accepted tests enabled so verification workers write and defend tests from the spec).
 2. **Model the domain, not Rust internals**: Put the public API (`pub` types, `pub op` methods, `pub fn`, `pub interface`) in the deliverable's main `.fair` file, with internal helpers and cross-op rules in sibling files. Model real algorithms, state machines, structured error payloads, and complexity contracts (`via cost.table`, `via cost.budget`) rather than boolean-flag wrappers or private Rust control-flow enums. Leave zero `#` comments outside line 1.
 3. **Audit the design before carrying**: Run `fairbanks design fmt design`, `fairbanks check design`, `fairbanks design untyped design` (target zero untyped expressions), and `fairbanks design audit design`.
-4. **Respect layer and tie ownership**: Let `module_map`, `skeleton`, `bodies`, `comments`, and `deliver.verify` own their layers. Never hand-edit `design/meta/ties.tsv`, `design/meta/ids.tsv`, or `.fair/carry` during live work. When generated code misses a requirement, fix the `.fair` design and re-carry instead of hand-patching generated output.
+4. **Respect layer and tie ownership**: Let `module_map`, `skeleton`, `bodies`, `cli_docs`, `comments`, `doc_map`, `document`, and `deliver.verify` own their layers. Never hand-edit `design/meta/ties.tsv`, `design/meta/ids.tsv`, or `.fair/carry` during live work. When generated code misses a requirement, fix the `.fair` design and re-carry instead of hand-patching generated output.
+
+## Documenting a project with `deliver.page`
+
+A single `deliver.page` deliverable handles both standalone Markdown files (such as `../README.md` or `../docs/guide.md`) and multi-page Markdown folders (such as `../docs`).
+
+```fair
+deliver.page handbook {
+  path = "../docs",
+  kind = architecture,
+  coverage = complete,
+  about = "Architecture and usage handbook for operators.",
+  covers = { core, api },
+  exclude = { core.internal_helper },
+  diagrams = auto,
+  polish = true
+}
+
+deliver.page readme {
+  path = "../README.md",
+  kind = overview,
+  coverage = selective,
+  indexes = { handbook },
+  covers = { core, api }
+}
+```
+
+- **Opaque item-level ties**: Every documentation section ties back to real `.fair` items in `design/meta/ties.tsv` (`Heading` for single files, `file.md#Heading` for folders). Headings stay reader-facing and never need `.fair` section names or identifiers.
+- **Multi-page folders and indexes**: Folder deliverables run a `doc_map` layer that plans topic pages and a root index (`README.md` by default, configurable with `index`), followed by `document` writing topic pages before the index. Setting `indexes = { ... }` orders hub or overview pages after the sibling docs they index.
+- **Diagrams and links**: When `diagrams = auto`, the host generates deterministic Mermaid scaffolds (`stateDiagram-v2`, `classDiagram`, `flowchart LR`) from `.fair` machines, types, and flows. Submission checks and `fairbanks check design` validate every Mermaid block and every `#anchor` or relative cross-page link.
+- **Post-generation polish**: With `polish = true` (the default), a read-only editorial critic reviews the completed documentation and hands any concrete prose, diagram, or cross-reference findings to a whole-document consolidator pass.
+- **Carry-back**: Hand edits to generated Markdown files carry back to the tied `.fair` items. Pure prose rewording keeps the person's wording without changing `.fair`, while behavioral edits update `.fair` and cascade only to affected sections.
+- **Rustdoc and CLI `--help`**: For Rust crates, `cli_docs` activates automatically on crates declaring clap derives (`Parser`, `Subcommand`, `Args`, `ValueEnum`) to polish `--help` summaries and usage examples without altering flags or logic, and `comments` writes `std`-style Rustdoc aligned with overlapping `deliver.page` docs.
 
 ## Next steps
 

@@ -1,20 +1,30 @@
-//! The docs target: each page a project declares, written section by
-//! section from the parts its scope covers, with its outline and the page
-//! rows that place its sections. The engine reaches it only as a
-//! [`fair_layer::Target`].
+//! The docs target: unified Markdown documentation deliverables (single pages and multi-page
+//! folders with indexes) built from covered `.fair` objects/items with opaque ties, cross-page
+//! catalogs and link/anchor validation, deterministic Mermaid diagram scaffolds and validation,
+//! post-generation editorial polish (`Audits`), and full carry-back (`Direction::Back`).
 
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 #![deny(dead_code, unreachable_pub, unnameable_types)]
 
-/// The page's one layer, which carries its sections to the page and back.
+/// Information architecture layer for multi-page folder deliverables.
+mod doc_map;
+/// The document layer: drafting, validation, editorial polish, and carry-back.
 mod document;
-/// A page's shape: its head and each section, with their headings.
+/// Deterministic dossier renderer (item specs, Mermaid scaffolds, code/CLI, catalog, findings).
+mod dossier;
+/// Resolved layout of a single-file or multi-page folder deliverable.
 mod layout;
-/// The one `CommonMark` cut of a page at its headings.
+/// Project-wide doc catalog and GFM link/anchor validator.
+mod links;
+/// CommonMark/GFM parsing, heading cuts, slugification, link/fence extraction, and hygiene.
 mod markdown;
-/// A page deliverable, its Markdown file and its outline.
+/// Deterministic Mermaid diagram scaffolds and pure-Rust structural validator.
+mod mermaid;
+/// Unified deliverable configuration, opaque `DocPlace` ties, and Markdown I/O.
 mod page;
-/// The target and its kind.
+/// Structured documentation plan (`DocPlan`) seeding and validation.
+mod plan;
+/// Target and unified `deliver.page` kind registration.
 mod target;
 
 pub use target::Docs;

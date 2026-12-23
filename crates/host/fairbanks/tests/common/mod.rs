@@ -978,6 +978,10 @@ pub(crate) fn stage_ties(
                     item,
                     why: reason.unwrap(),
                 },
+                "page" => Binding::Page {
+                    node,
+                    heading: place.unwrap(),
+                },
                 "tests" => {
                     let reason = reason.unwrap();
                     let (prefix, why) = reason.as_str().split_once(": ").unwrap();

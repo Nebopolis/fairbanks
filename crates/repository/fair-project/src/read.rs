@@ -19,7 +19,10 @@ use fair_base::{
 };
 use fair_code::{Blobs, CodeFiles, ReadFiles};
 use fair_git::Git;
-use fair_lang::{CodeFolder, Design, DesignFiles, DesignText, HeadedFile, PlainFolder, Std};
+use fair_lang::{
+    CodeFolder, Design, DesignFiles, DesignText, HeadedFile, HeadedPath, HeadedTarget, PlainFolder,
+    Std,
+};
 use fair_ties::{CodeDeliverable, TiesAt, TiesTable, Unresolved};
 
 use crate::edits::Stored;
@@ -598,12 +601,32 @@ impl DesignRead {
                 dir: one.ships().clone(),
             })
             .collect();
-        let pages = (deliverables.shipping::<HeadedFile>())
+        let mut pages: BTreeMap<NodeKey, RepoPath> = (deliverables.shipping::<HeadedFile>())
             .map(|one| (*one.key(), one.ships().clone()))
             .collect();
-        let folders = (deliverables.shipping::<PlainFolder>())
+        let mut folders: BTreeMap<NodeKey, RepoDir> = (deliverables.shipping::<PlainFolder>())
             .map(|one| (*one.key(), one.ships().clone()))
             .collect();
+        let index_field = fair_base::fixed!(fair_base::Name, "index");
+        for one in deliverables.shipping::<HeadedTarget>() {
+            match one.ships() {
+                HeadedPath::File(file) => {
+                    pages.insert(*one.key(), file.clone());
+                }
+                HeadedPath::Folder(dir) => {
+                    folders.insert(*one.key(), dir.clone());
+                    let raw_index = deliverables
+                        .get(one.key())
+                        .map(|d| d.text_of(&index_field).trim())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("README.md");
+                    let index_rel = raw_index
+                        .parse::<RepoPath>()
+                        .unwrap_or(fair_base::fixed!(RepoPath, "README.md"));
+                    pages.insert(*one.key(), dir.join(&index_rel));
+                }
+            }
+        }
         let unplaced = deliverables.unplaced();
         DesignRead {
             design,

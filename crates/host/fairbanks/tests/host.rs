@@ -52,7 +52,7 @@ fn given() -> IndexSource {
     IndexSource::Given(GivenIndex::default())
 }
 
-const ROOT: &str = "# fair\ndeliver.page notes_guide { path = \"../docs/notes.md\", reach = internals, covers = { notes } }\n";
+const ROOT: &str = "# fair\ndeliver.page notes_guide { path = \"../docs/notes.md\", reach = internals, polish = false, covers = { notes } }\n";
 
 /// The tool's settings file.
 const SETTINGS: &str = "design/meta/settings.toml";
@@ -1346,8 +1346,12 @@ fn attention_reads_what_waits_on_a_person_from_saved_state_with_no_host() {
             "Open decisions and questions:\n- {open}: question ("
         )) < at("Which name?")
     );
-    assert!(at("Which name?") < at("Open findings:\n- ^n1n1n1n1 reported:disagreement"));
-    assert!(at("Open findings:") < at("Holds the job from settling:\n- c1 holds the change slot."));
+    assert!(at("Which name?") < at("Open findings:"));
+    assert!(at("Open findings:") < at("- ^n1n1n1n1 reported:disagreement"));
+    assert!(
+        at("- ^n1n1n1n1 reported:disagreement")
+            < at("Holds the job from settling:\n- c1 holds the change slot.")
+    );
     // A reversal names the later decision and the one it overruled.
     let later = at(&format!(
         "Reversed decisions:\n- {second_ruling}: a person ruled (answered {second}: memo), reversing {first_ruling}"
@@ -1731,7 +1735,7 @@ fn a_host_that_ended_while_its_land_left_a_cascade_leaves_it_once() {
     let repo = Repo::shared("tooledleave");
     repo.git(&["switch", "--quiet", "-c", "job1"]);
     // A document, since a worker carries a hand edit to one back.
-    let root = "# fair\ndeliver.page guide { path = \"../guide.md\", reach = internals, covers = { notes } }\n";
+    let root = "# fair\ndeliver.page guide { path = \"../guide.md\", reach = internals, polish = false, covers = { notes } }\n";
     repo.write("design/root.fair", root);
     repo.write(SETTINGS, TOOLED);
     let notes = "# fair\nsection notes\nconst note_label: text = \"Notes.\"\n";
@@ -3087,7 +3091,7 @@ fn the_supervisor_launches_one_reviewer_of_a_running_change_per_state() {
     let backend = FakeBackend::new();
     let host = repo.start(&backend);
     // Each page is its own tile, so the change has three tasks, one per page.
-    let shelf = "deliver.page shelf_guide { path = \"../docs/shelf.md\", reach = internals, covers = { shelf } }\n";
+    let shelf = "deliver.page shelf_guide { path = \"../docs/shelf.md\", reach = internals, polish = false, covers = { shelf } }\n";
     repo.write("design/root.fair", &format!("{ROOT}{DOOR_DOC}{shelf}"));
     for folder in ["notes", "door", "shelf"] {
         repo.write(&format!("design/{folder}/pub.fair"), &many(folder));
@@ -3112,7 +3116,7 @@ fn the_supervisor_launches_one_reviewer_of_a_running_change_per_state() {
             ("docs/shelf.md", "Shelf"),
         ]
         .into_iter()
-        .find(|(path, _)| brief.contains(path))
+        .find(|(path, _)| brief.contains(&format!("in `{path}`")))
         .unwrap();
         let at = workspace(&repo, &backend, worker).join(path);
         fair_os::Disk::make_dir(at.parent().unwrap()).unwrap();
@@ -5267,7 +5271,7 @@ fn a_review_reports_what_a_branch_or_a_diff_would_bring_and_applies_nothing() {
     assert_eq!(host.status(calls::Status {}).slot.change, None);
 }
 
-const TOOLED_ROOT: &str = "# fair\ndeliver.page notes_guide { path = \"../docs/notes.md\", reach = internals, covers = { notes } }\n";
+const TOOLED_ROOT: &str = "# fair\ndeliver.page notes_guide { path = \"../docs/notes.md\", reach = internals, polish = false, covers = { notes } }\n";
 
 /// The commit of the one job design branch of a repository.
 fn design_head(repo: &Repo) -> String {
@@ -5904,7 +5908,7 @@ fn a_second_tooled_job_starts_from_the_merged_design(repo: &Repo, backend: &Fake
 /// A tooled root whose checks read the worker's files and write into a
 /// local directory and into the outputs' directory, which the repository
 /// does not ignore.
-const TOOLED_CHECKED_ROOT: &str = "# fair\ndeliver.page notes_guide { path = \"../docs/notes.md\", reach = internals, covers = { notes } }\ndeliver.check build { program = \"cp\", args = [\"-r\", \"docs\", \"layers\"] }\ndeliver.check log { program = \"sh\", args = [\"-c\", \"mkdir -p docs && cp design/root.fair docs/check.log\"] }\n";
+const TOOLED_CHECKED_ROOT: &str = "# fair\ndeliver.page notes_guide { path = \"../docs/notes.md\", reach = internals, polish = false, covers = { notes } }\ndeliver.check build { program = \"cp\", args = [\"-r\", \"docs\", \"layers\"] }\ndeliver.check log { program = \"sh\", args = [\"-c\", \"mkdir -p docs && cp design/root.fair docs/check.log\"] }\n";
 
 #[test]
 fn a_tooled_job_in_a_worktree_keeps_check_output_and_its_squash_out_and_leaves_the_main_checkouts_own_copy()
@@ -6022,7 +6026,7 @@ fn a_tooled_job_in_a_worktree_keeps_check_output_and_its_squash_out_and_leaves_t
 }
 
 /// A root whose checks run git and read an ignored file.
-const GIT_CHECKED_ROOT: &str = "# fair\ndeliver.page notes_guide { path = \"../docs/notes.md\", reach = internals, covers = { notes } }\ndeliver.check status { program = \"git\", args = [\"status\", \"--porcelain\", \"--untracked-files=all\"] }\ndeliver.check env { program = \"cat\", args = [\".env\"] }\n";
+const GIT_CHECKED_ROOT: &str = "# fair\ndeliver.page notes_guide { path = \"../docs/notes.md\", reach = internals, polish = false, covers = { notes } }\ndeliver.check status { program = \"git\", args = [\"status\", \"--porcelain\", \"--untracked-files=all\"] }\ndeliver.check env { program = \"cat\", args = [\".env\"] }\n";
 
 #[test]
 fn checks_a_root_gains_after_start_run_git_on_the_workers_files_and_read_its_included_files() {
@@ -6159,7 +6163,7 @@ fn a_workers_design_check_reads_the_design_and_code_in_its_workspace() {
 }
 
 /// The doc line of a second document, `door_guide`, which covers the folder `door`.
-const DOOR_DOC: &str = "deliver.page door_guide { path = \"../docs/door.md\", reach = internals, covers = { door } }\n";
+const DOOR_DOC: &str = "deliver.page door_guide { path = \"../docs/door.md\", reach = internals, polish = false, covers = { door } }\n";
 
 /// A folder `name` of more nodes than half a document tile holds, so each
 /// page that covers one is a tile of its own.
@@ -6174,7 +6178,7 @@ fn many(name: &str) -> String {
 /// Writes the page `brief` names in `dir`, the notes page or the door page,
 /// with `text` as its prose, and submits the task under way.
 fn submit_named(host: &Host, dir: &Path, brief: &str, text: &str) {
-    if brief.contains("docs/door.md") {
+    if brief.contains("in `docs/door.md`") {
         fair_os::Disk::make_dir(&dir.join("docs")).unwrap();
         common::write(
             dir.join("docs/door.md"),
@@ -6350,7 +6354,7 @@ fn a_commit_during_the_settle_checks_drops_the_event() {
         "settlecheck",
         "main",
         "design/root.fair",
-        "# fair\ndeliver.page notes_guide { path = \"../docs/notes.md\", reach = internals, covers = { notes } }\ndeliver.check held { program = \"sh\", args = [\"held.sh\"] }\n",
+        "# fair\ndeliver.page notes_guide { path = \"../docs/notes.md\", reach = internals, polish = false, covers = { notes } }\ndeliver.check held { program = \"sh\", args = [\"held.sh\"] }\n",
     );
     // A run holds while the test holds the lock, and passes at once after.
     let lock = repo.path().join(".git/held.lock");
@@ -6711,7 +6715,7 @@ fn a_job_keeps_the_way_it_runs_its_tasks_until_it_finishes() {
 }
 
 /// A root whose one check fails on what the worker wrote.
-const FAILING_ROOT: &str = "# fair\ndeliver.page notes_guide { path = \"../docs/notes.md\", reach = internals, covers = { notes } }\ndeliver.check fixed { program = \"grep\", args = [\"-q\", \"fixed\", \"docs/notes.md\"] }\n";
+const FAILING_ROOT: &str = "# fair\ndeliver.page notes_guide { path = \"../docs/notes.md\", reach = internals, polish = false, covers = { notes } }\ndeliver.check fixed { program = \"grep\", args = [\"-q\", \"fixed\", \"docs/notes.md\"] }\n";
 
 #[test]
 fn a_result_whose_check_fails_lands_and_settled_lists_it() {

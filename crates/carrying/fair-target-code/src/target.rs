@@ -161,7 +161,7 @@ pub(crate) const CRATE_KEPT: Name = fair_base::fixed!(Name, "layers");
 pub struct Code;
 
 impl Target for Code {
-    /// `code`: covering, ties read its files as code by their paths under its folder, its own fields `lang` and `params`, its layers `module_map`, `skeleton`, `bodies` (which runs the crate's checks with doc lints deferred), `comments` (which runs strict checks, rustdoc, HTML bracket scanning, and doctests), and `ties`, its row `unrealized`, its codes `code.manifest`, `code.dependency`, and `code.submodule`, and rust-analyzer's index; it keeps each stage's state in `.fair/layers/KEY/LAYER/`. `workspace`: grouping the packages, ties name none of it, no layer, and its members as the design implies them. These are the one declarations of both.
+    /// `code`: covering, ties read its files as code by their paths under its folder, its own fields `lang` and `params`, its layers `module_map`, `skeleton`, `bodies` (which runs the crate's checks with doc lints deferred), `cli_docs` (which polishes clap `--help` prose on CLI crates without changing flags or logic), `comments` (which runs strict checks, rustdoc, HTML bracket scanning, and doctests), and `ties`, its row `unrealized`, its codes `code.manifest`, `code.dependency`, and `code.submodule`, and rust-analyzer's index; it keeps each stage's state in `.fair/layers/KEY/LAYER/`. `workspace`: grouping the packages, ties name none of it, no layer, and its members as the design implies them. These are the one declarations of both.
     fn kinds(&self) -> Vec<AnyKind> {
         vec![
             TargetKind {

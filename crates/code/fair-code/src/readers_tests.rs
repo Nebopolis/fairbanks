@@ -2494,3 +2494,87 @@ struct Plain {
     assert_eq!(stripped.text, comments);
     assert_eq!(stripped.removed.len(), 3);
 }
+
+#[test]
+fn clap_help_docs_slice_separates_help_prose_from_executable_logic() {
+    let base = "\
+/// Manage jobs from the command line.
+#[derive(clap::Parser)]
+#[command(name = \"jobs\")]
+struct Cli {
+    /// Target environment.
+    #[arg(long, short = 'e')]
+    env: String,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(clap::Subcommand)]
+enum Command {
+    /// List queued jobs.
+    List {
+        /// Maximum jobs to print.
+        #[arg(long, default_value_t = 20)]
+        limit: u32,
+    },
+}
+";
+    let polished = "\
+/// Inspect and control queued jobs.
+#[derive(clap::Parser)]
+#[command(name = \"jobs\", after_help = \"Examples:\\n  jobs --env prod list\")]
+struct Cli {
+    /// Deployment environment name.
+    #[arg(long, short = 'e', long_help = \"Deployment environment name (for example staging or prod).\")]
+    env: String,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(clap::Subcommand)]
+enum Command {
+    /// Print queued and running jobs.
+    List {
+        /// Maximum number of jobs to return.
+        #[arg(long, default_value_t = 20)]
+        limit: u32,
+    },
+}
+";
+    let changed_flag = base.replace("short = 'e'", "short = 't'");
+    let plain_lib = "/// A helper.\npub fn add(a: i32, b: i32) -> i32 { a + b }\n";
+
+    let base_code = source("src/lib.rs", base);
+    let polished_code = source("src/lib.rs", polished);
+    let flag_code = source("src/lib.rs", &changed_flag);
+    let plain_code = source("src/lib.rs", plain_lib);
+
+    let base_file = file(&base_code, "src/lib.rs");
+    let polished_file = file(&polished_code, "src/lib.rs");
+    let flag_file = file(&flag_code, "src/lib.rs");
+    let plain_file = file(&plain_code, "src/lib.rs");
+
+    assert!(base_file.has_clap_cli());
+    assert!(!plain_file.has_clap_cli());
+    assert_eq!(plain_file.clap_help(), []);
+    assert!(
+        polished_file
+            .clap_help()
+            .iter()
+            .any(|h| h.kind.as_ref() == "after_help")
+    );
+    assert!(
+        polished_file
+            .clap_help()
+            .iter()
+            .any(|h| h.kind.as_ref() == "long_help")
+    );
+
+    // Polishing help docs and adding help attributes keeps Logic identical, moves HelpDocs and Production.
+    assert!(base_file.same_non_help_code(polished_file));
+    assert!(!base_file.same_code(polished_file));
+    assert!(!base_file.same_slice(polished_file, SourceSlice::HelpDocs));
+
+    // Changing a short flag changes executable Logic.
+    assert!(!base_file.same_non_help_code(flag_file));
+}

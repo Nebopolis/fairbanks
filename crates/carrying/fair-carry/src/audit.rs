@@ -108,7 +108,11 @@ pub(crate) fn collect_path_tokens(text: &str, out: &mut BTreeSet<RepoPath>) {
             });
         let cleaned = strip_line_col_suffix(trimmed);
         let cleaned = cleaned.strip_prefix("./").unwrap_or(cleaned);
-        if cleaned.is_empty() || (!cleaned.contains('/') && cleaned != "Cargo.toml") {
+        let is_root_known = cleaned == "Cargo.toml"
+            || cleaned
+                .rsplit_once('.')
+                .is_some_and(|(stem, ext)| !stem.is_empty() && ext.eq_ignore_ascii_case("md"));
+        if cleaned.is_empty() || (!cleaned.contains('/') && !is_root_known) {
             continue;
         }
         if let Ok(path) = cleaned.parse::<RepoPath>() {
@@ -422,7 +426,7 @@ mod tests {
     fn collect_path_tokens_handles_repo_relative_crate_relative_and_line_numbers() {
         let mut out = BTreeSet::new();
         collect_path_tokens(
-            "Mismatch between `src/a.rs:42:7`, `crates/alpha/src/b.rs:10`, (tests/edge.rs), `./src/c.rs:3`, `.fair/layers/abc/skeleton/src/at.rs`., and `Cargo.toml:14`.",
+            "Mismatch between `src/a.rs:42:7`, `crates/alpha/src/b.rs:10`, (tests/edge.rs), `./src/c.rs:3`, `.fair/layers/abc/skeleton/src/at.rs`., `README.md`, `guide.md`, and `Cargo.toml:14`.",
             &mut out,
         );
         assert!(out.contains(&path("src/a.rs")), "{out:?}");
@@ -433,6 +437,8 @@ mod tests {
             out.contains(&path(".fair/layers/abc/skeleton/src/at.rs")),
             "{out:?}"
         );
+        assert!(out.contains(&path("README.md")), "{out:?}");
+        assert!(out.contains(&path("guide.md")), "{out:?}");
         assert!(out.contains(&path("Cargo.toml")), "{out:?}");
     }
 

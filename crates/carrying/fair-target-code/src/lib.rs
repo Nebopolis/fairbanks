@@ -15,6 +15,8 @@
 
 /// The bodies, which write a crate's code.
 mod bodies;
+/// CLI `--help` documentation polish layer for clap-derived Rust CLI crates.
+mod cli_docs;
 /// Deterministic filtered comment dossier builder and comment strip helper.
 mod comments;
 /// Upstream workspace dependency idioms and downstream caller examples for worker briefs.

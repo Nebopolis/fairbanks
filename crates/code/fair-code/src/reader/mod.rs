@@ -56,9 +56,10 @@ pub(crate) use facts::{CodeField, CodeMember, Facts, MemberKind, ProtoKind};
 pub use index::CodeIndex;
 pub(crate) use items::{Body, Entry, Unread};
 pub use items::{
-    CasedKinds, CodeIdent, CodeImport, CodeItem, CodeItems, CodePath, CodeToken, CommentKind,
-    CommentScope, FactsMethod, Fingerprint, HygieneKind, HygieneSite, KeptCitation, NameCase,
-    ProcMacroExport, SourceComment, SourceOrder, SourceSlice, StrippedComments, TestModule,
+    CasedKinds, ClapHelpItem, CodeIdent, CodeImport, CodeItem, CodeItems, CodePath, CodeToken,
+    CommentKind, CommentScope, FactsMethod, Fingerprint, HygieneKind, HygieneSite, KeptCitation,
+    NameCase, ProcMacroExport, SourceComment, SourceOrder, SourceSlice, StrippedComments,
+    TestModule,
 };
 pub use join::Outside;
 pub use kinds::{ItemKind, item_kind};

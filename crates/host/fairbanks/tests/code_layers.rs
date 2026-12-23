@@ -2014,8 +2014,7 @@ fn lift_applies_once_the_worker_that_could_not_carry_the_edit_holds_no_seat() {
 }
 
 /// A doc whose page states `max_items`, so a change to the cap reaches the page.
-const LIMITS_DOC: &str =
-    "deliver.page limits { path = \"../docs/limits.md\", covers = { max_items } }\n";
+const LIMITS_DOC: &str = "deliver.page limits { path = \"../docs/limits.md\", polish = false, covers = { max_items } }\n";
 
 #[test]
 fn the_cascade_of_a_persons_edit_waits_on_its_blast_decision_until_continue() {
@@ -5611,7 +5610,7 @@ fn multi_deliverable_fixture() -> MultiDeliverableFixture {
     let root = "\
 # fair 1.0
 deliver.verify spec { path = \"../verify\", reach = internals, covers = { alpha, beta, gamma }, adapters = { \"run.sh\" }, accepted_tests = false }
-deliver.page guide { path = \"../docs/guide.md\", reach = internals, about = \"Guide for alpha, beta, and gamma.\", covers = { alpha, beta, gamma } }
+deliver.page guide { path = \"../docs/guide.md\", reach = internals, polish = false, about = \"Guide for alpha, beta, and gamma.\", covers = { alpha, beta, gamma } }
 ";
     let alpha = "\
 # fair

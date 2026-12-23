@@ -14,8 +14,26 @@ use tree_sitter::{Node, Tree};
 use super::attrs::{Attrs, doc_attr_literal, inner_cfg_test};
 use super::nodes::{ItemNode, is_comment, is_inner, is_literal};
 use crate::reader::{
-    CommentKind, CommentScope, SourceComment, SourceSlice, StrippedComments, children, line, text,
+    ClapHelpItem, CommentKind, CommentScope, SourceComment, SourceSlice, StrippedComments,
+    children, line, text,
 };
+
+/// Clap attribute keys that alter only rendered CLI help text and never argument parsing or
+/// runtime behavior.
+const CLAP_HELP_KEYS: &[&str] = &[
+    "about",
+    "long_about",
+    "before_help",
+    "after_help",
+    "before_long_help",
+    "after_long_help",
+    "help",
+    "long_help",
+    "help_heading",
+];
+
+/// Attribute names carrying clap CLI configuration.
+const CLAP_ATTRS: &[&str] = &["command", "arg", "clap"];
 
 /// Compact fingerprint of one AST slice's normalized token stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,14 +82,18 @@ impl CommentEntry {
     }
 }
 
-/// Precomputed `Production`, `Test`, and `Comments` slices of one parsed Rust file.
+/// Precomputed `Production`, `Logic`, `HelpDocs`, `Test`, and `Comments` slices of one parsed Rust file.
 #[derive(Clone, Debug)]
 pub(crate) struct FileSlices {
     production: SliceHash,
+    logic: SliceHash,
+    help_docs: SliceHash,
     test: SliceHash,
     comments_hash: SliceHash,
     prod_comments_hash: SliceHash,
     comments: Box<[CommentEntry]>,
+    has_clap_cli: bool,
+    clap_help: Box<[ClapHelpItem]>,
 }
 
 impl FileSlices {
@@ -80,11 +102,27 @@ impl FileSlices {
         let bad = SliceHash::invalid();
         FileSlices {
             production: bad,
+            logic: bad,
+            help_docs: bad,
             test: bad,
             comments_hash: bad,
             prod_comments_hash: bad,
             comments: Box::default(),
+            has_clap_cli: false,
+            clap_help: Box::default(),
         }
+    }
+
+    /// Whether the file defines at least one non-test clap derive item.
+    #[must_use]
+    pub(crate) const fn has_clap_cli(&self) -> bool {
+        self.has_clap_cli
+    }
+
+    /// Clap CLI help entries extracted from non-test items in this file.
+    #[must_use]
+    pub(crate) fn clap_help(&self) -> &[ClapHelpItem] {
+        &self.clap_help
     }
 
     /// Stable 64-bit digest of `slice`.
@@ -168,24 +206,28 @@ impl FileSlices {
     fn hash_of(&self, slice: SourceSlice) -> SliceHash {
         match slice {
             SourceSlice::Production => self.production,
+            SourceSlice::Logic => self.logic,
+            SourceSlice::HelpDocs => self.help_docs,
             SourceSlice::Test => self.test,
             SourceSlice::Comments => self.comments_hash,
         }
     }
 }
 
-/// Scans `tree` once into its `Production`, `Test`, and `Comments` slices.
+/// Scans `tree` once into its `Production`, `Logic`, `HelpDocs`, `Test`, and `Comments` slices.
 pub(super) fn scan(src: &str, tree: &Tree, in_tests: bool) -> FileSlices {
     let root = tree.root_node();
     let file_in_test = in_tests || inner_cfg_test(src, root);
     let mut state = Collector {
         src,
         prod_tokens: Vec::new(),
+        logic_tokens: Vec::new(),
+        help_tokens: Vec::new(),
         test_tokens: Vec::new(),
-        prod_error: false,
-        test_error: false,
-        comments_error: false,
+        errors: ScanErrors::default(),
         comments: Vec::new(),
+        has_clap_cli: false,
+        clap_help: Vec::new(),
         scope: Vec::new(),
     };
     state.walk_children(root, file_in_test);
@@ -212,22 +254,35 @@ pub(super) fn scan(src: &str, tree: &Tree, in_tests: bool) -> FileSlices {
     }
 
     FileSlices {
-        production: hash_tokens(&state.prod_tokens, state.prod_error),
-        test: hash_tokens(&state.test_tokens, state.test_error),
-        comments_hash: hash_tokens(&comment_tokens, state.comments_error),
-        prod_comments_hash: hash_tokens(&prod_comment_tokens, state.comments_error),
+        production: hash_tokens(&state.prod_tokens, state.errors.prod),
+        logic: hash_tokens(&state.logic_tokens, state.errors.prod),
+        help_docs: hash_tokens(&state.help_tokens, state.errors.prod),
+        test: hash_tokens(&state.test_tokens, state.errors.test),
+        comments_hash: hash_tokens(&comment_tokens, state.errors.comments),
+        prod_comments_hash: hash_tokens(&prod_comment_tokens, state.errors.comments),
         comments: state.comments.into_boxed_slice(),
+        has_clap_cli: state.has_clap_cli,
+        clap_help: state.clap_help.into_boxed_slice(),
     }
+}
+
+#[derive(Default)]
+struct ScanErrors {
+    prod: bool,
+    test: bool,
+    comments: bool,
 }
 
 struct Collector<'s> {
     src: &'s str,
     prod_tokens: Vec<&'s str>,
+    logic_tokens: Vec<&'s str>,
+    help_tokens: Vec<&'s str>,
     test_tokens: Vec<&'s str>,
-    prod_error: bool,
-    test_error: bool,
-    comments_error: bool,
+    errors: ScanErrors,
     comments: Vec<CommentEntry>,
+    has_clap_cli: bool,
+    clap_help: Vec<ClapHelpItem>,
     scope: Vec<String>,
 }
 
@@ -238,19 +293,29 @@ enum Pending<'t> {
 }
 
 impl<'s> Collector<'s> {
-    fn tokens_mut(&mut self, in_test: bool) -> &mut Vec<&'s str> {
+    fn push_code(&mut self, in_test: bool, tok: &'s str) {
         if in_test {
-            &mut self.test_tokens
+            self.test_tokens.push(tok);
         } else {
-            &mut self.prod_tokens
+            self.prod_tokens.push(tok);
+            self.logic_tokens.push(tok);
+        }
+    }
+
+    fn extend_code(&mut self, in_test: bool, toks: &[&'s str]) {
+        if in_test {
+            self.test_tokens.extend_from_slice(toks);
+        } else {
+            self.prod_tokens.extend_from_slice(toks);
+            self.logic_tokens.extend_from_slice(toks);
         }
     }
 
     fn mark_error(&mut self, in_test: bool) {
         if in_test {
-            self.test_error = true;
+            self.errors.test = true;
         } else {
-            self.prod_error = true;
+            self.errors.prod = true;
         }
     }
 
@@ -284,7 +349,7 @@ impl<'s> Collector<'s> {
             if is_comment(kind) {
                 if is_inner(kid) {
                     let anchor = self.current_anchor();
-                    self.flush_pending(&mut pending, in_test, &anchor);
+                    self.flush_pending(&mut pending, in_test, &anchor, false);
                     self.record_comment(kid, in_test, &anchor);
                 } else if pending.is_empty()
                     && prev_end_row == Some(kid.start_position().row)
@@ -298,7 +363,7 @@ impl<'s> Collector<'s> {
             }
             if kind == "inner_attribute_item" {
                 let anchor = self.current_anchor();
-                self.flush_pending(&mut pending, in_test, &anchor);
+                self.flush_pending(&mut pending, in_test, &anchor, false);
                 if let Some((_, value)) = doc_attr_literal(self.src, kid) {
                     self.record_doc_attr(kid, CommentKind::InnerDoc, in_test, &anchor, &value);
                 } else {
@@ -324,27 +389,8 @@ impl<'s> Collector<'s> {
             let target_anchor = self.child_anchor(kid);
 
             if kind == "use_declaration" && !kid.has_error() {
-                let mut use_tokens = Vec::new();
-                for item in pending.drain(..) {
-                    match item {
-                        Pending::Comment(node) => {
-                            self.record_comment(node, target_in_test, &target_anchor);
-                        }
-                        Pending::DocAttr(node, value) => {
-                            self.record_doc_attr(
-                                node,
-                                CommentKind::OuterDoc,
-                                target_in_test,
-                                &target_anchor,
-                                &value,
-                            );
-                        }
-                        Pending::Attr(node) => {
-                            self.collect_tokens_into(node, target_in_test, &mut use_tokens);
-                        }
-                    }
-                }
-                self.collect_use_tokens(kid, target_in_test, &target_anchor, &mut use_tokens);
+                let use_tokens =
+                    self.collect_use_declaration(kid, &mut pending, target_in_test, &target_anchor);
                 if target_in_test {
                     test_uses.push(use_tokens);
                 } else {
@@ -356,11 +402,14 @@ impl<'s> Collector<'s> {
                 } else {
                     self.flush_uses(&mut prod_uses, false);
                 }
-                if pending.iter().any(|item| self.is_outer_doc(item)) && prints_docs(self.src, kid)
-                {
-                    self.take_docs_as_code(&mut pending, target_in_test);
+                let is_clap = prints_docs(self.src, kid);
+                if is_clap && !target_in_test {
+                    self.has_clap_cli = true;
                 }
-                self.flush_pending(&mut pending, target_in_test, &target_anchor);
+                if is_clap && pending.iter().any(|item| self.is_outer_doc(item)) {
+                    self.take_docs_as_code(&mut pending, target_in_test, &target_anchor);
+                }
+                self.flush_pending(&mut pending, target_in_test, &target_anchor, is_clap);
                 self.visit_target(kid, target_in_test);
             }
 
@@ -376,7 +425,30 @@ impl<'s> Collector<'s> {
         self.flush_uses(&mut prod_uses, false);
         self.flush_uses(&mut test_uses, true);
         let tail_anchor = self.current_anchor();
-        self.flush_pending(&mut pending, in_test, &tail_anchor);
+        self.flush_pending(&mut pending, in_test, &tail_anchor, false);
+    }
+
+    fn collect_use_declaration(
+        &mut self,
+        kid: Node<'_>,
+        pending: &mut Vec<Pending<'_>>,
+        in_test: bool,
+        anchor: &str,
+    ) -> Vec<&'s str> {
+        let mut use_tokens = Vec::new();
+        for item in pending.drain(..) {
+            match item {
+                Pending::Comment(node) => self.record_comment(node, in_test, anchor),
+                Pending::DocAttr(node, value) => {
+                    self.record_doc_attr(node, CommentKind::OuterDoc, in_test, anchor, &value);
+                }
+                Pending::Attr(node) => {
+                    self.collect_tokens_into(node, in_test, &mut use_tokens);
+                }
+            }
+        }
+        self.collect_use_tokens(kid, in_test, anchor, &mut use_tokens);
+        use_tokens
     }
 
     fn flush_uses(&mut self, uses: &mut Vec<Vec<&'s str>>, in_test: bool) {
@@ -384,20 +456,31 @@ impl<'s> Collector<'s> {
             return;
         }
         uses.sort();
-        let target = self.tokens_mut(in_test);
         for item in uses.drain(..) {
-            target.extend(item);
+            self.extend_code(in_test, &item);
         }
     }
 
-    fn flush_pending(&mut self, pending: &mut Vec<Pending<'_>>, in_test: bool, anchor: &str) {
+    fn flush_pending(
+        &mut self,
+        pending: &mut Vec<Pending<'_>>,
+        in_test: bool,
+        anchor: &str,
+        is_clap: bool,
+    ) {
         for item in pending.drain(..) {
             match item {
                 Pending::Comment(node) => self.record_comment(node, in_test, anchor),
                 Pending::DocAttr(node, value) => {
                     self.record_doc_attr(node, CommentKind::OuterDoc, in_test, anchor, &value);
                 }
-                Pending::Attr(node) => self.collect_node_tokens(node, in_test),
+                Pending::Attr(node) => {
+                    if is_clap && !in_test {
+                        self.collect_clap_attr(node, anchor);
+                    } else {
+                        self.collect_node_tokens(node, in_test);
+                    }
+                }
             }
         }
     }
@@ -410,20 +493,124 @@ impl<'s> Collector<'s> {
         }
     }
 
-    /// Moves the outer docs of `pending` into the code tokens, for an item whose derive prints them.
-    fn take_docs_as_code(&mut self, pending: &mut Vec<Pending<'_>>, in_test: bool) {
+    /// Moves the outer docs of `pending` into the code tokens (and `help_docs`), for an item whose
+    /// clap derive prints them, while keeping `logic_tokens` invariant to help prose edits.
+    fn take_docs_as_code(&mut self, pending: &mut Vec<Pending<'_>>, in_test: bool, anchor: &str) {
         let (docs, rest) = std::mem::take(pending)
             .into_iter()
             .partition(|item| self.is_outer_doc(item));
         *pending = rest;
         for doc in docs {
-            let (Pending::Comment(node) | Pending::DocAttr(node, _) | Pending::Attr(node)) = doc;
-            if is_comment(node.kind()) {
-                let doc = text(self.src, node).trim_end();
-                self.tokens_mut(in_test).push(doc);
-            } else {
-                self.collect_node_tokens(node, in_test);
+            match doc {
+                Pending::Comment(node) => {
+                    let raw = text(self.src, node);
+                    let trimmed = raw.trim_end();
+                    if in_test {
+                        self.test_tokens.push(trimmed);
+                    } else {
+                        self.prod_tokens.push(trimmed);
+                        self.help_tokens.push(trimmed);
+                        let (_, body) = classify_comment(node.kind(), raw);
+                        self.clap_help.push(ClapHelpItem {
+                            line: line(node.start_position().row),
+                            anchor: anchor.into(),
+                            kind: "doc".into(),
+                            text: body.into_boxed_str(),
+                        });
+                    }
+                }
+                Pending::DocAttr(node, value) => {
+                    let mut buf = Vec::new();
+                    self.collect_tokens_into(node, in_test, &mut buf);
+                    if in_test {
+                        self.test_tokens.extend(buf);
+                    } else {
+                        self.prod_tokens.extend(buf.iter().copied());
+                        self.help_tokens.extend(buf);
+                        self.clap_help.push(ClapHelpItem {
+                            line: line(node.start_position().row),
+                            anchor: anchor.into(),
+                            kind: "doc".into(),
+                            text: value.trim_end().into(),
+                        });
+                    }
+                }
+                Pending::Attr(node) => self.collect_node_tokens(node, in_test),
             }
+        }
+    }
+
+    /// Collects a non-test outer attribute on a clap-derived item, keeping full tokens in
+    /// `prod_tokens`, splitting clap help-only args (`about`, `long_about`, `after_help`, `help`,
+    /// etc.) into `help_tokens` + `clap_help`, and leaving only behavior-affecting args in
+    /// `logic_tokens`.
+    fn collect_clap_attr(&mut self, attr_item: Node<'_>, anchor: &str) {
+        let mut full = Vec::new();
+        self.collect_tokens_into(attr_item, false, &mut full);
+        self.prod_tokens.extend(full.iter().copied());
+
+        let Some(attr) = children(attr_item)
+            .into_iter()
+            .find(|n| n.kind() == "attribute")
+        else {
+            self.logic_tokens.extend(full);
+            return;
+        };
+        let Some(path_node) = children(attr).into_iter().find(Node::is_named) else {
+            self.logic_tokens.extend(full);
+            return;
+        };
+        let attr_name = text(self.src, path_node).trim();
+        let Some(args_node) = attr.child_by_field_name("arguments") else {
+            self.logic_tokens.extend(full);
+            return;
+        };
+        if !CLAP_ATTRS.contains(&attr_name) || args_node.kind() != "token_tree" {
+            self.logic_tokens.extend(full);
+            return;
+        }
+
+        let entries = split_attr_entries(args_node);
+        let mut logic_entries: Vec<Vec<&'s str>> = Vec::new();
+        for entry in entries {
+            let Some(first) = entry.first().copied() else {
+                continue;
+            };
+            let key = text(self.src, first).trim();
+            let is_help_key = CLAP_HELP_KEYS.contains(&key);
+            let mut toks = Vec::new();
+            for node in &entry {
+                self.collect_tokens_into(*node, false, &mut toks);
+            }
+            if is_help_key {
+                self.help_tokens.push(attr_name);
+                self.help_tokens.extend(toks);
+                let start = first.start_byte();
+                let end = entry.last().map_or(first.end_byte(), Node::end_byte);
+                let snippet = self.src[start..end].trim();
+                self.clap_help.push(ClapHelpItem {
+                    line: line(first.start_position().row),
+                    anchor: anchor.into(),
+                    kind: key.into(),
+                    text: snippet.into(),
+                });
+            } else {
+                logic_entries.push(toks);
+            }
+        }
+        if !logic_entries.is_empty() {
+            self.logic_tokens.push("#");
+            self.logic_tokens.push("[");
+            self.logic_tokens.push(attr_name);
+            self.logic_tokens.push("(");
+            for (idx, toks) in logic_entries.into_iter().enumerate() {
+                if idx > 0 {
+                    self.logic_tokens.push(",");
+                }
+                self.logic_tokens.extend(toks);
+            }
+            self.logic_tokens.push(")");
+            self.logic_tokens.push("]");
         }
     }
 
@@ -442,13 +629,13 @@ impl<'s> Collector<'s> {
                 self.mark_error(in_test);
             }
             let tok = text(self.src, node);
-            self.tokens_mut(in_test).push(tok);
+            self.push_code(in_test, tok);
             return;
         }
         if node.child_count() == 0 {
             if !node.is_missing() && !is_removable_trailing_comma(node) {
                 let tok = text(self.src, node);
-                self.tokens_mut(in_test).push(tok);
+                self.push_code(in_test, tok);
             }
             return;
         }
@@ -466,7 +653,7 @@ impl<'s> Collector<'s> {
     fn collect_node_tokens(&mut self, node: Node<'_>, in_test: bool) {
         let mut buf = Vec::new();
         self.collect_tokens_into(node, in_test, &mut buf);
-        self.tokens_mut(in_test).extend(buf);
+        self.extend_code(in_test, &buf);
     }
 
     fn collect_tokens_into(&mut self, node: Node<'_>, in_test: bool, out: &mut Vec<&'s str>) {
@@ -565,7 +752,7 @@ impl<'s> Collector<'s> {
     fn record_comment(&mut self, node: Node<'_>, in_test: bool, anchor: &str) {
         if node.has_error() {
             self.mark_error(in_test);
-            self.comments_error = true;
+            self.errors.comments = true;
         }
         let raw = text(self.src, node);
         let (kind, body) = classify_comment(node.kind(), raw);
@@ -597,6 +784,29 @@ impl<'s> Collector<'s> {
             text: cleaned.into_boxed_str(),
         });
     }
+}
+
+/// Splits top-level comma-separated entries inside an attribute's `(...)` token tree.
+fn split_attr_entries(tree: Node<'_>) -> Vec<Vec<Node<'_>>> {
+    let mut entries = Vec::new();
+    let mut current = Vec::new();
+    for child in children(tree) {
+        let kind = child.kind();
+        if matches!(kind, "(" | ")" | "[" | "]" | "{" | "}") || is_comment(kind) {
+            continue;
+        }
+        if kind == "," {
+            if !current.is_empty() {
+                entries.push(std::mem::take(&mut current));
+            }
+            continue;
+        }
+        current.push(child);
+    }
+    if !current.is_empty() {
+        entries.push(current);
+    }
+    entries
 }
 
 /// Whether a derive of clap's prints the outer docs of `node`, an item or a field or variant of

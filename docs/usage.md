@@ -73,6 +73,27 @@ orchestrator = ["my-orchestrator", "ensure"]
 
 Project-shared settings (such as tooled mode or per-layer model tiers) live in `design/meta/settings.toml`.
 
+## Documentation deliverable (`deliver.page`) reference
+
+`deliver.page` accepts either a `.md` file path or a folder path (relative to `design/`) and runs `doc_map` (for folders) followed by `document`.
+
+| Field | Type / default | Purpose |
+|---|---|---|
+| `path` | `.md` file or folder | Output Markdown file or multi-page folder relative to `design/`. |
+| `covers` | `set[NAME]` | Folders, sections, or `.fair` items documented by this deliverable. |
+| `exclude` | `set[NAME]` (default empty) | Specific folders, sections, or items omitted from `covers`. |
+| `reach` | `public` \| `internals` (default `public`) | Visibility bound for covered items. |
+| `about` | `text` | Audience and purpose statement included in drafting and polish briefs. |
+| `kind` | `guide` \| `reference` \| `architecture` \| `tutorial` \| `overview` \| `index` (default `guide`) | Documentation genre guiding structure, tone, and hub ordering. |
+| `coverage` | `complete` \| `selective` (default `complete`) | `complete` maps every covered item; `selective` documents a focused subset while still tying every section to `.fair` items. |
+| `index` | `text` (default `"README.md"`) | Root index filename for folder deliverables. |
+| `indexes` | `set[NAME]` (default empty) | Sibling `deliver.page` deliverables indexed by this page or folder, ordering this deliverable after them. |
+| `diagrams` | `auto` \| `none` (default `auto`) | Enables deterministic Mermaid scaffolds (`stateDiagram-v2`, `classDiagram`, `flowchart`) and diagram guidance. |
+| `polish` | `bool` (default `true`) | Runs the post-generation editorial critic and whole-document consolidator pass. |
+| `findings` | `set[check]` (default empty) | Check kinds or codes whose findings on covered nodes appear in prose. |
+
+Code deliverables (`deliver.code`) also run `cli_docs` automatically before `comments` on Rust crates declaring clap CLI derives, polishing `--help` text while forbidding edits to flags, types, defaults, or logic.
+
 ## Optional `fair-facts-driver`
 
 `crates/facts/fair-facts-driver` is an optional standalone crate excluded from the root workspace because it links against `rustc-dev`. To build it for rustc-backed `fairbanks lift --rustc` indices:
