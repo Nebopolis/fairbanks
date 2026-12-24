@@ -2,6 +2,7 @@
 """Reads and ties a reasoning library, the project the reason skill works in.
 
   map DIR [TOPIC]                  every topic, or one topic node by node
+  near DIR PATH...                 what the library says of the files whose path holds PATH
   tie DIR NODE SOURCE REASON...    ties a node to a file under sources/
 
 DIR is the library's top folder. A node is named from design/, as `capacity.rest`.
@@ -113,9 +114,7 @@ class Library:
         users = set()
         for line in design(self.root, "refs", name).splitlines()[1:]:
             user = line.split()[1]
-            node = self.by_key.get(user)
-            while node and node.kind in UNNAMED:
-                node = self.by_key.get(node.parent)
+            node = self.named(self.by_key.get(user))
             users.add(self.name(node) if node else user)
         return users & self.nodes.keys() - {name}
 
@@ -176,6 +175,28 @@ class Library:
                 found.setdefault(key, []).append(place)
         return found
 
+    def code(self):
+        """The places outside sources/ each named node ties to, a case's ties as those of the node that holds it."""
+        ties = self.root / "design/meta/ties.tsv"
+        # A model with no sources folder ties to code alone.
+        root = self.sources_root() if (self.root / "sources").is_dir() else None
+        found = {}
+        for line in ties.read_text().splitlines()[1:] if ties.is_file() else []:
+            key, target, symbol = line.split("\t")[:3]
+            deliverable, _, place = target.partition(":")
+            node = self.named(self.by_key.get(key))
+            if deliverable != root and node:
+                places = found.setdefault(self.name(node), [])
+                if (place, symbol) not in places:
+                    places.append((place, symbol))
+        return found
+
+    def named(self, node):
+        """The node itself, or the nearest one above it that has a name."""
+        while node and (node.kind in UNNAMED or not node.short):
+            node = self.by_key.get(node.parent)
+        return node
+
     def sources_root(self):
         # The template's one top-level `via` line is the sources folder.
         roots = [n.key for n in self.by_key.values() if n.kind == "via" and not n.topic]
@@ -214,7 +235,7 @@ def print_topic(library, topic):
     inside = {name: node for name, node in library.nodes.items() if node.topic == topic}
     if not inside:
         fail(f"`{topic}` is no topic of the library")
-    standings, sources = library.standings(), library.sources()
+    standings, sources, code = library.standings(), library.sources(), library.code()
     _, resting = library.open_items()
     for name, node in sorted(inside.items()):
         standing = f" [{standings[name]}{on_holes(resting, name)}]" if name in standings else ""
@@ -223,6 +244,24 @@ def print_topic(library, topic):
             print(f"  used by {', '.join(sorted(users))}")
         for file in sources.get(node.key, []):
             print(f"  rests on sources/{file}")
+        for place, symbol in code.get(name, []):
+            print(f"  is {place} {symbol}".rstrip())
+
+
+def print_near(library, paths):
+    """Reads the tables alone, so it answers while the code is being changed."""
+    found = {}
+    for name, places in library.code().items():
+        for place, symbol in places:
+            if any(path in place for path in paths):
+                found.setdefault(place, {}).setdefault(symbol, set()).add(name)
+    missing = [path for path in paths if not any(path in place for place in found)]
+    for place, symbols in sorted(found.items()):
+        print(place)
+        for symbol, nodes in sorted(symbols.items()):
+            print(f"  {symbol or 'the whole file'}: {', '.join(sorted(nodes))}")
+    if missing:
+        fail(f"no node ties to a path that holds {', '.join(f'`{path}`' for path in missing)}")
 
 
 def tie(library, name, source, reason):
@@ -260,6 +299,8 @@ def main(args):
             print_topics(Library(root))
         case ["map", root, topic]:
             print_topic(Library(root), topic)
+        case ["near", root, *paths] if paths:
+            print_near(Library(root), paths)
         case ["tie", root, name, source, *reason] if reason:
             tie(Library(root), name, source, " ".join(" ".join(reason).split()))
         case _:

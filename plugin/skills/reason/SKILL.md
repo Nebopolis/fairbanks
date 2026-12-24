@@ -60,7 +60,7 @@ fn swaps_cluster → bool
 rule swaps_are_spread must by assumption then ¬ swaps_cluster
 ```
 
-- There is no prose in a `.fair` file. Put reasoning in a name, a type or a source file. State each simplification your formulas make as an assumption like `swaps_are_spread`, so the map lists it.
+- There is no prose in a `.fair` file, and a sentence in a `text` value is prose. No check reads it, and nobody can rely on it. A function that gives a sentence for each case is a page of notes: say what it says as a type, a function or a rule. Put reasoning in a name or a source file. State each simplification your formulas make as an assumption like `swaps_are_spread`, so the map lists it.
 - A hole that no function or rule reads fails the check. Add it with what reads it.
 - Take each range and number from a source or a hole. A range you chose can make any claim pass.
 - Derive a value where you can. A table you worked out by hand is one more thing nobody checked. `library map` does not list a function's cases among the numbers with no source, so tie each function whose cases state facts.
@@ -148,6 +148,36 @@ Launch one subagent per question, in parallel for independent ones. Only you edi
 Open the capture and read the quote before you use an answer. When sources disagree, keep the hole and narrow it to the range they span. To fill a hole, edit its value in by hand and tie the node. `design resolve` inlines the constant, which leaves no node to tie. A new question becomes a new hole. A question with parts of its own becomes a topic of its own.
 
 Done when the hole has a tied value, a narrower tied range, or a statement of what was searched and not found, and you have said which claims moved.
+
+### Cover: check every way it can happen
+
+Do this when something went wrong in one case, or when a claim should hold of a whole kind of thing. The case you were shown is one of a set, and a change made for that case leaves the others as they were.
+
+1. **List the set from its source.** Find the place that defines it: the enum in the code, the grammar, the list of services, the steps of the process. Write each member as a case of an `enum`, and tie the enum to that place. A set you made up holds only what you already thought of. Where a case can stand inside another, such as a condition inside a loop, the pairs are cases too.
+2. **Name the sides.** These are two things that should give the same answer: two parts of a program, a rule and what is done, a document and the system. Write each as a function of the set with one line per case, and no `else` or `_`, so that the check names a case you left out.
+3. **Fill each line by looking.** Run the smallest example of the case, or read the line that handles it, and tie it. A case you have not looked at is a hole, never a guess.
+4. **State that they agree**, and let the check find where they do not:
+
+   ```
+   enum asked_by = phone | mail | portal | partner_feed
+   fn policy_answers_in(a: asked_by) → duration
+     | phone → 1h
+     | mail → 8h
+     | portal → 8h
+     | partner_feed → 8h
+   fn team_answers_in(a: asked_by) → duration
+     | phone → 1h
+     | mail → 8h
+     | portal → 4h
+     | partner_feed → 72h
+   rule nobody_waits_past_the_policy must then ∀ a ∈ asked_by · team_answers_in(a) ≤ policy_answers_in(a)
+   ```
+
+5. **Settle every break together.** Ask what one cause explains them all. After the change, run the example of every case again, and not only the one you were shown.
+
+Write the model before you know the answer. A claim you add afterward, which says in other words what you already concluded, tests nothing. When you already know the answer, skip the model and make the change.
+
+Done when each case of the set has been looked at on both sides, and each one where they differ is explained by the cause you name or listed as a separate problem.
 
 ### Layer: add detail under one part
 
@@ -239,4 +269,4 @@ Stop when the claims of the frame are each proven or broken, the map names what 
 - When two topics state one fact, move it to the topic that owns it with `design move`, export it, and import it from the other.
 - Land the branch the way the repository lands work, when the user agrees.
 
-To answer a later question from a library, start with `library map DIR`, then `library map DIR TOPIC`, then the source files it names. Say which claims are proven and what they rest on.
+To answer a later question from a library, start with `library map DIR`, then `library map DIR TOPIC`, then the source files and code it names. `library near DIR PATH` lists what it holds of a file. Say which claims are proven and what they rest on.
