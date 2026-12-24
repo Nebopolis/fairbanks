@@ -143,12 +143,39 @@ impl Repository {
     /// # Errors
     /// When git fails.
     pub fn fork_base(&self, read: &ViewCommit) -> Result<Result<Design, NoBase>, ProjectError> {
-        let before = self.fork_base_in(read, &RepoDir::from(&FolderPath::top()))?;
-        Ok(before.map(|before| before.design))
+        self.fork_base_in(read, &RepoDir::from(&FolderPath::top()))
     }
 
-    /// The design kept in `folder`, with its ties table, where `read` forked from the default line, or why there is no base design.
+    /// The design kept in `folder` where `read` forked from the default line, or why there is no base design.
     pub(crate) fn fork_base_in(
+        &self,
+        read: &ViewCommit,
+        folder: &RepoDir,
+    ) -> Result<Result<Design, NoBase>, ProjectError> {
+        let fork = match self.fork_status(read)? {
+            Ok(fork) => fork,
+            Err(why) => return Ok(Err(why)),
+        };
+        let snapshot = self.at(&fork)?;
+        let design = if *folder == RepoDir::from(&FolderPath::top()) {
+            snapshot.design().cloned()
+        } else {
+            snapshot.design_in(folder)
+        };
+        match design {
+            Ok(design) if design.has_version_mismatch() => {
+                Ok(Err(NoBase(NoBaseReason::VersionMismatch)))
+            }
+            Ok(design) => Ok(Ok(design)),
+            Err(error) if error.failure().of_the_files() => {
+                Ok(Err(NoBase(NoBaseReason::Unread(error))))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// The design kept in `folder` where `read` forked from the default line, with its ties table, or why there is no base design.
+    pub(crate) fn fork_before_in(
         &self,
         read: &ViewCommit,
         folder: &RepoDir,
@@ -157,25 +184,13 @@ impl Repository {
             Ok(fork) => fork,
             Err(why) => return Ok(Err(why)),
         };
-        let snapshot = self.at(&fork)?;
-        let read = || {
-            let (design, ties) = if *folder == RepoDir::from(&FolderPath::top()) {
-                (snapshot.design()?.clone(), snapshot.ties()?.clone())
-            } else {
-                (snapshot.design_in(folder)?, snapshot.ties_in(folder)?)
-            };
-            Ok::<_, ProjectError>(Before { design, ties })
-        };
-        match read() {
-            Ok(before) if before.design.has_version_mismatch() => {
-                Ok(Err(NoBase(NoBaseReason::VersionMismatch)))
-            }
-            Ok(before) => Ok(Ok(before)),
-            Err(error) if error.failure().of_the_files() => {
-                Ok(Err(NoBase(NoBaseReason::Unread(error))))
-            }
-            Err(error) => Err(error),
-        }
+        Ok(match self.fork_base_in(read, folder)? {
+            Ok(design) => Ok(Before {
+                design,
+                ties: self.at(&fork)?.ties_in(folder)?,
+            }),
+            Err(why) => Err(why),
+        })
     }
 
     /// Where `read` forked from the default line, or why it has no fork base.

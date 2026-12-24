@@ -28,8 +28,8 @@ type Item = (FileAt, Cell);
 /// The nodes of `design` that carry or test each item of `ties`.
 fn holders(design: &Design, ties: &TiesTable) -> BTreeMap<Item, BTreeSet<NodeKey>> {
     let mut holders: BTreeMap<Item, BTreeSet<NodeKey>> = BTreeMap::new();
-    let tied = ties.rows().filter_map(TiedItem::of);
-    for of in tied.filter(|of| design.node(of.node).is_some()) {
+    let items = ties.rows().filter_map(TiedItem::of);
+    for of in items.filter(|of| design.node(of.node).is_some()) {
         holders
             .entry((of.file, of.item))
             .or_default()
@@ -42,6 +42,20 @@ fn holders(design: &Design, ties: &TiesTable) -> BTreeMap<Item, BTreeSet<NodeKey
 fn untied(tie: &Tie) -> Option<Item> {
     tie.node().is_none().then_some(())?;
     Some((tie.file()?.clone(), tie.item()?.clone()))
+}
+
+/// What the change left of what `node` said, as `same` prints it, with whether someone compared it since, or no code is tied to a new one.
+fn node_said(node: &SameNode, compared: &Compared<'_>) -> String {
+    let name = node.name.cited();
+    match node.is {
+        Sameness::Look(_) if compared.settles(node.key) => {
+            format!("compared {name}: someone compared it with its code as both stand")
+        }
+        Sameness::New if !node.is_helper && !compared.has_code(node.key) => {
+            format!("{node}: no code is tied to it")
+        }
+        _ => node.to_string(),
+    }
 }
 
 impl ProjectAt<'_> {
@@ -98,20 +112,6 @@ impl ProjectAt<'_> {
         Ok(read.is_some_and(|read| read.find(item).is_some()))
     }
 
-    /// What the change left of what `node` said, as `same` prints it, with whether someone compared it since, or no code is tied to a new one.
-    fn node_said(&self, node: &SameNode, compared: &Compared<'_>) -> String {
-        let name = node.name.cited();
-        match node.is {
-            Sameness::Look(_) if compared.settles(node.key) => {
-                format!("compared {name}: someone compared it with its code as both stand")
-            }
-            Sameness::New if !node.is_helper && !compared.has_code(node.key) => {
-                format!("{node}: no code is tied to it")
-            }
-            _ => node.to_string(),
-        }
-    }
-
     /// What the change from `before` to this revision did to `nodes`, each it reached, and to the code tied to them.
     pub(crate) fn same_said(
         &self,
@@ -121,7 +121,7 @@ impl ProjectAt<'_> {
         let compared = self.compared()?;
         Ok(SameSaid::of(
             nodes,
-            |node| self.node_said(node, &compared),
+            |node| node_said(node, &compared),
             |node| compared.settles(node.key),
             self.items_moved(before)?,
         ))
