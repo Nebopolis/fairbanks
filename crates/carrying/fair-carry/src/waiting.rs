@@ -11,6 +11,7 @@ use fair_base::{BlobId, NodeKey, RepoPath, ShortHash};
 use serde::{Deserialize, Serialize};
 
 use crate::job::RowsCarried;
+use crate::same::SaysSame;
 use crate::{Row, RowId, RowKinds, Rows};
 
 /// A row the job owes the open rows, which only the engine makes: from a kind the host declared, or from a reviewer's report.
@@ -26,6 +27,9 @@ pub(crate) struct Waiting {
     /// Each node a person agreed its code carries as it stands, with the fold it was agreed at.
     #[serde(default)]
     agreed: BTreeMap<NodeKey, ShortHash>,
+    /// The nodes a person's edits changed that say what they said.
+    #[serde(default)]
+    same: SaysSame,
     /// A settle found rows to stamp.
     #[serde(default)]
     stamps: bool,
@@ -38,6 +42,7 @@ impl Waiting {
             && self.closes.is_empty()
             && self.kept.is_empty()
             && self.agreed.is_empty()
+            && self.same.is_empty()
             && !self.stamps
     }
 
@@ -49,6 +54,16 @@ impl Waiting {
     /// A person agreed the code of `node` carries it as it stands at `fold`.
     pub(crate) fn agree(&mut self, node: NodeKey, fold: ShortHash) {
         self.agreed.insert(node, fold);
+    }
+
+    /// The nodes a person's edits changed that say what they said.
+    pub(crate) fn same(&self) -> &SaysSame {
+        &self.same
+    }
+
+    /// A person's edit left the nodes of `same` saying what they said.
+    pub(crate) fn says_same(&mut self, same: SaysSame) {
+        self.same.then(same);
     }
 
     /// A settle found rows to stamp.
@@ -108,6 +123,7 @@ impl Waiting {
         self.closes.retain(|key, _| !carried.closes.contains(key));
         self.kept.retain(|path, _| !carried.kept.contains(path));
         self.agreed.retain(|node, _| !carried.agreed.contains(node));
+        self.same.landed(&carried.same);
         self.stamps &= !carried.stamped;
     }
 
@@ -118,6 +134,7 @@ impl Waiting {
             closes: self.closes.keys().cloned().collect(),
             kept: self.kept.keys().cloned().collect(),
             agreed: self.agreed.keys().copied().collect(),
+            same: self.same.clone(),
             stamped: self.stamps,
         }
     }

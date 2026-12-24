@@ -7,12 +7,15 @@ use fair_layer::engine::{EditBlobs, Revision, Stage, StatedUnit as _};
 use fair_layer::{BriefText, Found, Noted, RowAt, UnitKey, Writes};
 
 use crate::{CarryError, Carrying, DesignAccess, Engine, HandEdited, Model, Stands, StateFound};
-use fair_project::{FileMode, Given, OnLine, Repository, TreeFile, Unlanded, ViewCommit};
+use fair_project::{
+    FileMode, Given, OnLine, ProjectAt, Repository, TreeFile, Unlanded, ViewCommit,
+};
 use fair_propagate::{CarryRecord, LayerUnit, Row, Rows, Works, kinds};
 use fair_ties::{Moves, Tie, TiesEdit};
 use serde::{Deserialize, Serialize};
 
 use crate::error::Carried;
+use crate::same::{SaysSame, nodes_said, says_what_it_said};
 use crate::slot::{ReadingSpan, Slot};
 use crate::state::{EditOwes, StateFoundKind, StateRead};
 use fair_run::DesignRun;
@@ -469,6 +472,8 @@ pub(crate) struct Follow {
     opened: Vec<Row>,
     /// The hand edits no layer carries back, each at the blob the follow read, which a rows commit records.
     kept: Vec<(RepoPath, Option<fair_base::BlobId>)>,
+    /// What the commits left saying what it said.
+    same: SaysSame,
     asks: EditOwes,
     moves: Moves,
     renamed: Vec<Rename>,
@@ -653,8 +658,8 @@ impl StateRead<'_> {
         })
     }
 
-    /// The readings the host takes of the span being read with no reader, read off the owner: none unless every path its commits touch is a file of the design's text and the design, from the span's start to its end, changes only nodes that declare a deliverable at either end, since such a commit leaves a reader nothing to judge. Each commit reads as its message says, every path it touches a technical change, from where its reach puts it.
-    pub(crate) fn settings_readings(
+    /// The readings the host takes of the span being read with no reader, read off the owner: none unless every path its commits touch is a file of the design's text and the design, from the span's start to its end, changes only nodes that declare a deliverable at either end or says what it said, since such a commit leaves a reader nothing to judge. Each commit reads as its message says, every path it touches a technical change, from where its reach puts it.
+    pub(crate) fn host_readings(
         &self,
         repository: &Repository,
     ) -> Result<Option<Vec<Reading>>, CarryError> {
@@ -665,10 +670,7 @@ impl StateRead<'_> {
         let mut touched = Vec::new();
         for logged in &span.past.commits {
             let paths = repository.paths_of(&logged.commit)?;
-            let text = |path: &RepoPath| {
-                (DesignFile::in_repo(path).as_ref()).is_some_and(|file| file.as_text().is_some())
-            };
-            if !paths.iter().all(text) {
+            if !paths.iter().all(is_design_text) {
                 return Ok(None);
             }
             touched.push(paths);
@@ -680,7 +682,11 @@ impl StateRead<'_> {
         let (Ok(from), Ok(to)) = (from.at(), to.at()) else {
             return Ok(None);
         };
-        if !to.design().changes_only_deliverables(from.design()) {
+        if !to.design().changes_only_deliverables(from.design())
+            && !says_what_it_said(from.design(), to.design(), || {
+                nodes_said(from.design(), to.design())
+            })
+        {
             return Ok(None);
         }
         let reach = repository.reach(&span.commits())?;
@@ -1009,9 +1015,7 @@ impl StateRead<'_> {
         let mut opened: Vec<Row> = moves.asked.iter().map(lost_row).collect();
         opened.extend(new_findings(design, &lost, &open));
         let record = CarryRecord::at(&after, engine.layers())?;
-        let mut back = Vec::new();
-        let mut fresh = BTreeMap::new();
-        let mut kept = Vec::new();
+        let (mut back, mut fresh, mut kept) = (Vec::new(), BTreeMap::new(), Vec::new());
         for (path, file) in span.diff() {
             let carried = record.outputs().get(path);
             let now = file.as_ref().map(|file| file.blob.clone());
@@ -1061,25 +1065,50 @@ impl StateRead<'_> {
             });
         }
         let judged = crate::change::RowsJudged::of(&works, &rows, after_at.at().design());
-        for node in &judged.unjudged {
-            opened.push(unjudged_row(*node, &taken.from));
-        }
+        opened.extend((judged.unjudged.iter()).map(|node| unjudged_row(*node, &taken.from)));
         let back_rows = !rows.is_empty() && !judged.units.is_empty();
         let carry = design_changed(before_at.design(), after_at.at().design())
             || !rows.is_empty()
             || moves.has_moved()
             || triggers_writes(engine, &after_at, &works, &changed);
         let asks = EditOwes::of_follow(fresh, back, back_rows, carry);
+        let seen = engine.found_of(after_at.at().design(), || Some(design.clone()));
+        let shows = seen.as_ref().map_or(found, |seen| &seen.found);
+        let alone = changed.iter().all(is_design_text);
+        let same = left_same(engine, (before.at()?, found), (after.at()?, shows), alone)?;
         Ok(Follow {
             opened,
             kept,
+            same,
             asks,
             moves,
             renamed: span.renames().to_vec(),
             head: head.clone(),
-            found: engine.found_of(after_at.at().design(), || Some(design.clone())),
+            found: seen,
         })
     }
+}
+
+/// What the edit from `before` to `after`, each with the findings its pages show, left saying what it said: its nodes, and where it changed the design's text `alone` and left all of it so, each unit whose inputs it moved, whatever of that text its layer reads.
+fn left_same(
+    engine: &Engine,
+    (before, held): (ProjectAt<'_>, &Found),
+    (after, shows): (ProjectAt<'_>, &Found),
+    alone: bool,
+) -> Result<SaysSame, CarryError> {
+    let (before, after) = (engine.read(before, held), engine.read(after, shows));
+    let (was, now) = (before.at().design(), after.at().design());
+    let nodes = nodes_said(was, now);
+    let same = SaysSame::of(&nodes, was, now);
+    if !alone || !says_what_it_said(was, now, || nodes) {
+        return Ok(same);
+    }
+    Ok(same.with_units(&Engine::works(&before)?, &Engine::works(&after)?))
+}
+
+/// Whether `path` is a file of the design's text.
+fn is_design_text(path: &RepoPath) -> bool {
+    DesignFile::in_repo(path).is_some_and(|file| file.as_text().is_some())
 }
 
 /// Whether an edit has derived writes or changed a path that a unit watches.
@@ -1171,9 +1200,10 @@ impl Carrying {
         } else {
             state.tip.set(Some(follow.head), &mut state.clock);
         }
-        if !follow.opened.is_empty() || !follow.kept.is_empty() {
+        if !follow.opened.is_empty() || !follow.kept.is_empty() || !follow.same.is_empty() {
             let waiting = state.waiting.edit(&mut state.clock);
             waiting.add(follow.opened);
+            waiting.says_same(follow.same);
             for (path, blob) in follow.kept {
                 waiting.keep(path, blob);
             }

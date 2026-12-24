@@ -9,6 +9,7 @@ use fair_layer::engine::{
 use crate::{CarryRecord, LayerUnit, PropagateError, TreeKey, Work, WorkUnit};
 use fair_lang::LayerName;
 use fair_layer::UnitKey;
+use fair_project::ProjectAt;
 
 /// The units whose layer finds their output unrealized ([`Works::unrealized`]), each with the nodes it must newly write ([`fair_layer::Unrealized::to_write`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -207,6 +208,39 @@ impl Works {
             .filter_map(|(stage, at, _)| {
                 let now = self.inputs(&at)?;
                 (record.part(&at)? != now).then_some(((stage.clone(), at.unit), now))
+            })
+            .collect()
+    }
+
+    /// Each unit both hold whose inputs differ, with its inputs in `was`, then here.
+    pub fn moved_since(
+        &self,
+        was: &Works,
+    ) -> impl Iterator<Item = (LayerUnit, fair_base::Digest, fair_base::Digest)> {
+        self.units().filter_map(|(_, unit, _)| {
+            let (before, now) = (was.inputs(&unit)?, self.inputs(&unit)?);
+            (before != now).then_some((unit, before, now))
+        })
+    }
+
+    /// Each unit the record holds at the inputs `derived` gives it, or at those it would have at `at` had each node of `was` the digest it gives there, with its inputs now: the units carried from what those were, and current but for them.
+    #[must_use]
+    pub fn moved_by(
+        &self,
+        record: &CarryRecord,
+        at: &ProjectAt<'_>,
+        was: &BTreeMap<NodeKey, fair_base::Digest>,
+        derived: &BTreeMap<LayerUnit, fair_base::Digest>,
+    ) -> Vec<((Stage, UnitKey), fair_base::Digest)> {
+        (self.stages.values())
+            .flat_map(|(stage, work)| work.units().iter().map(move |unit| (stage, work, unit)))
+            .filter_map(|(stage, work, (key, unit))| {
+                let of = LayerUnit::of(stage, key.clone());
+                let (carried, now) = (record.part(&of)?, work.inputs(key)?);
+                (carried != now
+                    && (derived.get(&of) == Some(&carried)
+                        || carried == unit.inputs_of(work.rows(), at, was)))
+                .then(|| ((stage.clone(), key.clone()), now))
             })
             .collect()
     }

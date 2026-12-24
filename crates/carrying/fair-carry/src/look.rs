@@ -570,7 +570,7 @@ impl StateRead<'_> {
 
     /// The reader's read: the host's own readings of a span no reader needs to read, else the start of the reader that reads it.
     fn reader(&self, repository: &Repository) -> Result<Out, CarryError> {
-        Ok(match self.settings_readings(repository)? {
+        Ok(match self.host_readings(repository)? {
             Some(readings) => Out::HostRead(readings),
             None => Out::Reader(Box::new(self.reader_start(repository)?)),
         })
@@ -598,7 +598,9 @@ impl StateRead<'_> {
             if let Some(departed) = self.departed(engine, &tree, departing)? {
                 return Ok(Quiet::Departs(departed));
             }
-            if stale.is_empty() && trees::stamped(&tree, &BTreeMap::new())?.is_some() {
+            if stale.is_empty()
+                && trees::stamped(&tree, &BTreeMap::new(), &BTreeMap::new())?.is_some()
+            {
                 return Ok(Quiet::Stamps);
             }
             if self.stands_at(tip) {

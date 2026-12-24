@@ -1118,6 +1118,13 @@ pub(crate) enum ToolOp {
         /// The design directory to compare with.
         after: PathBuf,
     },
+    /// Which nodes a change left saying what they said: `same` where only names in it changed or the check shows old and new equal for every input, else `look` with why, `new` or `gone`. A tie of a node that says the same stays current.
+    Same {
+        /// The design directory before the change. Default: the design where the branch forked.
+        #[arg(long)]
+        #[serde(default)]
+        base: Option<PathBuf>,
+    },
     /// Every hole, debt and question, the most reached first.
     Open,
     /// The node followed from intent to rule to code to test to evidence, each break marked.
@@ -1376,6 +1383,8 @@ pub(crate) enum Asked {
     Confirm(ConfirmScope),
     /// The nodes to look at again.
     Stale,
+    /// The nodes a change since `base`, or since the branch forked, left saying what they said.
+    Same(Option<PathBuf>),
     /// Code rows to remove from the ties table.
     Untie {
         /// The node.

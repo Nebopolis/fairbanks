@@ -142,23 +142,38 @@ impl StateRead<'_> {
                 file.map_err(|why| CarryError(Carried::Shared(why)))?,
             );
         }
-        if !waiting.kept().is_empty() || !waiting.agreed().is_empty() {
+        let mut was = BTreeMap::new();
+        if !waiting.kept().is_empty() || !waiting.agreed().is_empty() || !waiting.same().is_empty()
+        {
             let mut record = CarryRecord::at(&tree, engine.layers())?;
-            let ties = tree.at()?.ties_at().map_err(trees::unreadable)?;
+            let at = tree.at()?;
+            let ties = at.ties_at().map_err(trees::unreadable)?;
             let agreed = record.agree(ties, waiting.agreed());
-            if agreed || !waiting.kept().is_empty() {
+            let moved = if waiting.same().is_empty() {
+                Vec::new()
+            } else {
+                was = waiting.same().fingerprints(at.design());
+                let revision = engine.read(tree.at()?, self.found());
+                let works = Engine::works(&revision)?;
+                let (was, derived) = (
+                    waiting.same().digests(at.design()),
+                    waiting.same().derived(&works),
+                );
+                works.moved_by(&record, &at, &was, &derived)
+            };
+            if agreed || !waiting.kept().is_empty() || !moved.is_empty() {
                 let by = (record.outputs().iter())
                     .filter_map(|(path, carried)| Some((path.clone(), carried.by()?.clone())))
                     .collect();
                 let kept: BTreeMap<RepoPath, Option<BlobId>> = waiting.kept().clone();
-                let now = record.carried(&[], &kept, &by);
+                let now = record.carried(&moved, &kept, &by);
                 let record = Written::of(&now).map_err(|why| CarryError(Carried::Shared(why)))?;
                 writes.insert(CarryRecord::path(), Some(record));
             }
         }
         let leaving = Leaving::Rows(waiting.carried());
         let written = trees::files(&tree, WrittenBy::Engine, &writes)?;
-        let written = trees::stamped(&written, waiting.agreed())?.unwrap_or(written);
+        let written = trees::stamped(&written, waiting.agreed(), &was)?.unwrap_or(written);
         let mut subject = if waiting.kept().is_empty() {
             "Update the open rows\n"
         } else {

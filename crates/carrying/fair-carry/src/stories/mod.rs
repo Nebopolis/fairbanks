@@ -44,6 +44,7 @@ mod comments;
 mod critic;
 mod note;
 mod results;
+mod same;
 mod settle;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -297,7 +298,7 @@ impl Story {
             heard,
             workers: (fair_os::Scratch::new().unwrap(), std::cell::Cell::new(0)),
         };
-        story.key("Key the design");
+        story.key("Key the design", None);
         story
     }
 
@@ -311,6 +312,7 @@ impl Story {
 
     /// Writes each file of `files`, or removes it for `None`, and commits as a person, the design keyed.
     fn edit(&self, files: &[(&str, Option<&str>)], message: &str) -> ViewCommit {
+        let before = self.head();
         for (path, text) in files {
             let at = self.dir.path().join(path);
             match text {
@@ -323,14 +325,16 @@ impl Story {
         }
         git(self.dir.path(), &["add", "-A"]);
         git(self.dir.path(), &["commit", "-q", "-m", message]);
-        self.key(message)
+        self.key(message, Some(&before))
     }
 
-    /// Writes the ids table fmt gives the head's design, keeping the keys of the design before, and commits it.
-    fn key(&self, message: &str) -> ViewCommit {
+    /// Writes the ids table fmt gives the head's design, keeping the keys of the design at `since`, and commits it.
+    fn key(&self, message: &str, since: Option<&ViewCommit>) -> ViewCommit {
         let head = self.head();
         let at = self.repo.at(&head).unwrap();
-        let formatted = at.design().unwrap().fmt(None).unwrap();
+        let since = since.map(|since| self.repo.at(since).unwrap());
+        let since = since.as_ref().and_then(|since| since.design().ok());
+        let formatted = at.design().unwrap().fmt(since).unwrap();
         let design = fair_base::RepoDir::from(&fair_base::FolderPath::top());
         fair_project::DesignWrites::from(formatted)
             .write(&self.dir.path().join(design.path_text()))

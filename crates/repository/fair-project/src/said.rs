@@ -3,7 +3,7 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 
 use fair_form::Json;
-use fair_lang::{Compared, Edit, EditSummary};
+use fair_lang::{Compared, Edit, EditSummary, SameNode, Sameness};
 use serde::Serialize;
 
 use crate::{
@@ -57,6 +57,66 @@ pub(crate) enum ToolAnswer {
     /// The nodes to look at again.
     #[is(built = "pub(crate)")]
     Stale(Stale),
+    /// The nodes a change reached, and which say what they said.
+    #[is(built = "pub(crate)")]
+    Same(SameSaid),
+}
+
+/// The nodes a change reached, each as `same` prints it.
+#[derive(Serialize)]
+pub(crate) struct SameSaid {
+    nodes: Vec<String>,
+    same: usize,
+    look: usize,
+    new: usize,
+    gone: usize,
+}
+
+impl SameSaid {
+    pub(crate) fn of(nodes: &[SameNode]) -> SameSaid {
+        let of = |is: fn(&Sameness) -> bool| nodes.iter().filter(|node| is(&node.is)).count();
+        // Those to look at first, then what is new or gone, then the rest.
+        let mut nodes_said: Vec<(u8, String)> = (nodes.iter())
+            .map(|node| {
+                let rank = match node.is {
+                    Sameness::Look(_) => 0,
+                    Sameness::New => 1,
+                    Sameness::Gone => 2,
+                    Sameness::Shown => 3,
+                    Sameness::Respelled => 4,
+                };
+                (rank, node.to_string())
+            })
+            .collect();
+        nodes_said.sort();
+        SameSaid {
+            nodes: nodes_said.into_iter().map(|(_, said)| said).collect(),
+            same: of(Sameness::is_same),
+            look: of(|is| matches!(is, Sameness::Look(_))),
+            new: of(|is| *is == Sameness::New),
+            gone: of(|is| *is == Sameness::Gone),
+        }
+    }
+}
+
+impl fmt::Display for SameSaid {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for node in &self.nodes {
+            writeln!(f, "{node}")?;
+        }
+        let SameSaid {
+            same,
+            look,
+            new,
+            gone,
+            ..
+        } = self;
+        let changed = self.nodes.len();
+        writeln!(
+            f,
+            "{changed} nodes changed: {same} same, {look} to look at, {new} new, {gone} gone"
+        )
+    }
 }
 
 /// What one call of the design tool says: an answer, or why it refused. It is written as itself, the one form `design ... --json` prints. Other crates build it and do not read which it is.
@@ -196,7 +256,8 @@ impl ToolSaid {
             | ToolAnswer::Costs(_)
             | ToolAnswer::Tied(_)
             | ToolAnswer::Confirmed(_)
-            | ToolAnswer::Stale(_) => true,
+            | ToolAnswer::Stale(_)
+            | ToolAnswer::Same(_) => true,
         }
     }
 
@@ -263,6 +324,7 @@ impl fmt::Display for AnswerSide<'_> {
             ToolAnswer::Tied(changed) => write!(f, "{changed}"),
             ToolAnswer::Confirmed(confirmed) => write!(f, "{confirmed}"),
             ToolAnswer::Stale(stale) => write!(f, "{stale}"),
+            ToolAnswer::Same(same) => write!(f, "{same}"),
         }
     }
 }
@@ -299,7 +361,8 @@ impl fmt::Display for RefusalSide<'_> {
             | ToolAnswer::Costs(_)
             | ToolAnswer::Tied(_)
             | ToolAnswer::Confirmed(_)
-            | ToolAnswer::Stale(_) => Ok(()),
+            | ToolAnswer::Stale(_)
+            | ToolAnswer::Same(_) => Ok(()),
         }
     }
 }
