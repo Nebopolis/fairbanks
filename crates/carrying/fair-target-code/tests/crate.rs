@@ -2783,7 +2783,7 @@ fn a_none_row_of_a_check_checks_clean_and_plans_nothing() {
     }
     let checked = revision.at().design().check(None, stated);
     assert!(
-        checked.findings().is_empty(),
+        (checked.findings().iter()).all(|found| !found.severity().fails()),
         "expected clean check, got: {:?}",
         checked.findings()
     );

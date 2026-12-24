@@ -12,7 +12,7 @@ section ties_vocabulary
 
 pub const tied_roles: list[TieRole] = [role_carries, role_tests, role_none]
 
-pub enum TiesCode = gone | unread
+pub enum TiesCode = gone | unread | stale | unconfirmed
 pub record CodeDeliverable { key: NodeKey, dir: RepoDir }
 
 pub record FileAt { deliverable: NodeKey, path: InDeliverable }
@@ -254,6 +254,37 @@ pub enum TiesMerged = same | rows { table: TiesTable } | met { meeting: TiesMeet
 
 pub opaque record Unresolved { reason: Unread }
 
+section ties_confirmations
+
+const confirmed_header: text = "# fair-confirmed 1"
+
+store.file confirmed_file {
+  path = "meta/confirmed.tsv",
+  holds = ConfirmedTable,
+  format = rows,
+  version = 1
+}
+
+pub record TiedItem { node: NodeKey, file: FileAt, item: Cell }
+  pub op `of`(tie: Tie) → TiedItem? = tied_item_of(tie)
+
+pub opaque record ConfirmedTable { rows: map[TiedItem, ShortHash] }
+  pub op get(self, tied: TiedItem) → ShortHash? = lookup(self.rows, tied)
+  pub op `record`(self, tied: TiedItem, hash: ShortHash) writes self.rows
+    rule record_keeps_the_newer_hash must then (
+      lookup(self.rows', tied) = hash
+      ∧ (∀ other ∈ TiedItem · other ≠ tied ⇒ lookup(self.rows', other) = lookup(self.rows, other))
+    )
+  pub op retain_tied(self, ties: TieRows) writes self.rows
+    rule retain_tied_drops_exactly_the_untied must then (
+      ∀ tied ∈ TiedItem
+      · (
+        match (∃ tie ∈ ties.rows() · TiedItem.of(tie) = tied)
+        | true → lookup(self.rows', tied) = lookup(self.rows, tied)
+        | false → lookup(self.rows', tied) = none
+      )
+    )
+
 section ties_revision_and_resolution
 
 pub opaque record TiedParts {
@@ -291,6 +322,7 @@ pub opaque record ResolvedRow {
 }
   pub op tie(self) → Tie = self.row_tie
   pub op fallen(self) → Fallen? = match self.outcome | Result.err { @error } → error | _ → none
+  pub op is_gone(self) → bool = is_reportable_fallen(self)
   pub op stamp(self) → Stamp? = self.row_stamp
   pub op path(self) → RepoPath? = self.row_path
   pub op code_path(self) → RepoPath? = (

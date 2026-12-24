@@ -97,7 +97,11 @@ fn errors(design: &Path) -> Vec<String> {
     let folder = Folder::read(design, &opening()).unwrap();
     let at = folder.at().unwrap();
     let stated = at.findings().unwrap();
-    assert_eq!(stated, Vec::new(), "every row stands");
+    let failing: Vec<String> = (at.design().placed(stated.clone()).iter())
+        .filter(|found| found.severity().fails())
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(failing, Vec::<String>::new(), "every row stands");
     let checked = at.design().check(None, stated);
     (checked.findings().iter())
         .filter(|found| found.severity().is_error())

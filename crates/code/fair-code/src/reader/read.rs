@@ -1520,6 +1520,15 @@ impl<'f> ReadItem<'f> {
         }
     }
 
+    /// A hash of its code that comments and a reflow of its layout leave as it is, for a reader that asks whether someone should look at it again.
+    #[must_use]
+    pub fn reflow_hash(&self) -> ShortHash {
+        match &self.held {
+            Held::Source(item, _) => item.reflow_hash(),
+            Held::Keyed(found) => found.hash(),
+        }
+    }
+
     /// The folder of its package and its definition path in that package's crate, its file's
     /// module then its symbol (`ties::stamp::Stamp::lags`), which [`CodeFiles::item_at`] reads
     /// back; `None` for a keyed file's item.

@@ -1,0 +1,347 @@
+//! `design confirm`, `design stale` and what `check design` says of them, as a person runs them on a design on disk beside its crate.
+
+#![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test helpers fail loudly"
+)]
+
+use std::path::PathBuf;
+use std::process::Command;
+use std::time::Duration;
+
+use fair_base::CheckEnd;
+use fair_form::Whole;
+use fair_os::{Disk, Processes, Run, Runner as _, Scratch, WholeFile as _};
+
+const BOUND: Duration = Duration::from_secs(120);
+
+const DESIGN: &str = "# fair 1.0
+via deliver.code { path = \"../crates/app\" }
+const Factor: int = 2
+fn double(n: int) → int = n + Factor
+  rule r_double must then result = n + Factor
+fn quad(n: int) → int = double(double(n))
+  rule r_quad must then result = double(double(n))
+fn lone(n: int) → int = n
+";
+
+const LIB: &str = "pub const FACTOR: i64 = 2;
+pub fn double(n: i64) -> i64 { let twice = n * FACTOR; twice.max(i64::MIN) }
+pub fn quad(n: i64) -> i64 { double(double(n)) }
+pub fn lone(n: i64) -> i64 { n }
+";
+
+const LIB_RS: &str = "crates/app/src/lib.rs";
+
+/// A scratch project: the design folder `design/` whose code is the crate `crates/app`.
+struct Project {
+    top: Scratch,
+}
+
+impl Project {
+    fn new() -> Project {
+        let project = Project {
+            top: Scratch::new().unwrap(),
+        };
+        project.write("design/app/app.fair", DESIGN);
+        project.write(
+            "crates/app/Cargo.toml",
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        );
+        project.write(LIB_RS, LIB);
+        project.passes("fmt", &[]);
+        project
+    }
+
+    /// A project with `factor`, `double` and `lone` tied.
+    fn tied() -> Project {
+        let project = Project::new();
+        for [node, item] in [
+            ["app.Factor", "FACTOR"],
+            ["app.double", "double"],
+            ["app.lone", "lone"],
+        ] {
+            project.passes("tie", &[node, LIB_RS, item]);
+        }
+        project
+    }
+
+    fn path(&self, path: &str) -> PathBuf {
+        self.top.path().join(path)
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        let path = self.path(path);
+        Disk::make_dir(path.parent().unwrap()).unwrap();
+        path.write_whole(&Whole(text.to_owned())).unwrap();
+    }
+
+    fn read(&self, path: &str) -> String {
+        let held = Disk::read::<Whole>(&self.path(path)).unwrap().present();
+        held.unwrap().map_or_else(String::new, |held| held.0)
+    }
+
+    /// Changes the one `from` of the library to `to`.
+    fn change(&self, from: &str, to: &str) {
+        let lib = self.read(LIB_RS);
+        assert_eq!(lib.matches(from).count(), 1, "{from}");
+        self.write(LIB_RS, &lib.replace(from, to));
+    }
+
+    fn run(&self, words: &[&str]) -> (CheckEnd, String) {
+        let mut run = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+        run.current_dir(self.top.path()).args(words);
+        let ran = Processes.wait(Run::new(run, BOUND)).unwrap();
+        let out = ran.printed().out().read::<Whole>().unwrap().unwrap().0;
+        let err = ran.printed().err().read::<Whole>().unwrap().unwrap().0;
+        (ran.by().verdict(), out + &err)
+    }
+
+    /// Whether `design OP design WORDS` passed, and what it printed.
+    fn design(&self, op: &str, words: &[&str]) -> (bool, String) {
+        let mut all = vec!["design", op, "design"];
+        all.extend(words);
+        let (end, printed) = self.run(&all);
+        (end == CheckEnd::Passed, printed)
+    }
+
+    fn passes(&self, op: &str, words: &[&str]) -> String {
+        let (ok, printed) = self.design(op, words);
+        assert!(ok, "{printed}");
+        printed
+    }
+
+    fn fails(&self, op: &str, words: &[&str]) -> String {
+        let (ok, printed) = self.design(op, words);
+        assert!(!ok, "{printed}");
+        printed
+    }
+
+    fn check(&self) -> (CheckEnd, String) {
+        self.run(&["check", "design"])
+    }
+}
+
+/// The lines of `printed` that hold `word`.
+fn holding<'a>(printed: &'a str, word: &str) -> Vec<&'a str> {
+    printed.lines().filter(|line| line.contains(word)).collect()
+}
+
+#[test]
+fn a_changed_body_is_stale_until_confirmed_and_fails_no_check() {
+    let project = Project::tied();
+    let (before, printed) = project.check();
+    assert!(!printed.contains("ties.stale"), "{printed}");
+    assert!(!printed.contains("ties.unconfirmed"), "{printed}");
+
+    project.change("n * FACTOR;", "n * FACTOR + 0;");
+    let (after, printed) = project.check();
+    assert_eq!(after, before, "{printed}");
+    let stale = holding(&printed, "ties.stale");
+    assert_eq!(stale.len(), 1, "{printed}");
+    assert!(stale[0].contains("app.double"), "{printed}");
+    assert!(
+        stale[0].contains("`double`") || stale[0].contains(" double "),
+        "{printed}"
+    );
+
+    let printed = project.passes("stale", &[]);
+    assert!(
+        printed.contains(&format!("changed {LIB_RS}:2 double")),
+        "{printed}"
+    );
+    assert!(printed.contains("r_double"), "{printed}");
+    assert!(printed.contains("r_quad"), "{printed}");
+    assert!(printed.contains("1 node to look at again"), "{printed}");
+
+    let printed = project.passes("confirm", &["app.double"]);
+    assert_eq!(printed, format!("confirmed app.double {LIB_RS} double\n"));
+    let printed = project.passes("stale", &[]);
+    assert!(printed.starts_with("0 nodes to look at again"), "{printed}");
+}
+
+#[test]
+fn comments_layout_and_place_in_the_file_leave_a_tie_current() {
+    let project = Project::tied();
+    project.change(
+        "pub fn double(n: i64) -> i64 { let twice = n * FACTOR; twice.max(i64::MIN) }\n",
+        "",
+    );
+    let lib = project.read(LIB_RS);
+    project.write(
+        LIB_RS,
+        &format!(
+            "{lib}\n/// Twice.\npub fn double(\n    n: i64,\n) -> i64 {{\n    // why\n    let twice = n * FACTOR;\n    twice.max(\n        i64::MIN,\n    )\n}}\n"
+        ),
+    );
+    let printed = project.passes("stale", &[]);
+    assert_eq!(
+        printed,
+        "0 nodes to look at again; 3 ties confirmed, 0 never confirmed, 0 gone\n"
+    );
+}
+
+#[test]
+fn a_renamed_item_is_gone_and_not_also_stale() {
+    let project = Project::tied();
+    project.change(
+        "fn lone(n: i64) -> i64 { n }",
+        "fn alone(n: i64) -> i64 { n + 1 }",
+    );
+    let (_, printed) = project.check();
+    assert_eq!(holding(&printed, "ties.gone").len(), 1, "{printed}");
+    assert!(!printed.contains("ties.stale"), "{printed}");
+    let printed = project.passes("stale", &[]);
+    assert_eq!(
+        printed,
+        format!(
+            "app.lone: 0 rules rest on it\n  gone {LIB_RS} lone\n\
+             1 node to look at again; 2 ties confirmed, 0 never confirmed, 1 gone\n"
+        )
+    );
+    let json = project.passes("stale", &["--json"]);
+    let json: String = json.split_whitespace().collect();
+    let gone = format!("\"changed\":[],\"gone\":[{{\"file\":\"{LIB_RS}\",\"item\":\"lone\"}}]");
+    assert!(json.contains(&gone), "{json}");
+}
+
+#[test]
+fn the_rules_declared_inside_a_node_rest_on_it_once_each() {
+    let project = Project::new();
+    project.write(
+        "design/app/app.fair",
+        &format!(
+            "{DESIGN}enum Light = dark | lit
+enum press = tap
+component lamp
+  var l: Light
+  machine m over l on press initial dark otherwise stay
+    dark on tap → lit do flip
+    lit on tap → dark
+    rule r_lamp must then l = dark ∨ l = lit
+  effect flip writes l
+    rule r_flip must then l' = l'
+"
+        ),
+    );
+    project.passes("fmt", &[]);
+    for [node, item] in [
+        ["app.lamp", "double"],
+        ["app.lamp.m", "quad"],
+        ["app.lamp.flip", "lone"],
+    ] {
+        project.passes("tie", &[node, LIB_RS, item]);
+    }
+    project.change("n * FACTOR;", "n * FACTOR + 0;");
+    project.change("double(double(n))", "double(double(n)) + 0");
+    project.change("-> i64 { n }", "-> i64 { n + 0 }");
+
+    let printed = project.passes("stale", &[]);
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(lines[0], "app.lamp: 2 rules rest on it", "{printed}");
+    let both = lines[2];
+    assert_eq!(both.matches("r_lamp").count(), 1, "{printed}");
+    assert_eq!(both.matches("r_flip").count(), 1, "{printed}");
+    assert_eq!(both.matches(", ").count(), 1, "{printed}");
+    for node in ["app.lamp.flip", "app.lamp.m"] {
+        let head = format!("{node}: 1 rule rests on it");
+        assert!(lines.contains(&head.as_str()), "{printed}");
+    }
+    let (_, checked) = project.check();
+    let lamp: Vec<&str> = holding(&checked, "ties.stale")
+        .into_iter()
+        .filter(|line| line.contains(" app.lamp: "))
+        .collect();
+    assert_eq!(lamp.len(), 1, "{checked}");
+    assert!(lamp[0].contains("2 rules rest on this node"), "{checked}");
+}
+
+#[test]
+fn ties_nobody_confirmed_are_one_line_and_confirm_all_records_them() {
+    let project = Project::tied();
+    project.write("design/meta/confirmed.tsv", "");
+    project.change("n * FACTOR;", "n * FACTOR + 0;");
+    let (_, printed) = project.check();
+    assert_eq!(holding(&printed, "ties.unconfirmed").len(), 1, "{printed}");
+    assert!(printed.contains("3 ties never confirmed"), "{printed}");
+    assert!(!printed.contains("ties.stale"), "{printed}");
+    let printed = project.passes("stale", &[]);
+    assert_eq!(
+        printed,
+        "0 nodes to look at again; 0 ties confirmed, 3 never confirmed, 0 gone\n"
+    );
+
+    let printed = project.passes("confirm", &["app.lone", LIB_RS, "lone"]);
+    assert_eq!(printed, format!("confirmed app.lone {LIB_RS} lone\n"));
+    let printed = project.passes("confirm", &["--all"]);
+    assert_eq!(holding(&printed, "confirmed ").len(), 2, "{printed}");
+    let printed = project.passes("stale", &[]);
+    assert!(
+        printed.ends_with("3 ties confirmed, 0 never confirmed, 0 gone\n"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn a_confirm_that_records_nothing_fails() {
+    let project = Project::tied();
+    for words in [&["--all"][..], &["app.double"]] {
+        let printed = project.fails("confirm", words);
+        assert!(printed.contains("already confirmed"), "{printed}");
+        assert!(printed.contains("nothing was recorded"), "{printed}");
+    }
+    let printed = project.fails("confirm", &["app.quad"]);
+    assert!(printed.contains("no tie asked for"), "{printed}");
+
+    project.change("fn lone", "fn alone");
+    let printed = project.fails("confirm", &["app.lone"]);
+    assert!(printed.contains("gone"), "{printed}");
+    assert!(printed.contains("nothing was recorded"), "{printed}");
+
+    let empty = Project::new();
+    let printed = empty.fails("confirm", &["--all"]);
+    assert!(printed.contains("nothing was recorded"), "{printed}");
+    assert_eq!(empty.read("design/meta/confirmed.tsv"), "");
+}
+
+#[test]
+fn the_next_write_drops_the_confirmation_of_a_tie_that_is_gone() {
+    let project = Project::tied();
+    assert!(
+        project
+            .read("design/meta/confirmed.tsv")
+            .contains("\tlone\t")
+    );
+    project.passes("untie", &["app.lone", LIB_RS]);
+    let held = project.read("design/meta/confirmed.tsv");
+    assert!(!held.contains("\tlone\t"), "{held}");
+    assert!(held.contains("\tdouble\t"), "{held}");
+}
+
+#[test]
+fn stale_lists_the_rules_design_reach_finds_most_rested_on_first() {
+    let project = Project::tied();
+    let reached = project.passes("reach", &["set", "app.Factor", "3"]);
+    let reached: Vec<&str> = (reached.lines())
+        .filter_map(|line| line.strip_prefix("reaches rule "))
+        .collect();
+    assert_eq!(reached.len(), 2, "{reached:?}");
+
+    project.change("i64 = 2;", "i64 = 3;");
+    project.change("-> i64 { n }", "-> i64 { n + 1 }");
+    let printed = project.passes("stale", &[]);
+    let under = (printed.lines())
+        .skip_while(|line| !line.starts_with("app.Factor:"))
+        .nth(2);
+    let names: Vec<&str> = (reached.iter())
+        .filter_map(|rule| rule.split_whitespace().next())
+        .collect();
+    let names = format!("  {}", names.join(", "));
+    assert_eq!(under, Some(names.as_str()), "{printed}");
+    assert!(
+        printed.find("app.Factor:") < printed.find("app.lone:"),
+        "{printed}"
+    );
+}

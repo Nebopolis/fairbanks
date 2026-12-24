@@ -10,13 +10,11 @@ use fair_code::CodeItems;
 use fair_form::{Fault, Format, Raw};
 use fair_lang::NodeName;
 use fair_os::Disk;
-use fair_ties::{
-    CodeAt, CodeRole, Fallen, FileAt, Recorder, Tie, TieRole, TieRows as _, TiesTable,
-};
+use fair_ties::{CodeAt, CodeRole, Fallen, FileAt, Recorder, Tie, TieRole, TieRows as _, TiedItem};
 use serde::{Deserialize, Serialize};
 
 use crate::error::io;
-use crate::{NamedCodeFile, ProjectAt, ProjectError};
+use crate::{DesignWrites, NamedCodeFile, ProjectAt, ProjectError};
 
 /// The most files one node's `carries` rows name before the tool warns.
 const MOST_FILES: usize = 3;
@@ -173,6 +171,8 @@ pub(crate) enum TieRefused {
         file: String,
         item: Option<Cell>,
     },
+    /// Why a `confirm` recorded nothing.
+    Unrecorded(String),
 }
 
 impl fmt::Display for TieRefused {
@@ -197,6 +197,7 @@ impl fmt::Display for TieRefused {
                 }
                 f.write_str(", so nothing was removed")
             }
+            TieRefused::Unrecorded(why) => write!(f, "{why}, so nothing was recorded"),
         }
     }
 }
@@ -257,8 +258,8 @@ impl fmt::Display for TiesChanged {
     }
 }
 
-/// What a change of the ties table did, with the table to write where it changed; or why it changed nothing.
-pub(crate) type Retied = Result<(TiesChanged, Option<TiesTable>), TieRefused>;
+/// What a change of the ties table did, with what to write; or why it changed nothing.
+pub(crate) type Retied = Result<(TiesChanged, DesignWrites), TieRefused>;
 
 impl ProjectAt<'_> {
     /// Adds the rows `asked` names, all of them or none.
@@ -290,6 +291,7 @@ impl ProjectAt<'_> {
         let mut changed = TiesChanged::default();
         let mut written: BTreeSet<NodeKey> = BTreeSet::new();
         let mut bad = Vec::new();
+        let mut new_items = BTreeSet::new();
         for (line, words) in rows {
             let (node, at, tie) = match words.and_then(|words| self.row_of(&words)) {
                 Ok(read) => read,
@@ -300,6 +302,7 @@ impl ProjectAt<'_> {
             };
             let held = (editing.of_node(node)).any(|(held, _)| held.node_link() == tie.node_link());
             let named = self.named_row(node, &tie, &at.file);
+            let item = TiedItem::of(&tie);
             // A row already there is only checked, so its recorder and reason stay.
             let stands = if held {
                 self.editing().tie(tie)?
@@ -310,6 +313,7 @@ impl ProjectAt<'_> {
                 Ok(()) if held => changed.already_there.push(named),
                 Ok(()) => {
                     written.insert(node);
+                    new_items.extend(item);
                     changed.wrote.push(named);
                 }
                 Err(why) => bad.push((line, self.fallen_row(&at, why)?)),
@@ -337,11 +341,21 @@ impl ProjectAt<'_> {
                 });
             }
         }
-        Ok(Ok((changed, editing.table())))
+        let table = editing.table();
+        let confirmed = self.reconfirmed(table.as_ref().unwrap_or(self.ties), &new_items)?;
+        Ok(Ok((changed, DesignWrites::of_tables(table, confirmed))))
     }
 
     /// Removes each code row of `node` to `file`, or only those of `item` where one is given.
-    pub(crate) fn untie_rows(&self, node: NodeKey, file: &FileAt, item: Option<&Cell>) -> Retied {
+    ///
+    /// # Errors
+    /// The confirmations do not read.
+    pub(crate) fn untie_rows(
+        &self,
+        node: NodeKey,
+        file: &FileAt,
+        item: Option<&Cell>,
+    ) -> Result<Retied, ProjectError> {
         let code = [CodeRole::CARRIES, CodeRole::PLACES, CodeRole::TESTS].map(TieRole::code);
         let held: Vec<&Tie> = (self.ties().of_node(node))
             .map(|(tie, _)| tie)
@@ -349,11 +363,11 @@ impl ProjectAt<'_> {
             .filter(|tie| item.is_none_or(|item| tie.item() == Some(item)))
             .collect();
         if held.is_empty() {
-            return Err(TieRefused::Unheld {
+            return Ok(Err(TieRefused::Unheld {
                 node: self.design().shown(node).to_string(),
                 file: self.shown_file(file),
                 item: item.cloned(),
-            });
+            }));
         }
         let mut editing = self.editing();
         let mut changed = TiesChanged::default();
@@ -362,7 +376,9 @@ impl ProjectAt<'_> {
                 changed.removed.push(self.named_row(node, tie, file));
             }
         }
-        Ok((changed, editing.table()))
+        let table = editing.table();
+        let confirmed = self.reconfirmed(table.as_ref().unwrap_or(self.ties), &BTreeSet::new())?;
+        Ok(Ok((changed, DesignWrites::of_tables(table, confirmed))))
     }
 
     /// The node, place and row `words` name, a worker's row with no reason.
@@ -411,7 +427,7 @@ impl ProjectAt<'_> {
     }
 
     /// `file` by its path in the repository, or as a row writes it where no deliverable's folder holds it.
-    fn shown_file(&self, file: &FileAt) -> String {
+    pub(crate) fn shown_file(&self, file: &FileAt) -> String {
         (self.code.iter())
             .find(|code| code.key == file.deliverable)
             .map_or_else(

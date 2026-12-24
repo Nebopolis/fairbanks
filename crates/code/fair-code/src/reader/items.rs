@@ -1385,6 +1385,28 @@ impl CodeItem {
         }
     }
 
+    /// One hash of its tokens less each comma that only closes a list, which a reflow of the layout adds and drops. A macro's synthetic item holds no tokens, so it has its fingerprint's hash.
+    pub(crate) fn reflow_hash(&self) -> fair_base::ShortHash {
+        if self.macro_generated() {
+            return self.fingerprint.hash();
+        }
+        let mut stream = String::new();
+        let mut comma = None;
+        for token in self.tokens() {
+            if let Some(held) = comma.take()
+                && !matches!(token.0, Token::Text(")" | "]" | "}" | ">"))
+            {
+                push_token(&mut stream, held);
+            }
+            if token.0 == Token::Text(",") {
+                comma = Some(token);
+            } else {
+                push_token(&mut stream, token);
+            }
+        }
+        fair_base::ShortHash::wide(&stream)
+    }
+
     /// Its two hashes.
     #[must_use]
     pub fn fingerprint(&self) -> Fingerprint {
