@@ -214,7 +214,7 @@ fn resolve_node(design: &Design, name: &str) -> Option<NodeKey> {
     design.resolve(&parsed).ok()
 }
 
-/// The row `tie` states, of the task's deliverable `over` over `design`, recorded as the worker's; or why it does not read so. Its node is read by name against `design` (falling back to `over` when removing a tie), its place in the deliverable as its role writes one, the rest by the ties' one reader of a row, [`Tie::of`], and an added `tests` row's reason by the ties' one reader of it, [`Tie::test_statements`].
+/// The row `tie` states, of the task's deliverable `over` over `design`, recorded as the worker's; or why it does not read so. Its node is read by name against `design` (falling back to `over`, then to the key it spells, when removing a tie), its place in the deliverable as its role writes one, the rest by the ties' one reader of a row, [`Tie::of`], and an added `tests` row's reason by the ties' one reader of it, [`Tie::test_statements`].
 fn read_tie(
     tie: &StatedTie,
     over: &Over<'_>,
@@ -241,11 +241,11 @@ fn read_tie(
     let node = match tie.node.as_str() {
         NO_NODE => None,
         name => {
-            let resolved = resolve_node(design, name).or_else(|| {
-                (!adding)
-                    .then(|| resolve_node(over.design(), name))
-                    .flatten()
-            });
+            let gone = || {
+                let key = name.strip_prefix(NodeKey::MARK).unwrap_or(name);
+                resolve_node(over.design(), name).or_else(|| key.parse().ok())
+            };
+            let resolved = resolve_node(design, name).or_else(|| (!adding).then(gone).flatten());
             Some(resolved.ok_or_else(|| RowRefused::NoNode(tie.node.clone()))?)
         }
     };
@@ -795,9 +795,14 @@ mod tests {
             item: Some("ping".parse().expect("item")),
             reason: None,
         };
+        // A node neither design holds, by its key.
+        let remove_gone = StatedTie {
+            node: "3nnt78dk".parse().expect("cell"),
+            ..remove_old.clone()
+        };
         let ties = StatedTies {
             add: vec![add_new],
-            remove: vec![remove_old],
+            remove: vec![remove_old, remove_gone],
         };
 
         let Ok(rows) = read(
@@ -812,7 +817,7 @@ mod tests {
         .expect("reads") else {
             panic!("expected new add tie and deleted remove tie to resolve");
         };
-        assert_eq!(rows.len(), 2);
+        assert_eq!(rows.len(), 3);
         assert!(!rows[0].removes());
         assert_eq!(
             rows[0].node(),
@@ -833,6 +838,8 @@ mod tests {
                     .expect("ping key")
             )
         );
+        assert!(rows[2].removes());
+        assert_eq!(rows[2].node(), Some("3nnt78dk".parse().expect("key")));
     }
 
     #[test]
