@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use crate::{
     Confirmed, NoBase, ProjectAnswer, ProjectError, ProjectReach, Stale, TieRefused, TiesChanged,
+    Uncompared,
 };
 
 #[derive(Serialize, fair_base::Is)]
@@ -75,6 +76,9 @@ pub(crate) enum ToolRefusal {
     /// A `tie` or an `untie` changed nothing.
     #[is(built = "pub(crate)")]
     Untied(TieRefused),
+    /// `stale` compares nothing of a deliverable that does not read.
+    #[is(built = "pub(crate)")]
+    Uncompared(Uncompared),
     /// A reach of no edit names no design before it, and the checkout has no fork base design.
     #[is(built = "pub(crate)")]
     NoBase(NoBase),
@@ -314,6 +318,7 @@ fair_base::error!(ToolRefused(ToolRefusal): fair_lang::FindingCites {
     ToolRefusal::NoEdits => ["this folder takes no edit, so an edit runs only with preview"],
     ToolRefusal::NoTies => ["this folder takes no edit, so no row is written or removed"],
     ToolRefusal::Untied(why) => [text(why)],
+    ToolRefusal::Uncompared(why) => [text(why)],
     ToolRefusal::NoBase(why) => [
         "no design to reach from (",
         then(why),

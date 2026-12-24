@@ -126,19 +126,23 @@ impl ProbeScope {
         }
     }
 
-    fn run(&self, root: &Path) -> Result<Observations, String> {
+    fn run(&self, (top, project): (&Path, &Path)) -> Result<Observations, String> {
         let required = self
             .required
             .iter()
             .map(|(_, name)| name.clone())
             .collect::<Vec<_>>();
-        observe(root, &root.join(self.directory.path_text()), &required)
+        observe(
+            (top, project),
+            &top.join(self.directory.path_text()),
+            &required,
+        )
     }
 
     fn judge(&self, root: Option<&Path>, found: &mut Findings) {
         let run = root
             .ok_or_else(|| format!("{}: no staged checkout for probes", self.directory))
-            .and_then(|root| self.run(root));
+            .and_then(|root| self.run((root, root)));
         match run {
             Ok(run) => {
                 for verdict in run.verdicts(true) {
@@ -159,11 +163,16 @@ struct Observations {
     directory: String,
 }
 
-fn observe(root: &Path, dir: &Path, required: &[String]) -> Result<Observations, String> {
+/// The probes of `dir`, each run in the folder `project`, with `dir` named from `top`.
+fn observe(
+    (top, project): (&Path, &Path),
+    dir: &Path,
+    required: &[String],
+) -> Result<Observations, String> {
     let mut rows = Vec::new();
     let mut successful = Vec::new();
     for spec in load_probes_dir(dir)? {
-        let row = run_probe(&spec, root);
+        let row = run_probe(&spec, project);
         if matches!(row.status, ProbeStatus::Verified | ProbeStatus::Measured) {
             successful.push(spec);
         }
@@ -172,7 +181,7 @@ fn observe(root: &Path, dir: &Path, required: &[String]) -> Result<Observations,
     Ok(Observations {
         rows,
         coverage: probe_coverage(required, &successful),
-        directory: dir.strip_prefix(root).unwrap_or(dir).display().to_string(),
+        directory: dir.strip_prefix(top).unwrap_or(dir).display().to_string(),
     })
 }
 
@@ -209,13 +218,15 @@ impl Observations {
 
 impl Verify {
     /// Runs each declared scope or one explicitly chosen directory, reporting the observations
-    /// and returning the verdict and all rows together for optional carry-back.
+    /// and returning the verdict and all rows together for optional carry-back. A scope's
+    /// directory lies under `top`, where the design's repository paths start, and each probe
+    /// runs in the folder `project` that holds the design folder.
     ///
     /// # Errors
     /// The design, a probe directory or a specification cannot be read, no directory holds a probe, or reporting fails.
     pub fn run_probes(
         design: &Design,
-        root: &Path,
+        (top, project): (&Path, &Path),
         override_dir: Option<&Path>,
         require_coverage: bool,
         out: &mut dyn Write,
@@ -245,14 +256,14 @@ impl Verify {
                 .collect::<Vec<_>>()
         };
         if override_dir.is_some() || !declared {
-            let default = root.join("verify/probes");
+            let default = project.join("verify/probes");
             let required = if !declared || require_coverage {
                 all()
             } else {
                 assigned.into_iter().collect()
             };
             runs.push(
-                observe(root, override_dir.unwrap_or(&default), &required)
+                observe((top, project), override_dir.unwrap_or(&default), &required)
                     .map_err(io::Error::other)?,
             );
         } else {
@@ -267,14 +278,13 @@ impl Verify {
                 }
             }
             for scope in scopes {
-                runs.push(scope.run(root).map_err(io::Error::other)?);
+                runs.push(scope.run((top, project)).map_err(io::Error::other)?);
             }
         }
         if runs.iter().all(|run| run.rows.is_empty()) {
             let looked = override_dir.map_or_else(
                 || {
-                    let below =
-                        |run: &Observations| root.join(&run.directory).display().to_string();
+                    let below = |run: &Observations| top.join(&run.directory).display().to_string();
                     runs.iter().map(below).collect::<Vec<_>>().join(", ")
                 },
                 |dir| dir.display().to_string(),

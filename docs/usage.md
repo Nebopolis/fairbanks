@@ -11,7 +11,7 @@ This guide covers CLI commands, subagent execution, external orchestrator integr
 | `fairbanks design fmt [--check] DIR` | Format `.fair` files into canonical spelling and mint `design/meta/ids.tsv` keys. |
 | `fairbanks design tie DIR NODE FILE [ITEM] [--role ROLE]`, `tie DIR --from ROWS`, `untie DIR NODE FILE [ITEM]` | Add or remove the code ties of a node in `design/meta/ties.tsv`. `ROWS` holds one tab-separated row a line, `-` reads standard input, and all rows are written or none. `tie` records each new tied item as it stands in `design/meta/confirmed.tsv`. |
 | `fairbanks design confirm DIR NODE [FILE [ITEM]]`, `confirm DIR --all` | Say that someone looked and the node still holds. Records each tied item as it stands now and prints it. Fails when it records nothing. |
-| `fairbanks design stale DIR [--json]` | List each node whose tied item changed since its tie was confirmed or is gone, with the item and the rules that rest on the node, those declared inside it among them, most rested-on first. `check design` notes the changed ones as gaps, which fail nothing, and the gone ones as the error `ties.gone`. |
+| `fairbanks design stale DIR [--json]` | List each node whose tied item changed since its tie was confirmed or is gone, with the item and the rules that rest on the node, those declared inside it among them, most rested-on first. `check design` notes the changed ones as gaps, which fail nothing, and the gone ones as the error `ties.gone`. It fails, naming the findings, when a deliverable does not read: the design leaves it out, or its code folder is missing and rows tie to it. |
 | `fairbanks design verify DIR [FLAGS]` | Run explicit-state BFS/TLC model checking (`--emit`, `--witnesses`, `--traces`, `--product`, `--tlc`) and TOML probes (`--probes`, `--probes-dir`, `--write-probes`, `--require-coverage`). |
 | `fairbanks design surface\|obligations\|audit\|trace\|view\|reference\|<TOOL>` | Inspect derived surfaces, statement obligations, formality audits, end-to-end node traces, view layouts, language reference topics, or run checked design edits (`rename`, `move`, `export`, `resolve`, `set`, `compare`, `reach`). |
 | `fairbanks lift DESIGN <workspace\|crate\|module\|file\|normalize>` | Lift existing Rust code into `.fair` files and ties tables (optionally with `--scip` or `--rustc` call indices). |
@@ -24,6 +24,8 @@ This guide covers CLI commands, subagent execution, external orchestrator integr
 A command that reads a design fails when the folder holds none. The error names the folder, and the `design/` below it when you give a project's folder. Only `lift` starts a design in an empty folder. A scope, node, code file, filter, trace file or probe folder that matches nothing also fails.
 
 In a project below the repository's top, `check design` and the MCP `check` tool's `design` check read that project's own `design/`.
+
+A design folder below the repository's top, such as `models/design/`, ties to code anywhere in its repository. Each deliverable's `path` is read from the design folder. Findings name the folder's files, and ties name code files, from the repository's top, and so does the path you give `lift`. Outside a git repository, the folder that holds the design folder is the top.
 
 ## Claude Code plugin and skills
 

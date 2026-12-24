@@ -321,6 +321,91 @@ fn the_next_write_drops_the_confirmation_of_a_tie_that_is_gone() {
 }
 
 #[test]
+fn a_design_in_a_subfolder_ties_to_code_anywhere_in_its_repository() {
+    let project = Project {
+        top: Scratch::new().unwrap(),
+    };
+    let mut init = Command::new("git");
+    init.current_dir(project.top.path())
+        .args(["init", "--quiet", "-b", "main"]);
+    assert!(Processes.wait(Run::new(init, BOUND)).unwrap().succeeded());
+    project.write(
+        "models/design/app/app.fair",
+        &DESIGN.replace("../crates/app", "../../crates/app"),
+    );
+    project.write(
+        "crates/app/Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
+    project.write(LIB_RS, LIB);
+    let design = |op: &str, words: &[&str]| {
+        let mut all = vec!["design", op, "models/design"];
+        all.extend(words);
+        let (end, printed) = project.run(&all);
+        assert_eq!(end, CheckEnd::Passed, "{printed}");
+        printed
+    };
+    design("fmt", &[]);
+    design("tie", &["app.double", LIB_RS, "double"]);
+    assert!(design("ties", &["app.double"]).contains("double"));
+    assert!(design("code_ties", &[LIB_RS]).contains("app.double"));
+
+    project.change("n * FACTOR;", "n * FACTOR + 0;");
+    let printed = design("stale", &[]);
+    assert!(
+        printed.contains(&format!("changed {LIB_RS}:2 double")),
+        "{printed}"
+    );
+    let (end, printed) = project.run(&["check", "-C", "models", "design"]);
+    assert_eq!(end, CheckEnd::Passed, "{printed}");
+    assert!(printed.contains("ties.stale"), "{printed}");
+    design("confirm", &["app.double"]);
+    assert!(design("stale", &[]).starts_with("0 nodes to look at again"));
+
+    project.change("fn double(n", "fn twice(n");
+    let (end, printed) = project.run(&["check", "-C", "models", "design"]);
+    assert_eq!(end, CheckEnd::Failed, "{printed}");
+    assert!(
+        printed.contains("error[ties.gone] models/design/meta/ties.tsv:2:"),
+        "{printed}"
+    );
+    let (_, json) = project.run(&["check", "-C", "models", "--json", "design"]);
+    assert!(json.contains("\"models/design/meta/ties.tsv\""), "{json}");
+    design("untie", &["app.double", LIB_RS]);
+}
+
+#[test]
+fn stale_fails_where_a_deliverable_does_not_read() {
+    for (path, code) in [
+        ("../../elsewhere", "deliver.path"),
+        ("../crates/gone", "ties.gone"),
+    ] {
+        let project = Project::tied();
+        let design = project.read("design/app/app.fair");
+        project.write(
+            "design/app/app.fair",
+            &design.replace("../crates/app", path),
+        );
+        let printed = project.fails("stale", &[]);
+        assert!(printed.contains("nothing of it was compared"), "{printed}");
+        assert!(printed.contains(code), "{printed}");
+        assert!(!printed.contains("to look at again"), "{printed}");
+    }
+}
+
+#[test]
+fn stale_answers_a_design_with_no_ties_whose_code_is_not_written() {
+    let project = Project::new();
+    let design = project.read("design/app/app.fair");
+    project.write(
+        "design/app/app.fair",
+        &design.replace("../crates/app", "../crates/later"),
+    );
+    let printed = project.passes("stale", &[]);
+    assert!(printed.starts_with("0 nodes to look at again"), "{printed}");
+}
+
+#[test]
 fn stale_lists_the_rules_design_reach_finds_most_rested_on_first() {
     let project = Project::tied();
     let reached = project.passes("reach", &["set", "app.Factor", "3"]);

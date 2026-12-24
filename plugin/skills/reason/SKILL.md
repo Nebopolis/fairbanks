@@ -199,7 +199,7 @@ Done when a fresh observation shows no difference, or the user has the proposals
 
 ### Page: explain it to a reader
 
-Declare a page in the topic's file, and the host's document layer writes it from the model and rewrites only what a later change reaches. The path is read from `design/`, whichever folder the file is in:
+Declare a page in the topic's file, and the host's document layer writes it from the model and rewrites only what a later change reaches. The path is read from the design folder, `design/`, whichever folder of it the file is in:
 
 ```
 deliver.page oncall_page {

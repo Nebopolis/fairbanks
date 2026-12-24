@@ -668,7 +668,10 @@ impl Folder {
                 }
                 Err(why) => ToolRefused::untied(why).into(),
             },
-            Asked::Stale => ToolSaid::stale(at.stale()?),
+            Asked::Stale => match at.stale()? {
+                Ok(stale) => ToolSaid::stale(stale),
+                Err(why) => ToolRefused::uncompared(why).into(),
+            },
             Asked::Edit { request, preview } => match design.edit(&request) {
                 Ok(edit) => {
                     if !preview && !may_write {

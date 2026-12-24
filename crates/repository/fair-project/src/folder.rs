@@ -1,6 +1,7 @@
 //! A project read from a design folder on disk, in a repository or outside
-//! one: the folder's files under `design/`, and the rest read from the folder
-//! that holds it as they are asked. A walk enters neither git's folder, the
+//! one: the folder's files under `design/`, and the rest read, as it is
+//! asked, from the top of the git checkout that holds the folder, or outside
+//! one from the folder that holds it. A walk enters neither git's folder, the
 //! runtime folder, the folders the caller leaves out, nor the folders a
 //! code language builds into, as the code readers name them. In a git
 //! checkout, a submodule the disk holds no file of reads from the
@@ -10,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fair_base::{
-    DesignFile, DirName, Fails as _, FileChanges, FileWrites, Files, FilesAs as _, FilesWrite,
-    FolderPath, RepoDir, RepoPath, Sink, Spelt, TextFile, Unreadable, Unwritten,
+    DesignFile, DesignHome, DirName, Fails as _, FileChanges, FileWrites, Files, FilesAs as _,
+    FilesWrite, FolderPath, RepoDir, RepoPath, Sink, Spelt, TextFile, Unreadable, Unwritten,
 };
 use fair_code::{Outside, Scip};
 use fair_facts::LiftIndex;
@@ -207,14 +208,17 @@ impl Folder {
         let Some(dir) = Disk::resolved(dir)? else {
             return Err(NoDesign::missing(&Places::working()?.join(dir)).into());
         };
-        let top = dir.parent().map(Path::to_path_buf);
+        let Sited { top, home, head } = Sited::of(&dir, opening)?;
         let skip_dirs = std::iter::once(RuntimeDir::at_root())
             .chain(opening.caller().leaves_out.iter().cloned());
         let skip_names = std::iter::once(GIT).chain(fair_code::every_build_dir());
-        let disk = WorkingTree::mounted(top, RepoDir::from(&FolderPath::top()), dir.to_path_buf())
-            .skip_dirs(skip_dirs)
-            .skip_names(skip_names);
-        let head = HeadTree::of(&dir, opening)?;
+        let disk = WorkingTree::mounted(
+            top.clone(),
+            RepoDir::from(&FolderPath::top()),
+            dir.to_path_buf(),
+        )
+        .skip_dirs(skip_dirs)
+        .skip_names(skip_names);
         let files = Arc::new(FolderFiles { disk, head });
         if let Some(why) = no_design(&dir, files.as_ref())?
             && !starts(&why)
@@ -231,7 +235,15 @@ impl Folder {
             opening: opening.clone(),
             language,
             dir: dir.to_path_buf(),
+            top,
+            home,
         })
+    }
+
+    /// The directory on disk its repository paths start from: its git checkout's top, else the folder that holds the design folder.
+    #[must_use]
+    pub fn top(&self) -> Option<&Path> {
+        self.top.as_deref()
     }
 
     /// This folder over the updated files `files`, sharing the same path and language.
@@ -243,6 +255,8 @@ impl Folder {
             opening: self.opening.clone(),
             language: self.language.unread(),
             dir: self.dir.clone(),
+            top: self.top.clone(),
+            home: self.home.clone(),
         }
     }
 
@@ -428,10 +442,9 @@ impl Folder {
     pub fn at(&self) -> Result<ProjectAt<'_>, ProjectError> {
         let facts = &self.facts;
         let design = facts.own_design(&self.language, || {
-            Ok(DesignFiles::read_from(
-                self.files.as_ref(),
-                &RepoDir::from(&FolderPath::top()),
-            )?)
+            let read =
+                DesignFiles::read_from(self.files.as_ref(), &RepoDir::from(&FolderPath::top()))?;
+            Ok(read.lying_at(self.home.clone()))
         })?;
         Ok(facts.at(
             (&self.language, design),
@@ -473,52 +486,66 @@ fn checkout_of(dir: &Path) -> Result<Result<(PathBuf, RepoDir), NoBase>, Project
     Ok(Ok((root, folder)))
 }
 
+/// Where a design folder sits on disk: the directory its repository paths start from, where its folder lies under that directory, and the tree HEAD is at there.
+struct Sited {
+    /// The top of the git checkout that holds the folder; outside one, and for a folder that is a checkout's top itself, the folder that holds it.
+    top: Option<PathBuf>,
+    /// Where the folder lies under `top`; `design/` where `top` is the folder that holds it.
+    home: DesignHome,
+    /// HEAD's tree of the checkout whose top is `top`; none outside one and before the first commit.
+    head: Option<Arc<TreeFiles>>,
+}
+
+impl Sited {
+    /// Where the design folder `dir`, its path made canonical, sits.
+    fn of(dir: &Path, opening: &Opening) -> Result<Sited, ProjectError> {
+        let within = match checkout_of(dir)? {
+            Ok((root, folder)) if !folder.is_top() => Some((root, folder)),
+            Ok(_) | Err(_) => None,
+        };
+        let Some((root, folder)) = within else {
+            return Ok(Sited {
+                top: dir.parent().map(Path::to_path_buf),
+                home: DesignHome::default(),
+                head: None,
+            });
+        };
+        let git = Git::open(&root, opening.caller().clone()).git()?;
+        let head = match git.head().git()?.commit {
+            Some(commit) => {
+                let tree = git.tree_of(&commit).git()?;
+                Some(Arc::new(TreeFiles::new(git, tree)))
+            }
+            None => None,
+        };
+        Ok(Sited {
+            top: Some(root),
+            home: DesignHome::at(folder),
+            head,
+        })
+    }
+}
+
 /// A folder's files: its working tree on disk, and where the folder lies in a git checkout, the tree HEAD is at, which reads each submodule of it that the disk holds no file of, as a linked worktree leaves one, at the commit HEAD pins.
 #[derive(Clone)]
 pub(crate) struct FolderFiles {
     disk: WorkingTree,
-    head: Option<Arc<HeadTree>>,
-}
-
-/// The tree HEAD is at, read as a snapshot reads its tree, and the folder of the repository that the folder's own paths start from.
-struct HeadTree {
-    tree: TreeFiles,
-    top: RepoDir,
-}
-
-impl HeadTree {
-    /// HEAD's tree of the checkout that holds the design folder `dir`; `None` outside a checkout, before the first commit, and for a design folder at the checkout's top, whose files start outside it.
-    fn of(dir: &Path, opening: &Opening) -> Result<Option<Arc<HeadTree>>, ProjectError> {
-        let Ok((root, folder)) = checkout_of(dir)? else {
-            return Ok(None);
-        };
-        let Some(top) = folder.parent() else {
-            return Ok(None);
-        };
-        let git = Git::open(&root, opening.caller().clone()).git()?;
-        let Some(commit) = git.head().git()?.commit else {
-            return Ok(None);
-        };
-        let tree = git.tree_of(&commit).git()?;
-        Ok(Some(Arc::new(HeadTree {
-            tree: TreeFiles::new(git, tree),
-            top,
-        })))
-    }
+    head: Option<Arc<TreeFiles>>,
 }
 
 impl FolderFiles {
     /// HEAD's tree where `dir` lies in a submodule of it that the disk holds no file of; `None` where the disk reads `dir`.
-    fn pinned(&self, dir: &RepoDir) -> Result<Option<&HeadTree>, Unreadable> {
+    fn pinned(&self, dir: &RepoDir) -> Result<Option<&TreeFiles>, Unreadable> {
         let Some(head) = &self.head else {
             return Ok(None);
         };
-        let Some(submodule) = head.tree.submodule(&head.top.below(dir))? else {
+        let Some(submodule) = head.submodule(dir)? else {
             return Ok(None);
         };
-        match head.top.holds_dir(&submodule) {
-            Some(on_disk) if !self.disk.is_dir(&on_disk)? => Ok(Some(head)),
-            _ => Ok(None),
+        if self.disk.is_dir(&submodule)? {
+            Ok(None)
+        } else {
+            Ok(Some(head))
         }
     }
 }
@@ -530,7 +557,7 @@ impl Files for FolderFiles {
             return Ok(true);
         }
         match self.pinned(&path.dir())? {
-            Some(head) => head.tree.open(&head.top.join(path), into),
+            Some(head) => head.open(path, into),
             None => Ok(false),
         }
     }
@@ -540,13 +567,10 @@ impl Files for FolderFiles {
         if !found.is_empty() {
             return Ok(found);
         }
-        let Some(head) = self.pinned(dir)? else {
-            return Ok(found);
-        };
-        let pinned = head.tree.paths(&head.top.below(dir))?;
-        Ok((pinned.iter())
-            .filter_map(|path| head.top.holds(path))
-            .collect())
+        match self.pinned(dir)? {
+            Some(head) => head.paths(dir),
+            None => Ok(found),
+        }
     }
 
     fn is_file(&self, path: &RepoPath) -> Result<bool, Unreadable> {
@@ -554,7 +578,7 @@ impl Files for FolderFiles {
             return Ok(true);
         }
         match self.pinned(&path.dir())? {
-            Some(head) => head.tree.is_file(&head.top.join(path)),
+            Some(head) => head.is_file(path),
             None => Ok(false),
         }
     }
@@ -564,7 +588,7 @@ impl Files for FolderFiles {
             return Ok(true);
         }
         match self.pinned(dir)? {
-            Some(head) => head.tree.is_dir(&head.top.below(dir)),
+            Some(head) => head.is_dir(dir),
             None => Ok(false),
         }
     }

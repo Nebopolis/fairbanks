@@ -5,10 +5,10 @@ use std::fmt;
 use std::num::NonZeroU32;
 
 use fair_base::{
-    Cell, DesignFile, FieldsSchema, FilesAs as _, Located, NodeKey, RepoPath, RowKey, ShortHash,
-    StatedAt, StatedFinding, StatedSubject, Unreadable,
+    Cell, DesignFile, FieldsSchema, FilesAs as _, Located, NodeKey, RepoPath, RowKey, Severity,
+    ShortHash, StatedAt, StatedFinding, StatedSubject, Unreadable,
 };
-use fair_lang::{FindingCites, FindingWords, NodeAt, NodeName, PartKind};
+use fair_lang::{Finding, FindingCites, FindingWords, NodeAt, NodeName, PartKind};
 use fair_ties::codes::TiesCode;
 use fair_ties::{ConfirmedTable, FileAt, TiedItem, TiesAt, TiesTable};
 use serde::{Deserialize, Serialize};
@@ -145,6 +145,20 @@ struct StaleNode {
     /// The names of `rules`, which the text lists.
     #[serde(skip)]
     rule_names: Vec<String>,
+}
+
+/// Why `stale` gives no answer: a deliverable does not read, so nothing of it is compared, as these findings say.
+#[derive(Debug)]
+pub(crate) struct Uncompared(Vec<Finding>);
+
+impl fmt::Display for Uncompared {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a deliverable of the design does not read, so nothing of it was compared:")?;
+        for found in &self.0 {
+            write!(f, "\n{found}")?;
+        }
+        Ok(())
+    }
 }
 
 /// What `stale` answers: each node to look at again, most rested-on first.
@@ -442,11 +456,40 @@ impl ProjectAt<'_> {
         reached.into_iter().filter(|key| is_rule(*key)).collect()
     }
 
-    /// Each node with a tied item that changed since its tie was confirmed or is gone, most rested-on first.
+    /// The findings of each deliverable `stale` cannot compare: one the design leaves out, or a code folder that is missing under rows that tie to it.
+    fn uncompared(&self) -> Result<Option<Uncompared>, ProjectError> {
+        let design = self.design();
+        let mut found = Vec::new();
+        if !self.unplaced.is_empty() {
+            // A line that rests on an error reports it under that error's own code, so every error is named.
+            let checked = design.check(None, Vec::new());
+            let errors =
+                (checked.findings().iter()).filter(|one| one.severity() == Severity::Error);
+            found.extend(errors.cloned());
+        }
+        let ties = self.ties_at()?;
+        for code in self.code {
+            if ties.of_deliverable(code.key).next().is_some() && !self.files().is_dir(&code.dir)? {
+                let gone = (ties.findings().into_iter()).map(StatedFinding::widen);
+                let gone = design.placed(gone.collect());
+                found.extend(
+                    gone.into_iter()
+                        .filter(|one| one.key().code.to_string() == "ties.gone"),
+                );
+                break;
+            }
+        }
+        Ok((!found.is_empty()).then_some(Uncompared(found)))
+    }
+
+    /// Each node with a tied item that changed since its tie was confirmed or is gone, most rested-on first; or why it compares nothing of a deliverable.
     ///
     /// # Errors
     /// The confirmations or a file a row names does not read.
-    pub(crate) fn stale(&self) -> Result<Stale, ProjectError> {
+    pub(crate) fn stale(&self) -> Result<Result<Stale, Uncompared>, ProjectError> {
+        if let Some(why) = self.uncompared()? {
+            return Ok(Err(why));
+        }
         let looked = self.looked()?;
         let design = self.design();
         let mut nodes: Vec<StaleNode> = (looked.nodes.into_iter())
@@ -464,12 +507,12 @@ impl ProjectAt<'_> {
             })
             .collect();
         nodes.sort_by(|a, b| (b.rules.len(), &a.node).cmp(&(a.rules.len(), &b.node)));
-        Ok(Stale {
+        Ok(Ok(Stale {
             nodes,
             confirmed: looked.confirmed,
             unconfirmed: looked.unconfirmed,
             gone: looked.gone,
-        })
+        }))
     }
 
     /// A gap for each node to look at again, and one for all the ties nobody confirmed. A gap fails no check.
