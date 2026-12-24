@@ -105,6 +105,11 @@ impl Word {
         });
     }
 
+    /// Whether the build holds the target still.
+    pub(crate) fn holds(&self) -> bool {
+        (self.0.lock().unwrap_or_else(PoisonError::into_inner)).is_some()
+    }
+
     /// Writes what it says once `change` made it anew. A build whose word cannot be written still builds, and is waited for as one that says nothing.
     fn say(&self, change: impl FnOnce(&mut Holder)) {
         if let Some((file, says)) = &mut *self.0.lock().unwrap_or_else(PoisonError::into_inner) {

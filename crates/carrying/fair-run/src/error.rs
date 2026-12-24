@@ -159,7 +159,7 @@ macro_rules! define_run_error {
             ],
             RunFault::GoesOn(why) => [
                 then(why.as_ref()),
-                ". Its run goes on. Call check again to wait on for it, or choose `stop` on its event",
+                ". Its run goes on. Call check again to wait on for it, or choose `stop` on the open event about it, or about the check it waits behind",
             ],
         });
     };
@@ -195,6 +195,16 @@ impl fair_base::Fails for RunError {
 }
 
 impl RunError {
+    /// Whether this and `other`, why one run stood still at two looks, are the same reason: its own work took as long in both, or it waited behind the same.
+    pub(crate) fn is_same_standstill(&self, other: &RunError) -> bool {
+        match (&self.0, &other.0) {
+            (RunFault::Waits { behind, .. }, RunFault::Waits { behind: others, .. }) => {
+                behind == others
+            }
+            (is, was) => std::mem::discriminant(is) == std::mem::discriminant(was),
+        }
+    }
+
     /// The repository file the failure names, if any.
     pub(crate) fn file(&self) -> Option<&fair_base::RepoPath> {
         match &self.0 {

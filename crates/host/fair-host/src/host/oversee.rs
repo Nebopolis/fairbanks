@@ -5,7 +5,6 @@
 //! session holds one stall event at a time, which closes once it no longer
 //! applies. A reviewer's stall offers nothing: it ends the review.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -14,7 +13,6 @@ use fair_carry::{Relaunch, ReviewerId, SeatId, SessionEnd, TaskHolder};
 use fair_project::ReadCommit;
 use fair_protocol::EventId;
 use fair_protocol::events::{EventChoice, Fact, HostOp, Ruled, Stall, Told};
-use fair_run::RunNumber;
 
 use super::Job;
 use super::crew::{Stalled, Turn};
@@ -180,31 +178,27 @@ impl Owner {
         }
     }
 
-    /// Looks at every check asked for and not yet heard: opens an event offering `stop` for each that keeps its session waiting while nothing gets on, and closes the event of each that ended or gets on again.
+    /// Looks at every check asked for and not yet heard: opens an event offering `stop` for each that [`fair_run::Checks::stuck`] finds to stand still, and closes the event of each that ended or gets on again. One that stands still for another reason by now gets an event anew, so an open event says what is so.
     pub(super) fn observe_checks(&mut self, now: Instant) {
-        let open: BTreeMap<RunNumber, EventId> = (self.state.events.iter())
-            .filter(|record| record.host_chooses())
-            .filter_map(|record| Some((record.event().fact().stuck_check()?, record.event().id())))
-            .collect();
-        // A settle asks all its checks as one run, which one event is about.
-        let mut stuck = BTreeMap::new();
-        for (run, error) in self.job.checks.stuck(now) {
-            stuck.entry(run).or_insert(error);
-        }
-        for (run, event) in open {
-            if stuck.remove(&run).is_none() {
-                self.state.events.close(event);
+        let mut stuck = self.job.checks.stuck(now);
+        self.standstills.retain(|event, told| {
+            let same = stuck.iter().position(|found| found.is_same(told));
+            if let Some(at) = same {
+                stuck.remove(at);
+            } else {
+                self.state.events.close(*event);
             }
-        }
-        for (run, error) in stuck {
-            let error = fair_base::SaidFailure::of(&error);
-            self.state.events.record(
+            same.is_some()
+        });
+        for found in stuck {
+            let event = self.state.events.record(
                 Fact::Faulted {
-                    op: HostOp::Check { run },
-                    error,
+                    op: HostOp::Check { run: found.run() },
+                    error: fair_base::SaidFailure::of(found.why()),
                 },
                 vec![EventChoice::Stop],
             );
+            self.standstills.insert(event, found);
         }
     }
 
@@ -760,18 +754,19 @@ impl Owner {
         self.close_holder(id, who, CloseAction::End { why });
     }
 
-    /// Stops the checks that `event` was raised for, recording `ruled` and closing `event`.
+    /// Stops the check that `event` was raised for, recording `ruled` and closing `event`.
     ///
     /// # Errors
     /// When `event` is not an open stuck-check event.
     pub(super) fn check_stopped(&mut self, event: EventId, ruled: Ruled) -> Result<(), Error> {
-        let run = (self.state.events.find(event))
-            .filter(|record| record.host_chooses())
-            .and_then(|record| record.event().fact().stuck_check())
-            .ok_or_else(|| Error::from(fair_protocol::Unfound::Event(event)))?;
+        if !self.standstills.contains_key(&event) {
+            return Err(Error::from(fair_protocol::Unfound::Event(event)));
+        }
         self.state.events.ruled(ruled)?;
         self.state.events.close(event);
-        let _ = self.job.checks.stop(run);
+        if let Some(found) = self.standstills.remove(&event) {
+            let _ = self.job.checks.stop(&found);
+        }
         Ok(())
     }
 

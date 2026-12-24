@@ -211,6 +211,8 @@ pub(super) struct Owner {
     pub(super) supervisor_holds: Option<(Vec<fair_protocol::EventId>, u8)>,
     /// The fault the host last raised of the job owing work with nothing running, which it raises again only once another event is recorded.
     idle_raised: Option<fair_protocol::EventId>,
+    /// The check that each open event about one says stands still, and why.
+    pub(super) standstills: BTreeMap<fair_protocol::EventId, fair_run::Standstill>,
     /// The job's finish deleted the state store, so later flushes do not write it back.
     ended: bool,
     /// The host was dropped or finished, so the owner stops.
@@ -391,6 +393,7 @@ impl Owner {
             recorded: None,
             supervisor_holds: None,
             idle_raised: None,
+            standstills: BTreeMap::new(),
             ended: false,
             stopping: false,
         };
@@ -1276,14 +1279,16 @@ impl Owner {
         run
     }
 
-    /// Marks the worker-requested check `run` finished, and begins the measure of its waiting session's progress again.
-    pub(super) fn worker_check_ended(&mut self, run: RunNumber) {
-        let ended = (self.state.host.worker_checks)
-            .extract_if(.., |awaited| awaited.run == run)
-            .collect::<Vec<_>>();
-        for waiting in ended {
-            self.restart_quiet(&waiting.worker);
-        }
+    /// Marks the worker-requested check `run` finished, and begins the measure of its waiting session's progress again. Returns whether that session asked the same again since, and so hears the end of its last ask alone.
+    pub(super) fn worker_check_ended(&mut self, run: RunNumber) -> bool {
+        let checks = &mut self.state.host.worker_checks;
+        let Some(at) = checks.iter().position(|awaited| awaited.run == run) else {
+            return false;
+        };
+        let ended = checks.remove(at);
+        let is_asked_again = ended.is_asked_again(&checks[at..]);
+        self.restart_quiet(&ended.worker);
+        is_asked_again
     }
 
     /// The session `id` is gone, so it waits on no check.
@@ -1291,9 +1296,14 @@ impl Owner {
         (self.state.host.worker_checks).retain(|awaited| awaited.worker != *id);
     }
 
-    /// Tells each worker that waited for a check of the host before this one that the check is gone.
+    /// Tells each worker that waited for a check of the host before this one that the check is gone, once however often it asked for it.
     pub(super) fn tell_lost_checks(&mut self) {
-        for Awaited { run, worker, lost } in std::mem::take(&mut self.state.host.worker_checks) {
+        let mut waited = std::mem::take(&mut self.state.host.worker_checks).into_iter();
+        while let Some(awaited) = waited.next() {
+            if awaited.is_asked_again(waited.as_slice()) {
+                continue;
+            }
+            let Awaited { run, worker, lost } = awaited;
             let member = self.state.host.crew.get(&worker);
             if member.is_some_and(|member| matches!(member.who, Who::Seat(_) | Who::Serving)) {
                 let result = CheckReply::Ran {

@@ -58,6 +58,13 @@ pub(crate) struct Awaited {
     pub(crate) lost: fair_run::CheckResult,
 }
 
+impl Awaited {
+    /// Whether one of `later`, the waits that began after this one, is its session's for the same check of the same tree.
+    pub(crate) fn is_asked_again(&self, later: &[Awaited]) -> bool {
+        (later.iter()).any(|later| later.worker == self.worker && later.lost == self.lost)
+    }
+}
+
 /// One line of the state file as a save writes it.
 #[derive(Serialize)]
 struct StateLine<'a> {

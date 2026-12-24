@@ -468,7 +468,7 @@ pub(super) fn resolve_check_ask(
     Ok(on.ask(call).map_err(crate::Error::from)?)
 }
 
-/// A worker runs a check on its workspace, or a caller with no worker seat on the job's checkout. Its result goes to the worker's task as evidence. A background worker's call waits the job's check wait for the run to end, answers `Queued` past it, and then its end reaches the worker's feed; a caller with no feed (a person, the serving session, or an external worker) is answered when the run ends, or once when it comes to stand still, and then the run goes on. The call holds no lock while it waits.
+/// A worker runs a check on its workspace, or a caller with no worker seat on the job's checkout. Its result goes to the worker's task as evidence. A background worker's call waits the job's check wait for the run to end, answers `Queued` past it, and then its end reaches the worker's feed, once for a worker that asked again meanwhile; a caller with no feed (a person, the serving session, or an external worker) is answered when the run ends, or once when it comes to stand still, and then the run goes on. The call holds no lock while it waits.
 pub(super) fn check(host: &Host, caller: &Caller, call: calls::Check) -> Result<CheckReply, Error> {
     let job = &host.shared.job;
     let known = host.member_of(caller);
@@ -532,10 +532,10 @@ pub(super) fn check(host: &Host, caller: &Caller, call: calls::Check) -> Result<
         if let Some(to) = to {
             let result = result.clone();
             let _ = to.send(Box::new(move |owner: &mut Owner| {
-                owner.worker_check_ended(number);
+                let is_asked_again = owner.worker_check_ended(number);
                 if let Some((worker, task)) = worker {
                     owner.moved(|mover| mover.checked(CheckedFor::task(task), result));
-                    if let Some(told) = told {
+                    if let Some(told) = told.filter(|_| !is_asked_again) {
                         owner.say_to(&worker, told);
                     }
                 }
@@ -560,19 +560,15 @@ pub(super) fn check(host: &Host, caller: &Caller, call: calls::Check) -> Result<
             return Ok(ended.map_or(CheckReply::Queued(status), ran));
         }
     }
-    let left_to = Arc::downgrade(&waiting);
-    drop(waiting);
-    result_of(job, number, &ends)
-        .or_else(|why| (left_to.upgrade().and_then(|waiting| left(&waiting, &ends))).ok_or(why))
-        .map(ran)
-        .map_err(Error::from)
+    let stands = || job.checks.stands(number).map(crate::Error::from);
+    (result_of(stands, &waiting, &ends).map(ran)).map_err(Error::from)
 }
 
 /// Leaves the run's result to the session's feed, since the call that waited in `waiting` waits no longer; the result, when it came on `ends` before that.
-fn left(
-    waiting: &std::sync::Mutex<Option<crossbeam_channel::Sender<fair_run::CheckResult>>>,
-    ends: &crossbeam_channel::Receiver<fair_run::CheckResult>,
-) -> Option<fair_run::CheckResult> {
+fn left<R>(
+    waiting: &std::sync::Mutex<Option<crossbeam_channel::Sender<R>>>,
+    ends: &crossbeam_channel::Receiver<R>,
+) -> Option<R> {
     *(waiting.lock()).unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     ends.try_recv().ok()
 }
@@ -580,15 +576,15 @@ fn left(
 /// How long a call that waits on a check waits between looks at whether the check stands still.
 const STANDS_LOOK: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// What the run `number` gives on `ends`, for a caller that waits on it. Such a caller hears no event meanwhile, so its call ends with the reason once the run comes to stand still; one that asks again after that waits on for the run.
-fn result_of(
-    job: &Job,
-    number: fair_run::RunNumber,
-    ends: &crossbeam_channel::Receiver<fair_run::CheckResult>,
-) -> Result<fair_run::CheckResult, crate::Error> {
+/// What a run gives on `ends`, for a caller that waits on it in `waiting`. Such a caller hears no event meanwhile, so its call ends with the reason once the run comes to stand still, as `stands` tells, and leaves the result to the feed; one that asks again after that waits on for the run. A result that comes while the call gives up is still its answer.
+fn result_of<R>(
+    stands: impl Fn() -> Option<crate::Error>,
+    waiting: &std::sync::Mutex<Option<crossbeam_channel::Sender<R>>>,
+    ends: &crossbeam_channel::Receiver<R>,
+) -> Result<R, crate::Error> {
     use crossbeam_channel::RecvTimeoutError;
 
-    let mut heard = job.checks.stands(number).is_some();
+    let mut heard = stands().is_some();
     loop {
         match ends.recv_timeout(STANDS_LOOK) {
             Ok(result) => return Ok(result),
@@ -597,8 +593,8 @@ fn result_of(
             }
             Err(RecvTimeoutError::Timeout) => {}
         }
-        match job.checks.stands(number) {
-            Some(why) if !heard => return Err(crate::Error::from(why)),
+        match stands() {
+            Some(why) if !heard => return left(waiting, ends).ok_or(why),
             stands => heard = stands.is_some(),
         }
     }
@@ -606,8 +602,33 @@ fn result_of(
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+    use std::sync::{Arc, Mutex};
+
     use fair_form::Whole;
     use fair_os::{Disk, WholeFile as _};
+
+    use super::result_of;
+
+    #[test]
+    fn a_result_that_comes_while_the_call_gives_up_is_its_answer() {
+        let (waits, ends) = crossbeam_channel::bounded(1);
+        let waiting = Arc::new(Mutex::new(Some(waits)));
+        let heard = Arc::clone(&waiting);
+        // The run ends once the call found it standing still and before the call left, so the feed owes nothing.
+        let hear = Cell::new(Some(move || {
+            let waits = heard.lock().unwrap().take();
+            waits.unwrap().send("passed").unwrap();
+        }));
+        let looked = Cell::new(false);
+        let stands = || {
+            looked.replace(true).then(|| {
+                hear.take().unwrap()();
+                crate::Error::from(fair_protocol::Halted::Unended)
+            })
+        };
+        assert_eq!(result_of(stands, &waiting, &ends).ok(), Some("passed"));
+    }
 
     #[test]
     fn format_rust_file_in_place_does_not_rewrite_child_modules() {

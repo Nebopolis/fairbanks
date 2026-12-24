@@ -9029,10 +9029,14 @@ fn build_folder_held(repo: &Repo) -> fair_os::FileLock {
 
 /// A repository whose check `built` builds in the shared folder.
 fn building(name: &str) -> Repo {
-    let repo = Repo::new(name);
+    building_with(Repo::new(name), "\"--version\"")
+}
+
+/// `repo` with a check `built` that runs cargo with `args` in the shared folder.
+fn building_with(repo: Repo, args: &str) -> Repo {
     repo.write(
         "design/root.fair",
-        &format!("{ROOT}deliver.check built {{ program = \"cargo\", args = [\"--version\"] }}\n"),
+        &format!("{ROOT}deliver.check built {{ program = \"cargo\", args = [{args}] }}\n"),
     );
     repo
 }
@@ -9122,6 +9126,85 @@ fn a_check_that_waits_behind_a_build_that_stands_still_is_raised_and_can_be_stop
 }
 
 #[test]
+fn the_open_event_of_a_check_says_why_it_stands_still_now() {
+    let repo = Repo::new("changedreason");
+    repo.write(".git/cargo.toml", "");
+    let config = repo.path().join(".git/cargo.toml");
+    let args = format!("\"--config\", \"{}\", \"--version\"", config.display());
+    let repo = building_with(repo, &args);
+    let backend = FakeBackend::new();
+    let (host, worker) = one_worker(&repo, &backend);
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    let ask = || {
+        host.check(&Caller::worker(&worker), check_call("built"))
+            .unwrap();
+    };
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    let checks_come_to = |stand: &dyn Fn(&[fair_run::CheckStatus]) -> bool| {
+        while !stand(&host.status(calls::Status {}).checks) {
+            assert!(std::time::Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    };
+    // It passes once, so how long it usually takes is known.
+    let feed = host.feed(&Caller::worker(&worker));
+    ask();
+    let passes = check_ended(&feed);
+    assert!(passes.outcome().passed(), "{passes:?}");
+    // Cargo waits for ever to read a configuration that is a pipe nobody writes to.
+    fair_os::Disk::remove_file(&config).unwrap();
+    runs("mkfifo", &[&config.display().to_string()]);
+    let held = build_folder_held(&repo);
+    ask();
+    let waits = standing_check(&host);
+
+    // It gets the folder and hangs in its own work, and no look comes between.
+    drop(held);
+    checks_come_to(&|checks| format!("{checks:?}").contains("Running"));
+    let look = || {
+        let later = std::time::Instant::now() + Duration::from_mins(10);
+        host.observe_checks_at(later).unwrap();
+        open_check(&host).unwrap()
+    };
+    let hangs = look();
+    let said = fair_base::Plainly(&hangs).to_string();
+    assert!(said.contains("far past its usual"), "{said}");
+    assert_ne!(hangs.id(), waits.id());
+    assert_eq!(open_stalls(&host), [hangs.id()]);
+    // A look that finds the same raises nothing anew.
+    assert_eq!(look().id(), hangs.id());
+    host.decide_event(hangs.id(), EventChoice::Stop).unwrap();
+}
+
+#[test]
+fn a_worker_that_asks_again_for_a_check_under_way_hears_its_end_once() {
+    let repo = building("askedagain");
+    let held = build_folder_held(&repo);
+    let backend = FakeBackend::new();
+    let (host, worker) = one_worker(&repo, &backend);
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    let feed = host.feed(&Caller::worker(&worker));
+    for _ in 0..2 {
+        let reply = host
+            .check(&Caller::worker(&worker), check_call("built"))
+            .unwrap();
+        assert!(matches!(reply, CheckReply::Queued(_)), "{reply:?}");
+    }
+
+    drop(held);
+    assert!(check_ended(&feed).outcome().passed());
+    // Both asks heard the end in one go, so a second line would be there at once.
+    while let Ok(item) = feed.recv_timeout(Duration::from_millis(500)) {
+        assert!(
+            !matches!(item, FeedItem::Worker(Told::CheckEnded(_))),
+            "{item:?}"
+        );
+    }
+}
+
+#[test]
 fn a_worker_whose_check_ended_with_its_host_hears_so_from_the_next() {
     let repo = building("lostcheck");
     let _held = build_folder_held(&repo);
@@ -9129,8 +9212,10 @@ fn a_worker_whose_check_ended_with_its_host_hears_so_from_the_next() {
     let (host, worker) = one_worker(&repo, &backend);
     host.brief(&Caller::worker(&worker), calls::Brief {})
         .unwrap();
-    host.check(&Caller::worker(&worker), check_call("built"))
-        .unwrap();
+    for _ in 0..2 {
+        host.check(&Caller::worker(&worker), check_call("built"))
+            .unwrap();
+    }
     assert_eq!(
         host.turn_ends(&Caller::worker(&worker), calls::TurnEnds {}),
         None
@@ -9146,6 +9231,9 @@ fn a_worker_whose_check_ended_with_its_host_hears_so_from_the_next() {
         check_ended(&feed).outcome().no_verdict(),
         Some(fair_base::NoVerdict::Unheard)
     );
+    // It asked twice for one check, which it hears of once.
+    host.drained();
+    assert!(!(feed.try_iter()).any(|item| matches!(item, FeedItem::Worker(Told::CheckEnded(_)))));
 }
 
 #[test]

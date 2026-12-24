@@ -57,7 +57,7 @@ enum KeyCheck {
     Run(StageKey, bool),
 }
 
-/// What a run in flight is joined by: the tree, the read commit, the check, any declared check or stage run target, and for a declared check or stage run the digest of the ignored files a stage copies in, as they stood when its tree was taken. The design check's scope is no part of it, so every ask of one tree's design check joins one run.
+/// What a run in flight is joined by: the tree, the read commit, the check, any declared check or stage run target, and for a declared check or stage run the digest of the ignored files a stage copies in, as they stood when its tree was taken. The design check's scope is no part of it, so every ask of one tree's design check joins one run, until a person stops it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Key {
     tree: TreeId,
@@ -199,6 +199,15 @@ struct AskedRun {
     stuck: Option<RunError>,
 }
 
+impl AskedRun {
+    /// The slot it is in, once it took one.
+    fn slot(&self) -> Option<usize> {
+        match self.stand {
+            Stand::Queued { slot, .. } | Stand::Running { slot, .. } => slot,
+        }
+    }
+}
+
 /// Where an asked run stands.
 enum Stand {
     /// It waits for a slot, or in `slot` for its turn in the shared target, and its slot has yet to be staged from the checkout `from`, resolved.
@@ -285,8 +294,6 @@ struct Queue {
     slots: Vec<Slot>,
     /// Who waits for a slot, the first to ask first.
     line: VecDeque<u64>,
-    /// The runs the last look of [`Checks::stuck`] named.
-    named: Vec<RunNumber>,
     asked: BTreeMap<Key, AskedRun>,
     recent: BTreeMap<KeyCheck, VecDeque<Duration>>,
     /// A memo of the newest run of a commit's own tree, with that tree and commit: a pure computation of them, so a miss runs it again. The follow and the recheck read its findings through `design_of`, and a new ask of that exact tree and commit hears its result at once through its `Hear`.
@@ -324,11 +331,56 @@ impl Queue {
         (self.asked.get(key)).filter(|asked| asked.serial == serial)?;
         self.asked.remove(key)
     }
+
+    /// Whether somebody already hears of what the run that stood still for `error` waits behind: a run of this queue that stands still itself, or that a person just stopped.
+    fn is_heard_ahead(&self, error: &RunError) -> bool {
+        let RunFault::Waits { behind, .. } = &error.0 else {
+            return false;
+        };
+        self.asked.values().any(|asked| {
+            (asked.stuck.is_some() || asked.stop.stopped())
+                && asked.slot().is_some_and(|slot| match behind {
+                    Behind::Slots(_) => true,
+                    Behind::Target(_) => matches!(
+                        &self.slots[slot],
+                        Slot::Taken(Work { word: Some(word), .. }) if word.holds()
+                    ),
+                })
+        })
+    }
 }
 
 /// How long a check runs whose usual time is `usual` before it counts as stuck.
 fn usual_bound(usual: Duration) -> Duration {
     usual.saturating_mul(STUCK_FACTOR).max(STUCK_FLOOR)
+}
+
+/// A run that stands still, as a look of [`Checks::stuck`] found it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Standstill {
+    serial: u64,
+    run: RunNumber,
+    why: RunError,
+}
+
+impl Standstill {
+    /// The number of the first asker of the run.
+    #[must_use]
+    pub fn run(&self) -> RunNumber {
+        self.run
+    }
+
+    /// Why it stands still.
+    #[must_use]
+    pub fn why(&self) -> &RunError {
+        &self.why
+    }
+
+    /// Whether this and `other`, from two looks, are one run that stands still for one reason.
+    #[must_use]
+    pub fn is_same(&self, other: &Standstill) -> bool {
+        self.serial == other.serial && self.why.is_same_standstill(&other.why)
+    }
 }
 
 /// What the checks share between their copies and the threads that run them.
@@ -414,7 +466,7 @@ impl Checks {
         (self.shared.queue.lock()).unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Starts `ask` for `asker` and returns at once: `hear` hears its result once. For the design check, the memo's run of that exact tree and commit answers it at once, narrowed to the ask's scope; any other ask hears on the thread that runs it, and an ask of a run already under way joins it, a scoped ask of the design check included. The checks keep no result: each goes to its hearer, which gives it to what it is evidence for.
+    /// Starts `ask` for `asker` and returns at once: `hear` hears its result once. For the design check, the memo's run of that exact tree and commit answers it at once, narrowed to the ask's scope; any other ask hears on the thread that runs it, and an ask of a run already under way that nobody stopped joins it, a scoped ask of the design check included. The checks keep no result: each goes to its hearer, which gives it to what it is evidence for.
     pub fn start(&self, ask: &CheckAsk, asker: RunNumber, hear: Hear) {
         let unheard = CheckResult::none_for(ask, NoVerdict::Unheard, None);
         let hear = hear.bound(unheard);
@@ -474,7 +526,7 @@ impl Checks {
         }
     }
 
-    /// Adds `waiter` to the run of `key` under way, or starts it on a thread of its own.
+    /// Adds `waiter` to the run of `key` under way, or starts one on a thread of its own. A run that a person stopped answers only those who asked before, so it ends for them now, and whoever asks after that gets a run of its own.
     fn ask(
         &self,
         mut queue: MutexGuard<'_, Queue>,
@@ -483,6 +535,8 @@ impl Checks {
         asker: Option<RunNumber>,
         waiter: Waiter,
     ) {
+        let stopped = (queue.asked.get(&key)).is_some_and(|asked| asked.stop.stopped());
+        let stopped = stopped.then(|| queue.asked.remove(&key)).flatten();
         if let Some(asked) = queue.asked.get_mut(&key) {
             asked.waiting.push(waiter);
             if let Some(asker) = asker {
@@ -525,7 +579,13 @@ impl Checks {
         queue.asked.insert(key.clone(), run);
         drop(queue);
         let (checks, ask) = (self.clone(), ask.clone());
-        thread::spawn(move || checks.run(&key, serial, &ask));
+        thread::spawn(move || {
+            if let Some(stopped) = stopped {
+                checks.shared.freed.notify_all();
+                checks.tell_stopped(stopped);
+            }
+            checks.run(&key, serial, &ask);
+        });
     }
 
     /// Runs the asked check `key` of `serial`, and tells each who waits.
@@ -734,10 +794,8 @@ impl Checks {
     ) -> CheckResult {
         let builds = declared.builds();
         let result = self.in_slot(key, serial, ask, builds, |dir, slot, stop, _held| {
-            let within = (self.queue().usual(&key.check)).map_or(self.step_bound(), |usual| {
-                usual_bound(usual).min(self.step_bound())
-            });
-            self.step(slot, within);
+            // Those behind it wait on for as long as it may take, however long it usually takes.
+            self.step(slot, self.step_bound());
             if let Some(doc_scan) = &declared.doc_scan
                 && let Err(error) = clear_doc_crate_dirs(self.shared.pool.target(), doc_scan)
             {
@@ -1031,9 +1089,9 @@ impl Checks {
         }
     }
 
-    /// Each run that keeps those who wait on it waiting while nothing gets on, with its number and why, as of a look at `now`: a declared check far past its usual time, a run whose step takes longer than it may, and a run that waits behind such a one, in this job or another. A run that waits behind others that get on is none of them.
+    /// Each run that keeps those who wait on it waiting while nothing gets on, and why, as of a look at `now`: a declared check far past its usual time, a run whose step takes longer than it may, and a run that waits behind what takes longer than it may. A run that waits behind others that still have their time is none of them, nor is one that waits behind another run found here, or behind one a person just stopped, since whoever hears of that one can set both going.
     #[must_use]
-    pub fn stuck(&self, now: Instant) -> Vec<(RunNumber, RunError)> {
+    pub fn stuck(&self, now: Instant) -> Vec<Standstill> {
         let running: Vec<(usize, Stop)> = (self.queue().asked.values())
             .filter_map(|asked| match asked.stand {
                 Stand::Running { slot, .. } => Some((slot?, asked.stop.clone())),
@@ -1057,17 +1115,24 @@ impl Checks {
             }
         }
         let mut found: BTreeMap<u64, RunError> = (queue.asked.iter())
+            .filter(|(_, asked)| !asked.stop.stopped())
             .filter_map(|(key, asked)| {
                 Some((asked.serial, self.standing(&queue, key, asked, now)?))
             })
             .collect();
-        let mut out = Vec::new();
         for asked in queue.asked.values_mut() {
             asked.stuck = found.remove(&asked.serial);
-            out.extend(asked.run.zip(asked.stuck.clone()));
         }
-        queue.named = out.iter().map(|(run, _)| *run).collect();
-        out
+        (queue.asked.values())
+            .filter_map(|asked| {
+                let why = asked.stuck.clone()?;
+                (!queue.is_heard_ahead(&why)).then_some(Standstill {
+                    serial: asked.serial,
+                    run: asked.run?,
+                    why,
+                })
+            })
+            .collect()
     }
 
     /// Why the run `asked` of `key` stands still at `now`, none while it, or what it waits behind, gets on.
@@ -1152,63 +1217,55 @@ impl Checks {
             })
     }
 
-    /// Stops the checks of `run`, wherever they stand, without closing the pool: those [`Checks::stuck`] named where its last look named `run`, which may have ended since, or else each. Whoever waits on one hears its end, by the check itself or, where it does not end within [`STOP_WAIT`], by the queue. Returns whether there was one.
+    /// Stops the run that a look of [`Checks::stuck`] found to stand still, wherever it stands by now, without closing the pool. Whoever waits on it hears its end, by the check itself or, where it does not end within [`STOP_WAIT`], by the queue. Returns whether it was still under way.
     #[must_use]
-    pub fn stop(&self, run: RunNumber) -> bool {
-        let stopped: Vec<(Key, u64)> = {
+    pub fn stop(&self, found: &Standstill) -> bool {
+        let stopped = {
             let queue = self.queue();
-            let named = queue.named.contains(&run);
             (queue.asked.iter())
-                .filter(|(_, asked)| {
-                    asked.serves.contains(&run) && (asked.stuck.is_some() || !named)
-                })
+                .find(|(_, asked)| asked.serial == found.serial)
                 .map(|(key, asked)| {
                     asked.stop.stop();
                     (key.clone(), asked.serial)
                 })
-                .collect()
+        };
+        let Some((key, serial)) = stopped else {
+            return false;
         };
         self.shared.freed.notify_all();
-        let found = !stopped.is_empty();
-        if found {
-            let checks = self.clone();
-            thread::spawn(move || checks.end_stopped(&stopped));
-        }
-        found
+        let checks = self.clone();
+        thread::spawn(move || checks.end_stopped(&key, serial));
+        true
     }
 
-    /// Waits for each of the `stopped` runs to end by itself, and ends for those who wait on it one that does not.
-    fn end_stopped(&self, stopped: &[(Key, u64)]) {
+    /// Waits for the stopped run of `key` and `serial` to end by itself, and ends it for those who wait on it when it does not.
+    fn end_stopped(&self, key: &Key, serial: u64) {
         let step = Step::new(STOP_WAIT);
         let mut queue = self.queue();
         while !step.is_overdue(Instant::now())
-            && (stopped.iter()).any(|(key, serial)| {
-                (queue.asked.get(key)).is_some_and(|asked| asked.serial == *serial)
-            })
+            && (queue.asked.get(key)).is_some_and(|asked| asked.serial == serial)
         {
             queue = (self.shared.freed.wait_timeout(queue, STOP_WAIT))
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
         }
-        let left: Vec<AskedRun> = (stopped.iter())
-            .filter_map(|(key, serial)| queue.take_out(key, *serial))
-            .collect();
+        let left = queue.take_out(key, serial);
         drop(queue);
         self.shared.freed.notify_all();
-        for asked in left {
-            let ran = self.stopped_unended(&asked.ask);
-            tell(asked, &ran);
+        if let Some(asked) = left {
+            self.tell_stopped(asked);
         }
     }
 
-    /// What the run of `ask` gave when it was stopped and did not end.
-    fn stopped_unended(&self, ask: &CheckAsk) -> Ran {
-        let none = || CheckResult::none_for(ask, self.stopped_why(), Some(stopped_words()));
-        match &ask.asked {
+    /// Tells each who waited on `asked` that it was stopped, where it did not end by itself.
+    fn tell_stopped(&self, asked: AskedRun) {
+        let none = || CheckResult::none_for(&asked.ask, self.stopped_why(), Some(stopped_words()));
+        let ran = match &asked.ask.asked {
             Asked::Design { .. } => Ran::Design(Err(RunError(RunFault::Stopped))),
             Asked::Declared { declared, .. } => Ran::Declared(defined(declared, none())),
             Asked::Run { .. } => Ran::Run(none()),
-        }
+        };
+        tell(asked, &ran);
     }
 
     /// Stops every declared run and the pool, and waits until no slot is busy; a design check's run ends by itself.
@@ -2258,9 +2315,9 @@ mod tests {
         assert_eq!(checks.stuck(Instant::now()), []);
         let stuck = checks.stuck(Instant::now() + Duration::from_secs(600));
         assert_eq!(stuck.len(), 1);
-        assert_eq!(stuck[0].0, RunNumber::from(2));
+        assert_eq!(stuck[0].run(), RunNumber::from(2));
 
-        assert!(checks.stop(RunNumber::from(2)));
+        assert!(checks.stop(&stuck[0]));
         let second = second_rx.recv_timeout(Duration::from_secs(10)).unwrap();
         assert_eq!(second.outcome().no_verdict(), Some(NoVerdict::Stopped));
 
@@ -2384,6 +2441,35 @@ mod tests {
             self.heard.insert(name.to_owned(), heard);
         }
 
+        /// Has the check `name` known to end within a second.
+        fn is_usually_quick(&self, name: &str) {
+            let check = Key::of(&self.of_name(name)).check;
+            let usual = VecDeque::from([Duration::from_secs(1)]);
+            self.checks.queue().recent.insert(check, usual);
+        }
+
+        /// The runs a look `after` now names.
+        fn named(&self, after: Duration) -> Vec<u64> {
+            (self.checks.stuck(Instant::now() + after).iter())
+                .map(|found| found.run().to_string().parse().unwrap())
+                .collect()
+        }
+
+        /// Whether a check that waits for the build folder found `ahead` there.
+        fn finds_ahead(&self, ahead: &str) -> bool {
+            (self.checks.queue().slots.iter_mut()).any(|slot| {
+                (slot.work().and_then(|work| work.ahead.as_ref()))
+                    .is_some_and(|seen| seen.to_string().contains(ahead))
+            })
+        }
+
+        /// Stops `run` as a person does, by the event a look raised about it.
+        fn stop(&self, run: u64) {
+            let found = self.checks.stuck(Instant::now() + LONG);
+            let found = (found.iter()).find(|found| found.run() == RunNumber::from(run));
+            assert!(self.checks.stop(found.unwrap()));
+        }
+
         fn starts(&self) -> String {
             self.started.recv_timeout(Duration::from_secs(20)).unwrap()
         }
@@ -2400,9 +2486,9 @@ mod tests {
             loop {
                 assert_eq!(self.checks.stuck(Instant::now()), []);
                 let named = self.checks.stuck(Instant::now() + LONG);
-                if named.iter().any(|(at, why)| {
-                    *at == RunNumber::from(run)
-                        && fair_base::Plainly(why).to_string().contains(behind)
+                if named.iter().any(|found| {
+                    found.run() == RunNumber::from(run)
+                        && (fair_base::Plainly(found.why()).to_string()).contains(behind)
                 }) {
                     return;
                 }
@@ -2441,7 +2527,7 @@ mod tests {
         );
         assert!(second.checks.stands(RunNumber::from(1)).is_some());
 
-        assert!(second.checks.stop(RunNumber::from(1)));
+        second.stop(1);
         assert_eq!(
             second.hears("b").outcome().no_verdict(),
             Some(NoVerdict::Stopped)
@@ -2481,6 +2567,14 @@ mod tests {
             job.ask(run, name);
             assert_eq!(job.starts(), name);
         }
+        // Both are stopped and their programs go on, so nobody hears of them any more.
+        for (run, name) in [(1, "x"), (2, "y")] {
+            job.stop(run);
+            assert_eq!(
+                job.hears(name).outcome().no_verdict(),
+                Some(NoVerdict::Stopped)
+            );
+        }
         job.ask(3, "z");
         job.waits(3, "the job's check slots, held by check x and check y");
         job.ask(4, "w");
@@ -2488,7 +2582,7 @@ mod tests {
         job.ask(5, "a");
         job.waits(5, "the job's check slots");
 
-        assert!(job.checks.stop(RunNumber::from(3)));
+        job.stop(3);
         assert_eq!(
             job.hears("z").outcome().no_verdict(),
             Some(NoVerdict::Stopped)
@@ -2509,12 +2603,89 @@ mod tests {
         let mut job = Job::of(repo);
         job.ask(1, "x");
         assert_eq!(job.starts(), "x");
-        assert!(job.checks.stop(RunNumber::from(1)));
+        job.stop(1);
         assert_eq!(
             job.hears("x").outcome().no_verdict(),
             Some(NoVerdict::Stopped)
         );
         job.release["x"].send(()).unwrap();
+    }
+
+    #[test]
+    fn an_ask_after_a_stop_gets_a_run_of_its_own() {
+        let (_scratch, repo, _) = git_repo(&[("design/project.fair", &held_checks())]);
+        let mut job = Job::of(repo);
+        job.ask(1, "x");
+        assert_eq!(job.starts(), "x");
+        job.stop(1);
+        let stopped = job.heard.remove("x").unwrap();
+        // The stopped program still goes on when the same check is asked for again.
+        job.ask(2, "x");
+        assert_eq!(job.starts(), "x");
+        assert!(job.hears("x").outcome().passed());
+        assert_eq!(
+            stopped.recv().unwrap().outcome().no_verdict(),
+            Some(NoVerdict::Stopped)
+        );
+        job.release["x"].send(()).unwrap();
+    }
+
+    #[test]
+    fn what_a_lost_ask_hears_tells_which_question_it_was() {
+        let (_scratch, repo, head) = git_repo(&[("design/project.fair", &held_checks())]);
+        let on = CheckOn::commit(&repo, &head).unwrap();
+        let ask = |call| on.ask(call).unwrap().lost();
+        let whole = || CheckCall::design(None);
+        let scoped = CheckCall::design(Some("notes".parse().unwrap()));
+        let plain = |name| CheckCall::read(name, Vec::new()).unwrap();
+        assert_eq!(ask(whole()), ask(whole()));
+        assert_ne!(ask(whole()), ask(scoped));
+        assert_ne!(ask(plain("x")), ask(plain("y")));
+    }
+
+    #[test]
+    fn a_check_behind_one_that_is_only_slower_than_usual_is_left_alone() {
+        let (_scratch, repo, _) = git_repo(&[("design/project.fair", &held_checks())]);
+        let mut job = Job::of(repo);
+        for (run, name) in [(1, "x"), (2, "y")] {
+            job.is_usually_quick(name);
+            job.ask(run, name);
+            assert_eq!(job.starts(), name);
+        }
+        job.ask(3, "z");
+        assert_eq!(job.named(STUCK_FLOOR), [1, 2]);
+        assert_eq!(job.checks.stands(RunNumber::from(3)), None);
+
+        // Past the time they may take a call that waits behind them ends, and they are still what a person hears of.
+        assert_eq!(job.named(LONG), [1, 2]);
+        assert!(job.checks.stands(RunNumber::from(3)).is_some());
+        for name in ["x", "y", "z"] {
+            job.release[name].send(()).unwrap();
+        }
+        assert!(job.hears("z").outcome().passed());
+    }
+
+    #[test]
+    fn a_build_behind_one_that_is_only_slower_than_usual_is_left_alone() {
+        let (_scratch, repo, _) = git_repo(&[("design/project.fair", &held_checks())]);
+        let mut job = Job::of(repo);
+        job.is_usually_quick("a");
+        job.ask(1, "a");
+        assert_eq!(job.starts(), "a");
+        job.ask(2, "b");
+        let until = Instant::now() + Duration::from_secs(20);
+        while !job.finds_ahead("check a of the job in") {
+            assert!(Instant::now() < until);
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(job.named(STUCK_FLOOR + STOP_WAIT), [1]);
+        assert_eq!(job.checks.stands(RunNumber::from(2)), None);
+        assert_eq!(job.named(LONG), [1]);
+        assert!(job.checks.stands(RunNumber::from(2)).is_some());
+        for name in ["a", "b"] {
+            job.release[name].send(()).unwrap();
+        }
+        assert!(job.hears("b").outcome().passed());
     }
 
     #[test]
@@ -2525,22 +2696,24 @@ mod tests {
             job.ask(7, name);
             assert_eq!(job.starts(), name);
         }
-        // `y` is known to end within a second, and of `x` nobody knows how long it takes.
-        let y = Key::of(&job.of_name("y")).check;
-        let usual = VecDeque::from([Duration::from_secs(1)]);
-        job.checks.queue().recent.insert(y, usual);
+        // Of `x` nobody knows how long it takes.
+        job.is_usually_quick("y");
         let named = job.checks.stuck(Instant::now() + STUCK_FLOOR);
         assert_eq!(named.len(), 1, "{named:?}");
         // It ends at its own bound, so a call that waits on it waits on.
         assert_eq!(job.checks.stands(RunNumber::from(7)), None);
+        // Each of the two is named by itself once it stands still, and `y` for another reason by then.
+        let later = job.checks.stuck(Instant::now() + LONG);
+        assert_eq!(later.len(), 2, "{later:?}");
+        assert!(!later.iter().any(|found| found.is_same(&named[0])));
 
-        assert!(job.checks.stop(RunNumber::from(7)));
+        assert!(job.checks.stop(&named[0]));
         assert_eq!(
             job.hears("y").outcome().no_verdict(),
             Some(NoVerdict::Stopped)
         );
-        // The one it named has ended, and the other gets on.
-        assert!(!job.checks.stop(RunNumber::from(7)));
+        // It has ended, and the other gets on.
+        assert!(!job.checks.stop(&named[0]));
         job.release["x"].send(()).unwrap();
         assert!(job.hears("x").outcome().passed());
     }

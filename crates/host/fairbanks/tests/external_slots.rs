@@ -1022,18 +1022,56 @@ fn external_session_ended_skips_parking_and_observe_checks_without_stalling_work
     );
 }
 
-#[test]
-fn an_external_workers_call_on_a_check_that_stands_still_ends_and_its_result_reaches_the_poll() {
-    let repo = Repo::new("standing-check");
+/// A repository with a check `built` that builds, and the folder its jobs build in, held as by a build of another job.
+fn building(name: &str) -> (Repo, Option<fair_os::FileLock>) {
+    let repo = Repo::new(name);
     let built = "deliver.check built { program = \"cargo\", args = [\"--version\"] }\n";
     repo.write("design/project.fair", &format!("{PROJECT}{built}{GUIDE_A}"));
     repo.write("design/alpha/alpha.fair", ALPHA_FAIR);
     repo.commit("A guide and a check that builds");
-    // A build of another job holds the folder this repository's jobs build in.
     let target = repo.0.join(".git/fair-target");
     Disk::make_dir(&target).unwrap();
     let held = fair_os::FileLock::take(&target.join("fair-built"), Duration::ZERO).unwrap();
+    (repo, held)
+}
 
+#[test]
+fn a_host_ends_only_after_the_calls_that_wait_on_a_check_so_the_next_tells_nothing_twice() {
+    let (repo, held) = building("ending-call");
+    let host = repo.start_external();
+    let poll = poll_until(host.as_ref(), None, |r| !r.open_slots.is_empty());
+    let bound = host
+        .bind(calls::Bind {
+            slot: poll.open_slots[0].slot,
+            worker: None,
+            include_brief: true,
+        })
+        .unwrap();
+    let caller = Caller::worker(&bound.worker);
+    let calls = std::sync::Arc::clone(&host);
+    let call = std::thread::spawn(move || calls.check(&caller, common::check_call("built")));
+    let until = Instant::now() + Duration::from_secs(20);
+    while host.status(calls::Status {}).checks.is_empty() {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    drop(host);
+    drop(held);
+    assert!(matches!(call.join().unwrap(), Ok(CheckReply::Ran { .. })));
+
+    let host = repo.start_external();
+    let reply = poll_until(host.as_ref(), None, |reply| !reply.active_slots.is_empty());
+    let told = (reply.active_slots.iter()).flat_map(|slot| &slot.told);
+    assert_eq!(
+        told.filter(|notice| matches!(notice.told, Told::CheckEnded(_)))
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn an_external_workers_call_on_a_check_that_stands_still_ends_and_its_result_reaches_the_poll() {
+    let (repo, held) = building("standing-check");
     let host = repo.start_external();
     let poll = poll_until(host.as_ref(), None, |r| !r.open_slots.is_empty());
     let bound = host
