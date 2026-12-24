@@ -179,7 +179,7 @@ fn comments_layout_and_place_in_the_file_leave_a_tie_current() {
     let printed = project.passes("stale", &[]);
     assert_eq!(
         printed,
-        "0 nodes to look at again; 3 ties confirmed, 0 never confirmed\n"
+        "0 nodes to look at again; 3 ties confirmed, 0 never confirmed, 0 gone\n"
     );
 }
 
@@ -194,7 +194,68 @@ fn a_renamed_item_is_gone_and_not_also_stale() {
     assert_eq!(holding(&printed, "ties.gone").len(), 1, "{printed}");
     assert!(!printed.contains("ties.stale"), "{printed}");
     let printed = project.passes("stale", &[]);
-    assert!(printed.starts_with("0 nodes"), "{printed}");
+    assert_eq!(
+        printed,
+        format!(
+            "app.lone: 0 rules rest on it\n  gone {LIB_RS} lone\n\
+             1 node to look at again; 2 ties confirmed, 0 never confirmed, 1 gone\n"
+        )
+    );
+    let json = project.passes("stale", &["--json"]);
+    let json: String = json.split_whitespace().collect();
+    let gone = format!("\"changed\":[],\"gone\":[{{\"file\":\"{LIB_RS}\",\"item\":\"lone\"}}]");
+    assert!(json.contains(&gone), "{json}");
+}
+
+#[test]
+fn the_rules_declared_inside_a_node_rest_on_it_once_each() {
+    let project = Project::new();
+    project.write(
+        "design/app/app.fair",
+        &format!(
+            "{DESIGN}enum Light = dark | lit
+enum press = tap
+component lamp
+  var l: Light
+  machine m over l on press initial dark otherwise stay
+    dark on tap → lit do flip
+    lit on tap → dark
+    rule r_lamp must then l = dark ∨ l = lit
+  effect flip writes l
+    rule r_flip must then l' = l'
+"
+        ),
+    );
+    project.passes("fmt", &[]);
+    for [node, item] in [
+        ["app.lamp", "double"],
+        ["app.lamp.m", "quad"],
+        ["app.lamp.flip", "lone"],
+    ] {
+        project.passes("tie", &[node, LIB_RS, item]);
+    }
+    project.change("n * FACTOR;", "n * FACTOR + 0;");
+    project.change("double(double(n))", "double(double(n)) + 0");
+    project.change("-> i64 { n }", "-> i64 { n + 0 }");
+
+    let printed = project.passes("stale", &[]);
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(lines[0], "app.lamp: 2 rules rest on it", "{printed}");
+    let both = lines[2];
+    assert_eq!(both.matches("r_lamp").count(), 1, "{printed}");
+    assert_eq!(both.matches("r_flip").count(), 1, "{printed}");
+    assert_eq!(both.matches(", ").count(), 1, "{printed}");
+    for node in ["app.lamp.flip", "app.lamp.m"] {
+        let head = format!("{node}: 1 rule rests on it");
+        assert!(lines.contains(&head.as_str()), "{printed}");
+    }
+    let (_, checked) = project.check();
+    let lamp: Vec<&str> = holding(&checked, "ties.stale")
+        .into_iter()
+        .filter(|line| line.contains(" app.lamp: "))
+        .collect();
+    assert_eq!(lamp.len(), 1, "{checked}");
+    assert!(lamp[0].contains("2 rules rest on this node"), "{checked}");
 }
 
 #[test]
@@ -209,7 +270,7 @@ fn ties_nobody_confirmed_are_one_line_and_confirm_all_records_them() {
     let printed = project.passes("stale", &[]);
     assert_eq!(
         printed,
-        "0 nodes to look at again; 0 ties confirmed, 3 never confirmed\n"
+        "0 nodes to look at again; 0 ties confirmed, 3 never confirmed, 0 gone\n"
     );
 
     let printed = project.passes("confirm", &["app.lone", LIB_RS, "lone"]);
@@ -218,7 +279,7 @@ fn ties_nobody_confirmed_are_one_line_and_confirm_all_records_them() {
     assert_eq!(holding(&printed, "confirmed ").len(), 2, "{printed}");
     let printed = project.passes("stale", &[]);
     assert!(
-        printed.ends_with("3 ties confirmed, 0 never confirmed\n"),
+        printed.ends_with("3 ties confirmed, 0 never confirmed, 0 gone\n"),
         "{printed}"
     );
 }
@@ -271,12 +332,14 @@ fn stale_lists_the_rules_design_reach_finds_most_rested_on_first() {
     project.change("i64 = 2;", "i64 = 3;");
     project.change("-> i64 { n }", "-> i64 { n + 1 }");
     let printed = project.passes("stale", &[]);
-    let under: Vec<&str> = (printed.lines())
+    let under = (printed.lines())
         .skip_while(|line| !line.starts_with("app.Factor:"))
-        .skip(1)
-        .filter_map(|line| line.strip_prefix("  rule "))
+        .nth(2);
+    let names: Vec<&str> = (reached.iter())
+        .filter_map(|rule| rule.split_whitespace().next())
         .collect();
-    assert_eq!(under, reached, "{printed}");
+    let names = format!("  {}", names.join(", "));
+    assert_eq!(under, Some(names.as_str()), "{printed}");
     assert!(
         printed.find("app.Factor:") < printed.find("app.lone:"),
         "{printed}"

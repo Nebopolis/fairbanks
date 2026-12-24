@@ -74,6 +74,11 @@ impl Entry {
     fn item_name(&self) -> Option<&ItemName> {
         self.standing().and_then(Standing::item_name)
     }
+
+    /// Why the row's target is gone, as `ties.gone` states it: a broken deliverable has its own error.
+    fn gone(&self) -> Option<&Fallen> {
+        (self.outcome.as_ref().err()).filter(|why| !why.is_broken())
+    }
 }
 
 /// One tie row resolved against a revision, borrowed from its [`TiesAt`].
@@ -107,6 +112,12 @@ impl<'a> ResolvedRow<'a> {
     #[must_use]
     pub fn fallen(&self) -> Option<&'a Fallen> {
         self.entry.outcome.as_ref().err()
+    }
+
+    /// Returns whether the row is one `ties.gone` reports.
+    #[must_use]
+    pub fn is_gone(&self) -> bool {
+        self.entry.gone().is_some()
     }
 
     /// Returns the stamp saved in the table, if the row has one.
@@ -513,7 +524,7 @@ impl TiesAt {
             )
         });
         let fallen = self.entries.iter().filter_map(|entry| {
-            let why = (entry.outcome.as_ref().err()).filter(|why| !why.is_broken())?;
+            let why = entry.gone()?;
             Some(StatedFinding::new(
                 TiesCode::Gone.declared(),
                 StatedAt::At(Located {

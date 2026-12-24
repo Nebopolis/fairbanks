@@ -1044,7 +1044,7 @@ pub(crate) enum ToolOp {
         #[serde(flatten)]
         words: ConfirmArgs,
     },
-    /// Each node with a tied item that changed since its tie was confirmed, with the rules that rest on it, most rested-on first.
+    /// Each node with a tied item that changed since its tie was confirmed or is gone, with the rules that rest on it, most rested-on first.
     Stale,
     /// The nodes tied to a code file, such as jobs:src/lib.rs, or to one item of it.
     CodeTies {

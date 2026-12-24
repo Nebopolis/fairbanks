@@ -142,7 +142,7 @@ fairbanks design tie design jobs.job src/job.rs --role places
 
 `ROWS` holds one row a line: node, file, optional item and optional role, split by tabs. All its rows are written, or none. A `none` row says that a crate holds no code of the node, and a `page` row ties a node to a page heading. `LANGUAGE.md` section 16 states both.
 
-`tie` records each tied item as it stands, in `meta/confirmed.tsv`. When a tied item's code changes, the check notes it as `ties.stale`, a gap that fails nothing, and `design stale` lists the nodes to look at again with the rules that rest on each. Read the node against the code, fix the model where it no longer holds, and then say so with `confirm`. `confirm DIR --all` records every tie of a model you have just built, and fails when every tie is already recorded. It is a reminder to look, not a proof that the design matches the code.
+`tie` records each tied item as it stands, in `meta/confirmed.tsv`. When a tied item's code changes, the check notes it as `ties.stale`, a gap that fails nothing, and `design stale` lists the nodes to look at again with the rules that rest on each, those declared inside it among them. It also lists the nodes with a tie to code that is gone, which the check reports as `ties.gone`. Read the node against the code, fix the model where it no longer holds, and then say so with `confirm`. `confirm DIR --all` records every tie of a model you have just built, and fails when every tie is already recorded. It is a reminder to look, not a proof that the design matches the code.
 
 ```bash
 fairbanks design stale design

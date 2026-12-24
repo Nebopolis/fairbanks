@@ -53,6 +53,16 @@ pub(crate) enum ConfirmScope {
     Both,
 }
 
+/// What the code holds of a tied item.
+pub(crate) enum Tied {
+    /// The item, as it stands.
+    Stands(Standing),
+    /// Gone, as `ties.gone` states.
+    Gone,
+    /// No item to read, and no `ties.gone` of it.
+    LeftOut,
+}
+
 /// A tied item as it stands in the code.
 pub(crate) struct Standing {
     path: RepoPath,
@@ -112,12 +122,29 @@ impl fmt::Display for ChangedItem {
     }
 }
 
-/// A node with a tied item that changed, and the rules that rest on it.
+/// A tied item whose code is gone.
+#[derive(Debug, Serialize)]
+pub(crate) struct GoneItem {
+    file: String,
+    item: Cell,
+}
+
+impl fmt::Display for GoneItem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {}", self.file, self.item)
+    }
+}
+
+/// A node with a tied item that changed or is gone, and the rules that rest on it.
 #[derive(Debug, Serialize)]
 struct StaleNode {
     node: String,
     changed: Vec<ChangedItem>,
+    gone: Vec<GoneItem>,
     rules: Vec<NodeAt>,
+    /// The names of `rules`, which the text lists.
+    #[serde(skip)]
+    rule_names: Vec<String>,
 }
 
 /// What `stale` answers: each node to look at again, most rested-on first.
@@ -128,6 +155,8 @@ pub(crate) struct Stale {
     confirmed: usize,
     /// Tied items nobody confirmed, which nothing is compared for.
     unconfirmed: usize,
+    /// Tied items whose code is gone, confirmed or not.
+    gone: usize,
 }
 
 impl fmt::Display for Stale {
@@ -135,23 +164,29 @@ impl fmt::Display for Stale {
         for StaleNode {
             node,
             changed,
+            gone,
             rules,
+            rule_names,
         } in &self.nodes
         {
             writeln!(f, "{node}: {}", resting(rules.len(), "it"))?;
             for item in changed {
                 writeln!(f, "  changed {item}")?;
             }
-            for rule in rules {
-                writeln!(f, "  {rule}")?;
+            for item in gone {
+                writeln!(f, "  gone {item}")?;
+            }
+            if !rule_names.is_empty() {
+                writeln!(f, "  {}", rule_names.join(", "))?;
             }
         }
         writeln!(
             f,
-            "{} to look at again; {} confirmed, {} never confirmed",
+            "{} to look at again; {} confirmed, {} never confirmed, {} gone",
             counted(self.nodes.len(), "node"),
             counted(self.confirmed, "tie"),
-            self.unconfirmed
+            self.unconfirmed,
+            self.gone
         )
     }
 }
@@ -166,11 +201,19 @@ fn resting(rules: usize, on: &str) -> String {
     format!("{} {rest} on {on}", counted(rules, "rule"))
 }
 
+/// The tied items of one node that say to look at it again.
+#[derive(Default)]
+struct ToLook {
+    changed: Vec<ChangedItem>,
+    gone: Vec<GoneItem>,
+}
+
 /// The tied items of the design, compared with their confirmations.
 struct Looked {
-    changed: BTreeMap<NodeKey, Vec<ChangedItem>>,
+    nodes: BTreeMap<NodeKey, ToLook>,
     confirmed: usize,
     unconfirmed: usize,
+    gone: usize,
 }
 
 impl ProjectAt<'_> {
@@ -210,20 +253,27 @@ impl ProjectAt<'_> {
         Ok(table)
     }
 
-    /// Each item a code row of `ties` ties a node to, as it stands, or none where it is gone.
-    pub(crate) fn tied_items(&self, ties: &TiesAt) -> BTreeMap<TiedItem, Option<Standing>> {
+    /// What the code holds of each item a code row of `ties` ties a node to.
+    pub(crate) fn tied_items(&self, ties: &TiesAt) -> BTreeMap<TiedItem, Tied> {
         (self.code.iter())
             .flat_map(|code| ties.of_deliverable(code.key))
             .filter_map(|row| {
                 let of = TiedItem::of(row.tie())?;
-                let standing = row.item().and_then(|item| {
-                    Some(Standing {
-                        path: row.path()?.clone(),
+                let stands = row.item().zip(row.path()).map(|(item, path)| {
+                    Tied::Stands(Standing {
+                        path: path.clone(),
                         line: item.line(),
                         hash: item.reflow_hash(),
                     })
                 });
-                Some((of, standing))
+                let held = stands.unwrap_or_else(|| {
+                    if row.is_gone() {
+                        Tied::Gone
+                    } else {
+                        Tied::LeftOut
+                    }
+                });
+                Some((of, held))
             })
             .collect()
     }
@@ -245,7 +295,7 @@ impl ProjectAt<'_> {
             let items = self.tied_items(&TiesAt::read(self.tied_over(ties))?);
             for of in written {
                 if after.get(of).is_none()
-                    && let Some(Some(standing)) = items.get(of)
+                    && let Some(Tied::Stands(standing)) = items.get(of)
                 {
                     after.record(of.clone(), standing.hash);
                 }
@@ -293,9 +343,9 @@ impl ProjectAt<'_> {
                 item: of.item.clone(),
             };
             match standing {
-                None => confirmed.gone.push(named),
-                Some(standing) if table.get(&of) == Some(standing.hash) => {}
-                Some(standing) => {
+                Tied::Gone | Tied::LeftOut => confirmed.gone.push(named),
+                Tied::Stands(standing) if table.get(&of) == Some(standing.hash) => {}
+                Tied::Stands(standing) => {
                     table.record(of, standing.hash);
                     confirmed.recorded.push(named);
                 }
@@ -322,27 +372,43 @@ impl ProjectAt<'_> {
     fn looked(&self) -> Result<Looked, ProjectError> {
         let table = self.confirmed()?;
         let mut looked = Looked {
-            changed: BTreeMap::new(),
+            nodes: BTreeMap::new(),
             confirmed: 0,
             unconfirmed: 0,
+            gone: 0,
         };
-        for (of, standing) in self.tied_items(self.ties_at()?) {
-            // A gone item is `ties.gone`, and is not also stale.
-            let Some(standing) = standing else { continue };
-            match table.get(&of) {
-                None => looked.unconfirmed += 1,
-                Some(hash) => {
-                    looked.confirmed += 1;
-                    if hash != standing.hash {
-                        looked
-                            .changed
-                            .entry(of.node)
-                            .or_default()
-                            .push(ChangedItem {
-                                file: standing.path.to_string(),
-                                line: standing.line,
-                                item: of.item,
-                            });
+        for (of, tied) in self.tied_items(self.ties_at()?) {
+            match tied {
+                Tied::LeftOut => {}
+                // A node that is gone too has nothing to look at, and `ties.gone` states it.
+                Tied::Gone if self.design().node(of.node).is_none() => {}
+                Tied::Gone => {
+                    looked.gone += 1;
+                    looked
+                        .nodes
+                        .entry(of.node)
+                        .or_default()
+                        .gone
+                        .push(GoneItem {
+                            file: self.shown_file(&of.file),
+                            item: of.item,
+                        });
+                }
+                Tied::Stands(standing) => {
+                    match table.get(&of) {
+                        None => looked.unconfirmed += 1,
+                        Some(hash) => {
+                            looked.confirmed += 1;
+                            if hash != standing.hash {
+                                looked.nodes.entry(of.node).or_default().changed.push(
+                                    ChangedItem {
+                                        file: standing.path.to_string(),
+                                        line: standing.line,
+                                        item: of.item,
+                                    },
+                                );
+                            }
+                        }
                     }
                 }
             }
@@ -350,7 +416,7 @@ impl ProjectAt<'_> {
         Ok(looked)
     }
 
-    /// The rules that rest on `node`, as `design reach` finds them for a change of it: each rule that is it, reads it or a node it is part of, through any number of steps.
+    /// The rules that rest on `node`: each rule declared inside it, and each that `design reach` finds for a change of it or of one of those, which is each rule that is one of them, reads one or a node it is part of, through any number of steps.
     // The language keeps its walk to itself, so this repeats it over what it gives.
     fn rules_resting_on(&self, node: NodeKey) -> Vec<NodeKey> {
         let design = self.design();
@@ -360,8 +426,11 @@ impl ProjectAt<'_> {
             let parent = design.node(key)?.parent?;
             (design.node(parent)?.kind != PartKind::Section).then_some(parent)
         };
-        let mut reached = BTreeSet::from([node]);
-        let mut todo = vec![node];
+        let inside = (design.parts().iter())
+            .filter_map(|part| Some(part.as_node()?.key))
+            .filter(|key| is_rule(*key) && design.declared_in(*key, node));
+        let mut reached: BTreeSet<NodeKey> = inside.chain([node]).collect();
+        let mut todo: Vec<NodeKey> = reached.iter().copied().collect();
         while let Some(key) = todo.pop() {
             let part_of = whole(key).filter(|_| key == node || !is_rule(key));
             for next in design.readers(key).chain(part_of) {
@@ -373,19 +442,25 @@ impl ProjectAt<'_> {
         reached.into_iter().filter(|key| is_rule(*key)).collect()
     }
 
-    /// Each node with a tied item that changed since its tie was confirmed, most rested-on first.
+    /// Each node with a tied item that changed since its tie was confirmed or is gone, most rested-on first.
     ///
     /// # Errors
     /// The confirmations or a file a row names does not read.
     pub(crate) fn stale(&self) -> Result<Stale, ProjectError> {
         let looked = self.looked()?;
-        let mut nodes: Vec<StaleNode> = (looked.changed.into_iter())
-            .map(|(node, changed)| StaleNode {
-                node: self.design().shown(node).to_string(),
-                changed,
-                rules: (self.rules_resting_on(node).into_iter())
-                    .map(|rule| self.design().node_at(rule))
-                    .collect(),
+        let design = self.design();
+        let mut nodes: Vec<StaleNode> = (looked.nodes.into_iter())
+            .map(|(node, ToLook { changed, gone })| {
+                let rules = self.rules_resting_on(node);
+                StaleNode {
+                    node: design.shown(node).to_string(),
+                    changed,
+                    gone,
+                    rule_names: (rules.iter())
+                        .map(|rule| design.shown(*rule).to_string())
+                        .collect(),
+                    rules: rules.into_iter().map(|rule| design.node_at(rule)).collect(),
+                }
             })
             .collect();
         nodes.sort_by(|a, b| (b.rules.len(), &a.node).cmp(&(a.rules.len(), &b.node)));
@@ -393,6 +468,7 @@ impl ProjectAt<'_> {
             nodes,
             confirmed: looked.confirmed,
             unconfirmed: looked.unconfirmed,
+            gone: looked.gone,
         })
     }
 
@@ -401,8 +477,10 @@ impl ProjectAt<'_> {
         &self,
     ) -> Result<Vec<StatedFinding<FindingCites>>, ProjectError> {
         let looked = self.looked()?;
-        let mut found: Vec<StatedFinding<FindingCites>> = (looked.changed.into_iter())
-            .map(|(node, changed)| {
+        // A gone item is `ties.gone`, and is not also stale.
+        let mut found: Vec<StatedFinding<FindingCites>> = (looked.nodes.into_iter())
+            .filter(|(_, look)| !look.changed.is_empty())
+            .map(|(node, ToLook { changed, gone: _ })| {
                 let items: Vec<String> = changed.iter().map(ToString::to_string).collect();
                 let rules = self.rules_resting_on(node).len();
                 let said = format!(
