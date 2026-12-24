@@ -1,6 +1,21 @@
 ---
 name: model
 description: Think a problem through in a small .fair model that shows how the parts of a system act on each other, and settle the change there before touching the code. Use for a fault, a design question or a change whose effects are not obvious.
+hooks:
+  PreToolUse:
+    - matcher: "Read|Bash|Grep"
+      hooks:
+        - type: command
+          command: '"${CLAUDE_PLUGIN_ROOT}/skills/model/scripts/read-guard"'
+  UserPromptSubmit:
+    - hooks:
+        - type: command
+          command: '"${CLAUDE_PLUGIN_ROOT}/skills/model/scripts/read-guard"'
+  PostToolUse:
+    - matcher: "Read|Bash|Grep"
+      hooks:
+        - type: command
+          command: '"${CLAUDE_PLUGIN_ROOT}/skills/model/scripts/read-guard"'
 ---
 
 # Model
@@ -24,7 +39,11 @@ When you want to explain something in a name, the model does not show it yet. Ch
 
 The model is where the thinking happens, so it comes before the answer. Start it from the question alone, before you read any code: who takes part, what each knows, what passes between them, and what the one who was let down counted on. Guess what you do not know. Then make the trouble happen in the model.
 
-Read code only to settle a guess: name the move or the field you are unsure of, open the few lines that decide it, and put what you find into the model before you open anything else. When you catch yourself working something out in your head, stop, and have the model work it out. A model written after you have understood everything is only a report.
+Leave reading the code to somebody else. The `fairbanks:expert` agent reads it for you, and you keep your mind on the model. Start it as soon as the first version of the model stands, with the problem, the path of `design/` and your guesses. Go on with the model while it reads. Continue the same agent each time, so that it keeps what it knows, and send it all the guesses of the moment in one message. When nothing is left to do until it answers, end your turn: its answer wakes you, and no reminder is needed. Name each as a move or a field: this part, on this event, does this.
+
+It answers with the lines that decide the guess and with every place in the code that changes the same thing. Go through that list each time. Each place is a move of the model. Where the model has none, add it, and ask what breaks. A place you leave out needs a reason you can say.
+
+You can open a few short pieces yourself. Beyond that the code stays closed to you until `model-check` passes, or until the person you work for says something new. Then open the lines you are about to change and the tests beside them, and ask the expert for those too. When you catch yourself working something out in your head, stop, and have the model work it out. A model written after you have understood everything is only a report.
 
 ## Start from what is kept
 
@@ -36,7 +55,7 @@ When the folder already holds a model, someone thought about this system before 
 2. **Put your question to it.** Write what the one who was let down counted on as a rule beside the others, and ask what breaks.
    - It breaks: the model already knew a way to the trouble. Follow it to the code it is tied to.
    - It holds, or you cannot write it, though the trouble happened: the model lacks what matters. A part, a hand-over or a field is missing, or a move no longer does what the code does.
-3. **Look first where the code moved on.** `fairbanks design stale design` lists the nodes whose code has changed since someone last looked, with the rules that rest on each. A tie that the check calls gone is one more. These are your guesses to settle first. Read the few lines each is tied to, make the move do what they do now, and see which rules still hold. A rule that breaks here may be your trouble.
+3. **Look first where the code moved on.** `fairbanks design stale design` lists the nodes whose code has changed since someone last looked, with the rules that rest on each. A tie that the check calls gone is one more. These are your guesses to settle first. Ask the expert what each does now, make the move do that, and see which rules still hold. A rule that breaks here may be your trouble.
 4. **Grow this model.** Add your parts and rules to it, and do not start a second one beside it. Only a question about parts that share nothing with it gets a folder of its own.
 5. **Keep its rules.** An earlier trouble taught each of them. When your change breaks one, your change lets down somebody else: find one that keeps both. Drop a rule only when nobody counts on it any more, and never because it is in the way.
 
@@ -103,7 +122,7 @@ Had the desk's own event set `x1`, the reader would know at the moment of writin
 
 ## When the promise breaks
 
-Once you have read the code, you will know why the code does what it does, and the promise will break. That is the moment the model is for. You will want to add the code's reason to the rule: only while it is still running, only when it was not sent yet. Then the rule holds, and the fault is gone from the model and still in the code. Leave the promise as it was. Change the parts.
+Once you have read the code, you will know why the code does what it does, and the promise will break. That is the moment the model is for. You will want to add the code's reason to the rule: only while it is still running, only when it was not sent yet. Then the rule holds, and the fault is gone from the model and still in the code. Leave the promise as it was. Change the parts. The same goes for a case you would list as one you are unsure of: when somebody is let down in it, it is a promise that breaks, and the change is not settled yet.
 
 "It cannot tell the two apart" is never the end. It says what is missing: something to remember, somebody who has to say so, or an answer that differs the first time and the next time. Put each of these into the model and ask again. Two rules that seem to forbid each other often both hold over two steps, though not over one.
 
@@ -111,13 +130,13 @@ Once you have read the code, you will know why the code does what it does, and t
 
 Change the parts, not the rules: what a part remembers, what it is told, or what it does on an event. Run the check until no rule breaks. When two rules pull against each other, look for the change that keeps both, such as one more thing to remember, or a different answer the second time.
 
-Then write the code to match. Each way to the trouble that the model found becomes a test. When the code turns out to work differently, the model was wrong there: change it, look at what else that changes, and go on from its answer.
+Then write the code to match. Ask the expert for the lines the change needs, and show it the change once it is written: it names the places on its lists that the change leaves as they were. Each way to the trouble that the model found becomes a test. When the code turns out to work differently, the model was wrong there: change it, look at what else that changes, and go on from its answer.
 
 ## Check the model before you trust it
 
 A passing check says that the model does not contradict itself. It does not say that the model is any good. Do these three before you settle a change with it, and again after you change it:
 
-1. `scripts/model-check DIR`, in this skill's folder, where `DIR/design` holds the model: names that explain, tables that only give back an answer, rules that keep quiet when they break, parts that learn a thing at the moment someone else sends it, moves that decide on what only another part knows, promises with the code's own exceptions in them, and whatever the prover still finds. When it fails, neither the model nor the change is settled, and the code waits.
+1. `scripts/model-check DIR`, in this skill's folder, where `DIR/design` holds the model: names that explain, tables that only give back an answer, rules that keep quiet when they break, parts that learn a thing at the moment someone else sends it, moves that decide on what only another part knows, parts that take one thing in, or stop waiting for it, on two events, promises that read what a part knows after the step, promises with the code's own exceptions in them, and whatever the prover still finds. When it fails, neither the model nor the change is settled, and the code waits.
 2. `scripts/model-poke DIR` changes each line in turn and lists those whose change no rule notices. Each is one of two things. Either somebody counts on that move and the model does not say so, and you add the rule. Or nobody does, and the line goes. Very often the missing rule is the other side of the one you have: you said who must be left alone, and not who must be caught.
 3. **Have it questioned.** Give the `fairbanks:questioner` agent the question you started from and the path of `design/`, and nothing else. It asks what the model cannot answer. Put each of its questions to the model. Where the model has no answer, it is missing a part, a hand-over or a field: add it.
 

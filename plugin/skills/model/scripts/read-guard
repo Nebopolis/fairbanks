@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Keeps the one who owns the model from reading the code in place of the expert: read-guard, as a hook of the model skill.
+
+Each tool call that shows source code counts by what it showed. Past ALLOWED, the next one is refused until `model-check` passes, or until a person says something new, which may be about other work. The expert and every other subagent read freely.
+"""
+import json, os, re, sys, tempfile
+from pathlib import Path
+
+ALLOWED = 24 * 1024
+SOURCE = re.compile(r"\.(rs|tsx?|jsx?|mjs|go|java|kt|swift|cc?|h|cpp|hpp|cs|scala|php|py|rb|sh|exs?|tf|nix)\b|\bcrates/|\bsrc/")
+READS = re.compile(r"(^|[|;&(]\s*|\s)(cat|sed -n|head|tail|less|awk|e?grep|rg|nl|bat|git (show|diff|grep|log))\b")
+RUNS = re.compile(r"\b(cargo|npm|pnpm|yarn|pytest|go (build|test)|make|fairbanks|model-check|model-poke)\b")
+
+def shows_code(tool, given):
+    if tool == "Read": return bool(SOURCE.search(given.get("file_path", ""))) and "/design/" not in given.get("file_path", "")
+    if tool == "Grep": return given.get("output_mode") == "content"
+    command = given.get("command", "")
+    return bool(SOURCE.search(command) and READS.search(command) and not RUNS.search(command))
+
+def main():
+    call = json.load(sys.stdin)
+    if call.get("agent_id"): return
+    kept = Path(tempfile.gettempdir()) / f"fairbanks-model-{call.get('session_id', 'none')}.json"
+    seen = json.loads(kept.read_text()) if kept.exists() else {"read": 0, "settled": False}
+    tool, given = call.get("tool_name", ""), call.get("tool_input") or {}
+    if call.get("hook_event_name") == "UserPromptSubmit":
+        said = (call.get("prompt") or "").lstrip()
+        # A message that starts the skill, or that the machine sent, is no new word from a person.
+        if kept.exists() and not said.startswith(("<", "/fairbanks:model", "[SYSTEM")):
+            kept.write_text(json.dumps({"read": 0, "settled": True}))
+    elif call.get("hook_event_name") == "PostToolUse":
+        shown = call.get("tool_response")
+        shown = shown if isinstance(shown, str) else json.dumps(shown or "", ensure_ascii=False)
+        if "model-check" in given.get("command", ""):
+            told = shown.replace("\\n", "\n")
+            if re.search(r"(?m)^\W*(\"stdout\": \")?passed\b", told): seen["settled"] = True
+            elif "not a model yet" in told: seen["settled"] = False
+        elif shows_code(tool, given): seen["read"] += len(shown)
+        else: return
+        kept.write_text(json.dumps(seen))
+    elif not seen["settled"] and seen["read"] >= ALLOWED and shows_code(tool, given):
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason":
+            f"You have read {seen['read'] // 1024} KB of code yourself, and the model does not pass `model-check` yet. Ask the fairbanks:expert agent in place of reading: name the move or the field, and continue the same agent with SendMessage. While it reads, work on the model with what you know, or end your turn, and its answer wakes you. The code opens to you once `model-check` passes."}}))
+
+main()

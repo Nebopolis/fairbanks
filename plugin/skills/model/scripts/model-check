@@ -135,7 +135,107 @@ def parts(root):
                 if not re.search(rf"\.{field}\b", writes.get(effect, "")): continue
                 for e in event:
                     if who not in sends.get(e, set()): bad.append(f"event `{e}` comes from {', '.join(sorted(sends.get(e, {'nobody'})))} and changes what `{who}` knows, by effect `{effect}`: `{who}` learns of it at the same moment. What reaches `{who}` is an event of its own that `{who}` sends, and anything can come before it")
+    return sorted(set(bad)) + taken_twice(text, owner)
+
+def taken_twice(text, owner):
+    """A part takes a thing in on one event of its own. A second event that hands it over as well hides the time in which it was still on its way."""
+    says, effect, lines, i = {}, None, text.split("\n"), 0
+    while i < len(lines):
+        m = re.match(r"\s*(?:pub )?effect (\w+)", lines[i])
+        if m: effect = m[1]
+        r = re.match(r"(\s*)(?:pub )?rule \w+ must then (.*)", lines[i]); i += 1
+        if not (r and effect): continue
+        body = r[2]
+        while i < len(lines) and lines[i].strip() and (len(lines[i]) - len(lines[i].lstrip()) > len(r[1]) or lines[i].strip().startswith(")")):
+            body += " " + lines[i].strip(); i += 1
+        says.setdefault(effect, []).extend(re.sub(r"[()\s]+", " ", part).strip() for part in body.split("∧"))
+    events, event = {}, None
+    for line in text.split("\n"):
+        m = re.match(r"\s+[\w, ]+ on ([\w., ]+?)(?: \{[^{}]*\})?(?: when | → |$)", line)
+        if m: event = [e.strip().split(".")[-1] for e in m[1].split(",")]
+        do = re.search(r"→ .*? do (.*)$", line)
+        if do and event:
+            for name in re.findall(r"\w+", do[1]): events.setdefault(name, set()).update(event)
+    bad = []
+    for field, who in owner.items():
+        hands = {}
+        for name, parts_ in says.items():
+            for part in parts_:
+                m = re.match(rf"((?:\w+\.)*{field}\.\w+)' (?:=|⇔) (.+)$", part)
+                # What is taken in comes from outside the part's own record. A plain value or a count of its own does not.
+                if m and re.search(rf"(?:\w+\.)+\w+", re.sub(rf"(?:\w+\.)*{field}\.\w+", "", m[2])): hands.setdefault(part, set()).update(events.get(name, set()))
+        for part, on in hands.items():
+            if len(on) > 1: bad.append(f"`{who}` takes the same thing in on {' and on '.join(f'`{e}`' for e in sorted(on))} (`{part}`). It takes a thing in on one event. On the others, such as when it ends, leaves or answers, the thing may still be on its way: leave its knowledge as it was there, and ask what breaks")
+    bad += let_go_twice(text, owner, says, events)
     return sorted(set(bad))
+
+def machine_rules(text):
+    """(name, body) of each `must` rule that stands outside an effect."""
+    out, lines, i, effect = [], text.split("\n"), 0, None
+    while i < len(lines):
+        e = re.match(r"(\s*)(?:pub )?(\w+) ", lines[i])
+        if e and effect is not None and len(e[1]) <= effect: effect = None
+        if e and e[2] == "effect": effect = len(e[1])
+        m = re.match(r"(\s*)(?:pub )?rule (\w+) must(.*)", lines[i]); i += 1
+        if not m: continue
+        body = m[3]
+        while i < len(lines) and lines[i].strip() and (len(lines[i]) - len(lines[i].lstrip()) > len(m[1]) or lines[i].strip().startswith(")")):
+            body += " " + lines[i].strip(); i += 1
+        if effect is None: out.append((m[2], body))
+    return out
+
+def let_go_twice(text, owner, says, events):
+    """What a part still waits for is over when it takes it in, and at no other time. A promise reads what the part knew before the step."""
+    over = {m[1] for m in re.finditer(r"(?m)^\s+(?:pub )?machine \w+ over (?:\w+\.)*(\w+) on", text)}
+    bad = []
+    for field, who in owner.items():
+        rests = set()
+        for name, body in machine_rules(text):
+            if not any(re.search(rf"\b{s}'", body) for s in over): continue
+            before = {f for f in re.findall(rf"\.{field}\.(\w+)(?!['\w])", body)}
+            after = set(re.findall(rf"\.{field}\.(\w+)'(?! (?:=|⇔) )", body))  # `x' = x - 1` says how a count changes
+            premise = body.split("⇒")[0] if "⇒" in body else ""
+            rests |= before
+            if before & after or re.search(rf"\.{field}\.\w+'", premise):
+                bad.append(f"rule `{name}` reads what `{who}` knows after the step, so a step that harms `{who}` and tells it at once goes free. Read what it knew before the step, without the `'`")
+        for known in sorted(rests):
+            on = set()
+            for name, parts_ in says.items():
+                if any(re.fullmatch(rf"¬ (?:\w+\.)*{field}\.{known}'", part) for part in parts_): on |= events.get(name, set())
+            if len(on) > 1: bad.append(f"`{who}` stops waiting (`¬ {field}.{known}'`) on {' and on '.join(f'`{e}`' for e in sorted(on))}. It stops when it takes the thing in, which is one event. On the others the thing may still be on its way: leave `{known}` as it was there, and ask what breaks")
+    return bad
+
+def harms(root):
+    """Each harm a promise speaks of needs one promise that keeps it with no exception the harmed part cannot see."""
+    text = "\n".join(f.read_text() for f in sorted((root / "design").rglob("*.fair")))
+    joined = re.sub(r"\{[^{}]*\}", lambda m: re.sub(r"\s+", " ", m[0]), text)
+    comps = {c.lower() for c in re.findall(r"(?m)^(?:pub )?component (\w+)", text)}
+    records = {m[1]: dict(re.findall(r"(\w+): (\w+)", m[2])) for m in re.finditer(r"(?m)^(?:pub )?record (\w+) \{([^{}]*)\}", joined)}
+    over = {m[2]: m[1] for m in re.finditer(r"(?m)^\s+(?:pub )?machine (\w+) over (?:\w+\.)*(\w+) on", text)}
+    rules, bad = machine_rules(text), []
+    for holder, fields in records.items():
+        for field, kind in fields.items():
+            if kind not in records or kind.lower() not in comps: continue
+            own = set(fields) - {field} - set(over)
+            flags = {f for f in own if fields[f] == "bool"}
+            kept, cut = set(), []
+            for name, body in rules:
+                m = re.match(r"(.*?)(?:\bthen\b|⇒)(.*)", body)
+                if not m: continue
+                premise, ends = m[1], m[2]
+                if " then " in body: premise, ends = body.split(" then ", 1)
+                if "⇒" in ends and re.search(rf"\.{field}\.\w+", ends.split("⇒")[0]): premise, ends = premise + " " + ends.split("⇒", 1)[0], ends.split("⇒", 1)[1]
+                # It waits: a field of its own that holds, or a count above none.
+                waits = [w for w in re.finditer(rf"(¬ )?(?:\w+\.)*{field}\.(\w+)(?!['\w])( > 0| = 0)?", premise) if not w[1] and w[3] != " = 0"]
+                done = {f"{s}={v}" for s in over for v in re.findall(rf"\b{s}' ≠ (\w+)", ends)} | {f for f in flags if re.search(rf"\b{f}' ⇒|¬ (?:\w+\.)*{f}'", ends)}
+                if not waits or not done: continue
+                others = re.sub(rf"(?:\w+\.)*{field}\.\w+'?", " ", premise)
+                seen = {f for f in own if re.search(rf"(?<![\w'])(?:\w+\.)+{f}(?!['\w])", others)}
+                if seen: cut.append((name, done, seen, kind))
+                else: kept |= done
+            for name, done, seen, kind in cut:
+                if done - kept: bad.append(f"rule `{name}` spares `{kind}` only while {' and '.join(f'`{f}`' for f in sorted(seen))} says so, which `{kind}` cannot see, and no rule spares it without that. The case you left out is one where it is let down. State the promise with only what `{kind}` knows, and find the change that keeps it")
+    return bad
 
 def promises(root):
     """What a part counts on speaks of what it knows and what is done to it, and of nothing it cannot see."""
@@ -183,7 +283,7 @@ if __name__ == "__main__":
     if len(sys.argv) < 2: sys.exit("usage: model-check DIR [CODE], where DIR/design holds the model")
     root = Path(sys.argv[1]).resolve()
     if not any((root / "design").rglob("*.fair")): sys.exit(f"model-check checked nothing: no .fair file under {root / 'design'}")
-    bad = names(root, Path(sys.argv[2] if len(sys.argv) > 2 else root).resolve()) + parts(root) + promises(root)
+    bad = names(root, Path(sys.argv[2] if len(sys.argv) > 2 else root).resolve()) + parts(root) + promises(root) + harms(root)
     env = {k: v for k, v in os.environ.items() if not k.startswith("FAIRBANKS_PLUGIN")}
     told = subprocess.run(["fairbanks", "check", "-C", root, "design"], capture_output=True, text=True, env=env)
     bad += [line[:400] for line in (told.stdout + told.stderr).split("\n") if line.startswith(("error", "warning"))]

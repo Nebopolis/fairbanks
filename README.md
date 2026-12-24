@@ -117,7 +117,7 @@ See [examples/todo/README.md](examples/todo/README.md) for the complete walkthro
 - `crates/host/`: host state machine (`fair-host`) and `fairbanks` CLI binary (`crates/host/fairbanks`)
 - `design/`: adopted `fair-ties` design (`design/language/ties/`) and `design/meta/` tables
 - `examples/todo/`: runnable todo example with `.fair` design, JSONL trace, and TOML probe
-- `plugin/`: Claude Code plugin (`work-subagents`, `fair-compact`, `model`, `reason`, `fair-driver`, `questioner`, `.mcp.json`)
+- `plugin/`: Claude Code plugin (`work-subagents`, `fair-compact`, `model`, `reason`, `fair-driver`, `expert`, `questioner`, `.mcp.json`)
 
 ## License
 

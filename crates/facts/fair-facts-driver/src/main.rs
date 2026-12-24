@@ -142,5 +142,5 @@ fn main() -> ExitCode {
         args.remove(1);
     }
     let mut driver = Driver { own, root: None };
-    rustc_driver::catch_with_exit_code(|| rustc_driver::run_compiler(&args, &mut driver))
+    rustc_driver::catch_with_exit_code(|| rustc_driver::compiler_entrypoint(&args, &mut driver))
 }
