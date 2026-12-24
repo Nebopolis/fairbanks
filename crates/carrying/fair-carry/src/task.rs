@@ -6924,6 +6924,68 @@ impl TaskRun {
     }
 }
 
+/// Saved work a person would lose by starting a stuck task over.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Recovery {
+    /// The affected task.
+    pub task: TaskId,
+    /// Files written or removed since the task's own steps.
+    pub changed_files: usize,
+    /// Links staged for addition.
+    pub pending_additions: usize,
+    /// Links staged for removal.
+    pub pending_removals: usize,
+    /// Confirmation for this exact saved work. Retry requires no confirmation.
+    pub discard: String,
+}
+
+impl Carrying {
+    /// Confirmation for discarding the task's saved work. It changes when the input,
+    /// saved edits or draft changes and is never issued for an active task.
+    #[must_use]
+    pub fn discard_token(&self, task: TaskId) -> Option<String> {
+        let run = self.state.tasks.get(task)?;
+        if !matches!(run.state(), TaskState::Stuck(_)) {
+            return None;
+        }
+        let input = run.base.as_ref().map(|b| b.steps.id());
+        let saved = run.kept.as_ref().map(ReadCommit::id);
+        let snapshot = format!("{task:?} {input:?} {saved:?} {:?}", run.draft);
+        Some(fair_base::Digest::of(snapshot.as_bytes()).to_string())
+    }
+
+    /// Show precisely what a destructive restart of this stuck task would discard.
+    ///
+    /// # Errors
+    /// The saved trees or their difference could not be read.
+    pub fn recovery(
+        &self,
+        repository: &Repository,
+        task: TaskId,
+    ) -> Result<Option<Recovery>, ProjectError> {
+        let Some(discard) = self.discard_token(task) else {
+            return Ok(None);
+        };
+        let Some(run) = self.state.tasks.get(task) else {
+            return Ok(None);
+        };
+        let changed_files = if let Some((base, saved)) = run.base.as_ref().zip(run.kept.as_ref()) {
+            let from = repository.at(&base.steps)?;
+            let to = repository.at(saved)?;
+            repository.checkout().changed(from.tree(), to.tree())?.len()
+        } else {
+            0
+        };
+        Ok(Some(Recovery {
+            task,
+            changed_files,
+            pending_additions: run.draft.add.len(),
+            pending_removals: run.draft.remove.len(),
+            discard,
+        }))
+    }
+}
+
 #[cfg(test)]
 mod brief_budget_tests {
     use super::{
@@ -7199,67 +7261,5 @@ mod brief_budget_tests {
         assert!(handed.keeps(&doc_res));
         assert!(handed.keeps(&deferred_clippy_res));
         assert!(!handed.keeps(&targeted_clippy_res));
-    }
-}
-
-/// Saved work a person would lose by starting a stuck task over.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Recovery {
-    /// The affected task.
-    pub task: TaskId,
-    /// Files written or removed since the task's own steps.
-    pub changed_files: usize,
-    /// Links staged for addition.
-    pub pending_additions: usize,
-    /// Links staged for removal.
-    pub pending_removals: usize,
-    /// Confirmation for this exact saved work. Retry requires no confirmation.
-    pub discard: String,
-}
-
-impl Carrying {
-    /// Confirmation for discarding the task's saved work. It changes when the input,
-    /// saved edits or draft changes and is never issued for an active task.
-    #[must_use]
-    pub fn discard_token(&self, task: TaskId) -> Option<String> {
-        let run = self.state.tasks.get(task)?;
-        if !matches!(run.state(), TaskState::Stuck(_)) {
-            return None;
-        }
-        let input = run.base.as_ref().map(|b| b.steps.id());
-        let saved = run.kept.as_ref().map(ReadCommit::id);
-        let snapshot = format!("{task:?} {input:?} {saved:?} {:?}", run.draft);
-        Some(fair_base::Digest::of(snapshot.as_bytes()).to_string())
-    }
-
-    /// Show precisely what a destructive restart of this stuck task would discard.
-    ///
-    /// # Errors
-    /// The saved trees or their difference could not be read.
-    pub fn recovery(
-        &self,
-        repository: &Repository,
-        task: TaskId,
-    ) -> Result<Option<Recovery>, ProjectError> {
-        let Some(discard) = self.discard_token(task) else {
-            return Ok(None);
-        };
-        let Some(run) = self.state.tasks.get(task) else {
-            return Ok(None);
-        };
-        let changed_files = if let Some((base, saved)) = run.base.as_ref().zip(run.kept.as_ref()) {
-            let from = repository.at(&base.steps)?;
-            let to = repository.at(saved)?;
-            repository.checkout().changed(from.tree(), to.tree())?.len()
-        } else {
-            0
-        };
-        Ok(Some(Recovery {
-            task,
-            changed_files,
-            pending_additions: run.draft.add.len(),
-            pending_removals: run.draft.remove.len(),
-            discard,
-        }))
     }
 }

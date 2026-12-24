@@ -10,7 +10,7 @@ use rustc_middle::mir::{
     AggregateKind, BasicBlock, BasicBlockData, Body, Local, Location, Operand, Place, PlaceTy,
     ProjectionElem, RETURN_PLACE, Rvalue, START_BLOCK, StatementKind, Terminator, TerminatorKind,
 };
-use rustc_middle::ty::{self, GenericArgsRef, Instance, InstanceKind, Ty, TyCtxt};
+use rustc_middle::ty::{self, GenericArgs, Instance, InstanceKind, Ty, TyCtxt};
 use rustc_span::Spanned;
 
 use crate::facts::Builder;
@@ -521,7 +521,7 @@ impl<'a, 'tcx> Read<'a, 'tcx> {
     fn call(
         &self,
         facts: &mut Builder<'tcx>,
-        (callee, generics): (DefId, GenericArgsRef<'tcx>),
+        (callee, generics): (DefId, GenericArgs<'tcx>),
         args: &[Spanned<Operand<'tcx>>],
     ) -> Option<(DefId, CallFact)> {
         let tcx = self.tcx;
@@ -600,7 +600,7 @@ fn source<'v, 'tcx>(value: &'v Rvalue<'tcx>) -> Option<&'v Place<'tcx>> {
 
 /// The function items a block uses as values, not as the callee of a call.
 struct Passed<'tcx> {
-    found: Vec<(DefId, GenericArgsRef<'tcx>)>,
+    found: Vec<(DefId, GenericArgs<'tcx>)>,
 }
 
 impl<'tcx> Visitor<'tcx> for Passed<'tcx> {

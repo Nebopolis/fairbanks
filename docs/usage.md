@@ -105,7 +105,7 @@ Code deliverables (`deliver.code`) also run `cli_docs` automatically before `com
 
 ## Optional `fair-facts-driver`
 
-`crates/facts/fair-facts-driver` is an optional standalone crate excluded from the root workspace because it links against `rustc-dev`. To build it for rustc-backed `fairbanks lift --rustc` indices:
+`crates/facts/fair-facts-driver` is an optional standalone crate excluded from the root workspace because it links against `rustc-dev`. It builds with the current stable Rust. To build it for rustc-backed `fairbanks lift --rustc` indices:
 
 ```sh
 rustup component add rustc-dev
