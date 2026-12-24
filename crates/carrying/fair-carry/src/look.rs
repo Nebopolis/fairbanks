@@ -570,7 +570,7 @@ impl StateRead<'_> {
 
     /// The reader's read: the host's own readings of a span no reader needs to read, else the start of the reader that reads it.
     fn reader(&self, repository: &Repository) -> Result<Out, CarryError> {
-        Ok(match self.settings_readings(repository)? {
+        Ok(match self.host_readings(repository)? {
             Some(readings) => Out::HostRead(readings),
             None => Out::Reader(Box::new(self.reader_start(repository)?)),
         })

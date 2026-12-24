@@ -2,7 +2,7 @@
 //! its row keeps its stamp current, no worker is asked, and the tip settles;
 //! while one that says something else is asked as any edit is.
 
-use super::{DesignFile, Host, JobCommit, RepoPath, SHADE, Story, ViewCommit};
+use super::{DesignFile, Host, JobCommit, RepoPath, SHADE, Story, note};
 
 const DARK: &str = "\
 # fair
@@ -29,11 +29,30 @@ fn carried(story: &Story) -> Host<'_> {
     host
 }
 
-fn story() -> Story {
+fn files() -> Vec<(String, String)> {
     let mut files = super::sourced();
     files.retain(|(path, _)| path != "design/code/source.fair");
     files.push(("design/code/source.fair".to_owned(), DARK.to_owned()));
-    Story::new(&files, Vec::new())
+    files
+}
+
+fn story() -> Story {
+    Story::new(&files(), Vec::new())
+}
+
+/// A story one layer of which derives from the name of each node, which no digest of a node shows it.
+fn naming() -> Story {
+    let notes = note::StoryNotes {
+        asks: None,
+        sheet_room: None,
+        back: true,
+        tied: true,
+        shapes: note::ShapeReads::default(),
+        heard: note::Heard::default(),
+        refusals: note::Refusals::default(),
+        findings: note::Findings::Left,
+    };
+    Story::with(&files(), Vec::new(), notes)
 }
 
 /// The nodes a row of which lags at the head.
@@ -47,28 +66,30 @@ fn lagging(story: &Story) -> Vec<fair_base::NodeKey> {
         .collect()
 }
 
-/// `DARK` with each of `changes` made, followed as a person's edit.
-fn follow(host: &mut Host<'_>, changes: &[(&str, &str)]) -> ViewCommit {
+/// `DARK` with each of `changes` made.
+fn rewritten(changes: &[(&str, &str)]) -> String {
     let mut text = DARK.to_owned();
     for (from, to) in changes {
         assert!(text.contains(from), "{from}");
         text = text.replace(from, to);
     }
-    host.follow(
-        &[("design/code/source.fair", Some(&text))],
-        "Rework the design",
-    )
+    text
 }
 
 #[test]
-fn a_rewrite_that_says_the_same_asks_no_worker_and_keeps_its_ties() {
-    let rewrites: [&[(&str, &str)]; 4] = [
+fn a_rewrite_that_says_the_same_asks_no_reader_and_no_worker_and_keeps_its_ties() {
+    let rewrites: [&[(&str, &str)]; 5] = [
         // A new name of its own, and of the node that reads it.
         &[("is_dark", "x_1")],
         // Another form of the same table.
         &[(
             "match of_shade | shade.dark → true | shade.light → false",
             "of_shade = shade.dark",
+        )],
+        // The same table with other lines.
+        &[(
+            "shade.dark → true | shade.light → false",
+            "shade.light → false | _ → true",
         )],
         // Both at once, and both nodes renamed.
         &[
@@ -86,7 +107,12 @@ fn a_rewrite_that_says_the_same_asks_no_worker_and_keeps_its_ties() {
         let story = story();
         let mut host = carried(&story);
         let node = story.node("is_dark");
-        follow(&mut host, changes);
+        let text = rewritten(changes);
+        host.edit(
+            &[("design/code/source.fair", Some(&text))],
+            "Rework the design",
+        );
+        assert!(host.reader.is_none(), "{changes:?}: {:?}", host.said);
         assert!(host.working.is_empty(), "{changes:?}: {:?}", host.said);
         assert!(lagging(&story).is_empty(), "{changes:?}: {:?}", host.said);
         assert_eq!(story.rows_of(node).len(), 1, "{changes:?}");
@@ -104,7 +130,11 @@ fn a_rewrite_that_says_the_same_asks_no_worker_and_keeps_its_ties() {
 fn a_rewrite_that_says_something_else_is_asked_of_a_worker() {
     let story = story();
     let mut host = carried(&story);
-    follow(&mut host, &[("shade.dark → true", "shade.dark → false")]);
+    let text = rewritten(&[("shade.dark → true", "shade.dark → false")]);
+    host.follow(
+        &[("design/code/source.fair", Some(&text))],
+        "Rework the design",
+    );
     assert!(!host.working.is_empty(), "{:?}", host.said);
     assert_eq!(lagging(&story).len(), 1);
 }
@@ -128,4 +158,30 @@ fn code_changed_beside_a_rewrite_that_says_the_same_still_shows() {
         story.text(&story.head(), &"src/lib.rs".parse().unwrap()),
         Some(code)
     );
+}
+
+#[test]
+fn a_rename_that_says_the_same_leaves_a_layer_that_derives_from_the_names_current() {
+    let story = naming();
+    let mut host = carried(&story);
+    let text = rewritten(&[("is_dark", "x_1"), ("is_light", "x_2")]);
+    host.edit(
+        &[("design/code/source.fair", Some(&text))],
+        "Rename both functions",
+    );
+    let landed = host.landed_kinds();
+    assert!(!landed.contains(&JobCommit::Change), "{landed:?}");
+    assert_eq!(host.carrying.slot().settled(), Some(&story.head()));
+
+    // A name that says something else beside a rename has that layer read them all again.
+    let text = text.replace("shade.dark → true", "shade.dark → false");
+    let text = text.replace("x_1", "x_3");
+    host.follow(
+        &[("design/code/source.fair", Some(&text))],
+        "Rename one and change it",
+    );
+    let stages: Vec<String> = (host.tasks().into_iter())
+        .map(|(_, stage)| stage.layer.name().to_string())
+        .collect();
+    assert!(stages.contains(&"list".to_owned()), "{stages:?}");
 }

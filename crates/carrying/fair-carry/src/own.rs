@@ -154,8 +154,12 @@ impl StateRead<'_> {
             } else {
                 was = waiting.same().fingerprints(at.design());
                 let revision = engine.read(tree.at()?, self.found());
-                let was = waiting.same().digests(at.design());
-                Engine::works(&revision)?.moved_by(&record, &at, &was)
+                let works = Engine::works(&revision)?;
+                let (was, derived) = (
+                    waiting.same().digests(at.design()),
+                    waiting.same().derived(&works),
+                );
+                works.moved_by(&record, &at, &was, &derived)
             };
             if agreed || !waiting.kept().is_empty() || !moved.is_empty() {
                 let by = (record.outputs().iter())

@@ -11,7 +11,7 @@ use fair_base::{BlobId, NodeKey, RepoPath, ShortHash};
 use serde::{Deserialize, Serialize};
 
 use crate::job::RowsCarried;
-use crate::same::SameNodes;
+use crate::same::SaysSame;
 use crate::{Row, RowId, RowKinds, Rows};
 
 /// A row the job owes the open rows, which only the engine makes: from a kind the host declared, or from a reviewer's report.
@@ -29,7 +29,7 @@ pub(crate) struct Waiting {
     agreed: BTreeMap<NodeKey, ShortHash>,
     /// The nodes a person's edits changed that say what they said.
     #[serde(default)]
-    same: SameNodes,
+    same: SaysSame,
     /// A settle found rows to stamp.
     #[serde(default)]
     stamps: bool,
@@ -57,12 +57,12 @@ impl Waiting {
     }
 
     /// The nodes a person's edits changed that say what they said.
-    pub(crate) fn same(&self) -> &SameNodes {
+    pub(crate) fn same(&self) -> &SaysSame {
         &self.same
     }
 
     /// A person's edit left the nodes of `same` saying what they said.
-    pub(crate) fn says_same(&mut self, same: SameNodes) {
+    pub(crate) fn says_same(&mut self, same: SaysSame) {
         self.same.then(same);
     }
 
