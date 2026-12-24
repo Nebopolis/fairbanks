@@ -3,7 +3,8 @@
 //! A review runs only when a caller asks for a range through `review`, and
 //! the engine schedules it inside its room; one runs at a time. A review of the running change reads its accepted
 //! results on its parent and closes nothing. A reviewer's end, or its loss,
-//! a hung one's included, retires it with its checkout.
+//! retires it with its checkout. So does its stall with the review unfinished,
+//! hung, idle, blocked or stopped twice, which an event says.
 
 use std::sync::Arc;
 

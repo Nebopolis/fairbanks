@@ -3,14 +3,14 @@
 //! stall event each raises, which a person decides by waking the worker,
 //! relaunching its task on a new seat, or retiring a worker with no task. A
 //! session holds one stall event at a time, which closes once it no longer
-//! applies.
+//! applies. A reviewer's stall offers nothing: it ends the review.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use fair_agent::{Observed, SessionId, SessionState, Usage};
-use fair_carry::{Relaunch, SeatId, SessionEnd, TaskHolder};
+use fair_carry::{Relaunch, ReviewerId, SeatId, SessionEnd, TaskHolder};
 use fair_project::ReadCommit;
 use fair_protocol::EventId;
 use fair_protocol::events::{EventChoice, Fact, HostOp, Ruled, Stall, Told};
@@ -125,7 +125,7 @@ struct Quiet {
 }
 
 impl Owner {
-    /// The answer to the end of the turn of the session the host holds in a seat, `seated`, which hands its task back as it says: sent back once when it holds a task it did not hand back, waits on neither its login's usage limit, a question of its own nor a queued check, and was told no line that wakes it during the turn, with the verdict that sent its last result back or how to hand it back, or let go; a worker sent back that stops again raises a stall. A session whose server has not listed its tools hears nothing yet.
+    /// The answer to the end of the turn of the session `seated`, which hands its task, reading or review back as it says: sent back once when it did not hand it back, waits on neither its login's usage limit, a question of its own nor a queued check, and was told no line that wakes it during the turn, with the verdict that sent its last result back or how to hand it back, or let go; a session sent back that stops again raises a stall. A session whose server has not listed its tools hears nothing yet.
     pub(super) fn turn_ended(&mut self, seated: &Seated) -> Option<Told> {
         let (id, returns) = (seated.id(), seated.returns());
         let (who, seated, turn, limited) = {
@@ -141,7 +141,8 @@ impl Owner {
                     .map_or(Told::Unreturned(returns), Told::Engine),
             ),
             Turn::SentBack => {
-                let briefed = self.briefed(id, who);
+                // Only a seat keeps whether its session read its task.
+                let briefed = matches!(who, Who::Reviewer(_)) || self.briefed(id, who);
                 let stall = if briefed {
                     Stall::Undone
                 } else {
@@ -232,8 +233,11 @@ impl Owner {
                 Some(TaskHolder::Seat(seat)) => {
                     self.seat_observed(&id, seat, state, quiet, is_hung);
                 }
-                Some(holder @ TaskHolder::Reader) => {
-                    self.reader_observed(&id, who, holder, state, quiet, is_hung);
+                Some(TaskHolder::Reader) => {
+                    self.unseated_observed(&id, who, state, quiet, is_hung);
+                }
+                None if matches!(who, Who::Reviewer(_)) => {
+                    self.unseated_observed(&id, who, state, quiet, is_hung);
                 }
                 None => {}
             }
@@ -291,11 +295,18 @@ impl Owner {
         self.state.carrying.relaunch(holder)
     }
 
-    /// Handles a silent, blocked, idle, undone, unbriefed, unwoken, or unlisted session `id` of `who`: raises the stall for a person when it holds no unreturned work (such as a `Handed` task), leaves it alone while it waits on a person, relaunches it through the shared relaunch path while under the host relaunch bound, or ends it for a person with `stall` as the reason.
+    /// Handles a silent, blocked, idle, undone, unbriefed, unwoken, or unlisted session `id` of `who`: a reviewer's goes to `stalled_reviewer`; any other raises the stall for a person when it holds no unreturned work (such as a `Handed` task), leaves it alone while it waits on a person, relaunches it through the shared relaunch path while under the host relaunch bound, or ends it for a person with `stall` as the reason.
     fn stalled_holder(&mut self, id: &SessionId, who: Who, stall: Stall) {
-        let Some(holder) = who.holder() else {
-            self.stall(id, stall, false);
-            return;
+        let holder = match (who, who.holder()) {
+            (_, Some(holder)) => holder,
+            (Who::Reviewer(review), None) => {
+                self.stalled_reviewer(id, review, stall);
+                return;
+            }
+            (_, None) => {
+                self.stall(id, stall, false);
+                return;
+            }
         };
         if !self.holds_unreturned(who) {
             self.stall(id, stall, self.on_task(who));
@@ -309,18 +320,38 @@ impl Owner {
         }
     }
 
-    /// One pass over the reader session `id` of `who`: a gone reader relaunches or drops the reading; a working, blocked, or idle reader goes through the shared stall decision.
-    fn reader_observed(
+    /// The session `id` stalled with `review` unfinished: one let go between turns with nothing said, as a pause leaves it, is first told what it owes; any other ends its review, so the next one reads the range again, and an event says why.
+    fn stalled_reviewer(&mut self, id: &SessionId, review: ReviewerId, stall: Stall) {
+        let let_go = (self.state.host.crew.get(id)).is_some_and(|member| member.turn == Turn::Idle);
+        if let_go
+            && stall == Stall::Idle
+            && let Some(returns) = Who::Reviewer(review).returns()
+        {
+            self.wake_to(id, Told::Unreturned(returns));
+            if let Some(member) = self.state.host.crew.get_mut(id) {
+                member.turn = Turn::SentBack;
+            }
+            return;
+        }
+        self.raise_stall(id, stall, Vec::new());
+        // An engine that refuses the end keeps the reviewer, and the next pass asks again.
+        let _ = self.review_ended(review, None);
+    }
+
+    /// One pass over the session `id` of `who`, which holds no seat, a reader or a reviewer: a working, blocked, or idle one goes through the shared stall decision; a gone reader relaunches or drops the reading, and a gone reviewer is `reviewer_seen`'s.
+    fn unseated_observed(
         &mut self,
         id: &SessionId,
         who: Who,
-        holder: TaskHolder,
         state: Option<SessionState>,
         quiet: Option<Duration>,
         hung: bool,
     ) {
         match state {
             None | Some(SessionState::Stopped | SessionState::Failed) => {
+                let Some(holder) = who.holder() else {
+                    return;
+                };
                 self.unstall(id);
                 self.state.host.crew.remove(id);
                 self.retire(id.clone(), who);
@@ -348,6 +379,10 @@ impl Owner {
             Some(SessionState::Idle) => {
                 if !self.holds_unreturned(who) {
                     self.unstall(id);
+                    // Passes before a pause count for nothing after it.
+                    if let Some(member) = self.state.host.crew.get_mut(id) {
+                        member.idle = 0;
+                    }
                     return;
                 }
                 if self.waits_on_check(id) {
@@ -843,9 +878,17 @@ impl Owner {
         self.holds_task(who) || who.reads(&self.state.carrying)
     }
 
-    /// Whether the session of `who` holds a working task it has not handed back: the edit it reads, or its seat's working task.
+    /// Whether the session of `who` holds work it has not handed back: the edit it reads, the review it runs, or its seat's working task. A paused job takes no review's end, so a reviewer then owes none until the resume.
     pub(super) fn holds_unreturned(&self, who: Who) -> bool {
-        who.reads(&self.state.carrying) || self.holding(who).is_some_and(|working| working)
+        match who {
+            Who::Reviewer(review) => {
+                let slot = self.state.carrying.slot();
+                !slot.paused() && slot.reviews().of(review).is_some()
+            }
+            Who::Seat(_) | Who::Reader(_) | Who::Supervisor | Who::Serving => {
+                who.reads(&self.state.carrying) || self.holding(who).is_some_and(|working| working)
+            }
+        }
     }
 
     /// Whether the session `id` read its current task with `brief`.

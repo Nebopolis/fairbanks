@@ -9995,3 +9995,124 @@ fn a_question_closes_with_its_dropped_change_and_no_longer_holds_the_supervisors
     assert!(!host.status(calls::Status {}).open.contains(&question));
     assert_eq!(host.turn_ends(&supervisor, calls::TurnEnds {}), None);
 }
+
+/// A host whose newest settled range `launch_next` gave a reviewer that listed its tools and read its brief.
+fn one_reviewer(repo: &Repo, backend: &FakeBackend) -> (TestHost, SessionId) {
+    let host = repo.start(backend);
+    settle_on(repo, backend, &host, "First.");
+    let reviewer = launch_next(&host);
+    host.roles(&Caller::worker(&reviewer), calls::Tools {})
+        .unwrap();
+    review_brief(&host, &reviewer);
+    (host, reviewer)
+}
+
+/// The reviewer that runs.
+fn reviewing(host: &TestHost) -> Option<SessionId> {
+    host.status(calls::Status {})
+        .reviewer
+        .map(|status| status.id)
+}
+
+/// The stalls raised about `worker`, oldest first.
+fn stalls_of(host: &TestHost, worker: &SessionId) -> Vec<Stall> {
+    (host.events(calls::Events { since: None }).iter())
+        .filter_map(|event| match event.fact() {
+            Fact::Stalled { worker: who, stall } if who == worker => Some(*stall),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_reviewer_that_stops_without_its_review_is_sent_back_once_then_its_review_ends() {
+    let repo = Repo::new("stoppedreviewer");
+    let backend = FakeBackend::new();
+    let (host, reviewer) = one_reviewer(&repo, &backend);
+    let start = |range: String| range.split_once("..").map(|(from, _)| from.to_owned());
+    let range = start(newest_range(&host, &backend));
+    let role = Caller::worker(&reviewer);
+    let row = Report::Open {
+        targets: Vec::new(),
+        at: "note".parse().unwrap(),
+        kind: ReportKind::UNSATISFIABLE,
+        text: non_blank("The note says nothing."),
+        suggested: fair_base::SentWords::default(),
+    };
+    host.arc()
+        .finding(&role, calls::Finding { report: row })
+        .unwrap();
+    host.drained();
+    let rows = open_rows(&host);
+    assert_eq!(rows.len(), 1);
+
+    assert_eq!(
+        host.turn_ends(&role, calls::TurnEnds {}),
+        Some(Told::Unreturned(Returns::Review))
+    );
+    assert_eq!(reviewing(&host).as_ref(), Some(&reviewer));
+    let person = host.feed(&Caller::default());
+    assert_eq!(host.turn_ends(&role, calls::TurnEnds {}), None);
+    host.drained();
+    assert_eq!(reviewing(&host), None);
+    assert!(Fake::removed(&backend).contains(&reviewer));
+    assert_eq!(stalls_of(&host, &reviewer), [Stall::Undone]);
+    let heard = feed_events(&person);
+    assert!(
+        (heard.iter()).any(|event| matches!(event.fact(), Fact::Stalled { .. })),
+        "{heard:?}"
+    );
+    assert_eq!(open_rows(&host), rows);
+    assert_ne!(launch_next(&host), reviewer);
+    assert_eq!(start(newest_range(&host, &backend)), range);
+}
+
+#[test]
+fn an_idle_reviewer_has_as_many_passes_as_a_worker_and_then_its_review_ends() {
+    let repo = Repo::new("idlereviewer");
+    let backend = FakeBackend::new();
+    let (host, reviewer) = one_reviewer(&repo, &backend);
+    read_as(&host, &backend, &reviewer, SessionState::Idle, 1);
+    assert_eq!(reviewing(&host).as_ref(), Some(&reviewer));
+    read_as(&host, &backend, &reviewer, SessionState::Idle, 1);
+    assert_eq!(reviewing(&host), None);
+    assert_eq!(stalls_of(&host, &reviewer), [Stall::Idle]);
+}
+
+#[test]
+fn a_blocked_reviewer_ends_its_review_and_an_event_says_why() {
+    let repo = Repo::new("blockedreviewer");
+    let backend = FakeBackend::new();
+    let (host, reviewer) = one_reviewer(&repo, &backend);
+    read_as(&host, &backend, &reviewer, SessionState::Blocked, 1);
+    assert_eq!(reviewing(&host), None);
+    assert_eq!(stalls_of(&host, &reviewer), [Stall::Blocked]);
+}
+
+#[test]
+fn a_paused_reviewer_is_left_alone_and_is_told_what_it_owes_after_the_resume() {
+    let repo = Repo::new("pausedreviewer");
+    let backend = FakeBackend::new();
+    let (host, reviewer) = one_reviewer(&repo, &backend);
+    let role = Caller::worker(&reviewer);
+    let feed = host.feed(&role);
+    let _ = lines(&feed);
+    host.pause(calls::Pause {});
+    assert_eq!(host.turn_ends(&role, calls::TurnEnds {}), None);
+    read_as(&host, &backend, &reviewer, SessionState::Idle, 4);
+    read_as(&host, &backend, &reviewer, SessionState::Blocked, 1);
+    assert_eq!(reviewing(&host).as_ref(), Some(&reviewer));
+    assert_eq!(stalls_of(&host, &reviewer), []);
+    assert_eq!(lines(&feed), [] as [String; 0]);
+
+    host.resume();
+    read_as(&host, &backend, &reviewer, SessionState::Idle, 2);
+    assert_eq!(
+        lines(&feed),
+        [common::render_told(&Told::Unreturned(Returns::Review))]
+    );
+    assert_eq!(reviewing(&host).as_ref(), Some(&reviewer));
+    read_as(&host, &backend, &reviewer, SessionState::Idle, 2);
+    assert_eq!(reviewing(&host), None);
+    assert_eq!(stalls_of(&host, &reviewer), [Stall::Idle]);
+}
