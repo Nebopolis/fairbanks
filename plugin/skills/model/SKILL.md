@@ -28,7 +28,9 @@ Read code only to settle a guess: name the move or the field you are unsure of, 
 
 ## Start from what is kept
 
-When `design/` already holds a model, someone thought about this system before you. The model shows how its parts act on each other, and its rules are what somebody counts on.
+Models live in `design/` at the top of the repository. When that folder already holds the design its code is carried from, models live in `models/design/` instead: put that path wherever this skill says `design`, and run `scripts/model-check models .`, with the repository as the second word.
+
+When the folder already holds a model, someone thought about this system before you. The model shows how its parts act on each other, and its rules are what somebody counts on.
 
 1. **Read it as it stands**, before any code. Say to yourself which of its parts take part in your question.
 2. **Put your question to it.** Write what the one who was let down counted on as a rule beside the others, and ask what breaks.
@@ -115,7 +117,7 @@ Then write the code to match. Each way to the trouble that the model found becom
 
 A passing check says that the model does not contradict itself. It does not say that the model is any good. Do these three before you settle a change with it, and again after you change it:
 
-1. `scripts/model-check DIR`, in this skill's folder: names that explain, tables that only give back an answer, rules that keep quiet when they break, parts that learn a thing at the moment someone else sends it, moves that decide on what only another part knows, promises with the code's own exceptions in them, and whatever the prover still finds. When it fails, neither the model nor the change is settled, and the code waits.
+1. `scripts/model-check DIR`, in this skill's folder, where `DIR/design` holds the model: names that explain, tables that only give back an answer, rules that keep quiet when they break, parts that learn a thing at the moment someone else sends it, moves that decide on what only another part knows, promises with the code's own exceptions in them, and whatever the prover still finds. When it fails, neither the model nor the change is settled, and the code waits.
 2. `scripts/model-poke DIR` changes each line in turn and lists those whose change no rule notices. Each is one of two things. Either somebody counts on that move and the model does not say so, and you add the rule. Or nobody does, and the line goes. Very often the missing rule is the other side of the one you have: you said who must be left alone, and not who must be caught.
 3. **Have it questioned.** Give the `fairbanks:questioner` agent the question you started from and the path of `design/`, and nothing else. It asks what the model cannot answer. Put each of its questions to the model. Where the model has no answer, it is missing a part, a hand-over or a field: add it.
 

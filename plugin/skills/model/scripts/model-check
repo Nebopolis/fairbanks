@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Whether a model says things by what it does: model-check DIR
+"""Whether a model says things by what it does: model-check DIR [CODE]
 
-DIR is the repository: DIR/design holds the model, and the code is every source file outside design, build output and tests.
+DIR/design holds the model. CODE is the repository it is about, DIR unless given: its code is every source file outside design, build output and tests.
 """
 import os, re, subprocess, sys
 from pathlib import Path
@@ -77,8 +77,8 @@ def tables(text):
         if not works: out.append((name, at))
     return out
 
-def names(root):
-    known, bad, machines = code_names(root), [], 0
+def names(root, code):
+    known, bad, machines = code_names(code), [], 0
     for file in sorted((root / "design").rglob("*.fair")):
         text = file.read_text(); at = file.relative_to(root)
         for kind, name, n in declared(text):
@@ -180,8 +180,10 @@ def promises(root):
     return [] if kept else bad
 
 if __name__ == "__main__":
+    if len(sys.argv) < 2: sys.exit("usage: model-check DIR [CODE], where DIR/design holds the model")
     root = Path(sys.argv[1]).resolve()
-    bad = names(root) + parts(root) + promises(root)
+    if not any((root / "design").rglob("*.fair")): sys.exit(f"model-check checked nothing: no .fair file under {root / 'design'}")
+    bad = names(root, Path(sys.argv[2] if len(sys.argv) > 2 else root).resolve()) + parts(root) + promises(root)
     env = {k: v for k, v in os.environ.items() if not k.startswith("FAIRBANKS_PLUGIN")}
     told = subprocess.run(["fairbanks", "check", "-C", root, "design"], capture_output=True, text=True, env=env)
     bad += [line[:400] for line in (told.stdout + told.stderr).split("\n") if line.startswith(("error", "warning"))]
