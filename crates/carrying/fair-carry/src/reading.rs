@@ -13,6 +13,7 @@ use fair_ties::{Moves, Tie, TiesEdit};
 use serde::{Deserialize, Serialize};
 
 use crate::error::Carried;
+use crate::same::SameNodes;
 use crate::slot::{ReadingSpan, Slot};
 use crate::state::{EditOwes, StateFoundKind, StateRead};
 use fair_run::DesignRun;
@@ -469,6 +470,8 @@ pub(crate) struct Follow {
     opened: Vec<Row>,
     /// The hand edits no layer carries back, each at the blob the follow read, which a rows commit records.
     kept: Vec<(RepoPath, Option<fair_base::BlobId>)>,
+    /// The nodes the commits changed that say what they said.
+    same: SameNodes,
     asks: EditOwes,
     moves: Moves,
     renamed: Vec<Rename>,
@@ -1073,6 +1076,7 @@ impl StateRead<'_> {
         Ok(Follow {
             opened,
             kept,
+            same: SameNodes::between(before_at.design(), after_at.at().design()),
             asks,
             moves,
             renamed: span.renames().to_vec(),
@@ -1171,9 +1175,10 @@ impl Carrying {
         } else {
             state.tip.set(Some(follow.head), &mut state.clock);
         }
-        if !follow.opened.is_empty() || !follow.kept.is_empty() {
+        if !follow.opened.is_empty() || !follow.kept.is_empty() || !follow.same.is_empty() {
             let waiting = state.waiting.edit(&mut state.clock);
             waiting.add(follow.opened);
+            waiting.says_same(follow.same);
             for (path, blob) in follow.kept {
                 waiting.keep(path, blob);
             }

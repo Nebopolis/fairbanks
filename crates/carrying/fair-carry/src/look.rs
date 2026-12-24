@@ -598,7 +598,9 @@ impl StateRead<'_> {
             if let Some(departed) = self.departed(engine, &tree, departing)? {
                 return Ok(Quiet::Departs(departed));
             }
-            if stale.is_empty() && trees::stamped(&tree, &BTreeMap::new())?.is_some() {
+            if stale.is_empty()
+                && trees::stamped(&tree, &BTreeMap::new(), &BTreeMap::new())?.is_some()
+            {
                 return Ok(Quiet::Stamps);
             }
             if self.stands_at(tip) {

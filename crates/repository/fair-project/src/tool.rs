@@ -324,6 +324,7 @@ impl ProjectAt<'_> {
                     .flatten(),
             ),
             ToolOp::Diff { after } => design(Query::Diff(load_design(after, opening)?)),
+            ToolOp::Same { base } => Asked::Same(base.clone()),
             ToolOp::Open => design(Query::Open),
             ToolOp::Ties { node } => Asked::Read(ProjectQuery::Ties(self.key(node)?)),
             ToolOp::Facts { node } => Asked::Read(ProjectQuery::Facts(self.key(node)?)),
@@ -704,12 +705,9 @@ impl Folder {
                 edit: Some(request),
                 ..
             } => reached(&request),
+            Asked::Same(base) => self.same(&design, base.as_deref(), opening)?,
             Asked::Reach { edit: None, base } => {
-                let before = match &base {
-                    Some(base) => Ok(load_design(base, opening)?),
-                    None => self.fork_base(opening)?,
-                };
-                let before = match before {
+                let before = match self.before(base.as_deref(), opening)? {
                     Ok(before) => before,
                     Err(why) => return Ok(ToolRefused::no_base(why).into()),
                 };
@@ -742,6 +740,36 @@ impl Folder {
                 }
             }
         })
+    }
+}
+
+impl Folder {
+    /// Which nodes the change to `design` from the one before it left saying what they said.
+    fn same(
+        &self,
+        design: &Design,
+        base: Option<&Path>,
+        opening: &Opening,
+    ) -> Result<ToolSaid, ProjectError> {
+        Ok(match self.before(base, opening)? {
+            Err(why) => ToolRefused::no_base(why).into(),
+            Ok(before) => match design.sameness(&before) {
+                Ok(nodes) => ToolSaid::same(crate::said::SameSaid::of(&nodes)),
+                Err(why) => ToolRefused::from(why).into(),
+            },
+        })
+    }
+
+    /// The design before a change: that of the folder `base`, or where the branch forked.
+    fn before(
+        &self,
+        base: Option<&Path>,
+        opening: &Opening,
+    ) -> Result<Result<Design, crate::NoBase>, ProjectError> {
+        match base {
+            Some(base) => Ok(Ok(load_design(base, opening)?)),
+            None => self.fork_base(opening),
+        }
     }
 }
 

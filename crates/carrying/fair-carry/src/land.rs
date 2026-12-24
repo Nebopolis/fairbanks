@@ -656,7 +656,9 @@ impl StateRead<'_> {
                             };
                             landing.step(&parts, layer, step, (&landed, &at), works)?
                         }
-                        BuildStep::Stamps => trees::stamped(&landed, &BTreeMap::new())?,
+                        BuildStep::Stamps => {
+                            trees::stamped(&landed, &BTreeMap::new(), &BTreeMap::new())?
+                        }
                         BuildStep::Works => {
                             landed_works = Engine::works(&at)?;
                             landing.record.prune_agreements(&at)?;

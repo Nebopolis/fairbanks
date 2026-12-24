@@ -879,6 +879,72 @@ fn cap_world(carry: &str, test: &str, rows: &[String]) -> Result<World, &'static
 }
 
 #[test]
+fn a_stamp_moves_with_nodes_that_say_the_same_and_with_no_other() -> Check {
+    let (rule, below) = (key("aaaaaaa1")?, key("aaaaaaa2")?);
+    let node = |text: &str, within| TiedNode {
+        fingerprint: ShortHash::of(text),
+        within,
+    };
+    let code = "pub fn cap() -> i32 { 4 }";
+    let world = |code: &str, table: Option<&fair_ties::TiesTable>, nodes: [&str; 2]| {
+        let rows = [host("aaaaaaa1", "carries", "src/lib.rs", "cap")];
+        let mut world = cap_world(code, "", &rows)?;
+        world.nodes.insert(rule, node(nodes[0], None));
+        world.nodes.insert(below, node(nodes[1], Some(rule)));
+        if let Some(table) = table {
+            world.table = table.clone();
+        }
+        Ok::<World, &'static str>(world)
+    };
+    let first = world(code, None, ["rule", "below"])?;
+    let mut edit = TiesEditing::over(first.parts());
+    assert_eq!(edit.restamp(&BTreeMap::new()), Ok(true));
+    let stamped = edit.table().ok_or("a stamped table")?;
+    let was = |nodes: &[(NodeKey, &str)]| -> BTreeMap<NodeKey, ShortHash> {
+        (nodes
+            .iter()
+            .map(|(node, text)| (*node, ShortHash::of(text))))
+        .collect()
+    };
+    let lags = |world: &World| -> Result<bool, &'static str> {
+        Ok(world.read()?.of_node(rule).any(|row| row.lags()))
+    };
+
+    // Both say what they said, and the code changed too: the stamp's node half moves, and the code half still shows the old code.
+    let mut both = world(
+        "pub fn cap() -> i32 { 3 }",
+        Some(&stamped),
+        ["rule v2", "below v2"],
+    )?;
+    assert!(lags(&both)?);
+    let mut edit = TiesEditing::over(both.parts());
+    assert!(edit.restamp_same(&was(&[(rule, "rule"), (below, "below")])));
+    let moved = edit.table().ok_or("a moved table")?;
+    both.table = moved;
+    assert!(!lags(&both)?);
+    let items = |world: &World| -> Result<Vec<String>, &'static str> {
+        let at = world.read()?;
+        let stamps = at.of_node(rule).filter_map(|row| row.stamp());
+        Ok(stamps.map(|stamp| stamp.word().to_string()).collect())
+    };
+    let mut before = first;
+    before.table = stamped.clone();
+    let (old, new) = (items(&before)?, items(&both)?);
+    let half = |stamps: &[String]| stamps[0].split_once('.').map(|(_, item)| item.to_owned());
+    assert_ne!(old, new);
+    assert_eq!(half(&old), half(&new));
+
+    // One of the two says something else.
+    let one = world(code, Some(&stamped), ["rule v2", "below v2"])?;
+    assert!(!TiesEditing::over(one.parts()).restamp_same(&was(&[(rule, "rule")])));
+    // It lagged before, at a text the stamp never showed.
+    let lagged = world(code, Some(&stamped), ["rule v3", "below"])?;
+    assert!(!TiesEditing::over(lagged.parts()).restamp_same(&was(&[(rule, "rule v2")])));
+    assert!(!TiesEditing::over(lagged.parts()).restamp_same(&BTreeMap::new()));
+    Ok(())
+}
+
+#[test]
 fn restamp_and_changed_test_retains_stamp_when_carry_advances() -> Check {
     let rule = key("aaaaaaa1")?;
     let deliv = key(DELIVERABLE)?;

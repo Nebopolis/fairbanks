@@ -332,6 +332,53 @@ impl<'a> TiesEditing<'a> {
         alive.into_keys().collect()
     }
 
+    /// Moves the node half of each stamp that is current but for nodes that say what they said, and returns whether any moved.
+    ///
+    /// `was` gives the fingerprint each such node had. A stamp moves when it holds the fold its node has with those fingerprints in place of the present ones. Its code half stays, so code that changed still shows. A stamp that lagged before, and one whose fold takes in any other change, stay as they are.
+    pub fn restamp_same(&mut self, was: &BTreeMap<NodeKey, ShortHash>) -> bool {
+        if was.is_empty() {
+            return false;
+        }
+        let rows: Vec<(NodeKey, TieKey, Row)> = (self.editing_entries())
+            .filter_map(|(key, row)| {
+                let node = row.tie.node().filter(|_| row.tie.is_stamped())?;
+                Some((node, key.clone(), row.clone()))
+            })
+            .collect();
+        let tied: BTreeSet<NodeKey> = rows.iter().map(|(node, ..)| *node).collect();
+        let mut nodes = self.revision.nodes().clone();
+        for (node, fingerprint) in was {
+            if let Some(node) = nodes.get_mut(node) {
+                node.fingerprint = *fingerprint;
+            }
+        }
+        let (before, now) = (
+            folds_of(&nodes, &tied),
+            folds_of(self.revision.nodes(), &tied),
+        );
+        let mut moved = false;
+        for (node, key, row) in rows {
+            let (Some(before), Some(now), Some(stamp)) =
+                (before.get(&node), now.get(&node), row.stamp)
+            else {
+                continue;
+            };
+            if stamp.node() == *before && before != now {
+                let stamp = Some(Stamp::new(*now, stamp.item()));
+                self.settle(
+                    key,
+                    Some(Row {
+                        stamp,
+                        line: None,
+                        tie: row.tie,
+                    }),
+                );
+                moved = true;
+            }
+        }
+        moved
+    }
+
     /// Brings the stamps of carrying and testing rows up to date, and returns whether any changed.
     ///
     /// A node's rows restamp when every standing row is unstamped, matches the node's fold, or is a test row settled by a current sibling. They also restamp when `agreed` holds that fold, or when carrying code changed since it was stamped. A previously stamped test row whose code changed keeps its stamp.

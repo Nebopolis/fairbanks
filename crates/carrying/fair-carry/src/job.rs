@@ -93,6 +93,9 @@ pub(crate) struct RowsCarried {
     /// The nodes a person agreed their code carries as it stands, whose rows it stamped.
     #[serde(default)]
     pub(crate) agreed: Vec<NodeKey>,
+    /// The nodes that say what they said, whose rows and units it moved to them as they stand.
+    #[serde(default)]
+    pub(crate) same: crate::same::SameNodes,
     /// It stamped the rows a settle found to stamp.
     #[serde(default)]
     pub(crate) stamped: bool,

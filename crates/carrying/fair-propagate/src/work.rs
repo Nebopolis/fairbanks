@@ -46,6 +46,25 @@ impl WorkUnit {
         &self.stated
     }
 
+    /// The digest of what this unit derives from at `at`, had each node of `was` the digest it gives there.
+    pub(crate) fn inputs_of(
+        &self,
+        rows: &RowRoles,
+        at: &ProjectAt<'_>,
+        was: &BTreeMap<NodeKey, Digest>,
+    ) -> Digest {
+        let mut design = self.design.clone();
+        for read in &mut design {
+            if let (PartKey::Section(node), ReadDigest::Content(Some(digest))) =
+                (&read.part, &mut read.read)
+                && let Some(was) = was.get(node)
+            {
+                *digest = *was;
+            }
+        }
+        inputs(&design, wakers(&self.stated, rows, at), self.stated.also())
+    }
+
     /// Whether every design part this unit reads is either carried back or unchanged in `presence`.
     #[must_use]
     pub fn reads_unchanged(
@@ -216,17 +235,25 @@ fn record_of(unit: &Arc<Unit>, rows: &RowRoles, at: &ProjectAt<'_>) -> WorkUnit 
             },
         })
         .collect();
-    let nodes: BTreeSet<NodeKey> = unit.nodes().collect();
-    let ties = (nodes.into_iter())
-        .flat_map(|node| at.ties().of_node(node))
-        .filter(|(_, link)| RowUse::Wakes.takes(rows, link.role()))
-        .map(|(tie, _)| tie);
-    let inputs = inputs(&design, ties, unit.also());
+    let inputs = inputs(&design, wakers(unit, rows, at), unit.also());
     WorkUnit {
         stated: Arc::clone(unit),
         design,
         inputs,
     }
+}
+
+/// Each row of the nodes of `unit` of a role that wakes its units, as `at`'s table holds it.
+fn wakers<'t>(
+    unit: &Unit,
+    rows: &'t RowRoles,
+    at: &'t ProjectAt<'_>,
+) -> impl Iterator<Item = &'t Tie> {
+    let nodes: BTreeSet<NodeKey> = unit.nodes().collect();
+    (nodes.into_iter())
+        .flat_map(|node| at.ties().of_node(node))
+        .filter(|(_, link)| RowUse::Wakes.takes(rows, link.role()))
+        .map(|(tie, _)| tie)
 }
 
 /// The digest of a unit's inputs: a line of each design read but those stamps show, its part and the digest of its content where it reads its content, then each row's line as the ties table writes it, then each other line after a tab.

@@ -89,6 +89,8 @@ mod own;
 mod pass;
 /// Reading an edit: the span, the reader, its reading, and the follow.
 mod reading;
+/// The nodes an edit left saying what they said.
+mod same;
 /// The change slot's one machine, and the answer every move gives.
 mod slot;
 /// The carrying state, its version and a move's refusal.

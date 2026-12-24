@@ -1,7 +1,7 @@
 # fair
 use std.sets
 use std.strings
-use language.base { Cell, Failure, NodeKey, NonNeg, ShortHash, closest }
+use language.base { Cell, Failure, NodeKey, NonNeg, ShortHash, closest, TiedNode }
 
 section ties_editing
 
@@ -277,6 +277,62 @@ fn restamp_step_matches(
       )
     )
   )
+)
+
+fn restamp_same_matches(
+  nodes: map[NodeKey, TiedNode],
+  current: set[Row],
+  was: map[NodeKey, ShortHash],
+  next: set[Row],
+  moved: bool
+) → bool = (
+  next
+  = (
+    each row ∈ current
+    · row_as_moved(nodes, nodes_as_before(nodes, was), stamped_nodes_of(current), row)
+  )
+  ∧ moved = (next ≠ current)
+)
+
+fn row_as_moved(
+  nodes: map[NodeKey, TiedNode],
+  earlier: map[NodeKey, TiedNode],
+  tied: set[NodeKey],
+  row: Row
+) → Row = (
+  match (row.stamp, fold_of_tie(earlier, tied, row.tie), fold_of_tie(nodes, tied, row.tie))
+  | (@stamp, @was, @now) when stamp ≠ none ∧ now ≠ none ∧ stamp.node = was ∧ was ≠ now → Row {
+    tie = row.tie,
+    stamp = Stamp { node = now, item = stamp.item }
+  }
+  | (_, _, _) → row
+)
+
+fn fold_of_tie(nodes: map[NodeKey, TiedNode], tied: set[NodeKey], tie: Tie) → ShortHash? = (
+  match (tie.node(), lookup(nodes, tie.node()))
+  | (@node, @own) when node ≠ none ∧ own ≠ none ∧ is_stamped_role(tie) → fold_of_node(
+    nodes,
+    tied,
+    node,
+    own
+  )
+  | (_, _) → none
+)
+
+fn nodes_as_before(nodes: map[NodeKey, TiedNode], was: map[NodeKey, ShortHash]) → map[
+  NodeKey,
+  TiedNode
+] ∈ map[NodeKey, TiedNode] where (
+  ∀ key ∈ NodeKey · lookup(self, key) = node_as_before(lookup(nodes, key), lookup(was, key))
+)
+
+fn node_as_before(node: TiedNode?, was: ShortHash?) → TiedNode? = (
+  match (node, was)
+  | (@held, @fingerprint) when held ≠ none ∧ fingerprint ≠ none → TiedNode {
+    fingerprint,
+    within = held.within
+  }
+  | (_, _) → node
 )
 
 fn resolved_code_hash(parts: TiedParts, tie: Tie) → Result[ShortHash?, Failure] = (

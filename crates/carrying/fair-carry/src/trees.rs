@@ -375,12 +375,16 @@ pub(crate) fn open<'b, 'r, T>(
     open_at(base, |_, rows| write(rows))
 }
 
-/// `base` with its rows stamped by the one rule of a stamp ([`fair_ties::TiesEditing::restamp`]), `agreed` giving the fold at which a person agreed each node's code carries it as it stands; none where no stamp changes.
+/// `base` with its rows stamped by the one rule of a stamp ([`fair_ties::TiesEditing::restamp`]), `agreed` giving the fold at which a person agreed each node's code carries it as it stands, and `was` the fingerprint each node had that an edit left saying what it said; none where no stamp changes.
 pub(crate) fn stamped<'r>(
     base: &Snapshot<'r>,
     agreed: &BTreeMap<NodeKey, ShortHash>,
+    was: &BTreeMap<NodeKey, ShortHash>,
 ) -> Result<Option<Snapshot<'r>>, CarryError> {
-    let (changed, rows) = open(base, |rows| rows.restamp(agreed).map_err(unreadable))?;
+    let (changed, rows) = open(base, |rows| {
+        let moved = rows.restamp_same(was);
+        Ok(rows.restamp(agreed).map_err(unreadable)? || moved)
+    })?;
     Ok(if changed {
         Some(rows.written(std::iter::empty::<(WrittenBy<'_>, &Writes)>())?)
     } else {

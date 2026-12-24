@@ -430,3 +430,39 @@ fn stale_lists_the_rules_design_reach_finds_most_rested_on_first() {
         "{printed}"
     );
 }
+
+#[test]
+fn a_rework_lists_which_nodes_say_what_they_said() {
+    let project = Project::tied();
+    for path in ["app/app.fair", "meta/ids.tsv", "meta/ties.tsv"] {
+        let held = project.read(&format!("design/{path}"));
+        project.write(&format!("before/{path}"), &held);
+    }
+    let base = "before";
+    let printed = project.passes("same", &["--base", base]);
+    assert_eq!(
+        printed.trim(),
+        "0 nodes changed: 0 same, 0 to look at, 0 new, 0 gone"
+    );
+
+    let reworked = (project.read("design/app/app.fair"))
+        .replace("Factor", "Doubling")
+        .replace("= double(double(n))\n", "= n + Doubling + Doubling\n")
+        .replace("int) → int = n\n", "int) → int = n + 1\n");
+    project.write("design/app/app.fair", &reworked);
+    let printed = project.passes("same", &["--base", base]);
+    assert!(
+        printed.starts_with("look app.lone: it says something else"),
+        "{printed}"
+    );
+    for node in ["app.double", "app.quad", "app.Doubling"] {
+        assert!(printed.contains(&format!("same {node}: ")), "{printed}");
+    }
+    assert!(
+        printed.ends_with("5 same, 1 to look at, 0 new, 0 gone\n"),
+        "{printed}"
+    );
+
+    let none = project.fails("same", &["--base", "nowhere"]);
+    assert!(none.contains("nowhere"), "{none}");
+}

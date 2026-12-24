@@ -520,6 +520,22 @@ pub opaque record TiesEditing { revision: TiedParts, edit: TiesEdit } where edit
       editing_rows(self.revision.table.entries, self.edit'),
       result
     )
+  pub op restamp_same(self, was: map[NodeKey, ShortHash]) → bool writes self.edit
+    via cost.uses {
+      n = (
+        length(self.revision.table.entries)
+        + length(self.edit.added_rows)
+        + length(sets.keys(self.revision.nodes))
+      )
+    }
+    via cost.budget { all = true }
+    rule restamp_same_moves_what_was_current must then restamp_same_matches(
+      self.revision.nodes,
+      editing_rows(self.revision.table.entries, self.edit),
+      was,
+      editing_rows(self.revision.table.entries, self.edit'),
+      result
+    )
   pub op place_pages(
     self,
     page: NodeKey,

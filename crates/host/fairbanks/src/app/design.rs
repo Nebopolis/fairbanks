@@ -193,9 +193,10 @@ pub(crate) fn audit(
 
     writeln!(
         out,
-        "rules: {} total ({} proved, {} assumptions, {} failed)",
+        "rules: {} total ({} proved, {} not shown, {} assumptions, {} failed)",
         summary.total_rules,
         summary.proved_rules,
+        summary.open_rules.len(),
         summary.assumptions.len(),
         summary.failed_rules.len()
     )?;
@@ -247,6 +248,12 @@ pub(crate) fn audit(
                     writeln!(out, "    - {}: {}", item.path, item.symbol)?;
                 }
             }
+        }
+    }
+    if !summary.open_rules.is_empty() {
+        writeln!(out, "\nrules not shown:")?;
+        for rule in &summary.open_rules {
+            writeln!(out, "  - {rule}")?;
         }
     }
     if !summary.assumptions.is_empty() {
