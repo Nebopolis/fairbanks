@@ -8690,3 +8690,58 @@ fn toolbox_recovery_requires_confirmation_of_the_saved_work() {
     let draft = host.arc().ties(&caller, calls::Ties::default()).unwrap();
     assert!(!draft.contains("added"), "{draft}");
 }
+
+/// The sessions that hold a task of a tile another session's task is of too.
+fn sharing(host: &TestHost) -> Vec<SessionId> {
+    let crew = host.status(calls::Status {}).crew;
+    let busy: Vec<_> = crew.iter().filter(|held| held.task.is_some()).collect();
+    (busy.iter())
+        .filter(|held| busy.iter().filter(|other| other.tile == held.tile).count() > 1)
+        .map(|held| held.session.clone())
+        .collect()
+}
+
+#[test]
+fn an_answer_stays_in_the_brief_as_another_task_of_its_tile_is_accepted() {
+    let backend = FakeBackend::new();
+    let repo = placed_crate("shared-accept", 5, 1);
+    let lib = repo.read("src/lib.rs");
+    let host = repo.start(&backend);
+    host.poke();
+    carry_with(&repo, &backend, &host, &written(&lib, &named('n', 5, 1)));
+
+    // More nodes than one bodies task writes, so two tasks of the tile run at once.
+    let added = named('p', 5, 10);
+    let mut design = repo.read("design/items.fair");
+    for node in &added {
+        let _ = writeln!(design, "const {node}: int = 0");
+    }
+    commit_edit(&repo, &[("design/items.fair", &design)]);
+    host.poke();
+    let nodes = [named('n', 5, 1), added].concat();
+    let text = written(&lib, &nodes);
+    carry_until(&repo, &backend, &host, &text, &|host| {
+        sharing(host).len() > 1
+    });
+    let [asker, other]: [SessionId; 2] = sharing(&host).try_into().expect("two share a tile");
+
+    let caller = Caller::worker(&asker);
+    host.brief(&caller, calls::Brief {}).unwrap();
+    let question = common::sent("Which name?");
+    let question = host.ask(&caller, calls::Ask { question }).unwrap();
+    host.answer(question, "Use the first name.").unwrap();
+    let before = common::heard(&host.brief(&caller, calls::Brief {}).unwrap());
+    assert!(before.contains("Use the first name."), "{before}");
+
+    let brief = host
+        .brief(&Caller::worker(&other), calls::Brief {})
+        .unwrap()
+        .as_str();
+    let dir = worker_dir(&backend, &repo, &other);
+    let (rows, _) = answer("bodies", &brief, &dir, &text);
+    let taken = host.done_stating(&other, "as briefed", &rows);
+    assert_eq!(taken.unwrap(), Taken::default());
+
+    let after = common::heard(&host.brief(&caller, calls::Brief {}).unwrap());
+    assert!(after.contains("Use the first name."), "{after}");
+}

@@ -31,7 +31,7 @@ use super::life::{Finish, Life};
 use super::store::Store;
 use super::{Job, Published, Shared, edge};
 use crate::Error;
-use crate::events::Feeds;
+use crate::events::{Feeds, asked_on_task_of};
 use crate::ids::Who;
 use crate::state::RuntimeEntry;
 
@@ -532,6 +532,7 @@ impl Owner {
             }
         }
         self.stalls_moved();
+        self.close_finished_questions();
         for action in actions {
             self.act(action);
         }
@@ -834,14 +835,19 @@ impl Owner {
 
     /// Tells the session that works the task of `to` `tell`, as the engine told it, the serving session too; a reader's session whose task ended retires.
     fn tell(&mut self, to: TaskHolder, tell: &Tell) {
-        // A task that ended closes the questions its seat asked, whether or not a session still holds it.
+        // A question logged without its task closes with the task its seat ended; the rest, `close_finished_questions` closes.
         if tell.is_ended()
             && let TaskHolder::Seat(seat) = to
         {
-            let slot = self.state.carrying.slot();
-            let asked = self.state.events.open_asked_by(seat, slot.tile_held(to));
-            for asked in asked {
-                self.state.events.close(asked);
+            let over: Vec<_> = (self.state.events.open_questions())
+                .filter(|(_, question)| {
+                    question.asker.is_none()
+                        && asked_on_task_of(question, &self.state.carrying, seat)
+                })
+                .map(|(id, _)| id)
+                .collect();
+            for id in over {
+                self.state.events.close(id);
             }
         }
         let Some((id, member)) = self.state.host.crew.holder(to) else {
@@ -1063,7 +1069,7 @@ impl Owner {
                 let why = fair_base::SaidFailure::of(&err);
                 self.fault(HostOp::Session, why.clone());
                 match (who, who.holder()) {
-                    (_, Some(holder)) => match self.host_relaunch(holder) {
+                    (_, Some(holder)) => match self.host_relaunch(None, holder) {
                         fair_carry::Relaunch::Allowed => {
                             self.moved(|mover| {
                                 mover.session_ended(

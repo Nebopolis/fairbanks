@@ -315,8 +315,19 @@ pub struct TaskBrief {
     pub kept: bool,
     /// Whether the task carries back to the design and may call the design tool.
     pub design: bool,
-    /// The answers its worker's questions got during the task.
-    pub answered: Vec<(EventId, fair_base::SentWords)>,
+    /// The questions asked on the task that were answered or still wait, oldest first.
+    pub questions: Vec<BriefQuestion>,
+}
+
+/// A question a brief shows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BriefQuestion {
+    /// Its event.
+    pub id: EventId,
+    /// The question, in the words of the worker that asked.
+    pub question: fair_base::SentWords,
+    /// The answer, none while it waits for one.
+    pub answer: Option<fair_base::SentWords>,
 }
 
 /// A reviewer's brief: its range, and what it reads of it.

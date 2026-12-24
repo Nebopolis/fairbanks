@@ -119,13 +119,14 @@ impl Member {
         }
     }
 
-    /// A line that wakes it was told: a session in a turn, whether or not it handed its task back in it, hears it as that turn's end, and one between turns starts a turn.
+    /// A line that wakes it was told: a session in a turn, whether or not it handed its task back or was told another line in it, hears it as that turn's end, and one between turns starts a turn.
     pub(crate) fn woken_by_tell(&mut self) {
-        if matches!(self.turn, Turn::Working | Turn::SentBack | Turn::Returned) {
-            self.turn = Turn::Told;
-            self.idle = 0;
-        } else {
-            self.wakes();
+        match self.turn {
+            Turn::Working | Turn::SentBack | Turn::Told | Turn::Returned => {
+                self.turn = Turn::Told;
+                self.idle = 0;
+            }
+            Turn::Idle => self.wakes(),
         }
     }
 

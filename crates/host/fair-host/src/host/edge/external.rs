@@ -451,12 +451,13 @@ pub(super) fn bind(host: &Host, call: calls::Bind) -> Result<BoundReply, Error> 
 /// Chooses `SessionEnd::Relaunched` when `holder` is under the host relaunch bound, or `SessionEnd::Ended` when exhausted or waiting on a person.
 fn end_for_relaunch(
     owner: &Owner,
+    worker_id: &SessionId,
     holder: TaskHolder,
     kept: Option<ReadCommit>,
     why: Option<fair_carry::LayerWords>,
     ran: bool,
 ) -> SessionEnd {
-    match owner.host_relaunch(holder) {
+    match owner.host_relaunch(Some(worker_id), holder) {
         Relaunch::Allowed => SessionEnd::Relaunched {
             kept,
             model: None,
@@ -508,7 +509,8 @@ fn unbind_seat(
                     }
                     let ran = kept.is_some() || has_reason;
                     detach_unbound(owner, &worker_id, who);
-                    let end = end_for_relaunch(owner, TaskHolder::Seat(seat), kept, why, ran);
+                    let holder = TaskHolder::Seat(seat);
+                    let end = end_for_relaunch(owner, &worker_id, holder, kept, why, ran);
                     owner.moved(|mover| mover.session_ended(TaskHolder::Seat(seat), end));
                     owner.when_drained(Box::new(move |_| promise.keep(Ok(()))));
                 }
@@ -519,7 +521,8 @@ fn unbind_seat(
     }
     detach_unbound(owner, &worker_id, who);
     let end = if working {
-        end_for_relaunch(owner, TaskHolder::Seat(seat), None, why, has_reason)
+        let holder = TaskHolder::Seat(seat);
+        end_for_relaunch(owner, &worker_id, holder, None, why, has_reason)
     } else {
         // Covers both idle seats (`task_of == None`) and `TaskState::Handed` seats so a subsequent `SentBack` opens a fresh slot.
         SessionEnd::Ended { kept: None, why }
@@ -556,7 +559,8 @@ pub(super) fn unbind(host: &Host, call: calls::Unbind) -> Result<(), Error> {
             Who::Reader(_) => {
                 detach_unbound(owner, &worker_id, who);
                 if owner.state.carrying.slot().reading() {
-                    let end = end_for_relaunch(owner, TaskHolder::Reader, None, why, has_reason);
+                    let holder = TaskHolder::Reader;
+                    let end = end_for_relaunch(owner, &worker_id, holder, None, why, has_reason);
                     owner.moved(|mover| mover.session_ended(TaskHolder::Reader, end));
                 }
                 owner.when_drained(Box::new(move |_| promise.keep(Ok(()))));
