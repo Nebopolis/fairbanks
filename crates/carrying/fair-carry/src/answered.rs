@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{NodeKey, Unreadable};
 use fair_code::{
-    CodeItem, CodeItems, Fingerprint, ItemKey, ItemKind, ReadFile, SourceSlice, Symbol,
+    CodeFiles, CodeItem, CodeItems, Fingerprint, ItemKey, ItemKind, ReadFile, SourceSlice, Symbol,
 };
 use fair_lang::SameNode;
 use fair_layer::{HandEdit, LayerError, code_of};
@@ -45,6 +45,27 @@ fn named(file: &ReadFile) -> BTreeMap<&Symbol, (bool, Vec<Fingerprint>)> {
         }
     }
     named
+}
+
+/// The paths `file` imports each name from, and under no name those it imports whole.
+fn imported(
+    reading: &CodeFiles,
+    file: &ReadFile,
+) -> BTreeMap<Option<String>, BTreeSet<Vec<String>>> {
+    let mut imported: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
+    for import in reading.imports(file.text().unwrap_or_default()) {
+        imported.entry(import.name).or_default().insert(import.path);
+    }
+    imported
+}
+
+/// Whether a name that `was` imports from one place comes from another in `now`, so code that did not change means something else.
+fn repoints(reading: &CodeFiles, was: &ReadFile, now: &ReadFile) -> bool {
+    let now = imported(reading, now);
+    imported(reading, was).iter().any(|(name, was)| {
+        now.get(name)
+            .is_some_and(|now| !was.is_subset(now) && !now.is_subset(was))
+    })
 }
 
 /// Whether `item` only names other code for its own module: a private import, or a private module in a file of its own.
@@ -112,7 +133,7 @@ impl<'a> Answered<'a> {
         Ok(true)
     }
 
-    /// Whether someone compared all that `edit` did to a Rust file: each item it changed, added or took away with every node it is or was tied to, while the edit left the rest of the file's production code as it was. An untied test that changed asks nothing of the design.
+    /// Whether someone compared all that `edit` did to a Rust file: each item it changed, added or took away with every node it is or was tied to, while the edit left the rest of the file's production code as it was and each name it imports where it came from. An untied test that changed asks nothing of the design.
     pub(crate) fn code(&self, edit: &HandEdit<'_>) -> Result<bool, LayerError> {
         let (reading, path) = (self.after.reading(), edit.path());
         let was = if edit.added() {
@@ -156,7 +177,7 @@ impl<'a> Answered<'a> {
             }
             compared.insert(symbol.clone());
         }
-        if compared.is_empty() {
+        if compared.is_empty() || repoints(reading, &was, &now) {
             return Ok(false);
         }
         let without = |file: &ReadFile| {

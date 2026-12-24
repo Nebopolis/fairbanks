@@ -18,6 +18,7 @@ fn half(of_size: int) → int = of_size / 2
 ";
 
 const CODE: &str = "\
+use std::cmp::max as pick;
 use std::fmt;
 #[derive(Debug)]
 pub struct Kept;
@@ -129,7 +130,7 @@ fn changed(changes: Changes) -> String {
 #[test]
 fn an_edit_of_code_is_answered_where_someone_compared_all_of_it() {
     let more = ("    half(x)\n", "    half(x) + 1\n");
-    let edits: [(Changes, &[&str], bool); 11] = [
+    let edits: [(Changes, &[&str], bool); 12] = [
         (&[more], &["shade"], true),
         // What decides nothing of the design.
         (
@@ -145,6 +146,7 @@ fn an_edit_of_code_is_answered_where_someone_compared_all_of_it() {
             true,
         ),
         // Something nobody compared beside what someone did.
+        (&[more, ("cmp::max as", "cmp::min as")], &["shade"], false),
         (&[more, ("x / 2", "x / 4")], &["shade"], false),
         (&[more, ("x / 3", "x / 4")], &["shade", "half"], false),
         (&[more, ("#[derive(Debug)]\n", "")], &["shade"], false),

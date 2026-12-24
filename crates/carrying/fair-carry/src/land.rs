@@ -196,8 +196,11 @@ impl LandBuilt {
             let mut wrote = None;
             {
                 let at = engine.read(tree.at()?, found);
-                while let (None, Some(layer)) = (&wrote, layers.next()) {
+                for layer in layers.by_ref() {
                     wrote = self.step(parts, layer, LandStep::At, (&tree, &at), (works, None))?;
+                    if wrote.is_some() {
+                        break;
+                    }
                 }
             }
             if let Some(wrote) = wrote {
