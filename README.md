@@ -84,6 +84,7 @@ The plugin registers the `fairbanks` MCP server (`plugin/bin/fairbanks`), the ba
 
 - `work-subagents`: runs a `fairbanks` job in `mode: "external"` with parallel worker subagents.
 - `fair-compact`: writes, formats, and checks compact `.fair` designs.
+- `model`: finds a fault or settles a change in a small `.fair` model of how the parts act on each other, before the code changes. The model stays in `design/`, and the next problem starts from it.
 - `reason`: models a problem, decision, or conceptual space as a checked `.fair` reasoning library tied to quoted sources.
 
 ## Quick start
@@ -116,7 +117,7 @@ See [examples/todo/README.md](examples/todo/README.md) for the complete walkthro
 - `crates/host/`: host state machine (`fair-host`) and `fairbanks` CLI binary (`crates/host/fairbanks`)
 - `design/`: adopted `fair-ties` design (`design/language/ties/`) and `design/meta/` tables
 - `examples/todo/`: runnable todo example with `.fair` design, JSONL trace, and TOML probe
-- `plugin/`: Claude Code plugin (`work-subagents`, `fair-compact`, `reason`, `fair-driver`, `.mcp.json`)
+- `plugin/`: Claude Code plugin (`work-subagents`, `fair-compact`, `model`, `reason`, `fair-driver`, `questioner`, `.mcp.json`)
 
 ## License
 

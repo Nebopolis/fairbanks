@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Whether a model says things by what it does: model-check DIR
+
+DIR is the repository: DIR/design holds the model, and the code is every source file outside design, build output and tests.
+"""
+import os, re, subprocess, sys
+from pathlib import Path
+
+OPAQUE = re.compile(r"^([a-z]|[a-z]{1,2}\d{1,3})$")
+MOST_WORDS = 4
+SKIP = {"design", "target", "tests", "test", ".git", "examples", "node_modules", "dist", "build", "vendor", ".venv", "venv", "__pycache__"}
+SLASHED = {".rs", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".go", ".java", ".kt", ".swift", ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".scala", ".php"}
+HASHED = {".py", ".rb", ".sh", ".ex", ".exs", ".tf", ".nix"}
+
+def snake(name):
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower().strip("_")
+
+def code_names(root):
+    found = set()
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in SKIP]
+        for file in files:
+            kind = Path(file).suffix
+            if kind not in SLASHED | HASHED: continue
+            text = (Path(folder) / file).read_text(errors="replace")
+            text = re.split(r"#\[cfg\(test\)\]\s*mod ", text)[0]
+            text = re.sub(r"#[^\n]*" if kind in HASHED else r"//[^\n]*", "", text)
+            text = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
+            found.update(snake(w) for w in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text))
+    return found
+
+def declared(text):
+    """(kind, name, line) of each name a file declares."""
+    lines, enum_open, out = text.split("\n"), False, []
+    for n, line in enumerate(lines, 1):
+        s = line.strip().replace("`", "")
+        s = re.sub(r"^pub ", "", re.sub(r"^opaque ", "", s))
+        m = re.match(r"(section|enum|subset|record|type|const|fn|effect|machine|component|var|rule|unit|interface|op) (\w+)(.*)", s)
+        if m:
+            kind, name, rest = m.groups()
+            out.append((kind, name, n))
+            enum_open = kind == "enum"
+            if kind == "enum" and "=" in rest: s = rest.split("=", 1)[1]
+            elif kind == "record":
+                out += [("field", f, n) for f in re.findall(r"(?:[{,]\s*)(\w+)\s*:", rest)]
+                continue
+            elif kind in ("fn", "effect"):
+                head = rest.split("→")[0]
+                out += [("parameter", p, n) for p in re.findall(r"[(,]\s*(\w+)\s*:", head)]
+                continue
+            else: continue
+        elif not (enum_open and (s.startswith("|") or s.startswith("="))):
+            enum_open = False
+            f = re.match(r"^(\w+)\s*:\s", s)
+            if f and not s.startswith("rule"): out.append(("field", f[1], n))
+            continue
+        for part in re.sub(r"\{[^}]*\}", "", s).split("|"):
+            v = re.match(r"\s*=?\s*(\w+)\s*$", part)
+            if v: out.append(("variant", v[1], n))
+        out += [("field", f, n) for f in re.findall(r"[{,]\s*(\w+)\s*:", s)]
+    return out
+
+def tables(text):
+    """Functions that only look up an answer someone wrote down."""
+    lines, i, out = text.split("\n"), 0, []
+    names = set(re.findall(r"(?m)^(?:pub )?fn (\w+)", text))
+    while i < len(lines):
+        m = re.match(r"^(?:pub )?fn (\w+)", lines[i])
+        if not m: i += 1; continue
+        name, at, body = m[1], i + 1, [lines[i].split("→", 1)[-1]]
+        i += 1
+        while i < len(lines) and lines[i][:1] in (" ", ")"):
+            if re.match(r"\s+rule ", lines[i]): break
+            body.append(lines[i]); i += 1
+        t = " ".join(body)
+        works = re.search(r"[×+]| - |≤|≥|<|>|=(?!>).*=|∧|∨|¬|∈|∀|∃|\b(sum|count|each|min|max|length)\b", t) or any(re.search(rf"\b{k}\(", t) for k in names - {name})
+        if not works: out.append((name, at))
+    return out
+
+def names(root):
+    known, bad, machines = code_names(root), [], 0
+    for file in sorted((root / "design").rglob("*.fair")):
+        text = file.read_text(); at = file.relative_to(root)
+        for kind, name, n in declared(text):
+            machines += kind == "machine"
+            if kind in ("rule", "section"):
+                if not OPAQUE.match(name): bad.append(f"{at}:{n} {kind} `{name}`: a {kind}'s name is opaque, such as {kind[0]}1")
+            elif OPAQUE.match(name): pass
+            elif known and snake(name) not in known: bad.append(f"{at}:{n} {kind} `{name}`: no identifier of the code. Use the code's own name for it, or an opaque one, such as x1")
+            elif len(snake(name).split("_")) > MOST_WORDS: bad.append(f"{at}:{n} {kind} `{name}`: over {MOST_WORDS} words. Use an opaque name")
+        for n, line in enumerate(text.split("\n"), 1):
+            m = re.match(r"\s*(?:pub )?rule (\w+)(.*)", line)
+            if m and re.search(r"\b(may|should)\b|\bby assumption\b", m[2].split(" then ")[0]):
+                bad.append(f"{at}:{n} rule `{m[1]}` is graded down or assumed, so nobody hears when it breaks. Somebody counts on it: make it `must`, and find the change after which it holds")
+        for name, n in tables(text):
+            if OPAQUE.match(name): bad.append(f"{at}:{n} fn `{name}` only looks up answers you wrote down, and the code has no such function. Remove it, or have it work its answer out")
+    if not machines: bad.append("no machine: the model does nothing")
+    return bad
+
+def parts(root):
+    """An event changes the part that sends it and the part that takes it, and no third one."""
+    text = "\n".join(f.read_text() for f in sorted((root / "design").rglob("*.fair")))
+    joined = re.sub(r"\{[^{}]*\}", lambda m: re.sub(r"\s+", " ", m[0]), text)
+    comps = set(re.findall(r"(?m)^(?:pub )?component (\w+)", text))
+    records = {m[1]: m[2] for m in re.finditer(r"(?m)^(?:pub )?record (\w+) \{([^{}]*)\}", joined)}
+    kept = {}
+    for body in records.values():
+        for field, kind in re.findall(r"(\w+): (\w+)", body):
+            if kind in records: kept[field] = kind
+    bad = []
+    owner = {}
+    for field, kind in kept.items():
+        who = [c for c in comps if c.lower() == kind.lower()]
+        if who: owner[field] = who[0]
+    if not owner: return ["no part but the machine's own keeps what it knows: give whoever can be let down a record named after its component, such as `record Reader` for `component reader`"]
+    sends = {}
+    for m in re.finditer(r"(?m)^flow (\S+) → \w+ \{([^{}]*)\}", joined):
+        for event in re.findall(r"(\w+)\s*(?:,|$)", m[2].strip()): sends.setdefault(event, set()).add(m[1].split(".")[-1])
+    writes = {m[1]: m[2] for m in re.finditer(r"(?m)^\s*(?:pub )?effect (\w+)[^\n]*? writes ([^\n]*)", text)}
+    event = None
+    for line in re.sub(r"\(\s*\n[^()]*\n\s*\)", lambda m: re.sub(r"\s+", " ", m[0]), text).split("\n"):
+        m = re.match(r"\s+[\w, ]+ on ([\w., ]+?)(?: \{[^{}]*\})?(?: when | → |$)", line)
+        if m: event = [e.strip().split(".")[-1] for e in m[1].split(",")]
+        elif not re.match(r"\s+\| ", line): event = None
+        guard = re.match(r"\s+(?:[^|]*? when |\| )(.*?)(?: → .*)?$", line)
+        if event and guard:
+            for field, who in owner.items():
+                if not re.search(rf"\.{field}\.\w+", guard[1]): continue
+                for e in event:
+                    if who not in sends.get(e, set()): bad.append(f"event `{e}` comes from {', '.join(sorted(sends.get(e, {'nobody'})))}, and its guard reads what only `{who}` knows, in `{field}`. What `{', '.join(sorted(sends.get(e, {'nobody'})))}` says of `{who}` can be wrong, late, or the opposite of what it said last. Let the event say it, with a value of its own or as two events, keep what was last said in a field of the machine, and decide on that")
+        do = re.search(r"→ .*? do (.*)$", line)
+        if not (do and event): continue
+        for effect in re.findall(r"\w+", do[1]):
+            for field, who in owner.items():
+                if not re.search(rf"\.{field}\b", writes.get(effect, "")): continue
+                for e in event:
+                    if who not in sends.get(e, set()): bad.append(f"event `{e}` comes from {', '.join(sorted(sends.get(e, {'nobody'})))} and changes what `{who}` knows, by effect `{effect}`: `{who}` learns of it at the same moment. What reaches `{who}` is an event of its own that `{who}` sends, and anything can come before it")
+    return sorted(set(bad))
+
+def promises(root):
+    """What a part counts on speaks of what it knows and what is done to it, and of nothing it cannot see."""
+    text = "\n".join(f.read_text() for f in sorted((root / "design").rglob("*.fair")))
+    joined = re.sub(r"\{[^{}]*\}", lambda m: re.sub(r"\s+", " ", m[0]), text)
+    comps = set(re.findall(r"(?m)^(?:pub )?component (\w+)", text))
+    records = {m[1]: dict(re.findall(r"(\w+): (\w+)", m[2])) for m in re.finditer(r"(?m)^(?:pub )?record (\w+) \{([^{}]*)\}", joined)}
+    over = {m[2] for m in re.finditer(r"(?m)^\s+(?:pub )?machine (\w+) over (?:\w+\.)*(\w+) on", text)}
+    rules, lines, i, effect = [], text.split("\n"), 0, None
+    while i < len(lines):
+        e = re.match(r"(\s*)(?:pub )?(\w+) ", lines[i])
+        if e and effect is not None and len(e[1]) <= effect: effect = None
+        if e and e[2] == "effect": effect = len(e[1])
+        m = re.match(r"(\s*)(?:pub )?rule (\w+) must(.*)", lines[i]); i += 1
+        if not m: continue
+        body = m[3]
+        while i < len(lines) and lines[i].strip() and (len(lines[i]) - len(lines[i].lstrip()) > len(m[1]) or lines[i].strip().startswith(")")):
+            body += " " + lines[i].strip(); i += 1
+        if effect is None: rules.append((m[2], body))  # an effect's rule says what the effect does
+    bad, kept = [], False
+    holders = [(f, k, r) for r, fields in records.items() for f, k in fields.items() if k in records and any(c.lower() == k.lower() for c in comps)]
+    for field, kind, holder in holders:
+        others = set(records[holder]) - over - {field}
+        found, near = False, []
+        for name, body in rules:
+            if not re.search(rf"\.{field}\.\w+", body): continue
+            if not re.search(rf"\.{field}\.\w+(?!['\w])", body): continue
+            counts = {f for f, k in records[holder].items() if k == "int"}
+            rest = re.sub(rf"(\w+\.)*{field}\.\w+'?", " ", body)
+            # `stalled' = stalled` says that a thing stays as it was, and reads nothing.
+            rest = re.sub(r"((?:\w+\.)*\w+)' = \1(?!['\w])", r"\1'", rest)
+            seen = {f for f, k, r in holders if f != field and re.search(rf"\.{f}\.\w+", rest)} | {w for w in re.findall(r"(?:\w+\.)*(\w+)(?!['\w(])", rest) if w in others}
+            told = {w for w in re.findall(r"(\w+)'", rest) if w in set(records[holder]) - counts}
+            flags = {w for w in seen if records[holder].get(w) not in ("int",)}
+            if told and not seen: found = True
+            elif any(re.search(rf"\b{s}\b", rest) for s in over) and not seen: found = True
+            elif not told and len(seen) == 1 and flags and "⇒" in body: found = True  # `stalled ⇒ ¬ worker.x1`: one thing done to it, and what it knows
+            elif seen and told: near.append(f"`{name}` also reads {', '.join(f'`{s}`' for s in sorted(seen))}")
+        kept = kept or found
+        if not found:
+            bad.append(f"no rule says what `{kind}` counts on, in terms of what `{kind}` knows and what is done to it" + (f". {'; '.join(near)}, which `{kind}` cannot see: a promise with the code's own exceptions in it always holds. What `{kind}` does know, such as its task, belongs in its record" if near else ""))
+    return [] if kept else bad
+
+if __name__ == "__main__":
+    root = Path(sys.argv[1]).resolve()
+    bad = names(root) + parts(root) + promises(root)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("FAIRBANKS_PLUGIN")}
+    told = subprocess.run(["fairbanks", "check", "-C", root, "design"], capture_output=True, text=True, env=env)
+    bad += [line[:400] for line in (told.stdout + told.stderr).split("\n") if line.startswith(("error", "warning"))]
+    print("\n".join(bad)); print("not a model yet" if bad else "passed"); sys.exit(bool(bad))
