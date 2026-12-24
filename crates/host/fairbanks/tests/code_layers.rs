@@ -3633,6 +3633,82 @@ fn rule_change_planned(name: &str, backend: &FakeBackend) -> (Repo, TestHost, Se
     (repo, host, worker)
 }
 
+/// Confirms `node` in the checkout as a person's `design confirm` does.
+fn confirm(repo: &Repo, node: &str) {
+    let mut run = std::process::Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+    run.current_dir(&repo.0)
+        .args(["design", "confirm", "design", node]);
+    assert!(common::ran(run).succeeded(), "confirm {node}");
+}
+
+/// The direction of the bodies task a look plans, if it plans one.
+fn bodies_asked(host: &TestHost) -> Option<String> {
+    host.poke();
+    let change = host.status(calls::Status {}).slot.change?.id;
+    let (shown, _) = host.change_shown(&change.spelled()).unwrap();
+    (shown.tasks.iter())
+        .find(|task| common::layer_of(&task.stage) == "bodies")
+        .map(|task| task.direction.to_string())
+}
+
+/// Makes the crate's design `design` and its root `code` where the one is left alone and where someone confirms what it changes, and holds that the first asks for bodies to go `asked`, and the second for none until the next edit.
+fn asked_until_confirmed(name: &str, design: &str, code: &str, asked: &str) {
+    let edit = |repo: &Repo| {
+        let written = repo.read("src/lib.rs").replace(CODE, code);
+        repo.write("design/items.fair", design);
+        repo.write("src/lib.rs", &written);
+        written
+    };
+    let backend = FakeBackend::new();
+    let (repo, host, _) = carried(name, &backend);
+    edit(&repo);
+    assert_eq!(bodies_asked(&host).as_deref(), Some(asked));
+
+    let backend = FakeBackend::new();
+    let (repo, host, _) = carried(name, &backend);
+    let written = edit(&repo);
+    // `fits` carries both.
+    confirm(&repo, "r_bounded");
+    confirm(&repo, "count");
+    assert_eq!(bodies_asked(&host), None);
+    finish_comments(&host, &repo, &backend);
+    host.look();
+    let slot = host.status(calls::Status {}).slot;
+    assert_eq!(slot.stands, JobStands::Settled);
+    assert_eq!(repo.read("src/lib.rs"), written);
+    assert_eq!(
+        recorded(&repo, "src/lib.rs"),
+        head_line(&repo, "src/lib.rs")
+    );
+    repo.write("src/lib.rs", &written.replace("= 100", "= 99"));
+    assert_eq!(bodies_asked(&host).as_deref(), Some("back"));
+}
+
+/// `CODE` with the same limit written another way.
+fn limit_respelled() -> String {
+    CODE.replace("count < MAX_ITEMS", "count <= MAX_ITEMS - 1")
+}
+
+#[test]
+fn a_changed_node_that_someone_confirmed_asks_no_code_worker() {
+    asked_until_confirmed("confirmed-node", &rule_changed(), CODE, "carry");
+}
+
+#[test]
+fn a_hand_edit_of_code_that_someone_confirmed_asks_no_code_worker() {
+    asked_until_confirmed("confirmed-code", DESIGN, &limit_respelled(), "back");
+}
+
+#[test]
+fn a_node_and_its_code_changed_together_and_confirmed_ask_no_code_worker() {
+    asked_until_confirmed(
+        "confirmed-both",
+        &rule_changed(),
+        &limit_respelled(),
+        "back",
+    );
+}
+
 /// The stamp cell of each `carries` or `tests` row of `node` in the table at HEAD, in order.
 fn stamps_of(repo: &Repo, node: &str) -> Vec<String> {
     let id = repo.id(node);

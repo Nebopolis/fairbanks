@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::io;
 use std::num::NonZeroU32;
 
-use fair_base::{Cell, NodeKey, ShortHash, Word as _};
+use fair_base::{Cell, NodeKey, ShortHash, TiedNode, Word as _};
 use fair_form::{Format, Print, Printer, Raw};
 
 use crate::at::FileAt;
@@ -38,43 +38,80 @@ impl TiedItem {
     }
 }
 
-/// The hash of each confirmed item's code.
+/// What a row of the table is of.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Of {
+    /// A tied item, whose code the row's hash is of.
+    Item(TiedItem),
+    /// A node someone compared with its code, whose hash is of all they saw.
+    Node(NodeKey),
+}
+
+/// The hash of each confirmed item's code, and of what someone saw of each node they compared with its code.
 ///
 /// The text holds one row a line with an empty line between rows, so that git merges changes of different rows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConfirmedTable {
-    rows: BTreeMap<TiedItem, ShortHash>,
+    rows: BTreeMap<Of, ShortHash>,
 }
 
 impl ConfirmedTable {
     /// The hash confirmed for `of`, if anyone confirmed it.
     #[must_use]
     pub fn get(&self, of: &TiedItem) -> Option<ShortHash> {
-        self.rows.get(of).copied()
+        self.rows.get(&Of::Item(of.clone())).copied()
     }
 
     /// Records `hash` as confirmed for `of`.
     pub fn record(&mut self, of: TiedItem, hash: ShortHash) {
-        self.rows.insert(of, hash);
+        self.rows.insert(Of::Item(of), hash);
     }
 
-    /// Drops each row whose tie `ties` no longer holds.
+    /// The hash of what someone saw of `node` when they last compared it with its code, if anyone did.
+    #[must_use]
+    pub fn looked(&self, node: NodeKey) -> Option<ShortHash> {
+        self.rows.get(&Of::Node(node)).copied()
+    }
+
+    /// Records that someone compared `node` with its code while what they saw hashed to `seen`.
+    pub fn look(&mut self, node: NodeKey, seen: ShortHash) {
+        self.rows.insert(Of::Node(node), seen);
+    }
+
+    /// Drops each row of an item whose tie `ties` no longer holds.
     pub fn retain_tied(&mut self, ties: &impl TieRows) {
         let held: std::collections::BTreeSet<TiedItem> =
             ties.rows().filter_map(TiedItem::of).collect();
-        self.rows.retain(|of, _| held.contains(of));
+        self.rows.retain(|of, _| match of {
+            Of::Item(of) => held.contains(of),
+            Of::Node(_) => true,
+        });
+    }
+
+    /// Drops what someone saw of each node that is not one of `nodes`.
+    pub fn retain_nodes(&mut self, nodes: &BTreeMap<NodeKey, TiedNode>) {
+        self.rows.retain(|of, _| match of {
+            Of::Item(_) => true,
+            Of::Node(node) => nodes.contains_key(node),
+        });
     }
 }
 
-fn row(line: &str) -> Option<(TiedItem, ShortHash)> {
-    let mut cells = line.split('\t');
-    let of = TiedItem {
-        node: cells.next()?.parse().ok()?,
-        file: cells.next()?.parse().ok()?,
-        item: cells.next()?.parse().ok()?,
+fn row(line: &str) -> Option<(Of, ShortHash)> {
+    let cells: Vec<&str> = line.split('\t').collect();
+    let (of, hash) = match cells.as_slice() {
+        [node, seen] => (Of::Node(node.parse().ok()?), seen),
+        [node, file, item, hash] => {
+            let of = TiedItem {
+                node: node.parse().ok()?,
+                file: file.parse().ok()?,
+                item: item.parse().ok()?,
+            };
+            (Of::Item(of), hash)
+        }
+        _ => return None,
     };
-    let hash = cells.next()?.parse().ok()?;
-    cells.next().is_none().then_some((of, hash))
+    Some((of, hash.parse().ok()?))
 }
 
 impl Format for ConfirmedTable {
@@ -114,14 +151,17 @@ impl Print for ConfirmedTable {
         }
         let mut text = format!("{HEADER}\n");
         for (of, hash) in &self.rows {
-            let _ = writeln!(
-                text,
-                "\n{}\t{}\t{}\t{}",
-                of.node.word(),
-                of.file.word(),
-                of.item.as_str(),
-                hash.word()
-            );
+            let _ = match of {
+                Of::Item(of) => writeln!(
+                    text,
+                    "\n{}\t{}\t{}\t{}",
+                    of.node.word(),
+                    of.file.word(),
+                    of.item.as_str(),
+                    hash.word()
+                ),
+                Of::Node(node) => writeln!(text, "\n{}\t{}", node.word(), hash.word()),
+            };
         }
         out.text(&text);
         Ok(())

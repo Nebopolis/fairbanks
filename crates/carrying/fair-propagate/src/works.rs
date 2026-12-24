@@ -223,6 +223,18 @@ impl Works {
         })
     }
 
+    /// The nodes `unit` derives from otherwise here, at `at`, than in `was`, at `was_at`; none where anything else of what it derives from differs.
+    #[must_use]
+    pub fn rereads(
+        &self,
+        unit: &LayerUnit,
+        at: &ProjectAt<'_>,
+        (was, was_at): (&Works, &ProjectAt<'_>),
+    ) -> Option<BTreeSet<NodeKey>> {
+        let rows = self.stages.get(&unit.stage)?.1.rows();
+        (self.unit(unit)?).rereads(rows, at, (was.unit(unit)?, was_at))
+    }
+
     /// Each unit the record holds at the inputs `derived` gives it, or at those it would have at `at` had each node of `was` the digest it gives there, with its inputs now: the units carried from what those were, and current but for them.
     #[must_use]
     pub fn moved_by(

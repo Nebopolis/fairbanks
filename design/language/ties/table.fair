@@ -252,23 +252,47 @@ fn tied_item_of(tie: Tie) → TiedItem? = (
   | _ → none
 )
 
-fn confirmed_row_text(tied: TiedItem, hash: ShortHash) → text = (
-  tied.node
-  ++ "\t"
-  ++ tied.file.deliverable
-  ++ ":"
-  ++ tied.file.path.path.steps
-  ++ "\t"
-  ++ tied.item.text
+fn stays(
+  was: map[ConfirmedOf, ShortHash],
+  now: map[ConfirmedOf, ShortHash],
+  subject: ConfirmedOf
+) → bool = lookup(now, subject) = lookup(was, subject)
+
+fn confirmed_as(
+  was: map[ConfirmedOf, ShortHash],
+  now: map[ConfirmedOf, ShortHash],
+  subject: ConfirmedOf,
+  hash: ShortHash
+) → bool = (
+  lookup(now, subject) = hash ∧ (∀ other ∈ ConfirmedOf · other ≠ subject ⇒ stays(was, now, other))
+)
+
+fn confirmed_row_text(subject: ConfirmedOf, hash: ShortHash) → text = (
+  (
+    match subject
+    | ConfirmedOf.whole_node { @node } → node
+    | ConfirmedOf.tied_item { @tied } → (
+      tied.node
+      ++ "\t"
+      ++ tied.file.deliverable
+      ++ ":"
+      ++ tied.file.path.path.steps
+      ++ "\t"
+      ++ tied.item.text
+    )
+  )
   ++ "\t"
   ++ hash.hex
 )
 
-fn confirmed_row(line: text) → (TiedItem, ShortHash)? ∈ (TiedItem, ShortHash)? where (
-  (self = none ⇔ (∀ tied ∈ TiedItem · ∀ hash ∈ ShortHash · line ≠ confirmed_row_text(tied, hash)))
+fn confirmed_row(line: text) → (ConfirmedOf, ShortHash)? ∈ (ConfirmedOf, ShortHash)? where (
+  (
+    self = none
+    ⇔ (∀ subject ∈ ConfirmedOf · ∀ hash ∈ ShortHash · line ≠ confirmed_row_text(subject, hash))
+  )
   ∧ (
-    ∀ tied ∈ TiedItem
-    · ∀ hash ∈ ShortHash · line = confirmed_row_text(tied, hash) ⇒ self = (tied, hash)
+    ∀ subject ∈ ConfirmedOf
+    · ∀ hash ∈ ShortHash · line = confirmed_row_text(subject, hash) ⇒ self = (subject, hash)
   )
 )
 
@@ -288,7 +312,7 @@ fn parse_confirmed(raw: text) → Result[ConfirmedTable, Unresolved] ∈ Result[
         · (
           match confirmed_row(line)
           | none → false
-          | (@tied, @hash) → lookup(table.rows, tied) = hash
+          | (@subject, @hash) → lookup(table.rows, subject) = hash
         )
       )
     )
@@ -298,7 +322,8 @@ fn parse_confirmed(raw: text) → Result[ConfirmedTable, Unresolved] ∈ Result[
       ∨ (
         length(
           sets.set_of(
-            each line ∈ data_lines · match confirmed_row(line) | none → none | (@tied, _) → tied
+            each line ∈ data_lines
+            · match confirmed_row(line) | none → none | (@subject, _) → subject
           )
         )
         < length(data_lines)
@@ -315,11 +340,11 @@ fn confirmed_text(table: ConfirmedTable) → text ∈ text where (
     starts_with(self, confirmed_header ++ "\n")
     ∧ length(non_blank_lines(split_lines(self))) = 1 + length(sets.keys(table.rows))
     ∧ (
-      ∀ tied ∈ TiedItem
+      ∀ subject ∈ ConfirmedOf
       · (
-        match lookup(table.rows, tied)
+        match lookup(table.rows, subject)
         | none → true
-        | @hash → strings.contains(self, "\n\n" ++ confirmed_row_text(tied, hash) ++ "\n")
+        | @hash → strings.contains(self, "\n\n" ++ confirmed_row_text(subject, hash) ++ "\n")
       )
     )
   )

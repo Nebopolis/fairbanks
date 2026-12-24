@@ -40,6 +40,7 @@
     reason = "a story fails loudly"
 )]
 
+mod answered;
 mod comments;
 mod critic;
 mod note;

@@ -8,7 +8,7 @@ use fair_base::{
 use fair_lang::{KindName, LayerName, NodeLabel};
 use fair_layer::engine::{Made as _, Revision, Stage, StatedUnit as _};
 use fair_layer::{Direction, Found, HandEdit, ShapeMoved, Stands, UnitKey};
-use fair_project::{NewMessage, ReadCommit, Repository, TreeFile, ViewCommit};
+use fair_project::{Compared, NewMessage, ProjectAt, ReadCommit, Repository, TreeFile, ViewCommit};
 use fair_propagate::{CarryRecord, Edited, LayerUnit, Row, RowId, RowUse, Rows, Scope, Works};
 use fair_schedule::{NewTasks, Plan, PlanAsk, PlanTile, SavedPlan};
 use fair_ties::TiesEdit;
@@ -104,7 +104,7 @@ pub(crate) struct HandEdited {
 }
 
 impl HandEdited {
-    fn hand<'a>(&'a self, repository: &'a Repository) -> HandEdit<'a> {
+    pub(crate) fn hand<'a>(&'a self, repository: &'a Repository) -> HandEdit<'a> {
         HandEdit::made((&self.path, &self.blobs, repository))
     }
 }
@@ -1002,8 +1002,14 @@ pub(crate) struct RowsJudged {
 }
 
 impl RowsJudged {
-    /// Who judges `edit` among the units of `works` against `design`, in one pass over `edit`'s rows using each stage's node index: a removed row whose node `design` no longer states, or whose node declares a deliverable or a check, is cleanup rather than a hand edit to carry back.
-    pub(crate) fn of(works: &Works, edit: &TiesEdit, design: &fair_lang::Design) -> RowsJudged {
+    /// Who judges `edit` among the units of `works` at `at`, in one pass over `edit`'s rows using each stage's node index: a removed row whose node the design no longer states, or whose node declares a deliverable or a check, is cleanup rather than a hand edit to carry back. A node `compared` settles was compared with its rows as they are, so nobody judges them.
+    pub(crate) fn of(
+        works: &Works,
+        edit: &TiesEdit,
+        at: &ProjectAt<'_>,
+        compared: &Compared<'_>,
+    ) -> RowsJudged {
+        let design = at.design();
         if edit.is_empty() {
             return RowsJudged {
                 units: BTreeSet::new(),
@@ -1023,7 +1029,8 @@ impl RowsJudged {
                     design.node(node).is_some() && !design.deliverables().declares(&node)
                 })
             })
-            .chain(edit.written());
+            .chain(edit.written())
+            .filter(|tie| tie.node().is_none_or(|node| !compared.settles(node)));
         for tie in rows {
             let mut any = false;
             if let Some(node) = tie.node() {
@@ -1202,8 +1209,9 @@ impl<'c> StateRead<'c> {
                 from.upstream = !edits.is_empty() && edits.iter().all(|e| e.origin.stands());
                 if *rows {
                     let person = edit.editing.rows_edited(repository)?;
+                    let compared = at.at().compared().map_err(crate::trees::unreadable)?;
                     (from.edited_units)
-                        .extend(RowsJudged::of(&works, &person, at.at().design()).units);
+                        .extend(RowsJudged::of(&works, &person, at.at(), &compared).units);
                 }
             }
             Ask::Carry => {

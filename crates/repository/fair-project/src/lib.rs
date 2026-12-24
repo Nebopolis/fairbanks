@@ -125,6 +125,7 @@ pub use fair_git::{
     Stat, TreeFile,
 };
 
+pub use confirming::Compared;
 pub(crate) use confirming::{ConfirmArgs, ConfirmScope, Confirmed, Stale, Uncompared};
 pub use folder::{DesignWrites, IndexFile, NoBase};
 pub use machine::OrchestratorCommand;
@@ -1041,7 +1042,7 @@ pub(crate) enum ToolOp {
         /// The node.
         node: NodeName,
     },
-    /// Says that someone looked and a node still holds: records each item its ties name as it stands now, or with --all those of every node.
+    /// Says that someone compared a node with its code and it still holds: records each item its ties name as it stands now, and that the whole node was compared, which a host asks nobody again until either changes. With a file or --all, records only the items.
     Confirm {
         /// The ties.
         #[command(flatten)]
