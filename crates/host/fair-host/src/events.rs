@@ -15,9 +15,22 @@ use crate::Error;
 use crate::state::{Runtime, RuntimeEntry};
 use fair_agent::SessionId;
 use fair_base::Speaker;
+use fair_carry::{Carrying, SeatId, TaskHolder};
 use fair_protocol::EventId;
-use fair_protocol::events::{Event, EventChoice, Fact, FeedItem, Ruled, Told};
+use fair_protocol::events::{Event, EventChoice, Fact, FeedItem, Question, Ruled, Told};
 use fair_protocol::views::{Details, EventWaits};
+
+/// Whether `question` is one of the task `seat` holds, which decides who hears its answer and who may wait on it: by the task it was asked on, and for a question logged without one, by the seat it names or else by its tile.
+pub(crate) fn asked_on_task_of(question: &Question, carrying: &Carrying, seat: SeatId) -> bool {
+    match (&question.asker, question.seat) {
+        (Some(asker), _) => {
+            carrying.task_of(seat) == Some(asker.task)
+                && (carrying.slot().change()).is_some_and(|change| change.id() == asker.change)
+        }
+        (None, Some(asked)) => asked == seat,
+        (None, None) => carrying.slot().tile_held(TaskHolder::Seat(seat)) == Some(&question.tile),
+    }
+}
 
 /// An event as the host's log keeps it: the event, whether a choice of the host's own on it (a question, a stall, the supervisor's hold) still stands, and the choices the host offers on it. What the event waits on is `Events::waits`, which adds the engine's decision it opened.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -283,20 +296,11 @@ impl Events {
         Ok(self.record(Fact::Ruled(ruled), Vec::new()))
     }
 
-    /// The open questions `seat` asked, which a waiting worker's turn and the end of its task both read; `tile`, the one it stands on if any, places a question from an older log that names no seat.
-    pub(crate) fn open_asked_by(
-        &self,
-        seat: fair_carry::SeatId,
-        tile: Option<&fair_protocol::prelude::TileKey>,
-    ) -> Vec<EventId> {
+    /// Each open question, oldest first.
+    pub(crate) fn open_questions(&self) -> impl Iterator<Item = (EventId, &Question)> {
         (self.iter())
-            .filter(|record| {
-                record.host_chooses()
-                    && (record.event().fact().as_asked())
-                        .is_some_and(|question| question.asked_by(seat, tile))
-            })
-            .map(|record| record.event().id())
-            .collect()
+            .filter(|record| record.host_chooses())
+            .filter_map(|record| Some((record.event().id(), record.event().fact().as_asked()?)))
     }
 
     /// Closes an open event.

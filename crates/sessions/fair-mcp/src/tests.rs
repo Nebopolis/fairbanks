@@ -1403,6 +1403,7 @@ fn the_job_supervisors_feed_hears_the_events_that_reach_it_alone() {
             question: fair_base::SentWords::for_test("which?"),
             tile,
             seat: "s1".parse().ok(),
+            asker: None,
         }),
     );
     fake.set_events(vec![settled(ids[0]), asked, settled(ids[2])]);

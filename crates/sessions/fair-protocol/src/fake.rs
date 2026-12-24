@@ -177,6 +177,7 @@ impl FakeService {
                     question: SentWords::for_test("which?"),
                     tile,
                     seat: "s1".parse().ok(),
+                    asker: None,
                 }),
             )]
         };
@@ -470,7 +471,7 @@ impl Service for FakeService {
                     reset: false,
                     kept: false,
                     design: false,
-                    answered: Vec::new(),
+                    questions: Vec::new(),
                 })),
             },
             events: Vec::new(),
@@ -556,7 +557,7 @@ impl Service for FakeService {
                 reset: true,
                 kept: removed.kept,
                 design: false,
-                answered: Vec::new(),
+                questions: Vec::new(),
             }))
         });
         Ok(BoundReply {
@@ -617,7 +618,7 @@ impl Service for FakeService {
             reset: false,
             kept: false,
             design: false,
-            answered: Vec::new(),
+            questions: Vec::new(),
         }))
     }
 

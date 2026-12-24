@@ -1257,7 +1257,8 @@ fn a_restarted_host_goes_on_with_its_change_and_keeps_its_event_ids() {
             .brief(&Caller::worker(&worker), calls::Brief {})
             .unwrap(),
     );
-    assert!(brief.contains(&format!("{question}: notes")), "{brief}");
+    let answered = format!("{question}: Which name?\n  Answer: notes");
+    assert!(brief.contains(&answered), "{brief}");
     assert!(!brief.contains("was reset"), "{brief}");
     assert_eq!(repo_file(&dir, PAGE), page("half\n"));
     assert_eq!(
@@ -9834,4 +9835,163 @@ fn toolbox_diagnostic_is_bound_to_the_checked_workspace() {
             .iter()
             .any(|row| row.to_string().contains("diagnostic:gate-"))
     );
+}
+
+/// `worker` asks `text`.
+fn asks(host: &TestHost, worker: &SessionId, text: &str) -> EventId {
+    let question = sent(text);
+    host.ask(&Caller::worker(worker), calls::Ask { question })
+        .unwrap()
+}
+
+#[test]
+fn a_turn_told_two_lines_ends_as_one_told_a_single_line() {
+    let repo = Repo::new("toldtwice");
+    let backend = FakeBackend::new();
+    let (host, worker) = one_worker(&repo, &backend);
+    let role = Caller::worker(&worker);
+    host.brief(&role, calls::Brief {}).unwrap();
+    let questions = ["Which name?", "Which place?"].map(|text| asks(&host, &worker, text));
+    for question in questions {
+        host.answer(question, "notes").unwrap();
+    }
+    // Both lines are still to be read, so the turn's end lets the worker go to read them.
+    assert_eq!(host.turn_ends(&role, calls::TurnEnds {}), None);
+}
+
+/// A worker that asked and whose session then stopped, which leaves its task stuck for a person.
+fn asker_gone(repo: &Repo, backend: &FakeBackend) -> (TestHost, EventId, SessionId) {
+    let (host, asker) = one_worker(repo, backend);
+    host.brief(&Caller::worker(&asker), calls::Brief {})
+        .unwrap();
+    let question = asks(&host, &asker, "Which name?");
+    assert_eq!(
+        host.turn_ends(&Caller::worker(&asker), calls::TurnEnds {}),
+        None
+    );
+    backend.set_state(&asker, SessionState::Stopped);
+    host.observe_workers().unwrap();
+    (host, question, asker)
+}
+
+/// The worker a person's retry gives the stuck task to, with the brief it first read.
+fn retried(host: &TestHost, backend: &FakeBackend) -> (SessionId, String) {
+    let retry = ended_retry_offer(host).expect("the task asks a person");
+    host.decide_engine(retry).unwrap();
+    host.arc().drained();
+    let heir = backend.launched().last().unwrap().0.clone();
+    let brief = common::heard(&host.brief(&Caller::worker(&heir), calls::Brief {}).unwrap());
+    (heir, brief)
+}
+
+/// Asserts that `heir`, whose first brief was `brief`, was shown the open `question`, is pushed on as it stops, and hears the answer.
+fn hears_the_question_it_took_over(
+    host: &TestHost,
+    question: EventId,
+    heir: &SessionId,
+    brief: &str,
+) {
+    assert!(brief.contains("Which name?"), "{brief}");
+    assert!(brief.contains("Not answered yet"), "{brief}");
+    let role = Caller::worker(heir);
+    assert_eq!(
+        host.turn_ends(&role, calls::TurnEnds {}),
+        Some(Told::Unreturned(Returns::Result))
+    );
+    let feed = host.feed(&role);
+    let _ = lines(&feed);
+    host.answer(question, "Use notes.").unwrap();
+    let heard = lines(&feed);
+    assert!(
+        heard.iter().any(|line| line.contains("Use notes.")),
+        "{heard:?}"
+    );
+}
+
+#[test]
+fn a_worker_a_person_retried_onto_the_task_hears_the_answer_to_its_open_question() {
+    let repo = Repo::new("takenover");
+    let backend = FakeBackend::new();
+    let (host, question, asker) = asker_gone(&repo, &backend);
+    let (heir, brief) = retried(&host, &backend);
+    assert_ne!(heir, asker);
+    hears_the_question_it_took_over(&host, question, &heir, &brief);
+}
+
+#[test]
+fn a_worker_a_person_relaunched_onto_the_task_hears_the_answer_to_its_open_question() {
+    let repo = Repo::new("relaunchedasker");
+    let backend = FakeBackend::new();
+    let (host, asker) = one_worker(&repo, &backend);
+    host.brief(&Caller::worker(&asker), calls::Brief {})
+        .unwrap();
+    let question = asks(&host, &asker, "Which name?");
+    let stall = stall_unreadable(&repo, &backend, &host, &asker);
+    host.decide(stall.id(), "relaunch").unwrap();
+    host.arc().drained();
+    let heir = backend.launched().last().unwrap().0.clone();
+    assert_ne!(heir, asker);
+    let brief = common::heard(&host.brief(&Caller::worker(&heir), calls::Brief {}).unwrap());
+    hears_the_question_it_took_over(&host, question, &heir, &brief);
+}
+
+#[test]
+fn a_worker_that_took_over_a_task_with_an_open_question_stalls_as_any_other() {
+    let repo = Repo::new("takenidle");
+    let backend = FakeBackend::new();
+    let (host, question, _) = asker_gone(&repo, &backend);
+    let (heir, _) = retried(&host, &backend);
+    let launched = backend.launched().len();
+    read_as(&host, &backend, &heir, SessionState::Idle, 2);
+    assert_eq!(backend.launched().len(), launched + 1);
+    assert!(host.event_waits(&question.to_string()).is_open());
+}
+
+#[test]
+fn an_answer_given_while_no_worker_holds_the_task_is_in_the_next_workers_first_brief() {
+    let repo = Repo::new("answeredunheld");
+    let backend = FakeBackend::new();
+    let (host, question, _) = asker_gone(&repo, &backend);
+    host.answer(question, "Use notes.").unwrap();
+    let (_, brief) = retried(&host, &backend);
+    for said in ["Which name?", "Use notes."] {
+        assert!(brief.contains(said), "{said}: {brief}");
+    }
+}
+
+#[test]
+fn a_question_closes_once_the_worker_that_took_over_its_task_hands_it_back() {
+    let repo = Repo::new("takenfinished");
+    let backend = FakeBackend::new();
+    let (host, question, _) = asker_gone(&repo, &backend);
+    let (heir, _) = retried(&host, &backend);
+    assert_eq!(
+        finish(&repo, &backend, &host, &heir, "done\n"),
+        Taken::default()
+    );
+    host.drained();
+    assert!(!host.status(calls::Status {}).open.contains(&question));
+}
+
+#[test]
+fn a_question_closes_with_its_dropped_change_and_no_longer_holds_the_supervisors_turn() {
+    let repo = Repo::new("droppedquestion");
+    let backend = FakeBackend::new();
+    let (host, question, _) = asker_gone(&repo, &backend);
+    let (id, launch, _) = backend.supervisors()[0].clone();
+    let supervisor = Caller::launched(&id, launch.name());
+    let held = host.turn_ends(&supervisor, calls::TurnEnds {});
+    assert!(
+        matches!(&held, Some(Told::SupervisorOpen(open)) if open.contains(&question)),
+        "{held:?}"
+    );
+
+    let drops = (host.status(calls::Status {}).slot.decisions.iter())
+        .flat_map(Decision::offers)
+        .find(|offer| matches!(offer, Decided::Drop { .. }))
+        .expect("a stuck task offers to drop its change");
+    host.decide_engine(drops).unwrap();
+    host.arc().drained();
+    assert!(!host.status(calls::Status {}).open.contains(&question));
+    assert_eq!(host.turn_ends(&supervisor, calls::TurnEnds {}), None);
 }

@@ -22,6 +22,7 @@ use super::edge::Seated;
 use super::lanes::Lane;
 use super::owner::{Owner, Then};
 use crate::Error;
+use crate::events::asked_on_task_of;
 use crate::ids::Who;
 
 /// The edits the worktree of the session of `who` holds over `input`, committed through the engine.
@@ -282,9 +283,9 @@ impl Owner {
             && self.job.backend.longest_quiet().is_some_and(past)
     }
 
-    /// The one decision of whether the host relaunches `holder` or leaves it to a person: `WaitsOnPerson` while an open `ask` or `Uncarried` decision stands on it, `Allowed` while it holds unreturned work under the host relaunch bound, and `Exhausted` otherwise.
-    pub(super) fn host_relaunch(&self, holder: TaskHolder) -> Relaunch {
-        if self.holder_asks(holder) {
+    /// The one decision of whether the host relaunches `holder`, worked by the session `id`, none when its launch gave none, or leaves it to a person: `WaitsOnPerson` while that session waits on a question or an `Uncarried` decision stands on the task, `Allowed` while it holds unreturned work under the host relaunch bound, and `Exhausted` otherwise.
+    pub(super) fn host_relaunch(&self, id: Option<&SessionId>, holder: TaskHolder) -> Relaunch {
+        if self.waits_on_question(id, holder) {
             return Relaunch::WaitsOnPerson;
         }
         self.state.carrying.relaunch(holder)
@@ -301,7 +302,7 @@ impl Owner {
             return;
         }
         let why = Some(stall_words(stall));
-        match self.host_relaunch(holder) {
+        match self.host_relaunch(Some(id), holder) {
             Relaunch::WaitsOnPerson => {}
             Relaunch::Allowed => self.relaunch_session(id.clone(), who, None, None, why),
             Relaunch::Exhausted => self.end_holder(id.clone(), who, why),
@@ -323,7 +324,7 @@ impl Owner {
                 self.unstall(id);
                 self.state.host.crew.remove(id);
                 self.retire(id.clone(), who);
-                let end = match self.host_relaunch(holder) {
+                let end = match self.host_relaunch(Some(id), holder) {
                     Relaunch::Allowed => SessionEnd::Relaunched {
                         kept: None,
                         model: None,
@@ -460,7 +461,8 @@ impl Owner {
                     return;
                 }
                 if self.waits_on_check(id)
-                    || self.host_relaunch(TaskHolder::Seat(seat)) == Relaunch::WaitsOnPerson
+                    || self.host_relaunch(Some(id), TaskHolder::Seat(seat))
+                        == Relaunch::WaitsOnPerson
                 {
                     return;
                 }
@@ -472,7 +474,7 @@ impl Owner {
                 }
             }
             None if task => {
-                if self.host_relaunch(TaskHolder::Seat(seat)) == Relaunch::WaitsOnPerson {
+                if self.host_relaunch(Some(id), TaskHolder::Seat(seat)) == Relaunch::WaitsOnPerson {
                     return;
                 }
                 self.idle_pass(id, who, true);
@@ -521,7 +523,8 @@ impl Owner {
                         None
                     });
                     let why = why.map(fair_base::WordsOf::widen);
-                    let action = match owner.host_relaunch(TaskHolder::Seat(seat)) {
+                    let holder = TaskHolder::Seat(seat);
+                    let action = match owner.host_relaunch(Some(&id), holder) {
                         Relaunch::Allowed => CloseAction::Relaunch {
                             model: None,
                             by: None,
@@ -582,7 +585,7 @@ impl Owner {
                 self.state.host.crew.remove(id);
                 self.retire(id.clone(), who);
                 let why = Some(stall_words(Stall::Unwoken));
-                let end = match self.host_relaunch(holder) {
+                let end = match self.host_relaunch(Some(id), holder) {
                     Relaunch::Allowed => SessionEnd::Relaunched {
                         kept: None,
                         model: None,
@@ -793,17 +796,30 @@ impl Owner {
         self.worker_checks.values().any(|worker| worker == id)
     }
 
-    /// Whether `holder` waits on an open question its seat asked.
-    fn holder_asks(&self, holder: TaskHolder) -> bool {
+    /// Whether the session `id` waits on an open question of the task `holder` holds: one it asked itself, or one logged without its asker. A session that took the task over asked none of them.
+    fn waits_on_question(&self, id: Option<&SessionId>, holder: TaskHolder) -> bool {
         let TaskHolder::Seat(seat) = holder else {
             return false;
         };
+        self.state.events.open_questions().any(|(_, question)| {
+            asked_on_task_of(question, &self.state.carrying, seat)
+                && (question.asker.as_ref()).is_none_or(|asker| Some(&asker.session) == id)
+        })
+    }
+
+    /// Closes each open question whose task is over, whether or not a seat still holds it. One logged without its task closes when the engine tells its seat the task ended.
+    pub(super) fn close_finished_questions(&mut self) {
         let slot = self.state.carrying.slot();
-        !self
-            .state
-            .events
-            .open_asked_by(seat, slot.tile_held(holder))
-            .is_empty()
+        let over: Vec<EventId> = (self.state.events.open_questions())
+            .filter(|(_, question)| {
+                (question.asker.as_ref())
+                    .is_some_and(|asker| !slot.task_open(asker.change, asker.task))
+            })
+            .map(|(id, _)| id)
+            .collect();
+        for id in over {
+            self.state.events.close(id);
+        }
     }
 
     /// Whether the session `id` waits on a person: an open question of its own or an `Uncarried` decision on its task.
@@ -814,7 +830,7 @@ impl Owner {
         let Some(seat) = member.who.seat(&self.state.carrying) else {
             return false;
         };
-        self.host_relaunch(TaskHolder::Seat(seat)) == Relaunch::WaitsOnPerson
+        self.host_relaunch(Some(id), TaskHolder::Seat(seat)) == Relaunch::WaitsOnPerson
     }
 
     /// Whether the session of `who` holds a task the change in the slot runs.

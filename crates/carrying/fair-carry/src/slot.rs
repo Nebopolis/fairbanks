@@ -1872,6 +1872,14 @@ impl SlotView<'_> {
             .map(fair_schedule::PlanTile::key)
     }
 
+    /// Whether task `task` of change `change` is still to be done: the change runs, and the task is neither accepted nor left unfinished.
+    #[must_use]
+    pub fn task_open(&self, change: ChangeId, task: TaskId) -> bool {
+        let state = &self.carrying.state;
+        matches!(&*state.slot, Slot::Running(running) if running.id == change)
+            && state.tasks.state(task).is_some_and(|state| !state.closed())
+    }
+
     /// Whether work is held for a resume.
     #[must_use]
     pub fn paused(&self) -> bool {
