@@ -3793,6 +3793,28 @@ fn a_worker_read_by_turns_as_idle_and_working_with_no_progress_is_relaunched() {
 }
 
 #[test]
+fn a_worker_that_moves_between_idle_readings_is_left_alone() {
+    let repo = Repo::new("moving");
+    let backend = FakeBackend::new();
+    backend.measure_progress(BOUND);
+    let (host, worker) = one_worker(&repo, &backend);
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    let start = Instant::now();
+    for round in 0..4 {
+        backend.set_state(&worker, SessionState::Idle);
+        host.observe_workers_at(start + MINUTE * (2 * round))
+            .unwrap();
+        backend.progress(&worker);
+        backend.set_state(&worker, SessionState::Working);
+        host.observe_workers_at(start + MINUTE * (2 * round + 1))
+            .unwrap();
+    }
+    assert_eq!(backend.launched().len(), 1);
+    assert_eq!(stuck_events(&host), [] as [Event; 0]);
+}
+
+#[test]
 fn a_worker_whose_progress_moves_is_not_raised_however_long_its_turn_runs() {
     let repo = Repo::new("progressing");
     let backend = FakeBackend::new();
