@@ -65,14 +65,14 @@ impl WorkUnit {
         inputs(&design, wakers(&self.stated, rows, at), self.stated.also())
     }
 
-    /// The nodes that `was`, this unit at `was_at`, derived from otherwise than it does at `at`: those whose content differs and those of a row that wakes it; none where anything else of what it derives from differs.
+    /// The nodes that `was`, this unit at the revision beside it, derived from otherwise than it does at `at`: those whose content differs and those of a row that wakes it, each it derives from where it is new; none where anything else of what it derives from differs.
     pub(crate) fn rereads(
         &self,
         rows: &RowRoles,
         at: &ProjectAt<'_>,
-        (was, was_at): (&WorkUnit, &ProjectAt<'_>),
+        was: Option<(&WorkUnit, &ProjectAt<'_>)>,
     ) -> Option<BTreeSet<NodeKey>> {
-        if self.stated.also() != was.stated.also() {
+        if self.stated.also() != was.map_or(&[][..], |(was, _)| was.stated.also()) {
             return None;
         }
         let reads = |unit: &WorkUnit| -> BTreeMap<PartKey, ReadDigest> {
@@ -81,7 +81,7 @@ impl WorkUnit {
                 .map(|read| (read.part.clone(), read.read))
                 .collect()
         };
-        let (now, before) = (reads(self), reads(was));
+        let (now, before) = (reads(self), was.map_or_default(|(was, _)| reads(was)));
         let mut nodes = BTreeSet::new();
         for part in now.keys().chain(before.keys()) {
             if now.get(part) != before.get(part) {
@@ -92,7 +92,9 @@ impl WorkUnit {
             }
         }
         let now: BTreeSet<&Tie> = wakers(&self.stated, rows, at).collect();
-        let before: BTreeSet<&Tie> = wakers(&was.stated, rows, was_at).collect();
+        let before: BTreeSet<&Tie> = (was.into_iter())
+            .flat_map(|(was, was_at)| wakers(&was.stated, rows, was_at))
+            .collect();
         for tie in now.symmetric_difference(&before) {
             nodes.insert(tie.node()?);
         }

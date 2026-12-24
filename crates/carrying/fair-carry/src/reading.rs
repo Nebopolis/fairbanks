@@ -1163,7 +1163,7 @@ impl HandEdits<'_> {
     }
 }
 
-/// What the edit from `before` to `after`, each with the findings its pages show, left saying what it said, `nodes` being what is left of what each node it changed said: its nodes; and each unit whose inputs it moved and asks nothing of. Where it changed the design's text `alone` and left all of it so, that is every unit, whatever of that text its layer reads. Else it is each unit of the layer that judges what carries a node, where `answered` holds each node it derives from otherwise.
+/// What the edit from `before` to `after`, each with the findings its pages show, left saying what it said, `nodes` being what is left of what each node it changed said: its nodes; and each unit it made or whose inputs it moved, and asks nothing of. Where it changed the design's text `alone` and left all of it so, that is every unit it did not make, whatever of that text its layer reads. Else it is each unit of a layer that ties code to nodes, where `answered` holds each node it derives from otherwise, and where someone compared each node of a unit it made.
 fn left_same(
     engine: &Engine,
     (before, held): (ProjectAt<'_>, &Found),
@@ -1179,21 +1179,30 @@ fn left_same(
     }
     let all = alone && says_what_it_said(was.design(), (now.design(), now.ties()), || nodes);
     let (was_works, now_works) = (Engine::works(&before)?, Engine::works(&after)?);
-    let carries = TieRole::code(CodeRole::CARRIES);
-    same.with_units(&was_works, &now_works, |unit| {
-        if all {
+    let ties = [CodeRole::CARRIES, CodeRole::PLACES].map(TieRole::code);
+    same.with_units(&was_works, &now_works, |unit, is_new| {
+        if all && !is_new {
             return Ok(true);
         }
-        let judges = (now_works.stage_of(&unit.stage))
-            .is_some_and(|stage| stage.layer.facts().rows.judges.contains(&carries));
-        if !judges {
+        let ties_code = (now_works.stage_of(&unit.stage)).is_some_and(|stage| {
+            let states = &stage.layer.facts().rows.states;
+            ties.iter().any(|role| states.contains(role))
+        });
+        if !ties_code {
             return Ok(false);
         }
-        let Some(reread) = now_works.rereads(unit, now, (&was_works, was)) else {
+        let Some(reread) =
+            (now_works.rereads(unit, now, (&was_works, was))).filter(|reread| !reread.is_empty())
+        else {
             return Ok(false);
         };
         for node in reread {
-            if !answered.node(node).map_err(crate::trees::unreadable)? {
+            let is_answered = if is_new {
+                answered.compared().settles(node)
+            } else {
+                answered.node(node).map_err(crate::trees::unreadable)?
+            };
+            if !is_answered {
                 return Ok(false);
             }
         }

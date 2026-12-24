@@ -19,10 +19,10 @@ struct Same {
     now: Digest,
 }
 
-/// What a unit derived from before the edits that asked nothing of it, and derives from now.
+/// What a unit derived from before the edits that asked nothing of it, none where they made it, and derives from now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Derives {
-    was: Digest,
+    was: Option<Digest>,
     now: Digest,
 }
 
@@ -101,15 +101,15 @@ impl SaysSame {
         }
     }
 
-    /// Adds each unit whose inputs the edit moved, from those in `before` to those in `after`, that `asks_nothing` says it asks nothing of.
+    /// Adds each unit the edit made, or whose inputs it moved from those in `before` to those in `after`, that `asks_nothing`, told which it made, says it asks nothing of.
     pub(crate) fn with_units<E>(
         mut self,
         before: &Works,
         after: &Works,
-        asks_nothing: impl Fn(&LayerUnit) -> Result<bool, E>,
+        asks_nothing: impl Fn(&LayerUnit, bool) -> Result<bool, E>,
     ) -> Result<SaysSame, E> {
         for (unit, was, now) in after.moved_since(before) {
-            if asks_nothing(&unit)? {
+            if asks_nothing(&unit, was.is_none())? {
                 self.units.push((unit, Derives { was, now }));
             }
         }
@@ -131,7 +131,7 @@ impl SaysSame {
         let mut units: BTreeMap<LayerUnit, Derives> =
             std::mem::take(&mut self.units).into_iter().collect();
         for (unit, mut derives) in later.units {
-            if let Some(first) = units.get(&unit).filter(|first| first.now == derives.was) {
+            if let Some(first) = (units.get(&unit)).filter(|first| derives.was == Some(first.now)) {
                 derives.was = first.was;
             }
             units.insert(unit, derives);
@@ -169,8 +169,8 @@ impl SaysSame {
         (self.standing(design).map(|(node, same)| (node, same.was))).collect()
     }
 
-    /// What each unit that stands in `works` derived from.
-    pub(crate) fn derived(&self, works: &Works) -> BTreeMap<LayerUnit, Digest> {
+    /// What each unit that stands in `works` derived from, none for one the edits made.
+    pub(crate) fn derived(&self, works: &Works) -> BTreeMap<LayerUnit, Option<Digest>> {
         (self.units.iter())
             .filter(|(unit, derives)| works.inputs(unit) == Some(derives.now))
             .map(|(unit, derives)| (unit.clone(), derives.was))

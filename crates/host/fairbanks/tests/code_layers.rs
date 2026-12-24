@@ -3709,6 +3709,78 @@ fn a_node_and_its_code_changed_together_and_confirmed_ask_no_code_worker() {
     );
 }
 
+/// Moves `fits` into a new module beside a new constant, in the design, the code and the table, and confirms each node of `looked`.
+fn module_split(repo: &Repo, looked: &[&str]) {
+    let fits = "\n/// Whether one more item fits.\npub fn fits(count: i64) -> bool {\n    count < MAX_ITEMS\n}\n";
+    let root = repo.read("src/lib.rs").replace(fits, "\nmod limits;\n");
+    repo.write("src/lib.rs", &root);
+    repo.write(
+        "src/limits.rs",
+        &format!("//! What a list holds.\n\nuse crate::MAX_ITEMS;\n\n/// The fewest items.\npub const MIN_ITEMS: i64 = 1;\n{fits}"),
+    );
+    repo.write(
+        "design/items.fair",
+        &format!("{DESIGN}const min_items: int = 1\n"),
+    );
+    let count = repo.id("count");
+    let table: String = (repo.read(TIES_PATH).lines())
+        .map(|line| {
+            let moves = line.contains("\tfits\t") || line.starts_with(&format!("{count}\t"));
+            let line = if moves {
+                line.replace("src/lib.rs", "src/limits.rs")
+            } else {
+                line.to_owned()
+            };
+            line + "\n"
+        })
+        .collect();
+    repo.write(
+        TIES_PATH,
+        &format!("{table}min_items\tapp:src/limits.rs\tMIN_ITEMS\tcarries\nmin_items\tapp:src/limits.rs\t\tplaces\n"),
+    );
+    let mut fmt = std::process::Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+    fmt.current_dir(&repo.0).args(["design", "fmt", "design"]);
+    assert!(common::ran(fmt).succeeded(), "fmt");
+    for node in looked {
+        confirm(repo, node);
+    }
+}
+
+#[test]
+fn a_new_file_whose_nodes_someone_confirmed_is_taken_as_it_stands() {
+    let backend = FakeBackend::new();
+    let (repo, host, _) = carried("confirmed-file", &backend);
+    module_split(&repo, &["count", "r_bounded", "min_items"]);
+    let written = repo.read("src/limits.rs");
+    host.poke();
+    host.look();
+    let slot = host.status(calls::Status {}).slot;
+    let asked = slot.change.map(|change| {
+        let (shown, _) = host.change_shown(&change.id.spelled()).unwrap();
+        (shown.tasks.iter())
+            .map(|task| format!("{} {} {:?}", task.stage, task.direction, task.why))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!((slot.stands, asked), (JobStands::Settled, None));
+    assert_eq!(repo.read("src/limits.rs"), written);
+    for path in ["src/lib.rs", "src/limits.rs"] {
+        assert_eq!(recorded(&repo, path), head_line(&repo, path));
+    }
+    // The skeleton follows the code.
+    let copy = |path: &str| repo.read(&format!(".fair/layers/app/skeleton/{path}"));
+    assert!(copy("src/lib.rs").contains("mod limits;"));
+    assert!(!copy("src/lib.rs").contains("fn fits"));
+    assert!(copy("src/limits.rs").contains("todo!()"));
+}
+
+#[test]
+fn a_new_file_that_holds_a_node_nobody_confirmed_asks_a_code_worker() {
+    let backend = FakeBackend::new();
+    let (repo, host, _) = carried("unconfirmed-file", &backend);
+    module_split(&repo, &["count", "r_bounded"]);
+    assert!(bodies_asked(&host).is_some());
+}
+
 /// The stamp cell of each `carries` or `tests` row of `node` in the table at HEAD, in order.
 fn stamps_of(repo: &Repo, node: &str) -> Vec<String> {
     let id = repo.id(node);

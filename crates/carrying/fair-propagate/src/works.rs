@@ -212,18 +212,18 @@ impl Works {
             .collect()
     }
 
-    /// Each unit both hold whose inputs differ, with its inputs in `was`, then here.
+    /// Each unit whose inputs differ from those in `was`, with those, none where it is new, then its inputs here.
     pub fn moved_since(
         &self,
         was: &Works,
-    ) -> impl Iterator<Item = (LayerUnit, fair_base::Digest, fair_base::Digest)> {
+    ) -> impl Iterator<Item = (LayerUnit, Option<fair_base::Digest>, fair_base::Digest)> {
         self.units().filter_map(|(_, unit, _)| {
-            let (before, now) = (was.inputs(&unit)?, self.inputs(&unit)?);
-            (before != now).then_some((unit, before, now))
+            let (before, now) = (was.inputs(&unit), self.inputs(&unit)?);
+            (before != Some(now)).then_some((unit, before, now))
         })
     }
 
-    /// The nodes `unit` derives from otherwise here, at `at`, than in `was`, at `was_at`; none where anything else of what it derives from differs.
+    /// The nodes `unit` derives from otherwise here, at `at`, than in `was`, at `was_at`, each it derives from where it is new; none where anything else of what it derives from differs.
     #[must_use]
     pub fn rereads(
         &self,
@@ -232,26 +232,28 @@ impl Works {
         (was, was_at): (&Works, &ProjectAt<'_>),
     ) -> Option<BTreeSet<NodeKey>> {
         let rows = self.stages.get(&unit.stage)?.1.rows();
-        (self.unit(unit)?).rereads(rows, at, (was.unit(unit)?, was_at))
+        (self.unit(unit)?).rereads(rows, at, was.unit(unit).map(|was| (was, was_at)))
     }
 
-    /// Each unit the record holds at the inputs `derived` gives it, or at those it would have at `at` had each node of `was` the digest it gives there, with its inputs now: the units carried from what those were, and current but for them.
+    /// Each unit the record holds at the inputs `derived` gives it, or does not hold where `derived` gives none, and each it holds at those it would have at `at` had each node of `was` the digest it gives there, with its inputs now: the units carried from what those were, and current but for them.
     #[must_use]
     pub fn moved_by(
         &self,
         record: &CarryRecord,
         at: &ProjectAt<'_>,
         was: &BTreeMap<NodeKey, fair_base::Digest>,
-        derived: &BTreeMap<LayerUnit, fair_base::Digest>,
+        derived: &BTreeMap<LayerUnit, Option<fair_base::Digest>>,
     ) -> Vec<((Stage, UnitKey), fair_base::Digest)> {
         (self.stages.values())
             .flat_map(|(stage, work)| work.units().iter().map(move |unit| (stage, work, unit)))
             .filter_map(|(stage, work, (key, unit))| {
                 let of = LayerUnit::of(stage, key.clone());
-                let (carried, now) = (record.part(&of)?, work.inputs(key)?);
-                (carried != now
+                let (carried, now) = (record.part(&of), work.inputs(key)?);
+                (carried != Some(now)
                     && (derived.get(&of) == Some(&carried)
-                        || carried == unit.inputs_of(work.rows(), at, was)))
+                        || carried.is_some_and(|carried| {
+                            carried == unit.inputs_of(work.rows(), at, was)
+                        })))
                 .then(|| ((stage.clone(), key.clone()), now))
             })
             .collect()
