@@ -1,0 +1,148 @@
+# fair
+use std.observed { outside }
+section s1
+enum Turn = working | told | due | sent_back | idle | stalled
+enum event = e1 | e2 | e3 | e4 | e5 | e6 | e7 | e8 | e9 | e10
+record Worker { x1: int, x2: bool } where 0 ≤ x1
+record Host { turn: Turn, awaits: int, lines: int, x3: int, x9: int, worker: Worker } where (
+  0 ≤ awaits
+  ∧ 0 ≤ lines
+  ∧ 0 ≤ x3
+  ∧ 0 ≤ x9
+  ∧ x9 ≤ 1
+  ∧ worker.x1 + x3 = awaits + lines
+  ∧ (x3 > 0 ⇒ worker.x2)
+  ∧ ((turn = working ∨ turn = due) ∧ worker.x2 ⇒ lines = 0)
+  ∧ (turn = sent_back ⇒ lines = 0)
+  ∧ (turn = stalled ⇒ lines = 0 ∧ awaits = 0)
+  ∧ (turn = idle ⇒ lines = 0 ∧ awaits > 0 ∧ ¬ worker.x2)
+)
+section s2
+component worker
+  via outside
+component checks
+  via outside
+component runtime
+  via outside
+component host
+  var h: Host
+  machine m1 over h.turn on event initial working terminal stalled otherwise stay
+    working, told, due, sent_back on e8 when h.worker.x2 → stay do f1
+    working, told, due, sent_back on e1 when h.x3 > 0 → stay do f7
+    working on e2 when h.worker.x2 ∧ h.x3 = 0
+      | h.awaits > 0 → idle do f2
+      | else → sent_back do f9
+    due on e2 when h.worker.x2 ∧ h.x3 = 0
+      | h.awaits > 0 → idle do f2
+      | else → sent_back do f9
+    told on e2 when h.x3 = 0 → due do f2
+    sent_back on e2 when h.worker.x2 ∧ h.x3 = 0
+      | h.awaits > 0 → idle do f2
+      | else → stalled
+    idle on e3 → working do f3
+    working, told, due, sent_back on e3 when h.awaits > 0 → told do f3
+    working, told, due on e4 when h.x3 = 0 → stay do f4
+    working, told, due, sent_back on e5 when h.awaits = 0
+      | h.x9 = 0 → stay do f8
+      | h.lines > 0 → told do f9
+      | else → stalled
+    working, told, due, sent_back on e10 → stay do f9
+    sent_back on e6 → stay do f5
+    working, told, due, sent_back on e7 → told do f6
+    idle on e7 → working do f6
+    rule r1 must then h.worker.x1 > 0 ∧ h.turn' = sent_back ⇒ h.turn = sent_back
+    rule r2 must then h.worker.x1 > 0 ∧ h.turn' = stalled ⇒ h.turn = stalled
+    rule r3 must when event.e2 ∧ h.worker.x2 ∧ h.x3 = 0 ∧ h.worker.x1 = 0 ∧ h.turn = working then (
+      h.turn' = sent_back
+    )
+    rule r4 must when (
+      event.e2 ∧ h.worker.x2 ∧ h.x3 = 0 ∧ h.worker.x1 = 0 ∧ h.turn = sent_back
+    ) then h.turn' = stalled
+    rule r5 must when event.e2 ∧ h.worker.x2 ∧ h.x3 = 0 ∧ h.worker.x1 = 0 ∧ h.turn = due then (
+      h.turn' = sent_back
+    )
+    rule r6 must when event.e5 ∧ ¬ h.worker.x2 ∧ h.worker.x1 = 0 ∧ h.x9 > 0 then h.turn' = stalled
+    rule r15 must when event.e5 ∧ h.awaits = 0 ∧ ¬ (h.turn = stalled) then (
+      h.x9' > h.x9 ∨ h.lines > 0 ∨ h.turn' = stalled
+    )
+    rule r16 must when event.e9 then h.x9' = h.x9
+    rule r17 must when event.e10 ∧ h.turn = working then h.x9' = 0
+    rule r18 must when event.e2 ∧ ¬ (h.turn = sent_back) then h.turn' = sent_back ⇒ h.x9' = 0
+    rule r7 must when event.e1 ∧ h.turn = working ∧ h.x3 > 0 then h.worker.x1' = h.worker.x1 + 1
+    rule r8 must when event.e3 ∧ h.awaits > 0 then h.lines' = h.lines + 1
+    rule r9 must when event.e4 ∧ h.turn = told ∧ h.x3 = 0 then (
+      h.worker.x1' = h.awaits ∧ h.worker.x2'
+    )
+    rule r10 must when event.e7 ∧ ¬ (h.turn = stalled) then h.lines' = h.worker.x1 + h.x3
+    rule r13 must when event.e5 ∧ h.turn = idle ∧ h.worker.x1 > 0 then h.turn' = idle
+    rule r14 must when event.e8 ∧ h.turn = working ∧ h.worker.x2 then h.awaits' = h.awaits + 1
+    rule r11 must when event.e2 ∧ h.x3 = 0 ∧ h.worker.x1 > 0 then ¬ h.worker.x2' ∨ h.turn = stalled
+    rule r12 must when event.e6 ∧ h.turn = sent_back then h.worker.x2'
+  effect f1 writes h.awaits, h.x3
+    rule q1 must then h.awaits' = h.awaits + 1 ∧ h.x3' = h.x3 + 1
+  effect f2 writes h.worker.x2
+    rule q2 must then ¬ h.worker.x2'
+  effect f3 writes h.awaits, h.lines, h.x9
+    rule q3 must then h.awaits' = h.awaits - 1 ∧ h.lines' = h.lines + 1 ∧ h.x9' = 0
+  effect f4 writes h.lines, h.worker.x1, h.worker.x2
+    rule q4 must then h.lines' = 0 ∧ h.worker.x1' = h.worker.x1 - h.lines ∧ h.worker.x2'
+  effect f5 writes h.worker.x2
+    rule q5 must then h.worker.x2'
+  effect f6 writes h.awaits, h.lines, h.x9
+    rule q6 must then h.awaits' = 0 ∧ h.lines' = h.lines + h.awaits ∧ h.x9' = 0
+  effect f7 writes h.x3, h.worker.x1
+    rule q7 must then h.x3' = h.x3 - 1 ∧ h.worker.x1' = h.worker.x1 + 1
+  effect f8 writes h.x9
+    rule q8 must then h.x9' = h.x9 + 1
+  effect f9 writes h.x9
+    rule q9 must then h.x9' = 0
+flow worker → host { event.e8, event.e1, event.e2, event.e4, event.e6, event.e10 }
+flow checks → host { event.e3 }
+flow runtime → host { event.e5, event.e7, event.e9 }
+section s3
+enum x20 = o1 | o2 | o3
+enum x21 = a1 | a2 | a3 | a4 | a5 | a7
+record Seat { x11: bool }
+record x22 { x23: x20, x4: bool, x5: bool, x6: bool, x7: bool, x8: bool, w1: Seat } where (
+  (x23 = o1 ⇒ ¬ w1.x11) ∧ (x23 = o2 ⇒ ¬ x5) ∧ (x23 = o3 ∧ w1.x11 ⇒ x5)
+)
+component seat
+  via outside
+component x27
+  via outside
+component x24
+  via outside
+component x25
+  var q: x22
+  machine m2 over q.x23 on x21 initial o1 terminal o3 otherwise stay
+    o1 on a1 → o2 do g1
+    o1 on a7 → o2 do g2
+    o2 on a2
+      | q.x4 ∧ ¬ q.x7 → o3 do g3
+      | else → o3 do g4
+    o2 on a4 → stay do g5
+    o2 on a5 → stay do g6
+    rule r20 must then q.w1.x11 ∧ q.x23' = o3 ⇒ q.x5'
+    rule r26 must when x21.a1 ∧ q.x23 = o1 then q.x23' = o2 ∧ q.x4'
+    rule r27 must when x21.a7 ∧ q.x23 = o1 then q.x23' = o2 ∧ ¬ q.x4'
+    rule r28 must when x21.a5 ∧ q.x23 = o2 then q.x7'
+    rule r21 must when x21.a4 ∧ q.x23 = o2 ∧ q.x4 then q.x8'
+    rule r22 must when x21.a4 ∧ q.x23 = o2 ∧ ¬ q.x4 then q.x8' = q.x8
+    rule r23 must when x21.a2 ∧ q.x23 = o2 ∧ q.x7 then q.x6'
+    rule r24 must when x21.a2 then q.x23 = o2 ⇒ q.x23' = o3
+    rule r25 must when x21.a2 ∧ q.x23 = o2 ∧ q.x4 ∧ ¬ q.x7 then q.x6' = q.x6
+  effect g1 writes q.x4, q.w1.x11, q.x5
+    rule q20 must then q.x4' ∧ q.w1.x11' ∧ ¬ q.x5'
+  effect g2 writes q.x4, q.w1.x11, q.x5
+    rule q21 must then ¬ q.x4' ∧ q.w1.x11' ∧ ¬ q.x5'
+  effect g3 writes q.x5
+    rule q22 must then q.x5'
+  effect g4 writes q.x5, q.x6
+    rule q23 must then q.x5' ∧ q.x6'
+  effect g5 writes q.x8
+    rule q24 must then q.x8' = (q.x8 ∨ q.x4)
+  effect g6 writes q.x7
+    rule q25 must then q.x7'
+flow seat → x25 { x21.a1, x21.a7, x21.a5 }
+flow x27 → x25 { x21.a4 }
+flow x24 → x25 { x21.a2 }
