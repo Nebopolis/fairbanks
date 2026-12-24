@@ -7,16 +7,18 @@
 //! checkout, a submodule the disk holds no file of reads from the
 //! submodule's repository at the commit HEAD pins, as the host reads it.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fair_base::{
     DesignFile, DesignHome, DirName, Fails as _, FileChanges, FileWrites, Files, FilesAs as _,
-    FilesWrite, FolderPath, RepoDir, RepoPath, Sink, Spelt, TextFile, Unreadable, Unwritten,
+    FilesWrite, FolderPath, KeptFolder, NodeKey, RepoDir, RepoPath, Sink, Spelt, TextFile,
+    Unreadable, Unwritten,
 };
 use fair_code::{Outside, Scip};
 use fair_facts::LiftIndex;
-use fair_form::{Print, Printout};
+use fair_form::{Fault, Format, Print, Printout, Raw};
 use fair_git::Git;
 use fair_lang::{Design, DesignChange, DesignFiles, NoDesign};
 use fair_lift::{LiftKinds, LiftReach, LiftScope};
@@ -92,6 +94,22 @@ impl fair_base::TypedText for NoBase {
 impl std::fmt::Display for NoBase {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         std::fmt::Display::fmt(&fair_base::Plainly(self), f)
+    }
+}
+
+/// Each word of a file that reads as a node key. A file that is no text names none.
+#[derive(Default)]
+struct KeysNamed(BTreeSet<NodeKey>);
+
+impl Format for KeysNamed {
+    type Fault = Fault;
+
+    fn read(raw: Raw<'_>) -> Result<KeysNamed, Fault> {
+        let text = raw.text().unwrap_or_default();
+        let words = text.split(|c: char| !c.is_ascii_alphanumeric());
+        Ok(KeysNamed(
+            words.filter_map(|word| word.parse().ok()).collect(),
+        ))
     }
 }
 
@@ -405,10 +423,43 @@ impl Folder {
         }
     }
 
-    /// What fmt writes of the design `at` reads, following unnamed nodes from HEAD when this folder lies in a git checkout with a readable design there.
+    /// What fmt writes of the design `at` reads, following unnamed nodes from HEAD when this folder lies in a git checkout with a readable design there. Rows that several changed nodes could take go where no file beside the design's text names their keys, since nothing is lost with them.
     fn formatted(&self, at: &ProjectAt<'_>) -> Result<DesignChange, ProjectError> {
-        let since = self.head_design()?;
-        (at.design().fmt(since.as_ref())).map_err(ProjectError::from)
+        let (design, since) = (at.design(), self.head_design()?);
+        let change = design.fmt(since.as_ref())?;
+        if design.doubts_after(&change).is_empty() {
+            return Ok(change);
+        }
+        Ok(design.fmt_known(since.as_ref(), &self.named()?)?)
+    }
+
+    /// Each node key that a file beside the design's text names, such as a tie, a confirmation, an open row, or what a layer keeps.
+    fn named(&self) -> Result<BTreeSet<NodeKey>, ProjectError> {
+        let mut paths = self.files.paths(&RepoDir::from(&FolderPath::top()))?;
+        paths.extend(self.files.paths(&KeptFolder::Shared.dir())?);
+        let mut keys = BTreeSet::new();
+        for path in paths {
+            if DesignFile::in_repo(&path).is_some_and(|file| file.as_text().is_some()) {
+                continue;
+            }
+            let read = self.files.read_as::<KeysNamed>(&path)?.present();
+            let named = read
+                .map_err(|fault| Unreadable::undecodable(&path, fair_base::said!(&fault)))?
+                .unwrap_or_default();
+            keys.extend(named.0);
+        }
+        Ok(keys)
+    }
+
+    /// What `writes`, a fmt of this folder, leaves in doubt: a finding for each changed node that could take any of several rows of the ids table, one of which a file beside the design names. Such a node has no key until a person settles it.
+    ///
+    /// # Errors
+    /// When the design does not read.
+    pub fn doubts_after(
+        &self,
+        writes: &DesignWrites,
+    ) -> Result<Vec<fair_lang::Finding>, ProjectError> {
+        Ok(self.at()?.design().doubts_after(&writes.design))
     }
 
     /// Each design file that the folder's fmt or the ties table's writer would change, with the text it would write: what [`Folder::fmt`] writes, and the ties table as its writer writes its rows. Writing them puts the folder in the form a lift adds to, and changes nothing else.

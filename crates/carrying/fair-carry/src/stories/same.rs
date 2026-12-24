@@ -78,7 +78,7 @@ fn rewritten(changes: &[(&str, &str)]) -> String {
 
 #[test]
 fn a_rewrite_that_says_the_same_asks_no_reader_and_no_worker_and_keeps_its_ties() {
-    let rewrites: [&[(&str, &str)]; 5] = [
+    let rewrites: [&[(&str, &str)]; 7] = [
         // A new name of its own, and of the node that reads it.
         &[("is_dark", "x_1")],
         // Another form of the same table.
@@ -100,6 +100,16 @@ fn a_rewrite_that_says_the_same_asks_no_reader_and_no_worker_and_keeps_its_ties(
             ("is_dark", "x_1"),
             ("is_light", "x_2"),
         ],
+        // A part cut out of it.
+        &[(
+            "fn is_dark(of_shade: shade) → bool = match of_shade | shade.dark → true | shade.light → false",
+            "fn is_dark(of_shade: shade) → bool = is_the(of_shade, shade.dark)\nfn is_the(left: shade, right: shade) → bool = left = right",
+        )],
+        // An untied part gone, which nothing reads.
+        &[(
+            "fn is_light(of_shade: shade) → bool = ¬ is_dark(of_shade)\n",
+            "",
+        )],
         // The node that reads it, alone.
         &[("¬ is_dark(of_shade)", "is_dark(of_shade) = false")],
     ];
@@ -137,6 +147,41 @@ fn a_rewrite_that_says_something_else_is_asked_of_a_worker() {
     );
     assert!(!host.working.is_empty(), "{:?}", host.said);
     assert_eq!(lagging(&story).len(), 1);
+}
+
+#[test]
+fn a_node_that_is_new_or_gone_is_read_where_it_says_something_of_its_own() {
+    let light = "fn is_light(of_shade: shade) → bool = ¬ is_dark(of_shade)\n";
+    let edits: [&[(&str, &str)]; 3] = [
+        // The tied function, put back into the one that reads it.
+        &[
+            (
+                "fn is_dark(of_shade: shade) → bool = match of_shade | shade.dark → true | shade.light → false\n",
+                "",
+            ),
+            ("¬ is_dark(of_shade)", "of_shade ≠ shade.dark"),
+        ],
+        // A function others may read.
+        &[(
+            light,
+            "fn is_light(of_shade: shade) → bool = ¬ is_dark(of_shade)\npub fn both(of_shade: shade) → bool = is_dark(of_shade)\n",
+        )],
+        // A function that says what it gives by a contract alone.
+        &[(
+            light,
+            "fn is_light(of_shade: shade) → bool = ¬ is_dark(of_shade)\nfn some(of_shade: shade) → int ∈ int where self > 2\n",
+        )],
+    ];
+    for changes in edits {
+        let story = story();
+        let mut host = carried(&story);
+        let text = rewritten(changes);
+        host.edit(
+            &[("design/code/source.fair", Some(&text))],
+            "Change what the design holds",
+        );
+        assert!(host.reader.is_some(), "{changes:?}: {:?}", host.said);
+    }
 }
 
 #[test]

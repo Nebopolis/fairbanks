@@ -1656,6 +1656,54 @@ fn folder_fmt_follows_unnamed_transitions_from_head_and_drops_deleted_nodes() {
 }
 
 #[test]
+fn folder_fmt_gives_rows_in_doubt_away_only_where_no_file_names_them() {
+    let dir = fair_os::Scratch::new().unwrap();
+    git(dir.path(), &["init", "-b", "main"]);
+    let of = |cases: &str| {
+        format!(
+            "# fair\nenum Kind = item | file | page\nfn weighs(kind: Kind) → int\n{cases}  | _ → 0\n"
+        )
+    };
+    let before = of("  | Kind.item → 1\n  | Kind.file → 2\n");
+    write(dir.path(), &[("design/kinds.fair", &before)]);
+    let design = dir.path().join("design");
+    let open = opening();
+    let fmt = || {
+        let folder = Folder::read(&design, &open).unwrap();
+        let writes = folder.fmt().unwrap().unwrap();
+        let doubts = folder.doubts_after(&writes).unwrap().len();
+        writes.write(&design).unwrap();
+        doubts
+    };
+    assert_eq!(fmt(), 0);
+    git(dir.path(), &["add", "."]);
+    git(dir.path(), &["commit", "-m", "initial"]);
+    let ids = read(&design.join("meta/ids.tsv"));
+    let cases: Vec<&str> = (ids.lines().filter(|line| line.contains("\tcase\t")))
+        .filter_map(|line| line.split('\t').next())
+        .collect();
+
+    // Three cases stand where two stood, and a file names the rows of all that stood.
+    let after = of("  | Kind.page → 5\n  | Kind.file → 6\n  | Kind.item → 7\n");
+    let row = format!("findings at ^{} wait\n", cases.join(", ^"));
+    write(
+        dir.path(),
+        &[("design/kinds.fair", &after), (".fair/notes", &row)],
+    );
+    assert_eq!(fmt(), 1);
+    assert_eq!(read(&design.join("meta/ids.tsv")), ids);
+
+    // With no file that names either, each case gets a row of its own.
+    write(dir.path(), &[(".fair/notes", "nothing waits\n")]);
+    assert_eq!(fmt(), 0);
+    let after = read(&design.join("meta/ids.tsv"));
+    let kept = cases.iter().filter(|case| after.contains(**case)).count();
+    assert_eq!(kept, 1, "the case that stands keeps its row: {after}");
+    assert_eq!(after.matches("\tcase\t").count(), 4, "{after}");
+    assert_eq!(fmt(), 0);
+}
+
+#[test]
 fn pinned_world_import_loads_world_contract_and_rejects_version_mismatch() {
     let dir = fair_os::Scratch::new().unwrap();
     let open = opening();
