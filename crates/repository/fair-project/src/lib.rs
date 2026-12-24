@@ -60,6 +60,7 @@ use fair_base::{
 use serde::Deserialize;
 
 /// The design tool's reads that join the design with its ties and code, and the text the tool prints of each.
+mod account;
 mod ask;
 /// The project's own findings of a revision: the declared checks' names, the ties table, and a file that does not read.
 mod check;
@@ -1119,7 +1120,7 @@ pub(crate) enum ToolOp {
         /// The design directory to compare with.
         after: PathBuf,
     },
-    /// Which nodes a change left saying what they said: `same` where only names in it changed or the check shows old and new equal for every input, else `look` with why, `new` or `gone`. A tie of a node that says the same stays current.
+    /// Which nodes a change left saying what they said: `same` where only names in it changed or the check shows old and new equal for every input, else `look` with why, `new` or `gone`. A tie of a node that says the same stays current. A node someone confirmed since is `compared`. It also names each code item that went from one node to another, `moved`, and each that no row ties any more, `lost`, which fails it.
     Same {
         /// The design directory before the change. Default: the design where the branch forked.
         #[arg(long)]

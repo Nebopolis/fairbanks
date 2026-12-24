@@ -181,7 +181,7 @@ impl fmt::Display for Fallen {
         match &self.why {
             Absent::Node { key } => write!(
                 f,
-                "`{}` names no node with a row in {}",
+                "`{}` names no node with a row in {}; where a change took the node away, `design same` names it and where its code went",
                 key.word(),
                 DesignFile::IDS
             ),

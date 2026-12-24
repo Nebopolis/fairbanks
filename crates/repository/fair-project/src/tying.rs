@@ -5,7 +5,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use clap::ValueEnum;
-use fair_base::{Cell, FieldsSchema, NodeKey, Unparsed, Word as _};
+use fair_base::{Cell, FieldsSchema, NodeKey, RepoPath, Unparsed, Word as _};
 use fair_code::CodeItems;
 use fair_form::{Fault, Format, Raw};
 use fair_lang::NodeName;
@@ -428,12 +428,13 @@ impl ProjectAt<'_> {
 
     /// `file` by its path in the repository, or as a row writes it where no deliverable's folder holds it.
     pub(crate) fn shown_file(&self, file: &FileAt) -> String {
-        (self.code.iter())
-            .find(|code| code.key == file.deliverable)
-            .map_or_else(
-                || file.word().to_string(),
-                |code| file.path.under(&code.dir).to_string(),
-            )
+        (self.file_path(file)).map_or_else(|| file.word().to_string(), |path| path.to_string())
+    }
+
+    /// The path of `file` in the repository, where a deliverable's folder holds it.
+    pub(crate) fn file_path(&self, file: &FileAt) -> Option<RepoPath> {
+        let code = (self.code.iter()).find(|code| code.key == file.deliverable)?;
+        Some(file.path.under(&code.dir))
     }
 }
 

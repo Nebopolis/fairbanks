@@ -6,6 +6,7 @@
 //! design commits a read commit lays, where work forked, what a host did not
 //! land, the cause of a land, and the paths an override writes again.
 
+use crate::account::Before;
 use crate::error::GitResult as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
@@ -171,6 +172,25 @@ impl Repository {
             }
             Err(error) => Err(error),
         }
+    }
+
+    /// The design kept in `folder` where `read` forked from the default line, with its ties table, or why there is no base design.
+    pub(crate) fn fork_before_in(
+        &self,
+        read: &ViewCommit,
+        folder: &RepoDir,
+    ) -> Result<Result<Before, NoBase>, ProjectError> {
+        let fork = match self.fork_status(read)? {
+            Ok(fork) => fork,
+            Err(why) => return Ok(Err(why)),
+        };
+        Ok(match self.fork_base_in(read, folder)? {
+            Ok(design) => Ok(Before {
+                design,
+                ties: self.at(&fork)?.ties_in(folder)?,
+            }),
+            Err(why) => Err(why),
+        })
     }
 
     /// Where `read` forked from the default line, or why it has no fork base.

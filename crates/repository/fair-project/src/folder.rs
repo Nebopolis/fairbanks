@@ -25,6 +25,7 @@ use fair_lift::{LiftKinds, LiftReach, LiftScope};
 use fair_os::{Disk, Places, WorkingTree};
 use fair_ties::{ConfirmedTable, TiesTable};
 
+use crate::account::Before;
 use crate::confirming::confirmed_path;
 
 use crate::error::{GitResult as _, io};
@@ -322,6 +323,27 @@ impl Folder {
     /// # Errors
     /// When git fails.
     pub fn fork_base(&self, opening: &Opening) -> Result<Result<Design, NoBase>, ProjectError> {
+        self.forked(opening, Repository::fork_base_in)
+    }
+
+    /// The design where the checkout's branch forked, with its ties table, or why there is none.
+    pub(crate) fn fork_before(
+        &self,
+        opening: &Opening,
+    ) -> Result<Result<Before, NoBase>, ProjectError> {
+        self.forked(opening, Repository::fork_before_in)
+    }
+
+    /// What `read` gives of this folder where the checkout's branch forked, or why there is no fork.
+    fn forked<T>(
+        &self,
+        opening: &Opening,
+        read: impl Fn(
+            &Repository,
+            &crate::ViewCommit,
+            &RepoDir,
+        ) -> Result<Result<T, NoBase>, ProjectError>,
+    ) -> Result<Result<T, NoBase>, ProjectError> {
         let (root, folder) = match self.checkout_dir()? {
             Ok(found) => found,
             Err(why) => return Ok(Err(why)),
@@ -333,7 +355,7 @@ impl Folder {
         let Some(head) = repository.head_born()? else {
             return Ok(Err(NoBase(NoBaseReason::NoCommits)));
         };
-        repository.fork_base_in(&head, &folder)
+        read(&repository, &head, &folder)
     }
 
     /// What lifting `scope` as far in as `reach` says adds to the design, declaring the folders it writes by `kinds`, its index of references joined with the index `index` names where given: each design file it changes with its new text. A `.fair` file gains the lift's lines after its own, which the language places and its printer writes; the ids table gains a key for each new node; the ties table gains a `carries` row for each node that states a code item, and for each method of an impl of a lifted trait for a lifted type, from the trait's op node. Every other byte stays, since the lift runs only on a design [`Folder::normalized`] leaves as it is. A lift of an unchanged tree over its own output changes nothing.

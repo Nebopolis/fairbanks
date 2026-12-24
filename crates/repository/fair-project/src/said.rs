@@ -6,6 +6,7 @@ use fair_form::Json;
 use fair_lang::{Compared, Edit, EditSummary, SameNode, Sameness};
 use serde::Serialize;
 
+use crate::account::ItemsMoved;
 use crate::{
     Confirmed, NoBase, ProjectAnswer, ProjectError, ProjectReach, Stale, TieRefused, TiesChanged,
     Uncompared,
@@ -62,37 +63,53 @@ pub(crate) enum ToolAnswer {
     Same(SameSaid),
 }
 
-/// The nodes a change reached, each as `same` prints it.
+/// The nodes a change reached, and the code items it moved to other nodes or lost, each as `same` prints it.
 #[derive(Serialize)]
 pub(crate) struct SameSaid {
     nodes: Vec<String>,
+    #[serde(flatten)]
+    items: ItemsMoved,
     same: usize,
     look: usize,
+    compared: usize,
     new: usize,
     gone: usize,
 }
 
 impl SameSaid {
-    pub(crate) fn of(nodes: &[SameNode]) -> SameSaid {
+    /// What is said of `nodes`, each by `said`, `is_compared` saying whether someone compared it since, and of `items`.
+    pub(crate) fn of(
+        nodes: &[SameNode],
+        said: impl Fn(&SameNode) -> String,
+        is_compared: impl Fn(&SameNode) -> bool,
+        items: ItemsMoved,
+    ) -> SameSaid {
         let of = |is: fn(&Sameness) -> bool| nodes.iter().filter(|node| is(&node.is)).count();
+        let looks = nodes
+            .iter()
+            .filter(|node| matches!(node.is, Sameness::Look(_)));
+        let compared = looks.filter(|node| is_compared(node)).count();
         // Those to look at first, then what is new or gone, then the rest.
         let mut nodes_said: Vec<(u8, String)> = (nodes.iter())
             .map(|node| {
                 let rank = match node.is {
+                    Sameness::Look(_) if is_compared(node) => 3,
                     Sameness::Look(_) => 0,
                     Sameness::New => 1,
                     Sameness::Gone => 2,
-                    Sameness::Shown => 3,
-                    Sameness::Respelled => 4,
+                    Sameness::Shown => 4,
+                    Sameness::Respelled => 5,
                 };
-                (rank, node.to_string())
+                (rank, said(node))
             })
             .collect();
         nodes_said.sort();
         SameSaid {
             nodes: nodes_said.into_iter().map(|(_, said)| said).collect(),
+            items,
             same: of(Sameness::is_same),
-            look: of(|is| matches!(is, Sameness::Look(_))),
+            look: of(|is| matches!(is, Sameness::Look(_))) - compared,
+            compared,
             new: of(|is| *is == Sameness::New),
             gone: of(|is| *is == Sameness::Gone),
         }
@@ -101,20 +118,22 @@ impl SameSaid {
 
 impl fmt::Display for SameSaid {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for node in &self.nodes {
-            writeln!(f, "{node}")?;
+        let ItemsMoved { moved, lost } = &self.items;
+        for line in lost.iter().chain(&self.nodes).chain(moved) {
+            writeln!(f, "{line}")?;
         }
         let SameSaid {
             same,
             look,
+            compared,
             new,
             gone,
             ..
         } = self;
-        let changed = self.nodes.len();
+        let (changed, moved, lost) = (self.nodes.len(), moved.len(), lost.len());
         writeln!(
             f,
-            "{changed} nodes changed: {same} same, {look} to look at, {new} new, {gone} gone"
+            "{changed} nodes changed: {same} same, {look} to look at, {compared} compared, {new} new, {gone} gone; {moved} code items moved, {lost} lost"
         )
     }
 }
@@ -243,7 +262,7 @@ impl fmt::Display for Overlay {
 }
 
 impl ToolSaid {
-    /// Whether it answered, and for an edit, whether its check let it be written.
+    /// Whether it answered, for an edit, whether its check let it be written, and for a `same`, whether the change lost no code item.
     #[must_use]
     pub fn ok(&self) -> bool {
         match &self.0 {
@@ -256,8 +275,8 @@ impl ToolSaid {
             | ToolAnswer::Costs(_)
             | ToolAnswer::Tied(_)
             | ToolAnswer::Confirmed(_)
-            | ToolAnswer::Stale(_)
-            | ToolAnswer::Same(_) => true,
+            | ToolAnswer::Stale(_) => true,
+            ToolAnswer::Same(same) => same.items.lost.is_empty(),
         }
     }
 
