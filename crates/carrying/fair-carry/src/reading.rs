@@ -2,18 +2,22 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use fair_base::{CommitOrigin, DesignFile, EditKind, ObjectId, Rename, RepoPath, Tier};
+use fair_base::{
+    CommitOrigin, DesignFile, EditKind, NodeKey, ObjectId, Rename, RepoPath, ShortHash, Tier,
+};
+use fair_lang::SameNode;
 use fair_layer::engine::{EditBlobs, Revision, Stage, StatedUnit as _};
-use fair_layer::{BriefText, Found, Noted, RowAt, UnitKey, Writes};
+use fair_layer::{BriefText, Found, HandEdit, Noted, RowAt, UnitKey, Writes};
 
 use crate::{CarryError, Carrying, DesignAccess, Engine, HandEdited, Model, Stands, StateFound};
 use fair_project::{
-    FileMode, Given, OnLine, ProjectAt, Repository, TreeFile, Unlanded, ViewCommit,
+    FileMode, Given, OnLine, ProjectAt, Repository, Snapshot, TreeFile, Unlanded, ViewCommit,
 };
 use fair_propagate::{CarryRecord, LayerUnit, Row, Rows, Works, kinds};
-use fair_ties::{Moves, Tie, TiesEdit};
+use fair_ties::{CodeRole, Moves, Tie, TieRole, TiesEdit};
 use serde::{Deserialize, Serialize};
 
+use crate::answered::Answered;
 use crate::error::Carried;
 use crate::same::{SaysSame, nodes_said, says_what_it_said};
 use crate::slot::{ReadingSpan, Slot};
@@ -470,10 +474,12 @@ pub(crate) struct CheckedReading {
 pub(crate) struct Follow {
     /// Tie rows the commits lost, hand edits no layer carries back, each node whose rows of the ties table they moved and no layer judges, and the design check's new findings.
     opened: Vec<Row>,
-    /// The hand edits no layer carries back, each at the blob the follow read, which a rows commit records.
+    /// The hand edits no layer carries back, or that ask nothing of the design, each at the blob the follow read, which a rows commit records.
     kept: Vec<(RepoPath, Option<fair_base::BlobId>)>,
     /// What the commits left saying what it said.
     same: SaysSame,
+    /// The fold of each node someone compared with its code whose rows do not show it yet.
+    agreed: BTreeMap<NodeKey, ShortHash>,
     asks: EditOwes,
     moves: Moves,
     renamed: Vec<Rename>,
@@ -1010,77 +1016,53 @@ impl StateRead<'_> {
         {
             works.read_before(&was);
         }
+        let nodes = nodes_said(before_at.design(), after_at.at().design());
+        let answered =
+            Answered::of(before.at()?, after.at()?, &nodes).map_err(crate::trees::unreadable)?;
         let moves = span.moves().clone();
         let lost: BTreeSet<fair_base::RowKey> = moves.asked.iter().map(Tie::row_key).collect();
         let mut opened: Vec<Row> = moves.asked.iter().map(lost_row).collect();
         opened.extend(new_findings(design, &lost, &open));
         let record = CarryRecord::at(&after, engine.layers())?;
-        let (mut back, mut fresh, mut kept) = (Vec::new(), BTreeMap::new(), Vec::new());
+        let edits = HandEdits {
+            repository,
+            before: &before,
+            at: &after_at,
+            works: &works,
+            record: &record,
+            from: &taken.from,
+            answered: &answered,
+        };
+        let mut left = Edits::default();
         for (path, file) in span.diff() {
-            let carried = record.outputs().get(path);
-            let now = file.as_ref().map(|file| file.blob.clone());
-            if now.as_ref() == carried.map(fair_propagate::CarriedOutput::blob) {
-                continue;
-            }
-            let writers = works.writers(path);
-            if writers.is_empty() {
-                continue;
-            }
-            let origin = origins.get(path).copied();
-            let upstream = origin.is_some_and(|origin| origin.stands());
-            let stands = upstream
-                && writers
-                    .iter()
-                    .any(|(stage, _)| stage.layer.facts().stands_with_edit);
-            let blobs = if let Some(carried) = carried {
-                let was = carried.blob().clone();
-                if !writers_carry_back(&after_at, &works, &writers, now.is_some())? || stands {
-                    if now.is_none() {
-                        let mode = before.file(path)?.map_or(FileMode::File, |file| file.mode);
-                        fresh.insert(path.clone(), TreeFile { mode, blob: was });
-                    } else if !stands {
-                        opened.push(hand_edit_row(path, upstream, &taken.from));
-                        kept.push((path.clone(), now));
-                    }
-                    continue;
-                }
-                EditBlobs::Recorded { was, now }
-            } else if let Some(file) = file
-                && origin.is_some()
-                && !stands
-                && !file.mode.is_symlink()
-                && before.blob(path)?.is_none()
-                && addition_carries_back(&after_at, &record, &writers, path)?
-            {
-                EditBlobs::Added {
-                    now: file.blob.clone(),
-                }
-            } else {
-                continue;
-            };
-            back.push(HandEdited {
-                path: path.clone(),
-                blobs,
-                origin: origin.unwrap_or(CommitOrigin::Here),
-            });
+            edits.read((path, file.as_ref()), origins.get(path).copied(), &mut left)?;
         }
-        let judged = crate::change::RowsJudged::of(&works, &rows, after_at.at().design());
+        opened.extend(left.opened);
+        let judged =
+            crate::change::RowsJudged::of(&works, &rows, after_at.at(), answered.compared());
         opened.extend((judged.unjudged.iter()).map(|node| unjudged_row(*node, &taken.from)));
         let back_rows = !rows.is_empty() && !judged.units.is_empty();
         let carry = design_changed(before_at.design(), after_at.at().design())
             || !rows.is_empty()
             || moves.has_moved()
             || triggers_writes(engine, &after_at, &works, &changed);
-        let asks = EditOwes::of_follow(fresh, back, back_rows, carry);
+        let asks = EditOwes::of_follow(left.fresh, left.back, back_rows, carry);
         let seen = engine.found_of(after_at.at().design(), || Some(design.clone()));
         let shows = seen.as_ref().map_or(found, |seen| &seen.found);
         let alone = changed.iter().all(is_design_text);
-        let same = left_same(engine, (before.at()?, found), (after.at()?, shows), alone)?;
+        let same = left_same(
+            engine,
+            (before.at()?, found),
+            (after.at()?, shows),
+            (nodes, &answered),
+            alone,
+        )?;
         Ok(Follow {
             opened,
-            kept,
+            kept: left.kept,
             same,
             asks,
+            agreed: answered.compared().unstamped(),
             moves,
             renamed: span.renames().to_vec(),
             head: head.clone(),
@@ -1089,21 +1071,143 @@ impl StateRead<'_> {
     }
 }
 
-/// What the edit from `before` to `after`, each with the findings its pages show, left saying what it said: its nodes, and where it changed the design's text `alone` and left all of it so, each unit whose inputs it moved, whatever of that text its layer reads.
+/// What the follow makes of the hand edits.
+#[derive(Default)]
+struct Edits {
+    /// Those a layer carries back.
+    back: Vec<HandEdited>,
+    /// Each output taken away that is written again as it was carried.
+    fresh: BTreeMap<RepoPath, TreeFile>,
+    /// Those that count as carried as they stand.
+    kept: Vec<(RepoPath, Option<fair_base::BlobId>)>,
+    /// The rows of those no layer carries back.
+    opened: Vec<Row>,
+}
+
+/// What a follow reads a hand edit against.
+struct HandEdits<'f> {
+    repository: &'f Repository,
+    before: &'f Snapshot<'f>,
+    at: &'f Revision<'f>,
+    works: &'f Works,
+    record: &'f CarryRecord,
+    /// Where the edit began.
+    from: &'f ViewCommit,
+    answered: &'f Answered<'f>,
+}
+
+impl HandEdits<'_> {
+    /// Adds to `left` what becomes of `path`, which the edit's commits left as `file`, from where `origin` says they come; nothing for a path no unit writes, or one that stands as it was carried.
+    fn read(
+        &self,
+        (path, file): (&RepoPath, Option<&TreeFile>),
+        origin: Option<CommitOrigin>,
+        left: &mut Edits,
+    ) -> Result<(), CarryError> {
+        let carried = self.record.outputs().get(path);
+        let now = file.map(|file| file.blob.clone());
+        if now.as_ref() == carried.map(fair_propagate::CarriedOutput::blob) {
+            return Ok(());
+        }
+        let writers = self.works.writers(path);
+        let Some((first, _)) = writers.first() else {
+            return Ok(());
+        };
+        let upstream = origin.is_some_and(|origin| origin.stands());
+        let stands =
+            upstream && (writers.iter()).any(|(stage, _)| stage.layer.facts().stands_with_edit);
+        let blobs = if let Some(carried) = carried {
+            let was = carried.blob().clone();
+            if !writers_carry_back(self.at, self.works, &writers, now.is_some())? || stands {
+                if now.is_none() {
+                    let mode = (self.before.file(path)?).map_or(FileMode::File, |file| file.mode);
+                    left.fresh
+                        .insert(path.clone(), TreeFile { mode, blob: was });
+                } else if !stands {
+                    left.opened.push(hand_edit_row(path, upstream, self.from));
+                    left.kept.push((path.clone(), now));
+                }
+                return Ok(());
+            }
+            EditBlobs::Recorded {
+                was,
+                now: now.clone(),
+            }
+        } else if let Some(file) = file
+            && origin.is_some()
+            && !stands
+            && !file.mode.is_symlink()
+            && self.before.blob(path)?.is_none()
+            && addition_carries_back(self.at, self.record, &writers, path)?
+        {
+            EditBlobs::Added {
+                now: file.blob.clone(),
+            }
+        } else {
+            return Ok(());
+        };
+        let edit = HandEdited {
+            path: path.clone(),
+            blobs,
+            origin: origin.unwrap_or(CommitOrigin::Here),
+        };
+        let hand = edit.hand(self.repository);
+        let failed = |e| CarryError(Carried::Layer(first.layer.name().clone(), e));
+        if asks_nothing(self.at, &writers, &hand)? || self.answered.code(&hand).map_err(failed)? {
+            // It asks nothing of the design, so it counts as carried.
+            left.kept.push((path.clone(), now));
+        } else {
+            left.back.push(edit);
+        }
+        Ok(())
+    }
+}
+
+/// What the edit from `before` to `after`, each with the findings its pages show, left saying what it said, `nodes` being what is left of what each node it changed said: its nodes; and each unit it made or whose inputs it moved, and asks nothing of. Where it changed the design's text `alone` and left all of it so, that is every unit it did not make, whatever of that text its layer reads. Else it is each unit of a layer that ties code to nodes, where `answered` holds each node it derives from otherwise, and where someone compared each node of a unit it made.
 fn left_same(
     engine: &Engine,
     (before, held): (ProjectAt<'_>, &Found),
     (after, shows): (ProjectAt<'_>, &Found),
+    (nodes, answered): (Vec<SameNode>, &Answered<'_>),
     alone: bool,
 ) -> Result<SaysSame, CarryError> {
     let (before, after) = (engine.read(before, held), engine.read(after, shows));
-    let (was, now) = (before.at().design(), after.at().design());
-    let nodes = nodes_said(was, now);
-    let same = SaysSame::of(&nodes, was, now);
-    if !alone || !says_what_it_said(was, (now, after.at().ties()), || nodes) {
+    let (was, now) = (before.at(), after.at());
+    let same = SaysSame::of(&nodes, was.design(), now.design());
+    if nodes.is_empty() {
         return Ok(same);
     }
-    Ok(same.with_units(&Engine::works(&before)?, &Engine::works(&after)?))
+    let all = alone && says_what_it_said(was.design(), (now.design(), now.ties()), || nodes);
+    let (was_works, now_works) = (Engine::works(&before)?, Engine::works(&after)?);
+    let ties = [CodeRole::CARRIES, CodeRole::PLACES].map(TieRole::code);
+    same.with_units(&was_works, &now_works, |unit, is_new| {
+        if all && !is_new {
+            return Ok(true);
+        }
+        let ties_code = (now_works.stage_of(&unit.stage)).is_some_and(|stage| {
+            let states = &stage.layer.facts().rows.states;
+            ties.iter().any(|role| states.contains(role))
+        });
+        if !ties_code {
+            return Ok(false);
+        }
+        let Some(reread) =
+            (now_works.rereads(unit, now, (&was_works, was))).filter(|reread| !reread.is_empty())
+        else {
+            return Ok(false);
+        };
+        for node in reread {
+            let is_answered = if is_new {
+                answered.compared().settles(node)
+            } else {
+                answered.node(node).map_err(crate::trees::unreadable)?
+            };
+            if !is_answered {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    })
 }
 
 /// Whether `path` is a file of the design's text.
@@ -1200,8 +1304,15 @@ impl Carrying {
         } else {
             state.tip.set(Some(follow.head), &mut state.clock);
         }
-        if !follow.opened.is_empty() || !follow.kept.is_empty() || !follow.same.is_empty() {
+        if !follow.opened.is_empty()
+            || !follow.kept.is_empty()
+            || !follow.same.is_empty()
+            || !follow.agreed.is_empty()
+        {
             let waiting = state.waiting.edit(&mut state.clock);
+            for (node, fold) in follow.agreed {
+                waiting.agree(node, fold);
+            }
             waiting.add(follow.opened);
             waiting.says_same(follow.same);
             for (path, blob) in follow.kept {
@@ -1288,6 +1399,29 @@ fn addition_carries_back(
         }
     }
     Ok(false)
+}
+
+/// Whether each layer of one of `writers` that carries an edit of its outputs back says that `edit` reaches no unit of it.
+fn asks_nothing(
+    at: &Revision<'_>,
+    writers: &[(&Stage, &UnitKey)],
+    edit: &HandEdit<'_>,
+) -> Result<bool, CarryError> {
+    let stages: BTreeSet<&Stage> = writers.iter().map(|(stage, _)| *stage).collect();
+    for stage in stages {
+        if !stage.layer.carries_back() {
+            continue;
+        }
+        let reached = match at.stage(stage) {
+            Some(stage_at) => (stage_at.units_of_edit(edit))
+                .map_err(|e| CarryError(Carried::Layer(stage.layer.name().clone(), e)))?,
+            None => None,
+        };
+        if reached.is_none_or(|units| !units.is_empty()) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Whether a layer of one of `writers`, the units of `works` that write an edited output, carries the edit back: a layer with back steps, and for a removal, `kept` false, one whose word on the unit's outputs over `at` says the removal carries back, as the files there say which of the unit's other outputs stay.

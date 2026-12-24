@@ -1307,7 +1307,8 @@ impl Planning<'_> {
         let follows = stale.is_empty()
             && imports.is_empty()
             && tasks.iter().any(|t| {
-                !t.direction.is_back()
+                // An import writes from outputs that stand, so nothing changes under a follower.
+                !matches!(t.direction, Direction::Back | Direction::Import)
                     && self
                         .tiles
                         .iter()

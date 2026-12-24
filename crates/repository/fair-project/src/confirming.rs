@@ -1,16 +1,16 @@
 //! Which nodes to look at again: what each tied item was when someone last confirmed its tie, the design tool's `confirm` and `stale`, and the findings the design check states of them.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
+use std::fmt::{self, Write as _};
 use std::num::NonZeroU32;
 
 use fair_base::{
     Cell, DesignFile, FieldsSchema, FilesAs as _, Located, NodeKey, RepoPath, RowKey, Severity,
-    ShortHash, StatedAt, StatedFinding, StatedSubject, Unreadable,
+    ShortHash, StatedAt, StatedFinding, StatedSubject, TiedNode, Unreadable, Word as _,
 };
 use fair_lang::{Finding, FindingCites, FindingWords, NodeAt, NodeName, PartKind};
 use fair_ties::codes::TiesCode;
-use fair_ties::{ConfirmedTable, FileAt, TiedItem, TiesAt, TiesTable};
+use fair_ties::{CodeRole, ConfirmedTable, FileAt, TieRole, TiedItem, TiesAt, TiesTable};
 use serde::{Deserialize, Serialize};
 
 use crate::{NamedCodeFile, ProjectAt, ProjectError, TieRefused};
@@ -88,6 +88,8 @@ impl fmt::Display for NamedItem {
 #[derive(Debug, Serialize)]
 pub(crate) struct Confirmed {
     recorded: Vec<NamedItem>,
+    /// The node someone compared with all of its code.
+    compared: Option<String>,
     /// Ties asked for whose code is gone.
     gone: Vec<NamedItem>,
 }
@@ -96,6 +98,9 @@ impl fmt::Display for Confirmed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for item in &self.recorded {
             writeln!(f, "confirmed {item}")?;
+        }
+        if let Some(node) = &self.compared {
+            writeln!(f, "compared {node} with its code")?;
         }
         for item in &self.gone {
             writeln!(f, "not recorded, its code is gone: {item}")?;
@@ -215,6 +220,100 @@ fn resting(rules: usize, on: &str) -> String {
     format!("{} {rest} on {on}", counted(rules, "rule"))
 }
 
+/// What someone compared with the design tool's `confirm`, over one revision: the one answer to whether anybody has to look at a node and its code.
+pub struct Compared<'a> {
+    nodes: &'a BTreeMap<NodeKey, TiedNode>,
+    /// The nodes directly inside each node.
+    inside: BTreeMap<NodeKey, Vec<NodeKey>>,
+    ties: &'a TiesAt,
+    table: ConfirmedTable,
+}
+
+impl<'a> ProjectAt<'a> {
+    /// What someone compared, over this revision.
+    ///
+    /// # Errors
+    /// The confirmations or a file a row names does not read.
+    pub fn compared(&self) -> Result<Compared<'a>, Unreadable> {
+        let nodes = self.design.tied_nodes();
+        let mut inside: BTreeMap<NodeKey, Vec<NodeKey>> = BTreeMap::new();
+        for (key, node) in nodes {
+            if let Some(within) = node.within {
+                inside.entry(within).or_default().push(*key);
+            }
+        }
+        Ok(Compared {
+            nodes,
+            inside,
+            ties: self.ties_at()?,
+            table: self.confirmed()?,
+        })
+    }
+}
+
+impl Compared<'_> {
+    /// Whether a row ties `node` itself to the code that carries or tests it.
+    fn is_tied(&self, node: NodeKey) -> bool {
+        self.ties.fold(node).is_some()
+    }
+
+    /// The hash of all that someone sees who compares `node` with its code: its text, that of each node inside it but those tied themselves, and each row that ties it to code, with the hash of that code. None for a node the design lacks, or one with a row whose code is gone.
+    #[must_use]
+    pub fn seen(&self, node: NodeKey) -> Option<ShortHash> {
+        let mut seen = String::new();
+        let mut todo = vec![node];
+        while let Some(at) = todo.pop() {
+            let _ = writeln!(
+                seen,
+                "{} {}",
+                at.word(),
+                self.nodes.get(&at)?.fingerprint.word()
+            );
+            let inside = self.inside.get(&at).into_iter().flatten();
+            todo.extend(inside.filter(|node| !self.is_tied(**node)));
+        }
+        for row in self.ties.of_node(node) {
+            let role = row.tie().role();
+            if !TieRole::TIED.contains(&role) && role != TieRole::code(CodeRole::PLACES) {
+                continue;
+            }
+            if row.fallen().is_some() {
+                return None;
+            }
+            let _ = writeln!(seen, "{}", row.tie().word());
+            if let Some(code) = row.hash() {
+                let _ = writeln!(seen, "{}", code.word());
+            }
+        }
+        Some(ShortHash::wide(&seen))
+    }
+
+    /// Whether someone compared what `node` says now with its code as it stands: it, or the nearest node it is part of that has a tie, or one between.
+    #[must_use]
+    pub fn settles(&self, node: NodeKey) -> bool {
+        let within = |node: &NodeKey| {
+            let part = self.nodes.get(node).filter(|_| !self.is_tied(*node))?;
+            part.within
+        };
+        std::iter::successors(Some(node), within).any(|node| {
+            self.table
+                .looked(node)
+                .is_some_and(|seen| self.seen(node) == Some(seen))
+        })
+    }
+
+    /// The fold of each node someone compared with its code as both are now while a row's stamp does not show it.
+    #[must_use]
+    pub fn unstamped(&self) -> BTreeMap<NodeKey, ShortHash> {
+        (self.nodes.keys())
+            .filter(|node| self.table.looked(**node).is_some())
+            .filter(|node| self.ties.of_node(**node).any(|row| row.lags()))
+            .filter(|node| self.settles(**node))
+            .filter_map(|node| Some((*node, self.ties.fold(*node)?)))
+            .collect()
+    }
+}
+
 /// The tied items of one node that say to look at it again.
 #[derive(Default)]
 struct ToLook {
@@ -258,7 +357,7 @@ impl ProjectAt<'_> {
     ///
     /// # Errors
     /// Their file is there and does not read.
-    pub(crate) fn confirmed(&self) -> Result<ConfirmedTable, ProjectError> {
+    pub(crate) fn confirmed(&self) -> Result<ConfirmedTable, Unreadable> {
         let path = confirmed_path();
         let held = self.files().read_as::<ConfirmedTable>(&path)?.present();
         let table = held
@@ -316,10 +415,11 @@ impl ProjectAt<'_> {
             }
         }
         after.retain_tied(ties);
+        after.retain_nodes(self.design().tied_nodes());
         Ok((after != before).then_some(after))
     }
 
-    /// Records the present hash of each tied item `scope` names, with the table to write.
+    /// Records the present hash of each tied item `scope` names, and for one node named whole that someone compared it with its code, with the table to write.
     ///
     /// # Errors
     /// The confirmations or a file a row names does not read.
@@ -338,8 +438,10 @@ impl ProjectAt<'_> {
         };
         let mut table = self.confirmed()?;
         table.retain_tied(self.ties);
+        table.retain_nodes(self.design().tied_nodes());
         let mut confirmed = Confirmed {
             recorded: Vec::new(),
+            compared: None,
             gone: Vec::new(),
         };
         let mut asked = 0;
@@ -365,16 +467,23 @@ impl ProjectAt<'_> {
                 }
             }
         }
-        if !confirmed.recorded.is_empty() {
+        // One node named whole says that someone compared it, and no other scope does.
+        let whole = node.filter(|_| file.is_none() && item.is_none());
+        if let Some(node) = whole
+            && let Some(seen) = self.compared()?.seen(node)
+            && table.looked(node) != Some(seen)
+        {
+            table.look(node, seen);
+            confirmed.compared = Some(self.design().shown(node).to_string());
+        }
+        if !confirmed.recorded.is_empty() || confirmed.compared.is_some() {
             return Ok(Ok((confirmed, table)));
         }
-        if asked == 0 {
+        if asked == 0 && whole.is_none() {
             return refused("no tie asked for names a code item".to_owned());
         }
         if confirmed.gone.is_empty() {
-            return refused(
-                "each tie asked for is already confirmed as its item stands".to_owned(),
-            );
+            return refused("what was asked for is already confirmed as it stands".to_owned());
         }
         let gone: Vec<String> = confirmed.gone.iter().map(ToString::to_string).collect();
         refused(format!(

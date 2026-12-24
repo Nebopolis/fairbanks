@@ -152,7 +152,7 @@ Each finding that holds is something your model lacks. Show it there first: a pa
 
 A model is finished when it shows the trouble, every other way to the same trouble, and a change after which none of them happens, and when the three checks and the breaker leave nothing open. Keep it small enough to hold in mind: a few machines on one or two pages.
 
-Leave it for the next one who has a question here. Once the code is written, tie each part and each move to the code as it is now, and run `fairbanks design confirm design --all`. It records what the tied code looks like, so that a later change to it shows up in `design stale`. Confirm a node only when you have looked at its code and the node still does the same.
+Leave it for the next one who has a question here. Once the code is written, tie each part and each move to the code as it is now, and run `fairbanks design confirm design --all`. It records what the tied code looks like, so that a later change to it shows up in `design stale`. It says nothing of a comparison, so a running host still checks the code. Confirm a node by its name only when you have looked at its code and the node still does the same.
 
 # The language
 
@@ -323,7 +323,7 @@ fairbanks design ties design desk.fee_per_day         # a node's rows
 fairbanks design code_ties design jobs:src/fees.rs    # the nodes tied to a file
 fairbanks design untie design desk.fee_per_day jobs:src/fees.rs FEE_PER_DAY
 fairbanks design stale design                         # nodes whose code changed since they were confirmed
-fairbanks design confirm design desk.fee_per_day      # you looked, and it still holds; or --all
+fairbanks design confirm design desk.fee_per_day      # you looked, and it still holds
 ```
 
 The role is `carries`, `places` or `tests`. No check compares what the node does with the code. A machine is named by its component and its own name, as in `desk.desk.m1`.

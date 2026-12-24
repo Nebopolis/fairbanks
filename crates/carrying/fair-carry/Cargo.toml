@@ -26,6 +26,8 @@ fair-schedule = { path = "../fair-schedule" }
 fair-run = { path = "../fair-run" }
 # The engine's one follow of an edit's rows to their moved code, and the moved rows it writes.
 fair-ties = { path = "../../code/fair-ties" }
+# The code of a hand edit, compared item by item with what someone looked at.
+fair-code = { path = "../../code/fair-code" }
 # The saved form of the carrying state, the reading tool's input, and the facts, decisions and refusals the protocol carries.
 serde = { workspace = true, features = ["std", "derive"] }
 # The schema of a person's choice, `Decided`, which the protocol's `decide` call takes.

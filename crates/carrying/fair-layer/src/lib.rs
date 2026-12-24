@@ -78,7 +78,7 @@ mod words;
 mod writing;
 
 pub use brief::{Appendix, BriefText};
-pub use change::{ChangeId, HandEdit, Stands};
+pub use change::{ChangeId, HandEdit, Stands, code_of};
 pub use doc_lints::{
     DEFERRED_DOC_LINTS, RelaxedDocLints, relax_crate_doc_lints, relax_toml_doc_forbids,
 };

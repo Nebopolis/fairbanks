@@ -2,10 +2,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{BlobId, Files, NodeKey, RepoPath};
 use fair_lang::Design;
-use fair_layer::engine::{LayerInUse, Made as _, Revision, Stage, StatedUnit as _};
-use fair_layer::{Direction, LandFacts, LandKind, Noted, RowAt, Stands, UnitKey, Writes, Written};
+use fair_layer::engine::{EditBlobs, LayerInUse, Made as _, Revision, Stage, StatedUnit as _};
+use fair_layer::{
+    Direction, Found, HandEdit, LandFacts, LandKind, Noted, RowAt, Stands, UnitKey, Writes, Written,
+};
 use fair_project::{
-    Cause, Diff, NewMessage, ProjectError, ReadCommit, Repository, Settled, Snapshot, ViewCommit,
+    Cause, Diff, FileMode, NewMessage, ProjectError, ReadCommit, Repository, Settled, Snapshot,
+    TreeFile, ViewCommit,
 };
 use fair_propagate::{CarryRecord, LayerUnit, Row, Rows, Works, kinds};
 
@@ -179,6 +182,34 @@ impl LandBuilt {
         Ok(Some(rows.written(writes)?))
     }
 
+    /// `tree` with each layer's `at_land` over it in turn, each of which reads what those before it wrote.
+    fn each_at<'r>(
+        &mut self,
+        engine: &Engine,
+        parts: &LandParts<'_>,
+        (mut tree, works): (Snapshot<'r>, &Works),
+        found: &Found,
+    ) -> Result<Snapshot<'r>, CarryError> {
+        let mut layers = engine.layers().in_use().layers().peekable();
+        // Each tree is read once, by every layer over it until one writes.
+        while layers.peek().is_some() {
+            let mut wrote = None;
+            {
+                let at = engine.read(tree.at()?, found);
+                for layer in layers.by_ref() {
+                    wrote = self.step(parts, layer, LandStep::At, (&tree, &at), (works, None))?;
+                    if wrote.is_some() {
+                        break;
+                    }
+                }
+            }
+            if let Some(wrote) = wrote {
+                tree = wrote;
+            }
+        }
+        Ok(tree)
+    }
+
     /// The inputs each unit of `stage` is carried from, as the land records them so far.
     fn carried_of(&self, stage: &Stage) -> BTreeMap<UnitKey, fair_base::Digest> {
         let mut parts = self.record.parts_of(stage);
@@ -238,6 +269,128 @@ impl LandBuilt {
             .extend(after.noted().iter().map(fair_propagate::row_of_noted));
         (self.noted).extend(after.refused().iter().map(|text| refused_row(stage, text)));
         after.files().clone()
+    }
+}
+
+/// `tree` with the file of each of `edits` as it was carried.
+fn before_edits<'r>(
+    tree: &Snapshot<'r>,
+    edits: &[(&RepoPath, EditBlobs)],
+) -> Result<Snapshot<'r>, CarryError> {
+    let mut before = Diff::new();
+    for (path, blobs) in edits {
+        let was = match blobs {
+            EditBlobs::Recorded { was, .. } => Some(TreeFile {
+                mode: (tree.file(path)?).map_or(FileMode::File, |file| file.mode),
+                blob: was.clone(),
+            }),
+            EditBlobs::Added { .. } => None,
+        };
+        before.insert((*path).clone(), was);
+    }
+    trees::moved(tree, WrittenBy::Moved, &before)
+}
+
+/// What a rows commit lands of the hand edits a follow kept.
+pub(crate) struct KeptLand<'r> {
+    /// The tree with what the layers write.
+    pub(crate) tree: Snapshot<'r>,
+    /// The record with the units they count carried.
+    pub(crate) record: CarryRecord,
+    /// The rows they note.
+    pub(crate) noted: Vec<Row>,
+}
+
+impl StateRead<'_> {
+    /// `tree`, which stands on `head` and whose units `works` gives, as each layer's land leaves it where a carry back of the hand edits `kept` of what `was` carried lands, and `record` with it. An edit lands where `record` holds each unit that writes its file as current, so no task is asked of it.
+    ///
+    /// # Errors
+    /// Git or a layer fails.
+    pub(crate) fn land_kept<'r>(
+        &self,
+        engine: &Engine,
+        (repository, head): (&'r Repository, &ViewCommit),
+        (was, kept): (&CarryRecord, &BTreeMap<RepoPath, Option<BlobId>>),
+        record: CarryRecord,
+        (tree, works): (Snapshot<'r>, &Works),
+    ) -> Result<KeptLand<'r>, CarryError> {
+        let is_current = |(stage, unit): &(&Stage, &UnitKey)| {
+            let inputs = works.get(stage).and_then(|work| work.inputs(unit));
+            record.part(&LayerUnit::of(stage, (*unit).clone())) == inputs
+        };
+        let edits: Vec<(&RepoPath, EditBlobs)> = (kept.iter())
+            .filter(|(path, _)| works.writers(path).iter().all(is_current))
+            .filter_map(|(path, now)| {
+                let blobs = match (was.outputs().get(path), now.clone()) {
+                    (Some(was), now) => EditBlobs::Recorded {
+                        was: was.blob().clone(),
+                        now,
+                    },
+                    (None, Some(now)) => EditBlobs::Added { now },
+                    (None, None) => return None,
+                };
+                Some((path, blobs))
+            })
+            .collect();
+        if edits.is_empty() {
+            return Ok(KeptLand {
+                tree,
+                record,
+                noted: Vec::new(),
+            });
+        }
+        let input = before_edits(&tree, &edits)?;
+        let hand: Vec<HandEdit<'_>> = (edits.iter())
+            .map(|(path, blobs)| HandEdit::made((*path, blobs, repository)))
+            .collect();
+        let shared = repository.code_files(head)?;
+        let parts = LandParts {
+            repository,
+            change: self.job().next(),
+            kind: LandKind::Back,
+            before: &input,
+            input: &input,
+            edits: &hand,
+            stands: &Stands::default(),
+            untouched: &BTreeSet::new(),
+            shared: &*shared,
+            behind: None,
+            ties_edited: &fair_ties::TiesEdit::new(),
+        };
+        let mut landing = LandBuilt::on(engine, &tree, None)?;
+        landing.record = record;
+        let tree = landing.each_at(engine, &parts, (tree, works), self.found())?;
+        for (path, _) in &edits {
+            let by = (landing.record.outputs().get(*path))
+                .and_then(fair_propagate::CarriedOutput::by)
+                .or_else(|| works.writers(path).first().map(|(stage, _)| *stage));
+            if let Some(by) = by.cloned() {
+                landing.owners.insert((*path).clone(), by);
+            }
+        }
+        let mut outputs = BTreeMap::new();
+        for path in landing.owners.keys() {
+            outputs.insert(path.clone(), tree.blob(path)?);
+        }
+        let carried = {
+            let at = engine.read(tree.at()?, self.found());
+            let works = Engine::works(&at)?;
+            let waits = landing.record.unchanged(&landing.open, &at)?;
+            let unrealized = works.unrealized(&at, &waits)?;
+            (landing.at_carried.iter())
+                .filter(|(stage, unit)| !unrealized.contains(&LayerUnit::of(stage, unit.clone())))
+                .filter_map(|(stage, unit)| {
+                    let inputs = works.get(stage)?.inputs(unit)?;
+                    Some(((stage.clone(), unit.clone()), inputs))
+                })
+                .collect::<Vec<_>>()
+        };
+        let record = landing.record.carried(&carried, &outputs, &landing.owners);
+        Ok(KeptLand {
+            tree,
+            record,
+            noted: landing.noted,
+        })
     }
 }
 

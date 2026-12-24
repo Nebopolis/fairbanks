@@ -6,7 +6,8 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use fair_base::{BlobId, RepoPath};
+use fair_base::{RepoEntry, RepoPath};
+use fair_layer::engine::StatedUnit as _;
 use fair_layer::{Writes, Written};
 use fair_project::{
     Cause, LandRun, Landing, MovedLand, NewMessage, Repository, Snapshot, ViewCommit,
@@ -18,6 +19,7 @@ use crate::error::Carried;
 use crate::job::{
     Begun, Build, BuildOf, Built, Flight, LandAsk, LandRan, LandReason, Leaving, Ran, Unbuilt,
 };
+use crate::land::KeptLand;
 use crate::slot::{Action, Next, Said, SeatMove, Settling, TaskEnded, told};
 use crate::state::StateRead;
 use crate::trees::{self, WrittenBy};
@@ -135,6 +137,15 @@ impl StateRead<'_> {
         let now = engine.recheck(repository, (head, &design), &rows, self.found())?;
         closed.extend(rows.recheck(&now, &kinds));
         let mut writes = Writes::new();
+        let landed = self.waiting_landed(engine, (repository, head), &tree)?;
+        for row in landed.noted {
+            rows.add(row, &kinds);
+        }
+        if landed.record != CarryRecord::at(&tree, engine.layers())? {
+            let record =
+                Written::of(&landed.record).map_err(|why| CarryError(Carried::Shared(why)))?;
+            writes.insert(CarryRecord::path(), Some(record));
+        }
         if rows != read.rows {
             let file = rows.file().map(Written::of).transpose();
             writes.insert(
@@ -142,38 +153,8 @@ impl StateRead<'_> {
                 file.map_err(|why| CarryError(Carried::Shared(why)))?,
             );
         }
-        let mut was = BTreeMap::new();
-        if !waiting.kept().is_empty() || !waiting.agreed().is_empty() || !waiting.same().is_empty()
-        {
-            let mut record = CarryRecord::at(&tree, engine.layers())?;
-            let at = tree.at()?;
-            let ties = at.ties_at().map_err(trees::unreadable)?;
-            let agreed = record.agree(ties, waiting.agreed());
-            let moved = if waiting.same().is_empty() {
-                Vec::new()
-            } else {
-                was = waiting.same().fingerprints(at.design());
-                let revision = engine.read(tree.at()?, self.found());
-                let works = Engine::works(&revision)?;
-                let (was, derived) = (
-                    waiting.same().digests(at.design()),
-                    waiting.same().derived(&works),
-                );
-                works.moved_by(&record, &at, &was, &derived)
-            };
-            if agreed || !waiting.kept().is_empty() || !moved.is_empty() {
-                let by = (record.outputs().iter())
-                    .filter_map(|(path, carried)| Some((path.clone(), carried.by()?.clone())))
-                    .collect();
-                let kept: BTreeMap<RepoPath, Option<BlobId>> = waiting.kept().clone();
-                let now = record.carried(&moved, &kept, &by);
-                let record = Written::of(&now).map_err(|why| CarryError(Carried::Shared(why)))?;
-                writes.insert(CarryRecord::path(), Some(record));
-            }
-        }
         let leaving = Leaving::Rows(waiting.carried());
-        let written = trees::files(&tree, WrittenBy::Engine, &writes)?;
-        let written = trees::stamped(&written, waiting.agreed(), &was)?.unwrap_or(written);
+        let written = trees::files(&landed.tree, WrittenBy::Engine, &writes)?;
         let mut subject = if waiting.kept().is_empty() {
             "Update the open rows\n"
         } else {
@@ -200,6 +181,59 @@ impl StateRead<'_> {
             built.closed = closed;
         }
         Ok(build)
+    }
+
+    /// `tree`, which stands on `head`, with its rows stamped and what each layer writes where the hand edits that wait land, and its record with what waits counted in it.
+    fn waiting_landed<'r>(
+        &self,
+        engine: &Engine,
+        (repository, head): (&'r Repository, &ViewCommit),
+        tree: &Snapshot<'r>,
+    ) -> Result<KeptLand<'r>, CarryError> {
+        let waiting = self.waiting();
+        let mut fingerprints = BTreeMap::new();
+        if !waiting.same().is_empty() {
+            fingerprints = waiting.same().fingerprints(tree.design()?);
+        }
+        let stamped = trees::stamped(tree, waiting.agreed(), &fingerprints)?
+            .map_or_else(|| repository.at(head), Ok)?;
+        let was = CarryRecord::at(tree, engine.layers())?;
+        if waiting.kept().is_empty() && waiting.agreed().is_empty() && waiting.same().is_empty() {
+            return Ok(KeptLand {
+                tree: stamped,
+                record: was,
+                noted: Vec::new(),
+            });
+        }
+        let mut record = was.clone();
+        let at = tree.at()?;
+        record.agree(at.ties_at().map_err(trees::unreadable)?, waiting.agreed());
+        let works = Engine::works(&engine.read(tree.at()?, self.found()))?;
+        let moved = works.moved_by(
+            &record,
+            &at,
+            &waiting.same().digests(at.design()),
+            &waiting.same().derived(&works),
+        );
+        let mut kept = waiting.kept().clone();
+        // A unit the edits made carries its files as they stand.
+        for ((stage, unit), _) in &moved {
+            let stated = works.get(stage).and_then(|work| work.units().get(unit));
+            let outputs = stated.into_iter().flat_map(|unit| unit.stated().outputs());
+            for path in outputs.filter_map(RepoEntry::as_file) {
+                if !was.outputs().contains_key(path)
+                    && let Some(blob) = tree.blob(path)?
+                {
+                    kept.insert(path.clone(), Some(blob));
+                }
+            }
+        }
+        let by = (record.outputs().iter())
+            .filter_map(|(path, carried)| Some((path.clone(), carried.by()?.clone())))
+            .collect();
+        let record = record.carried(&moved, &kept, &by);
+        let edits = (&was, &kept);
+        self.land_kept(engine, (repository, head), edits, record, (stamped, &works))
     }
 
     // The settle machinery has matched each result to its ask on this tip. Never
