@@ -4535,6 +4535,91 @@ fn a_line_a_closed_feed_did_not_print_waits_for_the_next_feed() {
     assert_eq!(lines(&host.feed(&role)), [line]);
 }
 
+/// Asks and answers a question per entry of `answers`, and gives the line each tells the worker.
+fn answered(host: &TestHost, worker: &SessionId, answers: &[&str]) -> Vec<String> {
+    answers
+        .iter()
+        .map(|answer| {
+            let question = host
+                .ask(
+                    &Caller::worker(worker),
+                    calls::Ask {
+                        question: sent("Which name?"),
+                    },
+                )
+                .unwrap();
+            host.answer(question, answer).unwrap();
+            common::render_told(&Told::Ruled(Ruling::Answered {
+                event: question,
+                text: sent(answer),
+            }))
+        })
+        .collect()
+}
+
+#[test]
+fn a_closed_feeds_queued_lines_reach_the_next_feed_in_the_order_told() {
+    let repo = Repo::new("feedqueue");
+    let backend = FakeBackend::new();
+    let (host, worker) = one_worker(&repo, &backend);
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    let role = Caller::worker(&worker);
+    let first = host.feed(&role);
+    let mut told = answered(&host, &worker, &["one", "two", "three"]);
+    let item = first.recv().unwrap();
+    host.feed_closed(&role, first, Some(item));
+    told.extend(answered(&host, &worker, &["four"]));
+    assert_eq!(lines(&host.feed(&role)), told);
+}
+
+#[test]
+fn a_feed_closed_with_no_unprinted_line_keeps_its_queued_lines() {
+    let repo = Repo::new("feedunread");
+    let backend = FakeBackend::new();
+    let (host, worker) = one_worker(&repo, &backend);
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    let role = Caller::worker(&worker);
+    let first = host.feed(&role);
+    let told = answered(&host, &worker, &["one", "two"]);
+    host.feed_closed(&role, first, None);
+    assert_eq!(lines(&host.feed(&role)), told);
+}
+
+#[test]
+fn an_old_feed_closing_under_a_newer_one_gives_it_its_queued_lines() {
+    let repo = Repo::new("feedunder");
+    let backend = FakeBackend::new();
+    let (host, worker) = one_worker(&repo, &backend);
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    let role = Caller::worker(&worker);
+    let old = host.feed(&role);
+    let told = answered(&host, &worker, &["one", "two"]);
+    let new = host.feed(&role);
+    let item = old.recv().unwrap();
+    host.feed_closed(&role, old, Some(item));
+    assert_eq!(lines(&new), told);
+}
+
+#[test]
+fn a_newer_feed_closing_first_leaves_the_older_lines_ahead_of_its_own() {
+    let repo = Repo::new("feedorder");
+    let backend = FakeBackend::new();
+    let (host, worker) = one_worker(&repo, &backend);
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    let role = Caller::worker(&worker);
+    let old = host.feed(&role);
+    let mut told = answered(&host, &worker, &["one"]);
+    let new = host.feed(&role);
+    told.extend(answered(&host, &worker, &["two"]));
+    host.feed_closed(&role, new, None);
+    host.feed_closed(&role, old, None);
+    assert_eq!(lines(&host.feed(&role)), told);
+}
+
 #[test]
 fn a_restarted_workers_new_feed_prints_its_new_work_once() {
     let repo = Repo::new("refeed");

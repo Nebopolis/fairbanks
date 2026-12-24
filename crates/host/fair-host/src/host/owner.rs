@@ -1219,10 +1219,25 @@ impl Owner {
         let _ = self.untaken();
     }
 
-    /// Tells the session `id` again a line a feed that went did not print.
-    pub(super) fn retell(&mut self, id: &SessionId, told: Told) {
-        self.feeds.tell(id, told);
-        let _ = self.untaken();
+    /// Tells the session `id` again, in order, the lines its closed feed did not deliver: `unsent`, then those `feed` still holds. A line no feed takes waits ahead of those already waiting, which were told later.
+    pub(super) fn retell(
+        &mut self,
+        id: &SessionId,
+        unsent: Option<FeedItem>,
+        feed: std::sync::mpsc::Receiver<FeedItem>,
+    ) {
+        let lines: Vec<Told> = (unsent.into_iter())
+            .chain(feed.try_iter())
+            .filter_map(FeedItem::into_worker)
+            .collect();
+        // Gone before any line is sent, so none goes back into it.
+        drop(feed);
+        let waiting = (lines.into_iter())
+            .filter_map(|told| self.feeds.hand(id, told))
+            .collect();
+        if let Some(member) = self.state.host.crew.get_mut(id) {
+            member.requeue_undelivered(waiting);
+        }
     }
 
     /// Sends each line told, and keeps each line no feed took for the session's next feed. Returns whether any line was kept on the crew.

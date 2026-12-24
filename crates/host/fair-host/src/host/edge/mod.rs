@@ -540,15 +540,13 @@ impl Service for Host {
     }
 
     fn feed_closed(&self, caller: &Caller, feed: Receiver<FeedItem>, unsent: Option<FeedItem>) {
-        drop(feed);
         let seated = self.member_of(caller).seated();
-        // A feed that went is dropped at the next line it does not take; the line it held waits for the next feed.
+        // The owner alone sends on a feed, so no line arrives while it reads this one out and drops it.
         let _ = self
             .calls
             .ask(move |owner: &mut Owner, promise: Promise<()>| {
-                if let (Some(seated), Some(told)) = (seated, unsent.and_then(FeedItem::into_worker))
-                {
-                    owner.retell(seated.id(), told);
+                if let Some(seated) = seated {
+                    owner.retell(seated.id(), unsent, feed);
                 }
                 promise.keep(());
             });

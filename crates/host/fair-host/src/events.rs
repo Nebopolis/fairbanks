@@ -117,20 +117,23 @@ impl Feeds {
 
     /// Sends what was told since the last save, which has now saved, and gives back each line a feed that went did not take; that feed is dropped.
     pub(crate) fn saved(&mut self) -> Vec<(SessionId, Told)> {
-        let mut untaken = Vec::new();
-        for (worker, told) in std::mem::take(&mut self.told) {
-            let Some(feed) = self.workers.get(&worker) else {
-                untaken.push((worker, told));
-                continue;
-            };
-            if let Err(gone) = feed.send(FeedItem::Worker(told)) {
-                self.workers.remove(&worker);
-                if let Some(told) = gone.0.into_worker() {
-                    untaken.push((worker, told));
-                }
-            }
-        }
-        untaken
+        std::mem::take(&mut self.told)
+            .into_iter()
+            .filter_map(|(worker, told)| {
+                let untaken = self.hand(&worker, told)?;
+                Some((worker, untaken))
+            })
+            .collect()
+    }
+
+    /// Sends `told`, already saved, on the worker's feed, and gives it back when no feed takes it; a feed that went is dropped.
+    pub(crate) fn hand(&mut self, worker: &SessionId, told: Told) -> Option<Told> {
+        let Some(feed) = self.workers.get(worker) else {
+            return Some(told);
+        };
+        let gone = feed.send(FeedItem::Worker(told)).err()?;
+        self.workers.remove(worker);
+        gone.0.into_worker()
     }
 
     /// Drops every feed, so nothing the host sends keeps a session open.
