@@ -157,7 +157,10 @@ fn a_changed_body_is_stale_until_confirmed_and_fails_no_check() {
     assert!(printed.contains("1 node to look at again"), "{printed}");
 
     let printed = project.passes("confirm", &["app.double"]);
-    assert_eq!(printed, format!("confirmed app.double {LIB_RS} double\n"));
+    assert_eq!(
+        printed,
+        format!("confirmed app.double {LIB_RS} double\ncompared app.double with its code\n")
+    );
     let printed = project.passes("stale", &[]);
     assert!(printed.starts_with("0 nodes to look at again"), "{printed}");
 }
@@ -287,13 +290,12 @@ fn ties_nobody_confirmed_are_one_line_and_confirm_all_records_them() {
 #[test]
 fn a_confirm_that_records_nothing_fails() {
     let project = Project::tied();
+    project.passes("confirm", &["app.double"]);
     for words in [&["--all"][..], &["app.double"]] {
         let printed = project.fails("confirm", words);
         assert!(printed.contains("already confirmed"), "{printed}");
         assert!(printed.contains("nothing was recorded"), "{printed}");
     }
-    let printed = project.fails("confirm", &["app.quad"]);
-    assert!(printed.contains("no tie asked for"), "{printed}");
 
     project.change("fn lone", "fn alone");
     let printed = project.fails("confirm", &["app.lone"]);
@@ -304,6 +306,47 @@ fn a_confirm_that_records_nothing_fails() {
     let printed = empty.fails("confirm", &["--all"]);
     assert!(printed.contains("nothing was recorded"), "{printed}");
     assert_eq!(empty.read("design/meta/confirmed.tsv"), "");
+}
+
+#[test]
+fn only_a_node_named_whole_is_compared_and_until_it_or_its_code_changes() {
+    let project = Project::tied();
+    let nodes = || {
+        let held = project.read("design/meta/confirmed.tsv");
+        (held.lines())
+            .filter(|line| line.split('\t').count() == 2)
+            .count()
+    };
+    project.write("design/meta/confirmed.tsv", "");
+    project.passes("confirm", &["--all"]);
+    assert_eq!(nodes(), 0, "nobody compared a node");
+    project.change("n * FACTOR;", "n * FACTOR + 0;");
+    project.passes("confirm", &["app.double", LIB_RS]);
+    assert_eq!(nodes(), 0, "it may have code in another file");
+
+    let compared = |node: &str| format!("compared {node} with its code\n");
+    assert_eq!(
+        project.passes("confirm", &["app.double"]),
+        compared("app.double")
+    );
+    assert_eq!(nodes(), 1);
+    project.fails("confirm", &["app.double"]);
+    let design = project.read("design/app/app.fair");
+    let changed = design.replace("n + Factor", "n + Factor + 0");
+    assert_ne!(changed, design);
+    project.write("design/app/app.fair", &changed);
+    project.passes("fmt", &[]);
+    assert_eq!(
+        project.passes("confirm", &["app.double"]),
+        compared("app.double")
+    );
+
+    // A node nothing is tied to is compared with the code of those that read it.
+    assert_eq!(
+        project.passes("confirm", &["app.quad"]),
+        compared("app.quad")
+    );
+    assert_eq!(nodes(), 2);
 }
 
 #[test]

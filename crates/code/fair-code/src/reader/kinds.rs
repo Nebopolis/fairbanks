@@ -59,7 +59,7 @@ pub(crate) enum Kind {
     #[is(built = "pub(crate)")]
     ExternBlock,
     /// An item that brings in names from elsewhere.
-    #[is(built = "pub(crate)")]
+    #[is(built)]
     Use,
     /// An extern crate, or a statement the grammar reads where Rust has none.
     #[is(built = "pub(crate)")]

@@ -268,21 +268,51 @@ store.file confirmed_file {
 pub record TiedItem { node: NodeKey, file: FileAt, item: Cell }
   pub op `of`(tie: Tie) → TiedItem? = tied_item_of(tie)
 
-pub opaque record ConfirmedTable { rows: map[TiedItem, ShortHash] }
-  pub op get(self, tied: TiedItem) → ShortHash? = lookup(self.rows, tied)
+enum ConfirmedOf = tied_item { tied: TiedItem } | whole_node { node: NodeKey }
+
+pub opaque record ConfirmedTable { rows: map[ConfirmedOf, ShortHash] }
+  pub op get(self, tied: TiedItem) → ShortHash? = lookup(self.rows, ConfirmedOf.tied_item { tied })
   pub op `record`(self, tied: TiedItem, hash: ShortHash) writes self.rows
-    rule record_keeps_the_newer_hash must then (
-      lookup(self.rows', tied) = hash
-      ∧ (∀ other ∈ TiedItem · other ≠ tied ⇒ lookup(self.rows', other) = lookup(self.rows, other))
+    rule record_keeps_the_newer_hash must then confirmed_as(
+      self.rows,
+      self.rows',
+      ConfirmedOf.tied_item { tied },
+      hash
+    )
+  pub op looked(self, node: NodeKey) → ShortHash? = lookup(
+    self.rows,
+    ConfirmedOf.whole_node { node }
+  )
+  pub op look(self, node: NodeKey, seen: ShortHash) writes self.rows
+    rule look_keeps_the_newer_hash must then confirmed_as(
+      self.rows,
+      self.rows',
+      ConfirmedOf.whole_node { node },
+      seen
     )
   pub op retain_tied(self, ties: TieRows) writes self.rows
     rule retain_tied_drops_exactly_the_untied must then (
-      ∀ tied ∈ TiedItem
-      · (
-        match (∃ tie ∈ ties.rows() · TiedItem.of(tie) = tied)
-        | true → lookup(self.rows', tied) = lookup(self.rows, tied)
-        | false → lookup(self.rows', tied) = none
+      (
+        ∀ tied ∈ TiedItem
+        · (
+          match (∃ tie ∈ ties.rows() · TiedItem.of(tie) = tied)
+          | true → stays(self.rows, self.rows', ConfirmedOf.tied_item { tied })
+          | false → lookup(self.rows', ConfirmedOf.tied_item { tied }) = none
+        )
       )
+      ∧ (∀ node ∈ NodeKey · stays(self.rows, self.rows', ConfirmedOf.whole_node { node }))
+    )
+  pub op retain_nodes(self, nodes: map[NodeKey, TiedNode]) writes self.rows
+    rule retain_nodes_drops_exactly_the_gone must then (
+      (
+        ∀ node ∈ NodeKey
+        · (
+          match node ∈ sets.keys(nodes)
+          | true → stays(self.rows, self.rows', ConfirmedOf.whole_node { node })
+          | false → lookup(self.rows', ConfirmedOf.whole_node { node }) = none
+        )
+      )
+      ∧ (∀ tied ∈ TiedItem · stays(self.rows, self.rows', ConfirmedOf.tied_item { tied }))
     )
 
 section ties_revision_and_resolution

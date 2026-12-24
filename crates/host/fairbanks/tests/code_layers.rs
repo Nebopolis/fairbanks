@@ -3633,6 +3633,154 @@ fn rule_change_planned(name: &str, backend: &FakeBackend) -> (Repo, TestHost, Se
     (repo, host, worker)
 }
 
+/// Confirms `node` in the checkout as a person's `design confirm` does.
+fn confirm(repo: &Repo, node: &str) {
+    let mut run = std::process::Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+    run.current_dir(&repo.0)
+        .args(["design", "confirm", "design", node]);
+    assert!(common::ran(run).succeeded(), "confirm {node}");
+}
+
+/// The direction of the bodies task a look plans, if it plans one.
+fn bodies_asked(host: &TestHost) -> Option<String> {
+    host.poke();
+    let change = host.status(calls::Status {}).slot.change?.id;
+    let (shown, _) = host.change_shown(&change.spelled()).unwrap();
+    (shown.tasks.iter())
+        .find(|task| common::layer_of(&task.stage) == "bodies")
+        .map(|task| task.direction.to_string())
+}
+
+/// Makes the crate's design `design` and its root `code` where the one is left alone and where someone confirms what it changes, and holds that the first asks for bodies to go `asked`, and the second for none until the next edit.
+fn asked_until_confirmed(name: &str, design: &str, code: &str, asked: &str) {
+    let edit = |repo: &Repo| {
+        let written = repo.read("src/lib.rs").replace(CODE, code);
+        repo.write("design/items.fair", design);
+        repo.write("src/lib.rs", &written);
+        written
+    };
+    let backend = FakeBackend::new();
+    let (repo, host, _) = carried(name, &backend);
+    edit(&repo);
+    assert_eq!(bodies_asked(&host).as_deref(), Some(asked));
+
+    let backend = FakeBackend::new();
+    let (repo, host, _) = carried(name, &backend);
+    let written = edit(&repo);
+    // `fits` carries both.
+    confirm(&repo, "r_bounded");
+    confirm(&repo, "count");
+    assert_eq!(bodies_asked(&host), None);
+    finish_comments(&host, &repo, &backend);
+    host.look();
+    let slot = host.status(calls::Status {}).slot;
+    assert_eq!(slot.stands, JobStands::Settled);
+    assert_eq!(repo.read("src/lib.rs"), written);
+    assert_eq!(
+        recorded(&repo, "src/lib.rs"),
+        head_line(&repo, "src/lib.rs")
+    );
+    repo.write("src/lib.rs", &written.replace("= 100", "= 99"));
+    assert_eq!(bodies_asked(&host).as_deref(), Some("back"));
+}
+
+/// `CODE` with the same limit written another way.
+fn limit_respelled() -> String {
+    CODE.replace("count < MAX_ITEMS", "count <= MAX_ITEMS - 1")
+}
+
+#[test]
+fn a_changed_node_that_someone_confirmed_asks_no_code_worker() {
+    asked_until_confirmed("confirmed-node", &rule_changed(), CODE, "carry");
+}
+
+#[test]
+fn a_hand_edit_of_code_that_someone_confirmed_asks_no_code_worker() {
+    asked_until_confirmed("confirmed-code", DESIGN, &limit_respelled(), "back");
+}
+
+#[test]
+fn a_node_and_its_code_changed_together_and_confirmed_ask_no_code_worker() {
+    asked_until_confirmed(
+        "confirmed-both",
+        &rule_changed(),
+        &limit_respelled(),
+        "back",
+    );
+}
+
+/// Moves `fits` into a new module beside a new constant, in the design, the code and the table, and confirms each node of `looked`.
+fn module_split(repo: &Repo, looked: &[&str]) {
+    let fits = "\n/// Whether one more item fits.\npub fn fits(count: i64) -> bool {\n    count < MAX_ITEMS\n}\n";
+    let root = repo.read("src/lib.rs").replace(fits, "\nmod limits;\n");
+    repo.write("src/lib.rs", &root);
+    repo.write(
+        "src/limits.rs",
+        &format!("//! What a list holds.\n\nuse crate::MAX_ITEMS;\n\n/// The fewest items.\npub const MIN_ITEMS: i64 = 1;\n{fits}"),
+    );
+    repo.write(
+        "design/items.fair",
+        &format!("{DESIGN}const min_items: int = 1\n"),
+    );
+    let count = repo.id("count");
+    let table: String = (repo.read(TIES_PATH).lines())
+        .map(|line| {
+            let moves = line.contains("\tfits\t") || line.starts_with(&format!("{count}\t"));
+            let line = if moves {
+                line.replace("src/lib.rs", "src/limits.rs")
+            } else {
+                line.to_owned()
+            };
+            line + "\n"
+        })
+        .collect();
+    repo.write(
+        TIES_PATH,
+        &format!("{table}min_items\tapp:src/limits.rs\tMIN_ITEMS\tcarries\nmin_items\tapp:src/limits.rs\t\tplaces\n"),
+    );
+    let mut fmt = std::process::Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+    fmt.current_dir(&repo.0).args(["design", "fmt", "design"]);
+    assert!(common::ran(fmt).succeeded(), "fmt");
+    for node in looked {
+        confirm(repo, node);
+    }
+}
+
+#[test]
+fn a_new_file_whose_nodes_someone_confirmed_is_taken_as_it_stands() {
+    let backend = FakeBackend::new();
+    let (repo, host, _) = carried("confirmed-file", &backend);
+    module_split(&repo, &["count", "r_bounded", "min_items"]);
+    let written = repo.read("src/limits.rs");
+    host.poke();
+    host.look();
+    let slot = host.status(calls::Status {}).slot;
+    let asked = slot.change.map(|change| {
+        let (shown, _) = host.change_shown(&change.id.spelled()).unwrap();
+        (shown.tasks.iter())
+            .map(|task| format!("{} {} {:?}", task.stage, task.direction, task.why))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!((slot.stands, asked), (JobStands::Settled, None));
+    assert_eq!(repo.read("src/limits.rs"), written);
+    for path in ["src/lib.rs", "src/limits.rs"] {
+        assert_eq!(recorded(&repo, path), head_line(&repo, path));
+    }
+    // The skeleton follows the code.
+    let copy = |path: &str| repo.read(&format!(".fair/layers/app/skeleton/{path}"));
+    assert!(copy("src/lib.rs").contains("mod limits;"));
+    assert!(!copy("src/lib.rs").contains("fn fits"));
+    assert!(copy("src/limits.rs").contains("todo!()"));
+}
+
+#[test]
+fn a_new_file_that_holds_a_node_nobody_confirmed_asks_a_code_worker() {
+    let backend = FakeBackend::new();
+    let (repo, host, _) = carried("unconfirmed-file", &backend);
+    module_split(&repo, &["count", "r_bounded"]);
+    assert!(bodies_asked(&host).is_some());
+}
+
 /// The stamp cell of each `carries` or `tests` row of `node` in the table at HEAD, in order.
 fn stamps_of(repo: &Repo, node: &str) -> Vec<String> {
     let id = repo.id(node);

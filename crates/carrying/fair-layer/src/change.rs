@@ -118,15 +118,7 @@ impl HandEdit<'_> {
         let FileOf::Read(SourceText(text)) = self.was::<SourceText>()? else {
             return Ok(None);
         };
-        let files = SingleBlobFiles {
-            path: self.path,
-            bytes: text.as_bytes(),
-        };
-        match reading.read_in(self.path, &files) {
-            Ok(read) => Ok(read),
-            Err(why) if why.file().is_some() => Ok(None),
-            Err(why) => Err(why.into()),
-        }
+        code_of(reading, self.path, &text)
     }
 
     /// Reads the file after the edit via `reading`, as `fair-code` parses it; none when removed.
@@ -137,15 +129,27 @@ impl HandEdit<'_> {
         let Some(FileOf::Read(SourceText(text))) = self.now::<SourceText>()? else {
             return Ok(None);
         };
-        let files = SingleBlobFiles {
-            path: self.path,
-            bytes: text.as_bytes(),
-        };
-        match reading.read_in(self.path, &files) {
-            Ok(read) => Ok(read),
-            Err(why) if why.file().is_some() => Ok(None),
-            Err(why) => Err(why.into()),
-        }
+        code_of(reading, self.path, &text)
+    }
+}
+
+/// `text` as `reading` reads the file at `path`, or none where it does not read.
+///
+/// # Errors
+/// `reading` fails.
+pub fn code_of(
+    reading: &CodeFiles,
+    path: &RepoPath,
+    text: &str,
+) -> Result<Option<ReadFile>, LayerError> {
+    let files = SingleBlobFiles {
+        path,
+        bytes: text.as_bytes(),
+    };
+    match reading.read_in(path, &files) {
+        Ok(read) => Ok(read),
+        Err(why) if why.file().is_some() => Ok(None),
+        Err(why) => Err(why.into()),
     }
 }
 
