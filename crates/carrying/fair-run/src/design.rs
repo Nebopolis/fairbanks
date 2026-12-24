@@ -507,11 +507,8 @@ fn listed(
             continue;
         }
         let line = finding.to_string();
-        if let Some(file) = finding.design_file() {
-            found
-                .entry(RepoPath::from(file))
-                .or_default()
-                .push(line.clone());
+        if let Some(file) = finding.repository_path() {
+            found.entry(file).or_default().push(line.clone());
         }
         if let Some(out) = lines.as_deref_mut() {
             out.push(line);

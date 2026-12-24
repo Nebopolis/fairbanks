@@ -528,7 +528,7 @@ pub(crate) fn verify(
 
     if let Some(probes) = &opts.probes {
         ok &= run_design_probes(
-            dir,
+            (dir, folder.top()),
             at.design(),
             probes.dir,
             probes.write,
@@ -542,7 +542,7 @@ pub(crate) fn verify(
 }
 
 fn run_design_probes(
-    dir: &Path,
+    (dir, top): (&Path, Option<&Path>),
     design: &fair_lang::Design,
     probes_dir: Option<&Path>,
     write: bool,
@@ -553,9 +553,10 @@ fn run_design_probes(
     use fair_target_verify::{Verify, carry_back_observations};
 
     let abs_dir = fair_os::Disk::real(dir);
-    let repo_root = abs_dir.parent().unwrap_or(&abs_dir);
+    let project = abs_dir.parent().unwrap_or(&abs_dir);
+    let roots = (top.unwrap_or(project), project);
     let (ok, observations) =
-        Verify::run_probes(design, repo_root, probes_dir, require_coverage, out, err)?;
+        Verify::run_probes(design, roots, probes_dir, require_coverage, out, err)?;
 
     if write {
         let (p_rows, s_rows) = carry_back_observations(dir, &observations)

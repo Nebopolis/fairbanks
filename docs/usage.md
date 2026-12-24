@@ -25,6 +25,8 @@ A command that reads a design fails when the folder holds none. The error names 
 
 In a project below the repository's top, `check design` and the MCP `check` tool's `design` check read that project's own `design/`.
 
+A design folder below the repository's top, such as `models/design/`, ties to code anywhere in its repository. Each deliverable's `path` is read from the design folder. Findings name the folder's files, and ties name code files, from the repository's top, and so does the path you give `lift`. Outside a git repository, the folder that holds the design folder is the top.
+
 ## Claude Code plugin and skills
 
 Install or update the plugin in user scope:

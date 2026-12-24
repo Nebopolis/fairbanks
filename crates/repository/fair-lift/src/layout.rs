@@ -232,7 +232,8 @@ impl<'a> Layout<'a> {
         );
         let file = DesignPath::of(&folder, &name);
         let ties_only = [(self.ties_only, FieldValue::bool(true))];
-        writer.line(&file, self.krate.line(dir, &ties_only));
+        let home = self.design.files().home();
+        writer.line(&file, self.krate.line(home, dir, &ties_only));
         for used in self.uses(dir, &folder, writer) {
             writer.line(&file, MadeLine::import(used));
         }
@@ -344,7 +345,7 @@ impl<'a> Layout<'a> {
         public.sort();
         writer.line(
             &DesignPath::of(&folder, &stem),
-            self.workspace.line(dir, public),
+            self.workspace.line(self.design.files().home(), dir, public),
         );
         folder
     }

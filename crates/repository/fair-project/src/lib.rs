@@ -983,10 +983,14 @@ pub struct Snapshot<'r> {
     facts: Arc<read::Facts>,
 }
 
-/// A project read from a design folder on disk that is no repository, such as an example: the folder's files under `design/`, and the code beside it read from the folder that holds it.
+/// A project read from a design folder on disk, in a repository or outside one, such as an example: the folder's files under `design/`, and the code read from the repository's top.
 pub struct Folder {
     /// The design folder, its path made canonical.
     dir: PathBuf,
+    /// The directory its repository paths start from.
+    top: Option<PathBuf>,
+    /// Where the design folder lies under `top`.
+    home: fair_base::DesignHome,
     /// The folder's files on the files pathway, which its facts and its reading of its code read too.
     files: Arc<folder::FolderFiles>,
     opening: Opening,
