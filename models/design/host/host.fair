@@ -150,10 +150,13 @@ flow x27 → x25 { x21.a4 }
 flow x24 → x25 { x21.a2 }
 section s4
 const x40: int = 3
+const x41: int = 2
 enum Stand = queued | running | x50 | x51
-enum x31 = b1 | b2 | b3 | b4 | b5 | b6 | b8 | b9 | b10
-record Holder { z1: int, z2: int, z3: bool, z4: int } where 0 ≤ z1 ∧ 1 ≤ z2 ∧ z2 ≤ x40 ∧ 0 ≤ z4
-record Waiter { y1: bool, y8: int } where 0 ≤ y8
+enum x31 = b1 | b2 | b3 | b4 | b5 | b6 | b8 | b9 | b10 | b11 | b12 | b13 | b14
+record Holder { z1: int, z2: int, z3: bool, z4: int, z5: int, z6: bool, z7: bool } where (
+  0 ≤ z1 ∧ 1 ≤ z2 ∧ z2 ≤ z5 ∧ z5 ≤ x40 ∧ 0 ≤ z4
+)
+record Waiter { y1: bool, y8: int, y10: bool } where 0 ≤ y8
 record Person { y3: bool }
 record Run {
   stand: Stand,
@@ -162,6 +165,14 @@ record Run {
   y6: int,
   y7: bool,
   y9: int,
+  y11: int,
+  y12: int,
+  y13: int,
+  y14: int,
+  y15: int,
+  y16: bool,
+  y17: int,
+  y18: bool,
   z: Holder,
   w2: Waiter,
   w3: Person
@@ -170,9 +181,17 @@ record Run {
   ∧ 0 ≤ y5
   ∧ y5 ≤ w2.y8
   ∧ y6 ≤ z.z4
-  ∧ (y6 = z.z4 ⇒ y5 ≤ z.z1 ∧ (y5 + 1 ≥ z.z1 ∨ y5 = w2.y8) ∧ z.z2 ≤ y9 ∧ y9 ≤ x40)
-  ∧ (y6 = z.z4 ∧ z.z3 ⇒ y9 = z.z2)
+  ∧ (y6 = z.z4 ⇒ y5 ≤ z.z1 ∧ (y5 + 1 ≥ z.z1 ∨ y5 = w2.y8) ∧ z.z5 ≤ y13 ∧ y13 ≤ x40)
+  ∧ (y6 = z.z4 ∧ z.z3 ⇒ y13 = z.z5)
+  ∧ (y6 = z.z4 ∧ stand = queued ⇒ y9 = y13)
+  ∧ (y6 = z.z4 ∧ stand = running ⇒ y9 = z.z2)
   ∧ (y6 < z.z4 ⇒ z.z1 = 0)
+  ∧ (stand = running ⇒ z.z3 ∧ ¬ z.z6 ∧ ¬ z.z7)
+  ∧ (¬ z.z7 ⇒ y17 = 0)
+  ∧ 0 ≤ y17
+  ∧ y11 ≤ y6
+  ∧ (y18 ∧ y11 = y6 ⇒ y5 ≥ y13)
+  ∧ (y16 ⇔ w3.y3)
 )
 component x34
   via outside
@@ -185,73 +204,208 @@ component x37
 component x38
   var k: Run
   machine m3 over k.stand on x31 initial queued terminal x51 otherwise stay
-    queued, running on b1 → stay do j1
-    queued, running on b2 → stay do j6
+    queued on b1 → stay do j1
+    queued on b2 → stay do j6
+    queued on b14 → stay do j15
+    running on b1 → stay do j17
     queued on b3
       | k.y4 > 0 → stay do j9
       | else → running do j2
     queued, running on b4 → x50 do j7
-    queued, running on b5
+    queued on b5
+      | k.z.z7 ∧ k.y17 ≥ x41 × k.y4 → running do j2
+      | k.z.z7 → stay do j16
       | k.y6 = k.z.z4 → stay do j3
       | k.z.z3 → stay do j11
       | else → stay do j12
+    running on b5
+      | k.y6 = k.z.z4 → stay do j3
+      | else → stay do j18
     queued, running on b8
-      | k.y6 = k.z.z4 ∧ k.y5 ≥ k.y9 → stay do j4
+      | (
+        k.y6 = k.z.z4
+        ∧ k.y5 ≥ k.y9
+        ∧ ¬ k.z.z6
+        ∧ ¬ k.z.z7
+        ∧ ¬ (k.y7 ∧ k.y11 = k.y6 ∧ (k.y18 ⇔ k.y5 ≥ k.y13))
+      ) → stay do j4
+      | k.y6 = k.z.z4 ∧ k.y5 ≥ k.y9 ∧ ¬ k.z.z6 ∧ ¬ k.z.z7 → stay
       | else → stay do j7
+    queued, running on b11
+      | k.y6 = k.z.z4 ∧ k.y5 ≥ k.y13 ∧ ¬ k.z.z7 → stay do j13
+      | else → stay
+    queued on b13 → stay do j19
+    queued, running on b12 → stay do j14
+    x50, x51 on b12
+      | k.y16 → stay do j20
+      | else → stay do j14
     queued, running on b6 → x50 do j5
     queued, running on b10 → x50 do j7
     x50 on b5, b9 → x51 do j8
     rule r36 must when k.w3.y3 ∧ (k.stand = x50 ∨ k.stand = x51) then (
       k.stand' = x50 ∨ k.stand' = x51
     )
-    rule r37 must when (x31.b1 ∨ x31.b2 ∨ x31.b3) ∧ k.stand = queued then k.z.z4' > k.z.z4
+    rule r37 must when (x31.b1 ∨ x31.b2 ∨ x31.b3 ∨ x31.b14) ∧ k.stand = queued then k.z.z4' > k.z.z4
+    rule r59 must when x31.b1 ∧ k.stand = running then k.z.z4' > k.z.z4
+    rule r60 must when x31.b13 ∧ k.stand = queued then k.z.z6' ⇔ ¬ k.z.z6
     rule r38 must when k.y7 ⇒ k.stand = queued ∨ k.stand = running then (
       k.y7' ⇒ k.stand' = queued ∨ k.stand' = running
     )
     rule r39 must when k.w2.y1 ⇔ k.stand = x51 then k.w2.y1' ⇔ k.stand' = x51
     rule r30 must when x31.b6 then k.stand' = x50 ∨ k.stand' = x51
-    rule r31 must when x31.b8 ∧ (k.stand = queued ∨ k.stand = running) then (
-      k.z.z1 > x40 ∧ k.w2.y8 > x40 ⇒ k.y7'
+    rule r31 must when x31.b8 ∧ (k.stand = queued ∨ k.stand = running) ∧ ¬ k.z.z7 then (
+      k.z.z1 > x40 ∧ k.w2.y8 > x40 ⇒ k.y7' ∨ k.z.z6
     )
+    rule r52 must when x31.b8 ∧ k.stand = queued ∧ k.z.z6 then ¬ k.y7'
     rule r32 must when x31.b8 ∧ (k.stand = queued ∨ k.stand = running) then (
       k.z.z1 < k.z.z2 ⇒ ¬ k.y7'
     )
+    rule r47 must when x31.b8 ∧ k.stand = queued then k.z.z1 < k.z.z5 ⇒ ¬ k.y7'
     rule r33 must when x31.b3 ∧ k.stand = queued then k.y4' < k.y4 ∨ k.stand' = running
     rule r34 must then k.y4' ≤ k.y4
-    rule r41 must when k.stand = queued ∧ k.stand' = running then k.y4 = 0
-    rule r42 must when x31.b8 ∧ (k.stand = queued ∨ k.stand = running) ∧ k.z.z3 then (
-      k.z.z1 > k.z.z2 ∧ k.w2.y8 > k.z.z2 ⇒ k.y7'
+    rule r41 must when k.stand = queued ∧ k.stand' = running ∧ k.y4 > 0 then (
+      k.z.z7 ∧ k.y17 ≥ x41 × k.y4
     )
+    rule r49 must when x31.b5 ∧ k.stand = queued ∧ k.z.z7 then (
+      k.stand' = running ∨ (k.y17' > k.y17 ∧ k.y17 < x41 × k.y4)
+    )
+    rule r42 must when x31.b8 ∧ k.stand = running then k.z.z1 > k.z.z2 ∧ k.w2.y8 > k.z.z2 ⇒ k.y7'
+    rule r48 must when x31.b8 ∧ k.stand = queued ∧ k.z.z3 ∧ ¬ k.z.z7 then (
+      k.z.z1 > k.z.z5 ∧ k.w2.y8 > k.z.z5 ⇒ k.y7' ∨ k.z.z6
+    )
+    rule r43 must when x31.b11 ∧ k.z.z1 < k.z.z5 then k.w2.y10' = k.w2.y10
+    rule r44 must when x31.b11 ∧ (k.stand = queued ∨ k.stand = running) ∧ ¬ k.z.z7 then (
+      k.z.z1 > x40 ∧ k.w2.y8 > x40 ⇒ k.w2.y10'
+    )
+    rule r45 must when x31.b8 ∧ k.y7' ∧ (k.stand = queued ∨ k.stand = running) then k.y11' = k.z.z4
+    rule r53 must when x31.b8 then k.y14' > k.y14 ⇒ ¬ k.y7 ∨ ¬ (k.y11 = k.z.z4) ∨ ¬ k.y18
+    rule r54 must when x31.b8 ∧ k.y7' ∧ (k.stand = queued ∨ k.stand = running) then (
+      (k.y7 ∧ k.y11 = k.y11' ∧ (k.y18 ⇔ k.y18')) ∨ k.y14' > k.y14
+    )
+    rule r63 must when x31.b8 ∧ k.y7' ∧ (k.stand = queued ∨ k.stand = running) then (
+      k.z.z1 > x40 ∧ k.w2.y8 > x40 ⇒ k.y18'
+    )
+    rule r64 must when x31.b8 ∧ k.y7' ∧ k.stand = running then k.z.z1 < k.z.z5 ⇒ ¬ k.y18' ∨ k.y18
+    rule r46 must when x31.b12 ∧ k.w3.y3 ∧ (k.stand = x50 ∨ k.stand = x51) then (
+      k.y12' = k.y12 ∧ k.y15' > k.y15
+    )
+    rule r55 must when x31.b12 ∧ ¬ k.w3.y3 then k.y12' > k.y12 ∧ k.y15' = k.y15
     rule r35 must when x31.b10 ∨ x31.b4 then k.stand' = x50 ∨ k.stand' = x51
     rule r40 must when (x31.b9 ∨ x31.b5) ∧ k.stand = x50 then k.stand' = x51
-  effect j1 writes k.z.z1, k.z.z2, k.z.z3, k.z.z4
-    rule q30 must then k.z.z1' = 0 ∧ k.z.z4' = k.z.z4 + 1 ∧ k.z.z3'
-  effect j6 writes k.z.z1, k.z.z2, k.z.z3, k.z.z4
-    rule q35 must then k.z.z1' = 0 ∧ k.z.z4' = k.z.z4 + 1 ∧ ¬ k.z.z3'
-  effect j2 writes k.z.z1, k.z.z2, k.z.z3, k.z.z4, k.y7
-    rule q31 must then k.z.z1' = 0 ∧ k.z.z4' = k.z.z4 + 1 ∧ k.z.z3' ∧ ¬ k.y7'
+  effect j1 writes k.z.z1, k.z.z2, k.z.z3, k.z.z4, k.z.z5, k.z.z6, k.z.z7, k.y17
+    rule q30 must then (
+      k.z.z1' = 0 ∧ k.z.z4' = k.z.z4 + 1 ∧ k.z.z3' ∧ ¬ k.z.z6' ∧ ¬ k.z.z7' ∧ k.y17' = 0
+    )
+  effect j6 writes k.z.z1, k.z.z2, k.z.z3, k.z.z4, k.z.z5, k.z.z6, k.z.z7, k.y17
+    rule q35 must then (
+      k.z.z1' = 0 ∧ k.z.z4' = k.z.z4 + 1 ∧ ¬ k.z.z3' ∧ ¬ k.z.z6' ∧ ¬ k.z.z7' ∧ k.y17' = 0
+    )
+  effect j15 writes k.z.z1, k.z.z4, k.z.z6, k.z.z7, k.y17
+    rule q45 must then k.z.z1' = 0 ∧ k.z.z4' = k.z.z4 + 1 ∧ ¬ k.z.z6' ∧ k.z.z7' ∧ k.y17' = 0
+  effect j16 writes k.y17
+    rule q46 must then k.y17' = k.y17 + 1
+  effect j17 writes k.z.z1, k.z.z2, k.z.z4, k.z.z5
+    rule q47 must then k.z.z1' = 0 ∧ k.z.z4' = k.z.z4 + 1
+  effect j2 writes k.z.z1, k.z.z2, k.z.z3, k.z.z4, k.z.z5, k.z.z6, k.z.z7, k.y17
+    rule q31 must then (
+      k.z.z1' = 0 ∧ k.z.z4' = k.z.z4 + 1 ∧ k.z.z3' ∧ ¬ k.z.z6' ∧ ¬ k.z.z7' ∧ k.y17' = 0
+    )
   effect j3 writes k.z.z1, k.y5, k.w2.y8
     rule q32 must then k.z.z1' = k.z.z1 + 1 ∧ k.y5' = k.y5 + 1 ∧ k.w2.y8' = k.w2.y8 + 1
-  effect j11 writes k.z.z1, k.y5, k.y6, k.y9, k.w2.y8
+  effect j11 writes k.z.z1, k.y5, k.y6, k.y9, k.y13, k.w2.y8
     rule q41 must then (
-      k.z.z1' = 1 ∧ k.y5' = 0 ∧ k.y6' = k.z.z4 ∧ k.y9' = k.z.z2 ∧ k.w2.y8' = k.w2.y8 + 1
+      k.z.z1' = 1
+      ∧ k.y5' = 0
+      ∧ k.y6' = k.z.z4
+      ∧ k.y9' = k.z.z5
+      ∧ k.y13' = k.z.z5
+      ∧ k.w2.y8' = k.w2.y8 + 1
     )
-  effect j12 writes k.z.z1, k.y5, k.y6, k.y9, k.w2.y8
+  effect j12 writes k.z.z1, k.y5, k.y6, k.y9, k.y13, k.w2.y8
     rule q42 must then (
-      k.z.z1' = 1 ∧ k.y5' = 0 ∧ k.y6' = k.z.z4 ∧ k.y9' = x40 ∧ k.w2.y8' = k.w2.y8 + 1
+      k.z.z1' = 1 ∧ k.y5' = 0 ∧ k.y6' = k.z.z4 ∧ k.y9' = x40 ∧ k.y13' = x40 ∧ k.w2.y8' = k.w2.y8 + 1
     )
-  effect j4 writes k.y7
-    rule q33 must then k.y7'
-  effect j5 writes k.w3.y3, k.y7
-    rule q34 must then k.w3.y3' ∧ ¬ k.y7'
+  effect j18 writes k.z.z1, k.y5, k.y6, k.y9, k.y13, k.w2.y8
+    rule q48 must then (
+      k.z.z1' = 1
+      ∧ k.y5' = 0
+      ∧ k.y6' = k.z.z4
+      ∧ k.y9' = k.z.z2
+      ∧ k.y13' = k.z.z5
+      ∧ k.w2.y8' = k.w2.y8 + 1
+    )
+  effect j4 writes k.y7, k.y11, k.y14, k.y18
+    rule q33 must then k.y7' ∧ k.y11' = k.y6 ∧ k.y14' = k.y14 + 1 ∧ (k.y18' ⇔ k.y5 ≥ k.y13)
+  effect j13 writes k.w2.y10
+    rule q43 must then k.w2.y10'
+  effect j19 writes k.z.z6
+    rule q49 must then k.z.z6' ⇔ ¬ k.z.z6
+  effect j14 writes k.y12
+    rule q44 must then k.y12' = k.y12 + 1
+  effect j20 writes k.y15
+    rule q54 must then k.y15' = k.y15 + 1
+  effect j5 writes k.w3.y3, k.y7, k.y16
+    rule q34 must then k.w3.y3' ∧ ¬ k.y7' ∧ k.y16'
   effect j7 writes k.y7
     rule q36 must then ¬ k.y7'
   effect j8 writes k.w2.y1
     rule q37 must then k.w2.y1'
-  effect j9 writes k.y4, k.z.z1, k.z.z2, k.z.z3, k.z.z4
-    rule q38 must then k.y4' = k.y4 - 1 ∧ k.z.z1' = 0 ∧ k.z.z4' = k.z.z4 + 1
-flow x34 → x38 { x31.b1, x31.b2, x31.b3, x31.b4 }
+  effect j9 writes k.y4, k.z.z1, k.z.z2, k.z.z3, k.z.z4, k.z.z5, k.z.z6, k.z.z7, k.y17
+    rule q38 must then (
+      k.y4' = k.y4 - 1 ∧ k.z.z1' = 0 ∧ k.z.z4' = k.z.z4 + 1 ∧ ¬ k.z.z6' ∧ ¬ k.z.z7' ∧ k.y17' = 0
+    )
+flow x34 → x38 { x31.b1, x31.b2, x31.b3, x31.b4, x31.b14 }
 flow x36 → x38 { x31.b5 }
 flow person → x38 { x31.b6 }
-flow x37 → x38 { x31.b8, x31.b9 }
+flow x37 → x38 { x31.b8, x31.b9, x31.b11, x31.b13 }
 flow runtime → x38 { x31.b10 }
+flow worker → x38 { x31.b12 }
+section s5
+enum x60 = c1 | c2 | c3 | c4
+enum x61 = d1 | d2 | d3 | d4 | d5 | d6
+record Caller { u1: int } where 0 ≤ u1
+record Call { x62: x60, u2: bool, u3: bool, u4: int, w5: Caller } where (
+  0 ≤ u4
+  ∧ (¬ u2 ⇒ w5.u1 = 0 ∧ u4 = 0)
+  ∧ (u3 ⇒ ¬ u2)
+  ∧ (x62 = c1 ∨ x62 = c2 ⇒ ¬ u3 ∧ w5.u1 + u4 = 0)
+  ∧ (x62 = c3 ∧ u2 ⇒ w5.u1 + u4 = 1)
+  ∧ (x62 = c3 ∧ ¬ u2 ⇒ u3)
+  ∧ (x62 = c4 ⇒ u2 ∧ w5.u1 = 1 ∧ u4 = 0)
+)
+component x63
+  var c: Call
+  machine m4 over c.x62 on x61 initial c1 terminal c4 otherwise stay
+    c1 on d1 when ¬ c.u2 → c2
+    c1 on d3 when c.u2 → c4 do k3
+    c2 on d3
+      | c.u2 → c4 do k3
+      | else → c3 do k1
+    c1, c2, c3 on d2 when ¬ c.u2 → stay do k2
+    c1, c2 on d6 when ¬ c.u2 → c3 do k6
+    c3 on d6 when ¬ c.u2 → stay do k2
+    c3 on d4 when c.u4 > 0 → c4 do k4
+    c3 on d5 when c.u3 → c1 do k5
+    rule r50 must then c.u2' ∧ (c.x62' = c3 ∨ c.x62' = c4) ⇒ c.w5.u1' + c.u4' ≥ 1
+    rule r51 must then c.w5.u1' + c.u4' ≤ 1
+    rule r56 must when x61.d3 ∧ c.u2 ∧ (c.x62 = c1 ∨ c.x62 = c2) then c.w5.u1' = c.w5.u1 + 1
+    rule r57 must when x61.d5 ∧ c.x62 = c3 ∧ ¬ c.u2 then c.x62' = c1 ∧ ¬ c.u3'
+    rule r61 must when x61.d2 ∧ c.x62 = c3 ∧ ¬ c.u2 then c.u4' = 1
+    rule r62 must when x61.d4 ∧ c.x62 = c3 ∧ c.u4 > 0 then c.w5.u1' = c.w5.u1 + 1
+    rule r58 must when x61.d6 ∧ ¬ c.u2 then c.u4' = 1
+  effect k1 writes c.u3
+    rule q50 must then c.u3'
+  effect k2 writes c.u2, c.u3, c.u4
+    rule q51 must then c.u2' ∧ ¬ c.u3' ∧ c.u4' = (match c.u3 | true → 1 | false → 0)
+  effect k3 writes c.w5.u1
+    rule q52 must then c.w5.u1' = c.w5.u1 + 1
+  effect k4 writes c.w5.u1, c.u4
+    rule q53 must then c.w5.u1' = c.w5.u1 + 1 ∧ c.u4' = c.u4 - 1
+  effect k5 writes c.u3
+    rule q55 must then ¬ c.u3'
+  effect k6 writes c.u2, c.u4
+    rule q56 must then c.u2' ∧ c.u4' = 1
+flow x37 → x63 { x61.d1, x61.d3 }
+flow x36 → x63 { x61.d2 }
+flow worker → x63 { x61.d4, x61.d5 }
+flow runtime → x63 { x61.d6 }
