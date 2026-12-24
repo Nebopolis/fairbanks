@@ -57,10 +57,16 @@ fn story() -> Story {
 
 /// Ties each of `nodes` to the function of its name, and nothing else.
 fn tie(story: &Story, nodes: &[&str]) {
-    let mut rows: Vec<String> = (nodes.iter())
-        .map(|node| {
+    let rows: Vec<(&str, &str)> = nodes.iter().map(|node| (*node, *node)).collect();
+    tie_each(story, &rows);
+}
+
+/// Ties each node of `rows` to the function beside it, and nothing else.
+fn tie_each(story: &Story, rows: &[(&str, &str)]) {
+    let mut rows: Vec<String> = (rows.iter())
+        .map(|(node, item)| {
             format!(
-                "{}\t{}:lib.rs\t{node}\tcarries\tworker\n",
+                "{}\t{}:lib.rs\t{item}\tcarries\tworker\n",
                 story.node(node),
                 story.source()
             )
@@ -123,7 +129,7 @@ fn changed(changes: Changes) -> String {
 #[test]
 fn an_edit_of_code_is_answered_where_someone_compared_all_of_it() {
     let more = ("    half(x)\n", "    half(x) + 1\n");
-    let edits: [(Changes, &[&str], bool); 10] = [
+    let edits: [(Changes, &[&str], bool); 11] = [
         (&[more], &["shade"], true),
         // What decides nothing of the design.
         (
@@ -133,6 +139,11 @@ fn an_edit_of_code_is_answered_where_someone_compared_all_of_it() {
         ),
         (&[more, ("shade(4), 2", "shade(4), 3")], &["shade"], true),
         (&[more, ("x / 2", "x / 4")], &["shade", "half"], true),
+        (
+            &[more, ("pub struct Kept;", "pub struct Kept;\nimpl Kept {}")],
+            &["shade"],
+            true,
+        ),
         // Something nobody compared beside what someone did.
         (&[more, ("x / 2", "x / 4")], &["shade"], false),
         (&[more, ("x / 3", "x / 4")], &["shade", "half"], false),
@@ -155,6 +166,26 @@ fn an_edit_of_code_is_answered_where_someone_compared_all_of_it() {
         let later = changed(changes).replace("    half(x)", "    1 + half(x)");
         story.edit(&[(LIB, Some(&later))], "Change it again");
         assert!(!answered(&story, &before), "{changes:?}");
+    }
+}
+
+#[test]
+fn a_node_taken_away_is_answered_where_someone_compared_what_is_left_of_its_code() {
+    let without = DESIGN.replace("fn half(of_size: int) → int = of_size / 2\n", "");
+    let design = "design/code/source.fair";
+    for (looked, is_answered) in [(&["shade"][..], true), (&[], false)] {
+        let story = story();
+        let (before, half) = (story.head(), story.node("half"));
+        story.edit(&[(design, Some(without.as_str()))], "Drop a node");
+        // Its function stands, and carries the other node now.
+        tie_each(&story, &[("shade", "shade"), ("shade", "half")]);
+        look(&story, looked);
+        let (from, to) = (
+            story.repo.at(&before).unwrap(),
+            story.repo.at(&story.head()).unwrap(),
+        );
+        let answered = Answered::of(from.at().unwrap(), to.at().unwrap(), &[]).unwrap();
+        assert_eq!(answered.node(half).unwrap(), is_answered, "{looked:?}");
     }
 }
 

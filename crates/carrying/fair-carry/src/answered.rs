@@ -24,10 +24,21 @@ pub(crate) struct Answered<'a> {
     said: BTreeSet<NodeKey>,
 }
 
+/// Every item of `file`, at any depth.
+fn items_of(file: &ReadFile) -> impl Iterator<Item = &CodeItem> {
+    file.items().into_iter().flat_map(CodeItems::every)
+}
+
+/// The text of `file` less each of `items`.
+fn less<'f>(file: &'f ReadFile, items: impl Iterator<Item = &'f CodeItem>) -> String {
+    let text = file.text().unwrap_or_default().to_owned();
+    items.fold(text, |text, item| text.replacen(item.written(), "", 1))
+}
+
 /// The items of `file` that have a symbol, each with whether it is test code and its fingerprint each time it is written.
 fn named(file: &ReadFile) -> BTreeMap<&Symbol, (bool, Vec<Fingerprint>)> {
     let mut named: BTreeMap<&Symbol, (bool, Vec<Fingerprint>)> = BTreeMap::new();
-    for item in file.items().into_iter().flat_map(CodeItems::every) {
+    for item in items_of(file) {
         if let Some(symbol) = item.symbol() {
             let (_, written) = named.entry(symbol).or_insert((item.test(), Vec::new()));
             written.push(item.fingerprint());
@@ -73,11 +84,12 @@ impl<'a> Answered<'a> {
         Ok(self.said.contains(&node) || self.compared.settles(node) || self.went(node)?)
     }
 
-    /// Whether `node` is gone, and so is each item it was tied to, but for one that someone compared with every node it is tied to now.
+    /// Whether `node` is gone, and so is each item it was tied to, but for one that someone compared with another node since.
     fn went(&self, node: NodeKey) -> Result<bool, Unreadable> {
         if self.after.design().node(node).is_some() {
             return Ok(false);
         }
+        let ties = self.after.ties_at()?;
         for row in self.before.ties_at()?.of_node(node) {
             let carries = [CodeRole::CARRIES, CodeRole::TESTS].map(TieRole::code);
             let (Some(path), Some(item)) = (row.path(), row.item()) else {
@@ -87,23 +99,17 @@ impl<'a> Answered<'a> {
                 continue;
             };
             let now = self.after.reading().read(path)?;
-            if now.is_some_and(|file| file.item(&item.name()).is_some())
-                && !item
-                    .key()
-                    .is_some_and(|key| self.item(&key).unwrap_or(false))
-            {
+            let stands = now.is_some_and(|file| file.item(&item.name()).is_some());
+            let compared = item.key().is_some_and(|key| {
+                (ties.of_item(&key))
+                    .filter_map(|row| row.tie().node())
+                    .any(|node| self.compared.settles(node))
+            });
+            if stands && !compared {
                 return Ok(false);
             }
         }
         Ok(true)
-    }
-
-    /// Whether the item at `key` is tied to a node, and someone compared it with each it is tied to.
-    fn item(&self, key: &ItemKey) -> Result<bool, Unreadable> {
-        let mut nodes = (self.after.ties_at()?.of_item(key))
-            .filter_map(|row| row.tie().node())
-            .peekable();
-        Ok(nodes.peek().is_some() && nodes.all(|node| self.compared.settles(node)))
     }
 
     /// Whether someone compared all that `edit` did to a Rust file: each item it changed, added or took away with every node it is or was tied to, while the edit left the rest of the file's production code as it was. An untied test that changed asks nothing of the design.
@@ -154,13 +160,18 @@ impl<'a> Answered<'a> {
             return Ok(false);
         }
         let without = |file: &ReadFile| {
-            let mut left = file.text().unwrap_or_default().to_owned();
-            for item in file.items().into_iter().flat_map(CodeItems::every) {
-                if only_names(item) || item.symbol().is_some_and(|name| compared.contains(name)) {
-                    left = left.replacen(item.written(), "", 1);
-                }
-            }
-            code_of(reading, path, &left)
+            let taken = (items_of(file)).filter(|item| {
+                only_names(item) || item.symbol().is_some_and(|name| compared.contains(name))
+            });
+            let Some(left) = code_of(reading, path, &less(file, taken))? else {
+                return Ok(None);
+            };
+            // A type's own impl block with nothing in it decides nothing.
+            let blocks = left.items().into_iter().flat_map(CodeItems::impls);
+            let empty = blocks
+                .filter(|(block, of)| of.implements.is_none() && block.members().is_empty())
+                .map(|(block, _)| block);
+            code_of(reading, path, &less(&left, empty))
         };
         let (Some(was), Some(now)) = (without(&was)?, without(&now)?) else {
             return Ok(false);
