@@ -9,7 +9,7 @@ use fair_project::{Folder, ToolSaid};
 use super::error::Error;
 use super::wiring::jobs;
 
-/// `design fmt`: writes each file of the design in `dir` in its stored spelling, and the ids table with a row for every node; writes nothing while a file does not parse. With `check` it writes nothing, names each file it would change, and says whether none. A pass says how many files it read.
+/// `design fmt`: writes each file of the design in `dir` in its stored spelling, and the ids table with a row for every node; writes nothing while a file does not parse. With `check` it writes nothing, names each file it would change, and says whether none. While a changed node could take any of several rows that something names, it says so and does not pass. A pass says how many files it read.
 ///
 /// # Errors
 /// When `dir` holds no design, or a file under it cannot be read or written.
@@ -29,6 +29,7 @@ pub(crate) fn fmt(
             return Ok(false);
         }
     };
+    let doubts = folder.doubts_after(&writes)?;
     if check {
         for (file, _) in writes.files() {
             writeln!(out, "{}", dir.join(file.to_string()).display())?;
@@ -50,7 +51,16 @@ pub(crate) fn fmt(
             "files written"
         }
     )?;
-    Ok(true)
+    for doubt in &doubts {
+        writeln!(err, "{doubt}")?;
+    }
+    if !doubts.is_empty() {
+        writeln!(
+            err,
+            "A file beside the design names one of these rows by its key, so fmt keeps them all. Say which node takes which row with `fairbanks design settle`, or give a node a fresh one."
+        )?;
+    }
+    Ok(doubts.is_empty())
 }
 
 /// The refusal of a call that had nothing to work on, which `why` says.
