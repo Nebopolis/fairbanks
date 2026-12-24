@@ -4,18 +4,18 @@ section s1
 enum Turn = working | told | due | sent_back | idle | stalled
 enum event = e1 | e2 | e3 | e4 | e5 | e6 | e7 | e8 | e9 | e10
 record Worker { x1: int, x2: bool } where 0 ≤ x1
-record Host { turn: Turn, awaits: int, lines: int, x3: int, x9: int, worker: Worker } where (
-  0 ≤ awaits
+record Host { turn: Turn, worker_checks: int, lines: int, x3: int, x9: int, worker: Worker } where (
+  0 ≤ worker_checks
   ∧ 0 ≤ lines
   ∧ 0 ≤ x3
   ∧ 0 ≤ x9
   ∧ x9 ≤ 1
-  ∧ worker.x1 + x3 = awaits + lines
+  ∧ worker.x1 + x3 = worker_checks + lines
   ∧ (x3 > 0 ⇒ worker.x2)
   ∧ ((turn = working ∨ turn = due) ∧ worker.x2 ⇒ lines = 0)
   ∧ (turn = sent_back ⇒ lines = 0)
-  ∧ (turn = stalled ⇒ lines = 0 ∧ awaits = 0)
-  ∧ (turn = idle ⇒ lines = 0 ∧ awaits > 0 ∧ ¬ worker.x2)
+  ∧ (turn = stalled ⇒ lines = 0 ∧ worker_checks = 0)
+  ∧ (turn = idle ⇒ lines = 0 ∧ worker_checks > 0 ∧ ¬ worker.x2)
 )
 section s2
 component worker
@@ -30,19 +30,19 @@ component host
     working, told, due, sent_back on e8 when h.worker.x2 → stay do f1
     working, told, due, sent_back on e1 when h.x3 > 0 → stay do f7
     working on e2 when h.worker.x2 ∧ h.x3 = 0
-      | h.awaits > 0 → idle do f2
+      | h.worker_checks > 0 → idle do f2
       | else → sent_back do f9
     due on e2 when h.worker.x2 ∧ h.x3 = 0
-      | h.awaits > 0 → idle do f2
+      | h.worker_checks > 0 → idle do f2
       | else → sent_back do f9
     told on e2 when h.x3 = 0 → due do f2
     sent_back on e2 when h.worker.x2 ∧ h.x3 = 0
-      | h.awaits > 0 → idle do f2
+      | h.worker_checks > 0 → idle do f2
       | else → stalled
     idle on e3 → working do f3
-    working, told, due, sent_back on e3 when h.awaits > 0 → told do f3
+    working, told, due, sent_back on e3 when h.worker_checks > 0 → told do f3
     working, told, due on e4 when h.x3 = 0 → stay do f4
-    working, told, due, sent_back on e5 when h.awaits = 0
+    working, told, due, sent_back on e5 when h.worker_checks = 0
       | h.x9 = 0 → stay do f8
       | h.lines > 0 → told do f9
       | else → stalled
@@ -62,34 +62,36 @@ component host
       h.turn' = sent_back
     )
     rule r6 must when event.e5 ∧ ¬ h.worker.x2 ∧ h.worker.x1 = 0 ∧ h.x9 > 0 then h.turn' = stalled
-    rule r15 must when event.e5 ∧ h.awaits = 0 ∧ ¬ (h.turn = stalled) then (
+    rule r15 must when event.e5 ∧ h.worker_checks = 0 ∧ ¬ (h.turn = stalled) then (
       h.x9' > h.x9 ∨ h.lines > 0 ∨ h.turn' = stalled
     )
     rule r16 must when event.e9 then h.x9' = h.x9
     rule r17 must when event.e10 ∧ h.turn = working then h.x9' = 0
     rule r18 must when event.e2 ∧ ¬ (h.turn = sent_back) then h.turn' = sent_back ⇒ h.x9' = 0
     rule r7 must when event.e1 ∧ h.turn = working ∧ h.x3 > 0 then h.worker.x1' = h.worker.x1 + 1
-    rule r8 must when event.e3 ∧ h.awaits > 0 then h.lines' = h.lines + 1
+    rule r8 must when event.e3 ∧ h.worker_checks > 0 then h.lines' = h.lines + 1
     rule r9 must when event.e4 ∧ h.turn = told ∧ h.x3 = 0 then (
-      h.worker.x1' = h.awaits ∧ h.worker.x2'
+      h.worker.x1' = h.worker_checks ∧ h.worker.x2'
     )
     rule r10 must when event.e7 ∧ ¬ (h.turn = stalled) then h.lines' = h.worker.x1 + h.x3
     rule r13 must when event.e5 ∧ h.turn = idle ∧ h.worker.x1 > 0 then h.turn' = idle
-    rule r14 must when event.e8 ∧ h.turn = working ∧ h.worker.x2 then h.awaits' = h.awaits + 1
+    rule r14 must when event.e8 ∧ h.turn = working ∧ h.worker.x2 then (
+      h.worker_checks' = h.worker_checks + 1
+    )
     rule r11 must when event.e2 ∧ h.x3 = 0 ∧ h.worker.x1 > 0 then ¬ h.worker.x2' ∨ h.turn = stalled
     rule r12 must when event.e6 ∧ h.turn = sent_back then h.worker.x2'
-  effect f1 writes h.awaits, h.x3
-    rule q1 must then h.awaits' = h.awaits + 1 ∧ h.x3' = h.x3 + 1
+  effect f1 writes h.worker_checks, h.x3
+    rule q1 must then h.worker_checks' = h.worker_checks + 1 ∧ h.x3' = h.x3 + 1
   effect f2 writes h.worker.x2
     rule q2 must then ¬ h.worker.x2'
-  effect f3 writes h.awaits, h.lines, h.x9
-    rule q3 must then h.awaits' = h.awaits - 1 ∧ h.lines' = h.lines + 1 ∧ h.x9' = 0
+  effect f3 writes h.worker_checks, h.lines, h.x9
+    rule q3 must then h.worker_checks' = h.worker_checks - 1 ∧ h.lines' = h.lines + 1 ∧ h.x9' = 0
   effect f4 writes h.lines, h.worker.x1, h.worker.x2
     rule q4 must then h.lines' = 0 ∧ h.worker.x1' = h.worker.x1 - h.lines ∧ h.worker.x2'
   effect f5 writes h.worker.x2
     rule q5 must then h.worker.x2'
-  effect f6 writes h.awaits, h.lines, h.x9
-    rule q6 must then h.awaits' = 0 ∧ h.lines' = h.lines + h.awaits ∧ h.x9' = 0
+  effect f6 writes h.worker_checks, h.lines, h.x9
+    rule q6 must then h.worker_checks' = 0 ∧ h.lines' = h.lines + h.worker_checks ∧ h.x9' = 0
   effect f7 writes h.x3, h.worker.x1
     rule q7 must then h.x3' = h.x3 - 1 ∧ h.worker.x1' = h.worker.x1 + 1
   effect f8 writes h.x9
@@ -146,3 +148,110 @@ component x25
 flow seat → x25 { x21.a1, x21.a7, x21.a5 }
 flow x27 → x25 { x21.a4 }
 flow x24 → x25 { x21.a2 }
+section s4
+const x40: int = 3
+enum Stand = queued | running | x50 | x51
+enum x31 = b1 | b2 | b3 | b4 | b5 | b6 | b8 | b9 | b10
+record Holder { z1: int, z2: int, z3: bool, z4: int } where 0 ≤ z1 ∧ 1 ≤ z2 ∧ z2 ≤ x40 ∧ 0 ≤ z4
+record Waiter { y1: bool, y8: int } where 0 ≤ y8
+record Person { y3: bool }
+record Run {
+  stand: Stand,
+  y4: int,
+  y5: int,
+  y6: int,
+  y7: bool,
+  y9: int,
+  z: Holder,
+  w2: Waiter,
+  w3: Person
+} where (
+  0 ≤ y4
+  ∧ 0 ≤ y5
+  ∧ y5 ≤ w2.y8
+  ∧ y6 ≤ z.z4
+  ∧ (y6 = z.z4 ⇒ y5 ≤ z.z1 ∧ (y5 + 1 ≥ z.z1 ∨ y5 = w2.y8) ∧ z.z2 ≤ y9 ∧ y9 ≤ x40)
+  ∧ (y6 = z.z4 ∧ z.z3 ⇒ y9 = z.z2)
+  ∧ (y6 < z.z4 ⇒ z.z1 = 0)
+)
+component x34
+  via outside
+component x36
+  via outside
+component person
+  via outside
+component x37
+  via outside
+component x38
+  var k: Run
+  machine m3 over k.stand on x31 initial queued terminal x51 otherwise stay
+    queued, running on b1 → stay do j1
+    queued, running on b2 → stay do j6
+    queued on b3
+      | k.y4 > 0 → stay do j9
+      | else → running do j2
+    queued, running on b4 → x50 do j7
+    queued, running on b5
+      | k.y6 = k.z.z4 → stay do j3
+      | k.z.z3 → stay do j11
+      | else → stay do j12
+    queued, running on b8
+      | k.y6 = k.z.z4 ∧ k.y5 ≥ k.y9 → stay do j4
+      | else → stay do j7
+    queued, running on b6 → x50 do j5
+    queued, running on b10 → x50 do j7
+    x50 on b5, b9 → x51 do j8
+    rule r36 must when k.w3.y3 ∧ (k.stand = x50 ∨ k.stand = x51) then (
+      k.stand' = x50 ∨ k.stand' = x51
+    )
+    rule r37 must when (x31.b1 ∨ x31.b2 ∨ x31.b3) ∧ k.stand = queued then k.z.z4' > k.z.z4
+    rule r38 must when k.y7 ⇒ k.stand = queued ∨ k.stand = running then (
+      k.y7' ⇒ k.stand' = queued ∨ k.stand' = running
+    )
+    rule r39 must when k.w2.y1 ⇔ k.stand = x51 then k.w2.y1' ⇔ k.stand' = x51
+    rule r30 must when x31.b6 then k.stand' = x50 ∨ k.stand' = x51
+    rule r31 must when x31.b8 ∧ (k.stand = queued ∨ k.stand = running) then (
+      k.z.z1 > x40 ∧ k.w2.y8 > x40 ⇒ k.y7'
+    )
+    rule r32 must when x31.b8 ∧ (k.stand = queued ∨ k.stand = running) then (
+      k.z.z1 < k.z.z2 ⇒ ¬ k.y7'
+    )
+    rule r33 must when x31.b3 ∧ k.stand = queued then k.y4' < k.y4 ∨ k.stand' = running
+    rule r34 must then k.y4' ≤ k.y4
+    rule r41 must when k.stand = queued ∧ k.stand' = running then k.y4 = 0
+    rule r42 must when x31.b8 ∧ (k.stand = queued ∨ k.stand = running) ∧ k.z.z3 then (
+      k.z.z1 > k.z.z2 ∧ k.w2.y8 > k.z.z2 ⇒ k.y7'
+    )
+    rule r35 must when x31.b10 ∨ x31.b4 then k.stand' = x50 ∨ k.stand' = x51
+    rule r40 must when (x31.b9 ∨ x31.b5) ∧ k.stand = x50 then k.stand' = x51
+  effect j1 writes k.z.z1, k.z.z2, k.z.z3, k.z.z4
+    rule q30 must then k.z.z1' = 0 ∧ k.z.z4' = k.z.z4 + 1 ∧ k.z.z3'
+  effect j6 writes k.z.z1, k.z.z2, k.z.z3, k.z.z4
+    rule q35 must then k.z.z1' = 0 ∧ k.z.z4' = k.z.z4 + 1 ∧ ¬ k.z.z3'
+  effect j2 writes k.z.z1, k.z.z2, k.z.z3, k.z.z4, k.y7
+    rule q31 must then k.z.z1' = 0 ∧ k.z.z4' = k.z.z4 + 1 ∧ k.z.z3' ∧ ¬ k.y7'
+  effect j3 writes k.z.z1, k.y5, k.w2.y8
+    rule q32 must then k.z.z1' = k.z.z1 + 1 ∧ k.y5' = k.y5 + 1 ∧ k.w2.y8' = k.w2.y8 + 1
+  effect j11 writes k.z.z1, k.y5, k.y6, k.y9, k.w2.y8
+    rule q41 must then (
+      k.z.z1' = 1 ∧ k.y5' = 0 ∧ k.y6' = k.z.z4 ∧ k.y9' = k.z.z2 ∧ k.w2.y8' = k.w2.y8 + 1
+    )
+  effect j12 writes k.z.z1, k.y5, k.y6, k.y9, k.w2.y8
+    rule q42 must then (
+      k.z.z1' = 1 ∧ k.y5' = 0 ∧ k.y6' = k.z.z4 ∧ k.y9' = x40 ∧ k.w2.y8' = k.w2.y8 + 1
+    )
+  effect j4 writes k.y7
+    rule q33 must then k.y7'
+  effect j5 writes k.w3.y3, k.y7
+    rule q34 must then k.w3.y3' ∧ ¬ k.y7'
+  effect j7 writes k.y7
+    rule q36 must then ¬ k.y7'
+  effect j8 writes k.w2.y1
+    rule q37 must then k.w2.y1'
+  effect j9 writes k.y4, k.z.z1, k.z.z2, k.z.z3, k.z.z4
+    rule q38 must then k.y4' = k.y4 - 1 ∧ k.z.z1' = 0 ∧ k.z.z4' = k.z.z4 + 1
+flow x34 → x38 { x31.b1, x31.b2, x31.b3, x31.b4 }
+flow x36 → x38 { x31.b5 }
+flow person → x38 { x31.b6 }
+flow x37 → x38 { x31.b8, x31.b9 }
+flow runtime → x38 { x31.b10 }

@@ -348,7 +348,7 @@ pub(super) fn submit(
     })
 }
 
-/// Normalizes modified worker files inside `grant` (excluding `.fair/` copies) before a check or
+/// Normalizes modified worker files inside `grant` (excluding the copies the host keeps) before a check or
 /// hand-back snapshot:
 /// - Formats `.rs` files in-place with `rustfmt` so workers without shell formatting access do not
 ///   stall on formatting gates before seeing compile, clippy, or test diagnostics.
