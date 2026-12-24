@@ -392,12 +392,13 @@ impl Owner {
                 quiet.since = now;
                 None
             }
-            _ => {
-                last.quiet = Some(Quiet {
+            quiet => {
+                let begun = quiet.is_some();
+                *quiet = Some(Quiet {
                     working,
                     since: now,
                 });
-                Some(Duration::ZERO)
+                (!(begun && moved)).then_some(Duration::ZERO)
             }
         }
     }
