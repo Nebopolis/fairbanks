@@ -144,6 +144,13 @@ impl Member {
         }
         self.undelivered.push(told);
     }
+
+    /// Queues `older`, told before every entry queued, ahead of them, dropping the oldest entries past [`MAX_UNDELIVERED`].
+    pub(crate) fn requeue_undelivered(&mut self, mut older: Vec<Told>) {
+        older.append(&mut self.undelivered);
+        older.drain(..older.len().saturating_sub(MAX_UNDELIVERED));
+        self.undelivered = older;
+    }
 }
 
 /// A stall event open about a session: the event, and whether it is about the task the session held, so it closes once the task no longer works, or about a session that held none, so it closes once it takes one.
@@ -459,6 +466,18 @@ mod tests {
         assert_eq!(member.undelivered.last(), Some(&newer));
         let unreturned = member.undelivered.iter().filter(|t| *t == &newer).count();
         assert_eq!(unreturned, 10);
+    }
+
+    #[test]
+    fn requeued_lines_go_first_and_are_the_first_the_bound_drops() {
+        let mut member = Member::launched(Who::Serving, None);
+        let older = Told::NewTask;
+        let newer = Told::Unreturned(Returns::Result);
+        member.queue_undelivered(newer.clone());
+        member.requeue_undelivered(vec![older.clone(); MAX_UNDELIVERED]);
+        assert_eq!(member.undelivered.len(), MAX_UNDELIVERED);
+        assert_eq!(member.undelivered.first(), Some(&older));
+        assert_eq!(member.undelivered.last(), Some(&newer));
     }
 
     #[test]

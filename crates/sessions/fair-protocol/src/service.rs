@@ -157,7 +157,7 @@ pub trait Service: Send + Sync {
     fn turn_ends(&self, caller: &Caller, call: calls::TurnEnds) -> Option<Told>;
     /// What the caller's feed carries, one item per line its runtime delivers.
     fn feed(&self, caller: &Caller) -> Receiver<FeedItem>;
-    /// Takes back a feed whose delivery stopped, with the item it could not deliver.
+    /// Takes back a feed whose delivery stopped, with the item it could not deliver; a worker's lines, that one and those `feed` still holds, go to its session's next feed.
     fn feed_closed(&self, caller: &Caller, feed: Receiver<FeedItem>, unsent: Option<FeedItem>);
     /// Runs `then` while the host has no work under way that a restart would cut off; false without running it otherwise.
     fn quiet(&self, then: &mut dyn FnMut()) -> bool;
