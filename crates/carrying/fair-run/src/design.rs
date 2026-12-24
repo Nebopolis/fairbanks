@@ -211,7 +211,7 @@ impl DesignCheck {
         repository: &Repository,
         on: &CheckOn,
         stage: &StageKey,
-        call: Called,
+        (call, stop): (Called, &fair_os::Stop),
         run: impl FnOnce(
             &[fair_layer::StageProgram],
         ) -> Result<Vec<(RepoPath, PathBuf)>, Box<CheckResult>>,
@@ -230,7 +230,7 @@ impl DesignCheck {
         let files: Vec<(RepoPath, &Path)> = (outputs.iter())
             .map(|(program, file)| (program.clone(), file.as_path()))
             .collect();
-        let judged = view.judgement(&files).map_err(layer)?;
+        let judged = view.judgement(&files, stop).map_err(layer)?;
         let design = revision.at().design();
         let mut findings = design.placed(judged.into_found());
         let mut lines = Vec::new();

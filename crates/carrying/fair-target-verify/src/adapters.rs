@@ -315,6 +315,7 @@ impl RunsPrograms<VerifyShape> for AdaptersLayer {
         over: &Over<'_>,
         shape: &VerifyShape,
         outputs: &[(RepoPath, &Path)],
+        _: &fair_os::Stop,
         found: &mut Findings,
     ) -> Result<(), LayerError> {
         let design = over.design();

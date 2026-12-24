@@ -3510,6 +3510,41 @@ fn submit_check_timeout_sticks_task_instead_of_accepting() {
 }
 
 #[test]
+fn a_workers_own_run_with_no_verdict_does_not_answer_the_engines_later_ask() {
+    let project =
+        format!("{PROJECT}deliver.check notes_check {{ program = \"check-notes\", args = [] }}\n");
+    let story = Story::new(
+        &[("design/project.fair".to_owned(), project)],
+        // The engine's run for the task, and the one its settle asks for.
+        vec![ended(0, "fine"), ended(0, "fine")],
+    );
+    let mut host = Host::start(&story);
+    let start = host.working("summary");
+    let written = story.writing(Story::notes(&SUMMARY), "Two colors.\n");
+    host.held_checks = Some(Vec::new());
+    let next = host.handed(&start, written, StatedTies::default());
+    host.go(next);
+    let asked = host.held_checks.take().unwrap();
+    let [checking] = &asked[..] else {
+        panic!("the judge asks for the check the worker never ran: {asked:?}");
+    };
+
+    // The worker asked for the same check before it handed its work in, and that run ends only now.
+    for ask in checking.asks() {
+        let next = (host.carrying.mover()).checked(CheckedFor::task(start.task), ask.lost());
+        host.go(next);
+    }
+    assert_eq!(host.checks_ran, 0);
+    for ask in checking.asks() {
+        let result = story.check(ask);
+        let next = (host.carrying.mover()).checked(checking.evidence().clone(), result);
+        host.go(next);
+    }
+    let verdict = host.verdict(start.task);
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+}
+
+#[test]
 fn each_asked_check_on_a_task_gets_its_own_no_verdict_retry() {
     let project = format!(
         "{PROJECT}\

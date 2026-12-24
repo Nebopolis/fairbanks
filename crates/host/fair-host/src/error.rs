@@ -57,7 +57,7 @@ fair_base::words!(StateUnread: fair_lang::FindingCites {
     StateUnread::File(why) => [then(why)],
 });
 
-/// The host set its saved state file and its event log aside, since one of them did not read whole at this build, and started fresh from git and `.fair/`.
+/// The host set its saved state file and its event log aside, since one of them did not read whole at this build, and started fresh from git and the files it keeps.
 #[derive(Debug)]
 pub(crate) struct StateAside {
     /// The names the two files went under, in the runtime folder.

@@ -5,7 +5,6 @@
 //! session holds one stall event at a time, which closes once it no longer
 //! applies. A reviewer's stall offers nothing: it ends the review.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -14,7 +13,6 @@ use fair_carry::{Relaunch, ReviewerId, SeatId, SessionEnd, TaskHolder};
 use fair_project::ReadCommit;
 use fair_protocol::EventId;
 use fair_protocol::events::{EventChoice, Fact, HostOp, Ruled, Stall, Told};
-use fair_run::RunNumber;
 
 use super::Job;
 use super::crew::{Stalled, Turn};
@@ -180,29 +178,27 @@ impl Owner {
         }
     }
 
-    /// Checks in-flight declared checks against their usual times: closes any open stuck-check event whose run ended, and opens one offering `stop` for each run far past its usual time.
+    /// Looks at every check asked for and not yet heard: opens an event offering `stop` for each that [`fair_run::Checks::stuck`] finds to stand still, and closes the event of each that ended or gets on again. One that stands still for another reason by now gets an event anew, so an open event says what is so.
     pub(super) fn observe_checks(&mut self, now: Instant) {
-        let open: BTreeMap<RunNumber, EventId> = (self.state.events.iter())
-            .filter(|record| record.host_chooses())
-            .filter_map(|record| Some((record.event().fact().stuck_check()?, record.event().id())))
-            .collect();
-        for (&run, &event) in &open {
-            if self.job.checks.status_of(run, now).is_none() {
-                self.state.events.close(event);
+        let mut stuck = self.job.checks.stuck(now);
+        self.standstills.retain(|event, told| {
+            let same = stuck.iter().position(|found| found.is_same(told));
+            if let Some(at) = same {
+                stuck.remove(at);
+            } else {
+                self.state.events.close(*event);
             }
-        }
-        for (run, error) in self.job.checks.stuck(now) {
-            if open.contains_key(&run) {
-                continue;
-            }
-            let error = fair_base::SaidFailure::of(&error);
-            self.state.events.record(
+            same.is_some()
+        });
+        for found in stuck {
+            let event = self.state.events.record(
                 Fact::Faulted {
-                    op: HostOp::Check { run },
-                    error,
+                    op: HostOp::Check { run: found.run() },
+                    error: fair_base::SaidFailure::of(found.why()),
                 },
                 vec![EventChoice::Stop],
             );
+            self.standstills.insert(event, found);
         }
     }
 
@@ -541,7 +537,7 @@ impl Owner {
     fn seat_ended(&mut self, id: &SessionId, seat: SeatId) {
         self.unstall(id);
         let reset_to = self.state.host.crew.remove(id).and_then(|m| m.reset_to);
-        self.worker_checks.retain(|_, worker| worker != id);
+        self.forget_checks(id);
         let id = id.clone();
         let asked = id.clone();
         // The runtime says why on the seat's lane too, once, as the session is found ended.
@@ -717,7 +713,7 @@ impl Owner {
     /// Closes `id` of `who`, closing any open stall about it, keeps its edits when it holds a seat, always stops the session, removes the worktree only when its edits were kept (or for a reader, uncreated runtime worktree, or seat with no working task), and notifies the engine per `action`.
     fn close_holder(&mut self, id: SessionId, who: Who, action: CloseAction) {
         self.unstall(&id);
-        self.worker_checks.retain(|_, worker| worker != &id);
+        self.forget_checks(&id);
         match who {
             Who::Seat(seat) => {
                 let reset_to = self.state.host.crew.remove(&id).and_then(|m| m.reset_to);
@@ -758,18 +754,19 @@ impl Owner {
         self.close_holder(id, who, CloseAction::End { why });
     }
 
-    /// Stops the stuck check run that `event` names, recording `ruled` and closing `event`.
+    /// Stops the check that `event` was raised for, recording `ruled` and closing `event`.
     ///
     /// # Errors
     /// When `event` is not an open stuck-check event.
     pub(super) fn check_stopped(&mut self, event: EventId, ruled: Ruled) -> Result<(), Error> {
-        let run = (self.state.events.find(event))
-            .filter(|record| record.host_chooses())
-            .and_then(|record| record.event().fact().stuck_check())
-            .ok_or_else(|| Error::from(fair_protocol::Unfound::Event(event)))?;
+        if !self.standstills.contains_key(&event) {
+            return Err(Error::from(fair_protocol::Unfound::Event(event)));
+        }
         self.state.events.ruled(ruled)?;
         self.state.events.close(event);
-        let _ = self.job.checks.stop(run);
+        if let Some(found) = self.standstills.remove(&event) {
+            let _ = self.job.checks.stop(&found);
+        }
         Ok(())
     }
 
@@ -828,7 +825,7 @@ impl Owner {
 
     /// Whether the session `id` waits on a queued check run of its own that has not ended yet.
     fn waits_on_check(&self, id: &SessionId) -> bool {
-        self.worker_checks.values().any(|worker| worker == id)
+        (self.state.host.worker_checks.iter()).any(|awaited| awaited.worker == *id)
     }
 
     /// Whether the session `id` waits on an open question of the task `holder` holds: one it asked itself, or one logged without its asker. A session that took the task over asked none of them.

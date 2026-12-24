@@ -541,7 +541,7 @@ pub trait RunsPrograms<S>: Send + Sync {
         true
     }
 
-    /// What it finds of `outputs`, each program with the path of the file it wrote, in the order [`RunsPrograms::programs`] gives, against `over`, written into `found`.
+    /// What it finds of `outputs`, each program with the path of the file it wrote, in the order [`RunsPrograms::programs`] gives, against `over`, written into `found`. A program it starts of its own, and a wait for a place to start it in, ends when `stop` stops.
     ///
     /// # Errors
     /// A file it reads does not read.
@@ -550,6 +550,7 @@ pub trait RunsPrograms<S>: Send + Sync {
         over: &Over<'_>,
         shape: &S,
         outputs: &[(RepoPath, &Path)],
+        stop: &fair_os::Stop,
         found: &mut Findings,
     ) -> Result<(), LayerError>;
 

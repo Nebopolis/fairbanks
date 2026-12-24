@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use fair_agent::SessionId;
 use fair_base::{PartVersion, SaidFailure};
 use fair_carry::{Carrying, SavedCarrying, SavedParts, StateKey, StatePart, StatePartValue};
 use fair_os::LineLog as _;
@@ -38,9 +39,30 @@ pub(crate) struct HostParts {
     /// Where the job stands in its life, with the finish under way.
     #[serde(default)]
     pub(crate) life: Life,
+    /// The check runs its sessions wait on, which no host outlives, so the next one tells each session that its check is gone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) worker_checks: Vec<Awaited>,
     /// The newest event a step reported to the serving session.
     #[serde(default)]
     pub(crate) stepped: Option<fair_protocol::EventId>,
+}
+
+/// A check run a session waits on.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub(crate) struct Awaited {
+    /// The run.
+    pub(crate) run: fair_run::RunNumber,
+    /// The session.
+    pub(crate) worker: SessionId,
+    /// What it hears when the host ends before the run does.
+    pub(crate) lost: fair_run::CheckResult,
+}
+
+impl Awaited {
+    /// Whether one of `later`, the waits that began after this one, is its session's for the same check of the same tree.
+    pub(crate) fn is_asked_again(&self, later: &[Awaited]) -> bool {
+        (later.iter()).any(|later| later.worker == self.worker && later.lost == self.lost)
+    }
 }
 
 /// One line of the state file as a save writes it.

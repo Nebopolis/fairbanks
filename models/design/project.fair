@@ -1,0 +1,8 @@
+# fair 1.0
+via deliver.code { path = "../../crates/host/fair-host", ties_only = true }
+deliver.code run {
+  path = "../../crates/carrying/fair-run",
+  ties_only = true,
+  reach = internals,
+  covers = { host }
+}

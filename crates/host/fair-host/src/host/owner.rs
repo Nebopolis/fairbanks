@@ -22,13 +22,13 @@ use fair_carry::{
 use fair_project::{DesignFinished, ReadCommit};
 use fair_protocol::OnDisk;
 use fair_protocol::events::{Fact, FeedItem, HostOp, Told};
-use fair_protocol::views::Finished;
+use fair_protocol::views::{CheckReply, Finished};
 use fair_run::{Hear, RunNumber};
 
 use super::crew::{Held, Launching, OpenSlotState, ReleasedLaunch};
 use super::lanes::{Lane, Piece, Runner, SlowKind};
 use super::life::{Finish, Life};
-use super::store::Store;
+use super::store::{Awaited, Store};
 use super::{Job, Published, Shared, edge};
 use crate::Error;
 use crate::events::{Feeds, asked_on_task_of};
@@ -191,8 +191,6 @@ pub(super) struct Owner {
     newest: BTreeMap<ReadKind, u64>,
     /// The numbers handed out so far, to reads and check runs.
     number: u64,
-    /// The check runs a session of the crew asked for that still run, by run number, with the session that waits on each.
-    pub(super) worker_checks: BTreeMap<RunNumber, SessionId>,
     /// Each session's last reading and progress as the observe passes measure it, by session, since the measure spans passes; unsaved, so a new host reads and measures again from its first pass.
     pub(super) progress: BTreeMap<SessionId, super::oversee::Progress>,
     /// The pieces of slow work in flight.
@@ -213,6 +211,8 @@ pub(super) struct Owner {
     pub(super) supervisor_holds: Option<(Vec<fair_protocol::EventId>, u8)>,
     /// The fault the host last raised of the job owing work with nothing running, which it raises again only once another event is recorded.
     idle_raised: Option<fair_protocol::EventId>,
+    /// The check that each open event about one says stands still, and why.
+    pub(super) standstills: BTreeMap<fair_protocol::EventId, fair_run::Standstill>,
     /// The job's finish deleted the state store, so later flushes do not write it back.
     ended: bool,
     /// The host was dropped or finished, so the owner stops.
@@ -383,7 +383,6 @@ impl Owner {
             reads: BTreeMap::new(),
             newest: BTreeMap::new(),
             number: 0,
-            worker_checks: BTreeMap::new(),
             progress: BTreeMap::new(),
             busy: 0,
             drains: Vec::new(),
@@ -394,6 +393,7 @@ impl Owner {
             recorded: None,
             supervisor_holds: None,
             idle_raised: None,
+            standstills: BTreeMap::new(),
             ended: false,
             stopping: false,
         };
@@ -1139,8 +1139,12 @@ impl Owner {
         }
     }
 
-    /// Asks the runtime for its sessions as of `now`: a session gone ends as the engine hears, and one stalled raises a stuck event. In external mode, checks and idleness are observed without probing external workers.
+    /// Asks the runtime for its sessions as of `now`: a session gone ends as the engine hears, and one stalled raises a stuck event. In external mode, checks and idleness are observed without probing external workers, and in `in_session` mode checks alone.
     pub(super) fn observe(&mut self, now: std::time::Instant) {
+        if self.job.mode.serves_step() {
+            self.observe_checks(now);
+            return;
+        }
         if self.job.mode.is_external() {
             self.raise_idle();
             self.observe_checks(now);
@@ -1258,23 +1262,56 @@ impl Owner {
         kept
     }
 
-    /// The number of the next run of a check, recording `waiting`, the session of the crew that waits on its result, on its feed or on the call.
-    pub(super) fn next_run(&mut self, waiting: Option<SessionId>) -> RunNumber {
+    /// The number of the next run of a check, recording `waiting`, the session of the crew that waits on its result, on its feed or on the call, and hears `lost` when the host ends first.
+    pub(super) fn next_run(
+        &mut self,
+        waiting: Option<SessionId>,
+        lost: fair_run::CheckResult,
+    ) -> RunNumber {
         self.number += 1;
         let run = RunNumber::from(self.number);
         if let Some(worker) = waiting {
             if let Some(member) = self.state.host.crew.get_mut(&worker) {
                 member.calls();
             }
-            self.worker_checks.insert(run, worker);
+            (self.state.host.worker_checks).push(Awaited { run, worker, lost });
         }
         run
     }
 
-    /// Marks the worker-requested check `run` finished, and begins the measure of its waiting session's progress again.
-    pub(super) fn worker_check_ended(&mut self, run: RunNumber) {
-        if let Some(waiting) = self.worker_checks.remove(&run) {
-            self.restart_quiet(&waiting);
+    /// Marks the worker-requested check `run` finished, and begins the measure of its waiting session's progress again. Returns whether that session asked the same again since, and so hears the end of its last ask alone.
+    pub(super) fn worker_check_ended(&mut self, run: RunNumber) -> bool {
+        let checks = &mut self.state.host.worker_checks;
+        let Some(at) = checks.iter().position(|awaited| awaited.run == run) else {
+            return false;
+        };
+        let ended = checks.remove(at);
+        let is_asked_again = ended.is_asked_again(&checks[at..]);
+        self.restart_quiet(&ended.worker);
+        is_asked_again
+    }
+
+    /// The session `id` is gone, so it waits on no check.
+    pub(super) fn forget_checks(&mut self, id: &SessionId) {
+        (self.state.host.worker_checks).retain(|awaited| awaited.worker != *id);
+    }
+
+    /// Tells each worker that waited for a check of the host before this one that the check is gone, once however often it asked for it.
+    pub(super) fn tell_lost_checks(&mut self) {
+        let mut waited = std::mem::take(&mut self.state.host.worker_checks).into_iter();
+        while let Some(awaited) = waited.next() {
+            if awaited.is_asked_again(waited.as_slice()) {
+                continue;
+            }
+            let Awaited { run, worker, lost } = awaited;
+            let member = self.state.host.crew.get(&worker);
+            if member.is_some_and(|member| matches!(member.who, Who::Seat(_) | Who::Serving)) {
+                let result = CheckReply::Ran {
+                    run: Some(run),
+                    result: lost,
+                };
+                self.say_to(&worker, Told::CheckEnded(result));
+            }
         }
     }
 
@@ -1360,7 +1397,7 @@ impl Owner {
     /// The job ended: its saved state and event log end, its records of sessions and parks go, the feeds close, the checkout is given up and the owner stops.
     fn ended(&mut self) {
         self.state.host.crew.clear();
-        self.worker_checks.clear();
+        self.state.host.worker_checks.clear();
         self.record_sessions();
         if let Err(err) = self.store.end() {
             self.feeds.save_failed(&err);

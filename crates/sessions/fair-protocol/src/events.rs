@@ -343,7 +343,7 @@ pub enum HostOp {
     },
     /// A worker's session.
     Session,
-    /// The check run `run`, which is far past its usual time.
+    /// The check run `run`, which keeps who waits on it waiting while it does not get on.
     Check {
         /// The run.
         run: fair_run::RunNumber,
@@ -370,7 +370,7 @@ pub enum EventChoice {
     },
     /// End a worker that holds no task.
     Retire,
-    /// Stop a check that ran far past its usual time.
+    /// Stop a check that does not get on, whether it waits or runs.
     Stop,
 }
 
