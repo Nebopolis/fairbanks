@@ -6,8 +6,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{Digest, NodeKey, PartKey, ShortHash};
-use fair_lang::{Design, PartKind};
+use fair_lang::{Design, SameNode};
 use fair_propagate::{LayerUnit, Works};
+use fair_ties::{TieRows as _, TiesTable};
 use serde::{Deserialize, Serialize};
 
 /// What a node was before the edits that left it saying the same, and is now.
@@ -37,19 +38,16 @@ fn digest(design: &Design, node: NodeKey) -> Option<Digest> {
     design.part(&PartKey::Section(node)).map(|part| part.digest)
 }
 
-/// The nodes the edit from `before` to `after` changed that say what they said. None where the two do not compare, so each is asked of a worker.
-pub(crate) fn nodes_said(before: &Design, after: &Design) -> BTreeSet<NodeKey> {
-    (after.sameness(before).unwrap_or_default().iter())
-        .filter(|node| node.is.is_same())
-        .map(|node| node.key)
-        .collect()
+/// What the edit from `before` to `after` left of what each node it changed said. Nothing where the two do not compare, so each is asked of a worker.
+pub(crate) fn nodes_said(before: &Design, after: &Design) -> Vec<SameNode> {
+    after.sameness(before).unwrap_or_default()
 }
 
-/// Whether the edit from `before` to `after` changes the text of the design and leaves all of it saying what it said: each reads whole, and each part that changed is a node of `same`, which is asked only where the answer rests on it.
+/// Whether the edit from `before` to `after` changes the text of the design and leaves all of it saying what it said: each reads whole, and each part that changed is a node that says what it said, or a helper that is new, or one that is gone and had no tie of `ties`. `nodes` is asked only where the answer rests on it.
 pub(crate) fn says_what_it_said(
     before: &Design,
-    after: &Design,
-    same: impl FnOnce() -> BTreeSet<NodeKey>,
+    (after, ties): (&Design, &TiesTable),
+    nodes: impl FnOnce() -> Vec<SameNode>,
 ) -> bool {
     if !before.unread().is_empty() || !after.unread().is_empty() {
         return false;
@@ -61,26 +59,31 @@ pub(crate) fn says_what_it_said(
     let edits = keyed.as_ref().unwrap_or(after).changes(before);
     let mut changed = BTreeSet::new();
     for edit in &edits {
-        let Some((_, presence)) = edit.changed_presence() else {
+        if edit.changed_presence().is_none() {
             continue;
-        };
+        }
         let Some(node) = edit.changed_node() else {
             return false;
         };
-        // A node that is new or gone says so with no check asked, but for a case line, which the check answers for with its function.
-        if (presence.is_added() || presence.is_removed()) && node.kind != PartKind::Case {
-            return false;
-        }
         changed.insert(node.key);
     }
-    !changed.is_empty() && changed.is_subset(&same())
+    if changed.is_empty() {
+        return false;
+    }
+    let is_untied = |node: &SameNode| ties.of_node(node.key).next().is_none();
+    let said: BTreeSet<NodeKey> = (nodes().iter())
+        .filter(|node| node.is.is_same() || node.is_helper && is_untied(node))
+        .map(|node| node.key)
+        .collect();
+    changed.is_subset(&said)
 }
 
 impl SaysSame {
-    /// `nodes`, which the edit from `before` to `after` left saying what they said, each with what it was.
-    pub(crate) fn of(nodes: &BTreeSet<NodeKey>, before: &Design, after: &Design) -> SaysSame {
+    /// Those of `nodes` that the edit from `before` to `after` left saying what they said, each with what it was.
+    pub(crate) fn of(nodes: &[SameNode], before: &Design, after: &Design) -> SaysSame {
         let was = before.tied_nodes();
-        let nodes = nodes.iter().filter_map(|node| {
+        let nodes = nodes.iter().filter(|node| node.is.is_same());
+        let nodes = nodes.map(|node| &node.key).filter_map(|node| {
             let same = Same {
                 fingerprint: was.get(node)?.fingerprint,
                 was: digest(before, *node)?,

@@ -683,7 +683,7 @@ impl StateRead<'_> {
             return Ok(None);
         };
         if !to.design().changes_only_deliverables(from.design())
-            && !says_what_it_said(from.design(), to.design(), || {
+            && !says_what_it_said(from.design(), (to.design(), to.ties()), || {
                 nodes_said(from.design(), to.design())
             })
         {
@@ -1100,7 +1100,7 @@ fn left_same(
     let (was, now) = (before.at().design(), after.at().design());
     let nodes = nodes_said(was, now);
     let same = SaysSame::of(&nodes, was, now);
-    if !alone || !says_what_it_said(was, now, || nodes) {
+    if !alone || !says_what_it_said(was, (now, after.at().ties()), || nodes) {
         return Ok(same);
     }
     Ok(same.with_units(&Engine::works(&before)?, &Engine::works(&after)?))

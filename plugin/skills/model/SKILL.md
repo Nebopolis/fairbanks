@@ -374,7 +374,7 @@ Spell a clashing name between backticks everywhere you use it: ``const `before`:
 | Finding | Cause | Fix |
 |---|---|---|
 | `names.no_row` | node added or renamed since `fmt` | run `design fmt` |
-| `names.row_ambiguous` | several changed nodes could own one old row | delete the named rows from `meta/ids.tsv` (keep any that `meta/ties.tsv` names), run `fmt` |
+| `names.row_ambiguous` | several changed nodes could own one old row, and a file such as `meta/ties.tsv` names it | `design settle` the node with its row, or with `fresh` |
 | `names.unresolved` "names nothing in scope" | typo, missing `use`, std function (`floor`, `contains`) without `use` | add `use money { fee }` or `use std.strings { contains }` |
 | `names.private` | used from another folder without `pub`, or a `pub` node names a private type | mark it `pub` |
 | `names.ambiguous` | a variant is in two enums, or is also a folder or std name | write `enum.variant`, or rename |
