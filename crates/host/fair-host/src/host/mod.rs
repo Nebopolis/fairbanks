@@ -142,7 +142,7 @@ testing_pub! {
 pub struct Testing {
     /// Watch HEAD and the job's design branch, and read each new commit.
     pub watch: bool,
-    /// Ask the runtime for its sessions' states on a timer.
+    /// Look at the checks under way, and ask the runtime for its sessions' states, on a timer.
     pub observe: bool,
     /// Where the slow work runs: on threads, as in a release build, or as the test's queue says.
     pub slow: Option<SlowWork>,
@@ -166,7 +166,7 @@ impl Options {
         }
     }
 
-    /// Unpacks startup options for `mode`: paused flag, index source, slow-work runner, how long a worker's check call waits for its run, and whether the host watches HEAD and observes sessions on a timer (a host whose worker is its serving session never does, and an external host observes no external processes).
+    /// Unpacks startup options for `mode`: paused flag, index source, slow-work runner, how long a worker's check call waits for its run, whether the host watches HEAD on a timer, which a host whose worker is its serving session never does, and whether it observes its checks and sessions on one.
     fn unpack(self, mode: HostMode) -> (bool, IndexSource, Runner, Duration, bool, bool) {
         let serving = mode.serves_step();
         #[cfg(feature = "testing")]
@@ -186,7 +186,7 @@ impl Options {
             runner,
             check_wait,
             watch && !serving,
-            observe && !serving,
+            observe,
         )
     }
 }
@@ -349,6 +349,14 @@ fn restored_events(
     outbox: Vec<crate::events::Line>,
 ) -> (Events, Vec<(fair_agent::SessionId, crate::ids::Who)>) {
     events.replay(outbox);
+    // No run outlives its host, and this host numbers its own from the first again.
+    let gone: Vec<_> = (events.iter())
+        .filter(|record| record.host_chooses() && record.event().fact().stuck_check().is_some())
+        .map(|record| record.event().id())
+        .collect();
+    for event in gone {
+        events.close(event);
+    }
     let mut orphaned = Vec::new();
     if let Some(aside) = aside {
         events.record(
@@ -629,13 +637,12 @@ impl Host {
             };
             return Ok((Arc::new(host), mode));
         }
-        if !orphaned.is_empty() {
-            calls.send(Box::new(move |owner: &mut Owner| {
-                for (id, who) in orphaned {
-                    owner.retire(id, who);
-                }
-            }));
-        }
+        calls.send(Box::new(move |owner: &mut Owner| {
+            owner.tell_lost_checks();
+            for (id, who) in orphaned {
+                owner.retire(id, who);
+            }
+        }));
         let watcher = watch.then(|| {
             let before = Watched::start(&shared);
             let watched = Arc::clone(&shared);
@@ -699,7 +706,7 @@ impl Host {
         self.calls.observe(now)
     }
 
-    /// Checks in-flight declared checks against their usual times as of `now`, raising or closing stuck-check events.
+    /// Looks at the checks under way as of `now`, raising or closing stuck-check events.
     ///
     /// # Errors
     /// When the host has stopped.

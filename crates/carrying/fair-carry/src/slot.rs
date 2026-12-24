@@ -664,6 +664,9 @@ pub struct CheckedFor(Evidence);
 /// Each owner of a check result.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Evidence {
+    /// Its worker asked.
+    Worker(TaskId),
+    /// The engine asked.
     Task(TaskId),
     Settle(ViewCommit),
 }
@@ -672,7 +675,7 @@ impl CheckedFor {
     /// A check `task`'s worker ran on its workspace.
     #[must_use]
     pub fn task(task: TaskId) -> CheckedFor {
-        CheckedFor(Evidence::Task(task))
+        CheckedFor(Evidence::Worker(task))
     }
 }
 
@@ -1996,7 +1999,11 @@ impl Move<'_> {
         let carrying = self.carrying;
         let mut next = Next::default();
         match evidence.0 {
-            Evidence::Task(task) => {
+            // The engine asked for that check since, and what kept the worker's own run from a verdict says nothing of the engine's.
+            Evidence::Worker(task)
+                if result.outcome().no_verdict().is_some()
+                    && carrying.awaits_check(task, &result.check()) => {}
+            Evidence::Worker(task) | Evidence::Task(task) => {
                 carrying.task_checked(task, result, &mut next);
             }
             Evidence::Settle(tip) => {
@@ -2626,6 +2633,12 @@ impl Carrying {
             *state.accepts.edit(&mut state.clock) = crate::change::Accepts::default();
         }
         state.tasks = crate::task::Tasks::default();
+    }
+
+    /// Whether the engine asked for the check `check` of `task` and has yet to hear of it.
+    fn awaits_check(&self, task: TaskId, check: &fair_run::CheckId) -> bool {
+        (self.live.checks_asked.get(&task))
+            .is_some_and(|asks| asks.iter().any(|ask| ask.check() == *check))
     }
 
     /// Applies a check result heard for `task`: records it when it answers the task's work or waiting result, retries a transient no-verdict up to [`crate::CHECK_RETRIES`] times, or sticks the task once retries are exhausted so it does not loop.

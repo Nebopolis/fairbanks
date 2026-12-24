@@ -779,6 +779,7 @@ impl RunsPrograms<Shape> for Accepted {
         over: &Over<'_>,
         shape: &Shape,
         outputs: &[(RepoPath, &std::path::Path)],
+        stop: &fair_os::Stop,
         found: &mut Findings,
     ) -> Result<(), LayerError> {
         let ran = |suite: &&CrateSuite| {
@@ -797,7 +798,9 @@ impl RunsPrograms<Shape> for Accepted {
             copy = steps::materialized(over, shape, over.files())?;
             copy.path().to_path_buf()
         };
-        let workspace = fair_accept::Workspace::at(&workspace).with_env(over.check_env());
+        let workspace = fair_accept::Workspace::at(&workspace)
+            .with_env(over.check_env())
+            .stopped_by(stop);
         for suite in active {
             if suite.cold_start {
                 continue;

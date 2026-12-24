@@ -6,7 +6,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use fair_form::{Fault, Format, Print, Printer, Raw};
-use fair_os::{Disk, End, Env, Processes, Run, Runner as _, WholeFile as _};
+use fair_os::{Disk, End, Env, WholeFile as _};
 
 use crate::copy::ScratchWorkspace;
 use crate::{RunOutcome, TestTarget};
@@ -67,7 +67,7 @@ impl<'w> Cargo<'w> {
         }
         let mut no_run = self.command(krate, target);
         no_run.arg("--no-run");
-        let built = match wait(no_run, BUILD_BOUND) {
+        let built = match self.workspace.wait(no_run, BUILD_BOUND) {
             Ok(end) if end.succeeded() => Ok(()),
             Ok(end) if names_no_target(&end) => {
                 return names.iter().map(|_| RunOutcome::Missing).collect();
@@ -96,7 +96,7 @@ impl<'w> Cargo<'w> {
                     "--include-ignored",
                     "--test-threads=1",
                 ]);
-                match wait(run, TEST_BOUND) {
+                match self.workspace.wait(run, TEST_BOUND) {
                     Ok(end) => outcome(&end, name),
                     Err(reason) => RunOutcome::Unbuilt { src: false, reason },
                 }
@@ -196,7 +196,7 @@ impl<'w> Cargo<'w> {
             cmd.arg("--no-run");
             cmd
         };
-        let end = wait(no_run, BUILD_BOUND);
+        let end = self.workspace.wait(no_run, BUILD_BOUND);
         Disk::remove_file(&file).map_err(|err| err.to_string())?;
         let end = end?;
         if end.succeeded() {
@@ -223,7 +223,9 @@ impl<'w> Cargo<'w> {
         if let Some(built) = self.src_built.get(krate) {
             return *built;
         }
-        let built = wait(self.cargo("build", krate), BUILD_BOUND).is_ok_and(|end| end.succeeded());
+        let built = (self.workspace)
+            .wait(self.cargo("build", krate), BUILD_BOUND)
+            .is_ok_and(|end| end.succeeded());
         self.src_built.insert(krate.to_path_buf(), built);
         built
     }
@@ -288,13 +290,6 @@ fn env_of(workspace: &ScratchWorkspace, key: &str) -> Option<String> {
         Some(value) => Some(value.to_owned()),
         None => (Env::read::<Source>(key).present().ok().flatten()).map(|text| text.0),
     }
-}
-
-/// Runs `command` to `bound`; why it did not start, if it did not.
-fn wait(command: Command, bound: Duration) -> Result<End, String> {
-    Processes
-        .wait(Run::new(command, bound))
-        .map_err(|err| format!("cargo did not start: {err}"))
 }
 
 /// How the run of the one test `name` ended.

@@ -90,6 +90,7 @@ impl RunsPrograms<Option<ProbeScope>> for ProbeLayer {
         _: &Over<'_>,
         shape: &Option<ProbeScope>,
         outputs: &[(RepoPath, &Path)],
+        _: &fair_os::Stop,
         found: &mut Findings,
     ) -> Result<(), LayerError> {
         if let Some(scope) = shape {

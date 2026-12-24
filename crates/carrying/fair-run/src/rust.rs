@@ -2,12 +2,12 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::time::Duration;
 
-use fair_os::{Disk, FileLock, Stop, WholeFile as _};
+use fair_os::{Disk, FileLock, WholeFile as _};
 use serde::{Deserialize, Serialize};
 
 use crate::RunError;
+use crate::line::{Ahead, Asks, Held};
 use crate::pool::Staged;
 use fair_base::TreeId;
 use fair_project::Worktree;
@@ -73,13 +73,6 @@ const CACHE_TAG_TEXT: &str = "Signature: 8a477f597d28d172789f06886806bc55\n# Thi
 const KEPT: usize = 64;
 /// How many builds pass between two measures of the target's size.
 const MEASURED_EVERY: u64 = 16;
-/// How long a check waits for the target's lock between looks at its stop.
-const LOCK_WAIT: Duration = Duration::from_secs(1);
-
-/// The shared target held for one build, until it drops.
-pub(crate) struct Held {
-    _lock: FileLock,
-}
 
 /// The log of the builds made in the shared target: the number the next build takes, how many builds since the last measure, and the trees of the last builds, the newest last.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -125,26 +118,24 @@ impl Log {
     }
 }
 
-/// Takes the shared target at `target` for a build of the slot checkout `checkout`, staged as `staged` from a checkout of `worktree`'s repository: waits for its lock while `stop` has not stopped, empties a target grown past `cap` every few builds, and stamps as just written each file of the checkout that differs from a tree built since the checkout's own last build, every file when the log does not reach back to that build, so cargo never takes another checkout's build of a path package for this one's.
+/// What a build finds ahead of it in the shared target at `target`.
+pub(crate) fn ahead(target: &Path) -> Ahead {
+    Ahead::read(target, &target.join(LOG))
+}
+
+/// Takes the shared target at `target` for a build of the slot checkout `checkout`, staged as `staged` from a checkout of `worktree`'s repository: waits in its line as `asks` says, empties a target grown past `cap` every few builds, and stamps as just written each file of the checkout that differs from a tree built since the checkout's own last build, every file when the log does not reach back to that build, so cargo never takes another checkout's build of a path package for this one's.
 pub(crate) fn take(
     target: &Path,
     checkout: &Path,
     staged: &Staged,
     worktree: &Worktree,
     cap: u64,
-    stop: &Stop,
+    asks: &Asks<'_>,
 ) -> Result<Held, RunError> {
     Disk::make_dir(target)?;
-    let log_path = target.join(LOG);
-    let lock = loop {
-        if let Some(lock) = FileLock::take(&log_path, LOCK_WAIT)? {
-            break lock;
-        }
-        if stop.stopped() {
-            return Err(RunError(crate::error::RunFault::Stopped));
-        }
-    };
-    let mut log = Log::read(&lock);
+    let held = Held::wait(target, &target.join(LOG), asks)?;
+    let mut log = Log::read(held.lock());
+    held.builds(log.next);
     if log.unmeasured >= MEASURED_EVERY {
         log.unmeasured = 0;
         if size(target)? > cap {
@@ -183,9 +174,9 @@ pub(crate) fn take(
         }
     }
     let number = log.push(staged.tree.clone());
-    lock.write_record(&log)?;
+    held.lock().write_record(&log)?;
     record.as_path().write_record(&number)?;
-    Ok(Held { _lock: lock })
+    Ok(held)
 }
 
 /// The bytes the files under `dir` hold.

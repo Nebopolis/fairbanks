@@ -531,14 +531,20 @@ pub trait StageAt: sealed::Viewed {
         &self,
         outputs: &[(RepoPath, &Path)],
     ) -> Result<Vec<StatedFinding<FindingCites>>, LayerError> {
-        Ok(self.judgement(outputs)?.into_found())
+        Ok(self
+            .judgement(outputs, &fair_os::Stop::default())?
+            .into_found())
     }
 
-    /// The stage's findings and the test observations that accompanied them.
+    /// The stage's findings and the test observations that accompanied them, whose own programs `stop` ends.
     ///
     /// # Errors
     /// The layer fails.
-    fn judgement(&self, outputs: &[(RepoPath, &Path)]) -> Result<Findings, LayerError>;
+    fn judgement(
+        &self,
+        outputs: &[(RepoPath, &Path)],
+        stop: &fair_os::Stop,
+    ) -> Result<Findings, LayerError>;
 
     /// What a failing finding `code` from [`StageAt::judged`] asks, as the layer says ([`crate::RunsPrograms::gap_class`]); a fault the worker must fix where the layer runs no program.
     fn gap_class(&self, code: &'static DeclaredCode) -> GapClass;
@@ -1167,10 +1173,14 @@ impl<L: Layer> StageAt for Shaped<'_, '_, L> {
         self.typed().runs().is_some()
     }
 
-    fn judgement(&self, outputs: &[(RepoPath, &Path)]) -> Result<Findings, LayerError> {
+    fn judgement(
+        &self,
+        outputs: &[(RepoPath, &Path)],
+        stop: &fair_os::Stop,
+    ) -> Result<Findings, LayerError> {
         let mut found = Findings::new(self.over.deliverable().at.clone());
         if let Some(runs) = self.typed().runs() {
-            runs.judge(&self.over, self.shape()?, outputs, &mut found)?;
+            runs.judge(&self.over, self.shape()?, outputs, stop, &mut found)?;
         }
         Ok(found)
     }

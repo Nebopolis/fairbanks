@@ -7,6 +7,9 @@ use fair_project::ProjectError;
 
 use fair_base::NoVerdict;
 
+use crate::CheckId;
+use crate::line::Ahead;
+
 /// Every error fair-run returns.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunError(pub(crate) RunFault);
@@ -51,6 +54,59 @@ pub(crate) enum RunFault {
         /// How many seconds it usually takes.
         usual_secs: u64,
     },
+    /// A check has been at one piece of its work for longer than that may take.
+    Overdue {
+        /// The check.
+        check: CheckId,
+        /// How many seconds ago it was asked for.
+        asked_secs: u64,
+        /// How many seconds that piece of work may take.
+        within_secs: u64,
+    },
+    /// A caller waits no longer on a check for this reason, while its run goes on.
+    GoesOn(Box<fair_base::SaidFailure<fair_lang::FindingCites>>),
+    /// A check waits to run, and what it waits behind does not get on.
+    Waits {
+        /// The check.
+        check: CheckId,
+        /// How many seconds ago it was asked for.
+        asked_secs: u64,
+        /// What it waits behind.
+        behind: Behind,
+    },
+}
+
+/// What a check that has yet to run waits behind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Behind {
+    /// Every slot of the job, with the check that holds each, none for a command the job runs for itself or for another process.
+    Slots(Vec<Option<CheckId>>),
+    /// The build that holds the shared build target.
+    Target(Box<Ahead>),
+}
+
+impl std::fmt::Display for Behind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use fair_base::Word as _;
+        match self {
+            Behind::Slots(held) => {
+                f.write_str("the job's check slots, held by ")?;
+                for (at, check) in held.iter().enumerate() {
+                    if at > 0 {
+                        f.write_str(" and ")?;
+                    }
+                    match check {
+                        Some(check) => write!(f, "check {}", check.word())?,
+                        None => f.write_str("a command")?,
+                    }
+                }
+                Ok(())
+            }
+            Behind::Target(ahead) => {
+                write!(f, "the repository's shared build folder, held by {ahead}")
+            }
+        }
+    }
 }
 
 macro_rules! define_run_error {
@@ -83,6 +139,28 @@ macro_rules! define_run_error {
                 "check ", cite(check), " has been running for ", text(running_secs),
                 "s, far past its usual ", text(usual_secs), "s",
             ],
+            RunFault::Overdue {
+                check,
+                asked_secs,
+                within_secs,
+            } => [
+                "check ", text(fair_base::Word::word(check)), " was asked for ", text(asked_secs),
+                "s ago, and its present step takes longer than the ", text(within_secs),
+                "s it may",
+            ],
+            RunFault::Waits {
+                check,
+                asked_secs,
+                behind,
+            } => [
+                "check ", text(fair_base::Word::word(check)), " was asked for ", text(asked_secs),
+                "s ago and has yet to run. It waits for ", text(behind),
+                ", and that takes longer than it should",
+            ],
+            RunFault::GoesOn(why) => [
+                then(why.as_ref()),
+                ". Its run goes on. Call check again to wait on for it, or choose `stop` on the open event about it, or about the check it waits behind",
+            ],
         });
     };
 }
@@ -108,12 +186,25 @@ impl fair_base::Fails for RunError {
             | RunFault::SlotTimedOut
             | RunFault::Stopped
             | RunFault::NoVerdict(_)
-            | RunFault::Stuck { .. } => fair_base::Failure::GIT,
+            | RunFault::Stuck { .. }
+            | RunFault::Overdue { .. }
+            | RunFault::GoesOn(_)
+            | RunFault::Waits { .. } => fair_base::Failure::GIT,
         }
     }
 }
 
 impl RunError {
+    /// Whether this and `other`, why one run stood still at two looks, are the same reason: its own work took as long in both, or it waited behind the same.
+    pub(crate) fn is_same_standstill(&self, other: &RunError) -> bool {
+        match (&self.0, &other.0) {
+            (RunFault::Waits { behind, .. }, RunFault::Waits { behind: others, .. }) => {
+                behind == others
+            }
+            (is, was) => std::mem::discriminant(is) == std::mem::discriminant(was),
+        }
+    }
+
     /// The repository file the failure names, if any.
     pub(crate) fn file(&self) -> Option<&fair_base::RepoPath> {
         match &self.0 {
@@ -129,7 +220,10 @@ impl RunError {
             | RunFault::Unread
             | RunFault::NoSuchRun(_)
             | RunFault::NoVerdict(_)
-            | RunFault::Stuck { .. } => None,
+            | RunFault::Stuck { .. }
+            | RunFault::Overdue { .. }
+            | RunFault::GoesOn(_)
+            | RunFault::Waits { .. } => None,
         }
     }
 }
