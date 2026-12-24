@@ -85,7 +85,7 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 [[package]]
 name = "batsat"
 version = "0.6.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "bit-vec",
 ]
@@ -462,7 +462,7 @@ dependencies = [
 [[package]]
 name = "fair-base"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "fair-derive",
  "fair-derive-names",
@@ -495,7 +495,7 @@ dependencies = [
 [[package]]
 name = "fair-check"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "fair-base",
  "fair-deliver",
@@ -549,9 +549,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "fair-core"
+version = "1.0.0"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
+dependencies = [
+ "fair-base",
+ "fair-interp",
+ "fair-lang-base",
+ "fair-names",
+ "fair-prove",
+ "fair-sema",
+ "fair-terms",
+ "fair-value",
+ "serde",
+]
+
+[[package]]
 name = "fair-core-ids"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "fair-base",
  "fair-lang-base",
@@ -561,7 +577,7 @@ dependencies = [
 [[package]]
 name = "fair-deliver"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "fair-base",
  "fair-interp",
@@ -578,7 +594,7 @@ dependencies = [
 [[package]]
 name = "fair-derive"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "darling",
  "fair-derive-names",
@@ -591,7 +607,7 @@ dependencies = [
 [[package]]
 name = "fair-derive-names"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "heck",
 ]
@@ -599,7 +615,7 @@ dependencies = [
 [[package]]
 name = "fair-edit"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "fair-base",
  "fair-form",
@@ -614,7 +630,7 @@ dependencies = [
 [[package]]
 name = "fair-elab"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "fair-base",
  "fair-core-ids",
@@ -631,7 +647,7 @@ dependencies = [
 [[package]]
 name = "fair-extra"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "fair-base",
 ]
@@ -649,7 +665,7 @@ dependencies = [
 [[package]]
 name = "fair-form"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "serde",
  "serde-transcode",
@@ -692,7 +708,7 @@ dependencies = [
 [[package]]
 name = "fair-interp"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "fair-base",
  "fair-lang-base",
@@ -708,10 +724,11 @@ dependencies = [
 [[package]]
 name = "fair-lang"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "fair-base",
  "fair-check",
+ "fair-core",
  "fair-deliver",
  "fair-edit",
  "fair-elab",
@@ -725,6 +742,7 @@ dependencies = [
  "fair-syntax",
  "fair-terms",
  "fair-types",
+ "fair-value",
  "schemars",
  "serde",
  "similar",
@@ -734,7 +752,7 @@ dependencies = [
 [[package]]
 name = "fair-lang-base"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "fair-base",
  "fair-lang-derive",
@@ -743,7 +761,7 @@ dependencies = [
 [[package]]
 name = "fair-lang-derive"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -793,8 +811,9 @@ dependencies = [
 [[package]]
 name = "fair-model"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
+ "fair-core",
  "fair-form",
  "fair-lang",
  "fair-os",
@@ -804,7 +823,7 @@ dependencies = [
 [[package]]
 name = "fair-names"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "fair-base",
  "fair-core-ids",
@@ -816,7 +835,7 @@ dependencies = [
 [[package]]
 name = "fair-os"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "fair-base",
  "fair-form",
@@ -884,7 +903,7 @@ dependencies = [
 [[package]]
 name = "fair-prove"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "fair-base",
  "fair-interp",
@@ -942,7 +961,7 @@ dependencies = [
 [[package]]
 name = "fair-sema"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "fair-base",
  "fair-core-ids",
@@ -958,7 +977,7 @@ dependencies = [
 [[package]]
 name = "fair-solve"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "batsat",
  "fair-base",
@@ -968,7 +987,7 @@ dependencies = [
 [[package]]
 name = "fair-std"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "fair-base",
  "fair-elab",
@@ -984,7 +1003,7 @@ dependencies = [
 [[package]]
 name = "fair-syntax"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "fair-base",
  "fair-lang-base",
@@ -1046,7 +1065,7 @@ dependencies = [
 [[package]]
 name = "fair-terms"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "fair-base",
  "fair-core-ids",
@@ -1078,7 +1097,7 @@ dependencies = [
 [[package]]
 name = "fair-types"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "fair-base",
  "fair-core-ids",
@@ -1091,7 +1110,7 @@ dependencies = [
 [[package]]
 name = "fair-value"
 version = "1.0.0"
-source = "git+https://github.com/Nebopolis/fair-lang?rev=82bca986883488c8523b93b98d33c96df717fb7b#82bca986883488c8523b93b98d33c96df717fb7b"
+source = "git+https://github.com/Nebopolis/fair-lang?rev=ae06cab0fdb38f4016f22769c1d59e529450728d#ae06cab0fdb38f4016f22769c1d59e529450728d"
 dependencies = [
  "fair-base",
  "fair-lang-base",
