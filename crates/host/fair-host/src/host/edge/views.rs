@@ -65,7 +65,7 @@ pub(super) fn status(shared: &Shared) -> HostStatus {
         layers: job.engine.runnable().clone(),
         unread: unread(job, &now),
         findings,
-        reviewer: (now.carrying.slot().reviews().running()).and_then(&reviewer_status),
+        reviewer: (now.carrying.slot().reviews().running()).and_then(reviewer_status),
     }
 }
 
