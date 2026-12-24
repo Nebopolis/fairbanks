@@ -217,10 +217,14 @@ pub(crate) fn heard(brief: &Brief) -> String {
                 );
             }
             let _ = write!(out, "{}", task.task);
-            if !task.answered.is_empty() {
-                out.push_str("\n\nAnswered questions:\n");
-                for (id, answer) in &task.answered {
-                    let _ = writeln!(out, "- {id}: {answer}");
+            if !task.questions.is_empty() {
+                out.push_str("\n\nQuestions:\n");
+                for asked in &task.questions {
+                    let _ = writeln!(out, "- {}: {}", asked.id, asked.question);
+                    let _ = match &asked.answer {
+                        Some(answer) => writeln!(out, "  Answer: {answer}"),
+                        None => writeln!(out, "  Not answered yet."),
+                    };
                 }
             }
             out

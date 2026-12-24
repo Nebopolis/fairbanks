@@ -23,7 +23,9 @@ use fair_agent::McpTool;
 use fair_base::Speaker;
 use fair_carry::{Owe, TaskHolder};
 use fair_protocol::calls::{self, Decides};
-use fair_protocol::events::{Event, EventChoice, Fact, FeedItem, Question, Ruled, Ruling, Told};
+use fair_protocol::events::{
+    Asker, Event, EventChoice, Fact, FeedItem, Question, Ruled, Ruling, Told,
+};
 use fair_protocol::views::{
     BoundReply, Brief, CheckReply, Details, Finished, HostStatus, PollReply, Ran, ReviewReply,
     StepReply,
@@ -33,6 +35,7 @@ use fair_protocol::{CallRefused, Caller, Error, EventId, Role, Service, Unfound}
 use super::Host;
 use super::lanes::Lane;
 use super::owner::{Owner, Promise, stopped};
+use crate::events::asked_on_task_of;
 use crate::ids::Who;
 
 impl Host {
@@ -90,7 +93,7 @@ pub(super) fn answers(owner: &mut Owner, unlanded: &fair_project::Unlanded) {
     }
 }
 
-/// Records `text` as the answer `by` gave to the question `event`, tells the worker that asked, and closes it.
+/// Records `text` as the answer `by` gave to the question `event`, tells the session that holds its task now, if any, and closes it.
 fn answer_event(
     owner: &mut Owner,
     event: EventId,
@@ -116,11 +119,11 @@ fn answer_event(
         reverses,
     })?;
     owner.state.events.close(event);
-    let slot = owner.state.carrying.slot();
+    let carrying = &owner.state.carrying;
     let worker = (owner.state.host.crew.iter())
         .find(|(_, member)| {
-            (member.who.seat(&owner.state.carrying))
-                .is_some_and(|seat| question.asked_by(seat, slot.tile_held(TaskHolder::Seat(seat))))
+            (member.who.seat(carrying))
+                .is_some_and(|seat| asked_on_task_of(&question, carrying, seat))
         })
         .map(|(id, _)| id.clone());
     if let Some(worker) = worker {
@@ -400,14 +403,20 @@ impl Service for Host {
             .cloned()
             .ok_or(Error::from(CallRefused::Unheld))?;
         self.on_owner(move |owner, promise| {
-            if owner.state.carrying.task_of(seat).is_none() {
+            let held = owner.state.carrying.task_of(seat);
+            let Some(task) = held.and_then(|task| owner.task_ref(task)) else {
                 promise.keep(Err(crate::Error::from(CallRefused::Unheld)));
                 return;
-            }
+            };
             let asked = Fact::Asked(Question {
                 question: call.question,
                 tile,
-                seat: Some(seat),
+                seat: None,
+                asker: Some(Asker {
+                    session: worker.id().clone(),
+                    change: task.change,
+                    task: task.task,
+                }),
             });
             let event = owner.state.events.record(asked, vec![EventChoice::Wait]);
             promise.keep(Ok(event));

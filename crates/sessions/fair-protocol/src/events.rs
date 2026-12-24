@@ -248,27 +248,30 @@ impl Fact {
     }
 }
 
-/// A worker's question, with the seat that asked and its tile.
+/// A worker's question, with its tile and who asked it on which task.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Question {
     /// The question, in the worker's words.
     pub question: SentWords,
     /// The tile of the worker that asked.
     pub tile: fair_carry::TileKey,
-    /// The seat of the worker that asked; none in a log written before questions named their seat.
-    #[serde(default)]
+    /// The seat of the worker that asked, which only a log that names no asker holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seat: Option<fair_carry::SeatId>,
+    /// Who asked it; none in a log written before questions named their task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asker: Option<Asker>,
 }
 
-impl Question {
-    /// Whether `seat`, which stands on `tile` now, asked it: by the seat it names, or by its tile where it names none. Several seats can stand on one tile, so only the seat tells them apart.
-    #[must_use]
-    pub fn asked_by(&self, seat: fair_carry::SeatId, tile: Option<&fair_carry::TileKey>) -> bool {
-        match self.seat {
-            Some(asker) => asker == seat,
-            None => tile == Some(&self.tile),
-        }
-    }
+/// The session that asked a question, and the task it asked on. The question stays with the task, whichever session holds it, and only this session waits on the answer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Asker {
+    /// The session.
+    pub session: SessionId,
+    /// The change of the task.
+    pub change: fair_carry::ChangeId,
+    /// The task.
+    pub task: fair_carry::TaskId,
 }
 
 /// How a worker's session stalled.
@@ -675,8 +678,16 @@ mod tests {
     use fair_carry::Decided;
     use fair_form::{Format as _, Json};
 
-    use super::Ruling;
+    use super::{Event, Ruling};
     use crate::calls::Decides;
+
+    #[test]
+    fn a_question_logged_before_questions_named_their_task_still_reads() {
+        let logged = r#"{"id":"e3","fact":{"asked":{"question":"which?","tile":"3k9m2x7q-notes-d6a71b17","seat":"s1"}}}"#;
+        let Json(event) = Json::<Event>::read_bytes(logged.as_bytes()).unwrap();
+        let question = event.fact().as_asked().unwrap();
+        assert_eq!((question.seat, &question.asker), ("s1".parse().ok(), &None));
+    }
 
     #[test]
     fn only_recorded_retries_accept_the_old_relaunch_flag() {

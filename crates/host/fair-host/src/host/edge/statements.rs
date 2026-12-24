@@ -12,7 +12,7 @@ use fair_carry::{CheckedFor, Handed, Rerun, SeatId, TaskHolder};
 use fair_os::Disk;
 use fair_project::{Diff, Given, NamedLine, OnLine, ReadCommit, Submitted};
 use fair_protocol::events::Told;
-use fair_protocol::views::{Brief, CheckReply, TaskBrief};
+use fair_protocol::views::{Brief, BriefQuestion, CheckReply, TaskBrief};
 use fair_protocol::{CallRefused, Caller, Error, Returns, Unfound, calls, statements};
 use fair_run::{CheckOn, Hear};
 
@@ -20,6 +20,7 @@ use super::super::lanes::Lane;
 use super::super::owner::Owner;
 use super::super::{Host, Job};
 use super::Worker;
+use crate::events::asked_on_task_of;
 
 /// A run `by` asked, as the engine plans it: a row's suggested edit, or the layers and paths it names, at a revision's design when it names one.
 pub(super) fn rerun(job: &Job, by: Speaker, run: statements::ScopedRun) -> Result<Rerun, Error> {
@@ -80,7 +81,7 @@ pub(super) fn reading(job: &Job, carrying: &fair_carry::Carrying) -> Result<Brie
         reset: false,
         kept: false,
         design: false,
-        answered: Vec::new(),
+        questions: Vec::new(),
     }))
 }
 
@@ -135,42 +136,45 @@ pub(super) fn brief(host: &Host, worker: &Worker, seat: SeatId) -> Result<Brief,
         .brief(&job.engine, &job.repo, task)
         .map_err(crate::Error::from)?;
     let tile = (now.carrying.slot().tile_held(TaskHolder::Seat(seat))).cloned();
-    // The task keeps the answers it got on every seat it held, so they are read by its tile since another task of the tile was accepted, not by the seat that asked.
-    let answered = tile.map_or_default(|tile| {
-        let since = now
-            .events
-            .iter()
-            .enumerate()
-            .rev()
-            .find_map(|(idx, record)| match record.event().fact() {
-                fair_protocol::events::Fact::Engine(fair_carry::Said::Accepted(accepted_id))
-                    if *accepted_id != task
-                        && now.carrying.slot().tile_of(*accepted_id) == Some(&tile) =>
-                {
-                    Some(idx + 1)
-                }
-                _ => None,
+    // A question logged without its task is read by its tile, since another task of the tile was accepted.
+    let since = (now.events.iter().enumerate().rev())
+        .find_map(|(idx, record)| match record.event().fact() {
+            fair_protocol::events::Fact::Engine(fair_carry::Said::Accepted(accepted_id))
+                if *accepted_id != task
+                    && now.carrying.slot().tile_of(*accepted_id) == tile.as_ref() =>
+            {
+                Some(idx + 1)
+            }
+            _ => None,
+        })
+        .unwrap_or(0);
+    let questions = (now.events.iter().enumerate())
+        .filter_map(|(idx, record)| {
+            let question = record.event().fact().as_asked()?;
+            let of_task = match question.asker {
+                Some(_) => asked_on_task_of(question, &now.carrying, seat),
+                None => idx >= since && tile.as_ref() == Some(&question.tile),
+            };
+            if !of_task {
+                return None;
+            }
+            let id = record.event().id();
+            let answer = (now.events.iter().skip(idx).rev()).find_map(|ruling| {
+                ruling
+                    .event()
+                    .fact()
+                    .as_ruled()
+                    .and_then(|ruled| ruled.made.answer_to(id))
+                    .cloned()
+            });
+            let waits = question.asker.is_some() && record.host_chooses();
+            (answer.is_some() || waits).then(|| BriefQuestion {
+                id,
+                question: question.question.clone(),
+                answer,
             })
-            .unwrap_or(0);
-        (now.events.iter().skip(since))
-            .filter_map(|record| {
-                let question = record.event().fact().as_asked()?;
-                if question.tile != tile {
-                    return None;
-                }
-                let id = record.event().id();
-                let answer = (now.events.iter().skip(since).rev()).find_map(|ruling| {
-                    ruling
-                        .event()
-                        .fact()
-                        .as_ruled()
-                        .and_then(|ruled| ruled.made.answer_to(id))
-                        .cloned()
-                })?;
-                Some((id, answer))
-            })
-            .collect()
-    });
+        })
+        .collect();
     Ok(Brief::Task(TaskBrief {
         workspace: Some(workspace),
         returns: Returns::Result,
@@ -178,7 +182,7 @@ pub(super) fn brief(host: &Host, worker: &Worker, seat: SeatId) -> Result<Brief,
         reset,
         kept,
         design,
-        answered,
+        questions,
     }))
 }
 

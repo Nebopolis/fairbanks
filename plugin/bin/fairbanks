@@ -2,7 +2,7 @@
 # Runs the fairbanks binary found on PATH, skipping this shim itself.
 # Stamps the exact plugin protocol version so a stale cached plugin alerts loudly,
 # and its own path, so a process it starts restarts on a new build through it.
-export FAIRBANKS_PLUGIN_PROTOCOL=11
+export FAIRBANKS_PLUGIN_PROTOCOL=12
 case "$0" in
   /*) FAIRBANKS_PLUGIN_LAUNCHER="$0" ;;
   *) FAIRBANKS_PLUGIN_LAUNCHER="$PWD/$0" ;;

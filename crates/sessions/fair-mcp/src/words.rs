@@ -629,10 +629,17 @@ fn push_task_brief(brief: &TaskBrief, role: Role, into: &mut String) {
         );
     }
     let _ = write!(into, "\n{}", brief.task);
-    if !brief.answered.is_empty() {
-        into.push_str("\nAnswers to your questions:\n");
-        for (question, answer) in &brief.answered {
-            let _ = writeln!(into, "{question}: {answer}");
+    if !brief.questions.is_empty() {
+        into.push_str("\nQuestions asked on this task:\n");
+        for asked in &brief.questions {
+            let _ = writeln!(into, "{}: {}", asked.id, asked.question);
+            let _ = match &asked.answer {
+                Some(answer) => writeln!(into, "Answer: {answer}"),
+                None => writeln!(
+                    into,
+                    "Not answered yet. The answer reaches you when it comes."
+                ),
+            };
         }
     }
 }

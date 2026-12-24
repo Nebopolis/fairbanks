@@ -1257,7 +1257,8 @@ fn a_restarted_host_goes_on_with_its_change_and_keeps_its_event_ids() {
             .brief(&Caller::worker(&worker), calls::Brief {})
             .unwrap(),
     );
-    assert!(brief.contains(&format!("{question}: notes")), "{brief}");
+    let answered = format!("{question}: Which name?\n  Answer: notes");
+    assert!(brief.contains(&answered), "{brief}");
     assert!(!brief.contains("was reset"), "{brief}");
     assert_eq!(repo_file(&dir, PAGE), page("half\n"));
     assert_eq!(
@@ -9834,4 +9835,284 @@ fn toolbox_diagnostic_is_bound_to_the_checked_workspace() {
             .iter()
             .any(|row| row.to_string().contains("diagnostic:gate-"))
     );
+}
+
+/// `worker` asks `text`.
+fn asks(host: &TestHost, worker: &SessionId, text: &str) -> EventId {
+    let question = sent(text);
+    host.ask(&Caller::worker(worker), calls::Ask { question })
+        .unwrap()
+}
+
+#[test]
+fn a_turn_told_two_lines_ends_as_one_told_a_single_line() {
+    let repo = Repo::new("toldtwice");
+    let backend = FakeBackend::new();
+    let (host, worker) = one_worker(&repo, &backend);
+    let role = Caller::worker(&worker);
+    host.brief(&role, calls::Brief {}).unwrap();
+    let questions = ["Which name?", "Which place?"].map(|text| asks(&host, &worker, text));
+    for question in questions {
+        host.answer(question, "notes").unwrap();
+    }
+    // Both lines are still to be read, so the turn's end lets the worker go to read them.
+    assert_eq!(host.turn_ends(&role, calls::TurnEnds {}), None);
+}
+
+/// A worker that asked and whose session then stopped, which leaves its task stuck for a person.
+fn asker_gone(repo: &Repo, backend: &FakeBackend) -> (TestHost, EventId, SessionId) {
+    let (host, asker) = one_worker(repo, backend);
+    host.brief(&Caller::worker(&asker), calls::Brief {})
+        .unwrap();
+    let question = asks(&host, &asker, "Which name?");
+    assert_eq!(
+        host.turn_ends(&Caller::worker(&asker), calls::TurnEnds {}),
+        None
+    );
+    backend.set_state(&asker, SessionState::Stopped);
+    host.observe_workers().unwrap();
+    (host, question, asker)
+}
+
+/// The worker a person's retry gives the stuck task to, with the brief it first read.
+fn retried(host: &TestHost, backend: &FakeBackend) -> (SessionId, String) {
+    let retry = ended_retry_offer(host).expect("the task asks a person");
+    host.decide_engine(retry).unwrap();
+    host.arc().drained();
+    let heir = backend.launched().last().unwrap().0.clone();
+    let brief = common::heard(&host.brief(&Caller::worker(&heir), calls::Brief {}).unwrap());
+    (heir, brief)
+}
+
+/// Asserts that `heir`, whose first brief was `brief`, was shown the open `question`, is pushed on as it stops, and hears the answer.
+fn hears_the_question_it_took_over(
+    host: &TestHost,
+    question: EventId,
+    heir: &SessionId,
+    brief: &str,
+) {
+    assert!(brief.contains("Which name?"), "{brief}");
+    assert!(brief.contains("Not answered yet"), "{brief}");
+    let role = Caller::worker(heir);
+    assert_eq!(
+        host.turn_ends(&role, calls::TurnEnds {}),
+        Some(Told::Unreturned(Returns::Result))
+    );
+    let feed = host.feed(&role);
+    let _ = lines(&feed);
+    host.answer(question, "Use notes.").unwrap();
+    let heard = lines(&feed);
+    assert!(
+        heard.iter().any(|line| line.contains("Use notes.")),
+        "{heard:?}"
+    );
+}
+
+#[test]
+fn a_worker_a_person_retried_onto_the_task_hears_the_answer_to_its_open_question() {
+    let repo = Repo::new("takenover");
+    let backend = FakeBackend::new();
+    let (host, question, asker) = asker_gone(&repo, &backend);
+    let (heir, brief) = retried(&host, &backend);
+    assert_ne!(heir, asker);
+    hears_the_question_it_took_over(&host, question, &heir, &brief);
+}
+
+#[test]
+fn a_worker_a_person_relaunched_onto_the_task_hears_the_answer_to_its_open_question() {
+    let repo = Repo::new("relaunchedasker");
+    let backend = FakeBackend::new();
+    let (host, asker) = one_worker(&repo, &backend);
+    host.brief(&Caller::worker(&asker), calls::Brief {})
+        .unwrap();
+    let question = asks(&host, &asker, "Which name?");
+    let stall = stall_unreadable(&repo, &backend, &host, &asker);
+    host.decide(stall.id(), "relaunch").unwrap();
+    host.arc().drained();
+    let heir = backend.launched().last().unwrap().0.clone();
+    assert_ne!(heir, asker);
+    let brief = common::heard(&host.brief(&Caller::worker(&heir), calls::Brief {}).unwrap());
+    hears_the_question_it_took_over(&host, question, &heir, &brief);
+}
+
+#[test]
+fn a_worker_that_took_over_a_task_with_an_open_question_stalls_as_any_other() {
+    let repo = Repo::new("takenidle");
+    let backend = FakeBackend::new();
+    let (host, question, _) = asker_gone(&repo, &backend);
+    let (heir, _) = retried(&host, &backend);
+    let launched = backend.launched().len();
+    read_as(&host, &backend, &heir, SessionState::Idle, 2);
+    assert_eq!(backend.launched().len(), launched + 1);
+    assert!(host.event_waits(&question.to_string()).is_open());
+}
+
+#[test]
+fn an_answer_given_while_no_worker_holds_the_task_is_in_the_next_workers_first_brief() {
+    let repo = Repo::new("answeredunheld");
+    let backend = FakeBackend::new();
+    let (host, question, _) = asker_gone(&repo, &backend);
+    host.answer(question, "Use notes.").unwrap();
+    let (_, brief) = retried(&host, &backend);
+    for said in ["Which name?", "Use notes."] {
+        assert!(brief.contains(said), "{said}: {brief}");
+    }
+}
+
+#[test]
+fn a_question_closes_once_the_worker_that_took_over_its_task_hands_it_back() {
+    let repo = Repo::new("takenfinished");
+    let backend = FakeBackend::new();
+    let (host, question, _) = asker_gone(&repo, &backend);
+    let (heir, _) = retried(&host, &backend);
+    assert_eq!(
+        finish(&repo, &backend, &host, &heir, "done\n"),
+        Taken::default()
+    );
+    host.drained();
+    assert!(!host.status(calls::Status {}).open.contains(&question));
+}
+
+#[test]
+fn a_question_closes_with_its_dropped_change_and_no_longer_holds_the_supervisors_turn() {
+    let repo = Repo::new("droppedquestion");
+    let backend = FakeBackend::new();
+    let (host, question, _) = asker_gone(&repo, &backend);
+    let (id, launch, _) = backend.supervisors()[0].clone();
+    let supervisor = Caller::launched(&id, launch.name());
+    let held = host.turn_ends(&supervisor, calls::TurnEnds {});
+    assert!(
+        matches!(&held, Some(Told::SupervisorOpen(open)) if open.contains(&question)),
+        "{held:?}"
+    );
+
+    let drops = (host.status(calls::Status {}).slot.decisions.iter())
+        .flat_map(Decision::offers)
+        .find(|offer| matches!(offer, Decided::Drop { .. }))
+        .expect("a stuck task offers to drop its change");
+    host.decide_engine(drops).unwrap();
+    host.arc().drained();
+    assert!(!host.status(calls::Status {}).open.contains(&question));
+    assert_eq!(host.turn_ends(&supervisor, calls::TurnEnds {}), None);
+}
+
+/// A host whose newest settled range `launch_next` gave a reviewer that listed its tools and read its brief.
+fn one_reviewer(repo: &Repo, backend: &FakeBackend) -> (TestHost, SessionId) {
+    let host = repo.start(backend);
+    settle_on(repo, backend, &host, "First.");
+    let reviewer = launch_next(&host);
+    host.roles(&Caller::worker(&reviewer), calls::Tools {})
+        .unwrap();
+    review_brief(&host, &reviewer);
+    (host, reviewer)
+}
+
+/// The reviewer that runs.
+fn reviewing(host: &TestHost) -> Option<SessionId> {
+    host.status(calls::Status {})
+        .reviewer
+        .map(|status| status.id)
+}
+
+/// The stalls raised about `worker`, oldest first.
+fn stalls_of(host: &TestHost, worker: &SessionId) -> Vec<Stall> {
+    (host.events(calls::Events { since: None }).iter())
+        .filter_map(|event| match event.fact() {
+            Fact::Stalled { worker: who, stall } if who == worker => Some(*stall),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_reviewer_that_stops_without_its_review_is_sent_back_once_then_its_review_ends() {
+    let repo = Repo::new("stoppedreviewer");
+    let backend = FakeBackend::new();
+    let (host, reviewer) = one_reviewer(&repo, &backend);
+    let start = |range: String| range.split_once("..").map(|(from, _)| from.to_owned());
+    let range = start(newest_range(&host, &backend));
+    let role = Caller::worker(&reviewer);
+    let row = Report::Open {
+        targets: Vec::new(),
+        at: "note".parse().unwrap(),
+        kind: ReportKind::UNSATISFIABLE,
+        text: non_blank("The note says nothing."),
+        suggested: fair_base::SentWords::default(),
+    };
+    host.arc()
+        .finding(&role, calls::Finding { report: row })
+        .unwrap();
+    host.drained();
+    let rows = open_rows(&host);
+    assert_eq!(rows.len(), 1);
+
+    assert_eq!(
+        host.turn_ends(&role, calls::TurnEnds {}),
+        Some(Told::Unreturned(Returns::Review))
+    );
+    assert_eq!(reviewing(&host).as_ref(), Some(&reviewer));
+    let person = host.feed(&Caller::default());
+    assert_eq!(host.turn_ends(&role, calls::TurnEnds {}), None);
+    host.drained();
+    assert_eq!(reviewing(&host), None);
+    assert!(Fake::removed(&backend).contains(&reviewer));
+    assert_eq!(stalls_of(&host, &reviewer), [Stall::Undone]);
+    let heard = feed_events(&person);
+    assert!(
+        (heard.iter()).any(|event| matches!(event.fact(), Fact::Stalled { .. })),
+        "{heard:?}"
+    );
+    assert_eq!(open_rows(&host), rows);
+    assert_ne!(launch_next(&host), reviewer);
+    assert_eq!(start(newest_range(&host, &backend)), range);
+}
+
+#[test]
+fn an_idle_reviewer_has_as_many_passes_as_a_worker_and_then_its_review_ends() {
+    let repo = Repo::new("idlereviewer");
+    let backend = FakeBackend::new();
+    let (host, reviewer) = one_reviewer(&repo, &backend);
+    read_as(&host, &backend, &reviewer, SessionState::Idle, 1);
+    assert_eq!(reviewing(&host).as_ref(), Some(&reviewer));
+    read_as(&host, &backend, &reviewer, SessionState::Idle, 1);
+    assert_eq!(reviewing(&host), None);
+    assert_eq!(stalls_of(&host, &reviewer), [Stall::Idle]);
+}
+
+#[test]
+fn a_blocked_reviewer_ends_its_review_and_an_event_says_why() {
+    let repo = Repo::new("blockedreviewer");
+    let backend = FakeBackend::new();
+    let (host, reviewer) = one_reviewer(&repo, &backend);
+    read_as(&host, &backend, &reviewer, SessionState::Blocked, 1);
+    assert_eq!(reviewing(&host), None);
+    assert_eq!(stalls_of(&host, &reviewer), [Stall::Blocked]);
+}
+
+#[test]
+fn a_paused_reviewer_is_left_alone_and_is_told_what_it_owes_after_the_resume() {
+    let repo = Repo::new("pausedreviewer");
+    let backend = FakeBackend::new();
+    let (host, reviewer) = one_reviewer(&repo, &backend);
+    let role = Caller::worker(&reviewer);
+    let feed = host.feed(&role);
+    let _ = lines(&feed);
+    host.pause(calls::Pause {});
+    assert_eq!(host.turn_ends(&role, calls::TurnEnds {}), None);
+    read_as(&host, &backend, &reviewer, SessionState::Idle, 4);
+    read_as(&host, &backend, &reviewer, SessionState::Blocked, 1);
+    assert_eq!(reviewing(&host).as_ref(), Some(&reviewer));
+    assert_eq!(stalls_of(&host, &reviewer), []);
+    assert_eq!(lines(&feed), [] as [String; 0]);
+
+    host.resume();
+    read_as(&host, &backend, &reviewer, SessionState::Idle, 2);
+    assert_eq!(
+        lines(&feed),
+        [common::render_told(&Told::Unreturned(Returns::Review))]
+    );
+    assert_eq!(reviewing(&host).as_ref(), Some(&reviewer));
+    read_as(&host, &backend, &reviewer, SessionState::Idle, 2);
+    assert_eq!(reviewing(&host), None);
+    assert_eq!(stalls_of(&host, &reviewer), [Stall::Idle]);
 }
