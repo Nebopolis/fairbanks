@@ -572,6 +572,7 @@ impl RunsPrograms<TestsShape> for TestsAdaptersLayer {
         over: &Over<'_>,
         _shape: &TestsShape,
         outputs: &[(RepoPath, &Path)],
+        _: &fair_os::Stop,
         found: &mut Findings,
     ) -> Result<(), LayerError> {
         let (_, path) = outputs.first().expect("host meta file");

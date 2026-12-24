@@ -1021,3 +1021,44 @@ fn external_session_ended_skips_parking_and_observe_checks_without_stalling_work
         "external job must remain Idle after session_ended, not Parked"
     );
 }
+
+#[test]
+fn an_external_workers_call_on_a_check_that_stands_still_ends_and_its_result_reaches_the_poll() {
+    let repo = Repo::new("standing-check");
+    let built = "deliver.check built { program = \"cargo\", args = [\"--version\"] }\n";
+    repo.write("design/project.fair", &format!("{PROJECT}{built}{GUIDE_A}"));
+    repo.write("design/alpha/alpha.fair", ALPHA_FAIR);
+    repo.commit("A guide and a check that builds");
+    // A build of another job holds the folder this repository's jobs build in.
+    let target = repo.0.join(".git/fair-target");
+    Disk::make_dir(&target).unwrap();
+    let held = fair_os::FileLock::take(&target.join("fair-built"), Duration::ZERO).unwrap();
+
+    let host = repo.start_external();
+    let poll = poll_until(host.as_ref(), None, |r| !r.open_slots.is_empty());
+    let bound = host
+        .bind(calls::Bind {
+            slot: poll.open_slots[0].slot,
+            worker: None,
+            include_brief: true,
+        })
+        .unwrap();
+    let caller = Caller::worker(&bound.worker);
+    std::thread::scope(|scope| {
+        let call = scope.spawn(|| host.check(&caller, common::check_call("built")));
+        while !call.is_finished() {
+            host.observe_checks_at(Instant::now() + Duration::from_hours(1))
+                .unwrap();
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let why = call.join().unwrap().unwrap_err().to_string();
+        assert!(why.contains("Its run goes on"), "{why}");
+    });
+    drop(held);
+    poll_until(host.as_ref(), poll.cursor, |reply| {
+        reply
+            .active_slots
+            .iter()
+            .any(|slot| (slot.told.iter()).any(|notice| matches!(notice.told, Told::CheckEnded(_))))
+    });
+}

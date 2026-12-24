@@ -1727,6 +1727,13 @@ impl CheckAsk {
         self
     }
 
+    /// What whoever waits on it hears when the host that runs it is gone.
+    #[must_use]
+    pub fn lost(&self) -> CheckResult {
+        let said = fair_base::said!("the host ended before the check did");
+        CheckResult::none_for(self, fair_base::NoVerdict::Unheard, Some(said))
+    }
+
     /// Whether this ask runs in relaxed mode (`CapAll` or `DeferDocs` for declared checks, `compile_only` for stage runs).
     pub(crate) fn relaxed(&self) -> bool {
         match &self.asked {

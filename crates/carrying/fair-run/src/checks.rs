@@ -14,7 +14,8 @@ use fair_os::{Disk, FileLock, FileStream, Places, Printed, Run, Runner, Stop};
 use fair_project::{CheckLimits, ProjectCommit, ReadCommit, Repository, ViewCommit};
 
 use crate::call::CheckTarget;
-use crate::error::RunFault;
+use crate::error::{Behind, RunFault};
+use crate::line::{Ahead, Asks, Held, Word};
 use crate::on::{Asked, Declared, DocScan, LintRelaxation};
 use crate::pool::Pool;
 use crate::rust::TARGET_DIR;
@@ -30,6 +31,14 @@ const RECENT: usize = 5;
 const STUCK_FACTOR: u32 = 4;
 /// The least time a check runs before it counts as stuck, even when its usual run is very short.
 const STUCK_FLOOR: Duration = Duration::from_secs(60);
+/// How long a program waits to seed a lockfile another run seeds.
+const SEED_WAIT: Duration = Duration::from_mins(5);
+/// How long a step of a run may go on past the bound of the program it runs, which ends at its bound and leaves the rest of the step to do.
+const STEP_SLACK: Duration = Duration::from_secs(60);
+/// The longest bound a layer's judge gives a program of its own, where the check timeout is shorter.
+const JUDGE_BOUND: Duration = Duration::from_mins(20);
+/// How long a stopped run has to end by itself before the queue ends it for those who wait on it.
+const STOP_WAIT: Duration = Duration::from_secs(3);
 
 /// What a command run in a staged slot left: the bytes it wrote to the output path it was given, or what it printed when it wrote none.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -116,6 +125,62 @@ enum Ran {
     Run(CheckResult),
 }
 
+impl Ran {
+    /// What an asker of `ask` hears: a declared check's or a stage's run's result, or a design run narrowed to the asker's `scope`; a design run that failed on the machine says nothing of the tree.
+    fn heard(&self, ask: &CheckAsk, scope: Option<&NodePath>) -> CheckResult {
+        match self {
+            Ran::Design(Ok(run)) => run.result(scope),
+            Ran::Design(Err(why)) => {
+                let call = CheckCall::design(scope.cloned()).into();
+                CheckResult::none(call, ask.on.digest(), design_unrun(why), Some(why.words()))
+            }
+            Ran::Declared(result) | Ran::Run(result) => result.clone(),
+        }
+    }
+}
+
+/// Why a design run that gave `error` has no verdict.
+fn design_unrun(error: &RunError) -> NoVerdict {
+    match error.0 {
+        RunFault::Stopped => NoVerdict::Stopped,
+        _ => NoVerdict::Machine,
+    }
+}
+
+/// Tells each who waited on `asked` what it gave.
+fn tell(asked: AskedRun, ran: &Ran) {
+    for waiter in asked.waiting {
+        match waiter {
+            Waiter::Hear(hear, scope) => hear.heard(ran.heard(&asked.ask, scope.as_ref())),
+            Waiter::Design(tell) => {
+                let _ = tell.send(match ran {
+                    Ran::Design(Ok(run)) => Ok(run.clone()),
+                    Ran::Design(Err(why)) => Err(design_unrun(why)),
+                    Ran::Declared(_) | Ran::Run(_) => Err(NoVerdict::Unheard),
+                });
+            }
+        }
+    }
+}
+
+/// The result `result` of the check `declared`, which names the check's definition.
+fn defined(declared: &Declared, result: CheckResult) -> CheckResult {
+    let mut definition = Vec::new();
+    if fair_form::Json(declared)
+        .write_line(&mut definition)
+        .is_ok()
+    {
+        result.with_definition(&definition)
+    } else {
+        result
+    }
+}
+
+/// What a run says that was stopped once it ran.
+fn stopped_words() -> FindingWords {
+    fair_base::said!("the check was stopped before it gave a result")
+}
+
 /// A run asked for and not yet heard.
 struct AskedRun {
     /// The queue's own number of it, so a finished run removes only itself.
@@ -126,27 +191,107 @@ struct AskedRun {
     waiting: Vec<Waiter>,
     since: Instant,
     stand: Stand,
-    /// Stops only this run's process group without disabling its pool slot.
+    /// Ends this run alone, in its wait or with the programs it runs, without disabling its pool slot.
     stop: Stop,
+    /// What it runs on, for the result it gives when it is stopped before it ran.
+    ask: CheckAsk,
+    /// Why it stood still at the last look of [`Checks::stuck`].
+    stuck: Option<RunError>,
 }
 
 /// Where an asked run stands.
 enum Stand {
-    /// It waits for a slot, and its slot has yet to be staged from the checkout `from`, resolved.
-    Queued { from: PathBuf },
+    /// It waits for a slot, or in `slot` for its turn in the shared target, and its slot has yet to be staged from the checkout `from`, resolved.
+    Queued { from: PathBuf, slot: Option<usize> },
     /// It runs, in `slot` for a declared check and in process for the design check.
     Running { slot: Option<usize>, since: Instant },
+}
+
+/// A piece of work under way: when it was first seen, and how long it may take.
+#[derive(Clone, Copy)]
+struct Step {
+    since: Instant,
+    within: Duration,
+}
+
+impl Step {
+    fn new(within: Duration) -> Step {
+        Step {
+            since: Instant::now(),
+            within,
+        }
+    }
+
+    fn is_overdue(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.since) >= self.within
+    }
+}
+
+/// A slot of the pool, as this queue knows it.
+enum Slot {
+    Free,
+    /// Another process that shares the pool holds it, which says nothing of itself.
+    Elsewhere(Step),
+    Taken(Work),
+}
+
+/// What the run in a slot does.
+struct Work {
+    /// The check it runs, none for a command the job runs for itself.
+    check: Option<CheckId>,
+    /// Its own step, or while it waits for the shared target the holder's.
+    step: Step,
+    /// What it finds ahead of it while it waits for the shared target.
+    ahead: Option<Ahead>,
+    /// What it says of itself to those who wait for the shared target, once it held it.
+    word: Option<Word>,
+    /// The processes it ran at the last look. Others show that it gets on.
+    processes: Vec<fair_os::Process>,
+}
+
+impl Slot {
+    /// Whether what holds the slot shows no progress at `now`; a free one is about to be taken.
+    fn is_overdue(&self, now: Instant, target: &Path) -> bool {
+        match self {
+            Slot::Free => false,
+            Slot::Elsewhere(step) => step.is_overdue(now),
+            // The run in the slot looks ahead only now and then, so the step it waits behind is read again.
+            Slot::Taken(work) => {
+                work.step.is_overdue(now)
+                    && (work.ahead.as_ref()).is_none_or(|seen| *seen == crate::rust::ahead(target))
+            }
+        }
+    }
+
+    /// The check that holds it, none where it is free or its holder does not say.
+    fn check(&self) -> Option<CheckId> {
+        match self {
+            Slot::Taken(work) => work.check.clone(),
+            Slot::Free | Slot::Elsewhere(_) => None,
+        }
+    }
+
+    fn work(&mut self) -> Option<&mut Work> {
+        match self {
+            Slot::Taken(work) => Some(work),
+            Slot::Free | Slot::Elsewhere(_) => None,
+        }
+    }
 }
 
 /// The queue's state.
 #[derive(Default)]
 struct Queue {
-    busy: Vec<bool>,
+    slots: Vec<Slot>,
+    /// Who waits for a slot, the first to ask first.
+    line: VecDeque<u64>,
+    /// The runs the last look of [`Checks::stuck`] named.
+    named: Vec<RunNumber>,
     asked: BTreeMap<Key, AskedRun>,
     recent: BTreeMap<KeyCheck, VecDeque<Duration>>,
     /// A memo of the newest run of a commit's own tree, with that tree and commit: a pure computation of them, so a miss runs it again. The follow and the recheck read its findings through `design_of`, and a new ask of that exact tree and commit hears its result at once through its `Hear`.
     design: Option<(TreeId, ViewCommit, DesignRun)>,
-    /// The serial the next run takes.
+    /// The serial the next run takes, which is its place in the line for a slot.
     next: u64,
 }
 
@@ -157,6 +302,33 @@ impl Queue {
         times.sort_unstable();
         times.get(times.len() / 2).copied()
     }
+
+    /// The next number, which is the last place in the line for a slot.
+    fn last_in_line(&mut self) -> u64 {
+        if self.line.is_empty() {
+            // Nobody looked at a slot another process held, so how long it holds it is counted from now.
+            for slot in &mut self.slots {
+                if matches!(slot, Slot::Elsewhere(_)) {
+                    *slot = Slot::Free;
+                }
+            }
+        }
+        let place = self.next;
+        self.next += 1;
+        self.line.push_back(place);
+        place
+    }
+
+    /// Takes the run of `key` and `serial` out, none when it is out already.
+    fn take_out(&mut self, key: &Key, serial: u64) -> Option<AskedRun> {
+        (self.asked.get(key)).filter(|asked| asked.serial == serial)?;
+        self.asked.remove(key)
+    }
+}
+
+/// How long a check runs whose usual time is `usual` before it counts as stuck.
+fn usual_bound(usual: Duration) -> Duration {
+    usual.saturating_mul(STUCK_FACTOR).max(STUCK_FLOOR)
 }
 
 /// What the checks share between their copies and the threads that run them.
@@ -187,7 +359,7 @@ struct Taken<'c> {
 impl Drop for Taken<'_> {
     fn drop(&mut self) {
         let mut queue = self.checks.queue();
-        queue.busy[self.slot] = false;
+        queue.slots[self.slot] = Slot::Free;
         drop(queue);
         self.checks.shared.freed.notify_all();
     }
@@ -203,11 +375,8 @@ struct Running<'c> {
 impl Drop for Running<'_> {
     fn drop(&mut self) {
         let mut queue = self.checks.queue();
-        let mine = queue
-            .asked
-            .get(self.key)
-            .is_some_and(|asked| asked.serial == self.serial);
-        let asked = mine.then(|| queue.asked.remove(self.key)).flatten();
+        queue.line.retain(|place| *place != self.serial);
+        let asked = queue.take_out(self.key, self.serial);
         drop(queue);
         drop(asked);
     }
@@ -224,7 +393,7 @@ impl Checks {
     ) -> Checks {
         let slots = limits.concurrency().get();
         let queue = Queue {
-            busy: vec![false; slots],
+            slots: (0..slots).map(|_| Slot::Free).collect(),
             ..Queue::default()
         };
         Checks {
@@ -332,10 +501,16 @@ impl Checks {
             },
             Asked::Declared { .. } | Asked::Run { .. } => Stand::Queued {
                 from: Disk::real(ask.on.dir()),
+                slot: None,
             },
         };
-        let serial = queue.next;
-        queue.next += 1;
+        let serial = match ask.asked {
+            Asked::Design { .. } => {
+                queue.next += 1;
+                queue.next - 1
+            }
+            Asked::Declared { .. } | Asked::Run { .. } => queue.last_in_line(),
+        };
         let run = AskedRun {
             serial,
             run: asker,
@@ -344,6 +519,8 @@ impl Checks {
             since: now,
             stand,
             stop: Stop::default(),
+            ask: ask.clone(),
+            stuck: None,
         };
         queue.asked.insert(key.clone(), run);
         drop(queue);
@@ -371,71 +548,41 @@ impl Checks {
                 target,
             } => Ran::Run(self.run_programs(key, serial, ask, stage, (*compile_only, target))),
         };
-        self.ended(key, serial, ask, &ran);
+        self.ended(key, serial, &ran);
         drop(running);
     }
 
-    /// Takes the run of `key` and `serial` out of the queue with what it gave, and tells each who waited the result of its own call: a declared check's result, or a design run narrowed to each waiter's scope, a commit's own run memoized; or that it gave no verdict, a machine fault of a design run saying nothing of the tree.
-    fn ended(&self, key: &Key, serial: u64, ask: &CheckAsk, ran: &Ran) {
+    /// Takes the run of `key` and `serial` out of the queue with what it gave, a commit's own design run memoized, and tells each who waited.
+    fn ended(&self, key: &Key, serial: u64, ran: &Ran) {
         let mut queue = self.queue();
-        if queue
-            .asked
-            .get(key)
-            .is_none_or(|asked| asked.serial != serial)
-        {
-            return;
-        }
-        let Some(asked) = queue.asked.remove(key) else {
+        let Some(asked) = queue.take_out(key, serial) else {
             return;
         };
         self.shared.freed.notify_all();
-        let since = match asked.stand {
-            Stand::Running { since, .. } => Some(since),
-            Stand::Queued { .. } => None,
-        };
-        // What a waiter hears: a design run narrowed to the waiter's scope.
-        let heard = |scope: Option<&NodePath>| match ran {
-            Ran::Design(Ok(run)) => run.result(scope),
-            Ran::Design(Err(why)) => {
-                let call = CheckCall::design(scope.cloned()).into();
-                CheckResult::none(call, ask.on.digest(), NoVerdict::Machine, Some(why.words()))
-            }
-            Ran::Declared(result) | Ran::Run(result) => result.clone(),
-        };
-        if let Some(since) = since.filter(|_| heard(None).outcome().passed()) {
+        if let Stand::Running { since, .. } = asked.stand
+            && ran.heard(&asked.ask, None).outcome().passed()
+        {
             let times = queue.recent.entry(key.check.clone()).or_default();
             times.push_back(since.elapsed());
             if times.len() > RECENT {
                 times.pop_front();
             }
         }
-        let design = match &ran {
-            Ran::Design(Ok(run)) => {
-                if key.check == (KeyCheck::Design { own: true }) {
-                    queue.design = Some((key.tree.clone(), key.on.clone(), run.clone()));
-                }
-                Ok(run.clone())
-            }
-            Ran::Design(Err(_)) => Err(NoVerdict::Machine),
-            Ran::Declared(_) | Ran::Run(_) => Err(NoVerdict::Unheard),
-        };
-        drop(queue);
-        for waiter in asked.waiting {
-            match waiter {
-                Waiter::Hear(hear, scope) => hear.heard(heard(scope.as_ref())),
-                Waiter::Design(tell) => {
-                    let _ = tell.send(design.clone());
-                }
-            }
+        if let Ran::Design(Ok(run)) = ran
+            && key.check == (KeyCheck::Design { own: true })
+        {
+            queue.design = Some((key.tree.clone(), key.on.clone(), run.clone()));
         }
+        drop(queue);
+        tell(asked, ran);
     }
 
-    /// Waits until no run asked here has yet to stage its slot from the checkout at `dir`, so that checkout can go: each such run stages, or ends unstaged, as when the pool stops.
+    /// Waits until no run asked here has yet to stage its slot from the checkout at `dir`, so that checkout can go: each such run stages, or ends, as when it is stopped, and then what it still reads serves nobody.
     pub fn wait_unread(&self, dir: &Path) {
         let dir = Disk::real(dir);
         let mut queue = self.queue();
         while (queue.asked.values())
-            .any(|asked| matches!(&asked.stand, Stand::Queued { from } if *from == dir))
+            .any(|asked| matches!(&asked.stand, Stand::Queued { from, .. } if *from == dir))
         {
             queue = (self
                 .shared
@@ -446,35 +593,121 @@ impl Checks {
         }
     }
 
-    /// Takes a free slot, waiting for one, until the pool stops.
-    fn take_slot(&self) -> Result<Taken<'_>, RunError> {
+    /// Takes a free slot for `check`, none for a command the job runs for itself, once `place` is the first in the line, waiting for one until `stop` or the pool stops.
+    fn take_slot(
+        &self,
+        place: u64,
+        check: Option<&CheckId>,
+        stop: &Stop,
+    ) -> Result<Taken<'_>, RunError> {
         let shared = &self.shared;
         let mut queue = self.queue();
-        loop {
-            if shared.pool_stop.stopped() {
-                return Err(RunError(RunFault::Stopped));
+        let taken = loop {
+            if shared.pool_stop.stopped() || stop.stopped() {
+                break Err(RunError(RunFault::Stopped));
             }
-            for slot in 0..queue.busy.len() {
-                if queue.busy[slot] {
-                    continue;
-                }
-                let dir = shared.pool.slot(slot);
-                if let Some(parent) = dir.parent() {
-                    Disk::make_dir(parent)?;
-                }
-                if let Some(lock) = FileLock::take(&dir.with_extension("lock"), Duration::ZERO)? {
-                    queue.busy[slot] = true;
-                    return Ok(Taken {
-                        checks: self,
-                        slot,
-                        _lock: lock,
-                    });
+            if queue.line.front() == Some(&place) {
+                match self.free_slot(&mut queue, check) {
+                    Ok(None) => {}
+                    Ok(Some(taken)) => break Ok(taken),
+                    Err(error) => break Err(error),
                 }
             }
             queue = (shared.freed.wait_timeout(queue, Duration::from_secs(1)))
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
+        };
+        queue.line.retain(|waiting| *waiting != place);
+        drop(queue);
+        shared.freed.notify_all();
+        taken
+    }
+
+    /// The first slot of `queue` that neither it nor another process holds, taken for `check`.
+    fn free_slot(
+        &self,
+        queue: &mut Queue,
+        check: Option<&CheckId>,
+    ) -> Result<Option<Taken<'_>>, RunError> {
+        for (slot, held) in queue.slots.iter_mut().enumerate() {
+            if held.work().is_some() {
+                continue;
+            }
+            let dir = self.shared.pool.slot(slot);
+            if let Some(parent) = dir.parent() {
+                Disk::make_dir(parent)?;
+            }
+            if let Some(lock) = FileLock::take(&dir.with_extension("lock"), Duration::ZERO)? {
+                *held = Slot::Taken(Work {
+                    check: check.cloned(),
+                    step: Step::new(self.step_bound()),
+                    ahead: None,
+                    word: None,
+                    processes: Vec::new(),
+                });
+                return Ok(Some(Taken {
+                    checks: self,
+                    slot,
+                    _lock: lock,
+                }));
+            }
+            if matches!(held, Slot::Free) {
+                *held = Slot::Elsewhere(Step::new(self.step_bound()));
+            }
         }
+        Ok(None)
+    }
+
+    /// How long a step of a run may take: a program's bound, and what the step does beside it.
+    fn step_bound(&self) -> Duration {
+        self.shared.limits.timeout().saturating_add(STEP_SLACK)
+    }
+
+    /// Notes that the run in `slot` goes on to a step that may take `within`, and says so to those who wait for the shared target while it holds it.
+    fn step(&self, slot: usize, within: Duration) {
+        if let Some(work) = self.queue().slots[slot].work() {
+            work.step = Step::new(within);
+            work.ahead = None;
+            if let Some(word) = &work.word {
+                word.step(Some(within));
+            }
+        }
+    }
+
+    /// Takes the shared target for the build of `staged` in the slot of `taken`, noting there what it waits behind.
+    fn take_target(
+        &self,
+        taken: &Taken<'_>,
+        check: Option<CheckId>,
+        (staged, worktree): (&crate::pool::Staged, &fair_project::Worktree),
+        stop: &Stop,
+    ) -> Result<Held, RunError> {
+        let shared = &self.shared;
+        let job = shared.repository.checkout();
+        let within = self.step_bound();
+        let seen = |ahead: Ahead| {
+            if let Some(work) = self.queue().slots[taken.slot].work()
+                && work.ahead.as_ref() != Some(&ahead)
+            {
+                work.step = Step::new(ahead.within(within));
+                work.ahead = Some(ahead);
+            }
+        };
+        let asks = Asks {
+            job: job.dir(),
+            check,
+            within,
+            stop,
+            seen: &seen,
+        };
+        let dir = shared.pool.slot(taken.slot);
+        let cap = shared.limits.target_cap();
+        let held = crate::rust::take(shared.pool.target(), &dir, staged, worktree, cap, &asks)?;
+        self.step(taken.slot, within);
+        if let Some(work) = self.queue().slots[taken.slot].work() {
+            work.word = Some(held.word().clone());
+        }
+        Ok(held)
     }
 
     /// The bounded run of `check` with `target` added to its command in `slot`.
@@ -499,7 +732,12 @@ impl Checks {
         ask: &CheckAsk,
         declared: &Declared,
     ) -> CheckResult {
-        let result = self.in_slot(key, serial, ask, declared.builds(), |dir, slot, stop| {
+        let builds = declared.builds();
+        let result = self.in_slot(key, serial, ask, builds, |dir, slot, stop, _held| {
+            let within = (self.queue().usual(&key.check)).map_or(self.step_bound(), |usual| {
+                usual_bound(usual).min(self.step_bound())
+            });
+            self.step(slot, within);
             if let Some(doc_scan) = &declared.doc_scan
                 && let Err(error) = clear_doc_crate_dirs(self.shared.pool.target(), doc_scan)
             {
@@ -543,15 +781,7 @@ impl Checks {
                 ),
             }
         });
-        let mut definition = Vec::new();
-        if fair_form::Json(declared)
-            .write_line(&mut definition)
-            .is_ok()
-        {
-            result.with_definition(&definition)
-        } else {
-            result
-        }
+        defined(declared, result)
     }
 
     /// Runs each program of the run of `stage` in a free slot staged to the tree of `ask`, holding the shared target, since a program may build the one it drives, each given the path its output goes to beside the slot; then the stage's layer judges the outputs. A program that fails, runs past its bound or writes nothing fails the run with what it printed.
@@ -564,7 +794,7 @@ impl Checks {
         run_opts: (bool, &CheckTarget),
     ) -> CheckResult {
         let compile_only = run_opts.0;
-        self.in_slot(key, serial, ask, true, |dir, _, stop| {
+        self.in_slot(key, serial, ask, true, |dir, slot, stop, mut held| {
             let shared = &self.shared;
             let none = |why, said: FindingWords| CheckResult::none_for(ask, why, Some(said));
             let mut kept: Vec<PathBuf> = Vec::new();
@@ -572,20 +802,27 @@ impl Checks {
                 &shared.repository,
                 &ask.on,
                 stage,
-                ask.call(),
+                (ask.call(), stop),
                 |programs| {
                     let mut outputs = Vec::new();
                     for (number, program) in programs.iter().enumerate() {
                         let output = dir.with_extension(format!("run{number}"));
                         kept.push(output.clone());
+                        self.step(slot, self.step_bound() + SEED_WAIT);
                         self.run_program(ask, dir, program, &output, run_opts, stop)?;
                         outputs.push((program.path().clone(), output));
                     }
+                    // The judge builds in places of its own, so nobody waits for the shared target behind it.
+                    drop(held.take());
+                    self.step(slot, shared.limits.timeout().max(JUDGE_BOUND) + STEP_SLACK);
                     Ok(outputs)
                 },
             );
             for file in &kept {
                 let _ = Disk::remove_file(file);
+            }
+            if stop.stopped() {
+                return none(self.stopped_why(), stopped_words());
             }
             ran.map_or_else(
                 |error| none(NoVerdict::Unrun, error.words()),
@@ -668,57 +905,42 @@ impl Checks {
         }
     }
 
-    /// Runs `then` in a free slot staged to the tree of `ask`, holding the shared target when `builds`, with the slot's directory, its number and this run's stop; the result `then` gives, or that the check was stopped or its slot did not set up.
+    /// Runs `then` in a free slot staged to the tree of `ask`, with the slot's directory, its number, this run's stop, and the shared target when `builds`; the result `then` gives, or that the check was stopped or its slot did not set up.
     fn in_slot(
         &self,
         key: &Key,
         serial: u64,
         ask: &CheckAsk,
         builds: bool,
-        then: impl FnOnce(&Path, usize, &Stop) -> CheckResult,
+        then: impl FnOnce(&Path, usize, &Stop, Option<Held>) -> CheckResult,
     ) -> CheckResult {
         let none = |why, said: FindingWords| CheckResult::none_for(ask, why, Some(said));
-        let run_stop = {
-            let queue = self.queue();
-            queue
-                .asked
-                .get(key)
-                .filter(|asked| asked.serial == serial)
-                .map(|asked| asked.stop.clone())
+        let unrun = || {
+            none(
+                self.stopped_why(),
+                fair_base::said!("the check was stopped before it ran"),
+            )
         };
+        let run_stop = (self.queue().asked.get(key))
+            .filter(|asked| asked.serial == serial)
+            .map(|asked| asked.stop.clone());
         let Some(run_stop) = run_stop else {
-            return none(
-                NoVerdict::Stopped,
-                fair_base::said!("the check was stopped before it ran"),
-            );
+            return unrun();
         };
-        if run_stop.stopped() {
-            return none(
-                NoVerdict::Stopped,
-                fair_base::said!("the check was stopped before it ran"),
-            );
-        }
-        let taken = match self.take_slot() {
+        let check = key.id();
+        let taken = match self.take_slot(serial, Some(&check), &run_stop) {
             Ok(taken) => taken,
-            Err(error @ RunError(RunFault::Stopped)) => {
-                return none(NoVerdict::PoolStopped, error.words());
-            }
+            Err(RunError(RunFault::Stopped)) => return unrun(),
             Err(error) => return none(NoVerdict::Unrun, error.words()),
         };
+        if let Some(asked) = self.queue().asked.get_mut(key)
+            && asked.serial == serial
+            && let Stand::Queued { slot, .. } = &mut asked.stand
+        {
+            *slot = Some(taken.slot);
+        }
         let shared = &self.shared;
         let dir = shared.pool.slot(taken.slot);
-        if run_stop.stopped() {
-            return none(
-                NoVerdict::Stopped,
-                fair_base::said!("the check was stopped before it ran"),
-            );
-        }
-        if shared.pool_stop.stopped() {
-            return none(
-                NoVerdict::PoolStopped,
-                fair_base::said!("the check was stopped before it ran"),
-            );
-        }
         let set_up = || {
             let worktree = shared.repository.worktree(ask.on.dir())?;
             let job = shared.repository.checkout();
@@ -729,30 +951,19 @@ impl Checks {
                 &shared.repository.at_tree(ask.on.tree()),
                 ask.on.head(),
             )?;
-            let held = if builds {
-                let cap = shared.limits.target_cap();
-                let target = shared.pool.target();
-                Some(crate::rust::take(
-                    target, &dir, &staged, &worktree, cap, &run_stop,
-                )?)
-            } else {
-                None
-            };
-            Ok::<_, RunError>(held)
+            builds
+                .then(|| self.take_target(&taken, Some(check), (&staged, &worktree), &run_stop))
+                .transpose()
         };
         let held = match set_up() {
             Ok(held) => held,
+            Err(RunError(RunFault::Stopped)) => return unrun(),
             Err(error) => {
-                let why = if matches!(error.0, RunFault::Stopped) {
-                    NoVerdict::Stopped
-                } else {
-                    NoVerdict::Unrun
-                };
                 let said = CitedText::<fair_lang::FindingCites>::from(
                     "could not set up the check's checkout: ",
                 )
                 .then(&error);
-                return none(why, fair_base::said!(&said));
+                return none(NoVerdict::Unrun, fair_base::said!(&said));
             }
         };
         if let Some(asked) = self.queue().asked.get_mut(key)
@@ -764,10 +975,18 @@ impl Checks {
             };
         }
         shared.freed.notify_all();
-        let result = then(&dir, taken.slot, &run_stop);
-        drop(held);
+        let result = then(&dir, taken.slot, &run_stop, held);
         drop(taken);
         result
+    }
+
+    /// Why a stopped run gave no verdict: the pool stops, or a person stopped the run.
+    fn stopped_why(&self) -> NoVerdict {
+        if self.shared.pool_stop.stopped() {
+            NoVerdict::PoolStopped
+        } else {
+            NoVerdict::Stopped
+        }
     }
 
     /// Every run not yet heard, as a status shows it.
@@ -812,56 +1031,183 @@ impl Checks {
         }
     }
 
-    /// Each running declared check that has run far past its usual passing time, with its run number and description.
+    /// Each run that keeps those who wait on it waiting while nothing gets on, with its number and why, as of a look at `now`: a declared check far past its usual time, a run whose step takes longer than it may, and a run that waits behind such a one, in this job or another. A run that waits behind others that get on is none of them.
     #[must_use]
     pub fn stuck(&self, now: Instant) -> Vec<(RunNumber, RunError)> {
-        let queue = self.queue();
-        let mut out = Vec::new();
-        for (key, asked) in &queue.asked {
-            let (Some(run), KeyCheck::Declared(declared)) = (asked.run, &key.check) else {
-                continue;
-            };
-            let Stand::Running {
-                slot: Some(_),
-                since,
-            } = asked.stand
-            else {
-                continue;
-            };
-            let Some(usual) = queue.usual(&key.check) else {
-                continue;
-            };
-            let running = now.saturating_duration_since(since);
-            if running >= usual.saturating_mul(STUCK_FACTOR).max(STUCK_FLOOR) {
-                out.push((
-                    run,
-                    RunError(RunFault::Stuck {
-                        check: declared.name.clone(),
-                        running_secs: running.as_secs(),
-                        usual_secs: usual.as_secs(),
-                    }),
-                ));
+        let running: Vec<(usize, Stop)> = (self.queue().asked.values())
+            .filter_map(|asked| match asked.stand {
+                Stand::Running { slot, .. } => Some((slot?, asked.stop.clone())),
+                Stand::Queued { .. } => None,
+            })
+            .collect();
+        // Processes are read off the queue's lock, which each wait for a slot takes.
+        let running: Vec<_> = (running.into_iter())
+            .map(|(slot, stop)| (slot, stop.running()))
+            .collect();
+        let mut queue = self.queue();
+        for (slot, processes) in running {
+            if let Some(work) = queue.slots[slot].work()
+                && processes != work.processes
+            {
+                work.processes = processes;
+                work.step.since = now;
+                if let Some(word) = &work.word {
+                    word.step(None);
+                }
             }
         }
+        let mut found: BTreeMap<u64, RunError> = (queue.asked.iter())
+            .filter_map(|(key, asked)| {
+                Some((asked.serial, self.standing(&queue, key, asked, now)?))
+            })
+            .collect();
+        let mut out = Vec::new();
+        for asked in queue.asked.values_mut() {
+            asked.stuck = found.remove(&asked.serial);
+            out.extend(asked.run.zip(asked.stuck.clone()));
+        }
+        queue.named = out.iter().map(|(run, _)| *run).collect();
         out
     }
 
-    /// Stops the single in-flight declared run serving `run` without closing the pool, returning whether such a run was found.
+    /// Why the run `asked` of `key` stands still at `now`, none while it, or what it waits behind, gets on.
+    fn standing(
+        &self,
+        queue: &Queue,
+        key: &Key,
+        asked: &AskedRun,
+        now: Instant,
+    ) -> Option<RunError> {
+        let asked_secs = now.saturating_duration_since(asked.since).as_secs();
+        let target = self.shared.pool.target();
+        let waits = |behind| {
+            RunError(RunFault::Waits {
+                check: key.id(),
+                asked_secs,
+                behind,
+            })
+        };
+        let overdue = |within: Duration| {
+            RunError(RunFault::Overdue {
+                check: key.id(),
+                asked_secs,
+                within_secs: within.as_secs(),
+            })
+        };
+        let slot = match asked.stand {
+            Stand::Queued { slot: None, .. } => {
+                let stand = queue.slots.iter().all(|slot| slot.is_overdue(now, target));
+                let held = || queue.slots.iter().map(Slot::check).collect();
+                return stand.then(|| waits(Behind::Slots(held())));
+            }
+            Stand::Running { slot: None, since } => {
+                let within = self.step_bound();
+                return (Step { since, within }.is_overdue(now)).then(|| overdue(within));
+            }
+            Stand::Running {
+                slot: Some(slot),
+                since,
+            } => {
+                if let KeyCheck::Declared(declared) = &key.check
+                    && let Some(usual) = queue.usual(&key.check)
+                    && let running = now.saturating_duration_since(since)
+                    && running >= usual_bound(usual)
+                    && running < self.step_bound()
+                {
+                    return Some(RunError(RunFault::Stuck {
+                        check: declared.name.clone(),
+                        running_secs: running.as_secs(),
+                        usual_secs: usual.as_secs(),
+                    }));
+                }
+                slot
+            }
+            Stand::Queued {
+                slot: Some(slot), ..
+            } => slot,
+        };
+        match &queue.slots[slot] {
+            held @ Slot::Taken(work) if held.is_overdue(now, target) => {
+                Some(match work.ahead.clone() {
+                    Some(ahead) => waits(Behind::Target(Box::new(ahead))),
+                    None => overdue(work.step.within),
+                })
+            }
+            Slot::Taken(_) | Slot::Free | Slot::Elsewhere(_) => None,
+        }
+    }
+
+    /// Why what `run` numbers stood still at the last look of [`Checks::stuck`], for a caller that waits on it no longer. None for a declared check that runs far past its usual time, which still ends at its bound.
+    #[must_use]
+    pub fn stands(&self, run: RunNumber) -> Option<RunError> {
+        let queue = self.queue();
+        (queue.asked.values())
+            .filter(|asked| asked.serves.contains(&run))
+            .filter_map(|asked| asked.stuck.clone())
+            .find(|error| !matches!(error.0, RunFault::Stuck { .. }))
+            .map(|error| {
+                RunError(RunFault::GoesOn(Box::new(fair_base::SaidFailure::of(
+                    &error,
+                ))))
+            })
+    }
+
+    /// Stops the checks of `run`, wherever they stand, without closing the pool: those [`Checks::stuck`] named where its last look named `run`, which may have ended since, or else each. Whoever waits on one hears its end, by the check itself or, where it does not end within [`STOP_WAIT`], by the queue. Returns whether there was one.
     #[must_use]
     pub fn stop(&self, run: RunNumber) -> bool {
-        let stop = {
+        let stopped: Vec<(Key, u64)> = {
             let queue = self.queue();
-            queue
-                .asked
-                .values()
-                .find(|asked| asked.run == Some(run) || asked.serves.contains(&run))
-                .map(|asked| asked.stop.clone())
+            let named = queue.named.contains(&run);
+            (queue.asked.iter())
+                .filter(|(_, asked)| {
+                    asked.serves.contains(&run) && (asked.stuck.is_some() || !named)
+                })
+                .map(|(key, asked)| {
+                    asked.stop.stop();
+                    (key.clone(), asked.serial)
+                })
+                .collect()
         };
-        if let Some(stop) = stop {
-            stop.stop();
-            true
-        } else {
-            false
+        self.shared.freed.notify_all();
+        let found = !stopped.is_empty();
+        if found {
+            let checks = self.clone();
+            thread::spawn(move || checks.end_stopped(&stopped));
+        }
+        found
+    }
+
+    /// Waits for each of the `stopped` runs to end by itself, and ends for those who wait on it one that does not.
+    fn end_stopped(&self, stopped: &[(Key, u64)]) {
+        let step = Step::new(STOP_WAIT);
+        let mut queue = self.queue();
+        while !step.is_overdue(Instant::now())
+            && (stopped.iter()).any(|(key, serial)| {
+                (queue.asked.get(key)).is_some_and(|asked| asked.serial == *serial)
+            })
+        {
+            queue = (self.shared.freed.wait_timeout(queue, STOP_WAIT))
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        let left: Vec<AskedRun> = (stopped.iter())
+            .filter_map(|(key, serial)| queue.take_out(key, *serial))
+            .collect();
+        drop(queue);
+        self.shared.freed.notify_all();
+        for asked in left {
+            let ran = self.stopped_unended(&asked.ask);
+            tell(asked, &ran);
+        }
+    }
+
+    /// What the run of `ask` gave when it was stopped and did not end.
+    fn stopped_unended(&self, ask: &CheckAsk) -> Ran {
+        let none = || CheckResult::none_for(ask, self.stopped_why(), Some(stopped_words()));
+        match &ask.asked {
+            Asked::Design { .. } => Ran::Design(Err(RunError(RunFault::Stopped))),
+            Asked::Declared { declared, .. } => Ran::Declared(defined(declared, none())),
+            Asked::Run { .. } => Ran::Run(none()),
         }
     }
 
@@ -875,7 +1221,7 @@ impl Checks {
             stop.stop();
         }
         let mut queue = self.queue();
-        while queue.busy.iter().any(|busy| *busy) {
+        while (queue.slots.iter()).any(|slot| matches!(slot, Slot::Taken(_))) {
             queue = (self.shared.freed.wait(queue)).unwrap_or_else(PoisonError::into_inner);
         }
     }
@@ -906,8 +1252,10 @@ impl Checks {
         commit: &ProjectCommit<impl fair_project::Whole>,
         command: impl FnOnce(&Path, &Path) -> Command,
     ) -> Result<SlotOutput, RunError> {
-        let taken = self.take_slot()?;
         let shared = &self.shared;
+        let stop = &shared.pool_stop;
+        let place = self.queue().last_in_line();
+        let taken = self.take_slot(place, None, stop)?;
         let dir = shared.pool.slot(taken.slot);
         let output = dir.with_extension("output");
         let ran = (|| {
@@ -916,10 +1264,8 @@ impl Checks {
             let staged = shared
                 .pool
                 .stage(&dir, &worktree, (&worktree, &[]), &snapshot, commit)?;
-            let stop = &shared.pool_stop;
-            let cap = shared.limits.target_cap();
-            let _held =
-                crate::rust::take(shared.pool.target(), &dir, &staged, &worktree, cap, stop)?;
+            let _held = self.take_target(&taken, None, (&staged, &worktree), stop)?;
+            self.step(taken.slot, self.step_bound());
             let mut command = command(&dir, &output);
             command.current_dir(&dir);
             command.envs(shared.limits.env().iter().map(|(k, v)| (k, v)));
@@ -1085,9 +1431,7 @@ pub(crate) fn seed_cargo_lock(
     let lock_key = Digest::of(canonical_dest.display().to_string().as_bytes());
     let lock_dir = Places::user_temp_dir("fair-cargo-locks").ok()?;
     let lock_path = lock_dir.join(format!("{lock_key}.lock"));
-    let lock = FileLock::take(&lock_path, Duration::from_secs(300))
-        .ok()
-        .flatten()?;
+    let lock = FileLock::take(&lock_path, SEED_WAIT).ok().flatten()?;
     if Disk::exists(&dest) {
         return None;
     }
@@ -1932,6 +2276,322 @@ mod tests {
         let third = third_rx.recv_timeout(Duration::from_secs(10)).unwrap();
         assert!(third.outcome().passed());
         let _ = checks.end();
+    }
+
+    /// Far past every bound of a step under [`CheckLimits::default`].
+    const LONG: Duration = Duration::from_hours(1);
+
+    /// A runner whose programs say that they started, by their first argument, and pass once a word for them comes, whatever stops them; `quick` passes at once.
+    struct HeldRunner {
+        started: Mutex<mpsc::Sender<String>>,
+        release: Mutex<BTreeMap<String, mpsc::Receiver<()>>>,
+    }
+
+    impl Runner for HeldRunner {
+        fn wait(&self, run: Run) -> Result<End, OsError> {
+            let name = (run.command().get_args().last())
+                .map_or_else(String::new, |arg| arg.display().to_string());
+            let release = (self.release.lock().unwrap()).remove(&name);
+            let _ = self.started.lock().unwrap().send(name);
+            if let Some(release) = release {
+                let _ = release.recv();
+            }
+            Ok(End::fake(
+                By::Exit(Exit::Code(0)),
+                Printed::fake(Emitted::empty(), Emitted::empty()),
+            ))
+        }
+
+        fn detach(&self, _run: Run) -> Result<(), OsError> {
+            Ok(())
+        }
+    }
+
+    /// The checks of a job whose cargo checks `a`, `b`, `c` and `d` hold the shared build folder, or a slot alone where they are `x`, `y`, `z` and `w`, until released.
+    struct Job {
+        checks: Checks,
+        repo: Repository,
+        started: mpsc::Receiver<String>,
+        release: BTreeMap<String, mpsc::Sender<()>>,
+        heard: BTreeMap<String, mpsc::Receiver<CheckResult>>,
+    }
+
+    const BUILDS: [&str; 4] = ["a", "b", "c", "d"];
+    const PLAIN: [&str; 4] = ["x", "y", "z", "w"];
+
+    fn held_checks() -> String {
+        use std::fmt::Write as _;
+        let mut text = "# fair 1.0\n".to_owned();
+        for name in BUILDS {
+            let _ = writeln!(
+                text,
+                "deliver.check {name} {{ program = \"cargo\", args = [\"check\", \"{name}\"] }}"
+            );
+        }
+        for name in PLAIN {
+            let _ = writeln!(
+                text,
+                "deliver.check {name} {{ program = \"plain\", args = [\"{name}\"] }}"
+            );
+        }
+        text
+    }
+
+    impl Job {
+        fn of(repo: Repository) -> Job {
+            let (tell, started) = mpsc::channel();
+            let mut release = BTreeMap::new();
+            let mut waits = BTreeMap::new();
+            for name in BUILDS.into_iter().chain(PLAIN) {
+                let (go, wait) = mpsc::channel();
+                release.insert(name.to_owned(), go);
+                waits.insert(name.to_owned(), wait);
+            }
+            let runner = HeldRunner {
+                started: Mutex::new(tell),
+                release: Mutex::new(waits),
+            };
+            let in_use = Arc::new(InUse::new(Vec::new(), Vec::new(), &[], &[]).unwrap());
+            Job {
+                checks: Checks::of(
+                    DesignCheck::over(in_use),
+                    &repo,
+                    CheckLimits::default(),
+                    Arc::new(runner),
+                ),
+                repo,
+                started,
+                release,
+                heard: BTreeMap::new(),
+            }
+        }
+
+        fn of_name(&self, name: &str) -> CheckAsk {
+            let on = CheckOn::commit(&self.repo, &self.repo.head().unwrap()).unwrap();
+            on.ask(CheckCall::read(name, Vec::new()).unwrap()).unwrap()
+        }
+
+        fn ask(&mut self, run: u64, name: &str) {
+            let ask = self.of_name(name);
+            let (tell, heard) = mpsc::channel();
+            self.checks.start(
+                &ask,
+                RunNumber::from(run),
+                Hear::new(move |result| {
+                    let _ = tell.send(result);
+                }),
+            );
+            self.heard.insert(name.to_owned(), heard);
+        }
+
+        fn starts(&self) -> String {
+            self.started.recv_timeout(Duration::from_secs(20)).unwrap()
+        }
+
+        fn hears(&self, name: &str) -> CheckResult {
+            self.heard[name]
+                .recv_timeout(Duration::from_secs(20))
+                .unwrap()
+        }
+
+        /// Returns once `run` waits behind what `behind` names, which nobody hears of while it gets on.
+        fn waits(&self, run: u64, behind: &str) {
+            let until = Instant::now() + Duration::from_secs(20);
+            loop {
+                assert_eq!(self.checks.stuck(Instant::now()), []);
+                let named = self.checks.stuck(Instant::now() + LONG);
+                if named.iter().any(|(at, why)| {
+                    *at == RunNumber::from(run)
+                        && fair_base::Plainly(why).to_string().contains(behind)
+                }) {
+                    return;
+                }
+                assert!(Instant::now() < until, "{named:?}");
+                thread::sleep(Duration::from_millis(20));
+            }
+        }
+    }
+
+    #[test]
+    fn a_check_behind_a_build_of_another_job_that_stands_still_is_named_and_a_stop_ends_its_wait() {
+        let (scratch, repo, _) = git_repo(&[("design/project.fair", &held_checks())]);
+        let other = scratch.path().join("other");
+        let mut git = Command::new("git");
+        git.arg("-C")
+            .arg(scratch.path())
+            .args(["worktree", "add", "--quiet", "-b", "other"])
+            .arg(&other);
+        assert!(
+            Processes
+                .wait(Run::new(git, Duration::from_secs(30)))
+                .unwrap()
+                .succeeded()
+        );
+        let in_use = InUse::new(Vec::new(), Vec::new(), &[], &[]).unwrap();
+        let opening = Opening::over(in_use.language().clone(), test_caller()).unwrap();
+        let mut first = Job::of(Repository::open(&other, &opening).unwrap());
+        let mut second = Job::of(repo);
+
+        first.ask(1, "a");
+        assert_eq!(first.starts(), "a");
+        second.ask(1, "b");
+        second.waits(
+            1,
+            &format!("check a of the job in {}", Disk::real(&other).display()),
+        );
+        assert!(second.checks.stands(RunNumber::from(1)).is_some());
+
+        assert!(second.checks.stop(RunNumber::from(1)));
+        assert_eq!(
+            second.hears("b").outcome().no_verdict(),
+            Some(NoVerdict::Stopped)
+        );
+        assert_eq!(second.checks.running(Instant::now()), []);
+
+        // The next takes the build folder once the first lets go of it.
+        second.ask(2, "c");
+        second.waits(2, "check a of the job in");
+        first.release["a"].send(()).unwrap();
+        assert_eq!(second.starts(), "c");
+        second.release["c"].send(()).unwrap();
+        assert!(second.hears("c").outcome().passed());
+        assert!(first.hears("a").outcome().passed());
+    }
+
+    #[test]
+    fn a_check_behind_a_build_that_does_not_say_what_it_is_is_named_too() {
+        let (_scratch, repo, _) = git_repo(&[("design/project.fair", &held_checks())]);
+        let target = repo.common_dir().join("fair-target");
+        Disk::make_dir(&target).unwrap();
+        let lock = FileLock::take(&target.join("fair-built"), Duration::ZERO).unwrap();
+        let mut job = Job::of(repo);
+        job.ask(1, "a");
+        job.waits(1, "something that does not say what it is");
+        drop(lock);
+        assert_eq!(job.starts(), "a");
+        job.release["a"].send(()).unwrap();
+        assert!(job.hears("a").outcome().passed());
+    }
+
+    #[test]
+    fn checks_take_a_slot_in_the_order_they_asked_and_one_that_waits_for_it_can_be_stopped() {
+        let (_scratch, repo, _) = git_repo(&[("design/project.fair", &held_checks())]);
+        let mut job = Job::of(repo);
+        for (run, name) in [(1, "x"), (2, "y")] {
+            job.ask(run, name);
+            assert_eq!(job.starts(), name);
+        }
+        job.ask(3, "z");
+        job.waits(3, "the job's check slots, held by check x and check y");
+        job.ask(4, "w");
+        job.waits(4, "the job's check slots");
+        job.ask(5, "a");
+        job.waits(5, "the job's check slots");
+
+        assert!(job.checks.stop(RunNumber::from(3)));
+        assert_eq!(
+            job.hears("z").outcome().no_verdict(),
+            Some(NoVerdict::Stopped)
+        );
+        job.release["x"].send(()).unwrap();
+        assert_eq!(job.starts(), "w");
+        job.release["y"].send(()).unwrap();
+        assert_eq!(job.starts(), "a");
+        for name in ["w", "a"] {
+            job.release[name].send(()).unwrap();
+        }
+        assert!(job.hears("a").outcome().passed());
+    }
+
+    #[test]
+    fn a_stopped_check_whose_program_goes_on_still_ends_for_who_waits_on_it() {
+        let (_scratch, repo, _) = git_repo(&[("design/project.fair", &held_checks())]);
+        let mut job = Job::of(repo);
+        job.ask(1, "x");
+        assert_eq!(job.starts(), "x");
+        assert!(job.checks.stop(RunNumber::from(1)));
+        assert_eq!(
+            job.hears("x").outcome().no_verdict(),
+            Some(NoVerdict::Stopped)
+        );
+        job.release["x"].send(()).unwrap();
+    }
+
+    #[test]
+    fn a_stop_of_a_run_of_several_checks_stops_the_one_that_was_named() {
+        let (_scratch, repo, _) = git_repo(&[("design/project.fair", &held_checks())]);
+        let mut job = Job::of(repo);
+        for name in ["x", "y"] {
+            job.ask(7, name);
+            assert_eq!(job.starts(), name);
+        }
+        // `y` is known to end within a second, and of `x` nobody knows how long it takes.
+        let y = Key::of(&job.of_name("y")).check;
+        let usual = VecDeque::from([Duration::from_secs(1)]);
+        job.checks.queue().recent.insert(y, usual);
+        let named = job.checks.stuck(Instant::now() + STUCK_FLOOR);
+        assert_eq!(named.len(), 1, "{named:?}");
+        // It ends at its own bound, so a call that waits on it waits on.
+        assert_eq!(job.checks.stands(RunNumber::from(7)), None);
+
+        assert!(job.checks.stop(RunNumber::from(7)));
+        assert_eq!(
+            job.hears("y").outcome().no_verdict(),
+            Some(NoVerdict::Stopped)
+        );
+        // The one it named has ended, and the other gets on.
+        assert!(!job.checks.stop(RunNumber::from(7)));
+        job.release["x"].send(()).unwrap();
+        assert!(job.hears("x").outcome().passed());
+    }
+
+    #[test]
+    fn a_check_whose_processes_change_gets_on_and_one_whose_processes_stay_does_not() {
+        let (_scratch, repo, head) = git_repo(&[(
+            "design/project.fair",
+            "# fair 1.0\ndeliver.check waits { program = \"sleep\", args = [\"60\"] }\n",
+        )]);
+        let in_use = Arc::new(InUse::new(Vec::new(), Vec::new(), &[], &[]).unwrap());
+        let limits = CheckLimits::default();
+        let checks = Checks::of(
+            DesignCheck::over(in_use),
+            &repo,
+            limits,
+            Arc::new(Processes),
+        );
+        let on = CheckOn::commit(&repo, &head).unwrap();
+        let ask = (on.ask(CheckCall::read("waits", Vec::new()).unwrap())).unwrap();
+        checks.start(&ask, RunNumber::from(1), Hear::new(|_| {}));
+        let until = Instant::now() + Duration::from_secs(20);
+        while !checks.running(Instant::now()).iter().any(|status| {
+            matches!(&status.state, CheckState::Running { processes, .. } if !processes.is_empty())
+        }) {
+            assert!(Instant::now() < until);
+            thread::sleep(Duration::from_millis(20));
+        }
+        let now = Instant::now();
+        assert_eq!(checks.stuck(now + LONG), []);
+        assert_eq!(checks.stuck(now + LONG), []);
+        assert_eq!(checks.stuck(now + LONG + LONG).len(), 1);
+        checks.stop_all();
+    }
+
+    #[test]
+    fn a_build_that_moved_on_since_it_was_last_seen_does_not_stand_still() {
+        let scratch = Scratch::new().unwrap();
+        let target = scratch.path().join("target");
+        Disk::make_dir(&target).unwrap();
+        let seen = crate::rust::ahead(&target);
+        let slot = Slot::Taken(Work {
+            check: None,
+            step: Step::new(Duration::ZERO),
+            ahead: Some(seen),
+            word: None,
+            processes: Vec::new(),
+        });
+        assert!(slot.is_overdue(Instant::now(), &target));
+        drop(FileLock::take(&target.join("fair-built"), Duration::ZERO).unwrap());
+        assert!(!slot.is_overdue(Instant::now(), &target));
     }
 
     #[test]

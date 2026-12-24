@@ -468,7 +468,7 @@ pub(super) fn resolve_check_ask(
     Ok(on.ask(call).map_err(crate::Error::from)?)
 }
 
-/// A worker runs a check on its workspace, or a caller with no worker seat on the job's checkout. Its result goes to the worker's task as evidence. A background worker's call waits the job's check wait for the run to end, answers `Queued` past it, and then its end reaches the worker's feed; a caller with no feed (a person, the serving session, or an external worker) is answered when the run ends, which every run reaches. The call holds no lock while it waits.
+/// A worker runs a check on its workspace, or a caller with no worker seat on the job's checkout. Its result goes to the worker's task as evidence. A background worker's call waits the job's check wait for the run to end, answers `Queued` past it, and then its end reaches the worker's feed; a caller with no feed (a person, the serving session, or an external worker) is answered when the run ends, or once when it comes to stand still, and then the run goes on. The call holds no lock while it waits.
 pub(super) fn check(host: &Host, caller: &Caller, call: calls::Check) -> Result<CheckReply, Error> {
     let job = &host.shared.job;
     let known = host.member_of(caller);
@@ -506,7 +506,10 @@ pub(super) fn check(host: &Host, caller: &Caller, call: calls::Check) -> Result<
     let session = known.session();
     let number = host
         .calls
-        .ask(|owner: &mut Owner, promise| promise.keep(owner.next_run(session)))
+        .ask({
+            let lost = ask.lost();
+            |owner: &mut Owner, promise| promise.keep(owner.next_run(session, lost))
+        })
         .ok_or_else(super::super::owner::stopped)?;
     // The call takes the result while it waits; once a background worker's call answered `Queued`, the worker's feed takes it.
     let (waits, ends) = crossbeam_channel::bounded(1);
@@ -553,21 +556,52 @@ pub(super) fn check(host: &Host, caller: &Caller, call: calls::Check) -> Result<
         }
         // A run no longer in flight is being heard, so the call takes its result below.
         if let Some(status) = job.checks.status_of(number, Instant::now()) {
-            let ended = {
-                let mut waits = waiting
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                *waits = None;
-                ends.try_recv().ok()
-            };
+            let ended = left(&waiting, &ends);
             return Ok(ended.map_or(CheckReply::Queued(status), ran));
         }
     }
+    let left_to = Arc::downgrade(&waiting);
     drop(waiting);
-    let result = ends
-        .recv()
-        .map_err(|_| crate::Error::from(fair_protocol::Halted::Unended))?;
-    Ok(ran(result))
+    result_of(job, number, &ends)
+        .or_else(|why| (left_to.upgrade().and_then(|waiting| left(&waiting, &ends))).ok_or(why))
+        .map(ran)
+        .map_err(Error::from)
+}
+
+/// Leaves the run's result to the session's feed, since the call that waited in `waiting` waits no longer; the result, when it came on `ends` before that.
+fn left(
+    waiting: &std::sync::Mutex<Option<crossbeam_channel::Sender<fair_run::CheckResult>>>,
+    ends: &crossbeam_channel::Receiver<fair_run::CheckResult>,
+) -> Option<fair_run::CheckResult> {
+    *(waiting.lock()).unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    ends.try_recv().ok()
+}
+
+/// How long a call that waits on a check waits between looks at whether the check stands still.
+const STANDS_LOOK: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// What the run `number` gives on `ends`, for a caller that waits on it. Such a caller hears no event meanwhile, so its call ends with the reason once the run comes to stand still; one that asks again after that waits on for the run.
+fn result_of(
+    job: &Job,
+    number: fair_run::RunNumber,
+    ends: &crossbeam_channel::Receiver<fair_run::CheckResult>,
+) -> Result<fair_run::CheckResult, crate::Error> {
+    use crossbeam_channel::RecvTimeoutError;
+
+    let mut heard = job.checks.stands(number).is_some();
+    loop {
+        match ends.recv_timeout(STANDS_LOOK) {
+            Ok(result) => return Ok(result),
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err(crate::Error::from(fair_protocol::Halted::Unended));
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        match job.checks.stands(number) {
+            Some(why) if !heard => return Err(crate::Error::from(why)),
+            stands => heard = stands.is_some(),
+        }
+    }
 }
 
 #[cfg(test)]

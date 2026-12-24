@@ -9018,6 +9018,167 @@ fn a_stuck_check_raises_an_event_and_stop_kills_it_for_waiting_workers() {
     );
 }
 
+/// Holds the build folder the jobs of `repo`'s repository share, as a build of another job does.
+fn build_folder_held(repo: &Repo) -> fair_os::FileLock {
+    let target = repo.path().join(".git/fair-target");
+    fair_os::Disk::make_dir(&target).unwrap();
+    fair_os::FileLock::take(&target.join("fair-built"), Duration::ZERO)
+        .unwrap()
+        .unwrap()
+}
+
+/// A repository whose check `built` builds in the shared folder.
+fn building(name: &str) -> Repo {
+    let repo = Repo::new(name);
+    repo.write(
+        "design/root.fair",
+        &format!("{ROOT}deliver.check built {{ program = \"cargo\", args = [\"--version\"] }}\n"),
+    );
+    repo
+}
+
+/// The open event about a check that waits to run, once an observe pass past every bound of a check raised it; one raised while the check still set up closes again as it gets on.
+fn standing_check(host: &Host) -> Event {
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        let now = std::time::Instant::now();
+        host.observe_checks_at(now + Duration::from_hours(1))
+            .unwrap();
+        if let Some(event) = open_check(host)
+            && (fair_base::Plainly(&event).to_string()).contains("has yet to run")
+        {
+            return event;
+        }
+        host.observe_checks_at(now).unwrap();
+        assert_eq!(open_check(host), None);
+        assert!(std::time::Instant::now() < until, "no event was raised");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+/// The open event about a check.
+fn open_check(host: &Host) -> Option<Event> {
+    let open = host.status(calls::Status {}).open;
+    (host.events(calls::Events { since: None }).into_iter())
+        .find(|event| event.fact().stuck_check().is_some() && open.contains(&event.id()))
+}
+
+/// The result of the next check that ended for the session on `feed`.
+fn check_ended(feed: &std::sync::mpsc::Receiver<FeedItem>) -> fair_run::CheckResult {
+    loop {
+        let item = feed.recv_timeout(Duration::from_secs(20)).unwrap();
+        if let FeedItem::Worker(Told::CheckEnded(CheckReply::Ran { result, .. })) = item {
+            return result;
+        }
+    }
+}
+
+#[test]
+fn a_check_that_waits_behind_a_build_that_stands_still_is_raised_and_can_be_stopped() {
+    let repo = building("waitingcheck");
+    let held = build_folder_held(&repo);
+    let backend = FakeBackend::new();
+    let (host, worker) = one_worker(&repo, &backend);
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    let feed = host.feed(&Caller::worker(&worker));
+    let ask = || {
+        let reply = host
+            .check(&Caller::worker(&worker), check_call("built"))
+            .unwrap();
+        assert!(matches!(reply, CheckReply::Queued(_)), "{reply:?}");
+        assert_eq!(
+            host.turn_ends(&Caller::worker(&worker), calls::TurnEnds {}),
+            None
+        );
+        backend.set_state(&worker, SessionState::Idle);
+    };
+
+    // While it only waits its turn, nobody hears of it and its worker is left alone.
+    ask();
+    for _ in 0..3 {
+        host.observe_workers().unwrap();
+    }
+    assert_eq!(open_check(&host), None);
+    assert_eq!(stuck_events(&host), []);
+
+    let event = standing_check(&host);
+    // The event is about the check, and the worker is not raised as stalled.
+    assert_eq!(open_stalls(&host), [event.id()]);
+    host.decide_event(event.id(), EventChoice::Stop).unwrap();
+    assert_eq!(open_check(&host), None);
+    assert_eq!(
+        check_ended(&feed).outcome().no_verdict(),
+        Some(fair_base::NoVerdict::Stopped)
+    );
+
+    // Once what it waits behind lets go it runs, and its event closes.
+    ask();
+    standing_check(&host);
+    drop(held);
+    assert!(check_ended(&feed).outcome().passed());
+    host.observe_workers().unwrap();
+    assert_eq!(open_check(&host), None);
+}
+
+#[test]
+fn a_worker_whose_check_ended_with_its_host_hears_so_from_the_next() {
+    let repo = building("lostcheck");
+    let _held = build_folder_held(&repo);
+    let backend = FakeBackend::new();
+    let (host, worker) = one_worker(&repo, &backend);
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    host.check(&Caller::worker(&worker), check_call("built"))
+        .unwrap();
+    assert_eq!(
+        host.turn_ends(&Caller::worker(&worker), calls::TurnEnds {}),
+        None
+    );
+    standing_check(&host);
+
+    drop(host);
+    let host = repo.start(&backend);
+    // The event was about a run of the host before, whose number a run of this one takes.
+    assert_eq!(open_check(&host), None);
+    let feed = host.feed(&Caller::worker(&worker));
+    assert_eq!(
+        check_ended(&feed).outcome().no_verdict(),
+        Some(fair_base::NoVerdict::Unheard)
+    );
+}
+
+#[test]
+fn a_call_that_waits_on_a_check_that_stands_still_says_so_once_and_the_next_waits_on() {
+    let repo = building("callwaits");
+    let held = build_folder_held(&repo);
+    let host = common::in_session(repo.path(), given()).unwrap();
+    std::thread::scope(|scope| {
+        let call = || host.check(&Caller::default(), check_call("built"));
+        let first = scope.spawn(call);
+        let event = standing_check(&host);
+        let halted = first.join().unwrap().unwrap_err();
+        assert!(
+            (halted.to_string()).contains("Its run goes on"),
+            "{halted:?}"
+        );
+        assert_eq!(open_check(&host).map(|open| open.id()), Some(event.id()));
+
+        // The next call finds it standing still, and outlasts a look of the call at it.
+        let second = scope.spawn(call);
+        let asked = std::time::Instant::now();
+        while asked.elapsed() < Duration::from_millis(1500) {
+            assert!(!second.is_finished());
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        drop(held);
+        let CheckReply::Ran { result, .. } = second.join().unwrap().unwrap() else {
+            panic!("the call was answered before its run ended");
+        };
+        assert!(result.outcome().passed(), "{result:?}");
+    });
+}
+
 #[test]
 fn forward_worker_and_reviewer_can_read_design_but_not_edit() {
     use fair_form::{Format as _, Json};

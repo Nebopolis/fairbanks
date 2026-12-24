@@ -472,7 +472,7 @@ fn end_for_relaunch(
 /// Removes an unbound worker from the crew, clears its stall and pending check links, and schedules retirement without echoing in `poll.retired`.
 fn detach_unbound(owner: &mut Owner, worker_id: &SessionId, who: Who) {
     owner.unstall(worker_id);
-    owner.worker_checks.retain(|_, worker| worker != worker_id);
+    owner.forget_checks(worker_id);
     owner.state.host.crew.remove(worker_id);
     owner.retire_unbound(worker_id.clone(), who);
 }
@@ -572,7 +572,7 @@ pub(super) fn unbind(host: &Host, call: calls::Unbind) -> Result<(), Error> {
             }
             Who::Supervisor | Who::Serving => {
                 owner.unstall(&worker_id);
-                owner.worker_checks.retain(|_, worker| worker != &worker_id);
+                owner.forget_checks(&worker_id);
                 owner.state.host.crew.remove(&worker_id);
                 promise.keep(Ok(()));
             }

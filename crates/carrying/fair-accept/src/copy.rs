@@ -7,7 +7,9 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use fair_os::{Disk, FileLock, FileStream, Places, WholeFile as _};
+use fair_os::{
+    Disk, End, FileLock, FileStream, Places, Processes, Run, Runner as _, Stop, WholeFile as _,
+};
 
 /// The slots one set of crates keeps: no more runs of it build at once.
 const SLOTS: usize = 8;
@@ -15,18 +17,23 @@ const SLOTS: usize = 8;
 /// How long a run waits on one slot before it tries the others again.
 const SLOT_WAIT: Duration = Duration::from_secs(1);
 
-/// The workspace a run copies: its top, and the environment each of the run's cargo commands gets.
+/// The workspace a run copies: its top, the environment each of the run's cargo commands gets, and what stops the run.
 #[derive(Clone, Copy, Debug)]
 pub struct Workspace<'a> {
     top: &'a Path,
     env: &'a [(String, String)],
+    stop: Option<&'a Stop>,
 }
 
 impl<'a> Workspace<'a> {
     /// The workspace at `top`, whose cargo commands get this process's own environment.
     #[must_use]
     pub fn at(top: &'a Path) -> Workspace<'a> {
-        Workspace { top, env: &[] }
+        Workspace {
+            top,
+            env: &[],
+            stop: None,
+        }
     }
 
     /// The workspace with `env` set for each of its cargo commands, over this process's own. What
@@ -34,6 +41,15 @@ impl<'a> Workspace<'a> {
     #[must_use]
     pub fn with_env(self, env: &'a [(String, String)]) -> Workspace<'a> {
         Workspace { env, ..self }
+    }
+
+    /// The workspace whose runs end when `stop` stops, while they wait for a slot or build in one.
+    #[must_use]
+    pub fn stopped_by(self, stop: &'a Stop) -> Workspace<'a> {
+        Workspace {
+            stop: Some(stop),
+            ..self
+        }
     }
 
     /// The environment each of its cargo commands is given.
@@ -55,6 +71,7 @@ pub(crate) struct ScratchWorkspace {
     slot: PathBuf,
     root: PathBuf,
     env: Vec<(String, String)>,
+    stop: Stop,
     _held: FileLock,
 }
 
@@ -86,7 +103,8 @@ impl ScratchWorkspace {
             .map_err(|err| err.to_string())?
             .join(fair_base::Digest::of(named.join("\n").as_bytes()).to_string());
         make_dir(&pool)?;
-        let (slot, held) = take_slot(&pool)?;
+        let stop = workspace.stop.cloned().unwrap_or_default();
+        let (slot, held) = take_slot(&pool, &stop)?;
         let root = slot.join("workspace");
         Disk::remove_dir(&root).map_err(|err| err.to_string())?;
         let workspace = Disk::real(workspace.top);
@@ -108,6 +126,7 @@ impl ScratchWorkspace {
             slot,
             root,
             env,
+            stop,
             _held: held,
         })
     }
@@ -120,6 +139,13 @@ impl ScratchWorkspace {
     /// A cargo command with the workspace's environment.
     pub(crate) fn cargo(&self) -> Command {
         cargo_with(&self.env)
+    }
+
+    /// Runs `command` to `bound`, or until the run is stopped; why it did not start, if it did not.
+    pub(crate) fn wait(&self, command: Command, bound: Duration) -> Result<End, String> {
+        Processes
+            .wait(Run::new(command, bound).stopped_by(&self.stop))
+            .map_err(|err| format!("cargo did not start: {err}"))
     }
 
     /// The value the workspace is given for `key`, the last where it is given several.
@@ -148,13 +174,16 @@ pub(crate) fn cargo_with(env: &[(String, String)]) -> Command {
     command
 }
 
-/// The first slot of `pool` no other run holds, and its lock; waits while every slot is held.
-fn take_slot(pool: &Path) -> Result<(PathBuf, FileLock), String> {
+/// The first slot of `pool` no other run holds, and its lock; waits while every slot is held, until `stop` stops.
+fn take_slot(pool: &Path, stop: &Stop) -> Result<(PathBuf, FileLock), String> {
     let lock = |at: usize, wait: Duration| {
         FileLock::take(&pool.join(format!("{at}.lock")), wait).map_err(|err| err.to_string())
     };
     let mut round = 0;
     loop {
+        if stop.stopped() {
+            return Err("the run was stopped before it had a place to build in".to_owned());
+        }
         for at in 0..SLOTS {
             if let Some(held) = lock(at, Duration::ZERO)? {
                 return Ok((pool.join(at.to_string()), held));
@@ -263,7 +292,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use fair_form::Whole;
-    use fair_os::{Disk, Scratch, WholeFile as _};
+    use fair_os::{Disk, Scratch, Stop, WholeFile as _};
 
     use super::{ScratchWorkspace, Workspace};
 
@@ -314,6 +343,26 @@ mod tests {
         assert_eq!(next.beside("target"), target);
         assert!(Disk::is_file(&target.join("built")));
         assert!(Disk::is_file(&next.root().join(&name).join("Cargo.toml")));
+    }
+
+    #[test]
+    fn a_run_that_waits_for_a_slot_ends_when_it_is_stopped() {
+        let name = unique(Scratch::new().expect("a folder").path());
+        let workspace = workspace(&name);
+        let crates = BTreeSet::from([PathBuf::from(&name)]);
+        let at = Workspace::at(workspace.path());
+        let _held: Vec<ScratchWorkspace> = (0..super::SLOTS)
+            .map(|_| ScratchWorkspace::new(at, &crates).expect("a slot"))
+            .collect();
+        let stop = Stop::default();
+        std::thread::scope(|scope| {
+            let waits = scope.spawn(|| ScratchWorkspace::new(at.stopped_by(&stop), &crates).err());
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            assert!(!waits.is_finished());
+            stop.stop();
+            let why = waits.join().expect("the wait ended");
+            assert!(why.is_some_and(|why| why.contains("stopped")));
+        });
     }
 
     #[test]

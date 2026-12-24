@@ -180,21 +180,23 @@ impl Owner {
         }
     }
 
-    /// Checks in-flight declared checks against their usual times: closes any open stuck-check event whose run ended, and opens one offering `stop` for each run far past its usual time.
+    /// Looks at every check asked for and not yet heard: opens an event offering `stop` for each that keeps its session waiting while nothing gets on, and closes the event of each that ended or gets on again.
     pub(super) fn observe_checks(&mut self, now: Instant) {
         let open: BTreeMap<RunNumber, EventId> = (self.state.events.iter())
             .filter(|record| record.host_chooses())
             .filter_map(|record| Some((record.event().fact().stuck_check()?, record.event().id())))
             .collect();
-        for (&run, &event) in &open {
-            if self.job.checks.status_of(run, now).is_none() {
+        // A settle asks all its checks as one run, which one event is about.
+        let mut stuck = BTreeMap::new();
+        for (run, error) in self.job.checks.stuck(now) {
+            stuck.entry(run).or_insert(error);
+        }
+        for (run, event) in open {
+            if stuck.remove(&run).is_none() {
                 self.state.events.close(event);
             }
         }
-        for (run, error) in self.job.checks.stuck(now) {
-            if open.contains_key(&run) {
-                continue;
-            }
+        for (run, error) in stuck {
             let error = fair_base::SaidFailure::of(&error);
             self.state.events.record(
                 Fact::Faulted {
@@ -541,7 +543,7 @@ impl Owner {
     fn seat_ended(&mut self, id: &SessionId, seat: SeatId) {
         self.unstall(id);
         let reset_to = self.state.host.crew.remove(id).and_then(|m| m.reset_to);
-        self.worker_checks.retain(|_, worker| worker != id);
+        self.forget_checks(id);
         let id = id.clone();
         let asked = id.clone();
         // The runtime says why on the seat's lane too, once, as the session is found ended.
@@ -717,7 +719,7 @@ impl Owner {
     /// Closes `id` of `who`, closing any open stall about it, keeps its edits when it holds a seat, always stops the session, removes the worktree only when its edits were kept (or for a reader, uncreated runtime worktree, or seat with no working task), and notifies the engine per `action`.
     fn close_holder(&mut self, id: SessionId, who: Who, action: CloseAction) {
         self.unstall(&id);
-        self.worker_checks.retain(|_, worker| worker != &id);
+        self.forget_checks(&id);
         match who {
             Who::Seat(seat) => {
                 let reset_to = self.state.host.crew.remove(&id).and_then(|m| m.reset_to);
@@ -758,7 +760,7 @@ impl Owner {
         self.close_holder(id, who, CloseAction::End { why });
     }
 
-    /// Stops the stuck check run that `event` names, recording `ruled` and closing `event`.
+    /// Stops the checks that `event` was raised for, recording `ruled` and closing `event`.
     ///
     /// # Errors
     /// When `event` is not an open stuck-check event.
@@ -828,7 +830,7 @@ impl Owner {
 
     /// Whether the session `id` waits on a queued check run of its own that has not ended yet.
     fn waits_on_check(&self, id: &SessionId) -> bool {
-        self.worker_checks.values().any(|worker| worker == id)
+        (self.state.host.worker_checks.iter()).any(|awaited| awaited.worker == *id)
     }
 
     /// Whether the session `id` waits on an open question of the task `holder` holds: one it asked itself, or one logged without its asker. A session that took the task over asked none of them.

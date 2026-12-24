@@ -10,7 +10,7 @@
 //! runs in process, and is joined here alone ([`DesignCheck`]): the
 //! language's check of the design, the project's own findings, and each
 //! layer's through the layer contract's face; it has the prover's bounds
-//! only, so no stop reaches it. Every check starts the same way, returns at
+//! only, so a stop ends it for those who hear it and it ends by itself. Every check starts the same way, returns at
 //! once, and is heard exactly once ([`Hear`]). The pool has one other use,
 //! a command a target names run in a slot ([`Checks::slot_output`]), with
 //! cargo's shared target, in [`rust`]. Each process runs through a `fair-os`
@@ -31,6 +31,8 @@ mod design;
 mod error;
 /// Who hears a run, and the number its asker gives it.
 mod hear;
+/// The line for the shared build target, and what its holder says of itself.
+mod line;
 /// What a check runs on, and a check asked of a tree.
 mod on;
 /// The checkouts a job's checks run in, and how a slot is staged.
