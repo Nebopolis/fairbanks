@@ -745,12 +745,12 @@ impl Checks {
         let shared = &self.shared;
         let job = shared.repository.checkout();
         let within = self.step_bound();
-        let seen = |ahead: Ahead| {
+        let seen = |ahead: Option<Ahead>| {
             if let Some(work) = self.queue().slots[taken.slot].work()
-                && work.ahead.as_ref() != Some(&ahead)
+                && (work.ahead != ahead || ahead.is_none())
             {
-                work.step = Step::new(ahead.within(within));
-                work.ahead = Some(ahead);
+                work.step = Step::new((ahead.as_ref()).map_or(within, |seen| seen.within(within)));
+                work.ahead = ahead;
             }
         };
         let asks = Asks {

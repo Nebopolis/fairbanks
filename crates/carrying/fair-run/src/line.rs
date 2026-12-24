@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use fair_os::{Disk, FileLock, Stop, WholeFile as _};
 use serde::{Deserialize, Serialize};
@@ -15,6 +15,8 @@ use crate::{CheckId, RunError};
 const LOCK_WAIT: Duration = Duration::from_secs(1);
 /// How long a build that is not first in the line waits between looks at the places before its own.
 const PLACE_WAIT: Duration = Duration::from_millis(50);
+/// How many looks in a row, one each [`LOCK_WAIT`], find the target free before a build goes past a place ahead of it, whose process is then frozen: one that runs takes a free target at once.
+const PASSED: usize = 3;
 /// The lock under which a build takes the last place in the line.
 const DOOR: &str = "door";
 
@@ -88,8 +90,8 @@ pub(crate) struct Asks<'a> {
     pub(crate) within: Duration,
     /// What ends its wait.
     pub(crate) stop: &'a Stop,
-    /// What hears what is ahead of it, at least each [`LOCK_WAIT`].
-    pub(crate) seen: &'a dyn Fn(Ahead),
+    /// What hears what is ahead of it, at least each [`LOCK_WAIT`], and at last that nothing is, as it holds the target.
+    pub(crate) seen: &'a dyn Fn(Option<Ahead>),
 }
 
 /// What the holder of the shared target says of itself, shared between the build and the queue that looks at it; nothing once the target is let go.
@@ -126,26 +128,37 @@ pub(crate) struct Held {
 }
 
 impl Held {
-    /// Waits in the line for the shared target at `target`, whose lock is its log at `log`: behind each build that asked before, and before each that asks later.
+    /// Waits in the line for the shared target at `target`, whose lock is its log at `log`: behind each build that asked before, and before each that asks later. A place whose process is frozen leaves the target free, and then the next in the line goes past it.
     ///
     /// # Errors
     /// The build was stopped, or a file of the line cannot be used.
     pub(crate) fn wait(target: &Path, log: &Path, asks: &Asks<'_>) -> Result<Held, RunError> {
         let place = Place::last(&target.with_extension("line"), asks.stop)?;
+        let (mut looked, mut free) = (Instant::now(), 0);
         let lock = loop {
-            let lock = if place.is_first()? {
+            let ahead = place.ahead()?;
+            let lock = if ahead == 0 {
                 FileLock::take(log, LOCK_WAIT)?
             } else {
                 thread::sleep(PLACE_WAIT);
-                None
+                if looked.elapsed() < LOCK_WAIT {
+                    None
+                } else {
+                    looked = Instant::now();
+                    let lock = FileLock::take(log, Duration::ZERO)?;
+                    free = if lock.is_some() { free + 1 } else { 0 };
+                    // The further back a place is, the longer it looks, so the first that runs is the one to go.
+                    lock.filter(|_| free >= PASSED * ahead)
+                }
             };
             if asks.stop.stopped() {
                 return Err(RunError(RunFault::Stopped));
             }
             if let Some(lock) = lock {
+                (asks.seen)(None);
                 break lock;
             }
-            (asks.seen)(Ahead::read(target, log));
+            (asks.seen)(Some(Ahead::read(target, log)));
         };
         let says = Holder {
             job: asks.job.to_path_buf(),
@@ -216,10 +229,11 @@ impl Place {
         })
     }
 
-    /// Whether no place before this one is held.
-    fn is_first(&self) -> Result<bool, RunError> {
-        Ok(!(places(&self.line)?.iter())
-            .any(|(number, file)| *number < self.number && FileLock::is_held(file)))
+    /// How many places before this one are held.
+    fn ahead(&self) -> Result<usize, RunError> {
+        Ok((places(&self.line)?.iter())
+            .filter(|(number, file)| *number < self.number && FileLock::is_held(file))
+            .count())
     }
 }
 
@@ -276,7 +290,7 @@ mod tests {
                 within: Duration::from_secs(5),
                 stop: &stop,
                 seen: &|ahead| {
-                    let _ = looks.send(ahead);
+                    let _ = ahead.map(|ahead| looks.send(ahead));
                 },
             };
             let Ok(target) = Held::wait(&target, &target.join("log"), &asks) else {
@@ -314,6 +328,33 @@ mod tests {
         drop(third);
         assert_eq!(held.recv().unwrap(), "fourth");
         drop(fourth);
+    }
+
+    #[test]
+    fn a_frozen_place_keeps_a_free_target_from_nobody() {
+        let scratch = Scratch::new().unwrap();
+        let target = scratch.path().join("target");
+        Disk::make_dir(&target).unwrap();
+        // A process that is frozen keeps its place, and looks at nothing.
+        let stop = Stop::default();
+        let frozen = Place::last(&target.with_extension("line"), &stop).unwrap();
+        let (tell, held) = mpsc::channel();
+        let (_, second) = waiter(&target, "second", &stop, &tell);
+        while place_count(&target) < 2 {
+            thread::sleep(PLACE_WAIT);
+        }
+        let (_, third) = waiter(&target, "third", &stop, &tell);
+
+        let within = Duration::from_secs(20);
+        assert_eq!(held.recv_timeout(within).unwrap(), "second");
+        drop(second);
+        assert_eq!(held.recv_timeout(within).unwrap(), "third");
+        drop(third);
+        drop(frozen);
+    }
+
+    fn place_count(target: &Path) -> usize {
+        places(&target.with_extension("line")).unwrap().len()
     }
 
     #[test]
