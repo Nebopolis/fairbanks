@@ -468,15 +468,30 @@ impl ProjectAt<'_> {
         })
     }
 
-    /// The code rows to remove, their file named by the tree or by a row, since a fallen row's item is gone.
+    /// The key of a node the design no longer holds, by which rows of the ties table still name it.
+    fn gone_key(&self, name: &NodeName) -> Result<Option<NodeKey>, ProjectError> {
+        let words = name.to_string();
+        let key = words.strip_prefix(NodeKey::MARK).unwrap_or(&words);
+        let Ok(key) = key.parse::<NodeKey>() else {
+            return Ok(None);
+        };
+        let named = self.ties_at()?.of_node(key).next().is_some();
+        Ok(named.then_some(key))
+    }
+
+    /// The code rows to remove, their node and file named by the tree or by a row, since a fallen row's node or item is gone.
     fn untie(
         &self,
         node: &NodeName,
         file: &NamedCodeFile,
         item: Option<&Cell>,
     ) -> Result<Asked, ProjectError> {
+        let node = match self.key(node) {
+            Ok(key) => key,
+            Err(why) => self.gone_key(node)?.ok_or(why)?,
+        };
         Ok(Asked::Untie {
-            node: self.key(node)?,
+            node,
             file: self.file_at(file)?,
             item: item.cloned(),
         })

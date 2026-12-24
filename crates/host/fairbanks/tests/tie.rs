@@ -136,6 +136,39 @@ fn a_tie_writes_one_row_that_a_repeat_leaves_and_an_untie_removes() {
 }
 
 #[test]
+fn the_rows_of_a_node_the_design_removed_are_untied_by_its_key() {
+    let project = Project::new();
+    let (ok, printed) = project.design("tie", &["app.triple", LIB_RS, "triple"]);
+    assert!(ok, "{printed}");
+    let rows = project.rows();
+    let key = rows[0].split('\t').next().unwrap();
+    project.write(
+        "design/app/app.fair",
+        DESIGN
+            .lines()
+            .take(3)
+            .collect::<Vec<_>>()
+            .join("\n")
+            .as_str(),
+    );
+    let (ok, printed) = project.design("fmt", &[]);
+    assert!(ok, "{printed}");
+
+    // Its name is gone with it, and so is every other use of its key.
+    let (ok, printed) = project.design("untie", &["app.triple", LIB_RS]);
+    assert!(!ok, "{printed}");
+    let (ok, printed) = project.design("tie", &[key, LIB_RS, "triple"]);
+    assert!(!ok, "{printed}");
+    assert_eq!(project.rows(), rows);
+
+    let (ok, printed) = project.design("untie", &[key, LIB_RS, "triple"]);
+    assert!(ok, "{printed}");
+    assert_eq!(project.rows(), Vec::<String>::new());
+    let (ok, printed) = project.design("untie", &[key, LIB_RS, "triple"]);
+    assert!(!ok, "{printed}");
+}
+
+#[test]
 fn a_tie_refuses_a_node_a_file_and_an_item_that_are_not_there() {
     let project = Project::new();
     for (words, why) in [
