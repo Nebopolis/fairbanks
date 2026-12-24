@@ -125,7 +125,7 @@ pub use fair_git::{
     Stat, TreeFile,
 };
 
-pub(crate) use confirming::{ConfirmArgs, ConfirmScope, Confirmed, Stale};
+pub(crate) use confirming::{ConfirmArgs, ConfirmScope, Confirmed, Stale, Uncompared};
 pub use folder::{DesignWrites, IndexFile, NoBase};
 pub use machine::OrchestratorCommand;
 pub use message::CommitText;

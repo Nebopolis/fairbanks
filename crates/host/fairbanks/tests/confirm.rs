@@ -321,6 +321,37 @@ fn the_next_write_drops_the_confirmation_of_a_tie_that_is_gone() {
 }
 
 #[test]
+fn stale_fails_where_a_deliverable_does_not_read() {
+    for (path, code) in [
+        ("../../elsewhere", "deliver.path"),
+        ("../crates/gone", "ties.gone"),
+    ] {
+        let project = Project::tied();
+        let design = project.read("design/app/app.fair");
+        project.write(
+            "design/app/app.fair",
+            &design.replace("../crates/app", path),
+        );
+        let printed = project.fails("stale", &[]);
+        assert!(printed.contains("nothing of it was compared"), "{printed}");
+        assert!(printed.contains(code), "{printed}");
+        assert!(!printed.contains("to look at again"), "{printed}");
+    }
+}
+
+#[test]
+fn stale_answers_a_design_with_no_ties_whose_code_is_not_written() {
+    let project = Project::new();
+    let design = project.read("design/app/app.fair");
+    project.write(
+        "design/app/app.fair",
+        &design.replace("../crates/app", "../crates/later"),
+    );
+    let printed = project.passes("stale", &[]);
+    assert!(printed.starts_with("0 nodes to look at again"), "{printed}");
+}
+
+#[test]
 fn stale_lists_the_rules_design_reach_finds_most_rested_on_first() {
     let project = Project::tied();
     let reached = project.passes("reach", &["set", "app.Factor", "3"]);
