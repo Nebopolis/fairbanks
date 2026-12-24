@@ -25,6 +25,7 @@ use fair_lift::{LiftKinds, LiftReach, LiftScope};
 use fair_os::{Disk, Places, WorkingTree};
 use fair_ties::{ConfirmedTable, TiesTable};
 
+use crate::account::Before;
 use crate::confirming::confirmed_path;
 
 use crate::error::{GitResult as _, io};
@@ -322,6 +323,14 @@ impl Folder {
     /// # Errors
     /// When git fails.
     pub fn fork_base(&self, opening: &Opening) -> Result<Result<Design, NoBase>, ProjectError> {
+        Ok(self.fork_before(opening)?.map(|before| before.design))
+    }
+
+    /// The design where the checkout's branch forked, with its ties table, or why there is none.
+    pub(crate) fn fork_before(
+        &self,
+        opening: &Opening,
+    ) -> Result<Result<Before, NoBase>, ProjectError> {
         let (root, folder) = match self.checkout_dir()? {
             Ok(found) => found,
             Err(why) => return Ok(Err(why)),

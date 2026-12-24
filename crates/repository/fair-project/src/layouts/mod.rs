@@ -6,6 +6,7 @@
 //! design commits a read commit lays, where work forked, what a host did not
 //! land, the cause of a land, and the paths an override writes again.
 
+use crate::account::Before;
 use crate::error::GitResult as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
@@ -142,30 +143,34 @@ impl Repository {
     /// # Errors
     /// When git fails.
     pub fn fork_base(&self, read: &ViewCommit) -> Result<Result<Design, NoBase>, ProjectError> {
-        self.fork_base_in(read, &RepoDir::from(&FolderPath::top()))
+        let before = self.fork_base_in(read, &RepoDir::from(&FolderPath::top()))?;
+        Ok(before.map(|before| before.design))
     }
 
-    /// The design kept in `folder` where `read` forked from the default line, or why there is no base design.
+    /// The design kept in `folder`, with its ties table, where `read` forked from the default line, or why there is no base design.
     pub(crate) fn fork_base_in(
         &self,
         read: &ViewCommit,
         folder: &RepoDir,
-    ) -> Result<Result<Design, NoBase>, ProjectError> {
+    ) -> Result<Result<Before, NoBase>, ProjectError> {
         let fork = match self.fork_status(read)? {
             Ok(fork) => fork,
             Err(why) => return Ok(Err(why)),
         };
         let snapshot = self.at(&fork)?;
-        let design = if *folder == RepoDir::from(&FolderPath::top()) {
-            snapshot.design().cloned()
-        } else {
-            snapshot.design_in(folder)
+        let read = || {
+            let (design, ties) = if *folder == RepoDir::from(&FolderPath::top()) {
+                (snapshot.design()?.clone(), snapshot.ties()?.clone())
+            } else {
+                (snapshot.design_in(folder)?, snapshot.ties_in(folder)?)
+            };
+            Ok::<_, ProjectError>(Before { design, ties })
         };
-        match design {
-            Ok(design) if design.has_version_mismatch() => {
+        match read() {
+            Ok(before) if before.design.has_version_mismatch() => {
                 Ok(Err(NoBase(NoBaseReason::VersionMismatch)))
             }
-            Ok(design) => Ok(Ok(design)),
+            Ok(before) => Ok(Ok(before)),
             Err(error) if error.failure().of_the_files() => {
                 Ok(Err(NoBase(NoBaseReason::Unread(error))))
             }

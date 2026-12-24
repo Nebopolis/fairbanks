@@ -474,18 +474,74 @@ fn stale_lists_the_rules_design_reach_finds_most_rested_on_first() {
     );
 }
 
-#[test]
-fn a_rework_lists_which_nodes_say_what_they_said() {
-    let project = Project::tied();
+/// Keeps the design of `project` as it stands in the folder it names.
+fn kept(project: &Project) -> &'static str {
     for path in ["app/app.fair", "meta/ids.tsv", "meta/ties.tsv"] {
         let held = project.read(&format!("design/{path}"));
         project.write(&format!("before/{path}"), &held);
     }
-    let base = "before";
+    "before"
+}
+
+#[test]
+fn a_rework_accounts_for_the_code_of_each_node_it_took_away() {
+    let project = Project::tied();
+    let base = kept(&project);
+    project.write(
+        "design/app/app.fair",
+        "# fair 1.0
+via deliver.code { path = \"../crates/app\" }
+enum Size = small | large
+fn quad(n: int) → int = n + 5
+  rule r_quad must then result = n + 5
+fn lone(n: int) → int = n
+",
+    );
+    project.passes("fmt", &[]);
+    let printed = project.fails("same", &["--base", base]);
+    for line in [
+        "lost crates/app/src/lib.rs FACTOR: off app.Factor, and no row ties it now",
+        "lost crates/app/src/lib.rs double: off app.double, and no row ties it now",
+        "new app.Size: no code is tied to it",
+    ] {
+        assert_eq!(holding(&printed, line).len(), 1, "{line}: {printed}");
+    }
+    assert!(
+        printed.ends_with("; 0 code items moved, 2 lost\n"),
+        "{printed}"
+    );
+
+    // Tied to the node they went into, and one gone from the code.
+    project.passes("tie", &["app.quad", LIB_RS, "double"]);
+    project.write(
+        LIB_RS,
+        "pub fn double(n: i64) -> i64 { n + 3 }
+pub fn quad(n: i64) -> i64 { double(double(n)) }
+pub fn lone(n: i64) -> i64 { n }
+",
+    );
+    let printed = project.passes("same", &["--base", base]);
+    let moved = "moved crates/app/src/lib.rs double: off app.double, onto app.quad";
+    assert_eq!(holding(&printed, moved).len(), 1, "{printed}");
+    assert!(
+        printed.contains("; 1 code items moved, 0 lost"),
+        "{printed}"
+    );
+
+    project.passes("confirm", &["app.quad"]);
+    let printed = project.passes("same", &["--base", base]);
+    assert_eq!(holding(&printed, "compared app.quad").len(), 2, "{printed}");
+    assert!(printed.contains(" 0 to look at, 2 compared,"), "{printed}");
+}
+
+#[test]
+fn a_rework_lists_which_nodes_say_what_they_said() {
+    let project = Project::tied();
+    let base = kept(&project);
     let printed = project.passes("same", &["--base", base]);
     assert_eq!(
         printed.trim(),
-        "0 nodes changed: 0 same, 0 to look at, 0 new, 0 gone"
+        "0 nodes changed: 0 same, 0 to look at, 0 compared, 0 new, 0 gone; 0 code items moved, 0 lost"
     );
 
     let reworked = (project.read("design/app/app.fair"))
@@ -502,7 +558,7 @@ fn a_rework_lists_which_nodes_say_what_they_said() {
         assert!(printed.contains(&format!("same {node}: ")), "{printed}");
     }
     assert!(
-        printed.ends_with("5 same, 1 to look at, 0 new, 0 gone\n"),
+        printed.contains(": 5 same, 1 to look at, 0 compared, 0 new, 0 gone; "),
         "{printed}"
     );
 

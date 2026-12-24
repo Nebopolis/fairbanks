@@ -291,15 +291,24 @@ impl Compared<'_> {
     /// Whether someone compared what `node` says now with its code as it stands: it, or the nearest node it is part of that has a tie, or one between.
     #[must_use]
     pub fn settles(&self, node: NodeKey) -> bool {
-        let within = |node: &NodeKey| {
-            let part = self.nodes.get(node).filter(|_| !self.is_tied(*node))?;
-            part.within
-        };
-        std::iter::successors(Some(node), within).any(|node| {
+        self.up_to_tied(node).any(|node| {
             self.table
                 .looked(node)
                 .is_some_and(|seen| self.seen(node) == Some(seen))
         })
+    }
+
+    /// `node`, then each node that one is part of, up to the first that has a tie.
+    fn up_to_tied(&self, node: NodeKey) -> impl Iterator<Item = NodeKey> {
+        std::iter::successors(Some(node), |node| {
+            let part = self.nodes.get(node).filter(|_| !self.is_tied(*node))?;
+            part.within
+        })
+    }
+
+    /// Whether a row ties `node`, or a node it is part of, to code.
+    pub(crate) fn has_code(&self, node: NodeKey) -> bool {
+        self.up_to_tied(node).any(|node| self.is_tied(node))
     }
 
     /// The fold of each node someone compared with its code as both are now while a row's stamp does not show it.

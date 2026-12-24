@@ -555,6 +555,16 @@ impl<'r> Snapshot<'r> {
         Ok(Design::read_in(self.reader.language.std(), self, folder)?)
     }
 
+    /// The ties table of the design kept in the design folder `folder`; empty where it holds none.
+    pub(crate) fn ties_in(&self, folder: &RepoDir) -> Result<TiesTable, ProjectError> {
+        let top = RepoDir::from(&FolderPath::top());
+        let table = RepoPath::from(&DesignFile::Ties);
+        let Some(within) = top.holds(&table) else {
+            return Ok(TiesTable::default());
+        };
+        Ok(held_table(&table_of(self.files.read_as(&folder.join(&within))?))?.clone())
+    }
+
     /// The design and the deliverables ties read as code, read once for every tree whose design files hold the same blobs.
     pub(crate) fn design_read(&self) -> Result<&DesignRead, ProjectError> {
         let mut listed = None;

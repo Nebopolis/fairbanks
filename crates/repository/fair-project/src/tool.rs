@@ -19,6 +19,7 @@ use fair_lang::{
 };
 use fair_ties::{CodeAt, FileAt};
 
+use crate::account::Before;
 use crate::tying::Retied;
 use crate::{
     Asked, Candidates, DesignWrites, EditOp, Folder, NamedPlace, Opening, Overlay, ProjectAnswer,
@@ -705,12 +706,13 @@ impl Folder {
                 edit: Some(request),
                 ..
             } => reached(&request),
-            Asked::Same(base) => self.same(&design, base.as_deref(), opening)?,
+            Asked::Same(base) => self.same(&at, base.as_deref(), opening)?,
             Asked::Reach { edit: None, base } => {
                 let before = match self.before(base.as_deref(), opening)? {
                     Ok(before) => before,
                     Err(why) => return Ok(ToolRefused::no_base(why).into()),
                 };
+                let before = before.design;
                 let reach = at.reach(&before, &design);
                 ToolSaid::reached(Overlay::of_designs(before.compared(&design), reach))
             }
@@ -744,31 +746,38 @@ impl Folder {
 }
 
 impl Folder {
-    /// Which nodes the change to `design` from the one before it left saying what they said.
+    /// Which nodes the change to the design of `at` from the one before it left saying what they said, and what became of the code they carry.
     fn same(
         &self,
-        design: &Design,
+        at: &ProjectAt<'_>,
         base: Option<&Path>,
         opening: &Opening,
     ) -> Result<ToolSaid, ProjectError> {
         Ok(match self.before(base, opening)? {
             Err(why) => ToolRefused::no_base(why).into(),
-            Ok(before) => match design.sameness(&before) {
-                Ok(nodes) => ToolSaid::same(crate::said::SameSaid::of(&nodes)),
+            Ok(before) => match at.design().sameness(&before.design) {
+                Ok(nodes) => ToolSaid::same(at.same_said(&nodes, &before)?),
                 Err(why) => ToolRefused::from(why).into(),
             },
         })
     }
 
-    /// The design before a change: that of the folder `base`, or where the branch forked.
+    /// The design before a change, with its ties table: that of the folder `base`, or where the branch forked.
     fn before(
         &self,
         base: Option<&Path>,
         opening: &Opening,
-    ) -> Result<Result<Design, crate::NoBase>, ProjectError> {
+    ) -> Result<Result<Before, crate::NoBase>, ProjectError> {
         match base {
-            Some(base) => Ok(Ok(load_design(base, opening)?)),
-            None => self.fork_base(opening),
+            Some(base) => {
+                let folder = Folder::read(base, opening)?;
+                let at = folder.at()?;
+                Ok(Ok(Before {
+                    design: at.design().clone(),
+                    ties: at.ties().clone(),
+                }))
+            }
+            None => self.fork_before(opening),
         }
     }
 }
