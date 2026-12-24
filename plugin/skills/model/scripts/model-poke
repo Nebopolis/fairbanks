@@ -12,7 +12,7 @@ def ask(design):
     r=subprocess.run(['fairbanks','check','-C',str(design.parent),'design'],capture_output=True,text=True,env=ENV,timeout=60)
     o=r.stdout+r.stderr
     broke={re.sub(r':\d+','',m[0])[:90] for m in re.finditer(r'error\[(steps\.breaks|types\.refinement)\] \S+( \S+)?',o)}
-    bad=[m for m in re.findall(r'error\[([a-z_.]+)\]',o) if m not in ASKS and m not in('names.no_row','ties.gone','ties.unread','interfaces.removed')]
+    bad=[m for m in re.findall(r'error\[([a-z_.]+)\]',o) if m not in ASKS and m not in('names.no_row','ties.gone','ties.unread','interfaces.removed','deliver.path')]
     return broke,bad
 def mutants(text):
     L=text.split('\n');out=[]
@@ -45,16 +45,18 @@ def main(root,most=160):
         L,ms=mutants(f.read_text())
         jobs+=[(f.relative_to(root),L,m) for m in ms]
     random.Random(1).shuffle(jobs);all_=len(jobs);jobs=jobs[:most]
+    stood=set()
     def one(j):
         f,L,(kind,i,new)=j
         with tempfile.TemporaryDirectory(dir='/tmp') as d:
             shutil.copytree(root/'design',Path(d)/'design');M=list(L);M[i]=new
             (Path(d)/f).write_text('\n'.join(M));
             try: b,e=ask(Path(d)/'design')
-            except subprocess.TimeoutExpired: return None
+            except subprocess.TimeoutExpired: stood.add('a check over its minute'); return None
+        stood.update(e)
         return None if e else (b!=base,f,i+1,kind,L[i].strip())
     with ThreadPoolExecutor(4) as p: R=[r for r in p.map(one,jobs) if r]
-    if not R: sys.exit('model-poke asked nothing: %s'%('no changed line could be checked in time' if jobs else 'no line of the model can change, so it has no move, guard or case'))
+    if not R: sys.exit('model-poke asked nothing: %s'%('each changed line met %s'%', '.join(sorted(stood)) if jobs else 'no line of the model can change, so it has no move, guard or case'))
     n=sum(r[0] for r in R)
     print('%-28s lines that can change %3d, asked about %3d: a rule notices %3d (%d%%)'%(root.name,all_,len(R),n,100*n//max(1,len(R))))
     return [r for r in R if not r[0]]
