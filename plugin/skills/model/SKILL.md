@@ -28,7 +28,7 @@ Read code only to settle a guess: name the move or the field you are unsure of, 
 
 ## Start from what is kept
 
-Models live in `design/` at the top of the repository. When that folder already holds the design its code is carried from, models live in `models/design/` instead: put that path wherever this skill says `design`, and run `scripts/model-check models .`, with the repository as the second word.
+Models live in `design/` at the top of the repository. When that folder already holds the design its code is carried from, models live in `models/design/` instead: put that path wherever this skill says `design`, and run `scripts/model-check models .`, with the repository as the second word. Nodes of such a model cannot be tied to code yet, so leave the `via` line and the ties out of it, and read the code its names point at instead of asking `design stale`.
 
 When the folder already holds a model, someone thought about this system before you. The model shows how its parts act on each other, and its rules are what somebody counts on.
 
