@@ -6,7 +6,9 @@ use fair_form::Json;
 use fair_lang::{Compared, Edit, EditSummary};
 use serde::Serialize;
 
-use crate::{NoBase, ProjectAnswer, ProjectError, ProjectReach, TieRefused, TiesChanged};
+use crate::{
+    Confirmed, NoBase, ProjectAnswer, ProjectError, ProjectReach, Stale, TieRefused, TiesChanged,
+};
 
 #[derive(Serialize, fair_base::Is)]
 #[serde(rename_all = "snake_case")]
@@ -48,6 +50,12 @@ pub(crate) enum ToolAnswer {
     /// What a `tie` or an `untie` did.
     #[is(built = "pub(crate)")]
     Tied(TiesChanged),
+    /// What a `confirm` recorded.
+    #[is(built = "pub(crate)")]
+    Confirmed(Confirmed),
+    /// The nodes to look at again.
+    #[is(built = "pub(crate)")]
+    Stale(Stale),
 }
 
 /// What one call of the design tool says: an answer, or why it refused. It is written as itself, the one form `design ... --json` prints. Other crates build it and do not read which it is.
@@ -182,7 +190,9 @@ impl ToolSaid {
             | ToolAnswer::Compared(_)
             | ToolAnswer::Reference(_)
             | ToolAnswer::Costs(_)
-            | ToolAnswer::Tied(_) => true,
+            | ToolAnswer::Tied(_)
+            | ToolAnswer::Confirmed(_)
+            | ToolAnswer::Stale(_) => true,
         }
     }
 
@@ -247,6 +257,8 @@ impl fmt::Display for AnswerSide<'_> {
             ToolAnswer::Reference(text) => writeln!(f, "{}", text.to_string().trim_end()),
             ToolAnswer::Costs(costs) => write!(f, "{costs}"),
             ToolAnswer::Tied(changed) => write!(f, "{changed}"),
+            ToolAnswer::Confirmed(confirmed) => write!(f, "{confirmed}"),
+            ToolAnswer::Stale(stale) => write!(f, "{stale}"),
         }
     }
 }
@@ -281,7 +293,9 @@ impl fmt::Display for RefusalSide<'_> {
             | ToolAnswer::Compared(_)
             | ToolAnswer::Reference(_)
             | ToolAnswer::Costs(_)
-            | ToolAnswer::Tied(_) => Ok(()),
+            | ToolAnswer::Tied(_)
+            | ToolAnswer::Confirmed(_)
+            | ToolAnswer::Stale(_) => Ok(()),
         }
     }
 }

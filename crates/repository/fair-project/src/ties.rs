@@ -93,13 +93,21 @@ impl<'a> ProjectAt<'a> {
 
     /// What ties read of this revision: its nodes, its deliverables by what their kinds say ties do with them, those whose places are code files with their folders and those whose places are headings with their pages, and its own table and reading.
     #[must_use]
+    pub(crate) fn tied(&self) -> TiedParts<'a> {
+        self.tied_over(self.ties)
+    }
+
+    /// [`ProjectAt::tied`] with `table` in place of the revision's own.
     #[expect(
         clippy::disallowed_methods,
         reason = "the revision is the owner of its parts"
     )]
-    pub(crate) fn tied(&self) -> TiedParts<'a> {
+    pub(crate) fn tied_over<'t>(&self, table: &'t TiesTable) -> TiedParts<'t>
+    where
+        'a: 't,
+    {
         TiedParts::new(
-            self.ties,
+            table,
             self.reading,
             self.design.tied_nodes(),
             self.code,

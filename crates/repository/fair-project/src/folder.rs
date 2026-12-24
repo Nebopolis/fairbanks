@@ -20,7 +20,9 @@ use fair_git::Git;
 use fair_lang::{Design, DesignChange, DesignFiles, NoDesign};
 use fair_lift::{LiftKinds, LiftReach, LiftScope};
 use fair_os::{Disk, Places, WorkingTree};
-use fair_ties::TiesTable;
+use fair_ties::{ConfirmedTable, TiesTable};
+
+use crate::confirming::confirmed_path;
 
 use crate::error::{GitResult as _, io};
 use crate::read::{DesignRead, Facts, Language, Revision, TreeFiles, design_file};
@@ -97,9 +99,22 @@ impl std::fmt::Display for NoBase {
 pub struct DesignWrites {
     design: DesignChange,
     ties: Option<TiesTable>,
+    confirmed: Option<ConfirmedTable>,
 }
 
 impl DesignWrites {
+    /// The ties table's and the confirmations' new text, each where it changed.
+    pub(crate) fn of_tables(
+        ties: Option<TiesTable>,
+        confirmed: Option<ConfirmedTable>,
+    ) -> DesignWrites {
+        DesignWrites {
+            design: DesignChange::default(),
+            ties,
+            confirmed,
+        }
+    }
+
     /// Each design file it writes, with what it writes there, or none for a file it removes.
     pub fn files(&self) -> impl Iterator<Item = (DesignFile, Option<&dyn Print>)> {
         let design = (self.design.files().iter()).map(|(file, text)| {
@@ -115,7 +130,7 @@ impl DesignWrites {
     /// Whether it writes no file.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.design.is_empty() && self.ties.is_none()
+        self.design.is_empty() && self.ties.is_none() && self.confirmed.is_none()
     }
 
     /// These design writes as [`FileWrites`] on the [`FilesWrite`] pathway.
@@ -126,6 +141,9 @@ impl DesignWrites {
         let mut writes = self.design.file_writes()?;
         if let Some(ties) = &self.ties {
             writes.write(RepoPath::from(&DesignFile::Ties), ties)?;
+        }
+        if let Some(confirmed) = &self.confirmed {
+            writes.write(confirmed_path(), confirmed)?;
         }
         Ok(writes)
     }
@@ -144,16 +162,10 @@ impl DesignWrites {
 /// The language's change of the design, written alone.
 impl From<DesignChange> for DesignWrites {
     fn from(design: DesignChange) -> DesignWrites {
-        DesignWrites { design, ties: None }
-    }
-}
-
-/// The ties table's new text, written alone.
-impl From<TiesTable> for DesignWrites {
-    fn from(ties: TiesTable) -> DesignWrites {
         DesignWrites {
-            design: DesignChange::default(),
-            ties: Some(ties),
+            design,
+            ties: None,
+            confirmed: None,
         }
     }
 }
@@ -337,6 +349,7 @@ impl Folder {
         Ok(DesignWrites {
             design: edit.into_change(),
             ties,
+            confirmed: None,
         })
     }
 
@@ -404,6 +417,7 @@ impl Folder {
         Ok(DesignWrites {
             design: self.formatted(at)?,
             ties: rewritten.then(|| table.clone()),
+            confirmed: None,
         })
     }
 

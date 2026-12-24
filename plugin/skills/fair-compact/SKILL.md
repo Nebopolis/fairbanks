@@ -29,6 +29,7 @@ Use the `fairbanks` binary in this plugin's `bin/` directory, or a `fairbanks` o
 | Show a node with its attributes in effect, its referrers, its ties, or what its code states | `fairbanks design show`, `refs`, `ties`, `facts` |
 | Follow a node from rule to code to test | `fairbanks design trace DIR NODE` |
 | Tie a node to the code that carries, places or tests it, or remove its ties to a file | `fairbanks design tie DIR NODE FILE [ITEM] [--role ROLE]`, `tie DIR --from ROWS` (`-` reads standard input), `untie DIR NODE FILE [ITEM]` |
+| After code changes, list the nodes to look at again, and say that a node still holds | `fairbanks design stale DIR [--json]`, `fairbanks design confirm DIR NODE [FILE [ITEM]]`, or `confirm DIR --all` |
 | List every hole, debt and question, the most reached first | `fairbanks design open DIR` |
 | Show what the step check said of a rule | `fairbanks design explain DIR RULE` |
 | Show a node as a code tile, a reviewer or a page receives it | `fairbanks design render DIR NODE... --view design\|annotated\|tile\|doc`, `fairbanks design review DIR NODE... --base BEFORE_DIR`, or `fairbanks design render_interface DIR FOLDER...` |
@@ -140,6 +141,13 @@ fairbanks design tie design jobs.job src/job.rs --role places
 ```
 
 `ROWS` holds one row a line: node, file, optional item and optional role, split by tabs. All its rows are written, or none. A `none` row says that a crate holds no code of the node, and a `page` row ties a node to a page heading. `LANGUAGE.md` section 16 states both.
+
+`tie` records each tied item as it stands, in `meta/confirmed.tsv`. When a tied item's code changes, the check notes it as `ties.stale`, a gap that fails nothing, and `design stale` lists the nodes to look at again with the rules that rest on each. Read the node against the code, fix the model where it no longer holds, and then say so with `confirm`. `confirm DIR --all` records every tie of a model you have just built, and fails when every tie is already recorded. It is a reminder to look, not a proof that the design matches the code.
+
+```bash
+fairbanks design stale design
+fairbanks design confirm design jobs.job_state
+```
 
 The check reports a tie whose node, file or item is gone, and never compares a node with its code. Tie each enum, constant and interface to the item that carries it, and each machine and section to the file that places it. Tie a test that runs the code, such as one that writes a `# fair-trace 1` trace, to the node it exercises. For a new design whose code does not exist yet, add each tie when its code lands.
 

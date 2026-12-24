@@ -53,6 +53,7 @@ design/
     docs.fair         deliver.page guide { path = "../docs/guide.md", covers = { jobs.job } }
   meta/ids.tsv        node ids
   meta/ties.tsv       code and page ties
+  meta/confirmed.tsv  each tied item's hash when its tie was last confirmed
   meta/settings.toml  the tool's settings: the layout mode, the scratch branch, each layer's model
 .fair/
   carry, findings, layers/<id>/, docs/<id>/
@@ -635,6 +636,7 @@ Cases: `behaviour__cases_whose_coverage_rests_on_a_hole_are_undecided`, `reading
 - A `none` row of a node names a deliverable by its id alone, `t7m2qa1c`, and no item: that deliverable holds no code of the node. It speaks for that deliverable alone, so another whose scope holds the node is still asked. The host writes the id from the pass that states the row. A row with no target, as a table of version 1 writes it, speaks for no deliverable.
 - No page, outline or skeleton holds an inline marker.
 - A move or rename changes no row. A worker writes a row by name, and the toolbox stores the id.
+- **Confirmations.** `design/meta/confirmed.tsv` holds, for a node's tie to a code item, the item's hash when someone last confirmed the tie, so that a later change says to look at the node again. It is a reminder, and no proof that the design and the code agree. `design tie` records the hash of each item it ties, `design confirm` records it again, and `design stale` lists the nodes whose item changed. Comments, attributes, layout, local names and the path that qualifies a name change no hash. The file has its own header, `# fair-confirmed 1`, and one row a line: node id, file as `ID:PLACE`, item and hash, split by tabs, with an empty line between rows so that git merges changes of different rows. The next `tie`, `untie` or `confirm` that writes drops the rows whose tie is gone.
 - **Evidence.** A rule `by test`, `review` or `proof` is discharged by an evidence row: a test run, a review or a measurement, tied by id with the fingerprint of the code it ran against. The evidence goes stale when that code's fingerprint moves. Each rule has one evidence row at most, which the next run replaces, so the table does not grow with runs. The host writes a `review` row when the reviewer brief's answer approves the rule, and a `test` row from the check it ran. A reader sees which must rules rest on fresh evidence, which on stale, and which on none.
 
 ```
@@ -655,7 +657,7 @@ Cases: `ties__a_folder_s_wire_case_is_held_against_each_serde_spelling`, `ties__
 - Every rule is asked by one check, which its form decides: a prose rule by its discharge, a rule that reads the design's nodes by the model check, a rule over a std record's declared values by the model check for each of them, a rule under a function or an effect as what each call assumes, a rule on an op served by the step of the op, a rule on an op of a component with no machine as the op's contract, which no check asks, and any other rule by the step check or the run checks. Every rule that is no contract has a row in the ledger, held, broken, undecided with its cause, faulted with the checker's fault, or not asked with its reason.
 - `fair reference kinds` lists every kind and code of a finding with what it is. That list is the language's: a code it does not list is raised by no check.
 
-A component's steps are the transitions of the machines it owns and the rules whose occasion is an op a flow carries to it. The ties declare their own codes beside the table's, under their own word: `ties.gone`, `ties.evidence`, `ties.stale`, and `ties.unread` for a row of `meta/ties.tsv` that does not read or repeats an earlier row's link. The host's design check states them from the resolved ties. None of them compares a node with its code. The `deliver` codes and rules are the language's own (section 5), and a code a kind declares is stated by its target's layers. Every code the language's table lists comes from the language's own checks alone.
+A component's steps are the transitions of the machines it owns and the rules whose occasion is an op a flow carries to it. The ties declare their own codes beside the table's, under their own word: `ties.gone`, `ties.unread` for a row of `meta/ties.tsv` that does not read or repeats an earlier row's link, `ties.stale` for a node whose tied item changed since its tie was confirmed, and `ties.unconfirmed`, one finding that counts the ties nobody confirmed. `ties.stale` and `ties.unconfirmed` are gaps, which fail no check. The host's design check states them from the resolved ties. None of them compares a node with its code. The `deliver` codes and rules are the language's own (section 5), and a code a kind declares is stated by its target's layers. Every code the language's table lists comes from the language's own checks alone.
 
 Cases: `rules__a_step_an_error_keeps_from_being_asked_is_undecided`, `rules__a_step_finding_names_its_step`.
 

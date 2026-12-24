@@ -65,6 +65,7 @@ mod ask;
 mod check;
 /// A commit of the project of one kind: its id, its text and its saved form.
 mod commit;
+mod confirming;
 /// The typed writes of a tree, and what a worker's files are read as.
 mod edits;
 /// What a failure and a refusal say to a person.
@@ -124,6 +125,7 @@ pub use fair_git::{
     Stat, TreeFile,
 };
 
+pub(crate) use confirming::{ConfirmArgs, ConfirmScope, Confirmed, Stale};
 pub use folder::{DesignWrites, IndexFile, NoBase};
 pub use machine::OrchestratorCommand;
 pub use message::CommitText;
@@ -1035,6 +1037,15 @@ pub(crate) enum ToolOp {
         /// The node.
         node: NodeName,
     },
+    /// Says that someone looked and a node still holds: records each item its ties name as it stands now, or with --all those of every node.
+    Confirm {
+        /// The ties.
+        #[command(flatten)]
+        #[serde(flatten)]
+        words: ConfirmArgs,
+    },
+    /// Each node with a tied item that changed since its tie was confirmed, with the rules that rest on it, most rested-on first.
+    Stale,
     /// The nodes tied to a code file, such as jobs:src/lib.rs, or to one item of it.
     CodeTies {
         /// The code file as a row writes it, with or without its root.
@@ -1357,6 +1368,10 @@ pub(crate) enum Asked {
     Read(ProjectQuery),
     /// Rows to add to the ties table.
     Tie(TieArgs),
+    /// Ties to confirm.
+    Confirm(ConfirmScope),
+    /// The nodes to look at again.
+    Stale,
     /// Code rows to remove from the ties table.
     Untie {
         /// The node.

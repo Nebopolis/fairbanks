@@ -34,6 +34,7 @@ const WORDS: &[(&str, &[&str])] = &[
     ("add", &["m", "x"]),
     ("code_ties", &["src/lib.rs"]),
     ("compare", &["export", "m"]),
+    ("confirm", &["m"]),
     ("diff", &["."]),
     ("explain", &["m"]),
     ("export", &["m"]),

@@ -332,6 +332,8 @@ impl ProjectAt<'_> {
                 Asked::Read(ProjectQuery::CodeTies(self.code_at(file, item.as_ref())?))
             }
             ToolOp::Tie { words } => Asked::Tie(words.clone()),
+            ToolOp::Confirm { words } => Asked::Confirm(self.confirm_scope(words)?),
+            ToolOp::Stale => Asked::Stale,
             ToolOp::Untie { node, file, item } => self.untie(node, file, item.as_ref())?,
             ToolOp::Render { names, view, code } => {
                 let view = match view {
@@ -641,9 +643,9 @@ impl Folder {
         };
         let retied = |retied: Retied| -> Result<ToolSaid, ProjectError> {
             Ok(match retied {
-                Ok((changed, table)) => {
-                    if let Some(table) = table {
-                        self.write(&DesignWrites::from(table))?;
+                Ok((changed, writes)) => {
+                    if !writes.is_empty() {
+                        self.write(&writes)?;
                     }
                     ToolSaid::tied(changed)
                 }
@@ -652,9 +654,21 @@ impl Folder {
         };
         Ok(match asked {
             Asked::Read(query) => read_answer(&at, &query),
-            Asked::Tie(_) | Asked::Untie { .. } if !may_write => ToolRefused::NO_TIES.into(),
+            Asked::Tie(_) | Asked::Untie { .. } | Asked::Confirm(_) if !may_write => {
+                ToolRefused::NO_TIES.into()
+            }
             Asked::Tie(source) => retied(at.tie_rows(&source)?)?,
-            Asked::Untie { node, file, item } => retied(at.untie_rows(node, &file, item.as_ref()))?,
+            Asked::Untie { node, file, item } => {
+                retied(at.untie_rows(node, &file, item.as_ref())?)?
+            }
+            Asked::Confirm(scope) => match at.confirm(&scope)? {
+                Ok((confirmed, table)) => {
+                    self.write(&DesignWrites::of_tables(None, Some(table)))?;
+                    ToolSaid::confirmed(confirmed)
+                }
+                Err(why) => ToolRefused::untied(why).into(),
+            },
+            Asked::Stale => ToolSaid::stale(at.stale()?),
             Asked::Edit { request, preview } => match design.edit(&request) {
                 Ok(edit) => {
                     if !preview && !may_write {
