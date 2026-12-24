@@ -301,6 +301,35 @@ pub(crate) enum DesignOp {
         #[arg(long, requires = "deliverable")]
         against: Option<PathBuf>,
     },
+    /// Make each small change of a design in turn, and list those that no rule or type notices.
+    ///
+    /// Nothing the design claims rests on what such a change changes. Rules and attributes are not
+    /// changed.
+    Poke {
+        /// The project's design/ folder.
+        dir: PathBuf,
+        /// The folder or node to change (`.` for the whole design).
+        scope: Option<String>,
+    },
+    /// Read a design from its entrypoints down, one layer at a time.
+    ///
+    /// A folder prints its nodes by layer: first the entrypoints, then what each layer reads. A
+    /// node prints its lines, the rules it is held to, what it trusts, and what to open next.
+    Walk {
+        /// The project's design/ folder.
+        dir: PathBuf,
+        /// The folder or node to read (`.` for the whole design).
+        scope: Option<String>,
+    },
+    /// Write a copy of a design that explains nothing: opaque names, other letters in each text, and no comment.
+    ///
+    /// Prints what each name of the copy stands for. Fails when the folder to write holds anything.
+    Blind {
+        /// The project's design/ folder.
+        dir: PathBuf,
+        /// The folder to write the copy into, a new or an empty one.
+        out: PathBuf,
+    },
     /// Audit formality across a design/ folder: prose rules, assumptions, open obligations, `tests` tie reasons, and dangling Rust items.
     Audit {
         /// The project's design/ folder.

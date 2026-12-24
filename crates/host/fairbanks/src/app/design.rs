@@ -64,8 +64,17 @@ pub(crate) fn fmt(
 }
 
 /// The refusal of a call that had nothing to work on, which `why` says.
-fn nothing(why: String) -> Error {
+pub(crate) fn nothing(why: String) -> Error {
     Error::from(std::io::Error::other(why))
+}
+
+/// Names on `err` each file of `folder` that does not parse, which its commands leave out, and says whether all parse.
+fn all_read(folder: &Folder, err: &mut dyn Write) -> Result<bool, Error> {
+    let left_out = folder.left_out()?;
+    for file in &left_out {
+        writeln!(err, "left out, as it does not read: {}", file.display())?;
+    }
+    Ok(left_out.is_empty())
 }
 
 /// How many `.fair` files `design` was read from, in words.
@@ -83,12 +92,13 @@ pub(crate) fn surface(
     deliverable: Option<&str>,
     with_ties: bool,
     out: &mut dyn Write,
+    err: &mut dyn Write,
 ) -> Result<bool, Error> {
     let jobs = jobs()?;
     let opening = jobs.opening()?;
     let folder = Folder::read(dir, &opening)?;
     write!(out, "{}", folder.surface_of(deliverable, with_ties)?)?;
-    Ok(true)
+    all_read(&folder, err)
 }
 
 /// `design obligations`: prints the statement set of every node in `dir`, one row each, and its
@@ -96,7 +106,11 @@ pub(crate) fn surface(
 ///
 /// # Errors
 /// When the design in `dir` cannot be read or stdout fails.
-pub(crate) fn obligations(dir: &Path, out: &mut dyn Write) -> Result<bool, Error> {
+pub(crate) fn obligations(
+    dir: &Path,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<bool, Error> {
     let jobs = jobs()?;
     let opening = jobs.opening()?;
     let folder = Folder::read(dir, &opening)?;
@@ -118,7 +132,7 @@ pub(crate) fn obligations(dir: &Path, out: &mut dyn Write) -> Result<bool, Error
         set.len(),
         counts.join(", ")
     )?;
-    Ok(true)
+    all_read(&folder, err)
 }
 
 /// `design obligations --deliverable`: prints each statement of the set of the code deliverable
@@ -146,6 +160,10 @@ pub(crate) fn sorted_of(
             deliverable,
         ))
     };
+    let mut is_whole = true;
+    for dir in std::iter::once(dir).chain(against) {
+        is_whole &= all_read(&Folder::read(dir, &opening)?, err)?;
+    }
     let mut sorted = match read(dir)? {
         Ok(sorted) => sorted,
         Err(none) => {
@@ -168,7 +186,7 @@ pub(crate) fn sorted_of(
     } else {
         write!(out, "{sorted}")?;
     }
-    Ok(true)
+    Ok(is_whole)
 }
 
 /// `design audit`: prints formality, prose rules, external assumptions, `tests` tie classification, and dangling Rust item counts.
@@ -180,6 +198,7 @@ pub(crate) fn audit(
     show_dangling: bool,
     crate_filter: Option<&str>,
     out: &mut dyn Write,
+    err: &mut dyn Write,
 ) -> Result<bool, Error> {
     let jobs = jobs()?;
     let opening = jobs.opening()?;
@@ -272,7 +291,8 @@ pub(crate) fn audit(
             writeln!(out, "  - {r}")?;
         }
     }
-    Ok(summary.failed_rules.is_empty() && adopted_dangling == 0)
+    let is_whole = all_read(&folder, err)?;
+    Ok(is_whole && summary.failed_rules.is_empty() && adopted_dangling == 0)
 }
 
 fn report_outcome(
@@ -474,9 +494,9 @@ pub(crate) fn verify(
     let opening = jobs.opening()?;
     let folder = Folder::read(dir, &opening)?;
     let at = folder.at()?;
+    let mut ok = all_read(&folder, err)?;
     let results = check_design(at.design(), &BuiltinChecker);
 
-    let mut ok = true;
     let lowered: Vec<_> = results.iter().map(|(m, _)| m.clone()).collect();
     // The suite `--emit` writes and the probes need no machine.
     let needs_machine = (opts.probes.is_none() && opts.emit.is_none())
@@ -596,10 +616,12 @@ pub(crate) fn view(
     view: &fair_lang::NodeName,
     output: &crate::cli::OutputFrom,
     out: &mut dyn Write,
+    err: &mut dyn Write,
 ) -> Result<bool, Error> {
     let jobs = jobs()?;
     let opening = jobs.opening()?;
     let folder = Folder::read(dir, &opening)?;
+    let is_whole = all_read(&folder, err)?;
     let at = folder.at()?;
     let rendered = output.read()?;
     let misfits = at
@@ -609,5 +631,5 @@ pub(crate) fn view(
     for misfit in &misfits {
         writeln!(out, "{misfit}")?;
     }
-    Ok(misfits.is_empty())
+    Ok(is_whole && misfits.is_empty())
 }

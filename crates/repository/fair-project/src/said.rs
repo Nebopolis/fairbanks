@@ -61,6 +61,14 @@ pub(crate) enum ToolAnswer {
     /// The nodes a change reached, and which say what they said.
     #[is(built = "pub(crate)")]
     Same(SameSaid),
+    /// What it says of the files that parse, with those that do not and that it leaves out.
+    #[is(built = "pub(crate)")]
+    Partial {
+        /// What it says.
+        said: Box<ToolSaid>,
+        /// The files left out.
+        left_out: Vec<PathBuf>,
+    },
 }
 
 /// The nodes a change reached, and the code items it moved to other nodes or lost, each as `same` prints it.
@@ -262,11 +270,24 @@ impl fmt::Display for Overlay {
 }
 
 impl ToolSaid {
-    /// Whether it answered, for an edit, whether its check let it be written, and for a `same`, whether the change lost no code item.
+    /// This, said of a design without the files `left_out`. A write stands as it is, since it did what it was asked.
+    #[must_use]
+    pub(crate) fn without(self, left_out: Vec<PathBuf>) -> ToolSaid {
+        let is_write = matches!(
+            self.0,
+            ToolAnswer::Edited { .. } | ToolAnswer::Tied(_) | ToolAnswer::Confirmed(_)
+        );
+        if left_out.is_empty() || is_write {
+            return self;
+        }
+        ToolSaid::partial(Box::new(self), left_out)
+    }
+
+    /// Whether it answered of the whole design, for an edit, whether its check let it be written, and for a `same`, whether the change lost no code item.
     #[must_use]
     pub fn ok(&self) -> bool {
         match &self.0 {
-            ToolAnswer::Refused(_) => false,
+            ToolAnswer::Refused(_) | ToolAnswer::Partial { .. } => false,
             ToolAnswer::Read { unfound, .. } => unfound.is_empty(),
             ToolAnswer::Edited { edit, .. } => edit.checked,
             ToolAnswer::Reached(_)
@@ -344,6 +365,7 @@ impl fmt::Display for AnswerSide<'_> {
             ToolAnswer::Confirmed(confirmed) => write!(f, "{confirmed}"),
             ToolAnswer::Stale(stale) => write!(f, "{stale}"),
             ToolAnswer::Same(same) => write!(f, "{same}"),
+            ToolAnswer::Partial { said, .. } => write!(f, "{}", AnswerSide(&said.0)),
         }
     }
 }
@@ -370,6 +392,13 @@ impl fmt::Display for RefusalSide<'_> {
                 )?;
                 for found in refused {
                     writeln!(f, "{found}")?;
+                }
+                Ok(())
+            }
+            ToolAnswer::Partial { said, left_out } => {
+                write!(f, "{}", RefusalSide(&said.0))?;
+                for file in left_out {
+                    writeln!(f, "left out, as it does not read: {}", file.display())?;
                 }
                 Ok(())
             }
