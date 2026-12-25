@@ -1,6 +1,6 @@
 # fair
 use language.base { NodeKey, RepoPath, ShortHash }
-use hosting.layers { Joins, RowAt, Seen, WrittenOver, shown_for }
+use hosting.layers { Joins, RowAt, Seen, WrittenOver }
 use std.sets { keys }
 use std.strings { contains, ends_with }
 
@@ -191,20 +191,14 @@ pub enum SpokeOf = code { shown: ShortHash? } | file { blob: ShortHash? }
 
 pub fn is_outdated(row: Row, holds: SpokeOf?) = row.spoke_of ≠ none ∧ row.spoke_of ≠ holds
 
-pub fn shown_in_range(
-  row: Row,
-  nodes: set[NodeKey],
-  paths: set[RepoPath],
-  kinds: list[RowKind]
-) = shown_for(
-  match kind_of(kinds, row.cause) | none → Seen.by_place | @k → k.seen,
-  row.at,
-  nodes,
-  paths
+pub fn shown_in_range(row: Row, nodes: set[NodeKey], paths: set[RepoPath], kinds: list[RowKind]) = (
+  match kind_of(kinds, row.cause)
+  | none → Seen.by_place.shown_for(row.at, nodes, paths)
+  | @k → k.seen.shown_for(row.at, nodes, paths)
 )
 
 pub fn stands_on(row: Row, changed: set[NodeKey], tied: set[RepoPath]) = (
-  row.major ∧ shown_for(Seen.by_place, row.at, changed, tied)
+  row.major ∧ Seen.by_place.shown_for(row.at, changed, tied)
 )
 
 section what_an_undo_brings_back
