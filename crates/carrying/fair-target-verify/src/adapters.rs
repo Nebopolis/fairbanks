@@ -26,7 +26,7 @@ use crate::oracle::{
 };
 use crate::suite::{
     NegativeSpec, OutputKind, PlainText, ReconciledSuite, VectorSpec, reconcile_suite,
-    split_output_sections, verify_negative_results, verify_obligation_results,
+    sample_output, split_output_sections, verify_negative_results, verify_obligation_results,
     verify_vector_results,
 };
 use crate::target::{
@@ -953,7 +953,8 @@ fn read_output_text(path: &Path) -> Result<String, TraceFileFault> {
 /// Concise static instructions shared by forward `adapters` briefs.
 fn format_static_brief(folder: &RepoDir) -> String {
     format!(
-        "Write each adapter in scope under `{folder}`: an executable that runs the covered code and writes its results to the file its one argument names, in versioned sections, `# fair-trace 1` for the covered machines and `# fair-vector-results 1`, `# fair-negative-results 1` or `# fair-obligation-results 1` for the oracle's suites, one line for each case of its slice. The host runs the adapter and judges every case of the slice against the design. In each trace step also give `fields`, the value the code holds after the step in each bool and enum field of the machine's record. Record what the code does. Where a step departs from the design, hand it in as the code takes it, and the host has a review find out which of them is wrong. Never edit oracle files.\n\n"
+        "Write each adapter in scope under `{folder}`: an executable that runs the covered code and writes its results to the file its one argument names. Write each section its slice needs, a header and one line for each case:\n\n```\n{}```\n\nThe host runs the adapter and judges every case of the slice against the design. A trace line is one step of the item that `instance` names, and starts in the state that item's line before it ended in. An item's first line may have the event `INIT`, which says how it starts. Give in `fields` the value the code holds after the step in each bool and enum field of the machine's record, in `inputs` each value the event brought, and in `actions` each effect the code was seen to have, never one worked out from its states. Leave out an event that the code and the design both refuse. Record what the code does. Where a step departs from the design, hand it in as the code takes it, and the host has a review find out which of them is wrong. Never edit oracle files.\n\n",
+        sample_output()
     )
 }
 
@@ -974,8 +975,42 @@ mod tests {
         assert!(!text.contains("FAIR_VERIFY_OUT"));
         assert!(!text.contains("hook"));
         assert!(!text.contains("__fair_oracle"));
-        assert!(text.contains("# fair-trace 1"));
+        assert!(text.contains(&sample_output()));
         assert!(text.contains("to the file its one argument names"));
+    }
+
+    #[test]
+    fn each_section_the_brief_shows_is_read_by_the_reader_that_judges_it() {
+        let sample = sample_output();
+        let mut kinds = Vec::new();
+        for (kind, section) in split_output_sections(&sample) {
+            let read = match kind {
+                OutputKind::Trace => {
+                    let report = trace_report(&[], &section, TraceActions::ExplicitAdapter);
+                    let said: Vec<_> = report.mismatches.iter().map(|m| &m.kind).collect();
+                    assert_eq!(said, [&fair_model::TraceMismatchKind::UnknownMachine]);
+                    Ok(Vec::new())
+                }
+                OutputKind::VectorResults => {
+                    verify_vector_results("a", &reconcile_suite(&[], None), &section)
+                }
+                OutputKind::NegativeResults => {
+                    verify_negative_results("a", &reconcile_suite(&[], None), &section)
+                }
+                OutputKind::ObligationResults => {
+                    verify_obligation_results("a", &reconcile_suite(&[], None), &section)
+                }
+            };
+            assert!(read.is_ok(), "{section}{read:?}");
+            kinds.push(kind);
+        }
+        let each = [
+            OutputKind::Trace,
+            OutputKind::VectorResults,
+            OutputKind::NegativeResults,
+            OutputKind::ObligationResults,
+        ];
+        assert_eq!(kinds, each, "{sample}");
     }
 
     #[test]
