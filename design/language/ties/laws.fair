@@ -348,10 +348,6 @@ pub rule r_follow_skips_untouched_span must then (
   length(heading_follow_rule) > 0
   ∧ (
     ∀ prior, after ∈ TiedParts
-    · (
-      match CommitSpan.new(prior, after, [], []).follow()
-      | Result.ok { @value } → value.moved = [] ∧ value.asked = []
-      | Result.err { etc } → false
-    )
+    · ∀ tie ∈ Tie · followed_step(CommitSpan.new(prior, after, [], []), tie) = FollowStep.stays
   )
 )

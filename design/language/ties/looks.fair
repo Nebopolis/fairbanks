@@ -138,37 +138,23 @@ rule r_a_restamp_looks_at_what_stands must then (
 rule r_a_changed_node_waits_for_a_look must then (
   ∀ parts ∈ TiedParts
   · (
-    ∀ was ∈ Rows
+    ∀ beside ∈ set[Row]
     · (
       ∀ agreed ∈ map[NodeKey, ShortHash]
       · (
-        ∀ row ∈ rows_of(was)
+        ∀ row ∈ beside
         · (
-          match (
-            row.stamp,
-            fold_of_tie(parts.nodes, stamped_nodes_of(rows_of(was)), row.tie),
-            row.tie.node()
-          )
-          | (@stamp, @fold, @node) when (
-            stamp ≠ none
-            ∧ fold ≠ none
-            ∧ node ≠ none
-            ∧ stamp.node ≠ fold
+          ∀ fold ∈ ShortHash
+          · (
+            row.stamp ≠ none
+            ∧ row.stamp.node ≠ fold
             ∧ row.tie.role() = role_carries
-            ∧ restamped(parts, was, agreed, Held { tie = row.tie, stamp = row.stamp }).stamp ≠ stamp
-          ) → (
-            lookup(agreed, node) = fold
-            ∨ (
-              ∃ other ∈ rows_of(was)
-              · (
-                other.tie.node() = node
-                ∧ other.tie.role() = role_carries
-                ∧ other.stamp ≠ none
-                ∧ resolved_code_hash(parts, other.tie) ≠ Result.ok { value = other.stamp.item }
-              )
+            ∧ node_restamp_open(parts, beside, agreed, row.tie, fold)
+            ⇒ (
+              (match row.tie.node() | none → false | @node → lookup(agreed, node) = fold)
+              ∨ (∃ other ∈ beside · its_code_changed(parts, other))
             )
           )
-          | (_, _, _) → true
         )
       )
     )

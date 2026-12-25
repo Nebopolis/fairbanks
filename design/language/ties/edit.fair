@@ -143,42 +143,38 @@ fn present_stamp(parts: TiedParts, tied: set[NodeKey], tie: Tie) → Stamp? = (
   | (_, _) → none
 )
 
+fn rows_beside(parts: TiedParts, was: Rows, tie: Tie) → set[Row] = (
+  each row ∈ rows_of(was)
+  where (
+    row.tie.node() = tie.node()
+    ∧ present_stamp(parts, stamped_nodes_of(rows_of(was)), row.tie) ≠ none
+  )
+  · row
+)
+
 fn node_restamp_open(
   parts: TiedParts,
-  was: Rows,
+  beside: set[Row],
   agreed: map[NodeKey, ShortHash],
   tie: Tie,
   fold: ShortHash
 ) → bool = (
-  match (
-    each row ∈ rows_of(was)
-    where (
-      row.tie.node() = tie.node()
-      ∧ present_stamp(parts, stamped_nodes_of(rows_of(was)), row.tie) ≠ none
-    )
-    · row
-  )
-  | @beside → (
-    (
-      ∀ row ∈ beside
-      · (
-        row.stamp = none
-        ∨ row.stamp.node = fold
-        ∨ (
-          row.tie.role().tests() ∧ (∃ other ∈ beside · other.stamp ≠ none ∧ other.stamp.node = fold)
-        )
-      )
-    )
-    ∨ (match tie.node() | none → false | @node → lookup(agreed, node) = fold)
-    ∨ (
-      ∃ row ∈ beside
-      · (
-        row.stamp ≠ none
-        ∧ row.tie.role() = role_carries
-        ∧ resolved_code_hash(parts, row.tie) ≠ Result.ok { value = row.stamp.item }
-      )
+  (
+    ∀ row ∈ beside
+    · (
+      row.stamp = none
+      ∨ row.stamp.node = fold
+      ∨ (row.tie.role().tests() ∧ (∃ other ∈ beside · other.stamp ≠ none ∧ other.stamp.node = fold))
     )
   )
+  ∨ (match tie.node() | none → false | @node → lookup(agreed, node) = fold)
+  ∨ (∃ row ∈ beside · its_code_changed(parts, row))
+)
+
+fn its_code_changed(parts: TiedParts, row: Row) → bool = (
+  row.stamp ≠ none
+  ∧ row.tie.role() = role_carries
+  ∧ resolved_code_hash(parts, row.tie) ≠ Result.ok { value = row.stamp.item }
 )
 
 fn restamped(
@@ -190,7 +186,7 @@ fn restamped(
   match present_stamp(parts, stamped_nodes_of(rows_of(was)), held.tie)
   | @stamp when (
     stamp ≠ none
-    ∧ node_restamp_open(parts, was, agreed, held.tie, stamp.node)
+    ∧ node_restamp_open(parts, rows_beside(parts, was, held.tie), agreed, held.tie, stamp.node)
     ∧ ¬ (held.tie.role().tests() ∧ held.stamp ≠ none ∧ held.stamp.item ≠ stamp.item)
   ) → Held { tie = held.tie, stamp }
   | _ → held
@@ -411,17 +407,20 @@ fn matching_heading_idx(from: Cell, free: list[Cell], idx: NonNeg) → bool = (
 pub rule r_no_page_leaves_no_row must then (
   ∀ was, now ∈ TiesTable
   · (
-    ∀ page ∈ NodeKey
+    ∀ page, node ∈ NodeKey
     · (
-      place_pages_matches(
-        was.entries,
-        page,
-        [],
-        none,
-        now.entries,
-        ¬ same_entries(was.entries, now.entries)
+      ∀ heading ∈ Cell
+      · (
+        place_pages_matches(
+          was.entries,
+          page,
+          [],
+          none,
+          now.entries,
+          ¬ same_entries(was.entries, now.entries)
+        )
+        ⇒ (node, heading) ∉ now.pages_of(page)
       )
-      ⇒ now.pages_of(page) = {}
     )
   )
 )

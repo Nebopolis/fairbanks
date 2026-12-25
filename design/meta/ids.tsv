@@ -3,6 +3,7 @@
 00yncn2f	case	language/base	231t4ffh		44e5662a
 02sq9cd7	enum	language/base		ReportKind	0c720b76
 042kbhdk	provision	language/ties	8v8m6aqp		1ef73a03
+04y5a7q9	rule	language/ties		r_a_poor_match_never_matters	fbdc09cd
 063eay5a	op	language/base	52fsdk3x	kind	53d4c377
 07tdg1js	record	language/base		CitedText	1a688965
 09ty1a5v	op	language/base	nayqe8s1	is_file	be59ba01
@@ -24,7 +25,7 @@
 0spnr3w4	case	language/ties	5ybb6c1t		b3581895
 0w6zh2g9	fn	language/base		no_verdict_is_lost	023d3791
 0ws8cc0s	op	language/ties	9b01zae0	fallen_carries_same_member	61fbc21b
-0wvs8t34	fn	language/ties		appeared	95654b2a
+0wvs8t34	fn	language/ties		appeared	499e70dc
 0z1578st	case	language/ties	w8bsxda5		3583f751
 109p6ecc	transition	language/looks	zgcd661k		c574dc99
 10yqw83t	fn	language/base		meta_consts_valid	e25200e5
@@ -36,9 +37,8 @@
 14a39zpr	op	language/ties	9b01zae0	fold	1c7866fb
 14yw0hh9	const	language/base		node_key_mark	d0e6a176
 15xv0xxd	record	language/ties		Reached	292e8a89
-167dqkwr	fn	language/ties		kept_share	982bbe2b
 193v9mg8	enum	language/base		EditKind	218d7f87
-19gce3j7	fn	language/ties		moved_to	a5171f41
+19gce3j7	fn	language/ties		moved_to	c40d00e7
 1ag6hkcv	rule	language/ties	9s52t97y	follow_tracks_moves	17add21c
 1akq7zk3	fn	language/ties		standing_res	8ad3173b
 1c89wp6y	rule	language/ties		r_merge_same_edits_keep_ours	06106d0a
@@ -48,6 +48,7 @@
 1h6g46ng	fn	language/ties		unread_finding_fits	8f76e74d
 1ha46q8q	record	language/ties		CodeFacts	213743f3
 1ja0zf2m	op	language/ties	8v8m6aqp	code	58634fb9
+1kcshmwe	fn	language/ties		changed_share	b7b5adce
 1n1azh27	fn	language/ties		keys_picked	ecd72154
 1nc213zh	fn	language/looks		moved_along	c8700d36
 1nv8wxd4	enum	language/base		PartKey	48d026d3
@@ -67,7 +68,7 @@
 2c3evs05	type	language/base		NonNeg	7a7898ee
 2d7aypbd	op	language/ties	f91yq45r	retain_tied	6b5a3928
 2dsycs82	fn	language/ties		confirmed_as	295ebb99
-2edsp7am	rule	language/ties		r_follow_skips_untouched_span	242b168c
+2edsp7am	rule	language/ties		r_follow_skips_untouched_span	2653bdf0
 2hgbkcqv	fn	language/ties		same_entries	c95a4c3f
 2jga050f	fn	language/ties		code_at_lt	03b98dc8
 2k5qgx7v	fn	language/looks		read_at	05bcd089
@@ -123,7 +124,7 @@
 4ejcank1	effect	language/looks	q1ka5g8d	settle	1e4868ad
 4f9nm2p7	op	language/ties	ffxwj33g	is_gone	a8e94c23
 4fdkvkh4	record	language/ties		Resolution	0f1d7c8e
-4jxt72eb	fn	language/ties		node_restamp_open	dd32880b
+4jxt72eb	fn	language/ties		node_restamp_open	63a65839
 4m3apb27	case	language/ties	yjpyfc9y		b5858ddc
 4n0qmmw2	fn	language/ties		reason_tag_matches	e336c618
 4nm499y7	type	language/code		SymbolText	3842e79f
@@ -132,7 +133,7 @@
 4t7129av	fn	language/ties		held_at	8ff9604e
 4thsbjc9	section	language/ties		ties_move_application	a2facb69
 4yz7e61p	provided	language/ties	3r2ekdfs		3cdf07b6
-5096sk2a	fn	language/ties		stands_out	b31f3f78
+5096sk2a	fn	language/ties		stands_out	e0aa2a0d
 52emkj5r	fn	language/base		finding_is_major	84b43e15
 52fsdk3x	interface	language/base		Citation	e60307b8
 52hrqdv5	const			fmt	eb72de78
@@ -152,6 +153,7 @@
 5kg2tytv	case	language/base	n5dm5s0e		a734c52b
 5nwdzj1h	section	language/ties		ties_follow_laws	a2facb69
 5p7hae23	fn	language/ties		tie_stands	d18795c3
+5ps72kv2	rule	language/ties		r_a_row_goes_where_its_code_is	d8e7a63c
 5pwqz62a	op	language/ties	t0jm0dk5	item	b88584b9
 5qdwewwx	const	language/ties		heading_follow_rule	69a9e6e8
 5tmmreqp	fn	language/base		distance	118b9213
@@ -238,13 +240,14 @@
 9gz8102f	fn	language/ties		file_soft_error	7e4260a0
 9ha4d4wb	fn	language/base		commit_origin_is_persons	53a761a0
 9jskcnet	fn	language/ties		is_stamped_role	ddb86533
-9pjrcjv8	rule	language/ties		r_no_page_leaves_no_row	731a7086
+9pjrcjv8	rule	language/ties		r_no_page_leaves_no_row	c04930d7
 9s25sm7r	record	language/ties		FileAt	89b0218f
 9s52t97y	op	language/ties	22ksfyfx	follow	9e16ef1d
 9shytea9	fn	language/ties		present_stamp	fa94cf64
 9srvsj34	rule	language/ties		r_reworded_node_moves_a_look	2801a209
 9swd0hpe	op	language/ties	q7qnms4j	parse	e6080fc3
 9v706j3f	enum	language/base		FindingKind	b459b9f4
+9v7csc04	rule	language/ties		r_a_file_is_where_it_stands	fc0beefc
 9w9s1g7c	enum	language/base		DesignFile	b0b23b8a
 9wt5mg0g	case	language/base	h7aaxnk8		c69c1e4f
 9yg5zav9	op	language/ties	8v8m6aqp	verifies	08868440
@@ -273,6 +276,7 @@ atk4eggw	op	language/ties	f91yq45r	look	0ebb6496
 awt5qbd6	record	language/code		Symbol	9e83b274
 ayqr4ac6	op	language/base	r6vn467d	write	b6932bde
 aztqc37m	record	language/base		Resolved	b167375c
+b2mfzxfw	rule	language/ties		r_a_file_goes_where_its_items_go	65ebcd91
 b3029424	rule	language/looks	zgcd661k	r_unmoved_is_left	4044b5ae
 b57pjngm	case	language/ties	5ybb6c1t		97fa93e3
 bcpz76yx	component	language/looks		code	66e64116
@@ -288,19 +292,18 @@ brqssa30	rule	language/ties	qvjavfvn	restamp_updates_standing_stamps	56d2ac63
 bt1pq00t	case	language/ties	24k1sx5z		acb0a733
 bv7ac7r6	const	language/ties		role_none	92daa2a9
 bvk4g3dp	case	language/ties	ny641a0b		c78bbd6f
-bvppcfhz	rule	language/ties		r_code_with_no_like_is_asked	bb5675da
 bwar08zp	provision	language/ties	9s25sm7r		1ef73a03
 bwmam2jy	rule	language/ties	atk4eggw	look_keeps_the_newer_hash	53a11457
 bzk6t3a8	record	language/looks		Look	1a2c866b
 c0v2swf7	fn	language/base		path_change_is_removal	b1b43c22
 c14e9t6k	rule	language/base	wty53v8d	r_mint_key_unique	705a5560
-c1ajtvss	fn	language/ties		reached	145250bb
+c1ajtvss	fn	language/ties		reached	bcc6d591
 c2qe2ngk	op	language/ties	t0jm0dk5	reason	d3de282e
 c2smexx6	enum	language/ties		ConfirmedOf	2a89d5b8
 c3hera2m	op	language/ties	xn7rz7j7	standing	e93185d1
 c884b1hc	fn	language/base		path_shapes_valid	8791e4d2
 c9kfjxex	record	language/base		DesignPath	81850028
-ca75gfgd	fn	language/ties		followed_step	c4707199
+ca75gfgd	fn	language/ties		followed_step	79e7f7f6
 cbtqq2j0	fn	language/ties		freed_moves	12c553bf
 cc9d8ppv	case	language/ties	5ybb6c1t		ff4c2b80
 ccw2vm27	op	language/ties	yz3sjjj4	place_pages	6b2c5e0f
@@ -351,7 +354,7 @@ e02yt9rf	rule	language/ties		r_merge_theirs_ff	29707b2c
 e1tpk4db	record	language/code		ReadFile	5cb8abce
 e1yyfpqp	rule	language/ties		r_merge_conflicts_swap	ae672037
 e3wec007	transition	language/looks	zgcd661k		7ff0abeb
-e5rk6pn6	fn	language/ties		is_appeared_candidate	d865e837
+e5rk6pn6	fn	language/ties		is_appeared_candidate	4c851d95
 e60ggred	rule	language/ties	3295x0vt	retain_nodes_drops_exactly_the_gone	32920d3e
 e699j4yy	provided	language/ties	kr70b00d		04cdd179
 e8kaje8m	rule	language/base		r_lost_verdict_never_of_tree	600bcf35
@@ -366,9 +369,10 @@ emq72j2h	enum	language/base		Piece	6de1e5d5
 et060ejt	section	language/ties		ties_restamping	a2facb69
 evc3fy8w	rule	language/ties		r_a_restamp_looks_at_what_stands	5ad3feff
 ewyd1tmx	const	language/base		ties_table	14bb0a8e
+ex5m88kb	rule	language/ties		r_an_item_is_where_it_stands	1925a561
 ey2byeqb	fn	language/ties		file_failure	c8d00bd2
 ez3p9np1	flow	language/looks			e4210765
-ezyzx4bb	fn	language/ties		reached_dest	57eeb9df
+ezyzx4bb	fn	language/ties		reached_dest	7224b7a8
 f16kdvg4	case	language/ties	anjkwt8m		387047f5
 f2wj23r2	fn	language/ties		scan_paths	cf16226e
 f319b9jf	record	language/base		FileWrites	615a08c1
@@ -399,7 +403,6 @@ fz7nrj21	section	language/ties		ties_span_files	a2facb69
 g0gazdy7	fn	language/base		piece_is_non_empty_literal	c31ee6ee
 g1c5q1bn	section	language/base		versioned_parts	a2facb69
 g24bjyc5	record	language/ties		TiesEdit	ff1fc212
-g2w6k8kv	rule	language/ties		r_a_row_stays_only_on_code	71337cba
 gb4wt1va	fn	language/ties		row_matches_item	2abdd241
 gct1bk7r	rule	language/base	nedf4ac7	r_save_clears_dirty	c923568f
 gcw3q3rc	record	language/looks		Row	aa4c9e4a
@@ -407,16 +410,16 @@ ge280q35	case	language/ties	yjpyfc9y		9208bf8a
 gefvmzey	provided	language/ties	bwar08zp		ca38d173
 gfrygy91	rule	language/ties	2t0y6w9v	first_code_in_matches	fcc5e7a4
 gfws92c1	op	language/ties	z1vyzpar	moved_pairs	4a1f91de
-gk76zgj5	fn	language/ties		alike_beyond	cafa4b49
+gk76zgj5	fn	language/ties		alike_beyond	b16d4f0c
 gkt83s4v	provided	language/ties	kr70b00d		765470e0
 gm890r2y	op	language/base	x66ypjtj	word	7ea9f341
 gnqgz0nz	rule	language/base	d1425bvw	r_edit_advances_clock	5c41c62c
 gs5rjer9	case	language/base	p1m0etfj		90ddda2e
+gtcg5e1c	record	language/ties		Spot	6ba5e411
 gts1sbdk	op	language/ties	9b01zae0	of_node	a22ba566
 gvptzxwv	fn	language/base		is_conflict_mark_line	1856b070
 gwm530jp	interface	language/base		Parts	e60307b8
 gx635jdp	fn	language/looks		is_current	741faddd
-gzd8qbpt	rule	language/ties		r_code_in_its_place_stays	7d7ddce6
 gzg0vb23	record	language/code		ItemKey	21e02263
 gzh3rdrg	op	language/ties	ypm7jy6b	of	f76c28a5
 gzknnszf	section	language/ties		ties_make_no_look	a2facb69
@@ -451,8 +454,10 @@ jdfftzts	op	language/base	k0f4w5y4	held_in	e1641124
 jfm1xsn6	type	language/looks		Code	d3e07f56
 jh6r99s3	record	language/base		Digits	3c49de2d
 jh8q5q9m	rule	language/looks	zgcd661k	r_move_is_due	fb8e08d2
+jksdytrk	fn	language/ties		wins	342358f2
 jmp9wbv1	const	language/base		design_check_name	77273b76
 jmyfkch4	rule	language/ties	9yncp3gt	tie_applies_resolution	c2713280
+jr79te0b	rule	language/ties		r_what_is_reached_stands	0279a9e5
 jv36zcdw	fn	language/base		words_wire_consts_valid	63df9a9e
 jw4b6wqn	enum	language/ties		Absent	faed1635
 jwx9nd77	transition	language/looks	zgcd661k		599aa0a4
@@ -474,6 +479,7 @@ kfpdtdv7	op	language/ties	z1vyzpar	empty	5f2f1095
 kftq3z8f	section	language/ties		ties_vocabulary	a2facb69
 kjqj89tw	rule	language/looks	zgcd661k	r_new_node_shows	c8bd9d6e
 kkh7vr9k	record	language/base		KeyMint	0898b2f6
+kncsnrxp	fn	language/ties		rows_beside	df49edf5
 kphtj6m3	op	language/ties	g24bjyc5	nodes	ed7380d3
 kr70b00d	provision	language/ties	yz3sjjj4		f924cfd2
 ktrt9gg3	section	language/ties		ties_confirmations	a2facb69
@@ -485,9 +491,10 @@ m1cf6jcs	component	language/looks		person	66e64116
 m2bfre68	rule	language/ties	rw0ccnrj	merged_matches_three_way	5006b558
 m3bvxn3y	fn	language/base		commit_origin_stands	e2a11d2b
 m3kf0hsf	record	language/base		RepoPath	cf45028a
-m3m6h6q4	fn	language/ties		alike_enough	2136da36
+m3m6h6q4	fn	language/ties		alike_enough	f24023cf
 m3y8yy1r	provided	language/ties	3r2ekdfs		e4af57ad
 m5k4vgjr	fn	language/ties		test_reason_parse_matches	fbaf987e
+m5rhd3ze	fn	language/ties		items_share	910e8073
 m76yaayb	op	language/base	tan063v0	declared	70cf50ed
 m8rebvg8	rule	language/ties		r_key_order	41c97af8
 m8ykybmc	const			fair_ties_lint	47646488
@@ -515,6 +522,7 @@ n0sw3vhn	record	language/base		RuntimeDir	f6186e46
 n3cy0zex	case	language/base	h7aaxnk8		f6c8f06e
 n3x1rakb	op	language/ties	jcn9tn3w	role	d62c3c30
 n401zv5g	section	language/base		keys_and_hashes	a2facb69
+n4naewfw	fn	language/ties		has_its_name	37d9f674
 n5dm5s0e	fn	language/base		code_weigh	32c77603
 n8tyy602	record	language/ties		TiedParts	afdad3d6
 na0hnaf7	op	language/ties	t0jm0dk5	verifies	a435ec2d
@@ -538,11 +546,12 @@ nyncachv	type	language/base		PartVersion	7a7898ee
 nzhf8d73	rule	language/ties		r_confirmed_item_is_a_code_tie	103b91ee
 p0dbhq4d	section	language/ties		ties_follow	a2facb69
 p1m0etfj	fn	language/base		severity_shown	0f07af0e
-p2md4q8y	fn	language/ties		sibling_dest	fd51371c
+p2md4q8y	fn	language/ties		sibling_dest	e2bd73c4
 p4mc2sbm	fn	language/ties		moves_applied	a526c436
 p6nzzd69	op	language/ties	t0jm0dk5	role	71dbea7f
 p7yg4cn4	type	language/base		PlainSteps	714762f0
 p8emzts0	fn	language/base		unparsed_fails_invalid	a255b8d9
+pahjw98q	rule	language/ties		r_one_wins	ca160433
 pbch5mxh	fn	language/ties		tie_held_path	ff41a7e9
 pbdpjsnp	rule	language/ties	2d7aypbd	retain_tied_drops_exactly_the_untied	eb96d435
 pdcdaaby	fn	language/base		tier_is_light	b74ea0aa
@@ -571,6 +580,7 @@ q5yj0gaf	op	language/ties	ffxwj33g	item	5264bd7f
 q7qnms4j	enum	language/ties		TestReason	fcb670a0
 q7zgbqs1	fn	language/ties		restamp_step_matches	04685e83
 qammvjxs	record	language/base		Digest	9a280585
+qapztkzp	rule	language/ties		r_items_share_a_file_that_stands	c385cc8a
 qaqy34fv	rule	language/ties		r_merge_removal_beats_restamp	e0b50398
 qbh2e8r7	fn	language/ties		still_there	81252ee1
 qd2gfmz6	rule	language/ties		r_confirmed_file_header	f65b80bc
@@ -619,7 +629,7 @@ rpga91j7	fn	language/code		read_file_item	728ca4ad
 rqv2ckep	record	language/base		EntrySet	86285c5b
 rr0hjy4y	rule	language/looks	zgcd661k	r_follow_settles	8547f25c
 rr105x7n	case	language/base	h7aaxnk8		20de8e07
-rr5ye249	rule	language/ties		r_no_two_are_beyond_each_other	e8323919
+rr5ye249	rule	language/ties		r_no_two_are_beyond_each_other	c4ee32e4
 rs68sh5a	record	language/base		StatedFinding	c0101bab
 rtfxnq0g	case	language/base	h7aaxnk8		10906b2a
 rw0ccnrj	op	language/ties	wydy3fz8	merged	289af91a
@@ -639,6 +649,7 @@ s7vmsms2	op	language/ties	yz3sjjj4	move_rows	a16d1e76
 s8h3tjaf	enum	language/base		ReadKind	189751d8
 s9en3jaj	fn	language/ties		stays	08bf832d
 sc19dpr7	op	language/ties	n8tyy602	with_folders	29f41782
+sewszfbe	fn	language/ties		alone_has_its_name	a5452bbd
 sgcc132a	rule	language/looks	zgcd661k	r_new_code_shows	ad99f260
 smtk86sa	section	language/base		repository_paths_and_files	a2facb69
 sp1c5fth	section	language/ties		ties_resolution	a2facb69
@@ -666,7 +677,6 @@ tan063v0	interface	language/base		KindCode	e60307b8
 tbz3kf68	rule	language/looks	zgcd661k	r_never_lost	d6c33b0d
 tc81438j	enum	language/base		TextFile	e90d4e33
 td5c9172	op	language/ties	t0jm0dk5	row_key	175249ec
-tdg5q0nk	rule	language/ties		r_a_move_lands_on_code	6285d32e
 texx2mm1	op	language/ties	9b01zae0	of_deliverable	15e3e735
 tj4eeaw2	rule	language/ties	ccw2vm27	place_pages_replaces_and_follows	0de74e3b
 tjhdp6vg	fn	language/ties		pick_at	3c0f00e1
@@ -681,6 +691,7 @@ try62yk1	rule	language/looks	cczpzwps	q4	94aa9e3d
 tt8xjb18	rule	language/ties		r_test_statements_untagged_and_brackets	8aecf457
 ttqyzgk2	rule	language/ties		r_a_tie_makes_no_look	31910683
 ttwnd0p4	op	language/ties	yz3sjjj4	tie_ahead	4c7823f9
+ty7snver	rule	language/ties		r_only_a_touched_row_goes	1adaf842
 tys4k5pq	fn	language/ties		is_row_of_page	e8156a84
 tz26c7rd	rule	language/looks	zgcd661k	r_one_sided_look_is_kept	26a396e7
 tz9tzy3f	op	language/ties	g24bjyc5	removed	5861f4f2
@@ -711,7 +722,7 @@ w2rhq95f	fn	language/looks		other_or_own	dc50e705
 w36ygmk2	fn	language/ties		part_at	b55554f0
 w3b7dffc	fn	language/base		read_kind_is_look	f3782f89
 w4ssvb0j	fn	language/ties		parse_confirmed	b383fdd4
-w51q9r01	fn	language/ties		restamped	66dcbf71
+w51q9r01	fn	language/ties		restamped	3fc0b471
 w6hpb9k3	rule	language/looks	zgcd661k	r_look_settles	b4724280
 w7qsg1fn	rule	language/ties		r_tie_of_shape	f746a995
 w8bsxda5	fn	language/ties		key_node_role	4fe8fe0a
@@ -751,7 +762,7 @@ x9c4bqv2	fn	language/ties		code_facts_hash	5fd78d36
 xbh87a8s	fn	language/ties		marked_text_valid	51c00174
 xbj2d5c8	fn	language/ties		join_repo_path	8659506a
 xbt32mrx	rule	language/ties		r_merge_split_move_conflicts	d81b3e60
-xcc22p1s	rule	language/ties		r_a_changed_node_waits_for_a_look	1b8d2eb9
+xcc22p1s	rule	language/ties		r_a_changed_node_waits_for_a_look	65f226a7
 xcsbbzmx	fn	language/ties		group_moves	90892e9c
 xdd88tjv	fn	language/base		entry_set_has_file	e9b8b931
 xfec0tvs	fn	language/base		static_literal_accepted	b55892d8
@@ -768,7 +779,6 @@ xx8ktte0	effect	language/looks	q1ka5g8d	go	7eef168e
 xyrhpafv	case	language/looks	jwx9nd77		49b42d4e
 xz325nfe	rule	language/ties	vbx3xzjz	code_paths_of_matches	bc5a4f38
 xzgfg623	fn	language/base		decimal_is_integer	28e38e82
-y0xn886f	rule	language/ties		r_a_twin_is_alike	83dc9f56
 y0ydk9tt	rule	language/ties	7v60z5rt	findings_reports_unread_and_fallen	2f0bfc2f
 y24xkn9x	case	language/ties	x51f0hts		d9a64aa9
 y37efg2r	fn	language/base		conflict_marker_is_end	c427b2cb
@@ -777,13 +787,16 @@ y89bjga2	fn	language/ties		confirmed_row	46445723
 y9tsywpj	enum	language/ties		UnreadNamesKind	230cb05b
 yaqdqvk6	fn	language/ties		only	413233bf
 yb52mjvr	case	language/ties	9cjs5206		ef0a2180
+ybq846m9	fn	language/ties		code_now	e4963975
 yc0ra377	fn	language/ties		well_keyed	0b28c884
+yftfjzk4	fn	language/ties		its_code_changed	6638acb1
 yfxsdzrc	op	language/ties	t0jm0dk5	node_code_at	c997c5fb
 yjbs06n0	op	language/ties	wydy3fz8	test_tie_counts	6a377174
 yjpyfc9y	fn	language/ties		link_shape_rank	2a2b6b4c
 ypm7jy6b	record	language/ties		TiedItem	76910421
 yppzw7wb	section	language/ties		ties_page_rows	a2facb69
 ysmrq7c8	fn	language/ties		member_owner_and_name	5c9764ac
+yx6x2bhk	rule	language/ties		r_lost_code_is_found_as_its_like	482a4564
 yxrjddfe	rule	language/ties	395gja4h	agreement_input_matches	66b92ba1
 yz3sjjj4	record	language/ties		TiesEditing	d69daf28
 z1vyzpar	record	language/ties		Moves	f26da964
@@ -810,7 +823,7 @@ zqybrx21	fn	language/ties		unlined	e694e2ba
 ztkrqefb	fn	language/ties		table_first_code_in_matches	3cf391e6
 zv2nt1gz	enum	language/ties		StandingCode	eba0fd20
 zvg3w4qp	op	language/ties	ffxwj33g	shows_carry_in	95919b4a
-zw3532rm	fn	language/ties		winner_of	4d13df69
+zw3532rm	fn	language/ties		winner_of	826317c9
 zwjq4kbp	record	language/base		SavedText	d72c5544
 zxjg0xkn	rule	language/looks	zgcd661k	r_same_words_ask_nobody	40274229
 zyzgtj88	fn	language/ties		tie_step_matches	ea186ef7
