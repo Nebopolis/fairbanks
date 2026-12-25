@@ -77,3 +77,61 @@ deliver.check fair_accept_lint {
   ]
 }
 deliver.check fair_accept_test { program = "cargo", args = ["test", "-p", "fair-accept"] }
+deliver.check fair_agent_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fair-agent", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fair_agent_test { program = "cargo", args = ["test", "-p", "fair-agent"] }
+deliver.check fair_carry_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fair-carry", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fair_carry_test { program = "cargo", args = ["test", "-p", "fair-carry"] }
+deliver.check fair_code_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fair-code", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fair_code_test { program = "cargo", args = ["test", "-p", "fair-code"] }
+deliver.check fair_layer_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fair-layer", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fair_layer_test { program = "cargo", args = ["test", "-p", "fair-layer"] }
+deliver.check fair_lift_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fair-lift", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fair_lift_test { program = "cargo", args = ["test", "-p", "fair-lift"] }
+deliver.check fair_propagate_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fair-propagate", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fair_propagate_test { program = "cargo", args = ["test", "-p", "fair-propagate"] }
+deliver.check fair_run_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fair-run", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fair_run_test { program = "cargo", args = ["test", "-p", "fair-run"] }
+deliver.check fair_schedule_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fair-schedule", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fair_schedule_test { program = "cargo", args = ["test", "-p", "fair-schedule"] }
+deliver.check fair_target_verify_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fair-target-verify", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fair_target_verify_test {
+  program = "cargo",
+  args = ["test", "-p", "fair-target-verify"]
+}
+deliver.check fair_tiles_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fair-tiles", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fair_tiles_test { program = "cargo", args = ["test", "-p", "fair-tiles"] }
+deliver.check fairbanks_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fairbanks", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fairbanks_test { program = "cargo", args = ["test", "-p", "fairbanks"] }
