@@ -1042,7 +1042,7 @@ impl Carrying {
         }
     }
 
-    /// Every settle ends here. One that fails by no more than the runs that found mismatches is not over while one of them is looked into or waits on a person: its end is said once the tip settles after that.
+    /// Every settle ends here. One that fails by no more than the mismatches its runs found is not over while one of them is looked into or waits on a person: its end is said once the tip settles after that.
     pub(crate) fn stand(
         &mut self,
         at: &ViewCommit,
@@ -1055,7 +1055,7 @@ impl Carrying {
         self.mismatches_found(at, &failed, review, next);
         let over = checked
             || !self.state.job.mismatches.hold_the_settle()
-            || failed.iter().any(|run| run.mismatches().next().is_none());
+            || (failed.iter()).any(|run| !run.less_mismatches().outcome().passed());
         if !checked && over {
             next.say(Said::ChecksFailed {
                 at: at.clone(),

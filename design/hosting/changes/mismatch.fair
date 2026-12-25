@@ -114,16 +114,16 @@ fn holds_the_settle(states: set[MismatchState]) → bool = (
   MismatchState.asked ∈ states ∨ MismatchState.fixing ∈ states ∨ MismatchState.with_person ∈ states
 )
 
-record FailedRun { mismatched: bool }
+record FailedRun { fails_by_more: bool }
 
 fn settle_is_over(failed: list[FailedRun], states: set[MismatchState]) → bool = (
-  ¬ holds_the_settle(states) ∨ (∃ run ∈ failed · ¬ run.mismatched)
+  ¬ holds_the_settle(states) ∨ (∃ run ∈ failed · run.fails_by_more)
 )
   rule a_failure_no_mismatch_explains_is_said_at_once must when (
-    ∃ run ∈ failed · ¬ run.mismatched
+    ∃ run ∈ failed · run.fails_by_more
   ) then result
   rule a_settle_waits_for_what_is_wrong must when (
-    MismatchState.asked ∈ states ∧ (∀ run ∈ failed · run.mismatched)
+    MismatchState.asked ∈ states ∧ (∀ run ∈ failed · ¬ run.fails_by_more)
   ) then ¬ result
 
 fn gone(held: set[text], found: set[text], every_run_judged: bool) → set[text]
