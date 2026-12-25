@@ -99,7 +99,9 @@ fn run_on_design(design_op: DesignOp, read: DesignRead) → Result[bool, Error] 
       (scope = none ∨ scope ∈ read.trials.regions) ∧ read.trials.changes_in_scope ≠ 0
     )
     | DesignOp.walk { @scope, etc } → scope = none ∨ scope ∈ read.trials.regions
-    | DesignOp.blind { etc } → read.trials.out_holds = {} ∧ read.trials.key_printed
+    | DesignOp.blind { etc } → (
+      ¬ read.trials.out_in_design ∧ read.trials.out_holds = {} ∧ read.trials.key_printed
+    )
     | _ → true
   )
   rule a_sound_design_passes must when (
@@ -126,7 +128,8 @@ fn run_on_design(design_op: DesignOp, read: DesignRead) → Result[bool, Error] 
       scope = none ∨ scope ∈ read.trials.regions ⇒ result = Result.ok { value = true }
     )
     | DesignOp.blind { etc } → (
-      read.trials.out_holds = {} ∧ read.trials.key_printed ⇒ result = Result.ok { value = true }
+      ¬ read.trials.out_in_design ∧ read.trials.out_holds = {} ∧ read.trials.key_printed
+      ⇒ result = Result.ok { value = true }
     )
     | _ → true
   )

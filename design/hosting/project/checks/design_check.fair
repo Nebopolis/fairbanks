@@ -4,7 +4,7 @@ use language.base { failure_of_the_files, severity_fails }
 
 section what_a_design_check_reads
 
-enum FindingAt = within { nodes: set[NodePath] } | the_ids_table
+pub enum FindingAt = within { nodes: set[NodePath] } | the_ids_table
 pub record PlacedFinding { severity: Severity, at: FindingAt }
 
 fn concerns(f: PlacedFinding, path: NodePath) → bool = (
@@ -19,7 +19,7 @@ pub enum DesignRead =
 fn findings_of(read: DesignRead, scope: NodePath?) → list[PlacedFinding]? = (
   match (read, scope)
   | (DesignRead.checked { @findings, etc }, none) → findings
-  | (DesignRead.checked { @findings, @nodes }, @path) when path ∈ nodes → (
+  | (DesignRead.checked { @findings, @nodes }, @path ∈ NodePath) when path ∈ nodes → (
     each f ∈ findings where concerns(f, path) · f
   )
   | _ → none
