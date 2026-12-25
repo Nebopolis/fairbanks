@@ -1,0 +1,123 @@
+# fair
+use language.base { NodeKey, NodePath, design_check_name, is_valid_cell }
+use hosting.layers { StageKey }
+use std.strings { contains, join }
+
+section names
+
+const run_word: text = "run:"
+
+pub type CheckName = text where (
+  is_valid_cell(self) ∧ self ≠ design_check_name ∧ ¬ contains(self, ":")
+)
+
+pub fn check_word(id: CheckId) → text
+  | CheckId.design → design_check_name
+  | CheckId.declared { @name } → name
+  | CheckId.run { @stage } → run_word ++ stage_word(stage)
+
+fn stage_word(s: StageKey) → text = s.deliverable ++ "/" ++ s.layer
+
+fn stage_read(raw: text) → StageKey? ∈ StageKey? where self ≠ none ⇒ stage_word(self) = raw
+
+pub fn check_read(raw: text) → CheckId?
+  | _ when trim(raw) = design_check_name → CheckId.design
+  | _ when starts_with(trim(raw), run_word) → (
+    match stage_read(drop_word(trim(raw))) | none → none | @stage → CheckId.run { stage }
+  )
+  | _ when trim(raw) ∈ CheckName → CheckId.declared { name = trim(raw) }
+  | _ → none
+
+fn drop_word(raw: text) → text ∈ text where starts_with(raw, run_word) ⇒ raw = run_word ++ self
+
+rule r_a_read_name_is_spelled_as_it_was_written must then (
+  ∀ raw ∈ text · match check_read(raw) | none → true | @id → check_word(id) = trim(raw)
+)
+
+section calls
+
+pub enum CallUnread =
+  | name { name: text }
+  | scope { scope: text }
+  | design_words
+  | design_target
+  | declared_scope
+  | too_many_words
+  | forbidden_target_flag { word: text }
+
+fn scope_read(raw: text) → Result[NodePath?, CallUnread] ∈ Result[NodePath?, CallUnread] where (
+  (trim(raw) = "." ⇒ self = Result.ok { value = none })
+  ∧ (∀ e ∈ CallUnread · self = Result.err { error = e } ⇒ e = CallUnread.scope { scope = raw })
+  ∧ (∀ p ∈ NodePath · self = Result.ok { value = p } ⇒ join(p.steps, ".") = trim(raw))
+)
+
+pub fn call_read(name: text, words: list[text]) → Result[CheckCall, CallUnread] = (
+  match check_read(name)
+  | CheckId.design → (
+    match words
+    | [] → Result.ok { value = CheckCall.design { scope = none } }
+    | [@raw] → (
+      match scope_read(raw)
+      | Result.ok { @value } → Result.ok { value = CheckCall.design { scope = value } }
+      | Result.err { @error } → Result.err { error }
+    )
+    | _ → Result.err { error = CallUnread.design_words }
+  )
+  | CheckId.declared { name = @declared } → (
+    match target_read(words)
+    | Result.ok { @value } → Result.ok {
+      value = CheckCall.declared { name = declared, target = value }
+    }
+    | Result.err { @error } → Result.err { error }
+  )
+  | _ → Result.err { error = CallUnread.name { name } }
+)
+
+section words_that_narrow_a_check
+
+const target_max: int = 1024
+
+const forbidden_flags: set[text] = {
+  "--config",
+  "--config-path",
+  "--manifest-path",
+  "--target-dir",
+  "--rustc",
+  "--rustc-wrapper",
+  "--rustc-workspace-wrapper",
+  "--runner"
+}
+
+fn is_forbidden_target_flag(word: text) = (
+  starts_with(word, "+")
+  ∨ starts_with(word, "-Z")
+  ∨ starts_with(word, "-C")
+  ∨ (∃ flag ∈ forbidden_flags · word = flag ∨ starts_with(word, flag ++ "="))
+)
+
+pub opaque record CheckTarget { words: list[text] } where (
+  forbidden_in(words) = none ∧ (∀ w ∈ words · w ≠ "" ∧ one_line(w) = w)
+)
+
+fn one_line(word: text) → text ∈ text where ¬ contains(self, "\n") ∧ trim(self) = self
+
+fn cleaned(words: list[text]) → list[text] ∈ list[text] where (
+  self = (each w ∈ words where one_line(w) ≠ "" · one_line(w))
+  ∧ (∀ w ∈ self · w ≠ "" ∧ one_line(w) = w)
+)
+
+fn forbidden_in(words: list[text]) → text?
+  | [] → none
+  | [@w, etc] when w = "--" → none
+  | [@w, etc] when is_forbidden_target_flag(w) → w
+  | [_, ...@rest] → forbidden_in(rest)
+
+fn target_read(words: list[text]) → Result[CheckTarget, CallUnread] = (
+  match (sum w ∈ words · length(w)) > target_max
+  | true → Result.err { error = CallUnread.too_many_words }
+  | false → (
+    match forbidden_in(cleaned(words))
+    | none → Result.ok { value = CheckTarget { words = cleaned(words) } }
+    | @word → Result.err { error = CallUnread.forbidden_target_flag { word } }
+  )
+)

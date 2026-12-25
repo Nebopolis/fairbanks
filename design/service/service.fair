@@ -3,7 +3,8 @@ via deliver.code { path = "../crates/sessions/fair-protocol", adopted = true, la
 
 use std.clock
 use language.base { NonNeg, SentWords, Speaker }
-use hosting.changes { ChangeId, HandBack, RowId, Said, Ties }
+use hosting.changes { ChangeId, HandBack, Said, Ties }
+use hosting.layers.propagate { RowId }
 use hosting.project.checks { CheckCall }
 use repository.project { Departures, DesignAtFinish, Given, NamedLine, OnLine, Report, ToolCall }
 

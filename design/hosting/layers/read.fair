@@ -1,0 +1,48 @@
+# fair
+use language.base { NodeKey, RepoPath }
+
+section read_by_the_crates
+
+pub type LayerName = text where length(self) > 0
+
+pub type UnitKey = text where self ≠ ""
+
+pub record StageKey { deliverable: NodeKey, layer: LayerName }
+
+pub enum Direction = carry | import | back | finish
+
+pub enum LandKind = carry | cascade | back
+
+pub enum TaskWhy =
+  | import
+  | follows
+  | not_carried
+  | inputs_changed
+  | hand_edit
+  | upstream
+  | forced
+  | pass
+  | decided
+  | stated
+  | shape
+  | found
+  | unrealized
+  | critic
+  | consolidate
+
+pub enum GapClass = fix | owed | unsupported
+
+pub enum RowAt = node { key: NodeKey } | path { path: RepoPath } | nothing
+
+pub enum Joins = never | whole | suggestion
+
+pub enum WrittenOver = never | always | applied
+
+pub enum Seen = by_place | always | about_no_place
+
+pub fn shown_for(seen: Seen, at: RowAt, nodes: set[NodeKey], paths: set[RepoPath]) → bool = (
+  match at
+  | RowAt.node { @key } → seen = Seen.always ∨ key ∈ nodes
+  | RowAt.path { @path } → seen = Seen.always ∨ path ∈ paths
+  | RowAt.nothing → seen ≠ Seen.by_place
+)

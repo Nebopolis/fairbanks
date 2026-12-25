@@ -1,6 +1,7 @@
 # fair
 use language.base { JobHash, NonNeg, RepoPath, SentWords }
-use hosting.changes { ChangeId, Decision, Recovery, Row, RowsPage, TaskId }
+use hosting.changes { ChangeId, Decision, Recovery, TaskId }
+use hosting.layers.propagate { Row, RowsPage }
 use hosting.project.checks { CheckResult, CheckStatus }
 use repository.git { Rev }
 use repository.project { OnLine }

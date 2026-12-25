@@ -1,6 +1,7 @@
 # fair
 use language.base { CallAgain, Failure, Fails, JobHash, SaidFailure }
-use hosting.changes { ChangeId, RowId }
+use hosting.changes { ChangeId }
+use hosting.layers.propagate { RowId }
 use workers.agent { SessionId }
 
 section why_a_call_failed
