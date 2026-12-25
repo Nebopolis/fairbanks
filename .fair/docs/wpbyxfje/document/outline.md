@@ -137,6 +137,7 @@ tie: carries fyqyefp0:src/fake.rs <FakeService as Service>::feed_closed
 tie: carries fyqyefp0:src/fake.rs <FakeService as Service>::finding
 tie: carries fyqyefp0:src/fake.rs <FakeService as Service>::finish
 tie: carries fyqyefp0:src/fake.rs <FakeService as Service>::holds
+tie: carries fyqyefp0:src/fake.rs <FakeService as Service>::on_end
 tie: carries fyqyefp0:src/fake.rs <FakeService as Service>::override_reading
 tie: carries fyqyefp0:src/fake.rs <FakeService as Service>::pause
 tie: carries fyqyefp0:src/fake.rs <FakeService as Service>::poll
@@ -185,6 +186,7 @@ tie: carries fyqyefp0:src/fake.rs HeldWorker
 tie: carries fyqyefp0:src/fake.rs brief
 tie: carries fyqyefp0:src/fake.rs lock
 tie: carries fyqyefp0:src/service.rs Service
+tie: carries fyqyefp0:src/service.rs Service::on_end
 tie: carries fyqyefp0:src/calls.rs Holds
 tie: carries fyqyefp0:src/service.rs Service::holds
 tie: carries fyqyefp0:src/calls.rs Status

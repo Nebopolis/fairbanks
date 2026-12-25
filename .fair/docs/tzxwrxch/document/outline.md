@@ -12,13 +12,15 @@ machine land_journal over Entry.state on JournalEvent initial clear
     | moved is Moved.unbegun → stay
     | moved ∈ { Moved.unrestored, Moved.cut_short } → begun do point_refs(commit, onto)
     | moved = Moved.unmoved ∨ head ≠ onto → clear do point_refs(commit, onto), forget
-    | moved = Moved.half_moved { restored = true } → clear do point_refs(commit, onto), move_branch(
-          commit
-        ), forget
-    | moved is Moved.half_moved → begun do point_refs(commit, onto), move_branch(commit)
+    | moved = Moved.half_moved { finished = false } → begun do point_refs(
+          commit,
+          onto
+        ), move_branch(commit)
     | else → landed do point_refs(commit, onto), move_branch(commit), mark_landed(commit)
-  begun on find { @commit, @onto, @restored }
-    | restored ∧ at_commit = commit ∧ at_onto = onto → clear do forget
+  begun on find { @commit, @onto, @restored, @finished }
+    | at_commit ≠ commit ∨ at_onto ≠ onto → stay
+    | branch = landed_as(commit) ∧ finished → landed do mark_landed(commit)
+    | branch ≠ landed_as(commit) ∧ restored → clear do forget
     | else → stay
   clear, landed on find → stay
   landed on end
@@ -72,8 +74,14 @@ machine land_journal over Entry.state on JournalEvent initial clear
       moved = Moved.unmoved ∨ (moved = Moved.landed ∧ head ≠ onto)
       ⇒ at_commit' = none ∧ at_onto' = none ∧ at_landed' = none
     )
-  rule r_a_branch_that_moved_with_no_mark_reads_as_never_moved must when begin { @moved } then (
-      moved is Moved.half_moved ⇒ at_landed' = none ∧ state' ≠ landed
+  rule r_a_branch_that_moved_is_never_taken_back must when find { @commit, @onto, @finished } then (
+      state = begun ∧ at_commit = commit ∧ at_onto = onto ∧ branch = landed_as(commit)
+      ⇒ (
+        state' ≠ clear
+        ∧ at_commit' = commit
+        ∧ at_onto' = onto
+        ∧ (finished ⇒ state' = landed ∧ at_landed' = branch)
+      )
     )
   rule r_a_begin_git_refused_keeps_the_land_before_unless_it_was_taken_back must when begin {
       @commit,
@@ -90,9 +98,15 @@ machine land_journal over Entry.state on JournalEvent initial clear
       )
     )
   rule r_a_find_forgets_only_the_land_it_names must when find { @commit, @onto, @restored } then (
-      match state = begun ∧ restored ∧ at_commit = commit ∧ at_onto = onto
+      match (
+        state = begun ∧ restored ∧ at_commit = commit ∧ at_onto = onto ∧ branch ≠ landed_as(commit)
+      )
       | true → at_commit' = none ∧ at_onto' = none
-      | false → at_commit' = at_commit ∧ at_onto' = at_onto ∧ at_landed' = at_landed
+      | false → (
+        at_commit' = at_commit
+        ∧ at_onto' = at_onto
+        ∧ (at_landed' = at_landed ∨ (state = begun ∧ at_landed' = branch))
+      )
     )
   rule r_a_start_with_no_record_forgets_what_never_moved must when drop_begun then (
       state = begun ⇒ at_commit' = none ∧ at_onto' = none
@@ -103,7 +117,10 @@ machine land_journal over Entry.state on JournalEvent initial clear
     )
 ```
 tie: carries zhes04n6:src/journal.rs Writer::land
+tie: carries zhes04n6:src/journal.rs Writer::moved_after_all
 tie: carries zhes04n6:src/journal.rs Writer::moved_already
+tie: carries zhes04n6:src/layouts/tooled.rs Local::rest_moved
+tie: tests zhes04n6:src/tests.rs a_land_whose_host_ended_between_its_refs_is_read_back_as_landed_with_the_rest_moved
 
 ## A land that can be undone
 
@@ -124,9 +141,11 @@ machine land_steps over LandWrites.step on LandEvent initial checking terminal l
   hiding on step_ended { @end }
     | end = StepEnd.done → moving_refs do write_lines
     | else → restoring do fail_for(Unmoved.git_failed)
-  moving_refs on refs_answered { @moved, @lost_race }
+  moving_refs on refs_answered { @moved, @lost_race, @went_back, @branch_stays }
     | moved → landed do write_refs
     | lost_race → restoring do fail_for(Unmoved.lost_race)
+    | went_back → restoring do fail_for(Unmoved.git_failed)
+    | branch_stays → begun do cut_refs
     | else → restoring do cut_refs, fail_for(Unmoved.git_failed)
   restoring on step_ended { @end }
     | end = StepEnd.done ∧ why = Unmoved.lost_race → stale do take_back_files, take_back_lines
@@ -210,6 +229,7 @@ tie: carries fyqyefp0:src/fake.rs <FakeService as Service>::feed_closed
 tie: carries fyqyefp0:src/fake.rs <FakeService as Service>::finding
 tie: carries fyqyefp0:src/fake.rs <FakeService as Service>::finish
 tie: carries fyqyefp0:src/fake.rs <FakeService as Service>::holds
+tie: carries fyqyefp0:src/fake.rs <FakeService as Service>::on_end
 tie: carries fyqyefp0:src/fake.rs <FakeService as Service>::override_reading
 tie: carries fyqyefp0:src/fake.rs <FakeService as Service>::pause
 tie: carries fyqyefp0:src/fake.rs <FakeService as Service>::poll
@@ -258,6 +278,7 @@ tie: carries fyqyefp0:src/fake.rs HeldWorker
 tie: carries fyqyefp0:src/fake.rs brief
 tie: carries fyqyefp0:src/fake.rs lock
 tie: carries fyqyefp0:src/service.rs Service
+tie: carries fyqyefp0:src/service.rs Service::on_end
 tie: carries fyqyefp0:src/calls.rs Holds
 tie: carries fyqyefp0:src/service.rs Service::holds
 tie: carries fyqyefp0:src/calls.rs Status
@@ -369,8 +390,8 @@ machine slot_moves over slot.phase on SlotEvent initial free otherwise stay
     | refuses(SlotChoice.set_aside, phase, flight) = none → free do owe_again
     | else → stay
   running, dropped, conflicted on input_lost
-    | lands_change(flight) → free do move_flight(Flight.free)
-    | else → free
+    | lands_change(flight) → free do move_flight(Flight.free), owe_again
+    | else → free do owe_again
   free, running, dropped, conflicted on restarted → stay do start_again
   running on tasks_moved { @at }
     | lands_change(flight) ∨ tasks_done → stay
@@ -382,7 +403,7 @@ machine slot_moves over slot.phase on SlotEvent initial free otherwise stay
     | (
           kind ∈ JobCommitKind.of_slot
           ∨ (kind = JobCommitKind.revert ∧ phase ∈ PhaseKind.holding ∧ carries_edit)
-        ) → free do move_flight(Flight.free)
+        ) → free
     | else → stay
   free, reading, running, dropped, conflicted on land_ran { @end, @in_flight }
     | begun(flight) = none ∨ ¬ in_flight → stay
@@ -444,7 +465,7 @@ machine slot_moves over slot.phase on SlotEvent initial free otherwise stay
   rule r_a_given_reading_goes_only_to_its_check must when (
       reading_given ∨ reader_closed ∨ reader_started
     ) then phase = PhaseKind.reading ∧ span.given ⇒ phase' = PhaseKind.reading ∧ span'.given
-  rule r_an_aside_owes_its_ask_again must when cancelled ∨ overlapped ∨ chose then (
+  rule r_an_aside_owes_its_ask_again must when cancelled ∨ overlapped ∨ input_lost ∨ chose then (
       phase ∈ PhaseKind.holding ∧ phase' = PhaseKind.free ⇒ ask_owed'
     )
   rule r_a_reader_starts_on_unread_commits must when (
@@ -485,7 +506,7 @@ machine slot_moves over slot.phase on SlotEvent initial free otherwise stay
       ∧ (flight = Flight.free ∨ (flight = Flight.refused_at ∧ kind ∈ JobCommitKind.of_slot))
       ∧ builds(kind, phase, tasks_done, paused)
     ) then (
-      flight' = Flight.free
+      flight' = flight
       ∧ (
         match (
           kind ∈ JobCommitKind.of_slot
@@ -498,6 +519,9 @@ machine slot_moves over slot.phase on SlotEvent initial free otherwise stay
   rule r_a_refused_own_land_waits_for_head must when (
       flight = Flight.refused_at ∧ begun(flight') ≠ none
     ) then lands_change(flight')
+  rule r_a_build_that_changes_nothing_ends_no_refusal must when (
+      built { unchanged = true } ∨ chose ∨ cancelled ∨ overlapped ∨ input_lost
+    ) then flight = Flight.refused_at ⇒ flight' = flight
   rule r_a_new_head_ends_a_refusal must when head_seen then flight' ≠ Flight.refused_at
   rule r_a_land_that_ran_is_over must when (
       land_ran { @end, in_flight = true } ∧ begun(flight) ≠ none
@@ -603,12 +627,15 @@ tie: tests gca7t70w:tests/checkout.rs one_process_holds_a_checkouts_claim_which_
 machine owner_turn over Owner.state on OwnerEvent initial serving terminal stopped
   serving on input → serving do apply, save, publish, append_log, carry_events, start_work, reply
   serving on finished → stopped do apply, publish, reply
+  serving on work_panicked → stopped do apply, save, publish, append_log, reply
   serving on dropped → stopped
-  rule r_work_starts_after_the_save_of_the_move_that_asked_for_it must then (
-      save_failed ∨ started ≤ saved
+  rule r_work_starts_after_the_save_of_the_move_that_asked_for_it must then started ≤ saved
+  rule r_a_crash_leaves_no_unknown_work must when process_event.crashed then started' ≤ saved'
+  rule r_work_whose_save_failed_starts_with_the_next_that_holds must when input then (
+      ¬ save_failed' ⇒ started' = moved'
     )
-  rule r_a_crash_leaves_no_unknown_work_unless_a_save_failed must when process_event.crashed then (
-      save_failed' ∨ started' ≤ saved'
+  rule r_work_that_panicked_leaves_no_job_waiting_on_it must when work_panicked then (
+      state' = stopped
     )
   rule r_a_failed_save_is_said must then save_failed ⇒ said_unsaved
   rule r_the_last_call_is_answered must when finished ∧ state = serving then replied' = moved + 1
@@ -617,6 +644,10 @@ machine owner_turn over Owner.state on OwnerEvent initial serving terminal stopp
     )
   rule r_an_event_is_heard_once_it_is_kept must then heard ≤ logged
 ```
+tie: carries 2j0w16be:src/error.rs <WorkPanicked as Fails>::failure
+tie: carries 2j0w16be:src/error.rs WorkPanicked
+tie: carries 2j0w16be:src/error.rs WorkPanicked::of
+tie: carries 2j0w16be:src/host/lanes.rs Lane::op
 tie: carries 2j0w16be:src/host/mod.rs Host::drained
 tie: carries 2j0w16be:src/host/mod.rs Host::poke
 tie: carries 2j0w16be:src/host/mod.rs Host::poke_sent
@@ -741,18 +772,18 @@ machine task_moves over task_run.state on TaskEvent initial waiting terminal acc
   waiting on stepped { outcome = needs_worker { @edits } } → needs_seat do leave_with(edits)
   waiting on stepped { outcome = broke } → stuck do stick_on(StuckOn.broke, false)
   needs_seat on seated { @seat } → working do take_seat(seat), note_read(false)
-  working on handed_back → handed do submit
+  working on handed_back { @edits } → handed do submit(edits)
   settled, handed on judged { verdict = holds } → accepted do close_task
-  settled, handed on judged { verdict = stuck, @edits } → stuck do stick_on(StuckOn.judged, edits)
-  handed on judged { verdict = sent_back, @edits }
-    | escalates(task_run) → needs_seat do escalate, leave_with(kept ∨ edits)
-    | send_backs + 1 ≥ TASK_SEND_BACKS → stuck do count_send_back, stick_on(StuckOn.repeats, edits)
-    | seat ≠ none → working do count_send_back, note_read(false)
-    | else → needs_seat do count_send_back, leave_with(kept ∨ edits)
-  settled, handed on blocked { @cycle, @edits }
-    | reblocks ≥ UPSTREAM_BLOCKS → stuck do stick_on(StuckOn.judged, edits)
-    | cycle → stuck do count_reblock, stick_on(StuckOn.judged, edits)
-    | else → waiting do count_reblock, leave_with(kept ∨ edits)
+  settled, handed on judged { verdict = stuck } → stuck do stick_on(StuckOn.judged, false)
+  handed on judged { verdict = sent_back }
+    | escalates(task_run) → needs_seat do escalate, leave_with(kept ∨ left)
+    | send_backs + 1 ≥ TASK_SEND_BACKS → stuck do count_send_back, stick_on(StuckOn.repeats, false)
+    | seat ≠ none → working do count_send_back, work_on
+    | else → needs_seat do count_send_back, leave_with(kept ∨ left)
+  settled, handed on blocked { @cycle }
+    | reblocks ≥ UPSTREAM_BLOCKS → stuck do stick_on(StuckOn.judged, false)
+    | cycle → stuck do count_reblock, stick_on(StuckOn.judged, false)
+    | else → waiting do count_reblock, leave_with(kept ∨ left)
   can_stick on read_fails { @files_at_fault }
     | files_at_fault ∨ read_failed → stuck do stick_on(StuckOn.failed, false)
     | else → stay do note_read(true)
@@ -798,13 +829,25 @@ machine task_moves over task_run.state on TaskEvent initial waiting terminal acc
       | TaskState.stuck → send_backs' = TASK_SEND_BACKS
       | _ → send_backs' = send_backs + 1 ∨ (send_backs' = 0 ∧ escalations' = escalations + 1)
     )
-  rule r_a_parked_worker_keeps_its_edits must when (
-      blocked { @edits } ∧ state ∈ TaskState.judged
-    ) then kept' ⇔ kept ∨ edits
+  rule r_only_a_result_that_waits_holds_what_its_worker_left must then (
+      left ⇒ state = TaskState.handed
+    )
+  rule r_no_edit_a_worker_handed_back_is_lost must when (
+      (left ∨ kept) ∧ state = TaskState.handed
+    ) then (
+      match state'
+      | TaskState.handed → left' = left ∧ kept' = kept
+      | TaskState.working → seat' = seat
+      | TaskState.closed → true
+      | _ → kept'
+    )
+  rule r_a_parked_worker_keeps_its_edits must when blocked ∧ state ∈ TaskState.judged then (
+      kept' ⇔ kept ∨ left
+    )
   rule r_a_changed_task_forgives_the_machine must when state' ≠ state then ¬ read_failed'
   rule r_a_sent_back_edit_is_kept must when (
-      judged { @edits, verdict = sent_back } ∧ state = TaskState.handed
-    ) then kept' ⇔ kept ∨ (edits ∧ state' ≠ TaskState.working)
+      judged { verdict = sent_back } ∧ state = TaskState.handed
+    ) then kept' ⇔ kept ∨ (left ∧ state' ≠ TaskState.working)
   rule r_a_relaunched_worker_starts_from_its_edits must when (
       seat_closed { @edits, @how } ∧ state = TaskState.working ∧ how is SeatClose.relaunch
     ) then (kept' ⇔ kept ∨ edits) ∧ (kept' ⇒ state' = TaskState.waiting)
@@ -834,8 +877,8 @@ machine task_moves over task_run.state on TaskEvent initial waiting terminal acc
   rule r_a_stuck_task_says_why must then on_why ≠ none ⇔ state = TaskState.stuck
   rule r_edits_outlive_a_failure must when kept ∧ state' = TaskState.stuck then kept'
   rule r_a_task_stuck_on_its_result_keeps_what_the_worker_left must when (
-      judged { verdict = stuck, @edits } ∧ state ∈ TaskState.judged
-    ) then kept' ⇔ kept ∨ edits
+      judged { verdict = stuck } ∧ state ∈ TaskState.judged
+    ) then kept' ⇔ kept ∨ left
   rule r_a_task_stuck_on_its_session_keeps_what_the_worker_left must when (
       seat_closed { @edits } ∧ state = TaskState.working
     ) then kept' ⇔ kept ∨ edits
@@ -859,6 +902,7 @@ tie: carries 8gcqzn8f:src/task.rs Carrying::block_on_upstream
 tie: carries 8gcqzn8f:src/task.rs Carrying::deliver_woke_notes
 tie: carries 8gcqzn8f:src/task.rs Carrying::grow
 tie: carries 8gcqzn8f:src/task.rs Carrying::hand
+tie: carries 8gcqzn8f:src/task.rs Carrying::handed_edits
 tie: carries 8gcqzn8f:src/task.rs Carrying::make_room
 tie: carries 8gcqzn8f:src/task.rs Carrying::make_room_beside
 tie: carries 8gcqzn8f:src/task.rs Carrying::ready
@@ -874,12 +918,16 @@ tie: carries 8gcqzn8f:src/task.rs Carrying::stick
 tie: carries 8gcqzn8f:src/task.rs TaskRun::closed_unsubmitted
 tie: carries 8gcqzn8f:src/task.rs TaskRun::enter
 tie: carries 8gcqzn8f:src/task.rs TaskRun::hand
+tie: carries 8gcqzn8f:src/task.rs TaskRun::held_edits
 tie: carries 8gcqzn8f:src/task.rs TaskRun::note
+tie: carries 8gcqzn8f:src/task.rs TaskRun::reseat
 tie: carries 8gcqzn8f:src/task.rs TaskRun::send_back
 tie: carries 8gcqzn8f:src/task.rs TaskRun::state
+tie: carries 8gcqzn8f:src/task.rs TaskRun::stick
 tie: carries 8gcqzn8f:src/task.rs TaskRun::unsubmitted_at_bound
 tie: carries 8gcqzn8f:src/task.rs TaskRun::wait_with
 tie: carries 8gcqzn8f:src/task.rs TaskRun::waiting
+tie: carries 8gcqzn8f:src/task.rs granted_edits
 tie: carries 8gcqzn8f:src/task.rs said_stuck
 tie: carries 8gcqzn8f:src/task.rs stuck_verdict
 tie: tests 8gcqzn8f:src/stories/mod.rs a_result_sent_back_is_told_by_its_hand_back_and_kept_until_the_next_is_handed
