@@ -22,14 +22,12 @@ fn git_takes_ref(t: text) → bool = (
   ∧ ¬ holds_any(t, ref_refused_marks)
   ∧ ¬ strings.contains(t, "..")
   ∧ ¬ strings.contains(t, "@{{")
+  ∧ ¬ strings.ends_with(t, ".")
   ∧ (∀ step ∈ ref_steps(t) · is_ref_step(step))
 )
 
 fn is_ref_step(step: text) → bool = (
-  step ∉ { "", "@" }
-  ∧ ¬ starts_with(step, ".")
-  ∧ ¬ strings.ends_with(step, ".")
-  ∧ ¬ strings.ends_with(step, ".lock")
+  step ≠ "" ∧ ¬ starts_with(step, ".") ∧ ¬ strings.ends_with(step, ".lock")
 )
 
 fn ref_steps(t: text) → list[text] ∈ list[text] where (
@@ -40,6 +38,10 @@ fn git_takes_step(step: text) → bool = (
   ¬ strings.contains(step, "/") ∧ git_takes_ref(refs_prefix ++ step)
 )
 
+fn is_held_step(step: text) → bool = (
+  git_takes_step(step) ∨ (strings.ends_with(step, ".") ∧ ¬ strings.contains(step, "/"))
+)
+
 fn takes_rev(t: text) → bool = is_one_line(t) ∧ ¬ starts_with(t, "-")
 
 fn is_one_line(t: text) → bool = t ≠ "" ∧ ¬ strings.contains(t, "\n")
@@ -48,13 +50,21 @@ fn is_env_mark(t: text) → bool = t ≠ "" ∧ ¬ holds_any(t, env_refused_mark
 
 fn is_marker_label(t: text) → bool = is_one_line(t) ∧ trim(t) = t ∧ ¬ strings.contains(t, "\t")
 
-fn is_actor_part(t: text) → bool = is_one_line(t) ∧ trim(t) = t ∧ ¬ holds_any(t, { "<", ">" })
+fn is_actor_part(t: text) → bool = (
+  is_one_line(t)
+  ∧ ¬ starts_with(t, " ")
+  ∧ ¬ strings.ends_with(t, " ")
+  ∧ ¬ holds_any(t, { "<", ">" })
+)
 
 fn is_ending(t: text) → bool = t ≠ "" ∧ ¬ holds_any(t, glob_marks)
 
 pub rule a_name_reads_back_as_written must then (
   (∀ r ∈ RefName · RefName.parse(r.text) = Result.ok { value = r })
-  ∧ (∀ s ∈ RefStep · RefStep.parse(s.text) = Result.ok { value = s })
+  ∧ (
+    ∀ s ∈ RefStep
+    · ¬ strings.ends_with(s.text, ".") ⇒ RefStep.parse(s.text) = Result.ok { value = s }
+  )
   ∧ (∀ v ∈ Rev · Rev.parse(v.text) = Result.ok { value = v })
 )
 
@@ -70,14 +80,21 @@ fn steps_below(name: RefName, dir: text) → list[RefStep]? ∈ list[RefStep]? w
 
 fn remote_ref(remote: text, branch: BranchName) → RefName? = (
   match RefName.parse(remotes_dir ++ "/" ++ remote ++ "/" ++ branch.name)
-  | Result.ok { @value } → value
-  | Result.err { etc } → none
+  | Result.ok { @value } when git_takes_step(remote) → value
+  | _ → none
 )
 
-fn remote_branch_of(name: RefName, remote: text) → BranchName? = (
-  match steps_below(name, remotes_dir ++ "/" ++ remote)
-  | none → none
-  | @steps → BranchName { name = strings.join(each s ∈ steps · s.text, "/") }
+fn remote_branch_of(name: RefName, remote: text) → BranchName? ∈ BranchName? where (
+  match self
+  | none → true
+  | @branch → (
+    git_takes_step(remote) ∧ name.text = remotes_dir ++ "/" ++ remote ++ "/" ++ branch.name
+  )
+)
+
+rule a_remote_named_with_a_slash_has_no_copies must then (
+  ∀ remote ∈ text
+  · ∀ branch ∈ BranchName · strings.contains(remote, "/") ⇒ remote_ref(remote, branch) = none
 )
 
 section one_rule_names_paths

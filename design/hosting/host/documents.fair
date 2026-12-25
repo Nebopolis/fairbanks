@@ -1,0 +1,154 @@
+# fair
+use hosting.changes { DesignAccess }
+use std.clock
+use std.observed { observed, reporter }
+
+section what_waits_on_a_person
+
+pub record Row { id: text, needs_edit: bool, at: text? }
+
+pub record SavedJob {
+  readable: bool,
+  restores: bool,
+  waiting_rows: list[Row],
+  decisions: list[text],
+  open_events: list[int],
+  change: text?
+}
+
+pub record Attention {
+  concrete: list[Row],
+  other: list[Row],
+  decisions: list[text],
+  open: list[int],
+  holds: text?,
+  unread: bool
+}
+  op is_whole(self) → bool = ¬ self.unread
+  op says_nothing_waits(self) → bool = (
+    self.concrete = [] ∧ self.other = [] ∧ self.decisions = [] ∧ self.open = [] ∧ self.holds = none
+  )
+
+pub fn attention(at_head: list[Row], rows_read: bool, saved: SavedJob) → Attention = (
+  match saved.readable ∧ saved.restores
+  | true → Attention {
+    concrete = each r ∈ at_head ++ saved.waiting_rows where r.needs_edit · r,
+    other = each r ∈ at_head ++ saved.waiting_rows where ¬ r.needs_edit · r,
+    decisions = saved.decisions,
+    open = saved.open_events,
+    holds = saved.change,
+    unread = ¬ rows_read
+  }
+  | false → Attention {
+    concrete = each r ∈ at_head where r.needs_edit · r,
+    other = each r ∈ at_head where ¬ r.needs_edit · r,
+    decisions = [],
+    open = saved.open_events,
+    holds = none,
+    unread = true
+  }
+)
+  rule r_every_row_is_in_one_list must then (
+    ∀ r ∈ at_head
+    · (
+      (r.needs_edit ⇒ r ∈ result.concrete ∧ r ∉ result.other)
+      ∧ (¬ r.needs_edit ⇒ r ∈ result.other ∧ r ∉ result.concrete)
+    )
+  )
+  rule r_a_job_is_whole_only_when_every_part_was_read must then (
+    result.is_whole() ⇔ rows_read ∧ saved.readable ∧ saved.restores
+  )
+  rule r_an_open_event_is_never_dropped must when (
+    saved.open_events ≠ []
+  ) then ¬ result.says_nothing_waits()
+
+section why_a_line_reads_as_it_does
+
+pub record Ruling { id: int, change: text? }
+
+pub record LandedChange { change: text, began: int, landed: int }
+
+pub fn rulings_behind(rulings: list[Ruling], landed: list[LandedChange]) → list[Ruling] = (
+  each r ∈ rulings
+  where (∃ l ∈ landed · r.change = l.change ∨ (l.began ≤ r.id ∧ r.id ≤ l.landed))
+  · r
+)
+  rule r_a_ruling_on_the_change_counts_whenever_it_was_made must then (
+    ∀ r ∈ rulings · (∃ l ∈ landed · r.change = l.change) ⇒ r ∈ result
+  )
+  rule r_a_ruling_made_while_it_ran_counts must then (
+    ∀ r ∈ rulings
+    · (
+      ((∃ l ∈ landed · l.began ≤ r.id ∧ r.id ≤ l.landed) ⇒ r ∈ result)
+      ∧ (r ∈ result ⇒ (∃ l ∈ landed · r.change = l.change ∨ r.id ∈ l.began .. l.landed))
+    )
+  )
+  rule r_a_line_no_land_wrote_rests_on_no_ruling must when landed = [] then result = []
+
+pub fn rows_on_the_line(rows: list[Row], file: text, landed_by_host: bool) → list[Row] = (
+  match landed_by_host | true → [] | false → (each r ∈ rows where r.at = file · r)
+)
+  rule r_only_rows_of_the_file must then ∀ r ∈ result · r.at = file
+
+section what_jobs_leave_behind
+
+pub record LeftJob { job: text, refs: (int where self ≥ 1), design: bool }
+
+pub fn orphans(left: set[LeftJob], checkouts: set[text]) → set[LeftJob] = (
+  each l ∈ left where l.job ∉ checkouts · l
+)
+  rule r_a_job_with_a_checkout_is_no_orphan must then ∀ l ∈ result · l.job ∉ checkouts
+
+section the_design_tool
+
+pub record ToolCaller { reads_or_reviews: bool, holds_task: bool, granted: DesignAccess? }
+
+pub fn design_access(c: ToolCaller) → DesignAccess? = (
+  match (c.reads_or_reviews, c.holds_task, c.granted)
+  | (true, _, _) → DesignAccess.reads
+  | (false, false, _) → none
+  | (false, true, @a) when a ≠ none → a
+  | (_, _, _) → DesignAccess.reads
+)
+  rule r_a_grant_reaches_the_session_that_works_it must when (
+    c.holds_task ∧ ¬ c.reads_or_reviews ∧ c.granted ≠ none
+  ) then result = c.granted
+  rule r_only_a_task_that_grants_it_edits_the_design must when result = DesignAccess.edits then (
+    c.granted = DesignAccess.edits ∧ c.holds_task ∧ ¬ c.reads_or_reviews
+  )
+  rule r_a_session_with_no_work_has_no_design_tool must when result ≠ none then (
+    c.reads_or_reviews ∨ c.holds_task
+  )
+
+section what_the_watcher_wakes_the_owner_for
+
+const watch_tick: duration = 500ms
+
+record Watched { head: text?, refused_moved: int? }
+
+fn moved(was: Watched, now: Watched) → bool = (
+  was.head ≠ now.head ∨ (now.refused_moved ≠ none ∧ now.refused_moved ≠ was.refused_moved)
+)
+  rule r_paths_already_moved_at_the_start_count must when (
+    was.refused_moved = none ∧ now.refused_moved ≠ none
+  ) then result
+
+enum WatcherState = watching | stopped
+
+enum WatcherEvent =
+  | tick via clock.timer { after = watch_tick }
+  | dropped via observed { by = reporter.system }
+
+record Watcher { state: WatcherState, was: Watched, now: Watched, pokes: (int where self ≥ 0) }
+
+machine watcher over Watcher.state on WatcherEvent initial watching terminal stopped
+  watching on tick
+    | moved(was, now) → watching do poke, remember
+    | else → watching do remember
+  watching on dropped → stopped
+  rule r_each_look_compares_with_the_last must when tick then was' = now
+
+effect poke writes pokes
+  rule r_poked must then pokes' = pokes + 1
+effect remember writes was
+  rule r_remembered must then was' = now

@@ -1,0 +1,143 @@
+# fair
+use std.cli
+use std.observed { observed }
+use service { HostMode }
+
+section external_host
+
+pub record ServeArgs { dir: path = ".", socket: path?, paused: bool }
+pub fn normalize_socket_path(socket: path?, cwd: path) → path? = (
+  match socket | none → none | @asked → join_path(cwd, asked)
+)
+  rule a_relative_socket_lies_under_the_folder_the_command_runs_in must then (
+    match socket
+    | none → result = none
+    | @asked → (
+      (absolute(asked) ⇒ result = asked)
+      ∧ (plain(asked) ∧ cwd ≠ "" ⇒ result = join_path(cwd, asked))
+    )
+  )
+
+pub enum ServeState = starting | bound | serving | finished | failed
+enum ServeEvent =
+  | host_started via observed
+  | claim_held via observed
+  | start_failed via observed
+  | socket_printed via observed
+  | print_failed via observed
+  | client_finished_it via observed
+record ServeRun {
+  state: ServeState,
+  asked: path?,
+  asked_paused: bool,
+  starts_paused: bool,
+  mode: HostMode,
+  bound_at: path?,
+  ended: bool,
+  printed: path?
+} where asked = none ∨ absolute(asked)
+var serve_run: ServeRun
+
+const socket_path_max: int = 103
+fn byte_length(at: path) → int ∈ int where self ≥ length(path_text(at))
+fn fits_a_socket(asked: path?) → bool = (
+  match asked | none → false | @at → byte_length(at) ≤ socket_path_max
+)
+
+effect note_end writes serve_run.ended
+  rule the_end_is_kept must then serve_run.ended'
+effect start_host writes serve_run.bound_at, serve_run.mode, serve_run.starts_paused
+  rule binds_the_socket_asked must then (
+    serve_run.bound_at' ≠ none
+    ∧ (fits_a_socket(serve_run.asked) ⇒ serve_run.bound_at' = serve_run.asked)
+    ∧ serve_run.mode' = HostMode.external
+    ∧ serve_run.starts_paused' = serve_run.asked_paused
+  )
+effect stop_host writes serve_run.bound_at
+  rule leaves_no_socket must then serve_run.bound_at' = none
+effect print_socket writes serve_run.printed
+  rule prints_the_bound_path must then serve_run.printed' = serve_run.bound_at
+
+machine run_serve over serve_run.state on ServeEvent initial starting terminal finished, failed otherwise stay
+  starting on host_started → ServeState.bound do start_host
+  starting on claim_held, start_failed → failed
+  ServeState.bound on client_finished_it → stay do note_end
+  ServeState.bound on socket_printed
+    | ended → finished do print_socket
+    | else → serving do print_socket
+  ServeState.bound on print_failed → failed do stop_host
+  serving on client_finished_it → finished
+  rule a_printed_socket_was_bound_first must then printed ≠ none ⇒ printed = bound_at
+  rule a_served_host_answers_at_the_socket_asked must then (
+    state ∈ { serving, finished } ⇒ printed ≠ none ∧ (fits_a_socket(asked) ⇒ printed = asked)
+  )
+  rule a_host_starts_paused_when_asked must then (
+    state ∈ { ServeState.bound, serving } ⇒ starts_paused = asked_paused
+  )
+  rule a_serve_that_fails_leaves_no_host must then state ∈ { starting, failed } ⇒ bound_at = none
+  rule a_finish_before_the_print_is_not_waited_for must then state = serving ⇒ ¬ ended
+  rule only_a_started_host_is_printed must then (
+    state ∈ { starting, ServeState.bound, failed } ⇒ printed = none
+  )
+  rule a_served_host_runs_in_a_mode_this_binary_has must then (
+    state ∈ { ServeState.bound, serving }
+    ⇒ starts_in(mode) ∧ bound_at ≠ none ∧ (fits_a_socket(asked) ⇒ bound_at = asked)
+  )
+
+section plugin_server
+
+pub enum SessionSide = env { session: text } | local { session: text? }
+pub enum Variable = unread | read { value: text }
+const worker_session_env: text = "FAIR_AGENT_SESSION_ID"
+const worker_name_env: text = "FAIR_AGENT_SESSION_NAME"
+const claude_session_env: text = "CLAUDE_CODE_SESSION_ID"
+pub fn session_side(variables: map[text, Variable]) → Result[SessionSide, Error] = (
+  match lookup(variables, worker_session_env)
+  | Variable.unread → Result.err { error = Error.host }
+  | Variable.read { value = @id } → (
+    match lookup(variables, worker_name_env)
+    | Variable.unread → Result.err { error = Error.host }
+    | _ → Result.ok { value = SessionSide.env { session = id } }
+  )
+  | none → (
+    match lookup(variables, claude_session_env)
+    | Variable.read { value = @id } → Result.ok { value = SessionSide.local { session = id } }
+    | _ → Result.ok { value = SessionSide.local { session = none } }
+  )
+)
+  rule only_a_worker_whose_words_read_is_served_as_one must then (
+    match lookup(variables, worker_session_env)
+    | none → result is ok { @value } ∧ value is local
+    | Variable.unread → result is err
+    | Variable.read { value = @id } → (
+      (lookup(variables, worker_name_env) = Variable.unread ⇒ result is err)
+      ∧ (
+        lookup(variables, worker_name_env) ≠ Variable.unread
+        ⇒ result = Result.ok { value = SessionSide.env { session = id } }
+      )
+    )
+  )
+
+pub enum Carried = nothing | unread | read
+pub enum McpDoes = serve_afresh | serve_carried | pass | fail
+pub fn mcp(carried: Carried, check: bool) → McpDoes
+  | Carried.unread, true → McpDoes.fail
+  | _, true → McpDoes.pass
+  | Carried.read, false → McpDoes.serve_carried
+  | _, false → McpDoes.serve_afresh
+  rule only_a_check_refuses_an_unread_carry must then (
+    match check
+    | true → result = McpDoes.fail ⇔ carried = Carried.unread
+    | false → result = McpDoes.serve_carried ⇔ carried = Carried.read
+  )
+
+pub enum Target = code | docs | verify
+const targets: list[Target] = [Target.code, Target.docs, Target.verify]
+const brief_inline: int = 200_000
+pub record Plugin { runtime: SessionSide, targets: list[Target], inline_result_chars: int }
+pub fn plugin(runtime: SessionSide) → Plugin = Plugin {
+  runtime,
+  targets,
+  inline_result_chars = brief_inline
+}
+pub fn starts_in(mode: HostMode) → bool = mode ≠ HostMode.background

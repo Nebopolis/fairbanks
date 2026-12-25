@@ -54,7 +54,7 @@ record DocLayout {
     where self.target.is_folder() ∧ self.refusal = none ∧ ¬ (∃ p ∈ self.pages · p.path = f)
     · f
   )
-    rule a_folder_with_no_plan_owns_every_page_in_it must then (
+    rule a_folder_with_no_plan_loses_every_page_in_it must then (
       self.target.is_folder() ∧ self.refusal = none ∧ self.pages = [] ⇒ result = self.live_files
     )
     rule a_planned_page_is_no_orphan must then ∀ p ∈ self.pages · p.path ∉ result
@@ -144,7 +144,8 @@ record DocUnit {
   reads: set[NodeKey],
   stale_on: set[StaleOn],
   after: UnitKey?,
-  waits_for: set[RepoPath]
+  waits_for: set[RepoPath],
+  waits_for_parts: set[NodeKey]
 }
 
 fn plan_unit(
@@ -171,7 +172,8 @@ fn plan_unit(
       StaleOn.listed { pages = each p ∈ indexed · (p.deliverable, p.path) }
     },
     after = none,
-    waits_for = {}
+    waits_for = {},
+    waits_for_parts = {}
   }
 )
 
@@ -213,7 +215,8 @@ fn page_unit(l: DocLayout, p: ResolvedPage) → DocUnit = DocUnit {
         ∪ (each q ∈ l.indexed(l.target.config.kind ∈ DocKind.hub) · q.path)
       )
     )
-  )
+  ),
+  waits_for_parts = union_all(each s ∈ p.sections · s.members)
 }
 fn head_unit(l: DocLayout, p: ResolvedPage) → DocUnit = DocUnit {
   key = head_key,
@@ -224,7 +227,8 @@ fn head_unit(l: DocLayout, p: ResolvedPage) → DocUnit = DocUnit {
     { StaleOn.sections { keys = each s ∈ p.sections · s.unit_key } } ∪ catalog_of(l, p.is_index)
   ),
   after = none,
-  waits_for = each q ∈ l.indexed(l.target.config.kind ∈ DocKind.hub) · q.path
+  waits_for = each q ∈ l.indexed(l.target.config.kind ∈ DocKind.hub) · q.path,
+  waits_for_parts = {}
 }
 fn section_unit(l: DocLayout, p: ResolvedPage, s: ResolvedSection) → DocUnit = DocUnit {
   key = s.unit_key,
@@ -243,7 +247,8 @@ fn section_unit(l: DocLayout, p: ResolvedPage, s: ResolvedSection) → DocUnit =
       | true → (each q ∈ l.indexed(l.target.config.kind ∈ DocKind.hub) · q.path)
       | false → {}
     )
-  )
+  ),
+  waits_for_parts = s.members
 }
 fn catalog_of(l: DocLayout, is_index: bool) → set[StaleOn] = (
   match is_index ∨ l.target.config.indexes ≠ {}
@@ -283,7 +288,18 @@ rule r_an_edit_of_a_section_leaves_the_head_as_it_was must then (
 )
 
 rule r_prose_waits_for_the_code_it_describes must then (
-  ∀ l ∈ DocLayout · ∀ p ∈ ResolvedPage · ∀ s ∈ p.sections · s.code ⊆ section_unit(l, p, s).waits_for
+  ∀ l ∈ DocLayout
+  · (
+    ∀ p ∈ ResolvedPage
+    · (
+      ∀ s ∈ p.sections
+      · (
+        s.code ⊆ section_unit(l, p, s).waits_for
+        ∧ s.members ⊆ section_unit(l, p, s).waits_for_parts
+        ∧ s.members ⊆ page_unit(l, p).waits_for_parts
+      )
+    )
+  )
 )
 rule r_a_land_and_not_a_worker_writes_the_outline must then (
   ∀ l ∈ DocLayout

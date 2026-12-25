@@ -1,19 +1,20 @@
 # fair
 use std.sets
 use std.strings
-use language.base { CommitId, RepoPath, TreeId }
+use language.base { CommitId, RepoPath, TreeId, is_valid_cell }
 use repository.checkout { Claim }
 
 section what_a_land_keeps
 
-rule a_land_that_did_not_land_moved_no_ref must then (
+rule a_refused_or_stale_land_moved_no_ref must then (
   ∀ prior, later ∈ Repo
   · (
     ∀ land ∈ Land
     · (
       ∀ end ∈ Landing[none]
       · (
-        land_made(prior, later, land, Result.ok { value = end }) ∧ ¬ (end is Landing.landed)
+        land_made(prior, later, land, Result.ok { value = end })
+        ∧ (end is Landing.refused ∨ end is Landing.stale)
         ⇒ later.refs = prior.refs ∧ later.head = prior.head
       )
     )
@@ -45,7 +46,7 @@ rule a_land_puts_head_on_its_change must then (
   )
 )
 
-rule only_an_undo_that_refused_moves_nothing must then (
+rule an_undo_that_refused_moves_no_ref must then (
   ∀ prior, later ∈ Repo
   · (
     ∀ change ∈ TreeId
@@ -57,7 +58,7 @@ rule only_an_undo_that_refused_moves_nothing must then (
           ∀ refusal ∈ Refusal
           · (
             land_undone(prior, later, change, onto, files, Result.ok { value = refusal })
-            ⇒ later.worktree = prior.worktree ∧ later.refs = prior.refs
+            ⇒ later.refs = prior.refs ∧ later.exclude = prior.exclude
           )
         )
       )
@@ -119,6 +120,7 @@ rule a_check_checkout_moves_nothing must then (
           ∀ result ∈ Result[none, GitError]
           · (
             checkout_written(prior, later, dir, tree, head, result)
+            ∧ dir ∉ sets.keys(prior.repo.checkouts)
             ⇒ (
               later.repo.refs = prior.repo.refs
               ∧ later.repo.worktree = prior.repo.worktree
@@ -148,5 +150,8 @@ rule no_revision_is_an_option must then (
 
 rule a_label_or_a_name_stays_on_its_line must then (
   ∀ t ∈ text
-  · is_marker_label(t) ∨ is_actor_part(t) ⇒ t ≠ "" ∧ trim(t) = t ∧ ¬ strings.contains(t, "\n")
+  · (
+    (is_marker_label(t) ∨ is_actor_part(t) ⇒ t ≠ "" ∧ ¬ strings.contains(t, "\n"))
+    ∧ (is_marker_label(t) ⇒ is_valid_cell(t))
+  )
 )

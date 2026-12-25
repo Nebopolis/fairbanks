@@ -1,0 +1,129 @@
+# fair
+use std.sets
+use language.base { Cell }
+use language.ties { TestReason, TieRole }
+
+section ties_a_worker_states
+
+pub type Tag = TestReason
+
+pub record TieTarget { node: Cell, place: Cell?, item: Cell?, role: TieRole }
+
+pub enum Binding =
+  | carries { node: Cell, file: Cell, item: Cell? }
+  | places { node: Cell, file: Cell, item: Cell? }
+  | tests { node: Cell, file: Cell, item: Cell?, tag: Tag, statements: list[Cell], why: Cell }
+  | `none` { node: Cell, file: Cell?, item: Cell?, why: Cell }
+  | page { node: Cell, heading: Cell }
+  | verifies { node: Cell, file: Cell, item: Cell? }
+
+pub record Claim { test: Cell, exercises: list[Cell], tag: Tag, why: Cell }
+
+pub record Ties {
+  pending: bool = false,
+  preflight: bool = false,
+  snapshot: Cell?,
+  bind: map[Cell, list[Cell]] = {},
+  confirm: list[Cell] = [],
+  claim: list[Claim] = [],
+  files: list[Cell] = [],
+  nodes: list[Cell] = [],
+  put: list[Binding] = [],
+  remove: list[TieTarget] = [],
+  forget: list[TieTarget] = [],
+  clear: bool = false
+}
+
+record Draft { add: map[TieTarget, Cell?], remove: set[TieTarget] } where (
+  ∀ link ∈ remove · lookup(add, link) = none
+)
+
+fn put_of(row: Binding) → TieTarget ∪ text ∈ TieTarget ∪ text where (
+  match self | ∈ text → row is tests | ∈ TieTarget → self.node = row.node
+)
+
+fn links_put(call: Ties) → set[TieTarget] ∈ set[TieTarget] where (
+  (∀ row ∈ call.put · match put_of(row) | ∈ text → true | @link ∈ TieTarget → link ∈ self)
+  ∧ (call.put = [] ∧ call.bind = {} ∧ call.confirm = [] ∧ call.claim = [] ⇒ self = {})
+)
+
+fn drafted(call: Ties, prior: Draft) → Draft ∪ text ∈ Draft ∪ text where (
+  match self
+  | ∈ text → true
+  | ∈ Draft → (
+    ∀ link ∈ TieTarget
+    · (
+      match (link ∈ links_put(call), link ∈ call.remove, link ∈ call.forget ∨ call.clear)
+      | (true, _, _) → link ∈ sets.keys(self.add)
+      | (false, true, _) → link ∈ self.remove
+      | (false, false, true) → link ∉ sets.keys(self.add) ∧ link ∉ self.remove
+      | (false, false, false) → (
+        (link ∈ sets.keys(self.add) ⇔ link ∈ sets.keys(prior.add))
+        ∧ (link ∈ self.remove ⇔ link ∈ prior.remove)
+      )
+    )
+  )
+)
+
+enum Preview =
+  | unchanged { report: text }
+  | refused { why: text }
+  | save { report: text }
+  | blocked { why: text }
+  op saves(self) → bool = self is save ∨ self is blocked
+
+fn offered(
+  draft: Draft ∪ text,
+  salvaged: Draft?,
+  prior: Draft,
+  preflight: bool,
+  layer_accepts: bool
+) → Preview ∈ Preview where (
+  match draft
+  | ∈ text → (match salvaged | none → self is refused | _ → self is save ∨ self is blocked)
+  | ∈ Draft → (
+    match (draft = prior, ¬ preflight ∨ layer_accepts)
+    | (true, true) → self is unchanged
+    | (true, false) → self is refused
+    | (false, true) → self is save
+    | (false, false) → self is blocked
+  )
+)
+
+rule r_a_layers_refusal_keeps_valid_links must then (
+  ∀ draft, prior ∈ Draft
+  · ∀ preflight ∈ bool · draft ≠ prior ⇒ offered(draft, none, prior, preflight, false).saves()
+)
+
+rule r_a_draft_nobody_asked_the_layer_about_is_never_blocked must then (
+  ∀ draft, prior ∈ Draft
+  · ∀ accepts ∈ bool · ¬ (offered(draft, none, prior, false, accepts) is Preview.blocked)
+)
+
+rule r_a_link_that_does_not_read_saves_nothing must then (
+  ∀ why ∈ text
+  · (
+    ∀ prior ∈ Draft
+    · ∀ preflight, accepts ∈ bool · ¬ offered(why, none, prior, preflight, accepts).saves()
+  )
+)
+
+rule r_a_draft_keeps_what_a_call_does_not_name must then (
+  ∀ prior ∈ Draft
+  · (
+    ∀ link ∈ TieTarget
+    · (
+      match drafted(Ties { snapshot = none }, prior)
+      | ∈ text → true
+      | @draft → link ∈ sets.keys(prior.add) ⇒ link ∈ sets.keys(draft.add)
+    )
+  )
+)
+
+rule r_a_draft_unchanged_is_refused_only_by_its_layer must then (
+  ∀ prior ∈ Draft
+  · (
+    offered(prior, none, prior, true, true) is Preview.unchanged
+    ∧ offered(prior, none, prior, true, false) is Preview.refused
+  )
+)

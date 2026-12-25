@@ -5,18 +5,19 @@
 
 use std::num::NonZeroUsize;
 
-use fair_base::RepoPath;
-use fair_carry::{Carrying, ChangeId, Engine, LandReason, Row, Rows};
+use fair_base::{RepoPath, SaidFailure};
+use fair_carry::{CarryError, Carrying, ChangeId, Engine, LandReason, Row, Rows, RowsRead};
 use fair_project::{Blamed, Repository, ViewCommit};
 use fair_protocol::events::Event;
 
 use super::super::store::Store;
+use crate::documents::Unshown;
 use crate::error::StateUnread;
 use crate::events::Events;
 use crate::state::Runtime;
 use crate::{Attention, Error, WhyLine};
 
-/// The job a checkout saved: the engine's state read again over its repository, when it reads, why the state file does not read when it does not, and the event log.
+/// The job a checkout saved: the engine's state read again over its repository, or why it is not to be had, and the event log.
 struct Saved {
     carrying: Option<Carrying>,
     unread: Option<StateUnread>,
@@ -30,12 +31,16 @@ impl Saved {
         match Store::peek(runtime) {
             Ok(read) => {
                 events.replay(read.outbox);
-                let carrying = read
-                    .carrying
-                    .and_then(|saved| saved.restore(engine, repo).ok());
+                let restored = (read.carrying)
+                    .map(|saved| saved.restore(engine, repo))
+                    .transpose();
+                let (carrying, unread) = match restored {
+                    Ok(carrying) => (carrying, None),
+                    Err(why) => (None, Some(StateUnread::Restore(SaidFailure::of(&why)))),
+                };
                 Ok(Saved {
                     carrying,
-                    unread: None,
+                    unread,
                     events,
                 })
             }
@@ -55,7 +60,8 @@ pub(crate) fn attention(
     runtime: &Runtime,
 ) -> Result<Attention, Error> {
     let saved = Saved::read(runtime, engine, repo)?;
-    let mut rows = rows_at_head(repo);
+    let (mut rows, mut unshown) = rows_at_head(repo);
+    unshown.extend(saved.unread.map(Unshown::State));
     if let Some(carrying) = &saved.carrying {
         rows.extend(carrying.slot().rows_waiting());
     }
@@ -84,7 +90,7 @@ pub(crate) fn attention(
         other,
         holds,
         reversed,
-        unread: saved.unread,
+        unshown,
     })
 }
 
@@ -109,13 +115,13 @@ pub(crate) fn why(
     });
     let saved = Saved::read(runtime, engine, repo)?;
     let landed = blamed.read_commits(repo);
-    let rows = if blamed.cause.is_none() {
-        (rows_at_head(repo).into_iter())
-            .filter(|row| row.at().path() == Some(path))
-            .collect()
+    let (mut rows, mut unshown) = if blamed.cause.is_none() {
+        rows_at_head(repo)
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
+    rows.retain(|row| row.at().path() == Some(path));
+    unshown.extend(saved.unread.map(Unshown::State));
     Ok(WhyLine {
         path: path.clone(),
         line,
@@ -123,18 +129,25 @@ pub(crate) fn why(
         read_messages,
         rulings: rulings_on(&saved.events, &landed),
         rows,
-        unread: saved.unread,
+        unshown,
     })
 }
 
-/// The open rows of the rows file at HEAD; none when it does not read.
-fn rows_at_head(repo: &Repository) -> Vec<Row> {
-    let Ok(head) = repo.head() else {
-        return Vec::new();
+/// The open rows of the rows file at HEAD, none before the first commit, and what of the file does not read.
+fn rows_at_head(repo: &Repository) -> (Vec<Row>, Vec<Unshown>) {
+    let read = || -> Result<RowsRead, CarryError> {
+        let Some(head) = repo.head_born()? else {
+            return Ok(RowsRead::default());
+        };
+        Ok(Rows::at(&repo.at(&head)?)?)
     };
-    (repo.at(&head).ok())
-        .and_then(|at| Rows::at(&at).ok())
-        .map_or_else(Vec::new, |read| read.rows.iter().cloned().collect())
+    match read() {
+        Ok(read) => (
+            read.rows.iter().cloned().collect(),
+            read.bad.into_iter().map(Unshown::Row).collect(),
+        ),
+        Err(why) => (Vec::new(), vec![Unshown::Rows(SaidFailure::of(&why))]),
+    }
 }
 
 /// The rulings the log holds on the change that landed as one of `commits`.

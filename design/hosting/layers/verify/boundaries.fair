@@ -1,0 +1,112 @@
+# fair
+use std.sets { union_all }
+use std.strings { ends_with, join }
+
+section call_boundaries
+
+pub record BoundaryRule { id: text, target_symbol: list[text], allowed_callers: set[text] }
+
+pub record Restriction { id: text, symbols: set[list[text]], owners: set[text], callers: set[text] }
+
+pub fn derived_boundaries_for(restrictions: set[Restriction]) → set[BoundaryRule] = union_all(
+  each r ∈ restrictions
+  where r.owners ≠ {}
+  · (
+    each symbol ∈ r.symbols
+    · BoundaryRule {
+      id = r.id ++ ":" ++ join(symbol, "_"),
+      target_symbol = symbol,
+      allowed_callers = r.owners ∪ r.callers
+    }
+  )
+)
+  rule the_owner_is_never_shut_out must then (
+    ∀ b ∈ result · ∃ r ∈ restrictions · r.owners ≠ {} ∧ r.owners ⊆ b.allowed_callers
+  )
+
+fn dir_prefix(p: text) → text = match ends_with(p, "/") | true → p | false → p ++ "/"
+
+pub fn caller_allowed(file: text, allowed: set[text]) → bool = (
+  ∃ p ∈ allowed · file = p ∨ starts_with(file, dir_prefix(p))
+)
+
+rule r_a_folder_admits_no_name_that_only_begins_like_it must then (
+  ∀ dir, rest ∈ text
+  · (
+    ¬ ends_with(dir, "/") ∧ caller_allowed(dir ++ rest, { dir })
+    ⇒ rest = "" ∨ starts_with(rest, "/")
+  )
+)
+
+rule r_a_folder_admits_what_lies_under_it must then (
+  ∀ dir, rest ∈ text · ¬ ends_with(dir, "/") ⇒ caller_allowed(dir ++ "/" ++ rest, { dir })
+)
+
+pub fn path_matches_target(referenced: list[text], target: list[text]) → bool = (
+  target ≠ []
+  ∧ length(target) ≤ length(referenced)
+  ∧ drop(referenced, length(referenced) - length(target)) = target
+)
+
+pub record Reference { file: text, path: list[text], in_production: bool }
+
+pub fn check_boundaries(rules: set[BoundaryRule], references: set[Reference]) → set[
+  VerifyVerdict
+] = union_all(
+  each b ∈ rules
+  · (
+    each r ∈ references
+    where (
+      r.in_production
+      ∧ ¬ caller_allowed(r.file, b.allowed_callers)
+      ∧ path_matches_target(r.path, b.target_symbol)
+    )
+    · VerifyVerdict { finding = VerifyFinding.boundary_violation, subject = b.id ++ ":" ++ r.file }
+  )
+)
+
+section what_a_crate_shows
+
+pub record Declared { is_pub: bool, is_opaque: bool, pub_fields: set[text] }
+pub record Export {
+  name: text,
+  declared: set[Declared],
+  open_variants: bool,
+  open_fields: set[text]
+}
+
+pub fn surface_holds(e: Export) → bool = (
+  (∃ d ∈ e.declared · d.is_pub)
+  ∧ (∀ d ∈ e.declared · d.is_opaque ⇒ ¬ e.open_variants ∧ e.open_fields ⊆ d.pub_fields)
+)
+
+pub fn check_surface_and_opacity(exports: set[Export], any_item_tied: bool) → set[VerifyVerdict] = (
+  each e ∈ exports
+  where any_item_tied ∧ ¬ surface_holds(e)
+  · VerifyVerdict { finding = VerifyFinding.surface_violation, subject = e.name }
+)
+
+pub fn check_consumer_surface(used: set[text], exported: set[text]) → set[VerifyVerdict] = (
+  each name ∈ used ∖ exported
+  · VerifyVerdict { finding = VerifyFinding.surface_mismatch, subject = name }
+)
+
+pub fn consumer_workspaces(
+  depends: set[(text, text)],
+  targets: set[text],
+  workspace_of: map[text, text]
+) → set[text] = (
+  each edge ∈ depends
+  where edge.1 ∈ targets ∧ edge.0 ∉ targets
+  · match lookup(workspace_of, edge.0) | none → edge.0 | @root → root
+)
+
+pub enum HygieneSite = unsafe_code | allowed_lint | unguarded_panic | dropped_error | glob_export
+
+pub fn check_prod_hygiene(sites: set[(text, HygieneSite)]) → set[VerifyVerdict] = (
+  each site ∈ sites
+  · VerifyVerdict {
+    finding = VerifyFinding.hygiene_violation,
+    subject = site.0 ++ ":" ++ name_of(site.1)
+  }
+)

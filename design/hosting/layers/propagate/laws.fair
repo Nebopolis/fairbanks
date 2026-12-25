@@ -1,0 +1,265 @@
+# fair
+use language.base { Digest, NamedPath, NodeKey, PartKey, PathChange, RepoPath }
+use language { LayerName }
+use hosting.layers { Joins, RowAt, RowKind, RowRoles, Unrealized }
+use language.ties { Tie, TieRole }
+use std.sets { keys }
+
+section what_a_land_settles
+
+rule r_a_unit_a_land_carried_is_current must then (
+  ∀ w ∈ Works
+  · (
+    ∀ r ∈ CarryRecord
+    · (
+      ∀ l ∈ Land
+      · (
+        ∀ at ∈ LayerUnit
+        · (
+          lookup(l.units, at) ≠ none ∧ lookup(l.units, at) = w.inputs(at)
+          ⇒ ¬ w.is_stale(r.carried(l), at)
+        )
+      )
+    )
+  )
+)
+rule r_a_unit_that_still_stands_is_never_pruned must then (
+  ∀ r ∈ CarryRecord
+  · (
+    ∀ w ∈ Works
+    · (
+      ∀ at ∈ LayerUnit
+      · (
+        (
+          lookup(w.stages, at.stage) = none ∨ w.inputs(at) ≠ none
+          ⇒ r.pruned(w).part(at) = r.part(at)
+        )
+        ∧ (lookup(w.stages, at.stage) ≠ none ∧ w.inputs(at) = none ⇒ r.pruned(w).part(at) = none)
+      )
+    )
+  )
+)
+rule r_only_its_own_headers_read_as_a_record must then (
+  ∀ h ∈ text?
+  · (
+    (
+      match h
+      | none → read_record(none, []) = none
+      | @line → read_record((1, line), []) = none ⇔ line ∈ { carry_header, retired_header }
+    )
+    ∧ (
+      ∀ f ∈ RecordFault
+      · (
+        read_record((1, carry_header), [(3, f)]) = PropagateError.record { line = 3, fault = f }
+        ∧ read_record((1, retired_header), [(3, f)]) = none
+      )
+    )
+  )
+)
+
+section what_moves_a_unit
+
+rule r_each_thing_a_unit_derives_from_moves_it must then (
+  ∀ a, b ∈ WorkUnit
+  · (
+    inputs_of(a) = inputs_of(b)
+    ⇒ (
+      a.wakers = b.wakers
+      ∧ a.also = b.also
+      ∧ (∀ r ∈ a.design · r.1 ≠ ReadDigest.stamped ⇒ r ∈ b.design)
+    )
+  )
+)
+rule r_a_part_carried_back_or_still_there_wakes_nobody must then (
+  ∀ r ∈ ReadDigest
+  · (
+    ∀ c ∈ PathChange?
+    · (
+      ¬ changed_part(r, c, true)
+      ∧ ¬ changed_part(r, none, false)
+      ∧ (changed_part(ReadDigest.presence, c, false) ⇔ c = PathChange.added)
+      ∧ (∀ d ∈ Digest? · changed_part(ReadDigest.content { digest = d }, c, false) ⇔ c ≠ none)
+    )
+  )
+)
+rule r_the_same_work_has_moved_nothing must then (
+  ∀ w ∈ Works · ∀ k ∈ Work · moved_since(w, w) = {} ∧ born(k, k) = {}
+)
+rule r_what_a_change_moved_off_was_carried_and_is_owed must then (
+  ∀ w ∈ Works
+  · (
+    ∀ r ∈ CarryRecord
+    · (
+      ∀ was ∈ set[LayerUnit]
+      · ∀ at ∈ moved_off(w, r, was) · w.is_stale(r, at) ∧ r.part(at) ≠ none ∧ at ∉ was
+    )
+  )
+)
+rule r_a_move_is_forgiven_only_where_it_explains_the_record must then (
+  ∀ carried, now ∈ Inputs?
+  · (
+    ∀ was ∈ Inputs
+    · (
+      (moved_by(carried, now, Derived.unknown, was) ⇒ carried ≠ now ∧ carried = was)
+      ∧ ¬ moved_by(now, now, Derived.was { inputs = now }, was)
+      ∧ ¬ moved_by(none, now, Derived.unknown, was)
+    )
+  )
+)
+
+section what_a_unit_may_touch
+
+rule r_a_person_s_agreement_ends_what_waits_on_it_and_no_more must then (
+  ∀ had ∈ UnrealizedUnits
+  · (
+    ∀ at, other ∈ LayerUnit
+    · (
+      ∀ lacks ∈ Unrealized
+      · (
+        (had.read(at, lacks, lacks.unshown).holds(at) ⇔ ¬ (lacks.nodes = {} ∧ lacks.items = {}))
+        ∧ (other ≠ at ⇒ had.read(at, lacks, {}).holds(other) ⇔ had.holds(other))
+      )
+    )
+  )
+)
+
+section what_a_named_run_reaches
+
+rule r_a_path_nobody_writes_refuses_the_run must then (
+  ∀ w ∈ Works
+  · (
+    ∀ p ∈ NamedPath
+    · (
+      ∀ ls ∈ list[LayerName]
+      · (
+        asked_of(w, p, ls) = {}
+        ⇒ w.scope([p], ls) = Result.err { error = Unscoped.unwritten { paths = [p] } }
+      )
+    )
+  )
+)
+rule r_a_run_reaches_what_it_was_asked_for must then (
+  ∀ w ∈ Works · ∀ us ∈ set[LayerUnit] · us ⊆ upstream(w, us)
+)
+rule r_a_grant_alone_needs_its_layer_named must then (
+  ∀ w ∈ Works
+  · (
+    ∀ at ∈ LayerUnit
+    · (
+      ∀ p ∈ NamedPath
+      · (
+        ∀ ls ∈ list[LayerName]
+        · (
+          ∀ u ∈ WorkUnit
+          · (
+            unit_at(w, at) = u ∧ u.outputs ≠ {}
+            ⇒ (
+              (names(p, u.outputs) ⇒ is_named_by(w, at, p, ls))
+              ∧ (is_named_by(w, at, p, []) ⇒ names(p, u.outputs))
+            )
+          )
+        )
+      )
+    )
+  )
+)
+rule r_a_kind_of_row_is_declared_once must then ∀ k ∈ engine_kinds · layers([k], []) is err
+
+section which_rows_who_may_close
+
+rule r_only_what_a_check_found_is_checked_again must then (
+  ∀ k ∈ engine_kinds · k.rechecked ⇔ k ∈ { design_found, cascade_dropped }
+)
+rule r_a_worker_judges_only_reports_and_imports must then (
+  ∀ k ∈ engine_kinds
+  · (k.worker_judges ⇔ k ∈ { reported, import_found }) ∧ (k.reviewer_closes ⇔ k = reported)
+)
+rule r_a_row_of_an_edit_goes_when_its_file_is_written must then (
+  ∀ r ∈ Row
+  · (
+    ∀ p ∈ RepoPath
+    · (
+      ∀ a ∈ RowId?
+      · (
+        (
+          r.at = RowAt.path { path = p } ∧ r.cause = hand_edit.head
+          ⇒ closed_by_land(r, { p }, a, engine_kinds)
+        )
+        ∧ ¬ closed_by_land(r, {}, a, engine_kinds)
+      )
+    )
+  )
+)
+rule r_a_recheck_closes_only_what_it_no_longer_finds must then (
+  ∀ r ∈ Row · ∀ ks ∈ list[RowKind] · ¬ closed_by_recheck(r, { r.id() }, ks)
+)
+rule r_words_stay_under_who_told_them must then (
+  ∀ a, b ∈ Row
+  · (
+    ∀ j ∈ { Joins.never, Joins.whole, Joins.suggestion }
+    · (
+      added(a, b, j).id() = b.id()
+      ∧ added(a, b, j).told_by = b.told_by
+      ∧ (
+        a.told_by ≠ b.told_by
+        ⇒ added(a, b, j).text = b.text ∧ added(a, b, j).suggested = b.suggested
+      )
+      ∧ (j = Joins.never ⇒ added(a, b, j) = b)
+      ∧ added(none, b, j) = b
+    )
+  )
+)
+rule r_a_row_with_no_record_is_never_outdated must then (
+  ∀ r ∈ Row
+  · ∀ h ∈ SpokeOf? · (r.spoke_of = none ⇒ ¬ is_outdated(r, h)) ∧ ¬ is_outdated(r, r.spoke_of)
+)
+rule r_a_recheck_keeps_the_edit_that_was_asked_for must then (
+  ∀ a, b ∈ Row
+  · a.id() = b.id() ⇒ rechecked(a, b).id() = a.id() ∧ rechecked(a, b).suggested = a.suggested
+)
+rule r_a_unit_reads_unchanged_only_where_no_part_of_it_did must then (
+  ∀ u ∈ WorkUnit
+  · (
+    ∀ p ∈ PartKey
+    · (
+      ∀ r ∈ ReadDigest
+      · ∀ c, b ∈ set[PartKey] · (p, r) ∈ u.design ∧ p ∈ c ∧ p ∉ b ⇒ ¬ reads_unchanged(u, c, b)
+    )
+  )
+)
+
+section which_rows_reach_a_unit
+
+rule r_a_row_reaches_a_unit_only_by_a_role_its_layer_takes must then (
+  ∀ w ∈ Work
+  · (
+    ∀ r ∈ Tie
+    · ∀ u ∈ RowUse · ∀ k ∈ w.units_reached(r, u) · takes(u, w.roles, r.role()) ∧ r.node() ≠ none
+  )
+)
+rule r_a_row_of_another_deliverable_is_judged_elsewhere must then (
+  ∀ w ∈ Work · ∀ r ∈ Tie · ¬ r.is_of(w.deliverable) ⇒ ¬ takes_row(w, RowUse.judges, r)
+)
+rule r_what_wakes_a_unit_it_reads must then (
+  ∀ r ∈ RowRoles
+  · (
+    ∀ x ∈ TieRole
+    · (
+      (takes(RowUse.wakes, r, x) ⇒ takes(RowUse.reads, r, x))
+      ∧ ¬ (takes(RowUse.wakes, r, x) ∧ takes(RowUse.judges, r, x))
+      ∧ (x ∈ r.reads ⇒ takes(RowUse.reads, r, x))
+      ∧ (x ∈ r.judges ⇒ takes(RowUse.judges, r, x))
+    )
+  )
+)
+rule r_a_part_is_gained_only_when_it_changed_and_is_new_to_the_unit must then (
+  ∀ a, b ∈ WorkUnit
+  · ∀ c ∈ set[PartKey] · ∀ p ∈ gained_parts(a, b, c) · p ∈ c ∧ (∀ r ∈ a.design · r.0 ≠ p)
+)
+rule r_only_a_major_row_at_a_place_holds_a_tip must then (
+  ∀ r ∈ Row
+  · (
+    ∀ ns ∈ set[NodeKey]
+    · ∀ ps ∈ set[RepoPath] · stands_on(r, ns, ps) ⇒ r.major ∧ r.at ≠ RowAt.nothing
+  )
+)

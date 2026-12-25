@@ -2,6 +2,7 @@
 use std.git { git }
 use std.observed { fact, observed }
 use std.sets
+use std.store
 use std.strings
 use foundation.form { Print }
 use language.base { BlobId, CommitId, FileChanges, NonNeg, PathChange, Rename, RepoPath, TreeId }
@@ -21,7 +22,10 @@ fn only_objects_made(prior: Git, later: Git) → bool = (
 )
 
 fn nothing_moved(prior: Repo, later: Repo) → bool = (
-  refs_and_head_kept(prior, later) ∧ checkout_kept(prior, later) ∧ later.checkouts = prior.checkouts
+  refs_and_head_kept(prior, later)
+  ∧ checkout_kept(prior, later)
+  ∧ later.checkouts = prior.checkouts
+  ∧ later.linked = prior.linked
 )
 
 fn blob_written(prior: Git, later: Git, result: Result[BlobId, GitError]) → bool = (
@@ -42,8 +46,17 @@ fn changed_files(base: TreeFiles, changes: Diff) → TreeFiles ∈ TreeFiles whe
   ∀ p ∈ sets.keys(base) ∪ sets.keys(changes) ∪ sets.keys(self)
   · (
     lookup(self, p)
-    = (match p ∈ sets.keys(changes) | true → lookup(changes, p) | false → lookup(base, p))
+    = (
+      match p ∈ sets.keys(changes)
+      | true → lookup(changes, p)
+      | false → (match gives_way(changes, p) | true → none | false → lookup(base, p))
+    )
   )
+)
+
+fn gives_way(changes: Diff, path: RepoPath) → bool = (
+  ∃ w ∈ sets.keys(changes)
+  · lookup(changes, w) ≠ none ∧ (path_covers(w, path) ∨ path_covers(path, w))
 )
 
 fn tree_written(
@@ -54,11 +67,12 @@ fn tree_written(
   result: Result[TreeId, GitError]
 ) → bool = (
   match tree_files(prior.repo, base)
-  | Result.err { @error } → result = Result.err { error } ∧ later.repo = prior.repo
+  | Result.err { etc } → fails_in_the_store(result) ∧ later.repo = prior.repo
   | Result.ok { value = @files } → (
     match result
     | Result.ok { value = @tree } → (
       lookup(later.repo.trees, tree) = changed_files(files, changes)
+      ∧ are_stored(prior.repo, changes)
       ∧ only_objects_made(prior, later)
     )
     | Result.err { etc } → later.repo = prior.repo
@@ -72,6 +86,11 @@ fn commit_id(commit: Facts) → CommitId ∈ CommitId where (
   via fact { of = git, source = "gitformat-commit(5)" }
 
 fn printed(value: Print) → text ∈ text where self = printed(value)
+
+fn file_text(file: path) → text? ∈ text? where (
+  store.kind(file) = store.entry_kind.missing ⇒ self = none
+)
+  via observed { by = filesystem }
 
 fn line_ended(t: text) → text = match strings.ends_with(t, "\n") | true → t | false → t ++ "\n"
 
@@ -215,7 +234,9 @@ fn patch_text(changes: list[FileChange]) → text ∈ text where (
       (∀ c ∈ changes · lines_of(c) = Lines.binary ⇒ keeps_its_blob(c))
       ∧ patched_paths(files) = changed_paths(changes)
     )
-    | Result.err { @error } → error.kind is PatchFaultKind.binary
+    | Result.err { @error } → (
+      error.kind is PatchFaultKind.binary ∨ error.kind is PatchFaultKind.unread
+    )
   )
 )
 

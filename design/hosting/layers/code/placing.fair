@@ -1,0 +1,258 @@
+# fair
+use std.sets
+use language.base { NodeKey }
+use language.code { ItemKind }
+use language.ties { CodeRole }
+
+section map_answers
+
+record Placement { files: set[path], tied_none: bool }
+
+record StatedPlacement {
+  added: set[path],
+  removed: set[path],
+  added_none: bool,
+  removed_none: bool
+}
+
+record PlacedNode {
+  asked: bool,
+  owned_public: bool,
+  carried_elsewhere: bool,
+  was: Placement,
+  stated: StatedPlacement
+}
+
+enum MapRefusal = not_asked | public_none | not_source | orphan_file | placed_and_none | unplaced
+
+fn placed_after(node: PlacedNode) → Placement = Placement {
+  files = node.was.files ∖ node.stated.removed ∪ node.stated.added,
+  tied_none = node.stated.added_none ∨ (node.was.tied_none ∧ ¬ node.stated.removed_none)
+}
+
+fn map_refuses(
+  why: MapRefusal,
+  node: PlacedNode,
+  sources: set[path],
+  modules: set[path],
+  placing: set[path]
+) → bool
+  | not_asked, @n, _, _, _ → (
+    ¬ n.asked
+    ∧ (n.stated.added ∪ n.stated.removed ≠ {} ∨ n.stated.added_none ∨ n.stated.removed_none)
+  )
+  | public_none, @n, _, _, _ → n.stated.added_none ∧ n.owned_public ∧ ¬ n.carried_elsewhere
+  | not_source, @n, @src, _, _ → ¬ (n.stated.added ⊆ src)
+  | orphan_file, @n, _, @held, @placed → (∃ f ∈ n.stated.added · orphaned(f, held, placed))
+  | placed_and_none, @n, _, _, _ → n.stated.added_none ∧ placed_after(n).files ≠ {}
+  | unplaced, @n, _, _, _ → n.asked ∧ placed_after(n).files = {} ∧ ¬ placed_after(n).tied_none
+
+rule r_a_place_in_a_file_a_parent_can_declare_is_accepted must then (
+  ∀ n ∈ PlacedNode
+  · (
+    ∀ src, held, placing ∈ set[path]
+    · (
+      n.asked
+      ∧ ¬ n.stated.added_none
+      ∧ placed_after(n).files ≠ {}
+      ∧ n.stated.added ⊆ src
+      ∧ (∀ f ∈ n.stated.added · ¬ orphaned(f, held, placing))
+      ⇒ (∀ why ∈ MapRefusal · ¬ map_refuses(why, n, src, held, placing))
+    )
+  )
+)
+
+rule r_a_public_node_no_other_crate_carries_needs_code must then (
+  ∀ n ∈ PlacedNode
+  · (
+    ∀ src, held, placing ∈ set[path]
+    · (
+      n.stated.added_none
+      ∧ n.owned_public
+      ∧ (∀ why ∈ MapRefusal · ¬ map_refuses(why, n, src, held, placing))
+      ⇒ n.carried_elsewhere
+    )
+  )
+)
+
+rule r_a_file_no_module_can_declare_is_refused must then (
+  ∀ n ∈ PlacedNode
+  · (
+    ∀ src, held, placing ∈ set[path]
+    · (
+      ∀ f ∈ n.stated.added
+      · orphaned(f, held, placing) ⇒ map_refuses(MapRefusal.orphan_file, n, src, held, placing)
+    )
+  )
+)
+
+rule r_a_row_of_a_node_nobody_asked_for_is_refused must then (
+  ∀ n ∈ PlacedNode
+  · (
+    ∀ src, held, placing ∈ set[path]
+    · ¬ n.asked ∧ placed_after(n) ≠ n.was ⇒ map_refuses(MapRefusal.not_asked, n, src, held, placing)
+  )
+)
+
+rule r_an_accepted_map_answers_each_asked_node must then (
+  ∀ n ∈ PlacedNode
+  · (
+    ∀ src, held, placing ∈ set[path]
+    · (
+      n.asked ∧ (∀ why ∈ MapRefusal · ¬ map_refuses(why, n, src, held, placing))
+      ⇒ (
+        (placed_after(n).files ≠ {} ∨ placed_after(n).tied_none)
+        ∧ (n.stated.added_none ⇒ placed_after(n).files = {})
+        ∧ n.stated.added ⊆ src
+      )
+    )
+  )
+)
+
+section ties_pass
+
+record Candidate { node: NodeKey, item: SourceItem }
+
+fn homes(krate: Crate, node: NodePart) → set[path] = (
+  match node.parent
+  | @p when p ≠ none ∧ krate.placed_in(node.key) = {} → krate.placed_in(p)
+  | _ → krate.placed_in(node.key)
+)
+
+fn searched(krate: Crate, node: NodePart, home_answers: bool) → set[path] = (
+  match homes(krate, node)
+  | @at when at ≠ {} ∧ (node.parent = none ∨ home_answers) → at
+  | _ → krate.modules()
+)
+
+rule r_a_placed_node_is_looked_for_only_where_it_is_placed must then (
+  ∀ k ∈ Crate
+  · (
+    ∀ n ∈ NodePart
+    · (
+      ∀ b ∈ bool
+      · n.parent = none ∧ k.placed_in(n.key) ≠ {} ⇒ searched(k, n, b) = k.placed_in(n.key)
+    )
+  )
+)
+
+fn candidates(
+  node: NodeKey,
+  named: text,
+  wanted: Answer,
+  files: set[path],
+  items: set[SourceItem],
+  rows: set[Row]
+) → set[Candidate] = (
+  each i ∈ items
+  where (
+    i.file ∈ files
+    ∧ i.kind ∈ wanted.kinds
+    ∧ ¬ i.macro_generated
+    ∧ (match wanted.kinds = { ItemKind.method } | true → i.symbol = named | false → i.name = named)
+    ∧ (∀ r ∈ rows · r.file = i.file ⇒ r.item ≠ i.symbol)
+  )
+  · Candidate { node, item = i }
+)
+
+rule r_a_taken_item_and_one_of_another_kind_are_no_candidates must then (
+  ∀ n ∈ NodeKey
+  · (
+    ∀ named ∈ text
+    · (
+      ∀ a ∈ Answer
+      · (
+        ∀ items ∈ set[SourceItem]
+        · (
+          ∀ rows ∈ set[Row]
+          · (
+            ∀ c ∈ candidates(n, named, a, sets.set_of([lib_rs]), items, rows)
+            · (
+              c.item ∈ items
+              ∧ c.item.file = lib_rs
+              ∧ c.item.kind ∈ a.kinds
+              ∧ ¬ c.item.macro_generated
+              ∧ ¬ (∃ r ∈ rows · r.file = c.item.file ∧ r.item = c.item.symbol)
+            )
+          )
+        )
+      )
+    )
+  )
+)
+
+fn linked(candidates: set[Candidate]) → set[Candidate] = (
+  each c ∈ candidates where (∀ d ∈ candidates · d.node = c.node ∨ d.item = c.item ⇒ d = c) · c
+)
+
+fn asked_of_a_worker(krate: Crate, answered: set[NodeKey], candidates: set[Candidate]) → set[
+  NodeKey
+] = (
+  each n ∈ answered
+  where (
+    krate.decl.carried()
+    ∧ (∃ f ∈ krate.found · ¬ is_test_file(f))
+    ∧ n ∉ krate.tied_none
+    ∧ ¬ (∃ r ∈ krate.rows · r.node = n ∧ r.role ≠ CodeRole.places)
+    ∧ ¬ (∃ c ∈ linked(candidates) · c.node = n)
+    ∧ ¬ krate.owes_item(n)
+  )
+  · n
+)
+
+rule r_the_linker_ties_one_item_to_one_node must then (
+  ∀ cs ∈ set[Candidate] · ∀ a, b ∈ linked(cs) · a.node = b.node ∨ a.item = b.item ⇒ a = b
+)
+
+rule r_a_node_with_one_item_of_its_own_is_linked must then ∀ c ∈ Candidate · linked({ c }) = { c }
+
+rule r_a_node_the_linker_leaves_is_asked_of_a_worker must then (
+  ∀ k ∈ Crate
+  · (
+    ∀ ns ∈ set[NodeKey]
+    · (
+      ∀ n ∈ ns
+      · (
+        k.decl.carried()
+        ∧ (∃ f ∈ k.found · ¬ is_test_file(f))
+        ∧ n ∉ k.tied_none
+        ∧ (∀ r ∈ k.rows · r.node ≠ n)
+        ⇒ n ∈ asked_of_a_worker(k, ns, {})
+      )
+    )
+  )
+)
+
+rule r_a_tied_node_is_not_asked_again must then (
+  ∀ k ∈ Crate
+  · (
+    ∀ ns ∈ set[NodeKey]
+    · (
+      ∀ cs ∈ set[Candidate]
+      · ∀ r ∈ k.rows · r.role ≠ CodeRole.places ⇒ r.node ∉ asked_of_a_worker(k, ns, cs)
+    )
+  )
+)
+
+rule r_a_crate_with_no_code_yet_is_not_asked must then (
+  ∀ k ∈ Crate
+  · ∀ ns ∈ set[NodeKey] · ∀ cs ∈ set[Candidate] · k.found = {} ⇒ asked_of_a_worker(k, ns, cs) = {}
+)
+
+rule r_a_doubtful_item_is_never_linked must then (
+  ∀ cs ∈ set[Candidate] · ∀ a, b ∈ cs · a ≠ b ∧ a.node = b.node ⇒ a ∉ linked(cs) ∧ b ∉ linked(cs)
+)
+
+rule r_a_placed_node_waits_for_its_item_and_is_not_asked must then (
+  ∀ k ∈ Crate
+  · (
+    ∀ ns ∈ set[NodeKey]
+    · (
+      ∀ cs ∈ set[Candidate]
+      · (
+        ∀ n ∈ asked_of_a_worker(k, ns, cs)
+        · ¬ k.owes_item(n) ∧ n ∉ k.tied_none ∧ k.decl.carried() ∧ (∀ c ∈ linked(cs) · c.node ≠ n)
+      )
+    )
+  )
+)

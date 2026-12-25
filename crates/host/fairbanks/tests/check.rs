@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use fair_base::CheckEnd;
 use fair_form::{Format as _, Printout, Whole};
-use fair_os::{Disk, End, Processes, Run, Runner as _, Scratch, WholeFile as _};
+use fair_os::{By, Disk, End, Exit, Processes, Run, Runner as _, Scratch, WholeFile as _};
 
 /// Each example project folder, by its path from the repository top, and
 /// whether its `check design` passes with zero warnings or leaves only
@@ -384,6 +384,28 @@ fn a_project_below_the_top_is_checked_on_its_own_design() {
 }
 
 #[test]
+fn a_scoped_check_fails_where_the_ids_table_does_not_read() {
+    let dir = Scratch::new().unwrap();
+    write(dir.path(), "design/project.fair", "# fair 1.0\n");
+    write(dir.path(), "design/a/a.fair", "# fair\nconst x: int = 1\n");
+    let mut fmt = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+    fmt.args(["design", "fmt"]).arg(dir.path().join("design"));
+    assert!(Processes.wait(Run::new(fmt, BOUND)).unwrap().succeeded());
+    assert!(binary(&["design", "a"], dir.path()).succeeded());
+
+    let ids = dir.path().join("design/meta/ids.tsv");
+    let table = Disk::read::<Whole>(&ids).unwrap().present().unwrap();
+    let (_, rows) = table.as_ref().unwrap().0.split_once('\n').unwrap();
+    write(dir.path(), "design/meta/ids.tsv", rows);
+    for scope in [".", "a"] {
+        let ran = binary(&["design", scope], dir.path());
+        let out = out_of(&ran);
+        assert!(ran.by().verdict().failed(), "{scope}: {out}");
+        assert_eq!(out.matches("meta/ids.tsv:1").count(), 1, "{scope}: {out}");
+    }
+}
+
+#[test]
 fn plugin_protocol_mismatch_refuses_to_run() {
     let dir = Scratch::new().unwrap();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
@@ -400,4 +422,12 @@ fn plugin_protocol_mismatch_refuses_to_run() {
         )),
         "{err}"
     );
+
+    let mut check = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+    check
+        .current_dir(dir.path())
+        .env("FAIRBANKS_PLUGIN_PROTOCOL", "3")
+        .args(["check", "design"]);
+    let ran = Processes.wait(Run::new(check, BOUND)).unwrap();
+    assert_eq!(*ran.by(), By::Exit(Exit::Code(2)));
 }

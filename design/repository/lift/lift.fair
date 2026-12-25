@@ -1,0 +1,157 @@
+# fair
+via deliver.code { path = "../crates/repository/fair-lift", adopted = true, lang = rust }
+use std.cost
+use std.sets
+use language { CodeFolder, Covering, Design, Grouping, KindDecl, KindField, MadeLine, PlainFolder }
+use language.base { DesignPath, Failure, Fails, FolderPath, NodePath, RepoDir, RepoPath, Unparsed }
+use language.base { Unreadable, Word }
+use language.code { CodeFiles, CodePath, ItemKey, Outside }
+use language.ties { TiesAt }
+
+section what_a_lift_is_asked
+
+pub enum LiftReach = surface | inside
+
+pub opaque record ModulePath { path: CodePath }
+  provides Word
+    op word = module_text(this.path)
+  pub op parse(raw: text) → Result[ModulePath, Unparsed] = (
+    match module_named(raw)
+    | none → Result.err { error = Unparsed { what = "module path", text = raw } }
+    | @path → Result.ok { value = ModulePath { path } }
+  )
+
+pub opaque record LiftScope { inner: Scope }
+  pub op file(file: RepoPath) → LiftScope = LiftScope { inner = Scope.file { file } }
+  pub op module(package: RepoDir, module: ModulePath) → LiftScope = LiftScope {
+    inner = Scope.module { package, module = module.path }
+  }
+  pub op krate(package: RepoDir) → LiftScope = LiftScope { inner = Scope.krate { package } }
+  pub op workspace(dir: RepoDir) → LiftScope = LiftScope { inner = Scope.workspace { dir } }
+
+pub opaque record LiftKinds {
+  krate: KindDecl[CodeFolder, Covering],
+  ties_only: KindField,
+  workspace: KindDecl[PlainFolder, Grouping]
+} where ties_only ∈ krate.fields ∧ workspace.scope.of = krate
+  pub op new(
+    krate: KindDecl[CodeFolder, Covering],
+    ties_only: KindField,
+    workspace: KindDecl[PlainFolder, Grouping]
+  ) → Result[LiftKinds, Unparsed] = (
+    match ties_only ∈ krate.fields ∧ workspace.scope.of = krate
+    | true → Result.ok { value = LiftKinds { krate, ties_only, workspace } }
+    | false → Result.err { error = Unparsed { what = "lift kinds", text = ties_only.name } }
+  )
+
+section what_a_lift_gives
+
+pub opaque record Lifted { gained: map[DesignPath, list[MadeLine]] = {}, rows: set[LiftTie] = {} }
+  pub op files(self) → map[DesignPath, list[MadeLine]] = self.gained
+  pub op ties(self) → set[LiftTie] = self.rows
+  pub op is_empty(self) → bool = self.gained = {} ∧ self.rows = {}
+
+pub opaque record LiftTie { at: NodePath, carries: ItemKey }
+  pub op node(self) → NodePath = self.at
+  pub op item(self) → ItemKey = self.carries
+
+pub opaque record LiftError { why: Unlifted }
+  provides Fails
+    op failure = (
+      match this.why | Unlifted.unreadable { @why } → unread_failure(why) | _ → Failure.invalid
+    )
+  provides Word
+    op word = unlifted_words(this.why)
+  pub op file(self) → RepoPath? = (
+    match self.why | Unlifted.unreadable { @why } → why.path | _ → none
+  )
+
+enum Unlifted =
+  | no_workspace { dir: RepoDir }
+  | no_package { dir: RepoDir }
+  | no_source { path: RepoPath }
+  | unloaded { path: RepoPath }
+  | no_module { dir: RepoDir, module: CodePath }
+  | unreadable { why: Unreadable }
+  | no_kinds
+  | carried { folders: set[FolderPath] }
+
+pub fn lift(
+  code: CodeFiles,
+  design: Design,
+  ties: TiesAt,
+  scope: LiftScope,
+  reach: LiftReach,
+  kinds: LiftKinds,
+  outside: Outside?
+) → Result[Lifted, LiftError] = (
+  match reading_of(code, design, ties, scope, kinds, outside)
+  | Result.err { @error } → Result.err {
+    error = LiftError { why = Unlifted.unreadable { why = error } }
+  }
+  | Result.ok { value = @r } → lift_reading(r, scope.inner, reach)
+)
+
+fn lift_reading(r: Reading, scope: Scope, reach: LiftReach) → Result[Lifted, LiftError] = (
+  match refusal(r, scope, reach)
+  | none → Result.ok { value = lifted(r, scope, reach) }
+  | @why → Result.err { error = LiftError { why } }
+)
+
+fn refusal(r: Reading, scope: Scope, reach: LiftReach) → Unlifted? = (
+  match scope_refusal(r, scope)
+  | @why when why ≠ none → why
+  | _ → (
+    match (r.declares_kinds, carried_folders(r, plan(r, scope, reach)))
+    | (false, _) → Unlifted.no_kinds
+    | (true, @folders) → (match folders = {} | true → none | false → Unlifted.carried { folders })
+  )
+)
+
+fn lifted(r: Reading, scope: Scope, reach: LiftReach) → Lifted ∈ Lifted where (
+  self.rows = rows_of(r, homes(r, scope, reach))
+  ∧ states_nodes(r, homes(r, scope, reach), self.gained)
+)
+
+rule r_a_lift_of_code_the_design_ties_adds_nothing must then (
+  ∀ r ∈ Reading
+  · (
+    ∀ gained ∈ map[DesignPath, list[MadeLine]]
+    · (
+      sets.keys(r.items) ⊆ sets.keys(r.tied) ∧ states_nodes(r, {}, gained)
+      ⇒ Lifted { gained, rows = rows_of(r, {}) }.is_empty()
+    )
+  )
+)
+
+section why_a_lift_does_not_run
+
+fn cite_dir(dir: RepoDir) → text ∈ text where self ≠ ""
+
+fn cite_file(path: RepoPath) → text ∈ text where self ≠ ""
+
+fn cite_folders(folders: set[FolderPath]) → text ∈ text where self ≠ ""
+
+fn unread_words(why: Unreadable) → text ∈ text where self ≠ ""
+
+fn unread_failure(why: Unreadable) → Failure ∈ Failure where (
+  why.path = none ⇒ self ≠ Failure.not_found
+)
+
+fn unlifted_words(why: Unlifted) → text
+  | Unlifted.no_workspace { @dir } → (
+    cite_dir(dir) ++ " holds no workspace a package of the code stands in"
+  )
+  | Unlifted.no_package { @dir } → cite_dir(dir) ++ " holds no package's manifest"
+  | Unlifted.no_source { @path } → cite_file(path) ++ " is no Rust file of a package"
+  | Unlifted.unloaded { @path } → cite_file(path) ++ " is in no module of its package's crate"
+  | Unlifted.no_module { @dir, @module } → (
+    "`" ++ module_text(module) ++ "` is the module of no file of the crate in " ++ cite_dir(dir)
+  )
+  | Unlifted.unreadable { @why } → unread_words(why)
+  | Unlifted.no_kinds → "the design is read over no kinds of a Rust crate and its workspace"
+  | Unlifted.carried { @folders } → (
+    "the lift adds nothing to a crate the design carries, and "
+    ++ cite_folders(folders)
+    ++ " declares one with no `ties_only = true`"
+  )

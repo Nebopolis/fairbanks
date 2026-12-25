@@ -1,0 +1,318 @@
+# fair
+use std.sets
+use language.base { PartKey }
+use hosting.layers { Direction, TaskWhy, UnitKey }
+use hosting.layers.tiles { Part }
+
+section a_whole_plan
+
+fn waiting_plan(
+  for_a: list[TaskId],
+  for_b: list[TaskId],
+  for_c: list[TaskId],
+  for_doc: list[TaskId]
+) → NewTasks = NewTasks {
+  entries = {
+    t(1): Task { ...a1.task, deps = for_a },
+    t(2): Task { ...b2.task, deps = for_b },
+    t(3): Task { ...c3.task, deps = for_c },
+    t(4): Task { ...doc4.task, deps = for_doc }
+  },
+  links = TaskGraph {
+    next = 5,
+    nodes = {
+      Node { id = t(1), tile = a1.tile.key, slot = TaskSlot.waiting, deps = sets.set_of(for_a) },
+      Node { id = t(2), tile = b2.tile.key, slot = TaskSlot.waiting, deps = sets.set_of(for_b) },
+      Node { id = t(3), tile = c3.tile.key, slot = TaskSlot.waiting, deps = sets.set_of(for_c) },
+      Node { id = t(4), tile = doc4.tile.key, slot = TaskSlot.waiting, deps = sets.set_of(for_doc) }
+    }
+  }
+}
+const four: NewTasks = waiting_plan([c3.id], [a1.id], [], [a1.id])
+
+rule r_a_plan_links_each_task_to_what_it_waits_on must then (
+  linked(small, four)
+  ∧ ¬ linked(small, waiting_plan([], [a1.id], [], [a1.id]))
+  ∧ ¬ linked(small, waiting_plan([], [a1.id], [a1.id], [a1.id]))
+  ∧ ¬ linked(small, waiting_plan([c3.id], [a1.id, c3.id], [], [a1.id]))
+  ∧ ordered(small, waiting_plan([c3.id], [a1.id], [], [b2.id]))
+  ∧ ¬ ordered(small, waiting_plan([c3.id], [a1.id], [b2.id], [a1.id]))
+)
+
+rule r_the_graph_holds_every_task_and_nothing_else must then (
+  ¬ agree(NewTasks { ...four, links = TaskGraph { ...four.links, nodes = {} } })
+  ∧ ¬ agree(NewTasks { ...four, entries = { a1.id: a1.task } })
+  ∧ ¬ agree(NewTasks { ...four, links = with_wait(four.links, doc4.id, b2.id) })
+)
+
+rule r_a_growing_plan_keeps_the_tasks_it_had must then (
+  keeps_tasks(four, four, [], {})
+  ∧ ¬ keeps_tasks(
+    four,
+    NewTasks { ...four, links = TaskGraph { ...four.links, nodes = {} } },
+    [],
+    {}
+  )
+  ∧ ¬ keeps_tasks(
+    four,
+    NewTasks { ...four, links = slotted(four.links, a1.id, TaskSlot.active) },
+    [],
+    {}
+  )
+  ∧ ¬ keeps_tasks(four, a_emptied, [], {})
+  ∧ ¬ keeps_tasks(four, one_more_task, [], {})
+  ∧ keeps_tasks(four, one_more_task, [], { test5.id })
+  ∧ ¬ keeps_tasks(four, a_emptied, [a1.tile.key], {})
+  ∧ ¬ keeps_tasks(running_a, NewTasks { ...a_emptied, links = running_a.links }, [a1.tile.key], {})
+)
+const one_more_task: NewTasks = NewTasks {
+  entries = {
+    t(1): Task { ...a1.task, deps = [c3.id] },
+    t(2): Task { ...b2.task, deps = [a1.id] },
+    t(3): c3.task,
+    t(4): Task { ...doc4.task, deps = [a1.id] },
+    t(5): test5.task
+  },
+  links = with_task(four.links, test5.tile.key, {})
+}
+const a_emptied: NewTasks = NewTasks {
+  ...four,
+  entries = {
+    t(1): Task { ...a1.task, stale = [], deps = [c3.id] },
+    t(2): Task { ...b2.task, deps = [a1.id] },
+    t(3): c3.task,
+    t(4): Task { ...doc4.task, deps = [a1.id] }
+  }
+}
+const running_a: NewTasks = NewTasks {
+  ...four,
+  links = slotted(four.links, a1.id, TaskSlot.active)
+}
+
+rule r_a_woken_unit_waits_in_a_task_after_what_woke_it must then (
+  grown(small, small, no_growth, four, four)
+  ∧ grown(small, small, Growth { wakes = [wake_on(a1, [c3.id])] }, four, a_found)
+  ∧ ¬ grown(small, small, Growth { wakes = [wake_on(a1, [c3.id])] }, four, four)
+  ∧ ¬ grown(small, small, no_growth, four, a_found)
+  ∧ ¬ grown(small, small, Growth { wakes = [wake_on(c3, [test5.id])] }, four, four)
+  ∧ ¬ grown(
+    small,
+    small,
+    Growth { wakes = [Wake { ...wake_on(a1, []), units = [key_b] }] },
+    four,
+    four
+  )
+  ∧ ¬ grown(
+    small,
+    small,
+    Growth { wakes = [Wake { ...wake_on(a1, []), ahead = c3.id }] },
+    four,
+    four
+  )
+  ∧ ¬ grown(small, small, born_only(unit_of(code_stage, "n")), four, four)
+  ∧ ¬ grown(small, small, born_only(unit_of(code_stage, "c")), four, four)
+  ∧ ¬ grown(small, Plan { ...small, tiles = [] }, no_growth, four, four)
+  ∧ ¬ grown(small, Plan { ...small, reads = {} }, no_growth, four, four)
+  ∧ ¬ grown(small, Plan { ...small, units = {} }, no_growth, four, four)
+)
+rule r_a_lone_wake_changes_its_task_as_the_one_rule_says must then (
+  joins_by_the_one_rule(small, four.links, wake_on(a1, [c3.id]), [a1_waits], [a1_found([])])
+  ∧ ¬ joins_by_the_one_rule(small, four.links, wake_on(a1, [c3.id]), [a1_waits], [a1_waits])
+  ∧ ¬ joins_by_the_one_rule(
+    small,
+    four.links,
+    wake_on(a1, [c3.id]),
+    [a1_waits],
+    [a1_found([node_a])]
+  )
+)
+const a1_waits: Waiting = Waiting { id = a1.id, task = a1.task }
+fn a1_found(changed: list[PartKey]) → Waiting = Waiting {
+  id = a1.id,
+  task = Task { ...a1.task, changed, why = [TaskWhy.not_carried, TaskWhy.found] }
+}
+const no_growth: Growth = Growth { wakes = [] }
+const a_found: NewTasks = a_told([c3.id], [], [a1.id], Direction.carry)
+fn a_told(
+  for_a: list[TaskId],
+  for_c: list[TaskId],
+  for_doc: list[TaskId],
+  direction: Direction
+) → NewTasks = NewTasks {
+  entries = {
+    t(1): Task { ...a1.task, deps = for_a, direction, why = [TaskWhy.not_carried, TaskWhy.found] },
+    t(2): Task { ...b2.task, deps = [a1.id] },
+    t(3): Task { ...c3.task, deps = for_c },
+    t(4): Task { ...doc4.task, deps = for_doc }
+  },
+  links = waiting_plan(for_a, [a1.id], for_c, for_doc).links
+}
+
+rule r_an_owner_woken_ahead_gives_up_its_wait_on_the_blocked_task must then (
+  grown(small, small, a_ahead_of_c, four, a_told([], [], [a1.id], Direction.carry))
+  ∧ ¬ grown(small, small, a_ahead_of_c, four, a_found)
+  ∧ ¬ grown(
+    small,
+    small,
+    Growth { wakes = [Wake { ...wake_on(a1, []), ahead = doc4.id }] },
+    four,
+    a_told([], [], [a1.id], Direction.carry)
+  )
+  ∧ ¬ grown(small, small, a_ahead_of_c, four, a_told([], [], [], Direction.carry))
+  ∧ ¬ grown(small, small, a_ahead_of_c, four, a_told([], [b2.id], [a1.id], Direction.carry))
+)
+const a_ahead_of_c: Growth = Growth { wakes = [Wake { ...wake_on(a1, []), ahead = c3.id }] }
+
+rule r_a_wake_leaves_a_task_of_another_kind_as_it_was must then (
+  ¬ grown(
+    small,
+    small,
+    Growth { wakes = [wake_on(a1, [c3.id])] },
+    four,
+    a_told([c3.id], [], [a1.id], Direction.import)
+  )
+  ∧ ¬ may_take_more(toward(a1, Direction.back).task, toward(a1, Direction.back).task)
+  ∧ may_take_more(a1.task, Task { ...a1.task, stale = [key_a, key_b], why = both_reasons })
+  ∧ ¬ may_take_more(a1.task, Task { ...a1.task, why = [TaskWhy.found] })
+  ∧ ¬ may_take_more(a1.task, Task { ...a1.task, forced = [key_a] })
+  ∧ ¬ may_take_more(a1.task, Task { ...a1.task, follows = true })
+  ∧ ¬ may_take_more(a1.task, Task { ...a1.task, fresh = true })
+)
+rule r_two_wakes_give_each_unit_its_reason_and_no_task_more must then (
+  grown(small, small, a_and_c_woken, four, both_told([TaskWhy.not_carried, TaskWhy.found], [key_b]))
+  ∧ ¬ grown(small, small, a_and_c_woken, four, both_told([TaskWhy.not_carried], [key_b]))
+  ∧ ¬ grown(
+    small,
+    small,
+    a_and_c_woken,
+    four,
+    both_told([TaskWhy.not_carried, TaskWhy.found], [key_b, key_a])
+  )
+)
+const a_and_c_woken: Growth = Growth { wakes = [wake_on(a1, []), wake_on(c3, []), wake_on(b2, [])] }
+fn both_told(c_why: list[TaskWhy], b_stale: list[UnitKey]) → NewTasks = NewTasks {
+  ...a_found,
+  entries = {
+    t(1): Task { ...a1.task, deps = [c3.id], why = both_reasons },
+    t(2): Task { ...b2.task, stale = b_stale, deps = [a1.id], why = both_reasons },
+    t(3): Task { ...c3.task, why = c_why },
+    t(4): Task { ...doc4.task, deps = [a1.id] }
+  }
+}
+const both_reasons: list[TaskWhy] = [TaskWhy.not_carried, TaskWhy.found]
+
+rule r_a_new_task_is_linked_and_old_waits_stand must then (
+  linked_in(small, four, four, { a1.id }, {}, {})
+  ∧ ¬ linked_in(small, four, unlinked_a, { a1.id }, {}, {})
+  ∧ ¬ linked_in(small, four, unlinked_a, {}, {}, {})
+  ∧ linked_in(small, unlinked_a, unlinked_a, {}, {}, {})
+)
+const unlinked_a: NewTasks = waiting_plan([], [a1.id], [], [a1.id])
+
+rule r_every_reader_of_a_stage_waits_for_its_audit must then (
+  readers_wait(audited, with_audit([a1.id, critic5.id]), { critic5.id })
+  ∧ ¬ readers_wait(audited, with_audit([a1.id]), { critic5.id })
+)
+const critic_tile: PlanTile = PlanTile { ...tile_of(code_stage, "x"), units = [] }
+const critic5: Placed = Placed {
+  id = t(5),
+  task = Task { ...audit_of(5, code_stage).task, tile = critic_tile.key },
+  tile = critic_tile,
+  behind = {}
+}
+const audited: Plan = Plan { ...small, tiles = small.tiles ++ [critic5.tile] }
+fn with_audit(for_doc: list[TaskId]) → NewTasks = NewTasks {
+  entries = {
+    t(1): Task { ...a1.task, deps = [c3.id, critic5.id] },
+    t(2): Task { ...b2.task, deps = [a1.id, critic5.id] },
+    t(3): Task { ...c3.task, deps = [critic5.id] },
+    t(4): Task { ...doc4.task, deps = for_doc },
+    t(5): critic5.task
+  },
+  links = TaskGraph {
+    next = 6,
+    nodes = {
+      Node { id = t(1), tile = a1.tile.key, slot = TaskSlot.closed, deps = { t(3), t(5) } },
+      Node { id = t(2), tile = b2.tile.key, slot = TaskSlot.closed, deps = { t(1), t(5) } },
+      Node { id = t(3), tile = c3.tile.key, slot = TaskSlot.closed, deps = {} },
+      Node {
+        id = t(4),
+        tile = doc4.tile.key,
+        slot = TaskSlot.waiting,
+        deps = sets.set_of(for_doc) ∖ { a1.id }
+      },
+      Node { id = t(5), tile = critic5.tile.key, slot = TaskSlot.waiting, deps = {} }
+    }
+  }
+}
+
+rule r_a_plan_says_which_tasks_have_work must then (
+  small.has_work(a1.id, four)
+  ∧ ¬ small.has_work(test5.id, four)
+  ∧ ¬ small.has_work(c3.id, only_c3(Task { ...c3.task, stale = [] }))
+  ∧ small.has_work(c3.id, only_c3(Task { ...c3.task, stale = [], follows = true }))
+  ∧ ¬ c_held.has_work(c3.id, only_c3(Task { ...c3.task, stale = [], follows = true }))
+  ∧ small.has_work(
+    c3.id,
+    only_c3(Task { ...c3.task, stale = [], audit = audit_of(1, code_stage).task.audit })
+  )
+  ∧ Plan { ...small, tiles = [] }.units_of(a1.id, four) = { unit_of(code_stage, "a") }
+)
+const c_held: Plan = Plan { ...small, held = { unit_of(code_stage, "c") } }
+fn only_c3(task: Task) → NewTasks = NewTasks {
+  entries = { c3.id: task },
+  links = TaskGraph {
+    next = 4,
+    nodes = { Node { id = t(3), tile = c3.tile.key, slot = TaskSlot.waiting, deps = {} } }
+  }
+}
+
+rule r_a_follower_has_work_once_what_it_waits_on_changed must then (
+  small.upstream_changed(doc4.id, { file("src/a.rs") }, {}, four)
+  ∧ small.upstream_changed(doc4.id, { file("src/c.rs") }, {}, four)
+  ∧ ¬ small.upstream_changed(doc4.id, { file("src/b.rs"), file("docs/a.md") }, {}, four)
+  ∧ small.upstream_changed(doc4.id, {}, { unit_of(docs_stage, "a") }, four)
+  ∧ ¬ small.upstream_changed(doc4.id, {}, { unit_of(code_stage, "a") }, four)
+)
+
+rule r_an_audit_starts_once_its_stage_and_those_before_it_closed must then (
+  ¬ small.stage_ready_for_audit(code_stage, four)
+  ∧ small.stage_ready_for_audit(test_stage, four)
+  ∧ small.stage_ready_for_audit(code_stage, closing([a1.id, b2.id, c3.id]))
+  ∧ ¬ small.stage_ready_for_audit(docs_stage, closing([a1.id, b2.id, c3.id]))
+  ∧ ¬ small.stage_ready_for_audit(docs_stage, closing([a1.id, b2.id, doc4.id]))
+)
+fn closing(ids: list[TaskId]) → NewTasks = NewTasks { ...four, links = closed_all(four.links, ids) }
+fn closed_all(g: TaskGraph, ids: list[TaskId]) → TaskGraph
+  | @now, [] → now
+  | @now, [@id, ...@rest] → closed_all(slotted(now, id, TaskSlot.closed), rest)
+
+rule r_a_task_waits_for_the_audit_of_a_stage_it_reads must then (
+  small.unblocked_ready([doc4.id], [code_stage], closing([a1.id, b2.id, c3.id])) = []
+  ∧ small.unblocked_ready([doc4.id], [test_stage], closing([a1.id, b2.id, c3.id])) = [doc4.id]
+  ∧ small.unblocked_ready([doc4.id], [docs_stage], closing([a1.id, b2.id, c3.id])) = [doc4.id]
+  ∧ small.unblocked_ready([c3.id], [docs_stage], four) = [c3.id]
+)
+
+section what_the_next_plan_keeps
+
+fn settled_of(tile: PlanTile) → SettledTile = SettledTile {
+  key = tile.key,
+  stage = tile.stage.key(),
+  tile = Part.leaf("top", 0).batch("top"),
+  measured = []
+}
+const gone_stage: PlanStage = PlanStage { ...test_stage, deliverable = "00000000" }
+const cut_none: Plan = Plan { ...small, tiles = [batch_tile(code_stage, "pass")] }
+const settled_last: list[SettledTile] = [
+  settled_of(b2.tile),
+  settled_of(doc4.tile),
+  settled_of(tile_of(gone_stage, "t"))
+]
+
+rule r_a_plan_keeps_the_tiles_of_live_stages_it_cut_none_of must then (
+  settles(cut_none, settled_last, [settled_of(doc4.tile)])
+  ∧ ¬ settles(cut_none, settled_last, [])
+  ∧ ¬ settles(cut_none, settled_last, settled_last)
+  ∧ ¬ settles(small, settled_last, [settled_of(doc4.tile)])
+)

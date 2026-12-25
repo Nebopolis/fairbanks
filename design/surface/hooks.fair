@@ -1,0 +1,78 @@
+# fair
+use std.clock
+use language.base { Speaker }
+use service { Home, HostlessTurn, JobStanding, home_returns, home_root }
+use workers.agent { Hook, HookAnswer }
+
+section what_a_hook_is_answered
+
+const TURN_WAIT: duration = 100s
+
+enum HookLine = started | resumed
+enum HookStep =
+  | silent
+  | keeps_the_turn
+  | notes { why: Unserved }
+  | tells { line: HookLine }
+  | parks_the_jobs_it_served
+
+fn hook_does(
+  hook: Hook,
+  home: Home,
+  standing: JobStanding,
+  host_keeps: bool,
+  waited: duration,
+  without_host: HostlessTurn
+) → HookStep = (
+  match hook
+  | Hook.ended { @replaced } → (match replaced | true → silent | false → parks_the_jobs_it_served)
+  | Hook.turn_ends → (
+    match home.unrecorded()
+    | true → notes { why = Unserved.unrecorded }
+    | false when home_root(home) = none ∨ home.speaker() = Speaker.person → silent
+    | false → (
+      match standing
+      | JobStanding.served { etc } → (
+        match host_keeps ∧ waited ≤ TURN_WAIT | true → keeps_the_turn | false → silent
+      )
+      | { JobStanding.restarting, JobStanding.unreached { etc } } → silent
+      | _ when home.speaker() = Speaker.supervisor → silent
+      | _ → (
+        match without_host
+        | HostlessTurn.parked → notes { why = Unserved.parked }
+        | HostlessTurn.noted → notes { why = Unserved.no_host }
+      )
+    )
+  )
+  | _ when home.unrecorded() ∨ home.speaker() = Speaker.person → silent
+  | Hook.started → tells { line = HookLine.started }
+  | Hook.resumed → tells { line = HookLine.resumed }
+)
+  rule only_an_answering_host_keeps_a_turn must then (
+    result = keeps_the_turn
+    ⇒ hook = Hook.turn_ends ∧ standing is served ∧ host_keeps ∧ waited ≤ TURN_WAIT
+  )
+  rule a_persons_turn_is_never_held must then (
+    home.speaker() = Speaker.person ∧ ¬ (hook is ended) ⇒ result = silent
+  )
+  rule a_session_replaced_in_place_parks_nothing must then (
+    result = parks_the_jobs_it_served ⇔ hook = Hook.ended { replaced = false }
+  )
+  rule a_worker_with_no_host_is_told_so must then (
+    hook = Hook.turn_ends
+    ∧ home_returns(home) ≠ none
+    ∧ home_root(home) ≠ none
+    ∧ (standing is parked ∨ standing is idle)
+    ⇒ result is notes
+  )
+  rule a_session_no_job_lists_is_told_so_at_its_turns_end must then (
+    hook = Hook.turn_ends ∧ home.unrecorded() ⇒ result = notes { why = Unserved.unrecorded }
+  )
+
+fn answer_of(step: HookStep, said: text) → HookAnswer?
+  | keeps_the_turn, _ → HookAnswer.keep_turn { body = said }
+  | notes { etc }, _ → HookAnswer.note { body = said }
+  | tells { line = HookLine.started }, _ → HookAnswer.context { body = said }
+  | tells { line = HookLine.resumed }, _ → HookAnswer.prompt { body = said }
+  | _, _ → none
+  rule only_a_kept_turn_goes_on must then result is HookAnswer.keep_turn ⇔ step = keeps_the_turn

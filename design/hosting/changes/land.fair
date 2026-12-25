@@ -1,0 +1,463 @@
+# fair
+use std.sets
+use language.base { BlobId, NodeKey, RepoPath, SentWords, ShortHash }
+use repository.project { OnLine, ReadCommit, ViewCommit }
+
+section commits_the_job_lands
+
+enum JournalEntry = land { change: ChangeId } | revert { change: ChangeId } | own
+
+record Leaving { kind: JobCommitKind, change: ChangeId? } where (
+  change ≠ none ⇔ kind ∈ { JobCommitKind.change, JobCommitKind.drop, JobCommitKind.undo }
+)
+
+fn journal_entry(of_land: Leaving) → JournalEntry = (
+  match (of_land.kind, of_land.change)
+  | (JobCommitKind.change, @change) when change ≠ none → JournalEntry.land { change }
+  | (JobCommitKind.undo, @change) when change ≠ none → JournalEntry.revert { change }
+  | _ → JournalEntry.own
+)
+
+record Begun { commit: ReadCommit, onto: ViewCommit, leaving: Leaving }
+
+record LandAsk { run: Journal }
+enum Journal = begin { begun: Begun } | find { begun: Begun } | end { landed: ViewCommit }
+
+record LandRan { commit: ReadCommit, onto: ViewCommit, ended: LandEnd }
+
+rule r_a_land_is_found_by_its_change must then (
+  ∀ of_land ∈ Leaving
+  · (
+    match journal_entry(of_land)
+    | JournalEntry.land { @change } → of_land.change = change
+    | JournalEntry.revert { @change } → of_land.change = change ∧ of_land.kind = JobCommitKind.undo
+    | JournalEntry.own → of_land.kind ∉ { JobCommitKind.change, JobCommitKind.undo }
+  )
+)
+
+pub enum Unbuilt =
+  | moved { paths: list[RepoPath], links: list[TieTarget] }
+  | unreadable
+  | edit_moved { paths: list[RepoPath] }
+  | table_edited
+  | gone { commit: OnLine }
+  | conflicts { paths: list[RepoPath] }
+  | no_edit
+  | not_landed { change: ChangeId }
+  | undone { change: ChangeId }
+
+enum AfterUnbuilt = change_set_aside | waits | owed_dropped
+
+fn after_unbuilt(kind: JobCommitKind, why: Unbuilt) → AfterUnbuilt
+  | JobCommitKind.of_slot, moved { etc } → AfterUnbuilt.change_set_aside
+  | {
+    JobCommitKind.settle_checks,
+    JobCommitKind.revert,
+    JobCommitKind.undo
+  }, _ → AfterUnbuilt.owed_dropped
+  | _, _ → AfterUnbuilt.waits
+
+rule r_only_an_overlap_sets_a_change_aside must then (
+  ∀ kind ∈ JobCommitKind
+  · (
+    ∀ why ∈ Unbuilt
+    · (
+      after_unbuilt(kind, why) = AfterUnbuilt.change_set_aside
+      ⇔ kind ∈ JobCommitKind.of_slot ∧ why is moved
+    )
+  )
+)
+
+enum LandReason =
+  | finding { row: RowId }
+  | run
+  | start
+  | `undo` { change: ChangeId }
+  | reverted { commit: OnLine }
+  | ids
+  | rows
+
+fn land_reason(kind: JobCommitKind, change: ChangeId?, reversed_from: OnLine?) → LandReason? = (
+  match (kind, change, reversed_from)
+  | (JobCommitKind.undo, @undone, _) when undone ≠ none → LandReason.undo { change = undone }
+  | (JobCommitKind.revert, _, @commit) when commit ≠ none → LandReason.reverted { commit }
+  | (JobCommitKind.ids, _, _) → LandReason.ids
+  | ({ JobCommitKind.rows, JobCommitKind.settle_checks }, _, _) → LandReason.rows
+  | _ → none
+)
+
+rule r_every_commit_of_the_jobs_own_says_why must then (
+  ∀ kind ∈ JobCommitKind
+  · (
+    ∀ change ∈ ChangeId
+    · (
+      ∀ commit ∈ OnLine
+      · (
+        kind ∉ JobCommitKind.of_slot
+        ⇒ (
+          land_reason(kind, change, commit) ≠ none
+          ∧ land_reason(JobCommitKind.undo, change, commit) = LandReason.undo { change }
+        )
+      )
+    )
+  )
+)
+
+enum ChangeCause = read { commits: list[OnLine] } | reason { why: LandReason }
+
+fn change_cause(ask: Ask, read: list[OnLine]) → ChangeCause = (
+  match ask
+  | _ when ask.carries_edit() ∧ read ≠ [] → ChangeCause.read { commits = read }
+  | run { @asks } when asks.applies ≠ none → ChangeCause.reason {
+    why = LandReason.finding { row = asks.applies }
+  }
+  | run { etc } → ChangeCause.reason { why = LandReason.run }
+  | fix { etc } → ChangeCause.reason { why = LandReason.run }
+  | _ → ChangeCause.reason { why = LandReason.start }
+)
+
+rule r_a_carry_of_an_edit_names_the_commits_it_read must then (
+  ∀ ask ∈ Ask
+  · (
+    ∀ read ∈ list[OnLine]
+    · (
+      (change_cause(ask, read) is ChangeCause.read ⇔ ask.carries_edit() ∧ read ≠ [])
+      ∧ (
+        ask is Ask.run { asks = @asks } ∧ asks.applies ≠ none
+        ⇒ change_cause(ask, read) is ChangeCause.reason { why = @why } ∧ why is LandReason.finding
+      )
+    )
+  )
+)
+
+fn leaves_a_cascade(ask: Ask, discovery_changed_the_design: bool, dropped: bool) = (
+  ¬ dropped ∧ (ask is back ∨ (ask is discovery ∧ discovery_changed_the_design))
+)
+
+fn leaves_a_pass_owed(ask: Ask, a_pass_is_in_use: bool, dropped: bool) = (
+  ¬ dropped ∧ (ask = Ask.pass ∨ (ask = Ask.import ∧ a_pass_is_in_use))
+)
+
+rule r_a_dropped_change_leaves_nothing_to_follow_it must then (
+  ∀ ask ∈ Ask
+  · (
+    ∀ either ∈ bool
+    · ¬ leaves_a_cascade(ask, either, true) ∧ ¬ leaves_a_pass_owed(ask, either, true)
+  )
+)
+
+section the_jobs_own_commits_that_wait
+
+enum OwnCommit = settle_checks { at: ViewCommit } | revert | `undo` { change: ChangeId }
+  op kind(self) → JobCommitKind
+    | OwnCommit.settle_checks { etc } → JobCommitKind.settle_checks
+    | OwnCommit.revert → JobCommitKind.revert
+    | OwnCommit.undo { etc } → JobCommitKind.undo
+
+record Lands { owed: list[OwnCommit] } where sets.distinct(owed)
+
+fn next_own(lands: Lands, rows_wait: bool) → JobCommitKind? = (
+  match (first(lands.owed), rows_wait)
+  | (@own, _) when own ≠ none → own.kind()
+  | (_, true) → JobCommitKind.rows
+  | _ → none
+)
+
+rule r_rows_wait_behind_every_owed_commit must then (
+  ∀ lands ∈ Lands
+  · (
+    ∀ rows_wait ∈ bool
+    · (
+      match lands.owed = []
+      | true → next_own(lands, rows_wait) = JobCommitKind.rows ⇔ rows_wait
+      | false → (
+        next_own(lands, rows_wait)
+        ∈ { JobCommitKind.settle_checks, JobCommitKind.revert, JobCommitKind.undo }
+      )
+    )
+  )
+)
+
+effect owe_own(lands: Lands, own: OwnCommit) writes lands.owed
+  rule r_an_own_commit_is_owed_once must then (
+    lands.owed' = (match own ∈ lands.owed | true → lands.owed | false → lands.owed ++ [own])
+  )
+
+effect own_ran(lands: Lands, own: OwnCommit, end: LandEnd) writes lands.owed
+  rule r_an_own_commit_is_owed_until_it_lands must then (
+    match end
+    | LandEnd.landed → own ∉ lands.owed' ∧ (∀ o ∈ lands.owed · o ≠ own ⇒ o ∈ lands.owed')
+    | _ → lands.owed' = lands.owed
+  )
+
+section what_a_lands_build_does
+
+enum BuildStep =
+  | layers_at_land
+  | stamps
+  | works
+  | removals
+  | derived
+  | checked_against_the_tip
+  | rows_held_back
+  | layers_after_land
+  | carried_shape
+
+const every_land_builds: list[BuildStep] = [
+  BuildStep.works,
+  BuildStep.removals,
+  BuildStep.derived,
+  BuildStep.checked_against_the_tip
+]
+
+fn build_steps(dropped: bool, carries_back: bool) → list[BuildStep]
+  | true, _ → every_land_builds
+  | false, false → (
+    [BuildStep.layers_at_land, BuildStep.stamps]
+    ++ every_land_builds
+    ++ [BuildStep.rows_held_back, BuildStep.layers_after_land]
+  )
+  | false, true → (
+    [BuildStep.layers_at_land, BuildStep.stamps]
+    ++ every_land_builds
+    ++ [BuildStep.rows_held_back, BuildStep.layers_after_land, BuildStep.carried_shape]
+  )
+
+rule r_a_dropped_change_lands_nothing_a_layer_writes must then (
+  ∀ back ∈ bool
+  · (
+    BuildStep.layers_at_land ∉ build_steps(true, back)
+    ∧ BuildStep.layers_after_land ∉ build_steps(true, back)
+  )
+)
+
+rule r_every_land_does_the_common_steps must then (
+  ∀ dropped, back ∈ bool · ∀ step ∈ every_land_builds · step ∈ build_steps(dropped, back)
+)
+
+rule r_every_land_is_checked_against_the_tip must then (
+  BuildStep.checked_against_the_tip ∈ every_land_builds
+)
+
+section who_writes_what
+
+enum KeptFolder = design | shared
+
+enum WrittenBy = stage { part: set[RepoPath] } | engine | taken | moved | person
+
+const engine_files: set[RepoPath] ∈ set[RepoPath]
+
+fn may_write(writer: WrittenBy, path: RepoPath, kept: KeptFolder?) → bool
+  | _, _, none → true
+  | WrittenBy.moved, _, _ → true
+  | WrittenBy.person, _, @folder → folder = KeptFolder.design
+  | _, _, KeptFolder.design → false
+  | stage { @part }, @path, KeptFolder.shared → path ∈ part
+  | WrittenBy.engine, @path, KeptFolder.shared → path ∈ engine_files
+  | WrittenBy.taken, _, KeptFolder.shared → false
+
+rule r_a_stage_writes_only_its_own_record must then (
+  ∀ part ∈ set[RepoPath]
+  · ∀ p ∈ RepoPath · may_write(WrittenBy.stage { part }, p, KeptFolder.shared) ⇔ p ∈ part
+)
+
+rule r_the_engine_writes_only_its_files must then (
+  ∀ p ∈ RepoPath · may_write(WrittenBy.engine, p, KeptFolder.shared) ⇔ p ∈ engine_files
+)
+
+rule r_no_stage_writes_the_design_as_a_file must then (
+  ∀ part ∈ set[RepoPath]
+  · ∀ p ∈ RepoPath · ¬ may_write(WrittenBy.stage { part }, p, KeptFolder.design)
+)
+
+section what_a_land_carries
+
+record Tree { files: map[RepoPath, text] }
+
+fn replayed(tip: Tree, was: Tree, built: Tree, merges: set[RepoPath], after_land: set[RepoPath]) → (
+  Tree ∪ Unbuilt
+) ∈ Tree ∪ Unbuilt where (
+  match self
+  | ∈ Tree → (
+    ∀ p ∈ RepoPath
+    · (
+      match (p ∈ merges, lookup(built.files, p) = lookup(was.files, p))
+      | (true, false) → (
+        lookup(tip.files, p) = lookup(was.files, p) ⇒ lookup(self.files, p) = lookup(built.files, p)
+      )
+      | (_, true) → lookup(self.files, p) = lookup(tip.files, p)
+      | (_, false) → (
+        match lookup(tip.files, p) = lookup(was.files, p)
+        | true → lookup(self.files, p) = lookup(built.files, p)
+        | false → p ∈ after_land ∧ lookup(self.files, p) = lookup(tip.files, p)
+      )
+    )
+  )
+  | @why → (
+    why is moved { paths = @paths, links = @links }
+    ∧ (paths ≠ [] ∨ links ≠ [])
+    ∧ (links ≠ [] ⇒ merges ≠ {})
+    ∧ (
+      ∀ p ∈ paths
+      · (
+        p ∉ after_land
+        ∧ (
+          p ∈ merges
+          ∨ (
+            lookup(tip.files, p) ≠ lookup(was.files, p)
+            ∧ lookup(built.files, p) ≠ lookup(was.files, p)
+          )
+        )
+      )
+    )
+  )
+)
+
+fn removals(
+  gone: bool,
+  wrote: map[RepoPath, text],
+  own_folder: set[RepoPath],
+  still_written: set[RepoPath],
+  tip: Tree
+) → set[RepoPath] = (
+  match gone
+  | false → {}
+  | true → (
+    each p ∈ sets.keys(wrote)
+    where p ∈ own_folder ∨ (lookup(tip.files, p) = lookup(wrote, p) ∧ p ∉ still_written)
+    · p
+  )
+)
+  rule r_a_changed_file_outlives_its_stage must then (
+    ∀ p ∈ RepoPath · p ∉ own_folder ∧ lookup(tip.files, p) ≠ lookup(wrote, p) ⇒ p ∉ result
+  )
+
+rule r_a_change_lands_whole_on_an_unmoved_tip must then (
+  ∀ was, built ∈ Tree · ∀ after ∈ set[RepoPath] · replayed(was, was, built, {}, after) ∈ Tree
+)
+
+fn begins(land_begun: Begun, unchanged: bool) → LandAsk? = (
+  match unchanged | true → none | false → LandAsk { run = Journal.begin { begun = land_begun } }
+)
+
+rule r_a_build_that_changes_nothing_moves_no_branch must then (
+  ∀ built ∈ Begun · begins(built, true) = none ∧ begins(built, false) ≠ none
+)
+
+section rows_that_wait
+
+record Waiting {
+  rows: map[RowId, text],
+  closes: map[RowId, SentWords],
+  kept: map[RepoPath, BlobId?],
+  agreed: map[NodeKey, ShortHash],
+  same: SaysSame,
+  stamps: bool
+}
+
+effect rows_landed(
+  waiting: Waiting,
+  carried: Waiting
+) writes waiting.rows, waiting.closes, waiting.kept, waiting.agreed, waiting.same, waiting.stamps
+  rule r_landed_stamps_stop_waiting must then (
+    (waiting.stamps' ⇔ waiting.stamps ∧ ¬ carried.stamps)
+    ∧ (
+      ∀ node ∈ NodeKey
+      · (
+        match node ∈ sets.keys(carried.agreed)
+        | true → lookup(waiting.agreed', node) = none
+        | false → lookup(waiting.agreed', node) = lookup(waiting.agreed, node)
+      )
+    )
+  )
+  rule r_what_says_the_same_waits_only_if_it_changed_since must then (
+    ∀ node ∈ NodeKey
+    · (
+      match lookup(waiting.same.nodes, node) = lookup(carried.same.nodes, node)
+      | true → lookup(waiting.same.nodes', node) = none
+      | false → lookup(waiting.same.nodes', node) = lookup(waiting.same.nodes, node)
+    )
+  )
+  rule r_a_row_changed_since_still_waits must then (
+    ∀ id ∈ RowId
+    · (
+      match lookup(waiting.rows, id) = lookup(carried.rows, id)
+      | true → lookup(waiting.rows', id) = none
+      | false → lookup(waiting.rows', id) = lookup(waiting.rows, id)
+    )
+  )
+  rule r_a_landed_close_stops_waiting must then (
+    ∀ id ∈ RowId
+    · (
+      match id ∈ sets.keys(carried.closes)
+      | true → lookup(waiting.closes', id) = none
+      | false → lookup(waiting.closes', id) = lookup(waiting.closes, id)
+    )
+  )
+  rule r_a_landed_edit_stops_waiting must then (
+    ∀ p ∈ RepoPath
+    · (
+      match p ∈ sets.keys(carried.kept)
+      | true → p ∉ sets.keys(waiting.kept')
+      | false → lookup(waiting.kept', p) = lookup(waiting.kept, p)
+    )
+  )
+
+section commits_under_a_running_change
+
+record UnderSeen { change: ChangeId, writes: set[RepoPath], changed: set[RepoPath] }
+
+fn overlaps(seen: UnderSeen) → set[RepoPath] = seen.writes ∩ seen.changed
+
+fn extends(seen: UnderSeen?, runs: ChangeId?) → StateFoundKind? = (
+  match seen
+  | none → StateFoundKind.unmoved
+  | @under → (
+    match (overlaps(under) = {}, runs)
+    | (false, _) → StateFoundKind.touches
+    | (true, none) → StateFoundKind.no_change
+    | (true, @change) when change ≠ under.change → StateFoundKind.unmoved
+    | _ → none
+  )
+)
+
+rule r_a_change_goes_on_only_over_commits_apart_from_it must then (
+  ∀ seen ∈ UnderSeen · extends(seen, seen.change) = none ⇔ seen.writes ∩ seen.changed = {}
+)
+
+rule r_a_person_writes_the_design_and_never_the_shared_record must then (
+  ∀ p ∈ RepoPath
+  · (
+    may_write(WrittenBy.person, p, KeptFolder.design)
+    ∧ ¬ may_write(WrittenBy.person, p, KeptFolder.shared)
+  )
+)
+
+rule r_a_replay_overwrites_nobody must then (
+  ∀ tip, was, built ∈ Tree
+  · (
+    ∀ after ∈ set[RepoPath]
+    · (
+      ∀ p ∈ RepoPath
+      · (
+        match replayed(tip, was, built, {}, after)
+        | @landed ∈ Tree → (
+          lookup(tip.files, p) ≠ lookup(was.files, p)
+          ⇒ lookup(landed.files, p) = lookup(tip.files, p)
+        )
+        | _ → true
+      )
+    )
+  )
+)
+
+rule r_a_change_is_told_why_it_cannot_go_on must then (
+  ∀ seen ∈ UnderSeen
+  · (
+    overlaps(seen) = {}
+    ⇒ (
+      extends(seen, none) = StateFoundKind.no_change
+      ∧ (∀ other ∈ ChangeId · other ≠ seen.change ⇒ extends(seen, other) = StateFoundKind.unmoved)
+    )
+  )
+)

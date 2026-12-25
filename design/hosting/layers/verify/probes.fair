@@ -1,0 +1,63 @@
+# fair
+use std.sets { union_all }
+
+section observations
+
+pub enum ProbeStatus = verified | measured | contradicted | unavailable | failed
+  subset observed = verified | measured
+  pub op finding(self) → VerifyFinding
+    | ProbeStatus.contradicted → VerifyFinding.probe_contradiction
+    | ProbeStatus.failed → VerifyFinding.probe_failed
+    | _ → VerifyFinding.probe_observation
+
+pub record ProbeRow { probe: text, observes: set[text], status: ProbeStatus }
+
+pub record ProbeScope { dir: text, required: set[text], rows: set[ProbeRow] }
+
+pub fn uncovered(required: set[text], rows: set[ProbeRow]) → set[text] = (
+  each node ∈ required
+  where ¬ (∃ row ∈ rows · row.status ∈ ProbeStatus.observed ∧ node ∈ row.observes)
+  · node
+)
+
+rule r_a_probe_that_failed_observes_nothing must then (
+  ∀ required ∈ set[text]
+  · ∀ row ∈ ProbeRow · row.status ∉ ProbeStatus.observed ⇒ uncovered(required, { row }) = required
+)
+
+pub fn judge_probes(required: set[text], rows: set[ProbeRow], strict: bool) → set[VerifyVerdict] = (
+  (each row ∈ rows · VerifyVerdict { finding = row.status.finding(), subject = row.probe })
+  ∪ (
+    each node ∈ uncovered(required, rows)
+    · VerifyVerdict {
+      finding = match strict | true → VerifyFinding.probe_failed | false → VerifyFinding.unchecked,
+      subject = node
+    }
+  )
+)
+  rule a_strict_run_fails_on_a_node_nobody_observed must when strict then (
+    ∀ node ∈ uncovered(required, rows)
+    · VerifyVerdict { finding = VerifyFinding.probe_failed, subject = node } ∈ result
+  )
+
+pub record NoProbe {}
+
+pub fn run_probes(
+  scopes: set[ProbeScope],
+  observed_nodes: set[text],
+  declared: bool,
+  require_coverage: bool
+) → bool ∪ NoProbe = (
+  match (∀ scope ∈ scopes · scope.rows = {})
+  | true → NoProbe {}
+  | false → (
+    (
+      ∀ scope ∈ scopes
+      · (
+        ∀ v ∈ judge_probes(scope.required, scope.rows, declared ∨ require_coverage)
+        · ¬ v.finding.fails()
+      )
+    )
+    ∧ (require_coverage ⇒ observed_nodes ⊆ union_all(each scope ∈ scopes · scope.required))
+  )
+)

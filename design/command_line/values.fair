@@ -1,0 +1,13 @@
+# fair
+use std.strings
+use language.base { JobHash, RepoPath }
+
+section values
+
+pub record FileLine { path: RepoPath, line: (int where self ≥ 1) }
+pub fn file_line(target: text) → Result[FileLine, text]
+  rule reads_what_is_after_the_last_colon must then (
+    ∀ at ∈ FileLine
+    · target = at.path.steps ++ ":" ++ strings.decimal(at.line) ⇒ result = Result.ok { value = at }
+  )
+  rule a_line_with_no_colon_is_refused must then ¬ strings.contains(target, ":") ⇒ result is err

@@ -94,8 +94,9 @@ enum end_event =
 
 pub component OnDisk
   var held: Parked?
-  effect record_sessions writes sessions_file
-    rule r_the_list_is_written_whole must then store.write(sessions_file)
+  var listed: list[JobSession]
+  effect record_sessions(sessions: list[JobSession]) writes listed, sessions_file
+    rule r_the_list_is_written_whole must then listed' = sessions ∧ store.write(sessions_file)
   effect write_parked(workers: list[SessionId], state: ParkState) writes held, parked_file
     rule r_a_record_is_written_whole must then (
       held' = Parked { workers, state } ∧ store.write(parked_file)
@@ -165,22 +166,22 @@ enum Target = gone | unread | folder { git: Folder }
 enum Folder = checkout_root | no_root | git_unread
 enum Fate = listed | kept | removed
 
-fn fate(target: Target) → Fate
-  | Target.gone → Fate.removed
-  | Target.unread → Fate.kept
-  | Target.folder { git = Folder.no_root } → Fate.kept
-  | Target.folder { etc } → Fate.listed
-  rule r_a_link_goes_only_with_its_folder must then result = Fate.removed ⇔ target = Target.gone
+fn fate(target: Target, job_finished: bool) → Fate
+  | _, true → Fate.removed
+  | Target.gone, _ → Fate.removed
+  | Target.unread, _ → Fate.kept
+  | Target.folder { git = Folder.no_root }, _ → Fate.kept
+  | Target.folder { etc }, _ → Fate.listed
+  rule r_a_link_goes_only_with_its_folder_or_its_job must then (
+    result = Fate.removed ⇔ job_finished ∨ target = Target.gone
+  )
   rule r_a_job_git_cannot_read_is_a_job_still must then (
-    result = Fate.listed ⇔ target is folder { @git } ∧ git ≠ Folder.no_root
+    ¬ job_finished ⇒ result = Fate.listed ⇔ target is folder { @git } ∧ git ≠ Folder.no_root
   )
 
 pub fn jobs(checkouts: list[path], sessions: list[JobSession]) → list[path] = (
   each c ∈ checkouts where ¬ (∃ s ∈ sessions · s.dir ≠ none ∧ under(c, s.dir)) · c
 )
-  rule r_a_workers_worktree_is_no_job must then (
-    ∀ c ∈ checkouts · c ∈ result ⇔ ¬ (∃ s ∈ sessions · s.dir ≠ none ∧ under(c, s.dir))
-  )
 
 section starting_a_host
 
@@ -204,12 +205,12 @@ pub interface HostSide
   ...Hosts
   ...Hostless
 
-pub enum RootFound = checkout_root | inside_a_checkout | no_checkout
+pub enum RootFound = checkout_root | inside_a_checkout { dir: path } | no_checkout
 pub enum Taken = held_elsewhere | not_the_root { why: Error } | no_repository | starts
 pub fn serve(root: RootFound, claim_free: bool, found: SocketFound) → Taken
   | RootFound.no_checkout, _, _ → Taken.no_repository
-  | RootFound.inside_a_checkout, _, _ → Taken.not_the_root {
-    why = Error.refused { why = CallRefused.not_checkout_root }
+  | RootFound.inside_a_checkout { @dir }, _, _ → Taken.not_the_root {
+    why = Error.refused { why = CallRefused.not_checkout_root { dir } }
   }
   | _, true, { SocketFound.no_file, SocketFound.stale_file } → Taken.starts
   | _, _, _ → Taken.held_elsewhere

@@ -1,6 +1,7 @@
 # fair
 use language.base { JobHash, NonNeg, RepoPath, SentWords }
-use hosting.changes { ChangeId, Decision, Recovery, Row, RowsPage, TaskId }
+use hosting.changes { ChangeId, Decision, Recovery, TaskId }
+use hosting.layers.propagate { Row, RowsPage }
 use hosting.project.checks { CheckResult, CheckStatus }
 use repository.git { Rev }
 use repository.project { OnLine }
@@ -21,7 +22,13 @@ pub record HostStatus {
   etc
 }
   via wire { case = snake }
-pub record CrewMember { session_id: SessionId, tile: text?, task: TaskId?, worktree: path?, etc }
+pub record CrewMember {
+  session_id: SessionId via wire_name { name = "session" },
+  tile: text?,
+  task: TaskId?,
+  worktree: path?,
+  etc
+}
   via wire { case = snake }
 pub record ReviewerStatus { id: SessionId, tip: Rev, started: time }
 
@@ -43,47 +50,10 @@ pub enum EventWaits =
 rule r_a_settled_event_offers_nothing must then (
   ∀ w ∈ EventWaits · ∀ id ∈ EventId · w.offers(id) ≠ [] ⇒ w.is_open()
 )
-rule r_an_offer_is_sent_back_as_it_was_given must then (
-  ∀ w ∈ EventWaits
-  · (
-    ∀ id ∈ EventId
-    · (
-      ∀ d ∈ w.offers(id)
-      · (
-        match (w, d)
-        | (EventWaits.decision { @decision }, Decides.engine { @decided }) → (
-          decided ∈ decision.offers()
-        )
-        | (EventWaits.choices { @choices }, Decides.event { id = @at_event, @choice }) → (
-          at_event = id ∧ choice ∈ choices
-        )
-        | (_, _) → false
-      )
-    )
-  )
-)
-
-rule r_every_choice_is_offered must then (
-  ∀ w ∈ EventWaits
-  · (
-    ∀ id ∈ EventId
-    · (
-      match w
-      | EventWaits.nothing → true
-      | EventWaits.decision { @decision } → (
-        ∀ d ∈ decision.offers() · Decides.engine { decided = d } ∈ w.offers(id)
-      )
-      | EventWaits.choices { @choices } → (
-        ∀ c ∈ choices · Decides.event { id, choice = c } ∈ w.offers(id)
-      )
-    )
-  )
-)
-
 pub enum Details =
   | event { event: Event, waits: EventWaits }
   | compacted { id: EventId }
-  | change { id: ChangeId, seated: list[(TaskId, SessionId)], recovery: list[Recovery] = [] }
+  | change { id: ChangeId, seated: list[(TaskId, SessionId)], recovery: list[Recovery] = [], etc }
   | landed { change: ChangeId, landed: Rev }
   | worker { worker: CrewMember }
   | rows { page: RowsPage }
@@ -93,7 +63,9 @@ section what_a_call_gives_back
 
 pub enum Ran = began { change: ChangeId } | waits
   via wire { case = snake }
-pub enum CheckReply = ran { run: NonNeg?, outcome: CheckResult } | queued { status: CheckStatus }
+pub enum CheckReply =
+  | ran { run: NonNeg?, outcome: CheckResult via wire_name { name = "result" } }
+  | queued { status: CheckStatus }
   via wire { case = snake }
 pub record Finished { retired: list[SessionId], dropped: ChangeId?, etc }
   via wire { case = snake }
@@ -163,13 +135,15 @@ pub fn listed(root: path, host: JobHost) → ListedJob = ListedJob {
 }
 fn job_hash(root: path) → JobHash ∈ JobHash
 
-rule r_a_job_lists_as_not_started_only_when_none_runs must then (
+rule r_a_listing_says_what_a_call_would_find must then (
   ∀ s ∈ JobStanding
   · (
-    (JobHost.of(s) = JobHost.not_started ⇔ s = JobStanding.idle)
-    ∧ (JobHost.of(s) = JobHost.unreached ⇔ s is unreached)
-    ∧ (JobHost.of(s) = JobHost.restarting ⇔ s = JobStanding.restarting)
-    ∧ (JobHost.of(s) = JobHost.parked ⇔ s = JobStanding.parked)
+    (JobHost.of(s) = JobHost.unreached ⇔ s.client() is err)
+    ∧ (
+      JobHost.of(s) ∈ { JobHost.served_elsewhere, JobHost.restarting }
+      ⇔ s.is_active() = Result.ok { value = true }
+    )
+    ∧ JobHost.of(s) ∉ { JobHost.served_here, JobHost.joined_here }
   )
 )
 

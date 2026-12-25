@@ -1,0 +1,210 @@
+# fair
+use language.base { CheckEnd, Digest, NoVerdict, RepoPath, TreeId, check_of_tree }
+use hosting.layers { StageKey }
+use std.clock
+use std.observed { observed }
+use std.slot
+use repository.project { ReadCommit, ViewCommit }
+
+section which_asks_share_one_run
+
+enum KeyCheck =
+  | design { own: bool }
+  | declared { declared: Declared }
+  | run { stage: StageKey, compile_only: bool }
+
+record RunKey {
+  tree: TreeId,
+  commit: ReadCommit,
+  on: ViewCommit,
+  check: KeyCheck,
+  target: CheckTarget,
+  included: map[RepoPath, Digest]?
+}
+
+fn key_of(ask: CheckAsk) → RunKey = RunKey {
+  tree = ask.on.tree,
+  commit = ask.on.commit,
+  on = ask.on.on,
+  check = (
+    match ask.asked
+    | Asked.design { etc } → KeyCheck.design { own = ask.on.own }
+    | Asked.declared { @declared, etc } → KeyCheck.declared { declared }
+    | Asked.run { @stage, @compile_only, etc } → KeyCheck.run { stage, compile_only }
+  ),
+  target = (
+    match ask.asked
+    | Asked.design { etc } → no_target
+    | Asked.declared { @target, etc } → target
+    | Asked.run { @target, etc } → target
+  ),
+  included = match ask.asked | Asked.design { etc } → none | _ → ask.on.included
+}
+
+rule r_one_run_answers_each_program_ask_that_joined_it must then (
+  ∀ a, b ∈ CheckAsk
+  · (
+    key_of(a) = key_of(b) ∧ ¬ (a.asked is design)
+    ⇒ (
+      call_of(a) = call_of(b)
+      ∧ relaxed(a.asked) = relaxed(b.asked)
+      ∧ on_digest(a.on) = on_digest(b.on)
+    )
+  )
+)
+
+record DesignMemo { tree: TreeId, on: ViewCommit }
+
+fn memo_answers(memo: DesignMemo?, ask: CheckAsk) → bool = (
+  match memo
+  | none → false
+  | @kept → ask.asked is design ∧ kept.tree = ask.on.tree ∧ kept.on = ask.on.on
+)
+
+rule r_a_program_run_answers_whoever_joined_it must then (
+  ∀ first, joined ∈ CheckAsk
+  · (
+    ∀ left ∈ Leaves
+    · (
+      key_of(first) = key_of(joined) ∧ ¬ (first.asked is design)
+      ⇒ result_of(joined, first.on, left).answers(joined)
+      ⇔ check_of_tree(end_of(joined.asked, left))
+    )
+  )
+)
+
+section one_run_from_its_ask_to_its_end
+
+pub enum Stand = queued | reading | placed | running | withdrawn | stopping | abandoned | done
+  subset joinable = queued | reading | placed | running
+  subset in_a_slot = placed | running | stopping | abandoned
+  subset told_of = abandoned | done
+
+enum RunEvent =
+  | begins via observed
+  | slot_free { is_first: bool } via observed
+  | staged via observed
+  | target_ready via observed
+  | target_left via observed
+  | ends { end: CheckEnd } via observed
+  | unset { why: NoVerdict } via observed
+  | thread_lost via observed
+  | asked_again via observed
+  | stopped_by_a_person via observed
+  | pool_stop via observed
+  | stop_wait_over via clock.timer { after = stop_heard_by }
+
+const stop_wait: duration = 3s
+
+const stop_heard_by: duration = stop_wait × 2
+
+record AskedRun {
+  stand: Stand,
+  slots: slot.pool,
+  in_process: bool,
+  builds: bool,
+  holds_target: bool,
+  pool_stopped: bool,
+  askers: (int where self ≥ 1),
+  told: (int where self ∈ 0 .. 1),
+  heard: CheckEnd?
+}
+
+fn stopped_end(in_process: bool, pool_stopped: bool) → CheckEnd = CheckEnd.no_verdict {
+  why = (
+    match pool_stopped ∧ ¬ in_process | true → NoVerdict.pool_stopped | false → NoVerdict.stopped
+  )
+}
+
+effect tell(end: CheckEnd) writes told, heard
+  rule each_asker_is_told_once must then told = 0 ∧ told' = 1 ∧ heard' = end
+
+effect leave_slot writes slots.held, holds_target do leave_target, slot.free(slots)
+
+effect hold_target writes holds_target
+  rule the_target_is_this_runs must then holds_target'
+
+effect leave_target writes holds_target
+  rule the_next_build_may_go must then ¬ holds_target'
+
+effect one_more_asks writes askers
+  rule one_more_waits must then askers' = askers + 1
+
+effect stop_pool writes pool_stopped
+  rule the_pool_stays_stopped must then pool_stopped'
+
+machine asked_run over AskedRun.stand on RunEvent initial queued terminal done
+  queued on begins
+    | in_process → reading
+    | else → stay
+  queued on slot_free { @is_first }
+    | pool_stopped ∧ ¬ in_process → done do tell(stopped_end(in_process, pool_stopped))
+    | is_first ∧ ¬ in_process ∧ slot.room(slots) → placed do slot.claim(slots)
+    | else → stay
+  queued on unset { @why } → done do tell(CheckEnd.no_verdict { why })
+  placed on staged
+    | ¬ builds → running
+    | else → stay
+  placed on target_ready
+    | builds → running do hold_target
+    | else → stay
+  placed on unset { @why } → done do leave_slot, tell(CheckEnd.no_verdict { why })
+  running on target_left → stay do leave_target
+  reading on ends { @end } → done do tell(end)
+  running on ends { @end } → done do leave_slot, tell(end)
+  queued, reading on asked_again
+    | ¬ pool_stopped → stay do one_more_asks
+    | else → done do tell(stopped_end(in_process, pool_stopped))
+  placed, running on asked_again
+    | ¬ pool_stopped → stay do one_more_asks
+    | else → abandoned do tell(stopped_end(in_process, pool_stopped))
+  queued, reading on stopped_by_a_person → withdrawn
+  placed, running on stopped_by_a_person → stopping
+  joinable on pool_stop → stay do stop_pool
+  withdrawn, stopping on pool_stop → stay do stop_pool
+  withdrawn on ends { @end } → done do tell(end)
+  stopping on ends { @end } → done do leave_slot, tell(end)
+  withdrawn on unset { @why } → done do tell(CheckEnd.no_verdict { why })
+  stopping on unset { @why } → done do leave_slot, tell(CheckEnd.no_verdict { why })
+  stopping on target_left → stay do leave_target
+  withdrawn on asked_again, stop_wait_over → done do tell(stopped_end(in_process, pool_stopped))
+  stopping on asked_again, stop_wait_over → abandoned do tell(stopped_end(in_process, pool_stopped))
+  queued, reading, withdrawn on thread_lost → done do tell(
+    CheckEnd.no_verdict { why = NoVerdict.unheard }
+  )
+  placed, running, stopping on thread_lost → done do leave_slot, tell(
+    CheckEnd.no_verdict { why = NoVerdict.unheard }
+  )
+  abandoned on ends, unset, thread_lost → done do leave_slot
+  abandoned on target_left → stay do leave_target
+  queued on staged, target_ready, target_left, ends, stop_wait_over → stay
+  reading on begins, slot_free, staged, target_ready, target_left, unset, stop_wait_over → stay
+  running on begins, slot_free, staged, target_ready, unset, stop_wait_over → stay
+  placed on begins, slot_free, target_left, ends, stop_wait_over → stay
+  withdrawn on begins, slot_free, staged, target_ready, target_left, stopped_by_a_person → stay
+  stopping, abandoned on target_ready
+    | builds → stay do hold_target
+    | else → stay
+  stopping on begins, slot_free, staged, stopped_by_a_person → stay
+  abandoned on begins, slot_free, staged, stop_wait_over → stay
+  abandoned on asked_again, stopped_by_a_person, pool_stop → stay
+  rule every_asker_hears_exactly_once must then told = 1 ⇔ stand ∈ Stand.told_of
+  rule what_is_told_is_kept must then told = 1 ⇔ heard ≠ none
+  rule a_program_runs_only_in_a_slot_it_holds must then stand ∈ Stand.in_a_slot ⇒ slots.held ≥ 1
+  rule a_slot_is_given_back_once must when stand ∈ Stand.in_a_slot ∧ ends then (
+    stand' = done ⇒ slots.held' = slots.held - 1
+  )
+  rule a_build_starts_only_with_the_target must when staged then (
+    stand' = running ∧ stand = placed ⇒ ¬ builds
+  )
+  rule the_target_is_held_only_in_a_slot must then holds_target ⇒ stand ∈ Stand.in_a_slot
+  rule slots_go_in_the_order_of_the_asks must when slot_free { @is_first } then (
+    stand' = placed ∧ stand = queued ⇒ is_first
+  )
+  rule a_stopped_pool_gives_no_slot must then slots.held' > slots.held ⇒ ¬ pool_stopped
+  rule nobody_joins_a_stopped_run must when asked_again then (
+    askers' ≠ askers ⇒ stand ∈ Stand.joinable ∧ ¬ pool_stopped
+  )
+  rule a_stop_is_heard_in_time must when stopped_by_a_person then (
+    ◇≤ stop_heard_by · stand ∈ { abandoned, done }
+  )
