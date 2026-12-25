@@ -27,3 +27,13 @@ deliver.check fair_protocol_test {
   program = "cargo",
   args = ["test", "-p", "fair-protocol", "--all-features"]
 }
+deliver.check fair_checkout_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fair-checkout", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fair_checkout_test { program = "cargo", args = ["test", "-p", "fair-checkout"] }
+deliver.check fair_git_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fair-git", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fair_git_test { program = "cargo", args = ["test", "-p", "fair-git"] }
