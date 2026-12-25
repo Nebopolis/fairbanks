@@ -1,0 +1,315 @@
+# fair
+use std.observed
+use std.sets
+use std.strings
+use language { Design, LayerName }
+use language.base { BlobId, CommitId, NodeKey, NonNeg, PartKey, PathChange, Rename, RepoEntry }
+use language.base { RepoPath, SentWords }
+use language.code { ItemKey, ReadFile }
+
+section which_way_a_task_moves_content
+
+pub enum Direction = carry | import | back | finish
+  provides language.base.Word
+    op word = name_of(this)
+  pub op is_outward(self) → bool = self ∈ { Direction.carry, Direction.import }
+  pub op runs_checks(self) → bool = self ≠ Direction.import
+
+pub opaque record Steps { transforms: list[Transform], judges: bool }
+  pub op `none`() → Steps = Steps { transforms = [], judges = false }
+  pub op judgement() → Steps = Steps { transforms = [], judges = true }
+  pub op transform(one: Transform) → Steps = Steps { transforms = [one], judges = false }
+  pub op then_judgement(self) → Steps = Steps { ...self, judges = true }
+
+pub interface Transform
+  op name() → Label
+  op run(task: TaskOver) → Result[Transformed, LayerError]
+
+section what_a_plan_says_of_a_task
+
+pub enum TaskWhy =
+  | import
+  | follows
+  | not_carried
+  | inputs_changed
+  | hand_edit
+  | upstream
+  | forced
+  | pass
+  | decided
+  | stated
+  | shape
+  | found
+  | unrealized
+  | critic
+  | consolidate
+  provides language.base.Word
+    op word = task_why_word(this)
+
+fn task_why_word(why: TaskWhy) → text
+  | TaskWhy.not_carried → "not carried"
+  | TaskWhy.inputs_changed → "inputs changed"
+  | TaskWhy.hand_edit → "hand edit"
+  | _ → name_of(why)
+
+pub record TaskFacts {
+  units: list[UnitKey],
+  direction: Direction,
+  parts: list[UnitKey] = [],
+  stale: list[UnitKey] = [],
+  changed: list[PartKey] = [],
+  unchanged: set[NodeKey] = {},
+  fresh: bool = false,
+  forced: list[UnitKey] = [],
+  removed: (Scoped[RepoPath] where scope = PathScope.of_deliverable) = nothing_of(
+    PathScope.of_deliverable
+  ),
+  reworks: (Scoped[RepoPath] where scope = PathScope.of_granted) = nothing_of(PathScope.of_granted),
+  stands: Stands = Stands {},
+  carried: set[NodeKey] = {},
+  renamed: (Scoped[Rename] where scope = PathScope.of_deliverable) = nothing_of(
+    PathScope.of_deliverable
+  ),
+  shapes: list[ShapeMoved] = [],
+  wide: bool = false,
+  why: list[TaskWhy] = [],
+  edits: (Scoped[HandEdit] where scope = PathScope.of_units) = nothing_of(PathScope.of_units),
+  reported: bool = false,
+  upstream_hints: UpstreamHints = UpstreamHints {}
+}
+
+fn nothing_of[T](scope: PathScope) → Scoped[T] = Scoped { scope, items = [] }
+
+pub opaque record TaskOver { over: Over, shape: Shape, facts: TaskFacts, layer: LayerName }
+  pub op new_brief(self) → BriefText = BriefText { by = Teller.layer { name = self.layer } }
+
+pub record UpstreamHints {
+  summaries: list[(LayerName, SentWords)] = [],
+  findings: list[(LayerName, CriticFinding)] = [],
+  verify_outcomes: list[UpstreamCheck] = []
+}
+pub record UpstreamCheck { layer: LayerName, check: text, passed: bool, summary: text }
+
+section what_one_task_gives_another
+
+pub record ShapeMoved { item: ItemKey, shape: text? }
+pub record Referrers {
+  sure: list[(UnitKey, list[ShapeMoved])] = [],
+  candidates: list[(UnitKey, list[ShapeMoved])] = []
+}
+
+pub enum Token =
+  | content { path: RepoPath }
+  | shape { path: RepoPath }
+  | oracle { part: PartKey }
+  | skeleton { part: PartKey }
+  | tests { part: PartKey }
+  | part { part: PartKey }
+  pub op covered_by_output(self, output: RepoEntry) → bool
+    | Token.content { @path }, _ → entry_covers(output, path)
+    | _, _ → false
+
+pub record Reads { gives: set[Token] = {}, needs: set[Token] = {} }
+
+pub record OrderFacts {
+  units: list[UnitKey],
+  changed: (Scoped[PartKey] where scope = PathScope.of_units) = nothing_of(PathScope.of_units),
+  added: (Scoped[PartKey] where scope = PathScope.of_units) = nothing_of(PathScope.of_units),
+  shapes: map[UnitKey, list[ShapeMoved]] = {},
+  index: Index? = none
+}
+
+pub opaque record Index { shapes: map[ItemKey, text] }
+
+section edits_and_changes
+
+pub opaque record ChangeId { number: (int where self ≥ 1) }
+  provides language.base.Word
+    op word = "c" ++ strings.decimal(this.number)
+  pub op made(last: ChangeId?) → ChangeId = (
+    match last | none → ChangeId { number = 1 } | @prior → ChangeId { number = prior.number + 1 }
+  )
+    rule made_is_new must then last = none ∨ last.number < result.number
+
+pub enum EditBlobs = recorded { was: BlobId, now: BlobId? } | added { now: BlobId }
+  pub op kept(self) → BlobId?
+    | EditBlobs.recorded { @now, etc } → now
+    | EditBlobs.added { @now } → now
+
+pub opaque record HandEdit { pub path: RepoPath, edit: EditBlobs }
+  pub op removed(self) → bool = self.edit.kept() = none
+  pub op added(self) → bool = self.edit is added
+    rule added_is_no_removal must when result then ¬ self.removed()
+  pub op was(self) → BlobId? = match self.edit | EditBlobs.recorded { @was, etc } → was | _ → none
+
+pub fn code_of(path: RepoPath, raw: text) → Result[ReadFile?, LayerError] ∈ Result[
+  ReadFile?,
+  LayerError
+] where match self | Result.ok { value = @read } when read ≠ none → read.path = path | _ → true
+
+pub opaque record ChangedFiles { paths: map[RepoPath, text?] }
+  pub op holds(self, path: RepoPath) → bool = path ∈ sets.keys(self.paths)
+  pub op read(self, path: RepoPath) → text? = (
+    match lookup(self.paths, path) | none → none | @written → written
+  )
+
+pub record Stands { whole: bool = false, paths: set[RepoPath] = {} }
+
+section landing
+
+pub enum LandKind = carry | cascade | back
+
+pub record LandFacts {
+  change: ChangeId,
+  kind: LandKind,
+  prior: Design,
+  written: (Scoped[RepoPath] where scope = PathScope.of_deliverable) = nothing_of(
+    PathScope.of_deliverable
+  ),
+  edits: (Scoped[HandEdit] where scope = PathScope.of_deliverable) = nothing_of(
+    PathScope.of_deliverable
+  ),
+  stands: Stands = Stands {},
+  tasked: set[UnitKey] = {},
+  behind: set[UnitKey] = {},
+  untouched: (Scoped[RepoPath] where scope = PathScope.of_deliverable) = nothing_of(
+    PathScope.of_deliverable
+  ),
+  shared: set[RepoPath]? = none,
+  ties_changed: bool = false
+} where behind ≠ {} ⇒ kind = LandKind.cascade
+
+pub opaque record LandOver { over: Over, shape: Shape, facts: LandFacts }
+
+pub opaque record Gone { change: ChangeId, left: set[RepoPath] }
+
+section passes
+
+pub opaque record Commit { id: CommitId, paths: list[RepoPath] }
+pub opaque record History { commits: list[Commit] }
+  pub op recent(self, limit: NonNeg) → list[Commit] = take(self.commits, limit)
+  pub op read_before(self, commit: Commit, path: RepoPath) → text? ∈ text?
+    via observed.observed
+
+pub record PassFacts { index: Index?, history: History }
+
+pub record Asked { wrote: Decided, asks: list[(NodeKey, language.base.CitedText)] }
+
+pub opaque record Batch {
+  stage: StageKey,
+  part: UnitKey,
+  text: LayerWords,
+  grant: list[RepoEntry] = []
+}
+
+pub fn batches_of(
+  stage: StageKey,
+  asks: list[(NodeKey, language.base.CitedText)],
+  room: NonNeg?
+) → list[Batch]
+  rule batches_of_ask_each_node_once_in_order must then (
+    ∃ cuts ∈ list[list[(NodeKey, language.base.CitedText)]]
+    · (
+      flatten(cuts) = asks
+      ∧ length(result) = length(cuts)
+      ∧ (∀ cut ∈ cuts · cut ≠ [] ∧ (room = none ∨ length(cut) ≤ room ∨ length(cut) = 1))
+      ∧ (
+        ∀ i ∈ 0 .. length(cuts) - 1
+        · (
+          match (nth(cuts, i), nth(result, i))
+          | (@cut, @batch) when cut ≠ none ∧ batch ≠ none → (
+            batch.stage = stage
+            ∧ batch.grant = []
+            ∧ batch_named_by_first(batch, cut)
+            ∧ (
+              ∀ ask ∈ cut
+              · strings.contains(
+                said(batch.text),
+                said(LayerWords { by = batch.text.by, text = ask.1 })
+              )
+            )
+            ∧ (i < length(cuts) - 1 ⇒ room ≠ none ∧ length(cut) ≥ room)
+          )
+          | _ → false
+        )
+      )
+    )
+  )
+
+fn batch_named_by_first(batch: Batch, cut: list[(NodeKey, language.base.CitedText)]) → bool = (
+  match first(cut) | none → false | @lead → batch.part = unit_of_node(lead.0)
+)
+
+section audits_after_a_carry
+
+pub enum AuditPolicy =
+  | read_only
+  | consolidate { max_passes: (int where self ≥ 1), verify_after_final: bool }
+  pub op DEFAULT() → AuditPolicy = AuditPolicy.consolidate {
+    max_passes = 2,
+    verify_after_final = true
+  }
+  pub op ONE_PASS() → AuditPolicy = AuditPolicy.consolidate {
+    max_passes = 1,
+    verify_after_final = false
+  }
+  pub op max_consolidator_passes(self) → NonNeg
+    | AuditPolicy.read_only → 0
+    | AuditPolicy.consolidate { @max_passes, etc } → max_passes
+  pub op spawns_consolidators(self, completed: NonNeg) → bool = (
+    completed < self.max_consolidator_passes()
+  )
+  pub op verifies_after(self, pass: NonNeg) → bool
+    | AuditPolicy.read_only, _ → false
+    | AuditPolicy.consolidate { @max_passes, @verify_after_final }, _ → (
+      pass < max_passes ∨ verify_after_final
+    )
+    rule verifies_after_each_pass_another_follows must when self.spawns_consolidators(
+      pass
+    ) then result
+
+pub record CriticFinding { files: list[RepoPath], text: LayerWords, suggested: LayerWords }
+
+section programs_that_check_an_output
+
+pub enum GapClass = fix | owed | unsupported
+
+pub opaque record StageProgram { pub path: RepoPath, invocation: StageInvocation }
+  pub op file(path: RepoPath) → StageProgram = StageProgram {
+    path,
+    invocation = StageInvocation.file
+  }
+  pub op command(path: RepoPath, program: text, args: list[text]) → StageProgram = StageProgram {
+    path,
+    invocation = StageInvocation.command { program, args }
+  }
+  pub op host(path: RepoPath) → StageProgram = StageProgram {
+    path,
+    invocation = StageInvocation.host
+  }
+  pub op words(self, dir: text, output: text, wrapper: list[text]) → list[text] = (
+    wrapper
+    ++ (
+      match self.invocation
+      | StageInvocation.command { @program, @args } → [program] ++ args
+      | _ → [dir ++ "/" ++ self.path.steps]
+    )
+    ++ [output]
+  )
+  pub op cargo_manifest(self, dir: text) → text? = (
+    match self.invocation
+    | StageInvocation.command { program = "cargo", @args } → (
+      match manifest_arg(args) | none → none | @manifest → dir ++ "/" ++ manifest
+    )
+    | _ → none
+  )
+
+enum StageInvocation = file | command { program: text, args: list[text] } | host
+
+fn manifest_arg(args: list[text]) → text?
+  | [] → none
+  | ["--manifest-path"] → none
+  | ["--manifest-path", @value, etc] → value
+  | [@arg, ...@rest] → (
+    match split_once(arg, "--manifest-path=") | ("", @value) → value | _ → manifest_arg(rest)
+  )
