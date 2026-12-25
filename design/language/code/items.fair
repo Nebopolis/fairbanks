@@ -2,7 +2,7 @@
 use std.observed
 use std.sets
 use std.strings
-use language.base { CrateName, Digest, Name, NameWord, RepoPath, ShortHash }
+use language.base { CrateName, Decimal, Digest, Name, NameWord, RepoPath, ShortHash }
 
 section the_items_of_a_file
 
@@ -172,7 +172,7 @@ pub fn shape_of(kind: ItemKind) → ItemShape?
 
 pub enum CodeConst =
   | int { value: int }
-  | ratio { value: ratio }
+  | ratio { value: Decimal }
   | millis { value: int }
   | bool_ { value: bool }
   | text { value: text }
