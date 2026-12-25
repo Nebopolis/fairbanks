@@ -1,6 +1,6 @@
 ---
 name: model
-description: Think a problem through in a small .fair model that shows how the parts of a system act on each other, and settle the change there before touching the code. Use for a fault, a design question or a change whose effects are not obvious.
+description: Think a problem through in a small .fair model that shows how the parts of a system act on each other, and settle the change there before touching the code. Use for a fault, a design question or a change whose effects are not obvious, and to rework a design folder that checks clean and still says little.
 hooks:
   PreToolUse:
     - matcher: "Read|Bash|Grep|Edit|Write|Agent"
@@ -157,6 +157,36 @@ Each finding that holds is something your model lacks. Show it there first: a pa
 A model is finished when it shows the trouble, every other way to the same trouble, and a change after which none of them happens, and when the three checks and the breaker leave nothing open. Keep it small enough to hold in mind: a few machines on one or two pages.
 
 Leave it for the next one who has a question here. Once the code is written, tie each part and each move to the code as it is now, and run `fairbanks design confirm design --all`. It records what the tied code looks like, so that a later change to it shows up in `design stale`. It says nothing of a comparison, so a running host still checks the code. Confirm a node by its name only when you have looked at its code and the node still does the same.
+
+## Rework a design that exists
+
+A design can check clean and still say little. Its rules repeat the lines they read, and only somebody who knows the code can follow it. Rework one folder at a time, on a branch that no host works on. The code stays as it is.
+
+1. **Write the story first**, before you read the folder again: who takes part, what each knows, what is promised, what is taken on trust. It is one small machine with types of its own, and it imports nothing of the folder. What an operation does to one thing is a function there that the folder uses too, so the two cannot drift apart.
+2. **Go down one layer at a time.** `fairbanks design walk design FOLDER` prints the layers. Give each operation one function that decides for one thing, with a body wherever the answer can be worked out. A function with no body promises all that somebody could get wrong.
+3. **Take the records of the folder that owns them.** A copy of another folder's fields is tied to nothing.
+4. **State each trust once**, as the contract of a function the outside gives, with `via fact` and a source a reader can check. Name whose word it is.
+5. **Cut what repeats.** A rule that gives back one case of one definition goes, and its test is tied to the definition. Export the operations and what another folder may count on, and nothing of how it is done.
+6. **Keep the ties with each edit.** `fairbanks design same design` names the code that lost its last tie. `ties.misnamed` names the reasons of tests that speak of a statement you renamed. A tie stands where a change of one side means a look at the other.
+7. **When a rule takes minutes**, it unfolds more than it speaks of. State it of the function that decides, with what that function looks up as its parameters.
+
+Then have it read by four fresh agents at the same time. Each gets the paths it may read, the one question, and nothing of what you think:
+
+| Reader | Gets | Is asked |
+|---|---|---|
+| Blind | the copy that `fairbanks design blind design OUT` writes | What is this for, who takes part, what is promised and trusted? What did you have to guess, and in which order did it make sense? |
+| `fairbanks:questioner` | the design, and in three sentences who uses the thing | Who can be let down, by what comes late, twice or never? |
+| Lazy builder | the design | Write the laziest wrong implementation that every contract and rule accepts. Which rule only repeats a line? |
+| Tie | one part of the folder and its tied code | What does the code decide that no node says? Which tie gives no reason to look? |
+
+Check each finding yourself before you act on it. Then it goes one of four ways, and you write down which:
+
+- The design is wrong or lets something wrong through: change it.
+- The code is wrong: show it with a test you throw away, and file it. Do not make the design fit.
+- The code made a choice that nobody stated: tell the owner.
+- It stays as it is, with the reason.
+
+Findings that repeat have one cause. Look for that. Run `fairbanks design poke design FOLDER` after the round, and give the next round to new readers. The folder is finished when a round changes nothing.
 
 # The language
 

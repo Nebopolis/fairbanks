@@ -74,20 +74,23 @@ fn fingerprint_of(head: list[Lexeme], rest: list[Lexeme]) → Fingerprint = Fing
   shape = stream_hash(code_tokens(head)),
   body = stream_hash(code_tokens(rest))
 }
-fn reflowed(tokens: list[CodeToken]) → list[CodeToken]
-  | [] → []
-  | [CodeToken.written { text = "," }] → []
-  | [CodeToken.written { text = "," }, @next, ...@rest] when closes_a_list(next) → (
-    [next] ++ reflowed(rest)
-  )
-  | [@token, ...@rest] → [token] ++ reflowed(rest)
+fn reflowed(earlier: list[CodeToken], tokens: list[CodeToken]) → list[CodeToken]
+  | _, [] → []
+  | _, [CodeToken.written { text = "," }] → []
+  | @read, [CodeToken.written { text = "," }, @next, ...@rest] when (
+    closes_a_list(next) ∧ ¬ makes_a_tuple_of_one(read, next)
+  ) → [next] ++ reflowed(read ++ [CodeToken.written { text = "," }, next], rest)
+  | @read, [@token, ...@rest] → [token] ++ reflowed(read ++ [token], rest)
+fn makes_a_tuple_of_one(earlier: list[CodeToken], closing: CodeToken) → bool ∈ bool where (
+  closing ≠ CodeToken.written { text = ")" } ⇒ ¬ self
+)
 fn closes_a_list(token: CodeToken) → bool = (
   match token | CodeToken.written { @text } → text ∈ { ")", "]", "}}", ">" } | _ → false
 )
 pub fn reflow_hash(item: CodeItem) → ShortHash = (
   match item.macro_generated
   | true → item.fingerprint.hash()
-  | false → stream_hash(reflowed(code_tokens(head_of(item) ++ rest_of(item))))
+  | false → stream_hash(reflowed([], code_tokens(head_of(item) ++ rest_of(item))))
 )
 fn head_of(item: CodeItem) → list[Lexeme] ∈ list[Lexeme]
   via observed.observed { of = parser }

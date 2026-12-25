@@ -47,37 +47,44 @@ pub(crate) use macros::{
 pub(crate) use resolve::{ModuleLevels, index, module_ancestors, surface};
 pub(crate) use slices::FileSlices;
 
-/// Checks whether `src` declares an out-of-line `mod <mod_name>;` and whether every matching
-/// declaration is gated by `#[cfg(test)]` (or inside a `#![cfg(test)]` file/module). Returns
-/// `None` when `src` does not declare an out-of-line `mod <mod_name>;`.
+/// Checks whether `src` declares the out-of-line module at the path `module` from it, through its
+/// inline modules, and whether every matching declaration is gated by `#[cfg(test)]` (or inside a
+/// `#![cfg(test)]` file/module). Returns `None` when `src` does not declare it.
 pub(crate) fn outline_mod_is_cfg_test(
     src: &str,
-    mod_name: &str,
+    module: &super::Symbol,
     parsing: &Parsing,
 ) -> Option<bool> {
-    if !src.contains(mod_name) {
+    let path = module.to_string();
+    let steps: Vec<&str> = path.split("::").collect();
+    if !steps.iter().all(|step| src.contains(step)) {
         return None;
     }
     let tree = parsing.rust(src)?;
     let root = tree.root_node();
-    let root_tested = attrs::inner_cfg_test(src, root);
-    let mut found = false;
-    let mut all_tested = true;
-    for child in super::children(root) {
-        if child.kind() != "mod_item" || child.child_by_field_name("body").is_some() {
-            continue;
-        }
-        let Some(name_node) = child.child_by_field_name("name") else {
+    let mut declared: Option<bool> = None;
+    // Each file or inline module on the way, with the steps left in it and whether it is test code.
+    let mut open = vec![(root, &steps[..], attrs::inner_cfg_test(src, root))];
+    while let Some((holder, steps, tested)) = open.pop() {
+        let Some((step, below)) = steps.split_first() else {
             continue;
         };
-        if super::text(src, name_node) == mod_name {
-            found = true;
-            if !(root_tested || attrs::Attrs::before(src, child).cfg_test()) {
-                all_tested = false;
+        for child in super::children(holder) {
+            let named = |name| super::text(src, name) == *step;
+            if child.kind() != "mod_item" || !child.child_by_field_name("name").is_some_and(named) {
+                continue;
+            }
+            let gated = tested || attrs::Attrs::before(src, child).cfg_test();
+            match (child.child_by_field_name("body"), below) {
+                (None, []) => declared = Some(gated && declared.unwrap_or(true)),
+                (Some(body), [_, ..]) => {
+                    open.push((body, below, gated || attrs::inner_cfg_test(src, body)));
+                }
+                (None, [_, ..]) | (Some(_), []) => {}
             }
         }
     }
-    found.then_some(all_tested)
+    declared
 }
 
 /// What the `use` items and `extern crate` renames of `src` bring in,

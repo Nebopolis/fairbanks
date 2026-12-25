@@ -32,6 +32,7 @@ use fair_git::{
 use fair_lang::{Design, DesignFiles, DesignText};
 use fair_os::{Disk, FileStream, WholeFile as _};
 
+use crate::journal::Refs;
 use crate::read::{Reader, TreeFiles, add_design, design_file, design_text};
 use crate::repository::Earlier;
 use crate::{
@@ -751,8 +752,9 @@ impl Local {
     /// it changes on the job branch `branch`, and its local files on the
     /// job's design branch, whose message names the code commit. Git access
     /// lands the code commit with the local files as files git does not
-    /// track, and moves the design branch and `landed`, which points at the
-    /// view of the two, in the branch's transaction.
+    /// track, and moves the design branch and the `landed` mark of `refs`,
+    /// which points at the view of the two, in the branch's transaction. The
+    /// `next` mark names that view before, for [`Local::rest_moved`].
     pub(crate) fn land(
         &self,
         reader: &Reader,
@@ -760,7 +762,7 @@ impl Local {
         branch: &BranchName,
         commit: &ReadCommit,
         onto: &ViewCommit,
-        landed: &RefName,
+        refs: &Refs,
     ) -> Result<Landing<ViewCommit>, ProjectError> {
         let head = git.head().git()?;
         let Some(code_head) = head.commit.filter(|_| head.branch.as_ref() == Some(branch)) else {
@@ -806,11 +808,19 @@ impl Local {
                 was: Some(at.design.id().clone()),
             },
             RefMove::Point {
-                name: landed.clone(),
+                name: refs.landed.clone(),
                 to: view.id().object(),
+            },
+            RefMove::Delete {
+                name: refs.next.clone(),
             },
         ];
         with.extend(lays(git, &design_tree));
+        let next = RefMove::Point {
+            name: refs.next.clone(),
+            to: view.id().object(),
+        };
+        git.move_refs(&[next], crate::journal::WHY).git()?;
         let exclude = planned.keep.written_in(git, &planned.tree)?.rules();
         let moving = Land {
             change: code.id(),
@@ -822,6 +832,51 @@ impl Local {
             why: crate::journal::WHY,
         };
         Ok(git.land(&moving).git()?.map(|()| view))
+    }
+
+    /// Whether a land of the view `next`, built on the view `onto`, moved its
+    /// first ref, with the job branch now at `tip`; the refs of `refs` and the
+    /// design branch that were left then move after it. A land that changes no
+    /// code moves the design branch first.
+    pub(crate) fn rest_moved(
+        &self,
+        git: &GitWriter,
+        tip: &CommitId,
+        next: &ViewCommit,
+        onto: &ViewCommit,
+        refs: &Refs,
+    ) -> Result<bool, ProjectError> {
+        let (now, was) = (Local::split(git, next)?, Local::split(git, onto)?);
+        let design = self.design_head(git)?;
+        let follows = git.is_ancestor(now.design.id(), design.id()).git()?;
+        let begun = if now.code == was.code {
+            follows
+        } else {
+            git.is_ancestor(now.code.id(), tip).git()?
+        };
+        if !begun {
+            return Ok(false);
+        }
+        let mut moves = vec![RefMove::Point {
+            name: refs.landed.clone(),
+            to: next.id().object(),
+        }];
+        if !follows {
+            moves.push(RefMove::Move {
+                name: self.design.clone(),
+                to: now.design.id().clone(),
+                was: Some(was.design.id().clone()),
+            });
+        }
+        // A design branch that went on since then has its own tree laid.
+        if !follows || design == now.design {
+            moves.extend(lays(git, &git.tree_of(now.design.id()).git()?));
+        }
+        moves.push(RefMove::Delete {
+            name: refs.next.clone(),
+        });
+        git.move_refs(&moves, crate::journal::WHY).git()?;
+        Ok(true)
     }
 
     /// Brings the checkout back from a land of `commit`, built on the view
@@ -925,7 +980,9 @@ impl Local {
     }
 
     /// Does what finish chose with the job's design, which a merge whose
-    /// refs already moved has done. Then the job's own checkout, and the main
+    /// refs already moved has done, and deletes the job's design branch in the
+    /// same transaction. A design branch that holds a commit neither the finish
+    /// read nor the design main holds refuses it. Then the job's own checkout, and the main
     /// checkout at `main` unless it runs another job, each lays the design
     /// main as a [`Laying`] does, when git access laid a design in it before;
     /// a dropped design leaves them so. A checkout git access laid nothing in
@@ -937,7 +994,16 @@ impl Local {
         main: &Resolved,
         finish: Finish,
     ) -> Result<DesignFinished, ProjectError> {
-        let end = match finish {
+        let (design_main, code_main_ref) = mains();
+        let main_at = git.ref_commit(&design_main).git()?;
+        let job = git.ref_commit(&self.design).git()?;
+        let main_holds = |commit: &CommitId| match &main_at {
+            Some(at) => git.is_ancestor(commit, at).git(),
+            None => Ok(false),
+        };
+        let mut moves = Vec::new();
+        // The job's design as the finish read it. Its branch goes only from there, so a commit made since stays.
+        let (end, read) = match finish {
             Finish::Merge {
                 main,
                 code_main,
@@ -945,27 +1011,43 @@ impl Local {
                 code,
                 carried,
             } => {
-                let (design_main, code_main_ref) = mains();
-                let moves = [
-                    RefMove::Move {
+                // The design main may have moved on from a merge that an earlier apply moved it to.
+                let applied = main_holds(commit.id())?;
+                let was = code_main.map(|code| code.id().clone());
+                if !applied {
+                    moves.push(RefMove::Move {
                         name: design_main.clone(),
                         to: commit.id().clone(),
                         was: main.as_ref().map(|main| main.id().clone()),
-                    },
-                    RefMove::Move {
+                    });
+                }
+                if !applied || git.ref_commit(&code_main_ref).git()? == was {
+                    moves.push(RefMove::Move {
                         name: code_main_ref.clone(),
                         to: carried.id().clone(),
-                        was: code_main.map(|code| code.id().clone()),
-                    },
-                ];
-                git.move_refs_or(&moves, WHY, ProjectError::from_git, || {
-                    ProjectRefused::DesignMainMoved.into()
-                })?;
-                DesignEnded::merged(DesignMerge { commit, code })
+                        was,
+                    });
+                }
+                // The merge's parents are the design main it is built on, if there was one, then the job's design.
+                let merged = git.parents(commit.id()).git()?.pop();
+                (DesignEnded::merged(DesignMerge { commit, code }), merged)
             }
-            Finish::Drop => DesignEnded::DROPPED,
-            Finish::Nothing => DesignEnded::NOTHING,
+            Finish::Drop => (DesignEnded::DROPPED, job.clone()),
+            Finish::Nothing => (DesignEnded::NOTHING, None),
         };
+        if let Some(was) = job {
+            // A restart gives a job whose design branch went one at the design main, which loses nothing.
+            if read.as_ref() != Some(&was) && !main_holds(&was)? {
+                return Err(ProjectRefused::JobDesignMoved.into());
+            }
+            moves.push(RefMove::DeleteFrom {
+                name: self.design.clone(),
+                was,
+            });
+        }
+        git.move_refs_or(&moves, WHY, ProjectError::from_git, || {
+            ProjectRefused::DesignMainMoved.into()
+        })?;
         let mut follows = Vec::new();
         if let Some(design_main) = git.ref_commit(&mains().0).git()? {
             let to = git.tree_of(&design_main).git()?;
@@ -995,15 +1077,6 @@ impl Local {
                     took,
                 });
             }
-        }
-        if git.ref_commit(&self.design).git()?.is_some() {
-            git.move_refs(
-                &[RefMove::Delete {
-                    name: self.design.clone(),
-                }],
-                WHY,
-            )
-            .git()?;
         }
         Ok(DesignFinished { end, follows })
     }

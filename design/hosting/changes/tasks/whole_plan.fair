@@ -311,7 +311,8 @@ const settled_last: list[SettledTile] = [
 ]
 
 rule r_a_plan_keeps_the_tiles_of_live_stages_it_cut_none_of must then (
-  settles(cut_none, settled_last, [settled_of(doc4.tile)])
+  settles(cut_none, settled_last, [settled_of(b2.tile), settled_of(doc4.tile)])
+  ∧ ¬ settles(cut_none, settled_last, [settled_of(doc4.tile)])
   ∧ ¬ settles(cut_none, settled_last, [])
   ∧ ¬ settles(cut_none, settled_last, settled_last)
   ∧ ¬ settles(small, settled_last, [settled_of(doc4.tile)])

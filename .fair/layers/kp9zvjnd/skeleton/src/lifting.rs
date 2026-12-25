@@ -16,20 +16,23 @@ use crate::calls::{CallForm, Calls};
 use crate::heads::{Heads, Params, SelfParam, qualified};
 use crate::layout::{Home, Layout, candidates};
 use crate::plan::{Plan, calls_through, package_dir};
-use crate::types::{Gives, Scalar, TypeAt, core_name};
-use crate::writer::{Writer, WrittenEffect, word};
-use crate::{LiftError, LiftKinds, LiftReach, LiftScope, Lifted};
+use crate::traits::op_names;
+use crate::types::{Gives, OutsideUses, Scalar, TypeAt, core_name};
+use crate::writer::{BELOW_MODULE, Writer, WrittenEffect, unused, word};
+use crate::{LeftOut, LiftError, LiftKinds, LiftReach, LiftScope, Lifted};
 
 /// The lift of one scope: what it reads, where its nodes go, and the one
 /// writer of what it adds.
 pub(crate) struct Lifting<'a> {
     pub(crate) code: &'a CodeFiles,
-    design: &'a Design,
-    ties: &'a TiesAt,
+    pub(crate) design: &'a Design,
+    held: Held<'a>,
     pub(crate) surface: &'a CodeSurface,
     plan: Plan<'a>,
     pub(crate) layout: Layout<'a>,
     pub(crate) writer: Writer,
+    /// What the code root writes of the types outside it.
+    pub(crate) outside: OutsideUses,
     /// What read the bodies of the code.
     bodies: &'a CodeBodies,
     /// Each item it writes as an effect, bound to its written slot and parameters.
@@ -98,6 +101,49 @@ pub(crate) fn lift(
     outside: Option<Outside<'_>>,
 ) -> Result<Lifted, LiftError> {
     todo!()
+}
+
+/// The functions of the code root that the design holds a node of at the top of a file.
+struct HeldFunctions {
+    /// Those it holds as an effect, each with the folder and the name of its node.
+    effects: BTreeMap<ItemKey, (FolderPath, Name)>,
+    /// Those it holds as a `fn`, which makes no call.
+    pure: BTreeSet<ItemKey>,
+}
+
+impl HeldFunctions {
+    /// The functions the modules of `surface` declare in `code`, as `held` has them.
+    fn of(code: &CodeFiles, surface: &CodeSurface, held: Held<'_>) -> HeldFunctions {
+        todo!()
+    }
+}
+
+/// The nodes a design holds and the rows that tie the code's items to them.
+#[derive(Clone, Copy)]
+struct Held<'a> {
+    design: &'a Design,
+    ties: &'a TiesAt,
+}
+
+impl<'a> Held<'a> {
+    /// The first node a row ties to `key` whose kind `fits`, with its file's folder and its path
+    /// in the design folder.
+    fn node(
+        self,
+        key: &ItemKey,
+        fits: impl Fn(TiedKind) -> bool,
+    ) -> Option<(&'a FolderPath, &'a NodePath)> {
+        todo!()
+    }
+
+    /// Each node a row ties to `key` whose kind `fits`, as [`Held::node`] gives the first.
+    fn nodes(
+        self,
+        key: &ItemKey,
+        fits: impl Fn(TiedKind) -> bool,
+    ) -> impl Iterator<Item = (&'a FolderPath, &'a NodePath)> {
+        todo!()
+    }
 }
 
 impl<'a> Lifting<'a> {
@@ -191,15 +237,33 @@ impl<'a> Lifting<'a> {
         todo!()
     }
 
-    /// The first node a row ties to `key` whose kind `fits`, with its file's folder and its path
-    /// in the design folder.
-    fn tied_node(
-        &self,
-        key: &ItemKey,
-        fits: impl Fn(TiedKind) -> bool,
-    ) -> Option<(&'a FolderPath, &'a NodePath)> {
+    // ---- what the design holds and the lift does not change ----
+
+    /// Each member the code shows of an item the plan covers and no node the design ties to that item
+    /// states: a method of a trait that no row ties, a variant of an enum, a field of a struct. A
+    /// tied item of another form has no members to state.
+    fn left_out(&self) -> Vec<LeftOut> {
         todo!()
     }
+
+    /// Each member the code shows of the item `item` at `key` as far in as `reach` says, as the code
+    /// names it, with the names its node may state it by; one a row ties to a node is left out.
+    fn shown_members(
+        &self,
+        key: &ItemKey,
+        item: &CodeItem,
+        reach: LiftReach,
+    ) -> Vec<(String, Vec<Name>)> {
+        todo!()
+    }
+}
+
+/// The fields a record shows, all of them where `all` and else its public ones, each by its own
+/// name in the code, or `p` and its place where it has none, and the name its record states it by.
+/// A record that shows only some of its fields states none by the name the mark of an open record
+/// starts with.
+fn shown_fields(fields: &[FieldShape], all: bool) -> Vec<(String, Name, &FieldShape)> {
+    todo!()
 }
 
 /// The type parameters of a declaration.

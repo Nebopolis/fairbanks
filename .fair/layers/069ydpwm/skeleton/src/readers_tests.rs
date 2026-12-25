@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 
 use crate::reader::testing;
 use crate::{
-    CodeFiles, CodeItem, CodeItems, CodeLanguage, CommentKind, CommentScope, Export, ItemKey,
-    Named, ReadFile, SourceSlice,
+    CodeFiles, CodeItem, CodeItems, CodeLanguage, CommentKind, CommentScope, Export, InPackage,
+    ItemKey, Named, ReadFile, SourceSlice,
 };
 use fair_base::{Cell, Files, RepoDir, RepoPath, ShortHash, Sink, Unreadable};
 
@@ -357,6 +357,33 @@ fn two_impl_blocks_of_one_type_have_distinct_keys_returning_each_block() {
 /// A file loaded by `#[cfg(test)] mod tests;` (and its child modules) marks every item as test code.
 #[test]
 fn a_file_loaded_by_a_cfg_test_mod_marks_its_items_as_test() {
+    todo!()
+}
+
+/// The first item of the file at `at` among `files` is test code, as a read of the tree says and as a
+/// read of another revision's files says.
+fn first_is_test(files: &[(&str, &str)], at: &str) -> [bool; 2] {
+    todo!()
+}
+
+/// A file read from another revision is test code where the tree's own read says so: a helper that a
+/// test module's file declares, a module of an inline test module, and no file for a test module of
+/// its name elsewhere.
+#[test]
+fn a_file_of_another_revision_is_test_code_by_the_whole_path_that_loads_it() {
+    todo!()
+}
+
+/// The modules of a program of one file sit beside that file, so no `mod` line of it declares a file
+/// in the folder of its name.
+#[test]
+fn a_program_of_one_file_declares_no_file_in_the_folder_of_its_name() {
+    todo!()
+}
+
+/// A closing comma is layout everywhere but in a tuple of one, which it makes.
+#[test]
+fn a_reflow_keeps_the_comma_that_makes_a_tuple_of_one() {
     todo!()
 }
 

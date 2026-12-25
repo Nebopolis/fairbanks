@@ -43,11 +43,7 @@ pub opaque record InPackage { dirs: list[text], stem: text, rust: bool }
       · (
         match nth(self.rust_module(), length(self.rust_module()) - 1)
         | none → false
-        | @name → (
-          declarer.child_file(name) ∈ { self, self.module_alternative() }
-          ∨ first(declarer.dirs) = "examples"
-          ∨ take(declarer.dirs, 2) = ["src", "bin"]
-        )
+        | @name → declarer.child_file(name) ∈ { self, self.module_alternative() }
       )
     )
   pub op module_alternative(self) → InPackage? = (

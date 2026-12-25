@@ -35,20 +35,41 @@ fn numbered(taken: set[Name], last: Name) → Name ∈ Name where (
   )
 )
 
-fn claim(taken: set[Name], wanted: list[text]) → Name
-  | _, [] → Name { text = "unnamed" }
-  | @held, [@raw, ...@rest] → (
-    match word(raw)
-    | @n ∈ Name when n ∉ held → n
-    | @n ∈ Name when rest = [] → numbered(held, n)
-    | _ → claim(held, rest)
-  )
-  rule r_a_claimed_name_is_free_or_unnamed must then (
-    result ∉ taken ∨ result = Name { text = "unnamed" }
+fn words(wanted: list[text]) → list[Name] = flatten(
+  each raw ∈ wanted · match word(raw) | none → [] | @n → [n]
+)
+
+fn names_or(names: list[Name], fallback: Name) → list[Name] = (
+  match names | [] → [fallback] | _ → names
+)
+
+fn free_of(names: list[Name], taken: set[Name], last: Name) → Name
+  | [], @held, @tried → numbered(held, tried)
+  | [@n, ...@rest], @held, _ → (match n ∉ held | true → n | false → free_of(rest, held, n))
+  rule r_a_name_given_is_free must then result ∉ taken
+
+fn unused(taken: set[Name], wanted: list[text], fallback: Name) → Name = free_of(
+  names_or(words(wanted), fallback),
+  taken,
+  fallback
+)
+
+fn claim(taken: set[Name], wanted: list[text]) → Name = unused(
+  taken,
+  wanted,
+  Name { text = "unnamed" }
+)
+
+fn member_names(taken: set[Name], wanted: list[list[text]], fallback: Name) → list[Name]
+  | _, [], _ → []
+  | @held, [@one, ...@rest], @else_name → (
+    match unused(held, one, else_name) | @n → [n] ++ member_names(held ∪ { n }, rest, else_name)
   )
 
+const below_module: Name = Name { text = "world" }
+
 fn taken_in(r: Reading, folder: FolderPath) → set[Name] = (
-  held_in(r, folder) ∪ held_in(r, FolderPath { steps = [] }) ∪ r.core
+  held_in(r, folder) ∪ held_in(r, FolderPath { steps = [] }) ∪ r.core ∪ { below_module }
 )
 
 fn held_in(r: Reading, folder: FolderPath) → set[Name] = (
@@ -93,6 +114,19 @@ rule r_the_first_free_word_is_the_name must then (
   ∧ claim({ Name { text = "a" } }, ["a", "b"]) = Name { text = "b" }
   ∧ claim({}, ["2a", "_b"]) = Name { text = "n_b" }
   ∧ claim({}, ["é"]) = Name { text = "unnamed" }
+  ∧ claim({ Name { text = "a" } }, ["é", "a", "b"]) = Name { text = "b" }
+)
+
+rule r_members_no_design_can_spell_are_two_names must then (
+  match member_names({}, [["é"], ["ü"]], Name { text = "field" })
+  | [@a, @b] → a = Name { text = "field" } ∧ b ≠ a
+  | _ → false
+)
+
+rule r_members_whose_names_meet_are_two_names must then (
+  match member_names({}, [["_a"], ["n_a"]], Name { text = "field" })
+  | [@a, @b] → a = Name { text = "n_a" } ∧ b ≠ a
+  | _ → false
 )
 
 rule r_a_taken_name_takes_a_number must then (

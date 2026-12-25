@@ -285,26 +285,42 @@ impl Seats {
             .collect()
     }
 
-    /// Evicts the minimum number of idle seats (excluding tiles in `protect`) needed to achieve `self.seats.len() + outside < cap`.
-    /// Evicts nothing and returns `RoomMade::Full` if `outside >= cap` or too few idle spares exist.
-    fn make_room_here(&mut self, cap: usize, outside: usize, protect: &[Needing]) -> RoomMade {
-        if outside >= cap {
-            return RoomMade::Full;
+    /// The fewest idle seats (excluding tiles in `protect`) to evict so that `self.seats.len() + outside < cap`; none where `outside >= cap` or too few idle spares exist.
+    fn in_the_way(&self, cap: usize, outside: usize, protect: &[Needing]) -> Option<Vec<SeatId>> {
+        let max_seats = cap.checked_sub(outside)?.checked_sub(1)?;
+        let needed = self.seats.len().saturating_sub(max_seats);
+        if needed == 0 {
+            return Some(Vec::new());
         }
-        let max_seats = cap - outside - 1;
-        if self.seats.len() <= max_seats {
+        let mut spares = self.spares(protect);
+        if spares.len() < needed {
+            return None;
+        }
+        spares.truncate(needed);
+        Some(spares)
+    }
+
+    /// Evicts the seats [`Seats::in_the_way`] names, or nothing where the room stays full.
+    fn make_room_here(&mut self, cap: usize, outside: usize, protect: &[Needing]) -> RoomMade {
+        let Some(freed) = self.in_the_way(cap, outside, protect) else {
+            return RoomMade::Full;
+        };
+        if freed.is_empty() {
             return RoomMade::Open;
         }
-        let needed = self.seats.len() - max_seats;
-        let spares = self.spares(protect);
-        if spares.len() < needed {
-            return RoomMade::Full;
-        }
-        let freed: Vec<SeatId> = spares.into_iter().take(needed).collect();
         for &seat in &freed {
             self.remove(seat);
         }
         RoomMade::Freed(freed)
+    }
+
+    /// Whether [`Seats::room_for_one`] would make room, moving nothing.
+    #[must_use]
+    pub fn fits_one(&self, room: Room, outside: usize) -> bool {
+        match room {
+            Room::Background { cap } => self.busy() == 0 && outside < cap,
+            Room::Here { cap } => self.in_the_way(cap, outside, &[]).is_some(),
+        }
     }
 
     /// A new seat of `need`'s tile, holding its task, its id and the next counted by `clock`.
@@ -329,7 +345,7 @@ impl Seats {
         }
     }
 
-    /// The moves that seat `needing` in order, each on the idle seat [`Seats::idle_taking`] finds, else on a new one, which takes no room of background workers while it is idle, and in the person's own session on its tile's idle seat before a new one, within `room` beside the `outside` sessions running that hold no seat, each counted by `clock`; a task with no room waits for the next schedule.
+    /// The moves that seat `needing` in order, each on the idle seat [`Seats::idle_taking`] finds, else on a new one, which takes no room of background workers while it is idle, and in the person's own session on its tile's idle seat before a new one, within `room` beside the `outside` sessions running that hold no seat, each counted by `clock`; a task with no room waits for the next schedule, and in the person's own session holds up no later task whose tile's idle seat waits.
     pub fn schedule(
         &mut self,
         needing: &[Needing],
@@ -380,7 +396,8 @@ impl Seats {
                         RoomMade::Freed(freed) => {
                             moves.extend(freed.into_iter().map(|seat| Assignment::Free { seat }));
                         }
-                        RoomMade::Full => break,
+                        // The seats that fill the room are idle on tiles later tasks need, which take them.
+                        RoomMade::Full => continue,
                     }
                     let seat = self.open(need, clock);
                     moves.push(Assignment::Open {
@@ -405,8 +422,8 @@ impl Seats {
     /// Room for one more session that holds no seat and runs while no task does, such as the reader, beside the `outside` such sessions running.
     pub fn room_for_one(&mut self, room: Room, outside: usize) -> RoomMade {
         match room {
-            Room::Background { cap } => {
-                if self.busy() == 0 && outside < cap {
+            Room::Background { .. } => {
+                if self.fits_one(room, outside) {
                     RoomMade::Open
                 } else {
                     RoomMade::Full
@@ -648,5 +665,38 @@ mod tests {
         // A task that held a seat goes back to its tile's idle seat on another model.
         let again = [need("t2", "00000001", &strong, false, true)];
         assert_eq!(seats.schedule(&again, room, 0, &mut clock), [give("t2", 0)]);
+    }
+
+    /// Every idle seat stands on a tile a later task needs, and the first task may take none of them.
+    #[test]
+    fn an_idle_seat_a_later_task_needs_stalls_no_schedule() {
+        let model = Model::of(None, Some(Tier::STRONG));
+        let mut seats = Seats::of(
+            [(
+                SeatId(0),
+                Seat {
+                    tile: tile("00000001"),
+                    model: Some(model.clone()),
+                    state: SeatState::Idle,
+                },
+            )],
+            SeatId(1),
+        );
+        let need = |task: &str, key: &str| Needing {
+            task: task.parse().unwrap(),
+            tile: key.parse().unwrap(),
+            model: model.clone(),
+            fresh: false,
+            again: false,
+        };
+        let needing = [
+            need("t0", "3k9m2x7q-docs-00000009"),
+            need("t1", "3k9m2x7q-code-00000001"),
+        ];
+        let moves = seats.schedule(&needing, Room::Here { cap: 1 }, 0, &mut Clock::default());
+        assert!(
+            !moves.is_empty(),
+            "nothing runs and a seat waits for t1, yet no task is seated"
+        );
     }
 }

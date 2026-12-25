@@ -69,6 +69,11 @@ impl RefName {
         todo!()
     }
 
+    /// The text of its name below the directory `dir`; `None` when `dir` does not hold it.
+    fn below(&self, dir: &RefName) -> Option<&str> {
+        todo!()
+    }
+
     /// This ref as a directory, with `step` as its last step.
     #[must_use]
     pub fn join(&self, step: &RefStep) -> RefName {
@@ -80,7 +85,7 @@ impl RefName {
         todo!()
     }
 
-    /// Its steps below the directory `dir`, the first one first; `None` when `dir` does not hold it.
+    /// Its steps below the directory `dir`, the first one first; `None` when `dir` does not hold it, or when one of them is a step git refuses at a name's end, such as `a.`, which no caller could join.
     pub(crate) fn steps_under(&self, dir: &RefName) -> Option<Vec<RefStep>> {
         todo!()
     }

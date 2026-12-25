@@ -7,11 +7,23 @@ use language.code { CodeConst, CodeIdent, ItemKey }
 
 section what_an_item_shows
 
-record FieldRead { name: Name, named: bool, public: bool, ty: RustType, serde_name: text? }
+record FieldRead { own: text, named: bool, public: bool, ty: RustType, serde_name: text? }
 
-record VariantRead { name: Name, fields: list[FieldRead], serde_name: text? }
+record VariantRead {
+  own: text,
+  wanted: list[text],
+  fields: list[FieldRead],
+  serde_name: text?,
+  tied: bool = false
+}
 
-record MethodRead { name: CodeIdent, pascal: text, inputs: list[RustType], result: RustType? }
+record MethodRead {
+  name: CodeIdent,
+  pascal: text,
+  inputs: list[RustType],
+  result: RustType?,
+  tied: bool = false
+}
 
 record ParamRead { name: text, ty: RustType, mutable: bool, body_writes: bool? }
 
@@ -30,14 +42,41 @@ fn shown(field: FieldRead, reach: LiftReach) → bool = field.public ∨ reach =
 fn record_form(
   fields: list[FieldRead],
   reach: LiftReach,
-  place: TypeAt
+  place: TypeAt,
+  markable: bool
 ) → MadeForm = MadeForm.record_ {
-  fields = (
-    each f ∈ fields where shown(f, reach) · (f.name, made_type(f.ty, slot(place, f.name.text)))
+  fields = each f ∈ stated_fields(fields, reach) · (f.1, made_type(f.0.ty, slot(place, f.0.own))),
+  more = leaves_one_out(fields, reach),
+  below = (
+    leaves_one_out(fields, reach)
+    ∧ markable
+    ∧ ¬ wire_marked(each f ∈ fields where shown(f, reach) · f.serde_name)
   ),
-  more = ∃ f ∈ fields · ¬ shown(f, reach),
   spelt = each f ∈ fields where shown(f, reach) · f.serde_name
 }
+
+fn leaves_one_out(fields: list[FieldRead], reach: LiftReach) → bool = (
+  ∃ f ∈ fields · ¬ shown(f, reach)
+)
+
+fn stated_fields(fields: list[FieldRead], reach: LiftReach) → list[(FieldRead, Name)] = zip(
+  each f ∈ fields where shown(f, reach) · f,
+  field_names(each f ∈ fields where shown(f, reach) · f, leaves_one_out(fields, reach))
+)
+
+fn field_names(fields: list[FieldRead], more: bool) → list[Name] = member_names(
+  match more | true → { below_module } | false → {},
+  each f ∈ fields · [f.own],
+  Name { text = "field" }
+)
+
+fn variant_names(variants: list[VariantRead]) → list[Name] = member_names(
+  {},
+  each v ∈ variants · v.wanted,
+  Name { text = "variant" }
+)
+
+fn wire_marked(spelt: list[text?]) → bool ∈ bool where (∀ s ∈ spelt · s = none) ⇒ ¬ self
 
 fn spreadable(r: Reading, homes: map[ItemKey, Home], ty: RustType) → bool = (
   match ty
@@ -63,8 +102,8 @@ fn slots(r: Reading, homes: map[ItemKey, Home], fields: list[FieldRead], place: 
     MadeSlot.spread { ty = made_type(one.ty, place) }
   ]
   | _ → (
-    each f ∈ fields
-    · MadeSlot.field { name = f.name, ty = made_type(f.ty, slot(place, f.name.text)) }
+    each f ∈ zip(fields, field_names(fields, false))
+    · MadeSlot.field { name = f.1, ty = made_type(f.0.ty, slot(place, f.0.own)) }
   )
 )
 
@@ -117,11 +156,11 @@ fn trait_ops(
 ) → MadeForm = MadeForm.interface_ {
   includes = flatten(each t ∈ supertraits · interface_ref(r, homes, home.folder, t)),
   ops = (
-    each m ∈ methods
+    each op_ ∈ zip(methods, op_names(r, homes, home, methods))
     · MadeOp {
-      name = op_name(r, homes, home, m),
-      input = op_input(op_inputs(r, homes, home, m), ask_of(home, m)),
-      result = given_type(m.result, true, op_place(r, homes, home, m))
+      name = op_.1,
+      input = op_input(op_inputs(r, homes, home, op_.0), ask_of(home, op_.0)),
+      result = given_type(op_.0.result, true, op_place(r, homes, home, op_.0))
     }
   )
 }
@@ -137,6 +176,7 @@ fn interface_ref(r: Reading, homes: map[ItemKey, Home], from: FolderPath, key: I
 
 fn op_place(r: Reading, homes: map[ItemKey, Home], home: Home, m: MethodRead) → TypeAt = TypeAt {
   nodes = type_refs(r, homes, home.folder),
+  outside_args = r.outside_args,
   slot = (match home.value | none → home.name.text | @value → value.text) ++ "_" ++ m.name.text,
   in_op = true
 }
@@ -145,11 +185,24 @@ fn op_inputs(r: Reading, homes: map[ItemKey, Home], home: Home, m: MethodRead) �
   MadeType
 ] = made_args(m.inputs, op_place(r, homes, home, m))
 
-fn op_name(r: Reading, homes: map[ItemKey, Home], home: Home, m: MethodRead) → Name = (
-  match (word(m.pascal), word(m.pascal ++ "Op"))
-  | (@n ∈ Name, _) when n ∉ names_beside(r, homes, home.folder) → n
-  | (_, @n ∈ Name) → n
-  | _ → Name { text = "Op" }
+fn op_names(r: Reading, homes: map[ItemKey, Home], home: Home, methods: list[MethodRead]) → list[
+  Name
+] = member_names(
+  names_beside(r, homes, home.folder),
+  each m ∈ methods · wanted_ops(m),
+  Name { text = "Op" }
+)
+
+fn wanted_ops(m: MethodRead) → list[text] = [m.pascal, m.pascal ++ "Op"]
+
+fn op_name(
+  r: Reading,
+  homes: map[ItemKey, Home],
+  home: Home,
+  methods: list[MethodRead],
+  method: CodeIdent
+) → Name? = first(
+  each op_ ∈ zip(methods, op_names(r, homes, home, methods)) where op_.0.name = method · op_.1
 )
 
 fn heads(r: Reading, homes: map[ItemKey, Home], from: FolderPath) → set[text] = sets.union_all(
@@ -213,13 +266,26 @@ fn inputs(params: list[ParamRead], place: TypeAt) → list[MadeType] = (
 fn form_of(r: Reading, homes: map[ItemKey, Home], key: ItemKey, home: Home) → MadeForm? = (
   match (
     shape_of(r, key),
-    TypeAt { nodes = type_refs(r, homes, home.folder), slot = home.name.text, in_op = false }
+    TypeAt {
+      nodes = type_refs(r, homes, home.folder),
+      outside_args = r.outside_args,
+      slot = home.name.text,
+      in_op = false
+    }
   )
   | (none, _) → none
-  | (ShapeRead.fields { @fields }, @place) → record_form(fields, home.reach, place)
+  | (ShapeRead.fields { @fields }, @place) → record_form(
+    fields,
+    home.reach,
+    place,
+    may_mark(r, home.folder)
+  )
   | (ShapeRead.variants { variants = [] }, _) → MadeForm.opaque_type
   | (ShapeRead.variants { @variants }, @place) → MadeForm.enumeration {
-    variants = each v ∈ variants · (v.name, slots(r, homes, v.fields, slot(place, v.name.text))),
+    variants = (
+      each v ∈ zip(variants, variant_names(variants))
+      · (v.1, slots(r, homes, v.0.fields, slot(place, v.0.own)))
+    ),
     spelt = each v ∈ variants · v.serde_name
   }
   | (ShapeRead.alias { @to }, @place) → MadeForm.alias { to = made_type(to, slot(place, "type")) }
@@ -271,32 +337,85 @@ fn names_written(
 
 fn ask_of(home: Home, m: MethodRead) → NodePath ∈ NodePath where length(self.steps) = 1
 
+section what_a_lift_leaves_to_a_person
+
+record ShownMember { own: text, names: set[Name] }
+
+fn shown_members(shape: ShapeRead?, reach: LiftReach) → list[ShownMember] = (
+  match shape
+  | ShapeRead.fields { @fields } → (
+    each f ∈ stated_fields(fields, reach) · ShownMember { own = f.0.own, names = { f.1 } }
+  )
+  | ShapeRead.variants { @variants } → (
+    each v ∈ variants
+    where ¬ v.tied
+    · ShownMember { own = v.own, names = sets.set_of(words(v.wanted)) }
+  )
+  | ShapeRead.trait_ { @methods, etc } → (
+    each m ∈ methods
+    where ¬ m.tied
+    · ShownMember { own = m.name.text, names = sets.set_of(words(wanted_ops(m))) }
+  )
+  | _ → []
+)
+
+fn unstated(shown_ones: list[ShownMember], nodes: list[HeldNode]) → list[ShownMember] = (
+  each m ∈ shown_ones
+  where (
+    m.names ≠ {}
+    ∧ (∀ at ∈ nodes · match at.members | none → true | @stated → sets.disjoint(m.names, stated))
+  )
+  · m
+)
+
+fn left_out_at(r: Reading, key: ItemKey, reach: LiftReach) → set[LeftOut] = (
+  match lookup(r.tied, key)
+  | none → {}
+  | @nodes → (
+    match first(each at ∈ nodes where at.members ≠ none · at)
+    | none → {}
+    | @holder → sets.set_of(
+      each m ∈ unstated(shown_members(shape_of(r, key), reach), nodes)
+      · LeftOut { at = holder.node, carries = key, member = m.own }
+    )
+  )
+)
+
+fn left_out_of(r: Reading, scope: Scope, reach: LiftReach) → set[LeftOut] = sets.union_all(
+  each key ∈ covered(r, scope, reach) · left_out_at(r, key, node_reach(r, scope, key))
+)
+
 section form_laws
 
 rule r_a_record_says_when_it_leaves_a_field_out must then (
-  ∀ a, b ∈ Name
+  ∀ ty ∈ RustType
   · (
-    ∀ ty ∈ RustType
+    ∀ o ∈ TypeAt
     · (
-      ∀ o ∈ TypeAt
+      ∀ markable ∈ bool
       · (
         match [
-          FieldRead { name = a, named = true, public = true, ty, serde_name = "A" },
-          FieldRead { name = b, named = true, public = false, ty, serde_name = none }
+          FieldRead { own = "a", named = true, public = true, ty, serde_name = none },
+          FieldRead { own = "b", named = true, public = false, ty, serde_name = none }
         ]
         | @fields → (
-          record_form(fields, LiftReach.surface, o)
+          record_form(fields, LiftReach.surface, o, markable)
           = MadeForm.record_ {
-            fields = [(a, made_type(ty, slot(o, a.text)))],
+            fields = [(Name { text = "a" }, made_type(ty, slot(o, "a")))],
             more = true,
-            spelt = ["A"]
+            below = markable,
+            spelt = [none]
           }
           ∧ (
-            record_form(fields, LiftReach.inside, o)
+            record_form(fields, LiftReach.inside, o, markable)
             = MadeForm.record_ {
-              fields = [(a, made_type(ty, slot(o, a.text))), (b, made_type(ty, slot(o, b.text)))],
+              fields = [
+                (Name { text = "a" }, made_type(ty, slot(o, "a"))),
+                (Name { text = "b" }, made_type(ty, slot(o, "b")))
+              ],
               more = false,
-              spelt = ["A", none]
+              below = false,
+              spelt = [none, none]
             }
           )
         )
