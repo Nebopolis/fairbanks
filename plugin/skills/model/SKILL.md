@@ -188,6 +188,8 @@ Check each finding yourself before you act on it. Then it goes one of four ways,
 
 Findings that repeat have one cause. Look for that. Run `fairbanks design poke design FOLDER` after the round, and give the next round to new readers. The folder is finished when a round changes nothing.
 
+A folder that has been through this stays so when each later edit answers for itself. Before an edit of a design lands, run `fairbanks design poke design --changed`. It tries only what the edit can have left unnoticed since your branch forked, and lists what went noticed before. For each line it lists, add the rule that is missing, or say why nobody counts on it.
+
 # The language
 
 Use this for ordinary work: enums, records, functions, consts, rules, imports, holes, ties, small machines and effects. Open `LANGUAGE.md` of the `fair-compact` skill only for what section 7 names. Where the manual and the checker differ, the checker is right.

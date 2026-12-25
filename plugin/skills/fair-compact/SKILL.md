@@ -33,6 +33,7 @@ Use the `fairbanks` binary in this plugin's `bin/` directory, or a `fairbanks` o
 | After code changes, list the nodes to look at again, and say that a node still holds | `fairbanks design stale DIR [--json]`, `fairbanks design confirm DIR NODE [FILE [ITEM]]`, or `confirm DIR --all` |
 | List every hole, debt and question, the most reached first | `fairbanks design open DIR` |
 | List the small changes of a design, a folder or a node that no rule or type notices | `fairbanks design poke DIR [SCOPE]` |
+| After you edit a design, list the small changes that went noticed before the edit and do not now, or stand in what it added | `fairbanks design poke DIR --changed [--base DIR]` |
 | Read a design from its entrypoints down, or one node with its rules, what it trusts and what to open next | `fairbanks design walk DIR [SCOPE]` |
 | Write a copy with opaque names and no comments, to see what the lines say alone | `fairbanks design blind DIR OUT` |
 | Show what the step check said of a rule | `fairbanks design explain DIR RULE` |

@@ -6,6 +6,7 @@ section trials
 pub record TrialsRead {
   regions: set[text],
   changes_in_scope: NonNeg,
+  base_found: bool,
   copy: set[path],
   out_in_design: bool,
   out_holds: set[path],
@@ -30,6 +31,15 @@ fn poke(scope: text?, left_out: set[path], met: TrialsRead) → Result[bool, Err
   match met.changes_in_scope
   | 0 → Result.err { error = Error.said }
   | _ → walk(scope, left_out, met)
+)
+
+fn poke_changed(left_out: set[path], left_out_before: set[path], met: TrialsRead) → Result[
+  bool,
+  Error
+] = (
+  match met.base_found
+  | true → whole(left_out ∪ left_out_before)
+  | false → Result.err { error = Error.said }
 )
 
 record BlindDid { written: set[path], ended: Result[bool, Error] }
