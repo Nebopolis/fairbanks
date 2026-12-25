@@ -1,0 +1,13 @@
+# fair
+use language.base { RepoPath }
+
+section read_by_the_crates
+
+pub opaque record Refusal { refused: list[RepoPath] } where refused ≠ []
+  pub op paths(self) → list[RepoPath] = self.refused
+
+pub enum Landing[T] =
+  | landed { land: T }
+  | refused { refusal: Refusal }
+  | stale
+  | unrestored { refusal: Refusal }
