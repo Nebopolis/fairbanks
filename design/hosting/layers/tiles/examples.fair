@@ -47,6 +47,7 @@ fn is_cut(tree: Part, room: NonNeg, settled: list[Tile], out: list[Cut]) = (
   ∧ keeps(tree, room, settled, out)
   ∧ joins_in_bound(tree, room, settled, out)
   ∧ joins_beside(tree, room, settled, out)
+  ∧ names_joined(tree, out)
   ∧ heirs(tree, room, settled, out)
 )
 
@@ -193,6 +194,15 @@ rule r_a_new_part_joins_the_tile_it_fits must then (
   ∧ is_cut(with_new, 7, [only_b], [after(only_b, ["a", "n", "b"], "u"), new(["c"], "u")])
   ∧ ¬ is_cut(with_new, 7, [only_b], [new(["a", "n"], "u"), after(only_b, ["b", "c"], "u")])
   ∧ is_cut(with_new, 6, [only_b], [new(["a", "n"], "u"), after(only_b, ["b", "c"], "u")])
+)
+
+rule r_a_part_that_joins_whole_is_named_whole must then (
+  is_cut(side_part, 9, [tile(["a"], "u")], [after(tile(["a"], "u"), ["a", "x"], "u")])
+  ∧ ¬ is_cut(side_part, 9, [tile(["a"], "u")], [after(tile(["a"], "u"), ["a", "x1", "x2"], "u")])
+)
+const side_part: Part = Part.node(
+  "u",
+  [Part.leaf("a", 2), Part.node("x", [Part.leaf("x1", 2), Part.leaf("x2", 2)])]
 )
 
 rule r_a_tile_takes_in_nothing_past_its_bound must then (

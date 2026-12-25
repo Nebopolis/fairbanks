@@ -22,7 +22,9 @@ pub enum Model = named { name: ModelName } | tier { tier: Tier } | default
 
 enum SeatState = holding | idle
 
-pub opaque record Seat { pub tile: TileKey, model: Model?, state: SeatState, held: TaskId? }
+pub opaque record Seat { pub tile: TileKey, model: Model?, state: SeatState, held: TaskId? } where (
+  held ≠ none ⇔ state = SeatState.holding
+)
   pub op task(self) → TaskId? = self.held
 
 pub enum Room = background { cap: NonNeg } | here { cap: NonNeg }
@@ -39,7 +41,10 @@ pub enum RoomMade = open | freed { seats: list[SeatId] } | full
 pub opaque record Seats { seats: list[(SeatId, Seat)], next: SeatId } where (
   ∀ s ∈ seats · s.0.no < next.no
 )
-  pub op `of`(seats: list[(SeatId, Seat)], next: SeatId) → Seats ∈ Seats where (
+  pub op `of`(
+    seats: (list[(SeatId, Seat)] where sets.distinct(each s ∈ self · s.0)),
+    next: SeatId
+  ) → Seats ∈ Seats where (
     sets.set_of(self.seats) = sets.set_of(seats)
     ∧ (∀ pair ∈ zip(self.seats, drop(self.seats, 1)) · pair.0.0.no < pair.1.0.no)
     ∧ self.next.no ≥ next.no
@@ -205,7 +210,7 @@ fn seat_one(
   | (none, true, none, Room.background { etc }) → opened(t, need, [])
   | (none, true, none, Room.here { @cap }) → (
     match make_room(t, cap, outside, [need] ++ later)
-    | Made { room = RoomMade.full, etc } → none
+    | Made { room = RoomMade.full, etc } → Seated { seats = t, moves = [] }
     | Made { room = RoomMade.open, etc } → opened(t, need, [])
     | Made { room = RoomMade.freed { @seats }, etc } → opened(
       without(t, seats),
@@ -219,6 +224,15 @@ fn seat_one(
   }
   | (_, _, _, _) → Seated { seats = t, moves = [] }
 )
+  rule only_a_full_house_ends_a_seating must then (
+    result = none ⇔ t.of_task(need.task) = none ∧ busy(t) + outside ≥ cap_of(room)
+  )
+  rule a_task_whose_tile_has_an_idle_seat_is_seated must when (
+    room is Room.here
+    ∧ busy(t) + outside < cap_of(room)
+    ∧ t.of_task(need.task) = none
+    ∧ idle_on(t, need.tile) ≠ none
+  ) then match result | none → false | @one → one.moves ≠ []
 
 fn seat_of(need: Needing) → Seat = Seat {
   tile = need.tile,
@@ -283,6 +297,9 @@ fn make_room(t: Seats, cap: NonNeg, outside: NonNeg, keep: list[Needing]) → Ma
   | (false, false) → Made { seats = t, room = RoomMade.full }
   | (false, true) → evicting(t, take(spares(t, keep), excess(t, cap, outside)))
 )
+  rule room_is_full_only_for_a_running_or_wanted_seat must when (
+    result.room = RoomMade.full ∧ outside < cap
+  ) then ∃ s ∈ t.seats · s.1.state = SeatState.holding ∨ (∃ need ∈ keep · need.tile = s.1.tile)
 
 fn evicting(t: Seats, gone: list[SeatId]) → Made = Made {
   seats = without(t, gone),

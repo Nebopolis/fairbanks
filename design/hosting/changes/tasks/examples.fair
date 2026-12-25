@@ -475,7 +475,7 @@ rule r_a_person_s_own_session_frees_only_the_idle_seats_it_must must then (
       Room.here { cap = 1 },
       0
     )
-    = []
+    = [give(2, s0)]
   )
 )
 

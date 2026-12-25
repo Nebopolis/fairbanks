@@ -132,10 +132,16 @@ fn adds_tasks(
   ∧ take(now.stages, length(p.stages)) = p.stages
   ∧ (∀ u ∈ sets.keys(p.units) · lookup(now.units, u) = lookup(p.units, u))
   ∧ take(now.tiles, length(p.tiles)) = p.tiles
-  ∧ keeps_tasks(was, tasks, [])
+  ∧ keeps_tasks(was, tasks, [], sets.set_of(ids))
   ∧ sets.keys(tasks.entries) = sets.keys(was.entries) ∪ sets.set_of(ids)
   ∧ (∀ pair ∈ zip(ids, added) · is_task(lookup(tasks.entries, pair.0), pair.1))
-  ∧ linked_in(now, was, tasks, sets.set_of(ids))
+  ∧ linked_in(now, was, tasks, sets.set_of(ids), {}, {})
+  ∧ readers_wait(now, tasks, sets.set_of(ids))
+)
+fn readers_wait(p: Plan, tasks: NewTasks, added: set[TaskId]) = (
+  ∀ m, n ∈ tasks.links.nodes
+  where n.id ∈ added ∧ m.id ∉ added ∧ m.slot = TaskSlot.waiting
+  · waits_between(p, m.id, n.id, tasks) ⇒ either_way(tasks.links, m.id, n.id)
 )
 fn is_task(entry: Task?, asked: Task) = same_work(entry, asked)
 

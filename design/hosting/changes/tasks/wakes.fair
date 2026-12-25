@@ -1,7 +1,7 @@
 # fair
 use std.sets
 use language.base { RepoPath }
-use hosting.layers { StageKey, TaskWhy, UnitKey }
+use hosting.layers { Direction, StageKey, TaskWhy, UnitKey }
 use hosting.layers.propagate { LayerUnit, WorkUnit }
 
 section what_a_wake_names
@@ -22,6 +22,57 @@ fn wakes_after(out: list[Wake], pairs: set[(TileKey, UnitKey)], why: TaskWhy, af
   woken_pairs(out) = pairs
   ∧ (∀ w ∈ out · w.units ≠ [] ∧ w.why = why ∧ w.after = [after] ∧ w.ahead = none)
 )
+
+fn wakes_alone(g: Growth) = (
+  g.born = {} ∧ g.rereads = {} ∧ g.evaluated = {} ∧ sets.keys(g.reads) = {}
+)
+
+fn rereads_what_waits(p: Plan, g: Growth, tasks: PlanTasks) = (
+  g.rereads = {}
+  ∧ sets.keys(g.reads) ⊆ g.evaluated
+  ∧ (∀ u ∈ g.evaluated · g.wakes ≠ [] ∧ waits_or_wakes(p, g, tasks, u))
+)
+
+fn waits_or_wakes(p: Plan, g: Growth, tasks: PlanTasks, u: LayerUnit) = (
+  (∃ w ∈ g.wakes · w.tile.of = u.stage ∧ u.unit ∈ w.units)
+  ∨ (∃ n ∈ tasks.graph().nodes · n.slot = TaskSlot.waiting ∧ u ∈ read_units(p, n.id, tasks))
+)
+
+fn queued(tasks: PlanTasks) → set[(TileKey, UnitKey)] = sets.union_all(
+  each n ∈ tasks.graph().nodes
+  where n.slot = TaskSlot.waiting
+  · match tasks.task(n.id) | none → {} | @task → (each u ∈ sets.set_of(task.stale) · (n.tile, u))
+)
+
+fn queued_behind(tasks: PlanTasks, after: TaskId) → set[(TileKey, UnitKey)] = sets.union_all(
+  each n ∈ tasks.graph().nodes
+  where n.slot = TaskSlot.waiting ∧ tasks.graph().waits_on(n.id, after)
+  · (
+    match tasks.task(n.id)
+    | @task when task ≠ none ∧ carries_narrowly(task) ∧ ¬ task.follows → (
+      each u ∈ sets.set_of(task.stale) · (n.tile, u)
+    )
+    | _ → {}
+  )
+)
+
+rule r_a_unit_is_queued_while_a_task_for_it_waits must then (
+  queued(four)
+  = { (a1.tile.key, key_a), (b2.tile.key, key_b), (c3.tile.key, key_c), (doc4.tile.key, key_a) }
+  ∧ queued(closing([a1.id, b2.id, c3.id])) = { (doc4.tile.key, key_a) }
+  ∧ queued_behind(four, a1.id) = { (b2.tile.key, key_b), (doc4.tile.key, key_a) }
+  ∧ queued_behind(four, doc4.id) = {}
+  ∧ queued_behind(waiting_import, a1.id) = { (doc4.tile.key, key_a) }
+)
+const waiting_import: NewTasks = NewTasks {
+  ...four,
+  entries = {
+    t(1): Task { ...a1.task, deps = [c3.id] },
+    t(2): Task { ...b2.task, deps = [a1.id], direction = Direction.import },
+    t(3): c3.task,
+    t(4): Task { ...doc4.task, deps = [a1.id] }
+  }
+}
 
 section a_finding_wakes_who_answers_it
 
@@ -107,6 +158,76 @@ rule r_siblings_are_woken_only_where_every_path_has_one must then (
   ∧ ¬ all_heard(small, b2.tile, [file("src/a.rs"), file("src/nobody.rs")], { a1.tile.key })
   ∧ ¬ all_heard(small, b2.tile, [], { a1.tile.key })
   ∧ heard_on(small, b2.tile, [file("src/a.rs")]) = { (a1.tile.key, key_a) }
+)
+
+fn writers_of_another_kind(p: Plan, own: PlanTile, paths: list[RepoPath]) → set[LayerUnit] = (
+  each o ∈ owners(p)
+  where (
+    other_kind(o, own)
+    ∧ o.stage.facts.takes_findings
+    ∧ o.at ∉ p.held
+    ∧ (∃ path ∈ paths · writes_it(p, o, path))
+  )
+  · o.at
+)
+
+fn all_of_another_kind(p: Plan, own: PlanTile, paths: list[RepoPath]) = (
+  paths ≠ [] ∧ (∀ path ∈ paths · on_tiles(p, writers_of_another_kind(p, own, [path]), none) ≠ {})
+)
+
+rule r_a_finding_of_another_kind_wakes_every_unit_it_names must then (
+  all_of_another_kind(two_tests, a1.tile, [file("tests/t.rs"), file("tests/x.rs")])
+  ∧ (
+    on_tiles(
+      two_tests,
+      writers_of_another_kind(two_tests, a1.tile, [file("tests/t.rs"), file("tests/x.rs")]),
+      none
+    )
+    = { (test5.tile.key, "t"), (test5.tile.key, "x") }
+  )
+  ∧ ¬ all_of_another_kind(two_tests, a1.tile, [file("tests/t.rs"), file("src/b.rs")])
+  ∧ ¬ all_of_another_kind(two_tests, a1.tile, [])
+  ∧ ¬ all_of_another_kind(
+    Plan { ...two_tests, held = { unit_of(test_stage, "t") } },
+    a1.tile,
+    [file("tests/t.rs")]
+  )
+)
+const two_tests: Plan = Plan {
+  ...small,
+  units = {
+    unit_of(code_stage, "a"): writing({ file("src/a.rs") }),
+    unit_of(code_stage, "b"): writing({ file("src/b.rs") }),
+    unit_of(test_stage, "t"): writing({ file("tests/t.rs") }),
+    unit_of(test_stage, "x"): writing({ file("tests/x.rs") })
+  },
+  tiles = [a1.tile, b2.tile, PlanTile { ...test5.tile, units = ["t", "x"] }]
+}
+
+fn covering(p: Plan, stage: StageKey, cited: set[LayerUnit], near: set[LayerUnit]) → set[
+  (TileKey, UnitKey)
+] = sets.union_all(
+  each tile ∈ sets.set_of(p.tiles)
+  where tile.stage.key() = stage ∧ tile.stage.facts.takes_findings ∧ covers(p, tile, cited, near)
+  · each u ∈ tile_units(tile) ∖ p.held · (tile.key, u.unit)
+)
+
+fn covers(p: Plan, tile: PlanTile, cited: set[LayerUnit], near: set[LayerUnit]) = (
+  match (∃ other ∈ p.tiles where other.stage = tile.stage · tile_units(other) ∩ cited ≠ {})
+  | true → tile_units(tile) ∩ cited ≠ {}
+  | false → (
+    (∀ other ∈ p.tiles · other.stage = tile.stage ⇒ other = tile)
+    ∨ (tile_units(tile) ∖ p.held) ∩ near ≠ {}
+  )
+)
+
+rule r_missing_coverage_goes_to_the_cited_tile_the_only_one_or_one_near must then (
+  covering(small, code_stage.key(), { a_unit }, { b_unit }) = { (a1.tile.key, key_a) }
+  ∧ covering(small, code_stage.key(), {}, { b_unit }) = { (b2.tile.key, key_b) }
+  ∧ covering(small, code_stage.key(), {}, {}) = {}
+  ∧ covering(small, test_stage.key(), {}, {}) = { (test5.tile.key, "t") }
+  ∧ covering(b_held, code_stage.key(), {}, { b_unit }) = {}
+  ∧ covering(b_held, code_stage.key(), { b_unit }, { a_unit }) = {}
 )
 
 section a_result_wakes_what_reads_otherwise

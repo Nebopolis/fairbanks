@@ -1,9 +1,9 @@
 # fair
-use std.graph { acyclic }
+use std.graph { acyclic, edge }
 use std.sets
-use language.base { NonNeg }
+use language.base { FolderPath, NodeKey, NonNeg, PartKey }
 use hosting.layers { Direction, LayerFacts, TaskWhy, UnitKey }
-use hosting.layers.propagate { LayerUnit, WorkUnit }
+use hosting.layers.propagate { LayerUnit, TreeKey, WorkUnit }
 
 section what_wakes_a_running_plan
 
@@ -12,7 +12,8 @@ record Wake {
   units: list[UnitKey],
   why: TaskWhy,
   after: list[TaskId] = [],
-  ahead: TaskId? = none
+  ahead: TaskId? = none,
+  changed: list[PartKey] = []
 }
 record Waiting { id: TaskId, task: Task }
 
@@ -73,8 +74,12 @@ fn woken(p: Plan, g: TaskGraph, w: Wake, stage: PlanStage, waiting: list[Waiting
     each one ∈ waiting
     · (
       match (one.id = join_target(p, g, w, stage, waiting), one.id = holder(w, waiting))
-      | (true, _) → joined(p, w, one.task)
-      | (false, true) → Task { ...one.task, stale = each u ∈ one.task.stale where u ∉ w.units · u }
+      | (true, _) → joined(p, handed_over(p, g, w, stage, waiting), one.task)
+      | (false, true) → Task {
+        ...one.task,
+        stale = each u ∈ one.task.stale where u ∉ w.units · u,
+        changed = each part ∈ one.task.changed where part ∉ given_up(p, w, one.task) · part
+      }
       | (false, false) → one.task
     )
   )
@@ -86,6 +91,7 @@ fn woken(p: Plan, g: TaskGraph, w: Wake, stage: PlanStage, waiting: list[Waiting
         stale = w.units,
         deps = w.after,
         direction = Direction.carry,
+        changed = handed_over(p, g, w, stage, waiting).changed,
         why = [w.why]
       }
     ]
@@ -93,16 +99,100 @@ fn woken(p: Plan, g: TaskGraph, w: Wake, stage: PlanStage, waiting: list[Waiting
   )
 )
 
+fn given_up(p: Plan, w: Wake, t: Task) → list[PartKey] = (
+  each part ∈ t.changed
+  where (
+    match part
+    | PartKey.section { @node } → (
+      node ∈ nodes_read(p, w.tile, w.units)
+      ∧ node ∉ nodes_read(p, w.tile, each u ∈ t.stale where u ∉ w.units · u)
+    )
+    | _ → false
+  )
+  · part
+)
+
+fn nodes_read(p: Plan, tile: TileKey, units: list[UnitKey]) → set[NodeKey] = sets.union_all(
+  each u ∈ stated(p, each k ∈ sets.set_of(units) · LayerUnit { stage = tile.of, unit = k })
+  · u.nodes
+)
+
+fn handed_over(p: Plan, g: TaskGraph, w: Wake, stage: PlanStage, waiting: list[Waiting]) → Wake = (
+  match join_target(p, g, w, stage, waiting) = holder(w, waiting)
+  | true → w
+  | false → Wake {
+    ...w,
+    changed = also(
+      w.changed,
+      flatten(each one ∈ waiting where one.id = holder(w, waiting) · given_up(p, w, one.task))
+    )
+  }
+)
+
+fn also(had: list[PartKey], more: list[PartKey]) → list[PartKey] = (
+  had ++ (each part ∈ more where part ∉ had · part)
+)
+
+rule r_a_unit_that_moves_takes_the_changed_parts_only_it_reads must then (
+  given_up(reading_nodes, found_a, a_and_b) = [node_a]
+  ∧ (
+    given_up(reading_nodes, Wake { ...found_a, units = [key_a, key_b] }, a_and_b)
+    = [node_a, node_ab]
+  )
+  ∧ (
+    woken(reading_nodes, fresh, found_a, roomy(4), [with_c(a_and_b)])
+    = [
+      Task { ...a_and_b, stale = [key_b], changed = [node_ab, folder_top] },
+      Task { ...waiting_c, stale = [key_a], changed = [node_a], why = [TaskWhy.found] }
+    ]
+  )
+  ∧ joined(small, Wake { ...found_a, changed = [node_a] }, waiting_c).changed = [node_a]
+  ∧ (
+    joined(
+      small,
+      Wake { ...found_a, changed = [node_a] },
+      Task { ...waiting_c, fresh = true }
+    ).changed
+    = []
+  )
+)
+const node_a: PartKey = PartKey.section { node = "0000000a" }
+const node_ab: PartKey = PartKey.section { node = "000000ab" }
+const folder_top: PartKey = PartKey.folder { path = FolderPath { steps = [] } }
+const a_and_b: Task = Task {
+  ...waiting_c,
+  stale = [key_a, key_b],
+  changed = [node_a, node_ab, folder_top]
+}
+const reading_nodes: Plan = Plan {
+  ...weighed,
+  units = {
+    LayerUnit { stage = tile_a.of, unit = key_a }: WorkUnit {
+      ...writing({}),
+      nodes = { "0000000a", "000000ab" }
+    },
+    LayerUnit { stage = tile_a.of, unit = key_b }: WorkUnit {
+      ...writing({}),
+      nodes = { "000000ab" }
+    }
+  }
+}
+
 fn joined(p: Plan, w: Wake, t: Task) → Task = Task {
   ...t,
   follows = false,
-  fresh = t.fresh ∧ ¬ (∃ u ∈ w.units · LayerUnit { stage = w.tile.of, unit = u } ∈ p.carried),
+  fresh = stays_fresh(p, w, t),
+  changed = match stays_fresh(p, w, t) | true → t.changed | false → also(t.changed, w.changed),
   stale = t.stale ++ (each u ∈ w.units where u ∉ t.stale · u),
   why = (
     (each why ∈ t.why where why ≠ TaskWhy.follows · why)
     ++ (match w.why ∈ t.why | true → [] | false → [w.why])
   )
 }
+
+fn stays_fresh(p: Plan, w: Wake, t: Task) = (
+  t.fresh ∧ ¬ (∃ u ∈ w.units · LayerUnit { stage = w.tile.of, unit = u } ∈ p.carried)
+)
 
 fn target(w: Wake, waiting: list[Waiting], room: NonNeg) → TaskId? = join_target(
   weighed,
@@ -204,21 +294,33 @@ fn waiting_tasks(tasks: NewTasks, tile: TileKey) → set[(TaskId, Task)] = sets.
 )
 
 fn grown(p: Plan, now: Plan, growth: Growth, was: NewTasks, tasks: NewTasks) = (
-  linked_in(now, was, tasks, touched(growth, was, tasks))
-  ∧ keeps_tasks(was, tasks, each w ∈ growth.wakes · w.tile)
+  linked_in(
+    now,
+    was,
+    tasks,
+    touched(growth, was, tasks),
+    asked_waits(growth, was, tasks),
+    woken_ahead(growth, tasks)
+  )
+  ∧ keeps_tasks(was, tasks, each w ∈ growth.wakes · w.tile, new_tasks(was, tasks))
+  ∧ adds_what_was_asked(p, now, growth, was, tasks)
+  ∧ a_lone_wake_joins_by_the_one_rule(now, growth, was, tasks)
   ∧ take(now.tiles, length(p.tiles)) = p.tiles
   ∧ moves_reads(p, now, growth)
   ∧ (
     ∀ w ∈ growth.wakes
     · (
       ∀ `unit` ∈ w.units
-      · ∃ one ∈ waiting_tasks(tasks, w.tile) · wakes_in(w, `unit`, one, tasks.links)
+      · (
+        ∃ one ∈ waiting_tasks(tasks, w.tile)
+        · wakes_in(w, `unit`, one, tasks.links) ∧ tells_why(growth.wakes, w.tile, `unit`, one.1)
+      )
     )
   )
   ∧ (
     ∀ u ∈ growth.born
     · (
-      ∃ tile ∈ now.tiles
+      ∃ tile ∈ drop(now.tiles, length(p.tiles))
       · (
         u ∈ tile_units(tile)
         ∧ (
@@ -240,17 +342,132 @@ fn grown(p: Plan, now: Plan, growth: Growth, was: NewTasks, tasks: NewTasks) = (
 
 fn touched(growth: Growth, was: NewTasks, tasks: NewTasks) → set[TaskId] = (
   each n ∈ tasks.links.nodes
-  where (
-    ¬ (∃ w ∈ growth.wakes · w.tile = n.tile ∧ w.ahead ≠ none)
-    ∧ ((∃ w ∈ growth.wakes · w.tile = n.tile) ∨ ¬ (∃ m ∈ was.links.nodes · m.id = n.id))
-  )
+  where (∃ w ∈ growth.wakes · w.tile = n.tile) ∨ n.id ∈ new_tasks(was, tasks)
   · n.id
+)
+
+fn new_tasks(was: NewTasks, tasks: NewTasks) → set[TaskId] = (
+  each n ∈ tasks.links.nodes where ¬ (∃ m ∈ was.links.nodes · m.id = n.id) · n.id
+)
+
+fn woken_ahead(growth: Growth, tasks: NewTasks) → set[edge[TaskId]] = sets.union_all(
+  each w ∈ sets.set_of(growth.wakes)
+  · (
+    match w.ahead
+    | none → {}
+    | @ahead → (
+      each one ∈ waiting_tasks(tasks, w.tile)
+      where (∃ u ∈ w.units · u ∈ one.1.stale)
+      · edge { from = one.0, to = ahead }
+    )
+  )
+)
+
+fn asked_waits(growth: Growth, was: NewTasks, tasks: NewTasks) → set[edge[TaskId]] = (
+  sets.union_all(
+    each w ∈ sets.set_of(growth.wakes)
+    · sets.union_all(
+      each one ∈ waiting_tasks(tasks, w.tile)
+      where (∃ u ∈ w.units · u ∈ one.1.stale)
+      · each d ∈ sets.set_of(w.after) · edge { from = one.0, to = d }
+    )
+  )
+  ∪ sets.union_all(
+    each id ∈ new_tasks(was, tasks)
+    · each d ∈ sets.set_of(growth.born_after) · edge { from = id, to = d }
+  )
+)
+
+fn adds_what_was_asked(p: Plan, now: Plan, growth: Growth, was: NewTasks, tasks: NewTasks) = (
+  (
+    ∀ tile ∈ drop(now.tiles, length(p.tiles))
+    · (
+      tile.units ≠ []
+      ∧ tile_units(tile) ⊆ growth.born
+      ∧ tile.parts = (each u ∈ tile.units · TreeKey.leaf { key = u })
+      ∧ tile.key = tile_key(tile.stage.key(), tile.parts)
+      ∧ tile.inherits = none
+      ∧ (∀ other ∈ now.tiles · tile_units(other) ∩ tile_units(tile) ≠ {} ⇒ other = tile)
+    )
+  )
+  ∧ (
+    ∀ n ∈ tasks.links.nodes
+    where n.id ∈ new_tasks(was, tasks)
+    · (
+      match lookup(tasks.entries, n.id)
+      | none → false
+      | @task → task.stale ≠ [] ∧ carries_narrowly(task) ∧ ¬ task.follows
+    )
+  )
+  ∧ (
+    ∀ n ∈ tasks.links.nodes
+    where n.slot = TaskSlot.waiting
+    · (
+      ∀ u ∈ stale_of(tasks, n.id)
+      · u ∈ stale_of(was, n.id) ∨ asked_for(p, now, growth, was, n.tile, u)
+    )
+  )
+)
+
+fn a_lone_wake_joins_by_the_one_rule(now: Plan, growth: Growth, was: NewTasks, tasks: NewTasks) = (
+  match (growth.wakes, growth.born = {})
+  | ([@w], true) → (
+    ∀ tile ∈ now.tiles
+    where tile.key = w.tile
+    · (
+      but_for_waits(tasks_of(waiting_in_order(tasks, w.tile)))
+      = but_for_waits(woken(now, was.links, w, tile.stage, waiting_in_order(was, w.tile)))
+    )
+  )
+  | (_, _) → true
+)
+
+fn tasks_of(waiting: list[Waiting]) → list[Task] = each one ∈ waiting · one.task
+fn but_for_waits(tasks: list[Task]) → list[Task] = each t ∈ tasks · Task { ...t, deps = [] }
+
+fn waiting_in_order(tasks: NewTasks, key: TileKey) → list[Waiting] = waiting_from(
+  tasks,
+  key,
+  tasks.links.next,
+  []
+)
+fn waiting_from(tasks: NewTasks, key: TileKey, below: NonNeg, found: list[Waiting]) → list[Waiting]
+  | _, _, 0, @found → found
+  | @all, @k, @n, @found → waiting_from(
+    all,
+    k,
+    n - 1,
+    waiting_as(all, k, TaskId { no = n - 1 }) ++ found
+  )
+
+fn waiting_as(tasks: NewTasks, key: TileKey, id: TaskId) → list[Waiting] = (
+  match (lookup(tasks.entries, id), is_waiting_on(tasks.links, id, key))
+  | (@task, true) when task ≠ none → [Waiting { id, task }]
+  | (_, _) → []
+)
+
+fn asked_for(p: Plan, now: Plan, growth: Growth, was: NewTasks, key: TileKey, u: UnitKey) = (
+  (key, u) ∈ woken_pairs(growth.wakes)
+  ∨ (∃ tile ∈ drop(now.tiles, length(p.tiles)) · tile.key = key ∧ u ∈ tile.units)
+)
+
+fn stale_of(tasks: NewTasks, id: TaskId) → list[UnitKey] = (
+  match lookup(tasks.entries, id) | none → [] | @task → task.stale
+)
+
+fn carries_narrowly(t: Task) = (
+  t.direction = Direction.carry ∧ ¬ t.wide ∧ t.batch = none ∧ t.audit = none
 )
 
 fn either_way(g: TaskGraph, a: TaskId, b: TaskId) = a = b ∨ g.waits_on(a, b) ∨ g.waits_on(b, a)
 
+fn tells_why(wakes: list[Wake], tile: TileKey, `unit`: UnitKey, t: Task) = (
+  ∃ w ∈ wakes · w.tile = tile ∧ `unit` ∈ w.units ∧ w.why ∈ t.why
+)
+
 fn wakes_in(w: Wake, `unit`: UnitKey, one: (TaskId, Task), g: TaskGraph) = (
   `unit` ∈ one.1.stale
+  ∧ carries_narrowly(one.1)
   ∧ (
     match w.ahead
     | none → (∀ d ∈ w.after · either_way(g, one.0, d))
@@ -267,6 +484,13 @@ fn moves_reads(p: Plan, now: Plan, growth: Growth) = (
     reads = now.reads,
     unrealized = now.unrealized
   }
+  ∧ (
+    ∀ u ∈ sets.keys(p.unrealized) ∪ sets.keys(now.unrealized)
+    · (
+      lookup(now.unrealized, u) = lookup(p.unrealized, u)
+      ∨ (∃ v ∈ sets.keys(growth.rereads) · v.stage = u.stage)
+    )
+  )
   ∧ (
     ∀ u ∈ sets.keys(p.units) ∪ sets.keys(now.units)
     · (
@@ -299,7 +523,7 @@ fn same_work(a: Task?, b: Task?) = (
   | (_, _) → false
 )
 
-fn keeps_tasks(was: NewTasks, tasks: NewTasks, woken_tiles: list[TileKey]) = (
+fn keeps_tasks(was: NewTasks, tasks: NewTasks, woken_tiles: list[TileKey], added: set[TaskId]) = (
   tasks.links.next ≥ was.links.next
   ∧ (
     ∀ n ∈ was.links.nodes
@@ -309,7 +533,13 @@ fn keeps_tasks(was: NewTasks, tasks: NewTasks, woken_tiles: list[TileKey]) = (
         n.slot = TaskSlot.waiting
         ∨ (n ∈ tasks.links.nodes ∧ lookup(tasks.entries, n.id) = lookup(was.entries, n.id))
       )
-      ∧ (n.tile ∈ woken_tiles ∨ same_work(lookup(tasks.entries, n.id), lookup(was.entries, n.id)))
+      ∧ (
+        same_work(lookup(tasks.entries, n.id), lookup(was.entries, n.id))
+        ∨ (
+          n.tile ∈ woken_tiles
+          ∧ may_take_more(lookup(was.entries, n.id), lookup(tasks.entries, n.id))
+        )
+      )
     )
   )
   ∧ (
@@ -321,8 +551,34 @@ fn keeps_tasks(was: NewTasks, tasks: NewTasks, woken_tiles: list[TileKey]) = (
   )
   ∧ (
     ∀ m ∈ tasks.links.nodes
-    · (∃ n ∈ was.links.nodes · n.id = m.id) ∨ (m.id.no ≥ was.links.next ∧ m.slot = TaskSlot.waiting)
+    · (
+      (∃ n ∈ was.links.nodes · n.id = m.id)
+      ∨ (m.id ∈ added ∧ m.id.no ≥ was.links.next ∧ m.slot = TaskSlot.waiting)
+    )
   )
+)
+
+fn may_take_more(had: Task?, has: Task?) = (
+  match (had, has)
+  | (@one, @other) when one ≠ none ∧ other ≠ none → (
+    carries_narrowly(one)
+    ∧ (
+      other
+      = Task {
+        ...one,
+        stale = other.stale,
+        deps = other.deps,
+        follows = other.follows,
+        fresh = other.fresh,
+        changed = other.changed,
+        why = other.why
+      }
+    )
+    ∧ (∀ why ∈ one.why · why ∈ other.why ∨ why = TaskWhy.follows)
+    ∧ (other.follows ⇒ one.follows)
+    ∧ (other.fresh ⇒ one.fresh)
+  )
+  | (_, _) → false
 )
 
 section when_a_blocked_task_asks_another

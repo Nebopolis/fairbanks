@@ -33,6 +33,10 @@ pub opaque record TaskGraph { next: NonNeg, nodes: set[Node] } where ∀ n ∈ n
       each n ∈ self.nodes where n.slot = TaskSlot.waiting ∧ n.tile = tile · n.id
     )
 
+fn is_waiting_on(g: TaskGraph, id: TaskId, tile: TileKey) = (
+  ∃ n ∈ g.nodes · n.id = id ∧ n.tile = tile ∧ n.slot = TaskSlot.waiting
+)
+
 record Node { id: TaskId, tile: TileKey, slot: TaskSlot, deps: set[TaskId] }
 
 section what_makes_a_task_ready
@@ -51,6 +55,10 @@ fn edges(g: TaskGraph) → set[edge[TaskId]] = sets.union_all(
 fn ready(g: TaskGraph) → set[TaskId] = (
   each n ∈ g.nodes where n.slot = TaskSlot.waiting ∧ n.deps ∩ g.open_ids() = {} · n.id
 )
+  rule a_change_with_nothing_running_has_a_task_to_start must when (
+    acyclic(edges(g)) ∧ g.open_ids() ≠ {} ∧ (∀ n ∈ g.nodes · n.slot ≠ TaskSlot.active)
+  ) then result ≠ {}
+    via upto { size = 2 }
 
 fn in_id_order(l: list[TaskId], ids: set[TaskId]) = (
   sets.set_of(l) = ids ∧ (∀ pair ∈ zip(l, drop(l, 1)) · pair.0.no < pair.1.no)

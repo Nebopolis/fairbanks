@@ -187,6 +187,22 @@ fn names_whole(tree: Part, room: NonNeg, out: list[Cut]) = (
   )
 )
 
+fn names_joined(tree: Part, out: list[Cut]) = (
+  ∀ c ∈ out
+  · (
+    match c.goes_on
+    | none → true
+    | @was → (
+      ∀ p ∈ parts_in(tree)
+      where ¬ is_group(p) ∧ all_leaves(p) ≠ [] ∧ (∀ k ∈ all_leaves(p) · k ∉ tree.leaves(was.held))
+      · (
+        set_of(all_leaves(p)) ⊆ set_of(held(tree, c))
+        ⇒ (∃ k ∈ c.tile.held · set_of(all_leaves(p)) ⊆ set_of(tree.leaves([k])))
+      )
+    )
+  )
+)
+
 fn shared(tree: Part, c: Cut, t: Tile) → NonNeg = count k ∈ held(tree, c) · k ∈ tree.leaves(t.held)
 
 fn heirs(tree: Part, room: NonNeg, settled: list[Tile], out: list[Cut]) = (

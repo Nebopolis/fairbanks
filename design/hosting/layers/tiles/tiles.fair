@@ -44,6 +44,7 @@ pub opaque record Part { key: Key, below: Below }
       settled,
       result
     )
+    rule cut_names_a_whole_new_part_that_joins must when keyed(self) then names_joined(self, result)
     rule cut_names_an_heir_of_what_it_cut_again must when (
       keyed(self) ∧ sets.distinct(settled)
     ) then heirs(self, room, settled, result)
@@ -52,7 +53,10 @@ pub opaque record Part { key: Key, below: Below }
 
 pub opaque record Root { key: Key }
 
-pub opaque record Tile { held: list[Key], within: Key }
+pub opaque record Tile {
+  held: list[Key] via wire_name { name = "parts" },
+  within: Key via wire_name { name = "bound" }
+}
   via wire { case = snake }
   pub op under(top: Root, parts: list[Key]) → Tile = Tile { held = parts, within = top.key }
   pub op parts(self) → list[Key] = self.held

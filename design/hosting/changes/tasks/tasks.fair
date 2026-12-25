@@ -1,5 +1,6 @@
 # fair
 via deliver.code { path = "../crates/carrying/fair-schedule", adopted = true, lang = rust }
+use std.graph { edge }
 use std.sets
 use language { LayerName }
 use language.base { Failure, NonNeg, PartKey, RepoEntry, RepoPath }
@@ -40,11 +41,14 @@ pub opaque record Plan {
     rule a_plan_s_tiles_are_cut_by_the_one_rule must then (
       ∀ made ∈ made_by(result) · tiles_are_cut(ask, works, made.0)
     )
+    rule every_unit_is_in_one_tile_and_earlier_layers_come_first must then (
+      ∀ made ∈ made_by(result) · tiles_hold_the_work(works, made.0)
+    )
     rule each_tile_has_the_tasks_its_units_owe must then (
       ∀ made ∈ made_by(result) · plans_its_tiles(ask, works, made.0, made.1)
     )
     rule each_stage_carries_its_hand_edits_back_once must then (
-      ∀ made ∈ made_by(result) · plans_its_edits(ask, made.0, made.1)
+      ∀ made ∈ made_by(result) · plans_its_edits(ask, works, made.0, made.1)
     )
     rule tasks_are_linked_by_the_one_order must then (
       ∀ made ∈ made_by(result) · linked(made.0, made.1)
@@ -121,10 +125,12 @@ pub opaque record Plan {
     paths: list[RepoPath],
     after: TaskId,
     own: PlanTile,
-    queued: set[(TileKey, UnitKey)]
+    tasks: PlanTasks
   ) → Growth
     rule finding_growth_wakes_each_writer_but_the_teller must then (
-      finding_wakes(self, own, paths, after, queued, result.wakes) ∧ result.born = {}
+      finding_wakes(self, own, paths, after, queued(tasks), result.wakes)
+      ∧ result.born = {}
+      ∧ rereads_what_waits(self, result, tasks)
     )
   pub op add_all_downstream_sibling_wakes(
     self,
@@ -138,7 +144,7 @@ pub opaque record Plan {
       | none → ¬ all_heard(self, own, paths, allowed)
       | @growth → (
         all_heard(self, own, paths, allowed)
-        ∧ growth.born = {}
+        ∧ wakes_alone(growth)
         ∧ wakes_after(
           growth.wakes,
           each pair ∈ heard_on(self, own, paths) where pair.0 ∈ allowed · pair,
@@ -147,16 +153,90 @@ pub opaque record Plan {
         )
       )
     )
+  pub op add_downstream_sibling_wakes(
+    self,
+    paths: list[RepoPath],
+    after: TaskId,
+    own: PlanTile
+  ) → Growth
+    rule a_sibling_is_woken_whatever_the_other_paths_find must then (
+      wakes_alone(result)
+      ∧ wakes_after(result.wakes, heard_on(self, own, paths), TaskWhy.found, after)
+    )
+  pub op add_cross_kind_finding_wakes(
+    self,
+    paths: list[RepoPath],
+    after: TaskId,
+    own: PlanTile
+  ) → Growth?
+    rule every_unit_of_another_kind_that_writes_a_path_wakes_or_none_does must then (
+      match result
+      | none → ¬ all_of_another_kind(self, own, paths)
+      | @growth → (
+        all_of_another_kind(self, own, paths)
+        ∧ wakes_alone(growth)
+        ∧ wakes_after(
+          growth.wakes,
+          on_tiles(self, writers_of_another_kind(self, own, paths), none),
+          TaskWhy.found,
+          after
+        )
+      )
+    )
+  pub op add_stage_missing_coverage_wakes(
+    self,
+    stage: StageKey,
+    cited: set[LayerUnit],
+    near: set[LayerUnit],
+    after: TaskId
+  ) → Growth?
+    rule missing_coverage_wakes_the_tiles_it_cites_else_those_near must then (
+      match result
+      | none → covering(self, stage, cited, near) = {}
+      | @growth → (
+        covering(self, stage, cited, near) ≠ {}
+        ∧ wakes_alone(growth)
+        ∧ wakes_after(growth.wakes, covering(self, stage, cited, near), TaskWhy.found, after)
+      )
+    )
+  pub op add_shape_wake(self, moved: LayerUnit, after: TaskId) → Growth?
+    rule a_moved_shape_wakes_its_reader_unless_a_person_holds_it must then (
+      match result
+      | none → moved ∈ self.held
+      | @growth → (
+        moved ∉ self.held
+        ∧ wakes_alone(growth)
+        ∧ wakes_after(growth.wakes, on_tiles(self, { moved }, none), TaskWhy.shape, after)
+      )
+    )
+  pub op add_step_wakes(
+    self,
+    now: map[LayerUnit, WorkUnit],
+    carried: set[LayerUnit],
+    owing: set[LayerUnit],
+    after: TaskId,
+    tasks: PlanTasks
+  ) → Growth
+    rule a_carried_unit_that_still_owes_work_takes_its_next_step must then (
+      wakes_after(
+        result.wakes,
+        on_tiles(self, moved_units(self, now) ∩ carried ∩ owing, none) ∖ queued(tasks),
+        TaskWhy.inputs_changed,
+        after
+      )
+      ∧ result.born = {}
+      ∧ (result.wakes ≠ [] ⇒ result.rereads = now)
+    )
   pub op add_input_change_wakes(
     self,
     now: map[LayerUnit, WorkUnit],
     after: TaskId,
-    queued: set[(TileKey, UnitKey)]
+    tasks: PlanTasks
   ) → Growth
     rule add_input_change_wakes_wakes_what_reads_otherwise must then (
       wakes_after(
         result.wakes,
-        on_tiles(self, moved_units(self, now), none) ∖ queued,
+        on_tiles(self, moved_units(self, now), none) ∖ queued_behind(tasks, after),
         TaskWhy.inputs_changed,
         after
       )
@@ -203,13 +283,18 @@ pub opaque record Plan {
       each pair ∈ heard_on(self, own, paths) where pair.0 ∉ already_grew · pair,
       result
     )
+    rule an_ask_reads_again_only_what_waits must then (
+      match result
+      | UpstreamPlan.cycle { etc } → true
+      | UpstreamPlan.ready { @growth, etc } → rereads_what_waits(self, growth, tasks)
+    )
   pub op stage_ready_for_audit(self, stage: PlanStage, tasks: PlanTasks) → bool = (
     ∀ id ∈ tasks.graph().open_ids()
     · match placed(self, id, tasks) | none → true | @one → ¬ blocks_audit(one, stage)
   )
   pub op unblocked_ready(
     self,
-    ready: list[TaskId],
+    ready: (list[TaskId] where ∀ pair ∈ zip(self, drop(self, 1)) · pair.0.no < pair.1.no),
     pending: list[PlanStage],
     tasks: PlanTasks
   ) → list[TaskId] = unblocked(
@@ -316,7 +401,10 @@ pub component schedule
     rule wait_on_adds_no_wait_where_one_closes_a_cycle must then (
       match first(each d ∈ deps where closes_a_cycle(edges(tasks.links), task, d) · d)
       | none → (
-        result = none ∧ tasks'.links = waiting_on_all(tasks.links, task, deps) ∧ agree(tasks')
+        result = none
+        ∧ tasks'.links = waiting_on_all(tasks.links, task, deps)
+        ∧ agree(tasks')
+        ∧ keeps_tasks(tasks, tasks', [], {})
       )
       | @d → closes_shortest(tasks.links, task, d, result) ∧ tasks' = tasks
     )
@@ -347,13 +435,17 @@ pub component schedule
     parts: list[UnitKey],
     clusters: list[ConsolidatorCluster]
   ) → list[TaskId] writes plan, tasks
-    rule each_cluster_has_a_task_that_waits_on_the_clusters_it_names must then (
+    rule each_cluster_has_a_task_that_waits_on_the_clusters_it_names must when (
+      length(parts) = length(clusters)
+    ) then (
       plan'.tiles = plan.tiles ++ (each part ∈ parts · batch_tile(stage, part))
+      ∧ adds_tiles_alone(plan, plan')
       ∧ length(result) = length(clusters)
       ∧ (∀ id ∈ result · id.no ≥ tasks.links.next)
       ∧ sets.distinct(result)
-      ∧ keeps_tasks(tasks, tasks', [])
-      ∧ linked_in(plan', tasks, tasks', sets.set_of(result))
+      ∧ keeps_tasks(tasks, tasks', [], sets.set_of(result))
+      ∧ linked_in(plan', tasks, tasks', sets.set_of(result), waits_among(result, clusters), {})
+      ∧ readers_wait(plan', tasks', sets.set_of(result))
       ∧ (
         ∀ at ∈ 0 .. length(clusters) - 1
         · (
@@ -366,6 +458,20 @@ pub component schedule
         )
       )
     )
+
+fn adds_tiles_alone(p: Plan, now: Plan) = now = Plan { ...p, tiles = now.tiles }
+fn waits_among(added: list[TaskId], clusters: list[ConsolidatorCluster]) → set[
+  edge[TaskId]
+] = sets.union_all(
+  each at ∈ 0 .. length(clusters) - 1
+  · (
+    match (nth(added, at), nth(clusters, at))
+    | (@id, @cluster) when id ≠ none ∧ cluster ≠ none → (
+      each `on` ∈ cluster_waits(added, cluster, at) · edge { from = id, to = `on` }
+    )
+    | (_, _) → {}
+  )
+)
 
 fn pass_task(stage: PlanStage, batch: Batch) → Task = Task {
   tile = batch_tile(stage, batch.part).key,
@@ -392,6 +498,8 @@ fn consolidates(p: Plan, stage: PlanStage, entry: Task?, cluster: ConsolidatorCl
   | @task → (
     task.tile.of = stage.key()
     ∧ task.direction = Direction.carry
+    ∧ task.why = [TaskWhy.consolidate]
+    ∧ task.batch = none
     ∧ sets.set_of(task.stale) = covering_units(p, stage, cluster.files)
     ∧ (
       match task.audit

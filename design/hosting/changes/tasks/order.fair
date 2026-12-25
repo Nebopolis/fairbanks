@@ -1,5 +1,5 @@
 # fair
-use std.graph { acyclic }
+use std.graph { acyclic, edge }
 use std.sets
 use language.base { RepoEntry, RepoPath }
 use hosting.layers { Direction, Reads, StageKey, Token }
@@ -274,7 +274,14 @@ fn waits_between(p: Plan, a: TaskId, b: TaskId, tasks: NewTasks) = (
 
 fn bare(a: Placed?) → Placed? = match a | none → none | @one → Placed { ...one, behind = {} }
 
-fn linked_in(p: Plan, was: NewTasks, tasks: NewTasks, ids: set[TaskId]) = (
+fn linked_in(
+  p: Plan,
+  was: NewTasks,
+  tasks: NewTasks,
+  ids: set[TaskId],
+  asked: set[edge[TaskId]],
+  ahead: set[edge[TaskId]]
+) = (
   agree(tasks)
   ∧ acyclic(edges(tasks.links))
   ∧ (
@@ -285,16 +292,40 @@ fn linked_in(p: Plan, was: NewTasks, tasks: NewTasks, ids: set[TaskId]) = (
     · (
       match (bare(placed(p, m.id, tasks)), bare(placed(p, n.id, tasks)))
       | (@a, @b) when a ≠ none ∧ b ≠ none → (
-        waits(p, a, b) ⇒ tasks.links.waits_on(m.id, n.id) ∨ tasks.links.waits_on(n.id, m.id)
+        waits(p, a, b)
+        ⇒ either_way(tasks.links, m.id, n.id) ∨ given_way(tasks.links, ahead, m.id, n.id)
       )
       | (_, _) → true
     )
   )
+  ∧ keeps_waits(was.links, tasks.links, ahead)
   ∧ (
-    ∀ m, n ∈ was.links.nodes
-    where n.id ∈ m.deps ∧ m.tile ≠ n.tile ∧ m.id ∉ ids
-    · tasks.links.waits_on(m.id, n.id)
+    ∀ m ∈ tasks.links.nodes
+    · (
+      ∀ d ∈ m.deps
+      · (
+        had_wait(was.links, m.id, d)
+        ∨ edge { from = m.id, to = d } ∈ asked
+        ∨ waits_between(p, m.id, d, tasks)
+      )
+    )
   )
+)
+
+fn keeps_waits(was: TaskGraph, now: TaskGraph, ahead: set[edge[TaskId]]) = (
+  ∀ m, n ∈ was.nodes
+  where n.id ∈ m.deps
+  · (
+    given_way(now, ahead, m.id, n.id)
+    ∨ now.waits_on(m.id, n.id)
+    ∨ (m.tile = n.tile ∧ now.waits_on(n.id, m.id))
+  )
+)
+
+fn had_wait(g: TaskGraph, id: TaskId, d: TaskId) = ∃ n ∈ g.nodes · n.id = id ∧ d ∈ n.deps
+
+fn given_way(g: TaskGraph, ahead: set[edge[TaskId]], id: TaskId, d: TaskId) = (
+  ∃ e ∈ ahead · e.from = id ∧ (d = e.to ∨ g.waits_on(d, e.to))
 )
 
 fn linked(p: Plan, tasks: NewTasks) = (

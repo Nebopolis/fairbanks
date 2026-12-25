@@ -149,8 +149,26 @@ fn tile_tasks(
       | false → []
     )
   )
-  ∧ (∀ t ∈ out · t.tile = tile.key ∧ ¬ t.wide ∧ t.batch = none ∧ t.audit = none)
+  ∧ (
+    ∀ t ∈ out
+    · (
+      t.tile = tile.key
+      ∧ (t.direction = Direction.carry ∨ (t.direction = Direction.import ∧ ¬ t.follows))
+      ∧ ¬ t.wide
+      ∧ t.batch = none
+      ∧ t.audit = none
+      ∧ t.forced = (each u ∈ now where u.forced ∧ u.key ∈ t.stale · u.key)
+      ∧ sets.set_of(t.why) = reasons(now, t)
+    )
+  )
   ∧ (∀ t ∈ out where t.stale ≠ [] · t.fresh = (∀ u ∈ now where u.key ∈ t.stale · u.carried = none))
+)
+
+fn reasons(now: list[UnitNow], t: Task) → set[TaskWhy] = (
+  match (t.follows, t.direction)
+  | (true, _) → { TaskWhy.follows }
+  | (false, Direction.import) → { TaskWhy.import }
+  | (false, _) → sets.union_all(each u ∈ sets.set_of(now) where u.key ∈ t.stale · why_stale(u))
 )
 
 fn stales(tasks: list[Task], d: Direction) → list[list[UnitKey]] = (
@@ -182,22 +200,38 @@ fn earlier_read(p: Plan, tile: PlanTile, earlier: list[Task]) = (
 )
 
 rule r_a_tile_gives_a_task_for_each_way_its_units_move must then (
-  tile_tasks(small, a1.tile, [lagging], none, false, [a1.task])
+  tile_tasks(small, a1.tile, [lagging], none, false, [lagging_task])
   ∧ ¬ tile_tasks(small, a1.tile, [lagging], none, false, [])
-  ∧ ¬ tile_tasks(small, a1.tile, [lagging], none, false, [a1.task, a1.task])
-  ∧ ¬ tile_tasks(small, a1.tile, [lagging], none, false, [Task { ...a1.task, fresh = true }])
-  ∧ ¬ tile_tasks(small, a1.tile, [lagging], none, false, [Task { ...a1.task, wide = true }])
-  ∧ ¬ tile_tasks(small, b2.tile, [lagging], none, false, [a1.task])
-  ∧ ¬ tile_tasks(small, a1.tile, [current], none, false, [a1.task])
+  ∧ ¬ tile_tasks(small, a1.tile, [lagging], none, false, [lagging_task, lagging_task])
+  ∧ ¬ tile_tasks(small, a1.tile, [lagging], none, false, [Task { ...lagging_task, fresh = true }])
+  ∧ ¬ tile_tasks(small, a1.tile, [lagging], none, false, [Task { ...lagging_task, wide = true }])
+  ∧ ¬ tile_tasks(small, a1.tile, [lagging], none, false, [a1.task])
+  ∧ ¬ tile_tasks(small, a1.tile, [lagging], none, false, [lagging_task, finish_task])
+  ∧ ¬ tile_tasks(
+    small,
+    a1.tile,
+    [forced_a],
+    none,
+    false,
+    [Task { ...lagging_task, why = [TaskWhy.forced] }]
+  )
+  ∧ tile_tasks(small, a1.tile, [forced_a], none, false, [forced_task])
+  ∧ ¬ tile_tasks(small, b2.tile, [lagging], none, false, [lagging_task])
+  ∧ ¬ tile_tasks(small, a1.tile, [current], none, false, [lagging_task])
   ∧ tile_tasks(small, a1.tile, [current], none, false, [])
   ∧ tile_tasks(small, a1.tile, [lagging], Direction.import, false, [])
-  ∧ tile_tasks(small, a1.tile, [adopted_a], none, true, [toward(a1, Direction.import).task])
-  ∧ ¬ tile_tasks(small, a1.tile, [adopted_a], none, true, [a1.task])
+  ∧ tile_tasks(small, a1.tile, [adopted_a], none, true, [import_task])
+  ∧ ¬ tile_tasks(small, a1.tile, [adopted_a], none, true, [lagging_task])
   ∧ tile_tasks(small, a1.tile, [adopted_a], Direction.carry, false, [])
   ∧ tile_tasks(small, a1.tile, [current], none, true, [follower_a])
   ∧ ¬ tile_tasks(small, a1.tile, [current], none, true, [])
-  ∧ ¬ tile_tasks(small, a1.tile, [lagging], none, true, [a1.task, follower_a])
+  ∧ ¬ tile_tasks(small, a1.tile, [lagging], none, true, [lagging_task, follower_a])
 )
+const lagging_task: Task = Task { ...a1.task, why = [TaskWhy.inputs_changed] }
+const finish_task: Task = Task { ...lagging_task, direction = Direction.finish }
+const import_task: Task = Task { ...a1.task, direction = Direction.import, why = [TaskWhy.import] }
+const forced_a: UnitNow = UnitNow { ...current, forced = true }
+const forced_task: Task = Task { ...a1.task, forced = [key_a], why = [TaskWhy.forced] }
 const adopted_a: UnitNow = UnitNow { ...lagging, adopted = true }
 const follower_a: Task = Task { ...a1.task, stale = [], follows = true, why = [TaskWhy.follows] }
 
@@ -212,15 +246,26 @@ rule r_a_tile_follows_only_what_its_units_read must then (
 fn one_back_task(stage: PlanStage, edited: set[UnitKey], only: Direction?, out: list[Task]) = (
   match stage.carries_back ∧ edited ≠ {} ∧ asks(only, Direction.back)
   | true → (
-    length(stales(out, Direction.back)) = 1
-    ∧ sets.set_of(flatten(stales(out, Direction.back))) = edited
+    length(each t ∈ out where t.direction = Direction.back · t) = 1
+    ∧ (
+      ∀ t ∈ out
+      where t.direction = Direction.back
+      · sets.set_of(t.stale) = edited ∧ ¬ t.follows ∧ ¬ t.wide ∧ t.batch = none ∧ t.audit = none
+    )
   )
-  | false → stales(out, Direction.back) = []
+  | false → (∀ t ∈ out · t.direction ≠ Direction.back)
 )
 
 rule r_a_stage_carries_its_hand_edits_back_in_one_task must then (
   one_back_task(back_stage, all_three, none, [back_task(three)])
   ∧ ¬ one_back_task(back_stage, all_three, none, [])
+  ∧ ¬ one_back_task(back_stage, all_three, none, [Task { ...back_task(three), follows = true }])
+  ∧ ¬ one_back_task(
+    back_stage,
+    all_three,
+    none,
+    [back_task(three), Task { ...back_task([key_a]), follows = true }]
+  )
   ∧ ¬ one_back_task(back_stage, all_three, none, [back_task([key_a])])
   ∧ ¬ one_back_task(back_stage, all_three, none, [back_task([key_a]), back_task([key_b, key_c])])
   ∧ one_back_task(code_stage, all_three, none, [])
@@ -394,7 +439,8 @@ fn units_now(ask: PlanAsk, works: Works, stage: PlanStage, units: list[UnitKey])
   )
 )
 
-fn layer_order(works: Works, u: LayerUnit) → Reads ∈ Reads
+fn layer_order(works: Works, u: LayerUnit) → Reads? ∈ Reads?
+  via observed
 
 fn stages_read(ask: PlanAsk, works: Works, p: Plan) = (
   (each s ∈ sets.set_of(p.stages) · s.key()) = stage_keys(works)
@@ -418,7 +464,27 @@ fn reads_works(ask: PlanAsk, works: Works, p: Plan) = (
 
 fn reads_orders(works: Works, p: Plan, tasks: NewTasks) = (
   ∀ id ∈ sets.keys(tasks.entries)
-  · ∀ u ∈ p.units_of(id, tasks) · lookup(p.reads, u) = layer_order(works, u)
+  · ∀ u ∈ read_units(p, id, tasks) · lookup(p.reads, u) = layer_order(works, u)
+)
+
+fn read_units(p: Plan, id: TaskId, tasks: PlanTasks) → set[LayerUnit] = (
+  match placed(p, id, tasks)
+  | none → {}
+  | @one → (
+    match one.task.follows
+    | true → stale_units(one) ∪ tile_units(one.tile)
+    | false → stale_units(one)
+  )
+)
+
+fn tiles_hold_the_work(works: Works, p: Plan) = (
+  (∀ u ∈ units_of(works) · ∃ tile ∈ p.tiles · u ∈ tile_units(tile))
+  ∧ (∀ a, b ∈ p.tiles · tile_units(a) ∩ tile_units(b) ≠ {} ⇒ a = b)
+  ∧ (
+    ∀ a, b ∈ p.tiles
+    where a.stage.deliverable = b.stage.deliverable ∧ a.stage.rank < b.stage.rank
+    · sets.precedes(p.tiles, a, b)
+  )
 )
 
 fn tiles_are_cut(ask: PlanAsk, works: Works, p: Plan) = (
@@ -480,8 +546,23 @@ fn sizes(ask: PlanAsk, works: Works, stage: PlanStage) → map[text, NonNeg] ∈
 fn layer_measure(u: LayerUnit) → NonNeg? ∈ NonNeg?
   via observed
 
-fn widened(ask: PlanAsk, works: Works) → set[LayerUnit] = (
-  match ask.scope | none → units_of(works) | @scope → upstream(works, scope)
+fn widened(ask: PlanAsk, works: Works, taken: set[LayerUnit]) → set[LayerUnit] = (
+  match ask.scope | none → units_of(works) | @scope → upstream(works, scope ∪ taken)
+)
+
+fn taken_on(tasks: NewTasks, but: TileKey?) → set[LayerUnit] = sets.union_all(
+  each id ∈ sets.keys(tasks.entries)
+  · (
+    match lookup(tasks.entries, id)
+    | @task when task ≠ none ∧ task.tile ≠ but → (
+      each u ∈ sets.set_of(task.stale) · LayerUnit { stage = task.tile.of, unit = u }
+    )
+    | _ → {}
+  )
+)
+
+fn is_wanted(ask: PlanAsk, works: Works, tasks: NewTasks, tile: PlanTile) = (
+  tile_units(tile) ∩ widened(ask, works, taken_on(tasks, none)) ≠ {}
 )
 
 fn ids_on(tasks: NewTasks, key: TileKey) → list[TaskId] ∈ list[TaskId] where in_id_order(
@@ -497,13 +578,14 @@ fn earlier_tasks(p: Plan, tasks: NewTasks, tile: PlanTile) → list[Task] = flat
 )
 
 fn plans_its_tiles(ask: PlanAsk, works: Works, p: Plan, tasks: NewTasks) = (
-  ∀ tile ∈ p.tiles
-  · (
-    match tile_units(tile) ∩ widened(ask, works) = {}
-    | true → (∀ t ∈ tasks_on(tasks, tile.key) · t.stale = [])
-    | false → tile_tasks(
+  follows_the_tiles(p, tasks)
+  ∧ (
+    ∀ tile ∈ p.tiles
+    · tile_planned(
       p,
       tile,
+      is_wanted(ask, works, tasks, tile),
+      tile_units(tile) ∩ widened(ask, works, taken_on(tasks, tile.key)) ≠ {},
       units_now(ask, works, tile.stage, tile.units),
       ask.only,
       earlier_read(p, tile, earlier_tasks(p, tasks, tile)),
@@ -512,12 +594,55 @@ fn plans_its_tiles(ask: PlanAsk, works: Works, p: Plan, tasks: NewTasks) = (
   )
 )
 
-fn plans_its_edits(ask: PlanAsk, p: Plan, tasks: NewTasks) = (
+fn follows_the_tiles(p: Plan, tasks: NewTasks) = (
+  (∀ n ∈ tasks.links.nodes · ∃ tile ∈ p.tiles · tile.key = n.tile)
+  ∧ (
+    ∀ m, n ∈ tasks.links.nodes
+    where m.id.no < n.id.no
+    · m.tile = n.tile ∨ sets.precedes(each tile ∈ p.tiles · tile.key, m.tile, n.tile)
+  )
+)
+
+fn tile_planned(
+  p: Plan,
+  tile: PlanTile,
+  wanted: bool,
+  by_others: bool,
+  now: list[UnitNow],
+  only: Direction?,
+  after_read: bool,
+  out: list[Task]
+) = (
+  match wanted
+  | true → tile_tasks(p, tile, now, only, after_read, out) ∧ (by_others ∨ after_read ∨ out = [])
+  | false → (
+    tile_tasks(p, tile, [], only, after_read, out)
+    ∧ (out = [] ∨ takes(now, Direction.import) ++ takes(now, Direction.carry) = [])
+  )
+)
+
+rule r_a_scoped_plan_takes_a_whole_tile_once_something_wants_it must then (
+  tile_planned(small, a1.tile, true, true, [lagging], none, false, [lagging_task])
+  ∧ tile_planned(small, a1.tile, true, false, [lagging], none, true, [lagging_task])
+  ∧ ¬ tile_planned(small, a1.tile, true, false, [lagging], none, false, [lagging_task])
+  ∧ ¬ tile_planned(small, a1.tile, true, true, [lagging], none, false, [])
+  ∧ ¬ tile_planned(small, a1.tile, false, false, [lagging], none, false, [lagging_task])
+  ∧ tile_planned(small, a1.tile, false, false, [lagging], none, false, [])
+  ∧ ¬ tile_planned(small, a1.tile, false, false, [lagging], none, true, [follower_a])
+  ∧ tile_planned(small, a1.tile, false, false, [current], none, true, [follower_a])
+)
+
+fn plans_its_edits(ask: PlanAsk, works: Works, p: Plan, tasks: NewTasks) = (
   ∀ stage ∈ p.stages
-  where ask.scope = none
   · one_back_task(
     stage,
-    each u ∈ ask.edited where u.stage = stage.key() · u.unit,
+    match (
+      ∃ tile ∈ p.tiles
+      where tile.stage = stage ∧ is_wanted(ask, works, tasks, tile)
+      · tile_units(tile) ∩ ask.edited ≠ {}
+    )
+    | true → (each u ∈ ask.edited where u.stage = stage.key() · u.unit)
+    | false → {},
     ask.only,
     flatten(each tile ∈ p.tiles where tile.stage = stage · tasks_on(tasks, tile.key))
   )
@@ -533,20 +658,37 @@ fn settles(p: Plan, last: list[SettledTile], out: list[SettledTile]) = (
   (
     ∀ tile ∈ p.tiles
     where tile.units ≠ [] ∧ tile.stage ∈ p.stages
-    · ∃ t ∈ out · settled_from(tile, t)
+    · ∃ t ∈ out · settled_from(tile, last, t)
   )
   ∧ (
     ∀ t ∈ out
-    · t ∈ outliving(p, last) ∨ (∃ tile ∈ p.tiles · tile.units ≠ [] ∧ settled_from(tile, t))
+    · t ∈ outliving(p, last) ∨ (∃ tile ∈ p.tiles · tile.units ≠ [] ∧ settled_from(tile, last, t))
   )
   ∧ (∀ t ∈ outliving(p, last) · t ∈ out)
 )
 
-fn settled_from(tile: PlanTile, t: SettledTile) = (
+fn settled_from(tile: PlanTile, last: list[SettledTile], t: SettledTile) = (
   t.key = tile.key
   ∧ t.stage = tile.stage.key()
   ∧ t.tile.parts() = words_of(tile)
-  ∧ (∀ m ∈ t.measured · m.unit ∈ tile.units)
+  ∧ (∀ m ∈ t.measured · m.unit ∈ tile.units ∧ (kept_measure(last, m) ∨ measured_now(tile.stage, m)))
+)
+
+fn kept_measure(last: list[SettledTile], m: Measured) = ∃ t ∈ last · m ∈ t.measured
+
+fn measured_now(stage: PlanStage, m: Measured) = (
+  m.size = measured_size([], m.unit, none, layer_measure(of_stage(stage, m.unit)))
+)
+
+rule r_a_kept_size_was_measured_and_never_made_up must then (
+  kept_measure(
+    [SettledTile { ...settled_of(a1.tile), measured = [measured_at("a", 4)] }],
+    measured_at("a", 4)
+  )
+  ∧ ¬ kept_measure(
+    [SettledTile { ...settled_of(a1.tile), measured = [measured_at("a", 4)] }],
+    measured_at("a", 1)
+  )
 )
 
 fn outliving(p: Plan, last: list[SettledTile]) → list[SettledTile] = (
