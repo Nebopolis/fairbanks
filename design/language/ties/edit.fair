@@ -2,6 +2,7 @@
 use std.sets
 use std.strings
 use language.base { Cell, Failure, NodeKey, NonNeg, ShortHash, closest, TiedNode }
+use language.looks { Look, code_moved_on, moved_along, node_moved_on, waits_as_a_changed_test }
 
 section ties_editing
 
@@ -48,7 +49,7 @@ fn tie_ahead_stands(revision: TiedParts, tie: Tie) → Result[Fallen?, Failure] 
         ∨ (tie.role().verifies() ∧ file.deliverable ∈ sets.keys(revision.folders))
       )
       | (false, _) → Fallen { why = Absent.node { key = node } }
-      | (true, false) → lacking_deliverable(revision, file.deliverable)
+      | (true, false) → Fallen { why = lacking_deliverable(revision, file.deliverable) }
       | (true, true) → none
     )
   }
@@ -101,12 +102,9 @@ fn move_step_matches(
     (∀ move ∈ moves.moved · still_there(was, move) ⇒ tie_stands(revision, move.now) is ok)
     ∧ moves_applied(
       was,
-      freed_moves(
-        was,
-        each move ∈ sets.set_of(moves.moved)
-        where still_there(was, move) ∧ tie_stands(revision, move.now) = Result.ok { value = none }
-        · move
-      ),
+      each move ∈ moves.moved
+      where move ∈ freed_moves(was, moves_that_stand(revision, was, moves))
+      · move,
       now
     )
   )
@@ -119,19 +117,30 @@ fn move_step_matches(
   )
 )
 
-fn moves_applied(was: Rows, moving: set[MovedRow], now: Rows) → bool = (
-  ∀ key ∈ TieKey
-  · (
-    match (∃ move ∈ moving · key_of(move.now) = key, ∃ move ∈ moving · key_of(move.was) = key)
-    | (true, _) → (
-      ∃ move ∈ moving
-      · (
-        key_of(move.now) = key
-        ∧ held_at(now, key) = put_preserving_stamp(held_at(was, key_of(move.was)), move.now)
-      )
-    )
-    | (false, true) → held_at(now, key) = none
-    | (false, false) → held_at(now, key) = held_at(was, key)
+fn moves_that_stand(revision: TiedParts, was: Rows, moves: Moves) → set[MovedRow] = (
+  each move ∈ sets.set_of(moves.moved)
+  where still_there(was, move) ∧ tie_stands(revision, move.now) = Result.ok { value = none }
+  · move
+)
+
+fn moves_applied(was: Rows, moving: list[MovedRow], now: Rows) → bool = (
+  ∀ key ∈ TieKey · held_at(now, key) = held_after_moves(was, moving, key)
+)
+
+fn held_after_moves(was: Rows, moving: list[MovedRow], key: TieKey) → Held[Tie, Stamp?]? = (
+  match (last_to(moving, key), ∃ move ∈ moving · key_of(move.was) = key)
+  | (@move, _) when move ≠ none → put_preserving_stamp(held_at(was, key_of(move.was)), move.now)
+  | (_, true) → none
+  | (_, false) → held_at(was, key)
+)
+
+fn last_to(moving: list[MovedRow], key: TieKey) → MovedRow? ∈ MovedRow? where (
+  match self
+  | none → (∀ move ∈ moving · key_of(move.now) ≠ key)
+  | @last → (
+    last ∈ moving
+    ∧ key_of(last.now) = key
+    ∧ (∀ move ∈ moving · key_of(move.now) = key ⇒ ¬ sets.precedes(moving, last, move))
   )
 )
 
@@ -139,7 +148,9 @@ section ties_restamping
 
 fn present_stamp(parts: TiedParts, tied: set[NodeKey], tie: Tie) → Stamp? = (
   match (fold_of_tie(parts.nodes, tied, tie), resolved_code_hash(parts, tie))
-  | (@node, Result.ok { value = @item }) when node ≠ none ∧ item ≠ none → Stamp { node, item }
+  | (@node, Result.ok { value = @item }) when node ≠ none ∧ item ≠ none → Stamp {
+    look = Look { node, code = item }
+  }
   | (_, _) → none
 )
 
@@ -162,9 +173,11 @@ fn node_restamp_open(
   (
     ∀ row ∈ beside
     · (
-      row.stamp = none
-      ∨ row.stamp.node = fold
-      ∨ (row.tie.role().tests() ∧ (∃ other ∈ beside · other.stamp ≠ none ∧ other.stamp.node = fold))
+      ¬ node_moved_on(look_of(row.stamp), fold)
+      ∨ (
+        row.tie.role().tests()
+        ∧ (∃ other ∈ beside · other.stamp ≠ none ∧ ¬ node_moved_on(look_of(other.stamp), fold))
+      )
     )
   )
   ∨ (match tie.node() | none → false | @node → lookup(agreed, node) = fold)
@@ -172,9 +185,12 @@ fn node_restamp_open(
 )
 
 fn its_code_changed(parts: TiedParts, row: Row) → bool = (
-  row.stamp ≠ none
-  ∧ row.tie.role() = role_carries
-  ∧ resolved_code_hash(parts, row.tie) ≠ Result.ok { value = row.stamp.item }
+  row.tie.role() = role_carries
+  ∧ (
+    match resolved_code_hash(parts, row.tie)
+    | Result.ok { value = @now } when now ≠ none → code_moved_on(look_of(row.stamp), now)
+    | _ → false
+  )
 )
 
 fn restamped(
@@ -182,14 +198,32 @@ fn restamped(
   was: Rows,
   agreed: map[NodeKey, ShortHash],
   held: Held[Tie, Stamp?]
+) → Held[Tie, Stamp?] = stamped_if_open(
+  parts,
+  rows_beside(parts, was, held.tie),
+  agreed,
+  held,
+  present_stamp(parts, stamped_nodes_of(rows_of(was)), held.tie)
+)
+
+fn stamped_if_open(
+  parts: TiedParts,
+  beside: set[Row],
+  agreed: map[NodeKey, ShortHash],
+  held: Held[Tie, Stamp?],
+  stands: Stamp?
 ) → Held[Tie, Stamp?] = (
-  match present_stamp(parts, stamped_nodes_of(rows_of(was)), held.tie)
-  | @stamp when (
-    stamp ≠ none
-    ∧ node_restamp_open(parts, rows_beside(parts, was, held.tie), agreed, held.tie, stamp.node)
-    ∧ ¬ (held.tie.role().tests() ∧ held.stamp ≠ none ∧ held.stamp.item ≠ stamp.item)
-  ) → Held { tie = held.tie, stamp }
+  match stands
+  | @now when (
+    now ≠ none ∧ node_restamp_open(parts, beside, agreed, held.tie, now.look.node)
+  ) → looked_again(held, now)
   | _ → held
+)
+
+fn looked_again(held: Held[Tie, Stamp?], stands: Stamp) → Held[Tie, Stamp?] = (
+  match waits_as_a_changed_test(held.tie.role().tests(), look_of(held.stamp), stands.look.code)
+  | true → held
+  | false → Held { tie = held.tie, stamp = stands }
 )
 
 fn restamp_step_matches(
@@ -248,24 +282,21 @@ fn row_as_moved(
   earlier: map[NodeKey, TiedNode],
   tied: set[NodeKey],
   held: Held[Tie, Stamp?]
-) → Held[Tie, Stamp?] = (
-  match (held.stamp, fold_of_tie(earlier, tied, held.tie), fold_of_tie(nodes, tied, held.tie))
-  | (@stamp, @was, @now) when stamp ≠ none ∧ now ≠ none ∧ stamp.node = was → Held {
-    tie = held.tie,
-    stamp = Stamp { node = now, item = stamp.item }
-  }
-  | (_, _, _) → held
-)
-
-fn fold_of_tie(nodes: map[NodeKey, TiedNode], tied: set[NodeKey], tie: Tie) → ShortHash? = (
-  match (tie.node(), lookup(nodes, tie.node()))
-  | (@node, @own) when node ≠ none ∧ own ≠ none ∧ is_stamped_role(tie) → fold_of_node(
-    nodes,
-    tied,
-    node,
-    own
+) → Held[Tie, Stamp?] = Held {
+  tie = held.tie,
+  stamp = stamp_moved_along(
+    held.stamp,
+    fold_of_tie(earlier, tied, held.tie),
+    fold_of_tie(nodes, tied, held.tie)
   )
-  | (_, _) → none
+}
+
+fn stamp_moved_along(stamp: Stamp?, was: ShortHash?, now: ShortHash?) → Stamp? = (
+  match (was, now)
+  | (@from, @to) when from ≠ none ∧ to ≠ none → (
+    match moved_along(look_of(stamp), from, to) | none → none | @look → Stamp { look }
+  )
+  | (_, _) → stamp
 )
 
 fn nodes_as_before(nodes: map[NodeKey, TiedNode], was: map[NodeKey, ShortHash]) → map[

@@ -165,7 +165,7 @@ pub opaque record CodeFiles { held: map[RepoPath, Answer] } where (
         )
       )
     )
-  op was_asked(self, path: RepoPath) → bool = lookup(self.held, path) ≠ none
+  pub op was_asked(self, path: RepoPath) → bool = lookup(self.held, path) ≠ none
   pub op file(self, path: RepoPath) → ReadFile? = (
     match lookup(self.held, path) | Answer.present { @file } → file | _ → none
   )

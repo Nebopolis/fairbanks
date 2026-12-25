@@ -129,7 +129,7 @@ pub use fair_git::{
 };
 
 pub use confirming::Compared;
-pub(crate) use confirming::{ConfirmArgs, ConfirmScope, Confirmed, Stale, Uncompared};
+pub(crate) use confirming::{ConfirmArgs, Confirmed, Stale, Uncompared};
 pub use folder::{DesignWrites, FolderLift, IndexFile, NoBase};
 pub use machine::OrchestratorCommand;
 pub use merging::{
@@ -1389,7 +1389,7 @@ pub(crate) enum Asked {
     /// Rows to add to the ties table.
     Tie(TieArgs),
     /// Ties to confirm.
-    Confirm(ConfirmScope),
+    Confirm(ConfirmArgs),
     /// The nodes to look at again.
     Stale,
     /// The nodes a change since `base`, or since the branch forked, left saying what they said.

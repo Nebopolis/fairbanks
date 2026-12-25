@@ -4984,10 +4984,7 @@ fn a_forced_carrys_brief_lists_each_open_row_by_its_whole_id_with_its_text_and_s
         brief.contains("Where a row is right, change this task's output so it no longer holds"),
         "{brief}"
     );
-    assert!(
-        brief.contains("A person asked for this task again"),
-        "{brief}"
-    );
+    assert!(brief.contains("This task was asked for again"), "{brief}");
 }
 
 #[test]
