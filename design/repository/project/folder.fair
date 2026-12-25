@@ -29,14 +29,18 @@ pub opaque record Folder { dir: path, files: map[DesignFile, text] }
     | true → lifted(self, scope)
     | false → Result.err { error = ProjectError { why = ProjectFailed.lift_refused } }
   )
+  pub op left_out(self) → set[DesignFile] = (
+    each file ∈ sets.keys(self.files) where ¬ parses(lookup(self.files, file)) · file
+  )
   pub op answer(self, call: ToolCall, may_write: bool) → ToolSaid = said(
     call,
     worked(self, call),
     may_write
-  )
+  ).without(self.left_out())
 pub opaque record DesignWrites { files: map[DesignFile, text] }
   pub op is_empty(self) → bool = self.files = {}
 fn worked(folder: Folder, call: ToolCall) → Worked ∈ Worked
+fn parses(words: text?) → bool ∈ bool
 fn rewritten(folder: Folder) → map[DesignFile, text] ∈ map[DesignFile, text] where (
   ∀ file ∈ sets.keys(self) · lookup(self, file) ≠ lookup(folder.files, file)
 )

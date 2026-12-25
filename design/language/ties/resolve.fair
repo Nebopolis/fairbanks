@@ -12,15 +12,15 @@ section ties_resolution
 fn ties_at_read_matches(parts: TiedParts, out: Result[TiesAt, Failure]) → bool = (
   match out
   | Result.err { @error } → (
-    ∃ row ∈ parts.table.entries · resolve_row(parts, row.tie) = Result.err { error }
+    ∃ row ∈ rows_of(parts.table.entries) · resolve_row(parts, row.tie) = Result.err { error }
   )
   | Result.ok { @value } → (
     value.deliverables = parts.deliverables
     ∧ value.unread = parts.table.unread
-    ∧ length(value.entries) = length(parts.table.entries)
-    ∧ (∀ row ∈ parts.table.entries · resolve_row(parts, row.tie) is ok)
+    ∧ length(value.entries) = length(rows_of(parts.table.entries))
+    ∧ (∀ row ∈ rows_of(parts.table.entries) · resolve_row(parts, row.tie) is ok)
     ∧ (
-      ∀ row ∈ parts.table.entries
+      ∀ row ∈ rows_of(parts.table.entries)
       · (
         ∃ resolved ∈ value.entries
         · (
@@ -50,10 +50,10 @@ fn ties_at_read_matches(parts: TiedParts, out: Result[TiesAt, Failure]) → bool
     )
     ∧ (
       ∀ key ∈ sets.keys(value.folds)
-      · key ∈ stamped_nodes_of(parts.table.entries) ∧ key ∈ sets.keys(parts.nodes)
+      · key ∈ stamped_nodes_of(rows_of(parts.table.entries)) ∧ key ∈ sets.keys(parts.nodes)
     )
     ∧ (
-      ∀ key ∈ stamped_nodes_of(parts.table.entries)
+      ∀ key ∈ stamped_nodes_of(rows_of(parts.table.entries))
       · (
         match lookup(parts.nodes, key)
         | none → true
@@ -61,7 +61,7 @@ fn ties_at_read_matches(parts: TiedParts, out: Result[TiesAt, Failure]) → bool
           key ∈ sets.keys(value.folds)
           ∧ (
             lookup(value.folds, key)
-            = fold_of_node(parts.nodes, stamped_nodes_of(parts.table.entries), key, own)
+            = fold_of_node(parts.nodes, stamped_nodes_of(rows_of(parts.table.entries)), key, own)
           )
         )
       )

@@ -1,7 +1,7 @@
 # fair
 use std.observed { observed }
 use std.sets
-use language.base { NodeKey, RepoPath, ShortHash }
+use language.base { DesignFile, NodeKey, RepoPath, ShortHash }
 
 section one_call_of_the_design_tool
 
@@ -37,8 +37,27 @@ enum ToolOp =
   subset of_rows = tie | untie | confirm
 
 record Worked { named: bool, stands: bool, files: set[RepoPath] }
-pub opaque record ToolSaid { asked: ToolOp, refused: bool, stands: bool, wrote: set[RepoPath] }
-  pub op ok(self) → bool = ¬ self.refused ∧ self.stands
+pub opaque record ToolSaid {
+  asked: ToolOp,
+  refused: bool,
+  stands: bool,
+  wrote: set[RepoPath],
+  partial: bool = false
+}
+  pub op ok(self) → bool = ¬ self.refused ∧ self.stands ∧ ¬ self.partial
+  op is_write(self) → bool = (
+    ¬ self.refused ∧ (self.asked ∈ ToolOp.of_rows ∨ self.asked = ToolOp.edit)
+  )
+  op without(self, left_out: set[DesignFile]) → ToolSaid = ToolSaid {
+    ...self,
+    partial = left_out ≠ {} ∧ ¬ self.is_write()
+  }
+    rule r_an_answer_that_leaves_a_file_out_never_passes must then (
+      left_out ≠ {} ∧ ¬ self.is_write() ⇒ ¬ result.ok()
+    )
+    rule r_a_file_left_out_changes_no_write must then (
+      result.wrote = self.wrote ∧ (self.is_write() ⇒ result.ok() = (¬ self.refused ∧ self.stands))
+    )
   pub op written(self) → set[RepoPath] = self.wrote
 
 fn said(call: ToolCall, worked: Worked, may_write: bool) → ToolSaid = (
