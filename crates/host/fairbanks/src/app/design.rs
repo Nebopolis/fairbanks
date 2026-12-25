@@ -428,7 +428,7 @@ fn report_trace_file(
         )));
     }
     let source = trace_path.display().to_string();
-    for verdict in fair_target_verify::trace_verdicts(&source, &report) {
+    for verdict in fair_target_verify::trace_verdicts(&source, lowered, &report) {
         writeln!(err, "[trace] {verdict}")?;
     }
     for machine in lowered {

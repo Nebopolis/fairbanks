@@ -1,7 +1,9 @@
 //! The job's reviews. A reviewer reads a range of the job's work in a
 //! checkout of its own, and reads its range and inputs through `brief`.
-//! A review runs only when a caller asks for a range through `review`, and
-//! the engine schedules it inside its room; one runs at a time. A review of the running change reads its accepted
+//! A review runs when a caller asks for a range through `review`, or when the
+//! engine's settle asks what is wrong at the mismatches it found, and the
+//! engine schedules it inside its room; one runs at a time. A review of the
+//! running change reads its accepted
 //! results on its parent and closes nothing. A reviewer's end, or its loss,
 //! retires it with its checkout. So does its stall with the review unfinished,
 //! hung, idle, blocked or stopped twice, which an event says.
@@ -130,7 +132,8 @@ impl Owner {
         let reviews = reviews.clone();
         let job = Arc::clone(&self.job);
         self.lane(Lane::Sessions, None, move || {
-            let asked = (reviews.ask(&job.repo, target, &start, now())).map_err(Error::from);
+            let started = fair_carry::unix_now();
+            let asked = (reviews.ask(&job.repo, target, &start, started)).map_err(Error::from);
             Box::new(move |owner: &mut Owner| match asked {
                 Ok(ReviewAsked::Launch(ask)) => {
                     let (id, move_next) = owner.state.carrying.mover().begin_review(ask);
@@ -211,11 +214,4 @@ impl Owner {
             let _ = self.review_ended(review, None);
         }
     }
-}
-
-/// The seconds since the Unix epoch.
-pub(super) fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
 }

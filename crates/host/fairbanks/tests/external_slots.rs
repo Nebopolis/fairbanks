@@ -721,9 +721,7 @@ fn run_external_review(host: &dyn Service, cursor: Option<EventId>) {
     host.reviewed(
         &rev_caller,
         calls::Reviewed {
-            end: ReviewEnd {
-                closes: std::collections::BTreeMap::new(),
-            },
+            end: ReviewEnd::default(),
         },
     )
     .unwrap();

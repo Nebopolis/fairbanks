@@ -119,12 +119,16 @@ pub fn outcome_verdicts(machine: &LoweredMachine, outcome: &CheckOutcome) -> Vec
     vec![VerifyVerdict::new(finding, text).with_subject(subject)]
 }
 
-/// The findings of `report`, named by its `source` (a file or an adapter), by the first line of each: a `trace_mismatch` for each way its steps depart from their machines, at however many steps, and a `trace_unread` for each line that is no step of one.
+/// The findings of `report`, which judged a trace of `machines`, named by its `source` (a file or an adapter), by the first line of each: a `trace_mismatch` for each way its steps depart from their machines, at however many steps, and a `trace_unread` for each line that is no step of one.
 #[must_use]
-pub fn trace_verdicts(source: &str, report: &TraceReport) -> Vec<VerifyVerdict> {
+pub fn trace_verdicts(
+    source: &str,
+    machines: &[LoweredMachine],
+    report: &TraceReport,
+) -> Vec<VerifyVerdict> {
     let mut found: BTreeMap<String, (VerifyFinding, &TraceMismatch, usize)> = BTreeMap::new();
     for mismatch in &report.mismatches {
-        let (finding, subject) = match departure(mismatch) {
+        let (finding, subject) = match departure(machines, mismatch) {
             Some(departs) => (
                 VerifyFinding::TraceMismatch,
                 format!("trace:{source}:{departs}"),
@@ -151,8 +155,8 @@ pub fn trace_verdicts(source: &str, report: &TraceReport) -> Vec<VerifyVerdict> 
         .collect()
 }
 
-/// What tells the step of `mismatch` from every other that departs: its machine, state and event, and what departs there; none where it is no step of a machine. Its line and the values it holds say nothing, since a recording made again moves both.
-fn departure(mismatch: &TraceMismatch) -> Option<String> {
+/// What tells the step of `mismatch` from every other that departs: its machine as the design has it now, its state and event, and what departs there; none where it is no step of a machine. Its line and the values it holds say nothing, since a recording made again moves both.
+fn departure(machines: &[LoweredMachine], mismatch: &TraceMismatch) -> Option<String> {
     let step = mismatch.step.as_ref()?;
     let what = match &mismatch.kind {
         TraceMismatchKind::VersionMismatch
@@ -166,11 +170,17 @@ fn departure(mismatch: &TraceMismatch) -> Option<String> {
         TraceMismatchKind::WrongField { field, .. } => format!("field {field}"),
         TraceMismatchKind::UnmodeledAction { action } => format!("action {action}"),
     };
+    let machine = machines.iter().find(|m| m.source_name == step.machine)?;
+    let mut design = fair_base::Digest::of(machine.tla.as_bytes()).to_string();
+    design.truncate(DESIGN_DIGITS);
     Some(format!(
-        "{}:{}:{}:{what}",
+        "{}@{design}:{}:{}:{what}",
         step.machine, step.state, step.event
     ))
 }
+
+/// How many digits of a machine's digest tell one form of its design from another.
+const DESIGN_DIGITS: usize = 12;
 
 /// The `trace_unread` finding of a trace file of `source` that gave no report.
 #[must_use]
@@ -335,6 +345,11 @@ mod tests {
         verify_jsonl_trace_report(&[door(&["locked"])], &text)
     }
 
+    /// The findings of a trace of `lines` that `source` made.
+    fn traced(source: &str, lines: &[&str]) -> Vec<VerifyVerdict> {
+        trace_verdicts(source, &[door(&["locked"])], &trace(lines))
+    }
+
     fn uncovered(reports: &[TraceReport]) -> Vec<VerifyVerdict> {
         let machine = door(&["locked"]);
         (uncovered_reachable(&machine, reports).into_iter())
@@ -389,8 +404,7 @@ mod tests {
     #[test]
     fn a_trace_that_opens_a_locked_door_is_a_mismatch() {
         let open_locked = r#"{"machine":"door.life","instance":"d","state":"locked","event":"open","next":"open"}"#;
-        let report = trace(&[LOCK, open_locked]);
-        let verdicts = trace_verdicts("adapters/door.sh", &report);
+        let verdicts = traced("adapters/door.sh", &[LOCK, open_locked]);
         assert_eq!(verdicts.len(), 1);
         assert_eq!(verdicts[0].finding, VerifyFinding::TraceMismatch);
         assert!(verdicts[0].to_string().starts_with("adapters/door.sh:3:"));
@@ -404,14 +418,21 @@ mod tests {
             )
         };
         let subjects = |lines: &[&str]| {
-            let verdicts = trace_verdicts("door.sh", &trace(lines));
+            let verdicts = traced("door.sh", lines);
             let subjects: Vec<String> =
                 (verdicts.iter().map(|v| v.subject().unwrap().to_owned())).collect();
             (subjects, verdicts)
         };
         let locks = forced("d", "lock", "locked");
         let (once, _) = subjects(&[OPEN, &locks]);
-        assert_eq!(once, ["trace:door.sh:door.life:open:lock:to locked"]);
+        let [subject] = once.as_slice() else {
+            panic!("{once:?}")
+        };
+        assert!(
+            subject.starts_with("trace:door.sh:door.life@")
+                && subject.ends_with(":open:lock:to locked"),
+            "{subject}"
+        );
 
         // Steps before it, and the same step of two more doors.
         let others: Vec<String> = (["e", "f"].iter())
@@ -429,13 +450,17 @@ mod tests {
 
         let (other, _) = subjects(&[OPEN, &forced("d", "lock", "closed")]);
         assert_ne!(other, once);
+
+        // The same step once the design of its machine changed.
+        let changed = trace_verdicts("door.sh", &[door(&[])], &trace(&[OPEN, &locks]));
+        assert_ne!(changed[0].subject(), Some(subject.as_str()));
     }
 
     #[test]
     fn a_line_that_is_no_step_of_a_machine_is_unread_and_no_mismatch() {
         let unknown = OPEN.replace("door.life", "window.life");
         for line in ["{", &unknown] {
-            let verdicts = trace_verdicts("door.sh", &trace(&[OPEN, line]));
+            let verdicts = traced("door.sh", &[OPEN, line]);
             assert_eq!(verdicts.len(), 1, "{verdicts:?}");
             assert_eq!(verdicts[0].finding, VerifyFinding::TraceUnread);
             let class = VerifyFinding::gap_class(VerifyFinding::TraceUnread.declared());

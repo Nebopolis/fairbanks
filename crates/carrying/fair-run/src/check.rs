@@ -318,6 +318,19 @@ impl CheckResult {
                 .is_some_and(|run| run.only_unsupported)
     }
 
+    /// Each mismatch its judgement found, as the key it keeps in every run and the line that says it.
+    pub fn mismatches(&self) -> impl Iterator<Item = (&str, &str)> {
+        (self.departing.iter())
+            .flat_map(|departing| &departing.mismatches)
+            .map(|mismatch| (mismatch.key.as_str(), mismatch.line.as_str()))
+    }
+
+    /// Whether it is a run that gave no judgement, so what it does not name may still hold.
+    #[must_use]
+    pub fn unjudged(&self) -> bool {
+        matches!(self.call, Called::Run(_)) && self.departing.is_none()
+    }
+
     /// This run's result less each error and mismatch that `before`, the same run on the tree its change started from, finds too, and those as a result of their own: the result whole and none when this is no failed run of `before`'s stage or `before` finds none of them. A mismatch is the same by its key, since a recording made again moves its line. A run left with no error, no mismatch and nothing missing passes.
     #[must_use]
     pub fn less_inherited(&self, before: &CheckResult) -> (CheckResult, Option<CheckResult>) {

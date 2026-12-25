@@ -679,7 +679,7 @@ impl Carrying {
             }
             Leaving::SettleChecks { owing, .. } => {
                 if settles {
-                    self.stand(&at, *owing, Vec::new(), next);
+                    self.stand(&at, *owing, (Vec::new(), None), next);
                 }
             }
             Leaving::Revert { run } => {

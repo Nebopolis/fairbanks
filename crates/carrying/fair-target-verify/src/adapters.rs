@@ -246,7 +246,7 @@ fn judge_one_adapter(
     };
     for trace_text in &trace_sections {
         let report = trace_report(&lowered, trace_text, actions);
-        for verdict in trace_verdicts(adapter.as_str(), &report) {
+        for verdict in trace_verdicts(adapter.as_str(), &lowered, &report) {
             emit_verdict(found, &verdict);
         }
         own_traces.push(report);
