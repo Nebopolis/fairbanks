@@ -1,0 +1,254 @@
+# fair
+use std.git { git }
+use std.graph
+use std.observed { fact, observed }
+use std.sets
+use std.strings
+use language.base { BlobId, BranchName, CommitId, GitObject, ObjectId, Oid, RepoDir, RepoPath }
+use language.base { TreeId }
+
+section a_repository_as_values
+
+type TreeFiles = map[RepoPath, TreeFile]
+
+const main_branch: BranchName = BranchName { name = "main" }
+const master_branch: BranchName = BranchName { name = "master" }
+
+record Facts {
+  tree: TreeId,
+  parents: list[CommitId],
+  time: int,
+  author: Identity,
+  committer: Identity,
+  message: text
+}
+
+record Config {
+  author: Identity?,
+  committer: Identity?,
+  origin_head: RefName?,
+  default_branch: BranchName?,
+  remotes: list[text]
+}
+
+record CheckCheckout { files: TreeFiles, head: CommitId }
+
+record Repo {
+  commits: map[CommitId, Facts],
+  trees: map[TreeId, TreeFiles],
+  links: map[TreeId, map[RepoDir, CommitId]] = {},
+  held_links: set[CommitId] = {},
+  blobs: map[BlobId, text],
+  refs: map[RefName, ObjectId],
+  head: Head,
+  index: TreeFiles,
+  worktree: TreeFiles,
+  ignored: set[RepoPath] = {},
+  exclude: list[text] = [],
+  excluded: set[RepoPath] = {},
+  checkouts: map[path, BranchName?] = {},
+  linked: map[path, TreeFiles] = {},
+  check_checkouts: map[path, CheckCheckout] = {},
+  config: Config,
+  now: int
+} where (
+  (∀ c ∈ sets.values(commits) · ∀ p ∈ c.parents · p ∈ sets.keys(commits))
+  ∧ graph.acyclic(parent_edges_of(commits))
+  ∧ (match head.commit | none → true | @c → c ∈ sets.keys(commits))
+  ∧ (match head.branch | none → true | @b → commit_in(refs, RefName.branch(b)) = head.commit)
+)
+
+fn parent_edges_of(commits: map[CommitId, Facts]) → set[graph.edge[CommitId]] = sets.union_all(
+  each c ∈ sets.keys(commits)
+  · (
+    match lookup(commits, c)
+    | none → {}
+    | @made → (each p ∈ sets.set_of(made.parents) · graph.edge { from = c, to = p })
+  )
+)
+
+section objects_by_their_kind
+
+fn commit_named(id: ObjectId) → CommitId = Oid { hex = id.hex }
+fn tree_named(id: ObjectId) → TreeId = Oid { hex = id.hex }
+fn blob_named(id: ObjectId) → BlobId = Oid { hex = id.hex }
+
+fn commit_in(refs: map[RefName, ObjectId], name: RefName) → CommitId? = (
+  match lookup(refs, name) | none → none | @id → commit_named(id)
+)
+
+fn holds_object(repo: Repo, id: ObjectId) → bool = (
+  commit_named(id) ∈ sets.keys(repo.commits)
+  ∨ tree_named(id) ∈ sets.keys(repo.trees)
+  ∨ blob_named(id) ∈ sets.keys(repo.blobs)
+)
+
+fn peeled(repo: Repo, id: ObjectId) → ObjectId ∈ ObjectId where holds_object(repo, id) ⇒ self = id
+  via observed { of = git }
+  via fact { of = git, source = "gitrevisions(7)" }
+
+fn commit_of_ref(repo: Repo, name: RefName) → Result[CommitId?, GitError] = (
+  match lookup(repo.refs, name)
+  | none → Result.ok { value = none }
+  | @id → (
+    match commit_named(peeled(repo, id)) ∈ sets.keys(repo.commits)
+    | true → Result.ok { value = commit_named(peeled(repo, id)) }
+    | false → git_error(Cause.wrong_kind { name, wanted = GitObject.commit })
+  )
+)
+
+fn tree_of_ref(repo: Repo, name: RefName) → Result[TreeId?, GitError] = (
+  match lookup(repo.refs, name)
+  | none → Result.ok { value = none }
+  | @id → (
+    match tree_named(id) ∈ sets.keys(repo.trees)
+    | true → Result.ok { value = tree_named(id) }
+    | false → git_error(Cause.wrong_kind { name, wanted = GitObject.tree })
+  )
+)
+
+fn rev_commit(repo: Repo, rev: text) → CommitId? ∈ CommitId? where (
+  (self ≠ none ⇒ self ∈ sets.keys(repo.commits))
+  ∧ (rev = head_rev ⇒ self = repo.head.commit)
+  ∧ (∀ id ∈ sets.keys(repo.commits) · rev = id.hex ⇒ self = id)
+  ∧ (
+    ∀ name ∈ sets.keys(repo.refs)
+    · (
+      rev = name.text ∧ commit_in(repo.refs, name) ∈ sets.keys(repo.commits)
+      ⇒ self = commit_in(repo.refs, name)
+    )
+  )
+)
+  via observed { of = git }
+  via fact { of = git, source = "gitrevisions(7)" }
+
+fn held_commits(repo: Repo, names: list[RefName]) → list[CommitId] = flatten(
+  each name ∈ names
+  · match commit_of_ref(repo, name) | Result.ok { value = @c } when c ≠ none → [c] | _ → []
+)
+
+fn first_wrong_kind(repo: Repo, names: list[RefName]) → GitError? = first(
+  flatten(
+    each name ∈ names · match commit_of_ref(repo, name) | Result.err { @error } → [error] | _ → []
+  )
+)
+
+section the_default_branches_and_their_copies
+
+fn remote_refs(remotes: list[text], branch: BranchName) → list[RefName] = flatten(
+  each remote ∈ remotes · match remote_ref(remote, branch) | none → [] | @name → [name]
+)
+
+fn remote_tips_of(repo: Repo, branch: BranchName) → Result[list[CommitId], GitError] = (
+  match first_wrong_kind(repo, remote_refs(repo.config.remotes, branch))
+  | none → Result.ok { value = held_commits(repo, remote_refs(repo.config.remotes, branch)) }
+  | @error → Result.err { error }
+)
+
+fn branch_tips(repo: Repo, branch: BranchName) → list[Tip] = (
+  (each commit ∈ held_commits(repo, [RefName.branch(branch)]) · Tip { side = Side.local, commit })
+  ++ (
+    each commit ∈ held_commits(repo, remote_refs([origin_remote], branch))
+    · Tip { side = Side.origin, commit }
+  )
+)
+
+fn tips_of(names: list[BranchName], repo: Repo) → Result[list[Tip], GitError] = (
+  match first_wrong_kind(
+    repo,
+    flatten(each branch ∈ names · [RefName.branch(branch)] ++ remote_refs([origin_remote], branch))
+  )
+  | none → Result.ok { value = flatten(each branch ∈ names · branch_tips(repo, branch)) }
+  | @error → Result.err { error }
+)
+
+fn default_names(config: Config) → list[BranchName] = sets.dedupe(
+  flatten(
+    [
+      match config.origin_head
+      | none → []
+      | @head → (match remote_branch_of(head, origin_remote) | none → [] | @b → [b]),
+      match config.default_branch | none → [] | @b → [b],
+      [main_branch, master_branch]
+    ]
+  )
+)
+
+section a_trees_files_read_through_submodules
+
+fn tree_files(repo: Repo, tree: TreeId?) → Result[TreeFiles, GitError] = (
+  match tree
+  | none → Result.ok { value = {} }
+  | @t → (
+    match lookup(repo.trees, t)
+    | none → missing_object(t.object())
+    | @files → Result.ok { value = files }
+  )
+)
+
+fn held_files(repo: Repo, tree: TreeId?) → TreeFiles = (
+  match tree_files(repo, tree) | Result.ok { value = @files } → files | Result.err { etc } → {}
+)
+
+fn dir_within(outer: RepoDir, inner: RepoDir) → bool = (
+  match outer.steps
+  | none → true
+  | @o → (match inner.steps | none → false | @i → i = o ∨ starts_with(i, o ++ "/"))
+)
+
+fn links_on(repo: Repo, tree: TreeId, dir: RepoDir) → set[(RepoDir, CommitId)] = (
+  match lookup(repo.links, tree)
+  | none → {}
+  | @links → (each link ∈ sets.entries(links) where dir_within(link.0, dir) · link)
+)
+
+fn unheld_on(repo: Repo, tree: TreeId, dir: RepoDir) → (RepoDir, CommitId)? = (
+  min link ∈ links_on(repo, tree, dir) where link.1 ∉ repo.held_links by link.0.depth
+)
+
+fn files_in(repo: Repo, tree: TreeId, dir: RepoDir) → Result[TreeFiles, GitError] = (
+  match tree_files(repo, tree)
+  | Result.err { @error } → Result.err { error }
+  | Result.ok { value = @files } → (
+    match unheld_on(repo, tree, dir)
+    | none → Result.ok { value = files_within(files, dir) }
+    | (@submodule, @commit) → git_error(Cause.unheld { submodule, commit })
+  )
+)
+
+fn files_within(files: TreeFiles, dir: RepoDir) → TreeFiles ∈ TreeFiles where (
+  sets.keys(self) = (each p ∈ sets.keys(files) where dir_holds(dir, p) · p)
+  ∧ (∀ p ∈ sets.keys(self) · lookup(self, p) = lookup(files, p))
+)
+
+fn path_dir(path: RepoPath) → RepoDir ∈ RepoDir where (
+  dir_holds(self, path) ∧ (self.steps = none ⇔ ¬ strings.contains(path.steps, "/"))
+)
+
+fn file_in(repo: Repo, tree: TreeId, path: RepoPath) → Result[TreeFile?, GitError] = (
+  match files_in(repo, tree, path_dir(path))
+  | Result.ok { value = @files } → Result.ok { value = lookup(files, path) }
+  | Result.err { @error } → Result.err { error }
+)
+
+fn submodule_of(repo: Repo, tree: TreeId, dir: RepoDir) → Result[RepoDir?, GitError] = (
+  match files_in(repo, tree, dir)
+  | Result.err { @error } → Result.err { error }
+  | Result.ok { etc } → Result.ok {
+    value = first(
+      each held ∈ [max link ∈ links_on(repo, tree, dir) by link.0.depth] where held ≠ none · held.0
+    )
+  }
+)
+
+fn checkout_on(repo: Repo, branch: BranchName) → Result[path?, GitError] ∈ Result[
+  path?,
+  GitError
+] where (
+  match self
+  | Result.ok { value = @root } → (
+    (root = none ⇔ ¬ (∃ r ∈ sets.keys(repo.checkouts) · lookup(repo.checkouts, r) = branch))
+    ∧ (root ≠ none ⇒ lookup(repo.checkouts, root) = branch)
+  )
+  | Result.err { etc } → true
+)
