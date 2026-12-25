@@ -1,0 +1,154 @@
+# fair
+via deliver.code { path = "../crates/facts/fair-facts", adopted = true, lang = rust }
+use foundation.form { Format, Print }
+use language.base { CrateName, RepoPath }
+
+section lift_index
+
+pub record LiftIndex { compiles: list[LiftCompile] }
+  provides Format
+  provides Print
+
+pub record LiftCompile {
+  compile: Compile,
+  names: list[NameUse],
+  implements: list[Implements],
+  impls: list[TraitImpl],
+  bodies: list[FnBody],
+  paths: list[TypePathUse]
+}
+pub enum Compile = prod | test
+
+section items
+
+pub opaque record Segment { name: text }
+  pub op from(name: text) → Segment = Segment { name }
+
+pub opaque record DefPath { segments: list[Segment] }
+  pub op from_iter(segments: list[Segment]) → DefPath = DefPath { segments }
+  pub op from(path: text) → DefPath ∈ DefPath where splits_path(path, self.segments)
+
+pub record Pos { file: RepoPath, line: Counted, col: Counted }
+
+pub enum ItemRef =
+  | repository { krate: CrateName, path: DefPath, at: Pos }
+  | external { krate: CrateName, path: DefPath }
+  pub op krate(self) → CrateName
+    | ItemRef.repository { @krate, etc } → krate
+    | ItemRef.external { @krate, etc } → krate
+  pub op path(self) → DefPath
+    | ItemRef.repository { @path, etc } → path
+    | ItemRef.external { @path, etc } → path
+  pub op at(self) → Pos? = match self | ItemRef.repository { @at, etc } → at | _ → none
+  pub op is_repository(self) → bool = self is ItemRef.repository
+    rule repository_alone_has_a_place must then result ⇔ self.at() ≠ none
+
+section names_and_impls
+
+pub record NameUse { to: ItemRef, trait_item: ItemRef?, at: Pos, origin: CodeOrigin }
+pub record Implements { trait_item: ItemRef, at: Pos, origin: CodeOrigin }
+pub record TraitImpl { at: Pos, of_trait: ItemRef, origin: CodeOrigin }
+pub record TypePathUse { at: Pos, words: list[Segment], to: ItemRef }
+
+pub enum CodeOrigin = source | macro_input | derive | bang | attr | desugaring
+  subset in_source = source | macro_input
+  subset generated = derive | attr
+  pub op is_source(self) → bool = self = CodeOrigin.source
+  pub op is_in_source(self) → bool = self ∈ in_source
+  pub op is_written(self) → bool = self ∉ generated
+  pub op is_generated(self) → bool = self ∈ generated
+
+pub rule r_origins_nest must then (
+  ∀ origin ∈ CodeOrigin
+  · (
+    (origin.is_source() ⇒ origin.is_in_source())
+    ∧ (origin.is_in_source() ⇒ origin.is_written())
+    ∧ (origin.is_written() ⇔ ¬ origin.is_generated())
+  )
+)
+pub rule r_bang_output_and_lowering_are_written_outside_the_source must then (
+  ∀ origin ∈ CodeOrigin
+  · (
+    origin.is_written() ∧ ¬ origin.is_in_source()
+    ⇔ origin ∈ { CodeOrigin.bang, CodeOrigin.desugaring }
+  )
+)
+
+section bodies
+
+pub record FnBody {
+  owner: ItemRef,
+  calls: list[CallFact],
+  blocks: list[CallBlock],
+  writes: list[ParamPath]
+}
+
+pub record CallBlock { call: U32?, returns: bool, residual: bool, next: list[U32] }
+
+pub record CallFact {
+  to: ItemRef,
+  trait_item: ItemRef?,
+  paths: CallPaths,
+  callee_paths: CallPaths,
+  tried: bool,
+  takes_self: bool,
+  args: list[ArgFrom?]
+}
+  pub op receiver(self) → ArgFrom? = (
+    match self.args | [@head, etc] when self.takes_self → head | _ → none
+  )
+  pub op inputs(self) → list[ArgFrom?] = (
+    match self.takes_self | true → drop(self.args, 1) | false → self.args
+  )
+
+pub rule r_receiver_and_inputs_split_the_arguments must then (
+  ∀ call ∈ CallFact
+  · (
+    match call.args
+    | [@head, ...@rest] when call.takes_self → call.receiver() = head ∧ call.inputs() = rest
+    | _ → call.receiver() = none ∧ call.inputs() = call.args
+  )
+)
+
+pub enum CallPaths = passed | sometimes | unless_returned | always
+  subset weak = passed | sometimes
+  pub op is_always(self) → bool = self = CallPaths.always
+  pub op is_unless_returned(self) → bool = self = CallPaths.unless_returned
+  pub op is_passed(self) → bool = self = CallPaths.passed
+  pub op followed(self, tried: bool, inner: CallPaths) → CallPaths
+    rule made_where_every_run_makes_both must then (
+      ∀ ending ∈ Ending
+      · (
+        covers(result, ending)
+        ⇔ covers(self, ending) ∧ (∀ within ∈ callee_endings(tried, ending) · covers(inner, within))
+      )
+    )
+    rule passed_where_either_is_passed must then (
+      result.is_passed() ⇔ self.is_passed() ∨ inner.is_passed()
+    )
+  pub op accepts_helper(self, helper: CallPaths, tried: bool) → bool = (
+    self ∈ weak ∨ self.followed(tried, helper) = self
+  )
+
+pub const MAX_DEPTH: int = 4
+
+pub enum FieldStep = named { name: Segment } | tuple { index: U16 }
+
+pub record ParamPath { param: U16, fields: list[FieldStep] }
+
+pub record ArgFrom { place: ArgPlace, lent_mut: bool }
+
+pub enum ArgPlace = Exact { path: ParamPath } | Within { path: ParamPath }
+  pub op path(self) → ParamPath
+    | ArgPlace.Exact { @path } → path
+    | ArgPlace.Within { @path } → path
+  pub op exact(self) → ParamPath? = match self | ArgPlace.Exact { @path } → path | _ → none
+    rule exact_only_of_the_place_itself must then (
+      (result ≠ none ⇔ self is ArgPlace.Exact) ∧ (result ≠ none ⇒ result = self.path())
+    )
+
+section widths
+
+pub type U16 = int where self ∈ 0 .. 65_535
+pub type U32 = int where self ∈ 0 .. 4_294_967_295
+pub type Counted = U32 where self ≥ 1

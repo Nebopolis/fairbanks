@@ -1,0 +1,21 @@
+[package]
+name = "fair-facts"
+description = "What the repository's rustc driver writes for each compile of a crate and the lift reads: items, references, trait impls, type paths, and bodies' calls and writes"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# A crate's name, the one type every workspace names a crate by.
+fair-base = { workspace = true }
+# The facts file's form, which only this crate reads and prints.
+fair-form = { workspace = true }
+# The facts file's bytes, encoded and decoded by serde in place of a hand-written binary form.
+postcard.workspace = true
+# The facts written to and read from their file by derive, in place of a hand-written form.
+serde = { workspace = true, features = ["derive"] }
+
+[lints]
+workspace = true

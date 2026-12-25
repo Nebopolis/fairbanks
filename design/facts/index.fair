@@ -1,0 +1,88 @@
+# fair
+use std.observed
+use std.strings
+
+section index_file
+
+pub type Byte = int where self ∈ 0 .. 255
+pub type Bytes = list[Byte]
+
+pub const FORMAT_VERSION: U32 = 1
+const header_magic: Bytes = [70, 65, 73, 82, 76, 73, 70, 84]
+const version_bytes: Bytes = [1, 0, 0, 0]
+
+pub enum Unread = no_header | torn_version | other_version { found: int } | payload { why: text }
+
+pub fn index_bytes(index: LiftIndex) → Bytes = framed(payload(index))
+  rule a_printed_index_reads_back must then index_read(result) = Result.ok { value = index }
+
+pub fn index_read(raw: Bytes) → Result[LiftIndex, Unread] = (
+  match unframed(raw)
+  | Result.err { @error } → Result.err { error }
+  | Result.ok { value = @bytes } → (
+    match payload_index(bytes)
+    | Result.err { @error } → Result.err { error = Unread.payload { why = error } }
+    | Result.ok { @value } → Result.ok { value }
+  )
+)
+
+fn framed(payload: Bytes) → Bytes = header_magic ++ version_bytes ++ payload
+  rule a_frame_opens_to_what_it_holds must then unframed(result) = Result.ok { value = payload }
+
+fn unframed(raw: Bytes) → Result[Bytes, Unread] = (
+  match raw
+  | [70, 65, 73, 82, 76, 73, 70, 84, 1, 0, 0, 0, ...@rest] → Result.ok { value = rest }
+  | [70, 65, 73, 82, 76, 73, 70, 84, @b0, @b1, @b2, @b3, etc] → Result.err {
+    error = Unread.other_version { found = le_u32(b0, b1, b2, b3) }
+  }
+  | [70, 65, 73, 82, 76, 73, 70, 84, etc] → Result.err { error = Unread.torn_version }
+  | _ → Result.err { error = Unread.no_header }
+)
+
+pub fn unread_text(unread: Unread) → text ∈ text where (
+  match unread
+  | Unread.payload { @why } → self = why
+  | Unread.other_version { @found } → (
+    strings.contains(self, strings.decimal(FORMAT_VERSION))
+    ∧ strings.contains(self, strings.decimal(found))
+  )
+  | _ → strings.contains(self, strings.decimal(FORMAT_VERSION))
+)
+
+fn le_u32(b0: Byte, b1: Byte, b2: Byte, b3: Byte) → int = (
+  b0 + 256 × b1 + 65_536 × b2 + 16_777_216 × b3
+)
+
+rule r_the_version_written_is_the_one_expected must then (
+  match version_bytes | [@b0, @b1, @b2, @b3] → le_u32(b0, b1, b2, b3) = FORMAT_VERSION | _ → false
+)
+
+rule r_an_index_is_refused_by_the_first_thing_wrong must then (
+  index_read([]) = Result.err { error = Unread.no_header }
+  ∧ index_read(header_magic) = Result.err { error = Unread.torn_version }
+  ∧ index_read(header_magic ++ [1, 0, 0]) = Result.err { error = Unread.torn_version }
+  ∧ (
+    index_read(header_magic ++ [2, 1, 0, 0])
+    = Result.err { error = Unread.other_version { found = 258 } }
+  )
+  ∧ (
+    index_read(header_magic ++ [1, 0, 1, 1])
+    = Result.err { error = Unread.other_version { found = 16_842_753 } }
+  )
+)
+
+section payload_form
+
+component postcard
+  via observed.outside { version = "1.2" }
+
+fn payload(index: LiftIndex) → Bytes ∈ Bytes where payload_index(self) = Result.ok { value = index }
+  via observed.observed { of = postcard }
+  via observed.fact {
+    of = postcard,
+    source = "postcard::from_bytes over the derived serde form that to_allocvec writes",
+    since = "1"
+  }
+
+fn payload_index(bytes: Bytes) → Result[LiftIndex, text] ∈ Result[LiftIndex, text]
+  via observed.observed { of = postcard }

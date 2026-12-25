@@ -9,7 +9,7 @@ from pathlib import Path
 ALLOWED = 24 * 1024
 SOURCE = re.compile(r"\.(rs|tsx?|jsx?|mjs|go|java|kt|swift|cc?|h|cpp|hpp|cs|scala|php|py|rb|sh|exs?|tf|nix)\b|\bcrates/|\bsrc/")
 READS = re.compile(r"(^|[|;&(]\s*|\s)(cat|sed -n|head|tail|less|awk|e?grep|rg|nl|bat|git (show|diff|grep|log))\b")
-RUNS = re.compile(r"\b(cargo|npm|pnpm|yarn|pytest|go (build|test)|make|fairbanks|model-check|model-poke)\b")
+RUNS = re.compile(r"\b(cargo|npm|pnpm|yarn|pytest|go (build|test)|make|fairbanks|model-check)\b")
 
 def shows_code(tool, given):
     if tool == "Read": return bool(SOURCE.search(given.get("file_path", ""))) and "/design/" not in given.get("file_path", "")

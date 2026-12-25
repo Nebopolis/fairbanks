@@ -1,0 +1,46 @@
+# fair
+use language.base { Failure, NonNeg }
+
+section read_by_the_crates
+
+pub enum By =
+  | `exit` { exit: Exit }
+  | line { chunk: Chunk }
+  | stop
+  | bound { running: list[Process] }
+
+pub record Chunk { bytes: (int where self ≥ 0) }
+
+pub record Emitted { text: text, left_out: NonNeg }
+
+pub record End { by: By, printed: Printed }
+
+pub enum Exit = code { n: int } | signal { sig: int } | unread
+
+pub record FileLock { path: path }
+
+pub record OsError { kind: OsErrorKind, path: path }
+
+pub enum OsErrorKind =
+  | spawn
+  | unwritten
+  | unsynced
+  | unlocked
+  | unread
+  | unread_line
+  | unseen
+  | socket
+  | foreign_folder
+  | busy
+  | foreign_peer
+
+pub record Pid { id: (int where self > 0) }
+
+pub record Printed { out: Emitted, err: Emitted }
+
+pub record Process { pid: Pid, command: list[text], name: text }
+
+pub fn os_error_failure(k: OsErrorKind) → Failure
+  | OsErrorKind.spawn → Failure.process
+  | { OsErrorKind.foreign_folder, OsErrorKind.foreign_peer, OsErrorKind.busy } → Failure.refused
+  | _ → Failure.io
