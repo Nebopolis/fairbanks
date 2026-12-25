@@ -306,15 +306,21 @@ fn laid_by(last: Logged, first: Laid) → Laid = (
 fn newest_landed(repo: Repository) → Laid? = (
   match design_tip(repo.layout) | none → none | @tip → landed_below(repo, tip.id)
 )
-fn landed_below(repo: Repository, at: CommitId) → Laid? = (
-  match (landed_at(repo, at), parent_of(at))
-  | (@mark, _) when mark ≠ none → mark
-  | (_, @parent) when parent ≠ none → landed_below(repo, parent)
-  | _ → none
-)
-  rule r_the_nearest_land_with_a_mark_is_the_newest must then (
-    landed_at(repo, at) ≠ none ⇒ result = landed_at(repo, at)
+fn landed_below(repo: Repository, at: CommitId) → Laid? ∈ Laid? where (
+  match self
+  | none → (∀ below ∈ CommitId · reaches(at, below) ⇒ landed_at(repo, below) = none)
+  | @mark → (
+    reaches(at, mark.design.id)
+    ∧ landed_at(repo, mark.design.id) = mark
+    ∧ (
+      ∀ nearer ∈ CommitId
+      · (
+        reaches(at, nearer) ∧ reaches(nearer, mark.design.id) ∧ landed_at(repo, nearer) ≠ none
+        ⇒ nearer = mark.design.id
+      )
+    )
   )
+)
 fn landed_at(repo: Repository, at: CommitId) → Laid? ∈ Laid? where (
   match self
   | none → (

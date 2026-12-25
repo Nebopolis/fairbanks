@@ -179,6 +179,17 @@ machine starting over Starting.state on StartEvent initial opened terminal taken
   rule r_a_refused_start_leaves_the_repository_as_it_was must when prepare then (
     stored' = stored ∧ refs_moved' = refs_moved ∧ hidden' = hidden ∧ laid' = laid
   )
+  rule r_a_start_reads_what_came_since_the_last_finish must when Writer.start then (
+    match answer
+    | @started ∈ Started when started.repository.layout is tooled → (
+      match (mains_laid, started.repository.read_of(started.repository.head))
+      | (@mains, _) when mains ≠ none → started.first_tip = laid_view(mains)
+      | (_, Result.ok { @value }) → started.first_tip = value
+      | _ → false
+    )
+    | @started ∈ Started → started.first_tip = none
+    | _ → true
+  )
   rule r_a_start_cut_short_names_nothing_it_did_not_write must then (
     (state = prepared ⇒ made)
     ∧ (stored ⇒ made)

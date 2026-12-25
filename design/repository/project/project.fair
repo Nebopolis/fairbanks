@@ -111,7 +111,7 @@ pub opaque record Repository {
         ∧ (key ∈ result.undone ⇔ held_refs(self.job, JournalEntry.revert { key }).at_landed ≠ none)
       )
     )
-  pub op at(self, commit: ReadCommit) → Snapshot = snapshot_of(commit.id)
+  pub op at(self, commit: ReadCommit) → Snapshot ∈ Snapshot where self = snapshot_of(commit.id)
   pub op commit_of(self, files: Snapshot, onto: ViewCommit, message: NewMessage) → ReadCommit
     rule commit_of_builds_the_files_on_the_view must then (
       files_of(result.id) = files.files
@@ -140,29 +140,6 @@ pub interface Writer
   }
   op delete_job_refs(job: JobHash, held: JobRefs)
   op finish_job(finish: DesignFinish?) → DesignFinished | refused { error: ProjectError }
-rule r_a_start_reads_what_came_since_the_last_finish must when Writer.start then (
-  match answer
-  | @started ∈ Started when started.repository.layout is tooled → (
-    match (mains_laid, started.repository.read_of(started.repository.head))
-    | (@mains, _) when mains ≠ none → started.first_tip = laid_view(mains)
-    | (_, Result.ok { @value }) → started.first_tip = value
-    | _ → false
-  )
-  | @started ∈ Started → started.first_tip = none
-  | _ → true
-)
-rule r_a_land_is_told_as_its_refs_say must when Writer.run_land then (
-  match (step, answer)
-  | (JournalStep.find { @entry, @commit, @onto }, @told ∈ LandRun) → (
-    ∃ job ∈ JobHash
-    · ∃ refused ∈ Refusal? · told = found(entry, held_refs(job, entry), commit, onto, refused)
-  )
-  | (
-    JournalStep.begin { @commit, @onto, etc },
-    LandRun.land { landing = Landing.landed { @land } }
-  ) → files_of(land.landed.id) = files_of(commit.id) ∧ land.onto = onto
-  | _ → true
-)
 
 section promises
 

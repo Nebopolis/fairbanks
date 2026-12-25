@@ -105,6 +105,18 @@ machine land_journal over Entry.state on JournalEvent initial clear
     | own → landed do forget
     | else → stay
   clear on drop_begun → stay
+  rule r_a_land_is_told_as_its_refs_say must when Writer.run_land then (
+    match (step, answer)
+    | (JournalStep.find { @entry, @commit, @onto }, @told ∈ LandRun) → (
+      ∃ job ∈ JobHash
+      · ∃ refused ∈ Refusal? · told = found(entry, held_refs(job, entry), commit, onto, refused)
+    )
+    | (
+      JournalStep.begin { @commit, @onto, etc },
+      LandRun.land { landing = Landing.landed { @land } }
+    ) → files_of(land.landed.id) = files_of(commit.id) ∧ land.onto = onto
+    | _ → true
+  )
   rule r_a_mark_says_the_branch_moved must then at_landed ≠ none ⇒ branch = at_landed
   rule r_a_restart_reads_a_land_cut_short_at_any_step must when process_event.crashed then (
     at_landed' ≠ none ⇒ branch' = at_landed'
