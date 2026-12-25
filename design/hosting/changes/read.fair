@@ -22,13 +22,13 @@ pub opaque record Said { heeded: Heed, settles: bool, sticks: bool } where (
   pub op is_settle(self) → bool = self.settles
   pub op is_stuck(self) → bool = self.sticks
 
-pub record Row { id: RowId, major: bool, etc }
+pub record Row { id: RowId, major: bool }
 
-pub record RowsPage { rows: list[Row], from: NonNeg, next: NonNeg?, etc }
+pub record RowsPage { rows: list[Row], from: NonNeg, next: NonNeg? }
 
-pub record Recovery { task: TaskId, discard: text, etc }
+pub record Recovery { task: TaskId, discard: text }
 
-pub record Decided { subject: text, etc }
+pub record Decided { subject: text }
 
 pub opaque record Decision { offered: list[Decided] }
   pub op offers(self) → list[Decided] = self.offered

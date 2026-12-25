@@ -10,3 +10,20 @@ deliver.check fair_facts_lint {
   args = ["clippy", "-p", "fair-facts", "--all-targets", "--", "-D", "warnings"]
 }
 deliver.check fair_facts_test { program = "cargo", args = ["test", "-p", "fair-facts"] }
+deliver.check fair_protocol_lint {
+  program = "cargo",
+  args = [
+    "clippy",
+    "-p",
+    "fair-protocol",
+    "--all-targets",
+    "--all-features",
+    "--",
+    "-D",
+    "warnings"
+  ]
+}
+deliver.check fair_protocol_test {
+  program = "cargo",
+  args = ["test", "-p", "fair-protocol", "--all-features"]
+}
