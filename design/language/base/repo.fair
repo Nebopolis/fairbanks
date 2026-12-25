@@ -4,8 +4,10 @@ use std.strings { contains, ends_with }
 section repository_primitives
 
 const oid_digest_bytes: int = 20
-pub enum IdKind = blob | tree | commit
-pub record Oid { hex: (text where length(self) = 40), kind: IdKind? }
+pub interface IdKind
+  op kind() → ObjectKind?
+pub record Oid[K] { hex: (text where length(self) = oid_digest_bytes × 2) }
+  pub op object(self) → ObjectId = Oid { hex = self.hex }
 pub enum EditKind = instructions | technical_change | rewording
 pub enum CommitOrigin = upstream | here
 pub enum PathChange = added | changed | removed
@@ -39,7 +41,6 @@ pub enum ConflictMarker = ours | base | theirs | end
 
 pub fn commit_origin_stands(o: CommitOrigin) = o = CommitOrigin.upstream
 pub fn commit_origin_is_persons(o: CommitOrigin) = o = CommitOrigin.here
-pub fn oid_has_kind(o: Oid) = o.kind ≠ none
 pub fn path_change_is_removal(c: PathChange) = c = PathChange.removed
 pub fn rename_moves_path(r: Rename) = r.from ≠ r.to
 pub fn conflict_marker_is_end(m: ConflictMarker) = m = ConflictMarker.end
@@ -145,5 +146,4 @@ rule r_design_file_merges_rows_only_for_tables must then (
   )
 )
 pub fn path_refused_is_empty(r: PathRefused) = r = PathRefused.empty
-rule r_oid_hex_matches_digest_bytes must then ∀ o ∈ Oid · length(o.hex) = oid_digest_bytes × 2
 rule r_top_dir_has_zero_depth must then ∀ d ∈ RepoDir · repo_dir_is_top(d) ⇒ d.depth = 0
