@@ -1,0 +1,308 @@
+# fair
+use std.sets
+use language.base { CrateName, RepoDir, RepoPath }
+
+section where_a_rust_file_stands
+
+enum PackageTarget = lib | main | src | bin | build | tests | examples | benches
+  op is_test(self) → bool = self ∈ { PackageTarget.tests, PackageTarget.benches }
+  op rank(self) → int?
+    | PackageTarget.lib → 0
+    | PackageTarget.main → 1
+    | { PackageTarget.bin, PackageTarget.build } → 2
+    | { PackageTarget.tests, PackageTarget.examples, PackageTarget.benches } → 3
+    | PackageTarget.src → none
+
+record PackagePlace { target: PackageTarget, root: bool }
+
+pub opaque record InPackage { dirs: list[text], stem: text, rust: bool }
+  op place(self) → PackagePlace? = (
+    match self.rust | true → rust_place(self.dirs, self.stem) | false → none
+  )
+  pub op is_rust_source(self) → bool = self.place() ≠ none
+  pub op is_rust_test(self) → bool = (
+    match self.place() | none → false | @place → place.target.is_test()
+  )
+  pub op rust_module(self) → list[text] = (
+    match self.dirs | ["src", ...@under] → under ++ own_step(self) | @dirs → dirs ++ own_step(self)
+  )
+  pub op child_file(self, name: text) → InPackage? = (
+    match self.place()
+    | none → none
+    | @place → InPackage {
+      dirs = (
+        match place.root ∨ self.stem = "mod" | true → self.dirs | false → self.dirs ++ [self.stem]
+      ),
+      stem = name,
+      rust = true
+    }
+  )
+  pub op declared_by(self) → list[InPackage]
+    rule each_declarer_loads_the_file must then (
+      ∀ declarer ∈ result
+      · (
+        match nth(self.rust_module(), length(self.rust_module()) - 1)
+        | none → false
+        | @name → declarer.child_file(name) ∈ { self, self.module_alternative() }
+      )
+    )
+  pub op module_alternative(self) → InPackage? = (
+    match self.place()
+    | none → none
+    | @place when place.root → none
+    | _ when self.stem ≠ "mod" → InPackage {
+      dirs = self.dirs ++ [self.stem],
+      stem = "mod",
+      rust = true
+    }
+    | _ → (
+      match nth(self.dirs, length(self.dirs) - 1)
+      | none → none
+      | @folder → InPackage {
+        dirs = take(self.dirs, length(self.dirs) - 1),
+        stem = folder,
+        rust = true
+      }
+    )
+  )
+
+fn own_step(file: InPackage) → list[text] = (
+  match (file.dirs = ["src"] ∧ file.stem ∈ { "lib", "main" }) ∨ file.stem = "mod"
+  | true → []
+  | false → [file.stem]
+)
+fn rust_place(dirs: list[text], stem: text) → PackagePlace?
+  | [], "build" → PackagePlace { target = PackageTarget.build, root = true }
+  | ["src"], "lib" → PackagePlace { target = PackageTarget.lib, root = true }
+  | ["src"], "main" → PackagePlace { target = PackageTarget.main, root = true }
+  | ["src", "bin"], _ → PackagePlace { target = PackageTarget.bin, root = true }
+  | ["src", "bin", _], "main" → PackagePlace { target = PackageTarget.bin, root = true }
+  | ["src", "bin", etc], _ → PackagePlace { target = PackageTarget.bin, root = false }
+  | ["src", etc], _ → PackagePlace { target = PackageTarget.src, root = false }
+  | ["tests", ...@under], @stem → outer_place(PackageTarget.tests, under, stem)
+  | ["examples", ...@under], @stem → outer_place(PackageTarget.examples, under, stem)
+  | ["benches", ...@under], @stem → outer_place(PackageTarget.benches, under, stem)
+  | _, _ → none
+fn outer_place(target: PackageTarget, under: list[text], stem: text) → PackagePlace = PackagePlace {
+  target,
+  root = under = [] ∨ (length(under) = 1 ∧ stem = "main")
+}
+
+rule every_crate_root_has_a_rank must then (
+  ∀ file ∈ InPackage
+  · match file.place() | none → true | @place → place.root ⇒ place.target.rank() ≠ none
+)
+pub rule a_child_file_is_the_module_under_its_parent must then (
+  ∀ parent ∈ InPackage
+  · (
+    ∀ name ∈ text
+    · (
+      match (parent.place(), parent.child_file(name))
+      | (@place, @child) when (
+        place ≠ none
+        ∧ child ≠ none
+        ∧ name ∉ { "lib", "main", "mod" }
+        ∧ place.target ∈ { PackageTarget.lib, PackageTarget.main, PackageTarget.src }
+      ) → child.rust_module() = parent.rust_module() ++ [name]
+      | _ → true
+    )
+  )
+)
+pub rule both_files_of_a_module_are_one_module must then (
+  ∀ file ∈ InPackage
+  · (
+    match file.module_alternative()
+    | @other when other ≠ none ∧ file.stem ≠ "mod" → other.rust_module() = file.rust_module()
+    | _ → true
+  )
+)
+
+section what_a_manifest_states
+
+pub enum BuildEntry =
+  | proc_macro
+  | patch
+  | replace
+  | registry { krate: CrateName }
+  | script
+  | links
+  | path { krate: CrateName }
+
+record Dependency {
+  table: DependencyTable,
+  target: text?,
+  key: text,
+  package: CrateName,
+  path: RepoDir?,
+  registry: bool = false,
+  rest: text = ""
+}
+enum DependencyTable = dependencies | dev_dependencies | build_dependencies
+pub enum LintLevel = forbid | deny | warn | allow
+record Lint { group: text, name: text, level: LintLevel }
+
+pub opaque record Manifest {
+  pub package_name: CrateName?,
+  lib_name: CrateName?,
+  proc_macro: bool = false,
+  has_patch: bool = false,
+  has_replace: bool = false,
+  has_script: bool = false,
+  has_links: bool = false,
+  depends: list[Dependency] = [],
+  lints: list[Lint]?,
+  workspace_lints: list[Lint] = [],
+  pub edition: text? = none,
+  pub has_lib_target: bool = false
+}
+  pub op crate_name(self) → CrateName? = (
+    match self.lib_name | none → self.package_name | @name → name
+  )
+  pub op build_entries(self) → set[BuildEntry] = (
+    marks_of(self)
+    ∪ (
+      each d ∈ sets.set_of(self.depends)
+      where d.registry
+      · BuildEntry.registry { krate = d.package }
+    )
+    ∪ (
+      each d ∈ sets.set_of(self.depends) where d.path ≠ none · BuildEntry.path { krate = d.package }
+    )
+  )
+  pub op registry_dependencies(self) → set[CrateName] = (
+    each d ∈ sets.set_of(self.depends) where d.registry · d.package
+  )
+  pub op path_dependency_names(self) → set[CrateName] = (
+    each d ∈ sets.set_of(self.depends) where d.path ≠ none · d.package
+  )
+  pub op inherits_workspace_lints(self) → bool = self.lints = none
+  pub op enforces_unreachable_pub(self) → bool = (
+    match self.lints
+    | none → true
+    | @lints → (∃ lint ∈ lints · lint.group = "rust" ∧ lint.name = "unreachable_pub")
+  )
+  pub op package_lints(self, level: LintLevel) → set[text] = (
+    match self.lints | none → {} | @lints → lints_at(lints, level)
+  )
+  pub op workspace_lints_at(self, level: LintLevel) → set[text] = lints_at(
+    self.workspace_lints,
+    level
+  )
+fn lints_at(lints: list[Lint], level: LintLevel) → set[text] = (
+  each lint ∈ sets.set_of(lints)
+  where lint.level = level ∧ level ∈ { LintLevel.forbid, LintLevel.deny }
+  · lint_name(lint)
+)
+fn lint_name(lint: Lint) → text = (
+  match lint.group | "rust" → lint.name | @group → group ++ "::" ++ lint.name
+)
+fn marks_of(manifest: Manifest) → set[BuildEntry] = (
+  (match manifest.proc_macro | true → { BuildEntry.proc_macro } | false → {})
+  ∪ (match manifest.has_patch | true → { BuildEntry.patch } | false → {})
+  ∪ (match manifest.has_replace | true → { BuildEntry.replace } | false → {})
+  ∪ (match manifest.has_script | true → { BuildEntry.script } | false → {})
+  ∪ (match manifest.has_links | true → { BuildEntry.links } | false → {})
+)
+
+section how_a_manifest_is_rewritten
+
+pub opaque record ManifestText { depends: list[Dependency], members: list[RepoDir] }
+  pub op standalone_package(path_deps: map[CrateName, RepoDir]) → ManifestText = ManifestText {
+    depends = missing_dependencies([], path_deps),
+    members = []
+  }
+  pub op set_members(self, members: list[RepoDir]) writes self.members
+    rule members_are_the_ones_given must then self.members' = members
+  pub op set_path_dependencies(self, deps: map[CrateName, RepoDir]) writes self.depends
+    rule path_dependencies_become_the_ones_given must then (
+      self.depends'
+      = placed_dependencies(self.depends, deps) ++ missing_dependencies(self.depends, deps)
+    )
+
+fn placed_dependencies(depends: list[Dependency], deps: map[CrateName, RepoDir]) → list[
+  Dependency
+] = (
+  each d ∈ depends
+  where (
+    match d.path | none → ¬ given_a_path(d, depends, deps) | _ → lookup(deps, d.package) ≠ none
+  )
+  · match d.path | none → d | _ → Dependency { ...d, path = lookup(deps, d.package) }
+)
+fn given_a_path(d: Dependency, depends: list[Dependency], deps: map[CrateName, RepoDir]) → bool = (
+  d.table = DependencyTable.dependencies
+  ∧ d.target = none
+  ∧ lookup(deps, d.package) ≠ none
+  ∧ ¬ taken_from_a_path(depends, d.package)
+)
+fn missing_dependencies(depends: list[Dependency], deps: map[CrateName, RepoDir]) → list[
+  Dependency
+] ∈ list[Dependency] where (
+  (
+    ∀ d ∈ self
+    · (
+      d.table = DependencyTable.dependencies
+      ∧ d.target = none
+      ∧ d.path = lookup(deps, d.package)
+      ∧ d.path ≠ none
+      ∧ ¬ taken_from_a_path(depends, d.package)
+    )
+  )
+  ∧ (
+    ∀ krate ∈ sets.keys(deps) · taken_from_a_path(depends, krate) ∨ (∃ d ∈ self · d.package = krate)
+  )
+)
+fn taken_from_a_path(depends: list[Dependency], krate: CrateName) → bool = (
+  ∃ d ∈ depends · d.package = krate ∧ d.path ≠ none
+)
+
+pub rule each_crate_a_registry_gives_is_a_build_entry must then (
+  ∀ manifest ∈ Manifest
+  · (
+    ∀ krate ∈ CrateName
+    · (
+      (
+        krate ∈ manifest.registry_dependencies()
+        ⇒ BuildEntry.registry { krate } ∈ manifest.build_entries()
+      )
+      ∧ (
+        krate ∈ manifest.path_dependency_names()
+        ⇒ BuildEntry.path { krate } ∈ manifest.build_entries()
+      )
+    )
+  )
+)
+pub rule only_path_dependencies_are_rewritten must then (
+  ∀ manifest ∈ ManifestText
+  · (
+    ∀ deps ∈ map[CrateName, RepoDir]
+    · (
+      ∀ d ∈ manifest.depends
+      · (
+        d.path = none ∧ lookup(deps, d.package) = none
+        ⇒ d ∈ placed_dependencies(manifest.depends, deps)
+      )
+    )
+  )
+)
+
+pub rule a_test_file_lies_under_tests_or_benches must then (
+  ∀ file ∈ InPackage · file.is_rust_test() ⇔ file.rust ∧ first(file.dirs) ∈ { "tests", "benches" }
+)
+pub rule a_library_or_main_root_is_the_top_module must then (
+  ∀ file ∈ InPackage
+  · (
+    match file.place()
+    | none → true
+    | @place → (
+      place.target ∈ { PackageTarget.lib, PackageTarget.main }
+      ⇒ file.rust_module() = [] ∧ place.root
+    )
+  )
+)
+pub rule a_manifest_that_inherits_its_lints_enforces_unreachable_pub must then (
+  ∀ manifest ∈ Manifest
+  · (
+    manifest.inherits_workspace_lints()
+    ⇒ manifest.enforces_unreachable_pub() ∧ manifest.package_lints(LintLevel.forbid) = {}
+  )
+)

@@ -55,7 +55,7 @@ impl CarriedOutput {
     }
 }
 
-/// The carry record, `.fair/carry`: what each unit was carried from, and what each output held when carried and which stage wrote it. One sorted line per entry, so it merges cleanly:
+/// The carry record, `carry` in the shared folder: what each unit was carried from, and what each output held when carried and which stage wrote it. One sorted line per entry, so it merges cleanly:
 ///
 /// ```text
 /// part<TAB>KEY/layer<TAB>unit<TAB>digest
@@ -72,7 +72,7 @@ pub struct CarryRecord {
     agreed: BTreeMap<NodeKey, ShortHash>,
 }
 
-/// The exact-match first-line version header of `.fair/carry`.
+/// The exact-match first-line version header of the carry record.
 const HEADER: &str = "# fair-carry 2";
 /// The header of the record before its digests left out a layer's own rows, which reads as no record.
 const RETIRED: &str = "# fair-carry 1";
@@ -221,7 +221,7 @@ impl Print for CarryRecord {
 }
 
 impl CarryRecord {
-    /// The record's file, `.fair/carry`, under the folder `fair-project` names for the shared files.
+    /// The record's file, `carry`, under the folder `fair-project` names for the shared files.
     #[must_use]
     pub fn path() -> RepoPath {
         SharedDir::at_top()

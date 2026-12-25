@@ -1,0 +1,193 @@
+# fair
+use std.sets
+use hosting.layers { TaskWhy }
+
+section prose_accept
+
+record ProseEdit {
+  file: path,
+  kept_by_host: bool,
+  source_module: bool,
+  cli_module: bool,
+  was: SourceText?,
+  after: SourceText?,
+  oracle_words: set[text],
+  kept_citations: set[text]
+}
+
+fn prose_refuses(layer: CodeLayer, edit: ProseEdit) → bool
+  | _, @e when e.kept_by_host → e.was ≠ e.after
+  | _, @e when ¬ e.source_module ∨ e.was = none ∨ e.after = none ∨ e.kept_citations ≠ {} → true
+  | CodeLayer.comments, @e → e.was ≠ e.after ∨ e.oracle_words ≠ {}
+  | CodeLayer.cli_docs, @e → (
+    ¬ e.cli_module ∨ ¬ (e.was ≠ none ∧ e.after ≠ none ∧ keeps_logic(e.was, e.after))
+  )
+  | _, _ → true
+
+rule r_a_prose_pass_makes_and_drops_no_module must then (
+  ∀ e ∈ ProseEdit
+  · (
+    ∀ l ∈ { CodeLayer.cli_docs, CodeLayer.comments }
+    · ¬ e.kept_by_host ∧ ¬ prose_refuses(l, e) ⇒ e.was ≠ none ∧ e.after ≠ none
+  )
+)
+
+rule r_a_help_pass_edits_help_in_a_cli_module_alone must then (
+  ∀ e ∈ ProseEdit
+  · (
+    ¬ e.kept_by_host ∧ ¬ prose_refuses(CodeLayer.cli_docs, e)
+    ⇒ (
+      e.cli_module
+      ∧ e.source_module
+      ∧ e.kept_citations = {}
+      ∧ e.was ≠ none
+      ∧ e.after ≠ none
+      ∧ keeps_logic(e.was, e.after)
+    )
+  )
+)
+
+rule r_a_kept_file_stays_as_the_host_wrote_it must then (
+  ∀ e ∈ ProseEdit · ∀ l ∈ CodeLayer · e.kept_by_host ⇒ prose_refuses(l, e) ⇔ e.was ≠ e.after
+)
+
+rule r_an_edit_of_comments_alone_is_accepted must then (
+  ∀ e ∈ ProseEdit
+  · (
+    e.source_module ∧ e.was ≠ none ∧ e.after = e.was ∧ e.kept_citations = {} ∧ e.oracle_words = {}
+    ⇒ (
+      ¬ prose_refuses(CodeLayer.comments, e)
+      ∧ (e.cli_module ⇒ ¬ prose_refuses(CodeLayer.cli_docs, e))
+    )
+  )
+)
+
+rule r_a_comment_pass_leaves_the_help_a_person_reads must then (
+  ∀ e ∈ ProseEdit · ¬ prose_refuses(CodeLayer.comments, e) ⇒ e.after = e.was
+)
+
+section comment_dossier
+
+const comments_room: int = 6000
+
+enum CommentForm = item_doc | module_doc | line | block
+enum StripMode = fresh | incremental { standing: set[Comment] }
+record Comment { form: CommentForm, on: text?, text: text }
+
+fn strip_mode(landed_before: bool, fresh: bool, forced: bool, standing: set[Comment]) → StripMode
+  | true, false, false, @s → StripMode.incremental { standing = s }
+  | _, _, _, _ → StripMode.fresh
+
+fn stripped(mode: StripMode, comments: set[Comment]) → set[Comment]
+  | fresh, @cs → cs
+  | incremental { @standing }, @cs → (each c ∈ cs where c ∉ standing · c)
+
+fn harvested_hints(mode: StripMode, comments: set[Comment]) → set[Comment] = (
+  each c ∈ stripped(mode, comments)
+  where ¬ (mode = StripMode.fresh ∧ c.form ∈ { CommentForm.item_doc, CommentForm.module_doc })
+  · c
+)
+
+rule r_a_fresh_pass_never_sees_the_docs_it_replaces must then (
+  ∀ cs ∈ set[Comment]
+  · (
+    ∀ c ∈ harvested_hints(StripMode.fresh, cs)
+    · c.form ∉ { CommentForm.item_doc, CommentForm.module_doc }
+  )
+)
+
+rule r_a_new_comment_is_kept_as_a_hint must then (
+  ∀ c ∈ Comment
+  · (
+    ∀ standing ∈ set[Comment]
+    · c ∉ standing ⇒ harvested_hints(StripMode.incremental { standing }, { c }) = { c }
+  )
+)
+
+rule r_a_replaced_line_comment_is_a_hint must then (
+  ∀ c ∈ Comment
+  · (
+    c.form ∈ { CommentForm.line, CommentForm.block }
+    ⇒ harvested_hints(StripMode.fresh, { c }) = { c }
+  )
+)
+
+rule r_an_edit_keeps_the_comments_that_stood must then (
+  ∀ cs ∈ set[Comment]
+  · (
+    ∀ standing ∈ set[Comment]
+    · ∀ c ∈ stripped(StripMode.incremental { standing }, cs) · c ∉ standing
+  )
+)
+
+record CommentsTask {
+  carry: bool,
+  whole_stands: bool,
+  stale: set[path],
+  forced: set[path],
+  why: set[TaskWhy],
+  asked: set[path],
+  on_disk: set[path]
+}
+
+fn comments_no_question(task: CommentsTask) → bool = (
+  task.carry
+  ∧ (
+    (task.asked ≠ {} ∧ sets.disjoint(task.asked, task.on_disk))
+    ∨ (task.forced = {} ∧ task.whole_stands)
+    ∨ (task.forced = {} ∧ task.stale = {} ∧ task.why = { TaskWhy.follows })
+  )
+)
+  rule r_a_module_a_person_forces_is_always_asked must then (
+    ¬ sets.disjoint(task.asked, task.on_disk) ∧ task.forced ≠ {} ⇒ ¬ result
+  )
+  rule r_a_stale_module_is_asked must then (
+    ¬ sets.disjoint(task.asked, task.on_disk) ∧ task.stale ≠ {} ∧ ¬ task.whole_stands ⇒ ¬ result
+  )
+
+rule r_a_carry_with_nothing_left_to_say_asks_no_worker must then (
+  ∀ t ∈ CommentsTask
+  · (
+    t.carry ∧ t.forced = {}
+    ⇒ (
+      (t.whole_stands ⇒ comments_no_question(t))
+      ∧ (t.stale = {} ∧ t.why = { TaskWhy.follows } ⇒ comments_no_question(t))
+      ∧ (t.asked ≠ {} ∧ t.on_disk = {} ⇒ comments_no_question(t))
+      ∧ (
+        t.asked = {} ∧ ¬ t.whole_stands ∧ t.why = { TaskWhy.inputs_changed }
+        ⇒ ¬ comments_no_question(t)
+      )
+    )
+  )
+)
+
+record BackLand {
+  modules: set[path],
+  root: path,
+  edited: set[path],
+  ties_only_edit: bool,
+  design_changed: bool
+}
+
+fn comments_stand_after_back(land: BackLand) → set[path]
+  | @l when ¬ sets.disjoint(l.edited, l.modules) → l.edited ∩ l.modules ∪ { l.root }
+  | @l when l.edited = {} ∧ l.ties_only_edit ∧ ¬ l.design_changed → l.modules
+  | _ → {}
+
+rule r_a_person_s_comments_are_not_rewritten must then (
+  ∀ l ∈ BackLand · l.edited ∩ l.modules ⊆ comments_stand_after_back(l)
+)
+
+rule r_a_tie_edit_alone_wakes_no_comment must then (
+  ∀ l ∈ BackLand
+  · l.edited = {} ∧ l.ties_only_edit ∧ ¬ l.design_changed ⇒ comments_stand_after_back(l) = l.modules
+)
+
+rule r_a_landed_module_is_stripped_of_new_comments_alone must then (
+  ∀ standing ∈ set[Comment]
+  · (
+    strip_mode(true, false, false, standing) = StripMode.incremental { standing }
+    ∧ strip_mode(true, false, true, standing) = StripMode.fresh
+    ∧ strip_mode(false, false, false, standing) = StripMode.fresh
+  )
+)

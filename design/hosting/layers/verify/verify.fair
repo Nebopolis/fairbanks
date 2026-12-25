@@ -1,0 +1,65 @@
+# fair
+via deliver.code { path = "../crates/carrying/fair-target-verify", adopted = true, lang = rust }
+use hosting.layers { Direction }
+
+section findings
+
+pub enum VerifyFinding =
+  | violation
+  | deadlock
+  | trace_mismatch
+  | uncovered_transition
+  | stale
+  | partition
+  | vector_mismatch
+  | negative_accepted
+  | boundary_violation
+  | back_disagreement
+  | surface_violation
+  | surface_mismatch
+  | obligation_failed
+  | partial_coverage
+  | hygiene_violation
+  | probe_observation
+  | probe_failed
+  | probe_contradiction
+  | probe_version
+  | rust_tests_retired
+  | verify_uncovered
+  | verify_dangling
+  | unheld_tie
+  | coverage_missing
+  | unchecked
+  | unverified_crate
+  | unaccepted
+  | untied_statement
+  | code_breaks_statement
+  | accepted_test_fails
+  subset reports = probe_observation | unheld_tie | unchecked | unverified_crate
+  pub op fails(self) → bool = self ∉ VerifyFinding.reports
+  pub op gap_class(self) → GapClass
+    | VerifyFinding.coverage_missing → GapClass.owed
+    | VerifyFinding.partial_coverage → GapClass.unsupported
+    | _ → GapClass.fix
+
+pub enum GapClass = owed | unsupported | fix
+
+pub record VerifyVerdict { finding: VerifyFinding, subject: text }
+
+section stages
+
+pub enum Layer = oracle | adapters | probes | accepted_tests | accepted_wiring
+
+pub enum Work = computed | asked | nothing
+
+pub fn work_of(layer: Layer, direction: Direction) → Work
+  | Layer.oracle, Direction.carry → Work.computed
+  | Layer.oracle, Direction.back → Work.asked
+  | Layer.adapters, { Direction.carry, Direction.finish, Direction.back } → Work.asked
+  | Layer.accepted_tests, { Direction.carry, Direction.finish } → Work.asked
+  | Layer.accepted_wiring, { Direction.carry, Direction.finish } → Work.computed
+  | _, _ → Work.nothing
+
+pub rule r_no_agent_writes_the_oracle must then (
+  ∀ d ∈ Direction · work_of(Layer.oracle, d) = Work.asked ⇒ d = Direction.back
+)

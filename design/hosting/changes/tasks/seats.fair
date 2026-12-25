@@ -1,0 +1,302 @@
+# fair
+use std.observed { observed }
+use std.sets
+use std.strings
+use language.base { ModelName, NonNeg, Tier }
+
+section seats
+
+pub record SeatId { no: NonNeg }
+  provides language.base.Word
+    op word = "s" ++ strings.decimal(this.no)
+
+pub enum Model = named { name: ModelName } | tier { tier: Tier } | default
+  pub op `of`(named: ModelName?, tier: Tier?) → Model
+    | @name, _ when name ≠ none → Model.named { name }
+    | _, @t when t ≠ none → Model.tier { tier = t }
+    | _, _ → Model.default
+  pub op name(self, tiers: map[Tier, ModelName]) → ModelName?
+    | Model.named { @name }, _ → name
+    | Model.tier { @tier }, @names → lookup(names, tier)
+    | Model.default, _ → none
+
+enum SeatState = holding | idle
+
+pub opaque record Seat { pub tile: TileKey, model: Model?, state: SeatState, held: TaskId? }
+  pub op task(self) → TaskId? = self.held
+
+pub enum Room = background { cap: NonNeg } | here { cap: NonNeg }
+
+pub record Needing { task: TaskId, tile: TileKey, model: Model, fresh: bool, again: bool }
+
+pub enum Assignment =
+  | give { task: TaskId, seat: SeatId }
+  | open { task: TaskId, seat: SeatId }
+  | free { seat: SeatId }
+
+pub enum RoomMade = open | freed { seats: list[SeatId] } | full
+
+pub opaque record Seats { seats: list[(SeatId, Seat)], next: SeatId } where (
+  ∀ s ∈ seats · s.0.no < next.no
+)
+  pub op `of`(seats: list[(SeatId, Seat)], next: SeatId) → Seats ∈ Seats where (
+    sets.set_of(self.seats) = sets.set_of(seats)
+    ∧ (∀ pair ∈ zip(self.seats, drop(self.seats, 1)) · pair.0.0.no < pair.1.0.no)
+    ∧ self.next.no ≥ next.no
+  )
+  pub op of_task(self, task: TaskId) → SeatId? = first(
+    each s ∈ self.seats where s.1.task() = task · s.0
+  )
+  pub op schedule(self, needing: list[Needing], room: Room, outside: NonNeg) → list[
+    Assignment
+  ] writes self
+    rule schedule_seats_in_order_while_there_is_room must then (
+      Seated { seats = self', moves = result } = seat_each(self, needing, room, outside)
+    )
+  pub op room_for_one(self, room: Room, outside: NonNeg) → RoomMade writes self
+    rule room_for_one_is_none_beside_a_running_background_task must then (
+      Made { seats = self', room = result }
+      = (
+        match room
+        | Room.background { @cap } → Made {
+          seats = self,
+          room = match busy(self) = 0 ∧ outside < cap | true → RoomMade.open | false → RoomMade.full
+        }
+        | Room.here { @cap } → make_room(self, cap, outside, [])
+      )
+    )
+  pub op room_beside(self, room: Room, outside: NonNeg) → RoomMade writes self
+    rule room_beside_counts_the_busy must then (
+      Made { seats = self', room = result }
+      = (
+        match room
+        | Room.background { @cap } → Made {
+          seats = self,
+          room = match busy(self) + outside < cap | true → RoomMade.open | false → RoomMade.full
+        }
+        | Room.here { @cap } → make_room(self, cap, outside, [])
+      )
+    )
+  pub op inherit(self, tiles: list[PlanTile]) writes self
+    rule inherit_moves_a_seat_to_the_heir_of_its_tile must then self' = inherited(self, tiles)
+  pub op free_task(self, task: TaskId) → SeatId? writes self
+    rule free_task_keeps_the_seat_idle must then (
+      result = self.of_task(task)
+      ∧ self' = restated(self, each s ∈ self.seats where s.1.task() = task · s.0)
+    )
+  pub op free_all(self) → list[SeatId] writes self
+    rule free_all_keeps_every_seat_idle must then (
+      result = (each s ∈ self.seats where s.1.task() ≠ none · s.0) ∧ self' = restated(self, result)
+    )
+  pub op close_all(self) → list[SeatId] writes self
+    rule close_all_leaves_no_seat must then (
+      result = (each s ∈ self.seats · s.0) ∧ self' = without(self, result)
+    )
+  pub op closed(self, seat: SeatId) → TaskId? writes self
+    rule closed_gives_back_the_task must then (
+      result = first(each s ∈ self.seats where s.0 = seat ∧ s.1.task() ≠ none · s.1.task())
+      ∧ self' = without(self, [seat])
+    )
+  pub op unplaced(self, tiles: list[PlanTile], settled: list[SettledTile], room: Room?) → list[
+    SeatId
+  ] = retired(self, (each t ∈ tiles · t.key) ++ (each t ∈ settled · t.key), room)
+
+section how_a_seat_lives
+
+enum seat_event =
+  | seated { need: Needing } via observed
+  | freed via observed
+  | heir_cut { tile: TileKey } via observed
+  | ended via observed
+
+machine seat_life over Seat.state on seat_event initial holding
+  idle on seated { @need }
+    | tile = need.tile ∨ goes_on(need, tile, model) → holding do take_up(need)
+    | else → stay
+  holding on seated → stay
+  holding on freed → idle do let_go
+  idle on freed → stay
+  holding, idle on heir_cut { tile = @heir } → stay do move_to(heir)
+  holding, idle on ended → exit
+  rule r_a_seat_holds_a_task_only_while_holding must then held ≠ none ⇔ state = SeatState.holding
+  rule r_a_seat_never_leaves_its_stage_for_a_task must when seated then tile'.shares_stage(tile)
+  rule r_a_free_seat_keeps_its_tile_and_its_session must when freed then (
+    tile' = tile ∧ model' = model
+  )
+  rule r_an_heir_s_seat_goes_on_with_its_task_and_session must when heir_cut then (
+    held' = held ∧ model' = model
+  )
+
+effect take_up(need: Needing) writes tile, model, held
+  rule r_take_up must then (
+    tile' = seat_of(need).tile ∧ model' = seat_of(need).model ∧ held' = seat_of(need).held
+  )
+effect let_go writes held
+  rule r_let_go must then held' = none
+effect move_to(heir: TileKey) writes tile
+  rule r_move_to must then tile' = heir
+
+section which_seat_takes_a_task
+
+fn busy(t: Seats) → NonNeg = count s ∈ t.seats · s.1.task() ≠ none
+
+fn idle_on(t: Seats, tile: TileKey) → SeatId? = first(
+  each s ∈ t.seats where s.1.state = SeatState.idle ∧ s.1.tile = tile · s.0
+)
+
+fn goes_on(need: Needing, tile: TileKey, model: Model?) = (
+  model = need.model ∧ ¬ need.fresh ∧ tile.shares_stage(need.tile)
+)
+
+fn idle_running(t: Seats, need: Needing, own: bool) → SeatId? = first(
+  each s ∈ t.seats
+  where (
+    s.1.state = SeatState.idle
+    ∧ (
+      match own
+      | true → s.1.model = need.model ∧ s.1.tile = need.tile
+      | false → goes_on(need, s.1.tile, s.1.model)
+    )
+  )
+  · s.0
+)
+
+fn idle_taking(t: Seats, need: Needing) → SeatId? = (
+  match need.again
+  | true → idle_on(t, need.tile)
+  | false → (match idle_running(t, need, true) | none → idle_running(t, need, false) | @seat → seat)
+)
+
+fn seat_for(t: Seats, need: Needing, room: Room) → SeatId? = (
+  match (idle_taking(t, need), room)
+  | (none, Room.here { etc }) → idle_on(t, need.tile)
+  | (@seat, _) → seat
+)
+
+section how_tasks_are_seated
+
+record Seated { seats: Seats, moves: list[Assignment] }
+record Made { seats: Seats, room: RoomMade }
+
+fn cap_of(room: Room) → NonNeg
+  | Room.background { @cap } → cap
+  | Room.here { @cap } → cap
+
+fn seat_each(t: Seats, needing: list[Needing], room: Room, outside: NonNeg) → Seated
+  | @now, [], _, _ → Seated { seats = now, moves = [] }
+  | @now, [@need, ...@rest], @r, @o → (
+    match seat_one(now, need, rest, r, o)
+    | none → Seated { seats = now, moves = [] }
+    | @one → Seated {
+      seats = seat_each(one.seats, rest, r, o).seats,
+      moves = one.moves ++ seat_each(one.seats, rest, r, o).moves
+    }
+  )
+
+fn seat_one(
+  t: Seats,
+  need: Needing,
+  later: list[Needing],
+  room: Room,
+  outside: NonNeg
+) → Seated? = (
+  match (t.of_task(need.task), busy(t) + outside < cap_of(room), seat_for(t, need, room), room)
+  | (none, false, _, _) → none
+  | (none, true, none, Room.background { etc }) → opened(t, need, [])
+  | (none, true, none, Room.here { @cap }) → (
+    match make_room(t, cap, outside, [need] ++ later)
+    | Made { room = RoomMade.full, etc } → none
+    | Made { room = RoomMade.open, etc } → opened(t, need, [])
+    | Made { room = RoomMade.freed { @seats }, etc } → opened(
+      without(t, seats),
+      need,
+      each seat ∈ seats · Assignment.free { seat }
+    )
+  )
+  | (none, true, @seat, _) when seat ≠ none → Seated {
+    seats = given_to(t, seat, need),
+    moves = [Assignment.give { task = need.task, seat }]
+  }
+  | (_, _, _, _) → Seated { seats = t, moves = [] }
+)
+
+fn seat_of(need: Needing) → Seat = Seat {
+  tile = need.tile,
+  model = need.model,
+  state = SeatState.holding,
+  held = need.task
+}
+
+fn opened(t: Seats, need: Needing, first_moves: list[Assignment]) → Seated = Seated {
+  seats = Seats {
+    seats = t.seats ++ [(t.next, seat_of(need))],
+    next = SeatId { no = t.next.no + 1 }
+  },
+  moves = first_moves ++ [Assignment.open { task = need.task, seat = t.next }]
+}
+
+fn given_to(t: Seats, seat: SeatId, need: Needing) → Seats = Seats {
+  next = t.next,
+  seats = each s ∈ t.seats · match s.0 = seat | true → (s.0, seat_of(need)) | false → s
+}
+
+fn without(t: Seats, gone: list[SeatId]) → Seats = Seats {
+  next = t.next,
+  seats = each s ∈ t.seats where s.0 ∉ gone · s
+}
+
+fn restated(t: Seats, freed: list[SeatId]) → Seats = Seats {
+  next = t.next,
+  seats = (
+    each s ∈ t.seats
+    · (
+      match s.0 ∈ freed
+      | true → (s.0, Seat { ...s.1, state = SeatState.idle, held = none })
+      | false → s
+    )
+  )
+}
+
+fn inherited(t: Seats, tiles: list[PlanTile]) → Seats = Seats {
+  next = t.next,
+  seats = (
+    each s ∈ t.seats
+    · (
+      match first(each tile ∈ tiles where tile.inherits = s.1.tile · tile.key)
+      | none → s
+      | @heir → (s.0, Seat { ...s.1, tile = heir })
+    )
+  )
+}
+
+section how_room_is_made
+
+fn spares(t: Seats, keep: list[Needing]) → list[SeatId] = (
+  each s ∈ t.seats where s.1.state = SeatState.idle ∧ ¬ (∃ need ∈ keep · need.tile = s.1.tile) · s.0
+)
+
+fn excess(t: Seats, cap: NonNeg, outside: NonNeg) → int = length(t.seats) + outside + 1 - cap
+
+fn make_room(t: Seats, cap: NonNeg, outside: NonNeg, keep: list[Needing]) → Made = (
+  match (excess(t, cap, outside) ≤ 0, excess(t, cap, outside) ≤ length(spares(t, keep)))
+  | (true, _) → Made { seats = t, room = RoomMade.open }
+  | (false, false) → Made { seats = t, room = RoomMade.full }
+  | (false, true) → evicting(t, take(spares(t, keep), excess(t, cap, outside)))
+)
+
+fn evicting(t: Seats, gone: list[SeatId]) → Made = Made {
+  seats = without(t, gone),
+  room = RoomMade.freed { seats = gone }
+}
+
+fn retired(t: Seats, placed: list[TileKey], room: Room?) → list[SeatId] = (
+  match room
+  | Room.background { @cap } → take(unheld(t, placed), past(t, cap))
+  | _ → unheld(t, placed)
+)
+fn past(t: Seats, cap: NonNeg) → NonNeg = (
+  match length(t.seats) > cap | true → length(t.seats) - cap | false → 0
+)
+fn unheld(t: Seats, placed: list[TileKey]) → list[SeatId] = (
+  each s ∈ t.seats where s.1.state = SeatState.idle ∧ s.1.tile ∉ placed · s.0
+)

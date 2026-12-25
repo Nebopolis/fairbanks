@@ -1,0 +1,161 @@
+//! What fair-git sends to git and reads back, driven against real git in
+//! temporary repositories.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test helpers fail loudly"
+)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "these tests drive git access's writes, which no claim holds here"
+)]
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::process::Command;
+use std::time::Duration;
+
+use fair_base::{
+    BlobId, BranchName, CommitId, Fails as _, Failure, ObjectId, RepoDir, RepoPath, oid,
+};
+use fair_checkout::take_claim;
+use fair_form::{Format as _, Whole};
+use fair_git::{
+    CheckoutFiles, Diff, EnvMark, FileEnding, FileMode, FileMove, Git, GitCaller, GitWriter,
+    Identity, Labels, Land, Landing, MarkerLabel, Patch, PathRule, RefMove, RefName, RefStep,
+    ReflogReason, Refusal, Rev, TreeFile,
+};
+use fair_os::{Disk, Processes, Run, Runner as _};
+
+/// The caller these tests open repositories for.
+fn caller() -> GitCaller {
+    todo!()
+}
+
+/// The repository that holds `dir`, opened for a caller of these tests.
+fn open(dir: &Path) -> Git {
+    todo!()
+}
+
+/// The writer of the repository that holds `dir`, made under the claim on its checkout.
+fn writer(dir: &Path) -> GitWriter {
+    todo!()
+}
+
+/// The commit `rev` names.
+fn at(git: &Git, rev: &str) -> CommitId {
+    todo!()
+}
+
+/// Runs git in `dir` as a person would, and gives what it printed.
+fn git(dir: &Path, args: &[&str]) -> String {
+    todo!()
+}
+
+/// The text of the file at `path`, which the test or git wrote.
+fn text(path: &Path) -> String {
+    todo!()
+}
+
+/// `text` stored as a blob.
+fn blob_of(git: &Git, text: &str) -> BlobId {
+    todo!()
+}
+
+/// The text of `blob`.
+fn blob_text(git: &Git, blob: &BlobId) -> String {
+    todo!()
+}
+
+/// A repository on `main` with one commit of `files`.
+fn repo(files: &[(&str, &str)]) -> fair_os::Scratch {
+    todo!()
+}
+
+/// Writes `files` and commits them as a person.
+fn commit(dir: &Path, files: &[(&str, &str)], message: &str) -> CommitId {
+    todo!()
+}
+
+fn path(text: &str) -> RepoPath {
+    todo!()
+}
+
+fn branch(name: &str) -> BranchName {
+    todo!()
+}
+
+fn file(blob: &fair_base::BlobId) -> TreeFile {
+    todo!()
+}
+
+/// A commit of `onto`'s files with `changes` over them.
+fn change(git: &Git, onto: &CommitId, changes: &Diff) -> CommitId {
+    todo!()
+}
+
+/// Who refused a land, classified from the refusal's words.
+fn refuser_of(refusal: &Refusal) -> &'static str {
+    todo!()
+}
+
+/// Which end a land had, by name, with the paths and refuser of a refused or unrestored end.
+fn end_of(landing: &Landing<()>) -> (&'static str, Option<(&[RepoPath], &'static str)>) {
+    todo!()
+}
+
+#[test]
+fn a_tree_written_from_a_diff_reads_back_and_a_fixed_commit_is_the_same_each_time() {
+    todo!()
+}
+
+#[test]
+fn a_move_whose_ref_another_writer_moved_is_refused_and_moves_nothing() {
+    todo!()
+}
+
+#[test]
+fn a_land_moves_its_files_beside_the_branch_and_refuses_over_a_persons_edit() {
+    todo!()
+}
+
+#[test]
+fn a_tracked_file_a_person_brought_to_what_a_land_writes_is_no_edit_but_over_another_index_entry() {
+    todo!()
+}
+
+#[test]
+fn a_file_the_index_does_not_hold_that_a_person_brought_to_what_a_land_adds_is_no_edit() {
+    todo!()
+}
+
+#[test]
+fn a_checkout_file_reads_as_git_stores_it_through_the_filters() {
+    todo!()
+}
+
+#[test]
+fn a_merge_names_its_conflicts_and_a_squash_is_found_where_it_merged() {
+    todo!()
+}
+
+#[test]
+fn the_log_reads_each_commit_its_paths_and_its_renames_as_paths() {
+    todo!()
+}
+
+#[test]
+fn a_persons_patch_and_a_patch_this_writes_apply_to_the_tree_they_were_made_from() {
+    todo!()
+}
+
+#[test]
+fn a_snapshot_takes_untracked_files_and_the_local_ones_the_exclude_file_hides() {
+    todo!()
+}
+
+#[test]
+fn merged_at_counts_a_root_commits_change_in_a_merged_orphan_history() {
+    todo!()
+}

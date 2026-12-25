@@ -1,5 +1,5 @@
-//! The projects a design imports (`[imports.<name>]` in `design/meta/settings.toml`):
-//! each read whole from its `design/` folder, with the projects it imports in
+//! The projects a design imports (`[imports.<name>]` in the design's `meta/settings.toml`):
+//! each read whole from its design folder, with the projects it imports in
 //! turn, and checked on the parts the design rests on.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -89,7 +89,7 @@ fn pinned(alias: &Name, import: &ProjectImport, dir: &Path) -> Result<(), Projec
 /// One imported project.
 #[derive(Debug)]
 struct Imported {
-    /// Its `design/` folder, made canonical.
+    /// Its design folder, made canonical.
     dir: PathBuf,
     files: DesignFiles,
     /// The projects it imports itself.

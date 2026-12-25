@@ -1,0 +1,49 @@
+# fair
+use language.base { NonNeg }
+
+section trials
+
+pub record TrialsRead {
+  regions: set[text],
+  changes_in_scope: NonNeg,
+  copy: set[path],
+  out_holds: set[path],
+  key_printed: bool
+}
+
+fn whole(left_out: set[path]) → Result[bool, Error] = (
+  match all_read(left_out)
+  | true → Result.ok { value = true }
+  | false → Result.err { error = Error.said }
+)
+
+fn region(scope: text?, regions: set[text]) → bool = scope = none ∨ scope ∈ regions
+
+fn walk(scope: text?, left_out: set[path], met: TrialsRead) → Result[bool, Error] = (
+  match region(scope, met.regions)
+  | true → whole(left_out)
+  | false → Result.err { error = Error.said }
+)
+
+fn poke(scope: text?, left_out: set[path], met: TrialsRead) → Result[bool, Error] = (
+  match met.changes_in_scope
+  | 0 → Result.err { error = Error.said }
+  | _ → walk(scope, left_out, met)
+)
+
+record BlindDid { written: set[path], ended: Result[bool, Error] }
+fn blind(left_out: set[path], met: TrialsRead) → BlindDid = (
+  match met.out_holds = {} ∧ all_read(left_out)
+  | false → BlindDid { written = {}, ended = Result.err { error = Error.said } }
+  | true → (
+    match met.key_printed
+    | true → BlindDid { written = met.copy, ended = Result.ok { value = true } }
+    | false → BlindDid { written = met.copy, ended = Result.err { error = Error.host } }
+  )
+)
+  rule a_pass_wrote_the_copy_and_printed_its_key must then (
+    result.ended is ok ⇒ result.written = met.copy ∧ met.key_printed
+  )
+  rule a_folder_that_holds_anything_is_left_as_it_was must when met.out_holds ≠ {} then (
+    result.written = {}
+  )
