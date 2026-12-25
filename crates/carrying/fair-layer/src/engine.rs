@@ -733,19 +733,19 @@ impl<L: Layer> sealed::Typed<L::Form, L::Rule> for L {
             kept,
             found,
             check_env,
-            read: OnceCell::new(),
+            shape: OnceCell::new(),
+            units: OnceCell::new(),
         })
     }
 }
 
-/// What one stage reads of its revision, once, the first time a position over it asks: its layer's shape and its units.
-struct StageRead<S> {
-    shape: S,
+/// The units one stage lays over its revision.
+struct LaidUnits {
     tree: Vec<UnitTree>,
     units: BTreeMap<UnitKey, Arc<Unit>>,
 }
 
-/// A layer over one deliverable of its kind, by its stage, typed by its kind's declaration, what the stage reads of its revision read once, when first asked.
+/// A layer over one deliverable of its kind, by its stage, typed by its kind's declaration, its shape and its units each read once, when first asked.
 struct Lazy<'a, L: Layer> {
     layer: &'a L,
     kind: &'a KindInUse,
@@ -755,7 +755,8 @@ struct Lazy<'a, L: Layer> {
     kept: RepoDir,
     found: &'a Found,
     check_env: &'a [(String, String)],
-    read: OnceCell<Result<StageRead<L::Shape>, LayerError>>,
+    shape: OnceCell<Result<L::Shape, LayerError>>,
+    units: OnceCell<Result<LaidUnits, LayerError>>,
 }
 
 impl<'a, L: Layer> Lazy<'a, L> {
@@ -776,12 +777,17 @@ impl<'a, L: Layer> Lazy<'a, L> {
         self.own.ships().folder()
     }
 
-    /// What the stage reads of `over`, its deliverable at the revision that holds it, read the first time a position asks.
-    fn read(&self, over: &Over<'_>) -> Result<&StageRead<L::Shape>, LayerError> {
-        let read = self.read.get_or_init(|| {
-            let shape = self.layer.shape(over, self.own)?;
+    /// The layer's shape of `over`, its deliverable at the revision that holds it.
+    fn shape(&self, over: &Over<'_>) -> Result<&L::Shape, LayerError> {
+        let shape = self.shape.get_or_init(|| self.layer.shape(over, self.own));
+        shape.as_ref().map_err(Clone::clone)
+    }
+
+    /// The units the layer lays over its shape of `over`.
+    fn units(&self, over: &Over<'_>) -> Result<&LaidUnits, LayerError> {
+        let units = self.units.get_or_init(|| {
             let mut units = Units::new();
-            self.layer.units(over, &shape, &mut units);
+            self.layer.units(over, self.shape(over)?, &mut units);
             let (tree, units) = units.into_parts();
             let name = &Layer::facts(self.layer).name;
             for (key, unit) in &units {
@@ -800,9 +806,9 @@ impl<'a, L: Layer> Lazy<'a, L> {
                 .into_iter()
                 .map(|(key, unit)| (key, Arc::new(unit)))
                 .collect();
-            Ok(StageRead { shape, tree, units })
+            Ok(LaidUnits { tree, units })
         });
-        read.as_ref().map_err(Clone::clone)
+        units.as_ref().map_err(Clone::clone)
     }
 }
 
@@ -831,8 +837,7 @@ impl<L: Layer> sealed::Slot for Lazy<'_, L> {
         let Some(runs) = self.layer.runs().filter(|runs| runs.runs_on(direction)) else {
             return Ok(false);
         };
-        let shape = &self.read(&self.over(at))?.shape;
-        Ok(runs.reached(shape, nodes))
+        Ok(runs.reached(self.shape(&self.over(at))?, nodes))
     }
 }
 
@@ -845,26 +850,24 @@ struct Shaped<'s, 'a, L: Layer> {
 impl<L: Layer> sealed::Viewed for Shaped<'_, '_, L> {}
 
 impl<'s, L: Layer> Shaped<'s, '_, L> {
-    /// What the stage reads of this revision, read the first time a position asks.
-    fn read(&self) -> Result<&'s StageRead<L::Shape>, LayerError> {
-        self.lazy.read(&self.over)
-    }
-
     /// The layer's shape of the deliverable at this revision.
     fn shape(&self) -> Result<&'s L::Shape, LayerError> {
-        Ok(&self.read()?.shape)
+        self.lazy.shape(&self.over)
     }
 
     /// The task of `facts` over this revision.
     fn task<'t>(&'t self, facts: &'t TaskFacts<'t>) -> Result<TaskOver<'t, L::Shape>, LayerError> {
-        let read = self.read()?;
-        Ok(TaskOver::new(&self.over, &read.shape, facts, self.layer()))
+        Ok(TaskOver::new(
+            &self.over,
+            self.shape()?,
+            facts,
+            self.layer(),
+        ))
     }
 
     /// The land of `facts` over this revision.
     fn land<'t>(&'t self, facts: &'t LandFacts<'t>) -> Result<LandOver<'t, L::Shape>, LayerError> {
-        let read = self.read()?;
-        Ok(LandOver::new(&self.over, &read.shape, facts))
+        Ok(LandOver::new(&self.over, self.shape()?, facts))
     }
 
     /// The layer, with its shape's type.
@@ -947,8 +950,8 @@ impl<L: Layer> StageAt for Shaped<'_, '_, L> {
     }
 
     fn units(&self) -> Result<StageUnits<'_>, LayerError> {
-        let read = self.read()?;
-        Ok((&read.tree, &read.units))
+        let laid = self.lazy.units(&self.over)?;
+        Ok((&laid.tree, &laid.units))
     }
 
     fn measure(&self, units: &[UnitKey]) -> Result<Vec<(UnitKey, usize)>, LayerError> {
@@ -1157,8 +1160,7 @@ impl<L: Layer> StageAt for Shaped<'_, '_, L> {
 
     fn findings(&self) -> Result<Vec<StatedFinding<FindingCites>>, LayerError> {
         let mut found = Findings::new(self.over.deliverable().at.clone());
-        let read = self.read()?;
-        (self.typed()).check(&self.over, &read.shape, &mut found)?;
+        (self.typed()).check(&self.over, self.shape()?, &mut found)?;
         Ok(found.into_found())
     }
 
@@ -1275,14 +1277,14 @@ impl<L: Layer> StageAt for Shaped<'_, '_, L> {
         let Some(decides) = self.typed().decides() else {
             return Ok(Wrote::new());
         };
-        let read = self.read()?;
+        let shape = self.shape()?;
         let history = History::of(repository, head);
         let facts = PassFacts {
             index,
             history: &history,
         };
         let mut out = Writing::new(self.rows(rows), self.layer());
-        decides.pass(&self.over, &read.shape, &facts, &mut out)?;
+        decides.pass(&self.over, shape, &facts, &mut out)?;
         let mut wrote = out.wrote();
         wrote.keep_scope(
             |node| self.over.holds_node(node),

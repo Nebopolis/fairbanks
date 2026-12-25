@@ -6,7 +6,7 @@
 use std::fmt;
 
 use fair_base::{DeclaredCode, NodeKey, RowKey, StatedAt, StatedFinding, StatedSubject, Word};
-use fair_lang::{Declarations, FindingCites, FindingWords, Kinds, LayerName, Std};
+use fair_lang::{Declarations, EachBelow, FindingCites, FindingWords, Kinds, LayerName, Std};
 
 use crate::{GitCaller, Opening, ProjectAt, ProjectCode, ProjectError};
 
@@ -23,7 +23,16 @@ impl Opening {
     pub fn over(kinds: Kinds, caller: GitCaller) -> Result<Opening, ProjectError> {
         let declared = Declarations::new(kinds, codes()).map_err(ProjectError::from)?;
         let std = Std::load(&declared).map_err(ProjectError::from)?;
-        Ok(Opening { std, caller })
+        Ok(Opening { std, caller }.deciding_by(fair_os::on_each_core))
+    }
+
+    /// It with the goals of each design decided by `each`, in place of one on each core.
+    #[must_use]
+    pub fn deciding_by(self, each: EachBelow) -> Opening {
+        Opening {
+            std: self.std.deciding_by(each),
+            ..self
+        }
     }
 
     /// The language a design is read over, the project's codes declared in it.

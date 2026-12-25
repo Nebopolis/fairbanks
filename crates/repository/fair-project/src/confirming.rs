@@ -10,9 +10,10 @@ use fair_base::{
 };
 use fair_lang::{Finding, FindingCites, FindingWords, NodeAt, NodeName, PartKind};
 use fair_ties::codes::TiesCode;
-use fair_ties::{CodeRole, ConfirmedTable, FileAt, TieRole, TiedItem, TiesAt, TiesTable};
+use fair_ties::{CodeRole, ConfirmedTable, FileAt, Tie, TieRole, TiedItem, TiesAt, TiesTable};
 use serde::{Deserialize, Serialize};
 
+use crate::ties::AskedTies;
 use crate::{NamedCodeFile, ProjectAt, ProjectError, TieRefused};
 
 /// The file of the confirmations, beside the ties table.
@@ -225,7 +226,7 @@ pub struct Compared<'a> {
     nodes: &'a BTreeMap<NodeKey, TiedNode>,
     /// The nodes directly inside each node.
     inside: BTreeMap<NodeKey, Vec<NodeKey>>,
-    ties: &'a TiesAt,
+    ties: AskedTies<'a>,
     table: ConfirmedTable,
 }
 
@@ -235,6 +236,11 @@ impl<'a> ProjectAt<'a> {
     /// # Errors
     /// The confirmations or a file a row names does not read.
     pub fn compared(&self) -> Result<Compared<'a>, Unreadable> {
+        self.compared_by(AskedTies::Among(self.ties_at()?))
+    }
+
+    /// [`ProjectAt::compared`] of the nodes whose rows `ties` holds.
+    fn compared_by(&self, ties: AskedTies<'a>) -> Result<Compared<'a>, Unreadable> {
         let nodes = self.design.tied_nodes();
         let mut inside: BTreeMap<NodeKey, Vec<NodeKey>> = BTreeMap::new();
         for (key, node) in nodes {
@@ -245,7 +251,7 @@ impl<'a> ProjectAt<'a> {
         Ok(Compared {
             nodes,
             inside,
-            ties: self.ties_at()?,
+            ties,
             table: self.confirmed()?,
         })
     }
@@ -414,7 +420,10 @@ impl ProjectAt<'_> {
         // A row left by a tie removed by hand is no confirmation of the tie written now.
         after.retain_tied(self.ties);
         if !written.is_empty() {
-            let items = self.tied_items(&TiesAt::read(self.tied_over(ties))?);
+            let is_new = |tie: &Tie, _: Option<&RepoPath>| {
+                TiedItem::of(tie).is_some_and(|of| written.contains(&of))
+            };
+            let items = self.tied_items(&TiesAt::read_where(self.tied_over(ties), is_new)?);
             for of in written {
                 if after.get(of).is_none()
                     && let Some(Tied::Stands(standing)) = items.get(of)
@@ -454,7 +463,11 @@ impl ProjectAt<'_> {
             gone: Vec::new(),
         };
         let mut asked = 0;
-        for (of, standing) in self.tied_items(self.ties_at()?) {
+        let ties = match node {
+            Some(node) => self.ties_of(node)?,
+            None => AskedTies::Among(self.ties_at()?),
+        };
+        for (of, standing) in self.tied_items(&ties) {
             if node.is_some_and(|node| of.node != node)
                 || file.is_some_and(|file| of.file != *file)
                 || item.is_some_and(|item| of.item != *item)
@@ -479,7 +492,7 @@ impl ProjectAt<'_> {
         // One node named whole says that someone compared it, and no other scope does.
         let whole = node.filter(|_| file.is_none() && item.is_none());
         if let Some(node) = whole
-            && let Some(seen) = self.compared()?.seen(node)
+            && let Some(seen) = self.compared_by(ties)?.seen(node)
             && table.looked(node) != Some(seen)
         {
             table.look(node, seen);

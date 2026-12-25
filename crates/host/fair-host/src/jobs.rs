@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use fair_carry::{Engine, Target};
+use fair_lang::EachBelow;
 use fair_os::Disk;
 use fair_project::{Folder, Opening, Repository};
 use fair_protocol::calls::HostCall as _;
@@ -28,6 +29,8 @@ const CHECK_PROGRESS: Duration = Duration::from_mins(1);
 pub struct Jobs {
     pub(crate) runtime: Arc<dyn fair_agent::Backends>,
     pub(crate) engine: Arc<Engine>,
+    /// What decides the goals of each design they open.
+    each: EachBelow,
 }
 
 impl Jobs {
@@ -43,7 +46,14 @@ impl Jobs {
         Ok(Jobs {
             runtime,
             engine: Arc::new(engine),
+            each: fair_os::on_each_core,
         })
+    }
+
+    /// The jobs with the goals of each design decided by `each`, in place of one on each core.
+    #[must_use]
+    pub fn deciding_by(self, each: EachBelow) -> Jobs {
+        Jobs { each, ..self }
     }
 
     /// What the jobs open a repository or a design folder with: the language over the engine's kinds, and git access for the host.
@@ -51,7 +61,7 @@ impl Jobs {
     /// # Errors
     /// The language does not load.
     pub fn opening(&self) -> Result<Opening, Error> {
-        crate::opening::opening(self.engine.kinds().clone(), &[])
+        self.opening_without(&[])
     }
 
     /// The runtime a host of the checkout `root` runs its sessions on in `mode`, the one map from a mode to a runtime: the runtime's launcher for background mode, the external backend for external mode, or the serving backend, whose worker is the serving session.
@@ -77,7 +87,12 @@ impl Jobs {
     /// What a host whose sessions run on `backend` opens its repository with: the runtime's folder at the top of the checkout, which holds its sessions' worktrees, left out.
     pub(crate) fn opening_for(&self, backend: &dyn fair_agent::Launcher) -> Result<Opening, Error> {
         let folders: Vec<fair_base::RepoDir> = backend.sessions().ignore().into_iter().collect();
-        crate::opening::opening(self.engine.kinds().clone(), &folders)
+        self.opening_without(&folders)
+    }
+
+    fn opening_without(&self, folders: &[fair_base::RepoDir]) -> Result<Opening, Error> {
+        let opening = crate::opening::opening(self.engine.kinds().clone(), folders)?;
+        Ok(opening.deciding_by(self.each))
     }
 
     /// Runs `call` from `dir` until its run ends, or on a running host comes to stand still, with custom prover `limits` for the design check, and gives the check result with the verdict the checks decide; `progress` hears about once a minute while it waits. Inside a checkout it runs on the checkout's standing snapshot, its files as they stand with the job's local files: when `limits` is default, a running host's queue takes it in one call that the host answers when the run ends; otherwise, or with no host, this process runs it in a check checkout of the job's pool. Where `dir` lies in a project below the checkout's top, which holds its own design, and outside any repository, only the design check runs, on that project's own design through `DesignCheck::folder`.
@@ -150,10 +165,10 @@ impl Jobs {
         }
         let local = repo.local_files()?;
         let on = CheckOn::standing(&repo, dir, &local)?;
-        let ask = on.ask(call)?;
+        let ask = on.ask(call.clone())?;
         let machine = fair_project::Machine::read(repo.root(), &repo.main_checkout())?;
         let checks = Checks::of(
-            design_check,
+            design_check.answering(&call),
             &repo,
             machine.checks,
             Arc::new(fair_os::Processes),

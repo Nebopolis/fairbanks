@@ -567,17 +567,15 @@ impl Crate {
     /// Scans existing Rust files in this crate's folder, recording which ones declare items on disk.
     fn scan_sources(&mut self, over: &Over<'_>) -> Result<(), LayerError> {
         let paths = over.files().paths(&self.folder)?;
+        let sources: Vec<(&RepoPath, InDeliverable)> = (paths.iter())
+            .filter(|path| !self.verify_module(path))
+            .filter_map(|path| Some((path, self.file_of(path)?)))
+            .filter(|(_, file)| is_source(&self.folder, file))
+            .collect();
+        let unread = sources.iter().map(|(path, _)| (*path).clone());
+        (over.reading()).read_each(unread, fair_os::on_each_core);
         let mut source_roots = BTreeSet::new();
-        for path in &paths {
-            if self.verify_module(path) {
-                continue;
-            }
-            let Some(file) = self.file_of(path) else {
-                continue;
-            };
-            if !is_source(&self.folder, &file) {
-                continue;
-            }
+        for (path, file) in sources {
             let read = over.reading().read(path)?;
             if read.is_some_and(ReadFile::is_skeleton_stub) {
                 continue;

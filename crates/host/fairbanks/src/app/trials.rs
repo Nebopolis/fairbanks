@@ -2,7 +2,6 @@
 //! and `design blind`.
 
 use std::io::Write;
-use std::num::NonZeroUsize;
 use std::path::Path;
 
 use fair_base::{FilesWrite as _, FolderPath, RepoDir};
@@ -12,6 +11,7 @@ use fair_project::Folder;
 
 use super::design::nothing;
 use super::error::Error;
+use super::told::Told;
 use super::wiring::jobs;
 
 /// The design in `dir`, with a key for each node, refused while a file of it does not parse.
@@ -47,10 +47,12 @@ pub(crate) fn poke(dir: &Path, scope: Option<&str>, out: &mut dyn Write) -> Resu
         )));
     }
     let each: Vec<usize> = (0..poking.count()).collect();
-    // Each core may run as two threads, and the second one slows the first.
-    let threads = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
-    let at_once = NonZeroUsize::new(threads.div_ceil(2)).unwrap_or(NonZeroUsize::MIN);
-    let met = fair_os::side_by_side(&each, at_once, |nth| poking.poke(*nth));
+    let told = Told::over("trying each change", each.len());
+    let met = fair_os::side_by_side(&each, fair_os::cores(), |nth| {
+        let met = poking.poke(*nth);
+        told.done();
+        met
+    });
     let met: Vec<_> = met.into_iter().collect::<Result<_, _>>().map_err(said)?;
     writeln!(
         out,

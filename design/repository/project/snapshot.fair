@@ -140,6 +140,16 @@ pub opaque record ProjectAt {
 fn names_of(at: ProjectAt, node: text) → set[text] = (
   match lookup(at.named_by_tests, node) | none → {} | @names → names
 )
+enum AskedTies = among { every: set[text] } | alone { picked: set[text] }
+  op rows(self) → set[text] = (
+    match self | AskedTies.among { @every } → every | AskedTies.alone { @picked } → picked
+  )
+fn ties_asked(resolved: set[text]?, picked: set[text]) → AskedTies = (
+  match resolved | none → AskedTies.alone { picked } | @every → AskedTies.among { every }
+)
+rule r_a_question_of_some_rows_resolves_no_other must then (
+  ∀ picked ∈ set[text] · ties_asked(none, picked).rows() = picked
+)
 pub enum ProjectFinding =
   | look_again { node: text }
   | misnamed { node: text }
