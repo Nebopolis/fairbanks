@@ -251,6 +251,20 @@ impl TiesAt {
     ///
     /// Returns `Unreadable` when reading fails for a cause beyond a single file.
     pub fn read(parts: TiedParts<'_>) -> Result<TiesAt, Unreadable> {
+        TiesAt::read_where(parts, |_, _| true)
+    }
+
+    /// Resolves each row of `parts` that `asked` picks, by the row and where its file lies in the tree, as [`TiesAt::read`] resolves every row, and reads no file that only the others name.
+    ///
+    /// Its lookups and findings know the picked rows alone. A fold is what [`TiesAt::read`] gives, for every node with a stamped row.
+    ///
+    /// # Errors
+    ///
+    /// As [`TiesAt::read`], for the picked rows.
+    pub fn read_where(
+        parts: TiedParts<'_>,
+        asked: impl Fn(&Tie, Option<&RepoPath>) -> bool,
+    ) -> Result<TiesAt, Unreadable> {
         let table = parts.table();
         // Include fallen stamped rows so folds cover every node with a stamped row in the table.
         let stamped: BTreeSet<NodeKey> = (table.entries().values())
@@ -275,6 +289,9 @@ impl TiesAt {
         let mut resolver = Resolver::new(parts);
         let mut shown: BTreeMap<NodeKey, String> = BTreeMap::new();
         for row in table.entries().values() {
+            if !asked(&row.tie, resolver.path(&row.tie).as_ref()) {
+                continue;
+            }
             let resolution = resolver.row(&row.tie)?;
             let fold = (row.tie.node())
                 .filter(|_| row.tie.is_stamped())
@@ -620,6 +637,18 @@ impl<'p> Resolver<'p> {
         self.dirs.dir(key).is_some()
     }
 
+    /// Where the file of `tie` lies in the tree, or `None` for a row that names no file or one of a deliverable with no folder.
+    fn path(&self, tie: &Tie) -> Option<RepoPath> {
+        let file = tie.file()?;
+        let verified = (tie.node_link())
+            .filter(|(_, link)| matches!(link.shape(), LinkShape::Verifies { .. }))
+            .and_then(|_| self.parts.folder(file.deliverable));
+        match verified {
+            Some(dir) => Some(file.path.under(dir)),
+            None => self.dirs.repo_path(file),
+        }
+    }
+
     fn target(&mut self, tie: &Tie) -> Result<Resolution, Unreadable> {
         let link = match tie.holder() {
             TieHolder::Nothing { file, item } => return self.code(file, Some(item)),
@@ -634,11 +663,7 @@ impl<'p> Resolver<'p> {
             LinkShape::NoCode { .. } => Resolution::stands(None, None),
             LinkShape::Code { at, .. } => return self.code(&at.file, at.item.as_ref()),
             LinkShape::Verifies { at } => {
-                let path = match self.parts.folder(at.file.deliverable) {
-                    Some(dir) => Some(at.file.path.under(dir)),
-                    None => self.dirs.repo_path(&at.file),
-                };
-                let Some(path) = path else {
+                let Some(path) = self.path(tie) else {
                     return Ok(Resolution::fallen(
                         None,
                         self.parts.lacking(at.file.deliverable),

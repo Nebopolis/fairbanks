@@ -17,7 +17,7 @@ use fair_lang::{
     CodeFolder, Design, EditRequest, Exports, FindingWords, Listed, NodeName, ProverLimits, Query,
     Region, TopicWord, View,
 };
-use fair_ties::{CodeAt, FileAt};
+use fair_ties::{CodeAt, FileAt, TieRows as _};
 
 use crate::account::Before;
 use crate::tying::Retied;
@@ -457,28 +457,23 @@ impl ProjectAt<'_> {
 
     /// Whether `at` is code the tree holds, or that a row of the ties table names.
     fn holds(&self, at: &CodeAt) -> Result<bool, ProjectError> {
-        if self.ties_at()?.of_code(at).next().is_some() {
-            return Ok(true);
-        }
         let deliverable = (self.code.iter()).find(|code| code.key == at.file.deliverable);
         let Some(path) = deliverable.map(|code| at.file.path.under(&code.dir)) else {
             return Ok(false);
         };
-        Ok(match &at.item {
+        let is_there = match &at.item {
             None => self.files().is_file(&path)?,
             Some(item) => (self.reading.read(&path)?).is_some_and(|file| file.find(item).is_some()),
-        })
+        };
+        Ok(is_there || self.ties_in(&at.file)?.of_code(at).next().is_some())
     }
 
     /// The key of a node the design no longer holds, by which rows of the ties table still name it.
-    fn gone_key(&self, name: &NodeName) -> Result<Option<NodeKey>, ProjectError> {
+    fn gone_key(&self, name: &NodeName) -> Option<NodeKey> {
         let words = name.to_string();
         let key = words.strip_prefix(NodeKey::MARK).unwrap_or(&words);
-        let Ok(key) = key.parse::<NodeKey>() else {
-            return Ok(None);
-        };
-        let named = self.ties_at()?.of_node(key).next().is_some();
-        Ok(named.then_some(key))
+        let key = key.parse::<NodeKey>().ok()?;
+        self.ties.of_node(key).next().map(|_| key)
     }
 
     /// The code rows to remove, their node and file named by the tree or by a row, since a fallen row's node or item is gone.
@@ -490,7 +485,7 @@ impl ProjectAt<'_> {
     ) -> Result<Asked, ProjectError> {
         let node = match self.key(node) {
             Ok(key) => key,
-            Err(why) => self.gone_key(node)?.ok_or(why)?,
+            Err(why) => self.gone_key(node).ok_or(why)?,
         };
         Ok(Asked::Untie {
             node,

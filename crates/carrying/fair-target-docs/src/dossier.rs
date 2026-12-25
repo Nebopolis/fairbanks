@@ -8,12 +8,19 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use fair_base::{NodeKey, RepoPath};
-use fair_lang::{CheckCode, DocDiagrams, DocItem};
+use fair_lang::{CheckCode, Deliverable, Design, DocDiagrams, DocItem};
 use fair_layer::{LayerError, Over};
 
 use crate::links::{DocCatalog, relative_md_path};
 use crate::mermaid::scaffolds_for;
 use crate::page::{DocDiagramsMode, DocTarget};
+
+/// What `item` rests on that `design` leaves open, as the reader of the deliverable `page` is shown it.
+pub(crate) fn provisional(design: &Design, page: NodeKey, item: &DocItem) -> Vec<String> {
+    (design.deliverables().get(&page))
+        .and_then(Deliverable::covered)
+        .map_or_else(Vec::new, |covered| design.provisional(item, covered))
+}
 
 /// Renders structured `.fair` item specifications for `items`, including constants, provisional
 /// marks, code ties, and optional check findings.
@@ -40,9 +47,10 @@ pub(crate) fn render_items_appendix(
                 let _ = writeln!(out, "- `{}` = {}", c.label, c.stated);
             }
         }
-        if !item.provisional.is_empty() {
+        let open = provisional(over.design(), over.deliverable().key, item);
+        if !open.is_empty() {
             out.push_str("Provisional / open points:\n");
-            for p in &item.provisional {
+            for p in &open {
                 let _ = writeln!(out, "- {p}");
             }
         }

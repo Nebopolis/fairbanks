@@ -21,6 +21,8 @@ use crate::{CheckCall, CheckOn, CheckResult, RunError};
 pub struct DesignCheck {
     in_use: Arc<InUse>,
     limits: ProverLimits,
+    /// The folder or node its one asker asks about, none where others may hear its run.
+    only: Option<NodePath>,
 }
 
 /// One run of the whole design check of a tree or a folder: its findings whole, or why its design did not read by the tree's fault, and whether it compared a design it forked from. Its result, whole or narrowed to a scope, holds the verdict of the checks' one rule. Copies share the run.
@@ -32,6 +34,8 @@ pub struct DesignRun(Arc<RunOf>);
 struct RunOf {
     read: Result<Checked, RunError>,
     unbased: Option<NoBase>,
+    /// The folder or node it checked alone, none where it checked the whole design.
+    only: Option<NodePath>,
 }
 
 /// Why a revision's design check could not be joined: the project's part, or one stage's.
@@ -72,6 +76,7 @@ impl DesignCheck {
         DesignCheck {
             in_use,
             limits: ProverLimits::defaults(),
+            only: None,
         }
     }
 
@@ -81,6 +86,20 @@ impl DesignCheck {
         DesignCheck {
             in_use: Arc::clone(&self.in_use),
             limits,
+            only: self.only.clone(),
+        }
+    }
+
+    /// Returns a copy of this design check that answers `call` alone, so where it asks about one folder or node only the goals that bear on that are decided. Custom limits decide each goal.
+    #[must_use]
+    pub fn answering(&self, call: &CheckCall) -> DesignCheck {
+        let scope = match &call.0 {
+            crate::call::CallKind::Design { scope } if self.limits.is_default() => scope.clone(),
+            _ => None,
+        };
+        DesignCheck {
+            only: scope,
+            ..self.clone()
         }
     }
 
@@ -94,10 +113,7 @@ impl DesignCheck {
             Err(error) if error.failure().of_the_files() => Err(RunError::from(error)),
             Err(error) => return Err(RunError::from(error)),
         };
-        Ok(DesignRun(Arc::new(RunOf {
-            read,
-            unbased: Some(NoBase::OUTSIDE_CHECKOUT),
-        })))
+        Ok(self.ran(read, Some(NoBase::OUTSIDE_CHECKOUT)))
     }
 
     /// The result of the design check of the design folder `design_dir`, read in place, against the design where the checkout that holds it forked, when `call` asks the design check (whole or narrowed to its scope); `None` when `call` asks a declared check.
@@ -114,6 +130,7 @@ impl DesignCheck {
             return Ok(None);
         };
         let scope = scope.as_ref();
+        let check = self.answering(call);
         let folder = fair_project::Folder::read(design_dir, opening)?;
         let (base, unbased) = match folder.fork_base(opening)? {
             Ok(base) => (Some(base), None),
@@ -121,17 +138,16 @@ impl DesignCheck {
         };
         let run = match folder.at() {
             Ok(at) => {
-                let read = match self.join(at, base.as_ref()) {
+                let read = match check.join(at, base.as_ref()) {
                     Ok(checked) => Ok(checked),
                     Err(error) if error.failure().of_the_files() => Err(RunError::from(error)),
                     Err(error) => return Err(RunError::from(error)),
                 };
-                DesignRun(Arc::new(RunOf { read, unbased }))
+                check.ran(read, unbased)
             }
-            Err(error) if error.failure().of_the_files() => DesignRun(Arc::new(RunOf {
-                read: Err(RunError::from(error)),
-                unbased,
-            })),
+            Err(error) if error.failure().of_the_files() => {
+                check.ran(Err(RunError::from(error)), unbased)
+            }
             Err(error) => return Err(error.into()),
         };
         Ok(Some(run.result(scope, None)))
@@ -153,10 +169,19 @@ impl DesignCheck {
                 Err(error) => return Err(Unjoined::Layer(stage.layer.name().clone(), error)),
             }
         }
-        Ok(revision
-            .at()
-            .design()
-            .check_with_limits(base, stated, self.limits))
+        let design = revision.at().design();
+        Ok(match &self.only {
+            Some(path) => design.check_on(path, base, stated),
+            None => design.check_with_limits(base, stated, self.limits),
+        })
+    }
+
+    fn ran(&self, read: Result<Checked, RunError>, unbased: Option<NoBase>) -> DesignRun {
+        DesignRun(Arc::new(RunOf {
+            read,
+            unbased,
+            only: self.only.clone(),
+        }))
     }
 
     /// The run of the design check on `on`, read through `repository` against the design where it forked, own tree or standing alike: its findings, or why its design or a file the project reads did not read, which the run holds.
@@ -172,10 +197,7 @@ impl DesignCheck {
         let at = match tree.at() {
             Ok(at) => at,
             Err(error) if error.failure().of_the_files() => {
-                return Ok(DesignRun(Arc::new(RunOf {
-                    read: Err(RunError::from(error)),
-                    unbased,
-                })));
+                return Ok(self.ran(Err(RunError::from(error)), unbased));
             }
             Err(error) => return Err(error.into()),
         };
@@ -184,7 +206,7 @@ impl DesignCheck {
             Err(error) if error.failure().of_the_files() => Err(RunError::from(error)),
             Err(error) => return Err(RunError::from(error)),
         };
-        Ok(DesignRun(Arc::new(RunOf { read, unbased })))
+        Ok(self.ran(read, unbased))
     }
 }
 
@@ -377,6 +399,8 @@ impl DesignRun {
 
     /// Its result for an asker whose tree, commit and ignored files `on` digests, none for a folder no repository holds: the run read the tree alone, so it answers each ask of that tree. It is whole, or narrowed to the folder or node `scope` names, which it resolves against the design it read, with the verdict of the checks' one rule over those findings: failed on an error or a warning, or where the design did not read, and no verdict where the design holds no `.fair` file or `scope` names nothing. Its excerpt notes a run that compared no base. The only maker of a design check's result with a verdict.
     pub(crate) fn result(&self, scope: Option<&NodePath>, on: Option<Digest>) -> CheckResult {
+        // A run of one part says that it is of that part, whoever asks.
+        let scope = self.0.only.as_ref().or(scope);
         let call: Called = CheckCall::design(scope.cloned()).into();
         let checked = match &self.0.read {
             Ok(checked) => checked,
