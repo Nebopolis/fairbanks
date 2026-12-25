@@ -56,7 +56,7 @@ When the folder already holds a model, someone thought about this system before 
    - It breaks: the model already knew a way to the trouble. Follow it to the code it is tied to.
    - It holds, or you cannot write it, though the trouble happened: the model lacks what matters. A part, a hand-over or a field is missing, or a move no longer does what the code does.
 3. **Look first where the code moved on.** `fairbanks design stale design` lists the nodes whose code has changed since someone last looked, with the rules that rest on each. A tie that the check calls gone is one more. These are your guesses to settle first. Ask the expert what each does now, make the move do that, and see which rules still hold. A rule that breaks here may be your trouble.
-4. **Grow this model.** Add your parts and rules to it, and do not start a second one beside it. Only a question about parts that share nothing with it gets a folder of its own.
+4. **Build beside it.** Your question gets a folder of its own among the models, named after what it is about, such as `hand_in`. Take the parts, records and events you share from the kept ones with `use`, and make them `pub` there. A rule over both holds them together. Change a kept model itself only where it no longer says what the code does. Somebody else may be at work on another question at this moment: two who add to one file, each with an `x70` of their own, cannot be brought together.
 5. **Keep its rules.** An earlier trouble taught each of them. When your change breaks one, your change lets down somebody else: find one that keeps both. Drop a rule only when nobody counts on it any more, and never because it is in the way.
 
 ## Build it
