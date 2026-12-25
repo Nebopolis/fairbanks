@@ -67,8 +67,8 @@ fn unkept_words(err: &Error, why: Option<&fair_carry::LayerWords>) -> fair_carry
 enum Kept {
     /// The seat held no working task (for example `Handed`), so no edits were read and the session and its worktree may retire.
     NoTask,
-    /// The session never had a worktree on disk for this task (an unbriefed runtime-made worktree), so there are no edits to lose and the session may retire.
-    Uncreated,
+    /// The session's worktree was never reset to this task, so it holds no edits of it and the session may retire.
+    Unbegun,
     /// The worktree's standing edits were committed over the task's input.
     Saved(ReadCommit),
     /// The worktree's edits could not be read; the session stops while its worktree stays on disk, and the task sticks with the reason.
@@ -81,6 +81,7 @@ enum CloseAction {
         model: Option<fair_base::ModelName>,
         by: Option<fair_base::Speaker>,
         why: Option<fair_carry::LayerWords>,
+        ran: bool,
     },
     End {
         why: Option<fair_carry::LayerWords>,
@@ -98,12 +99,17 @@ impl CloseAction {
     /// The end the engine hears of this close, with the edits `kept`.
     fn end(self, kept: Option<ReadCommit>) -> SessionEnd {
         match self {
-            CloseAction::Relaunch { model, by, why } => SessionEnd::Relaunched {
+            CloseAction::Relaunch {
+                model,
+                by,
+                why,
+                ran,
+            } => SessionEnd::Relaunched {
                 kept,
                 model,
                 by,
                 why,
-                ran: true,
+                ran,
             },
             CloseAction::End { why } => SessionEnd::Ended { kept, why },
         }
@@ -479,13 +485,7 @@ impl Owner {
         }
         match state {
             Some(SessionState::Working) => self.working_observed(id, who, quiet, hung),
-            Some(SessionState::Blocked) => {
-                if working {
-                    self.stalled_holder(id, who, Stall::Blocked);
-                } else {
-                    self.stall(id, Stall::Blocked, false);
-                }
-            }
+            Some(SessionState::Blocked) => self.stalled_holder(id, who, Stall::Blocked),
             Some(SessionState::Idle) => {
                 if !working {
                     self.unstall(id);
@@ -536,14 +536,15 @@ impl Owner {
     /// The session `id` of `seat` ended while it held a task: its record goes and any open stall closes; once its edits are read on its seat's lane, the shared relaunch decision either relaunches it with its kept edits or leaves it stuck for a person with its runtime's reason. Edits that cannot be read stop the session while leaving its worktree on disk and stick the task with the reason.
     fn seat_ended(&mut self, id: &SessionId, seat: SeatId) {
         self.unstall(id);
-        let reset_to = self.state.host.crew.remove(id).and_then(|m| m.reset_to);
+        let member = self.state.host.crew.remove(id);
+        let begun = self.begun(seat, member.as_ref());
         self.forget_checks(id);
         let id = id.clone();
         let asked = id.clone();
         // The runtime says why on the seat's lane too, once, as the session is found ended.
         self.keep_and(
             seat,
-            reset_to,
+            begun,
             move |job| job.backend.why_ended(&asked),
             Box::new(
                 move |owner, (kept, why): (_, Result<_, fair_agent::AgentError>)| {
@@ -560,6 +561,7 @@ impl Owner {
                             model: None,
                             by: None,
                             why,
+                            ran: true,
                         },
                         Relaunch::WaitsOnPerson | Relaunch::Exhausted => CloseAction::End { why },
                     };
@@ -569,66 +571,62 @@ impl Owner {
         );
     }
 
-    /// Reads, on `seat`'s lane, the edits its session's worktree holds over its task's input, committed, and runs `also` there after, and gives both to `then` on the owner.
+    /// Whether the worktree of `seat`'s session `member` was reset to the input of the task the seat holds, so what it holds over that input is that task's edits: before the reset it holds what the session's last task left.
+    fn begun(&self, seat: SeatId, member: Option<&super::crew::Member>) -> bool {
+        let Some(start) = self.state.carrying.task_start(seat) else {
+            return false;
+        };
+        let task = self.task_ref(start.task);
+        member.is_some_and(|member| {
+            task.is_some()
+                && member.reset_to == task
+                && member.reset_input.as_ref() == Some(&start.input)
+        })
+    }
+
+    /// Reads, on `seat`'s lane, the edits its session's worktree holds over its task's input, committed, where the session's worktree was `begun` on the task, and runs `also` there after, and gives both to `then` on the owner.
     fn keep_and<T: Send + 'static>(
         &mut self,
         seat: SeatId,
-        reset_to: Option<crate::ids::TaskRef>,
+        begun: bool,
         also: impl FnOnce(&Job) -> T + Send + 'static,
         then: Then<(Kept, T)>,
     ) {
-        let start = self.state.carrying.task_start(seat);
-        let reset_for_task = start
-            .as_ref()
-            .and_then(|start| self.task_ref(start.task))
-            .is_some_and(|task| reset_to == Some(task));
-        let input = start.map(|start| start.input);
+        let input = (self.state.carrying.task_start(seat)).map(|start| start.input);
         let job = Arc::clone(&self.job);
         self.lane(Lane::Seat(seat), None, move || {
             let kept = match input {
                 None => Kept::NoTask,
-                Some(input) => {
-                    let who = Who::Seat(seat);
-                    let uncreated = !reset_for_task
-                        && job
-                            .worktree(who)
-                            .is_some_and(|w| !w.host_made && !fair_os::Disk::exists(&w.dir));
-                    if uncreated {
-                        Kept::Uncreated
-                    } else {
-                        match kept(&job, who, &input) {
-                            Ok(commit) => Kept::Saved(commit),
-                            Err(err) => Kept::Failed(err),
-                        }
-                    }
-                }
+                Some(_) if !begun => Kept::Unbegun,
+                Some(input) => match kept(&job, Who::Seat(seat), &input) {
+                    Ok(commit) => Kept::Saved(commit),
+                    Err(err) => Kept::Failed(err),
+                },
             };
             let extra = also(&job);
             Box::new(move |owner: &mut Owner| then(owner, (kept, extra)))
         });
     }
 
-    /// A wake of the session `id` failed: one that was to take a new task goes, so its holder's task takes a new session; one that was to hear a line routes through the shared stall decision when on a task or reading, or raises a retire notice with no task. A session that stands for no task holder is left as it is.
+    /// A wake of the session `id` failed: one that was to take a task or go on with it goes with its edits kept, so its holder's task takes a new session, whose relaunch counts only where this one had begun the task; one that was to hear a line routes through the shared stall decision when on a task or reading, or raises a retire notice with no task. A session that stands for no task holder is left as it is.
     pub(super) fn unwoken(&mut self, id: &SessionId, who: Who, for_task: bool) {
         match (who.holder(), for_task) {
             (Some(holder), true) => {
-                self.unstall(id);
-                self.state.host.crew.remove(id);
-                self.retire(id.clone(), who);
                 let why = Some(stall_words(Stall::Unwoken));
-                let end = match self.host_relaunch(Some(id), holder) {
-                    Relaunch::Allowed => SessionEnd::Relaunched {
-                        kept: None,
+                let ran = match holder {
+                    TaskHolder::Seat(seat) => self.begun(seat, self.state.host.crew.get(id)),
+                    TaskHolder::Reader => false,
+                };
+                let action = match self.host_relaunch(Some(id), holder) {
+                    Relaunch::Allowed => CloseAction::Relaunch {
                         model: None,
                         by: None,
                         why,
-                        ran: false,
+                        ran,
                     },
-                    Relaunch::WaitsOnPerson | Relaunch::Exhausted => {
-                        SessionEnd::Ended { kept: None, why }
-                    }
+                    Relaunch::WaitsOnPerson | Relaunch::Exhausted => CloseAction::End { why },
                 };
-                self.moved(|mover| mover.session_ended(holder, end));
+                self.close_holder(id.clone(), who, action);
             }
             (Some(_), false) => {
                 if self.on_task(who) {
@@ -694,7 +692,7 @@ impl Owner {
                 self.retire(id, who);
                 action.end(Some(commit))
             }
-            Kept::Uncreated | Kept::NoTask => {
+            Kept::Unbegun | Kept::NoTask => {
                 self.retire(id, who);
                 action.end(None)
             }
@@ -710,16 +708,17 @@ impl Owner {
         self.moved(|mover| mover.session_ended(TaskHolder::Seat(seat), end));
     }
 
-    /// Closes `id` of `who`, closing any open stall about it, keeps its edits when it holds a seat, always stops the session, removes the worktree only when its edits were kept (or for a reader, uncreated runtime worktree, or seat with no working task), and notifies the engine per `action`.
+    /// Closes `id` of `who`, closing any open stall about it, keeps its edits when it holds a seat, always stops the session, removes the worktree only when its edits were kept (or for a reader, a worktree never reset to the task, or a seat with no working task), and notifies the engine per `action`.
     fn close_holder(&mut self, id: SessionId, who: Who, action: CloseAction) {
         self.unstall(&id);
         self.forget_checks(&id);
         match who {
             Who::Seat(seat) => {
-                let reset_to = self.state.host.crew.remove(&id).and_then(|m| m.reset_to);
+                let member = self.state.host.crew.remove(&id);
+                let begun = self.begun(seat, member.as_ref());
                 self.keep_and(
                     seat,
-                    reset_to,
+                    begun,
                     |_| (),
                     Box::new(move |owner, (kept, ())| {
                         owner.finish_seat_close(id, seat, kept, action);
@@ -746,7 +745,13 @@ impl Owner {
         by: Option<fair_base::Speaker>,
         why: Option<fair_carry::LayerWords>,
     ) {
-        self.close_holder(id, who, CloseAction::Relaunch { model, by, why });
+        let action = CloseAction::Relaunch {
+            model,
+            by,
+            why,
+            ran: true,
+        };
+        self.close_holder(id, who, action);
     }
 
     /// Closes `id` of `who`, closing any open stall about it, keeps its edits when it holds a seat, and ends its seat or reading for a person with `why`.

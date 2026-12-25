@@ -133,6 +133,7 @@ enum host_event =
   | serve via observed
   | finish { took: bool } via observed
   | accepting_ended { woke: bool } via observed
+  | host_ended { finished: bool, woke: bool } via observed
   | dropped { woke: bool } via observed
   | process_gone via observed
 
@@ -143,6 +144,7 @@ record Serving {
   loop_unwoken: bool,
   service_held: bool,
   says_finished: bool,
+  job_finished: bool,
   finish_answered: bool,
   waiters_woken: bool
 }
@@ -153,6 +155,8 @@ effect hold_service writes service_held
   rule r_a_service_is_reached_on_a_bound_socket must then own_socket ∧ service_held'
 effect say_finished writes says_finished
   rule r_finished_is_said_first must then claim_held ∧ says_finished'
+effect note_job(finished: bool) writes job_finished
+  rule r_a_waiter_reads_whether_the_job_finished must then job_finished' = finished
 effect end_accepting(woke: bool) writes own_socket, loop_unwoken
   rule r_a_woken_loop_removes_its_socket must then (
     (woke ⇒ ¬ own_socket') ∧ (own_socket' ⇒ own_socket) ∧ (loop_unwoken' ⇔ ¬ woke)
@@ -180,9 +184,12 @@ machine host_socket over Serving.stage on host_event initial claimed terminal cl
   bound on serve → serving do hold_service
   bound on dropped → closed do drop_lock
   serving on finish { @took }
-    | took → closing do say_finished
+    | took → closing do say_finished, note_job(true)
     | else → stay
-  serving on dropped { @woke } → closed do say_finished, end_accepting(
+  serving on host_ended { @finished, @woke } → closed do say_finished, note_job(
+    finished
+  ), end_accepting(woke), release_service, give_up_claim, wake_waiters
+  serving on dropped { @woke } → closed do say_finished, note_job(false), end_accepting(
     woke
   ), release_service, give_up_claim, wake_waiters
   closing on accepting_ended { @woke } → closed do end_accepting(
@@ -200,6 +207,12 @@ machine host_socket over Serving.stage on host_event initial claimed terminal cl
   rule r_a_client_told_of_its_finish_may_start_the_host_again must then (
     finish_answered' ∧ ¬ finish_answered ⇒ ¬ claim_held'
   )
+  rule r_a_host_that_ends_leaves_nobody_waiting must when host_ended ∧ stage = serving then (
+    stage' = closed ∧ waiters_woken' ∧ ¬ claim_held'
+  )
+  rule r_only_a_finished_job_is_said_to_be_one must when (
+    (dropped ∨ host_ended { finished = false }) ∧ stage = serving
+  ) then ¬ job_finished'
   rule r_a_host_says_it_finished_before_it_answers must when (
     finish { took = true } ∧ stage = serving
   ) then says_finished' ∧ claim_held' ∧ ¬ finish_answered'

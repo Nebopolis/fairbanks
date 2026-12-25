@@ -20,7 +20,7 @@ Repeat until you return `STATUS: OPEN_EVENTS`, `STATUS: SETTLED`, `STATUS: WAITI
 
 1. Call `poll(since: cursor, wait_secs: 30)` (include `job` whenever the caller gave one). Update `cursor` to `reply.cursor` when present.
 2. Process every drained item in this poll reply before returning or calling `poll` again, because `poll` drains `active_slots[].told` and `retired` once.
-3. For every entry in `reply.retired`, remove its `worker` from your active map. The host already retired it and cleaned up its worktree.
+3. For every entry in `reply.retired`, remove its `worker` from your active map. The host already let it go. It removed the worktree, unless the worker's edits did not read: then the worktree stays, and an event names the stuck task.
 4. Inspect `reply.active_slots`:
    - Ignore idle seats (`working: false` with empty `told`).
    - Ignore notices with `wakes: false` (`holds`, `ended`).

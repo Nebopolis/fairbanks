@@ -1287,6 +1287,57 @@ fn attention_with_no_host_says_why_a_saved_state_does_not_read() {
 }
 
 #[test]
+fn attention_and_why_say_what_of_the_job_they_could_not_read() {
+    let repo = Repo::new("attentionunrestored");
+    let backend = FakeBackend::new();
+    drop(one_worker(&repo, &backend));
+    let jobs = common::jobs(&backend);
+    let attention = || jobs.attention(repo.path()).unwrap();
+    let why = || {
+        let line = std::num::NonZeroUsize::MIN;
+        let at = "design/notes/pub.fair".parse().unwrap();
+        jobs.why(repo.path(), &at, line).unwrap()
+    };
+    assert!(attention().is_whole() && why().is_whole());
+
+    // The state reads, and its change came from a commit this repository does not hold.
+    let state = RuntimeDir::of(repo.path()).path().join("state.jsonl");
+    let saved = common::text_of(&state).unwrap();
+    let before = repo.git(&["rev-parse", "HEAD~1"]);
+    common::write(&state, &saved.replace(&before, &"1".repeat(40)));
+    for (whole, out) in [
+        (attention().is_whole(), attention().to_string()),
+        (why().is_whole(), why().to_string()),
+    ] {
+        assert!(!whole && out.contains("does not restore"), "{out}");
+        assert!(!out.contains("Nothing waits on you"), "{out}");
+    }
+    common::write(&state, &saved);
+
+    // A line of the rows file that reads as no row is said.
+    repo.write(".fair/findings", "# fair-findings 1\nno row\n");
+    repo.git(&["add", ".fair/findings"]);
+    repo.git(&["commit", "--quiet", "-m", "Break the rows"]);
+    let out = attention().to_string();
+    assert!(!attention().is_whole() && out.contains("no row"), "{out}");
+}
+
+#[test]
+fn attention_fails_when_a_part_of_the_job_does_not_read() {
+    let repo = Repo::new("attentionexit");
+    let passed = || {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+        command.arg("attention").current_dir(repo.path());
+        !common::ran(command).by().verdict().failed()
+    };
+    assert!(passed());
+    let runtime = RuntimeDir::of(repo.path());
+    Disk::make_dir(runtime.path()).unwrap();
+    common::write(runtime.path().join("state.jsonl"), "{\"version\":2}\n");
+    assert!(!passed());
+}
+
+#[test]
 fn attention_reads_what_waits_on_a_person_from_saved_state_with_no_host() {
     let repo = Repo::new("attention");
     let rows = "# fair-findings 1\n^n1n1n1n1\treported:disagreement\tdisagreement\tThe design and the code differ.\t\t⟦sender sent⟧\nnotes.txt\thand-edit\tconcrete edit needed\tnotes.txt was edited by hand.\tSay the same in the design.\t⟦crate fair_carry⟧\n";
@@ -10364,4 +10415,150 @@ fn a_paused_reviewer_is_left_alone_and_is_told_what_it_owes_after_the_resume() {
     read_as(&host, &backend, &reviewer, SessionState::Idle, 2);
     assert_eq!(reviewing(&host), None);
     assert_eq!(stalls_of(&host, &reviewer), [Stall::Idle]);
+}
+
+#[test]
+fn a_worker_whose_wake_fails_on_a_resume_leaves_its_edits_to_the_next() {
+    let repo = Repo::new("failedwake");
+    let backend = FakeBackend::new();
+    let (host, worker) = one_worker(&repo, &backend);
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    common::write_page(&workspace(&repo, &backend, &worker), "half done\n");
+    host.pause(calls::Pause {});
+    backend.lose(&worker);
+    host.resume();
+    host.arc().drained();
+    let second = backend.launched().last().unwrap().0.clone();
+    assert_ne!(second, worker, "another session took the task");
+    host.brief(&Caller::worker(&second), calls::Brief {})
+        .unwrap();
+    let page = common::text_of(workspace(&repo, &backend, &second).join(PAGE)).unwrap();
+    assert!(page.contains("half done"), "{page}");
+}
+
+#[test]
+fn a_blocked_worker_whose_task_is_handed_back_raises_one_stall_that_stays_open() {
+    let repo = Repo::new("blockedhanded");
+    let backend = FakeBackend::new();
+    let (host, worker) = one_worker(&repo, &backend);
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    host.pause(calls::Pause {});
+    host.arc()
+        .submit(
+            &Caller::worker(&worker),
+            calls::Submit {
+                summary: sent("empty handback"),
+                ..calls::Submit::default()
+            },
+        )
+        .unwrap();
+    host.arc().drained();
+    backend.set_state(&worker, SessionState::Blocked);
+    for _ in 0..3 {
+        host.observe_workers().unwrap();
+        assert_eq!(
+            (stuck_events(&host).len(), open_stalls(&host).len()),
+            (1, 1)
+        );
+    }
+    host.decide(open_stalls(&host)[0], "relaunch").unwrap();
+    host.arc().drained();
+    assert_eq!(removed_workers(&backend), [worker]);
+}
+
+#[test]
+fn a_supervisor_that_cannot_launch_waits_on_a_persons_relaunch() {
+    let repo = Repo::new("supervisor-unlaunched");
+    let backend = FakeBackend::new();
+    let (host, worker) = one_worker(&repo, &backend);
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    host.ask(
+        &Caller::worker(&worker),
+        calls::Ask {
+            question: sent("Which name?"),
+        },
+    )
+    .unwrap();
+    backend.fail_launches(9);
+    for _ in 0..3 {
+        host.observe_workers().unwrap();
+    }
+    assert_eq!(backend.failed_launches(), 1, "one launch, and no other");
+    let held: Vec<EventId> = (open_stalls(&host).into_iter())
+        .filter(|id| host.event_choices(&id.to_string()) == ["relaunch"])
+        .collect();
+    assert_eq!(held.len(), 1);
+    backend.fail_launches(0);
+    host.decide(held[0], "relaunch").unwrap();
+    host.observe_workers().unwrap();
+    assert_eq!(backend.supervisors().len(), 1);
+}
+
+#[test]
+fn work_waits_for_the_save_of_the_move_that_asked_it() {
+    let repo = Repo::new("unsavedwork");
+    let backend = FakeBackend::new();
+    let host = repo.start(&backend);
+    let state = RuntimeDir::of(repo.path()).path().join("state.jsonl");
+    let written = common::text_of(&state).unwrap();
+    fair_os::Disk::remove_file(&state).unwrap();
+    fair_os::Disk::make_dir(&state).unwrap();
+    repo.write("design/notes/pub.fair", &notes("notes"));
+    common::commit_all(repo.path());
+    let _ = host.arc().poke_sent();
+    // Each step of the work that no save holds back asks the next, up to the launch.
+    for _ in 0..40 {
+        let _ = host.status(calls::Status {});
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let reading = host.status(calls::Status {}).reading;
+    assert_eq!(reading, None, "no saved state names the reader");
+    host.pause(calls::Pause {});
+    fair_os::Disk::remove_dir(&state).unwrap();
+    common::write(&state, &written);
+    host.resume();
+    host.poke();
+    assert_eq!(backend.launched().len(), 1);
+}
+
+#[test]
+fn work_that_panics_ends_the_host_and_a_start_goes_on() {
+    let repo = Repo::new("panickedwork");
+    let backend = FakeBackend::new();
+    let host = repo.start(&backend);
+    backend.panic_launch();
+    repo.write("design/notes/pub.fair", &notes("notes"));
+    common::commit_all(repo.path());
+    let _ = host.arc().poke_sent();
+    host.arc().drained();
+    assert!(host.observe_workers().is_err(), "the host ended");
+    drop(host);
+    let host = repo.start(&backend);
+    host.poke();
+    let faults: Vec<String> = (host.events(calls::Events { since: None }).iter())
+        .filter(|event| matches!(event.fact(), Fact::Faulted { .. }))
+        .map(common::event_text)
+        .collect();
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert!(faults[0].contains("launch panicked"), "{faults:?}");
+    assert_eq!(backend.launched().len(), 1, "the task's session launched");
+}
+
+#[test]
+fn a_launch_the_crew_does_not_list_works_no_task_of_the_serving_session() {
+    let repo = Repo::new("unlistedlaunch");
+    let backend = FakeBackend::new();
+    let host = common::in_session(repo.path(), backend.index()).unwrap();
+    repo.write("design/notes/pub.fair", &notes("notes"));
+    common::commit_all(repo.path());
+    let _ = task(&host);
+    let unlisted = Caller::launched(
+        &"gone".parse().unwrap(),
+        &"fair-0a1b2c3d-s9".parse().unwrap(),
+    );
+    assert!(host.brief(&unlisted, calls::Brief {}).is_err());
+    host.brief(&Caller::default(), calls::Brief {}).unwrap();
 }

@@ -489,7 +489,7 @@ fn run(
             Out::Settle(tip, quiet)
         }
         ReadAsk::Under { from, head } => {
-            let _ = (read.tip(), read.work());
+            let _ = (read.tip(), read.work(), read.lands());
             Out::Under(Box::new(read.under(engine, repository, &from, &head)?))
         }
     })
@@ -769,7 +769,10 @@ impl Carrying {
                 }
             }
             Slot::Reading(reading) => {
-                if !reading.opened && reading.given.is_none() {
+                // The room is no part of the state, so a start read while it is full would be spent and never asked again.
+                let fits = (self.room())
+                    .is_some_and(|room| self.state.seats.fits_one(room, self.outside()));
+                if !reading.opened && reading.given.is_none() && fits {
                     reads.push(read(ReadAsk::Reader));
                 }
             }
@@ -892,12 +895,12 @@ impl Carrying {
         }
     }
 
-    /// A read ended: its readout's move, and what follows. A readout read over a part that moved since its copy is not taken, and its read is asked again while what it reads is due; one taken over a copy that was the state as it stands, which moved nothing, is not asked again until the state or HEAD moves.
+    /// A read ended: its readout's move, and what follows. A job that ended takes none. A readout read over a part that moved since its copy is not taken, and its read is asked again while what it reads is due; one taken over a copy that was the state as it stands, which moved nothing, is not asked again until the state or HEAD moves.
     pub(crate) fn took(&mut self, readout: SlotReadout) -> Next {
         let mut next = Next::default();
         let before = self.version();
         let SlotReadout { at, key, read, out } = readout;
-        if !self.state.unmoved(&read, at) {
+        if self.state.job.ended || !self.state.unmoved(&read, at) {
             return self.answer(next);
         }
         if self.live.paused && matches!(&out, Out::Build(BuildOf::Change | BuildOf::Drop, ..)) {
@@ -1059,7 +1062,7 @@ impl Carrying {
         if let BuildOf::SettleChecks { at, .. } = of {
             self.gaps_read(next, at, gaps);
             if self.found_read(self.current(at).then_some(found).flatten(), true) {
-                self.unsettle(at);
+                self.unsettle();
                 return;
             }
         }
@@ -1087,19 +1090,18 @@ impl Carrying {
         self.in_slot().is_none() && self.state.tip.as_ref() == Some(at)
     }
 
-    /// Drops the owed settle-checks build at `at`.
-    fn drop_checks_build(&mut self, at: &ViewCommit) {
+    /// Drops each owed evidence build of a settle's checks; one under way read the lands part, so it is not taken either.
+    fn drop_checks_build(&mut self) {
+        let settles = |own: &BuildOf| matches!(own, BuildOf::SettleChecks { .. });
         let state = &mut self.state;
-        state
-            .lands
-            .edit(&mut state.clock)
-            .owed
-            .retain(|own| !matches!(own, BuildOf::SettleChecks { at: of, .. } if of == at));
+        if state.lands.owed.iter().any(settles) {
+            (state.lands.edit(&mut state.clock).owed).retain(|own| !settles(own));
+        }
     }
 
-    /// Drops the owed evidence build of the settle's checks at `at` and leaves the tip unsettled, so the next look plans what is owed and settles the tip after it.
-    fn unsettle(&mut self, at: &ViewCommit) {
-        self.drop_checks_build(at);
+    /// Leaves the tip unsettled with no evidence build of a settle's checks owed, so no settle that began before stands, and the next look plans what is owed and settles the tip after it.
+    pub(crate) fn unsettle(&mut self) {
+        self.drop_checks_build();
         let state = &mut self.state;
         state.work.edit(&mut state.clock).settle = Settling::Unsettled;
         self.live.settling_asked = None;
@@ -1177,9 +1179,9 @@ impl Carrying {
             self.state.edit_owed().fix(fix);
         }
         if owes {
-            self.unsettle(&at);
+            self.unsettle();
         } else {
-            self.drop_checks_build(&at);
+            self.drop_checks_build();
             self.stand(&at, owing, failed, next);
         }
     }

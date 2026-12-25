@@ -76,7 +76,7 @@ pub(crate) struct PlannedPage {
 }
 
 /// Complete documentation plan for a `deliver.page` deliverable, persisted as
-/// `.fair/docs/<KEY>/doc_map/plan.json` via [`fair_form::Json`].
+/// `plan.json` in the `doc_map` layer's kept folder via [`fair_form::Json`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct DocPlan {
     /// Planned Markdown pages in reading order.

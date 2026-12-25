@@ -693,6 +693,9 @@ rule r_a_kept_size_was_measured_and_never_made_up must then (
 
 fn outliving(p: Plan, last: list[SettledTile]) → list[SettledTile] = (
   each t ∈ last
-  where (∃ s ∈ p.stages · s.key() = t.stage) ∧ ¬ (∃ tile ∈ p.tiles · tile.stage.key() = t.stage)
+  where (
+    (∃ s ∈ p.stages · s.key() = t.stage)
+    ∧ ¬ (∃ tile ∈ p.tiles · tile.units ≠ [] ∧ tile.stage.key() = t.stage)
+  )
   · t
 )

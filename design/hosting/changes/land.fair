@@ -190,6 +190,11 @@ effect own_ran(lands: Lands, own: OwnCommit, end: LandEnd) writes lands.owed
     | _ → lands.owed' = lands.owed
   )
 
+effect drop_settle_builds(lands: Lands) writes lands.owed
+  rule r_an_unsettled_tip_owes_no_commit_of_its_settle must then (
+    lands.owed' = (each own ∈ lands.owed where ¬ (own is OwnCommit.settle_checks) · own)
+  )
+
 section what_a_lands_build_does
 
 enum BuildStep =

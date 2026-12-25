@@ -30,7 +30,7 @@ pub(crate) enum HostError {
     Protocol(fair_protocol::Error),
 }
 
-/// Why a saved state file did not read whole at this build.
+/// Why a saved state is not to be had whole at this build.
 #[derive(Clone, Debug)]
 pub(crate) enum StateUnread {
     /// A line names another version than this build reads, or none.
@@ -44,6 +44,8 @@ pub(crate) enum StateUnread {
     Line(String),
     /// The file cannot be read as lines.
     File(SaidFailure<fair_lang::FindingCites>),
+    /// The file reads, and the engine cannot make its state again over the repository.
+    Restore(SaidFailure<fair_lang::FindingCites>),
 }
 
 fair_base::words!(StateUnread: fair_lang::FindingCites {
@@ -55,6 +57,7 @@ fair_base::words!(StateUnread: fair_lang::FindingCites {
     ],
     StateUnread::Line(why) => ["a line does not read: ", text(why)],
     StateUnread::File(why) => [then(why)],
+    StateUnread::Restore(why) => ["it does not restore over this repository: ", then(why)],
 });
 
 /// The host set its saved state file and its event log aside, since one of them did not read whole at this build, and started fresh from git and the files it keeps.
@@ -104,6 +107,33 @@ fair_base::error!(SupervisorUnresolved: fair_lang::FindingCites {
 });
 
 impl Fails for SupervisorUnresolved {
+    fn failure(&self) -> Failure {
+        Failure::BROKEN
+    }
+}
+
+/// A piece of the host's slow work panicked.
+#[derive(Debug)]
+pub(crate) struct WorkPanicked(String);
+
+impl WorkPanicked {
+    /// The panic whose payload is `panic`, in its own words where it has any.
+    pub(crate) fn of(panic: &(dyn std::any::Any + Send)) -> WorkPanicked {
+        let words = (panic.downcast_ref::<String>().map(String::as_str))
+            .or_else(|| panic.downcast_ref::<&str>().copied());
+        WorkPanicked(words.unwrap_or("no words").to_owned())
+    }
+}
+
+fair_base::error!(WorkPanicked: fair_lang::FindingCites {
+    WorkPanicked(words) => [
+        "the host's own work panicked (",
+        text(words),
+        "), so the host ended; start it again to go on from the job's saved state",
+    ],
+});
+
+impl Fails for WorkPanicked {
     fn failure(&self) -> Failure {
         Failure::BROKEN
     }

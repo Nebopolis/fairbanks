@@ -85,12 +85,12 @@ fn run(command: Command) -> Result<ExitCode, Error> {
         Command::Attention => {
             let attention = jobs()?.attention(here)?;
             write!(io::stdout().lock(), "{attention}")?;
-            Ok(true)
+            Ok(attention.is_whole())
         }
         Command::Why { at: (path, line) } => {
             let why = jobs()?.why(here, &path, line)?;
             write!(io::stdout().lock(), "{why}")?;
-            Ok(true)
+            Ok(why.is_whole())
         }
         Command::Orphans { remove } => run_orphans(remove),
         // A restart passes what the process carries, and `--check` only reads it.
@@ -292,7 +292,7 @@ fn normalize_socket_path(socket: Option<&Path>) -> Result<Option<std::path::Path
     Ok(Some(Disk::real(&Places::working()?).join(path)))
 }
 
-/// Serves an external work-slot host on `socket` (or the checkout's default socket) until finished.
+/// Serves an external work-slot host on `socket` (or the checkout's default socket) until its job finished; a host that ended before that is a failure.
 fn run_serve(dir: &Path, socket: Option<&Path>, paused: bool) -> Result<bool, Error> {
     let resolved = Disk::resolved(dir)?.ok_or_else(|| {
         Error::Host(
@@ -319,6 +319,11 @@ fn run_serve(dir: &Path, socket: Option<&Path>, paused: bool) -> Result<bool, Er
     writeln!(out, "{}", started.socket.socket_path().display())?;
     out.flush()?;
     drop(out);
-    started.socket.wait_finished();
-    Ok(true)
+    if started.socket.wait_finished() {
+        Ok(true)
+    } else {
+        Err(Error::Host(
+            fair_protocol::Error::from(fair_protocol::Halted::Host).into(),
+        ))
+    }
 }
