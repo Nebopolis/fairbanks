@@ -21,7 +21,7 @@ use crate::{
     Cause, FileMode, Git, GitError, GitWriter, Head, RefMove, RefMoveEnd, RefName, RefUnder,
     ReflogReason, Rev, TreeFile,
 };
-use fair_base::{BlobId, BranchName, CommitId, IdKind, Oid, RepoDir, RepoPath, TreeId, oid};
+use fair_base::{BlobId, BranchName, CommitId, IdKind, Oid, RepoDir, RepoPath, TreeId};
 
 /// The name gix takes for `name`, which git's own rules already checked.
 fn full_name(name: &RefName) -> Result<FullName, GitError> {
@@ -209,6 +209,14 @@ impl Git {
         todo!()
     }
 
+    /// Every parent of a commit, the first one first.
+    ///
+    /// # Errors
+    /// When the store does not hold `commit`.
+    pub fn parents(&self, commit: &CommitId) -> Result<Vec<CommitId>, GitError> {
+        todo!()
+    }
+
     /// The full message of a commit, trimmed, read as `M`.
     ///
     /// # Errors
@@ -273,16 +281,48 @@ impl Git {
     }
 }
 
+impl RefMove {
+    /// The ref it moves.
+    fn name(&self) -> &RefName {
+        todo!()
+    }
+
+    /// What the ref holds once it moved, none when it is gone.
+    fn target(&self) -> Option<Target> {
+        todo!()
+    }
+
+    /// What it expects the ref to hold before.
+    fn expects(&self) -> PreviousValue {
+        todo!()
+    }
+}
+
+/// The edit that brings the ref `name` to `to`, or deletes it for none, while it holds what `expected` says, its reflog saying `why`.
+fn edit(
+    name: &RefName,
+    to: Option<Target>,
+    expected: PreviousValue,
+    why: ReflogReason,
+) -> Result<RefEdit, GitError> {
+    todo!()
+}
+
+/// What the ref `name` itself holds in `repo`, none when there is no such ref.
+fn held(repo: &gix::Repository, name: &RefName) -> Result<Option<Target>, GitError> {
+    todo!()
+}
+
 /// Whether every move in `moves` already holds its target in `repo`.
 fn already_at_target(repo: &gix::Repository, moves: &[RefMove]) -> Result<bool, GitError> {
     todo!()
 }
 
 impl GitWriter {
-    /// Moves every ref of `moves` in one transaction, its reflog saying `why`: all move, or none do. When every ref of `moves` already holds its target, it counts as moved.
+    /// Moves every ref of `moves` in one transaction, its reflog saying `why`: all move, or each that moved goes back. When every ref of `moves` already holds its target, it counts as moved.
     ///
     /// # Errors
-    /// When a compare-and-swap move did not find its expected commit, or the store does not read or write.
+    /// When a compare-and-swap move did not find its expected commit, or the store does not read or write. The error names each ref that moved and could not go back.
     pub fn move_refs(&self, moves: &[RefMove], why: ReflogReason) -> Result<(), GitError> {
         todo!()
     }
@@ -302,7 +342,7 @@ impl GitWriter {
     }
 }
 
-/// Moves every ref of `moves` in `repo` in one transaction, its reflog saying `why`.
+/// Moves every ref of `moves` in `repo` in one transaction, its reflog saying `why`. Gix moves one ref after another and takes none back when a later one fails, so a failed transaction is taken back here.
 pub(crate) fn move_refs(
     git: &GitWriter,
     repo: &gix::Repository,

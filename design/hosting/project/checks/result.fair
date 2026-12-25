@@ -151,8 +151,11 @@ fn judged(found: list[Found]) → (CheckEnd, Departing) = (
     ),
     missing = each f ∈ found where severity_fails(f.severity) ∧ f.class = GapClass.owed · f.line,
     only_unsupported = (
-      (∃ f ∈ found · severity_fails(f.severity))
-      ∧ (∀ f ∈ found · severity_fails(f.severity) ⇒ f.class = GapClass.unsupported)
+      (∃ f ∈ found · severity_fails(f.severity) ∧ f.class ≠ GapClass.investigate)
+      ∧ (
+        ∀ f ∈ found
+        · severity_fails(f.severity) ⇒ f.class ∈ { GapClass.unsupported, GapClass.investigate }
+      )
     )
   }
 )
@@ -168,6 +171,26 @@ rule r_a_failed_stage_run_says_what_it_departs_by must then (
 fn codes_in_turn(lines: list[text]) → list[text] ∈ list[text] where (
   length(self) = length(lines) ∧ (∀ line ∈ text · line ∈ self ⇔ line ∈ lines)
 )
+
+fn without_mismatches(r: CheckResult) → CheckResult = (
+  match r.departing
+  | none → r
+  | @d when d.mismatches = [] → r
+  | @d → CheckResult {
+    ...r,
+    outcome = (
+      match d.errors = [] ∧ d.missing = [] | true → CheckEnd.passed | false → CheckEnd.failed
+    ),
+    departing = Departing { ...d, mismatches = [] }
+  }
+)
+  rule what_else_failed_it_still_does must then (
+    match r.departing
+    | @d when d ≠ none ∧ d.mismatches ≠ [] → (
+      result.outcome = CheckEnd.passed ⇔ d.errors = [] ∧ d.missing = []
+    )
+    | _ → result = r
+  )
 
 fn stood(m: Mismatch, was: Departing) → bool = ∃ w ∈ was.mismatches · w.key = m.key
 

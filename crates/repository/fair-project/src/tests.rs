@@ -18,9 +18,10 @@ use crate::ProjectCommit;
 use crate::layouts::Layout;
 use crate::{
     Cause, Claim, DesignAtFinish, DesignEnded, DesignFinished, DesignOutcome, Diff, EnvMark,
-    FileMode, Folder, GitCaller, Identity, JournalEntry, LandKey, LandRun, Landing, LiftKinds,
-    LiftReach, LiftScope, Lined as _, Machine, Mode, MovedLand, NewMessage, Opening, ProjectError,
-    ProjectFailed, ProjectRefused, ReadCommit, Repository, TookAs, TreeFile, ViewCommit,
+    FileMode, Folder, GitCaller, Identity, JournalEntry, JournalStep, LandKey, LandRun, Landing,
+    LiftKinds, LiftReach, LiftScope, Lined as _, Machine, Mode, MovedLand, NewMessage, Opening,
+    ProjectError, ProjectFailed, ProjectRefused, ReadCommit, Repository, TookAs, TreeFile,
+    ViewCommit,
 };
 use fair_base::{
     BlobId, BranchName, CommitId, Fails as _, Failure, Files, FilesAs as _, Plainly, RepoDir,
@@ -269,12 +270,17 @@ fn a_land_that_moved_the_branch_is_read_back_after_a_restart_and_one_that_did_no
     let claim = Repository::claim(dir.path()).unwrap().unwrap();
     let writer = repo.writer(&claim).unwrap();
     // Asked about a land its refs do not name, the journal reads it unmoved and leaves the checkout.
-    let other = writer.moved_already(JournalEntry::Land(key("c2")), &landed, &onto);
+    let other = writer.moved_already(JournalEntry::Land(key("c2")), &landed, &onto, &branch);
     assert_eq!(other.unwrap(), LandRun::Unmoved);
     assert_eq!(read("a.txt"), "never\n");
-    let found = writer.moved_already(JournalEntry::Land(key("c1")), &landed, &onto);
+    let found = writer.moved_already(JournalEntry::Land(key("c1")), &landed, &onto, &branch);
     assert_run_landed(found.unwrap(), &moved("c1", &viewed(&landed), &onto));
-    let lost = writer.moved_already(JournalEntry::Land(key("c2")), &stale, &viewed(&landed));
+    let lost = writer.moved_already(
+        JournalEntry::Land(key("c2")),
+        &stale,
+        &viewed(&landed),
+        &branch,
+    );
     assert_eq!(lost.unwrap(), LandRun::Unmoved);
     // The checkout holds the files the second land was built on, as the branch does.
     assert_eq!(read("a.txt"), "landed\n");
@@ -340,16 +346,121 @@ fn a_tooled_land_that_moved_both_branches_is_read_back_after_a_restart_and_one_t
     assert!(matches!(repo.layout, Layout::Tooled(_)));
     let claim = Repository::claim(dir.path()).unwrap().unwrap();
     let writer = repo.writer(&claim).unwrap();
-    let found = (writer.moved_already(JournalEntry::Land(key("c1")), &built, &onto)).unwrap();
+    let found =
+        (writer.moved_already(JournalEntry::Land(key("c1")), &built, &onto, &branch)).unwrap();
     assert_run_landed(found, &moved("c1", &landed, &onto));
     assert_eq!(repo.head().unwrap(), landed);
-    let lost = writer.moved_already(JournalEntry::Land(key("c2")), &stale, &landed);
+    let lost = writer.moved_already(JournalEntry::Land(key("c2")), &stale, &landed, &branch);
     assert_eq!(lost.unwrap(), LandRun::Unmoved);
     // The local file the second land wrote goes back to the first land's.
     let local = read(&dir.path().join("design/project.fair"));
     assert_eq!(local, design("1"));
     let keys = repo.marks().unwrap().keys;
     assert_eq!(keys, BTreeSet::from([key("c1")]));
+}
+
+/// Runs a land of `commit` from `onto` on `work` as the change `c1`, or reads it back.
+fn run_c1(repo: &Repository, claim: &Claim, find: bool, of: (&ReadCommit, &ViewCommit)) -> LandRun {
+    let (entry, commit, onto) = (JournalEntry::Land(key("c1")), of.0.clone(), of.1.clone());
+    let step = if find {
+        JournalStep::Find {
+            entry,
+            commit,
+            onto,
+        }
+    } else {
+        JournalStep::Begin {
+            entry,
+            commit,
+            onto,
+        }
+    };
+    let branch = "work".parse::<BranchName>().unwrap();
+    let writer = repo.writer(claim).unwrap();
+    writer.run_land(step, &branch).unwrap()
+}
+
+#[test]
+fn a_land_whose_host_ended_between_its_refs_is_read_back_as_landed_with_the_rest_moved() {
+    // A native land moves its branch and then its mark.
+    let dir = repo(&[("a.txt", "a\n")]);
+    git(dir.path(), &["switch", "-q", "-c", "work"]);
+    let repo_at = Repository::open(dir.path(), &opening()).unwrap();
+    let claim = Repository::claim(dir.path()).unwrap().unwrap();
+    let onto = repo_at.head().unwrap();
+    let change = change(&repo_at, &onto, "landed\n");
+    run_c1(&repo_at, &claim, false, (&change, &onto));
+    let marks = format!("refs/fair/jobs/{}/changes/c1", repo_at.job());
+    git(
+        dir.path(),
+        &["update-ref", "-d", &format!("{marks}/landed")],
+    );
+    let found = run_c1(&repo_at, &claim, true, (&change, &onto));
+    assert_run_landed(found, &moved("c1", &viewed(&change), &onto));
+    assert_eq!(read(&dir.path().join("a.txt")), "landed\n");
+    assert_eq!(git(dir.path(), &["status", "--porcelain"]), "");
+    assert!(repo_at.marks().unwrap().landed.contains_key(&key("c1")));
+
+    // A tooled land moves the job branch, the design branch, its mark and the record of the design laid. One that changes no code starts at the design branch.
+    for (code, first) in [("landed\n", "code"), ("a\n", "design")] {
+        let dir = repo(&[("a.txt", "a\n")]);
+        let at = dir.path();
+        git(at, &["switch", "-q", "-c", "work"]);
+        let root = "# fair 1.0\n";
+        write(
+            at,
+            &[
+                ("design/project.fair", root),
+                ("design/meta/settings.toml", "mode = \"tooled\"\n"),
+            ],
+        );
+        let claim = Repository::claim(at).unwrap().unwrap();
+        let started = Repository::start(&claim, &opening());
+        let repo = started.unwrap().repository;
+        let onto = repo.head().unwrap();
+        let text = format!("{root}const n: int = 1\n");
+        let change = tooled_change(&repo, &onto, code, &text);
+        let marks = format!("refs/fair/jobs/{}/changes/c1", repo.job());
+        let design = format!("refs/fair/design/jobs/{}", repo.job());
+        let laid = "refs/worktree/fair/laid";
+        let refs = |names: &[&str]| -> Vec<String> {
+            (names.iter())
+                .map(|name| git(at, &["rev-parse", name]))
+                .collect()
+        };
+        let before = refs(&[&design, laid]);
+        run_c1(&repo, &claim, false, (&change, &onto));
+        let view = repo.head().unwrap();
+        let after = refs(&[&design, laid]);
+
+        // The host ends after the first ref moved.
+        let next = format!("{marks}/next");
+        git(at, &["update-ref", &next, &view.id().to_string()]);
+        git(at, &["update-ref", "-d", &format!("{marks}/landed")]);
+        git(at, &["update-ref", laid, &before[1]]);
+        if first == "code" {
+            git(at, &["update-ref", &design, &before[0]]);
+        }
+        let found = run_c1(&repo, &claim, true, (&change, &onto));
+        assert_run_landed(found, &moved("c1", &view, &onto));
+        assert_eq!(refs(&[&design, laid]), after, "{first}");
+        assert_eq!(repo.head().unwrap(), view);
+        assert_eq!(read(&at.join("a.txt")), code);
+        assert_eq!(read(&at.join("design/project.fair")), text);
+        assert!(!git_ok(at, &["rev-parse", "-q", "--verify", &next]));
+
+        // One that ended before the first ref moved goes back.
+        git(at, &["update-ref", &next, &view.id().to_string()]);
+        git(at, &["update-ref", "-d", &format!("{marks}/landed")]);
+        git(at, &["update-ref", laid, &before[1]]);
+        git(at, &["update-ref", &design, &before[0]]);
+        git(at, &["update-ref", "refs/heads/work", "main"]);
+        let found = run_c1(&repo, &claim, true, (&change, &onto));
+        assert_eq!(found, LandRun::Unmoved, "{first}");
+        assert_eq!(read(&at.join("a.txt")), "a\n");
+        assert_eq!(read(&at.join("design/project.fair")), root);
+        assert!(repo.marks().unwrap().keys.is_empty());
+    }
 }
 
 /// A change built on the read commit `onto` that writes `code` to `a.txt` and `design` to the project's root file.
@@ -895,7 +1006,8 @@ fn an_unmoved_tooled_land_brings_a_kept_folders_file_back() {
     let repo = Repository::open(dir.path(), &suite_opening()).unwrap();
     let claim = Repository::claim(dir.path()).unwrap().unwrap();
     let writer = repo.writer(&claim).unwrap();
-    let lost = writer.moved_already(JournalEntry::Land(key("c2")), &stale, &landed);
+    let work = "work".parse::<BranchName>().unwrap();
+    let lost = writer.moved_already(JournalEntry::Land(key("c2")), &stale, &landed, &work);
     assert_eq!(lost.unwrap(), LandRun::Unmoved);
     assert_eq!(read(&dir.path().join("suite/one.spec")), "one\n");
     assert_eq!(git(dir.path(), &["status", "--porcelain"]), "");
@@ -974,6 +1086,92 @@ fn a_finish_merges_a_kept_folder_into_the_design_main_and_the_next_job_lays_it_o
         git(&two, &["ls-tree", "-r", "--name-only", "HEAD"]),
         "a.txt"
     );
+}
+
+/// A repository whose checkout started once and whose job on `one`, in a worktree, landed `suite/one.spec`: the repository's folder, the folder of the worktree and of the merge's copies, and the job.
+fn finishing_job() -> (fair_os::Scratch, fair_os::Scratch, (Claim, Repository)) {
+    let dir = repo(&[("a.txt", "a\n")]);
+    let main = dir.path();
+    git(main, &["switch", "-q", "-c", "person"]);
+    write_suite_design(main);
+    let claim = Repository::claim(main).unwrap().unwrap();
+    Repository::start(&claim, &suite_opening()).unwrap();
+    drop(claim);
+    let beside = fair_os::Scratch::new().unwrap();
+    let one = beside.path().join("one");
+    let at_path = one.display().to_string();
+    git(
+        main,
+        &["worktree", "add", "-q", "-b", "one", &at_path, "main"],
+    );
+    let claim = Repository::claim(&one).unwrap().unwrap();
+    let started = Repository::start(&claim, &suite_opening()).unwrap();
+    let repo = started.repository;
+    let files = [("suite/one.spec", "spec\n")];
+    land_files(&repo, &claim, ("one", "c1"), &files);
+    (dir, beside, (claim, repo))
+}
+
+#[test]
+fn a_finish_never_drops_a_design_commit_made_after_it_was_decided() {
+    let (dir, beside, (claim, repo)) = finishing_job();
+    let main = &Disk::resolved(dir.path()).unwrap().unwrap();
+    let branch = "one".parse::<BranchName>().unwrap();
+    let resolve = beside.path().join("resolve");
+    let decide = || repo.decide_finish(&branch, DesignAtFinish::Merge, &[], &resolve);
+    let writer = repo.writer(&claim).unwrap();
+    let edit = |text: &str| {
+        write(&beside.path().join("one"), &[("suite/one.spec", text)]);
+        writer.commit_local(None, &[]).unwrap()
+    };
+    let refused = |finish| match writer.finish_job(finish, main, repo.job(), &resolve) {
+        Err(ProjectError(ProjectFailed::Refused(refused))) => refused,
+        other => panic!("{other:?}"),
+    };
+    let merged = || git(main, &["show", "refs/fair/design/main:suite/one.spec"]);
+    let design = format!("refs/fair/design/jobs/{}", repo.job());
+
+    let decided = decide().unwrap();
+    let later = edit("a later edit\n");
+    assert_eq!(refused(decided), ProjectRefused::JobDesignMoved);
+    assert_eq!(
+        git(main, &["rev-parse", &design]),
+        later.id().to_string(),
+        "the job's design branch stays"
+    );
+    // Decided again, the finish takes the commit, and a retry of an apply that ended after its refs moved goes on.
+    let decided = decide().unwrap();
+    let again = decided.clone();
+    writer.apply_finish(main, decided.unwrap()).unwrap();
+    assert_eq!(merged(), "a later edit");
+    assert!(!git_ok(main, &["rev-parse", "-q", "--verify", &design]));
+    writer
+        .finish_job(again, main, repo.job(), &resolve)
+        .unwrap();
+}
+
+#[test]
+fn a_finish_whose_merge_the_design_main_moved_on_from_counts_as_applied() {
+    let (dir, beside, (claim, repo)) = finishing_job();
+    let main = &Disk::resolved(dir.path()).unwrap().unwrap();
+    let branch = "one".parse::<BranchName>().unwrap();
+    let resolve = beside.path().join("resolve");
+    let finish = repo.decide_finish(&branch, DesignAtFinish::Merge, &[], &resolve);
+    let finish = finish.unwrap();
+    let writer = repo.writer(&claim).unwrap();
+    writer.apply_finish(main, finish.clone().unwrap()).unwrap();
+    // Another job's finish moves the design main on before this one is applied again.
+    let design_main = "refs/fair/design/main";
+    let tree = format!("{design_main}^{{tree}}");
+    let next = git(
+        main,
+        &["commit-tree", &tree, "-p", design_main, "-m", "Next"],
+    );
+    git(main, &["update-ref", design_main, &next]);
+    writer
+        .finish_job(finish, main, repo.job(), &resolve)
+        .unwrap();
+    assert_eq!(git(main, &["rev-parse", design_main]), next);
 }
 
 #[test]
@@ -1091,18 +1289,21 @@ fn a_main_checkout_that_ran_a_code_only_job_keeps_another_jobs_design_when_a_thi
         );
     }
 
-    // A ties table the person left holding conflict markers stays as they left it, and the next laying lays every other file.
-    let marked = format!("<<<<<<< the design laid now\n{table_rows}=======\n>>>>>>> your edits\n");
-    write(main, &[(ties, &marked)]);
+    // A table the person left holding conflict markers stays as they left it, and the next laying lays every other file.
+    let marked =
+        |rows: &str| format!("<<<<<<< the design laid now\n{rows}=======\n>>>>>>> your edits\n");
+    let (marked_ids, marked_ties) = (marked(&table), marked(&table_rows));
+    write(main, &[(ids.as_str(), &marked_ids), (ties, &marked_ties)]);
     let (_, finished) = job(
         "four",
         &[("design/four.fair", "# fair\nconst d: int = 4\n")],
     );
     let unsettled = (finished.follows.iter()).any(
-        |following| matches!(&following.took.0, TookAs::Laid(laid) if laid.unsettled == [path(ties)]),
+        |following| matches!(&following.took.0, TookAs::Laid(laid) if laid.unsettled == [ids.clone(), path(ties)]),
     );
     assert!(unsettled, "{finished:?}");
-    assert_eq!(read(&main.join(ties)), marked);
+    assert_eq!(read(&main.join(ids.as_str())), marked_ids);
+    assert_eq!(read(&main.join(ties)), marked_ties);
     assert!(Disk::exists(&main.join("design/four.fair")));
 }
 
@@ -1268,7 +1469,8 @@ fn a_lift_into_a_design_fmt_would_rewrite_refuses_until_it_is_normalized() {
             None,
         )
         .unwrap();
-    assert!(added.files().any(|(file, _)| file.is_ties()), "{added:?}");
+    let mut files = added.writes().files();
+    assert!(files.any(|(file, _)| file.is_ties()), "{added:?}");
 }
 
 #[test]
@@ -1331,7 +1533,8 @@ fn normalized_sorts_ties_and_lift_refuses_unsorted_ties_naming_file() {
             None,
         )
         .unwrap();
-    assert!(added.files().any(|(file, _)| file.is_ties()), "{added:?}");
+    let mut files = added.writes().files();
+    assert!(files.any(|(file, _)| file.is_ties()), "{added:?}");
 }
 
 #[test]

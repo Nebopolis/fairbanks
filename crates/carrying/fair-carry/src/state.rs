@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::aside::{Reviews, Supervising};
 use crate::change::{Accepts, Change, InSlot};
 use crate::job::Lands;
+use crate::mismatch::Mismatches;
 use crate::owed::{Owed, OwedEdit, SavedOwed};
 use crate::reading::Editing;
 use crate::slot::{Head, LookWork, Slot};
@@ -81,6 +82,9 @@ pub(crate) struct Job {
     /// The first submission of each discovery, including those already decided.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) discoveries: Vec<crate::change::Discovery>,
+    /// The mismatches its settles found.
+    #[serde(default, skip_serializing_if = "Mismatches::is_empty")]
+    pub(crate) mismatches: Mismatches,
     pub(crate) settled: Vec<SettledTile>,
     /// An after-land change of the ties table a land held back while the person's checkout held an edit of the table, by the table's blob before and after it, which the next write of the table the checkout allows applies.
     pub(crate) ties_held: Option<TiesEdited>,
@@ -195,6 +199,8 @@ pub(crate) enum StateFoundKind {
     NoUnchanged,
     /// A row the choice names is not among the outdated rows open.
     NoOutdated,
+    /// No decision on that mismatch is open.
+    NoMismatch,
     /// Only a person makes the choice.
     PersonDecides,
     /// No decision on the task is open.
@@ -419,6 +425,12 @@ impl<'a> StateRead<'a> {
     pub(crate) fn owed(&self) -> &'a Owed {
         self.record(StateKey::Owed);
         self.state.owed()
+    }
+
+    /// Reads the job's reviews.
+    pub(crate) fn reviews(&self) -> &'a Reviews {
+        self.record(StateKey::Reviews);
+        &self.state.reviews
     }
 
     /// Reads the code index part.
@@ -941,7 +953,7 @@ impl SavedCarrying {
     pub fn ran(&self) -> bool {
         matches!(self.parts.get(&StateKey::Tip), Some(Saved::Tip(Some(_))))
     }
-    /// The state whole: its change's plan with the same tasks under the same ids and waits, each task's run as it was, with each stage's work, the design and the record read again; a change whose input git no longer holds is dropped with its tasks, its seats freed, and the land it began goes with it, which the start says. A span being read is read again, and a followed edit's commits are followed again to the same head. Every part starts at the state's first version, so a save part by part counts what it restored from as written at that version.
+    /// The state whole: its change's plan with the same tasks under the same ids and waits, each task's run as it was, with each stage's work, the design and the record read again; a change whose input git no longer holds is dropped with its tasks, its seats freed, and the land it began goes with it, which the start says, and what it was asked is owed again in its place. A span being read is read again, and a followed edit's commits are followed again to the same head. Every part starts at the state's first version, so a save part by part counts what it restored from as written at that version.
     ///
     /// # Errors
     /// The project or a layer fails.
@@ -969,14 +981,16 @@ impl SavedCarrying {
         } else {
             Versioned::restored(slot)
         };
-        if dropped.is_some() {
+        let dropped = dropped.map(|(change, ask)| {
+            state.edit_owed().again(ask);
             state.tasks = Tasks::default();
             state.accepts = Versioned::new(Accepts::default(), &mut state.clock);
             let _ = state.seats.free_all(&mut state.clock);
             let mut lands = Lands::clone(&state.lands);
             lands.change_lost();
             state.lands.set(lands, &mut state.clock);
-        }
+            change
+        });
         let mut edit = Underway::clone(&state.edit);
         edit.editing = edit.editing.restored(repository)?;
         state.edit = Versioned::restored(edit);

@@ -4,6 +4,8 @@
 //! and a row from each op to its method and to each method of an impl of the trait for a type the
 //! design has a node of.
 
+use std::collections::BTreeSet;
+
 use fair_base::{Name, NodePath};
 use fair_code::{CodeIdent, CodeItem, ItemKey, NameCase, TypeParam, TypePath};
 use fair_lang::{MadeLine, MadeOp, MadeType};
@@ -11,7 +13,12 @@ use fair_lang::{MadeLine, MadeOp, MadeType};
 use crate::layout::Home;
 use crate::lifting::Lifting;
 use crate::types::TypeAt;
-use crate::writer::word;
+use crate::writer::unused;
+
+/// The names the op of the method `rust` takes, the first its interface leaves free.
+pub(crate) fn op_names(rust: &CodeIdent) -> [String; 2] {
+    todo!()
+}
 
 impl Lifting<'_> {
     /// A trait's value record, its interface with an op per method, the ask

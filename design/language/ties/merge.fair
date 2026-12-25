@@ -155,77 +155,51 @@ fn meeting_standing(meeting: TiesMeeting, side: MergeSide) → TiesTable
     unread = m.merged.unread
   }
 
-fn block_holds_rows(block: text, rows: set[Row], group: set[TieKey]) → bool = (
-  (block = "" ∨ strings.ends_with(block, "\n"))
-  ∧ non_blank_lines(split_lines(block)) = split_lines(block)
-  ∧ sets.distinct(split_lines(block))
-  ∧ (∀ row ∈ rows · key_of(row.tie) ∈ group ⇒ row_line_text(row) ∈ split_lines(block))
-  ∧ (
-    ∀ line ∈ split_lines(block) · ∃ row ∈ rows · key_of(row.tie) ∈ group ∧ row_line_text(row) = line
-  )
-  ∧ (
-    ∀ a, b ∈ rows
-    · (
-      key_of(a.tie) ∈ group ∧ key_of(b.tie) ∈ group ∧ key_lt(key_of(a.tie), key_of(b.tie))
-      ⇒ sets.precedes(split_lines(block), row_line_text(a), row_line_text(b))
-    )
+section ties_marked_table
+
+fn marked_file(meeting: TiesMeeting, ours: text, theirs: text) → list[text] = file_lines(
+  each key ∈ keys_in_order(sets.keys(meeting.merged.entries) ∪ meeting.in_conflict)
+  · Block { key, lines = marked_lines(meeting, key, ours, theirs) },
+  meeting.merged.unread
+)
+
+fn marked_lines(meeting: TiesMeeting, key: TieKey, ours: text, theirs: text) → list[text] = (
+  match (key ∈ meeting.in_conflict, led_by(meeting.groups, key) ≠ {})
+  | (false, _) → row_lines(meeting.merged.entries, key)
+  | (true, false) → []
+  | (true, true) → conflict_lines(
+    rows_text(meeting.merged.entries, led_by(meeting.groups, key)),
+    rows_text(written_rows(meeting.theirs), led_by(meeting.groups, key)),
+    ours,
+    theirs
   )
 )
 
-fn marked_text_valid(
-  rendered: text,
-  meeting: TiesMeeting,
-  ours_label: Cell?,
-  theirs_label: Cell?
-) → bool = (
-  match (
-    match ours_label | none → "ours" | @c → c.text,
-    match theirs_label | none → "theirs" | @c → c.text
+fn conflict_lines(our_rows: list[text], their_rows: list[text], ours: text, theirs: text) → list[
+  text
+] = ["<<<<<<< " ++ ours] ++ our_rows ++ ["======="] ++ their_rows ++ [">>>>>>> " ++ theirs]
+
+fn led_by(groups: set[set[TieKey]], key: TieKey) → set[TieKey] = sets.union_all(
+  each group ∈ groups where first(keys_in_order(group)) = key · group
+)
+
+fn rows_text(rows: Rows, keys: set[TieKey]) → list[text] = flatten(
+  each key ∈ keys_in_order(keys) · row_lines(rows, key)
+)
+
+fn label(side: Cell?, default: text) → text = match side | none → default | @cell → cell.text
+
+rule r_a_group_is_led_by_its_first_key must then (
+  ∀ groups ∈ set[set[TieKey]]
+  · (
+    ∀ group ∈ groups
+    · ∀ key ∈ group · first(keys_in_order(group)) = key ⇒ group ⊆ led_by(groups, key)
   )
-  | (@ol, @tl) → (
-    starts_with(rendered, ties_header ++ "\n")
-    ∧ "<<<<<<< " ++ ol ∈ split_lines(rendered)
-    ∧ "=======" ∈ split_lines(rendered)
-    ∧ ">>>>>>> " ++ tl ∈ split_lines(rendered)
-    ∧ (
-      ∀ group ∈ meeting.groups
-      · (
-        ∃ block_ours, block_theirs ∈ text
-        · (
-          strings.contains(
-            rendered,
-            "<<<<<<< "
-            ++ ol
-            ++ "\n"
-            ++ block_ours
-            ++ "=======\n"
-            ++ block_theirs
-            ++ ">>>>>>> "
-            ++ tl
-          )
-          ∧ block_holds_rows(block_ours, rows_of(meeting.merged.entries), group)
-          ∧ block_holds_rows(block_theirs, rows_of(written_rows(meeting.theirs)), group)
-        )
-      )
-    )
-    ∧ (∀ bad ∈ meeting.merged.unread · bad.text ∈ split_lines(rendered))
-    ∧ (
-      ∀ row ∈ rows_of(meeting.merged.entries)
-      · key_of(row.tie) ∉ meeting.in_conflict ⇒ row_line_text(row) ∈ split_lines(rendered)
-    )
-    ∧ (
-      ∀ line ∈ split_lines(rendered)
-      · (
-        line = ties_header
-        ∨ is_conflict_marker_line(line)
-        ∨ (∃ bad ∈ meeting.merged.unread · bad.text = line)
-        ∨ (
-          ∃ row ∈ rows_of(meeting.merged.entries) ∪ rows_of(written_rows(meeting.theirs))
-          · row_line_text(row) = line
-        )
-      )
-    )
-  )
+)
+
+rule r_a_conflict_holds_a_mark must then (
+  ∀ our_rows, their_rows ∈ list[text]
+  · ∀ ours, theirs ∈ text · "=======" ∈ conflict_lines(our_rows, their_rows, ours, theirs)
 )
 
 section confirmed_merge
@@ -391,8 +365,8 @@ pub rule r_merge_theirs_ff must then (
 pub rule r_merge_marked_unread must then (
   ∀ meeting ∈ TiesMeeting
   · (
-    parse_ties(meeting.marked(none, none).text)
-    is Result.err { error = Unresolved { reason = Unread.marked { etc } } }
+    ∀ key ∈ meeting.in_conflict
+    · led_by(meeting.groups, key) ≠ {} ⇒ "=======" ∈ marked_lines(meeting, key, "ours", "theirs")
   )
 )
 
@@ -419,17 +393,28 @@ rule r_a_conflict_is_no_row_as_it_was must then (
 )
 
 pub rule r_theirs_stands_whole must then (
+  ∀ meeting ∈ TiesMeeting
+  · (
+    ∀ key ∈ meeting.in_conflict
+    · (
+      held_at(meeting.standing(MergeSide.theirs).entries, key)
+      = held_at(written_rows(meeting.theirs), key)
+    )
+  )
+)
+
+rule r_their_edit_writes_what_they_hold must then (
   ∀ base, theirs ∈ TiesTable
   · (
-    ∀ meeting ∈ TiesMeeting
+    ∀ keys ∈ set[TieKey]
     · (
-      meeting.theirs = edit_within_keys(edit_between(base, theirs), meeting.in_conflict)
-      ⇒ (
-        ∀ key ∈ meeting.in_conflict
-        · (
-          held_at(theirs.entries, key) = none
-          ∨ held_at(theirs.entries, key) ≠ held_at(base.entries, key)
-          ⇒ held_at(meeting.standing(MergeSide.theirs).entries, key) = held_at(theirs.entries, key)
+      ∀ key ∈ keys
+      · (
+        held_at(theirs.entries, key) = none
+        ∨ held_at(theirs.entries, key) ≠ held_at(base.entries, key)
+        ⇒ (
+          held_at(written_rows(edit_within_keys(edit_between(base, theirs), keys)), key)
+          = held_at(theirs.entries, key)
         )
       )
     )

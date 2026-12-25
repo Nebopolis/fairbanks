@@ -55,7 +55,9 @@ A finding gives its severity and code, then the file and the line. Most findings
 
 For a rule that fails, run `fairbanks design explain DIR RULE`. For the meaning of each code, run `fairbanks design reference kinds`.
 
-To check one part, add a scope, as in `fairbanks check design item`. Use `.` for the design folder itself. A check of one part also fails while a design file anywhere else does not read.
+To check one part, add a scope, as in `fairbanks check design item`. Use `.` for the design folder itself. The check of one part gives the findings the whole check gives there, in less time. It also fails while a design file anywhere else does not read.
+
+On a large design, a long check, edit or `fairbanks design poke` says on standard error how far it is. You can stop it at any time, since an edit writes its files only at the end.
 
 ### Run a declared check
 
@@ -240,7 +242,15 @@ $ fairbanks design verify design --traces verify/traces/todo.jsonl
 [builtin-bfs] item_lifecycle: passed (5 states, 25 transitions, diameter 2)
 [trace] item_lifecycle: no trace covers the transition `active --[item_event.block]--> blocked`
 ...
+[trace] verify/traces/todo.jsonl: no mismatch, but not all is checked (10 events, states 3/5, transitions 4/25)
+[trace] item_lifecycle: not checked at 4 steps: a guard may hold a condition the model does not read
+...
+[trace] item_lifecycle: not checked at 9 steps: the model holds no values of `title`
+  item_lifecycle: states 3/5, transitions 4/25
+checked 1 machines in 4 .fair files
 ```
+
+`conformant` in the line of the trace file means that the check judged the whole trace and found no mismatch. `no mismatch, but not all is checked` means that some steps hold something the check could not judge. A `not checked` line names each such thing. It does not fail the command, so read these lines before you rely on a trace.
 
 | Option | Meaning |
 |---|---|
@@ -264,15 +274,15 @@ The command fails when it finds no state machine, no event in the trace file or 
 fairbanks lift design crate crates/parser
 ```
 
-Give each path from the parent of the design folder.
+Give each path of code from the top of the repository.
 
 | What | What it lifts |
 |---|---|
-| `workspace PATH` | The members of the workspace whose manifest is in `PATH` |
+| `workspace PATH` | The members of the workspace whose manifest is in `PATH`, or the package there when no workspace holds it |
 | `crate PATH` | The package whose manifest is in `PATH` |
 | `module PATH MODULE` | One module of that package, such as `reader::index` |
 | `file PATH` | One Rust file |
-| `normalize` | No code. It rewrites the design files so that a later lift adds to them. |
+| `normalize` | No code. It rewrites the design files so that a later lift adds to them. It takes none of the options below. |
 
 | Option | Meaning |
 |---|---|
@@ -299,6 +309,17 @@ fairbanks lift design --rustc calls.idx crate .
 
 Keep the checkout of this repository, because the program first tests itself on an example there.
 
+Lift again after the code gained items. If you edited the design by hand since the last lift, run `fairbanks lift design normalize` first, because a lift adds nothing to files in another form. A later lift adds a node for each new item and changes no node that the design holds. It names each new variant, field or trait method that such a node does not state, and still exits 0. Here the enum `Refused` gained a variant:
+
+```console
+$ fairbanks lift design crate .
+fairbanks lift: 0 files written
+left out, since a lift adds nodes and changes none: state these in the design
+  `jobs.refused` states no `Closed` of `Refused` in src/lib.rs
+```
+
+State each one in the design by hand. A lift adds nodes only to a crate whose `via deliver.code` line in the design says `ties_only = true`, as a lift writes it. For any other crate it fails when there is an item to add.
+
 ## Follow a job from the shell
 
 These commands need no host. Run them in the job's checkout.
@@ -317,7 +338,7 @@ To answer an event with `fairbanks commit`, put the trailer `Fair-Answer: <event
 
 ## Serve a host
 
-`fairbanks serve` starts a host for an external orchestrator, prints the path of its socket, and runs until the host finishes.
+`fairbanks serve` starts a host for an external orchestrator, prints the path of its socket, and runs until the job finishes. It exits 1 if the host ends before that.
 
 > [!WARNING]
 > Run `serve` in a worktree on a feature branch. On a checkout of a default branch it first switches the checkout to the branch `fair/scratch`, also with `--paused`. The host then commits on the job's branch, keeps refs under `refs/fair/jobs/` and writes its state in `.fairbanks/`.
@@ -434,17 +455,19 @@ deliver.page queue_guide {
 
 Commit the declaration, and the running job writes `docs/queue.md`. The job writes the page again when a covered node changes.
 
+You can add sections of your own to a page, and pages of your own to a folder that a `deliver.page` names. The job keeps both as you wrote them. The job plans which pages such a folder holds. When a page that the job wrote is no longer planned, the job deletes it, unless you edited it.
+
 | Field | Default | Meaning |
 |---|---|---|
-| `path` | none | A `.md` file, or a folder of them, from the design folder. |
-| `covers` | none | The folders, sections and nodes the page documents. |
+| `path` | required | A `.md` file, or a folder of them, from the design folder. |
+| `covers` | required | The folders, sections and nodes the page documents. |
 | `reach` | `public` | `public` covers only what the page's folder sees. `internals` also covers private nodes. |
 | `exclude` | empty | Parts of `covers` to leave out. |
 | `about` | empty | Whom the page is for and what it covers. |
-| `kind` | `guide` | The genre: `guide`, `reference`, `architecture`, `tutorial`, `overview` or `index`. |
+| `kind` | `guide` | The genre: `guide`, `reference`, `architecture`, `tutorial`, `overview` or `index`. For `index`, write `doc_kind.index` and add the line `use std.deliver { doc_kind }` to the file, because the language also has a function named `index`. |
 | `coverage` | `complete` | `complete` needs every covered node on the page. `selective` documents a chosen subset. |
 | `index` | `README.md` | The index file, when `path` is a folder. Name a `.md` file inside that folder. Any other name fails `check design` with `docs.index`. |
 | `indexes` | empty | Other `deliver.page` declarations this one indexes. They are written first. |
-| `diagrams` | `auto` | `auto` offers Mermaid diagrams drawn from the design. `none` leaves them out. |
+| `diagrams` | `auto` | `auto` offers Mermaid diagrams drawn from the design. `none` leaves them out. Write it in backticks, as in ``diagrams = `none` ``, because `none` alone is an empty value. |
 | `polish` | `true` | Runs an editorial review of the finished pages. |
 | `findings` | empty | The check kinds and codes whose findings the page shows. |

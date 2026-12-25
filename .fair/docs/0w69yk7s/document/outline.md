@@ -1,4 +1,4 @@
-## Work on a design folder
+## A normal day
 
 ```fair
 pub enum DesignOp =
@@ -22,7 +22,7 @@ via cli.program { name = "fairbanks design" }
 tie: carries x72v04bd:src/cli.rs DesignArgs
 tie: carries x72v04bd:src/cli.rs DesignOp
 
-## Follow a job from the shell
+## Commands at a glance
 
 ```fair
 pub enum Command =

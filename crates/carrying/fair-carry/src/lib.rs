@@ -83,6 +83,8 @@ mod kept;
 mod land;
 /// The reads the slot asks off the owner, and the look's order.
 mod look;
+/// The mismatches a settle's runs find, and where each stands.
+mod mismatch;
 /// The work the job owes, in order, and its only writer.
 mod owed;
 /// The builds of the job's own commits, and the record step of each kind's land.
@@ -113,7 +115,7 @@ mod words;
 
 pub use aside::{
     ReviewAsk, ReviewAsked, ReviewRefused, ReviewRun, ReviewStart, ReviewTarget, ReviewerId,
-    Reviews, Supervising, SupervisorObserve,
+    Reviews, Supervising, SupervisorObserve, unix_now,
 };
 pub(crate) use change::Ask;
 pub(crate) use change::Cascade;
@@ -129,6 +131,7 @@ pub use engine::{Engine, FreshStart, GivenIndex, IndexSource};
 pub use error::CarryError;
 pub use job::{JobCommit, LandAsk, LandRan, LandReason, Unbuilt};
 pub use look::{ReadKey, ReadLane, ReadOrder, SlotRead, SlotReadout};
+pub use mismatch::{AnswerRefused, AskedWhy, MismatchId, Rewritten, WhatIsWrong};
 pub use owed::OwedId;
 pub use reading::OverrideRead;
 pub use reading::{ReaderStart, ReadingRefused};

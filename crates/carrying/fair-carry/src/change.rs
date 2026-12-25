@@ -16,12 +16,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::Indexes;
 use crate::error::Carried;
+use crate::mismatch::Rewritten;
 use crate::owed::DueAsk;
 use crate::state::{StateFoundKind, StateRead};
 use crate::task::{TaskRun, Tasks};
 use crate::{
     CarryError, Carrying, ChangeId, Engine, Fix, SeatId, StateFound, TaskId, TaskState, TaskView,
-    TiesEdited, Unscoped,
+    TiesEdited, Unscoped, WhatIsWrong,
 };
 
 /// Whether a cascade's edits all stand.
@@ -125,6 +126,8 @@ pub(crate) enum RunNote {
     Reverted,
     /// The check findings a page shows moved since its last land.
     FindingsMoved,
+    /// The code was seen to depart from its design, and a reviewer says what this run writes again is wrong.
+    Mismatched(Vec<crate::mismatch::Wrong>),
 }
 
 impl RunNote {
@@ -148,6 +151,20 @@ impl RunNote {
             RunNote::FindingsMoved => vec![fair_base::said!(
                 "The check findings a page shows moved since its last land."
             )],
+            RunNote::Mismatched(wrong) => {
+                let mut words = vec![fair_base::said!(
+                    "The code was seen to depart from its design, and the design is right."
+                )];
+                for each in wrong {
+                    let side = match each.what {
+                        Rewritten::Recording => "What records the code's steps",
+                        Rewritten::Code => "The code",
+                    };
+                    let line = format!("\n- {}\n  {side} is wrong: ", each.line);
+                    words.extend([fair_base::said!(&line), each.why.clone()]);
+                }
+                words
+            }
         }
     }
 }
@@ -1434,6 +1451,31 @@ impl Carrying {
             return Ok(None);
         }
         Ok(rerun.scope(&Engine::works(&at)?).err())
+    }
+
+    /// Why the files a reviewer's `answers` say are wrong cannot be written again; none where a unit writes each, or where they name none.
+    ///
+    /// # Errors
+    /// The repository or a layer fails.
+    pub fn unwritten<'a>(
+        &self,
+        engine: &Engine,
+        repository: &Repository,
+        answers: impl Iterator<Item = &'a WhatIsWrong>,
+    ) -> Result<Option<Unscoped>, CarryError> {
+        let paths: Vec<NamedPath> = answers
+            .flat_map(WhatIsWrong::files)
+            .cloned()
+            .map(NamedPath::from)
+            .collect();
+        if paths.is_empty() {
+            return Ok(None);
+        }
+        let run = Rerun {
+            paths,
+            ..Rerun::default()
+        };
+        self.unscoped(engine, repository, &run)
     }
 }
 

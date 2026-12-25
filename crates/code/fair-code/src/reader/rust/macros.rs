@@ -1921,6 +1921,29 @@ conv!(Num);
     }
 
     #[test]
+    fn two_macro_made_members_whose_names_differ_in_the_last_letter_have_unlike_hashes() {
+        with_single(
+            r"
+macro_rules! steps {
+    ($t:ty) => {
+        impl Steps for $t { fn step_a(&self) {} fn step_b(&self) {} }
+    };
+}
+pub struct Walk;
+steps!(Walk);
+",
+            |read| {
+                let [a, b] = ["<Walk as Steps>::step_a", "<Walk as Steps>::step_b"].map(|name| {
+                    let cell: Cell = name.parse().expect("cell");
+                    let found = read.find(&cell).expect("the member");
+                    found.code().expect("code").fingerprint()
+                });
+                assert_ne!(a, b);
+            },
+        );
+    }
+
+    #[test]
     fn multi_arm_macros_do_not_bleed_impls_and_non_impl_arms_stay_quiet() {
         with_single(
             r"

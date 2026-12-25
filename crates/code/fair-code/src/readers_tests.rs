@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 
 use crate::reader::testing;
 use crate::{
-    CodeFiles, CodeItem, CodeItems, CodeLanguage, CommentKind, CommentScope, Export, ItemKey,
-    Named, ReadFile, SourceSlice,
+    CodeFiles, CodeItem, CodeItems, CodeLanguage, CommentKind, CommentScope, Export, InPackage,
+    ItemKey, Named, ReadFile, SourceSlice,
 };
 use fair_base::{Cell, Files, RepoDir, RepoPath, ShortHash, Sink, Unreadable};
 
@@ -1261,6 +1261,125 @@ fn a_file_loaded_by_a_cfg_test_mod_marks_its_items_as_test() {
         [("nested", true), ("check", true)]
     );
     assert_eq!(check_all_test("src/tests/nested.rs"), [("deep", true)]);
+}
+
+/// The first item of the file at `at` among `files` is test code, as a read of the tree says and as a
+/// read of another revision's files says.
+fn first_is_test(files: &[(&str, &str)], at: &str) -> [bool; 2] {
+    let code = reading(files);
+    let other: BTreeMap<RepoPath, String> = (files.iter())
+        .map(|(at, text)| (path(at), (*text).to_owned()))
+        .collect();
+    let first = |file: Option<&ReadFile>| {
+        let items = file.and_then(ReadFile::items).unwrap();
+        items.every().next().unwrap().test()
+    };
+    let edit = code.read_in(&path(at), &other).unwrap();
+    [first(code.read(&path(at)).unwrap()), first(edit.as_ref())]
+}
+
+/// A file read from another revision is test code where the tree's own read says so: a helper that a
+/// test module's file declares, a module of an inline test module, and no file for a test module of
+/// its name elsewhere.
+#[test]
+fn a_file_of_another_revision_is_test_code_by_the_whole_path_that_loads_it() {
+    let manifest = ("Cargo.toml", "[package]\nname = \"app\"\n");
+    let helper = [
+        manifest,
+        ("src/lib.rs", "#[cfg(test)]\nmod tests;\n"),
+        ("src/tests.rs", "mod helper;\n"),
+        ("src/tests/helper.rs", "mod deep;\n"),
+        ("src/tests/helper/deep.rs", "fn a() {}\n"),
+    ];
+    assert_eq!(first_is_test(&helper, "src/tests/helper.rs"), [true, true]);
+    assert_eq!(
+        first_is_test(&helper, "src/tests/helper/deep.rs"),
+        [true, true]
+    );
+    let inline = [
+        manifest,
+        (
+            "src/lib.rs",
+            "#[cfg(test)]\nmod tests { mod helper; }\nmod helper;\n",
+        ),
+        ("src/helper.rs", "fn a() {}\n"),
+        ("src/tests/helper.rs", "fn a() {}\n"),
+    ];
+    assert_eq!(first_is_test(&inline, "src/helper.rs"), [false, false]);
+    assert_eq!(first_is_test(&inline, "src/tests/helper.rs"), [true, true]);
+    let named_alike = [
+        manifest,
+        ("src/lib.rs", "mod a;\nmod helper;\n"),
+        ("src/a.rs", "#[cfg(test)]\nmod helper;\n"),
+        ("src/helper.rs", "fn a() {}\n"),
+        ("src/a/helper.rs", "fn a() {}\n"),
+    ];
+    assert_eq!(first_is_test(&named_alike, "src/helper.rs"), [false, false]);
+    assert_eq!(first_is_test(&named_alike, "src/a/helper.rs"), [true, true]);
+}
+
+/// The modules of a program of one file sit beside that file, so no `mod` line of it declares a file
+/// in the folder of its name.
+#[test]
+fn a_program_of_one_file_declares_no_file_in_the_folder_of_its_name() {
+    let files = [
+        ("Cargo.toml", "[package]\nname = \"app\"\n"),
+        ("src/bin/x.rs", "#[cfg(test)]\nmod y;\n"),
+        ("src/bin/x/main.rs", "mod y;\n"),
+        ("src/bin/x/y.rs", "fn a() {}\n"),
+    ];
+    assert_eq!(first_is_test(&files, "src/bin/x/y.rs"), [false, false]);
+    for (at, root) in [
+        ("src/bin/x/y.rs", "src/bin/x/main.rs"),
+        ("examples/x/y.rs", "examples/x/main.rs"),
+    ] {
+        let at = InPackage::within(&RepoDir::TOP, &path(at)).unwrap();
+        let (_, declaring) = at.declared_by(&RepoDir::TOP).unwrap();
+        assert_eq!(declaring, [path(root)]);
+    }
+}
+
+/// A closing comma is layout everywhere but in a tuple of one, which it makes.
+#[test]
+fn a_reflow_keeps_the_comma_that_makes_a_tuple_of_one() {
+    let hash = |text: &str| {
+        let code = reading(&[
+            ("Cargo.toml", "[package]\nname = \"app\"\n"),
+            ("src/lib.rs", text),
+        ]);
+        let file = code.read(&path("src/lib.rs")).unwrap().unwrap();
+        file.items().unwrap().every().next().unwrap().reflow_hash()
+    };
+    for (tuple, group) in [
+        ("pub type T = (u8,);", "pub type T = (u8);"),
+        (
+            "pub type T = &'static (u8,);",
+            "pub type T = &'static (u8);",
+        ),
+        (
+            "pub type T = (Map<u8, u8>,);",
+            "pub type T = (Map<u8, u8>);",
+        ),
+        ("fn f() -> (u8,) { g() }", "fn f() -> (u8) { g() }"),
+        (
+            "fn f(a: u8) { return (a,); }",
+            "fn f(a: u8) { return (a); }",
+        ),
+    ] {
+        assert_ne!(hash(tuple), hash(group), "{tuple}");
+    }
+    for (flowed, flat) in [
+        ("pub type T = (u8, u8,);", "pub type T = (u8, u8);"),
+        ("pub type T = fn(u8,);", "pub type T = fn(u8);"),
+        ("pub struct T(u8,);", "pub struct T(u8);"),
+        ("fn f(a: u8,) { g(a,); }", "fn f(a: u8) { g(a); }"),
+        (
+            "fn f(a: u8) { g::<u8>(a,); [a,]; }",
+            "fn f(a: u8) { g::<u8>(a); [a]; }",
+        ),
+    ] {
+        assert_eq!(hash(flowed), hash(flat), "{flowed}");
+    }
 }
 
 /// Production hygiene flags public glob re-exports (`pub use ...::*;`) and dead-code expects on

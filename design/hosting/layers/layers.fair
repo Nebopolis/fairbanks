@@ -233,9 +233,7 @@ record Revision { in_use: InUse, at: ProjectAt, found: Found }
     rule runs_names_each_stage_that_owes_one must then (
       match result
       | Result.ok { value = @owing } → (
-        ¬ (
-          ∃ stage ∈ self.stages() · stage.layer.layer.runs() ≠ none ∧ read_stage(self, stage) is err
-        )
+        ¬ (∃ stage ∈ self.stages() · stage.layer.layer.runs() ≠ none ∧ shape_of(self, stage) is err)
         ∧ (
           ∀ key ∈ StageKey
           · (
@@ -251,7 +249,7 @@ record Revision { in_use: InUse, at: ProjectAt, found: Found }
         · (
           stage.layer.name() = name
           ∧ stage.layer.layer.runs() ≠ none
-          ∧ read_stage(self, stage) = Result.err { error = why }
+          ∧ shape_of(self, stage) = Result.err { error = why }
         )
       )
     )

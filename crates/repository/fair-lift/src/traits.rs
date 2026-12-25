@@ -4,6 +4,8 @@
 //! and a row from each op to its method and to each method of an impl of the trait for a type the
 //! design has a node of.
 
+use std::collections::BTreeSet;
+
 use fair_base::{Name, NodePath};
 use fair_code::{CodeIdent, CodeItem, ItemKey, NameCase, TypeParam, TypePath};
 use fair_lang::{MadeLine, MadeOp, MadeType};
@@ -11,7 +13,13 @@ use fair_lang::{MadeLine, MadeOp, MadeType};
 use crate::layout::Home;
 use crate::lifting::Lifting;
 use crate::types::TypeAt;
-use crate::writer::word;
+use crate::writer::unused;
+
+/// The names the op of the method `rust` takes, the first its interface leaves free.
+pub(crate) fn op_names(rust: &CodeIdent) -> [String; 2] {
+    let pascal = NameCase::Pascal.ident(rust);
+    [pascal.to_string(), format!("{pascal}Op")]
+}
 
 impl Lifting<'_> {
     /// A trait's value record, its interface with an op per method, the ask
@@ -31,7 +39,8 @@ impl Lifting<'_> {
             .iter()
             .filter_map(|param| param.name.to_design_name())
             .collect();
-        let record = MadeLine::record(value.clone(), params, Vec::new(), true);
+        let open = self.writer.open(&home.folder);
+        let record = MadeLine::marked_record(value.clone(), params, Vec::new(), true, open);
         self.writer.item(&home.node, key.clone(), record);
         let base = TypeAt::of(key, home, &home.name);
         let args: Vec<MadeType> = (generics.iter())
@@ -47,17 +56,16 @@ impl Lifting<'_> {
             }
         }
         let mut ops = Vec::new();
+        let mut taken: BTreeSet<Name> = BTreeSet::new();
         for (member, signature) in item.methods() {
             let (Some(rust), Some(at)) = (member.name(), key.member(member)) else {
                 continue;
             };
             // An op's name hides a node of its folder's name inside its interface.
-            let pascal = NameCase::Pascal.ident(rust);
-            let op = (pascal
-                .to_design_name()
-                .filter(|op| !self.writer.holds(&home.folder, op)))
-            .or_else(|| word(&format!("{pascal}Op")))
-            .unwrap_or(fair_base::fixed!(Name, "Op"));
+            let op = unused(&op_names(rust), fair_base::fixed!(Name, "Op"), |op| {
+                !self.writer.holds(&home.folder, op) && !taken.contains(op)
+            });
+            taken.insert(op.clone());
             let place = TypeAt {
                 at: at.clone(),
                 op: true,
@@ -74,7 +82,10 @@ impl Lifting<'_> {
                     .as_ref()
                     .map_or_else(|| format!("p{at}"), ToString::to_string);
                 let ty = self.ty(&param.ty, &place.slot(&own));
-                inputs.push((word(&own).unwrap_or(fair_base::fixed!(Name, "input")), ty));
+                let name = unused(&[own], fair_base::fixed!(Name, "input"), |name| {
+                    inputs.iter().all(|(taken, _)| taken != name)
+                });
+                inputs.push((name, ty));
             }
             let input = match inputs.as_slice() {
                 [] => None,

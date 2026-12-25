@@ -102,9 +102,12 @@ fn node_reach(r: Reading, scope: Scope, key: ItemKey) → LiftReach = (
   | _ → LiftReach.surface
 )
 
+fn covered(r: Reading, scope: Scope, reach: LiftReach) → set[ItemKey] = (
+  match reach | LiftReach.surface → surface(r, scope) | LiftReach.inside → inside(r, scope)
+)
+
 fn plan(r: Reading, scope: Scope, reach: LiftReach) → set[ItemKey] = (
-  (match reach | LiftReach.surface → surface(r, scope) | LiftReach.inside → inside(r, scope))
-  ∖ sets.keys(r.tied)
+  covered(r, scope, reach) ∖ sets.keys(r.tied)
 )
 
 fn carried_folders(r: Reading, planned: set[ItemKey]) → set[FolderPath] = (

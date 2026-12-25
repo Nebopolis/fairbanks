@@ -811,7 +811,7 @@ fn check_duplicate_carries(
     Ok(())
 }
 
-/// A `carries` tie of this deliverable on a node it does not hold, which another `deliver.code` package already carries.
+/// A `carries` tie of this deliverable on a node it does not hold, which another `deliver.code` package already carries, but for a method of a trait impl on the trait's op.
 struct DuplicateCarry {
     node: NodeKey,
     file: InDeliverable,
@@ -829,6 +829,14 @@ impl DuplicateCarry {
             return Ok(None);
         };
         if over.holds_node(node) || file_at.deliverable != own_key {
+            return Ok(None);
+        }
+        // Each package that implements a trait carries its op itself, so none stands for another.
+        let is_op = (over.design().node(node)).is_some_and(|node| node.kind.is_op());
+        let implements = (tie.item())
+            .and_then(|item| item.as_str().parse::<fair_code::Symbol>().ok())
+            .is_some_and(|item| item.in_trait_impl());
+        if is_op && implements {
             return Ok(None);
         }
         Ok(over.code_rows(node)?.find_map(|(path, other)| {
@@ -1350,6 +1358,10 @@ fn check_skeleton_items(
         module_symbols.insert(file.clone(), symbols);
         module_derived.insert(file.clone(), derived_trait_impls(items));
     }
+    let copies = krate
+        .carried_modules()
+        .map(|(_, file)| krate.tree_path(file));
+    over.reading().read_each(copies, fair_os::on_each_core);
     for (_, file) in krate.carried_modules() {
         let tree_path = krate.tree_path(file);
         let Some(skeleton_items) = over.reading().read(&tree_path)?.and_then(ReadFile::items)

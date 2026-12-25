@@ -292,6 +292,7 @@ enum SettleEvent =
   | tip_moved via observed
   | commit_seen_past_tip via observed
   | person_answered via observed
+  | rewrite_asked via observed
 
 effect ask_checks(asks: NonNeg) writes asked, heard, failed, owing
   rule r_a_settle_starts_unheard must then asked' = asks ∧ heard' = 0 ∧ ¬ failed' ∧ ¬ owing'
@@ -315,7 +316,7 @@ machine settle_moves over work.settle on SettleEvent initial unsettled otherwise
     | heard < asked ∨ ¬ failed → stay
     | fix ∨ findings_moved → unsettled
     | else → settled do stand(rows_owed)
-  checking, settled on tip_moved, person_answered → unsettled
+  checking, settled on tip_moved, person_answered, rewrite_asked → unsettled
   checking on commit_seen_past_tip → unsettled
 
   rule r_a_tip_settles_only_on_every_check must when (

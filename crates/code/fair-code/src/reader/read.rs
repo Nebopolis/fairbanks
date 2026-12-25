@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::num::NonZeroU32;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use elsa::sync::FrozenBTreeMap;
 use fair_base::{
@@ -249,6 +249,23 @@ struct PlacedInfo {
 /// Cached per-file `RawMacroDef`s discovered under one Rust package's `src/` tree.
 type PackageMacroFiles = Arc<[(RepoPath, Arc<[RawMacroDef]>)]>;
 
+/// What the reading finds of a file it has not read.
+enum Found {
+    /// The file as another reading over the same store read it, or that no file is there.
+    Read(Option<Arc<ReadFile>>),
+    /// The file, still to parse.
+    Placed(Unparsed),
+}
+
+/// A file at its place, whose parse reads no other file.
+struct Unparsed {
+    path: RepoPath,
+    /// The blob the store keeps it by, where the reading shares one.
+    blob: Option<BlobId>,
+    placed: Placed,
+    macros: Option<MacroEnv>,
+}
+
 /// What reads a file the first time it is asked for: the reading's
 /// parsers, the packages its files were found in, and per-package cached
 /// `macro_rules!` scans for the revision's files.
@@ -402,6 +419,41 @@ impl CodeFiles {
         }
         let mut fresh = (reading.fresh.lock()).unwrap_or_else(PoisonError::into_inner);
         fresh.ensure(reading, path)
+    }
+
+    /// Reads each of `paths` into the reading as [`CodeFiles::read`] reads
+    /// one, their parses run by `each`, which runs a job for each number
+    /// below a count. A file that does not read stays unread, and the next
+    /// ask of it says why.
+    pub fn read_each(
+        &self,
+        paths: impl IntoIterator<Item = RepoPath>,
+        each: fn(usize, &(dyn Fn(usize) + Sync)),
+    ) {
+        let reading: &Reading = &self.0;
+        let mut fresh = (reading.fresh.lock()).unwrap_or_else(PoisonError::into_inner);
+        let mut unparsed = Vec::new();
+        for path in paths {
+            if reading.read.get(&path).is_some() {
+                continue;
+            }
+            match fresh.find(reading, &path) {
+                Ok(Found::Read(file)) => {
+                    reading.read.insert(path, Box::new(file));
+                }
+                Ok(Found::Placed(file)) => unparsed.push((file, OnceLock::new())),
+                Err(_) => {}
+            }
+        }
+        each(unparsed.len(), &|nth| {
+            let (file, read) = &unparsed[nth];
+            let _ = read.set(file.parse(reading, &Parsing::new()));
+        });
+        for (file, read) in unparsed {
+            if let Some(Ok(read)) = read.into_inner() {
+                reading.read.insert(file.path, Box::new(read));
+            }
+        }
     }
 
     /// The source file of `language` at `path`, read into the reading the
@@ -779,25 +831,34 @@ impl Fresh {
         reading: &Reading,
         path: &RepoPath,
     ) -> Result<Option<Arc<ReadFile>>, Unreadable> {
-        let Some((blobs, store)) = &reading.shared else {
-            let (placed, macros) = self.placed(reading, path)?;
-            return Ok(self
-                .file(&*reading.files, path, placed, macros.as_ref())?
-                .map(Arc::new));
-        };
-        let Some(blob) = blobs.blob(path)? else {
-            return Ok(None);
-        };
-        let (placed, macros) = self.placed(reading, path)?;
-        if let Some(file) = store.file(path, &blob, &placed) {
-            return Ok(Some(file));
+        match self.find(reading, path)? {
+            Found::Read(file) => Ok(file),
+            Found::Placed(file) => file.parse(reading, &self.parsing),
         }
-        let Some(file) = self.file(&*reading.files, path, placed.clone(), macros.as_ref())? else {
-            return Ok(None);
-        };
-        let file = Arc::new(file);
-        store.keep(path, blob, placed, Arc::clone(&file));
-        Ok(Some(file))
+    }
+
+    /// The file at `path` among `reading`'s files at its place, or the one a
+    /// reading over the same store read of its blob and place.
+    fn find(&mut self, reading: &Reading, path: &RepoPath) -> Result<Found, Unreadable> {
+        let mut blob = None;
+        if let Some((blobs, _)) = &reading.shared {
+            let Some(of) = blobs.blob(path)? else {
+                return Ok(Found::Read(None));
+            };
+            blob = Some(of);
+        }
+        let (placed, macros) = self.placed(reading, path)?;
+        if let Some(((_, store), blob)) = reading.shared.as_ref().zip(blob.as_ref())
+            && let Some(file) = store.file(path, blob, &placed)
+        {
+            return Ok(Found::Read(Some(file)));
+        }
+        Ok(Found::Placed(Unparsed {
+            path: path.clone(),
+            blob,
+            placed,
+            macros,
+        }))
     }
 
     /// Where the file at `path` among `reading`'s files stands, along with its external/sibling
@@ -1020,8 +1081,9 @@ impl Fresh {
         Ok(defs)
     }
 
-    /// Non-recursive check of whether every out-of-line `mod` declaration loading `in_package`
-    /// under `package` in `files` is `#[cfg(test)]`.
+    /// As [`Fresh::in_test_module`], over `files` and with no item read: whether every out-of-line
+    /// `mod` declaration that loads `in_package` under `package` in `files` is `#[cfg(test)]`, or
+    /// stands in a file that is itself loaded as test code.
     fn in_test_module_in(
         &self,
         files: &dyn Files,
@@ -1033,18 +1095,20 @@ impl Fresh {
             if !files.is_file(&ancestor)? {
                 continue;
             }
-            let Some(mod_name) = target.name() else {
-                continue;
-            };
             let Ok(file_of) = files.read_as::<SourceText>(&ancestor) else {
                 continue;
             };
             let Ok(Some(src)) = file_of.present() else {
                 continue;
             };
-            if let Some(all_tested) = outline_mod_is_cfg_test(&src.0, &mod_name.0, &self.parsing) {
+            if let Some(all_tested) = outline_mod_is_cfg_test(&src.0, &target, &self.parsing) {
                 found = true;
-                if !all_tested {
+                // Each declarer stands nearer the crate root, so the walk up ends there.
+                let above = || match InPackage::within(package, &ancestor) {
+                    Some(ancestor) => self.in_test_module_in(files, package, &ancestor),
+                    None => Ok(false),
+                };
+                if !(all_tested || above()?) {
                     return Ok(false);
                 }
             }
@@ -1082,33 +1146,34 @@ impl Fresh {
         }
         Ok(found)
     }
+}
 
-    /// The file at `path` among `files`, placed as `placed`, or `None` when
-    /// no file is there: the one place a file becomes a [`ReadFile`]. A
-    /// source file is read as [`SourceText`]; a keyed file is read as its
-    /// format says.
-    fn file(
-        &mut self,
-        files: &dyn Files,
-        path: &RepoPath,
-        placed: Placed,
-        macros: Option<&MacroEnv>,
-    ) -> Result<Option<ReadFile>, Unreadable> {
-        let read = match placed {
+impl Unparsed {
+    /// The file read and parsed by `parsing`, which the store of `reading`
+    /// then keeps, or `None` when no file is there: the one place a file
+    /// becomes a [`ReadFile`]. A source file is read as [`SourceText`]; a
+    /// keyed file is read as its format says.
+    fn parse(
+        &self,
+        reading: &Reading,
+        parsing: &Parsing,
+    ) -> Result<Option<Arc<ReadFile>>, Unreadable> {
+        let (files, path) = (&*reading.files, &self.path);
+        let read = match self.placed.clone() {
             Placed::Source(info) => {
                 let Some(text) = present(path, files.read_as::<SourceText>(path)?)? else {
                     return Ok(None);
                 };
                 let reads = info.language.facts::<ReadsSource>().0;
                 let empty = MacroEnv::empty();
-                let env = macros.unwrap_or(&empty);
+                let env = self.macros.as_ref().unwrap_or(&empty);
                 let own_crate = info.krate.as_ref().map(CrateName::as_str);
                 Read::Source {
                     source: reads(
                         &info.in_package,
                         info.in_test_mod,
                         text.0,
-                        &self.parsing,
+                        parsing,
                         env,
                         own_crate,
                     ),
@@ -1117,15 +1182,19 @@ impl Fresh {
                     krate: info.krate,
                 }
             }
-            Placed::Keyed => match KeyedFile::read(files, path, &self.parsing)? {
+            Placed::Keyed => match KeyedFile::read(files, path, parsing)? {
                 Some(data) => Read::Keyed(data),
                 None => return Ok(None),
             },
         };
-        Ok(Some(ReadFile {
+        let file = Arc::new(ReadFile {
             path: path.clone(),
             read,
-        }))
+        });
+        if let Some(((_, store), blob)) = reading.shared.as_ref().zip(self.blob.clone()) {
+            store.keep(path, blob, self.placed.clone(), Arc::clone(&file));
+        }
+        Ok(Some(file))
     }
 }
 

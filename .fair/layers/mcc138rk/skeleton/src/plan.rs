@@ -1168,8 +1168,9 @@ impl Plan {
 
     /// When every path in `paths` is written by a cross-kind stage that takes findings (such as
     /// test-first `deliver.verify` `adapters` writing `<crate>/src/verify_*.rs` or `tests/*.rs`),
-    /// queues `TaskWhy::Found` wakes on those tiles ordered AFTER `after` so `after` can accept
-    /// its new shapes first and the cross-kind stage updates its files against the new shapes.
+    /// queues one `TaskWhy::Found` wake on each of those tiles, holding every unit that writes one
+    /// of `paths`, ordered AFTER `after` so `after` can accept its new shapes first and the
+    /// cross-kind stage updates its files against the new shapes.
     pub fn add_cross_kind_finding_wakes(
         &self,
         paths: &[RepoPath],
@@ -1291,6 +1292,11 @@ impl Plan {
     /// The waiting tasks of `wake`'s tile that a wake may join: narrow carries (plus waiting
     /// `follows` placeholders when an `InputsChanged` wake identifies the exact stale units).
     fn joinable<'t>(wake: &Wake, tasks: &'t impl PlanTasks) -> Vec<(TaskId, &'t Task)> {
+        todo!()
+    }
+
+    /// `wake` as wakes whose units one waiting task holds at most, so [`Plan::woken`] leaves no unit in two tasks: the first task that holds units of it keeps the ones no task holds beside its own, and each further one takes its own.
+    fn by_holder(mut wake: Wake, tasks: &impl PlanTasks) -> Vec<Wake> {
         todo!()
     }
 
@@ -1526,7 +1532,7 @@ impl Plan {
         todo!()
     }
 
-    /// The tiles as the next plan settles them: its own, over the tiles of `before` of each live stage it cut no tile of, as a pass's plan cuts none of the stages it plans, pruning tiles of removed stages.
+    /// The tiles as the next plan settles them: its own, over the tiles of `before` of each live stage it cut no tile of, as a pass's plan cuts none of the stages it plans, pruning tiles of removed stages. A tile of no units, such as an audit's or a batch's, cuts nothing of its stage.
     #[must_use]
     pub fn settled(&self, before: &[SettledTile]) -> Vec<SettledTile> {
         todo!()
@@ -1578,11 +1584,11 @@ mod tests {
     };
     use fair_layer::{
         AnyKind, Audits, BriefText, CriticFinding, Direction, Layer, LayerError, LayerFacts, Over,
-        PartRead, RunsTasks, Steps, Target, TargetKind, TaskOver, UnitKey, Units,
+        PartRead, RunsTasks, Steps, Target, TargetKind, TaskOver, Token, UnitKey, Units,
     };
     use fair_os::{Disk, Scratch, WholeFile as _};
     use fair_project::{Folder, GitCaller, Identity, Opening};
-    use fair_propagate::{CarryRecord, Edited, Layers, Works};
+    use fair_propagate::{CarryRecord, Edited, LayerUnit, Layers, Works};
     use fair_ties::TiesEdit;
 
     use super::{
@@ -1774,9 +1780,20 @@ mod tests {
 
     impl RunsTasks<PkgShape> for SkeletonLayer {}
 
+    static CHECKED_KIND: KindDecl<CodeFolder, Covering> = KindDecl {
+        name: fair_base::fixed!(KindName, "checked"),
+        about: "test deliverable of another kind, whose stage takes findings",
+        fields: &[&ADOPTED],
+        scope: Covering,
+        form: CodeFolder,
+        codes: &[],
+    };
+
     struct TestTarget {
         with_skeleton: bool,
         with_downstream: bool,
+        /// The size of a bodies tile, whose tasks hold one unit each.
+        room: usize,
     }
 
     impl Target for TestTarget {
@@ -1802,6 +1819,15 @@ mod tests {
             todo!()
         }
 
+        /// The plan of `files` whose bodies tiles hold every unit of their stage.
+        fn whole_tiles(files: &[(&str, &str)]) -> Self {
+            todo!()
+        }
+
+        fn of(files: &[(&str, &str)], target: TestTarget) -> Self {
+            todo!()
+        }
+
         fn tasks_in(&self, deliv_dir: &str, layer_name: &str) -> Vec<TaskId> {
             todo!()
         }
@@ -1817,6 +1843,40 @@ mod tests {
         fn wake_unit(&mut self, id: TaskId, rel: &str) -> Vec<TaskId> {
             todo!()
         }
+
+        /// The task of each waiting task that holds `rel`.
+        fn holding(&self, rel: &str) -> Vec<TaskId> {
+            todo!()
+        }
+
+        /// The units of `alpha`'s one tile as two waiting tasks, the second as a wake adds it while the first runs.
+        fn halves(&mut self) -> [TaskId; 2] {
+            todo!()
+        }
+
+        fn wake_units(&mut self, id: TaskId, rels: &[&str]) -> Vec<TaskId> {
+            todo!()
+        }
+    }
+
+    #[test]
+    fn a_wake_of_units_two_waiting_tasks_hold_leaves_each_unit_in_one() {
+        todo!()
+    }
+
+    #[test]
+    fn a_finding_on_two_files_of_one_tile_wakes_the_unit_of_each() {
+        todo!()
+    }
+
+    #[test]
+    fn a_carry_waits_on_an_earlier_import_of_its_tile_that_needs_what_it_writes() {
+        todo!()
+    }
+
+    #[test]
+    fn an_audit_keeps_the_settled_tiles_of_the_stage_it_reads() {
+        todo!()
     }
 
     fn dummy_cluster(paths: &[&str], wait_on: Vec<usize>) -> ConsolidatorCluster {

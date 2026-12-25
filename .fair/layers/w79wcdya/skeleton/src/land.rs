@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::checkout::{CheckoutIo, ExcludeFile};
 use crate::objects::{file_at, head, move_refs};
-use crate::store::{Repo, facts};
-use crate::trees::diff;
+use crate::store::{Repo, facts, gix_id};
+use crate::trees::{diff, write_tree};
 use crate::walk::Walk;
 use crate::{
     Cause, Diff, FileMove, GitError, GitWriter, Land, Landing, PathRule, RefMove, RefMoveEnd,
@@ -43,8 +43,10 @@ enum Tracked {
 
 /// What a checkout holds before git's two-way checkout runs.
 struct Before {
-    /// Each file a person brought to what the checkout writes.
+    /// Each path a person brought to what the checkout leaves there.
     brought: Vec<Brought>,
+    /// Each file a person deleted without staging where the checkout would write it back.
+    gone: Vec<RepoPath>,
     /// The checkout's file at each path whose index entry the checkout may move.
     files: BTreeMap<RepoPath, Option<TreeFile>>,
 }
@@ -58,20 +60,22 @@ struct HalfMoved {
     unknown: Vec<RepoPath>,
 }
 
-/// A file of a two-way checkout whose checkout content is what the checkout writes already, over the index entry the tree it moves from holds, or over none where that tree has no file: no edit, so it is staged as what is written first.
+/// A path of a two-way checkout that a person brought to what the checkout leaves there, in the index or, over the index entry of the tree it moves from, in the checkout, a file gone where it removes one among them. That is no edit, so it is staged as the checkout leaves it first, and git touches no file there.
 struct Brought {
     path: RepoPath,
+    /// The file of the tree the checkout moves from.
+    was: Option<TreeFile>,
     /// The index entry it had, none for a file the index did not hold.
     had: Option<TreeFile>,
-    /// What the checkout writes, which it holds.
-    now: TreeFile,
+    /// What the checkout leaves there.
+    now: Option<TreeFile>,
 }
 
 impl GitWriter {
-    /// Makes `land` when HEAD is on its branch at its `onto`. It is refused when a file the index does not hold sits where the change writes, but for one that holds what the change writes already, or a person edited a file of `land.files`, as [`FileMove`] says. Else git's two-way checkout moves the tracked files and refuses over a person's edit; a file whose checkout content is the change's already, over an index entry that holds `onto`'s or none where `onto` has no file, is no edit. The files git does not track move, the local exclude file gains the lines of `land.exclude` it lacks, and the branch moves only while it holds `onto`, in one ref transaction with `land.with`. A file of `land.files` a person edits while the land runs stays as they left it. When any of that fails, or the transaction does not move, the checkout goes back by [`GitWriter::undo_land`]'s rule, so it holds `onto`'s files with the person's own edits, a file they had brought to the change's content among them, untracked again where the index did not hold it, and the exclude file loses the lines the land added; when git refuses that, or git ended part way and left a file that holds neither what it did nor what the land writes, the land is unrestored, and the lines stay with the files they hide.
+    /// Makes `land` when HEAD is on its branch at its `onto`. It is refused when a file the index does not hold sits where the change writes, but for one that holds what the change writes already, or a person edited a file of `land.files`, as [`FileMove`] says. So it is when the index holds a file of neither commit under a path the change writes or where it needs a folder, or a person deleted a file the change writes. Else git's two-way checkout moves the tracked files and refuses over a person's edit; a file that is the change's already, in the index or over an index entry that holds `onto`'s or none where `onto` has no file, is no edit. The files git does not track move, the local exclude file gains the lines of `land.exclude` it lacks, and the branch moves only while it holds `onto`, in one ref transaction with `land.with`. A file of `land.files` a person edits while the land runs stays as they left it. When any of that fails, or the transaction does not move, the checkout goes back by [`GitWriter::undo_land`]'s rule, so it holds `onto`'s files with the person's own edits, a file they had brought to the change's content among them, staged as they had it, and the exclude file loses the lines the land added; when git refuses that, or git ended part way and left a file that holds neither what it did nor what the land writes, the land is unrestored, and the lines stay with the files they hide.
     ///
     /// # Errors
-    /// When git or a file fails other than by refusing, a run past the caller's bound among it, once the checkout is back, the files a git that failed part way had written among it. An error from bringing the checkout back leaves the land begun, for [`GitWriter::undo_land`] to settle.
+    /// When git or a file fails other than by refusing, a run past the caller's bound among it, once the checkout is back, the files a git that failed part way had written among it. An error that names the branch as a ref that moved and did not go back leaves the change's files beside it. An error from bringing the checkout back leaves the land begun, for [`GitWriter::undo_land`] to settle.
     pub fn land(&self, land: &Land<'_>) -> Result<Landing, GitError> {
         todo!()
     }
@@ -149,7 +153,9 @@ impl GitWriter {
 
     /// Git's two-way checkout from the tree `from` to the tree `to`, whose
     /// files differ by `changes`. Each file of `brought` is no edit, as
-    /// [`Brought`] says, and is staged as `to`'s first. A refusal names the
+    /// [`Brought`] says, and is staged as `to`'s first, and git reads `from`
+    /// as if it held `to`'s file there too, since it refuses over a file that
+    /// it is to take away and the index does not hold. A refusal names the
     /// paths among them a person changed, every entry staged put back. A
     /// failure that names no such path is git's failure, which can leave some
     /// files written and the index as it was.
@@ -183,11 +189,12 @@ impl GitWriter {
         todo!()
     }
 
-    /// The refusal over the files the index does not hold that writing
-    /// `changes` would replace: at a written path unless it holds what is
-    /// written, under a folder there, or where a written path needs a folder.
-    /// Git's two-way checkout overwrites such a file when an ignore rule names
-    /// it, so it is refused here first.
+    /// The refusal over the files that writing `changes` would replace: one
+    /// the index holds beside them, as [`staged_in_the_way`] says, or one it
+    /// does not hold, at a written path unless it holds what is written,
+    /// under a folder there, or where a written path needs a folder. Git's
+    /// two-way checkout overwrites such a file when an ignore rule names it,
+    /// so it is refused here first.
     fn in_the_way(
         &self,
         repo: &gix::Repository,
@@ -198,10 +205,15 @@ impl GitWriter {
     }
 }
 
+/// The files the index holds that neither tree of `changes` does, under a path the change writes or where a written path needs a folder. Git takes such a file away with the folder or for it, and says nothing.
+pub(crate) fn staged_in_the_way(checkout: &CheckoutIo<'_>, changes: &Diff) -> Vec<RepoPath> {
+    todo!()
+}
+
 /// Sets the index entry of each path of `entries` in `repo` to its file, or takes it out for none, leaving the checkout's files as they are.
 fn stage<'e>(
     repo: &Repo<'_>,
-    entries: impl IntoIterator<Item = (&'e RepoPath, Option<&'e TreeFile>)>,
+    entries: impl IntoIterator<Item = (&'e RepoPath, &'e Option<TreeFile>)>,
 ) -> Result<(), GitError> {
     todo!()
 }

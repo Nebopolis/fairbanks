@@ -20,6 +20,8 @@ use crate::{LiftReach, LiftScope};
 pub(crate) struct Plan<'a> {
     /// Each item it writes a node for, and how much of it.
     items: BTreeMap<ItemKey, Planned>,
+    /// Each item it would write a node for but that a row ties, with the reach that node would have.
+    tied: BTreeMap<ItemKey, LiftReach>,
     /// The type and the impl of each planned member of an impl.
     owners: BTreeMap<ItemKey, Owner<'a>>,
     /// Each impl of the root, with what its type and its trait name.
@@ -220,6 +222,12 @@ impl<'a> Plan<'a> {
 
     /// Each planned item with its node's reach, in the order of its key.
     pub(crate) fn items(&self) -> impl Iterator<Item = (&ItemKey, LiftReach)> {
+        todo!()
+    }
+
+    /// Each item it would plan but that a row ties, with the reach its node would have, in the order
+    /// of its key.
+    pub(crate) fn tied(&self) -> &BTreeMap<ItemKey, LiftReach> {
         todo!()
     }
 

@@ -5,7 +5,8 @@ use std.strings { contains }
 section keys_and_hashes
 
 pub type NonNeg = int where self ≥ 0
-pub type NodeKey = text where length(self) = 8
+pub type NodeKey = text where is_node_key(self)
+pub fn is_node_key(raw: text) → bool = length(raw) = 8
 pub const ids_table: path = "meta/ids.tsv"
 pub const ties_table: path = "meta/ties.tsv"
 pub const settings_table: path = "meta/settings.toml"
@@ -22,7 +23,8 @@ pub enum HashAlgorithm =
   | fnv1a_128_high32
   | murmur3_finalizer
   | splitmix64_crockford
-pub record ShortHash { hex: (text where length(self) = 8) }
+pub record ShortHash { hex: (text where is_short_hex(self)) }
+pub fn is_short_hex(raw: text) → bool = length(raw) = 8
 pub record Digest { hex: (text where length(self) = 16) }
 pub record JobHash { hash: ShortHash }
 pub record Resolved { path: path }
@@ -153,7 +155,9 @@ pub record ModelName { text: text }
 pub enum Tier = light | standard
 pub record BranchName { name: text }
 pub record NameWord { word: text }
-pub fn is_valid_cell(raw: text) → bool = length(raw) > 0 ∧ trim(raw) = raw ∧ ¬ contains(raw, "\n")
+pub fn is_valid_cell(raw: text) → bool = (
+  length(raw) > 0 ∧ trim(raw) = raw ∧ ¬ contains(raw, "\t") ∧ ¬ contains(raw, "\n")
+)
 pub record Cell { text: (text where is_valid_cell(self)) }
 pub enum Speaker = person | supervisor
 pub enum CallAgain = start | finish | finish_or_drop

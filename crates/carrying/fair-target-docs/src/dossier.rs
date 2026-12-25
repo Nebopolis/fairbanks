@@ -8,12 +8,19 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use fair_base::{NodeKey, RepoPath};
-use fair_lang::{CheckCode, DocDiagrams, DocItem};
+use fair_lang::{CheckCode, Deliverable, Design, DocDiagrams, DocItem};
 use fair_layer::{LayerError, Over};
 
 use crate::links::{DocCatalog, relative_md_path};
 use crate::mermaid::scaffolds_for;
 use crate::page::{DocDiagramsMode, DocTarget};
+
+/// What `item` rests on that `design` leaves open, as the reader of the deliverable `page` is shown it.
+pub(crate) fn provisional(design: &Design, page: NodeKey, item: &DocItem) -> Vec<String> {
+    (design.deliverables().get(&page))
+        .and_then(Deliverable::covered)
+        .map_or_else(Vec::new, |covered| design.provisional(item, covered))
+}
 
 /// Renders structured `.fair` item specifications for `items`, including constants, provisional
 /// marks, code ties, and optional check findings.
@@ -40,9 +47,10 @@ pub(crate) fn render_items_appendix(
                 let _ = writeln!(out, "- `{}` = {}", c.label, c.stated);
             }
         }
-        if !item.provisional.is_empty() {
+        let open = provisional(over.design(), over.deliverable().key, item);
+        if !open.is_empty() {
             out.push_str("Provisional / open points:\n");
-            for p in &item.provisional {
+            for p in &open {
                 let _ = writeln!(out, "- {p}");
             }
         }
@@ -142,25 +150,42 @@ pub(crate) fn render_code_and_cli_appendix(
     Ok(out)
 }
 
-/// Renders the Project Doc Catalog relative to `current_file` so the writer and critic can link
-/// directly to sibling pages and exact GitHub `#anchors` instead of duplicating explanations.
+/// Renders the Project Doc Catalog relative to each of the pages `from`, so the writer and critic
+/// can link directly to sibling pages and exact GitHub `#anchors` instead of duplicating
+/// explanations.
 pub(crate) fn render_catalog_appendix(
-    current_file: &RepoPath,
+    from: &[&RepoPath],
     target: &DocTarget,
     catalog: &DocCatalog,
 ) -> String {
-    let others: Vec<_> = catalog
-        .pages
-        .iter()
-        .filter(|page| page.path != *current_file)
-        .collect();
-    if others.is_empty() {
-        return String::new();
+    let mut out = String::new();
+    for current_file in from {
+        let links = links_from(current_file, target, catalog);
+        if links.is_empty() {
+            continue;
+        }
+        if from.len() > 1 {
+            let _ = writeln!(out, "From `{current_file}`:");
+        }
+        out.push_str(&links);
+        out.push('\n');
     }
-    let mut out = String::from(
-        "Link to these pages with relative Markdown paths instead of repeating explanations that live there. Every `#anchor` below is verified against GitHub's heading slug rules:\n\n",
-    );
-    for page in others {
+    if out.is_empty() {
+        return out;
+    }
+    format!(
+        "Link to these pages with relative Markdown paths instead of repeating explanations that live there. Every `#anchor` below is verified against GitHub's heading slug rules:\n\n{}",
+        out.trim_end_matches('\n')
+    ) + "\n"
+}
+
+/// Each other page of the catalog, with the link to it that `current_file` writes.
+fn links_from(current_file: &RepoPath, target: &DocTarget, catalog: &DocCatalog) -> String {
+    let mut out = String::new();
+    for page in &catalog.pages {
+        if page.path == *current_file {
+            continue;
+        }
         let rel = relative_md_path(current_file, &page.path);
         let title = if page.title.is_empty() {
             page.path.as_str()

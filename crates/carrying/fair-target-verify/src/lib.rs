@@ -62,6 +62,6 @@ pub use target::{Verify, VerifyFinding};
 pub use verdict::{
     VerifyVerdict, back_disagreement_verdict, boundary_verdict, fault_verdict, hygiene_verdict,
     negative_verdict, obligation_verdict, outcome_verdicts, surface_mismatch_verdict,
-    surface_verdict, trace_verdicts, uncovered_verdict, vector_verdict, verify_dangling_verdict,
+    surface_verdict, trace_verdicts, uncovered_verdicts, vector_verdict, verify_dangling_verdict,
     verify_uncovered_verdict,
 };

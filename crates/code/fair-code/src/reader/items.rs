@@ -607,6 +607,70 @@ enum Token<'t> {
     Own,
 }
 
+/// The keywords an expression, a pattern or a type may follow, so a `(` after one opens a group or a
+/// tuple and no arguments.
+const BEFORE_A_GROUP: [&str; 19] = [
+    "as", "box", "break", "const", "do", "dyn", "else", "if", "impl", "in", "let", "match", "move",
+    "mut", "ref", "return", "static", "while", "yield",
+];
+
+/// The brackets open at a place in an item's tokens, read one token at a time.
+#[derive(Default)]
+struct Brackets<'t> {
+    open: Vec<Bracket>,
+    /// The last two tokens, the nearer last.
+    before: [Option<Token<'t>>; 2],
+}
+
+/// An open bracket.
+struct Bracket {
+    /// It is a `(` that opens a group or a tuple, and no arguments, parameters or fields.
+    groups: bool,
+    /// The type arguments open in it.
+    angles: u32,
+    /// The commas read in it, outside its type arguments.
+    commas: u32,
+}
+
+impl<'t> Brackets<'t> {
+    /// Reads `token`. Whether it closes a tuple of one, whose only comma is the token before it.
+    fn read(&mut self, token: Token<'t>) -> bool {
+        let mut makes_tuple = false;
+        match (token, self.open.last_mut()) {
+            (Token::Text(mark @ ("(" | "[" | "{")), _) => self.open.push(Bracket {
+                groups: mark == "(" && !self.after_a_callee(),
+                angles: 0,
+                commas: 0,
+            }),
+            (Token::Text(")" | "]" | "}"), Some(_)) => {
+                let last = self.before[1] == Some(Token::Text(","));
+                makes_tuple = (self.open.pop())
+                    .is_some_and(|closed| closed.groups && closed.commas == 1 && last);
+            }
+            (Token::Text("<"), Some(at)) => at.angles += 1,
+            (Token::Text(">"), Some(at)) => at.angles = at.angles.saturating_sub(1),
+            (Token::Text(","), Some(at)) if at.angles == 0 => at.commas += 1,
+            (Token::Text(_) | Token::Local(_) | Token::Own, _) => {}
+        }
+        self.before = [self.before[1], Some(token)];
+        makes_tuple
+    }
+
+    /// Whether the last token ends what a `(` after it calls or declares: a name but no lifetime, or
+    /// the end of a bracket or of type arguments.
+    fn after_a_callee(&self) -> bool {
+        match self.before {
+            [Some(Token::Text("'")), _] | [_, None] => false,
+            [_, Some(Token::Local(_) | Token::Own)] => true,
+            [_, Some(Token::Text(text))] => {
+                matches!(text, ")" | "]" | ">" | "?" | "!")
+                    || (text.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                        && !BEFORE_A_GROUP.contains(&text))
+            }
+        }
+    }
+}
+
 /// A function's body.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Body {
@@ -1385,16 +1449,19 @@ impl CodeItem {
         }
     }
 
-    /// One hash of its tokens less each comma that only closes a list, which a reflow of the layout adds and drops. A macro's synthetic item holds no tokens, so it has its fingerprint's hash.
+    /// One hash of its tokens less each comma that only closes a list, which a reflow of the layout adds and drops. The comma that makes a tuple of one, `(u8,)`, stays. A macro's synthetic item holds no tokens, so it has its fingerprint's hash.
     pub(crate) fn reflow_hash(&self) -> fair_base::ShortHash {
         if self.macro_generated() {
             return self.fingerprint.hash();
         }
         let mut stream = String::new();
         let mut comma = None;
+        let mut brackets = Brackets::default();
         for token in self.tokens() {
+            let closes = matches!(token.0, Token::Text(")" | "]" | "}" | ">"));
+            let makes_tuple = brackets.read(token.0);
             if let Some(held) = comma.take()
-                && !matches!(token.0, Token::Text(")" | "]" | "}" | ">"))
+                && (makes_tuple || !closes)
             {
                 push_token(&mut stream, held);
             }
@@ -1623,6 +1690,11 @@ fn push_token(out: &mut String, token: CodeToken<'_>) {
         Token::Local(at) => write!(out, "${at}{TOKEN_END}"),
         Token::Own => write!(out, "${TOKEN_END}"),
     };
+}
+
+/// The hash of `text` as a fingerprint's stream of one token, so a change of its last letter reaches it.
+pub(super) fn token_hash(text: impl fmt::Display) -> ShortHash {
+    ShortHash::wide(&format!("{text}{TOKEN_END}"))
 }
 
 /// A count an item's tokens keep as a `u32` read back as a place.

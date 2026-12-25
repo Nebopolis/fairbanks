@@ -34,6 +34,9 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Check the program without the test features
+        run: cargo check -p fairbanks
+      # The tests turn on the test features, and a build with `-p` turns them off and compiles most crates again, so the steps below use this build.
       - name: Unit and integration tests
         run: cargo nextest run --workspace
       - name: Doc tests
@@ -42,7 +45,6 @@ jobs:
         run: cargo deny check
       - name: Check repository and example designs
         run: |
-          cargo build -p fairbanks
           ./target/debug/fairbanks design fmt --check design
           ./target/debug/fairbanks check design
           tmp=$(mktemp -d)
@@ -66,13 +68,14 @@ jobs:
           tool: cargo-nextest
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Check the program without the test features
+        run: cargo check -p fairbanks
       - name: Unit and integration tests
         run: cargo nextest run --workspace
       - name: Doc tests
         run: cargo test --workspace --doc
       - name: Check repository and example designs
         run: |
-          cargo build -p fairbanks
           ./target/debug/fairbanks design fmt --check design
           ./target/debug/fairbanks check design
           tmp=$(mktemp -d)

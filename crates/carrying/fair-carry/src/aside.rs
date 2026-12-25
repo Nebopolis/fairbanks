@@ -4,10 +4,13 @@
 //! restores with the state. A review counts against the room while active,
 //! and waits for room when the room is full.
 
+use std::collections::BTreeSet;
+
 use fair_project::{ReadCommit, ViewCommit};
 use serde::{Deserialize, Serialize};
 
 use crate::ChangeId;
+use crate::mismatch::{AnswerRefused, MismatchId};
 
 /// A reviewer's id, minted in order by the job's review state (`review1`).
 #[derive(
@@ -40,6 +43,37 @@ pub struct ReviewAsk {
     whole: bool,
     /// Unix seconds when the review started.
     started: u64,
+    /// The mismatches a settle asks it to look into, which are then all it reads for.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    mismatches: BTreeSet<MismatchId>,
+}
+
+impl ReviewAsk {
+    /// It as a settle asks it, about `mismatches` alone.
+    pub(crate) fn about(self, mismatches: BTreeSet<MismatchId>) -> ReviewAsk {
+        ReviewAsk {
+            next: false,
+            mismatches,
+            ..self
+        }
+    }
+
+    /// Each commit it names.
+    fn commits(&self, each: &mut dyn FnMut(&dyn fair_base::Parts<fair_base::ObjectId>)) {
+        each(&self.from);
+        each(&self.target.files());
+        each(self.target.on());
+        each(&self.from_on);
+        each(&self.fork);
+    }
+}
+
+/// The seconds since the Unix epoch, which a review's start is counted in.
+#[must_use]
+pub fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
 }
 
 /// What a range review reads: a settled job's tip, or a running change's accepted commit on the change's parent.
@@ -149,6 +183,8 @@ pub enum ReviewRefused {
     Ended,
     /// A range review while a change runs closes no row.
     WhileChange,
+    /// Its answers do not answer what it was asked.
+    Answers(AnswerRefused),
 }
 
 /// A review scheduled by the engine: its reviewer id and the prepared review it runs.
@@ -209,23 +245,23 @@ impl ReviewRun {
         self.ask.whole
     }
 
-    /// Each commit this review names.
-    pub(crate) fn commits(&self, each: &mut dyn FnMut(&dyn fair_base::Parts<fair_base::ObjectId>)) {
-        each(&self.from());
-        each(&self.tip());
-        each(self.on());
-        each(self.from_on());
-        each(self.fork());
+    /// The mismatches a settle asks it to look into, none for a review a caller asked.
+    #[must_use]
+    pub fn mismatches(&self) -> &BTreeSet<MismatchId> {
+        &self.ask.mismatches
     }
 }
 
-/// The job's reviews: the count that names the next reviewer, the review running in the room, a prepared review waiting for room, the last tip a finished review of a next range read, and the accepted results the last review of a running change read.
+/// The job's reviews: the count that names the next reviewer, the review running in the room, a prepared review waiting for room, the review a settle asked behind either, the last tip a finished review of a next range read, and the accepted results the last review of a running change read.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reviews {
     count: u64,
     running: Option<ReviewRun>,
     #[serde(default)]
     waiting: Option<ReviewRun>,
+    /// The review the last settle asked while another ran or waited, which comes next.
+    #[serde(default)]
+    due: Option<ReviewAsk>,
     last: Option<ViewCommit>,
     read_running: Option<(ChangeId, ReadCommit)>,
 }
@@ -294,6 +330,7 @@ impl Reviews {
             next: start.next(),
             whole: start.whole(),
             started,
+            mismatches: BTreeSet::new(),
         };
         if ask.from == to {
             return Ok(ReviewAsked::Read(ask));
@@ -306,6 +343,27 @@ impl Reviews {
             return Ok(ReviewAsked::Read(ask));
         }
         Ok(ReviewAsked::Launch(ask))
+    }
+
+    /// The review of `tip` a settle may ask about what its checks found there, whether or not its range has anything to read; none where the tip's view has no fork.
+    pub(crate) fn settle_ask(
+        &self,
+        repository: &fair_project::Repository,
+        tip: &ViewCommit,
+    ) -> Result<Option<ReviewAsk>, crate::CarryError> {
+        let target = ReviewTarget::chosen(tip.clone());
+        let asked = self.ask(repository, target, &ReviewStart::Next, unix_now())?;
+        Ok(match asked {
+            ReviewAsked::Launch(ask) | ReviewAsked::Read(ask) => Some(ask),
+            ReviewAsked::Unforked => None,
+        })
+    }
+
+    /// The mismatches the review that runs or waits was asked about.
+    pub(crate) fn looked_into(&self) -> BTreeSet<MismatchId> {
+        (self.running.iter().chain(&self.waiting))
+            .flat_map(|run| run.mismatches().iter().copied())
+            .collect()
     }
 
     fn landed_from(
@@ -352,6 +410,20 @@ impl Reviews {
         Some(id)
     }
 
+    /// Keeps what the last settle asks, if anything, in place of what an earlier one asked: it waits for room, or behind the review that runs or waits.
+    pub(crate) fn settle_asks(&mut self, ask: Option<ReviewAsk>) {
+        self.due = ask;
+        self.take_due();
+    }
+
+    fn take_due(&mut self) {
+        if !self.busy()
+            && let Some(ask) = self.due.take()
+        {
+            let _ = self.queue(ask);
+        }
+    }
+
     /// Moves the waiting review into running when room opens.
     pub(crate) fn take_waiting(&mut self) -> Option<ReviewRun> {
         let run = self.waiting.take()?;
@@ -359,7 +431,7 @@ impl Reviews {
         Some(run)
     }
 
-    /// Marks what `ask` reads as read, for a next range that had nothing to review.
+    /// Marks what `ask` reads as read where it reads the next range, as one that finished or had nothing to review: a chosen range says nothing of what lies before it.
     pub(crate) fn mark_read(&mut self, ask: &ReviewAsk) {
         if !ask.next {
             return;
@@ -372,38 +444,31 @@ impl Reviews {
         }
     }
 
-    /// Ends the running review; when `finished`, advances the next-range watermark.
+    /// Ends the running review, behind which the one a settle asked comes; when `finished`, advances the next-range watermark.
     pub(crate) fn finish_running(&mut self, finished: bool) {
         let Some(ask) = self.running.take().map(|run| run.ask) else {
             return;
         };
         if finished {
-            match ask.target.0 {
-                Aim::Running {
-                    change, accepted, ..
-                } => self.read_running = Some((change, accepted)),
-                Aim::Landed(tip) => {
-                    if ask.next {
-                        self.last = Some(tip);
-                    }
-                }
-            }
+            self.mark_read(&ask);
         }
+        self.take_due();
     }
 
-    /// Drops any running or waiting review when the job finishes.
+    /// Drops every review that runs, waits or is due when the job finishes.
     pub(crate) fn clear_active(&mut self) {
         self.running = None;
         self.waiting = None;
+        self.due = None;
     }
 
     /// Each commit the reviews state names.
     pub(crate) fn commits(&self, each: &mut dyn FnMut(&dyn fair_base::Parts<fair_base::ObjectId>)) {
-        if let Some(run) = &self.running {
-            run.commits(each);
+        for run in self.running.iter().chain(&self.waiting) {
+            run.ask.commits(each);
         }
-        if let Some(run) = &self.waiting {
-            run.commits(each);
+        if let Some(ask) = &self.due {
+            ask.commits(each);
         }
         if let Some(last) = &self.last {
             each(last);

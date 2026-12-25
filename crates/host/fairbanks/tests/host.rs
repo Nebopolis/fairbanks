@@ -4241,7 +4241,8 @@ fn a_supervisor_waiting_on_its_own_check_past_the_bound_is_not_replaced() {
     };
     runs("cat", &[&started]);
     host.observe_workers_at(start + MINUTE).unwrap();
-    host.observe_workers_at(start + HOUR).unwrap();
+    // Past the session's bound, and within the 21 minutes a step of a check may take: past those the call may end as one on a check that stands still.
+    host.observe_workers_at(start + 19 * MINUTE).unwrap();
     assert_eq!(backend.supervisors().len(), 1);
 
     runs("sh", &["-c", &format!(": > {release}")]);
@@ -5875,10 +5876,15 @@ fn a_restart_applies_the_tooled_finish_it_saved_and_keeps_the_jobs_refs_while_it
     assert_eq!(repo.git(&["rev-parse", "refs/fair/design/main"]), main);
     assert_eq!(job_design(&repo), design);
     drop(host);
-    // The job's design branch is held, so the finish moves the mains and stops before the job ends.
+    // The job's design branch is held, and it goes with the move of the mains, so none of them moves.
     fair_os::Disk::remove_file(&lock).unwrap();
     let held = repo.path().join(format!(".git/{design}.lock"));
     common::write(&held, "");
+    drop(repo.start(&backend));
+    assert_eq!(repo.git(&["rev-parse", "refs/fair/design/main"]), main);
+    assert_eq!(job_design(&repo), design);
+    // With the branch free, a restart moves the mains and ends the job.
+    fair_os::Disk::remove_file(&held).unwrap();
     drop(repo.start(&backend));
     let merged = repo.git(&["log", "-1", "--format=%B", "refs/fair/design/main"]);
     assert!(
@@ -5886,10 +5892,58 @@ fn a_restart_applies_the_tooled_finish_it_saved_and_keeps_the_jobs_refs_while_it
         "{merged}"
     );
     assert_eq!(repo.git(&["rev-parse", "refs/fair/code/main"]), carried);
-    assert_eq!(job_design(&repo), design);
-    // A restart finds the mains where the finish moves them, and the job ends.
-    fair_os::Disk::remove_file(&held).unwrap();
-    drop(repo.start(&backend));
+    assert_eq!(job_design(&repo), "");
+}
+
+#[test]
+fn a_saved_finish_refused_over_a_later_design_commit_leaves_the_host_up_for_the_next_finish() {
+    let (repo, backend, host, _) = tooled_second_change("tooledlaterdesign");
+    let tree = repo.git(&["rev-parse", "job1^{tree}"]);
+    let squash = repo.git(&["commit-tree", &tree, "-p", "main", "-m", "Squash"]);
+    repo.git(&["update-ref", "refs/heads/main", &squash]);
+    let main = repo.git(&["rev-parse", "refs/fair/design/main"]);
+    let design = job_design(&repo);
+    // The finish decides its merge and cannot apply it, and the job's design gains a commit before a restart does.
+    let lock = repo.path().join(".git/refs/fair/design/main.lock");
+    common::write(&lock, "");
+    assert!(host.finish(common::MERGE).is_err());
+    drop(host);
+    fair_os::Disk::remove_file(&lock).unwrap();
+    let tree = repo.git(&["rev-parse", &format!("{design}^{{tree}}")]);
+    let later = repo.git(&["commit-tree", &tree, "-p", &design, "-m", "Later design"]);
+    repo.git(&["update-ref", &design, &later]);
+
+    let host = repo.start(&backend);
+    let (tell, ended) = std::sync::mpsc::channel();
+    host.on_end(Box::new(move |finished| {
+        let _ = tell.send(finished);
+    }));
+    let stuck = last_matching(&host, |f| {
+        matches!(
+            f,
+            Fact::Faulted {
+                op: HostOp::Finish,
+                ..
+            }
+        )
+    });
+    let why = common::event_text(&stuck);
+    assert!(
+        why.contains("a commit made since the finish read it"),
+        "{why}"
+    );
+    assert_eq!(repo.git(&["rev-parse", "refs/fair/design/main"]), main);
+    assert_eq!(repo.git(&["rev-parse", &design]), later);
+    assert_eq!(ended.try_recv(), Err(TryRecvError::Empty), "the host is up");
+
+    host.finish(common::MERGE).unwrap();
+    assert_eq!(ended.recv_timeout(common::BOUND), Ok(true));
+    repo.git(&[
+        "merge-base",
+        "--is-ancestor",
+        &later,
+        "refs/fair/design/main",
+    ]);
     assert_eq!(job_design(&repo), "");
 }
 
@@ -6859,7 +6913,9 @@ fn a_job_keeps_the_way_it_runs_its_tasks_until_it_finishes() {
     let repo = Repo::new("noexternal");
     let host =
         common::external(repo.path(), common::options(IndexSource::default(), false)).unwrap();
+    // The commit below needs the checkout's index, which the first look may hold.
     host.poke();
+    host.drained();
     repo.write("design/notes/pub.fair", &notes("notes"));
     common::commit_all(repo.path());
     host.poke();
@@ -7857,6 +7913,7 @@ fn reviewed_with(closes: &[(&str, &str)]) -> calls::Reviewed {
                 .iter()
                 .map(|(key, reason)| (common::from_text(key), non_blank(reason)))
                 .collect(),
+            ..ReviewEnd::default()
         },
     }
 }
@@ -10422,6 +10479,175 @@ fn a_paused_reviewer_is_left_alone_and_is_told_what_it_owes_after_the_resume() {
     assert_eq!(stalls_of(&host, &reviewer), [Stall::Idle]);
 }
 
+#[test]
+fn a_worker_whose_wake_fails_on_a_resume_leaves_its_edits_to_the_next() {
+    let repo = Repo::new("failedwake");
+    let backend = FakeBackend::new();
+    let (host, worker) = one_worker(&repo, &backend);
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    common::write_page(&workspace(&repo, &backend, &worker), "half done\n");
+    host.pause(calls::Pause {});
+    backend.lose(&worker);
+    host.resume();
+    host.arc().drained();
+    let second = backend.launched().last().unwrap().0.clone();
+    assert_ne!(second, worker, "another session took the task");
+    host.brief(&Caller::worker(&second), calls::Brief {})
+        .unwrap();
+    let page = common::text_of(workspace(&repo, &backend, &second).join(PAGE)).unwrap();
+    assert!(page.contains("half done"), "{page}");
+}
+
+#[test]
+fn a_new_file_a_worker_staged_past_an_ignore_rule_outlives_its_failed_wake() {
+    let repo = Repo::new("failedwakestaged");
+    let backend = FakeBackend::new();
+    let (host, worker) = one_worker(&repo, &backend);
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    let dir = workspace(&repo, &backend, &worker);
+    common::write(repo.path().join(".git/info/exclude"), &format!("/{PAGE}\n"));
+    common::write_page(&dir, "half done\n");
+    common::git_in(&dir, &["add", "--force", PAGE]);
+    host.pause(calls::Pause {});
+    backend.lose(&worker);
+    host.resume();
+    host.arc().drained();
+    let second = backend.launched().last().unwrap().0.clone();
+    assert_ne!(second, worker, "another session took the task");
+    host.brief(&Caller::worker(&second), calls::Brief {})
+        .unwrap();
+    let page = common::text_of(workspace(&repo, &backend, &second).join(PAGE)).unwrap();
+    assert!(page.contains("half done"), "{page}");
+}
+
+#[test]
+fn a_blocked_worker_whose_task_is_handed_back_raises_one_stall_that_stays_open() {
+    let repo = Repo::new("blockedhanded");
+    let backend = FakeBackend::new();
+    let (host, worker) = one_worker(&repo, &backend);
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    host.pause(calls::Pause {});
+    host.arc()
+        .submit(
+            &Caller::worker(&worker),
+            calls::Submit {
+                summary: sent("empty handback"),
+                ..calls::Submit::default()
+            },
+        )
+        .unwrap();
+    host.arc().drained();
+    backend.set_state(&worker, SessionState::Blocked);
+    for _ in 0..3 {
+        host.observe_workers().unwrap();
+        assert_eq!(
+            (stuck_events(&host).len(), open_stalls(&host).len()),
+            (1, 1)
+        );
+    }
+    host.decide(open_stalls(&host)[0], "relaunch").unwrap();
+    host.arc().drained();
+    assert_eq!(removed_workers(&backend), [worker]);
+}
+
+#[test]
+fn a_supervisor_that_cannot_launch_waits_on_a_persons_relaunch() {
+    let repo = Repo::new("supervisor-unlaunched");
+    let backend = FakeBackend::new();
+    let (host, worker) = one_worker(&repo, &backend);
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    host.ask(
+        &Caller::worker(&worker),
+        calls::Ask {
+            question: sent("Which name?"),
+        },
+    )
+    .unwrap();
+    backend.fail_launches(9);
+    for _ in 0..3 {
+        host.observe_workers().unwrap();
+    }
+    assert_eq!(backend.failed_launches(), 1, "one launch, and no other");
+    let held: Vec<EventId> = (open_stalls(&host).into_iter())
+        .filter(|id| host.event_choices(&id.to_string()) == ["relaunch"])
+        .collect();
+    assert_eq!(held.len(), 1);
+    backend.fail_launches(0);
+    host.decide(held[0], "relaunch").unwrap();
+    host.observe_workers().unwrap();
+    assert_eq!(backend.supervisors().len(), 1);
+}
+
+#[test]
+fn work_waits_for_the_save_of_the_move_that_asked_it() {
+    let repo = Repo::new("unsavedwork");
+    let backend = FakeBackend::new();
+    let host = repo.start(&backend);
+    let state = RuntimeDir::of(repo.path()).path().join("state.jsonl");
+    let written = common::text_of(&state).unwrap();
+    fair_os::Disk::remove_file(&state).unwrap();
+    fair_os::Disk::make_dir(&state).unwrap();
+    repo.write("design/notes/pub.fair", &notes("notes"));
+    common::commit_all(repo.path());
+    let _ = host.arc().poke_sent();
+    // Each step of the work that no save holds back asks the next, up to the launch.
+    for _ in 0..40 {
+        let _ = host.status(calls::Status {});
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let reading = host.status(calls::Status {}).reading;
+    assert_eq!(reading, None, "no saved state names the reader");
+    host.pause(calls::Pause {});
+    fair_os::Disk::remove_dir(&state).unwrap();
+    common::write(&state, &written);
+    host.resume();
+    host.poke();
+    assert_eq!(backend.launched().len(), 1);
+}
+
+#[test]
+fn work_that_panics_ends_the_host_and_a_start_goes_on() {
+    let repo = Repo::new("panickedwork");
+    let backend = FakeBackend::new();
+    let host = repo.start(&backend);
+    backend.panic_launch();
+    repo.write("design/notes/pub.fair", &notes("notes"));
+    common::commit_all(repo.path());
+    let _ = host.arc().poke_sent();
+    host.arc().drained();
+    assert!(host.observe_workers().is_err(), "the host ended");
+    drop(host);
+    let host = repo.start(&backend);
+    host.poke();
+    let faults: Vec<String> = (host.events(calls::Events { since: None }).iter())
+        .filter(|event| matches!(event.fact(), Fact::Faulted { .. }))
+        .map(common::event_text)
+        .collect();
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert!(faults[0].contains("launch panicked"), "{faults:?}");
+    assert_eq!(backend.launched().len(), 1, "the task's session launched");
+}
+
+#[test]
+fn a_launch_the_crew_does_not_list_works_no_task_of_the_serving_session() {
+    let repo = Repo::new("unlistedlaunch");
+    let backend = FakeBackend::new();
+    let host = common::in_session(repo.path(), backend.index()).unwrap();
+    repo.write("design/notes/pub.fair", &notes("notes"));
+    common::commit_all(repo.path());
+    let _ = task(&host);
+    let unlisted = Caller::launched(
+        &"gone".parse().unwrap(),
+        &"fair-0a1b2c3d-s9".parse().unwrap(),
+    );
+    assert!(host.brief(&unlisted, calls::Brief {}).is_err());
+    host.brief(&Caller::default(), calls::Brief {}).unwrap();
+}
+
 /// A host that holds each slow read of `held` for the test, once its one reader read its brief.
 fn reader_held(
     repo: &Repo,
@@ -10834,6 +11060,7 @@ fn a_reading_whose_arguments_do_not_read_is_what_the_end_of_the_turn_says() {
     );
     served.poke();
     let host = TestHost::new(served, repo.path());
+    host.arc().drained();
     repo.write("design/notes/pub.fair", &notes("notes"));
     commit(&repo, "Name the notes");
     host.arc().poke();

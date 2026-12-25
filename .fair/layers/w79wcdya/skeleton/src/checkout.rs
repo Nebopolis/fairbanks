@@ -18,9 +18,11 @@ use gix::filter::plumbing::pipeline::convert::{ToGitOutcome, ToWorktreeOutcome, 
 use std::os::unix::ffi::OsStrExt as _;
 
 use crate::form::Written;
-use crate::objects::{files_under, find_blob, ref_commit};
+use crate::land::staged_in_the_way;
+use crate::objects::{files_under, find_blob, head, ref_commit};
 use crate::run::GitRun;
-use crate::store::{failed, our_id};
+use crate::store::{facts, failed, our_id, spelt};
+use crate::trees::diff;
 use crate::walk::Walk;
 use crate::{
     Cause, CheckoutFiles, Diff, FileMode, FileMove, Git, GitError, GitWriter, PathRule, RefMove,
@@ -120,6 +122,21 @@ impl<'r> CheckoutIo<'r> {
     pub(crate) fn tracked(&self) -> BTreeSet<&[u8]> {
         todo!()
     }
+
+    /// The files the index holds, in path order; a submodule's link is none.
+    pub(crate) fn staged_files(&self) -> impl Iterator<Item = RepoPath> + '_ {
+        todo!()
+    }
+
+    /// Whether git keeps the file at `path` out of the checkout, as a sparse checkout does.
+    pub(crate) fn is_skipped(&self, path: &RepoPath) -> bool {
+        todo!()
+    }
+
+    /// The files the index holds that `named` names and HEAD's tree does not hold, as a person's `git add` of a new file leaves them, which git calls neither untracked nor committed.
+    fn added(&self, named: impl Fn(&RepoPath) -> bool) -> Result<Vec<RepoPath>, GitError> {
+        todo!()
+    }
 }
 
 /// The repository's local exclude file, which every checkout shares.
@@ -181,7 +198,7 @@ impl<'a> IntoIterator for &'a CheckoutFiles {
 }
 
 impl Git {
-    /// The tree of the checkout's files as they stand, untracked ones included and ignored ones left out, but for those `local` names; the checkout's index is not touched. Git's own add stores each file, through the same filters as every read here.
+    /// The tree of the checkout's files as they stand, untracked ones included and ignored ones left out, but for those `local` names and those a person staged; the checkout's index is not touched. Git's own add stores each file, through the same filters as every read here.
     ///
     /// # Errors
     /// When git fails.
@@ -197,7 +214,7 @@ impl Git {
         todo!()
     }
 
-    /// The files `within` names that the checkout holds otherwise than `tree` does, untracked ones included, a missing one among them: the one rule of a checkout's file that differs from a tree. Each file is read once, and no object is written.
+    /// The files `within` names that the checkout holds otherwise than `tree` does, untracked and newly staged ones included, a missing one among them: the one rule of a checkout's file that differs from a tree. Each file is read once, and no object is written.
     ///
     /// # Errors
     /// When the store or a file does not read.
@@ -213,7 +230,7 @@ impl Git {
         todo!()
     }
 
-    /// The files of `read`, and each other untracked file `within` names, stored as git would store them: the diff that brings an empty tree to them. A file `read` holds is its blob already, so each file is read once.
+    /// The files of `read`, and each other untracked or newly staged file `within` names, stored as git would store them: the diff that brings an empty tree to them. A file `read` holds is its blob already, so each file is read once.
     ///
     /// # Errors
     /// When the checkout or a file does not read, or the store does not write.
@@ -281,6 +298,17 @@ impl GitWriter {
         checkout: &mut CheckoutIo<'_>,
         path: &RepoPath,
         file: Option<&TreeFile>,
+    ) -> Result<(), GitError> {
+        todo!()
+    }
+
+    /// Writes `file`, the checkout's file at `path`, at `at` in this writer's checkout, where no link is and no folder above it may be one.
+    fn write_at(
+        &self,
+        checkout: &mut CheckoutIo<'_>,
+        path: &RepoPath,
+        file: &TreeFile,
+        at: &Path,
     ) -> Result<(), GitError> {
         todo!()
     }

@@ -16,7 +16,7 @@ use fair_project::TableMerge;
 use super::design;
 use super::error::Error;
 use super::trials;
-use super::wiring::{LocalSessionSide, jobs, plugin};
+use super::wiring::{LocalSessionSide, jobs, plugin, serving_jobs};
 use crate::cli::{Cli, Command, DesignArgs, DesignOp, MergeArgs, MergeOp, VERSION};
 
 /// Runs the command the command line names, and gives its exit code.
@@ -178,7 +178,8 @@ fn run_merge_driver(of: fair_project::MergeOf<'_>) -> ExitCode {
 
 /// Runs a `design` op, and says whether it passed.
 fn run_design(op: DesignOp) -> Result<bool, Error> {
-    let (mut out, mut err) = (io::stdout().lock(), io::stderr().lock());
+    // The threads that decide goals say how far they are on standard error.
+    let (mut out, mut err) = (io::stdout().lock(), io::stderr());
     Ok(match op {
         DesignOp::Fmt { dir, check } => design::fmt(&dir, check, &mut out, &mut err)?,
         DesignOp::Surface {
@@ -284,7 +285,7 @@ fn run_check(
             "--work-limit and --timeline-limit apply only to `check design`",
         )));
     }
-    let (mut out, mut err) = (io::stdout().lock(), io::stderr().lock());
+    let (mut out, mut err) = (io::stdout().lock(), io::stderr());
     let result = jobs()?.check(dir, call, limits, &mut |check| {
         let _ = writeln!(err, "still waiting on {check}...");
     })?;
@@ -332,7 +333,7 @@ fn run_mcp(carry: Option<&str>) -> Result<(), Error> {
             Some(env_side) => Arc::new(env_side),
             None => Arc::new(LocalSessionSide::current()),
         };
-    plugin(jobs()?, runtime).serve(&cwd, carry, Plugin::stdin(), io::stdout())?;
+    plugin(serving_jobs()?, runtime).serve(&cwd, carry, Plugin::stdin(), io::stdout())?;
     Ok(())
 }
 
@@ -347,7 +348,7 @@ fn normalize_socket_path(socket: Option<&Path>) -> Result<Option<std::path::Path
     Ok(Some(Disk::real(&Places::working()?).join(path)))
 }
 
-/// Serves an external work-slot host on `socket` (or the checkout's default socket) until finished.
+/// Serves an external work-slot host on `socket` (or the checkout's default socket) until its job finished; a host that ended before that is a failure.
 fn run_serve(dir: &Path, socket: Option<&Path>, paused: bool) -> Result<bool, Error> {
     let resolved = Disk::resolved(dir)?.ok_or_else(|| {
         Error::Host(
@@ -356,7 +357,7 @@ fn run_serve(dir: &Path, socket: Option<&Path>, paused: bool) -> Result<bool, Er
         )
     })?;
     let socket = normalize_socket_path(socket)?;
-    let jobs = jobs()?;
+    let jobs = serving_jobs()?;
     let started = fair_protocol::OnDisk
         .serve_at(
             &resolved,
@@ -374,6 +375,11 @@ fn run_serve(dir: &Path, socket: Option<&Path>, paused: bool) -> Result<bool, Er
     writeln!(out, "{}", started.socket.socket_path().display())?;
     out.flush()?;
     drop(out);
-    started.socket.wait_finished();
-    Ok(true)
+    if started.socket.wait_finished() {
+        Ok(true)
+    } else {
+        Err(Error::Host(
+            fair_protocol::Error::from(fair_protocol::Halted::Host).into(),
+        ))
+    }
 }

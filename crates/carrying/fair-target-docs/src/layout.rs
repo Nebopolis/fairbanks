@@ -2,6 +2,7 @@
 //! into [`DocLayout`]: its resolved plan, covered `.fair` items, diagram facts, Project Doc
 //! Catalog, units, opaque `page` ties, and outline generation.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
@@ -9,10 +10,10 @@ use fair_base::{Cell, Digest, NodeKey, PartKey, RepoEntry, RepoPath};
 use fair_lang::{Covering, DeliverableOf, Design, DocDiagrams, DocItem, HeadedTarget};
 use fair_layer::{LayerError, Over, PartRead, UnitKey, Units};
 
-use crate::dossier::findings_for_keys;
-use crate::links::DocCatalog;
+use crate::dossier::{findings_for_keys, provisional};
+use crate::links::{CatalogPage, DocCatalog};
 use crate::markdown::Cut;
-use crate::page::{DocPlace, DocTarget, existing_markdown_files};
+use crate::page::{DocPlace, DocTarget};
 use crate::plan::{DocPlan, PlannedPage, PlannedSection, seed_plan};
 use crate::target::DocsFinding;
 
@@ -20,7 +21,7 @@ use crate::target::DocsFinding;
 static HEAD: UnitKey = fair_base::fixed!(UnitKey, "head");
 
 /// One resolved section inside a planned page, carrying its unit key, heading, tied `.fair`
-/// items, findings block, and deterministic content digest.
+/// items and findings block.
 pub(crate) struct ResolvedSection {
     /// Unit key (used as the task unit in single-file mode).
     pub(crate) unit_key: UnitKey,
@@ -28,10 +29,6 @@ pub(crate) struct ResolvedSection {
     pub(crate) planned: PlannedSection,
     /// Heading cell for tie placement.
     pub(crate) heading: Cell,
-    /// Rendered factual outline body (items + notes + findings) for staleness and `outline.md`.
-    pub(crate) body: String,
-    /// Approximate `.fair` + notes + findings line count for tiling (excludes markdown fences).
-    pub(crate) source_lines: usize,
     /// Check findings block for the items tied to this section (empty if none).
     pub(crate) findings: String,
     /// All `.fair` node keys (item keys + nested member keys) owned by this section.
@@ -50,14 +47,31 @@ pub(crate) struct ResolvedPage {
     pub(crate) planned: PlannedPage,
     /// Resolved sections in document order.
     pub(crate) sections: Vec<ResolvedSection>,
+    says: OnceCell<PageSays>,
+}
+
+/// What a page is to say, which holds what the design leaves open, so its first read decides every goal of the design.
+struct PageSays {
+    /// What each section says, in the page's order.
+    sections: Vec<SectionSays>,
     /// Combined digest over every section's factual body + diagram scaffolds + index catalog.
-    pub(crate) digest: Digest,
+    digest: Digest,
     /// Approximate line size for tiling.
-    pub(crate) lines: usize,
+    lines: usize,
+}
+
+/// What one section is to say.
+pub(crate) struct SectionSays {
+    /// Rendered factual outline body (items + notes + findings) for staleness and `outline.md`.
+    pub(crate) body: String,
+    /// Approximate `.fair` + notes + findings line count for tiling (excludes markdown fences).
+    source_lines: usize,
 }
 
 /// Complete resolved layout of one `deliver.page` deliverable at one revision.
 pub(crate) struct DocLayout {
+    /// The design it was read from, which says what its items rest on once a page's text is asked.
+    design: Design,
     /// Deliverable target, output mode, and config.
     pub(crate) target: DocTarget,
     /// Every covered `.fair` object/item visible under `reach` and not in `exclude`.
@@ -72,8 +86,6 @@ pub(crate) struct DocLayout {
     pub(crate) pages: Vec<ResolvedPage>,
     /// Headings or file#heading cells previously tied in `meta/ties.tsv` whose nodes are all gone.
     pub(crate) removed: Vec<Cell>,
-    /// Existing `.md` files in the deliverable folder on disk that are no longer in the plan.
-    pub(crate) orphan_files: Vec<RepoPath>,
     /// Why the deliverable can have no page: its `covers` names a part absent from the design, or its folder's `index` no Markdown file.
     pub(crate) refusal: Option<(DocsFinding, fair_lang::FindingWords)>,
 }
@@ -86,7 +98,7 @@ impl DocLayout {
     ) -> Result<DocLayout, LayerError> {
         let target = DocTarget::of(over, own.ships());
         if let Some(why) = target.index_refusal() {
-            return Ok(DocLayout::refused(target, (DocsFinding::Index, why)));
+            return Ok(DocLayout::refused(over, target, (DocsFinding::Index, why)));
         }
         let config = target.config();
         let items = match over
@@ -96,7 +108,7 @@ impl DocLayout {
             Ok(items) => items,
             Err(why) => {
                 let why = (DocsFinding::Covers, fair_base::OwnWords::words(&why));
-                return Ok(DocLayout::refused(target, why));
+                return Ok(DocLayout::refused(over, target, why));
             }
         };
 
@@ -112,7 +124,7 @@ impl DocLayout {
 
         // In folder mode, wait for `doc_map/plan.json` (unless existing folder ties are already
         // present) so `document` grows cleanly from `doc_map` with full page-to-index ordering.
-        let plan = if let Some(mut saved) = DocPlan::read(over.files(), target.plan_path())? {
+        let plan = if let Some(mut saved) = DocPlan::read(over.files(), &target)? {
             if target.is_folder() {
                 reconcile_folder_plan_with_ties(&target, over.files(), &existing_ties, &mut saved)?;
             }
@@ -138,21 +150,20 @@ impl DocLayout {
         };
 
         let mut pages = Vec::with_capacity(plan.pages.len());
-        let mut planned_paths = BTreeSet::new();
+        let mut page_keys = BTreeSet::new();
         for planned_page in plan.pages {
             let Some(repo_path) = target.resolve_page(&planned_page.file) else {
                 continue;
             };
-            planned_paths.insert(repo_path.clone());
+            let spelled = page_unit_key(&planned_page.file);
+            let unit_key = free_key(spelled, &planned_page.file, &mut page_keys);
             pages.push(resolve_page(
                 over,
                 &target,
                 &items,
                 &item_index,
-                &diagrams,
-                &catalog,
                 planned_page,
-                repo_path,
+                (unit_key, repo_path),
             )?);
         }
 
@@ -171,16 +182,8 @@ impl DocLayout {
             .map(|(cell, _)| cell.clone())
             .collect();
 
-        let orphan_files: Vec<RepoPath> = if target.is_folder() {
-            existing_markdown_files(over.files(), &target)?
-                .into_iter()
-                .filter(|path| !planned_paths.contains(path))
-                .collect()
-        } else {
-            Vec::new()
-        };
-
         Ok(DocLayout {
+            design: over.design().clone(),
             target,
             items,
             item_index,
@@ -188,13 +191,17 @@ impl DocLayout {
             catalog,
             pages,
             removed,
-            orphan_files,
             refusal: None,
         })
     }
 
-    fn refused(target: DocTarget, why: (DocsFinding, fair_lang::FindingWords)) -> DocLayout {
+    fn refused(
+        over: &Over<'_>,
+        target: DocTarget,
+        why: (DocsFinding, fair_lang::FindingWords),
+    ) -> DocLayout {
         DocLayout {
+            design: over.design().clone(),
             target,
             items: Vec::new(),
             item_index: BTreeMap::new(),
@@ -202,9 +209,41 @@ impl DocLayout {
             catalog: DocCatalog::default(),
             pages: Vec::new(),
             removed: Vec::new(),
-            orphan_files: Vec::new(),
             refusal: Some(why),
         }
+    }
+
+    /// Of `leftover`, files this layer wrote that no unit writes any more, the pages that left the plan; none where the folder has no plan.
+    pub(crate) fn pages_dropped<'p>(
+        &self,
+        leftover: impl IntoIterator<Item = &'p RepoPath>,
+    ) -> Vec<&'p RepoPath> {
+        if !self.target.is_folder() || self.pages.is_empty() {
+            return Vec::new();
+        }
+        (leftover.into_iter())
+            .filter(|path| self.target.owns_markdown(path) && self.page_by_path(path).is_none())
+            .collect()
+    }
+
+    /// The other deliverables' pages that `page` lists, whose changes make it stale and which it waits for: those of an index page.
+    pub(crate) fn pages_listed(&self, page: &ResolvedPage) -> Vec<&CatalogPage> {
+        if page.planned.is_index {
+            self.catalog.listed_by(&self.target)
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// The headings of `page` the ties table places items under, those of items now gone included.
+    pub(crate) fn headings_tied(
+        &self,
+        page: &ResolvedPage,
+        ties: &[(NodeKey, &Cell)],
+    ) -> BTreeSet<Cell> {
+        (headings_by_node(self.target.is_folder(), &page.rel, ties).into_values())
+            .flatten()
+            .collect()
     }
 
     /// Looks up a covered [`DocItem`] by key.
@@ -224,6 +263,74 @@ impl DocLayout {
         (!self.target.is_folder())
             .then(|| self.pages.first())
             .flatten()
+    }
+
+    /// Each section of `page` with what it is to say.
+    pub(crate) fn told<'l>(
+        &'l self,
+        page: &'l ResolvedPage,
+    ) -> impl Iterator<Item = (&'l ResolvedSection, &'l SectionSays)> + use<'l> {
+        page.sections.iter().zip(&self.says(page).sections)
+    }
+
+    fn says<'l>(&self, page: &'l ResolvedPage) -> &'l PageSays {
+        page.says.get_or_init(|| self.say(page))
+    }
+
+    fn say(&self, page: &ResolvedPage) -> PageSays {
+        let config = self.target.config();
+        let mut digest_buf = format!(
+            "{}\n{}\n{}\n",
+            config.digest_key(),
+            page.planned.title,
+            page.rel
+        );
+        let mut sections = Vec::with_capacity(page.sections.len());
+        for section in &page.sections {
+            let mut body = String::new();
+            let mut source_lines = 0usize;
+            for item in (section.planned.items.iter()).filter_map(|&key| self.item(key)) {
+                let written = item.written.trim_end();
+                source_lines += written.lines().count().max(1);
+                let _ = writeln!(body, "```fair\n{written}\n```");
+                for open in provisional(&self.design, self.target.key(), item) {
+                    source_lines += open.lines().count().max(1);
+                    let _ = writeln!(body, "Provisional: {open}");
+                }
+                for note in &item.notes {
+                    source_lines += note.lines().count().max(1);
+                    let _ = writeln!(body, "{note}");
+                }
+            }
+            if !section.findings.is_empty() {
+                source_lines += section.findings.lines().count();
+                let _ = write!(body, "\n{}", section.findings);
+            }
+
+            // Include diagram scaffolds in staleness digest when enabled.
+            if config.diagrams == crate::page::DocDiagramsMode::Auto {
+                let keys: BTreeSet<NodeKey> = section.planned.items.iter().copied().collect();
+                for scaffold in crate::mermaid::scaffolds_for(&self.diagrams, Some(&keys)) {
+                    digest_buf.push_str(&scaffold.source);
+                }
+            }
+            digest_buf.push_str(section.heading.as_str());
+            digest_buf.push('\n');
+            digest_buf.push_str(&body);
+            sections.push(SectionSays {
+                body,
+                source_lines: source_lines.max(1),
+            });
+        }
+
+        if page.planned.is_index {
+            digest_buf.push_str(&DocCatalog::digest_of(&self.pages_listed(page)).to_string());
+        }
+        PageSays {
+            digest: Digest::of(digest_buf.as_bytes()),
+            lines: sections.iter().map(|says| says.source_lines).sum(),
+            sections,
+        }
     }
 
     /// Finds a section across all pages by its unit key.
@@ -264,13 +371,14 @@ impl DocLayout {
             let plan_unit = fair_base::fixed!(UnitKey, "plan");
             let doc_map = crate::target::DocsLayer::DocMap.name();
             for page in &self.pages {
+                let says = self.says(page);
                 let unit = units.unit(page.unit_key.clone());
                 let file_entry = RepoEntry::File(page.repo_path.clone());
                 unit.read(PartKey::Section(self.target.key()), PartRead::Content)
                     .write(file_entry.clone())
                     .find(file_entry)
-                    .stale_on(&page.digest)
-                    .sized(page.lines.max(1))
+                    .stale_on(&says.digest)
+                    .sized(says.lines.max(1))
                     .wait_on(doc_map.clone(), plan_unit.clone());
                 if page.planned.is_index {
                     unit.land(outline.clone());
@@ -295,33 +403,25 @@ impl DocLayout {
             .land(outline)
             .find(file_entry.clone());
         if self.target.config().kind.is_hub() || !self.target.config().indexes.is_empty() {
-            let indexed = self.catalog.indexed_pages(
-                self.target.key(),
-                &self.target.config().indexes,
-                self.target.config().kind.is_hub(),
-            );
-            head.stale_on(&DocCatalog::digest_of(&indexed));
+            head.stale_on(&DocCatalog::digest_of(
+                &self.catalog.listed_by(&self.target),
+            ));
         }
         for section in &page.sections {
             head.stale_on(&section.unit_key);
         }
-        for section in &page.sections {
+        for (section, says) in self.told(page) {
             let unit = units.unit(section.unit_key.clone());
             for &member in &section.all_member_keys {
                 unit.read(PartKey::Section(member), PartRead::Content);
             }
             if page.planned.is_index {
-                let indexed = self.catalog.indexed_pages(
-                    self.target.key(),
-                    &self.target.config().indexes,
-                    true,
-                );
-                unit.stale_on(&DocCatalog::digest_of(&indexed));
+                unit.stale_on(&DocCatalog::digest_of(&self.pages_listed(page)));
             }
-            unit.stale_on(&Digest::of(section.body.as_bytes()))
+            unit.stale_on(&Digest::of(says.body.as_bytes()))
                 .write(file_entry.clone())
                 .find(file_entry.clone())
-                .sized(section.source_lines.max(1));
+                .sized(says.source_lines);
         }
     }
 
@@ -351,7 +451,23 @@ impl DocLayout {
 
     /// Renders `outline.md` of the layer's kept folder across all pages and sections.
     pub(crate) fn outline(&self) -> String {
-        outline_for_pages(&self.pages, self.target.is_folder())
+        let mut text = String::new();
+        for page in &self.pages {
+            for (section, says) in self.told(page) {
+                let head = self.outline_head(page, section);
+                let _ = write!(text, "## {head}\n\n{}\n\n", says.body.trim_end());
+            }
+        }
+        text
+    }
+
+    /// The heading of `section` of `page` in the outline.
+    fn outline_head(&self, page: &ResolvedPage, section: &ResolvedSection) -> String {
+        if self.target.is_folder() {
+            format!("{}#{}", page.rel, section.heading)
+        } else {
+            section.heading.as_str().to_owned()
+        }
     }
 
     /// Renders the outline sections stating at least one part in `parts`.
@@ -383,7 +499,7 @@ impl DocLayout {
             .collect();
         let mut text = String::new();
         for page in &self.pages {
-            for section in &page.sections {
+            for (at, section) in page.sections.iter().enumerate() {
                 let mut asked: Vec<PartKey> = section
                     .all_member_keys
                     .iter()
@@ -402,12 +518,9 @@ impl DocLayout {
                     }
                 }
                 if whole || !asked.is_empty() {
-                    let head = if self.target.is_folder() {
-                        format!("{}#{}", page.rel, section.heading)
-                    } else {
-                        section.heading.as_str().to_owned()
-                    };
-                    let _ = write!(text, "## {head}\n\n{}\n\n", section.body.trim_end());
+                    let head = self.outline_head(page, section);
+                    let says = &self.says(page).sections[at];
+                    let _ = write!(text, "## {head}\n\n{}\n\n", says.body.trim_end());
                 }
                 states.extend(asked);
             }
@@ -450,71 +563,32 @@ impl DocLayout {
 
     /// Re-projects this layout using the updated opaque `page` ties `pages` after a land.
     pub(crate) fn with_ties(&self, pages_ties: &[(NodeKey, &Cell)]) -> String {
-        if self.target.is_folder() {
-            let mut by_file_node: BTreeMap<(String, NodeKey), Cell> = BTreeMap::new();
-            for &(node, cell) in pages_ties {
-                if let Some(DocPlace::FileHeading { file, heading }) = DocPlace::parse(cell, true) {
-                    by_file_node.insert((file.to_string(), node), heading);
-                }
-            }
-            let mut text = String::new();
-            for page in &self.pages {
-                for section in &page.sections {
-                    let heading = section
-                        .planned
-                        .items
-                        .iter()
-                        .find_map(|k| by_file_node.get(&(page.rel.clone(), *k)))
-                        .unwrap_or(&section.heading);
-                    let _ = write!(
-                        text,
-                        "## {}#{heading}\n\n{}\n\n",
-                        page.rel,
-                        section.body.trim_end()
-                    );
-                }
-            }
-            return text;
-        }
-        let by_node: BTreeMap<NodeKey, &Cell> = pages_ties.iter().copied().collect();
-        let Some(page) = self.pages.first() else {
-            return String::new();
-        };
+        let is_folder = self.target.is_folder();
         let mut text = String::new();
-        for section in &page.sections {
-            let heading = section
-                .planned
-                .items
-                .iter()
-                .find_map(|k| by_node.get(k).copied())
-                .unwrap_or(&section.heading);
-            let _ = write!(text, "## {heading}\n\n{}\n\n", section.body.trim_end());
+        for page in &self.pages {
+            let tied = headings_by_node(is_folder, &page.rel, pages_ties);
+            for ((_, says), heading) in self.told(page).zip(headings_now(page, &tied)) {
+                let file = if is_folder {
+                    format!("{}#", page.rel)
+                } else {
+                    String::new()
+                };
+                let _ = write!(text, "## {file}{heading}\n\n{}\n\n", says.body.trim_end());
+            }
         }
         text
     }
 
     /// Heading renames between `self` and updated `pages_ties` (for single-file outline edits).
-    pub(crate) fn renames<'l>(
-        &'l self,
-        pages_ties: &'l [(NodeKey, &'l Cell)],
-    ) -> BTreeMap<&'l str, &'l str> {
-        let by_node: BTreeMap<NodeKey, &Cell> = pages_ties.iter().copied().collect();
+    pub(crate) fn renames(&self, pages_ties: &[(NodeKey, &Cell)]) -> BTreeMap<&str, Cell> {
         let Some(page) = self.pages.first() else {
             return BTreeMap::new();
         };
-        let mut out = BTreeMap::new();
-        for section in &page.sections {
-            if let Some(now) = section
-                .planned
-                .items
-                .iter()
-                .find_map(|k| by_node.get(k).copied())
-                && now.as_str() != section.heading.as_str()
-            {
-                out.insert(section.heading.as_str(), now.as_str());
-            }
-        }
-        out
+        let tied = headings_by_node(false, &page.rel, pages_ties);
+        (page.sections.iter().zip(headings_now(page, &tied)))
+            .filter(|(section, now)| section.heading != *now)
+            .map(|(section, now)| (section.heading.as_str(), now))
+            .collect()
     }
 
     /// Human-readable description of the items covered by `section`.
@@ -539,30 +613,17 @@ impl DocLayout {
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "internal layout builder joining precomputed design views for one page"
-)]
 fn resolve_page(
     over: &Over<'_>,
     target: &DocTarget,
     items: &[DocItem],
     item_index: &BTreeMap<NodeKey, usize>,
-    diagrams: &DocDiagrams,
-    catalog: &DocCatalog,
     planned: PlannedPage,
-    repo_path: RepoPath,
+    (unit_key, repo_path): (UnitKey, RepoPath),
 ) -> Result<ResolvedPage, LayerError> {
     let shows = &target.config().findings;
     let mut sections = Vec::with_capacity(planned.sections.len());
-    let mut digest_buf = format!(
-        "{}\n{}\n{}\n",
-        target.config().digest_key(),
-        planned.title,
-        planned.file
-    );
-    let mut total_lines = 0usize;
-
+    let mut unit_keys = BTreeSet::new();
     for planned_section in &planned.sections {
         let heading = planned_section
             .heading
@@ -570,27 +631,11 @@ fn resolve_page(
             .parse::<Cell>()
             .or_else(|_| "Overview".parse::<Cell>())
             .map_err(|err| LayerError::malformed(repo_path.clone(), err))?;
-        let mut body = String::new();
-        let mut source_lines = 0usize;
         let mut all_member_keys = Vec::new();
-        let mut section_keys = BTreeSet::new();
 
         for &key in &planned_section.items {
-            section_keys.insert(key);
             if let Some(&idx) = item_index.get(&key) {
-                let item = &items[idx];
-                all_member_keys.extend(item.member_keys.iter().copied());
-                let written = item.written.trim_end();
-                source_lines += written.lines().count().max(1);
-                let _ = writeln!(body, "```fair\n{written}\n```");
-                for prov in &item.provisional {
-                    source_lines += prov.lines().count().max(1);
-                    let _ = writeln!(body, "Provisional: {prov}");
-                }
-                for note in &item.notes {
-                    source_lines += note.lines().count().max(1);
-                    let _ = writeln!(body, "{note}");
-                }
+                all_member_keys.extend(items[idx].member_keys.iter().copied());
             } else {
                 all_member_keys.push(key);
             }
@@ -603,54 +648,26 @@ fn resolve_page(
         } else {
             findings_for_keys(over, shows, &all_member_keys)?
         };
-        if !findings.is_empty() {
-            source_lines += findings.lines().count();
-            let _ = write!(body, "\n{findings}");
-        }
 
-        // Include diagram scaffolds in staleness digest when enabled.
-        if target.config().diagrams == crate::page::DocDiagramsMode::Auto {
-            for scaffold in crate::mermaid::scaffolds_for(diagrams, Some(&section_keys)) {
-                digest_buf.push_str(&scaffold.source);
-            }
-        }
-
-        let unit_key = section_unit_key(planned_section);
-        digest_buf.push_str(heading.as_str());
-        digest_buf.push('\n');
-        digest_buf.push_str(&body);
-        total_lines += source_lines.max(1);
-
+        let spelled = section_unit_key(planned_section);
+        let unit_key = free_key(spelled, &planned_section.id, &mut unit_keys);
         sections.push(ResolvedSection {
             unit_key,
             planned: planned_section.clone(),
             heading,
-            body,
-            source_lines: source_lines.max(1),
             findings,
             all_member_keys,
         });
     }
 
-    if planned.is_index || !target.config().indexes.is_empty() {
-        let indexed = catalog.indexed_pages(
-            target.key(),
-            &target.config().indexes,
-            planned.is_index || target.config().kind.is_hub(),
-        );
-        digest_buf.push_str(&DocCatalog::digest_of(&indexed).to_string());
-    }
-
-    let page_unit = page_unit_key(&planned.file);
     let rel = planned.file.clone();
     Ok(ResolvedPage {
-        unit_key: page_unit,
+        unit_key,
         rel,
         repo_path,
         planned,
         sections,
-        digest: Digest::of(digest_buf.as_bytes()),
-        lines: total_lines.max(1),
+        says: OnceCell::new(),
     })
 }
 
@@ -683,22 +700,28 @@ fn page_unit_key(rel: &str) -> UnitKey {
         .unwrap_or(fair_base::fixed!(UnitKey, "page"))
 }
 
+/// `key`, or where `taken` holds it, `key` told apart by the digest of `name`, which a key can hold whatever `name` holds; no two units of one page or folder share a key.
+fn free_key(key: UnitKey, name: &str, taken: &mut BTreeSet<UnitKey>) -> UnitKey {
+    let mut free = key;
+    while !taken.insert(free.clone()) {
+        free = format!("{free}-{}", Digest::of(name.as_bytes()))
+            .parse()
+            .unwrap_or(free);
+    }
+    free
+}
+
 fn reconcile_folder_plan_with_ties(
     target: &DocTarget,
     files: &dyn fair_base::Files,
     existing_ties: &[(NodeKey, &Cell)],
     plan: &mut DocPlan,
 ) -> Result<(), LayerError> {
-    let mut tied_headings: BTreeMap<(String, NodeKey), Cell> = BTreeMap::new();
-    for &(node, cell) in existing_ties {
-        if let Some(DocPlace::FileHeading { file, heading }) = DocPlace::parse(cell, true) {
-            tied_headings.insert((file.to_string(), node), heading);
-        }
-    }
-    if tied_headings.is_empty() {
-        return Ok(());
-    }
     for page in &mut plan.pages {
+        let tied = headings_by_node(true, &page.file, existing_ties);
+        if tied.is_empty() {
+            continue;
+        }
         let Some(repo_path) = target.resolve_page(&page.file) else {
             continue;
         };
@@ -706,6 +729,10 @@ fn reconcile_folder_plan_with_ties(
             continue;
         };
         let live_headings: BTreeSet<Cell> = Cut::of(&live_text).headings().into_iter().collect();
+        // A heading one section has, or took, is no other's.
+        let mut taken: BTreeSet<Cell> = (page.sections.iter())
+            .filter_map(|section| section.heading.trim().parse().ok())
+            .collect();
         for section in &mut page.sections {
             let planned_live = section
                 .heading
@@ -715,30 +742,54 @@ fn reconcile_folder_plan_with_ties(
             if planned_live {
                 continue;
             }
-            if let Some(live_tie) = section
-                .items
-                .iter()
-                .find_map(|key| tied_headings.get(&(page.file.clone(), *key)))
-                && live_headings.contains(live_tie)
-            {
-                section.heading = live_tie.as_str().to_owned();
+            let free = (section.items.iter())
+                .filter_map(|key| tied.get(key))
+                .flatten()
+                .find(|heading| live_headings.contains(heading) && !taken.contains(heading));
+            if let Some(heading) = free {
+                taken.insert(heading.clone());
+                section.heading = heading.as_str().to_owned();
             }
         }
     }
     Ok(())
 }
 
-fn outline_for_pages(pages: &[ResolvedPage], is_folder: bool) -> String {
-    let mut text = String::new();
-    for page in pages {
-        for section in &page.sections {
-            let head = if is_folder {
-                format!("{}#{}", page.rel, section.heading)
-            } else {
-                section.heading.as_str().to_owned()
-            };
-            let _ = write!(text, "## {head}\n\n{}\n\n", section.body.trim_end());
-        }
+/// The headings `ties` place each node under on the page `rel`.
+fn headings_by_node(
+    is_folder: bool,
+    rel: &str,
+    ties: &[(NodeKey, &Cell)],
+) -> BTreeMap<NodeKey, BTreeSet<Cell>> {
+    let mut by_node: BTreeMap<NodeKey, BTreeSet<Cell>> = BTreeMap::new();
+    for &(node, cell) in ties {
+        let heading = match DocPlace::parse(cell, is_folder) {
+            Some(DocPlace::Heading(heading)) => heading,
+            Some(DocPlace::FileHeading { file, heading }) if file.to_string() == rel => heading,
+            Some(DocPlace::FileHeading { .. }) | None => continue,
+        };
+        by_node.entry(node).or_default().insert(heading);
     }
-    text
+    by_node
+}
+
+/// The heading each section of `page` stands under by `tied`, in order: its own while an item of it is tied there, else one its items are tied to that no other section has.
+fn headings_now(page: &ResolvedPage, tied: &BTreeMap<NodeKey, BTreeSet<Cell>>) -> Vec<Cell> {
+    let mut taken: BTreeSet<&Cell> = page.sections.iter().map(|s| &s.heading).collect();
+    (page.sections.iter())
+        .map(|section| {
+            let own: BTreeSet<&Cell> = (section.planned.items.iter())
+                .filter_map(|key| tied.get(key))
+                .flatten()
+                .collect();
+            if own.contains(&section.heading) {
+                return section.heading.clone();
+            }
+            let Some(&free) = own.iter().find(|heading| !taken.contains(**heading)) else {
+                return section.heading.clone();
+            };
+            taken.insert(free);
+            free.clone()
+        })
+        .collect()
 }

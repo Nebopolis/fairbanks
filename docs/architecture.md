@@ -207,12 +207,13 @@ Every retry of a task has a bound:
 | Bound | Value | What happens there |
 |---|---|---|
 | Results sent back | 3 | The task moves to a stronger model. It gets stuck instead when there is none or when a person named the model. |
-| Moves to a stronger model | 1 | The count of results sent back starts again. |
+| Moves to a stronger model | 1 | The move starts the count of results sent back again. When that count is full once more, the task gets stuck. |
 | Times it is blocked on upstream work | 6 | The next block makes the task stuck. |
-| Sessions that end with nothing submitted | 3 | The task gets stuck, and a person decides. |
-| Retries of a check that broke off with no verdict | 1 | The task gets stuck. |
+| Sessions in a row that end with nothing submitted | 3 | The task gets stuck, and a person decides. |
+| Sessions the host starts again on its own | 2 | The task gets stuck, and a person decides. |
+| Retries of a check that broke off with no verdict | 1 | The task gets stuck when the result is lost again. |
 
-A worker's unsubmitted edits survive these failures, and a relaunched worker starts from them.
+A worker's edits survive these failures, submitted or not, and the next worker of the task starts from them. When the host cannot read the edits, the task gets stuck and the worktree stays on disk.
 
 ## The contract of a target
 
@@ -268,8 +269,8 @@ The caller gets its answer last.
 
 Work starts only after the save, so a crash leaves no running work that the saved state does not know.
 
-> [!WARNING]
-> A failed save is the exception. The host reports it and goes on, so work can start that the saved state does not record.
+> [!NOTE]
+> When a save fails, the host reports it on every open feed but the workers', and tries again on its next turn. The new state is not published and its work does not start until a save succeeds. The caller still gets its answer.
 
 ### One claim on a checkout
 
@@ -285,8 +286,8 @@ A worker works in its own git worktree. The host or the agent runtime makes it, 
 
 A land changes the checkout and the branch together. It runs these steps in `fair-git`:
 
-1. Check that the checkout is on the branch, at the commit the land was built on, with no untracked file of a person in the way.
-2. Move the tracked files. Git refuses this step when a person has edited one of them.
+1. Check that the checkout is on the branch, at the commit the land was built on. Check that no untracked or newly staged file of a person is in the way, and that no person edited an untracked file the land writes.
+2. Move the tracked files. The land is refused here when a person has edited or deleted one of them.
 3. Write the files git does not track.
 4. Add the lines that hide those files to the local exclude file.
 5. Move the branch and the journal's refs in one transaction.
@@ -296,19 +297,22 @@ If a step after the first fails, the land restores the files it wrote and keeps 
 | End | Meaning |
 |---|---|
 | `landed` | The branch moved. |
-| `refused` | A person's file or edit is in the way. |
-| `stale` | The branch moved first, so the land must be built again. |
+| `refused` | A person's file, edit or deletion is in the way. The refusal names each path. |
+| `stale` | The branch moved first, or the checkout is on another branch. The land must be built again. |
 | `unrestored` | The restore met a person's file or edit, or a file that git may have half written. The land stays begun, and the host tries the restore again. |
 
-If git or a file fails, the land gives an error instead of an end, and the checkout is back at the files from before the land. If the restore fails too, the land stays begun, as it does after `unrestored`.
+If git or a file fails, the land gives an error instead of an end, and the checkout is back at the files from before the land. When the branch moved and cannot go back, the change's files stay beside it, and the error names the branch. After an error the host reads the [journal](#a-journal-of-each-land), as it does after a crash. If the restore fails too, the land stays begun, as it does after `unrestored`.
 
-A restore after an error or a crash, or one that is tried again, knows only what the files hold now. This decides what happens to each file:
+When the journal says that the branch did not move, the host restores the checkout from what the files hold now. It does the same when it tries a restore again. This decides what happens to each file that git tracks:
 
 | The file holds | What the restore does |
 |---|---|
 | What the land writes, or the file is gone | Puts the old file back, also when a person had made the same change. |
-| Something else, while git's index or another file shows that the land moved files | Stops and leaves the land begun, because the file is a person's edit or half written by git. |
+| What it held before the land | Leaves it. |
+| Something else, while git's index or another tracked file shows that the land moved files | Stops, puts no file back and leaves the land begun, because the file is a person's edit or half written by git. |
 | Something else, and nothing shows that the land moved files | Keeps the file as a person's edit and forgets the land. A file that git had half written then stays that way. |
+
+A file that git does not track goes back only while it holds what the land wrote.
 
 > [!NOTE]
 > A killed git can leave the file `index.lock` in the checkout's git folder. The land then stays begun until you remove that file.
@@ -317,17 +321,17 @@ A restore after an error or a crash, or one that is tried again, knows only what
 
 Before a land moves the branch, `fair-project` records its commit and its base as git refs. When the branch moves, a `landed` mark moves with it in the same transaction. The branch moves first, so a mark always means that the branch moved.
 
-After a crash, the next host reads the journal. A land with the mark is finished. The host treats a land without it as one that never moved the branch, so it restores the checkout and forgets the land. If a person's edits stop the restore, the land stays begun, and the host tries again later.
+After a crash, the next host reads the journal. A land with the mark is finished. For a land without it, the host looks at the branch. If the branch holds the land's commit, the host moves the refs that were left and counts the land as landed. In a [tooled project](usage.md#project-settings), a land that changes no code moves only the design branch, so the host looks at that one. If the commit is not there, the host restores the checkout and forgets the land. If a person's edits stop the restore, the land stays begun, and the host tries again later.
 
 > [!NOTE]
-> Git writes the refs of a transaction one after another. A crash between the branch and the mark leaves a branch that moved with no mark, and the host still restores the checkout to the files from before the land.
+> Git writes the refs of a transaction one after another. A crash between the branch and the mark leaves a branch that moved with no mark. The host then finishes the land.
 
 ### One result for each check
 
 `fair-run` queues declared checks and runs each in a slot of a pool of separate checkouts. The design check runs inside the process and needs no slot.
 
 - Slots go out in the order of the asks.
-- A second ask for the same check on the same commit joins the first run, unless a person stopped that run. For a declared check, the ignored files it copies in must be the same too.
+- A second ask for the same check on the same commit and the same files joins the first run, unless a person stopped that run. For a declared check, the ignored files it copies in must be the same too.
 - Each asker hears once. A lost thread gives "no verdict", never a pass. So does a declared check that ends because the pool stops.
 - When a person stops a run, those who wait hear of it within 6 seconds, even if the program goes on. The run keeps its slot until the program ends.
 

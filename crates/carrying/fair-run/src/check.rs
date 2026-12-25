@@ -176,13 +176,27 @@ impl CheckResult {
         CheckResult { declared, ..result }
     }
 
-    /// The result of the run `call` on the tree `on` digests whose program `end` says ended without the output the run judges: it ended with no verdict, or failed, or exited well and wrote nothing, which fails. It names no path, since what failed is not a file to write again.
+    /// The result of the run `call` on the tree `on` digests whose program `end` says ended without the output the run judges: it ended with no verdict, or failed, or exited well and wrote nothing, which fails. It says which before what the program printed, and names no path, since what failed is not a file to write again.
     pub(crate) fn unran(call: Called, on: Digest, end: &End) -> CheckResult {
-        let outcome = match end.by().verdict() {
-            CheckEnd::Passed => CheckEnd::Failed,
-            other => other,
+        let (outcome, why) = match end.by().verdict() {
+            CheckEnd::Passed => (
+                CheckEnd::Failed,
+                "the program ended well and wrote nothing to the file its last argument names, where the run reads its results".to_owned(),
+            ),
+            other => (other, format!("the program {}", end.by())),
         };
-        CheckResult::printed((call, on), end, outcome, BTreeMap::new())
+        let printed = end.printed().excerpt(EXCERPT_END, EXCERPT_END).to_string();
+        let shown = if printed.is_empty() {
+            why
+        } else {
+            format!("{why}; it printed:\n{printed}")
+        };
+        CheckResult::of(
+            (call, Some(on)),
+            outcome,
+            Shown::Printed(shown),
+            BTreeMap::new(),
+        )
     }
 
     /// The result of `call` on the tree `on` digests whose program ended as `end` says with `outcome`, showing what it printed and how it ended.
@@ -312,10 +326,48 @@ impl CheckResult {
         self.outcome.failed()
             && !self.relaxed
             && matches!(self.call, Called::Run(_))
-            && self
-                .departing
-                .as_ref()
-                .is_some_and(|run| run.only_unsupported)
+            && (self.departing.as_ref())
+                .is_some_and(|run| run.only_unsupported && run.mismatches.is_empty())
+    }
+
+    /// This run's result less its mismatches, which ask for an investigation: it passes when nothing else failed it.
+    #[must_use]
+    pub fn less_mismatches(&self) -> CheckResult {
+        let Some(departing) = (self.departing.as_deref()).filter(|run| !run.mismatches.is_empty())
+        else {
+            return self.clone();
+        };
+        self.left(Departing {
+            mismatches: Vec::new(),
+            ..departing.clone()
+        })
+    }
+
+    /// It with `departing` left of what it found.
+    fn left(&self, departing: Departing) -> CheckResult {
+        let outcome = if departing.fails() {
+            CheckEnd::Failed
+        } else {
+            CheckEnd::Passed
+        };
+        CheckResult {
+            outcome,
+            departing: Some(Box::new(departing)),
+            ..self.clone()
+        }
+    }
+
+    /// Each mismatch its judgement found, as the key it keeps in every run and the line that says it.
+    pub fn mismatches(&self) -> impl Iterator<Item = (&str, &str)> {
+        (self.departing.iter())
+            .flat_map(|departing| &departing.mismatches)
+            .map(|mismatch| (mismatch.key.as_str(), mismatch.line.as_str()))
+    }
+
+    /// Whether it is a run that gave no judgement, so what it does not name may still hold.
+    #[must_use]
+    pub fn unjudged(&self) -> bool {
+        matches!(self.call, Called::Run(_)) && self.departing.is_none()
     }
 
     /// This run's result less each error and mismatch that `before`, the same run on the tree its change started from, finds too, and those as a result of their own: the result whole and none when this is no failed run of `before`'s stage or `before` finds none of them. A mismatch is the same by its key, since a recording made again moves its line. A run left with no error, no mismatch and nothing missing passes.
@@ -336,21 +388,11 @@ impl CheckResult {
         if stage != earlier || !self.outcome.failed() || none_inherited {
             return (self.clone(), None);
         }
-        let own = Departing {
+        let left = self.left(Departing {
             errors: own,
             mismatches: new,
             ..departing.clone()
-        };
-        let outcome = if own.fails() {
-            CheckEnd::Failed
-        } else {
-            CheckEnd::Passed
-        };
-        let left = CheckResult {
-            outcome,
-            departing: Some(Box::new(own)),
-            ..self.clone()
-        };
+        });
         let theirs = CheckResult {
             departing: Some(Box::new(Departing {
                 errors: inherited,
@@ -2391,25 +2433,54 @@ error: could not compile `fair-ties` (lib) due to 2 previous errors
         }
     }
 
+    /// A failed stage run that departs by `departures`.
+    fn departed(departures: Departures, only_unsupported: bool) -> CheckResult {
+        let stage: StageKey = "3k9m2x7q/adapters".parse().unwrap();
+        CheckResult::of(
+            (Called::Run(stage), Some(Digest::of(b"tree"))),
+            CheckEnd::Failed,
+            Shown::Printed(String::new()),
+            BTreeMap::new(),
+        )
+        .departing(
+            "spec".parse().unwrap(),
+            departures,
+            Vec::new(),
+            only_unsupported,
+        )
+    }
+
+    #[test]
+    fn a_run_less_its_mismatches_fails_by_what_else_failed_it() {
+        let run = |errors: &[&str], only_unsupported| {
+            let departures = Departures {
+                errors: errors.iter().map(|&error| error.to_owned()).collect(),
+                mismatches: vec![mismatch("lock", "3")],
+                missing: Vec::new(),
+            };
+            departed(departures, only_unsupported)
+        };
+        let left = run(&[], false).less_mismatches();
+        assert_eq!(left.outcome(), CheckEnd::Passed);
+        assert_eq!(left.mismatches().count(), 0);
+
+        let unread = run(&["error[verify.trace_unread] line 4"], false).less_mismatches();
+        assert_eq!(unread.outcome(), CheckEnd::Failed);
+        assert!(!unread.only_unsupported());
+
+        let partial = run(&["error[verify.partial_coverage] op"], true);
+        assert!(!partial.only_unsupported());
+        assert!(partial.less_mismatches().only_unsupported());
+    }
+
     #[test]
     fn a_mismatch_that_only_moved_its_line_was_there_before() {
         let run = |mismatches: Vec<Mismatch>| {
-            let stage: StageKey = "3k9m2x7q/adapters".parse().unwrap();
-            CheckResult::of(
-                (Called::Run(stage), Some(Digest::of(b"tree"))),
-                CheckEnd::Failed,
-                Shown::Printed(String::new()),
-                BTreeMap::new(),
-            )
-            .departing(
-                "spec".parse().unwrap(),
-                Departures {
-                    mismatches,
-                    ..Departures::default()
-                },
-                Vec::new(),
-                false,
-            )
+            let departures = Departures {
+                mismatches,
+                ..Departures::default()
+            };
+            departed(departures, false)
         };
         let before = run(vec![mismatch("lock", "3")]);
 

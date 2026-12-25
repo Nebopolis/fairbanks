@@ -9,12 +9,19 @@
 
 mod common;
 
+use std::path::Path;
+
 use common::{FakeBackend, TestHost};
-use fair_carry::Said;
+use fair_agent::SessionState;
+use fair_carry::{
+    AskedWhy, Decided, Decision, DecisionKind, JobStands, MismatchId, Rewritten, Said, WhatIsWrong,
+};
 use fair_os::{Disk, Scratch};
-use fair_project::Repository;
-use fair_protocol::events::{Event, Fact};
-use fair_protocol::{Caller, Service, calls};
+use fair_project::{NonBlankWords, Repository, ViewCommit};
+use fair_protocol::events::Fact;
+use fair_protocol::statements::{ReviewEnd, ReviewOf, ReviewRange};
+use fair_protocol::views::Brief;
+use fair_protocol::{Caller, Error, EventId, Service, calls};
 use fair_target_verify::{
     BuiltinChecker, CheckOutcome, TraceEvent, check_design, format_jsonl_trace,
 };
@@ -47,7 +54,36 @@ echo '# fair-trace 1'
 printf '{"machine":"item_lifecycle","instance":"i","state":"%s","event":"finish","next":"%s","actions":[%s]}\n' "$before" "$state" "$actions"
 "#;
 
-fn carry(files: &[(&str, &str)], program: &str, broken: &str, reason: &str) {
+/// A trace of an item finished as its design says.
+const STAMPED: &str = r#"# fair-trace 1
+{"machine":"item_lifecycle","instance":"i","state":"active","event":"finish","next":"done","actions":["stamp_finished"]}
+"#;
+
+/// The adapter's file, which its task writes.
+const ADAPTER: &str = "verify/run.sh";
+
+/// A job whose tip records a step that departs from its design.
+struct Mismatched {
+    scratch: Scratch,
+    backend: FakeBackend,
+    host: TestHost,
+    /// The one mismatch, with the line that says it.
+    found: (MismatchId, String),
+}
+
+/// A job settled on `program`, whose steps its adapter records.
+fn settled(files: &[(&str, &str)], program: &str) -> (Scratch, FakeBackend, TestHost) {
+    let job = handed_in(files, program, |tip| vec![Said::Settled(tip)]);
+    ran(job.0.path(), 2);
+    job
+}
+
+/// A job whose adapter's task handed in a record of the steps of `program`, after which the job said what `ends` gives for its tip.
+fn handed_in(
+    files: &[(&str, &str)],
+    program: &str,
+    ends: impl Fn(ViewCommit) -> Vec<Said>,
+) -> (Scratch, FakeBackend, TestHost) {
     let scratch = Scratch::new().unwrap();
     let root = scratch.path();
     common::git_in(root, &["init", "--quiet", "-b", "main"]);
@@ -86,59 +122,311 @@ fn carry(files: &[(&str, &str)], program: &str, broken: &str, reason: &str) {
     };
     host.brief(&Caller::worker(worker), calls::Brief {})
         .unwrap();
-    let dir = backend.worktree(root, launch.name());
-    let log = root.join(".git/runs");
-    let adapter = dir.join("verify/run.sh");
-    common::write(
-        &adapter,
-        &format!(
-            "#!/bin/sh\nset -eu\nsh -e items.sh > \"$1\"\necho ran >> '{}'\n",
-            log.display()
-        ),
+    let log = root.join(LOG);
+    write_adapter(
+        &backend.worktree(root, launch.name()),
+        &format!("sh -e items.sh > \"$1\"\necho ran >> '{}'\n", log.display()),
     );
-    Disk::set_mode(&adapter, 0o755).unwrap();
-    let outcome = |since| {
-        let events = host.events(calls::Events { since });
-        let mut ends = events.iter().map(Event::fact).filter(|f| f.is_settle());
-        let (Some(Fact::Engine(said)), None) = (ends.next(), ends.next()) else {
-            panic!("expected one settle: {events:?}");
-        };
-        said.clone()
-    };
     let since = host.newest();
     host.done(worker, "observe the item lifecycle").unwrap();
-    assert_eq!(outcome(since), Said::Settled(repo.head().unwrap()));
-    assert_eq!(common::text_of(&log).unwrap(), "ran\nran\n");
+    assert_eq!(settles(&host, since), ends(repo.head().unwrap()));
+    drop(repo);
+    (scratch, backend, host)
+}
 
+/// A line for each run of the adapter.
+const LOG: &str = ".git/runs";
+
+fn ran(root: &Path, times: usize) {
+    assert_eq!(
+        common::text_of(root.join(LOG)).unwrap(),
+        "ran\n".repeat(times)
+    );
+}
+
+/// A job settled on `program`, then on `broken`, whose recorded step departs from the design by `reason`: the settle asks a review what is wrong.
+fn carry(files: &[(&str, &str)], program: &str, broken: &str, reason: &str) -> Mismatched {
+    let (scratch, backend, host) = settled(files, program);
     let since = host.newest();
-    common::write(root.join("items.sh"), broken);
+    common::write(scratch.path().join("items.sh"), broken);
     host.poke();
-    let result = outcome(since);
-    assert_eq!(common::text_of(&log).unwrap(), "ran\nran\nran\n");
-    let Said::ChecksFailed { at, failed, .. } = result else {
-        panic!("expected a failed settle for {reason}: {result:?}");
-    };
-    assert_eq!(at, repo.head().unwrap());
-    let [failure] = failed.as_slice() else {
-        panic!("{failed:?}")
-    };
-    let check = format!("run:{}/adapters", common::id_of(root, "spec"));
-    assert_eq!(failure.check(), check.parse().unwrap());
-    let detail = common::excerpt(failure);
+    ran(scratch.path(), 3);
+    assert_eq!(settles(&host, since), []);
+    assert_eq!(stands(&host), JobStands::Checking);
+    let found = asked_about(&host, &backend).expect("the review is asked about no mismatch");
     assert!(
-        detail.contains("verify.trace_mismatch") && detail.contains(reason),
-        "{detail}"
+        found.1.contains(ADAPTER) && found.1.contains(reason),
+        "{found:?}"
+    );
+    Mismatched {
+        scratch,
+        backend,
+        host,
+        found,
+    }
+}
+
+/// The mismatch the brief of the newest reviewer asks about, if any.
+fn asked_about(host: &TestHost, backend: &FakeBackend) -> Option<(MismatchId, String)> {
+    let brief = host.brief(&reviewer_of(backend), calls::Brief {}).unwrap();
+    let Brief::Review(brief) = brief else {
+        panic!("{brief:?}")
+    };
+    assert!(brief.mismatches.len() < 2, "{:?}", brief.mismatches);
+    brief.mismatches.into_iter().next()
+}
+
+/// Writes the adapter that runs `body` in the worktree `dir`.
+fn write_adapter(dir: &Path, body: &str) {
+    let adapter = dir.join(ADAPTER);
+    common::write(&adapter, &format!("#!/bin/sh\nset -eu\n{body}"));
+    Disk::set_mode(&adapter, 0o755).unwrap();
+}
+
+/// What the engine said after `since` that a settle ends with.
+fn settles(host: &TestHost, since: Option<EventId>) -> Vec<Said> {
+    (host.events(calls::Events { since }).iter())
+        .filter_map(|event| match event.fact() {
+            Fact::Engine(said) if said.is_settle() => Some(said.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn stands(host: &TestHost) -> JobStands {
+    host.status(calls::Status {}).slot.stands
+}
+
+/// The newest reviewer launched.
+fn reviewer_of(backend: &FakeBackend) -> Caller {
+    let reviewers = backend.reviewers();
+    Caller::worker(&reviewers.last().expect("no review was asked").0)
+}
+
+fn words(text: &str) -> NonBlankWords {
+    NonBlankWords::try_from(common::sent(text)).unwrap()
+}
+
+impl Mismatched {
+    /// A job whose code finishes an item without the stamp its design asks for.
+    fn unstamped() -> Mismatched {
+        carry(
+            &[("design/items.fair", SMALL)],
+            FINISH,
+            &FINISH.replace(" stamp_finished;", ""),
+            "stamp_finished",
+        )
+    }
+
+    /// The newest reviewer ends with `answer` on the mismatch.
+    fn answer(&self, answer: WhatIsWrong) -> Result<(), Error> {
+        let end = ReviewEnd {
+            mismatches: [(self.found.0, answer)].into(),
+            ..ReviewEnd::default()
+        };
+        let ended = (self.host).reviewed(&reviewer_of(&self.backend), calls::Reviewed { end });
+        self.host.drained();
+        ended
+    }
+
+    /// The reviewer says the recording is wrong, and the task that writes it again leaves `body` in it.
+    fn written_again(&self, body: &str) {
+        self.answer(recording(ADAPTER)).unwrap();
+        let workers = common::workers_of(&self.host, &self.backend, "adapters");
+        let (worker, launch) = workers.last().unwrap();
+        let brief = (self.host.brief(&Caller::worker(worker), calls::Brief {})).unwrap();
+        let Brief::Task(brief) = brief else {
+            panic!("{brief:?}")
+        };
+        let task = brief.task.to_string();
+        assert!(
+            task.contains("It reads the wrong program.") && task.contains(&self.found.1),
+            "{task}"
+        );
+        write_adapter(
+            &(self.backend).worktree(self.scratch.path(), launch.name()),
+            body,
+        );
+        self.host.done(worker, "record the steps again").unwrap();
+    }
+
+    /// The job waits on a person over the mismatch, for `asked`.
+    fn waits_on_a_person(&self, asked: impl Fn(&AskedWhy) -> bool) {
+        let kind = DecisionKind::Mismatch;
+        assert_eq!(stands(&self.host), JobStands::Decides { kind });
+        let decisions = self.host.status(calls::Status {}).slot.decisions;
+        let [Decision::Mismatch { id, asked: why, .. }] = decisions.as_slice() else {
+            panic!("{decisions:?}")
+        };
+        assert_eq!(*id, self.found.0);
+        assert!(asked(why), "{why:?}");
+    }
+}
+
+/// The answer that `file` records the wrong steps.
+fn recording(file: &str) -> WhatIsWrong {
+    WhatIsWrong::Rewrite {
+        wrong: Rewritten::Recording,
+        files: vec![file.parse().unwrap()],
+        why: words("It reads the wrong program."),
+    }
+}
+
+#[test]
+fn a_recording_a_reviewer_says_is_wrong_is_written_again_and_the_job_settles() {
+    let job = Mismatched::unstamped();
+    let since = job.host.newest();
+    job.written_again(&format!("cat > \"$1\" <<'TRACE'\n{STAMPED}TRACE\n"));
+    let ends = settles(&job.host, since);
+    assert!(matches!(ends.as_slice(), [Said::Settled(_)]), "{ends:?}");
+    assert_eq!(stands(&job.host), JobStands::Settled);
+    assert_eq!(job.backend.reviewers().len(), 1);
+}
+
+#[test]
+fn a_mismatch_there_again_after_its_fix_waits_on_a_person() {
+    let job = Mismatched::unstamped();
+    job.written_again("sh -e items.sh > \"$1\"\n# Written again.\n");
+    job.waits_on_a_person(|asked| *asked == AskedWhy::NotCleared);
+    assert_eq!(job.backend.reviewers().len(), 1);
+}
+
+#[test]
+fn a_first_recording_that_departs_is_taken_and_a_review_is_asked_what_is_wrong() {
+    let unstamped = FINISH.replace(" stamp_finished;", "");
+    let files = [("design/items.fair", SMALL)];
+    let (_scratch, backend, host) = handed_in(&files, &unstamped, |_| Vec::new());
+    assert_eq!(stands(&host), JobStands::Checking);
+    let (_, line) = asked_about(&host, &backend).unwrap();
+    assert!(line.contains("stamp_finished"), "{line}");
+}
+
+#[test]
+fn what_else_fails_a_run_with_a_mismatch_is_said_at_once() {
+    let (scratch, backend, host) = settled(&[("design/items.fair", SMALL)], FINISH);
+    let since = host.newest();
+    let unstamped = FINISH.replace(" stamp_finished;", "");
+    let unread = format!("{unstamped}echo 'no step'\n");
+    common::write(scratch.path().join("items.sh"), &unread);
+    host.poke();
+    let ends = settles(&host, since);
+    let [Said::ChecksFailed { failed, .. }] = ends.as_slice() else {
+        panic!("{ends:?}")
+    };
+    let detail = common::excerpt(&failed[0]);
+    assert!(detail.contains("verify.trace_unread"), "{detail}");
+    assert!(asked_about(&host, &backend).is_some());
+    assert_eq!(stands(&host), JobStands::Checking);
+}
+
+#[test]
+fn a_recording_that_leaves_out_a_step_goes_back_to_its_task() {
+    let job = Mismatched::unstamped();
+    job.answer(recording(ADAPTER)).unwrap();
+    let workers = common::workers_of(&job.host, &job.backend, "adapters");
+    let (worker, launch) = workers.last().unwrap();
+    (job.host.brief(&Caller::worker(worker), calls::Brief {})).unwrap();
+    let dir = job.backend.worktree(job.scratch.path(), launch.name());
+    write_adapter(&dir, "echo '# fair-trace 1' > \"$1\"\n");
+    let refused = job.host.done(worker, "record no step").unwrap_err();
+    assert!(refused.to_string().contains("no trace covers"), "{refused}");
+
+    // One that prints its results leaves the file the run reads empty, and is told so.
+    write_adapter(&dir, "sh -e items.sh\n");
+    let refused = job.host.done(worker, "print the steps").unwrap_err();
+    let refused = refused.to_string();
+    assert!(
+        refused.contains("wrote nothing to the file its last argument names")
+            && refused.contains("it printed:\n# fair-trace 1"),
+        "{refused}"
     );
 }
 
 #[test]
-fn finish_without_the_required_stamp_fails_at_settle() {
-    carry(
-        &[("design/items.fair", SMALL)],
-        FINISH,
-        &FINISH.replace(" stamp_finished;", ""),
-        "stamp_finished",
-    );
+fn a_review_that_ends_with_no_answer_leaves_its_mismatch_to_a_person() {
+    let job = Mismatched::unstamped();
+    let reviewers = job.backend.reviewers();
+    (job.backend).set_state(&reviewers[0].0, SessionState::Blocked);
+    job.host.observe_workers().unwrap();
+    job.waits_on_a_person(|asked| *asked == AskedWhy::ReviewLost);
+}
+
+#[test]
+fn a_settle_asks_its_review_behind_one_that_runs() {
+    let (scratch, backend, host) = settled(&[("design/items.fair", SMALL)], FINISH);
+    let of = ReviewOf::Reviewer(ReviewRange::Next);
+    (host.arc()).review(calls::Review { of }).unwrap();
+    assert_eq!(asked_about(&host, &backend), None);
+
+    let unstamped = FINISH.replace(" stamp_finished;", "");
+    common::write(scratch.path().join("items.sh"), &unstamped);
+    host.poke();
+    assert_eq!(stands(&host), JobStands::Checking);
+    assert_eq!(backend.reviewers().len(), 1);
+
+    let end = ReviewEnd::default();
+    (host.arc())
+        .reviewed(&reviewer_of(&backend), calls::Reviewed { end })
+        .unwrap();
+    host.drained();
+    assert_eq!(backend.reviewers().len(), 2);
+    assert!(asked_about(&host, &backend).is_some());
+}
+
+#[test]
+fn a_design_a_reviewer_says_is_wrong_waits_on_a_person_who_lets_it_stand() {
+    let job = Mismatched::unstamped();
+    let design = job.answer(WhatIsWrong::Design {
+        edit: words("Drop the stamp from item_lifecycle."),
+        why: words("Nothing reads the stamp."),
+    });
+    design.unwrap();
+    job.waits_on_a_person(|asked| matches!(asked, AskedWhy::DesignWrong { .. }));
+
+    let since = job.host.newest();
+    let mismatch = job.found.0;
+    let stand = Decided::LetStand { mismatch };
+    job.host.decide_engine(stand.clone()).unwrap();
+    let ends = settles(&job.host, since);
+    let [Said::ChecksFailed { failed, .. }] = ends.as_slice() else {
+        panic!("{ends:?}")
+    };
+    let detail = common::excerpt(&failed[0]);
+    assert!(detail.contains("verify.trace_mismatch"), "{detail}");
+    assert_eq!(stands(&job.host), JobStands::Settled);
+    assert_eq!(job.backend.reviewers().len(), 1);
+    assert!(job.host.decide_engine(stand).is_err());
+}
+
+#[test]
+fn a_person_has_a_mismatch_investigated_again() {
+    let job = Mismatched::unstamped();
+    let unknown = || WhatIsWrong::Unknown {
+        why: words("The design and the code are as old."),
+    };
+    job.answer(unknown()).unwrap();
+    job.waits_on_a_person(|asked| matches!(asked, AskedWhy::NotTold { .. }));
+
+    let mismatch = job.found.0;
+    (job.host)
+        .decide_engine(Decided::Investigate { mismatch })
+        .unwrap();
+    assert_eq!(stands(&job.host), JobStands::Checking);
+    assert_eq!(job.backend.reviewers().len(), 2);
+    job.answer(unknown()).unwrap();
+    job.waits_on_a_person(|asked| matches!(asked, AskedWhy::NotTold { .. }));
+}
+
+#[test]
+fn a_reviewer_answers_each_mismatch_with_files_a_task_writes() {
+    let job = Mismatched::unstamped();
+    let end = ReviewEnd::default();
+    let silent = (job.host).reviewed(&reviewer_of(&job.backend), calls::Reviewed { end });
+    assert!(silent.is_err());
+    // The person's own program, which no task writes.
+    assert!(job.answer(recording("items.sh")).is_err());
+    assert_eq!(stands(&job.host), JobStands::Checking);
+    job.answer(recording(ADAPTER)).unwrap();
 }
 
 #[test]

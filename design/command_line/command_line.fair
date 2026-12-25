@@ -104,7 +104,9 @@ fn run(command: Command, found: Found) → ExitCode
   | Command.design { op = @design_op }, _ → `exit`(
     run_design(design_op, found.design, found.topic_known)
   )
-  | Command.lift { @what, etc }, _ → `exit`(lift(what, found.design ≠ none, found.lifted))
+  | Command.lift { @what, @scip, @rustc, @inside, etc }, _ → `exit`(
+    lift(what, inside ∨ scip ≠ none ∨ rustc ≠ none, found.design ≠ none, found.lifted)
+  )
   | Command.check { @name, @words, @work_limit, @timeline_limit, etc }, _ → exit_of_check(
     run_check(name, words, prover_limits(work_limit, timeline_limit), checks_of(found.design))
   )

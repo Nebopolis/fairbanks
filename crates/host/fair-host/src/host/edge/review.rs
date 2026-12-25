@@ -157,11 +157,15 @@ pub(super) fn review_brief(host: &Host, review: &Review) -> Result<Brief, Error>
     let design = design_view.words().widen();
     let running = review.change();
     let reads_all = review.whole() && running.is_none();
+    let slot = now_pub.carrying.slot();
     Ok(Brief::Review(ReviewBrief {
         running,
         from: review.from(),
         to: review.tip(),
         fork: review.fork().clone(),
+        mismatches: (review.mismatches().iter())
+            .filter_map(|id| Some((*id, slot.mismatch(*id)?.to_owned())))
+            .collect(),
         changed,
         messages: messages(repo, (review.from_on(), review.on(), review.fork()))?,
         decisions: decision_events(&now_pub.events),
@@ -241,7 +245,7 @@ pub(super) fn reviewer_finding(
     })
 }
 
-/// A reviewer's end: the rows it closes, read against the tip it reviews; then it retires.
+/// A reviewer's end: the rows it closes, read against the tip it reviews, and what is wrong at each mismatch it was asked about, whose files a unit writes; then it retires.
 pub(super) fn reviewed(host: &Host, caller: &Caller, call: calls::Reviewed) -> Result<(), Error> {
     let worker = host.member_of(caller).worker()?;
     let review = reviewing(host, &worker).ok_or(Error::from(CallRefused::NotReviewer))?;
@@ -263,8 +267,18 @@ pub(super) fn reviewed(host: &Host, caller: &Caller, call: calls::Reviewed) -> R
             closes.push(entry);
         }
     }
+    let mismatches = call.end.mismatches;
+    if !mismatches.is_empty() {
+        let job = &host.shared.job;
+        let unwritten = (host.shared.now().carrying)
+            .unwritten(&job.engine, &job.repo, mismatches.values())
+            .map_err(crate::Error::from)?;
+        if let Some(why) = unwritten {
+            return Err(Error::from(CallRefused::Unscoped(why)));
+        }
+    }
     host.on_owner(move |owner, promise| {
-        let ended = owner.review_ended(id, Some(ReviewEnd { closes }));
+        let ended = owner.review_ended(id, Some(ReviewEnd { closes, mismatches }));
         promise.keep(ended.map_err(|refused| crate::Error::from(CallRefused::Review(refused))));
     })
 }

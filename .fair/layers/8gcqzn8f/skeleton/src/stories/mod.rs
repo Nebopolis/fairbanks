@@ -234,8 +234,8 @@ impl Story {
         todo!()
     }
 
-    /// The workspace a worker of the task `start` names hands back: a worktree of its input with `diff` written over it, as it stands, saying `summary`.
-    fn handed(&self, start: &TaskStart, diff: Diff, summary: &str) -> Handed {
+    /// The workspace a worker of the task `start` names hands back, which `carrying` holds: a worktree of its input with `diff` written over it, as it stands, saying `summary`.
+    fn handed(&self, carrying: &Carrying, start: &TaskStart, diff: Diff, summary: &str) -> Handed {
         todo!()
     }
 
@@ -1764,6 +1764,67 @@ fn a_waiting_owner_task_that_holds_only_the_asked_file_runs_ahead_of_the_reader_
 
 /// The reader of `table.rs` files the replayed finding on `code.rs`, whose owner waits on it, and hands back what it may write of `table.rs` and `ties.rs`, which compile only once `code.rs` makes `Link`'s shape crate-visible: it parks on its kept edits, a task that writes `code.rs` runs ahead of it with the finding in its brief, and the reader then lands on its kept edits. Gives the task that ran ahead.
 fn reader_lands_after_the_owners_edit(story: &Story, host: &mut Host<'_>) -> TaskId {
+    todo!()
+}
+
+#[test]
+fn a_task_parked_again_with_nothing_new_still_holds_its_kept_edits() {
+    todo!()
+}
+
+/// Retries the one stuck task of `host` from its saved edits: whether its next worker starts from kept edits, and the summary it starts with.
+fn retried_from_saved_edits(host: &mut Host<'_>, story: &Story) -> (bool, Option<String>) {
+    todo!()
+}
+
+#[test]
+fn a_handed_result_whose_check_the_machine_loses_twice_is_kept_for_a_retry() {
+    todo!()
+}
+
+#[test]
+fn a_handed_result_whose_judge_read_fails_twice_is_kept_for_a_retry() {
+    todo!()
+}
+
+#[test]
+fn a_chosen_review_of_a_running_change_leaves_the_next_range_where_it_was() {
+    todo!()
+}
+
+#[test]
+fn a_reader_refused_room_opens_once_the_review_ends() {
+    todo!()
+}
+
+#[test]
+fn a_run_whose_input_git_lost_is_owed_again() {
+    todo!()
+}
+
+#[test]
+fn a_change_whose_land_runs_is_not_set_aside() {
+    todo!()
+}
+
+/// In the person's own session, a later change whose last tile keeps the only seat still starts its first task.
+#[test]
+fn a_session_of_one_seat_starts_the_next_change() {
+    todo!()
+}
+
+#[test]
+fn an_answer_that_unsettles_the_tip_drops_the_settle_commit_owed_before_it() {
+    todo!()
+}
+
+#[test]
+fn a_build_read_before_a_finish_lands_nothing_after_it() {
+    todo!()
+}
+
+#[test]
+fn a_build_that_changes_nothing_leaves_a_refused_land_refused() {
     todo!()
 }
 

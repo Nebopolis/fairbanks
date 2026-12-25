@@ -24,13 +24,15 @@ use crate::aside::{ReviewAsk, ReviewRun, ReviewerId, Reviews, Supervising};
 use crate::change::{Change, PhaseKind};
 use crate::job::{BuildOf, Flight, JobCommit, LandAsk, LandRan, Unbuilt};
 use crate::look::SlotRead;
+use crate::mismatch::answer_refused;
 use crate::state::StateFoundKind;
 use crate::task::{NoticeKind, RetryFrom, Taken};
 use crate::waiting::RowNote;
 use crate::{
-    CarryError, Carrying, ChangeId, Engine, FreshStart, Handed, NoChange, Notice, OverrideRead,
-    Phase, ReaderStart, ReadingRefused, Refused, ReportRefused, Rerun, Row, RowId, SeatId,
-    SlotReadout, StateFound, TaskId, TaskStart, TaskView, UnreadSpan, Verdict,
+    AskedWhy, CarryError, Carrying, ChangeId, Engine, FreshStart, Handed, MismatchId, NoChange,
+    Notice, OverrideRead, Phase, ReaderStart, ReadingRefused, Refused, ReportRefused, Rerun, Row,
+    RowId, SeatId, SlotReadout, StateFound, TaskId, TaskStart, TaskView, UnreadSpan, Verdict,
+    WhatIsWrong,
 };
 
 /// Where the job's change slot stands, saved in the state's one form, its change's plan in the form `P` takes.
@@ -149,7 +151,7 @@ impl Slot<SavedPlan> {
         }
     }
 
-    /// The slot a restart resumes, and the change it drops because git no longer holds its input: a span being read is read again, and a change's plan is read again over its input, its `tasks`, its saved code `indexes`, and what it accepted, from where its edit began and what it accepted.
+    /// The slot a restart resumes, and the change it drops because git no longer holds its input, with the ask that change came from: a span being read is read again, and a change's plan is read again over its input, its `tasks`, its saved code `indexes`, and what it accepted, from where its edit began and what it accepted.
     pub(crate) fn restore(
         self,
         engine: &Engine,
@@ -158,11 +160,11 @@ impl Slot<SavedPlan> {
         tasks: &crate::task::Tasks,
         indexes: &BTreeMap<fair_lang::KindName, &fair_layer::Index>,
         found: &fair_layer::Found,
-    ) -> Result<(Slot<Plan>, Option<ChangeId>), CarryError> {
+    ) -> Result<(Slot<Plan>, Option<Lost>), CarryError> {
         let restored =
-            |change: Box<Change<_>>| -> Result<Result<Box<Change<Plan>>, ChangeId>, CarryError> {
+            |change: Box<Change<_>>| -> Result<Result<Box<Change<Plan>>, Lost>, CarryError> {
                 if !repository.holds(&change.input) {
-                    return Ok(Err(change.id));
+                    return Ok(Err((change.id, change.owed)));
                 }
                 let change = change.restore(engine, repository, from, tasks, indexes, found)?;
                 Ok(Ok(Box::new(change)))
@@ -195,6 +197,9 @@ impl Slot<SavedPlan> {
         })
     }
 }
+
+/// A change a restart finds without its input, and the ask it came from, which is owed again.
+pub(crate) type Lost = (ChangeId, crate::owed::DueAsk);
 
 /// The look's own marks, saved with the state as one part: what it named, indexed and followed, and where the settle stands. What the look asks is the owed work's.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -819,6 +824,15 @@ pub enum Decision {
         /// The open rows, each with what it says.
         rows: Vec<Row>,
     },
+    /// The code was seen to depart from its design, and no run clears it: ask a review again, or let it stand until the design changes there.
+    Mismatch {
+        /// The mismatch.
+        id: MismatchId,
+        /// What the code was seen to do, as the run that found it last says it.
+        what: String,
+        /// Why a person decides.
+        asked: AskedWhy,
+    },
 }
 
 impl Decision {
@@ -914,6 +928,10 @@ impl Decision {
                 rows: rows.iter().map(Row::id).collect(),
                 why: fair_base::SentWords::default(),
             }],
+            Decision::Mismatch { id, .. } => vec![
+                Decided::Investigate { mismatch: *id },
+                Decided::LetStand { mismatch: *id },
+            ],
         }
     }
 }
@@ -1011,6 +1029,16 @@ pub enum Decided {
         #[serde(default)]
         why: fair_base::SentWords,
     },
+    /// Check the tip again, and where it still finds the mismatch, ask a new review what is wrong.
+    Investigate {
+        /// The mismatch.
+        mismatch: MismatchId,
+    },
+    /// Let the mismatch stand until the design changes there: the job settles with it. Only a person makes this choice.
+    LetStand {
+        /// The mismatch.
+        mismatch: MismatchId,
+    },
 }
 
 impl Decided {
@@ -1030,7 +1058,9 @@ impl Decided {
             | Decided::FollowAgain { .. }
             | Decided::Agree { .. }
             | Decided::Refuse { .. }
-            | Decided::CloseOutdated { .. } => None,
+            | Decided::CloseOutdated { .. }
+            | Decided::Investigate { .. }
+            | Decided::LetStand { .. } => None,
         }
     }
 
@@ -1048,7 +1078,9 @@ impl Decided {
             | Decided::FollowAgain { .. }
             | Decided::Agree { .. }
             | Decided::Refuse { .. }
-            | Decided::CloseOutdated { .. } => None,
+            | Decided::CloseOutdated { .. }
+            | Decided::Investigate { .. }
+            | Decided::LetStand { .. } => None,
         }
     }
 
@@ -1058,7 +1090,8 @@ impl Decided {
             Decided::StartOver { .. }
             | Decided::Agree { .. }
             | Decided::Refuse { .. }
-            | Decided::CloseOutdated { .. } => !by.is_supervisor(),
+            | Decided::CloseOutdated { .. }
+            | Decided::LetStand { .. } => !by.is_supervisor(),
             Decided::Rebuild { .. }
             | Decided::SetAside { .. }
             | Decided::Retry { .. }
@@ -1067,16 +1100,19 @@ impl Decided {
             | Decided::RevertEdit { .. }
             | Decided::Continue { .. }
             | Decided::GoOn { .. }
-            | Decided::FollowAgain { .. } => true,
+            | Decided::FollowAgain { .. }
+            | Decided::Investigate { .. } => true,
         }
     }
 }
 
-/// A reviewer's end, as its `reviewed` call states it: the open rows it closes, each with why.
+/// A reviewer's end, as its `reviewed` call states it: the open rows it closes, each with why, and what is wrong at each mismatch it was asked about.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ReviewEnd {
     /// The rows it closes, each with why, as the reviewer sent it.
     pub closes: Vec<(RowId, fair_base::SentWords)>,
+    /// What is wrong at each mismatch it was asked about, as the reviewer sent it.
+    pub mismatches: BTreeMap<MismatchId, WhatIsWrong>,
 }
 
 /// Work a call owes the job.
@@ -1289,6 +1325,17 @@ pub enum Said {
         /// Each check's result that did not pass, as the settle heard it.
         failed: Vec<CheckResult>,
     },
+    /// A review is asked what is wrong where the tip's code was seen to depart from its design, each mismatch as the run that found it says it. The tip does not settle until each is answered.
+    LooksInto(Vec<(MismatchId, String)>),
+    /// The code was seen to depart from its design, and a person decides.
+    Mismatched {
+        /// The mismatch.
+        id: MismatchId,
+        /// What the code was seen to do, as the run that found it last says it.
+        what: String,
+        /// Why a person decides.
+        asked: AskedWhy,
+    },
     /// The tip does not settle: disagreement rows stand on nodes the job added or changed that no run it owes answers, which the person closes or answers by an edit.
     Owed {
         /// The tip.
@@ -1346,6 +1393,7 @@ impl Said {
             | Said::Owed { .. }
             | Said::Uncarried { .. }
             | Said::Departs(_)
+            | Said::Mismatched { .. }
             | Said::Conflicted(_)
             | Said::Refused { .. }
             | Said::Unrestored { .. }
@@ -1381,6 +1429,7 @@ impl Said {
             | Said::Ended { .. }
             | Said::Unplanned(_)
             | Said::Stale(_)
+            | Said::LooksInto(_)
             | Said::PassSaid(_)
             | Said::PassEnded(_) => Heed::Record,
         }
@@ -1421,6 +1470,7 @@ impl Said {
             | Said::Stuck { .. }
             | Said::Uncarried { .. }
             | Said::Departs(_)
+            | Said::Mismatched { .. }
             | Said::Conflicted(_)
             | Said::BlastAsked { .. }
             | Said::Opened(_)
@@ -1446,6 +1496,7 @@ impl Said {
             | Said::Settled(_)
             | Said::Gaps { .. }
             | Said::Owed { .. }
+            | Said::LooksInto(_)
             | Said::ChecksFailed { .. }
             | Said::PassSaid(_)
             | Said::PassEnded(_)
@@ -1463,6 +1514,7 @@ impl Said {
             | Said::Stuck { .. }
             | Said::Uncarried { .. }
             | Said::Departs(_)
+            | Said::Mismatched { .. }
             | Said::Conflicted(_)
             | Said::BlastAsked { .. }
             | Said::Opened(_)
@@ -1488,6 +1540,7 @@ impl Said {
             | Said::Settled(_)
             | Said::Gaps { .. }
             | Said::Owed { .. }
+            | Said::LooksInto(_)
             | Said::ChecksFailed { .. }
             | Said::PassSaid(_)
             | Said::PassEnded(_)
@@ -1627,6 +1680,12 @@ impl<'c> SlotView<'c> {
         &self.carrying.state.reviews
     }
 
+    /// What the code was seen to do at the mismatch `id`, as the run that found it last says it; none where the job found no such mismatch.
+    #[must_use]
+    pub fn mismatch(&self, id: MismatchId) -> Option<&'c str> {
+        self.carrying.state.job.mismatches.line(id)
+    }
+
     /// The job's supervisor state.
     #[must_use]
     pub fn supervising(&self) -> &'c Supervising {
@@ -1705,9 +1764,12 @@ impl SlotView<'_> {
             .map(|slot| slot.change.id)
     }
 
-    /// The tip the job last settled, while nothing moved it since.
+    /// The tip the job last settled, while nothing moved it since; none while a mismatch it found there is looked into or waits on a person.
     #[must_use]
     pub fn settled(&self) -> Option<&ViewCommit> {
+        if self.carrying.state.job.mismatches.hold_the_settle() {
+            return None;
+        }
         match &self.carrying.state.work.settle {
             Settling::Settled { at, owing: false } if Some(at) == self.tip() => Some(at),
             Settling::Settled { .. } | Settling::Unsettled | Settling::Checking { .. } => None,
@@ -1716,8 +1778,9 @@ impl SlotView<'_> {
 
     /// Whether the tip is settled but for major rows that stand on nodes the job changed.
     fn owing(self) -> bool {
-        matches!(&self.carrying.state.work.settle,
-            Settling::Settled { at, owing: true } if Some(at) == self.tip())
+        !self.carrying.state.job.mismatches.hold_the_settle()
+            && matches!(&self.carrying.state.work.settle,
+                Settling::Settled { at, owing: true } if Some(at) == self.tip())
     }
 
     /// The ids of the open rows the settle last read as outdated ([`Decision::Outdated`]).
@@ -1762,6 +1825,10 @@ impl SlotView<'_> {
             Said::Departs(path) => decisions.find(
                 |decision| matches!(decision, Decision::Departs { path: p, .. } if p == path),
             ),
+            Said::Mismatched { id, asked, .. } => decisions.find(|decision| {
+                matches!(decision, Decision::Mismatch { id: i, asked: a, .. }
+                    if (i, a) == (id, asked))
+            }),
             Said::Conflicted(change) => decisions.find(
                 |decision| matches!(decision, Decision::Conflict { change: c, .. } if c == change),
             ),
@@ -1792,6 +1859,7 @@ impl SlotView<'_> {
             | Said::Stale(_)
             | Said::Settled(_)
             | Said::Gaps { .. }
+            | Said::LooksInto(_)
             | Said::ChecksFailed { .. }
             | Said::Owed { .. }
             | Said::PassSaid(_)
@@ -1832,6 +1900,7 @@ impl SlotView<'_> {
             DecisionKind::Blast,
             DecisionKind::Conflict,
             DecisionKind::Stuck,
+            DecisionKind::Mismatch,
         ] {
             if decisions.iter().any(|decision| decision.tag() == kind) {
                 return JobStands::Decides { kind };
@@ -2355,6 +2424,11 @@ impl Move<'_> {
                     return Err(Refused::of(decided, found));
                 }
             }
+            Decided::Investigate { mismatch } | Decided::LetStand { mismatch } => {
+                if let Err(found) = carrying.mismatch_decided(*mismatch, &decided) {
+                    return Err(Refused::of(decided, found));
+                }
+            }
         }
         Ok(carrying.answer(next))
     }
@@ -2466,10 +2540,10 @@ impl Move<'_> {
         Ok(carrying.answer(Next::default()))
     }
 
-    /// The review that runs as `review` ended, with its reviewer's end, or unfinished as none: its closes wait for a rows commit and a finished one moves the next range's start. The review leaves the reviews.
+    /// The review that runs as `review` ended, with its reviewer's end, or unfinished as none: its closes wait for a rows commit, what it says is wrong at a mismatch is written again or waits on a person, and a finished one moves the next range's start. The review leaves the reviews.
     ///
     /// # Errors
-    /// No review runs as `review`, or a review of a running change ends closing a row.
+    /// No review runs as `review`, a review of a running change ends closing a row, or its answers are not to the mismatches it was asked about.
     pub fn review_ended(
         self,
         review: ReviewerId,
@@ -2484,15 +2558,24 @@ impl Move<'_> {
         if closes_nothing && closing {
             return Err(crate::ReviewRefused::WhileChange);
         }
+        let asked = run.mismatches().clone();
+        if let Some(end) = &end
+            && let Some(why) = answer_refused(&asked, &end.mismatches)
+        {
+            return Err(crate::ReviewRefused::Answers(why));
+        }
         let state = &mut carrying.state;
         state
             .reviews
             .edit(&mut state.clock)
             .finish_running(end.is_some());
-        if let Some(ReviewEnd { closes }) = end {
+        let mut next = Next::default();
+        let answers = end.map(|ReviewEnd { closes, mismatches }| {
             carrying.owe_closes(closes);
-        }
-        Ok(carrying.answer(Next::default()))
+            mismatches
+        });
+        carrying.mismatches_judged(&asked, answers, &mut next);
+        Ok(carrying.answer(next))
     }
 
     /// Queues a prepared review to launch inside the engine's room once room is free; returns its reviewer id, or `None` when a review already runs or waits.
@@ -2839,7 +2922,7 @@ impl Carrying {
         }
     }
 
-    /// Every decision the state waits on: a conflicted land, each stuck task, each edit a worker could not carry, a cascade's blast, and each output a person's edit moved last that still departs.
+    /// Every decision the state waits on: a conflicted land, each stuck task, each edit a worker could not carry, a cascade's blast, each output a person's edit moved last that still departs, and each mismatch no run clears.
     fn decisions(&self) -> Vec<Decision> {
         let state = &self.state;
         let mut decisions = Vec::new();
@@ -2898,6 +2981,12 @@ impl Carrying {
                 rows: state.work.outdated.clone(),
             });
         }
+        let waits = state.job.mismatches.with_person();
+        decisions.extend(waits.map(|held| Decision::Mismatch {
+            id: held.id,
+            what: held.line,
+            asked: held.asked,
+        }));
         decisions
     }
 
