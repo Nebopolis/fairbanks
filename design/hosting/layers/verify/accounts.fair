@@ -1,0 +1,121 @@
+# fair
+use language.base { NodeKey }
+
+section which_statements_are_covered
+
+pub record CodeScope { key: NodeKey, ties_only: bool, nodes: set[NodeKey] }
+pub record VerifyScope { key: NodeKey, nodes: set[NodeKey] }
+
+pub enum Holder = a_test | the_host | the_design
+pub record AskedStatement { id: text, node: NodeKey?, held_by: Holder }
+
+pub fn assigned_scopes(statement: AskedStatement, scopes: set[VerifyScope]) → set[NodeKey] = (
+  each scope ∈ scopes where statement.node ≠ none ∧ statement.node ∈ scope.nodes · scope.key
+)
+
+pub enum ScopeStatus = ties_only | empty_scope | no_statements | design_only | failed | matched
+
+pub fn scope_status(
+  code: CodeScope,
+  statements: set[AskedStatement],
+  scopes: set[VerifyScope]
+) → ScopeStatus
+  | @c, _, _ when c.ties_only → ScopeStatus.ties_only
+  | @c, _, _ when c.nodes = {} → ScopeStatus.empty_scope
+  | _, @all, _ when all = {} → ScopeStatus.no_statements
+  | _, @all, _ when (∀ s ∈ all · s.held_by = Holder.the_design) → ScopeStatus.design_only
+  | _, @all, @declared when (
+    ∃ s ∈ all · s.held_by ≠ Holder.the_design ∧ assigned_scopes(s, declared) = {}
+  ) → ScopeStatus.failed
+  | _, _, _ → ScopeStatus.matched
+  rule a_match_leaves_no_statement_unassigned must when result = ScopeStatus.matched then (
+    ∀ s ∈ statements · s.held_by ≠ Holder.the_design ⇒ assigned_scopes(s, scopes) ≠ {}
+  )
+
+pub fn unverified_crates(
+  codes: set[CodeScope],
+  statements: set[AskedStatement],
+  scopes: set[VerifyScope]
+) → set[VerifyVerdict] = (
+  each c ∈ codes
+  where (
+    ¬ c.ties_only
+    ∧ (∃ s ∈ statements · s.node ≠ none ∧ s.node ∈ c.nodes)
+    ∧ ¬ (∃ s ∈ scopes · ∃ node ∈ c.nodes · node ∈ s.nodes)
+  )
+  · VerifyVerdict { finding = VerifyFinding.unverified_crate, subject = c.key }
+)
+
+section what_a_tests_row_may_claim
+
+pub enum Misnamed =
+  | unread
+  | nothing_named
+  | stale { id: text }
+  | host_reads { id: text }
+  | of_another { id: text }
+
+pub record TestsRow { node: NodeKey, holds: set[NodeKey], ids: set[text]? }
+
+pub fn claim_fault(row: TestsRow, id: text, statements: set[AskedStatement]) → Misnamed? = (
+  match (∃ s ∈ statements · s.id = id)
+  | false → Misnamed.stale { id }
+  | true → (
+    match (∃ s ∈ statements · s.id = id ∧ s.held_by = Holder.the_host)
+    | true → Misnamed.host_reads { id }
+    | false → (
+      match (∃ s ∈ statements · s.id = id ∧ s.node ≠ none ∧ s.node ≠ row.node ∧ s.node ∉ row.holds)
+      | true → Misnamed.of_another { id }
+      | false → none
+    )
+  )
+)
+  rule no_test_claims_what_the_host_checks must when result = none then (
+    ∀ s ∈ statements · s.id = id ⇒ s.held_by ≠ Holder.the_host
+  )
+  rule a_claim_that_stands_names_a_statement_of_its_node must when result = none then (
+    ∃ s ∈ statements · s.id = id ∧ (s.node = none ∨ s.node = row.node ∨ s.node ∈ row.holds)
+  )
+
+pub fn row_faults(row: TestsRow, statements: set[AskedStatement]) → set[Misnamed] = (
+  match row.ids
+  | none → { Misnamed.unread }
+  | @ids when ids = {} → { Misnamed.nothing_named }
+  | @ids → (
+    each fault ∈ (each id ∈ ids · claim_fault(row, id, statements)) where fault ≠ none · fault
+  )
+)
+
+section two_revisions_compared
+
+pub record Claim {
+  id: text,
+  stated_on: NodeKey?,
+  node: NodeKey,
+  test: text,
+  found: bool,
+  stamped: bool
+}
+
+pub fn integrity_failed(was: set[Claim], now: set[Claim]) → bool = (
+  ∃ old ∈ was
+  · (
+    old.stamped
+    ∧ old.found
+    ∧ ¬ (
+      ∃ new ∈ now
+      · (
+        new.id = old.id
+        ∧ new.stated_on = old.stated_on
+        ∧ new.node = old.node
+        ∧ new.test = old.test
+        ∧ new.found
+        ∧ new.stamped
+      )
+    )
+  )
+)
+  rule a_lost_test_is_noticed must when (
+    ∃ old ∈ was · old.stamped ∧ old.found ∧ (∀ new ∈ now · new.test ≠ old.test ∨ ¬ new.found)
+  ) then result
+  rule a_revision_agrees_with_itself must when was = now then ¬ result

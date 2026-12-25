@@ -1,0 +1,213 @@
+# fair
+use std.strings { decimal, ends_with, lower }
+
+section suite_files
+
+pub const suite_version: int = 1
+
+pub enum SuiteKind = vectors | negatives | obligations | boundaries
+  pub op file(self) → text
+    | SuiteKind.vectors → "vectors.jsonl"
+    | SuiteKind.negatives → "negative.jsonl"
+    | SuiteKind.obligations → "obligations.jsonl"
+    | SuiteKind.boundaries → "boundaries.tsv"
+  pub op tag(self) → text
+    | SuiteKind.vectors → "fair-vectors"
+    | SuiteKind.negatives → "fair-negative"
+    | SuiteKind.obligations → "fair-obligations"
+    | SuiteKind.boundaries → "fair-boundaries"
+  pub op mismatch(self) → VerifyFinding
+    | SuiteKind.vectors → VerifyFinding.vector_mismatch
+    | SuiteKind.negatives → VerifyFinding.negative_accepted
+    | SuiteKind.obligations → VerifyFinding.obligation_failed
+    | SuiteKind.boundaries → VerifyFinding.boundary_violation
+
+pub fn header(tag: text) → text = "# " ++ tag ++ " " ++ decimal(suite_version)
+
+pub record SuiteEntry { id: (text where trim(self) ≠ ""), expr: text, node: text, expected: text }
+
+pub record SuiteFileFault { line: (int where self ≥ 1) }
+
+pub type Suite = set[SuiteEntry] where ∀ a, b ∈ self · a.id = b.id ⇒ a = b
+
+fn first_row(raw: text) → text? ∈ text? where self ≠ none ⇒ self ≠ "" ∧ trim(self) = self
+
+fn data_rows(raw: text) → list[text] = (
+  each l ∈ split_lines(raw) where trim(l) ≠ "" ∧ ¬ starts_with(trim(l), "#") · l
+)
+
+pub fn suite_text(kind: SuiteKind, entries: Suite) → text
+  rule a_suite_opens_with_its_header must then first_row(result) = header(kind.tag())
+
+pub fn parse_suite(kind: SuiteKind, raw: text) → Suite ∪ SuiteFileFault
+  rule a_file_with_another_header_is_refused must then (
+    first_row(raw) ≠ header(kind.tag()) ⇒ result ∈ SuiteFileFault
+  )
+  rule no_row_is_dropped must then (
+    match result | @suite ∈ Suite → length(suite) = length(data_rows(raw)) | _ → true
+  )
+  rule what_was_written_reads_back must then (
+    ∀ entries ∈ Suite · raw = suite_text(kind, entries) ⇒ result = entries
+  )
+
+pub rule r_each_suite_has_its_own_file_and_header must then (
+  ∀ a, b ∈ SuiteKind · a.file() = b.file() ∨ a.tag() = b.tag() ⇒ a = b
+)
+
+section adapter_answers
+
+pub enum OutputKind = trace | vector_results | negative_results | obligation_results
+  op tag(self) → text
+    | OutputKind.trace → "fair-trace"
+    | OutputKind.vector_results → "fair-vector-results"
+    | OutputKind.negative_results → "fair-negative-results"
+    | OutputKind.obligation_results → "fair-obligation-results"
+  op opens(self, line: text) → bool = (
+    trim(line) = "# " ++ self.tag() ∨ starts_with(trim(line), "# " ++ self.tag() ++ " ")
+  )
+
+fn opens_a_section(line: text) → bool = ∃ kind ∈ OutputKind · kind.opens(line)
+
+pub fn split_output_sections(raw: text) → list[(OutputKind, list[text])]
+  rule each_section_starts_at_its_header must then (
+    ∀ part ∈ result · match part.1 | [@head, etc] → part.0.opens(head) | [] → false
+  )
+  rule each_header_starts_a_section must then (
+    length(result) = length(each l ∈ split_lines(raw) where opens_a_section(l) · l)
+  )
+  rule a_section_ends_at_the_next_header must then (
+    ∀ part ∈ result · ∀ l ∈ drop(part.1, 1) · ¬ opens_a_section(l)
+  )
+  rule no_answer_is_lost must then (
+    match split_lines(raw)
+    | [@head, etc] when opens_a_section(head) → (
+      flatten(each part ∈ result · part.1) = split_lines(raw)
+    )
+    | _ → true
+  )
+
+rule r_each_kind_of_answer_has_its_own_header must then (
+  ∀ a, b ∈ OutputKind · a.tag() = b.tag() ⇒ a = b
+)
+
+pub record SuiteResult { id: text, ok: bool, actual: text }
+
+pub fn answers(e: SuiteEntry, r: SuiteResult) → bool = r.ok ∧ trim(r.actual) = trim(e.expected)
+
+pub record ReconciledSuite { active: Suite, retired: set[text] } where ∀ e ∈ active · e.id ∉ retired
+
+fn same_question(a: SuiteEntry, b: SuiteEntry) → bool = a.id = b.id ∧ a.expr = b.expr
+
+pub fn reconcile_suite(stored: Suite, derived: Suite?) → ReconciledSuite
+  | @s, none → ReconciledSuite { active = s, retired = {} }
+  | @s, @d ∈ Suite → ReconciledSuite {
+    active = each e ∈ d where (∃ old ∈ s · same_question(old, e)) · e,
+    retired = each old ∈ s where ¬ (∃ e ∈ d · same_question(old, e)) · old.id
+  }
+  rule every_stored_question_is_kept_or_retired must then (
+    ∀ old ∈ stored · old.id ∈ result.retired ∨ (∃ e ∈ result.active · e.id = old.id)
+  )
+
+pub fn verify_results(kind: SuiteKind, suite: ReconciledSuite, results: set[SuiteResult]) → set[
+  VerifyVerdict
+] = (
+  (
+    each e ∈ suite.active
+    where (∃ r ∈ results · r.id = e.id ∧ ¬ answers(e, r))
+    · VerifyVerdict { finding = kind.mismatch(), subject = e.id }
+  )
+  ∪ (
+    each e ∈ suite.active
+    where ¬ (∃ r ∈ results · r.id = e.id)
+    · VerifyVerdict { finding = VerifyFinding.coverage_missing, subject = e.id }
+  )
+  ∪ (
+    each r ∈ results
+    where r.id ∉ suite.retired ∧ ¬ (∃ e ∈ suite.active · e.id = r.id)
+    · VerifyVerdict { finding = VerifyFinding.coverage_missing, subject = r.id }
+  )
+)
+  rule silence_means_every_question_was_answered must when result = {} then (
+    ∀ e ∈ suite.active · ∃ r ∈ results · r.id = e.id ∧ answers(e, r)
+  )
+  rule a_retired_question_accuses_nobody must then ∀ v ∈ result · v.subject ∉ suite.retired
+  rule every_wrong_answer_stops_the_result must then ∀ v ∈ result · v.finding.fails()
+
+pub record AdapterTarget { path: text, auto: bool, exists: bool }
+  pub op runs(self) → bool = ¬ self.auto ∨ self.exists
+
+pub record CoveredCrate { slug: text, is_rust: bool, has_adapter: bool }
+
+pub fn adapter_targets(named: set[text], crates: set[CoveredCrate]) → set[AdapterTarget] = (
+  match named = {}
+  | true → (
+    each c ∈ crates
+    where ¬ c.is_rust ∨ c.has_adapter
+    · AdapterTarget { path = "adapters/" ++ c.slug, auto = true, exists = c.has_adapter }
+  )
+  | false → (each name ∈ named · AdapterTarget { path = name, auto = false, exists = true })
+)
+
+pub fn judge_section(
+  target: AdapterTarget,
+  kind: SuiteKind,
+  suite: ReconciledSuite,
+  written: set[SuiteResult]?
+) → set[VerifyVerdict] = (
+  match written
+  | none → (match target.auto | true → verify_results(kind, suite, {}) | false → {})
+  | @results → verify_results(kind, suite, results)
+)
+  rule an_automatic_adapter_skips_no_question must when target.auto ∧ result = {} then (
+    ∀ e ∈ suite.active · written ≠ none ∧ (∃ r ∈ written · r.id = e.id ∧ answers(e, r))
+  )
+
+pub record AdapterRun { target: AdapterTarget, covered: set[text]? }
+
+pub fn uncovered_transitions(
+  run: AdapterRun,
+  runs: set[AdapterRun],
+  reachable: set[text],
+  suites_ask: bool
+) → set[text] = (
+  each t ∈ reachable
+  where (
+    match run.target.auto
+    | true → run.covered = none ∨ t ∉ run.covered
+    | false → (
+      (¬ suites_ask ∨ (∃ r ∈ runs · ¬ r.target.auto ∧ r.covered ≠ none))
+      ∧ ¬ (∃ r ∈ runs · ¬ r.target.auto ∧ r.covered ≠ none ∧ t ∈ r.covered)
+    )
+  )
+  · t
+)
+
+pub fn unreadable_output(target: AdapterTarget, sections: list[(OutputKind, list[text])]) → set[
+  VerifyVerdict
+] = (
+  match sections
+  | [] → { VerifyVerdict { finding = VerifyFinding.coverage_missing, subject = target.path } }
+  | _ → {}
+)
+
+section who_writes_what
+
+pub fn is_oracle_path(file: text) → bool = (
+  (∃ kind ∈ SuiteKind · file = kind.file())
+  ∨ starts_with(file, "probes/")
+  ∨ ends_with(lower(file), ".tla")
+  ∨ ends_with(lower(file), ".cfg")
+)
+
+rule r_each_suite_file_is_the_oracles must then ∀ kind ∈ SuiteKind · is_oracle_path(kind.file())
+
+pub fn accept_adapters(changed: set[text], owed: set[text], present: set[text]) → bool = (
+  owed ⊆ present ∧ (∀ file ∈ changed · ¬ is_oracle_path(file))
+)
+  rule a_suite_file_is_never_an_adapters_to_change must when result then (
+    ∀ kind ∈ SuiteKind · kind.file() ∉ changed
+  )
+
+pub fn accept_adapters_back(changed: set[text], new_tests: set[text]) → bool = (
+  changed ∩ new_tests = {}
+)

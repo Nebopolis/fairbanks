@@ -1,0 +1,114 @@
+# fair
+use language.base { NonNeg }
+
+section verifying
+
+pub record VerifyOptions {
+  emit: path?,
+  traces: path?,
+  witnesses: path?,
+  require_coverage: bool,
+  product: bool,
+  tlc: bool,
+  probes: bool,
+  probes_dir: path?,
+  write_probes: bool
+}
+
+pub enum CheckOutcome = passed { cut: bool } | deadlock | violation | unavailable
+  subset faults = deadlock | violation
+pub enum ProductOutcome = passed { truncated: bool } | deadlock
+
+pub record Verified {
+  builtin: list[CheckOutcome],
+  tlc: list[CheckOutcome],
+  products: list[ProductOutcome],
+  trace: TraceRead,
+  probes: Result[bool, Error]
+}
+pub record Coverage { observed: bool, complete: bool }
+pub record TraceRead { events: NonNeg, mismatches: NonNeg, machines: list[Coverage] }
+
+fn runs_probes(asked: VerifyOptions) → bool = (
+  asked.probes ∨ asked.probes_dir ≠ none ∨ asked.write_probes
+)
+fn needs_machine(asked: VerifyOptions) → bool = (
+  (¬ runs_probes(asked) ∧ asked.emit = none)
+  ∨ asked.traces ≠ none
+  ∨ asked.witnesses ≠ none
+  ∨ asked.product
+  ∨ asked.tlc
+)
+
+fn holds(outcome: CheckOutcome) → bool = outcome ∉ CheckOutcome.faults
+
+fn trace_holds(read: TraceRead, require_coverage: bool) → bool = (
+  read.mismatches = 0
+  ∧ (require_coverage ⇒ (∀ seen ∈ read.machines · seen.observed ⇒ seen.complete))
+)
+
+fn verify(asked: VerifyOptions, met: Verified, whole_design: bool) → Result[bool, Error] = (
+  match nothing_to_verify(asked, met)
+  | true → Result.err { error = Error.said }
+  | false → (
+    match runs_probes(asked)
+    | true → (
+      match met.probes
+      | Result.err { @error } → Result.err { error }
+      | Result.ok { @value } → Result.ok {
+        value = whole_design ∧ value ∧ machines_hold(asked, met)
+      }
+    )
+    | false → Result.ok { value = whole_design ∧ machines_hold(asked, met) }
+  )
+)
+  rule a_pass_checked_what_was_asked must then (
+    result = Result.ok { value = true }
+    ⇒ (
+      whole_design
+      ∧ (needs_machine(asked) ⇒ met.builtin ≠ [])
+      ∧ (asked.traces ≠ none ⇒ met.trace.events > 0)
+      ∧ (runs_probes(asked) ⇒ met.probes = Result.ok { value = true })
+    )
+  )
+  rule a_pass_found_no_fault must when result = Result.ok { value = true } then (
+    (∀ outcome ∈ met.builtin · outcome ∉ CheckOutcome.faults)
+    ∧ (asked.tlc ⇒ (∀ outcome ∈ met.tlc · outcome ∉ CheckOutcome.faults))
+    ∧ (asked.product ⇒ (∀ outcome ∈ met.products · outcome ≠ ProductOutcome.deadlock))
+    ∧ (asked.traces ≠ none ⇒ met.trace.mismatches = 0)
+    ∧ (
+      asked.traces ≠ none ∧ asked.require_coverage
+      ⇒ ¬ (∃ seen ∈ met.trace.machines · seen.observed ∧ ¬ seen.complete)
+    )
+  )
+  rule machines_with_no_fault_pass must when (
+    whole_design
+    ∧ met.builtin ≠ []
+    ∧ (∀ outcome ∈ met.builtin · outcome ∉ CheckOutcome.faults)
+    ∧ (∀ outcome ∈ met.tlc · outcome ∉ CheckOutcome.faults)
+    ∧ (∀ outcome ∈ met.products · outcome is passed)
+    ∧ met.trace = TraceRead { events = 1, mismatches = 0, machines = [] }
+    ∧ met.probes = Result.ok { value = true }
+  ) then result = Result.ok { value = true }
+  rule each_option_over_machines_wants_one must when met.builtin = [] then (
+    asked.traces ≠ none ∨ asked.witnesses ≠ none ∨ asked.product ∨ asked.tlc ⇒ result is err
+  )
+  rule each_probe_option_runs_the_probes must when met.probes = Result.ok { value = false } then (
+    asked.probes ∨ asked.probes_dir ≠ none ∨ asked.write_probes
+    ⇒ result ≠ Result.ok { value = true }
+  )
+  rule with_no_option_it_wants_a_machine must when (
+    met.builtin = [] ∧ asked.emit = none ∧ ¬ asked.probes ∧ asked.probes_dir = none
+  ) then ¬ asked.write_probes ⇒ result is err
+
+fn nothing_to_verify(asked: VerifyOptions, met: Verified) → bool = (
+  (needs_machine(asked) ∧ met.builtin = [])
+  ∨ (asked.traces ≠ none ∧ met.trace.events = 0 ∧ met.trace.mismatches = 0)
+)
+
+fn machines_hold(asked: VerifyOptions, met: Verified) → bool = (
+  (∀ outcome ∈ met.builtin · holds(outcome))
+  ∧ (asked.tlc ⇒ (∀ outcome ∈ met.tlc · holds(outcome)))
+  ∧ (asked.product ⇒ (∀ outcome ∈ met.products · outcome is passed))
+  ∧ (asked.traces ≠ none ⇒ trace_holds(met.trace, asked.require_coverage))
+)

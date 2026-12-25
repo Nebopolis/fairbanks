@@ -44,7 +44,7 @@
 //! the one call that reaches the land journal ([`LandAsk::land`]), and ended
 //! or read back after a restart by its own kind's record step in
 //! [`Carrying::landed`]. Every tree the engine builds goes through its one
-//! writer, which writes a path under the shared folder `.fair/` only for the
+//! writer, which writes a path under the shared folder only for the
 //! stage whose kept folder holds it, or as the engine's own record and rows,
 //! and brings a tree git merged or reversed in through the same checks. A
 //! land removes each stage the record holds whose deliverable the design

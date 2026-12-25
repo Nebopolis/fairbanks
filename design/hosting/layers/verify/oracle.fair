@@ -1,0 +1,110 @@
+# fair
+use std.sets { keys }
+use language.base { NodeKey }
+
+section model_check
+
+pub enum CheckOutcome =
+  | passed { cut: bool }
+  | deadlock { state: text }
+  | violation { property: text }
+  | unavailable
+
+pub fn outcome_verdicts(name: text, outcome: CheckOutcome) → set[VerifyVerdict]
+  | _, CheckOutcome.passed { cut = false } → {}
+  | @n, CheckOutcome.deadlock { @state } → {
+    VerifyVerdict { finding = VerifyFinding.deadlock, subject = n ++ ":" ++ state }
+  }
+  | @n, CheckOutcome.violation { @property } → {
+    VerifyVerdict { finding = VerifyFinding.violation, subject = n ++ ":" ++ property }
+  }
+  | @n, _ → { VerifyVerdict { finding = VerifyFinding.unchecked, subject = n } }
+  rule only_a_whole_search_is_silent must then (
+    result = {} ⇔ outcome = CheckOutcome.passed { cut = false }
+  )
+
+section files_and_their_freshness
+
+pub fn stale_files(disk: map[text, text], derived: map[text, text]) → set[text] = (
+  each f ∈ keys(disk) ∩ keys(derived) where lookup(disk, f) ≠ lookup(derived, f) · f
+)
+
+pub fn emit_suite(disk: map[text, text], derived: map[text, text]) → map[text, text]
+  rule nothing_is_stale_after_an_emit must then stale_files(result, derived) = {}
+  rule each_derived_file_is_written_and_no_other_changes must then (
+    (∀ f ∈ keys(derived) · lookup(result, f) = lookup(derived, f))
+    ∧ keys(result) ⊆ keys(disk) ∪ keys(derived)
+    ∧ (∀ f ∈ keys(disk) ∖ keys(derived) · lookup(result, f) = lookup(disk, f))
+  )
+
+pub fn oracle_carry(disk: map[text, text], derived: map[text, text], asks_nothing: set[text]) → map[
+  text,
+  text
+]
+  rule only_a_suite_with_no_question_stays_stale must then (
+    stale_files(result, derived) ⊆ stale_files(disk, derived) ∩ asks_nothing
+  )
+  rule a_suite_with_no_question_is_not_written must then (
+    ∀ f ∈ asks_nothing · lookup(result, f) = lookup(disk, f)
+  )
+
+pub fn vector_failures(suite: Suite, evaluated: map[text, text], trivial: set[text]) → set[text] = (
+  each v ∈ suite
+  where (
+    v.node ∈ trivial
+    ∨ (match lookup(evaluated, v.expr) | none → true | @value → trim(value) ≠ trim(v.expected))
+  )
+  · v.id
+)
+
+section back_from_an_edit
+
+pub record MachineCheck { name: text, outcome: CheckOutcome }
+
+pub fn accept_back(machines: set[MachineCheck], failed_vectors: set[text]) → bool = (
+  failed_vectors = {}
+  ∧ (∀ m ∈ machines · ∀ v ∈ outcome_verdicts(m.name, m.outcome) · ¬ v.finding.fails())
+)
+  rule an_edit_that_breaks_a_machine_is_refused must when result then (
+    ∀ m ∈ machines · m.outcome is passed ∨ m.outcome is unavailable
+  )
+
+section verifies_rows
+
+pub enum VerifiesTarget =
+  | machine_spec
+  | suite { kind: SuiteKind, of_a_statement: bool }
+  | hook
+  | probe
+
+pub record VerifiesRow { node: NodeKey, target: VerifiesTarget, stands: bool }
+
+pub fn holds_a_check(target: VerifiesTarget) → bool
+  | VerifiesTarget.hook → false
+  | VerifiesTarget.suite { kind = SuiteKind.obligations, etc } → false
+  | VerifiesTarget.suite { kind = SuiteKind.negatives, @of_a_statement } → ¬ of_a_statement
+  | _ → true
+
+pub fn check_unheld_ties(rows: set[VerifiesRow]) → set[VerifyVerdict] = (
+  each row ∈ rows
+  where row.stands ∧ ¬ holds_a_check(row.target)
+  · VerifyVerdict { finding = VerifyFinding.unheld_tie, subject = row.node }
+)
+
+pub fn check_verifies_ties(
+  rows: set[VerifiesRow],
+  asked: set[NodeKey],
+  any_suite: bool,
+  ephemeral: bool
+) → set[VerifyVerdict] = (
+  (
+    each row ∈ rows
+    where ¬ row.stands
+    · VerifyVerdict { finding = VerifyFinding.verify_dangling, subject = row.node }
+  )
+  ∪ (
+    each node ∈ asked
+    where ¬ ephemeral ∧ (rows ≠ {} ∨ any_suite) ∧ ¬ (∃ row ∈ rows · row.stands ∧ row.node = node)
+    · VerifyVerdict { finding = VerifyFinding.verify_uncovered, subject = node }
+  )
+)

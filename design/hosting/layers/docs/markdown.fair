@@ -1,0 +1,208 @@
+# fair
+use std.observed
+use std.sets { keys }
+use std.strings { contains, decimal, lower }
+use language { ConstLiteral }
+use language.base { Cell, is_valid_cell }
+
+section markdown_cut
+
+component pulldown_cmark
+  via observed.outside
+
+record Piece { level: (int where self ∈ 0 .. 6), heading: text, text: text }
+record Cut { pieces: list[Piece] }
+  op `of`(page: text) → Cut ∈ Cut where (
+    match self.pieces
+    | [] → false
+    | [@top, ...@rest] → top.level = 0 ∧ top.heading = "" ∧ (∀ p ∈ rest · p.level ≥ 1)
+  )
+    via observed.fact { of = pulldown_cmark, source = "CommonMark 0.31, section 4.2 and 4.3" }
+  op titles(self) → int = count p ∈ self.pieces · p.level = 1
+  op headings(self) → list[Cell] = (
+    each p ∈ self.pieces where p.level > 1 ∧ is_valid_cell(p.heading) · Cell { text = p.heading }
+  )
+  op under(self, heading: text) → list[Piece] = pieces_under(self.pieces, heading)
+  op differing(self, other: Cut) → list[Piece] = (
+    each p ∈ self.pieces where ¬ (∃ q ∈ other.pieces · same_piece(p, q)) · p
+  )
+
+fn same_piece(p: Piece, q: Piece) → bool = (
+  p.level = q.level ∧ p.heading = q.heading ∧ trim(p.text) = trim(q.text)
+)
+
+fn deeper(pieces: list[Piece], level: int) → list[Piece]
+  | [@p, ...@rest], @l when p.level > l → [p] ++ deeper(rest, l)
+  | _, _ → []
+
+fn pieces_under(pieces: list[Piece], heading: text) → list[Piece]
+  | [], _ → []
+  | [@p, ...@rest], @h when p.level > 1 ∧ p.heading = h → (
+    [p] ++ deeper(rest, p.level) ++ pieces_under(rest, h)
+  )
+  | [_, ...@rest], @h → pieces_under(rest, h)
+
+fn is_written(pieces: list[Piece], heading: text) → bool = (
+  ∃ p ∈ pieces · trim(p.text) ≠ "" ∨ (p.heading ≠ heading ∧ p.heading ≠ "")
+)
+
+rule r_a_section_holds_its_subsections must then (
+  ∀ p, q ∈ Piece
+  · (
+    p.level > 1 ∧ p.heading ≠ q.heading
+    ⇒ pieces_under([p, q], p.heading) = (match q.level > p.level | true → [p, q] | false → [p])
+  )
+)
+
+fn renamed(page: text, renames: map[text, text]) → text? ∈ text? where (
+  (self ≠ none ⇔ retitles_any(page, renames))
+  ∧ (
+    self ≠ none
+    ⇒ (
+      match (Cut.of(page).pieces, Cut.of(self).pieces)
+      | (@was, @now) → (
+        length(now) = length(was)
+        ∧ (
+          ∀ i ∈ 0 .. length(was) - 1
+          · (
+            ∃ w ∈ was
+            · ∃ n ∈ now · nth(was, i) = w ∧ nth(now, i) = n ∧ retitled_piece(w, n, renames)
+          )
+        )
+      )
+    )
+  )
+)
+fn retitles_any(page: text, renames: map[text, text]) → bool = (
+  ∃ p ∈ Cut.of(page).pieces · p.level > 1 ∧ p.heading ∈ keys(renames)
+)
+fn retitled_piece(was: Piece, now: Piece, renames: map[text, text]) → bool = (
+  now.level = was.level
+  ∧ now.text = was.text
+  ∧ (
+    match lookup(renames, was.heading)
+    | @to ∈ text when was.level > 1 → now.heading = to
+    | _ → now.heading = was.heading
+  )
+)
+
+section anchors
+
+fn gfm_slug(heading: text) → text ∈ text where lower(self) = self ∧ ¬ contains(self, " ")
+  via observed.fact { of = github, source = "github-slugger" }
+
+component github
+  via observed.outside
+
+fn heading_anchors(headings: list[text]) → list[text] = anchors_after([], headings)
+fn anchors_after(earlier: list[text], headings: list[text]) → list[text]
+  | _, [] → []
+  | @seen, [@h, ...@rest] → (
+    [numbered(gfm_slug(h), seen)] ++ anchors_after(seen ++ [gfm_slug(h)], rest)
+  )
+fn numbered(slug: text, earlier: list[text]) → text = (
+  match (count s ∈ earlier · s = slug) | 0 → slug | @n → slug ++ "-" ++ decimal(n)
+)
+
+section stated_values
+
+fn states_value(said: text, literal: ConstLiteral) → bool
+  | @t, ConstLiteral.word { @text } → states_word(t, text)
+  | @t, ConstLiteral.millis { @ms } → (
+    states_word(t, decimal(ms)) ∨ (∃ s ∈ spans(t) · s.millis() = ms)
+  )
+
+fn states_word(said: text, literal: text) → bool = (
+  stands_alone(said, literal)
+  ∨ (leading_number(literal) ≠ "" ∧ leading_number(literal) ∈ numbers(said))
+)
+fn stands_alone(said: text, literal: text) → bool ∈ bool where self ⇒ contains(said, literal)
+fn leading_number(literal: text) → text ∈ text where starts_with(literal, self)
+fn numbers(said: text) → set[text] ∈ set[text] where (
+  ∀ n ∈ self · n ≠ "" ∧ ¬ contains(n, ",") ∧ (contains(said, n) ∨ contains(said, ","))
+)
+
+record SpanPart { millis: (int where self ≥ 0), unit: int, word: text } where (
+  unit_millis(word) = `unit`
+)
+record Span { parts: list[SpanPart] } where parts ≠ []
+  op millis(self) → int = sum p ∈ self.parts · p.millis
+fn spans(said: text) → list[Span] ∈ list[Span] where (
+  ∀ s ∈ self · ∀ p ∈ s.parts · contains(said, p.word)
+)
+fn span_goes_on(last_unit: int, next_unit: int, between: text) → bool = (
+  next_unit < last_unit ∧ between ∈ { "", " ", ", ", " and " }
+)
+fn unit_millis(word: text) → int?
+  | { "ms", "msec", "millisecond", "milliseconds" } → 1
+  | { "s", "sec", "secs", "second", "seconds" } → 1000
+  | { "m", "min", "mins", "minute", "minutes" } → 60_000
+  | { "h", "hr", "hrs", "hour", "hours" } → 3_600_000
+  | { "d", "day", "days" } → 86_400_000
+  | { "week", "weeks" } → 604_800_000
+  | _ → none
+rule r_a_span_adds_smaller_units_only must then (
+  span_goes_on(3_600_000, 60_000, " and ")
+  ∧ ¬ span_goes_on(3_600_000, 1000, ", then ")
+  ∧ (∀ u ∈ int · ¬ span_goes_on(u, u, ""))
+)
+section fences
+
+enum FenceState = outside | inside
+enum FenceMark = backtick | tilde
+record FenceScan { state: FenceState, mark: FenceMark, len: int, opened_at: int }
+enum FenceEvent =
+  | fence {
+    mark: FenceMark,
+    len: (int where self ≥ 3),
+    line: int,
+    bare: bool,
+    plain_info: bool
+  } via observed.observed
+  | text_line via observed.observed
+machine unclosed_fence_line over FenceScan.state on FenceEvent initial outside
+  outside on fence { @mark, @len, @line, @plain_info }
+    | mark = FenceMark.tilde ∨ plain_info → inside do open_fence(mark, len, line)
+    | else → stay
+  inside on fence { mark = @m, len = @n, @bare }
+    | m = mark ∧ n ≥ len ∧ bare → outside
+    | else → stay
+  outside, inside on text_line → stay
+  rule r_only_its_own_mark_closes_a_fence must when (
+    state = FenceState.inside ∧ state' = FenceState.outside
+  ) then mark' = mark ∧ len' = len
+  rule r_inline_code_opens_no_fence must when (
+    FenceEvent.fence { mark = FenceMark.backtick, plain_info = false } ∧ state = FenceState.outside
+  ) then state' = FenceState.outside
+effect open_fence(
+  m: FenceMark,
+  n: int,
+  at: int
+) writes FenceScan.mark, FenceScan.len, FenceScan.opened_at
+  rule r_a_fence_keeps_where_it_opened must then mark' = m ∧ len' = n ∧ opened_at' = at
+
+section page_hygiene
+
+enum HygieneProblem = two_titles | open_fence | host_path
+const host_paths: set[text] = {
+  ".fair/docs/",
+  ".fair/layers/",
+  ".fair/carry",
+  ".fair/findings",
+  "design/meta/ids.tsv",
+  "design/meta/ties.tsv"
+}
+fn hygiene_problems(page: text, open_at_end: bool) → set[HygieneProblem] = (
+  each p ∈ HygieneProblem
+  where (
+    match p
+    | HygieneProblem.two_titles → Cut.of(page).titles() > 1
+    | HygieneProblem.open_fence → open_at_end
+    | HygieneProblem.host_path → (∃ h ∈ host_paths · contains(page, h))
+  )
+  · p
+)
+  rule a_page_that_leaks_or_never_closes_is_found must then (
+    (open_at_end ⇒ HygieneProblem.open_fence ∈ result)
+    ∧ (∀ h ∈ host_paths · contains(page, h) ⇒ HygieneProblem.host_path ∈ result)
+  )

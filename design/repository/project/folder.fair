@@ -1,0 +1,72 @@
+# fair
+use std.observed { observed }
+use std.sets
+use language.base { DesignFile, NodeKey, TextFile }
+
+section a_design_folder_on_disk
+
+pub opaque record Opening { leaves_out: set[path] }
+pub opaque record Folder { dir: path, files: map[DesignFile, text] }
+  pub op read(dir: path, opening: Opening) → Result[Folder, ProjectError] ∈ Result[
+    Folder,
+    ProjectError
+  ] where match self | Result.ok { @value } → value.files ≠ {} | _ → true
+  pub op normalized(self) → DesignWrites = DesignWrites { files = rewritten(self) }
+  pub op write(self, change: DesignWrites) → Result[Folder, ProjectError]
+    rule write_replaces_each_file_it_names must then (
+      match result
+      | Result.ok { @value } → (
+        ∀ file ∈ DesignFile
+        · (
+          lookup(value.files, file)
+          = (match lookup(change.files, file) | none → lookup(self.files, file) | @text → text)
+        )
+      )
+      | _ → true
+    )
+  pub op lift(self, scope: LiftScope) → Result[DesignWrites, ProjectError] = (
+    match self.normalized().is_empty()
+    | true → lifted(self, scope)
+    | false → Result.err { error = ProjectError { why = ProjectFailed.lift_refused } }
+  )
+  pub op answer(self, call: ToolCall, may_write: bool) → ToolSaid = said(
+    call,
+    worked(self, call),
+    may_write
+  )
+pub opaque record DesignWrites { files: map[DesignFile, text] }
+  pub op is_empty(self) → bool = self.files = {}
+fn worked(folder: Folder, call: ToolCall) → Worked ∈ Worked
+fn rewritten(folder: Folder) → map[DesignFile, text] ∈ map[DesignFile, text] where (
+  ∀ file ∈ sets.keys(self) · lookup(self, file) ≠ lookup(folder.files, file)
+)
+pub opaque record LiftScope { folders: set[path] }
+fn lifted(folder: Folder, scope: LiftScope) → Result[DesignWrites, ProjectError] ∈ Result[
+  DesignWrites,
+  ProjectError
+] where (
+  match self
+  | Result.ok { @value } → (
+    ∀ file ∈ sets.keys(folder.files)
+    · (
+      match (file, lookup(value.files, file), lookup(folder.files, file))
+      | (DesignFile.text_file { file = TextFile.fair { etc } }, @now, @was) when (
+        now ≠ none ∧ was ≠ none
+      ) → starts_with(now, was)
+      | _ → true
+    )
+  )
+  | _ → true
+)
+
+section the_design_before_a_change
+
+pub enum NoBase =
+  | outside_checkout
+  | outside_tree
+  | no_commits
+  | no_default_branch
+  | no_history
+  | no_design_branch
+  | unread
+  | version_mismatch

@@ -1,0 +1,207 @@
+# fair
+use std.graph { acyclic, edge, reach }
+use std.sets
+use language.base { RepoPath }
+use hosting.layers { CriticFinding, Direction, UnitKey }
+
+section when_a_stage_is_audited
+
+fn at_or_before(one: PlanStage, stage: PlanStage) = (
+  one.deliverable = stage.deliverable ∧ one.kind = stage.kind ∧ one.rank ≤ stage.rank
+)
+
+fn blocks_audit(a: Placed, stage: PlanStage) = (
+  a.task.direction ≠ Direction.back ∧ at_or_before(a.tile.stage, stage)
+)
+
+rule r_an_audit_waits_for_the_stages_before_it_and_no_later_one must then (
+  ∀ a ∈ Placed
+  · (
+    ∀ stage ∈ PlanStage
+    · (
+      (a.tile.stage = stage ∧ a.task.direction ≠ Direction.back ⇒ blocks_audit(a, stage))
+      ∧ (a.tile.stage.rank > stage.rank ⇒ ¬ blocks_audit(a, stage))
+      ∧ (a.tile.stage.deliverable ≠ stage.deliverable ⇒ ¬ blocks_audit(a, stage))
+    )
+  )
+)
+
+section what_waits_for_a_stage_still_to_be_audited
+
+enum BarrierNode = task { id: TaskId } | stage { at: int }
+
+fn barriers(waits: set[edge[BarrierNode]], asked: list[edge[BarrierNode]]) → set[edge[BarrierNode]]
+  | _, [] → {}
+  | @now, [@one, ...@rest] → (
+    match closes_a_cycle(now, one.from, one.to)
+    | true → barriers(now, rest)
+    | false → { one } ∪ barriers(one_more(now, one.from, one.to), rest)
+  )
+
+fn unblocked(
+  ready: list[TaskId],
+  waits: set[edge[BarrierNode]],
+  asked: list[edge[BarrierNode]]
+) → list[TaskId] = (
+  each id ∈ ready where ¬ (∃ b ∈ barriers(waits, asked) · b.from = BarrierNode.task { id }) · id
+)
+
+rule r_a_ready_task_waits_for_a_pending_stage_it_reads must then (
+  unblocked(both, {}, [task_on_stage(1, 0)]) = [t(2)] ∧ unblocked(both, {}, []) = [t(1), t(2)]
+)
+
+rule r_two_stages_that_wait_on_each_other_leave_one_task_free must then (
+  unblocked(
+    both,
+    { stage_on_task(0, 1), stage_on_task(1, 2) },
+    [task_on_stage(1, 1), task_on_stage(2, 0)]
+  )
+  = [t(2)]
+  ∧ unblocked([t(1)], { stage_on_task(0, 1) }, [task_on_stage(1, 0)]) = [t(1)]
+)
+
+const both: list[TaskId] = [t(1), t(2)]
+fn task_on_stage(id: (int where self ≥ 0), at: int) → edge[BarrierNode] = edge {
+  from = BarrierNode.task { id = t(id) },
+  to = BarrierNode.stage { at }
+}
+fn stage_on_task(at: int, id: (int where self ≥ 0)) → edge[BarrierNode] = edge {
+  from = BarrierNode.stage { at },
+  to = BarrierNode.task { id = t(id) }
+}
+
+section what_an_audit_adds
+
+pub record ConsolidatorCluster {
+  files: list[RepoPath],
+  findings: list[CriticFinding],
+  wait_on: list[int]
+}
+
+fn cluster_waits(added: list[TaskId], cluster: ConsolidatorCluster, at: int) → set[
+  TaskId
+] = sets.set_of(
+  flatten(
+    each other ∈ cluster.wait_on
+    where 0 ≤ other ∧ other < at
+    · match nth(added, other) | none → [] | @id → [id]
+  )
+)
+
+rule r_a_cluster_waits_on_earlier_ones_alone must then (
+  cluster_waits(both, waiting_on([0]), 1) = { t(1) }
+  ∧ cluster_waits(both, waiting_on([1]), 0) = {}
+  ∧ cluster_waits(both, waiting_on([1]), 1) = {}
+)
+fn waiting_on(wait_on: list[int]) → ConsolidatorCluster = ConsolidatorCluster {
+  files = [],
+  findings = [],
+  wait_on
+}
+
+rule r_the_order_and_the_audit_agree_on_who_waits must then (
+  ∀ p ∈ Plan
+  · (
+    ∀ a, b ∈ Placed
+    · (
+      a.task.batch = none ∧ b.task.batch = none ∧ b.task.audit ≠ none
+      ⇒ waits(p, a, b)
+      ⇔ waits_for_audit(p, a, b.tile.stage)
+    )
+  )
+)
+fn waits_for_audit(p: Plan, a: Placed, stage: PlanStage) = (
+  a.task.direction ≠ Direction.back
+  ∧ (
+    match a.tile.stage = stage | true → a.task.audit = none | false → depends_on_stage(p, a, stage)
+  )
+)
+
+fn adds_tasks(
+  p: Plan,
+  now: Plan,
+  was: NewTasks,
+  tasks: NewTasks,
+  added: list[Task],
+  ids: list[TaskId]
+) = (
+  length(ids) = length(added)
+  ∧ (∀ pair ∈ zip(ids, drop(ids, 1)) · pair.0.no < pair.1.no)
+  ∧ (∀ id ∈ ids · id.no ≥ was.links.next)
+  ∧ now = Plan { ...p, tiles = now.tiles, stages = now.stages, units = now.units }
+  ∧ take(now.stages, length(p.stages)) = p.stages
+  ∧ (∀ u ∈ sets.keys(p.units) · lookup(now.units, u) = lookup(p.units, u))
+  ∧ take(now.tiles, length(p.tiles)) = p.tiles
+  ∧ keeps_tasks(was, tasks, [])
+  ∧ sets.keys(tasks.entries) = sets.keys(was.entries) ∪ sets.set_of(ids)
+  ∧ (∀ pair ∈ zip(ids, added) · is_task(lookup(tasks.entries, pair.0), pair.1))
+  ∧ linked_in(now, was, tasks, sets.set_of(ids))
+)
+fn is_task(entry: Task?, asked: Task) = same_work(entry, asked)
+
+fn covering_units(p: Plan, stage: PlanStage, files: list[RepoPath]) → set[UnitKey] = sets.union_all(
+  each path ∈ sets.set_of(files)
+  · (
+    each o ∈ owners(p)
+    where (
+      o.stage = stage
+      ∧ (
+        match (∃ other ∈ owners(p) · other.stage = stage ∧ writes_it(p, other, path))
+        | true → writes_it(p, o, path)
+        | false → may_edit(p, o, path)
+      )
+    )
+    · o.at.unit
+  )
+)
+rule r_a_consolidator_takes_the_units_that_write_its_files must then (
+  covering_units(small, code_stage, [file("src/a.rs"), file("src/b.rs")]) = { key_a, key_b }
+  ∧ covering_units(small, docs_stage, [file("src/a.rs")]) = { key_a }
+  ∧ covering_units(small, code_stage, [file("docs/a.md")]) = {}
+)
+
+fn waits_asked(p: Plan, ready: list[TaskId], pending: list[PlanStage], tasks: PlanTasks) → list[
+  edge[BarrierNode]
+] = flatten(
+  each id ∈ ready
+  · match placed(p, id, tasks) | none → [] | @one → asked_by(p, one, pending, length(pending))
+)
+fn asked_by(p: Plan, one: Placed, pending: list[PlanStage], whole: int) → list[edge[BarrierNode]]
+  | _, _, [], _ → []
+  | @p, @one, [@stage, ...@rest], @whole → (
+    (
+      match reads_pending(p, one, stage)
+      | true → [
+        edge {
+          from = BarrierNode.task { id = one.id },
+          to = BarrierNode.stage { at = whole - length(rest) - 1 }
+        }
+      ]
+      | false → []
+    )
+    ++ asked_by(p, one, rest, whole)
+  )
+fn reads_pending(p: Plan, one: Placed, stage: PlanStage) = (
+  one.task.direction ≠ Direction.back ∧ one.tile.stage ≠ stage ∧ depends_on_stage(p, one, stage)
+)
+
+fn stage_waits(p: Plan, pending: list[PlanStage], tasks: PlanTasks) → set[edge[BarrierNode]] = (
+  (
+    each e ∈ edges(tasks.graph())
+    where { e.from, e.to } ⊆ tasks.graph().open_ids()
+    · edge { from = BarrierNode.task { id = e.from }, to = BarrierNode.task { id = e.to } }
+  )
+  ∪ sets.union_all(
+    each at ∈ 0 .. length(pending) - 1
+    · (
+      each id ∈ tasks.graph().open_ids()
+      where open_before(p, nth(pending, at), id, tasks)
+      · edge { from = BarrierNode.stage { at }, to = BarrierNode.task { id } }
+    )
+  )
+)
+fn open_before(p: Plan, stage: PlanStage?, id: TaskId, tasks: PlanTasks) = (
+  match (stage, placed(p, id, tasks))
+  | (@s, @one) when s ≠ none ∧ one ≠ none → blocks_audit(one, s)
+  | (_, _) → false
+)

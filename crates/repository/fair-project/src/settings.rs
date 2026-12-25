@@ -1,4 +1,4 @@
-//! The tool's own settings, `design/meta/settings.toml`, read typed at the
+//! The tool's own settings, the design's `meta/settings.toml`, read typed at the
 //! edge: every key is one of the settings, every value of its type, and a
 //! layer is one of the kinds in use. What does not read is refused at its
 //! line. The scratch branch's default, `fair/scratch`, is written here alone.
@@ -19,7 +19,7 @@ use crate::{Mode, ProjectError, ProjectFailed, ProjectImport, SettingFault, Sett
 /// The branch a host commits on when HEAD is on a default branch and the settings name none.
 const SCRATCH: &str = "fair/scratch";
 
-/// One `[imports.<name>]` entry as written in `design/meta/settings.toml`.
+/// One `[imports.<name>]` entry as written in the design's `meta/settings.toml`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ImportEntry {
@@ -40,7 +40,7 @@ pub(crate) struct File {
     imports: BTreeMap<Spanned<String>, ImportEntry>,
 }
 
-/// The settings file, read through its TOML form: the one read of `design/meta/settings.toml`.
+/// The settings file, read through its TOML form: the one read of the design's `meta/settings.toml`.
 pub(crate) type SettingsFile = LinedToml<File>;
 
 /// A TOML file of this crate's read into `T`, with where each of its lines starts, so a refusal at one of its values names the value's line.

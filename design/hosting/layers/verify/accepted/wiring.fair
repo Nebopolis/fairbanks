@@ -1,0 +1,24 @@
+# fair
+section inline_tests
+
+pub record Wired {
+  source_declares: bool,
+  listed: set[text],
+  in_folder: set[text],
+  with_tests: set[text]
+}
+
+fn owes_nothing(module: Wired) → bool = (
+  module.source_declares ∧ module.listed = module.with_tests ∧ module.in_folder ⊆ module.with_tests
+)
+
+pub fn settle_wiring(module: Wired) → Wired = Wired {
+  source_declares = true,
+  listed = module.with_tests,
+  in_folder = module.in_folder ∩ module.with_tests,
+  with_tests = module.with_tests
+}
+  rule wiring_settles_at_once must then owes_nothing(result)
+  rule a_file_with_a_test_is_kept must then (
+    module.with_tests ⊆ module.in_folder ⇒ module.with_tests ⊆ result.in_folder
+  )

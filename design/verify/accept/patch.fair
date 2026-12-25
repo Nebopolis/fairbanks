@@ -1,0 +1,196 @@
+# fair
+use std.clock
+use std.observed { fact, observed }
+use std.sets
+use std.strings { contains }
+use language.base { RepoDir, RepoPath }
+
+section what_a_patch_may_change
+
+fn listed(tree: Tree, diff: text) → Result[list[RepoPath], RunOutcome] ∈ Result[
+  list[RepoPath],
+  RunOutcome
+] where match self | Result.err { @error } → error is out_of_scope ∨ error is unapplied | _ → true
+  via observed { of = git }
+
+fn applied(tree: Tree, diff: text) → Result[Tree, text] ∈ Result[Tree, text] where (
+  match (self, listed(tree, diff))
+  | (Result.ok { value = @after }, Result.ok { value = @paths }) → (
+    ∀ path ∈ RepoPath
+    · (
+      match path ∈ paths
+      | true → lookup(after, path) = as_written(diff, path, lookup(tree, path))
+      | false → path ∉ renamed_from(diff) ⇒ lookup(after, path) = lookup(tree, path)
+    )
+  )
+  | _ → true
+)
+  via clock.limit { most = git_bound }
+  via fact {
+    of = git,
+    source = "git apply --numstat -z, which lists a rename under its new name alone"
+  }
+
+fn renamed_from(diff: text) → set[RepoPath] ∈ set[RepoPath]
+  via observed { of = git }
+
+fn as_written(diff: text, path: RepoPath, old: text?) → text? ∈ text?
+  via observed { of = git }
+
+fn defining_file(tree: Tree, item: ItemPath) → RepoPath? ∈ RepoPath? where (
+  match self
+  | none → (∀ other ∈ sets.keys(tree) · ¬ may_define(tree, item, other))
+  | @file → (
+    may_define(tree, item, file)
+    ∧ (
+      ∀ other ∈ sets.keys(tree)
+      · (
+        may_define(tree, item, other)
+        ⇒ length(module_of(tree, other)) ≤ length(module_of(tree, file))
+      )
+    )
+  )
+)
+
+fn may_define(tree: Tree, item: ItemPath, file: RepoPath) = (
+  file ∈ sets.keys(tree)
+  ∧ in_sources(item.krate, file)
+  ∧ ¬ starts_with(file.steps, steps_under(item.krate, "src/bin/"))
+  ∧ (module_of(tree, file) = "" ∨ starts_with(item.path ++ "::", module_of(tree, file) ++ "::"))
+)
+
+fn module_of(tree: Tree, file: RepoPath) → text ∈ text
+  via observed
+
+fn in_crate(krate: text, file: RepoPath) = (
+  match package_dir(krate)
+  | none → false
+  | @dir → (match dir.steps | none → true | @steps → starts_with(file.steps, steps ++ "/"))
+)
+
+fn in_sources(krate: text, file: RepoPath) = (
+  in_crate(krate, file) ∧ starts_with(file.steps, steps_under(krate, "src/"))
+)
+
+fn steps_under(krate: text, rest: text) → text = (
+  match package_dir(krate)
+  | none → rest
+  | @dir → (match dir.steps | none → rest | @steps → steps ++ "/" ++ rest)
+)
+
+fn in_scope(tree: Tree, scope: Scope, file: RepoPath) → bool = (
+  match scope.kind
+  | TestKind.crate → (∃ item ∈ scope.items · in_sources(item.krate, file))
+  | _ → (∃ item ∈ scope.items · defining_file(tree, item) = file)
+)
+
+fn is_test_file(tree: Tree, file: RepoPath) = (
+  is_test_module(tree, file)
+  ∨ (
+    ∃ manifest ∈ sets.keys(tree)
+    · (
+      ∃ krate ∈ text
+      · (
+        manifest.steps = steps_under(krate, "Cargo.toml")
+        ∧ starts_with(file.steps, steps_under(krate, "tests/"))
+      )
+    )
+  )
+)
+
+fn is_test_module(tree: Tree, file: RepoPath) → bool ∈ bool
+  via observed
+
+fn test_code(tree: Tree, file: RepoPath) → list[text] = (
+  match lookup(tree, file) | none → [] | @source → test_lines(source)
+)
+
+fn test_lines(source: text) → list[text] ∈ list[text] where (
+  ∀ line ∈ self · line ∈ split_lines(source)
+)
+  via observed
+
+fn may_change(tree: Tree, scopes: list[Scope], file: RepoPath) = (
+  (∃ scope ∈ scopes · in_scope(tree, scope, file)) ∧ ¬ is_test_file(tree, file)
+)
+
+fn patched(ready: Result[Copy, RunOutcome], patch: Patch, scopes: list[Scope]) → Result[
+  Copy,
+  RunOutcome
+] = (
+  match ready
+  | Result.err { etc } → ready
+  | Result.ok { value = @copy } → (
+    match listed(copy.tree, patch.diff)
+    | Result.err { @error } → Result.err { error }
+    | Result.ok { value = [] } → Result.err {
+      error = RunOutcome.unapplied { reason = "the patch changes no file" }
+    }
+    | Result.ok { value = @paths } when (
+      ∃ path ∈ paths · ¬ may_change(copy.tree, scopes, path)
+    ) → Result.err {
+      error = RunOutcome.out_of_scope { reason = refusal(copy.tree, scopes, paths) }
+    }
+    | Result.ok { value = @paths } → (
+      match applied(copy.tree, patch.diff)
+      | Result.err { @error } → Result.err { error = RunOutcome.unapplied { reason = error } }
+      | Result.ok { value = @after } when (
+        ∃ path ∈ paths · test_code(after, path) ≠ test_code(copy.tree, path)
+      ) → Result.err { error = RunOutcome.out_of_scope { reason = "the patch changes test code" } }
+      | Result.ok { value = @after } → Result.ok { value = Copy { tree = after, env = copy.env } }
+    )
+  )
+)
+  rule a_patch_that_runs_changed_only_code_its_scopes_hold_and_what_it_renamed must then (
+    match (ready, result)
+    | (Result.ok { value = @was }, Result.ok { value = @after }) → (
+      ∀ path ∈ RepoPath
+      · (
+        lookup(after.tree, path) ≠ lookup(was.tree, path) ∧ path ∉ renamed_from(patch.diff)
+        ⇒ may_change(was.tree, scopes, path)
+      )
+    )
+    | _ → true
+  )
+  rule a_patch_that_runs_is_the_whole_patch must then (
+    match (ready, result, listed_in(ready, patch))
+    | (Result.ok { value = @was }, Result.ok { value = @after }, Result.ok { value = @paths }) → (
+      paths ≠ []
+      ∧ (
+        ∀ path ∈ paths
+        · lookup(after.tree, path) = as_written(patch.diff, path, lookup(was.tree, path))
+      )
+    )
+    | (_, Result.ok { etc }, _) → false
+    | _ → true
+  )
+  rule a_patch_that_runs_leaves_each_listed_test_as_it_was must then (
+    match (ready, result, listed_in(ready, patch))
+    | (Result.ok { value = @was }, Result.ok { value = @after }, Result.ok { value = @paths }) → (
+      ∀ path ∈ paths · test_code(after.tree, path) = test_code(was.tree, path)
+    )
+    | _ → true
+  )
+  rule a_patch_that_runs_lists_no_test_file must then (
+    match (ready, result, listed_in(ready, patch))
+    | (Result.ok { value = @was }, Result.ok { etc }, Result.ok { value = @paths }) → (
+      ∀ path ∈ paths · ¬ is_test_file(was.tree, path)
+    )
+    | _ → true
+  )
+  rule a_refused_patch_is_never_blamed_on_a_test must then (
+    match (ready, result)
+    | (Result.ok { etc }, Result.err { @error }) → error is out_of_scope ∨ error is unapplied
+    | _ → true
+  )
+
+fn listed_in(ready: Result[Copy, RunOutcome], patch: Patch) → Result[list[RepoPath], RunOutcome] = (
+  match ready
+  | Result.ok { value = @copy } → listed(copy.tree, patch.diff)
+  | Result.err { @error } → Result.err { error }
+)
+
+fn refusal(tree: Tree, scopes: list[Scope], paths: list[RepoPath]) → text ∈ text where (
+  (∃ path ∈ paths · ¬ may_change(tree, scopes, path))
+  ⇒ (∃ path ∈ paths · ¬ may_change(tree, scopes, path) ∧ contains(self, path.steps))
+)

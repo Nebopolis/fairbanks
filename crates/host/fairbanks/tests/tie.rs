@@ -25,7 +25,7 @@ const LIB: &str =
 
 const LIB_RS: &str = "crates/app/src/lib.rs";
 
-/// A scratch project: the design folder `design/` whose code is the crate
+/// A scratch project: the design folder whose code is the crate
 /// `crates/app`, with the files `a.rs` to `d.rs` beside its `lib.rs`.
 struct Project {
     top: Scratch,
@@ -60,7 +60,7 @@ impl Project {
         path.write_whole(&Whole(text.to_owned())).unwrap();
     }
 
-    /// Whether `design OP design/ WORDS` passed, and what it printed, its answer before its refusal.
+    /// Whether `design OP DIR WORDS` passed, and what it printed, its answer before its refusal.
     fn design(&self, op: &str, words: &[&str]) -> (bool, String) {
         let mut run = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
         run.args(["design", op])
