@@ -1,6 +1,6 @@
 # fair
 
-use language.base { FolderPath, NodeKey }
+use language.base { Cell, FolderPath, Name, NodeKey, PartKey, RepoEntry }
 
 section read_by_the_docs_target
 pub enum ConstLiteral = word { text: text } | millis { ms: int }
@@ -26,10 +26,40 @@ pub record DocDiagrams {
   flows: list[DocFlowEdge]
 }
 pub record KindField { name: text, default: bool }
-pub record Deliverable { kind: text, choices: map[text, text], truths: map[text, bool] }
+pub record Deliverable {
+  key: NodeKey,
+  kind: KindName,
+  entry: RepoEntry,
+  shown_checks: set[CheckCode],
+  states: set[NodeKey],
+  parts: set[PartKey],
+  choices: map[text, text],
+  truths: map[text, bool]
+}
   pub op choice_of(self, field: text) → text? = lookup(self.choices, field)
   pub op truth(self, field: KindField) → bool = (
     match lookup(self.truths, field.name) | none → field.default | @set → set
   )
-pub record Design { deliverables: list[Deliverable], nodes: set[NodeKey] }
+pub record Design {
+  deliverables: list[Deliverable],
+  nodes: set[NodeKey],
+  checks: list[DesignCheck],
+  names: map[text, NodeKey],
+  folders: list[FolderPath]
+}
+  pub op holds(self, deliverable: NodeKey, node: NodeKey) → bool = (
+    ∃ d ∈ self.deliverables · d.key = deliverable ∧ self.holds_part(d, node)
+  )
+  pub op holds_folder(self, deliverable: NodeKey, folder: FolderPath) → bool ∈ bool
+  pub op resolve(self, name: Cell) → NodeKey? = lookup(self.names, name.text)
   pub op holds_part(self, deliverable: Deliverable, node: NodeKey) → bool ∈ bool
+
+section read_by_the_layer_contract
+pub type KindName = text
+pub record LayerName { name: Name }
+pub record CheckCode { word: text, code: text? }
+  pub op takes(self, word: text, code: text) → bool = (
+    self.word = word ∧ (self.code = none ∨ self.code = code)
+  )
+pub record DesignCheck { name: Name, of: NodeKey? }
+pub record Finding { node: NodeKey?, word: text, code: text, unplaced: text }
