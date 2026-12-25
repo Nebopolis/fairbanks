@@ -1,5 +1,6 @@
 # fair
 use std.sets
+use std.strings
 use language.base { Failure }
 use foundation.os { By, Emitted, End, Exit }
 
@@ -7,6 +8,8 @@ section how_the_git_binary_runs
 
 const index_variable: text = "GIT_INDEX_FILE"
 const objects_variable: text = "GIT_OBJECT_DIRECTORY"
+const unpacked_option: text = "core.bigFileThreshold="
+const largest_size: int = 18_446_744_073_709_551_615
 const taken_variables: set[text] = {
   "GIT_DIR",
   "GIT_WORK_TREE",
@@ -41,6 +44,10 @@ fn run_value(name: text, run: GitRun, own_dir: path?) → text? = (
   )
 )
 
+fn run_options(own_dir: path?) → list[text] = (
+  match own_dir | none → [] | _ → [unpacked_option ++ strings.decimal(largest_size)]
+)
+
 fn answered(run: GitRun, end: End) → Result[Emitted, GitError] = (
   match end.by = By.exit { exit = Exit.code { n = 0 } } ∧ end.printed.out.left_out = 0
   | true → Result.ok { value = end.printed.out }
@@ -62,6 +69,10 @@ rule a_run_takes_none_of_the_callers_repository must then (
       )
     )
   )
+)
+
+rule a_run_beside_the_store_packs_no_object_a_move_would_miss must then (
+  ∀ own_dir ∈ path · ∃ option ∈ run_options(own_dir) · starts_with(option, unpacked_option)
 )
 
 rule a_run_that_was_cut_or_stopped_is_no_answer must then (

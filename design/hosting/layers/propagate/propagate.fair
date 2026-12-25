@@ -1,0 +1,108 @@
+# fair
+via deliver.code { path = "../crates/carrying/fair-propagate", adopted = true, lang = rust }
+use language.base { NamedPath, NodeKey, RepoPath, ShortHash, Oid, Blob }
+use language { LayerName }
+use hosting.layers { RowAt, RowRoles, StageKey, UnitKey }
+use language.ties { Tie }
+use std.sets { keys }
+
+section what_each_unit_was_carried_from
+
+pub record LayerUnit { stage: StageKey, unit: UnitKey }
+
+pub opaque record CarriedOutput { blob: Oid[Blob], by: StageKey? }
+
+pub opaque record CarryRecord {
+  parts: map[LayerUnit, Inputs] = {},
+  outputs: map[RepoPath, CarriedOutput] = {},
+  agreed: map[NodeKey, ShortHash] = {}
+}
+  pub op part(self, at: LayerUnit) → Inputs? = lookup(self.parts, at)
+  pub op carried(self, land: Land) → CarryRecord
+    rule a_land_moves_what_it_carried_and_nothing_else must then lands(self, land, result)
+  pub op without(self, stage: StageKey) → CarryRecord
+    rule a_lost_stage_leaves_nothing_and_takes_nothing_else must then leaves(self, stage, result)
+  pub op pruned(self, works: Works) → CarryRecord
+    rule only_a_unit_proved_gone_is_dropped must then prunes(self, works, result)
+
+section what_each_unit_derives_from
+
+pub opaque record Work {
+  deliverable: NodeKey,
+  roles: RowRoles,
+  units: map[UnitKey, WorkUnit],
+  before: map[UnitKey, set[NodeKey]] = {}
+} where (
+  ∀ key ∈ keys(units)
+  · (
+    match lookup(units, key)
+    | none → false
+    | @one → (∀ tie ∈ one.wakers · takes(RowUse.wakes, roles, tie.role()))
+  )
+)
+  pub op of_one_stage(self, other: Work) → bool = (
+    self.deliverable = other.deliverable ∧ self.roles = other.roles
+  )
+  pub op inputs(self, key: UnitKey) → Inputs? = (
+    match lookup(self.units, key) | none → none | @u → inputs_of(u)
+  )
+  pub op units_reached(self, tie: Tie, row_use: RowUse) → set[UnitKey] = (
+    each k ∈ keys(self.units)
+    where (
+      takes_row(self, row_use, tie)
+      ∧ (match tie.node() | none → false | @node → node ∈ reached(self, k))
+    )
+    · k
+  )
+  pub op reread(self, now: Work) → Work
+    rule a_reread_forgets_no_node_a_unit_lost must when self.of_one_stage(now) then rereads(
+      self,
+      now,
+      result
+    )
+
+pub opaque record Works { stages: map[StageKey, Work] }
+  pub op inputs(self, at: LayerUnit) → Inputs? = (
+    match lookup(self.stages, at.stage) | none → none | @w → w.inputs(at.unit)
+  )
+  pub op is_stale(self, record_: CarryRecord, at: LayerUnit) → bool = (
+    self.inputs(at) ≠ none ∧ record_.part(at) ≠ self.inputs(at)
+  )
+  pub op owed(self, record_: CarryRecord, unrealized: UnrealizedUnits) → set[LayerUnit] = (
+    (each at ∈ units_of(self) where self.is_stale(record_, at) · at) ∪ keys(unrealized.to_write)
+  )
+  pub op scope(self, paths: list[NamedPath], named: list[LayerName]) → Result[
+    Scope,
+    Unscoped
+  ] = scope_of(self, paths, named)
+
+section what_is_open
+
+pub opaque record Row {
+  at: RowAt,
+  cause: RowCause,
+  pub major: bool,
+  text: text,
+  told_by: text,
+  suggested: text,
+  spoke_of: SpokeOf? = none,
+  targets: set[RepoPath]? = none
+}
+  pub op id(self) → RowId = RowId { at = self.at, cause = self.cause }
+
+pub record RowId { at: RowAt, cause: RowCause }
+
+pub opaque record Rows { open: map[RowId, Row] } where (
+  ∀ id ∈ keys(open) · match lookup(open, id) | none → false | @row → row.id() = id
+)
+
+section what_every_caller_may_rely_on
+
+rule r_a_unit_carried_at_its_inputs_owes_nothing must then (
+  ∀ w ∈ Works
+  · ∀ r ∈ CarryRecord · ∀ at ∈ LayerUnit · r.part(at) = w.inputs(at) ⇒ ¬ w.is_stale(r, at)
+)
+rule r_what_a_layer_finds_unrealized_is_owed_whatever_the_record_says must then (
+  ∀ w ∈ Works
+  · ∀ r ∈ CarryRecord · ∀ u ∈ UnrealizedUnits · ∀ at ∈ LayerUnit · u.holds(at) ⇒ at ∈ w.owed(r, u)
+)

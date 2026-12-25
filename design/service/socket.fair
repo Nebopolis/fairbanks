@@ -1,6 +1,7 @@
 # fair
 use std.observed { observed }
 use std.strings
+use language.base { SaidFailure }
 
 section one_line_each_way
 
@@ -11,7 +12,7 @@ const HOST_SOCKET_ENV: text = "FAIRBANKS_HOST_SOCKET"
 const PLUGIN_LAUNCHER_ENV: text = "FAIRBANKS_PLUGIN_LAUNCHER"
 
 record RequestLine { protocol: int?, caller: Caller = Caller {}, asks: Asked }
-enum Asked = feed | call { call: Call } | unread
+enum Asked = feed | call { call: Call } | unread { fault: SaidFailure }
 
 pub fn check_plugin_protocol(env: map[text, text]) → Error? = (
   match lookup(env, PLUGIN_PROTOCOL_ENV)
@@ -39,16 +40,20 @@ fn version_refused(found: int?) → Error?
   | @v when v = PROTOCOL_VERSION → none
   | _ → Error.invalid { unread = Unread.protocol_version { found, expected = PROTOCOL_VERSION } }
 
-enum Heard = no_line | not_json | line { request: RequestLine }
+enum Heard = no_line | not_json { fault: SaidFailure } | line { request: RequestLine }
 enum Handled = silent | refused { error: Error } | feeds | answers { call: Call }
 
 fn handle(heard: Heard, host_stands: bool) → Handled
   | Heard.no_line, _ → Handled.silent
-  | Heard.not_json, _ → Handled.refused { error = Error.invalid { unread = Unread.wire } }
+  | Heard.not_json { @fault }, _ → Handled.refused {
+    error = Error.invalid { unread = Unread.wire { said = fault } }
+  }
   | Heard.line { @request }, @stands → (
     match (version_refused(request.protocol), request.asks, stands)
     | (@error, _, _) when error ≠ none → Handled.refused { error }
-    | (_, Asked.unread, _) → Handled.refused { error = Error.invalid { unread = Unread.wire } }
+    | (_, Asked.unread { @fault }, _) → Handled.refused {
+      error = Error.invalid { unread = Unread.wire { said = fault } }
+    }
     | (_, Asked.feed, true) → Handled.feeds
     | (_, Asked.feed, false) → Handled.silent
     | (_, Asked.call { @call }, true) → Handled.answers { call }
@@ -85,7 +90,7 @@ fn handle(heard: Heard, host_stands: bool) → Handled
       match request.asks
       | Asked.feed → result = Handled.feeds
       | Asked.call { @call } → result = Handled.answers { call }
-      | Asked.unread → result is refused
+      | Asked.unread { etc } → result is refused
     )
   )
   rule r_the_socket_checks_no_role must then (
@@ -121,12 +126,13 @@ rule r_a_client_keeps_its_host must then (
 
 section a_host_on_its_socket
 
-enum host_stage = claimed | bound | serving | closed
+enum host_stage = claimed | bound | serving | closing | closed
 pub enum SocketFound = no_file | stale_file | live_process
 enum host_event =
   | bind { found: SocketFound } via observed
   | serve via observed
-  | finish { took: bool, woke: bool } via observed
+  | finish { took: bool } via observed
+  | accepting_ended { woke: bool } via observed
   | dropped { woke: bool } via observed
   | process_gone via observed
 
@@ -136,6 +142,7 @@ record Serving {
   own_socket: bool,
   loop_unwoken: bool,
   service_held: bool,
+  says_finished: bool,
   finish_answered: bool,
   waiters_woken: bool
 }
@@ -144,6 +151,8 @@ effect bind_socket writes own_socket
   rule r_only_the_claims_holder_binds must then claim_held ∧ own_socket'
 effect hold_service writes service_held
   rule r_a_service_is_reached_on_a_bound_socket must then own_socket ∧ service_held'
+effect say_finished writes says_finished
+  rule r_finished_is_said_first must then claim_held ∧ says_finished'
 effect end_accepting(woke: bool) writes own_socket, loop_unwoken
   rule r_a_woken_loop_removes_its_socket must then (
     (woke ⇒ ¬ own_socket') ∧ (own_socket' ⇒ own_socket) ∧ (loop_unwoken' ⇔ ¬ woke)
@@ -170,29 +179,35 @@ machine host_socket over Serving.stage on host_event initial claimed terminal cl
   claimed on dropped → closed do give_up_claim
   bound on serve → serving do hold_service
   bound on dropped → closed do drop_lock
-  serving on finish { @took, @woke }
-    | took → closed do end_accepting(
-      woke
-    ), release_service, give_up_claim, answer_finish, wake_waiters
+  serving on finish { @took }
+    | took → closing do say_finished
     | else → stay
-  serving on dropped { @woke } → closed do end_accepting(
+  serving on dropped { @woke } → closed do say_finished, end_accepting(
     woke
   ), release_service, give_up_claim, wake_waiters
-  claimed, bound, serving on process_gone → closed do free_what_the_process_held
+  closing on accepting_ended { @woke } → closed do end_accepting(
+    woke
+  ), release_service, give_up_claim, answer_finish, wake_waiters
+  claimed, bound, serving, closing on process_gone → closed do free_what_the_process_held
   rule r_stages_hold_what_they_need must then (
     (stage = host_stage.claimed ⇒ claim_held ∧ ¬ own_socket ∧ ¬ service_held)
     ∧ (stage = bound ⇒ claim_held ∧ own_socket ∧ ¬ service_held)
     ∧ (stage = serving ⇒ claim_held ∧ own_socket ∧ service_held)
+    ∧ (stage = closing ⇒ claim_held ∧ own_socket ∧ service_held)
     ∧ (stage = closed ⇒ ¬ claim_held ∧ ¬ service_held)
+    ∧ (stage ≠ closed ⇒ ¬ finish_answered ∧ (says_finished ⇔ stage = closing))
   )
-  rule r_a_client_that_finished_may_start_the_host_again must when (
+  rule r_a_client_told_of_its_finish_may_start_the_host_again must then (
+    finish_answered' ∧ ¬ finish_answered ⇒ ¬ claim_held'
+  )
+  rule r_a_host_says_it_finished_before_it_answers must when (
     finish { took = true } ∧ stage = serving
-  ) then ¬ claim_held' ∧ finish_answered'
+  ) then says_finished' ∧ claim_held' ∧ ¬ finish_answered'
   rule r_a_socket_another_process_holds_is_left_alone must when (
     bind { @found } ∧ stage = claimed
   ) then stage' = bound ⇔ found ≠ SocketFound.live_process
-  rule r_a_dead_host_leaves_its_socket_for_the_next_to_replace must when process_gone then (
-    own_socket' = own_socket
+  rule r_a_dead_host_leaves_its_socket_and_answers_no_finish must when process_gone then (
+    own_socket' = own_socket ∧ finish_answered' = finish_answered
   )
   rule r_a_socket_nobody_serves_leaves_no_file must when (
     dropped ∧ stage ∈ { claimed, bound }
@@ -206,7 +221,7 @@ section a_feed
 record FeedStream { state: feed_state, given_back: bool }
 enum feed_state = open | ended
 enum feed_event =
-  | item { sent: bool } via observed
+  | item { sent: bool, host_stands: bool } via observed
   | host_stopped via observed
   | source_closed via observed
 
@@ -214,13 +229,15 @@ effect give_back writes given_back
   rule r_given_back must then given_back'
 
 machine feed_stream over FeedStream.state on feed_event initial open terminal ended
-  open on item { @sent }
+  open on item { @sent, @host_stands }
     | sent → stay
-    | else → ended do give_back
+    | host_stands → ended do give_back
+    | else → ended
   open on host_stopped, source_closed → ended
   rule r_a_line_the_peer_refused_goes_to_the_next_feed must when item {
-    sent = false
+    sent = false,
+    host_stands = true
   } then given_back'
-  rule r_nothing_else_is_given_back must when host_stopped ∨ source_closed then (
-    given_back' = given_back
-  )
+  rule r_a_stopped_host_takes_nothing_back must when (
+    host_stopped ∨ source_closed ∨ item { host_stands = false }
+  ) then given_back' = given_back

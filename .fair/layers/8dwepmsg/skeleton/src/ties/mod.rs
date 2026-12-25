@@ -1,4 +1,5 @@
 mod merge;
+mod merge_key;
 mod table;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -51,14 +52,14 @@ impl Eq for TiesTable {}
 impl TiesTable {
     /// Merges `theirs` into `self` (ours) over their common `base`.
     ///
-    /// Keeps the unread lines of ours and drops those of theirs. A row added with the same link by both sides keeps ours. When both sides change only a row's stamp, ours wins. A tie edit from theirs beats a stamp-only edit from ours.
+    /// Keeps the unread lines of ours and drops those of theirs. Adding the same tie (identical link, recorder, and reason, differing at most in stamp) on both sides keeps ours, while adding the same link with a different recorder or reason conflicts. When both sides change only a row's stamp, ours wins. A tie edit from theirs beats a stamp-only edit from ours.
     pub fn merged(&self, base: &TiesTable, theirs: &TiesTable) -> TiesMerged {
         todo!()
     }
 
     /// Returns each node row that is not a page row, with its link.
     pub fn design_notes(&self) -> impl Iterator<Item = (NodeKey, &Link)> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 
     /// Returns the first code place of `node` in the earliest of `roles` that has one.
@@ -80,7 +81,7 @@ impl TiesTable {
     }
 
     pub(crate) fn page_rows(&self, page: NodeKey) -> impl Iterator<Item = &Row> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 
     pub(crate) fn unread(&self) -> &[UnreadRow] {
@@ -92,7 +93,7 @@ impl TiesTable {
     }
 
     fn rows_at<'s>(&'s self, keys: Option<&'s BTreeSet<TieKey>>) -> impl Iterator<Item = &'s Row> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 }
 
@@ -100,20 +101,20 @@ pub(crate) fn node_range(
     rows: &BTreeMap<TieKey, Row>,
     node: NodeKey,
 ) -> impl Iterator<Item = (&TieKey, &Row)> {
-    std::iter::from_fn(|| todo!())
+    todo!()
 }
 
 impl TieRows for TiesTable {
     fn rows(&self) -> impl Iterator<Item = &Tie> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 
     fn of_node(&self, node: NodeKey) -> impl Iterator<Item = (&Tie, &Link)> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 
     fn pages_of(&self, page: NodeKey) -> impl Iterator<Item = (NodeKey, &Cell)> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 }
 

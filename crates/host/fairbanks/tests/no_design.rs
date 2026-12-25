@@ -193,6 +193,7 @@ fn a_lift_starts_a_design_in_an_empty_folder_and_never_in_a_projects_own() {
         !passed && printed.contains("its design folder is "),
         "{printed}"
     );
+    write(&real.join("src/lib.rs"), "mod bare;\npub fn f() {}\n");
     write(&real.join("src/bare.rs"), "// nothing\n");
     let (passed, printed) = run(&["lift", "new", "file", "src/bare.rs"], &real);
     assert!(
@@ -202,6 +203,16 @@ fn a_lift_starts_a_design_in_an_empty_folder_and_never_in_a_projects_own() {
     let (passed, printed) = run(&["lift", "new", "crate", "."], &real);
     assert!(passed, "{printed}");
     assert!(run(&["design", "fmt", "new"], &real).0);
+    write(&real.join("src/stray.rs"), "pub fn g() {}\n");
+    for (words, said) in [
+        (&["module", ".", "no::such"][..], "no::such"),
+        (&["file", "src/stray.rs"], "src/stray.rs"),
+    ] {
+        let (passed, printed) = run(&[&["lift", "new"], words].concat(), &real);
+        assert!(!passed && printed.contains(said), "{words:?}: {printed}");
+    }
+    let (passed, printed) = run(&["lift", "new", "crate", "."], &real);
+    assert!(passed && printed.contains("0 files written"), "{printed}");
 }
 
 #[test]
@@ -249,6 +260,10 @@ fn an_argument_that_matches_nothing_in_the_design_is_refused() {
             "no trace event in empty.jsonl",
         ),
         (&["design", "verify", "still"], "declares no state machine"),
+        (
+            &["design", "verify", "design", "--require-coverage"],
+            "--require-coverage",
+        ),
     ] {
         let (passed, printed) = run(args, &real);
         assert!(!passed && printed.contains(said), "{args:?}: {printed}");
@@ -260,4 +275,31 @@ fn an_argument_that_matches_nothing_in_the_design_is_refused() {
         passed && printed.contains("checked 1 machines in 1 .fair files"),
         "{printed}"
     );
+}
+
+#[test]
+fn a_verify_that_asks_tlc_fails_where_tlc_does_not_run() {
+    let scratch = folders();
+    let mut verify = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+    verify
+        .args(["design", "verify", "real/design", "--tlc"])
+        .current_dir(scratch.path())
+        .env("PATH", scratch.path().join("empty"));
+    let ran = Processes.wait(Run::new(verify, BOUND)).unwrap();
+    let said = ran.printed().err().to_string();
+    assert!(!ran.succeeded() && said.contains("TLC"), "{said}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_version_that_cannot_be_written_is_reported() {
+    use fair_os::{By, Exit};
+
+    let mut version = Command::new("sh");
+    version.args(["-c", "\"$0\" version > /dev/full"]);
+    version.arg(env!("CARGO_BIN_EXE_fairbanks"));
+    let ran = Processes.wait(Run::new(version, BOUND)).unwrap();
+    let said = ran.printed().err().to_string();
+    assert_eq!(*ran.by(), By::Exit(Exit::Code(1)), "{said}");
+    assert!(said.starts_with("fairbanks: "), "{said}");
 }

@@ -1,0 +1,164 @@
+# fair
+use std.observed
+use std.sets
+use language.base { CrateName, RepoPath }
+
+section what_a_reference_means
+
+enum RefShape =
+  | type_
+  | value
+  | either
+  | macro_
+  | method
+  | import
+  | glob
+  | impl_for
+  | implements
+  | plumbing
+  subset code_run = value | either
+record CodeRef { path: (list[text] where self ≠ []), shape: RefShape }
+enum RefTarget =
+  | items { keys: set[ItemKey] }
+  | external { krate: CrateName, path: list[text] }
+  | unresolved
+
+fn references_of(item: CodeItem) → list[CodeRef] ∈ list[CodeRef]
+  via observed.observed { of = parser }
+fn meaning(
+  code: CodeFiles,
+  items: set[ItemKey],
+  key: ItemKey,
+  ref: CodeRef
+) → RefTarget ∈ RefTarget where match self | RefTarget.items { @keys } → keys ⊆ items | _ → true
+
+fn kinds_given(ref: CodeRef, target: RefTarget) → set[EdgeKind]
+  | _, RefTarget.unresolved → {}
+  | CodeRef { shape = RefShape.plumbing, etc }, RefTarget.items { etc } → { EdgeKind.plumbs }
+  | CodeRef { shape = RefShape.plumbing, etc }, _ → {}
+  | CodeRef { shape = RefShape.implements, etc }, _ → { EdgeKind.refers, EdgeKind.implements }
+  | @ref, RefTarget.external { @krate, @path } when acts_by(ref.shape, krate, path) → {
+    EdgeKind.refers,
+    EdgeKind.acts
+  }
+  | _, _ → { EdgeKind.refers }
+
+const acting_paths: list[list[text]] = [
+  ["std", "fs"],
+  ["std", "io", "stdin"],
+  ["std", "io", "stdout"],
+  ["std", "io", "stderr"],
+  ["std", "io", "copy"],
+  ["std", "io", "read_to_string"],
+  ["std", "net"],
+  ["std", "process"],
+  ["std", "env"],
+  ["std", "thread"],
+  ["std", "cell"],
+  ["core", "cell"],
+  ["std", "sync", "atomic"],
+  ["core", "sync", "atomic"],
+  ["std", "sync", "mpsc"],
+  ["std", "sync", "Mutex"],
+  ["std", "sync", "RwLock"],
+  ["std", "sync", "Condvar"],
+  ["std", "sync", "Barrier"],
+  ["std", "time", "SystemTime", "now"],
+  ["std", "time", "Instant", "now"],
+  ["tokio"],
+  ["async_std"],
+  ["smol"]
+]
+const acting_macros: list[list[text]] = [
+  ["std", "print"],
+  ["std", "println"],
+  ["std", "eprint"],
+  ["std", "eprintln"],
+  ["std", "dbg"],
+  ["tokio"],
+  ["async_std"],
+  ["smol"]
+]
+const acting_methods: set[text] = {
+  "lock",
+  "try_lock",
+  "borrow_mut",
+  "try_borrow_mut",
+  "read_to_string",
+  "read_to_end",
+  "write_all",
+  "flush",
+  "send",
+  "recv",
+  "fetch_add",
+  "fetch_sub",
+  "store",
+  "swap"
+}
+
+fn lies_under(path: list[text], tables: list[list[text]]) → bool = (
+  ∃ at ∈ tables · take(path, length(at)) = at
+)
+fn acts_by(shape: RefShape, krate: CrateName, path: list[text]) → bool = (
+  match shape
+  | RefShape.macro_ → lies_under([krate.rust] ++ path, acting_macros)
+  | { RefShape.value, RefShape.either } → lies_under([krate.rust] ++ path, acting_paths)
+  | _ → false
+)
+rule naming_a_type_never_acts must then (
+  ∀ krate ∈ CrateName
+  · (
+    ∀ path ∈ list[text]
+    · (
+      ∀ shape ∈ RefShape
+      · acts_by(shape, krate, path) ⇒ shape ∈ RefShape.code_run ∨ shape = RefShape.macro_
+    )
+  )
+)
+fn calls_acting_method(code: CodeFiles, key: ItemKey) → bool = (
+  match code.item(key)
+  | none → false
+  | @item → (
+    ∃ ref ∈ references_of(item)
+    · (
+      ref.shape = RefShape.method
+      ∧ (∃ name ∈ acting_methods · nth(ref.path, length(ref.path) - 1) = name)
+    )
+  )
+)
+
+fn edges_read(index: CodeIndex, key: ItemKey) → set[IndexEdge] = (
+  match index.code.item(key)
+  | none → {}
+  | @item → sets.union_all(
+    each ref ∈ sets.set_of(references_of(item))
+    · (
+      match meaning(index.code, index.items, key, ref)
+      | @target → sets.union_all(
+        each kind ∈ kinds_given(ref, target)
+        · each to ∈ ends_of(target) · IndexEdge { from = key, to, kind }
+      )
+    )
+  )
+)
+fn ends_of(target: RefTarget) → set[EdgeTarget]
+  | RefTarget.items { @keys } → (each key ∈ keys · EdgeTarget.item { key })
+  | RefTarget.external { @krate, etc } → { EdgeTarget.external { krate } }
+  | RefTarget.unresolved → {}
+fn unresolved_calls(index: CodeIndex, key: ItemKey) → set[text] = (
+  match index.code.item(key)
+  | none → {}
+  | @item → sets.union_all(
+    each ref ∈ sets.set_of(references_of(item))
+    where (
+      ref.shape = RefShape.method
+      ∧ meaning(index.code, index.items, key, ref) = RefTarget.unresolved
+    )
+    · match nth(ref.path, length(ref.path) - 1) | none → {} | @name → { name }
+  )
+)
+
+pub rule code_that_touches_files_acts must then (
+  ∀ krate ∈ CrateName
+  · ∀ under ∈ list[text] · krate.rust = "std" ⇒ acts_by(RefShape.value, krate, ["fs"] ++ under)
+)

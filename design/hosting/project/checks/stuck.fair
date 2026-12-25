@@ -1,0 +1,171 @@
+# fair
+use language.base { CheckEnd }
+
+section how_long_a_run_may_take
+
+const recent: int = 5
+
+const stuck_factor: int = 4
+
+const stuck_floor: duration = 60s
+
+const step_slack: duration = 60s
+
+fn usual_time(passed: list[duration]) → duration? ∈ duration? where (
+  match self
+  | none → passed = []
+  | @u → (
+    u ∈ passed
+    ∧ 2 × (count t ∈ passed · t ≤ u) ≥ length(passed)
+    ∧ 2 × (count t ∈ passed · t ≥ u) ≥ length(passed)
+  )
+)
+
+fn passing_times(had: list[duration], took: duration, end: CheckEnd) → list[duration] = (
+  match (end = CheckEnd.passed, length(had) < recent)
+  | (false, _) → had
+  | (true, true) → had ++ [took]
+  | (true, false) → drop(had, 1) ++ [took]
+)
+  rule only_the_last_passes_count must then length(had) ≤ recent ⇒ length(result) ≤ recent
+
+fn usual_bound(usual: duration) → duration
+  | @u when u × stuck_factor > stuck_floor → u × stuck_factor
+  | _ → stuck_floor
+  rule no_check_is_stuck_before_either_bound must then (
+    result ≥ stuck_floor ∧ result ≥ usual × stuck_factor
+  )
+
+fn step_bound(timeout: duration) → duration = timeout + step_slack
+  rule a_program_ends_at_its_own_bound_first must then result > timeout
+
+const seed_wait: duration = 300s
+
+const judge_least: duration = 1200s
+
+fn stage_program_bound(timeout: duration) → duration = step_bound(timeout) + seed_wait
+
+fn judge_bound(timeout: duration) → duration = (
+  match timeout > judge_least | true → timeout + step_slack | false → judge_least + step_slack
+)
+
+rule r_a_step_of_a_stage_run_may_take_longer_than_a_check must then (
+  ∀ t ∈ duration
+  · (
+    stage_program_bound(t) > step_bound(t)
+    ∧ judge_bound(t) > judge_least
+    ∧ judge_bound(t) ≥ step_bound(t)
+  )
+)
+
+section when_a_run_stands_still
+
+pub record Step {
+  age: (duration where self ≥ 0s),
+  within: (duration where self ≥ 0s),
+  got_on: bool
+}
+
+pub record Look {
+  stand: Stand,
+  ran: (duration where self ≥ 0s),
+  passed: list[duration],
+  step: Step,
+  is_declared: bool,
+  behind_a_build: bool,
+  holds_target: bool,
+  slots: list[Step?]
+}
+
+fn is_overdue(s: Step?) = match s | none → false | @at → at.age ≥ at.within ∧ ¬ at.got_on
+
+fn standing(l: Look, timeout: duration) → RunFault? = (
+  match l.stand
+  | Stand.queued → (
+    match (∀ s ∈ l.slots · is_overdue(s))
+    | true → RunFault.waits { behind = Behind.slots }
+    | false → none
+  )
+  | Stand.reading → (match l.ran ≥ step_bound(timeout) | true → RunFault.overdue | false → none)
+  | { Stand.placed, Stand.running } → (
+    match (usual_time(l.passed), is_overdue(l.step), l.behind_a_build)
+    | (@usual, _, _) when (
+      usual ≠ none
+      ∧ l.stand = Stand.running
+      ∧ l.is_declared
+      ∧ l.ran ≥ usual_bound(usual)
+      ∧ l.ran < step_bound(timeout)
+    ) → RunFault.stuck
+    | (_, true, true) → RunFault.waits { behind = Behind.target }
+    | (_, true, false) → RunFault.overdue
+    | _ → none
+  )
+  | _ → none
+)
+
+rule r_a_wait_behind_what_gets_on_is_left_alone must then (
+  ∀ l ∈ Look
+  · (
+    ∀ t ∈ duration
+    · l.stand = Stand.queued ∧ (∃ s ∈ l.slots · ¬ is_overdue(s)) ⇒ standing(l, t) = none
+  )
+)
+rule r_a_short_check_has_its_minute must then (
+  ∀ l ∈ Look · ∀ t ∈ duration · standing(l, t) = RunFault.stuck ⇒ l.ran ≥ stuck_floor
+)
+
+pub enum Holds = slot { check: CheckId? } | target { says: Holder?, logged: time? }
+
+pub record Looked { serial: int, run: int?, look: Look, stopped: bool, holders: list[Holds] }
+
+fn why_it_stands(l: Looked, timeout: duration) → RunFault? = (
+  match l.stopped | true → none | false → standing(l.look, timeout)
+)
+
+fn holds_up(other: Looked, behind: Behind) = (
+  match behind
+  | Behind.slots → other.look.stand ∈ { Stand.placed, Stand.running, Stand.stopping }
+  | Behind.target → other.look.holds_target
+)
+
+fn is_named(l: Looked, all: list[Looked], timeout: duration) = (
+  match why_it_stands(l, timeout)
+  | none → false
+  | _ when l.run = none → false
+  | RunFault.waits { @behind } → ¬ (
+    ∃ o ∈ all · (o.stopped ∨ why_it_stands(o, timeout) ≠ none) ∧ holds_up(o, behind)
+  )
+  | _ → true
+)
+
+fn standstill(l: Looked, timeout: duration) → Standstill = Standstill {
+  serial = l.serial,
+  holders = l.holders,
+  why = match why_it_stands(l, timeout) | none → RunFault.stopped | @why → why
+}
+
+rule r_whoever_can_set_a_waiter_going_is_named_alone must then (
+  ∀ l, o ∈ Looked
+  · (
+    ∀ t ∈ duration
+    · (
+      why_it_stands(l, t) = RunFault.waits { behind = Behind.target }
+      ∧ why_it_stands(o, t) = RunFault.overdue
+      ∧ o.look.holds_target
+      ∧ o.run ≠ none
+      ⇒ is_named(o, [l, o], t) ∧ ¬ is_named(l, [l, o], t)
+    )
+  )
+)
+
+fn stops_waiting_for(why: RunFault?) → RunFault?
+  | none → none
+  | RunFault.stuck → none
+  | _ → RunFault.goes_on
+
+pub opaque record Standstill { serial: int, holders: list[Holds], why: RunFault }
+  pub op is_same(self, other: Standstill) → bool = (
+    self.serial = other.serial
+    ∧ self.why = other.why
+    ∧ (self.why is waits ⇒ self.holders = other.holders)
+  )

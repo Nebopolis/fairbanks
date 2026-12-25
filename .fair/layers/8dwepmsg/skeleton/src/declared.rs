@@ -14,6 +14,7 @@ pub(crate) enum Unread {
     Marked { lines: Vec<std::num::NonZeroU32> },
     NotText,
     Version { found: Option<String> },
+    Confirmed { line: std::num::NonZeroU32 },
 }
 
 /// Why a ties file could not be parsed.
@@ -41,6 +42,11 @@ fair_base::error!(Unresolved(Unread): fair_base::Cited {
         ": keep one side's rows of each block and remove the markers",
     ],
     Unread::NotText => ["it is not UTF-8 text"],
+    Unread::Confirmed { line } => [
+        "line ",
+        text(line),
+        " does not read: line 1 is `# fair-confirmed 1` and each later line a node, a file, an item and a hash, each item once, split by tabs",
+    ],
     Unread::Version { found: None } => ["line 1 must be ", text(accepted_headers())],
     Unread::Version { found: Some(found) } => [
         "it declares ties version ",

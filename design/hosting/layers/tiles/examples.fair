@@ -1,0 +1,263 @@
+# fair
+use language.base { NonNeg }
+
+section worked_cuts
+
+const abc: Part = Part.node("u", [Part.leaf("a", 3), Part.leaf("b", 3), Part.leaf("c", 3)])
+const with_new: Part = Part.node(
+  "u",
+  [Part.leaf("a", 3), Part.leaf("n", 1), Part.leaf("b", 3), Part.leaf("c", 3)]
+)
+const nested: Part = Part.node(
+  "u",
+  [
+    Part.leaf("own", 1),
+    Part.node("x", [Part.leaf("x1", 3), Part.leaf("x2", 3), Part.node("empty", [])]),
+    Part.leaf("big", 9),
+    Part.leaf("y", 2)
+  ]
+)
+const grouped: Part = Part.node(
+  "u",
+  [Part.leaf("a", 2), Part.group("g", [Part.leaf("p", 2), Part.leaf("q", 2)]), Part.leaf("z", 2)]
+)
+const two_bounds: Part = Part.node(
+  "u",
+  [
+    Part.node("g1", [Part.leaf("a", 2), Part.leaf("b", 2)]),
+    Part.node("g2", [Part.leaf("c", 2), Part.leaf("d", 2)])
+  ]
+)
+
+fn tile(parts: list[Key], bound: Key) → Tile = Tile { held = parts, within = bound }
+fn new(parts: list[Key], bound: Key) → Cut = Cut { tile = tile(parts, bound), goes_on = none }
+fn after(was: Tile, parts: list[Key], bound: Key) → Cut = Cut {
+  tile = tile(parts, bound),
+  goes_on = was
+}
+
+fn is_cut(tree: Part, room: NonNeg, settled: list[Tile], out: list[Cut]) = (
+  keyed(tree)
+  ∧ holds_all(tree, out)
+  ∧ all_fit(tree, room, out)
+  ∧ all_bound(tree, out)
+  ∧ packed(tree, room, out)
+  ∧ splits_no_part_that_fits(tree, room, out)
+  ∧ names_whole(tree, room, out)
+  ∧ keeps(tree, room, settled, out)
+  ∧ joins_in_bound(tree, room, settled, out)
+  ∧ joins_beside(tree, room, settled, out)
+  ∧ names_joined(tree, out)
+  ∧ heirs(tree, room, settled, out)
+)
+
+rule r_a_whole_that_fits_is_one_tile must then (
+  is_cut(abc, 9, [], [new(["u"], "u")])
+  ∧ ¬ is_cut(abc, 9, [], [new(["a", "b", "c"], "u")])
+  ∧ ¬ is_cut(abc, 9, [], [new(["a"], "u"), new(["b"], "u"), new(["c"], "u")])
+  ∧ ¬ is_cut(abc, 9, [], [new(["u"], "a")])
+  ∧ ¬ is_cut(two_alike, 9, [], [new(["u"], "u")])
+  ∧ is_cut(Part.node("u", []), 9, [], [])
+  ∧ is_cut(Part.leaf("u", 5), 3, [], [new(["u"], "u")])
+)
+const two_alike: Part = Part.node("u", [Part.leaf("a", 3), Part.leaf("a", 3)])
+
+rule r_parts_pack_in_order must then (
+  is_cut(abc, 6, [], [new(["a", "b"], "u"), new(["c"], "u")])
+  ∧ ¬ is_cut(abc, 6, [], [new(["a", "b"], "u")])
+  ∧ ¬ is_cut(abc, 5, [], [new(["a", "b"], "u"), new(["c"], "u")])
+  ∧ ¬ is_cut(abc, 9, [], [new(["ghost", "u"], "u")])
+  ∧ ¬ is_cut(abc, 9, [], [new(["u", "a"], "u")])
+  ∧ ¬ is_cut(abc, 9, [], [new(["b", "a", "c"], "u")])
+  ∧ ¬ holds_all(abc, [new(["c"], "u"), new(["a", "b"], "u")])
+  ∧ ¬ holds_all(abc, [new(["a", "b"], "u"), new(["b", "c"], "u")])
+  ∧ ¬ holds_all(abc, [new(["u"], "u"), new([], "u")])
+)
+
+rule r_a_part_past_the_room_splits must then (
+  is_cut(
+    nested,
+    5,
+    [],
+    [new(["own", "x1"], "u"), new(["x2"], "x"), new(["big"], "u"), new(["y"], "u")]
+  )
+  ∧ is_cut(nested, 6, [], [new(["own"], "u"), new(["x"], "x"), new(["big"], "u"), new(["y"], "u")])
+  ∧ ¬ all_bound(nested, [new(["own", "x1"], "u"), new(["x2"], "u")])
+  ∧ nested.leaves(["y", "x", "x1"]) = ["x1", "x2", "y"]
+)
+
+rule r_a_group_stays_together must then (
+  is_cut(grouped, 5, [], [new(["a"], "u"), new(["p", "q"], "u"), new(["z"], "u")])
+  ∧ is_cut(grouped, 4, [], [new(["a"], "u"), new(["p", "q"], "u"), new(["z"], "u")])
+  ∧ is_cut(grouped, 3, [], [new(["a"], "u"), new(["p"], "u"), new(["q"], "u"), new(["z"], "u")])
+  ∧ ¬ is_cut(grouped, 6, [], [new(["a"], "u"), new(["p", "q"], "u"), new(["z"], "u")])
+  ∧ ¬ is_cut(grouped, 5, [], [new(["a"], "u"), new(["g"], "u"), new(["z"], "u")])
+  ∧ ¬ is_cut(grouped, 5, [], [new(["a", "p"], "u"), new(["q", "z"], "u")])
+  ∧ ¬ is_cut(two_bounds, 6, [], [new(["g1", "c"], "g1"), new(["d"], "g2")])
+  ∧ is_cut(two_bounds, 6, [], [new(["g1"], "g1"), new(["g2"], "g2")])
+  ∧ is_cut(Part.group("g", [Part.group("h", [Part.leaf("p", 2)])]), 5, [], [new(["p"], "g")])
+)
+
+section worked_cuts_over_settled_tiles
+
+const ab: Tile = tile(["a", "b"], "u")
+const only_a: Tile = tile(["a"], "u")
+const only_b: Tile = tile(["b"], "u")
+const only_c: Tile = tile(["c"], "u")
+const whole_abc: Tile = tile(["a", "b", "c"], "u")
+
+rule r_settled_tiles_keep_their_parts must then (
+  is_cut(abc, 100, [ab, only_c], [after(ab, ["a", "b"], "u"), after(only_c, ["c"], "u")])
+  ∧ is_cut(abc, 6, [ab, only_c], [after(ab, ["a", "b"], "u"), after(only_c, ["c"], "u")])
+  ∧ ¬ is_cut(
+    abc,
+    100,
+    [only_a, tile(["b", "c"], "u"), only_c],
+    [new(["a"], "u"), after(tile(["b", "c"], "u"), ["b", "c"], "u")]
+  )
+  ∧ ¬ keeps(abc, 100, [], [new(["a"], "u"), after(only_a, ["b", "c"], "u")])
+  ∧ is_cut(
+    nested,
+    5,
+    [tile(["big"], "u")],
+    [
+      new(["own", "x1"], "u"),
+      new(["x2"], "x"),
+      after(tile(["big"], "u"), ["big"], "u"),
+      new(["y"], "u")
+    ]
+  )
+  ∧ is_cut(
+    abc,
+    100,
+    [tile(["a", "gone"], "u"), tile(["gone"], "u")],
+    [after(tile(["a", "gone"], "u"), ["a", "b", "c"], "u")]
+  )
+)
+
+rule r_a_part_moved_under_its_neighbour_stays_with_it must then (
+  is_cut(
+    two_bounds,
+    5,
+    [tile(["b", "g1"], "u")],
+    [after(tile(["b", "g1"], "u"), ["g1"], "g1"), new(["g2"], "g2")]
+  )
+  ∧ ¬ is_cut(
+    abc,
+    9,
+    [tile(["gone"], "u")],
+    [after(tile(["gone"], "u"), ["a"], "u"), new(["b", "c"], "u")]
+  )
+)
+
+rule r_the_first_tile_that_names_a_leaf_keeps_it must then (
+  is_cut(
+    abc,
+    7,
+    [ab, tile(["b", "c"], "u")],
+    [after(ab, ["a", "b"], "u"), after(tile(["b", "c"], "u"), ["c"], "u")]
+  )
+  ∧ is_cut(
+    abc,
+    9,
+    [tile(["a", "c"], "u"), only_b],
+    [after(tile(["a", "c"], "u"), ["a"], "u"), after(only_b, ["b", "c"], "u")]
+  )
+)
+
+rule r_a_new_part_joins_the_tile_it_fits must then (
+  is_cut(with_new, 7, [ab, only_c], [after(ab, ["a", "n", "b"], "u"), after(only_c, ["c"], "u")])
+  ∧ is_cut(
+    with_new,
+    6,
+    [ab, only_c],
+    [after(ab, ["a"], "u"), new(["n", "b"], "u"), after(only_c, ["c"], "u")]
+  )
+  ∧ is_cut(
+    with_new,
+    4,
+    [only_a, only_b],
+    [after(only_a, ["a", "n"], "u"), after(only_b, ["b"], "u"), new(["c"], "u")]
+  )
+  ∧ ¬ is_cut(
+    with_new,
+    4,
+    [only_a, only_b, tile(["gone"], "u")],
+    [after(only_a, ["a"], "u"), after(only_b, ["n", "b"], "u"), new(["c"], "u")]
+  )
+  ∧ is_cut(
+    with_new,
+    3,
+    [only_a, only_b],
+    [after(only_a, ["a"], "u"), new(["n"], "u"), after(only_b, ["b"], "u"), new(["c"], "u")]
+  )
+  ∧ is_cut(with_new, 7, [only_b], [after(only_b, ["a", "n", "b"], "u"), new(["c"], "u")])
+  ∧ ¬ is_cut(with_new, 7, [only_b], [new(["a", "n"], "u"), after(only_b, ["b", "c"], "u")])
+  ∧ is_cut(with_new, 6, [only_b], [new(["a", "n"], "u"), after(only_b, ["b", "c"], "u")])
+)
+
+rule r_a_part_that_joins_whole_is_named_whole must then (
+  is_cut(side_part, 9, [tile(["a"], "u")], [after(tile(["a"], "u"), ["a", "x"], "u")])
+  ∧ ¬ is_cut(side_part, 9, [tile(["a"], "u")], [after(tile(["a"], "u"), ["a", "x1", "x2"], "u")])
+)
+const side_part: Part = Part.node(
+  "u",
+  [Part.leaf("a", 2), Part.node("x", [Part.leaf("x1", 2), Part.leaf("x2", 2)])]
+)
+
+rule r_a_tile_takes_in_nothing_past_its_bound must then (
+  is_cut(
+    two_bounds,
+    5,
+    [tile(["a"], "g1"), tile(["d"], "g2")],
+    [after(tile(["a"], "g1"), ["a", "b"], "g1"), after(tile(["d"], "g2"), ["c", "d"], "g2")]
+  )
+  ∧ is_cut(
+    two_bounds,
+    100,
+    [tile(["g1"], "g1")],
+    [after(tile(["g1"], "g1"), ["g1"], "g1"), new(["g2"], "g2")]
+  )
+  ∧ ¬ is_cut(two_bounds, 100, [tile(["g1"], "g1")], [after(tile(["g1"], "g1"), ["g1", "g2"], "g1")])
+  ∧ ¬ is_cut(
+    two_bounds,
+    5,
+    [tile(["a"], "g1"), tile(["d"], "g2")],
+    [
+      after(tile(["a"], "g1"), ["a", "b"], "g1"),
+      new(["c"], "g2"),
+      after(tile(["d"], "g2"), ["d"], "g2")
+    ]
+  )
+)
+
+rule r_a_tile_past_its_room_is_cut_again must then (
+  is_cut(abc, 7, [whole_abc], [after(whole_abc, ["a", "b"], "u"), new(["c"], "u")])
+  ∧ is_cut(abc, 5, [ab], [after(ab, ["a"], "u"), new(["b"], "u"), new(["c"], "u")])
+  ∧ ¬ is_cut(abc, 7, [whole_abc], [new(["a", "b"], "u"), after(whole_abc, ["c"], "u")])
+  ∧ ¬ is_cut(abc, 7, [whole_abc], [new(["a", "b"], "u"), new(["c"], "u")])
+  ∧ ¬ is_cut(abc, 7, [whole_abc], [after(whole_abc, ["a", "b"], "u"), after(whole_abc, ["c"], "u")])
+)
+
+rule r_born_leaves_pack_apart must then (
+  born_of(nested, 5, ["y", "x2", "x1", "missing"], [tile(["x1"], "x"), tile(["x2", "y"], "x")])
+  ∧ ¬ born_of(nested, 6, ["x1", "x2"], [tile(["x1"], "x"), tile(["x2"], "x")])
+  ∧ ¬ born_of(nested, 6, ["x1", "x2"], [tile(["x"], "x")])
+  ∧ ¬ born_of(nested, 6, ["x1", "x2"], [tile(["x1", "x2"], "u")])
+  ∧ ¬ born_of(nested, 5, ["x1", "x2"], [tile(["x1", "x2"], "x")])
+  ∧ ¬ born_of(nested, 6, [], [tile([], "u")])
+  ∧ born_of(nested, 5, ["big"], [tile(["big"], "u")])
+  ∧ born_of(nested, 5, ["x1", "x2", "y"], [tile(["x1"], "x"), tile(["x2", "y"], "x")])
+)
+
+rule r_sizes_follow_the_leaves must then (
+  weight(nested, nested.leaves(["x"])) = 6
+  ∧ weight(nested.sized({ "x2": 5 }), ["x1", "x2"]) = 8
+  ∧ grouped.sized({}) = grouped
+  ∧ (
+    nested.tops()
+    = [("own", "u"), ("x", "x"), ("x1", "x"), ("x2", "x"), ("empty", "x"), ("big", "u"), ("y", "u")]
+  )
+  ∧ grouped.tops() = [("a", "u"), ("p", "u"), ("q", "u"), ("z", "u")]
+  ∧ nested.batch("x") = tile(["x"], "u")
+)

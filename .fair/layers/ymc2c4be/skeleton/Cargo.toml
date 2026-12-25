@@ -1,0 +1,33 @@
+[package]
+name = "fair-accept"
+description = "Acceptance of agent-written tests: the claiming tests' runs on the real code and under each counterexample patch, in a scratch copy of the crates they touch"
+license = "AGPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Repository paths of the files a patch changes, and the reading's errors.
+fair-base = { workspace = true }
+# A source file's module path and its test code, which bound what a patch may change, and a scope item's hash and path and a crate's public items, read through a revision's reading.
+fair-code = { path = "../../code/fair-code" }
+# A patch's text, written whole for git to read, and the read and print of verification tables (`placed.tsv`, `plan.tsv`).
+fair-form = { workspace = true }
+# The scratch copy in a locked slot of the temp folder, and cargo and git run to a bound.
+fair-os = { workspace = true }
+# Typed decoding of cargo-llvm-cov and cargo-mutants JSON reports through fair-form's Json.
+serde = { workspace = true, features = ["std", "derive"] }
+# Standard unified line diffs between frozen placed test sources and current text.
+similar = { workspace = true, features = ["text"] }
+
+[dev-dependencies]
+# In-memory file trees for the code readers' tests.
+fair-base = { workspace = true, features = ["fixtures"] }
+# Whole-file text fixtures for scratch-copy, placement, and evidence tests.
+fair-form = { workspace = true, features = ["fixtures"] }
+# Scripted runner fakes for deterministic mechanical-evidence tests.
+fair-os = { workspace = true, features = ["fake"] }
+
+[lints]
+workspace = true

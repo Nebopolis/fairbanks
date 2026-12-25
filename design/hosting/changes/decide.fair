@@ -1,0 +1,319 @@
+# fair
+use repository.project { OnLine }
+use language.base { ModelName, ReadKind, RepoPath, SentWords, Speaker }
+
+section what_a_person_decides
+
+enum DecisionKind = conflict | stuck | uncarried | blast | departs | unchanged | outdated
+
+pub enum Decision =
+  | conflict { change: ChangeId, paths: list[RepoPath] }
+  | stuck {
+    change: ChangeId,
+    task: TaskId,
+    on_why: StuckOn,
+    reverts: OnLine?,
+    lands_accepted: bool
+  }
+  | uncarried { change: ChangeId, task: TaskId, row: RowId }
+  | blast { commits: list[OnLine] }
+  | departs { path: RepoPath, commits: list[OnLine] }
+  | unchanged { row: RowId }
+  | outdated { rows: (list[RowId] where self ≠ []) }
+  pub op offers(self) → list[Decided]
+    rule r_each_decision_can_be_answered must then (
+      match self
+      | conflict { @change, etc } → (
+        Decided.rebuild { change } ∈ result ∧ Decided.set_aside { change } ∈ result
+      )
+      | stuck { @change, @task, etc } → Decided.retry { change, task, model = none } ∈ result
+      | uncarried { @change, @task, etc } → Decided.go_on { change, task } ∈ result
+      | blast { @commits } → (
+        match first(commits) | none → true | @commit → Decided.continue { commit } ∈ result
+      )
+      | departs { @path, etc } → Decided.follow_again { path } ∈ result
+      | unchanged { @row } → (∃ d ∈ result · d is agree { row = row })
+      | outdated { @rows } → (∃ d ∈ result · d is close_outdated { rows = rows })
+    )
+
+pub enum Decided =
+  | rebuild { change: ChangeId }
+  | set_aside { change: ChangeId }
+  | drop { change: ChangeId }
+  | land_accepted { change: ChangeId }
+  | retry { change: ChangeId, task: TaskId, model: ModelName? }
+  | start_over { change: ChangeId, task: TaskId, model: ModelName?, discard: text }
+  | go_on { change: ChangeId, task: TaskId }
+  | revert_edit { commit: OnLine }
+  | continue { commit: OnLine }
+  | follow_again { path: RepoPath }
+  | agree { row: RowId, why: SentWords }
+  | `refuse` { row: RowId, why: SentWords }
+  | close_outdated { rows: list[RowId], why: SentWords }
+  subset judges_words = agree | `refuse` | close_outdated
+  pub op change(self) → ChangeId?
+    | rebuild { @change } → change
+    | set_aside { @change } → change
+    | Decided.drop { @change } → change
+    | land_accepted { @change } → change
+    | retry { @change, etc } → change
+    | start_over { @change, etc } → change
+    | go_on { @change, etc } → change
+    | _ → none
+  op edit(self) → OnLine?
+    | revert_edit { @commit } → commit
+    | continue { @commit } → commit
+    | _ → none
+
+fn may_decide(decided: Decided, chooser: Speaker, stuck_for_person: bool) → bool
+  | _, Speaker.person, _ → true
+  | Decided.judges_words, _, _ → false
+  | start_over { etc }, _, _ → false
+  | retry { etc }, _, @for_person → ¬ for_person
+  | _, _, _ → true
+
+enum StateFoundKind =
+  | no_change
+  | change_runs
+  | not_done
+  | none_accepted
+  | lands_whole
+  | landing
+  | dropped
+  | conflicted
+  | edit_clean
+  | edit_reading
+  | no_task
+  | task
+  | moved
+  | no_blast
+  | no_departure
+  | no_unchanged
+  | no_outdated
+  | person_decides
+  | no_task_decision
+  | unmoved
+  | touches
+  | other_change
+  | other_edit
+
+fn found_of(
+  decided: Decided,
+  chooser: Speaker,
+  stuck_for_person: bool,
+  held: ChangeId?,
+  edit_first: OnLine?
+) → StateFoundKind? = (
+  match (may_decide(decided, chooser, stuck_for_person), decided.change(), decided.edit())
+  | (false, _, _) → StateFoundKind.person_decides
+  | (true, @change, _) when change ≠ none ∧ change ≠ held → StateFoundKind.other_change
+  | (true, _, @commit) when commit ≠ none ∧ edit_first = none → StateFoundKind.edit_clean
+  | (true, _, @commit) when commit ≠ none ∧ commit ≠ edit_first → StateFoundKind.other_edit
+  | _ → none
+)
+  rule r_a_late_choice_moves_nothing must when result = none then (
+    (decided.change() ≠ none ⇒ decided.change() = held)
+    ∧ (decided.edit() ≠ none ⇒ decided.edit() = edit_first)
+  )
+  rule r_only_a_person_discards_or_judges must when (
+    result = none ∧ chooser = Speaker.supervisor
+  ) then decided ∉ Decided.judges_words ∧ ¬ (decided is start_over)
+
+rule r_a_choice_on_another_change_is_refused must then (
+  ∀ decided ∈ Decided
+  · (
+    ∀ held ∈ ChangeId
+    · (
+      decided is rebuild
+      ∨ decided is set_aside
+      ∨ decided is Decided.drop
+      ∨ decided is land_accepted
+      ∨ decided is retry
+      ∨ decided is start_over
+      ∨ decided is Decided.go_on
+      ⇒ (
+        found_of(decided, Speaker.person, false, held, none)
+        = (match decided.change() = held | true → none | false → StateFoundKind.other_change)
+      )
+    )
+  )
+)
+
+rule r_a_choice_on_an_earlier_edit_is_refused must then (
+  ∀ commit, first_commit ∈ OnLine
+  · (
+    ∀ decided ∈ { Decided.revert_edit { commit }, Decided.continue { commit } }
+    · (
+      found_of(decided, Speaker.person, false, none, first_commit)
+      = (match commit = first_commit | true → none | false → StateFoundKind.other_edit)
+      ∧ found_of(decided, Speaker.person, false, none, none) = StateFoundKind.edit_clean
+    )
+  )
+)
+
+rule r_a_person_may_make_every_choice must then (
+  ∀ decided ∈ Decided · ∀ idle ∈ bool · may_decide(decided, Speaker.person, idle)
+)
+
+rule r_a_supervisor_retries_all_but_idle_tasks must then (
+  ∀ decided ∈ Decided
+  · ∀ idle ∈ bool · decided is retry ⇒ may_decide(decided, Speaker.supervisor, idle) ⇔ ¬ idle
+)
+
+enum JobStands =
+  | finished
+  | off_branch
+  | refused { kind: JobCommitKind? }
+  | decides { kind: DecisionKind }
+  | queued
+  | working
+  | no_task_ready { change: ChangeId }
+  | paused
+  | checking
+  | settled
+  | owing
+
+record SlotStatus {
+  stands: JobStands,
+  paused: bool,
+  change: ChangeId?,
+  decisions: list[Decision],
+  stale: list[RepoPath],
+  taken: list[OnLine],
+  gaps: list[text]
+}
+
+const holds_first: list[DecisionKind] = [
+  DecisionKind.uncarried,
+  DecisionKind.unchanged,
+  DecisionKind.departs,
+  DecisionKind.blast,
+  DecisionKind.conflict,
+  DecisionKind.stuck
+]
+
+fn holds_the_job(open: set[DecisionKind]) → DecisionKind? = first(
+  each kind ∈ holds_first where kind ∈ open · kind
+)
+
+rule r_only_outdated_rows_hold_nothing must then (
+  ∀ kind ∈ DecisionKind · holds_the_job({ kind }) = none ⇔ kind = DecisionKind.outdated
+)
+
+record JobAt {
+  ended: bool,
+  off_branch: bool,
+  refused_here: JobCommitKind?,
+  open: set[DecisionKind],
+  commits_past_tip: bool,
+  phase: PhaseKind,
+  landing: bool,
+  idle_change: ChangeId?,
+  paused: bool,
+  settle: Settling,
+  owing: bool
+}
+
+fn stands(at: JobAt) → JobStands = (
+  match (at.ended, at.off_branch, at.refused_here, holds_the_job(at.open))
+  | (true, _, _, _) → JobStands.finished
+  | (_, true, _, _) → JobStands.off_branch
+  | (_, _, @kind, _) when kind ≠ none → JobStands.refused { kind }
+  | (_, _, _, @kind) when kind ≠ none → JobStands.decides { kind }
+  | _ when at.commits_past_tip ∧ at.phase ≠ PhaseKind.reading → JobStands.queued
+  | _ when (
+    at.phase = PhaseKind.running ∧ ¬ at.landing ∧ at.idle_change ≠ none
+  ) → JobStands.no_task_ready { change = at.idle_change }
+  | _ when at.phase ≠ PhaseKind.free ∨ at.landing → JobStands.working
+  | _ when at.paused → JobStands.paused
+  | _ when at.settle ≠ Settling.settled → JobStands.checking
+  | _ when at.owing → JobStands.owing
+  | _ → JobStands.settled
+)
+
+rule r_a_decision_is_said_before_any_work must then (
+  ∀ at ∈ JobAt
+  · (
+    ¬ at.ended ∧ ¬ at.off_branch ∧ at.refused_here = none ∧ holds_the_job(at.open) ≠ none
+    ⇒ stands(at) is JobStands.decides
+  )
+)
+
+rule r_running_work_is_never_said_to_be_paused must then (
+  ∀ at ∈ JobAt · stands(at) = JobStands.paused ⇒ at.phase = PhaseKind.free ∧ ¬ at.landing
+)
+
+rule r_a_settled_job_waits_on_nobody must then (
+  ∀ at ∈ JobAt
+  · (
+    stands(at) = JobStands.settled
+    ⇒ at.open ⊆ { DecisionKind.outdated } ∧ at.settle = Settling.settled ∧ ¬ at.owing
+  )
+)
+
+section what_the_host_words
+
+pub enum Heed = `record` | person | driver
+
+pub enum Said =
+  | stuck { change: ChangeId, task: TaskId, on_why: StuckOn }
+  | uncarried { change: ChangeId, task: TaskId }
+  | departs { path: RepoPath }
+  | conflicted { change: ChangeId }
+  | blast_asked { commit: OnLine }
+  | refused { kind: JobCommitKind, paths: list[RepoPath] }
+  | unrestored { kind: JobCommitKind, paths: list[RepoPath] }
+  | rows_wait
+  | unplanned { why: NoChange }
+  | unbuilt { kind: JobCommitKind, why: Unbuilt }
+  | land_failed
+  | failed { read: ReadKind }
+  | opened { major: bool }
+  | landed { kind: JobCommitKind, change: ChangeId?, by: Speaker? }
+  | checks_failed { declared: bool }
+  | settled
+  | owed
+  | gaps
+  | unnamed_nodes
+  | tells
+  pub op heed(self) → Heed
+    | stuck { @on_why, etc } → (
+      match on_why.person_decides() | true → Heed.person | false → Heed.driver
+    )
+    | blast_asked { etc } → Heed.driver
+    | unbuilt { etc } → Heed.driver
+    | land_failed → Heed.driver
+    | failed { etc } → Heed.driver
+    | checks_failed { declared = true } → Heed.driver
+    | opened { major = false } → Heed.record
+    | landed { by = Speaker.supervisor, etc } → Heed.person
+    | landed { etc } → Heed.record
+    | tells → Heed.record
+    | unplanned { etc } → Heed.record
+    | _ → Heed.person
+  pub op is_stuck(self) → bool = self is stuck
+  pub op is_settle(self) → bool = self is settled ∨ self is owed ∨ self is checks_failed
+
+rule r_what_only_a_person_decides_reaches_a_person must then (
+  ∀ s ∈ Said · s is stuck { on_why = @on_why } ∧ on_why.person_decides() ⇒ s.heed() = Heed.person
+)
+
+rule r_a_failure_reaches_who_drives must then (
+  ∀ said ∈ Said
+  · (
+    said is Said.blast_asked ∨ said is Said.unbuilt ∨ said = Said.land_failed ∨ said is Said.failed
+    ⇒ said.heed() = Heed.driver
+  )
+)
+
+rule r_what_waits_on_a_person_reaches_a_person must then (
+  ∀ said ∈ Said
+  · (
+    said is Said.conflicted
+    ∨ said is Said.uncarried
+    ∨ said is Said.departs
+    ∨ said is Said.refused
+    ∨ said is Said.unrestored
+    ⇒ said.heed() = Heed.person
+  )
+)

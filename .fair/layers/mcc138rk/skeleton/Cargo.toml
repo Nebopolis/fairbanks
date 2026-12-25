@@ -1,0 +1,37 @@
+[package]
+name = "fair-schedule"
+description = "The plan of a change, its tiles and their order, and which ready tasks start now on which abstract seat"
+license = "AGPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The parts a saved task, tile and seat hold, which are none.
+fair-base = { workspace = true }
+# Target kinds, layer contracts and unit keys ordered by a plan.
+fair-layer = { path = "../fair-layer" }
+# Stage work, dirty units and open rows that a plan schedules.
+fair-propagate = { path = "../fair-propagate" }
+# The design before and after a change, whose parts a plan reads as changed.
+fair-lang = { workspace = true }
+# The rows of the ties table an edit moved, which stale the units that read them.
+fair-ties = { path = "../../code/fair-ties" }
+# The one tiling rule a plan cuts each stage's work by.
+fair-tiles = { path = "../fair-tiles" }
+# The saved form of the seats and the settled tiles.
+serde = { workspace = true, features = ["std", "derive"] }
+# A task's id in the schema of a person's choice on a stuck task.
+schemars = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+# Scratch folders and whole-file writes for pure plan unit tests.
+fair-os = { workspace = true }
+# Whole-file fixtures written to scratch folders in plan unit tests.
+fair-form = { workspace = true, features = ["fixtures"] }
+# Folder project reader used to build revisions for plan unit tests without git.
+fair-project = { path = "../../repository/fair-project" }
+
+[lints]
+workspace = true

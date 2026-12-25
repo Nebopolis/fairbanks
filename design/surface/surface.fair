@@ -1,0 +1,80 @@
+# fair
+via deliver.code { path = "../crates/sessions/fair-mcp", adopted = true, lang = rust }
+use std.clock
+use std.observed
+use std.sets
+use language.base { Failure, Resolved, Unparsed }
+use service { EventId, HostMode }
+use workers.agent { AgentError, Answered, PluginHook }
+
+section the_plugin
+
+pub type Chars = int where self ≥ 1
+
+pub opaque record Plugin { arms_feed: text, inline_result_chars: Chars? = none }
+  pub op new(arms_feed: text) → Plugin = Plugin { arms_feed }
+  pub op with_inline_result_chars(self, chars: Chars) → Plugin = Plugin {
+    ...self,
+    inline_result_chars = chars
+  }
+
+pub enum Error =
+  | client
+  | carried { why: Unparsed }
+  | gone
+  | marks { why: Unparsed }
+  | host { failure: Failure }
+  | runtime { why: AgentError }
+  | os
+
+pub opaque record Carry { initialized: bool = false, jobs: Held = {} }
+pub fn carry_text(carry: Carry) → text ∈ text where (
+  self ≠ "" ∧ (∀ other ∈ Carry · other ≠ carry ⇒ carry_text(other) ≠ self)
+)
+pub fn read_carry(raw: text) → Result[Carry, Error] ∈ Result[Carry, Error] where (
+  (∀ e ∈ Error · self = Result.err { error = e } ⇒ e is carried)
+  ∧ (∀ carry ∈ Carry · raw = carry_text(carry) ⇒ self = Result.ok { value = carry })
+)
+
+pub opaque record FeedMarks { by_job: map[Resolved, EventId] = {} }
+pub fn marks_text(marks: FeedMarks) → text ∈ text where (
+  (self = "" ⇔ sets.keys(marks.by_job) = {})
+  ∧ (∀ other ∈ FeedMarks · other ≠ marks ⇒ marks_text(other) ≠ self)
+)
+pub fn read_marks(raw: text) → Result[FeedMarks, Error] ∈ Result[FeedMarks, Error] where (
+  (∀ e ∈ Error · self = Result.err { error = e } ⇒ e is marks)
+  ∧ (∀ marks ∈ FeedMarks · raw = marks_text(marks) ⇒ self = Result.ok { value = marks })
+)
+
+pub fn plugin_serve(plugin: Plugin, carry: Carry?) → Error? ∈ Error? where (
+  self = none ∨ self = Error.client
+)
+pub fn plugin_feed(plugin: Plugin, marks: FeedMarks) → Error? ∈ Error? where (
+  self = none ∨ self = Error.os ∨ self is runtime
+)
+pub fn plugin_hook(plugin: Plugin, which: PluginHook) → Result[Answered, Error] ∈ Result[
+  Answered,
+  Error
+] where ∀ e ∈ Error · self = Result.err { error = e } ⇒ e is runtime ∨ e is host
+
+section who_talks_to_whom
+
+pub component client
+  via observed.outside
+pub component new_build
+  via observed.outside
+pub component job_host
+  via observed.outside
+pub component mcp_server
+pub component feed
+
+pub interface Runtime
+  op reply(call: CallKey, said: Outcome)
+  op list_changed()
+  op deliver(lines: list[FeedLine])
+pub interface NewBuild
+  op exec(carry: Carry)
+
+flow mcp_server → client { Runtime.reply, Runtime.list_changed }
+flow feed → client { Runtime.deliver }
+flow mcp_server → new_build { NewBuild.exec }

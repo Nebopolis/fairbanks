@@ -1,6 +1,7 @@
 # fair
 use language.base { CallAgain, Failure, Fails, JobHash, SaidFailure }
-use hosting.changes { ChangeId, RowId }
+use hosting.changes { ChangeId }
+use hosting.layers.propagate { RowId }
 use workers.agent { SessionId }
 
 section why_a_call_failed
@@ -24,18 +25,6 @@ fn error_failure(e: Error) → Failure
   | Error.unparked { etc } → Failure.process
   | Error.failed { @said } → said.kind
 
-  rule r_only_another_partys_failure_borrows_a_kind must then (
-    match e
-    | Error.failed { @said } → result = said.kind
-    | Error.unparked { etc } → result = Failure.process
-    | _ → (
-      (result = Failure.not_found ⇔ e is not_found)
-      ∧ (result = Failure.refused ⇔ e is refused)
-      ∧ (result = Failure.stopped ⇔ e is stopped)
-      ∧ (result = Failure.invalid ⇔ e is invalid)
-    )
-  )
-
 pub enum Unfound =
   | event { id: EventId }
   | change { id: ChangeId }
@@ -56,24 +45,27 @@ pub enum Halted =
   | closed
   via wire { case = snake }
 
-pub enum Unread = misnamed | wire | protocol_version { found: int?, expected: int }
+pub enum Unread =
+  | misnamed { said: SaidFailure }
+  | wire { said: SaidFailure }
+  | protocol_version { found: int?, expected: int }
   via wire { case = snake }
 
 pub enum CallRefused =
-  | state
-  | report
+  | state { etc }
+  | report { etc }
   | unheld
   | no_worker
   | worker_speaks
   | not_reader
   | no_design_tool
   | not_briefed
-  | invalid_draft
+  | invalid_draft { why: text }
   | confirm_discard
   | stale_evidence
   | check_unheld
   | not_reviewer
-  | review
+  | review { etc }
   | review_paused
   | no_tip
   | unrelated
@@ -84,10 +76,10 @@ pub enum CallRefused =
   | nothing_to_reverse { event: EventId }
   | nothing_runs
   | not_in_session { mode: HostMode }
-  | no_checkout
-  | not_checkout_root
-  | no_design
-  | nested_project
+  | no_checkout { dir: path }
+  | not_checkout_root { dir: path }
+  | no_design { looked: path, given: path }
+  | nested_project { project: path, top: path }
   | mode_ran { mode: HostMode }
   | checkout { said: SaidFailure, again: CallAgain? }
   | job_checked_out { job: JobHash }
@@ -99,7 +91,7 @@ pub enum CallRefused =
   | `stream`
   | apply_alone
   | run_unscoped
-  | unscoped
+  | unscoped { etc }
   | review_of
   | no_why
   | slot_already_bound { slot: SlotId }

@@ -1,0 +1,595 @@
+# fair
+use language.base { CheckEnd, NoVerdict, NodeKey, NodePath, RepoPath, Severity, TreeId }
+use language.base { design_check_name, severity_fails }
+use hosting.layers { GapClass, StageKey }
+use std.sets { keys }
+
+section what_is_asked_is_what_runs
+
+rule r_an_ask_is_whole_only_with_nothing_narrowed must then (
+  ∀ a ∈ CheckAsk
+  · (
+    called_whole(call_of(a))
+    ⇔ (
+      match a.asked
+      | Asked.design { @scope } → scope = none
+      | Asked.declared { @target, etc } → target.words = []
+      | Asked.run { @target, etc } → target.words = []
+    )
+  )
+)
+rule r_a_call_is_of_the_check_it_names must then (
+  ∀ n ∈ text
+  · (
+    ∀ ws ∈ list[text]
+    · (
+      match call_read(n, ws)
+      | Result.ok { @value } → check_read(n) = value.check()
+      | Result.err { etc } → true
+    )
+  )
+)
+rule r_no_caller_writes_a_stage_run must then (
+  ∀ n ∈ text · ∀ ws ∈ list[text] · check_read(n) is run ⇒ call_read(n, ws) is err
+)
+rule r_the_design_check_takes_one_scope must then (
+  ∀ a, b ∈ text
+  · call_read(design_check_name, [a, b]) = Result.err { error = CallUnread.design_words }
+)
+rule r_target_words_pick_tests_and_never_cargos_set_up must then (
+  ∀ bad ∈ {
+    ["--config", "a=b"],
+    ["--config=a=b"],
+    ["-Zunstable-options"],
+    ["-C", "/tmp"],
+    ["+nightly"],
+    ["-p", "a", "--runner=sh"]
+  }
+  · forbidden_in(bad) ≠ none
+)
+rule r_what_follows_the_dashes_is_the_programs_own must then (
+  ∀ w ∈ text · forbidden_in(["-p", "todo", "--", w]) = none
+)
+rule r_a_tree_that_does_not_read_runs_no_declared_check must then (
+  ∀ t ∈ CheckOn
+  · (
+    ∀ n ∈ CheckName
+    · (
+      ∀ w ∈ CheckTarget
+      · (
+        ∀ ctx ∈ WorkerCheckContext
+        · (
+          t.declared = none
+          ⇒ (
+            t.ask(CheckCall.declared { name = n, target = w })
+            = Result.err { error = RunFault.unread }
+            ∧ (
+              t.ask_for_worker(CheckCall.declared { name = n, target = w }, ctx)
+              = Result.err { error = RunFault.unread }
+            )
+          )
+        )
+      )
+    )
+  )
+)
+
+section what_a_result_is_good_for
+
+rule r_a_run_joined_for_another_scope_is_judged_on_ones_own must then (
+  ∀ a ∈ CheckAsk
+  · (
+    ∀ s ∈ NodePath?
+    · (
+      ∀ d ∈ DesignRead
+      · (
+        a.asked = Asked.design { scope = s }
+        ⇒ (
+          result_of(a, a.on, Leaves.read { of = Result.ok { value = d } }).outcome
+          = design_end(d, s)
+        )
+      )
+    )
+  )
+)
+rule r_only_a_whole_strict_declared_check_is_evidence must then (
+  ∀ r ∈ CheckResult
+  · r.is_evidence() ⇒ r.whole() ∧ ¬ r.relaxed ∧ r.on ≠ none ∧ called_check(r.call) is declared
+)
+rule r_two_results_a_task_keeps_never_answer_one_ask must then (
+  ∀ r, k ∈ CheckResult · ∀ a ∈ CheckAsk · r.stands_beside(k) ⇒ ¬ (r.answers(a) ∧ k.answers(a))
+)
+rule r_what_is_kept_for_a_tree_is_a_whole_run_on_it must then (
+  ∀ r ∈ CheckResult
+  · ∀ t ∈ CheckOn · r.runs_on(t) ⇒ r.whole() ∧ called_check(r.call) is run ∧ r.on = on_digest(t)
+)
+rule r_a_result_is_kilobytes must then (
+  ∀ a ∈ CheckAsk
+  · (
+    ∀ l ∈ Leaves
+    · (
+      bytes_of(result_of(a, a.on, l).named) ≤ named_all
+      ∧ length(keys(result_of(a, a.on, l).named)) ≤ named_paths
+    )
+  )
+)
+
+section how_findings_make_a_verdict
+
+rule r_a_finding_counts_once_by_its_class must then (
+  ∀ f ∈ Found
+  · (
+    judged([f]).0
+    = (match severity_fails(f.severity) | true → CheckEnd.failed | false → CheckEnd.passed)
+    ∧ (
+      judged([f]).1.errors
+      = (
+        match f.severity = Severity.error ∧ f.class ∈ { GapClass.fix, GapClass.unsupported }
+        | true → [f.line]
+        | false → []
+      )
+    )
+    ∧ (
+      judged([f]).1.missing
+      = (match f.severity = Severity.error ∧ f.class = GapClass.owed | true → [f.line] | false → [])
+    )
+    ∧ (judged([f]).1.only_unsupported ⇔ severity_fails(f.severity) ∧ f.class = GapClass.unsupported)
+  )
+)
+rule r_what_was_there_before_is_taken_out_and_no_more must then (
+  ∀ r, b ∈ CheckResult
+  · (
+    own_part(r, b).call = r.call
+    ∧ own_part(r, b).on = r.on
+    ∧ own_part(r, b).relaxed = r.relaxed
+    ∧ (
+      match (own_part(r, b) = r, r.departing, b.departing, own_part(r, b).departing)
+      | (true, _, _, _) → true
+      | (_, @d, @was, @left) when d ≠ none ∧ was ≠ none ∧ left ≠ none → (
+        left.missing = d.missing
+        ∧ (∀ e ∈ left.errors · e ∈ d.errors ∧ e ∉ was.errors)
+        ∧ (∀ e ∈ d.errors · e ∈ left.errors ∨ e ∈ was.errors)
+      )
+      | _ → false
+    )
+  )
+)
+rule r_a_run_whose_every_error_was_there_is_excused must then (
+  ∀ r, b ∈ CheckResult
+  · (
+    ∀ d, was ∈ Departing
+    · (
+      (r.call ≠ b.call ∨ r.outcome ≠ CheckEnd.failed ⇒ own_part(r, b) = r)
+      ∧ (
+        r.call is run
+        ∧ r.call = b.call
+        ∧ r.outcome = CheckEnd.failed
+        ∧ r.departing = d
+        ∧ b.departing = was
+        ∧ d.errors ≠ []
+        ∧ (∀ e ∈ d.errors · e ∈ was.errors)
+        ∧ d.missing = []
+        ⇒ own_part(r, b).outcome = CheckEnd.passed
+      )
+    )
+  )
+)
+rule r_only_an_exit_judges_a_tree must then (
+  ∀ e ∈ Ended
+  · (
+    (verdict(e) = CheckEnd.passed ⇔ e = Ended.exited { well = true })
+    ∧ (verdict(e) = CheckEnd.failed ⇔ e = Ended.exited { well = false })
+  )
+)
+rule r_a_program_that_did_not_fail_names_no_file must then (
+  ∀ a ∈ CheckAsk
+  · (
+    ∀ l ∈ Leaves
+    · l is program ∧ end_of(a.asked, l) ≠ CheckEnd.failed ⇒ result_of(a, a.on, l).named = {}
+  )
+)
+rule r_a_judge_that_failed_passes_nothing must then (
+  ∀ a ∈ Asked
+  · (
+    ∀ e ∈ Ended
+    · (
+      ∀ w ∈ bool
+      · end_of(a, Leaves.outputs { ended = e, wrote = w, found = none }) ≠ CheckEnd.passed
+    )
+  )
+)
+rule r_each_failure_reaches_who_can_mend_it must then (
+  ∀ r ∈ CheckResult
+  · (
+    ∀ p ∈ RepoPath
+    · (
+      ∀ d ∈ Departing
+      · (
+        (
+          is_a_gate(r.call) ∧ r.call is check ∧ r.outcome = CheckEnd.failed ∧ p ∈ keys(r.named)
+          ⇒ refusal(r, { p }, false) = Refusal.in_your_files
+        )
+        ∧ (
+          r.call is run ∧ r.outcome = CheckEnd.failed ∧ r.departing = d ∧ d.missing ≠ []
+          ⇒ refusal(r, {}, false) = Refusal.departs
+        )
+      )
+    )
+  )
+)
+rule r_a_page_link_that_leads_nowhere_fails_the_docs must then (
+  ∀ c ∈ text
+  · (
+    ∀ p ∈ HtmlPage
+    · (
+      doc_end([c], {}) = CheckEnd.no_verdict { why = NoVerdict.unrun }
+      ∧ doc_end([], {}) = CheckEnd.passed
+      ∧ (
+        ∀ m ∈ map[text, list[HtmlPage]]
+        · lookup(m, c) = [p] ⇒ doc_end([c], m) = CheckEnd.failed ⇔ p.is_local ∧ p.unresolved ≠ {}
+      )
+    )
+  )
+)
+rule r_a_task_is_told_of_its_own_files_only_when_it_owns_them must then (
+  ∀ r ∈ CheckResult
+  · (
+    ∀ o ∈ set[RepoPath]
+    · ∀ b ∈ bool · refusal(r, o, b) = Refusal.in_your_files ⇒ (∃ p ∈ keys(r.named) · p ∈ o)
+  )
+)
+
+section what_cargo_is_run_with
+
+rule r_cargos_own_flags_are_read_past must then (
+  ∀ v ∈ text
+  · (
+    cargo_subcommand(["--color", v, "clippy"]) = "clippy"
+    ∧ cargo_subcommand(["+nightly", "--config", v, "clippy"]) = "clippy"
+    ∧ ¬ builds(cargo_program, ["-C", v, "fmt"])
+    ∧ (v ≠ cargo_program ⇒ ¬ builds(v, ["clippy"]))
+  )
+)
+rule r_target_words_stand_before_the_dashes must then (
+  ∀ w ∈ text · narrowed(["clippy", "--", w], ["-p", "a"]) = ["clippy", "-p", "a", "--", w]
+)
+rule r_a_deferral_reaches_clippy_after_one_pair_of_dashes must then (
+  ∀ d ∈ Declared
+  · (
+    ∀ l ∈ text
+    · (
+      d.lint_relaxation = LintRelaxation.defer_docs ∧ is_clippy(d)
+      ⇒ (
+        deferred_lints(d, ["clippy"], [l]) = ["--", l]
+        ∧ deferred_lints(d, ["clippy", "--"], [l]) = [l]
+      )
+    )
+  )
+)
+rule r_a_lint_gate_and_a_test_may_defer_docs_and_a_build_may_not must then (
+  ∀ n ∈ CheckName
+  · (
+    can_defer_docs(Declared { name = n, program = "cargo", args = ["clippy"] })
+    ∧ can_defer_docs(Declared { name = n, program = "cargo", args = ["belt", "--lint"] })
+    ∧ can_defer_docs(Declared { name = n, program = "cargo", args = ["test"] })
+    ∧ ¬ can_defer_docs(Declared { name = n, program = "cargo", args = ["build"] })
+    ∧ ¬ can_defer_docs(Declared { name = n, program = "sh", args = ["clippy", "--lint"] })
+  )
+)
+
+rule r_cargo_never_sees_the_manifest_flag must then (
+  ∀ m ∈ text · m ≠ "--" ⇒ without_manifest(["test", manifest_flag, m, "--doc"]) = ["test", "--doc"]
+)
+rule r_another_program_keeps_each_word must then (
+  ∀ d ∈ Declared
+  · ∀ ws ∈ list[text] · d.program ≠ cargo_program ⇒ check_words(d, ws) = narrowed(d.args, ws)
+)
+rule r_a_compile_only_check_hears_no_lint must then (
+  ∀ d ∈ Declared
+  · (
+    ∀ x ∈ text
+    · (
+      (d.lint_relaxation = LintRelaxation.cap_all ⇒ extra_rustflags(d, x) = "--cap-lints=allow")
+      ∧ (is_clippy(d) ∧ d.lint_relaxation ≠ LintRelaxation.cap_all ⇒ extra_rustflags(d, x) = none)
+    )
+  )
+)
+
+section what_a_task_may_run
+
+rule r_the_projects_own_check_wins_over_a_built_in_name must then (
+  ∀ t ∈ CheckOn
+  · (
+    ∀ n ∈ CheckName
+    · (
+      ∀ w ∈ CheckTarget
+      · (
+        ∀ c ∈ WorkerCheckContext
+        · (
+          match check_named(t, n)
+          | @found when found ≠ none ∧ t.declared ≠ none → (
+            worker_asked(t, n, w, c) = declared_asked(t, found, w, c)
+          )
+          | _ → t.declared ≠ none ⇒ worker_asked(t, n, w, c) = built_in_asked(t, n, w, c)
+        )
+      )
+    )
+  )
+)
+rule r_a_short_name_is_of_the_tasks_own_crate must then (
+  ∀ t ∈ CheckOn
+  · (
+    ∀ c ∈ WorkerCheckContext
+    · (
+      ∀ k ∈ keys(t.packages)
+      · (
+        c.own_deliverable = k
+        ⇒ (
+          picked(t, "compile", c) = (BuiltIn.compile, k)
+          ∧ picked(t, "test", c) = (BuiltIn.tests, k)
+          ∧ picked(t, "doc", c) = (BuiltIn.docs, k)
+          ∧ picked(t, "doctest", c) = (BuiltIn.doctest, k)
+        )
+      )
+    )
+  )
+)
+rule r_a_gate_over_the_whole_project_defers_docs_for_a_crate_with_none_yet must then (
+  ∀ t ∈ CheckOn
+  · (
+    ∀ d ∈ Declared
+    · (
+      ∀ c ∈ WorkerCheckContext
+      · (
+        ∀ k ∈ keys(t.packages)
+        · (
+          c.defer_doc_lints
+          ∧ ¬ c.compile_only_own
+          ∧ c.open_covered = []
+          ∧ c.own_deliverable = k
+          ∧ (unscoped(d) ∨ belongs(d, k))
+          ⇒ worker_run(t, d, c) = WorkerRun.deferring_docs
+        )
+      )
+    )
+  )
+)
+rule r_a_lint_of_a_crate_with_open_work_only_compiles_its_tests must then (
+  ∀ t ∈ CheckOn
+  · (
+    ∀ d ∈ Declared
+    · (
+      ∀ c ∈ WorkerCheckContext
+      · (
+        ∀ k ∈ keys(t.packages)
+        · (
+          ∀ s ∈ StageKey
+          · (
+            ¬ c.compile_only_own ∧ c.open_covered = [k] ∧ d.of = k ∧ c.verify_stages = [s]
+            ⇒ (
+              worker_run(t, d, c)
+              = (
+                match is_lint(d)
+                | true → WorkerRun.compile_only_stage { stage = s }
+                | false → WorkerRun.compile_only { of = k }
+              )
+            )
+          )
+        )
+      )
+    )
+  )
+)
+
+rule r_a_task_that_only_shapes_its_crate_only_compiles_it must then (
+  ∀ t ∈ CheckOn
+  · (
+    ∀ d ∈ Declared
+    · (
+      ∀ c ∈ WorkerCheckContext
+      · (
+        ∀ k ∈ keys(t.packages)
+        · (
+          c.compile_only_own ∧ c.own_deliverable = k ∧ belongs(d, k)
+          ⇒ worker_run(t, d, c) = WorkerRun.compile_only { of = k }
+        )
+      )
+    )
+  )
+)
+rule r_nothing_is_weakened_where_nothing_is_open must then (
+  ∀ t ∈ CheckOn
+  · (
+    ∀ d ∈ Declared
+    · (
+      ∀ c ∈ WorkerCheckContext
+      · (
+        ∀ k ∈ NodeKey
+        · (
+          ¬ c.compile_only_own
+          ∧ ¬ c.defer_doc_lints
+          ∧ c.open_covered = []
+          ∧ c.deferred_doc_deliverables = []
+          ∧ ¬ c.has_todo_stubs
+          ⇒ (
+            worker_run(t, d, c) = WorkerRun.as_declared
+            ∧ test_relaxation(c, k) = LintRelaxation.strict
+            ∧ ¬ relaxed_tests(c)
+          )
+        )
+      )
+    )
+  )
+)
+rule r_a_test_of_unfinished_code_never_counts must then (
+  ∀ c ∈ WorkerCheckContext
+  · (
+    ∀ k ∈ NodeKey
+    · c.has_todo_stubs ∨ c.open_covered ≠ [] ⇒ test_relaxation(c, k) = LintRelaxation.cap_all
+  )
+)
+rule r_built_in_docs_are_strict_and_a_compile_never_is must then (
+  ∀ b ∈ BuiltIn
+  · (
+    ∀ k ∈ NodeKey
+    · (
+      ∀ p ∈ CargoPackage
+      · (
+        ∀ r ∈ LintRelaxation
+        · (
+          built_in(b, k, p, r).lint_relaxation = LintRelaxation.strict
+          ⇔ b ∈ { BuiltIn.docs, BuiltIn.doctest } ∨ (b = BuiltIn.tests ∧ r = LintRelaxation.strict)
+        )
+      )
+    )
+  )
+)
+rule r_a_task_checks_its_own_crate_first must then (
+  ∀ t ∈ CheckOn
+  · (
+    ∀ c ∈ WorkerCheckContext
+    · ∀ k ∈ keys(t.packages) · c.own_deliverable = k ⇒ primary_cargo_deliverable(t, c) = k
+  )
+)
+
+section whom_a_look_names
+
+rule r_a_program_that_ends_at_its_bound_is_left_to_it must then (
+  ∀ l ∈ Look · ∀ t ∈ duration · standing(l, t) = RunFault.stuck ⇒ l.ran < step_bound(t)
+)
+rule r_a_step_with_time_left_is_not_overdue must then (
+  ∀ l ∈ Look
+  · (
+    ∀ t ∈ duration
+    · (
+      standing(l, t) ∈ { RunFault.overdue, RunFault.waits { behind = Behind.target } }
+      ⇒ (l.stand = Stand.reading ∧ l.ran ≥ step_bound(t)) ∨ l.step.age ≥ l.step.within
+    )
+  )
+)
+rule r_what_waits_for_a_build_is_said_to_wait must then (
+  ∀ l ∈ Look
+  · (
+    ∀ t ∈ duration
+    · (
+      l.stand = Stand.placed ∧ is_overdue(l.step)
+      ⇒ (
+        standing(l, t)
+        = (
+          match l.behind_a_build
+          | true → RunFault.waits { behind = Behind.target }
+          | false → RunFault.overdue
+        )
+      )
+    )
+  )
+)
+rule r_only_a_pass_moves_the_usual_time must then (
+  ∀ had ∈ list[duration]
+  · (
+    ∀ d ∈ duration
+    · passing_times(had, d, CheckEnd.failed) = had ∧ d ∈ passing_times(had, d, CheckEnd.passed)
+  )
+)
+
+rule r_a_stopped_run_is_named_no_more_and_hides_who_waits_on_it must then (
+  ∀ l, o ∈ Looked
+  · (
+    ∀ t ∈ duration
+    · (
+      (l.stopped ⇒ ¬ is_named(l, [l], t))
+      ∧ (
+        o.stopped
+        ∧ o.look.stand = Stand.stopping
+        ∧ why_it_stands(l, t) = RunFault.waits { behind = Behind.slots }
+        ⇒ ¬ is_named(l, [l, o], t)
+      )
+    )
+  )
+)
+
+rule r_a_run_that_left_the_queue_hides_nobody must then (
+  ∀ l, o ∈ Looked
+  · (
+    ∀ t ∈ duration
+    · (
+      o.look.stand = Stand.abandoned
+      ∧ l.run ≠ none
+      ∧ why_it_stands(l, t) = RunFault.waits { behind = Behind.slots }
+      ⇒ is_named(l, [o], t)
+    )
+  )
+)
+
+section what_the_shared_target_is_kept_by
+
+rule r_the_first_goes_at_once_and_the_nearest_passes_first must then (
+  ∀ a, b, f ∈ int
+  · (
+    may_go(0, f)
+    ∧ (0 < b ∧ b < a ∧ may_go(a, f) ⇒ may_go(b, f))
+    ∧ (0 < a ∧ f < passed_looks ⇒ ¬ may_go(a, f))
+  )
+)
+rule r_a_checkout_sees_each_build_since_its_own must then (
+  ∀ l ∈ Log
+  · (
+    ∀ a, b ∈ TreeId
+    · (
+      length(l.builds) + 2 ≤ log_kept
+      ⇒ (
+        built_since(pushed(pushed(l, a), b), l.next - 1) = [a, b]
+        ∧ built_since(l, l.next) = none
+        ∧ built_since(l, l.next - length(l.builds) - 2) = none
+      )
+    )
+  )
+)
+rule r_the_log_stays_short_and_an_emptied_target_has_no_builds must then (
+  ∀ l ∈ Log
+  · (
+    ∀ a ∈ TreeId
+    · (
+      ∀ b, c ∈ int
+      · (
+        (length(l.builds) ≤ log_kept ⇒ length(pushed(l, a).builds) ≤ log_kept)
+        ∧ measured(l, b, c).next = l.next
+        ∧ (l.unmeasured ≥ measured_every ∧ b > c ⇒ measured(l, b, c).builds = [])
+        ∧ (l.unmeasured < measured_every ∨ b ≤ c ⇒ measured(l, b, c).builds = l.builds)
+      )
+    )
+  )
+)
+
+section which_ask_starts_a_run
+
+rule r_nobody_joins_a_run_that_was_stopped_or_is_over must then (
+  ∀ c ∈ Checks
+  · (
+    ∀ a ∈ CheckAsk
+    · (
+      ∀ r ∈ AskedRun
+      · (
+        (lookup(c.runs, key_of(a)) = none ⇒ ¬ joins(c, a))
+        ∧ (
+          lookup(c.runs, key_of(a)) = r
+          ⇒ joins(c, a)
+          ⇔ (
+            ¬ r.pool_stopped
+            ∧ r.stand ∈ { Stand.queued, Stand.reading, Stand.placed, Stand.running }
+          )
+        )
+      )
+    )
+  )
+)
+rule r_a_run_before_the_code_is_written_is_marked must then (
+  ∀ t ∈ CheckOn
+  · (
+    ∀ s ∈ StageKey
+    · ¬ relaxed(t.run_of(s).asked) ∧ relaxed(t.compile_run_of(s).asked) ∧ t.run_of(s).on = t
+  )
+)
+rule r_doctests_are_offered_only_where_there_are_some must then (
+  ∀ p ∈ CargoPackage · ∀ b ∈ BuiltIn · offers(b, p) ⇔ b = BuiltIn.doctest ⇒ p.has_doctestable_lib
+)

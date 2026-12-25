@@ -1,0 +1,702 @@
+# fair
+use std.graph
+use std.sets
+use language.base { NodeKey }
+use language.code { ItemKind }
+use language.ties { CodeRole }
+
+section crate_nodes
+
+enum PartKind =
+  | `section`
+  | `record`
+  | `enum`
+  | `type`
+  | `unit`
+  | `const`
+  | `var`
+  | `fn`
+  | `effect`
+  | `machine`
+  | transition
+  | case
+  | `rule`
+  | `interface`
+  | `op`
+  | provision
+  | provided
+  | `component`
+  | `flow`
+  | `via`
+  subset declares = `record` | `enum` | `type` | `unit` | `const` | `var` | `fn` | `effect` | `interface`
+  subset holds_methods = `record` | `enum` | `type`
+  subset models = `record` | `enum` | `type` | `const` | `effect`
+
+record NodePart { key: NodeKey via unique, kind: PartKind, public: bool, parent: NodeKey? }
+
+fn has_pub_boundary(nodes: set[NodePart]) → bool = (
+  ∃ n ∈ nodes · n.parent = none ∧ n.public ∧ n.kind ∈ PartKind.declares
+)
+
+fn is_private_helper(node: NodePart, exported: bool) → bool = (
+  node.parent = none
+  ∧ ¬ node.public
+  ∧ (node.kind = PartKind.fn ∨ (exported ∧ node.kind ∈ PartKind.models))
+)
+
+fn placed(node: NodePart, exported: bool) → bool = (
+  node.parent = none ∧ node.kind ∈ PartKind.declares ∧ ¬ is_private_helper(node, exported)
+)
+
+fn governs(node: NodePart, exported: bool) → bool = (
+  node.parent = none
+  ∧ (node.kind ∈ { PartKind.rule, PartKind.machine } ∨ is_private_helper(node, exported))
+)
+
+fn must_reach(node: NodePart) → bool = (
+  node.parent = none ∧ (node.kind = PartKind.rule ∨ (node.kind = PartKind.fn ∧ ¬ node.public))
+)
+
+rule r_a_node_is_placed_or_governs_and_never_both must then (
+  ∀ n ∈ NodePart · ∀ e ∈ bool · ¬ (placed(n, e) ∧ governs(n, e))
+)
+
+rule r_every_public_declaration_is_placed must then (
+  ∀ n ∈ NodePart
+  · ∀ e ∈ bool · n.parent = none ∧ n.public ∧ n.kind ∈ PartKind.declares ⇒ placed(n, e)
+)
+
+rule r_a_private_function_is_no_item_of_its_own must then (
+  ∀ n ∈ NodePart · ∀ e ∈ bool · n.kind = PartKind.fn ∧ ¬ n.public ⇒ ¬ placed(n, e)
+)
+
+rule r_a_crate_that_exports_nothing_places_its_private_types must then (
+  ∀ n ∈ NodePart
+  · (
+    n.parent = none ∧ ¬ n.public ∧ n.kind ∈ PartKind.models
+    ⇒ ¬ has_pub_boundary({ n }) ∧ placed(n, false) ∧ ¬ placed(n, true)
+  )
+)
+
+rule r_one_public_declaration_makes_a_boundary must then (
+  ∀ ns ∈ set[NodePart] · ∀ n ∈ ns · n.public ∧ placed(n, true) ⇒ has_pub_boundary(ns)
+)
+
+rule r_what_must_reach_a_module_governs must then (
+  ∀ n ∈ NodePart · ∀ e ∈ bool · must_reach(n) ⇒ governs(n, e)
+)
+
+section crate_answers
+
+enum NameCase = pascal | snake | screaming
+
+record Answer { kinds: set[ItemKind], casing: NameCase, role: CodeRole }
+
+fn answer(node: NodePart, owner: NodePart?, exported: bool) → Answer?
+  | @n, _, @e when is_private_helper(n, e) → none
+  | @n, @o, @e when (
+    n.kind = PartKind.op
+    ∧ o ≠ none
+    ∧ o.kind ∈ PartKind.holds_methods
+    ∧ ¬ is_private_helper(o, e)
+    ∧ (n.public ∨ ¬ e)
+  ) → _ { kinds = { ItemKind.method }, casing = snake, role = CodeRole.carries }
+  | @n, _, _ when n.parent ≠ none → none
+  | @n, _, _ → (
+    match n.kind
+    | { `record`, `type` } → _ {
+      kinds = { ItemKind.struct_, ItemKind.union_, ItemKind.enum_, ItemKind.type_alias },
+      casing = pascal,
+      role = CodeRole.carries
+    }
+    | `enum` → _ { kinds = { ItemKind.enum_ }, casing = pascal, role = CodeRole.carries }
+    | `interface` → _ { kinds = { ItemKind.trait }, casing = pascal, role = CodeRole.carries }
+    | `const` → _ {
+      kinds = { ItemKind.const_, ItemKind.static_ },
+      casing = screaming,
+      role = CodeRole.carries
+    }
+    | { `fn`, `effect` } → _ {
+      kinds = { ItemKind.function, ItemKind.method },
+      casing = snake,
+      role = CodeRole.carries
+    }
+    | `rule` → _ { kinds = { ItemKind.test }, casing = snake, role = CodeRole.tests }
+    | _ → none
+  )
+  rule r_only_a_rule_is_answered_by_a_test must then (
+    result ≠ none ⇒ result.role = CodeRole.tests ⇔ node.kind = PartKind.rule
+  )
+  rule r_a_placed_node_is_answered_by_an_item must then (
+    placed(node, exported) ∧ node.kind ∉ { PartKind.unit, PartKind.var } ⇒ result ≠ none
+  )
+  rule r_what_is_answered_has_an_item_of_its_own must then (
+    result ≠ none
+    ⇒ (
+      ¬ is_private_helper(node, exported)
+      ∧ (node.parent = none ∨ (node.kind = PartKind.op ∧ result.kinds = { ItemKind.method }))
+    )
+  )
+  rule r_an_op_is_answered_only_on_a_type_with_an_item must then (
+    result ≠ none ∧ node.parent ≠ none
+    ⇒ owner ≠ none ∧ ¬ is_private_helper(owner, exported) ∧ (exported ⇒ node.public)
+  )
+
+section crate_rows
+
+record Row { node: NodeKey, role: CodeRole, file: path, item: text?, fallen: bool = false }
+
+const lib_rs: path = "src/lib.rs"
+const main_rs: path = "src/main.rs"
+
+enum CodeUnit = node { key: NodeKey } | module { file: path } | manifest
+
+record Crate {
+  decl: CrateDecl,
+  nodes: set[NodePart],
+  rows: set[Row],
+  tied_none: set[NodeKey],
+  found: set[path],
+  agents_write_tests: bool
+} where agents_write_tests ⇒ (∀ f ∈ found · ¬ is_agents_test(f))
+  op placed_in(self, node: NodeKey) → set[path] = (
+    each r ∈ self.rows where r.node = node ∧ r.role ≠ CodeRole.tests · r.file
+  )
+  op places_of(self, node: NodeKey) → set[path] = (
+    each r ∈ self.rows where r.node = node ∧ r.role = CodeRole.places · r.file
+  )
+  op itemed_in(self, node: NodeKey, file: path) → bool = (
+    ∃ r ∈ self.rows · r.node = node ∧ r.file = file ∧ r.role ≠ CodeRole.places
+  )
+  op owes_item(self, node: NodeKey) → bool = (
+    self.decl.carried() ∧ (∃ f ∈ self.places_of(node) · ¬ self.itemed_in(node, f))
+  )
+  op unplaced_nodes(self) → set[NodeKey] = (
+    each n ∈ self.nodes
+    where (
+      self.decl.carried()
+      ∧ placed(n, has_pub_boundary(self.nodes))
+      ∧ self.placed_in(n.key) = {}
+      ∧ n.key ∉ self.tied_none
+    )
+    · n.key
+  )
+  op has_placed(self) → bool = ∃ n ∈ self.nodes · placed(n, has_pub_boundary(self.nodes))
+  op tied_files(self) → set[path] = (
+    each r ∈ self.rows
+    where (
+      extension(r.file) = "rs"
+      ∧ ¬ (self.agents_write_tests ∧ is_agents_test(r.file))
+      ∧ (¬ self.has_placed() ∨ (∃ n ∈ self.nodes · n.key = r.node))
+    )
+    · r.file
+  )
+  op modules(self) → set[path] = (
+    match self.decl.carried() ∧ needs_lib_root(self.found ∪ self.tied_files(), self.nodes)
+    | true → self.found ∪ self.tied_files() ∪ { lib_rs }
+    | false → self.found ∪ self.tied_files()
+  )
+  op units(self) → set[CodeUnit] = (
+    match self.decl.carried() ∧ (self.has_placed() ∨ self.modules() ≠ {})
+    | false → {}
+    | true → (
+      (
+        each n ∈ self.nodes
+        where placed(n, has_pub_boundary(self.nodes))
+        · CodeUnit.node { key = n.key }
+      )
+      ∪ (each f ∈ self.modules() · CodeUnit.module { file = f })
+      ∪ { CodeUnit.manifest }
+    )
+  )
+
+fn is_test_file(file: path) → bool = under(file, "tests") ∨ under(file, "benches")
+
+fn is_agents_test(file: path) → bool = (
+  is_test_file(file)
+  ∨ base_name(file) = "accepted_tests.rs"
+  ∨ base_name(parent(file)) = "accepted_tests"
+)
+
+fn is_crate_root(file: path) → bool = file ∈ { lib_rs, main_rs }
+
+fn needs_lib_root(modules: set[path], nodes: set[NodePart]) → bool = (
+  lib_rs ∉ modules
+  ∧ main_rs ∉ modules
+  ∧ (
+    (∃ f ∈ modules · under(f, "src"))
+    ∨ (modules = {} ∧ (∃ n ∈ nodes · placed(n, has_pub_boundary(nodes))))
+  )
+)
+
+rule r_a_test_row_places_nothing must then (
+  ∀ k ∈ Crate
+  · (
+    ∀ n ∈ NodeKey
+    · (∀ r ∈ k.rows · r.node = n ⇒ r.role = CodeRole.tests) ⇒ k.placed_in(n) = {} ∧ ¬ k.owes_item(n)
+  )
+)
+
+rule r_a_place_owes_an_item_until_a_row_names_one_there must then (
+  ∀ k ∈ Crate
+  · (
+    ∀ r ∈ k.rows
+    · (
+      r.role = CodeRole.places ∧ k.decl.carried()
+      ⇒ (
+        k.owes_item(r.node)
+        ∨ (∃ o ∈ k.rows · o.node = r.node ∧ o.file = r.file ∧ o.role ≠ CodeRole.places)
+      )
+    )
+  )
+)
+
+rule r_a_carried_node_in_its_place_owes_nothing must then (
+  ∀ k ∈ Crate
+  · (
+    ∀ r ∈ k.rows
+    · (
+      r.role = CodeRole.carries ∧ (∀ o ∈ k.rows · o.node = r.node ⇒ o.file = r.file)
+      ⇒ ¬ k.owes_item(r.node)
+    )
+  )
+)
+
+rule r_each_node_the_crate_carries_is_placed_answered_or_asked must then (
+  ∀ k ∈ Crate
+  · (
+    ∀ n ∈ k.nodes
+    · (
+      k.decl.carried() ∧ placed(n, has_pub_boundary(k.nodes))
+      ⇒ (
+        (k.placed_in(n.key) = {} ∧ n.key ∉ k.tied_none ⇔ n.key ∈ k.unplaced_nodes())
+        ∧ CodeUnit.node { key = n.key } ∈ k.units()
+        ∧ CodeUnit.manifest ∈ k.units()
+      )
+    )
+  )
+)
+
+rule r_tests_that_agents_write_are_no_module must then (
+  ∀ k ∈ Crate · ∀ f ∈ k.modules() · k.agents_write_tests ∧ f ≠ lib_rs ⇒ ¬ is_agents_test(f)
+)
+
+rule r_every_file_a_row_names_is_a_unit must then (
+  ∀ k ∈ Crate
+  · (
+    ∀ r ∈ k.rows
+    · (
+      k.decl.carried()
+      ∧ ¬ k.agents_write_tests
+      ∧ extension(r.file) = "rs"
+      ∧ (∃ n ∈ k.nodes · n.key = r.node)
+      ⇒ CodeUnit.module { file = r.file } ∈ k.units()
+    )
+  )
+)
+
+rule r_a_ties_only_crate_has_no_unit must then (
+  ∀ k ∈ Crate · k.decl.ties_only ⇒ k.units() = {} ∧ k.unplaced_nodes() = {}
+)
+
+rule r_source_below_src_has_a_root must then (
+  ∀ k ∈ Crate
+  · (
+    k.decl.carried() ∧ (∃ f ∈ k.modules() · under(f, "src"))
+    ⇒ (∃ f ∈ k.modules() · is_crate_root(f))
+  )
+)
+
+rule r_a_crate_with_a_root_is_given_no_other must then (
+  ∀ k ∈ Crate · main_rs ∈ k.found ∨ ¬ k.decl.carried() ⇒ k.modules() = k.found ∪ k.tied_files()
+)
+
+rule r_a_new_crate_starts_with_its_library_root must then (
+  ∀ k ∈ Crate
+  · (
+    ∀ n ∈ k.nodes
+    · (
+      k.decl.carried() ∧ k.found ∪ k.tied_files() = {}
+      ⇒ placed(n, has_pub_boundary(k.nodes))
+      ⇒ k.modules() = { lib_rs }
+    )
+  )
+)
+
+rule r_an_empty_crate_is_no_unit must then (
+  ∀ k ∈ Crate · k.nodes = {} ∧ k.found = {} ∧ k.rows = {} ⇒ k.units() = {}
+)
+
+rule r_a_crate_no_layer_writes_owes_no_item must then (
+  ∀ k ∈ Crate · ∀ n ∈ NodeKey · k.decl.ties_only ⇒ ¬ k.owes_item(n)
+)
+
+section crate_module_tree
+
+fn declared_by(file: path) → list[path] ∈ list[path] where (
+  (is_crate_root(file) ⇒ self = [])
+  ∧ (
+    is_named_module(file) ∧ ¬ is_crate_root(file) ∧ parent(file) = "src" ⇒ self = [lib_rs, main_rs]
+  )
+  ∧ (
+    base_name(file) = "mod.rs" ∧ parent(parent(file)) = "src" ∧ parent(file) ∉ { "src/bin" }
+    ⇒ self = [lib_rs, main_rs]
+  )
+  ∧ (
+    is_named_module(file)
+    ∧ parent(file) ≠ "src"
+    ∧ under(parent(file), "src")
+    ∧ ¬ under(parent(file), "src/bin")
+    ⇒ (
+      match self
+      | [@flat, @nested] → (
+        is_module_file_of(flat, parent(file)) ∧ nested = join_path(parent(file), "mod.rs")
+      )
+      | _ → false
+    )
+  )
+  ∧ (∀ p ∈ self · p ≠ file)
+)
+
+fn is_named_module(file: path) → bool = extension(file) = "rs" ∧ base_name(file) ≠ "mod.rs"
+
+fn is_module_file_of(file: path, folder: path) → bool = (
+  is_named_module(file) ∧ parent(file) = parent(folder) ∧ stem(file) = base_name(folder)
+)
+
+rule r_a_nested_file_waits_for_a_module_of_its_folder must then (
+  ∀ f ∈ path
+  · (
+    ∀ modules, placing ∈ set[path]
+    · (
+      is_named_module(f)
+      ∧ under(parent(f), "src")
+      ∧ parent(f) ≠ "src"
+      ∧ ¬ under(parent(f), "src/bin")
+      ∧ join_path(parent(f), "mod.rs") ∉ modules ∪ placing
+      ∧ (∀ p ∈ modules ∪ placing ∪ { lib_rs } · ¬ is_module_file_of(p, parent(f)))
+      ⇒ orphaned(f, modules, placing)
+    )
+  )
+)
+
+fn parent_of(file: path, modules: set[path], declaring: set[path]) → path? ∈ path? where (
+  (self = none ⇔ (∀ p ∈ declared_by(file) · p ∉ modules))
+  ∧ (self ≠ none ⇒ self ∈ declared_by(file) ∧ self ∈ modules)
+  ∧ ((∃ p ∈ declared_by(file) · p ∈ modules ∧ p ∈ declaring) ⇒ self ∈ declaring)
+)
+
+fn orphaned(file: path, modules: set[path], placing: set[path]) → bool = (
+  declared_by(file) ≠ [] ∧ (∀ p ∈ declared_by(file) · p ≠ lib_rs ∧ p ∉ modules ∧ p ∉ placing)
+)
+
+fn mod_lines_match(children: set[text], declared: set[text], agents_tests: text?) → bool = (
+  children ⊆ declared ∧ (∀ m ∈ declared · m ∈ children ∨ m = agents_tests)
+)
+
+rule r_a_module_at_the_top_belongs_to_the_root_that_declares_it must then (
+  ∀ f ∈ path
+  · (
+    ∀ modules, declaring ∈ set[path]
+    · (
+      parent(f) = "src" ∧ is_named_module(f) ∧ ¬ is_crate_root(f)
+      ⇒ (
+        (
+          main_rs ∈ modules ∧ main_rs ∈ declaring ∧ lib_rs ∉ declaring
+          ⇒ parent_of(f, modules, declaring) = main_rs
+        )
+        ∧ (modules = { lib_rs } ⇒ parent_of(f, modules, declaring) = lib_rs)
+        ∧ (modules = {} ⇒ parent_of(f, modules, declaring) = none)
+        ∧ ¬ orphaned(f, modules, {})
+      )
+    )
+  )
+)
+
+rule r_a_crate_root_is_no_orphan must then (
+  ∀ f ∈ { lib_rs, main_rs } · ∀ modules, placing ∈ set[path] · ¬ orphaned(f, modules, placing)
+)
+
+rule r_a_module_with_a_parent_is_no_orphan must then (
+  ∀ f ∈ path
+  · (
+    ∀ modules, declaring ∈ set[path]
+    · (
+      parent_of(f, modules, declaring) ≠ none
+      ⇒ ¬ orphaned(f, modules, {}) ∧ parent_of(f, modules, declaring) ≠ f
+    )
+  )
+)
+
+rule r_a_file_placed_with_its_parent_is_no_orphan must then (
+  ∀ f ∈ path
+  · (
+    ∀ modules, placing ∈ set[path]
+    · ∀ p ∈ declared_by(f) · p ∈ placing ⇒ ¬ orphaned(f, modules, placing)
+  )
+)
+
+rule r_a_module_declares_its_children_and_no_other must then (
+  ∀ children, declared ∈ set[text] · mod_lines_match(children, declared, none) ⇔ children = declared
+)
+
+section crate_governing
+
+fn read_through(node: NodeKey, refs: set[graph.edge[NodeKey]], helpers: set[NodeKey]) → set[
+  NodeKey
+] = graph.reach(each e ∈ refs where e.from = node ∨ e.from ∈ helpers · e, { node })
+
+fn readers_of(helper: NodeKey, refs: set[graph.edge[NodeKey]], helpers: set[NodeKey]) → set[
+  NodeKey
+] = graph.reach(
+  each e ∈ refs where e.to ∈ helpers · graph.edge { from = e.to, to = e.from },
+  { helper }
+)
+
+fn related(
+  krate: Crate,
+  node: NodePart,
+  refs: set[graph.edge[NodeKey]],
+  helpers: set[NodeKey]
+) → set[NodeKey] = (
+  match node.key ∈ helpers
+  | false → read_through(node.key, refs, helpers)
+  | true → (
+    readers_of(node.key, refs, helpers)
+    ∪ sets.union_all(
+      each n ∈ krate.nodes
+      where (
+        n.kind ∈ { PartKind.rule, PartKind.machine } ∧ n.key ∈ readers_of(node.key, refs, helpers)
+      )
+      · read_through(n.key, refs, helpers)
+    )
+  )
+)
+
+fn governed_files(
+  krate: Crate,
+  node: NodePart,
+  refs: set[graph.edge[NodeKey]],
+  helpers: set[NodeKey]
+) → set[path] = (
+  match krate.placed_in(node.key) = {} ∧ node.key ∉ krate.tied_none
+  | false → {}
+  | true → sets.union_all(each n ∈ related(krate, node, refs, helpers) · krate.placed_in(n))
+)
+
+rule r_a_tied_node_governs_no_file must then (
+  ∀ k ∈ Crate
+  · (
+    ∀ n ∈ NodePart
+    · (
+      ∀ refs ∈ set[graph.edge[NodeKey]]
+      · ∀ helpers ∈ set[NodeKey] · n.key ∈ k.tied_none ⇒ governed_files(k, n, refs, helpers) = {}
+    )
+  )
+)
+
+rule r_a_rule_governs_the_files_of_what_it_reads must then (
+  ∀ k ∈ Crate
+  · (
+    ∀ n ∈ NodePart
+    · (
+      ∀ refs ∈ set[graph.edge[NodeKey]]
+      · (
+        ∀ helpers ∈ set[NodeKey]
+        · (
+          ∀ e ∈ refs
+          · (
+            n.key ∉ helpers ∧ e.from = n.key ∧ k.placed_in(n.key) = {} ∧ n.key ∉ k.tied_none
+            ⇒ k.placed_in(e.to) ⊆ governed_files(k, n, refs, helpers)
+          )
+        )
+      )
+    )
+  )
+)
+
+rule r_a_private_helper_governs_the_files_of_its_readers must then (
+  ∀ k ∈ Crate
+  · (
+    ∀ n ∈ NodePart
+    · (
+      ∀ refs ∈ set[graph.edge[NodeKey]]
+      · (
+        ∀ helpers ∈ set[NodeKey]
+        · (
+          ∀ e ∈ refs
+          · (
+            n.key ∈ helpers ∧ e.to = n.key ∧ k.placed_in(n.key) = {} ∧ n.key ∉ k.tied_none
+            ⇒ k.placed_in(e.from) ⊆ governed_files(k, n, refs, helpers)
+          )
+        )
+      )
+    )
+  )
+)
+
+rule r_a_private_helper_governs_what_its_reading_rules_read must then (
+  ∀ k ∈ Crate
+  · (
+    ∀ reader ∈ k.nodes
+    · (
+      ∀ helper ∈ NodePart
+      · (
+        ∀ refs ∈ set[graph.edge[NodeKey]]
+        · (
+          ∀ helpers ∈ set[NodeKey]
+          · (
+            reader.kind = PartKind.rule
+            ∧ helper.key ∈ helpers
+            ∧ reader.key ∈ readers_of(helper.key, refs, helpers)
+            ⇒ read_through(reader.key, refs, helpers) ⊆ related(k, helper, refs, helpers)
+          )
+        )
+      )
+    )
+  )
+)
+
+section crate_visibility
+
+enum WrittenIn = each_of { modules: set[path] } | any_of { modules: set[path] }
+
+fn read_from(written: WrittenIn, sees_private: set[path]) → set[path]
+  | each_of { @modules }, @sees → modules ∖ sees
+  | any_of { @modules }, @sees when ¬ sets.disjoint(modules, sees) → {}
+  | any_of { @modules }, _ → modules
+  rule r_a_module_that_sees_the_item_asks_nothing_of_it must then sets.disjoint(
+    result,
+    sees_private
+  )
+
+section crate_conformance
+
+record Unrealized { nodes: set[NodeKey], items: set[text] }
+
+fn unrealized(
+  krate: Crate,
+  rows: set[Row],
+  file: path,
+  declared: set[text],
+  stands: set[NodeKey]
+) → Unrealized = Unrealized {
+  nodes = (
+    each n ∈ krate.nodes
+    where (
+      placed(n, has_pub_boundary(krate.nodes))
+      ∧ (∃ r ∈ rows · r.node = n.key ∧ r.file = file)
+      ∧ ¬ (∃ r ∈ rows · r.node = n.key ∧ carries_declared(r, file, declared))
+      ∧ ¬ (∃ r ∈ rows · r.node = n.key ∧ r.role = CodeRole.tests ∧ ¬ r.fallen)
+    )
+    · n.key
+  ),
+  items = (
+    each s ∈ declared
+    where (
+      (∃ r ∈ rows · r.item = s ∧ carries_declared(r, file, declared))
+      ∧ (∀ r ∈ rows · r.item = s ∧ carries_declared(r, file, declared) ⇒ r.node ∉ stands)
+    )
+    · s
+  )
+}
+
+fn stub_lacks(krate: Crate, file: path, deliverable: NodeKey) → set[NodeKey] = (
+  match (each r ∈ krate.rows where r.file = file · r.node)
+  | @tied when tied ≠ {} → tied
+  | _ → { deliverable }
+)
+  rule r_a_module_still_a_stub_always_lacks_something must then result ≠ {}
+
+rule r_a_stub_lacks_every_node_a_row_puts_in_it must then (
+  ∀ k ∈ Crate · ∀ r ∈ k.rows · ∀ deliverable ∈ NodeKey · r.node ∈ stub_lacks(k, r.file, deliverable)
+)
+
+fn carries_declared(row: Row, file: path, declared: set[text]) → bool = (
+  row.role = CodeRole.carries ∧ row.file = file ∧ row.item ≠ none ∧ row.item ∈ declared
+)
+
+rule r_a_place_with_no_item_is_lacking must then (
+  ∀ k ∈ Crate
+  · (
+    ∀ r ∈ k.rows
+    · (
+      ∀ declared ∈ set[text]
+      · (
+        ∀ stands ∈ set[NodeKey]
+        · (
+          r.role = CodeRole.places
+          ∧ (∀ o ∈ k.rows · o.node = r.node ⇒ o.role = CodeRole.places)
+          ∧ (∃ n ∈ k.nodes · n.key = r.node ∧ placed(n, has_pub_boundary(k.nodes)))
+          ⇒ r.node ∈ unrealized(k, k.rows, r.file, declared, stands).nodes
+        )
+      )
+    )
+  )
+)
+
+rule r_a_module_owes_only_what_is_placed_in_it must then (
+  ∀ k ∈ Crate
+  · (
+    ∀ file ∈ path
+    · (
+      ∀ declared ∈ set[text]
+      · (
+        ∀ stands ∈ set[NodeKey]
+        · (
+          (
+            ∀ n ∈ unrealized(k, k.rows, file, declared, stands).nodes
+            · ∃ r ∈ k.rows · r.node = n ∧ r.file = file
+          )
+          ∧ (
+            ∀ s ∈ unrealized(k, k.rows, file, declared, stands).items
+            · (
+              ∃ r ∈ k.rows
+              · r.item = s ∧ r.file = file ∧ r.role = CodeRole.carries ∧ r.node ∉ stands
+            )
+          )
+        )
+      )
+    )
+  )
+)
+
+rule r_an_item_or_a_test_answers_a_placed_node must then (
+  ∀ k ∈ Crate
+  · (
+    ∀ r ∈ k.rows
+    · (
+      ∀ declared ∈ set[text]
+      · (
+        ∀ stands ∈ set[NodeKey]
+        · (
+          carries_declared(r, r.file, declared) ∨ (r.role = CodeRole.tests ∧ ¬ r.fallen)
+          ⇒ r.node ∉ unrealized(k, k.rows, r.file, declared, stands).nodes
+        )
+      )
+    )
+  )
+)
+
+rule r_an_item_only_gone_nodes_name_is_dead must then (
+  ∀ k ∈ Crate
+  · (
+    ∀ r ∈ k.rows
+    · (
+      ∀ declared ∈ set[text]
+      · (
+        ∀ stands ∈ set[NodeKey]
+        · (
+          ∀ item ∈ declared
+          · (
+            r.item = item ∧ r.role = CodeRole.carries
+            ⇒ (
+              (r.node ∈ stands ⇒ item ∉ unrealized(k, k.rows, r.file, declared, stands).items)
+              ∧ (stands = {} ⇒ item ∈ unrealized(k, k.rows, r.file, declared, stands).items)
+            )
+          )
+        )
+      )
+    )
+  )
+)

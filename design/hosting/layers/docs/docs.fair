@@ -62,7 +62,12 @@ component doc_map_layer
   fn doc_map_seeds(saved: DocPlan?, s: PlanStart) → DocPlan = (
     match saved | none → seed_plan(s.target, s.items, s.ties) | @plan → plan
   )
-  fn doc_map_refuses(offered: PlanFor) → set[PlanProblem] = validate_plan(offered)
+  fn doc_map_refuses(d: Direction, offered: PlanFor?) → set[PlanProblem] = (
+    match offered
+    | _ when d ≠ Direction.carry → {}
+    | none → { PlanProblem.no_plan }
+    | @plan → validate_plan(plan)
+  )
 
 component document_layer
   fn document_pages(saved: DocPlan?, s: PlanStart, diagrams: DocDiagrams) → list[
@@ -77,6 +82,7 @@ component document_layer
     | true → check_submission(job_of(l, p, t))
     | false → {}
   )
+  fn document_judges(l: DocLayout, asked: PagesGiven) → list[ResolvedPage] = pages_judged(l, asked)
   fn document_polishes(l: DocLayout) → bool = (
     l.target.config.polish ∧ l.refusal = none ∧ l.pages ≠ []
   )
@@ -89,6 +95,7 @@ component document_layer
   fn document_takes_edit(l: DocLayout, path: RepoPath, was: Cut, now: Cut) → set[
     UnitKey
   ]? = units_of_edit(l, path, was, now)
+  fn document_takes_new_page(l: DocLayout, path: RepoPath) → bool = l.target.owns_markdown(path)
   fn document_finds(l: DocLayout, live: list[ReadPage]) → set[DocsFinding] = (
     match l.refusal ≠ none
     | true → { DocsFinding.covers }
@@ -113,7 +120,7 @@ rule r_an_accepted_page_says_what_its_items_say must then (
     )
   )
 )
-rule r_an_accepted_page_leaves_other_sections_alone must then (
+rule r_an_accepted_page_leaves_other_units_alone must then (
   ∀ job ∈ PageJob
   · check_submission(job) = {} ∧ job.edits_only_due ⇒ job.changed_units ⊆ job.due_units
 )

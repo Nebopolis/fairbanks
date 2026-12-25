@@ -47,21 +47,21 @@ impl Moves {
 
     /// Returns each moved row as the tie it was and the tie it becomes.
     pub fn moved_pairs(&self) -> impl Iterator<Item = (&Tie, &Tie)> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 
     pub(crate) fn moved(&self) -> impl Iterator<Item = &MovedRow> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 }
 
 /// One commit seen as the revision before it, the revision after it, and its renames and changed files.
 #[derive(Clone, Copy)]
 pub struct CommitSpan<'a> {
-    pub(crate) prior: TiedParts<'a>,
-    pub(crate) after: TiedParts<'a>,
-    pub(crate) renames: &'a [Rename],
-    pub(crate) changed: &'a [RepoPath],
+    prior: TiedParts<'a>,
+    after: TiedParts<'a>,
+    renames: &'a [Rename],
+    changed: &'a [RepoPath],
 }
 
 impl<'a> CommitSpan<'a> {
@@ -120,7 +120,7 @@ struct Winner {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum FileState<'f> {
+enum FileState<'f> {
     Missing,
     Unreadable,
     Code(&'f ReadFile),
@@ -175,7 +175,7 @@ followable! {
     Other: false;
 }
 
-pub(crate) struct FollowCandidate<'f> {
+struct FollowCandidate<'f> {
     path: &'f RepoPath,
     item: &'f CodeItem,
     symbol: &'f Symbol,
@@ -184,15 +184,6 @@ pub(crate) struct FollowCandidate<'f> {
 }
 
 impl<'f> FollowCandidate<'f> {
-    pub(crate) fn new(
-        path: &'f RepoPath,
-        item: &'f CodeItem,
-        symbol: &'f Symbol,
-        token_len: usize,
-    ) -> FollowCandidate<'f> {
-        todo!()
-    }
-
     fn tokens(&self) -> &[CodeToken<'f>] {
         todo!()
     }
@@ -211,7 +202,7 @@ struct Appeared<'f> {
 
 impl<'f> Appeared<'f> {
     fn at<'s>(&'s self, indices: &'s [usize]) -> impl Iterator<Item = &'s FollowCandidate<'f>> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 
     fn within_floor(&self, kind: ItemKind, len: usize) -> &[usize] {
@@ -221,7 +212,7 @@ impl<'f> Appeared<'f> {
 
 // Exact fraction, so similarity thresholds avoid floating-point drift.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Ratio {
+struct Ratio {
     num: u128,
     den: u128,
 }
@@ -253,24 +244,20 @@ impl PartialOrd for Ratio {
     }
 }
 
-pub(crate) struct Span<'a> {
-    pub(crate) prior: TiedParts<'a>,
-    pub(crate) after: TiedParts<'a>,
+struct Span<'a> {
+    prior: TiedParts<'a>,
+    after: TiedParts<'a>,
     prior_dirs: DeliverableDirs,
     renamed: BTreeMap<&'a RepoPath, &'a RepoPath>,
     sources: BTreeMap<&'a RepoPath, &'a RepoPath>,
-    pub(crate) changed: BTreeSet<&'a RepoPath>,
+    changed: BTreeSet<&'a RepoPath>,
     scan: BTreeSet<&'a RepoPath>,
     appeared: OnceCell<Appeared<'a>>,
     matched: RefCell<BTreeMap<(RepoPath, Cell), Option<Winner>>>,
 }
 
 impl<'a> Span<'a> {
-    pub(crate) fn of(span: &CommitSpan<'a>) -> Span<'a> {
-        todo!()
-    }
-
-    pub(crate) fn renames(&self) -> &BTreeMap<&'a RepoPath, &'a RepoPath> {
+    fn of(span: &CommitSpan<'a>) -> Span<'a> {
         todo!()
     }
 
@@ -325,26 +312,23 @@ fn whole_file_sibling_dest<'r>(siblings: &[&'r Reached]) -> Option<&'r RepoPath>
     todo!()
 }
 
-pub(crate) fn is_followed_tie(tie: &Tie) -> bool {
+fn is_followed_tie(tie: &Tie) -> bool {
     todo!()
 }
 
-pub(crate) fn is_rust_source(path: &RepoPath) -> bool {
+fn is_rust_source(path: &RepoPath) -> bool {
     todo!()
 }
 
-pub(crate) fn scan_paths<'p>(
-    changed: &'p [RepoPath],
-    renames: &'p [Rename],
-) -> BTreeSet<&'p RepoPath> {
+fn scan_paths<'p>(changed: &'p [RepoPath], renames: &'p [Rename]) -> BTreeSet<&'p RepoPath> {
     todo!()
 }
 
-pub(crate) fn candidate_fits(old: &CodeItem, candidate: &FollowCandidate<'_>) -> bool {
+fn candidate_fits(old: &CodeItem, candidate: &FollowCandidate<'_>) -> bool {
     todo!()
 }
 
-pub(crate) fn one_match<'a, 'b>(
+fn one_match<'a, 'b>(
     old_tokens: &[CodeToken<'_>],
     among: impl Iterator<Item = &'b FollowCandidate<'a>>,
 ) -> Option<&'b FollowCandidate<'a>> {
@@ -352,10 +336,6 @@ pub(crate) fn one_match<'a, 'b>(
 }
 
 // Returns None when length difference alone rules out `least`, skipping edit distance.
-pub(crate) fn kept_share(
-    left: &[CodeToken<'_>],
-    right: &[CodeToken<'_>],
-    least: Ratio,
-) -> Option<Ratio> {
+fn kept_share(left: &[CodeToken<'_>], right: &[CodeToken<'_>], least: Ratio) -> Option<Ratio> {
     todo!()
 }

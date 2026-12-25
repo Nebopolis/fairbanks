@@ -35,7 +35,7 @@ pub fn lone(n: i64) -> i64 { n }
 
 const LIB_RS: &str = "crates/app/src/lib.rs";
 
-/// A scratch project: the design folder `design/` whose code is the crate `crates/app`.
+/// A scratch project: the design folder whose code is the crate `crates/app`.
 struct Project {
     top: Scratch,
 }

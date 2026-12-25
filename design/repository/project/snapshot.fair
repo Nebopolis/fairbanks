@@ -2,6 +2,7 @@
 use std.git { git }
 use std.observed { fact, observed }
 use std.sets
+use std.strings { ends_with }
 use language.base { BlobId, DesignFile, Failure, NodeKey, RepoPath, TextFile, TreeId }
 
 section files_at_a_revision
@@ -38,11 +39,14 @@ pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where 
     Tables.refused
   )
   pub op from_person(self, diff: TreeEdit) → Result[TreeEdit ∪ UntakenWrite, ProjectError] = (
-    match (∃ table ∈ tables · table ∈ sets.keys(diff.puts) ∧ ¬ reads_as_table(diff, table))
-    | true → Result.err {
+    match (each table ∈ tables ∩ sets.keys(diff.puts) where ¬ reads_as_table(diff, table) · table)
+    | @unread when table_path(DesignFile.settings) ∈ unread → Result.err {
+      error = ProjectError { why = ProjectFailed.settings { why = SettingFault.unread } }
+    }
+    | @unread when ties_path ∈ unread → Result.err {
       error = ProjectError { why = ProjectFailed.unreadable { failure = Failure.invalid } }
     }
-    | false → Result.ok { value = taken(self, diff, Tables.read) }
+    | _ → Result.ok { value = taken(self, diff, Tables.read) }
   )
     rule from_person_takes_no_table_that_does_not_read must then (
       result is ok ⇒ (∀ table ∈ tables ∩ sets.keys(diff.puts) · reads_as_table(diff, table))
@@ -54,7 +58,47 @@ pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where 
       lookup(base.files, table_path(DesignFile.ties)),
       lookup(theirs.files, table_path(DesignFile.ties))
     ),
+    ids_merged(
+      lookup(self.files, ids_path),
+      lookup(base.files, ids_path),
+      lookup(theirs.files, ids_path)
+    ),
     git_merge(self.tree, base.tree, theirs.tree)
+  )
+  pub op replayed(self, base: Snapshot, theirs: Snapshot) → TreeEdit ∪ UntakenWrite = taken(
+    self,
+    changed_whole(base, theirs),
+    Tables.read
+  )
+    rule replayed_takes_their_file_over_a_change_of_ours must then (
+      match result
+      | @edit ∈ TreeEdit → (
+        ∀ path ∈ RepoPath
+        · (
+          ¬ is_design_text(path)
+          ∧ path ≠ ties_path
+          ∧ lookup(theirs.files, path) ≠ lookup(base.files, path)
+          ⇒ lookup(self.with(edit).files, path) = lookup(theirs.files, path)
+        )
+      )
+      | _ → true
+    )
+fn put_back(held: map[RepoPath, BlobId], at: Snapshot, paths: set[RepoPath]) → map[
+  RepoPath,
+  BlobId
+] ∈ map[RepoPath, BlobId] where (
+  ∀ path ∈ RepoPath
+  · (
+    lookup(self, path)
+    = (match path ∈ paths | true → lookup(at.files, path) | false → lookup(held, path))
+  )
+)
+  rule r_what_is_put_back_is_the_snapshots_and_all_else_stays must then (
+    ∀ path ∈ RepoPath
+    · (
+      (path ∈ paths ⇒ lookup(result, path) = lookup(at.files, path))
+      ∧ (path ∉ paths ⇒ lookup(result, path) = lookup(held, path))
+    )
   )
 
 section the_join_a_check_reads
@@ -71,10 +115,10 @@ pub opaque record ProjectAt {
     | true → {}
     | false → (
       (each row ∈ self.gone_ties · ProjectFinding.ties { row })
+      ∪ (each node ∈ self.to_look_at · ProjectFinding.look_again { node })
       ∪ (each part ∈ self.broken_imports · ProjectFinding.import { part })
     )
   )
-    rule findings_wait_for_a_design_of_this_version must then self.version_differs ⇒ result = {}
     rule findings_leave_out_no_broken_import must then (
       ¬ self.version_differs
       ⇒ (∀ part ∈ self.broken_imports · ProjectFinding.import { part } ∈ result)
@@ -112,11 +156,37 @@ fn refused_text(onto: Snapshot, diff: TreeEdit) → set[RepoPath] ∈ set[RepoPa
   self ⊆ sets.keys(diff.puts) ∪ diff.removes
 )
 
+fn is_design_text(path: RepoPath) → bool = (
+  ends_with(path.steps, ".fair") ∨ path = table_path(DesignFile.text_file { file = TextFile.ids })
+)
+fn as_language_writes(onto: Snapshot, diff: TreeEdit) → TreeEdit ∈ TreeEdit where (
+  ∀ path ∈ RepoPath
+  · (
+    (
+      ¬ is_design_text(path)
+      ⇒ (
+        lookup(self.puts, path) = lookup(diff.puts, path)
+        ∧ (path ∈ self.removes ⇔ path ∈ diff.removes)
+      )
+    )
+    ∧ (
+      ∀ path ∈ RepoPath
+      · (
+        ends_with(path.steps, ".fair")
+        ⇒ same_design(lookup(onto.with(self).files, path), lookup(onto.with(diff).files, path))
+      )
+    )
+  )
+)
+fn same_design(a: BlobId?, b: BlobId?) → bool ∈ bool where (
+  (a = b ⇒ self) ∧ (self ⇒ (a = none) = (b = none))
+)
+
 fn taken(onto: Snapshot, diff: TreeEdit, tables_are: Tables) → TreeEdit ∪ UntakenWrite = (
   match (first_table(diff, tables_are), refused_text(onto, diff))
   | (@table, _) when table ≠ none → UntakenWrite.table { path = table }
   | (_, @paths) when paths ≠ {} → UntakenWrite.design { paths }
-  | _ → diff
+  | _ → as_language_writes(onto, diff)
 )
   rule r_a_worker_never_writes_the_ties_table_or_the_settings must then (
     tables_are = Tables.refused ∧ result ∈ TreeEdit
@@ -127,12 +197,13 @@ fn taken(onto: Snapshot, diff: TreeEdit, tables_are: Tables) → TreeEdit ∪ Un
   )
   rule r_a_refusal_names_what_was_barred_and_all_else_is_taken must then (
     match result
-    | ∈ TreeEdit → result = diff
+    | ∈ TreeEdit → result = as_language_writes(onto, diff)
     | UntakenWrite.table { @path } → path ∈ barred(diff, tables_are)
     | UntakenWrite.design { @paths } → paths ≠ {} ∧ barred(diff, tables_are) = {}
   )
   rule r_a_person_may_write_a_table must then (
-    tables_are = Tables.read ∧ diff.removes = {} ∧ refused_text(onto, diff) = {} ⇒ result = diff
+    tables_are = Tables.read ∧ diff.removes = {} ∧ refused_text(onto, diff) = {}
+    ⇒ result = as_language_writes(onto, diff)
   )
   rule r_no_text_the_language_refuses_reaches_a_tree must then (
     result ∈ TreeEdit ⇒ refused_text(onto, diff) = {}
@@ -146,33 +217,56 @@ fn barred(diff: TreeEdit, tables_are: Tables) → set[RepoPath]
 
 section three_way_merges
 
-enum TiesMerge = same | newer { table: BlobId? } | rows { table: BlobId } | met | unresolved
+enum TiesMerge = same | newer { table: BlobId } | rows { table: BlobId } | met | unresolved
 fn rows_merged(ours: BlobId?, base: BlobId?, theirs: BlobId?) → TiesMerge ∈ TiesMerge where (
-  self is rows ∨ self ∈ { TiesMerge.met, TiesMerge.unresolved }
+  ¬ (self is newer)
+  ∧ (ours = theirs ∧ ¬ holds_markers(ours) ∧ ¬ holds_markers(base) ⇒ self = TiesMerge.same)
+)
+fn as_printed(table: BlobId?) → BlobId ∈ BlobId
+fn ids_merged(ours: BlobId?, base: BlobId?, theirs: BlobId?) → BlobId? ∈ BlobId? where (
+  keys_in(ours) ∖ keys_in(base) ∪ (keys_in(theirs) ∖ keys_in(base))
+  ⊆ keys_in(match self | none → ours | @table → table)
+)
+fn keys_in(table: BlobId?) → set[NodeKey] ∈ set[NodeKey] where table = none ⇒ self = {}
+fn changed_whole(base: Snapshot, theirs: Snapshot) → TreeEdit ∈ TreeEdit where (
+  ∀ path ∈ RepoPath
+  · (
+    match path = ties_path ∨ lookup(theirs.files, path) = lookup(base.files, path)
+    | true → path ∉ sets.keys(self.puts) ∪ self.removes
+    | false → (
+      lookup(self.puts, path) = lookup(theirs.files, path)
+      ∧ (path ∈ self.removes ⇔ lookup(theirs.files, path) = none)
+    )
+  )
 )
 fn holds_markers(table: BlobId?) → bool ∈ bool where table = none ⇒ ¬ self
 fn ties_merged(ours: BlobId?, base: BlobId?, theirs: BlobId?) → TiesMerge = (
   match (theirs = base, holds_markers(theirs), ours = base)
   | (true, _, _) → TiesMerge.same
   | (_, true, _) → TiesMerge.unresolved
-  | (_, _, true) → TiesMerge.newer { table = theirs }
+  | (_, _, true) → TiesMerge.newer { table = as_printed(theirs) }
   | _ → rows_merged(ours, base, theirs)
 )
   rule r_a_side_that_changed_the_table_is_never_dropped must then (
-    (result = TiesMerge.same ⇔ theirs = base)
+    (theirs = base ⇒ result = TiesMerge.same)
     ∧ (result is newer ⇔ ours = base ∧ theirs ≠ base ∧ ¬ holds_markers(theirs))
-    ∧ (match result | TiesMerge.newer { @table } → table = theirs | _ → true)
+    ∧ (match result | TiesMerge.newer { @table } → table = as_printed(theirs) | _ → true)
   )
 
 pub enum Unmerged = conflicts { paths: set[RepoPath] } | untaken { why: UntakenWrite }
+fn unmerged_paths(why: Unmerged) → set[RepoPath]
+  | Unmerged.conflicts { @paths } → paths
+  | Unmerged.untaken { why = UntakenWrite.design { @paths } } → paths
+  | Unmerged.untaken { why = UntakenWrite.table { @path } } → { path }
 const ties_path: RepoPath = table_path(DesignFile.ties)
+const ids_path: RepoPath = table_path(DesignFile.text_file { file = TextFile.ids })
 record GitMerge { edit: TreeEdit, clashes: set[RepoPath] } where (
   ties_path ∉ sets.keys(edit.puts) ∪ edit.removes
 )
 fn git_merge(ours: TreeId, base: TreeId, theirs: TreeId) → GitMerge ∈ GitMerge where (
   ∀ path ∈ RepoPath
   · (
-    ¬ merges_as_rows(path) ∧ path ∉ self.clashes
+    ¬ merges_as_rows(path) ∧ path ∉ self.clashes ∧ path ∉ renamed(ours, base, theirs)
     ⇒ (
       match (
         lookup(files_in(base), path) = lookup(files_in(theirs), path),
@@ -187,23 +281,30 @@ fn git_merge(ours: TreeId, base: TreeId, theirs: TreeId) → GitMerge ∈ GitMer
     )
   )
 )
-  via fact { of = git, source = "git-merge-tree(1)" }
+  via fact { of = git, source = "gix merge_trees, which follows renames" }
+fn renamed(ours: TreeId, base: TreeId, theirs: TreeId) → set[RepoPath] ∈ set[RepoPath] where (
+  ∀ path ∈ self
+  · (
+    (lookup(files_in(base), path) = none) ≠ (lookup(files_in(ours), path) = none)
+    ∨ (lookup(files_in(base), path) = none) ≠ (lookup(files_in(theirs), path) = none)
+  )
+)
 fn merges_as_rows(path: RepoPath) → bool = (
   path = ties_path ∨ path = table_path(DesignFile.text_file { file = TextFile.ids })
 )
-fn with_ties(edit: TreeEdit, ties: TiesMerge) → TreeEdit ∈ TreeEdit where (
+fn with_tables(edit: TreeEdit, ties: TiesMerge, ids: BlobId?) → TreeEdit ∈ TreeEdit where (
   (
     match ties
     | TiesMerge.rows { @table } → lookup(self.puts, ties_path) = table
-    | TiesMerge.newer { @table } → (
-      lookup(self.puts, ties_path) = table ∧ (table = none ⇒ ties_path ∈ self.removes)
-    )
+    | TiesMerge.newer { @table } → lookup(self.puts, ties_path) = table
     | _ → ties_path ∉ sets.keys(self.puts) ∪ self.removes
   )
+  ∧ lookup(self.puts, ids_path) = ids
+  ∧ ids_path ∉ self.removes
   ∧ (
     ∀ path ∈ RepoPath
     · (
-      path ≠ ties_path
+      ¬ merges_as_rows(path)
       ⇒ (
         lookup(self.puts, path) = lookup(edit.puts, path)
         ∧ (path ∈ self.removes ⇔ path ∈ edit.removes)
@@ -211,12 +312,14 @@ fn with_ties(edit: TreeEdit, ties: TiesMerge) → TreeEdit ∈ TreeEdit where (
     )
   )
 )
-fn merge_trees(ours: Snapshot, ties: TiesMerge, git: GitMerge) → TreeEdit ∪ Unmerged = (
+fn merge_trees(ours: Snapshot, ties: TiesMerge, ids: BlobId?, git: GitMerge) → (
+  TreeEdit ∪ Unmerged
+) = (
   match (each path ∈ git.clashes where ¬ merges_as_rows(path) · path) ∪ ties_conflict(ties)
   | @paths when paths = {} → (
     match taken(ours, git.edit, Tables.read)
     | @why ∈ UntakenWrite → Unmerged.untaken { why }
-    | @edit ∈ TreeEdit → with_ties(edit, ties)
+    | @edit ∈ TreeEdit → with_tables(edit, ties, ids)
   )
   | @paths → Unmerged.conflicts { paths }
 )
@@ -236,7 +339,7 @@ fn merge_trees(ours: Snapshot, ties: TiesMerge, git: GitMerge) → TreeEdit ∪ 
     | @edit ∈ TreeEdit → (
       ∀ path ∈ RepoPath
       · (
-        path ≠ ties_path
+        ¬ merges_as_rows(path) ∧ ¬ is_design_text(path)
         ⇒ (
           lookup(edit.puts, path) = lookup(git.edit.puts, path)
           ∧ (path ∈ edit.removes ⇔ path ∈ git.edit.removes)
@@ -245,13 +348,16 @@ fn merge_trees(ours: Snapshot, ties: TiesMerge, git: GitMerge) → TreeEdit ∪ 
     )
     | _ → true
   )
+  rule r_a_key_either_side_minted_reaches_the_tree must then (
+    match result
+    | @edit ∈ TreeEdit → lookup(edit.puts, ids_path) = ids ∧ ids_path ∉ edit.removes
+    | _ → true
+  )
   rule r_a_newer_table_of_one_side_reaches_the_tree must then (
     match result
     | @edit ∈ TreeEdit → (
       match ties
-      | TiesMerge.newer { @table } → (
-        lookup(edit.puts, ties_path) = table ∧ (table = none ⇒ ties_path ∈ edit.removes)
-      )
+      | TiesMerge.newer { @table } → lookup(edit.puts, ties_path) = table
       | TiesMerge.same → ties_path ∉ sets.keys(edit.puts) ∪ edit.removes
       | _ → true
     )

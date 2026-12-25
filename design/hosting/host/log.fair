@@ -1,0 +1,200 @@
+# fair
+use language.base { Speaker }
+use service { EventChoice, HostMode }
+use std.strings { decimal }
+use std.store
+
+section the_two_files
+
+const compact_at: int = 262_144
+
+store.dir runtime_dir { path = ".fairbanks" }
+store.file state_file {
+  path = "state.jsonl",
+  under = runtime_dir,
+  holds = SavedState,
+  format = jsonl,
+  written = append,
+  version = 9
+}
+store.file event_log {
+  path = "events.jsonl",
+  under = runtime_dir,
+  holds = Line,
+  format = jsonl,
+  written = append
+}
+
+record SavedState { parts: HostParts, outbox: list[Line] }
+
+record HostParts {
+  mode: HostMode,
+  members: list[Member],
+  stage: LifeStage,
+  awaited: list[Awaited],
+  stepped: (int where self ≥ 1)?
+}
+
+fn written_whole(restored: bool, since: int, whole: int) → bool = (
+  restored ∨ since > (max b ∈ { compact_at, whole × 4 } · b)
+)
+  rule r_a_small_file_only_grows must when ¬ restored ∧ since ≤ compact_at then ¬ result
+
+enum LineRead = whole | torn | unread
+
+fn restored_from(state: list[LineRead], log: list[LineRead]) → Restored = (
+  match LineRead.unread ∈ state ∨ LineRead.unread ∈ log
+  | true → Restored.set_aside
+  | false → Restored.resumed
+)
+  rule r_a_line_a_crash_cut_short_costs_only_itself must when (
+    (∀ l ∈ state · l ≠ LineRead.unread) ∧ (∀ l ∈ log · l ≠ LineRead.unread)
+  ) then result = Restored.resumed
+  rule r_the_two_files_go_together must when LineRead.unread ∈ state ∨ LineRead.unread ∈ log then (
+    result = Restored.set_aside
+  )
+
+enum Restored = resumed | set_aside
+
+record Aside { version: (int where self ≥ 0), k: (int where self ≥ 1)? }
+  op name(self, stem: text) → text = (
+    match self.k
+    | none → stem ++ ".v" ++ decimal(self.version) ++ ".jsonl"
+    | @k → stem ++ ".v" ++ decimal(self.version) ++ "." ++ decimal(k) ++ ".jsonl"
+  )
+
+fn free_pair(version: (int where self ≥ 0), taken: set[Aside]) → Aside ∈ Aside where (
+  self.version = version ∧ self ∉ taken
+)
+  rule r_nothing_set_aside_is_written_over must then result ∉ taken
+
+rule r_no_pair_set_aside_hides_another must then (
+  ∀ a, b ∈ Aside · a.name("state") = b.name("state") ⇒ a = b
+)
+  via upto { size = 3 }
+
+section events_and_their_numbers
+
+record EventRecord {
+  id: (int where self ≥ 1),
+  ruling: bool,
+  host_chooses: bool,
+  offers: list[EventChoice]
+}
+
+enum LogLine = raised { record: EventRecord } | closed { id: (int where self ≥ 1) }
+
+record Line { n: (int where self ≥ 0), line: LogLine }
+
+fn next_id(newest: (int where self ≥ 1)?) → (int where self ≥ 1) = (
+  match newest | none → 1 | @id → id + 1
+)
+  rule r_ids_only_grow must when newest ≠ none then result > newest
+
+fn replayed(outbox: list[Line], logged: int) → list[Line] = each l ∈ outbox where l.n > logged · l
+  rule r_no_line_the_log_lacks_is_lost must then ∀ l ∈ outbox · l.n > logged ⇒ l ∈ result
+
+fn compacted(list: list[EventRecord], from: int?, stepped: int?) → list[EventRecord] = (
+  each r ∈ list where kept(r, from, stepped) · r
+)
+  rule r_what_waits_and_what_was_ruled_stays must then (
+    ∀ r ∈ list · r.host_chooses ∨ r.ruling ⇒ r ∈ result
+  )
+  rule r_what_the_serving_session_has_not_heard_stays must when stepped ≠ none then (
+    ∀ r ∈ list · r.id > stepped ⇒ r ∈ result
+  )
+  rule r_the_rest_goes must when from ≠ none ∧ stepped = none then (
+    ∀ r ∈ result · r.id ≥ from ∨ r.host_chooses ∨ r.ruling
+  )
+  rule r_the_newest_id_is_never_given_again must when from ≠ none then (
+    ∀ r ∈ list · r.id ≥ from ⇒ r ∈ result
+  )
+
+fn kept(r: EventRecord, from: int?, stepped: int?) → bool = (
+  from = none ∨ r.id ≥ from ∨ (stepped ≠ none ∧ r.id > stepped) ∨ r.host_chooses ∨ r.ruling
+)
+
+fn left_at_the_end(newest: EventRecord?) → EventRecord? = (
+  match newest | none → none | @r → EventRecord { ...r, host_chooses = false }
+)
+  rule r_the_next_job_numbers_on must when newest ≠ none then (
+    result ≠ none ∧ result.id = newest.id ∧ ¬ result.host_chooses
+  )
+
+section what_a_start_retires
+
+record AtStart { set_aside: bool, finishing: bool, work_on_record: bool }
+
+fn retired_at_start(who: Who, at: AtStart) → bool = (
+  at.set_aside ∨ (¬ at.finishing ∧ who ∈ Who.with_a_slot ∧ ¬ at.work_on_record)
+)
+  rule r_a_session_whose_work_is_on_record_is_kept must when (
+    at.work_on_record ∧ ¬ at.set_aside
+  ) then ¬ result
+  rule r_no_session_of_a_state_set_aside_runs_on must when at.set_aside then result
+  rule r_the_persons_own_session_is_kept must when who = Who.serving ∧ ¬ at.set_aside then ¬ result
+
+section what_an_event_waits_on
+
+enum Waits = decision | choices { offers: list[EventChoice] } | nothing
+
+fn waits_of(r: EventRecord, engine_waits: bool) → Waits
+  | _, true → Waits.decision
+  | EventRecord { host_chooses = true, @offers, etc }, false → Waits.choices { offers }
+  | _, false → Waits.nothing
+  rule r_an_event_nobody_owes_is_closed must when ¬ r.host_chooses ∧ ¬ engine_waits then (
+    result = Waits.nothing
+  )
+  rule r_a_choice_that_stands_is_shown must when r.host_chooses then result ≠ Waits.nothing
+
+enum ChoiceRefused = not_open | not_offered | a_persons_choice | nothing_to_reverse
+
+fn choice_refused(
+  r: EventRecord,
+  choice: EventChoice,
+  speaker: Speaker,
+  reverses_a_ruling: bool?
+) → ChoiceRefused? = (
+  match (
+    reverses_a_ruling,
+    r.host_chooses,
+    ∃ o ∈ r.offers · o.admits(choice),
+    ¬ choice.made_by(speaker)
+  )
+  | (false, _, _, _) → ChoiceRefused.nothing_to_reverse
+  | (_, false, _, _) → ChoiceRefused.not_open
+  | (_, _, false, _) → ChoiceRefused.not_offered
+  | (_, _, _, true) → ChoiceRefused.a_persons_choice
+  | (_, true, true, false) → none
+)
+  rule r_a_choice_is_taken_when_it_is_offered_and_theirs must then (
+    result = none
+    ⇔ (
+      reverses_a_ruling ≠ false
+      ∧ r.host_chooses
+      ∧ (∃ o ∈ r.offers · o.admits(choice))
+      ∧ (choice = EventChoice.wait ⇒ speaker = Speaker.person)
+    )
+  )
+
+enum ChoiceDoes = stays_open | session_told | work_relaunched | session_let_go | check_stopped
+
+fn choice_does(choice: EventChoice, holds_the_supervisor: bool) → ChoiceDoes
+  | _, true → ChoiceDoes.work_relaunched
+  | EventChoice.wait, _ → ChoiceDoes.stays_open
+  | EventChoice.wake, _ → ChoiceDoes.session_told
+  | EventChoice.relaunch { etc }, _ → ChoiceDoes.work_relaunched
+  | EventChoice.retire, _ → ChoiceDoes.session_let_go
+  | EventChoice.stop, _ → ChoiceDoes.check_stopped
+  rule r_only_a_wait_leaves_the_event_open must when result = ChoiceDoes.stays_open then (
+    choice = EventChoice.wait
+  )
+
+section checks_a_session_waits_on
+
+record Awaited { run: (int where self ≥ 1), worker: text, lost: text }
+
+fn asked_again(ended: Awaited, later: list[Awaited]) → bool = (
+  ∃ l ∈ later · l.worker = ended.worker ∧ l.lost = ended.lost
+)
+  rule r_the_last_ask_is_always_answered must when later = [] then ¬ result

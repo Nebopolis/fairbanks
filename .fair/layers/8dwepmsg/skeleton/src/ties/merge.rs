@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use fair_base::{Cell, NodeKey, Word as _};
+use fair_base::{Cell, Word as _};
 
-use crate::role::TieRole;
-use crate::tie::{Row, TieKey, write_interleaved, write_with_header};
+use crate::tie::{Row, Stamp, Tie, TieKey, write_interleaved, write_with_header};
+use crate::ties::merge_key::{Held, MergePick, MovePart, merge_key, move_part};
 use crate::ties::{MarkedTable, TiesEdit, TiesTable};
 
 /// A side of a merge.
@@ -97,66 +97,12 @@ impl TiesMerged {
     }
 }
 
-struct AtKey<'r> {
-    base: Option<&'r Row>,
-    ours: Option<&'r Row>,
-    theirs: Option<&'r Row>,
-}
-
-impl<'r> AtKey<'r> {
-    fn of(base: &'r TiesTable, ours: &'r TiesTable, theirs: &'r TiesTable, key: &TieKey) -> Self {
-        todo!()
-    }
-
-    // A row that differs from the base only in its stamp is no change.
-    fn changed(&self, side: Option<&Row>) -> bool {
-        todo!()
-    }
-
-    fn single_conflict(&self) -> bool {
-        todo!()
-    }
-
-    fn move_shaped(&self) -> bool {
-        todo!()
-    }
-}
-
-struct MoveIndex {
-    removed_both: BTreeSet<(NodeKey, TieRole)>,
-    added_one_side: BTreeSet<(NodeKey, TieRole)>,
-}
-
-impl MoveIndex {
-    fn of(base: &TiesTable, ours: &TiesTable, theirs: &TiesTable) -> MoveIndex {
-        todo!()
-    }
-
-    fn conflicts(&self, key: &TieKey, at: &AtKey<'_>) -> bool {
-        todo!()
-    }
-}
-
-fn theirs_row_beats_ours(base: Option<&Row>, theirs: &Row, ours: &Row) -> bool {
-    todo!()
-}
-
-fn merged_entries(
-    base: &TiesTable,
-    ours: &TiesTable,
-    theirs: &TiesTable,
-    in_conflict: &BTreeSet<TieKey>,
-) -> BTreeMap<TieKey, Row> {
-    todo!()
-}
-
-fn conflict_groups(
-    conflicts: &BTreeSet<TieKey>,
-    moved: &BTreeSet<TieKey>,
-) -> Vec<BTreeSet<TieKey>> {
-    todo!()
-}
-
 pub(super) fn merge_tables(ours: &TiesTable, base: &TiesTable, theirs: &TiesTable) -> TiesMerged {
     todo!()
+}
+
+impl TiesTable {
+    fn held(&self, key: &TieKey) -> Option<Held<&Tie, &Option<Stamp>>> {
+        todo!()
+    }
 }

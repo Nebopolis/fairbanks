@@ -1984,7 +1984,7 @@ fn comments_preserves_bodies_owner_supports_layer_scope_audit_consolidators_and_
     drive_comments_audit_and_check_consolidator(&story, &mut host);
     assert_eq!(host.change(), None);
 
-    // 1. `.fair/carry` keeps `bodies` as output owner of `src/*.rs` after `comments` lands.
+    // 1. The carry record keeps `bodies` as output owner of `src/*.rs` after `comments` lands.
     let head_snap = story.repo.at(&story.head()).unwrap();
     let record = fair_propagate::CarryRecord::at(&head_snap, story.engine.layers()).unwrap();
     for file in ["pkg/src/lib.rs", "pkg/src/alpha.rs", "pkg/src/beta.rs"] {
