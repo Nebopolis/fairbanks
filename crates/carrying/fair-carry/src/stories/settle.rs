@@ -292,6 +292,58 @@ fn technical(host: &mut Host<'_>, story: &Story, path: &str, text: Option<&str>)
 }
 
 #[test]
+fn a_person_who_asks_to_follow_an_output_again_as_the_settle_ends_has_the_tip_looked_at_again() {
+    let story = Story::new(&checked(&[]), passing(30));
+    let mut host = Host::start(&story);
+    let first = host.working("summary");
+    hand_in(&mut host, &story, &first, "Two colors.\n");
+
+    // The tip's checks all pass, and the person answers before what they gave is recorded.
+    host.held_checks = Some(Vec::new());
+    host.edit(
+        &[("README.md", Some("Notes.\n"))],
+        "Edit outside the design",
+    );
+    if host.reader.is_some() {
+        let given = Given {
+            intent: sent("Edit outside the design."),
+            kinds: [("README.md".parse().unwrap(), EditKind::TechnicalChange)].into(),
+            ..Given::default()
+        };
+        let next = host.carrying.mover().reading(given).unwrap();
+        host.go(next);
+    }
+    let Ok([checking]) = <[crate::Checking; 1]>::try_from(host.held_checks.take().unwrap()) else {
+        panic!("the tip's checks are asked: {:?}", host.said);
+    };
+    let path = Story::notes(&SUMMARY);
+    let state = &mut host.carrying.state;
+    (state.work.edit(&mut state.clock).departs)
+        .insert(path.clone(), fair_base::said!("departs from the design"));
+    let mut last = crate::Next::default();
+    for ask in checking.asks() {
+        let evidence = checking.evidence().clone();
+        last = host.carrying.mover().checked(evidence, story.check(ask));
+    }
+    let again = (host.carrying.mover())
+        .decided(
+            crate::Decided::FollowAgain { path },
+            fair_base::Speaker::Person,
+        )
+        .unwrap();
+    host.held_checks = Some(Vec::new());
+    host.go(again);
+    host.go(last);
+
+    // The answer unsettled the tip, so its checks are asked again before it settles.
+    assert!(
+        host.held_checks.is_some_and(|held| !held.is_empty()),
+        "{:?}",
+        host.said
+    );
+}
+
+#[test]
 fn a_settle_says_the_gaps_in_the_tool_once_for_each_change_of_their_set() {
     let files = checked(&[(UNCHECKED.to_string(), "alpha\n".to_owned())]);
     let story = Story::new(&files, passing(30));

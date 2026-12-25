@@ -2086,9 +2086,7 @@ impl Move<'_> {
                     // A commit seen past the tip while the checks ran makes their settle moot: the tip settles again once the commit is read.
                     let moved = matches!(&carrying.live.head, Some(Head::On(head)) if *head != tip);
                     if moved {
-                        let state = &mut carrying.state;
-                        state.work.edit(&mut state.clock).settle = Settling::Unsettled;
-                        carrying.live.settling_asked = None;
+                        carrying.unsettle();
                     } else if !result.outcome().of_tree() {
                         if let Settling::Checking { on, runs, docs, .. } =
                             &carrying.state.work.settle
@@ -2339,8 +2337,7 @@ impl Move<'_> {
                 let work = state.work.edit(&mut state.clock);
                 work.departs.remove(path);
                 work.followed.remove(path);
-                work.settle = Settling::Unsettled;
-                carrying.live.settling_asked = None;
+                carrying.unsettle();
             }
             Decided::Agree { row, why } | Decided::Refuse { row, why } => {
                 let agrees = matches!(decided, Decided::Agree { .. });
@@ -2607,8 +2604,7 @@ impl Carrying {
         }
         let work = state.work.edit(&mut state.clock);
         work.unchanged.retain(|open| open.id() != *row);
-        work.settle = Settling::Unsettled;
-        self.live.settling_asked = None;
+        self.unsettle();
         Ok(())
     }
 
@@ -2630,8 +2626,7 @@ impl Carrying {
         state.waiting.edit(&mut state.clock).close(closes);
         let work = state.work.edit(&mut state.clock);
         work.outdated.retain(|open| !rows.contains(&open.id()));
-        work.settle = Settling::Unsettled;
-        self.live.settling_asked = None;
+        self.unsettle();
         Ok(())
     }
 
@@ -2988,9 +2983,7 @@ impl Carrying {
             let tip = tip.clone();
             let moved = matches!(&self.live.head, Some(Head::On(head)) if *head != tip);
             if moved {
-                let state = &mut self.state;
-                state.work.edit(&mut state.clock).settle = Settling::Unsettled;
-                self.live.settling_asked = None;
+                self.unsettle();
             } else {
                 let asks = settle_asks(on, runs, docs);
                 let missing: Vec<CheckAsk> = (asks.iter())
