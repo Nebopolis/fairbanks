@@ -1,6 +1,6 @@
-//! A scratch workspace: copies of the crates a run touches, with every other folder of the
-//! workspace linked from its place, so a patch and a build write only into the copies. It sits
-//! in a slot kept between runs, so the slot's build serves the next run of the same crates.
+//! A scratch workspace: a copy of the workspace, so a patch, a build and a test write only into
+//! the copy. It sits in a slot kept between runs, so the slot's build serves the next run of the
+//! same crates.
 
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
@@ -65,8 +65,7 @@ impl<'a> Workspace<'a> {
 /// The scratch workspace of one run, in a slot of its crates it holds until it is dropped. The
 /// slot keeps its build, `target` beside the copy, for the next run from the same workspace: the
 /// copy sits at the same path every run, so cargo rebuilds only what changed. A run from another
-/// workspace starts the build over, since cargo would take that workspace's older files, which
-/// the copy links, for ones it built.
+/// workspace starts the build over.
 pub(crate) struct ScratchWorkspace {
     slot: PathBuf,
     root: PathBuf,
@@ -76,10 +75,10 @@ pub(crate) struct ScratchWorkspace {
 }
 
 impl ScratchWorkspace {
-    /// Mirrors `workspace` with each of `crates`, folders relative to it, copied whole, in a slot
-    /// of these crates under the temp folder. The files of each folder on the way to a copied
-    /// crate are copied too, so cargo's lock writes stay in the slot, and every other folder is a
-    /// link to the original. A crate at the workspace's top copies the whole workspace.
+    /// Mirrors `workspace` in a slot of `crates`, folders relative to it, under the temp folder,
+    /// so what a run writes beside its crates stays in the slot. Each of `crates` is copied anew,
+    /// and the rest is written only where the slot's last copy differs. A crate at the
+    /// workspace's top copies the whole workspace anew.
     pub(crate) fn new(
         workspace: Workspace<'_>,
         crates: &BTreeSet<PathBuf>,
@@ -106,7 +105,6 @@ impl ScratchWorkspace {
         let stop = workspace.stop.cloned().unwrap_or_default();
         let (slot, held) = take_slot(&pool, &stop)?;
         let root = slot.join("workspace");
-        Disk::remove_dir(&root).map_err(|err| err.to_string())?;
         let workspace = Disk::real(workspace.top);
         let source = slot.join("source");
         let from = workspace.display().to_string();
@@ -118,6 +116,7 @@ impl ScratchWorkspace {
             (source.as_path().write_record(&from)).map_err(|err| err.to_string())?;
         }
         if crates.iter().any(|krate| krate.as_os_str().is_empty()) {
+            clear(&root)?;
             copy_tree(&workspace, &root)?;
         } else {
             mirror(&workspace, &root, Path::new(""), &crates)?;
@@ -220,27 +219,70 @@ fn left_out(path: &Path) -> bool {
                 .is_some_and(|crate_dir| Disk::is_file(&crate_dir.join("Cargo.toml"))))
 }
 
+/// Makes the folder `to` hold what `from`, at `at` under the workspace, holds: each of `crates`
+/// copied anew, so cargo builds it again, and any other file written only where it differs, so
+/// what cargo built of it stays good.
 fn mirror(from: &Path, to: &Path, at: &Path, crates: &BTreeSet<PathBuf>) -> Result<(), String> {
+    if link_at(to)?.is_some() || !Disk::is_folder(to) {
+        clear(to)?;
+    }
     make_dir(to)?;
-    for entry in list(from)? {
-        let path = entry.path();
-        let name = entry.name();
-        let below = at.join(name);
-        let dest = to.join(name);
-        if Disk::is_folder(path) && left_out(path) {
-            continue;
+    let mut entries = list(from)?;
+    entries.retain(|entry| !(Disk::is_folder(entry.path()) && left_out(entry.path())));
+    for held in list(to)? {
+        if !entries.iter().any(|entry| entry.name() == held.name()) {
+            clear(held.path())?;
         }
+    }
+    for entry in &entries {
+        let path = entry.path();
+        let below = at.join(entry.name());
+        let dest = to.join(entry.name());
         if crates.contains(&below) {
+            clear(&dest)?;
             copy_tree(path, &dest)?;
-        } else if crates.iter().any(|krate| krate.starts_with(&below)) {
-            mirror(path, &dest, &below, crates)?;
+        } else if let Some(target) = link_at(path)? {
+            clear(&dest)?;
+            Disk::link(&dest, &target).map_err(|err| err.to_string())?;
         } else if Disk::is_folder(path) {
-            Disk::link(&dest, path).map_err(|err| err.to_string())?;
-        } else {
+            mirror(path, &dest, &below, crates)?;
+        } else if Disk::is_file(path) && !is_same_file(path, &dest)? {
+            clear(&dest)?;
             copy_file(path, &dest)?;
         }
     }
     Ok(())
+}
+
+/// Where the link at `path` leads; none where no link is there.
+fn link_at(path: &Path) -> Result<Option<PathBuf>, String> {
+    let facts = Disk::facts(path).map_err(|err| err.to_string())?;
+    Ok((facts.as_ref().and_then(fair_os::Facts::target)).map(Path::to_path_buf))
+}
+
+/// Removes what is at `path`, a link and not what it leads to.
+fn clear(path: &Path) -> Result<(), String> {
+    if link_at(path)?.is_none() && Disk::is_folder(path) {
+        Disk::remove_dir(path).map_err(|err| err.to_string())
+    } else {
+        Disk::remove_file(path).map_err(|err| err.to_string())
+    }
+}
+
+/// Whether a file at `copy` holds what the one at `path` holds, under the same mode.
+fn is_same_file(path: &Path, copy: &Path) -> Result<bool, String> {
+    if link_at(copy)?.is_some() || !Disk::is_file(copy) {
+        return Ok(false);
+    }
+    let facts = |at: &Path| {
+        let facts = Disk::facts(at).map_err(|err| err.to_string())?;
+        Ok::<_, String>(facts.map(|facts| (facts.len(), facts.mode())))
+    };
+    let digest = |at: &Path| {
+        let read = Disk::read::<fair_base::Digest>(at).map_err(|err| err.to_string())?;
+        Ok::<_, String>(read.present().ok().flatten())
+    };
+    Ok(facts(path)? == facts(copy)? && digest(path)? == digest(copy)?)
 }
 
 fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
@@ -248,9 +290,8 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
     for entry in list(from)? {
         let path = entry.path();
         let dest = to.join(entry.name());
-        let facts = Disk::facts(path).map_err(|err| err.to_string())?;
-        if let Some(target) = facts.as_ref().and_then(|facts| facts.target()) {
-            Disk::link(&dest, target).map_err(|err| err.to_string())?;
+        if let Some(target) = link_at(path)? {
+            Disk::link(&dest, &target).map_err(|err| err.to_string())?;
         } else if Disk::is_folder(path) {
             if !left_out(path) {
                 copy_tree(path, &dest)?;
@@ -264,9 +305,6 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
 
 fn copy_file(from: &Path, to: &Path) -> Result<(), String> {
     let facts = Disk::facts(from).map_err(|err| err.to_string())?;
-    if facts.as_ref().and_then(fair_os::Facts::target).is_some() {
-        return Err(format!("`{}` is a symlink", from.display()));
-    }
     let mut stream = FileStream::open(from)
         .map_err(|err| format!("`{}` does not read: {err}", from.display()))?;
     to.copy_whole(&mut stream).map_err(|err| err.to_string())?;

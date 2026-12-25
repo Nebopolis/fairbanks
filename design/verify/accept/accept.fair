@@ -46,6 +46,7 @@ pub enum RunOutcome =
   | failed { site: text? }
   | out_of_scope { reason: text }
   | unapplied { reason: text }
+  | unanswered { reason: text }
 
 pub fn run(workspace: Workspace, tests: list[TestId], patch: Patch?, scopes: list[Scope]) → list[
   (TestId, RunOutcome)
@@ -64,11 +65,6 @@ pub fn run(workspace: Workspace, tests: list[TestId], patch: Patch?, scopes: lis
       ∀ i ∈ 0 .. length(tests) - 1
       · match nth(result, i) | none → false | @end → end.0 = nth(tests, i)
     )
-  )
-  rule a_patch_that_was_refused_says_so_for_every_test must when patch ≠ none then (
-    match patched(prepared(workspace, tests, scopes), patch, scopes)
-    | Result.err { @error } → (∀ end ∈ result · end.1 = error)
-    | _ → true
   )
 
 pub fn run_on_stubs(workspace: Workspace, tests: list[TestId], scopes: list[Scope]) → list[

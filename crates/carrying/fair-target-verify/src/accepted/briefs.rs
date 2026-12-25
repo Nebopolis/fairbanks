@@ -794,5 +794,6 @@ pub(super) fn ran_word(outcome: &RunOutcome) -> String {
             format!("did not run, since the patch left scope: {why}")
         }
         RunOutcome::Unapplied(why) => format!("did not run, since the patch did not apply: {why}"),
+        RunOutcome::Unanswered(why) => format!("gave no answer: {why}"),
     }
 }

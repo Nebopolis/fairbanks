@@ -1,10 +1,10 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fair_base::{
-    BySeverity, CheckEnd, CitedText, Digest, Fails as _, Failure, NoVerdict, NodePath,
-    OwnWords as _, RepoPath,
+    BySeverity, CheckEnd, CitedText, DeclaredCode, Digest, Fails as _, Failure, NoVerdict,
+    NodePath, OwnWords as _, RepoPath,
 };
 use fair_lang::{Checked, Design, Finding, FindingCites, FindingWords, LayerName, ProverLimits};
 use fair_layer::engine::{InUse, StageKey};
@@ -27,12 +27,11 @@ pub struct DesignCheck {
 #[derive(Clone, Debug)]
 pub struct DesignRun(Arc<RunOf>);
 
-/// What a run of the design check read: the language's check, or why the design, its settings, its ties table or a file they read did not read, which names the file where the failure names one; why it compared no base design, if none was compared; and the digest of the tree and commit it ran on, none for a folder or a tree a dry run tries.
+/// What a run of the design check read: the language's check, or why the design, its settings, its ties table or a file they read did not read, which names the file where the failure names one; and why it compared no base design, if none was compared.
 #[derive(Debug)]
 struct RunOf {
     read: Result<Checked, RunError>,
     unbased: Option<NoBase>,
-    on: Option<Digest>,
 }
 
 /// Why a revision's design check could not be joined: the project's part, or one stage's.
@@ -98,7 +97,6 @@ impl DesignCheck {
         Ok(DesignRun(Arc::new(RunOf {
             read,
             unbased: Some(NoBase::OUTSIDE_CHECKOUT),
-            on: None,
         })))
     }
 
@@ -128,20 +126,15 @@ impl DesignCheck {
                     Err(error) if error.failure().of_the_files() => Err(RunError::from(error)),
                     Err(error) => return Err(RunError::from(error)),
                 };
-                DesignRun(Arc::new(RunOf {
-                    read,
-                    unbased,
-                    on: None,
-                }))
+                DesignRun(Arc::new(RunOf { read, unbased }))
             }
             Err(error) if error.failure().of_the_files() => DesignRun(Arc::new(RunOf {
                 read: Err(RunError::from(error)),
                 unbased,
-                on: None,
             })),
             Err(error) => return Err(error.into()),
         };
-        Ok(Some(run.result(scope)))
+        Ok(Some(run.result(scope, None)))
     }
 
     /// The one join: the project's own findings, each layer's of the design as a whole, each stage's, a stage whose reading does not read as that stage's finding, and the language's check of the design with them.
@@ -175,7 +168,6 @@ impl DesignCheck {
             Ok(base) => (Some(base), None),
             Err(why) => (None, Some(why)),
         };
-        let digest = Some(on.digest());
         let tree = repository.at_tree(on.tree());
         let at = match tree.at() {
             Ok(at) => at,
@@ -183,7 +175,6 @@ impl DesignCheck {
                 return Ok(DesignRun(Arc::new(RunOf {
                     read: Err(RunError::from(error)),
                     unbased,
-                    on: digest,
                 })));
             }
             Err(error) => return Err(error.into()),
@@ -193,11 +184,7 @@ impl DesignCheck {
             Err(error) if error.failure().of_the_files() => Err(RunError::from(error)),
             Err(error) => return Err(RunError::from(error)),
         };
-        Ok(DesignRun(Arc::new(RunOf {
-            read,
-            unbased,
-            on: digest,
-        })))
+        Ok(DesignRun(Arc::new(RunOf { read, unbased })))
     }
 }
 
@@ -248,41 +235,13 @@ impl DesignCheck {
                 .filter(|finding| finding.severity() == fair_base::Severity::Note)
                 .map(ToString::to_string),
         );
-        let mut errors_by_code: BTreeMap<String, std::collections::VecDeque<String>> =
-            BTreeMap::new();
-        let mut missing = Vec::new();
-        for finding in findings
-            .iter()
-            .filter(|finding| finding.severity().is_error())
-        {
-            if view.gap_class(finding.key().code) == GapClass::Owed {
-                missing.push(finding.to_string());
-            } else {
-                errors_by_code
-                    .entry(fair_base::Word::word(finding.key().code).to_string())
-                    .or_default()
-                    .push_back(finding.to_string());
-            }
-        }
+        let (errors, missing) = departures(&findings, |code| view.gap_class(code));
         let gaps = gap_lines(&findings).collect();
         let only_unsupported = failed
             && findings
                 .iter()
                 .filter(|finding| finding.severity().fails())
                 .all(|finding| view.gap_class(finding.key().code) == GapClass::Unsupported);
-        let mut errors = Vec::new();
-        loop {
-            let mut progressed = false;
-            for queue in errors_by_code.values_mut() {
-                if let Some(line) = queue.pop_front() {
-                    errors.push(line);
-                    progressed = true;
-                }
-            }
-            if !progressed {
-                break;
-            }
-        }
         Ok(concluded(
             (call, Some(on.digest())),
             lines,
@@ -350,8 +309,7 @@ impl DesignCheck {
                 let _seeded_lock = crate::checks::seed_cargo_lock(root, program);
                 let mut cmd = program.build_command(root, &out_file, &[]);
                 if let Some(td) = target_dir {
-                    cmd.env("CARGO_TARGET_DIR", td)
-                        .env("CARGO_BUILD_BUILD_DIR", td);
+                    crate::rust::build_in(&mut cmd, td);
                 }
                 let end = fair_os::Runner::wait(&fair_os::Processes, fair_os::Run::new(cmd, bound))
                     .map_err(|e| RunError(RunFault::System(e)))?;
@@ -417,10 +375,9 @@ impl DesignRun {
         }
     }
 
-    /// Its result, whole or narrowed to the folder or node `scope` names, which it resolves against the design it read, with the verdict of the checks' one rule over those findings: failed on an error or a warning, or where the design did not read, and no verdict where the design holds no `.fair` file or `scope` names nothing. Its excerpt notes a run that compared no base. The only maker of a design check's result with a verdict.
-    pub(crate) fn result(&self, scope: Option<&NodePath>) -> CheckResult {
+    /// Its result for an asker whose tree, commit and ignored files `on` digests, none for a folder no repository holds: the run read the tree alone, so it answers each ask of that tree. It is whole, or narrowed to the folder or node `scope` names, which it resolves against the design it read, with the verdict of the checks' one rule over those findings: failed on an error or a warning, or where the design did not read, and no verdict where the design holds no `.fair` file or `scope` names nothing. Its excerpt notes a run that compared no base. The only maker of a design check's result with a verdict.
+    pub(crate) fn result(&self, scope: Option<&NodePath>, on: Option<Digest>) -> CheckResult {
         let call: Called = CheckCall::design(scope.cloned()).into();
-        let on = self.0.on;
         let checked = match &self.0.read {
             Ok(checked) => checked,
             Err(why) => {
@@ -489,6 +446,34 @@ impl DesignRun {
         lines.push(format!("Read {files} .fair files."));
         concluded((call, on), lines, &counted, failed, found)
     }
+}
+
+/// The findings that fail a stage run, one code after another in turn, each warning beside the errors since both fail it: those its worker must fix, then those `class` says a later stage owes.
+fn departures(
+    findings: &[Finding],
+    class: impl Fn(&'static DeclaredCode) -> GapClass,
+) -> (Vec<String>, Vec<String>) {
+    let mut by_code: BTreeMap<String, VecDeque<String>> = BTreeMap::new();
+    let mut missing = Vec::new();
+    for finding in findings {
+        if !finding.severity().fails() {
+            continue;
+        }
+        let code = finding.key().code;
+        if class(code) == GapClass::Owed {
+            missing.push(finding.to_string());
+        } else {
+            by_code
+                .entry(fair_base::Word::word(code).to_string())
+                .or_default()
+                .push_back(finding.to_string());
+        }
+    }
+    let mut errors = Vec::new();
+    while by_code.values().any(|queue| !queue.is_empty()) {
+        errors.extend(by_code.values_mut().filter_map(VecDeque::pop_front));
+    }
+    (errors, missing)
 }
 
 /// Each gap among `findings`, by its line without its place: how a settle says it, so a gap whose
@@ -750,7 +735,7 @@ mod tests {
             .check(folder.at().unwrap())
             .unwrap();
         assert_eq!(
-            run.result(None).outcome(),
+            run.result(None, None).outcome(),
             CheckEnd::NoVerdict(NoVerdict::NoDesign)
         );
     }
@@ -778,14 +763,41 @@ mod tests {
             );
         };
 
-        let whole = run.result(None);
+        let whole = run.result(None, None);
         assert!(!whole.outcome().passed());
         assert_order(&whole.excerpt().to_string());
 
         let scope = NodePath::scope("pkg").unwrap().expect("pkg scope");
-        let scoped = run.result(Some(&scope));
+        let scoped = run.result(Some(&scope), None);
         assert!(!scoped.outcome().passed());
         assert_order(&scoped.excerpt().to_string());
+    }
+
+    /// A warning fails a run, so it stands among what the run departs by, where a run less the errors it inherited still fails for it.
+    #[test]
+    fn a_warning_that_fails_a_stage_run_is_among_its_departures() {
+        let (in_use, opening) = design_check_with(CheckMode::MixedSeverities);
+        let (_scratch, folder) = formatted_crate_folder(&opening);
+        let run = DesignCheck::over(in_use)
+            .check(folder.at().unwrap())
+            .unwrap();
+        let findings = run.0.read.as_ref().unwrap().findings();
+        let holds = |lines: &[String], what: &str| lines.iter().any(|line| line.contains(what));
+
+        let (errors, missing) = departures(findings, |_| GapClass::Fix);
+        assert!(holds(&errors, "only warning"), "{errors:?}");
+        assert!(holds(&errors, "first error") && holds(&errors, "second error"));
+        assert!(!holds(&errors, "gap") && missing.is_empty(), "{errors:?}");
+
+        let warned = MixedCode::Warning.declared();
+        let (errors, missing) = departures(findings, |code| {
+            if code == warned {
+                GapClass::Owed
+            } else {
+                GapClass::Fix
+            }
+        });
+        assert!(!holds(&errors, "only warning") && holds(&missing, "only warning"));
     }
 
     #[test]
@@ -846,7 +858,7 @@ mod tests {
 
         let on = CheckOn::commit(&repo, &head).unwrap();
         let run = DesignCheck::over(in_use).run(&repo, &on).unwrap();
-        let result = run.result(None);
+        let result = run.result(None, None);
         assert!(result.outcome().passed());
         let excerpt = result.excerpt().to_string();
         assert!(
