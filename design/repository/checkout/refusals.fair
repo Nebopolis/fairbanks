@@ -1,0 +1,22 @@
+# fair
+use language.base { Fails, Failure, Foreign }
+
+section why_a_checkout_is_not_found
+
+pub opaque record CheckoutError { cause: Cause }
+  provides Fails
+    op failure = (
+      match this.cause | Cause.no_repository { etc } → Failure.not_found | _ → Failure.git
+    )
+
+enum Cause =
+  | no_repository { dir: path }
+  | elsewhere { dir: path }
+  | unsupported { dir: path, form: UnsupportedForm }
+  | unopened { dir: path, said: Foreign }
+  | worktrees { dir: path, said: Foreign }
+  | io { path: path, kind: text }
+
+fn failed[T](cause: Cause) → Result[T, CheckoutError] = Result.err {
+  error = CheckoutError { cause }
+}

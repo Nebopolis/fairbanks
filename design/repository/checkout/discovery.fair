@@ -1,89 +1,11 @@
 # fair
-use std.git { git, common_root }
-use std.observed { observed, fact }
 use std.store
 use std.strings { lower }
-use language.base { Failure, Foreign, Resolved }
+use language.base { Resolved }
 
-section what_git_lays_on_disk
-
-const commondir_file_name: path = "commondir"
-const config_file_name: path = "config"
-const ref_storage_key: text = "extensions.refStorage"
-const object_format_key: text = "extensions.objectFormat"
-const supported_ref_storage: text = "files"
-const supported_object_format: text = "sha1"
-
-record GitDirs { git_dir: path, common_dir: path, workdir: path? }
-enum MainRepo = bare | worked { workdir: path } | unopened { said: Foreign }
-enum Listed = listed { bases: list[path] } | unlisted { said: Foreign }
-enum OnDisk = at { resolved: Resolved } | missing | unread { kind: text }
-
-fn git_dirs_above(dir: path) → GitDirs? ∈ GitDirs? where (
-  self = none ∨ self.common_dir = common_dir_of(self.git_dir)
-)
-  via observed { of = git }
-  via fact { of = git, source = "gitrepository-layout(5)" }
-fn named_common_dir(file: path) → path? ∈ path? where (
-  store.kind(file) = store.entry_kind.missing ⇒ self = none
-)
-  via observed { of = git }
-  via fact { of = git, source = "gitrepository-layout(5)" }
-fn config_value(config: path, key: text) → text? ∈ text? where (
-  store.kind(config) = store.entry_kind.missing ⇒ self = none
-)
-  via observed { of = git }
-  via fact { of = git, source = "git-config(1)" }
-fn opening_fault(git_dir: path) → Foreign? ∈ Foreign? where (
-  store.kind(git_dir) ≠ store.entry_kind.directory ⇒ self ≠ none
-)
-  via observed { of = git }
-  via fact { of = git, source = "gitrepository-layout(5)" }
-fn main_repo_at(common_dir: path) → MainRepo ∈ MainRepo where (
-  store.kind(common_dir) ≠ store.entry_kind.directory ⇒ self is unopened
-)
-  via observed { of = git }
-  via fact { of = git, source = "gitrepository-layout(5)" }
-fn worktrees_at(common_dir: path) → Listed ∈ Listed where (
-  store.kind(common_dir) ≠ store.entry_kind.directory ⇒ self is unlisted
-)
-  via observed { of = git }
-  via fact { of = git, source = "git-worktree(1)" }
-fn on_disk(p: path) → OnDisk ∈ OnDisk where (
-  match self
-  | OnDisk.missing → store.kind(p) = store.entry_kind.missing
-  | _ → store.kind(p) ≠ store.entry_kind.missing
-)
-  via observed { by = filesystem }
-
-fn common_dir_of(git_dir: path) → path = (
-  match named_common_dir(join_path(git_dir, commondir_file_name))
-  | none → git_dir
-  | @rel → join_path(git_dir, rel)
-)
-
-section a_repository_found_and_refused
+section a_repository_found_or_refused
 
 enum UnsupportedForm = ref_store { refs: text } | object_ids { hash: text }
-
-fn unsupported_form(refs: text?, hash: text?) → UnsupportedForm? = (
-  match refs
-  | @named when named ≠ none ∧ lower(named) ≠ supported_ref_storage → UnsupportedForm.ref_store {
-    refs = named
-  }
-  | _ → (
-    match hash
-    | @named when (
-      named ≠ none ∧ lower(named) ≠ supported_object_format
-    ) → UnsupportedForm.object_ids { hash = named }
-    | _ → none
-  )
-)
-
-fn form_at(common_dir: path) → UnsupportedForm? = unsupported_form(
-  config_value(join_path(common_dir, config_file_name), ref_storage_key),
-  config_value(join_path(common_dir, config_file_name), object_format_key)
-)
 
 fn discovered(dir: path) → Result[GitDirs, CheckoutError] = (
   match git_dirs_above(dir)
@@ -99,10 +21,88 @@ fn discovered(dir: path) → Result[GitDirs, CheckoutError] = (
   )
 )
 
-fn real(p: path) → path = match on_disk(p) | OnDisk.at { @resolved } → resolved.path | _ → p
+fn form_at(common_dir: path) → UnsupportedForm? = unsupported_form(
+  setting(common_dir, ref_storage_key),
+  setting(common_dir, object_format_key)
+)
 
-fn main_of(common: path) → path = (
-  match parent(common) ≠ "" | true → common_root(common) | false → common
+fn unsupported_form(refs: text?, hash: text?) → UnsupportedForm? = (
+  match (refs, hash)
+  | (@refs, _) when refs ≠ none ∧ lower(refs) ≠ "files" → UnsupportedForm.ref_store { refs }
+  | (_, @hash) when hash ≠ none ∧ lower(hash) ≠ "sha1" → UnsupportedForm.object_ids { hash }
+  | _ → none
+)
+
+rule only_a_folder_below_no_git_directory_is_in_no_repository must then (
+  ∀ dir ∈ path
+  · (
+    match discovered(dir)
+    | Result.err { @error } → error.cause is Cause.no_repository ⇔ git_dirs_above(dir) = none
+    | Result.ok { value = @dirs } → (
+      git_dirs_above(dir) = dirs ∧ store.kind(dirs.git_dir) = store.entry_kind.directory
+    )
+  )
+)
+
+rule a_repository_that_sets_no_form_is_never_refused_for_its_form must then (
+  ∀ dir ∈ path
+  · (
+    match (git_dirs_above(dir), discovered(dir))
+    | (@dirs, Result.err { @error }) when dirs ≠ none → (
+      store.kind(join_path(dirs.common_dir, config_file_name)) = store.entry_kind.missing
+      ⇒ error.cause is Cause.unopened
+    )
+    | _ → true
+  )
+)
+
+rule a_repository_opens_only_with_its_refs_as_files_and_its_ids_by_sha1 must then (
+  ∀ refs, hash ∈ text?
+  · (
+    unsupported_form(refs, hash) = none
+    ⇔ (refs = none ∨ lower(refs) = "files") ∧ (hash = none ∨ lower(hash) = "sha1")
+  )
+)
+
+rule a_linked_checkout_shares_the_directory_its_own_names must then (
+  ∀ dir ∈ path
+  · (
+    match discovered(dir)
+    | Result.ok { value = @dirs } → (
+      (
+        store.kind(join_path(dirs.git_dir, commondir_file_name)) = store.entry_kind.missing
+        ⇒ dirs.common_dir = dirs.git_dir
+      )
+      ∧ (
+        match named_common_dir(join_path(dirs.git_dir, commondir_file_name))
+        | none → true
+        | @rel → dirs.common_dir = join_path(dirs.git_dir, rel)
+      )
+    )
+    | _ → true
+  )
+)
+
+section the_checkout_that_holds_a_folder
+
+fn checkout_in(dir: path, dirs: GitDirs) → Result[Checkout, CheckoutError] = (
+  match (resolved_in(main_of(real(dirs.common_dir)), dir), work_folder(dirs, dir))
+  | (Result.err { @error }, _) → Result.err { error }
+  | (_, Result.err { @error }) → Result.err { error }
+  | (Result.ok { value = @main }, Result.ok { value = @root }) → (
+    match main_repo_of(dirs)
+    | MainRepo.unopened { @said } → failed(Cause.worktrees { dir = main.path, said })
+    | MainRepo.bare → Result.ok { value = Checkout { checkout = root, main, whole = root } }
+    | MainRepo.worked { etc } → Result.ok {
+      value = Checkout { checkout = root, main, whole = main }
+    }
+  )
+)
+
+fn work_folder(dirs: GitDirs, dir: path) → Result[Resolved, CheckoutError] = (
+  match dirs.workdir
+  | none → failed(Cause.no_repository { dir })
+  | @workdir → resolved_in(workdir, dir)
 )
 
 fn resolved_in(p: path, dir: path) → Result[Resolved, CheckoutError] = (
@@ -110,101 +110,6 @@ fn resolved_in(p: path, dir: path) → Result[Resolved, CheckoutError] = (
   | OnDisk.at { @resolved } → Result.ok { value = resolved }
   | OnDisk.missing → failed(Cause.no_repository { dir })
   | OnDisk.unread { @kind } → failed(Cause.io { path = p, kind })
-)
-
-fn checkout_in(dir: path, dirs: GitDirs) → Result[Checkout, CheckoutError] = (
-  match resolved_in(main_of(real(dirs.common_dir)), dir)
-  | Result.err { @error } → Result.err { error }
-  | Result.ok { value = @main } → (
-    match dirs.workdir
-    | none → failed(Cause.no_repository { dir })
-    | @workdir → (
-      match resolved_in(workdir, dir)
-      | Result.err { @error } → Result.err { error }
-      | Result.ok { value = @root } → (
-        match main_repo_at(dirs.common_dir)
-        | MainRepo.unopened { @said } → failed(Cause.worktrees { dir = main.path, said })
-        | MainRepo.bare → Result.ok { value = Checkout { checkout = root, main, whole = root } }
-        | MainRepo.worked { etc } → Result.ok {
-          value = Checkout { checkout = root, main, whole = main }
-        }
-      )
-    )
-  )
-)
-
-section the_checkouts_of_a_repository
-
-fn present(bases: list[path]) → list[Resolved]
-  | [] → []
-  | [@base, ...@rest] → (
-    (match on_disk(base) | OnDisk.at { @resolved } → [resolved] | _ → []) ++ present(rest)
-  )
-
-fn listed_after(head: list[Resolved], main: Resolved, dirs: GitDirs) → Result[
-  list[Resolved],
-  CheckoutError
-] = (
-  match worktrees_at(dirs.common_dir)
-  | Listed.unlisted { @said } → failed(Cause.worktrees { dir = main.path, said })
-  | Listed.listed { @bases } → Result.ok { value = head ++ present(bases) }
-)
-
-fn checkouts_of(main: Resolved, dirs: GitDirs) → Result[list[Resolved], CheckoutError] = (
-  match main_repo_at(dirs.common_dir)
-  | MainRepo.unopened { @said } → failed(Cause.worktrees { dir = main.path, said })
-  | MainRepo.bare → listed_after([], main, dirs)
-  | MainRepo.worked { @workdir } → (
-    match resolved_in(workdir, main.path)
-    | Result.err { @error } → Result.err { error }
-    | Result.ok { value = @first } → listed_after([first], main, dirs)
-  )
-)
-
-section what_discovery_keeps
-
-rule a_repository_opens_only_in_the_form_this_reads must then (
-  ∀ refs, hash ∈ text?
-  · (
-    unsupported_form(refs, hash) = none
-    ⇔ (
-      (refs = none ∨ lower(refs) = supported_ref_storage)
-      ∧ (hash = none ∨ lower(hash) = supported_object_format)
-    )
-  )
-)
-
-rule a_repository_with_no_config_is_in_the_form_this_reads must then (
-  ∀ common ∈ path
-  · (
-    store.kind(join_path(common, config_file_name)) = store.entry_kind.missing
-    ⇒ form_at(common) = none
-  )
-)
-
-rule a_git_directory_that_does_not_open_is_never_no_repository must then (
-  ∀ dir ∈ path
-  · (
-    match git_dirs_above(dir)
-    | none → discovered(dir) = failed(Cause.no_repository { dir })
-    | @dirs → (
-      match discovered(dir)
-      | Result.ok { @value } → (
-        value = dirs
-        ∧ form_at(dirs.common_dir) = none
-        ∧ store.kind(dirs.git_dir) = store.entry_kind.directory
-      )
-      | Result.err { @error } → error.failure() = Failure.git
-    )
-  )
-)
-
-rule a_git_directory_with_no_commondir_is_the_shared_one must then (
-  ∀ git_dir ∈ path
-  · (
-    store.kind(join_path(git_dir, commondir_file_name)) = store.entry_kind.missing
-    ⇒ common_dir_of(git_dir) = git_dir
-  )
 )
 
 rule the_main_root_is_the_folder_that_holds_dot_git must then (
@@ -216,52 +121,75 @@ rule the_main_root_is_the_folder_that_holds_dot_git must then (
   )
 )
 
-rule a_checkout_is_found_where_git_lays_it must then (
-  ∀ dir, workdir ∈ path
+section every_checkout_of_a_repository
+
+fn checkouts_of(main: Resolved, dirs: GitDirs) → Result[list[Resolved], CheckoutError] = (
+  match main_repo_of(dirs)
+  | MainRepo.unopened { @said } → failed(Cause.worktrees { dir = main.path, said })
+  | MainRepo.bare → listed_after([], main, dirs)
+  | MainRepo.worked { @workdir } → (
+    match resolved_in(workdir, main.path)
+    | Result.err { @error } → Result.err { error }
+    | Result.ok { value = @first } → listed_after([first], main, dirs)
+  )
+)
+
+fn listed_after(head: list[Resolved], main: Resolved, dirs: GitDirs) → Result[
+  list[Resolved],
+  CheckoutError
+] = (
+  match worktrees_at(dirs.common_dir)
+  | Listed.unlisted { @said } → failed(Cause.worktrees { dir = main.path, said })
+  | Listed.listed { @bases } → Result.ok { value = head ++ present(bases) }
+)
+
+fn present(bases: list[path]) → list[Resolved] = (
+  each base ∈ bases where on_disk(base) is at · Resolved { path = real(base) }
+)
+
+fn stands_at(repo: MainRepo, root: Resolved) → bool = (
+  match repo
+  | MainRepo.worked { @workdir } → on_disk(workdir) = OnDisk.at { resolved = root }
+  | _ → false
+)
+
+rule a_list_holds_every_checkout_that_stands_and_no_other must then (
+  ∀ main, root ∈ Resolved
   · (
     ∀ dirs ∈ GitDirs
     · (
-      ∀ root, main ∈ Resolved
-      · (
-        dirs.workdir = workdir
-        ∧ on_disk(workdir) = OnDisk.at { resolved = root }
-        ∧ on_disk(main_of(real(dirs.common_dir))) = OnDisk.at { resolved = main }
-        ∧ ¬ (main_repo_at(dirs.common_dir) is unopened)
-        ⇒ (
-          match checkout_in(dir, dirs)
-          | Result.ok { @value } → value.root() = root ∧ value.main_root() = main
-          | _ → false
+      match (checkouts_of(main, dirs), worktrees_at(dirs.common_dir))
+      | (Result.ok { value = @roots }, Listed.listed { @bases }) → (
+        root ∈ roots
+        ⇔ (
+          stands_at(main_repo_of(dirs), root)
+          ∨ (∃ base ∈ bases · on_disk(base) = OnDisk.at { resolved = root })
         )
       )
+      | (Result.ok { etc }, Listed.unlisted { etc }) → false
+      | _ → true
     )
   )
 )
 
-rule checkouts_list_only_where_the_shared_directory_opens must then (
+rule no_list_is_given_where_the_shared_directory_does_not_open must then (
+  ∀ main ∈ Resolved
+  · ∀ dirs ∈ GitDirs · main_repo_of(dirs) is unopened ⇒ checkouts_of(main, dirs) is err
+)
+
+rule the_main_checkout_is_listed_first must then (
   ∀ main ∈ Resolved
   · (
     ∀ dirs ∈ GitDirs
     · (
-      store.kind(dirs.common_dir) ≠ store.entry_kind.directory
+      on_disk(main_of(real(dirs.common_dir))) = OnDisk.at { resolved = main }
+      ∧ main_repo_of(dirs) is worked
+      ∧ lies_in_its_checkout(real(dirs.common_dir))
       ⇒ (
         match checkouts_of(main, dirs)
-        | Result.err { @error } → error.cause is Cause.worktrees
-        | _ → false
+        | Result.ok { value = @roots } → first(roots) = main
+        | _ → true
       )
     )
   )
 )
-
-section why_a_checkout_is_not_found
-
-enum Cause =
-  | no_repository { dir: path }
-  | elsewhere { dir: path }
-  | unsupported { dir: path, form: UnsupportedForm }
-  | unopened { dir: path, said: Foreign }
-  | worktrees { dir: path, said: Foreign }
-  | io { path: path, kind: text }
-
-fn failed[T](cause: Cause) → Result[T, CheckoutError] = Result.err {
-  error = CheckoutError { cause }
-}
