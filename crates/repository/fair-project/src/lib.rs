@@ -85,6 +85,8 @@ mod journal;
 mod layouts;
 /// This machine's settings, read from the runtime folder.
 mod machine;
+/// Git's merge of a design's tables by row, and the config that has git run it.
+mod merging;
 /// Commit messages as a stored format, with their trailers read once.
 mod message;
 /// What a project's files are read over, and the facts read of one set of files once each.
@@ -130,6 +132,9 @@ pub use confirming::Compared;
 pub(crate) use confirming::{ConfirmArgs, Confirmed, Stale, Uncompared};
 pub use folder::{DesignWrites, FolderLift, IndexFile, NoBase};
 pub use machine::OrchestratorCommand;
+pub use merging::{
+    MergeOf, MergeSetup, MergedTable, TableMerge, keep_merging_by_row, merge_by_row, merge_table,
+};
 pub use message::CommitText;
 pub use message::{AnswerTrailer, NewMessage};
 pub(crate) use said::Overlay;
