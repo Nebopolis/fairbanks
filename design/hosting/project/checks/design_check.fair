@@ -4,7 +4,12 @@ use language.base { failure_of_the_files, severity_fails }
 
 section what_a_design_check_reads
 
-pub record PlacedFinding { severity: Severity, within: set[NodePath] }
+enum FindingAt = within { nodes: set[NodePath] } | the_ids_table
+pub record PlacedFinding { severity: Severity, at: FindingAt }
+
+fn concerns(f: PlacedFinding, path: NodePath) → bool = (
+  match f.at | FindingAt.the_ids_table → true | FindingAt.within { @nodes } → path ∈ nodes
+)
 
 pub enum DesignRead =
   | unread
@@ -15,7 +20,7 @@ fn findings_of(read: DesignRead, scope: NodePath?) → list[PlacedFinding]? = (
   match (read, scope)
   | (DesignRead.checked { @findings, etc }, none) → findings
   | (DesignRead.checked { @findings, @nodes }, @path) when path ∈ nodes → (
-    each f ∈ findings where path ∈ f.within · f
+    each f ∈ findings where concerns(f, path) · f
   )
   | _ → none
 )
@@ -66,9 +71,22 @@ rule r_a_pass_is_of_the_scope_that_was_asked must then (
       ⇒ (
         match r
         | DesignRead.checked { @findings, @nodes } → (
-          ∀ f ∈ findings · severity_fails(f.severity) ⇒ s ≠ none ∧ s ∈ nodes ∧ s ∉ f.within
+          ∀ f ∈ findings · severity_fails(f.severity) ⇒ s ≠ none ∧ s ∈ nodes ∧ ¬ concerns(f, s)
         )
         | _ → false
+      )
+    )
+  )
+)
+rule r_an_ids_table_that_does_not_read_passes_no_scope must then (
+  ∀ fs ∈ list[PlacedFinding]
+  · (
+    ∀ ns ∈ set[NodePath]
+    · (
+      ∀ s ∈ NodePath?
+      · (
+        (∃ f ∈ fs · f.at = FindingAt.the_ids_table ∧ severity_fails(f.severity))
+        ⇒ design_end(DesignRead.checked { findings = fs, nodes = ns }, s) ≠ CheckEnd.passed
       )
     )
   )

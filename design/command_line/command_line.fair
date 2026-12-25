@@ -45,13 +45,14 @@ pub record Found {
 }
 
 pub fn main(line: Line, found: Found) → ExitCode
+  | Line.asks { command = Command.check { etc } }, Found { protocol_agrees = false, etc } → 2
   | _, Found { protocol_agrees = false, etc } → 1
   | { Line.empty, Line.misread }, _ → 2
   | { Line.asks_help, Line.asks_version }, _ → 0
   | Line.asks { @command }, _ → run(command, found)
   rule the_plugins_version_is_read_first_then_the_line must then (
     match found.protocol_agrees
-    | false → result = 1
+    | false → result ≠ 0 ∧ (result = 2 ⇔ line is asks { @command } ∧ command is check)
     | true → (
       (line ∈ { Line.empty, Line.misread } ⇒ result = 2)
       ∧ (line ∈ { Line.asks_help, Line.asks_version } ⇒ result = 0)

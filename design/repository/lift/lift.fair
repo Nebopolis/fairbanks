@@ -70,6 +70,8 @@ enum Unlifted =
   | no_workspace { dir: RepoDir }
   | no_package { dir: RepoDir }
   | no_source { path: RepoPath }
+  | unloaded { path: RepoPath }
+  | no_module { dir: RepoDir, module: CodePath }
   | unreadable { why: Unreadable }
   | no_kinds
   | carried { folders: set[FolderPath] }
@@ -131,6 +133,10 @@ fn unlifted_words(why: Unlifted) → text
   )
   | Unlifted.no_package { @dir } → cite_dir(dir) ++ " holds no package's manifest"
   | Unlifted.no_source { @path } → cite_file(path) ++ " is no Rust file of a package"
+  | Unlifted.unloaded { @path } → cite_file(path) ++ " is in no module of its package's crate"
+  | Unlifted.no_module { @dir, @module } → (
+    "`" ++ module_text(module) ++ "` is the module of no file of the crate in " ++ cite_dir(dir)
+  )
   | Unlifted.unreadable { @why } → unread_words(why)
   | Unlifted.no_kinds → "the design is read over no kinds of a Rust crate and its workspace"
   | Unlifted.carried { @folders } → (

@@ -129,6 +129,7 @@ const sample: Reading = Reading {
       workspace = top_dir,
       proc_macro = false,
       by_path = {},
+      modules = { RepoPath { steps = "base/src/lib.rs" }: CodePath { segments = [] } },
       declared = DeclaredCrate { folder = base_folder, ties_only = false, imports = {} }
     },
     app_dir: PackageRead {
@@ -136,6 +137,10 @@ const sample: Reading = Reading {
       workspace = top_dir,
       proc_macro = false,
       by_path = { base_dir },
+      modules = {
+        RepoPath { steps = "app/src/lib.rs" }: CodePath { segments = [] },
+        RepoPath { steps = "app/src/store.rs" }: store_module
+      },
       declared = none
     },
     macros_dir: PackageRead {
@@ -143,13 +148,15 @@ const sample: Reading = Reading {
       workspace = top_dir,
       proc_macro = true,
       by_path = {},
+      modules = { RepoPath { steps = "macros/src/lib.rs" }: CodePath { segments = [] } },
       declared = none
     }
   },
   members = { top_dir: [base_dir, app_dir, macros_dir] },
   package_of = {
     RepoPath { steps = "app/src/lib.rs" }: app_dir,
-    RepoPath { steps = "app/src/store.rs" }: app_dir
+    RepoPath { steps = "app/src/store.rs" }: app_dir,
+    RepoPath { steps = "app/src/unused.rs" }: app_dir
   },
   tied = {},
   held = {},
@@ -218,6 +225,18 @@ rule r_a_lift_is_refused_for_its_scope_then_its_kinds_then_a_carried_crate must 
   ∧ (
     refusal(sample, Scope.file { file = RepoPath { steps = "notes.txt" } }, LiftReach.surface)
     = Unlifted.no_source { path = RepoPath { steps = "notes.txt" } }
+  )
+  ∧ (
+    refusal(
+      sample,
+      Scope.file { file = RepoPath { steps = "app/src/unused.rs" } },
+      LiftReach.surface
+    )
+    = Unlifted.unloaded { path = RepoPath { steps = "app/src/unused.rs" } }
+  )
+  ∧ (
+    refusal(sample, Scope.module { package = base_dir, module = store_module }, LiftReach.surface)
+    = Unlifted.no_module { dir = base_dir, module = store_module }
   )
   ∧ (
     refusal(Reading { ...sample, declares_kinds = false }, app, LiftReach.surface)
@@ -341,6 +360,7 @@ rule r_a_crate_only_ties_read_is_added_to must then (
             workspace = none,
             proc_macro = false,
             by_path = {},
+            modules = {},
             declared = DeclaredCrate { folder = base_folder, ties_only, imports = {} }
           }
         }

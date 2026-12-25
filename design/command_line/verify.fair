@@ -16,7 +16,7 @@ pub record VerifyOptions {
 }
 
 pub enum CheckOutcome = passed { cut: bool } | deadlock | violation | unavailable
-  subset faults = deadlock | violation
+  subset faults = deadlock | violation | unavailable
 pub enum ProductOutcome = passed { truncated: bool } | deadlock
 
 pub record Verified {
@@ -83,6 +83,7 @@ fn verify(asked: VerifyOptions, met: Verified, whole_design: bool) → Result[bo
   )
   rule machines_with_no_fault_pass must when (
     whole_design
+    ∧ (asked.require_coverage ⇒ asked.traces ≠ none ∨ runs_probes(asked))
     ∧ met.builtin ≠ []
     ∧ (∀ outcome ∈ met.builtin · outcome ∉ CheckOutcome.faults)
     ∧ (∀ outcome ∈ met.tlc · outcome ∉ CheckOutcome.faults)
@@ -93,6 +94,12 @@ fn verify(asked: VerifyOptions, met: Verified, whole_design: bool) → Result[bo
   rule each_option_over_machines_wants_one must when met.builtin = [] then (
     asked.traces ≠ none ∨ asked.witnesses ≠ none ∨ asked.product ∨ asked.tlc ⇒ result is err
   )
+  rule coverage_is_required_of_traces_or_probes must when asked.require_coverage then (
+    asked.traces = none ∧ ¬ runs_probes(asked) ⇒ result is err
+  )
+  rule a_pass_with_tlc_ran_it_on_each_machine must when asked.tlc then (
+    CheckOutcome.unavailable ∈ met.tlc ⇒ result ≠ Result.ok { value = true }
+  )
   rule each_probe_option_runs_the_probes must when met.probes = Result.ok { value = false } then (
     asked.probes ∨ asked.probes_dir ≠ none ∨ asked.write_probes
     ⇒ result ≠ Result.ok { value = true }
@@ -102,7 +109,8 @@ fn verify(asked: VerifyOptions, met: Verified, whole_design: bool) → Result[bo
   ) then ¬ asked.write_probes ⇒ result is err
 
 fn nothing_to_verify(asked: VerifyOptions, met: Verified) → bool = (
-  (needs_machine(asked) ∧ met.builtin = [])
+  (asked.require_coverage ∧ asked.traces = none ∧ ¬ runs_probes(asked))
+  ∨ (needs_machine(asked) ∧ met.builtin = [])
   ∨ (asked.traces ≠ none ∧ met.trace.events = 0 ∧ met.trace.mismatches = 0)
 )
 

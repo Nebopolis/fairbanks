@@ -20,6 +20,7 @@ record PackageRead {
   workspace: RepoDir?,
   proc_macro: bool,
   by_path: set[RepoDir],
+  modules: map[RepoPath, CodePath],
   declared: DeclaredCrate?
 }
 
@@ -103,17 +104,45 @@ fn scope_refusal(r: Reading, scope: Scope) → Unlifted?
   | @r, Scope.file { @file } when lookup(r.package_of, file) = none → Unlifted.no_source {
     path = file
   }
+  | @r, Scope.file { @file } when (
+    match lookup(r.package_of, file) | none → false | @dir → ¬ loads(r, dir, scope)
+  ) → Unlifted.unloaded { path = file }
   | @r, Scope.module { @package, etc } when (
     lookup(r.packages, package) = none
   ) → Unlifted.no_package { dir = package }
+  | @r, Scope.module { @package, @module } when ¬ loads(r, package, scope) → Unlifted.no_module {
+    dir = package,
+    module
+  }
   | @r, Scope.krate { @package } when lookup(r.packages, package) = none → Unlifted.no_package {
     dir = package
   }
   | @r, Scope.workspace { @dir } when lookup(r.members, dir) = none → Unlifted.no_workspace { dir }
   | _, _ → none
-  rule r_a_scope_that_names_no_package_is_refused must when ¬ (scope is Scope.workspace) then (
-    result = none ⇔ scope_packages(r, scope) ≠ []
+  rule r_a_scope_is_read_where_its_package_loads_a_file_of_it must when ¬ (
+    scope is Scope.workspace
+  ) then (
+    result = none
+    ⇔ (
+      scope_packages(r, scope) ≠ []
+      ∧ (∀ package ∈ scope_packages(r, scope) · loads(r, package, scope))
+    )
   )
+
+fn loads(r: Reading, package: RepoDir, scope: Scope) → bool = (
+  match (lookup(r.packages, package), scope)
+  | (none, _) → false
+  | (@p ∈ PackageRead, Scope.file { @file }) → lookup(p.modules, file) ≠ none
+  | (@p ∈ PackageRead, Scope.module { @module, etc }) → (
+    ∃ file ∈ sets.keys(p.modules)
+    · match lookup(p.modules, file) | none → false | @at → is_under(at, module)
+  )
+  | _ → true
+)
+
+fn is_under(at: CodePath, module: CodePath) → bool = (
+  take(at.segments, length(module.segments)) = module.segments
+)
 
 fn in_scope(r: Reading, scope: Scope, key: ItemKey) → bool = (
   match lookup(r.items, key)
@@ -124,9 +153,7 @@ fn in_scope(r: Reading, scope: Scope, key: ItemKey) → bool = (
     ∧ (
       match scope
       | Scope.file { @file } → file.steps = key.path
-      | Scope.module { @module, etc } → (
-        take(item.module.segments, length(module.segments)) = module.segments
-      )
+      | Scope.module { @module, etc } → is_under(item.module, module)
       | _ → true
     )
   )
