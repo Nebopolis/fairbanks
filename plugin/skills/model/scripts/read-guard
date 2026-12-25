@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Keeps the one who owns the model from reading the code in place of the expert: read-guard, as a hook of the model skill.
 
-Each tool call that shows source code counts by what it showed. Past ALLOWED, the next one is refused until `model-check` passes, or until a person says something new, which may be about other work. The expert and every other subagent read freely.
+Each tool call that shows source code counts by what it showed. Past ALLOWED, the next one is refused until the builder is at work, or until a person says something new, which may be about other work. The builder starts once `model-check` passes, and the code is its to write. The expert and every other subagent read freely.
 """
 import json, os, re, sys, tempfile
 from pathlib import Path
@@ -9,6 +9,7 @@ from pathlib import Path
 ALLOWED = 24 * 1024
 SOURCE = re.compile(r"\.(rs|tsx?|jsx?|mjs|go|java|kt|swift|cc?|h|cpp|hpp|cs|scala|php|py|rb|sh|exs?|tf|nix)\b|\bcrates/|\bsrc/")
 READS = re.compile(r"(^|[|;&(]\s*|\s)(cat|sed -n|head|tail|less|awk|e?grep|rg|nl|bat|git (show|diff|grep|log))\b")
+WRITES = re.compile(r"\bsed -i|\bopen\([^)]*['\"][wa]|\.write_text\(|\btee\b|\bgit apply\b|\bpatch -p|>\s*\S+\.(rs|tsx?|jsx?|py|go|java|rb|c|cpp|h)\b")
 RUNS = re.compile(r"\b(cargo|npm|pnpm|yarn|pytest|go (build|test)|make|fairbanks|model-check)\b")
 
 def shows_code(tool, given):
@@ -16,6 +17,15 @@ def shows_code(tool, given):
     if tool == "Grep": return given.get("output_mode") == "content"
     command = given.get("command", "")
     return bool(SOURCE.search(command) and READS.search(command) and not RUNS.search(command))
+
+def writes_code(tool, given):
+    if tool in ("Edit", "Write"): return bool(SOURCE.search(given.get("file_path", ""))) and "/design/" not in given.get("file_path", "")
+    command = given.get("command", "") if tool == "Bash" else ""
+    # A script that writes the model names no source file.
+    return bool(WRITES.search(command) and re.search(r"\b(crates|src|lib|app|tests?)/|\.rs\b", re.sub(r"\S*design/\S*", "", command)))
+
+def refuse(why):
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": why}}))
 
 def main():
     call = json.load(sys.stdin)
@@ -27,7 +37,7 @@ def main():
         said = (call.get("prompt") or "").lstrip()
         # A message that starts the skill, or that the machine sent, is no new word from a person.
         if kept.exists() and not said.startswith(("<", "/fairbanks:model", "[SYSTEM")):
-            kept.write_text(json.dumps({"read": 0, "settled": True}))
+            kept.write_text(json.dumps({"read": 0, "settled": True, "free": True}))
     elif call.get("hook_event_name") == "PostToolUse":
         shown = call.get("tool_response")
         shown = shown if isinstance(shown, str) else json.dumps(shown or "", ensure_ascii=False)
@@ -38,8 +48,14 @@ def main():
         elif shows_code(tool, given): seen["read"] += len(shown)
         else: return
         kept.write_text(json.dumps(seen))
-    elif not seen["settled"] and seen["read"] >= ALLOWED and shows_code(tool, given):
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason":
-            f"You have read {seen['read'] // 1024} KB of code yourself, and the model does not pass `model-check` yet. Ask the fairbanks:expert agent in place of reading: name the move or the field, and continue the same agent with SendMessage. While it reads, work on the model with what you know, or end your turn, and its answer wakes you. The code opens to you once `model-check` passes."}}))
+    elif tool == "Agent":
+        if "builder" in str(given.get("subagent_type", "")):
+            if not seen["settled"]: return refuse("The model does not pass `model-check` yet, so there is nothing settled to build.")
+            seen["built"] = True
+            kept.write_text(json.dumps(seen))
+    elif not seen.get("built") and not seen.get("free") and writes_code(tool, given):
+        refuse("The code is written by the fairbanks:builder agent, from the settled model. Give it the problem, the path of the model, the moves the code has to make, the lines the expert named, and each way to the trouble. Once it has answered, small corrections are open to you.")
+    elif not seen.get("built") and not seen.get("free") and seen["read"] >= ALLOWED and shows_code(tool, given):
+        refuse(f"You have read {seen['read'] // 1024} KB of code yourself. Ask the fairbanks:expert agent in place of reading: name the move or the field, and continue the same agent with SendMessage. While it reads, work on the model with what you know, or end your turn, and its answer wakes you. When the model is settled, the builder reads the code it needs. It opens to you once the builder is at work, to read what it wrote.")
 
 main()
