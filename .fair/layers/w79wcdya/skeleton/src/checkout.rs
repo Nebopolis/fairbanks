@@ -106,8 +106,13 @@ impl<'r> CheckoutIo<'r> {
         todo!()
     }
 
-    /// The blob the index holds at `path`, unconflicted, or `None`.
-    pub(crate) fn staged(&self, path: &RepoPath) -> Option<BlobId> {
+    /// The file at `path` as git would store it, or `None`, its mode the index's where the repository's config says the disk keeps none.
+    pub(crate) fn file(&mut self, path: &RepoPath) -> Result<Option<TreeFile>, GitError> {
+        todo!()
+    }
+
+    /// The file the index holds at `path`, unconflicted, or `None`.
+    pub(crate) fn staged(&self, path: &RepoPath) -> Option<TreeFile> {
         todo!()
     }
 
@@ -271,7 +276,7 @@ impl GitWriter {
     }
 
     /// Writes `file` at `path` of this writer's checkout through the filters `checkout` reads with, or removes the file when it is `None`.
-    fn write(
+    pub(crate) fn write(
         &self,
         checkout: &mut CheckoutIo<'_>,
         path: &RepoPath,
@@ -288,10 +293,10 @@ impl GitWriter {
         todo!()
     }
 
-    /// Switches the checkout to `branch`, made at HEAD when it does not exist; uncommitted changes stay.
+    /// Switches the checkout to `branch`, made at HEAD when it does not exist; uncommitted changes stay, and so does every file git does not track.
     ///
     /// # Errors
-    /// When git fails.
+    /// When git fails, or refuses over a file in the way.
     pub fn switch(&self, branch: &BranchName) -> Result<(), GitError> {
         todo!()
     }
