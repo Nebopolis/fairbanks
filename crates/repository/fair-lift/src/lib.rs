@@ -23,7 +23,7 @@
 use std::collections::BTreeMap;
 
 use fair_base::{DesignPath, Failure, FolderPath, NodePath, RepoDir, RepoPath, Unreadable};
-use fair_code::{CodeFiles, ItemKey, Outside};
+use fair_code::{CodeFiles, CodePath, ItemKey, Outside};
 use fair_lang::{
     CodeFolder, Covering, Design, Grouping, KindDecl, KindField, MadeLine, PlainFolder,
 };
@@ -116,6 +116,10 @@ pub(crate) enum Unlifted {
     NoPackage(RepoDir),
     /// The scope's file is no Rust file of a package.
     NoSource(RepoPath),
+    /// The scope's file is in no module of its package's crate.
+    Unloaded(RepoPath),
+    /// The package has no file for the scope's module or one under it.
+    NoModule(RepoDir, CodePath),
     /// A file or a listing the lift reads does not read.
     Unreadable(Unreadable),
     /// The kinds the caller names are no Rust crate kind and workspace kind,
@@ -197,6 +201,8 @@ impl fair_base::Fails for LiftError {
             Unlifted::NoWorkspace(_)
             | Unlifted::NoPackage(_)
             | Unlifted::NoSource(_)
+            | Unlifted::Unloaded(_)
+            | Unlifted::NoModule(..)
             | Unlifted::NoKinds
             | Unlifted::Carried(_) => Failure::INVALID,
         }
@@ -212,6 +218,8 @@ impl LiftError {
             Unlifted::NoWorkspace(_)
             | Unlifted::NoPackage(_)
             | Unlifted::NoSource(_)
+            | Unlifted::Unloaded(_)
+            | Unlifted::NoModule(..)
             | Unlifted::NoKinds
             | Unlifted::Carried(_) => None,
         }
@@ -235,6 +243,13 @@ fair_base::error!(LiftError(Unlifted): fair_base::Cited {
     Unlifted::NoWorkspace(dir) => [cite(dir), " holds no workspace a package of the code stands in"],
     Unlifted::NoPackage(dir) => [cite(dir), " holds no package's manifest"],
     Unlifted::NoSource(path) => [cite(path), " is no Rust file of a package"],
+    Unlifted::Unloaded(path) => [cite(path), " is in no module of its package's crate"],
+    Unlifted::NoModule(dir, module) => [
+        "`",
+        text(module),
+        "` is the module of no file of the crate in ",
+        cite(dir),
+    ],
     Unlifted::Unreadable(why) => [source(why)],
     Unlifted::NoKinds => ["the design is read over no kinds of a Rust crate and its workspace"],
     Unlifted::Carried(folders) => [
