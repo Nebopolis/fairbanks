@@ -282,7 +282,7 @@ pub(crate) fn moved<'r>(
     written(base, by, &edit)
 }
 
-/// Projects files under `skel_dir` (such as `.fair/layers/<deliv>/skeleton/`) onto `crate_dir`
+/// Projects files under `skel_dir` (the deliverable's kept skeleton) onto `crate_dir`
 /// in an in-memory git tree for `check`, removing any crate file whose skeleton copy was deleted
 /// relative to `input`, without mutating the worker's checkout.
 pub(crate) fn project_skeleton_for_check<'r>(
