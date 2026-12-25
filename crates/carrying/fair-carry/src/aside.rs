@@ -359,7 +359,7 @@ impl Reviews {
         Some(run)
     }
 
-    /// Marks what `ask` reads as read, for a next range that had nothing to review.
+    /// Marks what `ask` reads as read where it reads the next range, as one that finished or had nothing to review: a chosen range says nothing of what lies before it.
     pub(crate) fn mark_read(&mut self, ask: &ReviewAsk) {
         if !ask.next {
             return;
@@ -378,16 +378,7 @@ impl Reviews {
             return;
         };
         if finished {
-            match ask.target.0 {
-                Aim::Running {
-                    change, accepted, ..
-                } => self.read_running = Some((change, accepted)),
-                Aim::Landed(tip) => {
-                    if ask.next {
-                        self.last = Some(tip);
-                    }
-                }
-            }
+            self.mark_read(&ask);
         }
     }
 

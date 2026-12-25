@@ -161,6 +161,8 @@ const sample: Reading = Reading {
   tied = {},
   held = {},
   core = {},
+  sees_below = {},
+  outside_args = {},
   declares_kinds = true,
   bodies = CodeBodiesKind.mentioned,
   uses = {
@@ -284,6 +286,53 @@ rule r_a_call_is_followed_through_an_item_with_no_node_but_no_further_than_an_ef
   ∧ keep_fn ∉ reached(sample, sample_homes, open_fn)
 )
 
+rule r_a_later_lift_states_the_call_of_an_effect_the_design_holds must then (
+  match Reading {
+    ...sample,
+    tied = {
+      walker_step: [
+        HeldNode {
+          node = NodePath { steps = ["app", "walker_step"] },
+          kind = HeldKind.effect_node,
+          members = none
+        }
+      ]
+    }
+  }
+  | @later → (
+    match { open_fn: sample_home("app", "open") }
+    | @added → (
+      reached(later, added, open_fn) = { walker_step }
+      ∧ callee_path(later, added, open_fn, walker_step) = NodePath { steps = ["walker_step"] }
+    )
+  )
+)
+
+rule r_a_later_lift_names_a_method_the_interface_does_not_state must then (
+  ∀ stated ∈ set[Name]
+  · (
+    match HeldNode {
+      node = NodePath { steps = ["base", "Files"] },
+      kind = HeldKind.interface_node,
+      members = stated
+    }
+    | @node → (
+      match left_out_at(
+        Reading { ...sample, tied = { files_trait: [node] } },
+        files_trait,
+        LiftReach.surface
+      )
+      | @left → (
+        (Name { text = "Read" } ∈ stated ⇒ left = {})
+        ∧ (
+          stated = {}
+          ⇒ left = { LeftOut { at = node.node, carries = files_trait, member = "read" } }
+        )
+      )
+    )
+  )
+)
+
 rule r_a_call_starts_with_a_folder_of_another_crate_or_the_name_beside_it must then (
   heads(sample, sample_homes, FolderPath { steps = ["app"] }) = { "walker_step", "open" }
   ∧ heads(sample, sample_homes, FolderPath { steps = ["base"] }) = { "app" }
@@ -377,7 +426,8 @@ rule r_an_op_steps_aside_for_a_node_of_its_folder must then (
       Reading { ...sample, held = { base_folder: { Name { text = held } } } },
       sample_homes,
       sample_home("base", "Files"),
-      read_method
+      [read_method],
+      read_method.name
     )
     = (match held = "Read" | true → Name { text = "ReadOp" } | false → Name { text = "Read" })
   )
@@ -445,7 +495,7 @@ rule r_a_new_workspace_over_a_carried_crate_refuses_the_lift must then (
 
 rule r_a_tuple_variant_over_a_shown_struct_is_a_spread must then (
   match FieldRead {
-    name = Name { text = "p0" },
+    own = "p0",
     named = false,
     public = true,
     ty = RustType.item { key = walker, args = [] },
@@ -463,7 +513,12 @@ rule r_a_tuple_variant_over_a_shown_struct_is_a_spread must then (
         = [MadeSlot.spread { ty = made_type(one.ty, place) }]
         ∧ (
           slots(sample_shown, sample_homes, [FieldRead { ...one, named = true }], place)
-          = [MadeSlot.field { name = one.name, ty = made_type(one.ty, slot(place, "p0")) }]
+          = [
+            MadeSlot.field {
+              name = Name { text = "p0" },
+              ty = made_type(one.ty, slot(place, "p0"))
+            }
+          ]
         )
       )
     )
@@ -471,7 +526,7 @@ rule r_a_tuple_variant_over_a_shown_struct_is_a_spread must then (
 )
 
 const shown_field: FieldRead = FieldRead {
-  name = Name { text = "at" },
+  own = "at",
   named = true,
   public = true,
   ty = RustType.unit_type,

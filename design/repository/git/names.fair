@@ -38,10 +38,6 @@ fn git_takes_step(step: text) → bool = (
   ¬ strings.contains(step, "/") ∧ git_takes_ref(refs_prefix ++ step)
 )
 
-fn is_held_step(step: text) → bool = (
-  git_takes_step(step) ∨ (strings.ends_with(step, ".") ∧ ¬ strings.contains(step, "/"))
-)
-
 fn takes_rev(t: text) → bool = is_one_line(t) ∧ ¬ starts_with(t, "-")
 
 fn is_one_line(t: text) → bool = t ≠ "" ∧ ¬ strings.contains(t, "\n")
@@ -61,10 +57,7 @@ fn is_ending(t: text) → bool = t ≠ "" ∧ ¬ holds_any(t, glob_marks)
 
 pub rule a_name_reads_back_as_written must then (
   (∀ r ∈ RefName · RefName.parse(r.text) = Result.ok { value = r })
-  ∧ (
-    ∀ s ∈ RefStep
-    · ¬ strings.ends_with(s.text, ".") ⇒ RefStep.parse(s.text) = Result.ok { value = s }
-  )
+  ∧ (∀ s ∈ RefStep · RefStep.parse(s.text) = Result.ok { value = s })
   ∧ (∀ v ∈ Rev · Rev.parse(v.text) = Result.ok { value = v })
 )
 
@@ -74,7 +67,7 @@ fn ref_steps_under(name: RefName, dir: RefName) → list[RefStep]? = steps_below
 
 fn steps_below(name: RefName, dir: text) → list[RefStep]? ∈ list[RefStep]? where (
   match self
-  | none → ¬ starts_with(name.text, dir ++ "/")
+  | none → ¬ starts_with(name.text, dir ++ "/") ∨ strings.contains(name.text, "./")
   | @steps → name.text = dir ++ "/" ++ strings.join(each s ∈ steps · s.text, "/")
 )
 

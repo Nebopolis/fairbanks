@@ -8,7 +8,9 @@
 //! gave it and comes back as an input.
 
 use std::collections::BTreeMap;
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -31,6 +33,7 @@ use super::life::{Finish, Life};
 use super::store::{Awaited, Store};
 use super::{Job, Published, Shared, edge};
 use crate::Error;
+use crate::error::WorkPanicked;
 use crate::events::{Feeds, asked_on_task_of};
 use crate::ids::Who;
 use crate::state::RuntimeEntry;
@@ -64,6 +67,8 @@ pub(super) struct Calls {
     thread: Option<JoinHandle<()>>,
     /// Disconnects once the owner's thread ends, so a call whose input it never ran stops waiting.
     stopped: Receiver<()>,
+    /// Whether the job finished, which its owner says before its thread ends.
+    finished: Arc<AtomicBool>,
     /// A call's reply waits until the work it left due ran, as a test's queue runs it.
     pub(super) settles: bool,
 }
@@ -84,6 +89,11 @@ impl Calls {
         &self,
         call: impl FnOnce(&mut Owner, Promise<R>) + Send + 'static,
     ) -> Option<R> {
+        todo!()
+    }
+
+    /// Has `then` hear, on a thread of its own, that the owner's thread ended, a panic's end included, and whether the job finished.
+    pub(super) fn on_end(&self, then: Box<dyn FnOnce(bool) + Send>) {
         todo!()
     }
 
@@ -125,6 +135,17 @@ impl Drop for Calls {
 /// The refusal of a call to a host whose owner stopped.
 pub(super) fn stopped() -> Error {
     todo!()
+}
+
+/// How a save went.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Save {
+    /// What moved is written.
+    Written,
+    /// Nothing moved since the last write.
+    Unmoved,
+    /// Nothing was written, though something moved.
+    Failed,
 }
 
 /// The owner's state: the engine's and the host's own, the feeds, the store, and the work in flight.
@@ -171,7 +192,9 @@ pub(super) struct Owner {
     pub(super) standstills: BTreeMap<fair_protocol::EventId, fair_run::Standstill>,
     /// The job's finish deleted the state store, so later flushes do not write it back.
     ended: bool,
-    /// The host was dropped or finished, so the owner stops.
+    /// Whether the job finished, for who hears that the host ended.
+    finished: Arc<AtomicBool>,
+    /// The host was dropped or finished, or a piece of its slow work panicked, so the owner stops.
     stopping: bool,
 }
 
@@ -239,12 +262,12 @@ impl Owner {
         todo!()
     }
 
-    /// Saves and sends anything this turn moved, then delivers any replies queued during the turn so callers observe the saved and published state.
+    /// Saves and sends anything this turn moved, or an earlier one whose save failed, then delivers any replies queued during the turn so callers observe the saved and published state.
     fn flush(&mut self) {
         todo!()
     }
 
-    /// Runs what waits on no work in flight, once none is.
+    /// Runs what waits on no work in flight, once none is and none waits for its move to be saved.
     fn settled(&mut self) {
         todo!()
     }
@@ -279,7 +302,7 @@ impl Owner {
         todo!()
     }
 
-    /// The one consumer of an answer: records each fact as an event as the engine said it, compacts the log when the move settled, takes each action's live state, saves the move with them in one write, and only then runs each action. Gives the facts back, for a call whose reply reads one.
+    /// The one consumer of an answer: records each fact as an event as the engine said it, compacts the log when the move settled, takes each action's live state, saves the move with them in one write, and only then runs each action: where the save failed, the lines and the actions wait for the turn whose save succeeds. Gives the facts back, for a call whose reply reads one.
     #[expect(
         clippy::disallowed_types,
         reason = "the one consumer of the engine's answer"
@@ -341,6 +364,11 @@ impl Owner {
         todo!()
     }
 
+    /// Records for external `poll` that the host let the worker `id` of `who` go, whatever becomes of its worktree.
+    fn let_go(&mut self, id: &SessionId, who: Who) {
+        todo!()
+    }
+
     /// Retires an externally unbound worker without echoing it back in `poll.retired`.
     pub(super) fn retire_unbound(&mut self, id: SessionId, who: Who) {
         todo!()
@@ -351,7 +379,7 @@ impl Owner {
         todo!()
     }
 
-    /// Stops the session `id` of `who` once the move that let it go is saved, leaving its worktree and runtime record in place so unkept edits are not lost.
+    /// Stops the session `id` of `who` once the move that let it go is saved, recording it for external `poll`, and leaves its worktree and runtime record in place so unkept edits are not lost.
     pub(super) fn stop_session(&mut self, id: SessionId, who: Who) {
         todo!()
     }
@@ -398,8 +426,8 @@ impl Owner {
         todo!()
     }
 
-    /// Saves the move: the engine's parts that moved, the host's parts and the event log's lines the log lacks, in one write; a failed save is raised to every feed, and the host goes on from what it last saved. Returns whether anything was written.
-    fn save(&mut self) -> bool {
+    /// Saves the move: the engine's parts that moved, the host's parts and the event log's lines the log lacks, in one write; a failed save is raised to every feed, and the next turn tries again.
+    fn save(&mut self) -> Save {
         todo!()
     }
 
@@ -413,7 +441,7 @@ impl Owner {
         todo!()
     }
 
-    /// Whether no slow work is in flight and no land under way, so a restart cuts nothing off.
+    /// Whether no slow work is in flight or waits for its move to be saved, and no land is under way, so a restart cuts nothing off.
     pub(super) fn quiet(&self) -> bool {
         todo!()
     }
@@ -428,7 +456,7 @@ impl Owner {
         todo!()
     }
 
-    /// Runs `work` on `lane` as slow work of `kind`, and applies what it gives back as an input.
+    /// Runs `work` on `lane` as slow work of `kind`, and applies what it gives back as an input. A piece that panics gives nothing back, so the job could wait on it for ever: the host says so and ends, and the next start reads back from the saved state what the piece left.
     pub(super) fn lane(
         &mut self,
         lane: Lane,

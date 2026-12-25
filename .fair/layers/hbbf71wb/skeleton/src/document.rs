@@ -294,7 +294,7 @@ fn folder_carry_brief(task: &DocTask<'_>, brief: &mut BriefText) -> Result<Brief
 fn attach_scoped_appendices(
     over: &Over<'_>,
     layout: &DocLayout,
-    current_file: &RepoPath,
+    pages: &[&RepoPath],
     items: &[&fair_lang::DocItem],
     keys: &BTreeSet<NodeKey>,
     brief: &mut BriefText,
@@ -342,6 +342,21 @@ fn check_single_section_content(
 /// Extracts `(node, heading)` from a worker-stated `page` tie via `Link`'s display format
 /// (`fair-ties` is host-managed and does not expose a direct heading getter).
 fn stated_page_heading(tie: &fair_ties::Tie, expected_page: NodeKey) -> Option<(NodeKey, Cell)> {
+    todo!()
+}
+
+/// The headings of `page` that stand for covered items: those its plan gives, and those the ties table places items under, items now gone included.
+fn own_headings(task: &DocTask<'_>, page: &ResolvedPage) -> Result<BTreeSet<Cell>, LayerError> {
+    todo!()
+}
+
+/// Refuses a page that no longer holds a section as it stood, where the section is under none of the headings `own`: a person wrote it, and no task may drop or change it.
+fn check_persons_sections(
+    file: &RepoPath,
+    own: &BTreeSet<Cell>,
+    (was, now): (&Cut<'_>, &Cut<'_>),
+    problems: &mut Vec<String>,
+) {
     todo!()
 }
 

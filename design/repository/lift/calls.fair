@@ -27,8 +27,19 @@ fn effects(r: Reading, homes: map[ItemKey, Home]) → set[ItemKey] = (
   · key
 )
 
+fn held_as(r: Reading, kind: HeldKind) → set[ItemKey] = (
+  each key ∈ sets.keys(r.tied) where held_node(r, key, kind) ≠ none · key
+)
+
+fn targets(r: Reading, homes: map[ItemKey, Home]) → set[ItemKey] = (
+  effects(r, homes) ∪ held_as(r, HeldKind.effect_node)
+)
+
 fn helpers(r: Reading, homes: map[ItemKey, Home]) → set[ItemKey] = (
-  each key ∈ sets.keys(r.items) ∖ sets.keys(homes)
+  each key ∈ (
+    sets.keys(r.items)
+    ∖ (sets.keys(homes) ∪ held_as(r, HeldKind.effect_node) ∪ held_as(r, HeldKind.fn_node))
+  )
   where (match lookup(r.items, key) | none → false | @item → calls_through(item))
   · key
 )
@@ -38,7 +49,7 @@ fn reached(r: Reading, homes: map[ItemKey, Home], from: ItemKey) → set[ItemKey
     each use_ ∈ r.uses where use_.from = from ∨ use_.from ∈ helpers(r, homes) · use_,
     { from }
   )
-  ∩ effects(r, homes)
+  ∩ targets(r, homes)
   ∖ { from }
 )
   rule r_with_no_index_no_call_is_read must when r.bodies = CodeBodiesKind.unread then result = {}
@@ -86,12 +97,13 @@ fn calls_stated(r: Reading, homes: map[ItemKey, Home], from: ItemKey, form: Call
 ] = (
   each call ∈ read_calls(r, homes, from)
   where call.form = form ∧ call ∈ acyclic(all_calls(r, homes))
-  · callee_path(homes, from, call.to)
+  · callee_path(r, homes, from, call.to)
 )
 
-fn callee_path(homes: map[ItemKey, Home], from: ItemKey, to: ItemKey) → NodePath = (
-  match (lookup(homes, from), lookup(homes, to))
-  | (@at, @callee) when at ≠ none ∧ callee ≠ none → qualified(at.folder, callee.folder, callee.name)
+fn callee_path(r: Reading, homes: map[ItemKey, Home], from: ItemKey, to: ItemKey) → NodePath = (
+  match (lookup(homes, from), lookup(homes, to), held_node(r, to, HeldKind.effect_node))
+  | (@at ∈ Home, @callee ∈ Home, _) → qualified(at.folder, callee.folder, callee.name)
+  | (@at ∈ Home, none, @held ∈ NodePath) → seen_from(at.folder, held)
   | _ → NodePath { steps = [] }
 )
 

@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::checkout::{CheckoutIo, ExcludeFile};
 use crate::objects::{file_at, head, move_refs};
-use crate::store::{Repo, facts};
-use crate::trees::diff;
+use crate::store::{Repo, facts, gix_id};
+use crate::trees::{diff, write_tree};
 use crate::walk::Walk;
 use crate::{
     Cause, Diff, FileMove, GitError, GitWriter, Land, Landing, PathRule, RefMove, RefMoveEnd,
@@ -43,8 +43,10 @@ enum Tracked {
 
 /// What a checkout holds before git's two-way checkout runs.
 struct Before {
-    /// Each file a person brought to what the checkout writes.
+    /// Each path a person brought to what the checkout leaves there.
     brought: Vec<Brought>,
+    /// Each file a person deleted without staging where the checkout would write it back.
+    gone: Vec<RepoPath>,
     /// The checkout's file at each path whose index entry the checkout may move.
     files: BTreeMap<RepoPath, Option<TreeFile>>,
 }
@@ -58,20 +60,22 @@ struct HalfMoved {
     unknown: Vec<RepoPath>,
 }
 
-/// A file of a two-way checkout whose checkout content is what the checkout writes already, over the index entry the tree it moves from holds, or over none where that tree has no file: no edit, so it is staged as what is written first.
+/// A path of a two-way checkout that a person brought to what the checkout leaves there, in the index or, over the index entry of the tree it moves from, in the checkout, a file gone where it removes one among them. That is no edit, so it is staged as the checkout leaves it first, and git touches no file there.
 struct Brought {
     path: RepoPath,
+    /// The file of the tree the checkout moves from.
+    was: Option<TreeFile>,
     /// The index entry it had, none for a file the index did not hold.
     had: Option<TreeFile>,
-    /// What the checkout writes, which it holds.
-    now: TreeFile,
+    /// What the checkout leaves there.
+    now: Option<TreeFile>,
 }
 
 impl GitWriter {
-    /// Makes `land` when HEAD is on its branch at its `onto`. It is refused when a file the index does not hold sits where the change writes, but for one that holds what the change writes already, or a person edited a file of `land.files`, as [`FileMove`] says. Else git's two-way checkout moves the tracked files and refuses over a person's edit; a file whose checkout content is the change's already, over an index entry that holds `onto`'s or none where `onto` has no file, is no edit. The files git does not track move, the local exclude file gains the lines of `land.exclude` it lacks, and the branch moves only while it holds `onto`, in one ref transaction with `land.with`. A file of `land.files` a person edits while the land runs stays as they left it. When any of that fails, or the transaction does not move, the checkout goes back by [`GitWriter::undo_land`]'s rule, so it holds `onto`'s files with the person's own edits, a file they had brought to the change's content among them, untracked again where the index did not hold it, and the exclude file loses the lines the land added; when git refuses that, or git ended part way and left a file that holds neither what it did nor what the land writes, the land is unrestored, and the lines stay with the files they hide.
+    /// Makes `land` when HEAD is on its branch at its `onto`. It is refused when a file the index does not hold sits where the change writes, but for one that holds what the change writes already, or a person edited a file of `land.files`, as [`FileMove`] says. So it is when the index holds a file of neither commit under a path the change writes or where it needs a folder, or a person deleted a file the change writes. Else git's two-way checkout moves the tracked files and refuses over a person's edit; a file that is the change's already, in the index or over an index entry that holds `onto`'s or none where `onto` has no file, is no edit. The files git does not track move, the local exclude file gains the lines of `land.exclude` it lacks, and the branch moves only while it holds `onto`, in one ref transaction with `land.with`. A file of `land.files` a person edits while the land runs stays as they left it. When any of that fails, or the transaction does not move, the checkout goes back by [`GitWriter::undo_land`]'s rule, so it holds `onto`'s files with the person's own edits, a file they had brought to the change's content among them, staged as they had it, and the exclude file loses the lines the land added; when git refuses that, or git ended part way and left a file that holds neither what it did nor what the land writes, the land is unrestored, and the lines stay with the files they hide.
     ///
     /// # Errors
-    /// When git or a file fails other than by refusing, a run past the caller's bound among it, once the checkout is back, the files a git that failed part way had written among it. An error from bringing the checkout back leaves the land begun, for [`GitWriter::undo_land`] to settle.
+    /// When git or a file fails other than by refusing, a run past the caller's bound among it, once the checkout is back, the files a git that failed part way had written among it. An error that names the branch as a ref that moved and did not go back leaves the change's files beside it. An error from bringing the checkout back leaves the land begun, for [`GitWriter::undo_land`] to settle.
     pub fn land(&self, land: &Land<'_>) -> Result<Landing, GitError> {
         let repo = self.local();
         let at = head(&repo)?;
@@ -102,6 +106,10 @@ impl GitWriter {
         match self.moving(&repo, land, [&from, &to], &tracked, &mut written) {
             Ok(None) => Ok(Landing::Landed(())),
             Ok(Some(refusal)) => Ok(Landing::Refused(refusal)),
+            // The files belong beside the branch, so they stay where it stays.
+            Err(Unmoved::Failed(failed)) if failed.left_moved(&RefName::branch(land.branch)) => {
+                Err(failed)
+            }
             Err(why) => self.restore(&repo, &to, land, &tracked, &written, why),
         }
     }
@@ -120,8 +128,15 @@ impl GitWriter {
         tracked: &Diff,
         written: &mut LandWrites,
     ) -> Result<Option<Refusal>, Unmoved> {
-        if !tracked.is_empty() {
+        // Two trees with the same files may still link a submodule at other commits, which the index holds.
+        if from != to {
             let before = (self.before(repo, from, tracked)).map_err(Unmoved::Failed)?;
+            if !before.gone.is_empty() {
+                return Ok(Some(Refusal {
+                    paths: before.gone,
+                    by: Refuser::Edited,
+                }));
+            }
             match self.two_way(repo, [from, to], tracked, &before.brought) {
                 Ok(None) => written.tracked = Tracked::Moved(before.brought),
                 Ok(Some(refusal)) => return Ok(Some(refusal)),
@@ -185,13 +200,12 @@ impl GitWriter {
                 }
             }
             Tracked::Moved(brought) => {
-                // A tracked file the person had brought to the land's content is theirs again, as an edit over `onto`, so the undo leaves it.
-                let tracked = brought.iter().filter(|brought| brought.had.is_some());
-                stage(
-                    repo,
-                    tracked.map(|brought| (&brought.path, brought.had.as_ref())),
-                )?;
-                self.undo_tracked(repo, to, &facts(repo, land.onto)?.tree)?
+                // A path the person had brought to the land's content is theirs again, as an edit over `onto`, so the undo leaves it, and its index entry goes back after.
+                stage(repo, brought.iter().map(|each| (&each.path, &each.was)))?;
+                let refusal = self.undo_tracked(repo, to, &facts(repo, land.onto)?.tree)?;
+                let staged = brought.iter().filter(|each| each.had != each.was);
+                stage(repo, staged.map(|each| (&each.path, &each.had)))?;
+                refusal
             }
         };
         if let Some(refusal) = refusal {
@@ -200,18 +214,6 @@ impl GitWriter {
         let mut checkout = CheckoutIo::of(&self.root, repo)?;
         for file in &written.files {
             self.moved(&mut checkout, &file.undone())?;
-        }
-        // The undo takes away a file the index did not hold, which goes back as the person had it.
-        if let Tracked::Moved(brought) = &written.tracked {
-            for brought in brought.iter().filter(|brought| brought.had.is_none()) {
-                let file = FileMove {
-                    path: brought.path.clone(),
-                    was: None,
-                    earlier: Vec::new(),
-                    now: Some(brought.now.clone()),
-                };
-                self.moved(&mut checkout, &file)?;
-            }
         }
         drop(checkout);
         if !written.lines.is_empty() {
@@ -271,10 +273,10 @@ impl GitWriter {
         change: &TreeId,
         back: &TreeId,
     ) -> Result<Option<Refusal>, GitError> {
-        let changes = diff(repo, change, back)?;
-        if changes.is_empty() {
+        if change == back {
             return Ok(None);
         }
+        let changes = diff(repo, change, back)?;
         let mut checkout = CheckoutIo::of(&self.root, repo)?;
         if let Some(refusal) = self.in_the_way(repo, &mut checkout, &changes)? {
             return Ok(Some(refusal));
@@ -320,7 +322,9 @@ impl GitWriter {
 
     /// Git's two-way checkout from the tree `from` to the tree `to`, whose
     /// files differ by `changes`. Each file of `brought` is no edit, as
-    /// [`Brought`] says, and is staged as `to`'s first. A refusal names the
+    /// [`Brought`] says, and is staged as `to`'s first, and git reads `from`
+    /// as if it held `to`'s file there too, since it refuses over a file that
+    /// it is to take away and the index does not hold. A refusal names the
     /// paths among them a person changed, every entry staged put back. A
     /// failure that names no such path is git's failure, which can leave some
     /// files written and the index as it was.
@@ -331,20 +335,19 @@ impl GitWriter {
         changes: &Diff,
         brought: &[Brought],
     ) -> Result<Option<Refusal>, GitError> {
-        stage(
-            repo,
-            (brought.iter()).map(|each| (&each.path, Some(&each.now))),
-        )?;
+        let there = (brought.iter())
+            .map(|each| (each.path.clone(), each.now.clone()))
+            .collect();
+        let read = write_tree(repo, Some(&gix_id(from)), &there)?;
+        let unstaged = || brought.iter().filter(|each| each.had != each.now);
+        stage(repo, unstaged().map(|each| (&each.path, &each.now)))?;
         // A path with no stat data reads as an edit to the checkout.
         let _ = repo.run(&["update-index", "-q", "--refresh"]);
-        let (from_hex, to_hex) = (from.to_string(), to.to_string());
+        let (from_hex, to_hex) = (read.to_string(), to.to_string());
         let Err(failed) = repo.run(&["read-tree", "-m", "-u", &from_hex, &to_hex]) else {
             return Ok(None);
         };
-        let unstaged = stage(
-            repo,
-            (brought.iter()).map(|each| (&each.path, each.had.as_ref())),
-        );
+        let unstaged = stage(repo, unstaged().map(|each| (&each.path, &each.had)));
         // Only git's own exit can be a refusal; a run killed at its bound is late.
         let GitError(Cause::Ran { end, .. }) = &failed else {
             return Err(failed);
@@ -373,24 +376,30 @@ impl GitWriter {
         let mut checkout = CheckoutIo::of(&self.root, repo)?;
         let mut before = Before {
             brought: Vec::new(),
+            gone: Vec::new(),
             files: BTreeMap::new(),
         };
         for (path, now) in changes {
-            let had = file_at(repo, was, path)?;
-            if checkout.staged(path) != had {
+            let was = file_at(repo, was, path)?;
+            let had = checkout.staged(path);
+            let moves = had == was;
+            if !moves && had != *now {
                 continue;
             }
             let held = checkout.file(path)?;
-            if let Some(now) = now
-                && held.as_ref() == Some(now)
-            {
+            if held == *now || !moves {
                 before.brought.push(Brought {
                     path: path.clone(),
+                    was,
                     had,
                     now: now.clone(),
                 });
+            } else if moves && had.is_some() && held.is_none() && !checkout.is_skipped(path) {
+                before.gone.push(path.clone());
             }
-            before.files.insert(path.clone(), held);
+            if moves {
+                before.files.insert(path.clone(), held);
+            }
         }
         Ok(before)
     }
@@ -418,17 +427,25 @@ impl GitWriter {
         Ok(paths)
     }
 
-    /// The refusal over the files the index does not hold that writing
-    /// `changes` would replace: at a written path unless it holds what is
-    /// written, under a folder there, or where a written path needs a folder.
-    /// Git's two-way checkout overwrites such a file when an ignore rule names
-    /// it, so it is refused here first.
+    /// The refusal over the files that writing `changes` would replace: one
+    /// the index holds beside them, as [`staged_in_the_way`] says, or one it
+    /// does not hold, at a written path unless it holds what is written,
+    /// under a folder there, or where a written path needs a folder. Git's
+    /// two-way checkout overwrites such a file when an ignore rule names it,
+    /// so it is refused here first.
     fn in_the_way(
         &self,
         repo: &gix::Repository,
         checkout: &mut CheckoutIo<'_>,
         changes: &Diff,
     ) -> Result<Option<Refusal>, GitError> {
+        let staged = staged_in_the_way(checkout, changes);
+        if !staged.is_empty() {
+            return Ok(Some(Refusal {
+                paths: staged,
+                by: Refuser::Edited,
+            }));
+        }
         let tracked = checkout.tracked();
         let written: Vec<&RepoPath> = (changes.iter())
             .filter(|(path, file)| file.is_some() && !tracked.contains(path.as_str().as_bytes()))
@@ -460,10 +477,30 @@ impl GitWriter {
     }
 }
 
+/// The files the index holds that neither tree of `changes` does, under a path the change writes or where a written path needs a folder. Git takes such a file away with the folder or for it, and says nothing.
+pub(crate) fn staged_in_the_way(checkout: &CheckoutIo<'_>, changes: &Diff) -> Vec<RepoPath> {
+    let mut written: BTreeSet<NamedPath> = BTreeSet::new();
+    let mut folders: BTreeSet<NamedPath> = BTreeSet::new();
+    for (path, _) in changes.iter().filter(|(_, file)| file.is_some()) {
+        written.insert(NamedPath::from(path.clone()));
+        folders.extend(path.above());
+    }
+    if written.is_empty() {
+        return Vec::new();
+    }
+    (checkout.staged_files())
+        .filter(|path| !changes.contains_key(path))
+        .filter(|path| {
+            folders.contains(&NamedPath::from(path.clone()))
+                || path.above().any(|above| written.contains(&above))
+        })
+        .collect()
+}
+
 /// Sets the index entry of each path of `entries` in `repo` to its file, or takes it out for none, leaving the checkout's files as they are.
 fn stage<'e>(
     repo: &Repo<'_>,
-    entries: impl IntoIterator<Item = (&'e RepoPath, Option<&'e TreeFile>)>,
+    entries: impl IntoIterator<Item = (&'e RepoPath, &'e Option<TreeFile>)>,
 ) -> Result<(), GitError> {
     for (path, file) in entries {
         match file {

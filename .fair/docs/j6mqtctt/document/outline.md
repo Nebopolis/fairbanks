@@ -278,12 +278,26 @@ machine run_serve over serve_run.state on ServeEvent initial starting terminal f
   starting on host_started → ServeState.bound do start_host
   starting on claim_held, start_failed → failed
   ServeState.bound on client_finished_it → stay do note_end
+  ServeState.bound on host_ended_unfinished → stay do note_loss
   ServeState.bound on socket_printed
     | ended → finished do print_socket
+    | lost → failed do print_socket, stop_host
     | else → serving do print_socket
   ServeState.bound on print_failed → failed do stop_host
   serving on client_finished_it → finished
-  rule a_printed_socket_was_bound_first must then printed ≠ none ⇒ printed = bound_at
+  serving on host_ended_unfinished → failed do stop_host
+  rule a_serve_waits_only_on_a_host_that_stands must when (
+      (client_finished_it ∨ host_ended_unfinished) ∧ state = serving
+    ) then state' ∈ { finished, failed }
+  rule a_host_that_ends_unfinished_is_a_failure must when (
+      host_ended_unfinished ∧ state = serving
+    ) then state' = failed
+  rule a_host_lost_before_the_print_is_a_failure must when (
+      socket_printed ∧ state = ServeState.bound ∧ lost ∧ ¬ ended
+    ) then state' = failed
+  rule a_printed_socket_was_bound_first must then (
+      printed ≠ none ∧ state ≠ failed ⇒ printed = bound_at
+    )
   rule a_served_host_answers_at_the_socket_asked must then (
       state ∈ { serving, finished } ⇒ printed ≠ none ∧ (fits_a_socket(asked) ⇒ printed = asked)
     )
@@ -291,9 +305,9 @@ machine run_serve over serve_run.state on ServeEvent initial starting terminal f
       state ∈ { ServeState.bound, serving } ⇒ starts_paused = asked_paused
     )
   rule a_serve_that_fails_leaves_no_host must then state ∈ { starting, failed } ⇒ bound_at = none
-  rule a_finish_before_the_print_is_not_waited_for must then state = serving ⇒ ¬ ended
+  rule an_end_before_the_print_is_not_waited_for must then state = serving ⇒ ¬ ended ∧ ¬ lost
   rule only_a_started_host_is_printed must then (
-      state ∈ { starting, ServeState.bound, failed } ⇒ printed = none
+      state ∈ { starting, ServeState.bound } ⇒ printed = none
     )
   rule a_served_host_runs_in_a_mode_this_binary_has must then (
       state ∈ { ServeState.bound, serving }

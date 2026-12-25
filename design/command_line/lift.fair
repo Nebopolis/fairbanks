@@ -29,11 +29,22 @@ pub fn index_of(args: LiftArgs) → IndexFile? = (
     (args.scip ≠ none ⇒ result is scip) ∧ (args.rustc ≠ none ⇒ result is rustc)
   )
 
-fn lift(what: LiftWhat, had_design: bool, lifted: Result[set[path], Error]) → Result[bool, Error]
-  | LiftWhat.normalize, false, _ → Result.err { error = Error.host }
-  | _, _, Result.err { @error } → Result.err { error }
-  | _, false, Result.ok { value = @written } when written = {} → Result.err { error = Error.said }
-  | _, _, _ → Result.ok { value = true }
+fn lift(
+  what: LiftWhat,
+  gives_an_option: bool,
+  had_design: bool,
+  lifted: Result[set[path], Error]
+) → Result[bool, Error]
+  | LiftWhat.normalize, true, _, _ → Result.err { error = Error.said }
+  | LiftWhat.normalize, false, false, _ → Result.err { error = Error.host }
+  | _, _, _, Result.err { @error } → Result.err { error }
+  | _, _, false, Result.ok { value = @written } when written = {} → Result.err {
+    error = Error.said
+  }
+  | _, _, _, _ → Result.ok { value = true }
+  rule normalize_takes_no_option_of_a_lift must when (
+    what = LiftWhat.normalize ∧ gives_an_option
+  ) then result is err
   rule a_pass_leaves_a_design must then (
     result is ok ⇒ had_design ∨ (lifted is ok { @value } ∧ value ≠ {})
   )

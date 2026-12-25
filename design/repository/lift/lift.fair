@@ -46,14 +46,25 @@ pub opaque record LiftKinds {
 
 section what_a_lift_gives
 
-pub opaque record Lifted { gained: map[DesignPath, list[MadeLine]] = {}, rows: set[LiftTie] = {} }
+pub opaque record Lifted {
+  gained: map[DesignPath, list[MadeLine]] = {},
+  rows: set[LiftTie] = {},
+  unadded: set[LeftOut] = {}
+}
   pub op files(self) → map[DesignPath, list[MadeLine]] = self.gained
   pub op ties(self) → set[LiftTie] = self.rows
+  pub op left_out(self) → set[LeftOut] = self.unadded
   pub op is_empty(self) → bool = self.gained = {} ∧ self.rows = {}
 
 pub opaque record LiftTie { at: NodePath, carries: ItemKey }
   pub op node(self) → NodePath = self.at
   pub op item(self) → ItemKey = self.carries
+
+pub opaque record LeftOut { at: NodePath, carries: ItemKey, member: text }
+  provides Word
+    op word = left_out_words(this)
+
+fn left_out_words(left: LeftOut) → text ∈ text where self ≠ ""
 
 pub opaque record LiftError { why: Unlifted }
   provides Fails
@@ -110,6 +121,7 @@ fn refusal(r: Reading, scope: Scope, reach: LiftReach) → Unlifted? = (
 
 fn lifted(r: Reading, scope: Scope, reach: LiftReach) → Lifted ∈ Lifted where (
   self.rows = rows_of(r, homes(r, scope, reach))
+  ∧ self.unadded = left_out_of(r, scope, reach)
   ∧ states_nodes(r, homes(r, scope, reach), self.gained)
 )
 

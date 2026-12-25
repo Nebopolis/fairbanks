@@ -24,10 +24,11 @@ pub(crate) struct Piece<'t> {
     text: &'t str,
 }
 
-/// One heading of a page: level, visible text, byte range of its text, and full line range.
+/// One heading of a page: level, its text as written, the text a reader sees of it, byte range of its text, and full line range.
 struct Heading<'t> {
     level: usize,
     text: &'t str,
+    shown: String,
     at: Range<usize>,
     lines: Range<usize>,
 }
@@ -126,6 +127,40 @@ impl<'t> Cut<'t> {
         text
     }
 
+    /// Its sections under none of the headings `own`, each whole as its headings with their levels and texts, less any part under a heading of `own`.
+    pub(crate) fn sections_beside(&self, own: &BTreeSet<Cell>) -> Vec<Vec<(usize, &'t str, &str)>> {
+        let is_own = |piece: &Piece<'_>| own.iter().any(|cell| cell.as_str() == piece.heading);
+        let end_of = |at: usize| {
+            let level = self.pieces[at].level;
+            (self.pieces[at + 1..].iter())
+                .position(|next| next.level <= level)
+                .map_or(self.pieces.len(), |past| at + 1 + past)
+        };
+        let mut found = Vec::new();
+        let mut at = 0;
+        while at < self.pieces.len() {
+            if self.pieces[at].level <= 1 {
+                at += 1;
+                continue;
+            }
+            let end = end_of(at);
+            let mut section = Vec::new();
+            while at < end {
+                let piece = &self.pieces[at];
+                if is_own(piece) {
+                    at = end_of(at);
+                    continue;
+                }
+                section.push((piece.level, piece.heading, piece.text.trim()));
+                at += 1;
+            }
+            if !section.is_empty() {
+                found.push(section);
+            }
+        }
+        found
+    }
+
     /// Indices of pieces in `self` not held verbatim by `other`.
     pub(crate) fn differing(&self, other: &Cut<'_>) -> Vec<usize> {
         let same = |one: &Piece<'_>, two: &Piece<'_>| {
@@ -163,7 +198,7 @@ pub(crate) fn heading_anchors(page: &str) -> Vec<(usize, String, String)> {
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     let mut out = Vec::new();
     for h in headings(page) {
-        let base = gfm_slug(h.text);
+        let base = gfm_slug(&h.shown);
         let count = seen.entry(base.clone()).or_insert(0);
         let slug = if *count == 0 {
             base
@@ -176,12 +211,37 @@ pub(crate) fn heading_anchors(page: &str) -> Vec<(usize, String, String)> {
     out
 }
 
-/// Set of every valid `#anchor` slug in `page`.
-pub(crate) fn heading_slugs(page: &str) -> BTreeSet<String> {
-    heading_anchors(page)
-        .into_iter()
+/// Every `#anchor` of `page`: each heading's slug, and each `id` or `name` its HTML marks a place with.
+pub(crate) fn page_anchors(page: &str) -> BTreeSet<String> {
+    let mut anchors: BTreeSet<String> = (heading_anchors(page).into_iter())
         .map(|(_, _, slug)| slug)
-        .collect()
+        .collect();
+    for event in Parser::new_ext(page, gfm_options()) {
+        if let Event::Html(html) | Event::InlineHtml(html) = event {
+            anchors.extend(html_marks(&html));
+        }
+    }
+    anchors
+}
+
+/// The places `html`, raw HTML of a page, marks with an `id` or a `name`.
+fn html_marks(html: &str) -> Vec<String> {
+    if html.trim_start().starts_with("<!--") {
+        return Vec::new();
+    }
+    let spelled = html.to_ascii_lowercase().replace(['\n', '\t'], " ");
+    let mut marks = Vec::new();
+    for attribute in [" id=", " name="] {
+        for (at, _) in spelled.match_indices(attribute) {
+            let value = &html[at + attribute.len()..];
+            let mark = match value.chars().next() {
+                Some(quote @ ('"' | '\'')) => value[1..].split(quote).next(),
+                _ => value.split([' ', '>', '/']).next(),
+            };
+            marks.extend(mark.filter(|mark| !mark.is_empty()).map(str::to_owned));
+        }
+    }
+    marks
 }
 
 /// Extracts all Markdown links (`[label](dest)`, reference links, autolinks) from `page`.
@@ -237,7 +297,7 @@ pub(crate) fn extract_fences(page: &str) -> Vec<CodeFence> {
 }
 
 /// Checks Markdown structural hygiene: unbalanced code fences, multiple H1 titles, or leaked
-/// paths the host keeps: the shared folder's and the design's `meta/ties.tsv`.
+/// paths of the shared folder, which the host keeps. The design's tables are a person's to commit, so a page may name them.
 pub(crate) fn hygiene_problems(file: &str, page: &str) -> Vec<String> {
     let mut problems = Vec::new();
     let cut = Cut::of(page);
@@ -257,8 +317,6 @@ pub(crate) fn hygiene_problems(file: &str, page: &str) -> Vec<String> {
         ".fair/layers/",
         ".fair/carry",
         ".fair/findings",
-        "design/meta/ids.tsv",
-        "design/meta/ties.tsv",
     ] {
         if page.contains(leaked) {
             problems.push(format!(
@@ -308,7 +366,7 @@ fn unclosed_fence_line(page: &str) -> Option<usize> {
 }
 
 /// Rewrites each section heading (`level > 1`) in `page` whose text appears in `renames`.
-pub(crate) fn renamed(page: &str, renames: &BTreeMap<&str, &str>) -> Option<String> {
+pub(crate) fn renamed(page: &str, renames: &BTreeMap<&str, Cell>) -> Option<String> {
     let mut out = String::new();
     let mut from = None;
     for heading in headings(page).iter().filter(|heading| heading.level > 1) {
@@ -316,7 +374,7 @@ pub(crate) fn renamed(page: &str, renames: &BTreeMap<&str, &str>) -> Option<Stri
             continue;
         };
         out.push_str(&page[from.unwrap_or(0)..heading.at.start]);
-        out.push_str(to);
+        out.push_str(to.as_str());
         from = Some(heading.at.end);
     }
     let from = from?;
@@ -341,9 +399,21 @@ fn line_number(page: &str, byte_offset: usize) -> usize {
 fn headings(page: &str) -> Vec<Heading<'_>> {
     let mut found = Vec::new();
     let mut open: Option<(usize, Range<usize>, Option<Range<usize>>)> = None;
+    let (mut shown, mut images) = (String::new(), 0_usize);
     for (event, range) in Parser::new_ext(page, gfm_options()).into_offset_iter() {
+        // A picture shows no text, so its label is none of the heading's.
+        match &event {
+            Event::Start(Tag::Image { .. }) => images += 1,
+            Event::End(TagEnd::Image) => images = images.saturating_sub(1),
+            Event::Text(text) | Event::Code(text) if images == 0 => shown.push_str(text),
+            Event::SoftBreak | Event::HardBreak => shown.push(' '),
+            _ => {}
+        }
         match event {
-            Event::Start(Tag::Heading { level, .. }) => open = Some((level as usize, range, None)),
+            Event::Start(Tag::Heading { level, .. }) => {
+                shown.clear();
+                open = Some((level as usize, range, None));
+            }
             Event::End(TagEnd::Heading(_)) => {
                 if let Some((level, block, inner)) = open.take() {
                     let inner = inner.unwrap_or(block.end..block.end);
@@ -353,6 +423,7 @@ fn headings(page: &str) -> Vec<Heading<'_>> {
                     found.push(Heading {
                         level,
                         text,
+                        shown: std::mem::take(&mut shown),
                         at: start..start + text.len(),
                         lines: lines_of(page, block),
                     });
@@ -475,14 +546,73 @@ pub(crate) fn states(text: &str, literal: &str) -> bool {
             && digit(on.next());
         !before.ends_with(word) && !after.starts_with(word) && !joined_before && !joined_after
     });
-    let number: String = (literal.chars())
-        .take_while(|c| c.is_ascii_digit() || *c == '.')
-        .collect();
-    let number = number.trim_end_matches('.');
     alone
-        || (!number.is_empty()
-            && (text.split(|c: char| !(c.is_ascii_digit() || c == '.' || c == ',')))
-                .any(|one| one.trim_end_matches(['.', ',']).replace(',', "") == number))
+        || SaidNumber::of(literal)
+            .is_some_and(|meant| numbers(text).iter().any(|said| said.says(&meant)))
+}
+
+/// A number as a text writes it, without its thousands separators, and what follows it: a unit, an ordinal's ending or any other word.
+struct SaidNumber<'t> {
+    digits: String,
+    after: &'t str,
+}
+
+impl<'t> SaidNumber<'t> {
+    /// The number a constant's `literal` starts with, and the rest of it.
+    fn of(literal: &'t str) -> Option<SaidNumber<'t>> {
+        let run = literal
+            .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+            .unwrap_or(literal.len());
+        let digits = literal[..run].trim_end_matches('.');
+        (!digits.is_empty()).then(|| SaidNumber {
+            digits: digits.to_owned(),
+            after: &literal[digits.len()..],
+        })
+    }
+
+    /// Whether it states the number `meant`: the same digits, and with a unit where `meant` has one, by the unit's first letter. An ordinal states no number.
+    fn says(&self, meant: &SaidNumber<'_>) -> bool {
+        let first = |unit: &str| unit.chars().next().map(|c| c.to_ascii_lowercase());
+        self.digits == meant.digits
+            && match meant.after {
+                "" => !(["st", "nd", "rd", "th"].iter())
+                    .any(|ending| self.after.eq_ignore_ascii_case(ending)),
+                "%" => matches!(self.after, "%" | "percent"),
+                unit => first(self.after).is_some() && first(self.after) == first(unit),
+            }
+    }
+}
+
+/// Each number of `text` that stands apart from the letters before it, as in `100MB` and not in `v100` or `100_000`.
+fn numbers(text: &str) -> Vec<SaidNumber<'_>> {
+    let mut found = Vec::new();
+    let mut at = 0;
+    while let Some(start) = text[at..].find(|c: char| c.is_ascii_digit()) {
+        let start = at + start;
+        let rest = &text[start..];
+        let run = rest
+            .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | ',')))
+            .unwrap_or(rest.len());
+        at = start + run;
+        let written = rest[..run].trim_end_matches(['.', ',']);
+        let after = &rest[written.len()..];
+        if text[..start].ends_with(|c: char| c.is_alphanumeric() || c == '_')
+            || after.starts_with('_')
+        {
+            continue;
+        }
+        let named = after.strip_prefix([' ', '\u{a0}', '-']).unwrap_or(after);
+        let word = if named.starts_with('%') {
+            1
+        } else {
+            (named.find(|c: char| !c.is_alphabetic())).unwrap_or(named.len())
+        };
+        found.push(SaidNumber {
+            digits: written.replace(',', ""),
+            after: &named[..word],
+        });
+    }
+    found
 }
 
 #[cfg(test)]
@@ -497,7 +627,7 @@ mod tests {
         );
         assert_eq!(gfm_slug("API_v2 (beta)"), "api_v2-beta");
         let md = "# Title\n\n## Overview\n\nText.\n\n## Overview\n\nMore.\n";
-        let slugs = heading_slugs(md);
+        let slugs = page_anchors(md);
         assert!(slugs.contains("title"));
         assert!(slugs.contains("overview"));
         assert!(slugs.contains("overview-1"));
@@ -521,5 +651,58 @@ mod tests {
         let bad = "# One\n\n# Two\n\nSee `.fair/docs/abc/document/outline.md`.\n\n```mermaid\nflowchart LR\n";
         let probs = hygiene_problems("guide.md", bad);
         assert_eq!(probs.len(), 3, "{probs:?}");
+    }
+
+    #[test]
+    fn a_page_may_name_the_tables_a_person_commits() {
+        let page = "# Files\n\nCommit `design/meta/ids.tsv` and `design/meta/ties.tsv`.\n";
+        assert_eq!(hygiene_problems("files.md", page), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_number_is_stated_where_it_stands_as_a_number() {
+        for (text, literal) in [
+            ("at most 100 items", "100"),
+            ("a cap of 100.", "100"),
+            ("1,000 rows", "1000"),
+            ("a 100MB file", "100"),
+            ("100% of it", "100"),
+            ("(100)", "100"),
+            ("10 MiB", "10mib"),
+            ("10 mebibytes", "10mib"),
+            ("7z archives", "7z"),
+        ] {
+            assert!(states(text, literal), "{text} states {literal}");
+        }
+        for (text, literal) in [
+            ("since v100", "100"),
+            ("the 100th item", "100"),
+            ("the 1st item", "1"),
+            ("item_100", "100"),
+            ("100_000 rows", "100"),
+            ("1,100 rows", "100"),
+            ("release 1.100", "100"),
+            ("chapter 7", "7z"),
+            ("10 rows", "10mib"),
+        ] {
+            assert!(!states(text, literal), "{text} does not state {literal}");
+        }
+    }
+
+    #[test]
+    fn a_heading_answers_to_the_text_a_reader_sees_of_it() {
+        let page = "# See [the guide](guide.md)\n\n## The `max_items` *limit*\n\n## A ![shelf](shelf.png) picture\n\n## _Now_ & [then][ref]\n\n[ref]: #x\n";
+        let slugs: Vec<String> = (heading_anchors(page).into_iter())
+            .map(|(_, _, slug)| slug)
+            .collect();
+        assert_eq!(
+            slugs,
+            [
+                "see-the-guide",
+                "the-max_items-limit",
+                "a--picture",
+                "now--then"
+            ]
+        );
     }
 }

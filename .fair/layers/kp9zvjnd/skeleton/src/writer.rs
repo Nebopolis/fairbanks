@@ -3,10 +3,11 @@
 //! an item's node with its tie row, [`Writer::effect`] for an effect tied to
 //! its parameters (which [`Writer::calls`] and [`Writer::calls_when`] update
 //! directly), [`Writer::carries`] for a row tying an item to an existing or
-//! nested node, [`Writer::node`] for a node of no item, [`Writer::keyed`] and
-//! [`Writer::keyed`] for keyed nodes such as outside types,
-//! [`Writer::line`] for a folder's line, and [`Writer::touch`] for an empty
-//! file. A node takes the first of its names its folder leaves free. A node
+//! nested node, [`Writer::node`] for a node of no item, [`Writer::keyed`] for
+//! keyed nodes such as outside types, [`Writer::line`] for a folder's line,
+//! and [`Writer::touch`] for an empty file. A record that states less than
+//! the code holds takes the mark [`Writer::open`] gives. A node takes the
+//! first of its names its folder leaves free. A node
 //! that stands for one thing wherever it is written, as a fact or an outside
 //! type, is the node its folder already holds of that name where there is one,
 //! and is not written again.
@@ -15,10 +16,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{DesignPath, FolderPath, Name, NodePath};
 use fair_code::ItemKey;
-use fair_lang::{Design, MadeCall, MadeLine};
+use fair_lang::{Design, MadeCall, MadeLine, MadeVia};
 
 use crate::heads::{Called, Params};
-use crate::{LiftError, LiftReach, LiftTie, Lifted, Unlifted};
+use crate::{LeftOut, LiftError, LiftReach, LiftTie, Lifted, Unlifted};
+
+/// The std module whose `below` marks an open record, and the name its `use` line brings into a folder.
+pub(crate) static BELOW_MODULE: Name = fair_base::fixed!(Name, "world");
 
 /// What a lift adds, file by file, and the names each folder holds.
 pub(crate) struct Writer {
@@ -28,6 +32,8 @@ pub(crate) struct Writer {
     ties: BTreeMap<ItemKey, BTreeSet<NodePath>>,
     /// The name each keyed node took, by its folder and the name it wanted.
     keyed: BTreeMap<(FolderPath, String), Name>,
+    /// The folders whose files see [`BELOW_MODULE`].
+    below: BTreeSet<FolderPath>,
     /// The files the design holds.
     held: BTreeSet<DesignPath>,
     /// The folders of crates the design carries, which a lift adds nothing to.
@@ -86,10 +92,11 @@ struct Blocks {
     nodes: Vec<MadeLine>,
 }
 
-/// The names each folder holds, and those every file sees.
+/// The names each folder holds, and those no folder gives a node.
 struct Names {
     taken: BTreeMap<FolderPath, BTreeSet<Name>>,
-    core: BTreeSet<Name>,
+    /// Std's core names, which every file sees, and [`BELOW_MODULE`].
+    reserved: BTreeSet<Name>,
 }
 
 impl Writer {
@@ -161,14 +168,22 @@ impl Writer {
         todo!()
     }
 
-    /// The node `wanted` of `file`'s folder that stands for one thing
-    /// wherever it is written: the one the folder holds, else the one
-    /// `make` writes under the name it is given.
+    /// The mark that a record of `folder` states less than the code holds, whose module the folder's
+    /// file imports from now on; none where a node or a folder the design holds has the module's name,
+    /// which no `use` line may then bring in.
+    pub(crate) fn open(&mut self, folder: &FolderPath) -> Option<MadeVia> {
+        todo!()
+    }
+
+    /// The node of `file`'s folder that stands for the thing `wanted` names wherever it is written:
+    /// of `wanted` and then `wanted` with each number, the first the folder holds that `fits`, else
+    /// the first left free, under which `make` writes it.
     pub(crate) fn keyed(
         &mut self,
         file: &DesignPath,
         wanted: &str,
-        make: impl FnOnce(Name) -> MadeLine,
+        fits: impl Fn(&Name) -> bool,
+        make: impl FnOnce(&mut Writer, Name) -> MadeLine,
     ) -> Name {
         todo!()
     }
@@ -208,8 +223,9 @@ impl Writer {
         todo!()
     }
 
-    /// What the lift adds, or the carried folders it would add to.
-    pub(crate) fn finish(self) -> Result<Lifted, LiftError> {
+    /// What the lift adds beside `left_out`, which it does not add, or the carried folders it would
+    /// add to.
+    pub(crate) fn finish(self, left_out: Vec<LeftOut>) -> Result<Lifted, LiftError> {
         todo!()
     }
 
@@ -224,7 +240,7 @@ impl Writer {
 }
 
 impl Names {
-    /// The names `design` holds in each folder, and std's core names.
+    /// The names `design` holds in each folder, and those no folder gives a node.
     fn of(design: &Design) -> Names {
         todo!()
     }
@@ -237,13 +253,34 @@ impl Names {
         todo!()
     }
 
-    /// The first of `wanted` that `folder` leaves free, claimed; else the
-    /// last with a number. A name std's core gives every file, and a top
+    /// Whether `folder` leaves `name` free. A reserved name, and a top
     /// folder's name, which a reference from the folder starts at, are not
     /// free.
+    fn free(&self, folder: &FolderPath, name: &Name) -> bool {
+        todo!()
+    }
+
+    /// The name [`unused`] picks of `wanted` among those `folder` leaves
+    /// free, claimed.
     fn claim(&mut self, folder: &FolderPath, wanted: &[String]) -> Name {
         todo!()
     }
+}
+
+/// The module of std that declares the mark of an open record, by its path.
+fn below_module() -> FolderPath {
+    todo!()
+}
+
+/// The first of `wanted` that reads as a name and is `free`, else the last that reads as one with
+/// the first number that is; `fallback` stands for them where none reads as a name.
+pub(crate) fn unused(wanted: &[String], fallback: Name, free: impl Fn(&Name) -> bool) -> Name {
+    todo!()
+}
+
+/// `name` with each number from 2 on.
+fn numbered(name: &Name) -> impl Iterator<Item = Name> + use<> {
+    todo!()
 }
 
 /// The name `text` is, with a leading `_` given a letter.

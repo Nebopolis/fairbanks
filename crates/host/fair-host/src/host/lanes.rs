@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use fair_base::ReadKind;
 use fair_carry::{ReadLane, SeatId};
+use fair_protocol::events::HostOp;
 
 testing_pub! {
     /// A kind of slow work that a test may hold on its queue.
@@ -50,6 +51,15 @@ impl Lane {
         match lane {
             ReadLane::Free => Lane::Read(kind),
             ReadLane::Worktree(seat) => Lane::Seat(seat),
+        }
+    }
+
+    /// What the host does on this lane, as a fault of a piece on it names it.
+    pub(crate) fn op(self) -> HostOp {
+        match self {
+            Lane::Read(read) => HostOp::Read { read },
+            Lane::Branch => HostOp::Land,
+            Lane::Seat(_) | Lane::Sessions => HostOp::Session,
         }
     }
 }

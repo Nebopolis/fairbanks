@@ -51,7 +51,6 @@ struct LandParts<'a> {
     input: &'a Snapshot<'a>,
     edits: &'a [fair_layer::HandEdit<'a>],
     stands: &'a Stands,
-    untouched: &'a BTreeSet<RepoPath>,
     shared: &'a dyn Files,
     behind: Option<&'a BTreeSet<LayerUnit>>,
     ties_edited: &'a fair_ties::TiesEdit,
@@ -231,6 +230,25 @@ fn carried_back(
 
 /// What kind of change `ask` lands as: a forward carry that carries on what landed backs left, `owed`, lands as a cascade.
 fn kind_of(ask: &Ask, owed: Option<&Cascade>) -> LandKind {
+    todo!()
+}
+
+/// Each output `record` says `stage` wrote that no unit of `works` writes any more, outside the stage's kept part.
+fn unwritten<'r>(
+    record: &'r CarryRecord,
+    stage: &'r Stage,
+    works: &'r Works,
+) -> impl Iterator<Item = (&'r RepoPath, &'r fair_propagate::CarriedOutput)> {
+    todo!()
+}
+
+/// Of the outputs `stage` wrote that no unit of `works` writes any more, those whose file in `input` still holds its carried blob.
+fn leftover_of(
+    record: &CarryRecord,
+    stage: &Stage,
+    works: &Works,
+    input: &Snapshot<'_>,
+) -> Result<BTreeSet<RepoPath>, CarryError> {
     todo!()
 }
 
