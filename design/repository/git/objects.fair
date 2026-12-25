@@ -1,0 +1,70 @@
+# fair
+use std.lock { kernel }
+use std.observed { observed }
+use language.base { ObjectId }
+
+section where_an_openings_objects_are
+
+enum Objects = clean | reading | stored
+
+enum ObjectsEvent =
+  | call_begun
+  | object_made { id: ObjectId }
+  | call_returned
+  | writer_asked { claimed_here: bool, moved: bool via observed { by = filesystem } }
+  | last_handle_dropped
+  | process_ended via observed { of = kernel }
+
+record Opening {
+  phase: Objects,
+  calls: int,
+  own_dir: bool,
+  own: set[ObjectId],
+  store: set[ObjectId]
+}
+
+effect begin_call writes calls
+  rule a_call_holds_the_objects_where_they_are must then calls' = calls + 1
+effect end_call writes calls
+  rule a_returned_call_holds_nothing must then calls' = calls - 1
+effect make_in_own(id: ObjectId) writes own_dir, own
+  rule a_read_makes_its_object_beside_the_store must then own_dir' ∧ own' = own ∪ { id }
+effect make_in_store(id: ObjectId) writes store
+  rule a_writers_object_is_the_stores must then store' = store ∪ { id }
+effect move_into_store writes own_dir, own, store
+  rule every_object_moves must then ¬ own_dir' ∧ own' = {} ∧ store' = store ∪ own
+effect move_some writes store
+  rule a_move_cut_short_loses_nothing must then store ⊆ store' ∧ store' ⊆ store ∪ own
+effect remove_own writes own_dir, own
+  rule an_ended_opening_leaves_nothing must then ¬ own_dir' ∧ own' = {}
+
+machine opening_objects over Opening.phase on ObjectsEvent initial clean otherwise stay
+  clean, reading, stored on call_begun → stay do begin_call
+  clean, reading, stored on call_returned when calls > 0 → stay do end_call
+  clean, reading on object_made { @id } when calls > 0 → reading do make_in_own(id)
+  stored on object_made { @id } when calls > 0 → stay do make_in_store(id)
+  clean on writer_asked { @claimed_here }
+    | claimed_here ∧ calls = 0 → stored
+    | else → stay
+  reading on writer_asked { @claimed_here, @moved }
+    | claimed_here ∧ calls = 0 ∧ moved → stored do move_into_store
+    | claimed_here ∧ calls = 0 → stay do move_some
+    | else → stay
+  clean, reading, stored on last_handle_dropped when calls = 0 → exit do remove_own
+  clean, reading, stored on process_ended → exit
+
+rule only_a_reading_opening_has_a_directory for opening_objects must then (
+  calls ≥ 0 ∧ (own_dir ⇔ phase = reading) ∧ (own ≠ {} ⇒ own_dir)
+)
+rule an_opening_that_reads_leaves_the_store_as_it_was for opening_objects must when (
+  object_made ∧ phase ≠ stored
+) then store' = store
+rule no_object_leaves_an_opening for opening_objects must when object_made ∨ writer_asked then (
+  own ∪ store ⊆ own' ∪ store'
+)
+rule no_object_is_lost_to_a_writer for opening_objects must when phase' = stored then (
+  own ∪ store ⊆ store'
+)
+rule a_writer_waits_for_every_call_in_flight for opening_objects must when (
+  phase ≠ stored ∧ phase' = stored
+) then calls = 0

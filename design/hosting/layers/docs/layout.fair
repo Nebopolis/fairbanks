@@ -1,0 +1,408 @@
+# fair
+use std.observed
+use std.sets { keys, set_of, union_all }
+use std.strings { contains, trim_end }
+use hosting.layers { UnitKey }
+use language { DocDiagrams, DocItem }
+use language.base { Cell, NodeKey, RepoPath, is_valid_cell }
+
+section resolved_page
+
+record ResolvedSection {
+  unit_key: UnitKey,
+  heading: Cell,
+  items: list[NodeKey],
+  members: set[NodeKey],
+  code: set[RepoPath],
+  body: text
+}
+record ResolvedPage {
+  unit_key: UnitKey,
+  rel: text,
+  path: RepoPath,
+  title: text,
+  is_index: bool,
+  sections: list[ResolvedSection],
+  scaffolds: set[ScaffoldKind]
+}
+record DocLayout {
+  target: DocTarget,
+  items: list[DocItem],
+  catalog: DocCatalog,
+  pages: list[ResolvedPage],
+  live_files: set[RepoPath],
+  refusal: text?
+} where refusal ≠ none ⇒ pages = []
+  op rows(self) → set[PageTie] = union_all(
+    each p ∈ self.pages
+    · union_all(
+      each s ∈ p.sections
+      · (
+        match tie_cell(self.target, p.rel, s.heading)
+        | none → {}
+        | @cell → (each k ∈ s.items · PageTie { node = k, heading = cell })
+      )
+    )
+  )
+  op indexed(self, is_hub: bool) → list[CatalogPage] = self.catalog.indexed_pages(
+    self.target.key,
+    self.target.config.indexes,
+    is_hub
+  )
+  op orphan_files(self) → set[RepoPath] = (
+    each f ∈ self.live_files
+    where self.target.is_folder() ∧ self.refusal = none ∧ ¬ (∃ p ∈ self.pages · p.path = f)
+    · f
+  )
+    rule a_folder_with_no_plan_owns_every_page_in_it must then (
+      self.target.is_folder() ∧ self.refusal = none ∧ self.pages = [] ⇒ result = self.live_files
+    )
+    rule a_planned_page_is_no_orphan must then ∀ p ∈ self.pages · p.path ∉ result
+
+record PageTie { node: NodeKey, heading: Cell }
+fn tie_cell(target: DocTarget, rel: text, heading: Cell) → Cell? = (
+  match target.is_folder()
+  | false → heading
+  | true → (
+    match trim(rel) ++ "#" ++ heading.text | @t when is_valid_cell(t) → Cell { text = t } | _ → none
+  )
+)
+
+fn resolved(plan: DocPlan, target: DocTarget, items: list[DocItem], diagrams: DocDiagrams) → list[
+  ResolvedPage
+] = (
+  each p ∈ plan.pages
+  where target.resolve_page(p.file) ≠ none
+  · ResolvedPage {
+    unit_key = page_unit_key(p.file),
+    rel = p.file,
+    path = match target.resolve_page(p.file) | none → target.primary_file() | @path → path,
+    title = p.title,
+    is_index = p.is_index,
+    sections = each s ∈ p.sections · resolved_section(s, items, target.config.findings),
+    scaffolds = union_all(each s ∈ p.sections · scaffolds_for(diagrams, set_of(s.items)))
+  }
+)
+fn resolved_section(
+  s: PlannedSection,
+  items: list[DocItem],
+  shows: set[text]
+) → ResolvedSection = ResolvedSection {
+  unit_key = section_unit_key(set_of(s.items), s.id),
+  heading = (
+    match trim(s.heading)
+    | @h when is_valid_cell(h) → Cell { text = h }
+    | _ → Cell { text = "Overview" }
+  ),
+  items = s.items,
+  members = set_of(s.items) ∪ union_all(each i ∈ items where i.key ∈ s.items · i.member_keys),
+  code = union_all(
+    each i ∈ items where i.key ∈ s.items · union_all(each k ∈ i.member_keys · tied_code(k))
+  ),
+  body = section_body(each i ∈ items where i.key ∈ s.items · i, shows)
+}
+fn section_body(items: list[DocItem], shows: set[text]) → text ∈ text where (
+  ∀ i ∈ items
+  · (
+    contains(self, trim_end(i.written))
+    ∧ (∀ p ∈ i.provisional · contains(self, p))
+    ∧ (∀ n ∈ i.notes · contains(self, n))
+    ∧ (∀ k ∈ i.member_keys · ∀ line ∈ found(k, shows) · contains(self, line))
+  )
+)
+
+fn tied_code(key: NodeKey) → set[RepoPath] ∈ set[RepoPath]
+  via observed.observed
+fn found(key: NodeKey, shows: set[text]) → list[text] ∈ list[text] where shows = {} ⇒ self = []
+  via observed.observed
+
+section page_units
+
+const plan_key: UnitKey = "plan"
+const head_key: UnitKey = "head"
+fn section_unit_key(items: set[NodeKey], id: text) → UnitKey ∈ UnitKey where (
+  (items = {} ⇒ self = "sec-" ++ id) ∧ (items ≠ {} ⇒ (∃ k ∈ items · self = "sec-" ++ k))
+)
+fn page_unit_key(rel: text) → UnitKey ∈ UnitKey where starts_with(self, "page-")
+
+record ItemIdentity { key: NodeKey, label: text, kind: text, group_hint: text? }
+enum StaleOn =
+  | config { config: DocConfig }
+  | items { of: list[ItemIdentity] }
+  | body { text: text }
+  | headings { of: list[Cell] }
+  | sections { keys: list[UnitKey] }
+  | title { text: text }
+  | listed { pages: list[(NodeKey, RepoPath)] }
+  | catalog { pages: list[CatalogPage] }
+  | scaffold { of: ScaffoldKind }
+
+record DocUnit {
+  key: UnitKey,
+  writes: text,
+  lands: text?,
+  reads: set[NodeKey],
+  stale_on: set[StaleOn],
+  after: UnitKey?,
+  waits_for: set[RepoPath]
+}
+
+fn plan_unit(
+  target: DocTarget,
+  items: list[DocItem],
+  indexed: list[CatalogPage],
+  refusal: text?
+) → DocUnit? = (
+  match target.is_folder() ∧ refusal = none
+  | false → none
+  | true → DocUnit {
+    key = plan_key,
+    writes = plan_path { key = target.key },
+    lands = none,
+    reads = { target.key },
+    stale_on = {
+      StaleOn.config { config = target.config },
+      StaleOn.items {
+        of = (
+          each i ∈ items
+          · ItemIdentity { key = i.key, label = i.label, kind = i.kind, group_hint = i.group_hint }
+        )
+      },
+      StaleOn.listed { pages = each p ∈ indexed · (p.deliverable, p.path) }
+    },
+    after = none,
+    waits_for = {}
+  }
+)
+
+fn units(l: DocLayout) → list[DocUnit] = (
+  match l.target.is_folder()
+  | true → (each p ∈ l.pages · page_unit(l, p))
+  | false → (
+    match l.pages
+    | [] → []
+    | [@p, etc] → [head_unit(l, p)] ++ (each s ∈ p.sections · section_unit(l, p, s))
+  )
+)
+  rule a_refused_page_has_no_work must then l.refusal ≠ none ⇒ result = []
+
+fn page_unit(l: DocLayout, p: ResolvedPage) → DocUnit = DocUnit {
+  key = p.unit_key,
+  writes = p.path.steps,
+  lands = match p.is_index | true → outline_path { key = l.target.key } | false → none,
+  reads = { l.target.key } ∪ union_all(each s ∈ p.sections · s.members),
+  stale_on = (
+    { StaleOn.config { config = l.target.config }, StaleOn.title { text = p.title } }
+    ∪ (each s ∈ p.sections · StaleOn.body { text = s.body })
+    ∪ { StaleOn.headings { of = each s ∈ p.sections · s.heading } }
+    ∪ (
+      each k ∈ p.scaffolds
+      where l.target.config.diagrams = DocDiagramsMode.auto
+      · StaleOn.scaffold { of = k }
+    )
+    ∪ catalog_of(l, p.is_index)
+  ),
+  after = plan_key,
+  waits_for = (
+    union_all(each s ∈ p.sections · s.code)
+    ∪ (
+      match p.is_index
+      | false → {}
+      | true → (
+        (each q ∈ l.pages where ¬ q.is_index · q.path)
+        ∪ (each q ∈ l.indexed(l.target.config.kind ∈ DocKind.hub) · q.path)
+      )
+    )
+  )
+}
+fn head_unit(l: DocLayout, p: ResolvedPage) → DocUnit = DocUnit {
+  key = head_key,
+  writes = p.path.steps,
+  lands = outline_path { key = l.target.key },
+  reads = { l.target.key },
+  stale_on = (
+    { StaleOn.sections { keys = each s ∈ p.sections · s.unit_key } } ∪ catalog_of(l, p.is_index)
+  ),
+  after = none,
+  waits_for = each q ∈ l.indexed(l.target.config.kind ∈ DocKind.hub) · q.path
+}
+fn section_unit(l: DocLayout, p: ResolvedPage, s: ResolvedSection) → DocUnit = DocUnit {
+  key = s.unit_key,
+  writes = p.path.steps,
+  lands = none,
+  reads = s.members,
+  stale_on = (
+    { StaleOn.body { text = s.body } }
+    ∪ (match p.is_index | true → { StaleOn.catalog { pages = l.indexed(true) } } | false → {})
+  ),
+  after = none,
+  waits_for = (
+    s.code
+    ∪ (
+      match p.is_index
+      | true → (each q ∈ l.indexed(l.target.config.kind ∈ DocKind.hub) · q.path)
+      | false → {}
+    )
+  )
+}
+fn catalog_of(l: DocLayout, is_index: bool) → set[StaleOn] = (
+  match is_index ∨ l.target.config.indexes ≠ {}
+  | true → { StaleOn.catalog { pages = l.indexed(is_index ∨ l.target.config.kind ∈ DocKind.hub) } }
+  | false → {}
+)
+
+rule r_an_index_is_written_after_the_pages_it_lists must then (
+  ∀ l ∈ DocLayout
+  · ∀ p, q ∈ l.pages · p.is_index ∧ ¬ q.is_index ⇒ q.path ∈ page_unit(l, p).waits_for
+)
+rule r_new_wording_in_an_item_plans_nothing_again must then (
+  ∀ t ∈ DocTarget
+  · (
+    ∀ i, j ∈ DocItem
+    · (
+      i.key = j.key ∧ i.label = j.label ∧ i.kind = j.kind ∧ i.group_hint = j.group_hint
+      ⇒ plan_unit(t, [i], [], none) = plan_unit(t, [j], [], none)
+    )
+  )
+)
+rule r_an_edit_of_a_section_leaves_the_head_as_it_was must then (
+  ∀ l ∈ DocLayout
+  · (
+    ∀ p ∈ ResolvedPage
+    · (
+      ∀ s, t ∈ ResolvedSection
+      · (
+        s.unit_key = t.unit_key
+        ⇒ (
+          head_unit(l, ResolvedPage { ...p, sections = [s] })
+          = head_unit(l, ResolvedPage { ...p, sections = [t] })
+        )
+      )
+    )
+  )
+)
+
+rule r_prose_waits_for_the_code_it_describes must then (
+  ∀ l ∈ DocLayout · ∀ p ∈ ResolvedPage · ∀ s ∈ p.sections · s.code ⊆ section_unit(l, p, s).waits_for
+)
+rule r_a_land_and_not_a_worker_writes_the_outline must then (
+  ∀ l ∈ DocLayout
+  · (
+    ∀ p ∈ ResolvedPage
+    · (
+      head_unit(l, p).lands = outline_path { key = l.target.key }
+      ∧ (page_unit(l, p).lands ≠ none ⇔ p.is_index)
+    )
+  )
+)
+
+section edits_by_hand
+
+rule r_a_piece_belongs_to_the_section_around_it must then (
+  ∀ top, sub ∈ Piece
+  · (
+    ∀ s ∈ ResolvedSection
+    · (
+      top.level = 2 ∧ sub.level > 2 ∧ sub.heading ≠ s.heading.text
+      ⇒ (
+        owner_of([sub, top], [s])
+        = (match top.heading = s.heading.text | true → s.unit_key | false → none)
+        ∧ owner_of([top], [s]) = owner_of([sub, top], [s])
+      )
+    )
+  )
+)
+rule r_the_title_belongs_to_the_head must then (
+  ∀ p ∈ Piece · ∀ s ∈ ResolvedSection · p.level ≤ 1 ⇒ owner_of([p], [s]) = head_key
+)
+
+fn owner(above: list[Piece], level: int, sections: list[ResolvedSection]) → UnitKey?
+  | [], _, _ → none
+  | [@p, etc], _, _ when p.level ≤ 1 → none
+  | [@p, ...@rest], @l, @ss when p.level ≥ l → owner(rest, l, ss)
+  | [@p, ...@rest], _, @ss → (
+    match first(each s ∈ ss where s.heading.text = p.heading · s.unit_key)
+    | none → owner(rest, p.level, ss)
+    | @key → key
+  )
+fn owner_of(above: list[Piece], sections: list[ResolvedSection]) → UnitKey? = (
+  match above
+  | [] → none
+  | [@p, etc] when sections = [] → none
+  | [@p, etc] when p.level ≤ 1 → head_key
+  | [@p, etc] → owner(above, p.level + 1, sections)
+)
+
+fn units_of_edit(l: DocLayout, path: RepoPath, was: Cut, now: Cut) → set[UnitKey]? = (
+  match l.target.is_folder()
+  | true → (
+    match (each p ∈ l.pages where p.path = path · p.unit_key)
+    | @keys when keys ≠ {} → keys
+    | _ → none
+  )
+  | false → (
+    match edited_owners(l, was, now) ∪ edited_owners(l, now, was)
+    | @owners when owners ≠ {} ∧ none ∉ owners → (each o ∈ owners where o ≠ none · o)
+    | _ → none
+  )
+)
+fn edited_owners(l: DocLayout, side: Cut, other: Cut) → set[UnitKey?] = (
+  each i ∈ 0 .. length(side.pieces) - 1
+  where (∃ p ∈ side.differing(other) · nth(side.pieces, i) = p)
+  · piece_owner(l, side, i)
+)
+fn piece_owner(l: DocLayout, side: Cut, i: int) → UnitKey? = (
+  match first(l.pages) | none → none | @p → owner_of(upward(take(side.pieces, i + 1)), p.sections)
+)
+fn upward(pieces: list[Piece]) → list[Piece]
+  | [] → []
+  | [@p, ...@rest] → upward(rest) ++ [p]
+
+section page_outline
+
+record OutlineSection { file: text, heading: Cell, body: text }
+fn outline(l: DocLayout, ties: set[PageTie]) → list[OutlineSection] = flatten(
+  each p ∈ l.pages
+  · (
+    each s ∈ p.sections
+    · OutlineSection {
+      file = p.rel,
+      heading = heading_now(s, headings_tied(l.target.is_folder(), p.rel, s, ties)),
+      body = s.body
+    }
+  )
+)
+fn headings_tied(is_folder: bool, file: text, s: ResolvedSection, ties: set[PageTie]) → set[
+  Cell
+] = (
+  each h ∈ (each t ∈ ties where t.node ∈ s.items · heading_at(t, is_folder, file))
+  where h ≠ none
+  · h
+)
+fn heading_now(s: ResolvedSection, tied: set[Cell]) → Cell ∈ Cell where (
+  match tied = {} | true → self = s.heading | false → self ∈ tied
+)
+fn renames(p: ResolvedPage, ties: set[PageTie]) → map[text, text] ∈ map[text, text] where (
+  (
+    ∀ s ∈ p.sections
+    · (
+      match heading_now(s, headings_tied(false, p.rel, s, ties))
+      | @now when now ≠ s.heading → lookup(self, s.heading.text) = now.text
+      | _ → true
+    )
+  )
+  ∧ (∀ was ∈ keys(self) · ∃ s ∈ p.sections · s.heading.text = was)
+)
+rule r_an_outline_shows_each_section_where_its_items_are_tied must then (
+  ∀ s ∈ ResolvedSection
+  · (
+    ∀ h ∈ Cell
+    · (
+      ∀ k ∈ NodeKey
+      · (
+        k ∈ s.items
+        ⇒ heading_now(s, headings_tied(false, "", s, { PageTie { node = k, heading = h } })) = h
+      )
+    )
+  )
+)

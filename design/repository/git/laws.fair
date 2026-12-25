@@ -1,0 +1,152 @@
+# fair
+use std.sets
+use std.strings
+use language.base { CommitId, RepoPath, TreeId }
+use repository.checkout { Claim }
+
+section what_a_land_keeps
+
+rule a_land_that_did_not_land_moved_no_ref must then (
+  ∀ prior, later ∈ Repo
+  · (
+    ∀ land ∈ Land
+    · (
+      ∀ end ∈ Landing[none]
+      · (
+        land_made(prior, later, land, Result.ok { value = end }) ∧ ¬ (end is Landing.landed)
+        ⇒ later.refs = prior.refs ∧ later.head = prior.head
+      )
+    )
+  )
+)
+
+rule a_land_off_its_branch_is_stale_and_touches_nothing must then (
+  ∀ prior, later ∈ Repo
+  · (
+    ∀ land ∈ Land
+    · (
+      ∀ end ∈ Landing[none]
+      · (
+        land_made(prior, later, land, Result.ok { value = end }) ∧ prior.head.branch ≠ land.branch
+        ⇒ end = Landing.stale ∧ later = prior
+      )
+    )
+  )
+)
+
+rule a_land_puts_head_on_its_change must then (
+  ∀ prior, later ∈ Repo
+  · (
+    ∀ land ∈ Land
+    · (
+      land_made(prior, later, land, Result.ok { value = Landing.landed { land = none } })
+      ⇒ later.head.commit = land.change ∧ later.head.branch = land.branch
+    )
+  )
+)
+
+rule only_an_undo_that_refused_moves_nothing must then (
+  ∀ prior, later ∈ Repo
+  · (
+    ∀ change ∈ TreeId
+    · (
+      ∀ onto ∈ CommitId
+      · (
+        ∀ files ∈ list[FileMove]
+        · (
+          ∀ refusal ∈ Refusal
+          · (
+            land_undone(prior, later, change, onto, files, Result.ok { value = refusal })
+            ⇒ later.worktree = prior.worktree ∧ later.refs = prior.refs
+          )
+        )
+      )
+    )
+  )
+)
+
+section what_a_checkout_read_finds
+
+rule a_checkout_that_holds_the_tree_has_no_edit must then (
+  ∀ git ∈ Git
+  · (
+    ∀ rules ∈ list[list[PathRule]]
+    · ∀ p ∈ RepoPath · ¬ is_edit(git, git.repo.worktree, rules, {}, p)
+  )
+)
+
+rule an_edit_is_named_by_every_set_of_rules must then (
+  ∀ git ∈ Git
+  · (
+    ∀ held ∈ TreeFiles
+    · (
+      ∀ within ∈ list[list[PathRule]]
+      · ∀ p ∈ RepoPath · is_edit(git, held, within, {}, p) ⇒ (∀ rules ∈ within · named_by(rules, p))
+    )
+  )
+)
+
+rule a_folder_left_out_lists_nothing must then (
+  ∀ git ∈ Git
+  · ∀ dir ∈ git.caller.leaves_out · ∀ p ∈ RepoPath · dir_holds(dir, p) ⇒ ¬ is_untracked(git, p)
+)
+
+section who_may_write
+
+rule a_claim_on_another_checkout_makes_no_writer must then (
+  ∀ prior, later ∈ Git
+  · (
+    ∀ claim ∈ Claim
+    · (
+      ∀ writer ∈ GitWriter
+      · (
+        writer_made(prior, later, claim, Result.ok { value = writer })
+        ⇒ claim.root() = prior.root() ∧ writer.git.root() = later.root()
+      )
+    )
+  )
+)
+
+rule a_check_checkout_moves_nothing must then (
+  ∀ prior, later ∈ Git
+  · (
+    ∀ dir ∈ path
+    · (
+      ∀ tree ∈ TreeId
+      · (
+        ∀ head ∈ CommitId
+        · (
+          ∀ result ∈ Result[none, GitError]
+          · (
+            checkout_written(prior, later, dir, tree, head, result)
+            ⇒ (
+              later.repo.refs = prior.repo.refs
+              ∧ later.repo.worktree = prior.repo.worktree
+              ∧ later.repo.index = prior.repo.index
+              ∧ later.objects = prior.objects
+            )
+          )
+        )
+      )
+    )
+  )
+)
+
+section what_a_name_may_hold
+
+rule a_ref_is_under_refs_and_a_step_holds_no_slash must then (
+  ∀ t ∈ text
+  · (
+    (git_takes_step(t) ⇒ ¬ strings.contains(t, "/"))
+    ∧ (git_takes_ref(t) ⇒ starts_with(t, refs_prefix) ∧ ¬ strings.contains(t, ".."))
+  )
+)
+
+rule no_revision_is_an_option must then (
+  ∀ t ∈ text · ¬ takes_rev("-" ++ t) ∧ (takes_rev(t) ⇒ t ≠ "" ∧ ¬ strings.contains(t, "\n"))
+)
+
+rule a_label_or_a_name_stays_on_its_line must then (
+  ∀ t ∈ text
+  · is_marker_label(t) ∨ is_actor_part(t) ⇒ t ≠ "" ∧ trim(t) = t ∧ ¬ strings.contains(t, "\n")
+)

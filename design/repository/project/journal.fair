@@ -1,0 +1,183 @@
+# fair
+use std.git { git }
+use std.observed { fact, observed }
+use std.sets
+use repository.git { Landing, Refusal }
+
+section what_a_land_leaves_in_refs
+
+pub opaque record LandKey { step: text }
+  pub op `of`(id: text) → LandKey = LandKey { step = id }
+pub enum JournalEntry = land { key: LandKey } | revert { key: LandKey } | own
+enum Mark =
+  | land
+  | onto
+  | landed
+  | revert
+  | revert_onto via wire_name { name = "revert-onto" }
+  | undone
+record Ref { key: LandKey?, mark: Mark }
+record Refs { commit: Ref, onto: Ref, landed: Ref }
+fn refs_of(entry: JournalEntry) → Refs
+  | JournalEntry.land { @key } → Refs {
+    commit = Ref { key, mark = Mark.land },
+    onto = Ref { key, mark = Mark.onto },
+    landed = Ref { key, mark = Mark.landed }
+  }
+  | JournalEntry.own → Refs {
+    commit = Ref { key = none, mark = Mark.land },
+    onto = Ref { key = none, mark = Mark.onto },
+    landed = Ref { key = none, mark = Mark.landed }
+  }
+  | JournalEntry.revert { @key } → Refs {
+    commit = Ref { key, mark = Mark.revert },
+    onto = Ref { key, mark = Mark.revert_onto },
+    landed = Ref { key, mark = Mark.undone }
+  }
+rule r_no_two_lands_share_a_ref must then (
+  ∀ a, b ∈ JournalEntry
+  · (
+    a ≠ b
+    ⇒ (
+      match (refs_of(a), refs_of(b))
+      | (@l, @r) → sets.disjoint({ l.commit, l.onto, l.landed }, { r.commit, r.onto, r.landed })
+    )
+  )
+)
+pub record Marks { landed: map[LandKey, ViewCommit], undone: set[LandKey] }
+
+section one_land_at_a_time
+
+enum EntryState = clear | begun | landed
+enum Moved = landed | unmoved | unrestored | cut_short | unbegun
+enum JournalEvent =
+  | begin {
+    commit: ReadCommit,
+    onto: ViewCommit,
+    head: ViewCommit via observed { by = system },
+    moved: Moved via observed { by = system }
+  }
+  | find { commit: ReadCommit, onto: ViewCommit, restored: bool via observed { by = filesystem } }
+  | end
+  | drop_begun
+record Entry {
+  state: EntryState,
+  own: bool,
+  at_commit: ReadCommit?,
+  at_onto: ViewCommit?,
+  at_landed: ViewCommit?,
+  branch: ViewCommit
+}
+
+machine land_journal over Entry.state on JournalEvent initial clear
+  clear, begun, landed on begin { @commit, @onto, @head, @moved }
+    | moved = Moved.unbegun → stay
+    | moved ∈ { Moved.unrestored, Moved.cut_short } → begun do point_refs(commit, onto)
+    | moved = Moved.unmoved ∨ head ≠ onto → clear do point_refs(commit, onto), forget
+    | else → landed do point_refs(commit, onto), move_branch(commit)
+  begun on find { @commit, @onto, @restored }
+    | restored ∧ at_commit = commit ∧ at_onto = onto → clear do forget
+    | else → stay
+  clear, landed on find → stay
+  landed on end
+    | own → clear do drop_all
+    | else → stay
+  clear, begun on end → stay
+  begun on drop_begun → clear do forget
+  landed on drop_begun
+    | own → landed do forget
+    | else → stay
+  clear on drop_begun → stay
+  rule r_a_mark_says_the_branch_moved must then at_landed ≠ none ⇒ branch = at_landed
+  rule r_a_restart_reads_a_land_cut_short_at_any_step must when process_event.crashed then (
+    at_landed' ≠ none ⇒ branch' = at_landed'
+  )
+  rule r_a_branch_moves_only_from_the_view_a_land_was_built_on must when begin {
+    @commit,
+    @onto,
+    @head,
+    @moved
+  } then (
+    match moved
+    | Moved.landed when head = onto → at_landed' = landed_as(commit) ∧ branch' = landed_as(commit)
+    | _ → branch' = branch
+  )
+  rule r_a_begun_land_names_its_commit_and_its_base must then (
+    state = begun ⇒ at_commit ≠ none ∧ at_onto ≠ none
+  )
+  rule r_a_land_that_did_not_move_is_forgotten must when begin { @onto, @head, @moved } then (
+    moved = Moved.unmoved ∨ (moved = Moved.landed ∧ head ≠ onto)
+    ⇒ at_commit' = none ∧ at_onto' = none ∧ at_landed' = none
+  )
+  rule r_a_begin_git_refused_changes_nothing must when begin { @moved } then (
+    moved = Moved.unbegun ⇒ at_commit' = at_commit ∧ at_onto' = at_onto ∧ at_landed' = at_landed
+  )
+  rule r_a_find_forgets_only_the_land_it_names must when find { @commit, @onto, @restored } then (
+    match state = begun ∧ restored ∧ at_commit = commit ∧ at_onto = onto
+    | true → at_commit' = none ∧ at_onto' = none
+    | false → at_commit' = at_commit ∧ at_onto' = at_onto ∧ at_landed' = at_landed
+  )
+  rule r_a_start_with_no_record_forgets_what_never_moved must when drop_begun then (
+    state = begun ⇒ at_commit' = none ∧ at_onto' = none
+  )
+  rule r_only_a_begin_moves_the_branch must when find ∨ end ∨ drop_begun then branch' = branch
+  rule r_a_change_keeps_what_it_landed must when end then (
+    ¬ own ⇒ at_landed' = at_landed ∧ at_onto' = at_onto
+  )
+
+fn landed_as(commit: ReadCommit) → ViewCommit ∈ ViewCommit
+effect point_refs(commit: ReadCommit, onto: ViewCommit) writes at_commit, at_onto, at_landed
+  rule r_a_begin_drops_the_mark_of_the_land_before must then (
+    at_commit' = commit ∧ at_onto' = onto ∧ at_landed' = none
+  )
+effect move_branch(commit: ReadCommit) writes branch, at_landed
+  rule r_the_mark_moves_with_the_branch must then (
+    at_landed' = landed_as(commit) ∧ branch' = landed_as(commit)
+  )
+    via fact { of = git, source = "git-update-ref(1), one transaction" }
+effect forget writes at_commit, at_onto
+  rule r_the_refs_that_began_it_go must then at_commit' = none ∧ at_onto' = none
+effect drop_all writes at_commit, at_onto, at_landed
+  rule r_all_three_go must then at_commit' = none ∧ at_onto' = none ∧ at_landed' = none
+
+section what_a_step_answers
+
+pub enum JournalStep =
+  | begin { entry: JournalEntry, commit: ReadCommit, onto: ViewCommit }
+  | find { entry: JournalEntry, commit: ReadCommit, onto: ViewCommit }
+pub opaque record MovedLand { entry: JournalEntry, landed: ViewCommit, onto: ViewCommit }
+pub enum LandRun = land { landing: Landing[MovedLand] } | unmoved
+
+fn found(
+  entry: JournalEntry,
+  refs: Entry,
+  commit: ReadCommit,
+  onto: ViewCommit,
+  refused: Refusal?
+) → LandRun = (
+  match (refs.at_commit = commit ∧ refs.at_onto = onto, refs.at_landed, refused)
+  | (false, _, _) → LandRun.unmoved
+  | (true, @landed, _) when landed ≠ none → LandRun.land {
+    landing = Landing.landed { land = MovedLand { entry, landed, onto } }
+  }
+  | (true, _, @refusal) when refusal ≠ none → LandRun.land {
+    landing = Landing.unrestored { refusal }
+  }
+  | _ → LandRun.unmoved
+)
+  rule r_no_land_but_the_one_asked_is_found must then (
+    refs.at_commit ≠ commit ∨ refs.at_onto ≠ onto ⇒ result = LandRun.unmoved
+  )
+  rule r_a_land_is_told_as_moved_only_by_its_mark must then (
+    match result
+    | LandRun.land { landing = Landing.landed { @land } } → land.landed = refs.at_landed
+    | _ → true
+  )
+  rule r_a_land_a_persons_edits_hold_up_is_told_so must then (
+    match refused
+    | none → true
+    | @refusal → (
+      refs.at_commit = commit ∧ refs.at_onto = onto ∧ refs.at_landed = none
+      ⇒ result = LandRun.land { landing = Landing.unrestored { refusal } }
+    )
+  )
