@@ -1282,7 +1282,7 @@ impl Handed {
 /// Resolved check tree and worker context for one worker `check` tool call.
 #[derive(Clone, Debug)]
 pub struct WorkerCheckPlan {
-    /// The tree to check (with `.fair/layers/<deliv>/skeleton/` projected onto `<crate_dir>/` for skeleton workers).
+    /// The tree to check (with the deliverable's kept skeleton projected onto `<crate_dir>/` for skeleton workers).
     pub on: CheckOn,
     /// Task context shaping how `"compile"`, `"test"`, `"verify"`, `cargo_dep_*`, and declared checks resolve.
     pub context: fair_run::WorkerCheckContext,
@@ -1900,7 +1900,7 @@ impl Carrying {
     }
 
     /// Builds the check tree and worker context for `task`'s standing workspace at `dir`.
-    /// For compile-only skeleton stages, projects `.fair/layers/<deliv>/skeleton/` edits onto the
+    /// For compile-only skeleton stages, projects the edits of the kept skeleton onto the
     /// crate directory in an in-memory git tree without touching the worker's checkout.
     ///
     /// # Errors

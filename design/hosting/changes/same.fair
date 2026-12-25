@@ -1,0 +1,54 @@
+# fair
+use std.sets
+use language.base { Digest, NodeKey, ShortHash }
+
+section what_no_worker_is_asked
+
+enum NodeSaid = same | rewritten | helper_added { tied: bool } | helper_gone { tied: bool }
+
+fn is_said(node: NodeSaid) → bool
+  | NodeSaid.same → true
+  | helper_added { @tied } → ¬ tied
+  | helper_gone { @tied } → ¬ tied
+  | NodeSaid.rewritten → false
+
+record SaysSame { nodes: map[NodeKey, Same] }
+record Same { fingerprint: ShortHash, was: Digest, now: Digest }
+
+fn node_answered(said: NodeSaid?, compared: bool, gone_with_its_code: bool) → bool = (
+  (said ≠ none ∧ is_said(said)) ∨ compared ∨ gone_with_its_code
+)
+  via must_use
+
+fn edit_answered(
+  nodes: map[NodeKey, NodeSaid],
+  both_read_whole: bool,
+  only_nodes_changed: bool
+) → bool = (
+  both_read_whole
+  ∧ only_nodes_changed
+  ∧ nodes ≠ {}
+  ∧ (∀ k ∈ sets.keys(nodes) · match lookup(nodes, k) | none → false | @said → is_said(said))
+)
+
+rule r_a_rewritten_node_is_never_waved_through must then (
+  ∀ nodes ∈ map[NodeKey, NodeSaid]
+  · ∀ k ∈ NodeKey · lookup(nodes, k) = NodeSaid.rewritten ⇒ ¬ edit_answered(nodes, true, true)
+)
+
+rule r_a_gone_node_with_code_asks_a_worker must then (
+  ∀ said ∈ NodeSaid
+  · said = NodeSaid.helper_gone { tied = true } ⇒ ¬ node_answered(said, false, false)
+)
+
+rule r_only_an_untied_helper_comes_or_goes_unasked must then (
+  ∀ tied ∈ bool
+  · (
+    (is_said(NodeSaid.helper_added { tied }) ⇔ ¬ tied)
+    ∧ (is_said(NodeSaid.helper_gone { tied }) ⇔ ¬ tied)
+  )
+)
+
+rule r_an_edit_of_no_node_is_not_a_rewording must then (
+  ∀ whole ∈ bool · ¬ edit_answered({}, whole, true)
+)

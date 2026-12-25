@@ -9,39 +9,8 @@ pub record TaskId { number: NonNeg }
 
 pub record SeatId { number: NonNeg }
 
-pub record ReviewerId { number: NonNeg }
-
 pub record RowId { text: text }
-
-pub enum Heed = `record` | driver | person
-
-pub opaque record Said { heeded: Heed, settles: bool, sticks: bool } where (
-  sticks ⇒ heeded ≠ Heed.record
-)
-  pub op heed(self) → Heed = self.heeded
-  pub op is_settle(self) → bool = self.settles
-  pub op is_stuck(self) → bool = self.sticks
 
 pub record Row { id: RowId, major: bool }
 
 pub record RowsPage { rows: list[Row], from: NonNeg, next: NonNeg? }
-
-pub record Recovery { task: TaskId, discard: text }
-
-pub record Decided { subject: text }
-
-pub opaque record Decision { offered: list[Decided] }
-  pub op offers(self) → list[Decided] = self.offered
-
-pub opaque record Tell { waking: bool }
-  pub op wakes(self) → bool = self.waking
-
-pub record Ties { text: text }
-
-pub record HandBack { text: text }
-
-pub enum TaskHolder = seat { seat: SeatId } | reader
-
-pub enum Relaunch = allowed | waits_on_person | exhausted
-
-pub enum DesignAccess = `reads` | edits

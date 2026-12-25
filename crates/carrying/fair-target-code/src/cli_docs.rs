@@ -495,7 +495,7 @@ impl Audits<CliDocsShape> for CliDocsLayer {
     }
 }
 
-/// Zero-LLM transform writing the crate's kept `cli_docs/dossier.md` and per-module stamps.
+/// Zero-LLM transform writing the layer's kept dossier and per-module stamps.
 struct BuildCliDossier;
 
 impl Transform<CliDocsShape> for BuildCliDossier {
