@@ -4,6 +4,7 @@
 //! them, and a person's git patch applied to a tree with `diffy`. A rename's
 //! similarity is the score gix's rename detection gave.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Write as _;
 
@@ -513,16 +514,47 @@ fn named(path: &str) -> Result<RepoPath, PatchFault> {
         .map_err(|why| PatchFault(PatchFaultKind::NoPath(why)))
 }
 
+/// The names a patch's `diff --git` lines give, one line a file, in the order `diffy` reads the files.
+fn headers(written: &str) -> impl Iterator<Item = &str> {
+    // A mail's own text comes before its first `---` line, which `diffy` skips too.
+    let patch = (written.strip_prefix("From "))
+        .and_then(|mail| mail.split_once("\n---\n"))
+        .map_or(written, |(_, patch)| patch);
+    patch
+        .lines()
+        .filter_map(|line| line.strip_prefix("diff --git "))
+}
+
+/// How many folders the patch puts before each path of `operation`, whose `diff --git` line names `header`: git's `a/` and `b/`, or others of a person's config, which can leave them out too. The two names of one file are the same only where nothing is put before them.
+fn put_before(header: &str, operation: &diffy::patch_set::FileOperation<'_, str>) -> usize {
+    use diffy::patch_set::FileOperation;
+    let bare = match operation {
+        // Git writes these two paths with nothing before them.
+        FileOperation::Rename { .. } | FileOperation::Copy { .. } => true,
+        FileOperation::Delete(_) | FileOperation::Create(_) => {
+            let half = header.len() / 2;
+            header.get(..half) == header.get(half + 1..)
+        }
+        FileOperation::Modify { original, modified } => {
+            let below = |path: &str| path.split_once('/').map(|(_, below)| below.to_owned());
+            let named = original.starts_with("a/") && modified.starts_with("b/");
+            original == modified || !(named || below(original) == below(modified))
+        }
+    };
+    usize::from(!bare)
+}
+
 /// Each file of the patch `written`.
 fn patched_files(written: &str) -> impl Iterator<Item = Result<PatchedFile<'_>, PatchFault>> {
     use diffy::patch_set::{FileOperation, ParseOptions, PatchKind, PatchSet};
-    PatchSet::parse(written, ParseOptions::gitdiff()).map(|file| {
+    let mut headers = headers(written);
+    PatchSet::parse(written, ParseOptions::gitdiff()).map(move |file| {
         let file = file.map_err(|why| {
             PatchFault(PatchFaultKind::Unread {
                 said: fair_base::Foreign::new(why),
             })
         })?;
-        let steps = usize::from(prefixed(file.operation()));
+        let steps = put_before(headers.next().unwrap_or_default(), file.operation());
         // The file it is of, the file it reads, the file it writes, and whether the read one goes.
         let (of, read, write, gone) = match file.operation().strip_prefix(steps) {
             FileOperation::Delete(path) => {
@@ -565,8 +597,37 @@ fn patched_files(written: &str) -> impl Iterator<Item = Result<PatchedFile<'_>, 
     })
 }
 
+impl PatchedFile<'_> {
+    /// Whether the patch takes the file at `path` away from there.
+    fn frees(&self, path: &RepoPath) -> bool {
+        self.gone && self.read.as_ref() == Some(path) && self.write.as_ref() != Some(path)
+    }
+
+    /// The file's text after its hunks, over `before`, as the file at `path`.
+    fn applied(&self, before: &str, path: &RepoPath) -> Result<String, GitError> {
+        diffy::apply(before, &self.hunks).map_err(|why| unapplied(path, why))
+    }
+}
+
+/// The refusal of a patch at the file at `path`, for `why`.
+fn unapplied(path: &RepoPath, why: impl std::error::Error + Send + Sync + 'static) -> GitError {
+    GitError(Cause::PatchRefused(PatchFault(PatchFaultKind::Unapplied {
+        path: path.clone(),
+        said: fair_base::Foreign::new(why),
+    })))
+}
+
+/// Whether a file at one of the paths leaves no room for one at the other: they are one path, or one is a folder of the other.
+fn in_one_place(a: &RepoPath, b: &RepoPath) -> bool {
+    let holds = |above: &RepoPath, path: &RepoPath| {
+        (path.as_str().strip_prefix(above.as_str()))
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    };
+    holds(a, b) || holds(b, a)
+}
+
 impl Git {
-    /// The tree `base` with a person's git patch `patch` applied, each file's hunks by `diffy`.
+    /// The tree `base` with a person's git patch `patch` applied, each file's hunks by `diffy`. As `git apply` does, it refuses a patch that reads a file which is not there, or that makes a file where one is that the patch does not take away.
     ///
     /// # Errors
     /// When the patch does not read or apply, or when the store does not hold `base`.
@@ -574,22 +635,35 @@ impl Git {
         let repo = self.local_writing()?;
         let mut files = crate::objects::files_under(&repo, base, &RepoDir::TOP)?;
         let mut changes = Diff::new();
-        for file in patched_files(&patch.0) {
-            let PatchedFile {
-                read,
-                write,
-                gone,
-                mode,
-                hunks,
-            } = file.map_err(|fault| GitError(Cause::PatchRefused(fault)))?;
-            let held = read
-                .as_ref()
-                .and_then(|path| files.get(path).map(|held| (path, held)));
-            let before = match held {
-                Some((file_path, held)) => {
+        let patched: Vec<PatchedFile<'_>> = patched_files(&patch.0)
+            .collect::<Result<_, _>>()
+            .map_err(|fault| GitError(Cause::PatchRefused(fault)))?;
+        // The files whose place an earlier part of the patch took, for the later part that takes each away.
+        let mut displaced: BTreeMap<RepoPath, TreeFile> = BTreeMap::new();
+        for (at, file) in patched.iter().enumerate() {
+            let held = match &file.read {
+                Some(name) => {
+                    let held = displaced.get(name).or_else(|| files.get(name));
+                    Some((
+                        name,
+                        held.cloned().ok_or_else(|| {
+                            unapplied(
+                                name,
+                                std::io::Error::new(
+                                    std::io::ErrorKind::NotFound,
+                                    "the patch reads this file, and it is not there",
+                                ),
+                            )
+                        })?,
+                    ))
+                }
+                None => None,
+            };
+            let before = match &held {
+                Some((name, held)) => {
                     let blob = crate::objects::find_blob(&repo, &held.blob)?;
                     let GitText(text) = GitText::read_bytes(&blob.data).map_err(|fault| {
-                        let why = Unreadable::undecodable(file_path, fair_base::said!(&fault));
+                        let why = Unreadable::undecodable(name, fair_base::said!(&fault));
                         GitError(Cause::PatchRefused(PatchFault(
                             PatchFaultKind::Undecodable(why),
                         )))
@@ -598,60 +672,46 @@ impl Git {
                 }
                 None => String::new(),
             };
-            let held_mode = held.map(|(_, held)| held.mode);
-            let mode = mode.or(held_mode).unwrap_or(FileMode::File);
-            if let Some(read_path) = read.filter(|_| gone) {
-                if write.is_none() {
-                    if held_mode.is_none() {
-                        let said = fair_base::Foreign::new(std::io::Error::new(
-                            std::io::ErrorKind::NotFound,
-                            "deleted file does not exist in base tree",
-                        ));
-                        return Err(GitError(Cause::PatchRefused(PatchFault(
-                            PatchFaultKind::Unapplied {
-                                path: read_path,
-                                said,
-                            },
-                        ))));
-                    }
-                    diffy::apply(&before, &hunks).map_err(|why| {
-                        GitError(Cause::PatchRefused(PatchFault(PatchFaultKind::Unapplied {
-                            path: read_path.clone(),
-                            said: fair_base::Foreign::new(why),
-                        })))
-                    })?;
+            if let Some(path) = file.read.as_ref().filter(|_| file.gone) {
+                if file.write.is_none() {
+                    file.applied(&before, path)?;
                 }
-                files.remove(&read_path);
-                changes.insert(read_path, None);
+                if displaced.remove(path).is_none() {
+                    files.remove(path);
+                    changes.insert(path.clone(), None);
+                }
             }
-            if let Some(write) = write {
-                let after = diffy::apply(&before, &hunks).map_err(|why| {
-                    GitError(Cause::PatchRefused(PatchFault(PatchFaultKind::Unapplied {
-                        path: write.clone(),
-                        said: fair_base::Foreign::new(why),
-                    })))
-                })?;
+            if let Some(write) = &file.write {
+                let there: Vec<RepoPath> = (files.keys())
+                    .filter(|held| in_one_place(held, write))
+                    .cloned()
+                    .collect();
+                for path in there {
+                    if !patched.iter().skip(at + 1).any(|later| later.frees(&path)) {
+                        return Err(unapplied(
+                            write,
+                            std::io::Error::new(
+                                std::io::ErrorKind::AlreadyExists,
+                                "the patch makes this file, and one is there",
+                            ),
+                        ));
+                    }
+                    if let Some(held) = files.remove(&path) {
+                        changes.insert(path.clone(), None);
+                        displaced.insert(path, held);
+                    }
+                }
+                let after = file.applied(&before, write)?;
                 let id = repo.write_blob(after).map_err(failed("write a blob"))?;
                 let blob: BlobId = our_id(&id);
+                let mode = (file.mode)
+                    .or(held.map(|(_, held)| held.mode))
+                    .unwrap_or(FileMode::File);
                 let entry = TreeFile { mode, blob };
                 files.insert(write.clone(), entry.clone());
-                changes.insert(write, Some(entry));
+                changes.insert(write.clone(), Some(entry));
             }
         }
         write_tree(&repo, Some(&gix_id(base)), &changes)
     }
-}
-
-/// Whether a patch's paths carry git's `a/` and `b/` prefixes, which a person's config can leave out.
-fn prefixed(operation: &diffy::patch_set::FileOperation<'_, str>) -> bool {
-    use diffy::patch_set::FileOperation;
-    let (old, new) = match operation {
-        FileOperation::Delete(path) => (Some(path), None),
-        FileOperation::Create(path) => (None, Some(path)),
-        FileOperation::Modify { original, modified } => (Some(original), Some(modified)),
-        FileOperation::Rename { from, to } | FileOperation::Copy { from, to } => {
-            (Some(from), Some(to))
-        }
-    };
-    old.is_none_or(|path| path.starts_with("a/")) && new.is_none_or(|path| path.starts_with("b/"))
 }

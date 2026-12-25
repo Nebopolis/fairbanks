@@ -7,8 +7,8 @@
 use std::fmt;
 use std::num::NonZeroUsize;
 
-use fair_base::{CommitId, JobHash, Plainly, RepoPath};
-use fair_carry::{ChangeId, LandReason, Row};
+use fair_base::{CommitId, JobHash, Plainly, RepoPath, SaidFailure};
+use fair_carry::{ChangeId, LandReason, Row, UnreadRow};
 use fair_project::{AnswerTrailer, Blamed, CommitMessage};
 use fair_protocol::events::Event;
 
@@ -27,11 +27,30 @@ pub struct Attention {
     pub(crate) other: Vec<Row>,
     pub(crate) holds: Option<ChangeId>,
     pub(crate) reversed: Vec<(Event, Event)>,
-    pub(crate) unread: Option<StateUnread>,
+    pub(crate) unshown: Vec<Unshown>,
 }
 
-/// Says why the job's saved state is not shown, when its file does not read.
-fn write_unread(f: &mut fmt::Formatter<'_>, unread: Option<&StateUnread>) -> fmt::Result {
+impl Attention {
+    /// Whether everything that can wait on the person was read, so what it does not list does not wait.
+    #[must_use]
+    pub fn is_whole(&self) -> bool {
+        todo!()
+    }
+}
+
+/// A part of the job that a document leaves out, since it does not read.
+#[derive(Clone, Debug)]
+pub(crate) enum Unshown {
+    /// The job's saved state.
+    State(StateUnread),
+    /// The rows file at HEAD.
+    Rows(SaidFailure<fair_lang::FindingCites>),
+    /// One line of the rows file at HEAD.
+    Row(UnreadRow),
+}
+
+/// Says what is left out and why, each part in a paragraph of its own.
+fn write_unshown(f: &mut fmt::Formatter<'_>, unshown: &[Unshown]) -> fmt::Result {
     todo!()
 }
 
@@ -76,7 +95,15 @@ pub struct WhyLine {
     pub(crate) read_messages: Vec<(CommitId, Option<CommitMessage>)>,
     pub(crate) rulings: Vec<Event>,
     pub(crate) rows: Vec<Row>,
-    pub(crate) unread: Option<StateUnread>,
+    pub(crate) unshown: Vec<Unshown>,
+}
+
+impl WhyLine {
+    /// Whether everything that can say why the line reads so was read.
+    #[must_use]
+    pub fn is_whole(&self) -> bool {
+        todo!()
+    }
 }
 
 /// The first ten characters of a commit's text, as a person reads it.
