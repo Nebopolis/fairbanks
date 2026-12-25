@@ -144,7 +144,7 @@ fn answer(node: NodePart, owner: NodePart?, exported: bool) → Answer?
 
 section crate_rows
 
-record Row { node: NodeKey, role: CodeRole, file: path, item: text? }
+record Row { node: NodeKey, role: CodeRole, file: path, item: text?, fallen: bool = false }
 
 const lib_rs: path = "src/lib.rs"
 const main_rs: path = "src/main.rs"
@@ -158,7 +158,7 @@ record Crate {
   tied_none: set[NodeKey],
   found: set[path],
   agents_write_tests: bool
-} where agents_write_tests ⇒ (∀ f ∈ found · ¬ under(f, "tests"))
+} where agents_write_tests ⇒ (∀ f ∈ found · ¬ is_agents_test(f))
   op placed_in(self, node: NodeKey) → set[path] = (
     each r ∈ self.rows where r.node = node ∧ r.role ≠ CodeRole.tests · r.file
   )
@@ -181,8 +181,15 @@ record Crate {
     )
     · n.key
   )
+  op has_placed(self) → bool = ∃ n ∈ self.nodes · placed(n, has_pub_boundary(self.nodes))
   op tied_files(self) → set[path] = (
-    each r ∈ self.rows where ¬ (self.agents_write_tests ∧ under(r.file, "tests")) · r.file
+    each r ∈ self.rows
+    where (
+      extension(r.file) = "rs"
+      ∧ ¬ (self.agents_write_tests ∧ is_agents_test(r.file))
+      ∧ (¬ self.has_placed() ∨ (∃ n ∈ self.nodes · n.key = r.node))
+    )
+    · r.file
   )
   op modules(self) → set[path] = (
     match self.decl.carried() ∧ needs_lib_root(self.found ∪ self.tied_files(), self.nodes)
@@ -190,7 +197,7 @@ record Crate {
     | false → self.found ∪ self.tied_files()
   )
   op units(self) → set[CodeUnit] = (
-    match self.decl.carried() ∧ ¬ (self.nodes = {} ∧ self.modules() = {})
+    match self.decl.carried() ∧ (self.has_placed() ∨ self.modules() ≠ {})
     | false → {}
     | true → (
       (
@@ -202,6 +209,14 @@ record Crate {
       ∪ { CodeUnit.manifest }
     )
   )
+
+fn is_test_file(file: path) → bool = under(file, "tests") ∨ under(file, "benches")
+
+fn is_agents_test(file: path) → bool = (
+  is_test_file(file)
+  ∨ base_name(file) = "accepted_tests.rs"
+  ∨ base_name(parent(file)) = "accepted_tests"
+)
 
 fn is_crate_root(file: path) → bool = file ∈ { lib_rs, main_rs }
 
@@ -263,14 +278,20 @@ rule r_each_node_the_crate_carries_is_placed_answered_or_asked must then (
 )
 
 rule r_tests_that_agents_write_are_no_module must then (
-  ∀ k ∈ Crate · ∀ f ∈ k.modules() · k.agents_write_tests ∧ f ≠ lib_rs ⇒ ¬ under(f, "tests")
+  ∀ k ∈ Crate · ∀ f ∈ k.modules() · k.agents_write_tests ∧ f ≠ lib_rs ⇒ ¬ is_agents_test(f)
 )
 
 rule r_every_file_a_row_names_is_a_unit must then (
   ∀ k ∈ Crate
   · (
     ∀ r ∈ k.rows
-    · k.decl.carried() ∧ ¬ k.agents_write_tests ⇒ CodeUnit.module { file = r.file } ∈ k.units()
+    · (
+      k.decl.carried()
+      ∧ ¬ k.agents_write_tests
+      ∧ extension(r.file) = "rs"
+      ∧ (∃ n ∈ k.nodes · n.key = r.node)
+      ⇒ CodeUnit.module { file = r.file } ∈ k.units()
+    )
   )
 )
 
@@ -315,9 +336,48 @@ section crate_module_tree
 fn declared_by(file: path) → list[path] ∈ list[path] where (
   (is_crate_root(file) ⇒ self = [])
   ∧ (
-    ¬ is_crate_root(file) ∧ parent(file) = "src" ∧ extension(file) = "rs" ⇒ self = [lib_rs, main_rs]
+    is_named_module(file) ∧ ¬ is_crate_root(file) ∧ parent(file) = "src" ⇒ self = [lib_rs, main_rs]
+  )
+  ∧ (
+    base_name(file) = "mod.rs" ∧ parent(parent(file)) = "src" ∧ parent(file) ∉ { "src/bin" }
+    ⇒ self = [lib_rs, main_rs]
+  )
+  ∧ (
+    is_named_module(file)
+    ∧ parent(file) ≠ "src"
+    ∧ under(parent(file), "src")
+    ∧ ¬ under(parent(file), "src/bin")
+    ⇒ (
+      match self
+      | [@flat, @nested] → (
+        is_module_file_of(flat, parent(file)) ∧ nested = join_path(parent(file), "mod.rs")
+      )
+      | _ → false
+    )
   )
   ∧ (∀ p ∈ self · p ≠ file)
+)
+
+fn is_named_module(file: path) → bool = extension(file) = "rs" ∧ base_name(file) ≠ "mod.rs"
+
+fn is_module_file_of(file: path, folder: path) → bool = (
+  is_named_module(file) ∧ parent(file) = parent(folder) ∧ stem(file) = base_name(folder)
+)
+
+rule r_a_nested_file_waits_for_a_module_of_its_folder must then (
+  ∀ f ∈ path
+  · (
+    ∀ modules, placing ∈ set[path]
+    · (
+      is_named_module(f)
+      ∧ under(parent(f), "src")
+      ∧ parent(f) ≠ "src"
+      ∧ ¬ under(parent(f), "src/bin")
+      ∧ join_path(parent(f), "mod.rs") ∉ modules ∪ placing
+      ∧ (∀ p ∈ modules ∪ placing ∪ { lib_rs } · ¬ is_module_file_of(p, parent(f)))
+      ⇒ orphaned(f, modules, placing)
+    )
+  )
 )
 
 fn parent_of(file: path, modules: set[path], declaring: set[path]) → path? ∈ path? where (
@@ -339,7 +399,7 @@ rule r_a_module_at_the_top_belongs_to_the_root_that_declares_it must then (
   · (
     ∀ modules, declaring ∈ set[path]
     · (
-      parent(f) = "src" ∧ extension(f) = "rs" ∧ ¬ is_crate_root(f)
+      parent(f) = "src" ∧ is_named_module(f) ∧ ¬ is_crate_root(f)
       ⇒ (
         (
           main_rs ∈ modules ∧ main_rs ∈ declaring ∧ lib_rs ∉ declaring
@@ -382,19 +442,58 @@ rule r_a_module_declares_its_children_and_no_other must then (
 
 section crate_governing
 
-fn related(node: NodePart, refs: set[graph.edge[NodeKey]], helpers: set[NodeKey]) → set[NodeKey]
-  | @n, @rs, @hs when n.key ∈ hs → graph.reach(
-    each e ∈ rs where e.to ∈ hs · graph.edge { from = e.to, to = e.from },
-    { n.key }
+fn read_through(node: NodeKey, refs: set[graph.edge[NodeKey]], helpers: set[NodeKey]) → set[
+  NodeKey
+] = graph.reach(each e ∈ refs where e.from = node ∨ e.from ∈ helpers · e, { node })
+
+fn readers_of(helper: NodeKey, refs: set[graph.edge[NodeKey]], helpers: set[NodeKey]) → set[
+  NodeKey
+] = graph.reach(
+  each e ∈ refs where e.to ∈ helpers · graph.edge { from = e.to, to = e.from },
+  { helper }
+)
+
+fn related(
+  krate: Crate,
+  node: NodePart,
+  refs: set[graph.edge[NodeKey]],
+  helpers: set[NodeKey]
+) → set[NodeKey] = (
+  match node.key ∈ helpers
+  | false → read_through(node.key, refs, helpers)
+  | true → (
+    readers_of(node.key, refs, helpers)
+    ∪ sets.union_all(
+      each n ∈ krate.nodes
+      where (
+        n.kind ∈ { PartKind.rule, PartKind.machine } ∧ n.key ∈ readers_of(node.key, refs, helpers)
+      )
+      · read_through(n.key, refs, helpers)
+    )
   )
-  | @n, @rs, @hs → graph.reach(each e ∈ rs where e.from = n.key ∨ e.from ∈ hs · e, { n.key })
+)
 
 fn governed_files(
   krate: Crate,
   node: NodePart,
   refs: set[graph.edge[NodeKey]],
   helpers: set[NodeKey]
-) → set[path] = sets.union_all(each n ∈ related(node, refs, helpers) · krate.placed_in(n))
+) → set[path] = (
+  match krate.placed_in(node.key) = {} ∧ node.key ∉ krate.tied_none
+  | false → {}
+  | true → sets.union_all(each n ∈ related(krate, node, refs, helpers) · krate.placed_in(n))
+)
+
+rule r_a_tied_node_governs_no_file must then (
+  ∀ k ∈ Crate
+  · (
+    ∀ n ∈ NodePart
+    · (
+      ∀ refs ∈ set[graph.edge[NodeKey]]
+      · ∀ helpers ∈ set[NodeKey] · n.key ∈ k.tied_none ⇒ governed_files(k, n, refs, helpers) = {}
+    )
+  )
+)
 
 rule r_a_rule_governs_the_files_of_what_it_reads must then (
   ∀ k ∈ Crate
@@ -407,7 +506,7 @@ rule r_a_rule_governs_the_files_of_what_it_reads must then (
         · (
           ∀ e ∈ refs
           · (
-            n.key ∉ helpers ∧ e.from = n.key
+            n.key ∉ helpers ∧ e.from = n.key ∧ k.placed_in(n.key) = {} ∧ n.key ∉ k.tied_none
             ⇒ k.placed_in(e.to) ⊆ governed_files(k, n, refs, helpers)
           )
         )
@@ -427,8 +526,30 @@ rule r_a_private_helper_governs_the_files_of_its_readers must then (
         · (
           ∀ e ∈ refs
           · (
-            n.key ∈ helpers ∧ e.to = n.key
+            n.key ∈ helpers ∧ e.to = n.key ∧ k.placed_in(n.key) = {} ∧ n.key ∉ k.tied_none
             ⇒ k.placed_in(e.from) ⊆ governed_files(k, n, refs, helpers)
+          )
+        )
+      )
+    )
+  )
+)
+
+rule r_a_private_helper_governs_what_its_reading_rules_read must then (
+  ∀ k ∈ Crate
+  · (
+    ∀ reader ∈ k.nodes
+    · (
+      ∀ helper ∈ NodePart
+      · (
+        ∀ refs ∈ set[graph.edge[NodeKey]]
+        · (
+          ∀ helpers ∈ set[NodeKey]
+          · (
+            reader.kind = PartKind.rule
+            ∧ helper.key ∈ helpers
+            ∧ reader.key ∈ readers_of(helper.key, refs, helpers)
+            ⇒ read_through(reader.key, refs, helpers) ⊆ related(k, helper, refs, helpers)
           )
         )
       )
@@ -466,7 +587,7 @@ fn unrealized(
       placed(n, has_pub_boundary(krate.nodes))
       ∧ (∃ r ∈ rows · r.node = n.key ∧ r.file = file)
       ∧ ¬ (∃ r ∈ rows · r.node = n.key ∧ carries_declared(r, file, declared))
-      ∧ ¬ (∃ r ∈ rows · r.node = n.key ∧ r.role = CodeRole.tests)
+      ∧ ¬ (∃ r ∈ rows · r.node = n.key ∧ r.role = CodeRole.tests ∧ ¬ r.fallen)
     )
     · n.key
   ),
@@ -479,6 +600,17 @@ fn unrealized(
     · s
   )
 }
+
+fn stub_lacks(krate: Crate, file: path, deliverable: NodeKey) → set[NodeKey] = (
+  match (each r ∈ krate.rows where r.file = file · r.node)
+  | @tied when tied ≠ {} → tied
+  | _ → { deliverable }
+)
+  rule r_a_module_still_a_stub_always_lacks_something must then result ≠ {}
+
+rule r_a_stub_lacks_every_node_a_row_puts_in_it must then (
+  ∀ k ∈ Crate · ∀ r ∈ k.rows · ∀ deliverable ∈ NodeKey · r.node ∈ stub_lacks(k, r.file, deliverable)
+)
 
 fn carries_declared(row: Row, file: path, declared: set[text]) → bool = (
   row.role = CodeRole.carries ∧ row.file = file ∧ row.item ≠ none ∧ row.item ∈ declared
@@ -538,7 +670,7 @@ rule r_an_item_or_a_test_answers_a_placed_node must then (
       · (
         ∀ stands ∈ set[NodeKey]
         · (
-          carries_declared(r, r.file, declared) ∨ r.role = CodeRole.tests
+          carries_declared(r, r.file, declared) ∨ (r.role = CodeRole.tests ∧ ¬ r.fallen)
           ⇒ r.node ∉ unrealized(k, k.rows, r.file, declared, stands).nodes
         )
       )

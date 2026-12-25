@@ -42,6 +42,13 @@ fn pieces_under(pieces: list[Piece], heading: text) → list[Piece]
   )
   | [_, ...@rest], @h → pieces_under(rest, h)
 
+fn links_of(page: text) → list[DocLink]
+  via observed.observed { of = pulldown_cmark }
+fn mermaid_of(page: text) → list[list[DiagramLine]]
+  via observed.observed { of = pulldown_cmark }
+fn left_open(page: text) → bool
+  via observed.observed
+
 fn is_written(pieces: list[Piece], heading: text) → bool = (
   ∃ p ∈ pieces · trim(p.text) ≠ "" ∨ (p.heading ≠ heading ∧ p.heading ≠ "")
 )
@@ -116,7 +123,9 @@ fn states_word(said: text, literal: text) → bool = (
   stands_alone(said, literal)
   ∨ (leading_number(literal) ≠ "" ∧ leading_number(literal) ∈ numbers(said))
 )
-fn stands_alone(said: text, literal: text) → bool ∈ bool where self ⇒ contains(said, literal)
+fn stands_alone(said: text, literal: text) → bool ∈ bool where (
+  (self ⇒ contains(said, literal)) ∧ (said = literal ∧ literal ≠ "" ⇒ self)
+)
 fn leading_number(literal: text) → text ∈ text where starts_with(literal, self)
 fn numbers(said: text) → set[text] ∈ set[text] where (
   ∀ n ∈ self · n ≠ "" ∧ ¬ contains(n, ",") ∧ (contains(said, n) ∨ contains(said, ","))

@@ -3,6 +3,7 @@ use std.observed
 use std.sets
 use language.base { NodeKey }
 use language.code { ItemKind }
+use language.ties { CodeRole }
 use hosting.layers { Direction }
 
 section skeleton_items
@@ -55,13 +56,36 @@ enum HygieneKind = lint_allowed | glob_reexport | unsafe_code | bare_panic | dro
 
 record ImplPlace { declared: path, written: path }
 
+record StatedRow { ties: RowTie, held: bool, carried_elsewhere: bool, placed: bool }
+enum RowTie = to_code { role: CodeRole } | to_no_code
+
+fn row_refused(row: StatedRow) → bool
+  | @r when r.ties = RowTie.to_code { role = CodeRole.carries } → ¬ r.held ∧ r.carried_elsewhere
+  | @r when r.ties = RowTie.to_no_code → r.placed
+  | _ → false
+  rule r_a_crate_s_own_node_is_never_a_duplicate must then row.held ∧ ¬ row.placed ⇒ ¬ result
+
+fn dropped_lints(was: Lints, now: Lints) → set[text] = (
+  was.forbids ∖ now.forbids ∪ (was.denies ∖ (now.forbids ∪ now.denies))
+)
+  rule r_a_lint_may_grow_stricter_and_no_weaker must then (
+    ∀ l ∈ text · (l ∈ was.forbids ∧ l ∉ now.forbids ⇒ l ∈ result) ∧ (l ∈ now.forbids ⇒ l ∉ result)
+  )
+
 record BodyOffer {
   direction: Direction,
   adopted: bool,
   ripple_only: bool,
   stale: bool,
+  root: bool,
+  places_a_node: bool,
+  readable: bool,
+  present: bool,
   marked_stub: bool,
   was_unfinished: bool,
+  children: set[text],
+  declared: set[text],
+  agents_tests: text?,
   copy: set[CopiedItem],
   crate_items: set[DeclaredItem],
   derived: set[text],
@@ -70,60 +94,104 @@ record BodyOffer {
   exported: set[PublicItem],
   untied: set[SourceItem],
   missing_lints: set[text],
+  lints_were: Lints,
+  lints_are: Lints,
   tables: set[TableStruct],
   impls: set[ImplPlace],
   parents: map[path, path],
   oracle_words: set[text],
+  kept_citations: set[text],
+  rows: set[StatedRow],
+  manifest: PackageManifest?,
   changed_untied: set[NodeKey],
+  lagging: set[NodeKey],
+  rewritten: set[NodeKey],
+  answered_unchanged: set[NodeKey],
   scope: ChangeScope?,
   edits: set[OfferedEdit],
+  tests: set[OfferedTest],
   edited_design: bool,
   reported: bool,
   edited_public: set[text],
   reads_as: SourceText
-}
+} where present ∨ (reads_as = no_text ∧ ¬ marked_stub)
 
 enum BodiesGate =
+  | reads_as_rust
+  | rows_sound
+  | manifest_sound
+  | module_written
+  | mod_lines
   | stub_replaced
   | copy_kept
   | nodes_realized
   | tests_kept
   | production_clean
   | oracle_kept_out
+  | nothing_kept_cited
   | changes_tied
+  | changes_carried
   | change_kept_to
   | nothing_leaks
   | items_tied
   | lints_held
+  | lints_kept
   | impls_beside_types
   | keyed_tables
   | edit_said
-  subset over_the_carry = copy_kept | nodes_realized | tests_kept | changes_tied | change_kept_to | nothing_leaks
+  subset of_an_owed_module = module_written | mod_lines | copy_kept | nodes_realized
+  subset over_the_carry = module_written | mod_lines | copy_kept | nodes_realized | tests_kept | changes_tied | changes_carried | change_kept_to | nothing_leaks | lints_kept
   subset for_adopted = nothing_leaks | items_tied | lints_held | impls_beside_types
+  subset of_finished_code = production_clean | nothing_leaks | items_tied | keyed_tables | impls_beside_types
   subset not_of_a_finish = production_clean | items_tied | lints_held | keyed_tables | impls_beside_types
+  subset not_of_a_back = oracle_kept_out | nothing_kept_cited
   subset over_the_back = edit_said
 
 fn gate_refuses(gate: BodiesGate, offer: BodyOffer, at: SourceModule) → bool
+  | reads_as_rust, @o, _ → ¬ o.readable
+  | rows_sound, @o, _ → (∃ r ∈ o.rows · row_refused(r))
+  | manifest_sound, @o, _ → (match o.manifest | none → false | @m → manifest_refused(m))
   | over_the_carry, @o, _ when o.direction ≠ Direction.carry → false
   | over_the_back, @o, _ when o.direction ≠ Direction.back → false
+  | not_of_a_back, @o, _ when o.direction = Direction.back → false
   | not_of_a_finish, @o, _ when o.direction = Direction.finish → false
   | for_adopted, @o, _ when ¬ o.adopted → false
-  | nothing_leaks, @o, _ → (∃ i ∈ o.exported · leaks(i))
+  | of_an_owed_module, @o, _ when ¬ o.stale → false
+  | of_finished_code, @o, @m when is_neighbour_s_stub(o, m) → false
+  | module_written, @o, _ → ¬ o.present ∧ (o.root ∨ o.places_a_node)
+  | mod_lines, @o, _ → o.present ∧ ¬ mod_lines_match(o.children, o.declared, o.agents_tests)
+  | nothing_kept_cited, @o, _ → o.kept_citations ≠ {}
+  | changes_carried, @o, _ → sent_back(o.lagging, o.rewritten, o.answered_unchanged) ≠ {}
+  | lints_kept, @o, _ → o.root ∧ dropped_lints(o.lints_were, o.lints_are) ≠ {}
+  | nothing_leaks, @o, _ → (∃ i ∈ o.exported · leaks_anew(o.scope, i))
   | items_tied, @o, _ → ¬ o.ripple_only ∧ o.untied ≠ {}
   | lints_held, @o, _ → o.missing_lints ≠ {}
   | impls_beside_types, @o, _ → (
     ∃ i ∈ o.impls · ¬ is_allowed_impl_location(i.declared, i.written, o.parents)
   )
   | keyed_tables, @o, _ → (∃ t ∈ o.tables · ¬ keyed(t))
-  | stub_replaced, @o, @m → o.marked_stub ∧ (o.stale ∨ m.state ≠ stub)
-  | copy_kept, @o, _ → missing_from_code(o.copy, o.crate_items, o.derived) ≠ {}
+  | stub_replaced, @o, @m → o.marked_stub ∧ ¬ is_neighbour_s_stub(o, m)
+  | copy_kept, @o, _ → (
+    (o.present ∨ o.root ∨ o.places_a_node)
+    ∧ missing_from_code(o.copy, o.crate_items, o.derived) ≠ {}
+  )
   | nodes_realized, @o, _ → ¬ o.ripple_only ∧ (o.lacks.nodes ≠ {} ∨ o.lacks.items ≠ {})
   | tests_kept, @o, @m → (m.state = stub ∨ o.was_unfinished) ∧ ¬ (m.held.tests ⊆ o.reads_as.tests)
   | production_clean, @o, _ → (o.direction = Direction.carry ∨ o.adopted) ∧ o.hygiene ≠ {}
   | oracle_kept_out, @o, _ → o.direction ≠ Direction.back ∧ o.oracle_words ≠ {}
   | changes_tied, @o, _ → o.changed_untied ≠ {}
-  | change_kept_to, @o, _ → asks_too_much(o.scope, o.edits) ≠ {}
+  | change_kept_to, @o, _ → (
+    asks_too_much(o.scope, o.edits) ≠ {} ∨ tests_disturbed(o.scope, o.tests) ≠ {}
+  )
   | edit_said, @o, _ → ¬ o.edited_design ∧ ¬ o.reported ∧ o.edited_public ≠ {}
+
+fn is_neighbour_s_stub(offer: BodyOffer, at: SourceModule) → bool = (
+  offer.direction = Direction.carry
+  ∧ offer.marked_stub
+  ∧ ¬ offer.stale
+  ∧ ¬ offer.root
+  ∧ at.state = stub
+)
 
 fn bodies_accept(offer: BodyOffer, at: SourceModule) → bool = (
   ∀ g ∈ BodiesGate · ¬ gate_refuses(g, offer, at)
@@ -136,16 +204,20 @@ rule r_an_accepted_carry_is_whole must then (
     · (
       o.direction = Direction.carry ∧ o.stale ∧ ¬ o.ripple_only ∧ bodies_accept(o, m)
       ⇒ (
-        ¬ o.marked_stub
+        o.readable
+        ∧ ¬ o.marked_stub
+        ∧ (o.present ∨ ¬ (o.root ∨ o.places_a_node))
+        ∧ (o.present ⇒ o.children ⊆ o.declared)
         ∧ o.lacks.nodes = {}
         ∧ o.lacks.items = {}
         ∧ o.changed_untied = {}
+        ∧ o.lagging ⊆ o.rewritten ∪ o.answered_unchanged
         ∧ o.hygiene = {}
         ∧ o.oracle_words = {}
         ∧ (
           ∀ c ∈ o.copy
           · (
-            c.public ∧ ¬ c.test ∧ ¬ c.of_private_type
+            o.present ∧ c.public ∧ ¬ c.test ∧ ¬ c.of_private_type
             ⇒ c.item ∈ o.crate_items ∨ c.item.symbol ∈ o.derived
           )
         )
@@ -159,11 +231,54 @@ rule r_a_carry_touches_no_unedited_node_s_surface_or_tests must then (
   · (
     ∀ m ∈ SourceModule
     · (
-      ∀ e ∈ o.edits
-      · (
-        o.direction = Direction.carry ∧ bodies_accept(o, m)
-        ⇒ ¬ refuses_unasked(o.scope, e.nodes, e.was, e.after)
+      o.direction = Direction.carry ∧ bodies_accept(o, m)
+      ⇒ (
+        (∀ e ∈ o.edits · ¬ refuses_unasked(o.scope, e.nodes, e.was, e.after))
+        ∧ (
+          ∀ s ∈ ChangeScope
+          · (
+            ∀ t ∈ o.tests
+            · o.scope = s ∧ t.nodes ≠ {} ∧ ¬ holds(s, t.nodes) ∧ t.was ≠ none ⇒ t.after = t.was
+          )
+        )
       )
+    )
+  )
+)
+
+rule r_no_direction_takes_a_file_that_does_not_read_or_a_row_that_lies must then (
+  ∀ o ∈ BodyOffer
+  · (
+    ∀ m ∈ SourceModule
+    · (
+      bodies_accept(o, m)
+      ⇒ (
+        o.readable
+        ∧ (∀ r ∈ o.rows · ¬ row_refused(r))
+        ∧ (∀ p ∈ PackageManifest · o.manifest = p ⇒ ¬ manifest_refused(p))
+      )
+    )
+  )
+)
+
+rule r_a_carry_never_weakens_a_crate_root_s_lints must then (
+  ∀ o ∈ BodyOffer
+  · (
+    ∀ m ∈ SourceModule
+    · (
+      o.direction = Direction.carry ∧ o.root ∧ bodies_accept(o, m)
+      ⇒ o.lints_were.forbids ⊆ o.lints_are.forbids ∧ ¬ o.marked_stub
+    )
+  )
+)
+
+rule r_a_helper_may_go_into_a_neighbour_s_stub must then (
+  ∀ o ∈ BodyOffer
+  · (
+    ∀ m ∈ SourceModule
+    · (
+      is_neighbour_s_stub(o, m)
+      ⇒ (∀ g ∈ BodiesGate.of_finished_code ∪ BodiesGate.of_an_owed_module · ¬ gate_refuses(g, o, m))
     )
   )
 )
@@ -173,11 +288,15 @@ rule r_an_adopted_crate_leaves_a_carry_tied_and_shut must then (
   · (
     ∀ m ∈ SourceModule
     · (
-      o.direction = Direction.carry ∧ o.adopted ∧ ¬ o.ripple_only ∧ bodies_accept(o, m)
+      o.direction = Direction.carry
+      ∧ o.adopted
+      ∧ ¬ o.ripple_only
+      ∧ ¬ o.marked_stub
+      ∧ bodies_accept(o, m)
       ⇒ (
         o.untied = {}
         ∧ o.missing_lints = {}
-        ∧ (∀ i ∈ o.exported · ¬ leaks(i))
+        ∧ (o.scope = none ⇒ (∀ i ∈ o.exported · ¬ leaks(i)))
         ∧ (∀ t ∈ o.tables · keyed(t))
       )
     )
@@ -215,6 +334,15 @@ rule r_a_clean_result_is_accepted must then (
     ∀ m ∈ SourceModule
     · (
       ¬ o.marked_stub
+      ∧ o.readable
+      ∧ o.present
+      ∧ o.children = o.declared
+      ∧ o.rows = {}
+      ∧ o.manifest = none
+      ∧ o.kept_citations = {}
+      ∧ o.lagging ⊆ o.rewritten
+      ∧ o.lints_were = o.lints_are
+      ∧ o.tests = {}
       ∧ o.copy = {}
       ∧ o.lacks = Unrealized { nodes = {}, items = {} }
       ∧ m.held.tests ⊆ o.reads_as.tests
@@ -232,6 +360,11 @@ rule r_a_clean_result_is_accepted must then (
     )
   )
 )
+
+fn bodies_no_question(direction: Direction, asked: set[CodeUnit], stand: set[CodeUnit]) → bool = (
+  direction = Direction.carry ∧ sets.disjoint(asked, stand)
+)
+  rule r_a_module_that_stands_is_always_asked_for must then ∀ u ∈ asked · u ∈ stand ⇒ ¬ result
 
 section source_module_life
 
@@ -259,6 +392,7 @@ machine module_life over SourceModule.state on ModuleEvent initial absent otherw
   absent, stub on copy_accepted { @seed } → stub do write_module(seed)
   absent, stub, written on body_offered { @offer }
     | ¬ bodies_accept(offer, SourceModule { state, held }) → stay
+    | ¬ offer.present → absent do write_module(no_text)
     | offer.marked_stub → stub do write_module(offer.reads_as)
     | else → written do write_module(offer.reads_as)
   stub on body_dropped { needed = false }
@@ -274,12 +408,12 @@ machine module_life over SourceModule.state on ModuleEvent initial absent otherw
   stub, written on person_removed → absent do write_module(no_text)
   rule r_no_layer_turns_code_back_into_a_stub must when (
     copy_accepted ∨ body_offered ∨ help_offered ∨ comments_offered
-  ) then state = written ⇒ state' = written
+  ) then state = written ⇒ state' ≠ stub
   rule r_the_bodies_keep_the_tests_written_before_them must when body_offered { @offer } then (
     state = stub ∧ offer.direction = Direction.carry ⇒ held.tests ⊆ held'.tests
   )
   rule r_a_module_a_carry_owes_is_no_stub_after_it must when body_offered { @offer } then (
-    offer.stale ∧ held' ≠ held ⇒ state' = written
+    offer.stale ∧ held' ≠ held ⇒ state' ≠ stub
   )
   rule r_a_help_pass_changes_help_alone must when help_offered then (
     held'.logic = held.logic ∧ held'.tests = held.tests

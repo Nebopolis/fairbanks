@@ -84,7 +84,10 @@ fn stripped(mode: StripMode, comments: set[Comment]) → set[Comment]
 
 fn harvested_hints(mode: StripMode, comments: set[Comment]) → set[Comment] = (
   each c ∈ stripped(mode, comments)
-  where ¬ (mode = StripMode.fresh ∧ c.form ∈ { CommentForm.item_doc, CommentForm.module_doc })
+  where (
+    trim(c.text) ∉ { "", "fair-skeleton-stub" }
+    ∧ ¬ (mode = StripMode.fresh ∧ c.form ∈ { CommentForm.item_doc, CommentForm.module_doc })
+  )
   · c
 )
 
@@ -100,14 +103,17 @@ rule r_a_new_comment_is_kept_as_a_hint must then (
   ∀ c ∈ Comment
   · (
     ∀ standing ∈ set[Comment]
-    · c ∉ standing ⇒ harvested_hints(StripMode.incremental { standing }, { c }) = { c }
+    · (
+      trim(c.text) ∉ { "", "fair-skeleton-stub" } ∧ c ∉ standing
+      ⇒ harvested_hints(StripMode.incremental { standing }, { c }) = { c }
+    )
   )
 )
 
 rule r_a_replaced_line_comment_is_a_hint must then (
   ∀ c ∈ Comment
   · (
-    c.form ∈ { CommentForm.line, CommentForm.block }
+    c.form ∈ { CommentForm.line, CommentForm.block } ∧ trim(c.text) ∉ { "", "fair-skeleton-stub" }
     ⇒ harvested_hints(StripMode.fresh, { c }) = { c }
   )
 )

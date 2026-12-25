@@ -6,7 +6,14 @@ use language.ties { CodeRole }
 
 section adopted_ties
 
-record SourceItem { file: path, symbol: text, kind: ItemKind, test: bool, macro_generated: bool }
+record SourceItem {
+  file: path,
+  symbol: text,
+  name: text,
+  kind: ItemKind,
+  test: bool,
+  macro_generated: bool
+}
 
 pub record DanglingItem { path: path, symbol: text }
 
@@ -18,7 +25,10 @@ pub record CrateDangling {
 } where length(dangling) ≤ checked
 
 fn owes_a_tie(item: SourceItem) → bool = (
-  requires_tie(item.kind) ∧ ¬ item.test ∧ ¬ item.macro_generated
+  (under(item.file, "src") ∨ item.file = "build.rs")
+  ∧ requires_tie(item.kind)
+  ∧ ¬ item.test
+  ∧ ¬ item.macro_generated
 )
 
 fn dangling(items: set[SourceItem], rows: set[Row]) → set[SourceItem] = (
@@ -52,12 +62,7 @@ rule r_only_an_item_s_own_carries_row_clears_it must then (
     ∀ r ∈ Row
     · (
       i ∈ dangling({ i }, { r })
-      ⇔ (
-        requires_tie(i.kind)
-        ∧ ¬ i.test
-        ∧ ¬ i.macro_generated
-        ∧ (r.role ≠ CodeRole.carries ∨ r.file ≠ i.file ∨ r.item ≠ i.symbol)
-      )
+      ⇔ owes_a_tie(i) ∧ (r.role ≠ CodeRole.carries ∨ r.file ≠ i.file ∨ r.item ≠ i.symbol)
     )
   )
 )
@@ -93,25 +98,46 @@ section adopted_surface
 
 record PublicItem {
   carries: set[NodePart],
+  crate_exports: bool,
+  was: Face?,
+  after: Face?,
   open_enum: bool,
   public_fields: set[text],
-  root_exports_it: bool,
+  untouched_root_exports_it: bool,
   opaque_fields: set[text]?
 }
 
 fn leaks(item: PublicItem) → bool = (
-  (item.carries ≠ {} ∧ (∀ n ∈ item.carries · ¬ n.public) ∧ ¬ item.root_exports_it)
-  ∨ (
-    match item.opaque_fields
-    | none → false
-    | @stated → item.open_enum ∨ ¬ (item.public_fields ⊆ stated)
+  item.crate_exports
+  ∧ item.carries ≠ {}
+  ∧ (
+    match (∃ n ∈ item.carries · n.public)
+    | false → ¬ item.untouched_root_exports_it
+    | true → (
+      match item.opaque_fields
+      | none → false
+      | @stated → item.open_enum ∨ ¬ (item.public_fields ⊆ stated)
+    )
   )
 )
+
+fn leaks_anew(scope: ChangeScope?, item: PublicItem) → bool = (
+  leaks(item)
+  ∧ (
+    scope = none
+    ∨ holds(scope, each n ∈ item.carries · n.key)
+    ∨ face_change(item.was, item.after) ≠ none
+  )
+)
+  rule r_a_leak_that_stood_is_no_change_of_this_carry must then (
+    ∀ s ∈ ChangeScope
+    · scope = s ∧ ¬ holds(s, each n ∈ item.carries · n.key) ∧ item.was = item.after ⇒ ¬ result
+  )
 
 rule r_an_exported_item_carries_an_exported_node must then (
   ∀ i ∈ PublicItem
   · (
-    i.carries ≠ {} ∧ ¬ i.root_exports_it ∧ i.opaque_fields = none
+    i.crate_exports ∧ i.carries ≠ {} ∧ ¬ i.untouched_root_exports_it ∧ i.opaque_fields = none
     ⇒ leaks(i)
     ⇔ ¬ (∃ n ∈ i.carries · n.public)
   )
@@ -121,7 +147,10 @@ rule r_an_opaque_record_shows_only_the_fields_the_design_marks must then (
   ∀ i ∈ PublicItem
   · (
     ∀ marked ∈ set[text]
-    · i.opaque_fields = marked ∧ ¬ leaks(i) ⇒ i.public_fields ⊆ marked ∧ ¬ i.open_enum
+    · (
+      i.crate_exports ∧ (∃ n ∈ i.carries · n.public) ∧ i.opaque_fields = marked ∧ ¬ leaks(i)
+      ⇒ i.public_fields ⊆ marked ∧ ¬ i.open_enum
+    )
   )
 )
 
@@ -158,7 +187,7 @@ rule r_a_forbidden_lint_is_denied_too must then (
   ∀ l ∈ LintRoot · held_forbids(l) ⊆ held_denies(l) ∧ sets.disjoint(held_forbids(l), weakened(l))
 )
 
-fn lints_missing(at: LintRoot, skeleton_copy: bool) → set[text]
+fn lints_missing(at: LintRoot, still_a_stub: bool) → set[text]
   | @l, true → required_forbid_lints ∖ held_forbids(l)
   | @l, false → required_forbid_lints ∖ held_forbids(l) ∪ (required_deny_lints ∖ held_denies(l))
 

@@ -109,6 +109,9 @@ fn audits(layer: CodeLayer, krate: CrateDecl, stubs_left: bool, has_cli: bool) �
   rule r_only_an_adopted_crate_the_layers_write_is_audited must then (
     result ⇒ krate.adopted ∧ ¬ krate.ties_only
   )
+  rule r_a_crate_with_no_command_gets_no_help_audit must then (
+    layer = CodeLayer.cli_docs ∧ ¬ has_cli ⇒ ¬ result
+  )
 
 section code_target_index
 

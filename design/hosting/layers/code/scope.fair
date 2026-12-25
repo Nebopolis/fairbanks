@@ -31,6 +31,29 @@ rule r_an_edited_node_is_always_owed must then (
   )
 )
 
+fn scope_of(
+  owed: set[NodeKey],
+  tied: set[NodeKey],
+  within: map[NodeKey, set[NodeKey]]
+) → ChangeScope = ChangeScope {
+  edited = (
+    owed ∪ sets.union_all(each n ∈ owed · match lookup(within, n) | none → {} | @under → under)
+  ),
+  tied,
+  within
+}
+
+rule r_the_code_of_an_owed_node_is_the_change_s_to_write must then (
+  ∀ owed, tied ∈ set[NodeKey]
+  · ∀ within ∈ map[NodeKey, set[NodeKey]] · ∀ n ∈ owed · holds(scope_of(owed, tied, within), { n })
+)
+
+fn sent_back(
+  lagging: set[NodeKey],
+  rewritten: set[NodeKey],
+  answered_unchanged: set[NodeKey]
+) → set[NodeKey] = lagging ∖ (rewritten ∪ answered_unchanged)
+
 fn holds(scope: ChangeScope, nodes: set[NodeKey]) → bool = (
   ∃ n ∈ nodes
   · (
@@ -129,4 +152,20 @@ record OfferedEdit { nodes: set[NodeKey], was: Face?, after: Face? }
 
 fn asks_too_much(scope: ChangeScope?, edits: set[OfferedEdit]) → set[OfferedEdit] = (
   each e ∈ edits where refuses_unasked(scope, e.nodes, e.was, e.after) · e
+)
+
+record OfferedTest { nodes: set[NodeKey], was: text?, after: text? }
+
+fn tests_disturbed(scope: ChangeScope?, tests: set[OfferedTest]) → set[OfferedTest] = (
+  each t ∈ tests
+  where scope ≠ none ∧ t.nodes ≠ {} ∧ ¬ holds(scope, t.nodes) ∧ t.was ≠ none ∧ t.after ≠ t.was
+  · t
+)
+
+rule r_a_new_test_of_an_unedited_node_is_welcome must then (
+  ∀ s ∈ ChangeScope?
+  · (
+    ∀ ns ∈ set[NodeKey]
+    · ∀ a ∈ text · tests_disturbed(s, { OfferedTest { nodes = ns, was = none, after = a } }) = {}
+  )
 )

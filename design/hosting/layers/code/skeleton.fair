@@ -1,6 +1,7 @@
 # fair
 use std.graph
 use std.sets
+use language.ties { CodeRole }
 use hosting.layers { Direction }
 
 section skeleton_relocation
@@ -94,10 +95,15 @@ record CopyOffer {
   structs: set[StructCopy],
   tables: set[TableStruct],
   exported: set[PublicItem],
+  scope: ChangeScope?,
   lacks: Unrealized,
   missing_ops: set[text],
   missing_lints: set[text],
-  kept_citations: set[text]
+  kept_citations: set[text],
+  rows: set[StatedRow],
+  stranded: set[text],
+  denies_stranded: bool,
+  closed_seams: set[text]
 }
 
 record OfferedFieldRead { from: set[path], reached: set[path] }
@@ -114,6 +120,9 @@ enum SkeletonGate =
   | declared_ops
   | crate_lints
   | nothing_kept_cited
+  | carried_once
+  | nothing_stranded
+  | seams_open
   subset for_adopted = nothing_leaks | crate_lints
 
 fn copy_refuses(gate: SkeletonGate, offer: CopyOffer, adopted: bool, module_count: int) → bool
@@ -126,11 +135,17 @@ fn copy_refuses(gate: SkeletonGate, offer: CopyOffer, adopted: bool, module_coun
     n > 1 ∧ (∃ s ∈ o.structs · s.visible_outside ∧ ¬ (constructible(s) ∧ inspectable(s)))
   )
   | keyed_tables, @o, _, _ → (∃ t ∈ o.tables · ¬ keyed(t))
-  | nothing_leaks, @o, _, _ → (∃ i ∈ o.exported · leaks(i))
+  | nothing_leaks, @o, _, _ → (∃ i ∈ o.exported · leaks_anew(o.scope, i))
   | nodes_realized, @o, _, _ → o.lacks.nodes ≠ {} ∨ o.lacks.items ≠ {}
   | declared_ops, @o, _, _ → o.missing_ops ≠ {}
   | crate_lints, @o, _, _ → o.missing_lints ≠ {}
   | nothing_kept_cited, @o, _, _ → o.kept_citations ≠ {}
+  | carried_once, @o, _, _ → (
+    ∃ r ∈ o.rows
+    · r.ties = RowTie.to_code { role = CodeRole.carries } ∧ ¬ r.held ∧ r.carried_elsewhere
+  )
+  | nothing_stranded, @o, @a, _ → (a ∨ o.denies_stranded) ∧ o.stranded ≠ {}
+  | seams_open, @o, _, @n → n > 1 ∧ o.closed_seams ≠ {}
 
 fn skeleton_accepts(
   direction: Direction,

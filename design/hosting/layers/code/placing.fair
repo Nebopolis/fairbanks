@@ -1,6 +1,7 @@
 # fair
 use std.sets
 use language.base { NodeKey }
+use language.code { ItemKind }
 use language.ties { CodeRole }
 
 section map_answers
@@ -112,18 +113,43 @@ section ties_pass
 
 record Candidate { node: NodeKey, item: SourceItem }
 
+fn homes(krate: Crate, node: NodePart) → set[path] = (
+  match node.parent
+  | @p when p ≠ none ∧ krate.placed_in(node.key) = {} → krate.placed_in(p)
+  | _ → krate.placed_in(node.key)
+)
+
+fn searched(krate: Crate, node: NodePart, home_answers: bool) → set[path] = (
+  match homes(krate, node)
+  | @at when at ≠ {} ∧ (node.parent = none ∨ home_answers) → at
+  | _ → krate.modules()
+)
+
+rule r_a_placed_node_is_looked_for_only_where_it_is_placed must then (
+  ∀ k ∈ Crate
+  · (
+    ∀ n ∈ NodePart
+    · (
+      ∀ b ∈ bool
+      · n.parent = none ∧ k.placed_in(n.key) ≠ {} ⇒ searched(k, n, b) = k.placed_in(n.key)
+    )
+  )
+)
+
 fn candidates(
   node: NodeKey,
   named: text,
   wanted: Answer,
+  files: set[path],
   items: set[SourceItem],
   rows: set[Row]
 ) → set[Candidate] = (
   each i ∈ items
   where (
-    i.kind ∈ wanted.kinds
+    i.file ∈ files
+    ∧ i.kind ∈ wanted.kinds
     ∧ ¬ i.macro_generated
-    ∧ i.symbol = named
+    ∧ (match wanted.kinds = { ItemKind.method } | true → i.symbol = named | false → i.name = named)
     ∧ (∀ r ∈ rows · r.file = i.file ⇒ r.item ≠ i.symbol)
   )
   · Candidate { node, item = i }
@@ -140,15 +166,13 @@ rule r_a_taken_item_and_one_of_another_kind_are_no_candidates must then (
         · (
           ∀ rows ∈ set[Row]
           · (
-            ∀ i ∈ items
+            ∀ c ∈ candidates(n, named, a, sets.set_of([lib_rs]), items, rows)
             · (
-              Candidate { node = n, item = i } ∈ candidates(n, named, a, items, rows)
-              ⇔ (
-                i.kind ∈ a.kinds
-                ∧ ¬ i.macro_generated
-                ∧ i.symbol = named
-                ∧ ¬ (∃ r ∈ rows · r.file = i.file ∧ r.item = i.symbol)
-              )
+              c.item ∈ items
+              ∧ c.item.file = lib_rs
+              ∧ c.item.kind ∈ a.kinds
+              ∧ ¬ c.item.macro_generated
+              ∧ ¬ (∃ r ∈ rows · r.file = c.item.file ∧ r.item = c.item.symbol)
             )
           )
         )
@@ -167,7 +191,7 @@ fn asked_of_a_worker(krate: Crate, answered: set[NodeKey], candidates: set[Candi
   each n ∈ answered
   where (
     krate.decl.carried()
-    ∧ (∃ f ∈ krate.found · ¬ under(f, "tests"))
+    ∧ (∃ f ∈ krate.found · ¬ is_test_file(f))
     ∧ n ∉ krate.tied_none
     ∧ ¬ (∃ r ∈ krate.rows · r.node = n ∧ r.role ≠ CodeRole.places)
     ∧ ¬ (∃ c ∈ linked(candidates) · c.node = n)
@@ -190,7 +214,7 @@ rule r_a_node_the_linker_leaves_is_asked_of_a_worker must then (
       ∀ n ∈ ns
       · (
         k.decl.carried()
-        ∧ (∃ f ∈ k.found · ¬ under(f, "tests"))
+        ∧ (∃ f ∈ k.found · ¬ is_test_file(f))
         ∧ n ∉ k.tied_none
         ∧ (∀ r ∈ k.rows · r.node ≠ n)
         ⇒ n ∈ asked_of_a_worker(k, ns, {})

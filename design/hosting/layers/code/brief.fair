@@ -7,7 +7,13 @@ section scoped_design
 const max_inline_fair_bytes: int = 24_000
 const max_overflow_pointers: int = 64
 
-record Excerpt { node: NodeKey, private_helper: bool, bytes: (int where self ≥ 0) }
+record Excerpt {
+  node: NodeKey,
+  kind: PartKind,
+  private_helper: bool,
+  named_by_the_surface: bool,
+  bytes: (int where self ≥ 0)
+}
 
 record ScopedFair {
   inlined: list[Excerpt],
@@ -16,18 +22,31 @@ record ScopedFair {
 }
 
 fn excerpts_shown(layer: CodeLayer, scoped: set[Excerpt]) → set[Excerpt]
-  | CodeLayer.skeleton, @es → (each e ∈ es where ¬ e.private_helper · e)
+  | CodeLayer.skeleton, @es → (
+    each e ∈ es
+    where (
+      ¬ e.private_helper
+      ∨ e.kind = PartKind.const
+      ∨ (e.kind ∈ { PartKind.record, PartKind.enum, PartKind.type } ∧ e.named_by_the_surface)
+    )
+    · e
+  )
   | _, @es → es
 
-fn push_scoped_fair(ordered: list[Excerpt]) → ScopedFair ∈ ScopedFair where (
-  (sum e ∈ self.inlined · e.bytes) ≤ max_inline_fair_bytes
+fn push_scoped_fair(
+  ordered: list[Excerpt],
+  heading: (int where self ≥ 0)
+) → ScopedFair ∈ ScopedFair where (
+  (self.inlined = [] ∨ heading + (sum e ∈ self.inlined · e.bytes) ≤ max_inline_fair_bytes)
   ∧ length(self.pointed_at) ≤ max_overflow_pointers
   ∧ take(ordered, length(self.inlined) + length(self.pointed_at)) = self.inlined ++ self.pointed_at
   ∧ self.omitted = length(ordered) - length(self.inlined) - length(self.pointed_at)
   ∧ (
     match self.pointed_at
     | [] → true
-    | [@next, ...@rest] → (sum e ∈ self.inlined · e.bytes) + next.bytes > max_inline_fair_bytes
+    | [@next, ...@rest] → (
+      heading + (sum e ∈ self.inlined · e.bytes) + next.bytes > max_inline_fair_bytes
+    )
   )
   ∧ (self.omitted > 0 ⇒ length(self.pointed_at) = max_overflow_pointers)
 )
@@ -37,9 +56,9 @@ rule r_each_scoped_node_is_shown_named_or_counted must then (
   · (
     length(es)
     = (
-      length(push_scoped_fair(es).inlined)
-      + length(push_scoped_fair(es).pointed_at)
-      + push_scoped_fair(es).omitted
+      length(push_scoped_fair(es, 0).inlined)
+      + length(push_scoped_fair(es, 0).pointed_at)
+      + push_scoped_fair(es, 0).omitted
     )
   )
 )
@@ -49,7 +68,11 @@ rule r_a_skeleton_brief_hides_private_helpers must then (
   · (
     ∀ e ∈ es
     · (
-      (e ∈ excerpts_shown(CodeLayer.skeleton, es) ⇔ ¬ e.private_helper)
+      (
+        e.private_helper ∧ e.kind ∈ { PartKind.fn, PartKind.effect }
+        ⇒ e ∉ excerpts_shown(CodeLayer.skeleton, es)
+      )
+      ∧ (¬ e.private_helper ⇒ e ∈ excerpts_shown(CodeLayer.skeleton, es))
       ∧ e ∈ excerpts_shown(CodeLayer.bodies, es)
     )
   )
@@ -92,13 +115,12 @@ fn select_prioritized_examples(candidates: set[CallerLine]) → set[CallerLine] 
 
 fn caller_sources(consumers: set[path], own: path, sources: map[path, bool]) → set[path] = (
   each f ∈ sets.keys(sources)
-  where ¬ under(f, own) ∧ (∃ c ∈ consumers · under(f, c)) ∧ lookup(sources, f) = true
+  where (∃ c ∈ consumers · c ≠ own ∧ under(f, c)) ∧ lookup(sources, f) = true
   · f
 )
 
 rule r_a_crate_is_never_its_own_example must then (
-  ∀ cs ∈ set[path]
-  · ∀ own ∈ path · ∀ src ∈ map[path, bool] · ∀ f ∈ caller_sources(cs, own, src) · ¬ under(f, own)
+  ∀ own ∈ path · ∀ src ∈ map[path, bool] · caller_sources({ own }, own, src) = {}
 )
 
 rule r_a_first_call_is_always_shown must then (
@@ -117,6 +139,7 @@ fn shown_exports(exports: set[UpstreamExport]) → set[UpstreamExport] ∈ set[U
   self ⊆ exports
   ∧ (∀ e ∈ exports · e.kind ≠ ExportKind.core_type ⇒ e ∈ self)
   ∧ (count e ∈ self · e.kind = ExportKind.core_type) ≤ max_core_types
+  ∧ (exports ⊆ self ∨ (count e ∈ self · e.kind = ExportKind.core_type) = max_core_types)
 )
 
 rule r_a_macro_a_trait_and_a_function_are_never_cut must then (

@@ -41,6 +41,9 @@ fn reads_node(layer: CodeLayer, answered: bool) → PartRead?
   rule r_a_layer_reads_an_answered_node_s_text_no_more must then (
     answered ⇒ result ≠ PartRead.content
   )
+  rule r_new_words_of_an_answered_node_still_reach_its_code must then (
+    layer = CodeLayer.bodies ⇒ result ∈ { PartRead.content, PartRead.stamped }
+  )
 
 fn skeleton_waits_on(krate: Crate, file: path, children: set[path]) → set[NodeKey] = (
   krate.unplaced_nodes()
@@ -50,7 +53,13 @@ fn skeleton_waits_on(krate: Crate, file: path, children: set[path]) → set[Node
       placed(n, has_pub_boundary(krate.nodes))
       ∧ (
         ¬ sets.disjoint(krate.placed_in(n.key), children ∪ { file })
-        ∨ (is_crate_root(file) ∧ (∀ r ∈ krate.rows · r.file = file ⇒ r.role = CodeRole.tests))
+        ∨ (
+          is_crate_root(file)
+          ∧ ¬ (
+            ∃ m ∈ krate.nodes
+            · placed(m, has_pub_boundary(krate.nodes)) ∧ file ∈ krate.placed_in(m.key)
+          )
+        )
       )
     )
     · n.key
@@ -89,10 +98,16 @@ rule r_a_root_with_nothing_of_its_own_waits_on_the_whole_map must then (
   )
 )
 
-fn upstream_needs(own: NodeKey, siblings: set[NodeKey], uses: set[graph.edge[NodeKey]]) → set[
-  NodeKey
-] = (
-  graph.reach(uses, { own } ∪ (each e ∈ uses where e.from ∈ siblings ∧ e.to ∉ siblings · e.to))
+fn upstream_needs(
+  own: NodeKey,
+  siblings: set[NodeKey],
+  builds_on: set[graph.edge[NodeKey]],
+  uses: set[graph.edge[NodeKey]]
+) → set[NodeKey] = (
+  graph.reach(
+    builds_on ∪ uses,
+    { own } ∪ (each e ∈ builds_on where e.from ∈ siblings ∧ e.to ∉ siblings · e.to)
+  )
   ∖ { own }
 )
 
@@ -101,18 +116,53 @@ rule r_a_crate_waits_on_all_it_and_its_workspace_build_on must then (
   · (
     ∀ siblings ∈ set[NodeKey]
     · (
-      ∀ uses ∈ set[graph.edge[NodeKey]]
+      ∀ builds_on, uses ∈ set[graph.edge[NodeKey]]
       · (
-        ∀ e ∈ uses
-        · (
-          e.from = own
-          ∨ e.from ∈ upstream_needs(own, siblings, uses)
-          ∨ (e.from ∈ siblings ∧ e.to ∉ siblings)
-          ⇒ e.to = own ∨ e.to ∈ upstream_needs(own, siblings, uses)
+        (
+          ∀ e ∈ builds_on ∪ uses
+          · (
+            e.from = own ∨ e.from ∈ upstream_needs(own, siblings, builds_on, uses)
+            ⇒ e.to = own ∨ e.to ∈ upstream_needs(own, siblings, builds_on, uses)
+          )
+        )
+        ∧ (
+          ∀ e ∈ builds_on
+          · (
+            e.from ∈ siblings ∧ e.to ∉ siblings
+            ⇒ e.to = own ∨ e.to ∈ upstream_needs(own, siblings, builds_on, uses)
+          )
         )
       )
     )
   )
+)
+
+enum OutsideWait = upstream_crates | first_tests | covering_pages
+
+fn waits_outside(layer: CodeLayer, tests_come_first: bool) → set[OutsideWait]
+  | CodeLayer.skeleton, _ → { OutsideWait.upstream_crates }
+  | CodeLayer.bodies, true → { OutsideWait.upstream_crates, OutsideWait.first_tests }
+  | CodeLayer.bodies, false → { OutsideWait.upstream_crates }
+  | { CodeLayer.cli_docs, CodeLayer.comments }, _ → { OutsideWait.covering_pages }
+  | _, _ → {}
+  rule r_no_page_holds_up_the_code_it_waits_for must then (
+    OutsideWait.covering_pages ∈ result ⇒ CodeChange.code ∉ layer.may_change()
+  )
+
+rule r_words_in_the_code_follow_the_pages_that_cover_it must then (
+  ∀ l ∈ CodeLayer
+  · (
+    CodeChange.comment ∈ l.may_change() ∧ CodeChange.code ∉ l.may_change()
+    ⇒ waits_outside(l, true) = { OutsideWait.covering_pages }
+  )
+)
+
+fn parts_given(krate: Crate, file: path, governing: set[NodeKey]) → set[NodeKey] = (
+  governing ∪ (each r ∈ krate.rows where r.file = file · r.node)
+)
+
+rule r_a_page_can_wait_for_a_node_no_item_carries_yet must then (
+  ∀ k ∈ Crate · ∀ r ∈ k.rows · r.role = CodeRole.places ⇒ r.node ∈ parts_given(k, r.file, {})
 )
 
 fn comments_wait_on_root(file: path, root: path, crate_lines: int) → bool = (
