@@ -342,6 +342,35 @@ rule r_a_check_of_another_tree_proves_nothing must then (
   · ∀ handed ∈ ReadCommit · ran.on_tree ≠ handed ⇒ ¬ checks_heard({ ran.check }, { ran }, handed)
 )
 
+fn hand_in_takes_over(ran: CheckRun, ended: CheckEnd, handed: ReadCommit) = (
+  is_evidence(ran, handed)
+  ∧ check_of_tree(ended)
+  ∧ ended ≠ CheckEnd.no_verdict { why = NoVerdict.stopped }
+)
+
+rule r_a_hand_in_never_takes_over_a_stopped_run must then (
+  ∀ ran ∈ CheckRun
+  · (
+    ∀ handed ∈ ReadCommit
+    · ¬ hand_in_takes_over(ran, CheckEnd.no_verdict { why = NoVerdict.stopped }, handed)
+  )
+)
+
+rule r_a_hand_in_takes_over_other_evidence_of_the_tree must then (
+  ∀ ran ∈ CheckRun
+  · (
+    ∀ ended ∈ CheckEnd
+    · (
+      ∀ handed ∈ ReadCommit
+      · (
+        ended ≠ CheckEnd.no_verdict { why = NoVerdict.stopped }
+        ⇒ hand_in_takes_over(ran, ended, handed)
+        ⇔ check_of_tree(ended) ∧ is_evidence(ran, handed)
+      )
+    )
+  )
+)
+
 enum Upstream = nothing_failed | owner_wakes | nobody_wakes
 
 enum EditAsked = nothing | owner_goes_first | owner_may_go_first | in_a_circle
