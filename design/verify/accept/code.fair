@@ -1,4 +1,5 @@
 # fair
+use std.observed { observed }
 use std.sets
 use std.strings { contains, ends_with }
 use language.base { RepoDir, RepoPath, Unreadable, is_plain_steps }
@@ -62,7 +63,7 @@ pub fn public_items(code: CodeFiles, surface: CodeSurface, krate: text) → Resu
 ] ∈ Result[set[ItemPath], Unreadable] where (
   match self
   | Result.ok { value = @items } → (
-    (package_dir(krate) ∉ surface.packages ⇒ items = {})
+    ((∀ package ∈ surface.packages · package.dir ≠ package_dir(krate)) ⇒ items = {})
     ∧ (∀ item ∈ items · held(code, item) ≠ Result.ok { value = none })
   )
   | _ → true
@@ -96,12 +97,17 @@ fn target_roots(target: TestTarget, package_name: text?, bin_path: text?, declar
 pub fn test_source(code: CodeFiles, test: TestId) → Result[text?, Unreadable] ∈ Result[
   text?,
   Unreadable
-] where source_stands_in(code.files, test, self)
+] where source_stands_in(revision_files(code), test, self)
 
 pub fn test_source_in(code: CodeFiles, files: map[RepoPath, text], test: TestId) → Result[
   text?,
   Unreadable
 ] ∈ Result[text?, Unreadable] where source_stands_in(files, test, self)
+
+fn revision_files(code: CodeFiles) → map[RepoPath, text] ∈ map[RepoPath, text] where (
+  ∀ path ∈ RepoPath · code.file(path) ≠ none ⇒ path ∈ sets.keys(self)
+)
+  via observed
 
 fn source_stands_in(files: map[RepoPath, text], test: TestId, source: Result[text?, Unreadable]) = (
   match source

@@ -159,9 +159,18 @@ pub opaque record CodeFiles { held: map[RepoPath, Answer] }
       each item ∈ items_of(file) where item.symbol = Symbol { text = key.symbol } · item
     )
   )
-  pub op item_at(self, package: RepoDir, path: text) → ItemKey?
-    rule an_item_found_has_the_definition_path_asked must when result ≠ none then (
-      self.item(result) ≠ none ∧ path_in_crate(package, result) = path
+  pub op item_at(self, package: RepoDir, path: text) → Result[ReadItem?, Unreadable]
+    rule an_item_found_has_the_definition_path_asked must then (
+      match result
+      | Result.ok { value = @found } when found ≠ none → (
+        match found.key
+        | none → false
+        | @key → (
+          path_in_crate(package, key) = path
+          ∧ (self.file(RepoPath { steps = key.path }) ≠ none ⇒ self.item(key) ≠ none)
+        )
+      )
+      | _ → true
     )
   pub op unconditional_item(self, key: ItemKey) → CodeItem? = (
     match (self.item(key), self.file(RepoPath { steps = key.path }))
