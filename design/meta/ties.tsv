@@ -2203,6 +2203,7 @@
 6nvwxp0d	tnxt17yg:src/layer.rs	Decides::pass	carries	worker	3e9b512b.64212a96
 6pwfja4x	zhes04n6:src/repository.rs	Repository::open	carries	worker	d81a2eb0.9828d6cb
 6pwfz50z	860n9f0w:src/check.rs	CheckResult::summary	carries	worker	b1ea4dc4.2dd67132
+6pwfz50z	860n9f0w:src/check.rs	Departing::failures	carries	worker
 6pwfz50z	860n9f0w:src/check.rs	SUMMARY_BLOCK_MAX_CHARS	carries	worker	b1ea4dc4.5c9d78ce
 6pwfz50z	860n9f0w:src/check.rs	SUMMARY_BLOCK_MAX_LINES	carries	worker	b1ea4dc4.4ae1f8d5
 6pwfz50z	860n9f0w:src/check.rs	SUMMARY_MAX_BLOCKS	carries	worker	b1ea4dc4.55e6731b
@@ -2237,7 +2238,6 @@
 6pwfz50z	860n9f0w:src/check.rs	trailing_failure_summary_line	carries	worker	b1ea4dc4.5ec64677
 6pwfz50z	860n9f0w:src/check.rs	trim_summary_block	carries	worker	b1ea4dc4.f54222c8
 6pwfz50z	860n9f0w:src/check.rs	trim_summary_block::FOOTER_RESERVE	carries	worker	b1ea4dc4.af23ee80
-6pwfz50z	860n9f0w:src/check.rs	Departing::failures	carries	worker
 6pwfz50z	860n9f0w:src/check.rs	tests::check_result_summary_enforces_monitor_cap_across_all_paths_and_tight_budgets	tests	worker	b1ea4dc4.f7d0b6e1	relied_on: Every way to a summary stays under its cap
 6pywth1k	tnxt17yg:src/brief.rs	BriefText	carries	worker	923e4290.ef6d027a
 6pywth1k	tnxt17yg:src/brief.rs	BriefText::of_crate	carries	worker	923e4290.97a28f08
@@ -3241,12 +3241,12 @@
 986c7pn9	zhes04n6:src/layouts/tooled.rs	open	carries	worker	75f0d8ce.5f5e6f6b
 98qvcq06	tnxt17yg:src/stage.rs	Stage	carries	worker	ffb78a2a.e2443297
 98wb5ryc	zhes04n6:src/message.rs	MessageHead	carries	worker	a34e7687.44726f58
+98wjxhke	860n9f0w:src/check.rs	Departing::fails	carries	worker
+98wjxhke	860n9f0w:src/check.rs	Departures	carries	worker
 98wjxhke	860n9f0w:src/design.rs	DesignCheck::run_stage	carries	worker	60c61f41.f6920cf3
 98wjxhke	860n9f0w:src/design.rs	departures	carries	worker	60c61f41.90a7d718
 98wjxhke	860n9f0w:src/design.rs	gap_lines	carries	worker	60c61f41.a1239f1b
 98wjxhke	860n9f0w:src/design.rs	tests::a_warning_that_fails_a_stage_run_is_among_its_departures	tests	worker	60c61f41.192dd661
-98wjxhke	860n9f0w:src/check.rs	Departing::fails	carries	worker
-98wjxhke	860n9f0w:src/check.rs	Departures	carries	worker
 9983ck9k	g2evpbnd:src/accounted.rs	ScopeStatus	carries	worker	83bb7755.d1940316
 99tx9vw3	069ydpwm:src/reader/items.rs	<Fingerprint as fmt::Display>::fmt	carries	worker	e077a5a3.be183e61
 99tx9vw3	069ydpwm:src/reader/items.rs	Fingerprint	carries	worker	e077a5a3.fb998fb4
@@ -4327,6 +4327,7 @@ c67gj9db	8gcqzn8f:src/own.rs	Carrying::land_ran	carries	worker	0cdae671.1c05ad7e
 c67gj9db	8gcqzn8f:src/own.rs	Carrying::record_moved	carries	worker	0cdae671.998681ec
 c67gj9db	8gcqzn8f:src/reading.rs	Carrying::drop_reading	carries	worker	0cdae671.d05acf1b
 c67gj9db	8gcqzn8f:src/reading.rs	Carrying::drop_reading_for_person	carries	worker	0cdae671.79c06a60
+c67gj9db	8gcqzn8f:src/reading.rs	Carrying::hand_reading	carries	worker
 c67gj9db	8gcqzn8f:src/reading.rs	Carrying::read_span	carries	worker	0cdae671.f8b426ad
 c67gj9db	8gcqzn8f:src/reading.rs	Carrying::reading_refused	carries	worker	0cdae671.6eb59515
 c67gj9db	8gcqzn8f:src/reading.rs	Carrying::relaunch_reading	carries	worker	0cdae671.9d6c9411
@@ -4342,7 +4343,6 @@ c67gj9db	8gcqzn8f:src/slot.rs	Move::session_ended	carries	worker	0cdae671.d87180
 c67gj9db	8gcqzn8f:src/slot.rs	Move::started	carries	worker	0cdae671.26211fc1
 c67gj9db	8gcqzn8f:src/state.rs	SavedCarrying::restore	carries	worker	0cdae671.e8cd41a6
 c67gj9db	tzxwrxch:One change at a time		page	worker
-c67gj9db	8gcqzn8f:src/reading.rs	Carrying::hand_reading	carries	worker
 c6y543ck	zhes04n6:src/history.rs	Repository::parent	carries	worker	827bb631.8416a7b6
 c78a2263	mcc138rk:src/plan.rs	Plan::add_audit_consolidators	carries	worker	b285721c.06423050
 c78a2263	mcc138rk:src/plan.rs	tests::add_audit_tasks_preserves_behavior_when_no_downstream_stage_exists	tests	worker	b285721c.bc74d18c	corner_case: nothing reads the audited stage
@@ -5550,6 +5550,7 @@ f7xn6a25	fyqyefp0:src/fake.rs	<FakeService as Service>::feed	carries	worker	e603
 f7xn6a25	fyqyefp0:src/fake.rs	<FakeService as Service>::feed_closed	carries	worker	e60307b8.2275c98d
 f7xn6a25	fyqyefp0:src/fake.rs	<FakeService as Service>::finding	carries	worker	e60307b8.fa62f8c3
 f7xn6a25	fyqyefp0:src/fake.rs	<FakeService as Service>::finish	carries	worker	e60307b8.cc563295
+f7xn6a25	fyqyefp0:src/fake.rs	<FakeService as Service>::hand_in_refused	carries	worker
 f7xn6a25	fyqyefp0:src/fake.rs	<FakeService as Service>::holds	carries	worker	e60307b8.e33ef755
 f7xn6a25	fyqyefp0:src/fake.rs	<FakeService as Service>::override_reading	carries	worker	e60307b8.36201d40
 f7xn6a25	fyqyefp0:src/fake.rs	<FakeService as Service>::pause	carries	worker	e60307b8.713d1124
@@ -5601,7 +5602,6 @@ f7xn6a25	fyqyefp0:src/fake.rs	lock	carries	worker	e60307b8.d247f31c
 f7xn6a25	fyqyefp0:src/service.rs	Service	carries	worker	e60307b8.38cb235e
 f7xn6a25	tzxwrxch:Calls into a host		page	worker
 f7xn6a25	wpbyxfje:Calls		page	worker
-f7xn6a25	fyqyefp0:src/fake.rs	<FakeService as Service>::hand_in_refused	carries	worker
 f86tngwx	g2evpbnd:src/accounted.rs	<TestBinding as fmt::Display>::fmt	carries	worker	6217757c.2668591b
 f86tngwx	g2evpbnd:src/accounted.rs	Named	carries	worker	6217757c.9a882940
 f86tngwx	g2evpbnd:src/accounted.rs	Named::record	carries	worker	6217757c.6c72cf25
@@ -8157,13 +8157,22 @@ q3yvgb3k	fyqyefp0:src/who.rs	SessionFile	carries	worker	dc5b2e67.f4ac8bfa
 q3zr8by6	tnxt17yg:src/units.rs	<UnitKey as FromStr>::Err	carries	worker	2c094520.7ff05abc
 q3zr8by6	tnxt17yg:src/units.rs	<UnitKey as FromStr>::from_str	carries	worker	2c094520.244d1f35
 q41pm79f	zhes04n6:src/confirming.rs	<Confirmed as fmt::Display>::fmt	carries	worker	c3b069f6.0f65daef
+q41pm79f	zhes04n6:src/confirming.rs	<NotRecorded as fmt::Display>::fmt	carries	worker
 q41pm79f	zhes04n6:src/confirming.rs	ConfirmArgs	carries	worker	c3b069f6.4dea645c
 q41pm79f	zhes04n6:src/confirming.rs	ConfirmScope	carries	worker	c3b069f6.bc10904e
 q41pm79f	zhes04n6:src/confirming.rs	Confirmed	carries	worker	c3b069f6.5f791efb
+q41pm79f	zhes04n6:src/confirming.rs	Confirmed::add	carries	worker
+q41pm79f	zhes04n6:src/confirming.rs	NodeTies	carries	worker
+q41pm79f	zhes04n6:src/confirming.rs	NodeTies::holds	carries	worker
+q41pm79f	zhes04n6:src/confirming.rs	NodeTies::whole	carries	worker
+q41pm79f	zhes04n6:src/confirming.rs	NotRecorded	carries	worker
 q41pm79f	zhes04n6:src/confirming.rs	ProjectAt::confirm	carries	worker	c3b069f6.afd7f92c
 q41pm79f	zhes04n6:src/confirming.rs	ProjectAt::confirm_scope	carries	worker	c3b069f6.24329850
 q41pm79f	zhes04n6:src/confirming.rs	ProjectAt::confirmed	carries	worker	c3b069f6.2ac82a0b
+q41pm79f	zhes04n6:src/confirming.rs	ProjectAt::listed	carries	worker
+q41pm79f	zhes04n6:src/confirming.rs	ProjectAt::node_ties	carries	worker
 q41pm79f	zhes04n6:src/confirming.rs	ProjectAt::reconfirmed	carries	worker	c3b069f6.cb6c9fc2
+q41pm79f	zhes04n6:src/confirming.rs	ProjectAt::record	carries	worker
 q41pm79f	zhes04n6:src/confirming.rs	confirmed_path	carries	worker	c3b069f6.b41e54e1
 q41pm79f	zhes04n6:src/tool.rs	Folder::answer	carries	worker	c3b069f6.d8ee0edf
 q41pm79f	zhes04n6:src/tying.rs	<BadRow as fmt::Display>::fmt	carries	worker	c3b069f6.6f6cd7fe
@@ -9583,6 +9592,7 @@ v4g3dkk9	8gcqzn8f:src/look.rs	Carrying::drop_checks_build	carries	worker	5d2a7e2
 v4g3dkk9	8gcqzn8f:src/look.rs	Carrying::found_read	carries	worker	5d2a7e2c.26955b79
 v4g3dkk9	8gcqzn8f:src/look.rs	Carrying::gaps_read	carries	worker	5d2a7e2c.57423342
 v4g3dkk9	8gcqzn8f:src/look.rs	Carrying::settled_at	carries	worker	5d2a7e2c.127dcd1f
+v4g3dkk9	8gcqzn8f:src/look.rs	Carrying::settles_by	carries	worker
 v4g3dkk9	8gcqzn8f:src/look.rs	Carrying::stand	carries	worker	5d2a7e2c.9c45784a
 v4g3dkk9	8gcqzn8f:src/look.rs	Carrying::stood	carries	worker	5d2a7e2c.125bec45
 v4g3dkk9	8gcqzn8f:src/look.rs	Carrying::take_quiet	carries	worker	5d2a7e2c.dcc2cb14
@@ -9614,7 +9624,6 @@ v4g3dkk9	8gcqzn8f:src/slot.rs	Gaps::of	carries	worker	5d2a7e2c.25821da5
 v4g3dkk9	8gcqzn8f:src/slot.rs	Gaps::shown	carries	worker	5d2a7e2c.2fe53697
 v4g3dkk9	8gcqzn8f:src/slot.rs	Move::checked	carries	worker	5d2a7e2c.93ae51c8
 v4g3dkk9	8gcqzn8f:src/slot.rs	settle_asks	carries	worker	5d2a7e2c.0822dc2d
-v4g3dkk9	8gcqzn8f:src/look.rs	Carrying::settles_by	carries	worker
 v4vv4ana	w79wcdya:src/checkout.rs	io	carries	worker	2ac09d03.8e6c7582
 v4vv4ana	w79wcdya:src/store.rs	failed	carries	worker	2ac09d03.f1f3e3f5
 v51bn52q	hbbf71wb:src/page.rs	DocDiagramsMode	carries	worker	3bf07c0b.6026b920

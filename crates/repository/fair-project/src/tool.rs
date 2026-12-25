@@ -334,7 +334,7 @@ impl ProjectAt<'_> {
                 Asked::Read(ProjectQuery::CodeTies(self.code_at(file, item.as_ref())?))
             }
             ToolOp::Tie { words } => Asked::Tie(words.clone()),
-            ToolOp::Confirm { words } => Asked::Confirm(self.confirm_scope(words)?),
+            ToolOp::Confirm { words } => Asked::Confirm(words.clone()),
             ToolOp::Stale => Asked::Stale,
             ToolOp::Untie { node, file, item } => self.untie(node, file, item.as_ref())?,
             ToolOp::Render { names, view, code } => {
@@ -700,7 +700,7 @@ impl Folder {
             Asked::Untie { node, file, item } => {
                 retied(at.untie_rows(node, &file, item.as_ref())?)?
             }
-            Asked::Confirm(scope) => match at.confirm(&scope)? {
+            Asked::Confirm(words) => match at.confirm(&words)? {
                 Ok((confirmed, table)) => {
                     self.write(&DesignWrites::of_tables(None, Some(table)))?;
                     ToolSaid::confirmed(confirmed)
