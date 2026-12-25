@@ -57,13 +57,11 @@ fn stages_of(layers: list[LayerInUse], deliverables: list[Deliverable]) → list
   )
 
 fn owes_run(revision: Revision, stage: Stage, nodes: set[NodeKey]?, direction: Direction) → bool = (
-  match (stage.layer.layer.runs(), read_stage(revision, stage))
+  match (stage.layer.layer.runs(), shape_of(revision, stage))
   | (@runs, Result.ok { @value }) when runs ≠ none → (
-    runs.programs(value.shape) ≠ []
+    runs.programs(value) ≠ []
     ∧ (
-      match nodes
-      | none → true
-      | @changed → runs.runs_on(direction) ∧ runs.reached(value.shape, changed)
+      match nodes | none → true | @changed → runs.runs_on(direction) ∧ runs.reached(value, changed)
     )
   )
   | _ → false
@@ -73,8 +71,12 @@ section one_read_of_a_stage
 
 record StageRead { shape: Shape, units: Units }
 
+fn shape_of(revision: Revision, stage: Stage) → Result[Shape, LayerError] = stage.layer.layer.shape(
+  over_of(revision, stage)
+)
+
 fn read_stage(revision: Revision, stage: Stage) → Result[StageRead, LayerError] = (
-  match stage.layer.layer.shape(over_of(revision, stage))
+  match shape_of(revision, stage)
   | Result.err { @error } → Result.err { error }
   | Result.ok { value = @shape } → held_to_its_upstream(
     StageRead { shape, units = stage.layer.layer.units(over_of(revision, stage), shape) },
@@ -91,6 +93,18 @@ fn held_to_its_upstream(read: StageRead, past: list[(UnitKey, LayerName)]) → R
   | [(@waiter, @layer), etc] → Result.err {
     error = LayerError { laid = Laid.downstream { unit = waiter, layer } }
   }
+)
+
+rule r_a_stage_s_units_are_laid_over_its_shape must then (
+  ∀ revision ∈ Revision
+  · (
+    ∀ stage ∈ Stage
+    · (
+      match read_stage(revision, stage)
+      | Result.ok { @value } → shape_of(revision, stage) = Result.ok { value = value.shape }
+      | _ → true
+    )
+  )
 )
 
 fn waits_past(revision: Revision, stage: Stage, units: Units) → list[(UnitKey, LayerName)] = (
@@ -249,10 +263,10 @@ record Shaped { revision: Revision, stage: Stage }
       | Result.ok { @value } → Result.ok { value = value.units }
     )
     op measure = (
-      match (layer_of(this).tasks(), read_stage(this.revision, this.stage))
+      match (layer_of(this).tasks(), shape_of(this.revision, this.stage))
       | (_, Result.err { @error }) → Result.err { error }
       | (@tasks, Result.ok { @value }) when tasks ≠ none → sized(
-        tasks.measure(over_of(this.revision, this.stage), value.shape, units)
+        tasks.measure(over_of(this.revision, this.stage), value, units)
       )
       | _ → Result.ok { value = [] }
     )
@@ -282,29 +296,29 @@ record Shaped { revision: Revision, stage: Stage }
       | Result.ok { @value } → accept_result(layer_of(this), value, ties, rows, changed, editing)
     )
     op at_land = (
-      match read_stage(this.revision, this.stage)
+      match shape_of(this.revision, this.stage)
       | Result.err { @error } → Result.err { error }
       | Result.ok { @value } → layer_of(this).at_land(
-        LandOver { over = over_of(this.revision, this.stage), shape = value.shape, facts }
+        LandOver { over = over_of(this.revision, this.stage), shape = value, facts }
       )
     )
     op after_land = (
-      match read_stage(this.revision, this.stage)
+      match shape_of(this.revision, this.stage)
       | Result.err { @error } → Result.err { error }
       | Result.ok { @value } → layer_of(this).after_land(
-        LandOver { over = over_of(this.revision, this.stage), shape = value.shape, facts }
+        LandOver { over = over_of(this.revision, this.stage), shape = value, facts }
       )
     )
     op pass = (
       match layer_of(this).decides()
       | none → Result.ok { value = Wrote { moment = Moment.deciding, rows = editing } }
       | @able → (
-        match read_stage(this.revision, this.stage)
+        match shape_of(this.revision, this.stage)
         | Result.err { @error } → Result.err { error }
         | Result.ok { @value } → decided_in_scope(
           over_of(this.revision, this.stage),
           this.stage,
-          able.pass(over_of(this.revision, this.stage), value.shape, facts)
+          able.pass(over_of(this.revision, this.stage), value, facts)
         )
       )
     )
@@ -312,11 +326,11 @@ record Shaped { revision: Revision, stage: Stage }
       match layer_of(this).decides()
       | none → Result.ok { value = [] }
       | @able → (
-        match read_stage(this.revision, this.stage)
+        match shape_of(this.revision, this.stage)
         | Result.err { @error } → Result.err { error }
         | Result.ok { @value } → able.unplaced(
           over_of(this.revision, this.stage),
-          value.shape,
+          value,
           in_scope(over_of(this.revision, this.stage), asked)
         )
       )
@@ -325,11 +339,11 @@ record Shaped { revision: Revision, stage: Stage }
       match layer_of(this).edits()
       | none → Result.ok { value = false }
       | @able → (
-        match read_stage(this.revision, this.stage)
+        match shape_of(this.revision, this.stage)
         | Result.err { @error } → Result.err { error }
         | Result.ok { @value } → able.forced(
           over_of(this.revision, this.stage),
-          value.shape,
+          value,
           removed.items
         )
       )
@@ -338,9 +352,9 @@ record Shaped { revision: Revision, stage: Stage }
       match layer_of(this).runs()
       | none → Result.ok { value = [] }
       | @able → (
-        match read_stage(this.revision, this.stage)
+        match shape_of(this.revision, this.stage)
         | Result.err { @error } → Result.err { error }
-        | Result.ok { @value } → Result.ok { value = able.programs(value.shape) }
+        | Result.ok { @value } → Result.ok { value = able.programs(value) }
       )
     )
     op gap_class = match layer_of(this).runs() | none → GapClass.fix | @runs → runs.gap_class(code)
@@ -348,12 +362,12 @@ record Shaped { revision: Revision, stage: Stage }
 fn layer_of(at: Shaped) → Layer = at.stage.layer.layer
 
 fn task_of(at: Shaped, facts: TaskFacts) → Result[TaskOver, LayerError] = (
-  match read_stage(at.revision, at.stage)
+  match shape_of(at.revision, at.stage)
   | Result.err { @error } → Result.err { error }
   | Result.ok { @value } → Result.ok {
     value = TaskOver {
       over = over_of(at.revision, at.stage),
-      shape = value.shape,
+      shape = value,
       facts,
       layer = at.stage.layer.name()
     }

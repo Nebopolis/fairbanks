@@ -1350,6 +1350,10 @@ fn check_skeleton_items(
         module_symbols.insert(file.clone(), symbols);
         module_derived.insert(file.clone(), derived_trait_impls(items));
     }
+    let copies = krate
+        .carried_modules()
+        .map(|(_, file)| krate.tree_path(file));
+    over.reading().read_each(copies, fair_os::on_each_core);
     for (_, file) in krate.carried_modules() {
         let tree_path = krate.tree_path(file);
         let Some(skeleton_items) = over.reading().read(&tree_path)?.and_then(ReadFile::items)

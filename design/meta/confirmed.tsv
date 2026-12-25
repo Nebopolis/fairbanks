@@ -112,7 +112,7 @@
 
 04hvrmm1	w79wcdya:src/checkout.rs	GitWriter::exclude	f14fcbc5
 
-04jd9y99	tnxt17yg:src/engine.rs	StageRead	87073dc9
+04jd9y99	tnxt17yg:src/engine.rs	LaidUnits	2b40b457
 
 04k2b525	g2evpbnd:src/probes/scope.rs	<ProbeLayer as RunsPrograms<Option<ProbeScope>>>::judge	3cbdbbd2
 
@@ -384,7 +384,11 @@
 
 0g5djdmc	mcc138rk:src/plan.rs	Plan::add_downstream_sibling_wakes	a1f7ea8f
 
-0g5dvegd	x72v04bd:src/app/wiring.rs	jobs	5bf828bf
+0g5dvegd	x72v04bd:src/app/wiring.rs	jobs	a0fbeee7
+
+0g5dvegd	x72v04bd:src/app/wiring.rs	serving_jobs	3e9d2836
+
+0g5dvegd	x72v04bd:src/app/wiring.rs	wired	f570f8bd
 
 0gm25ned	2j0w16be:src/host/review.rs	Range	7753b018
 
@@ -570,8 +574,6 @@
 
 0vbrp16f	mcc138rk:src/plan.rs	given	b6448392
 
-0veh794h	a3fc64ac
-
 0veh794h	8gcqzn8f:src/slot.rs	Move::recheck_reading	b0bfc6a3
 
 0vntwk68	gca7t70w:src/checkout.rs	Checkout::holding_of	24b9bf6f
@@ -688,7 +690,7 @@
 
 12bt1erz	hbbf71wb:src/dossier.rs	render_diagrams_appendix	74e29206
 
-12bt1erz	hbbf71wb:src/dossier.rs	render_items_appendix	ae3586fa
+12bt1erz	hbbf71wb:src/dossier.rs	render_items_appendix	4a031641
 
 12fvwx24	jyb6kyhk:src/works.rs	groups	1900b300
 
@@ -843,8 +845,6 @@
 1b4qzn7f	069ydpwm:src/manifest.rs	ManifestText	167cbb86
 
 1b4qzn7f	069ydpwm:src/manifest.rs	ManifestText::empty	acc8ab12
-
-1b9e78eg	d631ae37
 
 1b9e78eg	8gcqzn8f:src/look.rs	Carrying::reading_given	1b5a1ae1
 
@@ -1100,11 +1100,9 @@
 
 1q7h7zgb	waqsy26z:src/lib.rs	<LiftIndex as Print>::print	fb3e844f
 
-1qbwdkqj	d807216e
-
 1qbwdkqj	8gcqzn8f:src/reading.rs	Carrying::hand_reading	f819e0f9
 
-1qh9qvt6	tnxt17yg:src/engine.rs	Lazy	21f5c313
+1qh9qvt6	tnxt17yg:src/engine.rs	Lazy	2fa3400d
 
 1rbde4kp	ymc2c4be:src/cargo.rs	panic_site	7902296d
 
@@ -1472,7 +1470,7 @@
 
 2arepcyk	waqsy26z:src/lib.rs	ParamPath::MAX_DEPTH	f8a84444
 
-2b7qf22f	tnxt17yg:src/engine.rs	Shaped::task	9b4d08f4
+2b7qf22f	tnxt17yg:src/engine.rs	Shaped::task	5d396d5c
 
 2bewgv8c	gca7t70w:src/error.rs	<CheckoutError as From<fair_os::OsError>>::from	c50b75c6
 
@@ -1532,7 +1530,7 @@
 
 2de927ya	tnxt17yg:src/engine.rs	<ErasedKind as sealed::Erased>::slots	2baa6f6f
 
-2de927ya	tnxt17yg:src/engine.rs	<L as sealed::Typed<L::Form, L::Rule>>::slot	c887f637
+2de927ya	tnxt17yg:src/engine.rs	<L as sealed::Typed<L::Form, L::Rule>>::slot	5542221d
 
 2de927ya	tnxt17yg:src/engine.rs	sealed::Erased::slots	de0b7716
 
@@ -2016,8 +2014,6 @@
 
 340rsyct	g2evpbnd:src/accepted/review.rs	HEADER	c13d882b
 
-3495dqrs	ea91a3c0
-
 3495dqrs	8gcqzn8f:src/slot.rs	<ReportedFinding as From<SavedReportedFinding>>::from	8a40c712
 
 34qx7nvn	tnxt17yg:src/writing.rs	Accepting	dcb3cf8c
@@ -2080,7 +2076,7 @@
 
 36tj7rc0	8gcqzn8f:src/slot.rs	LookWork	18f04e03
 
-3705996a	hbbf71wb:src/layout.rs	ResolvedPage	4696928f
+3705996a	hbbf71wb:src/layout.rs	ResolvedPage	bf7c8a1d
 
 37eaxr2z	tr36305j:src/part.rs	Part::sized	1af51056
 
@@ -2540,7 +2536,7 @@
 
 418b60bk	zhes04n6:src/stated.rs	Departure	56ea3cfa
 
-41ajqwj7	hbbf71wb:src/layout.rs	DocLayout::with_ties	c84f24bd
+41ajqwj7	hbbf71wb:src/layout.rs	DocLayout::with_ties	15dd34c9
 
 41bqxk0d	tnxt17yg:src/brief.rs	Appendix::add_to	b8b9f090
 
@@ -2555,8 +2551,6 @@
 41h1rmvg	8gcqzn8f:src/reading.rs	UnreadSpan::unread	55a7b44e
 
 41h1rmvg	8gcqzn8f:src/slot.rs	ReadingSpan	ba3f1528
-
-41h1rmvg	46eb1266
 
 41jjfnfz	8gcqzn8f:src/task.rs	TaskState	9c0bb47e
 
@@ -2640,13 +2634,11 @@
 
 43p8fsjz	hbbf71wb:tests/document.rs	links_and_mermaid_validation_refuse_broken_output_and_report_check_findings	0ef7567c
 
-442jpjaj	5be4b100
-
 442jpjaj	8gcqzn8f:src/slot.rs	RefusedReading	b6498942
 
 449f337x	mcc138rk:src/plan.rs	Planning::why_of	647d5074
 
-44zphrj0	x72v04bd:src/app/run.rs	run_mcp	ae0dd82c
+44zphrj0	x72v04bd:src/app/run.rs	run_mcp	3bccd74d
 
 454w36zq	860n9f0w:src/check.rs	CheckResult::less_inherited	51a0255f
 
@@ -3146,8 +3138,6 @@
 
 52fhte21	2j0w16be:src/host/owner.rs	Owner::rouse	f442f6d7
 
-52wrj055	bb98298f
-
 52wrj055	8gcqzn8f:src/look.rs	Carrying::reading_judged	e64d04d2
 
 53k2x03b	q5t6hh3c:src/runtime.rs	Backend::remove	3415c1b0
@@ -3490,19 +3480,19 @@
 
 5xsybsr2	8gcqzn8f:src/own.rs	message	aaea4ea1
 
-5xvws1w7	860n9f0w:src/design.rs	DesignCheck	f6c0ea80
+5xvws1w7	860n9f0w:src/design.rs	DesignCheck	5e669e17
 
-5xvws1w7	860n9f0w:src/design.rs	DesignCheck::join	e196a7f5
+5xvws1w7	860n9f0w:src/design.rs	DesignCheck::join	65e27431
 
-5xvws1w7	860n9f0w:src/design.rs	DesignCheck::over	b7033d5d
+5xvws1w7	860n9f0w:src/design.rs	DesignCheck::over	60f01ae0
 
-5xvws1w7	860n9f0w:src/design.rs	DesignCheck::with_limits	6beac497
+5xvws1w7	860n9f0w:src/design.rs	DesignCheck::with_limits	16704799
 
 5xvws1w7	860n9f0w:src/design.rs	DesignRun	9d2415bf
 
 5xvws1w7	860n9f0w:src/design.rs	DesignRun::findings	6f1b5b9b
 
-5xvws1w7	860n9f0w:src/design.rs	RunOf	c4567793
+5xvws1w7	860n9f0w:src/design.rs	RunOf	94662d8d
 
 5xy1x3tm	jyb6kyhk:src/work.rs	WorkUnit::reads_unchanged	581b4ac8
 
@@ -3620,7 +3610,7 @@
 
 621crv15	8jcq4knb:src/bodies.rs	check_params	9806acd7
 
-621crv15	8jcq4knb:src/bodies.rs	check_skeleton_items	c471febe
+621crv15	8jcq4knb:src/bodies.rs	check_skeleton_items	fc85a061
 
 621crv15	8jcq4knb:src/bodies.rs	read_by_tests	24b04afd
 
@@ -3637,8 +3627,6 @@
 62e453ka	8gcqzn8f:src/change.rs	Carrying::continue_cascade	06a4c3d0
 
 62e453ka	8gcqzn8f:src/stories/mod.rs	a_cascade_a_persons_carry_back_set_off_waits_on_its_blast_until_a_person_continues_it	c6044f9f
-
-62k5s0dz	b008fb8c
 
 62k5s0dz	8gcqzn8f:src/slot.rs	ReportedFinding	537ea6d6
 
@@ -3792,7 +3780,7 @@
 
 6cqq9nee	zt6b4zvv:src/words.rs	push_unreturned	9a0f0c37
 
-6czkf4v4	hbbf71wb:src/layout.rs	ResolvedSection	63835407
+6czkf4v4	hbbf71wb:src/layout.rs	ResolvedSection	b3f9cef0
 
 6d34ew17	kp9zvjnd:src/lib.rs	LiftTie	9a9e626a
 
@@ -3956,7 +3944,7 @@
 
 6mr618jb	ymc2c4be:src/types.rs	TestId	fcb7edea
 
-6mww2yr8	hbbf71wb:src/layout.rs	DocLayout::units	832493a1
+6mww2yr8	hbbf71wb:src/layout.rs	DocLayout::units	de650d38
 
 6n2qb2q7	q5t6hh3c:src/sessions/serve.rs	Sessions::ignore	c8dfaa29
 
@@ -4348,6 +4336,14 @@
 
 70dsc0cf	x72v04bd:tests/world_probes.rs	explicit_directory_replaces_the_declared_directories	f2133903
 
+70f3etat	x72v04bd:src/app/told.rs	Told	8324d80c
+
+70f3etat	x72v04bd:src/app/told.rs	Told::done	c1581e70
+
+70f3etat	x72v04bd:src/app/told.rs	Told::over	0972b7b9
+
+70f3etat	x72v04bd:src/app/told.rs	goals	088f5ec4
+
 70gnw2y8	w79wcdya:src/objects.rs	Git::resolve	70747256
 
 70pbp9q5	w79wcdya:src/history.rs	Git::recent_paths	7430acbf
@@ -4408,7 +4404,7 @@
 
 736p5p6q	069ydpwm:src/reader/rust/items.rs	self_values	607e75bb
 
-73awpqg4	hbbf71wb:src/layout.rs	DocLayout::of	800c11a9
+73awpqg4	hbbf71wb:src/layout.rs	DocLayout::of	30d9a11c
 
 73awpqg4	hbbf71wb:src/layout.rs	reconcile_folder_plan_with_ties	8aaeeaec
 
@@ -4426,7 +4422,7 @@
 
 74mmn7c2	tnxt17yg:src/engine.rs	<Lazy as sealed::Slot>::view	2e07dc85
 
-74mmn7c2	tnxt17yg:src/engine.rs	Lazy	21f5c313
+74mmn7c2	tnxt17yg:src/engine.rs	Lazy	2fa3400d
 
 74mmn7c2	tnxt17yg:src/engine.rs	sealed::Slot	ef8ad0a7
 
@@ -5274,7 +5270,9 @@
 
 89gfe5yt	tnxt17yg:src/over.rs	Over::ties	a467e8bf
 
-89s0c788	tnxt17yg:src/engine.rs	Lazy::read	463e6cd9
+89s0c788	tnxt17yg:src/engine.rs	Lazy::shape	e63b2e06
+
+89s0c788	tnxt17yg:src/engine.rs	Lazy::units	0b347fdb
 
 8adyf36a	jyb6kyhk:src/rows.rs	RowKinds	08965228
 
@@ -5454,7 +5452,7 @@
 
 8qed1495	zt6b4zvv:src/words.rs	HookLine	72388010
 
-8qeh522z	hbbf71wb:src/layout.rs	resolve_page	369b33e4
+8qeh522z	hbbf71wb:src/layout.rs	resolve_page	c2d57676
 
 8qnjkb5e	8dwepmsg:src/follow.rs	Span::place	60d38dec
 
@@ -5892,8 +5890,6 @@
 
 981nmv41	8gcqzn8f:src/task.rs	stuck_verdict	481fbe21
 
-981nmv41	a826cfcb
-
 986c7pn9	zhes04n6:src/layouts/tooled.rs	open	6c6708fd
 
 98qvcq06	tnxt17yg:src/stage.rs	Stage	2a55e63d
@@ -5960,6 +5956,16 @@
 
 9dtbqnzp	mcc138rk:src/seats.rs	Seats::free_task	d06620d3
 
+9dzpyjc0	hbbf71wb:src/layout.rs	DocLayout::say	56f9565f
+
+9dzpyjc0	hbbf71wb:src/layout.rs	DocLayout::says	eb3f20eb
+
+9dzpyjc0	hbbf71wb:src/layout.rs	DocLayout::told	519e86d4
+
+9dzpyjc0	hbbf71wb:src/layout.rs	PageSays	e400f84d
+
+9dzpyjc0	hbbf71wb:src/layout.rs	SectionSays	2de3b395
+
 9e8edzhq	8gcqzn8f:src/reading.rs	StateRead::host_readings	4f20186b
 
 9e8edzhq	8gcqzn8f:src/reading.rs	is_design_text	062b170e
@@ -6000,7 +6006,7 @@
 
 9gn2fdjq	8jcq4knb:src/comments.rs	<BuildDossier as Transform<CommentsShape>>::name	79da021f
 
-9gn2fdjq	8jcq4knb:src/comments.rs	<BuildDossier as Transform<CommentsShape>>::run	5e13d50a
+9gn2fdjq	8jcq4knb:src/comments.rs	<BuildDossier as Transform<CommentsShape>>::run	e193b8ee
 
 9gn2fdjq	8jcq4knb:src/comments.rs	ABSTRACT_COST_DISCLAIMER	0a7692d3
 
@@ -6014,7 +6020,11 @@
 
 9gn2fdjq	8jcq4knb:src/comments.rs	ClassifyCtx	ea0f6ce9
 
-9gn2fdjq	8jcq4knb:src/comments.rs	DossierData	c3b2ad1a
+9gn2fdjq	8jcq4knb:src/comments.rs	CommentsShape::overlapping_pages	b9356952
+
+9gn2fdjq	8jcq4knb:src/comments.rs	DossierData	1c9feff9
+
+9gn2fdjq	8jcq4knb:src/comments.rs	DossierRead	5c1a863d
 
 9gn2fdjq	8jcq4knb:src/comments.rs	MAX_PAGE_OUTLINE_BYTES	72ee1d04
 
@@ -6028,13 +6038,11 @@
 
 9gn2fdjq	8jcq4knb:src/comments.rs	ScopedCost	86ab48c0
 
-9gn2fdjq	8jcq4knb:src/comments.rs	build_dossier	efb30bd7
+9gn2fdjq	8jcq4knb:src/comments.rs	build_dossier	56a86434
 
 9gn2fdjq	8jcq4knb:src/comments.rs	classify_item	a688a281
 
 9gn2fdjq	8jcq4knb:src/comments.rs	collapse_inline	80f1ebac
-
-9gn2fdjq	8jcq4knb:src/comments.rs	collect_dossier_data	6519d200
 
 9gn2fdjq	8jcq4knb:src/comments.rs	collect_module_items	4565650f
 
@@ -6044,7 +6052,9 @@
 
 9gn2fdjq	8jcq4knb:src/comments.rs	collect_scoped_costs	4537ee1b
 
-9gn2fdjq	8jcq4knb:src/comments.rs	compute_file_digests	5952eeb2
+9gn2fdjq	8jcq4knb:src/comments.rs	compute_file_digests	2b768825
+
+9gn2fdjq	8jcq4knb:src/comments.rs	dossier_data	7e8e34a8
 
 9gn2fdjq	8jcq4knb:src/comments.rs	dossier_path	546b454a
 
@@ -6052,13 +6062,13 @@
 
 9gn2fdjq	8jcq4knb:src/comments.rs	existing_dossiers	5f7dd95a
 
-9gn2fdjq	8jcq4knb:src/comments.rs	expand_file_nodes	4fc08e8d
+9gn2fdjq	8jcq4knb:src/comments.rs	expand_file_nodes	a5688a29
 
 9gn2fdjq	8jcq4knb:src/comments.rs	extract_page_vocab_excerpt	d45ba013
 
 9gn2fdjq	8jcq4knb:src/comments.rs	format_cited_rules	456c97d5
 
-9gn2fdjq	8jcq4knb:src/comments.rs	hash_dossier_nodes_and_facts	5d6cc204
+9gn2fdjq	8jcq4knb:src/comments.rs	hash_dossier_nodes_and_facts	91124fa8
 
 9gn2fdjq	8jcq4knb:src/comments.rs	is_boundary_via	ef7a541e
 
@@ -6068,27 +6078,29 @@
 
 9gn2fdjq	8jcq4knb:src/comments.rs	partition_ledger	82aa0b4d
 
+9gn2fdjq	8jcq4knb:src/comments.rs	read_dossier	50cd57c3
+
 9gn2fdjq	8jcq4knb:src/comments.rs	read_outline_fallback	143a38bb
 
 9gn2fdjq	8jcq4knb:src/comments.rs	read_overlapping_page_vocab	e4fafa8f
 
-9gn2fdjq	8jcq4knb:src/comments.rs	render_abstract_costs	41b6d405
+9gn2fdjq	8jcq4knb:src/comments.rs	render_abstract_costs	a5b9d434
 
-9gn2fdjq	8jcq4knb:src/comments.rs	render_assumptions_and_undecided	eb95ca30
+9gn2fdjq	8jcq4knb:src/comments.rs	render_assumptions_and_undecided	aaeb1dde
 
-9gn2fdjq	8jcq4knb:src/comments.rs	render_attention_map	bce1cf0e
+9gn2fdjq	8jcq4knb:src/comments.rs	render_attention_map	81a88206
 
-9gn2fdjq	8jcq4knb:src/comments.rs	render_boundary_contracts	774526fe
+9gn2fdjq	8jcq4knb:src/comments.rs	render_boundary_contracts	ac5dbba3
 
-9gn2fdjq	8jcq4knb:src/comments.rs	render_dossier_markdown	4456a627
+9gn2fdjq	8jcq4knb:src/comments.rs	render_dossier_markdown	5fe54227
 
-9gn2fdjq	8jcq4knb:src/comments.rs	render_must_check	31bc89ff
+9gn2fdjq	8jcq4knb:src/comments.rs	render_must_check	5ea17816
 
-9gn2fdjq	8jcq4knb:src/comments.rs	render_overlapping_pages	e34d1a04
+9gn2fdjq	8jcq4knb:src/comments.rs	render_overlapping_pages	d5748aad
 
-9gn2fdjq	8jcq4knb:src/comments.rs	render_reference_only	b1302398
+9gn2fdjq	8jcq4knb:src/comments.rs	render_reference_only	e403026e
 
-9gn2fdjq	8jcq4knb:src/comments.rs	render_tolerated_costs	148eebae
+9gn2fdjq	8jcq4knb:src/comments.rs	render_tolerated_costs	203166c0
 
 9gn2fdjq	8jcq4knb:src/comments.rs	short_node_name	a7339f68
 
@@ -6188,7 +6200,7 @@
 
 9q7zr3qb	q5t6hh3c:src/fake.rs	Fake::progress	2ea49cb8
 
-9qcre7wd	tnxt17yg:src/engine.rs	<Shaped as StageAt>::findings	7a255898
+9qcre7wd	tnxt17yg:src/engine.rs	<Shaped as StageAt>::findings	68dca0b5
 
 9qcre7wd	tnxt17yg:src/engine.rs	StageAt::findings	9e442130
 
@@ -6386,6 +6398,16 @@ a334506y	069ydpwm:src/reader/read.rs	ReadFile::same_code	296092af
 
 a3tr9f2r	tnxt17yg:src/error.rs	Laid	70768df7
 
+a44pp653	zhes04n6:src/ties.rs	ProjectAt::placed	7d918907
+
+a44pp653	zhes04n6:src/ties.rs	ProjectAt::tied_files	d13d43ac
+
+a44pp653	zhes04n6:src/ties.rs	ProjectAt::ties_in	56455ab6
+
+a44pp653	zhes04n6:src/ties.rs	ProjectAt::ties_of	1db88806
+
+a44pp653	zhes04n6:src/ties.rs	ProjectAt::ties_where	799a796a
+
 a4qavjjv	hbbf71wb:src/plan.rs	PlannedDiagramKind	d8b4a596
 
 a5972zkh	fyqyefp0:src/who.rs	Caller::among	374bc956
@@ -6581,8 +6603,6 @@ a95k7p27	8gcqzn8f:src/task.rs	HandBack	ea9afb0e
 a95k7p27	8gcqzn8f:src/task.rs	HandBack::FIRST	05a030b4
 
 a95k7p27	8gcqzn8f:src/task.rs	HandBack::next	210eae3a
-
-a95k7p27	0232e61b
 
 a9nc2tz1	fyqyefp0:src/who.rs	Home::is_supervisor	eba2d7e8
 
@@ -6828,8 +6848,6 @@ akpfxhv0	8gcqzn8f:src/slot.rs	Tell::is_ended	7ec9728f
 
 akpfxhv0	8gcqzn8f:src/slot.rs	Tell::wakes	3a90b413
 
-akpfxhv0	898e82c5
-
 aks2fx7e	w79wcdya:src/objects.rs	Git::open_blob	5402394d
 
 aks2fx7e	w79wcdya:src/objects.rs	Git::read	69899961
@@ -6952,6 +6970,8 @@ apgdmwr5	860n9f0w:src/checks.rs	tests::a_check_whose_processes_change_gets_on_an
 
 aprvkb0h	mcc138rk:src/plan.rs	tiles_of	4552e56e
 
+aq04bm5f	8dwepmsg:src/resolve.rs	Resolver::path	eb116744
+
 aqaaw03k	mcc138rk:src/tiles.rs	PlanTile::cut	21e04270
 
 aqaaw03k	mcc138rk:src/tiles.rs	cut	d64c44e8
@@ -6974,7 +6994,7 @@ ase4wqvy	w79wcdya:src/lib.rs	Diff	1cab6a46
 
 asgd3bve	yc1d90fk:src/lib.rs	accepts	77bd3a34
 
-at3z6nj3	tnxt17yg:src/engine.rs	<Lazy as sealed::Slot>::runs_reached	4d343410
+at3z6nj3	tnxt17yg:src/engine.rs	<Lazy as sealed::Slot>::runs_reached	1911e96d
 
 at3z6nj3	tnxt17yg:src/engine.rs	Revision::owes_run	bba9be7f
 
@@ -7288,13 +7308,17 @@ b640rnm1	2j0w16be:src/host/mod.rs	Options::unpack	2f3ad2f3
 
 b640rnm1	2j0w16be:src/host/mod.rs	Testing	c873035d
 
-b640rnm1	2j0w16be:src/jobs.rs	Jobs	3ff7ec53
+b640rnm1	2j0w16be:src/jobs.rs	Jobs	10560438
 
-b640rnm1	2j0w16be:src/jobs.rs	Jobs::new	4dafdb07
+b640rnm1	2j0w16be:src/jobs.rs	Jobs::deciding_by	d225c943
 
-b640rnm1	2j0w16be:src/jobs.rs	Jobs::opening	95853c67
+b640rnm1	2j0w16be:src/jobs.rs	Jobs::new	e053acc4
 
-b640rnm1	2j0w16be:src/jobs.rs	Jobs::opening_for	4ad8e547
+b640rnm1	2j0w16be:src/jobs.rs	Jobs::opening	ade0a379
+
+b640rnm1	2j0w16be:src/jobs.rs	Jobs::opening_for	cc9a5ad8
+
+b640rnm1	2j0w16be:src/jobs.rs	Jobs::opening_without	03be148e
 
 b640rnm1	2j0w16be:src/jobs.rs	Jobs::run_adapters	21784948
 
@@ -7451,8 +7475,6 @@ bddq7yh3	x72v04bd:tests/no_design.rs	a_joint_search_stopped_at_its_limit_does_no
 bdkbbgk9	8gcqzn8f:src/look.rs	Carrying::took	ca790775
 
 bdkbbgk9	8gcqzn8f:src/slot.rs	Move::took	dc6e3381
-
-bdkbbgk9	12a9e00a
 
 be2fdrjs	waqsy26z:src/lib.rs	CallPaths::is_passed	04454386
 
@@ -7904,6 +7926,8 @@ c67gj9db	8gcqzn8f:src/reading.rs	Carrying::drop_reading	65704d48
 
 c67gj9db	8gcqzn8f:src/reading.rs	Carrying::drop_reading_for_person	18a9ee74
 
+c67gj9db	8gcqzn8f:src/reading.rs	Carrying::hand_reading	f819e0f9
+
 c67gj9db	8gcqzn8f:src/reading.rs	Carrying::read_span	d8c6f416
 
 c67gj9db	8gcqzn8f:src/reading.rs	Carrying::reading_refused	d5df3531
@@ -7931,8 +7955,6 @@ c67gj9db	8gcqzn8f:src/slot.rs	Move::session_ended	6fe953ef
 c67gj9db	8gcqzn8f:src/slot.rs	Move::started	afcb8122
 
 c67gj9db	8gcqzn8f:src/state.rs	SavedCarrying::restore	b8feb6c2
-
-c67gj9db	8gcqzn8f:src/reading.rs	Carrying::hand_reading	f819e0f9
 
 c78a2263	mcc138rk:src/plan.rs	Plan::add_audit_consolidators	e5d77ffe
 
@@ -8020,8 +8042,6 @@ caqnq4xb	fyqyefp0:src/views.rs	JobsInReach	03063c8d
 
 cbgth4p7	8gcqzn8f:src/stories/mod.rs	settle_keeps_heard_results_across_restart_and_runs_only_missing_checks	7261c74b
 
-cbgth4p7	81635819
-
 cbtqq2j0	8dwepmsg:src/ties/table.rs	TiesEditing::unblocked	af66981e
 
 cbtqq2j0	8dwepmsg:tests/ties/follow.rs	rename_chains_cycles_and_move_rows_fixpoint	a2a1604c
@@ -8098,9 +8118,9 @@ cgr1hspn	g2evpbnd:src/accepted/tests.rs	a_slip_the_tests_do_not_compile_under_is
 
 cgx32fkt	w79wcdya:src/trees.rs	gix_labels	103ae44e
 
-ch9hy2z2	8jcq4knb:src/comments.rs	<CommentsLayer as Layer>::units	5b043b60
+ch9hy2z2	8jcq4knb:src/comments.rs	<CommentsLayer as Layer>::units	2badccf9
 
-ch9hy2z2	8jcq4knb:src/comments.rs	<CommentsLayer as RunsTasks<CommentsShape>>::order	9a73fdde
+ch9hy2z2	8jcq4knb:src/comments.rs	<CommentsLayer as RunsTasks<CommentsShape>>::order	3ec9ea22
 
 ch9hy2z2	8jcq4knb:src/comments.rs	CommentsShape::line_count	fab23e0f
 
@@ -8149,8 +8169,6 @@ ck09wg8t	zt6b4zvv:src/words.rs	push_check	4bd3ac83
 ck09wg8t	zt6b4zvv:src/words.rs	push_step	870a752c
 
 ck09wg8t	zt6b4zvv:src/words.rs	push_worker_ack	432543d8
-
-ck09wg8t	83c48bde
 
 ck9g2m23	860n9f0w:src/on.rs	root_check_targets_ship	a50daf50
 
@@ -8456,8 +8474,6 @@ d3ghb8fv	8gcqzn8f:src/reading.rs	Carrying::edit_ended	5bbba18d
 
 d3nwv86q	069ydpwm:src/reader/rustc.rs	CompiledBodies	f624ebeb
 
-d3xzqj2t	7a68b938
-
 d3xzqj2t	8gcqzn8f:src/slot.rs	Carrying::seat_judged	9c2d7e7c
 
 d468w42c	hbbf71wb:src/mermaid.rs	validate_one_block	90b858e3
@@ -8604,7 +8620,7 @@ d88vm1vz	8dwepmsg:src/tie.rs	Tie::page	5990e66a
 
 d8k2s7yx	hbbf71wb:src/markdown.rs	renamed	6b991f07
 
-d8xyzjkz	x72v04bd:src/app/run.rs	run_serve	395781bd
+d8xyzjkz	x72v04bd:src/app/run.rs	run_serve	1a0886da
 
 d92tq638	tnxt17yg:src/rows.rs	TiesOf::code	fe0618c6
 
@@ -9043,8 +9059,6 @@ dx0a3k9x	tnxt17yg:src/target.rs	ErasedDerives::file	df65a0fd
 dx3kdzp8	860n9f0w:src/on.rs	CheckOn::ask_for_worker	4179d79d
 
 dxb3gd6c	hbbf71wb:src/document.rs	check_single_section_content	adf7b1c7
-
-dxen56p4	61e91f4a
 
 dxen56p4	8gcqzn8f:src/reading.rs	Carrying::reading_refused	d5df3531
 
@@ -9534,17 +9548,15 @@ en04a595	w79wcdya:src/lib.rs	<GitWriter as std::ops::Deref>::deref	7ccce339
 
 env6xvec	hbbf71wb:src/document.rs	<Document as Layer>::outline	7a0fdea6
 
-env6xvec	hbbf71wb:src/layout.rs	DocLayout::outline	ffe60357
+env6xvec	hbbf71wb:src/layout.rs	DocLayout::outline	a9de39a2
 
-env6xvec	hbbf71wb:src/layout.rs	DocLayout::outline_stating	177f6f35
+env6xvec	hbbf71wb:src/layout.rs	DocLayout::outline_head	6b561dd4
 
-env6xvec	hbbf71wb:src/layout.rs	DocLayout::with_ties	c84f24bd
+env6xvec	hbbf71wb:src/layout.rs	DocLayout::outline_stating	57bb2e6a
 
-env6xvec	hbbf71wb:src/layout.rs	outline_for_pages	19a2405e
+env6xvec	hbbf71wb:src/layout.rs	DocLayout::with_ties	15dd34c9
 
 epyh1krs	tnxt17yg:src/rows.rs	TiesOf::tie_verifies	4ecd3b2f
-
-eqbd2n3m	f6613c2a
 
 eqbd2n3m	8gcqzn8f:src/task.rs	Tasks::first_finding	d885555c
 
@@ -9606,7 +9618,7 @@ esf6hdfc	g2evpbnd:src/target.rs	VerifyShape::is_oracle_path	858770d8
 
 et4qd6f4	2j0w16be:src/host/lanes.rs	Lane	f255021c
 
-etgm94qw	tnxt17yg:src/engine.rs	Lazy::read	463e6cd9
+etgm94qw	tnxt17yg:src/engine.rs	Lazy::units	0b347fdb
 
 etqrb2xj	860n9f0w:src/on.rs	CargoChecks	f5d4a822
 
@@ -9751,8 +9763,6 @@ evd1mcvg	zt6b4zvv:src/words.rs	Describe::describe	c20906f7
 evd1mcvg	zt6b4zvv:src/words.rs	describe_static::describe	1faea5f1
 
 evd1mcvg	zt6b4zvv:src/words.rs	instructions	9f8dc568
-
-evd1mcvg	fe23e997
 
 evqyftbv	860n9f0w:src/checks.rs	<Taken as Drop>::drop	8271f55e
 
@@ -10030,6 +10040,8 @@ f7xn6a25	fyqyefp0:src/fake.rs	<FakeService as Service>::finding	3109e8d9
 
 f7xn6a25	fyqyefp0:src/fake.rs	<FakeService as Service>::finish	842af580
 
+f7xn6a25	fyqyefp0:src/fake.rs	<FakeService as Service>::hand_in_refused	c7477bbe
+
 f7xn6a25	fyqyefp0:src/fake.rs	<FakeService as Service>::holds	a9fa3a7b
 
 f7xn6a25	fyqyefp0:src/fake.rs	<FakeService as Service>::override_reading	ff0c5644
@@ -10127,10 +10139,6 @@ f7xn6a25	fyqyefp0:src/fake.rs	brief	2682e98a
 f7xn6a25	fyqyefp0:src/fake.rs	lock	1791bce5
 
 f7xn6a25	fyqyefp0:src/service.rs	Service	02a6b322
-
-f7xn6a25	019296f9
-
-f7xn6a25	fyqyefp0:src/fake.rs	<FakeService as Service>::hand_in_refused	c7477bbe
 
 f86tngwx	g2evpbnd:src/accounted.rs	<TestBinding as fmt::Display>::fmt	00b82849
 
@@ -10298,13 +10306,13 @@ fgfmybys	2j0w16be:src/host/lanes.rs	SlowWork::with	75e954e9
 
 fgfmybys	2j0w16be:src/host/owner.rs	Owner::lane	5dfeaea6
 
-fgg5h3sb	hbbf71wb:src/layout.rs	resolve_page	369b33e4
+fgg5h3sb	hbbf71wb:src/layout.rs	resolve_page	c2d57676
+
+fgw62ykk	069ydpwm:src/reader/read.rs	CodeFiles::read_each	e6bb095b
 
 fh1tcjnb	8jcq4knb:tests/crate.rs	transitive_cargo_path_deps_order_bodies_and_surface_downstream_checks	75a886ba
 
 fhdv5cqd	mcc138rk:src/seats.rs	Assignment	68ffd88d
-
-fhfe76dc	c9aa87f4
 
 fhfe76dc	8gcqzn8f:src/slot.rs	SavedReportedFinding	a188237b
 
@@ -10359,6 +10367,8 @@ fjqcn8ed	jyb6kyhk:src/work.rs	WorkUnit::stated	79c6b70f
 fjqcn8ed	jyb6kyhk:src/work.rs	record_of	2cc871ba
 
 fjt18r8x	069ydpwm:src/reader/facts.rs	CodeConst	09af5e76
+
+fjyqgehh	hbbf71wb:src/dossier.rs	provisional	0c04f441
 
 fjzgm0t1	fyqyefp0:src/service.rs	Service::review	8a0f4be0
 
@@ -10437,8 +10447,6 @@ fremp1m3	8gcqzn8f:src/task.rs	Carrying::report_taken	6bc0518a
 fremp1m3	8gcqzn8f:src/task.rs	ReportTaken	5b843c70
 
 fremp1m3	8gcqzn8f:src/task.rs	ReportedAs	d3fc360c
-
-fremp1m3	7029b645
 
 frra92rg	ymc2c4be:src/words.rs	Failure::read	eb18388d
 
@@ -10710,7 +10718,7 @@ g7xybx2r	8jcq4knb:src/dangling.rs	CrateDangling	16562c42
 
 g85vc004	q5t6hh3c:src/ids.rs	SessionName::as_branch	a9f19d58
 
-g8bjvm84	hbbf71wb:src/layout.rs	DocLayout::of	800c11a9
+g8bjvm84	hbbf71wb:src/layout.rs	DocLayout::of	30d9a11c
 
 g8rmqj97	zhes04n6:src/journal.rs	Repository::last_change	710a188a
 
@@ -11146,7 +11154,7 @@ h115m8s7	zhes04n6:src/message.rs	NewMessage::paragraph	96e74dee
 
 h13xh3a4	hbbf71wb:src/document.rs	<Document as Layer>::at_land	5e16ffc1
 
-h13xh3a4	hbbf71wb:src/document.rs	build_behind_suggestion	c77d53af
+h13xh3a4	hbbf71wb:src/document.rs	build_behind_suggestion	346bbeec
 
 h13xh3a4	hbbf71wb:tests/document.rs	a_standing_cascade_on_a_tracked_page_opens_doc_behind_with_each_sections_suggestion	993eb65d
 
@@ -11314,7 +11322,7 @@ h6ent3fd	g2evpbnd:src/accepted/steps.rs	unanswered_patch	0ebee100
 
 h7bx23gw	waqsy26z:src/lib.rs	FieldStep	5c0054f2
 
-h7epdcb6	hbbf71wb:src/layout.rs	DocLayout::units	832493a1
+h7epdcb6	hbbf71wb:src/layout.rs	DocLayout::units	de650d38
 
 h7epdcb6	hbbf71wb:tests/document.rs	a_page_is_its_head_and_a_section_per_covered_part_and_an_edit_stales_one_section	0d140f24
 
@@ -11360,7 +11368,9 @@ hbcajs81	q5t6hh3c:src/launch.rs	<ReadsWorktree as AccessFacts>::HEARS	0e6265bd
 
 hbcajs81	q5t6hh3c:src/launch.rs	AccessFacts::HEARS	88195a7c
 
-hc1yeesm	tnxt17yg:src/engine.rs	Lazy::read	463e6cd9
+hc1yeesm	tnxt17yg:src/engine.rs	Lazy::shape	e63b2e06
+
+hc1yeesm	tnxt17yg:src/engine.rs	Lazy::units	0b347fdb
 
 hc6q6524	jyb6kyhk:src/rows.rs	JOINED_CUT	fab74960
 
@@ -11421,8 +11431,6 @@ hdhnsg92	2j0w16be:src/host/owner.rs	Owner::seat	5e838d83
 hdhnsg92	2j0w16be:src/host/owner.rs	Owner::tried	53cad6dd
 
 hdhnsg92	2j0w16be:src/host/owner.rs	Owner::tried_with	4d42c539
-
-hdhnsg92	261d8d0f
 
 hdjv50wq	w79wcdya:src/error.rs	Landing::ended_unmoved	3c1ccb26
 
@@ -11868,8 +11876,6 @@ ja10x9sf	2j0w16be:src/host/review.rs	Owner::reviewer_seen	86c8a7c4
 
 ja10x9sf	2j0w16be:src/host/supervise.rs	Owner::supervisor_seen	e3d6bb52
 
-ja10x9sf	42c50818
-
 ja964aky	fyqyefp0:src/calls.rs	<Reached as Replies>::into_reply	2202a300
 
 ja964aky	fyqyefp0:src/calls.rs	Replies::into_reply	fb10664c
@@ -12266,7 +12272,7 @@ k2t4wvr5	8jcq4knb:src/lib.rs	CrateAt	7637052c
 
 k2td3b0z	hbbf71wb:src/links.rs	resolve_relative_link	f599cc0a
 
-k31a7p3s	tnxt17yg:src/engine.rs	Lazy::read	463e6cd9
+k31a7p3s	tnxt17yg:src/engine.rs	Lazy::units	0b347fdb
 
 k3mrw5ee	fyqyefp0:src/who.rs	JobSession::parks	7f84f1f8
 
@@ -12558,7 +12564,7 @@ khqq7v41	g2evpbnd:src/accepted.rs	plan_inlines	7667b355
 
 khsw6kx1	w79wcdya:src/trees.rs	write_commit	149ba394
 
-kj7k63gn	x72v04bd:src/app/run.rs	run_design	60ca1c9f
+kj7k63gn	x72v04bd:src/app/run.rs	run_design	881d3488
 
 kjh5nqj7	069ydpwm:src/reader/rustc.rs	CompiledBodies::with	eeafa229
 
@@ -12673,8 +12679,6 @@ kt4h1q46	2j0w16be:src/host/edge/statements.rs	prepare_worker_files	a2be9b9c
 kt4h1q46	2j0w16be:src/host/edge/statements.rs	submit	5c649d72
 
 kt4h1q46	2j0w16be:src/host/edge/statements.rs	ties	9f0e7b62
-
-kt4h1q46	d376b538
 
 ktf6sqpb	mcc138rk:src/plan.rs	Plan::waits_with	9032ebeb
 
@@ -13380,6 +13384,8 @@ mz2wsy1b	2j0w16be:src/host/owner.rs	Owner::seen	8d8dfb97
 
 mz2wsy1b	2j0w16be:src/host/owner.rs	Owner::took	00b53533
 
+mzpn02av	860n9f0w:src/design.rs	DesignCheck::answering	4550f27b
+
 mzwfbgxw	8dwepmsg:src/ties/mod.rs	TiesTable::design_notes	90c32625
 
 mzwfbgxw	8dwepmsg:tests/ties/format.rs	table_queries_and_row_key_identity	dfe5038c
@@ -13395,8 +13401,6 @@ n0fxf9n6	g2evpbnd:src/suite.rs	SuiteFileFault	9f791437
 n0vpn5wj	tnxt17yg:src/engine.rs	Lazy::over	f57d9053
 
 n12q51fe	g2evpbnd:src/accounted.rs	Named::record	eb367f9e
-
-n1bbhysh	b0c0dc0a
 
 n1bbhysh	8gcqzn8f:src/slot.rs	<RefusedReading as From<SavedRefusedReading>>::from	ac10a40d
 
@@ -13430,7 +13434,7 @@ n2fvhpgk	8gcqzn8f:src/reading.rs	hand_edit_row	8a940a36
 
 n2fvhpgk	8gcqzn8f:src/reading.rs	writers_carry_back	da44afb1
 
-n2tpv5e0	tnxt17yg:src/engine.rs	<Shaped as StageAt>::pass	ba4b8494
+n2tpv5e0	tnxt17yg:src/engine.rs	<Shaped as StageAt>::pass	052365c0
 
 n2tpv5e0	tnxt17yg:src/engine.rs	tests::pass_keep_scope_keeps_keyless_node_in_deliverable_scope	de189703
 
@@ -13720,9 +13724,9 @@ np7e71zq	fyqyefp0:src/service.rs	Service::turn_ends	35f94bb2
 
 nq9hzvv6	860n9f0w:src/on.rs	CheckOn::ask	92f34701
 
-nqw1wymk	hbbf71wb:src/layout.rs	DocLayout::units	832493a1
+nqw1wymk	hbbf71wb:src/layout.rs	DocLayout::units	de650d38
 
-nqw1wymk	hbbf71wb:src/layout.rs	resolve_page	369b33e4
+nqw1wymk	hbbf71wb:src/layout.rs	resolve_page	c2d57676
 
 nr3v9ans	8dwepmsg:src/ties/merge.rs	Meeting	d82ad724
 
@@ -13874,7 +13878,7 @@ nz3jwxy5	tnxt17yg:src/writing.rs	Deciding	c7b287a6
 
 nz70wrym	zhes04n6:src/layouts/tooled.rs	Local::apply	952f7d01
 
-nzb0svgp	g2evpbnd:src/accounted.rs	unverified_crates	8825e9b2
+nzb0svgp	g2evpbnd:src/accounted.rs	unverified_crates	64aaa0f9
 
 nzb0svgp	g2evpbnd:src/oracle.rs	<OracleLayer as Layer>::check_design	ddf8c402
 
@@ -13919,8 +13923,6 @@ p0hm7sb3	2j0w16be:src/host/crew.rs	Crew::remove	2ac0472f
 p0hm7sb3	2j0w16be:src/host/crew.rs	Crew::unbind	47ba0828
 
 p0hm7sb3	2j0w16be:src/host/crew.rs	Member	cfc44c2d
-
-p0hm7sb3	b033e78c
 
 p15435ra	hbbf71wb:src/markdown.rs	renamed	6b991f07
 
@@ -13988,8 +13990,6 @@ p6wegkr1	8gcqzn8f:src/kept.rs	KeptOver::met	1780b31d
 
 p769vpmw	zt6b4zvv:src/server.rs	Server::start_default	ec4d180b
 
-p7gtab7b	d82110ef
-
 p7gtab7b	8gcqzn8f:src/slot.rs	SavedRefusedReading	b5b90c3e
 
 p7nxppy5	q5t6hh3c:src/runtime.rs	Launcher	3da538cf
@@ -14027,8 +14027,6 @@ p8cn4dwt	tnxt17yg:src/engine.rs	erase_kind	ba16798f
 p8rfyw4e	zhes04n6:src/layouts/tooled.rs	Start	50f8f3de
 
 p8v2mvfv	ymc2c4be:src/plan.rs	IntentStatus::is_settled	84c658fe
-
-p8wyq5pm	535308d0
 
 p8wyq5pm	8gcqzn8f:src/reading.rs	Carrying::reading_sent_back	727f593d
 
@@ -14087,6 +14085,12 @@ pcezbxfj	q5t6hh3c:src/fake.rs	Fake::fill	03e98acc
 pcheaqkp	hbbf71wb:src/markdown.rs	Cut::differing	c8455431
 
 pckga0jt	jyb6kyhk:src/record.rs	engine_files	6e4e5a2c
+
+pcktv7vf	zhes04n6:src/ties.rs	<AskedTies as Deref>::Target	53e5cd43
+
+pcktv7vf	zhes04n6:src/ties.rs	<AskedTies as Deref>::deref	e4b6b825
+
+pcktv7vf	zhes04n6:src/ties.rs	AskedTies	1669a8da
 
 pczxcer0	tnxt17yg:src/target.rs	<D as ErasedDerives>::derived	c98c5469
 
@@ -14152,7 +14156,9 @@ pjpdwaw1	8dwepmsg:src/tie.rs	write_with_header	c7550cd5
 
 pjtzvrq0	tnxt17yg:src/over.rs	Over::design	0c64445c
 
-pjyvva3a	tnxt17yg:src/engine.rs	Lazy::read	463e6cd9
+pjyvva3a	tnxt17yg:src/engine.rs	Lazy::shape	e63b2e06
+
+pjyvva3a	tnxt17yg:src/engine.rs	Lazy::units	0b347fdb
 
 pjzxtbzq	069ydpwm:src/reader/surface.rs	CodeSurface::shared_getter_of	834d1386
 
@@ -14248,7 +14254,7 @@ prmy7qc4	jyb6kyhk:src/work.rs	WorkUnit::rereads	653cf71b
 
 prmy7qc4	jyb6kyhk:src/works.rs	Works::rereads	5e60d57a
 
-pry16ttk	hbbf71wb:src/layout.rs	DocLayout::units	832493a1
+pry16ttk	hbbf71wb:src/layout.rs	DocLayout::units	de650d38
 
 pry16ttk	hbbf71wb:tests/document.rs	folder_deliverable_plans_pages_orders_index_after_topics_and_carries_back_edits	f9f41e4a
 
@@ -14366,8 +14372,6 @@ pwzmjmdg	fyqyefp0:src/calls.rs	seal::Sealed	296b77f4
 
 pwzmjmdg	fyqyefp0:src/service.rs	Service	02a6b322
 
-pwzmjmdg	4db1cc31
-
 px2wr8xp	fyqyefp0:src/socket.rs	HostClient	b76c261e
 
 px2wr8xp	fyqyefp0:src/socket.rs	HostClient::exchange	514538f0
@@ -14382,7 +14386,7 @@ pyf4ram3	8gcqzn8f:src/job.rs	BuildOf::kind	1f195634
 
 pyf4ram3	8gcqzn8f:src/job.rs	BuildOf::settle	9dc74469
 
-pyp9fe0v	hbbf71wb:src/layout.rs	DocLayout::units	832493a1
+pyp9fe0v	hbbf71wb:src/layout.rs	DocLayout::units	de650d38
 
 pyqz6z5s	069ydpwm:src/reader/items.rs	HygieneSite	696d8f93
 
@@ -15084,8 +15088,6 @@ qpn701jw	8gcqzn8f:src/stories/mod.rs	a_task_its_judge_leaves_stuck_steps_again_o
 
 qq5vzmzg	fyqyefp0:src/events.rs	Told	9eb2a4ba
 
-qq5vzmzg	1c11463c
-
 qqd1gk1r	8jcq4knb:src/hygiene.rs	check_crate_lint_target	447f49e3
 
 qqemdyj8	8gcqzn8f:src/task.rs	Carrying::note_report	c0f1d428
@@ -15119,8 +15121,6 @@ qqemdyj8	8gcqzn8f:src/task.rs	placed_report	a4ee1b1e
 qqemdyj8	8gcqzn8f:src/task.rs	report_finding_growth	4904e877
 
 qqemdyj8	8gcqzn8f:src/task.rs	reported	c30e3c17
-
-qqemdyj8	ba3a4421
 
 qqt0qrbj	2j0w16be:src/host/life.rs	Finish	70060fe6
 
@@ -15240,7 +15240,7 @@ qxg75hec	8jcq4knb:src/krate.rs	Crate::mark_found	51889898
 
 qxg75hec	8jcq4knb:src/krate.rs	Crate::modules	fd228365
 
-qxg75hec	8jcq4knb:src/krate.rs	Crate::scan_sources	64348c6f
+qxg75hec	8jcq4knb:src/krate.rs	Crate::scan_sources	63d321dc
 
 qxg75hec	8jcq4knb:src/krate.rs	Crate::src_submodules	856ffcfe
 
@@ -15576,6 +15576,8 @@ rngbc1mz	8gcqzn8f:src/audit.rs	strip_line_col_suffix	92db00d5
 
 rngbc1mz	8gcqzn8f:src/audit.rs	tests::oversized_overlapping_findings_stay_bounded_and_serialize_via_wait_on	6c588605
 
+rp3jkpk1	8dwepmsg:src/resolve.rs	TiesAt::read_where	d47c647d
+
 rpga91j7	069ydpwm:src/reader/keyed.rs	KeyedFile::named	d169e70a
 
 rpga91j7	069ydpwm:src/reader/read.rs	ReadFile::item	aee214b9
@@ -15824,15 +15826,15 @@ s24yw21k	g2evpbnd:src/verdict.rs	surface_mismatch_verdict	a0393239
 
 s24yw21k	g2evpbnd:tests/verification_leg.rs	check_consumer_surface_catches_missing_export_and_discovers_consumer_workspaces	011a8de8
 
-s2yf77wq	8jcq4knb:src/comments.rs	CommentsShape	10412d81
+s2yf77wq	8jcq4knb:src/comments.rs	CommentsShape	990de568
 
-s2yf77wq	8jcq4knb:src/comments.rs	CommentsShape::dossier_digest	3c0ef3d0
+s2yf77wq	8jcq4knb:src/comments.rs	CommentsShape::dossier_digest	5fbf1737
 
-s2yf77wq	8jcq4knb:src/comments.rs	CommentsShape::empty	d8878a8b
+s2yf77wq	8jcq4knb:src/comments.rs	CommentsShape::empty	ea64d1b9
 
 s2yf77wq	8jcq4knb:src/comments.rs	CommentsShape::file_of_unit	56e56378
 
-s2yf77wq	8jcq4knb:src/comments.rs	CommentsShape::from_over	61b4f150
+s2yf77wq	8jcq4knb:src/comments.rs	CommentsShape::from_over	50ff5419
 
 s2yf77wq	8jcq4knb:src/comments.rs	CommentsShape::has_unit	c97915e8
 
@@ -15907,8 +15909,6 @@ s55whk22	g2evpbnd:src/accepted/wiring.rs	written	748e4d79
 s59mpqe2	zt6b4zvv:src/tests.rs	env_session_side_reader_and_reviewer_and_dismissed_worker_never_escalate	24ae39d3
 
 s59mpqe2	zt6b4zvv:src/tests.rs	env_session_side_worker_hides_orchestrator_tools_and_locks_identity	c1adfd25
-
-s59mpqe2	fe7050be
 
 s59t9cx7	2j0w16be:src/host/crew.rs	Crew::note_retired	421933f0
 
@@ -16034,11 +16034,13 @@ sc9wwtnh	ymc2c4be:src/plan.rs	<Placement as fmt::Display>::fmt	10afd73a
 
 sc9wwtnh	ymc2c4be:src/plan.rs	Placement	c779f9a0
 
-scp92q2g	x72v04bd:src/app/trials.rs	poke	f4631d33
+scp92q2g	x72v04bd:src/app/trials.rs	poke	b1e50e64
 
 sd0x1jyy	tnxt17yg:src/doc_lints.rs	is_deferred_toml_key	0a69fe3d
 
-sd2hx168	tnxt17yg:src/engine.rs	Lazy::read	463e6cd9
+sd2hx168	tnxt17yg:src/engine.rs	Lazy::shape	e63b2e06
+
+sd2hx168	tnxt17yg:src/engine.rs	Lazy::units	0b347fdb
 
 sdaeg5x1	8gcqzn8f:src/change.rs	Ask::lands_accepted	4af1eac8
 
@@ -16178,7 +16180,7 @@ sn5kkzs1	w79wcdya:src/checkout.rs	Git::snapshot	b7871f2f
 
 sn726cen	hbbf71wb:src/doc_map.rs	DocMapShape::unplanned	1679a710
 
-sn726cen	hbbf71wb:src/layout.rs	DocLayout::refused	a7c5de7f
+sn726cen	hbbf71wb:src/layout.rs	DocLayout::refused	3338c825
 
 sn726cen	hbbf71wb:tests/document.rs	a_folder_whose_index_is_no_markdown_file_is_a_finding_and_asks_for_no_plan	2ea6b037
 
@@ -16338,9 +16340,9 @@ swjfdrad	069ydpwm:src/reader/stepped.rs	NamedItem	0be47464
 
 swtast9b	kp9zvjnd:src/calls.rs	Calls	2a8bb18c
 
-swzv0z8z	tnxt17yg:src/engine.rs	Shaped::read	6874f1fc
+swzv0z8z	tnxt17yg:src/engine.rs	Lazy::units	0b347fdb
 
-swzv0z8z	tnxt17yg:src/engine.rs	Shaped::shape	532bb169
+swzv0z8z	tnxt17yg:src/engine.rs	Shaped::shape	60c13154
 
 sx333rrk	tnxt17yg:src/engine.rs	<Shaped as StageAt>::accept	19b4a7ca
 
@@ -16396,7 +16398,7 @@ szt13xfj	2j0w16be:src/jobs.rs	<Jobs as Hosts>::check_below	267cb91c
 
 szt13xfj	2j0w16be:src/jobs.rs	CHECK_PROGRESS	3fa7f5e3
 
-szt13xfj	2j0w16be:src/jobs.rs	Jobs::check	d72dcc00
+szt13xfj	2j0w16be:src/jobs.rs	Jobs::check	7799cf5d
 
 szt13xfj	2j0w16be:src/jobs.rs	check_below	d4c88145
 
@@ -16544,6 +16546,8 @@ tad8dbx9	fyqyefp0:src/events.rs	Event::id	180cb4c5
 
 tad8dbx9	fyqyefp0:src/events.rs	Event::new	2e2ea2cb
 
+taedqs2b	zhes04n6:src/check.rs	Opening::deciding_by	e67449d5
+
 tavm8k5v	fyqyefp0:src/ids.rs	<SlotId as FromStr>::Err	8b08cc84
 
 tavm8k5v	fyqyefp0:src/ids.rs	<SlotId as FromStr>::from_str	84ae89c7
@@ -16688,7 +16692,7 @@ tqar64pb	g2evpbnd:src/suite.rs	caller_allowed	a946f0d9
 
 tqnnz922	q5t6hh3c:src/fake.rs	<Fake as Launcher>::launch	bbdde9f4
 
-tqz6gjrg	x72v04bd:src/app/run.rs	run_check	fbb7ed95
+tqz6gjrg	x72v04bd:src/app/run.rs	run_check	370890cf
 
 tr3kefx5	069ydpwm:src/reader/read.rs	CodeFiles::generated_traits	e491ded6
 
@@ -16701,8 +16705,6 @@ tr9bs9qf	2j0w16be:src/host/oversee.rs	Owner::on_task	c227bb44
 tr9bs9qf	2j0w16be:src/host/owner.rs	Owner::holding	f3a5c2a0
 
 tr9bs9qf	2j0w16be:src/host/owner.rs	Owner::task_ref	dae90263
-
-tr9bs9qf	f8030c88
 
 trhcc9eh	g2evpbnd:src/accepted/review.rs	MAX_PLAN_SEND_BACKS	018ebc62
 
@@ -16751,8 +16753,6 @@ tsh6snsp	2j0w16be:src/host/review.rs	Owner::open_reviewer	901d0739
 tsh6snsp	2j0w16be:src/host/review.rs	Owner::review	8b2d0cfc
 
 tsh6snsp	2j0w16be:src/host/review.rs	now	10aa4395
-
-tsh6snsp	923f9654
 
 tt7f84j8	8gcqzn8f:src/stories/mod.rs	move_started_after_finish_resumes_cleanly_by_the_one_ended_flag	fe38f946
 
@@ -17386,8 +17386,6 @@ vct8fnaf	8gcqzn8f:src/task.rs	TasksMoving	8f4d38ab
 
 vct8fnaf	8gcqzn8f:src/task.rs	crate_has_todo_stubs	cac7060d
 
-vct8fnaf	ac5a845a
-
 vcvy3dft	8dwepmsg:src/ties/table.rs	TiesEditing::editing_entries	a7c6fafc
 
 vd5mb9nt	mcc138rk:src/plan.rs	reads	991baf69
@@ -17460,7 +17458,7 @@ vj0ce0m8	tnxt17yg:src/stated.rs	RowRefused	bfd4a447
 
 vj1grey0	zhes04n6:src/machine.rs	Written	f802d174
 
-vj1sxnj4	tnxt17yg:src/engine.rs	Lazy::read	463e6cd9
+vj1sxnj4	tnxt17yg:src/engine.rs	Lazy::units	0b347fdb
 
 vj5hj1yb	hbbf71wb:src/page.rs	DocTarget::is_folder	f073e65b
 
@@ -17556,7 +17554,7 @@ vtc26z30	fyqyefp0:src/who.rs	Calling	893ce91a
 
 vtcpzd05	mcc138rk:src/plan.rs	Plan::upstream_candidates	144d3205
 
-vts9r4xh	8dwepmsg:src/resolve.rs	TiesAt::read	3b32ffc1
+vts9r4xh	8dwepmsg:src/resolve.rs	TiesAt::read	0b61d3cb
 
 vts9r4xh	8dwepmsg:tests/scaling.rs	reading_a_revision_with_rows_of_each_node_scales_sub_quadratically	dfaefa85
 
@@ -17732,11 +17730,13 @@ w14z91g6	860n9f0w:src/design.rs	<RunError as From<Unjoined>>::from	d10d873c
 
 w14z91g6	860n9f0w:src/design.rs	<Unjoined as From<ProjectError>>::from	653fa939
 
-w14z91g6	860n9f0w:src/design.rs	DesignCheck::check	7efe3ecb
+w14z91g6	860n9f0w:src/design.rs	DesignCheck::check	b6cc62a0
 
-w14z91g6	860n9f0w:src/design.rs	DesignCheck::folder	9ada8c62
+w14z91g6	860n9f0w:src/design.rs	DesignCheck::folder	c631cee6
 
-w14z91g6	860n9f0w:src/design.rs	DesignCheck::run	9a0029e5
+w14z91g6	860n9f0w:src/design.rs	DesignCheck::ran	af5f23e1
+
+w14z91g6	860n9f0w:src/design.rs	DesignCheck::run	2c5af4d3
 
 w14z91g6	860n9f0w:src/design.rs	Unjoined	03507679
 
@@ -17980,6 +17980,8 @@ w73vvye0	8jcq4knb:src/dangling.rs	is_crate_source	679dd445
 
 w73vvye0	8jcq4knb:src/dangling.rs	scan_file_items	fd9a0dc4
 
+w74n5w4q	x72v04bd:src/app/told.rs	EVERY	540e33e1
+
 w81x6bvy	069ydpwm:src/reader/rust/slices.rs	CommentEntry::match_key	7b9dac84
 
 w81x6bvy	069ydpwm:src/reader/rust/slices.rs	normalize_comment_key	0d1c0512
@@ -18112,7 +18114,7 @@ wem8zqhr	tnxt17yg:src/engine.rs	<Shaped as StageAt>::layer	b4bd520a
 
 wem8zqhr	tnxt17yg:src/engine.rs	<Shaped as StageAt>::measure	c27c5fab
 
-wem8zqhr	tnxt17yg:src/engine.rs	<Shaped as StageAt>::pass	ba4b8494
+wem8zqhr	tnxt17yg:src/engine.rs	<Shaped as StageAt>::pass	052365c0
 
 wem8zqhr	tnxt17yg:src/engine.rs	<Shaped as StageAt>::preview_ties	d38d86e0
 
@@ -18120,13 +18122,13 @@ wem8zqhr	tnxt17yg:src/engine.rs	<Shaped as StageAt>::programs	393bfb72
 
 wem8zqhr	tnxt17yg:src/engine.rs	<Shaped as StageAt>::stage	f95df890
 
-wem8zqhr	tnxt17yg:src/engine.rs	<Shaped as StageAt>::units	75f1add5
+wem8zqhr	tnxt17yg:src/engine.rs	<Shaped as StageAt>::units	e68b27f4
 
 wem8zqhr	tnxt17yg:src/engine.rs	<Shaped as StageAt>::unplaced	f6e97c48
 
 wem8zqhr	tnxt17yg:src/engine.rs	Shaped	2833858a
 
-wem8zqhr	tnxt17yg:src/engine.rs	Shaped::land	36753a12
+wem8zqhr	tnxt17yg:src/engine.rs	Shaped::land	e284ca8a
 
 wem8zqhr	tnxt17yg:src/units.rs	Units::into_parts	dcec9db5
 
@@ -18149,8 +18151,6 @@ wf37bgey	2j0w16be:src/host/owner.rs	Owner::give	1347bd0a
 wf37bgey	2j0w16be:src/host/owner.rs	Owner::open_seat	7f18fd87
 
 wf37bgey	2j0w16be:src/host/owner.rs	Owner::session_for_task	034a595c
-
-wf37bgey	63c175ac
 
 wfxvaebz	2j0w16be:src/host/crew.rs	Member::returned	855d81dc
 
@@ -18640,8 +18640,6 @@ x2h4ym0f	2j0w16be:src/host/owner.rs	Owner::say_to	c44278d4
 
 x2h4ym0f	2j0w16be:src/host/owner.rs	Owner::wake_to	b36ef856
 
-x2h4ym0f	21f03a44
-
 x2ttv5x1	g2evpbnd:src/suite.rs	check_boundaries	3e5d4d7c
 
 x2ttv5x1	g2evpbnd:src/suite.rs	check_dep_boundaries	b7ed6042
@@ -18672,7 +18670,9 @@ x4c1k2bb	hbbf71wb:src/dossier.rs	findings_for_keys	c7a4c85c
 
 x4c1k2bb	hbbf71wb:src/dossier.rs	tied_code_lines	8ce86cb0
 
-x4c1k2bb	hbbf71wb:src/layout.rs	resolve_page	369b33e4
+x4c1k2bb	hbbf71wb:src/layout.rs	SectionSays	2de3b395
+
+x4c1k2bb	hbbf71wb:src/layout.rs	resolve_page	c2d57676
 
 x4gz03x8	2j0w16be:src/host/edge/known.rs	Known::session	6f3943c6
 
@@ -18860,9 +18860,11 @@ xczmdhdm	069ydpwm:src/language.rs	ReadSourceFn	55ca9131
 
 xczmdhdm	069ydpwm:src/language.rs	ReadsSource	cb21228b
 
-xczmdhdm	069ydpwm:src/reader/read.rs	Fresh::file	f4d1b9b0
+xczmdhdm	069ydpwm:src/reader/read.rs	Found	e871ee21
 
-xczmdhdm	069ydpwm:src/reader/read.rs	Fresh::read	71fd1446
+xczmdhdm	069ydpwm:src/reader/read.rs	Fresh::find	149c676a
+
+xczmdhdm	069ydpwm:src/reader/read.rs	Fresh::read	ac16cd12
 
 xczmdhdm	069ydpwm:src/reader/read.rs	Parsing	71f62ab8
 
@@ -18874,21 +18876,25 @@ xczmdhdm	069ydpwm:src/reader/read.rs	Parsing::proto	6f6fe6a6
 
 xczmdhdm	069ydpwm:src/reader/read.rs	Parsing::rust	58ddd6f3
 
+xczmdhdm	069ydpwm:src/reader/read.rs	Unparsed	3f2635aa
+
+xczmdhdm	069ydpwm:src/reader/read.rs	Unparsed::parse	39614fe6
+
 xczmdhdm	069ydpwm:src/reader/read.rs	parse	59b65c2f
 
 xczmdhdm	069ydpwm:src/reader/read.rs	parser	174003f8
 
-xd7nkt11	hbbf71wb:src/layout.rs	DocLayout	3b443274
+xd7nkt11	hbbf71wb:src/layout.rs	DocLayout	6ceacc60
 
 xd7nkt11	hbbf71wb:src/layout.rs	DocLayout::item	fbfd57fb
 
-xd7nkt11	hbbf71wb:src/layout.rs	DocLayout::of	800c11a9
+xd7nkt11	hbbf71wb:src/layout.rs	DocLayout::of	30d9a11c
 
 xd7nkt11	hbbf71wb:src/layout.rs	DocLayout::page_by_path	500b0f53
 
 xd7nkt11	hbbf71wb:src/layout.rs	DocLayout::page_by_unit	6bf0a24e
 
-xd7nkt11	hbbf71wb:src/layout.rs	DocLayout::refused	a7c5de7f
+xd7nkt11	hbbf71wb:src/layout.rs	DocLayout::refused	3338c825
 
 xd7nkt11	hbbf71wb:src/layout.rs	DocLayout::section_by_unit	d7affdfa
 
@@ -18937,6 +18943,8 @@ xg7z7v38	kp9zvjnd:src/plan.rs	ImplAt::methods	e220027a
 xg7z7v38	kp9zvjnd:src/plan.rs	Plan::impls	0c813173
 
 xg7z7v38	kp9zvjnd:src/plan.rs	impls	885a9546
+
+xgday389	tnxt17yg:src/engine.rs	Lazy::shape	e63b2e06
 
 xgeh580h	8gcqzn8f:src/job.rs	Journal	bc65958f
 
@@ -18992,7 +19000,7 @@ xk2e6btn	mcc138rk:src/plan.rs	born_task	7d1e57df
 
 xk5h2009	tnxt17yg:src/rows.rs	TiesOf::untie_code	66aa62f3
 
-xk6gj4gb	8dwepmsg:src/resolve.rs	TiesAt::read	3b32ffc1
+xk6gj4gb	8dwepmsg:src/resolve.rs	TiesAt::read	0b61d3cb
 
 xk6gj4gb	8dwepmsg:tests/ties/resolve.rs	file_faults_fall_rows_while_hard_io_fails_read_and_move	3e50da68
 
@@ -19534,7 +19542,7 @@ y9g90qq1	zhes04n6:src/error.rs	<ProjectError as fair_base::Fails>::failure	88015
 
 y9xpd5rb	waqsy26z:src/lib.rs	CallFact	86c484fb
 
-yaecksjw	8jcq4knb:src/comments.rs	<BuildDossier as Transform<CommentsShape>>::run	5e13d50a
+yaecksjw	8jcq4knb:src/comments.rs	<BuildDossier as Transform<CommentsShape>>::run	e193b8ee
 
 yaqdqvk6	8dwepmsg:src/ties/table.rs	TiesEdit::kept	a6a5a59d
 
@@ -19765,6 +19773,8 @@ yjqz01xj	8jcq4knb:src/context.rs	MAX_CORE_TYPES	aaa4ab7a
 yjt0bbz4	ymc2c4be:src/placed.rs	PlacedSnapshots::is_empty	0ebfd327
 
 yjvhms73	2j0w16be:src/host/supervise.rs	MAX_SUPERVISOR_HOLDS	e8270a6b
+
+yk9g0q0y	zhes04n6:src/confirming.rs	ProjectAt::compared_by	540b8925
 
 ykg8s42s	jyb6kyhk:src/layers.rs	Layers::new	db349bf1
 
@@ -20104,7 +20114,7 @@ z042q20k	hbbf71wb:src/page.rs	DocTarget::plan_path	5588f7f5
 
 z042q20k	hbbf71wb:src/page.rs	PLAN	1e64d9bc
 
-z07z1qdv	860n9f0w:src/design.rs	DesignRun::result	dc898be7
+z07z1qdv	860n9f0w:src/design.rs	DesignRun::result	c0a50e98
 
 z07z1qdv	860n9f0w:src/design.rs	concluded	b21c04a3
 
@@ -20600,7 +20610,7 @@ zz3s4c9n	8jcq4knb:src/bodies.rs	<BodiesLayer as RunsTasks<Crate>>::order	ca418ef
 
 zz3s4c9n	8jcq4knb:src/cli_docs.rs	<CliDocsLayer as RunsTasks<CliDocsShape>>::order	578ab3df
 
-zz3s4c9n	8jcq4knb:src/comments.rs	<CommentsLayer as RunsTasks<CommentsShape>>::order	9a73fdde
+zz3s4c9n	8jcq4knb:src/comments.rs	<CommentsLayer as RunsTasks<CommentsShape>>::order	3ec9ea22
 
 zz3s4c9n	8jcq4knb:src/skeleton.rs	<Skeleton as RunsTasks<Crate>>::order	27a7eb1e
 
@@ -20718,7 +20728,7 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 0g5djdmc	b43d294b
 
-0g5dvegd	eb3c2d7f
+0g5dvegd	a571c0d3
 
 0hqss7e5	51d13406
 
@@ -20794,6 +20804,8 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 0vbrp16f	3d31526f
 
+0veh794h	a3fc64ac
+
 0vntwk68	079e5e61
 
 0w6tajjr	a476bef7
@@ -20827,6 +20839,8 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 11jkc1n6	016657f8
 
 129kmzs1	9add3dfd
+
+12bt1erz	3c6a94f9
 
 12fvwx24	0c8dad0c
 
@@ -20887,6 +20901,8 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 1b4hrqp1	feb01c1c
 
 1b4qzn7f	c51ffd4e
+
+1b9e78eg	d631ae37
 
 1bvcyq0x	3f8f9257
 
@@ -20949,6 +20965,10 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 1q1p0c0t	71069555
 
 1q6vmm7e	8e51f820
+
+1qbwdkqj	d807216e
+
+1qh9qvt6	93327551
 
 1rgtyx9x	dfac25f9
 
@@ -21036,7 +21056,7 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 2arepcyk	ff17eb27
 
-2b7qf22f	9d1f986d
+2b7qf22f	87a9174c
 
 2bewgv8c	8f4b3229
 
@@ -21048,7 +21068,7 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 2d7aypbd	35b12bba
 
-2de927ya	d33fed9f
+2de927ya	54af4631
 
 2dped7gf	c1da4831
 
@@ -21150,6 +21170,8 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 33qdfeh0	fb1f5ea4
 
+3495dqrs	ea91a3c0
+
 352grp65	f1ec6f8f
 
 3569mc9p	0fa70fb2
@@ -21164,7 +21186,7 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 360jg92b	3ca9870b
 
-3705996a	20401a9e
+3705996a	ea684010
 
 37eaxr2z	b0a2ccb8
 
@@ -21276,7 +21298,11 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 418b60bk	4abde6f0
 
+41ajqwj7	ba88b513
+
 41dgzpff	423eb2ac
+
+41h1rmvg	46eb1266
 
 41jzkr2p	dec72e93
 
@@ -21288,9 +21314,11 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 43p8fsjz	3d2972a0
 
+442jpjaj	5be4b100
+
 449f337x	7f064f2a
 
-44zphrj0	9aba8ae2
+44zphrj0	0fc9a6ff
 
 454w36zq	c598b3b0
 
@@ -21468,6 +21496,8 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 524vmqa7	74669e96
 
+52wrj055	bb98298f
+
 53pkpsc0	d22bcd29
 
 53wq1w6q	657f5b8c
@@ -21596,7 +21626,7 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 5wy3wd17	7a4d004b
 
-5xvws1w7	565515cf
+5xvws1w7	bc16377e
 
 5xy1x3tm	31f2f32d
 
@@ -21620,7 +21650,9 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 61pvj6r4	c90feacc
 
-621crv15	8c095bcd
+621crv15	cf9660e6
+
+62k5s0dz	b008fb8c
 
 62t560dy	e6741cc9
 
@@ -21663,6 +21695,8 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 6c0tvymc	6f359970
 
 6cqq9nee	75ec6f35
+
+6czkf4v4	d29af024
 
 6d34ew17	41e809be
 
@@ -21710,7 +21744,7 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 6mq16fpt	72f7f110
 
-6mww2yr8	e0aaed73
+6mww2yr8	abf7f380
 
 6mxjhmpb	1289e58a
 
@@ -21786,6 +21820,8 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 70dsc0cf	2ff0ff88
 
+70f3etat	2ebea405
+
 70gnw2y8	27b1ca8a
 
 70pbp9q5	ccd2790d
@@ -21800,11 +21836,13 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 732f1rwc	012f50a4
 
-73awpqg4	244326d9
+73awpqg4	bea701f5
 
 73nz4hm2	54bb642c
 
 742rnc53	4bd85957
+
+74mmn7c2	a8348f47
 
 75a7c6y8	65111088
 
@@ -22054,6 +22092,8 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 8qed1495	3c677f21
 
+8qeh522z	ffe2f578
+
 8qnjkb5e	b6359b29
 
 8qt4ytbk	e8c474db
@@ -22134,6 +22174,8 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 97tvjtaj	58791708
 
+981nmv41	a826cfcb
+
 986c7pn9	f601f872
 
 98wjxhke	9f961bfc
@@ -22158,9 +22200,13 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 9dpcxpf2	78c767c6
 
+9dzpyjc0	74cc924e
+
 9ewbyp7a	f26bd8de
 
 9gg1y8c8	6d6ad0b0
+
+9gn2fdjq	f94c0018
 
 9gz8102f	e7b1f425
 
@@ -22179,6 +22225,8 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 9pjrcjv8	f34acdfb
 
 9q7zr3qb	1cdb0b7f
+
+9qcre7wd	ebe7bf19
 
 9qd2dyzf	95c3e716
 
@@ -22252,6 +22300,8 @@ a334506y	b47aa05a
 
 a3tr9f2r	e03bce90
 
+a44pp653	4ed4785f
+
 a4qavjjv	714f6910
 
 a5972zkh	c16a3377
@@ -22283,6 +22333,8 @@ a8td201b	9f30b216
 a8zs660j	1177e74a
 
 a9522vpg	a335ce85
+
+a95k7p27	0232e61b
 
 a9nc2tz1	5c41a391
 
@@ -22338,6 +22390,8 @@ akm0f8rr	cf3163ab
 
 akm4rvet	985a127f
 
+akpfxhv0	898e82c5
+
 aks2fx7e	8aa7ce2e
 
 akweppcm	9dfda353
@@ -22376,7 +22430,7 @@ ase4wqvy	e16fbb35
 
 asgd3bve	11d3a05b
 
-at3z6nj3	94843f5e
+at3z6nj3	cd611f86
 
 atk4eggw	bbdbaf8b
 
@@ -22454,6 +22508,8 @@ b4pv6h7p	566094a0
 
 b50xg1r0	42aa5ff7
 
+b640rnm1	ee7b70bc
+
 b6ad9shz	35b420a4
 
 b6tk0f8a	d3b777b5
@@ -22489,6 +22545,8 @@ bcxt7r8n	674a4529
 bd48sp2s	8dea6a2a
 
 bddq7yh3	f0f69a93
+
+bdkbbgk9	12a9e00a
 
 be14v5g7	93e7c6d6
 
@@ -22648,6 +22706,8 @@ caa70ypg	077c26d9
 
 caqnq4xb	5e53a724
 
+cbgth4p7	81635819
+
 cbtqq2j0	731d5051
 
 cc5eem32	2b748011
@@ -22678,7 +22738,7 @@ cgr1hspn	57417c5f
 
 cgx32fkt	61ebe415
 
-ch9hy2z2	afd9d4eb
+ch9hy2z2	56c232c6
 
 chpqhftw	c34063a9
 
@@ -22689,6 +22749,8 @@ cj3v6r7x	386188f2
 cjawhrjn	754abdc3
 
 cjrgxs38	f2b0ff49
+
+ck09wg8t	83c48bde
 
 ck9g2m23	49f61bc7
 
@@ -22780,6 +22842,8 @@ d3kdpn3f	ed3b4bfe
 
 d3nwv86q	b775a0e4
 
+d3xzqj2t	7a68b938
+
 d468w42c	361f5d04
 
 d4g3r7f7	d398f441
@@ -22800,7 +22864,7 @@ d82tcgp7	2ed3da73
 
 d88vm1vz	60e4aa90
 
-d8xyzjkz	ee2f2f0b
+d8xyzjkz	0051a1bd
 
 d92tq638	35f5f242
 
@@ -22897,6 +22961,8 @@ dwrh8t9g	240d283a
 dwsen5x7	02e529b4
 
 dxb3gd6c	ebf06e13
+
+dxen56p4	61e91f4a
 
 dxz4tvmz	7a1a3bc9
 
@@ -23032,9 +23098,11 @@ emz606nk	bc5669ac
 
 en04a595	5f0f749b
 
-env6xvec	a88dc6ec
+env6xvec	78c1de42
 
 eq64gwsq	2607bdd3
+
+eqbd2n3m	f6613c2a
 
 eqbx150n	8f50abdd
 
@@ -23055,6 +23123,8 @@ ev3k73h5	85f02714
 ev5fj5jh	5749e357
 
 evc3fy8w	d9d4c5d7
+
+evd1mcvg	fe23e997
 
 evqyftbv	aac4aa6a
 
@@ -23140,6 +23210,8 @@ f70g6352	dd7c48b2
 
 f7mdg9cf	befe2746
 
+f7xn6a25	019296f9
+
 f87ef2ea	1fe5ae05
 
 f91yq45r	e8e26e94
@@ -23186,11 +23258,13 @@ ffvgafc0	07506e86
 
 ffzjty55	5a4daff8
 
-fgg5h3sb	d359ac17
+fgg5h3sb	0b5c8d62
 
 fgts7kcz	7480b127
 
 fhdv5cqd	5885bbaf
+
+fhfe76dc	c9aa87f4
 
 fhmmn8xs	890f8de7
 
@@ -23209,6 +23283,8 @@ fjgtd60z	63d6a461
 fjqcn8ed	59f40d46
 
 fjt18r8x	d8a56118
+
+fjyqgehh	40e37117
 
 fjzgm0t1	13b3e1ed
 
@@ -23239,6 +23315,8 @@ fr3hq5v3	b4be4d0a
 fr5zxpyc	802fe551
 
 frbts9sw	9e28194b
+
+fremp1m3	7029b645
 
 frj9t9f1	4ce5d3f5
 
@@ -23296,7 +23374,7 @@ g85kcbdb	9b668f80
 
 g85vc004	78913fba
 
-g8bjvm84	aab5e682
+g8bjvm84	a7a7105c
 
 g8rmqj97	bbc7b511
 
@@ -23424,7 +23502,7 @@ h0fydbws	12965573
 
 h115m8s7	5e4d2beb
 
-h13xh3a4	d96478f5
+h13xh3a4	76d5dfe7
 
 h1qh8xqa	1d2676bf
 
@@ -23458,7 +23536,7 @@ h75mck9b	8ece1b0a
 
 h7bx23gw	4599cae2
 
-h7epdcb6	020a4a7b
+h7epdcb6	8e479b62
 
 h7f2fqxj	e59f2572
 
@@ -23485,6 +23563,8 @@ hcd0ymbb	8d1e0fdf
 hch364b9	6c5a79bd
 
 hd74t7s5	75a3a553
+
+hdhnsg92	261d8d0f
 
 hdjv50wq	c70a7e5b
 
@@ -23599,6 +23679,8 @@ j8m91qqd	7cd8b468
 j8skw17e	85ec2da5
 
 j9c7wk9c	ed42f485
+
+ja10x9sf	42c50818
 
 ja964aky	2b80c42a
 
@@ -23760,7 +23842,7 @@ khqq7v41	988eeb3d
 
 khsw6kx1	1d213528
 
-kj7k63gn	0fb97125
+kj7k63gn	353c53f5
 
 kjp2mwzp	3ebc1cf5
 
@@ -23795,6 +23877,8 @@ ks1byfwd	94a52d7b
 ksb7cfrs	b5893787
 
 ksjd1den	b3babe7a
+
+kt4h1q46	d376b538
 
 ktf6sqpb	619ae8cd
 
@@ -23990,6 +24074,8 @@ n0fr6kg5	94c19c98
 
 n0vpn5wj	b441464c
 
+n1bbhysh	b0c0dc0a
+
 n1gb501d	417c9dfe
 
 n1v5dzwp	f20b8682
@@ -23999,6 +24085,8 @@ n1yrmtk2	3db9d229
 n24p6wy6	06582e4b
 
 n2fnv5c4	2489b84e
+
+n2tpv5e0	c628f8c5
 
 n3sx6tag	33e1cba6
 
@@ -24092,7 +24180,7 @@ nnzx3aq7	a9800235
 
 np7e71zq	675dc451
 
-nqw1wymk	e1032a27
+nqw1wymk	88e7775e
 
 nr3v9ans	52329dda
 
@@ -24158,9 +24246,13 @@ nyxmfkz6	63130d04
 
 nz70wrym	eae7926f
 
+nzb0svgp	2fdd08ba
+
 nzrryjmt	33f1a3c1
 
 p02rrcdj	c7664ba0
+
+p0hm7sb3	b033e78c
 
 p15435ra	b2a46194
 
@@ -24188,6 +24280,8 @@ p6n9rdhx	745cb219
 
 p769vpmw	bfeb92c2
 
+p7gtab7b	d82110ef
+
 p7nxppy5	6762203b
 
 p7y1hht3	a12e9df2
@@ -24201,6 +24295,8 @@ p8cn4dwt	b10325e8
 p8fv9md5	07b6dc9b
 
 p8rfyw4e	8d335553
+
+p8wyq5pm	535308d0
 
 p9qet8y4	553dae86
 
@@ -24229,6 +24325,8 @@ pcezbxfj	085066cd
 pcheaqkp	b38cabf4
 
 pckga0jt	bf59aeb0
+
+pcktv7vf	d93a3526
 
 pczxcer0	765e2320
 
@@ -24298,7 +24396,7 @@ prhsk3b6	016d0b53
 
 prmy7qc4	2416f793
 
-pry16ttk	74f3c21b
+pry16ttk	6d4394df
 
 ps1z7r7z	f72f33b6
 
@@ -24324,11 +24422,13 @@ pwe0yt0a	03220717
 
 pwgjjptx	e5df0a16
 
+pwzmjmdg	4db1cc31
+
 px2wr8xp	aad3589f
 
 pxkdne8n	f8f31655
 
-pyp9fe0v	2f5eb7ab
+pyp9fe0v	7cc1cacb
 
 pyqz6z5s	92fdddbd
 
@@ -24480,7 +24580,11 @@ qp93pb5x	220a02a1
 
 qpmm0nre	a4b2ffcb
 
+qq5vzmzg	1c11463c
+
 qqd1gk1r	9dae73d9
+
+qqemdyj8	ba3a4421
 
 qr5ygvs8	f1541031
 
@@ -24508,7 +24612,7 @@ qvwc1vx8	32fc1139
 
 qxffpayz	649da3fd
 
-qxg75hec	83fc47bc
+qxg75hec	1b5772ab
 
 qy90t8h8	70b62d79
 
@@ -24622,6 +24726,8 @@ rmtd5whw	4540dfc4
 
 rmzrmmen	9e925744
 
+rp3jkpk1	7f7ea7ee
+
 rpga91j7	3cbb6645
 
 rq60shzw	b2c4cbc3
@@ -24680,7 +24786,7 @@ s1yv7ck9	d89c2733
 
 s23b5p1f	d1e48fb4
 
-s2yf77wq	687c01d8
+s2yf77wq	a24e1ef1
 
 s39hp9yr	c80bef3f
 
@@ -24697,6 +24803,8 @@ s49rc0pq	13160112
 s4sbxbab	3f4b1d5c
 
 s53j39pt	2a8cbecc
+
+s59mpqe2	fe7050be
 
 s5xbw8fw	ea255a1f
 
@@ -24744,7 +24852,7 @@ sc6hse4q	daf82e33
 
 sckeherw	1b098f43
 
-scp92q2g	4f65d3c8
+scp92q2g	2760415d
 
 sdbvem9s	ae114b3e
 
@@ -24784,7 +24892,7 @@ skchxgk6	851c8fe1
 
 sn5kkzs1	a0b0da57
 
-sn726cen	f8954f08
+sn726cen	18c53fc3
 
 sn9hrhy9	3988cfde
 
@@ -24822,7 +24930,7 @@ swjfdrad	4f282d60
 
 swtast9b	5e32abfa
 
-swzv0z8z	6c9c40ce
+swzv0z8z	ba57c2a7
 
 sx333rrk	eb6e1d99
 
@@ -24834,7 +24942,7 @@ sy2yq8v9	c1d57765
 
 syqtqddp	345445ca
 
-szt13xfj	810d3d3f
+szt13xfj	e01bfbc9
 
 t00znby1	40a13a5c
 
@@ -24946,9 +25054,11 @@ tq1b9e6b	f0fcd1cc
 
 tqnnz922	eb44f622
 
-tqz6gjrg	9979d400
+tqz6gjrg	d105af1d
 
 tr3kefx5	e65a099e
+
+tr9bs9qf	f8030c88
 
 trr96fbn	9d7a3bf0
 
@@ -24959,6 +25069,8 @@ ts6vj69j	c8ac6dba
 tsa6j1j2	76251740
 
 tsap4tyk	5b158322
+
+tsh6snsp	923f9654
 
 ttgybbz0	a5aec1d0
 
@@ -25072,6 +25184,8 @@ vc4h1emf	16aa2e41
 
 vcs3p0td	b5df39fa
 
+vct8fnaf	ac5a845a
+
 vcvy3dft	a5948369
 
 vd5mb9nt	e1b6cb63
@@ -25152,7 +25266,7 @@ vszjr27g	4ca7fe53
 
 vtcpzd05	4b194283
 
-vts9r4xh	ff177fca
+vts9r4xh	ef6f79a0
 
 vtxrrm1r	9158f45d
 
@@ -25174,7 +25288,7 @@ vyxg8xf4	b225b710
 
 w14kdtf9	161e4b88
 
-w14z91g6	ae7e6f3a
+w14z91g6	6c6c1a06
 
 w1v53vzh	1fd8db9e
 
@@ -25252,7 +25366,11 @@ wdt6hpwt	b56168fb
 
 we4mkv0w	aa88c094
 
+wem8zqhr	886cfd32
+
 wetv62de	42bba44b
+
+wf37bgey	63c175ac
 
 wgfwxawd	a50c8b91
 
@@ -25342,6 +25460,8 @@ x2ev86rz	9fff9c91
 
 x2f9hsfj	247fbf8b
 
+x2h4ym0f	21f03a44
+
 x3bvttm1	957bb1b8
 
 x3dbzr3d	c2e904d0
@@ -25349,6 +25469,8 @@ x3dbzr3d	c2e904d0
 x3hwk9pc	173afe3b
 
 x3sk3pcs	40d8347e
+
+x4c1k2bb	6691c222
 
 x4gz03x8	dee7f33b
 
@@ -25400,9 +25522,9 @@ xcjnqfwv	8daa5300
 
 xcmn6epv	79c8a003
 
-xczmdhdm	4b7048fb
+xczmdhdm	597905f4
 
-xd7nkt11	fdd0bdc7
+xd7nkt11	171e6767
 
 xegd09cd	73c756e5
 
@@ -25446,7 +25568,7 @@ xk2e6btn	33bfe926
 
 xk5h2009	8b3c40de
 
-xk6gj4gb	a45b0d5b
+xk6gj4gb	69124c63
 
 xk9thxnr	ba7a8527
 
@@ -25562,7 +25684,7 @@ y9g90qq1	f599aae9
 
 y9xpd5rb	4fc301c7
 
-yaecksjw	6eddc9c4
+yaecksjw	0059123d
 
 yaqdqvk6	c61b4354
 
@@ -25704,7 +25826,7 @@ yzv27mvg	83ef3087
 
 z042q20k	5cab7983
 
-z07z1qdv	cc2bac59
+z07z1qdv	dbf0efca
 
 z08qwh1e	e0bf03f4
 
@@ -25850,7 +25972,7 @@ zyvwwgvm	ecfde770
 
 zyzgtj88	bad76ef1
 
-zz3s4c9n	68af767b
+zz3s4c9n	000119bb
 
 zzvyxpya	be66b0ed
 

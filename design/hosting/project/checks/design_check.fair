@@ -27,6 +27,25 @@ fn findings_of(read: DesignRead, scope: NodePath?) → list[PlacedFinding]? = (
   | _ → none
 )
 
+fn joined(
+  found: list[PlacedFinding],
+  nodes: set[NodePath],
+  only: NodePath?
+) → DesignRead = DesignRead.checked {
+  findings = match only | none → found | @path → (each f ∈ found where concerns(f, path) · f),
+  nodes
+}
+rule r_a_check_of_one_place_ends_as_the_whole_one_does_there must then (
+  ∀ found ∈ list[PlacedFinding]
+  · (
+    ∀ nodes ∈ set[NodePath]
+    · (
+      ∀ path ∈ NodePath
+      · design_end(joined(found, nodes, path), path) = design_end(joined(found, nodes, none), path)
+    )
+  )
+)
+
 fn read_of(failure: Failure?, checked: DesignRead) → Result[DesignRead, Failure]
   | none, @c → Result.ok { value = c }
   | @why, _ when why ≠ none ∧ failure_of_the_files(why) → Result.ok { value = DesignRead.unread }

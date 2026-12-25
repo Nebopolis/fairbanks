@@ -25,8 +25,8 @@ impl ProjectAt<'_> {
     /// The rows that tie a node to the code `at` names, as the ties resolve
     /// each row.
     pub(crate) fn code_rows(&self, at: &CodeAt) -> Result<Vec<RowAtLine<TieLine>>, ProjectError> {
-        let rows = self.ties_at()?.of_code(at);
-        Ok(rows
+        let ties = self.ties_in(&at.file)?;
+        Ok((ties.of_code(at))
             .filter_map(|row| {
                 let (key, link) = row.tie().node_link()?;
                 Some(RowAtLine {
@@ -42,8 +42,8 @@ impl ProjectAt<'_> {
 
     /// What the code each of `key`'s code rows names states.
     fn facts_of(&self, key: NodeKey) -> Result<Vec<Fact>, ProjectError> {
-        let rows = self.ties_at()?.of_node(key);
-        Ok(rows
+        let ties = self.ties_of(key)?;
+        Ok((ties.of_node(key))
             .filter_map(|row| {
                 let (_, link) = row.tie().node_link()?;
                 Some(Fact {
@@ -71,7 +71,7 @@ impl ProjectAt<'_> {
     /// How `key` is carried, step by step: what the language knows, then
     /// its row in the ids table, the rows that tie it, and their code.
     fn trace(&self, key: NodeKey) -> Result<Vec<TraceStep>, ProjectError> {
-        let resolved = self.ties_at()?;
+        let resolved = self.ties_of(key)?;
         let subject = self.design.shown(key).cited().to_string();
         let step = |holds: bool, stage: TraceStage, what: String| TraceStep {
             holds,
@@ -142,7 +142,7 @@ impl ProjectAt<'_> {
             }
             ProjectQuery::Ties(key) => ProjectAnswer::Ties {
                 node: self.node_at(*key),
-                rows: (self.ties_at()?.of_node(*key))
+                rows: (self.ties_of(*key)?.of_node(*key))
                     .map(|row| RowAtLine {
                         row: row.tie().clone(),
                         line: line_of(&row),

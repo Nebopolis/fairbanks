@@ -13,8 +13,7 @@ record ResolvedSection {
   heading: Cell,
   items: list[NodeKey],
   members: set[NodeKey],
-  code: set[RepoPath],
-  body: text
+  code: set[RepoPath]
 }
 record ResolvedPage {
   unit_key: UnitKey,
@@ -87,15 +86,11 @@ fn resolved(plan: DocPlan, target: DocTarget, items: list[DocItem], diagrams: Do
     path = match target.resolve_page(p.file) | none → target.primary_file() | @path → path,
     title = p.title,
     is_index = p.is_index,
-    sections = each s ∈ p.sections · resolved_section(s, items, target.config.findings),
+    sections = each s ∈ p.sections · resolved_section(s, items),
     scaffolds = union_all(each s ∈ p.sections · scaffolds_for(diagrams, set_of(s.items)))
   }
 )
-fn resolved_section(
-  s: PlannedSection,
-  items: list[DocItem],
-  shows: set[text]
-) → ResolvedSection = ResolvedSection {
+fn resolved_section(s: PlannedSection, items: list[DocItem]) → ResolvedSection = ResolvedSection {
   unit_key = section_unit_key(set_of(s.items), s.id),
   heading = (
     match trim(s.heading)
@@ -106,20 +101,25 @@ fn resolved_section(
   members = set_of(s.items) ∪ union_all(each i ∈ items where i.key ∈ s.items · i.member_keys),
   code = union_all(
     each i ∈ items where i.key ∈ s.items · union_all(each k ∈ i.member_keys · tied_code(k))
-  ),
-  body = section_body(each i ∈ items where i.key ∈ s.items · i, shows)
+  )
 }
+fn said_in(l: DocLayout, s: ResolvedSection) → text = section_body(
+  each i ∈ l.items where i.key ∈ s.items · i,
+  l.target.config.findings
+)
 fn section_body(items: list[DocItem], shows: set[text]) → text ∈ text where (
   ∀ i ∈ items
   · (
     contains(self, trim_end(i.written))
-    ∧ (∀ p ∈ i.provisional · contains(self, p))
+    ∧ (∀ p ∈ provisional(i.key) · contains(self, p))
     ∧ (∀ n ∈ i.notes · contains(self, n))
     ∧ (∀ k ∈ i.member_keys · ∀ line ∈ found(k, shows) · contains(self, line))
   )
 )
 
 fn tied_code(key: NodeKey) → set[RepoPath] ∈ set[RepoPath]
+  via observed.observed
+fn provisional(item: NodeKey) → list[text] ∈ list[text]
   via observed.observed
 fn found(key: NodeKey, shows: set[text]) → list[text] ∈ list[text] where shows = {} ⇒ self = []
   via observed.observed
@@ -203,7 +203,7 @@ fn page_unit(l: DocLayout, p: ResolvedPage) → DocUnit = DocUnit {
   reads = { l.target.key } ∪ union_all(each s ∈ p.sections · s.members),
   stale_on = (
     { StaleOn.config { config = l.target.config }, StaleOn.title { text = p.title } }
-    ∪ (each s ∈ p.sections · StaleOn.body { text = s.body })
+    ∪ (each s ∈ p.sections · StaleOn.body { text = said_in(l, s) })
     ∪ { StaleOn.headings { of = each s ∈ p.sections · s.heading } }
     ∪ (
       each k ∈ p.scaffolds
@@ -244,7 +244,7 @@ fn section_unit(l: DocLayout, p: ResolvedPage, s: ResolvedSection) → DocUnit =
   lands = none,
   reads = s.members,
   stale_on = (
-    { StaleOn.body { text = s.body } }
+    { StaleOn.body { text = said_in(l, s) } }
     ∪ (match p.is_index | true → { StaleOn.catalog { pages = l.indexed(true) } } | false → {})
   ),
   after = none,
@@ -392,7 +392,7 @@ fn outline(l: DocLayout, ties: set[PageTie]) → list[OutlineSection] = flatten(
     · OutlineSection {
       file = p.rel,
       heading = heading_now(s, headings_tied(l.target.is_folder(), p.rel, s, ties)),
-      body = s.body
+      body = said_in(l, s)
     }
   )
 )

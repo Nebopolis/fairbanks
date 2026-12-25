@@ -407,6 +407,16 @@ pub opaque record TiesAt {
   ] where ties_at_read_matches(parts, self)
     via cost.uses { n = length(rows_of(parts.table.entries)) + length(sets.keys(parts.nodes)) }
     via cost.budget { all = true }
+  pub op read_where(parts: TiedParts, asked: set[Tie]) → Result[TiesAt, Failure]
+    rule r_a_row_asked_alone_stands_as_it_does_among_all must then (
+      match (result, TiesAt.read(parts))
+      | (Result.ok { value = @some }, Result.ok { value = @all }) → (
+        some.folds = all.folds
+        ∧ (∀ row ∈ some.entries · row ∈ all.entries ∧ row.row_tie ∈ asked)
+        ∧ (∀ row ∈ all.entries · row.row_tie ∈ asked ⇒ row ∈ some.entries)
+      )
+      | _ → true
+    )
   pub op fold(self, node: NodeKey) → ShortHash? = lookup(self.folds, node)
   pub op agreement_input(self, node: NodeKey) → ShortHash?
     rule agreement_input_matches must then at_agreement_input_matches(
