@@ -7,8 +7,8 @@
 use std::fmt;
 use std::num::NonZeroUsize;
 
-use fair_base::{CommitId, JobHash, Plainly, RepoPath};
-use fair_carry::{ChangeId, LandReason, Row};
+use fair_base::{CommitId, JobHash, Plainly, RepoPath, SaidFailure};
+use fair_carry::{ChangeId, LandReason, Row, UnreadRow};
 use fair_project::{AnswerTrailer, Blamed, CommitMessage};
 use fair_protocol::events::Event;
 
@@ -27,17 +27,52 @@ pub struct Attention {
     pub(crate) other: Vec<Row>,
     pub(crate) holds: Option<ChangeId>,
     pub(crate) reversed: Vec<(Event, Event)>,
-    pub(crate) unread: Option<StateUnread>,
+    pub(crate) unshown: Vec<Unshown>,
 }
 
-/// Says why the job's saved state is not shown, when its file does not read.
-fn write_unread(f: &mut fmt::Formatter<'_>, unread: Option<&StateUnread>) -> fmt::Result {
-    let Some(why) = unread else {
-        return Ok(());
-    };
-    f.write_str("The job's saved state does not read (")?;
-    fmt::Display::fmt(&Plainly(why), f)?;
-    f.write_str("), so only the rows at HEAD and the event log are shown.\n\n")
+impl Attention {
+    /// Whether everything that can wait on the person was read, so what it does not list does not wait.
+    #[must_use]
+    pub fn is_whole(&self) -> bool {
+        self.unshown.is_empty()
+    }
+}
+
+/// A part of the job that a document leaves out, since it does not read.
+#[derive(Clone, Debug)]
+pub(crate) enum Unshown {
+    /// The job's saved state.
+    State(StateUnread),
+    /// The rows file at HEAD.
+    Rows(SaidFailure<fair_lang::FindingCites>),
+    /// One line of the rows file at HEAD.
+    Row(UnreadRow),
+}
+
+/// Says what is left out and why, each part in a paragraph of its own.
+fn write_unshown(f: &mut fmt::Formatter<'_>, unshown: &[Unshown]) -> fmt::Result {
+    for part in unshown {
+        match part {
+            Unshown::State(why) => {
+                f.write_str("The job's saved state does not read (")?;
+                fmt::Display::fmt(&Plainly(why), f)?;
+                f.write_str("), so nothing it holds is shown.\n\n")?;
+            }
+            Unshown::Rows(why) => {
+                f.write_str("The findings file at HEAD does not read (")?;
+                fmt::Display::fmt(&Plainly(why), f)?;
+                f.write_str("), so none of its rows is shown.\n\n")?;
+            }
+            Unshown::Row(row) => {
+                f.write_str(
+                    "A line of the findings file at HEAD does not read, so it is not shown: ",
+                )?;
+                fmt::Display::fmt(row, f)?;
+                f.write_str("\n\n")?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Writes `text` into `f`, indenting every line after the first with two spaces.
@@ -101,14 +136,18 @@ fn format_reversed((later, earlier): &(Event, Event)) -> String {
 /// What waits on the person, in their words: each section's heading and its items, each decision as the engine's own words of it and each row and event as its owner's text, with no match on an owner's variants.
 impl fmt::Display for Attention {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write_unread(f, self.unread.as_ref())?;
+        write_unshown(f, &self.unshown)?;
         let waits = !(self.concrete.is_empty()
             && self.decisions.is_empty()
             && self.open.is_empty()
             && self.other.is_empty()
             && self.holds.is_none());
         if !waits {
-            f.write_str("Nothing waits on you.\n")?;
+            f.write_str(if self.is_whole() {
+                "Nothing waits on you.\n"
+            } else {
+                "Nothing else waits on you, as far as the job reads.\n"
+            })?;
             if !self.reversed.is_empty() {
                 f.write_str("\n")?;
             }
@@ -152,7 +191,15 @@ pub struct WhyLine {
     pub(crate) read_messages: Vec<(CommitId, Option<CommitMessage>)>,
     pub(crate) rulings: Vec<Event>,
     pub(crate) rows: Vec<Row>,
-    pub(crate) unread: Option<StateUnread>,
+    pub(crate) unshown: Vec<Unshown>,
+}
+
+impl WhyLine {
+    /// Whether everything that can say why the line reads so was read.
+    #[must_use]
+    pub fn is_whole(&self) -> bool {
+        self.unshown.is_empty()
+    }
 }
 
 /// The first ten characters of a commit's text, as a person reads it.
@@ -261,11 +308,10 @@ impl fmt::Display for WhyLine {
         if !more {
             f.write_str("The event log adds nothing. A compact or finish drops what it held.\n")?;
         }
-        if self.unread.is_some() {
+        if !self.is_whole() {
             f.write_str("\n")?;
-            write_unread(f, self.unread.as_ref())?;
         }
-        Ok(())
+        write_unshown(f, &self.unshown)
     }
 }
 
