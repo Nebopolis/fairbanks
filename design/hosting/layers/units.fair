@@ -95,7 +95,7 @@ fn covered(entries: list[RepoEntry], path: RepoPath) → bool = (
   ∃ entry ∈ entries · entry_covers(entry, path)
 )
 
-fn entry_covers(entry: RepoEntry, path: RepoPath) → bool
+pub fn entry_covers(entry: RepoEntry, path: RepoPath) → bool
   | RepoEntry.file { path = @own }, _ → own = path
   | RepoEntry.dir { @dir }, _ → lies_in(dir_text(dir), path.steps) ∧ dir_text(dir) ≠ path.steps
 

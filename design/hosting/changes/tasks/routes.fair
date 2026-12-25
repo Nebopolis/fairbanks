@@ -1,33 +1,33 @@
 # fair
 use std.sets
 use language.base { RepoEntry, RepoPath }
-use hosting.layers { Stage, entry_covers }
+use hosting.layers { entry_covers }
 use hosting.layers.propagate { LayerUnit }
 
 section who_hears_of_a_finding
 
-record Owner { stage: Stage, at: LayerUnit }
+record Owner { stage: PlanStage, at: LayerUnit }
 
 fn owners(p: Plan) → set[Owner] = sets.union_all(
   each s ∈ sets.set_of(p.stages) · each u ∈ stage_units(p, s.key()) · Owner { stage = s, at = u }
 )
 
 fn writes_it(p: Plan, o: Owner, path: RepoPath) = (
-  match lookup(p.units, o.at) | none → false | @u → u.writes(path)
+  match lookup(p.units, o.at) | none → false | @u → hosting.layers.propagate.writes(u, path)
 )
 
 fn may_edit(p: Plan, o: Owner, path: RepoPath) = (
-  match lookup(p.units, o.at) | none → false | @u → u.may_edit(path)
+  match lookup(p.units, o.at) | none → false | @u → hosting.layers.propagate.may_edit(u, path)
 )
 
 fn has_grant(p: Plan, o: Owner, path: RepoPath) = (
-  match lookup(p.units, o.at) | none → false | @u → (∃ e ∈ u.extra_grants · entry_covers(e, path))
+  match lookup(p.units, o.at) | none → false | @u → path ∈ u.extra_grants
 )
 
 fn takes_finding(p: Plan, o: Owner, own: PlanTile) = ∃ tile ∈ p.tiles · takes_on(p, o, own, tile)
 
 fn takes_on(p: Plan, o: Owner, own: PlanTile, tile: PlanTile) = (
-  o.stage.layer.facts.takes_findings ∧ o.at ∉ p.held ∧ tile.key ≠ own.key ∧ o.at ∈ tile_units(tile)
+  o.stage.facts.takes_findings ∧ o.at ∉ p.held ∧ tile.key ≠ own.key ∧ o.at ∈ tile_units(tile)
 )
 
 fn hears(p: Plan, own: PlanTile, path: RepoPath) → set[Owner] = (
@@ -54,8 +54,8 @@ fn siblings(p: Plan, own: PlanTile, path: RepoPath) → set[Owner] = (
 fn doc_granters(p: Plan, own: PlanTile, path: RepoPath) → set[Owner] = (
   each o ∈ owners(p)
   where (
-    own.stage.layer.facts.runs_docs
-    ∧ o.stage.layer.facts.runs_docs
+    own.stage.facts.runs_docs
+    ∧ o.stage.facts.runs_docs
     ∧ takes_finding(p, o, own)
     ∧ has_grant(p, o, path)
   )
@@ -66,11 +66,9 @@ section which_paths_another_tile_answers
 
 fn granted(grant: list[RepoEntry], path: RepoPath) = ∃ e ∈ grant · entry_covers(e, path)
 
-fn docs_answer_docs(o: Owner, own: PlanTile) = (
-  o.stage.layer.facts.runs_docs ⇒ own.stage.layer.facts.runs_docs
-)
+fn docs_answer_docs(o: Owner, own: PlanTile) = o.stage.facts.runs_docs ⇒ own.stage.facts.runs_docs
 
-fn other_kind(o: Owner, own: PlanTile) = o.stage.layer.kind ≠ own.stage.layer.kind
+fn other_kind(o: Owner, own: PlanTile) = o.stage.kind ≠ own.stage.kind
 
 fn written_seam(p: Plan, o: Owner, own: PlanTile, path: RepoPath) = (
   writes_it(p, o, path)
@@ -83,7 +81,7 @@ fn followed_up(p: Plan, o: Owner, own: Placed, path: RepoPath, scheduled: set[La
   writes_it(p, o, path)
   ∧ (o.stage.deliverable = own.tile.stage.deliverable ∨ other_kind(o, own.tile))
   ∧ docs_answer_docs(o, own.tile)
-  ∧ o.stage.layer.facts.takes_findings
+  ∧ o.stage.facts.takes_findings
   ∧ o.at ∉ p.held
   ∧ o.at ∈ scheduled
 )
@@ -113,7 +111,7 @@ fn answers_first(p: Plan, o: Owner, own: Placed, path: RepoPath, g: TaskGraph) =
       ∃ tile ∈ p.tiles
       · (
         takes_on(p, o, own.tile, tile)
-        ∧ (o.stage.layer.facts.rules_ahead ∨ ¬ waits_for_teller(p, o, tile, own, g))
+        ∧ (o.stage.facts.rules_ahead ∨ ¬ waits_for_teller(p, o, tile, own, g))
       )
     )
   )

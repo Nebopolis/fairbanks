@@ -2,14 +2,23 @@
 via deliver.code { path = "../crates/carrying/fair-schedule", adopted = true, lang = rust }
 use std.sets
 use language { LayerName }
-use language.base { Digest, Failure, NonNeg, PartKey, RepoEntry, RepoPath }
-use hosting.layers { Batch, CriticFinding, Direction, Reads, Stage, StageKey, TaskWhy, UnitKey }
-use hosting.layers.propagate { LayerUnit, WorkUnit, Works }
+use language.base { Failure, NonNeg, PartKey, RepoEntry, RepoPath }
+use hosting.layers {
+  Batch,
+  CriticFinding,
+  Direction,
+  Reads,
+  StageKey,
+  TaskWhy,
+  UnitKey,
+  LayerInUse
+}
+use hosting.layers.propagate { CarryRecord, LayerUnit, WorkUnit, Works }
 
 section the_plan_of_a_change
 
 pub opaque record Plan {
-  stages: list[Stage],
+  stages: list[PlanStage],
   units: map[LayerUnit, WorkUnit],
   unrealized: map[LayerUnit, NonNeg] = {},
   carried: set[LayerUnit] = {},
@@ -194,13 +203,20 @@ pub opaque record Plan {
       each pair ∈ heard_on(self, own, paths) where pair.0 ∉ already_grew · pair,
       result
     )
-  pub op stage_ready_for_audit(self, stage: Stage, tasks: PlanTasks) → bool = (
+  pub op stage_ready_for_audit(self, stage: PlanStage, tasks: PlanTasks) → bool = (
     ∀ id ∈ tasks.graph().open_ids()
     · match placed(self, id, tasks) | none → true | @one → ¬ blocks_audit(one, stage)
   )
-  pub op unblocked_ready(self, ready: list[TaskId], pending: list[Stage], tasks: PlanTasks) → list[
-    TaskId
-  ] = unblocked(ready, stage_waits(self, pending, tasks), waits_asked(self, ready, pending, tasks))
+  pub op unblocked_ready(
+    self,
+    ready: list[TaskId],
+    pending: list[PlanStage],
+    tasks: PlanTasks
+  ) → list[TaskId] = unblocked(
+    ready,
+    stage_waits(self, pending, tasks),
+    waits_asked(self, ready, pending, tasks)
+  )
 
 pub opaque record SavedPlan { tiles: list[PlanTile] }
   pub op restore(self, ask: PlanAsk, works: Works, tasks: NewTasks) → Result[Plan, ScheduleError]
@@ -213,7 +229,10 @@ pub opaque record SavedPlan { tiles: list[PlanTile] }
       | Result.ok { @value } → (
         reads_works(ask, works, value)
         ∧ reads_orders(works, value, tasks)
-        ∧ value.tiles = (each tile ∈ self.tiles where tile.stage.layer.name ∈ ask.layers · tile)
+        ∧ (
+          value.tiles
+          = (each tile ∈ self.tiles where (∃ l ∈ ask.layers · l.name() = tile.stage.layer) · tile)
+        )
       )
     )
 
@@ -225,20 +244,23 @@ pub enum ScheduleFault =
     | ScheduleFault.propagate { @failure } → failure
     | ScheduleFault.layer { @failure, etc } → failure
 
-pub record PlanAsk {
-  layers: set[LayerName] = {},
-  record: map[LayerUnit, Digest],
-  settled: list[SettledTile] = [],
+pub record Reach {
   force: set[LayerUnit] = {},
-  only: Direction? = none,
   edited: set[LayerUnit] = {},
   reached: set[LayerUnit] = {},
   reached_anew: set[LayerUnit] = {},
   rows_read: set[StageKey] = {},
   blocked: set[LayerUnit] = {},
-  scope: set[LayerUnit]? = none,
   behind: set[LayerUnit]? = none,
-  quiet_behind: bool = false,
+  quiet_behind: bool = false
+}
+pub record PlanAsk {
+  ...Reach,
+  layers: list[LayerInUse],
+  record: CarryRecord,
+  settled: list[SettledTile] = [],
+  only: Direction? = none,
+  scope: set[LayerUnit]? = none,
   reworks: list[RepoPath] = []
 }
 
@@ -306,18 +328,22 @@ pub component schedule
       tasks,
       tasks'
     )
-  pub effect add_pass(stage: Stage, batch: Batch) → TaskId writes plan, tasks
+  pub effect add_pass(stage: PlanStage, batch: Batch) → TaskId writes plan, tasks
     rule add_pass_adds_one_task_that_row_readers_wait_on must then (
       plan'.tiles = plan.tiles ++ [batch_tile(stage, batch.part)]
       ∧ adds_tasks(plan, plan', tasks, tasks', [pass_task(stage, batch)], [result])
     )
-  pub effect add_audit(stage: Stage, part: UnitKey, audit: AuditTask) → TaskId writes plan, tasks
+  pub effect add_audit(
+    stage: PlanStage,
+    part: UnitKey,
+    audit: AuditTask
+  ) → TaskId writes plan, tasks
     rule add_audit_adds_one_task_the_stage_s_readers_wait_on must then (
       plan'.tiles = plan.tiles ++ [batch_tile(stage, part)]
       ∧ adds_tasks(plan, plan', tasks, tasks', [audit_task(stage, part, audit, [])], [result])
     )
   pub effect add_audit_consolidators(
-    stage: Stage,
+    stage: PlanStage,
     parts: list[UnitKey],
     clusters: list[ConsolidatorCluster]
   ) → list[TaskId] writes plan, tasks
@@ -341,21 +367,26 @@ pub component schedule
       )
     )
 
-fn pass_task(stage: Stage, batch: Batch) → Task = Task {
+fn pass_task(stage: PlanStage, batch: Batch) → Task = Task {
   tile = batch_tile(stage, batch.part).key,
   stale = [],
   direction = Direction.carry,
   why = [TaskWhy.pass],
   batch
 }
-fn audit_task(stage: Stage, part: UnitKey, audit: AuditTask, stale: list[UnitKey]) → Task = Task {
+fn audit_task(
+  stage: PlanStage,
+  part: UnitKey,
+  audit: AuditTask,
+  stale: list[UnitKey]
+) → Task = Task {
   tile = batch_tile(stage, part).key,
   stale,
   direction = Direction.carry,
   why = [TaskWhy.critic],
   audit
 }
-fn consolidates(p: Plan, stage: Stage, entry: Task?, cluster: ConsolidatorCluster) = (
+fn consolidates(p: Plan, stage: PlanStage, entry: Task?, cluster: ConsolidatorCluster) = (
   match entry
   | none → false
   | @task → (

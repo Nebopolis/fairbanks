@@ -2,7 +2,7 @@
 use std.graph { acyclic }
 use std.sets
 use language.base { NonNeg }
-use hosting.layers { Direction, LayerFacts, LayerInUse, Stage, TaskWhy, UnitKey }
+use hosting.layers { Direction, LayerFacts, TaskWhy, UnitKey }
 use hosting.layers.propagate { LayerUnit, WorkUnit }
 
 section what_wakes_a_running_plan
@@ -27,17 +27,23 @@ fn holder(w: Wake, waiting: list[Waiting]) → TaskId? = first(
   each one ∈ waiting where may_join(w, one) ∧ (∃ u ∈ w.units · u ∈ one.task.stale) · one.id
 )
 
-fn has_room(p: Plan, w: Wake, stage: Stage, one: Waiting) = (
+fn has_room(p: Plan, w: Wake, stage: PlanStage, one: Waiting) = (
   load(p, stage, w.units) = 0
-  ∨ (
+  ∨ has_room_for(
+    stage.facts.task_room,
     load(p, stage, (each u ∈ one.task.stale where u ∉ w.units · u) ++ w.units)
-    ≤ stage.layer.facts.task_room
   )
 )
 
 fn runs_late(g: TaskGraph, w: Wake, id: TaskId) = w.ahead ≠ none ∧ g.waits_on(id, w.ahead)
 
-fn join_target(p: Plan, g: TaskGraph, w: Wake, stage: Stage, waiting: list[Waiting]) → TaskId? = (
+fn join_target(
+  p: Plan,
+  g: TaskGraph,
+  w: Wake,
+  stage: PlanStage,
+  waiting: list[Waiting]
+) → TaskId? = (
   match first(
     each one ∈ waiting
     where (
@@ -62,7 +68,7 @@ fn join_target(p: Plan, g: TaskGraph, w: Wake, stage: Stage, waiting: list[Waiti
   | @id → id
 )
 
-fn woken(p: Plan, g: TaskGraph, w: Wake, stage: Stage, waiting: list[Waiting]) → list[Task] = (
+fn woken(p: Plan, g: TaskGraph, w: Wake, stage: PlanStage, waiting: list[Waiting]) → list[Task] = (
   (
     each one ∈ waiting
     · (
@@ -108,12 +114,9 @@ fn target(w: Wake, waiting: list[Waiting], room: NonNeg) → TaskId? = join_targ
 fn after_wake(w: Wake, waiting: list[Waiting], room: NonNeg) → list[list[UnitKey]] = (
   each t ∈ woken(weighed, fresh, w, roomy(room), waiting) · t.stale
 )
-fn roomy(task_room: NonNeg) → Stage = Stage {
+fn roomy(task_room: NonNeg) → PlanStage = PlanStage {
   ...code_stage,
-  layer = LayerInUse {
-    ...code_stage.layer,
-    facts = LayerFacts { ...code_stage.layer.facts, task_room }
-  }
+  facts = LayerFacts { ...code_stage.facts, task_room }
 }
 
 rule r_a_wake_joins_the_task_that_holds_its_unit must then (
@@ -123,7 +126,7 @@ rule r_a_wake_joins_the_task_that_holds_its_unit must then (
   ∧ target(found_a, [one_task(1, [key_c])], 3) = none
   ∧ target(found_a, [one_task(1, [key_a])], 1) = t(1)
   ∧ target(found_b, [one_task(1, [key_c])], 4) = none
-  ∧ target(Wake { ...found_a, units = [unit_key("n")] }, [one_task(1, [key_c])], 0) = t(1)
+  ∧ target(Wake { ...found_a, units = ["n"] }, [one_task(1, [key_c])], 0) = t(1)
   ∧ target(found_a, [follower(1)], 9) = none
   ∧ target(Wake { ...found_a, why = TaskWhy.inputs_changed }, [follower(1)], 9) = t(1)
 )
@@ -223,7 +226,7 @@ fn grown(p: Plan, now: Plan, growth: Growth, was: NewTasks, tasks: NewTasks) = (
           · (
             u.unit ∈ one.1.stale
             ∧ (
-              load(now, tile.stage, one.1.stale) ≤ tile.stage.layer.facts.task_room
+              has_room_for(tile.stage.facts.task_room, load(now, tile.stage, one.1.stale))
               ∨ length(one.1.stale) = 1
             )
             ∧ (length(one.1.stale) = 1 ∨ ¬ stands_alone(now, tile.stage, tile.units, u.unit))

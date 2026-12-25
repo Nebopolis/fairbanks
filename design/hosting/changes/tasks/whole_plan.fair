@@ -1,6 +1,6 @@
 # fair
 use std.sets
-use hosting.layers { Stage, TaskWhy }
+use hosting.layers { TaskWhy }
 use hosting.layers.tiles { Part }
 
 section a_whole_plan
@@ -161,8 +161,8 @@ fn settled_of(tile: PlanTile) → SettledTile = SettledTile {
   tile = Part.leaf("top", 0).batch("top"),
   measured = []
 }
-const gone_stage: Stage = Stage { ...test_stage, deliverable = "00000000" }
-const cut_none: Plan = Plan { ...small, tiles = [batch_tile(code_stage, unit_key("pass"))] }
+const gone_stage: PlanStage = PlanStage { ...test_stage, deliverable = "00000000" }
+const cut_none: Plan = Plan { ...small, tiles = [batch_tile(code_stage, "pass")] }
 const settled_last: list[SettledTile] = [
   settled_of(b2.tile),
   settled_of(doc4.tile),

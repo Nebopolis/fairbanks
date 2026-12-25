@@ -1,7 +1,7 @@
 # fair
 use language.base { Digest, NodeKey, PartKey, PathChange, RepoPath }
-use hosting.layers { StageKey, UnitKey }
 use language { LayerName }
+use hosting.layers { StageKey, UnitKey }
 use language.ties { Tie, TieRole }
 use std.sets { keys }
 
@@ -31,7 +31,10 @@ pub record WorkUnit {
   landed: set[RepoPath] = {},
   extra_grants: set[RepoPath] = {},
   waits_on: set[(LayerName, UnitKey)] = {},
-  shipped_under: set[RepoPath] = {}
+  shipped_under: set[RepoPath] = {},
+  edits: set[RepoPath] = {},
+  follows: set[(LayerName, UnitKey)] = {},
+  watched: set[RepoPath] = {}
 }
 
 pub record Inputs { design: set[(PartKey, ReadDigest)], wakers: set[Tie], also: list[text] }
@@ -61,6 +64,13 @@ rule r_what_only_a_stamp_shows_stales_nothing must then (
 section where_a_unit_stands_in_its_stage
 
 pub enum TreeKey = top { stage: StageKey } | part { key: UnitKey } | leaf { key: UnitKey }
+  provides language.base.Word
+    op word = (
+      match this
+      | TreeKey.top { @stage } → "top " ++ stage.word()
+      | TreeKey.part { @key } → "part " ++ key
+      | TreeKey.leaf { @key } → "unit " ++ key
+    )
 
 pub fn group_of(way_down: list[TreeKey]) → TreeKey? = nth(way_down, 1)
 

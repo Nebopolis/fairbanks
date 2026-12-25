@@ -199,9 +199,9 @@ const c_unit: LayerUnit = unit_of(code_stage, "c")
 const d_unit: LayerUnit = unit_of(docs_stage, "a")
 const n_unit: LayerUnit = unit_of(code_stage, "n")
 const a_moved: map[LayerUnit, WorkUnit] = {
-  a_unit: WorkUnit { outputs = [out("src/a.rs")], also = ["other"] },
-  b_unit: WorkUnit { outputs = [out("src/other.rs")] },
-  n_unit: WorkUnit { also = ["new"] }
+  a_unit: WorkUnit { ...writing({ file("src/a.rs") }), also = ["other"] },
+  b_unit: writing({ file("src/other.rs") }),
+  n_unit: WorkUnit { ...writing({}), also = ["new"] }
 }
 
 rule r_a_moved_unit_wakes_once_after_the_result must then (
@@ -241,10 +241,7 @@ fn follower_has_work(
     · (
       match placed(p, up, tasks)
       | none → false
-      | @one → (
-        ∃ out ∈ outputs(stated(p, tile_units(one.tile)))
-        · ∃ path ∈ changed · hosting.layers.entry_covers(out, path)
-      )
+      | @one → (∃ out ∈ outputs(stated(p, tile_units(one.tile))) · ∃ path ∈ changed · out = path)
     )
   )
 )

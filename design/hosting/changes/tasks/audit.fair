@@ -2,27 +2,25 @@
 use std.graph { acyclic, edge, reach }
 use std.sets
 use language.base { RepoPath }
-use hosting.layers { CriticFinding, Direction, Stage, UnitKey }
+use hosting.layers { CriticFinding, Direction, UnitKey }
 
 section when_a_stage_is_audited
 
-fn at_or_before(one: Stage, stage: Stage) = (
-  one.deliverable = stage.deliverable
-  ∧ one.layer.kind = stage.layer.kind
-  ∧ one.layer.rank ≤ stage.layer.rank
+fn at_or_before(one: PlanStage, stage: PlanStage) = (
+  one.deliverable = stage.deliverable ∧ one.kind = stage.kind ∧ one.rank ≤ stage.rank
 )
 
-fn blocks_audit(a: Placed, stage: Stage) = (
+fn blocks_audit(a: Placed, stage: PlanStage) = (
   a.task.direction ≠ Direction.back ∧ at_or_before(a.tile.stage, stage)
 )
 
 rule r_an_audit_waits_for_the_stages_before_it_and_no_later_one must then (
   ∀ a ∈ Placed
   · (
-    ∀ stage ∈ Stage
+    ∀ stage ∈ PlanStage
     · (
       (a.tile.stage = stage ∧ a.task.direction ≠ Direction.back ⇒ blocks_audit(a, stage))
-      ∧ (a.tile.stage.layer.rank > stage.layer.rank ⇒ ¬ blocks_audit(a, stage))
+      ∧ (a.tile.stage.rank > stage.rank ⇒ ¬ blocks_audit(a, stage))
       ∧ (a.tile.stage.deliverable ≠ stage.deliverable ⇒ ¬ blocks_audit(a, stage))
     )
   )
@@ -112,7 +110,7 @@ rule r_the_order_and_the_audit_agree_on_who_waits must then (
     )
   )
 )
-fn waits_for_audit(p: Plan, a: Placed, stage: Stage) = (
+fn waits_for_audit(p: Plan, a: Placed, stage: PlanStage) = (
   a.task.direction ≠ Direction.back
   ∧ (
     match a.tile.stage = stage | true → a.task.audit = none | false → depends_on_stage(p, a, stage)
@@ -141,7 +139,7 @@ fn adds_tasks(
 )
 fn is_task(entry: Task?, asked: Task) = same_work(entry, asked)
 
-fn covering_units(p: Plan, stage: Stage, files: list[RepoPath]) → set[UnitKey] = sets.union_all(
+fn covering_units(p: Plan, stage: PlanStage, files: list[RepoPath]) → set[UnitKey] = sets.union_all(
   each path ∈ sets.set_of(files)
   · (
     each o ∈ owners(p)
@@ -162,13 +160,13 @@ rule r_a_consolidator_takes_the_units_that_write_its_files must then (
   ∧ covering_units(small, code_stage, [file("docs/a.md")]) = {}
 )
 
-fn waits_asked(p: Plan, ready: list[TaskId], pending: list[Stage], tasks: PlanTasks) → list[
+fn waits_asked(p: Plan, ready: list[TaskId], pending: list[PlanStage], tasks: PlanTasks) → list[
   edge[BarrierNode]
 ] = flatten(
   each id ∈ ready
   · match placed(p, id, tasks) | none → [] | @one → asked_by(p, one, pending, length(pending))
 )
-fn asked_by(p: Plan, one: Placed, pending: list[Stage], whole: int) → list[edge[BarrierNode]]
+fn asked_by(p: Plan, one: Placed, pending: list[PlanStage], whole: int) → list[edge[BarrierNode]]
   | _, _, [], _ → []
   | @p, @one, [@stage, ...@rest], @whole → (
     (
@@ -183,11 +181,11 @@ fn asked_by(p: Plan, one: Placed, pending: list[Stage], whole: int) → list[edg
     )
     ++ asked_by(p, one, rest, whole)
   )
-fn reads_pending(p: Plan, one: Placed, stage: Stage) = (
+fn reads_pending(p: Plan, one: Placed, stage: PlanStage) = (
   one.task.direction ≠ Direction.back ∧ one.tile.stage ≠ stage ∧ depends_on_stage(p, one, stage)
 )
 
-fn stage_waits(p: Plan, pending: list[Stage], tasks: PlanTasks) → set[edge[BarrierNode]] = (
+fn stage_waits(p: Plan, pending: list[PlanStage], tasks: PlanTasks) → set[edge[BarrierNode]] = (
   (
     each e ∈ edges(tasks.graph())
     where { e.from, e.to } ⊆ tasks.graph().open_ids()
@@ -202,7 +200,7 @@ fn stage_waits(p: Plan, pending: list[Stage], tasks: PlanTasks) → set[edge[Bar
     )
   )
 )
-fn open_before(p: Plan, stage: Stage?, id: TaskId, tasks: PlanTasks) = (
+fn open_before(p: Plan, stage: PlanStage?, id: TaskId, tasks: PlanTasks) = (
   match (stage, placed(p, id, tasks))
   | (@s, @one) when s ≠ none ∧ one ≠ none → blocks_audit(one, s)
   | (_, _) → false

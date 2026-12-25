@@ -2,7 +2,7 @@
 use std.graph { acyclic }
 use std.sets
 use language.base { RepoEntry, RepoPath }
-use hosting.layers { Direction, Reads, Stage, StageKey, Token, entry_covers }
+use hosting.layers { Direction, Reads, StageKey, Token }
 use hosting.layers.propagate { LayerUnit, WorkUnit }
 
 section what_a_plan_reads_of_a_task
@@ -61,9 +61,7 @@ fn read_of(p: Plan, units: set[LayerUnit]) → set[Reads] = sets.union_all(
   each u ∈ units · match lookup(p.reads, u) | none → {} | @one → { one }
 )
 
-fn outputs(units: set[WorkUnit]) → set[RepoEntry] = sets.union_all(
-  each u ∈ units · sets.set_of(u.outputs)
-)
+fn outputs(units: set[WorkUnit]) → set[RepoPath] = sets.union_all(each u ∈ units · u.outputs)
 
 section what_orders_two_tasks
 
@@ -73,7 +71,9 @@ fn needs_met(p: Plan, needing: set[LayerUnit], giving: set[LayerUnit], writing: 
     ∃ need ∈ r.needs
     · (
       (∃ g ∈ read_of(p, giving) · need ∈ g.gives)
-      ∨ (∃ out ∈ outputs(stated(p, writing)) · need.covered_by_output(out))
+      ∨ (
+        ∃ out ∈ outputs(stated(p, writing)) · need.covered_by_output(RepoEntry.file { path = out })
+      )
     )
   )
 )
@@ -85,7 +85,7 @@ fn needs_given(p: Plan, a: Placed, b: Placed) = needs_met(
   match b.task.stale = [] | true → tile_units(b.tile) | false → stale_units(b)
 )
 
-fn follows_units(p: Plan, units: set[LayerUnit], stage: Stage, theirs: set[LayerUnit]) = (
+fn follows_units(p: Plan, units: set[LayerUnit], stage: PlanStage, theirs: set[LayerUnit]) = (
   ∃ u ∈ units
   · (
     u.stage.deliverable = stage.deliverable
@@ -93,7 +93,7 @@ fn follows_units(p: Plan, units: set[LayerUnit], stage: Stage, theirs: set[Layer
       match lookup(p.units, u)
       | none → false
       | @mine → (
-        ∃ up ∈ mine.waits_on ++ mine.follows
+        ∃ up ∈ mine.waits_on ∪ mine.follows
         · LayerUnit { stage = StageKey { ...stage.key(), layer = up.0 }, unit = up.1 } ∈ theirs
       )
     )
@@ -107,8 +107,8 @@ fn reads_from(p: Plan, a: Placed, b: Placed) = follows_units(
   tile_units(b.tile)
 )
 
-fn writes_of(p: Plan, tile: PlanTile) → set[RepoEntry] = sets.union_all(
-  each u ∈ stated(p, tile_units(tile)) · sets.set_of(u.outputs ++ u.edits)
+fn writes_of(p: Plan, tile: PlanTile) → set[RepoPath] = sets.union_all(
+  each u ∈ stated(p, tile_units(tile)) · u.outputs ∪ u.edits
 )
 
 fn write_together(p: Plan, a: Placed, b: Placed) = (
@@ -120,14 +120,14 @@ fn rework_together(p: Plan, a: Placed, b: Placed) = (
 )
 
 fn grants(p: Plan, a: Placed, path: RepoPath) = (
-  ∃ u ∈ stated(p, written_units(p, a)) · ∃ e ∈ u.outputs · entry_covers(e, path)
+  ∃ u ∈ stated(p, written_units(p, a)) · hosting.layers.propagate.grants(u, path)
 )
 
-fn depends_on_stage(p: Plan, a: Placed, stage: Stage) = (
+fn depends_on_stage(p: Plan, a: Placed, stage: PlanStage) = (
   stage.key() ∈ a.behind ∨ built_on_stage(p, a, stage)
 )
 
-fn built_on_stage(p: Plan, a: Placed, stage: Stage) = (
+fn built_on_stage(p: Plan, a: Placed, stage: PlanStage) = (
   a.tile.stage ≠ stage
   ∧ a.task.direction ≠ Direction.back
   ∧ (
@@ -139,7 +139,7 @@ fn built_on_stage(p: Plan, a: Placed, stage: Stage) = (
   )
 )
 
-fn hears_needs(a: Placed, stage: Stage) = (
+fn hears_needs(a: Placed, stage: PlanStage) = (
   a.task.direction = Direction.carry
   ∧ (¬ a.task.follows ∨ a.tile.stage.deliverable ≠ stage.deliverable)
 )

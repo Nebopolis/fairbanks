@@ -1,17 +1,27 @@
 # fair
 use std.observed { observed }
 use std.sets
-use language.base { Digest, NonNeg }
-use hosting.layers { Direction, LayerInUse, Reads, Stage, StageKey, TaskWhy, Token, UnitKey }
-use hosting.layers.propagate { LayerUnit, TreeKey, Works }
+use language.base { NonNeg, RepoEntry }
+use hosting.layers { Direction, Reads, Stage, TaskWhy, Token, UnitKey }
+use hosting.layers.propagate {
+  Inputs,
+  LayerUnit,
+  TreeKey,
+  Works,
+  stage_keys,
+  tree_at,
+  unit_at,
+  units_of,
+  upstream
+}
 use hosting.layers.tiles { Cut, Part }
 
 section why_a_unit_is_stale
 
 record UnitNow {
   key: UnitKey,
-  carried: Digest?,
-  inputs: Digest,
+  carried: Inputs?,
+  inputs: Inputs,
   unrealized: bool,
   edited: bool,
   forced: bool,
@@ -148,10 +158,10 @@ fn stales(tasks: list[Task], d: Direction) → list[list[UnitKey]] = (
 )
 fn followers(tasks: list[Task]) → list[list[UnitKey]] = each t ∈ tasks where t.follows · t.stale
 
-fn carries_right(p: Plan, stage: Stage, units: list[UnitKey], out: list[list[UnitKey]]) = (
+fn carries_right(p: Plan, stage: PlanStage, units: list[UnitKey], out: list[list[UnitKey]]) = (
   match units = []
   | true → out = []
-  | false → shared_out(p, stage, units, stage.layer.facts.task_room, {}, out)
+  | false → shared_out(p, stage, units, stage.facts.task_room, {}, out)
 )
 
 fn earlier_read(p: Plan, tile: PlanTile, earlier: list[Task]) = (
@@ -199,8 +209,8 @@ rule r_a_tile_follows_only_what_its_units_read must then (
   ∧ ¬ earlier_read(Plan { ...small, held = { unit_of(docs_stage, "a") } }, doc4.tile, [a1.task])
 )
 
-fn one_back_task(stage: Stage, edited: set[UnitKey], only: Direction?, out: list[Task]) = (
-  match stage.layer.carries_back ∧ edited ≠ {} ∧ asks(only, Direction.back)
+fn one_back_task(stage: PlanStage, edited: set[UnitKey], only: Direction?, out: list[Task]) = (
+  match stage.carries_back ∧ edited ≠ {} ∧ asks(only, Direction.back)
   | true → (
     length(stales(out, Direction.back)) = 1
     ∧ sets.set_of(flatten(stales(out, Direction.back))) = edited
@@ -219,24 +229,21 @@ rule r_a_stage_carries_its_hand_edits_back_in_one_task must then (
   ∧ ¬ one_back_task(back_stage, {}, none, [back_task([])])
 )
 const all_three: set[UnitKey] = { key_a, key_b, key_c }
-const back_stage: Stage = Stage {
-  ...code_stage,
-  layer = LayerInUse { ...code_stage.layer, carries_back = true }
-}
+const back_stage: PlanStage = PlanStage { ...code_stage, carries_back = true }
 fn back_task(stale: list[UnitKey]) → Task = Task { ...a1.task, stale, direction = Direction.back }
 
 section a_task_s_share
 
-fn load(p: Plan, stage: Stage, units: list[UnitKey]) → NonNeg = (
+fn load(p: Plan, stage: PlanStage, units: list[UnitKey]) → NonNeg = (
   sum u ∈ units
   · match lookup(p.unrealized, LayerUnit { stage = stage.key(), unit = u }) | none → 0 | @n → n
 )
 
 fn shared_out(
   p: Plan,
-  stage: Stage,
+  stage: PlanStage,
   units: list[UnitKey],
-  room: NonNeg,
+  room: NonNeg?,
   alone: set[UnitKey],
   out: list[list[UnitKey]]
 ) = (
@@ -245,7 +252,7 @@ fn shared_out(
     ∀ share ∈ out
     · (
       share ≠ []
-      ∧ (load(p, stage, share) ≤ room ∨ length(share) = 1)
+      ∧ (has_room_for(room, load(p, stage, share)) ∨ length(share) = 1)
       ∧ (length(share) = 1 ∨ ¬ (∃ u ∈ share · u ∈ alone))
     )
   )
@@ -253,12 +260,12 @@ fn shared_out(
     ∀ pair ∈ zip(out, drop(out, 1))
     · (
       (∃ u ∈ pair.0 ++ take(pair.1, 1) · u ∈ alone)
-      ∨ load(p, stage, pair.0) + load(p, stage, take(pair.1, 1)) > room
+      ∨ ¬ has_room_for(room, load(p, stage, pair.0) + load(p, stage, take(pair.1, 1)))
     )
   )
 )
 
-fn stands_alone(p: Plan, stage: Stage, tile_units: list[UnitKey], u: UnitKey) = (
+fn stands_alone(p: Plan, stage: PlanStage, tile_units: list[UnitKey], u: UnitKey) = (
   ∃ r ∈ read_of(p, { of_stage(stage, u) })
   · (
     ∃ need ∈ r.needs
@@ -272,9 +279,9 @@ fn stands_alone(p: Plan, stage: Stage, tile_units: list[UnitKey], u: UnitKey) = 
     )
   )
 )
-fn of_stage(stage: Stage, u: UnitKey) → LayerUnit = LayerUnit { stage = stage.key(), unit = u }
+fn of_stage(stage: PlanStage, u: UnitKey) → LayerUnit = LayerUnit { stage = stage.key(), unit = u }
 fn gives_content(p: Plan, units: set[LayerUnit], need: Token) = (
-  ∃ out ∈ outputs(stated(p, units)) · need.covered_by_output(out)
+  ∃ out ∈ outputs(stated(p, units)) · need.covered_by_output(RepoEntry.file { path = out })
 )
 
 rule r_a_unit_that_reads_a_neighbour_s_file_stands_alone must then (
@@ -282,7 +289,7 @@ rule r_a_unit_that_reads_a_neighbour_s_file_stands_alone must then (
   ∧ stands_alone(small, code_stage, [key_a, key_b], key_a)
   ∧ ¬ stands_alone(small, code_stage, [key_a], key_a)
   ∧ ¬ stands_alone(small, code_stage, [key_a, key_c], key_c)
-  ∧ ¬ stands_alone(small, test_stage, [unit_key("t")], unit_key("t"))
+  ∧ ¬ stands_alone(small, test_stage, ["t"], "t")
 )
 
 rule r_a_share_is_cut_where_the_next_unit_no_longer_fits must then (
@@ -300,9 +307,9 @@ rule r_a_share_is_cut_where_the_next_unit_no_longer_fits must then (
   ∧ ¬ shared_out(weighed, code_stage, three, 9, { key_c }, [[key_a], [key_b], [key_c]])
 )
 
-const key_a: UnitKey = unit_key("a")
-const key_b: UnitKey = unit_key("b")
-const key_c: UnitKey = unit_key("c")
+const key_a: UnitKey = "a"
+const key_b: UnitKey = "b"
+const key_c: UnitKey = "c"
 const three: list[UnitKey] = [key_a, key_b, key_c]
 const weighed: Plan = Plan {
   ...small,
@@ -335,45 +342,76 @@ section what_a_plan_owes_its_ask
 fn layer_fails(ask: PlanAsk, works: Works) → bool ∈ bool
   via observed
 
-fn unit_now(ask: PlanAsk, works: Works, u: LayerUnit, inputs: Digest) → UnitNow = settled_quiet(
+record Answers { unrealized: map[LayerUnit, NonNeg] = {}, adopted: set[LayerUnit] = {} } where (
+  ∀ u ∈ adopted · u ∉ sets.keys(unrealized)
+)
+fn answers(ask: PlanAsk, works: Works) → Answers ∈ Answers
+  via observed
+
+fn unit_now(
+  ask: Reach,
+  told: Answers,
+  u: LayerUnit,
+  carried: Inputs?,
+  inputs: Inputs,
+  watches: bool
+) → UnitNow = settled_quiet(
   UnitNow {
     key = u.unit,
-    carried = lookup(ask.record, u),
+    carried,
     inputs,
-    unrealized = u ∈ sets.keys(works.unrealized),
+    unrealized = u ∈ sets.keys(told.unrealized),
     edited = u ∈ ask.edited,
     forced = u ∈ ask.force,
     reached = u ∈ ask.reached ∪ ask.reached_anew,
     reached_anew = u ∈ ask.reached_anew,
     reads_rows = u.stage ∈ ask.rows_read,
-    watches = match lookup(works.units, u) | none → false | @one → one.watched ≠ [],
+    watches,
     was_behind = ask.behind ≠ none ∧ u ∈ ask.behind,
-    adopted = u ∈ works.adopted,
+    adopted = u ∈ told.adopted,
     blocked = u ∈ ask.blocked
   },
   ask.quiet_behind ∧ ask.behind ≠ none
 )
 
-fn units_now(ask: PlanAsk, works: Works, stage: Stage, units: list[UnitKey]) → list[
+fn units_now(ask: PlanAsk, works: Works, stage: PlanStage, units: list[UnitKey]) → list[
   UnitNow
 ] = flatten(
   each u ∈ units
   · (
-    match lookup(works.inputs, of_stage(stage, u))
-    | none → []
-    | @inputs → [unit_now(ask, works, of_stage(stage, u), inputs)]
+    match (works.inputs(of_stage(stage, u)), unit_at(works, of_stage(stage, u)))
+    | (@inputs, @one) when inputs ≠ none ∧ one ≠ none → [
+      unit_now(
+        ask,
+        answers(ask, works),
+        of_stage(stage, u),
+        ask.record.part(of_stage(stage, u)),
+        inputs,
+        one.watched ≠ {}
+      )
+    ]
+    | (_, _) → []
   )
 )
 
 fn layer_order(works: Works, u: LayerUnit) → Reads ∈ Reads
 
+fn stages_read(ask: PlanAsk, works: Works, p: Plan) = (
+  (each s ∈ sets.set_of(p.stages) · s.key()) = stage_keys(works)
+  ∧ (
+    ∀ s ∈ p.stages
+    · ∃ l ∈ ask.layers · s = PlanStage.of(Stage { deliverable = s.deliverable, layer = l })
+  )
+)
+
 fn reads_works(ask: PlanAsk, works: Works, p: Plan) = (
-  p.stages = works.stages
-  ∧ p.units = works.units
-  ∧ p.unrealized = works.unrealized
+  stages_read(ask, works, p)
+  ∧ sets.keys(p.units) = units_of(works)
+  ∧ (∀ u ∈ units_of(works) · lookup(p.units, u) = unit_at(works, u))
+  ∧ p.unrealized = answers(ask, works).unrealized
   ∧ p.held = ask.blocked
   ∧ p.behind = (match ask.behind | none → {} | @units → units)
-  ∧ p.carried = sets.keys(ask.record)
+  ∧ p.carried = (each u ∈ units_of(works) where ask.record.part(u) ≠ none · u)
   ∧ p.rows_read = ask.rows_read
   ∧ p.reworks = ask.reworks
 )
@@ -384,22 +422,23 @@ fn reads_orders(works: Works, p: Plan, tasks: NewTasks) = (
 )
 
 fn tiles_are_cut(ask: PlanAsk, works: Works, p: Plan) = (
-  ∀ stage ∈ works.stages
+  ∀ stage ∈ p.stages
   · (
-    match lookup(works.trees, stage.key())
+    match tree_at(works, stage.key())
     | none → true
     | @tree → cut_as(
       tree,
       settled_on(ask, stage),
       tree.sized(sizes(ask, works, stage)).cut(
-        stage.layer.facts.room,
+        match stage.facts.room | none → unbounded | @room → room,
         each t ∈ settled_on(ask, stage) · t.tile
       ),
       each tile ∈ p.tiles where tile.stage = stage · tile
     )
   )
 )
-fn settled_on(ask: PlanAsk, stage: Stage) → list[SettledTile] = (
+const unbounded: NonNeg = 18_446_744_073_709_551_615
+fn settled_on(ask: PlanAsk, stage: PlanStage) → list[SettledTile] = (
   each t ∈ ask.settled where t.stage = stage.key() · t
 )
 
@@ -419,18 +458,21 @@ fn cut_as(tree: Part, settled: list[SettledTile], cuts: list[Cut], tiles: list[P
     )
   )
 )
-fn unit_words(tile: PlanTile) → list[text] = each u ∈ tile.units · TreeKey.unit { key = u }.word()
+fn unit_words(tile: PlanTile) → list[text] = each u ∈ tile.units · TreeKey.leaf { key = u }.word()
 fn words_of(tile: PlanTile) → list[text] = each part ∈ tile.parts · part.word()
 
-fn sizes(ask: PlanAsk, works: Works, stage: Stage) → map[text, NonNeg] ∈ map[text, NonNeg] where (
-  ∀ u ∈ sets.keys(works.units)
+fn sizes(ask: PlanAsk, works: Works, stage: PlanStage) → map[text, NonNeg] ∈ map[
+  text,
+  NonNeg
+] where (
+  ∀ u ∈ units_of(works)
   where u.stage = stage.key()
   · (
-    lookup(self, TreeKey.unit { key = u.unit }.word())
+    lookup(self, TreeKey.leaf { key = u.unit }.word())
     = measured_size(
       flatten(each t ∈ settled_on(ask, stage) · t.measured),
       u.unit,
-      lookup(works.inputs, u),
+      works.inputs(u),
       layer_measure(u)
     )
   )
@@ -438,23 +480,8 @@ fn sizes(ask: PlanAsk, works: Works, stage: Stage) → map[text, NonNeg] ∈ map
 fn layer_measure(u: LayerUnit) → NonNeg? ∈ NonNeg?
   via observed
 
-fn widened(ask: PlanAsk, works: Works) → set[LayerUnit] ∈ set[LayerUnit] where (
-  match ask.scope
-  | none → self = sets.keys(works.units)
-  | @scope → (
-    scope ⊆ self
-    ∧ (
-      ∀ u ∈ self
-      · (
-        match lookup(works.units, u)
-        | none → true
-        | @one → (
-          ∀ up ∈ one.waits_on
-          · LayerUnit { stage = StageKey { ...u.stage, layer = up.0 }, unit = up.1 } ∈ self
-        )
-      )
-    )
-  )
+fn widened(ask: PlanAsk, works: Works) → set[LayerUnit] = (
+  match ask.scope | none → units_of(works) | @scope → upstream(works, scope)
 )
 
 fn ids_on(tasks: NewTasks, key: TileKey) → list[TaskId] ∈ list[TaskId] where in_id_order(

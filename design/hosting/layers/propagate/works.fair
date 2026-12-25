@@ -1,13 +1,14 @@
 # fair
 use language.base { NodeKey, RepoPath }
-use hosting.layers { StageKey, UnitKey }
 use language { LayerName }
+use hosting.layers { StageKey, UnitKey }
+use hosting.layers.tiles { Part }
 use std.graph { edge, reach }
 use std.sets { keys, union_all }
 
 section the_units_of_a_project
 
-fn units_of(w: Works) → set[LayerUnit] = union_all(
+pub fn units_of(w: Works) → set[LayerUnit] = union_all(
   each s ∈ keys(w.stages)
   · (
     match lookup(w.stages, s)
@@ -16,9 +17,13 @@ fn units_of(w: Works) → set[LayerUnit] = union_all(
   )
 )
 
-fn unit_at(w: Works, at: LayerUnit) → WorkUnit? = (
+pub fn unit_at(w: Works, at: LayerUnit) → WorkUnit? = (
   match lookup(w.stages, at.stage) | none → none | @work → lookup(work.units, at.unit)
 )
+
+pub fn stage_keys(w: Works) → set[StageKey] = keys(w.stages)
+
+pub fn tree_at(w: Works, stage: StageKey) → Part? ∈ Part? where self = none ⇔ stage ∉ stage_keys(w)
 
 section what_a_change_moved
 

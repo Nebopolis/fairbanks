@@ -196,8 +196,8 @@ pub record PassFacts { index: Index?, history: History }
 pub record Asked { wrote: Decided, asks: list[(NodeKey, language.base.CitedText)] }
 
 pub opaque record Batch {
-  stage: StageKey,
-  part: UnitKey,
+  pub stage: StageKey,
+  pub part: UnitKey,
   text: LayerWords,
   grant: list[RepoEntry] = []
 }
