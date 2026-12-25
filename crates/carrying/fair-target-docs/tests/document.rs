@@ -47,7 +47,9 @@ fn project(opening: &Opening, files: &[(&str, &str)], guide: &str) -> fair_os::S
     let design = dir.path().join("design");
     fair_os::Disk::make_dir(&design.join("meta")).expect("the design folder");
     for (name, text) in files {
-        Path::new(&design.join(name))
+        let path = design.join(name);
+        fair_os::Disk::make_dir(path.parent().expect("a folder")).expect("the file's folder");
+        (path.as_path())
             .write_whole(&Whole(text.to_string()))
             .expect("a design file");
     }
@@ -1104,4 +1106,497 @@ fn selective_coverage_exclude_and_index_ordering_work_across_overlapping_docs() 
         "selective doc documenting a subset must accept: {:?}",
         wrote.refused()
     );
+}
+
+/// A folder deliverable on `docs/`, whose design covers the two items.
+const HANDBOOK: &str = "# fair 1.0\ndeliver.page handbook { path = \"../docs\", polish = false, covers = { limits, next_item } }\n";
+
+/// A project whose folder deliverable `docs/` holds `files`, its saved plan the JSON `plan` gives over its revision.
+fn handbook(
+    opening: &Opening,
+    files: &[(&str, &str)],
+    plan: impl FnOnce(&ProjectAt<'_>) -> String,
+) -> fair_os::Scratch {
+    let design = [
+        ("project.fair", HANDBOOK),
+        ("items.fair", ITEMS),
+        ("next.fair", NEXT),
+    ];
+    let dir = project(opening, &design, "");
+    let read = folder(&dir, opening);
+    let at = read.at().expect("the project reads");
+    let key = (at.design().deliverables().iter().next())
+        .expect("the page")
+        .key;
+    let saved = (format!(".fair/docs/{key}/doc_map/plan.json"), plan(&at));
+    let saved = [(saved.0.as_str(), saved.1.as_str())];
+    for (path, text) in files.iter().chain(&saved) {
+        let path = dir.path().join(path);
+        fair_os::Disk::make_dir(path.parent().expect("a folder")).expect("the folder");
+        (path.as_path())
+            .write_whole(&Whole((*text).to_owned()))
+            .expect("the file");
+    }
+    dir
+}
+
+/// One planned page as JSON, a section under each heading with its items.
+fn planned(file: &str, is_index: bool, sections: &[(&str, &[NodeKey])]) -> String {
+    let sections: Vec<String> = (sections.iter())
+        .map(|(heading, items)| {
+            let items: Vec<String> = items.iter().map(|key| format!("\"{key}\"")).collect();
+            format!(
+                r#"{{"id":"{file}-{heading}","heading":"{heading}","items":[{}]}}"#,
+                items.join(",")
+            )
+        })
+        .collect();
+    format!(
+        r#"{{"file":"{file}","title":"Handbook","is_index":{is_index},"sections":[{}]}}"#,
+        sections.join(",")
+    )
+}
+
+/// A plan of `pages` as JSON.
+fn plan_json(pages: &[String]) -> String {
+    format!(r#"{{"pages":[{}]}}"#, pages.join(","))
+}
+
+#[test]
+fn a_land_removes_the_pages_it_wrote_that_left_the_plan_and_no_other_file() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let files = [
+        (
+            "docs/README.md",
+            "# Handbook\n\n## Contents\n\nAll of it.\n",
+        ),
+        ("docs/old.md", "# Old\n\nA page this target wrote.\n"),
+        ("docs/mine.md", "# Mine\n\nA page a person wrote.\n"),
+    ];
+    let paths = |names: &[&str]| -> BTreeSet<RepoPath> {
+        (names.iter())
+            .map(|name| name.parse().expect("a path"))
+            .collect()
+    };
+    let removed = |dir: &fair_os::Scratch, kind: LandKind, leftover: &[&str]| {
+        let read = folder(dir, &opening);
+        let at = read.at().expect("the project reads");
+        with_stage(&in_use, at, |stage, at| {
+            let mut facts = LandFacts::made((ChangeId::made(None), kind, at.design()));
+            let leftover = paths(leftover);
+            facts.leftover = &leftover;
+            let mut rows = at.editing();
+            let wrote = stage.after_land(&facts, &mut rows).expect("the land");
+            (wrote.files().iter())
+                .filter(|(_, file)| file.is_none())
+                .map(|(path, _)| path.clone())
+                .collect::<BTreeSet<RepoPath>>()
+        })
+    };
+    let dir = handbook(&opening, &files, |at| {
+        let items = [node(at, "max_items"), node(at, "next_item")];
+        plan_json(&[planned("README.md", true, &[("Contents", &items)])])
+    });
+    let wrote = ["docs/old.md"];
+    assert_eq!(removed(&dir, LandKind::Carry, &wrote), paths(&wrote));
+    assert_eq!(removed(&dir, LandKind::Carry, &[]), paths(&[]));
+    assert_eq!(removed(&dir, LandKind::Back, &wrote), paths(&[]));
+
+    // A folder with no plan says of no page that it left the plan.
+    let unplanned = handbook(&opening, &files, |_| plan_json(&[]));
+    assert_eq!(removed(&unplanned, LandKind::Carry, &wrote), paths(&[]));
+}
+
+/// What `stage` refuses of a carry of the units `due` that leaves the guide as `page`.
+fn refusals(stage: &dyn StageAt, at: &ProjectAt<'_>, due: &[UnitKey], page: &str) -> Vec<String> {
+    let mut facts = TaskFacts::made((due, Direction::Carry));
+    facts.stale = due;
+    let merged = BTreeMap::from([(guide(), page.to_owned())]);
+    let paths = BTreeSet::from([guide()]);
+    let changed = ChangedFiles::new(&merged, &paths);
+    let mut rows = at.editing();
+    let submitted = Submitted::default();
+    let wrote = (stage.accept(&facts, at.design(), &merged, changed, &submitted, &mut rows))
+        .expect("the layer judges");
+    (wrote.refused().iter())
+        .map(|words| fair_base::Plainly(words).to_string())
+        .collect()
+}
+
+/// Writes the page rows that tie each node of `ties` to its place on the design's one page.
+fn tie_pages(dir: &fair_os::Scratch, opening: &Opening, ties: &[(&str, &str)]) {
+    let read = folder(dir, opening);
+    let at = read.at().expect("the project reads");
+    let page = (at.design().deliverables().iter().next())
+        .expect("the page")
+        .key;
+    let ties: Vec<(NodeKey, fair_base::Cell)> = (ties.iter())
+        .map(|(name, place)| (node(&at, name), place.parse().expect("a cell")))
+        .collect();
+    let mut rows = at.editing();
+    rows.place_pages(page, &ties, None);
+    Path::new(&dir.path().join("design/meta/ties.tsv"))
+        .write_whole(&rows.table().expect("the rows changed"))
+        .expect("the ties");
+}
+
+#[test]
+fn a_section_no_item_owns_stays_as_the_person_wrote_it() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let mine = "## My notes\n\nAsk Ann before a release.\n\n";
+    let page = GUIDE.replace("## next_item", &format!("{mine}## next_item"));
+    let dir = guide_project(&opening, &page);
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("the project reads");
+    with_stage(&in_use, at, |stage, at| {
+        let (_, units) = stage.units().expect("the units read");
+        let next = [unit_reading(units, node(at, "next_item"))];
+        let every: Vec<UnitKey> = units.keys().cloned().collect();
+        let own = page.replace("It adds one.", "It returns the next item.");
+        for stale in [&next[..], &every[..]] {
+            assert_eq!(refusals(stage, at, stale, &own), Vec::<String>::new());
+            for changed in [
+                own.replace(mine, ""),
+                own.replace("Ask Ann", "Ask Bob"),
+                own.replace("## My notes", "## Notes"),
+                own.replace(mine, &format!("{mine}### Later\n\nMore of it.\n\n")),
+            ] {
+                let refused = refusals(stage, at, stale, &changed);
+                assert!(
+                    (refused.iter()).any(|one| one.contains("section `My notes`")),
+                    "{changed}\n{refused:?}"
+                );
+            }
+        }
+        // A section the task adds is its own.
+        let added = format!("{own}\n## See also\n\nNothing yet.\n");
+        assert_eq!(refusals(stage, at, &next, &added), Vec::<String>::new());
+    });
+}
+
+#[test]
+fn an_item_under_two_headings_gives_each_section_its_own_unit() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let page = "# Guide\n\nA list.\n\n## Caps\n\nAt most 100 items.\n\n## More caps\n\nThe cap again.\n\n## next_item\n\nIt adds one.\n";
+    let dir = guide_project(&opening, page);
+    let ties = [
+        ("max_items", "Caps"),
+        ("max_items", "More caps"),
+        ("next_item", "next_item"),
+    ];
+    tie_pages(&dir, &opening, &ties);
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("the project reads");
+    with_stage(&in_use, at, |stage, at| {
+        let (_, units) = stage.units().expect("the units read");
+        assert_eq!(units.len(), 4, "{:?}", units.keys().collect::<Vec<_>>());
+        let every: Vec<UnitKey> = units.keys().cloned().collect();
+        // The value stated under one of its headings is stated.
+        assert_eq!(refusals(stage, at, &every, page), Vec::<String>::new());
+        let empty = refusals(stage, at, &every, &page.replace("The cap again.", ""));
+        assert!(
+            (empty.iter()).any(|one| one.contains("section `More caps` is empty")),
+            "{empty:?}"
+        );
+    });
+}
+
+#[test]
+fn two_pages_whose_names_spell_alike_have_a_unit_each() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let dir = handbook(&opening, &[], |at| {
+        let (max, next) = (node(at, "max_items"), node(at, "next_item"));
+        plan_json(&[
+            planned("README.md", true, &[("Contents", &[max, next])]),
+            planned("a/b.md", false, &[("Limits", &[max])]),
+            // No unit key holds the tab in the ids of these two sections of one item.
+            planned(
+                "a-b.md",
+                false,
+                &[("Next\\tone", &[next]), ("Next\\ttwo", &[next])],
+            ),
+        ])
+    });
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("the project reads");
+    with_stage(&in_use, at, |stage, _| {
+        let (_, units) = stage.units().expect("the units read");
+        assert_eq!(units.len(), 3, "{:?}", units.keys().collect::<Vec<_>>());
+        assert!((units.values()).all(|unit| unit.outputs().len() == 1));
+    });
+}
+
+#[test]
+fn an_outline_edit_renames_the_one_heading_it_changes() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let page = "# Guide\n\nA list.\n\n## Caps\n\nAt most 100 items.\n\n## Limits\n\nThe cap again.\n\n## next_item\n\nIt adds one.\n";
+    for (from, to) in [("next_item", "next_items"), ("Limits", "Limitsy")] {
+        let dir = guide_project(&opening, page);
+        let ties = [
+            ("max_items", "Caps"),
+            ("max_items", "Limits"),
+            ("next_item", "next_item"),
+        ];
+        tie_pages(&dir, &opening, &ties);
+        let read = folder(&dir, &opening);
+        let at = read.at().expect("the project reads");
+        let path = outline(&at);
+        let was = with_stage(&in_use, at, |stage, at| {
+            let facts = LandFacts::made((ChangeId::made(None), LandKind::Carry, at.design()));
+            let mut rows = at.editing();
+            let wrote = stage.after_land(&facts, &mut rows).expect("the land");
+            (wrote.files().get(&path).cloned().flatten()).expect("the land writes it")
+        });
+        let Whole(was) = Whole::printed(&was);
+        let now = was.replace(&format!("## {from}\n"), &format!("## {to}\n"));
+        assert_ne!(was, now);
+        let outline_file = dir.path().join(path.to_string());
+        fair_os::Disk::make_dir(outline_file.parent().expect("a folder")).expect("the kept folder");
+        (outline_file.as_path())
+            .write_whole(&Whole(now.clone()))
+            .expect("the person's edit");
+        let read = folder(&dir, &opening);
+        let at = read.at().expect("the project reads");
+        let repository = repository(&dir, &opening);
+        let was = repository.put(&Whole(was)).expect("the blob is stored");
+        let now = repository.put(&Whole(now)).expect("the blob is stored");
+        with_stage(&in_use, at, |stage, at| {
+            let (_, units) = stage.units().expect("the units read");
+            let ours = UnitPaths::of_deliverable(units.values().map(std::sync::Arc::as_ref));
+            let blobs = EditBlobs::Recorded {
+                was,
+                now: Some(now),
+            };
+            let edits = ours.edits(&[HandEdit::made((&path, &blobs, &repository))]);
+            let mut facts = LandFacts::made((ChangeId::made(None), LandKind::Back, at.design()));
+            facts.edits = &edits;
+            let mut rows = at.editing();
+            let wrote = stage.after_land(&facts, &mut rows).expect("the land");
+            let written = (wrote.files().get(&guide()).cloned().flatten()).expect("the page");
+            let Whole(written) = Whole::printed(&written);
+            assert_eq!(
+                written,
+                page.replace(&format!("## {from}\n"), &format!("## {to}\n"))
+            );
+        });
+    }
+}
+
+#[test]
+fn the_root_page_of_a_folder_is_its_index_whatever_the_plan_says() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let dir = handbook(&opening, &[], |at| {
+        let (max, next) = (node(at, "max_items"), node(at, "next_item"));
+        plan_json(&[
+            planned("README.md", false, &[("Contents", &[max, next])]),
+            planned("limits.md", false, &[("Limits", &[max])]),
+        ])
+    });
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("the project reads");
+    with_stage(&in_use, at, |stage, at| {
+        let (_, units) = stage.units().expect("the units read");
+        let keys: Vec<UnitKey> = units.keys().cloned().collect();
+        let order = stage
+            .order(&fair_layer::OrderFacts::made(&keys[..]))
+            .expect("the order");
+        let root = keys
+            .iter()
+            .find(|key| key.to_string().contains("readme"))
+            .expect("the root page");
+        let topic: RepoPath = "docs/limits.md".parse().expect("a path");
+        assert!((order[root].needs).contains(&fair_layer::Token::Content(topic)));
+        assert!((units[root].landed().iter()).any(|entry| entry.covers(&outline(at))));
+    });
+}
+
+#[test]
+fn a_seeded_plan_names_each_file_once() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let project_fair = "# fair 1.0\ndeliver.page handbook { path = \"../docs\", index = \"index.md\", reach = internals, covers = { limits, index } }\n";
+    let dir = project(
+        &opening,
+        &[
+            ("project.fair", project_fair),
+            (
+                "limits/items.fair",
+                "# fair\nconst max_items: int = 100\nconst min_items: int = 2\n",
+            ),
+            ("index/items.fair", "# fair\nconst shelf: int = 3\n"),
+        ],
+        "",
+    );
+    tie_pages(&dir, &opening, &[("limits.max_items", "limits.md#Cap")]);
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("the project reads");
+    with_stage(&in_use, at, |stage, _| {
+        let (_, units) = stage.units().expect("the units read");
+        let files: Vec<RepoPath> = (units.values())
+            .flat_map(|unit| unit.outputs())
+            .filter_map(|entry| entry.as_file().cloned())
+            .collect();
+        let once: BTreeSet<RepoPath> = files.iter().cloned().collect();
+        assert_eq!(files.len(), once.len(), "{files:?}");
+        let keys: Vec<UnitKey> = units.keys().cloned().collect();
+        let mut facts = TaskFacts::made((&keys[..], Direction::Carry));
+        facts.stale = &keys;
+        let brief = fair_base::Plainly(&stage.brief(&facts).expect("a brief")).to_string();
+        for (heading, item) in [
+            ("Cap", "limits.max_items"),
+            ("Limits", "limits.min_items"),
+            ("Index", "index.shelf"),
+        ] {
+            let asked = format!("  - `## {heading}` (covers `{item}`)");
+            assert_eq!(brief.matches(&asked).count(), 1, "{asked}\n{brief}");
+        }
+    });
+}
+
+#[test]
+fn a_page_with_two_dots_inside_its_name_is_planned_and_one_that_climbs_is_not() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let dir = handbook(&opening, &[], |at| {
+        let (max, next) = (node(at, "max_items"), node(at, "next_item"));
+        plan_json(&[
+            planned("README.md", true, &[("Contents", &[max, next])]),
+            planned("v1..v2.md", false, &[("Limits", &[max])]),
+            planned("../out.md", false, &[("Next", &[next])]),
+        ])
+    });
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("the project reads");
+    with_stage(&in_use, at, |stage, _| {
+        let (_, units) = stage.units().expect("the units read");
+        let files: BTreeSet<String> = (units.values())
+            .flat_map(|unit| unit.outputs())
+            .filter_map(|entry| Some(entry.as_file()?.to_string()))
+            .collect();
+        let expected = ["docs/README.md", "docs/v1..v2.md"].map(str::to_owned);
+        assert_eq!(files, expected.into());
+    });
+}
+
+#[test]
+fn an_index_page_is_out_of_date_only_for_pages_it_waits_for() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let notes: RepoPath = "guide.md".parse().expect("a path");
+    for (kind, lists) in [
+        ("kind = guide", false),
+        ("kind = overview", true),
+        ("indexes = { notes }", true),
+    ] {
+        let project_fair = format!(
+            "# fair 1.0\ndeliver.page notes {{ path = \"../guide.md\", covers = {{ next_item }} }}\ndeliver.page handbook {{ path = \"../docs\", {kind}, covers = {{ limits, next_item }} }}\n"
+        );
+        let files = [
+            ("project.fair", project_fair.as_str()),
+            ("items.fair", ITEMS),
+            ("next.fair", NEXT),
+        ];
+        let dir = project(&opening, &files, "# Notes\n\n## One\n\nText.\n");
+        let read = folder(&dir, &opening);
+        let at = read.at().expect("the project reads");
+        let (max, next) = (node(&at, "max_items"), node(&at, "next_item"));
+        let plan = plan_json(&[
+            planned("README.md", true, &[("Contents", &[max, next])]),
+            planned("limits.md", false, &[("Limits", &[max])]),
+        ]);
+        let handbook = node(&at, "handbook");
+        let saved = dir
+            .path()
+            .join(format!(".fair/docs/{handbook}/doc_map/plan.json"));
+        fair_os::Disk::make_dir(saved.parent().expect("a folder")).expect("the kept folder");
+        (saved.as_path())
+            .write_whole(&Whole(plan))
+            .expect("the plan");
+        let units = || {
+            let read = folder(&dir, &opening);
+            let at = read.at().expect("the project reads");
+            let revision = in_use.read(at);
+            let stage = (revision.stages())
+                .find(|stage| {
+                    stage.stage().deliverable == handbook
+                        && stage.stage().layer.name().name().as_str() == "document"
+                })
+                .unwrap_or_else(|| panic!("the folder's stage with {kind}"));
+            let units = stage.units().expect("the units read").1.clone();
+            let keys: Vec<UnitKey> = units.keys().cloned().collect();
+            let order = stage
+                .order(&fair_layer::OrderFacts::made(&keys[..]))
+                .expect("the order");
+            (units, order)
+        };
+        let (before, order) = units();
+        (dir.path().join("guide.md").as_path())
+            .write_whole(&Whole("# Notes\n\n## Two\n\nText.\n".to_owned()))
+            .expect("the other page changes");
+        let (after, _) = units();
+        for (key, unit) in &before {
+            let index = key.to_string().contains("readme");
+            let waits = (order.get(key)).is_some_and(|reads| {
+                reads
+                    .needs
+                    .contains(&fair_layer::Token::Content(notes.clone()))
+            });
+            let stale = after[key].also() != unit.also();
+            assert_eq!(
+                (waits, stale),
+                (index && lists, index && lists),
+                "{kind} {key}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_brief_for_several_pages_gives_the_links_of_each() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let files = [(
+        "docs/README.md",
+        "# Handbook\n\n## Contents\n\nAll of it.\n",
+    )];
+    let dir = handbook(&opening, &files, |at| {
+        let (max, next) = (node(at, "max_items"), node(at, "next_item"));
+        plan_json(&[
+            planned("README.md", true, &[("Contents", &[max, next])]),
+            planned("limits.md", false, &[("Limits", &[max])]),
+            planned("deep/next.md", false, &[("Next", &[next])]),
+        ])
+    });
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("the project reads");
+    with_stage(&in_use, at, |stage, _| {
+        let (_, units) = stage.units().expect("the units read");
+        let stale: Vec<UnitKey> = (units.keys())
+            .filter(|key| !key.to_string().contains("readme"))
+            .cloned()
+            .collect();
+        assert_eq!(stale.len(), 2);
+        let mut facts = TaskFacts::made((&stale[..], Direction::Carry));
+        facts.stale = &stale;
+        let brief = fair_base::Plainly(&stage.brief(&facts).expect("a brief")).to_string();
+        for link in ["(./README.md)", "(../README.md)"] {
+            assert!(brief.contains(link), "{link}\n{brief}");
+        }
+        let links = |page: &str| {
+            let from = brief.find(&format!("From `{page}`:")).expect("its links");
+            let rest = &brief[from + 1..];
+            rest[..rest.find("From `").unwrap_or(rest.len())].to_owned()
+        };
+        assert!(links("docs/limits.md").contains("(./README.md)"), "{brief}");
+        assert!(
+            links("docs/deep/next.md").contains("(../README.md)"),
+            "{brief}"
+        );
+    });
 }

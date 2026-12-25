@@ -417,6 +417,11 @@ fn duplicate_carry_for_imported_node_is_flagged() {
 }
 
 #[test]
+fn an_impl_of_another_packages_trait_carries_its_op_beside_the_trait() {
+    todo!()
+}
+
+#[test]
 fn out_of_scope_ties_are_ignored_in_bodies_and_units() {
     todo!()
 }

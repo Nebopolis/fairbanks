@@ -6,7 +6,7 @@
 use std::io::Write;
 
 use fair_project::{
-    DesignWrites, Folder, IndexFile, LiftKinds, LiftReach, LiftScope, ProjectError,
+    DesignWrites, Folder, FolderLift, IndexFile, LiftKinds, LiftReach, LiftScope, ProjectError,
 };
 use fair_target_code::{CRATE, TIES_ONLY, WORKSPACE};
 
@@ -14,24 +14,57 @@ use super::error::Error;
 use super::wiring::jobs;
 use crate::cli::{LiftArgs, LiftWhat};
 
-/// Lifts what `args` names into its design folder, or normalizes the folder, writes each design file that changes, whole, and says how many.
+/// Lifts what `args` names into its design folder, or normalizes the folder, writes each design file that changes, whole, and says how many. A lift also names each member of the code it leaves for a person to state.
 ///
 /// # Errors
-/// When a file does not read or write, the lift does not run, or the folder holds no design to normalize or none after the lift.
+/// When a file does not read or write, the lift does not run, the folder holds no design to normalize or none after the lift, or `args` gives `normalize` an option of a lift.
 pub(crate) fn lift(args: &LiftArgs, out: &mut dyn Write) -> Result<(), Error> {
+    let scope = scope(&args.what);
+    if scope.is_none()
+        && let Some(option) = lift_option(args)
+    {
+        return Err(Error::from(std::io::Error::other(format!(
+            "`normalize` lifts nothing, so it takes no `{option}`"
+        ))));
+    }
     let opening = jobs()?.opening()?;
-    let (folder, writes) = if let Some(scope) = scope(&args.what) {
-        fair_os::Disk::make_dir(&args.design)?;
-        let folder = Folder::read_or_new(&args.design, &opening)?;
-        let writes = lifted(&folder, &scope, args)?;
-        (folder, writes)
-    } else {
+    let Some(scope) = scope else {
         let folder = Folder::read(&args.design, &opening)?;
-        let writes = folder.normalized()?;
-        (folder, writes)
+        return write(&folder, &folder.normalized()?, out);
     };
+    let folder = Folder::read_or_new(&args.design, &opening)?;
+    let lifted = lifted(&folder, &scope, args)?;
+    write(&folder, lifted.writes(), out)?;
+    if !lifted.left_out().is_empty() {
+        writeln!(
+            out,
+            "left out, since a lift adds nodes and changes none: state these in the design"
+        )?;
+        for left in lifted.left_out() {
+            writeln!(out, "  {left}")?;
+        }
+    }
+    Ok(())
+}
+
+/// The first option of a lift that `args` gives.
+fn lift_option(args: &LiftArgs) -> Option<&'static str> {
+    [
+        (args.inside, "--inside"),
+        (args.scip.is_some(), "--scip"),
+        (args.rustc.is_some(), "--rustc"),
+    ]
+    .into_iter()
+    .find_map(|(given, option)| given.then_some(option))
+}
+
+/// Writes `writes` in `folder` and says how many files they are.
+///
+/// # Errors
+/// When a file does not write.
+fn write(folder: &Folder, writes: &DesignWrites, out: &mut dyn Write) -> Result<(), Error> {
     if !writes.is_empty() {
-        folder.write(&writes)?;
+        folder.write(writes)?;
     }
     writeln!(
         out,
@@ -41,11 +74,11 @@ pub(crate) fn lift(args: &LiftArgs, out: &mut dyn Write) -> Result<(), Error> {
     Ok(())
 }
 
-/// What the lift of `scope` that `args` asks writes in `folder`.
+/// What the lift of `scope` that `args` asks changes in `folder`.
 ///
 /// # Errors
 /// When the lift does not run, or leaves a new folder with no design.
-fn lifted(folder: &Folder, scope: &LiftScope, args: &LiftArgs) -> Result<DesignWrites, Error> {
+fn lifted(folder: &Folder, scope: &LiftScope, args: &LiftArgs) -> Result<FolderLift, Error> {
     let kinds = LiftKinds::new(&CRATE, &TIES_ONLY, &WORKSPACE).map_err(ProjectError::from)?;
     let scip = args.scip.clone().map(IndexFile::Scip);
     let index = scip.or_else(|| args.rustc.clone().map(IndexFile::Rustc));
@@ -54,14 +87,14 @@ fn lifted(folder: &Folder, scope: &LiftScope, args: &LiftArgs) -> Result<DesignW
     } else {
         LiftReach::Surface
     };
-    let writes = folder.lift(scope, reach, kinds, index.as_ref())?;
-    if writes.is_empty() && folder.at()?.design().files().paths().next().is_none() {
+    let lifted = folder.lift(scope, reach, kinds, index.as_ref())?;
+    if lifted.writes().is_empty() && folder.at()?.design().files().paths().next().is_none() {
         return Err(Error::from(std::io::Error::other(format!(
             "the lift found nothing to state, so {} still holds no design",
             args.design.display()
         ))));
     }
-    Ok(writes)
+    Ok(lifted)
 }
 
 /// The scope `what` names, none for `normalize`.

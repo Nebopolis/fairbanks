@@ -5,7 +5,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use fair_base::{RepoDir, RepoPath, Unparsed};
-use fair_code::{CodeFiles, CodePath, CodeSurface, InPackage};
+use fair_code::{CodeFiles, CodePath, CodeSurface, InPackage, Package};
 use fair_lang::MadeLine;
 
 use crate::{LiftError, Unlifted};

@@ -21,7 +21,7 @@ use crate::{
     Cause, FileMode, Git, GitError, GitWriter, Head, RefMove, RefMoveEnd, RefName, RefUnder,
     ReflogReason, Rev, TreeFile,
 };
-use fair_base::{BlobId, BranchName, CommitId, IdKind, Oid, RepoDir, RepoPath, TreeId, oid};
+use fair_base::{BlobId, BranchName, CommitId, IdKind, Oid, RepoDir, RepoPath, TreeId};
 
 /// The name gix takes for `name`, which git's own rules already checked.
 fn full_name(name: &RefName) -> Result<FullName, GitError> {
@@ -56,10 +56,15 @@ fn moved_off(failure: &gix::Error, moves: &[RefMove]) -> Option<RefName> {
         return None;
     };
     moves.iter().find_map(|each| match each {
-        RefMove::Move { name: held, .. } if held.0.as_bytes() == name.as_slice() => {
+        RefMove::Move { name: held, .. } | RefMove::DeleteFrom { name: held, .. }
+            if held.0.as_bytes() == name.as_slice() =>
+        {
             Some(held.clone())
         }
-        RefMove::Move { .. } | RefMove::Point { .. } | RefMove::Delete { .. } => None,
+        RefMove::Move { .. }
+        | RefMove::DeleteFrom { .. }
+        | RefMove::Point { .. }
+        | RefMove::Delete { .. } => None,
     })
 }
 
@@ -341,6 +346,14 @@ impl Git {
         Ok(facts(&self.local(), commit)?.parents.all().first().cloned())
     }
 
+    /// Every parent of a commit, the first one first.
+    ///
+    /// # Errors
+    /// When the store does not hold `commit`.
+    pub fn parents(&self, commit: &CommitId) -> Result<Vec<CommitId>, GitError> {
+        Ok(facts(&self.local(), commit)?.parents.all().to_vec())
+    }
+
     /// The full message of a commit, trimmed, read as `M`.
     ///
     /// # Errors
@@ -430,19 +443,77 @@ impl Git {
     }
 }
 
+impl RefMove {
+    /// The ref it moves.
+    fn name(&self) -> &RefName {
+        match self {
+            RefMove::Point { name, .. }
+            | RefMove::Move { name, .. }
+            | RefMove::Delete { name }
+            | RefMove::DeleteFrom { name, .. } => name,
+        }
+    }
+
+    /// What the ref holds once it moved, none when it is gone.
+    fn target(&self) -> Option<Target> {
+        match self {
+            RefMove::Point { to, .. } => Some(Target::Object(gix_id(to))),
+            RefMove::Move { to, .. } => Some(Target::Object(gix_id(to))),
+            RefMove::Delete { .. } | RefMove::DeleteFrom { .. } => None,
+        }
+    }
+
+    /// What it expects the ref to hold before.
+    fn expects(&self) -> PreviousValue {
+        match self {
+            RefMove::Point { .. } | RefMove::Delete { .. } => PreviousValue::Any,
+            RefMove::Move { was, .. } => expected(was.as_ref()),
+            RefMove::DeleteFrom { was, .. } => expected(Some(was)),
+        }
+    }
+}
+
+/// The edit that brings the ref `name` to `to`, or deletes it for none, while it holds what `expected` says, its reflog saying `why`.
+fn edit(
+    name: &RefName,
+    to: Option<Target>,
+    expected: PreviousValue,
+    why: ReflogReason,
+) -> Result<RefEdit, GitError> {
+    let change = match to {
+        Some(new) => Change::Update {
+            log: LogChange {
+                mode: RefLog::AndReference,
+                force_create_reflog: false,
+                message: BString::from(why.0),
+            },
+            expected,
+            new,
+        },
+        None => Change::Delete {
+            expected,
+            log: RefLog::AndReference,
+        },
+    };
+    Ok(RefEdit {
+        change,
+        name: full_name(name)?,
+        deref: false,
+    })
+}
+
+/// What the ref `name` itself holds in `repo`, none when there is no such ref.
+fn held(repo: &gix::Repository, name: &RefName) -> Result<Option<Target>, GitError> {
+    let found = repo
+        .try_find_reference(name.0.as_ref())
+        .map_err(failed("read a ref"))?;
+    Ok(found.map(|found| found.target().into_owned()))
+}
+
 /// Whether every move in `moves` already holds its target in `repo`.
 fn already_at_target(repo: &gix::Repository, moves: &[RefMove]) -> Result<bool, GitError> {
     for each in moves {
-        let held = match each {
-            RefMove::Point { name, to } => {
-                ref_object::<oid::Object>(repo, name)?.as_ref() == Some(to)
-            }
-            RefMove::Move { name, to, .. } => {
-                ref_object::<oid::Object>(repo, name)?.as_ref() == Some(&to.object())
-            }
-            RefMove::Delete { name } => ref_object::<oid::Object>(repo, name)?.is_none(),
-        };
-        if !held {
+        if held(repo, each.name())? != each.target() {
             return Ok(false);
         }
     }
@@ -450,10 +521,10 @@ fn already_at_target(repo: &gix::Repository, moves: &[RefMove]) -> Result<bool, 
 }
 
 impl GitWriter {
-    /// Moves every ref of `moves` in one transaction, its reflog saying `why`: all move, or none do. When every ref of `moves` already holds its target, it counts as moved.
+    /// Moves every ref of `moves` in one transaction, its reflog saying `why`: all move, or each that moved goes back. When every ref of `moves` already holds its target, it counts as moved.
     ///
     /// # Errors
-    /// When a compare-and-swap move did not find its expected commit, or the store does not read or write.
+    /// When a compare-and-swap move did not find its expected commit, or the store does not read or write. The error names each ref that moved and could not go back.
     pub fn move_refs(&self, moves: &[RefMove], why: ReflogReason) -> Result<(), GitError> {
         match move_refs(self, &self.local(), moves, why)? {
             RefMoveEnd::Moved => Ok(()),
@@ -479,7 +550,7 @@ impl GitWriter {
     }
 }
 
-/// Moves every ref of `moves` in `repo` in one transaction, its reflog saying `why`.
+/// Moves every ref of `moves` in `repo` in one transaction, its reflog saying `why`. Gix moves one ref after another and takes none back when a later one fails, so a failed transaction is taken back here.
 pub(crate) fn move_refs(
     git: &GitWriter,
     repo: &gix::Repository,
@@ -489,56 +560,49 @@ pub(crate) fn move_refs(
     if moves.is_empty() {
         return Ok(RefMoveEnd::Moved);
     }
-    let log = LogChange {
-        mode: RefLog::AndReference,
-        force_create_reflog: false,
-        message: BString::from(why.0),
-    };
     let mut edits = Vec::with_capacity(moves.len());
+    let mut before = Vec::with_capacity(moves.len());
     for each in moves {
-        let (name, change) = match each {
-            RefMove::Point { name, to } => (
-                name,
-                Change::Update {
-                    log: log.clone(),
-                    expected: PreviousValue::Any,
-                    new: Target::Object(gix_id(to)),
-                },
-            ),
-            RefMove::Move { name, to, was } => (
-                name,
-                Change::Update {
-                    log: log.clone(),
-                    expected: expected(was.as_ref()),
-                    new: Target::Object(gix_id(to)),
-                },
-            ),
-            RefMove::Delete { name } => (
-                name,
-                Change::Delete {
-                    expected: PreviousValue::Any,
-                    log: RefLog::AndReference,
-                },
-            ),
-        };
-        edits.push(RefEdit {
-            change,
-            name: full_name(name)?,
-            deref: false,
-        });
+        edits.push(edit(each.name(), each.target(), each.expects(), why)?);
+        before.push(held(repo, each.name())?);
     }
     let committer = git.committer(repo);
     let mut time = gix::date::parse::TimeBuf::default();
-    match repo.edit_references_as(edits, Some(committer.to_ref(&mut time))) {
-        Ok(_) => Ok(RefMoveEnd::Moved),
-        Err(failure) => {
-            if let Some(name) = moved_off(&failure, moves) {
-                if already_at_target(repo, moves)? {
-                    return Ok(RefMoveEnd::Moved);
-                }
-                return Ok(RefMoveEnd::Stale(name));
-            }
-            Err(failed("move refs")(failure))
+    let by = Some(committer.to_ref(&mut time));
+    let Err(failure) = repo.edit_references_as(edits, by) else {
+        return Ok(RefMoveEnd::Moved);
+    };
+    if let Some(name) = moved_off(&failure, moves) {
+        if already_at_target(repo, moves)? {
+            return Ok(RefMoveEnd::Moved);
+        }
+        return Ok(RefMoveEnd::Stale(name));
+    }
+    let mut stay = Vec::new();
+    for (each, was) in moves.iter().zip(before).rev() {
+        let (name, now) = (each.name(), each.target());
+        if now == was {
+            continue;
+        }
+        // Only a ref that holds what this transaction wrote goes back, never one another writer moved since.
+        match held(repo, name) {
+            Ok(holds) if holds != now => continue,
+            Ok(_) | Err(_) => {}
+        }
+        let only = match now {
+            Some(now) => PreviousValue::MustExistAndMatch(now),
+            None => PreviousValue::MustNotExist,
+        };
+        let back = edit(name, was, only, why)?;
+        if repo.edit_references_as([back], by).is_err() {
+            stay.push(name.clone());
         }
     }
+    if stay.is_empty() {
+        return Err(failed("move refs")(failure));
+    }
+    Err(GitError(Cause::PartMoved {
+        refs: stay,
+        said: fair_base::Foreign::new(failure),
+    }))
 }

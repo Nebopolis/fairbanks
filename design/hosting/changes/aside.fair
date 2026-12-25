@@ -41,7 +41,7 @@ effect finish_running(
   reviews: Reviews,
   finished: bool
 ) writes reviews.running, reviews.last, reviews.read_running
-  rule r_only_a_finished_review_moves_the_next_range must then (
+  rule r_only_a_finished_review_of_the_next_range_moves_it must then (
     reviews.running' = none
     ∧ (
       match (finished, reviews.running)
@@ -53,7 +53,14 @@ effect finish_running(
         )
         | @change → (
           reviews.last' = reviews.last
-          ∧ reviews.read_running' = RunningRead { change, accepted = run.to }
+          ∧ (
+            reviews.read_running'
+            = (
+              match run.next
+              | true → RunningRead { change, accepted = run.to }
+              | false → reviews.read_running
+            )
+          )
         )
       )
       | _ → reviews.last' = reviews.last ∧ reviews.read_running' = reviews.read_running
@@ -86,6 +93,7 @@ var supervising: Supervising
 enum SupervisorEvent =
   | needed { seq: NonNeg? } via observed
   | opened via observed
+  | unlaunched via observed
   | seen_running via observed
   | session_over { hold: bool } via observed
   | released via observed
@@ -98,6 +106,7 @@ machine supervisor_moves over supervising.state on SupervisorEvent initial absen
   absent on needed { @seq } → waiting do hear_up_to(seq)
   waiting, launched, alive, held on needed { @seq } → stay do hear_up_to(seq)
   waiting on opened → launched
+  waiting, launched, alive on unlaunched → held
   absent, waiting, launched, held on seen_running → alive
   waiting, launched, alive, held on session_over { @hold }
     | hold → held
@@ -105,6 +114,9 @@ machine supervisor_moves over supervising.state on SupervisorEvent initial absen
   held on released → absent
   waiting, launched, alive on job_finished → absent
   rule r_an_event_is_remembered must when needed { @seq } ∧ seq ≠ none then heard' = seq
+  rule r_a_supervisor_that_cannot_launch_waits_for_a_person must when (
+    unlaunched ∧ state = SupervisorState.launched
+  ) then state' = SupervisorState.held
   rule r_a_lost_supervisor_waits_for_a_person must when state = SupervisorState.held ∧ needed then (
     state' = state
   )

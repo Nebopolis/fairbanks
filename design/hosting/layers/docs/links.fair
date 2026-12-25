@@ -1,6 +1,6 @@
 # fair
 use std.sets { set_of }
-use std.strings { join, lower }
+use std.strings { contains, join, lower }
 use language.base { NodeKey, RepoPath, is_plain_steps }
 
 section page_links
@@ -10,15 +10,18 @@ enum LinkProblem = leaves_repository | no_such_file | no_such_anchor
 const external_schemes: set[text] = { "http://", "https://", "mailto:", "tel:", "data:" }
 fn is_external_url(path: text) → bool = ∃ s ∈ external_schemes · starts_with(lower(path), s)
 
+record LinkTargets { headings: list[text], marks: set[text] = {} }
+  op anchors(self) → set[text] = set_of(heading_anchors(self.headings)) ∪ self.marks
+    rule a_mark_is_an_anchor must then self.marks ⊆ result
 record LinkedTree {
-  written: map[RepoPath, list[text]],
-  tree: map[RepoPath, list[text]],
+  written: map[RepoPath, LinkTargets],
+  tree: map[RepoPath, LinkTargets],
   dirs: set[RepoPath]
 }
   op anchors(self, path: RepoPath) → set[text]? = (
     match (lookup(self.written, path), lookup(self.tree, path))
-    | (@now ∈ list[text], _) → set_of(heading_anchors(now))
-    | (_, @stood ∈ list[text]) → set_of(heading_anchors(stood))
+    | (@now ∈ LinkTargets, _) → now.anchors()
+    | (_, @stood ∈ LinkTargets) → stood.anchors()
     | _ → none
   )
 
@@ -28,7 +31,8 @@ fn link_problem(from: RepoPath, link: DocLink, seen: LinkedTree) → LinkProblem
   | @f, @l, @s → (
     match resolve_relative_link(f, l.path)
     | none → LinkProblem.leaves_repository
-    | @to → (
+    | LinkPlace.top → none
+    | LinkPlace.at { path = @to } → (
       match s.anchors(to)
       | none when to ∈ s.dirs → none
       | none → LinkProblem.no_such_file
@@ -40,7 +44,8 @@ fn link_problem(from: RepoPath, link: DocLink, seen: LinkedTree) → LinkProblem
     ⇒ (
       match resolve_relative_link(from, link.path)
       | none → false
-      | @to → seen.anchors(to) ≠ none ∨ to ∈ seen.dirs
+      | LinkPlace.top → true
+      | LinkPlace.at { path = @to } → seen.anchors(to) ≠ none ∨ to ∈ seen.dirs
     )
   )
 
@@ -67,21 +72,28 @@ fn walked(stack: list[text], steps: list[text]) → list[text]?
   | @s, ["..", ...@rest] → walked(take(s, length(s) - 1), rest)
   | @s, [@step, ...@rest] → walked(s ++ [step], rest)
 
-fn resolve_relative_link(from: RepoPath, path: text) → RepoPath? = (
+enum LinkPlace = top | at { path: RepoPath }
+fn resolve_relative_link(from: RepoPath, path: text) → LinkPlace? = (
   match starts_with(path, "/") ∨ unqueried(path) = ""
   | true → none
   | false → (
-    match walked(folder_steps(from.steps), split_steps(unqueried(path)))
+    match walked(folder_steps(from.steps), split_steps(percent_decoded(unqueried(path))))
     | none → none
-    | @steps when is_plain_steps(join(steps, "/")) → RepoPath { steps = join(steps, "/") }
+    | [] → LinkPlace.top
+    | @steps when is_plain_steps(join(steps, "/")) → LinkPlace.at {
+      path = RepoPath { steps = join(steps, "/") }
+    }
     | _ → none
   )
 )
+fn percent_decoded(path: text) → text ∈ text where ¬ contains(path, "%") ⇒ self = path
 fn unqueried(path: text) → text = match split_once(path, "?") | none → path | (@p, _) → p
 fn split_steps(path: text) → list[text] ∈ list[text] where self ≠ [] ∧ join(self, "/") = path
 fn folder_steps(file: text) → list[text] = take(split_steps(file), length(split_steps(file)) - 1)
 fn relative_md_path(from: RepoPath, to: RepoPath) → text ∈ text where (
-  match from = to | true → self = "" | false → resolve_relative_link(from, self) = to
+  match from = to
+  | true → self = ""
+  | false → resolve_relative_link(from, self) = LinkPlace.at { path = to }
 )
 rule r_a_link_climbs_and_descends must then (
   (

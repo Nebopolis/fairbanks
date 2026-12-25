@@ -2,7 +2,7 @@
 use std.observed { observed }
 use std.sets
 use language.base { DesignFile, NodeKey, TextFile }
-use repository.lift { LiftKinds, LiftReach, LiftScope }
+use repository.lift { LeftOut, LiftKinds, LiftReach, LiftScope }
 
 section a_design_folder_on_disk
 
@@ -49,7 +49,7 @@ pub opaque record Folder { dir: path, files: map[DesignFile, text] }
     reach: LiftReach,
     kinds: LiftKinds,
     index: IndexFile?
-  ) → Result[DesignWrites, ProjectError] = (
+  ) → Result[FolderLift, ProjectError] = (
     match self.normalized().is_empty()
     | true → lifted(self, scope, reach, kinds, index)
     | false → Result.err { error = ProjectError { why = ProjectFailed.lift_refused } }
@@ -68,6 +68,9 @@ pub opaque record DesignWrites {
   confirms: bool = false
 } where sets.disjoint(sets.keys(files), removes)
   pub op is_empty(self) → bool = self.files = {} ∧ self.removes = {} ∧ ¬ self.confirms
+pub opaque record FolderLift { changes: DesignWrites, unadded: set[LeftOut] }
+  pub op `writes`(self) → DesignWrites = self.changes
+  pub op left_out(self) → set[LeftOut] = self.unadded
 fn is_fair_file(file: DesignFile) → bool = (
   match file | DesignFile.text_file { file = TextFile.fair { etc } } → true | _ → false
 )
@@ -83,12 +86,12 @@ fn lifted(
   reach: LiftReach,
   kinds: LiftKinds,
   index: IndexFile?
-) → Result[DesignWrites, ProjectError] ∈ Result[DesignWrites, ProjectError] where (
+) → Result[FolderLift, ProjectError] ∈ Result[FolderLift, ProjectError] where (
   match self
   | Result.ok { @value } → (
     ∀ file ∈ sets.keys(folder.files)
     · (
-      match (file, lookup(value.files, file), lookup(folder.files, file))
+      match (file, lookup(value.changes.files, file), lookup(folder.files, file))
       | (DesignFile.text_file { file = TextFile.fair { etc } }, @now, @was) when (
         now ≠ none ∧ was ≠ none
       ) → starts_with(now, was)

@@ -63,7 +63,7 @@ impl DocMapShape {
         let diagrams = over.design().doc_diagrams(&item_keys);
         let catalog = DocCatalog::of(over)?;
         let existing_ties = over.pages()?;
-        let existing_plan = DocPlan::read(over.files(), target.plan_path())?;
+        let existing_plan = DocPlan::read(over.files(), &target)?;
         let seeded = existing_plan.unwrap_or_else(|| {
             seed_plan(
                 &target,
@@ -88,11 +88,7 @@ impl DocMapShape {
                 item.group_hint.as_deref().unwrap_or("")
             );
         }
-        for page in catalog.indexed_pages(
-            target.key(),
-            &target.config().indexes,
-            target.config().kind.is_hub(),
-        ) {
+        for page in catalog.listed_by(&target) {
             let _ = writeln!(sig, "sib\t{}\t{}", page.deliverable, page.path);
         }
 
@@ -282,7 +278,7 @@ impl Layer for DocMap {
         }
         let shape = task.shape();
         let plan_path = shape.target.plan_path();
-        let plan = match DocPlan::read(offered.files(), plan_path) {
+        let plan = match DocPlan::read(offered.files(), &shape.target) {
             Ok(Some(plan)) => plan,
             Ok(None) => {
                 out.refuse(fair_base::CitedText::from(&format!(
