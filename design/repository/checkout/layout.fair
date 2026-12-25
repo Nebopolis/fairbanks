@@ -1,0 +1,151 @@
+# fair
+use std.git { git, common_root }
+use std.observed { observed, fact }
+use std.store
+use language.base { Foreign, Resolved }
+
+section what_the_disk_says_of_a_place
+
+enum OnDisk = at { resolved: Resolved } | missing | unread { kind: text }
+
+fn on_disk(p: path) → OnDisk ∈ OnDisk where (
+  match self
+  | OnDisk.at { @resolved } → (
+    absolute(resolved.path) ∧ on_disk(resolved.path) = OnDisk.at { resolved }
+  )
+  | OnDisk.missing → store.kind(p) = store.entry_kind.missing
+  | OnDisk.unread { etc } → true
+)
+  via observed { by = filesystem }
+
+fn real(p: path) → path = match on_disk(p) | OnDisk.at { @resolved } → resolved.path | _ → p
+
+fn stands_in(p: path, folder: path) → bool = under(real(p), real(folder))
+
+fn is_nearest(dir: path, workdir: path) → bool = (
+  stands_in(dir, workdir)
+  ∧ (
+    ∀ between ∈ path
+    · (
+      under(real(dir), between) ∧ under(between, real(workdir)) ∧ between ≠ real(workdir)
+      ⇒ ¬ ends_the_search(join_path(between, ".git"))
+    )
+  )
+)
+
+fn ends_the_search(entry: path) → bool ∈ bool where (
+  (store.kind(entry) = store.entry_kind.missing ⇒ ¬ self)
+  ∧ (store.kind(entry) = store.entry_kind.regular ⇒ self)
+)
+  via observed { of = git }
+  via fact { of = git, source = "gitrepository-layout(5)" }
+
+section what_git_lays_on_disk
+
+const commondir_file_name: path = "commondir"
+const config_file_name: path = "config"
+const ref_storage_key: text = "extensions.refStorage"
+const object_format_key: text = "extensions.objectFormat"
+const workdir_key: text = "core.worktree"
+
+record GitDirs { git_dir: path, common_dir: path, workdir: path? }
+enum MainRepo = bare | worked { workdir: path } | unopened { said: Foreign }
+enum Listed = listed { bases: list[path] } | unlisted { said: Foreign }
+
+fn git_dirs_above(dir: path) → GitDirs? ∈ GitDirs? where (
+  self = none
+  ∨ (
+    self.common_dir = common_dir_of(self.git_dir)
+    ∧ (
+      self.workdir = none
+      ∨ is_set_apart(self)
+      ∨ (leads_back(self) ∧ (is_nearest(dir, self.workdir) ∨ stands_in(dir, self.git_dir)))
+    )
+  )
+)
+  via observed { of = git }
+  via fact { of = git, source = "gitrepository-layout(5)" }
+
+fn leads_back(dirs: GitDirs) → bool = (
+  match dirs.workdir
+  | none → false
+  | @workdir → (
+    match git_dirs_above(real(workdir))
+    | none → false
+    | @back → real(back.common_dir) = real(dirs.common_dir)
+  )
+)
+
+fn common_dir_of(git_dir: path) → path = (
+  match named_common_dir(join_path(git_dir, commondir_file_name))
+  | none → git_dir
+  | @rel → join_path(git_dir, rel)
+)
+
+fn named_common_dir(file: path) → path? ∈ path? where (
+  store.kind(file) = store.entry_kind.missing ⇒ self = none
+)
+  via observed { of = git }
+  via fact { of = git, source = "gitrepository-layout(5)" }
+
+fn setting(common_dir: path, key: text) → text? = config_value(
+  join_path(common_dir, config_file_name),
+  key
+)
+
+fn config_value(config: path, key: text) → text? ∈ text? where (
+  store.kind(config) = store.entry_kind.missing ⇒ self = none
+)
+  via observed { of = git }
+  via fact { of = git, source = "git-config(1)" }
+
+fn names_its_workdir(common_dir: path) → bool = setting(real(common_dir), workdir_key) ≠ none
+
+fn is_set_apart(dirs: GitDirs) → bool = (
+  dirs.git_dir = dirs.common_dir ∧ names_its_workdir(dirs.common_dir)
+)
+
+fn is_bare(common_dir: path) → bool ∈ bool
+  via observed { of = git }
+  via fact { of = git, source = "git-config(1)" }
+
+fn opening_fault(git_dir: path) → Foreign? ∈ Foreign? where (
+  store.kind(git_dir) ≠ store.entry_kind.directory ⇒ self ≠ none
+)
+  via observed { of = git }
+  via fact { of = git, source = "gitrepository-layout(5)" }
+
+fn main_repo_of(dirs: GitDirs) → MainRepo ∈ MainRepo where (
+  (store.kind(dirs.common_dir) ≠ store.entry_kind.directory ⇒ self is unopened)
+  ∧ (is_bare(real(dirs.common_dir)) ⇒ ¬ (self is worked))
+  ∧ (
+    looks_alike_from_each_checkout(dirs.common_dir) ∧ self is bare ⇒ is_bare(real(dirs.common_dir))
+  )
+  ∧ (
+    match self
+    | MainRepo.worked { @workdir } when lies_in_its_checkout(real(dirs.common_dir)) → (
+      real(workdir) = main_of(real(dirs.common_dir))
+    )
+    | _ → true
+  )
+)
+  via observed { of = git }
+  via fact { of = git, source = "gitrepository-layout(5)" }
+
+fn looks_alike_from_each_checkout(common_dir: path) → bool = (
+  base_name(real(common_dir)) = ".git" ∨ names_its_workdir(common_dir)
+)
+
+fn lies_in_its_checkout(common_dir: path) → bool ∈ bool where (
+  self ⇒ base_name(common_dir) = ".git" ∧ ¬ names_its_workdir(common_dir)
+)
+  via observed { of = git }
+  via fact { of = git, source = "gitrepository-layout(5)" }
+
+fn main_of(common: path) → path = (
+  match parent(common) ≠ "" | true → common_root(common) | false → common
+)
+
+fn worktrees_at(common_dir: path) → Listed ∈ Listed
+  via observed { of = git }
+  via fact { of = git, source = "git-worktree(1)" }
