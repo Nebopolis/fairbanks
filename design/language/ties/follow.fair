@@ -1,178 +1,256 @@
 # fair
 use std.sets
-use language.base { Cell, Failure, Rename, RepoPath, failure_of_the_files }
+use std.strings
+use language.base { Cell, Failure, NonNeg, Rename, RepoPath, distance, failure_of_the_files }
 use language.code { ItemKind }
 
 section ties_follow
 
-const least_follow_tokens: Pos = 20
-const follow_strong_similarity: (Pos, Pos) = (4, 5)
-const follow_clear_margin: (Pos, Pos) = (1, 20)
+enum FollowStep = stays | moves { to: Tie } | asks
 
-fn similarity_strong(
-  old_tokens: list[text],
-  new_tokens: list[text],
-  floor: (Pos, Pos)
-) → bool ∈ bool where old_tokens ≠ [] ∧ old_tokens = new_tokens ⇒ self
+record Reached { held: RepoPath, to: RepoPath, stands: bool, winner: Winner? }
 
-fn similarity_clear(
-  old_tokens: list[text],
-  best: list[text],
-  rival: list[text],
-  margin: (Pos, Pos)
-) → bool ∈ bool where best = rival ⇒ ¬ self
+record Winner { path: RepoPath, item: Cell }
 
 fn follow_span_matches(span: CommitSpan, out: Result[Moves, Failure]) → bool = (
-  match kept_since_rows(span.after.table, span.prior.table)
-  | @kept → (
-    match out
-    | Result.err { @error } → (
-      ¬ failure_of_the_files(error)
-      ∧ (
-        ∃ p ∈ touched_paths(span)
-        · (
-          file_state_at(span.prior.files, p) is RevFileState.unreadable { failure = error, etc }
-          ∨ file_state_at(span.after.files, p) is RevFileState.unreadable { failure = error, etc }
-        )
+  match (out, kept_since_rows(span.after.table, span.prior.table))
+  | (Result.err { @error }, @kept) → (
+    (∃ tie ∈ kept · follow_fails(span, tie))
+    ∧ ¬ failure_of_the_files(error)
+    ∧ (
+      ∃ path ∈ touched_paths(span)
+      · file_failure(span.prior.files, path) = error ∨ file_failure(span.after.files, path) = error
+    )
+  )
+  | (Result.ok { @value }, @kept) → (
+    (∀ tie ∈ kept · ¬ follow_fails(span, tie))
+    ∧ sets.distinct(value.moved)
+    ∧ sets.distinct(value.asked)
+    ∧ (
+      ∀ was, now ∈ Tie
+      · (
+        MovedRow { was, now } ∈ value.moved
+        ⇔ was ∈ kept ∧ followed_step(span, was) = FollowStep.moves { to = now }
       )
     )
-    | Result.ok { @value } → (
-      sets.distinct(value.moved)
-      ∧ sets.distinct(value.asked)
-      ∧ (span.changed = [] ∧ span.renames = [] ⇒ value.moved = [] ∧ value.asked = [])
-      ∧ (
-        ∀ tie ∈ kept
-        · (
-          is_followed_tie(tie) ∧ row_touched(span, tie)
-          ⇒ (
-            match tie_held_path(span, tie)
-            | none → true
-            | @held → (
-              ¬ file_hard_error(span.prior.files, held)
-              ∧ (
-                prior_stands(span, tie)
-                ⇒ ¬ file_hard_error(span.after.files, after_dest_path(span, held))
-              )
-            )
-          )
-        )
-      )
-      ∧ (
-        ∀ pair ∈ value.moved
-        · (
-          pair.was ∈ kept
-          ∧ is_followed_tie(pair.was)
-          ∧ pair.was ≠ pair.now
-          ∧ pair.was ∉ value.asked
-          ∧ pair.now.node() = pair.was.node()
-          ∧ pair.now.role() = pair.was.role()
-          ∧ pair.now.recorder() = pair.was.recorder()
-          ∧ pair.now.reason() = pair.was.reason()
-          ∧ row_touched(span, pair.was)
-          ∧ prior_stands(span, pair.was)
-          ∧ (
-            match tie_held_path(span, pair.was)
-            | none → false
-            | @held → ¬ file_soft_error(span.after.files, after_dest_path(span, held))
-          )
-          ∧ follow_target_eligible(span, pair.was, pair.now)
-        )
-      )
-      ∧ (
-        ∀ asked_tie ∈ value.asked
-        · (
-          asked_tie ∈ kept
-          ∧ is_followed_tie(asked_tie)
-          ∧ row_touched(span, asked_tie)
-          ∧ prior_stands(span, asked_tie)
-          ∧ (
-            match tie_held_path(span, asked_tie)
-            | none → false
-            | @held → ¬ file_soft_error(span.after.files, after_dest_path(span, held))
-          )
-          ∧ ¬ (∃ pair ∈ value.moved · pair.was = asked_tie)
-        )
-      )
-      ∧ (
-        ∀ tie ∈ kept
-        · (
-          is_followed_tie(tie) ∧ ¬ row_touched(span, tie)
-          ⇒ ¬ (∃ pair ∈ value.moved · pair.was = tie) ∧ tie ∉ value.asked
-        )
-      )
-      ∧ (
-        ∀ tie ∈ kept
-        · (
-          is_followed_tie(tie) ∧ row_touched(span, tie) ∧ prior_stands(span, tie)
-          ⇒ followed_row_outcome(span, tie, value.moved, value.asked)
+    ∧ (∀ tie ∈ Tie · tie ∈ value.asked ⇔ tie ∈ kept ∧ followed_step(span, tie) = FollowStep.asks)
+  )
+)
+
+fn followed_step(span: CommitSpan, tie: Tie) → FollowStep = (
+  match reached(span, tie)
+  | none → FollowStep.stays
+  | @at → (
+    match tie.item()
+    | none when at.stands ∧ at.to ≠ at.held → moved_to(span, tie, at.to, none)
+    | none → (
+      match sibling_dest(span, tie, at.held)
+      | none → (match at.stands | true → FollowStep.stays | false → FollowStep.asks)
+      | @dest → moved_to(span, tie, dest, none)
+    )
+    | @item when at.stands → (
+      match at.to = at.held | true → FollowStep.stays | false → moved_to(span, tie, at.to, item)
+    )
+    | _ → (
+      match at.winner
+      | none → FollowStep.asks
+      | @found → moved_to(span, tie, found.path, found.item)
+    )
+  )
+)
+
+fn moved_to(span: CommitSpan, tie: Tie, path: RepoPath, item: Cell?) → FollowStep = (
+  match FileAt.of(span.after.deliverables, path)
+  | none → FollowStep.asks
+  | @file → (
+    match tie_moved(tie, file, item)
+    | none → FollowStep.asks
+    | @now when now = tie → FollowStep.stays
+    | @now → FollowStep.moves { to = now }
+  )
+)
+
+fn tie_moved(tie: Tie, file: FileAt, item: Cell?) → Tie? = (
+  match (tie.holder, item)
+  | (TieHolder.nothing { etc }, @cell) when cell ≠ none → Tie {
+    ...tie,
+    holder = TieHolder.nothing { file, item = cell }
+  }
+  | (TieHolder.node { @key, link = Link { inner = LinkShape.code { @role, etc } } }, _) → Tie {
+    ...tie,
+    holder = TieHolder.node {
+      key,
+      link = Link { inner = LinkShape.code { role, at = CodeAt { file, item } } }
+    }
+  }
+  | (_, _) → none
+)
+
+fn reached(span: CommitSpan, tie: Tie) → Reached? = (
+  match tie_held_path(span, tie)
+  | @held when (
+    held ≠ none
+    ∧ is_touched(span, held)
+    ∧ file_stands(span.prior.files, held, tie.item())
+    ∧ ¬ file_soft_error(span.after.files, after_dest_path(span, held))
+  ) → Reached {
+    held,
+    to = after_dest_path(span, held),
+    stands = file_stands(span.after.files, after_dest_path(span, held), tie.item()),
+    winner = (
+      match source_item(span.prior.files, held, tie.item())
+      | @old when (
+        old ≠ none ∧ ¬ file_stands(span.after.files, after_dest_path(span, held), tie.item())
+      ) → winner_of(span, old)
+      | _ → none
+    )
+  }
+  | _ → none
+)
+
+fn reached_dest(at: Reached) → RepoPath? = (
+  match at.stands
+  | true → (match at.to = at.held | true → none | false → at.to)
+  | false → (match at.winner | none → none | @found → found.path)
+)
+
+fn sibling_dest(span: CommitSpan, tie: Tie, held: RepoPath) → RepoPath? ∈ RepoPath? where (
+  match (
+    each other ∈ kept_since_rows(span.after.table, span.prior.table)
+    where (
+      tie.node() ≠ none
+      ∧ other.node() = tie.node()
+      ∧ other.item() ≠ none
+      ∧ (match reached(span, other) | none → false | @at → at.held = held)
+    )
+    · other
+  )
+  | @beside → (
+    ∀ dest ∈ RepoPath
+    · (
+      self = dest
+      ⇔ (
+        dest ≠ held
+        ∧ beside ≠ {}
+        ∧ (
+          ∀ other ∈ beside
+          · match reached(span, other) | none → false | @at → reached_dest(at) = dest
         )
       )
     )
   )
 )
 
-fn followed_row_outcome(
+section ties_follow_match
+
+const least_follow_tokens: Pos = 20
+
+fn winner_of(span: CommitSpan, old: RevisionItem) → Winner? ∈ Winner? where (
+  match (
+    each found ∈ appeared(span, old)
+    where (
+      old.unqualified_name ≠ none
+      ∧ (
+        match source_item(span.after.files, found.path, found.item)
+        | none → false
+        | @new → new.unqualified_name = old.unqualified_name
+      )
+    )
+    · found
+  )
+  | @named → (
+    match self
+    | none → length(named) ≠ 1 ∧ (∀ found ∈ appeared(span, old) · ¬ stands_out(span, old, found))
+    | @found → named = { found } ∨ (length(named) ≠ 1 ∧ stands_out(span, old, found))
+  )
+)
+
+fn appeared(span: CommitSpan, old: RevisionItem) → set[Winner] = sets.union_all(
+  each path ∈ scan_paths(span)
+  · (
+    match file_state_at(span.after.files, path)
+    | RevFileState.code_file { @file } when file.is_source → (
+      each item ∈ sets.keys(file.items)
+      where (
+        match lookup(file.items, item)
+        | none → false
+        | @new → is_appeared_candidate(span, path, item, new, old)
+      )
+      · Winner { path, item }
+    )
+    | _ → {}
+  )
+)
+
+fn is_appeared_candidate(
   span: CommitSpan,
-  tie: Tie,
-  moved: list[MovedRow],
-  asked: list[Tie]
+  path: RepoPath,
+  item: Cell,
+  new: RevisionItem,
+  old: RevisionItem
 ) → bool = (
-  match tie_held_path(span, tie)
-  | none → true
-  | @held → (
-    match after_dest_path(span, held)
-    | @dest → (
-      match file_soft_error(span.after.files, dest)
-      | true → true
-      | false → (
-        match after_stands(span, tie, dest)
-        | true → (
-          (dest = held ∧ tie.item() ≠ none ⇒ ¬ (∃ p ∈ moved · p.was = tie) ∧ tie ∉ asked)
-          ∧ (
-            dest ≠ held
-            ⇒ (
-              match FileAt.of(span.after.deliverables, dest)
-              | none → tie ∈ asked
-              | @dest_file → (
-                match dest_file = tie.file()
-                | true → ¬ (∃ p ∈ moved · p.was = tie) ∧ tie ∉ asked
-                | false → (
-                  ∃ p ∈ moved · p.was = tie ∧ p.now.file() = dest_file ∧ p.now.item() = tie.item()
-                )
-              )
-            )
+  item = new.name
+  ∧ is_followable_kind(new.kind)
+  ∧ new.kind = old.kind
+  ∧ (old.is_test ∨ ¬ new.is_test)
+  ∧ ¬ file_has_canonical_item(span.prior.files, source_path_of(span, path), item)
+)
+
+fn is_followable_kind(kind: ItemKind) → bool
+  | {
+    ItemKind.variant,
+    ItemKind.impl_,
+    ItemKind.module,
+    ItemKind.extern_block,
+    ItemKind.use_,
+    ItemKind.other
+  } → false
+  | _ → true
+
+fn stands_out(span: CommitSpan, old: RevisionItem, found: Winner) → bool = (
+  length(old.tokens) > least_follow_tokens
+  ∧ found ∈ appeared(span, old)
+  ∧ (
+    match source_item(span.after.files, found.path, found.item)
+    | none → false
+    | @new → (
+      alike_enough(old.tokens, new.tokens)
+      ∧ (
+        ∀ other ∈ appeared(span, old)
+        · (
+          match source_item(span.after.files, other.path, other.item)
+          | @rival when other ≠ found ∧ rival ≠ none → alike_beyond(
+            old.tokens,
+            new.tokens,
+            rival.tokens
           )
-        )
-        | false → (
-          (∃ p ∈ moved · p.was = tie)
-          ∨ tie ∈ asked
-          ∨ (tie.item() = none ∧ after_stands(span, tie, held))
-          ∨ (
-            ∃ f ∈ FileAt
-            · (
-              tie.file() = f
-              ∧ (
-                ∃ new_path ∈ scan_paths(span)
-                · (
-                  deliverable_repo_path(span.after.deliverables, f) = new_path
-                  ∧ new_path ≠ dest
-                  ∧ after_stands(span, tie, new_path)
-                )
-              )
-            )
-          )
+          | _ → true
         )
       )
     )
   )
 )
+
+fn longer(a: list[text], b: list[text]) → NonNeg = (
+  match length(a) ≤ length(b) | true → length(b) | false → length(a)
+)
+
+fn kept_share(a: list[text], b: list[text]) → NonNeg = longer(a, b) - distance(a, b)
+
+fn alike_enough(old: list[text], new: list[text]) → bool = (
+  5 × kept_share(old, new) ≥ 4 × longer(old, new)
+)
+
+fn alike_beyond(old: list[text], new: list[text], rival: list[text]) → bool = (
+  20 × (kept_share(old, new) × longer(old, rival) - kept_share(old, rival) × longer(old, new))
+  ≥ longer(old, new) × longer(old, rival)
+)
+
+section ties_span_paths
 
 fn kept_since_rows(after: TiesTable, prior: TiesTable) → set[Tie] = (
   each row ∈ rows_of(after.entries)
-  where (
-    ∃ old ∈ rows_of(prior.entries)
-    · key_of(old.tie) = key_of(row.tie) ∧ old.tie.holder = row.tie.holder
-  )
+  where is_followed_tie(row.tie) ∧ held_at(prior.entries, key_of(row.tie)) ≠ none
   · row.tie
 )
 
@@ -187,241 +265,189 @@ fn touched_paths(span: CommitSpan) → set[RepoPath] = (
 )
 
 fn scan_paths(span: CommitSpan) → set[RepoPath] = (
-  sets.set_of(span.changed) ∪ (each r ∈ sets.set_of(span.renames) · r.to)
+  each path ∈ sets.set_of(span.changed) ∪ (each r ∈ sets.set_of(span.renames) · r.to)
+  where strings.ends_with(path.steps, ".rs")
+  · path
 )
 
 fn tie_held_path(span: CommitSpan, tie: Tie) → RepoPath? = (
   match tie.file() | none → none | @file → deliverable_repo_path(span.prior.deliverables, file)
 )
 
-fn after_dest_path(span: CommitSpan, held: RepoPath) → RepoPath ∈ RepoPath where (
-  (¬ (∃ r ∈ span.renames · r.from = held) ⇒ self = held)
-  ∧ (
-    ∀ r ∈ span.renames
-    · (
-      r.from = held
-      ∧ (
-        ∀ other ∈ span.renames
-        · other.from = held ∧ other ≠ r ⇒ sets.precedes(span.renames, r, other)
-      )
-      ⇒ self = r.to
-    )
-  )
+fn is_touched(span: CommitSpan, path: RepoPath) → bool = (
+  path ∈ span.changed ∨ (∃ r ∈ span.renames · r.from = path)
 )
 
-fn source_path_of(span: CommitSpan, to_path: RepoPath) → RepoPath ∈ RepoPath where (
-  (¬ (∃ r ∈ span.renames · r.to = to_path) ⇒ self = to_path)
-  ∧ (
-    ∀ r ∈ span.renames
-    · (
-      r.to = to_path
+fn after_dest_path(span: CommitSpan, held: RepoPath) → RepoPath = (
+  match first(each r ∈ span.renames where r.from = held · r) | none → held | @r → r.to
+)
+
+fn source_path_of(span: CommitSpan, path: RepoPath) → RepoPath = (
+  match first(each r ∈ span.renames where r.to = path · r) | none → path | @r → r.from
+)
+
+section ties_span_files
+
+fn follow_fails(span: CommitSpan, tie: Tie) → bool = (
+  match tie_held_path(span, tie)
+  | @held when held ≠ none ∧ is_touched(span, held) → (
+    file_hard_error(span.prior.files, held)
+    ∨ (
+      file_stands(span.prior.files, held, tie.item())
       ∧ (
-        ∀ other ∈ span.renames
-        · other.to = to_path ∧ other ≠ r ⇒ sets.precedes(span.renames, r, other)
+        file_hard_error(span.after.files, after_dest_path(span, held))
+        ∨ (
+          ¬ file_soft_error(span.after.files, after_dest_path(span, held))
+          ∧ ¬ file_stands(span.after.files, after_dest_path(span, held), tie.item())
+          ∧ source_item(span.prior.files, held, tie.item()) ≠ none
+          ∧ (
+            ∃ path ∈ scan_paths(span)
+            · (
+              file_hard_error(span.after.files, path)
+              ∨ file_hard_error(span.prior.files, source_path_of(span, path))
+            )
+          )
+        )
       )
-      ⇒ self = r.from
     )
   )
+  | _ → false
+)
+
+fn file_failure(files: map[RepoPath, RevFileState], path: RepoPath) → Failure? = (
+  match file_state_at(files, path) | RevFileState.unreadable { @failure, etc } → failure | _ → none
 )
 
 fn file_hard_error(files: map[RepoPath, RevFileState], path: RepoPath) → bool = (
-  match file_state_at(files, path)
-  | RevFileState.unreadable { @failure, etc } → ¬ failure_of_the_files(failure)
-  | _ → false
+  match file_failure(files, path) | none → false | @failure → ¬ failure_of_the_files(failure)
 )
 
 fn file_soft_error(files: map[RepoPath, RevFileState], path: RepoPath) → bool = (
-  match file_state_at(files, path)
-  | RevFileState.unreadable { @failure, etc } → failure_of_the_files(failure)
-  | _ → false
+  match file_failure(files, path) | none → false | @failure → failure_of_the_files(failure)
 )
 
 fn file_stands(files: map[RepoPath, RevFileState], path: RepoPath, item: Cell?) → bool = (
   match file_state_at(files, path)
-  | RevFileState.code_file { file = @rf } → (
-    match item | none → true | @cell → lookup(rf.items, cell) ≠ none
+  | RevFileState.code_file { @file } → (
+    match item | none → true | @cell → lookup(file.items, cell) ≠ none
   )
   | _ → false
 )
 
-fn prior_stands(span: CommitSpan, tie: Tie) → bool = (
-  match tie_held_path(span, tie)
-  | none → false
-  | @held → file_stands(span.prior.files, held, tie.item())
-)
-
-fn after_stands(span: CommitSpan, tie: Tie, path: RepoPath) → bool = file_stands(
-  span.after.files,
-  path,
-  tie.item()
-)
-
-fn row_touched(span: CommitSpan, tie: Tie) → bool = (
-  match tie_held_path(span, tie)
-  | none → false
-  | @held → held ∈ span.changed ∨ (∃ r ∈ span.renames · r.from = held)
-)
-
-fn is_followable_kind(kind: ItemKind) → bool = (
-  match kind
-  | ItemKind.function → true
-  | ItemKind.method → true
-  | ItemKind.test → true
-  | ItemKind.struct_ → true
-  | ItemKind.union_ → true
-  | ItemKind.enum_ → true
-  | ItemKind.trait → true
-  | ItemKind.type_alias → true
-  | ItemKind.const_ → true
-  | ItemKind.static_ → true
-  | ItemKind.macro_ → true
-  | ItemKind.macro_call → true
-  | _ → false
+fn source_item(files: map[RepoPath, RevFileState], path: RepoPath, item: Cell?) → RevisionItem? = (
+  match (file_state_at(files, path), item)
+  | (RevFileState.code_file { @file }, @cell) when file.is_source ∧ cell ≠ none → lookup(
+    file.items,
+    cell
+  )
+  | (_, _) → none
 )
 
 fn file_has_canonical_item(
   files: map[RepoPath, RevFileState],
   path: RepoPath,
-  cell: Cell
+  item: Cell
 ) → bool = (
   match file_state_at(files, path)
-  | RevFileState.code_file { file = @rf } → (
-    match lookup(rf.items, cell) | @prev when prev ≠ none → prev.name = cell | _ → false
+  | RevFileState.code_file { @file } → (
+    match lookup(file.items, item) | none → false | @found → found.name = item
   )
   | _ → false
 )
 
-fn is_appeared_candidate(
-  span: CommitSpan,
-  path: RepoPath,
-  cell: Cell,
-  item: RevisionItem,
-  old_item: RevisionItem
-) → bool = (
-  cell = item.name
-  ∧ is_followable_kind(item.kind)
-  ∧ item.kind = old_item.kind
-  ∧ (old_item.is_test ∨ ¬ item.is_test)
-  ∧ ¬ file_has_canonical_item(span.prior.files, source_path_of(span, path), cell)
+section ties_follow_laws
+
+rule r_a_move_keeps_the_row must then (
+  ∀ span ∈ CommitSpan
+  · (
+    ∀ tie ∈ Tie
+    · (
+      match followed_step(span, tie)
+      | FollowStep.moves { @to } → (
+        to ≠ tie
+        ∧ to.node() = tie.node()
+        ∧ to.role() = tie.role()
+        ∧ to.recorder() = tie.recorder()
+        ∧ to.reason() = tie.reason()
+      )
+      | _ → true
+    )
+  )
 )
 
-fn follow_target_eligible(span: CommitSpan, was: Tie, now: Tie) → bool = (
-  match (was.file(), now.file())
-  | (@from_file, @to_file) when from_file ≠ none ∧ to_file ≠ none → (
-    match (
-      deliverable_repo_path(span.prior.deliverables, from_file),
-      deliverable_repo_path(span.after.deliverables, to_file)
-    )
-    | (@from_path, @to_path) when from_path ≠ none ∧ to_path ≠ none → (
-      match (was.item(), now.item())
-      | (none, none) → file_stands(span.after.files, to_path, none)
-      | (@old_cell, @new_cell) when old_cell ≠ none ∧ new_cell ≠ none → (
-        match (
-          after_dest_path(span, from_path) = to_path
-          ∧ to_path ≠ from_path
-          ∧ new_cell = old_cell
-          ∧ after_stands(span, was, to_path)
+rule r_a_move_lands_on_code must then (
+  ∀ span ∈ CommitSpan
+  · (
+    ∀ tie ∈ Tie
+    · (
+      match followed_step(span, tie)
+      | FollowStep.moves { @to } → (
+        ∃ path ∈ RepoPath
+        · (
+          FileAt.of(span.after.deliverables, path) = to.file()
+          ∧ file_stands(span.after.files, path, to.item())
         )
-        | true → true
-        | false → (
-          ¬ after_stands(span, was, after_dest_path(span, from_path))
-          ∧ to_path ∈ scan_paths(span)
-          ∧ (
-            match (
-              file_state_at(span.prior.files, from_path),
-              file_state_at(span.after.files, to_path)
+      )
+      | _ → true
+    )
+  )
+)
+
+rule r_a_row_stays_only_on_code must then (
+  ∀ span ∈ CommitSpan
+  · (
+    ∀ tie ∈ Tie
+    · (
+      match reached(span, tie)
+      | none → followed_step(span, tie) = FollowStep.stays
+      | @at → (
+        followed_step(span, tie) = FollowStep.stays
+        ⇒ (
+          at.stands
+          ∨ (
+            ∃ path ∈ RepoPath
+            · (
+              FileAt.of(span.after.deliverables, path) = tie.file()
+              ∧ file_stands(span.after.files, path, tie.item())
             )
-            | (RevFileState.code_file { file = @pf }, RevFileState.code_file { file = @af }) → (
-              pf.is_source
-              ∧ af.is_source
-              ∧ (
-                match (lookup(pf.items, old_cell), lookup(af.items, new_cell))
-                | (@old_item, @new_item) when old_item ≠ none ∧ new_item ≠ none → (
-                  is_appeared_candidate(span, to_path, new_cell, new_item, old_item)
-                  ∧ (
-                    (
-                      old_item.unqualified_name ≠ none
-                      ∧ new_item.unqualified_name = old_item.unqualified_name
-                      ∧ (
-                        ∀ rival_path ∈ scan_paths(span)
-                        · (
-                          match file_state_at(span.after.files, rival_path)
-                          | RevFileState.code_file { file = @rf } when rf.is_source → (
-                            ∀ rival_cell ∈ sets.keys(rf.items)
-                            · (
-                              (rival_path, rival_cell) ≠ (to_path, new_cell)
-                              ⇒ (
-                                match lookup(rf.items, rival_cell)
-                                | @rival when (
-                                  rival ≠ none
-                                  ∧ is_appeared_candidate(
-                                    span,
-                                    rival_path,
-                                    rival_cell,
-                                    rival,
-                                    old_item
-                                  )
-                                ) → rival.unqualified_name ≠ old_item.unqualified_name
-                                | _ → true
-                              )
-                            )
-                          )
-                          | _ → true
-                        )
-                      )
-                    )
-                    ∨ (
-                      length(old_item.tokens) > least_follow_tokens
-                      ∧ similarity_strong(
-                        old_item.tokens,
-                        new_item.tokens,
-                        follow_strong_similarity
-                      )
-                      ∧ (
-                        ∀ rival_path ∈ scan_paths(span)
-                        · (
-                          match file_state_at(span.after.files, rival_path)
-                          | RevFileState.code_file { file = @rf } when rf.is_source → (
-                            ∀ rival_cell ∈ sets.keys(rf.items)
-                            · (
-                              (rival_path, rival_cell) ≠ (to_path, new_cell)
-                              ⇒ (
-                                match lookup(rf.items, rival_cell)
-                                | @rival when (
-                                  rival ≠ none
-                                  ∧ is_appeared_candidate(
-                                    span,
-                                    rival_path,
-                                    rival_cell,
-                                    rival,
-                                    old_item
-                                  )
-                                ) → similarity_clear(
-                                  old_item.tokens,
-                                  new_item.tokens,
-                                  rival.tokens,
-                                  follow_clear_margin
-                                )
-                                | _ → true
-                              )
-                            )
-                          )
-                          | _ → true
-                        )
-                      )
-                    )
-                  )
-                )
-                | (_, _) → false
-              )
-            )
-            | (_, _) → false
           )
         )
       )
-      | (_, _) → false
     )
-    | (_, _) → false
   )
-  | (_, _) → false
+)
+
+rule r_code_in_its_place_stays must then (
+  ∀ span ∈ CommitSpan
+  · (
+    ∀ tie ∈ Tie
+    · (
+      match reached(span, tie)
+      | @at when at ≠ none ∧ tie.item() ≠ none ∧ at.stands ∧ at.to = at.held → (
+        followed_step(span, tie) = FollowStep.stays
+      )
+      | _ → true
+    )
+  )
+)
+
+rule r_code_with_no_like_is_asked must then (
+  ∀ span ∈ CommitSpan
+  · (
+    ∀ tie ∈ Tie
+    · (
+      match reached(span, tie)
+      | @at when at ≠ none ∧ tie.item() ≠ none ∧ ¬ at.stands ∧ at.winner = none → (
+        followed_step(span, tie) = FollowStep.asks
+      )
+      | _ → true
+    )
+  )
+)
+
+rule r_a_twin_is_alike must then ∀ tokens ∈ list[text] · alike_enough(tokens, tokens)
+
+rule r_no_two_are_beyond_each_other must then (
+  ∀ old, one, other ∈ list[text]
+  · old ≠ [] ⇒ ¬ (alike_beyond(old, one, other) ∧ alike_beyond(old, other, one))
 )
