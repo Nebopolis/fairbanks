@@ -12,11 +12,21 @@
 
 3295x0vt	8dwepmsg:src/confirmed.rs	ConfirmedTable::retain_nodes	652c76c1
 
+329m6tay	8dwepmsg:src/tie.rs	parse_row	f1c18616
+
 329m6tay	8dwepmsg:src/ties/table.rs	effective_stamp	df3ee4bc
+
+329m6tay	8dwepmsg:tests/ties/follow.rs	swap_cycle_follows_and_applies_in_one_move_rows_call	0e277daf
 
 35d1t4bp	8dwepmsg:src/ties/merge.rs	merge_tables	28bb4e6c
 
 35d1t4bp	8dwepmsg:tests/ties/merge.rs	conflicting_edits_deletes_and_moves_preserve_clean_siblings	fd03d94f
+
+38ycjnr9	8dwepmsg:src/ties/table.rs	TiesEdit::within	d12dd922
+
+38ycjnr9	8dwepmsg:src/ties/table.rs	TiesEdit::within_keys	253339e6
+
+38ycjnr9	8dwepmsg:tests/ties/merge.rs	edit_between_written_removed_nodes_within_and_restamp	c89977d3
 
 3d8dj6d3	8dwepmsg:src/ties/table.rs	TiesEditing::untie	05928e21
 
@@ -32,11 +42,17 @@
 
 3zya4mxv	8dwepmsg:src/ties/table.rs	TiesEditing::move_rows	b1f9b4ea
 
+41zycdqk	8dwepmsg:src/ties/table.rs	TiesEditing::untie	05928e21
+
+41zycdqk	8dwepmsg:tests/ties/resolve.rs	tie_tie_ahead_and_untie_preserve_stamps_and_refuse_invalid	2b907e63
+
 45g0m1s4	8dwepmsg:src/ties/table.rs	follow_headings	ab005adc
 
 47bgk8ng	8dwepmsg:src/confirmed.rs	HEADER	af57ff2f
 
 4f9nm2p7	8dwepmsg:src/resolve.rs	ResolvedRow::is_gone	c8e69988
+
+4jxt72eb	8dwepmsg:tests/ties/resolve.rs	restamp_and_changed_test_retains_stamp_when_carry_advances	c6830996
 
 4t22nh1c	8dwepmsg:src/ties/merge_key.rs	merge_key	0b6bcb9c
 
@@ -61,6 +77,20 @@
 687d3tgk	8dwepmsg:src/tie.rs	Tie::holds_alike	aa2a3156
 
 687d3tgk	8dwepmsg:src/tie.rs	Tie::key	464133ad
+
+6aech4n9	8dwepmsg:src/ties/table.rs	TiesEditing::move_rows	b1f9b4ea
+
+6aech4n9	8dwepmsg:tests/ties/follow.rs	rename_chains_cycles_and_move_rows_fixpoint	a2a1604c
+
+6aech4n9	8dwepmsg:tests/ties/follow.rs	swap_cycle_follows_and_applies_in_one_move_rows_call	0e277daf
+
+6wgnayr4	8dwepmsg:src/tie.rs	Tie::with_page_heading	4d8f48d7
+
+6wgnayr4	8dwepmsg:src/ties/table.rs	TiesEditing::place_pages	204870f9
+
+6wgnayr4	8dwepmsg:src/ties/table.rs	follow_headings	ab005adc
+
+6wgnayr4	8dwepmsg:tests/ties/resolve.rs	place_pages_follows_unique_headings_and_keeps_metadata	89414a01
 
 75a7c6y8	8dwepmsg:src/ties/merge.rs	merge_tables	28bb4e6c
 
@@ -172,6 +202,18 @@ dtzb4zh9	8dwepmsg:src/ties/table.rs	TiesEditing::restamp_same	8d248de0
 
 dvethmdp	8dwepmsg:src/ties/merge_key.rs	merge_row	8509132c
 
+dwh3tn9j	8dwepmsg:src/ties/table.rs	TiesEdit::overrides	a1bd2b51
+
+dwh3tn9j	8dwepmsg:src/ties/table.rs	TiesEdit::written_row	b6f62945
+
+dwh3tn9j	8dwepmsg:src/ties/table.rs	TiesEditing::current	9d997d3e
+
+dwh3tn9j	8dwepmsg:src/ties/table.rs	TiesEditing::editing_entries	a7c6fafc
+
+dwh3tn9j	8dwepmsg:src/ties/table.rs	TiesEditing::editing_rows	4019f23a
+
+dwh3tn9j	8dwepmsg:tests/ties/resolve.rs	tie_tie_ahead_and_untie_preserve_stamps_and_refuse_invalid	2b907e63
+
 e02yt9rf	8dwepmsg:src/ties/merge.rs	merge_tables	28bb4e6c
 
 e02yt9rf	8dwepmsg:tests/ties/merge.rs	fast_forward_identical_and_independent_merges	2cce8ed8
@@ -206,6 +248,20 @@ fdpd1fyr	8dwepmsg:tests/ties/merge.rs	edit_between_written_removed_nodes_within_
 
 fhyatdww	8dwepmsg:src/ties/table.rs	TiesEdit::within	d12dd922
 
+g24bjyc5	8dwepmsg:src/ties/table.rs	<TiesEdit as fmt::Display>::fmt	67aaf16a
+
+g24bjyc5	8dwepmsg:src/ties/table.rs	TiesEdit	df8b93ab
+
+g24bjyc5	8dwepmsg:src/ties/table.rs	TiesEdit::index_page	29c73768
+
+g24bjyc5	8dwepmsg:src/ties/table.rs	TiesEdit::unindex_page	c7848aa1
+
+g24bjyc5	8dwepmsg:src/ties/table.rs	TiesEdit::write_added	a15d158a
+
+g24bjyc5	8dwepmsg:src/ties/table.rs	TiesEdit::write_stamped	d409d2a7
+
+g24bjyc5	8dwepmsg:tests/ties/merge.rs	edit_between_written_removed_nodes_within_and_restamp	c89977d3
+
 gfrygy91	8dwepmsg:src/ties/mod.rs	TiesTable::first_code_in	34e2a901
 
 gfrygy91	8dwepmsg:tests/ties/format.rs	table_queries_and_row_key_identity	dfe5038c
@@ -222,6 +278,10 @@ jmyfkch4	8dwepmsg:tests/ties/resolve.rs	tie_tie_ahead_and_untie_preserve_stamps_
 
 k5nxjjh0	8dwepmsg:src/confirmed.rs	ConfirmedTable::get	e1cf252e
 
+kphtj6m3	8dwepmsg:src/ties/table.rs	TiesEdit::nodes	6cda0967
+
+kphtj6m3	8dwepmsg:tests/ties/merge.rs	edit_between_written_removed_nodes_within_and_restamp	c89977d3
+
 m3y8yy1r	8dwepmsg:tests/ties/format.rs	table_queries_and_row_key_identity	dfe5038c
 
 mnbevtf1	8dwepmsg:src/ties/table.rs	TiesEditing::restamp_same	8d248de0
@@ -229,6 +289,14 @@ mnbevtf1	8dwepmsg:src/ties/table.rs	TiesEditing::restamp_same	8d248de0
 mzwfbgxw	8dwepmsg:src/ties/mod.rs	TiesTable::design_notes	90c32625
 
 mzwfbgxw	8dwepmsg:tests/ties/format.rs	table_queries_and_row_key_identity	dfe5038c
+
+nr3v9ans	8dwepmsg:src/ties/merge.rs	Meeting	d82ad724
+
+nr3v9ans	8dwepmsg:src/ties/merge.rs	TiesMeeting	7c14468e
+
+nr3v9ans	8dwepmsg:src/ties/merge.rs	TiesMeeting::new	7e7a99e9
+
+nr3v9ans	8dwepmsg:tests/ties/merge.rs	conflicting_edits_deletes_and_moves_preserve_clean_siblings	fd03d94f
 
 p4mc2sbm	8dwepmsg:src/ties/table.rs	TiesEditing::move_rows	b1f9b4ea
 
@@ -242,11 +310,25 @@ pjpdwaw1	8dwepmsg:src/tie.rs	write_with_header	c7550cd5
 
 q3c64adn	8dwepmsg:src/resolve.rs	Entry::gone	8e56816b
 
+q7zgbqs1	8dwepmsg:src/resolve.rs	is_settled_by_sibling	72af9b52
+
+q7zgbqs1	8dwepmsg:src/resolve.rs	retains_test_stamp	c1ae56ea
+
+q7zgbqs1	8dwepmsg:src/ties/table.rs	TiesEditing::restamp	6908b80e
+
+q7zgbqs1	8dwepmsg:tests/ties/resolve.rs	restamp_and_changed_test_retains_stamp_when_carry_advances	c6830996
+
 qaqy34fv	8dwepmsg:src/ties/merge.rs	merge_tables	28bb4e6c
+
+qaqy34fv	8dwepmsg:src/ties/merge_key.rs	merge_row	8509132c
 
 qaqy34fv	8dwepmsg:tests/ties/merge.rs	stamp_only_changes_never_conflict_and_delete_beats_restamp	632cac8c
 
 qbh2e8r7	8dwepmsg:src/ties/table.rs	TiesEditing::move_rows	b1f9b4ea
+
+qgts5x2d	8dwepmsg:src/ties/table.rs	TiesEdit::written	b6c669e7
+
+qgts5x2d	8dwepmsg:tests/ties/merge.rs	edit_between_written_removed_nodes_within_and_restamp	c89977d3
 
 qvjavfvn	8dwepmsg:src/ties/table.rs	TiesEditing::restamp	6908b80e
 
@@ -257,6 +339,12 @@ rw0ccnrj	8dwepmsg:src/ties/mod.rs	TiesTable::merged	42b83982
 s3j4bf88	8dwepmsg:src/ties/table.rs	TiesEdit::settle	06884c7d
 
 s3j4bf88	8dwepmsg:src/ties/table.rs	TiesEditing::settle	4c491674
+
+s3j4bf88	8dwepmsg:tests/ties/resolve.rs	tie_tie_ahead_and_untie_preserve_stamps_and_refuse_invalid	2b907e63
+
+s3z8c30x	8dwepmsg:src/ties/table.rs	TiesEditing::put_preserving_stamp	f34daa41
+
+s3z8c30x	8dwepmsg:tests/ties/resolve.rs	tie_tie_ahead_and_untie_preserve_stamps_and_refuse_invalid	2b907e63
 
 s74yfhc8	8dwepmsg:src/ties/table.rs	TiesEditing::restamp_same	8d248de0
 
@@ -270,9 +358,17 @@ tj4eeaw2	8dwepmsg:tests/ties/resolve.rs	place_pages_follows_unique_headings_and_
 
 tmpne4jm	8dwepmsg:src/confirmed.rs	<ConfirmedTable as Print>::print	17173164
 
+tpwwhkpb	8dwepmsg:src/ties/table.rs	TiesEdit::rows	002b18c1
+
+tpwwhkpb	8dwepmsg:tests/ties/merge.rs	edit_between_written_removed_nodes_within_and_restamp	c89977d3
+
 ttqyzgk2	8dwepmsg:src/ties/table.rs	TiesEditing::put_preserving_stamp	f34daa41
 
 tys4k5pq	8dwepmsg:src/ties/table.rs	TiesEditing::page_rows	f22ef99e
+
+tz9tzy3f	8dwepmsg:src/ties/table.rs	TiesEdit::removed	66a2ea82
+
+tz9tzy3f	8dwepmsg:tests/ties/merge.rs	edit_between_written_removed_nodes_within_and_restamp	c89977d3
 
 vcvy3dft	8dwepmsg:src/ties/table.rs	TiesEditing::editing_entries	a7c6fafc
 
@@ -289,6 +385,8 @@ vts9r4xh	8dwepmsg:src/resolve.rs	TiesAt::read	3b32ffc1
 vts9r4xh	8dwepmsg:tests/scaling.rs	reading_a_revision_with_rows_of_each_node_scales_sub_quadratically	dfaefa85
 
 vyfccwzy	8dwepmsg:src/ties/merge.rs	merge_tables	28bb4e6c
+
+vyfccwzy	8dwepmsg:src/ties/merge_key.rs	merge_row	8509132c
 
 vyfccwzy	8dwepmsg:tests/ties/merge.rs	fast_forward_identical_and_independent_merges	2cce8ed8
 
@@ -360,6 +458,16 @@ yjbs06n0	8dwepmsg:tests/ties/format.rs	test_reasons_statements_and_counts	140ae7
 
 ypm7jy6b	8dwepmsg:src/confirmed.rs	TiedItem	159c005e
 
+yz3sjjj4	8dwepmsg:src/ties/table.rs	<TiesEditing as TieRows>::pages_of	7511358f
+
+yz3sjjj4	8dwepmsg:src/ties/table.rs	<TiesEditing as TieRows>::rows	203a32a3
+
+yz3sjjj4	8dwepmsg:src/ties/table.rs	TiesEditing	ac9628d4
+
+yz3sjjj4	8dwepmsg:src/ties/table.rs	TiesEditing::base	f022d4ad
+
+yz3sjjj4	8dwepmsg:tests/ties/resolve.rs	tie_tie_ahead_and_untie_preserve_stamps_and_refuse_invalid	2b907e63
+
 z317gfta	8dwepmsg:src/confirmed.rs	ConfirmedTable::looked	2ca52fe7
 
 z9mjr63z	8dwepmsg:src/ties/merge_key.rs	merge_row	8509132c
@@ -372,41 +480,93 @@ zgc0esac	8dwepmsg:src/ties/table.rs	TiesEdit::overrides	a1bd2b51
 
 zqybrx21	8dwepmsg:src/tie.rs	Row::unlined	97032839
 
+zyzgtj88	8dwepmsg:src/ties/table.rs	TiesEditing::tie	ff8e54f5
+
+zyzgtj88	8dwepmsg:tests/ties/resolve.rs	tie_tie_ahead_and_untie_preserve_stamps_and_refuse_invalid	2b907e63
+
+0qfcegqv	9250994d
+
+11jkc1n6	016657f8
+
 1c89wp6y	b4bad54b
+
+26r4dxgd	7b4b9c4c
 
 2d7aypbd	35b12bba
 
+2mq6vgww	240df388
+
 3295x0vt	7457156c
 
-35d1t4bp	a02c1c16
+329m6tay	b0f55a3d
+
+35d1t4bp	b9a0073b
+
+38ycjnr9	42f4e070
 
 3d8dj6d3	1fd66379
 
-3qpjfcga	7330d9bf
+3h54f6b3	b49871ba
 
-4t22nh1c	31d218d2
+3qpjfcga	711f3856
+
+3zya4mxv	0409b33f
+
+41zycdqk	6425ba89
+
+45g0m1s4	e8812c72
+
+4jxt72eb	856bace9
+
+4t22nh1c	5383f9e0
 
 4yz7e61p	549de3c1
 
+5dea0cmy	7c156650
+
+5hp7mt9e	09b99e69
+
+5p7hae23	edcbedca
+
 5ybb6c1t	d1e86528
+
+62t560dy	e6741cc9
+
+687d3tgk	e9f9860b
+
+6aech4n9	474b5da3
+
+6wgnayr4	ddf0004f
 
 75a7c6y8	65111088
 
+800tszny	a58a2568
+
+88pmxgqe	5a1e5a4c
+
+90aycy1s	33cb3304
+
 9cjs5206	4c32d2d8
 
-9pjrcjv8	953e923f
+9pjrcjv8	ba4b89fa
 
 9s52t97y	76263ff9
+
+9shytea9	498bbd5c
+
+a02t3x90	8cdb2c07
 
 a1ecrk6y	161e3d35
 
 a63yxmn9	6777c525
 
-ab9cy5k6	2ead188e
+ab9cy5k6	82906e41
 
 ad3b3svt	7c06b5db
 
 atk4eggw	bbdbaf8b
+
+be9v0t0e	9dd6fc5e
 
 bkv43f2r	d1c83f2d
 
@@ -414,25 +574,35 @@ brqssa30	ecb390f1
 
 c2smexx6	674a96cb
 
+cbtqq2j0	731d5051
+
 cmnm64dq	600db7bb
 
 cqcpke3t	3bddf9e6
 
 ctgkzn27	ea337cdc
 
+d4g3r7f7	d398f441
+
+d88vm1vz	60e4aa90
+
 dvethmdp	e07f96f3
+
+dwh3tn9j	a1695c53
 
 e02yt9rf	56bd0ab6
 
 e1yyfpqp	bb75a49b
 
-e699j4yy	17bd89c8
+e699j4yy	a0656cb1
 
-eadqkcmp	91d01fd2
+eadqkcmp	b3b62cb0
 
-eejkwnbk	bf8bd366
+eejkwnbk	ce1fc423
 
-f16kdvg4	c8e07d28
+evc3fy8w	d9d4c5d7
+
+f16kdvg4	3dbaf03e
 
 f3psw95h	b3e8d413
 
@@ -442,53 +612,89 @@ fc08s1b9	b08988f4
 
 fdpd1fyr	8b08896d
 
+fhyatdww	529b640c
+
+g24bjyc5	93ab238b
+
 gfrygy91	f38e9c68
 
-gkt83s4v	63d01472
+gkt83s4v	3c7cedc4
 
 h0drhjy6	5bd6b5d2
 
 htcg95e2	f054465c
 
-jmyfkch4	fa196410
+jmyfkch4	70c2cbff
 
 k5nxjjh0	beec534a
+
+kphtj6m3	0185d95f
 
 m3y8yy1r	9a58d3a9
 
 mzwfbgxw	7982dae6
 
-pjpdwaw1	06c96924
+nr3v9ans	52329dda
 
-qaqy34fv	b013049a
+p4mc2sbm	c8462bb8
 
-qvjavfvn	89d9ce00
+pjpdwaw1	a2b351e9
+
+q7zgbqs1	dee5ed9b
+
+qaqy34fv	4d66708d
+
+qbh2e8r7	c7c0c9c1
+
+qgts5x2d	ac8171ae
+
+qvjavfvn	818a29c2
 
 rw0ccnrj	06738e3e
 
-s7vmsms2	cb2f06ee
+s3j4bf88	f14bf587
+
+s3z8c30x	9d918159
+
+s74yfhc8	72d131bc
+
+s7vmsms2	6dc75f62
 
 tj4eeaw2	57c499fa
 
 tmpne4jm	2de8807e
 
-vf34h159	8a44bb83
+tpwwhkpb	fa7694a2
+
+ttqyzgk2	4bc02d6e
+
+tys4k5pq	fcce0777
+
+tz9tzy3f	b47a10f0
+
+vcvy3dft	a5948369
+
+vf34h159	82378d5c
 
 vszjr27g	813d37e6
 
 vts9r4xh	ff177fca
 
-vyfccwzy	aabcb90f
+vyfccwzy	d1afc515
 
 w1v53vzh	1fd8db9e
+
+w51q9r01	684b2494
 
 wka96s40	6b9dabb5
 
 wydy3fz8	1c23cffb
 
-xbh87a8s	330e7f25
+xbh87a8s	40e41d03
 
 xbt32mrx	e48d6865
+
+xcc22p1s	25dec8a1
 
 xk6gj4gb	a45b0d5b
 
@@ -498,8 +704,18 @@ xvzrgxt6	731ec08b
 
 y89bjga2	f8b8ac87
 
+yaqdqvk6	c61b4354
+
 yjbs06n0	ff1c45c3
+
+yz3sjjj4	6e45ced8
 
 z317gfta	898d29cb
 
 z9mjr63z	84b2ba6a
+
+zgc0esac	9549e30c
+
+zqybrx21	c6215540
+
+zyzgtj88	bad76ef1
