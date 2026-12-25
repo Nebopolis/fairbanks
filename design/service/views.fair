@@ -59,13 +59,13 @@ pub enum Details =
   | rows { page: RowsPage }
   via wire { case = snake }
 
-fn of_event(event: Event, waits: EventWaits) → Details = Details.event {
-  event,
+fn of_event(raised: Event, waits: EventWaits) → Details = Details.event {
+  event = raised,
   waits,
-  decides = waits.offers(event.id)
+  decides = waits.offers(raised.id())
 }
   rule an_open_choice_is_shown_as_the_call_takes_it must then (
-    result is event { @decides, etc } ∧ decides = waits.offers(event.id)
+    result is Details.event { @decides, etc } ∧ decides = waits.offers(raised.id())
   )
 
 section what_a_call_gives_back
