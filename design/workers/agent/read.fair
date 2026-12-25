@@ -12,3 +12,5 @@ pub opaque record SessionName { text: text }
     op word = this.text
 
 pub enum Access = edits_worktree | reads_worktree | edits_checkout | reads_checkout
+
+pub enum SessionState = working | idle | blocked | failed | stopped
