@@ -332,9 +332,6 @@ impl DocTarget {
     /// its filename. In folder mode, parses `rel` as a relative `.md` path under the folder.
     pub(crate) fn resolve_page(&self, rel: &str) -> Option<RepoPath> {
         let trimmed = rel.trim();
-        if trimmed.is_empty() || trimmed.starts_with('/') || trimmed.contains("..") {
-            return None;
-        }
         match &self.output {
             DocOutput::File(file) => {
                 if trimmed == file.as_str()

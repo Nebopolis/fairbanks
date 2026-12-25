@@ -11,6 +11,7 @@ record PageTask {
   whole: bool,
   stated: set[PageTie],
   followed: set[PageTie],
+  tied: set[PageTie],
   before: Cut,
   page: ReadPage?
 }
@@ -27,7 +28,12 @@ fn job_of(l: DocLayout, p: ResolvedPage, t: PageTask) → PageJob = PageJob {
   dead_ties = ¬ l.target.is_folder() ∧ (∃ s ∈ t.stated · s.heading ∉ live_headings(t)),
   edits_only_due = ¬ l.target.is_folder() ∧ ¬ t.whole,
   due_units = t.stale,
-  changed_units = changed_units(l, t)
+  changed_units = changed_units(l, t),
+  persons_sections_stand = (
+    match t.page
+    | none → true
+    | @page → persons_sections_stand(own_headings(l, p, t), t.before, page.cut())
+  )
 }
 fn due_section(
   l: DocLayout,
@@ -74,22 +80,29 @@ rule r_a_folder_page_a_task_was_not_asked_for_is_not_judged must then (
     )
   )
 )
-rule r_a_piece_no_section_owns_is_not_guarded must then (
-  ∀ l ∈ DocLayout
+fn own_headings(l: DocLayout, p: ResolvedPage, t: PageTask) → set[text] = (
+  (each s ∈ p.sections · s.heading.text)
+  ∪ (each r ∈ t.followed · r.heading.text)
+  ∪ (each r ∈ t.tied where heading_at(r, l.target.is_folder(), p.rel) ≠ none · tied_text(l, p, r))
+)
+fn tied_text(l: DocLayout, p: ResolvedPage, r: PageTie) → text = (
+  match heading_at(r, l.target.is_folder(), p.rel) | none → "" | @heading → heading.text
+)
+fn persons_sections(page: Cut, own: set[text]) → set[list[Piece]] ∈ set[list[Piece]] where (
+  ∀ part ∈ self
   · (
-    ∀ t ∈ PageTask
-    · (
-      match t.page
-      | none → changed_units(l, t) = {}
-      | @page → (
-        (
-          ∀ o ∈ edited_owners(l, t.before, page.cut()) ∪ edited_owners(l, page.cut(), t.before)
-          · o = none
-        )
-        ⇒ changed_units(l, t) = {}
-      )
+    match part
+    | [] → false
+    | [@lead, etc] → (
+      lead.level > 1 ∧ lead.heading ∉ own ∧ (∀ p ∈ part · p ∈ page.pieces ∧ p.level ≥ lead.level)
     )
   )
+)
+fn persons_sections_stand(own: set[text], was: Cut, page: Cut) → bool = (
+  persons_sections(was, own) ⊆ persons_sections(page, own)
+)
+rule r_a_page_left_as_it_was_keeps_its_persons_sections must then (
+  ∀ own ∈ set[text] · ∀ page ∈ Cut · persons_sections_stand(own, page, page)
 )
 rule r_polish_may_touch_the_whole_page must then (
   ∀ l ∈ DocLayout · ∀ p ∈ ResolvedPage · ∀ t ∈ PageTask · t.whole ⇒ ¬ job_of(l, p, t).edits_only_due
@@ -106,7 +119,8 @@ record PageJob {
   dead_ties: bool,
   edits_only_due: bool,
   due_units: set[UnitKey],
-  changed_units: set[UnitKey]
+  changed_units: set[UnitKey],
+  persons_sections_stand: bool
 }
 
 record ReadPage {
@@ -126,6 +140,7 @@ enum PageProblem =
   | dead_tie
   | untitled
   | not_yours
+  | persons_section
   | unplaced
   | empty_section
   | unstated
@@ -166,6 +181,7 @@ fn page_has(job: PageJob, page: ReadPage, p: PageProblem) → bool
   | _, _, PageProblem.dead_tie → job.dead_ties
   | _, _, PageProblem.untitled → job.title_due ∧ page.cut().titles() = 0
   | _, _, PageProblem.not_yours → job.edits_only_due ∧ ¬ (job.changed_units ⊆ job.due_units)
+  | _, _, PageProblem.persons_section → ¬ job.persons_sections_stand
   | _, _, PageProblem.unplaced → ¬ job.selective ∧ (∃ d ∈ job.due · d.places = {})
   | _, _, PageProblem.empty_section → (
     ∃ d ∈ job.due · ∃ h ∈ d.places · ¬ is_written(page.cut().under(h.text), h.text)
@@ -221,6 +237,7 @@ rule r_a_page_with_no_fault_passes must then (
       ∧ ¬ job.dead_ties
       ∧ (¬ job.title_due ∨ page.cut().titles() = 1)
       ∧ job.changed_units ⊆ job.due_units
+      ∧ job.persons_sections_stand
       ∧ hygiene_problems(page.text, page.open_fence) = {}
       ∧ ¬ page.has_bad_link()
       ∧ ¬ page.has_bad_diagram()

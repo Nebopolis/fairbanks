@@ -239,10 +239,10 @@ impl Layer for Document {
                 layout.rows()
             };
             out.rows().place_pages(&rows, None)?;
-            // Clean up any orphaned files no longer in the folder plan after a forward carry.
+            // A page this layer wrote goes when it leaves the plan. Every other file of the folder is somebody else's.
             if facts.kind != LandKind::Back {
-                for orphan in &layout.orphan_files {
-                    out.remove(orphan.clone());
+                for page in layout.pages_dropped(facts.leftover) {
+                    out.remove(page.clone());
                 }
             }
             let current_pages: Vec<(NodeKey, Cell)> = out
@@ -394,13 +394,7 @@ impl RunsTasks<DocLayout> for Document {
         facts: &OrderFacts<'_>,
     ) -> Result<BTreeMap<UnitKey, Reads>, LayerError> {
         let mut out = BTreeMap::new();
-        let config = layout.target.config();
-        let indexed_siblings: Vec<RepoPath> = layout
-            .catalog
-            .indexed_pages(layout.target.key(), &config.indexes, config.kind.is_hub())
-            .into_iter()
-            .map(|p| p.path.clone())
-            .collect();
+        let content = |page: &crate::links::CatalogPage| Token::Content(page.path.clone());
 
         if layout.target.is_folder() {
             let topic_paths: Vec<RepoPath> = layout
@@ -427,10 +421,8 @@ impl RunsTasks<DocLayout> for Document {
                     for topic in &topic_paths {
                         needs.insert(Token::Content(topic.clone()));
                     }
-                    for sib in &indexed_siblings {
-                        needs.insert(Token::Content(sib.clone()));
-                    }
                 }
+                needs.extend(layout.pages_listed(page).into_iter().map(content));
                 if !needs.is_empty() {
                     out.insert(
                         unit.clone(),
@@ -449,9 +441,8 @@ impl RunsTasks<DocLayout> for Document {
         for unit in facts.units {
             let mut needs = BTreeSet::new();
             if DocLayout::is_head(unit) {
-                for sib in &indexed_siblings {
-                    needs.insert(Token::Content(sib.clone()));
-                }
+                let listed = layout.catalog.listed_by(&layout.target);
+                needs.extend(listed.into_iter().map(content));
             } else if let Some((page, section)) = layout.section_by_unit(unit) {
                 for &member in &section.all_member_keys {
                     needs.insert(Token::Part(PartKey::Section(member)));
@@ -460,11 +451,7 @@ impl RunsTasks<DocLayout> for Document {
                             .map(|(path, _)| Token::Content(path.clone())),
                     );
                 }
-                if page.planned.is_index {
-                    for sib in &indexed_siblings {
-                        needs.insert(Token::Content(sib.clone()));
-                    }
-                }
+                needs.extend(layout.pages_listed(page).into_iter().map(content));
             }
             if !needs.is_empty() {
                 out.insert(
@@ -535,7 +522,7 @@ impl Audits<DocLayout> for Document {
     }
 
     fn consolidator_path(&self, over: &Over<'_>, layout: &DocLayout, path: &RepoPath) -> bool {
-        layout.target.owns_markdown(path) && over.files().is_file(path).unwrap_or(false)
+        layout.page_by_path(path).is_some() && over.files().is_file(path).unwrap_or(false)
     }
 
     fn critic_brief(
@@ -621,6 +608,7 @@ impl Audits<DocLayout> for Document {
             - Keep every `#anchor` link and relative cross-page/file link valid.\n\
             - Keep every ```` ```mermaid ```` diagram syntactically valid for GitHub.\n\
             - If you rename a `##` heading to read more naturally in single-file mode, update its `page` ties through the `ties` tool (`role: \"page\"`, `heading: \"<New Heading>\"`) so every covered `.fair` item stays tied.\n\
+            - Leave each section that no covered item is tied to as it stands: a person wrote it.\n\
             - Keep exactly one `#` H1 title per file and never cite `.fair/` host paths or raw node keys.\n",
         );
 
@@ -654,11 +642,12 @@ fn attach_whole_doc_appendices(
             .clone()
             .add_to(brief, fair_base::CitedText::from(&code_cli));
     }
-    let catalog = render_catalog_appendix(
-        layout.target.primary_file(),
-        &layout.target,
-        &layout.catalog,
-    );
+    let paths: Vec<&RepoPath> = if layout.target.is_folder() {
+        layout.pages.iter().map(|page| &page.repo_path).collect()
+    } else {
+        vec![layout.target.primary_file()]
+    };
+    let catalog = render_catalog_appendix(&paths, &layout.target, &layout.catalog);
     if !catalog.is_empty() {
         DOC_CATALOG
             .clone()
@@ -724,7 +713,7 @@ fn carry_brief(task: &DocTask<'_>) -> Result<BriefText, LayerError> {
     body.push_str(PLAIN_PROSE_STYLE);
     brief.push(fair_base::CitedText::from(&body));
 
-    attach_scoped_appendices(over, layout, file, &stale_items, &stale_keys, &mut brief)?;
+    attach_scoped_appendices(over, layout, &[file], &stale_items, &stale_keys, &mut brief)?;
     Ok(brief)
 }
 
@@ -836,14 +825,15 @@ fn folder_carry_brief(task: &DocTask<'_>, brief: &mut BriefText) -> Result<Brief
 
     let mut stale_items = Vec::new();
     let mut stale_keys = BTreeSet::new();
-    let mut primary_ref_file = layout.target.primary_file().clone();
+    let mut asked: Vec<&RepoPath> = Vec::new();
+    let existing_ties = over.pages()?;
 
     body.push_str("Pages to write in this task:\n");
     for unit in task.facts().stale {
         let Some(page) = layout.page_by_unit(unit) else {
             continue;
         };
-        primary_ref_file = page.repo_path.clone();
+        asked.push(&page.repo_path);
         let role = if page.planned.is_index {
             "index page"
         } else {
@@ -880,28 +870,29 @@ fn folder_carry_brief(task: &DocTask<'_>, brief: &mut BriefText) -> Result<Brief
                 }
             }
         }
+        let planned: BTreeSet<&Cell> = page.sections.iter().map(|s| &s.heading).collect();
+        for gone in layout.headings_tied(page, &existing_ties) {
+            if !planned.contains(&gone) {
+                let _ = writeln!(body, "  - Remove `## {gone}`: the plan no longer has it.");
+            }
+        }
     }
 
-    body.push('\n');
+    body.push_str(
+        "\nA person may have added other `##` sections to these pages. Leave each as it stands.\n\n",
+    );
     body.push_str(DOC_CRAFT_RULES);
     body.push_str(PLAIN_PROSE_STYLE);
     brief.push(fair_base::CitedText::from(&body));
 
-    attach_scoped_appendices(
-        over,
-        layout,
-        &primary_ref_file,
-        &stale_items,
-        &stale_keys,
-        brief,
-    )?;
+    attach_scoped_appendices(over, layout, &asked, &stale_items, &stale_keys, brief)?;
     Ok(brief.clone())
 }
 
 fn attach_scoped_appendices(
     over: &Over<'_>,
     layout: &DocLayout,
-    current_file: &RepoPath,
+    pages: &[&RepoPath],
     items: &[&fair_lang::DocItem],
     keys: &BTreeSet<NodeKey>,
     brief: &mut BriefText,
@@ -924,7 +915,7 @@ fn attach_scoped_appendices(
             .clone()
             .add_to(brief, fair_base::CitedText::from(&code_cli));
     }
-    let catalog = render_catalog_appendix(current_file, &layout.target, &layout.catalog);
+    let catalog = render_catalog_appendix(pages, &layout.target, &layout.catalog);
     if !catalog.is_empty() {
         DOC_CATALOG
             .clone()
@@ -1035,6 +1026,12 @@ fn check_single_file_submission(
     // Section-scope isolation applies to regular incremental carries, not whole-doc consolidators.
     if !is_consolidate {
         check_untouched_sections(layout, file, &was, &now, stale, &mut problems);
+    }
+    if let Some(page) = layout.single_page() {
+        let mut own = own_headings(task, page)?;
+        let followed = (task.over()).pages_placed(&layout.rows(), Some(&was.headings()));
+        own.extend(followed.into_iter().map(|(_, heading)| heading));
+        check_persons_sections(file, &own, (&was, &now), &mut problems);
     }
 
     let headings_list = now.headings();
@@ -1165,12 +1162,18 @@ fn check_single_section_content(
         let Some(item) = layout.item(item_key) else {
             continue;
         };
+        // An item under several headings states its value under any of them.
+        let elsewhere: String = (layout.pages.iter().flat_map(|page| &page.sections))
+            .filter(|other| other.planned.items.contains(&item_key))
+            .filter(|other| !section_headings.contains(&other.heading))
+            .map(|other| now.under(other.heading.as_str()) + "\n")
+            .collect();
         for doc_const in &item.consts {
             if !doc_const
                 .stated
                 .literals
                 .iter()
-                .all(|lit| states_value(&combined_text, lit))
+                .all(|lit| states_value(&combined_text, lit) || states_value(&elsewhere, lit))
             {
                 problems.push(format!(
                     "{file}: section `{}` does not state that `{}` is {}, as the design does",
@@ -1193,6 +1196,32 @@ fn stated_page_heading(tie: &fair_ties::Tie, expected_page: NodeKey) -> Option<(
     let prefix = format!("page {expected_page}:");
     let heading = rendered.strip_prefix(&prefix)?;
     Some((node, heading.parse::<Cell>().ok()?))
+}
+
+/// The headings of `page` that stand for covered items: those its plan gives, and those the ties table places items under, items now gone included.
+fn own_headings(task: &DocTask<'_>, page: &ResolvedPage) -> Result<BTreeSet<Cell>, LayerError> {
+    let mut own = (task.shape()).headings_tied(page, &task.over().pages()?);
+    own.extend(page.sections.iter().map(|section| section.heading.clone()));
+    Ok(own)
+}
+
+/// Refuses a page that no longer holds a section as it stood, where the section is under none of the headings `own`: a person wrote it, and no task may drop or change it.
+fn check_persons_sections(
+    file: &RepoPath,
+    own: &BTreeSet<Cell>,
+    (was, now): (&Cut<'_>, &Cut<'_>),
+    problems: &mut Vec<String>,
+) {
+    let kept = now.sections_beside(own);
+    for section in was.sections_beside(own) {
+        if !kept.contains(&section)
+            && let Some((_, heading, _)) = section.first()
+        {
+            problems.push(format!(
+                "{file}: section `{heading}` is no covered item's, so a person wrote it. Put it back as it was, with its subsections"
+            ));
+        }
+    }
 }
 
 fn check_untouched_sections(
@@ -1272,6 +1301,9 @@ fn check_folder_submission(
         if !cut.titled() {
             problems.push(format!("{path} has no `#` title; write a level-1 title"));
         }
+        let before = page_text(task.over().files(), path)?.unwrap_or_default();
+        let own = own_headings(task, page)?;
+        check_persons_sections(path, &own, (&Cut::of(&before), &cut), &mut problems);
         let heading_set: BTreeSet<Cell> = cut.headings().into_iter().collect();
         for section in &page.sections {
             if !heading_set.contains(&section.heading) {
