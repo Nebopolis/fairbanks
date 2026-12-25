@@ -316,7 +316,7 @@ fn a_person_who_asks_to_follow_an_output_again_as_the_settle_ends_has_the_tip_lo
     let Ok([checking]) = <[crate::Checking; 1]>::try_from(host.held_checks.take().unwrap()) else {
         panic!("the tip's checks are asked: {:?}", host.said);
     };
-    let path = RepoPath::from(Story::notes(&SUMMARY));
+    let path = Story::notes(&SUMMARY);
     let state = &mut host.carrying.state;
     (state.work.edit(&mut state.clock).departs)
         .insert(path.clone(), fair_base::said!("departs from the design"));
