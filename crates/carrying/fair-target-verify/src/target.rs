@@ -98,7 +98,7 @@ pub enum VerifyFinding {
     /// A real-world probe observation contradicted a declared expectation, `observed.fact`, or rule.
     #[codes(code = "probe_contradiction", severity = Error)]
     ProbeContradiction,
-    /// A `design/meta/probes.tsv` or `sizes.tsv` table has a mismatched version header.
+    /// A the design's `meta/probes.tsv` or `sizes.tsv` table has a mismatched version header.
     #[codes(code = "probe_version", severity = Error)]
     ProbeVersion,
     /// A `deliver.verify` sets `rust_tests`, whose generated tests are gone: the `accepted_tests` layer writes a covered crate's tests unless the verify turns it off.

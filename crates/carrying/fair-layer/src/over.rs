@@ -107,7 +107,7 @@ impl<'a> Over<'a> {
             .is_some_and(|part| self.design().holds_part(self.deliverable, part))
     }
 
-    /// The stage's own part of its kind's kept folder, `.fair/FOLDER/KEY/LAYER/`, the one part under `.fair/` the engine lets its positions write.
+    /// The stage's own part of its kind's kept folder, `.fair/FOLDER/KEY/LAYER/`, the one part under the shared folder the engine lets its positions write.
     #[must_use]
     pub fn kept(&self) -> &'a RepoDir {
         self.kept

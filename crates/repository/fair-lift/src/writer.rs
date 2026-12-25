@@ -44,7 +44,7 @@ pub(crate) struct WriteAt {
 }
 
 impl WriteAt {
-    /// The path from `design/` of the node `name` of its file, under the nodes `parents` from the
+    /// The path from the design folder of the node `name` of its file, under the nodes `parents` from the
     /// top down.
     pub(crate) fn path(&self, parents: &[Name], name: Name) -> NodePath {
         let above = (self.file.folder().names().iter()).chain(parents).cloned();
@@ -173,13 +173,13 @@ impl Writer {
         WrittenEffect { index, params }
     }
 
-    /// Adds the row that ties `item` to the node `node`, by its path from `design/`, which the lift
+    /// Adds the row that ties `item` to the node `node`, by its path from the design folder, which the lift
     /// writes or the design holds.
     pub(crate) fn carries(&mut self, node: NodePath, item: ItemKey) {
         self.ties.entry(item).or_default().insert(node);
     }
 
-    /// The first node this lift ties to `item`, by its path from `design/`.
+    /// The first node this lift ties to `item`, by its path from the design folder.
     pub(crate) fn carrier(&self, item: &ItemKey) -> Option<&NodePath> {
         self.ties.get(item)?.iter().next()
     }

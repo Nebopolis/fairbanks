@@ -47,3 +47,33 @@ deliver.check fair_target_docs_lint {
   args = ["clippy", "-p", "fair-target-docs", "--all-targets", "--", "-D", "warnings"]
 }
 deliver.check fair_target_docs_test { program = "cargo", args = ["test", "-p", "fair-target-docs"] }
+deliver.check fair_host_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fair-host", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fair_host_test { program = "cargo", args = ["test", "-p", "fair-host"] }
+deliver.check fair_mcp_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fair-mcp", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fair_mcp_test { program = "cargo", args = ["test", "-p", "fair-mcp"] }
+deliver.check fair_target_code_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fair-target-code", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fair_target_code_test { program = "cargo", args = ["test", "-p", "fair-target-code"] }
+deliver.check fair_accept_lint {
+  program = "cargo",
+  args = [
+    "clippy",
+    "-p",
+    "fair-accept",
+    "-p",
+    "fair-rust-tests",
+    "--all-targets",
+    "--",
+    "-D",
+    "warnings"
+  ]
+}
+deliver.check fair_accept_test { program = "cargo", args = ["test", "-p", "fair-accept"] }

@@ -42,7 +42,7 @@ fn opening() -> Opening {
     Opening::over(in_use.language().clone(), caller).expect("std loads")
 }
 
-/// A folder holding `design/` with `design` and the ids fmt mints them, and `files` beside it.
+/// A folder holding the design folder with `design` and the ids fmt mints them, and `files` beside it.
 fn project(opening: &Opening, design: &[(&str, &str)], files: &[(&str, &str)]) -> fair_os::Scratch {
     let dir = fair_os::Scratch::new().expect("a folder");
     let top = dir.path();
@@ -9111,7 +9111,7 @@ const TIES_PLACED: &[(&str, &[&str])] = &[
     ("src/ties/table.rs", &["TiesTable", "TiesEdit"]),
 ];
 
-/// The design files in `folders` of the copy of the repository's own design that the fair-ties carry read, each by its path under `design/`.
+/// The design files in `folders` of the copy of the repository's own design that the fair-ties carry read, each by its path under the design folder.
 fn ties_design(folders: &[&str]) -> Vec<(String, String)> {
     let top = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ties-skeleton/design");
     let mut files = Vec::new();

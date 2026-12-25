@@ -95,7 +95,7 @@ pub struct Lifted {
     ties: Vec<LiftTie>,
 }
 
-/// A row a lift states: the node it wrote or the design holds, by its path from `design/`, and
+/// A row a lift states: the node it wrote or the design holds, by its path from the design folder, and
 /// the code item it carries.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LiftTie {
@@ -155,7 +155,7 @@ pub fn lift(
 
 impl Lifted {
     /// The lines each file gains, in order, by the file's path under
-    /// `design/`, which the language's `Design::add_lines` places.
+    /// the design folder, which the language's `Design::add_lines` places.
     #[must_use]
     pub fn files(&self) -> &BTreeMap<DesignPath, Vec<MadeLine>> {
         &self.files
@@ -176,7 +176,7 @@ impl Lifted {
 }
 
 impl LiftTie {
-    /// The node it ties, by its path from `design/`.
+    /// The node it ties, by its path from the design folder.
     #[must_use]
     pub fn node(&self) -> &NodePath {
         &self.node

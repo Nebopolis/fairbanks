@@ -187,7 +187,7 @@ pub(crate) mod sealed {
         /// What indexes its code.
         fn indexer(&self) -> Option<&dyn Indexer>;
 
-        /// The name of its folder under `.fair/`.
+        /// The name of its folder under the shared folder.
         fn kept(&self) -> &Name;
 
         /// Each of its layers over each deliverable of it `design` declares, in layer order, then the design's order, `kind` being it as the edge read it: the one place a deliverable is paired with a layer.
@@ -1356,7 +1356,7 @@ impl<L: Layer> StageAt for Shaped<'_, '_, L> {
 pub(crate) use sealed::KindInUse;
 
 impl KindInUse {
-    /// `kind`, which the language read as `read`, with its kept folder under `.fair/`.
+    /// `kind`, which the language read as `read`, with its kept folder under the shared folder.
     fn read(kind: AnyKind, read: &Kind) -> KindInUse {
         let kept = (fair_project::SharedDir::at_top().dir()).below(&RepoDir::from(kind.0.kept()));
         let name = read.name().clone();
@@ -1462,7 +1462,7 @@ pub struct InUse {
 }
 
 impl InUse {
-    /// The kinds `declared`, in order, with the targets' derives `derived`, beside `own`, the kinds of rows the engine and the host open, and `shared`, the engine's files under `.fair/`: each kind read once as the language takes it, and every rule of the kinds and their layers checked here alone.
+    /// The kinds `declared`, in order, with the targets' derives `derived`, beside `own`, the kinds of rows the engine and the host open, and `shared`, the engine's files under the shared folder: each kind read once as the language takes it, and every rule of the kinds and their layers checked here alone.
     ///
     /// # Errors
     /// A kind does not read as the language takes it, or two share a name, a layer's name or a code; two kinds of row take one head, or one starts another; two layers take holds that name none, or apply one kind of row; a layer applies a kind of row its kind does not declare, sets `runs_docs` without `runs_checks` or while deferring doc lints, or lets its worker state a role it may not write; two layers of one kind judge one role; a layer names upstream one its kind runs after it; or a kind keeps its state where another kind or a shared file does.
@@ -1587,7 +1587,7 @@ impl InUse {
         !self.derived.is_empty()
     }
 
-    /// Whether any path in `paths` could change a derived file: under `design/`, or matching a derive's file name or any extra input file name it reads, excluding `.fair/`.
+    /// Whether any path in `paths` could change a derived file: under the design folder, or matching a derive's file name or any extra input file name it reads, excluding the shared folder.
     pub fn derives_touch<'p>(&self, paths: impl IntoIterator<Item = &'p RepoPath>) -> bool {
         if self.derived.is_empty() {
             return false;

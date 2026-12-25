@@ -174,7 +174,7 @@ impl<D: Derives> ErasedDerives for D {
     }
 }
 
-/// A kind of deliverable as its target declares it, once: what the language takes of it, `decl`, and what the engine takes, its layers in the order they run, the kinds of rows they open, what indexes its code, and the name of the folder under `.fair/` its layers keep each deliverable's own state in. Its declaration's form `F` and scope rule `R` type its layers, so each takes what a deliverable of the kind ships and its scope.
+/// A kind of deliverable as its target declares it, once: what the language takes of it, `decl`, and what the engine takes, its layers in the order they run, the kinds of rows they open, what indexes its code, and the name of the folder under the shared folder its layers keep each deliverable's own state in. Its declaration's form `F` and scope rule `R` type its layers, so each takes what a deliverable of the kind ships and its scope.
 ///
 /// A layer of another form is no layer of the kind:
 ///
@@ -204,7 +204,7 @@ pub struct TargetKind<F: Form, R: Rule> {
     pub rows: Vec<&'static RowKind>,
     /// What indexes its code, when its layers read an index.
     pub indexer: Option<Box<dyn Indexer>>,
-    /// The name of its folder under `.fair/`, which no other kind names, whose part `.fair/NAME/KEY/` holds each deliverable's own state, a part per stage.
+    /// The name of its folder under the shared folder, which no other kind names, whose part `.fair/NAME/KEY/` holds each deliverable's own state, a part per stage.
     pub kept: Name,
 }
 

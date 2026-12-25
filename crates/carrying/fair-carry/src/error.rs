@@ -48,7 +48,7 @@ pub(crate) enum Carried {
     Nothing(crate::StateFound),
     /// A write under the shared folder by one who may not write there: the paths.
     Kept(Vec<fair_base::RepoPath>),
-    /// One of the engine's shared files under `.fair/` does not print.
+    /// One of the engine's shared files under the shared folder does not print.
     Shared(LayerError),
     /// The reader's session ended before returning a reading.
     ReaderEnded(Option<crate::LayerWords>),

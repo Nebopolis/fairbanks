@@ -503,7 +503,7 @@ pub(crate) fn derived<'r>(
     Ok(Some(files(base, WrittenBy::Taken, &writes)?))
 }
 
-/// `base` with each kind's derived files updated only when `changed` touched `design/` or a derived file name; skips deriving every deliverable otherwise.
+/// `base` with each kind's derived files updated only when `changed` touched the design folder or a derived file name; skips deriving every deliverable otherwise.
 pub(crate) fn derived_over<'r, 'p>(
     layers: &Layers,
     base: Snapshot<'r>,
@@ -656,7 +656,7 @@ mod tests {
         (checked.findings().iter()).any(|found| found.key().code.to_string() == "deliver.path")
     }
 
-    /// A plain file path inside the deliverable path `written` (resolved from `design/`).
+    /// A plain file path inside the deliverable path `written` (resolved from the design folder).
     fn sample_file(design_dir: &RepoDir, written: &str, is_file: bool) -> PlainPath {
         let path = if is_file {
             design_dir.resolve_file(written).expect("file path")
@@ -670,10 +670,10 @@ mod tests {
     }
 
     /// Outside a stage's own kept part and outside an ephemeral plain folder
-    /// strictly under `.fair/`, the design check flags `deliver.path` on
+    /// strictly under the shared folder, the design check flags `deliver.path` on
     /// exactly the deliverable paths whose plain output file
     /// [`WrittenBy::Stage`] refuses to write. They differ in two places: an
-    /// ephemeral plain folder strictly under `.fair/` checks clean while the
+    /// ephemeral plain folder strictly under the shared folder checks clean while the
     /// writer refuses committing files there (no stage writes it into git),
     /// and a deliverable inside a stage's own kept part (`.fair/NAME/KEY/LAYER/`)
     /// is flagged by the check while `WrittenBy::Stage` allows that stage to
@@ -738,8 +738,8 @@ mod tests {
             );
         }
 
-        // Divergence 1: an ephemeral plain folder strictly under `.fair/`
-        // checks clean, while the writer still refuses committing files under `.fair/`.
+        // Divergence 1: an ephemeral plain folder strictly under the shared folder
+        // checks clean, while the writer still refuses committing files under the shared folder.
         let exempt = "deliver.suite target { path = \"../.fair/verify\", covers = { item }, ephemeral = true }";
         assert!(!check_flags(&std, exempt));
         assert!(!writer.may(&sample_file(&design_dir, "../.fair/verify", false)));

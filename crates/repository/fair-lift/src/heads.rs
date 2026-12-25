@@ -16,7 +16,7 @@ use crate::writer::{EffectSlot, WrittenEffect, word};
 static THIS: Name = fair_base::fixed!(Name, "this");
 
 /// How a node of `from` names the node `name` of `folder`: bare in its own
-/// folder, else by its folder's path from `design/`.
+/// folder, else by its folder's path from the design folder.
 pub(crate) fn qualified(from: &FolderPath, folder: &FolderPath, name: &Name) -> NodePath {
     NodePath::under(above(from, folder).iter().cloned(), name.clone())
 }

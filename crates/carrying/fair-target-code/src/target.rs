@@ -153,7 +153,7 @@ impl Indexer for RustAnalyzer {
     }
 }
 
-/// The code package kind's kept folder name under `.fair/`.
+/// The code package kind's kept folder name under the shared folder.
 pub(crate) const CRATE_KEPT: Name = fair_base::fixed!(Name, "layers");
 
 /// The code target, whose kinds are `code` and `workspace`.
