@@ -13,7 +13,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use fair_form::Whole;
-use fair_os::{By, Disk, Exit, Processes, Run, Runner as _, Scratch, WholeFile as _};
+use fair_os::{Disk, Processes, Run, Runner as _, Scratch, WholeFile as _};
 
 /// The longest a run of the binary takes.
 const BOUND: Duration = Duration::from_secs(120);
@@ -289,6 +289,8 @@ fn a_verify_that_asks_tlc_fails_where_tlc_does_not_run() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_version_that_cannot_be_written_is_reported() {
+    use fair_os::{By, Exit};
+
     let mut version = Command::new("sh");
     version.args(["-c", "\"$0\" version > /dev/full"]);
     version.arg(env!("CARGO_BIN_EXE_fairbanks"));
