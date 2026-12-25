@@ -5,3 +5,8 @@ deliver.check fair_ties_lint {
   args = ["clippy", "-p", "fair-ties", "--all-targets", "--", "-D", "warnings"]
 }
 deliver.check fair_ties_test { program = "cargo", args = ["test", "-p", "fair-ties"] }
+deliver.check fair_facts_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fair-facts", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fair_facts_test { program = "cargo", args = ["test", "-p", "fair-facts"] }
