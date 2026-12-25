@@ -953,7 +953,7 @@ fn read_output_text(path: &Path) -> Result<String, TraceFileFault> {
 /// Concise static instructions shared by forward `adapters` briefs.
 fn format_static_brief(folder: &RepoDir) -> String {
     format!(
-        "Write each adapter in scope under `{folder}`: an executable that runs the covered code and prints its results in versioned sections, `# fair-trace 1` for the covered machines and `# fair-vector-results 1`, `# fair-negative-results 1` or `# fair-obligation-results 1` for the oracle's suites, one line for each case of its slice. The host runs the adapter and judges every case of the slice against the design. In each trace step also give `fields`, the value the code holds after the step in each bool and enum field of the machine's record. Record what the code does. Where a step departs from the design, hand it in as the code takes it, and the host has a review find out which of them is wrong. Never edit oracle files.\n\n"
+        "Write each adapter in scope under `{folder}`: an executable that runs the covered code and writes its results to the file its one argument names, in versioned sections, `# fair-trace 1` for the covered machines and `# fair-vector-results 1`, `# fair-negative-results 1` or `# fair-obligation-results 1` for the oracle's suites, one line for each case of its slice. The host runs the adapter and judges every case of the slice against the design. In each trace step also give `fields`, the value the code holds after the step in each bool and enum field of the machine's record. Record what the code does. Where a step departs from the design, hand it in as the code takes it, and the host has a review find out which of them is wrong. Never edit oracle files.\n\n"
     )
 }
 
@@ -975,6 +975,7 @@ mod tests {
         assert!(!text.contains("hook"));
         assert!(!text.contains("__fair_oracle"));
         assert!(text.contains("# fair-trace 1"));
+        assert!(text.contains("to the file its one argument names"));
     }
 
     #[test]
