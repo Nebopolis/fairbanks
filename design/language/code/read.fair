@@ -1,0 +1,12 @@
+# fair
+use language.base { RepoDir, RepoPath, Unreadable }
+
+section read_by_the_crates
+
+pub record CodeFiles { files: map[RepoPath, text] }
+  pub op item_at(self, package: RepoDir, path: text) → Result[ReadItem?, Unreadable] ∈ Result[
+    ReadItem?,
+    Unreadable
+  ]
+
+pub record CodeSurface { packages: set[RepoDir] }

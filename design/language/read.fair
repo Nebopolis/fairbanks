@@ -1,8 +1,8 @@
 # fair
+
 use language.base { FolderPath, NodeKey }
 
 section read_by_the_docs_target
-
 pub enum ConstLiteral = word { text: text } | millis { ms: int }
 pub record DocConst { key: NodeKey, label: text, literals: list[ConstLiteral] }
 pub record DocItem {
@@ -25,3 +25,11 @@ pub record DocDiagrams {
   types: list[DocTypeRelation],
   flows: list[DocFlowEdge]
 }
+pub record KindField { name: text, default: bool }
+pub record Deliverable { kind: text, choices: map[text, text], truths: map[text, bool] }
+  pub op choice_of(self, field: text) → text? = lookup(self.choices, field)
+  pub op truth(self, field: KindField) → bool = (
+    match lookup(self.truths, field.name) | none → field.default | @set → set
+  )
+pub record Design { deliverables: list[Deliverable], nodes: set[NodeKey] }
+  pub op holds_part(self, deliverable: Deliverable, node: NodeKey) → bool ∈ bool

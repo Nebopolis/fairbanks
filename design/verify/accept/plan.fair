@@ -1,0 +1,329 @@
+# fair
+use std.num
+use std.sets
+use language.base { NonNeg, Unparsed, Word }
+
+section what_a_plan_holds
+
+pub const max_plan_revisions: int = 1
+
+pub enum Placement = `interface` | inline { item: ItemPath }
+  provides Word
+    op word = (
+      match this
+      | Placement.interface → "interface"
+      | Placement.inline { @item } → "inline:" ++ item.word()
+    )
+  pub op parse(raw: text) → Result[Placement, Unparsed] = (
+    match (raw, split_once(raw, "inline:"))
+    | ("interface", _) → Result.ok { value = Placement.interface }
+    | (_, ("", @rest)) → (
+      match ItemPath.parse(rest)
+      | Result.ok { value = @item } → Result.ok { value = Placement.inline { item } }
+      | Result.err { etc } → Result.err {
+        error = Unparsed { what = "inline placement item path", text = raw }
+      }
+    )
+    | _ → Result.err { error = Unparsed { what = "intent placement", text = raw } }
+  )
+
+pub enum IntentStatus = planned | placed | retained | accepted
+  subset settled = retained | accepted
+  provides Word
+    op word = name_of(this)
+  pub op is_settled(self) → bool = self ∈ IntentStatus.settled
+  pub op parse(raw: text) → Result[IntentStatus, Unparsed]
+    | "planned" → Result.ok { value = IntentStatus.planned }
+    | "placed" → Result.ok { value = IntentStatus.placed }
+    | "retained" → Result.ok { value = IntentStatus.retained }
+    | "accepted" → Result.ok { value = IntentStatus.accepted }
+    | @other → Result.err { error = Unparsed { what = "intent status", text = other } }
+
+pub record Intent {
+  id: text,
+  summary: text,
+  placement: Placement,
+  status: IntentStatus,
+  statements: map[text, text],
+  items: set[ItemPath],
+  tests: set[TestId]
+}
+
+pub enum DeferKind = covered_by { intent: text } | type_held | unobservable | out_of_budget
+  provides Word
+    op word = (
+      match this
+      | DeferKind.covered_by { @intent } → "covered:" ++ intent
+      | DeferKind.type_held → "type-held"
+      | DeferKind.unobservable → "unobservable"
+      | DeferKind.out_of_budget → "out-of-budget"
+    )
+  pub op parse(raw: text) → Result[DeferKind, Unparsed] = (
+    match (raw, split_once(raw, "covered:"))
+    | (_, ("", @intent)) when trim(intent) ≠ "" → Result.ok {
+      value = DeferKind.covered_by { intent }
+    }
+    | (_, ("", _)) → Result.err {
+      error = Unparsed { what = "covered deferral target", text = raw }
+    }
+    | ("type-held", _) → Result.ok { value = DeferKind.type_held }
+    | ("unobservable", _) → Result.ok { value = DeferKind.unobservable }
+    | ("out-of-budget", _) → Result.ok { value = DeferKind.out_of_budget }
+    | _ → Result.err { error = Unparsed { what = "deferral kind", text = raw } }
+  )
+
+pub record Deferral {
+  id: text,
+  kind: DeferKind,
+  why: text,
+  statements: map[text, text],
+  items: set[ItemPath]
+}
+
+pub record TestPlan {
+  budget: NonNeg,
+  revision: NonNeg,
+  reviewed: bool,
+  intents: list[Intent],
+  deferrals: list[Deferral]
+}
+  pub op default() → TestPlan = TestPlan {
+    budget = default_budget(0, 0),
+    revision = 0,
+    reviewed = false,
+    intents = [],
+    deferrals = []
+  }
+  pub op validate(self) → list[text]
+    rule it_names_a_fault_exactly_where_the_plan_is_unsound must then (
+      result = [] ⇔ plan_is_sound(self)
+    )
+  pub op can_revise(self) → bool = self.revision < max_plan_revisions
+  pub op distinct_tests(self) → set[TestId] = sets.union_all(
+    each intent ∈ sets.set_of(self.intents) · intent.tests
+  )
+  pub op projected_size(self) → NonNeg = (
+    length(self.distinct_tests())
+    + (count intent ∈ self.intents · intent.status = IntentStatus.planned ∧ intent.tests = {})
+  )
+  pub op stale_intents(self, statements: list[Statement]) → list[text]
+    rule it_names_each_intent_whose_statement_moved must then (
+      sets.set_of(result)
+      = (
+        each intent ∈ sets.set_of(self.intents)
+        where links_moved(intent.statements, statements)
+        · intent.id
+      )
+    )
+  pub op stale_deferrals(self, statements: list[Statement]) → list[text]
+    rule it_names_each_deferral_whose_reason_moved must then (
+      sets.set_of(result)
+      = (
+        each deferral ∈ sets.set_of(self.deferrals)
+        where deferral_is_stale(self, deferral, statements)
+        · deferral.id
+      )
+    )
+  pub op guarding_tests(self, statements: list[Statement], include_placed: bool) → list[TestId]
+    rule it_lists_the_tests_of_fresh_intents_alone must then (
+      sets.distinct(result) ∧ sets.set_of(result) = guards(self.intents, statements, include_placed)
+    )
+  pub op retained_tests(self) → set[TestId] = sets.union_all(
+    each intent ∈ sets.set_of(self.intents)
+    where intent.status = IntentStatus.retained
+    · intent.tests
+  )
+  pub op pending_interface(self) → list[Intent] = (
+    each intent ∈ self.intents
+    where intent.status = IntentStatus.planned ∧ intent.placement = Placement.interface
+    · intent
+  )
+  pub op pending_inline(self) → list[Intent] = (
+    each intent ∈ self.intents
+    where intent.status = IntentStatus.planned ∧ intent.placement is inline
+    · intent
+  )
+  pub op is_settled(self, statements: list[Statement]) → bool = (
+    self.reviewed
+    ∧ self.validate() = []
+    ∧ self.stale_intents(statements) = []
+    ∧ self.stale_deferrals(statements) = []
+    ∧ (∀ intent ∈ self.intents · intent.status.is_settled())
+  )
+  pub op intent(self, id: text) → Intent? = first(
+    each intent ∈ self.intents where intent.id = id · intent
+  )
+
+section what_makes_a_plan_sound
+
+fn blank(raw: text) = trim(raw) = ""
+
+fn plan_is_sound(plan: TestPlan) = (
+  plan.budget ≥ 1
+  ∧ plan.revision ≤ max_plan_revisions
+  ∧ sets.distinct(each intent ∈ plan.intents · intent.id)
+  ∧ sets.distinct(each deferral ∈ plan.deferrals · deferral.id)
+  ∧ (∀ intent ∈ plan.intents · intent_is_sound(intent))
+  ∧ (∀ deferral ∈ plan.deferrals · deferral_is_sound(plan, deferral))
+)
+  rule each_covered_deferral_names_an_intent must when plan_is_sound(plan) then (
+    ∀ deferral ∈ plan.deferrals
+    · (
+      match deferral.kind
+      | DeferKind.covered_by { intent = @id } → plan.intent(id) ≠ none
+      | _ → true
+    )
+  )
+
+fn intent_is_sound(intent: Intent) = (
+  ¬ blank(intent.id)
+  ∧ ¬ blank(intent.summary)
+  ∧ (intent.status ≠ IntentStatus.planned ⇒ intent.tests ≠ {})
+  ∧ (∀ test ∈ intent.tests · test.krate ≠ "" ∧ ¬ blank(test.name))
+)
+
+fn deferral_is_sound(plan: TestPlan, deferral: Deferral) = (
+  ¬ blank(deferral.id) ∧ ¬ blank(deferral.why) ∧ covering_intent_exists(plan, deferral.kind)
+)
+
+fn covering_intent_exists(plan: TestPlan, kind: DeferKind) = (
+  match kind | DeferKind.covered_by { intent = @id } → plan.intent(id) ≠ none | _ → true
+)
+
+pub fn default_budget(statements: NonNeg, existing_tests: NonNeg) → NonNeg = (
+  match existing_tests
+  | 0 → within(num.floor(statements / 2), 6, 36)
+  | _ → (
+    max size ∈ {
+      existing_tests + within(num.floor(statements / 6), 4, 16),
+      within(num.floor(statements / 2), 6, 36)
+    }
+    · size
+  )
+)
+  rule a_crate_with_tests_keeps_them_all_and_room_for_more must when existing_tests > 0 then (
+    result ≥ existing_tests + 4
+  )
+
+section what_goes_stale
+
+pub fn stamp_statements(ids: list[text], statements: list[Statement]) → map[text, text] ∈ map[
+  text,
+  text
+] where (
+  ∀ id ∈ text
+  · (
+    match id ∈ ids
+    | true → lookup(self, id) = current(statements, id)
+    | false → lookup(self, id) = none
+  )
+)
+
+fn current(statements: list[Statement], id: text) → text? ∈ text? where (
+  match self
+  | none → (∀ statement ∈ statements · statement.id ≠ id)
+  | @print → (∃ statement ∈ statements · statement.id = id ∧ statement.fingerprint = print)
+)
+
+fn links_moved(linked: map[text, text], statements: list[Statement]) = (
+  ∃ id ∈ sets.keys(linked) · current(statements, id) ≠ lookup(linked, id)
+)
+
+fn deferral_is_stale(plan: TestPlan, deferral: Deferral, statements: list[Statement]) = (
+  links_moved(deferral.statements, statements)
+  ∨ (
+    match deferral.kind
+    | DeferKind.covered_by { intent = @id } → (
+      ∀ intent ∈ plan.intents · intent.id = id ⇒ links_moved(intent.statements, statements)
+    )
+    | _ → false
+  )
+)
+  rule it_goes_stale_with_the_intent_that_covers_it must when (
+    links_moved(deferral.statements, statements)
+    ∨ (
+      deferral.kind is covered_by
+      ∧ (∀ intent ∈ plan.intents · links_moved(intent.statements, statements))
+    )
+  ) then result
+  rule a_deferral_nothing_moved_stays must when (
+    ¬ links_moved(deferral.statements, statements)
+    ∧ (∀ intent ∈ plan.intents · ¬ links_moved(intent.statements, statements))
+    ∧ covering_intent_exists(plan, deferral.kind)
+  ) then ¬ result
+
+fn guards(intents: list[Intent], statements: list[Statement], include_placed: bool) → set[
+  TestId
+] = (
+  sets.union_all(
+    each intent ∈ sets.set_of(intents)
+    where (
+      ¬ links_moved(intent.statements, statements)
+      ∧ (intent.status.is_settled() ∨ (include_placed ∧ intent.status = IntentStatus.placed))
+    )
+    · intent.tests
+  )
+  ∖ sets.union_all(
+    each intent ∈ sets.set_of(intents)
+    where links_moved(intent.statements, statements)
+    · intent.tests
+  )
+)
+  rule a_test_of_a_moved_statement_blocks_nobody must then (
+    ∀ intent ∈ intents
+    · links_moved(intent.statements, statements) ⇒ sets.disjoint(result, intent.tests)
+  )
+  rule a_settled_test_guards_from_the_start must then (
+    ∀ intent ∈ intents
+    · (
+      (intent.status.is_settled() ∨ (include_placed ∧ intent.status = IntentStatus.placed))
+      ∧ (∀ other ∈ intents · ¬ links_moved(other.statements, statements))
+      ⇒ intent.tests ⊆ result
+    )
+  )
+  rule only_a_written_test_guards must then (
+    ∀ held ∈ result
+    · (
+      ∃ intent ∈ intents
+      · (
+        held ∈ intent.tests
+        ∧ (intent.status.is_settled() ∨ (include_placed ∧ intent.status = IntentStatus.placed))
+      )
+    )
+  )
+
+pub rule a_revision_stays_within_the_bound must then (
+  ∀ plan ∈ TestPlan · plan.can_revise() ⇒ plan.revision + 1 ≤ max_plan_revisions
+)
+pub rule a_fresh_stamp_is_not_stale must then (
+  ∀ statements ∈ list[Statement]
+  · ∀ ids ∈ list[text] · ¬ links_moved(stamp_statements(ids, statements), statements)
+)
+pub rule a_settled_plan_has_no_test_left_to_write must then (
+  ∀ plan ∈ TestPlan
+  · (
+    ∀ statements ∈ list[Statement]
+    · (
+      plan.is_settled(statements)
+      ⇒ (
+        (∀ intent ∈ plan.intents · intent.tests ≠ {})
+        ∧ plan.projected_size() = length(plan.distinct_tests())
+      )
+    )
+  )
+)
+pub rule a_settled_plan_guards_with_every_test_it_lists must then (
+  ∀ plan ∈ TestPlan
+  · (
+    ∀ statements ∈ list[Statement]
+    · (
+      plan.is_settled(statements)
+      ⇒ sets.set_of(plan.guarding_tests(statements, false)) = plan.distinct_tests()
+    )
+  )
+)
+
+fn within(n: int, low: int, high: int) → int
+  | @n, @low, _ when n < low → low
+  | @n, _, @high when n > high → high
+  | @n, _, _ → n

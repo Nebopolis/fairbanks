@@ -13,6 +13,7 @@
 02gj02nb	fn	surface		is_ready	5a04b508
 02js3qx3	fn	surface		one_object	24a2b902
 02sq9cd7	enum	language/base		ReportKind	0c720b76
+02t91kvm	rule	verify/accept	7wa9ss1y	it_goes_stale_with_the_intent_that_covers_it	5eaa58d2
 02xj9r8n	case	repository/git	fd313v9c		018db307
 032ybp2f	enum	surface		HookStep	e4f5493d
 03b066th	enum	hosting/layers/docs		StaleOn	14c3a689
@@ -30,6 +31,7 @@
 063eay5a	op	language/base	52fsdk3x	kind	53d4c377
 0658e314	rule	repository/git		the_checkout_is_ready_before_a_ref_moves	60815dbb
 06atmbmp	transition	hosting/host	fgfmybys		bafd688b
+06d4ygem	fn	verify/accept		lints_clean	3501dbf2
 06tf20ja	enum	service		Stall	a750bb9c
 076x955w	op	hosting/layers/docs	xd7nkt11	rows	390eed4f
 07tdg1js	record	language/base		CitedText	1a688965
@@ -77,6 +79,7 @@
 0gpm00a0	section	facts		bodies	a2facb69
 0h0njxdt	section	repository/project		what_a_person_must_act_on	a2facb69
 0h1te8y3	rule	service	9y0198dk	r_a_host_is_served_only_in_its_own_mode	1c7621a0
+0hcen5c4	rule	verify/rust_tests	asgd3bve	a_crate_no_accepting_verify_covers_keeps_its_own_tests	7328caa2
 0hg1r5d0	fn	hosting/layers/docs		span_goes_on	ab26abea
 0hmr05vm	fn	language/ties		at_findings_matches	9a8518a3
 0hyh1tg6	transition	hosting/host	by71fbjr		78524c0c
@@ -85,6 +88,7 @@
 0jan3w7p	const	repository/git		main_branch	b7432b77
 0jd002st	rule	repository/project	vad1rw7w	reversed_stops_at_the_first_commit_it_cannot_take_back	60ff12c9
 0jsr1998	type	facts		Byte	b09f8bb8
+0jt1x1xw	rule	verify/accept	jd3qkdx8	another_binary_never_reads_the_default_one	6208d6eb
 0jwbmra9	case	service	e8dpegtx		fdad145f
 0k0r4f2v	op	facts	qjrcewb6	at	533cbdab
 0kv0hxb6	provided	language/base	fy0heds1		957aded6
@@ -93,11 +97,13 @@
 0maq3fmp	fn	repository/checkout		claim_path	105dc71f
 0mqb5qf5	case	language/base	0w6zh2g9		6ff5df29
 0mw1xhn2	enum	service		ReviewRange	894fb547
+0mygs63h	rule	verify/accept	a6hkr98k	a_crate_with_tests_keeps_them_all_and_room_for_more	c7da9d7b
 0n39czec	record	repository/project		GitMerge	fbe65f16
 0n9y1yz0	fn	language/ties		untied_below	b8f4e546
 0naqa57q	section	hosting/layers/docs		page_places	a2facb69
 0nz564yr	fn	facts		unframed	4860189f
 0p2m0e5h	machine	service		feed_stream	5bb9deb4
+0p4nf0bt	fn	verify/accept		test_lines	8771b5ba
 0phy3p7n	effect	repository/project		drop_job_refs	03a51c83
 0pndpz9b	section	language/ties		ties_link_and_table_ops	a2facb69
 0pp5gxag	rule	hosting/host	g63wqpg2	r_the_last_call_is_answered	abebe271
@@ -113,10 +119,12 @@
 0s4exx1f	fn	language/ties		same_row	a5c31a44
 0s8eay5x	op	service	ppj07zph	roles	4813cc4d
 0s9d2ckw	case	hosting/host	x4gz03x8		a9a27709
+0scbnf7n	rule	verify/accept	rsr8zkyz	only_a_permitted_patch_is_upheld	324c2485
 0scd362r	rule	hosting/host	pz1qb6bb	r_only_a_background_call_leaves_early	e4d65fa0
 0sfr365t	case	hosting/host	fvr3k742		c7c4a265
 0sh66k6n	enum	language/ties		RoleKind	8984499a
 0skk0exv	op	repository/project	wrjcdt4z	read_line	d904b54a
+0skypym7	rule	verify/accept	6yxsz5b6	each_test_is_answered_in_its_place	2b138b1f
 0sqzrknj	fn	hosting/layers/docs		page_unit_key	0a915e0d
 0ss40gb5	rule	repository/git	aks2fx7e	a_held_blob_reads_as_there	9923bf44
 0ss7s4m6	op	foundation/form	st40avp2	print	c0f08000
@@ -127,12 +135,14 @@
 0vntwk68	op	repository/checkout	14dpgcnz	holding_of	ad35bbd8
 0w6tj2tq	case	repository/project	q15fzb98		70beead5
 0w6zh2g9	fn	language/base		no_verdict_is_lost	023d3791
+0wa3rwyq	rule	verify/accept		a_direction_reads_back	a4ddd6f7
 0wefwe1h	rule	hosting/host	ktjf112h	r_done_means_every_step_was_done	d5435d52
 0ws8cc0s	op	language/ties	9b01zae0	fallen_carries_same_member	61fbc21b
 0wvbjf7k	transition	repository/project	kh6ctt2h		69ce4b6f
 0x0kyagm	rule	repository/project	mfzd1s5j	findings_leave_out_no_broken_import	3c264f8c
 0x6s9bz0	fn	repository/checkout		stored_at	250bb067
 0xdthn9e	component	surface		new_build	37679401
+0xpd1ym2	fn	verify/accept		verdict_line	12b5c240
 0xty999n	rule	hosting/host	35k14h9t	r_is_evidence	e8485958
 0y9m8nft	case	service	7rg4k1t5		e858edeb
 0yw7ys14	record	repository/git		Merged	972ca158
@@ -152,6 +162,7 @@
 123ec9bk	case	language/base	rksgcfe0		088a80c8
 128f7rae	fn	language/ties		block_holds_rows	91f96717
 129kmzs1	op	repository/project	aw6v250f	end_land	9b93af94
+12b430jn	fn	verify/accept		direction_of	2e0dc3b8
 12bt1erz	enum	hosting/layers/docs		Appendix	4d20e22d
 12d54cqb	record	language/base		Blob	20b56a7a
 12jgf7et	case	hosting/host	x63t0s2r		831ed9a3
@@ -159,6 +170,7 @@
 12n51fdm	rule	repository/checkout	xpwv5ch7	mark_claim_answers	8fd7fd8f
 12yxmpy1	fn	hosting/host		left_job_refusal	970a8ce9
 12znf5cd	case	repository/project	ha956vbg		c8e7502b
+134bcdzg	op	verify/accept	5mhbspy0	with_env	daeb135f
 135gjhz9	rule	repository/project	9wnyyzew	r_a_land_that_did_not_move_is_forgotten	09bb0b9e
 136j9war	fn	repository/project		again	8981d5d7
 13abrsqe	fn	repository/git		escaped	a7d70555
@@ -167,6 +179,7 @@
 13psc2fm	rule	service		r_a_supervisors_ruling_reaches_the_person	8c441594
 13sm3x76	rule	hosting/host	1ekp7ghh	r_a_small_file_only_grows	5418771a
 141nwayt	rule	service	qxpg7zmj	r_a_finish_is_answered_once_the_claim_is_free	d6c1b625
+141yapdh	case	verify/accept	pc6pzzh8		27f6907f
 143c97ct	rule	service		r_a_seated_session_hands_back_as_its_kind_does	39f66edc
 143ex2sb	const	repository/git		taken_variables	8305a391
 143zfkq6	op	language/ties	nr3v9ans	rows	018962e6
@@ -209,11 +222,13 @@
 1b46ykms	fn	hosting/layers/docs		found	76b3eb4a
 1bc3zy78	rule	facts	7mcs4x7x	repository_alone_has_a_place	41956f07
 1bjth9cs	provision	repository/git	5ab0hw40		3d5ae1e8
+1bt5j4cf	rule	verify/accept	qnw2ckqb	a_suite_that_fails_unchanged_is_never_measured	22721269
 1bvcyq0x	op	service	ekgyr8sa	start	e5916bda
 1c1qxqkz	rule	hosting/layers/docs	mmbr58bj	a_named_page_is_indexed	2957b8f6
 1d4regp6	rule	hosting/host	rncm3dr5	r_paths_already_moved_at_the_start_count	17510a92
 1dncacth	rule	service	46h51dv2	r_a_named_session_is_no_person	d6eea2db
 1dr641qw	enum	hosting/layers/docs		DocRow	7e6931c5
+1e2z2vg4	case	verify/accept	rsr8zkyz		92b46a80
 1e4cb4ay	section	language/base		exact_numbers	a2facb69
 1ekp7ghh	fn	hosting/host		written_whole	b27ea038
 1em7q1tz	fn	surface		role_of	c285e435
@@ -232,6 +247,7 @@
 1h40xmwa	section	hosting/host		a_task_starts_from_its_input	a2facb69
 1h6g46ng	fn	language/ties		unread_finding_fits	8f76e74d
 1ha46q8q	record	language/ties		CodeFacts	213743f3
+1j7zv9ps	fn	verify/accept		as_written	9bad719c
 1ja0zf2m	op	language/ties	8v8m6aqp	code	58634fb9
 1jpetc51	fn	hosting/layers/docs	84mb4fse	polish_may_edit	49ffd8a1
 1kj41kb5	rule	surface	hcd0ymbb	only_an_answering_host_keeps_a_turn	3a6d9f0a
@@ -245,27 +261,34 @@
 1neq06zs	const	repository/project		shared_folder	c5186fd7
 1ngveypy	fn	repository/checkout		main_repo_at	ad826f04
 1np1p1cv	effect	hosting/host		keep_edits	b132f5f7
+1nty9xz5	rule	verify/rust_tests	sdbvem9s	a_crate_of_another_language_is_never_covered	c4756d22
 1nv8wxd4	enum	language/base		PartKey	48d026d3
 1pp65bkv	fn	repository/git		patched_paths	5eeb8ee1
 1pxjyj7c	transition	hosting/layers/docs	m1d73fh1		d3cfb6a6
 1q0sya36	op	service	4c58j74h	waited	f9e0afa3
 1q7h7zgb	type	facts		Bytes	296fda3e
 1qwm14ac	case	hosting/layers/docs	xq02bapr		e565cc59
+1rbde4kp	fn	verify/accept		panic_site	a2415a41
 1rgtyx9x	fn	repository/project		merges_as_rows	5e939973
 1rhcd5fn	const	language/ties		role_carries	c40c51a7
 1rnmvqa3	record	hosting/layers/docs		StandingLand	dce2bdc8
+1rqksbjf	fn	verify/accept		stretches_of	75d9d858
 1ry93sk5	fn	language/ties		tie_ahead_step_matches	ba6f96a7
 1s18dkmf	const	hosting/layers/docs		block_openers	f3b13f75
 1s5rvvah	fn	language/ties		source_path_of	a721618b
 1sr74fvg	rule	hosting/host	jpdtgxsb	r_hung_is_no_progress_for_the_whole_bound	535241eb
+1svcq0ns	rule	verify/accept	g033jv50	only_a_written_test_guards	c2928606
 1t52g4n8	enum	surface		JobRef	04d6d9ec
 1trv36yn	machine	hosting/host		external_slot	dd995093
 1vhn89sz	fn	repository/checkout		resolved_in	cf573b82
+1vse1s4x	section	verify/rust_tests		what_the_outside_tests_name	a2facb69
 1wh97jdt	rule	repository/project	6qx58pmy	code_at_takes_no_view_and_no_design_for_code	f05ec86f
 1wr26w4r	fn	hosting/layers/docs		scaffolds_for	6412689f
 1ws3vk3k	case	hosting/host	z3sc7dg5		2b28a670
+1wva42kc	section	verify/accept		what_a_run_builds	a2facb69
 1wwa0bq9	rule	service	b675h66j	r_a_blank_override_turns_it_off	bce5215f
 1ybenyet	rule	hosting/host	r8ackpht	r_the_kind_crosses_as_it_was	dc3fa3cd
+1z1kmztt	fn	verify/accept		unescape	2a728ec5
 1z84bt50	rule	hosting/layers/docs		r_the_title_belongs_to_the_head	3e5fa674
 1zay4mzb	rule	hosting/host	1trv36yn	r_asked_edits_are_read_before_their_worktree_goes	3f12017f
 1zt4fah5	rule	repository/git	bfret2jv	a_patch_this_writes_applies_to_the_tree_it_was_made_from	d8317121
@@ -278,16 +301,19 @@
 22cfqw6h	fn	facts		lifted	15676b5e
 22ksfyfx	record	language/ties		CommitSpan	03a2efe5
 22n167zc	section	facts		lift_index	a2facb69
+22teqdjp	fn	verify/accept		may_define	7a6cde9e
 22xfpwtg	machine	service		host_socket	e5479009
 22z71228	record	service		DryRun	f14e506f
 231t4ffh	fn	language/base		design_file_merges_as_rows	94e9e670
 2339gzbp	fn	language/ties		path_under_dir	03de93ae
 23zvg0gh	rule	claude_plugin		r_an_external_session_has_every_tool_the_instructions_name	67905389
+2418k18s	op	verify/accept	63h5wqpy	pending_interface	088412cd
 24k1sx5z	op	language/ties	q7qnms4j	as_str	938c250a
 24sdhyms	transition	service	22xfpwtg		c1df575f
 24z6rrdh	record	language		DocConst	f590a699
 2514d8v7	record	hosting/layers/docs		DueSection	13032466
 251wham1	rule	repository/git		a_file_a_person_edited_is_never_written	69d374c0
+25c5a94s	fn	verify/accept		hash_of	56c25281
 25fx1n39	transition	repository/git	pqyhy8d9		23414ae0
 25ngvc2r	case	service	46h51dv2		ae67365c
 25nyq8v9	rule	language/base		r_static_literal_requires_const_and_domain	dd797889
@@ -298,6 +324,7 @@
 26wf3tze	record	facts		LiftCompile	e5fd8465
 273wms52	fn	repository/git		stat_of	08738a94
 27aqm2rp	op	facts	2qkz5gbs	is_written	cdb3bd3c
+27asv4kt	fn	verify/accept		defining_file	dce8cb41
 27fc4701	op	facts	2qkz5gbs	is_generated	36426fc5
 27m86fcc	case	hosting/layers/docs	9ed0v32r		d00ae586
 27y267se	fn	language/base		found_path_exists	21d09ad7
@@ -324,6 +351,7 @@
 2dsycs82	fn	language/ties		confirmed_as	295ebb99
 2e31048z	rule	repository/project	9xr6x12z	r_the_writer_stores_them	ffdb8de2
 2e32a3at	transition	hosting/host	1trv36yn		9d24057a
+2e34ea7f	fn	verify/accept		placed_row	1b63a7f1
 2edsp7am	rule	language/ties		r_follow_skips_untouched_span	242b168c
 2efnbbm7	enum	repository/checkout		Cause	92ccccf1
 2er80w38	enum	repository/checkout		ClaimEvent	4bf3f394
@@ -335,6 +363,7 @@
 2gfe9m00	rule	service	r18hj888	r_no_record_is_no_park	5d717c2f
 2gmmqk4v	rule	repository/git	w6nt0by7	a_paths_commits_each_changed_it	7f50d32b
 2gmtpbyj	rule	service	9y0198dk	r_only_a_worker_no_host_holds_has_no_role	7f80e746
+2gvbsb4w	fn	verify/accept		digest_of	abff7cb0
 2h300bns	section	facts		widths	a2facb69
 2h4s54tc	rule	service	22xfpwtg	r_a_dead_host_leaves_its_socket_for_the_next_to_replace	62b2e1a0
 2hck7t03	record	service		Units	f07c7268
@@ -348,6 +377,7 @@
 2kwnvvp4	fn	repository/project		callers_shown	5cf8a0e8
 2kwt4npd	record	foundation/os		End	3e57d1a6
 2m4a8v4n	op	service	p96n9rv2	offers	bb176dec
+2m7d8804	op	verify/accept	69zj3sj2	call	938c250a
 2mafgbzs	enum	language/base		CheckEnd	135017d7
 2mecenrw	rule	surface		r_a_named_job_is_never_swapped_for_another	bb5c3154
 2mfw2fqa	effect	service		bind_socket	7a60c6fd
@@ -365,7 +395,9 @@
 2pb7zsvr	effect	service	gn04er3k	write_parked	6ebaea89
 2pgqhnjj	case	repository/project	9ysw70nk		9883a09e
 2pw71cc1	case	hosting/host	fvr3k742		794b7e69
+2q7gdyk9	record	verify/accept		PlacedDiff	fa19de8a
 2qkz5gbs	enum	facts		CodeOrigin	b64754d4
+2qtesa99	record	verify/accept		Deferral	7412560d
 2qy1rttt	enum	service		HostlessTurn	6c15d7fc
 2r02f6mw	rule	surface		r_a_path_names_only_a_checkout_there_is	037ff51a
 2r8fph4z	section	surface		starting_a_host	a2facb69
@@ -376,6 +408,7 @@
 2svkx26s	fn	repository/git		line_ended	7f148bd6
 2t0y6w9v	op	language/ties	wydy3fz8	first_code_in	10129549
 2t40t9zm	rule	repository/project	q41pm79f	r_only_an_edit_or_a_change_of_rows_writes	051dd762
+2t8hcp88	rule	verify/accept	rphnxh57	a_crash_leaves_no_build_of_another_workspace	16003c94
 2tbhvb9v	record	hosting/host		SavedState	31354c34
 2v4yry1f	rule	service		r_a_settled_event_offers_nothing	94af0227
 2v8qakeh	fn	hosting/host		poll_answers	e1e39c3e
@@ -412,6 +445,8 @@
 361vwmy5	case	service	9jgnb7we		c008e915
 36asbv39	record	repository/project		TreeEdit	7ab4a8c6
 36b1mmb6	fn	repository/git		path_file	7155cb90
+36br1aqg	record	verify/accept		Tried	a0053f78
+36rfpse7	section	verify/accept		words_read_back	a2facb69
 36yfgx9m	rule	hosting/layers/docs	qwwfy31v	a_live_heading_is_kept	c5995441
 3705996a	record	hosting/layers/docs		ResolvedPage	963e3184
 375qt596	rule	repository/git	v2n8b7f5	a_writer_needs_this_checkouts_claim	65006cf0
@@ -424,6 +459,7 @@
 391s6h0r	op	service	px2wr8xp	with_caller	8b8e4ae7
 395gja4h	op	language/ties	9b01zae0	agreement_input	f9c02d37
 39ddgv6e	fn	facts		covers	cf8a325f
+39dn6t13	rule	verify/accept	rphnxh57	a_build_is_named_for_its_workspace	e2f5d371
 39y8pamh	provision	repository/git	abx89yr9		1ef73a03
 3ag4thkf	section	hosting/host		one_review_at_a_time	a2facb69
 3b0sdf2n	rule	hosting/layers/docs		r_a_section_holds_its_subsections	afdcfff3
@@ -438,11 +474,14 @@
 3dfzx757	rule	facts	2arepcyk	a_place_cut_to_the_depth_is_itself	24de082c
 3dhbjq4w	op	repository/git	maapzcf5	default	20473eae
 3djfc8rp	rule	language/base		r_row_key_has_no_newlines	ee6eb86d
+3dq6tqg6	op	verify/accept	63h5wqpy	can_revise	2182940a
+3e4h6ny0	fn	verify/accept		unrun_as	c7f49e9f
 3e5jnrgd	case	hosting/host	0hyh1tg6		e51bb875
 3eanz0vj	effect	repository/checkout		take_lock	6e819d82
 3eb9cdzy	case	service	xvqvygsc		eef88600
 3eqc81zd	enum	repository/project		TiesMerge	3e7924be
 3f4saqv9	provided	workers/agent	yh5kfnaa		fd5f22aa
+3f8mgerw	provision	verify/accept	q2bwpb12		1ef73a03
 3fj1ybm6	fn	repository/git		tree_written	cd0dace3
 3frgb05q	fn	language/ties		make_node_tie	d8b375e8
 3fzb6x03	case	repository/project	y9g90qq1		9f1c7be3
@@ -450,7 +489,9 @@
 3ghxg94k	case	service	54aakpgw		994d5a2c
 3gq81x5r	op	repository/git	6f1q4hxv	message	95e0a901
 3h4fe6b8	rule	service		r_a_supervisor_can_end_any_stall	5e3db4bc
+3hb0ahjr	record	verify/accept		Intent	b43b4cc1
 3hh1xnx3	case	hosting/host	jk7axekp		163d7742
+3hh3era8	fn	verify/rust_tests		calls_unresolved	91a80d8f
 3hjcdxbt	case	service	ja964aky		c6a3f36b
 3hqk4gta	fn	repository/git		blob_written	6bef9539
 3j3wr8jc	interface	service		Hosts	e60307b8
@@ -503,6 +544,7 @@
 3wzjb18d	fn	language/ties		theirs_updates_over_ours	c4138eef
 3x3f0qqg	record	language/base		Unreadable	3e036d09
 3x4j501r	effect	hosting/host		poke	3e1fa931
+3x87k1hj	case	verify/accept	bkgy5zm5		c7c0237d
 3xce38y3	record	service		StepReply	2aad7764
 3xee9xvv	fn	hosting/layers/docs		scanned	ac4e8e7c
 3xjzgn9v	record	language/base		ShortHash	b67a30b2
@@ -525,12 +567,15 @@
 422446hw	enum	hosting/host		LifeEvent	0f2d3397
 42jm882v	rule	language/base		r_zero_distance_always_within_third	c0ebec2b
 42jyfb64	rule	service	pyg4edxh	r_woken_after_the_claim_is_free	1f64ca20
+42q7yad6	fn	verify/accept		probe_mutants	6f926929
+43243jzb	case	verify/accept	2m7d8804		b0f58c70
 43fbhx14	case	surface	v60g9w5v		aec31072
 43gwdrkv	transition	repository/checkout	ydmygkq4		3aca65cf
 43hv0nen	rule	hosting/host	tsh6snsp	r_a_range_asked_by_its_ends_is_read_again	56e45296
 43nz8trq	const	repository/checkout		supported_ref_storage	42e9ad4e
 43p8fsjz	fn	hosting/layers/docs		check_submission	411497b3
 44m8zw63	fn	language/base		is_valid_cell	92088ba5
+44xb094p	case	verify/accept	83h7bb6c		17845761
 44z606je	fn	language/ties		key_of	76ea23d0
 45a9z9te	rule	repository/git		an_edit_is_named_by_every_set_of_rules	514aa528
 45df89y8	fn	service		plugin_launcher	866da1fc
@@ -549,6 +594,7 @@
 495x12hq	op	service	f7xn6a25	ask	b6095685
 49bmq7nz	fn	surface		job_at	63b95068
 4a45aysn	op	facts	k582ht91	from_iter	1f1f72f9
+4a8xg4qy	rule	verify/accept	yckrgdtb	a_stub_may_allow_every_lint_but_unsafe_code	95e4c0ba
 4a97f02k	case	service	fbbwy368		e7bf6d49
 4ah4m48v	case	surface	vq6dxk60		0f96a8a4
 4ajbwv2z	case	hosting/host	vrp22nrj		77120244
@@ -558,11 +604,14 @@
 4bbe40zq	fn	hosting/layers/docs		path_in	b23b99f8
 4bc3yqnz	case	language/base	g0gazdy7		8db26e86
 4bgsze0d	op	language/ties	nr3v9ans	marked	ecbf9b1b
+4bhq5zbt	rule	verify/accept	hhz9sm6m	the_source_is_the_workspace	9992006c
 4brwzqz2	case	repository/project	yfqjb8pv		713688f5
 4bvwkk12	case	surface	dfwxrqdt		b015a52d
+4c1e93pa	rule	verify/accept	mfav1bm0	a_patch_that_runs_lists_no_test_file	9428e60e
 4c58j74h	enum	service		Ruling	6b5e99ee
 4cjf1znf	record	service		Poll	909aec34
 4cnhjcd9	case	service	tz149mpa		e84cbd53
+4csj60t7	rule	verify/accept	rphnxh57	a_slot_builds_only_from_the_workspace_it_names	1afc6009
 4d8hq7fa	rule	hosting/host	rncm3dr5	r_nothing_new_wakes_nobody	a54b41a7
 4ddv8d7r	rule	surface		r_only_a_request_is_answered	fae6bdaa
 4dh2kdjq	fn	language/base		closest	08122831
@@ -579,6 +628,7 @@
 4ex12tx9	rule	facts		r_followed_is_the_weaker_of_the_two	0fd3ae9b
 4f9nm2p7	op	language/ties	ffxwj33g	is_gone	a8e94c23
 4fdkvkh4	record	language/ties		Resolution	0f1d7c8e
+4fdz8jrh	fn	verify/accept		was_missed	74546626
 4fpdsz7s	rule	repository/project	x27dmtd1	r_the_mark_moves_with_the_branch	876b0ae6
 4g7x1y36	case	service	g89rqw59		06d3ff96
 4g8cdvk7	case	repository/project	136j9war		2e2df089
@@ -587,16 +637,20 @@
 4h6fj6hc	case	hosting/host	mm5vesx2		c18ca1dc
 4h6w4qjf	case	service	z2d6a5n8		22d57087
 4hafen99	transition	hosting/host	fgfmybys		23159a6f
+4hfrc1g8	op	language	zd2v4mx3	holds_part	7aff24cc
 4hg24bv6	fn	repository/project		keeping	bb5af1aa
 4hggspeb	fn	repository/git		run_environment	376cff92
+4hnmb8yf	const	verify/rust_tests		slug_letters	6be24fcc
 4hqeb61j	op	service	0z1nt4cb	unbound	80db5684
 4hw7tka5	case	hosting/host	wf93ze27		77dc4a90
 4jdsf708	section	hosting/layers/docs		what_a_worker_is_told	a2facb69
 4jfbg7gy	op	service	f7xn6a25	reviewed	896160ed
+4jjve9rm	section	verify/accept		changes_no_test_caught	a2facb69
 4jvwv77r	case	repository/project	9c63qgnv		bb7bc49a
 4jwjrvh9	case	hosting/layers/docs	xq02bapr		c3dcda20
 4jxt72eb	fn	language/ties		node_restamp_open	7a39441e
 4jyvg5py	case	surface	dfwxrqdt		17845761
+4k3fjx2h	case	verify/accept	2m7d8804		1f26ab58
 4k9qffmr	transition	hosting/host	g63wqpg2		a2adb4cb
 4kekpd01	effect	repository/git		fail_for	a586567d
 4key4cp2	record	hosting/host		Awaited	6c84804a
@@ -607,10 +661,13 @@
 4m7r236g	enum	claude_plugin		JobStands	c609f276
 4mfc24b1	case	service	21s4626m		43173b63
 4mm6qefn	case	hosting/layers/docs	cdy9tvjs		ba57ca38
+4msaancm	op	verify/accept	63h5wqpy	distinct_tests	5a248804
 4n0qmmw2	fn	language/ties		reason_tag_matches	e336c618
+4n199jdy	fn	verify/accept		check_steps	63146358
 4n2z2np1	fn	hosting/layers/docs		after_land	4a86f1cf
 4nh1n24x	record	repository/project		Finishing	9561dd0f
 4nm499y7	type	language/code		SymbolText	3842e79f
+4nnbzf8e	fn	verify/accept		target_of	c601e51a
 4nsty4jh	record	facts		ArgFrom	2c7018b8
 4pnemsva	rule	surface	18mcpw25	a_held_host_that_answers_is_left_alone	809342b3
 4pyvr045	op	service	bk9bg9jh	of_speaker	d5f56899
@@ -622,13 +679,18 @@
 4sfagfwp	rule	repository/project	9w1hhh27	r_a_tooled_land_puts_no_local_file_on_the_job_branch	4188a527
 4thsbjc9	section	language/ties		ties_move_application	a2facb69
 4tjdeh3g	fn	repository/git		patch_applied	1adee92e
+4tx4315b	rule	verify/rust_tests	sdbvem9s	both_must_hold_the_node	cab5113a
+4v92zbpv	fn	verify/accept		target_word	c9424b16
 4vcwhns1	op	hosting/host	8tdt679f	reads_edit	33a41c99
 4vczrn6a	fn	surface		plugin_feed	19249288
 4vk11xp3	rule	facts	djan410m	made_where_every_run_makes_both	da37100e
 4vrv0d2d	fn	repository/git		files_laid	12414d6d
+4vsjqkfd	fn	verify/accept		item_of	43a8a6be
 4w08s2g9	case	hosting/host	4hafen99		ed65201e
 4w11p70t	case	hosting/host	12yxmpy1		8280929d
+4w2k64wg	section	verify/accept		how_the_tables_read_back	a2facb69
 4w9k02jj	section	hosting/layers/docs		page_plan	a2facb69
+4weq99am	transition	verify/accept	rphnxh57		22028b82
 4wtfwasg	fn	repository/git		same_change	33b579ce
 4xdmcy2y	effect	service		end_accepting	8d5ab938
 4xpcdc4z	rule	service		r_only_a_driver_or_supervisor_steers	bad3099e
@@ -646,6 +708,7 @@
 50en8ab4	section	surface		words_for_a_role	a2facb69
 50nqbm4x	rule	repository/checkout		no_other_process_takes_a_held_claim	7d1fe073
 50w0vq8t	case	repository/project	6m4gqydp		36ba7ad6
+50yfhpfs	fn	verify/accept		plan_reads_back	7b1d112f
 513ct0eh	case	repository/checkout	rxab5m8f		17845761
 5167begn	case	service	21s4626m		223433d4
 522e45a5	rule	service	y8m4mhxs	r_a_job_taken_up_again_ends_again	161c4066
@@ -656,11 +719,14 @@
 5316san3	rule	language/base		r_fixed_weight_ignores_grade	5069e7bd
 539f864b	fn	repository/git		nothing_moved	318d4c41
 53f39mj4	enum	repository/checkout		OnDisk	f689504d
+53pkpsc0	fn	verify/accept		outcomes	53eba315
+5413gd6e	section	verify/accept		how_a_compile_fail_check_ends	a2facb69
 5465j712	op	repository/git	nzrryjmt	cell	fe90a115
 548e6k3s	rule	repository/git	3gq81x5r	a_message_of_no_commit_is_missing	380bc3e5
 54aakpgw	fn	service		is_session	40b8789b
 54kapnz7	case	language/base	wdh2h7xn		08069ea7
 5534wnyn	section	repository/project		a_design_folder_on_disk	a2facb69
+55q9ebk8	op	verify/accept	2q7gdyk9	changed	54c8c2ac
 55scm2jq	fn	repository/git		beside	737da7ca
 56m4azca	fn	repository/git		is_blocked	f5cbdc41
 56mrp1d5	enum	hosting/host		HoldState	743cafe0
@@ -676,19 +742,23 @@
 59nq8dxp	effect	hosting/host		park_between_turns	a60c1c95
 59tp1c0k	record	surface		Schema	5cdac666
 59w8j400	section	repository/git		what_git_holds	a2facb69
+59whs2ab	fn	verify/rust_tests		named_outside	750e2214
 5ab0hw40	record	repository/git		RefName	8ca27d25
 5apmq00v	record	surface		HostReached	73b592bd
 5axrh0sd	rule	repository/project		r_a_commit_of_a_line_is_one_its_tip_reaches	7c84c0ce
 5b1q4jn5	section	hosting/host		the_supervisors_turn	a2facb69
 5b6aqnab	record	hosting/changes		TaskId	af4cc502
+5bc6pyx5	op	verify/accept	svecbk7k	parse	a2f0e427
 5bmqh6z5	rule	hosting/host	jpdtgxsb	r_a_session_that_waits_on_its_check_is_not_hung	51982258
 5c01depw	rule	service		r_a_major_row_reaches_the_person	76414f9e
 5c26qyhf	rule	hosting/host	szt13xfj	r_a_declared_check_runs_on_a_snapshot	8c5f954e
 5c78xc1s	record	service		Finished	3ee78d54
 5cbatynn	case	service	9jgnb7we		c925d3d5
+5cepwe18	case	verify/accept	jd3qkdx8		2c09d547
 5cgsfq7y	case	hosting/host	9tq4x6bn		a1e29b30
 5crwssc6	record	surface		Hold	b9f83985
 5d5erseq	case	service	fgs7378v		690d4513
+5d68wa12	fn	verify/accept		print_plan	0673055a
 5d85szwm	case	language/ties	x51f0hts		2ad6e466
 5dbabrv6	rule	hosting/host	nyrfzbnw	r_every_row_is_in_one_list	59dfd1da
 5dwdwa5e	rule	repository/project	xg6f8553	names_only_what_a_reading_read	c3587132
@@ -703,14 +773,23 @@
 5gvw78dr	fn	language/ties		row_line_text	4df49334
 5htfcq0v	fn	repository/git		reaches	87f5bd2b
 5jjdthdb	section	repository/project		what_this_machine_sets	a2facb69
+5jn37aa3	fn	verify/accept		all_whole	5f9ac876
 5jqgjep0	type	repository/project		DesignLine	43d644c9
+5js3v6cb	fn	verify/accept		file_of	c6252fc5
+5jtmg8ee	case	verify/accept	rsr8zkyz		9805b5db
+5k3h6qmw	rule	verify/accept		a_settled_plan_has_no_test_left_to_write	fb023d9c
 5k93cn8j	effect	hosting/host		restart_idle	8a677ac7
+5kdqw4f9	const	verify/accept		slots_of_one_crate_set	9942014d
 5kg2tytv	case	language/base	n5dm5s0e		a734c52b
 5kkawp0j	section	hosting/host		closing_a_seat_keeps_its_edits	a2facb69
 5ks0qfcr	section	repository/git		worktrees_and_check_checkouts	a2facb69
 5kyqhp6s	case	hosting/host	xjfyr7mt		1f19dc1b
 5me3gfcg	section	repository/git		what_a_commit_changed	a2facb69
 5mfnze0j	case	facts	39ddgv6e		7030fafe
+5mhbspy0	record	verify/accept		Workspace	6437b1a1
+5mky7tvb	section	verify/accept		what_a_plan_holds	a2facb69
+5mprd8e9	case	verify/accept	12b430jn		69a61bf0
+5mtpsk0g	case	verify/accept	pc6pzzh8		1c86b89d
 5mvk2j9c	record	workers/agent		SessionName	3d0b5457
 5nnrrhky	fn	hosting/host		raises_idle	0ffee8f2
 5nx1w469	section	repository/project		laying_a_design_in_a_checkout	a2facb69
@@ -735,9 +814,11 @@
 5tmmreqp	fn	language/base		distance	118b9213
 5ve373cp	record	facts		ParamPath	4f580fb0
 5vw7b162	fn	hosting/layers/docs		place_heading	0957c0fa
+5w14zk1b	rule	verify/accept	k4np8bea	missing_says_the_crate_has_no_such_target_or_name	ca9611ec
 5w7x3wrs	rule	hosting/layers/docs		r_an_empty_index_name_is_the_default	c6f8f93e
 5weaht9k	enum	repository/project		DesignAtFinish	78ba72a8
 5whmp68f	section	repository/project		reading_a_line_back	a2facb69
+5wt68jv4	case	verify/accept	4v92zbpv		693a288c
 5wwa0zm6	enum	language/base		PathChange	b6f9937d
 5wxv0j6j	rule	hosting/host	g63wqpg2	r_a_caller_reads_what_its_call_moved	41a38a17
 5wyyxnbj	effect	hosting/host		tell_worker	944fae10
@@ -766,6 +847,8 @@
 62q5pqtp	case	service	xvqvygsc		99edaae4
 62rhmrws	case	repository/project	dgm1pnmm		f85ef6ec
 63db59xv	fn	repository/git		run_value	9578a643
+63h5wqpy	record	verify/accept		TestPlan	dd56e15f
+63jasnh6	type	verify/accept		Ended	fb6ca660
 64c4m43a	rule	repository/project	68bdc105	r_only_copies_of_this_merge_a_person_finished_settle_it	d6379e53
 64p81q99	enum	language/ties		TiesCode	e398c314
 64wv3cng	const	service		runtime_dir	70986c7f
@@ -792,6 +875,7 @@
 69cvmttm	enum	hosting/host		HostError	6fcfbd8d
 69v9r8mr	case	service	m2x5h5we		375278e4
 69w9afmq	rule	hosting/host	szt13xfj	r_a_limit_of_ones_own_is_never_dropped	ca5ab7b1
+69zj3sj2	enum	verify/accept		Verdict	87cc7daa
 6aech4n9	fn	language/ties		move_step_matches	09d20b74
 6ayqdchy	op	hosting/layers/docs	0095vr3j	resolve_page	55ebd38a
 6bb9f46g	record	foundation/form		Raw	5e19bc13
@@ -813,9 +897,11 @@
 6efese6y	op	language/ties	t0jm0dk5	node	03ac3d0a
 6ew40rfv	transition	repository/git	xah60dh3		252a0189
 6f1q4hxv	record	repository/git		Git	245854a9
+6fm613sv	case	verify/accept	z332997t		5ee6f5eb
 6fr1vwgn	enum	hosting/host		LineRead	b14bee2f
 6g7a889g	rule	repository/project	s7th07fq	r_objects_are_made_beside_the_store	e304ceec
 6h23cay7	const	language/base		crockford_base32_alphabet	1998af5e
+6h4db9ec	rule	verify/accept	mfav1bm0	a_patch_that_runs_changed_only_code_its_scopes_hold_and_what_it_renamed	958a84e6
 6h68rxw3	transition	hosting/host	ppgk29qj		f0fe8ee6
 6h8pwt62	record	language/ties		MarkedTable	3d0b5457
 6h9hghnj	fn	repository/checkout		runs	9faca5b0
@@ -824,6 +910,9 @@
 6j4t3qtg	section	repository/checkout		the_checkouts_of_a_repository	a2facb69
 6j6f363k	rule	repository/project	kh6ctt2h	r_a_merged_design_leaves_its_branch_only_once_the_main_holds_it	2c847199
 6j9d1de8	enum	language/ties		Place	cf7d80ed
+6jtp8dxd	op	verify/accept	63h5wqpy	guarding_tests	cdf1b3b1
+6jz9wqgg	fn	verify/accept		test_run	106057be
+6k0zgtqb	record	language		KindField	afb21df9
 6k3a653j	rule	service	d1k409xa	r_a_workers_worktree_is_no_job	969ee3f4
 6k6m5hb5	case	surface	vq6dxk60		85589283
 6khq3rta	case	service	tz149mpa		778fe5a0
@@ -831,6 +920,8 @@
 6m23ky7j	record	language/ties		TestTieCounts	ea17e25f
 6m4gqydp	fn	repository/project		viewed	a05e4973
 6mfqewr7	fn	repository/git		checkout_written	4ab2261c
+6mq16fpt	fn	verify/rust_tests		slug_of_dir	931395ce
+6mr618jb	record	verify/accept		TestId	92d2ac1a
 6mww2yr8	fn	hosting/layers/docs		head_unit	67fb0787
 6n62jdeq	record	language/base		Unparsed	3ea23325
 6nker6jk	rule	repository/project	8zq8kh4b	r_what_a_job_writes_of_its_design_stays_local	f030e108
@@ -847,8 +938,10 @@
 6sha6qbw	rule	hosting/host	ytygsh8n	r_a_line_the_log_holds_is_not_added_again	61dc829c
 6skh6nez	rule	hosting/host	7d64b15y	r_all_or_nothing	356a1879
 6skj8qzp	rule	repository/project	8kgys44j	r_a_host_never_takes_a_branch_another_checkout_has	efa6d15f
+6sqb1e5v	case	verify/accept	rsr8zkyz		1c6707b4
 6t48ehvm	rule	language/ties		r_node_link_and_code_at	f92f183e
 6t700k5v	rule	surface		r_no_session_lists_plumbing	d60abef6
+6t9z6cmc	record	foundation/os		Stop	76cbb281
 6v3r8fa4	op	repository/git	6f1q4hxv	refs	0e92ac5a
 6vej2an1	case	service	fbbwy368		2bf83204
 6vpnvg77	const	hosting/host		watch_tick	a671a753
@@ -860,10 +953,12 @@
 6xfvtjyp	rule	surface	rmzrmmen	a_client_that_gave_no_token_hears_no_progress	6d103fca
 6y3phx5t	op	surface	xtaggrt9	reply	0f3d16de
 6yfk3kc4	fn	repository/project		in_dir	b6c46906
+6yxsz5b6	fn	verify/accept		run	2e82696c
 6z4qfc29	fn	hosting/layers/docs		stands_alone	c3d284bb
 6z676bf6	rule	repository/project	q15fzb98	r_the_narrowest_file_that_names_a_command_decides	a731911c
 6za0f0mt	fn	repository/git		remote_branch_of	1390566b
 6zdj56vs	type	facts		U16	abac96cd
+6zfpfvq2	fn	verify/accept		escape	156b2583
 6zhjgj1z	record	repository/project		Ref	5860318b
 6zn8xy2c	section	hosting/host		one_owner_moves_the_state	a2facb69
 6zsg40ym	fn	hosting/layers/docs		section_unit_key	92633a09
@@ -871,12 +966,15 @@
 70gnw2y8	op	repository/git	6f1q4hxv	resolve	6c2632ef
 70pbp9q5	op	repository/git	6f1q4hxv	recent_paths	eedab827
 70sfn52k	rule	hosting/host	ktjf112h	r_a_job_a_host_serves_is_not_parked	3d244658
+70tqyvjf	record	verify/accept		Scope	98e7d2ce
 70x60gad	enum	foundation/os		OsErrorKind	d6b5f355
 70xewgq5	provided	language/base	p02crnbg		85180ebc
 717npv9q	rule	repository/git		only_an_undo_that_refused_moves_nothing	f631a67a
 71p1nzmj	fn	language/base		is_plain_steps	2491005b
 71s64gs5	case	repository/git	fd313v9c		1edaef9d
+71vm1nva	fn	verify/accept		tried	fea5ee4a
 723yqm0m	rule	language/ties		r_code_at_orders_file_before_item	431840f2
+72cbedfg	record	verify/accept		Manifest	643da0e8
 72jf9tmf	record	hosting/host		JobAt	d02349a8
 737rdhjb	fn	repository/project		rewritten	251ddc20
 73awpqg4	fn	hosting/layers/docs		plan_of	0fa38232
@@ -891,6 +989,7 @@
 76613qwk	fn	language/ties		after_dest_path	9e647bfd
 7687tkbe	op	repository/git	df7v2c7s	move_refs_or	3e7ecb44
 76a0b539	const	service		PLUGIN_PROTOCOL_ENV	d3b2ef1a
+76rtykrn	type	verify/accept		Mark	b636cdae
 76w8dcnm	op	repository/git	ez8zrzjn	unread	fac54d3a
 76y22ntm	rule	hosting/host	pv4ec72b	r_all_or_the_next_time	921a79e0
 778vtpk0	rule	repository/git		no_object_leaves_an_opening	ceb13196
@@ -907,6 +1006,7 @@
 7acendcb	transition	surface	kr117xzh		e89ef099
 7am6h0n8	op	language/ties	9b01zae0	code_shown	f9c02d37
 7aq1p9yk	fn	language/ties		keeps_ours_clean	e6881d74
+7avg6jjy	record	verify/accept		Mutant	80b21d79
 7b8b72ms	section	repository/checkout		why_a_checkout_is_not_found	a2facb69
 7c1nev3n	effect	surface		take_a_call	b6982d62
 7crh0cm6	const	repository/project		ties_path	1985e165
@@ -914,6 +1014,7 @@
 7cyx8kp7	rule	repository/git		a_move_that_already_happened_counts_as_moved	5a169528
 7d64b15y	effect	hosting/host		save	724bf52b
 7dampmr9	const	claude_plugin		driver_calls	8da335b1
+7dg6xz6x	rule	verify/accept		a_target_reads_back	45cc3b69
 7drtp9vs	enum	foundation/form		FileOf	61339cd3
 7dsqsk50	op	language/base	hvpb9x3s	failure	a5bd1c78
 7e6jk47c	fn	hosting/host		orphans	82175c94
@@ -951,6 +1052,7 @@
 7n6kfckg	rule	hosting/host	68tdbh3m	r_parked_as_its_turn_ends	44e9c0c5
 7ne93nk6	record	language		DocItem	68b993fb
 7nwehyfc	record	service		Parked	37e039a9
+7p0vtsnx	fn	verify/accept		may_change	76bd4bbc
 7p1ne09c	fn	hosting/layers/docs		spans	73eecdb0
 7p9bmpfn	provision	repository/git	8habjfk9		6a4a1523
 7pf26j3b	rule	repository/project	nv04nt80	r_a_person_may_write_a_table	0507672d
@@ -970,13 +1072,16 @@
 7s9avhct	case	repository/project	6m4gqydp		b2ee4561
 7sjntxrx	case	service	av92cbgm		b9fd488f
 7snrjmzf	record	service		UserDir	d3840acb
+7spmaxsd	fn	verify/accept		module_of	7e247f20
 7t3wg923	case	service	xvqvygsc		0b737205
+7td1svw9	fn	verify/accept		succeeded	e517eed3
 7tkpksh2	fn	repository/git		opened_at	faf8b5f6
 7ts2a3m8	record	repository/git		CheckCheckout	67c05e07
 7tv7dxqw	record	language/base		SaidFailure	c9bd20c5
 7v60z5rt	op	language/ties	9b01zae0	findings	98c71d4d
 7veqwhnp	op	hosting/layers/docs	2xshfx56	anchors	c2e2a99c
 7w9dv01y	record	repository/git		FileMove	6ffcee9d
+7wa9ss1y	fn	verify/accept		deferral_is_stale	9643c1b4
 7wekqhrb	case	language/base	g0gazdy7		f11a9275
 7ws441c2	section	repository/git		a_three_way_merge	a2facb69
 7ws91n41	enum	hosting/host		ParkEvent	d914f3c9
@@ -987,6 +1092,7 @@
 7zgeex2c	enum	repository/project		DesignEnded	bfce523b
 7zvq02qb	provision	repository/git	3cf6wyp6		1ef73a03
 7zx6wz04	fn	language/ties		tie_of_parts	555992b7
+80dhqcw5	op	verify/accept	5mhbspy0	at	d9ece377
 80fkbf6a	rule	hosting/layers/docs		r_a_plan_that_ties_nothing_or_a_stranger_is_refused	de3afc83
 80nfe469	op	language/ties	n8tyy602	new	58e760bf
 80r14g74	effect	hosting/host		start_thread	27f86bd2
@@ -1007,6 +1113,7 @@
 83cdqknk	fn	language/ties		is_last_accepted_for_dest	29e16317
 83f9khhw	record	hosting/changes		Ties	d72c5544
 83geqvr6	rule	hosting/layers/docs		r_a_piece_belongs_to_the_section_around_it	f26bde98
+83h7bb6c	transition	verify/accept	rphnxh57		d2d73a21
 83jtqabw	fn	repository/git		landed_at	40af35dc
 83zprbeq	rule	repository/checkout		a_whole_write_claims_the_main_checkout_unless_the_repository_is_bare	5c704329
 845brngm	rule	repository/project	7wzq5r5w	r_a_newer_table_of_one_side_reaches_the_tree	4e5e5b64
@@ -1021,6 +1128,7 @@
 86qaja6f	component	facts		postcard	84a08a74
 86vmf605	fn	surface		follower_of	67c08f4c
 86y5qp3f	rule	repository/project	66q2gcbq	cause_of_a_host_commit_always_reads	98880e5c
+87ehg5bc	rule	verify/accept		a_settled_plan_guards_with_every_test_it_lists	a0196439
 87gbrkza	op	service	gcq9p5j9	supervisor_actionable	bac85139
 87pzw3cm	provision	hosting/host	ap9x1rvm		01ffacb8
 87rdf4sd	transition	surface	j5t7nez3		2d3ce1ce
@@ -1028,6 +1136,7 @@
 87v7s070	fn	language/ties		link_display_text	d185ff2a
 8830wjtq	case	hosting/host	12yxmpy1		a600bf71
 887f4a7k	rule	surface	4b24n6kk	only_a_kept_turn_goes_on	4c3b854b
+88bvn87s	fn	verify/accept		probe_run	b3db21be
 88cbtp1s	fn	language/ties		is_followed_tie	9a841a42
 88ch8vvc	rule	hosting/layers/docs	2z3bym8z	a_link_with_no_problem_leads_somewhere	4734f2bc
 88g3skha	rule	surface		r_only_a_checked_build_takes_over	e771b68d
@@ -1037,14 +1146,18 @@
 88pmxgqe	fn	language/ties		edit_within_keys	6be6d5ae
 88v7rtbd	const	language/base		base32_alphabet_len	4c03d78f
 895d3sqq	rule	repository/project		r_a_new_worktree_takes_the_main_checkouts_settings	e395c155
+897g3vrp	case	verify/accept	zds1aq5e		7714d870
 899twbbk	record	repository/git		PatchFault	0d650383
+89ajrrpm	transition	verify/accept	rphnxh57		5a4d5948
 8a0zqa88	case	hosting/host	dkfdeg9n		b15d8b7c
 8bsdjrnd	case	hosting/layers/docs	rzxagshx		921d1196
 8btn373d	provided	language/ties	042kbhdk		67531a15
 8bzzykzn	case	language/ties	ny641a0b		f62085e4
 8c8ad6vw	flow	surface			ff072781
+8c8amb16	rule	verify/accept	qnw2ckqb	no_report_is_a_clean_one_only_at_exit_0	1bf0b891
 8ca29ter	fn	hosting/layers/docs		renames	da175cad
 8ch1rq8s	case	hosting/host	r8ackpht		df0f0d86
+8chpvyyh	record	verify/accept		Turn	a2abea2e
 8cx3bttb	enum	service		Folder	359a2c55
 8d34hcfd	rule	hosting/layers/docs	h13xh3a4	only_a_page_others_have_is_noted	f467ac7d
 8d3t40m3	fn	repository/checkout		discovered	ca140c9c
@@ -1064,8 +1177,11 @@
 8hbs2fmx	rule	repository/git	ydm3286e	a_numbered_step_ends_in_its_number	8262c025
 8hxkryap	op	hosting/host	8tdt679f	word	a5f6568f
 8hy6x5vt	case	hosting/host	vrp22nrj		8e207798
+8jfg1cvx	effect	verify/accept	yfc54gxr	keep_build	36882d1d
+8k057nnz	case	verify/accept	2m7d8804		45194148
 8kdk01x2	record	hosting/layers/docs		Cut	f323429a
 8kgys44j	fn	repository/project		job_branch	c3c0499c
+8kmgva8n	fn	verify/accept		check_ends	788a47aa
 8kptfth6	fn	language/ties		file_at_lt	648dbde0
 8kpz2mg8	fn	repository/git		writer_made	0098dc90
 8ksx735t	op	repository/project	wrjcdt4z	decide_finish	ba946ee7
@@ -1079,6 +1195,7 @@
 8p5p9tpc	enum	hosting/layers/docs		DocKind	14a9dae6
 8pf9gswv	op	surface	xtaggrt9	list_changed	507397c4
 8pnppny0	case	service	xvqvygsc		00dd65ef
+8q2n7fx5	case	verify/accept	jd3qkdx8		45d11817
 8q60nryf	rule	repository/checkout	10k3cjwa	clear_record_empties	1eaed9ca
 8qed1495	enum	surface		HookLine	f60c32a4
 8qeh522z	fn	hosting/layers/docs		resolved_section	fb9f62b7
@@ -1088,13 +1205,16 @@
 8qtfxz01	rule	service		r_an_id_reads_back_from_its_word	a6929e31
 8r9wgj28	rule	repository/project	6j2dvfq6	r_gits_exclude_file_names_them	6d592643
 8reme6nq	case	service	fgs7378v		9b2bcdcd
+8rj7dtqr	enum	verify/accept		Failure	66865312
 8rq69dhd	component	hosting/layers/docs		github	3986145a
 8rqsefz5	case	service	mevqqkm3		ec677dc7
+8rs0k0fr	provided	verify/accept	t811yzyc		1a63a975
 8rw2zqpc	section	hosting/layers/docs		resolved_page	a2facb69
 8sb1vk4g	fn	language/ties		move_conflicts	b9beeb52
 8sfhn1zx	enum	repository/project		Trailer	196c4832
 8srkcpae	rule	service	tz149mpa	r_only_another_partys_failure_borrows_a_kind	d7793918
 8t4rqwx7	record	service		TaskBrief	617dc7e5
+8t5zn9cx	provision	verify/accept	sc9wwtnh		1ef73a03
 8tak103a	rule	surface	18mcpw25	a_launch_finds_no_host_running	7759dca1
 8tdt679f	enum	hosting/host		Who	13a93ee6
 8tk3dake	rule	hosting/host	dpbe7fcs	r_dropped	84aa4946
@@ -1103,6 +1223,8 @@
 8v1zz2b7	fn	language/ties		file_state_at	0b4657e1
 8v5x0m1t	fn	repository/git		mode_of	86ac350b
 8v8m6aqp	record	language/ties		TieRole	8186c2df
+8vnwymjq	record	verify/accept		Segment	346f96d4
+8vszy652	fn	verify/accept		survivors	35bda551
 8w28x9je	enum	hosting/layers/docs		FenceEvent	dddeead1
 8w481h6w	fn	repository/git		sorted_paths	03cfa40e
 8w76h1k7	const	language/base		wire_author_field	c0d7c01f
@@ -1110,17 +1232,21 @@
 8wsjfq43	record	language/base		OutOfRange	2ba769b4
 8wtm5pfq	rule	repository/git	hr6tkq06	an_ended_opening_leaves_nothing	89f799e8
 8wwdkdt2	record	language/base		RepoDir	a15b6727
+8x31zdbr	fn	verify/accept		uncovered	884b59dd
 8x6y3kc3	enum	repository/git		Side	84ac1f86
 8xbvmtdv	fn	language/ties		deliverable_repo_path	d1dd3cdd
 8xc4cdsm	enum	hosting/host		CheckCallEvent	dd98ad87
 8xw9npv9	rule	hosting/host		r_only_the_reading_session_reads_the_edit	c94f138b
 8xyp6yv0	record	language/base		Foreign	68bbf62e
 8y05pss2	op	language/ties	t0jm0dk5	test_reason	25cb471b
+8y91avwh	op	verify/accept	63h5wqpy	is_settled	bc6385ec
 8yp4g9jw	record	repository/checkout		Claim	f25bf380
 8yqm6bxd	rule	facts		r_receiver_and_inputs_split_the_arguments	4871340b
 8ywh3fy3	rule	service		r_a_host_fault_reaches_the_person	bb8de3c5
+8yy7rb0g	section	language/code		read_by_the_crates	a2facb69
 8zggjnkj	op	repository/git	6f1q4hxv	head	6e75fbd0
 8zq8kh4b	fn	repository/project		is_local	55fd8c24
+900e1fah	op	verify/accept	n91m8dqq	parse	04d86f6b
 9082nvqq	section	repository/project		writing_and_reading_back	a2facb69
 90aycy1s	fn	language/ties		restamp_same_matches	6ed924a7
 90d4h6xg	case	hosting/host	zgpfyqet		bec8e405
@@ -1132,6 +1258,7 @@
 930paqva	rule	repository/git	ac1xra9t	each_file_written_is_kept_for_the_restore	88ae2e82
 932dqy53	case	claude_plugin	9bf7yt4c		789e039d
 93gbxqwz	op	facts	yb1xm9mz	from	fccaf495
+93gycd4p	section	verify/accept		how_statements_are_judged	a2facb69
 93nevagy	case	hosting/layers/docs	s5g3khqp		f8e8c557
 93t1dys8	section	repository/git		the_changes_between_two_trees	a2facb69
 93tz22eq	section	service		the_calls_a_host_answers	a2facb69
@@ -1139,7 +1266,9 @@
 94j5t23m	rule	service		r_a_serving_session_does_a_task_in_place	dd47c38b
 953cfzhy	fn	repository/checkout		present	ba7917e4
 95443xhn	fn	language/ties		heading_replaces	bca47243
+956prnvn	fn	verify/accept		fields_of	5d56df4b
 95en7j2m	fn	service		host_socket_env	49b7ed36
+95r3jnv2	op	verify/accept	63h5wqpy	retained_tests	86e51c30
 96dn7grq	effect	service		hold_service	805e77a6
 96frx965	fn	repository/git		edited_moves	afaf9359
 96wp85p4	record	language/base		BySeverity	b08a44a9
@@ -1156,12 +1285,15 @@
 98wb5ryc	enum	repository/project		MessageHead	14beacd2
 99e24k5f	record	language/base		ModelName	d72c5544
 99g8gass	case	hosting/host	8hxkryap		eac682c7
+99h6n3p8	var	verify/accept	yfc54gxr	slot	9ca7b317
 9a83wskd	record	foundation/form		Sink	3d9d7c86
 9a9471mf	record	language/base		OwnCrate	c0959ae5
+9ajn7saa	fn	verify/accept		links_moved	7e2b4b9c
 9apfxcy9	fn	repository/git		between	bb6defd2
 9aph99s6	fn	service		standing_at	857f5992
 9azjwyse	record	language/base		NamedPath	5932a8aa
 9b01zae0	record	language/ties		TiesAt	693cce58
+9b344afb	fn	verify/accept		integration_targets	e834ca66
 9bf7yt4c	fn	claude_plugin		driver_returns	3ef74bde
 9bkn6zd9	rule	hosting/host		r_a_name_tells_whom_the_session_works_for	d772b924
 9bmkqzv9	section	hosting/host		parking_when_the_serving_session_ends	a2facb69
@@ -1171,7 +1303,9 @@
 9chzv6v7	provision	language/ties	t0jm0dk5		1ef73a03
 9cjq7sv0	op	repository/git	6f1q4hxv	write_out	d4a20211
 9ckcee5y	rule	hosting/host	pz1qb6bb	r_a_call_waits_on_once_it_was_told_of_the_standstill	8cf7ddd3
+9cpqy5sa	op	language	n9cz1g56	choice_of	739b48c2
 9cy727rq	rule	repository/git	6sf8fwxq	a_written_blob_reads_back	d18203c0
+9czh5ywb	fn	verify/accept		workspace_files	0256f023
 9d9qs5kd	op	service	f7xn6a25	extend	6def9108
 9e1p8nmv	enum	repository/project		JobRef	65e466c4
 9e5xcvj1	case	foundation/os	eefsrxjz		c8c0f3a2
@@ -1187,6 +1321,7 @@
 9ge111mr	fn	repository/git		head_tree	2518f83e
 9gggycg7	fn	repository/git		is_gone	1579f54a
 9gz8102f	fn	language/ties		file_soft_error	23059215
+9h720gyg	record	language/code		CodeFiles	4cb6e61d
 9ha4d4wb	fn	language/base		commit_origin_is_persons	53a761a0
 9hbqvgn7	record	service		Decide	774c6a08
 9hve8t9j	fn	repository/git		is_edit	b0cf22a1
@@ -1209,6 +1344,7 @@
 9qd2dyzf	fn	hosting/layers/docs		plan_unit	ae9b98f8
 9qyszw1a	rule	surface		r_a_start_names_a_tool_the_session_just_got	e34ff845
 9r1be2sm	rule	surface		r_the_supervisor_is_told_only_of_tools_it_has	ed4e05cd
+9r2vzhmn	fn	verify/accept		values_given	115ece25
 9r67vbe4	effect	surface		hear_it	25e9b257
 9s25sm7r	record	language/ties		FileAt	89b0218f
 9s52t97y	op	language/ties	22ksfyfx	follow	5b32d4b5
@@ -1237,8 +1373,10 @@
 9zb1p9n1	rule	service		r_a_client_keeps_its_host	dc03a28d
 9zeghe24	enum	repository/project		Merge	20786588
 9zvbf67z	fn	language/ties		fold_of_node	a248de58
+9zvx2gvq	fn	verify/accept		last_line	e7447efb
 a0tf2ef9	rule	surface	hcd0ymbb	a_worker_with_no_host_is_told_so	aaa5ee33
 a0ttq5rf	op	repository/git	e4m6ath1	file	48a72a4c
+a1cbrx0g	fn	verify/accept		report_of	4eacf842
 a1ecrk6y	rule	language/ties	ab9cy5k6	restamp_same_moves_what_was_current	4fc9160d
 a1kghgj9	rule	hosting/layers/docs	mmbr58bj	a_plain_page_that_names_none_indexes_none	9f858113
 a1pcnjrc	fn	repository/project		rows_merged	ad4a8037
@@ -1259,11 +1397,15 @@ a4qzt55b	enum	repository/checkout		MainRepo	1b429dfa
 a515r7w4	record	foundation/os		Printed	f3791385
 a5972zkh	fn	service		among_of	c054474f
 a5cxvcn4	rule	facts		r_an_item_shows_as_a_path_from_its_crate	178466d0
+a5k09sw9	fn	verify/accept		install_of	003b9d8d
 a5qb8qeh	case	surface	g91ya9pk		e846ce93
 a5tx6g13	transition	surface	b4kwesxx		5cf67584
+a6hkr98k	fn	verify/accept		default_budget	65e144a2
+a6jc1hjn	fn	verify/accept		source_parts	51fda15a
 a720g46v	section	service		why_a_call_failed	a2facb69
 a76xn3d7	enum	repository/git		StepEnd	fd829781
 a79mft72	enum	hosting/layers/docs		HygieneProblem	91b1aff6
+a7d86mrw	fn	verify/rust_tests		folder_name	5dd5111b
 a7f1610t	case	hosting/host	x9aqgs8n		3129600f
 a7pk3bqq	transition	hosting/host	x2h4ym0f		68a97e2d
 a7sz0c28	section	service		the_records_a_job_keeps	a2facb69
@@ -1292,8 +1434,10 @@ ac888p89	fn	repository/git		land_lines	ab2fe7e9
 ac8tbnmx	rule	hosting/host	1trv36yn	r_a_slot_with_no_work_behind_it_closes	b7225b0b
 ac92tsk2	record	hosting/host		Life	24ef890f
 ad27kjps	enum	repository/project		EntryState	760e45b8
+adepbyy5	case	verify/accept	jd3qkdx8		d3a7d047
 adn8tak1	record	repository/git		EnvMark	e43af6ee
 adv5w3yw	case	surface	a5tx6g13		5109a445
+ae077byd	fn	verify/accept		package_dir	6c1966e3
 ae2sx5p8	case	hosting/layers/docs	cnb647p8		56f78b13
 aea8gv8p	rule	repository/git	6v3r8fa4	each_ref_under_the_folder_is_listed	dc97ad73
 aee4xc0b	fn	repository/git		rebased_at	48c2d954
@@ -1305,7 +1449,9 @@ afbhbc16	case	repository/git	nbhrvdg1		bb7b9b28
 afdc5y2j	record	surface		Server	d6627bf2
 afgh177v	rule	surface	d2f9jznm	a_session_sees_a_definition_of_each_tool_it_has	bec747a8
 afyn416k	op	language/ties	ffxwj33g	tie	9bbb1b61
+afzh37kf	const	verify/accept		build_bound	a2cc83a7
 ag7cxnng	case	language/ties	24k1sx5z		00c10905
+ag8xzqxk	op	verify/accept	63h5wqpy	intent	c55ee793
 agwsr444	rule	repository/project	myqje59y	r_copies_that_will_not_go_fail_no_finish	6ee35726
 ahct0b89	transition	service	y8m4mhxs		fc8dda0a
 ahdf38g1	case	service	z2d6a5n8		defcf349
@@ -1333,6 +1479,7 @@ amcn0h66	op	hosting/layers/docs	0095vr3j	primary_file	8518bb53
 amdx7r1v	op	repository/git	6f1q4hxv	stat	6c52a311
 amjb6nbd	rule	repository/project	7wzq5r5w	r_a_clash_is_left_to_a_person	492ea45d
 ampn1ke7	const	repository/project		design_folder	45be151a
+amr6g9y6	fn	verify/accept		in_sources	a7c8d801
 an7m6fcb	fn	facts		callee_endings	64f29b1c
 anhjmhhp	section	repository/git		what_git_takes_as_a_name	a2facb69
 anjkwt8m	fn	language/ties		meeting_standing	92738d8f
@@ -1344,6 +1491,7 @@ apbwwkx1	fn	facts		def_path_text	ea75c2ee
 aq04bm5f	fn	language/ties		resolve_target	044fd9a0
 aq98ddnj	fn	hosting/layers/docs		joined	42f54998
 aqfatyyh	op	repository/git	6f1q4hxv	merge_base	ce9aa2cc
+aqnjh25y	rule	verify/accept	thg99qf7	it_answers_the_digest_that_stands	cbe98e96
 aqptjdgp	case	hosting/layers/docs	cdy9tvjs		7a2a69c2
 are1b0hb	enum	service		HostOp	68b971d7
 arf2k8gw	op	repository/git	df7v2c7s	checkout	a61e4125
@@ -1356,6 +1504,7 @@ as5x7mbb	case	repository/git	46cm8a82		8e52cf79
 as84pddw	transition	hosting/host	ktjf112h		9d66d641
 asbdmx1c	rule	hosting/host	pb0rxma3	r_held	4ebd2365
 ase4wqvy	type	repository/git		Diff	10607872
+asgd3bve	fn	verify/rust_tests		accepts	b194faad
 assywzpx	effect	surface		say_unsaved	4924472e
 aszywxr2	rule	hosting/layers/docs	43p8fsjz	an_accepted_page_has_its_title	7b48e4e9
 at51dhmd	case	repository/git	vwv6wqtr		8dad1a36
@@ -1364,6 +1513,7 @@ atjt9es7	rule	repository/project	v62p55np	r_a_finish_that_merges_never_leaves_a_
 atk4eggw	op	language/ties	f91yq45r	look	0ebb6496
 atz9qwwc	op	repository/git	6f1q4hxv	is_ancestor	f18f0ebe
 av92cbgm	transition	service	y8m4mhxs		6d0956ef
+avc3px6r	fn	verify/rust_tests		below	b639a3d0
 avkb9sfx	fn	repository/git		names_path	f2eeb73c
 avtb38y4	op	service	px2wr8xp	with_timeout	e15dba28
 avw8j9t8	rule	service		r_a_bound_worker_hands_back_as_its_slot_asks	2cd58f52
@@ -1373,6 +1523,7 @@ awt5qbd6	record	language/code		Symbol	9e83b274
 ax2hcf15	case	surface	ck09wg8t		15261c8f
 ax57mx0w	op	service	z7xv2yqs	made_by	ab31e62c
 axbhcb68	rule	hosting/host	szt13xfj	r_a_running_host_takes_what_it_can	dc12b9e6
+axffxf0b	fn	verify/accept		crate_built	a0eca935
 axh6r8ws	rule	facts		r_a_path_shows_as_the_text_it_was_read_from	c0a53061
 axx55w39	const			fair_protocol_lint	15a9634e
 ayhgmk0j	case	hosting/host	61zzv5zp		2a7508f3
@@ -1383,6 +1534,7 @@ az24hr0v	rule	repository/git		a_files_rule_names_no_other_file	1c32ad9d
 azrd70t8	case	hosting/layers/docs	rzxagshx		cbaa9105
 aztqc37m	record	language/base		Resolved	b167375c
 azw0vd3j	fn	repository/git		parents_of	02322282
+b011vf4e	fn	verify/accept		touches	22a8aef3
 b09cz301	case	service	r77s76rg		64b423e3
 b0j959bf	record	service		JobSession	c4c9a499
 b0s9t5jg	fn	repository/git		in_the_way	2ba1cc13
@@ -1395,9 +1547,11 @@ b2qw1gyt	rule	surface		r_a_worker_hears_only_a_host_that_holds_it	73bfbb49
 b35dseng	section	hosting/host		checks_a_session_waits_on	a2facb69
 b373f45n	case	hosting/host	c27mdnp9		02d0a7b0
 b37zf9ce	const	hosting/layers/docs		outline_path	42b736dc
+b3e5v63s	const	verify/accept		probe_bound	f75fd6d4
 b3kax6g1	fn	hosting/layers/docs		brief	77fd8391
 b3pdgdjn	rule	hosting/host	nk4v15xp	r_the_next_job_numbers_on	6abd5f28
 b3sp48af	rule	repository/project	z4xed940	r_every_commit_a_person_made_is_read	191dc0e9
+b3wskt6q	enum	verify/accept		TestTarget	49a613ee
 b44zy761	fn	hosting/layers/docs		retitles_any	892050a0
 b484bpgn	case	repository/project	yfqjb8pv		2559b430
 b49th1fc	effect	surface		owe_a_list	d953b996
@@ -1439,6 +1593,7 @@ bbxqf5n5	fn	hosting/host		slot_of	6384f237
 bc33sfm5	rule	hosting/host	kt4h1q46	r_no_hand_back_for_a_task_that_moved_on	8983df72
 bce69j4z	enum	repository/project		Orchestrator	3de35975
 bcx050ak	case	repository/git	bbnjxwa0		78aef031
+bcxt7r8n	fn	verify/accept		gives_error	8ad0b4d9
 bczt6txs	rule	repository/checkout	3eanz0vj	take_lock_names_its_holder	c395cd78
 bd3cbd4q	transition	hosting/host	fgfmybys		acf9f2e7
 bd48sp2s	record	service		SlotNotice	c176ab45
@@ -1458,6 +1613,7 @@ bgha3jrc	op	repository/git	0yw7ys14	tree	72695f0c
 bgkkcq11	fn	repository/git		rule_holds	02190bb7
 bhb96tgr	enum	service		end_event	99637d89
 bhdhfbsn	effect	repository/git		write_tracked	80e43629
+bhdregf8	rule	verify/accept	y89ak4n3	it_fails_exactly_where_the_rejected_code_compiles	e8ef4cee
 bhe8bz10	type	surface		WorkerRoles	05b17ec1
 bhk5qeza	case	repository/project	v3h1mqyj		6ce84dd9
 bj3h8ewy	rule	surface		r_a_named_worker_is_never_dropped	ca7d2441
@@ -1471,9 +1627,11 @@ bk3r362v	enum	language/ties		RowFault	33d6dbb3
 bk8nyake	case	service	1mwkdnkk		b1401c90
 bk9bg9jh	enum	service		Role	950215a8
 bkgqxtq4	component	hosting/layers/docs		pulldown_cmark	3986145a
+bkgy5zm5	fn	verify/accept		within	c3e9769f
 bkstcmk0	op	repository/project	w251vr6z	normalized	7bbf04b7
 bkv43f2r	op	language/ties	f91yq45r	record	93d6ea95
 bkw4mqp3	fn	repository/git		remote_ref	8d01273e
+bm2zf3dn	fn	verify/accept		probe_ends	95180a02
 bm3txty0	record	repository/git		Land	65ba570b
 bmht8abr	interface	language/base		Numbered	e60307b8
 bmz8zvyw	record	service		OnRecord	4e105546
@@ -1495,21 +1653,27 @@ bqy8fmk1	rule	surface	kfvrnc51	only_a_session_with_no_role_is_dismissed	ac90e238
 br10p75p	enum	language/base		Speaker	9092761e
 brcea3rn	fn	hosting/layers/docs		folder_steps	64255c9d
 brqssa30	rule	language/ties	qvjavfvn	restamp_updates_standing_stamps	56d2ac63
+brvcegt7	effect	verify/accept	yfc54gxr	start_over	e650352f
 bs4v3a3x	rule	service	b675h66j	r_the_environment_wins	4e45210e
 bsbzr32t	case	surface	g91ya9pk		dca64d36
+bsyazf7s	fn	verify/accept		covering_intent_exists	58d09029
 bszbb6dr	rule	repository/project	nv04nt80	r_no_text_the_language_refuses_reaches_a_tree	5b1af418
 bt1pq00t	case	language/ties	24k1sx5z		acb0a733
+btqa556r	fn	verify/rust_tests		resolves_to	3c15be79
 btrq5j70	section	repository/git		what_a_land_keeps	a2facb69
 bv7ac7r6	const	language/ties		role_none	92daa2a9
 bvfcy082	case	repository/project	ha956vbg		5952c521
 bvg8jxby	rule	repository/git	xk9thxnr	a_switch_keeps_uncommitted_edits	4fe467e4
+bvjf9st1	record	verify/accept		Cargo	501b0f74
 bvk4g3dp	case	language/ties	ny641a0b		c78bbd6f
 bvprf62t	fn	repository/git		commit_id	d0cc187c
 bvzfmgfd	case	hosting/layers/docs	xq02bapr		d66d0126
+bw4qnjyd	op	verify/accept	63h5wqpy	stale_intents	92f4e979
 bwar08zp	provision	language/ties	9s25sm7r		1ef73a03
 bwcsgw7s	case	repository/git	bgkkcq11		3ad968c0
 bwmam2jy	rule	language/ties	atk4eggw	look_keeps_the_newer_hash	53a11457
 bwxhvy9k	fn	hosting/layers/docs	jpej4mch	doc_map_seeds	ad12fba8
+bx8p5dn1	op	verify/accept	63h5wqpy	projected_size	5120fc05
 bxcb7gjw	op	service	2gep7fms	next	9f51055d
 by71fbjr	machine	hosting/host		supervisor_hold	60f6c12f
 by898zq0	case	hosting/host	2e32a3at		71f8644c
@@ -1518,6 +1682,7 @@ byee712t	const	repository/git		head_rev	c8cd034b
 byjg2e60	enum	service		HostMode	ab3fac74
 bymchb0g	rule	service	96dn7grq	r_a_service_is_reached_on_a_bound_socket	c8d7512f
 byvbnxsa	record	facts		NameUse	2967c1d0
+byw5p0h8	fn	verify/accept		was_hit	4a8eb4bb
 bz48zd2j	section	surface		finishing_a_job	a2facb69
 bz4erdnq	section	repository/project		a_start_writes_only_what_its_checks_passed	a2facb69
 bzh0nvxv	case	repository/project	y9g90qq1		ecb482d2
@@ -1531,6 +1696,7 @@ c0nntqa1	rule	hosting/host	2yavkj9s	r_made	d61d7790
 c0v2swf7	fn	language/base		path_change_is_removal	b1b43c22
 c14e9t6k	rule	language/base	wty53v8d	r_mint_key_unique	705a5560
 c1ahvma1	op	repository/checkout	8yp4g9jw	root	6d638e1c
+c23ke5g5	const	verify/accept		max_plan_revisions	03b982cd
 c25yggc4	fn	repository/project		as_paragraph	087b0495
 c27mdnp9	fn	hosting/host		backend_of	e6c9e5ec
 c2j2vxpv	rule	surface		r_changed_tools_are_told_or_still_owed	b79e91af
@@ -1541,6 +1707,7 @@ c2smexx6	enum	language/ties		ConfirmedOf	2a89d5b8
 c2zbray1	fn	repository/git		text_before	6039de70
 c3hera2m	op	language/ties	xn7rz7j7	standing	e93185d1
 c3yes3a4	enum	surface		FeedNote	34a5863e
+c45rzrwm	fn	verify/rust_tests		is_accepted	0dfa2678
 c4645fzp	case	repository/project	y9g90qq1		540773dd
 c47pak11	op	repository/project	g491v1t8	from_worker	4f7379da
 c48ycf50	case	repository/git	nbhrvdg1		ba57ca38
@@ -1582,6 +1749,7 @@ cfayjejp	op	facts	z5stqjp4	path	86f546ad
 cft66m7x	op	facts	5s6ak3cs	is_unless_returned	ace36889
 cg580prh	rule	hosting/host	x2h4ym0f	r_no_push_that_nothing_owes	573e8a2c
 cgk0fz91	enum	hosting/layers/docs		FenceMark	3cc0fe7c
+cgm9hks7	rule	verify/accept	k4np8bea	passing_takes_a_build_and_a_run	0750872c
 cgs41dty	rule	surface	e4e443x9	missed_events_are_marked	84bcf26d
 cgx32fkt	fn	repository/git		is_marked	143e1af9
 ch00s8ae	enum	foundation/form		FaultWhy	cd3bea1f
@@ -1609,6 +1777,7 @@ cnwzpxmz	section	repository/project		what_a_finish_does_with_the_design	a2facb69
 cp581189	const	surface		protocols	9a3ad959
 cp72wg7g	op	service	p96n9rv2	is_open	66fb5744
 cp7kb4gw	fn	language/ties		resolve_io_error	c64e96bc
+cph75gk1	rule	verify/accept	6yxsz5b6	a_patch_that_was_refused_says_so_for_every_test	f4211915
 cq50dnyh	enum	surface		Dispatched	eb31a883
 cq87z46g	op	language/ties	ffxwj33g	facts	2befb1ba
 cqbbwm80	rule	repository/project	nv04nt80	r_a_worker_never_writes_the_ties_table_or_the_settings	d87c5c06
@@ -1625,6 +1794,7 @@ csjrm5rr	rule	language/ties		r_merge_idempotent_and_ours_ff	25ef5341
 ct78wsn8	section	repository/project		what_tooled_mode_keeps_local	a2facb69
 ct8h7rq4	case	repository/project	yfqjb8pv		487dee57
 ctgkzn27	op	language/ties	yz3sjjj4	table	0eb1b40e
+ctx0x4w1	rule	verify/accept	pddw64rx	it_names_each_deferral_whose_reason_moved	7cd7bcfc
 cv5t2npy	fn	surface		caught_up	f588815b
 cv8z7r21	section	repository/git		names_a_person_or_git_writes	a2facb69
 cw2xr6yn	rule	language/base		r_words_wire_schema_distinct	50ce4bf7
@@ -1640,6 +1810,7 @@ cy1n73xt	rule	hosting/layers/docs		r_an_edit_of_a_section_leaves_the_head_as_it_
 cyt4e4r9	provision	language/ties	j77jh4gh		1ef73a03
 czb3yrkk	enum	language/ties		TieKey	1ab8fca2
 cztyrkm5	record	service		HostSocket	56f7ebaf
+d0azb7wm	fn	verify/accept		crates_touched	cac1a52d
 d0d2r3va	op	language/ties	ffxwj33g	fallen	e9ff6ad1
 d0zj4rq6	case	hosting/host	hy90k7yc		ae5d71e0
 d1425bvw	effect	language/base		edit_versioned	b4f9cd4b
@@ -1651,6 +1822,7 @@ d257x9bw	record	hosting/project/checks		CheckCall	28c04ef1
 d2f9jznm	fn	surface		defined	1d361cfc
 d2jmtfd5	record	service		Bind	201f59e5
 d2psxh0c	rule	service	0tbk3r9a	r_given_back	c12c3608
+d2r4e3w2	const	verify/accept		plan_header	ece569c3
 d35snsna	rule	hosting/layers/docs		r_an_index_is_written_after_the_pages_it_lists	fcd90e6c
 d36pp7rk	case	hosting/layers/docs	k2td3b0z		d77e0fae
 d38ra1gb	rule	hosting/host	7cx7x56m	r_a_session_that_waits_for_its_feed_is_said_so	04c2ff6e
@@ -1660,9 +1832,12 @@ d3p84wf3	rule	repository/project	9c63qgnv	r_a_node_with_no_tie_is_settled_by_wha
 d3s59pkc	transition	repository/checkout	ydmygkq4		8dfeff5f
 d3vnhscj	const	repository/git		remotes_dir	eed5b44b
 d468w42c	fn	hosting/layers/docs		line_has	db197065
+d4k4vmzp	case	verify/accept	rsr8zkyz		f64a94ed
 d5423j37	case	language/base	vecbaqk4		b68cbc1f
+d5j1mk87	rule	verify/accept	g033jv50	a_test_of_a_moved_statement_blocks_nobody	60c44faa
 d5sj4rsg	rule	repository/git	gfgwyfw9	a_fixed_commit_rests_on_its_inputs_alone	b657294d
 d5yemmtk	op	service	788y2yjp	session_ended	1dbd0ec8
+d5z0vqey	fn	verify/accept		last_name	2e9cd268
 d5zkkke0	case	hosting/host	mm5vesx2		4ef8030b
 d7ms30r1	rule	repository/project	mfzd1s5j	findings_wait_for_a_design_of_this_version	b50dab69
 d7x1kb3c	rule	repository/project	yprem673	r_the_refs_that_began_it_go	31190662
@@ -1671,10 +1846,13 @@ d8jnaywk	rule	hosting/layers/docs		r_a_heading_a_person_chose_stands	90882c50
 d8k2s7yx	fn	hosting/layers/docs		retitled_piece	6f566313
 d9qs6wb9	fn	hosting/layers/docs		due_section	e92d2b1d
 d9srs6rd	case	hosting/host	wf93ze27		03440177
+dase4nzs	fn	verify/accept		cargo_for	27cf0b3e
 dat10gcj	rule	repository/project	kh6ctt2h	r_a_finish_cut_short_finds_what_it_needs_again	126fdb59
 day1xhfh	enum	surface		ActsAs	4dc8efec
+db284mw8	rule	verify/accept	yckrgdtb	a_test_still_fails_each_lint_its_manifest_sets	4143bdcf
 db65mjqt	fn	repository/git		is_named_by_all	0302137e
 db8dq5ts	rule	repository/project	986c7pn9	r_only_a_design_that_says_tooled_starts_a_tooled_job	967bb407
+dbmynjj4	case	verify/accept	jd3qkdx8		e9d0e85d
 dbpd6krb	const	facts		FORMAT_VERSION	ca48290e
 dbxf1ay8	record	hosting/host		PollSees	2448d216
 dby0m85h	rule	repository/git	76w8dcnm	a_failed_read_names_its_file_unless_a_submodule_is_not_held	a52a59bc
@@ -1704,6 +1882,7 @@ dh44b8yj	fn	language/ties		takes_theirs_clean	36ec2f16
 dh62gxze	op	repository/checkout	14dpgcnz	holding	b9646f38
 dhsdna0n	op	service	qt57t982	returns	d04db200
 dhyjmcvp	transition	service	22xfpwtg		034758c6
+dj6dxxsf	provision	verify/accept	t5zj1gxa		1ef73a03
 djan410m	op	facts	5s6ak3cs	followed	b0169617
 djmj91am	fn	facts		at_most	b061d3a2
 djwb3f8d	op	repository/git	df7v2c7s	undo_land	e7e118c2
@@ -1719,6 +1898,7 @@ dnyekyzb	const	hosting/layers/docs		page_kind	5e4a9e35
 dpbe7fcs	effect	hosting/host		drop_worktree	4f9ea79c
 dphnwmww	rule	hosting/host	pz1qb6bb	r_a_worker_whose_call_left_is_told	d03d30a9
 dpsnkzt7	transition	surface	b4kwesxx		8cf670be
+dpw33va1	case	verify/accept	12b430jn		26bf0b01
 dpz2d3mm	case	service	eh3eh3rd		12667727
 dq2bdept	enum	service		CheckReply	6d7d3b1f
 dqma4gh8	rule	repository/git		the_exclude_file_gains_each_line_once	5213fff9
@@ -1737,8 +1917,10 @@ dw3f2djm	rule	service	0vj4d7j6	r_a_listed_session_belongs_to_its_own_job_whereve
 dwh3tn9j	fn	language/ties		editing_rows	e5aa04db
 dwj8knqd	op	language/ties	yz3sjjj4	untie	c1d77d51
 dwrtv5eb	op	language/ties	ffxwj33g	path	5872740c
+dwxhjwt7	case	verify/accept	5bc6pyx5		f32d600c
 dx0am7mb	case	surface	xwk0pj1d		60a7ae07
 dxb3gd6c	fn	hosting/layers/docs		is_written	906ebcc9
+dxvshczy	provided	verify/accept	ffxakgxn		1a63a975
 dxyb4v0e	fn	language/ties		resolved_shown_in	b0d2842b
 dxybqewz	case	hosting/host	rasg22gc		f2ced258
 dxz4tvmz	record	repository/project		NamedPlace	7e86b978
@@ -1750,6 +1932,7 @@ dzs5twwn	effect	hosting/host		tell_a_person	4c98fb00
 e00cdqkr	rule	hosting/host	mz2wsy1b	r_an_older_read_changes_nothing	4dd790a4
 e02yt9rf	rule	language/ties		r_merge_theirs_ff	3eac87ae
 e0j9n8ek	rule	repository/project	nv04nt80	r_a_person_never_removes_a_table	c48c55a4
+e0kzj0bc	fn	verify/accept		blank	77693c7f
 e0tcagx2	op	service	f7xn6a25	brief	fb7bac6b
 e1pxhrjx	fn	repository/git		is_brought	40a91c3e
 e1tpk4db	record	language/code		ReadFile	5cb8abce
@@ -1798,6 +1981,8 @@ ead9g14t	record	language/ties		UnreadRow	123f0a72
 eadqkcmp	rule	language/ties	ttwnd0p4	tie_ahead_validates_or_resolves	c1939285
 eakwfphq	rule	hosting/host	jz9txmze	r_never_past_the_most	c6b141e4
 eapsptsf	const	repository/checkout		not_found_kind	7886d799
+ebbfkn40	enum	verify/accept		SetBy	a9868341
+ebf190sv	provided	verify/accept	8t5zn9cx		59b2ce90
 ebk1dvzw	section	repository/git		a_refs_place_under_a_folder	a2facb69
 ebnasszr	record	language/base		Clock	7d0fed3f
 ebs5npx3	enum	hosting/layers/docs		DocPlace	6655289d
@@ -1811,12 +1996,14 @@ ected602	section	surface		verdicts_that_fit_a_notification	a2facb69
 ecxjndgr	transition	repository/git	pqyhy8d9		0a0a5d7a
 ed3541fy	fn	repository/project		laid_view	d4b1aeb4
 ed3tjq0p	enum	repository/git		FileMode	4a7b6af8
+ed614a5z	rule	verify/accept	mfav1bm0	a_patch_that_runs_leaves_each_listed_test_as_it_was	a30affe5
 edjb5arv	rule	surface		r_a_raised_event_reaches_only_its_speaker	d2ff6747
 edjrqxfa	record	hosting/host		AtRest	6aca5832
 edmfkm4x	const	repository/project		local_file	8e3afd11
 edn815wp	fn	service		serve	b965ecdf
 ednt3kbk	op	repository/git	maapzcf5	iter	223e0c75
 eefsrxjz	fn	foundation/os		os_error_failure	2c6cc6db
+eej8ssyj	provided	verify/accept	ra7te77t		7de10346
 eejkwnbk	provided	language/ties	kr70b00d		5a8c4657
 eekz0n6q	fn	facts		le_u32	191596a3
 eers0x9e	transition	surface	b4kwesxx		df8aec1c
@@ -1827,7 +2014,9 @@ efn8nfvb	type	surface		Chars	7b789a81
 efqzwaqd	case	repository/project	zkahcavm		1f23ac41
 efxp4agh	fn	hosting/layers/docs		unqueried	4468c290
 eg4mrp9w	rule	surface		r_a_claim_says_restarting_only_across_the_exec	dc080781
+egb5dk5y	enum	verify/accept		Unmeasured	54ba697d
 egqsqtsz	rule	service	22xfpwtg	r_a_socket_nobody_serves_leaves_no_file	7c7e0444
+egstter0	rule	verify/accept	thg99qf7	the_first_source_stays	767c1c0c
 egyr1xn3	fn	repository/git		merged_mode	3bf469ea
 eh02egxv	rule	hosting/host	ktjf112h	r_only_a_background_job_parks	5c53d3ee
 eh07x6ax	transition	hosting/host	x2h4ym0f		08636719
@@ -1844,6 +2033,7 @@ eknyx77v	op	repository/git	6f1q4hxv	root	669874c5
 eks25f7w	record	hosting/host		HandedAt	08f367b5
 eksqhp5v	fn	hosting/host		restored_from	a878557b
 ekyammzs	case	surface	4b24n6kk		15261c8f
+embrmr2h	transition	verify/accept	rphnxh57		71bd29d7
 emq72j2h	enum	language/base		Piece	6de1e5d5
 emqs3m2m	op	repository/project	yk9g0q0y	settles	7b061437
 en04a595	op	repository/git	df7v2c7s	deref	acfc7442
@@ -1877,6 +2067,8 @@ evqepgys	fn	repository/git		git_takes_ref	9ed878d1
 ew3kpkdv	effect	repository/checkout		take_claim	ae50efa7
 ewkf6ymq	fn	repository/git		changed_files	3617e06f
 ewyd1tmx	const	language/base		ties_table	14bb0a8e
+ex3n2pme	fn	verify/accept		item_reads_back	cddd324a
+ex48p3q8	fn	verify/accept		is_test_file	9e4cc073
 ey6bjse3	rule	service	4xdmcy2y	r_a_woken_loop_removes_its_socket	1149307a
 eyb8bt97	transition	service	22xfpwtg		a8bd451a
 eywhtp3x	enum	hosting/host		ReviewSlot	ade27e85
@@ -1884,6 +2076,7 @@ eyys3yrw	const	service		FIRST	9974df6f
 ez8zrzjn	record	repository/git		GitError	5b048b3d
 ezcgdmgg	record	repository/git		GitCaller	10987453
 ezf9yewy	case	hosting/host	ja10x9sf		49581258
+ezfxbqhg	transition	verify/accept	rphnxh57		c976217f
 ezv9ex0x	record	repository/git		Identity	3260cbe8
 f00s7gs2	const	facts		path_separator	73beb93d
 f0gtn232	rule	hosting/layers/docs	g8bjvm84	a_folder_with_no_plan_owns_every_page_in_it	f334bda5
@@ -1893,14 +2086,18 @@ f16kdvg4	case	language/ties	anjkwt8m		c10e4408
 f1k23s5k	op	repository/git	6f1q4hxv	checkout_of	393d8e55
 f1n7vbv8	case	service	1mwkdnkk		d8c3843e
 f2a31dh1	rule	hosting/layers/docs	h13xh3a4	a_rewording_is_not_written_over	9a67ad0d
+f2dkrdve	rule	verify/rust_tests		a_listing_and_the_files_beside_it_are_accepted	cbbe9ad2
 f2ecc7z2	rule	repository/git	sn5kkzs1	a_snapshot_is_the_checkout_as_it_stands	52b58acc
+f2n1tsyf	section	verify/accept		how_a_test_ends	a2facb69
 f2wj23r2	fn	language/ties		scan_paths	4f31281c
 f319b9jf	record	language/base		FileWrites	615a08c1
 f3br848q	rule	surface	qhhgjxwp	a_verdict_fits_one_notification	87dd3b52
 f3dx6k2c	case	language/base	n5dm5s0e		92007b05
+f3kv7t0x	case	verify/accept	zds1aq5e		a6327222
 f3mx994q	enum	repository/project		Resolve	36fa6abe
 f3psw95h	provided	language/ties	3r2ekdfs		cd900c89
 f3w7rzrs	case	hosting/host	xm0hgpk4		271005e7
+f48b76mb	rule	verify/accept	xfkg6qcf	it_passes_exactly_where_the_harness_says_ok	ef496125
 f4k15t0n	section	repository/project		one_call_of_the_design_tool	a2facb69
 f4qs0mws	fn	hosting/layers/docs		edited_owners	0a5ec90c
 f4s5cbx6	type	hosting/layers		UnitKey	47efabc3
@@ -1910,6 +2107,7 @@ f54xfajh	enum	hosting/layers/docs		DocsLayer	1d3f470c
 f59rbzj0	record	language/ties		RevisionItem	83569bb1
 f5f57fhy	fn	repository/git		ignored_by	92a92718
 f5mf7425	provision	workers/agent	313vf9de		1ef73a03
+f5n07350	case	verify/accept	2m7d8804		410dd454
 f5q7gjsq	enum	repository/project		Unmerged	4481b75e
 f61kn9jt	op	repository/git	df7v2c7s	remove_worktree	afe1d91d
 f68385rh	case	language/base	rksgcfe0		90ddda2e
@@ -1922,6 +2120,7 @@ f7prqxfw	enum	repository/project		StartState	b3b11c01
 f7qaw3pp	fn	repository/git		refs_listed	4c35fe71
 f7xn6a25	interface	service		Service	e60307b8
 f83wncw4	rule	hosting/host	vrp22nrj	r_what_it_waits_on_reaches_it	f57873cc
+f8c5qhne	section	verify/accept		how_a_table_keeps_any_text	a2facb69
 f8e3gerx	record	repository/project		Laid	a1fe865e
 f8erjham	rule	language/ties		r_link_display_format	19c63321
 f91yq45r	record	language/ties		ConfirmedTable	13443ba2
@@ -1931,6 +2130,7 @@ fazgkrn3	fn	facts		cut	384f3cd1
 fb070e3q	op	repository/git	6f1q4hxv	merged_at	d8fb075b
 fb49p6ad	provided	repository/git	k5gc0m0w		7dc68a9f
 fb6dnpzx	record	repository/project		JobRefs	8cacd53f
+fb7fb2jh	fn	verify/accept		clippy_there	8bf7e9e7
 fba6wx92	case	repository/git	wmxjqaxh		7f37edfa
 fbbwy368	op	service	v3663wwn	access	ed6b1697
 fbp6eyb0	record	hosting/host		ReaderNo	ea3be777
@@ -1947,6 +2147,7 @@ fd3pn2x5	record	surface		CallTarget	855248a5
 fdpd1fyr	rule	language/ties		r_edit_between_restamp_membership	0d5b419c
 fdqbnypd	rule	facts	tjvsnatk	a_printed_index_reads_back	7276023d
 fdthgj4v	rule	repository/git	094rees4	a_move_cut_short_loses_nothing	a18f44a9
+fdy330p6	rule	verify/accept		a_kind_reads_back	61884f52
 fegad745	case	hosting/layers/docs	jv49yj35		85c24af5
 femkwhqx	record	language/base		NameWord	f222788f
 fenfxfek	case	claude_plugin	9bf7yt4c		e8f6ac6b
@@ -1954,8 +2155,10 @@ feq3zjgj	rule	hosting/host	rncm3dr5	r_a_moved_head_always_counts	640e93a7
 ffk64hqr	section	hosting/host		when_the_supervisor_is_needed	a2facb69
 ffn270sh	record	repository/project		Part	a6952415
 ffvgafc0	op	repository/project	g491v1t8	from_person	9c452601
+ffxakgxn	provision	verify/accept	svecbk7k		1ef73a03
 ffxwj33g	record	language/ties		ResolvedRow	1dd82d19
 fg3a629y	record	hosting/changes		Row	63b70d5d
+fg3k73mg	rule	verify/accept	g033jv50	a_settled_test_guards_from_the_start	48a63343
 fgfmybys	machine	hosting/host		lane_running	18f11fcb
 fgg5h3sb	fn	hosting/layers/docs		resolved	cc85d833
 fgs7378v	fn	service		fact_heed	dad5a0dd
@@ -1967,8 +2170,10 @@ fk1zmvcp	rule	hosting/host	z3sc7dg5	r_a_job_keeps_the_mode_it_ran_in	8740e48d
 fkdb37zx	record	repository/project		FinishFacts	75195666
 fkmfxn2h	rule	surface		r_a_host_that_stops_is_said_to_stop_once	3c371321
 fksprzmm	enum	language/base		PathRefused	636ed352
+fksxkvxd	section	verify/accept		what_a_patch_may_change	a2facb69
 fm1xemrg	op	repository/git	6f1q4hxv	merge	fa77caa0
 fma1hcbh	fn	service		from_reply	9a60e86f
+fmyvqywt	fn	verify/accept		item_file	e076cd60
 fn97w2vd	fn	repository/git		edits_against	2721b3b1
 fnw9pkga	case	hosting/host	vxmpxm7e		1f7da65a
 fnyt7sfn	section	repository/project		applying_a_finish	a2facb69
@@ -1980,6 +2185,7 @@ fqvszpw3	op	hosting/host	8tdt679f	works	a0544b5d
 fqy0avg8	transition	repository/project	9wnyyzew		928e566f
 fr3hq5v3	fn	hosting/layers/docs	jpej4mch	doc_map_refuses	11dbedc3
 frj9t9f1	fn	facts		gathered	ca05389d
+frra92rg	op	verify/accept	8rj7dtqr	read	629378d0
 fryz0pdm	case	repository/git	s2bmp75q		d3584852
 fse9sbeg	rule	hosting/layers/docs	46x91j9h	an_item_a_person_placed_gets_no_second_heading	5a4409a1
 fsvb3ama	flow	surface			94389565
@@ -2018,11 +2224,14 @@ fz44td7f	case	service	87gbrkza		6f652483
 fzpqcth7	fn	hosting/layers/docs		pieces_under	f0b953b7
 fzx9wq5f	section	repository/project		one_land_at_a_time	a2facb69
 g027j7rf	fn	hosting/host		closed	a9895255
+g033jv50	fn	verify/accept		guards	3a5bc540
 g091rp2x	rule	service	31bjf6zs	r_a_dry_run_reads_one_thing	5d53efc9
+g0agqc5n	op	verify/accept	ym0xsmbc	iter	7fe11ba7
 g0gazdy7	fn	language/base		piece_is_non_empty_literal	c31ee6ee
 g0ssy66w	fn	repository/git		commits_of	c747f0d2
 g1c5q1bn	section	language/base		versioned_parts	a2facb69
 g1fbgpz3	enum	service		Target	fe693358
+g1h9r8cx	fn	verify/accept		rustflags	aa0bf84d
 g1tfeh93	rule	hosting/host	dzs5twwn	r_said	fe9d4fd8
 g22bpx26	case	surface	v0ngjg1d		79ec5b8c
 g24bjyc5	record	language/ties		TiesEdit	d2cbba44
@@ -2031,11 +2240,14 @@ g293zdfe	enum	hosting/host		Kept	b06eae9c
 g3w9vh9t	record	repository/project		LaidFile	140858b2
 g44afex9	op	facts	y9xpd5rb	inputs	7b394bd4
 g491v1t8	record	repository/project		Snapshot	4924de20
+g5h9kwy8	rule	verify/accept	bm2zf3dn	only_a_run_that_succeeded_finds_the_tool	249d206b
 g63wqpg2	machine	hosting/host		owner_turn	67ff3a30
 g697dx2t	const			fair_target_docs_test	00c3feeb
+g6d8tdzb	fn	verify/rust_tests		is_rust	54452637
 g73cq7hm	section	hosting/host		a_sessions_turn	a2facb69
 g787jr8n	rule	facts	22cfqw6h	the_lift_reads_what_the_driver_gathered	374db58e
 g7vkn6q4	fn	repository/git		landed_since	85d45742
+g824q9f5	rule	verify/accept	rphnxh57	a_run_builds_only_in_a_slot_it_holds	b0a0af1a
 g86e5x7m	rule	hosting/layers/docs	4n2z2np1	a_carry_back_removes_no_file	fd3743cc
 g89rqw59	transition	service	0p2m0e5h		cf3364a9
 g8bjvm84	op	hosting/layers/docs	xd7nkt11	orphan_files	e6f301eb
@@ -2048,9 +2260,11 @@ g9h6pvwg	case	repository/git	j69w8y2m		94871633
 g9nynnka	case	facts	cfayjejp		22e5be51
 g9wnpz3d	rule	service	22xfpwtg	r_a_client_that_finished_may_start_the_host_again	fbe31daa
 ga5r38cq	fn	repository/git		changed_paths	b0f54bce
+gagkh4xx	provided	verify/accept	pk9vngd8		1a63a975
 gapp3ay8	rule	hosting/host	b4zzef2v	r_remembered	b0715db1
 gatkt4z0	section	repository/git		what_a_writer_does_to_a_checkout	a2facb69
 gave9vbq	record	repository/project		ToolSaid	e7fe725b
+gb2qr3zf	op	verify/accept	63h5wqpy	validate	aab22e94
 gb315tep	op	facts	5s6ak3cs	is_always	002f6aca
 gb4wt1va	fn	language/ties		row_matches_item	2abdd241
 gbcehv75	rule	hosting/host	z3sc7dg5	r_a_start_that_asks_none_is_never_refused	a586ceb7
@@ -2060,6 +2274,7 @@ gc55abc3	case	repository/project	h23jy68w		27432ea1
 gc8ffs61	case	repository/project	wyf01hkn		b655e55e
 gca7t70w	via	repository/checkout			d0b82610
 gcckcxy6	fn	repository/git		refs_and_head_kept	edda433e
+gcn011p6	op	verify/accept	b3wskt6q	parse	73bdca51
 gcq9p5j9	enum	service		Fact	1d61c15f
 gct1bk7r	rule	language/base	nedf4ac7	r_save_clears_dirty	c923568f
 gdceqmfm	section	hosting/host		external_slots	a2facb69
@@ -2072,6 +2287,7 @@ gefvmzey	provided	language/ties	bwar08zp		ca38d173
 gev09dp7	transition	repository/project	9wnyyzew		2f738b5d
 gex43jf1	op	facts	z5stqjp4	exact	db02218d
 gf18begc	record	repository/project		NamedLine	22227f8d
+gf6j2a19	fn	verify/rust_tests		accepted_file	47b882f8
 gf8g2xsk	enum	hosting/layers		LandKind	da44aa95
 gfgwyfw9	op	repository/git	6f1q4hxv	commit_tree_fixed	e20ebee4
 gfhxxcmc	transition	repository/project	742rnc53		a665b51a
@@ -2083,7 +2299,9 @@ gh17vb1w	rule	hosting/host	59nq8dxp	r_a_worker_in_a_turn_finishes_it	7591d708
 ghs4f6t2	rule	surface	86vmf605	a_restarted_feed_repeats_nothing	0a4ce2d9
 ghts15jg	rule	facts		r_strengths_run_from_passed_to_always	c058037f
 gj3s3tcz	case	hosting/host	x4gz03x8		8ae6d8c1
+gj8et89j	record	verify/accept		Unrecorded	0eb69d7d
 gjb767kk	case	repository/git	bgkkcq11		f6446038
+gjmsdvgm	section	verify/rust_tests		where_accepted_tests_live	a2facb69
 gjns0gzx	case	repository/project	5796g945		08e7f1d5
 gk76zgj5	fn	language/ties		similarity_clear	ffc84dee
 gk7yz31k	const	hosting/host		idle_passes	8a0b081d
@@ -2115,11 +2333,15 @@ gsk2xmtq	fn	hosting/layers/docs		heading_anchors	7ad26596
 gspdh17n	fn	repository/checkout		listed_after	98a21639
 gt0xrk95	fn	repository/git		ref_steps	9ede2703
 gt8q49vg	provided	repository/git	sdg4r0s9		fd5f22aa
+gth8bc0k	fn	verify/accept		lint_tests_on_stubs	34ae4453
+gtp3xhgc	rule	verify/accept	7wa9ss1y	a_deferral_nothing_moved_stays	0fa988ad
 gts1sbdk	op	language/ties	9b01zae0	of_node	a22ba566
+gv307708	fn	verify/accept		mutants_end	64db9418
 gv6peq9e	case	hosting/layers/docs	1pxjyj7c		17845761
 gv8x4h8p	case	hosting/layers/docs	9ed0v32r		17845761
 gvbkcpf2	record	repository/project		Entry	8d1f6bac
 gvptzxwv	fn	language/base		is_conflict_mark_line	1856b070
+gvtgnmj4	op	verify/accept	q2bwpb12	parse	e6dd0327
 gvvjpv1g	enum	hosting/host		SlotState	5446b3d0
 gw013stx	transition	repository/checkout	ydmygkq4		c87c0dfe
 gw8449fc	rule	repository/project	742rnc53	r_a_refused_start_leaves_the_repository_as_it_was	704e82d9
@@ -2155,6 +2377,7 @@ h2j5pjgj	case	hosting/layers/docs	0cn1g7m0		149333d2
 h2kegb88	fn	repository/git		file_in	2f6acefc
 h2wybwqb	enum	hosting/host		LaneState	78a91dc9
 h32yknq9	section	surface		what_a_hook_is_answered	a2facb69
+h4amsphk	fn	verify/accept		is_copied	e02edeba
 h4nbyg5s	record	service		BriefQuestion	cd846aa5
 h4nq1nrk	transition	service	y8m4mhxs		6dd8e65a
 h4wmmcg7	case	hosting/host	2e32a3at		831ed9a3
@@ -2191,6 +2414,7 @@ hcx03f4z	section	language/ties		ties_folds_and_queries	a2facb69
 hd66qyez	section	repository/git		objects_by_their_kind	a2facb69
 hdhnsg92	effect	hosting/host		apply	56f425dc
 hdjv50wq	op	repository/git	8habjfk9	ended_unmoved	6a1a74ab
+hdv4ecg5	type	verify/accept		Tree	0f7c618b
 hdzpb46a	const	hosting/layers/docs		external_schemes	e459b1e3
 hebcv44x	rule	hosting/host	eksqhp5v	r_a_line_a_crash_cut_short_costs_only_itself	cd81f026
 hedr41y7	rule	hosting/host	ja10x9sf	r_held_work_goes_on_or_goes_to_a_person	48a52511
@@ -2204,6 +2428,8 @@ hgf294mf	case	repository/project	0wvbjf7k		051c1bf9
 hh7kmp1s	fn	hosting/layers/docs		tie_cell	1bff2fe1
 hhge49k5	rule	repository/git		work_merged_whole_landed_at_its_base	a7d5c68a
 hhwxzxn2	rule	service		r_an_engine_fact_is_heeded_as_the_engine_says	06dc95b7
+hhz9sm6m	effect	verify/accept	yfc54gxr	name_source	8af8fe95
+hj1b7x7w	const	verify/accept		clippy_bound	f75fd6d4
 hj1g92ga	record	hosting/layers/docs		PlannedPage	100ebd67
 hj2w15qd	section	claude_plugin		the_launcher	a2facb69
 hjd2q1rw	case	hosting/layers/docs	rzxagshx		cce5abb6
@@ -2211,6 +2437,7 @@ hjn9egrx	fn	hosting/layers/docs	84mb4fse	document_polishes	debf2d67
 hk5vqagg	fn	repository/git		tree_files	4c912c11
 hk7grnv9	section	hosting/layers/docs		page_outline	a2facb69
 hka6bw21	case	service	fgs7378v		e30adf30
+hkfadsaz	fn	verify/accept		test_source_in	77da60fd
 hkvp930f	case	hosting/host	t15vsdhc		a7b46933
 hm4e8azq	transition	repository/git	pqyhy8d9		c2319783
 hmasj1mx	effect	repository/project		point_refs	737e69d5
@@ -2224,6 +2451,7 @@ hpjjmcsh	fn	repository/git		file_of	755a09a4
 hpp90d82	rule	service		r_plumbing_is_no_tool	06582ce5
 hq2q06cr	rule	surface	qhhgjxwp	the_rest_is_read_with_a_tool_it_has	adfc38bc
 hq9064w6	rule	service	y8m4mhxs	r_a_finished_end_is_not_repeated	a7a462cf
+hqafw3xk	const	verify/accept		placed_header	4f3488d5
 hqb1nkx7	enum	surface		HostHeard	5c31e202
 hqdwy92n	rule	surface	9ewbyp7a	holding_may_change_the_tools	f0d8c62b
 hqqhw51n	rule	service		r_an_event_has_one_word	ae3853bc
@@ -2237,6 +2465,7 @@ hrzfh41c	fn	language/ties		count_tests_with	a54c6617
 hs671xpd	rule	hosting/host	hdhnsg92	r_one_move	b74c70a4
 hsahkmc9	enum	foundation/os		Exit	76f5d65c
 hsdhq7bc	case	repository/project	yf9dj74x		c395ee53
+ht8d2rwe	fn	verify/accept		item_hashes	5da25db9
 htcg95e2	fn	language/ties		confirmed_row_text	b9fb19c0
 htf7vykg	section	hosting/layers/docs		fences	a2facb69
 htjh8nda	fn	language/ties		at_of_code	680373a5
@@ -2251,6 +2480,7 @@ hwy4k4nr	case	repository/project	jykvpyy5		d6280e32
 hx1dgh5x	rule	repository/project	7wzq5r5w	r_both_sides_rows_reach_the_tree	d9c07b3f
 hx45nhxq	rule	surface		r_a_merged_tool_shows_each_shapes_fields	5117b778
 hxh47j8y	fn	repository/checkout		taken_as	85613c87
+hxsbnwmv	section	verify/accept		what_goes_stale	a2facb69
 hy2vpa30	fn	repository/git		logged_line	6b79604e
 hy90k7yc	transition	hosting/host	x2h4ym0f		7655b4c4
 hyeknhpy	case	hosting/layers/docs	w3gwjdtq		eac667e7
@@ -2279,6 +2509,7 @@ j3k16k86	fn	repository/git		file_name	34e195a0
 j3tzdxkp	enum	workers/agent		HookAnswer	26be46d3
 j3w7cwms	fn	repository/git		land_checked	8b9d4739
 j3xpppdf	type	language/base		ObjectId	63c51d75
+j43s2teq	rule	verify/accept		a_patch_changes_only_files_the_run_copied	d11e4292
 j44wajy0	op	repository/checkout	b6tk0f8a	of	996602b2
 j4esrbgx	record	hosting/host		Owner	e0787e80
 j510st44	rule	repository/git	djwb3f8d	an_undo_brings_the_checkout_back_by_the_lands_rule	06455cdb
@@ -2315,6 +2546,7 @@ jbyqbc89	fn	repository/project		message_of	5a58e769
 jccbyb8w	fn	language/ties		after_reason_tag	d144da82
 jcn9tn3w	record	language/ties		Link	a01fb07a
 jcv7m4s1	record	repository/git		ReflogReason	8b74cc70
+jd3qkdx8	fn	verify/accept		target_roots	7613bc43
 jd66t2rz	record	service		Question	4117c7df
 jde9yj9e	enum	service		ReviewOf	d8a43369
 jdfftzts	op	language/base	k0f4w5y4	held_in	e1641124
@@ -2322,10 +2554,12 @@ jdg7xv4n	case	hosting/layers/docs	rzxagshx		7d66fcad
 jdkqezr9	rule	service	y8m4mhxs	r_a_write_that_failed_changes_nothing	9426003b
 je11ffec	rule	repository/project	v1zw99mm	r_a_project_has_one_name_in_every_design_that_imports_it	3fab6176
 jea0ccc5	fn	hosting/layers/docs		same_piece	8a6226c4
+jeahk4p7	enum	verify/accept		LintLevel	0b314c33
 jf3s4xc7	fn	surface		checked_by	1237bfaa
 jg5nrzys	fn	surface		outcome_of	96c13a9a
 jh6r99s3	record	language/base		Digits	3c49de2d
 jhed4n2r	effect	repository/git		begin_call	fdb8e952
+jhnqqmmg	transition	verify/accept	rphnxh57		a53d5597
 jjcry9ak	fn	repository/git		tree_named	af49229c
 jjhzhhac	record	repository/project		CommittedDesign	28a5ea17
 jjmgcd6g	rule	hosting/host	jpdtgxsb	r_a_runtime_that_measures_nothing_finds_none_hung	802d571c
@@ -2338,6 +2572,7 @@ jn165apz	rule	hosting/host	s59t9cx7	r_next_poll_says_so	9efeb3f0
 jn3p9je1	rule	hosting/layers/docs	qrw5g8jk	a_section_stands_only_under_live_headings	989390d9
 jn9sxxmy	enum	hosting/host		TurnEvent	ee1aa64c
 jnh08scc	record	hosting/changes		RowId	d72c5544
+jnyeqnz0	op	verify/accept	63h5wqpy	pending_inline	ed68da3b
 jp7cf28j	fn	repository/git		blob_named	658e8c0b
 jpapeh8z	op	service	0z1nt4cb	speaker	22b90943
 jpb1s9et	rule	hosting/host	nbb6k5fj	r_an_open_event_brings_a_lost_supervisor_back	4f09df16
@@ -2354,27 +2589,35 @@ jqawycck	fn	surface		carry_text	ea38b860
 jqf3p1m9	rule	service	kkvtr3j4	r_the_claim_goes_after_the_socket_and_the_service	120c6ad3
 jqmc9gyk	section	repository/git		the_steps_of_a_land	a2facb69
 jr1dke9s	effect	hosting/host		forget_notes	bdc022a3
+jr6jbfvv	op	language	n9cz1g56	truth	d55cea09
 jrecyrsh	record	hosting/host		CheckCall	080cd68b
 jrfkg6w0	fn	repository/checkout		worktrees_at	5dcf5f81
 jrktshp6	section	service		read_by_the_crates	a2facb69
 jrzvz6kb	op	hosting/host	69cvmttm	kind	c0f146ea
 jspda15y	case	surface	f4whrkw2		9b76f75c
+jtbj72fq	case	verify/accept	bkgy5zm5		bacbb48a
+jtg00n7f	case	verify/accept	4v92zbpv		3a0cc15c
 jthkr84m	case	service	e8dpegtx		f0ea5161
 jtr96ej5	type	hosting/host		positive	7b789a81
 jtxybmjf	op	service	xmdwpzqb	kind	82e51a7b
 jv36zcdw	fn	language/base		words_wire_consts_valid	63df9a9e
 jv49yj35	fn	hosting/layers/docs		states_value	1abc2bc2
 jv6rcm4b	enum	service		Fate	357a0bf7
+jvtgx0rp	component	verify/accept		cargo	66e64116
+jvyk8bc3	section	verify/accept		lines_no_test_ran	a2facb69
 jw05qg8a	fn	repository/git		own_patch_applied	563f8924
 jw4b6wqn	enum	language/ties		Absent	faed1635
 jwfrg4tw	rule	repository/checkout		holding_of_answers_one_repository	1c8385c4
 jx113an7	record	foundation/os		Emitted	6dc9094d
+jx31ntjw	fn	verify/accept		target_built	00b4843d
+jx73p9bf	fn	verify/accept		in_scope	e3823688
 jxfyt7rg	op	service	bk9bg9jh	tools	5c95671c
 jxmw04t3	rule	language/ties		r_confirmed_text_round_trips	3b994ef2
 jxt4690e	fn	surface		listed_roles	546aacb9
 jxzz5h3f	rule	repository/project	68bdc105	r_copies_of_an_earlier_merge_are_kept	8b56b6a0
 jy1m64as	enum	repository/project		JournalStep	896a0d41
 jykvpyy5	fn	repository/project		ties_conflict	e8620f86
+jyvjekeq	fn	verify/accept		refusal	9f5ce58d
 jz1xak2t	enum	repository/project		ProjectFinding	31131c7e
 jz28a1dt	enum	language/base		CommitOrigin	ab77f092
 jz3se8xm	fn	hosting/host		session_name	09c8513d
@@ -2384,9 +2627,11 @@ jz9txmze	fn	hosting/host		poll_wait_secs	ade30219
 jzx7v9ca	op	language/ties	t0jm0dk5	recorder	414fc965
 k039ezh8	rule	service	9aph99s6	r_a_named_socket_tells_only_whether_a_host_answers	079349f5
 k06kn607	transition	repository/git	xah60dh3		fe98c327
+k07fgza9	rule	verify/accept	bw4qnjyd	it_names_each_intent_whose_statement_moved	21f6f0e7
 k0cdwgkh	fn	surface		call_named	6f12a44f
 k0efdj6g	case	hosting/layers/docs	3g55ystt		caa36862
 k0f4w5y4	enum	language/base		ConflictMarker	7da33fd5
+k0j3ypk5	section	language		read_by_the_crates	a2facb69
 k0jhkq1v	enum	surface		Routing	20c9ee59
 k12dh053	enum	surface		ServerTold	76c342bd
 k19v7e6m	rule	repository/git		only_a_reading_opening_has_a_directory	ee1f1b8d
@@ -2408,16 +2653,19 @@ k43c00sy	enum	repository/git		Rule	733ffbfa
 k45eje8r	rule	service	9y0198dk	r_a_worker_holds_no_other_role	0c49a32d
 k4c9tskr	fn	service		job_hash	dce4023a
 k4h43wah	fn	repository/git		files_in	d5b46401
+k4np8bea	fn	verify/accept		test_ends	7efd15d7
 k4zczzwr	rule	hosting/layers/docs		r_a_layer_runs_after_its_upstream	7f3ed99e
 k50y6v95	rule	hosting/host	ppgk29qj	r_one_move_is_told_once	3b30e600
 k54gqr0s	fn	language/base		clock_now	7f492504
 k582ht91	record	facts		DefPath	a9caed24
 k5b3m7yc	case	repository/git	kc3d589q		289e6cb1
+k5ejncdf	fn	verify/accept		item_path	dc015fea
 k5gc0m0w	provision	repository/git	ez8zrzjn		01ffacb8
 k5nxjjh0	op	language/ties	f91yq45r	get	9878a980
 k61w3z68	case	service	r77s76rg		08b4a262
 k69w2s28	rule	repository/project	q15fzb98	r_an_empty_command_in_a_checkout_ends_the_search	6ead7ce9
 k6d6c4wc	enum	hosting/changes		TaskHolder	49cd8694
+k6s19n45	rule	verify/accept	mfav1bm0	a_refused_patch_is_never_blamed_on_a_test	01e8d801
 k6xa5mng	record	repository/git		Facts	b38ef388
 k7e3an12	rule	repository/git		a_checkout_that_holds_the_tree_has_no_edit	016ada4a
 k7mhtx5j	fn	language/base		failure_of_the_files	2cf095ac
@@ -2436,11 +2684,13 @@ kc3d589q	op	repository/git	e4m6ath1	entry	c8741ea8
 kc6e8aa2	effect	repository/checkout		write_ignore	a65676dc
 kcc362t3	fn	repository/project		written	5a689ab9
 kcce8shb	op	language/ties	z1vyzpar	has_moved	b465eec2
+kcxmc2p5	record	language/code		CodeSurface	b662b84a
 kcy1mgf0	rule	hosting/layers/docs		r_the_kind_declares_every_code_and_row	61308ff3
 kd1pxxbk	op	language/ties	ffxwj33g	lags	8a41f3d2
 kd210k2r	fn	repository/project		laid_by	c93482ff
 kd31g4my	rule	hosting/layers/docs	m1d73fh1	r_inline_code_opens_no_fence	75dc81a0
 kdanemma	op	repository/project	wrjcdt4z	unread_since	321aee47
+kdfq7xwp	case	verify/accept	yckrgdtb		60e39c40
 ke3g6vpz	section	hosting/host		a_read_asked_again_replaces_the_older	a2facb69
 kfpdtdv7	op	language/ties	z1vyzpar	empty	5f2f1095
 kfqdg4n7	case	service	fbbwy368		38b751fc
@@ -2451,6 +2701,7 @@ kg0t2d23	section	repository/git		the_default_branches_and_their_copies	a2facb69
 kg57wqy8	section	repository/git		what_a_land_refuses	a2facb69
 kgtvvbh1	case	hosting/host	t15vsdhc		8b0d0de9
 kh6ctt2h	machine	repository/project		finishing_a_job	6ef97463
+kh7x74he	fn	verify/accept		copied	58dd47ad
 khsw6kx1	fn	repository/git		commit_written	b23935e2
 kjakj5ht	record	hosting/host		Ruling	548f5f68
 kke40s9c	section	repository/project		reading_it	a2facb69
@@ -2471,6 +2722,7 @@ kp20tdxp	op	repository/git	6f1q4hxv	write_tree	9300d25c
 kpbwam6f	fn	repository/checkout		main_of	1f8b08c6
 kphtj6m3	op	language/ties	g24bjyc5	nodes	9a9d88af
 kpsptkyy	rule	hosting/layers/docs		r_a_place_in_one_file_is_its_heading	1e6b8334
+kptc5xha	section	verify/accept		what_a_placed_test_was	a2facb69
 kq7kd7c3	op	service	f7xn6a25	run	39d80122
 kqea3grv	section	foundation/os		read_by_the_crates	a2facb69
 kqh4eegr	rule	hosting/layers/docs	3vh4zz7t	a_page_that_leaks_or_never_closes_is_found	752c0e39
@@ -2491,6 +2743,7 @@ ktt8k7w8	case	surface	vq6dxk60		8b2d76ac
 ktwgtvfj	fn	repository/git		untracked_read	6e61ffe6
 kv463pkh	fn	language/ties		follow_span_matches	d1bab231
 kvxgsz4q	section	hosting/host		one_answer_for_each_check	a2facb69
+kwm2bd6k	fn	verify/accept		plan_is_sound	ec24eaaf
 kwsffr0z	case	hosting/layers/docs	rzxagshx		6a3a8582
 kx2bndan	enum	repository/git		Unmoved	29b7d0c6
 kx3jghsn	case	repository/git	s2bmp75q		f7ed85bd
@@ -2533,6 +2786,7 @@ m6geart3	op	service	f7xn6a25	finish	5dbaf409
 m76yaayb	op	language/base	tan063v0	declared	70cf50ed
 m7d90dzn	case	repository/project	zkahcavm		17845761
 m7szaqa8	fn	hosting/layers/docs	84mb4fse	document_finds	1c3a540a
+m84bbn99	op	verify/accept	69zj3sj2	read	a8724b75
 m89b0zps	case	hosting/layers/docs	k2td3b0z		3a83bde4
 m8a9fbps	fn	hosting/layers/docs		heading_at	1cb11676
 m8gmh4nf	transition	hosting/host	x2h4ym0f		78b9918a
@@ -2541,6 +2795,7 @@ m8ykybmc	const			fair_ties_lint	47646488
 m99jgqej	enum	language/code		ItemKind	b4e8f018
 m9gzz287	rule	service		r_a_worker_has_one_way_to_hand_back	37552593
 m9ypdpjg	fn	language/ties		key_lt	2f3f994a
+ma6rnbeg	fn	verify/accept		manifest_of	ec5d5ced
 ma9yjctb	const	repository/checkout		runtime_dir	70986c7f
 maapzcf5	record	repository/git		CheckoutFiles	7e12d6b9
 macc85cy	var	service	gn04er3k	held	0320961b
@@ -2558,8 +2813,10 @@ meawqq6a	section	hosting/layers/docs		markdown_cut	a2facb69
 mettqb21	const	repository/project		settings_file	ea87c69f
 mevqqkm3	fn	service		standing	01853b0c
 mf3hmkb4	op	service	f7xn6a25	feed	c8c73771
+mfav1bm0	fn	verify/accept		patched	0a69e179
 mfc7v0ys	op	repository/git	ez8zrzjn	unlisted	f9b5b3a8
 mfzd1s5j	op	repository/project	dyrrjfhj	findings	65cb21f1
+mg1jktre	fn	verify/accept		joined	ec166adf
 mg6m0t8f	enum	hosting/layers/docs		LinkProblem	322ce386
 mg8pdrcz	rule	repository/project	e7sjtxph	r_an_edit_that_does_not_merge_stays_as_the_person_left_it	9cfc7912
 mgh51yrz	const	repository/git		objects_variable	14dfd3e7
@@ -2577,6 +2834,7 @@ mjn530t6	fn	language/base		part_dirty	b0a0d22f
 mjt0yef4	fn	language/base		is_conflict_marker_line	289c9548
 mjwmpkab	fn	repository/project		host_run	8280e5fd
 mkp5rye2	op	repository/checkout	14dpgcnz	whole_write_root	acc2c91b
+mm3h3dpw	case	verify/accept	yckrgdtb		845887b9
 mm5f0p7h	record	language/base		PlainPath	81850028
 mm5vesx2	fn	hosting/host		committer	f4035f00
 mma4tzh8	case	language/ties	yjpyfc9y		6f7ebe44
@@ -2589,6 +2847,7 @@ mnbpa6p7	record	foundation/form		Printer	33e31c73
 mnk15q9x	case	hosting/host	vxmpxm7e		fe915898
 mnqhdset	case	language/ties	24k1sx5z		d1f166cf
 mnvv5kr9	const	repository/checkout		commondir_file_name	424c7d7b
+mnzqsrcw	op	verify/accept	ym0xsmbc	get	8a297076
 mp2ajmkw	rule	hosting/host	0j2q67r2	r_no_holds	f9886a91
 mpcb77hj	enum	service		Ran	ddc2db7b
 mprbah7q	case	repository/git	bbnjxwa0		eba4a9f6
@@ -2597,6 +2856,9 @@ mpxnc09r	transition	service	0p2m0e5h		35db6d80
 mq37vj3h	op	repository/project	wrjcdt4z	landed_point	ab4fa4c2
 mqfa3wcj	enum	hosting/host		ReviewReply	5565b605
 mqtp61z4	case	hosting/layers/docs	cdy9tvjs		565b8378
+mqxrms7q	fn	verify/rust_tests		integration_tests	c1705cda
+mrjf7493	op	verify/accept	t5zj1gxa	parse	2117aee8
+mrkxe88j	record	verify/accept		Slot	40afc18f
 ms1a4aj1	enum	service		NextStep	475e7805
 ms33y3mb	case	surface	z3axxmds		c008e915
 ms7gwqwy	op	hosting/changes	5q637pr1	heed	9440f8d5
@@ -2616,6 +2878,7 @@ mx3fdha6	record	language/base		Outlined	084ce053
 mxhgpnjt	fn	repository/git		sorted_keys	e907411b
 mxs4paqf	op	language/ties	jcn9tn3w	holds_node	d84ce498
 mxtgfkgy	case	repository/project	y9g90qq1		0d80af21
+mxyfjf68	rule	verify/accept	6jtp8dxd	it_lists_the_tests_of_fresh_intents_alone	67c52c77
 mxzxap11	case	surface	r9fw04th		7803e0a4
 mycnd8ne	enum	language/base		Severity	5e2a65fd
 myncyych	transition	repository/project	9wnyyzew		46572e93
@@ -2633,6 +2896,7 @@ n0sw3vhn	record	language/base		RuntimeDir	f6186e46
 n0yy92wz	fn	repository/checkout		opening_fault	286175a9
 n10kpq8q	record	language		DocMachine	89171e20
 n1158rt2	case	repository/project	18yy86bj		972b2c22
+n13jdnrg	provided	verify/accept	dj6dxxsf		08e1224d
 n15txv6x	op	repository/project	g491v1t8	with	2e0db02b
 n183we7f	section	hosting/layers/docs		seeded_plan	a2facb69
 n1j956f4	rule	surface	cv5t2npy	nothing_old_or_meant_for_another_is_there	a6ab9961
@@ -2654,6 +2918,7 @@ n5dm5s0e	fn	language/base		code_weigh	32c77603
 n5j16vd1	rule	repository/checkout		checkouts_list_only_where_the_shared_directory_opens	13ad5201
 n5jynfj3	record	hosting/changes		Decision	aaf51906
 n5k03xmd	fn	repository/git		patched_as	a04ba479
+n5myqxre	op	verify/accept	ym0xsmbc	diff	9ee5ecff
 n6yeqdjb	transition	surface	j5t7nez3		179d3fce
 n7msa0gx	const	repository/project		max_lines_per_deliverable	e453f533
 n7w676xx	record	repository/project		LocalFile	569b75f7
@@ -2663,7 +2928,9 @@ n8q1w4bn	op	foundation/form	wybr143b	read	86a5ac9a
 n8qext56	rule	service	jpapeh8z	r_a_worker_speaks_for_no_one	fece3d24
 n8s9rq6z	record	hosting/layers/docs		PlanStart	b13e4ff7
 n8tyy602	record	language/ties		TiedParts	afdad3d6
+n91m8dqq	enum	verify/accept		TestKind	04470965
 n96cq3c1	fn	surface		bounded_refusals	8d21c12c
+n9cz1g56	record	language		Deliverable	9ade4c08
 n9xj89gn	fn	language/ties		row_keys	58df768b
 na0hnaf7	op	language/ties	t0jm0dk5	verifies	a435ec2d
 na6baes4	op	repository/project	aw6v250f	drop_begun	507397c4
@@ -2679,6 +2946,7 @@ nbhrvdg1	fn	repository/git		rename_of	06396198
 nbwsmxfp	rule	hosting/host	xm0hgpk4	r_a_person_and_the_supervisor_speak_for_themselves	5a2de4a0
 ncd36h0d	case	hosting/host	fvr3k742		e6e47bb3
 nceq90tv	fn	repository/git		squashed_at	97c9ed1f
+nctmfvq9	fn	verify/accept		test_source	5fbce7d3
 ndb5y577	const	hosting/layers/docs		markdown_extension	ad34e39a
 ndvkpxvp	rule	language/ties		r_resolved_shown_in_item_hash	bc571f83
 ndz111xf	rule	hosting/host		r_only_a_reviewer_and_the_supervisor_stay_off_the_worktrees	348d15f6
@@ -2696,16 +2964,20 @@ ngpsz3cp	record	repository/project		NewMessage	cdac1634
 nh07epn9	rule	repository/project	9wnyyzew	r_a_begun_land_names_its_commit_and_its_base	89a44361
 nhf38e9f	rule	repository/project	8kgys44j	r_a_host_commits_on_a_default_branch_only_by_the_settings_word	4dcdd474
 nhwhynkr	case	hosting/host	g027j7rf		c818e51e
+nj39v5cb	case	verify/accept	4v92zbpv		1497a6cc
 nj6dk4xd	component	surface		mcp_server	b016a1d4
 nk14z7k6	rule	hosting/host	m16px6b5	r_first_hold	5b61caf6
 nk4v15xp	fn	hosting/host		left_at_the_end	fd2723d6
 nkagj9wf	case	service	jtxybmjf		420de738
+nkev9hpe	case	verify/accept	83h7bb6c		03b482bf
 nkgrnx1b	rule	hosting/host	x2h4ym0f	r_one_push_then_a_stall	f0a36baa
 nkj1cztk	rule	service	0p2m0e5h	r_a_line_the_peer_refused_goes_to_the_next_feed	df80b8c1
 nm8c1x7c	op	repository/git	6f1q4hxv	remote_tips	7dd0211a
+nmnfc2m6	section	verify/accept		what_a_test_and_a_patch_are	a2facb69
 nmp60jdk	case	hosting/layers/docs	rzxagshx		52cf08f2
 nmrr5nx8	rule	hosting/host	x4gz03x8	r_a_launched_session_acts	c2f544ce
 nmwk7ata	rule	hosting/layers/docs	g8bjvm84	a_planned_page_is_no_orphan	b56ec724
+nmx5x3n9	op	verify/accept	63h5wqpy	default	eef5fe34
 nnm3bxv8	rule	language/base		r_code_family_rejects_duplicate_word_or_spelling	0e51a6cd
 nnx63f7f	transition	hosting/host	g63wqpg2		7d7c0de9
 np7e71zq	op	service	f7xn6a25	turn_ends	c478ec92
@@ -2730,6 +3002,7 @@ nrvcwdsx	record	repository/git		Defaults	df0cfd67
 nszhbgr2	case	hosting/layers/docs	1pxjyj7c		58d4422e
 nt0d3kjs	case	repository/checkout	rxab5m8f		c8bae936
 nt6vvyj2	case	surface	743ac7cg		f7d2e7c5
+ntrg4vdz	const	verify/accept		test_bound	f75fd6d4
 nttbvxr3	case	repository/git	bbnjxwa0		71c3eac6
 nv04nt80	fn	repository/project		taken	ae84010b
 nva4g7bg	rule	service	54aakpgw	r_two_known_ids_decide	3a623c18
@@ -2751,6 +3024,7 @@ nx04q93c	record	surface		Follower	2aa2eaef
 nx0sxs1k	rule	service	mevqqkm3	r_a_job_whose_session_ended_is_parked	312d6bc0
 nx9x0y21	rule	hosting/host	kt4h1q46	r_no_hand_back_of_a_task_nobody_read	2b2d6db2
 nxj3nhh3	rule	surface	18mcpw25	an_asked_mode_never_launches_the_orchestrator	d6047b79
+nxnzpzkv	section	verify/rust_tests		who_writes_a_crates_tests	a2facb69
 nxpm0b4f	case	service	7kydt5v5		7d88f987
 nxr87z71	fn	repository/git		is_one_line	4ac77705
 nxws1ntc	record	hosting/layers/docs		DiagramScan	26e1350e
@@ -2760,6 +3034,7 @@ nyd2d2qw	op	language/ties	t0jm0dk5	test_statements	8d7ad8aa
 nyncachv	type	language/base		PartVersion	7a7898ee
 nyrfzbnw	fn	hosting/host		attention	38c39430
 nyrmyt7t	rule	repository/project	986c7pn9	r_a_tooled_start_finds_no_local_path_on_the_job_branch	4adaeab6
+nyv8vtd5	rule	verify/accept	xfkg6qcf	a_missing_name_ran_no_test	b1920896
 nyxmfkz6	record	repository/project		Planned	fe16b453
 nz3h14ad	fn	repository/project		git_merge	89c0d955
 nzhf8d73	rule	language/ties		r_confirmed_item_is_a_code_tie	103b91ee
@@ -2791,6 +3066,7 @@ p52d6j40	enum	language		ConstLiteral	ac1702f8
 p52t97ee	transition	hosting/host	x2h4ym0f		5f35c144
 p575sw5j	rule	repository/project		r_a_workers_words_never_read_as_the_hosts_cause	5c707be1
 p57a9hjy	case	service	z2d6a5n8		70501c50
+p5dcxx2q	fn	verify/accept		source_stands_in	7e19c349
 p6n9rdhx	const	hosting/layers/docs		valid_headers	c24a55d2
 p6nzzd69	op	language/ties	t0jm0dk5	role	71dbea7f
 p7y1hht3	effect	hosting/host		carry_events	25e9b257
@@ -2799,13 +3075,17 @@ p807jvj5	section	repository/checkout		claim_lifetime	a2facb69
 p8emzts0	fn	language/base		unparsed_fails_invalid	a255b8d9
 p8j3e69h	fn	hosting/layers/docs		plain_plan	c0b77c31
 p8rfyw4e	enum	repository/project		Start	5bfd905c
+p8v2mvfv	op	verify/accept	svecbk7k	is_settled	31997fe7
 p90pmm02	case	service	1mwkdnkk		4991f6c2
 p92eemk8	rule	surface	2esbyr0t	dropping_is_recorded	602be772
 p96n9rv2	enum	service		EventWaits	132cda5b
+p9gww6td	rule	verify/accept	gb2qr3zf	it_names_a_fault_exactly_where_the_plan_is_unsound	b608065f
 pa0w0p1v	enum	repository/project		DefaultReach	412e5805
 pa9zwagd	enum	service		FeedItem	01743d9c
 pac17sbt	case	repository/project	dknakx5k		93909940
+paghs2yc	case	verify/accept	83h7bb6c		c7d36d98
 panxb0pg	op	repository/project	kyvfzzxc	again	c965c5a5
+pazfy51g	fn	verify/accept		read_placed	5494d344
 pb0rxma3	effect	hosting/host		hold_worker	0f82097b
 pb3k9wpf	op	facts	2qkz5gbs	is_source	5b06c3e1
 pbch5mxh	fn	language/ties		tie_held_path	ff41a7e9
@@ -2813,24 +3093,29 @@ pbdpjsnp	rule	language/ties	2d7aypbd	retain_tied_drops_exactly_the_untied	eb96d4
 pbjka8v2	rule	facts	gex43jf1	exact_only_of_the_place_itself	969859be
 pc18m376	fn	hosting/layers/docs	84mb4fse	document_stands	dfbc7933
 pc69p072	op	repository/git	6f1q4hxv	files	21e13124
+pc6pzzh8	op	verify/accept	8rj7dtqr	call	938c250a
 pca4nvph	rule	hosting/host	x2h4ym0f	r_a_turn_that_owes_work_is_pushed_on	14e02e4f
 pcheaqkp	op	hosting/layers/docs	8kdk01x2	differing	b712e0bc
 pcq7bns9	case	hosting/host	fvr3k742		5706b6b4
 pdcdaaby	fn	language/base		tier_is_light	b74ea0aa
+pddw64rx	op	verify/accept	63h5wqpy	stale_deferrals	92f4e979
 pdq3arn5	rule	service		r_a_worker_is_shown_by_its_prefix	c1e6fdf7
 pdwgheep	case	hosting/host	r8ackpht		3fa94d91
 pdwhzzb5	op	service	qq5vzmzg	wakes	bac85139
 pe2gk8td	fn	repository/git		parent_edges_of	9f05dabd
 pena9h94	const	service		parked_file	ce0d81b2
+pfkjk5z4	fn	verify/accept		listed	208333bd
 pg2qf9p7	rule	service		r_what_show_names_has_one_word	ffb71b23
 pg7cf9g2	fn	hosting/layers/docs		validate_plan	dd4d4485
 pgj0yjf2	fn	hosting/host		asked_again	51d8aff8
+pgkxaqmh	rule	verify/accept		a_list_cell_keeps_its_entries_apart	6167da51
 ph5sarzg	case	repository/git	j5b4bwgy		2cf0bb90
 phf7ave2	case	repository/git	pz65ryx7		c1d28e84
 phzf7xsf	rule	repository/project	v62p55np	r_a_finish_that_drops_the_design_is_never_refused	efbb9c50
 pj4vqphd	case	hosting/layers/docs	q06gvhyn		5f552653
 pjpdwaw1	fn	language/ties		table_text	1ce569f2
 pk34nama	fn	hosting/layers/docs		in_scope	29632677
+pk9vngd8	provision	verify/accept	n91m8dqq		1ef73a03
 pkapy59c	case	repository/project	y9g90qq1		6e50063a
 pkdpynqn	op	language/ties	t0jm0dk5	is_of	00e0fde9
 pkrdfkks	case	repository/project	mjwmpkab		a480d8c0
@@ -2844,10 +3129,12 @@ pngah4w4	rule	facts		r_bang_output_and_lowering_are_written_outside_the_source	8
 pnj442xk	fn	language/ties		role_word	0f6eff24
 pp66dnt7	fn	repository/git		worktree_reset	6d5780cb
 pp8sxqdk	case	hosting/layers/docs	cnb647p8		b808f627
+ppcb0ma7	fn	verify/accept		print_placed	cf953f91
 ppehqfqc	type	repository/project		NonBlankWords	928cad4a
 ppgk29qj	machine	hosting/host		watcher	cd5a688f
 ppj07zph	record	service		Home	68bb1f2c
 ppmgr25m	record	language/ties		RevisionFile	6a01c5af
+pptbav9a	fn	verify/accept		rows_of	ef9e79f8
 pq3jk93f	enum	repository/git		RefMove	160c45fe
 pq5dn0a4	op	repository/git	6f1q4hxv	ref_commit	869548a2
 pqgq0mn7	record	hosting/host		LeftJob	23864186
@@ -2860,6 +3147,7 @@ pry16ttk	fn	hosting/layers/docs		page_unit	bb9981f9
 pse0wa1d	fn	repository/git		move_name	d80cf7a7
 psr21p4e	case	hosting/host	12yxmpy1		a0c41894
 pss0ajrj	rule	service		r_a_slot_is_named_by_its_kind	ee64278b
+ptgn3kyk	case	verify/accept	zds1aq5e		4f784849
 ptkavgw7	record	language/base		WordsOf	5182f4e3
 ptmdq53n	fn	repository/git		held	b276d4d3
 ptp2kp93	effect	repository/project		lay_design	1819d6df
@@ -2867,9 +3155,12 @@ ptsy98j0	effect	repository/git		take_back_lines	cb6bd268
 ptte2sdx	record	hosting/changes		Recovery	3160df82
 pv4ec72b	effect	hosting/host		append_log	546382ff
 pv4fdk4h	fn	language/base		speaker_is_supervisor	2535ac42
+pv6cdg6g	fn	verify/accept		probe_coverage	c52179a7
 pv6mjcwz	effect	hosting/host		retire_crew	6b3b4091
 pvm3g6zr	fn	language/base		digits_non_empty	85a16741
+pvx0mftt	fn	verify/accept		source_built	73c08663
 pvzhs37s	effect	repository/git		make_in_store	fcc4d576
+pvzwj1j5	rule	verify/accept	r21jdhfk	no_build_is_left	1b391d23
 pw25669x	case	service	edn815wp		0569ecc5
 pw3rg6ps	op	language/ties	9b01zae0	of_code	e6508dca
 pw6bvrv9	fn	repository/git		submodule_of	9f3547d8
@@ -2902,6 +3193,7 @@ q17h7q4z	op	service	f7xn6a25	roles	b3611d84
 q1hm7kzr	enum	service		Brief	16bcb494
 q1rn3vjd	rule	service		r_a_limit_reaches_the_person_alone	73f7f46f
 q20y35j8	effect	surface		finish_the_handshake	79083ba9
+q2bwpb12	enum	verify/accept		DeferKind	946b6aa6
 q2sxx242	fn	repository/project		fate_of	428d007a
 q30g4e3e	rule	repository/git		no_revision_is_an_option	925f88b9
 q30rsbzd	fn	surface		acts_as	034ad918
@@ -2913,9 +3205,11 @@ q3grjbax	case	repository/git	kc3d589q		eff66a25
 q3h5dbgx	case	surface	r9fw04th		355eb85e
 q3prwrsb	record	repository/project		Settings	42e71682
 q3tt6z4j	op	repository/project	aw6v250f	run_land	d0c9518f
+q3xp6n25	record	verify/accept		Statement	71d712f0
 q3yvgb3k	enum	service		SessionFile	dc5b2e67
 q41pm79f	fn	repository/project		said	5b64516c
 q49eppwy	enum	surface		Hosting	01ea8f5d
+q49yxpbq	op	verify/accept	vkx984pw	parse	ab4e6973
 q4vqw18d	fn	language/ties		file_has_canonical_item	60a08e33
 q52xskcz	record	hosting/host		Aside	23a062ca
 q53dd8e5	enum	repository/checkout		Listed	5e56c355
@@ -2923,10 +3217,12 @@ q56jkra2	enum	claude_plugin		DriverStatus	9ba4f6a3
 q588ghn6	fn	language/ties		fallen_finding_fits	d33aeecc
 q5yj0gaf	op	language/ties	ffxwj33g	item	5264bd7f
 q6wyk37k	record	service		Unbind	2a491755
+q7fww10r	op	verify/accept	5mhbspy0	stopped_by	dbbfe717
 q7gpsw03	rule	repository/git	fwkzqw1n	stored_edits_are_the_edits_found	2659bb55
 q7n855c7	record	foundation/os		Pid	25230e86
 q7qnms4j	enum	language/ties		TestReason	fcb670a0
 q7zgbqs1	fn	language/ties		restamp_step_matches	892a93d3
+q80art88	section	verify/accept		how_tests_run	a2facb69
 q8vkdyg6	op	repository/checkout	14dpgcnz	main_root	d7288b8d
 q931az20	op	repository/project	aw6v250f	finish_job	c6f76ada
 q96n8cje	fn	hosting/host		design_access	437a44a5
@@ -2943,6 +3239,7 @@ qbb26a8n	const	hosting/host		state_file	13736036
 qbs6aqaw	enum	facts		Compile	43f4829c
 qcj01a81	enum	repository/project		Took	c2ffcd67
 qcsvryp0	case	repository/git	wmxjqaxh		94871633
+qcynx0ss	fn	verify/accept		process_setting	90051f9f
 qd19ky37	case	repository/project	y9g90qq1		47abf91c
 qd2gfmz6	rule	language/ties		r_confirmed_file_header	f65b80bc
 qdbg2qge	rule	repository/project	742rnc53	r_a_start_cut_short_names_nothing_it_did_not_write	7cd55d00
@@ -2972,6 +3269,7 @@ qha0faze	record	language/base		Object	20b56a7a
 qhbzkj52	record	hosting/host		OpenEvent	69ccd9cf
 qhgb2kby	case	service	pdwhzzb5		65d201ca
 qhhgjxwp	fn	surface		sent_back	6b84b16c
+qhkt7xge	provided	verify/accept	3f8mgerw		40bcf843
 qhpesx28	section	hosting/layers/docs		stated_values	a2facb69
 qhxnk32g	fn	language/ties		moved_entry	63ab237a
 qhycvygr	effect	repository/git		write_refs	f77ca33f
@@ -2998,6 +3296,7 @@ qnd22r6y	section	hosting/project/checks		read_by_the_crates	a2facb69
 qnrwqfax	op	repository/git	6f1q4hxv	blame_line	36f6f381
 qnsmrwyg	case	hosting/layers/docs	k2td3b0z		e1de57dc
 qnvby01r	fn	language/ties		file_at_of_matches	a464df8b
+qnw2ckqb	fn	verify/accept		counted	6650cff2
 qp0ehh3b	rule	repository/git	4kvkadzs	untracked_files_are_read_and_stored	776bad50
 qp13bd0g	enum	language/base		Cited	4861c02b
 qpjrm056	rule	service	sg536dmt	r_the_list_is_written_whole	9cfe8eb5
@@ -3008,9 +3307,12 @@ qqevzm1p	case	language/base	h7aaxnk8		df50dbd4
 qqpz1jre	case	service	ahct0b89		87d9a20d
 qqt0qrbj	effect	hosting/host		drop_refs	e519c734
 qqzwydcg	section	surface		what_a_call_gives_back	a2facb69
+qr3bf03x	op	language/code	9h720gyg	item_at	eab0107e
 qrqft0v0	op	repository/project	wrjcdt4z	open	d21343e4
 qrw5g8jk	fn	hosting/layers/docs		places_of	1e4fa3a3
+qs7hjacm	fn	verify/accept		steps_under	3461be5c
 qs85pcew	rule	language/base		r_cited_text_normalizes_adjacent	3000a1e2
+qsshnb56	fn	verify/accept		diff_placed	b3451dfa
 qszxzgyk	op	repository/git	6f1q4hxv	commit_tree	e20ebee4
 qt57t982	enum	service		SlotKind	3f206158
 qta3t9dc	rule	hosting/layers/docs	43p8fsjz	an_accepted_page_writes_every_due_section	c44a963f
@@ -3037,6 +3339,7 @@ qy90t8h8	const	claude_plugin		left_to_the_person	92885781
 qyq3za35	op	repository/git	5ab0hw40	parse	4b9eda4d
 qyrr9ef2	fn	language/ties		file_stands	179b07c1
 qz88dpcn	case	repository/git	46cm8a82		8dca445e
+qz9zf3m7	case	verify/accept	rsr8zkyz		06adea76
 qzw4mhzg	record	repository/git		Opening	bb84fd9f
 r0s6y55q	enum	workers/agent		Hook	b3c53053
 r0wsjwsr	case	repository/checkout	d3s59pkc		68720903
@@ -3046,6 +3349,7 @@ r1b2k2f8	const	repository/project		tables	0f25bb6b
 r1dkb7mq	enum	service		JobHost	bcd0598f
 r1h6c2eh	transition	surface	kr117xzh		e04c8ba8
 r1mreytw	record	service		Commit	540e2d1e
+r21jdhfk	effect	verify/accept	yfc54gxr	drop_builds	8f084260
 r2bajwn2	enum	language/ties		CodeRole	41f06fe1
 r2ty9ce6	fn	language/base		edit_distance_within_third	1df7c253
 r306ek3s	case	repository/git	vwv6wqtr		1343b4a7
@@ -3057,6 +3361,7 @@ r4cjp41p	rule	repository/project		r_what_this_machine_sets_reaches_no_other_clon
 r4htetdd	record	language		DocDiagrams	85d57baa
 r4wwqrjy	fn	repository/git		sides_hold	27432cb7
 r4z91rfk	fn	language/base		said_failure_of_files	330ab1c5
+r505xn43	record	verify/accept		Copy	3960cc73
 r50wdea1	case	service	g89rqw59		d0cfddac
 r5dn9pj0	section	workers/agent		read_by_the_crates	a2facb69
 r5gyx5v3	enum	repository/project		NoBase	bcd877f0
@@ -3068,6 +3373,7 @@ r6f0jcye	case	hosting/host	ja10x9sf		0614cd3a
 r6gq220t	record	service		HostStatus	f9d3d3a4
 r6vn467d	interface	language/base		FilesWrite	e60307b8
 r6wsze68	fn	surface		dropped_any	580c130a
+r6xx5hdj	rule	verify/accept	8jfg1cvx	the_build_is_of_the_workspace	5f5b75f4
 r6yy0p33	section	repository/project		what_a_commit_holds_for_good	a2facb69
 r70cw9ap	rule	hosting/host	5k93cn8j	r_idle_starts_again	ee77fa90
 r75svqbn	const	claude_plugin		worker_calls	a1e176b6
@@ -3084,6 +3390,7 @@ r9mh0adp	rule	repository/project	tbkp1wdx	r_a_land_a_persons_edits_hold_up_is_to
 r9mnrtt6	case	surface	ty7c8mhs		ba57ca38
 r9pk92ef	case	hosting/host	jrzvz6kb		f8f9b3d9
 ra7gc5g0	record	hosting/host		Row	52e31bb5
+ra7te77t	provision	verify/accept	b3wskt6q		1ef73a03
 raesky1v	enum	language/base		HashAlgorithm	eca624b8
 raf0py5k	op	language/ties	yz3sjjj4	over	dc4d2dbb
 raj4bz43	case	hosting/layers/docs	cdy9tvjs		4e9014a3
@@ -3098,6 +3405,7 @@ rc9fffpa	enum	repository/project		Tables	4b67a180
 rc9ytxec	record	repository/project		ProjectCommit	e76da7b9
 rcaqtg8s	enum	repository/project		JournalEntry	6e1b20ae
 rccc0qvv	fn	language/base		words_refit_bounded	17be0a5a
+rcdg06tx	rule	verify/accept	qnw2ckqb	a_mutant_the_suite_could_not_judge_is_never_measured	663ca7aa
 rcn0tw1j	section	repository/project		imported_projects	a2facb69
 rcqm6583	record	hosting/host		HostParts	6b5fcc42
 rczayx87	rule	repository/project	2j4ajqpx	r_an_empty_file_sets_nothing	e8a34513
@@ -3110,6 +3418,7 @@ reva0rkz	const	repository/git		glob_marks	cf17949e
 rex8cbsy	fn	hosting/layers/docs		followed	de0c7119
 rf56at8q	case	repository/project	50bd8g6x		dac18fea
 rf5xk8fx	case	service	edn815wp		4da1e1e6
+rg12h6g9	fn	verify/accept		links_are_named	041b6f92
 rg4bxp9j	rule	language/ties		r_test_reasons	1d6a5170
 rg8xxmjw	record	repository/git		Landed	726931ee
 rgbz62q4	case	hosting/layers/docs	rzxagshx		dece49b6
@@ -3122,7 +3431,9 @@ rhkt3ntv	fn	repository/git		are_stored	f5edd7ed
 rhqjgn1c	enum	service		Taken	74292900
 rj3k1azd	transition	hosting/host	vfrz0hej		307a8ed6
 rj5xwqtq	record	language/base		BranchName	333ec5a8
+rjj6eakg	case	verify/accept	12b430jn		bb8f24cf
 rjq76ja7	rule	surface	b49th1fc	owes	c4fe83de
+rjqg9dgq	section	verify/accept		where_a_test_stands	a2facb69
 rjqqb8fp	section	repository/git		handles_on_one_repository	a2facb69
 rjzx54f6	fn	repository/git		printed	5fc4b8cd
 rk54xj4s	case	repository/project	mjwmpkab		f8e8c557
@@ -3139,6 +3450,7 @@ rnzk3tyc	case	repository/git	se3f6z1w		be7c5e4f
 rp5qb5cf	case	hosting/host	zwznzfb4		0663236c
 rp7r8egw	case	hosting/host	mm5vesx2		23a145c8
 rpga91j7	fn	language/code		read_file_item	728ca4ad
+rphnxh57	machine	verify/accept	yfc54gxr	taking	470e483b
 rq8t43ga	enum	service		end_stage	daf380b8
 rqg5b74v	effect	repository/git		take_back_files	12e93426
 rqnvsxem	case	hosting/host	8hxkryap		e68b298c
@@ -3151,10 +3463,13 @@ rs68sh5a	record	language/base		StatedFinding	c0101bab
 rsc2c6h5	effect	service		release_service	805e77a6
 rsetxvyn	case	service	e8dpegtx		de030bd7
 rsr0sa7z	record	foundation/form		Fault	4e9017df
+rsr8zkyz	fn	verify/accept		verdict_of	81760759
 rsw4e7xh	rule	surface		r_a_restart_carries_every_host_it_holds	00f21d8d
 rt1w1t3y	section	hosting/host		host_errors	a2facb69
 rtdwzsvf	op	repository/git	3cf6wyp6	parse	9eb0a22e
+rtf5eaz2	rule	verify/accept		a_fresh_stamp_is_not_stale	de885d21
 rtfxnq0g	case	language/base	h7aaxnk8		10906b2a
+rthjqeaq	fn	verify/accept		stamp_statements	029fd260
 rv8seza7	section	repository/project		what_a_land_leaves_in_refs	a2facb69
 rvfdxcp9	case	service	ahct0b89		17845761
 rw0ccnrj	op	language/ties	wydy3fz8	merged	d26559a5
@@ -3195,6 +3510,7 @@ s358j7k8	fn	hosting/layers/docs		piece_owner	25db1de1
 s397ma6q	case	service	1mwkdnkk		c6e7420f
 s3j4bf88	fn	language/ties		put_row	2050c2c9
 s3n5h1mx	enum	surface		Error	4e3d4170
+s3pf8grm	fn	verify/accept		expected	953f7bfa
 s3rse7ya	record	repository/git		LandWrites	b652ee16
 s3z8c30x	fn	language/ties		put_preserving_stamp	76a1f118
 s49rc0pq	op	service	f7xn6a25	status	22dd91df
@@ -3230,22 +3546,30 @@ sapm0fzd	rule	service	mevqqkm3	r_a_host_that_answers_is_active	9091c802
 savm7etn	const	hosting/layers/docs		host_paths	6d6a9b00
 sawaqxvx	case	service	qah3q2xz		7448d91b
 sb8028ev	case	service	1mwkdnkk		c1f4612d
+sbtndk01	fn	verify/accept		held	04e4a62b
 sc19dpr7	op	language/ties	n8tyy602	with_folders	29f41782
 sc1qx716	fn	hosting/layers/docs		anchor_problem	2477f4ef
 sc63fs75	const	repository/checkout		object_format_key	451ee3af
+sc9wwtnh	enum	verify/accept		Placement	929d37c2
 scaew15d	section	hosting/host		a_poll_waits_a_bounded_time	a2facb69
+sd2jq3a6	case	verify/accept	5bc6pyx5		2b2945e4
+sdbvem9s	fn	verify/rust_tests		covers	d17a676d
 sdc8vv8w	rule	hosting/host	a1skthg7	r_only_what_it_can_act_on_holds_it	1909244d
 sdg4r0s9	provision	repository/git	adn8tak1		1ef73a03
 sdkrbjc9	fn	repository/git		ref_steps_under	f6374107
 sdncv5pq	enum	repository/git		RefsMoved	d2faf1a8
 se2z5sz2	case	hosting/layers/docs	rzxagshx		d05a610c
 se3f6z1w	fn	repository/git		exclude_body	e47015b0
+se9xd9jx	case	verify/accept	jd3qkdx8		6f5ccba7
 sedkn7yh	record	repository/project		DesignWrites	13d652a1
+sfcmszyv	fn	verify/accept		public_items	63e0212c
 sfj0b04a	section	service		one_line_each_way	a2facb69
+sg0n8znh	fn	verify/accept		listed_in	5540a37e
 sg536dmt	effect	service	gn04er3k	record_sessions	86ab4c0b
 sgcs97xw	fn	repository/project		landed_as	023131bd
 sgv4etze	op	repository/git	6f1q4hxv	paths_of	065125d2
 sh24qx5f	fn	repository/git		moved_worktree	d3f38ed3
+sh4dtwd1	fn	verify/accept		needs_of	0b810661
 shes9qyv	section	repository/project		writing_it	a2facb69
 shf01prj	section	service		the_roles_of_each_call	a2facb69
 sjde2dvw	fn	repository/project		design_tips	371bdfc6
@@ -3261,6 +3585,7 @@ smnv5jpa	fn	hosting/layers/docs		tied_code	55bcde41
 smtk86sa	section	language/base		repository_paths_and_files	a2facb69
 sn5kkzs1	op	repository/git	6f1q4hxv	snapshot	218ac9bf
 sn9hrhy9	op	facts	qjrcewb6	path	ebc84e77
+sngd6nbb	rule	verify/accept		a_revision_stays_within_the_bound	1a7cf677
 sngjt383	section	hosting/layers/docs		page_target	a2facb69
 snjbhj3m	case	repository/project	ha956vbg		7231c9d8
 sntec007	const			fair_facts_test	716a6d97
@@ -3285,17 +3610,22 @@ ss6a91bz	fn	repository/git		move_undone	1aa538e3
 ssmhxt16	case	surface	6cqq9nee		e5ad6c12
 ssmv383d	op	language/ties	9b01zae0	ties_item	dc22d631
 st1s6j1y	record	language/base		InDeliverable	81850028
+st2f3g97	fn	verify/accept		mutants_run	1ea97a83
 st40avp2	interface	foundation/form		Print	e60307b8
+st6cefpv	fn	verify/accept		check_file	d3949aeb
+sths79gf	case	verify/accept	5bc6pyx5		aeaac852
 sthyj3m8	provided	language/ties	cyt4e4r9		941ad05a
 stmysjh7	transition	surface	kr117xzh		0b3dbb0f
 stqpt4bk	enum	repository/project		SettingFault	5b34554b
 svax7acv	fn	language/ties		at_code_shown_matches	b3c1df6a
+svecbk7k	enum	verify/accept		IntentStatus	292d5d92
 svyg3282	rule	repository/git	28fqvga8	each_line_added_is_kept_for_the_restore	841ba2e6
 sw2cxz25	record	service		ReviewBrief	1b3a8f9b
 sw3zv6v6	record	hosting/layers/docs		DocLand	cafda254
 sw4yve9n	fn	repository/git		identities	82e7dad4
 swn3jens	record	surface		Verdict	0148695a
 swszk1xt	section	repository/git		git_read	a2facb69
+swx91tkn	case	verify/accept	5bc6pyx5		5b66f99b
 sx87tze3	op	language/ties	g24bjyc5	new	7649c0db
 sxvwr8qv	fn	facts		segment_text	f3086064
 sy8rfgnx	case	hosting/host	ja10x9sf		fa218e2e
@@ -3308,14 +3638,18 @@ sz55x85t	rule	repository/git	ayvnytmn	a_joined_ref_ends_with_the_step	9ab61180
 sz7b1rwd	rule	surface		r_a_brief_names_only_tools_its_reader_has	ed23636b
 sz8peeq2	enum	language/ties		MergeSide	c107d8cb
 szb11s8w	rule	repository/project	wyf01hkn	r_a_standing_checkout_keeps_the_design_laid_in_it_from_gc	03b3d7f9
+szgej24p	rule	verify/accept	9zvx2gvq	it_ends_on_a_line_of_the_stretch	23fe7e1d
+szgv6zst	enum	verify/accept		TurnEvent	0367691b
 szjvg4at	section	language/ties		ties_format_and_text	a2facb69
 szt13xfj	fn	hosting/host		check_place	14fc7ca8
+sztaejvn	rule	verify/accept	9zvx2gvq	a_stretch_that_ends_at_a_lines_start_leaves_that_line_out	0d2c0844
 szzcdabm	case	hosting/host	x4gz03x8		042850a8
 t09pfe2q	fn	repository/git		is_marker_label	6effd244
 t0jm0dk5	record	language/ties		Tie	9650bb70
 t0qj2mmd	fn	repository/git		undone_worktree	dba912e3
 t0x27sf3	fn	repository/git		written_mode	e6b0edbe
 t15vsdhc	transition	hosting/host	ktjf112h		99e99ae1
+t1x9hys1	fn	verify/accept		expected_error	616470d4
 t1xsc8ek	case	hosting/layers/docs	rzxagshx		f3c5503a
 t275p2t3	rule	hosting/host	p7y1hht3	r_only_what_the_log_holds	d2785fd0
 t2pxk1m9	fn	repository/git		holds_commit_at	8270cd0d
@@ -3331,18 +3665,24 @@ t4dc64jc	const	language/ties		role_verifies	a3d66a80
 t4hbq3y4	fn	repository/checkout		config_value	680f6a16
 t4n4nkda	rule	surface	c0k9nw2h	it_is_not_tried_again	b1e8f91b
 t5x2zj4j	fn	surface		resumed	f6e8544c
+t5zj1gxa	record	verify/accept		ItemPath	c2ad1cfe
+t60es347	rule	verify/accept		a_verdict_on_a_wrong_patch_reads_back	4973f21a
 t613yv3t	op	repository/git	nrvcwdsx	names	551060ab
+t6876nx6	fn	verify/accept		deferral_is_sound	99e6b958
 t6pcja9p	effect	repository/git		end_call	fdb8e952
 t6t7vff2	record	language/base		Unwritten	3e036d09
+t7k69qdd	record	verify/accept		Unrun	7681bc73
 t7pgw0xy	const	surface		TURN_WAIT	1026406c
 t7q4yvsh	op	surface	xtaggrt9	deliver	5f6c49b7
 t7vxmq4g	rule	repository/project	q41pm79f	r_words_that_name_nothing_are_refused	edcc36cd
 t7y5z13f	case	language/base	n5dm5s0e		affec51c
 t7zxh2c7	case	hosting/host	s4kmq0hw		7de84037
+t811yzyc	provision	verify/accept	vkx984pw		1ef73a03
 t84f262k	case	service	82epzk42		08b4a262
 t84h6mt2	fn	language/ties		row_code_target_in	6e7744ea
 t8trab1h	fn	hosting/host		requeued	2e077810
 t91sdt70	section	surface		taken_up_by_the_new_build	a2facb69
+t9229hsv	section	verify/accept		lints_before_the_bodies	a2facb69
 t99ztexb	record	language/base		Oid	1ba4bc4a
 t9fqhw7r	case	service	ftj4xz1r		4a5949a4
 t9samtsa	enum	repository/project		Cause	065cfad9
@@ -3373,11 +3713,13 @@ tdm972pc	op	service	0z1nt4cb	seated	d3c5d06a
 tdwssh3t	case	surface	a5tx6g13		05ddbde4
 tdzkmt5w	rule	service		r_every_worker_reads_its_brief	56df95ba
 tebbvynb	op	repository/git	e4m6ath1	named	75f3d3f4
+ten8gw43	fn	verify/accept		why_unbuilt	29b5f775
 texx2mm1	op	language/ties	9b01zae0	of_deliverable	15e3e735
 tf44ntat	rule	facts		r_the_version_written_is_the_one_expected	b0d2012e
 tgbz3ftz	rule	repository/git		a_claim_on_another_checkout_makes_no_writer	5f996660
 tgfgkcad	type	repository/project		View	43d644c9
 tgnagrm1	case	service	ftj4xz1r		da4afe05
+thg99qf7	op	verify/accept	ym0xsmbc	freeze	37fc84a4
 thtr4nss	fn	repository/git		first_wrong_kind	6ec5aa7b
 thwt62cf	case	hosting/layers/docs	5vw7b162		626c8108
 thxwzx9e	case	repository/git	se3f6z1w		ba85617d
@@ -3385,12 +3727,14 @@ tj4eeaw2	rule	language/ties	ccw2vm27	place_pages_replaces_and_follows	0de74e3b
 tj6wmktt	op	hosting/layers/docs	8kdk01x2	headings	2de4bc63
 tj7xmwxf	fn	hosting/layers/docs		page_ties_by_hand	63429312
 tjc906zb	fn	hosting/host		rows_on_the_line	4783a317
+tjs5axa5	fn	verify/accept		builds_a_copy	8c50b4df
 tjvsnatk	fn	facts		index_bytes	9a57f6e2
 tk77rnpf	rule	repository/checkout		a_record_that_says_nothing_of_a_restart_says_none	586be765
 tk9tvp1b	record	repository/project		Starting	4b504edd
 tkcc9mvx	case	hosting/host	zwznzfb4		dfcb4bcd
 tm21v4qg	case	language/base	h7aaxnk8		7866957f
 tmpne4jm	fn	language/ties		confirmed_text	4d386cad
+tmqxea0j	case	verify/accept	4v92zbpv		38f757d8
 tn86s8zx	rule	hosting/host	2p9j0w4k	r_the_newest_id_is_never_given_again	33ff5f1e
 tnh9v9v8	transition	hosting/host	pz1qb6bb		82c0ea7d
 tnk9xm4q	op	hosting/layers/docs	hj1g92ga	ids	5a715e90
@@ -3408,6 +3752,7 @@ tr5ps5a4	rule	hosting/host	pgj0yjf2	r_a_repeated_ask_is_answered_once	021e8f43
 tr9bs9qf	record	hosting/host		Work	35218cca
 trm9jcak	fn	language/ties		resolved_facts	b2f95127
 trwwxpq1	rule	repository/checkout		a_held_claim_keeps_its_lock_and_its_holders_record	79db01ba
+ts8wj7dp	fn	verify/accept		in_crate	b53b41e2
 tsa6j1j2	op	repository/git	6f1q4hxv	ignored	5e5ce3a5
 tsap4tyk	op	hosting/host	q52xskcz	name	ea163f47
 tsh6snsp	fn	hosting/host		review_comes_to	8e0bb128
@@ -3439,8 +3784,11 @@ tz9tzy3f	op	language/ties	g24bjyc5	removed	64869496
 tzc7gnrk	fn	language/ties		after_stands	3e705024
 tzd6746w	case	repository/project	50bd8g6x		923c432a
 tzeevjsn	const	hosting/host		runtime_dir	70986c7f
+tzef38x5	component	verify/accept		git	66e64116
+tzp5ryk2	case	verify/accept	zds1aq5e		6749aca8
 tzv7pv66	rule	surface	hcd0ymbb	a_session_no_job_lists_is_told_so_at_its_turns_end	34407898
 tzwfp8vn	record	hosting/host		NextTask	2d5e66d2
+tzykm95r	enum	verify/accept		Lints	835e4535
 v0egryjj	op	language/ties	9b01zae0	verifies_of	d2ab71e8
 v0hgjvdv	const	repository/git		index_variable	4b4c2edb
 v0j2hexh	fn	hosting/layers/docs		gfm_slug	3c28e2ed
@@ -3485,27 +3833,34 @@ v6cmxkzd	transition	hosting/host	vfrz0hej		2fc3ef97
 v6w1dved	case	surface	dpsnkzt7		af386f4f
 v77j0kf6	case	surface	vqybxf5m		da518ade
 v7rsc8se	rule	repository/project	9c63qgnv	r_a_node_whose_code_is_gone_needs_a_look	1741e8e1
+v7tyehzq	fn	verify/accept		typed_by	b4d479dd
 v7x216np	const	facts		header_magic	854ed8b7
 v83xyc4f	case	hosting/host	g027j7rf		e3001735
 v85mzg73	const	surface		FEED_TELL_MAX_CHARS	0e1dff9f
 v88vp9qr	section	facts		names_and_impls	a2facb69
+v8fmq2nh	rule	verify/accept	y89ak4n3	it_passes_only_where_the_api_refuses_one_and_takes_the_other	9db35ffd
 v8q9qr06	record	language/base		CodeKind	f222788f
 v8rmgqvy	fn	repository/project		remembered	11afc8d4
 v8waq0rs	rule	hosting/host	05csy0px	r_no_launch_meets_a_limit_a_session_waits_on	5c0b1815
 v9ntk6a5	case	repository/project	q15fzb98		817577bd
 v9rhhfyp	rule	surface	2esbyr0t	only_that_hold_goes	c4cee87c
+va345w6t	op	verify/accept	8rj7dtqr	rationale	6e56ee37
 vad1rw7w	op	repository/project	wrjcdt4z	reversed	fb267e04
 vaftyyws	case	surface	v0ngjg1d		3f97c5b6
 vay68ag6	case	hosting/host	jrzvz6kb		44b547ea
+vb8th0ak	fn	verify/accept		test_code	7052fcdc
 vbecwtcr	op	repository/git	6f1q4hxv	ref_tree	0129c466
+vbj2gd0c	rule	verify/accept	rphnxh57	a_run_that_ends_frees_its_slot	e570336f
 vbjmpfvd	section	service		what_a_worker_reads	a2facb69
 vbmng0xg	rule	service		r_the_engine_says_when_its_word_can_wait	809d7750
 vbx3xzjz	op	language/ties	9b01zae0	code_paths_of	82f525b9
 vc4h1emf	fn	repository/project		described	274d4fef
+vcc3yc5r	record	verify/accept		Patch	4b26e31f
 vcckya3m	enum	language/base		WalkFieldKind	a21565a7
 vcs3p0td	record	repository/git		RefStep	6c6931a0
 vcz3m7ry	case	repository/project	z4xed940		dc08b4d6
 vcz8v8f4	fn	language/ties		key_word	5904cf02
+vdgryq3q	op	verify/accept	sc9wwtnh	parse	829450b5
 vdgsskmf	record	language/base		Located	6c149f81
 vdj2w527	case	service	5z2cde6r		92e78a7b
 vdmaq77a	record	service		Override	95bfb256
@@ -3519,6 +3874,7 @@ vecbaqk4	fn	language/base		check_exit_code	cd88bd2f
 veqa5wbq	rule	hosting/host	qmvxjwdj	r_a_finish_may_stop_after_the_refs_go	78800c7a
 vf34h159	fn	language/ties		edit_between	a3301a68
 vfh0q5rd	fn	hosting/layers/docs		removed	d84f0a5f
+vfrssq3m	enum	verify/accept		RunOutcome	afdc71c6
 vfrz0hej	machine	hosting/host		job_life	a2c65fd9
 vfss73t2	section	repository/project		three_way_merges	a2facb69
 vg1c0jrj	rule	repository/git		a_land_puts_head_on_its_change	4ccd6a2d
@@ -3530,12 +3886,14 @@ vhf3vs63	component	facts		fair_facts_driver	3986145a
 vhkap7wq	rule	repository/git	pvzhs37s	a_writers_object_is_the_stores	d016e4c3
 vhsbmq0t	case	hosting/host	wardfwsa		ae5d71e0
 vj1grey0	record	repository/project		WrittenMachine	55b74507
+vj1ns6r6	case	verify/accept	2m7d8804		9d0f2726
 vj5hj1yb	op	hosting/layers/docs	0095vr3j	is_folder	7e529ec0
 vj7qb48q	effect	hosting/host		say_it_is_gone	944fae10
 vjeg1p4r	rule	surface	kfvrnc51	a_host_is_asked_only_what_the_session_may_ask	e59ce5f0
 vkgpbwb6	section	repository/project		promises	a2facb69
 vkkawb4f	transition	hosting/host	1trv36yn		88438846
 vkpvea34	rule	hosting/host	wf37bgey	r_a_task_runs_on_what_it_asked_for	f671c7f1
+vkx984pw	enum	verify/accept		Direction	ed4e400a
 vm04m3a6	type	facts		Counted	7aaa564c
 vm36m5tx	section	repository/project		what_a_host_has_not_read	a2facb69
 vmd63f4n	rule	repository/project	68bdc105	r_a_copy_with_a_marker_left_says_so	5b05b99a
@@ -3547,8 +3905,10 @@ vn363wwa	fn	language/ties		at_code_paths_matches	3ca636b9
 vn45jrvt	case	service	jtxybmjf		0fd1908c
 vnf9efya	section	language/ties		ties_confirmed_text	a2facb69
 vnhe1t9k	rule	hosting/host	5nnrrhky	r_only_a_job_where_nothing_moves_is_idle	29573a4e
+vnkfms0z	fn	verify/accept		entries	b9d13a1d
 vnrykaw2	section	repository/project		the_design_before_a_change	a2facb69
 vp11apzg	case	service	qah3q2xz		c61338ad
+vpyj2k70	section	verify/accept		where_a_run_builds	a2facb69
 vpzr7wmk	rule	repository/checkout		a_checkout_is_found_where_git_lays_it	5fa2c319
 vq6dxk60	fn	surface		listed_as	b5703c65
 vq9s589v	rule	hosting/host	5nnrrhky	r_a_paused_job_is_never_idle_by_fault	2c9ee97f
@@ -3559,6 +3919,7 @@ vrm2evaf	fn	repository/project		unread_of	cc8fd189
 vrp22nrj	fn	hosting/host		free_seat	780372b0
 vrpncmmd	fn	surface		warns_of_mode	23fedc59
 vscxfybj	enum	repository/git		LandStep	32382beb
+vserbtf5	case	verify/accept	5bc6pyx5		a1edfeaa
 vsp3xeby	op	repository/project	wrjcdt4z	blame	d400eced
 vszjr27g	fn	language/ties		kept_since_rows	646ce31d
 vtc26z30	enum	service		Calling	0c8ad2b7
@@ -3567,6 +3928,8 @@ vtqmv9h8	case	surface	ty7c8mhs		54a03246
 vts9r4xh	op	language/ties	9b01zae0	read	7e3f9aef
 vtxrrm1r	fn	language/ties		file_hard_error	7e163803
 vv54knkf	rule	repository/project	kdanemma	unread_since_gives_what_no_host_landed	68cb46ca
+vvy60cgm	fn	verify/accept		error_lines	3b402f46
+vw191wzx	enum	verify/accept		Summary	6e11e4ab
 vw6by7xw	rule	hosting/host	nyrfzbnw	r_an_open_event_is_never_dropped	7e9377e8
 vwq9ek75	case	hosting/layers/docs	d468w42c		dda284e5
 vwv6wqtr	transition	repository/git	xah60dh3		3213d1cc
@@ -3576,8 +3939,10 @@ vxmpxm7e	op	hosting/host	8tdt679f	holder	6d4c3d08
 vxpg9ebb	fn	surface		heard_of	a4c7d293
 vy29twss	rule	hosting/host	1trv36yn	r_no_worker_starts_in_an_unprepared_worktree	e7e191a7
 vy5nnm77	enum	hosting/changes		DesignAccess	31abb209
+vy62psjt	record	verify/accept		PlacedEntry	fe3e54db
 vyfccwzy	rule	language/ties		r_merge_dual_add_ours	6f59712c
 vyw0fmww	section	hosting/host		what_an_event_waits_on	a2facb69
+vyxg8xf4	fn	verify/accept		read_plan	9d3cf241
 vz76f64m	case	surface	ck09wg8t		dddcd7ea
 vz8yjabw	case	hosting/layers/docs	2z3bym8z		0356ec3d
 vzhzbg3n	case	repository/git	kzdbbg1f		17845761
@@ -3607,6 +3972,7 @@ w60ewmwd	section	service		the_log	a2facb69
 w64afh0x	enum	surface		Unserved	02308546
 w64c3s7v	rule	hosting/layers/docs	4n2z2np1	a_refused_page_changes_nothing	ce2dc53e
 w69yksvv	enum	repository/project		Report	9b6cf18d
+w6bt39v7	record	verify/accept		MutationReport	5041dcab
 w6eddy9x	transition	repository/git	pqyhy8d9		26998902
 w6f8zphm	case	repository/project	y9g90qq1		b8e41247
 w6h9q1fn	rule	repository/git		an_opening_that_reads_leaves_the_store_as_it_was	2169a33a
@@ -3642,12 +4008,14 @@ wc46mt62	case	service	qah3q2xz		a3955f5d
 wc97cy2g	fn	repository/project		landed_by	c43fa0ee
 wcbwv6zz	record	repository/project		Logged	c116fbd9
 wcj2enby	case	language/ties	x51f0hts		f8e8c557
+wcz06dj3	section	verify/accept		what_makes_a_plan_sound	a2facb69
 wd04a7ca	case	claude_plugin	9bf7yt4c		bc2712f9
 wd9mgj1s	op	repository/git	e4m6ath1	holds	1d8736d3
 wdh2h7xn	fn	language/base		severity_fails	0f07af0e
 wdq6pr7f	op	repository/git	df7v2c7s	move_refs	9395e7d3
 wds5rc78	rule	service	22xfpwtg	r_stages_hold_what_they_need	1d5466a5
 we59rnzn	record	language/base		TiedNode	9bebcf39
+wep355kb	rule	verify/rust_tests	59whs2ab	it_answers_for_the_items_asked_alone	a9277079
 wetv62de	fn	repository/git		patch_files	9c65f993
 wf37bgey	fn	hosting/host		takes_next_task	5e12dfc7
 wf5nxqh1	rule	hosting/host	x2h4ym0f	r_a_turn_that_starts_counts_no_idle_pass	36a515ec
@@ -3658,6 +4026,7 @@ wfeb02vm	case	surface	n6yeqdjb		17845761
 wfexdtkx	rule	hosting/host	g63wqpg2	r_an_event_is_heard_once_it_is_kept	c6cc9d64
 wff1ggns	rule	surface		r_a_restart_keeps_each_host_it_can_take_back	1417d859
 wffpj0a6	rule	hosting/layers/docs		r_a_block_and_its_end_balance	e0a74be7
+wfrgyej3	section	verify/accept		where_an_item_stands	a2facb69
 wg9s33ff	rule	hosting/host	z3sc7dg5	r_its_own_mode_is_never_refused	7f5abadd
 wgc77w4d	case	surface	r9fw04th		59fe6265
 wgecqpc5	fn	hosting/layers/docs		held	788d3f70
@@ -3666,6 +4035,7 @@ whej456g	effect	hosting/host		hold_again	fa9aaddd
 wj2pvpf7	const	language/ties		role_page	3cdb286e
 wjspcs49	section	hosting/host		why_a_line_reads_as_it_does	a2facb69
 wjx18r8z	const	repository/git		master_branch	3443e62c
+wk42mwav	case	verify/accept	bkgy5zm5		32836d60
 wkcqzvyz	section	repository/checkout		what_a_claim_call_answers	a2facb69
 wkk6b7gq	op	language/ties	t0jm0dk5	file	297c6410
 wm1gecf1	effect	repository/git		move_into_store	3b6d41ea
@@ -3760,6 +4130,7 @@ x9hhab8e	fn	repository/project		native_finish	7091addb
 x9te51cd	rule	hosting/host	ce8gv083	r_let_go	cf682a4d
 x9v23jyp	const			fair_checkout_lint	d0b8b7b7
 x9zm2eq2	rule	service		r_a_relaunch_takes_any_model	f5d73b84
+xa9kqcy6	const	verify/rust_tests		accepted_tests	ec4f4034
 xab6yyxp	section	service		what_a_front_end_lists	a2facb69
 xacdak0q	case	hosting/host	xm0hgpk4		ba57ca38
 xah2q6fh	section	hosting/host		what_jobs_leave_behind	a2facb69
@@ -3772,6 +4143,7 @@ xcgr3xct	record	surface		Build	cb2bd99b
 xcmn6epv	record	repository/project		Machine	9aa8f25f
 xd7nkt11	record	hosting/layers/docs		DocLayout	982718e8
 xd81ksy0	rule	repository/git		an_undone_land_left_no_file	024cafdc
+xd9wn9pc	case	verify/accept	z332997t		092791e5
 xdd88tjv	fn	language/base		entry_set_has_file	e9b8b931
 xdvshbwa	fn	service		present	b79b3766
 xep1b9s5	const	surface		FEED_FOOTER_RESERVE	6178c1da
@@ -3782,6 +4154,7 @@ xfd1qed0	rule	service	22xfpwtg	r_a_socket_another_process_holds_is_left_alone	68
 xfe03hq0	rule	repository/project	e7sjtxph	r_no_laying_loses_an_edit_a_person_made	af5e115b
 xfec0tvs	fn	language/base		static_literal_accepted	b55892d8
 xffa40k8	fn	hosting/layers/docs		renamed_by_hand	c12fe187
+xfkg6qcf	fn	verify/accept		harness_said	81b48278
 xg14ch02	case	service	fbbwy368		a133b851
 xg6f8553	op	repository/project	t9samtsa	names	6257cef7
 xgj33nah	case	surface	dcvtrweg		b7a4cbe5
@@ -3802,6 +4175,7 @@ xm0hgpk4	fn	hosting/host		speaks_as	328adff9
 xmdwpzqb	enum	service		SlotId	2c85802a
 xmfz31v1	case	service	e8dpegtx		846732d5
 xmn85wa1	record	hosting/host		EventRecord	698609d8
+xmnwn121	enum	verify/accept		TurnState	561bf627
 xmpz7nhs	rule	language/ties	s7vmsms2	move_rows_applies_fixpoint	839333bc
 xmvwnypj	record	language/code		ItemName	d72c5544
 xmzs3tx2	fn	language/base		name_valid	e499a614
@@ -3811,17 +4185,22 @@ xnnb3a0g	fn	repository/git		text_of	3c1faafe
 xp3g8ed1	rule	repository/project	6pwfja4x	r_a_job_opens_at_the_design_it_left	1bdc6f6a
 xp8b7h2f	case	service	7rg4k1t5		8c951f90
 xpe4ss8v	fn	repository/git		moved_or_kept	a662ea56
+xprh9c3y	const	verify/rust_tests		accepted_module	483cb075
 xpwv5ch7	effect	repository/checkout		mark_claim	1ab10bd4
 xpz89a1w	fn	repository/project		is_design_commit	20f99db9
 xq02bapr	fn	hosting/layers/docs		page_has	9ed23846
 xq0fcg71	enum	surface		RpcReply	c8870934
 xqfw0ryr	case	language/base	h7aaxnk8		92d7a771
+xqkfp7f9	fn	verify/accept		intent_is_sound	1e50efba
+xqmf9fse	rule	verify/accept	ytf616g1	each_tested_crate_is_a_stub	097be716
 xqz5c23m	case	service	4pyvr045		3fd09f56
+xr4b9h0h	case	verify/accept	rsr8zkyz		a41f17e6
 xr9gcr6t	op	repository/git	ezv9ex0x	fixed	f39a9df3
 xrjhsxbt	transition	repository/checkout	ydmygkq4		ac91cfc4
 xrryech0	fn	repository/git		refs_moved	34d9d93c
 xsfp7sft	case	repository/git	fd313v9c		e4e51329
 xsg5aesv	record	repository/project		DesignFinished	0370048c
+xt3jk6kz	case	verify/accept	jd3qkdx8		9d18aa78
 xtaggrt9	interface	surface		Runtime	e60307b8
 xtbx8rde	case	service	ja964aky		61b15dfa
 xtx0ehp3	fn	repository/git		remote_tips_of	10b0b728
@@ -3835,6 +4214,7 @@ xw3wey2f	rule	hosting/host	ja10x9sf	r_a_review_that_stalls_ends	0852615b
 xw6tt4h5	record	language/base		VersionedPart	d98e1350
 xwgn14e9	record	service		HostLock	7fb64656
 xwk0pj1d	fn	surface		read_as	b5703c65
+xwvxte3x	fn	verify/accept		run_on_stubs	f1532bea
 xx5zhd77	fn	repository/checkout		unsupported_form	a6a0a3ba
 xx8qmpjg	fn	repository/project		newest_landed	6f6cf5db
 xxdxqsgf	rule	service		r_a_call_asks_no_more_than_it_says	7c1ec9e3
@@ -3861,15 +4241,18 @@ y1hnf0h4	fn	hosting/layers/docs		numbered	31dcbcd2
 y1ma7bvm	rule	hosting/layers/docs		r_a_land_and_not_a_worker_writes_the_outline	9076faed
 y1z0tm3m	op	repository/project	cf6jtd9s	merge	6e0b7579
 y24xkn9x	case	language/ties	x51f0hts		d9a64aa9
+y273186j	fn	verify/accept		prepared	9472dbf2
 y2dh8f2y	effect	surface		end_a_call	d7bffe04
 y2dkxyz8	fn	service		run_scope	f1172b23
 y2dxjfb4	enum	service		SeatAnswer	79ff81f3
+y2wx3rtb	rule	verify/accept	jd3qkdx8	a_library_test_never_reads_the_binary	debddc86
 y37efg2r	fn	language/base		conflict_marker_is_end	c427b2cb
 y3hsp976	rule	facts		r_a_path_splits_at_each_separator	45dbe857
 y3k4qvw1	const	repository/checkout		ignore_all	2fd8e187
 y3t9tg54	case	service	edn815wp		d862a57a
 y3w2nydg	op	hosting/layers/docs	0095vr3j	owns_markdown	9b9116ac
 y3ygapmr	fn	repository/git		held_files	789c92f1
+y41nt80m	fn	verify/accept		roots_of	78804bbc
 y55nc1jr	fn	repository/git		only_worktree_touched	3cb74cd4
 y5ac8pdw	section	repository/project		conflicts_a_person_resolves	a2facb69
 y5gzj453	op	repository/git	6f1q4hxv	edited	3f4b8589
@@ -3885,10 +4268,12 @@ y70f2zsk	rule	language/ties		r_ties_file_header	66b8bde0
 y7ejbg5f	case	repository/git	kzdbbg1f		e6ca846b
 y7g4p6y2	case	service	21s4626m		d80e5fba
 y7jw5tax	enum	service		Heard	66b381ce
+y7qc4aj3	fn	verify/accept		inherited_flags	b676dca8
 y7w5dptn	rule	hosting/host	y7xcsp4w	r_a_ruling_on_the_change_counts_whenever_it_was_made	bef44782
 y7xcsp4w	fn	hosting/host		rulings_behind	f832c73c
 y81dhgwz	case	hosting/host	ja10x9sf		1c8276cf
 y8780fs6	rule	repository/project	9wnyyzew	r_a_find_forgets_only_the_land_it_names	ddcc3e79
+y89ak4n3	fn	verify/accept		sources_end	3c4e993e
 y89bjga2	fn	language/ties		confirmed_row	46445723
 y8m4mhxs	machine	service	gn04er3k	job_park	da0ffa0c
 y8mdtct1	section	hosting/layers/docs		edits_by_hand	a2facb69
@@ -3901,15 +4286,19 @@ y946108z	rule	service	y8m4mhxs	r_the_record_says_the_stage	586b17ea
 y9g90qq1	fn	repository/project		failure_of	2198b5cd
 y9tsywpj	enum	language/ties		UnreadNamesKind	230cb05b
 y9xpd5rb	record	facts		CallFact	c0129854
+yajnwbd2	transition	verify/accept	rphnxh57		878b5535
 yb1xm9mz	record	facts		Segment	f9f44ee3
+yb48zv4w	fn	verify/accept		is_test_module	372aba46
 ybdggmpa	op	service	f7xn6a25	resume	d13f8494
 ybdjz3j1	op	repository/git	6f1q4hxv	common_dir	8a99873a
 ybnb9kb4	rule	hosting/host	6cbydan1	r_noted	cca2e0a7
 ybnrkae5	fn	repository/git		missing_object	d83135f8
+yc1d90fk	via	verify/rust_tests			f417de0d
 yc6ge58w	case	hosting/host	z3sc7dg5		f23ca8da
 ycaqhnf3	rule	surface	1em7q1tz	a_launched_session_reads_a_workers_words	d3beb99e
 ycbw01cz	rule	service	xdvshbwa	r_an_empty_variable_is_unset	e70cf4c0
 ycf0w907	fn	hosting/layers/docs		owner_of	ae855715
+yckrgdtb	fn	verify/accept		relaxed	845cb03a
 ycn9k32p	fn	hosting/host		resets_worktree	f68ba0f8
 ycn9qwnj	case	hosting/layers/docs	v1c15w59		1bfe1fbf
 ycsqxs7x	rule	hosting/host	1trv36yn	r_a_bound_worker_has_its_worktree	0b67e680
@@ -3918,17 +4307,21 @@ ydfc4gxe	fn	repository/git		land_made	f1be2890
 ydgcwmvk	case	service	mevqqkm3		34174530
 ydm3286e	op	repository/git	vcs3p0td	numbered	7073a521
 ydmygkq4	machine	repository/checkout		claim_lifecycle	47d2a41c
+yeckjj3z	const	verify/accept		git_bound	f75fd6d4
 yeedefrx	rule	repository/project	v62p55np	r_a_refused_finish_says_how_to_go_on	653bd318
 yf2hcrpz	fn	facts		index_read	6d4361c4
 yf945tcb	record	service		ActiveSlot	4d3c0f9c
 yf9dj74x	fn	repository/project		id_of	3707dd83
+yfc54gxr	component	verify/accept		scratch	47f556ad
 yfne3h0w	section	repository/project		commits_of_one_line	a2facb69
 yfqjb8pv	fn	repository/project		reached	58b6b56a
 yfrfx197	case	repository/git	zw47wtt0		d14c309b
+yfwr5nnp	rule	verify/accept	kwm2bd6k	each_covered_deferral_names_an_intent	7ced4dc0
 yfxsdzrc	op	language/ties	t0jm0dk5	node_code_at	c997c5fb
 ygfejdtg	op	hosting/layers/docs	8kdk01x2	titles	c8a8061f
 yghbxtqz	enum	service		Error	aaf73b71
 ygnw1580	rule	repository/project		r_a_design_commit_keeps_the_cause_and_names_its_code	a155b40e
+ygppq7n1	fn	verify/accept		names_no_target	2c7061d5
 ygs12vye	rule	hosting/host	pgj0yjf2	r_the_last_ask_is_always_answered	f94b41dc
 ygv0s2vd	fn	repository/project		naming	2b34c7fa
 ygvdxzq6	rule	hosting/layers/docs		r_a_problem_once_found_stays_found	93a25de0
@@ -3939,11 +4332,15 @@ yj8k4djm	case	repository/project	dgm1pnmm		f6d7038c
 yja8gj2s	case	service	fma1hcbh		f0eaa99e
 yjbs06n0	op	language/ties	wydy3fz8	test_tie_counts	eaad864a
 yjpyfc9y	fn	language/ties		link_shape_rank	2a2b6b4c
+yjt0bbz4	op	verify/accept	ym0xsmbc	is_empty	b6a50d45
 yjvhms73	const	hosting/host		max_supervisor_holds	830afd18
+yjxjc3mr	fn	verify/accept		has_root	16b68084
 yk9g0q0y	record	repository/project		Compared	49edb676
 ykcpf85b	fn	hosting/layers/docs	84mb4fse	document_lands	ac15cc42
+ym0xsmbc	record	verify/accept		PlacedSnapshots	dd4ed6cd
 ym8ax7aw	fn	surface		host_of	d0585f28
 yma8rcrm	fn	repository/git		excluded	3f4c8364
+ymc2c4be	via	verify/accept			69862e7f
 yme6qpvm	provision	service	yghbxtqz		01ffacb8
 ymmcxj0p	op	service	z83sn55z	of	086da10a
 ymyk7185	fn	hosting/layers/docs	84mb4fse	document_refuses	ac883c15
@@ -3954,6 +4351,7 @@ yndxfn5e	rule	hosting/host	vj7qb48q	r_a_worker_hears_that_it_is_gone	2aa9fa7b
 ynfgdk3s	rule	hosting/host	z3sc7dg5	r_a_fresh_job_takes_the_mode_asked	f2e2f7c9
 ynkjsvvv	type	repository/project		CodeCommit	48c38a35
 ynm6mkv3	rule	hosting/host	tjc906zb	r_only_rows_of_the_file	fba277b8
+ynnkax0b	section	verify/accept		what_the_suite_left_untried	a2facb69
 ynnsdp4k	op	service	v3663wwn	part	2f184efa
 ynvsrt3p	fn	repository/git		untracked	a6e0a3ad
 yp3bnz69	effect	repository/project		drop_all	f4d347c8
@@ -3963,6 +4361,7 @@ ypm7jy6b	record	language/ties		TiedItem	76910421
 yprem673	effect	repository/project		forget	c67a495e
 yq9xyzp5	record	service		ReviewEnd	510ff539
 yr0xd4sn	enum	hosting/host		Caller	b5dfe377
+yr3v4e71	fn	verify/accept		renamed_from	40d84f8b
 yr3xqx76	fn	claude_plugin		binary_of	f0901197
 ys77ytjr	case	service	wypf1sw1		f0da4b4e
 ys98ptjf	case	repository/project	dknakx5k		17845761
@@ -3972,9 +4371,11 @@ ysmrq7c8	fn	language/ties		member_owner_and_name	5c9764ac
 yt4a3ha1	record	hosting/layers/docs		SpanPart	64410c15
 yt66svyc	rule	repository/project	vsp3xeby	blame_names_the_land_of_the_change	f80b3e7b
 ytd5pxc4	enum	service		Halted	dc469e45
+ytf616g1	fn	verify/accept		stubs_of	9686d737
 ytjd2bgm	fn	surface		read_marks	ddf83cfd
 yts226mj	fn	repository/git		path_dir	635673f7
 ytygsh8n	fn	hosting/host		replayed	11eee2ac
+yv4p6pw0	rule	verify/accept		a_failure_reads_back	2882fdb9
 yv8gb53j	rule	repository/git	wm1gecf1	every_object_moves	e7aaf40d
 yw3kxxex	rule	hosting/host	by71fbjr	r_a_person_hears_of_it_once	59903d0a
 ywmvpa38	case	hosting/layers/docs	rzxagshx		d237c19d
@@ -3984,9 +4385,12 @@ yx7pfk3f	case	hosting/layers/docs	w3gwjdtq		942dc1d1
 yxgnps40	case	hosting/host	s4kmq0hw		1f35a4af
 yxmdm7xh	op	service	f7xn6a25	quiet	deb2d9be
 yxrjddfe	rule	language/ties	395gja4h	agreement_input_matches	66b92ba1
+yxx99g2w	case	verify/accept	yckrgdtb		0b0d74f5
 yy4wgkwm	op	repository/project	w251vr6z	lift	1057c6cd
 yybhh48e	rule	repository/project	81ggq5fh	r_each_checkout_that_follows_is_told_of	a4696a97
+yyf016d8	rule	verify/accept	yckrgdtb	unsafe_code_stays_as_the_author_set_it	8bff729a
 yyn22hen	transition	repository/git	pqyhy8d9		2ea2253e
+yz278a3a	case	verify/accept	yckrgdtb		535d7e2d
 yz3sjjj4	record	language/ties		TiesEditing	9fc4d977
 yz6cp2w9	enum	hosting/host		WatcherEvent	9f19f50a
 yz96k8zd	fn	repository/git		is_check_checkout	9963ee41
@@ -3996,16 +4400,19 @@ yznar15v	op	service	f7xn6a25	override_reading	5f939474
 yzreqm93	op	surface	qjsndk7f	new	81393053
 yzv27mvg	fn	repository/git		files_diff	e07957ff
 z042q20k	const	hosting/layers/docs		plan_path	1b062ad2
+z0ggzmmq	fn	verify/rust_tests		slug_letter	a94b9f09
 z1g13r71	rule	surface		r_a_person_is_told_only_of_tools_a_person_has	af815428
 z1j5swxq	type	repository/project		Read	43d644c9
 z1p6315a	record	workers/agent		Answered	cea7eb6e
 z1vyzpar	record	language/ties		Moves	f26da964
 z2ak84zz	fn	repository/git		path_covers	9d1f21d4
 z2d6a5n8	op	service	4e7km2f0	word	938c250a
+z2hxz7r2	record	verify/accept		MutantLimit	963bd067
 z2rtpspm	op	service	2gep7fms	parse	0ff5770c
 z2vpq4hc	const	repository/project		kept_read	840afeab
 z317gfta	op	language/ties	f91yq45r	looked	d26944a4
 z31ztjzg	op	repository/git	spb7mb7p	read	1a72cd65
+z332997t	fn	verify/accept		unfinished	ed7ea443
 z3axxmds	fn	surface		hands_back_with	f8e52edb
 z3kg6qa2	rule	hosting/host	jz3se8xm	r_a_job_s_sessions_carry_its_hash	b64e0792
 z3sc7dg5	fn	hosting/host		mode_of	b131b119
@@ -4048,13 +4455,16 @@ zcmmrdaw	op	repository/git	ez8zrzjn	file	d3fc4d2f
 zctfpxsr	record	language/base		Cell	83f62fb9
 zcyazhvz	const	repository/git		merge_ours_mark	9ed93783
 zd1rybx4	fn	repository/git		newest_common	7a2a3374
+zd2v4mx3	record	language		Design	7422654f
 zdj9553j	section	language/ties		ties_findings_and_members	a2facb69
+zds1aq5e	fn	verify/accept		kind_of	ac32338b
 zdzjes6k	record	hosting/layers/docs		PlanFor	1fbb8cb6
 ze0hnqfk	case	service	1mwkdnkk		9861cd9b
 ze1542ze	op	facts	5s6ak3cs	accepts_helper	0943a701
 ze7zbyhp	rule	repository/git	mva8t28x	another_checkout_shares_the_opening	2904438d
 zeffhgmn	fn	repository/git		checkout_on	f6369dda
 zfhvcarq	rule	surface	4yjhdv62	a_mark_never_goes_back	e2adb2b1
+zfsnez9x	fn	verify/accept		current	4a620f91
 zg4wsx1a	fn	hosting/layers/docs	84mb4fse	document_owes	23424d78
 zg60k460	fn	language/ties		node_as_before	64b828bd
 zgfw5gm2	case	hosting/host	c0cg2cwf		b3b11b11
@@ -4070,6 +4480,7 @@ zhvpjdgt	case	service	mevqqkm3		c88928bb
 zhvtswtg	rule	hosting/host	crmgjjmw	r_said_once	a6496ba6
 zj16me94	enum	repository/git		FileChange	4fb779d9
 zjg03tnt	rule	surface	2esbyr0t	dropping_may_change_the_tools	f0d8c62b
+zk947tkp	fn	verify/accept		applied	b865b2cb
 zkahcavm	transition	repository/project	9wnyyzew		7f2fbd0f
 zkky4pr0	rule	hosting/layers/docs		r_a_place_reads_back	0f5f16f0
 zkmseaqb	fn	language/base		key_mint_count	ac7e14cc
@@ -4082,10 +4493,12 @@ znv458p8	provided	repository/git	kmy8eskz		fd5f22aa
 zp1en09g	rule	repository/git	mteh4xxz	a_land_moves_all_or_brings_the_checkout_back	51beb277
 zp427wyh	case	hosting/host	x4gz03x8		56f3d458
 zp8m8ev5	case	hosting/layers/docs	cdy9tvjs		20ec0e77
+zphwr7bf	op	verify/accept	69zj3sj2	rationale	6e56ee37
 zpvca73h	record	language/base		StatedSubject	32b1422a
 zpwvrqas	const	surface		CHECK_BOUND	4f154dea
 zqbpy9gf	section	repository/project		the_join_a_check_reads	a2facb69
 zqkqyjtg	record	repository/project		Refs	de8cddd9
+zqmk09x7	fn	verify/accept		builds	46e12291
 zr957h06	enum	hosting/host		FreeSeat	dce21135
 zrq45nmv	enum	hosting/changes		Heed	c1b7954d
 zrr8atc6	rule	hosting/host	jz9txmze	r_never_longer_than_asked	0ddb1063
@@ -4114,8 +4527,10 @@ zx0sdv4p	rule	repository/git	0kze65e9	a_reset_worktree_is_on_the_branch_at_the_c
 zxk0sqsb	rule	surface	nwc5dddy	a_joined_host_gives_no_tools_of_its_mode	0edc434a
 zy4d3fvx	record	hosting/project/checks		CheckResult	2878f2aa
 zyagmfgg	fn	hosting/layers/docs		changed_units	10b2879f
+zyhwzs9q	rule	verify/accept	mfav1bm0	a_patch_that_runs_is_the_whole_patch	62af1482
 zyvwwgvm	fn	surface		started_names	7f87704c
 zyzgtj88	fn	language/ties		tie_step_matches	61b28b76
 zz2jqxvt	rule	repository/project	9wnyyzew	r_only_a_begin_moves_the_branch	a1a00d01
 zzbn1v9r	rule	hosting/host	sqkcdfhy	r_no_more_than_the_most	5f1c3f93
+zzjas4n2	fn	verify/accept		setting	c27113d7
 zzvyxpya	op	service	tad8dbx9	is_review_decision	6754165e
