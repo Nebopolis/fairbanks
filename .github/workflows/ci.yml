@@ -19,7 +19,19 @@ env:
   CARGO_PROFILE_TEST_DEBUG: 0
 
 jobs:
+  # Merging needs `check`. GitHub counts a skipped check as passed, so this job always runs.
   check:
+    if: always()
+    needs: [tests, design]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Both Linux jobs passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success")' <<< "$NEEDS"
+
+  # The lints stay here, because each more job that compiles keeps over 1 GB in a cache that GitHub limits to 10 GB.
+  tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -34,9 +46,6 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Check the program without the test features
-        run: cargo check -p fairbanks
-      # The tests turn on the test features, and a build with `-p` turns them off and compiles most crates again, so the steps below use this build.
       - name: Unit and integration tests
         run: |
           mkdir "$RUNNER_TEMP/settles"
@@ -45,19 +54,9 @@ jobs:
         run: cargo test --workspace --doc
       - name: Cargo deny
         run: cargo deny check
-      - name: Check repository and example designs
-        run: |
-          ./target/debug/fairbanks design fmt --check design
-          ./target/debug/fairbanks check design
-          tmp=$(mktemp -d)
-          cp -r examples/todo "$tmp/todo"
-          ./target/debug/fairbanks design fmt --check "$tmp/todo/design"
-          ./target/debug/fairbanks check -C "$tmp/todo" design
-          ./target/debug/fairbanks design verify "$tmp/todo/design" --traces "$tmp/todo/verify/traces/todo.jsonl"
-          ./target/debug/fairbanks design verify "$tmp/todo/design" --probes
-          rm -rf "$tmp"
       - name: Compare the settles the tests recorded with their design
         # A settle that departs warns. A recording that is missing or cannot be read fails.
+        # The tests built this program. A build with `-p` turns off the test features and compiles most crates again.
         run: |
           trace="$RUNNER_TEMP/settles.trace"
           { echo '# fair-trace 1'; cat "$RUNNER_TEMP"/settles/*.jsonl; } > "$trace"
@@ -70,25 +69,14 @@ jobs:
           departs=$(grep -E "^\[trace\] $trace: departs .* and 0 lines are no step" "$trace.said") || exit 1
           echo "::warning title=A recorded settle departs from hosting.changes.settle_moves::${departs#*: }. The log lists each way."
 
-  check-macos:
-    runs-on: macos-latest
+  design:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2
-        with:
-          tool: cargo-nextest
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Check the program without the test features
-        run: cargo check -p fairbanks
-      - name: Unit and integration tests
-        run: cargo nextest run --workspace
-      - name: Doc tests
-        run: cargo test --workspace --doc
+      - name: Build the program without the test features
+        run: cargo build -p fairbanks
       - name: Check repository and example designs
         run: |
           ./target/debug/fairbanks design fmt --check design
@@ -100,6 +88,49 @@ jobs:
           ./target/debug/fairbanks design verify "$tmp/todo/design" --traces "$tmp/todo/verify/traces/todo.jsonl"
           ./target/debug/fairbanks design verify "$tmp/todo/design" --probes
           rm -rf "$tmp"
+
+  check-macos:
+    if: github.event_name != 'push'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: check-macos
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2
+        with:
+          tool: cargo-nextest
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Check the program without the test features
+        run: cargo check -p fairbanks
+      - name: Unit and integration tests
+        run: cargo nextest run --workspace
+      - name: Doc tests
+        run: cargo test --workspace --doc
+
+  # A pull request merges only when it is up to date, so `check-macos` has already passed on what main now holds. Main only fills the cache that pull requests read.
+  cache-macos:
+    if: github.event_name == 'push'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        id: cache
+        with:
+          shared-key: check-macos
+      - name: Compile what `check-macos` compiles
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          cargo clippy --workspace --all-targets
+          cargo check -p fairbanks
+          cargo test --workspace --no-run
 
   facts-driver:
     runs-on: ubuntu-latest
