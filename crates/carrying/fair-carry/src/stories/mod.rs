@@ -44,6 +44,7 @@ mod answered;
 mod comments;
 mod critic;
 mod note;
+mod recorded;
 mod results;
 mod same;
 mod settle;
@@ -581,6 +582,8 @@ struct Host<'s> {
     checks_ran: usize,
     /// The failures the next judge reads give in place of their answers, in order.
     failing: VecDeque<crate::CarryError>,
+    /// The trace of its settle.
+    settles: recorded::Settles,
 }
 
 impl<'s> Host<'s> {
@@ -588,6 +591,7 @@ impl<'s> Host<'s> {
     fn on(story: &'s Story, carrying: Carrying, first: &ViewCommit) -> Host<'s> {
         let mut host = Host {
             story,
+            settles: recorded::Settles::of(&carrying),
             carrying,
             said: Vec::new(),
             asked: Vec::new(),
@@ -645,6 +649,7 @@ impl<'s> Host<'s> {
         let engine = &story.engine;
         let mut queue: VecDeque<Action> = VecDeque::new();
         let mut pending = BTreeSet::new();
+        self.settles.story_moved(&self.carrying);
         self.take(next, &mut queue, &mut pending);
         let mut ran = 0;
         while let Some(action) = queue.pop_front() {
@@ -669,7 +674,10 @@ impl<'s> Host<'s> {
                     if judge && let Some(error) = self.failing.pop_front() {
                         readout = readout.failed(error);
                     }
-                    self.carrying.mover().took(readout)
+                    let came = readout.settle_event(&self.carrying);
+                    let next = self.carrying.mover().took(readout);
+                    self.settles.took(came, &self.carrying);
+                    next
                 }
                 Action::Land(ask) => {
                     if let Some(held) = &mut self.held
@@ -680,8 +688,11 @@ impl<'s> Host<'s> {
                     }
                     let claim = Repository::claim(story.dir.path()).unwrap().unwrap();
                     let writer = story.repo.writer(&claim).unwrap();
+                    let evidence = ask.settle_owes_rows();
                     let ran = ask.land(&writer, &story.branch);
-                    self.carrying.mover().landed(ran)
+                    let next = self.carrying.mover().landed(ran);
+                    self.settles.landed(evidence, &self.carrying);
+                    next
                 }
                 Action::Check(checking) => {
                     if let Some(held) = &mut self.held_checks {
@@ -691,10 +702,12 @@ impl<'s> Host<'s> {
                     for ask in checking.asks() {
                         self.checks_ran += 1;
                         let result = story.check(ask);
+                        let came = self.carrying.settle_heard(checking.evidence(), &result);
                         let next = self
                             .carrying
                             .mover()
                             .checked(checking.evidence().clone(), result);
+                        self.settles.took(came, &self.carrying);
                         self.take(next, &mut queue, &mut pending);
                     }
                     continue;
@@ -706,7 +719,9 @@ impl<'s> Host<'s> {
                 Action::Answers(_) => continue,
                 Action::Head => {
                     let head = crate::Head::On(story.repo.head().unwrap());
-                    self.carrying.mover().seen(head)
+                    let next = self.carrying.mover().seen(head);
+                    self.settles.took(None, &self.carrying);
+                    next
                 }
             };
             self.take(next, &mut queue, &mut pending);
@@ -3969,6 +3984,7 @@ deliver.check two {{ program = \"check-two\", args = [] }}\n"
 
     let mut restarted = Host {
         story: &story,
+        settles: recorded::Settles::of(&carrying),
         carrying,
         said: Vec::new(),
         asked: Vec::new(),
@@ -4851,6 +4867,7 @@ fn reopening_a_saved_state_with_a_handed_result_does_not_restart_its_worker() {
     // Driving the reopened actions judges the waiting result and lands the change.
     let mut resumed = Host {
         story: &story,
+        settles: recorded::Settles::of(&carrying),
         carrying,
         said: Vec::new(),
         asked: Vec::new(),
@@ -4952,6 +4969,7 @@ fn nested_drafts_story() -> Story {
 fn start_with_cap(story: &Story, cap: usize) -> Host<'_> {
     let mut host = Host {
         story,
+        settles: recorded::Settles::of(&Carrying::default()),
         carrying: Carrying::default(),
         said: Vec::new(),
         asked: Vec::new(),

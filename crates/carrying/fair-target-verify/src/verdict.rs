@@ -52,6 +52,12 @@ impl VerifyVerdict {
     pub fn subject(&self) -> Option<&str> {
         self.subject.as_deref()
     }
+
+    /// Whether it says where the code departs, so what is wrong there has to be found.
+    #[must_use]
+    pub fn asks_what_is_wrong(&self) -> bool {
+        VerifyFinding::gap_class(self.finding.declared()) == fair_layer::GapClass::Investigate
+    }
 }
 
 impl fmt::Display for VerifyVerdict {
