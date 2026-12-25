@@ -31,18 +31,20 @@ enum Carried =
   | kept { paths: list[RepoPath] }
   | reader_ended
 
-fn failure_of(inner: Carried) → Failure ∈ Failure where (
-  match inner
-  | layer { @why } → self = why
-  | propagate { @why } → self = why
-  | schedule { @why } → self = why
-  | project { @why } → self = why
-  | run { @why } → self = why
-  | unindexed { @why } → self = why
-  | derived { @why } → self = why
-  | shared { @why } → self = why
-  | _ → true
-)
+fn failure_of(inner: Carried) → Failure
+  | layer { @why } → why
+  | propagate { @why } → why
+  | schedule { @why } → why
+  | project { @why } → why
+  | Carried.run { @why } → why
+  | unindexed { @why } → why
+  | derived { @why } → why
+  | shared { @why } → why
+  | Carried.pass_runs_alone → Failure.invalid
+  | kept { etc } → Failure.invalid
+  | nothing { etc } → Failure.refused
+  | { Carried.index, Carried.no_index } → Failure.git
+  | Carried.reader_ended → Failure.process
 
 section carrying_surface
 
@@ -175,6 +177,9 @@ component carrying
   rule r_a_hand_back_needs_a_working_task must when (
     Moves.handed ∧ task_run.state ≠ TaskState.working
   ) then answer is refused { found = StateFoundKind.task }
+  rule r_only_a_person_starts_over_or_judges_a_row must when (
+    Moves.decided ∧ ¬ may_decide(input.choice, input.chooser, false)
+  ) then answer is refused { found = StateFoundKind.person_decides }
   rule r_status_says_whether_work_is_held must when Moves.status then answer.paused = slot.paused
 
 component host
@@ -240,16 +245,69 @@ record SlotRead { key: ReadKey }
     match self.key.kind | ReadKind.look → ReadOrder.replaces | _ → ReadOrder.in_turn
   )
 
-record SlotReadout { key: ReadKey, at: PartVersion, read: set[StateKey] } where (
-  reads_of(key.kind) ⊆ read
+record SlotReadout { key: ReadKey, at: PartVersion, read: set[StateKey] } where reads_of(key) ⊆ read
+
+fn parts_read(kind: ReadKind) → set[StateKey]
+  | ReadKind.look → { StateKey.tip, StateKey.edit, StateKey.slot, StateKey.lands }
+  | ReadKind.follow → { StateKey.tip, StateKey.edit, StateKey.slot }
+  | ReadKind.plan → { StateKey.tip, StateKey.slot, StateKey.owed }
+  | ReadKind.build → { StateKey.tip, StateKey.lands }
+  | ReadKind.pass → { StateKey.tip }
+  | ReadKind.index → { StateKey.tip, StateKey.work }
+  | ReadKind.settle → { StateKey.tip, StateKey.slot, StateKey.owed, StateKey.lands }
+  | ReadKind.under → { StateKey.tip, StateKey.slot, StateKey.work }
+  | _ → { StateKey.slot }
+
+fn reads_of(key: ReadKey) → set[StateKey] = (
+  match key.task
+  | none → parts_read(key.kind)
+  | @id → parts_read(key.kind) ∪ { StateKey.task { id } }
 )
 
-fn reads_of(kind: ReadKind) → set[StateKey]
-  | ReadKind.look → { StateKey.tip, StateKey.edit, StateKey.slot, StateKey.lands }
-  | ReadKind.build → { StateKey.tip, StateKey.lands }
-  | _ → {}
+record SpentAt { at: PartVersion, read: set[StateKey], head: Head?, dropped_reading: bool }
 
-record SpentAt { at: PartVersion, read: set[StateKey], head: Head? }
+fn spends(read_at: PartVersion, was_at: PartVersion, is_at: PartVersion) = (
+  read_at = was_at ∧ is_at = was_at
+)
+
+fn stays_spent_on_resume(was: SpentAt) = ¬ was.dropped_reading
+
+effect read_ended(
+  c: Carrying,
+  r: SlotReadout,
+  was_at: PartVersion,
+  is_at: PartVersion,
+  head: Head?
+) writes c.spent
+  rule r_only_a_read_that_moved_nothing_is_spent must then (
+    ∀ key ∈ ReadKey
+    · (
+      match key = r.key ∧ took(c, r) ∧ spends(r.at, was_at, is_at)
+      | true → (
+        lookup(c.spent', key)
+        = SpentAt { at = was_at, read = r.read, head, dropped_reading = false }
+      )
+      | false → (
+        lookup(c.spent', key) = lookup(c.spent, key)
+        ∨ (lookup(c.spent', key) = none ∧ ¬ is_spent(c, key, head))
+      )
+    )
+  )
+
+effect resume(c: Carrying) writes c.spent, c.paused
+  rule r_a_resume_reads_a_dropped_reading_again must then (
+    ¬ c.paused'
+    ∧ (
+      ∀ key ∈ ReadKey
+      · (
+        match lookup(c.spent, key)
+        | none → lookup(c.spent', key) = none
+        | @was → (
+          lookup(c.spent', key) = (match stays_spent_on_resume(was) | true → was | false → none)
+        )
+      )
+    )
+  )
 
 fn unmoved(parts: map[StateKey, PartVersion], read: set[StateKey], at: PartVersion) = (
   ∀ k ∈ read · match lookup(parts, k) | none → false | @moved → moved ≤ at
@@ -274,15 +332,41 @@ rule r_a_stale_readout_moves_nothing must then (
   ∀ c ∈ Carrying · ∀ r ∈ SlotReadout · ∀ k ∈ r.read · part_at(c.parts, k) > r.at ⇒ ¬ took(c, r)
 )
 
-rule r_nothing_is_built_on_a_tip_that_moved must then (
+rule r_only_reads_of_the_slot_are_taken_over_a_moved_tip must then (
   ∀ c ∈ Carrying
   · (
     ∀ r ∈ SlotReadout
-    · r.key.kind = ReadKind.build ∧ part_at(c.parts, StateKey.tip) > r.at ⇒ ¬ took(c, r)
+    · (
+      took(c, r) ∧ part_at(c.parts, StateKey.tip) > r.at
+      ⇒ (
+        r.key.kind
+        ∈ { ReadKind.reader, ReadKind.reading, ReadKind.step, ReadKind.judge, ReadKind.report }
+      )
+    )
   )
 )
 
-rule r_a_read_is_asked_again_once_what_it_read_moves must then (
+rule r_a_read_of_a_task_that_moved_is_not_taken must then (
+  ∀ c ∈ Carrying
+  · (
+    ∀ r ∈ SlotReadout
+    · (
+      match r.key.task
+      | none → true
+      | @id → part_at(c.parts, StateKey.task { id }) > r.at ⇒ ¬ took(c, r)
+    )
+  )
+)
+
+rule r_a_pause_lets_the_jobs_own_commits_land must then (
+  ∀ c ∈ Carrying
+  · (
+    ∀ r ∈ SlotReadout
+    · unmoved(c.parts, r.read, r.at) ∧ r.key.build ∉ JobCommitKind.of_slot ⇒ took(c, r)
+  )
+)
+
+rule r_a_read_is_asked_again_once_what_it_read_or_head_moves must then (
   ∀ c ∈ Carrying
   · (
     ∀ key ∈ ReadKey
@@ -291,7 +375,10 @@ rule r_a_read_is_asked_again_once_what_it_read_moves must then (
       · (
         match lookup(c.spent, key)
         | none → ¬ is_spent(c, key, head)
-        | @was → (∃ k ∈ was.read · part_at(c.parts, k) > was.at) ⇒ ¬ is_spent(c, key, head)
+        | @was → (
+          was.head ≠ head ∨ (∃ k ∈ was.read · part_at(c.parts, k) > was.at)
+          ⇒ ¬ is_spent(c, key, head)
+        )
       )
     )
   )
@@ -338,45 +425,33 @@ rule r_a_tip_settles_only_with_nothing_owed must then (
 
 rule r_a_session_is_woken_only_to_act must then ∀ why ∈ TaskEnded · ¬ Tell.ended { why }.wakes()
 
-fn report_outcome(
-  refused: ReportRefusedKind?,
-  edit_cannot_be_met: bool,
-  row: RowId
-) → ReportOutcome = (
-  match (refused, edit_cannot_be_met)
-  | (none, true) → ReportOutcome.waits
-  | (none, false) → ReportOutcome.opened { row }
-  | _ → ReportOutcome.refused
-)
+enum ReportTaken =
+  | opens { row: RowId, wakes_a_task: bool }
+  | closes
+  | wakes
+  | run_ended
+  | refused { why: ReportRefusedKind }
 
-rule r_a_refused_report_opens_no_row must then (
-  ∀ why ∈ ReportRefusedKind
-  · ∀ waits ∈ bool · ∀ row ∈ RowId · report_outcome(why, waits, row) = ReportOutcome.refused
-)
-
-rule r_a_pause_holds_a_changes_land_and_nothing_else must then (
-  ∀ c ∈ Carrying
-  · (
-    ∀ r ∈ SlotReadout
-    · (
-      unmoved(c.parts, r.read, r.at)
-      ⇒ ¬ took(c, r)
-      ⇔ (
-        c.paused
-        ∧ r.key.kind = ReadKind.build
-        ∧ r.key.build ∈ { JobCommitKind.change, JobCommitKind.drop }
-      )
-    )
+fn report_outcome(taken: ReportTaken, edit_cannot_be_met: bool) → ReportOutcome = (
+  match taken
+  | opens { @row, @wakes_a_task } → (
+    match edit_cannot_be_met ∧ ¬ wakes_a_task
+    | true → ReportOutcome.waits
+    | false → ReportOutcome.opened { row }
   )
+  | ReportTaken.closes → ReportOutcome.closes
+  | ReportTaken.wakes → ReportOutcome.woke
+  | ReportTaken.run_ended → ReportOutcome.gone
+  | ReportTaken.refused { etc } → ReportOutcome.refused
 )
 
-rule r_a_spent_read_waits_for_the_same_head must then (
-  ∀ c ∈ Carrying
+rule r_a_worker_waits_only_on_a_row_a_person_decides must then (
+  ∀ taken ∈ ReportTaken
   · (
-    ∀ key ∈ ReadKey
+    ∀ cannot ∈ bool
     · (
-      ∀ head ∈ Head
-      · match lookup(c.spent, key) | none → true | @was → is_spent(c, key, head) ⇒ was.head = head
+      report_outcome(taken, cannot) = ReportOutcome.waits
+      ⇒ cannot ∧ taken is opens { wakes_a_task = false, etc }
     )
   )
 )

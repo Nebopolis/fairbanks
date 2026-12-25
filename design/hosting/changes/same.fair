@@ -1,6 +1,7 @@
 # fair
 use std.sets
 use language.base { Digest, NodeKey, ShortHash }
+use hosting.layers.propagate { LayerUnit }
 
 section what_no_worker_is_asked
 
@@ -12,8 +13,9 @@ fn is_said(node: NodeSaid) → bool
   | helper_gone { @tied } → ¬ tied
   | NodeSaid.rewritten → false
 
-record SaysSame { nodes: map[NodeKey, Same] }
+record SaysSame { nodes: map[NodeKey, Same], units: map[LayerUnit, Derives] }
 record Same { fingerprint: ShortHash, was: Digest, now: Digest }
+record Derives { was: Digest?, now: Digest }
 
 fn node_answered(said: NodeSaid?, compared: bool, gone_with_its_code: bool) → bool = (
   (said ≠ none ∧ is_said(said)) ∨ compared ∨ gone_with_its_code

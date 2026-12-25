@@ -13,8 +13,11 @@ record Reviews {
   count: NonNeg,
   running: ReviewRun?,
   waiting: ReviewRun?,
-  last: ReadCommit?
+  last: ReadCommit?,
+  read_running: RunningRead?
 } where running = none ∨ waiting = none
+
+record RunningRead { change: ChangeId, accepted: ReadCommit }
 
 effect queue(reviews: Reviews, ask: ReviewRun) → ReviewerId? writes reviews.count, reviews.waiting
   rule r_one_review_at_a_time must then (
@@ -27,17 +30,33 @@ effect queue(reviews: Reviews, ask: ReviewRun) → ReviewerId? writes reviews.co
     )
   )
 
-effect finish_running(reviews: Reviews, finished: bool) writes reviews.running, reviews.last
+effect start_waiting(reviews: Reviews) writes reviews.running, reviews.waiting
+  rule r_a_waiting_review_runs_once_there_is_room must then (
+    match reviews.running = none ∧ reviews.waiting ≠ none
+    | true → reviews.running' = reviews.waiting ∧ reviews.waiting' = none
+    | false → reviews.running' = reviews.running ∧ reviews.waiting' = reviews.waiting
+  )
+
+effect finish_running(
+  reviews: Reviews,
+  finished: bool
+) writes reviews.running, reviews.last, reviews.read_running
   rule r_only_a_finished_review_moves_the_next_range must then (
     reviews.running' = none
     ∧ (
-      match reviews.running
-      | none → reviews.last' = reviews.last
-      | @run → (
-        match finished ∧ run.next ∧ run.change = none
-        | true → reviews.last' = run.to
-        | false → reviews.last' = reviews.last
+      match (finished, reviews.running)
+      | (true, @run) when run ≠ none → (
+        match run.change
+        | none → (
+          reviews.read_running' = reviews.read_running
+          ∧ reviews.last' = (match run.next | true → run.to | false → reviews.last)
+        )
+        | @change → (
+          reviews.last' = reviews.last
+          ∧ reviews.read_running' = RunningRead { change, accepted = run.to }
+        )
       )
+      | _ → reviews.last' = reviews.last ∧ reviews.read_running' = reviews.read_running
     )
   )
 
@@ -115,6 +134,11 @@ record Cluster { files: set[RepoPath], rows: set[RowId], waits_on: set[int] } wh
 
 fn cluster_findings(findings: list[CriticFinding]) → list[Cluster] ∈ list[Cluster] where (
   (∀ f ∈ findings · ∀ p ∈ f.files · ∃ c ∈ self · p ∈ c.files ∧ f.row ∈ c.rows)
+  ∧ (∀ c ∈ self · ∀ p ∈ c.files · ∃ f ∈ findings · p ∈ f.files ∧ f.row ∈ c.rows)
+  ∧ (
+    ∀ j ∈ 0 .. length(self) - 1
+    · match nth(self, j) | none → true | @c → (∀ i ∈ c.waits_on · 0 ≤ i ∧ i < j)
+  )
   ∧ (
     ∀ i, j ∈ 0 .. length(self) - 1
     where i < j
@@ -161,6 +185,11 @@ rule r_two_consolidators_never_share_a_file must then (
     | (@a, @b) when a ≠ none ∧ b ≠ none → a.files ∩ b.files = {} ∨ 0 ∈ b.waits_on
     | _ → true
   )
+)
+
+rule r_the_first_consolidator_waits_on_nobody must then (
+  ∀ findings ∈ list[CriticFinding]
+  · match nth(cluster_findings(findings), 0) | none → true | @c → c.waits_on = {}
 )
 
 rule r_a_verified_pass_is_criticised_again must then (

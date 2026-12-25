@@ -1,7 +1,16 @@
 # fair
 use std.observed { observed }
 use repository.project { ReadCommit }
-use language.base { ModelName, NoVerdict, NonNeg, RepoPath, no_verdict_is_lost }
+use language.base {
+  CheckEnd,
+  Digest,
+  ModelName,
+  NoVerdict,
+  NonNeg,
+  RepoPath,
+  check_of_tree,
+  no_verdict_is_lost
+}
 
 section task_bounds
 
@@ -39,7 +48,10 @@ record TaskRun {
 
 enum StepOutcome = no_question | settled | needs_worker { edits: bool } | broke
 pub enum Verdict = holds | sent_back | stuck
-enum SeatClose = stick | ended | relaunch { by_person: bool, again_from_steps: bool }
+enum SeatClose =
+  | stick
+  | ended
+  | relaunch { by_person: bool, again_from_steps: bool, ran: bool, names_model: bool }
 
 enum TaskEvent =
   | stepped { outcome: StepOutcome } via observed
@@ -91,6 +103,9 @@ effect submit writes unsubmitted, read_failed
 
 effect note_read(failed: bool) writes read_failed
   rule r_read_failure_noted must then read_failed' = failed
+
+effect pin_model(named: bool) writes pinned_model
+  rule r_a_named_model_is_pinned must then pinned_model' ⇔ pinned_model ∨ named
 
 effect start_afresh(
   from: RetryFrom,
@@ -155,12 +170,20 @@ machine task_moves over task_run.state on TaskEvent initial waiting terminal acc
       false
     ), stick_on(StuckOn.unsubmitted, edits)
     | else → stuck do count_session(submitted), stick_on(StuckOn.ended, edits)
-  working on seat_closed { how = relaunch { @by_person, @again_from_steps }, @edits, @submitted }
-    | kept ∨ edits ∨ again_from_steps → waiting do count_session(submitted), count_relaunch(
+  working on seat_closed {
+    how = relaunch { @by_person, @again_from_steps, @ran, @names_model },
+    @edits,
+    @submitted
+  }
+    | kept ∨ edits ∨ again_from_steps → waiting do count_session(submitted ∨ ¬ ran), count_relaunch(
       by_person
-    ), leave_with(kept ∨ edits)
-    | else → needs_seat do count_session(submitted), count_relaunch(by_person), leave_with(false)
-  stuck on retried { @from, @moved } → waiting do start_afresh(from, moved)
+    ), leave_with(kept ∨ edits), pin_model(names_model)
+    | else → needs_seat do count_session(submitted ∨ ¬ ran), count_relaunch(by_person), leave_with(
+      false
+    ), pin_model(names_model)
+  stuck on retried { @from, @moved, @model } → waiting do start_afresh(from, moved), pin_model(
+    model ≠ none
+  )
   open on change_ends_with_accepted → unfinished do close_task
 
   rule r_a_seat_is_held_only_to_work must then (
@@ -193,6 +216,17 @@ machine task_moves over task_run.state on TaskEvent initial waiting terminal acc
   rule r_a_relaunched_worker_starts_from_its_edits must when (
     seat_closed { @edits, @how } ∧ state = TaskState.working ∧ how is SeatClose.relaunch
   ) then (kept' ⇔ kept ∨ edits) ∧ (kept' ⇒ state' = TaskState.waiting)
+  rule r_a_session_that_never_ran_is_not_counted must when (
+    seat_closed { @how }
+    ∧ state = TaskState.working
+    ∧ how is SeatClose.relaunch { ran = false, etc }
+  ) then unsubmitted' = unsubmitted
+  rule r_a_model_a_person_names_is_never_escalated_past must when pinned_model then (
+    pinned_model' ∧ escalations' = escalations
+  )
+  rule r_a_retry_on_a_named_model_pins_it must when (
+    retried { @model } ∧ state = TaskState.stuck ∧ model ≠ none
+  ) then pinned_model'
   rule r_a_worker_that_edits_starts_from_what_it_left must when (
     stepped { outcome = needs_worker { @edits } } ∧ state = TaskState.waiting
   ) then kept' ⇔ edits
@@ -207,6 +241,12 @@ machine task_moves over task_run.state on TaskEvent initial waiting terminal acc
   ) then on_why' = StuckOn.unsubmitted ⇔ ¬ submitted ∧ unsubmitted + 1 ≥ UNSUBMITTED_SESSIONS
   rule r_a_stuck_task_says_why must then on_why ≠ none ⇔ state = TaskState.stuck
   rule r_edits_outlive_a_failure must when kept ∧ state' = TaskState.stuck then kept'
+  rule r_a_task_stuck_on_its_result_keeps_what_the_worker_left must when (
+    judged { verdict = stuck, @edits } ∧ state ∈ TaskState.judged
+  ) then kept' ⇔ kept ∨ edits
+  rule r_a_task_stuck_on_its_session_keeps_what_the_worker_left must when (
+    seat_closed { @edits } ∧ state = TaskState.working
+  ) then kept' ⇔ kept ∨ edits
   rule r_a_stuck_task_waits_for_a_choice must when state = TaskState.stuck ∧ state' ≠ state then (
     state' ∈ { TaskState.waiting, TaskState.unfinished }
   )
@@ -233,13 +273,50 @@ fn relaunch_reader(span: ReadingSpan) → Relaunch = (
   | false → Relaunch.exhausted
 )
 
-rule r_a_host_never_relaunches_into_a_stick must then (
-  ∀ held ∈ TaskRun
-  · relaunch(held, false) = Relaunch.allowed ⇒ ¬ (held.unsubmitted + 1 ≥ UNSUBMITTED_SESSIONS)
+rule r_the_host_relaunches_only_so_often must then (
+  (
+    ∀ held ∈ TaskRun
+    · (
+      relaunch(held, false) = Relaunch.allowed
+      ⇒ (
+        held.state = TaskState.working
+        ∧ held.relaunches < HOST_RELAUNCHES
+        ∧ ¬ (held.unsubmitted + 1 ≥ UNSUBMITTED_SESSIONS)
+      )
+    )
+  )
+  ∧ (
+    ∀ span ∈ ReadingSpan
+    · relaunch_reader(span) = Relaunch.allowed ⇔ ¬ span.given ∧ span.relaunches < HOST_RELAUNCHES
+  )
 )
 
-rule r_a_returned_reading_is_not_relaunched must then (
-  ∀ span ∈ ReadingSpan · span.given ⇒ relaunch_reader(span) = Relaunch.exhausted
+section what_a_tasks_steps_come_to
+
+record Stepping {
+  audits: bool,
+  kept: bool,
+  follows: bool,
+  upstream_changed: bool,
+  asks_nothing: bool,
+  broke: bool,
+  has_a_judgement: bool,
+  wrote: bool,
+  tools_settle: bool
+}
+
+fn steps_come_to(at: Stepping) → StepOutcome = (
+  match (at.audits, at.kept, (at.follows ∧ ¬ at.upstream_changed) ∨ at.asks_nothing, at.broke)
+  | (true, _, _, _) → StepOutcome.needs_worker { edits = at.kept }
+  | (_, false, true, _) → StepOutcome.no_question
+  | (_, _, _, true) → StepOutcome.broke
+  | (_, false, _, _) when ¬ at.has_a_judgement ∨ (at.wrote ∧ at.tools_settle) → StepOutcome.settled
+  | _ → StepOutcome.needs_worker { edits = at.kept }
+)
+
+rule r_kept_edits_never_settle_without_a_worker must then (
+  ∀ at ∈ Stepping
+  · at.kept ⇒ steps_come_to(at) ∈ { StepOutcome.needs_worker { edits = true }, StepOutcome.broke }
 )
 
 section judging_a_result
@@ -261,30 +338,46 @@ rule r_a_check_of_another_tree_proves_nothing must then (
 
 enum Upstream = nothing_failed | owner_wakes | nobody_wakes
 
+enum EditAsked = nothing | owner_goes_first | owner_may_go_first | in_a_circle
+
 record Judging {
   by_worker: bool,
   is_critic: bool,
-  outside_its_task: bool,
+  asks_of_others: EditAsked,
+  changes_nothing: bool,
+  refused_unchecked: bool,
   result: ReadCommit,
   asked: set[text],
   heard: set[CheckRun],
   own_failures: NonNeg,
   upstream: Upstream,
   reblocks: NonNeg
-}
+} where is_critic ⇒ asks_of_others = EditAsked.nothing
 
-fn refusal(by_worker: bool) → JudgeOut = (
-  match by_worker
-  | true → JudgeOut.verdict { comes_to = Verdict.sent_back }
-  | false → JudgeOut.verdict { comes_to = Verdict.stuck }
+fn refusal(by_worker: bool, asks_of_others: EditAsked) → JudgeOut = (
+  match (by_worker, asks_of_others)
+  | (true, EditAsked.owner_may_go_first) → JudgeOut.blocked
+  | (true, _) → JudgeOut.verdict { comes_to = Verdict.sent_back }
+  | (false, _) → JudgeOut.verdict { comes_to = Verdict.stuck }
 )
 
 fn judge(at: Judging) → JudgeOut = (
-  match (at.outside_its_task, at.is_critic, checks_heard(at.asked, at.heard, at.result))
-  | (true, _, _) → refusal(at.by_worker)
+  match (at.asks_of_others, at.reblocks < UPSTREAM_BLOCKS)
+  | (EditAsked.nothing, _) → judge_own_work(at)
+  | (_, false) → JudgeOut.verdict { comes_to = Verdict.stuck }
+  | (EditAsked.owner_goes_first, _) → JudgeOut.blocked
+  | (EditAsked.in_a_circle, _) when at.changes_nothing → JudgeOut.verdict {
+    comes_to = Verdict.stuck
+  }
+  | _ → judge_own_work(at)
+)
+
+fn judge_own_work(at: Judging) → JudgeOut = (
+  match (at.refused_unchecked, at.is_critic, checks_heard(at.asked, at.heard, at.result))
+  | (true, _, _) → refusal(at.by_worker, at.asks_of_others)
   | (_, true, _) → JudgeOut.verdict { comes_to = Verdict.holds }
   | (_, _, false) → JudgeOut.owe_checks
-  | _ when at.own_failures > 0 → refusal(at.by_worker)
+  | _ when at.own_failures > 0 → refusal(at.by_worker, at.asks_of_others)
   | _ → (
     match at.upstream
     | Upstream.nothing_failed → JudgeOut.verdict { comes_to = Verdict.holds }
@@ -317,7 +410,7 @@ enum ReportRefusedKind =
 
 record WorkerCheckPlan { runs_on: ReadCommit, deferred: set[RepoPath] }
 
-enum CheckHeard = recorded | asked_again | sticks
+enum CheckHeard = recorded | asked_again | sticks | says_nothing
 
 fn check_heard(no_verdict: NoVerdict?, retries: NonNeg) → CheckHeard = (
   match no_verdict
@@ -326,7 +419,11 @@ fn check_heard(no_verdict: NoVerdict?, retries: NonNeg) → CheckHeard = (
     match (no_verdict_retries(why) ∧ retries < CHECK_RETRIES, no_verdict_is_lost(why))
     | (true, _) → CheckHeard.asked_again
     | (_, true) → CheckHeard.sticks
-    | _ → CheckHeard.recorded
+    | _ → (
+      match check_of_tree(CheckEnd.no_verdict { why })
+      | true → CheckHeard.recorded
+      | false → CheckHeard.says_nothing
+    )
   )
 )
 
@@ -338,21 +435,29 @@ rule r_a_silent_check_is_asked_again_once must then (
   ∀ why ∈ NoVerdict · check_heard(why, CHECK_RETRIES) ≠ CheckHeard.asked_again
 )
 
+rule r_only_what_says_something_of_the_tree_is_recorded must then (
+  ∀ why ∈ NoVerdict
+  · (
+    ∀ retries ∈ NonNeg
+    · check_heard(why, retries) = CheckHeard.recorded ⇒ check_of_tree(CheckEnd.no_verdict { why })
+  )
+)
+
 pub record Recovery {
   task: TaskId,
   changed_files: NonNeg,
   pending_additions: NonNeg,
   pending_removals: NonNeg,
-  discard: text
+  discard: Digest
 }
 
-fn discard_token(state: TaskState, saved: text) → text? ∈ text? where (
-  self ≠ none ⇔ state = TaskState.stuck
+fn discard_token(state: TaskState, input_edits_and_draft: Digest) → Digest? = (
+  match state | TaskState.stuck → input_edits_and_draft | _ → none
 )
 
-rule r_only_a_stuck_tasks_work_can_be_discarded must then (
-  ∀ state ∈ TaskState
-  · ∀ saved ∈ text · state ≠ TaskState.stuck ⇒ discard_token(state, saved) = none
+rule r_a_confirmation_discards_only_the_work_it_was_given_for must then (
+  ∀ shown, saved ∈ Digest
+  · discard_token(TaskState.stuck, shown) = discard_token(TaskState.stuck, saved) ⇔ shown = saved
 )
 
 section when_a_change_is_done
@@ -425,60 +530,42 @@ rule r_a_worker_hears_its_own_failures must then (
   · (
     at.by_worker
     ∧ ¬ at.is_critic
-    ∧ (at.outside_its_task ∨ (checks_heard(at.asked, at.heard, at.result) ∧ at.own_failures > 0))
+    ∧ at.asks_of_others = EditAsked.nothing
+    ∧ (at.refused_unchecked ∨ (checks_heard(at.asked, at.heard, at.result) ∧ at.own_failures > 0))
     ⇒ judge(at) = JudgeOut.verdict { comes_to = Verdict.sent_back }
   )
 )
 
-rule r_an_unheard_check_is_asked_for must then (
+rule r_a_check_is_asked_for_only_when_nothing_else_refuses must then (
   ∀ at ∈ Judging
   · (
     judge(at) = JudgeOut.owe_checks
-    ⇔ ¬ at.outside_its_task ∧ ¬ at.is_critic ∧ ¬ checks_heard(at.asked, at.heard, at.result)
+    ⇒ ¬ at.refused_unchecked ∧ ¬ at.is_critic ∧ ¬ checks_heard(at.asked, at.heard, at.result)
   )
 )
 
-rule r_another_tasks_failure_wakes_its_owner_so_often must then (
+rule r_a_task_waits_on_another_only_so_often must then (
   ∀ at ∈ Judging
   · (
     judge(at) = JudgeOut.blocked
-    ⇒ at.upstream = Upstream.owner_wakes ∧ at.reblocks < UPSTREAM_BLOCKS
-  )
-)
-
-rule r_the_host_relaunches_only_so_often must then (
-  (
-    ∀ held ∈ TaskRun
-    · (
-      relaunch(held, false) = Relaunch.allowed
-      ⇒ held.state = TaskState.working ∧ held.relaunches < HOST_RELAUNCHES
-    )
-  )
-  ∧ (
-    ∀ span ∈ ReadingSpan
-    · relaunch_reader(span) = Relaunch.allowed ⇔ ¬ span.given ∧ span.relaunches < HOST_RELAUNCHES
-  )
-)
-
-rule r_a_task_escalates_once_and_only_after_its_send_backs must then (
-  ∀ held ∈ TaskRun
-  · (
-    escalates(held)
     ⇒ (
-      held.send_backs + 1 ≥ TASK_SEND_BACKS
-      ∧ held.escalations < MODEL_ESCALATIONS
-      ∧ ¬ held.pinned_model
-      ∧ ¬ held.strongest_model
+      at.reblocks < UPSTREAM_BLOCKS
+      ∧ (at.upstream = Upstream.owner_wakes ∨ at.asks_of_others ≠ EditAsked.nothing)
     )
   )
 )
 
-rule r_a_change_waits_for_its_decisions_and_audits must then (
-  ∀ at ∈ Open · tasks_are_done(at) ⇒ at.audits ∧ at.uncarried = {}
+rule r_an_edit_asked_of_others_for_too_long_comes_to_a_person must then (
+  ∀ at ∈ Judging
+  · (
+    at.asks_of_others ≠ EditAsked.nothing ∧ at.reblocks ≥ UPSTREAM_BLOCKS
+    ⇒ judge(at) = JudgeOut.verdict { comes_to = Verdict.stuck }
+  )
 )
 
 rule r_a_lost_check_sticks_after_its_retry must then (
   check_heard(NoVerdict.machine, 0) = CheckHeard.asked_again
   ∧ check_heard(NoVerdict.machine, CHECK_RETRIES) = CheckHeard.sticks
   ∧ check_heard(NoVerdict.stopped, 0) = CheckHeard.recorded
+  ∧ check_heard(NoVerdict.pool_stopped, 0) = CheckHeard.says_nothing
 )

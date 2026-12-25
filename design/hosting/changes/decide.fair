@@ -179,7 +179,8 @@ record SlotStatus {
   change: ChangeId?,
   decisions: list[Decision],
   stale: list[RepoPath],
-  taken: list[OnLine]
+  taken: list[OnLine],
+  gaps: list[text]
 }
 
 const holds_first: list[DecisionKind] = [

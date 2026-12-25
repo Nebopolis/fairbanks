@@ -48,11 +48,11 @@ enum SlotEvent =
   | span_read { overridden: bool } via observed
   | reader_started { room: bool } via observed
   | reading_given via observed
-  | host_reads via observed
+  | host_reads { seen: SpanSeen } via observed
   | reading_checked { holds: bool } via observed
   | reader_closed { relaunched: bool, by_person: bool } via observed
   | planned { ask: Ask } via observed
-  | tasks_moved { done: bool } via observed
+  | tasks_moved { at: Open } via observed
   | built { kind: JobCommitKind, unchanged: bool } via observed
   | land_ran { end: LandEnd, in_flight: bool } via observed
   | head_seen via observed
@@ -146,8 +146,8 @@ machine slot_moves over slot.phase on SlotEvent initial free otherwise stay
       ReadingSpan { ...span, opened = true }
     )
     | else → stay
-  reading on host_reads
-    | span.opened → stay
+  reading on host_reads { @seen }
+    | span.opened ∨ ¬ needs_no_reader(seen) → stay
     | else → free
   reading on reading_given → stay do read_span(ReadingSpan { ...span, given = true })
   reading on reading_checked { @holds }
@@ -168,9 +168,9 @@ machine slot_moves over slot.phase on SlotEvent initial free otherwise stay
     | lands_change(flight) → free do move_flight(Flight.free)
     | else → free
   free, running, dropped, conflicted on restarted → stay do start_again
-  running on tasks_moved { @done }
+  running on tasks_moved { @at }
     | lands_change(flight) ∨ tasks_done → stay
-    | else → stay do note_tasks(done)
+    | else → stay do note_tasks(tasks_are_done(at))
   free, reading, running, dropped, conflicted on built { @kind, @unchanged }
     | begun(flight) ≠ none ∨ (flight = Flight.refused_at ∧ kind ∉ JobCommitKind.of_slot) → stay
     | ¬ builds(kind, phase, tasks_done, paused) → stay
@@ -178,7 +178,7 @@ machine slot_moves over slot.phase on SlotEvent initial free otherwise stay
     | (
       kind ∈ JobCommitKind.of_slot
       ∨ (kind = JobCommitKind.revert ∧ phase ∈ PhaseKind.holding ∧ carries_edit)
-    ) → free
+    ) → free do move_flight(Flight.free)
     | else → stay
   free, reading, running, dropped, conflicted on land_ran { @end, @in_flight }
     | begun(flight) = none ∨ ¬ in_flight → stay
@@ -274,15 +274,15 @@ machine slot_moves over slot.phase on SlotEvent initial free otherwise stay
   )
   rule r_what_is_built_lands must when (
     built { @kind, unchanged = false }
-    ∧ flight = Flight.free
+    ∧ (flight = Flight.free ∨ (flight = Flight.refused_at ∧ kind ∈ JobCommitKind.of_slot))
     ∧ builds(kind, phase, tasks_done, paused)
   ) then flight' = Flight.under_way { begun = kind }
   rule r_a_build_that_changes_nothing_ends_the_change must when (
     built { @kind, unchanged = true }
-    ∧ flight = Flight.free
+    ∧ (flight = Flight.free ∨ (flight = Flight.refused_at ∧ kind ∈ JobCommitKind.of_slot))
     ∧ builds(kind, phase, tasks_done, paused)
   ) then (
-    flight' = flight
+    flight' = Flight.free
     ∧ (
       match (
         kind ∈ JobCommitKind.of_slot
@@ -315,8 +315,8 @@ machine slot_moves over slot.phase on SlotEvent initial free otherwise stay
     was_dropped' ⇔ phase = PhaseKind.dropped
   )
   rule r_a_change_is_done_when_its_tasks_say must when (
-    tasks_moved { @done } ∧ phase = PhaseKind.running ∧ ¬ lands_change(flight) ∧ ¬ tasks_done
-  ) then tasks_done' = done
+    tasks_moved { @at } ∧ phase = PhaseKind.running ∧ ¬ lands_change(flight) ∧ ¬ tasks_done
+  ) then tasks_done' ⇔ tasks_are_done(at)
   rule r_a_person_may_land_what_is_accepted must when (
     chose { choice = land_accepted, @any_accepted }
     ∧ phase = PhaseKind.running
@@ -326,5 +326,8 @@ machine slot_moves over slot.phase on SlotEvent initial free otherwise stay
     phase' ≠ PhaseKind.running
   )
   rule r_the_host_reads_only_what_no_reader_has must when (
-    host_reads ∧ phase = PhaseKind.reading
-  ) then phase' = PhaseKind.free ⇔ ¬ span.opened
+    host_reads { @seen } ∧ phase = PhaseKind.reading
+  ) then (
+    (phase' = PhaseKind.free ⇒ ¬ span.opened ∧ seen.only_design_text ∧ seen.both_ends_read)
+    ∧ (needs_no_reader(seen) ∧ ¬ span.opened ⇒ phase' = PhaseKind.free)
+  )
