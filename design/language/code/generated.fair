@@ -1,0 +1,142 @@
+# fair
+use std.observed
+use std.sets
+use std.strings
+use language.base { CrateName, RepoPath }
+
+section items_a_macro_writes
+
+enum MacroScope = crate_ { krate: CrateName } | crate_exported | sibling_module { stem: text }
+record MacroDef { file: RepoPath, name: text, exported: bool, test: bool, traits: list[text] }
+record ScopedMacroDef { scope: MacroScope, def: MacroDef }
+
+fn from_dependency(krate: CrateName, defs: list[MacroDef]) → list[ScopedMacroDef] = (
+  each def ∈ defs
+  where def.exported ∧ ¬ def.test
+  · ScopedMacroDef { scope = MacroScope.crate_ { krate }, def }
+)
+fn from_siblings(reading: RepoPath, stem: text, defs: list[MacroDef]) → list[ScopedMacroDef] = (
+  each def ∈ defs
+  where def.file ≠ reading ∧ ¬ def.test
+  · ScopedMacroDef {
+    scope = (
+      match def.exported
+      | true → MacroScope.crate_exported
+      | false → MacroScope.sibling_module { stem }
+    ),
+    def
+  }
+)
+fn macros_offered(
+  reading: RepoPath,
+  siblings: list[(text, list[MacroDef])],
+  dependencies: list[(CrateName, list[MacroDef])]
+) → list[ScopedMacroDef] = (
+  flatten(each dependency ∈ dependencies · from_dependency(dependency.0, dependency.1))
+  ++ flatten(each sibling ∈ siblings · from_siblings(reading, sibling.0, sibling.1))
+)
+rule only_shipped_macros_are_offered must then (
+  ∀ reading ∈ RepoPath
+  · (
+    ∀ siblings ∈ list[(text, list[MacroDef])]
+    · (
+      ∀ dependencies ∈ list[(CrateName, list[MacroDef])]
+      · (
+        ∀ scoped ∈ macros_offered(reading, siblings, dependencies)
+        · (
+          ¬ scoped.def.test
+          ∧ (scoped.def.exported ∨ scoped.scope is sibling_module)
+          ∧ (scoped.scope is crate_ ∨ scoped.def.file ≠ reading)
+        )
+      )
+    )
+  )
+)
+fn macro_called(name: text, own: list[MacroDef], offered: list[ScopedMacroDef]) → MacroDef? = (
+  match first(each def ∈ own where def.name = name · def)
+  | none → (match offered_as(name, offered) | [@one] → one | _ → none)
+  | @mine → mine
+)
+fn offered_as(name: text, offered: list[ScopedMacroDef]) → list[MacroDef] = (
+  each scoped ∈ offered where scoped.def.name = name · scoped.def
+)
+fn impls_written(target: text, called: MacroDef) → list[CodeItem] ∈ list[CodeItem] where (
+  length(self) ≤ length(called.traits)
+  ∧ (∀ item ∈ self · item.macro_generated ∧ item.kind = ItemKind.impl_)
+)
+fn generated_items(
+  target: text,
+  name: text,
+  own: list[MacroDef],
+  offered: list[ScopedMacroDef]
+) → list[CodeItem] = (
+  match macro_called(name, own, offered) | none → [] | @called → impls_written(target, called)
+)
+rule a_macro_two_crates_offer_writes_nothing must then (
+  ∀ target, name ∈ text
+  · (
+    ∀ a, b ∈ ScopedMacroDef
+    · a.def.name = name ∧ b.def.name = name ⇒ generated_items(target, name, [], [a, b]) = []
+  )
+)
+
+section what_an_items_facts_say
+
+enum MemberKind = field { ty: text, default: CodeConst?, flatten: bool } | variant
+record CodeMember { name: text, serde: text?, cli: text?, kind: MemberKind }
+fn named_apart(word: text, other: text?, name: text) → list[text] = (
+  match other | none → [] | @spelled when spelled = name → [] | @spelled → [word ++ " " ++ spelled]
+)
+fn const_text(value: CodeConst) → text ∈ text
+fn member_text(member: CodeMember) → text = (
+  match (
+    named_apart("serde", member.serde, member.name)
+    ++ named_apart("cli", member.cli, member.name)
+    ++ (
+      match member.kind
+      | MemberKind.variant → []
+      | MemberKind.field { @ty, @default, @flatten } → (
+        ["type " ++ ty]
+        ++ (match default | none → [] | @value → ["default " ++ const_text(value)])
+        ++ (match flatten | true → ["flattened"] | false → [])
+      )
+    )
+  )
+  | [] → member.name
+  | @stated → member.name ++ " (" ++ strings.join(stated, ", ") ++ ")"
+)
+fn facts_text(signature: text, members: list[CodeMember], value: CodeConst?) → text = (
+  signature
+  ++ (
+    match members
+    | [] → ""
+    | @held → "; members " ++ strings.join(each member ∈ held · member_text(member), ", ")
+  )
+  ++ (match value | none → "" | @known → "; value " ++ const_text(known))
+)
+fn facts_of(item: CodeItem) → ItemFacts = ItemFacts {
+  text = facts_text(signature_text(item), members_stated(item), item.value())
+}
+fn signature_text(item: CodeItem) → text ∈ text
+  via observed.observed { of = parser }
+fn members_stated(item: CodeItem) → list[CodeMember] ∈ list[CodeMember]
+  via observed.observed { of = parser }
+
+section the_test_module_a_file_declares
+
+pub enum TestModule = absent | conflict | declared { name: text }
+record ModuleLine { name: text, out_of_line: bool, private: bool, only_cfg_test: bool }
+fn lines_named(modules: list[ModuleLine], name: text) → list[ModuleLine] = (
+  each line ∈ modules where line.name = name · line
+)
+pub fn test_module(file: ReadFile, name: text) → TestModule = (
+  match lines_named(module_lines(file), name)
+  | _ when parse_failed(file) → TestModule.conflict
+  | [] → TestModule.absent
+  | [@line] when line.out_of_line ∧ line.private ∧ line.only_cfg_test → TestModule.declared { name }
+  | _ → TestModule.conflict
+)
+fn module_lines(file: ReadFile) → list[ModuleLine] ∈ list[ModuleLine]
+  via observed.observed { of = parser }
+fn parse_failed(file: ReadFile) → bool ∈ bool
+  via observed.observed { of = parser }

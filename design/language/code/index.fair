@@ -1,0 +1,445 @@
+# fair
+use std.graph
+use std.observed
+use std.sets
+use facts { CallPaths, LiftIndex }
+use language.base { CrateName, RepoPath }
+
+section edges_between_items
+
+enum EdgeKind = refers | implements | acts | plumbs
+enum EdgeTarget = item { key: ItemKey } | external { krate: CrateName }
+record IndexEdge { from: ItemKey, to: EdgeTarget, kind: EdgeKind }
+
+pub opaque record Scip { packages: set[CrateName] }
+
+fn item_references(edges: set[IndexEdge]) → set[(ItemKey, ItemKey)] = sets.union_all(
+  each e ∈ edges
+  where e.kind = EdgeKind.refers
+  · match e.to | EdgeTarget.item { @key } → { (e.from, key) } | _ → {}
+)
+
+section which_functions_act
+
+fn signature_at(code: CodeFiles, key: ItemKey) → CodeSignature? = (
+  match code.item(key) | none → none | @item → item.signature
+)
+fn is_function(code: CodeFiles, key: ItemKey) → bool = signature_at(code, key) ≠ none
+fn may_act(code: CodeFiles, key: ItemKey) → bool = (
+  match signature_at(code, key) | none → false | @signature → signature.qualifier ≠ Qualifier.const_
+)
+fn acts_in_its_text(index: CodeIndex, key: ItemKey) → bool = (
+  (match index.code.item(key) | none → true | @item → ¬ item.has_body)
+  ∨ (∃ e ∈ index.edges · e.from = key ∧ e.kind = EdgeKind.acts)
+  ∨ calls_acting_method(index.code, key)
+)
+fn called(index: CodeIndex) → set[graph.edge[ItemKey]] = (
+  each pair ∈ item_references(index.edges) ∪ calls_read(index.bodies)
+  where may_act(index.code, pair.0) ∧ may_act(index.code, pair.1)
+  · graph.edge { from = pair.0, to = pair.1 }
+)
+fn reaches_an_act(index: CodeIndex, key: ItemKey) → bool = (
+  ∃ reached ∈ graph.reach(called(index), { key }) · acts_in_its_text(index, reached)
+)
+fn function_acts(index: CodeIndex, key: ItemKey) → bool = (
+  key ∈ index.items
+  ∧ may_act(index.code, key)
+  ∧ (reaches_an_act(index, key) ∨ acts_by_its_signature(index, key))
+)
+fn acts_by_its_signature(index: CodeIndex, key: ItemKey) → bool = (
+  match signature_at(index.code, key)
+  | none → false
+  | @signature → (
+    signature.qualifier = Qualifier.async_
+    ∨ index.bodies.writes_receiver(key, signature)
+    ∨ (∃ at ∈ 0 .. length(signature.params) - 1 · index.bodies.writes_param(key, signature, at))
+  )
+)
+pub rule a_const_function_never_acts must then (
+  ∀ index ∈ CodeIndex
+  · (
+    ∀ key ∈ ItemKey
+    · (
+      match signature_at(index.code, key)
+      | none → true
+      | @signature → signature.qualifier = Qualifier.const_ ⇒ ¬ index.acts(key)
+    )
+  )
+)
+
+section what_the_compiler_read_of_bodies
+
+record ParamPlace { param: NonNeg, fields: list[text] }
+  op holds(self, other: ParamPlace) → bool = (
+    self.param = other.param ∧ take(other.fields, length(self.fields)) = self.fields
+  )
+record CallBlock { call: int?, returns: bool, residual: bool, next: set[int] }
+record Call { to: EdgeTarget, paths: CallPaths, tried: bool }
+record Lent { callee: ItemKey?, param: NonNeg, place: ParamPlace }
+record JoinedBody {
+  calls: list[Call],
+  blocks: list[CallBlock],
+  lent: list[Lent],
+  written: set[ParamPlace]
+}
+
+pub opaque record CompiledBodies { bodies: map[ItemKey, JoinedBody], unread: set[ItemKey] } where (
+  unread ∩ sets.keys(bodies) = {}
+  ∧ (∀ body ∈ sets.values(bodies) · writes_what_it_lends(bodies, body))
+)
+  op writes_of(self, item: ItemKey) → set[ParamPlace]? = (
+    match lookup(self.bodies, item) | none → none | @body → body.written
+  )
+  op made(self, body: ItemKey, target: ItemKey, through: set[ItemKey]) → CallPaths?
+    rule a_call_is_as_sure_as_the_paths_that_make_it must then (
+      match lookup(self.bodies, body)
+      | none → result = none
+      | @joined → (
+        joined.blocks ≠ []
+        ⇒ (
+          result
+          = strength_of(
+            joined.blocks,
+            blocks_making(self, joined, target, through, { CallPaths.always }),
+            blocks_making(
+              self,
+              joined,
+              target,
+              through,
+              { CallPaths.always, CallPaths.unless_returned }
+            ),
+            weakest_made(self, joined, target, through)
+          )
+        )
+      )
+    )
+    rule only_a_target_some_call_reaches_is_made must when result ≠ none then (
+      target ∈ graph.reach(call_edges(CodeBodies.compiled { bodies = self }), { body })
+    )
+  pub op reached_calls(self, body: ItemKey, targets: set[ItemKey], through: set[ItemKey]) → map[
+    ItemKey,
+    CallMade
+  ]
+    rule each_target_reached_says_how_surely must then (
+      ∀ target ∈ ItemKey
+      · (
+        lookup(result, target)
+        = (
+          match target ∈ targets ∧ target ≠ body
+          | false → none
+          | true → call_made(self.made(body, target, through ∖ (targets ∪ { body })))
+        )
+      )
+    )
+  pub op unread_on_the_way(self, body: ItemKey, targets: set[ItemKey], through: set[ItemKey]) → set[
+    ItemKey
+  ] = (
+    each at ∈ graph.reach(helper_edges(self, through ∖ targets), { body })
+    where lookup(self.bodies, at) = none
+    · at
+  )
+
+fn helper_edges(bodies: CompiledBodies, through: set[ItemKey]) → set[graph.edge[ItemKey]] = (
+  each e ∈ call_edges(CodeBodies.compiled { bodies }) where e.to ∈ through · e
+)
+
+pub enum CodeBodies = unread | mentioned | compiled { bodies: CompiledBodies }
+  op writes_slot(self, item: ItemKey, slot: int) → bool = (
+    match self
+    | CodeBodies.compiled { @bodies } → (
+      match bodies.writes_of(item) | none → true | @places → (∃ place ∈ places · place.param = slot)
+    )
+    | _ → true
+  )
+  pub op writes_receiver(self, item: ItemKey, signature: CodeSignature) → bool = (
+    signature.writes_receiver() ∧ self.writes_slot(item, 0)
+  )
+  pub op writes_param(self, item: ItemKey, signature: CodeSignature, at: int) → bool = (
+    match nth(signature.params, at)
+    | none → false
+    | @ty → (
+      ty.writes_through()
+      ∧ self.writes_slot(item, at + (match signature.receiver | none → 0 | _ → 1))
+    )
+  )
+
+pub rule a_body_nobody_read_may_write must then (
+  ∀ bodies ∈ CodeBodies
+  · (
+    ∀ item ∈ ItemKey
+    · (
+      ∀ slot ∈ NonNeg
+      · (
+        match bodies
+        | CodeBodies.compiled { @bodies } when item ∈ sets.keys(bodies.bodies) → true
+        | _ → bodies.writes_slot(item, slot)
+      )
+    )
+  )
+)
+
+const place_depth: int = 4
+fn written_through(lent: Lent, below: list[text]) → ParamPlace = ParamPlace {
+  param = lent.place.param,
+  fields = take(lent.place.fields ++ below, place_depth)
+}
+fn covered(written: set[ParamPlace], place: ParamPlace) → bool = (
+  ∃ held ∈ written · held.holds(place)
+)
+fn writes_what_it_lends(bodies: map[ItemKey, JoinedBody], body: JoinedBody) → bool = (
+  ∀ lent ∈ body.lent
+  · (
+    match (match lent.callee | none → none | @callee → lookup(bodies, callee))
+    | none → covered(body.written, lent.place)
+    | @callee → (
+      ∀ place ∈ callee.written
+      · place.param = lent.param ⇒ covered(body.written, written_through(lent, place.fields))
+    )
+  )
+)
+
+fn call_edges(bodies: CodeBodies) → set[graph.edge[ItemKey]] = (
+  each pair ∈ calls_read(bodies) · graph.edge { from = pair.0, to = pair.1 }
+)
+fn calls_read(bodies: CodeBodies) → set[(ItemKey, ItemKey)] = (
+  match bodies
+  | CodeBodies.compiled { @bodies } → sets.union_all(
+    each entry ∈ sets.entries(bodies.bodies)
+    · sets.union_all(
+      each call ∈ sets.set_of(entry.1.calls)
+      · match call.to | EdgeTarget.item { @key } → { (entry.0, key) } | _ → {}
+    )
+  )
+  | _ → {}
+)
+
+section how_surely_a_body_makes_a_call
+
+pub record CallMade { always: bool, unless_returned: bool } where ¬ (always ∧ unless_returned)
+fn call_made(paths: CallPaths?) → CallMade? = (
+  match paths
+  | none → none
+  | @made → CallMade {
+    always = made = CallPaths.always,
+    unless_returned = made = CallPaths.unless_returned
+  }
+)
+pub rule a_function_handed_on_is_never_surely_called must then (
+  ∀ paths ∈ CallPaths
+  · (
+    call_made(paths) = CallMade { always = false, unless_returned = false }
+    ⇔ paths ∈ { CallPaths.passed, CallPaths.sometimes }
+  )
+)
+fn callee_makes(
+  bodies: CompiledBodies,
+  call: Call,
+  target: ItemKey,
+  through: set[ItemKey]
+) → CallPaths? = (
+  match call.to
+  | EdgeTarget.item { @key } when key = target → CallPaths.always
+  | EdgeTarget.item { @key } when key ∈ through → bodies.made(key, target, through)
+  | _ → none
+)
+fn blocks_making(
+  bodies: CompiledBodies,
+  body: JoinedBody,
+  target: ItemKey,
+  through: set[ItemKey],
+  sure: set[CallPaths]
+) → set[int] = (
+  each at ∈ 0 .. length(body.blocks) - 1
+  where (
+    match call_in(body, at)
+    | none → false
+    | @call → (
+      match callee_makes(bodies, call, target, through)
+      | none → false
+      | CallPaths.unless_returned → call.tried ∧ CallPaths.unless_returned ∈ sure
+      | @made → made ∈ sure
+    )
+  )
+  · at
+)
+fn call_in(body: JoinedBody, at: int) → Call? = (
+  match nth(body.blocks, at)
+  | none → none
+  | @block → (
+    match block.call
+    | none → none
+    | @place → (
+      match nth(body.calls, place)
+      | @call when call ≠ none ∧ call.paths ≠ CallPaths.passed → call
+      | _ → none
+    )
+  )
+)
+fn calls_reaching(
+  bodies: CompiledBodies,
+  body: JoinedBody,
+  target: ItemKey,
+  through: set[ItemKey]
+) → list[Call] = (
+  each call ∈ body.calls where callee_makes(bodies, call, target, through) ≠ none · call
+)
+fn weakest_made(
+  bodies: CompiledBodies,
+  body: JoinedBody,
+  target: ItemKey,
+  through: set[ItemKey]
+) → CallPaths? = (
+  match calls_reaching(bodies, body, target, through)
+  | [] → none
+  | @calls when (
+    ∀ call ∈ calls
+    · call.paths = CallPaths.passed ∨ callee_makes(bodies, call, target, through) = CallPaths.passed
+  ) → CallPaths.passed
+  | _ → CallPaths.sometimes
+)
+
+fn block_edges(blocks: list[CallBlock], avoided: set[int]) → set[graph.edge[int]] = sets.union_all(
+  each at ∈ (0 .. length(blocks) - 1) ∖ avoided
+  · (
+    match nth(blocks, at)
+    | none → {}
+    | @block → (each next ∈ block.next ∖ avoided · graph.edge { from = at, to = next })
+  )
+)
+fn returns_avoiding(blocks: list[CallBlock], avoided: set[int]) → bool = (
+  blocks ≠ []
+  ∧ 0 ∉ avoided
+  ∧ (
+    ∃ at ∈ graph.reach(block_edges(blocks, avoided), { 0 })
+    · match nth(blocks, at) | none → false | @block → block.returns
+  )
+)
+fn residual_blocks(blocks: list[CallBlock]) → set[int] = (
+  each at ∈ 0 .. length(blocks) - 1
+  where (match nth(blocks, at) | none → false | @block → block.residual)
+  · at
+)
+fn strength_of(
+  blocks: list[CallBlock],
+  surely: set[int],
+  but_for_errors: set[int],
+  at_least: CallPaths?
+) → CallPaths? = (
+  match returns_avoiding(blocks, surely)
+  | false when surely ≠ {} ∧ returns_avoiding(blocks, {}) → CallPaths.always
+  | _ → (
+    match returns_avoiding(blocks, but_for_errors ∪ residual_blocks(blocks))
+    | false when (
+      but_for_errors ≠ {} ∧ returns_avoiding(blocks, residual_blocks(blocks))
+    ) → CallPaths.unless_returned
+    | _ → at_least
+  )
+)
+  rule a_call_in_the_first_block_is_always_made must when (
+    0 ∈ surely ∧ returns_avoiding(blocks, {})
+  ) then result = CallPaths.always
+  rule what_no_block_makes_is_as_weak_as_it_was must when surely = {} ∧ but_for_errors = {} then (
+    result = at_least
+  )
+
+section what_an_outside_reading_adds
+
+fn outside_edges(index: CodeIndex, outside: Outside) → set[IndexEdge] ∈ set[IndexEdge] where (
+  ∀ e ∈ self
+  · (
+    e.from ∈ index.items
+    ∧ (match e.to | EdgeTarget.item { @key } → key ∈ index.items ∧ key ≠ e.from | _ → true)
+    ∧ (e.kind = EdgeKind.refers ∨ (e.kind = EdgeKind.implements ∧ outside is rustc))
+  )
+)
+pub component compiler
+  via observed.outside
+fn body_read(lift: LiftIndex, item: ItemKey) → JoinedBody? ∈ JoinedBody?
+  via observed.observed { of = compiler }
+fn writes_only_its_own_and_what_it_lends(body: JoinedBody, own: set[ParamPlace]) → bool = (
+  (∀ place ∈ own · covered(body.written, place))
+  ∧ (
+    ∀ place ∈ body.written
+    · covered(own, place) ∨ (∃ lent ∈ body.lent · lent.place.param = place.param)
+  )
+)
+fn compiled_bodies(index: CodeIndex, lift: LiftIndex) → CompiledBodies ∈ CompiledBodies where (
+  sets.keys(self.bodies) ∪ self.unread ⊆ index.items
+  ∧ (
+    ∀ item ∈ index.items
+    · (
+      match (body_read(lift, item), lookup(self.bodies, item))
+      | (none, @held) → (
+        held = none
+        ∧ (match index.code.item(item) | none → true | @found → found.has_body ⇔ item ∈ self.unread)
+      )
+      | (_, none) → false
+      | (@read, @held) when read ≠ none ∧ held ≠ none → (
+        held.calls = read.calls
+        ∧ held.blocks = read.blocks
+        ∧ held.lent = read.lent
+        ∧ writes_only_its_own_and_what_it_lends(held, read.written)
+      )
+      | _ → true
+    )
+  )
+)
+fn bodies_joined(index: CodeIndex, outside: Outside) → CodeBodies = (
+  match (outside, index.bodies)
+  | (Outside.rustc { index = @lift }, _) → CodeBodies.compiled {
+    bodies = compiled_bodies(index, lift)
+  }
+  | (Outside.scip { etc }, CodeBodies.compiled { @bodies }) → CodeBodies.compiled { bodies }
+  | _ → CodeBodies.mentioned
+)
+fn joined_index(index: CodeIndex, outside: Outside) → CodeIndex = CodeIndex {
+  ...index,
+  edges = index.edges ∪ outside_edges(index, outside),
+  bodies = bodies_joined(index, outside)
+}
+fn outside_names(index: CodeIndex, outside: Outside) → map[(ItemKey, list[text]), Named] ∈ map[
+  (ItemKey, list[text]),
+  Named
+] where match outside | Outside.scip { etc } → sets.keys(self) = {} | _ → true
+pub rule a_scip_index_never_forgets_what_the_compiler_read must then (
+  ∀ index ∈ CodeIndex
+  · (
+    ∀ scip ∈ Scip
+    · index.bodies is compiled ⇒ index.joined(Outside.scip { index = scip }).bodies = index.bodies
+  )
+)
+
+section what_a_reader_of_an_index_relies_on
+
+pub rule a_function_acts_where_one_it_calls_acts must then (
+  ∀ index ∈ CodeIndex
+  · ∀ call ∈ called(index) · acts_in_its_text(index, call.to) ⇒ reaches_an_act(index, call.from)
+)
+pub rule an_async_function_acts must then (
+  ∀ index ∈ CodeIndex
+  · (
+    ∀ key ∈ ItemKey
+    · (
+      match signature_at(index.code, key)
+      | none → true
+      | @signature → key ∈ index.items ∧ signature.qualifier = Qualifier.async_ ⇒ index.acts(key)
+    )
+  )
+)
+pub rule a_body_writes_only_what_its_signature_lets_it must then (
+  ∀ bodies ∈ CodeBodies
+  · (
+    ∀ item ∈ ItemKey
+    · (
+      ∀ signature ∈ CodeSignature
+      · (
+        (bodies.writes_receiver(item, signature) ⇒ signature.receiver = Receiving.unique)
+        ∧ (
+          bodies is unread
+          ⇒ signature.receiver = Receiving.unique
+          ⇒ bodies.writes_receiver(item, signature)
+        )
+      )
+    )
+  )
+)

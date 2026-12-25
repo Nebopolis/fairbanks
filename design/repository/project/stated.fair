@@ -1,0 +1,112 @@
+# fair
+use std.sets
+use std.strings { words }
+use language.base { Cell, CommitOrigin, EditKind, ReportKind, RepoPath, SentWords, Unparsed }
+
+section what_a_worker_states
+
+pub record Given[C] {
+  intent: SentWords,
+  kinds: map[RepoPath, EditKind] = {},
+  polish: SentWords = SentWords { text = "" },
+  parts: list[SentWords] = [],
+  origins: map[C, CommitOrigin] = {}
+}
+pub record StatedTie {
+  node: Cell,
+  place: Cell? = none,
+  item: Cell? = none,
+  role: text,
+  reason: Cell? = none
+}
+pub record StatedTies { add: list[StatedTie] = [], remove: list[StatedTie] = [] }
+pub record Submitted {
+  summary: SentWords,
+  ties: StatedTies = StatedTies {},
+  departures: Departures = Departures {}
+}
+pub enum DepartureMark = direction | finished
+pub record Departure { node: text, what: SentWords, mark: DepartureMark }
+pub record Departures { list: list[Departure] = [], unfinished: bool = false }
+  pub op is_empty(self) → bool = self.list = [] ∧ ¬ self.unfinished
+  pub op merge(self, other: Departures) → Departures = Departures {
+    list = self.list ++ (each one ∈ other.list where one ∉ self.list · one),
+    unfinished = self.unfinished ∨ other.unfinished
+  }
+    rule merge_forgets_no_departure must then (
+      (∀ one ∈ self.list ++ other.list · one ∈ result.list)
+      ∧ (result.is_empty() ⇔ self.is_empty() ∧ other.is_empty())
+    )
+
+pub fn bound[C, W](reading: Given[C], commits: map[C, W]) → Given[W]? ∈ Given[W]? where (
+  match self
+  | none → ¬ (sets.keys(reading.origins) ⊆ sets.keys(commits))
+  | @as_bound → (
+    as_bound.intent = reading.intent
+    ∧ as_bound.kinds = reading.kinds
+    ∧ as_bound.polish = reading.polish
+    ∧ as_bound.parts = reading.parts
+    ∧ (
+      ∀ commit ∈ sets.keys(reading.origins)
+      · (
+        ∃ same ∈ sets.keys(reading.origins)
+        · (
+          lookup(commits, same) = lookup(commits, commit)
+          ∧ lookup(as_bound.origins, lookup(commits, commit)) = lookup(reading.origins, same)
+        )
+      )
+    )
+  )
+)
+
+section a_finding_a_worker_reports
+
+pub type NonBlankWords = SentWords where words(self.text) ≠ []
+pub enum FindingAt = neither | named { place: NamedPlace }
+pub opaque record NamedPlace {
+  words: (text where trim(self) = self ∧ self ≠ "" ∧ ¬ starts_with(self, "#"))
+}
+pub enum Report[R] =
+  | diagnostic { evidence: Cell, text: NonBlankWords }
+  | close { key: R, reason: NonBlankWords }
+  | open {
+    at: FindingAt,
+    targets: list[RepoPath],
+    kind: ReportKind,
+    text: NonBlankWords,
+    suggested: SentWords?
+  }
+pub record ReportRead[R] {
+  evidence: Cell? = none,
+  text: NonBlankWords,
+  closes: R? = none,
+  kind: ReportKind? = none,
+  node: FindingAt? = none,
+  targets: list[RepoPath]? = none,
+  suggested: SentWords? = none
+}
+pub fn report_of[R](read: ReportRead[R]) → Report[R]? = (
+  match (read.evidence, read.closes, read.kind, read.node, read.targets, read.suggested)
+  | (@evidence, none, none, none, none, none) when evidence ≠ none → Report.diagnostic {
+    evidence,
+    text = read.text
+  }
+  | (none, @key, none, none, none, none) when key ≠ none → Report.close { key, reason = read.text }
+  | (none, none, @kind, @at, _, _) when kind ≠ none ∧ at ≠ none → Report.open {
+    at,
+    kind,
+    targets = match read.targets | none → [] | @all → all,
+    text = read.text,
+    suggested = read.suggested
+  }
+  | _ → none
+)
+  rule r_a_report_that_reads_keeps_every_field_given must then (
+    match result
+    | none → true
+    | Report.diagnostic { etc } → read.closes = none ∧ read.node = none ∧ read.kind = none
+    | Report.close { @key, etc } → read.closes = key ∧ read.evidence = none ∧ read.node = none
+    | Report.open { @at, @kind, etc } → (
+      read.node = at ∧ read.kind = kind ∧ read.evidence = none ∧ read.closes = none
+    )
+  )

@@ -1,0 +1,245 @@
+# fair
+use language.base { Speaker }
+use workers.agent { Access, SessionId, SessionName }
+
+section who_a_caller_is
+
+pub opaque record Caller { calling: Calling = Calling.person }
+  pub op `of`(id: SessionId?, name: SessionName?, worker_only: bool) → Caller
+    | @own, @launch, true when own ≠ none → Caller {
+      calling = Calling.bound { id = own, name = launch }
+    }
+    | @own, @launch, _ when launch ≠ none → Caller {
+      calling = Calling.launched { id = own, name = launch }
+    }
+    | @own, none, _ when own ≠ none → Caller { calling = Calling.session { id = own } }
+    | _, _, _ → Caller { calling = Calling.person }
+    rule r_a_named_session_is_no_person must then (
+      (result.calling = Calling.person ⇔ id = none ∧ name = none)
+      ∧ (result.calling is bound ⇔ worker_only ∧ id ≠ none)
+      ∧ (result.calling is launched ⇔ name ≠ none ∧ ¬ (worker_only ∧ id ≠ none))
+    )
+  pub op worker(id: SessionId) → Caller = Caller { calling = Calling.session { id } }
+  pub op among(self, sessions: list[JobSession]) → Among = among_of(self.calling, sessions)
+
+enum Calling =
+  | person
+  | session { id: SessionId }
+  | bound { id: SessionId, name: SessionName? = none }
+  | launched { id: SessionId? = none, name: SessionName }
+  via wire { case = snake }
+
+pub opaque record JobSession {
+  name: SessionName,
+  id: SessionId? = none,
+  kind: SessionKind,
+  dir: path? = none
+}
+  pub op parks(self) → bool = self.kind.parks()
+
+fn is_session(calling: Calling, listed: JobSession) → bool
+  | Calling.person, _ → false
+  | Calling.session { @id }, @s → s.id = id
+  | Calling.bound { @id, @name }, @s → (match s.id | none → name = s.name | @known → known = id)
+  | Calling.launched { @id, @name }, @s → (
+    match id ≠ none ∧ s.id ≠ none | true → id = s.id | false → name = s.name
+  )
+  rule r_two_known_ids_decide must then (
+    listed.id ≠ none
+    ⇒ (
+      match calling
+      | Calling.person → ¬ result
+      | Calling.session { @id } → result = (id = listed.id)
+      | Calling.bound { @id, etc } → result = (id = listed.id)
+      | Calling.launched { @id, etc } → id ≠ none ⇒ result = (id = listed.id)
+    )
+  )
+  rule r_a_launch_name_finds_a_session_with_no_id must then (
+    listed.id = none
+    ⇒ (
+      match calling
+      | Calling.launched { @name, etc } → result = (name = listed.name)
+      | Calling.bound { @name, etc } → result = (name = listed.name)
+      | _ → ¬ result
+    )
+  )
+
+pub opaque record Among { lookup: Lookup, gives: SessionId? = none } where (
+  `gives` ≠ none ⇒ lookup is held { @listed } ∧ listed.id = none
+)
+  pub op speaker(self) → Speaker?
+    rule r_a_worker_speaks_for_no_one must then (
+      result
+      = (
+        match self.lookup
+        | Lookup.held { @listed } → (
+          match listed.kind.part() | JobPart.person { @speaker } → speaker | _ → none
+        )
+        | Lookup.unrecorded → none
+        | Lookup.unlaunched → Speaker.person
+      )
+    )
+  pub op seated(self) → Returns? = (
+    match self.lookup | Lookup.held { @listed } → listed.kind.returns() | _ → none
+  )
+  pub op unbound(self) → SessionId? = self.gives
+    rule r_only_a_launch_under_way_is_unbound must then (
+      result ≠ none ⇒ self.lookup is held { @listed } ∧ listed.id = none
+    )
+
+enum Lookup = held { listed: JobSession } | unrecorded | unlaunched
+
+fn among_of(calling: Calling, sessions: list[JobSession]) → Among
+  rule r_a_listed_caller_is_the_first_session_it_names must then (
+    match result.lookup
+    | Lookup.held { @listed } → listed = first(each s ∈ sessions where is_session(calling, s) · s)
+    | _ → (∀ s ∈ sessions · ¬ is_session(calling, s))
+  )
+  rule r_an_unlisted_launch_is_no_person must then (
+    result.lookup is held
+    ∨ (result.lookup = Lookup.unrecorded ⇔ calling is launched ∨ calling is bound)
+  )
+  rule r_a_launch_under_way_learns_its_id_from_its_caller must then (
+    result.gives
+    = (
+      match (calling, result.lookup)
+      | (Calling.launched { @id, etc }, Lookup.held { @listed }) when listed.id = none → id
+      | (_, _) → none
+    )
+  )
+
+section the_kinds_of_session_a_job_launches
+
+pub enum SessionKind = worker | reader | reviewer | supervisor
+  via wire { case = snake }
+  pub op access(self) → Access
+    | SessionKind.worker → Access.edits_worktree
+    | SessionKind.reader → Access.reads_worktree
+    | SessionKind.reviewer → Access.reads_checkout
+    | SessionKind.supervisor → Access.edits_checkout
+  pub op returns(self) → Returns?
+    | SessionKind.worker → Returns.result
+    | SessionKind.reader → Returns.read
+    | SessionKind.reviewer → Returns.review
+    | SessionKind.supervisor → none
+  pub op part(self) → JobPart = (
+    match self.returns()
+    | none → JobPart.person { speaker = Speaker.supervisor }
+    | @returns → JobPart.worker { returns }
+  )
+  pub op parks(self) → bool = self = SessionKind.worker
+
+pub enum JobPart = worker { returns: Returns } | person { speaker: Speaker }
+
+rule r_only_a_result_is_worked_by_editing_a_worktree must then (
+  ∀ k ∈ SessionKind
+  · (
+    (k.access() = Access.edits_worktree ⇔ k.returns() = Returns.result)
+    ∧ (k.access() = Access.edits_checkout ⇔ k.returns() = none)
+    ∧ (k.access() = Access.reads_checkout ⇔ k.returns() = Returns.review)
+    ∧ (k.parks() ⇔ k.returns() = Returns.result)
+  )
+)
+
+section the_roles_a_session_holds
+
+pub enum SeatAnswer = held | unheld | unheard
+
+pub record HostedModes { any: bool = false, in_session: bool = false, external: bool = false }
+
+pub opaque record Home { found: Among, root: path? = none }
+  pub op speaker(self) → Speaker? = self.found.speaker()
+  pub op unrecorded(self) → bool = self.found.lookup = Lookup.unrecorded
+  pub op roles(self, hosting: HostedModes, answer: SeatAnswer) → list[Role] = roles_held(
+    match self.found.lookup
+    | Lookup.held { @listed } → listed.kind.part()
+    | Lookup.unrecorded → none
+    | Lookup.unlaunched → JobPart.person { speaker = Speaker.person },
+    hosting,
+    answer
+  )
+
+rule r_a_launch_no_record_lists_is_a_worker_until_a_host_says_no must then (
+  ∀ h ∈ Home
+  · (
+    ∀ m ∈ HostedModes
+    · (
+      h.unrecorded()
+      ⇒ (
+        h.roles(m, SeatAnswer.unheard) = [Role.works { returns = Returns.result }]
+        ∧ h.roles(m, SeatAnswer.unheld) = []
+        ∧ h.speaker() = none
+      )
+    )
+  )
+)
+rule r_a_seated_session_hands_back_as_its_kind_does must then (
+  ∀ h ∈ Home
+  · (
+    ∀ m ∈ HostedModes
+    · (
+      match h.found.seated()
+      | none → true
+      | @returns → h.roles(m, SeatAnswer.held) = [Role.works { returns }]
+    )
+  )
+)
+rule r_a_session_holds_no_host_until_it_says_so must then (
+  HostedModes {} = HostedModes { any = false, in_session = false, external = false }
+)
+
+pub record OnRecord { job: path, listed: JobSession }
+
+pub fn home(caller: Caller, records: list[OnRecord], holding: path?) → Home = home_of(
+  caller.calling,
+  first(each r ∈ records where is_session(caller.calling, r.listed) · r),
+  holding
+)
+
+fn home_of(calling: Calling, `record`: OnRecord?, holding: path?) → Home = (
+  match `record`
+  | none → Home {
+    found = among_of(calling, []),
+    root = match calling is launched | true → none | false → holding
+  }
+  | @r → Home { found = among_of(calling, [r.listed]), root = r.job }
+)
+  rule r_a_listed_session_belongs_to_its_own_job_wherever_it_runs must then (
+    `record` ≠ none ⇒ result.root = `record`.job
+  )
+  rule r_a_launch_no_record_lists_belongs_nowhere_yet must then (
+    `record` = none ∧ calling is launched ⇒ result.root = none ∧ result.unrecorded()
+  )
+  rule r_any_other_caller_belongs_where_it_works must then (
+    `record` = none ∧ ¬ (calling is launched) ⇒ result.root = holding
+  )
+
+fn roles_held(part: JobPart?, hosting: HostedModes, answer: SeatAnswer) → list[Role] = (
+  match (part, answer)
+  | (JobPart.person { @speaker }, _) when hosting.any → person_roles(speaker, hosting)
+  | (JobPart.worker { @returns }, SeatAnswer.unheld) → []
+  | (JobPart.worker { @returns }, _) → [Role.works { returns }]
+  | (none, SeatAnswer.unheld) → []
+  | (none, _) → [Role.works { returns = Returns.result }]
+  | (JobPart.person { etc }, SeatAnswer.held) → [Role.works { returns = Returns.result }]
+  | (JobPart.person { @speaker }, _) → person_roles(speaker, hosting)
+)
+  rule r_only_a_worker_no_host_holds_has_no_role must then (
+    result = [] ⇔ answer = SeatAnswer.unheld ∧ ¬ (part is person)
+  )
+  rule r_a_worker_holds_no_other_role must then (∃ r ∈ result · r.is_worker()) ⇒ length(result) = 1
+  rule r_a_worker_keeps_its_tools_while_no_host_answers must then (
+    part is worker { @returns } ∧ answer ≠ SeatAnswer.unheld ⇒ result = [Role.works { returns }]
+  )
+  rule r_a_session_that_holds_a_host_keeps_a_persons_tools must then (
+    part is person { @speaker } ∧ hosting.any ⇒ Role.of_speaker(speaker) ∈ result
+  )
+  rule r_a_host_is_served_only_in_its_own_mode must then (
+    (Role.serves ∈ result ⇒ hosting.in_session) ∧ (Role.orchestrates ∈ result ⇒ hosting.external)
+  )
+
+fn person_roles(speaker: Speaker, hosting: HostedModes) → list[Role] = (
+  [Role.of_speaker(speaker)]
+  ++ (match hosting.in_session | true → [Role.serves] | false → [])
+  ++ (match hosting.external | true → [Role.orchestrates] | false → [])
+)

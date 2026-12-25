@@ -1314,7 +1314,7 @@ fn caller_allowed(path: &str, allowed_callers: &[String]) -> bool {
     })
 }
 
-/// Whether `path` lies in a non-production directory (`tests/`, `benches/`, `examples/`, `.claude/`, `.fair/`, `.git/`, a host-kept folder, `verify/`, or a build directory).
+/// Whether `path` lies in a non-production directory (`tests/`, `benches/`, `examples/`, `.claude/`, the shared folder, `.git/`, a host-kept folder, `verify/`, or a build directory).
 fn is_non_prod_path(path: &RepoPath, build_dirs: &BTreeSet<fair_base::DirName>) -> bool {
     KeptFolder::of(path).is_some()
         || path.as_str().split('/').any(|seg| {
