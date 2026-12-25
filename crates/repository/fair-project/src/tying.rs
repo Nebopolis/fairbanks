@@ -13,6 +13,7 @@ use fair_os::Disk;
 use fair_ties::{CodeAt, CodeRole, Fallen, FileAt, Recorder, Tie, TieRole, TieRows as _, TiedItem};
 use serde::{Deserialize, Serialize};
 
+use crate::confirming::NotRecorded;
 use crate::error::io;
 use crate::{DesignWrites, NamedCodeFile, ProjectAt, ProjectError};
 
@@ -127,6 +128,10 @@ impl Format for RowsText {
 #[derive(Debug)]
 pub(crate) enum BadRow {
     Cells,
+    /// A line of a `confirm`'s list that is no node with an optional file and item.
+    Listed,
+    /// A line of a `confirm`'s list that records nothing.
+    Unrecorded(NotRecorded),
     Word(Unparsed),
     Named(ProjectError),
     Fallen(Fallen),
@@ -143,6 +148,10 @@ impl fmt::Display for BadRow {
             BadRow::Cells => f.write_str(
                 "a row is a node, a file, an optional item and an optional role, split by tabs",
             ),
+            BadRow::Listed => f.write_str(
+                "a line is a node, an optional file and an optional item, split by tabs",
+            ),
+            BadRow::Unrecorded(why) => why.fmt(f),
             BadRow::Word(why) => why.fmt(f),
             BadRow::Named(why) => why.fmt(f),
             BadRow::Fallen(why) => why.fmt(f),
@@ -172,7 +181,7 @@ pub(crate) enum TieRefused {
         item: Option<Cell>,
     },
     /// Why a `confirm` recorded nothing.
-    Unrecorded(String),
+    Unrecorded(NotRecorded),
 }
 
 impl fmt::Display for TieRefused {
@@ -439,7 +448,7 @@ impl ProjectAt<'_> {
 }
 
 /// The text of the rows file at `path`.
-fn rows_text(path: &Path) -> Result<String, ProjectError> {
+pub(crate) fn rows_text(path: &Path) -> Result<String, ProjectError> {
     let read = if path.as_os_str() == STDIN {
         fair_os::Stdin::read::<RowsText>().map(Some)
     } else {

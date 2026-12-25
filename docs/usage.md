@@ -169,6 +169,7 @@ compared queue.capacity with its code
 | `stale DIR` | Lists each node whose tied item changed since its tie was confirmed, or is gone. |
 | `confirm DIR NODE` | Records that you compared the whole node with its code. Use this one after `stale`. |
 | `confirm DIR NODE FILE [ITEM]` | Records only how the tied items of that file stand now. |
+| `confirm DIR --from FILE` | Does the same for each line of a file, all or none: a node, an optional file and an optional item, split by tabs. `-` reads standard input. |
 | `confirm DIR --all` | Records only how every tied item stands now, as for a design you have just built. |
 
 Name a code file from the project, such as `src/lib.rs`. `confirm` fails when everything you asked it to record is already recorded.
@@ -252,6 +253,8 @@ checked 1 machines in 4 .fair files
 ```
 
 `conformant` in the line of the trace file means that the check judged the whole trace and found no mismatch. `no mismatch, but not all is checked` means that some steps hold something the check could not judge. A `not checked` line names each such thing. It does not fail the command, so read these lines before you rely on a trace.
+
+A `gap` line of a machine names what its search did not reach or did not decide. The search does not decide a finding that it meets only through a guard, an update or a record's `where` that the model does not read whole. That does not fail the command either, and `check design` decides the rule.
 
 | Option | Meaning |
 |---|---|

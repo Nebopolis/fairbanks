@@ -1,10 +1,9 @@
 # fair
 via deliver.code { path = "../crates/repository/fair-checkout", adopted = true, lang = rust }
-use std.lock
-use language.base { Fails, Failure, Resolved }
-use foundation.os { FileLock, Pid }
+use std.store
+use language.base { Failure, Resolved }
 
-section checkout_surface
+section the_checkout_a_folder_is_in
 
 pub opaque record Checkout { checkout: Resolved, main: Resolved, whole: Resolved } where (
   whole = checkout ∨ whole = main
@@ -17,9 +16,7 @@ pub opaque record Checkout { checkout: Resolved, main: Resolved, whole: Resolved
   pub op found(dir: path) → Result[Checkout?, CheckoutError] = (
     match Checkout.holding(dir)
     | Result.ok { @value } → Result.ok { value }
-    | Result.err { error = CheckoutError { cause = Cause.no_repository { etc } } } → Result.ok {
-      value = none
-    }
+    | Result.err { @error } when error.failure() = Failure.not_found → Result.ok { value = none }
     | Result.err { @error } → Result.err { error }
   )
   pub op holding_of(main: Resolved, dir: path) → Result[Checkout, CheckoutError] = (
@@ -37,59 +34,65 @@ pub opaque record Checkout { checkout: Resolved, main: Resolved, whole: Resolved
     | Result.ok { value = @dirs } → checkouts_of(self.main, dirs)
   )
 
-pub opaque record Claim { checkout: Resolved, lock: FileLock } where (
-  lock.path = claim_path(checkout.path)
-)
-  pub op root(self) → Resolved = self.checkout
+section what_a_checkout_found_says
 
-pub opaque record Claimed { process: Pid, restarting: bool = false }
-  via wire { case = snake }
-  pub op `of`(root: path) → Claimed? = stored_at(claims, root)
-  pub op held(root: path) → bool = lock_held_at(claims, root)
-  pub op restarts(self) → bool = self.restarting ∧ runs(self.process)
-
-pub effect take_claim(root: path) → Result[Claim?, CheckoutError] writes claims
-  via step_of { machine = claim_lifecycle, on = ClaimEvent.take }
-  rule take_claim_answers must then taken_as(root, claims, claims', result)
-
-pub effect mark_claim(claim: Claim, restarting: bool) → CheckoutError? writes claims
-  via step_of { machine = claim_lifecycle, on = ClaimEvent.mark }
-  rule mark_claim_answers must then marked_as(claim, restarting, claims, claims', result)
-
-pub opaque record CheckoutError { cause: Cause }
-  provides Fails
-    op failure = (
-      match this.cause | Cause.no_repository { etc } → Failure.not_found | _ → Failure.git
-    )
-
-pub rule found_hides_only_a_folder_outside_every_repository must then (
+pub rule a_checkout_found_stands_at_the_folders_git_names must then (
   ∀ dir ∈ path
   · (
-    match Checkout.holding(dir)
-    | Result.ok { @value } → Checkout.found(dir) = Result.ok { value }
-    | Result.err { @error } → (
+    match (discovered(dir), Checkout.holding(dir))
+    | (Result.ok { value = @dirs }, Result.ok { @value }) → (
+      dirs.workdir ≠ none
+      ∧ value.root().path = real(dirs.workdir)
+      ∧ value.main_root().path = real(main_of(real(dirs.common_dir)))
+    )
+    | _ → true
+  )
+)
+
+pub rule found_answers_as_holding_does must then (
+  ∀ dir ∈ path
+  · (
+    match (Checkout.found(dir), Checkout.holding(dir))
+    | (@found, Result.ok { @value }) → found = Result.ok { value }
+    | (@found, Result.err { @error }) → (
       match error.failure() = Failure.not_found
-      | true → Checkout.found(dir) = Result.ok { value = none }
-      | false → Checkout.found(dir) = Result.err { error }
+      | true → found = Result.ok { value = none }
+      | false → found = Result.err { error }
     )
   )
 )
 
-pub rule holding_of_answers_one_repository must then (
-  ∀ main ∈ Resolved
+pub rule all_lists_every_checkout_that_stands_and_no_other must then (
+  ∀ value ∈ Checkout
   · (
-    ∀ dir ∈ path
+    ∀ root ∈ Resolved
     · (
-      match Checkout.holding_of(main, dir)
-      | Result.ok { @value } → (
-        value.main_root() = main ∧ Checkout.holding(dir) = Result.ok { value }
+      match (discovered(value.root().path), value.all())
+      | (Result.ok { value = @dirs }, Result.ok { value = @roots }) → (
+        match worktrees_at(dirs.common_dir)
+        | Listed.unlisted { etc } → false
+        | Listed.listed { @bases } → (
+          root ∈ roots
+          ⇔ (
+            stands_at(main_repo_of(dirs), root)
+            ∨ (∃ base ∈ bases · on_disk(base) = OnDisk.at { resolved = root })
+          )
+        )
       )
-      | Result.err { @error } → (
-        match Checkout.holding(dir)
-        | Result.ok { @value } → value.main_root() ≠ main ∧ error.failure() = Failure.git
-        | Result.err { error = @why } → error = why
-      )
+      | (Result.err { @error }, @all) → all = Result.err { error }
+      | _ → true
     )
+  )
+)
+
+pub rule the_checkout_found_is_the_nearest_that_holds_the_folder must then (
+  ∀ dir ∈ path
+  · (
+    match (discovered(dir), Checkout.holding(dir))
+    | (Result.ok { value = @dirs }, Result.ok { @value }) → (
+      is_nearest(dir, value.root().path) ∨ stands_in(dir, dirs.git_dir) ∨ is_set_apart(dirs)
+    )
+    | _ → true
   )
 )
 
@@ -102,38 +105,109 @@ pub rule checkouts_that_share_a_git_directory_share_a_main_root must then (
       Result.ok { value = @b },
       Result.ok { value = @x },
       Result.ok { value = @y }
-    ) → a.common_dir = b.common_dir ⇒ x.main_root() = y.main_root()
+    ) → real(a.common_dir) = real(b.common_dir) ⇒ x.main_root() = y.main_root()
     | _ → true
   )
 )
 
-rule the_main_checkout_is_listed_first must then (
-  ∀ main ∈ Resolved
+pub rule two_whole_writes_of_a_repository_with_a_main_checkout_claim_one_folder must then (
+  ∀ one, other ∈ path
   · (
-    ∀ dirs ∈ GitDirs
-    · (
-      ∀ workdir ∈ path
-      · (
-        main_repo_at(dirs.common_dir) = MainRepo.worked { workdir }
-        ∧ on_disk(workdir) = OnDisk.at { resolved = main }
-        ⇒ (
-          match checkouts_of(main, dirs)
-          | Result.ok { value = @roots } → first(roots) = main
-          | _ → true
+    match (discovered(one), discovered(other), Checkout.holding(one), Checkout.holding(other))
+    | (
+      Result.ok { value = @a },
+      Result.ok { value = @b },
+      Result.ok { value = @x },
+      Result.ok { value = @y }
+    ) → (
+      real(a.common_dir) = real(b.common_dir)
+      ∧ looks_alike_from_each_checkout(a.common_dir)
+      ∧ ¬ is_bare(real(a.common_dir))
+      ⇒ x.whole_write_root() = y.whole_write_root()
+    )
+    | _ → true
+  )
+)
+
+pub rule a_whole_write_of_a_bare_repository_claims_only_its_own_checkout must then (
+  ∀ dir ∈ path
+  · (
+    match (discovered(dir), Checkout.holding(dir))
+    | (Result.ok { value = @dirs }, Result.ok { @value }) → (
+      is_bare(real(dirs.common_dir)) ⇒ value.whole_write_root() = value.root()
+    )
+    | _ → true
+  )
+)
+
+pub rule none_is_found_only_where_no_work_folder_stands must then (
+  ∀ dir ∈ path
+  · (
+    match git_dirs_above(dir)
+    | none → Checkout.found(dir) = Result.ok { value = none }
+    | @dirs → (
+      Checkout.found(dir) = Result.ok { value = none }
+      ⇒ (
+        store.kind(main_of(real(dirs.common_dir))) = store.entry_kind.missing
+        ∨ (
+          match dirs.workdir
+          | none → true
+          | @workdir → store.kind(workdir) = store.entry_kind.missing
         )
       )
     )
   )
 )
 
-pub rule a_whole_write_claims_the_main_checkout_unless_the_repository_is_bare must then (
+pub rule holding_of_answers_one_repository must then (
+  ∀ main ∈ Resolved
+  · (
+    ∀ dir ∈ path
+    · (
+      match (Checkout.holding_of(main, dir), Checkout.holding(dir))
+      | (Result.ok { @value }, @held) → value.main_root() = main ∧ held = Result.ok { value }
+      | (Result.err { @error }, Result.ok { value = @other }) → (
+        other.main_root() ≠ main ∧ error.failure() = Failure.git
+      )
+      | (Result.err { @error }, Result.err { error = @why }) → error = why
+    )
+  )
+)
+
+pub rule the_roots_of_a_checkout_are_absolute_and_lead_to_themselves must then (
+  ∀ dir ∈ path
+  · (
+    match Checkout.holding(dir)
+    | Result.ok { @value } → (
+      ∀ root ∈ { value.root(), value.main_root(), value.whole_write_root() }
+      · absolute(root.path) ∧ real(root.path) = root.path
+    )
+    | _ → true
+  )
+)
+
+pub rule no_checkout_is_found_where_the_shared_directory_is_gone must then (
+  ∀ dir ∈ path
+  · (
+    match (discovered(dir), Checkout.holding(dir))
+    | (Result.ok { value = @dirs }, Result.ok { etc }) → (
+      store.kind(dirs.common_dir) = store.entry_kind.directory
+    )
+    | _ → true
+  )
+)
+
+pub rule a_checkout_found_leads_back_to_its_repository must then (
   ∀ dir ∈ path
   · (
     match (discovered(dir), Checkout.holding(dir))
     | (Result.ok { value = @dirs }, Result.ok { @value }) → (
-      match main_repo_at(dirs.common_dir) = MainRepo.bare
-      | true → value.whole_write_root() = value.root()
-      | false → value.whole_write_root() = value.main_root()
+      ¬ is_set_apart(dirs)
+      ⇒ (
+        match git_dirs_above(value.root().path)
+        | none → false
+        | @back → real(back.common_dir) = real(dirs.common_dir)
+      )
     )
     | _ → true
   )

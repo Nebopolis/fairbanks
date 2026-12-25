@@ -66,15 +66,19 @@ impl fmt::Display for VerifyVerdict {
     }
 }
 
-fn path_of(trace: &[TraceStep]) -> String {
-    trace
-        .iter()
+/// The way `trace` takes, and nothing for a finding of TLC, which has none.
+fn via(trace: &[TraceStep]) -> String {
+    let steps: Vec<_> = (trace.iter())
         .map(|s| format!("{}({})", s.state, s.event))
-        .collect::<Vec<_>>()
-        .join(" -> ")
+        .collect();
+    if steps.is_empty() {
+        String::new()
+    } else {
+        format!(" via {}", steps.join(" -> "))
+    }
 }
 
-/// The finding an outcome of checking `machine` states: `violation` or `deadlock`, the `unchecked` gap of a search a bound cut or a checker that could not run, and none for a whole pass.
+/// The finding an outcome of checking `machine` states: `violation` or `deadlock`, the `unchecked` gap of a search a bound cut, a finding it did not decide or a checker that could not run, and none for a whole pass.
 #[must_use]
 pub fn outcome_verdicts(machine: &LoweredMachine, outcome: &CheckOutcome) -> Vec<VerifyVerdict> {
     let name = &machine.source_name;
@@ -110,15 +114,23 @@ pub fn outcome_verdicts(machine: &LoweredMachine, outcome: &CheckOutcome) -> Vec
                 "{name}: the tool did not check the machine, since its model checker could not run ({reason}), so none of its states were searched; a gap in the tool, not a fault of the design"
             ),
         ),
+        CheckOutcome::Undecided { found, trace } => (
+            VerifyFinding::Unchecked,
+            format!("machine:unchecked:{name}"),
+            format!(
+                "{name}: the tool did not decide a finding, {found}{}: it comes only through what the model does not read whole, and the design's own check decides it; a gap in the tool, not a fault of the design",
+                via(trace)
+            ),
+        ),
         CheckOutcome::Deadlock { state, trace } => (
             VerifyFinding::Deadlock,
             format!("deadlock:{name}:{state}"),
-            format!("DEADLOCK at `{state}` via {}", path_of(trace)),
+            format!("DEADLOCK at `{state}`{}", via(trace)),
         ),
         CheckOutcome::Violation { property, trace } => (
             VerifyFinding::Violation,
             format!("violation:{name}:{property}"),
-            format!("VIOLATION `{property}` via {}", path_of(trace)),
+            format!("VIOLATION `{property}`{}", via(trace)),
         ),
         CheckOutcome::Passed { cut: None, .. } => return Vec::new(),
     };
@@ -315,12 +327,12 @@ mod tests {
             to: to.into(),
             guarded: false,
             calls: Vec::new(),
-            exits: false,
             guard_expr: None,
             binds: true,
             field_updates: BTreeMap::new(),
             reads: Vec::new(),
             lost_updates: Vec::new(),
+            guard_whole: true,
         }
     }
 
@@ -336,6 +348,8 @@ mod tests {
             state_fields: Vec::new(),
             finite_fields: Vec::new(),
             inputs: Vec::new(),
+            within: Vec::new(),
+            within_whole: true,
             states: vec!["closed".into(), "open".into(), "locked".into()],
             initial: vec!["closed".into()],
             terminal: terminal.iter().map(|s| (*s).to_owned()).collect(),
@@ -411,6 +425,23 @@ mod tests {
         assert_eq!(verdicts.len(), 1);
         assert_eq!(verdicts[0].finding, VerifyFinding::Unchecked);
         assert!(verdicts[0].to_string().contains("door.life"));
+    }
+
+    #[test]
+    fn a_door_that_may_lock_behind_a_guard_the_model_does_not_read_is_a_gap() {
+        let mut machine = door(&[]);
+        machine.transitions[2].guard_whole = false;
+        let outcome = BuiltinChecker.check(&machine);
+        let verdicts = outcome_verdicts(&machine, &outcome);
+        assert_eq!(verdicts.len(), 1);
+        assert_eq!(verdicts[0].finding, VerifyFinding::Unchecked);
+        assert!(
+            verdicts[0]
+                .to_string()
+                .contains("deadlock at `locked` via closed(INIT) -> locked(lock)"),
+            "{}",
+            verdicts[0]
+        );
     }
 
     #[test]

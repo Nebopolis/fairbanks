@@ -17,6 +17,7 @@ use fair_base::{
 use fair_code::{CodeFiles, CodeLanguage, ItemKey, ItemShape, Named, every_build_dir};
 use fair_form::{Fault, Format, Json, Print, Printer, Raw};
 use fair_lang::{Deliverable, DerivedObligation, Design};
+use fair_model::{TRACE_VERSION, TraceEvent, TraceFieldValue};
 use fair_os::{Disk, WholeFile as _};
 use fair_ties::{CodeRole, TieRole, TieRows as _, TiesTable};
 use serde::{Deserialize, Serialize};
@@ -1996,6 +1997,42 @@ fn classify_header_line(trimmed: &str) -> Option<OutputKind> {
 pub fn classify_output(text: &str) -> Option<OutputKind> {
     let first = text.lines().map(str::trim).find(|line| !line.is_empty())?;
     classify_header_line(first)
+}
+
+/// An adapter output file that holds one line of each section, as the host reads them.
+pub(crate) fn sample_output() -> String {
+    fn section(bytes: &mut Vec<u8>, header: &str, version: u32, line: &impl Serialize) {
+        bytes.extend(format!("# {header} {version}\n").bytes());
+        let _ = Json(line).write_line(bytes);
+    }
+    let step = TraceEvent::step("door.life", Some("a"), "shut", "open", "ajar")
+        .with_field("locked", TraceFieldValue::Bool(false))
+        .with_input("key", TraceFieldValue::Bool(true))
+        .with_actions(["ring"]);
+    let vector = VectorResult {
+        id: "max#1f".to_owned(),
+        actual: "3".to_owned(),
+        ok: None,
+    };
+    let negative = NegativeResult {
+        id: "raw#2e".to_owned(),
+        outcome: NegativeOutcome::Rejected,
+        detail: None,
+    };
+    let obligation = ObligationResult {
+        id: "cap#3d".to_owned(),
+        passed: true,
+        detail: None,
+    };
+    let mut bytes = Vec::new();
+    section(&mut bytes, "fair-trace", TRACE_VERSION, &step);
+    let version = VECTOR_RESULTS_VERSION;
+    section(&mut bytes, "fair-vector-results", version, &vector);
+    let version = NEGATIVE_RESULTS_VERSION;
+    section(&mut bytes, "fair-negative-results", version, &negative);
+    let version = OBLIGATION_RESULTS_VERSION;
+    section(&mut bytes, "fair-obligation-results", version, &obligation);
+    PlainText::read_bytes(&bytes).map_or_else(|_| String::new(), |p| p.0)
 }
 
 /// Splits a multi-section adapter output file into `(OutputKind, section_text)` pairs.

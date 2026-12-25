@@ -1,7 +1,7 @@
 # fair
 use std.sets
 use std.strings
-use language.base { Cell, NodeKey, ShortHash, is_node_key, is_short_hex, is_valid_cell }
+use language.base { Cell, NodeKey, ShortHash, is_node_key, is_short_hex, is_valid_cell, text_lt }
 
 section ties_confirmed_rows
 
@@ -166,7 +166,7 @@ fn with_confirmed(was: map[ConfirmedOf, ShortHash], row: Confirmed) → map[
   confirmed_as(was, self, row.of, row.hash) ∧ sets.keys(self) = sets.keys(was) ∪ { row.of }
 )
 
-pub rule r_parse_confirmed_empty_and_bad_header must then (
+rule r_parse_confirmed_empty_and_bad_header must then (
   confirmed_lines_read([]) = Result.ok { value = ConfirmedTable { rows = {} } }
   ∧ (
     confirmed_lines_read([Line { at = 1, text = confirmed_header }])
@@ -196,10 +196,34 @@ fn confirmed_lines(table: ConfirmedTable) → list[text] = flatten(
 fn in_written_order(subjects: set[ConfirmedOf]) → list[ConfirmedOf] ∈ list[ConfirmedOf] where (
   sets.distinct(self)
   ∧ sets.set_of(self) = subjects
-  ∧ (∀ a, b ∈ subjects · a is tied_item ∧ b is whole_node ⇒ sets.precedes(self, a, b))
+  ∧ (∀ a, b ∈ subjects · sets.precedes(self, a, b) ⇔ confirmed_lt(a, b))
 )
 
-pub rule r_confirmed_text_round_trips must then (
+fn confirmed_lt(left: ConfirmedOf, right: ConfirmedOf) → bool
+  | ConfirmedOf.tied_item { tied = @a }, ConfirmedOf.tied_item { tied = @b } → tied_item_lt(a, b)
+  | ConfirmedOf.tied_item { etc }, ConfirmedOf.whole_node { etc } → true
+  | ConfirmedOf.whole_node { etc }, ConfirmedOf.tied_item { etc } → false
+  | ConfirmedOf.whole_node { node = @a }, ConfirmedOf.whole_node { node = @b } → text_lt(a, b)
+
+fn tied_item_lt(left: TiedItem, right: TiedItem) → bool = (
+  match left.node = right.node
+  | true → code_at_lt(
+    CodeAt { file = left.file, item = left.item },
+    CodeAt { file = right.file, item = right.item }
+  )
+  | false → text_lt(left.node, right.node)
+)
+
+rule r_two_confirmed_rows_are_in_one_order must then (
+  ∀ a, b ∈ ConfirmedOf
+  · ¬ (confirmed_lt(a, b) ∧ confirmed_lt(b, a)) ∧ (a = b ∨ confirmed_lt(a, b) ∨ confirmed_lt(b, a))
+)
+
+rule r_confirmed_rows_follow_on must then (
+  ∀ a, b, c ∈ ConfirmedOf · confirmed_lt(a, b) ∧ confirmed_lt(b, c) ⇒ confirmed_lt(a, c)
+)
+
+rule r_each_confirmed_row_is_written must then (
   ∀ table ∈ ConfirmedTable
   · (
     ∀ subject ∈ sets.keys(table.rows)

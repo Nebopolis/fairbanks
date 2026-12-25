@@ -162,10 +162,12 @@ Leave it for the next one who has a question here. Once the code is written, tie
 
 A design can check clean and still say little. Its rules repeat the lines they read, and only somebody who knows the code can follow it. Rework one folder at a time, on a branch that no host works on. The code stays as it is.
 
-1. **Write the story first**, before you read the folder again: who takes part, what each knows, what is promised, what is taken on trust. It is one small machine with types of its own, and it imports nothing of the folder. What an operation does to one thing is a function there that the folder uses too, so the two cannot drift apart.
+Run `fairbanks design poke design FOLDER` before you change anything, and keep its output. It lists the small changes that no rule notices, and it is what you compare with at the end. Give a folder that already reads well to the four readers below first, and rework it from what they find.
+
+1. **Write the story first**, before you read the folder again: who takes part, what each knows, what is promised, what is taken on trust. It is one small machine with types of its own, and it imports nothing of the folder. What an operation does to one thing is a function there that the folder uses too, so the two cannot drift apart. Where an operation is a step of a machine, state both by one function: what it answered, and what the thing says before and after. `via step_of` alone holds the operation's answer to nothing.
 2. **Go down one layer at a time.** `fairbanks design walk design FOLDER` prints the layers. Give each operation one function that decides for one thing, with a body wherever the answer can be worked out. A function with no body promises all that somebody could get wrong.
 3. **Take the records of the folder that owns them.** A copy of another folder's fields is tied to nothing.
-4. **State each trust once**, as the contract of a function the outside gives, with `via fact` and a source a reader can check. Name whose word it is.
+4. **State each trust once**, as the contract of a function the outside gives, with `via fact` and a source a reader can check. Name whose word it is. Try each on the real thing with a test you throw away, odd cases included: a trust that is false makes every rule on it worth nothing, and the check cannot tell.
 5. **Cut what repeats.** A rule that gives back one case of one definition goes, and its test is tied to the definition. Export the operations and what another folder may count on, and nothing of how it is done.
 6. **Keep the ties with each edit.** `fairbanks design same design` names the code that lost its last tie. `ties.misnamed` names the reasons of tests that speak of a statement you renamed. A tie stands where a change of one side means a look at the other.
 7. **When a rule takes minutes**, it unfolds more than it speaks of. State it of the function that decides, with what that function looks up as its parameters.
@@ -453,6 +455,7 @@ An undecided rule is a warning, so the check fails. `design explain` shows the r
 |---|---|---|
 | `not asked, as it rests on an error` | an earlier error | fix that error |
 | `the solver found values that break it, and evaluation with them shows it holds` | evaluation cannot list a type: `∃` or `count` over `int`, `ratio`, `text`, a record, a list or set type; some `∀` with `∃` inside | draw from what is listed: `∃ n ∈ 0 .. 100 · ...`, or `const samples: list[loan] = [...]` and `∃ l ∈ samples`. Enums and declared consts are listed |
+| the same, on steps and rules that have nothing to do with each other, in a folder with a machine | a function with no body and no `∈`, which may then read every place, so each machine holds every rule that reads it | say that it depends on its parameters alone: `fn open_at(p: path) → bool ∈ bool` |
 | `a number out of the range the check computes` | a huge range, such as `∀ x ∈ 0 .. 3000000 · x × x ≥ x`, or a range that ends at a hole up to 100000 | shrink the range or the hole's bounds |
 | `the limit on members a set is given by name` | a set with too many possible members, `? where result ⊆ 0 .. 100000` | bound it tightly, `⊆ 0 .. 5` |
 | `types.undecided ... a product of two unknowns` | `days × rate(x) ≥ cap` under a refined result | multiply by a constant in each case: `\| adult, _ → days × 20` |

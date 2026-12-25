@@ -1,0 +1,285 @@
+# fair
+use std.lock
+use std.observed { observed }
+use std.store
+use language.base { Resolved }
+use foundation.os { Pid }
+
+section files_of_a_claim
+
+store.dir runtime_dir { path = ".fairbanks" }
+store.file claim_file {
+  path = "claim",
+  under = runtime_dir,
+  holds = Claimed,
+  format = store.format.json,
+  written = store.write_mode.rewrite,
+  tolerant = true
+}
+store.file ignore_file {
+  path = ".gitignore",
+  under = runtime_dir,
+  holds = text,
+  format = store.format.text,
+  written = store.write_mode.atomic
+}
+const ignore_all: text = "*\n"
+
+fn claim_path(root: path) → path = join_path(root, store.path_of(claim_file))
+
+section one_claim_over_time
+
+enum ClaimPhase = unclaimed | held | restarting | stale
+  subset locked = held | restarting
+  subset open = unclaimed | stale
+
+enum ClaimEvent =
+  | take {
+    root: Resolved via key,
+    taker: Pid,
+    written: bool via observed { by = filesystem },
+    cleared: bool via observed { by = filesystem }
+  }
+  | mark {
+    root: Resolved via key,
+    who: Pid,
+    restarting: bool,
+    written: bool via observed { by = filesystem }
+  }
+  | release { root: Resolved via key, who: Pid, cleared: bool via observed { by = filesystem } }
+  | holder_execs { root: Resolved via key } via observed { of = lock.kernel }
+  | holder_dies { root: Resolved via key, writing: bool } via observed { of = lock.kernel }
+  | files_removed { root: Resolved via key } via observed { by = filesystem }
+
+record ClaimFile {
+  root: Resolved via unique,
+  phase: ClaimPhase,
+  file_lock: lock.lock,
+  holder: Pid,
+  stored: Claimed? via store.kept { in = claim_file },
+  ignore: text? via store.kept { in = ignore_file }
+}
+var claims: list[ClaimFile]
+
+machine claim_lifecycle over ClaimFile.phase on ClaimEvent initial unclaimed for c ∈ claims
+  open on take { @taker, @written, @cleared }
+    | written → held do take_lock(c, taker), write_ignore(c), write_mark(c, false)
+    | cleared → unclaimed do try_ignore(c), clear_record(c)
+    | else → stay do try_ignore(c), cut_mark(c)
+  locked on take → stay
+  locked on mark { @who, @restarting, @written }
+    | who ≠ c.holder → stay
+    | written ∧ restarting → restarting do write_mark(c, true)
+    | written → held do write_mark(c, false)
+    | else → stay do cut_mark(c)
+  locked on release { @who, @cleared }
+    | who ≠ c.holder → stay
+    | cleared → unclaimed do clear_record(c), unlock(c)
+    | else → stale do unlock(c)
+  locked on holder_execs → stale do unlock(c)
+  locked on holder_dies { @writing }
+    | writing → stale do stop_in_a_mark(c), unlock(c)
+    | else → stale do unlock(c)
+  locked on files_removed → unclaimed do forget_files(c), unlock(c)
+  open on files_removed → unclaimed do forget_files(c)
+  open on mark, release, holder_execs, holder_dies → stay
+
+effect take_lock(c: ClaimFile, taker: Pid) writes c.file_lock.state, c.holder do lock.acquire(
+  c.file_lock
+)
+  rule take_lock_names_its_holder must then c.holder' = taker
+effect unlock(c: ClaimFile) writes c.file_lock.state do lock.release(c.file_lock)
+effect write_ignore(c: ClaimFile) writes c.ignore
+  rule an_ignore_file_that_is_there_is_kept must then (
+    c.ignore' = (match c.ignore | none → ignore_all | @kept → kept)
+  )
+effect try_ignore(c: ClaimFile) writes c.ignore
+  rule an_ignore_file_is_written_whole_or_not_at_all must then (
+    c.ignore' = c.ignore ∨ (c.ignore = none ∧ c.ignore' = ignore_all)
+  )
+effect write_mark(c: ClaimFile, restarting: bool) writes c.stored
+  rule write_mark_says_restart must then c.stored' = Claimed { process = c.holder, restarting }
+effect cut_mark(c: ClaimFile) writes c.stored
+  rule a_mark_cut_short_leaves_the_old_record_or_none must then c.stored' ∈ { c.stored, none }
+effect stop_in_a_mark(c: ClaimFile) writes c.stored
+  rule a_process_stopped_in_a_mark_leaves_the_old_record_its_own_or_none must then (
+    c.stored'
+    ∈ {
+      c.stored,
+      none,
+      Claimed { process = c.holder, restarting = true },
+      Claimed { process = c.holder, restarting = false }
+    }
+  )
+effect clear_record(c: ClaimFile) writes c.stored
+  rule clear_record_empties must then c.stored' = none
+effect forget_files(c: ClaimFile) writes c.stored, c.ignore
+  rule removed_files_hold_nothing must then c.stored' = none ∧ c.ignore' = none
+
+section what_one_step_leaves
+
+record Seen { phase: ClaimPhase = ClaimPhase.unclaimed, holder: Pid? = none, said: Claimed? = none }
+
+fn is_held(seen: Seen) → bool = seen.phase ∈ ClaimPhase.locked
+fn is_held_by(seen: Seen, who: Pid) → bool = is_held(seen) ∧ seen.holder = who
+fn loses_at_most_its_record(was: Seen, now: Seen) → bool = now.said ∈ { was.said, none }
+
+enum Taken = mine | held_already | unwritten
+
+fn take_leaves(was: Seen, who: Pid, taken: Taken, now: Seen) → bool = (
+  match taken
+  | Taken.mine → (
+    ¬ is_held(was)
+    ∧ (
+      now
+      = Seen {
+        phase = ClaimPhase.held,
+        holder = who,
+        said = Claimed { process = who, restarting = false }
+      }
+    )
+  )
+  | Taken.held_already → is_held(was) ∧ now = was
+  | Taken.unwritten → (
+    match is_held(was)
+    | true → now = was
+    | false → ¬ is_held(now) ∧ loses_at_most_its_record(was, now)
+  )
+)
+
+fn mark_leaves(was: Seen, who: Pid, restarting: bool, written: bool, now: Seen) → bool = (
+  match (is_held_by(was, who), written)
+  | (false, _) → ¬ written ∧ now = was
+  | (true, true) → (
+    now
+    = Seen {
+      phase = match restarting | true → ClaimPhase.restarting | false → ClaimPhase.held,
+      holder = who,
+      said = Claimed { process = who, restarting }
+    }
+  )
+  | (true, false) → now.phase = was.phase ∧ now.holder = who ∧ loses_at_most_its_record(was, now)
+)
+
+fn release_leaves(was: Seen, who: Pid, now: Seen) → bool = (
+  match is_held_by(was, who)
+  | false → now = was
+  | true → ¬ is_held(now) ∧ loses_at_most_its_record(was, now)
+)
+
+rule two_takes_in_turn_never_both_give_the_claim must then (
+  ∀ was, between, now ∈ Seen
+  · (
+    ∀ one, other ∈ Pid
+    · take_leaves(was, one, Taken.mine, between) ⇒ ¬ take_leaves(between, other, Taken.mine, now)
+  )
+)
+rule a_take_that_gives_no_claim_changes_no_claim must then (
+  ∀ was, now ∈ Seen
+  · (
+    ∀ who ∈ Pid
+    · (
+      ∀ taken ∈ Taken
+      · (
+        taken ≠ Taken.mine ∧ take_leaves(was, who, taken, now)
+        ⇒ (
+          is_held(now) = is_held(was)
+          ∧ loses_at_most_its_record(was, now)
+          ∧ (is_held(was) ⇒ now = was)
+          ∧ (taken = Taken.held_already ⇒ is_held(was))
+        )
+      )
+    )
+  )
+)
+rule a_mark_never_ends_or_moves_a_claim must then (
+  ∀ was, now ∈ Seen
+  · (
+    ∀ who ∈ Pid
+    · (
+      ∀ restarting, written ∈ bool
+      · (
+        mark_leaves(was, who, restarting, written, now)
+        ⇒ (
+          is_held(now) = is_held(was)
+          ∧ now.holder = was.holder
+          ∧ (loses_at_most_its_record(was, now) ∨ now.said = Claimed { process = who, restarting })
+          ∧ (is_held_by(was, who) ∧ ¬ written ⇒ loses_at_most_its_record(was, now))
+          ∧ (¬ is_held_by(was, who) ⇒ now = was)
+        )
+      )
+    )
+  )
+)
+rule only_its_holder_releases_a_claim_and_then_it_can_be_taken must then (
+  ∀ was, now ∈ Seen
+  · (
+    ∀ who ∈ Pid
+    · (
+      release_leaves(was, who, now)
+      ⇒ (is_held(now) ⇔ is_held(was) ∧ was.holder ≠ who) ∧ loses_at_most_its_record(was, now)
+    )
+  )
+)
+
+section what_holds_of_a_claim_over_time
+
+fn seen_as(phase: ClaimPhase, holder: Pid, said: Claimed?) → Seen = Seen { phase, holder, said }
+
+fn take_answers(held: bool, written: bool) → set[Taken] = (
+  match (held, written)
+  | (true, _) → { Taken.held_already, Taken.unwritten }
+  | (false, true) → { Taken.mine }
+  | (false, false) → { Taken.unwritten }
+)
+
+rule a_take_leaves_what_it_answers for claim_lifecycle must when ClaimEvent.take {
+  @taker,
+  @written
+} then (
+  ∀ taken ∈ take_answers(phase ∈ ClaimPhase.locked, written)
+  · take_leaves(seen_as(phase, holder, stored), taker, taken, seen_as(phase', holder', stored'))
+)
+rule a_mark_leaves_what_it_answers for claim_lifecycle must when ClaimEvent.mark {
+  @who,
+  @restarting,
+  @written
+} then mark_leaves(
+  seen_as(phase, holder, stored),
+  who,
+  restarting,
+  written ∧ phase ∈ ClaimPhase.locked ∧ holder = who,
+  seen_as(phase', holder', stored')
+)
+rule a_release_leaves_the_checkout_open for claim_lifecycle must when ClaimEvent.release {
+  @who
+} then release_leaves(seen_as(phase, holder, stored), who, seen_as(phase', holder', stored'))
+
+rule a_held_claim_keeps_its_lock_and_its_holders_record for claim_lifecycle must when (
+  phase ∈ ClaimPhase.locked
+) then (
+  file_lock.state = lock.lock_state.held
+  ∧ ignore ≠ none
+  ∧ (
+    match stored
+    | none → true
+    | @said → said.process = holder ∧ (said.restarting ⇔ phase = restarting)
+  )
+)
+rule an_open_claim_holds_no_lock for claim_lifecycle must when phase ∈ ClaimPhase.open then (
+  file_lock.state ∈ lock.lock_state.free
+)
+rule a_released_claim_leaves_no_record for claim_lifecycle must when phase = unclaimed then (
+  stored = none
+)
+rule a_release_that_clears_its_record_leaves_none for claim_lifecycle must when ClaimEvent.release {
+  @who,
+  @cleared
+} then cleared ∧ who = holder ∧ phase ∈ ClaimPhase.locked ⇒ stored' = none
+rule a_claim_ends_with_its_holder_or_its_files for claim_lifecycle must when (
+  phase ∈ ClaimPhase.locked
+  ∧ (ClaimEvent.holder_dies ∨ ClaimEvent.holder_execs ∨ ClaimEvent.files_removed)
+) then phase' ∈ ClaimPhase.open
+rule a_restart_frees_the_checkout_while_its_record_stands for claim_lifecycle must when (
+  phase = restarting ∧ holder_execs
+) then file_lock.state' ∈ lock.lock_state.free ∧ stored' = stored
