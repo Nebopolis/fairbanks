@@ -2,7 +2,7 @@
 //!
 //! For folder-mode documentation deliverables (`path = "../docs"`), `doc_map` seeds and plans a
 //! reader-first Markdown file tree (root index + topic pages + natural headings + Mermaid plans)
-//! in `.fair/docs/<KEY>/doc_map/plan.json`. `document` owns the resulting opaque `page` ties in
+//! in `plan.json` of the layer's kept folder. `document` owns the resulting opaque `page` ties in
 //! `meta/ties.tsv`. For single-file deliverables (`path = "../docs/guide.md"`), `doc_map` settles
 //! with no worker (`no_question = true`), letting `document` own single-file prose and free
 //! heading ties directly.

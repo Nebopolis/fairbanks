@@ -135,7 +135,7 @@ impl DocLayout {
         todo!()
     }
 
-    /// Renders `.fair/docs/<KEY>/document/outline.md` across all pages and sections.
+    /// Renders `outline.md` of the layer's kept folder across all pages and sections.
     pub(crate) fn outline(&self) -> String {
         todo!()
     }
