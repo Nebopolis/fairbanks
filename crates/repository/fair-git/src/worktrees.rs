@@ -8,10 +8,11 @@ use std::path::{Path, PathBuf};
 use fair_os::{Disk, WholeFile as _};
 
 use crate::form::Written;
+use crate::objects::ref_commit;
 use crate::run::GitRun;
 use crate::store::{Repo, failed};
 use crate::walk::Walk;
-use crate::{Git, GitError, GitWriter, PathRule};
+use crate::{Git, GitError, GitWriter, PathRule, RefName};
 use fair_base::{BranchName, CommitId, RepoPath, TreeId};
 
 /// Makes a directory unless it is there.
@@ -31,6 +32,16 @@ fn remove_lock(index: &Path) -> Result<(), GitError> {
 /// Writes `text` whole to the file at `path`.
 fn write(path: &Path, text: &[u8]) -> Result<(), GitError> {
     Ok(path.write_whole(&Written(text))?)
+}
+
+/// The arguments that remove the worktree at `dir`, or its entry alone where its folder went.
+fn remove_args(dir: &Path) -> [&OsStr; 4] {
+    [
+        "worktree".as_ref(),
+        "remove".as_ref(),
+        "--force".as_ref(),
+        dir.as_os_str(),
+    ]
 }
 
 /// A line of a git directory's file that names `path`.
@@ -71,6 +82,10 @@ impl GitWriter {
             }
             return Ok(());
         }
+        if !Disk::exists(dir) {
+            // The entry of a worktree whose folder went still holds the branch, and there may be none.
+            let _ = self.local().run(&remove_args(dir));
+        }
         let args: [&OsStr; 7] = [
             "worktree".as_ref(),
             "add".as_ref(),
@@ -87,22 +102,20 @@ impl GitWriter {
     /// Removes a worktree and its branch.
     ///
     /// # Errors
-    /// When git fails and the directory is still there.
+    /// When another claim is held on the worktree, which then stays, or git fails and the directory or the branch is still there.
     pub fn remove_worktree(&self, dir: &Path, branch: &BranchName) -> Result<(), GitError> {
+        self.reaches(dir)?;
         let path = dir.as_os_str();
         let repo = self.local();
         let _ = repo.run(&["worktree".as_ref(), "unlock".as_ref(), path]);
-        let removed = repo.run(&[
-            "worktree".as_ref(),
-            "remove".as_ref(),
-            "--force".as_ref(),
-            path,
-        ]);
+        let removed = repo.run(&remove_args(dir));
         // With the directory gone, this only frees the entry that holds the branch and name, which may be gone too.
         if Disk::exists(dir) {
             removed?;
         }
-        let _ = repo.run(&["branch", "-D", branch.as_str()]);
+        if ref_commit(&repo, &RefName::branch(branch))?.is_some() {
+            repo.run(&["branch", "-D", branch.as_str()])?;
+        }
         Ok(())
     }
 }

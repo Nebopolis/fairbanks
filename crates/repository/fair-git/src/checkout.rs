@@ -18,9 +18,11 @@ use gix::filter::plumbing::pipeline::convert::{ToGitOutcome, ToWorktreeOutcome, 
 use std::os::unix::ffi::OsStrExt as _;
 
 use crate::form::Written;
-use crate::objects::{files_under, find_blob, ref_commit};
+use crate::land::staged_in_the_way;
+use crate::objects::{files_under, find_blob, head, ref_commit};
 use crate::run::GitRun;
-use crate::store::{failed, our_id};
+use crate::store::{facts, failed, our_id, spelt};
+use crate::trees::diff;
 use crate::walk::Walk;
 use crate::{
     Cause, CheckoutFiles, Diff, FileMode, FileMove, Git, GitError, GitWriter, PathRule, RefMove,
@@ -191,9 +193,27 @@ impl<'r> CheckoutIo<'r> {
         Ok(self.read(path, EditBlobs::Hashed)?.map(|file| file.blob))
     }
 
-    /// The blob the index holds at `path`, unconflicted, or `None`.
-    pub(crate) fn staged(&self, path: &RepoPath) -> Option<BlobId> {
-        (self.index.entry_by_path(path.as_str().into())).map(|entry| our_id(&entry.id))
+    /// The file at `path` as git would store it, or `None`, its mode the index's where the repository's config says the disk keeps none.
+    pub(crate) fn file(&mut self, path: &RepoPath) -> Result<Option<TreeFile>, GitError> {
+        let Some(mut file) = self.read(path, EditBlobs::Hashed)? else {
+            return Ok(None);
+        };
+        let keeps_modes = (self.repo.config_snapshot()).boolean("core.fileMode");
+        if keeps_modes == Some(false)
+            && let Some(staged) = self.staged(path)
+        {
+            file.mode = staged.mode;
+        }
+        Ok(Some(file))
+    }
+
+    /// The file the index holds at `path`, unconflicted, or `None`.
+    pub(crate) fn staged(&self, path: &RepoPath) -> Option<TreeFile> {
+        let entry = self.index.entry_by_path(path.as_str().into())?;
+        Some(TreeFile {
+            mode: FileMode::of_entry(entry.mode.to_tree_entry_mode()?)?,
+            blob: our_id(&entry.id),
+        })
     }
 
     /// The paths the index holds.
@@ -201,6 +221,32 @@ impl<'r> CheckoutIo<'r> {
         (self.index.entries().iter())
             .map(|entry| entry.path(&self.index).as_bytes())
             .collect()
+    }
+
+    /// The files the index holds, in path order; a submodule's link is none.
+    pub(crate) fn staged_files(&self) -> impl Iterator<Item = RepoPath> + '_ {
+        (self.index.entries().iter())
+            .filter(|entry| entry.mode != gix::index::entry::Mode::COMMIT)
+            .filter_map(|entry| spelt(entry.path(&self.index)))
+    }
+
+    /// Whether git keeps the file at `path` out of the checkout, as a sparse checkout does.
+    pub(crate) fn is_skipped(&self, path: &RepoPath) -> bool {
+        let skip = gix::index::entry::Flags::SKIP_WORKTREE;
+        (self.index.entry_by_path(path.as_str().into()))
+            .is_some_and(|entry| entry.flags.contains(skip))
+    }
+
+    /// The files the index holds that `named` names and HEAD's tree does not hold, as a person's `git add` of a new file leaves them, which git calls neither untracked nor committed.
+    fn added(&self, named: impl Fn(&RepoPath) -> bool) -> Result<Vec<RepoPath>, GitError> {
+        let mut added: Vec<RepoPath> = self.staged_files().filter(named).collect();
+        if let Some(head) = head(self.repo)?.commit
+            && !added.is_empty()
+        {
+            let committed = files_under(self.repo, &facts(self.repo, &head)?.tree, &RepoDir::TOP)?;
+            added.retain(|path| !committed.contains_key(path));
+        }
+        Ok(added)
     }
 }
 
@@ -302,7 +348,7 @@ impl<'a> IntoIterator for &'a CheckoutFiles {
 }
 
 impl Git {
-    /// The tree of the checkout's files as they stand, untracked ones included and ignored ones left out, but for those `local` names; the checkout's index is not touched. Git's own add stores each file, through the same filters as every read here.
+    /// The tree of the checkout's files as they stand, untracked ones included and ignored ones left out, but for those `local` names and those a person staged; the checkout's index is not touched. Git's own add stores each file, through the same filters as every read here.
     ///
     /// # Errors
     /// When git fails.
@@ -317,7 +363,15 @@ impl Git {
         };
         repo.run_as(GitRun::new(&self.root, &["read-tree", start]).on_index(&index))?;
         repo.run_as(GitRun::new(&self.root, &["add", "-A", "--", "."]).on_index(&index))?;
-        let kept = self.walk(&repo, Walk::Untracked(local))?;
+        let mut kept = self.walk(&repo, Walk::Untracked(local))?;
+        // The add leaves out a file an ignore rule hides, one the person staged by force among them.
+        for path in CheckoutIo::of(&self.root, &repo)?.added(|_| true)? {
+            let at = self.root.join(path.as_str());
+            let is_link = Disk::facts(&at)?.is_some_and(|facts| facts.target().is_some());
+            if is_link || Disk::is_file(&at) {
+                kept.push(path);
+            }
+        }
         if !kept.is_empty() {
             let mut paths = Vec::new();
             for path in &kept {
@@ -360,7 +414,7 @@ impl Git {
         Ok(CheckoutFiles(read))
     }
 
-    /// The files `within` names that the checkout holds otherwise than `tree` does, untracked ones included, a missing one among them: the one rule of a checkout's file that differs from a tree. Each file is read once, and no object is written.
+    /// The files `within` names that the checkout holds otherwise than `tree` does, untracked and newly staged ones included, a missing one among them: the one rule of a checkout's file that differs from a tree. Each file is read once, and no object is written.
     ///
     /// # Errors
     /// When the store or a file does not read.
@@ -379,7 +433,7 @@ impl Git {
         self.edits(Some(tree), within, EditBlobs::Stored, read)
     }
 
-    /// The files of `read`, and each other untracked file `within` names, stored as git would store them: the diff that brings an empty tree to them. A file `read` holds is its blob already, so each file is read once.
+    /// The files of `read`, and each other untracked or newly staged file `within` names, stored as git would store them: the diff that brings an empty tree to them. A file `read` holds is its blob already, so each file is read once.
     ///
     /// # Errors
     /// When the checkout or a file does not read, or the store does not write.
@@ -424,6 +478,7 @@ impl Git {
         paths.extend(untracked.into_iter().filter(|path| named(path)));
         paths.extend(read.keys().filter(|path| named(path)).cloned());
         let mut files = CheckoutIo::of(&self.root, &repo)?;
+        paths.extend(files.added(|path| !held.contains_key(path) && named(path))?);
         let mut edits = Diff::new();
         for path in paths {
             let held = held.get(&path);
@@ -518,29 +573,49 @@ impl GitWriter {
     }
 
     /// Writes `file` at `path` of this writer's checkout through the filters `checkout` reads with, or removes the file when it is `None`.
-    fn write(
+    pub(crate) fn write(
         &self,
         checkout: &mut CheckoutIo<'_>,
         path: &RepoPath,
         file: Option<&TreeFile>,
     ) -> Result<(), GitError> {
         let at = self.root.join(path.as_str());
-        let remove = || Disk::remove_file(&at);
         let Some(file) = file else {
-            return Ok(remove()?);
+            return Ok(Disk::remove_file(&at)?);
         };
-        let stored = find_blob(checkout.repo, &file.blob)?;
-        // Remove any existing link at the target path, then ensure no parent component is a link.
-        if file.mode.is_symlink() || Disk::facts(&at)?.is_some_and(|at| at.target().is_some()) {
-            remove()?;
+        let is_link = Disk::facts(&at)?.is_some_and(|at| at.target().is_some());
+        if !file.mode.is_symlink() && !is_link {
+            return self.write_at(checkout, path, file, &at);
         }
-        Disk::ensure_no_symlink_components(&self.root, &at)?;
+        // Neither a link nor what replaces one is written in place, so it is written beside and moved over it whole.
+        let mut name = std::ffi::OsString::from(".fair-part-");
+        name.push(at.file_name().unwrap_or_default());
+        let beside = at.with_file_name(name);
+        Disk::remove_file(&beside)?;
+        let written = (self.write_at(checkout, path, file, &beside))
+            .and_then(|()| Ok(Disk::rename(&beside, &at)?));
+        if written.is_err() {
+            let _ = Disk::remove_file(&beside);
+        }
+        written
+    }
+
+    /// Writes `file`, the checkout's file at `path`, at `at` in this writer's checkout, where no link is and no folder above it may be one.
+    fn write_at(
+        &self,
+        checkout: &mut CheckoutIo<'_>,
+        path: &RepoPath,
+        file: &TreeFile,
+        at: &Path,
+    ) -> Result<(), GitError> {
+        let stored = find_blob(checkout.repo, &file.blob)?;
+        Disk::ensure_no_symlink_components(&self.root, at)?;
         if let Some(dir) = at.parent() {
             Disk::make_dir(dir)?;
         }
         if file.mode.is_symlink() {
             let target = std::ffi::OsStr::from_bytes(&stored.data);
-            return Ok(Disk::link(&at, Path::new(target))?);
+            return Ok(Disk::link(at, Path::new(target))?);
         }
         let options = to_worktree::Options {
             can_delay: Delay::Forbid,
@@ -552,10 +627,10 @@ impl GitWriter {
             .map_err(failed("write a checkout's file through its filters"))?;
         match converted {
             ToWorktreeOutcome::Unchanged(bytes) | ToWorktreeOutcome::Buffer(bytes) => {
-                at.as_path().write_whole(&Written(bytes))?;
+                at.write_whole(&Written(bytes))?;
             }
             ToWorktreeOutcome::Process(MaybeDelayed::Immediate(mut read)) => {
-                at.as_path().copy_whole(&mut read)?;
+                at.copy_whole(&mut read)?;
             }
             // A delay was forbidden, so a filter that delays fails as git's own checkout would.
             ToWorktreeOutcome::Process(MaybeDelayed::Delayed(_)) => {
@@ -567,7 +642,7 @@ impl GitWriter {
         } else {
             0o644
         };
-        Ok(Disk::set_mode(&at, bits)?)
+        Ok(Disk::set_mode(at, bits)?)
     }
 
     /// Adds the line that hides what each of `rules` names to the repository's local exclude file, each once, in one write.
@@ -578,14 +653,27 @@ impl GitWriter {
         ExcludeFile::of(self).add(rules).map(drop)
     }
 
-    /// Switches the checkout to `branch`, made at HEAD when it does not exist; uncommitted changes stay.
+    /// Switches the checkout to `branch`, made at HEAD when it does not exist; uncommitted changes stay, and so does every file git does not track.
     ///
     /// # Errors
-    /// When git fails.
+    /// When git fails, or refuses over a file in the way.
     pub fn switch(&self, branch: &BranchName) -> Result<(), GitError> {
         let repo = self.local();
-        if ref_commit(&repo, &RefName::branch(branch))?.is_some() {
-            repo.run(&["switch", "--quiet", branch.as_str()])?;
+        if let Some(to) = ref_commit(&repo, &RefName::branch(branch))? {
+            if let Some(from) = head(&repo)?.commit {
+                let changes = diff(&repo, &facts(&repo, &from)?.tree, &facts(&repo, &to)?.tree)?;
+                let paths = staged_in_the_way(&CheckoutIo::of(&self.root, &repo)?, &changes);
+                if !paths.is_empty() {
+                    return Err(GitError(Cause::StagedInTheWay { paths }));
+                }
+            }
+            // Git writes over an ignored file otherwise, which may be a person's only copy.
+            repo.run(&[
+                "switch",
+                "--quiet",
+                "--no-overwrite-ignore",
+                branch.as_str(),
+            ])?;
         } else {
             repo.run(&["switch", "--quiet", "-c", branch.as_str()])?;
         }

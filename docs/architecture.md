@@ -1,0 +1,349 @@
+# How fairbanks is built
+
+This page is for contributors to `fairbanks`. It shows how the crates fit together and how a commit becomes landed code and pages. To use the program, read [Getting started](getting-started.md) and [Using the fairbanks command](usage.md).
+
+## The one idea
+
+A `.fair` design is the source. A long-running process, the host, watches one checkout and carries each committed change of the design to the project's code, pages and verification files.
+
+The work a host does for one branch is a **job**, and that branch is the **job branch**. The last commit of the branch is the **tip**.
+
+The path runs both ways. When a person edits an output by hand, the host carries what the edit means back to the design. Both directions use the same plan, tasks and landing.
+
+- A **deliverable** is something the design ships, such as a crate or a page.
+- A **target** is the code that carries a design to one sort of output: Rust code, pages or verification files.
+- A **layer** is one stage of a target's work on a deliverable, such as writing the function bodies of a crate.
+- A **unit** is the smallest piece of a layer's work. It is stale when its inputs differ from those it was last carried from. The [carry record](#the-carry-record) holds those inputs.
+- A **change** is a planned set of tasks that lands as one. To land is to commit the accepted results on the job branch.
+- A **seat** is a place for one worker session. A task that needs a worker waits for a seat.
+
+Decisions and effects are kept apart. `fair-carry` holds the state of the job and decides the next move. A move only changes that state and returns the work to do, such as a read or a land. `fair-host` saves the state and then runs the work on other threads. The code of a read or a land is in `fair-carry` too, but only the host starts it.
+
+## The crates in layers
+
+An arrow means "depends on". The diagram leaves out a dependency that a longer path already shows, and the crates of [fair-lang](https://github.com/Nebopolis/fair-lang), which supply the language and its prover.
+
+```mermaid
+flowchart TD
+    subgraph host ["host"]
+        fairbanks["fairbanks (the binary)"]
+        fair_host["fair-host"]
+    end
+    subgraph sessions ["sessions and agents"]
+        fair_mcp["fair-mcp"]
+        fair_protocol["fair-protocol"]
+        fair_agent["fair-agent"]
+    end
+    subgraph targets ["targets"]
+        target_code["fair-target-code"]
+        target_docs["fair-target-docs"]
+        target_verify["fair-target-verify"]
+        rust_tests["fair-rust-tests"]
+        accept["fair-accept"]
+    end
+    subgraph engine ["engine"]
+        carry["fair-carry"]
+        schedule["fair-schedule"]
+        run["fair-run"]
+        propagate["fair-propagate"]
+        tiles["fair-tiles"]
+        layer["fair-layer"]
+    end
+    subgraph repo ["repository"]
+        project["fair-project"]
+        git["fair-git"]
+        checkout["fair-checkout"]
+        lift["fair-lift"]
+    end
+    subgraph code ["code and facts"]
+        ties["fair-ties"]
+        fcode["fair-code"]
+        facts["fair-facts"]
+        driver["fair-facts-driver"]
+    end
+    fairbanks --> fair_mcp
+    fairbanks --> fair_host
+    fairbanks --> target_code
+    fairbanks --> target_docs
+    fairbanks --> target_verify
+    fair_mcp --> fair_protocol
+    fair_host --> fair_protocol
+    fair_protocol --> fair_agent
+    fair_protocol --> carry
+    carry --> schedule
+    carry --> run
+    schedule --> propagate
+    propagate --> tiles
+    propagate --> layer
+    run --> layer
+    target_code --> rust_tests
+    target_verify --> rust_tests
+    target_verify --> accept
+    rust_tests --> layer
+    target_docs --> layer
+    layer --> project
+    project --> git
+    project --> lift
+    git --> checkout
+    lift --> ties
+    ties --> fcode
+    accept --> fcode
+    fcode --> facts
+    driver --> facts
+```
+
+The engine, which is `fair-carry` and the crates it builds on in that box, never names a target. The binary hands the three targets, `fair-target-code`, `fair-target-docs` and `fair-target-verify`, to the host, and `fair-carry` reaches them only through the contract in `fair-layer`.
+
+### What each crate promises and trusts
+
+| Crate | Promises | Trusts |
+|---|---|---|
+| `fairbanks` | Reads the command line, and hands the agent runtime and the three targets to the host. | `fair-host` to run the job, and each target to declare the kinds of deliverable it carries. |
+| `fair-host` | Saves each move, then starts its work. | `fair-carry` to decide. |
+| `fair-mcp` | Gives a session the tools of its role. | The agent runtime to say who the session is. |
+| `fair-protocol` | Defines every call, its reply and the roles that may make it. | Every process of the user that runs the host, since only those can call it. Roles are no access control. |
+| `fair-agent` | Gives one contract to start, wake, park and retire sessions. | The runtime behind it to run them. |
+| `fair-carry` | Decides every move of a job, and starts no work itself. | The host to save a move before it acts on it. |
+| `fair-schedule` | Cuts a change into ordered tasks and says which start now. | The engine to hold the tasks. |
+| `fair-propagate` | Says which units of work are stale, and keeps the carry record. | Each layer to state its units. |
+| `fair-tiles` | Cuts a tree of sized parts into pieces that fit a limit. | The caller for the sizes and for unique keys. |
+| `fair-run` | Gives everyone who asks for a check exactly one result. | A declared program to judge the tree. |
+| `fair-layer` | Defines what a target implements, and checks that the kinds of deliverable in use fit together. | A layer to judge its own results. |
+| `fair-target-code` | Carries a design to Rust crates and workspaces. | The host to run the workers. |
+| `fair-target-docs` | Carries a design to Markdown pages. | A worker to write the prose. |
+| `fair-target-verify` | Carries a design to verification files, and checks the code with them. | The adapters to run the code and report what it did. |
+| `fair-accept` | Runs named tests in a scratch copy of the code. | The caller for the scope of each patch. |
+| `fair-rust-tests` | Says who writes a crate's tests and where accepted ones live. | The design's declarations. |
+| `fair-project` | Reads a project at a revision, and writes the land journal. | `fair-git` for git, and a claim before any write. |
+| `fair-git` | Reads git objects as values, and lands or restores a checkout. | The claim as proof that this process is the only writer. |
+| `fair-checkout` | Lets one process at a time claim a checkout. | The system to release a file lock when its process ends. |
+| `fair-lift` | Adds existing Rust code to a design, and rewrites nothing there. | The caller to place the lines it returns. |
+| `fair-ties` | Reads, merges and edits the ties table, with no I/O. | The caller to supply the files and apply the moves it finds. |
+| `fair-code` | Reads each source file of a revision once, with no I/O. | The caller to supply the files. |
+| `fair-facts` | Defines the index that the compiler driver writes and the lift reads. | The driver for its contents. |
+| `fair-facts-driver` | Writes the calls, mentions and writes that `rustc` knows. | `rustc`. |
+
+## Calls into a host
+
+Everything outside a host reaches it through one interface, `Service` in `fair-protocol`. `fair-host` implements it, and `FakeService` stands in for it in tests. A caller in another process sends each call over the host's Unix socket, with the client in `fair-protocol`. `fair-mcp` is such a caller: it is the MCP server that gives an agent session its tools, and it turns each tool use into a call. That is why `fair-mcp` and `fair-host` both depend on `fair-protocol` and not on each other.
+
+- **Look**: `status`, `events` and `show`.
+- **Steer**: `answer`, `decide`, `run`, `pause`, `finish` and others, for a person or for the supervisor, a session that watches the workers.
+- **Drive**: `step` for a session that does the job's tasks itself, or `poll`, `bind` and `unbind` for an orchestrator, a program or session that starts the workers.
+- **Work**: `brief`, `check`, `ties`, `submit` and others, for a worker, for a reader of new commits, or for a reviewer of results.
+
+Each call's type in [`calls.rs`](../crates/sessions/fair-protocol/src/calls.rs) states its roles. [MCP tools and roles](api.md#mcp-tools-and-roles) lists them all.
+
+## How a change travels
+
+A design edit passes through eight steps, in this order:
+
+| Step | What happens | Where |
+|---|---|---|
+| `committed` | A person commits on the job branch. The host sees `HEAD` move. | `fair-host` |
+| `read` | The host learns what the new commits mean, such as an instruction to carry on or a mere rewording. This is the reading. A reader session gives it, unless the host can tell by itself or a person states it with `override`. | `fair-carry` |
+| `planned` | The stale units become a plan of ordered tasks. | `fair-propagate`, `fair-schedule` |
+| `worked` | A layer's own steps, or a worker in a seat, produce each result. | `fair-carry` runs the steps on a thread of the host. `fair-host` and `fair-agent` run the worker. |
+| `judged` | The layer accepts the result or sends it back with reasons. | A target, through `fair-layer` |
+| `checked` | The checks that the result owes run on it. When they pass, the task is accepted. | `fair-run` |
+| `landed` | The accepted results become a commit on the job branch. | `fair-carry`, `fair-project`, `fair-git` |
+| `settled` | No work is owed, and the design check and the declared checks have run on the tip. | `fair-carry`, `fair-run` |
+
+The layer of accepted tests in `fair-target-verify` turns two steps round. Its checks run first, and it judges only a result that passes them. Any layer can also refuse a result after its checks pass.
+
+Checks run before a land to guard one result, and again at the end to judge the whole tip. A failed check on the tip can start another change that writes the outputs named in the failure again. If there is nothing new to try, the job settles as failed.
+
+A hand edit of an output takes the same road. A task first brings the edit up to the design's standard, and another carries it back to the design. A later change then updates the other outputs that the new design reaches.
+
+## One change at a time
+
+A job has one change slot. While it is taken, later work waits.
+
+```mermaid
+stateDiagram-v2
+    [*] --> free
+    free --> reading : new commits
+    reading --> free : reading accepted
+    free --> running : change planned
+    running --> free : landed or set aside
+    running --> dropped : a person drops it
+    dropped --> free : landed or set aside
+    running --> conflicted : land refused
+    dropped --> conflicted : land refused
+    conflicted --> running : rebuild
+    conflicted --> dropped : rebuild a dropped change
+    conflicted --> free : set aside
+```
+
+The diagram shows the usual moves. These rules hold:
+
+- A change lands from `running` when all its tasks are closed. A person can close it early with the `land_accepted` choice, once a result is accepted. Only a change that carries the design to outputs, a `run` or a repair after a failed check may land in part. The other tasks become `unfinished`, and their work stays owed.
+- A pause does not stop a land that has started.
+- A `dropped` change discards every file its tasks wrote. It still lands, because it records its findings, the problems its workers and layers reported, and the carry record.
+- A `conflicted` change met a person's own edits in the checkout. It waits for that person to rebuild it or set it aside.
+- A change that is set aside leaves its work owed, so the host plans it again on the new tip.
+
+## Plans and tasks
+
+`Plan` in `fair-schedule` cuts the stale work of each stage into tiles. A tile is a piece small enough for one task. The plan then orders the tasks by what each one gives and needs. A plan can grow: when a result changes what another task reads, that task wakes or a new one is added.
+
+Tasks that write the same output take turns, and a wait that would close a cycle is left out.
+
+| State | Meaning | Usual next state |
+|---|---|---|
+| `waiting` | It waits for other tasks or for its first step. | `needs_seat`, `settled` or `accepted` |
+| `needs_seat` | It needs a worker. | `working` |
+| `working` | A worker in a seat has it. | `handed` |
+| `settled` | The layer's own steps answered it with no worker. | `accepted` |
+| `handed` | A worker submitted a result. | `accepted`, or back to `working` |
+| `stuck` | It cannot go on without a choice. | `waiting`, after a retry |
+| `accepted` | Its result will land. | None |
+| `unfinished` | A person landed what the change had accepted before this task was done. | None |
+
+No result is accepted unjudged. A task goes straight from `waiting` to `accepted` only when the layer has nothing to do for it, so no step runs.
+
+Every retry of a task has a bound:
+
+| Bound | Value | What happens there |
+|---|---|---|
+| Results sent back | 3 | The task moves to a stronger model. It gets stuck instead when there is none or when a person named the model. |
+| Moves to a stronger model | 1 | The count of results sent back starts again. |
+| Times it is blocked on upstream work | 6 | The next block makes the task stuck. |
+| Sessions that end with nothing submitted | 3 | The task gets stuck, and a person decides. |
+| Retries of a check that broke off with no verdict | 1 | The task gets stuck. |
+
+A worker's unsubmitted edits survive these failures, and a relaunched worker starts from them.
+
+## The contract of a target
+
+To carry a design to a new kind of output, implement `Target` and one `Layer` for each stage. The `Layer` trait in `fair-layer` asks these questions:
+
+| Question | Methods |
+|---|---|
+| What are you, and how do you read this deliverable? | `facts`, `shape` |
+| What are your units of work, and which are not yet real? | `units`, `unrealized` |
+| How is a task done? | `steps`, `brief` |
+| Is this result good? | `refuses_first`, `accept`, `owes` |
+| What do you write when a change lands? | `at_land`, `after_land`, `removed` |
+| What is wrong with the project as it stands? | `check`, `check_design`, `noted` |
+| Which optional abilities do you have? | `edits`, `decides`, `tasks`, `runs`, `audits`, `outline` |
+
+You must write only the methods `facts`, `shape`, `units`, `steps` and `brief`, and name the three types `Shape`, `Form` and `Rule`. The other methods have defaults.
+
+A layer is handed one deliverable at a time, always of its own kind. It can read the whole design and every file of the revision. It can wait only on layers upstream of its own. The host writes the rows a layer accepts into the [shared records](#the-shared-records), so a worker never edits those files.
+
+## The shared records
+
+Two records travel with the project, so a new host knows what is already done.
+
+### The carry record
+
+The carry record states the inputs each unit was last carried from, and what each output held then. A unit is stale when its present inputs differ, so a commit wakes only the work it reaches.
+
+A land updates the parts it carried and no others. A unit leaves the record only when it is proved gone.
+
+### The ties table
+
+The ties table links design nodes to the code, test, page heading or verifying file that carries it. `TiesTable` in `fair-ties` reads and merges it.
+
+A merge works row by row over a common base, and a change of a row's freshness stamp alone never conflicts. A row that cannot be read stays in the table and is reported. A merge keeps such rows of its own side and drops those of the other side. A second table holds the hash of each tied item when somebody last confirmed the tie.
+
+## What keeps work safe
+
+A host can crash at any step, and a person can edit the same checkout at any time.
+
+### One owner of the state
+
+One thread in the host owns the state. Calls, finished work and moves of `HEAD` reach it through a queue. An input usually asks for one move, and the owner takes these steps in order for each move:
+
+1. Apply the move.
+2. Save the state and the new events.
+3. Publish the state, so every reader sees it.
+4. Append the event log and tell the sessions.
+5. Start the work the move asked for.
+
+The caller gets its answer last.
+
+Work starts only after the save, so a crash leaves no running work that the saved state does not know.
+
+> [!WARNING]
+> A failed save is the exception. The host reports it and goes on, so work can start that the saved state does not record.
+
+### One claim on a checkout
+
+A host takes a file lock on its checkout before it writes. Every git writer needs that claim, so two hosts cannot write one checkout.
+
+If the holder exits or crashes, the system releases the lock and the next host takes it. A host that restarts on a new build marks its claim as restarting, so callers know to try again.
+
+### A worktree for each worker
+
+A worker works in its own git worktree. The host or the agent runtime makes it, and it is reset to the task's input before the worker starts on the task. Only the host lands its result. The exception is a session that does the job's tasks itself, which works in the checkout.
+
+### A land that can be undone
+
+A land changes the checkout and the branch together. It runs these steps in `fair-git`:
+
+1. Check that the checkout is on the branch, at the commit the land was built on, with no person's edit in the way.
+2. Move the tracked files.
+3. Write the files git does not track.
+4. Add the lines that hide those files to the local exclude file.
+5. Move the branch and the journal's refs in one transaction.
+
+If a step after the first fails, the land restores the files it wrote and keeps the person's edits.
+
+| End | Meaning |
+|---|---|
+| `landed` | The branch moved. |
+| `refused` | A person's file or edit is in the way. |
+| `stale` | The branch moved first, so the land must be built again. |
+| `unrestored` | Git refused to restore over a person's edits. The land stays begun until it can. |
+
+If git or a file fails, the land gives an error instead of an end, and the checkout is back as it was. If the restore fails too, the land stays begun, as it does after `unrestored`.
+
+### A journal of each land
+
+Before a land moves the branch, `fair-project` records its commit and its base as git refs. When the branch moves, a `landed` mark moves with it in the same transaction. The branch moves first, so a mark always means that the branch moved.
+
+After a crash, the next host reads the journal. A land with the mark is finished. The host treats a land without it as one that never moved the branch, so it restores the checkout and forgets the land. If a person's edits stop the restore, the land stays begun, and the host tries again later.
+
+> [!NOTE]
+> Git writes the refs of a transaction one after another. A crash between the branch and the mark leaves a branch that moved with no mark, and the host still restores the checkout to the files from before the land.
+
+### One result for each check
+
+`fair-run` queues declared checks and runs each in a slot of a pool of separate checkouts. The design check runs inside the process and needs no slot.
+
+- Slots go out in the order of the asks.
+- A second ask for the same check on the same tree joins the first run.
+- Each asker hears once. A lost thread gives "no verdict", never a pass.
+- When a person stops a run, those who wait hear of it within 6 seconds, even if the program goes on. The run keeps its slot until the program ends.
+
+## Where to start reading
+
+| To change this | Start here |
+|---|---|
+| How the host orders its work | [`owner.rs`](../crates/host/fair-host/src/host/owner.rs) |
+| What the engine does next | [`look.rs`](../crates/carrying/fair-carry/src/look.rs) and [`slot.rs`](../crates/carrying/fair-carry/src/slot.rs) |
+| How a task moves | [`task.rs`](../crates/carrying/fair-carry/src/task.rs) |
+| How work is cut and ordered | [`plan.rs`](../crates/carrying/fair-schedule/src/plan.rs) |
+| What a target must do | [`layer.rs`](../crates/carrying/fair-layer/src/layer.rs) |
+| How a land works | [`land.rs`](../crates/repository/fair-git/src/land.rs) and [`journal.rs`](../crates/repository/fair-project/src/journal.rs) |
+| How a call reaches a host | [`service.rs`](../crates/sessions/fair-protocol/src/service.rs) |
+
+The tests in `crates/carrying/fair-carry/src/stories/` play jobs against the engine.
+
+### How the repository checks its own design
+
+The `design/` folder describes this repository in `.fair`, which the [language guide](../plugin/skills/fair-compact/LANGUAGE.md) explains. A crate's design folder names the crate with `deliver.code`. Every crate in the workspace is declared `adopted = true`, so each of its items outside the tests needs a `carries` tie to a design node. The `plugin` folder is declared `ties_only = true` instead, so no layer writes there.
+
+When you add an item to a crate, state it in the design and tie it with `fairbanks design tie design NODE FILE ITEM`. `fairbanks check design` reports each item with no tie as a `code.dangling` error.
+
+Before you commit a change to a crate, run these commands:
+
+```sh
+fairbanks design fmt design
+fairbanks check design
+fairbanks design stale design
+```
+
+`stale` lists each node whose tied code changed. Compare the node with the code, correct the design if it no longer holds, and then run `fairbanks design confirm design NODE`. CI checks the format and runs `fairbanks check design`, where a warning fails as an error does.

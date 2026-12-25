@@ -1,9 +1,13 @@
 # fair
 section limits
 var todos: todo_list
-const max_items: int = 100
-const max_reopens: int = 3
+pub const max_items: int = 100
+pub const max_reopens: int = 3
 rule r_list_bounded must then (count x ∈ todos.items · x.state ∈ item_state.live) ≤ max_items
+
+section refusals
+pub record list_full {}
+pub record refused {}
 
 section lifecycle
 fn may_reopen = reopens < max_reopens

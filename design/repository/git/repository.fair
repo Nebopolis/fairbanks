@@ -44,6 +44,7 @@ record Repo {
   symbolic: set[RefName] = {},
   head: Head,
   index: TreeFiles,
+  skipped: set[RepoPath] = {},
   worktree: TreeFiles,
   ignored: set[RepoPath] = {},
   exclude: list[text] = [],

@@ -344,7 +344,7 @@ impl DocLayout {
         out
     }
 
-    /// Renders `.fair/docs/<KEY>/document/outline.md` across all pages and sections.
+    /// Renders `outline.md` of the layer's kept folder across all pages and sections.
     pub(crate) fn outline(&self) -> String {
         outline_for_pages(&self.pages, self.target.is_folder())
     }

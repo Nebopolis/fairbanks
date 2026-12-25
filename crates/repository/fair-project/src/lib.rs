@@ -422,6 +422,8 @@ pub(crate) enum ProjectRefused {
     },
     /// The design main moved since the finish read it.
     DesignMainMoved,
+    /// The job's design branch holds a commit the finish did not read, so the finish would lose it.
+    JobDesignMoved,
     /// The checkout's own edits of these files do not merge with the design laid in it, or do not read, so a start writes nothing.
     #[non_exhaustive]
     Unfollowed {
