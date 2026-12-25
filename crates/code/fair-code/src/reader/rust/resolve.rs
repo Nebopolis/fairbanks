@@ -1538,10 +1538,8 @@ impl ModuleLevels {
         let (prefix, roots, rest): (&[&str], Vec<String>, &[&str]) = match steps.as_slice() {
             ["src", "bin", bin, rest @ ..] => (
                 &steps[..3],
-                vec![
-                    format!("src/bin/{bin}/main.rs"),
-                    format!("src/bin/{bin}.rs"),
-                ],
+                // `src/bin/BIN.rs` is a root too, whose modules sit beside it and not in this folder.
+                vec![format!("src/bin/{bin}/main.rs")],
                 rest,
             ),
             ["src", rest @ ..] => (
@@ -1549,14 +1547,9 @@ impl ModuleLevels {
                 vec!["src/lib.rs".to_owned(), "src/main.rs".to_owned()],
                 rest,
             ),
-            ["examples", ex, rest @ ..] => (
-                &steps[..2],
-                vec![
-                    format!("examples/{ex}/main.rs"),
-                    format!("examples/{ex}.rs"),
-                ],
-                rest,
-            ),
+            ["examples", ex, rest @ ..] => {
+                (&steps[..2], vec![format!("examples/{ex}/main.rs")], rest)
+            }
             _ => return None,
         };
         let (last, dirs) = rest.split_last()?;

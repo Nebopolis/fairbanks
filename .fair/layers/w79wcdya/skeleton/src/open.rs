@@ -76,6 +76,11 @@ impl GitWriter {
     pub fn checkout(&self, dir: &Path) -> Result<GitWriter, GitError> {
         todo!()
     }
+
+    /// Refuses the checkout at `root` when another claim is held on it.
+    pub(crate) fn reaches(&self, root: &Path) -> Result<(), GitError> {
+        todo!()
+    }
 }
 
 impl Defaults {

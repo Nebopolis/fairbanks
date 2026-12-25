@@ -36,12 +36,16 @@ enum Mark {
     Land,
     /// The commit its land is built on.
     Onto,
+    /// The view its land moves the refs to, there from before the first moves until the last did.
+    Next,
     /// The commit it landed as.
     Landed,
     /// The commit its revert moves the branch to.
     Revert,
     /// The commit its revert is built on.
     RevertOnto,
+    /// The view its revert moves the refs to, as [`Mark::Next`] is its land's.
+    RevertNext,
     /// The commit its revert landed as.
     Undone,
 }
@@ -72,6 +76,10 @@ impl MarkFacts for mark::Onto {
     const NAME: &'static str = "onto";
 }
 
+impl MarkFacts for mark::Next {
+    const NAME: &'static str = "next";
+}
+
 impl MarkFacts for mark::Landed {
     const NAME: &'static str = "landed";
 }
@@ -84,22 +92,29 @@ impl MarkFacts for mark::RevertOnto {
     const NAME: &'static str = "revert-onto";
 }
 
+impl MarkFacts for mark::RevertNext {
+    const NAME: &'static str = "revert-next";
+}
+
 impl MarkFacts for mark::Undone {
     const NAME: &'static str = "undone";
 }
 
-/// The refs of one journal entry: where it names its commit, its base, and
-/// what it landed as.
-struct Refs {
+/// The refs of one journal entry: where it names its commit, its base, the
+/// view it is moving to, and what it landed as.
+pub(crate) struct Refs {
     commit: RefName,
     onto: RefName,
-    landed: RefName,
+    /// The view a land under way moves to.
+    pub(crate) next: RefName,
+    /// What it landed as.
+    pub(crate) landed: RefName,
 }
 
 impl Refs {
     /// Each of its refs.
-    fn all(self) -> [RefName; 3] {
-        [self.commit, self.onto, self.landed]
+    fn all(self) -> [RefName; 4] {
+        [self.commit, self.onto, self.next, self.landed]
     }
 }
 
@@ -129,11 +144,13 @@ impl Repository {
             JournalEntry::Land(key) => Refs {
                 commit: self.mark_of(key, Mark::Land),
                 onto: self.mark_of(key, Mark::Onto),
+                next: self.mark_of(key, Mark::Next),
                 landed: self.mark_of(key, Mark::Landed),
             },
             JournalEntry::Revert(key) => Refs {
                 commit: self.mark_of(key, Mark::Revert),
                 onto: self.mark_of(key, Mark::RevertOnto),
+                next: self.mark_of(key, Mark::RevertNext),
                 landed: self.mark_of(key, Mark::Undone),
             },
             JournalEntry::Own => {
@@ -141,6 +158,7 @@ impl Repository {
                 Refs {
                     commit: own(Mark::Land),
                     onto: own(Mark::Onto),
+                    next: own(Mark::Next),
                     landed: own(Mark::Landed),
                 }
             }
@@ -163,7 +181,15 @@ impl Repository {
                 Some(Mark::Undone) => {
                     marks.undone.insert(each.key.clone());
                 }
-                Some(Mark::Land | Mark::Onto | Mark::Revert | Mark::RevertOnto) | None => {}
+                Some(
+                    Mark::Land
+                    | Mark::Onto
+                    | Mark::Next
+                    | Mark::Revert
+                    | Mark::RevertOnto
+                    | Mark::RevertNext,
+                )
+                | None => {}
             }
             marks.keys.insert(each.key);
         }
@@ -198,7 +224,7 @@ impl Repository {
         Ok(marked)
     }
 
-    /// The refs of lands begun that never moved the branch: a change's `land` and `onto` with no `landed`, its `revert` and `revert-onto` with no `undone`, and the job's own `land` and `onto` while its `land` is there.
+    /// The refs of lands begun that have no mark of having moved the branch: a change's `land`, `onto` and `next` with no `landed`, its `revert`, `revert-onto` and `revert-next` with no `undone`, and the job's own `land`, `onto` and `next` while its `land` is there.
     fn begun_refs(&self) -> Result<Vec<RefName>, ProjectError> {
         let marked = self.marked()?;
         let mut held: BTreeMap<&LandKey, Vec<Mark>> = BTreeMap::new();
@@ -213,10 +239,10 @@ impl Repository {
         let mut begun: Vec<RefName> = marked
             .iter()
             .filter(|each| match each.mark {
-                Some(Mark::Land | Mark::Onto) => {
+                Some(Mark::Land | Mark::Onto | Mark::Next) => {
                     has(&each.key, Mark::Land) && !has(&each.key, Mark::Landed)
                 }
-                Some(Mark::Revert | Mark::RevertOnto) => {
+                Some(Mark::Revert | Mark::RevertOnto | Mark::RevertNext) => {
                     has(&each.key, Mark::Revert) && !has(&each.key, Mark::Undone)
                 }
                 Some(Mark::Landed | Mark::Undone) | None => false,
@@ -235,7 +261,7 @@ impl Repository {
         if own.iter().any(|(mark, _)| *mark == Mark::Land) {
             begun.extend(
                 own.into_iter()
-                    .filter(|(mark, _)| matches!(mark, Mark::Land | Mark::Onto))
+                    .filter(|(mark, _)| matches!(mark, Mark::Land | Mark::Onto | Mark::Next))
                     .map(|(_, name)| name),
             );
         }
@@ -277,7 +303,7 @@ impl Writer<'_> {
                 match landing {
                     Ok(landing) => Ok(LandRun::Land(landing)),
                     // A land git failed on moved nothing when the journal says so, and fails with git's error.
-                    Err(error) => match self.moved_already(entry, &commit, &onto)? {
+                    Err(error) => match self.moved_already(entry, &commit, &onto, branch)? {
                         LandRun::Unmoved => Err(error),
                         read @ LandRun::Land(_) => Ok(read),
                     },
@@ -287,7 +313,7 @@ impl Writer<'_> {
                 entry,
                 commit,
                 onto,
-            } => self.moved_already(entry, &commit, &onto),
+            } => self.moved_already(entry, &commit, &onto, branch),
         }
     }
 
@@ -310,6 +336,7 @@ impl Writer<'_> {
                         name: refs.commit,
                         to: commit.id().object(),
                     },
+                    RefMove::Delete { name: refs.next },
                     RefMove::Delete { name: refs.landed },
                 ],
                 WHY,
@@ -332,7 +359,7 @@ impl Writer<'_> {
         branch: &BranchName,
     ) -> Result<Landing<MovedLand>, ProjectError> {
         let repository = self.repository;
-        let landed = repository.refs_of(&begun.entry).landed;
+        let refs = repository.refs_of(&begun.entry);
         let landing = match &repository.layout {
             Layout::Tooled(local) => local.land(
                 &repository.reader,
@@ -340,11 +367,11 @@ impl Writer<'_> {
                 branch,
                 &begun.commit,
                 &begun.onto,
-                &landed,
+                &refs,
             )?,
             Layout::Native => {
                 let with = [RefMove::Point {
-                    name: landed,
+                    name: refs.landed,
                     to: begun.commit.id().object(),
                 }];
                 let land = Land {
@@ -370,7 +397,7 @@ impl Writer<'_> {
         }))
     }
 
-    /// The land of `entry` that moves the branch to `commit` built on `onto`, as its refs say after a host ended or git failed: moved when its `landed` mark is there; unmoved, with the checkout untouched, when the refs name no land or another; else the branch did not move, so the checkout is brought back from the land's files to `onto`'s by the rule the land moved them, the person's own edits kept, and the land is forgotten, or the land stays begun when git refuses that over a person's edits. A restart cannot tell which local files the land wrote, so each that holds the land's content goes back, a person's edit that matches it among them.
+    /// The land of `entry` that moves `branch` to `commit` built on `onto`, as its refs say after a host ended or git failed: moved when its `landed` mark is there; moved too when git ended between the refs of its transaction and the branch moved, once the refs that were left moved after it; unmoved, with the checkout untouched, when the refs name no land or another; else the branch did not move, so the checkout is brought back from the land's files to `onto`'s by the rule the land moved them, the person's own edits kept, and the land is forgotten, or the land stays begun when git refuses that over a person's edits. A restart cannot tell which local files the land wrote, so each that holds the land's content goes back, a person's edit that matches it among them.
     ///
     /// # Errors
     /// When git fails; the land then stays begun.
@@ -379,6 +406,7 @@ impl Writer<'_> {
         entry: JournalEntry,
         commit: &ReadCommit,
         onto: &ViewCommit,
+        branch: &BranchName,
     ) -> Result<LandRun, ProjectError> {
         let repository = self.repository;
         let git = &self.git;
@@ -393,10 +421,14 @@ impl Writer<'_> {
         if named_commit != *commit.id() || named_onto != *onto.id() {
             return Ok(LandRun::Unmoved);
         }
-        if let Some(landed) = git.ref_commit(&refs.landed).git()? {
+        let landed = match git.ref_commit(&refs.landed).git()? {
+            Some(landed) => Some(ProjectCommit::of(landed)),
+            None => self.moved_after_all(&refs, commit, onto, branch)?,
+        };
+        if let Some(landed) = landed {
             return Ok(LandRun::Land(Landing::Landed(MovedLand {
                 entry,
-                landed: ProjectCommit::of(landed),
+                landed,
                 onto: onto.clone(),
             })));
         }
@@ -412,6 +444,40 @@ impl Writer<'_> {
         }
         self.forget(&entry)?;
         Ok(LandRun::Unmoved)
+    }
+
+    /// The view that the begun land with the refs `refs` landed as when its `branch` moved and its `landed` mark did not, since git moves the refs of one transaction one after another. The refs that were left move after it.
+    fn moved_after_all(
+        &self,
+        refs: &Refs,
+        commit: &ReadCommit,
+        onto: &ViewCommit,
+        branch: &BranchName,
+    ) -> Result<Option<ViewCommit>, ProjectError> {
+        let git = &self.git;
+        let Some(tip) = git.ref_commit(&RefName::branch(branch)).git()? else {
+            return Ok(None);
+        };
+        match &self.repository.layout {
+            Layout::Tooled(local) => {
+                let Some(next) = git.ref_commit(&refs.next).git()? else {
+                    return Ok(None);
+                };
+                let next = ProjectCommit::of(next);
+                Ok((local.rest_moved(git, &tip, &next, onto, refs)?).then_some(next))
+            }
+            Layout::Native => {
+                if !git.is_ancestor(commit.id(), &tip).git()? {
+                    return Ok(None);
+                }
+                let mark = RefMove::Point {
+                    name: refs.landed.clone(),
+                    to: commit.id().object(),
+                };
+                git.move_refs(&[mark], WHY).git()?;
+                Ok(Some(ProjectCommit::of(commit.id().clone())))
+            }
+        }
     }
 
     /// Ends `moved` once its host followed it; the code files its trees read of a path the landed tree lacks go.
@@ -448,7 +514,7 @@ impl Writer<'_> {
     /// Deletes the refs that begin the land of `entry`.
     fn forget(&self, entry: &JournalEntry) -> Result<(), ProjectError> {
         let refs = self.repository.refs_of(entry);
-        let moves = [refs.commit, refs.onto].map(|name| RefMove::Delete { name });
+        let moves = [refs.commit, refs.onto, refs.next].map(|name| RefMove::Delete { name });
         self.git.move_refs(&moves, WHY).git()
     }
 }

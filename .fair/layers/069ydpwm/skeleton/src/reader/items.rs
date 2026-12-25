@@ -520,6 +520,44 @@ enum Token<'t> {
     Own,
 }
 
+/// The keywords an expression, a pattern or a type may follow, so a `(` after one opens a group or a
+/// tuple and no arguments.
+const BEFORE_A_GROUP: [&str; 19] = [
+    "as", "box", "break", "const", "do", "dyn", "else", "if", "impl", "in", "let", "match", "move",
+    "mut", "ref", "return", "static", "while", "yield",
+];
+
+/// The brackets open at a place in an item's tokens, read one token at a time.
+#[derive(Default)]
+struct Brackets<'t> {
+    open: Vec<Bracket>,
+    /// The last two tokens, the nearer last.
+    before: [Option<Token<'t>>; 2],
+}
+
+/// An open bracket.
+struct Bracket {
+    /// It is a `(` that opens a group or a tuple, and no arguments, parameters or fields.
+    groups: bool,
+    /// The type arguments open in it.
+    angles: u32,
+    /// The commas read in it, outside its type arguments.
+    commas: u32,
+}
+
+impl<'t> Brackets<'t> {
+    /// Reads `token`. Whether it closes a tuple of one, whose only comma is the token before it.
+    fn read(&mut self, token: Token<'t>) -> bool {
+        todo!()
+    }
+
+    /// Whether the last token ends what a `(` after it calls or declares: a name but no lifetime, or
+    /// the end of a bracket or of type arguments.
+    fn after_a_callee(&self) -> bool {
+        todo!()
+    }
+}
+
 /// A function's body.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Body {
@@ -1116,7 +1154,7 @@ impl CodeItem {
         todo!()
     }
 
-    /// One hash of its tokens less each comma that only closes a list, which a reflow of the layout adds and drops. A macro's synthetic item holds no tokens, so it has its fingerprint's hash.
+    /// One hash of its tokens less each comma that only closes a list, which a reflow of the layout adds and drops. The comma that makes a tuple of one, `(u8,)`, stays. A macro's synthetic item holds no tokens, so it has its fingerprint's hash.
     pub(crate) fn reflow_hash(&self) -> fair_base::ShortHash {
         todo!()
     }

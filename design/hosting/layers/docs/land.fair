@@ -66,7 +66,8 @@ record DocLand {
   ties: set[PageTie],
   outline_live: set[Cell],
   hand: EditedByHand,
-  page_text: map[RepoPath, text]
+  page_text: map[RepoPath, text],
+  leftover: set[RepoPath]
 }
 fn page_headings(texts: map[RepoPath, text], path: RepoPath) → set[Cell] = (
   match lookup(texts, path) | none → {} | @t → set_of(Cut.of(t).headings())
@@ -94,7 +95,7 @@ fn after_land(l: DocLand) → Landed = (
     ),
     {}
   )
-  | (true, _, _) → landed(l, l.layout.rows(), l.layout.orphan_files())
+  | (true, _, _) → landed(l, l.layout.rows(), l.layout.pages_dropped(l.leftover))
   | (false, LandKind.back, EditedByHand.the_outline) → landed(
     l,
     followed(l.layout.rows(), l.outline_live),
@@ -119,10 +120,11 @@ fn after_land(l: DocLand) → Landed = (
   rule a_refused_page_changes_nothing must then (
     l.layout.refusal ≠ none ⇒ result.rows = l.ties ∧ result.removed = {} ∧ result.page = none
   )
-  rule a_land_forward_deletes_each_page_the_plan_leaves_out must then (
+  rule a_land_forward_deletes_each_page_it_wrote_that_the_plan_leaves_out must then (
     l.layout.refusal = none ∧ l.layout.target.is_folder() ∧ l.kind ≠ LandKind.back
-    ⇒ result.removed = l.layout.orphan_files()
+    ⇒ result.removed = l.layout.pages_dropped(l.leftover)
   )
+  rule a_land_deletes_only_what_an_earlier_land_wrote must then result.removed ⊆ l.leftover
   rule only_a_folder_loses_files must then result.removed ≠ {} ⇒ l.layout.target.is_folder()
   rule a_carry_back_removes_no_file must then l.kind = LandKind.back ⇒ result.removed = {}
 fn landed(l: DocLand, rows: set[PageTie], removed: set[RepoPath]) → Landed = Landed {

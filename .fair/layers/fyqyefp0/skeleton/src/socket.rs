@@ -9,7 +9,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, Once, PoisonError, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -200,7 +200,7 @@ impl HostLock {
         todo!()
     }
 
-    /// Serves `service` on the socket until the returned handle drops, or a client finishes the host.
+    /// Serves `service` on the socket until the returned handle drops, a client finishes the host, or the host ends.
     #[must_use]
     pub fn serve(self, service: Arc<dyn Service>) -> HostSocket {
         todo!()
@@ -211,14 +211,41 @@ impl HostLock {
 struct Serving {
     at: SocketAt,
     stop: AtomicBool,
-    /// Signals waiters when [`Serving::close`] completes.
-    closed: (Mutex<bool>, Condvar),
+    /// Runs the one close, which every other closer waits for.
+    closing: Once,
+    /// Signals [`HostSocket::wait_finished`] as either part moves.
+    closed: (Mutex<Closed>, Condvar),
     /// Keeps the served `Service` alive until the socket closes; handlers hold only `Weak`.
     service: Mutex<Option<Arc<dyn Service>>>,
     /// The accept loop, which holds the socket until it ends.
     accepting: Mutex<Option<JoinHandle<()>>>,
     /// The claim, held until the socket file is gone.
     claim: Mutex<Option<Arc<Claim>>>,
+}
+
+/// How far the socket's close went.
+#[derive(Debug, Default)]
+struct Closed {
+    /// Whether the host's job finished, once [`Serving::close`] completed.
+    finished: Option<bool>,
+    /// The clients' finishes whose replies are not written yet.
+    finishing: usize,
+}
+
+/// A client's finish whose reply is not written yet, which [`HostSocket::wait_finished`] waits for.
+struct Replying<'s>(&'s Serving);
+
+impl Replying<'_> {
+    /// A finish a client asked of `serving`.
+    fn to_finish(serving: &Serving) -> Replying<'_> {
+        todo!()
+    }
+}
+
+impl Drop for Replying<'_> {
+    fn drop(&mut self) {
+        todo!()
+    }
 }
 
 impl fmt::Debug for Serving {
@@ -228,14 +255,13 @@ impl fmt::Debug for Serving {
 }
 
 impl Serving {
-    /// Stops accepting, removes the socket file, releases the service reference, and gives up the claim.
-    /// When `notify_waiters` is true, also wakes [`HostSocket::wait_finished`].
-    fn close(&self, notify_waiters: bool) {
+    /// Stops accepting, removes the socket file, releases the service reference, and gives up the claim, of a host whose job `finished` or not. It returns once that is done, whoever began it.
+    fn close(&self, finished: bool) {
         todo!()
     }
 
-    /// Wakes threads blocked in [`HostSocket::wait_finished`] after the finish reply is written.
-    fn mark_finished(&self) {
+    /// Moves how far the close went, and wakes [`HostSocket::wait_finished`].
+    fn moved(&self, make: impl FnOnce(&mut Closed)) {
         todo!()
     }
 }
@@ -270,14 +296,15 @@ impl HostSocket {
         todo!()
     }
 
-    /// True once a client finished the host, which closed the socket.
+    /// True once the socket closed, as a client finished the host or the host ended.
     #[must_use]
     pub fn finished(&self) -> bool {
         todo!()
     }
 
-    /// Blocks until a client finishes the host or the socket closes.
-    pub fn wait_finished(&self) {
+    /// Blocks until the host ended and each client that finished it has its reply; whether its job finished.
+    #[must_use]
+    pub fn wait_finished(&self) -> bool {
         todo!()
     }
 }

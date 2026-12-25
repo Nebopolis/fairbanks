@@ -97,6 +97,10 @@ pub(super) fn refusal<E>(refused: &fair_carry::Refused<E>) -> crate::Error {
     reason = "the edge gives the engine's facts of a move as they are"
 )]
 impl Service for Host {
+    fn on_end(&self, then: Box<dyn FnOnce(bool) + Send>) {
+        todo!()
+    }
+
     fn holds(&self, caller: &Caller) -> bool {
         todo!()
     }

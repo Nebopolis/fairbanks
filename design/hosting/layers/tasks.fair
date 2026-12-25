@@ -172,9 +172,7 @@ pub record LandFacts {
   stands: Stands = Stands {},
   tasked: set[UnitKey] = {},
   behind: set[UnitKey] = {},
-  untouched: (Scoped[RepoPath] where scope = PathScope.of_deliverable) = nothing_of(
-    PathScope.of_deliverable
-  ),
+  leftover: set[RepoPath] = {},
   shared: set[RepoPath]? = none,
   ties_changed: bool = false
 } where behind ≠ {} ⇒ kind = LandKind.cascade

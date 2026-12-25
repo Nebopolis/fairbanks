@@ -112,6 +112,31 @@ impl Fails for SupervisorUnresolved {
     }
 }
 
+/// A piece of the host's slow work panicked.
+#[derive(Debug)]
+pub(crate) struct WorkPanicked(String);
+
+impl WorkPanicked {
+    /// The panic whose payload is `panic`, in its own words where it has any.
+    pub(crate) fn of(panic: &(dyn std::any::Any + Send)) -> WorkPanicked {
+        todo!()
+    }
+}
+
+fair_base::error!(WorkPanicked: fair_lang::FindingCites {
+    WorkPanicked(words) => [
+        "the host's own work panicked (",
+        text(words),
+        "), so the host ended; start it again to go on from the job's saved state",
+    ],
+});
+
+impl Fails for WorkPanicked {
+    fn failure(&self) -> Failure {
+        todo!()
+    }
+}
+
 /// The job owes work, as where it stands says, while nothing runs and no event waits on a person.
 #[derive(Debug)]
 pub(crate) struct JobIdle {

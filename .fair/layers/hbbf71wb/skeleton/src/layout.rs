@@ -10,9 +10,9 @@ use fair_lang::{Covering, DeliverableOf, Design, DocDiagrams, DocItem, HeadedTar
 use fair_layer::{LayerError, Over, PartRead, UnitKey, Units};
 
 use crate::dossier::findings_for_keys;
-use crate::links::DocCatalog;
+use crate::links::{CatalogPage, DocCatalog};
 use crate::markdown::Cut;
-use crate::page::{DocPlace, DocTarget, existing_markdown_files};
+use crate::page::{DocPlace, DocTarget};
 use crate::plan::{DocPlan, PlannedPage, PlannedSection, seed_plan};
 use crate::target::DocsFinding;
 
@@ -72,8 +72,6 @@ pub(crate) struct DocLayout {
     pub(crate) pages: Vec<ResolvedPage>,
     /// Headings or file#heading cells previously tied in `meta/ties.tsv` whose nodes are all gone.
     pub(crate) removed: Vec<Cell>,
-    /// Existing `.md` files in the deliverable folder on disk that are no longer in the plan.
-    pub(crate) orphan_files: Vec<RepoPath>,
     /// Why the deliverable can have no page: its `covers` names a part absent from the design, or its folder's `index` no Markdown file.
     pub(crate) refusal: Option<(DocsFinding, fair_lang::FindingWords)>,
 }
@@ -88,6 +86,28 @@ impl DocLayout {
     }
 
     fn refused(target: DocTarget, why: (DocsFinding, fair_lang::FindingWords)) -> DocLayout {
+        todo!()
+    }
+
+    /// Of `leftover`, files this layer wrote that no unit writes any more, the pages that left the plan; none where the folder has no plan.
+    pub(crate) fn pages_dropped<'p>(
+        &self,
+        leftover: impl IntoIterator<Item = &'p RepoPath>,
+    ) -> Vec<&'p RepoPath> {
+        todo!()
+    }
+
+    /// The other deliverables' pages that `page` lists, whose changes make it stale and which it waits for: those of an index page.
+    pub(crate) fn pages_listed(&self, page: &ResolvedPage) -> Vec<&CatalogPage> {
+        todo!()
+    }
+
+    /// The headings of `page` the ties table places items under, those of items now gone included.
+    pub(crate) fn headings_tied(
+        &self,
+        page: &ResolvedPage,
+        ties: &[(NodeKey, &Cell)],
+    ) -> BTreeSet<Cell> {
         todo!()
     }
 
@@ -160,10 +180,7 @@ impl DocLayout {
     }
 
     /// Heading renames between `self` and updated `pages_ties` (for single-file outline edits).
-    pub(crate) fn renames<'l>(
-        &'l self,
-        pages_ties: &'l [(NodeKey, &'l Cell)],
-    ) -> BTreeMap<&'l str, &'l str> {
+    pub(crate) fn renames(&self, pages_ties: &[(NodeKey, &Cell)]) -> BTreeMap<&str, Cell> {
         todo!()
     }
 
@@ -185,7 +202,7 @@ fn resolve_page(
     diagrams: &DocDiagrams,
     catalog: &DocCatalog,
     planned: PlannedPage,
-    repo_path: RepoPath,
+    (unit_key, repo_path): (UnitKey, RepoPath),
 ) -> Result<ResolvedPage, LayerError> {
     todo!()
 }
@@ -198,12 +215,31 @@ fn page_unit_key(rel: &str) -> UnitKey {
     todo!()
 }
 
+/// `key`, or where `taken` holds it, `key` told apart by the digest of `name`, which a key can hold whatever `name` holds; no two units of one page or folder share a key.
+fn free_key(key: UnitKey, name: &str, taken: &mut BTreeSet<UnitKey>) -> UnitKey {
+    todo!()
+}
+
 fn reconcile_folder_plan_with_ties(
     target: &DocTarget,
     files: &dyn fair_base::Files,
     existing_ties: &[(NodeKey, &Cell)],
     plan: &mut DocPlan,
 ) -> Result<(), LayerError> {
+    todo!()
+}
+
+/// The headings `ties` place each node under on the page `rel`.
+fn headings_by_node(
+    is_folder: bool,
+    rel: &str,
+    ties: &[(NodeKey, &Cell)],
+) -> BTreeMap<NodeKey, BTreeSet<Cell>> {
+    todo!()
+}
+
+/// The heading each section of `page` stands under by `tied`, in order: its own while an item of it is tied there, else one its items are tied to that no other section has.
+fn headings_now(page: &ResolvedPage, tied: &BTreeMap<NodeKey, BTreeSet<Cell>>) -> Vec<Cell> {
     todo!()
 }
 

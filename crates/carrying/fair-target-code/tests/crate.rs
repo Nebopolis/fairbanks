@@ -3488,6 +3488,81 @@ fn duplicate_carry_for_imported_node_is_flagged() {
 }
 
 #[test]
+fn an_impl_of_another_packages_trait_carries_its_op_beside_the_trait() {
+    let opening = opening();
+    let in_use = InUse::new(Code.kinds(), Code.derived(), &[], &[]).expect("the kinds read");
+    let dir = project(
+        &opening,
+        &[
+            ("project.fair", "# fair 1.0\n"),
+            (
+                "shared/shared.fair",
+                "# fair\nvia deliver.code { path = \"../crates/shared\", lang = rust }\npub interface Files\n  op Read(int) → bool\n",
+            ),
+            (
+                "consumer/consumer.fair",
+                "# fair\nvia deliver.code { path = \"../crates/consumer\", lang = rust }\nuse shared { Files }\npub record Disk {}\n",
+            ),
+        ],
+        &[
+            (
+                "crates/shared/Cargo.toml",
+                "[package]\nname = \"shared\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            (
+                "crates/shared/src/lib.rs",
+                "pub trait Files { fn read(at: u32) -> bool; }\n",
+            ),
+            (
+                "crates/consumer/Cargo.toml",
+                "[package]\nname = \"consumer\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nshared = { path = \"../shared\" }\n",
+            ),
+            (
+                "crates/consumer/src/lib.rs",
+                "pub struct Disk;\nimpl shared::Files for Disk { fn read(at: u32) -> bool { at > 0 } }\npub fn read(at: u32) -> bool { at > 0 }\n",
+            ),
+        ],
+    );
+    let read = folder(&dir, &opening);
+    let (shared, consumer, op) = {
+        let at = read.at().expect("reads");
+        let of = |entry: &str| {
+            let deliverables = at.design().deliverables();
+            let mut each = deliverables.iter();
+            each.find(|one| one.entry().to_string() == entry)
+                .expect("a deliverable")
+                .key
+        };
+        let op = "shared.Files.Read".parse().expect("the op");
+        let op = at.design().resolve(&op).expect("its key");
+        (of("crates/shared/"), of("crates/consumer/"), op)
+    };
+    for (item, duplicate) in [("<Disk as shared::Files>::read", false), ("read", true)] {
+        let ties = format!(
+            "# fair-ties 1\n{op}\t{shared}:src/lib.rs\tFiles::read\tcarries\tworker\t\t\n{op}\t{consumer}:src/lib.rs\t{item}\tcarries\tworker\t\t\n"
+        );
+        (dir.path().join("design/meta/ties.tsv"))
+            .write_whole(&fair_form::Whole(ties))
+            .expect("writes ties");
+        let read = folder(&dir, &opening);
+        let revision = in_use.read(read.at().expect("reads"));
+        let bodies = in_use
+            .layers()
+            .find(|one| one.name().name().as_str() == "bodies")
+            .expect("bodies");
+        let bodies = revision
+            .of_layer(bodies)
+            .find(|stage| stage.stage().deliverable == consumer)
+            .expect("the consumer's bodies");
+        let stated = bodies.findings().expect("findings");
+        let checked = revision.at().design().check(None, stated);
+        let found = (checked.findings().iter())
+            .any(|found| found.to_string().contains("code.duplicate_carry"));
+        assert_eq!(found, duplicate, "{item}: {:?}", checked.findings());
+    }
+}
+
+#[test]
 fn out_of_scope_ties_are_ignored_in_bodies_and_units() {
     let opening = opening();
     let in_use = InUse::new(Code.kinds(), Code.derived(), &[], &[]).expect("the kinds read");

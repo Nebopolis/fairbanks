@@ -16,11 +16,11 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use common::{FakeBackend, Plain as _};
+use common::{FakeBackend, Plain as _, Shows as _};
 use fair_carry::{JobStands, Tell, Verdict};
 use fair_os::Disk;
 use fair_protocol::calls::{self, Connection, HostCall as _};
-use fair_protocol::events::{Fact, Ruling, Told};
+use fair_protocol::events::{EventChoice, Fact, Ruling, Told};
 use fair_protocol::statements::{ReviewEnd, ReviewOf, ReviewRange};
 use fair_protocol::views::{Brief, CheckReply, PollReply, ReviewReply, Reviewing, SlotKind};
 use fair_protocol::{CallRefused, Caller, EventId, HostMode, OnDisk, Service, SlotId};
@@ -164,5 +164,15 @@ fn a_host_ends_only_after_the_calls_that_wait_on_a_check_so_the_next_tells_nothi
 
 #[test]
 fn an_external_workers_call_on_a_check_that_stands_still_ends_and_its_result_reaches_the_poll() {
+    todo!()
+}
+
+#[test]
+fn a_poll_names_a_worker_let_go_with_edits_that_do_not_read() {
+    todo!()
+}
+
+#[test]
+fn serve_ends_with_the_finish_it_resumed() {
     todo!()
 }

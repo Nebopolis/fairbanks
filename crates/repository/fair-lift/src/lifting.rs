@@ -16,20 +16,23 @@ use crate::calls::{CallForm, Calls};
 use crate::heads::{Heads, Params, SelfParam, qualified};
 use crate::layout::{Home, Layout, candidates};
 use crate::plan::{Plan, calls_through, package_dir};
-use crate::types::{Gives, Scalar, TypeAt, core_name};
-use crate::writer::{Writer, WrittenEffect, word};
-use crate::{LiftError, LiftKinds, LiftReach, LiftScope, Lifted};
+use crate::traits::op_names;
+use crate::types::{Gives, OutsideUses, Scalar, TypeAt, core_name};
+use crate::writer::{BELOW_MODULE, Writer, WrittenEffect, unused, word};
+use crate::{LeftOut, LiftError, LiftKinds, LiftReach, LiftScope, Lifted};
 
 /// The lift of one scope: what it reads, where its nodes go, and the one
 /// writer of what it adds.
 pub(crate) struct Lifting<'a> {
     pub(crate) code: &'a CodeFiles,
-    design: &'a Design,
-    ties: &'a TiesAt,
+    pub(crate) design: &'a Design,
+    held: Held<'a>,
     pub(crate) surface: &'a CodeSurface,
     plan: Plan<'a>,
     pub(crate) layout: Layout<'a>,
     pub(crate) writer: Writer,
+    /// What the code root writes of the types outside it.
+    pub(crate) outside: OutsideUses,
     /// What read the bodies of the code.
     bodies: &'a CodeBodies,
     /// Each item it writes as an effect, bound to its written slot and parameters.
@@ -122,21 +125,23 @@ pub(crate) fn lift(
     writer.hold_folder(&FolderPath::of([fair_base::fixed!(Name, "outside")]));
     let mut layout = Layout::new(design, &surface, kinds)?;
     layout.place(code, &plan, &mut writer);
-    let functions = (plan.items())
+    let held = HeldFunctions::of(code, &surface, Held { design, ties });
+    let written = (plan.items())
         .filter(|(key, _)| code.item(key).is_some_and(calls_through))
         .filter_map(|(key, _)| {
             let home = layout.home(key)?;
             Some((key.clone(), (home.folder.clone(), home.name.clone())))
-        })
-        .collect();
+        });
+    let functions = written.chain(held.effects.clone()).collect();
     let mut lifting = Lifting {
         code,
         design,
-        ties,
+        held: Held { design, ties },
         surface: &surface,
         plan,
         layout,
         writer,
+        outside: OutsideUses::of(code, &surface),
         bodies: surface.index().bodies(),
         effects: BTreeMap::new(),
         results: BTreeSet::new(),
@@ -144,15 +149,26 @@ pub(crate) fn lift(
     };
     lifting.write();
     let effects: BTreeSet<ItemKey> = lifting.effects.keys().cloned().collect();
+    let targets: BTreeSet<ItemKey> = effects.iter().chain(held.effects.keys()).cloned().collect();
+    // A function with a node states its own calls, whether this lift or an earlier one wrote it.
     let through = |key: &ItemKey| {
-        !lifting.layout.placed(key) && lifting.code.item(key).is_some_and(calls_through)
+        !lifting.layout.placed(key)
+            && !held.effects.contains_key(key)
+            && !held.pure.contains(key)
+            && lifting.code.item(key).is_some_and(calls_through)
     };
     let read = match lifting.bodies {
         CodeBodies::Unread => None,
-        CodeBodies::Mentioned => Some(Calls::mentioned(surface.index(), &effects, through)),
+        CodeBodies::Mentioned => Some(Calls::mentioned(
+            surface.index(),
+            &effects,
+            &targets,
+            through,
+        )),
         CodeBodies::Compiled(compiled) => Some(Calls::compiled(
             compiled,
             &effects,
+            &targets,
             through,
             |key: &ItemKey| lifting.results.contains(key),
         )),
@@ -160,7 +176,87 @@ pub(crate) fn lift(
     if let Some(calls) = read {
         lifting.state_calls(&calls);
     }
-    lifting.writer.finish()
+    let left_out = lifting.left_out();
+    lifting.writer.finish(left_out)
+}
+
+/// The functions of the code root that the design holds a node of at the top of a file.
+struct HeldFunctions {
+    /// Those it holds as an effect, each with the folder and the name of its node.
+    effects: BTreeMap<ItemKey, (FolderPath, Name)>,
+    /// Those it holds as a `fn`, which makes no call.
+    pure: BTreeSet<ItemKey>,
+}
+
+impl HeldFunctions {
+    /// The functions the modules of `surface` declare in `code`, as `held` has them.
+    fn of(code: &CodeFiles, surface: &CodeSurface, held: Held<'_>) -> HeldFunctions {
+        let mut functions = HeldFunctions {
+            effects: BTreeMap::new(),
+            pure: BTreeSet::new(),
+        };
+        for path in surface.modules() {
+            let Some(items) = code.file(path).and_then(|file| file.items()) else {
+                continue;
+            };
+            for item in items.every().filter(|item| calls_through(item)) {
+                let Some(symbol) = item.symbol() else {
+                    continue;
+                };
+                let key = ItemKey::new(path.clone(), symbol.clone());
+                let top = |kind: PartKind| {
+                    held.node(&key, |tied| tied.top() == Some(kind))
+                        .map(|(folder, node)| (folder.clone(), node.last().clone()))
+                };
+                if let Some(at) = top(PartKind::Effect) {
+                    functions.effects.insert(key, at);
+                } else if top(PartKind::Fn).is_some() {
+                    functions.pure.insert(key);
+                }
+            }
+        }
+        functions
+    }
+}
+
+/// The nodes a design holds and the rows that tie the code's items to them.
+#[derive(Clone, Copy)]
+struct Held<'a> {
+    design: &'a Design,
+    ties: &'a TiesAt,
+}
+
+impl<'a> Held<'a> {
+    /// The first node a row ties to `key` whose kind `fits`, with its file's folder and its path
+    /// in the design folder.
+    fn node(
+        self,
+        key: &ItemKey,
+        fits: impl Fn(TiedKind) -> bool,
+    ) -> Option<(&'a FolderPath, &'a NodePath)> {
+        self.nodes(key, fits).next()
+    }
+
+    /// Each node a row ties to `key` whose kind `fits`, as [`Held::node`] gives the first.
+    fn nodes(
+        self,
+        key: &ItemKey,
+        fits: impl Fn(TiedKind) -> bool,
+    ) -> impl Iterator<Item = (&'a FolderPath, &'a NodePath)> {
+        self.ties.of_item(key).filter_map(move |row| {
+            let part = self.design.part(&PartKey::Section(row.tie().node()?))?;
+            let at = part.as_node()?;
+            let tied = if at.parent.is_none() {
+                TiedKind::Top(at.kind)
+            } else {
+                TiedKind::Nested(at.kind)
+            };
+            if !fits(tied) {
+                return None;
+            }
+            Some((part.file.folder(), at.label.path()?))
+        })
+    }
 }
 
 impl<'a> Lifting<'a> {
@@ -214,8 +310,13 @@ impl<'a> Lifting<'a> {
             ItemShape::Fields { generics, fields } => {
                 let all = home.node.reach.shows_private();
                 let written = self.fields(item, fields, &place, all);
-                let (via, fields) = marked(written.made, written.spelt);
+                let (wire, fields) = marked(written.made, written.spelt);
                 let more = written.more;
+                // A record on the wire is open already, and a record takes one mark.
+                let via = match wire {
+                    None if more => self.writer.open(&home.folder),
+                    wire => wire,
+                };
                 Some(MadeLine::marked_record(
                     name,
                     params(generics),
@@ -280,24 +381,14 @@ impl<'a> Lifting<'a> {
     ) -> WrittenFields {
         let mut out = Vec::new();
         let mut spelt = Vec::new();
-        let mut more = false;
-        for (at, field) in fields.iter().enumerate() {
-            if !all && !field.is_public {
-                more = true;
-                continue;
-            }
-            let own = field
-                .name
-                .as_ref()
-                .map_or_else(|| format!("p{at}"), ToString::to_string);
-            let name = word(&own).unwrap_or(fair_base::fixed!(Name, "field"));
+        for (own, name, field) in shown_fields(fields, all) {
             let ty = self.ty(&field.ty, &place.slot(&own));
             spelt.push(holder.serde_name(&own).map(str::to_owned));
             out.push((name, ty));
         }
         WrittenFields {
+            more: out.len() < fields.len(),
             made: out,
-            more,
             spelt,
         }
     }
@@ -312,10 +403,10 @@ impl<'a> Lifting<'a> {
             let Some(case) = member.kind().case() else {
                 continue;
             };
-            let name = (candidates(rust, case, None, place.node.reach).iter())
-                .filter_map(|text| word(text))
-                .find(|name| !taken.contains(name))
-                .unwrap_or(fair_base::fixed!(Name, "variant"));
+            let wanted = candidates(rust, case, None, place.node.reach);
+            let name = unused(&wanted, fair_base::fixed!(Name, "variant"), |name| {
+                !taken.contains(name)
+            });
             taken.insert(name.clone());
             let fields = match (key.member(member), member.shape()) {
                 (Some(at), Some(shape)) => {
@@ -458,7 +549,7 @@ impl<'a> Lifting<'a> {
 
     /// Adds the row that ties `item` to the node `node`, where no row ties `item` yet.
     pub(crate) fn carry(&mut self, node: NodePath, item: ItemKey) {
-        if !self.ties.ties_item(&item) {
+        if !self.held.ties.ties_item(&item) {
             self.writer.carries(node, item);
         }
     }
@@ -472,7 +563,7 @@ impl<'a> Lifting<'a> {
         if let Some(node) = self.writer.carrier(&key) {
             return Some(node.clone());
         }
-        let (_, path) = self.tied_node(&key, |tied| tied.kind().is_op())?;
+        let (_, path) = self.held.node(&key, |tied| tied.kind().is_op())?;
         Some(path.clone())
     }
 
@@ -483,8 +574,8 @@ impl<'a> Lifting<'a> {
     /// ties to it.
     pub(crate) fn has_type(&self, key: &ItemKey) -> bool {
         self.layout.placed(key)
-            || self
-                .tied_node(key, |tied| tied.top().is_some_and(PartKind::is_type))
+            || (self.held)
+                .node(key, |tied| tied.top().is_some_and(PartKind::is_type))
                 .is_some()
     }
 
@@ -515,31 +606,117 @@ impl<'a> Lifting<'a> {
         from: &FolderPath,
         fits: impl Fn(PartKind) -> bool,
     ) -> Option<NodePath> {
-        self.tied_node(key, |tied| tied.top().is_some_and(&fits))
+        (self.held)
+            .node(key, |tied| tied.top().is_some_and(&fits))
             .map(|(folder, path)| qualified(from, folder, path.last()))
     }
 
-    /// The first node a row ties to `key` whose kind `fits`, with its file's folder and its path
-    /// in the design folder.
-    fn tied_node(
+    // ---- what the design holds and the lift does not change ----
+
+    /// Each member the code shows of an item the plan covers and no node the design ties to that item
+    /// states: a method of a trait that no row ties, a variant of an enum, a field of a struct. A
+    /// tied item of another form has no members to state.
+    fn left_out(&self) -> Vec<LeftOut> {
+        let mut out = Vec::new();
+        for (key, reach) in self.plan.tied() {
+            let Some(item) = self.code.item(key) else {
+                continue;
+            };
+            let kind = match item.shape() {
+                Some(ItemShape::Trait { .. }) => PartKind::Interface,
+                Some(ItemShape::Variants { .. }) => PartKind::Enum,
+                Some(ItemShape::Fields { .. }) => PartKind::Record,
+                Some(
+                    ItemShape::Fn(_)
+                    | ItemShape::Alias { .. }
+                    | ItemShape::Value(_)
+                    | ItemShape::Impl(_),
+                )
+                | None => continue,
+            };
+            let nodes: Vec<&NodePath> = (self.held)
+                .nodes(key, |tied| tied.top() == Some(kind))
+                .map(|(_, node)| node)
+                .collect();
+            let Some(first) = nodes.first() else {
+                continue;
+            };
+            for (member, names) in self.shown_members(key, item, *reach) {
+                let states = |node: &&NodePath| {
+                    names.iter().any(|name| {
+                        let at = NodePath::under(node.steps().iter().cloned(), name.clone());
+                        self.design.selected(&at).is_some()
+                    })
+                };
+                if !names.is_empty() && !nodes.iter().any(states) {
+                    out.push(LeftOut {
+                        node: (*first).clone(),
+                        item: key.clone(),
+                        member,
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    /// Each member the code shows of the item `item` at `key` as far in as `reach` says, as the code
+    /// names it, with the names its node may state it by; one a row ties to a node is left out.
+    fn shown_members(
         &self,
         key: &ItemKey,
-        fits: impl Fn(TiedKind) -> bool,
-    ) -> Option<(&'a FolderPath, &'a NodePath)> {
-        self.ties.of_item(key).find_map(|row| {
-            let part = self.design.part(&PartKey::Section(row.tie().node()?))?;
-            let at = part.as_node()?;
-            let tied = if at.parent.is_none() {
-                TiedKind::Top(at.kind)
-            } else {
-                TiedKind::Nested(at.kind)
-            };
-            if !fits(tied) {
-                return None;
-            }
-            Some((part.file.folder(), at.label.path()?))
-        })
+        item: &CodeItem,
+        reach: LiftReach,
+    ) -> Vec<(String, Vec<Name>)> {
+        let words = |texts: &[String]| texts.iter().filter_map(|text| word(text)).collect();
+        if let Some(ItemShape::Fields { fields, .. }) = item.shape() {
+            return (shown_fields(fields, reach.shows_private()).into_iter())
+                .map(|(own, name, _)| (own, vec![name]))
+                .collect();
+        }
+        let untied = |member: &&CodeItem| {
+            (key.member(member)).is_some_and(|member| !self.held.ties.ties_item(&member))
+        };
+        if let Some(ItemShape::Trait { .. }) = item.shape() {
+            return (item.methods().map(|(member, _)| member))
+                .filter(untied)
+                .filter_map(|member| member.name())
+                .map(|rust| (rust.to_string(), words(&op_names(rust))))
+                .collect();
+        }
+        (item.members().iter())
+            .filter(untied)
+            .filter_map(|member| {
+                let (rust, case) = (member.name()?, member.kind().case()?);
+                let names = words(&candidates(rust, case, None, reach));
+                Some((rust.to_string(), names))
+            })
+            .collect()
     }
+}
+
+/// The fields a record shows, all of them where `all` and else its public ones, each by its own
+/// name in the code, or `p` and its place where it has none, and the name its record states it by.
+/// A record that shows only some of its fields states none by the name the mark of an open record
+/// starts with.
+fn shown_fields(fields: &[FieldShape], all: bool) -> Vec<(String, Name, &FieldShape)> {
+    let shown = |field: &FieldShape| all || field.is_public;
+    let mut taken = BTreeSet::new();
+    if !fields.iter().all(shown) {
+        taken.insert(BELOW_MODULE.clone());
+    }
+    (fields.iter().enumerate())
+        .filter(|(_, field)| shown(field))
+        .map(|(at, field)| {
+            let own = (field.name.as_ref()).map_or_else(|| format!("p{at}"), ToString::to_string);
+            let wanted = std::slice::from_ref(&own);
+            let name = unused(wanted, fair_base::fixed!(Name, "field"), |name| {
+                !taken.contains(name)
+            });
+            taken.insert(name.clone());
+            (own, name, field)
+        })
+        .collect()
 }
 
 /// The type parameters of a declaration.

@@ -275,7 +275,7 @@ impl Reviews {
         todo!()
     }
 
-    /// Marks what `ask` reads as read, for a next range that had nothing to review.
+    /// Marks what `ask` reads as read where it reads the next range, as one that finished or had nothing to review: a chosen range says nothing of what lies before it.
     pub(crate) fn mark_read(&mut self, ask: &ReviewAsk) {
         todo!()
     }

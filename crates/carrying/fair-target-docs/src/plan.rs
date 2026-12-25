@@ -84,18 +84,25 @@ pub(crate) struct DocPlan {
 }
 
 impl DocPlan {
-    /// Reads a persisted plan from `files` at `path`; returns `None` when absent.
+    /// Reads the plan `files` keep for `target`; returns `None` when absent. The root page of a folder is its index, whatever the plan says of it.
     pub(crate) fn read(
         files: &dyn fair_base::Files,
-        path: &RepoPath,
+        target: &DocTarget,
     ) -> Result<Option<DocPlan>, LayerError> {
         use fair_base::FilesAs as _;
+        let path = target.plan_path();
         let read = files.read_as::<Json<DocPlan>>(path)?;
-        match read.present() {
-            Ok(Some(Json(plan))) => Ok(Some(plan)),
-            Ok(None) => Ok(None),
-            Err(fault) => Err(LayerError::malformed(path.clone(), fault)),
+        let present = read.present();
+        let Some(Json(mut plan)) =
+            present.map_err(|fault| LayerError::malformed(path.clone(), fault))?
+        else {
+            return Ok(None);
+        };
+        for page in &mut plan.pages {
+            page.is_index |= target.is_folder()
+                && target.resolve_page(&page.file).as_ref() == Some(target.primary_file());
         }
+        Ok(Some(plan))
     }
 }
 
@@ -347,7 +354,10 @@ fn seed_folder_plan(
                     .filter(|s| !s.is_empty())
             })
             .unwrap_or_else(|| "guide".to_owned());
-        let file = format!("{folder_slug}.md");
+        let mut file = format!("{folder_slug}.md");
+        if file.eq_ignore_ascii_case(&index_rel) {
+            file = format!("{folder_slug}-topic.md");
+        }
         topic_groups.entry(file).or_default().push(item);
     }
 
@@ -364,11 +374,18 @@ fn seed_folder_plan(
     let existing_index_sections = existing_pages.remove(&index_rel).unwrap_or_default();
     for (file, sections_map) in existing_pages {
         let mut sections = Vec::new();
+        let mut used_headings = BTreeSet::new();
         for (heading, mut keys) in sections_map {
             keys.sort_by_key(|k| (item_order.get(k).copied().unwrap_or(usize::MAX), *k));
             keys.dedup();
             let id = unique_slug(&format!("{file}-{heading}"), &mut used_ids);
+            used_headings.insert(heading.clone());
             sections.push(make_section(id, heading, keys, machine_owners));
+        }
+        // The untied items whose topic is this page join it, so no file is planned twice.
+        if let Some(joining) = topic_groups.remove(&file) {
+            let place = (file.as_str(), &mut used_headings, &mut used_ids);
+            sections.extend(topic_sections(place, &joining, machine_owners));
         }
         topic_refs.push(format!("./{file}"));
         pages.push(PlannedPage {
@@ -410,6 +427,22 @@ fn build_topic_page(
     machine_owners: &BTreeSet<NodeKey>,
     used_ids: &mut BTreeSet<String>,
 ) -> PlannedPage {
+    let place = (file.as_str(), &mut BTreeSet::new(), used_ids);
+    let sections = topic_sections(place, group_items, machine_owners);
+    PlannedPage {
+        title: title_from_rel(&file),
+        file,
+        is_index: false,
+        sections,
+    }
+}
+
+/// A section of the page `file` for each group of `group_items`, under headings and ids not used yet.
+fn topic_sections(
+    (file, used_headings, used_ids): (&str, &mut BTreeSet<String>, &mut BTreeSet<String>),
+    group_items: &[&DocItem],
+    machine_owners: &BTreeSet<NodeKey>,
+) -> Vec<PlannedSection> {
     let mut by_hint: BTreeMap<String, Vec<NodeKey>> = BTreeMap::new();
     for item in group_items {
         let hint = item
@@ -419,19 +452,13 @@ fn build_topic_page(
             .unwrap_or_else(|| title_case(&item.label.to_string()));
         by_hint.entry(hint).or_default().push(item.key);
     }
-    let mut sections = Vec::new();
-    let mut used_headings = BTreeSet::new();
-    for (hint, keys) in by_hint {
-        let heading = unique_heading(&title_case(&hint), &mut used_headings);
-        let id = unique_slug(&format!("{file}-{heading}"), used_ids);
-        sections.push(make_section(id, heading, keys, machine_owners));
-    }
-    PlannedPage {
-        title: title_from_rel(&file),
-        file,
-        is_index: false,
-        sections,
-    }
+    (by_hint.into_iter())
+        .map(|(hint, keys)| {
+            let heading = unique_heading(&title_case(&hint), used_headings);
+            let id = unique_slug(&format!("{file}-{heading}"), used_ids);
+            make_section(id, heading, keys, machine_owners)
+        })
+        .collect()
 }
 
 fn build_folder_index_page(

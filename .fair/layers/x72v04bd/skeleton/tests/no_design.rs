@@ -109,6 +109,11 @@ fn a_lift_starts_a_design_in_an_empty_folder_and_never_in_a_projects_own() {
 }
 
 #[test]
+fn a_lift_names_what_it_leaves_out_and_normalize_takes_no_option_of_a_lift() {
+    todo!()
+}
+
+#[test]
 fn an_argument_that_matches_nothing_in_the_design_is_refused() {
     todo!()
 }

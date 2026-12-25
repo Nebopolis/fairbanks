@@ -81,7 +81,7 @@ fn normalize_socket_path(socket: Option<&Path>) -> Result<Option<std::path::Path
     todo!()
 }
 
-/// Serves an external work-slot host on `socket` (or the checkout's default socket) until finished.
+/// Serves an external work-slot host on `socket` (or the checkout's default socket) until its job finished; a host that ended before that is a failure.
 fn run_serve(dir: &Path, socket: Option<&Path>, paused: bool) -> Result<bool, Error> {
     todo!()
 }
