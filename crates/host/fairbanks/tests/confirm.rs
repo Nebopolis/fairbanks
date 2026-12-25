@@ -363,6 +363,53 @@ fn a_confirm_that_records_nothing_fails() {
 }
 
 #[test]
+fn a_list_of_nodes_is_recorded_in_one_run_and_a_bad_line_records_none_of_it() {
+    let project = Project::tied();
+    project.write("design/meta/confirmed.tsv", "");
+    let list = |lines: &str| {
+        project.write("nodes.tsv", lines);
+        ["--from".to_owned(), "nodes.tsv".to_owned()]
+    };
+    let run = |words: [String; 2]| project.design("confirm", &[&words[0], &words[1]]);
+
+    let bad = format!("app.double\n\napp.nothing\napp.quad\t{LIB_RS}\na\tb\tc\td\n");
+    let (ok, printed) = run(list(&bad));
+    assert!(!ok, "{printed}");
+    for line in [
+        "3 bad lines",
+        "line 3:",
+        "line 4: no tie asked",
+        "line 5: a line is",
+    ] {
+        assert!(printed.contains(line), "{line}: {printed}");
+    }
+    assert_eq!(project.read("design/meta/confirmed.tsv"), "");
+
+    let named = format!("app.double\napp.lone\t{LIB_RS}\tlone\n");
+    let (ok, printed) = run(list(&named));
+    assert!(ok, "{printed}");
+    assert_eq!(
+        printed,
+        format!(
+            "confirmed app.double {LIB_RS} double\nconfirmed app.lone {LIB_RS} lone\ncompared app.double with its code\n"
+        )
+    );
+    let (ok, printed) = run(list("app.double\napp.quad\n"));
+    assert!(ok, "{printed}");
+    assert_eq!(
+        printed,
+        "compared app.quad with its code\nalready confirmed as it stands: app.double\n"
+    );
+    for (lines, why) in [
+        ("app.double\napp.quad\n", "already confirmed"),
+        ("\n", "holds no row"),
+    ] {
+        let (ok, printed) = run(list(lines));
+        assert!(!ok && printed.contains(why), "{printed}");
+    }
+}
+
+#[test]
 fn only_a_node_named_whole_is_compared_and_until_it_or_its_code_changes() {
     let project = Project::tied();
     let nodes = || {

@@ -1,0 +1,197 @@
+# fair
+use std.strings
+use language.base { Cell, InDeliverable, NodeKey }
+
+section ties_one_tie
+
+enum RoleKind = code { role: CodeRole } | page | verifies | `none`
+
+const role_carries: TieRole = TieRole { inner = RoleKind.code { role = CodeRole.carries } }
+const role_places: TieRole = TieRole { inner = RoleKind.code { role = CodeRole.places } }
+const role_tests: TieRole = TieRole { inner = RoleKind.code { role = CodeRole.tests } }
+const role_page: TieRole = TieRole { inner = RoleKind.page }
+const role_verifies: TieRole = TieRole { inner = RoleKind.verifies }
+const role_none: TieRole = TieRole { inner = RoleKind.none }
+
+enum LinkShape =
+  | code { role: CodeRole, at: CodeAt }
+  | page { page: NodeKey, heading: Cell }
+  | verifies { at: CodeAt }
+  | no_code { deliverable: NodeKey? }
+
+enum TieHolder = node { key: NodeKey, link: Link } | nothing { file: FileAt, item: Cell }
+
+enum LinkFaultKind = target | shape
+
+fn link_shape_role(shape: LinkShape) → TieRole
+  | LinkShape.code { @role, etc } → TieRole.code(role)
+  | LinkShape.page { etc } → role_page
+  | LinkShape.verifies { etc } → role_verifies
+  | LinkShape.no_code { etc } → role_none
+
+fn make_node_tie(node: NodeKey, shape: LinkShape, recorder: Recorder, reason: Cell?) → Tie = Tie {
+  holder = TieHolder.node { key = node, link = Link { inner = shape } },
+  made_by = recorder,
+  row_reason = reason
+}
+
+fn tie_deliverable(tie: Tie) → NodeKey? = (
+  match tie.holder
+  | TieHolder.nothing { @file, etc } → file.deliverable
+  | TieHolder.node { @link, etc } → (
+    match link.inner
+    | LinkShape.page { @page, etc } → page
+    | LinkShape.no_code { @deliverable } → deliverable
+    | LinkShape.code { @at, etc } → at.file.deliverable
+    | LinkShape.verifies { @at } → at.file.deliverable
+  )
+)
+
+fn is_stamped_role(tie: Tie) → bool = (
+  tie.node() ≠ none ∧ (tie.role() = role_carries ∨ tie.role() = role_tests)
+)
+
+fn effective_stamp(tie: Tie, stamp: Stamp?) → Stamp? = (
+  match is_stamped_role(tie) | true → stamp | false → none
+)
+
+pub rule r_node_link_and_code_at must then (
+  ∀ node, deliv ∈ NodeKey
+  · (
+    ∀ file, other ∈ InDeliverable
+    · (
+      ∀ role ∈ CodeRole
+      · (
+        ∀ item ∈ Cell?
+        · (
+          match Tie.code(
+            node,
+            role,
+            CodeAt { file = FileAt { deliverable = deliv, path = file }, item },
+            Recorder.worker,
+            none
+          )
+          | @tie → (
+            tie.node_link()
+            = (
+              node,
+              Link {
+                inner = LinkShape.code {
+                  role,
+                  at = CodeAt { file = FileAt { deliverable = deliv, path = file }, item }
+                }
+              }
+            )
+            ∧ tie.node_code_at(file) = (node, item)
+            ∧ (file ≠ other ⇒ tie.node_code_at(other) = none)
+          )
+        )
+      )
+    )
+  )
+)
+
+section ties_from_parts
+
+fn tie_of_parts(
+  node: NodeKey?,
+  role: TieRole,
+  target: (NodeKey, Place?)?,
+  item: Cell?,
+  recorder: Recorder,
+  reason: Cell?
+) → Result[Tie, LinkFault] = (
+  match (node, role.inner, target, item)
+  | (none, RoleKind.none, (@deliv, Place.file { @path }), @item_cell) when (
+    item_cell ≠ none
+  ) → Result.ok {
+    value = Tie {
+      holder = TieHolder.nothing { file = FileAt { deliverable = deliv, path }, item = item_cell },
+      made_by = recorder,
+      row_reason = reason
+    }
+  }
+  | (none, RoleKind.none, _, @item_cell) when item_cell ≠ none → Result.err {
+    error = LinkFault { kind = LinkFaultKind.target }
+  }
+  | (none, _, _, _) → Result.err { error = LinkFault { kind = LinkFaultKind.shape } }
+  | (@key, RoleKind.none, none, none) when key ≠ none → Result.ok {
+    value = make_node_tie(key, LinkShape.no_code { deliverable = none }, recorder, reason)
+  }
+  | (@key, RoleKind.none, (@deliv, none), none) when key ≠ none → Result.ok {
+    value = make_node_tie(key, LinkShape.no_code { deliverable = deliv }, recorder, reason)
+  }
+  | (_, RoleKind.none, _, _) → Result.err { error = LinkFault { kind = LinkFaultKind.shape } }
+  | (@key, RoleKind.page, (@page_key, Place.heading { @text }), none) when key ≠ none → Result.ok {
+    value = make_node_tie(key, LinkShape.page { page = page_key, heading = text }, recorder, reason)
+  }
+  | (_, RoleKind.page, _, _) → Result.err { error = LinkFault { kind = LinkFaultKind.shape } }
+  | (@key, RoleKind.code { role = @code_role }, (@deliv, Place.file { @path }), @it) when (
+    key ≠ none
+  ) → Result.ok {
+    value = make_node_tie(
+      key,
+      LinkShape.code {
+        role = code_role,
+        at = CodeAt { file = FileAt { deliverable = deliv, path }, item = it }
+      },
+      recorder,
+      reason
+    )
+  }
+  | (@key, RoleKind.verifies, (@deliv, Place.file { @path }), @it) when key ≠ none → Result.ok {
+    value = make_node_tie(
+      key,
+      LinkShape.verifies { at = CodeAt { file = FileAt { deliverable = deliv, path }, item = it } },
+      recorder,
+      reason
+    )
+  }
+  | (_, _, none, _) → Result.err { error = LinkFault { kind = LinkFaultKind.shape } }
+  | (_, _, _, _) → Result.err { error = LinkFault { kind = LinkFaultKind.target } }
+)
+
+pub rule r_tie_of_shape must then (
+  ∀ deliverable ∈ NodeKey
+  · (
+    ∀ item ∈ Cell
+    · (
+      Tie.of(none, role_carries, none, none, Recorder.host, none)
+      = Result.err { error = LinkFault { kind = LinkFaultKind.shape } }
+      ∧ (
+        Tie.of(none, role_none, none, item, Recorder.host, none)
+        = Result.err { error = LinkFault { kind = LinkFaultKind.target } }
+      )
+      ∧ (
+        Tie.of(
+          none,
+          role_none,
+          (deliverable, Place.heading { text = item }),
+          item,
+          Recorder.host,
+          none
+        )
+        = Result.err { error = LinkFault { kind = LinkFaultKind.target } }
+      )
+    )
+  )
+)
+
+pub rule r_tie_of_missing_place must then (
+  ∀ node, deliverable ∈ NodeKey
+  · (
+    ∀ item ∈ Cell
+    · (
+      Tie.of(none, role_none, (deliverable, none), item, Recorder.host, none)
+      = Result.err { error = LinkFault { kind = LinkFaultKind.target } }
+      ∧ (
+        Tie.of(node, role_carries, (deliverable, none), none, Recorder.host, none)
+        = Result.err { error = LinkFault { kind = LinkFaultKind.target } }
+      )
+      ∧ (
+        Tie.of(node, role_verifies, (deliverable, none), none, Recorder.host, none)
+        = Result.err { error = LinkFault { kind = LinkFaultKind.target } }
+      )
+    )
+  )
+)
