@@ -428,7 +428,8 @@ fn report_trace_file(
         )));
     }
     let source = trace_path.display().to_string();
-    for verdict in fair_target_verify::trace_verdicts(&source, lowered, &report) {
+    let found = fair_target_verify::trace_verdicts(&source, lowered, &report);
+    for verdict in &found {
         writeln!(err, "[trace] {verdict}")?;
     }
     for machine in lowered {
@@ -438,6 +439,15 @@ fn report_trace_file(
         }
     }
     if !report.mismatches.is_empty() {
+        let (departs, unread): (Vec<_>, Vec<_>) =
+            (found.iter()).partition(|verdict| verdict.asks_what_is_wrong());
+        writeln!(
+            err,
+            "[trace] {source}: departs from the design in {} ways, and {} lines are no step of it ({} events)",
+            departs.len(),
+            unread.len(),
+            report.events_checked
+        )?;
         return Ok(false);
     }
     let total_s: usize = report.coverage.iter().map(|c| c.total_states).sum();
