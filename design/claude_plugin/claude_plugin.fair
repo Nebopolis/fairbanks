@@ -1,0 +1,70 @@
+# fair
+via deliver.code { path = "../plugin", ties_only = true, lang = rust }
+use service { Call, PROTOCOL_VERSION, Role }
+
+section the_launcher
+
+const FAIRBANKS_PLUGIN_PROTOCOL: int = 12
+rule r_the_plugin_speaks_the_protocol_of_the_build_it_ships_with must then (
+  FAIRBANKS_PLUGIN_PROTOCOL = PROTOCOL_VERSION
+)
+
+record Candidate { path: path, runs: bool, is_the_launcher: bool }
+fn binary_of(on_path: list[Candidate]) → path? = (
+  match on_path
+  | [] → none
+  | [@here, ...@rest] → (
+    match here.runs ∧ ¬ here.is_the_launcher | true → here.path | false → binary_of(rest)
+  )
+)
+  rule the_launcher_never_runs_itself must then (
+    result ≠ none ⇒ (∃ c ∈ on_path · c.path = result ∧ c.runs ∧ ¬ c.is_the_launcher)
+  )
+
+section work_carried_by_subagents
+
+const driver_calls: set[Call] = { Call.poll, Call.bind, Call.unbind, Call.show }
+const left_to_the_person: set[Call] = { Call.answer, Call.decide, Call.undo, Call.finish }
+const worker_calls: set[Call] = {
+  Call.brief,
+  Call.ties,
+  Call.check,
+  Call.submit,
+  Call.reading,
+  Call.ask,
+  Call.finding,
+  Call.reviewed,
+  Call.design
+}
+rule r_the_driver_decides_nothing must then driver_calls ∩ left_to_the_person = {}
+rule r_an_external_session_has_every_tool_the_instructions_name must then (
+  ∀ c ∈ driver_calls ∪ left_to_the_person ∪ worker_calls
+  · ∃ r ∈ { Role.drives, Role.orchestrates } · r ∈ c.roles()
+)
+rule r_a_worker_can_say_which_worker_it_is must then worker_calls = Call.for_a_worker
+
+enum JobStands =
+  | checking
+  | working
+  | queued
+  | settled
+  | paused
+  | finished
+  | off_branch
+  | refused
+  | decides
+  | owing
+enum DriverStatus = open_events | settled | waiting | fallback_main_dispatch
+fn driver_returns(open_events: bool, slots_or_checks: bool, stands: JobStands) → DriverStatus?
+  | true, _, _ → DriverStatus.open_events
+  | _, true, _ → none
+  | _, _, { JobStands.checking, JobStands.working, JobStands.queued } → none
+  | _, _, JobStands.settled → DriverStatus.settled
+  | _, _, _ → DriverStatus.waiting
+  rule a_running_job_is_polled_again must then (
+    result = none
+    ⇒ (
+      ¬ open_events
+      ∧ (slots_or_checks ∨ stands ∈ { JobStands.checking, JobStands.working, JobStands.queued })
+    )
+  )

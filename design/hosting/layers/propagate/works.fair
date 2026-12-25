@@ -1,0 +1,178 @@
+# fair
+use language.base { NodeKey, RepoPath }
+use language { LayerName }
+use hosting.layers { StageKey, UnitKey }
+use hosting.layers.tiles { Part }
+use std.graph { edge, reach }
+use std.sets { keys, union_all }
+
+section the_units_of_a_project
+
+pub fn units_of(w: Works) → set[LayerUnit] = union_all(
+  each s ∈ keys(w.stages)
+  · (
+    match lookup(w.stages, s)
+    | none → {}
+    | @work → (each u ∈ keys(work.units) · LayerUnit { stage = s, unit = u })
+  )
+)
+
+pub fn unit_at(w: Works, at: LayerUnit) → WorkUnit? = (
+  match lookup(w.stages, at.stage) | none → none | @work → lookup(work.units, at.unit)
+)
+
+pub fn stage_keys(w: Works) → set[StageKey] = keys(w.stages)
+
+pub fn tree_at(w: Works, stage: StageKey) → Part? ∈ Part? where self = none ⇔ stage ∉ stage_keys(w)
+
+section what_a_change_moved
+
+pub fn moved_off(w: Works, r: CarryRecord, stale_before: set[LayerUnit]) → set[LayerUnit] = (
+  each at ∈ units_of(w) where at ∉ stale_before ∧ r.part(at) ≠ none ∧ r.part(at) ≠ w.inputs(at) · at
+)
+
+pub fn moved_since(w: Works, was: Works) → set[LayerUnit] = (
+  each at ∈ units_of(w) where was.inputs(at) ≠ w.inputs(at) · at
+)
+
+pub enum Derived = unknown | was { inputs: Inputs? }
+
+pub fn moved_by(carried: Inputs?, now: Inputs?, derived: Derived, had_been: Inputs) = (
+  now ≠ none ∧ carried ≠ now ∧ (derived = Derived.was { inputs = carried } ∨ carried = had_been)
+)
+
+section what_an_output_lacks
+
+pub record Unrealized { nodes: set[NodeKey], items: set[text], unshown: set[NodeKey] }
+
+pub fn owes_beside(u: Unrealized, agreed: set[NodeKey]) = (
+  u.nodes ≠ {} ∨ u.items ≠ {} ∨ ¬ (u.unshown ⊆ agreed)
+)
+
+section which_units_an_import_adopts
+
+pub record Found { is_new: bool, lists_gone: bool, file_found: bool }
+
+pub fn adopted(f: Found, group_reached: bool, is_unrealized: bool) = (
+  ¬ is_unrealized ∧ (f.is_new ∨ f.lists_gone ∨ (¬ group_reached ∧ f.file_found))
+)
+
+section what_a_named_run_covers
+
+pub record Scope { units: set[LayerUnit], forced: set[LayerUnit] } where forced ⊆ units
+
+pub enum Unscoped =
+  | unwritten { paths: list[RepoPath] }
+  | no_unit { layers: list[LayerName], by_paths: bool }
+
+fn waits(w: Works) → set[edge[LayerUnit]] = union_all(
+  each at ∈ units_of(w)
+  · (
+    match unit_at(w, at)
+    | none → {}
+    | @u → (
+      each behind ∈ u.waits_on
+      · edge {
+        from = at,
+        to = LayerUnit {
+          stage = StageKey { deliverable = at.stage.deliverable, layer = behind.0 },
+          unit = behind.1
+        }
+      }
+    )
+  )
+)
+
+pub fn upstream(w: Works, units: set[LayerUnit]) → set[LayerUnit] = (
+  units ∪ reach(waits(w), units) ∩ units_of(w)
+)
+
+fn writes_there(w: Works, stage: StageKey, path: RepoPath) = (
+  match lookup(w.stages, stage)
+  | none → false
+  | @work → (
+    ∃ k ∈ keys(work.units) · match lookup(work.units, k) | none → false | @u → grants(u, path)
+  )
+)
+
+fn is_named_by(w: Works, at: LayerUnit, path: RepoPath, named: list[LayerName]) → bool = (
+  match unit_at(w, at)
+  | none → false
+  | @u when u.outputs = {} → path ∈ u.shipped_under
+  | @u → (
+    grants(u, path)
+    ∨ (¬ writes_there(w, at.stage, path) ∧ at.stage.layer ∈ named ∧ path ∈ u.extra_grants)
+  )
+)
+
+fn asked_of(w: Works, path: RepoPath, named: list[LayerName]) → set[LayerUnit] = (
+  each at ∈ units_of(w) where is_named_by(w, at, path, named) · at
+)
+
+pub fn writers(w: Works, path: RepoPath) → set[LayerUnit] = (
+  each at ∈ units_of(w) where (match unit_at(w, at) | none → false | @u → `writes`(u, path)) · at
+)
+
+pub fn granters(w: Works, path: RepoPath) → set[LayerUnit] = (
+  each at ∈ units_of(w)
+  where (match unit_at(w, at) | none → false | @u → path ∈ u.extra_grants)
+  · at
+)
+
+fn targets(w: Works, paths: list[RepoPath], named: list[LayerName]) → set[LayerUnit] = (
+  match paths
+  | [] → (each at ∈ units_of(w) where at.stage.layer ∈ named · at)
+  | _ → union_all(each p ∈ paths · asked_of(w, p, named))
+)
+
+fn forced_of(units: set[LayerUnit], asked: set[LayerUnit], named: list[LayerName]) → set[
+  LayerUnit
+] = match named | [] → asked ∩ units | _ → (each at ∈ units where at.stage.layer ∈ named · at)
+
+fn unwritten(w: Works, paths: list[RepoPath], named: list[LayerName]) → list[RepoPath] = (
+  each p ∈ paths where asked_of(w, p, named) = {} · p
+)
+
+fn missing(forced: set[LayerUnit], named: list[LayerName]) → list[LayerName] = (
+  each l ∈ named where ¬ (∃ at ∈ forced · at.stage.layer = l) · l
+)
+
+fn scope_of(w: Works, paths: list[RepoPath], named: list[LayerName]) → Result[Scope, Unscoped] = (
+  match unwritten(w, paths, named)
+  | [] → concluded(
+    upstream(w, targets(w, paths, named)),
+    targets(w, paths, named),
+    named,
+    paths ≠ []
+  )
+  | @lost → Result.err { error = Unscoped.unwritten { paths = lost } }
+)
+
+fn concluded(
+  units: set[LayerUnit],
+  asked: set[LayerUnit],
+  named: list[LayerName],
+  by_paths: bool
+) → Result[Scope, Unscoped] = (
+  match missing(forced_of(units, asked, named), named)
+  | [] → Result.ok { value = Scope { units, forced = forced_of(units, asked, named) } }
+  | @layers → Result.err { error = Unscoped.no_unit { layers, by_paths } }
+)
+
+rule r_a_named_layer_is_forced_or_the_run_is_refused must then (
+  ∀ us, asked ∈ set[LayerUnit]
+  · (
+    ∀ ls ∈ list[LayerName]
+    · (
+      ∀ b ∈ bool
+      · (
+        match concluded(us, asked, ls, b)
+        | Result.ok { @value } → (∀ l ∈ ls · ∃ at ∈ value.forced · at.stage.layer = l)
+        | Result.err { etc } → true
+      )
+    )
+  )
+)
+rule r_an_import_never_adopts_what_a_layer_finds_lacking must then (
+  ∀ f ∈ Found · ∀ g ∈ bool · ¬ adopted(f, g, true)
+)

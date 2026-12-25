@@ -1,0 +1,558 @@
+# fair
+use std.observed { observed }
+use std.sets { set_of }
+use verify.accept { Intent, IntentStatus, Placement, Statement, TestId, TestPlan }
+
+section where_a_suite_stands
+
+pub enum Phase =
+  | plan
+  | plan_review
+  | write
+  | await_bodies
+  | review
+  | judge
+  | breaks
+  | exhausted
+  | settled
+  subset parked = await_bodies | exhausted | settled
+  op role(self) → text?
+    | Phase.plan → "plan"
+    | Phase.plan_review → "plan-review"
+    | Phase.write → "writer"
+    | Phase.review → "reviewer"
+    | Phase.judge → "judge"
+    | Phase.breaks → "breaks"
+    | Phase.parked → none
+
+rule r_an_open_phase_has_somebody_to_ask must then (
+  ∀ phase ∈ Phase · phase ∉ Phase.parked ⇔ phase.role() ≠ none
+)
+
+rule r_each_role_has_its_own_folder must then (
+  ∀ a, b ∈ Phase · a.role() ≠ none ∧ a.role() = b.role() ⇒ a = b
+)
+
+enum PlanStands = outdated | unreviewed | empty | ready
+enum TestsStand = unwritten | placed | under_review | accepted
+enum Owed =
+  | nothing
+  | failure_rulings { rework_too: bool }
+  | patch_rulings { old_slip: bool }
+  | code_fix { rework_too: bool }
+  | rework { for_a_patch: bool }
+  | rework_after_bodies
+
+fn phase_of(plan: PlanStands, owed: Owed, tests: TestsStand, stubs: bool, spent: bool) → Phase
+  | _, Owed.code_fix { etc }, _, _, _ → Phase.breaks
+  | PlanStands.outdated, _, _, _, _ → Phase.plan
+  | PlanStands.unreviewed, _, _, _, _ → Phase.plan_review
+  | PlanStands.empty, _, _, _, _ → Phase.settled
+  | _, Owed.rework { for_a_patch = false }, _, _, true → Phase.exhausted
+  | _, Owed.rework { for_a_patch = false }, _, _, false → Phase.write
+  | _, _, TestsStand.unwritten, true, _ → Phase.write
+  | _, _, _, true, _ → Phase.await_bodies
+  | _, Owed.failure_rulings { etc }, _, _, _ → Phase.judge
+  | _, Owed.patch_rulings { etc }, _, _, _ → Phase.judge
+  | _, Owed.rework { etc }, _, _, true → Phase.exhausted
+  | _, Owed.rework { etc }, _, _, false → Phase.write
+  | _, _, TestsStand.unwritten, _, _ → Phase.write
+  | _, Owed.nothing, TestsStand.accepted, _, _ → Phase.settled
+  | _, _, _, _, _ → Phase.review
+  rule a_settled_suite_owes_nothing must when result = Phase.settled then (
+    plan = PlanStands.empty
+    ∨ (plan = PlanStands.ready ∧ owed = Owed.nothing ∧ tests = TestsStand.accepted ∧ ¬ stubs)
+  )
+  rule a_suite_gives_up_only_when_its_rework_is_spent must when result = Phase.exhausted then (
+    spent ∧ owed is rework
+  )
+
+section one_turn_at_a_time
+
+enum SuiteTurn =
+  | plan_drafted { unwritten: bool } via observed
+  | plan_approved { empty: bool } via observed
+  | plan_returned via observed
+  | tests_written { fails: bool, others_wait: bool } via observed
+  | tests_do_not_stand { need_ruling: bool, will_not_run: bool } via observed
+  | patches_run { tested_wrong: int, disputed: bool, old_slip: bool } via observed
+  | failures_ruled { code_at_fault: bool, test_at_fault: bool } via observed
+  | patches_ruled { problem: bool, crate_wide: bool } via observed
+  | broken_tests_pass via observed
+  | guard_ruled_wrong { needs_body: bool, nothing_else_open: bool } via observed
+  | plan_outdated via observed
+  | bodies_land { item_missing: bool, unwritten: bool } via observed
+  | stubs_return via observed
+  | test_edited via observed
+
+fn is_spent(stubs: bool, on_stubs: int, on_code: int) → bool
+  | true, @n, _ → n = max_send_backs
+  | false, _, @n → n = max_send_backs
+
+record CrateSuite {
+  phase: Phase,
+  plan: PlanStands,
+  owed: Owed,
+  tests: TestsStand,
+  stubs: bool,
+  pre_body_send_backs: (int where self ∈ 0 .. max_send_backs),
+  send_backs: (int where self ∈ 0 .. max_send_backs),
+  plan_rounds: (int where self ∈ 0 .. max_plan_send_backs),
+  can_revise: bool
+} where (
+  phase = phase_of(plan, owed, tests, stubs, is_spent(stubs, pre_body_send_backs, send_backs))
+  ∧ (
+    phase = Phase.plan_review
+    ⇒ (
+      send_backs = 0
+      ∧ pre_body_send_backs = 0
+      ∧ (tests = TestsStand.unwritten ∨ tests = TestsStand.placed)
+      ∧ (owed is nothing ∨ owed = mend_tests ∨ owed is rework_after_bodies)
+    )
+  )
+  ∧ (owed is rework_after_bodies ⇒ stubs)
+  ∧ (
+    owed is failure_rulings ∨ owed is patch_rulings ∨ owed is code_fix
+    ⇒ tests ≠ TestsStand.unwritten ∧ plan ≠ PlanStands.unreviewed ∧ plan ≠ PlanStands.empty
+  )
+  ∧ (owed is code_fix ⇒ ¬ stubs)
+)
+
+effect stand(p: PlanStands, o: Owed, t: TestsStand) writes plan, owed, tests
+  rule the_suite_stands_so must then plan' = p ∧ owed' = o ∧ tests' = t
+effect start_over writes pre_body_send_backs, send_backs
+  rule a_new_plan_has_its_reworks_ahead must then pre_body_send_backs' = 0 ∧ send_backs' = 0
+effect end_rounds writes plan_rounds
+  rule the_plan_is_agreed must then plan_rounds' = 0
+effect count_round writes plan_rounds
+  rule one_return_a_plan must then (
+    plan_rounds < max_plan_send_backs ∧ plan_rounds' = plan_rounds + 1
+  )
+effect count_rework writes send_backs
+  rule one_rework_a_plan must then send_backs < max_send_backs ∧ send_backs' = send_backs + 1
+effect count_stub_rework writes pre_body_send_backs
+  rule one_rework_on_stubs must then (
+    pre_body_send_backs < max_send_backs ∧ pre_body_send_backs' = pre_body_send_backs + 1
+  )
+effect allow_rework writes send_backs
+  rule a_guard_found_wrong_has_its_own_rework must then send_backs' = 0
+effect spend_revision writes can_revise, plan_rounds
+  rule a_blind_spot_reopens_the_plan_once must then ¬ can_revise' ∧ plan_rounds' = 0
+effect gain_stubs writes stubs
+  rule a_file_waits_for_its_body must then stubs'
+effect lose_stubs writes stubs
+  rule the_code_has_its_bodies must then ¬ stubs'
+
+fn rework_follows(owed: Owed) → bool
+  | Owed.failure_rulings { @rework_too } → rework_too
+  | Owed.code_fix { @rework_too } → rework_too
+  | Owed.patch_rulings { @old_slip } → old_slip
+  | Owed.rework { etc } → true
+  | Owed.rework_after_bodies → true
+  | Owed.nothing → false
+
+fn reopened(tests: TestsStand) → TestsStand
+  | TestsStand.unwritten → TestsStand.unwritten
+  | _ → TestsStand.placed
+
+const mend_tests: Owed = Owed.rework { for_a_patch = false }
+const mend_for_patch: Owed = Owed.rework { for_a_patch = true }
+
+fn mend(needs_body: bool, stubs: bool) → Owed = (
+  match needs_body ∧ stubs | true → Owed.rework_after_bodies | false → mend_tests
+)
+fn with_bodies(owed: Owed) → Owed
+  | Owed.rework_after_bodies → mend_tests
+  | @other → other
+
+machine suite_turns over CrateSuite.phase on SuiteTurn initial plan otherwise stay
+  plan on plan_drafted { unwritten = true } → plan_review do start_over, stand(
+    PlanStands.unreviewed,
+    Owed.nothing,
+    TestsStand.unwritten
+  )
+  plan on plan_drafted { unwritten = false } → plan_review do start_over, stand(
+    PlanStands.unreviewed,
+    Owed.nothing,
+    TestsStand.placed
+  )
+  plan_review on plan_approved { @empty }
+    | empty → settled do end_rounds, stand(PlanStands.empty, Owed.nothing, tests)
+    | owed is rework ∨ tests = TestsStand.unwritten → write do end_rounds, stand(
+      PlanStands.ready,
+      owed,
+      tests
+    )
+    | stubs → await_bodies do end_rounds, stand(PlanStands.ready, owed, tests)
+    | else → review do end_rounds, stand(PlanStands.ready, owed, tests)
+  plan_review on plan_returned
+    | plan_rounds < max_plan_send_backs → plan do count_round, stand(
+      PlanStands.outdated,
+      owed,
+      tests
+    )
+    | else → refuse
+  write on tests_written { @fails, @others_wait }
+    | stubs ∧ owed = mend_tests ∧ others_wait → await_bodies do count_stub_rework, stand(
+      plan,
+      Owed.rework_after_bodies,
+      TestsStand.placed
+    )
+    | stubs ∧ owed = mend_tests → await_bodies do count_stub_rework, stand(
+      plan,
+      Owed.nothing,
+      TestsStand.placed
+    )
+    | stubs → await_bodies do stand(plan, owed, TestsStand.placed)
+    | fails ∧ owed is rework → judge do count_rework, stand(
+      plan,
+      Owed.failure_rulings { rework_too = false },
+      TestsStand.placed
+    )
+    | fails → judge do stand(plan, Owed.failure_rulings { rework_too = false }, TestsStand.placed)
+    | owed is rework { for_a_patch = true } → review do count_rework, stand(
+      plan,
+      Owed.nothing,
+      TestsStand.placed
+    )
+    | else → review do stand(plan, Owed.nothing, TestsStand.placed)
+  review on tests_do_not_stand { @need_ruling, @will_not_run } when need_ruling ∨ will_not_run
+    | need_ruling → judge do stand(
+      plan,
+      Owed.failure_rulings { rework_too = will_not_run },
+      TestsStand.placed
+    )
+    | send_backs < max_send_backs → write do stand(plan, mend_tests, TestsStand.placed)
+    | else → exhausted do stand(plan, mend_tests, TestsStand.placed)
+  review on patches_run { @tested_wrong, @disputed, @old_slip } when (
+    tested_wrong ≥ least_tested_wrong
+  )
+    | disputed → judge do stand(plan, Owed.patch_rulings { old_slip }, TestsStand.under_review)
+    | ¬ old_slip → settled do stand(plan, Owed.nothing, TestsStand.accepted)
+    | send_backs < max_send_backs → write do stand(plan, mend_for_patch, TestsStand.under_review)
+    | else → exhausted do stand(plan, mend_for_patch, TestsStand.under_review)
+  judge on failures_ruled { @code_at_fault, @test_at_fault } when (
+    owed is failure_rulings ∧ (code_at_fault ∨ test_at_fault)
+  )
+    | code_at_fault → breaks do stand(
+      plan,
+      Owed.code_fix { rework_too = rework_follows(owed) ∨ test_at_fault },
+      tests
+    )
+    | send_backs < max_send_backs → write do stand(plan, mend_tests, tests)
+    | else → exhausted do stand(plan, mend_tests, tests)
+  judge on patches_ruled { @problem, @crate_wide } when owed is patch_rulings
+    | ¬ problem ∧ ¬ rework_follows(owed) ∧ tests = TestsStand.under_review → settled do stand(
+      plan,
+      Owed.nothing,
+      TestsStand.accepted
+    )
+    | ¬ problem ∧ ¬ rework_follows(owed) → review do stand(plan, Owed.nothing, TestsStand.placed)
+    | crate_wide ∧ can_revise ∧ tests = TestsStand.under_review → plan do spend_revision, stand(
+      PlanStands.outdated,
+      Owed.nothing,
+      TestsStand.placed
+    )
+    | send_backs < max_send_backs → write do stand(plan, mend_for_patch, tests)
+    | else → exhausted do stand(plan, mend_for_patch, tests)
+  breaks on broken_tests_pass
+    | plan = PlanStands.outdated → plan do stand(plan, Owed.nothing, TestsStand.placed)
+    | ¬ rework_follows(owed) → review do stand(plan, Owed.nothing, TestsStand.placed)
+    | send_backs < max_send_backs → write do stand(plan, mend_tests, TestsStand.placed)
+    | else → exhausted do stand(plan, mend_tests, TestsStand.placed)
+  settled, review, write, await_bodies, exhausted on guard_ruled_wrong { @needs_body, etc } when (
+    plan = PlanStands.ready
+  )
+    | (
+      stubs ∧ needs_body ∧ owed ≠ mend_tests ∧ tests ≠ TestsStand.unwritten
+    ) → await_bodies do allow_rework, stand(plan, Owed.rework_after_bodies, TestsStand.placed)
+    | stubs ∧ needs_body ∧ owed ≠ mend_tests → write do allow_rework, stand(
+      plan,
+      Owed.rework_after_bodies,
+      tests
+    )
+    | stubs ∧ pre_body_send_backs = max_send_backs → exhausted do allow_rework, stand(
+      plan,
+      mend_tests,
+      reopened(tests)
+    )
+    | else → write do allow_rework, stand(plan, mend_tests, reopened(tests))
+  judge on guard_ruled_wrong { @nothing_else_open, etc }
+    | owed is failure_rulings ∧ ¬ nothing_else_open → stay do allow_rework, stand(
+      plan,
+      Owed.failure_rulings { rework_too = true },
+      TestsStand.placed
+    )
+    | else → write do allow_rework, stand(plan, mend_tests, TestsStand.placed)
+  breaks on guard_ruled_wrong { @nothing_else_open, etc }
+    | ¬ nothing_else_open → stay do allow_rework, stand(
+      plan,
+      Owed.code_fix { rework_too = true },
+      TestsStand.placed
+    )
+    | plan = PlanStands.outdated → plan do allow_rework, stand(plan, mend_tests, TestsStand.placed)
+    | else → write do allow_rework, stand(plan, mend_tests, TestsStand.placed)
+  plan, plan_review on guard_ruled_wrong { @needs_body, etc } → stay do allow_rework, stand(
+    plan,
+    mend(needs_body, stubs),
+    reopened(tests)
+  )
+  plan_review, write, await_bodies, review, judge, exhausted, settled on plan_outdated → plan do stand(PlanStands.outdated, owed, tests)
+  breaks on plan_outdated → stay do stand(PlanStands.outdated, owed, tests)
+  plan on bodies_land when stubs → stay do lose_stubs, stand(plan, with_bodies(owed), tests)
+  settled on bodies_land when stubs → stay do lose_stubs, stand(plan, with_bodies(owed), tests)
+  plan_review, write on bodies_land { @item_missing, etc } when stubs
+    | item_missing → plan do lose_stubs, stand(PlanStands.outdated, with_bodies(owed), tests)
+    | phase = Phase.plan_review → stay do lose_stubs, stand(plan, with_bodies(owed), tests)
+    | owed is failure_rulings ∨ owed is patch_rulings → judge do lose_stubs
+    | rework_follows(owed) ∧ send_backs = max_send_backs → exhausted do lose_stubs, stand(
+      plan,
+      with_bodies(owed),
+      tests
+    )
+    | else → stay do lose_stubs, stand(plan, with_bodies(owed), tests)
+  await_bodies, exhausted on bodies_land { @item_missing, @unwritten } when stubs
+    | item_missing → plan do lose_stubs, stand(PlanStands.outdated, with_bodies(owed), tests)
+    | owed is failure_rulings ∨ owed is patch_rulings → judge do lose_stubs
+    | rework_follows(owed) ∧ send_backs = max_send_backs → exhausted do lose_stubs, stand(
+      plan,
+      with_bodies(owed),
+      tests
+    )
+    | rework_follows(owed) → write do lose_stubs, stand(plan, with_bodies(owed), tests)
+    | unwritten ∨ tests = TestsStand.unwritten → write do lose_stubs, stand(
+      plan,
+      owed,
+      TestsStand.unwritten
+    )
+    | tests = TestsStand.accepted → settled do lose_stubs
+    | else → review do lose_stubs
+  plan, plan_review on stubs_return → stay do gain_stubs
+  settled on stubs_return when plan = PlanStands.empty → stay do gain_stubs
+  settled, review, judge, write, exhausted on stubs_return when plan = PlanStands.ready ∧ ¬ stubs
+    | owed = mend_tests ∧ pre_body_send_backs = max_send_backs → exhausted do gain_stubs
+    | owed = mend_tests ∨ tests = TestsStand.unwritten → write do gain_stubs
+    | else → await_bodies do gain_stubs
+  settled on test_edited when plan = PlanStands.ready → review do stand(
+    plan,
+    Owed.nothing,
+    TestsStand.placed
+  )
+  judge on test_edited → stay do stand(plan, owed, TestsStand.placed)
+
+rule the_phase_is_read_from_what_stands for suite_turns must then (
+  phase = phase_of(plan, owed, tests, stubs, is_spent(stubs, pre_body_send_backs, send_backs))
+)
+rule a_new_plan_starts_clean for suite_turns must when plan_drafted ∧ phase = Phase.plan then (
+  owed' = Owed.nothing ∧ send_backs' = 0 ∧ pre_body_send_backs' = 0
+)
+rule too_few_patches_accept_nothing for suite_turns must when (
+  patches_run { @tested_wrong } ∧ tested_wrong < least_tested_wrong
+) then phase' = phase ∧ tests' = tests
+rule an_old_slip_that_survives_is_mended for suite_turns must when (
+  patches_run { @tested_wrong, @old_slip }
+  ∧ phase = Phase.review
+  ∧ tested_wrong ≥ least_tested_wrong
+  ∧ old_slip
+) then rework_follows(owed')
+rule a_rework_that_failed_is_counted for suite_turns must when (
+  tests_written { @fails }
+  ∧ phase = Phase.write
+  ∧ ¬ stubs
+  ∧ (owed = mend_for_patch ∨ (owed = mend_tests ∧ fails))
+) then send_backs' = send_backs + 1
+rule no_ruling_gives_a_rework_back for suite_turns must when (
+  tests_written ∨ patches_run ∨ failures_ruled ∨ patches_ruled ∨ broken_tests_pass
+) then send_backs ≤ send_backs'
+rule code_at_fault_goes_to_the_code for suite_turns must when (
+  failures_ruled { @code_at_fault } ∧ phase = Phase.judge ∧ owed is failure_rulings ∧ code_at_fault
+) then phase' = Phase.breaks
+rule a_test_at_fault_is_mended for suite_turns must when (
+  failures_ruled { @test_at_fault } ∧ phase = Phase.judge ∧ owed is failure_rulings ∧ test_at_fault
+) then rework_follows(owed')
+rule an_upheld_problem_is_answered for suite_turns must when (
+  patches_ruled { @problem }
+  ∧ phase = Phase.judge
+  ∧ owed is patch_rulings
+  ∧ (problem ∨ rework_follows(owed))
+) then phase' ∈ { Phase.plan, Phase.write, Phase.exhausted }
+rule a_suite_no_patch_got_past_is_accepted for suite_turns must when (
+  patches_ruled { @problem }
+  ∧ phase = Phase.judge
+  ∧ owed is patch_rulings
+  ∧ tests = TestsStand.under_review
+  ∧ ¬ problem
+  ∧ ¬ rework_follows(owed)
+) then phase' = Phase.settled
+rule the_plan_reopens_only_for_a_crate_wide_slip for suite_turns must when (
+  patches_ruled { @crate_wide } ∧ phase = Phase.judge ∧ phase' = Phase.plan
+) then crate_wide ∧ can_revise ∧ ¬ can_revise'
+
+rule a_guard_ruled_wrong_is_mended for suite_turns must when (
+  guard_ruled_wrong ∧ phase ∉ { Phase.settled, Phase.review, Phase.write }
+) then rework_follows(owed') ∨ plan = PlanStands.empty
+rule a_guard_ruled_wrong_unsettles_the_suite for suite_turns must when (
+  guard_ruled_wrong ∧ plan = PlanStands.ready
+) then rework_follows(owed') ∧ phase' ≠ Phase.settled
+rule the_last_dispute_frees_the_suite for suite_turns must when (
+  guard_ruled_wrong { @nothing_else_open } ∧ nothing_else_open
+) then phase' ∉ { Phase.judge, Phase.breaks }
+rule landed_bodies_are_seen for suite_turns must when bodies_land then ¬ stubs'
+rule a_new_stub_is_seen for suite_turns must when stubs_return ∧ phase ≠ Phase.breaks then stubs'
+rule an_outdated_plan_is_seen for suite_turns must when plan_outdated then (
+  plan' = PlanStands.outdated
+)
+rule an_edit_spoils_the_review_it_follows for suite_turns must when (
+  test_edited ∧ plan = PlanStands.ready ∧ phase ∈ { Phase.judge, Phase.settled }
+) then tests' = TestsStand.placed
+
+section what_the_files_say
+
+fn may_write(intent: Intent, stubs: bool) → bool = ¬ stubs ∨ intent.placement = Placement.interface
+
+pub fn write_targets(plan: TestPlan, review: SuiteReview, stubs: bool) → set[text]
+  rule each_planned_intent_is_written must then (
+    ∀ i ∈ plan.intents · i.status = IntentStatus.planned ∧ may_write(i, stubs) ⇒ i.id ∈ result
+  )
+  rule each_test_found_wrong_is_reworked must then (
+    ∀ f ∈ review.unfounded_failures()
+    · ∀ i ∈ plan.intents · f.intent = i.id ∧ may_write(i, stubs) ⇒ i.id ∈ result
+  )
+  rule each_problem_the_judge_upheld_reaches_somebody must when (
+    ¬ stubs ∧ plan.intents ≠ [] ∧ review.upheld_problems() ≠ {}
+  ) then result ≠ {}
+  rule each_intent_a_wrong_patch_got_past_is_reworked must when ¬ stubs then (
+    ∀ c ∈ review.upheld_problems()
+    · ∀ i ∈ plan.intents · c.outcome is survived ∧ c.intent = i.id ⇒ i.id ∈ result
+  )
+  rule tests_nobody_faults_are_left_alone must when review.upheld_problems() = {} then (
+    ∀ i ∈ plan.intents
+    · (
+      i.id ∈ result
+      ⇒ (
+        i.status = IntentStatus.planned
+        ∨ (∃ f ∈ review.unfounded_failures() · f.intent = i.id ∨ f.test ∈ i.tests)
+      )
+    )
+  )
+  rule nothing_waits_on_a_body_that_is_not_there must then (
+    ∀ id ∈ result · ∃ i ∈ plan.intents · i.id = id ∧ may_write(i, stubs)
+  )
+
+pub fn guarding_tests(plan: TestPlan, statements: list[Statement], review: SuiteReview) → set[
+  TestId
+] = set_of(plan.guarding_tests(statements, true)) ∖ (each f ∈ review.unfounded_failures() · f.test)
+
+fn plan_stands(
+  plan: TestPlan?,
+  statements: list[Statement],
+  review: SuiteReview,
+  item_missing: bool
+) → PlanStands
+  | none, _, _, _ → PlanStands.outdated
+  | @p ∈ TestPlan, @now, @r, @missing when (
+    r.plan_feedback ∨ missing ∨ p.stale_intents(now) ≠ [] ∨ p.stale_deferrals(now) ≠ []
+  ) → PlanStands.outdated
+  | @p ∈ TestPlan, _, _, _ when ¬ p.reviewed → PlanStands.unreviewed
+  | @p ∈ TestPlan, _, _, _ when p.intents = [] → PlanStands.empty
+  | _, _, _, _ → PlanStands.ready
+  rule a_ready_plan_is_reviewed_and_current must when result = PlanStands.ready then (
+    match plan
+    | none → false
+    | @p → (
+      p.reviewed
+      ∧ p.intents ≠ []
+      ∧ p.stale_intents(statements) = []
+      ∧ p.stale_deferrals(statements) = []
+      ∧ ¬ review.plan_feedback
+      ∧ ¬ item_missing
+    )
+  )
+  rule a_current_plan_is_not_drawn_again must when result = PlanStands.outdated then (
+    match plan
+    | none → true
+    | @p → (
+      review.plan_feedback
+      ∨ item_missing
+      ∨ p.stale_intents(statements) ≠ []
+      ∨ p.stale_deferrals(statements) ≠ []
+    )
+  )
+
+fn owed_by(review: SuiteReview) → Owed
+  | @r when r.has_code_break() → Owed.code_fix { rework_too = r.unfounded_failures() ≠ {} }
+  | @r when r.unruled_failures() ≠ {} → Owed.failure_rulings {
+    rework_too = r.unfounded_failures() ≠ {}
+  }
+  | @r when r.unfounded_failures() ≠ {} → mend_tests
+  | @r when r.unruled_counters() ≠ {} → Owed.patch_rulings { old_slip = r.upheld_problems() ≠ {} }
+  | @r when r.upheld_problems() ≠ {} → mend_for_patch
+  | _ → Owed.nothing
+  rule a_failure_nobody_ruled_on_goes_to_the_judge must when (
+    review.unruled_failures() ≠ {} ∧ ¬ review.has_code_break()
+  ) then result is failure_rulings
+  rule a_patch_nobody_ruled_on_goes_to_the_judge must when (
+    review.failures = {} ∧ review.unruled_counters() ≠ {}
+  ) then result is patch_rulings
+  rule a_fault_of_the_tests_is_never_dropped must when (
+    review.unfounded_failures() ≠ {} ∨ (review.failures = {} ∧ review.upheld_problems() ≠ {})
+  ) then rework_follows(result)
+  rule a_suite_that_owes_nothing_has_no_failure_and_no_problem must when (
+    result = Owed.nothing
+  ) then review.failures = {} ∧ review.upheld_problems() = {} ∧ review.unruled_counters() = {}
+
+fn tests_stand(plan: TestPlan?, review: SuiteReview, digest: text, stubs: bool) → TestsStand
+  | none, _, _, _ → TestsStand.unwritten
+  | @p ∈ TestPlan, _, _, @on_stubs when (
+    ∃ i ∈ p.intents · i.status = IntentStatus.planned ∧ may_write(i, on_stubs)
+  ) → TestsStand.unwritten
+  | _, @r, @now, _ when r.reviewed_digest ≠ now → TestsStand.placed
+  | @p ∈ TestPlan, _, _, _ when (
+    ∃ i ∈ p.intents · i.status = IntentStatus.placed
+  ) → TestsStand.under_review
+  | _, _, _, _ → TestsStand.accepted
+  rule only_a_reviewed_suite_is_accepted must when result = TestsStand.accepted then (
+    review.reviewed_digest = digest
+    ∧ (match plan | none → false | @p → (∀ i ∈ p.intents · i.status ≠ IntentStatus.placed))
+  )
+  rule a_planned_test_is_missed must when result = TestsStand.unwritten then (
+    match plan
+    | none → true
+    | @p → (∃ i ∈ p.intents · i.status = IntentStatus.planned ∧ may_write(i, stubs))
+  )
+
+pub fn phase_from_files(
+  plan: TestPlan?,
+  statements: list[Statement],
+  review: SuiteReview,
+  digest: text,
+  stubs: bool,
+  item_missing: bool
+) → Phase = phase_of(
+  plan_stands(plan, statements, review, ¬ stubs ∧ item_missing),
+  owed_by(review),
+  tests_stand(plan, review, digest, stubs),
+  stubs,
+  is_spent(stubs, review.pre_body_send_backs, review.send_backs)
+)
+  rule a_ruling_against_the_code_comes_first must when review.has_code_break() then (
+    result = Phase.breaks
+  )
+  rule a_settled_suite_was_reviewed_as_it_is must when (
+    result = Phase.settled ∧ (match plan | none → false | @p → p.intents ≠ [])
+  ) then review.failures = {} ∧ review.upheld_problems() = {} ∧ review.reviewed_digest = digest
+
+section beside_the_other_layers
+
+pub enum TestOrder = before_bodies | after_bodies | free
+
+pub fn order_of(phase: Phase, stubs: bool) → TestOrder
+  | { Phase.plan, Phase.plan_review, Phase.write }, true → TestOrder.before_bodies
+  | {
+    Phase.plan,
+    Phase.plan_review,
+    Phase.write,
+    Phase.review,
+    Phase.judge
+  }, _ → TestOrder.after_bodies
+  | _, _ → TestOrder.free

@@ -1,0 +1,185 @@
+# fair
+use std.git { git }
+use std.observed { observed }
+use std.sets
+use std.strings { ends_with }
+use language.base { CommitId, RepoDir, RepoEntry, RepoPath }
+
+section which_layout_a_checkout_has
+
+pub enum Mode = native | tooled
+record CommittedDesign { commit: DesignCommit, mode: Mode }
+record OpenedAt {
+  head: CommitId,
+  at_head: Mode?,
+  job: CommittedDesign?,
+  main: CommittedDesign?,
+  untracked: Mode?,
+  tracked: set[RepoPath],
+  places: set[RepoEntry]
+}
+fn opened_at(dir: path) → OpenedAt ∈ OpenedAt
+  via observed { of = git }
+
+enum Start = resume { design: DesignCommit } | branch { main: DesignCommit } | first
+
+fn start_of(at: OpenedAt) → Result[Start?, ProjectRefused] = (
+  match (at.at_head, at.job, at.main, at.untracked)
+  | (Mode.tooled, _, _, _) → Result.err { error = ProjectRefused.tooled_root_at_head }
+  | (Mode.native, _, _, _) → Result.ok { value = none }
+  | (none, @job, _, _) when job ≠ none → (
+    match job.mode
+    | Mode.tooled → keeping(at, Start.resume { design = job.commit })
+    | Mode.native → Result.err { error = ProjectRefused.root_not_tooled }
+  )
+  | (none, _, @main, _) when main ≠ none → (
+    match main.mode
+    | Mode.tooled → keeping(at, Start.branch { main = main.commit })
+    | Mode.native → Result.err { error = ProjectRefused.root_not_tooled }
+  )
+  | (none, _, _, Mode.tooled) → keeping(at, Start.first)
+  | _ → Result.ok { value = none }
+)
+  rule r_a_design_committed_with_the_code_makes_a_project_native must then (
+    at.at_head ≠ none ⇒ result = Result.ok { value = none } ∨ result is err
+  )
+  rule r_a_checkout_is_native_only_where_no_design_says_tooled must then (
+    result = Result.ok { value = none }
+    ⇔ (
+      at.at_head = Mode.native
+      ∨ (at.at_head = none ∧ at.job = none ∧ at.main = none ∧ at.untracked ≠ Mode.tooled)
+    )
+  )
+  rule r_only_a_design_that_says_tooled_starts_a_tooled_job must then (
+    match result
+    | Result.ok { value = Start.resume { @design } } → (
+      at.job = CommittedDesign { commit = design, mode = Mode.tooled }
+    )
+    | Result.ok { value = Start.branch { @main } } → (
+      at.main = CommittedDesign { commit = main, mode = Mode.tooled }
+    )
+    | _ → true
+  )
+  rule r_a_job_that_ran_here_resumes_its_own_design must then (
+    match result
+    | Result.ok { value = Start.branch { etc } } → at.job = none
+    | Result.ok { value = Start.first } → at.job = none ∧ at.main = none
+    | _ → true
+  )
+  rule r_a_tooled_start_finds_no_local_path_on_the_job_branch must then (
+    match result
+    | Result.ok { @value } when value ≠ none → (
+      ∀ path ∈ at.tracked · ¬ is_local(at.tracked, at.places, path)
+    )
+    | _ → true
+  )
+
+fn keeping(at: OpenedAt, start: Start) → Result[Start?, ProjectRefused] = (
+  match (each path ∈ at.tracked where is_local(at.tracked, at.places, path) · path)
+  | @paths when paths = {} → Result.ok { value = start }
+  | @paths → Result.err { error = ProjectRefused.local_paths_tracked { paths } }
+)
+
+fn layout_starts(start: Start?, layout: Layout) → bool = (
+  match start
+  | none → layout = Layout.native
+  | Start.resume { @design } → layout = Layout.tooled { design }
+  | _ → layout = Layout.tooled { design = none }
+)
+  rule r_a_job_opens_at_the_design_it_left must then (
+    result
+    ⇒ (
+      (layout = Layout.native ⇔ start = none)
+      ∧ (
+        match start
+        | Start.resume { @design } → design_tip(layout) = design
+        | _ → design_tip(layout) = none
+      )
+    )
+  )
+
+section what_tooled_mode_keeps_local
+
+const design_folder: RepoDir = RepoDir { steps = "design/meta", depth = 2 }
+const shared_folder: RepoDir = RepoDir { steps = ".fair", depth = 1 }
+fn covers(place: RepoEntry, path: RepoPath) → bool
+  | RepoEntry.file { path = @file }, @p → file = p
+  | RepoEntry.dir { @dir }, @p → in_dir(dir, p)
+fn in_dir(dir: RepoDir, path: RepoPath) → bool = (
+  match dir.steps | none → true | @steps → starts_with(path.steps, steps ++ "/")
+)
+
+fn is_local(tracked: set[RepoPath], places: set[RepoEntry], path: RepoPath) → bool = (
+  ends_with(path.steps, ".fair")
+  ∨ in_dir(design_folder, path)
+  ∨ in_dir(shared_folder, path)
+  ∨ (∃ place ∈ places · covers(place, path) ∧ ¬ (∃ held ∈ tracked · covers(place, held)))
+)
+  rule r_what_a_job_writes_of_its_design_stays_local must then (
+    ends_with(path.steps, ".fair")
+    ∨ in_dir(design_folder, path)
+    ∨ in_dir(shared_folder, path)
+    ∨ (tracked = {} ∧ (∃ place ∈ places · covers(place, path)))
+    ⇒ result
+  )
+  rule r_a_place_the_job_branch_holds_a_file_of_stays_with_the_code must then (
+    path ∈ tracked ∧ result
+    ⇒ ends_with(path.steps, ".fair") ∨ in_dir(design_folder, path) ∨ in_dir(shared_folder, path)
+  )
+
+pub opaque record LocalFiles { paths: set[RepoPath] }
+record Planned { code: set[RepoPath], local: set[RepoPath] }
+fn planned(
+  tracked: set[RepoPath],
+  places: set[RepoEntry],
+  on_design: set[RepoPath],
+  changed: set[RepoPath]
+) → Planned = (
+  match (each path ∈ changed where is_local(tracked, places, path) ∨ path ∈ on_design · path)
+  | @local → Planned { code = changed ∖ local, local }
+)
+  rule r_a_tooled_land_puts_no_local_file_on_the_job_branch must then (
+    (∀ path ∈ result.code · ¬ is_local(tracked, places, path) ∧ path ∉ on_design)
+    ∧ result.code ∪ result.local = changed
+  )
+
+section a_start_writes_only_what_its_checks_passed
+
+enum StartState = opened | prepared | taken | refused
+enum StartEvent = prepare { edits_merge: bool } via observed { by = filesystem } | take
+record Starting {
+  state: StartState,
+  made: bool,
+  stored: bool,
+  refs_moved: bool,
+  hidden: bool,
+  laid: bool
+}
+
+machine starting over Starting.state on StartEvent initial opened terminal taken, refused
+  opened on prepare { @edits_merge }
+    | edits_merge → prepared do make_objects
+    | else → refused
+  opened on take → stay
+  prepared on prepare → stay
+  prepared on take → taken do store_objects, move_design_refs, hide_local_files, lay_design
+  rule r_a_refused_start_leaves_the_repository_as_it_was must when prepare then (
+    stored' = stored ∧ refs_moved' = refs_moved ∧ hidden' = hidden ∧ laid' = laid
+  )
+  rule r_a_start_cut_short_names_nothing_it_did_not_write must then (
+    (state = prepared ⇒ made)
+    ∧ (stored ⇒ made)
+    ∧ (refs_moved ⇒ stored)
+    ∧ (laid ⇒ refs_moved ∧ hidden)
+  )
+
+effect make_objects writes made
+  rule r_objects_are_made_beside_the_store must then made'
+effect store_objects writes stored
+  rule r_the_writer_stores_them must then stored'
+effect move_design_refs writes refs_moved
+  rule r_all_refs_move_at_once must then refs_moved'
+effect hide_local_files writes hidden
+  rule r_gits_exclude_file_names_them must then hidden'
+effect lay_design writes laid
+  rule r_the_checkout_holds_the_design must then laid'

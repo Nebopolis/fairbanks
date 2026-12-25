@@ -1,0 +1,492 @@
+# fair
+via deliver.code { path = "../crates/carrying/fair-carry", adopted = true, lang = rust }
+use std.observed
+use std.sets
+use language.base { Failure, Fails, ModelName, PartVersion, ReadKind, RepoPath, Speaker }
+use repository.project { ReadCommit, ViewCommit }
+
+section engine
+
+enum IndexSource = indexers | `given`
+
+record Engine { layers: list[text], index: IndexSource } where sets.distinct(layers)
+
+record CarryError { inner: Carried }
+  provides Fails
+    op failure = failure_of(this.inner)
+
+enum Carried =
+  | layer { why: Failure }
+  | propagate { why: Failure }
+  | schedule { why: Failure }
+  | project { why: Failure }
+  | run { why: Failure }
+  | unindexed { why: Failure }
+  | derived { why: Failure }
+  | shared { why: Failure }
+  | pass_runs_alone
+  | index
+  | no_index
+  | nothing { found: StateFoundKind }
+  | kept { paths: list[RepoPath] }
+  | reader_ended
+
+fn failure_of(inner: Carried) → Failure
+  | layer { @why } → why
+  | propagate { @why } → why
+  | schedule { @why } → why
+  | project { @why } → why
+  | Carried.run { @why } → why
+  | unindexed { @why } → why
+  | derived { @why } → why
+  | shared { @why } → why
+  | Carried.pass_runs_alone → Failure.invalid
+  | kept { etc } → Failure.invalid
+  | nothing { etc } → Failure.refused
+  | { Carried.index, Carried.no_index } → Failure.git
+  | Carried.reader_ended → Failure.process
+
+section carrying_surface
+
+enum StateKey =
+  | job
+  | tip
+  | edit
+  | slot
+  | tiles
+  | accepts
+  | task { id: TaskId }
+  | seats
+  | seat { id: SeatId }
+  | lands
+  | waiting
+  | work
+  | owed
+  | index
+  | found
+  | reviews
+  | supervising
+
+record Carrying {
+  parts: map[StateKey, PartVersion],
+  now: PartVersion,
+  paused: bool,
+  spent: map[ReadKey, SpentAt]
+} where ∀ k ∈ sets.keys(parts) · part_at(parts, k) ≤ now
+
+fn part_at(parts: map[StateKey, PartVersion], key: StateKey) → PartVersion = (
+  match lookup(parts, key) | none → 0 | @at → at
+)
+
+enum Head = `on` { commit: ViewCommit } | off
+
+pub enum TaskHolder = seat { seat: SeatId } | reader
+
+pub type HandBack = int where self ≥ 1
+
+pub enum Tell =
+  | judged { of_hand_back: HandBack, verdict: Verdict }
+  | reported { met: ReportOutcome }
+  | refused
+  | go_on
+  | ended { why: TaskEnded }
+  pub op wakes(self) → bool
+    | judged { @verdict, etc } → verdict ≠ Verdict.holds
+    | reported { @met } → met = ReportOutcome.waits ∨ met = ReportOutcome.refused
+    | Tell.refused → true
+    | Tell.go_on → true
+    | ended { etc } → false
+
+pub enum ReportOutcome = opened { row: RowId } | closes | waits | woke | refused | gone
+
+pub enum TaskEnded = done | set_aside | dropped | lands_accepted | finished
+
+enum SeatMove =
+  | open { start: Start }
+  | give { start: TaskStart }
+  | tell { to: TaskHolder, tell: Tell }
+  | free { seat: SeatId }
+
+pub enum DesignAccess = `reads` | edits
+
+record TaskStart {
+  task: TaskId,
+  seat: SeatId,
+  input: ReadCommit,
+  kept: bool,
+  model: ModelName,
+  design: DesignAccess?
+}
+
+record ReaderStart { model: ModelName, design: (DesignAccess where self = DesignAccess.reads) }
+
+enum Start =
+  | task { start: TaskStart }
+  | reader { start: ReaderStart }
+  | reviewer { run: ReviewRun }
+  | supervisor
+
+enum Action =
+  | seat { does: SeatMove }
+  | read { asks: SlotRead }
+  | land { ask: LandAsk }
+  | check { tip: ViewCommit?, task: TaskId? }
+  | answers
+  | head
+
+record Next { actions: list[Action], said: list[Said], settled: bool }
+  via must_use
+
+section what_the_host_calls
+
+record Restoring { engine: Engine, saved: SavedCarrying }
+record Started { head: Head, tip: ViewCommit?, room: (int where self ≥ 1), paused: bool }
+record HandedBack { task: TaskId, on_tree: ReadCommit }
+record SessionOver { holder: TaskHolder, how: SeatClose }
+record Checked { task: TaskId?, tip: ViewCommit?, ran: CheckRun }
+record Chosen { choice: Decided, chooser: Speaker }
+
+interface Moves
+  op restored(Restoring) → Carrying ∪ CarryError
+  op started(Started) → Next
+  op seen(Head) → Next
+  op took(SlotReadout) → Next
+  op landed(LandRan) → Next
+  op checked(Checked) → Next
+  op reading(Given) → Next | refused { found: StateFoundKind }
+  op handed(HandedBack) → Next | refused { found: StateFoundKind }
+  op session_ended(SessionOver) → Next
+  op decided(Chosen) → Next | refused { found: StateFoundKind }
+  op cancel() → Next | refused { found: StateFoundKind }
+  op pause(bool) → Next
+  op finish() → Next | refused { found: StateFoundKind }
+  op status(Head) → SlotStatus
+  op relaunch(TaskHolder) → Relaunch
+  op worker_check_plan(TaskId) → WorkerCheckPlan ∪ CarryError
+
+component carrying
+  rule r_a_reading_is_taken_only_of_a_span must when (
+    Moves.reading ∧ slot.phase ≠ PhaseKind.reading
+  ) then answer is refused { found = StateFoundKind.edit_clean }
+  rule r_a_cancel_needs_work_to_stop must when Moves.cancel ∧ slot.phase = PhaseKind.free then (
+    answer is refused { found = StateFoundKind.no_change }
+  )
+  rule r_a_landing_job_does_not_finish must when Moves.finish ∧ begun(slot.flight) ≠ none then (
+    answer is refused { found = StateFoundKind.landing }
+  )
+  rule r_a_hand_back_needs_a_working_task must when (
+    Moves.handed ∧ task_run.state ≠ TaskState.working
+  ) then answer is refused { found = StateFoundKind.task }
+  rule r_only_a_person_starts_over_or_judges_a_row must when (
+    Moves.decided ∧ ¬ may_decide(input.choice, input.chooser, false)
+  ) then answer is refused { found = StateFoundKind.person_decides }
+  rule r_status_says_whether_work_is_held must when Moves.status then answer.paused = slot.paused
+
+component host
+  via observed.outside
+
+flow host → carrying {
+  Moves.restored,
+  Moves.started,
+  Moves.seen,
+  Moves.took,
+  Moves.landed,
+  Moves.checked,
+  Moves.reading,
+  Moves.handed,
+  Moves.session_ended,
+  Moves.decided,
+  Moves.cancel,
+  Moves.pause,
+  Moves.finish,
+  Moves.status,
+  Moves.relaunch,
+  Moves.worker_check_plan
+}
+
+record SavedCarrying { parts: map[StateKey, PartVersion] }
+
+fn applied(
+  saved: map[StateKey, PartVersion],
+  later: map[StateKey, PartVersion],
+  gone: set[StateKey]
+) → map[StateKey, PartVersion] ∈ map[StateKey, PartVersion] where (
+  ∀ k ∈ StateKey
+  · (
+    match (lookup(later, k), k ∈ gone)
+    | (none, true) → lookup(self, k) = none
+    | (none, false) → lookup(self, k) = lookup(saved, k)
+    | (@part, _) → lookup(self, k) = part
+  )
+)
+
+rule r_a_save_replays_to_the_newest_parts must then (
+  ∀ saved, later ∈ map[StateKey, PartVersion]
+  · (
+    ∀ k ∈ StateKey
+    · lookup(later, k) ≠ none ⇒ lookup(applied(saved, later, {}), k) = lookup(later, k)
+  )
+)
+
+section carrying_reads
+
+record ReadKey { kind: ReadKind, build: JobCommitKind?, task: TaskId?, commit: ViewCommit? }
+
+enum ReadLane = free | worktree { seat: SeatId }
+enum ReadOrder = replaces | in_turn
+
+record SlotRead { key: ReadKey }
+  op lane(self, held: SeatId?) → ReadLane = (
+    match held
+    | @seat when self.key.kind = ReadKind.judge ∧ seat ≠ none → ReadLane.worktree { seat }
+    | _ → ReadLane.free
+  )
+  op order(self) → ReadOrder = (
+    match self.key.kind | ReadKind.look → ReadOrder.replaces | _ → ReadOrder.in_turn
+  )
+
+record SlotReadout { key: ReadKey, at: PartVersion, read: set[StateKey] } where reads_of(key) ⊆ read
+
+fn parts_read(kind: ReadKind) → set[StateKey]
+  | ReadKind.look → { StateKey.tip, StateKey.edit, StateKey.slot, StateKey.lands }
+  | ReadKind.follow → { StateKey.tip, StateKey.edit, StateKey.slot }
+  | ReadKind.plan → { StateKey.tip, StateKey.slot, StateKey.owed }
+  | ReadKind.build → { StateKey.tip, StateKey.lands }
+  | ReadKind.pass → { StateKey.tip }
+  | ReadKind.index → { StateKey.tip, StateKey.work }
+  | ReadKind.settle → { StateKey.tip, StateKey.slot, StateKey.owed, StateKey.lands }
+  | ReadKind.under → { StateKey.tip, StateKey.slot, StateKey.work }
+  | _ → { StateKey.slot }
+
+fn reads_of(key: ReadKey) → set[StateKey] = (
+  match key.task
+  | none → parts_read(key.kind)
+  | @id → parts_read(key.kind) ∪ { StateKey.task { id } }
+)
+
+record SpentAt { at: PartVersion, read: set[StateKey], head: Head?, dropped_reading: bool }
+
+fn spends(read_at: PartVersion, was_at: PartVersion, is_at: PartVersion) = (
+  read_at = was_at ∧ is_at = was_at
+)
+
+fn stays_spent_on_resume(was: SpentAt) = ¬ was.dropped_reading
+
+effect read_ended(
+  c: Carrying,
+  r: SlotReadout,
+  was_at: PartVersion,
+  is_at: PartVersion,
+  head: Head?
+) writes c.spent
+  rule r_only_a_read_that_moved_nothing_is_spent must then (
+    ∀ key ∈ ReadKey
+    · (
+      match key = r.key ∧ took(c, r) ∧ spends(r.at, was_at, is_at)
+      | true → (
+        lookup(c.spent', key)
+        = SpentAt { at = was_at, read = r.read, head, dropped_reading = false }
+      )
+      | false → (
+        lookup(c.spent', key) = lookup(c.spent, key)
+        ∨ (lookup(c.spent', key) = none ∧ ¬ is_spent(c, key, head))
+      )
+    )
+  )
+
+effect resume(c: Carrying) writes c.spent, c.paused
+  rule r_a_resume_reads_a_dropped_reading_again must then (
+    ¬ c.paused'
+    ∧ (
+      ∀ key ∈ ReadKey
+      · (
+        match lookup(c.spent, key)
+        | none → lookup(c.spent', key) = none
+        | @was → (
+          lookup(c.spent', key) = (match stays_spent_on_resume(was) | true → was | false → none)
+        )
+      )
+    )
+  )
+
+fn unmoved(parts: map[StateKey, PartVersion], read: set[StateKey], at: PartVersion) = (
+  ∀ k ∈ read · match lookup(parts, k) | none → false | @moved → moved ≤ at
+)
+
+fn took(c: Carrying, r: SlotReadout) = (
+  unmoved(c.parts, r.read, r.at)
+  ∧ ¬ (
+    c.paused
+    ∧ r.key.kind = ReadKind.build
+    ∧ r.key.build ∈ { JobCommitKind.change, JobCommitKind.drop }
+  )
+)
+
+fn is_spent(c: Carrying, key: ReadKey, head: Head?) = (
+  match lookup(c.spent, key)
+  | none → false
+  | @was → unmoved(c.parts, was.read, was.at) ∧ was.head = head
+)
+
+rule r_a_stale_readout_moves_nothing must then (
+  ∀ c ∈ Carrying · ∀ r ∈ SlotReadout · ∀ k ∈ r.read · part_at(c.parts, k) > r.at ⇒ ¬ took(c, r)
+)
+
+rule r_only_reads_of_the_slot_are_taken_over_a_moved_tip must then (
+  ∀ c ∈ Carrying
+  · (
+    ∀ r ∈ SlotReadout
+    · (
+      took(c, r) ∧ part_at(c.parts, StateKey.tip) > r.at
+      ⇒ (
+        r.key.kind
+        ∈ { ReadKind.reader, ReadKind.reading, ReadKind.step, ReadKind.judge, ReadKind.report }
+      )
+    )
+  )
+)
+
+rule r_a_read_of_a_task_that_moved_is_not_taken must then (
+  ∀ c ∈ Carrying
+  · (
+    ∀ r ∈ SlotReadout
+    · (
+      match r.key.task
+      | none → true
+      | @id → part_at(c.parts, StateKey.task { id }) > r.at ⇒ ¬ took(c, r)
+    )
+  )
+)
+
+rule r_a_pause_lets_the_jobs_own_commits_land must then (
+  ∀ c ∈ Carrying
+  · (
+    ∀ r ∈ SlotReadout
+    · unmoved(c.parts, r.read, r.at) ∧ r.key.build ∉ JobCommitKind.of_slot ⇒ took(c, r)
+  )
+)
+
+rule r_a_read_is_asked_again_once_what_it_read_or_head_moves must then (
+  ∀ c ∈ Carrying
+  · (
+    ∀ key ∈ ReadKey
+    · (
+      ∀ head ∈ Head
+      · (
+        match lookup(c.spent, key)
+        | none → ¬ is_spent(c, key, head)
+        | @was → (
+          was.head ≠ head ∨ (∃ k ∈ was.read · part_at(c.parts, k) > was.at)
+          ⇒ ¬ is_spent(c, key, head)
+        )
+      )
+    )
+  )
+)
+
+section what_is_read_next
+
+enum FreeWork = follow | look | index | carry_waits | plan | pass | settle | nothing
+
+record FreeSlot {
+  unfollowed: bool,
+  commits_past_tip: bool,
+  tip_indexed: bool,
+  owed_next: Entry?,
+  blast_asked: bool,
+  settle_stands: bool
+}
+
+fn due(slot_free: FreeSlot) → FreeWork = (
+  match (
+    slot_free.unfollowed,
+    slot_free.commits_past_tip,
+    slot_free.tip_indexed,
+    slot_free.owed_next
+  )
+  | (true, _, _, _) → FreeWork.follow
+  | (_, true, _, _) → FreeWork.look
+  | (_, _, false, _) → FreeWork.index
+  | (_, _, _, plan { ask = Ask.carry }) when slot_free.blast_asked → FreeWork.carry_waits
+  | (_, _, _, plan { etc }) → FreeWork.plan
+  | (_, _, _, Entry.read_pass) → FreeWork.pass
+  | (_, _, _, none) → (
+    match slot_free.settle_stands | true → FreeWork.nothing | false → FreeWork.settle
+  )
+)
+
+rule r_a_persons_commits_are_read_before_new_work must then (
+  ∀ at ∈ FreeSlot · at.commits_past_tip ⇒ due(at) ∈ { FreeWork.follow, FreeWork.look }
+)
+
+rule r_a_tip_settles_only_with_nothing_owed must then (
+  ∀ at ∈ FreeSlot · due(at) = FreeWork.settle ⇒ at.owed_next = none ∧ ¬ at.unfollowed
+)
+
+rule r_a_session_is_woken_only_to_act must then ∀ why ∈ TaskEnded · ¬ Tell.ended { why }.wakes()
+
+enum ReportTaken =
+  | opens { row: RowId, wakes_a_task: bool }
+  | closes
+  | wakes
+  | run_ended
+  | refused { why: ReportRefusedKind }
+
+fn report_outcome(taken: ReportTaken, edit_cannot_be_met: bool) → ReportOutcome = (
+  match taken
+  | opens { @row, @wakes_a_task } → (
+    match edit_cannot_be_met ∧ ¬ wakes_a_task
+    | true → ReportOutcome.waits
+    | false → ReportOutcome.opened { row }
+  )
+  | ReportTaken.closes → ReportOutcome.closes
+  | ReportTaken.wakes → ReportOutcome.woke
+  | ReportTaken.run_ended → ReportOutcome.gone
+  | ReportTaken.refused { etc } → ReportOutcome.refused
+)
+
+rule r_a_worker_waits_only_on_a_row_a_person_decides must then (
+  ∀ taken ∈ ReportTaken
+  · (
+    ∀ cannot ∈ bool
+    · (
+      report_outcome(taken, cannot) = ReportOutcome.waits
+      ⇒ cannot ∧ taken is opens { wakes_a_task = false, etc }
+    )
+  )
+)
+
+rule r_a_worker_hears_what_it_must_act_on must then (
+  (∀ told ∈ Tell · told = Tell.refused ∨ told = Tell.go_on ⇒ told.wakes())
+  ∧ (
+    ∀ of_hand_back ∈ HandBack
+    · (
+      ∀ verdict ∈ Verdict
+      · (
+        Tell.judged { of_hand_back, verdict }.wakes()
+        ⇔ verdict ∈ { Verdict.sent_back, Verdict.stuck }
+      )
+    )
+  )
+  ∧ (
+    ∀ met ∈ ReportOutcome
+    · Tell.reported { met }.wakes() ⇔ met ∈ { ReportOutcome.waits, ReportOutcome.refused }
+  )
+)
+
+rule r_a_blast_holds_the_cascade must then (
+  ∀ at ∈ FreeSlot
+  · (
+    ¬ at.unfollowed
+    ∧ ¬ at.commits_past_tip
+    ∧ at.tip_indexed
+    ∧ at.owed_next = Entry.plan { ask = Ask.carry }
+    ⇒ due(at) = FreeWork.carry_waits
+    ⇔ at.blast_asked
+  )
+)
+
+rule r_a_removed_part_stays_removed must then (
+  ∀ saved ∈ map[StateKey, PartVersion]
+  · ∀ k ∈ StateKey · lookup(applied(saved, {}, { k }), k) = none
+)

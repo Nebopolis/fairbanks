@@ -344,7 +344,7 @@ fn report_outcome(
             for gap in fair_target_verify::outcome_verdicts(machine, outcome) {
                 writeln!(err, "[{backend}] gap: {gap}")?;
             }
-            Ok(true)
+            Ok(false)
         }
     }
 }
@@ -478,7 +478,7 @@ pub(crate) struct VerifyOptions<'a> {
 /// `design verify`: lowers machines to TLA+/.cfg, runs explicit-state checking, verifies JSONL traces, and optionally runs world probes.
 ///
 /// # Errors
-/// When the design, trace file, or probes cannot be read, executed, or carried back, or there is nothing to verify: no state machine for what `opts` asks of one, no trace event, or no probe.
+/// When the design, trace file, or probes cannot be read, executed, or carried back, or there is nothing to verify: no state machine for what `opts` asks of one, no trace event, no probe, or coverage required of neither traces nor probes.
 pub(crate) fn verify(
     dir: &Path,
     opts: &VerifyOptions<'_>,
@@ -490,6 +490,11 @@ pub(crate) fn verify(
         emit_suite, write_jsonl_trace_file,
     };
 
+    if opts.require_coverage && opts.traces.is_none() && opts.probes.is_none() {
+        return Err(nothing(
+            "--require-coverage needs --traces or --probes, whose coverage it requires".to_owned(),
+        ));
+    }
     let jobs = jobs()?;
     let opening = jobs.opening()?;
     let folder = Folder::read(dir, &opening)?;

@@ -21,7 +21,15 @@ use crate::cli::{Cli, Command, DesignArgs, DesignOp, VERSION};
 /// Runs the command the command line names, and gives its exit code.
 pub(crate) fn main() -> ExitCode {
     if let Err(err) = fair_protocol::check_plugin_protocol() {
-        return exit(Err(Error::Host(err.into())));
+        let asks_check = matches!(
+            Cli::try_parse(),
+            Ok(Cli {
+                command: Command::Check { .. }
+            })
+        );
+        let code = exit(Err(Error::Host(err.into())));
+        // A check that did not run has no verdict.
+        return if asks_check { ExitCode::from(2) } else { code };
     }
     match run(Cli::parse().command) {
         Ok(code) => code,
@@ -41,8 +49,8 @@ fn exit(result: Result<bool, Error>) -> ExitCode {
     }
 }
 
-fn print_version() {
-    println!("fairbanks {VERSION}");
+fn print_version() -> io::Result<()> {
+    writeln!(io::stdout().lock(), "fairbanks {VERSION}")
 }
 
 /// Runs `command`, and gives its exit code.
@@ -102,7 +110,7 @@ fn run(command: Command) -> Result<ExitCode, Error> {
             paused,
         } => run_serve(&dir, socket.as_deref(), paused),
         Command::Version => {
-            print_version();
+            print_version()?;
             Ok(true)
         }
     };

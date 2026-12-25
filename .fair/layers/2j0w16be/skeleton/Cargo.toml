@@ -1,0 +1,47 @@
+[package]
+name = "fair-host"
+description = "The fairbanks host: project, plan, apply, state, workers and watch"
+license = "AGPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The language: designs read, checked, edited and viewed.
+fair-lang = { workspace = true }
+# `Is` and the `Visit` facts derive, so each variant of a host enum states its facts on its own type.
+fair-base = { workspace = true }
+# The agent driver its workers run on, the seat its session's own tasks run in, and the read-only git a brief names.
+fair-agent = { path = "../../agents/fair-agent" }
+# The whole write of the job's state files, and the error of a program the host runs.
+fair-os = { workspace = true }
+# The project in its repository: layouts, files and design at a revision, the land journal and holds.
+fair-project = { path = "../../repository/fair-project" }
+# The carry engine the host drives, with the rows and reading of an edit it owns.
+fair-carry = { path = "../../carrying/fair-carry" }
+# The check runs the host starts and hears the ends of.
+fair-run = { path = "../../carrying/fair-run" }
+# The protocol the host answers and the host side the plugin reaches, which the host implements; who a caller is, and the records of the sessions a job launched and the workers it parked, which the host writes.
+fair-protocol = { path = "../../sessions/fair-protocol" }
+# The JSONL state files and event log.
+serde = { workspace = true, features = ["std", "derive"] }
+# The owner thread's inputs: `select_biased!` takes the calls queue before the results queue with the observe `tick` as a third arm, and `len` counts the calls a `quiet` waits behind. std's channels cannot select.
+crossbeam-channel.workspace = true
+# The design tool's command line: each op of fair-project's one op enum as a subcommand with the design folder first.
+clap.workspace = true
+
+[features]
+# The fake runtime and the hooks a test drives a host through.
+testing = ["fair-agent/fake", "fair-run/testing"]
+
+[dev-dependencies]
+# A runtime that starts nothing, for the jobs the design tool's tests read a design through.
+fair-agent = { path = "../../agents/fair-agent", features = ["fake"] }
+# The labels a test of the event log shows.
+fair-protocol = { path = "../../sessions/fair-protocol", features = ["fake"] }
+# The design files a test writes and reads, and what the tool printed, as text of its own.
+fair-form = { workspace = true, features = ["fixtures"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,52 @@
+# fair
+use language.base { Digest, RepoPath, TreeId }
+use std.sets { keys }
+use repository.project { ReadCommit }
+
+section the_checkouts_of_a_pool
+
+const pool_dir: path = "fair-check-pool"
+
+const target_dir: path = "fair-target"
+
+record Pool { git_dir: path, common_dir: path }
+  op dir(self) → path = join_path(self.git_dir, pool_dir)
+  op slot(self, n: int) → SlotAt = SlotAt { pool = self.dir(), number = n }
+  op target(self) → path = join_path(self.common_dir, target_dir)
+
+rule r_a_removed_pool_leaves_the_shared_target must then ∀ p ∈ Pool · p.target() ≠ p.dir()
+
+record SlotAt { pool: path, number: int }
+
+rule r_two_slots_are_two_checkouts must then (
+  ∀ p ∈ Pool · ∀ m, n ∈ int · m ≠ n ⇒ p.slot(m) ≠ p.slot(n)
+)
+
+section what_a_stage_leaves_in_a_slot
+
+record Slot {
+  head: ReadCommit?,
+  tree: TreeId?,
+  copied: map[RepoPath, Digest],
+  left_over: set[RepoPath]
+}
+
+effect stage(
+  s: Slot,
+  tree: TreeId,
+  head: ReadCommit,
+  included: map[RepoPath, Digest]
+) writes s.head, s.tree, s.copied, s.left_over
+  rule a_check_sees_the_tree_on_its_commit must then s.tree' = tree ∧ s.head' = head
+  rule the_named_ignored_files_are_the_checkouts must then s.copied' = included
+  rule an_ephemeral_file_that_went_is_gone must then s.left_over' = {}
+
+section what_a_slots_command_leaves
+
+pub enum SlotOutput = wrote | nothing
+
+fn slot_end(ended: Ended, wrote: bool) → Result[SlotOutput, RunFault]
+  | Ended.at_bound, _ → Result.err { error = RunFault.slot_timed_out }
+  | Ended.not_started, _ → Result.err { error = RunFault.system }
+  | _, true → Result.ok { value = SlotOutput.wrote }
+  | _, false → Result.ok { value = SlotOutput.nothing }

@@ -1,0 +1,189 @@
+# fair
+use std.strings
+use std.sets
+
+section symbol_spelling
+
+enum SymbolStep =
+  | named { name: StepName }
+  | as_trait { ty: StepName, tr: text }
+  | impl_block { ty: StepName, tr: text?, nth: NonNeg }
+  | macro_step { name: text }
+
+record StepName { head: text, args: text? }
+  op ident(self) → text? = (
+    match without_raw_mark(self.head) | @bare when is_word(bare) → bare | _ → none
+  )
+  op word(self) → text = (
+    match self.args | none → self.head | @args → self.head ++ "<" ++ args ++ ">"
+  )
+
+fn without_raw_mark(head: text) → text = (
+  match starts_with(head, "r#") | true → strings.tail(head, length(head) - 2) | false → head
+)
+fn is_word(raw: text) → bool = raw ≠ "" ∧ (∀ c ∈ strings.chars(raw) · is_word_char(c))
+fn is_word_char(c: text) → bool ∈ bool where (
+  (c = "_" ⇒ self) ∧ (c ∈ { ":", "<", ">", " ", "!", "#", "&", "(", "[" } ⇒ ¬ self)
+)
+
+fn step_text(step: SymbolStep) → text
+  | SymbolStep.named { @name } → name.word()
+  | SymbolStep.as_trait { @ty, @tr } → "<" ++ ty.word() ++ " as " ++ tr ++ ">"
+  | SymbolStep.impl_block { @ty, @tr, @nth } → (
+    "impl "
+    ++ (match tr | none → "" | @name → name ++ " for ")
+    ++ ty.word()
+    ++ (match nth | 0 → "" | _ → "#" ++ strings.decimal(nth))
+  )
+  | SymbolStep.macro_step { @name } → name ++ "!"
+
+fn is_one_step(step: SymbolStep) → bool ∈ bool where (
+  match step
+  | SymbolStep.named { @name } → (
+    (is_word(name.head) ∧ name.args = none ⇒ self)
+    ∧ (
+      self
+      ⇒ (
+        name.head ≠ ""
+        ∧ ¬ starts_with(name.head, "impl ")
+        ∧ ¬ (starts_with(name.head, "<") ∧ strings.ends_with(name.word(), ">"))
+        ∧ ¬ strings.ends_with(name.word(), "!")
+      )
+    )
+  )
+  | SymbolStep.as_trait { @ty, @tr } → self ⇒ ty.head ≠ "" ∧ tr ≠ ""
+  | SymbolStep.impl_block { @ty, @tr, etc } → self ⇒ ty.head ≠ "" ∧ tr ≠ ""
+  | SymbolStep.macro_step { @name } → self ⇒ name ≠ ""
+)
+fn are_steps(steps: list[SymbolStep]) → bool
+  | [] → false
+  | [@last] → is_one_step(last)
+  | [@owner, ...@owned] → is_one_step(owner) ∧ ¬ (owner is impl_block) ∧ are_steps(owned)
+fn spelled(steps: list[SymbolStep]) → text
+  | [] → ""
+  | [@last] → step_text(last)
+  | [@owner, ...@rest] → step_text(owner) ++ "::" ++ spelled(rest)
+fn symbol_steps(raw: text) → list[SymbolStep] ∈ list[SymbolStep] where (
+  (self ≠ [] ⇒ are_steps(self) ∧ spelled(self) = raw)
+  ∧ (∀ steps ∈ list[SymbolStep] · are_steps(steps) ∧ spelled(steps) = raw ⇒ self = steps)
+  ∧ (is_plain_symbol(raw) ⇒ self ≠ [])
+)
+
+const word_chars: text = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+
+fn is_plain_word(raw: text) → bool = (
+  raw ≠ "" ∧ (∀ c ∈ strings.chars(raw) · strings.contains(word_chars, c))
+)
+fn is_plain_impl(raw: text) → bool = (
+  match (starts_with(raw, "<"), split_once(strings.tail(raw, length(raw) - 1), " as "))
+  | (true, (@ty, @tr)) → (
+    is_plain_word(ty) ∧ strings.ends_with(tr, ">") ∧ is_plain_word(strings.head(tr, length(tr) - 1))
+  )
+  | _ → false
+)
+fn is_plain_symbol(raw: text) → bool = (
+  match split_once(raw, "::")
+  | none → is_plain_word(raw)
+  | (@owner, @own) → (is_plain_word(owner) ∨ is_plain_impl(owner)) ∧ is_plain_word(own)
+)
+pub fn is_symbol_text(raw: text) → bool = is_plain_symbol(raw) ∨ symbol_steps(raw) ≠ []
+  rule it_is_a_text_that_reads_as_steps must then result ⇔ symbol_steps(raw) ≠ []
+
+section symbols_in_a_file
+
+fn owner_steps(symbol: Symbol) → list[SymbolStep] = (
+  match symbol_steps(symbol.text) | @steps → take(steps, length(steps) - 1)
+)
+fn last_step(steps: list[SymbolStep]) → SymbolStep? = nth(steps, length(steps) - 1)
+fn owner_type(symbol: Symbol) → StepName? = (
+  match last_step(owner_steps(symbol))
+  | SymbolStep.as_trait { @ty, etc } → ty
+  | SymbolStep.named { @name } → name
+  | _ → none
+)
+
+section finding_an_item_by_a_written_name
+
+enum Fit = exact | typed | ends | trait_path | ends_trait_path
+const looser_fits: list[Fit] = [Fit.typed, Fit.ends, Fit.trait_path, Fit.ends_trait_path]
+
+fn path_word(step: SymbolStep) → text
+  | SymbolStep.named { @name } → name.head
+  | SymbolStep.as_trait { @ty, etc } → ty.head
+  | @other → step_text(other)
+
+fn last_steps(steps: list[SymbolStep], wanted: int) → list[SymbolStep]? = (
+  match wanted ≤ length(steps) | true → drop(steps, length(steps) - wanted) | false → none
+)
+fn ends_written(mine: list[SymbolStep], written: list[SymbolStep]) → bool = (
+  last_steps(mine, length(written)) = written
+)
+fn ends_through_type(mine: list[SymbolStep], written: list[SymbolStep]) → bool = (
+  match last_steps(mine, length(written))
+  | none → false
+  | @tail → (each step ∈ tail · path_word(step)) = (each step ∈ written · step_text(step))
+)
+fn ends_by_trait(mine: list[SymbolStep], written: list[SymbolStep]) → bool = (
+  match last_steps(mine, length(written))
+  | none → false
+  | @tail → (∀ pair ∈ zip(tail, written) · steps_agree(pair.0, pair.1))
+)
+fn steps_agree(mine: SymbolStep, written: SymbolStep) → bool = (
+  mine = written
+  ∨ (
+    match (mine, written)
+    | (SymbolStep.as_trait { @ty, @tr }, SymbolStep.as_trait { ty = @ty2, tr = @tr2 }) → (
+      ty = ty2 ∧ same_trait(tr, tr2)
+    )
+    | (
+      SymbolStep.impl_block { @ty, @tr, @nth },
+      SymbolStep.impl_block { ty = @ty2, tr = @tr2, nth = @nth2 }
+    ) → ty = ty2 ∧ nth = nth2 ∧ tr ≠ none ∧ tr2 ≠ none ∧ same_trait(tr, tr2)
+    | _ → false
+  )
+)
+fn same_trait(a: text, b: text) → bool
+  rule a_shorter_path_names_the_same_trait must then (
+    same_trait("std::fmt::Display", "Display")
+    ∧ same_trait("Display", "fmt::Display")
+    ∧ same_trait("core::fmt::Display", "std::fmt::Display")
+    ∧ ¬ same_trait("a::Render", "b::Render")
+    ∧ ¬ same_trait("From<a::B>", "From<c::B>")
+  )
+  rule order_does_not_matter must then result = same_trait(b, a)
+
+fn fit(mine: Symbol, written: Symbol, generated: bool) → Fit? = (
+  match (symbol_steps(mine.text), symbol_steps(written.text))
+  | _ when mine = written → Fit.exact
+  | (@m, @w) when ends_through_type(m, w) ∧ length(m) = length(w) → Fit.typed
+  | (@m, @w) when ends_through_type(m, w) ∨ ends_written(m, w) → Fit.ends
+  | (@m, @w) when generated ∧ ends_by_trait(m, w) ∧ length(m) = length(w) → Fit.trait_path
+  | (@m, @w) when generated ∧ ends_by_trait(m, w) → Fit.ends_trait_path
+  | _ → none
+)
+  rule only_a_generated_item_fits_by_a_shorter_trait_path must when ¬ generated then (
+    result ∉ { Fit.trait_path, Fit.ends_trait_path }
+    ∧ (result ≠ none ⇒ fit(mine, written, true) = result)
+  )
+
+fn fits(item: CodeItem, written: Symbol, wanted: Fit) → bool = (
+  match item.symbol | none → false | @mine → fit(mine, written, item.macro_generated) = wanted
+)
+fn find_source(items: list[CodeItem], written: Symbol) → CodeItem? = (
+  match first(each item ∈ items where item.symbol = written · item)
+  | none → best_fit(items, written, looser_fits)
+  | @exact → exact
+)
+fn best_fit(items: list[CodeItem], written: Symbol, order: list[Fit]) → CodeItem?
+  | _, _, [] → none
+  | @items, @written, [@wanted, ...@looser] → (
+    match first(each item ∈ items where fits(item, written, wanted) · item)
+    | none → best_fit(items, written, looser)
+    | @found → found
+  )
+  rule it_is_one_of_the_items must then result = none ∨ result ∈ items
+
+pub rule a_top_level_item_is_no_ones_member must then (
+  ∀ a, b ∈ Symbol
+  · (a.same_member(b) ⇔ b.same_member(a)) ∧ (owner_type(a) = none ⇒ ¬ a.same_member(b))
+)
