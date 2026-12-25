@@ -267,6 +267,7 @@ mod tests {
                 .unwrap_or_else(|_| unreachable!()),
             component: None,
             refines: None,
+            phase_field: None,
             state_fields: Vec::new(),
             finite_fields: Vec::new(),
             inputs: Vec::new(),
