@@ -130,13 +130,26 @@ impl LiftScope {
     /// The packages it lifts from, as `surface` reads them.
     ///
     /// # Errors
-    /// Its folder holds no package or workspace the surface reads.
+    /// Its folder holds no package or workspace the surface reads, or no file the package's crate loads is its file or module.
     pub(crate) fn packages(&self, surface: &CodeSurface) -> Result<Vec<RepoDir>, LiftError> {
         match &self.0 {
-            Scope::File(file) => (surface.package_of(file))
-                .map(|package| vec![package.dir.clone()])
-                .ok_or_else(|| Unlifted::NoSource(file.clone()).into()),
-            Scope::Module { package, .. } | Scope::Crate(package) => (surface.package(package))
+            Scope::File(file) => {
+                let package = surface.package_of(file);
+                let package = package.ok_or_else(|| Unlifted::NoSource(file.clone()))?;
+                if !package.modules.contains(file) {
+                    return Err(Unlifted::Unloaded(file.clone()).into());
+                }
+                Ok(vec![package.dir.clone()])
+            }
+            Scope::Module { package, module } => {
+                let read = surface.package(package);
+                let read = read.ok_or_else(|| Unlifted::NoPackage(package.clone()))?;
+                if !(read.modules.iter()).any(|file| self.holds(package, file)) {
+                    return Err(Unlifted::NoModule(package.clone(), module.clone()).into());
+                }
+                Ok(vec![package.clone()])
+            }
+            Scope::Crate(package) => (surface.package(package))
                 .map(|_| vec![package.clone()])
                 .ok_or_else(|| Unlifted::NoPackage(package.clone()).into()),
             Scope::Workspace(dir) => (surface.members(dir))

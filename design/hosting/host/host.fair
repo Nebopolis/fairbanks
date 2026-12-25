@@ -1,0 +1,123 @@
+# fair
+via deliver.code { path = "../crates/host/fair-host", adopted = true, lang = rust }
+use foundation.os { OsErrorKind, os_error_failure }
+use language.base { Failure, Fails }
+use service { HostMode }
+
+section host_jobs
+
+pub type positive = int where self ≥ 1
+
+pub record JobAt { saved_mode: HostMode, ran: bool, checked_out: bool, refs: (int where self ≥ 0) }
+
+pub enum Backend = runtime | serving | external
+
+pub fn mode_of(asked: HostMode?, saved: HostMode, ran: bool) → HostMode?
+  | none, _, _ → saved
+  | @a, @s, true when a ≠ s → none
+  | @a, _, _ → a
+  rule r_a_job_keeps_the_mode_it_ran_in must when ran ∧ result ≠ none then result = saved
+  rule r_its_own_mode_is_never_refused must when asked = saved then result = saved
+  rule r_a_fresh_job_takes_the_mode_asked must when ¬ ran ∧ asked ≠ none then result = asked
+  rule r_no_other_mode_than_asked must when asked ≠ none ∧ result ≠ none then result = asked
+  rule r_a_start_that_asks_none_is_never_refused must when asked = none then result ≠ none
+
+pub fn backend_of(mode: HostMode) → Backend
+  | HostMode.background → Backend.runtime
+  | HostMode.in_session → Backend.serving
+  | HostMode.external → Backend.external
+
+pub fn room_of(mode: HostMode, cap: positive) → positive
+  | HostMode.in_session, _ → 1
+  | _, @c → c
+
+pub fn left_job_refusal(job: JobAt, claim_free: bool) → Failure?
+  | JobAt { checked_out = true, etc }, _ → Failure.refused
+  | JobAt { refs = 0, etc }, _ → Failure.not_found
+  | _, false → Failure.refused
+  | _, true → none
+  rule r_what_a_job_left_can_go must when ¬ job.checked_out ∧ job.refs > 0 ∧ claim_free then (
+    result = none
+  )
+  rule r_a_checked_out_job_keeps_its_refs must when result = none then (
+    ¬ job.checked_out ∧ claim_free
+  )
+
+section host_checks_from_a_folder
+
+pub enum CheckPlace = project_below | host_queue | in_place | check_checkout
+
+pub enum CheckRefused = nested_project | no_design | no_repository
+
+pub record CheckAt {
+  in_repository: bool,
+  in_project_below: bool,
+  asks_design: bool,
+  design_here: bool,
+  default_limits: bool,
+  host_answers: bool,
+  design_branch: bool
+}
+
+pub fn check_place(at: CheckAt) → CheckPlace ∪ CheckRefused = (
+  match (at.in_repository, at.in_project_below, at.asks_design, at.design_here)
+  | (false, _, true, true) → CheckPlace.in_place
+  | (false, _, _, _) → CheckRefused.no_repository
+  | (true, true, true, _) → CheckPlace.project_below
+  | (true, true, false, _) → CheckRefused.nested_project
+  | (true, false, true, false) → CheckRefused.no_design
+  | (true, false, _, _) → (
+    match (at.default_limits ∧ at.host_answers, at.asks_design ∧ ¬ at.design_branch)
+    | (true, _) → CheckPlace.host_queue
+    | (false, true) → CheckPlace.in_place
+    | (false, false) → CheckPlace.check_checkout
+  )
+)
+  rule r_a_declared_check_runs_on_a_snapshot must when ¬ at.asks_design ∧ result ∈ CheckPlace then (
+    result ∈ { CheckPlace.host_queue, CheckPlace.check_checkout }
+  )
+  rule r_a_limit_of_ones_own_is_never_dropped must when ¬ at.default_limits then (
+    result ≠ CheckPlace.host_queue
+  )
+  rule r_a_running_host_takes_what_it_can must when (
+    result ∈ { CheckPlace.in_place, CheckPlace.check_checkout } ∧ at.in_repository
+  ) then ¬ (at.default_limits ∧ at.host_answers)
+  rule r_a_job_with_its_own_design_branch_is_checked_with_it must when (
+    at.in_repository ∧ at.design_branch
+  ) then result ≠ CheckPlace.in_place
+  rule r_a_project_below_is_not_checked_as_the_top must when (
+    at.in_repository ∧ at.in_project_below
+  ) then result ∈ { CheckPlace.project_below, CheckRefused.nested_project }
+
+pub enum Committer = this_process | running_host
+
+pub fn committer(claim_free: bool, host_answers: bool) → Committer?
+  | true, _ → Committer.this_process
+  | false, true → Committer.running_host
+  | false, false → none
+
+section host_errors
+
+pub opaque record Error { cause: HostError }
+  provides Fails
+    op failure = this.cause.kind()
+
+enum Below = carry | check | agent
+
+enum HostError =
+  | unreadable
+  | project { kind: Failure }
+  | below { crate: Below, kind: Failure }
+  | os { kind: OsErrorKind }
+  | protocol { kind: Failure }
+  op kind(self) → Failure
+    | HostError.unreadable → Failure.invalid
+    | HostError.os { @kind } → os_error_failure(kind)
+    | HostError.project { @kind } → kind
+    | HostError.below { @kind, etc } → kind
+    | HostError.protocol { @kind } → kind
+
+pub fn error_of_project(kind: Failure) → Error
+  | Failure.refused → Error { cause = HostError.protocol { kind = Failure.refused } }
+  | @k → Error { cause = HostError.project { kind = k } }
+  rule r_the_kind_crosses_as_it_was must then result.failure() = kind

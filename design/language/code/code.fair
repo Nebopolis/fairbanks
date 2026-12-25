@@ -1,28 +1,179 @@
 # fair
-use std.strings { contains, ends_with }
-use language.base { PlainSteps, RepoPath, ShortHash }
+via deliver.code { path = "../crates/code/fair-code", adopted = true, lang = rust }
+use std.sets
+use std.strings
+use facts { LiftIndex }
+use language.base { BlobId, Cell, CrateName, DirName, Files, PlainSteps, RepoDir, RepoPath }
+use language.base { ShortHash, Unreadable, is_valid_cell }
 
-pub type NonNeg = int where self ≥ 0
+section code_languages
 
-pub type SymbolText = text where (
-  length(self) > 0
-  ∧ trim(self) = self
-  ∧ ¬ contains(self, " ")
-  ∧ ¬ contains(self, "\n")
-  ∧ ¬ contains(self, "#")
-  ∧ ¬ contains(self, "/")
-  ∧ ¬ starts_with(self, ":")
-  ∧ ¬ ends_with(self, ":")
-  ∧ ¬ contains(self, ":::")
+pub enum CodeLanguage = rust
+  pub op of_source(path: RepoPath) → CodeLanguage? = (
+    match extension_of(path) | "rs" → CodeLanguage.rust | _ → none
+  )
+  op build_dirs(self) → set[DirName]
+    | CodeLanguage.rust → { DirName { name = "target" } }
+  pub op index(self, code: CodeFiles, root: list[RepoPath]) → Result[CodeIndex, Unreadable]
+    rule an_index_holds_every_item_of_its_root_and_no_other must then (
+      match result
+      | Result.err { etc } → true
+      | Result.ok { @value } → (
+        value.items = items_of_root(value.code, root)
+        ∧ (∀ path ∈ root · CodeLanguage.of_source(path) ≠ none ⇒ value.code.was_asked(path))
+        ∧ (∀ path ∈ RepoPath · code.was_asked(path) ⇒ value.code.file(path) = code.file(path))
+      )
+    )
+    rule an_index_holds_the_edges_its_items_write must then (
+      match result
+      | Result.err { etc } → true
+      | Result.ok { @value } → (
+        value.bodies = CodeBodies.unread
+        ∧ (
+          ∀ key ∈ value.items
+          · ∀ e ∈ edges_read(value, key) · e ∈ value.edges ∨ e.to = EdgeTarget.item { key }
+        )
+        ∧ (∀ e ∈ value.edges · e.kind = EdgeKind.implements ∨ e ∈ edges_read(value, e.from))
+      )
+    )
+  pub op surface(self, code: CodeFiles, folders: list[RepoDir]) → Result[CodeSurface, Unreadable]
+    rule a_surface_holds_each_package_once must then (
+      match result
+      | Result.err { etc } → true
+      | Result.ok { @value } → sets.distinct(each package ∈ value.packages · package.dir)
+    )
+    rule a_method_belongs_to_the_type_its_signature_allows must then (
+      match result
+      | Result.err { etc } → true
+      | Result.ok { @value } → (
+        ∀ entry ∈ sets.entries(value.owners) · owner_fits(value.index.code, entry.0, entry.1)
+      )
+    )
+  pub op unconditional_surface(self, code: CodeFiles, folders: list[RepoDir]) → Result[
+    CodeSurface,
+    Unreadable
+  ]
+    rule it_gives_no_item_a_build_may_leave_out must then (
+      match result
+      | Result.err { etc } → true
+      | Result.ok { @value } → (
+        ∀ package ∈ value.packages
+        · (
+          ∀ export ∈ package.exports
+          · (
+            match export.named
+            | Named.item { @key } → value.index.code.unconditional_item(key) ≠ none
+            | _ → true
+          )
+        )
+      )
+    )
+pub fn every_build_dir → set[DirName] = sets.union_all(
+  each language ∈ CodeLanguage · language.build_dirs()
 )
 
+section what_a_revision_holds
+
+pub interface Blobs
+  ...Files
+  op blob(RepoPath) → Result[BlobId?, Unreadable]
+
+pub type NonNeg = int where self ≥ 0
+pub type SymbolText = text where is_symbol_text(self)
+
 pub record Symbol { text: SymbolText }
+  pub op name(self) → text? = (
+    match last_step(symbol_steps(self.text))
+    | SymbolStep.named { @name } → name.ident()
+    | SymbolStep.as_trait { @ty, etc } → ty.ident()
+    | SymbolStep.impl_block { @ty, etc } → ty.ident()
+    | _ → none
+  )
+  pub op in_trait_impl(self) → bool = (
+    match last_step(owner_steps(self)) | SymbolStep.as_trait { etc } → true | _ → false
+  )
+  pub op same_member(self, other: Symbol) → bool = (
+    last_step(symbol_steps(self.text)) = last_step(symbol_steps(other.text))
+    ∧ owner_type(self) ≠ none
+    ∧ owner_type(self) = owner_type(other)
+  )
+
 pub record ItemName { text: text }
 pub record ItemKey { path: PlainSteps, symbol: SymbolText }
+  pub op cell(self) → Cell? = (
+    match is_valid_cell(self.symbol) ∧ ¬ strings.contains(self.symbol, "\t")
+    | true → Cell { text = self.symbol }
+    | false → none
+  )
 pub record ItemFacts { text: text }
-pub record ReadFile { path: RepoPath, hash: ShortHash, is_source: bool }
+
+pub opaque record ReadFile {
+  pub path: RepoPath,
+  pub hash: ShortHash,
+  pub is_source: bool,
+  placement: Placement
+} where is_source ⇔ placement is source
+  pub op find(self, name: Cell) → ReadItem? = (
+    match self.is_source
+    | true → (
+      match symbol_steps(name.text) ≠ []
+      | false → none
+      | true → (
+        match find_source(items_of(self), Symbol { text = name.text })
+        | none → none
+        | @item → source_item(self, item)
+      )
+    )
+    | false → (
+      match find_named(
+        named_items_of(self),
+        split_steps(name.text, separator_of(self.path)),
+        format_of(self.path) ≠ FileFormat.json
+      )
+      | none → none
+      | @item → named_item(self, item)
+    )
+  )
+  pub op same_slice(self, other: ReadFile, slice: SourceSlice) → bool = (
+    self.is_source
+    ∧ other.is_source
+    ∧ slices_agree(text_of(self), slice_of(self, slice), text_of(other), slice_of(other, slice))
+  )
+  pub op same_code(self, other: ReadFile) → bool = (
+    self.same_slice(other, SourceSlice.production) ∧ self.same_slice(other, SourceSlice.test)
+  )
+  pub op same_non_help_code(self, other: ReadFile) → bool = (
+    self.same_slice(other, SourceSlice.logic) ∧ self.same_slice(other, SourceSlice.test)
+  )
+  pub op strip_comments(self, scope: CommentScope, since: ReadFile?) → list[SourceComment]? = (
+    match since
+    | _ when ¬ self.is_source → none
+    | none → comments_removed(comments_of(self), scope, [])
+    | @base when base.is_source → comments_removed(comments_of(self), scope, comments_of(base))
+    | _ → none
+  )
+
 pub record ReadItem { name: ItemName, key: ItemKey?, hash: ShortHash, line: (int where self ≥ 1)? }
-pub fn read_file_item(f: ReadFile, name: ItemName) → ReadItem? ∈ ReadItem?
+pub enum ItemContents = source { text: text } | keyed { hash: ShortHash }
+pub fn contents_of(file: ReadFile, item: ReadItem) → ItemContents ∈ ItemContents where (
+  match self
+  | ItemContents.source { etc } → item.key ≠ none
+  | ItemContents.keyed { @hash } → hash = item.hash
+)
+
+pub fn read_file_item(f: ReadFile, name: ItemName) → ReadItem? = first(
+  each found ∈ read_items(f) where found.name = name · found
+)
+  rule an_item_is_found_again_by_the_name_it_gave must when result ≠ none then result.name = name
+fn read_items(file: ReadFile) → list[ReadItem] = (
+  match file.is_source
+  | true → flatten(
+    each item ∈ items_of(file) · match source_item(file, item) | none → [] | @found → [found]
+  )
+  | false → (each item ∈ named_items_of(file) · named_item(file, item))
+)
+
+section code_items
 
 pub enum ItemKind =
   | function
@@ -43,3 +194,123 @@ pub enum ItemKind =
   | extern_block
   | use_
   | other
+  subset bodied = function | method | test
+  pub op case(self) → NameCase?
+    | { ItemKind.function, ItemKind.method, ItemKind.test } → NameCase.snake
+    | { ItemKind.module, ItemKind.macro_ } → NameCase.snake
+    | { ItemKind.struct_, ItemKind.union_, ItemKind.enum_ } → NameCase.pascal
+    | { ItemKind.variant, ItemKind.trait, ItemKind.type_alias } → NameCase.pascal
+    | { ItemKind.const_, ItemKind.static_ } → NameCase.upper
+    | _ → none
+
+pub record CodeItem {
+  symbol: Symbol?,
+  kind: ItemKind,
+  test: bool,
+  conditional: bool = false,
+  macro_generated: bool = false,
+  visibility: Visibility,
+  line: (int where self ≥ 1)?,
+  fingerprint: Fingerprint,
+  signature: CodeSignature? = none,
+  has_body: bool = false,
+  members: list[CodeItem] = []
+} where (
+  (kind = ItemKind.test ⇒ test)
+  ∧ (kind ∈ { ItemKind.use_, ItemKind.other } ⇒ symbol = none)
+  ∧ (signature ≠ none ⇒ kind ∈ ItemKind.bodied ∧ ¬ macro_generated)
+  ∧ (has_body ⇒ kind ∈ ItemKind.bodied)
+  ∧ (test ⇒ (∀ m ∈ members · m.test))
+)
+  pub op unconditional(self) → bool = ¬ self.test ∧ ¬ self.conditional
+  pub op value(self) → CodeConst?
+    rule only_a_constant_has_a_value must when result ≠ none then (
+      self.kind ∈ { ItemKind.const_, ItemKind.static_ }
+    )
+  pub op facts(self) → ItemFacts = facts_of(self)
+
+section code_references
+
+pub opaque record CodeIndex {
+  pub items: set[ItemKey],
+  code: CodeFiles,
+  edges: set[IndexEdge],
+  bodies: CodeBodies
+} where (
+  ∀ e ∈ edges
+  · e.from ∈ items ∧ (match e.to | EdgeTarget.item { @key } → key ∈ items ∧ key ≠ e.from | _ → true)
+)
+  pub op joined(self, outside: Outside) → CodeIndex = joined_index(self, outside)
+    rule a_join_keeps_the_calls_it_could_not_resolve must then (
+      ∀ item ∈ ItemKey · result.unresolved_calls(item) = self.unresolved_calls(item)
+    )
+  pub op item_references(self) → set[(ItemKey, ItemKey)] = item_references(self.edges)
+  pub op referring_items(self, to: ItemKey) → set[ItemKey] = (
+    each e ∈ self.edges where e.to = EdgeTarget.item { key = to } · e.from
+  )
+  pub op serde_plumbing(self, item: ItemKey) → bool = (
+    is_function(self.code, item)
+    ∧ (∃ e ∈ self.edges · e.kind = EdgeKind.plumbs ∧ e.to = EdgeTarget.item { key = item })
+  )
+  pub op unresolved_calls(self, item: ItemKey) → set[text] = unresolved_calls(self, item)
+  pub op acts(self, item: ItemKey) → bool = self.code.item(item) = none ∨ function_acts(self, item)
+pub enum Outside = scip { index: Scip } | rustc { index: LiftIndex }
+
+pub opaque record CodeSurface {
+  pub packages: list[Package],
+  names: map[(ItemKey, list[text]), Named],
+  owners: map[ItemKey, Owner],
+  pub index: CodeIndex
+}
+  pub op package(self, dir: RepoDir) → Package? = first(
+    each package ∈ self.packages where package.dir = dir · package
+  )
+  pub op package_of(self, path: RepoPath) → Package? = nearest_package(self.packages, path)
+  pub op rust_library(self, item: ItemKey, named: Named) → bool = (
+    match (named, self.package_of(RepoPath { steps = item.path }))
+    | (Named.external { @krate, etc }, @package) when package ≠ none → in_rust_library(
+      krate,
+      package
+    )
+    | _ → false
+  )
+  pub op constructor_of(self, method: ItemKey) → ItemKey? = (
+    match lookup(self.owners, method) | Owner.factory { @type_of } → type_of | _ → none
+  )
+  pub op shared_getter_of(self, method: ItemKey) → ItemKey? = (
+    match lookup(self.owners, method)
+    | Owner.receiver { @type_of, getter = true } → type_of
+    | _ → none
+  )
+  pub op carried_type(self, item: ItemKey) → ItemKey?
+    rule a_carried_type_is_declared_whatever_the_build must when result ≠ none then carries(
+      self.index.code,
+      result
+    )
+    rule only_a_receiver_leads_to_another_type must when result ≠ none ∧ result ≠ item then (
+      lookup(self.owners, item) is Owner.receiver
+    )
+    rule a_method_of_a_declared_type_carries_that_type must then (
+      match (self.index.code.unconditional_item(item), lookup(self.owners, item))
+      | (@found, Owner.receiver { @type_of, etc }) when (
+        found ≠ none ∧ ¬ carries(self.index.code, item) ∧ carries(self.index.code, type_of)
+      ) → result = type_of
+      | _ → true
+    )
+    rule a_declared_type_carries_itself must when carries(self.index.code, item) then result = item
+  pub op named(self, item: ItemKey, path: list[text]) → Named = (
+    match lookup(self.names, (item, path)) | none → Named.unread | @found → found
+  )
+  pub op joined(self, outside: Outside) → CodeSurface = CodeSurface {
+    ...self,
+    names = filled(self.names, outside_names(self.index, outside)),
+    index = self.index.joined(outside)
+  }
+
+section what_does_not_read
+
+pub enum CodeError = scip { why: text } | manifest { why: text }
+  pub op words(self) → text
+    | CodeError.scip { @why } → "not a SCIP index: " ++ why
+    | CodeError.manifest { @why } → "not a manifest: " ++ why
+pub fn same_fault(a: CodeError, b: CodeError) → bool = a is scip ⇔ b is scip

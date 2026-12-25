@@ -1,0 +1,209 @@
+# fair
+use std.graph
+use std.sets
+use hosting.layers { Direction }
+
+section skeleton_relocation
+
+fn relocation_refused(node: PlacedNode) → bool = (
+  node.stated.removed ≠ {} ∧ placed_after(node).files = {}
+)
+
+rule r_a_skeleton_moves_a_node_and_never_drops_it must then (
+  ∀ n ∈ PlacedNode · n.was.files ≠ {} ∧ ¬ relocation_refused(n) ⇒ placed_after(n).files ≠ {}
+)
+
+record EmptiedModules {
+  dropped: set[path],
+  roots: set[path],
+  found: set[path],
+  tied: set[path],
+  copied: set[path],
+  children: set[graph.edge[path]]
+}
+
+fn emptied_files(m: EmptiedModules) → set[path] ∈ set[path] where (
+  self ⊆ m.dropped ∖ (m.roots ∪ m.found ∪ m.tied ∪ m.copied)
+  ∧ (∀ e ∈ m.children · e.from ∈ self ⇒ e.to ∈ self)
+  ∧ (
+    ∀ f ∈ m.dropped ∖ (m.roots ∪ m.found ∪ m.tied ∪ m.copied ∪ self)
+    · ∃ e ∈ m.children · e.from = f ∧ e.to ∉ self
+  )
+)
+
+rule r_no_module_is_emptied_over_a_child_that_stays must then (
+  ∀ m ∈ EmptiedModules
+  · ∀ e ∈ m.children · e.to ∈ m.found ∪ m.tied ∪ m.copied ⇒ e.from ∉ emptied_files(m)
+)
+
+rule r_a_module_nothing_ties_or_copies_is_emptied must then (
+  ∀ m ∈ EmptiedModules
+  · (
+    ∀ f ∈ m.dropped
+    · (
+      f ∉ m.roots ∪ m.found ∪ m.tied ∪ m.copied ∧ (∀ e ∈ m.children · e.from ≠ f)
+      ⇒ f ∈ emptied_files(m)
+    )
+  )
+)
+
+rule r_a_root_is_never_emptied must then (
+  ∀ m ∈ EmptiedModules · sets.disjoint(emptied_files(m), m.roots) ∧ emptied_files(m) ⊆ m.dropped
+)
+
+section skeleton_copies
+
+const skeleton_room: int = 400
+const skeleton_task_room: int = 40
+
+record StructCopy {
+  visible_outside: bool,
+  fields: (int where self ≥ 0),
+  private_fields: (int where self ≥ 0),
+  derives_default: bool,
+  visible_constructor: bool,
+  visible_inspector: bool,
+  read_by_siblings: bool
+} where private_fields ≤ fields
+
+fn constructible(s: StructCopy) → bool = (
+  s.private_fields = 0 ∨ s.derives_default ∨ s.visible_constructor
+)
+
+fn inspectable(s: StructCopy) → bool = (
+  s.private_fields < s.fields ∨ s.fields = 0 ∨ ¬ s.read_by_siblings ∨ s.visible_inspector
+)
+
+rule r_a_struct_with_open_fields_can_be_made_and_read must then (
+  ∀ s ∈ StructCopy · s.private_fields = 0 ⇒ constructible(s) ∧ inspectable(s)
+)
+
+rule r_a_closed_struct_no_sibling_reads_needs_no_inspector must then (
+  ∀ s ∈ StructCopy
+  · (¬ s.read_by_siblings ⇒ inspectable(s)) ∧ (s.derives_default ⇒ constructible(s))
+)
+
+record CopyOffer {
+  moved: set[PlacedNode],
+  unwritten: set[path],
+  unreadable: set[path],
+  children: set[text],
+  declared: set[text],
+  agents_tests: text?,
+  shown: set[OfferedFieldRead],
+  structs: set[StructCopy],
+  tables: set[TableStruct],
+  exported: set[PublicItem],
+  lacks: Unrealized,
+  missing_ops: set[text],
+  missing_lints: set[text],
+  kept_citations: set[text]
+}
+
+record OfferedFieldRead { from: set[path], reached: set[path] }
+
+enum SkeletonGate =
+  | copies_read
+  | places_kept
+  | mod_lines
+  | reads_reached
+  | usable_structs
+  | keyed_tables
+  | nothing_leaks
+  | nodes_realized
+  | declared_ops
+  | crate_lints
+  | nothing_kept_cited
+  subset for_adopted = nothing_leaks | crate_lints
+
+fn copy_refuses(gate: SkeletonGate, offer: CopyOffer, adopted: bool, module_count: int) → bool
+  | for_adopted, _, false, _ → false
+  | copies_read, @o, _, _ → o.unwritten ∪ o.unreadable ≠ {}
+  | places_kept, @o, _, _ → (∃ n ∈ o.moved · relocation_refused(n))
+  | mod_lines, @o, _, _ → ¬ mod_lines_match(o.children, o.declared, o.agents_tests)
+  | reads_reached, @o, _, _ → (∃ r ∈ o.shown · ¬ (r.from ⊆ r.reached))
+  | usable_structs, @o, _, @n → (
+    n > 1 ∧ (∃ s ∈ o.structs · s.visible_outside ∧ ¬ (constructible(s) ∧ inspectable(s)))
+  )
+  | keyed_tables, @o, _, _ → (∃ t ∈ o.tables · ¬ keyed(t))
+  | nothing_leaks, @o, _, _ → (∃ i ∈ o.exported · leaks(i))
+  | nodes_realized, @o, _, _ → o.lacks.nodes ≠ {} ∨ o.lacks.items ≠ {}
+  | declared_ops, @o, _, _ → o.missing_ops ≠ {}
+  | crate_lints, @o, _, _ → o.missing_lints ≠ {}
+  | nothing_kept_cited, @o, _, _ → o.kept_citations ≠ {}
+
+fn skeleton_accepts(
+  direction: Direction,
+  offer: CopyOffer,
+  adopted: bool,
+  module_count: int
+) → bool = (
+  direction = Direction.carry
+  ⇒ (∀ g ∈ SkeletonGate · ¬ copy_refuses(g, offer, adopted, module_count))
+)
+
+rule r_an_accepted_skeleton_can_be_filled must then (
+  ∀ o ∈ CopyOffer
+  · (
+    ∀ adopted ∈ bool
+    · (
+      ∀ n ∈ int
+      · (
+        skeleton_accepts(Direction.carry, o, adopted, n)
+        ⇒ (
+          o.unwritten = {}
+          ∧ o.lacks.nodes = {}
+          ∧ o.lacks.items = {}
+          ∧ o.missing_ops = {}
+          ∧ o.children ⊆ o.declared
+          ∧ (∀ p ∈ o.moved · p.was.files ≠ {} ⇒ placed_after(p).files ≠ {})
+          ∧ (∀ r ∈ o.shown · r.from ⊆ r.reached)
+          ∧ (∀ t ∈ o.tables · keyed(t))
+        )
+      )
+    )
+  )
+)
+
+rule r_a_struct_other_modules_read_can_be_made_and_read must then (
+  ∀ o ∈ CopyOffer
+  · (
+    ∀ adopted ∈ bool
+    · (
+      ∀ s ∈ o.structs
+      · (
+        s.visible_outside ∧ s.read_by_siblings ∧ skeleton_accepts(Direction.carry, o, adopted, 2)
+        ⇒ (
+          (s.derives_default ∨ s.visible_constructor ∨ s.private_fields = 0)
+          ∧ (s.visible_inspector ∨ s.private_fields < s.fields ∨ s.fields = 0)
+        )
+      )
+    )
+  )
+)
+
+rule r_a_struct_no_module_can_make_or_read_is_refused must then (
+  ∀ o ∈ CopyOffer
+  · (
+    ∀ s ∈ o.structs
+    · (
+      s.visible_outside ∧ (¬ constructible(s) ∨ ¬ inspectable(s))
+      ⇒ (
+        ¬ skeleton_accepts(Direction.carry, o, false, 2)
+        ∧ ¬ copy_refuses(SkeletonGate.usable_structs, o, true, 1)
+      )
+    )
+  )
+)
+
+rule r_only_an_adopted_crate_s_copy_is_held_to_its_lints must then (
+  ∀ o ∈ CopyOffer
+  · (
+    ¬ copy_refuses(SkeletonGate.crate_lints, o, false, 1)
+    ∧ (o.missing_lints ≠ {} ⇒ ¬ skeleton_accepts(Direction.carry, o, true, 1))
+  )
+)
+
+rule r_a_body_costs_more_than_a_stub must then (
+  bodies_room < skeleton_room ∧ bodies_task_room < skeleton_task_room
+)

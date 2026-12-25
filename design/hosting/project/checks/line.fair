@@ -1,0 +1,139 @@
+# fair
+use language.base { TreeId }
+use std.clock
+use std.lock
+use std.observed { observed }
+use std.sets { set_of }
+
+section whose_turn_the_shared_target_is
+
+enum PlaceState = waiting | holding | gone
+
+enum PlaceEvent =
+  | look { ahead: (int where self ≥ 0), tried: bool, took: bool } via observed
+  | says_what_it_is via observed
+  | gives_up via observed
+  | drops via observed
+
+const passed_looks: int = 3
+
+record Place { state: PlaceState, free: (int where self ≥ 0), target: lock.lock, says: Holder? }
+
+fn may_go(ahead: int, free: int) = ahead = 0 ∨ free ≥ passed_looks × ahead
+
+effect count_free(took: bool) writes free
+  rule a_look_that_found_it_free_counts must when took then free' = free + 1
+  rule a_look_that_found_it_held_starts_again must when ¬ took then free' = 0
+
+effect say writes says
+  rule those_who_wait_can_read_it must then says' ≠ none
+
+effect let_go writes says, target.state do lock.release(target)
+  rule it_says_nothing_more must then says' = none
+
+machine place_in_line over Place.state on PlaceEvent initial waiting terminal gone
+  waiting on look { @ahead, @tried, @took }
+    | took ∧ may_go(ahead, free + 1) → holding do lock.acquire(target)
+    | tried ∧ ahead > 0 → stay do count_free(took)
+    | else → stay
+  waiting on gives_up, drops → gone
+  waiting on says_what_it_is → stay
+  holding on says_what_it_is → stay do say
+  holding on drops → gone do let_go
+  holding on look, gives_up → stay
+  rule the_target_has_one_holder must then state = holding ⇔ target.state = lock.lock_state.held
+  rule only_the_holder_says_it_holds must then says ≠ none ⇒ state = holding
+
+section what_the_holder_says_of_itself
+
+record Holder { check: CheckId?, build: int, step: int, within: duration }
+
+fn stepped(h: Holder, within: duration?) → Holder = Holder {
+  ...h,
+  step = h.step + 1,
+  within = match within | none → h.within | @w → w
+}
+
+rule r_a_step_is_seen_by_those_who_wait must then ∀ h ∈ Holder · ∀ w ∈ duration? · stepped(h, w) ≠ h
+
+section which_files_a_build_must_see_as_new
+
+const log_kept: int = 64
+
+const measured_every: int = 16
+
+record Log {
+  next: (int where self ≥ 0),
+  unmeasured: (int where self ≥ 0),
+  builds: list[TreeId]
+} where length(builds) ≤ next
+
+fn built_since(l: Log, last: int?) → list[TreeId]? = (
+  match last
+  | none → none
+  | @n when n < l.next ∧ n + 1 ≥ l.next - length(l.builds) → drop(
+    l.builds,
+    n + 1 - (l.next - length(l.builds))
+  )
+  | _ → none
+)
+
+fn pushed(l: Log, tree: TreeId) → Log = Log {
+  next = l.next + 1,
+  unmeasured = l.unmeasured + 1,
+  builds = newest(l.builds ++ [tree])
+}
+
+fn newest(builds: list[TreeId]) → list[TreeId] = (
+  match length(builds) > log_kept | true → drop(builds, length(builds) - log_kept) | false → builds
+)
+
+enum Stamped = every_file | files_that_differ_from { trees: set[TreeId] }
+
+fn stamped(l: Log, last: int?, tree: TreeId, trees_kept: bool) → Stamped = (
+  match (match trees_kept | true → built_since(l, last) | false → none)
+  | none → Stamped.every_file
+  | @built → Stamped.files_that_differ_from { trees = set_of(built) ∖ { tree } }
+)
+
+fn measured(l: Log, bytes: int, cap: int) → Log = (
+  match (l.unmeasured ≥ measured_every, bytes > cap)
+  | (false, _) → l
+  | (true, false) → Log { ...l, unmeasured = 0 }
+  | (true, true) → Log { ...l, unmeasured = 0, builds = [] }
+)
+
+rule r_a_measure_never_hides_a_build_from_a_checkout must then (
+  ∀ l ∈ Log
+  · (
+    ∀ b, c ∈ int
+    · (
+      ∀ n ∈ int
+      · (
+        measured(l, b, c) = l
+        ∨ (
+          match built_since(measured(l, b, c), n)
+          | none → true
+          | @seen → seen = built_since(l, n) ∨ seen = []
+        )
+      )
+    )
+  )
+)
+
+rule r_no_build_of_another_tree_is_taken_for_this_ones must then (
+  ∀ l ∈ Log
+  · (
+    ∀ a, b ∈ TreeId
+    · (
+      a ≠ b
+      ⇒ (
+        stamped(pushed(l, a), l.next - 1, b, false) = Stamped.every_file
+        ∧ (
+          stamped(pushed(l, a), l.next - 1, b, true)
+          ∈ { Stamped.every_file, Stamped.files_that_differ_from { trees = { a } } }
+        )
+      )
+    )
+  )
+)

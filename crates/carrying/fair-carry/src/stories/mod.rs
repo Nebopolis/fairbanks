@@ -1201,7 +1201,7 @@ fn an_index_failure_does_not_block_adoption_or_settle() {
     );
 }
 
-/// Deleting `.fair/carry` resets a repository for fresh adoption: `first_tip` stays at `head` even when later commits sit above the deletion commit.
+/// Deleting the carry record resets a repository for fresh adoption: `first_tip` stays at `head` even when later commits sit above the deletion commit.
 #[test]
 fn first_tip_stays_at_head_when_carry_record_was_deleted() {
     let files = notes(1, Some(("color\n", "Some colors.\n")));
@@ -1238,7 +1238,7 @@ fn first_tip_only_steps_back_when_commit_changed_lagging_output_and_stops_before
     let carry = fair_propagate::CarryRecord::path();
     let carry_text = story.text(&story.head(), &carry).unwrap();
 
-    // Hand-edit a carried output, then touch only `.fair/carry` in a later commit.
+    // Hand-edit a carried output, then touch only the carry record in a later commit.
     let _hand_edit = story.edit(
         &[("notes0/color.txt", Some("hand edited\n"))],
         "Hand edit carried output",

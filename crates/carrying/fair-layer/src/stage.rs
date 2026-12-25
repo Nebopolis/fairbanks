@@ -183,7 +183,7 @@ impl Stage {
         }
     }
 
-    /// Its part in its kind's kept folder, `.fair/NAME/KEY/LAYER/`: the one part under `.fair/` the engine lets the stage write, and the part a land removes with the stage.
+    /// Its part in its kind's kept folder, `NAME/KEY/LAYER/`: the one part of the shared folder the engine lets the stage write, and the part a land removes with the stage.
     #[must_use]
     pub fn kept(&self) -> RepoDir {
         self.layer.kept_of(self.deliverable)
