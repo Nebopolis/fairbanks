@@ -182,9 +182,6 @@ pub(crate) struct DocConfig {
 
 /// The path `rel` gives, where it names a Markdown file inside a folder.
 fn markdown_inside(rel: &str) -> Option<RepoPath> {
-    if rel.is_empty() || rel.starts_with('/') || rel.contains("..") {
-        return None;
-    }
     let path = rel.parse::<RepoPath>().ok()?;
     let markdown = path.extension()?.eq_ignore_ascii_case("md");
     markdown.then_some(path)

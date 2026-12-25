@@ -128,7 +128,7 @@ pub use fair_git::{
 
 pub use confirming::Compared;
 pub(crate) use confirming::{ConfirmArgs, Confirmed, Stale, Uncompared};
-pub use folder::{DesignWrites, IndexFile, NoBase};
+pub use folder::{DesignWrites, FolderLift, IndexFile, NoBase};
 pub use machine::OrchestratorCommand;
 pub use message::CommitText;
 pub use message::{AnswerTrailer, NewMessage};
@@ -143,7 +143,7 @@ pub(crate) use tool::{EditCall, NamedCodeFile, NamedScope, SettleRow};
 pub(crate) use tying::{TieArgs, TieRefused, TiesChanged};
 
 use fair_lang::{DoubtedTarget, EditRequest, LayerName, NodeName, Std, TopicWord};
-pub use fair_lift::{LiftKinds, LiftReach, LiftScope, ModulePath};
+pub use fair_lift::{LeftOut, LiftKinds, LiftReach, LiftScope, ModulePath};
 use fair_ties::{CodeDeliverable, TiesTable};
 
 /// The codes of the `project` kind, which the project states of its declarations.
@@ -422,6 +422,8 @@ pub(crate) enum ProjectRefused {
     },
     /// The design main moved since the finish read it.
     DesignMainMoved,
+    /// The job's design branch holds a commit the finish did not read, so the finish would lose it.
+    JobDesignMoved,
     /// The checkout's own edits of these files do not merge with the design laid in it, or do not read, so a start writes nothing.
     #[non_exhaustive]
     Unfollowed {

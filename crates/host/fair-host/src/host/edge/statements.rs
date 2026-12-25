@@ -420,6 +420,7 @@ fn handed(
         return Ok(None);
     }
     let on = CheckOn::worker(&job.repo, worktree.dir(), &local, input)?;
+    let kept = carrying.handed_edits(&job.engine, &job.repo, task, (input, &standing), &diff)?;
     if let Some(grant) = grant {
         let outside: Vec<fair_base::RepoPath> = diff
             .keys()
@@ -434,6 +435,7 @@ fn handed(
         on,
         diff,
         originals,
+        kept,
         submitted,
     }))
 }

@@ -10,11 +10,12 @@ fn move_name(one: RefMove) → RefName
   | RefMove.point { @name, etc } → name
   | RefMove.move { @name, etc } → name
   | RefMove.delete { @name } → name
+  | RefMove.delete_from { @name, etc } → name
 
 fn move_target(one: RefMove) → ObjectId?
   | RefMove.point { @to, etc } → to
   | RefMove.move { @to, etc } → to.object()
-  | RefMove.delete { etc } → none
+  | { RefMove.delete { etc }, RefMove.delete_from { etc } } → none
 
 fn move_expects(refs: map[RefName, ObjectId], one: RefMove) → bool = (
   match one
@@ -23,6 +24,7 @@ fn move_expects(refs: map[RefName, ObjectId], one: RefMove) → bool = (
     | none → lookup(refs, name) = none ∨ move_done(refs, one)
     | @w → lookup(refs, name) = w.object()
   )
+  | RefMove.delete_from { @name, @was } → lookup(refs, name) = was.object()
   | _ → true
 )
 
@@ -60,7 +62,17 @@ fn moved_or_kept(
   match (refs_moved(refs, moves), result)
   | (RefsMoved.moved { refs = @all }, Result.ok { etc }) → later = all
   | (RefsMoved.moved { etc }, Result.err { @error }) → (
-    error.cause is Cause.store ∧ some_moved(refs, moves, later)
+    match error.cause
+    | Cause.store { etc } → later = refs
+    | Cause.part_moved { refs = @left, etc } → (
+      left ≠ []
+      ∧ some_moved(refs, moves, later)
+      ∧ (
+        ∀ name ∈ sets.keys(refs) ∪ sets.keys(later)
+        · lookup(later, name) ≠ lookup(refs, name) ⇒ name ∈ left
+      )
+    )
+    | _ → false
   )
   | (RefsMoved.stale, Result.ok { etc }) → false
   | (RefsMoved.stale, Result.err { @error }) → (

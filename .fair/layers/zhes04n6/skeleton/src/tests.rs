@@ -18,9 +18,10 @@ use crate::ProjectCommit;
 use crate::layouts::Layout;
 use crate::{
     Cause, Claim, DesignAtFinish, DesignEnded, DesignFinished, DesignOutcome, Diff, EnvMark,
-    FileMode, Folder, GitCaller, Identity, JournalEntry, LandKey, LandRun, Landing, LiftKinds,
-    LiftReach, LiftScope, Lined as _, Machine, Mode, MovedLand, NewMessage, Opening, ProjectError,
-    ProjectFailed, ProjectRefused, ReadCommit, Repository, TookAs, TreeFile, ViewCommit,
+    FileMode, Folder, GitCaller, Identity, JournalEntry, JournalStep, LandKey, LandRun, Landing,
+    LiftKinds, LiftReach, LiftScope, Lined as _, Machine, Mode, MovedLand, NewMessage, Opening,
+    ProjectError, ProjectFailed, ProjectRefused, ReadCommit, Repository, TookAs, TreeFile,
+    ViewCommit,
 };
 use fair_base::{
     BlobId, BranchName, CommitId, Fails as _, Failure, Files, FilesAs as _, Plainly, RepoDir,
@@ -145,6 +146,16 @@ fn a_tooled_land_that_moved_both_branches_is_read_back_after_a_restart_and_one_t
  {
      todo!()
  }
+
+/// Runs a land of `commit` from `onto` on `work` as the change `c1`, or reads it back.
+fn run_c1(repo: &Repository, claim: &Claim, find: bool, of: (&ReadCommit, &ViewCommit)) -> LandRun {
+    todo!()
+}
+
+#[test]
+fn a_land_whose_host_ended_between_its_refs_is_read_back_as_landed_with_the_rest_moved() {
+    todo!()
+}
 
 /// A change built on the read commit `onto` that writes `code` to `a.txt` and `design` to the project's root file.
 fn tooled_change(
@@ -294,6 +305,21 @@ fn a_finish_refuses_an_uncommitted_edit_in_a_kept_folder_unless_it_drops_the_des
 
 #[test]
 fn a_finish_merges_a_kept_folder_into_the_design_main_and_the_next_job_lays_it_off_its_branch() {
+    todo!()
+}
+
+/// A repository whose checkout started once and whose job on `one`, in a worktree, landed `suite/one.spec`: the repository's folder, the folder of the worktree and of the merge's copies, and the job.
+fn finishing_job() -> (fair_os::Scratch, fair_os::Scratch, (Claim, Repository)) {
+    todo!()
+}
+
+#[test]
+fn a_finish_never_drops_a_design_commit_made_after_it_was_decided() {
+    todo!()
+}
+
+#[test]
+fn a_finish_whose_merge_the_design_main_moved_on_from_counts_as_applied() {
     todo!()
 }
 

@@ -3,11 +3,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{Digest, Files, NodeKey, PartKey, RepoDir, RepoPath};
+use fair_form::Format as _;
 use fair_lang::{Deliverable, HeadedPath, HeadedTarget};
 use fair_layer::{LayerError, Over};
 
-use crate::markdown::{Cut, extract_links, heading_anchors, heading_slugs};
-use crate::page::{DocConfig, DocKind, page_text};
+use crate::markdown::{Cut, extract_links, heading_anchors, page_anchors};
+use crate::page::{DocConfig, DocKind, DocTarget, PageText, page_text};
 
 /// One Markdown file in the project's documentation catalog.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -80,6 +81,12 @@ impl DocCatalog {
             .iter()
             .filter(|page| page.deliverable != own_deliverable)
             .collect()
+    }
+
+    /// The other deliverables' pages the index of `target` lists.
+    pub(crate) fn listed_by(&self, target: &DocTarget) -> Vec<&CatalogPage> {
+        let config = target.config();
+        self.indexed_pages(target.key(), &config.indexes, config.kind.is_hub())
     }
 
     /// Returns pages belonging to deliverables explicitly named in `indexes`, or all sibling
@@ -192,8 +199,8 @@ pub(crate) fn relative_md_path(from_file: &RepoPath, to_file: &RepoPath) -> Stri
     if out.is_empty() {
         return String::new();
     }
-    let joined = out.join("/");
-    if joined.starts_with("..") {
+    let joined = percent_encoded(&out.join("/"));
+    if out[0] == ".." {
         joined
     } else {
         format!("./{joined}")
@@ -209,7 +216,7 @@ pub(crate) fn validate_links(
     overrides: &BTreeMap<RepoPath, String>,
 ) -> Result<Vec<String>, LayerError> {
     let mut problems = Vec::new();
-    let own_slugs = heading_slugs(markdown);
+    let own_slugs = page_anchors(markdown);
     let mut target_slugs: BTreeMap<RepoPath, BTreeSet<String>> = BTreeMap::new();
 
     for link in extract_links(markdown) {
@@ -218,9 +225,10 @@ pub(crate) fn validate_links(
             continue;
         }
         let (raw_path, fragment) = match dest.split_once('#') {
-            Some((p, f)) => (p, Some(f)),
+            Some((p, f)) => (p, Some(percent_decoded(f))),
             None => (dest, None),
         };
+        let fragment = fragment.as_deref();
 
         if raw_path.is_empty() {
             if let Some(anchor) = fragment
@@ -234,12 +242,16 @@ pub(crate) fn validate_links(
             continue;
         }
 
-        let Some(resolved) = resolve_relative_link(file, raw_path) else {
-            problems.push(format!(
-                "{}:{}: link `[{}]({dest})` points outside the repository or uses an invalid relative path",
-                file, link.line, link.label
-            ));
-            continue;
+        let resolved = match resolve_relative_link(file, raw_path) {
+            Some(LinkPlace::At(path)) => path,
+            Some(LinkPlace::Top) => continue,
+            None => {
+                problems.push(format!(
+                    "{}:{}: link `[{}]({dest})` points outside the repository or uses an invalid relative path",
+                    file, link.line, link.label
+                ));
+                continue;
+            }
         };
 
         if let Some(target_text) = overrides.get(&resolved) {
@@ -250,7 +262,7 @@ pub(crate) fn validate_links(
             {
                 let slugs = target_slugs
                     .entry(resolved.clone())
-                    .or_insert_with(|| heading_slugs(target_text));
+                    .or_insert_with(|| page_anchors(target_text));
                 if !slugs.contains(anchor) {
                     problems.push(format!(
                         "{}:{}: broken cross-page anchor `#{anchor}` in link `[{}]({dest})`; heading slug does not exist in `{resolved}`",
@@ -273,7 +285,7 @@ pub(crate) fn validate_links(
                     let target_text = page_text(files, &resolved)?.unwrap_or_default();
                     target_slugs
                         .entry(resolved.clone())
-                        .or_insert_with(|| heading_slugs(&target_text))
+                        .or_insert_with(|| page_anchors(&target_text))
                 };
                 if !slugs.contains(anchor) {
                     problems.push(format!(
@@ -310,13 +322,53 @@ fn is_external_url(dest: &str) -> bool {
         || lower.starts_with("data:")
 }
 
+/// `text` with each `%XX` read as its byte, as a browser reads a link; as it stands where the bytes are no text.
+fn percent_decoded(text: &str) -> String {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&first, after)) = rest.split_first() {
+        let code = after
+            .first_chunk::<2>()
+            .filter(|_| first == b'%')
+            .and_then(|[high, low]| {
+                let digit = |byte: u8| char::from(byte).to_digit(16);
+                u8::try_from(digit(*high)? * 16 + digit(*low)?).ok()
+            });
+        bytes.push(code.unwrap_or(first));
+        rest = if code.is_some() { &after[2..] } else { after };
+    }
+    PageText::read_bytes(&bytes).map_or_else(|_| text.to_owned(), |PageText(read)| read)
+}
+
+/// `path` with each character that would end or change a Markdown link written as `%XX`.
+fn percent_encoded(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for ch in path.chars() {
+        match ch {
+            '%' => out.push_str("%25"),
+            ' ' => out.push_str("%20"),
+            '#' => out.push_str("%23"),
+            '?' => out.push_str("%3F"),
+            '(' => out.push_str("%28"),
+            ')' => out.push_str("%29"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Where a relative link leads.
+enum LinkPlace {
+    /// The repository's top folder.
+    Top,
+    /// A file or folder below it.
+    At(RepoPath),
+}
+
 /// Resolves a relative link path written in `from_file` against the repository root.
-fn resolve_relative_link(from_file: &RepoPath, raw_path: &str) -> Option<RepoPath> {
-    let clean = raw_path
-        .split('?')
-        .next()
-        .unwrap_or(raw_path)
-        .trim_end_matches('/');
+fn resolve_relative_link(from_file: &RepoPath, raw_path: &str) -> Option<LinkPlace> {
+    let clean = percent_decoded(raw_path.split('?').next().unwrap_or(raw_path));
+    let clean = clean.trim_end_matches('/');
     if clean.is_empty() || clean.starts_with('/') {
         return None;
     }
@@ -334,9 +386,9 @@ fn resolve_relative_link(from_file: &RepoPath, raw_path: &str) -> Option<RepoPat
         }
     }
     if stack.is_empty() {
-        return None;
+        return Some(LinkPlace::Top);
     }
-    stack.join("/").parse::<RepoPath>().ok()
+    (stack.join("/").parse().ok()).map(LinkPlace::At)
 }
 
 #[cfg(test)]
@@ -371,5 +423,50 @@ mod tests {
         let bad = "# Guide\n\nSee [Missing](#nope), [Bad anchor](./arch.md#missing), and [Gone](./none.md).\n";
         let errs = validate_links(&guide, bad, &files, &BTreeMap::new()).expect("validate");
         assert_eq!(errs.len(), 3, "{errs:?}");
+    }
+
+    #[test]
+    fn a_link_reads_as_github_reads_it() {
+        let guide: RepoPath = "docs/guide.md".parse().expect("path");
+        let files: BTreeMap<RepoPath, String> = BTreeMap::from([
+            (
+                "docs/my notes.md".parse().expect("path"),
+                "# Notes\n\n## Café\n\n<a name=\"by-hand\"></a>Text.\n".to_owned(),
+            ),
+            (
+                "docs/a/b.md".parse().expect("path"),
+                "# See [this](../guide.md)\n".to_owned(),
+            ),
+        ]);
+        let problems =
+            |text: &str| validate_links(&guide, text, &files, &BTreeMap::new()).expect("validate");
+        for link in [
+            "my%20notes.md",
+            "<my notes.md>",
+            "my%20notes.md#café",
+            "my%20notes.md#caf%C3%A9",
+            "my%20notes.md#by-hand",
+            "a/b.md#see-this",
+            "../",
+            "..",
+            "a/",
+            "#here",
+        ] {
+            let page = format!("# Guide\n\n<a id=\"here\"></a>\n\n[x]({link})\n");
+            assert_eq!(problems(&page), Vec::<String>::new(), "{link}");
+        }
+        for link in [
+            "my%20note.md",
+            "my%2",
+            "my%20notes.md#nope",
+            "../../",
+            "../../out.md",
+            "%2e%2e/%2e%2e/out.md",
+            "#there",
+        ] {
+            let page =
+                format!("# Guide\n\n<a id=\"here\"></a>\n\n`<a id=\"there\">`\n\n[x]({link})\n");
+            assert_eq!(problems(&page).len(), 1, "{link}");
+        }
     }
 }

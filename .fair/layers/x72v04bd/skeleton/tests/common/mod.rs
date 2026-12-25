@@ -132,6 +132,7 @@ pub(crate) struct FakeBackend {
 
 #[derive(Debug, Default)]
 struct LaunchControl {
+    panics: bool,
     fail_remaining: usize,
     failed: usize,
     retires_failing: usize,
@@ -223,6 +224,11 @@ impl FakeBackend {
 
     /// Fails the next `count` launch attempts with a runtime error.
     pub(crate) fn fail_launches(&self, count: usize) {
+        todo!()
+    }
+
+    /// Makes the next launch attempt panic.
+    pub(crate) fn panic_launch(&self) {
         todo!()
     }
 

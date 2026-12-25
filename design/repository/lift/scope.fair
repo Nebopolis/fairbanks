@@ -49,8 +49,8 @@ record ItemRead {
 
 record OpOf { trait: ItemKey, method: ItemKey, name: CodeIdent, for: ItemKey? }
 
-enum HeldKind = type_node | interface_node | op_node | other_node
-record HeldNode { node: NodePath, kind: HeldKind }
+enum HeldKind = type_node | interface_node | op_node | effect_node | fn_node | other_node
+record HeldNode { node: NodePath, kind: HeldKind, members: set[Name]? = none }
 
 record Reading {
   items: map[ItemKey, ItemRead],
@@ -60,6 +60,8 @@ record Reading {
   tied: map[ItemKey, list[HeldNode]],
   held: map[FolderPath, set[Name]],
   core: set[Name],
+  sees_below: set[FolderPath],
+  outside_args: map[OutsideType, int],
   declares_kinds: bool,
   bodies: CodeBodiesKind,
   uses: set[graph.edge[ItemKey]],
@@ -93,8 +95,15 @@ fn scope_packages(r: Reading, scope: Scope) → list[RepoDir]
   | @r, Scope.module { @package, etc } → packages_among(r, [package])
   | @r, Scope.krate { @package } → packages_among(r, [package])
   | @r, Scope.workspace { @dir } → (
-    match lookup(r.members, dir) | none → [] | @members → packages_among(r, members)
+    match lookup(r.members, dir)
+    | none when stands_alone_at(r, dir) → [dir]
+    | none → []
+    | @members → packages_among(r, members)
   )
+
+fn stands_alone_at(r: Reading, dir: RepoDir) → bool = (
+  match lookup(r.packages, dir) | none → false | @p → p.workspace = none
+)
 
 fn packages_among(r: Reading, dirs: list[RepoDir]) → list[RepoDir] = (
   each dir ∈ dirs where lookup(r.packages, dir) ≠ none · dir
@@ -117,7 +126,9 @@ fn scope_refusal(r: Reading, scope: Scope) → Unlifted?
   | @r, Scope.krate { @package } when lookup(r.packages, package) = none → Unlifted.no_package {
     dir = package
   }
-  | @r, Scope.workspace { @dir } when lookup(r.members, dir) = none → Unlifted.no_workspace { dir }
+  | @r, Scope.workspace { @dir } when (
+    lookup(r.members, dir) = none ∧ ¬ stands_alone_at(r, dir)
+  ) → Unlifted.no_workspace { dir }
   | _, _ → none
   rule r_a_scope_is_read_where_its_package_loads_a_file_of_it must when ¬ (
     scope is Scope.workspace

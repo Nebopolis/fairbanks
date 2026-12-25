@@ -20,6 +20,8 @@ use crate::{LiftReach, LiftScope};
 pub(crate) struct Plan<'a> {
     /// Each item it writes a node for, and how much of it.
     items: BTreeMap<ItemKey, Planned>,
+    /// Each item it would write a node for but that a row ties, with the reach that node would have.
+    tied: BTreeMap<ItemKey, LiftReach>,
     /// The type and the impl of each planned member of an impl.
     owners: BTreeMap<ItemKey, Owner<'a>>,
     /// Each impl of the root, with what its type and its trait name.
@@ -191,6 +193,7 @@ impl<'a> Plan<'a> {
         };
         let mut plan = Plan {
             items: BTreeMap::new(),
+            tied: BTreeMap::new(),
             owners: BTreeMap::new(),
             impls: impls(&reading),
         };
@@ -222,7 +225,12 @@ impl<'a> Plan<'a> {
             plan.inside(&reading, scope, scoped);
             plan.close(&reading, scoped);
         }
-        plan.items.retain(|key, _| !reading.tied(key));
+        let (held, items) =
+            (std::mem::take(&mut plan.items).into_iter()).partition(|(key, _)| reading.tied(key));
+        plan.items = items;
+        plan.tied = BTreeMap::into_iter(held)
+            .map(|(key, planned)| (key, Planned::reach(planned)))
+            .collect();
         plan.owners.retain(|key, _| !reading.tied(key));
         plan
     }
@@ -400,6 +408,12 @@ impl<'a> Plan<'a> {
         self.items
             .iter()
             .map(|(key, planned)| (key, planned.reach()))
+    }
+
+    /// Each item it would plan but that a row ties, with the reach its node would have, in the order
+    /// of its key.
+    pub(crate) fn tied(&self) -> &BTreeMap<ItemKey, LiftReach> {
+        &self.tied
     }
 
     /// The type and the impl of a planned member of an impl.

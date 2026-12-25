@@ -50,8 +50,8 @@ fn unkept_words(err: &Error, why: Option<&fair_carry::LayerWords>) -> fair_carry
 enum Kept {
     /// The seat held no working task (for example `Handed`), so no edits were read and the session and its worktree may retire.
     NoTask,
-    /// The session never had a worktree on disk for this task (an unbriefed runtime-made worktree), so there are no edits to lose and the session may retire.
-    Uncreated,
+    /// The session's worktree was never reset to this task, so it holds no edits of it and the session may retire.
+    Unbegun,
     /// The worktree's standing edits were committed over the task's input.
     Saved(ReadCommit),
     /// The worktree's edits could not be read; the session stops while its worktree stays on disk, and the task sticks with the reason.
@@ -64,6 +64,7 @@ enum CloseAction {
         model: Option<fair_base::ModelName>,
         by: Option<fair_base::Speaker>,
         why: Option<fair_carry::LayerWords>,
+        ran: bool,
     },
     End {
         why: Option<fair_carry::LayerWords>,
@@ -206,18 +207,23 @@ impl Owner {
         todo!()
     }
 
-    /// Reads, on `seat`'s lane, the edits its session's worktree holds over its task's input, committed, and runs `also` there after, and gives both to `then` on the owner.
+    /// Whether the worktree of `seat`'s session `member` was reset to the input of the task the seat holds, so what it holds over that input is that task's edits: before the reset it holds what the session's last task left.
+    fn begun(&self, seat: SeatId, member: Option<&super::crew::Member>) -> bool {
+        todo!()
+    }
+
+    /// Reads, on `seat`'s lane, the edits its session's worktree holds over its task's input, committed, where the session's worktree was `begun` on the task, and runs `also` there after, and gives both to `then` on the owner.
     fn keep_and<T: Send + 'static>(
         &mut self,
         seat: SeatId,
-        reset_to: Option<crate::ids::TaskRef>,
+        begun: bool,
         also: impl FnOnce(&Job) -> T + Send + 'static,
         then: Then<(Kept, T)>,
     ) {
         todo!()
     }
 
-    /// A wake of the session `id` failed: one that was to take a new task goes, so its holder's task takes a new session; one that was to hear a line routes through the shared stall decision when on a task or reading, or raises a retire notice with no task. A session that stands for no task holder is left as it is.
+    /// A wake of the session `id` failed: one that was to take a task or go on with it goes with its edits kept, so its holder's task takes a new session, whose relaunch counts only where this one had begun the task; one that was to hear a line routes through the shared stall decision when on a task or reading, or raises a retire notice with no task. A session that stands for no task holder is left as it is.
     pub(super) fn unwoken(&mut self, id: &SessionId, who: Who, for_task: bool) {
         todo!()
     }
@@ -247,7 +253,7 @@ impl Owner {
         todo!()
     }
 
-    /// Closes `id` of `who`, closing any open stall about it, keeps its edits when it holds a seat, always stops the session, removes the worktree only when its edits were kept (or for a reader, uncreated runtime worktree, or seat with no working task), and notifies the engine per `action`.
+    /// Closes `id` of `who`, closing any open stall about it, keeps its edits when it holds a seat, always stops the session, removes the worktree only when its edits were kept (or for a reader, a worktree never reset to the task, or a seat with no working task), and notifies the engine per `action`.
     fn close_holder(&mut self, id: SessionId, who: Who, action: CloseAction) {
         todo!()
     }

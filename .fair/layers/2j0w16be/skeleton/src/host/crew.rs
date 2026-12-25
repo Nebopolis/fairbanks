@@ -5,7 +5,7 @@
 //! session: a line is a [`Told`], and a turn's end is answered with a
 //! [`fair_protocol::Returns`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use fair_agent::SessionId;
@@ -193,6 +193,9 @@ pub(crate) struct Crew {
     /// Open work slots waiting for `bind` in `HostMode::External`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     open_slots: BTreeMap<Who, OpenSlotState>,
+    /// The slots whose worktree a `bind` under way resets, which no other `bind` takes though the engine opens them again meanwhile; unsaved, since no claim outlives its host.
+    #[serde(skip)]
+    claims: BTreeSet<Who>,
     /// External workers retired by the host since the previous `poll`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     retired: Vec<RetiredSlot>,
@@ -238,6 +241,22 @@ impl Crew {
 
     /// All currently open external slots, in slot order.
     pub(crate) fn open_slots(&self) -> &BTreeMap<Who, OpenSlotState> {
+        todo!()
+    }
+
+    /// The open external slots a `bind` may take, in slot order: each that no other `bind` claimed.
+    pub(crate) fn unclaimed_slots(&self) -> impl Iterator<Item = (Who, &OpenSlotState)> {
+        todo!()
+    }
+
+    /// Claims the slot of `who` for one `bind`, which ends the claim with [`Crew::unclaim`]; false while another holds it.
+    #[must_use]
+    pub(crate) fn claim(&mut self, who: Who) -> bool {
+        todo!()
+    }
+
+    /// The `bind` that claimed the slot of `who` ends its claim.
+    pub(crate) fn unclaim(&mut self, who: Who) {
         todo!()
     }
 
@@ -378,6 +397,11 @@ mod tests {
 
     #[test]
     fn requeued_lines_go_first_and_are_the_first_the_bound_drops() {
+        todo!()
+    }
+
+    #[test]
+    fn a_slot_opened_again_while_a_bind_claims_it_takes_no_second_bind() {
         todo!()
     }
 

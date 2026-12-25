@@ -115,7 +115,7 @@ machine external_slot over ExternalSlot.state on SlotEvent initial closed otherw
     | else → closed do let_worker_go, drop_worktree
   bound on stalled { @readable }
     | readable → closed do keep_edits, let_worker_go, note_retired, drop_worktree
-    | else → closed do let_worker_go
+    | else → closed do let_worker_go, note_retired
   bound on fresh_worker_asked → open do let_worker_go, note_retired, drop_worktree
   bound on no_longer_wanted → closed do let_worker_go, note_retired, drop_worktree
   rule r_no_worker_is_bound_to_work_that_is_gone must when reset_ended { wanted = false } then (
@@ -139,6 +139,9 @@ machine external_slot over ExternalSlot.state on SlotEvent initial closed otherw
   rule r_a_stalled_workers_edits_are_kept_or_stay_on_disk must when stalled ∧ state = bound then (
     edits_kept' ∨ worktree'
   )
+  rule r_a_worker_the_host_lets_go_is_said_in_the_next_poll must when (
+    (stalled ∨ fresh_worker_asked ∨ no_longer_wanted) ∧ state = bound ∧ ¬ worker'
+  ) then notices'
   rule r_a_bound_worker_has_its_worktree must then state = bound ⇒ worktree
 
 effect hold_worker writes worker
@@ -161,8 +164,8 @@ effect drop_worktree writes worktree
 enum BindRefused = already_bound | not_open | worker_bound_elsewhere | no_work_behind_it
 
 fn bind_refused(state: SlotState, known_worker: bool, backed: bool) → BindRefused?
-  | SlotState.bound, _, _ → BindRefused.already_bound
-  | { SlotState.closed, SlotState.claiming }, _, _ → BindRefused.not_open
+  | { SlotState.bound, SlotState.claiming }, _, _ → BindRefused.already_bound
+  | SlotState.closed, _, _ → BindRefused.not_open
   | SlotState.open, true, _ → BindRefused.worker_bound_elsewhere
   | SlotState.open, false, false → BindRefused.no_work_behind_it
   | SlotState.open, false, true → none

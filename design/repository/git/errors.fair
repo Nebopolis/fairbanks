@@ -22,6 +22,8 @@ enum Cause =
   | unreadable { why: Unreadable, own: Failure }
   | no_line { path: RepoPath, line: int }
   | ref_moved { name: RefName }
+  | part_moved { refs: list[RefName], said: Foreign }
+  | staged_in_the_way { paths: list[RepoPath] }
   | claim_elsewhere { claimed: path }
   | unheld { submodule: RepoDir, commit: CommitId }
 
@@ -35,7 +37,11 @@ enum PatchFaultKind =
 enum Refuser = in_the_way | edited | checkout { printed: Printed }
 
 fn cause_failure(cause: Cause) → Failure
-  | { Cause.claim_elsewhere { etc }, Cause.ref_moved { etc } } → Failure.refused
+  | {
+    Cause.claim_elsewhere { etc },
+    Cause.ref_moved { etc },
+    Cause.staged_in_the_way { etc }
+  } → Failure.refused
   | Cause.unheld { etc } → Failure.invalid
   | Cause.unreadable { @own, etc } → own
   | Cause.checkout { @why } → why.failure()

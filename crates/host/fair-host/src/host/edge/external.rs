@@ -46,7 +46,7 @@ fn wait_for_poll(host: &Host, since: Option<EventId>, wait: Duration) {
         let seen_gen = host.shared.generation();
         let now = host.shared.now();
         let slot_view = now.carrying.slot();
-        let has_open_slots = !now.host.crew.open_slots().is_empty();
+        let has_open_slots = now.host.crew.unclaimed_slots().next().is_some();
         let has_retired = !now.host.crew.retired().is_empty();
         let has_told = now
             .host
@@ -100,9 +100,8 @@ fn snapshot_poll(
         .state
         .host
         .crew
-        .open_slots()
-        .iter()
-        .filter_map(|(&who, state)| {
+        .unclaimed_slots()
+        .filter_map(|(who, state)| {
             let slot = who.slot_id()?;
             let tile = match who {
                 Who::Seat(seat) => slot_view.tile_held(TaskHolder::Seat(seat)).cloned(),
@@ -237,17 +236,17 @@ fn validate_open_slot(
     }
 }
 
-/// Completes a slot claim on the owner after the slot worktree reset finished, re-validating engine state before inserting the bound member.
+/// A claim of an open slot while its worktree is reset. The slot stays open meanwhile, so the engine may open it again or let it go, and the claim keeps every other `bind` off the worktree.
 struct PendingClaim {
     slot: SlotId,
     who: Who,
     requested_worker: Option<SessionId>,
-    open_state: OpenSlotState,
     reset_commit: Option<ReadCommit>,
     reset_task: Option<TaskRef>,
     worktree: PathBuf,
 }
 
+/// Ends a slot's claim on the owner after its worktree reset finished: with the slot still open and the engine's work still there, the slot closes and its worker is bound; else a slot still open is there for the next `bind`, and the worktree of one that went goes too.
 fn finish_claim_slot(
     owner: &mut Owner,
     pending: PendingClaim,
@@ -258,41 +257,13 @@ fn finish_claim_slot(
         slot,
         who,
         requested_worker,
-        open_state,
         reset_commit,
         reset_task,
         worktree,
     } = pending;
+    owner.state.host.crew.unclaim(who);
     if let Err(err) = reset {
-        owner.state.host.crew.open_slot(who, open_state);
-        owner
-            .state
-            .host
-            .crew
-            .prune_open_slots(&owner.state.carrying);
         promise.keep(Err(err));
-        return;
-    }
-    if owner.state.host.crew.of(who).is_some() {
-        owner.remove_worktree_later(who);
-        promise.keep(Err(crate::Error::from(CallRefused::SlotAlreadyBound(slot))));
-        return;
-    }
-    if let Some(ref id) = requested_worker
-        && owner.state.host.crew.get(id).is_some()
-    {
-        owner.state.host.crew.open_slot(who, open_state);
-        owner
-            .state
-            .host
-            .crew
-            .prune_open_slots(&owner.state.carrying);
-        if owner.state.host.crew.open_slot_get(who).is_none() {
-            owner.remove_worktree_later(who);
-        }
-        promise.keep(Err(crate::Error::from(CallRefused::WorkerAlreadyBound(
-            id.clone(),
-        ))));
         return;
     }
     if let Err(err) = validate_open_slot(owner, slot, who) {
@@ -300,6 +271,19 @@ fn finish_claim_slot(
         promise.keep(Err(err));
         return;
     }
+    if let Some(ref id) = requested_worker
+        && owner.state.host.crew.get(id).is_some()
+    {
+        promise.keep(Err(crate::Error::from(CallRefused::WorkerAlreadyBound(
+            id.clone(),
+        ))));
+        return;
+    }
+    let Some(open_state) = owner.state.host.crew.remove_open_slot(who) else {
+        owner.remove_worktree_later(who);
+        promise.keep(Err(crate::Error::from(Unfound::Slot(slot))));
+        return;
+    };
     let worker_id = requested_worker.unwrap_or_else(|| owner.state.host.crew.mint_worker());
     let mut member = Member::launched(who, model_of(&owner.job, &open_state.model));
     member.requested_model = Some(open_state.model.clone());
@@ -311,7 +295,7 @@ fn finish_claim_slot(
     promise.keep(Ok((worker_id, open_state, worktree)));
 }
 
-/// Claims `slot` on the owner, prepares its host-owned worktree on its lane, and inserts the bound member once reset succeeds.
+/// Claims `slot` on the owner, prepares its host-owned worktree on its lane, and binds the worker once the reset ends. A slot another `bind` claims is as good as bound, and its worktree is not touched.
 fn claim_slot(
     owner: &mut Owner,
     slot: SlotId,
@@ -342,10 +326,10 @@ fn claim_slot(
             return;
         }
     };
-    let Some(open_state) = owner.state.host.crew.remove_open_slot(who) else {
-        promise.keep(Err(crate::Error::from(Unfound::Slot(slot))));
+    if !owner.state.host.crew.claim(who) {
+        promise.keep(Err(crate::Error::from(CallRefused::SlotAlreadyBound(slot))));
         return;
-    };
+    }
     let worktree = owner.job.workspace(who);
     let job = Arc::clone(&owner.job);
     let commit_for_lane = reset_commit.clone();
@@ -353,7 +337,6 @@ fn claim_slot(
         slot,
         who,
         requested_worker,
-        open_state,
         reset_commit,
         reset_task,
         worktree,

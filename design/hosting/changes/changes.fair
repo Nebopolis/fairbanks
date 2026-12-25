@@ -71,6 +71,7 @@ record Carrying {
   parts: map[StateKey, PartVersion],
   now: PartVersion,
   paused: bool,
+  ended: bool,
   spent: map[ReadKey, SpentAt]
 } where ∀ k ∈ sets.keys(parts) · part_at(parts, k) ≤ now
 
@@ -328,7 +329,7 @@ fn parts_read(kind: ReadKind) → set[StateKey]
   | ReadKind.pass → { StateKey.tip }
   | ReadKind.index → { StateKey.tip, StateKey.work }
   | ReadKind.settle → { StateKey.tip, StateKey.slot, StateKey.owed, StateKey.lands }
-  | ReadKind.under → { StateKey.tip, StateKey.slot, StateKey.work }
+  | ReadKind.under → { StateKey.tip, StateKey.slot, StateKey.work, StateKey.lands }
   | _ → { StateKey.slot }
 
 fn reads_of(key: ReadKey) → set[StateKey] = (
@@ -387,7 +388,8 @@ fn unmoved(parts: map[StateKey, PartVersion], read: set[StateKey], at: PartVersi
 )
 
 fn took(c: Carrying, r: SlotReadout) = (
-  unmoved(c.parts, r.read, r.at)
+  ¬ c.ended
+  ∧ unmoved(c.parts, r.read, r.at)
   ∧ ¬ (
     c.paused
     ∧ r.key.kind = ReadKind.build
@@ -424,6 +426,10 @@ rule r_a_stale_readout_moves_nothing must then (
   ∀ c ∈ Carrying · ∀ r ∈ SlotReadout · ∀ k ∈ r.read · part_at(c.parts, k) > r.at ⇒ ¬ took(c, r)
 )
 
+rule r_a_job_that_ended_takes_no_read must then (
+  ∀ c ∈ Carrying · ∀ r ∈ SlotReadout · c.ended ⇒ ¬ took(c, r)
+)
+
 rule r_only_reads_of_the_slot_are_taken_over_a_moved_tip must then (
   ∀ c ∈ Carrying
   · (
@@ -454,7 +460,7 @@ rule r_a_pause_lets_the_jobs_own_commits_land must then (
   ∀ c ∈ Carrying
   · (
     ∀ r ∈ SlotReadout
-    · unmoved(c.parts, r.read, r.at) ∧ r.key.build ∉ JobCommitKind.of_slot ⇒ took(c, r)
+    · ¬ c.ended ∧ unmoved(c.parts, r.read, r.at) ∧ r.key.build ∉ JobCommitKind.of_slot ⇒ took(c, r)
   )
 )
 
