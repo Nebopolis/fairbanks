@@ -344,11 +344,11 @@ fn report_outcome(
             }
             Ok(false)
         }
-        CheckOutcome::Unavailable { .. } => {
+        CheckOutcome::Undecided { .. } | CheckOutcome::Unavailable { .. } => {
             for gap in fair_target_verify::outcome_verdicts(machine, outcome) {
                 writeln!(err, "[{backend}] gap: {gap}")?;
             }
-            Ok(false)
+            Ok(matches!(outcome, CheckOutcome::Undecided { .. }))
         }
     }
 }
