@@ -47,12 +47,12 @@ pub(crate) use macros::{
 pub(crate) use resolve::{ModuleLevels, index, module_ancestors, surface};
 pub(crate) use slices::FileSlices;
 
-/// Checks whether `src` declares an out-of-line `mod <mod_name>;` and whether every matching
-/// declaration is gated by `#[cfg(test)]` (or inside a `#![cfg(test)]` file/module). Returns
-/// `None` when `src` does not declare an out-of-line `mod <mod_name>;`.
+/// Checks whether `src` declares the out-of-line module at the path `module` from it, through its
+/// inline modules, and whether every matching declaration is gated by `#[cfg(test)]` (or inside a
+/// `#![cfg(test)]` file/module). Returns `None` when `src` does not declare it.
 pub(crate) fn outline_mod_is_cfg_test(
     src: &str,
-    mod_name: &str,
+    module: &super::Symbol,
     parsing: &Parsing,
 ) -> Option<bool> {
     todo!()

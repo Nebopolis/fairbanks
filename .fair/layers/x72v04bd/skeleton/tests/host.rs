@@ -1201,6 +1201,11 @@ fn a_restart_applies_the_tooled_finish_it_saved_and_keeps_the_jobs_refs_while_it
 }
 
 #[test]
+fn a_saved_finish_refused_over_a_later_design_commit_leaves_the_host_up_for_the_next_finish() {
+    todo!()
+}
+
+#[test]
 fn a_tooled_jobs_findings_stay_on_its_design_branch() {
     todo!()
 }
@@ -1882,5 +1887,40 @@ fn a_blocked_reviewer_ends_its_review_and_an_event_says_why() {
 
 #[test]
 fn a_paused_reviewer_is_left_alone_and_is_told_what_it_owes_after_the_resume() {
+    todo!()
+}
+
+#[test]
+fn a_worker_whose_wake_fails_on_a_resume_leaves_its_edits_to_the_next() {
+    todo!()
+}
+
+#[test]
+fn a_new_file_a_worker_staged_past_an_ignore_rule_outlives_its_failed_wake() {
+    todo!()
+}
+
+#[test]
+fn a_blocked_worker_whose_task_is_handed_back_raises_one_stall_that_stays_open() {
+    todo!()
+}
+
+#[test]
+fn a_supervisor_that_cannot_launch_waits_on_a_persons_relaunch() {
+    todo!()
+}
+
+#[test]
+fn work_waits_for_the_save_of_the_move_that_asked_it() {
+    todo!()
+}
+
+#[test]
+fn work_that_panics_ends_the_host_and_a_start_goes_on() {
+    todo!()
+}
+
+#[test]
+fn a_launch_the_crew_does_not_list_works_no_task_of_the_serving_session() {
     todo!()
 }
