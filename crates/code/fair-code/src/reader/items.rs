@@ -1692,6 +1692,11 @@ fn push_token(out: &mut String, token: CodeToken<'_>) {
     };
 }
 
+/// The hash of `text` as a fingerprint's stream of one token, so a change of its last letter reaches it.
+pub(super) fn token_hash(text: impl fmt::Display) -> ShortHash {
+    ShortHash::wide(&format!("{text}{TOKEN_END}"))
+}
+
 /// A count an item's tokens keep as a `u32` read back as a place.
 fn u32_index(at: u32) -> usize {
     usize::try_from(at).unwrap_or(usize::MAX)

@@ -9,7 +9,7 @@ use fair_base::{Cell, NodeKey};
 use fair_form::{Format, Print, Printer, Raw};
 
 use crate::at::CodeAt;
-use crate::declared::Unresolved;
+use crate::declared::{Unread, Unresolved};
 use crate::role::{CodeRole, TieRole};
 use crate::tie::{Link, LinkShape, Row, TestReason, Tie, TieKey, TieRows, UnreadRow};
 
@@ -55,6 +55,20 @@ impl TiesTable {
     /// Keeps the unread lines of ours and drops those of theirs. Adding the same tie (identical link, recorder, and reason, differing at most in stamp) on both sides keeps ours, while adding the same link with a different recorder or reason conflicts. When both sides change only a row's stamp, ours wins. A tie edit from theirs beats a stamp-only edit from ours.
     pub fn merged(&self, base: &TiesTable, theirs: &TiesTable) -> TiesMerged {
         merge::merge_tables(self, base, theirs)
+    }
+
+    /// Returns the table when each of its lines reads, as a merge that may lose no line of either side needs it.
+    ///
+    /// # Errors
+    /// The first line that does not read, with why.
+    pub fn whole(self) -> Result<TiesTable, Unresolved> {
+        match self.unread.first() {
+            None => Ok(self),
+            Some(row) => Err(Unresolved::new(Unread::Row {
+                line: row.line,
+                why: row.why,
+            })),
+        }
     }
 
     /// Returns each node row that is not a page row, with its link.

@@ -11,17 +11,27 @@ use fair_agent::{EnvSessionSide, SessionSide};
 use fair_base::JobHash;
 use fair_mcp::{Carry, Plugin};
 use fair_os::{Disk, Places};
+use fair_project::TableMerge;
 
 use super::design;
 use super::error::Error;
 use super::trials;
 use super::wiring::{LocalSessionSide, jobs, plugin, serving_jobs};
-use crate::cli::{Cli, Command, DesignArgs, DesignOp, VERSION};
+use crate::cli::{Cli, Command, DesignArgs, DesignOp, MergeArgs, MergeOp, VERSION};
 
 /// Runs the command the command line names, and gives its exit code.
 pub(crate) fn main() -> ExitCode {
     let line = Cli::try_parse();
-    if let Err(err) = fair_protocol::check_plugin_protocol() {
+    // Git runs the driver, and the plugin of a session around git has no say in it.
+    let by_git = matches!(
+        line,
+        Ok(Cli {
+            command: Command::Merge(MergeArgs {
+                op: MergeOp::Driver { .. }
+            })
+        })
+    );
+    if !by_git && let Err(err) = fair_protocol::check_plugin_protocol() {
         let asks_check = matches!(
             line,
             Ok(Cli {
@@ -70,6 +80,27 @@ fn run(command: Command) -> Result<ExitCode, Error> {
     let passed = match command {
         Command::Design(DesignArgs { op }) => run_design(op),
         Command::Lift(args) => super::lift::lift(&args, &mut io::stdout().lock()).map(|()| true),
+        Command::Merge(MergeArgs { op }) => match op {
+            MergeOp::Setup { dir } => {
+                let set_up = fair_project::merge_by_row(&dir, &jobs()?.opening()?)?;
+                set_up.print(&mut io::stdout().lock())?;
+                Ok(true)
+            }
+            MergeOp::Driver {
+                base,
+                ours,
+                theirs,
+                path,
+            } => {
+                let of = fair_project::MergeOf {
+                    base: &base,
+                    ours: &ours,
+                    theirs: &theirs,
+                    at: &path,
+                };
+                return Ok(run_merge_driver(of));
+            }
+        },
         Command::Commit { message, paths } => {
             let committed = jobs()?.commit(here, message.as_ref(), &paths)?;
             writeln!(io::stdout().lock(), "Committed {committed}.")?;
@@ -126,6 +157,23 @@ fn run(command: Command) -> Result<ExitCode, Error> {
         }
     };
     Ok(exit(passed))
+}
+
+/// Merges one table, says on stderr what a person has to know of it, and exits as git's config reads it: 0 settled, 1 with rows left between conflict markers, 2 with the file as it was.
+fn run_merge_driver(of: fair_project::MergeOf<'_>) -> ExitCode {
+    let merged = match fair_project::merge_table(of) {
+        Ok(merged) => merged,
+        Err(err) => {
+            fair_mcp::warn(Error::from(err));
+            return ExitCode::from(2);
+        }
+    };
+    let _ = write!(io::stderr().lock(), "{merged}");
+    match merged.merge {
+        TableMerge::Settled => ExitCode::SUCCESS,
+        TableMerge::Met => ExitCode::from(1),
+        TableMerge::Unread => ExitCode::from(2),
+    }
 }
 
 /// Runs a `design` op, and says whether it passed.

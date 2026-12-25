@@ -39,6 +39,9 @@ pub(crate) fn fmt(
         if !writes.is_empty() {
             folder.write(&writes)?;
         }
+        if !check {
+            fair_project::keep_merging_by_row(dir, &opening).print(err)?;
+        }
         writeln!(
             out,
             "read {}, {} {}",

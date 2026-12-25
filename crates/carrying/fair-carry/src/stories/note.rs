@@ -45,8 +45,8 @@ use std::sync::{Arc, Mutex};
 use fair_base::{FilesAs as _, InDeliverable, Name, PartKey, RepoDir, RepoEntry, RepoPath, Tier};
 use fair_form::Whole;
 use fair_lang::{
-    CodeFolder, Covering, DeliverableOf, Design, Extension, HeadedFile, KindDecl, KindName,
-    LayerName,
+    CodeFolder, Covering, DeliverableOf, Design, Extension, FieldType, HeadedFile, KindDecl,
+    KindField, KindName, LayerName,
 };
 use fair_layer::{
     Accepting, AfterLanding, AnyKind, AtLanding, BriefText, Decides, Deciding, Direction, HandEdit,
@@ -72,11 +72,18 @@ enum NoteFinding {
 /// The project's file whose each line the summary layer's design check states as a gap in the tool.
 pub(super) static UNCHECKED: RepoPath = fair_base::fixed!(RepoPath, "unchecked.txt");
 
+/// The findings the notes show.
+static FINDINGS: KindField = KindField {
+    name: fair_base::fixed!(Name, "findings"),
+    ty: FieldType::checks(),
+    about: "the check kinds and codes whose findings the notes show",
+};
+
 /// The note kind's declaration.
 pub(super) static NOTE: KindDecl<CodeFolder, Covering> = KindDecl {
     name: fair_base::fixed!(KindName, "note"),
     about: "a folder of notes on the design, whose places are its files",
-    fields: &[],
+    fields: &[&FINDINGS],
     scope: Covering,
     form: CodeFolder,
     codes: NoteFinding::DECLARED,

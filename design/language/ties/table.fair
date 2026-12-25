@@ -373,3 +373,4 @@ enum Unread =
   | not_text
   | version { found: text? }
   | confirmed { line: Pos }
+  | row { line: Pos, why: RowFault }

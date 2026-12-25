@@ -284,6 +284,16 @@ impl ToolSaid {
         ToolSaid::partial(Box::new(self), left_out)
     }
 
+    /// Whether it wrote the design folder or a table beside it.
+    #[must_use]
+    pub fn is_write(&self) -> bool {
+        match &self.0 {
+            ToolAnswer::Tied(_) | ToolAnswer::Confirmed(_) => true,
+            ToolAnswer::Edited { written, .. } => written.is_some(),
+            _ => false,
+        }
+    }
+
     /// Whether it answered of the whole design, for an edit made or tried, whether its check lets it be written, and for a `same`, whether the change lost no code item.
     #[must_use]
     pub fn ok(&self) -> bool {

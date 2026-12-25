@@ -509,7 +509,7 @@ impl<'r> Snapshot<'r> {
         design_text(path, self.read_as::<DesignText>(path)?)
     }
 
-    /// Both tables of the three-way merge onto these files of what `theirs` changed since `base` as their rows merge, never git's lines, each that `settled` holds as it holds it: the ids table as the language brings `theirs`'s rows onto these files' ([`fair_lang::DesignFiles::ids_onto`]), so every key either side minted stays, and the ties table by [`Snapshot::ties_merged`], each link both changed otherwise between git's conflict markers, each side named by `labels`; and the tables so marked. What the tables hold where a merge does not take every file.
+    /// Both tables of the three-way merge onto these files of what `theirs` changed since `base` as their rows merge, never git's lines, each that `settled` holds as it holds it: the ids table as the language brings `theirs`'s rows onto these files' ([`fair_lang::DesignFiles::ids_onto`]), so every key either side minted stays, and the ties table by [`Snapshot::ties_merged`], each link both changed otherwise between git's conflict markers, each side named by `labels`; and the tables so marked, or left as `theirs` holds them because a line of one does not read. What the tables hold where a merge does not take every file.
     pub(crate) fn tables_merged(
         &self,
         labels: Labels,
@@ -530,8 +530,14 @@ impl<'r> Snapshot<'r> {
                 base.design_at(&ids)?.as_ref(),
                 theirs.design_at(&ids)?.as_ref(),
             );
-            let file = self.file_as(&ids, table.as_ref().map(|table| table as &dyn Print))?;
-            tables.insert(ids.clone(), file);
+            if let Some(table) = table {
+                let file = self.file_as(&ids, table.as_ref().map(|table| table as &dyn Print))?;
+                tables.insert(ids, file);
+            } else {
+                // A line that does not read holds a key no merge can keep: theirs stays as they left it.
+                tables.insert(ids.clone(), theirs.file(&ids)?);
+                marked.push(ids);
+            }
         }
         if let Some(table) = &settled.ties {
             tables.insert(ties.clone(), self.file_as(&ties, Some(table))?);

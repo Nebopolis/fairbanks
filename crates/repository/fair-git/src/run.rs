@@ -14,7 +14,7 @@ use fair_form::Print;
 use fair_os::{Emitted, Processes, Run, Runner as _};
 
 use crate::store::Repo;
-use crate::{Cause, GitError};
+use crate::{Cause, GitCaller, GitError};
 
 /// One run of the git binary: where it runs, its arguments, the index it
 /// uses in place of the checkout's, and what it reads on stdin.
@@ -88,16 +88,7 @@ impl Repo<'_> {
             stdin,
         } = run;
         let caller = &self.git().caller;
-        let mut command = Command::new("git");
-        command
-            .arg("-C")
-            .arg(dir)
-            .env_remove("GIT_DIR")
-            .env_remove("GIT_WORK_TREE")
-            .env_remove("GIT_INDEX_FILE")
-            .env_remove("GIT_OBJECT_DIRECTORY")
-            .env_remove("GIT_ALTERNATE_OBJECT_DIRECTORIES")
-            .env(caller.mark.0, "1");
+        let mut command = command_in(dir, caller);
         if let Some(index) = index {
             command.env("GIT_INDEX_FILE", index);
         }
@@ -113,13 +104,40 @@ impl Repo<'_> {
         if let Some(input) = stdin {
             bounded = bounded.stdin(input)?;
         }
-        let end = Processes.wait(bounded)?;
-        match end.whole_stdout() {
-            Ok(out) => Ok(out.clone()),
-            Err(_) => Err(GitError(Cause::Ran {
-                args: Args::of(&given),
-                end: Box::new(end),
-            })),
-        }
+        ended(bounded, &given)
+    }
+}
+
+/// git run in `dir`, with the caller's mark and none of its caller's repository settings.
+fn command_in(dir: &Path, caller: &GitCaller) -> Command {
+    let mut command = Command::new("git");
+    command
+        .arg("-C")
+        .arg(dir)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_OBJECT_DIRECTORY")
+        .env_remove("GIT_ALTERNATE_OBJECT_DIRECTORIES")
+        .env(caller.mark.0, "1");
+    command
+}
+
+/// What git with `args` prints whole, run in `dir`, which need be no checkout.
+pub(crate) fn run_in(dir: &Path, caller: &GitCaller, args: &[&str]) -> Result<Emitted, GitError> {
+    let mut command = command_in(dir, caller);
+    command.args(args);
+    ended(Run::new(command, caller.bound), args)
+}
+
+/// What `run`, git with `args`, prints whole.
+fn ended<A: AsRef<OsStr> + ?Sized>(run: Run, args: &[&A]) -> Result<Emitted, GitError> {
+    let end = Processes.wait(run)?;
+    match end.whole_stdout() {
+        Ok(out) => Ok(out.clone()),
+        Err(_) => Err(GitError(Cause::Ran {
+            args: Args::of(args),
+            end: Box::new(end),
+        })),
     }
 }

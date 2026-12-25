@@ -2172,7 +2172,7 @@ impl Move<'_> {
         self.carrying.answer(next)
     }
 
-    /// A check's result was heard, evidence for `evidence`, which records it, cut to kilobytes, in the saved state. A task keeps its worker's newest whole result of each check while it works, and while its handed result waits a result that answers one of that result's asks, but for a run of its worker's own that a person stopped; once none of its asks runs, its judge is due again. A settle keeps it while it checks that tip, and the last of its asks heard owes the tip's evidence holding every result; a commit seen past the tip makes the settle moot. A result that says nothing of its tree leaves its ask waiting: the judge owes it again, and the settle asks it again at once. A result for what no longer stands is dropped.
+    /// A check's result was heard, evidence for `evidence`, which records it, cut to kilobytes, in the saved state. A task keeps its worker's newest whole result of each check while it works, and while its handed result waits a result that answers one of that result's asks, but for a run of its worker's own that a person stopped; once none of its asks runs, its judge is due again. A settle keeps the first of each check while it checks that tip, and the last of its asks heard owes the tip's evidence holding every result; a commit seen past the tip makes the settle moot. A result that says nothing of its tree leaves its ask waiting: the judge owes it again, and the settle asks it again at once. A result for what no longer stands is dropped.
     pub fn checked(self, evidence: CheckedFor, result: CheckResult) -> Next {
         let result = result.cut();
         let carrying = self.carrying;
@@ -2210,12 +2210,13 @@ impl Move<'_> {
                             next.act(Action::Check(Checking::settle(tip, vec![ask])));
                         }
                     } else {
-                        let answers = matches!(
+                        let first = matches!(
                             &carrying.state.work.settle,
-                            Settling::Checking { on, runs, docs, .. }
+                            Settling::Checking { on, runs, docs, heard, .. }
                                 if settle_asks(on, runs, docs).iter().any(|ask| result.answers(ask))
+                                    && !heard.iter().any(|had| had.check() == result.check())
                         );
-                        if answers {
+                        if first {
                             let state = &mut carrying.state;
                             let work = state.work.edit(&mut state.clock);
                             let ordered = if let Settling::Checking {
@@ -2226,7 +2227,6 @@ impl Move<'_> {
                                 ..
                             } = &mut work.settle
                             {
-                                heard.retain(|kept| kept.check() != result.check());
                                 heard.push(result);
                                 let asks = settle_asks(on, runs, docs);
                                 if asks.iter().all(|ask| heard.iter().any(|r| r.answers(ask))) {

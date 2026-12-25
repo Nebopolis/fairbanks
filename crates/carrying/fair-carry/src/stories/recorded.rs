@@ -141,8 +141,6 @@ impl Settles {
         let answered = now.open < self.was.open && now.tip == self.was.tip;
         let came = if answered {
             Some(("person_answered", Vec::new()))
-        } else if self.was.state == "checking" && now.state == "checking" {
-            (!self.was.settles_as(&now)).then(|| ("result_heard", Vec::new()))
         } else {
             self.moved(&now)
         };
