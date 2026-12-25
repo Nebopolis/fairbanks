@@ -446,12 +446,24 @@ fn report_trace_file(
     let cov_s: usize = report.coverage.iter().map(|c| c.states_covered).sum();
     let total_t: usize = report.coverage.iter().map(|c| c.total_transitions).sum();
     let cov_t: usize = report.coverage.iter().map(|c| c.transitions_covered).sum();
+    let verdict = if report.gaps.is_empty() {
+        "conformant"
+    } else {
+        "no mismatch, but not all is checked"
+    };
     writeln!(
         out,
-        "[trace] {}: conformant ({} events, states {cov_s}/{total_s}, transitions {cov_t}/{total_t})",
+        "[trace] {}: {verdict} ({} events, states {cov_s}/{total_s}, transitions {cov_t}/{total_t})",
         trace_path.display(),
         report.events_checked
     )?;
+    for gap in &report.gaps {
+        writeln!(
+            out,
+            "[trace] {}: not checked at {} steps: {}",
+            gap.machine, gap.steps, gap.reason
+        )?;
+    }
     let mut ok = true;
     for cov in &report.coverage {
         writeln!(
