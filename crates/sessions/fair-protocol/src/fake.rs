@@ -662,18 +662,22 @@ impl Service for FakeService {
         Ok(fair_carry::HandBack::FIRST)
     }
 
-    fn reading(&self, _: &Caller, call: calls::Reading) -> Result<(), Error> {
+    fn reading(&self, _: &Caller, call: calls::Reading) -> Result<fair_carry::HandBack, Error> {
         self.record(format!("reading {}", call.given.intent));
-        Ok(())
+        Ok(fair_carry::HandBack::FIRST)
     }
 
     fn ask(&self, _: &Caller, _: calls::Ask) -> Result<EventId, Error> {
         Ok(EventId::FIRST.next())
     }
 
-    fn finding(&self, _: &Caller, _: calls::Finding) -> Result<(), Error> {
+    fn finding(
+        &self,
+        _: &Caller,
+        _: calls::Finding,
+    ) -> Result<Option<fair_carry::FindingNumber>, Error> {
         self.record("finding".into());
-        Ok(())
+        Ok(Some(fair_carry::FindingNumber::FIRST))
     }
 
     fn reviewed(&self, _: &Caller, _: calls::Reviewed) -> Result<(), Error> {
@@ -686,6 +690,12 @@ impl Service for FakeService {
         self.record(said.clone());
         let words: fair_base::CrateWords = fair_base::said!(&said);
         Ok(words.widen())
+    }
+
+    fn hand_in_refused(&self, caller: &Caller, call: calls::HandInRefused) {
+        let worker = self.acting(caller);
+        let whose = worker.as_ref().map_or("the job", SessionId::as_str);
+        self.record(format!("refused {:?} of {whose}", call.returns));
     }
 
     fn turn_ends(&self, caller: &Caller, _: calls::TurnEnds) -> Option<Told> {

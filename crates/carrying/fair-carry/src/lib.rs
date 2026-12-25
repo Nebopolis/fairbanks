@@ -136,16 +136,17 @@ pub use slot::SlotView;
 pub use slot::{
     Action, ChangeDetails, ChangeStatus, CheckedFor, Checking, Decided, Decision, DecisionKind,
     Gaps, HOST_RELAUNCHES, Head, Heed, JobStands, Move, Next, Overrode, Owe, RefusedMoved,
-    Relaunch, ReportOutcome, ReviewEnd, Said, SeatMove, SessionEnd, SlotStatus, Start, StuckOn,
-    TaskEnded, TaskHolder, Tell,
+    RefusedReading, Relaunch, ReportOutcome, ReportedFinding, ReviewEnd, Said, SeatMove,
+    SessionEnd, SlotStatus, Start, StuckOn, TaskEnded, TaskHolder, Tell,
 };
 
 pub use state::{
     Carrying, Refused, SavedCarrying, SavedParts, StateFound, StateKey, StatePart, StatePartValue,
 };
 pub use task::{
-    CHECK_RETRIES, DesignAccess, HandBack, Handed, MODEL_ESCALATIONS, Notice, ReportRefused,
-    ReviewTaken, TASK_SEND_BACKS, TaskStart, TaskState, UPSTREAM_BLOCKS, Verdict, WorkerCheckPlan,
+    CHECK_RETRIES, DesignAccess, FindingNumber, HandBack, Handed, MODEL_ESCALATIONS, Notice,
+    ReportRefused, ReviewTaken, TASK_SEND_BACKS, TaskStart, TaskState, UPSTREAM_BLOCKS, Verdict,
+    WorkerCheckPlan,
 };
 pub use task::{Recovery, TaskView};
 
