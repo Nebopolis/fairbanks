@@ -310,7 +310,7 @@ fn a_person_who_asks_to_follow_an_output_again_as_the_settle_ends_has_the_tip_lo
             kinds: [("README.md".parse().unwrap(), EditKind::TechnicalChange)].into(),
             ..Given::default()
         };
-        let next = host.carrying.mover().reading(given).unwrap();
+        let (next, _) = host.carrying.mover().reading(given).unwrap();
         host.go(next);
     }
     let Ok([checking]) = <[crate::Checking; 1]>::try_from(host.held_checks.take().unwrap()) else {
