@@ -489,7 +489,7 @@ pub enum Landing<T = ()> {
     Refused(Refusal),
     /// HEAD left the branch, or the branch or a ref moved with it moved off the commit the move was built on, and nothing moved.
     Stale,
-    /// No ref moved, and git refused to bring the checkout back over a person's edits, so the checkout holds the change's files, tracked and not, with those edits, as its refusal says. The land is still begun: [`GitWriter::undo_land`] settles it once the edits are out of the way.
+    /// No ref moved, and the checkout did not go back over the files its refusal names: a person's edits, or files a git that ended part way may have half written. It holds the change's files, tracked and not, some or all of them. The land is still begun: [`GitWriter::undo_land`] settles it once the edits are out of the way.
     Unrestored(Refusal),
 }
 

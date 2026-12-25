@@ -24,6 +24,13 @@ record PlannedPage {
   op ids(self) → list[text] = each s ∈ self.sections where trim(s.id) ≠ "" · s.id
 record DocPlan { pages: list[PlannedPage] }
 
+fn lists_pages(target: DocTarget, page: PlannedPage) → bool = (
+  page.is_index ∨ (target.is_folder() ∧ target.resolve_page(page.file) = target.primary_file())
+)
+  rule the_root_page_of_a_folder_is_its_index must then (
+    target.is_folder() ∧ target.resolve_page(page.file) = target.primary_file() ⇒ result
+  )
+
 record PlanFor { target: DocTarget, items: list[DocItem], others: set[NodeKey], plan: DocPlan }
   op placed_pages(self) → list[PlannedPage] = (
     each p ∈ self.plan.pages where self.target.resolve_page(p.file) ≠ none · p
@@ -92,7 +99,7 @@ fn plan_has(f: PlanFor, p: PlanProblem) → bool
     ∃ g ∈ f.placed_pages()
     · (
       ∃ s ∈ g.sections
-      · ∃ k ∈ s.items · ¬ (∃ i ∈ f.items · i.key = k) ∧ ¬ (g.is_index ∧ k ∈ f.others)
+      · ∃ k ∈ s.items · ¬ (∃ i ∈ f.items · i.key = k) ∧ ¬ (lists_pages(f.target, g) ∧ k ∈ f.others)
     )
   )
   | _, PlanProblem.no_index → (
@@ -145,6 +152,7 @@ fn seed_plan(
   ties: set[PageTie]
 ) → DocPlan ∈ DocPlan where (
   self.pages ≠ []
+  ∧ distinct(each p ∈ self.pages · p.file)
   ∧ distinct(flatten(each p ∈ self.pages · p.ids()))
   ∧ (∀ i ∈ items · ∃ p ∈ self.pages · ∃ s ∈ p.sections · i.key ∈ s.items)
   ∧ (∀ p ∈ self.pages · distinct(each s ∈ p.sections · s.heading))

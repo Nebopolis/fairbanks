@@ -64,6 +64,11 @@ fn stand_apart(files: list[PatchedFile]) → bool = (
   ∧ (∀ f, g ∈ files · f ≠ g ∧ f.read ≠ none ⇒ g.write ≠ f.read ∧ ¬ (g.gone ∧ g.read = f.read))
 )
 
+fn is_free(base: TreeFiles, files: list[PatchedFile], path: RepoPath) → bool = (
+  ∀ p ∈ sets.keys(base)
+  · path_covers(p, path) ∨ path_covers(path, p) ⇒ (∃ f ∈ files · f.read = p ∧ f.gone)
+)
+
 fn is_gone_or_written(files: list[PatchedFile], later: TreeFiles, path: RepoPath?) → bool = (
   path ∉ sets.keys(later) ∨ (∃ f ∈ files · f.write = path)
 )
@@ -108,10 +113,16 @@ fn patch_applied(
       | Result.err { etc } → nothing_moved(prior.repo, later.repo)
       | Result.ok { value = @tree } → (
         only_objects_made(prior, later)
-        ∧ (∀ f ∈ patched · f.write = none ⇒ f.path ∈ sets.keys(files))
+        ∧ (∀ f ∈ patched · match f.write | none → true | @w → is_free(files, patched, w))
         ∧ (
           stand_apart(patched)
-          ⇒ (∀ f ∈ patched · with_hunks(text_before(prior.repo, files, f), f.hunks) ≠ none)
+          ⇒ (
+            ∀ f ∈ patched
+            · (
+              (match f.read | none → true | @r → r ∈ sets.keys(files))
+              ∧ with_hunks(text_before(prior.repo, files, f), f.hunks) ≠ none
+            )
+          )
         )
         ∧ patched_as(later.repo, files, patched, held_files(later.repo, tree))
       )

@@ -85,12 +85,12 @@ fn run(command: Command) -> Result<ExitCode, Error> {
         Command::Attention => {
             let attention = jobs()?.attention(here)?;
             write!(io::stdout().lock(), "{attention}")?;
-            Ok(true)
+            Ok(attention.is_whole())
         }
         Command::Why { at: (path, line) } => {
             let why = jobs()?.why(here, &path, line)?;
             write!(io::stdout().lock(), "{why}")?;
-            Ok(true)
+            Ok(why.is_whole())
         }
         Command::Orphans { remove } => run_orphans(remove),
         // A restart passes what the process carries, and `--check` only reads it.

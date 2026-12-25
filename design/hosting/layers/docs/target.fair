@@ -51,7 +51,7 @@ record DocTarget { key: NodeKey, output: DocOutput, config: DocConfig } where (
   )
   op resolve_page(self, rel: text) → RepoPath? = (
     match trim(rel)
-    | @t when ¬ is_plain_steps(t) ∨ contains(t, "..") → none
+    | @t when ¬ is_plain_steps(t) → none
     | @t → (
       match self.output
       | DocOutput.file { @path } when names_file(path.steps, t) → path
