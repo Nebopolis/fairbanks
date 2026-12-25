@@ -16,7 +16,7 @@ What you read of the code is below: the crate's source with function bodies cut 
 
 ## Where tests go
 
-- Put `interface` tests in the crate test file named below under `<crate>/tests/` (or compile-fail checks under `<crate>/tests/compile_fail/<name>/` with `rejected.rs` starting with `// expect-error: <text>` and `permitted.rs`).
+- Put `interface` tests in the crate test file named below under `<crate>/tests/` (or compile-fail checks under `<crate>/tests/compile_fail/<name>/` with `rejected.rs` starting with `// expect-error: <text>`, a code or words only that error holds, and `permitted.rs`).
 - Put `inline` tests only in the module inline test file granted below (`accepted_tests/<intent>.rs`), reaching module-private items via `super::super::<item>`. The host wires the module declaration automatically.
 
 ## Output format

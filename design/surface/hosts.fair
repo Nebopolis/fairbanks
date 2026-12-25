@@ -162,6 +162,17 @@ fn finish_of(holds: bool, standing: JobStanding) → Finish = (
 
 section which_host_a_call_reaches
 
+fn lets_go(how: Hosting, finished: bool, standing: JobStanding) → bool = (
+  match how | Hosting.serving { etc } → finished | Hosting.joined → standing is idle
+)
+  rule a_joined_job_that_may_go_on_is_kept must then (
+    how = Hosting.joined ∧ result
+    ⇒ standing.is_active() = Result.ok { value = false } ∧ ¬ (standing is parked)
+  )
+  rule a_joined_job_that_ended_is_counted_no_more must then (
+    how = Hosting.joined ∧ standing = JobStanding.idle ⇒ result
+  )
+
 enum Reached = host { root: Resolved } | not_started | name_one { of: set[Resolved] } | not_held
 
 fn host_of(held: Held, named: Resolved?) → Reached ∈ Reached where (

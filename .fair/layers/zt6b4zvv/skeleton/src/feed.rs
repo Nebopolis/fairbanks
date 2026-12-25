@@ -85,10 +85,42 @@ impl fmt::Display for FeedMarks {
     }
 }
 
+/// How JSON spells any path a system holds: as its text, or as its bytes where it is no text.
+mod spelled_path {
+    use std::path::{Path, PathBuf};
+
+    use fair_form::{Fault, Format, Raw};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer, ser};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(untagged)]
+    enum Spelled {
+        Text(String),
+        Bytes(Vec<u8>),
+    }
+
+    impl Format for Spelled {
+        type Fault = Fault;
+
+        fn read(raw: Raw<'_>) -> Result<Spelled, Fault> {
+            todo!()
+        }
+    }
+
+    pub(super) fn serialize<S: Serializer>(path: &Path, to: S) -> Result<S::Ok, S::Error> {
+        todo!()
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<PathBuf, D::Error> {
+        todo!()
+    }
+}
+
 /// A host a session with a person's tools reached, as its MCP server records it for the session's feed and carries it across a restart.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct HostReached {
     /// The job's checkout.
+    #[serde(with = "spelled_path")]
     pub(crate) root: PathBuf,
     /// The newest event when the session reached the host. The feed prints the events after it.
     pub(crate) after: Option<EventId>,

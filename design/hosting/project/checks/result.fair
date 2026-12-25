@@ -25,7 +25,13 @@ fn none_for(ask: CheckAsk, why: NoVerdict) → CheckResult = CheckResult {
 
 enum Leaves =
   | read { of: Result[DesignRead, Failure], named: map[RepoPath, list[text]] = {} }
-  | program { ended: Ended, pages: map[text, list[HtmlPage]], printed: map[RepoPath, list[text]] }
+  | program {
+    ended: Ended,
+    pages: map[text, list[HtmlPage]],
+    printed: map[RepoPath, list[text]],
+    stopped_by_pool: bool? = none
+  }
+  | elsewhere
   | outputs { ended: Ended, wrote: bool, found: list[Found]?, stopped_by_pool: bool? = none }
 
 fn doc_crates(asked: Asked) → list[text]
@@ -37,6 +43,11 @@ fn scope_of(asked: Asked) → NodePath? = match asked | Asked.design { @scope } 
 fn end_of(asked: Asked, left: Leaves) → CheckEnd = (
   match left
   | Leaves.read { of = @read } → design_heard(read, scope_of(asked))
+  | Leaves.elsewhere → CheckEnd.failed
+  | Leaves.program { stopped_by_pool = @by_pool, etc } when by_pool ≠ none → stopped_end(
+    false,
+    by_pool
+  )
   | Leaves.program { @ended, @pages, etc } → (
     match verdict(ended) | CheckEnd.passed → doc_end(doc_crates(asked), pages) | @end → end
   )
@@ -56,7 +67,7 @@ fn end_of(asked: Asked, left: Leaves) → CheckEnd = (
 
 fn result_of(ask: CheckAsk, ran_on: CheckOn, left: Leaves) → CheckResult = CheckResult {
   call = call_of(ask),
-  on = on_digest(ran_on),
+  on = match ask.asked | Asked.design { etc } → on_digest(ask.on) | _ → on_digest(ran_on),
   outcome = end_of(ask.asked, left),
   relaxed = relaxed(ask.asked),
   named = (
@@ -84,7 +95,7 @@ rule r_a_result_answers_its_ask_unless_the_run_was_lost_or_saw_other_files must 
       ∀ l ∈ Leaves
       · (
         result_of(a, on_, l).answers(a)
-        ⇔ on_digest(on_) = on_digest(a.on) ∧ check_of_tree(end_of(a.asked, l))
+        ⇔ (a.asked is design ∨ on_digest(on_) = on_digest(a.on)) ∧ check_of_tree(end_of(a.asked, l))
       )
     )
   )
@@ -98,7 +109,10 @@ rule r_a_program_passes_only_by_exiting_well must then (
       ⇒ (
         match l
         | Leaves.read { etc } → true
-        | Leaves.program { @ended, etc } → ended = Ended.exited { well = true }
+        | Leaves.elsewhere → false
+        | Leaves.program { @ended, @stopped_by_pool, etc } → (
+          ended = Ended.exited { well = true } ∧ stopped_by_pool = none
+        )
         | Leaves.outputs { @ended, @wrote, @found, @stopped_by_pool } → (
           ended = Ended.exited { well = true } ∧ wrote ∧ found ≠ none ∧ stopped_by_pool = none
         )
@@ -119,14 +133,19 @@ fn judged(found: list[Found]) → (CheckEnd, Departing) = (
   | false → CheckEnd.passed,
   Departing {
     errors = codes_in_turn(
-      each f ∈ found where f.severity = Severity.error ∧ f.class ≠ GapClass.owed · f.line
+      each f ∈ found where severity_fails(f.severity) ∧ f.class ≠ GapClass.owed · f.line
     ),
-    missing = each f ∈ found where f.severity = Severity.error ∧ f.class = GapClass.owed · f.line,
+    missing = each f ∈ found where severity_fails(f.severity) ∧ f.class = GapClass.owed · f.line,
     only_unsupported = (
       (∃ f ∈ found · severity_fails(f.severity))
       ∧ (∀ f ∈ found · severity_fails(f.severity) ⇒ f.class = GapClass.unsupported)
     )
   }
+)
+
+rule r_a_failed_stage_run_says_what_it_departs_by must then (
+  ∀ found ∈ list[Found]
+  · judged(found).0 = CheckEnd.failed ⇒ judged(found).1.errors ≠ [] ∨ judged(found).1.missing ≠ []
 )
 
 fn codes_in_turn(lines: list[text]) → list[text] ∈ list[text] where (

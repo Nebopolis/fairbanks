@@ -98,7 +98,17 @@ pub record SuiteResult { id: text, ok: bool, actual: text }
 
 pub fn answers(e: SuiteEntry, r: SuiteResult) → bool = r.ok ∧ trim(r.actual) = trim(e.expected)
 
-pub record ReconciledSuite { active: Suite, retired: set[text] } where ∀ e ∈ active · e.id ∉ retired
+pub record ReconciledSuite {
+  active: Suite,
+  optional: set[SuiteEntry] = {},
+  retired: set[text]
+} where (∀ e ∈ active · e.id ∉ retired) ∧ (∀ e ∈ optional · e.id ∉ retired)
+  op known(self) → set[SuiteEntry] = self.active ∪ self.optional
+  op owing_none_of(self, free: set[text]) → ReconciledSuite = ReconciledSuite {
+    ...self,
+    active = each e ∈ self.active where e.id ∉ free · e,
+    optional = self.optional ∪ (each e ∈ self.active where e.id ∈ free · e)
+  }
 
 fn same_question(a: SuiteEntry, b: SuiteEntry) → bool = a.id = b.id ∧ a.expr = b.expr
 
@@ -116,7 +126,7 @@ pub fn verify_results(kind: SuiteKind, suite: ReconciledSuite, results: set[Suit
   VerifyVerdict
 ] = (
   (
-    each e ∈ suite.active
+    each e ∈ suite.known()
     where (∃ r ∈ results · r.id = e.id ∧ ¬ answers(e, r))
     · VerifyVerdict { finding = kind.mismatch(), subject = e.id }
   )
@@ -127,12 +137,15 @@ pub fn verify_results(kind: SuiteKind, suite: ReconciledSuite, results: set[Suit
   )
   ∪ (
     each r ∈ results
-    where r.id ∉ suite.retired ∧ ¬ (∃ e ∈ suite.active · e.id = r.id)
+    where r.id ∉ suite.retired ∧ ¬ (∃ e ∈ suite.known() · e.id = r.id)
     · VerifyVerdict { finding = VerifyFinding.coverage_missing, subject = r.id }
   )
 )
   rule silence_means_every_question_was_answered must when result = {} then (
     ∀ e ∈ suite.active · ∃ r ∈ results · r.id = e.id ∧ answers(e, r)
+  )
+  rule an_answer_nobody_owes_is_judged_all_the_same must when result = {} then (
+    ∀ e ∈ suite.optional · ∀ r ∈ results · r.id = e.id ⇒ answers(e, r)
   )
   rule a_retired_question_accuses_nobody must then ∀ v ∈ result · v.subject ∉ suite.retired
   rule every_wrong_answer_stops_the_result must then ∀ v ∈ result · v.finding.fails()

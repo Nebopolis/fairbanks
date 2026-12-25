@@ -604,6 +604,92 @@ fn write_phase2_fixture(root: &std::path::Path, opening: &fair_project::Opening)
         .unwrap();
 }
 
+/// Runs the oracle's carry over the project at `root` and writes what it wrote, and gives each file it wrote with each `verify.stale` finding left.
+fn oracle_carried(
+    root: &std::path::Path,
+    in_use: &fair_layer::engine::InUse,
+    opening: &fair_project::Opening,
+) -> (Vec<String>, Vec<String>) {
+    use fair_layer::engine::Made as _;
+    use fair_layer::{Direction, TaskFacts};
+    use fair_os::{Disk, WholeFile as _};
+    use fair_project::Folder;
+
+    let oracle = in_use
+        .layers()
+        .find(|l| l.name().name().as_str() == "oracle")
+        .unwrap();
+    let folder = Folder::read(&root.join("design"), opening).unwrap();
+    let revision = in_use.read(folder.at().unwrap());
+    let stage = revision.of_layer(oracle).next().unwrap();
+    let (transforms, _) = stage.steps(Direction::Carry);
+    let facts = TaskFacts::made((&[][..], Direction::Carry));
+    let mut rows = revision.at().editing();
+    let wrote = transforms[0].run(&facts, &mut rows).unwrap();
+    assert!(wrote.refused().is_empty(), "{:?}", wrote.refused());
+    let mut files = Vec::new();
+    for (path, content) in wrote.files() {
+        let dest = root.join(path.as_str());
+        Disk::make_dir(dest.parent().unwrap()).unwrap();
+        dest.write_whole(content.as_ref().unwrap()).unwrap();
+        files.push(path.to_string());
+    }
+
+    let folder = Folder::read(&root.join("design"), opening).unwrap();
+    let revision = in_use.read(folder.at().unwrap());
+    let stage = revision.of_layer(oracle).next().unwrap();
+    let stated = stage.findings().unwrap();
+    let checked = revision.at().design().check(None, stated);
+    let left = (checked.findings().iter())
+        .filter(|f| f.key().code.to_string() == "verify.stale")
+        .map(fair_lang::Finding::unplaced)
+        .collect();
+    (files, left)
+}
+
+#[test]
+fn a_suite_with_nothing_left_to_ask_is_written_empty_and_an_absent_one_is_not_made() {
+    use std::time::Duration;
+
+    use fair_form::Whole;
+    use fair_layer::Target as _;
+    use fair_layer::engine::InUse;
+    use fair_os::{Scratch, WholeFile as _};
+    use fair_project::{EnvMark, Folder, GitCaller, Identity, Opening};
+    use fair_target_verify::Verify;
+
+    let in_use = InUse::new(Verify.kinds(), Verify.derived(), &[], &[]).expect("in_use");
+    let caller = GitCaller {
+        mark: fair_base::fixed!(EnvMark, "FAIR_VERIFY_EMPTY_SUITE_TEST"),
+        identity: fair_base::fixed!(Identity, "Fixed <fixed@example.com>"),
+        leaves_out: Vec::new(),
+        bound: Duration::from_secs(60),
+    };
+    let opening = Opening::over(in_use.language().clone(), caller).expect("opening");
+    let scratch = Scratch::new().expect("scratch");
+    let root = scratch.path();
+    write_phase2_fixture(root, &opening);
+    let (files, stale) = oracle_carried(root, &in_use, &opening);
+    assert_eq!(stale, Vec::<String>::new());
+    assert!(
+        !files.contains(&"verify/negative.jsonl".to_owned()),
+        "{files:?}"
+    );
+
+    let design = root.join("design");
+    (design.join("demo/demo.fair"))
+        .write_whole(&Whole("# fair\npub const base_cap: int = 5\n".to_owned()))
+        .unwrap();
+    let folder = Folder::read(&design, &opening).unwrap();
+    folder.normalized().unwrap().write(&design).unwrap();
+    let (files, stale) = oracle_carried(root, &in_use, &opening);
+    assert_eq!(stale, Vec::<String>::new(), "wrote {files:?}");
+    assert!(
+        !files.contains(&"verify/negative.jsonl".to_owned()),
+        "{files:?}"
+    );
+}
+
 #[test]
 fn oracle_vectors_reads_transitive_types_boundaries_orders_after_bodies_and_findings_stay_distinct()
 {

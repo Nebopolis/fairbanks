@@ -21,8 +21,11 @@ const NAMED_PATHS: usize = 64;
 const NAMED_BLOCK: usize = 2 * 1024;
 /// The most bytes of blocks a result keeps under all its paths.
 const NAMED_ALL: usize = 16 * 1024;
-/// The most bytes of declared checks' blocks the failing part of a brief carries, and the refusals of the same selection.
+/// The most bytes of declared checks' blocks the failing part of a brief carries, and the refusals of the same selection, beside a line for each check and path they name.
 const FAILING_ALL: usize = 16 * 1024;
+
+/// What stands after a path whose blocks an earlier check said or the budget left out.
+const NO_BLOCKS: &str = ", whose errors are said above or left out\n";
 
 /// What a check gave: the call it answers, with the design check's scope or a declared check's target, the digest of the tree, the commit and the ignored files it ran on, how it ended with the verdict the checks decided, every finding of the design check or an excerpt of what a declared check printed, cut once as it ran, and each path a failure names with the blocks that name it, under one budget. A person reads it whole; [`CheckResult::cut`] gives the kilobytes an agent's context and the saved state keep. Only the checks make one, and one read from its saved form keeps its paths under the same budget.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, fair_base::Leaf)]
@@ -331,7 +334,7 @@ impl CheckResult {
         todo!()
     }
 
-    /// The paths of the non-passing results in `results` for which `owns` holds, with each check's blocks on each, under one budget, alongside any verification runs that failed or did not complete and any declared checks that failed or gave no verdict outside `owns`. When `defer_run` holds for a run's stage (because that stage has an unaccepted task in the same change), unran failures and missing-coverage errors are deferred to that pending task while behavioral disagreements are still refused immediately. Results that passed are skipped so every caller passes its results unfiltered.
+    /// The paths of the non-passing results in `results` for which `owns` holds, with each check's blocks on each, under one budget that leaves out blocks and never a check or a path it names, alongside any verification runs that failed or did not complete and any declared checks that failed or gave no verdict outside `owns`. When `defer_run` holds for a run's stage (because that stage has an unaccepted task in the same change), unran failures and missing-coverage errors are deferred to that pending task while behavioral disagreements are still refused immediately. Results that passed are skipped so every caller passes its results unfiltered.
     #[must_use]
     pub fn failing(
         results: &[CheckResult],
@@ -379,7 +382,7 @@ struct UnownedCheck {
     no_verdict: bool,
 }
 
-/// One failed check's blocks the budget kept, on each path it names, and the files outside `owns` that declare the private items its errors on those paths read.
+/// One failed check's blocks the budget kept, on each path it names, none where an earlier check said them all or the budget left them out, and the files outside `owns` that declare the private items its errors on those paths read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct FailedCheck {
     check: CheckId,
@@ -727,6 +730,11 @@ error: could not compile `fair-ties` (lib) due to 2 previous errors
 
     #[test]
     fn the_failing_part_of_a_brief_names_owned_paths_under_its_own_budget() {
+        todo!()
+    }
+
+    #[test]
+    fn each_failed_check_is_refused_however_long_or_often_said_its_errors_are() {
         todo!()
     }
 

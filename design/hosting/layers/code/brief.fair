@@ -172,6 +172,18 @@ fn canonical_paths(banned: set[text], crate_name: text) → set[text] = (
   each p ∈ banned where starts_with(p, crate_name ++ "::") · p
 )
 
+enum BansSaid = nothing | paths { of: set[text] } | unread { why: text }
+fn bans_said(banned: Result[set[text], text], crate_name: text) → BansSaid = (
+  match banned
+  | Result.err { @error } → BansSaid.unread { why = error }
+  | Result.ok { @value } → (
+    match canonical_paths(value, crate_name) = {}
+    | true → BansSaid.nothing
+    | false → BansSaid.paths { of = canonical_paths(value, crate_name) }
+  )
+)
+  rule r_a_lint_file_that_does_not_read_is_said must then banned is err ⇔ result is unread
+
 rule r_only_this_crate_s_banned_paths_bind_its_modules must then (
   ∀ banned ∈ set[text]
   · ∀ name ∈ text · ∀ p ∈ canonical_paths(banned, name) · p ∈ banned ∧ starts_with(p, name)

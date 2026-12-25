@@ -37,7 +37,8 @@ pub(crate) struct DocMapShape {
     catalog: DocCatalog,
     structural_digest: Digest,
     seeded_plan: Option<DocPlan>,
-    refusal: Option<fair_lang::FindingWords>,
+    /// Whether the document layer's check says why the folder can have no plan.
+    refused: bool,
 }
 
 impl DocMapShape {
@@ -45,6 +46,11 @@ impl DocMapShape {
         over: &Over<'_>,
         own: DeliverableOf<'_, HeadedTarget, Covering>,
     ) -> Result<DocMapShape, LayerError> {
+        todo!()
+    }
+
+    /// The shape of a deliverable with no folder plan: a single file, or a folder `refused` one.
+    fn unplanned(target: DocTarget, refused: bool) -> DocMapShape {
         todo!()
     }
 }

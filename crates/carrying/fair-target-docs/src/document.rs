@@ -339,8 +339,8 @@ impl Layer for Document {
         layout: &DocLayout,
         found: &mut Findings,
     ) -> Result<(), LayerError> {
-        if let Some(why) = &layout.refusal {
-            found.finding(DocsFinding::Covers.declared(), why.clone());
+        if let Some((what, why)) = &layout.refusal {
+            found.finding(what.declared(), why.clone());
             return Ok(());
         }
         // Check live Markdown files for broken links or malformed Mermaid blocks.
@@ -1233,19 +1233,11 @@ fn check_folder_submission(
 ) -> Result<Vec<String>, LayerError> {
     let layout = task.shape();
     let mut problems = Vec::new();
-    let target_pages: Vec<&ResolvedPage> = if is_consolidate {
-        layout
-            .pages
-            .iter()
-            .filter(|p| offered.changed().holds(&p.repo_path))
-            .collect()
-    } else {
-        task.facts()
-            .stale
-            .iter()
-            .filter_map(|u| layout.page_by_unit(u))
-            .collect()
-    };
+    // A task may write every page of its tile, so each page it changed is read beside those it owes.
+    let owed = |page: &ResolvedPage| !is_consolidate && task.facts().stale.contains(&page.unit_key);
+    let target_pages: Vec<&ResolvedPage> = (layout.pages.iter())
+        .filter(|page| offered.changed().holds(&page.repo_path) || owed(page))
+        .collect();
 
     // Build overrides map of all changed Markdown files in this submission for cross-page links.
     let mut overrides = BTreeMap::new();

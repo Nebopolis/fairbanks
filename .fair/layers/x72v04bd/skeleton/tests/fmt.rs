@@ -13,7 +13,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use fair_form::Whole;
-use fair_os::{By, Disk, Exit, Processes, Run, Runner as _, WholeFile as _};
+use fair_os::{By, Disk, Exit, Processes, Run, Runner as _, Scratch, WholeFile as _};
 
 const LOOSE: &str = "# fair\nenum a = x|y\nfn f(v: a) → int = 1\n";
 
@@ -37,5 +37,10 @@ fn a_file_that_cannot_be_written_leaves_every_file_as_it_was() {
 
 /// The names in the folder `dir`, sorted.
 fn names(dir: &Path) -> Vec<std::ffi::OsString> {
+    todo!()
+}
+
+#[test]
+fn a_check_names_the_rows_in_doubt_beside_the_files_it_would_change() {
     todo!()
 }

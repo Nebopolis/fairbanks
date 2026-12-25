@@ -618,6 +618,16 @@ impl Server {
         todo!()
     }
 
+    /// Drops the hosts this session joined that no longer run, so a call that names no job counts the jobs that go on. One that restarts or is parked is kept, and so is one whose socket fails, which may run.
+    fn let_go_ended(&self) {
+        todo!()
+    }
+
+    /// Drops the hosts `kept` does not hold for, and records the rest where that changed them.
+    fn keep(&self, kept: impl Fn(&Hosted) -> bool) {
+        todo!()
+    }
+
     /// Records the hosts this session holds, for its feed, under its claim on the record. A session that holds none keeps no record, and one whose record another live server holds writes none.
     fn record(&self, state: &mut State) {
         todo!()

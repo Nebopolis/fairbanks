@@ -62,15 +62,15 @@ fn pages_judged(l: DocLayout, asked: PagesGiven) → list[ResolvedPage] = (
   match (l.target.is_folder(), asked.whole)
   | (false, _) → take(l.pages, 1)
   | (true, true) → (each p ∈ l.pages where p.path ∈ asked.changed · p)
-  | (true, false) → (each p ∈ l.pages where p.unit_key ∈ asked.stale · p)
+  | (true, false) → (each p ∈ l.pages where p.unit_key ∈ asked.stale ∨ p.path ∈ asked.changed · p)
 )
-rule r_a_folder_page_a_task_was_not_asked_for_is_not_judged must then (
+rule r_a_folder_page_a_task_changed_or_owes_is_judged_and_no_other must then (
   ∀ l ∈ DocLayout
   · (
     ∀ g ∈ PagesGiven
     · (
       l.target.is_folder() ∧ ¬ g.whole
-      ⇒ (∀ p ∈ l.pages · p ∈ pages_judged(l, g) ⇔ p.unit_key ∈ g.stale)
+      ⇒ (∀ p ∈ l.pages · p ∈ pages_judged(l, g) ⇔ p.unit_key ∈ g.stale ∨ p.path ∈ g.changed)
     )
   )
 )

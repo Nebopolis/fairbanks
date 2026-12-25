@@ -23,6 +23,17 @@ impl ExternalBackend {
     pub fn session(seq: u64) -> SessionId {
         SessionId::made("ext", u128::from(seq))
     }
+
+    /// Refuses a session whose id [`ExternalBackend::session`] never made, such as one a runtime with processes of its own started.
+    fn known(session: &SessionId) -> Result<(), AgentError> {
+        let seq = (session.as_str().strip_prefix("ext-"))
+            .and_then(|seq| u64::from_str_radix(seq, 16).ok());
+        if seq.is_some_and(|seq| *session == ExternalBackend::session(seq)) {
+            Ok(())
+        } else {
+            Err(AgentError::not_found(session.clone()))
+        }
+    }
 }
 
 impl Launcher for ExternalBackend {

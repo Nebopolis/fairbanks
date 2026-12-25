@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fair_agent::{
-    Access, AgentError, Answered, Backend, GitAllowed, GitRead, Hook, HookAnswer, Hooked, Invalid,
-    Launch, Launcher, McpTool, Observed, PluginHook, RuntimeWorktree, ServingBackend, SessionId,
-    SessionName, SessionState, Sessions, Usage, Worktrees,
+    Access, AgentError, Answered, Backend, ExternalBackend, GitAllowed, GitRead, Hook, HookAnswer,
+    Hooked, Invalid, Launch, Launcher, McpTool, Observed, PluginHook, RuntimeWorktree,
+    ServingBackend, SessionId, SessionName, SessionState, Sessions, Usage, Worktrees,
 };
 use fair_base::{BranchName, Fails, Failure, ModelName, NameWord, RepoDir, Tier};
 use fair_form::{Format as _, Json};
@@ -333,6 +333,25 @@ fn sessions_workplace_and_serving_backend() -> TestResult {
     serving.park(&id)?;
     serving.retire(&id)?;
     serving.remove(&id)?;
+
+    // Neither runtime wakes or parks a session it did not make the id of.
+    let external = ExternalBackend;
+    external.wake(&ExternalBackend::session(31))?;
+    external.park(&ExternalBackend::session(31))?;
+    for other in ["3f2a9c", "ext-", "ext-zz", "ext-01f"] {
+        let other: SessionId = other.parse()?;
+        for backend in [&serving as &dyn Backend, &external] {
+            assert_eq!(
+                backend.wake(&other).unwrap_err().failure(),
+                Failure::NOT_FOUND
+            );
+            assert_eq!(
+                backend.park(&other).unwrap_err().failure(),
+                Failure::NOT_FOUND
+            );
+            backend.retire(&other)?;
+        }
+    }
     serving.forget(Path::new("/repo"))?;
     Ok(())
 }
