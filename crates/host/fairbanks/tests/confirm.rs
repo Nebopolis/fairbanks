@@ -165,6 +165,60 @@ fn a_changed_body_is_stale_until_confirmed_and_fails_no_check() {
     assert!(printed.starts_with("0 nodes to look at again"), "{printed}");
 }
 
+/// The `ties.misnamed` line of the check once the rule that a test of `app.double` names reads as `rule`, which changes no verdict.
+fn misnamed_once_the_rule_reads(rule: &str) -> String {
+    let project = Project::tied();
+    let ids = project.read("design/meta/ids.tsv");
+    let node = (ids.lines())
+        .find(|row| row.contains("\tfn\t") && row.contains("\tdouble\t"))
+        .and_then(|row| row.split('\t').next())
+        .unwrap();
+    let ties = project.read("design/meta/ties.tsv");
+    let deliverable = (ties.lines())
+        .find_map(|row| row.split('\t').nth(1)?.strip_suffix(":src/lib.rs"))
+        .unwrap();
+    project.write(
+        "design/meta/ties.tsv",
+        &format!(
+            "{ties}{node}\t{deliverable}:src/lib.rs\tquad\ttests\tworker\t\tdecision [rule:app.double.r_double]: twice as much\n"
+        ),
+    );
+    let (before, printed) = project.check();
+    assert!(!printed.contains("ties.misnamed"), "{printed}");
+
+    let was = "rule r_double must then result = n + Factor";
+    let design = project.read("design/app/app.fair");
+    assert_eq!(design.matches(was).count(), 1, "{design}");
+    project.write("design/app/app.fair", &design.replace(was, rule));
+    project.passes("fmt", &[]);
+    let (after, printed) = project.check();
+    assert_eq!(after, before, "{printed}");
+    let misnamed = holding(&printed, "ties.misnamed");
+    assert_eq!(misnamed.len(), 1, "{printed}");
+    assert!(misnamed[0].contains("app.double"), "{printed}");
+    misnamed[0].to_owned()
+}
+
+#[test]
+fn a_test_reason_that_names_a_renamed_rule_is_a_gap_on_its_node() {
+    let line = misnamed_once_the_rule_reads("rule r_twice must then result = n + Factor");
+    assert!(
+        line.contains("no statement of the design: `rule:app.double.r_double`."),
+        "{line}"
+    );
+}
+
+#[test]
+fn a_test_reason_that_names_a_rule_stated_by_cases_says_where_they_begin() {
+    let line = misnamed_once_the_rule_reads(
+        "rule r_double must then (match n | 0 → result = Factor | _ → result = n + Factor)",
+    );
+    assert!(
+        line.contains("`rule:app.double.r_double`, which it states in 2 cases from `rule:app.double.r_double@0.0` on."),
+        "{line}"
+    );
+}
+
 #[test]
 fn comments_layout_and_place_in_the_file_leave_a_tie_current() {
     let project = Project::tied();

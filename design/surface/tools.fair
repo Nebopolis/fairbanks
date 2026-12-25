@@ -1,6 +1,6 @@
 # fair
 use std.sets
-use service { Call, HostedModes, Role }
+use service { Call, HostedModes, Role, hand_back_of }
 use workers.agent { SessionId }
 
 section which_tools_a_session_has
@@ -38,6 +38,41 @@ section what_a_call_names_beside_its_arguments
 
 enum JobRef = hash { hash: text } | at { path: path }
 record CallTarget { job: JobRef? = none, worker: SessionId? = none }
+
+record NamedTargets { job: JobRef? = none, worker: SessionId? = none }
+
+fn call_target(named: NamedTargets?) → CallTarget? = (
+  match named | none → none | @n → CallTarget { job = n.job, worker = n.worker }
+)
+rule r_a_call_names_no_target_only_when_its_targets_do_not_read must then (
+  ∀ named ∈ NamedTargets? · call_target(named) = none ⇔ named = none
+)
+rule r_the_targets_a_call_names_are_read_whole must then (
+  ∀ job ∈ JobRef
+  · ∀ worker ∈ SessionId · call_target(NamedTargets { job, worker }) = CallTarget { job, worker }
+)
+
+fn hands_back(call: Call) → service.Returns?
+  | Call.submit → service.Returns.result
+  | Call.reading → service.Returns.read
+  | Call.reviewed → service.Returns.review
+  | _ → none
+rule r_each_way_of_handing_back_is_known_by_its_call must then (
+  ∀ r ∈ service.Returns · hands_back(hand_back_of(r)) = r
+)
+
+fn unread_told(
+  call: Call,
+  admitted: bool,
+  targets_read: bool,
+  well_formed: bool
+) → service.Returns? = (
+  match well_formed ∨ ¬ admitted ∨ ¬ targets_read | true → none | false → hands_back(call)
+)
+  rule r_a_call_that_read_is_not_told_as_unread must when well_formed then result = none
+  rule r_every_unread_hand_in_the_session_may_make_is_told must when (
+    ¬ well_formed ∧ admitted ∧ targets_read
+  ) then result = hands_back(call)
 
 enum Routing = own | on_job | on_worker_job
 fn listed_as(call: Call, role: Role) → Routing

@@ -13,10 +13,10 @@ use std::path::PathBuf;
 use fair_agent::SessionId;
 use fair_base::{CrateWords, JobHash};
 use fair_form::{Fault, Format as _, Json};
-use fair_protocol::Role;
 use fair_protocol::calls::{
     self, Call, CallReader, Connection, EachCall, HostCall, Served, ServedCall,
 };
+use fair_protocol::{HOLDS_WAIT, Returns, Role};
 use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use schemars::transform::{RecursiveTransform, Transform as _};
@@ -390,6 +390,13 @@ pub(crate) struct OnWorkerJob<A> {
     pub(crate) job: Option<JobRef>,
 }
 
+/// The routing targets of a tool call, read apart from the tool's own arguments.
+#[derive(Deserialize)]
+struct Routing {
+    worker: Option<SessionId>,
+    job: Option<JobRef>,
+}
+
 /// Routing targets carried beside a decoded MCP tool call.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct CallTarget {
@@ -534,6 +541,16 @@ impl Called {
         Some(read.map(|(args, target)| (role, args, target)))
     }
 
+    /// The routing targets the call names, whatever its own arguments hold, none when they do not read.
+    fn target(&self, worker_scoped: bool) -> Option<CallTarget> {
+        let Routing { worker, job } = self.arguments().ok()?;
+        Some(CallTarget {
+            job,
+            worker,
+            worker_scoped,
+        })
+    }
+
     /// The arguments, read into `A`; none read as an empty object.
     fn arguments<A: serde::de::DeserializeOwned>(&self) -> Result<A, Fault> {
         let Json(line) = Json::<CallLine<A>>::read_bytes(&self.line)?;
@@ -586,6 +603,40 @@ struct Dispatch<'d, 'h, 's> {
     dispatched: Option<Dispatched>,
 }
 
+/// The way of handing back whose call is named `name`, none for any other call.
+fn hands_back(name: &str) -> Option<Returns> {
+    [
+        (calls::Submit::NAME, Returns::Result),
+        (calls::Reading::NAME, Returns::Read),
+        (calls::Reviewed::NAME, Returns::Review),
+    ]
+    .into_iter()
+    .find_map(|(call, returns)| (call == name).then_some(returns))
+}
+
+impl Dispatch<'_, '_, '_> {
+    /// Tells the host that holds the session that its hand-in call `C` was answered `why` here; a host that does not answer is not told.
+    fn tell_unread<C: Call>(&mut self, why: &fair_protocol::Error) {
+        let Some(returns) = hands_back(C::NAME) else {
+            return;
+        };
+        let worker_scoped = |role: Role| C::WORKER_SCOPED && role.orchestrates();
+        let target =
+            (admitting::<C>(self.roles)).and_then(|role| self.called.target(worker_scoped(role)));
+        if let Some(target) = target
+            && let Ok(host) = (self.host)(&target)
+        {
+            let why = why.clone();
+            // The session's answer stands, whatever the host makes of this, and waits on it no longer than on `holds`.
+            let host = match host {
+                Connection::Socket(client) => Connection::Socket(client.with_timeout(HOLDS_WAIT)),
+                local @ Connection::Local(..) => local,
+            };
+            let _ = calls::HandInRefused { returns, why }.on(&host);
+        }
+    }
+}
+
 impl EachCall for Dispatch<'_, '_, '_> {
     fn served<C: ServedCall + 'static>(&mut self) {
         if self.dispatched.is_some() {
@@ -610,7 +661,10 @@ impl EachCall for Dispatch<'_, '_, '_> {
             return;
         };
         self.dispatched = Some(match read {
-            Err(fault) => Dispatched::Unread(fault),
+            Err(fault) => {
+                self.tell_unread::<C>(&fault);
+                Dispatched::Unread(fault)
+            }
             Ok((role, args, target)) => match (self.host)(&target) {
                 Err(outcome) => Dispatched::Outcome(outcome),
                 Ok(host) => Dispatched::Ran(role, run(args, &host, role)),

@@ -51,6 +51,7 @@ record DocConfig {
   kind: DocKind = guide,
   coverage: DocCoverage = complete,
   index_name: RepoPath = default_index,
+  index_refused: text? = none,
   indexes: set[NodeKey] = {},
   exclude: set[PartKey] = {},
   diagrams: DocDiagramsMode = auto,
@@ -78,14 +79,17 @@ pub fn main(line: Line, found: Found) → ExitCode
   | Line.asks { command = Command.check { etc } }, Found { protocol_agrees = false, etc } → 2
   | _, Found { protocol_agrees = false, etc } → 1
   | { Line.empty, Line.misread }, _ → 2
-  | { Line.asks_help, Line.asks_version }, _ → 0
+  | { Line.asks_help, Line.asks_version }, _ → (match found.failed | none → 0 | _ → 1)
   | Line.asks { @command }, _ → run(command, found)
   rule the_plugins_version_is_read_first_then_the_line must then (
       match found.protocol_agrees
       | false → result ≠ 0 ∧ (result = 2 ⇔ line is asks { @command } ∧ command is check)
       | true → (
         (line ∈ { Line.empty, Line.misread } ⇒ result = 2)
-        ∧ (line ∈ { Line.asks_help, Line.asks_version } ⇒ result = 0)
+        ∧ (
+          line ∈ { Line.asks_help, Line.asks_version }
+          ⇒ result ≠ 2 ∧ (result = 0 ⇔ found.failed = none)
+        )
       )
     )
   rule no_design_never_passes must then (
@@ -93,6 +97,10 @@ pub fn main(line: Line, found: Found) → ExitCode
     )
   rule a_serve_that_served_nothing_fails must then (
       line is asks { @command } ∧ command is serve ∧ found.served = ServeState.failed ⇒ result = 1
+    )
+  rule a_job_not_read_whole_never_passes must then (
+      line is asks { @command } ∧ (command is attention ∨ command is why) ∧ ¬ found.job_read
+      ⇒ result = 1
     )
   rule two_is_a_line_that_asks_nothing_or_a_check_with_no_verdict must then (
       result = 2
@@ -104,15 +112,18 @@ pub fn main(line: Line, found: Found) → ExitCode
       ∧ found.failed = none
       ∧ found.carried ≠ Carried.unread
       ∧ found.served = ServeState.finished
+      ∧ found.job_read
     ) then (
       line is asks { @command } ∧ ¬ reads_design(command) ∧ found.lifted is ok { @value } ∧ value ≠ {}
       ⇒ result = 0
     )
 ```
+tie: carries x72v04bd:src/app/run.rs answer_line
 tie: carries x72v04bd:src/app/run.rs main
 tie: carries x72v04bd:src/main.rs ALLOCATOR
 tie: carries x72v04bd:src/main.rs main
 tie: tests x72v04bd:tests/check.rs plugin_protocol_mismatch_refuses_to_run
+tie: tests x72v04bd:tests/no_design.rs an_output_that_cannot_be_written_fails_with_its_own_code
 tie: tests x72v04bd:tests/no_design.rs every_command_that_reads_a_design_refuses_a_folder_that_holds_none
 ```fair
 pub enum NoVerdict = stopped | timed_out | unrun | pool_stopped | `machine` | unheard | no_scope
