@@ -1,117 +1,405 @@
-# Using fairbanks
+# Using the fairbanks command
 
-This guide covers CLI commands, subagent execution, external orchestrator integration, and machine configuration for `fairbanks`. For an end-to-end walkthrough of jobs, modes, worktrees, and adopting an existing Rust crate, see [docs/getting-started.md](getting-started.md).
+`fairbanks` checks a `.fair` design, reads and edits it, lifts Rust code into it, and runs the checks a project declares. This page covers each command, its exit codes and the settings it reads. To install it, see the [README](../README.md#install). To run a whole job, see [Getting started](getting-started.md).
 
-## Command-line interface
+## Commands at a glance
 
-| Command | Purpose |
-|---|---|
-| `fairbanks check [-C DIR] design [SCOPE]` | Run the full design check (syntax, types, flows, costs, proofs, ties, and adopted-crate rules). Supports `--json`, `--cut`, `--work-limit`, and `--timeline-limit`. Exits 0 on pass, 1 on error or warning, and 2 with no verdict, as when `DIR` has no design or `SCOPE` names nothing. |
-| `fairbanks check [-C DIR] <NAME> [WORDS...]` | Run a declared `deliver.check` command through a running host's check queue (or locally when no host is running). |
-| `fairbanks design fmt [--check] DIR` | Format `.fair` files into canonical spelling and mint `design/meta/ids.tsv` keys. |
-| `fairbanks design tie DIR NODE FILE [ITEM] [--role ROLE]`, `tie DIR --from ROWS`, `untie DIR NODE FILE [ITEM]` | Add or remove the code ties of a node in `design/meta/ties.tsv`. `untie` also takes the key of a node the design no longer holds, which its rows name. `ROWS` holds one tab-separated row a line, `-` reads standard input, and all rows are written or none. `tie` records each new tied item as it stands in `design/meta/confirmed.tsv`. |
-| `fairbanks design confirm DIR NODE [FILE [ITEM]]`, `confirm DIR --all` | Say that someone compared the node with its code and it still holds. Records each tied item as it stands now and prints it. `confirm DIR NODE` also records that someone compared the whole node, with or without ties, so a running host starts no code worker for it until its text, its ties or its code change. `--all` and a FILE record only what the code looks like, and the host still asks. Fails when it records nothing. |
-| `fairbanks design stale DIR [--json]` | List each node whose tied item changed since its tie was confirmed or is gone, with the item and the rules that rest on the node, those declared inside it among them, most rested-on first. `check design` notes the changed ones as gaps, which fail nothing, and the gone ones as the error `ties.gone`. It fails, naming the findings, when a deliverable does not read: the design leaves it out, or its code folder is missing and rows tie to it. |
-| `fairbanks design same DIR [--base DIR] [--json]` | List each node changed since the design in `--base`, or since the branch forked. A node is `same` where only names in it changed, or where the check shows old and new equal for every input. It is `look`, with the reason, where they differ or the check cannot tell, and `new` or `gone` where one side lacks it. The host keeps the ties of a `same` node current, and asks a worker about the rest. A commit that changes the design's text alone and leaves every changed node `same` starts no reader and no worker. That holds beside a new or gone `helper` too: a private function or const with a body, which had no tie. A node someone confirmed since is `compared`, and the host asks nothing about it. The command also lists each code item that is `moved` to another node, each new node with no code, and each item that is `lost`: it still stands and no row ties it. It fails while an item is lost. |
-| `fairbanks design poke DIR [SCOPE]` | Make each small change of the design, or of one folder or node, and check it again. List the changes that no rule or type notices, and the nodes no goal reads. A change drops a condition, a negation, a guard or a list of calls, or swaps an operator, a quantifier, a truth, a number or an answer. Rules and attributes are not changed. |
-| `fairbanks design walk DIR [SCOPE]` | Read the design from its entrypoints down. A folder, or the whole design, prints its nodes by layer: first the entrypoints, then what each layer reads. A node prints its lines, the rules it is held to, what it trusts, and what to open next. |
-| `fairbanks design blind DIR OUT` | Write a copy of the design into an empty folder with opaque names, other letters in each text and no comments. Print what each name of the copy stands for. The copy checks as the design does, except where a rule rests on the letters of a text. |
-| `fairbanks design verify DIR [FLAGS]` | Run explicit-state BFS/TLC model checking (`--emit`, `--witnesses`, `--traces`, `--product`, `--tlc`) and TOML probes (`--probes`, `--probes-dir`, `--write-probes`, `--require-coverage`). |
-| `fairbanks design surface\|obligations\|audit\|trace\|view\|reference\|<TOOL>` | Inspect derived surfaces, statement obligations, formality audits, end-to-end node traces, view layouts, language reference topics, or run checked design edits (`rename`, `move`, `export`, `resolve`, `set`, `compare`, `reach`). |
-| `fairbanks lift DESIGN <workspace\|crate\|module\|file\|normalize>` | Lift existing Rust code into `.fair` files and ties tables (optionally with `--scip` or `--rustc` call indices). |
-| `fairbanks commit [-m MSG] [PATHS...]` | Commit local design files on a tooled job's design branch. |
-| `fairbanks attention` / `fairbanks why FILE:LINE` / `fairbanks orphans [--remove JOB]` | Inspect saved job status, commit provenance, or clean up orphaned job refs. |
-| `fairbanks serve [-C DIR] [--socket PATH] [--paused]` | Serve an external work-slot host on a Unix socket (protocol v11) and print the bound socket path to stdout. |
-| `fairbanks mcp` | Run the MCP server on stdio (invoked by `plugin/bin/fairbanks`). |
-| `fairbanks version` | Print the installed version and, for a release build, the commit it was built from. |
-
-A command that reads a design fails when the folder holds none. The error names the folder, and the `design/` below it when you give a project's folder. Only `lift` starts a design in an empty folder. A scope, node, code file, filter, trace file or probe folder that matches nothing also fails. When a file of the design does not parse, a command answers from the other files, names the one it left out, and fails.
-
-In a project below the repository's top, `check design` and the MCP `check` tool's `design` check read that project's own `design/`.
-
-A design folder below the repository's top, such as `models/design/`, ties to code anywhere in its repository. Each deliverable's `path` is read from the design folder. Findings name the folder's files, and ties name code files, from the repository's top, and so does the path you give `lift`. Outside a git repository, the folder that holds the design folder is the top.
-
-## Claude Code plugin and skills
-
-Install or update the plugin in user scope:
-
-```sh
-claude plugin marketplace add Nebopolis/fairbanks
-claude plugin install fairbanks@fairbanks
-```
-
-To pull updates after a new release:
-
-```sh
-claude plugin marketplace update fairbanks
-claude plugin update fairbanks@fairbanks
-```
-
-The plugin bundles three skills (`work-subagents`, `fair-compact`, `reason`), the background `fair-driver` agent, and the `fairbanks` MCP server.
-
-## Subagents workflow (`/fairbanks:work-subagents`)
-
-1. Open Claude Code in a feature-branch git worktree (not the repository's main checkout on the default branch).
-2. Run `/fairbanks:work-subagents`.
-3. The skill calls `start(mode: "external")` and spawns the background `fair-driver` agent.
-4. `fair-driver` loops on `poll`/`bind`/`unbind`, spawning parallel worker subagents in host-owned worktrees and passing each worker its `worker` ID so it loads its own brief with `brief(worker: "<id>")`.
-5. When open events require user input (`question`, `decision`, `conflict`, or `stuck`) or when the job settles, `fair-driver` returns to the main session.
-
-## External orchestrator integration
-
-`fairbanks` exposes a stable Unix socket and MCP integration surface (wire protocol v11) for external orchestrators:
-
-- **Start a standalone host**: run `fairbanks serve -C <checkout> [--socket <path>] [--paused]`. The process prints the bound Unix socket path on stdout (default `<checkout>/.fairbanks/host.sock`) and serves until finished.
-- **Orchestrator hook**: configure `orchestrator = ["<program>", "<arg>", ...]` in `~/.config/fairbanks/local.toml`, `<checkout>/.fairbanks/local.toml`, or the `FAIRBANKS_ORCHESTRATOR` environment variable. When MCP `start` is called with `mode` omitted and no host is running, `fairbanks` invokes the orchestrator command with the resolved checkout path appended as its final argument and then joins the started socket as a supervising client.
-- **Slot lifecycle**: external runners coordinate via `poll(since, wait_secs)`, `bind(slot, include_brief)`, and `unbind(worker, keep_edits, reason)`.
-- **Worker identity**: bind worker MCP processes explicitly with `FAIR_AGENT_SESSION_ID=<worker-id>` (and optional `FAIR_AGENT_SESSION_NAME` and `FAIRBANKS_HOST_SOCKET`). Processes with `FAIR_AGENT_SESSION_ID` set are locked strictly to worker tools (`brief`, `ties`, `check`, `submit`, `reading`, `ask`, `finding`, `reviewed`, `design`).
-
-## Configuration
-
-Checkout-local settings live in `<checkout>/.fairbanks/local.toml`. Default settings run checks directly and work on both macOS and Linux with no `systemd-run` or OS-specific wrapper:
-
-```toml
-worker_cap = 4
-check_concurrency = 2
-check_timeout_secs = 600
-# target_cap_gib = 20
-# orchestrator = ["my-orchestrator", "ensure"]
-```
-
-User-wide orchestrator settings live in `~/.config/fairbanks/local.toml`, which accepts only `orchestrator` (overridden by `<checkout>/.fairbanks/local.toml` when set):
-
-```toml
-orchestrator = ["my-orchestrator", "ensure"]
-```
-
-Project-shared settings (such as tooled mode or per-layer model tiers) live in `design/meta/settings.toml`.
-
-## Documentation deliverable (`deliver.page`) reference
-
-`deliver.page` accepts either a `.md` file path or a folder path (relative to `design/`) and runs `doc_map` (for folders) followed by `document`.
-
-| Field | Type / default | Purpose |
+| Command | What it does | What it changes |
 |---|---|---|
-| `path` | `.md` file or folder | Output Markdown file or multi-page folder relative to `design/`. |
-| `covers` | `set[NAME]` | Folders, sections, or `.fair` items documented by this deliverable. |
-| `exclude` | `set[NAME]` (default empty) | Specific folders, sections, or items omitted from `covers`. |
-| `reach` | `public` \| `internals` (default `public`) | Visibility bound for covered items. |
-| `about` | `text` | Audience and purpose statement included in drafting and polish briefs. |
-| `kind` | `guide` \| `reference` \| `architecture` \| `tutorial` \| `overview` \| `index` (default `guide`) | Documentation genre guiding structure, tone, and hub ordering. |
-| `coverage` | `complete` \| `selective` (default `complete`) | `complete` maps every covered item; `selective` documents a focused subset while still tying every section to `.fair` items. |
-| `index` | `text` (default `"README.md"`) | Root index filename for folder deliverables. |
-| `indexes` | `set[NAME]` (default empty) | Sibling `deliver.page` deliverables indexed by this page or folder, ordering this deliverable after them. |
-| `diagrams` | `auto` \| `none` (default `auto`) | Enables deterministic Mermaid scaffolds (`stateDiagram-v2`, `classDiagram`, `flowchart`) and diagram guidance. |
-| `polish` | `bool` (default `true`) | Runs the post-generation editorial critic and whole-document consolidator pass. |
-| `findings` | `set[check]` (default empty) | Check kinds or codes whose findings on covered nodes appear in prose. |
+| `fairbanks check [OPTIONS] <NAME> [WORDS]...` | Runs the design check, or a check the project declares. | Nothing in your files |
+| `fairbanks design <OP> <DIR> ...` | Formats, reads, checks or edits a design folder. | Design files, for `fmt`, the tie ops and the edits |
+| `fairbanks lift [OPTIONS] <DESIGN> <WHAT>` | Lifts Rust code into a design folder. | Design files |
+| `fairbanks commit [-m MESSAGE] [PATHS]...` | Commits the design files a tooled project keeps out of the code branch. | The job's design branch |
+| `fairbanks attention` | Lists what waits on you in this checkout's job. | Nothing |
+| `fairbanks why <FILE:LINE>` | Names the commit, cause and decision a line comes from. | Nothing |
+| `fairbanks orphans [--remove JOB]` | Lists the jobs no checkout has. | Nothing, or that job's refs with `--remove` |
+| `fairbanks serve [OPTIONS]` | Runs a host for an external orchestrator. | [Your branch, refs and `.fairbanks/`](#serve-a-host) |
+| `fairbanks mcp` | Serves the MCP server on standard input and output. The plugin starts it. | What the session asks for |
+| `fairbanks version` | Prints the version. | Nothing |
 
-Code deliverables (`deliver.code`) also run `cli_docs` automatically before `comments` on Rust crates declaring clap CLI derives, polishing `--help` text while forbidding edits to flags, types, defaults, or logic.
+Add `--help` to any command or `design` op to print its arguments.
 
-## Optional `fair-facts-driver`
+Words used here:
 
-`crates/facts/fair-facts-driver` is an optional standalone crate excluded from the root workspace because it links against `rustc-dev`. It builds with the current stable Rust. To build it for rustc-backed `fairbanks lift --rustc` indices:
+- A **node** is one named thing in a design, such as a type, a rule or a state machine.
+- A **tie** links a node to the code that carries it.
+- A **scope** is the one folder or node you limit a command to.
+- A **finding** is one line that a check reports.
+- A **host** is the process that carries design changes into code and pages.
+- A **job** is the work of one host on one branch, in one checkout.
+- A **layer** is one step of a job, such as writing the pages.
+- An **event** is something in a job that needs an answer.
+- **Refs** are the names git gives to commits. A host keeps some for each job.
+
+## Run a check
+
+Run `fairbanks check design` in your checkout before you commit. It checks the files as they stand, committed or not.
+
+```console
+$ fairbanks check design
+design: failed
+error[steps.breaks] items.fair:38 item_lifecycle.r_reopens_bounded: step item_state.done on item_event.reopen → item_state.active (case 1) of item_lifecycle breaks item_lifecycle.r_reopens_bounded when ...
+...
+2 errors, 0 warnings and 0 gaps. A warning fails this check, as it fails the CI's, and a gap fails nothing.
+```
+
+A finding gives its severity and code, then the file, the line and the node.
+
+| Severity | Meaning | What to do |
+|---|---|---|
+| `error` | The design is wrong or contradicts itself. Fails the check. | Correct the design. |
+| `warning` | The design is doubtful. Fails the check. | Correct it too. |
+| `note` | The design leaves a question open. | Answer it when you can. |
+| `gap` | Something is not confirmed or not checked. | Look at it. For a stale tie, see [A normal day](#a-normal-day). |
+
+For a rule that fails, run `fairbanks design explain DIR RULE`. For the meaning of each code, run `fairbanks design reference kinds`.
+
+To check one part, add a scope, as in `fairbanks check design item`. Use `.` for the design folder itself.
+
+### Run a declared check
+
+A project declares its own checks in the design:
+
+```fair
+deliver.check test { program = "cargo", args = ["test"] }
+```
+
+Run it with `fairbanks check test`. Words after the name are added to its command, before any `--`. Use them to run less of it, as in `fairbanks check test --test host`.
+
+### Check options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `-C <DIR>` | `.` | Runs as if started in `DIR`. |
+| `--json` | off | Prints the run as JSON. |
+| `--cut` | off | Prints only the first and last few KiB, with a line that counts what is left out. |
+| `--work-limit <N>` | 20000000 | Sets the prover's work budget for each goal. |
+| `--timeline-limit <N>` | 2048 | Sets the prover's budget of timeline points for each start. |
+
+The two limits apply only to the design check. Raising them helps only when a rule is reported undecided.
+
+> [!NOTE]
+> Write every option before the name of the check. Words after the name belong to the check.
+
+A running host puts the check in its queue. With no host, the command runs it. Outside any repository, and in a project below the repository's top that holds its own `design/`, only `design` runs.
+
+## A normal day
+
+1. Edit the design, the code or both.
+2. Run `fairbanks design fmt design`. A node you added by hand needs the id that `fmt` gives it.
+3. Run `fairbanks check design`.
+4. Run `fairbanks design stale design` to list the nodes whose code changed.
+5. Compare each listed node with its code. Correct the one that is wrong.
+6. Run `fairbanks design confirm design NODE` for each node that now holds.
+7. Commit with `git commit`. In a [tooled project](#project-settings), commit the design with `fairbanks commit`.
+
+Here a constant changed in the code, so `stale` names its node:
+
+```console
+$ fairbanks design stale design
+queue.capacity: 0 rules rest on it
+  changed src/lib.rs:4 CAPACITY
+1 node to look at again; 5 ties confirmed, 0 never confirmed, 0 gone
+```
+
+After you correct the design, confirm the node:
+
+```console
+$ fairbanks design confirm design queue.capacity
+confirmed queue.capacity src/lib.rs CAPACITY
+compared queue.capacity with its code
+```
+
+## Work on a design folder
+
+`DIR` is the design folder. Name a node by its path from that folder, such as `jobs.job`, or by its id. The [language guide](../plugin/skills/fair-compact/LANGUAGE.md) explains the language.
+
+### Format and test a design
+
+| Op | What it does |
+|---|---|
+| `fmt DIR` | Writes each file in its stored spelling and gives every node an id. Writes nothing while a file does not parse. |
+| `fmt DIR --check` | Names each file `fmt` would change, writes nothing, and fails when there is one. |
+| `audit DIR` | Counts the rules by how they are shown, and the Rust items with no tie. `--dangling` lists those items by crate. |
+| `poke DIR [SCOPE]` | Makes each small change of the design in turn, and lists those that no rule or type notices. |
+| `obligations DIR` | Prints each statement the design makes, with its id, kind and input condition. |
+| `view DIR VIEW OUTPUT` | Prints each line of a command's output that departs from the layout in the design. `OUTPUT` is a file, or `-` for standard input. |
+| `blind DIR OUT` | Writes a copy with opaque names and no comments into an empty folder, to test whether the design explains itself. |
+
+`obligations` and `surface` can show one code deliverable. Their `--help` has the options.
+
+### Read a design
+
+| Op | What it does |
+|---|---|
+| `walk DIR [SCOPE]` | Reads the design from its entrypoints down, one level at a time. |
+| `show DIR NODE` | Prints a node with its id and attributes. |
+| `refs DIR NODE` | Lists every place that names the node. |
+| `trace DIR NODE` | Follows a node from intent to rule, code, test and evidence, and marks each break. |
+| `facts DIR NODE` | Prints what the tied code says at each of the node's ties. |
+| `interface DIR FOLDER` | Lists what a folder exports. |
+| `render_interface DIR FOLDER...` | Prints the exports of folders as one view. |
+| `grants DIR COMPONENT` | Lists the operations a component may call. |
+| `surface DIR` | Prints a short outline of the whole design. |
+| `open DIR` | Lists every open value, debt and question, the most reached first. |
+| `untyped DIR` | Counts the expressions that have no type. |
+| `shape DIR` | Counts how connected the design is and how much of it is prose. |
+| `costs DIR` | Lists the functions that have a cost budget, the costliest first. |
+| `explain DIR RULE` | Shows why a rule fails or stays undecided. |
+| `profile DIR [FILTER]` | Shows where the prover spends its work. `--undecided` keeps the goals it could not decide. |
+| `diff DIR AFTER` | Lists what differs in the design in another folder. |
+| `same DIR [--base OLD]` | Says which changed nodes still say what they said. Fails when a code item has lost its last tie. |
+| `review DIR --base OLD [NAMES]...` | Prints nodes compared with an earlier design, as a reviewer receives them. |
+| `render DIR NAMES... --view design\|annotated\|tile\|doc` | Prints nodes as one reader receives them. |
+| `reference [TOPIC]` | Prints the language reference and takes no `DIR`. `TOPIC` is `grammar`, `kinds`, `std` or `std.NAME`. |
+
+### Keep ties current
+
+| Op | What it does |
+|---|---|
+| `ties DIR NODE` | Lists the node's ties. |
+| `code_ties DIR FILE [ITEM]` | Lists the nodes tied to a code file or to one item. |
+| `tie DIR NODE FILE [ITEM]` | Adds a tie and records the item as confirmed. `--role` is `carries` (the default), `places` or `tests`. |
+| `tie DIR --from FILE` | Adds a file of rows, all or none. A row is node, file, item and role, split by tabs, and the last two may be left out. `-` reads standard input. |
+| `untie DIR NODE FILE [ITEM]` | Removes a node's ties to a file, or to one item of it. |
+| `stale DIR` | Lists each node whose tied item changed since its tie was confirmed, or is gone. |
+| `confirm DIR NODE` | Records that you compared the whole node with its code. Use this one after `stale`. |
+| `confirm DIR NODE FILE [ITEM]` | Records only how the tied items of that file stand now. |
+| `confirm DIR --all` | Records only how every tied item stands now, as for a design you have just built. |
+
+Name a code file from the project, such as `src/lib.rs`. `confirm` fails when everything you asked it to record is already recorded.
+
+### Edit a design
+
+| Op | What it does |
+|---|---|
+| `rename DIR NODE TO` | Renames the node and every reference to it. |
+| `set DIR NODE VALUE` | Writes a new value for a constant and keeps the constant. |
+| `resolve DIR NODE VALUE` | Gives a value to a constant left open. It writes the value in every place that uses the constant, and removes the constant when no other folder names it. |
+| `add DIR NODE MEMBER` | Adds a field or a variant, and lists what reads the node. |
+| `export DIR NODE` | Marks the node `pub`, so other folders can use it. |
+| `unexport DIR NODE` | Takes the mark away, and lists the importers it breaks. |
+| `move DIR NODE TO` | Moves a top-level node to the end of a file. |
+| `split_file DIR SECTION TO` | Moves a section and its nodes to a file. |
+| `split_at DIR SECTION AT NAME` | Starts the new section `NAME` at the node `AT`. |
+| `merge_files DIR FROM INTO` | Moves every node of one file to the end of another, and removes the first. |
+| `merge_sections DIR FROM INTO` | Moves one section's nodes after another's. |
+| `settle DIR NODE ROW` | Gives a node its id when `fmt` cannot tell which it had. `ROW` is that id, or `fresh` for a new one. |
+| `reach DIR EDIT` | Lists the nodes, rules, ties and code an edit touches, and writes nothing. |
+| `compare DIR EDIT --or EDIT` | Does the same for several edits. |
+
+Name a design file from the design folder, such as `queue/queue.fair`. An edit that would add an error is refused and writes nothing. Add `--preview` to print the diff without writing it.
+
+`reach` and `compare` take the folder once, then the edit without it:
+
+```sh
+fairbanks design reach design rename queue.capacity limit
+fairbanks design compare design set queue.capacity 5 --or set queue.capacity 200
+```
+
+The ops in the last three tables take `--json`, except `walk`, `surface` and `reference`.
+
+## Verify machines, traces and probes
+
+Use `fairbanks design verify DIR` when a design has a state machine and you want more than `check design` gives. It explores every state of the machine, and it holds a recorded trace of the real program against it.
+
+```console
+$ fairbanks design verify design --traces verify/traces/todo.jsonl
+[builtin-bfs] item_lifecycle: passed (5 states, 25 transitions, diameter 2)
+[trace] item_lifecycle: no trace covers the transition `active --[item_event.block]--> blocked`
+...
+```
+
+| Option | Meaning |
+|---|---|
+| `--traces <FILE>` | Checks a JSONL execution trace against the machines. |
+| `--require-coverage` | Fails when a trace or a probe leaves something uncovered. Without it, missing coverage passes. |
+| `--product` | Checks machines that interact as one combined machine, up to a bound. |
+| `--tlc` | Also runs the TLC model checker, if it is on your `PATH`. |
+| `--emit <DIR>` | Writes the machines as `.tla` and `.cfg` files, with `obligations.jsonl`, `vectors.jsonl`, `negative.jsonl` and `boundaries.tsv`. |
+| `--witnesses <FILE>` | Writes traces that cover the machines' transitions. |
+| `--probes` | Runs the commands that test what the design says of the outside world, from each `deliver.verify` folder. With none declared, it reads `verify/probes` beside the design folder. |
+| `--probes-dir <DIR>` | Runs the `*.toml` probes of this one folder instead. |
+| `--write-probes` | Runs the probes and writes what they observed into the design's `meta/probes.tsv` and `meta/sizes.tsv`. |
+
+The command fails when it finds no state machine, no event in the trace file or no probe to run. With `--probes` or `--emit` alone, it needs no machine.
+
+## Lift Rust code into a design
+
+`lift` reads Rust code and writes a design of it, with ties. It makes the design folder if it is missing.
+
+```sh
+fairbanks lift design crate crates/parser
+```
+
+Give each path from the parent of the design folder.
+
+| What | What it lifts |
+|---|---|
+| `workspace PATH` | The members of the workspace whose manifest is in `PATH` |
+| `crate PATH` | The package whose manifest is in `PATH` |
+| `module PATH MODULE` | One module of that package, such as `reader::index` |
+| `file PATH` | One Rust file |
+| `normalize` | No code. It rewrites the design files so that a later lift adds to them. |
+
+| Option | Meaning |
+|---|---|
+| `--scip <FILE>` | Reads a SCIP index, such as `rust-analyzer scip` writes, so that each lifted effect states the effects it calls. |
+| `--rustc <FILE>` | Reads the rustc driver's index, which also tells calls always made from calls that may be made. |
+| `--inside` | Lifts private items too. |
+
+Give `--scip` or `--rustc`, never both. Without either, no lifted effect states its calls.
+
+The index for `--rustc` comes from `fair-facts-driver`, a program in this repository that you build yourself. It links to the compiler, so build it with the newest stable Rust, in a checkout of this repository:
 
 ```sh
 rustup component add rustc-dev
-cd crates/facts/fair-facts-driver && cargo build --release
+cd crates/facts/fair-facts-driver
+cargo build --release
 ```
+
+Then write the index of your own project and lift with it. The project needs a `Cargo.lock`:
+
+```sh
+path/to/fair-facts-driver index . --out calls.idx
+fairbanks lift design --rustc calls.idx crate .
+```
+
+Keep the checkout of this repository, because the program first tests itself on an example there.
+
+## Follow a job from the shell
+
+These commands need no host. Run them in the job's checkout.
+
+- `fairbanks attention` lists findings that need an edit, open events, and what holds the job from finishing.
+- `fairbanks why design/items.fair:3` names the commit that last changed the line, the cause the host recorded, and the decisions made on that change.
+- `fairbanks commit` takes every local design file that differs, or only the paths you name. A native project refuses it, because `git commit` commits its design.
+- `fairbanks orphans` lists each job whose checkout is gone. `--remove JOB` deletes that job's refs, and takes the job's hash of eight hex digits.
+
+To answer an event with `fairbanks commit`, put the trailer `Fair-Answer: <event> <choice>` in the message. Such a commit needs no changed file.
+
+> [!WARNING]
+> A checkout that you moved also shows in `fairbanks orphans`. Check the job before you remove it.
+
+## Serve a host
+
+`fairbanks serve` starts a host for an external orchestrator, prints the path of its socket, and runs until the host finishes.
+
+> [!WARNING]
+> Run `serve` in a worktree on a feature branch. On a checkout of a default branch it first switches the checkout to the branch `fair/scratch`, also with `--paused`. The host then commits on the job's branch, keeps refs under `refs/fair/jobs/` and writes its state in `.fairbanks/`.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `-C`, `--dir <DIR>` | `.` | The checkout to serve |
+| `--socket <PATH>` | `.fairbanks/host.sock` in the checkout | The socket to bind |
+| `--paused` | off | Starts the host paused until it is resumed |
+
+The [README](../README.md#what-it-does) introduces external orchestrators and the Claude Code plugin.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | The command did its work, or the check passed. |
+| 1 | The command failed or was refused, or the check failed. |
+| 2 | The command line is not valid, or `fairbanks check` gave no verdict. |
+
+With no verdict, you do not know yet whether the tree is good:
+
+| Why there is no verdict | What to do |
+|---|---|
+| The scope names nothing in the design. | Name one real folder or node. |
+| The folder holds no design, or the project declares no check of that name. | Correct `-C` or the name. The message lists the declared checks. |
+| An imported project is missing or has another version. | Correct its entry in the [project settings](#project-settings). |
+| The settings file for this machine is not valid. | Correct the line of `.fairbanks/local.toml` that the message names. |
+| The plugin and the binary speak different protocol versions. | [Update both together](integration.md#install-the-claude-code-plugin). |
+| The check ran out of time. | Raise `check_timeout_secs` in the [machine settings](#machine-settings). |
+| The run was stopped, could not start or lost its result. | Run it again. |
+
+Other commands fail when the folder holds no design, or when a node, filter or file you name matches nothing. Only `lift` can start a design in an empty folder.
+
+`fairbanks` compares the protocol versions before it reads the command line. When they differ, every command line except a valid `fairbanks check` exits with code 1, also `--help` and a line that is not valid.
+
+## Project settings
+
+Settings that every clone shares live in `design/meta/settings.toml`. Every key is optional.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `mode` | `"native"` | `"native"` commits the design with the code. `"tooled"` keeps the design out of the code branch, on a local design branch. Git must ignore the design files, and `check design` refuses a design committed on the job branch. |
+| `scratch_branch` | `"fair/scratch"` | The branch a host commits on when the checkout is on a default branch. |
+| `models` | empty | The model for each layer, by the layer's name. |
+| `model_reader` | unset | The model that reads a person's edit. |
+| `imports` | empty | Other projects this design reads, each under a name you choose. |
+
+```toml
+model_reader = "sonnet"
+
+[models]
+document = "sonnet"
+
+[imports.people]
+path = "../../people/design"
+version = "1.0"
+```
+
+An import needs both keys. `path` is the other project's design folder, absolute or from this design folder. `version` is the language version on the first line of that project's `project.fair`. In the design, write `use extra.people`, then name a node as `people.role`.
+
+An unknown key, an unknown layer or a value of the wrong type is an error that names the line.
+
+## Machine settings
+
+Settings for one machine live in `.fairbanks/local.toml` in the checkout. Every key is optional, and every number is at least 1.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `worker_cap` | 4 | The most agents a host gives a task at once. |
+| `check_concurrency` | 2 | The most checks that run at once. |
+| `check_timeout_secs` | 1200 | How many seconds one check may run. |
+| `target_cap_gib` | 20 | How many GiB the shared build folder may hold before it is emptied. |
+| `check_wrapper` | `[]` | The command each declared check runs under, as a list of words. The design check does not use it. |
+| `cache_env` | empty | Environment variables for the declared checks. |
+| `orchestrator` | unset | The command that starts a host through your external orchestrator, as a list of words. |
+
+```toml
+check_timeout_secs = 600
+check_wrapper = ["nice", "-n", "10"]
+
+[cache_env]
+CARGO_TERM_COLOR = "never"
+```
+
+`fairbanks` reads one file whole: the checkout's, else the main checkout's, else the defaults. Two files are never merged. A key your worktree's file leaves out takes its default, not the main checkout's value.
+
+The plugin runs `orchestrator` when a session starts a job without naming a mode and no host serves that job. It adds the checkout's path as the last argument. The command must start a host on the checkout's `.fairbanks/host.sock` and exit with code 0 within 30 seconds, while the host keeps running.
+
+`orchestrator` is looked up on its own. The first file that sets it decides: the checkout's, the main checkout's, then your own `~/.config/fairbanks/local.toml`, which accepts no other key. An empty list in a checkout stops the search. A list whose first word is blank, such as `[""]`, is an error, and no wider file is tried. The environment variable `FAIRBANKS_ORCHESTRATOR` overrides all three. Write it as words split by spaces. A blank value turns the orchestrator off.
+
+## Documentation page fields
+
+A `deliver.page` declares documentation that `fairbanks` writes from the design. This one, in a project's `design/project.fair`, asks for a guide to a small queue crate:
+
+```fair
+deliver.page queue_guide {
+  path = "../docs/queue.md",
+  about = "Somebody who puts names in the queue from Rust.",
+  covers = { capacity, queue, has_room, joined }
+}
+```
+
+Commit the declaration, and the running job writes `docs/queue.md`. The job writes the page again when a covered node changes.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `path` | none | A `.md` file, or a folder of them, from the design folder. |
+| `covers` | none | The folders, sections and nodes the page documents. |
+| `reach` | `public` | `public` covers only what the page's folder sees. `internals` also covers private nodes. |
+| `exclude` | empty | Parts of `covers` to leave out. |
+| `about` | empty | Whom the page is for and what it covers. |
+| `kind` | `guide` | The genre: `guide`, `reference`, `architecture`, `tutorial`, `overview` or `index`. |
+| `coverage` | `complete` | `complete` needs every covered node on the page. `selective` documents a chosen subset. |
+| `index` | `README.md` | The name of the index file, when `path` is a folder. |
+| `indexes` | empty | Other `deliver.page` declarations this one indexes. They are written first. |
+| `diagrams` | `auto` | `auto` offers Mermaid diagrams drawn from the design. `none` leaves them out. |
+| `polish` | `true` | Runs an editorial review of the finished pages. |
+| `findings` | empty | The check kinds and codes whose findings the page shows. |
