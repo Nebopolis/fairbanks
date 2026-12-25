@@ -416,6 +416,12 @@ pub component schedule
       tasks,
       tasks'
     )
+    rule grow_joins_a_lone_wake_by_the_one_rule must then a_lone_wake_joins(
+      plan',
+      growth,
+      tasks,
+      tasks'
+    )
   pub effect add_pass(stage: PlanStage, batch: Batch) → TaskId writes plan, tasks
     rule add_pass_adds_one_task_that_row_readers_wait_on must then (
       plan'.tiles = plan.tiles ++ [batch_tile(stage, batch.part)]

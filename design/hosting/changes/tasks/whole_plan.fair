@@ -1,5 +1,6 @@
 # fair
 use std.sets
+use language.base { PartKey }
 use hosting.layers { Direction, TaskWhy, UnitKey }
 use hosting.layers.tiles { Part }
 
@@ -93,27 +94,6 @@ rule r_a_woken_unit_waits_in_a_task_after_what_woke_it must then (
   ∧ grown(small, small, Growth { wakes = [wake_on(a1, [c3.id])] }, four, a_found)
   ∧ ¬ grown(small, small, Growth { wakes = [wake_on(a1, [c3.id])] }, four, four)
   ∧ ¬ grown(small, small, no_growth, four, a_found)
-  ∧ tasks_of(waiting_in_order(four, a1.tile.key)) = [Task { ...a1.task, deps = [c3.id] }]
-  ∧ ¬ grown(
-    small,
-    small,
-    Growth { wakes = [wake_on(a1, [c3.id])] },
-    four,
-    NewTasks {
-      ...a_found,
-      entries = {
-        t(1): Task {
-          ...a1.task,
-          deps = [c3.id],
-          changed = [node_a],
-          why = [TaskWhy.not_carried, TaskWhy.found]
-        },
-        t(2): Task { ...b2.task, deps = [a1.id] },
-        t(3): c3.task,
-        t(4): Task { ...doc4.task, deps = [a1.id] }
-      }
-    }
-  )
   ∧ ¬ grown(small, small, Growth { wakes = [wake_on(c3, [test5.id])] }, four, four)
   ∧ ¬ grown(
     small,
@@ -135,6 +115,22 @@ rule r_a_woken_unit_waits_in_a_task_after_what_woke_it must then (
   ∧ ¬ grown(small, Plan { ...small, reads = {} }, no_growth, four, four)
   ∧ ¬ grown(small, Plan { ...small, units = {} }, no_growth, four, four)
 )
+rule r_a_lone_wake_changes_its_task_as_the_one_rule_says must then (
+  joins_by_the_one_rule(small, four.links, wake_on(a1, [c3.id]), [a1_waits], [a1_found([])])
+  ∧ ¬ joins_by_the_one_rule(small, four.links, wake_on(a1, [c3.id]), [a1_waits], [a1_waits])
+  ∧ ¬ joins_by_the_one_rule(
+    small,
+    four.links,
+    wake_on(a1, [c3.id]),
+    [a1_waits],
+    [a1_found([node_a])]
+  )
+)
+const a1_waits: Waiting = Waiting { id = a1.id, task = a1.task }
+fn a1_found(changed: list[PartKey]) → Waiting = Waiting {
+  id = a1.id,
+  task = Task { ...a1.task, changed, why = [TaskWhy.not_carried, TaskWhy.found] }
+}
 const no_growth: Growth = Growth { wakes = [] }
 const a_found: NewTasks = a_told([c3.id], [], [a1.id], Direction.carry)
 fn a_told(

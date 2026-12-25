@@ -306,7 +306,6 @@ fn grown(p: Plan, now: Plan, growth: Growth, was: NewTasks, tasks: NewTasks) = (
   )
   ∧ keeps_tasks(was, tasks, each w ∈ growth.wakes · w.tile, new_tasks(was, tasks))
   ∧ adds_what_was_asked(p, now, growth, was, tasks)
-  ∧ a_lone_wake_joins_by_the_one_rule(now, growth, was, tasks)
   ∧ take(now.tiles, length(p.tiles)) = p.tiles
   ∧ moves_reads(p, now, growth)
   ∧ (
@@ -408,20 +407,24 @@ fn adds_what_was_asked(p: Plan, now: Plan, growth: Growth, was: NewTasks, tasks:
   )
 )
 
-fn a_lone_wake_joins_by_the_one_rule(now: Plan, growth: Growth, was: NewTasks, tasks: NewTasks) = (
+fn a_lone_wake_joins(now: Plan, growth: Growth, was: NewTasks, tasks: NewTasks) = (
   match (growth.wakes, growth.born = {})
-  | ([@w], true) → (
-    ∀ tile ∈ now.tiles
-    where tile.key = w.tile
-    · (
-      but_for_waits(tasks_of(waiting_in_order(tasks, w.tile)))
-      = but_for_waits(woken(now, was.links, w, tile.stage, waiting_in_order(was, w.tile)))
-    )
+  | ([@w], true) → joins_by_the_one_rule(
+    now,
+    was.links,
+    w,
+    waiting_in_order(was, w.tile),
+    waiting_in_order(tasks, w.tile)
   )
   | (_, _) → true
 )
 
-fn tasks_of(waiting: list[Waiting]) → list[Task] = each one ∈ waiting · one.task
+fn joins_by_the_one_rule(p: Plan, g: TaskGraph, w: Wake, was: list[Waiting], now: list[Waiting]) = (
+  ∀ tile ∈ p.tiles
+  where tile.key = w.tile
+  · but_for_waits(each one ∈ now · one.task) = but_for_waits(woken(p, g, w, tile.stage, was))
+)
+
 fn but_for_waits(tasks: list[Task]) → list[Task] = each t ∈ tasks · Task { ...t, deps = [] }
 
 fn waiting_in_order(tasks: NewTasks, key: TileKey) → list[Waiting] = flatten(
