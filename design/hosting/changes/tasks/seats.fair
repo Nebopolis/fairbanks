@@ -70,6 +70,11 @@ pub opaque record Seats { seats: list[(SeatId, Seat)], next: SeatId } where (
         | Room.here { @cap } → make_room(self, cap, outside, [])
       )
     )
+  pub op fits_one(self, room: Room, outside: NonNeg) → bool = (
+    match room
+    | Room.background { @cap } → busy(self) = 0 ∧ outside < cap
+    | Room.here { @cap } → make_room(self, cap, outside, []).room ≠ RoomMade.full
+  )
   pub op room_beside(self, room: Room, outside: NonNeg) → RoomMade writes self
     rule room_beside_counts_the_busy must then (
       Made { seats = self', room = result }

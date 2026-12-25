@@ -82,7 +82,7 @@ fn homes(r: Reading, scope: Scope, reach: LiftReach) → map[ItemKey, Home] ∈ 
             )
           )
         )
-        ∧ spelt_names(home) ∩ taken_in(r, home.folder) = {}
+        ∧ names_of(home) ∩ taken_in(r, home.folder) = {}
         ∧ (home.value ≠ none ⇔ lifts(item.kind).value)
       )
       | _ → false
@@ -93,7 +93,7 @@ fn homes(r: Reading, scope: Scope, reach: LiftReach) → map[ItemKey, Home] ∈ 
     · (
       match (lookup(self, a), lookup(self, b))
       | (@x, @y) when a ≠ b ∧ x ≠ none ∧ y ≠ none ∧ x.folder = y.folder → (
-        spelt_names(x) ∩ spelt_names(y) = {}
+        names_of(x) ∩ names_of(y) = {}
       )
       | _ → true
     )
@@ -110,7 +110,6 @@ fn names_beside(r: Reading, homes: map[ItemKey, Home], folder: FolderPath) → s
 fn names_of(home: Home) → set[Name] = (
   match home.value | none → { home.name } | @value → { home.name, value }
 )
-fn spelt_names(home: Home) → set[Name] = names_of(home) ∖ { Name { text = "unnamed" } }
 
 section what_gets_a_row
 
@@ -128,42 +127,40 @@ fn op_at(r: Reading, homes: map[ItemKey, Home], op_of: OpOf) → NodePath? = (
   match (held_node(r, op_of.method, HeldKind.op_node), lookup(homes, op_of.trait))
   | (@held ∈ NodePath, _) → held
   | (none, @home ∈ Home) when op_of.method ∉ sets.keys(r.tied) → (
-    match method_of(r, op_of)
+    match op_name(r, homes, home, methods_of(r, op_of.trait), op_of.name)
     | none → none
-    | @m → node_in(home.folder, [home.name, op_name(r, homes, home, m)])
+    | @n → node_in(home.folder, [home.name, n])
   )
   | _ → none
 )
 
-fn method_of(r: Reading, op_of: OpOf) → MethodRead? = (
-  match shape_of(r, op_of.trait)
-  | ShapeRead.trait_ { @methods, etc } → first(each m ∈ methods where m.name = op_of.name · m)
-  | _ → none
+fn methods_of(r: Reading, trait: ItemKey) → list[MethodRead] = (
+  match shape_of(r, trait) | ShapeRead.trait_ { @methods, etc } → methods | _ → []
+)
+
+fn node_rows(home: Home, key: ItemKey) → set[LiftTie] = (
+  each n ∈ names_of(home) · LiftTie { at = node_in(home.folder, [n]), carries = key }
+)
+  rule r_each_node_is_tied_to_its_item must then ∃ row ∈ result · row.carries = key
+
+fn op_rows(r: Reading, homes: map[ItemKey, Home], key: ItemKey) → set[LiftTie] = (
+  match lookup(r.items, key)
+  | @item when item ≠ none ∧ item.op_of ≠ none ∧ ¬ item.test → (
+    match (
+      op_at(r, homes, item.op_of),
+      item.op_of.method = key ∨ (item.op_of.for ≠ none ∧ has_type(r, homes, item.op_of.for))
+    )
+    | (@at, true) when at ≠ none → { LiftTie { at, carries = key } }
+    | _ → {}
+  )
+  | _ → {}
 )
 
 fn rows_of(r: Reading, homes: map[ItemKey, Home]) → set[LiftTie] = sets.union_all(
   each key ∈ sets.keys(r.items) ∖ sets.keys(r.tied)
-  · (
-    match (lookup(homes, key), lookup(r.items, key))
-    | (@home, _) when home ≠ none → (
-      each n ∈ names_of(home) · LiftTie { at = node_in(home.folder, [n]), carries = key }
-    )
-    | (none, @item) when item ≠ none ∧ item.op_of ≠ none ∧ ¬ item.test → (
-      match (
-        op_at(r, homes, item.op_of),
-        item.op_of.method = key ∨ (item.op_of.for ≠ none ∧ has_type(r, homes, item.op_of.for))
-      )
-      | (@at, true) when at ≠ none → { LiftTie { at, carries = key } }
-      | _ → {}
-    )
-    | _ → {}
-  )
+  · match lookup(homes, key) | none → op_rows(r, homes, key) | @home → node_rows(home, key)
 )
   rule r_a_row_ties_only_what_no_row_ties must then ∀ row ∈ result · row.carries ∉ sets.keys(r.tied)
-  rule r_each_node_is_tied_to_its_item must when sets.disjoint(
-    sets.keys(homes),
-    sets.keys(r.tied)
-  ) then ∀ key ∈ sets.keys(homes) ∩ sets.keys(r.items) · ∃ row ∈ result · row.carries = key
 
 section what_each_file_gains
 
@@ -188,12 +185,31 @@ fn states_nodes(
   ∧ (∀ file ∈ sets.keys(gained) · ∀ line ∈ lines_at(gained, file) · may_gain(r, homes, file, line))
   ∧ (
     ∀ file ∈ sets.keys(gained)
-    · sets.distinct(
-      each line ∈ lines_at(gained, file)
-      where line.name ≠ none ∧ line.name ≠ Name { text = "unnamed" }
-      · line.name
+    · sets.distinct(each line ∈ lines_at(gained, file) where line.name ≠ none · line.name)
+  )
+  ∧ (
+    ∀ file ∈ sets.keys(gained)
+    · (
+      (∃ line ∈ lines_at(gained, file) · is_marked_below(line.form))
+      ⇒ (
+        folder_of(file) ∈ r.sees_below
+        ∨ (
+          ∃ line ∈ lines_at(gained, crate_file(folder_of(file)))
+          · line.form = MadeForm.import { folder = below_folder }
+        )
+      )
     )
   )
+)
+
+const below_folder: FolderPath = FolderPath { steps = ["std", "world"] }
+
+fn is_marked_below(form: MadeForm) → bool = (
+  match form | MadeForm.record_ { @below, etc } → below | _ → false
+)
+
+fn may_mark(r: Reading, folder: FolderPath) → bool = (
+  folder ∈ r.sees_below ∨ below_module ∉ held_in(r, folder) ∪ held_in(r, FolderPath { steps = [] })
 )
 
 fn states_item(
@@ -211,7 +227,7 @@ fn states_item(
       home,
       home.value,
       params_of(r, key),
-      MadeForm.record_ { fields = [], more = true, spelt = [] }
+      MadeForm.record_ { fields = [], more = true, below = may_mark(r, home.folder), spelt = [] }
     )
   )
 )
@@ -242,6 +258,7 @@ fn may_gain(r: Reading, homes: map[ItemKey, Home], file: DesignPath, line: MadeL
   | MadeForm.workspace_line { @ships, etc } → lookup(r.workspaces, ships) = none
   | MadeForm.import { @folder } → (
     first(folder.steps) = "outside"
+    ∨ folder = below_folder
     ∨ (∃ dir ∈ sets.keys(r.packages) · folder = package_folder(r, dir))
   )
   | @form → (

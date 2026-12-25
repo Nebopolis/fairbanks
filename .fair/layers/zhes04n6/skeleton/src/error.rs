@@ -214,6 +214,7 @@ fair_base::words!(ProjectRefused: fair_lang::FindingCites {
         " local, but the job branch holds it. Move the design root to a directory the shared repository does not use",
     ],
     ProjectRefused::DesignMainMoved => [text(DESIGN_MAIN), " moved since the finish read it"],
+    ProjectRefused::JobDesignMoved => ["the job's design branch holds a commit made since the finish read it"],
     ProjectRefused::Unfollowed { paths } => [
         "the checkout's own edits of ", each(paths, ", ", |path| [cite(path)]),
         " do not merge with the design laid in it, or do not read, so its local files stay as they were. Bring your edits onto that design's files by hand",

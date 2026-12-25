@@ -403,7 +403,7 @@ impl Carrying {
         todo!()
     }
 
-    /// A read ended: its readout's move, and what follows. A readout read over a part that moved since its copy is not taken, and its read is asked again while what it reads is due; one taken over a copy that was the state as it stands, which moved nothing, is not asked again until the state or HEAD moves.
+    /// A read ended: its readout's move, and what follows. A job that ended takes none. A readout read over a part that moved since its copy is not taken, and its read is asked again while what it reads is due; one taken over a copy that was the state as it stands, which moved nothing, is not asked again until the state or HEAD moves.
     pub(crate) fn took(&mut self, readout: SlotReadout) -> Next {
         todo!()
     }
@@ -450,13 +450,13 @@ impl Carrying {
         todo!()
     }
 
-    /// Drops the owed settle-checks build at `at`.
-    fn drop_checks_build(&mut self, at: &ViewCommit) {
+    /// Drops each owed evidence build of a settle's checks; one under way read the lands part, so it is not taken either.
+    fn drop_checks_build(&mut self) {
         todo!()
     }
 
-    /// Drops the owed evidence build of the settle's checks at `at` and leaves the tip unsettled, so the next look plans what is owed and settles the tip after it.
-    fn unsettle(&mut self, at: &ViewCommit) {
+    /// Leaves the tip unsettled with no evidence build of a settle's checks owed, so no settle that began before stands, and the next look plans what is owed and settles the tip after it.
+    pub(crate) fn unsettle(&mut self) {
         todo!()
     }
 

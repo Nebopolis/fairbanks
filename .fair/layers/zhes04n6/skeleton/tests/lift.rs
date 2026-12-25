@@ -1,5 +1,5 @@
 //! The lift through a design folder on disk: a workspace of two crates
-//! lifted into a design that checks with no error, whose every row stands,
+//! lifted into a design that passes its check, whose every row stands,
 //! that a second lift leaves as it is, and that a lift after the code gains
 //! an item adds that item's node alone; it states no fact of the code's
 //! references or impls, and ties each method of an impl of a lifted trait to
@@ -66,8 +66,8 @@ fn lift(design: &Path, scip: Option<&Path>) -> BTreeMap<DesignFile, Option<Strin
     todo!()
 }
 
-/// Each error the check of the design in `design` finds, its rows' findings first.
-fn errors(design: &Path) -> Vec<String> {
+/// Each finding that fails the check of the design in `design`, a warning among them, its rows' findings first.
+fn failing(design: &Path) -> Vec<String> {
     todo!()
 }
 
@@ -199,6 +199,72 @@ fn a_relift_inside_exports_a_type_named_only_by_a_tied_surface_node() {
 /// Lifts the one-crate workspace of `code`, which depends on `serde_json`, and gives the text
 /// of its design file and the files the lift wrote.
 fn lifted_app(code: &str) -> (String, Vec<String>) {
+    todo!()
+}
+
+/// A one-crate workspace that depends on `serde_json`, and its design, which each lift of new code adds to.
+struct App {
+    top: fair_os::Scratch,
+}
+
+impl App {
+    fn new() -> App {
+        todo!()
+    }
+
+    /// Writes `code` as the crate's root file, lifts it with the rustc index of `bodies` where given, holds the design to its check, and gives what the lift says it left out.
+    fn lift(&self, code: &str, bodies: Option<Vec<FnBody>>) -> Vec<String> {
+        todo!()
+    }
+
+    /// The text of the design file `file`.
+    fn design(&self, file: &str) -> String {
+        todo!()
+    }
+}
+
+#[test]
+fn a_lifted_record_that_states_less_than_the_code_says_so_and_passes_the_check() {
+    todo!()
+}
+
+#[test]
+fn a_later_lift_names_an_outside_type_by_the_node_an_earlier_one_wrote() {
+    todo!()
+}
+
+#[test]
+fn two_outside_types_whose_paths_join_to_one_name_are_two_nodes() {
+    todo!()
+}
+
+#[test]
+fn an_outside_type_takes_the_parameters_its_fullest_use_writes() {
+    todo!()
+}
+
+#[test]
+fn names_the_design_cannot_spell_or_that_meet_take_a_number_each() {
+    todo!()
+}
+
+#[test]
+fn the_result_of_a_std_module_reads_as_rusts_own() {
+    todo!()
+}
+
+#[test]
+fn a_later_lift_states_the_calls_of_effects_an_earlier_one_wrote() {
+    todo!()
+}
+
+#[test]
+fn a_later_lift_names_each_member_it_leaves_out_of_a_node_the_design_holds() {
+    todo!()
+}
+
+#[test]
+fn a_workspace_scope_reads_a_package_that_is_its_own_workspace() {
     todo!()
 }
 

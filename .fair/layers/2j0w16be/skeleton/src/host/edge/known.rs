@@ -41,7 +41,7 @@ impl ListedSession for CrewSession {
 /// Who a caller is to the host, as the protocol's lookup found it among the sessions the crew lists. Only [`Host::member_of`] makes one.
 pub(super) struct Known {
     found: Among<CrewSession>,
-    /// The serving session's member, whose task the task calls of a caller the crew does not list act for.
+    /// The serving session's member, whose task the task calls of a person's session act for.
     serving: Option<Worker>,
 }
 
@@ -71,10 +71,10 @@ impl Known {
         todo!()
     }
 
-    /// The session whose task the caller's task calls act for: the caller itself where the crew lists it, and the serving session's member for any other caller.
+    /// The session whose task the caller's task calls act for: the caller itself where the crew lists it, and the serving session's member for a person's session. A launch the crew does not list holds no task, and speaks for no one.
     ///
     /// # Errors
-    /// When the caller is a launch under way, or the crew lists no session whose task it could act for.
+    /// When the caller is a launch under way or one the crew does not list, or the crew lists no session whose task it could act for.
     pub(super) fn worker(&self) -> Result<Worker, Error> {
         todo!()
     }

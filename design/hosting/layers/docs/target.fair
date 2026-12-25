@@ -29,9 +29,7 @@ record DocConfig {
   findings: set[text] = {}
 }
 
-fn is_markdown_inside(rel: text) → bool = (
-  is_plain_steps(rel) ∧ ¬ contains(rel, "..") ∧ is_markdown(rel)
-)
+fn is_markdown_inside(rel: text) → bool = is_plain_steps(rel) ∧ is_markdown(rel)
 
 fn index_name_of(raw: text) → RepoPath = (
   match is_markdown_inside(trim(raw))

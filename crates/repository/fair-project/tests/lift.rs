@@ -1,5 +1,5 @@
 //! The lift through a design folder on disk: a workspace of two crates
-//! lifted into a design that checks with no error, whose every row stands,
+//! lifted into a design that passes its check, whose every row stands,
 //! that a second lift leaves as it is, and that a lift after the code gains
 //! an item adds that item's node alone; it states no fact of the code's
 //! references or impls, and ties each method of an impl of a lifted trait to
@@ -86,14 +86,14 @@ fn lift(design: &Path, scip: Option<&Path>) -> BTreeMap<DesignFile, Option<Strin
             index.as_ref(),
         )
         .unwrap();
-    writes.write(design).unwrap();
-    (writes.files())
+    writes.writes().write(design).unwrap();
+    (writes.writes().files())
         .map(|(file, text)| (file, text.map(|text| Whole::printed(text).0)))
         .collect()
 }
 
-/// Each error the check of the design in `design` finds, its rows' findings first.
-fn errors(design: &Path) -> Vec<String> {
+/// Each finding that fails the check of the design in `design`, a warning among them, its rows' findings first.
+fn failing(design: &Path) -> Vec<String> {
     let folder = Folder::read(design, &opening()).unwrap();
     let at = folder.at().unwrap();
     let stated = at.findings().unwrap();
@@ -104,7 +104,7 @@ fn errors(design: &Path) -> Vec<String> {
     assert_eq!(failing, Vec::<String>::new(), "every row stands");
     let checked = at.design().check(None, stated);
     (checked.findings().iter())
-        .filter(|found| found.severity().is_error())
+        .filter(|found| found.severity().fails())
         .map(|found| format!("{} {}", found.at(), fair_base::Plainly(found.text())))
         .collect()
 }
@@ -219,7 +219,7 @@ fn a_lifted_workspace_checks_ties_every_node_and_impl_method_and_lifts_again_to_
         );
     }
 
-    assert_eq!(errors(&design), Vec::<String>::new());
+    assert_eq!(failing(&design), Vec::<String>::new());
     let tied = text(&design.join("meta/ties.tsv")).lines().count();
     assert!(tied >= 6, "a row for each item node: {tied}");
 
@@ -450,7 +450,7 @@ fn a_lift_with_a_scip_index_states_referenced_effects_as_may_call_with_no_do() {
         "mutually referenced effects keep one direction and drop the cycle-closing edge: {app}"
     );
     assert!(!app.contains("calls_unread"), "{app}");
-    assert_eq!(errors(&design), Vec::<String>::new());
+    assert_eq!(failing(&design), Vec::<String>::new());
 }
 
 /// The function `path` of the crate `krate`, in its file `file` under `src/`, whose name starts at `line` and `col`, each from 1.
@@ -548,7 +548,7 @@ fn a_lift_with_the_rustc_index_states_a_call_after_a_question_mark_in_its_rule_o
             Some(&IndexFile::Rustc(file)),
         )
         .unwrap();
-    writes.write(&design).unwrap();
+    writes.writes().write(&design).unwrap();
     let app = text(&design.join("app/app.fair"));
     assert!(
         app.contains("load(base_: int)"),
@@ -565,7 +565,7 @@ fn a_lift_with_the_rustc_index_states_a_call_after_a_question_mark_in_its_rule_o
         !base.contains("calls_unread"),
         "unread compiler bodies write no prose fact: {base}"
     );
-    assert_eq!(errors(&design), Vec::<String>::new());
+    assert_eq!(failing(&design), Vec::<String>::new());
 }
 
 /// Lifts the workspace at the top into `design` as far in as `reach` says, with the rustc index at `index` where given, writes what the lift changes, and gives whether it changed anything.
@@ -580,8 +580,8 @@ fn lift_reaching(design: &Path, reach: LiftReach, index: Option<&Path>) -> bool 
             index.as_ref(),
         )
         .unwrap();
-    writes.write(design).unwrap();
-    writes.files().next().is_some()
+    writes.writes().write(design).unwrap();
+    !writes.writes().is_empty()
 }
 
 #[test]
@@ -646,7 +646,7 @@ fn a_lift_inside_a_crate_writes_its_private_items_unexported_with_the_calls_betw
     assert!(starts("effect keep(n: int) → int do held"), "{store}");
     assert!(starts("effect held("), "{store}");
     assert!(!starts("pub "), "{store}");
-    assert_eq!(errors(&design), Vec::<String>::new());
+    assert_eq!(failing(&design), Vec::<String>::new());
     assert!(
         !lift_reaching(&design, LiftReach::Inside, Some(&file)),
         "a second lift changes nothing"
@@ -678,7 +678,7 @@ fn a_lift_inside_keeps_a_type_a_public_signature_names_exported_though_its_modul
     let starts = |head: &str| hidden.lines().any(|line| line.starts_with(head));
     assert!(starts("pub record hid"), "{hidden}");
     assert!(starts("effect local"), "{hidden}");
-    assert_eq!(errors(&design), Vec::<String>::new());
+    assert_eq!(failing(&design), Vec::<String>::new());
 }
 
 #[test]
@@ -702,7 +702,7 @@ fn a_lift_inside_gives_each_method_the_generics_of_its_own_impl_when_two_impls_s
     let starts = |head: &str| app.lines().any(|line| line.starts_with(head));
     assert!(starts("fn res_is[T, M](this: res[T, M])"), "{app}");
     assert!(starts("fn res_broken[T]("), "{app}");
-    assert_eq!(errors(&design), Vec::<String>::new());
+    assert_eq!(failing(&design), Vec::<String>::new());
 }
 
 #[test]
@@ -743,7 +743,7 @@ fn a_lift_inside_writes_no_node_for_a_test_module_file_nor_a_build_script_or_exa
     for left_out in ["in_tests", "in_nested", "in_build", "in_demo"] {
         assert!(!app.contains(left_out), "{left_out}: {app}");
     }
-    assert_eq!(errors(&design), Vec::<String>::new());
+    assert_eq!(failing(&design), Vec::<String>::new());
 }
 
 #[test]
@@ -783,7 +783,7 @@ fn a_lift_ties_one_impl_written_twice_under_cfg_arms_once() {
         2,
         "one row for the trait method and one for the duplicated cfg impl: {items:?}"
     );
-    assert_eq!(errors(&design), Vec::<String>::new());
+    assert_eq!(failing(&design), Vec::<String>::new());
     assert!(lift(&design, None).is_empty(), "second lift adds nothing");
 }
 
@@ -828,7 +828,7 @@ fn a_lift_replaces_a_fallen_impl_method_row_without_leaving_a_stale_row() {
             .any(|item| item == "<Walker as base::Files>::read"),
         "stale row removed: {after:?}"
     );
-    assert_eq!(errors(&design), Vec::<String>::new());
+    assert_eq!(failing(&design), Vec::<String>::new());
     assert!(lift(&design, None).is_empty(), "second lift adds nothing");
 }
 
@@ -870,7 +870,7 @@ fn a_lift_lifts_associated_consts_of_plain_and_generic_impls() {
         app.contains("boxed_get"),
         "generic impl method lifted: {app}"
     );
-    assert_eq!(errors(&design), Vec::<String>::new());
+    assert_eq!(failing(&design), Vec::<String>::new());
     assert!(lift(&design, None).is_empty(), "second lift adds nothing");
 }
 
@@ -935,7 +935,7 @@ fn a_lift_renames_an_input_parameter_beside_a_call_headed_by_input() {
         app.contains("pub effect run(input_: int) → int do input.check\n"),
         "parameter renamed past call head `input`: {app}"
     );
-    assert_eq!(errors(&design), Vec::<String>::new());
+    assert_eq!(failing(&design), Vec::<String>::new());
 }
 
 #[test]
@@ -988,7 +988,7 @@ fn a_lift_renames_a_parameter_named_like_a_same_folder_call_head() {
         app.contains("pub effect run(step_: int) → int do step\n"),
         "parameter renamed past same-folder call head `step`: {app}"
     );
-    assert_eq!(errors(&design), Vec::<String>::new());
+    assert_eq!(failing(&design), Vec::<String>::new());
 }
 
 #[test]
@@ -1069,7 +1069,7 @@ fn a_lift_with_the_rustc_index_orders_do_calls_in_call_order_not_key_order() {
         app.contains("pub effect run → int do zeta, alpha\n"),
         "do list follows call order, not key order: {app}"
     );
-    assert_eq!(errors(&design), Vec::<String>::new());
+    assert_eq!(failing(&design), Vec::<String>::new());
 }
 
 /// One block of a body's CFG for test fixtures.
@@ -1176,7 +1176,7 @@ fn a_callee_called_directly_in_one_arm_and_through_a_helper_in_another_is_stated
             ),
         "helper that only sometimes calls op gets a guarded hole rule: {app}"
     );
-    assert_eq!(errors(&design), Vec::<String>::new());
+    assert_eq!(failing(&design), Vec::<String>::new());
 }
 
 #[test]
@@ -1219,7 +1219,7 @@ fn a_relift_inside_exports_a_type_named_only_by_a_tied_surface_node() {
         starts("fn local"),
         "private inside function stays unexported: {hidden}"
     );
-    assert_eq!(errors(&design), Vec::<String>::new());
+    assert_eq!(failing(&design), Vec::<String>::new());
 }
 
 /// Lifts the one-crate workspace of `code`, which depends on `serde_json`, and gives the text
@@ -1240,9 +1240,277 @@ fn lifted_app(code: &str) -> (String, Vec<String>) {
     let design = top.path().join("design");
     fair_os::Disk::make_dir(&design).unwrap();
     let written = lift(&design, None);
-    assert_eq!(errors(&design), Vec::<String>::new());
+    assert_eq!(failing(&design), Vec::<String>::new());
     let files = written.keys().map(ToString::to_string).collect();
     (text(&design.join("app/app.fair")), files)
+}
+
+/// A one-crate workspace that depends on `serde_json`, and its design, which each lift of new code adds to.
+struct App {
+    top: fair_os::Scratch,
+}
+
+impl App {
+    fn new() -> App {
+        let top = fair_os::Scratch::new().unwrap();
+        write(
+            top.path(),
+            &[
+                ("Cargo.toml", "[workspace]\nmembers = [\"app\"]\n"),
+                (
+                    "app/Cargo.toml",
+                    "[package]\nname = \"app\"\n[dependencies]\nserde_json = \"1\"\n",
+                ),
+            ],
+        );
+        App { top }
+    }
+
+    /// Writes `code` as the crate's root file, lifts it with the rustc index of `bodies` where given, holds the design to its check, and gives what the lift says it left out.
+    fn lift(&self, code: &str, bodies: Option<Vec<FnBody>>) -> Vec<String> {
+        write(self.top.path(), &[("app/src/lib.rs", code)]);
+        let index = bodies.map(|bodies| {
+            let file = self.top.path().join("index.lift");
+            let index = LiftIndex {
+                compiles: vec![LiftCompile {
+                    compile: Compile::Prod,
+                    names: Vec::new(),
+                    implements: Vec::new(),
+                    impls: Vec::new(),
+                    bodies,
+                    paths: Vec::new(),
+                }],
+            };
+            file.write_whole(&index).unwrap();
+            IndexFile::Rustc(file)
+        });
+        let design = self.top.path().join("design");
+        let folder = Folder::read_or_new(&design, &opening()).unwrap();
+        let lifted = folder
+            .lift(
+                &LiftScope::workspace(RepoDir::TOP),
+                LiftReach::Surface,
+                kinds(),
+                index.as_ref(),
+            )
+            .unwrap();
+        lifted.writes().write(&design).unwrap();
+        assert_eq!(failing(&design), Vec::<String>::new());
+        lifted.left_out().iter().map(ToString::to_string).collect()
+    }
+
+    /// The text of the design file `file`.
+    fn design(&self, file: &str) -> String {
+        text(&self.top.path().join("design").join(file))
+    }
+}
+
+#[test]
+fn a_lifted_record_that_states_less_than_the_code_says_so_and_passes_the_check() {
+    let app = App::new();
+    let code = "pub trait Files { fn read(&self, at: u32) -> bool; }\n\
+         pub struct Walker { pub at: u32, pub world: u32, count: usize }\n\
+         pub struct World;\n\
+         pub struct Whole { pub at: u32 }\n\
+         pub fn table() -> serde_json::Table<u32> { todo!() }\n";
+    app.lift(code, None);
+    let text = app.design("app/app.fair");
+    for line in [
+        "use std.world\n",
+        "pub record files { etc }\n  via world.below\n",
+        "pub record walker { at: int, world_2: int, etc }\n  via world.below\n",
+        "pub record World {}\n",
+        "pub record whole { at: int }\n",
+    ] {
+        assert!(text.contains(line), "{line}in {text}");
+    }
+    let outside = app.design("outside/serde_json/serde_json.fair");
+    assert!(
+        outside.contains("pub record table[T0] { etc }\n  via world.below\n"),
+        "{outside}"
+    );
+    app.lift(&format!("{code}pub struct Later {{ at: u32 }}\n"), None);
+    let text = app.design("app/app.fair");
+    assert_eq!(text.matches("use std.world").count(), 1, "{text}");
+    assert!(
+        text.contains("pub record later { etc }\n  via world.below\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_later_lift_names_an_outside_type_by_the_node_an_earlier_one_wrote() {
+    let app = App::new();
+    let mut code = "pub fn a() -> serde_json::Duration { todo!() }\n".to_owned();
+    app.lift(&code, None);
+    for later in ["b", "c"] {
+        code += &["pub fn ", later, "() -> serde_json::Duration { todo!() }\n"].concat();
+        app.lift(&code, None);
+    }
+    let outside = app.design("outside/serde_json/serde_json.fair");
+    assert_eq!(outside.matches("pub type").count(), 1, "{outside}");
+}
+
+#[test]
+fn two_outside_types_whose_paths_join_to_one_name_are_two_nodes() {
+    let app = App::new();
+    app.lift(
+        "pub fn a() -> serde_json::a_b::C { todo!() }\n\
+         pub fn b() -> serde_json::a::b::C { todo!() }\n\
+         pub fn c() -> serde_json::a::b::D { todo!() }\n",
+        None,
+    );
+    let outside = app.design("outside/serde_json/serde_json.fair");
+    for line in [
+        "pub type a_b__C\n",
+        "pub type a__b__C\n",
+        "pub type a_b_d\n",
+    ] {
+        assert!(outside.contains(line), "{line}in {outside}");
+    }
+}
+
+#[test]
+fn an_outside_type_takes_the_parameters_its_fullest_use_writes() {
+    let app = App::new();
+    let first = "pub fn a(from: &dyn serde_json::Load<u32>) -> u32 { 1 }\n\
+         pub fn b() -> serde_json::Load<u32> { todo!() }\n\
+         pub fn c() -> serde_json::Table { todo!() }\n\
+         pub fn d() -> serde_json::Table<String, u8> { todo!() }\n";
+    app.lift(first, None);
+    let text = app.design("app/app.fair");
+    for line in [
+        "pub fn a(from: outside.serde_json.load[int]) → int\n",
+        "pub fn d → outside.serde_json.table[text, int]\n",
+    ] {
+        assert!(text.contains(line), "{line}in {text}");
+    }
+    // The node of an earlier lift takes one parameter, so a use that writes two has a node of its own.
+    let later = format!("{first}pub fn e() -> serde_json::Load<u32, u8> {{ todo!() }}\n");
+    app.lift(&later, None);
+    let text = app.design("app/app.fair");
+    assert!(
+        text.contains("pub fn e → outside.serde_json.load_2[int, int]\n"),
+        "{text}"
+    );
+    app.lift(
+        &format!("{later}pub fn f() -> serde_json::Load<u8, u8> {{ todo!() }}\n"),
+        None,
+    );
+    let outside = app.design("outside/serde_json/serde_json.fair");
+    assert_eq!(outside.matches("record load").count(), 2, "{outside}");
+}
+
+#[test]
+fn names_the_design_cannot_spell_or_that_meet_take_a_number_each() {
+    let app = App::new();
+    app.lift(
+        "pub struct Été;\n\
+         pub struct Âge;\n\
+         pub enum Mot { Été, Âge { é: u32, à: u32 } }\n\
+         pub struct Two { pub _a: u32, pub n_a: u32 }\n\
+         pub trait Lit { fn é(&self); fn à(&self, é: u32, ü: u32); }\n",
+        None,
+    );
+    let text = app.design("app/app.fair");
+    for line in [
+        "pub record unnamed {}\n",
+        "pub record unnamed_2 {}\n",
+        "= variant | variant_2 { field: int, field_2: int }\n",
+        "pub record two { n_a: int, n_a_2: int }\n",
+        "input: int, input_2: int }\n",
+    ] {
+        assert!(text.contains(line), "{line}in {text}");
+    }
+}
+
+#[test]
+fn the_result_of_a_std_module_reads_as_rusts_own() {
+    let app = App::new();
+    app.lift(
+        "pub fn check(n: u32) -> std::io::Result<()> { Ok(()) }\n\
+         pub fn shown(n: u32) -> std::fmt::Result { Ok(()) }\n\
+         pub fn total(n: u32) -> std::io::Result<u32> { Ok(n) }\n",
+        None,
+    );
+    let text = app.design("app/app.fair");
+    for line in [
+        "pub fn check(n: int)\n",
+        "pub fn shown(n: int)\n",
+        "pub fn total(n: int) → outside.std.result[int, outside.std.io_error]\n",
+    ] {
+        assert!(text.contains(line), "{line}in {text}");
+    }
+}
+
+#[test]
+fn a_later_lift_states_the_calls_of_effects_an_earlier_one_wrote() {
+    let app = App::new();
+    let first = "pub fn save(n: u32) { println!(); }\npub fn keep(n: u32) { save(n); }\n";
+    let body = |owner: &ItemRef, calls: &[&ItemRef]| FnBody {
+        owner: owner.clone(),
+        calls: (calls.iter())
+            .map(|to| call((*to).clone(), CallPaths::Always, false))
+            .collect(),
+        blocks: Vec::new(),
+        writes: Vec::new(),
+    };
+    let save = function("app", "lib.rs", "save", 1, 8);
+    let keep = function("app", "lib.rs", "keep", 2, 8);
+    let run = function("app", "lib.rs", "run", 3, 8);
+    let old = || vec![body(&save, &[]), body(&keep, &[&save])];
+    app.lift(first, Some(old()));
+    let mut both = old();
+    both.push(body(&run, &[&keep]));
+    app.lift(
+        &format!("{first}pub fn run(n: u32) {{ keep(n); }}\n"),
+        Some(both),
+    );
+    let text = app.design("app/app.fair");
+    assert!(
+        text.contains("pub effect run(n: int) do keep\n"),
+        "it calls what the design holds, and not what that calls: {text}"
+    );
+}
+
+#[test]
+fn a_later_lift_names_each_member_it_leaves_out_of_a_node_the_design_holds() {
+    let app = App::new();
+    let left_out = app.lift(
+        "pub trait Files { fn read(&self); }\n\
+         pub enum Mode { Slow }\n\
+         pub struct Walker { pub at: u32, pub world: u32, count: u32 }\n",
+        None,
+    );
+    assert_eq!(left_out, Vec::<String>::new());
+    let gained = "pub trait Files { fn read(&self); fn write(&self); }\n\
+         pub enum Mode { Slow, VeryFast }\n\
+         pub struct Walker { pub at: u32, pub world: u32, pub speed: u32, count: u32 }\n";
+    let left_out = app.lift(gained, None);
+    assert_eq!(
+        left_out,
+        [
+            "`app.Files` states no `write` of `Files` in app/src/lib.rs",
+            "`app.mode` states no `VeryFast` of `Mode` in app/src/lib.rs",
+            "`app.walker` states no `speed` of `Walker` in app/src/lib.rs",
+        ]
+    );
+}
+
+#[test]
+fn a_workspace_scope_reads_a_package_that_is_its_own_workspace() {
+    let top = fair_os::Scratch::new().unwrap();
+    write(
+        top.path(),
+        &[
+            ("Cargo.toml", "[package]\nname = \"app\"\n"),
+            ("src/lib.rs", "pub struct Entry { pub at: u32 }\n"),
+        ],
+    );
+    let design = top.path().join("design");
+    lift(&design, None);
+    let app = text(&design.join("app/app.fair"));
+    assert!(app.contains("pub record entry { at: int }\n"), "{app}");
 }
 
 #[test]

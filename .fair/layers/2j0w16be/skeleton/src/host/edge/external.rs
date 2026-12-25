@@ -63,17 +63,17 @@ fn validate_open_slot(
     todo!()
 }
 
-/// Completes a slot claim on the owner after the slot worktree reset finished, re-validating engine state before inserting the bound member.
+/// A claim of an open slot while its worktree is reset. The slot stays open meanwhile, so the engine may open it again or let it go, and the claim keeps every other `bind` off the worktree.
 struct PendingClaim {
     slot: SlotId,
     who: Who,
     requested_worker: Option<SessionId>,
-    open_state: OpenSlotState,
     reset_commit: Option<ReadCommit>,
     reset_task: Option<TaskRef>,
     worktree: PathBuf,
 }
 
+/// Ends a slot's claim on the owner after its worktree reset finished: with the slot still open and the engine's work still there, the slot closes and its worker is bound; else a slot still open is there for the next `bind`, and the worktree of one that went goes too.
 fn finish_claim_slot(
     owner: &mut Owner,
     pending: PendingClaim,
@@ -83,7 +83,7 @@ fn finish_claim_slot(
     todo!()
 }
 
-/// Claims `slot` on the owner, prepares its host-owned worktree on its lane, and inserts the bound member once reset succeeds.
+/// Claims `slot` on the owner, prepares its host-owned worktree on its lane, and binds the worker once the reset ends. A slot another `bind` claims is as good as bound, and its worktree is not touched.
 fn claim_slot(
     owner: &mut Owner,
     slot: SlotId,

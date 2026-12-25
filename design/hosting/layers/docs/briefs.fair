@@ -10,7 +10,7 @@ record Brief {
   asks: list[UnitKey],
   items: set[NodeKey],
   appendices: set[Appendix],
-  links: list[text]
+  links: list[PageLinks]
 }
 
 fn brief(l: DocLayout, d: Direction, stale: set[UnitKey]) → Brief = Brief {
@@ -27,15 +27,32 @@ fn brief(l: DocLayout, d: Direction, stale: set[UnitKey]) → Brief = Brief {
     match d
     | Direction.back → []
     | _ → (
-      each p ∈ l.catalog.pages
-      where p.path ≠ page_in_hand(l, stale)
-      · relative_md_path(page_in_hand(l, stale), p.path)
+      each at ∈ pages_in_hand(l, stale)
+      · PageLinks {
+        from = at,
+        links = each p ∈ l.catalog.pages where p.path ≠ at · relative_md_path(at, p.path)
+      }
     )
   )
 }
-fn page_in_hand(l: DocLayout, stale: set[UnitKey]) → RepoPath ∈ RepoPath where (
-  self = l.target.primary_file()
-  ∨ (∃ p ∈ l.pages · l.target.is_folder() ∧ p.unit_key ∈ stale ∧ self = p.path)
+record PageLinks { from: RepoPath, links: list[text] }
+fn pages_in_hand(l: DocLayout, stale: set[UnitKey]) → list[RepoPath] = (
+  match l.target.is_folder()
+  | false → [l.target.primary_file()]
+  | true → (each p ∈ l.pages where p.unit_key ∈ stale · p.path)
+)
+rule r_a_brief_gives_the_links_of_each_page_it_asks_for must then (
+  ∀ l ∈ DocLayout
+  · (
+    ∀ stale ∈ set[UnitKey]
+    · (
+      ∀ p ∈ l.pages
+      · (
+        l.target.is_folder() ∧ p.unit_key ∈ stale
+        ⇒ (∃ sent ∈ brief(l, Direction.carry, stale).links · sent.from = p.path)
+      )
+    )
+  )
 )
 fn appendix_due(a: Appendix, d: Direction, diagrams: DocDiagramsMode) → bool
   | Appendix.item_specifications, _, _ → true

@@ -214,3 +214,73 @@ fn a_snapshot_takes_untracked_files_and_the_local_ones_the_exclude_file_hides() 
 fn merged_at_counts_a_root_commits_change_in_a_merged_orphan_history() {
     todo!()
 }
+
+/// Makes the reflog of the branch `name` a file nobody can append to, so a move of it fails once gix holds its lock.
+fn close_log(dir: &Path, name: &str) {
+    todo!()
+}
+
+#[test]
+fn a_transaction_that_fails_part_way_takes_back_the_refs_it_moved() {
+    todo!()
+}
+
+#[test]
+fn a_land_whose_second_ref_fails_leaves_the_branch_and_its_files_where_they_were() {
+    todo!()
+}
+
+#[test]
+fn a_ref_deleted_from_a_commit_stays_once_it_moved_on() {
+    todo!()
+}
+
+#[test]
+fn a_worktree_another_claim_holds_is_neither_reset_nor_removed() {
+    todo!()
+}
+
+#[test]
+fn a_worktree_whose_folder_went_is_made_again_and_another_lost_one_keeps_its_entry() {
+    todo!()
+}
+
+#[test]
+fn a_new_file_stays_an_edit_once_it_is_staged_and_a_snapshot_keeps_one_an_ignore_rule_hides() {
+    todo!()
+}
+
+#[test]
+fn a_file_that_cannot_replace_a_link_leaves_the_link() {
+    todo!()
+}
+
+/// A move of a ref that is not there from a commit it never held, so the transaction that holds it is stale.
+fn lost_race(onto: &CommitId) -> [RefMove; 1] {
+    todo!()
+}
+
+#[test]
+fn a_land_that_lost_a_race_leaves_what_a_person_staged_or_deleted() {
+    todo!()
+}
+
+#[test]
+fn a_land_never_writes_back_a_file_a_person_deleted() {
+    todo!()
+}
+
+#[test]
+fn a_staged_file_stays_where_a_land_an_undo_or_a_switch_needs_its_folder_or_its_name() {
+    todo!()
+}
+
+#[test]
+fn a_land_and_its_undo_move_a_submodules_link() {
+    todo!()
+}
+
+#[test]
+fn a_land_that_lost_a_race_leaves_a_file_staged_as_the_change_and_edited_after() {
+    todo!()
+}

@@ -3,11 +3,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{Digest, Files, NodeKey, PartKey, RepoDir, RepoPath};
+use fair_form::Format as _;
 use fair_lang::{Deliverable, HeadedPath, HeadedTarget};
 use fair_layer::{LayerError, Over};
 
-use crate::markdown::{Cut, extract_links, heading_anchors, heading_slugs};
-use crate::page::{DocConfig, DocKind, page_text};
+use crate::markdown::{Cut, extract_links, heading_anchors, page_anchors};
+use crate::page::{DocConfig, DocKind, DocTarget, PageText, page_text};
 
 /// One Markdown file in the project's documentation catalog.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,6 +45,11 @@ impl DocCatalog {
 
     /// Returns all sibling pages (excluding `own_deliverable`).
     pub(crate) fn siblings(&self, own_deliverable: NodeKey) -> Vec<&CatalogPage> {
+        todo!()
+    }
+
+    /// The other deliverables' pages the index of `target` lists.
+    pub(crate) fn listed_by(&self, target: &DocTarget) -> Vec<&CatalogPage> {
         todo!()
     }
 
@@ -102,8 +108,26 @@ fn is_external_url(dest: &str) -> bool {
     todo!()
 }
 
+/// `text` with each `%XX` read as its byte, as a browser reads a link; as it stands where the bytes are no text.
+fn percent_decoded(text: &str) -> String {
+    todo!()
+}
+
+/// `path` with each character that would end or change a Markdown link written as `%XX`.
+fn percent_encoded(path: &str) -> String {
+    todo!()
+}
+
+/// Where a relative link leads.
+enum LinkPlace {
+    /// The repository's top folder.
+    Top,
+    /// A file or folder below it.
+    At(RepoPath),
+}
+
 /// Resolves a relative link path written in `from_file` against the repository root.
-fn resolve_relative_link(from_file: &RepoPath, raw_path: &str) -> Option<RepoPath> {
+fn resolve_relative_link(from_file: &RepoPath, raw_path: &str) -> Option<LinkPlace> {
     todo!()
 }
 
@@ -118,6 +142,11 @@ mod tests {
 
     #[test]
     fn validate_links_checks_internal_anchors_and_cross_page_fragments() {
+        todo!()
+    }
+
+    #[test]
+    fn a_link_reads_as_github_reads_it() {
         todo!()
     }
 }

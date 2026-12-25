@@ -147,7 +147,8 @@ fn hears_needs(a: Placed, stage: PlanStage) = (
 section the_one_order
 
 fn waits(p: Plan, a: Placed, b: Placed) → bool = (
-  waits_by_work(p, a, b) ∨ (waits_by_turn(a, b) ∧ ¬ needs_given(p, b, a))
+  waits_by_work(p, a, b)
+  ∨ (waits_by_turn(a, b) ∧ ¬ (b.task.direction = Direction.carry ∧ needs_given(p, b, a)))
 )
 
 fn waits_by_turn(a: Placed, b: Placed) = (
@@ -198,7 +199,7 @@ rule r_two_writers_of_one_output_are_ordered must then (
   )
 )
 
-rule r_two_carries_of_a_tile_are_ordered must then (
+rule r_two_tasks_of_a_tile_that_do_not_follow_are_ordered must then (
   ∀ p ∈ Plan
   · (
     ∀ a, b ∈ Placed
@@ -207,8 +208,8 @@ rule r_two_carries_of_a_tile_are_ordered must then (
       ∧ ordinary(b)
       ∧ a.id ≠ b.id
       ∧ a.task.tile = b.task.tile
-      ∧ hears_needs(a, b.tile.stage)
-      ∧ hears_needs(b, a.tile.stage)
+      ∧ (a.task.direction = Direction.carry ⇒ hears_needs(a, b.tile.stage))
+      ∧ (b.task.direction = Direction.carry ⇒ hears_needs(b, a.tile.stage))
       ⇒ waits(p, a, b) ∨ waits(p, b, a)
     )
   )
