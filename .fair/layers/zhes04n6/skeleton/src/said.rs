@@ -61,6 +61,14 @@ pub(crate) enum ToolAnswer {
     /// The nodes a change reached, and which say what they said.
     #[is(built = "pub(crate)")]
     Same(SameSaid),
+    /// What it says of the files that parse, with those that do not and that it leaves out.
+    #[is(built = "pub(crate)")]
+    Partial {
+        /// What it says.
+        said: Box<ToolSaid>,
+        /// The files left out.
+        left_out: Vec<PathBuf>,
+    },
 }
 
 /// The nodes a change reached, and the code items it moved to other nodes or lost, each as `same` prints it.
@@ -175,7 +183,13 @@ impl fmt::Display for Overlay {
 }
 
 impl ToolSaid {
-    /// Whether it answered, for an edit, whether its check let it be written, and for a `same`, whether the change lost no code item.
+    /// This, said of a design without the files `left_out`. A write stands as it is, since it did what it was asked.
+    #[must_use]
+    pub(crate) fn without(self, left_out: Vec<PathBuf>) -> ToolSaid {
+        todo!()
+    }
+
+    /// Whether it answered of the whole design, for an edit, whether its check let it be written, and for a `same`, whether the change lost no code item.
     #[must_use]
     pub fn ok(&self) -> bool {
         todo!()
