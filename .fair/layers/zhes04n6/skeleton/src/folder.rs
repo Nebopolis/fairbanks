@@ -21,7 +21,7 @@ use fair_facts::LiftIndex;
 use fair_form::{Fault, Format, Print, Printout, Raw};
 use fair_git::Git;
 use fair_lang::{Design, DesignChange, DesignFiles, NoDesign};
-use fair_lift::{LiftKinds, LiftReach, LiftScope};
+use fair_lift::{LeftOut, LiftKinds, LiftReach, LiftScope};
 use fair_os::{Disk, Places, WorkingTree};
 use fair_ties::{ConfirmedTable, TiesTable};
 
@@ -141,6 +141,27 @@ impl DesignWrites {
     }
 }
 
+/// What a lift changes in a design folder, and what it leaves for a person to write.
+#[derive(Clone, Debug)]
+pub struct FolderLift {
+    writes: DesignWrites,
+    left_out: Vec<LeftOut>,
+}
+
+impl FolderLift {
+    /// The files it changes.
+    #[must_use]
+    pub fn writes(&self) -> &DesignWrites {
+        todo!()
+    }
+
+    /// Each member the code gives an item of the scope and no node the design ties to that item states. The lift adds to a design and changes no node, so a person states these.
+    #[must_use]
+    pub fn left_out(&self) -> &[LeftOut] {
+        todo!()
+    }
+}
+
 /// The language's change of the design, written alone.
 impl From<DesignChange> for DesignWrites {
     fn from(design: DesignChange) -> DesignWrites {
@@ -165,10 +186,10 @@ impl Folder {
         todo!()
     }
 
-    /// As [`Folder::read`], or the empty folder `dir` as a design to write the first file of.
+    /// As [`Folder::read`], or the folder `dir`, empty or not there, as a design to write the first file of. It makes no folder: the first [`Folder::write`] does.
     ///
     /// # Errors
-    /// When `dir` is not there or is a project's folder, or a directory does not read.
+    /// When `dir` is a project's folder, or a directory does not read.
     pub fn read_or_new(dir: &Path, opening: &Opening) -> Result<Folder, ProjectError> {
         todo!()
     }
@@ -177,7 +198,7 @@ impl Folder {
     fn open(
         dir: &Path,
         opening: &Opening,
-        starts: impl FnOnce(&NoDesign) -> bool,
+        starts: impl Fn(&NoDesign) -> bool,
     ) -> Result<Folder, ProjectError> {
         todo!()
     }
@@ -240,7 +261,7 @@ impl Folder {
         todo!()
     }
 
-    /// What lifting `scope` as far in as `reach` says adds to the design, declaring the folders it writes by `kinds`, its index of references joined with the index `index` names where given: each design file it changes with its new text. A `.fair` file gains the lift's lines after its own, which the language places and its printer writes; the ids table gains a key for each new node; the ties table gains a `carries` row for each node that states a code item, and for each method of an impl of a lifted trait for a lifted type, from the trait's op node. Every other byte stays, since the lift runs only on a design [`Folder::normalized`] leaves as it is. A lift of an unchanged tree over its own output changes nothing.
+    /// What lifting `scope` as far in as `reach` says adds to the design, declaring the folders it writes by `kinds`, its index of references joined with the index `index` names where given: each design file it changes with its new text. A `.fair` file gains the lift's lines after its own, which the language places and its printer writes; the ids table gains a key for each new node; the ties table gains a `carries` row for each node that states a code item, and for each method of an impl of a lifted trait for a lifted type, from the trait's op node. Every other byte stays, since the lift runs only on a design [`Folder::normalized`] leaves as it is. A lift of an unchanged tree over its own output changes nothing. A member that the code has gained of an item a row ties is in [`FolderLift::left_out`] and in no file.
     ///
     /// # Errors
     /// When the design, its settings, its ties table, a file the lift reads or the index does not read, when [`Folder::normalized`] would change a file, when the lift does not run, or when a row it states does not stand.
@@ -250,7 +271,7 @@ impl Folder {
         reach: LiftReach,
         kinds: LiftKinds,
         index: Option<&IndexFile>,
-    ) -> Result<DesignWrites, ProjectError> {
+    ) -> Result<FolderLift, ProjectError> {
         todo!()
     }
 
@@ -334,7 +355,12 @@ fn no_design(dir: &Path, files: &dyn Files) -> Result<Option<NoDesign>, ProjectE
     todo!()
 }
 
-/// Where the folder `dir` lies inside its git checkout, or why it has none.
+/// The nearest folder at or above `dir` that is there.
+fn nearest_folder(dir: &Path) -> &Path {
+    todo!()
+}
+
+/// Where the folder `dir`, made or not, lies inside its git checkout, or why it has none.
 fn checkout_of(dir: &Path) -> Result<Result<(PathBuf, RepoDir), NoBase>, ProjectError> {
     todo!()
 }

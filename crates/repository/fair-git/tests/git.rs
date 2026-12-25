@@ -1001,3 +1001,381 @@ fn merged_at_counts_a_root_commits_change_in_a_merged_orphan_history() {
 
     assert_eq!(git_at.merged_at(&work, &target).unwrap(), Some(orphan_root));
 }
+
+/// Makes the reflog of the branch `name` a file nobody can append to, so a move of it fails once gix holds its lock.
+fn close_log(dir: &Path, name: &str) {
+    Disk::set_mode(&dir.join(".git/logs/refs/heads").join(name), 0o444).unwrap();
+}
+
+#[test]
+fn a_transaction_that_fails_part_way_takes_back_the_refs_it_moved() {
+    let dir = repo(&[("a.txt", "one\n")]);
+    let first = at(&open(dir.path()), "HEAD");
+    for name in ["held", "gone", "closed"] {
+        git(dir.path(), &["branch", name]);
+    }
+    let second = commit(dir.path(), &[("a.txt", "two\n")], "Two");
+    close_log(dir.path(), "closed");
+    let writer = writer(dir.path());
+    let name = |text: &str| RefName::branch(&branch(text));
+    let to = |text: &str| RefMove::Move {
+        name: name(text),
+        to: second.clone(),
+        was: Some(first.clone()),
+    };
+    let moves = [
+        to("held"),
+        RefMove::Move {
+            name: name("new"),
+            to: second.clone(),
+            was: None,
+        },
+        RefMove::Delete { name: name("gone") },
+        to("closed"),
+    ];
+    let failed = writer
+        .move_refs(&moves, fair_base::fixed!(ReflogReason, "test: part way"))
+        .unwrap_err();
+    assert_eq!(failed.failure(), Failure::GIT);
+    let held = ["held", "new", "gone", "closed"].map(|each| writer.ref_commit(&name(each)));
+    assert_eq!(
+        held.map(Result::unwrap),
+        [Some(first.clone()), None, Some(first.clone()), Some(first)]
+    );
+}
+
+#[test]
+fn a_land_whose_second_ref_fails_leaves_the_branch_and_its_files_where_they_were() {
+    let dir = repo(&[("a.txt", "one\n")]);
+    git(dir.path(), &["branch", "mark"]);
+    let writer = writer(dir.path());
+    let onto = at(&writer, "HEAD");
+    let new = file(&blob_of(&writer, "land\n"));
+    let change = change(&writer, &onto, &Diff::from([(path("a.txt"), Some(new))]));
+    close_log(dir.path(), "mark");
+    let landed = writer.land(&Land {
+        change: &change,
+        onto: &onto,
+        branch: &branch("main"),
+        files: &[],
+        exclude: &[],
+        with: &[RefMove::Point {
+            name: RefName::branch(&branch("mark")),
+            to: change.object(),
+        }],
+        why: fair_base::fixed!(ReflogReason, "test: land"),
+    });
+    assert!(landed.is_err());
+    assert_eq!(at(&writer, "HEAD"), onto);
+    assert_eq!(text(&dir.path().join("a.txt")), "one\n");
+    assert_eq!(git(dir.path(), &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn a_ref_deleted_from_a_commit_stays_once_it_moved_on() {
+    let dir = repo(&[("a.txt", "one\n")]);
+    let first = at(&open(dir.path()), "HEAD");
+    git(dir.path(), &["branch", "job"]);
+    let second = commit(dir.path(), &[("a.txt", "two\n")], "Two");
+    let writer = writer(dir.path());
+    let job = RefName::branch(&branch("job"));
+    let delete = |was: &CommitId| {
+        let from = RefMove::DeleteFrom {
+            name: job.clone(),
+            was: was.clone(),
+        };
+        writer.move_refs(&[from], fair_base::fixed!(ReflogReason, "test: delete"))
+    };
+    assert_eq!(delete(&second).unwrap_err().failure(), Failure::REFUSED);
+    assert_eq!(writer.ref_commit(&job).unwrap(), Some(first.clone()));
+    delete(&first).unwrap();
+    assert_eq!(writer.ref_commit(&job).unwrap(), None);
+    // A retry finds it gone, which is what it asked for.
+    delete(&first).unwrap();
+}
+
+#[test]
+fn a_worktree_another_claim_holds_is_neither_reset_nor_removed() {
+    let dir = repo(&[("a.txt", "a\n")]);
+    let writer = writer(dir.path());
+    let (head, job) = (at(&writer, "HEAD"), branch("job"));
+    let beside = fair_os::Scratch::new().unwrap();
+    let worktree = beside.path().join("job");
+    writer.reset_worktree(&worktree, &job, &head, &[]).unwrap();
+    let claim = take_claim(&worktree).unwrap().unwrap();
+    let mine = worktree.join("a.txt");
+    fair_os::WholeFile::write_whole(Path::new(&mine), &Whole("mine\n".to_owned())).unwrap();
+    let ends = [
+        writer.reset_worktree(&worktree, &job, &head, &[]),
+        writer.remove_worktree(&worktree, &job),
+    ];
+    for end in ends {
+        assert_eq!(end.unwrap_err().failure(), Failure::REFUSED);
+        assert_eq!(text(&mine), "mine\n");
+    }
+    drop(claim);
+    writer.remove_worktree(&worktree, &job).unwrap();
+    assert!(!Disk::exists(&worktree));
+}
+
+#[test]
+fn a_worktree_whose_folder_went_is_made_again_and_another_lost_one_keeps_its_entry() {
+    let dir = repo(&[("a.txt", "a\n")]);
+    let writer = writer(dir.path());
+    let head = at(&writer, "HEAD");
+    let beside = fair_os::Scratch::new().unwrap();
+    let [one, two] = ["one", "two"].map(|name| {
+        let at = beside.path().join(name);
+        writer
+            .reset_worktree(&at, &branch(name), &head, &[])
+            .unwrap();
+        at
+    });
+    // A person deletes the folders by hand.
+    for at in [&one, &two] {
+        Disk::rename(at, &at.with_extension("gone")).unwrap();
+    }
+    writer
+        .reset_worktree(&one, &branch("one"), &head, &[])
+        .unwrap();
+    assert_eq!(text(&one.join("a.txt")), "a\n");
+    let listed = git(dir.path(), &["worktree", "list", "--porcelain"]);
+    assert!(listed.contains("branch refs/heads/two"), "{listed}");
+}
+
+#[test]
+fn a_new_file_stays_an_edit_once_it_is_staged_and_a_snapshot_keeps_one_an_ignore_rule_hides() {
+    let dir = repo(&[(".gitignore", "*.log\n"), ("a.txt", "a\n")]);
+    let write = |name: &str| {
+        let at = dir.path().join(name);
+        fair_os::WholeFile::write_whole(Path::new(&at), &Whole("new\n".to_owned())).unwrap();
+    };
+    for name in ["new.txt", "forced.log", "left.log", "gone.txt"] {
+        write(name);
+    }
+    git(
+        dir.path(),
+        &["add", "-f", "new.txt", "forced.log", "gone.txt"],
+    );
+    Disk::remove_file(&dir.path().join("gone.txt")).unwrap();
+    let git_at = open(dir.path());
+    let tree = git_at.tree_of(&at(&git_at, "HEAD")).unwrap();
+    let all = [PathRule::dir(RepoDir::TOP)];
+    let staged = [path("forced.log"), path("new.txt")];
+    assert_eq!(git_at.edited(&tree, &all).unwrap(), staged);
+    let stored = git_at.stored_edits(&tree, &[&all]).unwrap();
+    assert_eq!(stored.into_keys().collect::<Vec<_>>(), staged);
+    let taken = git_at.snapshot(&[]).unwrap();
+    let names: Vec<String> = (git_at.files(&taken, &RepoDir::TOP).unwrap().into_keys())
+        .map(|path| path.to_string())
+        .collect();
+    assert_eq!(names, [".gitignore", "a.txt", "forced.log", "new.txt"]);
+}
+
+#[test]
+fn a_file_that_cannot_replace_a_link_leaves_the_link() {
+    let dir = repo(&[(".gitattributes", "*.up filter=up\n"), ("a.txt", "a\n")]);
+    // A filter that must run and fails.
+    git(dir.path(), &["config", "filter.up.smudge", "exit 1"]);
+    git(dir.path(), &["config", "filter.up.required", "true"]);
+    let writer = writer(dir.path());
+    let link = |name: &str| {
+        let at = dir.path().join(name);
+        Disk::link(&at, Path::new("a.txt")).unwrap();
+        at
+    };
+    let to = |name: &str, now: TreeFile| FileMove {
+        path: path(name),
+        was: Some(TreeFile {
+            mode: FileMode::Symlink,
+            blob: blob_of(&writer, "a.txt"),
+        }),
+        earlier: Vec::new(),
+        now: Some(now),
+    };
+    let lay = |file: FileMove| {
+        let why = fair_base::fixed!(ReflogReason, "test: lay");
+        writer.lay(&[file], &[], why)
+    };
+    let held = link("held.up");
+    assert!(lay(to("held.up", file(&blob_of(&writer, "new\n")))).is_err());
+    let target = Disk::facts(&held).unwrap().unwrap();
+    assert_eq!(target.target(), Some(Path::new("a.txt")));
+
+    // A file and another link each replace one.
+    let (plain, other) = (link("plain.txt"), link("other.txt"));
+    lay(to("plain.txt", file(&blob_of(&writer, "new\n")))).unwrap();
+    assert!(Disk::facts(&plain).unwrap().unwrap().target().is_none());
+    assert_eq!(text(&plain), "new\n");
+    let elsewhere = TreeFile {
+        mode: FileMode::Symlink,
+        blob: blob_of(&writer, "plain.txt"),
+    };
+    lay(to("other.txt", elsewhere)).unwrap();
+    let target = Disk::facts(&other).unwrap().unwrap();
+    assert_eq!(target.target(), Some(Path::new("plain.txt")));
+    assert_eq!(text(&dir.path().join("a.txt")), "a\n");
+    let status = git(dir.path(), &["status", "--porcelain"]);
+    assert!(!status.contains("fair-part"), "{status}");
+}
+
+/// A move of a ref that is not there from a commit it never held, so the transaction that holds it is stale.
+fn lost_race(onto: &CommitId) -> [RefMove; 1] {
+    [RefMove::Move {
+        name: "refs/fair/x".parse::<RefName>().unwrap(),
+        to: onto.clone(),
+        was: Some(onto.clone()),
+    }]
+}
+
+#[test]
+fn a_land_that_lost_a_race_leaves_what_a_person_staged_or_deleted() {
+    let dir = repo(&[
+        ("both.txt", "a\n"),
+        ("gone.txt", "a\n"),
+        ("rm.txt", "a\n"),
+        ("plain.txt", "a\n"),
+    ]);
+    let writer = writer(dir.path());
+    let onto = at(&writer, "HEAD");
+    let land = file(&blob_of(&writer, "land\n"));
+    let changes = Diff::from([
+        (path("added.txt"), Some(land.clone())),
+        (path("both.txt"), Some(land.clone())),
+        (path("gone.txt"), None),
+        (path("rm.txt"), None),
+        (path("plain.txt"), Some(land)),
+    ]);
+    let change = change(&writer, &onto, &changes);
+    // The person staged exactly what the land writes, deleted one file it removes, and removed another with git.
+    write(dir.path(), "both.txt", "land\n");
+    write(dir.path(), "added.txt", "land\n");
+    git(dir.path(), &["add", "both.txt", "added.txt"]);
+    git(dir.path(), &["rm", "-q", "rm.txt"]);
+    Disk::remove_file(&dir.path().join("gone.txt")).unwrap();
+    let status = || git(dir.path(), &["status", "--porcelain", "--no-renames"]);
+    let before = status();
+    let stale = landing(&writer, &change, &onto, &lost_race(&onto)).unwrap();
+    assert_eq!(stale, Landing::Stale);
+    assert_eq!(status(), before);
+    for name in ["both.txt", "added.txt"] {
+        assert_eq!(text(&dir.path().join(name)), "land\n", "{name}");
+    }
+    assert!(!Disk::exists(&dir.path().join("gone.txt")));
+    // Over the same edits, the land lands and the checkout is clean.
+    let landed = landing(&writer, &change, &onto, &[]).unwrap();
+    assert_eq!(landed, Landing::Landed(()));
+    assert_eq!((at(&writer, "HEAD"), status()), (change, String::new()));
+}
+
+#[test]
+fn a_land_never_writes_back_a_file_a_person_deleted() {
+    let dir = repo(&[("a.txt", "a\n"), ("b.txt", "b\n")]);
+    let writer = writer(dir.path());
+    let onto = at(&writer, "HEAD");
+    let land = file(&blob_of(&writer, "land\n"));
+    let changes = ["a.txt", "b.txt"].map(|name| (path(name), Some(land.clone())));
+    let change = change(&writer, &onto, &Diff::from(changes));
+    let gone = dir.path().join("a.txt");
+    Disk::remove_file(&gone).unwrap();
+    let refused = Some((&[path("a.txt")][..], "edited"));
+    let end = landing(&writer, &change, &onto, &[]).unwrap();
+    assert_eq!(end_of(&end), ("refused", refused));
+    assert!(!Disk::exists(&gone));
+    assert_eq!(text(&dir.path().join("b.txt")), "b\n");
+    // A file a sparse checkout leaves out was never the person's to delete.
+    git(dir.path(), &["update-index", "--skip-worktree", "a.txt"]);
+    let landed = landing(&writer, &change, &onto, &[]).unwrap();
+    assert_eq!(landed, Landing::Landed(()));
+}
+
+#[test]
+fn a_staged_file_stays_where_a_land_an_undo_or_a_switch_needs_its_folder_or_its_name() {
+    let dir = repo(&[("b.txt", "one\n")]);
+    let writer = writer(dir.path());
+    let onto = at(&writer, "HEAD");
+    let land = file(&blob_of(&writer, "land\n"));
+    let changes = [
+        (path("a"), Some(land.clone())),
+        (path("d/x"), Some(land.clone())),
+    ];
+    let change = change(&writer, &onto, &Diff::from(changes));
+    let to = change.to_string();
+    git(dir.path(), &["branch", "other", &to]);
+    let tree = writer.tree_of(&onto).unwrap();
+    // One lies under a path the change writes, one where it needs a folder.
+    Disk::make_dir(&dir.path().join("a")).unwrap();
+    write(dir.path(), "a/x", "mine\n");
+    write(dir.path(), "d", "mine\n");
+    git(dir.path(), &["add", "a/x", "d"]);
+    let paths = [path("a/x"), path("d")];
+    let refused = Some((&paths[..], "edited"));
+    let end = landing(&writer, &change, &onto, &[]).unwrap();
+    assert_eq!(end_of(&end), ("refused", refused));
+    let undone = writer.undo_land(&tree, &change, &[]).unwrap().unwrap();
+    assert_eq!(undone.paths(), paths);
+    let switched = writer.switch(&branch("other")).unwrap_err();
+    assert_eq!(switched.failure(), Failure::REFUSED);
+    let words = fair_base::Plainly(&switched).to_string();
+    assert!(words.contains("a/x") && words.contains('d'), "{words}");
+    for name in ["a/x", "d"] {
+        assert_eq!(text(&dir.path().join(name)), "mine\n");
+    }
+    assert_eq!(at(&writer, "HEAD"), onto);
+}
+
+#[test]
+fn a_land_and_its_undo_move_a_submodules_link() {
+    let sub = repo(&[("s.txt", "one\n")]);
+    let first = git(sub.path(), &["rev-parse", "HEAD"]);
+    let second = commit(sub.path(), &[("s.txt", "two\n")], "Two").to_string();
+    let dir = repo(&[("a.txt", "a\n")]);
+    let link = |id: &str| {
+        let entry = format!("160000,{id},sub");
+        git(
+            dir.path(),
+            &["update-index", "--add", "--cacheinfo", &entry],
+        );
+    };
+    let commit = |message: &str| {
+        git(dir.path(), &["commit", "-q", "-m", message]);
+        at(&open(dir.path()), "HEAD")
+    };
+    link(&first);
+    let onto = commit("One");
+    git(dir.path(), &["switch", "-q", "-c", "work"]);
+    link(&second);
+    let change = commit("Two");
+    git(dir.path(), &["switch", "-q", "main"]);
+    let writer = writer(dir.path());
+    let staged = || git(dir.path(), &["rev-parse", ":sub"]);
+    // A land that lost a race puts the old link back.
+    let stale = landing(&writer, &change, &onto, &lost_race(&onto)).unwrap();
+    assert_eq!((stale, staged()), (Landing::Stale, first.clone()));
+    let landed = landing(&writer, &change, &onto, &[]).unwrap();
+    assert_eq!((landed, staged()), (Landing::Landed(()), second));
+    let tree = writer.tree_of(&change).unwrap();
+    assert_eq!(writer.undo_land(&tree, &onto, &[]).unwrap(), None);
+    assert_eq!(staged(), first);
+}
+
+#[test]
+fn a_land_that_lost_a_race_leaves_a_file_staged_as_the_change_and_edited_after() {
+    let dir = repo(&[("back.txt", "a\n"), ("more.txt", "a\n")]);
+    let writer = writer(dir.path());
+    let onto = at(&writer, "HEAD");
+    let land = file(&blob_of(&writer, "land\n"));
+    let changes = ["back.txt", "more.txt"].map(|name| (path(name), Some(land.clone())));
+    let change = change(&writer, &onto, &Diff::from(changes));
+    for (name, after) in [("back.txt", "a\n"), ("more.txt", "more\n")] {
+        write(dir.path(), name, "land\n");
+        git(dir.path(), &["add", name]);
+        write(dir.path(), name, after);
+    }
+    let status = || git(dir.path(), &["status", "--porcelain"]);
+    let before = status();
+    let stale = landing(&writer, &change, &onto, &lost_race(&onto)).unwrap();
+    assert_eq!((stale, status()), (Landing::Stale, before));
+    assert_eq!(text(&dir.path().join("back.txt")), "a\n");
+    assert_eq!(text(&dir.path().join("more.txt")), "more\n");
+}

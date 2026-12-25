@@ -299,26 +299,34 @@ The design file has the name of the crate. `design/jobs/jobs.fair` holds the pub
 
 ```fair
 # fair
+use std.world
 via deliver.code { path = "..", ties_only = true }
 pub const capacity: int = 8
 pub enum refused = full
 pub record queue { etc }
+  via world.below
 pub effect queue_push(this: queue, job: text) → outside.std.result[none, refused] writes this
 pub fn queue_len(this: queue) → int
 ```
 
-`etc` stands for the private field, which `lift` leaves out. The check fails until you list it:
+`etc` stands for the private field, which `lift` leaves out. The mark `via world.below` says that the code holds more than the record states. So the draft passes the check as it is:
 
 ```console
 $ fairbanks check design
-design: failed
-warning[shapes.open_record] jobs/jobs.fair:5 jobs.queue: jobs.queue uses `etc` without `via wire` or `via observed`; list all fields on internal records
+design: passed
 gap[ties.unconfirmed] meta/ties.tsv: 5 ties never confirmed, so a change of the code there goes unsaid: `design confirm` records one
 Read 2 .fair files.
-0 errors, 1 warnings and 1 gaps. A warning fails this check, as it fails the CI's, and a gap fails nothing.
+0 errors, 0 warnings and 1 gaps. A warning fails this check, as it fails the CI's, and a gap fails nothing.
 ```
 
-Edit three lines of `design/jobs/jobs.fair`. Mark the crate as adopted, list the field with its limit, and say what `queue_len` returns:
+Now state what the draft leaves out, in `design/jobs/jobs.fair`:
+
+1. In the `via deliver.code` line, replace `ties_only = true` with `adopted = true, lang = rust`. Each item of the crate then needs a tie.
+2. In `queue`, replace `{ etc }` with the field and its limit: `{ jobs: list[text] } where length(jobs) ≤ capacity`.
+3. Delete the line `via world.below`, because the record now states every field. Delete `use std.world` too, because nothing else uses it.
+4. Say what `queue_len` returns: add `= length(this.jobs)` at the end of its line.
+
+The file then reads:
 
 ```fair
 # fair

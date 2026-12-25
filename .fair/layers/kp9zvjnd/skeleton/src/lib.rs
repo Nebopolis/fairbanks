@@ -76,11 +76,29 @@ impl LiftKinds {
 
 /// What a lift adds to a design: the lines each `.fair` file gains, in
 /// order, and a row for each node that carries a code item and each impl
-/// method that carries a trait's op.
+/// method that carries a trait's op. Beside them it names what it does not
+/// add, since it changes no node the design holds.
 #[derive(Debug, Default)]
 pub struct Lifted {
     files: BTreeMap<DesignPath, Vec<MadeLine>>,
     ties: Vec<LiftTie>,
+    left_out: Vec<LeftOut>,
+}
+
+/// A member the code gives an item and no node the design ties to that item states: a trait's
+/// method, an enum's variant or a struct's field. A person adds it to the node, which a lift does
+/// not change. Its `Display` says so.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeftOut {
+    node: NodePath,
+    item: ItemKey,
+    member: String,
+}
+
+impl std::fmt::Display for LeftOut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        todo!()
+    }
 }
 
 /// A row a lift states: the node it wrote or the design holds, by its path in the design folder, and
@@ -157,6 +175,12 @@ impl Lifted {
     /// and each impl method to its op.
     #[must_use]
     pub fn ties(&self) -> &[LiftTie] {
+        todo!()
+    }
+
+    /// Each member of the scope's tied items that the lift does not add, in the order of the items.
+    #[must_use]
+    pub fn left_out(&self) -> &[LeftOut] {
         todo!()
     }
 

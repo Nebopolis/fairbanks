@@ -68,7 +68,7 @@ impl Writer<'_> {
     /// Does what [`Repository::finish_design`] chose with this writer's local design, and the main checkout at `main` takes a merged design. A merge whose refs an earlier apply moved counts as applied, so a retry goes on to the end.
     ///
     /// # Errors
-    /// When git or a file write fails, [`ProjectRefused::DesignMainMoved`] when the design main moved to other than the merge, or [`ProjectRefused::NativeDesign`] when this writer's project is native.
+    /// When git or a file write fails, [`ProjectRefused::DesignMainMoved`] when the design main moved to other than the merge, [`ProjectRefused::JobDesignMoved`] when the job's design branch holds a commit the finish did not read, or [`ProjectRefused::NativeDesign`] when this writer's project is native.
     pub(crate) fn apply_finish(
         &self,
         main: &fair_base::Resolved,
@@ -88,7 +88,7 @@ impl Writer<'_> {
     /// Applies a decided finish for `job` in one call: applies `design` when present, deletes the job's refs, and drops its merge-resolve folder `resolve`.
     ///
     /// # Errors
-    /// When git or a file write fails, or the design main moved since the finish was decided to other than its merge.
+    /// When git or a file write fails, or since the finish was decided the design main moved to other than its merge or the job's design branch gained a commit. No ref of the job goes then.
     pub fn finish_job(
         &self,
         design: Option<DesignFinish>,

@@ -44,13 +44,19 @@ pub(crate) fn render_code_and_cli_appendix(
     todo!()
 }
 
-/// Renders the Project Doc Catalog relative to `current_file` so the writer and critic can link
-/// directly to sibling pages and exact GitHub `#anchors` instead of duplicating explanations.
+/// Renders the Project Doc Catalog relative to each of the pages `from`, so the writer and critic
+/// can link directly to sibling pages and exact GitHub `#anchors` instead of duplicating
+/// explanations.
 pub(crate) fn render_catalog_appendix(
-    current_file: &RepoPath,
+    from: &[&RepoPath],
     target: &DocTarget,
     catalog: &DocCatalog,
 ) -> String {
+    todo!()
+}
+
+/// Each other page of the catalog, with the link to it that `current_file` writes.
+fn links_from(current_file: &RepoPath, target: &DocTarget, catalog: &DocCatalog) -> String {
     todo!()
 }
 

@@ -21,7 +21,7 @@ use fair_facts::LiftIndex;
 use fair_form::{Fault, Format, Print, Printout, Raw};
 use fair_git::Git;
 use fair_lang::{Design, DesignChange, DesignFiles, NoDesign};
-use fair_lift::{LiftKinds, LiftReach, LiftScope};
+use fair_lift::{LeftOut, LiftKinds, LiftReach, LiftScope};
 use fair_os::{Disk, Places, WorkingTree};
 use fair_ties::{ConfirmedTable, TiesTable};
 
@@ -179,6 +179,27 @@ impl DesignWrites {
     }
 }
 
+/// What a lift changes in a design folder, and what it leaves for a person to write.
+#[derive(Clone, Debug)]
+pub struct FolderLift {
+    writes: DesignWrites,
+    left_out: Vec<LeftOut>,
+}
+
+impl FolderLift {
+    /// The files it changes.
+    #[must_use]
+    pub fn writes(&self) -> &DesignWrites {
+        &self.writes
+    }
+
+    /// Each member the code gives an item of the scope and no node the design ties to that item states. The lift adds to a design and changes no node, so a person states these.
+    #[must_use]
+    pub fn left_out(&self) -> &[LeftOut] {
+        &self.left_out
+    }
+}
+
 /// The language's change of the design, written alone.
 impl From<DesignChange> for DesignWrites {
     fn from(design: DesignChange) -> DesignWrites {
@@ -210,10 +231,10 @@ impl Folder {
         Folder::open(dir, opening, |_| false)
     }
 
-    /// As [`Folder::read`], or the empty folder `dir` as a design to write the first file of.
+    /// As [`Folder::read`], or the folder `dir`, empty or not there, as a design to write the first file of. It makes no folder: the first [`Folder::write`] does.
     ///
     /// # Errors
-    /// When `dir` is not there or is a project's folder, or a directory does not read.
+    /// When `dir` is a project's folder, or a directory does not read.
     pub fn read_or_new(dir: &Path, opening: &Opening) -> Result<Folder, ProjectError> {
         Folder::open(dir, opening, NoDesign::takes_a_design)
     }
@@ -222,22 +243,30 @@ impl Folder {
     fn open(
         dir: &Path,
         opening: &Opening,
-        starts: impl FnOnce(&NoDesign) -> bool,
+        starts: impl Fn(&NoDesign) -> bool,
     ) -> Result<Folder, ProjectError> {
-        let Some(dir) = Disk::resolved(dir)? else {
-            return Err(NoDesign::missing(&Places::working()?.join(dir)).into());
+        let dir = if let Some(there) = Disk::resolved(dir)? {
+            there.to_path_buf()
+        } else {
+            let dir = Places::working()?.join(dir);
+            let why = NoDesign::missing(&dir);
+            if !starts(&why) {
+                return Err(why.into());
+            }
+            let above = nearest_folder(&dir);
+            match (Disk::resolved(above)?, dir.strip_prefix(above)) {
+                (Some(there), Ok(under)) => there.join(under),
+                (_, _) => dir,
+            }
         };
         let Sited { top, home, head } = Sited::of(&dir, opening)?;
         let skip_dirs = std::iter::once(RuntimeDir::at_root())
             .chain(opening.caller().leaves_out.iter().cloned());
         let skip_names = std::iter::once(GIT).chain(fair_code::every_build_dir());
-        let disk = WorkingTree::mounted(
-            top.clone(),
-            RepoDir::from(&FolderPath::top()),
-            dir.to_path_buf(),
-        )
-        .skip_dirs(skip_dirs)
-        .skip_names(skip_names);
+        let disk =
+            WorkingTree::mounted(top.clone(), RepoDir::from(&FolderPath::top()), dir.clone())
+                .skip_dirs(skip_dirs)
+                .skip_names(skip_names);
         let files = Arc::new(FolderFiles { disk, head });
         if let Some(why) = no_design(&dir, files.as_ref())?
             && !starts(&why)
@@ -253,7 +282,7 @@ impl Folder {
             files,
             opening: opening.clone(),
             language,
-            dir: dir.to_path_buf(),
+            dir,
             top,
             home,
         })
@@ -358,7 +387,7 @@ impl Folder {
         read(&repository, &head, &folder)
     }
 
-    /// What lifting `scope` as far in as `reach` says adds to the design, declaring the folders it writes by `kinds`, its index of references joined with the index `index` names where given: each design file it changes with its new text. A `.fair` file gains the lift's lines after its own, which the language places and its printer writes; the ids table gains a key for each new node; the ties table gains a `carries` row for each node that states a code item, and for each method of an impl of a lifted trait for a lifted type, from the trait's op node. Every other byte stays, since the lift runs only on a design [`Folder::normalized`] leaves as it is. A lift of an unchanged tree over its own output changes nothing.
+    /// What lifting `scope` as far in as `reach` says adds to the design, declaring the folders it writes by `kinds`, its index of references joined with the index `index` names where given: each design file it changes with its new text. A `.fair` file gains the lift's lines after its own, which the language places and its printer writes; the ids table gains a key for each new node; the ties table gains a `carries` row for each node that states a code item, and for each method of an impl of a lifted trait for a lifted type, from the trait's op node. Every other byte stays, since the lift runs only on a design [`Folder::normalized`] leaves as it is. A lift of an unchanged tree over its own output changes nothing. A member that the code has gained of an item a row ties is in [`FolderLift::left_out`] and in no file.
     ///
     /// # Errors
     /// When the design, its settings, its ties table, a file the lift reads or the index does not read, when [`Folder::normalized`] would change a file, when the lift does not run, or when a row it states does not stand.
@@ -368,7 +397,7 @@ impl Folder {
         reach: LiftReach,
         kinds: LiftKinds,
         index: Option<&IndexFile>,
-    ) -> Result<DesignWrites, ProjectError> {
+    ) -> Result<FolderLift, ProjectError> {
         let index = index.map(IndexFile::read).transpose()?;
         let at = self.at()?;
         let rewritten = self.normalized_at(&at)?;
@@ -389,8 +418,12 @@ impl Folder {
             outside,
         )
         .map_err(ProjectError::from_lift)?;
+        let left_out = lifted.left_out().to_vec();
         if lifted.is_empty() {
-            return Ok(DesignWrites::default());
+            return Ok(FolderLift {
+                writes: DesignWrites::default(),
+                left_out,
+            });
         }
         let edit = (at.design())
             .add_lines(lifted.files())
@@ -400,10 +433,13 @@ impl Folder {
         let table = self.facts.own_ties()?;
         let written = self.facts.at((&self.language, &read), settings, table);
         let ties = written.tie_lifted(lifted.ties())?;
-        Ok(DesignWrites {
-            design: edit.into_change(),
-            ties,
-            confirmed: None,
+        Ok(FolderLift {
+            writes: DesignWrites {
+                design: edit.into_change(),
+                ties,
+                confirmed: None,
+            },
+            left_out,
         })
     }
 
@@ -537,9 +573,16 @@ fn no_design(dir: &Path, files: &dyn Files) -> Result<Option<NoDesign>, ProjectE
     ))
 }
 
-/// Where the folder `dir` lies inside its git checkout, or why it has none.
+/// The nearest folder at or above `dir` that is there.
+fn nearest_folder(dir: &Path) -> &Path {
+    (dir.ancestors())
+        .find(|above| Disk::is_folder(above))
+        .unwrap_or(dir)
+}
+
+/// Where the folder `dir`, made or not, lies inside its git checkout, or why it has none.
 fn checkout_of(dir: &Path) -> Result<Result<(PathBuf, RepoDir), NoBase>, ProjectError> {
-    let root = match fair_checkout::Checkout::found(dir) {
+    let root = match fair_checkout::Checkout::found(nearest_folder(dir)) {
         Ok(Some(at)) => at.root().to_path_buf(),
         Ok(None) => return Ok(Err(NoBase::OUTSIDE_CHECKOUT)),
         Err(why) => return Err(ProjectError::from_git(fair_git::GitError::from(why))),

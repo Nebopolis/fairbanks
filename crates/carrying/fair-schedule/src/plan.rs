@@ -2445,8 +2445,9 @@ impl Plan {
 
     /// When every path in `paths` is written by a cross-kind stage that takes findings (such as
     /// test-first `deliver.verify` `adapters` writing `<crate>/src/verify_*.rs` or `tests/*.rs`),
-    /// queues `TaskWhy::Found` wakes on those tiles ordered AFTER `after` so `after` can accept
-    /// its new shapes first and the cross-kind stage updates its files against the new shapes.
+    /// queues one `TaskWhy::Found` wake on each of those tiles, holding every unit that writes one
+    /// of `paths`, ordered AFTER `after` so `after` can accept its new shapes first and the
+    /// cross-kind stage updates its files against the new shapes.
     pub fn add_cross_kind_finding_wakes(
         &self,
         paths: &[RepoPath],
@@ -2457,8 +2458,7 @@ impl Plan {
         if paths.is_empty() {
             return false;
         }
-        let mut seen_tiles = BTreeSet::new();
-        let mut wakes = Vec::new();
+        let mut found: BTreeMap<TileKey, Vec<UnitKey>> = BTreeMap::new();
         let all_matched = paths.iter().all(|path| {
             let mut matched = false;
             for (other_stage, unit) in self.works.writers(path) {
@@ -2476,23 +2476,23 @@ impl Plan {
                 }
                 for tile in self.tiles_of(other_stage, unit) {
                     matched = true;
-                    if seen_tiles.insert(tile.clone()) {
-                        wakes.push(Wake {
-                            tile,
-                            units: vec![unit.clone()],
-                            changed: Vec::new(),
-                            shapes: Vec::new(),
-                            why: TaskWhy::Found,
-                            after: vec![after],
-                            ahead: None,
-                        });
-                    }
+                    merge(found.entry(tile).or_default(), vec![unit.clone()]);
                 }
             }
             matched
         });
-        if all_matched && !wakes.is_empty() {
-            grows.wakes.extend(wakes);
+        if all_matched && !found.is_empty() {
+            grows
+                .wakes
+                .extend(found.into_iter().map(|(tile, units)| Wake {
+                    tile,
+                    units,
+                    changed: Vec::new(),
+                    shapes: Vec::new(),
+                    why: TaskWhy::Found,
+                    after: vec![after],
+                    ahead: None,
+                }));
             true
         } else {
             false
@@ -2884,12 +2884,13 @@ impl Plan {
                 }
             }
         }
-        let woken: Vec<(TaskId, Option<TaskId>)> = (wakes.into_iter())
-            .map(|wake| {
+        let mut woken: Vec<(TaskId, Option<TaskId>)> = Vec::new();
+        for wake in wakes {
+            for wake in Self::by_holder(wake, &*tasks) {
                 let ahead = wake.ahead;
-                (self.woken(wake, tasks).task(), ahead)
-            })
-            .collect();
+                woken.push((self.woken(wake, tasks).task(), ahead));
+            }
+        }
         let woke: Vec<TaskId> = woken.iter().map(|&(task, _)| task).collect();
         touched.extend(&woke);
         if !fresh.is_empty() {
@@ -3043,6 +3044,30 @@ impl Plan {
                     && (!task.follows || wake.why == TaskWhy::InputsChanged)
             })
             .collect()
+    }
+
+    /// `wake` as wakes whose units one waiting task holds at most, so [`Plan::woken`] leaves no unit in two tasks: the first task that holds units of it keeps the ones no task holds beside its own, and each further one takes its own.
+    fn by_holder(mut wake: Wake, tasks: &impl PlanTasks) -> Vec<Wake> {
+        let mut others = Vec::new();
+        let holds = |task: &Task| wake.units.iter().any(|unit| task.stale.contains(unit));
+        let holders: Vec<Vec<UnitKey>> = (Self::joinable(&wake, tasks).into_iter())
+            .filter(|(_, task)| holds(task))
+            .map(|(_, task)| task.stale.clone())
+            .collect();
+        for held in holders.into_iter().skip(1) {
+            let (theirs, rest): (Vec<UnitKey>, Vec<UnitKey>) =
+                (wake.units.into_iter()).partition(|unit| held.contains(unit));
+            wake.units = rest;
+            if !theirs.is_empty() {
+                others.push(Wake {
+                    units: theirs,
+                    ..wake.clone()
+                });
+            }
+        }
+        let mut wakes = vec![wake];
+        wakes.append(&mut others);
+        wakes
     }
 
     /// The joinable task that holds a unit of `wake` already.
@@ -3218,7 +3243,9 @@ impl Plan {
             return true;
         }
         if task.tile == other.tile {
-            return same_tile_tiebreak && earlier && !self.needs_given(b, (a, tile), tasks);
+            // Only a carry goes ahead of its turn's order: an import that needs what this task writes waits on none of it.
+            let needs_this = other.direction.is_carry() && self.needs_given(b, (a, tile), tasks);
+            return same_tile_tiebreak && earlier && !needs_this;
         }
         match (task.direction.is_back(), other.direction.is_back()) {
             (true, true) => earlier,
@@ -3802,10 +3829,13 @@ impl Plan {
         }
     }
 
-    /// The tiles as the next plan settles them: its own, over the tiles of `before` of each live stage it cut no tile of, as a pass's plan cuts none of the stages it plans, pruning tiles of removed stages.
+    /// The tiles as the next plan settles them: its own, over the tiles of `before` of each live stage it cut no tile of, as a pass's plan cuts none of the stages it plans, pruning tiles of removed stages. A tile of no units, such as an audit's or a batch's, cuts nothing of its stage.
     #[must_use]
     pub fn settled(&self, before: &[SettledTile]) -> Vec<SettledTile> {
-        let cut: BTreeSet<StageKey> = self.tiles().iter().map(|tile| tile.stage().key()).collect();
+        let cut: BTreeSet<StageKey> = (self.tiles().iter())
+            .filter(|tile| !tile.units().is_empty())
+            .map(|tile| tile.stage().key())
+            .collect();
         let kept = (before.iter()).filter(|tile| {
             !cut.contains(tile.stage()) && self.works.stage_of(tile.stage()).is_some()
         });
@@ -3943,11 +3973,11 @@ mod tests {
     };
     use fair_layer::{
         AnyKind, Audits, BriefText, CriticFinding, Direction, Layer, LayerError, LayerFacts, Over,
-        PartRead, RunsTasks, Steps, Target, TargetKind, TaskOver, UnitKey, Units,
+        PartRead, RunsTasks, Steps, Target, TargetKind, TaskOver, Token, UnitKey, Units,
     };
     use fair_os::{Disk, Scratch, WholeFile as _};
     use fair_project::{Folder, GitCaller, Identity, Opening};
-    use fair_propagate::{CarryRecord, Edited, Layers, Works};
+    use fair_propagate::{CarryRecord, Edited, LayerUnit, Layers, Works};
     use fair_ties::TiesEdit;
 
     use super::{
@@ -4182,9 +4212,20 @@ mod tests {
 
     impl RunsTasks<PkgShape> for SkeletonLayer {}
 
+    static CHECKED_KIND: KindDecl<CodeFolder, Covering> = KindDecl {
+        name: fair_base::fixed!(KindName, "checked"),
+        about: "test deliverable of another kind, whose stage takes findings",
+        fields: &[&ADOPTED],
+        scope: Covering,
+        form: CodeFolder,
+        codes: &[],
+    };
+
     struct TestTarget {
         with_skeleton: bool,
         with_downstream: bool,
+        /// The size of a bodies tile, whose tasks hold one unit each.
+        room: usize,
     }
 
     impl Target for TestTarget {
@@ -4198,9 +4239,11 @@ mod tests {
                 layers.push(Box::new(SkeletonLayer(skeleton)));
             }
             let mut bodies = LayerFacts::new(fair_base::fixed!(LayerName, "bodies"));
-            bodies.room = 1;
+            bodies.room = self.room;
             bodies.task_room = 1;
             bodies.takes_findings = true;
+            let mut checked = bodies.clone();
+            checked.name = fair_base::fixed!(LayerName, "checked_bodies");
             layers.push(Box::new(BodiesLayer(bodies)));
             if self.with_downstream {
                 let mut comments = LayerFacts::new(fair_base::fixed!(LayerName, "comments"));
@@ -4238,6 +4281,14 @@ mod tests {
                     kept: fair_base::fixed!(Name, "pkg"),
                 }
                 .into_any(),
+                TargetKind {
+                    decl: &CHECKED_KIND,
+                    layers: vec![Box::new(BodiesLayer(checked))],
+                    rows: Vec::new(),
+                    indexer: None,
+                    kept: fair_base::fixed!(Name, "checked"),
+                }
+                .into_any(),
             ]
         }
     }
@@ -4256,6 +4307,29 @@ mod tests {
         }
 
         fn build_with(files: &[(&str, &str)], with_skeleton: bool, with_downstream: bool) -> Self {
+            Self::of(
+                files,
+                TestTarget {
+                    with_skeleton,
+                    with_downstream,
+                    room: 1,
+                },
+            )
+        }
+
+        /// The plan of `files` whose bodies tiles hold every unit of their stage.
+        fn whole_tiles(files: &[(&str, &str)]) -> Self {
+            Self::of(
+                files,
+                TestTarget {
+                    with_skeleton: false,
+                    with_downstream: false,
+                    room: 1000,
+                },
+            )
+        }
+
+        fn of(files: &[(&str, &str)], target: TestTarget) -> Self {
             let scratch = Scratch::new().unwrap();
             let design_dir = scratch.path().join("design");
             Disk::make_dir(&design_dir).unwrap();
@@ -4264,14 +4338,7 @@ mod tests {
                 Disk::make_dir(full.parent().unwrap()).unwrap();
                 full.write_whole(&Whole((*body).to_owned())).unwrap();
             }
-            let layers = Layers::new(
-                &[Box::new(TestTarget {
-                    with_skeleton,
-                    with_downstream,
-                })],
-                &[],
-            )
-            .unwrap();
+            let layers = Layers::new(&[Box::new(target)], &[]).unwrap();
             let caller = GitCaller {
                 mark: fair_base::fixed!(fair_project::EnvMark, "FAIR_SCHEDULE_TEST"),
                 identity: fair_base::fixed!(Identity, "Fixed <fixed@example.com>"),
@@ -4364,12 +4431,38 @@ mod tests {
         }
 
         fn wake_unit(&mut self, id: TaskId, rel: &str) -> Vec<TaskId> {
+            self.wake_units(id, &[rel])
+        }
+
+        /// The task of each waiting task that holds `rel`.
+        fn holding(&self, rel: &str) -> Vec<TaskId> {
+            let unit = UnitKey::of_file(&rel.parse::<InDeliverable>().unwrap());
+            (self.tasks.graph().waiting.iter().copied())
+                .filter(|id| (self.tasks.task(*id)).is_some_and(|task| task.stale.contains(&unit)))
+                .collect()
+        }
+
+        /// The units of `alpha`'s one tile as two waiting tasks, the second as a wake adds it while the first runs.
+        fn halves(&mut self) -> [TaskId; 2] {
+            let first = self.tasks_in("alpha", "bodies")[0];
+            let units = &mut self.tasks.task_mut(first).unwrap().stale;
+            assert_eq!(units.len(), 2, "one tile, one task");
+            units.truncate(1);
+            self.tasks.graph_mut().set_slot(first, TaskSlot::Active);
+            let second = self.wake_unit(first, "src/a2.rs")[0];
+            self.tasks.graph_mut().set_slot(first, TaskSlot::Waiting);
+            [first, second]
+        }
+
+        fn wake_units(&mut self, id: TaskId, rels: &[&str]) -> Vec<TaskId> {
             let tile = self.plan.tile_of(id, &self.tasks).unwrap().key().clone();
-            let rel: InDeliverable = rel.parse().unwrap();
+            let units = (rels.iter())
+                .map(|rel| UnitKey::of_file(&rel.parse::<InDeliverable>().unwrap()))
+                .collect();
             let mut grows = Grows::empty();
             grows.wakes.push(Wake {
                 tile,
-                units: vec![UnitKey::of_file(&rel)],
+                units,
                 changed: Vec::new(),
                 shapes: Vec::new(),
                 why: TaskWhy::Found,
@@ -4383,6 +4476,82 @@ mod tests {
             };
             self.plan.grow(growth, &mut self.tasks)
         }
+    }
+
+    #[test]
+    fn a_wake_of_units_two_waiting_tasks_hold_leaves_each_unit_in_one() {
+        let mut fixture = PlanFixture::whole_tiles(TWO_PKG_FILES);
+        let tasks = fixture.halves();
+        let woke = fixture.wake_units(tasks[0], &["src/a1.rs", "src/a2.rs"]);
+        assert_eq!(BTreeSet::from_iter(woke), BTreeSet::from_iter(tasks));
+        for rel in ["src/a1.rs", "src/a2.rs"] {
+            assert_eq!(fixture.holding(rel).len(), 1, "{rel}");
+        }
+    }
+
+    #[test]
+    fn a_finding_on_two_files_of_one_tile_wakes_the_unit_of_each() {
+        let files = [
+            ("design/project.fair", "# fair 1.0\n"),
+            (
+                "design/alpha/alpha.fair",
+                "# fair\nvia deliver.pkg { path = \"../alpha\" }\nenum a1 = x | y\n",
+            ),
+            (
+                "design/gamma/gamma.fair",
+                "# fair\nvia deliver.checked { path = \"../gamma\" }\nenum g1 = x | y\nenum g2 = p | q\n",
+            ),
+        ];
+        let fixture = PlanFixture::whole_tiles(&files);
+        let after = fixture.tasks_in("alpha", "bodies")[0];
+        let stage = (fixture.plan.tile_of(after, &fixture.tasks).unwrap().stage()).clone();
+        let paths = ["gamma/src/g1.rs", "gamma/src/g2.rs"].map(|path| path.parse().unwrap());
+        let mut grows = Grows::empty();
+        assert!((fixture.plan).add_cross_kind_finding_wakes(&paths, &stage, after, &mut grows));
+        let [wake] = &grows.wakes[..] else {
+            panic!("one tile, one wake: {:?}", grows.wakes);
+        };
+        assert_eq!(wake.units.len(), 2, "{wake:?}");
+    }
+
+    #[test]
+    fn a_carry_waits_on_an_earlier_import_of_its_tile_that_needs_what_it_writes() {
+        let mut fixture = PlanFixture::whole_tiles(TWO_PKG_FILES);
+        let [a1, a2] = fixture.halves();
+        let unit_of = |id: TaskId| {
+            let stage = fixture.plan.tile_of(id, &fixture.tasks).unwrap().stage();
+            LayerUnit::of(stage, fixture.tasks.task(id).unwrap().stale[0].clone())
+        };
+        let (needs, _) = (unit_of(a1), unit_of(a2));
+        let written = Token::Content("alpha/src/a2.rs".parse().unwrap());
+        (std::sync::Arc::make_mut(&mut fixture.plan.reads).entry(needs))
+            .or_default()
+            .needs
+            .insert(written);
+        assert!(fixture.plan.waits(a1, a2, &fixture.tasks));
+        assert!(!fixture.plan.waits(a2, a1, &fixture.tasks));
+        fixture.tasks.task_mut(a1).unwrap().direction = Direction::Import;
+        assert!(!fixture.plan.waits(a1, a2, &fixture.tasks));
+        assert!(
+            fixture.plan.waits(a2, a1, &fixture.tasks),
+            "they take turns"
+        );
+    }
+
+    #[test]
+    fn an_audit_keeps_the_settled_tiles_of_the_stage_it_reads() {
+        let mut fixture = PlanFixture::build(TWO_PKG_FILES, false);
+        let alpha_bodies = fixture.stage_key("alpha", "bodies");
+        let before = fixture.plan.settled(&[]);
+        // A pass's plan cuts no tile of the stages it plans.
+        fixture.tasks = NewTasks::default();
+        *fixture.plan.tiles.edit(fixture.tasks.clock()) = super::PlanTiles::default();
+        fixture.plan.tiles_by_key = std::sync::Arc::default();
+        assert_eq!(fixture.plan.settled(&before), before);
+        (fixture.plan)
+            .add_audit_critic(&alpha_bodies, "c1", 1, 1, 0, &mut fixture.tasks)
+            .unwrap();
+        assert_eq!(fixture.plan.settled(&before), before);
     }
 
     fn dummy_cluster(paths: &[&str], wait_on: Vec<usize>) -> ConsolidatorCluster {

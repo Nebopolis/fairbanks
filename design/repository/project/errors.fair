@@ -84,6 +84,7 @@ enum ProjectRefused =
   | root_not_tooled
   | local_paths_tracked { paths: set[RepoPath] }
   | design_main_moved
+  | job_design_moved
   | unfollowed { paths: set[RepoPath] }
   | unlaid { paths: set[RepoPath] }
 fn refusal[T](why: ProjectRefused) → Result[T, ProjectError] = Result.err {
@@ -96,7 +97,8 @@ fn again(why: ProjectRefused) → CallAgain?
     ProjectRefused.pushed_not_merged,
     ProjectRefused.markers_left,
     ProjectRefused.untaken,
-    ProjectRefused.design_main_moved
+    ProjectRefused.design_main_moved,
+    ProjectRefused.job_design_moved
   } → CallAgain.finish
   | { ProjectRefused.not_merged, ProjectRefused.conflicts { etc } } → CallAgain.finish_or_drop
   | _ → none
