@@ -111,12 +111,18 @@ impl GitWriter {
     /// When no checkout of this repository holds `dir`, or when another claim is held on that checkout.
     pub fn checkout(&self, dir: &Path) -> Result<GitWriter, GitError> {
         let git = self.git.checkout(dir)?;
-        if git.root() != self.git.root() && crate::Claimed::held(git.root()) {
+        self.reaches(git.root())?;
+        Ok(GitWriter { git })
+    }
+
+    /// Refuses the checkout at `root` when another claim is held on it.
+    pub(crate) fn reaches(&self, root: &Path) -> Result<(), GitError> {
+        if Disk::real(root) != **self.git.root() && crate::Claimed::held(root) {
             return Err(GitError(crate::Cause::ClaimElsewhere {
                 claimed: self.git.root().to_path_buf(),
             }));
         }
-        Ok(GitWriter { git })
+        Ok(())
     }
 }
 

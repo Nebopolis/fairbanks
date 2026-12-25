@@ -288,6 +288,8 @@
 0qt2s1d0	q5t6hh3c:src/launch.rs	<MergeBase as GitReadFacts>::WRITES_OUTPUT	carries	worker	a82cad14.66e1c798
 0qt2s1d0	q5t6hh3c:src/launch.rs	<Show as GitReadFacts>::WRITES_OUTPUT	carries	worker	a82cad14.20bc1396
 0qt2s1d0	q5t6hh3c:src/launch.rs	GitReadFacts::WRITES_OUTPUT	carries	worker	a82cad14.752e4df6
+0rhas2my	w79wcdya:src/checkout.rs	CheckoutIo::is_skipped	carries	worker
+0rhas2my	w79wcdya:src/checkout.rs	CheckoutIo::staged_files	carries	worker
 0rhas2my	w79wcdya:src/checkout.rs	Git::edits	carries	worker	33d504e9.53dc991f
 0rhmd1bd	8gcqzn8f:src/job.rs	<LandRan as fair_base::Parts<ObjectId>>::parts	carries	worker	a0ebd113.0497e8ef
 0rhmd1bd	8gcqzn8f:src/job.rs	LandRan	carries	worker	a0ebd113.6ba79c74
@@ -2356,6 +2358,7 @@
 6yt0t9y0	q5t6hh3c:src/runtime.rs	Backend::usage	carries	worker	57c093ff.10e5e0f8
 6yxsz5b6	ymc2c4be:src/lib.rs	run	carries	worker	ee2e88d9.740a74e5
 6z4qfc29	hbbf71wb:src/markdown.rs	states	carries	worker	66f24f8c.a5c3b74e
+6za0f0mt	w79wcdya:src/names.rs	RefName::below	carries	worker
 6za0f0mt	w79wcdya:src/names.rs	RefName::remote_branch	carries	worker	0466dfd4.955bf100
 6zcvbmdr	tnxt17yg:src/facts.rs	RowRoles::judges_over	carries	worker	74ea6ce5.e10ac1ba
 6zdj56vs	waqsy26z:src/lib.rs	ParamPath	carries	worker	abac96cd.a49c6d4d
@@ -2622,7 +2625,9 @@
 7hx2phfg	8dwepmsg:tests/ties/follow.rs	follow_skips_untouched_files_and_handles_file_vs_io_errors	tests	worker	99de4393.cf5fdbba
 7jcd6djg	tnxt17yg:src/engine.rs	Revision::stages	carries	worker	8b64b1b3.100df8da
 7jn67t9t	hbbf71wb:src/layout.rs	DocLayout::pages_dropped	carries	worker
+7jpgvk3g	w79wcdya:src/objects.rs	RefMove::expects	carries	worker
 7jpgvk3g	w79wcdya:src/objects.rs	expected	carries	worker	8c273272.de4df81f
+7jpgvk3g	w79wcdya:tests/git.rs	a_ref_deleted_from_a_commit_stays_once_it_moved_on	tests	worker
 7k3z2j41	8dwepmsg:src/ties/table.rs	<TiesEditing as TieRows>::of_node	carries	worker	3b916c24.61de3975
 7k3z2j41	8dwepmsg:src/ties/table.rs	TiesEditing::node_rows	carries	worker	3b916c24.f92b2017
 7k3z2j41	8dwepmsg:tests/ties/format.rs	table_queries_and_row_key_identity	tests	worker	3b916c24.21278750
@@ -2842,6 +2847,7 @@
 84tx65nk	tnxt17yg:src/layer.rs	Layer::removed	carries	worker	d4f7cc9c.b04994b5
 84wef12n	8gcqzn8f:src/stories/mod.rs	a_dropped_deliverable_is_removed_at_its_land_but_for_what_a_person_edited	tests	worker	b867bfbf.b8b612e3
 84xskwwx	8gcqzn8f:src/slot.rs	SlotView::stands	carries	worker	895e2f93.6db9b36b
+854m86w6	w79wcdya:src/objects.rs	Git::parents	carries	worker
 85cpakqa	kp9zvjnd:src/layout.rs	Home	carries	worker	fdd15c9b.da1142cc
 85cpakqa	kp9zvjnd:src/writer.rs	WriteAt	carries	worker	fdd15c9b.ff820970
 85e82hxf	8gcqzn8f:src/slot.rs	SessionEnd	carries	worker	c5b21439.15f9e16a
@@ -3468,7 +3474,10 @@
 9weejn9d	8jcq4knb:src/krate.rs	Crate::needs_lib_root	carries	worker	35443d86.662da4b4
 9wnyyzew	tzxwrxch:A journal of each land		page	worker
 9wnyyzew	zhes04n6:src/journal.rs	Writer::land	carries	worker	fafa0398.5eb07e4d
+9wnyyzew	zhes04n6:src/journal.rs	Writer::moved_after_all	carries	worker
 9wnyyzew	zhes04n6:src/journal.rs	Writer::moved_already	carries	worker	fafa0398.bf123acf
+9wnyyzew	zhes04n6:src/layouts/tooled.rs	Local::rest_moved	carries	worker
+9wnyyzew	zhes04n6:src/tests.rs	a_land_whose_host_ended_between_its_refs_is_read_back_as_landed_with_the_rest_moved	tests	worker
 9wznadkm	g2evpbnd:src/verdict.rs	negative_verdict	carries	worker	f9888745.170c1175
 9wznadkm	g2evpbnd:src/verdict.rs	obligation_verdict	carries	worker	f9888745.a6a5ad4e
 9wznadkm	g2evpbnd:src/verdict.rs	vector_verdict	carries	worker	f9888745.a1fc6537
@@ -3814,6 +3823,7 @@ aqfatyyh	w79wcdya:src/trees.rs	Git::merge_base	carries	worker	ce9aa2cc.308cb89c
 aqnfy849	q5t6hh3c:src/ids.rs	<SessionName as FromStr>::from_str	carries	worker	948f0aec.ac317139
 are1b0hb	fyqyefp0:src/events.rs	HostOp	carries	worker	73c9439f.abb1171f
 arf2k8gw	w79wcdya:src/open.rs	GitWriter::checkout	carries	worker	19b0299c.5291274c
+arf2k8gw	w79wcdya:src/open.rs	GitWriter::reaches	carries	worker
 arvamvrp	zhes04n6:src/layouts/tooled.rs	Local::commit	carries	worker	02375169.0ab16fcf
 arvamvrp	zhes04n6:src/writer.rs	Writer::commit_local	carries	worker	02375169.b17e982b
 arvsybsm	tnxt17yg:src/over.rs	Over::kept	carries	worker	476fa650.ca6cb3c5
@@ -4440,6 +4450,9 @@ cj3v6r7x	g2evpbnd:src/suite.rs	check_vectors_against_design	carries	worker	7b0dc
 cj3v6r7x	g2evpbnd:src/suite.rs	tests::check_vectors_evaluates_against_fair_design_and_rejects_trivial_stubs	tests	worker	7b0dcd86.a7f10ca3
 cj3v6r7x	g2evpbnd:src/suite.rs	vector_failure_verdict	carries	worker	7b0dcd86.b5dbc894
 cjawhrjn	069ydpwm:src/reader/read.rs	collect_sibling_scoped	carries	worker	a89f91bb.4190e5e1
+cjrgxs38	w79wcdya:src/open.rs	GitWriter::reaches	carries	worker
+cjrgxs38	w79wcdya:src/worktrees.rs	remove_args	carries	worker
+cjrgxs38	w79wcdya:tests/git.rs	a_worktree_another_claim_holds_is_neither_reset_nor_removed	tests	worker
 ck09wg8t	zt6b4zvv:src/tests.rs	a_session_that_works_here_steps_and_submits_the_seats_task	tests	worker	e2218449.7696a546
 ck09wg8t	zt6b4zvv:src/words.rs	<Answered as Renders>::render	carries	worker	e2218449.06bd513e
 ck09wg8t	zt6b4zvv:src/words.rs	<Told as Renders>::render	carries	worker	e2218449.3f483632
@@ -4451,6 +4464,8 @@ ck6gn348	kp9zvjnd:src/lib.rs	<LiftError as fair_base::Fails>::failure	carries	wo
 ck9g2m23	860n9f0w:src/on.rs	root_check_targets_ship	carries	worker	9c0ae9fa.16864336
 ck9g2m23	860n9f0w:src/on.rs	tests::root_declared_checks_match_deliverables_under_their_path_argument	tests	worker	9c0ae9fa.db62cd2e
 ckndaccj	860n9f0w:src/checks.rs	STEP_SLACK	carries	worker	f14f4aa3.5c6193ca
+cm36wmws	w79wcdya:tests/git.rs	a_land_that_lost_a_race_leaves_a_file_staged_as_the_change_and_edited_after	tests	worker
+cm36wmws	w79wcdya:tests/git.rs	a_land_that_lost_a_race_leaves_what_a_person_staged_or_deleted	tests	worker
 cmek274g	tnxt17yg:src/task.rs	Direction::runs_checks	carries	worker	bae35971.8acc545d
 cmnm64dq	8dwepmsg:src/ties/mod.rs	TiesTable::design_notes	carries	worker	0feb71d7.5f793cc6
 cmnm64dq	8dwepmsg:tests/ties/format.rs	table_queries_and_row_key_identity	tests	worker	0feb71d7.21278750
@@ -4528,6 +4543,7 @@ cqcpke3t	8dwepmsg:src/tie.rs	parse_row	carries	worker	43707124.374263bd
 cqcpke3t	8dwepmsg:src/tie.rs	parse_ties	carries	worker	43707124.5bc5b2b7
 cqcpke3t	8dwepmsg:src/tie.rs	row_target	carries	worker	43707124.815007ff
 cqjr67tq	zhes04n6:src/stated.rs	ReportRead	carries	worker	61e21212.d66de30c
+cqks3qmx	w79wcdya:src/checkout.rs	CheckoutIo::added	carries	worker
 cqks3qmx	w79wcdya:tests/git.rs	a_snapshot_takes_untracked_files_and_the_local_ones_the_exclude_file_hides	tests	worker	e67bf598.75bc9884
 cqrv5g5b	q5t6hh3c:tests/agent_invariants.rs	session_id_and_name_validation_and_serde	tests	worker	eb2dcf99.798c992e
 cr26n5aw	q5t6hh3c:src/fake.rs	<FakeSession as SessionSide>::deliver	carries	worker	c6749829.3274b1cc
@@ -5809,8 +5825,10 @@ fwq2zb63	2j0w16be:src/host/owner.rs	Owner::resume_finish	carries	worker	11d1c805
 fy7scm69	860n9f0w:src/checks.rs	Checks::start	carries	worker	c729a87a.d3b07f0b
 fy9bbspc	zhes04n6:src/journal.rs	<Land as MarkFacts>::NAME	carries	worker	817a5a6f.6de3f5e2
 fy9bbspc	zhes04n6:src/journal.rs	<Landed as MarkFacts>::NAME	carries	worker	817a5a6f.dc0f7c50
+fy9bbspc	zhes04n6:src/journal.rs	<Next as MarkFacts>::NAME	carries	worker
 fy9bbspc	zhes04n6:src/journal.rs	<Onto as MarkFacts>::NAME	carries	worker	817a5a6f.e52ad5dd
 fy9bbspc	zhes04n6:src/journal.rs	<Revert as MarkFacts>::NAME	carries	worker	817a5a6f.3736b4e5
+fy9bbspc	zhes04n6:src/journal.rs	<RevertNext as MarkFacts>::NAME	carries	worker
 fy9bbspc	zhes04n6:src/journal.rs	<RevertOnto as MarkFacts>::NAME	carries	worker	817a5a6f.7ebae610
 fy9bbspc	zhes04n6:src/journal.rs	<Undone as MarkFacts>::NAME	carries	worker	817a5a6f.1f6c56dd
 fy9bbspc	zhes04n6:src/journal.rs	Mark	carries	worker	817a5a6f.0aaef2ce
@@ -6484,6 +6502,7 @@ hxfc0p0f	8gcqzn8f:src/look.rs	SlotRead::lane	carries	worker	594efd88.23df2cde
 hxh47j8y	gca7t70w:tests/checkout.rs	take_claim_preserves_existing_gitignore_and_refuses_missing_root	tests	worker	85613c87.2ea3ba38
 hy2vpa30	w79wcdya:src/store.rs	Facts::logged	carries	worker	6b79604e.d0df0fe8
 hy2vpa30	w79wcdya:tests/git.rs	the_log_reads_each_commit_its_paths_and_its_renames_as_paths	tests	worker	6b79604e.9638b68f
+hy8e7r9g	w79wcdya:src/checkout.rs	GitWriter::switch	carries	worker
 hy8j3gxf	mcc138rk:src/plan.rs	SavedPlan::restore	carries	worker	4e9a993a.c07d900e
 hz0saxcr	tnxt17yg:src/layer.rs	Layer::shape	carries	worker	94576c15.b5563224
 hzjw2g3c	zhes04n6:src/machine.rs	OrchestratorCommand	carries	worker	aef615c1.ce8dfb91
@@ -6967,6 +6986,8 @@ kfvrnc51	zt6b4zvv:src/tools.rs	run	carries	worker	5e8ba408.85ee200a
 kg7htvdt	g2evpbnd:src/accepted/steps.rs	accept_task	carries	worker	460838be.54d59a52
 kh6ctt2h	zhes04n6:src/layouts/tooled.rs	Local::apply	carries	worker	0dc2eabc.0b21509c
 kh6ctt2h	zhes04n6:src/tests.rs	a_finish_merges_a_kept_folder_into_the_design_main_and_the_next_job_lays_it_off_its_branch	tests	worker	0dc2eabc.70084889
+kh6ctt2h	zhes04n6:src/tests.rs	a_finish_never_drops_a_design_commit_made_after_it_was_decided	tests	worker
+kh6ctt2h	zhes04n6:src/tests.rs	a_finish_whose_merge_the_design_main_moved_on_from_counts_as_applied	tests	worker
 kh6ctt2h	zhes04n6:src/writer.rs	Writer::apply_finish	carries	worker	0dc2eabc.5e3470df
 kh6ctt2h	zhes04n6:src/writer.rs	Writer::finish_job	carries	worker	0dc2eabc.fd02d72b
 kh7x74he	ymc2c4be:src/copy.rs	clear	carries	worker	58dd47ad.33488618
@@ -7404,6 +7425,7 @@ mseb1cvq	069ydpwm:src/reader/symbol.rs	<Step as Word>::word	carries	worker	c84b4
 mseb1cvq	069ydpwm:src/reader/symbol.rs	<StepName as Word>::word	carries	worker	c84b4fb6.12abb793
 mseb1cvq	069ydpwm:src/reader/symbol.rs	Step::written	carries	worker	c84b4fb6.0bfdaf38
 mseb1cvq	069ydpwm:src/reader/symbol.rs	Symbol::written_words	carries	worker	c84b4fb6.9e73d6bd
+msfw6n7h	w79wcdya:src/names.rs	RefName::below	carries	worker
 msfw6n7h	w79wcdya:src/names.rs	RefName::steps_under	carries	worker	494812d8.0cab59fe
 mszsadxj	q5t6hh3c:src/ids.rs	<SessionId as FromStr>::from_str	carries	worker	88d100ae.5992da88
 mszwjper	mcc138rk:src/plan.rs	TaskGraph::from_tasks	carries	worker	59c86ec7.1e9a2744
@@ -7958,6 +7980,8 @@ pnj442xk	8dwepmsg:src/role.rs	TieRole::as_str	carries	worker	0f6eff24.6d49f4c9
 pnj442xk	8dwepmsg:src/role.rs	impl FromStr for TieRole	carries	worker	0f6eff24.88ae1e11
 pnj442xk	8dwepmsg:tests/ties/format.rs	roles_places_stamps_and_verifies_shape	tests	worker	0f6eff24.51c8dcef
 pnqy1aaz	8jcq4knb:src/krate.rs	MAX_OVERFLOW_POINTERS	carries	worker	e853fb7f.c384a1c3
+pp66dnt7	w79wcdya:src/worktrees.rs	remove_args	carries	worker
+pp66dnt7	w79wcdya:tests/git.rs	a_worktree_whose_folder_went_is_made_again_and_another_lost_one_keeps_its_entry	tests	worker
 ppcb0ma7	ymc2c4be:src/placed.rs	<PlacedSnapshots as Print>::print	carries	worker	cf953f91.86e86993
 ppcb0ma7	ymc2c4be:src/placed.rs	COLUMNS	carries	worker	cf953f91.2965075a
 ppchm8q1	mcc138rk:src/plan.rs	wait	carries	worker	6280ebf0.134b01fa
@@ -7990,6 +8014,10 @@ prmy7qc4	jyb6kyhk:src/works.rs	Works::rereads	carries	worker	58a5f36a.c3f083f7
 pry16ttk	hbbf71wb:src/layout.rs	DocLayout::units	carries	worker	d1c25dfa.30d5e1b4
 pry16ttk	hbbf71wb:tests/document.rs	folder_deliverable_plans_pages_orders_index_after_topics_and_carries_back_edits	tests	worker	d1c25dfa.b617df73
 ps1z7r7z	kp9zvjnd:src/writer.rs	word	carries	worker	38303b92.fff1442f
+pse0wa1d	w79wcdya:src/objects.rs	RefMove::name	carries	worker
+pt1zj6ss	w79wcdya:src/checkout.rs	CheckoutIo::staged_files	carries	worker
+pt1zj6ss	w79wcdya:src/land.rs	staged_in_the_way	carries	worker
+pt1zj6ss	w79wcdya:tests/git.rs	a_staged_file_stays_where_a_land_an_undo_or_a_switch_needs_its_folder_or_its_name	tests	worker
 ptbe5q8v	8gcqzn8f:src/own.rs	Carrying::take_build	carries	worker	be086981.3d95735e
 ptbe5q8v	8gcqzn8f:src/own.rs	Carrying::unbuilt	carries	worker	be086981.7816ce5a
 ptmdq53n	w79wcdya:src/checkout.rs	FileMove::held	carries	worker	b276d4d3.149f04c1
@@ -8071,6 +8099,7 @@ pz1qb6bb	2j0w16be:src/host/edge/statements.rs	tests::a_result_that_comes_while_t
 pz1qb6bb	2j0w16be:src/host/mod.rs	CHECK_WAIT	carries	worker	52530618.6ab8925f
 pz1qb6bb	2j0w16be:src/host/mod.rs	Host::observe_checks_at	carries	worker	52530618.1eeebaf3
 pz1qb6bb	2j0w16be:src/host/oversee.rs	Owner::observe_checks	carries	worker	52530618.e27c7bbc
+pz65ryx7	w79wcdya:src/objects.rs	RefMove::target	carries	worker
 pz8025q6	tnxt17yg:src/facts.rs	Runs	carries	worker	b20ebc7e.e954db63
 pzp51830	069ydpwm:src/reader/facts.rs	CodeMember	carries	worker	dbe90480.b2dc4073
 pzx1k1a5	fyqyefp0:src/views.rs	ReviewReply	carries	worker	c45844bc.4ba0c99f
@@ -8799,6 +8828,8 @@ rt1b2q63	mcc138rk:src/error.rs	ScheduleFault	carries	worker	65693848.f752376a
 rtdwzsvf	w79wcdya:src/names.rs	<Rev as std::str::FromStr>::from_str	carries	worker	9eb0a22e.88dcb63d
 rthjqeaq	ymc2c4be:src/plan.rs	stamp_statements	carries	worker	029fd260.3e81ab81
 rtptebrz	zhes04n6:src/journal.rs	Writer::land	carries	worker	fb4eb60d.5eb07e4d
+rtptebrz	zhes04n6:src/journal.rs	Writer::moved_after_all	carries	worker
+rtptebrz	zhes04n6:src/layouts/tooled.rs	Local::rest_moved	carries	worker
 rvb3vwr8	kp9zvjnd:src/lifting.rs	WrittenVariants	carries	worker	8f1e137b.be11df93
 rvb9vewh	8jcq4knb:src/hygiene.rs	CostTableScan	carries	worker	f572702c.c811ef7a
 rvb9vewh	8jcq4knb:src/hygiene.rs	CostTableScan::visit	carries	worker	f572702c.08129ffb
@@ -9060,6 +9091,7 @@ sg45bsyg	860n9f0w:src/rust.rs	tests::cargo_subcommand_skips_value_taking_global_
 sg536dmt	fyqyefp0:src/who.rs	JobSession::write_all	carries	worker	670b9385.d10bf958
 sg536dmt	fyqyefp0:src/who.rs	OnDisk::record	carries	worker	670b9385.34b6eb4b
 sgcs97xw	zhes04n6:src/journal.rs	Writer::land	carries	worker	023131bd.5eb07e4d
+sgcs97xw	zhes04n6:src/journal.rs	Writer::moved_after_all	carries	worker
 sgf488ac	8gcqzn8f:src/job.rs	Begun	carries	worker	9e16a485.5761d7dd
 sgf488ac	8gcqzn8f:src/job.rs	Begun::of	carries	worker	9e16a485.b6d9f196
 sgf488ac	8gcqzn8f:src/job.rs	Begun::parts	carries	worker	9e16a485.6b9d412e
@@ -9068,6 +9100,8 @@ sgv4etze	w79wcdya:src/history.rs	Git::paths_of	carries	worker	065125d2.dd2a75d8
 sh24qx5f	w79wcdya:src/checkout.rs	GitWriter::move_files	carries	worker	87dcc36f.8da84bad
 sh24qx5f	w79wcdya:src/checkout.rs	GitWriter::moved	carries	worker	87dcc36f.32f58a63
 sh24qx5f	w79wcdya:src/checkout.rs	GitWriter::write	carries	worker	87dcc36f.13549f9d
+sh24qx5f	w79wcdya:src/checkout.rs	GitWriter::write_at	carries	worker
+sh24qx5f	w79wcdya:tests/git.rs	a_file_that_cannot_replace_a_link_leaves_the_link	tests	worker
 shqde2vc	8gcqzn8f:src/change.rs	HandEdited	carries	worker	a8d7d148.6e49c3e9
 shqde2vc	8gcqzn8f:src/change.rs	HandEdited::hand	carries	worker	a8d7d148.7af2aedb
 sjde2dvw	zhes04n6:src/repository.rs	Repository::code_at	carries	worker	371bdfc6.51d753bc
@@ -9796,6 +9830,8 @@ vk1qrnps	tnxt17yg:src/engine.rs	<Shaped as StageAt>::accept	carries	worker	98ff7
 vkx984pw	ymc2c4be:src/types.rs	Direction	carries	worker	c35004ee.918b59bd
 vkx984pw	ymc2c4be:src/words.rs	<Direction as fmt::Display>::fmt	carries	worker	c35004ee.b85acc72
 vm04m3a6	waqsy26z:src/lib.rs	Pos	carries	worker	7aaa564c.f3e88241
+vmbt4b50	w79wcdya:src/error.rs	GitError::left_moved	carries	worker
+vmbt4b50	w79wcdya:tests/git.rs	a_land_whose_second_ref_fails_leaves_the_branch_and_its_files_where_they_were	tests	worker
 vmtghdzd	kp9zvjnd:src/lifting.rs	Lifting::type_ref	carries	worker	9f924f20.c599032a
 vn363wwa	8dwepmsg:tests/ties/resolve.rs	item_keys_alternate_spellings_and_fallen_same_member	tests	worker	3ca636b9.5cc7efaa
 vn3r66b9	8gcqzn8f:src/slot.rs	Carrying::awaits_check	carries	worker	7c25daf6.534a5e48
@@ -9815,6 +9851,9 @@ vnkfms0z	ymc2c4be:src/table.rs	entries	carries	worker	b9d13a1d.864aeb14
 vnkfms0z	ymc2c4be:src/table.rs	tests::entries_and_fields_respect_escaped_separators	tests	worker	b9d13a1d.daf44841
 vp8gz3a3	tnxt17yg:src/paths.rs	check_path_partition	carries	worker	c2e7d0bd.2ba497a3
 vp9e95xv	tr36305j:src/part.rs	Part::node	carries	worker	7787617d.1f321ecf
+vpay9w8x	w79wcdya:src/checkout.rs	CheckoutIo::is_skipped	carries	worker
+vpay9w8x	w79wcdya:src/land.rs	GitWriter::moving	carries	worker
+vpay9w8x	w79wcdya:tests/git.rs	a_land_never_writes_back_a_file_a_person_deleted	tests	worker
 vq6dxk60	zt6b4zvv:src/tools.rs	routes	carries	worker	bb153d2c.487602d2
 vq8k4k7s	tnxt17yg:src/target.rs	Indexer::name	carries	worker	612b6570.f379f516
 vrcrrc5g	860n9f0w:src/on.rs	CheckOn::ask	carries	worker	49b024bc.470a415f
@@ -10684,7 +10723,11 @@ xp8xfng4	g2evpbnd:src/accepted/review.rs	format_run_outcome	carries	worker	3368c
 xp8xfng4	g2evpbnd:src/accepted/review.rs	format_test_id	carries	worker	3368c25d.c5e06bcf
 xp8xfng4	g2evpbnd:src/accepted/review.rs	format_test_list	carries	worker	3368c25d.200368f9
 xp8xfng4	g2evpbnd:src/accepted/review.rs	unescape	carries	worker	3368c25d.4465f4f6
+xpe4ss8v	w79wcdya:src/objects.rs	edit	carries	worker
+xpe4ss8v	w79wcdya:src/objects.rs	held	carries	worker
+xpe4ss8v	w79wcdya:src/objects.rs	move_refs	carries	worker
 xpe4ss8v	w79wcdya:src/objects.rs	moved_off	carries	worker	a49a2791.63fba12e
+xpe4ss8v	w79wcdya:tests/git.rs	a_transaction_that_fails_part_way_takes_back_the_refs_it_moved	tests	worker
 xprh9c3y	yc1d90fk:src/lib.rs	ACCEPTED_MODULE	carries	worker	483cb075.34e6842d
 xpwv5ch7	gca7t70w:src/claim.rs	mark_claim	carries	worker	61a43c47.2c18f396
 xpz89a1w	zhes04n6:src/repository.rs	Repository::code_at	carries	worker	20f99db9.51d753bc
@@ -10707,6 +10750,7 @@ xqp72pvd	q5t6hh3c:src/error.rs	AgentError	carries	worker	9a9a34ff.6f4eb503
 xqp72pvd	q5t6hh3c:tests/agent_invariants.rs	plugin_hooks_session_state_and_error_classification	tests	worker	9a9a34ff.b73e8a7b
 xr9gcr6t	w79wcdya:src/names.rs	Identity::__fixed	carries	worker	b739ba1d.5949ff73
 xrbfnjbn	q5t6hh3c:src/hook.rs	HookAnswer	carries	worker	26be46d3.fff4ce73
+xrryech0	w79wcdya:src/objects.rs	edit	carries	worker
 xrryech0	w79wcdya:src/objects.rs	move_refs	carries	worker	34d9d93c.3a145a43
 xsg5aesv	zhes04n6:src/lib.rs	DesignFinished	carries	worker	0370048c.14e2f8f8
 xtcz66g4	x72v04bd:src/app/design.rs	report_trace_file	carries	worker	aed7ce03.e76722e5
@@ -10996,6 +11040,7 @@ yd8aybdn	jyb6kyhk:src/record.rs	RecordRead::line	carries	worker	c2cce725.9991060
 yd8aybdn	jyb6kyhk:src/record.rs	RecordRead::lines	carries	worker	c2cce725.d9904d09
 yd8aybdn	jyb6kyhk:src/record.rs	tests::carry_record_requires_exact_version_header	tests	worker	c2cce725.bc0ac3a0
 ydarjs3r	q5t6hh3c:src/observe.rs	Location	carries	worker	b6b9975f.b37e872d
+ydfc4gxe	w79wcdya:tests/git.rs	a_land_and_its_undo_move_a_submodules_link	tests	worker
 ydfc4gxe	w79wcdya:tests/git.rs	a_land_moves_its_files_beside_the_branch_and_refuses_over_a_persons_edit	tests	worker	b6ef6338.5a3ac021
 ydm3286e	w79wcdya:src/names.rs	RefStep::numbered	carries	worker	56b98f59.4e365f2f
 ydmygkq4	gca7t70w:src/claim.rs	<Claim as Drop>::drop	carries	worker	a2fa69f6.a4376ac2
@@ -11273,6 +11318,8 @@ z5pfdx5m	tnxt17yg:src/engine.rs	<Shaped as StageAt>::units_of_edit	carries	worke
 z5pfdx5m	tnxt17yg:src/engine.rs	StageAt::units_of_edit	carries	worker	f89a1bad.4fff32c0
 z5pfdx5m	tnxt17yg:src/layer.rs	ReadsEdits::units_of_edit	carries	worker	f89a1bad.c357753c
 z5stqjp4	waqsy26z:src/lib.rs	ArgPlace	carries	worker	91df5ba1.9fa6f2ec
+z5xeygqy	w79wcdya:src/checkout.rs	CheckoutIo::added	carries	worker
+z5xeygqy	w79wcdya:tests/git.rs	a_new_file_stays_an_edit_once_it_is_staged_and_a_snapshot_keeps_one_an_ignore_rule_hides	tests	worker
 z6a77vap	fyqyefp0:src/calls.rs	Decides	carries	worker	1f1ffa69.83105679
 z6a77vap	fyqyefp0:src/events.rs	tests::retry_cannot_silently_take_a_misspelled_option	tests	worker	1f1ffa69.e79fa2f7
 z6mnda7b	860n9f0w:src/checks.rs	Checks::running	carries	worker	870e0ba8.5f54995f

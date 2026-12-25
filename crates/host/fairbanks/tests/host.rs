@@ -5870,10 +5870,15 @@ fn a_restart_applies_the_tooled_finish_it_saved_and_keeps_the_jobs_refs_while_it
     assert_eq!(repo.git(&["rev-parse", "refs/fair/design/main"]), main);
     assert_eq!(job_design(&repo), design);
     drop(host);
-    // The job's design branch is held, so the finish moves the mains and stops before the job ends.
+    // The job's design branch is held, and it goes with the move of the mains, so none of them moves.
     fair_os::Disk::remove_file(&lock).unwrap();
     let held = repo.path().join(format!(".git/{design}.lock"));
     common::write(&held, "");
+    drop(repo.start(&backend));
+    assert_eq!(repo.git(&["rev-parse", "refs/fair/design/main"]), main);
+    assert_eq!(job_design(&repo), design);
+    // With the branch free, a restart moves the mains and ends the job.
+    fair_os::Disk::remove_file(&held).unwrap();
     drop(repo.start(&backend));
     let merged = repo.git(&["log", "-1", "--format=%B", "refs/fair/design/main"]);
     assert!(
@@ -5881,10 +5886,6 @@ fn a_restart_applies_the_tooled_finish_it_saved_and_keeps_the_jobs_refs_while_it
         "{merged}"
     );
     assert_eq!(repo.git(&["rev-parse", "refs/fair/code/main"]), carried);
-    assert_eq!(job_design(&repo), design);
-    // A restart finds the mains where the finish moves them, and the job ends.
-    fair_os::Disk::remove_file(&held).unwrap();
-    drop(repo.start(&backend));
     assert_eq!(job_design(&repo), "");
 }
 
