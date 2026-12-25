@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use fair_ties::codes::TiesCode;
 use fair_ties::{CodeAt, CodeRole, FileAt, Recorder, Tie, TieRows as _, TiedParts, TiesTable};
 
+use crate::confirming::counted;
 use crate::{ProjectAt, ProjectError, ProjectFailed, Settings};
 use fair_base::{CitedText, Files, NodeKey, RowKey, StatedAt, StatedFinding, StatedSubject};
 use fair_lang::{Design, FindingCites, FindingWords, NodeName};
@@ -67,14 +68,27 @@ impl ProjectAt<'_> {
             .filter(|(node, _)| self.design.node(*node).is_some())
             .filter_map(|(node, names)| {
                 let missing: Vec<String> = (names.difference(&held))
-                    .map(|name| format!("`{name}`"))
+                    .map(|name| {
+                        let case = format!("{name}@");
+                        let cases: Vec<&str> = (held.range(case.as_str()..))
+                            .take_while(|id| id.starts_with(&case))
+                            .copied()
+                            .collect();
+                        match cases.as_slice() {
+                            [] => format!("`{name}`"),
+                            [first, ..] => format!(
+                                "`{name}`, which it states in {} from `{first}` on",
+                                counted(cases.len(), "case"),
+                            ),
+                        }
+                    })
                     .collect();
                 if missing.is_empty() {
                     return None;
                 }
                 let said = format!(
-                    "the reasons of its tests name what the design does not state: {}. `design obligations` lists what it states",
-                    missing.join(", "),
+                    "the reasons of its tests name no statement of the design: {}. `design obligations` lists the statements",
+                    missing.join("; "),
                 );
                 let text: FindingWords = fair_base::said!(CitedText::new().text(&said));
                 Some(StatedFinding::new(
