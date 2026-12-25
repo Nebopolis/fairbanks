@@ -6,27 +6,6 @@ use language.code { ItemFacts, ReadFile, ReadItem, read_file_item }
 
 section ties_laws
 
-rule r_confirmed_file_header must then (
-  match confirmed_file.version
-  | none → false
-  | @v → confirmed_header = "# fair-confirmed " ++ strings.decimal(v)
-)
-
-pub rule r_parse_confirmed_empty_and_bad_header must then (
-  parse_confirmed("") = Result.ok { value = ConfirmedTable { rows = {} } }
-  ∧ parse_confirmed(confirmed_header) = Result.ok { value = ConfirmedTable { rows = {} } }
-  ∧ parse_confirmed("# fair-confirmed 2") is err
-)
-
-pub rule r_confirmed_text_round_trips must then (
-  ∀ table ∈ ConfirmedTable · parse_confirmed(confirmed_text(table)) = Result.ok { value = table }
-)
-
-pub rule r_confirmed_item_is_a_code_tie must then (
-  ∀ tie ∈ Tie
-  · TiedItem.of(tie) ≠ none ⇔ tie.node() ≠ none ∧ tie.item() ≠ none ∧ ¬ tie.role().verifies()
-)
-
 fn one_row(tie: Tie, stamp: Stamp?) → TiesTable = TiesTable {
   entries = { key_of(tie): Row { tie, stamp } },
   unread = []

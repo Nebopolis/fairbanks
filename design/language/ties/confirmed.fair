@@ -1,0 +1,217 @@
+# fair
+use std.sets
+use std.strings
+use language.base { Cell, NodeKey, ShortHash, is_node_key, is_short_hex, is_valid_cell }
+
+section ties_confirmed_rows
+
+fn tied_item_of(tie: Tie) → TiedItem? = (
+  match tie.holder
+  | TieHolder.node { @key, @link } → (
+    match link.inner
+    | LinkShape.code { @at, etc } → (
+      match at.item | none → none | @item → TiedItem { node = key, file = at.file, item = item }
+    )
+    | _ → none
+  )
+  | _ → none
+)
+
+pub rule r_confirmed_item_is_a_code_tie must then (
+  ∀ tie ∈ Tie
+  · TiedItem.of(tie) ≠ none ⇔ tie.node() ≠ none ∧ tie.item() ≠ none ∧ ¬ tie.role().verifies()
+)
+
+fn stays(
+  was: map[ConfirmedOf, ShortHash],
+  now: map[ConfirmedOf, ShortHash],
+  subject: ConfirmedOf
+) → bool = lookup(now, subject) = lookup(was, subject)
+
+fn confirmed_as(
+  was: map[ConfirmedOf, ShortHash],
+  now: map[ConfirmedOf, ShortHash],
+  subject: ConfirmedOf,
+  hash: ShortHash
+) → bool = (
+  lookup(now, subject) = hash ∧ (∀ other ∈ ConfirmedOf · other ≠ subject ⇒ stays(was, now, other))
+)
+
+section ties_confirmed_words
+
+record Confirmed { of: ConfirmedOf, hash: ShortHash }
+
+fn confirmed_words(row: Confirmed) → list[text] = (
+  match row.of
+  | ConfirmedOf.whole_node { @node } → [node, row.hash.hex]
+  | ConfirmedOf.tied_item { @tied } → [
+    tied.node,
+    tied.file.deliverable ++ ":" ++ tied.file.path.path.steps,
+    tied.item.text,
+    row.hash.hex
+  ]
+)
+
+fn confirmed_of(words: list[text]) → Confirmed?
+  | [@node, @hash] when is_node_key(node) ∧ is_short_hex(hash) → Confirmed {
+    of = ConfirmedOf.whole_node { node },
+    hash = ShortHash { hex = hash }
+  }
+  | [@node, @file, @item, @hash] when (
+    is_node_key(node) ∧ is_valid_cell(item) ∧ is_short_hex(hash)
+  ) → (
+    match file_read(file)
+    | none → none
+    | @at → Confirmed {
+      of = ConfirmedOf.tied_item {
+        tied = TiedItem { node, file = at, item = Cell { text = item } }
+      },
+      hash = ShortHash { hex = hash }
+    }
+  )
+  | _ → none
+
+rule r_a_confirmed_node_reads_as_written must then (
+  ∀ node ∈ NodeKey
+  · (
+    ∀ hash ∈ ShortHash
+    · (
+      match Confirmed { of = ConfirmedOf.whole_node { node }, hash }
+      | @row → confirmed_of(confirmed_words(row)) = row
+    )
+  )
+)
+
+rule r_a_confirmed_item_reads_as_written must then (
+  ∀ tied ∈ TiedItem
+  · (
+    ∀ hash ∈ ShortHash
+    · (
+      match Confirmed { of = ConfirmedOf.tied_item { tied }, hash }
+      | @row → confirmed_of(confirmed_words(row)) = row
+    )
+  )
+)
+
+fn confirmed_line(row: Confirmed) → text = strings.join(confirmed_words(row), "\t")
+
+fn confirmed_read(line: text) → Confirmed? = confirmed_of(split_at(line, "\t"))
+
+rule r_no_word_of_a_confirmation_holds_a_tab must then (
+  ∀ row ∈ Confirmed · ∀ word ∈ confirmed_words(row) · ¬ strings.contains(word, "\t")
+)
+  via upto { size = 4 }
+
+rule r_words_with_no_tab_split_as_joined must then (
+  ∀ words ∈ list[text]
+  · (
+    words ≠ [] ∧ (∀ word ∈ words · ¬ strings.contains(word, "\t"))
+    ⇒ split_at(strings.join(words, "\t"), "\t") = words
+  )
+)
+
+section ties_confirmed_file
+
+rule r_confirmed_file_header must then (
+  match confirmed_file.version
+  | none → false
+  | @v → confirmed_header = "# fair-confirmed " ++ strings.decimal(v)
+)
+
+fn parse_confirmed(raw: text) → Result[ConfirmedTable, Unresolved] = confirmed_lines_read(
+  written_lines(raw)
+)
+
+fn confirmed_lines_read(lines: list[Line]) → Result[ConfirmedTable, Unresolved] = (
+  match lines
+  | [] → Result.ok { value = ConfirmedTable { rows = {} } }
+  | [@first, ...@rest] → (
+    match first.text = confirmed_header | false → refused_at(first) | true → confirm_on({}, rest)
+  )
+)
+
+fn refused_at(line: Line) → Result[ConfirmedTable, Unresolved] = Result.err {
+  error = Unresolved { reason = Unread.confirmed { line = line.at } }
+}
+
+fn confirm_on(was: map[ConfirmedOf, ShortHash], lines: list[Line]) → Result[
+  ConfirmedTable,
+  Unresolved
+]
+  | _, [] → Result.ok { value = ConfirmedTable { rows = was } }
+  | _, [@line, ...@rest] → (
+    match confirmed_read(line.text)
+    | none → refused_at(line)
+    | @row → (
+      match row.of ∈ sets.keys(was)
+      | true → refused_at(line)
+      | false → confirm_on(with_confirmed(was, row), rest)
+    )
+  )
+  rule r_what_reads_holds_each_line must then (
+    match result
+    | Result.err { etc } → true
+    | Result.ok { value = @now } → (
+      (∀ subject ∈ sets.keys(was) · lookup(now.rows, subject) = lookup(was, subject))
+      ∧ (
+        ∀ line ∈ lines
+        · (
+          match confirmed_read(line.text)
+          | none → false
+          | @row → lookup(now.rows, row.of) = row.hash
+        )
+      )
+    )
+  )
+
+fn with_confirmed(was: map[ConfirmedOf, ShortHash], row: Confirmed) → map[
+  ConfirmedOf,
+  ShortHash
+] ∈ map[ConfirmedOf, ShortHash] where (
+  confirmed_as(was, self, row.of, row.hash) ∧ sets.keys(self) = sets.keys(was) ∪ { row.of }
+)
+
+pub rule r_parse_confirmed_empty_and_bad_header must then (
+  confirmed_lines_read([]) = Result.ok { value = ConfirmedTable { rows = {} } }
+  ∧ (
+    confirmed_lines_read([Line { at = 1, text = confirmed_header }])
+    = Result.ok { value = ConfirmedTable { rows = {} } }
+  )
+  ∧ confirmed_lines_read([Line { at = 1, text = "# fair-confirmed 2" }]) is err
+)
+
+fn confirmed_text(table: ConfirmedTable) → text = (
+  match confirmed_lines(table)
+  | [] → ""
+  | @lines → strings.join(
+    [confirmed_header] ++ flatten(each line ∈ lines · ["", line]) ++ [""],
+    "\n"
+  )
+)
+
+fn confirmed_lines(table: ConfirmedTable) → list[text] = flatten(
+  each subject ∈ in_written_order(sets.keys(table.rows))
+  · (
+    match lookup(table.rows, subject)
+    | none → []
+    | @hash → [confirmed_line(Confirmed { of = subject, hash })]
+  )
+)
+
+fn in_written_order(subjects: set[ConfirmedOf]) → list[ConfirmedOf] ∈ list[ConfirmedOf] where (
+  sets.distinct(self)
+  ∧ sets.set_of(self) = subjects
+  ∧ (∀ a, b ∈ subjects · a is tied_item ∧ b is whole_node ⇒ sets.precedes(self, a, b))
+)
+
+pub rule r_confirmed_text_round_trips must then (
+  ∀ table ∈ ConfirmedTable
+  · (
+    ∀ subject ∈ sets.keys(table.rows)
+    · (
+      match lookup(table.rows, subject)
+      | none → false
+      | @hash → confirmed_line(Confirmed { of = subject, hash }) ∈ confirmed_lines(table)
+    )
+  )
+)
