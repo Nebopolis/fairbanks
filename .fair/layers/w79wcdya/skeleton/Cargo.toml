@@ -1,0 +1,33 @@
+[package]
+name = "fair-git"
+description = "Git access: objects, trees, refs, commits, merges, history and worktrees, read as values"
+license = "AGPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Git's object ids, the repository paths a diff is keyed by, and a rename.
+fair-base = { workspace = true }
+# The checkout a repository is opened at, and the claim its writer takes.
+fair-checkout = { path = "../fair-checkout" }
+# The forms git's answers, a blob's bytes and the values git spells are read into, and the print of a blob this crate writes.
+fair-form = { workspace = true }
+# Runs the git binary to a bound in a process group of its own, so no git run outlives its caller's bound.
+fair-os = { workspace = true }
+# Reads objects, trees, refs, history, diffs, merges and blame as values and moves refs in transactions, in place of parsing what the git binary prints; its `validate` holds git's check-ref-format rules.
+gix = { workspace = true, features = ["sha1", "revision", "blob-diff", "merge", "blame", "index", "dirwalk", "excludes", "parallel"] }
+# Reads a person's git patch and applies each file's hunks, in place of a hand-written patch reader.
+diffy.workspace = true
+# A branch name and a person's revision saved and sent as their text, read back through their one check, and a tree's file, which a held result saves.
+serde = { workspace = true, features = ["std", "derive"] }
+# The schema of a person's patch, which a review tool's arguments give as its text.
+schemars = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+# The tests' blobs and files, written and read as text of their own.
+fair-form = { workspace = true, features = ["fixtures"] }
+
+[lints]
+workspace = true

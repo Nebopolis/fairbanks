@@ -84,7 +84,7 @@ impl FromArgMatches for EditCall {
     }
 }
 
-/// A design scope named on the command line or over MCP: a dot `.` for `design/` itself, or a dot-separated node or folder path.
+/// A design scope named on the command line or over MCP: a dot `.` for the design folder itself, or a dot-separated node or folder path.
 #[derive(Clone, Debug, PartialEq, Eq, fair_base::SavedWord, fair_base::TextSchema)]
 pub(crate) struct NamedScope(Option<NodePath>);
 

@@ -1,0 +1,185 @@
+# fair
+use std.sets { set_of, union_all }
+use hosting.layers { LandKind, UnitKey }
+use language.base { Cell, NodeKey, RepoPath }
+
+section page_ties_at_a_land
+
+record SingleLand {
+  coverage: DocCoverage,
+  existing: set[PageTie],
+  planned: set[PageTie],
+  live: set[Cell]
+}
+fn land_ties(l: SingleLand) → set[PageTie] = (
+  kept_ties(l)
+  ∪ (
+    each r ∈ l.planned
+    where (
+      ¬ (∃ k ∈ kept_ties(l) · k.node = r.node)
+      ∧ (l.coverage = DocCoverage.complete ∨ r.heading ∈ l.live)
+    )
+    · r
+  )
+)
+  rule a_land_ties_only_planned_items must then ∀ r ∈ result · ∃ p ∈ l.planned · p.node = r.node
+  rule a_selective_page_ties_only_what_it_shows must then (
+    l.coverage = DocCoverage.selective ⇒ (∀ r ∈ result · r.heading ∈ l.live)
+  )
+  rule an_item_a_person_placed_gets_no_second_heading must then (
+    ∀ r ∈ result · r ∈ kept_ties(l) ∨ ¬ (∃ k ∈ kept_ties(l) · k.node = r.node)
+  )
+fn kept_ties(l: SingleLand) → set[PageTie] = (
+  each t ∈ l.existing where t.heading ∈ l.live ∧ (∃ p ∈ l.planned · p.node = t.node) · t
+)
+
+fn renamed_by_hand(placed: set[Cell], live: set[Cell]) → (Cell, Cell)? ∈ (Cell, Cell)? where (
+  match self
+  | none → length(placed ∖ live) ≠ 1 ∨ length(live ∖ placed) ≠ 1
+  | (@gone, @new) → placed ∖ live = { gone } ∧ live ∖ placed = { new }
+)
+fn page_ties_by_hand(p: ResolvedPage, t: DocTarget, live: set[Cell]) → set[PageTie] = (
+  match followed(
+    union_all(each s ∈ p.sections · each k ∈ s.items · PageTie { node = k, heading = s.heading }),
+    live
+  )
+  | @placed → union_all(
+    each r ∈ placed
+    · (
+      match tie_cell(t, p.rel, heading_by_hand(r.heading, each q ∈ placed · q.heading, live))
+      | none → {}
+      | @cell → { PageTie { node = r.node, heading = cell } }
+    )
+  )
+)
+fn heading_by_hand(heading: Cell, placed: set[Cell], live: set[Cell]) → Cell = (
+  match renamed_by_hand(placed, live) | (@gone, @new) when gone = heading → new | _ → heading
+)
+  rule a_live_heading_is_kept must then heading ∈ live ⇒ result = heading
+
+section what_a_land_writes
+
+enum EditedByHand = nothing | the_outline | the_page
+record DocLand {
+  layout: DocLayout,
+  kind: LandKind,
+  ties: set[PageTie],
+  outline_live: set[Cell],
+  hand: EditedByHand,
+  page_text: map[RepoPath, text]
+}
+fn page_headings(texts: map[RepoPath, text], path: RepoPath) → set[Cell] = (
+  match lookup(texts, path) | none → {} | @t → set_of(Cut.of(t).headings())
+)
+record Landed {
+  rows: set[PageTie],
+  outline: list[OutlineSection],
+  removed: set[RepoPath],
+  page: text?
+}
+
+fn after_land(l: DocLand) → Landed = (
+  match (l.layout.target.is_folder(), l.kind, l.hand)
+  | _ when l.layout.refusal ≠ none → Landed {
+    rows = l.ties,
+    outline = [],
+    removed = {},
+    page = none
+  }
+  | (true, LandKind.back, _) → landed(
+    l,
+    union_all(
+      each p ∈ l.layout.pages
+      · page_ties_by_hand(p, l.layout.target, page_headings(l.page_text, p.path))
+    ),
+    {}
+  )
+  | (true, _, _) → landed(l, l.layout.rows(), l.layout.orphan_files())
+  | (false, LandKind.back, EditedByHand.the_outline) → landed(
+    l,
+    followed(l.layout.rows(), l.outline_live),
+    {}
+  )
+  | _ → landed(
+    l,
+    followed(
+      land_ties(
+        SingleLand {
+          coverage = l.layout.target.config.coverage,
+          existing = l.ties,
+          planned = l.layout.rows(),
+          live = page_headings(l.page_text, l.layout.target.primary_file())
+        }
+      ),
+      page_headings(l.page_text, l.layout.target.primary_file())
+    ),
+    {}
+  )
+)
+  rule a_refused_page_changes_nothing must then (
+    l.layout.refusal ≠ none ⇒ result.rows = l.ties ∧ result.removed = {} ∧ result.page = none
+  )
+  rule only_a_folder_loses_files must then result.removed ≠ {} ⇒ l.layout.target.is_folder()
+  rule a_carry_back_removes_no_file must then l.kind = LandKind.back ⇒ result.removed = {}
+fn landed(l: DocLand, rows: set[PageTie], removed: set[RepoPath]) → Landed = Landed {
+  rows,
+  outline = outline(l.layout, rows),
+  removed,
+  page = (
+    match (l.kind, l.hand, first(l.layout.pages))
+    | (
+      LandKind.back,
+      EditedByHand.the_outline,
+      @p ∈ ResolvedPage
+    ) when ¬ l.layout.target.is_folder() → (
+      match lookup(l.page_text, l.layout.target.primary_file())
+      | none → none
+      | @t → renamed(t, renames(p, rows))
+    )
+    | _ → none
+  )
+}
+fn followed(rows: set[PageTie], live: set[Cell]) → set[PageTie] ∈ set[PageTie] where (
+  (∀ r ∈ rows · (r.heading ∈ live ∨ live = {} ⇒ r ∈ self) ∧ (∃ now ∈ self · now.node = r.node))
+  ∧ (∀ now ∈ self · now ∈ rows ∨ (now.heading ∈ live ∧ (∃ r ∈ rows · r.node = now.node)))
+)
+
+section an_edit_that_stands
+
+record StandingLand {
+  kind: LandKind,
+  refused: bool,
+  whole_stands: bool,
+  tracked: bool,
+  page_stands: bool,
+  behind: set[UnitKey],
+  tasked: set[UnitKey],
+  edited: bool,
+  design_changed: bool
+}
+record AtLand { counted_carried: set[UnitKey], rows: set[DocRow] }
+fn at_land(l: StandingLand) → AtLand = (
+  match l.kind
+  | _ when l.refused → AtLand { counted_carried = {}, rows = {} }
+  | LandKind.back when l.edited ∧ ¬ l.design_changed → AtLand {
+    counted_carried = l.tasked,
+    rows = {}
+  }
+  | LandKind.cascade when l.whole_stands ∧ l.tracked ∧ l.behind ≠ {} → AtLand {
+    counted_carried = l.behind,
+    rows = match l.page_stands | true → {} | false → { DocRow.doc_behind }
+  }
+  | _ → AtLand { counted_carried = {}, rows = {} }
+)
+  rule a_rewording_stands must then (
+    l.kind = LandKind.back ⇒ result.counted_carried = {} ∨ (l.edited ∧ ¬ l.design_changed)
+  )
+  rule a_rewording_is_not_written_over must then (
+    ¬ l.refused ∧ l.kind = LandKind.back ∧ l.edited ∧ ¬ l.design_changed
+    ⇒ result.counted_carried = l.tasked
+  )
+  rule only_a_page_others_have_is_noted must then ¬ l.tracked ∨ l.behind = {} ⇒ result.rows = {}
+fn removed(left: set[RepoPath]) → set[(DocRow, RepoPath)] = (
+  each f ∈ left · (DocRow.doc_uncovered, f)
+)
+  rule each_file_left_is_noted must then ∀ f ∈ left · ∃ n ∈ result · n.1 = f
