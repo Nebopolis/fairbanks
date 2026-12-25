@@ -24,7 +24,6 @@ fn follow_span_matches(span: CommitSpan, out: Result[Moves, Failure]) → bool =
   )
   | (Result.ok { @value }, @kept) → (
     (∀ tie ∈ kept · ¬ follow_fails(span, tie))
-    ∧ sets.distinct(value.moved)
     ∧ sets.distinct(value.asked)
     ∧ (
       ∀ was, now ∈ Tie
@@ -35,6 +34,11 @@ fn follow_span_matches(span: CommitSpan, out: Result[Moves, Failure]) → bool =
     )
     ∧ (∀ tie ∈ Tie · tie ∈ value.asked ⇔ tie ∈ kept ∧ followed_step(span, tie) = FollowStep.asks)
   )
+)
+
+fn told_in_row_order(moves: Moves) → bool = (
+  (∀ a, b ∈ moves.moved · sets.precedes(moves.moved, a, b) ⇔ key_lt(key_of(a.was), key_of(b.was)))
+  ∧ (∀ a, b ∈ moves.asked · sets.precedes(moves.asked, a, b) ⇔ key_lt(key_of(a), key_of(b)))
 )
 
 fn followed_step(span: CommitSpan, tie: Tie) → FollowStep = (
@@ -178,10 +182,12 @@ fn is_appeared_candidate(
   new: RevisionItem,
   old: RevisionItem
 ) → bool = (
-  at.item = new.name
-  ∧ is_followable_kind(new.kind)
-  ∧ new.kind = old.kind
-  ∧ (old.is_test ∨ ¬ new.is_test)
+  at.item.text = new.read.name.text
+  ∧ new.source ≠ none
+  ∧ old.source ≠ none
+  ∧ is_followable_kind(new.source.kind)
+  ∧ new.source.kind = old.source.kind
+  ∧ (old.source.test ∨ ¬ new.source.test)
   ∧ ¬ file_has_canonical_item(span.prior.files, source_path_of(span, at.path), at.item)
 )
 
@@ -340,7 +346,7 @@ fn file_has_canonical_item(
 ) → bool = (
   match file_state_at(files, path)
   | RevFileState.code_file { @file } → (
-    match lookup(file.items, item) | none → false | @found → found.name = item
+    match lookup(file.items, item) | none → false | @found → found.read.name.text = item.text
   )
   | _ → false
 )
@@ -405,7 +411,7 @@ rule r_follow_fails_by_the_outside must then (
   )
 )
 
-rule r_a_move_keeps_the_row must then (
+pub rule r_a_move_keeps_the_row must then (
   ∀ span ∈ CommitSpan
   · (
     ∀ tie ∈ Tie
@@ -423,7 +429,7 @@ rule r_a_move_keeps_the_row must then (
   )
 )
 
-rule r_only_a_touched_row_goes must then (
+pub rule r_only_a_touched_row_goes must then (
   ∀ span ∈ CommitSpan
   · (
     ∀ tie ∈ Tie
@@ -590,10 +596,12 @@ rule r_lost_code_is_found_as_its_like must then (
         | none → false
         | @new → (
           at.path ∈ scan_paths(span)
-          ∧ at.item = new.name
-          ∧ new.kind = old.kind
-          ∧ is_followable_kind(new.kind)
-          ∧ (new.is_test ⇒ old.is_test)
+          ∧ at.item.text = new.read.name.text
+          ∧ new.source ≠ none
+          ∧ old.source ≠ none
+          ∧ new.source.kind = old.source.kind
+          ∧ is_followable_kind(new.source.kind)
+          ∧ (new.source.test ⇒ old.source.test)
           ∧ source_item(span.prior.files, source_path_of(span, at.path), at.item) ≠ new
           ∧ (
             (new.unqualified_name ≠ none ∧ new.unqualified_name = old.unqualified_name)

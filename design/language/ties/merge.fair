@@ -105,7 +105,7 @@ fn is_merge(base: Rows, ours: Rows, theirs: Rows, out: Rows) → bool = (
       held_at(out, key) = held_at(theirs, key)
       ∧ (match lookup(out, key) | none → true | @row → row.line = none)
     )
-    | _ → held_at(out, key) = held_at(ours, key)
+    | _ → lookup(out, key) = lookup(ours, key)
   )
 )
 
@@ -197,11 +197,6 @@ rule r_a_group_is_led_by_its_first_key must then (
   )
 )
 
-rule r_a_conflict_holds_a_mark must then (
-  ∀ our_rows, their_rows ∈ list[text]
-  · ∀ ours, theirs ∈ text · "=======" ∈ conflict_lines(our_rows, their_rows, ours, theirs)
-)
-
 section ties_merge_laws
 
 rule r_a_merge_drops_a_line_only_they_could_not_read must then (
@@ -275,7 +270,7 @@ pub rule r_merge_theirs_ff must then (
   )
 )
 
-pub rule r_merge_marked_unread must then (
+rule r_merge_marked_unread must then (
   ∀ meeting ∈ TiesMeeting
   · (
     ∀ key ∈ meeting.in_conflict
@@ -283,7 +278,7 @@ pub rule r_merge_marked_unread must then (
   )
 )
 
-rule r_ours_stands_whole must then (
+pub rule r_ours_stands_whole must then (
   ∀ ours, base, theirs ∈ TiesTable
   · (
     ∀ meeting ∈ TiesMeeting

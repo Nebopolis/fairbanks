@@ -55,19 +55,6 @@ fn effective_stamp(tie: Tie, stamp: Stamp?) → Stamp? = (
   match is_stamped_role(tie) | true → stamp | false → none
 )
 
-fn link_display_text(link: Link) → text ∈ text where (
-  (link.inner is no_code ⇔ self = "none")
-  ∧ (¬ (link.inner is no_code) ⇒ starts_with(self, role_word(link.role()) ++ " "))
-)
-
-pub rule r_link_display_format must then (
-  ∀ link ∈ Link
-  · (
-    starts_with(link_display_text(link), role_word(link.role()))
-    ∧ (link.inner is no_code ⇔ link_display_text(link) = "none")
-  )
-)
-
 pub rule r_node_link_and_code_at must then (
   ∀ node, deliv ∈ NodeKey
   · (

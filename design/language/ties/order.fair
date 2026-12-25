@@ -114,7 +114,7 @@ rule r_keys_follow_on must then (
   ∀ a, b, c ∈ TieKey · key_order(a, b) ∧ key_order(b, c) ⇒ key_order(a, c)
 )
 
-pub rule r_key_order must then (
+rule r_key_order must then (
   ∀ node ∈ NodeKey
   · (
     ∀ one, other ∈ Link
@@ -125,11 +125,11 @@ pub rule r_key_order must then (
   )
 )
 
-pub rule r_code_at_orders_file_before_item must then (
+rule r_code_at_orders_file_before_item must then (
   ∀ one, other ∈ CodeAt · file_at_lt(one.file, other.file) ⇒ code_at_lt(one, other)
 )
 
-pub rule r_a_whole_file_is_ahead_of_its_items must then (
+rule r_a_whole_file_is_ahead_of_its_items must then (
   ∀ at ∈ CodeAt · at.item ≠ none ⇒ code_at_lt(CodeAt { file = at.file, item = none }, at)
 )
 

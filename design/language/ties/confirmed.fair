@@ -166,7 +166,7 @@ fn with_confirmed(was: map[ConfirmedOf, ShortHash], row: Confirmed) → map[
   confirmed_as(was, self, row.of, row.hash) ∧ sets.keys(self) = sets.keys(was) ∪ { row.of }
 )
 
-pub rule r_parse_confirmed_empty_and_bad_header must then (
+rule r_parse_confirmed_empty_and_bad_header must then (
   confirmed_lines_read([]) = Result.ok { value = ConfirmedTable { rows = {} } }
   ∧ (
     confirmed_lines_read([Line { at = 1, text = confirmed_header }])
@@ -223,7 +223,7 @@ rule r_confirmed_rows_follow_on must then (
   ∀ a, b, c ∈ ConfirmedOf · confirmed_lt(a, b) ∧ confirmed_lt(b, c) ⇒ confirmed_lt(a, c)
 )
 
-pub rule r_confirmed_text_round_trips must then (
+rule r_each_confirmed_row_is_written must then (
   ∀ table ∈ ConfirmedTable
   · (
     ∀ subject ∈ sets.keys(table.rows)

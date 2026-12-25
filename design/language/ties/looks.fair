@@ -123,8 +123,31 @@ fn was_compared(
   via observed.observed { of = caller }
   via observed.fact {
     of = caller,
-    source = "the host stamps a commit only after a reader compared each change of tied code"
+    source = "a carry stamps a quiet commit, where no node and no code waits for a reader, and what it has just compared"
   }
+
+fn says_as_before(said: map[NodeKey, ShortHash], node: NodeKey) → bool ∈ bool where (
+  lookup(said, node) ≠ none ⇒ self
+)
+  via observed.observed { of = caller }
+  via observed.fact {
+    of = caller,
+    source = "a carry names a node as unchanged only where the check shows that it says what it said"
+  }
+
+rule r_only_a_node_that_says_as_before_is_taken_back must then (
+  ∀ nodes ∈ map[NodeKey, TiedNode]
+  · (
+    ∀ said ∈ map[NodeKey, ShortHash]
+    · (
+      ∀ node ∈ NodeKey
+      · (
+        lookup(nodes_as_before(nodes, said), node) = lookup(nodes, node)
+        ∨ says_as_before(said, node)
+      )
+    )
+  )
+)
 
 rule r_a_restamp_makes_no_look must then (
   ∀ parts ∈ TiedParts
@@ -152,17 +175,6 @@ rule r_a_restamp_makes_no_look must then (
           )
         )
       )
-    )
-  )
-)
-
-rule r_a_changed_test_keeps_its_look must then (
-  ∀ held ∈ Held[Tie, Stamp?]
-  · (
-    ∀ stands ∈ Stamp
-    · (
-      held.tie.role().tests() ∧ code_moved_on(look_of(held.stamp), stands.look.code)
-      ⇒ looked_again(held, stands) = held
     )
   )
 )

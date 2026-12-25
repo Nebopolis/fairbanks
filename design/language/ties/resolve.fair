@@ -1,7 +1,7 @@
 # fair
 use std.sets
 use language.base { Cell, Failure, NodeKey, RepoPath, ShortHash, failure_of_the_files }
-use language.code { CodeFiles, ItemFacts, ItemKey, ItemKind, ItemName, ReadItem }
+use language.code { CodeFiles, CodeItem, ItemFacts, ItemName, ReadItem }
 
 section ties_resolution
 
@@ -109,13 +109,8 @@ fn resolve_code(parts: TiedParts, file: FileAt, item: Cell?) → Result[Resoluti
 )
 
 fn item_found(found: RevisionItem) → StandingCode = StandingCode.item {
-  item = ReadItem {
-    name = ItemName { text = found.name.text },
-    key = found.key,
-    hash = found.hash,
-    line = found.line
-  },
-  item_facts = found.item_facts
+  item = found.read,
+  item_facts = found.facts
 }
 
 fn standing_at(path: RepoPath?, code: StandingCode?) → Result[Resolution, Failure] = Result.ok {
@@ -170,7 +165,7 @@ rule r_an_item_stands_where_its_file_holds_it must then (
         ∧ (
           match (file_state_at(parts.files, path), tie.item())
           | (RevFileState.code_file { @file }, @cell) when cell ≠ none → (
-            match lookup(file.items, cell) | none → false | @found → found.hash = item.hash
+            match lookup(file.items, cell) | none → false | @found → found.read.hash = item.hash
           )
           | (_, _) → false
         )
@@ -190,40 +185,33 @@ enum RevFileState =
 record RevisionFile { hash: ShortHash, is_source: bool, items: map[Cell, RevisionItem] }
 
 record RevisionItem {
-  name: Cell,
+  read: ReadItem,
+  source: CodeItem?,
+  facts: ItemFacts,
   unqualified_name: Cell?,
-  key: ItemKey?,
-  hash: ShortHash,
-  line: Pos?,
-  kind: ItemKind,
-  is_test: bool,
-  tokens: list[text],
-  item_facts: ItemFacts
+  tokens: list[text]
 }
 
 fn states_of(code: CodeFiles) → map[RepoPath, RevFileState] ∈ map[RepoPath, RevFileState] where (
   ∀ path ∈ RepoPath
   · (
     match (code.file(path), lookup(self, path))
-    | (@read, RevFileState.code_file { @file }) when read ≠ none → (
-      file.hash = read.hash
+    | (@read, RevFileState.code_file { @file }) → (
+      read ≠ none
+      ∧ file.hash = read.hash
       ∧ file.is_source = read.is_source
-      ∧ (∀ cell ∈ Cell · is_seen_as(read.find(cell), lookup(file.items, cell)))
+      ∧ (∀ cell ∈ Cell · is_seen_as(code, read.find(cell), lookup(file.items, cell)))
     )
     | (@read, _) → read = none
   )
 )
 
-fn is_seen_as(read: ReadItem?, seen: RevisionItem?) → bool = (
+fn is_seen_as(code: CodeFiles, read: ReadItem?, seen: RevisionItem?) → bool = (
   match (read, seen)
   | (@item, @held) when item ≠ none ∧ held ≠ none → (
-    item
-    = ReadItem {
-      name = ItemName { text = held.name.text },
-      key = held.key,
-      hash = held.hash,
-      line = held.line
-    }
+    held.read = item
+    ∧ held.source = (match item.key | none → none | @key → code.item(key))
+    ∧ (match held.source | none → true | @source → held.facts = source.facts())
   )
   | (@item, @held) → item = none ∧ held = none
 )
@@ -235,7 +223,7 @@ fn file_state_at(files: map[RepoPath, RevFileState], path: RepoPath) → RevFile
 fn item_named(files: map[RepoPath, RevFileState], path: RepoPath, cell: Cell) → ItemName? = (
   match file_state_at(files, path)
   | RevFileState.code_file { @file } → (
-    match lookup(file.items, cell) | none → none | @found → ItemName { text = found.name.text }
+    match lookup(file.items, cell) | none → none | @found → found.read.name
   )
   | _ → none
 )

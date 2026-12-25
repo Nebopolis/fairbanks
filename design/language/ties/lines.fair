@@ -333,7 +333,7 @@ rule r_trimmed_cells_read_as_listed must then (
   ∀ row ∈ RowCells · is_trimmed(row) ⇒ from_list(each word ∈ listed(row) · trim(word)) = row
 )
 
-fn split_at(whole: text, mark: text) → list[text] ∈ list[text] where (
+fn split_at(whole: text, mark: (text where self ≠ "")) → list[text] ∈ list[text] where (
   is_split(self, whole, mark) ∧ (∀ other ∈ list[text] · is_split(other, whole, mark) ⇒ other = self)
 )
 

@@ -81,7 +81,7 @@ pub rule r_test_reasons must then (
   )
 )
 
-pub rule r_test_statements_untagged_and_brackets must then (
+rule r_test_statements_untagged_and_brackets must then (
   parse_statement_names("relied_on [a b]: why") = Result.ok { value = ["a", "b"] }
   ∧ parse_statement_names("decision:: [a]") = Result.ok { value = ["a"] }
   ∧ parse_statement_names("decision: see [later]") = Result.ok { value = [] }

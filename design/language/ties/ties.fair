@@ -225,6 +225,7 @@ pub opaque record TiesEdit { added_rows: Rows, removed_rows: Rows, stamped_rows:
 
 pub enum MergeSide = ours | theirs
 pub opaque record MarkedTable { text: text }
+  pub op print(self) → text = self.text
 
 pub opaque record TiesMeeting {
   merged: TiesTable,
@@ -614,3 +615,6 @@ pub opaque record CommitSpan {
     }
     via cost.budget { all = true }
     rule follow_tracks_moves must then follow_span_matches(self, result)
+    rule follow_tells_moves_in_the_order_of_the_rows must then (
+      match result | Result.ok { @value } → told_in_row_order(value) | _ → true
+    )
