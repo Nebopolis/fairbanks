@@ -42,7 +42,9 @@ fn unit_of(stage: PlanStage, key: UnitKey) → LayerUnit = LayerUnit {
   stage = stage.key(),
   unit = key
 }
-type Letter = UnitKey where length(self) = 1
+type Letter = UnitKey where (
+  self ∈ { "a", "b", "c", "d", "e", "f", "g", "h", "m", "n", "p", "r", "t", "x" }
+)
 fn tile_of(stage: PlanStage, key: Letter) → PlanTile = PlanTile {
   key = TileKey { of = stage.key(), hash = ShortHash { hex = "0000000" ++ key } },
   stage,

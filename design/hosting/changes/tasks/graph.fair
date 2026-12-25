@@ -187,13 +187,13 @@ fn two_after_one(first: TaskSlot) → TaskGraph = TaskGraph {
 
 section example_tiles
 
-const tile_a: TileKey = example_tile("code", "0000000a")
-fn example_tile(layer: text, hash: (text where length(self) = 8)) → TileKey = TileKey {
+const tile_a: TileKey = example_tile("code", ShortHash { hex = "0000000a" })
+fn example_tile(layer: text, hash: ShortHash) → TileKey = TileKey {
   of = StageKey {
     deliverable = "3k9m2x7q",
     layer = LayerName { name = language.base.Name { text = layer } }
   },
-  hash = ShortHash { hex = hash }
+  hash
 }
 
 rule r_only_a_waiting_task_takes_or_drops_a_wait must then (
