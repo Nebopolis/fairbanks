@@ -21,6 +21,9 @@ pub struct ReviewEnd {
     /// The open rows your prompt says you close that you checked and that no longer hold: each row's key, its node and cause, with why. A row you do not name stays. A major row cannot close here.
     #[serde(default)]
     pub closes: BTreeMap<fair_carry::RowId, fair_project::NonBlankWords>,
+    /// What is wrong at each mismatch your brief asks about, by the mismatch's id. Leave none out. A review whose brief names no mismatch sends none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mismatches: BTreeMap<fair_carry::MismatchId, fair_carry::WhatIsWrong>,
 }
 
 /// What a `run` asks for, as the `run` tool's arguments give it: [`ScopedRun`]'s own form, read with its rules. With paths, it plans only the tiles that write them and the stale tiles they wait on; `apply`, the key of a row whose suggested edit a layer applies, replaces the rest.

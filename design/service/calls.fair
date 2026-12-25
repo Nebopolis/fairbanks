@@ -1,7 +1,7 @@
 # fair
 use std.strings
 use language.base { Failure, ModelName, NamedPath, NonNeg, SentWords }
-use hosting.changes { ChangeId, Decided, ReviewerId, SeatId }
+use hosting.changes { ChangeId, Decided, MismatchId, ReviewerId, SeatId, WhatIsWrong }
 use hosting.layers.propagate { RowId }
 use repository.git { Patch, Rev }
 use repository.project { CommitMessage, Given, NamedLine, NonBlankWords }
@@ -195,7 +195,10 @@ pub fn review_of(rev: Rev?, diff: Patch?, reviewer: ReviewRange?) → Result[Rev
     reviewer = none ⇒ result is ok ⇔ rev = none ⇔ diff ≠ none
   )
 
-pub record ReviewEnd { closes: map[RowId, NonBlankWords] = {} }
+pub record ReviewEnd {
+  closes: map[RowId, NonBlankWords] = {},
+  mismatches: map[MismatchId, WhatIsWrong] = {}
+}
 pub record Override { commit: Rev? = none, reading: Given[NamedLine] }
 pub record Commit { message: CommitMessage? = none, paths: list[NamedPath] = [] }
 

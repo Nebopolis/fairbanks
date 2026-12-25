@@ -7913,6 +7913,7 @@ fn reviewed_with(closes: &[(&str, &str)]) -> calls::Reviewed {
                 .iter()
                 .map(|(key, reason)| (common::from_text(key), non_blank(reason)))
                 .collect(),
+            ..ReviewEnd::default()
         },
     }
 }
