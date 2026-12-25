@@ -1,0 +1,200 @@
+# fair
+use std.observed { observed, reporter }
+use hosting.changes { SeatId, TaskHolder }
+use language.base { ReadKind }
+use std.store
+
+section one_owner_moves_the_state
+
+enum OwnerState = serving | stopped
+
+enum OwnerEvent =
+  | input via observed { by = reporter.system }
+  | finished via observed { by = reporter.system }
+  | dropped via observed { by = reporter.system }
+
+record Owner {
+  state: OwnerState,
+  moved: (int where self ≥ 0),
+  saved: (int where self ≥ 0) via store.kept { in = state_file },
+  save_failed: bool,
+  shown: (int where self ≥ 0),
+  logged: (int where self ≥ 0) via store.kept { in = event_log },
+  log_failed: bool,
+  heard: (int where self ≥ 0),
+  started: (int where self ≥ 0) via store.kept { in = state_file },
+  replied: (int where self ≥ 0)
+} where (
+  saved ≤ moved ∧ shown ≤ moved ∧ logged ≤ moved ∧ heard ≤ moved ∧ started ≤ moved ∧ replied ≤ moved
+)
+
+machine owner_turn over Owner.state on OwnerEvent initial serving terminal stopped
+  serving on input → serving do apply, save, publish, append_log, carry_events, start_work, reply
+  serving on finished → stopped do apply, publish, reply
+  serving on dropped → stopped
+  rule r_work_starts_after_the_save_of_the_move_that_asked_for_it must then (
+    save_failed ∨ started ≤ saved
+  )
+  rule r_a_crash_leaves_no_unknown_work_unless_a_save_failed must when process_event.crashed then (
+    save_failed' ∨ started' ≤ saved'
+  )
+  rule r_the_last_call_is_answered must when finished ∧ state = serving then replied' = moved + 1
+  rule r_a_caller_reads_what_its_call_moved must then replied ≤ shown
+  rule r_an_event_is_heard_once_it_is_kept must then heard ≤ shown ∧ heard ≤ logged
+
+effect apply writes moved
+  rule r_one_move must then moved' = moved + 1
+effect save writes saved, save_failed
+  rule r_all_or_nothing must then (
+    (save_failed' ∧ saved' = saved) ∨ (¬ save_failed' ∧ saved' = moved)
+  )
+effect publish writes shown
+  rule r_all_is_shown must then shown' = moved
+effect append_log writes logged, log_failed
+  rule r_all_or_the_next_time must then (
+    (log_failed' ∧ logged' = logged) ∨ (¬ log_failed' ∧ logged' = moved)
+  )
+effect carry_events writes heard
+  rule r_only_what_the_log_holds must then heard' = logged
+effect start_work writes started
+  rule r_all_is_started must then started' = moved
+effect reply writes replied
+  rule r_all_is_replied must then replied' = moved
+
+section the_jobs_life
+
+enum LifeStage = running | finishing | ended
+
+enum LifeEvent =
+  | finish { refused: bool } via observed { by = reporter.operator }
+  | applied { ok: bool } via observed { by = reporter.system }
+  | host_started via observed { by = reporter.system }
+  | launch_ended { gave_session: bool } via observed { by = reporter.system }
+
+record Life {
+  stage: LifeStage,
+  holds_checkout: bool,
+  keeps_refs: bool,
+  crew: (int where self ≥ 0),
+  retired: (int where self ≥ 0)
+}
+
+machine job_life over Life.stage on LifeEvent initial running terminal ended
+  running on finish { @refused }
+    | refused → running
+    | else → finishing do retire_crew
+  finishing on finish { @refused }
+    | refused → finishing
+    | else → finishing do retire_crew
+  running, finishing on host_started → stay do retire_when_finishing
+  running on applied → stay
+  finishing on applied { @ok }
+    | ok → ended do drop_refs, release_checkout
+    | else → finishing do leave_some_refs
+  running on launch_ended { @gave_session }
+    | gave_session → running do hold_session
+    | else → running
+  finishing on launch_ended { @gave_session }
+    | gave_session → finishing do retire_late
+    | else → finishing
+  rule r_a_running_job_keeps_its_checkout_and_refs must then (
+    stage = running ⇒ holds_checkout ∧ keeps_refs
+  )
+  rule r_a_finish_that_does_not_apply_keeps_the_checkout must when applied { ok = false } then (
+    holds_checkout' = holds_checkout
+  )
+  rule r_a_finishing_job_holds_no_session must then stage ≠ running ⇒ crew = 0
+
+effect retire_crew writes crew, retired
+  rule r_each_is_retired must then crew' = 0 ∧ retired' = retired + crew
+effect retire_when_finishing writes crew, holds_checkout
+  rule r_a_start_goes_on_with_the_finish must then (
+    holds_checkout' ∧ (stage = finishing ⇒ crew' = 0) ∧ (stage ≠ finishing ⇒ crew' = crew)
+  )
+effect retire_late writes retired
+  rule r_a_late_session_goes_too must then retired' = retired + 1
+effect hold_session writes crew
+  rule r_one_more must then crew' = crew + 1
+effect drop_refs writes keeps_refs
+  rule r_refs_go must then ¬ keeps_refs'
+effect leave_some_refs writes keeps_refs
+  rule r_a_finish_may_stop_after_the_refs_go must then keeps_refs' ⇒ keeps_refs
+effect release_checkout writes holds_checkout
+  rule r_the_checkout_goes_last must then ¬ keeps_refs ∧ ¬ holds_checkout'
+
+section slow_work_runs_on_lanes
+
+enum Lane = read { kind: ReadKind } | branch | seat { seat: SeatId } | sessions
+
+fn lane_of_session(who: Who) → Lane = (
+  match who.holder() | TaskHolder.seat { @seat } → Lane.seat { seat } | _ → Lane.sessions
+)
+fn lane_of_read(kind: ReadKind, worktree: SeatId?) → Lane
+  | _, @s when s ≠ none → Lane.seat { seat = s }
+  | @k, _ → Lane.read { kind = k }
+  rule r_reads_of_a_worktree_wait_for_its_session must when worktree ≠ none then (
+    result = lane_of_session(Who.seat { seat = worktree })
+  )
+
+enum LaneState = empty | draining
+
+enum LaneEvent = sent | piece_ended via observed { by = reporter.system }
+
+record LaneQueue { state: LaneState, waiting: (int where self ≥ 0), threads: int }
+
+machine lane_running over LaneQueue.state on LaneEvent initial empty
+  empty on sent → draining do start_thread
+  draining on sent → stay do wait_in_turn
+  draining on piece_ended
+    | waiting > 0 → draining do run_next
+    | else → empty do end_thread
+  empty on piece_ended → stay
+  rule r_a_piece_that_waits_has_a_thread must then state = empty ⇒ waiting = 0
+  rule r_a_lane_runs_one_piece_at_a_time must then threads = 0 ∨ threads = 1
+  rule r_a_thread_lives_while_its_lane_has_work must then threads = 1 ⇔ state = draining
+
+effect start_thread writes threads
+  rule r_one_starts must then threads' = threads + 1
+effect end_thread writes threads
+  rule r_it_ends must then threads' = threads - 1
+effect wait_in_turn writes waiting
+  rule r_waits must then waiting' = waiting + 1
+effect run_next writes waiting
+  rule r_runs must then waiting > 0 ∧ waiting' = waiting - 1
+
+section a_read_asked_again_replaces_the_older
+
+fn read_taken(number: int, newest: int, replaces: bool) → bool = ¬ replaces ∨ number = newest
+  rule r_every_other_read_counts must when ¬ replaces ∨ number = newest then result
+  rule r_an_older_read_changes_nothing must when replaces ∧ number < newest then ¬ result
+
+section a_job_with_work_and_nothing_running
+
+record AtRest {
+  paused: bool,
+  landing: bool,
+  working_sessions: (int where self ≥ 0),
+  open_slots: (int where self ≥ 0),
+  slow_work: (int where self ≥ 0),
+  open_events: (int where self ≥ 0),
+  owes_work: bool,
+  said_already: bool
+}
+
+fn raises_idle(j: AtRest) → bool = (
+  j.owes_work
+  ∧ ¬ j.paused
+  ∧ ¬ j.landing
+  ∧ ¬ j.said_already
+  ∧ j.working_sessions = 0
+  ∧ j.open_slots = 0
+  ∧ j.slow_work = 0
+  ∧ j.open_events = 0
+)
+  rule r_only_a_job_where_nothing_moves_is_idle must when result then (
+    j.owes_work
+    ∧ ¬ j.landing
+    ∧ ¬ j.said_already
+    ∧ j.working_sessions + j.open_slots + j.slow_work + j.open_events = 0
+  )
+  rule r_a_paused_job_is_never_idle_by_fault must when j.paused then ¬ result

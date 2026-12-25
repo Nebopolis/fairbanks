@@ -1,8 +1,26 @@
 # fair-confirmed 1
 01ymv5vj	w79wcdya:src/names.rs	<RefStep as From<&Oid<K>>>::from	8c8935a0
+05csy0px	2j0w16be:src/host/crew.rs	Crew::bound	5ce687ec
+05csy0px	2j0w16be:src/host/crew.rs	Crew::launch	97741c9f
+05csy0px	2j0w16be:src/host/crew.rs	Crew::launched	0014b123
+05csy0px	2j0w16be:src/host/crew.rs	Crew::limited	ed14012a
+05csy0px	2j0w16be:src/host/crew.rs	Crew::release	32fe2e91
+05csy0px	2j0w16be:src/host/crew.rs	Crew::unlaunched	ededf056
+05csy0px	2j0w16be:src/host/crew.rs	Held	bf94d2ad
+05csy0px	2j0w16be:src/host/crew.rs	Launching	730b9bee
+05csy0px	2j0w16be:src/host/crew.rs	ReleasedLaunch	6def6285
+05csy0px	2j0w16be:src/host/crew.rs	tests::crew_preserves_omit_project_instructions_across_launch_and_release	b99e8648
+05csy0px	2j0w16be:src/host/oversee.rs	Owner::waits_on_limit	48ed79e1
+05csy0px	2j0w16be:src/host/owner.rs	Launched	b393a579
+05csy0px	2j0w16be:src/host/owner.rs	Owner::launch	ade34ac4
+05csy0px	2j0w16be:src/host/owner.rs	Owner::open_reader	378b9a69
+05csy0px	2j0w16be:src/host/owner.rs	Owner::release_held	72791ea0
+05csy0px	2j0w16be:src/host/owner.rs	Owner::run_launch	85d4268e
+05csy0px	2j0w16be:src/host/owner.rs	start	96ab9eed
 06tf20ja	fyqyefp0:src/events.rs	Stall	d551271c
 0bbbkwvy	fyqyefp0:src/views.rs	OpenSlot	d85e6927
 0dq1dsny	fyqyefp0:src/service.rs	Service::decide	3e197c66
+0gm25ned	2j0w16be:src/host/review.rs	Range	7753b018
 0jsr1998	waqsy26z:src/lib.rs	<LiftIndex as Print>::print	fb3e844f
 0k0r4f2v	waqsy26z:src/lib.rs	ItemRef::at	a26b64cc
 0mw1xhn2	fyqyefp0:src/statements.rs	ReviewRange	b415e9ea
@@ -15,9 +33,15 @@
 0z1nt4cb	fyqyefp0:src/who.rs	Among::listed_or	a343a5ba
 0z1nt4cb	fyqyefp0:src/who.rs	Among::part	ca3644f4
 0z1nt4cb	fyqyefp0:src/who.rs	Among::unrecorded	32860df8
+0zqr9zmb	2j0w16be:src/host/edge/hostless.rs	Saved	34adbc9c
+0zqr9zmb	2j0w16be:src/host/edge/hostless.rs	Saved::read	77387bb2
 11an1gjt	fyqyefp0:src/service.rs	Service::unbind	4ae851ba
 12m3yr0q	fyqyefp0:src/who.rs	Caller::launched	73e854e2
 12m3yr0q	fyqyefp0:src/who.rs	Caller::worker	efa27523
+12yxmpy1	2j0w16be:src/leftovers.rs	Jobs::remove	839f4a3f
+14872mmk	2j0w16be:src/events.rs	Line	fe40f0c6
+14872mmk	2j0w16be:src/events.rs	LogLine	25377e1d
+14872mmk	2j0w16be:src/events.rs	LogLine::apply	bb3523ef
 16cm424e	fyqyefp0:src/service.rs	Service::bind	769f89cd
 177z7pv7	waqsy26z:src/lib.rs	<DefPath as From<&str>>::from	f5617f2d
 18rncv6w	w79wcdya:src/names.rs	PathRule::exclude_line	871b4eb8
@@ -26,15 +50,34 @@
 1ay8rezq	fyqyefp0:src/service.rs	Service::submit	ab647c60
 1bc3zy78	waqsy26z:tests/facts_invariants.rs	def_path_and_item_ref_display_and_accessors	c957cd04
 1bvcyq0x	fyqyefp0:src/calls.rs	Start	dab0fd62
+1ekp7ghh	2j0w16be:src/host/store.rs	Store::save	2b3a2d82
+1ggce9z8	2j0w16be:src/host/crew.rs	MAX_UNDELIVERED	c0d7ed39
 1mwkdnkk	fyqyefp0:src/calls.rs	Call::ROLES	0ef18eb9
 1mwkdnkk	fyqyefp0:src/calls.rs	JOB	51c5abbe
 1mwkdnkk	fyqyefp0:src/calls.rs	READ	d69d3289
 1mwkdnkk	fyqyefp0:src/calls.rs	RESULT	7976cd65
 1mwkdnkk	fyqyefp0:src/calls.rs	REVIEW	08409946
 1mwkdnkk	fyqyefp0:src/calls.rs	calls::ROLES	08592e91
+1n04g8v8	2j0w16be:src/host/life.rs	Life	e832f835
+1n04g8v8	2j0w16be:src/host/life.rs	LifeStage	05045a47
 1q0sya36	fyqyefp0:src/events.rs	Ruling::waited	063f9fcc
 1q0sya36	fyqyefp0:src/events.rs	Ruling::waits_on	dd69ed04
 1q7h7zgb	waqsy26z:src/lib.rs	<LiftIndex as Print>::print	fb3e844f
+1trv36yn	2j0w16be:src/host/crew.rs	Crew::has_open_reader	3db5efa6
+1trv36yn	2j0w16be:src/host/crew.rs	Crew::open_slot	acaea1d9
+1trv36yn	2j0w16be:src/host/crew.rs	Crew::open_slot_get	d2cf0313
+1trv36yn	2j0w16be:src/host/crew.rs	Crew::open_slots	de0c1fe9
+1trv36yn	2j0w16be:src/host/crew.rs	Crew::prune_open_slots	e2f27ff4
+1trv36yn	2j0w16be:src/host/crew.rs	Crew::remove_open_slot	cb3394fd
+1trv36yn	2j0w16be:src/host/crew.rs	OpenSlotState	21039647
+1trv36yn	2j0w16be:src/host/edge/external.rs	bind	1df6295d
+1trv36yn	2j0w16be:src/host/edge/external.rs	reader_brief	0a0bc07a
+1trv36yn	2j0w16be:src/host/edge/external.rs	render_bound_brief	3dc4a847
+1trv36yn	2j0w16be:src/host/edge/external.rs	unbind	967b038a
+1trv36yn	2j0w16be:src/host/edge/external.rs	unbind_seat	28d79095
+1trv36yn	2j0w16be:src/host/edge/external.rs	validate_open_slot	5f098652
+1trv36yn	2j0w16be:src/host/edge/mod.rs	<Host as Service>::bind	9bb8e237
+1trv36yn	2j0w16be:src/host/edge/mod.rs	<Host as Service>::unbind	1bec6605
 1vhn89sz	gca7t70w:src/checkout.rs	workdir	ff824acc
 210pgpfg	fyqyefp0:src/socket.rs	PLUGIN_LAUNCHER_ENV	78284526
 21s4626m	fyqyefp0:src/ids.rs	<SlotId as fmt::Display>::fmt	7302db7c
@@ -69,9 +112,22 @@
 2m4a8v4n	fyqyefp0:src/views.rs	EventWaits::offers	abbab2d5
 2n9hzsgf	w79wcdya:src/store.rs	gix_id	ce062f06
 2n9hzsgf	w79wcdya:src/store.rs	our_id	21a25ca1
+2p9j0w4k	2j0w16be:src/events.rs	Events::compact	f7a699ab
 2pb7zsvr	fyqyefp0:src/who.rs	Parked::write	73edfcce
 2qkz5gbs	waqsy26z:src/lib.rs	CodeOrigin	b60718fa
 2qy1rttt	fyqyefp0:src/hosts.rs	HostlessTurn	d7dcde04
+2v8qakeh	2j0w16be:src/host/edge/external.rs	POLL_WAIT_SLICE	224c088f
+2v8qakeh	2j0w16be:src/host/edge/external.rs	wait_for_poll	45538f9b
+2w1ybkv7	2j0w16be:src/host/edge/known.rs	Worker::checkout	70b94ef4
+2w1ybkv7	2j0w16be:src/host/edge/known.rs	Worker::workspace	0b88cae3
+2w1ybkv7	2j0w16be:src/host/mod.rs	Job::checkout_of	ba516568
+2w1ybkv7	2j0w16be:src/host/mod.rs	Job::workspace	7e91ceb8
+2w1ybkv7	2j0w16be:src/host/mod.rs	Job::worktree	ba7450ed
+2w1ybkv7	2j0w16be:src/host/mod.rs	Job::worktree_at	8b3ce626
+2w1ybkv7	2j0w16be:src/host/mod.rs	SessionTree	abe1ae66
+2w1ybkv7	2j0w16be:src/ids.rs	Who::access	026a1994
+2yavkj9s	2j0w16be:src/host/edge/external.rs	PendingClaim	c300a88a
+2yavkj9s	2j0w16be:src/host/edge/external.rs	claim_slot	544d9643
 31bjf6zs	fyqyefp0:src/calls.rs	ReviewRead	bcda3a12
 31bjf6zs	fyqyefp0:src/calls.rs	read_review	3e5bf78b
 31bjf6zs	fyqyefp0:src/statements.rs	<ReviewOf as TryFrom<ReviewOfRead>>::Error	c611b166
@@ -82,6 +138,15 @@
 35sbkyzw	w79wcdya:src/patch.rs	FileSide	4df129a7
 391s6h0r	fyqyefp0:src/socket.rs	HostClient::with_caller	ae2d861e
 39ddgv6e	waqsy26z:src/lib.rs	CallPaths	946dcc44
+3ag4thkf	2j0w16be:src/host/edge/review.rs	Tried	6dfc05c8
+3ag4thkf	2j0w16be:src/host/edge/review.rs	dry_run	4086720b
+3ag4thkf	2j0w16be:src/host/edge/review.rs	dry_run_over	6b43b03e
+3ag4thkf	2j0w16be:src/host/edge/review.rs	messages	10d38ca9
+3ag4thkf	2j0w16be:src/host/edge/review.rs	review	4af7041f
+3ag4thkf	2j0w16be:src/host/edge/review.rs	review_brief	f0065ba0
+3ag4thkf	2j0w16be:src/host/edge/review.rs	reviewed	c0c3a176
+3ag4thkf	2j0w16be:src/host/edge/review.rs	reviewing	62ba6f2a
+3ag4thkf	2j0w16be:src/host/edge/review.rs	rows_reached	861e0d01
 3j3wr8jc	fyqyefp0:src/hosts.rs	Hosts	0c6ec745
 3j3wr8jc	fyqyefp0:src/hosts.rs	Hosts::check_below	ddc83b91
 3j3wr8jc	fyqyefp0:src/hosts.rs	Hosts::start	2fb66ab3
@@ -89,6 +154,8 @@
 3rb5ntpj	fyqyefp0:src/views.rs	Details	9bc187da
 3rb5ntpj	fyqyefp0:src/views.rs	Details::event_waits	19eac60a
 3szr1bh2	fyqyefp0:src/views.rs	ReviewerStatus	95e66e12
+3x4j501r	2j0w16be:src/host/owner.rs	Calls::poke	15e782f9
+3x4j501r	2j0w16be:src/host/owner.rs	Calls::poker	efc03bf3
 3xce38y3	fyqyefp0:src/views.rs	StepReply	30453cd3
 3xmhndmc	fyqyefp0:src/who.rs	JobPart	88f3c3db
 3xmhndmc	fyqyefp0:src/who.rs	JobPart::PERSON	0c4dc2c9
@@ -96,6 +163,18 @@
 3xmhndmc	fyqyefp0:src/who.rs	JobPart::seated	b1533c5a
 3xmhndmc	fyqyefp0:src/who.rs	JobPart::speaker	928ac6dc
 404ebgrt	fyqyefp0:src/views.rs	PollReply	b3d3cda9
+41n4wm0t	2j0w16be:src/toolbox.rs	<DesignTool as FromArgMatches>::from_arg_matches	e3abebe1
+41n4wm0t	2j0w16be:src/toolbox.rs	<DesignTool as FromArgMatches>::update_from_arg_matches	a2236c67
+41n4wm0t	2j0w16be:src/toolbox.rs	<DesignTool as Subcommand>::augment_subcommands	362e15b9
+41n4wm0t	2j0w16be:src/toolbox.rs	<DesignTool as Subcommand>::augment_subcommands_for_update	d6b41b0f
+41n4wm0t	2j0w16be:src/toolbox.rs	<DesignTool as Subcommand>::has_subcommand	938098cd
+41n4wm0t	2j0w16be:src/toolbox.rs	DIR	46003fa7
+41n4wm0t	2j0w16be:src/toolbox.rs	DesignTool	67b3697c
+41n4wm0t	2j0w16be:src/toolbox.rs	JSON	ccecb83c
+41n4wm0t	2j0w16be:src/toolbox.rs	Jobs::design_reference	a560f1b3
+41n4wm0t	2j0w16be:src/toolbox.rs	Jobs::design_tool	67fd136a
+41n4wm0t	2j0w16be:src/toolbox.rs	op_commands	4d56f8b3
+41n4wm0t	2j0w16be:src/toolbox.rs	with_dir	1c8f7d5b
 45df89y8	fyqyefp0:src/socket.rs	plugin_launcher	ad735638
 46h51dv2	fyqyefp0:src/who.rs	Caller::of	945fe17f
 47bgk8ng	8dwepmsg:src/confirmed.rs	HEADER	af57ff2f
@@ -117,10 +196,16 @@
 4hqeb61j	fyqyefp0:src/who.rs	Among::unbound	e8930e11
 4jfbg7gy	fyqyefp0:src/calls.rs	Reviewed	759686bc
 4jfbg7gy	fyqyefp0:src/service.rs	Service::reviewed	bad319db
+4key4cp2	2j0w16be:src/host/owner.rs	Owner::forget_checks	5a769c9b
+4key4cp2	2j0w16be:src/host/owner.rs	Owner::next_run	53d13ba5
+4key4cp2	2j0w16be:src/host/owner.rs	Owner::tell_lost_checks	a5832a93
+4key4cp2	2j0w16be:src/host/store.rs	Awaited	0c3a897c
 4kvfa4f4	waqsy26z:src/lib.rs	CallBlock	48eb3bf4
 4nsty4jh	waqsy26z:src/lib.rs	ArgFrom	1c12ac6d
 4pyvr045	fyqyefp0:src/who.rs	Role::of_speaker	8eddd57f
 4se6ypqw	fyqyefp0:src/views.rs	ListedJob::new	e3de9762
+4vcwhns1	2j0w16be:src/host/edge/known.rs	Worker::reads	ff68803f
+4vcwhns1	2j0w16be:src/ids.rs	Who::reads	04600e9d
 4ys3mndw	fyqyefp0:src/calls.rs	Cancel	490a2f40
 4ys3mndw	fyqyefp0:src/service.rs	Service::cancel	317938ed
 4ze495qk	fyqyefp0:src/who.rs	HostedModes	20e57537
@@ -131,6 +216,10 @@
 5ab0hw40	w79wcdya:src/names.rs	RefName::__fixed	7467a726
 5ab0hw40	w79wcdya:src/store.rs	spelt	a8cd3edb
 5c78xc1s	fyqyefp0:src/views.rs	Finished	592c28cb
+5k93cn8j	2j0w16be:src/host/crew.rs	Member::wakes	13d47a88
+5nnrrhky	2j0w16be:src/error.rs	<JobIdle as Fails>::failure	4f4bcee3
+5nnrrhky	2j0w16be:src/error.rs	JobIdle	5b0f24ec
+5nnrrhky	2j0w16be:src/host/owner.rs	Owner::raise_idle	a87d01f1
 5pqgb185	fyqyefp0:src/socket.rs	HOST_SOCKET_ENV	1e551d8a
 5s6ak3cs	waqsy26z:src/lib.rs	CallPaths	946dcc44
 5ve373cp	waqsy26z:src/lib.rs	ParamPath	cc64832b
@@ -146,7 +235,20 @@
 68de1n1w	w79wcdya:src/checkout.rs	CheckoutIo::blob	0e93b88c
 68de1n1w	w79wcdya:src/checkout.rs	CheckoutIo::of	bda6b4cf
 68de1n1w	w79wcdya:src/checkout.rs	CheckoutIo::read	cf40d0e2
+68tdbh3m	2j0w16be:src/park.rs	<Jobs as Hostless>::turn_ended	623e4e13
+68tdbh3m	2j0w16be:src/park.rs	park_workers	db03035a
+69cvmttm	2j0w16be:src/error.rs	<Error as From<AgentError>>::from	ddd3ff47
+69cvmttm	2j0w16be:src/error.rs	<Error as From<CallRefused>>::from	859aa85e
+69cvmttm	2j0w16be:src/error.rs	<Error as From<Halted>>::from	8a2ca482
+69cvmttm	2j0w16be:src/error.rs	<Error as From<OsError>>::from	f75e3bef
+69cvmttm	2j0w16be:src/error.rs	<Error as From<Unfound>>::from	f2d14882
+69cvmttm	2j0w16be:src/error.rs	<Error as From<fair_base::Unreadable>>::from	d4164197
+69cvmttm	2j0w16be:src/error.rs	<Error as From<fair_carry::CarryError>>::from	37285326
+69cvmttm	2j0w16be:src/error.rs	<Error as From<fair_protocol::Error>>::from	fc53419e
+69cvmttm	2j0w16be:src/error.rs	<Error as From<fair_run::RunError>>::from	ea612b48
+69cvmttm	2j0w16be:src/error.rs	HostError	1f8e7683
 6c0tvymc	fyqyefp0:src/hosts.rs	StartedHost	e5a57929
+6cbydan1	2j0w16be:src/park.rs	hostless_note	2cff4377
 6hp3x3gw	w79wcdya:src/lib.rs	PatchFaultKind	476f8489
 6hp3x3gw	w79wcdya:src/patch.rs	<PatchFault as From<Fault>>::from	e9d1b5d9
 6mfqewr7	w79wcdya:src/worktrees.rs	Git::link_checkout	90e98c70
@@ -155,6 +257,7 @@
 6mfqewr7	w79wcdya:src/worktrees.rs	remove_lock	bee8dc8f
 6mfqewr7	w79wcdya:src/worktrees.rs	sidecar_path	86f91b95
 6mfqewr7	w79wcdya:src/worktrees.rs	write	06661227
+6vpnvg77	2j0w16be:src/host/mod.rs	WATCH_TICK	67fdeb09
 6x88hq5t	w79wcdya:src/walk.rs	<Listed as Delegate>::can_recurse	49c457d2
 6x88hq5t	w79wcdya:src/walk.rs	<Listed as Delegate>::emit	d57d1558
 6x88hq5t	w79wcdya:src/walk.rs	Listed	30ec9f49
@@ -163,10 +266,28 @@
 6x88hq5t	w79wcdya:src/walk.rs	global_file	04798846
 6za0f0mt	w79wcdya:src/names.rs	RefName::remote_branch	6199e1cd
 6zdj56vs	waqsy26z:src/lib.rs	ParamPath	cc64832b
+6zn8xy2c	2j0w16be:src/host/edge/mod.rs	<Host as Service>::cancel	6b1e99d9
+6zn8xy2c	2j0w16be:src/host/edge/mod.rs	<Host as Service>::commit	26778caf
+6zn8xy2c	2j0w16be:src/host/edge/mod.rs	<Host as Service>::extend	870edfd5
+6zn8xy2c	2j0w16be:src/host/edge/mod.rs	<Host as Service>::override_reading	26044abe
+6zn8xy2c	2j0w16be:src/host/edge/mod.rs	<Host as Service>::pause	d47a3e9e
+6zn8xy2c	2j0w16be:src/host/edge/mod.rs	<Host as Service>::resume	9a39784b
+6zn8xy2c	2j0w16be:src/host/edge/mod.rs	<Host as Service>::run	5ca00996
+6zn8xy2c	2j0w16be:src/host/edge/mod.rs	<Host as Service>::step	6a058374
+6zn8xy2c	2j0w16be:src/host/edge/mod.rs	<Host as Service>::undo	98b540a5
+72jf9tmf	2j0w16be:src/host/mod.rs	Host::start	4c284bbe
+72jf9tmf	2j0w16be:src/host/mod.rs	Host::started	4559b155
+72jf9tmf	2j0w16be:src/host/mod.rs	Job	98bdf155
+72jf9tmf	2j0w16be:src/host/owner.rs	fresh	0d3253c4
+72jf9tmf	2j0w16be:src/host/store.rs	Read::ran	f63e47ad
 76a0b539	fyqyefp0:src/socket.rs	PLUGIN_PROTOCOL_ENV	fc294b0b
 788y2yjp	fyqyefp0:src/hosts.rs	Hostless	c5fffd9b
 788y2yjp	fyqyefp0:src/hosts.rs	Hostless::session_ended	ce6926c0
 788y2yjp	fyqyefp0:src/hosts.rs	Hostless::turn_ended	e7e974b6
+7cx7x56m	2j0w16be:src/host/oversee.rs	Owner::idle_pass	947251a1
+7d64b15y	2j0w16be:src/host/owner.rs	Owner::save	229ff53b
+7e6jk47c	2j0w16be:src/leftovers.rs	Jobs::orphans	6f2b96e1
+7e6jk47c	2j0w16be:src/leftovers.rs	checkout_jobs	1c2d2500
 7g3jx8t2	w79wcdya:src/open.rs	ORIGIN	179d24f7
 7gsxtjev	fyqyefp0:src/calls.rs	Step	cbb68965
 7gsxtjev	fyqyefp0:src/service.rs	Service::step	e2ff2c17
@@ -196,7 +317,20 @@
 82epzk42	fyqyefp0:src/who.rs	JobStanding::is_active	c7d6ae6f
 82zr1ke1	fyqyefp0:src/calls.rs	Reading	5248e802
 82zr1ke1	fyqyefp0:src/service.rs	Service::reading	01720d3d
+867wth0h	2j0w16be:src/host/crew.rs	Stalled	8367e368
+867wth0h	2j0w16be:src/host/oversee.rs	Owner::raise_stall	59d69a51
+867wth0h	2j0w16be:src/host/oversee.rs	Owner::stall	9ea0aa59
+867wth0h	2j0w16be:src/host/oversee.rs	Owner::stalls_moved	80ee4c75
+867wth0h	2j0w16be:src/host/oversee.rs	Owner::unstall	f3f2378b
 87gbrkza	fyqyefp0:src/events.rs	Fact::supervisor_actionable	c8ee7ed3
+88g5kymc	2j0w16be:src/host/edge/mod.rs	Host::on_owner	b959b1cb
+88g5kymc	2j0w16be:src/host/edge/mod.rs	Host::settles	e9fd94c6
+88g5kymc	2j0w16be:src/host/owner.rs	Calls::ask	72cabe83
+88g5kymc	2j0w16be:src/host/owner.rs	DeferredReply	665af521
+88g5kymc	2j0w16be:src/host/owner.rs	Owner::flush	50b40cb7
+88g5kymc	2j0w16be:src/host/owner.rs	Promise	0c636f4c
+88g5kymc	2j0w16be:src/host/owner.rs	Promise::keep	a7550d4a
+88g5kymc	2j0w16be:src/host/owner.rs	stopped	5643d86b
 8d3t40m3	gca7t70w:src/checkout.rs	discover	b42dfdb6
 8d3t40m3	gca7t70w:src/checkout.rs	unopened	0908c48d
 8ecmj0n5	fyqyefp0:src/who.rs	UserDir::link	9102b6d9
@@ -204,6 +338,8 @@
 8f72ycg8	w79wcdya:src/run.rs	Repo::run	86d3291f
 8qt4ytbk	w79wcdya:src/names.rs	is_ending	f5367d6c
 8t4rqwx7	fyqyefp0:src/views.rs	TaskBrief	0f4606aa
+8tdt679f	2j0w16be:src/host/edge/known.rs	Worker::reviewer	6eb129dc
+8tdt679f	2j0w16be:src/ids.rs	Who	e7243244
 8yqm6bxd	waqsy26z:tests/facts_invariants.rs	arg_place_and_call_fact_receiver_and_inputs	bee26841
 90aycy1s	8dwepmsg:src/ties/table.rs	TiesEditing::restamp_same	8d248de0
 93gbxqwz	waqsy26z:src/lib.rs	<Segment as From<&str>>::from	4efd1d01
@@ -218,8 +354,14 @@
 9pd3vjnz	fyqyefp0:src/events.rs	Event::heed	6c48bcee
 9tjyrjnq	fyqyefp0:src/who.rs	OnDisk::home	0c093a24
 9tjyrjnq	fyqyefp0:src/who.rs	UserDir::home	4d65fd50
+9tq4x6bn	2j0w16be:src/events.rs	Events::open	462d165d
+9tq4x6bn	2j0w16be:src/events.rs	Events::show	7bced487
+9tq4x6bn	2j0w16be:src/events.rs	Events::waits	dec7cede
+9tq4x6bn	2j0w16be:src/events.rs	Events::waits_of	6fa81bbd
 9y0198dk	fyqyefp0:src/who.rs	Home::roles	284ff0e3
 a1ecrk6y	8dwepmsg:src/ties/table.rs	TiesEditing::restamp_same	8d248de0
+a1skthg7	2j0w16be:src/host/supervise.rs	Owner::supervisor_open	5fe634d3
+a1skthg7	2j0w16be:src/host/supervise.rs	Owner::supervisor_open_events	f99fae38
 a5972zkh	fyqyefp0:src/who.rs	Caller::among	374bc956
 a5cxvcn4	waqsy26z:tests/facts_invariants.rs	def_path_and_item_ref_display_and_accessors	c957cd04
 a8zs660j	fyqyefp0:src/who.rs	Returns	6f08d611
@@ -234,6 +376,10 @@ af6vgz1w	fyqyefp0:src/calls.rs	Holds	57537481
 af6vgz1w	fyqyefp0:src/service.rs	Service::holds	3cfa256f
 akm0f8rr	fyqyefp0:src/who.rs	Home::unrecorded	7f760ae8
 an7m6fcb	waqsy26z:src/lib.rs	CallPaths::followed	974b8a35
+ap9x1rvm	2j0w16be:src/error.rs	<Error as Fails>::failure	c0a3b4b5
+ap9x1rvm	2j0w16be:src/error.rs	<Error as From<Error>>::from	6a1274b8
+ap9x1rvm	2j0w16be:src/error.rs	<Error as fair_base::Parts<P>>::parts	b1bda13e
+ap9x1rvm	2j0w16be:src/error.rs	Error	1400b1e4
 apbwwkx1	waqsy26z:src/lib.rs	<DefPath as fmt::Display>::fmt	9ed33f5a
 are1b0hb	fyqyefp0:src/events.rs	HostOp	c18ff5b9
 atk4eggw	8dwepmsg:src/confirmed.rs	ConfirmedTable::look	5dfb857a
@@ -255,6 +401,26 @@ b0j959bf	fyqyefp0:src/who.rs	ListedSession::launched_as	a974d540
 b0j959bf	fyqyefp0:src/who.rs	ListedSession::runtime_id	f82ec02b
 b0s9t5jg	w79wcdya:src/checkout.rs	CheckoutIo::tracked	c5d97d75
 b0s9t5jg	w79wcdya:src/land.rs	GitWriter::in_the_way	6a79fb33
+b5gnwj42	2j0w16be:src/host/edge/mod.rs	<Host as Service>::ask	27d2e710
+b5gnwj42	2j0w16be:src/host/oversee.rs	Owner::pushed_on	629948da
+b5gnwj42	2j0w16be:src/host/oversee.rs	Owner::waits_on_check	749941c0
+b5gnwj42	2j0w16be:src/host/oversee.rs	Owner::waits_on_person	0854fa2f
+b5gnwj42	2j0w16be:src/host/oversee.rs	Owner::waits_on_question	2f727137
+b640rnm1	2j0w16be:src/host/mod.rs	Options::production	1512a050
+b640rnm1	2j0w16be:src/host/mod.rs	Options::unpack	2f3ad2f3
+b640rnm1	2j0w16be:src/host/mod.rs	Testing	c873035d
+b640rnm1	2j0w16be:src/jobs.rs	Jobs	3ff7ec53
+b640rnm1	2j0w16be:src/jobs.rs	Jobs::new	4dafdb07
+b640rnm1	2j0w16be:src/jobs.rs	Jobs::opening	95853c67
+b640rnm1	2j0w16be:src/jobs.rs	Jobs::opening_for	4ad8e547
+b640rnm1	2j0w16be:src/jobs.rs	Jobs::run_adapters	21784948
+b640rnm1	2j0w16be:src/jobs.rs	Jobs::write_derived	2a3c2f2d
+b640rnm1	2j0w16be:src/opening.rs	GIT_BOUND	81aa5e49
+b640rnm1	2j0w16be:src/opening.rs	GIT_MARK	0afcdbc7
+b640rnm1	2j0w16be:src/opening.rs	IDENTITY	ea9d76b5
+b640rnm1	2j0w16be:src/opening.rs	open	3a92b37e
+b640rnm1	2j0w16be:src/opening.rs	opening	f62be26d
+b640rnm1	2j0w16be:src/opening.rs	start	ecc1ba7a
 b675h66j	fyqyefp0:src/who.rs	<OrchestratorEnv as fair_form::Format>::Fault	94d07830
 b675h66j	fyqyefp0:src/who.rs	<OrchestratorEnv as fair_form::Format>::read	bc7da0b0
 b675h66j	fyqyefp0:src/who.rs	EnvCommand	cef4f38a
@@ -267,6 +433,12 @@ b675h66j	fyqyefp0:src/who.rs	tests::user_dir_orchestrator_fake_builders_honor_en
 b675h66j	fyqyefp0:src/who.rs	tests::user_dir_orchestrator_reads_xdg_config_and_env_override	9737c8cd
 b79wf7g4	fyqyefp0:src/views.rs	CrewMember	73578239
 b7ay0c4z	w79wcdya:src/error.rs	<GitError as From<fair_os::OsError>>::from	8a277b9a
+bac4stgq	2j0w16be:src/host/owner.rs	CALLS	967c9bf3
+bac4stgq	2j0w16be:src/host/owner.rs	Calls	bcffcfec
+bac4stgq	2j0w16be:src/host/owner.rs	Calls::send	10bd01f3
+bac4stgq	2j0w16be:src/host/owner.rs	Calls::sender	4e00e94c
+bac4stgq	2j0w16be:src/host/owner.rs	Input	1f418942
+bbxqf5n5	2j0w16be:src/ids.rs	Who::slot_id	9d6b40e7
 bd48sp2s	fyqyefp0:src/views.rs	SlotNotice	ee8023e1
 be2fdrjs	waqsy26z:src/lib.rs	CallPaths::is_passed	04454386
 bgkkcq11	w79wcdya:src/names.rs	PathRule::holds	fe8d718f
@@ -282,6 +454,7 @@ bkw4mqp3	w79wcdya:src/names.rs	RefName::remotes	b2a5aa19
 bmz8zvyw	fyqyefp0:src/who.rs	OnRecord	294f8723
 bq6sd71y	w79wcdya:src/names.rs	FileEnding::__fixed	632b3bf4
 bxcb7gjw	fyqyefp0:src/ids.rs	EventId::next	d03ddeb7
+by71fbjr	2j0w16be:src/host/supervise.rs	Owner::supervisor_turn_ended	ef1f53d4
 byjg2e60	fyqyefp0:src/mode.rs	<HostMode as fair_base::Word>::word	048570b2
 byjg2e60	fyqyefp0:src/mode.rs	<HostMode as std::fmt::Display>::fmt	d2f2fa79
 byjg2e60	fyqyefp0:src/mode.rs	<HostMode as std::str::FromStr>::Err	8b08cc84
@@ -291,6 +464,7 @@ byjg2e60	fyqyefp0:src/mode.rs	HostMode::is_external	8af63bed
 byjg2e60	fyqyefp0:src/mode.rs	HostMode::name	23560cd3
 byjg2e60	fyqyefp0:src/mode.rs	HostMode::serves_step	6b5b4959
 byvbnxsa	waqsy26z:src/lib.rs	NameUse	38857666
+c27mdnp9	2j0w16be:src/jobs.rs	Jobs::launcher	89170402
 c2smexx6	674a96cb
 c2smexx6	8dwepmsg:src/confirmed.rs	Of	fb354287
 caqnq4xb	fyqyefp0:src/calls.rs	Jobs	17bfb26d
@@ -309,14 +483,20 @@ d1a96nxs	w79wcdya:src/names.rs	is_env_mark	c04bceb5
 d1k409xa	fyqyefp0:src/who.rs	OnDisk::jobs	2fadc63e
 d2jmtfd5	fyqyefp0:src/calls.rs	Bind	e7b36de3
 dbpd6krb	waqsy26z:src/lib.rs	FORMAT_VERSION	1d7ae804
+dbxf1ay8	2j0w16be:src/host/edge/external.rs	snapshot_poll	6857a416
 dfk3zydc	8dwepmsg:src/confirmed.rs	<ConfirmedTable as Format>::Fault	97efdb41
 dhsdna0n	fyqyefp0:src/views.rs	SlotKind::returns	2ef824bd
 djan410m	waqsy26z:src/lib.rs	CallPaths::followed	974b8a35
 djmj91am	waqsy26z:src/lib.rs	CallPaths	946dcc44
+dkfdeg9n	2j0w16be:src/ids.rs	Who::from_slot	bb5fbb0e
 dkmk6qqj	fyqyefp0:src/calls.rs	RunCarry	c29d1d48
 dkmk6qqj	fyqyefp0:src/statements.rs	ScopedRun	cb25502f
+dpbe7fcs	2j0w16be:src/host/owner.rs	Owner::remove_worktree_later	0cd98633
 dq2bdept	fyqyefp0:src/views.rs	CheckReply	5ae9dee3
+dspt6tty	2j0w16be:src/host/crew.rs	Turn	e52e0346
 dtzb4zh9	8dwepmsg:src/ties/table.rs	TiesEditing::restamp_same	8d248de0
+dzs5twwn	2j0w16be:src/error.rs	<SupervisorUnresolved as Fails>::failure	4f4bcee3
+dzs5twwn	2j0w16be:src/error.rs	SupervisorUnresolved	67475efc
 e0tcagx2	fyqyefp0:src/calls.rs	Brief	38bc323c
 e0tcagx2	fyqyefp0:src/service.rs	Service::brief	b8e2a1aa
 e1pxhrjx	w79wcdya:src/land.rs	Brought	aac44c47
@@ -332,6 +512,7 @@ e8dpegtx	fyqyefp0:src/who.rs	UserDir::jobs	ef81ee4b
 e8dpegtx	fyqyefp0:src/who.rs	tests::a_job_folder_that_reads_as_no_checkout_is_left_out_and_keeps_its_link_until_it_goes	63abf240
 e8dpegtx	fyqyefp0:src/who.rs	tests::a_job_link_goes_once_a_file_stands_where_a_folder_of_its_path_was	8f7a0740
 e8dpegtx	fyqyefp0:src/who.rs	tests::a_job_link_stays_while_its_repository_does_not_open_and_goes_with_its_folder	d757196e
+ea2rqzgm	2j0w16be:src/host/lanes.rs	Threads::run	9ad5d96c
 ecsss0n8	w79wcdya:src/gitlink.rs	MODULES	7c6b973a
 ecsss0n8	w79wcdya:src/gitlink.rs	linked	2a67b2ee
 ecsss0n8	w79wcdya:src/gitlink.rs	module_name	795476b7
@@ -345,9 +526,25 @@ ejhgvs6w	fyqyefp0:src/who.rs	Parked::done_for	031b54bd
 ejhgvs6w	fyqyefp0:src/who.rs	tests::a_parked_record_with_no_state_is_not_done_until_it_is_finished	4f503c75
 ejpv5n80	waqsy26z:src/lib.rs	CallBlock	48eb3bf4
 ekgyr8sa	fyqyefp0:src/calls.rs	ServedCall	c2ddfed3
+eks25f7w	2j0w16be:src/host/edge/statements.rs	Assignment	a6eec1f7
+eks25f7w	2j0w16be:src/host/edge/statements.rs	Assignment::read	01b48bab
+eksqhp5v	2j0w16be:src/error.rs	<StateAside as Fails>::failure	4f4bcee3
+eksqhp5v	2j0w16be:src/error.rs	StateAside	284dcb2b
+eksqhp5v	2j0w16be:src/error.rs	StateUnread	46114708
+eksqhp5v	2j0w16be:src/host/store.rs	Aside	4de5e8f7
+eksqhp5v	2j0w16be:src/host/store.rs	CrewBody	6c2786bf
+eksqhp5v	2j0w16be:src/host/store.rs	CrewLine	db386068
+eksqhp5v	2j0w16be:src/host/store.rs	CrewOf	367dad4b
+eksqhp5v	2j0w16be:src/host/store.rs	Read	36de6b66
+eksqhp5v	2j0w16be:src/host/store.rs	Store::crew_of	08cbc291
+eksqhp5v	2j0w16be:src/host/store.rs	Store::open	46cfe009
+eksqhp5v	2j0w16be:src/host/store.rs	Store::peek	d2f374c4
+eksqhp5v	2j0w16be:src/host/store.rs	Store::read	64a2082c
+eksqhp5v	2j0w16be:src/host/store.rs	Unread	e401e2bd
 erdmttb2	fyqyefp0:src/who.rs	JobSession::FILE	5fc0c491
 erdmttb2	fyqyefp0:src/who.rs	JobSession::read_all	9c7241c5
 erdmttb2	fyqyefp0:src/who.rs	OnDisk::sessions	a55f2929
+et4qd6f4	2j0w16be:src/host/lanes.rs	Lane	f255021c
 ev5fj5jh	w79wcdya:src/store.rs	Gix::git_dir	a70b4843
 evqepgys	w79wcdya:src/names.rs	is_ref	64ec51bf
 ewkf6ymq	w79wcdya:src/trees.rs	write_tree	2073e9a8
@@ -435,22 +632,76 @@ fazgkrn3	waqsy26z:src/lib.rs	ParamPath::MAX_DEPTH	f8a84444
 fbbwy368	fyqyefp0:src/who.rs	KindFacts::ACCESS	efda798e
 fbbwy368	fyqyefp0:src/who.rs	SessionKind::access	b06ce19a
 fbbwy368	fyqyefp0:src/who.rs	kinds::ACCESS	acf68668
+fbp6eyb0	2j0w16be:src/host/crew.rs	Crew::next_reader	13d911b8
+fbp6eyb0	2j0w16be:src/ids.rs	ReaderNo	6651a548
 fc1v37sp	w79wcdya:src/checkout.rs	CheckoutIo::staged	cfc705f7
 fc1v37sp	w79wcdya:src/land.rs	GitWriter::changed_by_person	49da1258
 fd313v9c	w79wcdya:src/error.rs	<GitError as Fails>::failure	e3d63d75
 fdqbnypd	waqsy26z:tests/facts_invariants.rs	lift_index_round_trips_full_payload_and_rejects_bad_headers	7571f368
+fgfmybys	2j0w16be:src/host/lanes.rs	<SlowWork as fmt::Debug>::fmt	cdedc4a7
+fgfmybys	2j0w16be:src/host/lanes.rs	Parked	02182e0a
+fgfmybys	2j0w16be:src/host/lanes.rs	Piece	93105cef
+fgfmybys	2j0w16be:src/host/lanes.rs	Runner	ec487086
+fgfmybys	2j0w16be:src/host/lanes.rs	Runner::parked	50c72dd3
+fgfmybys	2j0w16be:src/host/lanes.rs	Runner::run	c2173a79
+fgfmybys	2j0w16be:src/host/lanes.rs	Runner::settles	f15c782e
+fgfmybys	2j0w16be:src/host/lanes.rs	Runner::threads	91bc63c7
+fgfmybys	2j0w16be:src/host/lanes.rs	SlowWork	1239a186
+fgfmybys	2j0w16be:src/host/lanes.rs	SlowWork::finish	0b672a85
+fgfmybys	2j0w16be:src/host/lanes.rs	SlowWork::hold	569bc7af
+fgfmybys	2j0w16be:src/host/lanes.rs	SlowWork::holding	203d8213
+fgfmybys	2j0w16be:src/host/lanes.rs	SlowWork::in_order	277eb4c5
+fgfmybys	2j0w16be:src/host/lanes.rs	SlowWork::parked	acc276b3
+fgfmybys	2j0w16be:src/host/lanes.rs	SlowWork::sent	350aae68
+fgfmybys	2j0w16be:src/host/lanes.rs	SlowWork::waiting	e3072764
+fgfmybys	2j0w16be:src/host/lanes.rs	SlowWork::with	75e954e9
+fgfmybys	2j0w16be:src/host/owner.rs	Owner::lane	5dfeaea6
 fjgtd60z	w79wcdya:src/history.rs	Queued	698b2ea2
 fjzgm0t1	fyqyefp0:src/service.rs	Service::review	8a0f4be0
 fma1hcbh	fyqyefp0:src/calls.rs	<Reached as Replies>::from_reply	e8dd4429
 fma1hcbh	fyqyefp0:src/calls.rs	<Result<T, Error> as Replies>::from_reply	f96b6af6
 fma1hcbh	fyqyefp0:src/calls.rs	Replies::from_reply	9d6f9837
+fqvszpw3	2j0w16be:src/host/crew.rs	Crew::holder	785e3254
+fqvszpw3	2j0w16be:src/ids.rs	Who::works	dd9f9c0c
 ft1xt2aq	w79wcdya:src/trees.rs	own_changes	9a2b3ea3
 ftj4xz1r	fyqyefp0:src/who.rs	UserDir::session_file	3c3c60b9
 ftzfmdgf	waqsy26z:src/lib.rs	<LiftIndex as Format>::Fault	94d07830
+fvr3k742	2j0w16be:src/host/edge/mod.rs	worker_tools	ae61c336
+fvr3k742	2j0w16be:src/ids.rs	<TaskHolder as HolderKind>::kind	84693587
+fvr3k742	2j0w16be:src/ids.rs	HolderKind	cc69de7e
+fvr3k742	2j0w16be:src/ids.rs	HolderKind::kind	342761cf
+fvr3k742	2j0w16be:src/ids.rs	Who::kind	b25aad00
 fw4hb56j	fyqyefp0:src/views.rs	ListedJob	4b360d93
+fwq2zb63	2j0w16be:src/host/owner.rs	Owner::resume_finish	2362359a
 fz1md2mg	fyqyefp0:src/calls.rs	Design	56bc3cbe
 fz1md2mg	fyqyefp0:src/service.rs	Service::design	a5b25695
+g027j7rf	2j0w16be:src/host/oversee.rs	CloseAction	0b1b33d3
+g027j7rf	2j0w16be:src/host/oversee.rs	CloseAction::end	867a5ff7
+g027j7rf	2j0w16be:src/host/oversee.rs	CloseAction::why	87892ae0
+g027j7rf	2j0w16be:src/host/oversee.rs	Owner::close_holder	62687a87
+g027j7rf	2j0w16be:src/host/oversee.rs	Owner::end_holder	510da6d0
+g027j7rf	2j0w16be:src/host/oversee.rs	Owner::finish_seat_close	bdb1dcf1
+g027j7rf	2j0w16be:src/host/oversee.rs	Owner::keep_and	e1833aff
+g027j7rf	2j0w16be:src/host/oversee.rs	Owner::relaunch_session	662b065e
+g027j7rf	2j0w16be:src/host/oversee.rs	Owner::seat_ended	a8b29620
+g027j7rf	2j0w16be:src/host/oversee.rs	kept	71945f67
+g027j7rf	2j0w16be:src/host/oversee.rs	unkept_words	6ce70429
+g027j7rf	2j0w16be:src/host/owner.rs	Owner::stop_session	af220d45
+g027j7rf	2j0w16be:src/host/owner.rs	remove_worktree	1bf8faf1
+g027j7rf	2j0w16be:src/host/owner.rs	retire	98d971a9
+g293zdfe	2j0w16be:src/host/oversee.rs	Kept	167c52b8
 g44afex9	waqsy26z:src/lib.rs	CallFact::inputs	d1167cdc
+g63wqpg2	2j0w16be:src/host/mod.rs	Host::drained	4901efd5
+g63wqpg2	2j0w16be:src/host/mod.rs	Host::poke	d06072d4
+g63wqpg2	2j0w16be:src/host/mod.rs	Host::poke_sent	4793d0f3
+g63wqpg2	2j0w16be:src/host/owner.rs	<Calls as Drop>::drop	549468b6
+g63wqpg2	2j0w16be:src/host/owner.rs	Calls::drained	1e831b9c
+g63wqpg2	2j0w16be:src/host/owner.rs	Calls::observe	67c4b438
+g63wqpg2	2j0w16be:src/host/owner.rs	Calls::observe_checks_at	73bdce22
+g63wqpg2	2j0w16be:src/host/owner.rs	Owner::run	a143220f
+g63wqpg2	2j0w16be:src/host/owner.rs	Owner::settled	c3639b89
+g63wqpg2	2j0w16be:src/host/owner.rs	Owner::spawn	db885ae3
+g63wqpg2	2j0w16be:src/host/owner.rs	Owner::when_drained	46f51f69
 g9bzfczy	waqsy26z:tests/facts_invariants.rs	call_paths_followed_and_accepts_helper_laws	0d392910
 gb315tep	waqsy26z:src/lib.rs	CallPaths::is_always	45af8d96
 gcq9p5j9	fyqyefp0:src/events.rs	Fact	becacbea
@@ -464,9 +715,11 @@ gcq9p5j9	fyqyefp0:src/events.rs	Fact::opened	90e390b8
 gcq9p5j9	fyqyefp0:src/events.rs	Fact::stuck_check	df736d95
 gex43jf1	waqsy26z:src/lib.rs	ArgPlace::exact	b6f9d20f
 ghts15jg	waqsy26z:tests/facts_invariants.rs	call_paths_followed_and_accepts_helper_laws	0d392910
+gk7yz31k	2j0w16be:src/host/oversee.rs	IDLE_PASSES	bce9e8da
 gn04er3k	fyqyefp0:src/who.rs	OnDisk	f2bd52e8
 gr7scmj9	fyqyefp0:src/calls.rs	Events	6043b732
 gr7scmj9	fyqyefp0:src/service.rs	Service::events	a9a6c322
+grnm9dhn	2j0w16be:src/host/owner.rs	Owner::lane_of	f05562f8
 grtht0qz	fyqyefp0:src/service.rs	Service::commit	a5f52497
 gxyf0n72	fyqyefp0:src/socket.rs	PROTOCOL_VERSION	bb8917b8
 gyb1saxq	waqsy26z:src/lib.rs	<LiftIndex as Format>::read	28fda9e9
@@ -483,17 +736,49 @@ h2kegb88	w79wcdya:src/gitlink.rs	Reached::file	f76c3878
 h2kegb88	w79wcdya:src/objects.rs	file_at	39536116
 h4nbyg5s	fyqyefp0:src/views.rs	BriefQuestion	6ebe0e27
 h7bx23gw	waqsy26z:src/lib.rs	FieldStep	5c0054f2
+hdhnsg92	2j0w16be:src/host/edge/mod.rs	<Host as Service>::finding	b7080d00
+hdhnsg92	2j0w16be:src/host/edge/mod.rs	refusal	157b7239
+hdhnsg92	2j0w16be:src/host/edge/review.rs	read_review	6905dc41
+hdhnsg92	2j0w16be:src/host/edge/review.rs	reviewer_finding	934cfe29
+hdhnsg92	2j0w16be:src/host/edge/statements.rs	given	d2a43be8
+hdhnsg92	2j0w16be:src/host/edge/statements.rs	override_of	747ceb55
+hdhnsg92	2j0w16be:src/host/edge/statements.rs	rerun	26ec09ed
+hdhnsg92	2j0w16be:src/host/owner.rs	Owner::act	b8e91e0a
+hdhnsg92	2j0w16be:src/host/owner.rs	Owner::fault	95eb99dc
+hdhnsg92	2j0w16be:src/host/owner.rs	Owner::go	5b80eaab
+hdhnsg92	2j0w16be:src/host/owner.rs	Owner::landed	f8450350
+hdhnsg92	2j0w16be:src/host/owner.rs	Owner::moved	8a12b553
+hdhnsg92	2j0w16be:src/host/owner.rs	Owner::seat	5e838d83
+hdhnsg92	2j0w16be:src/host/owner.rs	Owner::tried	53cad6dd
+hdhnsg92	2j0w16be:src/host/owner.rs	Owner::tried_with	4d42c539
 hev3h3nf	waqsy26z:src/lib.rs	<ItemRef as fmt::Display>::fmt	6b11f267
 hfnf98zx	fyqyefp0:src/who.rs	KindFacts::PARKS	e06e3b78
 hfnf98zx	fyqyefp0:src/who.rs	SessionKind::parks	5ed5f5a1
 hfnf98zx	fyqyefp0:src/who.rs	kinds::PARKS	7e76523d
 hk5vqagg	w79wcdya:src/store.rs	find_tree	0109748e
+hndd8k6r	2j0w16be:src/host/edge/mod.rs	<Host as Service>::decide	ba364998
+hndd8k6r	2j0w16be:src/host/edge/mod.rs	decide	dd58c95e
+hndd8k6r	2j0w16be:src/host/oversee.rs	Owner::stall_decided	5acbfeb3
+hqzes5s7	2j0w16be:src/host/lanes.rs	Lane::of_read	20b46fe3
 htcg95e2	f054465c
 htzqdpnx	fyqyefp0:src/calls.rs	Pause	630deebd
 htzqdpnx	fyqyefp0:src/service.rs	Service::pause	5e20c4a2
+hv7e8mtm	2j0w16be:src/events.rs	Events::newest	a10b1974
+hv7e8mtm	2j0w16be:src/events.rs	Events::record	3af9558e
 hy2vpa30	w79wcdya:src/store.rs	Facts::logged	d79b4386
+j17df4m9	2j0w16be:src/state.rs	Runtime::aside	504a1975
+j4esrbgx	2j0w16be:src/host/owner.rs	Owner	89516b4e
+j4esrbgx	2j0w16be:src/host/owner.rs	Owner::new	85a5b48a
 j5b4bwgy	w79wcdya:src/patch.rs	FileChange::path	13610a6b
 j854762p	w79wcdya:src/history.rs	Met	2a0b419a
+ja10x9sf	2j0w16be:src/host/edge/external.rs	end_for_relaunch	aed283b9
+ja10x9sf	2j0w16be:src/host/oversee.rs	Owner::host_relaunch	6f2b513b
+ja10x9sf	2j0w16be:src/host/oversee.rs	Owner::stalled_holder	ed202a44
+ja10x9sf	2j0w16be:src/host/oversee.rs	Owner::stalled_reviewer	f094edec
+ja10x9sf	2j0w16be:src/host/oversee.rs	Owner::unwoken	bbd70103
+ja10x9sf	2j0w16be:src/host/oversee.rs	stall_words	28334174
+ja10x9sf	2j0w16be:src/host/review.rs	Owner::review_ended	e7dab1e2
+ja10x9sf	2j0w16be:src/host/review.rs	Owner::reviewer_seen	86c8a7c4
 ja964aky	fyqyefp0:src/calls.rs	<Reached as Replies>::into_reply	2202a300
 ja964aky	fyqyefp0:src/calls.rs	Replies::into_reply	fb10664c
 jags3n06	waqsy26z:tests/facts_invariants.rs	call_paths_followed_and_accepts_helper_laws	0d392910
@@ -507,13 +792,44 @@ jhed4n2r	w79wcdya:src/store.rs	<Repo as Deref>::deref	2d6e1f0c
 jhed4n2r	w79wcdya:src/store.rs	Git::local	1f18a0e6
 jhed4n2r	w79wcdya:src/store.rs	Repo	66e3d783
 jhed4n2r	w79wcdya:src/store.rs	Repo::git	a2a327fe
+jk7axekp	2j0w16be:src/host/mod.rs	room_of	43177c8d
 jpapeh8z	fyqyefp0:src/who.rs	Among::speaker	0b5628f7
+jpdtgxsb	2j0w16be:src/host/mod.rs	Host::observe_workers	cb7db5f8
+jpdtgxsb	2j0w16be:src/host/mod.rs	Host::observe_workers_at	5e0e1332
+jpdtgxsb	2j0w16be:src/host/mod.rs	OBSERVE_EVERY	209a274b
+jpdtgxsb	2j0w16be:src/host/oversee.rs	Owner::hung	63abb4e2
+jpdtgxsb	2j0w16be:src/host/oversee.rs	Owner::observed	fbc6af72
+jpdtgxsb	2j0w16be:src/host/oversee.rs	Owner::quiet_for	265c9781
+jpdtgxsb	2j0w16be:src/host/oversee.rs	Owner::restart_quiet	62bbfa90
+jpdtgxsb	2j0w16be:src/host/oversee.rs	Owner::unseated_observed	322f3450
+jpdtgxsb	2j0w16be:src/host/oversee.rs	Owner::working_observed	cc29a79c
+jpdtgxsb	2j0w16be:src/host/oversee.rs	Progress	c0e18c17
+jpdtgxsb	2j0w16be:src/host/oversee.rs	Quiet	a2624d3c
+jpdtgxsb	2j0w16be:src/host/oversee.rs	runs	42b523db
+jpdtgxsb	2j0w16be:src/host/owner.rs	Owner::observe	918160cd
+jr1dke9s	2j0w16be:src/park.rs	forget_hostless	11cba318
+jrzvz6kb	2j0w16be:src/error.rs	Error::kind	852ba15d
 jtxybmjf	fyqyefp0:src/ids.rs	SlotId::kind	02777323
 jxfyt7rg	fyqyefp0:src/who.rs	Role::tools	252b6d81
 jxfyt7rg	fyqyefp0:src/who.rs	Role::tools::<Collect as EachCall>::answered	44ecb7e7
 jxfyt7rg	fyqyefp0:src/who.rs	Role::tools::<Collect as EachCall>::served	5d97895c
 jxfyt7rg	fyqyefp0:src/who.rs	Role::tools::Collect	25ffed85
 jxfyt7rg	fyqyefp0:src/who.rs	Roles::admit	e91b5d1f
+jz3se8xm	2j0w16be:src/host/crew.rs	Crew::listed	5dea2a63
+jz3se8xm	2j0w16be:src/host/crew.rs	Crew::record	ea707efd
+jz3se8xm	2j0w16be:src/host/crew.rs	CrewRecord	a0415164
+jz3se8xm	2j0w16be:src/host/crew.rs	CrewRecord::sessions	c345a055
+jz3se8xm	2j0w16be:src/host/mod.rs	Job::record	7d4bef3f
+jz3se8xm	2j0w16be:src/host/owner.rs	Owner::record_sessions	0b14ee6d
+jz3se8xm	2j0w16be:src/ids.rs	Who::name	2d646913
+jz9txmze	2j0w16be:src/host/edge/external.rs	poll	d5301258
+jz9txmze	2j0w16be:src/host/edge/mod.rs	<Host as Service>::poll	c34dfffb
+k1ftnj0d	2j0w16be:src/ids.rs	TaskRef	9a5dc445
+k1kkkke4	2j0w16be:src/host/edge/mod.rs	<Host as Service>::quiet	9aa63534
+k1kkkke4	2j0w16be:src/host/owner.rs	Effect	3ecbf1ae
+k1kkkke4	2j0w16be:src/host/owner.rs	Effect::run	ed366152
+k1kkkke4	2j0w16be:src/host/owner.rs	Owner::quiet	33bf429d
+k1kkkke4	2j0w16be:src/host/owner.rs	Owner::send	e860a63a
 k3mrw5ee	fyqyefp0:src/who.rs	JobSession::parks	7f84f1f8
 k3mrw5ee	fyqyefp0:src/who.rs	JobSession::workers	4aff5828
 k43c00sy	w79wcdya:src/names.rs	Rule	da17a437
@@ -537,6 +853,16 @@ km8378by	fyqyefp0:src/who.rs	Caller	ffe1b3dc
 km8378by	fyqyefp0:src/who.rs	Caller::id	0bc07d32
 kpbwam6f	gca7t70w:src/checkout.rs	main_of	0c5d89ee
 kq7kd7c3	fyqyefp0:src/service.rs	Service::run	24230b3c
+kt4h1q46	2j0w16be:src/host/edge/mod.rs	<Host as Service>::reading	5a55c90b
+kt4h1q46	2j0w16be:src/host/edge/mod.rs	<Host as Service>::submit	4095e239
+kt4h1q46	2j0w16be:src/host/edge/mod.rs	<Host as Service>::ties	94135990
+kt4h1q46	2j0w16be:src/host/edge/statements.rs	Assignment::current	5580d830
+kt4h1q46	2j0w16be:src/host/edge/statements.rs	handed	d4b4e5c8
+kt4h1q46	2j0w16be:src/host/edge/statements.rs	prepare_worker_files	a2be9b9c
+kt4h1q46	2j0w16be:src/host/edge/statements.rs	submit	dc4b2df6
+kt4h1q46	2j0w16be:src/host/edge/statements.rs	ties	9f0e7b62
+ktjf112h	2j0w16be:src/park.rs	<Jobs as Hostless>::session_ended	11c039b2
+ktjf112h	2j0w16be:src/park.rs	stop_oversight	9ef6556e
 kx2bndan	w79wcdya:src/lib.rs	Unmoved	b174fc15
 m2x5h5we	fyqyefp0:src/events.rs	Ruling::answer_to	70680f5a
 m5n2jq7w	fyqyefp0:src/service.rs	Service::feed_closed	398b3f84
@@ -548,19 +874,35 @@ mevqqkm3	fyqyefp0:src/socket.rs	HostSocket::mark_restart	9b6c6b22
 mevqqkm3	fyqyefp0:src/who.rs	OnDisk::standing	aeef1346
 mf3hmkb4	fyqyefp0:src/calls.rs	Connection::feed	3133a909
 mf3hmkb4	fyqyefp0:src/service.rs	Service::feed	9cd8b96d
+mgwx2sr6	2j0w16be:src/host/edge/known.rs	Worker::seat	a3f4368f
+mgwx2sr6	2j0w16be:src/host/mod.rs	serving_seat	096cdee5
+mgwx2sr6	2j0w16be:src/ids.rs	Who::seat	fde81eb0
+mm5vesx2	2j0w16be:src/jobs.rs	Jobs::commit	42621dc6
 mn0wcqrd	fyqyefp0:src/statements.rs	RunScope	d49a122c
 mnbevtf1	8dwepmsg:src/ties/table.rs	TiesEditing::restamp_same	8d248de0
 mpcb77hj	fyqyefp0:src/views.rs	Ran	de71690a
+mqfa3wcj	2j0w16be:src/host/review.rs	Owner::reviewer_launched	0af9d8ed
+mqfa3wcj	2j0w16be:src/host/review.rs	ReviewHearer	c49dc3a9
+mqfa3wcj	2j0w16be:src/host/review.rs	answer	c800a0f5
 ms1a4aj1	fyqyefp0:src/views.rs	NextStep	16cc8087
 msfw6n7h	w79wcdya:src/names.rs	RefName::steps_under	c3b1193f
 mxhgpnjt	w79wcdya:src/history.rs	paths	f0233d95
 mz21j8vj	fyqyefp0:src/calls.rs	Show	45f895c6
 mz21j8vj	fyqyefp0:src/service.rs	Service::show	70f3b461
+mz2wsy1b	2j0w16be:src/host/owner.rs	Owner::read_head	9523bbf8
+mz2wsy1b	2j0w16be:src/host/owner.rs	Owner::seen	8d8dfb97
+mz2wsy1b	2j0w16be:src/host/owner.rs	Owner::took	00b53533
 n2fnv5c4	fyqyefp0:src/calls.rs	Undo	25e853c5
 n2fnv5c4	fyqyefp0:src/service.rs	Service::undo	a05e189d
+n4kp0njq	2j0w16be:src/host/store.rs	COMPACT_AT	9c9a18db
 n4r36c8v	waqsy26z:src/lib.rs	Implements	2d927ebf
 nang3awb	fyqyefp0:src/events.rs	Stall::offers	9d025518
+nbb6k5fj	2j0w16be:src/host/supervise.rs	Owner::open_supervisor	54119a3e
+nbb6k5fj	2j0w16be:src/host/supervise.rs	Owner::supervise	c330e88a
+nbb6k5fj	2j0w16be:src/host/supervise.rs	Owner::supervisor_released	a7993ef1
+nbb6k5fj	2j0w16be:src/host/supervise.rs	Owner::supervisor_seen	e3d6bb52
 nbhrvdg1	w79wcdya:src/patch.rs	FileChange::rename	00969639
+nk4v15xp	2j0w16be:src/events.rs	Events::end	3d199579
 np7e71zq	fyqyefp0:src/calls.rs	TurnEnds	b7f23f43
 np7e71zq	fyqyefp0:src/service.rs	Service::turn_ends	35f94bb2
 nvhrs77w	w79wcdya:src/checkout.rs	Held	70e4d2cc
@@ -577,25 +919,75 @@ nvjm61az	w79wcdya:src/patch.rs	write_hunk	2ff926c3
 nvxabg8a	w79wcdya:src/land.rs	GitWriter::undo	f3ff4a5a
 nwy1mskq	w79wcdya:src/history.rs	range	43ecc12e
 nxr87z71	w79wcdya:src/names.rs	is_reflog_reason	0b1835b4
+nyrfzbnw	2j0w16be:src/host/edge/hostless.rs	attention	3e2c2f62
+nyrfzbnw	2j0w16be:src/jobs.rs	Jobs::attention	c6899462
 nzrryjmt	w79wcdya:src/names.rs	MarkerLabel::__fixed	9577ffe5
+p0hm7sb3	2j0w16be:src/host/crew.rs	Crew	d0cbd48c
+p0hm7sb3	2j0w16be:src/host/crew.rs	Crew::get	41bb77b0
+p0hm7sb3	2j0w16be:src/host/crew.rs	Crew::get_mut	3df13a51
+p0hm7sb3	2j0w16be:src/host/crew.rs	Crew::iter	c8c94887
+p0hm7sb3	2j0w16be:src/host/crew.rs	Crew::iter_mut	66e9d729
+p0hm7sb3	2j0w16be:src/host/crew.rs	Crew::of	a0139d76
+p0hm7sb3	2j0w16be:src/host/crew.rs	Crew::of_seat	81046d42
+p0hm7sb3	2j0w16be:src/host/crew.rs	Crew::reader	1d877cf8
+p0hm7sb3	2j0w16be:src/host/crew.rs	Crew::remove	2ac0472f
+p0hm7sb3	2j0w16be:src/host/crew.rs	Crew::unbind	47ba0828
+p0hm7sb3	2j0w16be:src/host/crew.rs	Member	d248244a
+p7y1hht3	2j0w16be:src/events.rs	Feeds	bf921de8
+p7y1hht3	2j0w16be:src/events.rs	Feeds::close	e62adc76
+p7y1hht3	2j0w16be:src/events.rs	Feeds::connect	41486d28
+p7y1hht3	2j0w16be:src/events.rs	Feeds::hand	8c96e169
+p7y1hht3	2j0w16be:src/events.rs	Feeds::listen	c3a90cda
+p7y1hht3	2j0w16be:src/events.rs	Feeds::save_failed	ac00be8d
+p7y1hht3	2j0w16be:src/events.rs	Feeds::saved	81f24114
+p7y1hht3	2j0w16be:src/events.rs	Feeds::send	2e439b21
+p7y1hht3	2j0w16be:src/events.rs	Feeds::tell	ad6e1cc8
+p7y1hht3	2j0w16be:src/host/edge/mod.rs	<Host as Service>::feed	74b28131
+p7y1hht3	2j0w16be:src/host/owner.rs	Owner::listen	34e5d234
+p7y1hht3	2j0w16be:src/host/owner.rs	Owner::say_to	c44278d4
+p7y1hht3	2j0w16be:src/host/owner.rs	Owner::tell	824787c8
+p7y1hht3	2j0w16be:src/host/owner.rs	Owner::tell_sent_back	37d405b8
 p96n9rv2	fyqyefp0:src/views.rs	EventWaits	e3864342
 pa9zwagd	fyqyefp0:src/events.rs	FeedItem	84c9caf7
 pa9zwagd	fyqyefp0:src/events.rs	FeedItem::event_id	7646e32e
 pa9zwagd	fyqyefp0:src/events.rs	FeedItem::into_worker	ce3dea1d
+pb0rxma3	2j0w16be:src/host/crew.rs	Crew::mint_worker	74826b91
+pb0rxma3	2j0w16be:src/host/crew.rs	Crew::seat	447f4064
+pb0rxma3	2j0w16be:src/host/edge/external.rs	finish_claim_slot	446c5daa
 pb3k9wpf	waqsy26z:src/lib.rs	CodeOrigin::is_source	fa6d78a4
 pbjka8v2	waqsy26z:tests/facts_invariants.rs	arg_place_and_call_fact_receiver_and_inputs	bee26841
 pdwhzzb5	fyqyefp0:src/events.rs	Told::wakes	003f62ee
 pena9h94	fyqyefp0:src/who.rs	Parked::FILE	62ab6e1e
 pena9h94	fyqyefp0:src/who.rs	Parked::read	185cc67d
+pgj0yjf2	2j0w16be:src/host/owner.rs	Owner::worker_check_ended	20db8e40
+pgj0yjf2	2j0w16be:src/host/store.rs	Awaited::is_asked_again	bb9f7d12
 pngah4w4	waqsy26z:tests/facts_invariants.rs	code_origin_predicates_satisfy_partition_and_implications	b4ecc0f3
+ppgk29qj	2j0w16be:src/watch.rs	<Watcher as Drop>::drop	84b7a856
+ppgk29qj	2j0w16be:src/watch.rs	Watcher	b06510a2
+ppgk29qj	2j0w16be:src/watch.rs	Watcher::start	6c726110
 ppj07zph	fyqyefp0:src/who.rs	Home	84157dc7
 ppj07zph	fyqyefp0:src/who.rs	Home::root	4c4c7af2
+pqgq0mn7	2j0w16be:src/documents.rs	<LeftJob as fmt::Display>::fmt	9280917b
+pqgq0mn7	2j0w16be:src/documents.rs	LeftJob	de95d9cc
+pqgq0mn7	2j0w16be:src/documents.rs	LeftJob::new	90565cf6
 pqyhy8d9	w79wcdya:src/store.rs	LEGACY_OPENINGS	920303d2
 pqyhy8d9	w79wcdya:src/store.rs	sweep_legacy	cf34c45c
 ptmdq53n	w79wcdya:src/checkout.rs	FileMove::held	864163a9
 ptmdq53n	w79wcdya:src/checkout.rs	FileMove::held::blob	9dc8fe9e
 ptsy98j0	w79wcdya:src/checkout.rs	ExcludeFile::remove	c306e70e
+pv4ec72b	2j0w16be:src/events.rs	Drain	5eed81b1
+pv4ec72b	2j0w16be:src/events.rs	Events::drain	25e3d9a5
+pv4ec72b	2j0w16be:src/events.rs	Events::push	79e01f93
+pv6mjcwz	2j0w16be:src/host/crew.rs	Crew::clear	d7991bfa
+pv6mjcwz	2j0w16be:src/host/owner.rs	Owner::ending	60862438
 pw6bvrv9	w79wcdya:src/gitlink.rs	Submodule	1486ac2b
+pw71sa70	2j0w16be:src/events.rs	Events	d4414b03
+pw71sa70	2j0w16be:src/events.rs	Events::empty	fbe4b79b
+pw71sa70	2j0w16be:src/events.rs	Events::find	760c3bb1
+pw71sa70	2j0w16be:src/events.rs	Events::iter	ad30534e
+pw71sa70	2j0w16be:src/events.rs	Events::pending	a6e9fa98
+pw71sa70	2j0w16be:src/events.rs	Events::read	7462d5b9
+pw71sa70	2j0w16be:src/events.rs	Events::since	ce4f5d95
 pwzmjmdg	fyqyefp0:src/calls.rs	<ToolWord as fair_agent::McpTool>::word	944e43d6
 pwzmjmdg	fyqyefp0:src/calls.rs	Call	7fa0dff9
 pwzmjmdg	fyqyefp0:src/calls.rs	Call::LONG_RESULT	1455a34a
@@ -622,19 +1014,56 @@ pwzmjmdg	fyqyefp0:src/calls.rs	seal::Sealed	296b77f4
 px2wr8xp	fyqyefp0:src/socket.rs	HostClient	b76c261e
 px2wr8xp	fyqyefp0:src/socket.rs	HostClient::exchange	514538f0
 px2wr8xp	fyqyefp0:src/socket.rs	HostClient::reply	1cc7cd88
+pz1qb6bb	2j0w16be:src/host/edge/mod.rs	<Host as Service>::check	98aead2f
+pz1qb6bb	2j0w16be:src/host/edge/statements.rs	STANDS_LOOK	4cdacddb
+pz1qb6bb	2j0w16be:src/host/edge/statements.rs	check	631074f5
+pz1qb6bb	2j0w16be:src/host/edge/statements.rs	left	608372a4
+pz1qb6bb	2j0w16be:src/host/edge/statements.rs	resolve_check_ask	76e515c4
+pz1qb6bb	2j0w16be:src/host/edge/statements.rs	result_of	50f9a811
+pz1qb6bb	2j0w16be:src/host/edge/statements.rs	tests::a_result_that_comes_while_the_call_gives_up_is_its_answer	9dfb1c6d
+pz1qb6bb	2j0w16be:src/host/mod.rs	CHECK_WAIT	c8e585bd
+pz1qb6bb	2j0w16be:src/host/mod.rs	Host::observe_checks_at	2b6b5858
+pz1qb6bb	2j0w16be:src/host/oversee.rs	Owner::check_stopped	586a3d61
+pz1qb6bb	2j0w16be:src/host/oversee.rs	Owner::observe_checks	d698d14b
 pzx1k1a5	fyqyefp0:src/views.rs	ReviewReply	ca97f7c7
+pzyggw4x	2j0w16be:src/host/owner.rs	Owner::launched	264e2858
 q17h7q4z	fyqyefp0:src/calls.rs	Tools	f77f9c17
 q17h7q4z	fyqyefp0:src/service.rs	Service::roles	a5ade75f
 q1hm7kzr	fyqyefp0:src/views.rs	Brief	9c8f1e57
 q3c64adn	8dwepmsg:src/resolve.rs	Entry::gone	8e56816b
 q3yvgb3k	fyqyefp0:src/who.rs	SessionFile	1347ca67
+q52xskcz	2j0w16be:src/state.rs	Aside	f8e06048
+q52xskcz	2j0w16be:src/state.rs	Aside::events	bb56b5e5
+q52xskcz	2j0w16be:src/state.rs	Aside::state	538be755
 q6wyk37k	fyqyefp0:src/calls.rs	Unbind	3fbf3680
+q96n8cje	2j0w16be:src/host/edge/mod.rs	<Host as Service>::design	873a7e69
+q96n8cje	2j0w16be:src/toolbox.rs	answer	15e8be15
+q96n8cje	2j0w16be:src/toolbox.rs	worker_call	e6ae52a8
 qah3q2xz	fyqyefp0:src/who.rs	SessionKind::returns	81244a86
+qbb26a8n	2j0w16be:src/host/store.rs	<Body as TryFrom<BodyRead>>::Error	d1f95b9a
+qbb26a8n	2j0w16be:src/host/store.rs	<Body as TryFrom<BodyRead>>::try_from	74a69dc5
+qbb26a8n	2j0w16be:src/host/store.rs	<Tolerant as Deserialize<'de>>::deserialize	1ce255bf
+qbb26a8n	2j0w16be:src/host/store.rs	Body	dced59ba
+qbb26a8n	2j0w16be:src/host/store.rs	BodyRead	8dd59ebc
+qbb26a8n	2j0w16be:src/host/store.rs	ReadLine	921773a5
+qbb26a8n	2j0w16be:src/host/store.rs	STATE_VERSION	fa949769
+qbb26a8n	2j0w16be:src/host/store.rs	StateEdit	27faeb6e
+qbb26a8n	2j0w16be:src/host/store.rs	StateEdit::apply	3164db68
+qbb26a8n	2j0w16be:src/host/store.rs	StateLine	40a26f53
+qbb26a8n	2j0w16be:src/host/store.rs	StateLine::new	77751094
+qbb26a8n	2j0w16be:src/host/store.rs	Store	8cbc1832
+qbb26a8n	2j0w16be:src/host/store.rs	Tolerant	7ba53032
 qbs6aqaw	waqsy26z:src/lib.rs	Compile	9ef2b8c2
 qgax1a07	fyqyefp0:src/service.rs	Service::poll	6c03c894
 qjrcewb6	waqsy26z:src/lib.rs	ItemRef	7fec3b9f
 qq5vzmzg	fyqyefp0:src/events.rs	Told	f1654bdd
+qqt0qrbj	2j0w16be:src/host/life.rs	Finish	70060fe6
+qqt0qrbj	2j0w16be:src/host/life.rs	Finish::NATIVE	acaef58b
+qqt0qrbj	2j0w16be:src/host/life.rs	Finish::decided	1889471d
+qqt0qrbj	2j0w16be:src/host/life.rs	Finish::into_design	781443e4
+qqt0qrbj	2j0w16be:src/host/owner.rs	end	4361ca32
 qt57t982	fyqyefp0:src/views.rs	SlotKind	26cd4444
+qw4f6wha	2j0w16be:src/host/edge/external.rs	MAX_POLL_WAIT_SECS	06e33671
 qzw4mhzg	w79wcdya:src/store.rs	<OwnObjects as fmt::Debug>::fmt	62a1d847
 qzw4mhzg	w79wcdya:src/store.rs	Gix	e134b2ee
 qzw4mhzg	w79wcdya:src/store.rs	Gix::beside	6ce42700
@@ -647,13 +1076,24 @@ r6gq220t	fyqyefp0:src/views.rs	HostStatus	8416595d
 r77s76rg	fyqyefp0:src/who.rs	JobStanding::client	3514dfda
 r77s76rg	fyqyefp0:src/who.rs	JobStanding::served	88051183
 r77s76rg	fyqyefp0:src/who.rs	JobStanding::served_ref	584ef5d9
+r8ackpht	2j0w16be:src/error.rs	<Error as From<fair_project::ProjectError>>::from	51f9db4a
+ra7gc5g0	2j0w16be:src/host/edge/hostless.rs	rows_at_head	51b99234
+ra7gc5g0	2j0w16be:src/host/edge/views.rs	open_rows	fc4e6aa1
 raxtvw9s	w79wcdya:src/names.rs	<RefStep as From<u64>>::from	6a096d26
+rcqm6583	2j0w16be:src/host/edge/views.rs	stepped	5ff21fd6
+rcqm6583	2j0w16be:src/host/store.rs	HostParts	aec0e6bb
+rncm3dr5	2j0w16be:src/host/mod.rs	Watched::moved	608022bc
 rwq3tpqf	w79wcdya:src/store.rs	Objects	0a127873
 rxn61mm9	waqsy26z:src/lib.rs	FnBody	50cfbd19
 ryg1kmdk	fyqyefp0:src/events.rs	Ruled	bcd0a950
+s1j0r1n2	2j0w16be:src/ids.rs	Who::reads_own_checkout	9f4ca483
 s3rse7ya	w79wcdya:src/land.rs	LandWrites	7adc06d1
 s49rc0pq	fyqyefp0:src/calls.rs	Status	39bcc512
 s49rc0pq	fyqyefp0:src/service.rs	Service::status	d93e1ef3
+s59t9cx7	2j0w16be:src/host/crew.rs	Crew::note_retired	421933f0
+s59t9cx7	2j0w16be:src/host/crew.rs	Crew::retired	9a541fc5
+s59t9cx7	2j0w16be:src/host/crew.rs	Crew::take_retired	7f778b39
+s59t9cx7	2j0w16be:src/host/owner.rs	Owner::retire	b7564546
 s74yfhc8	8dwepmsg:src/ties/table.rs	TiesEditing::restamp_same	8d248de0
 s91d3sab	waqsy26z:src/lib.rs	TypePathUse	3a5ec05c
 sdncv5pq	w79wcdya:src/lib.rs	RefMoveEnd	e8d4dd0f
@@ -680,7 +1120,18 @@ syqtqddp	w79wcdya:src/patch.rs	changes	99c92bd0
 syqtqddp	w79wcdya:src/patch.rs	file_change	3400daeb
 syqtqddp	w79wcdya:src/patch.rs	percent	70a36be0
 syqtqddp	w79wcdya:src/patch.rs	side	390d6da7
+szt13xfj	2j0w16be:src/jobs.rs	<Jobs as Hosts>::check_below	267cb91c
+szt13xfj	2j0w16be:src/jobs.rs	CHECK_PROGRESS	3fa7f5e3
+szt13xfj	2j0w16be:src/jobs.rs	Jobs::check	d72dcc00
+szt13xfj	2j0w16be:src/jobs.rs	check_below	d4c88145
+szt13xfj	2j0w16be:src/jobs.rs	design_dir_of	2ebaa22c
+szt13xfj	2j0w16be:tests/tool.rs	a_check_below_the_top_reads_the_project_that_holds_the_folder	5955d55c
 t09pfe2q	w79wcdya:src/names.rs	is_marker_label	888bc0a4
+t8trab1h	2j0w16be:src/host/crew.rs	Member::requeue_undelivered	45eba04e
+t8trab1h	2j0w16be:src/host/crew.rs	tests::requeued_lines_go_first_and_are_the_first_the_bound_drops	2c38c223
+t8trab1h	2j0w16be:src/host/edge/mod.rs	<Host as Service>::feed_closed	d9adde24
+t8trab1h	2j0w16be:src/host/owner.rs	Owner::connect	3d47f46d
+t8trab1h	2j0w16be:src/host/owner.rs	Owner::retell	549f97ed
 ta9ynp4e	fyqyefp0:src/who.rs	JobStanding	1c7a703d
 tad8dbx9	fyqyefp0:src/events.rs	Event	ef8b96a9
 tad8dbx9	fyqyefp0:src/events.rs	Event::fact	50d81371
@@ -700,19 +1151,44 @@ tcn3qa9f	w79wcdya:src/store.rs	Repo::own_dir	d5ddfa51
 tdm972pc	fyqyefp0:src/who.rs	Among::is_seated	3785bfcb
 tdm972pc	fyqyefp0:src/who.rs	Among::seated	4347a22e
 tf44ntat	waqsy26z:src/lib.rs	tests::lift_index_requires_exact_format_version_header	ebde41a8
+tjc906zb	2j0w16be:src/host/edge/hostless.rs	why	e5202762
 tjvsnatk	waqsy26z:src/lib.rs	<LiftIndex as Print>::print	fb3e844f
 tmpne4jm	2de8807e
 tmpne4jm	8dwepmsg:src/confirmed.rs	<ConfirmedTable as Print>::print	17173164
 tq1b9e6b	fyqyefp0:src/calls.rs	Finding	0898f284
 tq1b9e6b	fyqyefp0:src/service.rs	Service::finding	000a915b
+tr9bs9qf	2j0w16be:src/host/oversee.rs	Owner::holds_task	3faa6968
+tr9bs9qf	2j0w16be:src/host/oversee.rs	Owner::holds_unreturned	b651ba50
+tr9bs9qf	2j0w16be:src/host/oversee.rs	Owner::on_task	c227bb44
+tr9bs9qf	2j0w16be:src/host/owner.rs	Owner::holding	f3a5c2a0
+tr9bs9qf	2j0w16be:src/host/owner.rs	Owner::task_ref	dae90263
+tsap4tyk	2j0w16be:src/state.rs	Aside::name	20ccdfbb
+tsh6snsp	2j0w16be:src/host/edge/mod.rs	<Host as Service>::review	e7cbb316
+tsh6snsp	2j0w16be:src/host/edge/mod.rs	<Host as Service>::reviewed	0afaeed1
+tsh6snsp	2j0w16be:src/host/review.rs	Owner::open_reviewer	901d0739
+tsh6snsp	2j0w16be:src/host/review.rs	Owner::review	8b2d0cfc
+tsh6snsp	2j0w16be:src/host/review.rs	now	10aa4395
+ttc38yd7	2j0w16be:src/host/lanes.rs	Threads::drain	10d5d891
+ttgc4gcb	2j0w16be:src/host/mod.rs	Job::claim	b0047cf3
+ttgc4gcb	2j0w16be:src/host/mod.rs	Job::release	ab0155c4
+ttgc4gcb	2j0w16be:src/host/mod.rs	Job::write	6848f177
+ttgc4gcb	2j0w16be:src/host/owner.rs	Owner::ended	1f1719a7
+ttgc4gcb	2j0w16be:src/host/store.rs	Store::end	6739ae9c
 tvmhsjk7	fyqyefp0:src/error.rs	<Error as From<CallRefused>>::from	d1dfd02f
 tvmhsjk7	fyqyefp0:src/error.rs	<Error as From<fair_carry::ReportRefused>>::from	77a7c239
 tvmhsjk7	fyqyefp0:src/error.rs	<Error as From<fair_carry::StateFound>>::from	e53844cd
 tvmhsjk7	fyqyefp0:src/error.rs	CallRefused	b7fd93ef
+tw70s5p9	2j0w16be:src/ids.rs	Who::returns	321e2915
 twkqwvcv	fyqyefp0:src/hosts.rs	HostSide	41c62e54
 twpk49pm	fyqyefp0:src/views.rs	Reviewing	eb906d4b
 tybvzkag	waqsy26z:src/lib.rs	LiftIndex	0d0b96f0
 tz149mpa	fyqyefp0:src/error.rs	<Error as Fails>::failure	d538c273
+tzeevjsn	2j0w16be:src/state.rs	Runtime	1fcc7d76
+tzeevjsn	2j0w16be:src/state.rs	Runtime::entry	c1d8673a
+tzeevjsn	2j0w16be:src/state.rs	Runtime::open	ad8f9fa7
+tzeevjsn	2j0w16be:src/state.rs	RuntimeEntry	7fcc98bf
+tzeevjsn	2j0w16be:src/state.rs	RuntimeEntry::name	00ea69a8
+tzwfp8vn	2j0w16be:src/host/edge/mod.rs	model_of	25c3cd49
 v0y0xkvd	fyqyefp0:src/calls.rs	<Reached as Replies>::Value	d7a291dc
 v0y0xkvd	fyqyefp0:src/calls.rs	<Result<T, Error> as Replies>::Value	d7a291dc
 v0y0xkvd	fyqyefp0:src/calls.rs	<Result<T, Error> as Replies>::into_reply	1bb5db61
@@ -729,18 +1205,31 @@ v3663wwn	fyqyefp0:src/who.rs	SessionKind::REVIEWER	da6db1c6
 v3663wwn	fyqyefp0:src/who.rs	SessionKind::SUPERVISOR	6a323ce5
 v3663wwn	fyqyefp0:src/who.rs	SessionKind::WORKER	84462bc3
 v3663wwn	fyqyefp0:src/who.rs	tests::session_kind_access_matches_worktree_roles	ce41257a
+v3z3t4hz	2j0w16be:src/host/crew.rs	Member::queue_undelivered	ce130cd0
+v3z3t4hz	2j0w16be:src/host/crew.rs	tests::member_undelivered_is_bounded_and_keeps_newest	4d64f648
+v3z3t4hz	2j0w16be:src/host/owner.rs	Owner::untaken	cccde37f
 v4vv4ana	w79wcdya:src/checkout.rs	io	53cd91d6
 v4vv4ana	w79wcdya:src/store.rs	failed	f235fe4b
 v7x216np	waqsy26z:src/lib.rs	HEADER_MAGIC	3d537b12
 vcs3p0td	w79wcdya:src/names.rs	RefStep::__fixed	b4820ca9
 vdmaq77a	fyqyefp0:src/calls.rs	Override	8a036889
+vfrz0hej	2j0w16be:src/host/edge/mod.rs	<Host as Service>::finish	7a66978c
+vfrz0hej	2j0w16be:src/host/life.rs	Life::finish	aee7ce4a
+vfrz0hej	2j0w16be:src/host/life.rs	Life::finishing	3a73af4f
+vfrz0hej	2j0w16be:src/host/owner.rs	Owner::finish	7893df3f
+vfrz0hej	2j0w16be:src/host/owner.rs	Then	814538b1
 vgrra7kz	fyqyefp0:src/events.rs	Event::reaches	cec7247c
 vm04m3a6	waqsy26z:src/lib.rs	Pos	707fda8d
+vrp22nrj	2j0w16be:src/host/oversee.rs	Owner::seat_observed	7247f1ff
 vtc26z30	fyqyefp0:src/who.rs	Caller::is_bound	627c2fab
 vtc26z30	fyqyefp0:src/who.rs	Calling	893ce91a
 vxf80e4j	fyqyefp0:src/calls.rs	Call::WORKER_SCOPED	0a9524dc
 vxf80e4j	fyqyefp0:src/calls.rs	calls::WORKER_SCOPED	cde28935
+vxmpxm7e	2j0w16be:src/ids.rs	Who::holder	7c7d824c
+w2bamv1g	2j0w16be:src/host/edge/external.rs	detach_unbound	4af61c96
+w2bamv1g	2j0w16be:src/host/owner.rs	Owner::retire_unbound	a22f6db4
 w2nddcry	fyqyefp0:src/views.rs	BoundReply	afae7b64
+w3tpk691	2j0w16be:src/host/lanes.rs	Threads	575c3499
 w49rz68f	waqsy26z:src/lib.rs	CallPaths	946dcc44
 w4ssvb0j	8dwepmsg:src/confirmed.rs	<ConfirmedTable as Format>::read	e91abaa2
 w5zb90ze	waqsy26z:src/lib.rs	<DefPath as From<&str>>::from	f5617f2d
@@ -754,25 +1243,79 @@ wc2d2xvy	fyqyefp0:src/service.rs	Service::ties	ea745190
 wetv62de	w79wcdya:src/patch.rs	named	e500fb17
 wetv62de	w79wcdya:src/patch.rs	patched_files	8ce349dc
 wetv62de	w79wcdya:src/patch.rs	prefixed	91df68e3
+wf37bgey	2j0w16be:src/host/oversee.rs	Owner::briefed	5b20ecbd
+wf37bgey	2j0w16be:src/host/oversee.rs	Owner::briefed_on	092568e6
+wf37bgey	2j0w16be:src/host/oversee.rs	Owner::context_full	32fed964
+wf37bgey	2j0w16be:src/host/owner.rs	Owner::give	93073b1c
+wf37bgey	2j0w16be:src/host/owner.rs	Owner::open_seat	4bc8aa88
+wf37bgey	2j0w16be:src/host/owner.rs	Owner::session_for_task	034a595c
+wjspcs49	2j0w16be:src/documents.rs	<WhyLine as fmt::Display>::fmt	2464617f
+wjspcs49	2j0w16be:src/documents.rs	WhyLine	1b64a395
+wjspcs49	2j0w16be:src/documents.rs	short	5d1b3d93
+wjspcs49	2j0w16be:src/documents.rs	write_cause	4564ce8d
+wjspcs49	2j0w16be:src/documents.rs	write_line_terminated	6fe07a45
 wm1gecf1	w79wcdya:src/store.rs	OwnObjects::move_into	9acae9d5
+wp9vxk67	2j0w16be:src/documents.rs	Attention	49bee4a0
+wp9vxk67	2j0w16be:src/documents.rs	format_reversed	cf726295
+wp9vxk67	2j0w16be:src/documents.rs	format_row	0d92dd12
+wp9vxk67	2j0w16be:src/documents.rs	write_indented	1ad4534b
+wp9vxk67	2j0w16be:src/documents.rs	write_section	a4a9bf44
+wp9vxk67	2j0w16be:src/documents.rs	write_unread	2c89639c
 wsq49wfr	fyqyefp0:src/who.rs	ParkState	8bc7522d
 wtvame6h	waqsy26z:src/lib.rs	CallFact::receiver	46b45c4b
+wvvc3k47	2j0w16be:src/host/mod.rs	Job::head	f390251c
+wvvc3k47	2j0w16be:src/host/mod.rs	Watched	8158ab31
+wvvc3k47	2j0w16be:src/host/mod.rs	Watched::read	7adcb290
+wvvc3k47	2j0w16be:src/host/mod.rs	Watched::start	e5378f9e
 wypf1sw1	fyqyefp0:src/calls.rs	Connection::with_caller	540634f0
 x1p24w9q	fyqyefp0:src/error.rs	<Error as From<Unread>>::from	e61e0c70
 x1p24w9q	fyqyefp0:src/error.rs	<Error as From<fair_base::Unparsed>>::from	651417bb
 x1p24w9q	fyqyefp0:src/error.rs	Error::misnamed	dfd85594
 x1p24w9q	fyqyefp0:src/error.rs	Error::wire	4f23c172
 x1p24w9q	fyqyefp0:src/error.rs	Unread	1a467daf
+x2h4ym0f	2j0w16be:src/host/crew.rs	Member::calls	c3c9d4db
+x2h4ym0f	2j0w16be:src/host/crew.rs	Member::launched	8435373f
+x2h4ym0f	2j0w16be:src/host/crew.rs	Member::reads_brief	5f430c17
+x2h4ym0f	2j0w16be:src/host/crew.rs	Member::returned	5f50b3fe
+x2h4ym0f	2j0w16be:src/host/crew.rs	Member::woken_by_tell	20a0a94a
+x2h4ym0f	2j0w16be:src/host/edge/mod.rs	<Host as Service>::turn_ends	301928a6
+x2h4ym0f	2j0w16be:src/host/oversee.rs	Owner::seated	c57ab5b0
+x2h4ym0f	2j0w16be:src/host/oversee.rs	Owner::turn_ended	7501e3a3
+x2h4ym0f	2j0w16be:src/host/owner.rs	Owner::wake_to	18dda88a
 x3dbzr3d	fyqyefp0:src/socket.rs	<PluginProtocol as Format>::Fault	94d07830
 x3dbzr3d	fyqyefp0:src/socket.rs	<PluginProtocol as Format>::read	d9b3c2dd
 x3dbzr3d	fyqyefp0:src/socket.rs	PluginProtocol	25340ccd
 x3dbzr3d	fyqyefp0:src/socket.rs	check_plugin_protocol	7dadbbd1
+x4gz03x8	2j0w16be:src/host/edge/known.rs	Known::session	6f3943c6
+x4gz03x8	2j0w16be:src/host/edge/known.rs	Known::worker	2a3a0bef
+x4gz03x8	2j0w16be:src/host/edge/known.rs	Worker	30bafaa4
+x4gz03x8	2j0w16be:src/host/edge/known.rs	Worker::id	6837d349
+x4gz03x8	2j0w16be:src/host/edge/known.rs	Worker::serving	6db8a607
+x4gz03x8	2j0w16be:src/host/edge/mod.rs	serving	d07177c3
+x4gz03x8	2j0w16be:src/host/edge/views.rs	next_step	345d1f5b
+x4gz03x8	2j0w16be:src/host/edge/views.rs	step	9f269311
 x8nv5gy6	w79wcdya:src/patch.rs	PatchedFile	5510c0f2
 xah60dh3	w79wcdya:src/land.rs	GitWriter::moving	264df638
 xah60dh3	w79wcdya:src/land.rs	GitWriter::restore	13d99655
 xf68zkrq	waqsy26z:src/lib.rs	TraitImpl	2ff6a012
+xm0hgpk4	2j0w16be:src/host/edge/known.rs	Known::speaker	0f0f7886
+xm0hgpk4	2j0w16be:src/host/edge/mod.rs	<Host as Service>::answer	a8659dc2
 xmdwpzqb	fyqyefp0:src/ids.rs	SlotId	6854ddd3
 xmdwpzqb	fyqyefp0:src/socket.rs	served::bind_at_and_connect_at_roundtrip_external_slot_calls	44e46891
+xmn85wa1	2j0w16be:src/events.rs	EventRecord	9ccda731
+xmn85wa1	2j0w16be:src/events.rs	EventRecord::close	a7227dcd
+xmn85wa1	2j0w16be:src/events.rs	EventRecord::event	a18562e0
+xmn85wa1	2j0w16be:src/events.rs	EventRecord::host_chooses	16541b34
+xmn85wa1	2j0w16be:src/events.rs	EventRecord::offers	c1fa8dff
+xmn85wa1	2j0w16be:src/events.rs	EventRecord::raised	f0025333
+xmn85wa1	2j0w16be:src/events.rs	Events::close	1a3244ed
+xmn85wa1	2j0w16be:src/events.rs	Events::open_questions	e566b5af
+xmn85wa1	2j0w16be:src/events.rs	Events::ruled	a1744503
+xmn85wa1	2j0w16be:src/events.rs	asked_on_task_of	a7a83cc2
+xmn85wa1	2j0w16be:src/host/edge/mod.rs	answer_event	c9413179
+xmn85wa1	2j0w16be:src/host/edge/mod.rs	answers	f3c6e689
+xmn85wa1	2j0w16be:src/host/edge/review.rs	decision_events	219ca29c
+xmn85wa1	2j0w16be:src/host/oversee.rs	Owner::close_finished_questions	f355fd54
 xn5gpmwb	w79wcdya:src/open.rs	ORIGIN_HEAD	ff530580
 xpe4ss8v	w79wcdya:src/objects.rs	moved_off	eb902134
 xrryech0	w79wcdya:src/objects.rs	move_refs	cbbaf062
@@ -785,6 +1328,23 @@ xwgn14e9	fyqyefp0:src/socket.rs	SHORT_PREFIX	436a00bc
 xwgn14e9	fyqyefp0:src/socket.rs	SOCKET	ec27c0df
 xwgn14e9	fyqyefp0:src/socket.rs	served::connect_via_symlinked_deep_checkout_reaches_short_socket	fed14d53
 xx5zhd77	gca7t70w:src/checkout.rs	unsupported_form	2feea8fd
+xza8e061	2j0w16be:src/host/edge/mod.rs	<Host as Service>::events	d37fa460
+xza8e061	2j0w16be:src/host/edge/mod.rs	<Host as Service>::show	a4a7b23d
+xza8e061	2j0w16be:src/host/edge/mod.rs	<Host as Service>::status	7c0e6ff6
+xza8e061	2j0w16be:src/host/edge/views.rs	ROWS_PAGE	b8034db6
+xza8e061	2j0w16be:src/host/edge/views.rs	rows_page	45c25681
+xza8e061	2j0w16be:src/host/edge/views.rs	show	83718ae4
+xza8e061	2j0w16be:src/host/edge/views.rs	status	50baa1a8
+xza8e061	2j0w16be:src/host/edge/views.rs	unread	ed8e04e0
+xza8e061	2j0w16be:src/host/edge/views.rs	waiting_question	b0dff276
+xza8e061	2j0w16be:src/host/mod.rs	Published	5315c5b7
+xza8e061	2j0w16be:src/host/mod.rs	Shared	f261ac17
+xza8e061	2j0w16be:src/host/mod.rs	Shared::generation	7b9d4ad7
+xza8e061	2j0w16be:src/host/mod.rs	Shared::new	ce1a7241
+xza8e061	2j0w16be:src/host/mod.rs	Shared::notify_published	a8d15e80
+xza8e061	2j0w16be:src/host/mod.rs	Shared::now	3adf7b1b
+xza8e061	2j0w16be:src/host/mod.rs	Shared::wait_since	368db063
+xza8e061	2j0w16be:src/host/owner.rs	Owner::publish	fd429a42
 y2dkxyz8	fyqyefp0:src/calls.rs	RunCarryRead	841db976
 y2dkxyz8	fyqyefp0:src/calls.rs	read_run	3efb9708
 y2dkxyz8	fyqyefp0:src/statements.rs	<ScopedRun as TryFrom<RunRead>>::Error	c611b166
@@ -793,8 +1353,11 @@ y2dkxyz8	fyqyefp0:src/statements.rs	RunRead	35612283
 y2dkxyz8	fyqyefp0:src/statements.rs	tests::a_run_names_at_least_one_layer_or_path_and_crosses_as_its_ask	e5b2dd9d
 y2dxjfb4	fyqyefp0:src/who.rs	SeatAnswer	1bfb46fe
 y3hsp976	waqsy26z:tests/facts_invariants.rs	def_path_and_item_ref_display_and_accessors	c957cd04
+y5pf5fe3	2j0w16be:src/documents.rs	<Attention as fmt::Display>::fmt	3cc965f0
 y61t4k17	fyqyefp0:src/events.rs	Asker	647adb1f
 y6h741dy	w79wcdya:src/objects.rs	already_at_target	da2114e1
+y7xcsp4w	2j0w16be:src/host/edge/hostless.rs	rulings_on	c30a5033
+y7xcsp4w	2j0w16be:src/jobs.rs	Jobs::why	0b8c72ea
 y89bjga2	8dwepmsg:src/confirmed.rs	row	ae62f204
 y89bjga2	f8b8ac87
 y8m4mhxs	fyqyefp0:src/who.rs	OnDisk::finish_park	6e2a1679
@@ -805,6 +1368,11 @@ yb1xm9mz	waqsy26z:src/lib.rs	Segment	a5d789b6
 ybdggmpa	fyqyefp0:src/calls.rs	Resume	b3749367
 ybdggmpa	fyqyefp0:src/service.rs	Service::resume	321c1864
 ybdjz3j1	w79wcdya:src/store.rs	Gix::common_dir	8a836f93
+ycn9k32p	2j0w16be:src/host/edge/known.rs	Worker::reset	97f6a844
+ycn9k32p	2j0w16be:src/host/edge/mod.rs	<Host as Service>::brief	335a5a3c
+ycn9k32p	2j0w16be:src/host/edge/statements.rs	brief	24f2ff2a
+ycn9k32p	2j0w16be:src/host/edge/statements.rs	reading	68da1c01
+ycn9k32p	2j0w16be:src/host/owner.rs	reset	a83bbc3b
 yf2hcrpz	waqsy26z:src/lib.rs	<LiftIndex as Format>::read	28fda9e9
 yf945tcb	fyqyefp0:src/views.rs	ActiveSlot	3f02c74a
 yghbxtqz	fyqyefp0:src/error.rs	<Error as From<fair_checkout::CheckoutError>>::from	1241facf
@@ -816,6 +1384,7 @@ yghbxtqz	fyqyefp0:src/error.rs	Error	f891327d
 yghbxtqz	fyqyefp0:src/error.rs	Error::failed	302545bf
 yghbxtqz	fyqyefp0:src/error.rs	FailureNote	fb7232ef
 yghbxtqz	fyqyefp0:src/error.rs	form_failure	f2439fd2
+yjvhms73	2j0w16be:src/host/supervise.rs	MAX_SUPERVISOR_HOLDS	e8270a6b
 yma8rcrm	w79wcdya:src/checkout.rs	<Excludes as Format>::Fault	94d07830
 yma8rcrm	w79wcdya:src/checkout.rs	<Excludes as Format>::read	69d27037
 yma8rcrm	w79wcdya:src/checkout.rs	ExcludeFile	6fcd8dad
@@ -834,14 +1403,33 @@ ynvsrt3p	w79wcdya:src/walk.rs	Walk::rules	e50a2858
 ynvsrt3p	w79wcdya:src/walk.rs	search	5868bae9
 ypm7jy6b	8dwepmsg:src/confirmed.rs	TiedItem	159c005e
 yq9xyzp5	fyqyefp0:src/statements.rs	ReviewEnd	58eca0e9
+yr0xd4sn	2j0w16be:src/host/edge/known.rs	<CrewSession as ListedSession>::kind	a019d07f
+yr0xd4sn	2j0w16be:src/host/edge/known.rs	<CrewSession as ListedSession>::launched_as	b3f622d4
+yr0xd4sn	2j0w16be:src/host/edge/known.rs	<CrewSession as ListedSession>::runtime_id	5596d7a3
+yr0xd4sn	2j0w16be:src/host/edge/known.rs	CrewSession	121f4b70
+yr0xd4sn	2j0w16be:src/host/edge/known.rs	Host::member_of	00fd6f16
+yr0xd4sn	2j0w16be:src/host/edge/known.rs	Known	34cfcefc
+yr0xd4sn	2j0w16be:src/host/edge/known.rs	Known::seated	860e27b0
+yr0xd4sn	2j0w16be:src/host/edge/known.rs	Known::unbound	2318412c
+yr0xd4sn	2j0w16be:src/host/edge/known.rs	Seated	397bf620
+yr0xd4sn	2j0w16be:src/host/edge/known.rs	Seated::id	a362d414
+yr0xd4sn	2j0w16be:src/host/edge/known.rs	Seated::returns	fb654d1d
+yr0xd4sn	2j0w16be:src/host/edge/mod.rs	<Host as Service>::holds	a102ba56
+yr0xd4sn	2j0w16be:src/host/edge/mod.rs	<Host as Service>::roles	389a888b
 ytd5pxc4	fyqyefp0:src/error.rs	<Error as From<Halted>>::from	8baa3861
 ytd5pxc4	fyqyefp0:src/error.rs	Halted	2d0288f9
+ytygsh8n	2j0w16be:src/events.rs	Events::replay	5228850a
+ytygsh8n	2j0w16be:src/events.rs	tests::a_replayed_outbox_adds_only_the_lines_a_compacted_log_lacks	e40ecb3f
+ytygsh8n	2j0w16be:src/host/mod.rs	restored_events	f108179d
 yxmdm7xh	fyqyefp0:src/service.rs	Service::quiet	b48d7ba5
 yznar15v	fyqyefp0:src/service.rs	Service::override_reading	6494eba0
 yzv27mvg	w79wcdya:src/trees.rs	diff	c3605146
 z2d6a5n8	fyqyefp0:src/ids.rs	<String as From<ShowOf>>::from	84b35849
 z317gfta	898d29cb
 z317gfta	8dwepmsg:src/confirmed.rs	ConfirmedTable::looked	2ca52fe7
+z3sc7dg5	2j0w16be:src/host/mod.rs	mode_of	64209b78
+z3sc7dg5	2j0w16be:src/host/store.rs	Store::saved_mode	6ae24588
+z3sc7dg5	2j0w16be:src/jobs.rs	<Jobs as Hosts>::start	bfcb57bf
 z5stqjp4	waqsy26z:src/lib.rs	ArgPlace	4db17acb
 z6a77vap	fyqyefp0:src/calls.rs	Decides	3981c648
 z6a77vap	fyqyefp0:src/events.rs	tests::retry_cannot_silently_take_a_misspelled_option	ac943ab8

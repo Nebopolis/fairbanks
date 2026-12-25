@@ -39,3 +39,9 @@ pub opaque record Tell { waking: bool }
 pub record Ties { text: text }
 
 pub record HandBack { text: text }
+
+pub enum TaskHolder = seat { seat: SeatId } | reader
+
+pub enum Relaunch = allowed | waits_on_person | exhausted
+
+pub enum DesignAccess = `reads` | edits
