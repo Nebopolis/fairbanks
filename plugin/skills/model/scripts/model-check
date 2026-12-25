@@ -97,9 +97,29 @@ def names(root, code):
     if not machines: bad.append("no machine: the model does nothing")
     return bad
 
+def scopes(root):
+    """The files of each folder that holds a machine, with those of the folders it takes parts from: two folders may each have a `Worker` of their own."""
+    design, held = root / "design", {}
+    for file in sorted(design.rglob("*.fair")): held.setdefault(file.parent, []).append(file)
+    found = []
+    for folder, files in held.items():
+        if not any(re.search(r"(?m)^\s+machine ", f.read_text()) for f in files): continue
+        seen, todo = {folder}, [folder]
+        while todo:
+            for name in re.findall(r"(?m)^use ([\w.]+)", "\n".join(f.read_text() for f in held.get(todo.pop(), []))):
+                other = design.joinpath(*name.split("."))
+                if other in held and other not in seen: seen.add(other); todo.append(other)
+        found.append([f for at in seen for f in held[at]])
+    return found
+
+SCOPE = []
+
+def text_of(root):
+    return "\n".join(f.read_text() for f in SCOPE or sorted((root / "design").rglob("*.fair")))
+
 def parts(root):
     """An event changes the part that sends it and the part that takes it, and no third one."""
-    text = "\n".join(f.read_text() for f in sorted((root / "design").rglob("*.fair")))
+    text = text_of(root)
     joined = re.sub(r"\{[^{}]*\}", lambda m: re.sub(r"\s+", " ", m[0]), text)
     comps = set(re.findall(r"(?m)^(?:pub )?component (\w+)", text))
     records = {m[1]: m[2] for m in re.finditer(r"(?m)^(?:pub )?record (\w+) \{([^{}]*)\}", joined)}
@@ -207,7 +227,7 @@ def let_go_twice(text, owner, says, events):
 
 def harms(root):
     """Each harm a promise speaks of needs one promise that keeps it with no exception the harmed part cannot see."""
-    text = "\n".join(f.read_text() for f in sorted((root / "design").rglob("*.fair")))
+    text = text_of(root)
     joined = re.sub(r"\{[^{}]*\}", lambda m: re.sub(r"\s+", " ", m[0]), text)
     comps = {c.lower() for c in re.findall(r"(?m)^(?:pub )?component (\w+)", text)}
     records = {m[1]: dict(re.findall(r"(\w+): (\w+)", m[2])) for m in re.finditer(r"(?m)^(?:pub )?record (\w+) \{([^{}]*)\}", joined)}
@@ -239,7 +259,7 @@ def harms(root):
 
 def promises(root):
     """What a part counts on speaks of what it knows and what is done to it, and of nothing it cannot see."""
-    text = "\n".join(f.read_text() for f in sorted((root / "design").rglob("*.fair")))
+    text = text_of(root)
     joined = re.sub(r"\{[^{}]*\}", lambda m: re.sub(r"\s+", " ", m[0]), text)
     comps = set(re.findall(r"(?m)^(?:pub )?component (\w+)", text))
     records = {m[1]: dict(re.findall(r"(\w+): (\w+)", m[2])) for m in re.finditer(r"(?m)^(?:pub )?record (\w+) \{([^{}]*)\}", joined)}
@@ -283,7 +303,10 @@ if __name__ == "__main__":
     if len(sys.argv) < 2: sys.exit("usage: model-check DIR [CODE], where DIR/design holds the model")
     root = Path(sys.argv[1]).resolve()
     if not any((root / "design").rglob("*.fair")): sys.exit(f"model-check checked nothing: no .fair file under {root / 'design'}")
-    bad = names(root, Path(sys.argv[2] if len(sys.argv) > 2 else root).resolve()) + parts(root) + promises(root) + harms(root)
+    bad = names(root, Path(sys.argv[2] if len(sys.argv) > 2 else root).resolve())
+    for files in scopes(root):
+        SCOPE[:] = files
+        bad += [why for why in parts(root) + promises(root) + harms(root) if why not in bad]
     env = {k: v for k, v in os.environ.items() if not k.startswith("FAIRBANKS_PLUGIN")}
     told = subprocess.run(["fairbanks", "check", "-C", root, "design"], capture_output=True, text=True, env=env)
     bad += [line[:400] for line in (told.stdout + told.stderr).split("\n") if line.startswith(("error", "warning"))]

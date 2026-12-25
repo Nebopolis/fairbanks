@@ -190,6 +190,11 @@ effect own_ran(lands: Lands, own: OwnCommit, end: LandEnd) writes lands.owed
     | _ → lands.owed' = lands.owed
   )
 
+effect tip_unsettled(lands: Lands) writes lands.owed
+  rule r_an_unsettled_tip_owes_no_evidence must then (
+    lands.owed' = (each o ∈ lands.owed where o.kind() ≠ JobCommitKind.settle_checks · o)
+  )
+
 section what_a_lands_build_does
 
 enum BuildStep =
