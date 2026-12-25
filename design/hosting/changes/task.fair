@@ -43,8 +43,14 @@ record TaskRun {
   unsubmitted: NonNeg,
   read_failed: bool,
   pinned_model: bool,
-  strongest_model: bool
+  strongest_model: bool,
+  findings: Findings
 }
+
+fn seat_judged(state: TaskState?) → bool = state = TaskState.handed
+rule r_only_a_result_that_waits_is_a_seats_to_be_judged must then (
+  ∀ state ∈ TaskState · seat_judged(state) ⇒ state ∈ TaskState.judged
+)
 
 enum StepOutcome = no_question | settled | needs_worker { edits: bool } | broke
 pub enum Verdict = holds | sent_back | stuck

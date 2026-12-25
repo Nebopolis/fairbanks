@@ -633,6 +633,7 @@ impl Owner {
     ) {
         let who = Who::Seat(seat);
         if let Some(id) = self.session_for_task(seat, model, task, omit_project_instructions) {
+            self.forget_refusal_before(&id, task);
             if let Some(member) = self.state.host.crew.get_mut(&id) {
                 member.wakes();
             }
@@ -803,6 +804,15 @@ impl Owner {
         Some(crate::ids::TaskRef { change, task })
     }
 
+    /// A task the session `id` has not read is new work, so the refusal of a call about its earlier work goes; a host started again gives a task it read once more.
+    fn forget_refusal_before(&mut self, id: &SessionId, task: fair_carry::TaskId) {
+        if !self.briefed_on(id, task)
+            && let Some(member) = self.state.host.crew.get_mut(id)
+        {
+            member.refused_call = None;
+        }
+    }
+
     /// The seat's session is given `task`: told at once on its feed, and woken when idle.
     fn give(
         &mut self,
@@ -816,6 +826,7 @@ impl Owner {
             self.open_seat(seat, model, input, task, omit_project_instructions);
             return;
         };
+        self.forget_refusal_before(&id, task);
         let Some(member) = self.state.host.crew.get_mut(&id) else {
             return;
         };
@@ -888,8 +899,13 @@ impl Owner {
         };
         let who = member.who;
         member.woken_by_tell();
-        self.restart_quiet(id);
         self.told.push((id.clone(), told));
+        self.rouse(id, who);
+    }
+
+    /// Wakes the session `id` of `who`, which begins the measure of its progress again.
+    pub(super) fn rouse(&mut self, id: &SessionId, who: Who) {
+        self.restart_quiet(id);
         if !self.job.mode.is_external() {
             self.effects.push(Effect::Wake {
                 id: id.clone(),
