@@ -1,0 +1,14 @@
+# fair
+use language.base { Word }
+
+section read_by_the_crates
+
+pub opaque record SessionId { text: text }
+  provides Word
+    op word = this.text
+
+pub opaque record SessionName { text: text }
+  provides Word
+    op word = this.text
+
+pub enum Access = edits_worktree | reads_worktree | edits_checkout | reads_checkout

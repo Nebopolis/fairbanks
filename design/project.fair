@@ -10,3 +10,40 @@ deliver.check fair_facts_lint {
   args = ["clippy", "-p", "fair-facts", "--all-targets", "--", "-D", "warnings"]
 }
 deliver.check fair_facts_test { program = "cargo", args = ["test", "-p", "fair-facts"] }
+deliver.check fair_protocol_lint {
+  program = "cargo",
+  args = [
+    "clippy",
+    "-p",
+    "fair-protocol",
+    "--all-targets",
+    "--all-features",
+    "--",
+    "-D",
+    "warnings"
+  ]
+}
+deliver.check fair_protocol_test {
+  program = "cargo",
+  args = ["test", "-p", "fair-protocol", "--all-features"]
+}
+deliver.check fair_checkout_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fair-checkout", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fair_checkout_test { program = "cargo", args = ["test", "-p", "fair-checkout"] }
+deliver.check fair_git_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fair-git", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fair_git_test { program = "cargo", args = ["test", "-p", "fair-git"] }
+deliver.check fair_project_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fair-project", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fair_project_test { program = "cargo", args = ["test", "-p", "fair-project"] }
+deliver.check fair_target_docs_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fair-target-docs", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fair_target_docs_test { program = "cargo", args = ["test", "-p", "fair-target-docs"] }

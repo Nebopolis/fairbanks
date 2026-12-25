@@ -1,0 +1,54 @@
+# fair
+use hosting.layers { Direction, UnitKey }
+use language { DocItem }
+use language.base { NodeKey, RepoPath }
+
+section what_a_worker_is_told
+
+enum Appendix = item_specifications | diagram_scaffolds | code_and_cli | doc_catalog
+record Brief {
+  asks: list[UnitKey],
+  items: set[NodeKey],
+  appendices: set[Appendix],
+  links: list[text]
+}
+
+fn brief(l: DocLayout, d: Direction, stale: set[UnitKey]) → Brief = Brief {
+  asks = each u ∈ units(l) where u.key ∈ stale · u.key,
+  items = (
+    each i ∈ l.items
+    where (
+      ∃ p ∈ l.pages · ∃ s ∈ p.sections · i.key ∈ s.items ∧ (s.unit_key ∈ stale ∨ p.unit_key ∈ stale)
+    )
+    · i.key
+  ),
+  appendices = each a ∈ Appendix where appendix_due(a, d, l.target.config.diagrams) · a,
+  links = (
+    match d
+    | Direction.back → []
+    | _ → (
+      each p ∈ l.catalog.pages
+      where p.path ≠ page_in_hand(l, stale)
+      · relative_md_path(page_in_hand(l, stale), p.path)
+    )
+  )
+}
+fn page_in_hand(l: DocLayout, stale: set[UnitKey]) → RepoPath ∈ RepoPath where (
+  self = l.target.primary_file()
+  ∨ (∃ p ∈ l.pages · l.target.is_folder() ∧ p.unit_key ∈ stale ∧ self = p.path)
+)
+fn appendix_due(a: Appendix, d: Direction, diagrams: DocDiagramsMode) → bool
+  | Appendix.item_specifications, _, _ → true
+  | _, Direction.back, _ → false
+  | Appendix.diagram_scaffolds, _, @mode → mode = DocDiagramsMode.auto
+  | _, _, _ → true
+rule r_a_carry_back_is_told_the_items_alone must then (
+  ∀ a ∈ Appendix
+  · (
+    ∀ m ∈ DocDiagramsMode
+    · (
+      (appendix_due(a, Direction.back, m) ⇔ a = Appendix.item_specifications)
+      ∧ (appendix_due(a, Direction.carry, DocDiagramsMode.off) ⇔ a ≠ Appendix.diagram_scaffolds)
+    )
+  )
+)

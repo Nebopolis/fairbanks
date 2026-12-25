@@ -1,0 +1,182 @@
+# fair
+use std.lock
+use std.observed { observed, fact }
+use std.store
+use language.base { Resolved }
+use foundation.os { Pid }
+
+section claim_files
+
+const ignore_all: text = "*\n"
+const not_found_kind: text = "entity not found"
+const init_process: int = 1
+
+store.dir runtime_dir { path = ".fairbanks" }
+store.file claim_file {
+  path = "claim",
+  under = runtime_dir,
+  holds = Claimed,
+  format = store.format.json,
+  written = store.write_mode.rewrite,
+  tolerant = true
+}
+
+fn claim_path(root: path) → path = join_path(root, store.path_of(claim_file))
+
+fn runs(process: Pid) → bool ∈ bool where process.id = init_process ⇒ self
+  via observed { of = lock.kernel }
+  via fact { of = lock.kernel, source = "proc(5)" }
+
+section claim_lifetime
+
+enum ClaimPhase = unclaimed | held | restarting | stale
+  subset locked = held | restarting
+  subset open = unclaimed | stale
+
+enum ClaimEvent =
+  | take {
+    root: Resolved via key,
+    taker: Pid,
+    written: bool via observed { by = filesystem },
+    cleared: bool via observed { by = filesystem }
+  }
+  | mark {
+    root: Resolved via key,
+    restarting: bool,
+    written: bool via observed { by = filesystem }
+  }
+  | release { root: Resolved via key, cleared: bool via observed { by = filesystem } }
+  | holder_exits { root: Resolved via key } via observed { of = lock.kernel }
+
+record ClaimFile {
+  root: Resolved via unique,
+  phase: ClaimPhase,
+  file_lock: lock.lock,
+  holder: Pid,
+  stored: Claimed?,
+  ignore: text?
+}
+var claims: list[ClaimFile]
+
+effect take_lock(c: ClaimFile, taker: Pid) writes c.file_lock.state, c.holder do lock.acquire(
+  c.file_lock
+)
+  rule take_lock_names_its_holder must then c.holder' = taker
+effect write_ignore(c: ClaimFile) writes c.ignore
+  rule an_ignore_file_that_is_there_is_kept must then (
+    c.ignore' = (match c.ignore | none → ignore_all | @kept → kept)
+  )
+effect write_mark(c: ClaimFile, restarting: bool) writes c.stored
+  rule write_mark_says_restart must then c.stored' = Claimed { process = c.holder, restarting }
+effect clear_record(c: ClaimFile) writes c.stored
+  rule clear_record_empties must then c.stored' = none
+effect unlock(c: ClaimFile) writes c.file_lock.state do lock.release(c.file_lock)
+
+machine claim_lifecycle over ClaimFile.phase on ClaimEvent initial unclaimed for c ∈ claims
+  open on take { @taker, @written, @cleared }
+    | written → held do take_lock(c, taker), write_ignore(c), write_mark(c, false)
+    | cleared → unclaimed do clear_record(c)
+    | else → stay
+  locked on take → stay
+  locked on mark { @restarting, @written }
+    | written ∧ restarting → restarting do write_mark(c, true)
+    | written → held do write_mark(c, false)
+    | else → stay
+  locked on release { @cleared }
+    | cleared → unclaimed do clear_record(c), unlock(c)
+    | else → stale do unlock(c)
+  locked on holder_exits → stale do unlock(c)
+  open on mark, release → refuse
+  open on holder_exits → stay
+
+rule a_held_claim_keeps_its_lock_and_its_holders_record for claim_lifecycle must when (
+  phase ∈ ClaimPhase.locked
+) then (
+  file_lock.state = lock.lock_state.held
+  ∧ ignore ≠ none
+  ∧ stored ≠ none
+  ∧ stored.process = holder
+  ∧ (stored.restarting ⇔ phase = restarting)
+)
+rule a_released_claim_leaves_no_record for claim_lifecycle must when phase = unclaimed then (
+  file_lock.state ∈ lock.lock_state.free ∧ stored = none
+)
+rule a_stale_record_holds_no_lock for claim_lifecycle must when phase = stale then (
+  file_lock.state ∈ lock.lock_state.free ∧ stored ≠ none
+)
+rule a_mark_that_did_not_write_changes_nothing for claim_lifecycle must when mark {
+  written = false
+} then stored' = stored ∧ phase' = phase
+rule no_other_process_takes_a_held_claim for claim_lifecycle must when (
+  phase ∈ ClaimPhase.locked ∧ phase' ∈ ClaimPhase.locked
+) then holder' = holder
+
+section what_a_claim_call_answers
+
+fn claim_at(cs: list[ClaimFile], root: path) → ClaimFile? = first(
+  each c ∈ cs where c.root.path = real(root) · c
+)
+
+fn phase_at(cs: list[ClaimFile], root: path) → ClaimPhase = (
+  match claim_at(cs, root) | none → ClaimPhase.unclaimed | @claim → claim.phase
+)
+
+fn lock_held_at(cs: list[ClaimFile], root: path) → bool = (
+  match claim_at(cs, root) | none → false | @claim → claim.file_lock.state = lock.lock_state.held
+)
+
+fn stored_at(cs: list[ClaimFile], root: path) → Claimed? = (
+  match claim_at(cs, root) | none → none | @claim → claim.stored
+)
+
+fn taken_as(
+  root: path,
+  was: list[ClaimFile],
+  now: list[ClaimFile],
+  taken: Result[Claim?, CheckoutError]
+) → bool = (
+  match on_disk(root)
+  | OnDisk.missing → taken = failed(Cause.io { path = root, kind = not_found_kind })
+  | OnDisk.unread { @kind } → taken = failed(Cause.io { path = root, kind })
+  | OnDisk.at { @resolved } → (
+    match taken
+    | Result.err { @error } → (
+      error.cause is Cause.io
+      ∧ (phase_at(was, root) ∈ ClaimPhase.open ⇔ phase_at(now, root) ∈ ClaimPhase.open)
+    )
+    | Result.ok { value = @claim } → (
+      match claim
+      | none → phase_at(was, root) ∈ ClaimPhase.locked
+      | @mine → (
+        mine.checkout = resolved
+        ∧ phase_at(was, root) ∈ ClaimPhase.open
+        ∧ phase_at(now, root) = ClaimPhase.held
+      )
+    )
+  )
+)
+
+fn marked_as(
+  claim: Claim,
+  restarting: bool,
+  was: list[ClaimFile],
+  now: list[ClaimFile],
+  marked: CheckoutError?
+) → bool = (
+  match marked
+  | none → (
+    match stored_at(now, claim.checkout.path) | none → false | @kept → kept.restarting = restarting
+  )
+  | @error → (
+    error.cause is Cause.io
+    ∧ stored_at(now, claim.checkout.path) = stored_at(was, claim.checkout.path)
+  )
+)
+
+rule a_record_of_an_ended_process_never_restarts must then (
+  ∀ claimed ∈ Claimed · claimed.restarts() ⇔ claimed.restarting ∧ runs(claimed.process)
+)
+
+rule a_record_that_says_nothing_of_a_restart_says_none must then (
+  ∀ process ∈ Pid · ¬ Claimed { process }.restarts()
+)

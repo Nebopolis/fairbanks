@@ -1,0 +1,170 @@
+# fair
+use std.observed { observed }
+use std.sets
+use language.base { NodeKey, RepoPath, ShortHash }
+
+section one_call_of_the_design_tool
+
+pub opaque record ToolCall { asked: ToolOp, preview: bool = false }
+enum ToolOp =
+  | show
+  | refs
+  | ties
+  | code_ties
+  | interface_
+  | facts
+  | grants
+  | shape
+  | costs
+  | untyped
+  | diff
+  | open
+  | trace
+  | explain
+  | profile
+  | render
+  | review
+  | render_interface
+  | reference
+  | stale
+  | same
+  | reach
+  | compare
+  | tie
+  | untie
+  | confirm
+  | edit
+  subset of_rows = tie | untie | confirm
+
+record Worked { named: bool, stands: bool, files: set[RepoPath] }
+pub opaque record ToolSaid { asked: ToolOp, refused: bool, stands: bool, wrote: set[RepoPath] }
+  pub op ok(self) → bool = ¬ self.refused ∧ self.stands
+  pub op written(self) → set[RepoPath] = self.wrote
+
+fn said(call: ToolCall, worked: Worked, may_write: bool) → ToolSaid = (
+  match (call.asked, may_write)
+  | (@asked, false) when asked ∈ ToolOp.of_rows → ToolSaid {
+    asked,
+    refused = true,
+    stands = false,
+    wrote = {}
+  }
+  | (ToolOp.edit, false) when ¬ call.preview → ToolSaid {
+    asked = ToolOp.edit,
+    refused = true,
+    stands = false,
+    wrote = {}
+  }
+  | (@asked, _) → ToolSaid {
+    asked,
+    refused = ¬ worked.named ∨ (asked ∈ ToolOp.of_rows ∧ ¬ worked.stands),
+    stands = worked.stands,
+    wrote = (
+      match (
+        (asked ∈ ToolOp.of_rows ∨ (asked = ToolOp.edit ∧ ¬ call.preview))
+        ∧ worked.stands
+        ∧ worked.named
+      )
+      | true → worked.files
+      | false → {}
+    )
+  }
+)
+  rule r_only_an_edit_or_a_change_of_rows_writes must then (
+    result.wrote ≠ {}
+    ⇒ may_write ∧ (call.asked ∈ ToolOp.of_rows ∨ (call.asked = ToolOp.edit ∧ ¬ call.preview))
+  )
+  rule r_a_call_that_stands_writes_what_it_worked_out must then (
+    worked.stands ∧ worked.named ∧ may_write
+    ⇒ (
+      result.ok()
+      ∧ (
+        call.asked ∈ ToolOp.of_rows ∨ (call.asked = ToolOp.edit ∧ ¬ call.preview)
+        ⇒ result.wrote = worked.files
+      )
+    )
+  )
+  rule r_only_a_write_needs_leave must then (
+    worked.stands ∧ worked.named
+    ⇒ result.refused
+    ⇔ ¬ may_write ∧ (call.asked ∈ ToolOp.of_rows ∨ (call.asked = ToolOp.edit ∧ ¬ call.preview))
+  )
+  rule r_words_that_name_nothing_are_refused must then ¬ worked.named ⇒ result.refused
+  rule r_a_call_that_does_not_stand_writes_nothing_and_says_so must then (
+    ¬ worked.stands ⇒ result.wrote = {} ∧ ¬ result.ok()
+  )
+
+section a_deliverable_as_its_neighbours_use_it
+
+const max_lines_per_file: int = 8
+const max_lines_per_deliverable: int = 60
+pub record CallerLines { file: RepoPath, lines: list[text] }
+pub fn callers_shown(own: set[RepoPath], found: list[CallerLines]) → list[CallerLines] ∈ list[
+  CallerLines
+] where (
+  (∀ one ∈ self · one.file ∉ own ∧ length(one.lines) ≤ max_lines_per_file)
+  ∧ (sum one ∈ self · length(one.lines)) ≤ max_lines_per_deliverable
+  ∧ (∀ one ∈ self · ∃ all ∈ found · all.file = one.file ∧ (∀ line ∈ one.lines · line ∈ all.lines))
+)
+
+section what_someone_compared
+
+record CodeRow { hash: ShortHash? }
+record Part { key: NodeKey, tied: bool, recorded: ShortHash?, rows: set[CodeRow], text: ShortHash }
+fn hashed(text: ShortHash, rows: set[CodeRow]) → ShortHash ∈ ShortHash
+fn seen(part: Part) → ShortHash? = (
+  match (∃ row ∈ part.rows · row.hash = none) | true → none | false → hashed(part.text, part.rows)
+)
+pub opaque record Compared { around: map[NodeKey, list[Part]] }
+  pub op settles(self, node: NodeKey) → bool = (
+    match lookup(self.around, node) | none → false | @chain → settles(chain)
+  )
+fn settles(chain: list[Part]) → bool
+  | [] → false
+  | [@part, ...@around] → (
+    (part.recorded ≠ none ∧ seen(part) = part.recorded) ∨ (¬ part.tied ∧ settles(around))
+  )
+  rule r_a_node_with_no_tie_is_settled_by_what_it_is_part_of must then (
+    match chain
+    | [] → ¬ result
+    | [@part, ...@around] → (
+      (part.recorded ≠ none ∧ seen(part) = part.recorded ⇒ result)
+      ∧ (¬ part.tied ∧ settles(around) ⇒ result)
+    )
+  )
+  rule r_a_node_whose_code_is_gone_needs_a_look must then (
+    match chain
+    | [@part, etc] when part.tied → result ⇒ (∀ row ∈ part.rows · row.hash ≠ none)
+    | _ → true
+  )
+
+enum Look = unchanged | unconfirmed | changed | gone
+fn look_at(recorded: ShortHash?, now: ShortHash?) → Look
+  | _, none → Look.gone
+  | none, _ → Look.unconfirmed
+  | @was, @is_now → (match was = is_now | true → Look.unchanged | false → Look.changed)
+  rule r_each_look_says_what_happened must then (
+    (result = Look.gone ⇔ now = none)
+    ∧ (result = Look.unconfirmed ⇔ recorded = none ∧ now ≠ none)
+    ∧ (result = Look.changed ⇔ recorded ≠ none ∧ now ≠ none ∧ recorded ≠ now)
+  )
+  rule r_no_change_of_tied_code_goes_unsaid must then (
+    result = Look.unchanged ⇒ now ≠ none ∧ recorded = now
+  )
+
+enum Fate = kept | moved | lost | answered
+fn fate_of(was: set[NodeKey], now: set[NodeKey], untied: bool, stands: bool) → Fate = (
+  match (was ⊆ now, now, untied ∨ ¬ stands)
+  | (true, _, _) → Fate.kept
+  | (_, @none_left, true) when none_left = {} → Fate.answered
+  | (_, @none_left, false) when none_left = {} → Fate.lost
+  | _ → Fate.moved
+)
+  rule r_code_still_on_its_nodes_is_kept_and_else_found_where_it_went must then (
+    (result = Fate.kept ⇔ was ⊆ now)
+    ∧ (result = Fate.moved ⇒ now ≠ {})
+    ∧ (result = Fate.answered ⇒ now = {} ∧ (untied ∨ ¬ stands))
+  )
+  rule r_code_that_lost_its_tie_is_lost_until_a_row_answers_it must then (
+    result = Fate.lost ⇔ was ≠ {} ∧ now = {} ∧ stands ∧ ¬ untied
+  )

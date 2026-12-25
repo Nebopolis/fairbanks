@@ -1,0 +1,67 @@
+# fair
+use language.base { CommitId, Failure, Fails, Foreign, GitObject, ObjectId, RepoDir, RepoPath }
+use language.base { Unparsed, Unreadable }
+use foundation.os { Emitted, End, OsErrorKind, Printed, os_error_failure }
+use repository.checkout { CheckoutError }
+
+section failures_as_values
+
+enum Cause =
+  | ran { args: list[text], end: End }
+  | start { kind: OsErrorKind }
+  | store { what: text, said: Foreign }
+  | filter_delayed { path: RepoPath }
+  | unanswered { args: list[text], printed: Emitted }
+  | io { path: path, kind: OsErrorKind }
+  | no_commit { rev: Rev }
+  | missing { object: ObjectId }
+  | checkout { why: CheckoutError }
+  | wrong_kind { name: RefName, wanted: GitObject }
+  | patch_refused { fault: PatchFault }
+  | no_identity
+  | unreadable { why: Unreadable, own: Failure }
+  | no_line { path: RepoPath, line: int }
+  | ref_moved { name: RefName }
+  | claim_elsewhere { claimed: path }
+  | unheld { submodule: RepoDir, commit: CommitId }
+
+enum PatchFaultKind =
+  | unread { said: Foreign }
+  | no_path { why: Unparsed }
+  | binary { path: RepoPath }
+  | undecodable { path: RepoPath }
+  | unapplied { path: RepoPath, said: Foreign }
+
+enum Refuser = in_the_way | edited | checkout { printed: Printed }
+
+fn cause_failure(cause: Cause) → Failure
+  | { Cause.claim_elsewhere { etc }, Cause.ref_moved { etc } } → Failure.refused
+  | Cause.unheld { etc } → Failure.invalid
+  | Cause.unreadable { @own, etc } → own
+  | Cause.checkout { @why } → why.failure()
+  | _ → Failure.git
+
+fn os_cause(kind: OsErrorKind, path: path) → Cause = (
+  match os_error_failure(kind) = Failure.process
+  | true → Cause.start { kind }
+  | false → Cause.io { path, kind }
+)
+
+fn git_error[T](cause: Cause) → Result[T, GitError] = Result.err { error = GitError { cause } }
+
+fn missing_object[T](object: ObjectId) → Result[T, GitError] = git_error(Cause.missing { object })
+
+pub rule a_lost_race_or_another_claim_is_a_refusal must then (
+  ∀ name ∈ RefName
+  · (
+    ∀ claimed ∈ path
+    · (
+      GitError { cause = Cause.ref_moved { name } }.failure() = Failure.refused
+      ∧ GitError { cause = Cause.claim_elsewhere { claimed } }.failure() = Failure.refused
+    )
+  )
+)
+
+rule only_a_program_that_did_not_start_is_a_failed_start must then (
+  ∀ kind ∈ OsErrorKind · ∀ at ∈ path · os_cause(kind, at) is Cause.start ⇔ kind = OsErrorKind.spawn
+)

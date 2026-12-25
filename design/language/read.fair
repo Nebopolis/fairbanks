@@ -1,0 +1,27 @@
+# fair
+use language.base { FolderPath, NodeKey }
+
+section read_by_the_docs_target
+
+pub enum ConstLiteral = word { text: text } | millis { ms: int }
+pub record DocConst { key: NodeKey, label: text, literals: list[ConstLiteral] }
+pub record DocItem {
+  key: NodeKey,
+  label: text,
+  kind: text,
+  folder: FolderPath,
+  member_keys: set[NodeKey],
+  written: text,
+  provisional: list[text],
+  notes: list[text],
+  consts: list[DocConst],
+  group_hint: text?
+} where key ∈ member_keys
+pub record DocMachine { key: NodeKey, states: list[text], transitions: int }
+pub record DocTypeRelation { key: NodeKey, edges: set[NodeKey] }
+pub record DocFlowEdge { from: NodeKey, to: NodeKey, label: text }
+pub record DocDiagrams {
+  machines: list[DocMachine],
+  types: list[DocTypeRelation],
+  flows: list[DocFlowEdge]
+}
