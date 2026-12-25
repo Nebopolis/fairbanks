@@ -597,8 +597,9 @@ impl Fresh {
         todo!()
     }
 
-    /// Non-recursive check of whether every out-of-line `mod` declaration loading `in_package`
-    /// under `package` in `files` is `#[cfg(test)]`.
+    /// As [`Fresh::in_test_module`], over `files` and with no item read: whether every out-of-line
+    /// `mod` declaration that loads `in_package` under `package` in `files` is `#[cfg(test)]`, or
+    /// stands in a file that is itself loaded as test code.
     fn in_test_module_in(
         &self,
         files: &dyn Files,

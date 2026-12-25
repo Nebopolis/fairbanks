@@ -32,6 +32,11 @@ fn write(path: &Path, text: &[u8]) -> Result<(), GitError> {
     todo!()
 }
 
+/// The arguments that remove the worktree at `dir`, or its entry alone where its folder went.
+fn remove_args(dir: &Path) -> [&OsStr; 4] {
+    todo!()
+}
+
 /// A line of a git directory's file that names `path`.
 fn line(head: &str, path: &Path) -> Result<Vec<u8>, GitError> {
     todo!()
@@ -55,7 +60,7 @@ impl GitWriter {
     /// Removes a worktree and its branch.
     ///
     /// # Errors
-    /// When git fails and the directory or the branch is still there.
+    /// When another claim is held on the worktree, which then stays, or git fails and the directory or the branch is still there.
     pub fn remove_worktree(&self, dir: &Path, branch: &BranchName) -> Result<(), GitError> {
         todo!()
     }

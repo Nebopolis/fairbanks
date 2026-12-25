@@ -36,12 +36,16 @@ enum Mark {
     Land,
     /// The commit its land is built on.
     Onto,
+    /// The view its land moves the refs to, there from before the first moves until the last did.
+    Next,
     /// The commit it landed as.
     Landed,
     /// The commit its revert moves the branch to.
     Revert,
     /// The commit its revert is built on.
     RevertOnto,
+    /// The view its revert moves the refs to, as [`Mark::Next`] is its land's.
+    RevertNext,
     /// The commit its revert landed as.
     Undone,
 }
@@ -72,6 +76,10 @@ impl MarkFacts for mark::Onto {
     const NAME: &'static str = "onto";
 }
 
+impl MarkFacts for mark::Next {
+    const NAME: &'static str = "next";
+}
+
 impl MarkFacts for mark::Landed {
     const NAME: &'static str = "landed";
 }
@@ -84,21 +92,28 @@ impl MarkFacts for mark::RevertOnto {
     const NAME: &'static str = "revert-onto";
 }
 
+impl MarkFacts for mark::RevertNext {
+    const NAME: &'static str = "revert-next";
+}
+
 impl MarkFacts for mark::Undone {
     const NAME: &'static str = "undone";
 }
 
-/// The refs of one journal entry: where it names its commit, its base, and
-/// what it landed as.
-struct Refs {
+/// The refs of one journal entry: where it names its commit, its base, the
+/// view it is moving to, and what it landed as.
+pub(crate) struct Refs {
     commit: RefName,
     onto: RefName,
-    landed: RefName,
+    /// The view a land under way moves to.
+    pub(crate) next: RefName,
+    /// What it landed as.
+    pub(crate) landed: RefName,
 }
 
 impl Refs {
     /// Each of its refs.
-    fn all(self) -> [RefName; 3] {
+    fn all(self) -> [RefName; 4] {
         todo!()
     }
 }
@@ -149,7 +164,7 @@ impl Repository {
         todo!()
     }
 
-    /// The refs of lands begun that never moved the branch: a change's `land` and `onto` with no `landed`, its `revert` and `revert-onto` with no `undone`, and the job's own `land` and `onto` while its `land` is there.
+    /// The refs of lands begun that have no mark of having moved the branch: a change's `land`, `onto` and `next` with no `landed`, its `revert`, `revert-onto` and `revert-next` with no `undone`, and the job's own `land`, `onto` and `next` while its `land` is there.
     fn begun_refs(&self) -> Result<Vec<RefName>, ProjectError> {
         todo!()
     }
@@ -198,7 +213,7 @@ impl Writer<'_> {
         todo!()
     }
 
-    /// The land of `entry` that moves the branch to `commit` built on `onto`, as its refs say after a host ended or git failed: moved when its `landed` mark is there; unmoved, with the checkout untouched, when the refs name no land or another; else the branch did not move, so the checkout is brought back from the land's files to `onto`'s by the rule the land moved them, the person's own edits kept, and the land is forgotten, or the land stays begun when git refuses that over a person's edits. A restart cannot tell which local files the land wrote, so each that holds the land's content goes back, a person's edit that matches it among them.
+    /// The land of `entry` that moves `branch` to `commit` built on `onto`, as its refs say after a host ended or git failed: moved when its `landed` mark is there; moved too when git ended between the refs of its transaction and the branch moved, once the refs that were left moved after it; unmoved, with the checkout untouched, when the refs name no land or another; else the branch did not move, so the checkout is brought back from the land's files to `onto`'s by the rule the land moved them, the person's own edits kept, and the land is forgotten, or the land stays begun when git refuses that over a person's edits. A restart cannot tell which local files the land wrote, so each that holds the land's content goes back, a person's edit that matches it among them.
     ///
     /// # Errors
     /// When git fails; the land then stays begun.
@@ -207,7 +222,19 @@ impl Writer<'_> {
         entry: JournalEntry,
         commit: &ReadCommit,
         onto: &ViewCommit,
+        branch: &BranchName,
     ) -> Result<LandRun, ProjectError> {
+        todo!()
+    }
+
+    /// The view that the begun land with the refs `refs` landed as when its `branch` moved and its `landed` mark did not, since git moves the refs of one transaction one after another. The refs that were left move after it.
+    fn moved_after_all(
+        &self,
+        refs: &Refs,
+        commit: &ReadCommit,
+        onto: &ViewCommit,
+        branch: &BranchName,
+    ) -> Result<Option<ViewCommit>, ProjectError> {
         todo!()
     }
 
