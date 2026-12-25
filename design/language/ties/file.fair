@@ -12,12 +12,18 @@ fn lines_read(lines: list[Line]) → Result[TiesTable, Unresolved] = (
   | ([], []) → Result.ok { value = table_read(nothing_read) }
   | ([], [@first, ...@rest]) → (
     match is_supported_ties_header(first.text)
-    | true → Result.ok { value = table_read(read_on(nothing_read, rest)) }
+    | true → Result.ok { value = table_read(read_on(nothing_read, each_read(rest))) }
     | false → Result.err {
       error = Unresolved { reason = Unread.version { found = version_named(first.text) } }
     }
   )
   | (@marked, _) → Result.err { error = Unresolved { reason = Unread.marked { lines = marked } } }
+)
+
+record LineRead { line: Line, row: Result[Held[Tie, Stamp?], RowFault] }
+
+fn each_read(lines: list[Line]) → list[LineRead] = (
+  each line ∈ lines · LineRead { line, row = row_read(line.text) }
 )
 
 record Line { at: Pos, text: text } where trim(text) ≠ "" ∧ ¬ strings.contains(text, "\n")
@@ -76,24 +82,24 @@ fn table_read(reading: Reading) → TiesTable = TiesTable {
   unread = reading.unread
 }
 
-fn read_on(was: Reading, lines: list[Line]) → Reading
+fn read_on(was: Reading, lines: list[LineRead]) → Reading
   | _, [] → was
-  | _, [@line, ...@rest] → read_on(read_line(was, line), rest)
+  | _, [@read, ...@rest] → read_on(read_line(was, read), rest)
   rule r_the_first_row_of_a_key_stays must then (
     ∀ key ∈ sets.keys(was.entries) · lookup(result.entries, key) = lookup(was.entries, key)
   )
   rule r_no_unread_line_is_dropped must then ∀ bad ∈ was.unread · bad ∈ result.unread
 
-fn read_line(was: Reading, line: Line) → Reading = (
-  match row_read(line.text)
-  | Result.err { @error } → left_unread(was, line, error)
+fn read_line(was: Reading, read: LineRead) → Reading = (
+  match read.row
+  | Result.err { @error } → left_unread(was, read.line, error)
   | Result.ok { value = @held } → (
     match key_of(held.tie) ∈ sets.keys(was.entries)
-    | true → left_unread(was, line, RowFault.repeated)
+    | true → left_unread(was, read.line, RowFault.repeated)
     | false → Reading {
       entries = laid(
         was.entries,
-        { key_of(held.tie): Row { tie = held.tie, stamp = held.stamp, line = line.at } }
+        { key_of(held.tie): Row { tie = held.tie, stamp = held.stamp, line = read.line.at } }
       ),
       unread = was.unread,
       last = key_of(held.tie)
@@ -110,14 +116,17 @@ fn left_unread(was: Reading, line: Line, why: RowFault) → Reading = Reading {
 rule r_each_line_is_a_row_or_is_kept must then (
   ∀ was ∈ Reading
   · (
-    ∀ line ∈ Line
+    ∀ read ∈ LineRead
     · (
-      match read_line(was, line)
+      match read_line(was, read)
       | @now → (
         (
           now.entries = was.entries
           ∧ length(now.unread) = length(was.unread) + 1
-          ∧ (∃ bad ∈ now.unread · bad.line = line.at ∧ bad.text = line.text ∧ bad.after = was.last)
+          ∧ (
+            ∃ bad ∈ now.unread
+            · bad.line = read.line.at ∧ bad.text = read.line.text ∧ bad.after = was.last
+          )
         )
         ∨ (
           now.unread = was.unread

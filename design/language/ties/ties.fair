@@ -175,6 +175,8 @@ pub opaque record TiesTable { entries: Rows, unread: list[UnreadRow] }
     op rows = each row ∈ rows_of(this.entries) · row.tie
     op of_node = table_of_node(rows_of(this.entries), input)
     op pages_of = table_pages_of(rows_of(this.entries), input)
+  pub op read(raw: text) → Result[TiesTable, Unresolved] = parse_ties(raw)
+  pub op print(self) → text = table_text(self)
   pub op merged(self, base: TiesTable, theirs: TiesTable) → TiesMerged
     via cost.uses {
       n = (
@@ -241,9 +243,11 @@ pub opaque record TiesMeeting {
 )
   pub op rows(self) → TiesEdit = self.theirs
   pub op standing(self, side: MergeSide) → TiesTable = meeting_standing(self, side)
-  pub op marked(self, ours_label: Cell?, theirs_label: Cell?) → MarkedTable = MarkedTable {
-    text = file_text(marked_file(self, label(ours_label, "ours"), label(theirs_label, "theirs")))
-  }
+  pub op marked(self, ours_label: Cell?, theirs_label: Cell?) → MarkedTable
+    rule marked_formats_conflicts must then (
+      result.text
+      = file_text(marked_file(self, label(ours_label, "ours"), label(theirs_label, "theirs")))
+    )
 
 pub enum TiesMerged = same | rows { table: TiesTable } | met { meeting: TiesMeeting }
   via must_use
@@ -271,6 +275,8 @@ pub record TiedItem { node: NodeKey, file: FileAt, item: Cell }
 enum ConfirmedOf = tied_item { tied: TiedItem } | whole_node { node: NodeKey }
 
 pub opaque record ConfirmedTable { rows: map[ConfirmedOf, ShortHash] }
+  pub op read(raw: text) → Result[ConfirmedTable, Unresolved] = parse_confirmed(raw)
+  pub op print(self) → text = confirmed_text(self)
   pub op get(self, tied: TiedItem) → ShortHash? = lookup(self.rows, ConfirmedOf.tied_item { tied })
   pub op `record`(self, tied: TiedItem, hash: ShortHash) writes self.rows
     rule record_keeps_the_newer_hash must then confirmed_as(
