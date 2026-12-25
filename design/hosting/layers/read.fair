@@ -5,70 +5,9 @@ use language.base { NodeKey, NonNeg, PartKey, RepoEntry, RepoPath }
 
 section read_by_the_crates
 pub type LayerName = text where length(self) > 0
-pub type UnitKey = text where self ≠ ""
-pub record StageKey { deliverable: NodeKey, layer: LayerName }
-pub enum Direction = carry | import | back | finish
-pub enum LandKind = carry | cascade | back
-pub enum TaskWhy =
-  | import
-  | follows
-  | not_carried
-  | inputs_changed
-  | hand_edit
-  | upstream
-  | forced
-  | pass
-  | decided
-  | stated
-  | shape
-  | found
-  | unrealized
-  | critic
-  | consolidate
-pub enum GapClass = fix | owed | unsupported
-pub enum RowAt = node { key: NodeKey } | path { path: RepoPath } | nothing
-pub enum Joins = never | whole | suggestion
-pub enum WrittenOver = never | always | applied
-pub enum Seen = by_place | always | about_no_place
 pub fn shown_for(seen: Seen, at: RowAt, nodes: set[NodeKey], paths: set[RepoPath]) → bool = (
   match at
   | RowAt.node { @key } → seen = Seen.always ∨ key ∈ nodes
   | RowAt.path { @path } → seen = Seen.always ∨ path ∈ paths
   | RowAt.nothing → seen ≠ Seen.by_place
-)
-pub record LayerFacts {
-  room: NonNeg,
-  task_room: NonNeg,
-  takes_findings: bool = false,
-  runs_docs: bool = false,
-  rules_ahead: bool = false
-}
-pub record LayerInUse {
-  name: LayerName,
-  kind: KindName,
-  rank: NonNeg,
-  carries_back: bool = false,
-  facts: LayerFacts
-}
-pub record Stage { deliverable: NodeKey, layer: LayerInUse }
-  pub op key(self) → StageKey = StageKey { deliverable = self.deliverable, layer = self.layer.name }
-pub enum Token =
-  | content { path: RepoPath }
-  | shape { path: RepoPath }
-  | oracle { part: PartKey }
-  | skeleton { part: PartKey }
-  | tests { part: PartKey }
-  | part { part: PartKey }
-  pub op covered_by_output(self, output: RepoEntry) → bool
-    | Token.content { @path }, _ → entry_covers(output, path)
-    | _, _ → false
-pub record Reads { gives: set[Token] = {}, needs: set[Token] = {} }
-pub record Batch { stage: StageKey, part: UnitKey }
-pub record CriticFinding { files: list[RepoPath] }
-pub fn entry_covers(entry: RepoEntry, path: RepoPath) → bool = (
-  match entry
-  | RepoEntry.file { path = @own } → own = path
-  | RepoEntry.dir { @dir } → (
-    match dir.steps | none → true | @top → starts_with(path.steps, top ++ "/")
-  )
 )

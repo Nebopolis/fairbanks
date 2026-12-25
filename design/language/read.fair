@@ -1,6 +1,16 @@
 # fair
 
-use language.base { Cell, Decimal, FolderPath, Name, NodeKey, NodePath, PartKey, RepoDir, RepoEntry }
+use language.base {
+  Cell,
+  Decimal,
+  FolderPath,
+  Name,
+  NodeKey,
+  NodePath,
+  PartKey,
+  RepoDir,
+  RepoEntry
+}
 
 section read_by_the_docs_target
 pub enum ConstLiteral = word { text: text } | millis { ms: int }
