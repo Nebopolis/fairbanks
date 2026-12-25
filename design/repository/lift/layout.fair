@@ -72,12 +72,18 @@ fn homes(r: Reading, scope: Scope, reach: LiftReach) → map[ItemKey, Home] ∈ 
           ∃ taken ∈ set[Name]
           · (
             taken_in(r, home.folder) ⊆ taken
-            ∧ home.name = claim(taken, wanted_names(self, item, home.reach))
+            ∧ (
+              match home.value
+              | none → home.name = claim(taken, wanted_names(self, item, home.reach))
+              | @first_name → (
+                first_name = claim(taken, wanted_names(self, item, home.reach))
+                ∧ home.name = claim(taken ∪ { first_name }, wanted_names(self, item, home.reach))
+              )
+            )
           )
         )
-        ∧ names_of(home) ∩ taken_in(r, home.folder) = {}
+        ∧ spelt_names(home) ∩ taken_in(r, home.folder) = {}
         ∧ (home.value ≠ none ⇔ lifts(item.kind).value)
-        ∧ home.value ≠ home.name
       )
       | _ → false
     )
@@ -87,7 +93,7 @@ fn homes(r: Reading, scope: Scope, reach: LiftReach) → map[ItemKey, Home] ∈ 
     · (
       match (lookup(self, a), lookup(self, b))
       | (@x, @y) when a ≠ b ∧ x ≠ none ∧ y ≠ none ∧ x.folder = y.folder → (
-        names_of(x) ∩ names_of(y) = {}
+        spelt_names(x) ∩ spelt_names(y) = {}
       )
       | _ → true
     )
@@ -104,6 +110,7 @@ fn names_beside(r: Reading, homes: map[ItemKey, Home], folder: FolderPath) → s
 fn names_of(home: Home) → set[Name] = (
   match home.value | none → { home.name } | @value → { home.name, value }
 )
+fn spelt_names(home: Home) → set[Name] = names_of(home) ∖ { Name { text = "unnamed" } }
 
 section what_gets_a_row
 
@@ -120,7 +127,7 @@ fn has_type(r: Reading, homes: map[ItemKey, Home], ty: ItemKey) → bool = (
 fn op_at(r: Reading, homes: map[ItemKey, Home], op_of: OpOf) → NodePath? = (
   match (held_node(r, op_of.method, HeldKind.op_node), lookup(homes, op_of.trait))
   | (@held ∈ NodePath, _) → held
-  | (none, @home ∈ Home) → (
+  | (none, @home ∈ Home) when op_of.method ∉ sets.keys(r.tied) → (
     match method_of(r, op_of)
     | none → none
     | @m → node_in(home.folder, [home.name, op_name(r, homes, home, m)])
@@ -144,7 +151,7 @@ fn rows_of(r: Reading, homes: map[ItemKey, Home]) → set[LiftTie] = sets.union_
     | (none, @item) when item ≠ none ∧ item.op_of ≠ none ∧ ¬ item.test → (
       match (
         op_at(r, homes, item.op_of),
-        item.op_of.for = none ∨ (item.op_of.for ≠ none ∧ has_type(r, homes, item.op_of.for))
+        item.op_of.method = key ∨ (item.op_of.for ≠ none ∧ has_type(r, homes, item.op_of.for))
       )
       | (@at, true) when at ≠ none → { LiftTie { at, carries = key } }
       | _ → {}
@@ -179,6 +186,14 @@ fn states_nodes(
     )
   )
   ∧ (∀ file ∈ sets.keys(gained) · ∀ line ∈ lines_at(gained, file) · may_gain(r, homes, file, line))
+  ∧ (
+    ∀ file ∈ sets.keys(gained)
+    · sets.distinct(
+      each line ∈ lines_at(gained, file)
+      where line.name ≠ none ∧ line.name ≠ Name { text = "unnamed" }
+      · line.name
+    )
+  )
 )
 
 fn states_item(
@@ -225,7 +240,10 @@ fn may_gain(r: Reading, homes: map[ItemKey, Home], file: DesignPath, line: MadeL
   match line.form
   | MadeForm.crate_line { @ships, @ties_only } → ties_only ∧ is_new_crate(r, ships)
   | MadeForm.workspace_line { @ships, etc } → lookup(r.workspaces, ships) = none
-  | MadeForm.import { etc } → true
+  | MadeForm.import { @folder } → (
+    first(folder.steps) = "outside"
+    ∨ (∃ dir ∈ sets.keys(r.packages) · folder = package_folder(r, dir))
+  )
   | @form → (
     line.name ≠ none
     ∧ line.name ∉ held_in(r, folder_of(file))
@@ -293,9 +311,12 @@ fn gains(gained: map[DesignPath, list[MadeLine]], home: Home, form: MadeForm) �
 
 fn crate_file(folder: FolderPath) → DesignPath = module_file(folder, CodePath { segments = [] })
 
-fn folder_of(file: DesignPath) → FolderPath ∈ FolderPath where starts_with(
-  file.path.steps,
-  strings.join(self.steps, "/")
+fn folder_of(file: DesignPath) → FolderPath ∈ FolderPath where (
+  ∃ last_step ∈ text
+  · (
+    ¬ strings.contains(last_step, "/")
+    ∧ file.path.steps = strings.join(self.steps ++ [last_step], "/")
+  )
 )
 
 section a_crate_folder
@@ -305,6 +326,7 @@ enum FolderState = unmet | declared | imported | made | finished
 enum FolderEvent =
   | needed via observed.observed
   | receives via observed.observed
+  | holds_new_workspace via observed.observed
   | names_outside { krate: Name } via observed.observed
   | lift_ends via observed.observed
 
@@ -314,6 +336,7 @@ record CrateFolder {
   ties_only: bool,
   crate_lines: int,
   imports_written: bool,
+  workspace_line: bool,
   importable: set[Name],
   outside_imports: set[Name],
   refused: bool
@@ -324,6 +347,7 @@ machine crate_folder over CrateFolder.state on FolderEvent initial unmet termina
     | known → declared
     | else → made do write_crate_line, write_imports
   declared on receives → imported do write_imports, refuse_carried
+  declared, imported on holds_new_workspace → stay do write_workspace_line, refuse_carried
   imported, made on names_outside { @krate }
     | krate ∈ importable → stay do write_outside_import(krate)
     | else → stay
@@ -332,7 +356,12 @@ machine crate_folder over CrateFolder.state on FolderEvent initial unmet termina
     crate_lines = (match imports_written ∧ ¬ known | true → 1 | false → 0)
   )
   rule r_an_outside_crate_is_imported_beside_a_node_and_only_where_the_package_depends_on_it must then (¬ imports_written ⇒ outside_imports = {}) ∧ outside_imports ⊆ importable
-  rule r_a_carried_crate_refuses_the_lift must then refused ⇔ known ∧ ¬ ties_only ∧ imports_written
+  rule r_a_carried_crate_refuses_the_lift must then (
+    refused ⇔ known ∧ ¬ ties_only ∧ (imports_written ∨ workspace_line)
+  )
+  rule r_only_a_crate_the_design_declares_shares_its_folder_with_a_new_workspace must then (
+    workspace_line ⇒ known
+  )
   rule r_a_state_says_what_was_written must then (
     match state
     | FolderState.unmet → ¬ imports_written
@@ -347,6 +376,9 @@ effect write_crate_line writes crate_lines
 
 effect write_imports writes imports_written
   rule r_imports_written must then imports_written' = true
+
+effect write_workspace_line writes workspace_line
+  rule r_a_new_workspace_takes_a_line must then workspace_line'
 
 effect write_outside_import(krate: Name) writes outside_imports
   rule r_each_outside_crate_is_imported_once must then (

@@ -137,7 +137,7 @@ fn interface_ref(r: Reading, homes: map[ItemKey, Home], from: FolderPath, key: I
 
 fn op_place(r: Reading, homes: map[ItemKey, Home], home: Home, m: MethodRead) → TypeAt = TypeAt {
   nodes = type_refs(r, homes, home.folder),
-  slot = home.name.text ++ "_" ++ m.name.text,
+  slot = (match home.value | none → home.name.text | @value → value.text) ++ "_" ++ m.name.text,
   in_op = true
 }
 

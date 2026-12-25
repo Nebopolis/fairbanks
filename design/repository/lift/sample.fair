@@ -328,6 +328,41 @@ rule r_an_impl_for_a_type_with_no_node_ties_nothing must then (
   }
 )
 
+rule r_an_impl_of_a_method_tied_to_no_op_ties_nothing must then (
+  rows_of(
+    Reading {
+      ...sample,
+      tied = {
+        files_read: [
+          HeldNode { node = NodePath { steps = ["base", "read"] }, kind = HeldKind.other_node }
+        ]
+      }
+    },
+    { files_trait: sample_home("base", "Files"), walker: sample_home("app", "walker") }
+  )
+  = {
+    LiftTie { at = NodePath { steps = ["base", "Files"] }, carries = files_trait },
+    LiftTie { at = NodePath { steps = ["app", "walker"] }, carries = walker }
+  }
+)
+
+rule r_an_impl_for_a_type_outside_the_code_ties_nothing must then (
+  ∀ foreign ∈ ItemRead
+  · (
+    foreign
+    = ItemRead {
+      ...plain_method,
+      op_of = OpOf {
+        trait = files_trait,
+        method = files_read,
+        name = CodeIdent { text = "read" },
+        for = none
+      }
+    }
+    ⇒ rows_of(Reading { ...sample_tied, items = { walker_read: foreign } }, {}) = {}
+  )
+)
+
 const read_method: MethodRead = MethodRead {
   name = CodeIdent { text = "read" },
   pascal = "Read",
@@ -364,6 +399,41 @@ rule r_a_crate_only_ties_read_is_added_to must then (
             declared = DeclaredCrate { folder = base_folder, ties_only, imports = {} }
           }
         }
+      },
+      app,
+      LiftReach.surface
+    )
+    = none
+    ⇔ ties_only
+  )
+)
+
+rule r_a_new_workspace_over_a_carried_crate_refuses_the_lift must then (
+  ∀ ties_only ∈ bool
+  · (
+    refusal(
+      Reading {
+        ...sample,
+        packages = {
+          app_dir: PackageRead {
+            snake_name = "app",
+            workspace = top_dir,
+            proc_macro = false,
+            by_path = {},
+            modules = { RepoPath { steps = "app/src/lib.rs" }: CodePath { segments = [] } },
+            declared = none
+          },
+          top_dir: PackageRead {
+            snake_name = "root",
+            workspace = top_dir,
+            proc_macro = false,
+            by_path = {},
+            modules = {},
+            declared = DeclaredCrate { folder = FolderPath { steps = [] }, ties_only, imports = {} }
+          }
+        },
+        members = { top_dir: [top_dir, app_dir] },
+        workspaces = {}
       },
       app,
       LiftReach.surface

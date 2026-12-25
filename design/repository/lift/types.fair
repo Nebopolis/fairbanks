@@ -61,7 +61,20 @@ fn own_at(path: text) → RustOwn?
     "u128",
     "usize"
   } → RustOwn.core { scalar = Scalar.int }
-  | @p when starts_with(p, "num::NonZero") → RustOwn.core { scalar = Scalar.int }
+  | {
+    "num::NonZeroI8",
+    "num::NonZeroI16",
+    "num::NonZeroI32",
+    "num::NonZeroI64",
+    "num::NonZeroI128",
+    "num::NonZeroIsize",
+    "num::NonZeroU8",
+    "num::NonZeroU16",
+    "num::NonZeroU32",
+    "num::NonZeroU64",
+    "num::NonZeroU128",
+    "num::NonZeroUsize"
+  } → RustOwn.core { scalar = Scalar.int }
   | { "f32", "f64" } → RustOwn.core { scalar = Scalar.ratio }
   | "bool" → RustOwn.core { scalar = Scalar.bool }
   | { "char", "str", "String", "string::String", "ffi::OsStr", "ffi::OsString" } → RustOwn.core {

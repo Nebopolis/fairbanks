@@ -1,7 +1,7 @@
 # fair
 use std.graph
 use std.sets
-use language.base { FolderPath }
+use language.base { FolderPath, RepoDir }
 use language.code { ItemKey, ItemKind }
 
 section which_items_get_a_node
@@ -107,7 +107,63 @@ fn plan(r: Reading, scope: Scope, reach: LiftReach) → set[ItemKey] = (
   ∖ sets.keys(r.tied)
 )
 
-fn carried_folders(r: Reading, planned: set[ItemKey]) → set[FolderPath] = sets.union_all(
+fn carried_folders(r: Reading, planned: set[ItemKey]) → set[FolderPath] = (
+  carried_receivers(r, planned) ∪ carried_under_a_new_workspace(r, planned)
+)
+
+fn planned_packages(r: Reading, planned: set[ItemKey]) → set[RepoDir] = sets.union_all(
+  each key ∈ planned · match lookup(r.items, key) | none → {} | @item → { item.package }
+)
+
+fn line_visits(r: Reading) → set[graph.edge[RepoDir]] = sets.union_all(
+  each dir ∈ sets.keys(r.packages)
+  · (
+    match lookup(r.packages, dir)
+    | none → {}
+    | @p → (
+      each to ∈ (p.by_path ∪ new_workspace_members(r, p)) ∩ sets.keys(r.packages)
+      · graph.edge { from = dir, to }
+    )
+  )
+)
+
+fn new_workspace_members(r: Reading, p: PackageRead) → set[RepoDir] = (
+  match p.workspace
+  | @at when at ≠ none ∧ p.declared = none ∧ lookup(r.workspaces, at) = none → (
+    match lookup(r.members, at) | none → {} | @members → sets.set_of(members)
+  )
+  | _ → {}
+)
+
+fn carried_under_a_new_workspace(r: Reading, planned: set[ItemKey]) → set[FolderPath] = (
+  match (
+    ∃ dir ∈ graph.reach(line_visits(r), planned_packages(r, planned))
+    · match lookup(r.packages, dir) | none → false | @p → makes_top_workspace(r, p)
+  )
+  | false → {}
+  | true → (
+    match (
+      ∃ dir ∈ graph.reach(line_visits(r), planned_packages(r, planned))
+      · (
+        match lookup(r.packages, dir)
+        | @p when p ≠ none ∧ p.declared ≠ none → (
+          p.declared.folder.steps = [] ∧ ¬ p.declared.ties_only
+        )
+        | _ → false
+      )
+    )
+    | true → { FolderPath { steps = [] } }
+    | false → {}
+  )
+)
+
+fn makes_top_workspace(r: Reading, p: PackageRead) → bool = (
+  match p.workspace
+  | none → false
+  | @at → p.declared = none ∧ at.steps = none ∧ lookup(r.workspaces, at) = none
+)
+
+fn carried_receivers(r: Reading, planned: set[ItemKey]) → set[FolderPath] = sets.union_all(
   each key ∈ planned
   · (
     match lookup(r.items, key)
@@ -163,8 +219,4 @@ rule r_a_member_is_a_function_a_method_or_a_constant must then (
 rule r_a_tied_item_gets_no_node must then (
   ∀ r ∈ Reading
   · ∀ scope ∈ Scope · ∀ reach ∈ LiftReach · sets.disjoint(plan(r, scope, reach), sets.keys(r.tied))
-)
-
-rule r_a_lift_that_plans_nothing_is_not_refused_for_a_carried_crate must then (
-  ∀ r ∈ Reading · carried_folders(r, {}) = {}
 )

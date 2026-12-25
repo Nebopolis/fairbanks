@@ -113,6 +113,17 @@ fn lifted(r: Reading, scope: Scope, reach: LiftReach) → Lifted ∈ Lifted wher
   ∧ states_nodes(r, homes(r, scope, reach), self.gained)
 )
 
+rule r_a_lift_of_code_the_design_ties_adds_nothing must then (
+  ∀ r ∈ Reading
+  · (
+    ∀ gained ∈ map[DesignPath, list[MadeLine]]
+    · (
+      sets.keys(r.items) ⊆ sets.keys(r.tied) ∧ states_nodes(r, {}, gained)
+      ⇒ Lifted { gained, rows = rows_of(r, {}) }.is_empty()
+    )
+  )
+)
+
 section why_a_lift_does_not_run
 
 fn cite_dir(dir: RepoDir) → text ∈ text where self ≠ ""
