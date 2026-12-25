@@ -315,10 +315,10 @@ impl Service for FakeService {
     fn show(&self, call: calls::Show) -> Result<Details, Error> {
         let first = self.log().into_iter().next();
         match (call.id, first) {
-            (ShowOf::Event(id), Some(event)) if event.id() == id => Ok(Details::Event {
-                event,
-                waits: EventWaits::Choices(vec![crate::events::EventChoice::Wait]),
-            }),
+            (ShowOf::Event(id), Some(event)) if event.id() == id => {
+                let waits = EventWaits::Choices(vec![crate::events::EventChoice::Wait]);
+                Ok(Details::of_event(event, waits))
+            }
             (ShowOf::Event(id), _) => Err(Error::from(Unfound::Event(id))),
             (ShowOf::Change(change), _) => Err(Error::from(Unfound::Change(change))),
             (ShowOf::Worker(session), _) => Err(Error::from(Unfound::Worker(session))),

@@ -306,6 +306,24 @@ fn an_argument_that_matches_nothing_in_the_design_is_refused() {
 }
 
 #[test]
+fn a_verify_counts_the_ways_a_trace_departs_apart_from_the_lines_it_cannot_read() {
+    let scratch = folders();
+    let real = scratch.path().join("real");
+    let stays =
+        r#"{"machine":"m","instance":"i","state":"idle","event":"go","next":"idle","actions":[]}"#;
+    write(
+        &real.join("steps.jsonl"),
+        &format!("# fair-trace 1\n{stays}\nno step\n"),
+    );
+    let (passed, printed) = run(
+        &["design", "verify", "design", "--traces", "steps.jsonl"],
+        &real,
+    );
+    let said = "[trace] steps.jsonl: departs from the design in 1 ways, and 1 lines are no step";
+    assert!(!passed && printed.contains(said), "{printed}");
+}
+
+#[test]
 fn a_verify_that_asks_tlc_fails_where_tlc_does_not_run() {
     let scratch = folders();
     let mut verify = Command::new(env!("CARGO_BIN_EXE_fairbanks"));

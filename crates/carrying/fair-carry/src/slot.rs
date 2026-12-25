@@ -755,6 +755,45 @@ impl CheckedFor {
     }
 }
 
+/// An event of the design's `SettleEvent`, with each value it brings.
+#[cfg(test)]
+pub(crate) type Came = (&'static str, Vec<(&'static str, bool)>);
+
+#[cfg(test)]
+impl Carrying {
+    /// What `result`, evidence for `of`, brings to the settle, which has not taken it: none where it answers nothing the settle asked.
+    pub(crate) fn settle_heard(&self, of: &CheckedFor, result: &CheckResult) -> Option<Came> {
+        let Settling::Checking {
+            tip,
+            on,
+            runs,
+            docs,
+            heard,
+        } = &self.state.work.settle
+        else {
+            return None;
+        };
+        if !matches!(&of.0, Evidence::Settle(at) if at == tip) {
+            return None;
+        }
+        if matches!(&self.live.head, Some(Head::On(head)) if head != tip) {
+            return Some(("commit_seen_past_tip", Vec::new()));
+        }
+        let asked = (settle_asks(on, runs, docs).iter()).any(|ask| result.answers(ask));
+        asked.then(|| {
+            let brings = vec![
+                ("of_tree", result.outcome().of_tree()),
+                (
+                    "repeats",
+                    heard.iter().any(|had| had.check() == result.check()),
+                ),
+                ("passed", result.outcome().passed()),
+            ];
+            ("result_heard", brings)
+        })
+    }
+}
+
 /// What a person decides, as the slot's view gives each open one, derived each time from the state of the thing it is about; no one keeps a copy.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, fair_base::Variants)]
 #[serde(rename_all = "snake_case")]

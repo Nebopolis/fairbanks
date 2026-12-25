@@ -38,7 +38,9 @@ jobs:
         run: cargo check -p fairbanks
       # The tests turn on the test features, and a build with `-p` turns them off and compiles most crates again, so the steps below use this build.
       - name: Unit and integration tests
-        run: cargo nextest run --workspace
+        run: |
+          mkdir "$RUNNER_TEMP/settles"
+          FAIR_TRACES="$RUNNER_TEMP/settles" cargo nextest run --workspace
       - name: Doc tests
         run: cargo test --workspace --doc
       - name: Cargo deny
@@ -54,6 +56,19 @@ jobs:
           ./target/debug/fairbanks design verify "$tmp/todo/design" --traces "$tmp/todo/verify/traces/todo.jsonl"
           ./target/debug/fairbanks design verify "$tmp/todo/design" --probes
           rm -rf "$tmp"
+      - name: Compare the settles the tests recorded with their design
+        # A settle that departs warns. A recording that is missing or cannot be read fails.
+        run: |
+          trace="$RUNNER_TEMP/settles.trace"
+          { echo '# fair-trace 1'; cat "$RUNNER_TEMP"/settles/*.jsonl; } > "$trace"
+          # The exit code also speaks of the design's machines, so the verdict is read from the line on the trace.
+          ./target/debug/fairbanks design verify design --traces "$trace" > "$trace.said" 2>&1 || true
+          if grep -E "^\[trace\] $trace: (conformant|no mismatch)" "$trace.said"; then
+            exit 0
+          fi
+          grep "^\[trace\] $trace:" "$trace.said" || { cat "$trace.said"; exit 1; }
+          departs=$(grep -E "^\[trace\] $trace: departs .* and 0 lines are no step" "$trace.said") || exit 1
+          echo "::warning title=A recorded settle departs from hosting.changes.settle_moves::${departs#*: }. The log lists each way."
 
   check-macos:
     runs-on: macos-latest

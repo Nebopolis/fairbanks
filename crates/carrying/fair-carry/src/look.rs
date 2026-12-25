@@ -134,6 +134,43 @@ impl SlotReadout {
         self
     }
 
+    /// What it brings to the settle of `to`, which has not taken it: an event of the design's `SettleEvent`, with each value it carries.
+    #[cfg(test)]
+    pub(crate) fn settle_event(&self, to: &Carrying) -> Option<crate::slot::Came> {
+        let findings_moved = |at: &ViewCommit, found: &Option<Seen>| {
+            to.current(at)
+                && (found.as_ref())
+                    .is_some_and(|seen| seen.found != *to.state.found && !seen.layers.is_empty())
+        };
+        match &self.out {
+            Out::Settle(_, Quiet::Checks(..)) => Some(("checks_due", Vec::new())),
+            Out::ChecksFailed {
+                at,
+                fix,
+                found,
+                owing,
+                ..
+            } => Some((
+                "checks_fail",
+                vec![
+                    ("fix", fix.is_some()),
+                    ("findings_moved", findings_moved(at, found)),
+                    ("rows_owed", !owing.rows.is_empty()),
+                ],
+            )),
+            Out::Build(BuildOf::SettleChecks { at, .. }, Build::Built(built), found, _) => {
+                let moved = findings_moved(at, found);
+                // Evidence that is a commit lands later, unless the findings it was read with moved.
+                (moved || built.unchanged).then(|| {
+                    let mut brings = vec![("findings_moved", moved)];
+                    brings.extend(built.leaving.owes_rows().map(|owes| ("rows_owed", owes)));
+                    ("checks_landed", brings)
+                })
+            }
+            _ => None,
+        }
+    }
+
     /// The report payload, when this readout is a successful report read.
     pub(crate) fn into_report(self) -> Option<(TaskId, ReportRead)> {
         if let Out::Report(task, Ok(read)) = self.out {
