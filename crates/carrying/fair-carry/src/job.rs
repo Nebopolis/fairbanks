@@ -132,6 +132,15 @@ pub(crate) enum Leaving {
 }
 
 impl Leaving {
+    /// Whether the settle whose evidence it is owes rows, none where it is no settle's evidence.
+    #[cfg(test)]
+    pub(crate) fn owes_rows(&self) -> Option<bool> {
+        match self {
+            Leaving::SettleChecks { owing, .. } => Some(!owing.rows.is_empty()),
+            _ => None,
+        }
+    }
+
     /// The kind of commit it lands.
     pub(crate) fn kind(&self) -> JobCommit {
         JobCommit(match self {
@@ -408,6 +417,15 @@ impl LandAsk {
     pub(crate) fn end(moved: MovedLand) -> LandAsk {
         LandAsk {
             run: Journal::End(moved),
+        }
+    }
+
+    /// Whether the settle whose evidence it lands owes rows, none where it lands no settle's evidence.
+    #[cfg(test)]
+    pub(crate) fn settle_owes_rows(&self) -> Option<bool> {
+        match &self.run {
+            Journal::Begin(begun) | Journal::Find(begun) => begun.leaving.owes_rows(),
+            Journal::End(_) => None,
         }
     }
 
