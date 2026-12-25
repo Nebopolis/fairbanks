@@ -40,7 +40,7 @@ use fair_protocol::events::{
 };
 use fair_protocol::statements::{ReviewEnd, ReviewOf, ReviewRange};
 use fair_protocol::views::{
-    Brief, CheckReply, EventWaits, NextStep, ReviewBrief, ReviewReply, Reviewing,
+    Brief, CheckReply, Details, EventWaits, NextStep, ReviewBrief, ReviewReply, Reviewing,
 };
 use fair_protocol::{
     CallRefused, Caller, Error, EventId, Home, HostLock, HostMode, Hosts as _, OnDisk, Returns,
@@ -8716,7 +8716,13 @@ fn an_event_whose_task_is_stuck_shows_open_with_the_stuck_decisions_offers_and_c
         })
         .unwrap();
     let id = stuck.id().to_string();
-    let waits = host.event_waits(&id);
+    let shows = || {
+        let Details::Event { waits, decides, .. } = host.shown(&id).unwrap() else {
+            panic!("show {id} gave no event");
+        };
+        (waits, decides)
+    };
+    let (waits, decides) = shows();
     let EventWaits::Decision(decision) = &waits else {
         panic!("the stuck decision is open");
     };
@@ -8724,15 +8730,15 @@ fn an_event_whose_task_is_stuck_shows_open_with_the_stuck_decisions_offers_and_c
     assert!(engine.len() >= 3, "{engine:?}");
     let as_engine: Vec<calls::Decides> = engine.into_iter().map(calls::Decides::Engine).collect();
     assert!(waits.is_open());
-    assert_eq!(waits.offers(stuck.id()), as_engine);
+    assert_eq!(*decides, as_engine);
     // Status reads the same answer.
     assert!(host.status(calls::Status {}).open.contains(&stuck.id()));
 
     let retry = ended_retry_offer(&host).expect("the engine offers a retry");
     host.decide_engine(retry).unwrap();
-    let waits = host.event_waits(&id);
+    let (waits, decides) = shows();
     assert!(!waits.is_open());
-    assert_eq!(waits.offers(stuck.id()), Vec::new());
+    assert!(decides.is_empty(), "{decides:?}");
     assert!(!host.status(calls::Status {}).open.contains(&stuck.id()));
 }
 
