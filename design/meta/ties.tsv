@@ -22,6 +22,7 @@
 00w060v2	mcc138rk:src/plan.rs	merge	carries	worker	8eca6eb5.d9764c7e
 01rv80s3	g2evpbnd:src/adapters.rs	<AdaptersLayer as RunsPrograms<VerifyShape>>::gap_class	carries	worker	0730b04f.ad07929f
 01rv80s3	g2evpbnd:src/target.rs	VerifyFinding::gap_class	carries	worker	0730b04f.662a2d50
+01rv80s3	g2evpbnd:src/verdict.rs	tests::a_line_that_is_no_step_of_a_machine_is_unread_and_no_mismatch	tests	worker
 01y4dc1d	8gcqzn8f:src/slot.rs	Heed	carries	worker	46587493.c33756ba
 01ymv5vj	w79wcdya:src/names.rs	<RefStep as From<&Oid<K>>>::from	carries	worker	ca04afd3.9baac3ab
 025tawfg	q5t6hh3c:src/observe.rs	Location	carries	worker	915c6a6c.b37e872d
@@ -2221,6 +2222,7 @@
 6pwfz50z	860n9f0w:src/check.rs	trailing_failure_summary_line	carries	worker	b1ea4dc4.5ec64677
 6pwfz50z	860n9f0w:src/check.rs	trim_summary_block	carries	worker	b1ea4dc4.f54222c8
 6pwfz50z	860n9f0w:src/check.rs	trim_summary_block::FOOTER_RESERVE	carries	worker	b1ea4dc4.af23ee80
+6pwfz50z	860n9f0w:src/check.rs	Departing::failures	carries	worker
 6pywth1k	tnxt17yg:src/brief.rs	BriefText	carries	worker	923e4290.ef6d027a
 6pywth1k	tnxt17yg:src/brief.rs	BriefText::of_crate	carries	worker	923e4290.97a28f08
 6pywth1k	tnxt17yg:src/brief.rs	BriefText::told_by	carries	worker	923e4290.33d55d41
@@ -3226,6 +3228,8 @@
 98wjxhke	860n9f0w:src/design.rs	departures	carries	worker	60c61f41.90a7d718
 98wjxhke	860n9f0w:src/design.rs	gap_lines	carries	worker	60c61f41.a1239f1b
 98wjxhke	860n9f0w:src/design.rs	tests::a_warning_that_fails_a_stage_run_is_among_its_departures	tests	worker	60c61f41.192dd661
+98wjxhke	860n9f0w:src/check.rs	Departing::fails	carries	worker
+98wjxhke	860n9f0w:src/check.rs	Departures	carries	worker
 9983ck9k	g2evpbnd:src/accounted.rs	ScopeStatus	carries	worker	83bb7755.d1940316
 99tx9vw3	069ydpwm:src/reader/items.rs	<Fingerprint as fmt::Display>::fmt	carries	worker	e077a5a3.be183e61
 99tx9vw3	069ydpwm:src/reader/items.rs	Fingerprint	carries	worker	e077a5a3.fb998fb4
@@ -3443,6 +3447,9 @@
 9v9hd70t	tnxt17yg:src/task.rs	ChangedFiles::paths	carries	worker	b567775c.10e50a57
 9v9tc4c6	8jcq4knb:src/skeleton.rs	<Skeleton as Layer>::accept	carries	worker	a4358432.035f1b57
 9vd8p4jc	tnxt17yg:src/doc_lints.rs	relax_crate_doc_lints	carries	worker	ddcbc601.45b5a12f
+9vedd2m9	g2evpbnd:src/verdict.rs	departure	carries	worker
+9vedd2m9	g2evpbnd:src/verdict.rs	trace_verdicts	carries	worker
+9vedd2m9	g2evpbnd:src/verdict.rs	tests::a_mismatch_is_the_same_wherever_its_step_stands_and_however_often_it_comes	tests	worker
 9vk1646t	tnxt17yg:src/pass.rs	History::recent	carries	worker	30181c52.53a00b2d
 9w1hhh27	zhes04n6:src/layouts/mod.rs	Repository::code_tree	carries	worker	ee3c77dd.bf4267e9
 9w1hhh27	zhes04n6:src/layouts/tooled.rs	Keep::split	carries	worker	ee3c77dd.f103975c
@@ -7102,7 +7109,6 @@ m2bfre68	8dwepmsg:tests/ties/merge.rs	fast_forward_identical_and_independent_mer
 m2bfre68	8dwepmsg:tests/ties/merge.rs	stamp_only_changes_never_conflict_and_delete_beats_restamp	tests	worker	5006b558.162e78fb	decision [rule:language.ties.TiesTable.merged.merged_matches_three_way]: Divergent stamp-only changes prefer ours without conflicting, theirs restamp applies when ours is at base, deletion beats restamp, and deletion versus human edit conflicts in both directions
 m2n1qy51	tnxt17yg:src/facts.rs	RowRoles::may_write	carries	worker	6ab61a12.252f8a81
 m2tq3k10	g2evpbnd:src/suite.rs	tests::classify_output_distinguishes_all_four_formats	tests	worker	959edcd8.04e41871	decision: each header opens its own kind of answer
-m2tq3k10	g2evpbnd:src/verdict.rs	trace_verdicts	carries	worker	959edcd8.31ab0cd5
 m2x5h5we	fyqyefp0:src/events.rs	Ruling::answer_to	carries	worker	a26c2fdb.4146ca6a
 m37d4qg4	tnxt17yg:src/over.rs	Over::rows_of	carries	worker	282dcd6d.f419fc98
 m3m6h6q4	8dwepmsg:src/follow.rs	<Ratio as Ord>::cmp	carries	worker	f24023cf.c6a0b67b
@@ -7119,6 +7125,8 @@ m4b0ed5f	8jcq4knb:src/comments.rs	<CommentsLayer as RunsTasks<CommentsShape>>::n
 m4f0r9dd	w79wcdya:src/trees.rs	Merged::conflicting	carries	worker	8b104bac.16dba944
 m4qxk6ce	zhes04n6:src/error.rs	<ProjectError as From<ProjectRefused>>::from	carries	worker	6e555a9e.44cc10e5
 m52fhxrt	q5t6hh3c:src/runtime.rs	Backend::longest_quiet	carries	worker	76e3da4b.f3c86910
+m5jda1xg	860n9f0w:src/check.rs	CheckResult::less_inherited	carries	worker
+m5jda1xg	860n9f0w:src/check.rs	tests::a_mismatch_that_only_moved_its_line_was_there_before	tests	worker
 m5k4vgjr	8dwepmsg:src/tie.rs	after_reason_tag	carries	worker	fbaf987e.2c21bc63
 m5k4vgjr	8dwepmsg:tests/ties/format.rs	test_reasons_statements_and_counts	tests	worker	fbaf987e.02de5fae	decision [branch:language.ties.test_reason_parse_matches@0.0]: TestReason parses tags case- and hyphen-insensitively and round-trips as_str, test_statements extracts bracketed names or rejects untagged/empty/unclosed reasons while non-test rows ignore them, and test_tie_counts groups test rows accurately
 m5keqr6f	q5t6hh3c:src/runtime.rs	SessionSide::name	carries	worker	0aea4ef6.cd5daaa4
@@ -9026,6 +9034,7 @@ sfxe518g	069ydpwm:src/reader/read.rs	ReadFiles::keep	carries	worker	5a8aa991.477
 sfxe518g	069ydpwm:src/reader/read.rs	ReadFiles::keep_crate	carries	worker	5a8aa991.14975728
 sfxe518g	069ydpwm:src/reader/read.rs	ReadFiles::keep_macro_defs	carries	worker	5a8aa991.fdecd9cd
 sfxe518g	069ydpwm:src/reader/read.rs	ReadFiles::keep_macro_defs_hash	carries	worker	5a8aa991.5f0fcedf
+sfyzfp5b	860n9f0w:src/check.rs	Mismatch	carries	worker
 sfz8yn6y	8jcq4knb:src/hygiene.rs	check_crate_lint_target	carries	worker	f09a9e08.c5e55cf0
 sfz9hn7h	tnxt17yg:src/writing.rs	AfterLanding	carries	worker	fedfe183.b6ce62be
 sg45bsyg	860n9f0w:src/rust.rs	cargo_subcommand	carries	worker	e413f076.148fd1b1
