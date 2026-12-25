@@ -1,0 +1,55 @@
+# fair
+use language.base { NodeKey, ShortHash, TiedNode }
+use language.looks { Look, is_current, moved_along, other_or_own }
+
+section ties_are_looks
+
+fn look_of(stamp: Stamp?) → Look[ShortHash, ShortHash]? = (
+  match stamp | none → none | @saved → Look { node = saved.node, code = saved.item }
+)
+
+pub rule r_row_reads_current_by_its_look must then (
+  ∀ row ∈ ResolvedRow
+  · (
+    is_stamped_role(row.row_tie) ∧ row.node_fold ≠ none ∧ row.row_stamp ≠ none ∧ row.hash() ≠ none
+    ⇒ ¬ row.lags() ∧ row.hash() = row.row_stamp.item
+    ⇔ is_current(look_of(row.row_stamp), row.node_fold, row.hash())
+  )
+)
+
+rule r_reworded_node_moves_a_look must then (
+  ∀ nodes, earlier ∈ map[NodeKey, TiedNode]
+  · (
+    ∀ tied ∈ set[NodeKey]
+    · (
+      ∀ row ∈ Row
+      · (
+        ∀ was, now ∈ ShortHash
+        · (
+          fold_of_tie(earlier, tied, row.tie) = was ∧ fold_of_tie(nodes, tied, row.tie) = now
+          ⇒ (
+            look_of(row_as_moved(nodes, earlier, tied, row).stamp)
+            = moved_along(look_of(row.stamp), was, now)
+          )
+        )
+      )
+    )
+  )
+)
+
+pub rule r_merge_keeps_a_one_sided_look must then (
+  ∀ tie ∈ Tie
+  · (
+    ∀ base, ours, theirs ∈ Stamp?
+    · (
+      match merge_row(
+        Held { tie, stamp = base },
+        Held { tie, stamp = ours },
+        Held { tie, stamp = theirs }
+      )
+      | MergePick.ours → ours = other_or_own(base, ours, theirs)
+      | MergePick.theirs → theirs = other_or_own(base, ours, theirs)
+      | _ → false
+    )
+  )
+)

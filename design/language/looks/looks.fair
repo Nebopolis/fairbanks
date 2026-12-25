@@ -1,0 +1,149 @@
+# fair
+use std.observed { observed, outside }
+
+section looks
+
+pub record Look[N, C] { node: N, code: C }
+
+pub fn is_current[N, C](look: Look[N, C]?, node: N, code: C?) → bool = (
+  code ≠ none ∧ look = Look { node, code }
+)
+
+pub fn moved_along[N, C](look: Look[N, C]?, was: N, now: N) → Look[N, C]? = (
+  match look
+  | @seen when seen ≠ none ∧ seen.node = was → Look { node = now, code = seen.code }
+  | _ → look
+)
+
+pub fn other_or_own[L](base: L, own: L, other: L) → L = (
+  match own = base | true → other | false → own
+)
+
+section rows
+
+type Node
+type Code
+type Place
+
+record Truth { node: Node, code: Code, at: Place?, agreed: set[Look[Node, Code]] }
+enum Standing = stands | asked
+record Row { state: Standing, at: Place, look: Look[Node, Code]?, due: bool, truth: Truth }
+
+enum event =
+  | rewritten { node: Node }
+  | reworded { node: Node }
+  | edited { code: Code }
+  | moved { at: Place? }
+  | looked { code: Code }
+  | follow
+  | retie
+  | merged { base: Look[Node, Code]? }
+
+component design
+  via outside
+component code
+  via outside
+component person
+  via outside
+component branch
+  via outside
+
+fn read_at(truth: Truth, at: Place) → Code? ∈ Code? where truth.at = at ⇒ self = truth.code
+  via observed { of = code }
+fn found(truth: Truth, was: Place) → Place? ∈ Place? where (
+  (truth.at = was ⇒ self = was) ∧ (self ≠ none ⇒ self = truth.at)
+)
+  via observed { of = code }
+fn told(truth: Truth) → Place ∈ Place where truth.at ≠ none ⇒ self = truth.at
+  via observed { of = person }
+fn other_look(truth: Truth) → Look[Node, Code]? ∈ Look[Node, Code]? where (
+  self = none ∨ self ∈ truth.agreed
+)
+  via observed { of = branch }
+
+component table
+  var row: Row
+  machine m1 over row.state on event initial stands otherwise stay
+    stands, asked on rewritten { @node } → stay do set_node(node)
+    stands, asked on reworded { @node } → stay do reword(node)
+    stands, asked on edited { @code } → stay do set_code(code)
+    stands, asked on moved { @at } → stay do set_at(at)
+    stands on looked { @code } when read_at(row.truth, row.at) = code → stay do look_now(code)
+    stands on follow
+      | found(row.truth, row.at) = none → asked do nothing_due
+      | else → stay do go
+    asked on retie when row.truth.at ≠ none → stands do settle(told(row.truth))
+    stands, asked on merged { @base } → stay do merge(base)
+    rule r_looks_were_made must then row.look = none ∨ row.look ∈ row.truth.agreed
+    rule r_current_was_looked_at must then (
+      row.at = row.truth.at ∧ is_current(row.look, row.truth.node, read_at(row.truth, row.at))
+      ⇒ Look { node = row.truth.node, code = row.truth.code } ∈ row.truth.agreed
+    )
+    rule r_never_lost must then state = stands ∧ ¬ row.due ⇒ row.at = row.truth.at
+    rule r_new_node_shows must when (
+      event.rewritten { @node } ∧ row.look ≠ none ∧ row.look.node ≠ node
+    ) then ∀ code ∈ Code · ¬ is_current(row.look', row.truth.node', code)
+    rule r_new_code_shows must when (
+      event.edited { @code } ∧ row.at = row.truth.at ∧ row.look ≠ none ∧ row.look.code ≠ code
+    ) then ¬ is_current(row.look', row.truth.node', read_at(row.truth', row.at'))
+    rule r_same_words_ask_nobody must when event.reworded { @node } then (
+      ∀ code ∈ Code · is_current(row.look, row.truth.node, code) ⇒ is_current(row.look', node, code)
+    )
+    rule r_look_is_at_what_stands must when (
+      event.looked { @code } ∧ read_at(row.truth, row.at) ≠ code
+    ) then row.look' = row.look
+    rule r_look_settles must when (
+      event.looked { @code } ∧ state = stands ∧ read_at(row.truth, row.at) = code
+    ) then is_current(row.look', row.truth.node', code)
+    rule r_move_is_due must when event.moved { @at } then at = row.at ∨ row.due'
+    rule r_follow_settles must when event.follow ∧ state = stands then ¬ row.due'
+    rule r_unmoved_is_left must when event.follow ∧ state = stands ∧ row.truth.at = row.at then (
+      state' = stands ∧ row.at' = row.at
+    )
+    rule r_gone_is_asked must when event.follow ∧ state = stands ∧ row.truth.at = none then (
+      state' = asked
+    )
+    rule r_one_sided_look_is_kept must when event.merged { @base } then (
+      (row.look = base ⇒ row.look' = other_look(row.truth))
+      ∧ (other_look(row.truth) = base ⇒ row.look' = row.look)
+    )
+  effect set_node(node: Node) writes row.truth.node
+    rule q1 must then row.truth.node' = node
+  effect reword(node: Node) writes row.truth.node, row.truth.agreed, row.look
+    rule q2 must then (
+      row.truth.node' = node
+      ∧ row.look' = moved_along(row.look, row.truth.node, node)
+      ∧ (
+        row.truth.agreed'
+        = (
+          row.truth.agreed
+          ∪ (
+            each seen ∈ row.truth.agreed
+            where seen.node = row.truth.node
+            · Look { node, code = seen.code }
+          )
+        )
+      )
+    )
+  effect set_code(code: Code) writes row.truth.code
+    rule q3 must then row.truth.code' = code
+  effect set_at(at: Place?) writes row.truth.at, row.due
+    rule q4 must then row.truth.at' = at ∧ row.due'
+  effect look_now(code: Code) writes row.look, row.truth.agreed
+    rule q5 must then (
+      row.look' = Look { node = row.truth.node, code }
+      ∧ row.truth.agreed' = row.truth.agreed ∪ { row.look' }
+    )
+  effect nothing_due writes row.due
+    rule q6 must then ¬ row.due'
+  effect go writes row.at, row.due
+    rule q7 must then row.at' = found(row.truth, row.at) ∧ ¬ row.due'
+  effect settle(at: Place) writes row.at, row.due
+    rule q8 must then row.at' = at ∧ ¬ row.due'
+  effect merge(base: Look[Node, Code]?) writes row.look
+    rule q9 must then row.look' = other_or_own(base, row.look, other_look(row.truth))
+
+flow design → table { event.rewritten, event.reworded }
+flow code → table { event.edited, event.moved, event.follow }
+flow person → table { event.looked, event.retie }
+flow branch → table { event.merged }
