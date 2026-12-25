@@ -1059,7 +1059,7 @@ impl Carrying {
         if let BuildOf::SettleChecks { at, .. } = of {
             self.gaps_read(next, at, gaps);
             if self.found_read(self.current(at).then_some(found).flatten(), true) {
-                self.unsettle(at);
+                self.unsettle();
                 return;
             }
         }
@@ -1097,11 +1097,21 @@ impl Carrying {
             .retain(|own| !matches!(own, BuildOf::SettleChecks { at: of, .. } if of == at));
     }
 
-    /// Drops the owed evidence build of the settle's checks at `at` and leaves the tip unsettled, so the next look plans what is owed and settles the tip after it.
-    fn unsettle(&mut self, at: &ViewCommit) {
-        self.drop_checks_build(at);
+    /// Whether the settle checks `at`, so what its checks gave settles the tip.
+    pub(crate) fn settles_by(&self, at: &ViewCommit) -> bool {
+        matches!(&self.state.work.settle, Settling::Checking { tip, .. } if tip == at)
+    }
+
+    /// Leaves the tip unsettled and drops the evidence builds a settle owes, so the next look plans what is owed and settles the tip after it.
+    pub(crate) fn unsettle(&mut self) {
+        let evidence = |own: &BuildOf| matches!(own, BuildOf::SettleChecks { .. });
         let state = &mut self.state;
-        state.work.edit(&mut state.clock).settle = Settling::Unsettled;
+        if state.lands.owed.iter().any(evidence) {
+            (state.lands.edit(&mut state.clock).owed).retain(|own| !evidence(own));
+        }
+        if state.work.settle != Settling::Unsettled {
+            state.work.edit(&mut state.clock).settle = Settling::Unsettled;
+        }
         self.live.settling_asked = None;
     }
 
@@ -1177,7 +1187,7 @@ impl Carrying {
             self.state.edit_owed().fix(fix);
         }
         if owes {
-            self.unsettle(&at);
+            self.unsettle();
         } else {
             self.drop_checks_build(&at);
             self.stand(&at, owing, failed, next);
