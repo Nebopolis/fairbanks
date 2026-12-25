@@ -362,7 +362,7 @@ record Shaped { revision: Revision, stage: Stage }
 fn layer_of(at: Shaped) → Layer = at.stage.layer.layer
 
 fn task_of(at: Shaped, facts: TaskFacts) → Result[TaskOver, LayerError] = (
-  match shape_of(at.revision, at.stage)
+  match layer_of(at).shape(over_of(at.revision, at.stage))
   | Result.err { @error } → Result.err { error }
   | Result.ok { @value } → Result.ok {
     value = TaskOver {

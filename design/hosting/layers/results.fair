@@ -547,5 +547,5 @@ fn refusal_words(one: RowRefused) → LayerWords ∈ LayerWords where (
 fn previewed(layer: Layer, task: TaskOver, ties: StatedTies, rows: RowsRead) → list[LayerWords] = (
   match layer.refuses_first(task, ties.add)
   | (_, @why) → [LayerWords { by = Teller.layer { name = task.layer }, text = why }]
-  | none → told_refusals(refusals(ties, rows))
+  | none → (match refusals(ties, rows) | [] → [] | @refused → told_refusals(refused))
 )

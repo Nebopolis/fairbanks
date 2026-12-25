@@ -11059,6 +11059,7 @@ fn a_reading_whose_arguments_do_not_read_is_what_the_end_of_the_turn_says() {
     );
     served.poke();
     let host = TestHost::new(served, repo.path());
+    host.arc().drained();
     repo.write("design/notes/pub.fair", &notes("notes"));
     commit(&repo, "Name the notes");
     host.arc().poke();
