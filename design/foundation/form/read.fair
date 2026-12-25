@@ -1,0 +1,33 @@
+# fair
+
+section read_by_the_crates
+
+pub type ByteLen = int where self ≥ 0
+
+pub opaque record Fault { why: text, cause: FaultWhy }
+
+pub enum FaultWhy =
+  | not_text
+  | json { kind: JsonFaultKind, line: ByteLen, column: ByteLen }
+  | toml { has_span: bool }
+  | misspelled
+
+pub enum FileOf = absent | read | malformed { fault: Fault }
+
+pub interface Format
+  op read(Raw) → bool ∪ Fault
+  op read_by(Sink) → FileOf
+
+pub enum JsonFaultKind = io | syntax | data | eof
+
+pub interface Print
+  op print(Printer) → bool
+
+pub opaque record Printer { written_len: ByteLen }
+
+pub opaque record Raw { bytes_len: ByteLen, utf8_valid: bool }
+
+pub opaque record Sink { fed: bool }
+
+pub interface Spells
+  op parse_text(text) → bool ∪ Fault

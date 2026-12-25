@@ -1,0 +1,76 @@
+# fair
+section call_strength
+
+pub enum Ending = returned | returned_error
+
+fn covers(paths: CallPaths, ending: Ending) → bool
+  | CallPaths.always, _ → true
+  | CallPaths.unless_returned, _ → ending = Ending.returned
+  | _, _ → false
+
+fn callee_endings(tried: bool, ending: Ending) → set[Ending] = (
+  match tried ∧ ending = Ending.returned
+  | true → { Ending.returned }
+  | false → { Ending.returned, Ending.returned_error }
+)
+
+pub fn at_most(a: CallPaths, b: CallPaths) → bool = (
+  a = CallPaths.passed
+  ∨ (b ≠ CallPaths.passed ∧ (∀ ending ∈ Ending · covers(a, ending) ⇒ covers(b, ending)))
+)
+
+pub rule r_strengths_run_from_passed_to_always must then (
+  ∀ a, b ∈ CallPaths
+  · (
+    (at_most(a, b) ∨ at_most(b, a))
+    ∧ (at_most(a, b) ∧ at_most(b, a) ⇒ a = b)
+    ∧ at_most(CallPaths.passed, a)
+    ∧ at_most(a, CallPaths.always)
+    ∧ (a ≠ CallPaths.passed ⇒ at_most(CallPaths.sometimes, a))
+  )
+)
+
+pub rule r_followed_is_the_weaker_of_the_two must then (
+  ∀ outer, inner ∈ CallPaths
+  · (
+    match (outer.followed(true, inner), outer.followed(false, inner))
+    | (@tried, @untried) → (
+      tried = (match at_most(outer, inner) | true → outer | false → inner) ∧ at_most(untried, tried)
+    )
+  )
+)
+
+pub rule r_an_error_no_question_mark_takes_hides_the_call must then (
+  ∀ outer ∈ CallPaths
+  · at_most(outer.followed(false, CallPaths.unless_returned), CallPaths.sometimes)
+)
+
+pub rule r_a_weak_want_takes_any_helper must then (
+  ∀ helper ∈ CallPaths
+  · (
+    ∀ tried ∈ bool
+    · (
+      CallPaths.accepts_helper(CallPaths.sometimes, helper, tried)
+      ∧ CallPaths.accepts_helper(CallPaths.passed, helper, tried)
+      ∧ (CallPaths.accepts_helper(CallPaths.always, helper, tried) ⇔ helper.is_always())
+      ∧ (
+        CallPaths.accepts_helper(CallPaths.unless_returned, helper, tried)
+        ⇔ helper.is_always() ∨ (helper.is_unless_returned() ∧ tried)
+      )
+    )
+  )
+)
+
+pub rule r_a_stronger_call_is_never_followed_more_weakly must then (
+  ∀ low, high, other ∈ CallPaths
+  · (
+    ∀ tried ∈ bool
+    · (
+      at_most(low, high)
+      ⇒ (
+        at_most(low.followed(tried, other), high.followed(tried, other))
+        ∧ at_most(other.followed(tried, low), other.followed(tried, high))
+      )
+    )
+  )
+)
