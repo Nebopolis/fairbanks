@@ -248,6 +248,8 @@ The ties table links design nodes to the code, test, page heading or verifying f
 
 A merge works row by row over a common base, and a change of a row's freshness stamp alone never conflicts. A row that cannot be read stays in the table and is reported. A merge keeps such rows of its own side and drops those of the other side. A second table holds the hash of each tied item when somebody last confirmed the tie.
 
+Git merges both tables and the ids table by the same rows, through the merge driver `fairbanks merge driver`. It writes a table only when every line of the three versions reads. Otherwise git merges the lines, and the merge is a conflict.
+
 ## What keeps work safe
 
 A host can crash at any step, and a person can edit the same checkout at any time.

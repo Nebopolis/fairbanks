@@ -68,6 +68,8 @@ use std::time::Duration;
 
 /// A checkout's files: the one read and the one write of a checkout's file, its tree as it stands, its untracked and edited files, files git does not track moved, the exclude file, a switch.
 mod checkout;
+/// The merge driver a repository's config has git run.
+mod driver;
 /// What a git failure says to a person.
 mod error;
 /// The forms git's answers are read into, and the print of the bytes this crate makes for git.
@@ -98,6 +100,8 @@ mod trees;
 mod walk;
 /// Worktrees made, reset and removed, and a check checkout written from a tree.
 mod worktrees;
+
+pub use driver::MergeDriver;
 
 /// The environment variable name a caller stamps on every git run: non-empty ASCII, holding no `=`, NUL, or whitespace.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

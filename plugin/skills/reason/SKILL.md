@@ -24,7 +24,7 @@ A library is one git repository that holds many topics. A scratch folder is a li
 - **The user names a new or empty folder.** Copy `template/` into it, dotfiles included. Run `git init` where no repository holds it, and `fairbanks design fmt DIR/design`. Commit the template as it stands, since the check gives no verdict before a repository's first commit.
 - **The user names none.** Ask whether this is scratch or belongs in a library, and where.
 
-Then make a branch named for the topic, in a git worktree when the library has other work under way. Two topics written on two branches merge cleanly, since the template merges the ids and ties tables line by line. Run `design fmt` and the design check after a merge.
+Then make a branch named for the topic, in a git worktree when the library has other work under way. Two topics written on two branches merge cleanly, since the template has git merge the ids, ties and confirmed tables row by row through `fairbanks`. In a clone where `design fmt` has not run, run `fairbanks merge setup` before you merge. Run `design fmt` and the design check after a merge.
 
 The problem may be about a codebase. Keep the library outside it, and capture what you read as sources. When the user wants to change a repository that has its own `design/`, use the `work-subagents` skill there instead.
 
