@@ -1,6 +1,8 @@
 # fair-ids 1
 004j57bh	rule	host	j8095ck1	r35	f6b63b5c
 00h6jsre	rule	host	j8095ck1	r60	0665dce6
+045h14wd	component	stopped_check		checks	66e64116
+06nadqb3	rule	stopped_check	mqddshgx	q110	7312313c
 07pdpzhq	rule	host	v3s7gwf2	r87	71b1d391
 082nqq19	effect	host	bdr0e0qg	k3	3d2e6dbc
 08c8ac0x	enum	hand_in		x80	a72ac391
@@ -11,6 +13,7 @@
 0exrx27k	case	hand_in	20m84jf6		fbc07e77
 0jejpqq3	component	host		x25	47f556ad
 0mjrdjzr	rule	host	ftyvbes7	q86	2ba52206
+0qf36r7d	rule	stopped_check	jz6s4hk8	r131	87022dbe
 0qr61ztd	effect	host	vrcmrrmf	n1	91d3d5af
 0r2k4ycf	transition	hand_in	1kaezf89		7604cf84
 0rf65e37	transition	host	j8095ck1		cfedf808
@@ -18,9 +21,11 @@
 0rwvv7x0	rule	host	082nqq19	q52	2ce4573c
 0tjcea0r	record	host		Waiter	8c296800
 0vqe24ne	var	host	17g8pd1c	k	b5f0be6c
+0w22tm4t	flow	stopped_check			58635739
 0wdb3v0b	effect	hand_in	dw65wajd	l2	b872f03d
 0xckx7vy	effect	host	17g8pd1c	j4	9fb80792
 13324hwy	effect	host	vrcmrrmf	n18	c087aec6
+16hmy1aw	rule	stopped_check	jz6s4hk8	r119	3035a60d
 17g8pd1c	component	host		x38	47f556ad
 17yxccqh	rule	hand_in	1kaezf89	r92	36e1ce44
 1947323d	rule	hand_in	h3s2kcf4	q80	19b2fe1b
@@ -28,6 +33,7 @@
 1ckje4fm	transition	hand_in	1kaezf89		a917bd37
 1d244r1t	transition	hand_in	1kaezf89		099ba773
 1f9f16e3	case	hand_in	jn7h88tc		273d82e2
+1fbbrdbv	rule	stopped_check	jz6s4hk8	r116	b32cca14
 1fcsndec	machine	host	7cjj5k5w	m1	37815f66
 1gt35e6h	section	host		s3	a2facb69
 1gy71f4y	effect	host	vrcmrrmf	n19	f50da8af
@@ -36,6 +42,7 @@
 1m4qk0f5	enum	host		x61	c9d4a753
 1mb7v8vj	transition	host	j8095ck1		55fe8e40
 1n415pv8	flow	host			e925429f
+1njgpq6p	case	stopped_check	7n4n02mm		5ff79d06
 1pwddqjq	transition	host	871rfawe		ae2d6657
 1q8ntaan	effect	host	17g8pd1c	j9	61b09af6
 1q9fedtv	component	host		x24	66e64116
@@ -67,6 +74,7 @@
 2sg9xtee	transition	host	1fcsndec		3b016c75
 31e8z3fb	case	host	73w4v3ha		892415c8
 31n4f5v0	rule	hand_in	5jqwaqw6	q79	c4fb4c5a
+39k559fr	rule	stopped_check	jz6s4hk8	r129	bfdb56f3
 3a4pqrh2	rule	host	v3s7gwf2	r109	b485cbfa
 3bfmk0sh	rule	host	v3s7gwf2	r98	fbecb02f
 3g9wvz55	case	hand_in	jtrkrvak		9e6e98e4
@@ -85,38 +93,55 @@
 4fvnnppj	effect	host	bdr0e0qg	k1	b543041c
 4g6yvfbk	case	host	f6b9mk4h		85f52866
 4gxefwer	effect	host	17g8pd1c	j3	2c526177
+4kn2pyyn	effect	stopped_check	vn03t3rf	l7	fe0ce844
 4myz2hnm	component	host		worker	66e64116
 4nw0kxf9	case	host	vwesmfvn		22e952a6
+4te6sj1r	rule	stopped_check	jz6s4hk8	r122	a68a697d
+4wy5vxeb	transition	stopped_check	jz6s4hk8		83b7fdd7
+4yd2eep2	rule	stopped_check	jz6s4hk8	r112	8b1a93f4
 4ykgmvhg	rule	host	v3s7gwf2	r70	d37bb6fa
 4yqkemh7	flow	host			645e1ee0
 4zn8g0ew	transition	host	v3s7gwf2		16981312
 50tyjg4q	case	host	cee6hbhx		1fadc08b
 52c741ky	rule	host	j8095ck1	r53	72bfa36f
+54zfz3kf	rule	stopped_check	jz6s4hk8	r110	1d837e35
 5830x4e7	rule	host	1fcsndec	r12	90005e21
 591t657m	rule	hand_in	1kaezf89	r91	7722ebd9
 5a0h4yxn	rule	host	1fcsndec	r13	89f51610
 5bqjzx2c	rule	hand_in	1kaezf89	r102	b0cec155
+5c1qq9bq	effect	stopped_check	vn03t3rf	l10	41cfdcad
 5d0tsdwn	rule	host	nadknqe4	q2	e7043b85
 5hca12gs	rule	host	k54crm87	q56	5b9754a7
+5hshrcsd	record	stopped_check		Worker	4d89a631
 5jqwaqw6	effect	hand_in	dw65wajd	l10	f1802b38
 5nbfkbdh	rule	host	bpsv7yvc	q79	e30c4d41
+5s220q8g	rule	stopped_check	jz6s4hk8	r113	940411c7
 5trzmn65	rule	host	j8095ck1	r34	e2fb8726
+5v3rqzjz	rule	stopped_check	68dtcz11	q112	9cf8f7d5
 5x3e9gn8	transition	host	871rfawe		a13190a7
 5xpq852y	rule	hand_in	1kaezf89	r76	c8d99546
+5y05rfq8	effect	stopped_check	vn03t3rf	l6	083c24f2
 5yxa8cva	transition	host	1fcsndec		5811b4dd
+5znj8ke0	transition	stopped_check	jz6s4hk8		3c38ccd6
+60ykd7b2	section	stopped_check		s8	a2facb69
+62hp3kk2	transition	stopped_check	jz6s4hk8		267c978e
 62zs6wsx	rule	hand_in	9dv4bqt7	q74	a6b8c19b
 641gbc9j	transition	host	v3s7gwf2		615cac21
 663ghrse	rule	host	j8095ck1	r63	3c856a0d
 66tz58dv	effect	host	vrcmrrmf	n11	e9c5bc3b
 676b3zgh	record	host		Call	86de16db
+68dtcz11	effect	stopped_check	vn03t3rf	l3	2fbfe724
 692r22z5	const			run	516e7f27
 69kc5f13	rule	hand_in	0wdb3v0b	q71	34a2c01b
 6aqkq1bv	rule	host	45ecrk65	r26	b8c0729b
 6g2kmsp6	rule	host	q53edrfm	q22	eca2a89f
 6gpyyjqm	case	host	hsy3dmjb		27a67df8
 6gw38b65	rule	host	v3s7gwf2	r75	b76dff2c
+6kgakphr	rule	stopped_check	5c1qq9bq	q119	21d380b3
 6my7k9vh	rule	host	j8095ck1	r47	185427bd
+6qkw239q	effect	stopped_check	vn03t3rf	l8	02aa4631
 6rhn7phq	effect	host	0jejpqq3	g2	f1363f93
+6tt8vacp	effect	stopped_check	vn03t3rf	l14	ed9fb10f
 6vd8x5b7	transition	hand_in	v2m6pb5b		62c1b1f4
 6x0gxpgc	case	hand_in	20m84jf6		137eec23
 6y45bj98	case	host	msb4hs19		a8be58e6
@@ -133,17 +158,22 @@
 7h8jd5ap	rule	hand_in	1kaezf89	r79	af1ec88b
 7kmj6k8g	rule	host	v3s7gwf2	r80	6e964653
 7my16hy0	record	host		Seat	53d6c85d
+7n4n02mm	transition	stopped_check	jz6s4hk8		f6c3864f
 7qs5n835	transition	hand_in	1kaezf89		7b2de42b
 7rqcna9z	enum	host		x71	2174b93a
 7sszj1x3	effect	host	vrcmrrmf	n7	1260076c
+7weztjzt	rule	stopped_check	jz6s4hk8	r115	44fa4ca6
 7yxa2fj1	case	hand_in	b2jqamyq		9f413c59
 808p2cez	case	hand_in	jn7h88tc		9e6e98e4
 86e08rrg	effect	host	vrcmrrmf	n16	f8eab0e0
 871rfawe	machine	host	bdr0e0qg	m4	8f6d0638
 89ar61dj	rule	host	yge3he4v	q51	41b497cc
 8b2wwgm1	rule	hand_in	2eqnj2ba	q85	40211634
+8bkng0gq	rule	stopped_check	p870ee1f	q118	4defc2ed
 8byg2cvm	transition	hand_in	1kaezf89		9a557222
 8da78axj	rule	host	j8095ck1	r30	9c8f3d45
+8fxyxerq	case	stopped_check	7n4n02mm		1b72a43a
+8gy5s466	rule	stopped_check	jz6s4hk8	r111	148feadf
 8jp9qfv3	rule	hand_in	y5mvqb80	q88	b5035e8e
 8jzbzcev	rule	host	1fcsndec	r16	ed2670c6
 8ketrc39	rule	host	g1wm1fer	q30	bfc0dccc
@@ -157,6 +187,7 @@
 90bgrdqh	rule	host	qdvgmk3x	q20	6ca335dd
 9205vwaj	record	host		Host	3127a4d9
 93twcddj	rule	host	j8095ck1	r48	d261c033
+93v84cfv	rule	stopped_check	jz6s4hk8	r128	6d2e3ccd
 97n44tbb	effect	host	7cjj5k5w	f7	32c6ef43
 97tc2cs8	rule	hand_in	1kaezf89	r70	85bef898
 9azayyn6	rule	host	pwhtkcv6	q25	9c9dad81
@@ -171,6 +202,7 @@
 9q4sjwg4	rule	host	1fcsndec	r4	be99bb50
 9rn68dm7	rule	host	j8095ck1	r33	db4d4670
 9rptr8z1	case	host	vfjakax9		dae055dc
+9tbxtqhd	case	stopped_check	7n4n02mm		d2f350ab
 9tf5a9kw	effect	host	17g8pd1c	j6	746b9e5c
 9tqt525r	case	host	9ecpkcme		b11e31ce
 9w0anp17	transition	hand_in	1kaezf89		11a3a1f1
@@ -181,11 +213,13 @@ a4ya1ysc	case	hand_in	p45y4n6a		d5347ea1
 a6qcpd5g	effect	hand_in	dw65wajd	l6	933cdf50
 a7yjxmse	effect	host	17g8pd1c	j16	174f974b
 ac2af57q	transition	host	j8095ck1		4d741e21
+acsrk2yj	transition	stopped_check	jz6s4hk8		493b2bc8
 ak3yg1ha	rule	host	j8095ck1	r59	d3f701dc
 ap8b0k5x	rule	host	j8095ck1	r49	c403136d
 appjyjy7	rule	hand_in	1kaezf89	r86	826df072
 aqp7jkgx	effect	host	17g8pd1c	j15	cae6ec15
 ar6dw0c4	rule	host	v3s7gwf2	r89	526ff9e2
+atbyy2g3	effect	stopped_check	vn03t3rf	l4	c6d5c142
 aw2fvpmx	component	host		person	66e64116
 ax4yzbx0	rule	hand_in	1kaezf89	r75	22d7ef89
 ayp75j07	transition	host	j8095ck1		a13a1deb
@@ -196,10 +230,12 @@ b2jqamyq	transition	hand_in	1kaezf89		22d04344
 b2vq6y9e	case	host	9b3r47n3		fe3f699b
 b3sx123a	effect	host	17g8pd1c	j19	f454d268
 b7kzweqj	rule	host	v3s7gwf2	r108	4bc21d27
+b9mtqrn4	record	stopped_check		TaskRun	b5d77912
 b9xfg4nh	case	hand_in	b2jqamyq		ea73e7ff
 ba26qyrb	var	host	0jejpqq3	q	529d4f49
 bcgy5480	rule	host	45ecrk65	r23	628d9026
 bck77ck4	rule	host	fabanc95	q83	42419846
+bd4ypv06	rule	stopped_check	jz6s4hk8	r126	3b6edad7
 bd7w3bfz	rule	host	v3s7gwf2	r79	b7928f0b
 bdr0e0qg	component	host		x63	47f556ad
 befjbnkd	effect	hand_in	dw65wajd	l14	90707238
@@ -214,6 +250,8 @@ bv52s179	case	host	hsy3dmjb		85f52866
 bw1nzbe6	record	host		Worker	75b6150c
 bwhnrv9t	effect	host	7cjj5k5w	f6	5da5c80b
 c0nktjr6	section	host		s1	a2facb69
+c175f9tb	rule	stopped_check	jz6s4hk8	r118	83c4d96f
+c2h4gryw	case	stopped_check	62hp3kk2		5e97abb8
 c3fzz128	enum	hand_in		x81	540d4944
 c43575bc	case	host	ptgxja3d		29f8902c
 c5f81yfw	rule	host	3j1234qx	q3	bd6f8f97
@@ -227,12 +265,15 @@ chya1g8e	rule	host	3gs1frk4	q71	2bc616fc
 ck7ab4c6	rule	host	1fcsndec	r5	094bab8b
 cmmydw2x	rule	host	v3s7gwf2	r105	0a6c1359
 cmqs8269	effect	host	vrcmrrmf	n15	d82a2e21
+cmrep1wj	rule	stopped_check	jz6s4hk8	r123	c2d5f587
 cpc4jhm8	flow	hand_in			7a3c0998
 cpk169sg	effect	hand_in	mhes551f	u12	d2aa4b9a
+cr6sha7b	case	stopped_check	7n4n02mm		df594674
 ctgk3m37	const	host		x40	890b068a
 cvg15q5c	transition	host	j8095ck1		fb0a11dc
 cw004cb8	transition	host	871rfawe		cbdd0fa3
 cwn6a1wz	component	hand_in		runtime	66e64116
+czrxwsyp	rule	stopped_check	5y05rfq8	q115	2e333de7
 d11wevzf	rule	host	v3s7gwf2	r73	91be678e
 d290baj0	case	host	2sg9xtee		8d7a8261
 d3n3g5gt	case	host	f6b9mk4h		25ddea5b
@@ -245,8 +286,10 @@ dt7sr7gf	transition	host	j8095ck1		8828ba6e
 dvj7ys5z	case	host	ywhb9keg		1e4aaf72
 dw65wajd	component	hand_in		x75	47f556ad
 dwaab1pk	rule	host	v3s7gwf2	r97	8e6a5105
+dx32zz3r	transition	stopped_check	jz6s4hk8		58490c56
 dxgy44e3	effect	host	vrcmrrmf	n6	1260076c
 dxvapqs7	rule	host	v3s7gwf2	r81	e03c6033
+dz55wwq2	enum	stopped_check		x2	22eb835f
 e0nrm7jm	rule	host	ztnvr01r	q77	1cc70079
 e1m729xr	rule	host	v3s7gwf2	r78	40359d66
 e2e9p93v	rule	hand_in	1kaezf89	r90	5cfb5ca4
@@ -256,6 +299,7 @@ e6tnp3rf	record	hand_in		x72	ef09b71a
 edanbf2p	effect	host	17g8pd1c	j18	b5f07696
 edbk8gpy	rule	host	4gxefwer	q32	18ff7832
 eepj37sk	flow	host			4ff32b87
+eff8aamn	rule	stopped_check	jz6s4hk8	r124	b1d5d752
 efxa2mdb	component	host		runtime	66e64116
 egsdjv1z	transition	hand_in	1kaezf89		b19ea5e3
 ejpc3xat	rule	hand_in	vyn5g93c	q76	ae6305d6
@@ -264,6 +308,7 @@ em9fcxmt	rule	host	6rhn7phq	q21	1b846747
 eme0jdaa	rule	hand_in	cpk169sg	q82	a091cb8e
 epq0pgdt	transition	host	j8095ck1		39c36d4f
 eq2a8nr8	transition	hand_in	1kaezf89		ef68c70a
+erjq3x6x	effect	stopped_check	vn03t3rf	l12	58e5d443
 erq6kt3t	rule	host	hmgvyyqa	q34	6b17ab5a
 esbvt482	rule	host	v3s7gwf2	r93	6314bb25
 esq5t7h5	rule	host	871rfawe	r56	bb79f950
@@ -277,6 +322,7 @@ f6b9mk4h	transition	host	v3s7gwf2		8a8205ce
 f80ny46e	effect	host	17g8pd1c	j8	4409384b
 fabanc95	effect	host	vrcmrrmf	n14	98faea76
 fahbhtkp	record	host		Run	86a182e0
+fcsvgjah	rule	stopped_check	fvn5jrcd	q122	10fa0fc3
 fdcc119d	case	hand_in	7qs5n835		eda091b3
 ffcjpebm	effect	host	vrcmrrmf	n3	5d4ec6b6
 fgjv6abs	transition	host	j8095ck1		579d9b91
@@ -290,24 +336,31 @@ frr4g2bq	rule	hand_in	1kaezf89	r74	e1242151
 fsf87ekb	enum	host		x60	0f4d2110
 ftyvbes7	effect	host	vrcmrrmf	n17	96996681
 fvathvy3	rule	hand_in	1kaezf89	r84	0ade3045
+fvn5jrcd	effect	stopped_check	vn03t3rf	l13	3fcfd987
 fvxhwx77	rule	host	4fvnnppj	q50	ad55c7e4
 fw271fhs	section	host		s4	a2facb69
 fxkps2km	record	host		Person	0c1fabd7
 g1wm1fer	effect	host	17g8pd1c	j1	746b9e5c
 g24v3nce	component	host		x34	66e64116
+g39mhqge	transition	stopped_check	jz6s4hk8		51b549fa
 g3wn8sb6	enum	hand_in		x70	ca488648
 g414j893	record	host		x73	6023ef95
 g4can128	rule	host	v3s7gwf2	r86	018f27c5
 g4tp6xv0	rule	hand_in	1kaezf89	r93	a69ae7cc
+g5fjxq2r	rule	stopped_check	jz6s4hk8	r121	2c798728
 g5kh2f2s	case	host	ywhb9keg		29f8902c
 g8hzdfq1	rule	host	45ecrk65	r20	0322535c
 g8k1hed0	rule	host	v3s7gwf2	r96	39cab500
+gg5t6y2g	case	stopped_check	7n4n02mm		26571a58
 gk4fa0nj	record	host		Caller	bc6f5e24
 gm2c20hg	transition	hand_in	1kaezf89		b33ab1f1
+gnn6zqkv	rule	stopped_check	jz6s4hk8	r114	4d02f62f
 gq5q6gxh	transition	hand_in	1kaezf89		bf65c58c
 gqp4j2zn	rule	host	s2x0w392	q41	869d393e
 gssgt2av	case	host	2sg9xtee		60c5d803
 gt4d3mhr	rule	host	1q8ntaan	q38	d9c182fb
+gy877h8f	enum	stopped_check		x3	583b4f0c
+h0b7pfbn	var	stopped_check	vn03t3rf	t	3578245b
 h0nthn3j	flow	hand_in			db3e4963
 h14jswqc	transition	host	1fcsndec		680b42b6
 h1rhdd62	rule	hand_in	1kaezf89	r77	db2727fe
@@ -316,6 +369,7 @@ h4qzj3pg	rule	hand_in	qzt9br63	q83	9af9bc68
 h5734hah	transition	hand_in	v2m6pb5b		203957f2
 h73v2waf	rule	host	v3s7gwf2	r94	e6ead4bd
 h8st34ve	rule	host	1qjeqd4a	q43	31b274cb
+hams5g9s	transition	stopped_check	jz6s4hk8		f56fe6b4
 hbe1gy13	rule	hand_in	n02fdgb8	q77	a06bf6b7
 hheewh1h	transition	host	v3s7gwf2		11778387
 hm2mf4r1	rule	host	sc61pa5a	q74	b904d7c3
@@ -327,11 +381,14 @@ j5tvf4vw	var	hand_in	mhes551f	e	d28480e3
 j6zrtfd9	record	host		x22	9f54a57d
 j8095ck1	machine	host	17g8pd1c	m3	400dcdf1
 j8fet1rj	flow	host			9878d306
+j9np7jxy	rule	stopped_check	6tt8vacp	q123	467dfa59
 ja4mfjjs	effect	host	17g8pd1c	j7	fc148984
 jc53mf8w	effect	hand_in	dw65wajd	l4	3c918d00
 jc94sj8v	enum	host		x70	4f76081b
+jdef4a0m	effect	stopped_check	vn03t3rf	l5	fe0ce844
 jegge9k8	rule	host	a7yjxmse	q46	9b7e10b6
 jfde4rp6	rule	host	97n44tbb	q7	4c262c3d
+jfqwsrrh	rule	stopped_check	jz6s4hk8	r120	116633e5
 jgbew8ye	component	hand_in		worker	66e64116
 jgf9p4j8	rule	host	ffcjpebm	q72	4f715a16
 jn7h88tc	transition	hand_in	1kaezf89		74e4b561
@@ -343,6 +400,9 @@ jsx6zyst	rule	host	1fcsndec	r3	3f9d6068
 jtrkrvak	transition	hand_in	1kaezf89		3b1b06be
 jw4y064h	enum	host		x21	8ff6aeda
 jxhgf7yt	transition	hand_in	1kaezf89		0aaaf113
+jz6s4hk8	machine	stopped_check	vn03t3rf	m7	32dbc9f9
+jz8j8xwd	flow	stopped_check			651b0680
+k1qq1861	rule	stopped_check	jz6s4hk8	r117	de79ea63
 k2s2kk0k	rule	host	aqp7jkgx	q45	04c4b6d9
 k54crm87	effect	host	bdr0e0qg	k6	296b4401
 k54wp9g4	case	hand_in	egsdjv1z		7508cb45
@@ -350,6 +410,7 @@ k5mytf02	rule	host	7sszj1x3	q76	aa145211
 kcv2t412	transition	host	j8095ck1		1dc366be
 kd96zy0k	rule	host	v3s7gwf2	r91	5b3ebd5e
 ke6xny1e	flow	host			b67f2d17
+kemzwe0d	transition	stopped_check	jz6s4hk8		e5c96422
 kg9mws2y	case	host	dt7sr7gf		4613a35b
 kh99hr62	record	hand_in		x82	1ef63577
 kj7awnmh	effect	host	7cjj5k5w	f8	e9e594c4
@@ -358,16 +419,21 @@ kmfk9akg	case	host	vtwxnqy5		703beed4
 krtfg254	rule	host	dxgy44e3	q75	16e69ec9
 ktcgjq2n	transition	host	v3s7gwf2		cb633049
 kycjy7p7	transition	host	j8095ck1		46f5c7e6
+m5c5vf94	rule	stopped_check	jz6s4hk8	r130	715d3810
 m5p3x340	rule	host	v3s7gwf2	r72	f71fd126
 m81n25sy	case	hand_in	jn7h88tc		6911ecbb
 mbdvah88	case	host	nexe1zgh		baf9e9b9
+mbxtgr7y	transition	stopped_check	jz6s4hk8		d2681dbe
 mcvz43yy	component	host		seat	66e64116
 md9hab4d	component	host		x27	66e64116
 merxy9zg	section	host		s6	a2facb69
 mhes551f	component	hand_in		x85	47f556ad
 mj9xeq1w	effect	host	17g8pd1c	j2	746b9e5c
+mmkaycx1	rule	stopped_check	erjq3x6x	q121	d78f59e3
 mnkbq8bk	rule	host	pnaqj9j9	q73	c3746dd7
 mnsm5vtn	case	hand_in	egsdjv1z		b1a14708
+mq0x775w	rule	stopped_check	6qkw239q	q117	e8c1fb6d
+mqddshgx	effect	stopped_check	vn03t3rf	l1	7b96802b
 mrhfrfzg	enum	hand_in		x71	83ff4b8e
 mrsgz9aq	case	host	cee6hbhx		85f52866
 ms6rst56	case	host	vfjakax9		29f8902c
@@ -387,6 +453,7 @@ nedy5frn	transition	host	1fcsndec		d5fd28ba
 nexe1zgh	transition	host	871rfawe		193547ec
 nfqsxnys	rule	host	j8095ck1	r43	0e612b6b
 ngcja3qz	case	hand_in	p45y4n6a		fd67aeb4
+nkr3gxhw	flow	stopped_check			4f8402a2
 nkz4z562	flow	host			f7dc2a0a
 nnc4gr5d	rule	host	bwhnrv9t	q6	d3c6dd3a
 nv4wa27p	rule	host	j8095ck1	r36	7cbfa2c6
@@ -395,15 +462,19 @@ nw2emvyp	rule	host	0xckx7vy	q33	9672cf94
 nz98p9gq	rule	hand_in	befjbnkd	q87	26033d97
 p3gqdfr7	record	host		x72	f1452a8e
 p45y4n6a	transition	hand_in	v2m6pb5b		63c1b387
+p870ee1f	effect	stopped_check	vn03t3rf	l9	f9b08995
 p9dvxwf7	rule	host	j8095ck1	r55	6ca79231
 pgcnc8y3	component	host		x81	66e64116
 pkmeka50	rule	host	871rfawe	r62	7b8dc101
 pmejh8ff	rule	hand_in	1kaezf89	r73	4f49efd8
+pmnbdbsq	case	stopped_check	62hp3kk2		f5c07505
 pnaqj9j9	effect	host	vrcmrrmf	n4	ba3fcf6f
 pqcf0xbn	transition	hand_in	1kaezf89		1ac909cd
+pqhptcnh	enum	stopped_check		TaskState	4f8d28bd
 ptgxja3d	transition	host	v3s7gwf2		02c6ae57
 pwhtkcv6	effect	host	0jejpqq3	g6	b4d62ad3
 py0x44wk	section	hand_in		s7	a2facb69
+q0p4vbgk	rule	stopped_check	jz6s4hk8	r127	d8b1dc6d
 q2fz4bdt	case	host	9b3r47n3		29f8902c
 q4pdrk4b	rule	host	1fcsndec	r10	91c45cf3
 q53edrfm	effect	host	0jejpqq3	g3	b6d62df9
@@ -428,6 +499,7 @@ r7nfympn	rule	host	1fcsndec	r7	48610f9e
 r7xg7nd2	effect	hand_in	dw65wajd	l11	b14c8f1c
 r8zhxqm6	case	host	ywhb9keg		233d7c96
 r9j4q705	rule	host	j8095ck1	r46	17ed0ce1
+rbsrdghg	component	stopped_check		judge	66e64116
 rcd41za0	transition	host	1fcsndec		c1b79fdf
 rgcy1yft	flow	hand_in			e615a701
 rgtxcr8f	effect	host	7cjj5k5w	f5	d513ec93
@@ -450,15 +522,18 @@ sc61pa5a	effect	host	vrcmrrmf	n5	de23aec5
 sct8zh97	flow	host			05903d2e
 scy5dwkg	flow	host			341e7207
 sd06m4ha	transition	host	1fcsndec		be671f11
+sgk3z66b	component	stopped_check		person	66e64116
 shw5t1wr	case	host	kycjy7p7		c36fde2c
 snqkyds4	case	host	9ecpkcme		f588df1a
 sp1h519n	case	host	vtwxnqy5		42139d0f
 sps2kymg	via				2c579dfd
 srj2295e	transition	host	45ecrk65		36d9a956
 ss7yg81j	case	host	vwesmfvn		8a585a64
+strkepqf	rule	stopped_check	4kn2pyyn	q116	ae46a8d2
 stw3v7m4	rule	host	v3s7gwf2	r77	27159e4c
 sx41fd79	rule	host	45ecrk65	r25	d2ce10be
 sxtysnsj	rule	host	1fcsndec	r2	2f2919dc
+t40m365w	flow	stopped_check			c2cc308c
 t52j0aws	rule	hand_in	1kaezf89	r94	c6b3f200
 t56d7akd	transition	host	1fcsndec		908ed845
 t6ehnekk	case	hand_in	egsdjv1z		9c03ebd5
@@ -472,13 +547,16 @@ tj95s8zs	const	host		x41	8a0b081d
 tkce5gpj	rule	hand_in	1kaezf89	r85	1d1d9fe3
 tksmpkf3	rule	host	ys3z8qyc	q23	682d4048
 tnk7s023	rule	host	1fcsndec	r1	760078aa
+tnnv1j1b	transition	stopped_check	jz6s4hk8		519f39c0
 tp5xywsc	transition	host	v3s7gwf2		3b15f12a
+tpzwk8aq	rule	stopped_check	jz6s4hk8	r125	e23df5d1
 tqf03r57	rule	host	j8095ck1	r45	70268a16
 tqmfjyfb	rule	host	3gjek3z0	q81	8e854c79
 ts3ce451	rule	host	y8g0kff2	q4	75c95fac
 ttcrnk9x	flow	host			a19652c7
 tw531hq0	case	host	ywhb9keg		ac10169a
 txwky678	transition	host	45ecrk65		fa85e1cc
+v236vvmt	rule	stopped_check	zff8hvsb	q120	25a0f8a5
 v2decbd0	case	hand_in	egsdjv1z		bde77d8f
 v2m6pb5b	machine	hand_in	mhes551f	m6	fccb7393
 v2n59e6t	rule	host	v3s7gwf2	r71	599d399d
@@ -492,6 +570,7 @@ vfjakax9	transition	host	v3s7gwf2		b19ea5e3
 vgvw3g7k	rule	host	j8095ck1	r54	9e3b22f0
 vh2md9wd	rule	host	0qr61ztd	q70	475710ab
 vkh55afp	rule	host	871rfawe	r58	e05b232d
+vn03t3rf	component	stopped_check		carrying	47f556ad
 vqtp4a68	rule	hand_in	1kaezf89	r83	ec7781e6
 vr12njf8	rule	hand_in	1kaezf89	r100	ccd9e406
 vr638j7j	transition	host	j8095ck1		443a083d
@@ -502,6 +581,7 @@ vyn5g93c	effect	hand_in	dw65wajd	l7	e9979516
 vyrxqqdy	transition	host	871rfawe		8e955886
 w0cefkrb	rule	host	1fcsndec	r14	6440a653
 w0sx96tp	rule	host	v3s7gwf2	r82	f0d5fea4
+w2b5smnf	record	stopped_check		Person	0c1fabd7
 w3rh642v	flow	host			28861368
 w4e431r9	rule	host	j8095ck1	r38	2008120e
 w4hspxzg	rule	host	v3s7gwf2	r90	560113a0
@@ -515,6 +595,8 @@ wssm38jc	rule	host	mj9xeq1w	q31	bfc0dccc
 wtggnxqp	rule	host	v3s7gwf2	r85	d81bc246
 x3semtze	flow	hand_in			d10e3489
 x8qftpvz	component	host		x80	66e64116
+xb1h4e3g	rule	stopped_check	jdef4a0m	q114	07a742c1
+xbfppc3h	case	stopped_check	7n4n02mm		46b70ae3
 xbw3vrga	transition	host	1fcsndec		cde8851a
 xea790k5	rule	hand_in	a6qcpd5g	q75	b1780f64
 xhrd5g5e	rule	host	j8095ck1	r64	3dba5c0d
@@ -530,13 +612,16 @@ y3c5vsdf	effect	host	bdr0e0qg	k5	b543041c
 y5jdmvkz	rule	host	ysmntj8y	q78	be744ee8
 y5mvqb80	effect	hand_in	dw65wajd	l15	43136ce4
 y70f5vv2	transition	host	45ecrk65		fb43af37
+y7nb4q7d	component	stopped_check		worker	66e64116
 y8g0kff2	effect	host	7cjj5k5w	f4	8d931e47
 ya6xhjzj	rule	host	dsj9kfhe	q44	ef01f6cc
 yab78r6w	rule	host	45ecrk65	r27	de2f8ecb
 yf1s90ek	transition	host	1fcsndec		b1ab52d8
 yge3he4v	effect	host	bdr0e0qg	k2	b4ffdb74
+yh28tze4	record	stopped_check		AskedRun	39c99807
 yhggp3g8	effect	host	17g8pd1c	j12	b5f07696
 ym7c5sm2	rule	host	1fcsndec	r17	0fa5c4c9
+ypvjegks	rule	stopped_check	atbyy2g3	q113	f65cf2b6
 ys3z8qyc	effect	host	0jejpqq3	g4	7dc11e6e
 ysmntj8y	effect	host	vrcmrrmf	n9	98d3e0b4
 ytvhyywe	enum	host		Turn	7356c19b
@@ -551,6 +636,9 @@ z187f1g4	transition	hand_in	1kaezf89		8a9e633d
 z2jj4374	rule	host	v3s7gwf2	r107	fc8c2d10
 z6yacx5q	flow	host			0a3de06d
 zexjeeb8	case	host	0rf65e37		4cf9624b
+zff8hvsb	effect	stopped_check	vn03t3rf	l11	2fbfe724
+zhrfa2p6	const			carry	f5acf52f
+znn5rdex	case	stopped_check	7n4n02mm		2eb25c9b
 znp4tbnv	rule	host	d6w84z1r	q24	09926d98
 zp8sm7et	rule	host	j8095ck1	r42	876fad15
 zqrrdh1j	var	host	vrcmrrmf	a	61a422ab
