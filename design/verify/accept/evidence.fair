@@ -1,0 +1,209 @@
+# fair
+use std.clock
+use std.observed { observed }
+use std.sets
+use foundation.os { By, End, Exit }
+
+section what_the_suite_left_untried
+
+pub enum Unmeasured = absent { tool: text, install: text } | failed { why: text }
+
+pub fn probe_coverage(env: list[(text, text)]) → Unmeasured? = probe_ends(
+  "cargo-llvm-cov",
+  probe_run("cargo-llvm-cov", env)
+)
+pub fn probe_mutants(env: list[(text, text)]) → Unmeasured? = probe_ends(
+  "cargo-mutants",
+  probe_run("cargo-mutants", env)
+)
+
+fn probe_run(tool: text, env: list[(text, text)]) → Ended ∈ Ended
+  via observed { of = cargo }
+  via clock.limit { most = probe_bound }
+
+fn probe_ends(tool: text, ended: Ended) → Unmeasured? = (
+  match ended
+  | Result.err { @error } → Unmeasured.failed { why = error }
+  | Result.ok { @value } when succeeded(value) → none
+  | Result.ok {
+    value = End { by = By.exit { exit = Exit.code { etc } }, etc }
+  } → Unmeasured.absent { tool, install = install_of(tool) }
+  | _ → Unmeasured.failed { why = "probing `" ++ tool ++ "` ended abnormally" }
+)
+  rule only_a_run_that_succeeded_finds_the_tool must then result = none ⇔ builds(ended)
+
+fn install_of(tool: text) → text ∈ text where starts_with(self, "cargo install --locked " ++ tool)
+
+section lines_no_test_ran
+
+pub record Unrun { file: text, lines: list[int], partial_lines: list[int] }
+
+pub fn uncovered(workspace: Workspace, krate: text, bound: duration) → Result[
+  list[Unrun],
+  Unmeasured
+] ∈ Result[list[Unrun], Unmeasured] where (
+  match self
+  | Result.ok { value = @files } → (
+    probe_coverage(workspace.env) = none
+    ∧ sets.distinct(each unrun ∈ files · unrun.file)
+    ∧ (
+      ∀ file ∈ text
+      · (
+        starts_with(file, "src/")
+        ∧ (∃ line ∈ int · was_missed(stretches_of(workspace, krate, file), line))
+        ⇒ (∃ unrun ∈ files · unrun.file = file)
+      )
+    )
+    ∧ (
+      ∀ unrun ∈ files
+      · (
+        starts_with(unrun.file, "src/")
+        ∧ unrun_as(unrun, stretches_of(workspace, krate, unrun.file))
+        ∧ (unrun.lines ≠ [] ∨ unrun.partial_lines ≠ [])
+      )
+    )
+  )
+  | Result.err { @error } → (
+    probe_coverage(workspace.env) ≠ none ⇒ error = probe_coverage(workspace.env)
+  )
+)
+
+record Segment {
+  line: int,
+  column: int,
+  hits: (int where self ≥ 0),
+  counted: bool,
+  opens: bool,
+  gap: bool,
+  indented: bool
+}
+
+fn stretches_of(workspace: Workspace, krate: text, file: text) → set[(Segment, Segment)] ∈ set[
+  (Segment, Segment)
+]
+  via observed { of = cargo }
+
+fn touches(stretch: (Segment, Segment), line: int) = (
+  stretch.0.counted
+  ∧ ¬ stretch.0.gap
+  ∧ (stretch.0.line ≠ stretch.1.line ∨ stretch.0.column ≠ stretch.1.column)
+  ∧ stretch.0.line ≤ line
+  ∧ line ≤ last_line(stretch.0, stretch.1)
+)
+
+fn last_line(from: Segment, to: Segment) → int = (
+  match to.line > from.line ∧ (to.column = 1 ∨ (to.opens ∧ to.indented))
+  | true → to.line - 1
+  | false → to.line
+)
+  rule it_ends_on_a_line_of_the_stretch must when from.line ≤ to.line then (
+    from.line ≤ result ∧ to.line - 1 ≤ result ∧ result ≤ to.line
+  )
+  rule a_stretch_that_ends_at_a_lines_start_leaves_that_line_out must when (
+    from.line < to.line ∧ to.column = 1
+  ) then result < to.line
+
+fn unrun_as(unrun: Unrun, stretches: set[(Segment, Segment)]) = (
+  ∀ line ∈ int
+  · (
+    (line ∈ unrun.lines ⇔ was_missed(stretches, line) ∧ ¬ was_hit(stretches, line))
+    ∧ (line ∈ unrun.partial_lines ⇔ was_missed(stretches, line) ∧ was_hit(stretches, line))
+  )
+)
+
+fn was_hit(stretches: set[(Segment, Segment)], line: int) = (
+  ∃ stretch ∈ stretches · touches(stretch, line) ∧ stretch.0.hits > 0
+)
+
+fn was_missed(stretches: set[(Segment, Segment)], line: int) = (
+  ∃ stretch ∈ stretches · touches(stretch, line) ∧ stretch.0.hits = 0
+)
+
+section changes_no_test_caught
+
+pub record MutantLimit { files: list[text], items: list[text] }
+pub record Mutant { file: text, line: int, change: text }
+pub record MutationReport { survivors: list[Mutant], caught: int, unviable: int, timeouts: int }
+
+enum Summary = success | caught_mutant | missed_mutant | unviable | timeout | failure
+record Tried { mutant: Mutant?, summary: Summary }
+
+pub fn survivors(workspace: Workspace, krate: text, limit: MutantLimit, bound: duration) → Result[
+  MutationReport,
+  Unmeasured
+] = (
+  match probe_mutants(workspace.env)
+  | none → mutants_end(mutants_run(workspace, krate, limit, bound), tried(workspace, krate, limit))
+  | @missing → Result.err { error = missing }
+)
+
+fn mutants_run(
+  workspace: Workspace,
+  krate: text,
+  limit: MutantLimit,
+  bound: duration
+) → Ended ∈ Ended
+  via observed { of = cargo }
+  via clock.limit { most = bound }
+
+fn tried(workspace: Workspace, krate: text, limit: MutantLimit) → Result[
+  list[Tried]?,
+  text
+] ∈ Result[list[Tried]?, text]
+  via observed { of = cargo }
+
+fn mutants_end(ended: Ended, tried: Result[list[Tried]?, text]) → Result[
+  MutationReport,
+  Unmeasured
+] = (
+  match (ended, tried)
+  | (
+    Result.ok { value = End { by = By.exit { exit = Exit.code { n = @code } }, etc } },
+    Result.ok { value = @outcomes }
+  ) when code ∈ { 0, 2, 3 } → counted(code, outcomes)
+  | (_, Result.err { @error }) → Result.err { error = Unmeasured.failed { why = error } }
+  | _ → Result.err { error = Unmeasured.failed { why = why_unbuilt(ended) } }
+)
+
+fn counted(code: int, outcomes: list[Tried]?) → Result[MutationReport, Unmeasured] = (
+  match outcomes
+  | none when code = 0 → Result.ok { value = report_of([]) }
+  | none → Result.err { error = Unmeasured.failed { why = "cargo-mutants wrote no outcomes.json" } }
+  | @found → (
+    match (∀ outcome ∈ found · expected(outcome))
+    | true → Result.ok { value = report_of(found) }
+    | false → Result.err {
+      error = Unmeasured.failed { why = "cargo-mutants reported an unexpected outcome" }
+    }
+  )
+)
+  rule no_report_is_a_clean_one_only_at_exit_0 must when outcomes = none then (
+    result is ok ⇔ code = 0
+  )
+  rule a_mutant_the_suite_could_not_judge_is_never_measured must when (
+    outcomes ≠ none
+    ∧ (∃ outcome ∈ outcomes · outcome.mutant ≠ none ∧ outcome.summary = Summary.failure)
+  ) then result is err
+  rule a_suite_that_fails_unchanged_is_never_measured must when (
+    outcomes ≠ none
+    ∧ (∃ outcome ∈ outcomes · outcome.mutant = none ∧ outcome.summary ≠ Summary.success)
+  ) then result is err
+
+fn expected(outcome: Tried) = (
+  match outcome.mutant
+  | none → outcome.summary = Summary.success
+  | _ → outcome.summary ∉ { Summary.success, Summary.failure }
+)
+
+fn report_of(outcomes: list[Tried]) → MutationReport ∈ MutationReport where (
+  (
+    ∀ mutant ∈ Mutant
+    · (
+      mutant ∈ self.survivors
+      ⇔ (∃ outcome ∈ outcomes · outcome.summary = Summary.missed_mutant ∧ outcome.mutant = mutant)
+    )
+  )
+  ∧ self.caught = (count outcome ∈ outcomes · outcome.summary = Summary.caught_mutant)
+  ∧ self.unviable = (count outcome ∈ outcomes · outcome.summary = Summary.unviable)
+  ∧ self.timeouts = (count outcome ∈ outcomes · outcome.summary = Summary.timeout)
+)

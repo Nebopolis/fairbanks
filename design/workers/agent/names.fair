@@ -1,0 +1,49 @@
+# fair
+use std.git
+use std.observed
+use std.strings
+use language.base { NonNeg }
+
+section how_an_id_and_a_name_are_spelled
+
+fn is_id_text(raw: text) → bool = (
+  raw ∉ { ".", ".." }
+  ∧ ¬ strings.contains(raw, "/")
+  ∧ ¬ strings.contains(raw, "\\")
+  ∧ strings.words(raw) = [raw]
+)
+
+fn reads_as_id(raw: text) → bool = is_id_text(raw) ∧ ¬ holds_control(raw)
+
+fn reads_as_name(raw: text) → bool = reads_as_id(raw) ∧ git_takes_branch(raw)
+
+fn is_name_text(raw: text) → bool = is_id_text(raw) ∧ git_takes_branch(raw)
+
+const word_chars: text = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
+
+fn of_word_chars(raw: text) → bool = ∀ c ∈ strings.chars(raw) · strings.contains(word_chars, c)
+
+fn holds_control(raw: text) → bool ∈ bool where of_word_chars(raw) ⇒ ¬ self
+
+fn git_takes_branch(raw: text) → bool ∈ bool where (
+  (
+    self
+    ⇒ (
+      ¬ starts_with(raw, "-")
+      ∧ raw ≠ "HEAD"
+      ∧ ¬ strings.ends_with(raw, ".lock")
+      ∧ (∀ c ∈ ["~", "^", ":", "?", "*", "[", "..", "@{{"] · ¬ strings.contains(raw, c))
+    )
+  )
+  ∧ (raw ∉ { "", "HEAD" } ∧ of_word_chars(raw) ∧ ¬ starts_with(raw, "-") ⇒ self)
+)
+  via observed.fact { of = git.git, source = "git-check-ref-format(1)" }
+
+fn step_path(name: SessionName) → path ∈ path where path_text(self) = name.text ∧ plain(self)
+
+fn hex_digits(n: NonNeg) → text ∈ text where (
+  self ≠ ""
+  ∧ (∀ other ∈ NonNeg · other ≠ n ⇒ hex_digits(other) ≠ self)
+  ∧ (∀ c ∈ strings.chars(self) · strings.contains("0123456789abcdef", c))
+  ∧ (n < 10 ⇒ self = strings.decimal(n))
+)

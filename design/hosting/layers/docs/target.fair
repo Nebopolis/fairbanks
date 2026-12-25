@@ -1,0 +1,128 @@
+# fair
+use std.observed
+use std.strings { contains, ends_with, lower }
+use language.base { Cell, InDeliverable, NodeKey, PartKey, RepoDir, RepoPath }
+use language.base { is_plain_steps, is_valid_cell }
+
+section page_configuration
+
+const markdown_extension: text = "md"
+const default_index: RepoPath = RepoPath { steps = "README.md" }
+
+enum DocKind = guide | reference | architecture | tutorial | overview | index
+  subset hub = overview | index
+
+enum DocCoverage = complete | selective
+
+enum DocDiagramsMode = auto | off via wire_name { name = "none" }
+
+record DocConfig {
+  about: text = "",
+  kind: DocKind = guide,
+  coverage: DocCoverage = complete,
+  index_name: RepoPath = default_index,
+  indexes: set[NodeKey] = {},
+  exclude: set[PartKey] = {},
+  diagrams: DocDiagramsMode = auto,
+  polish: bool = true,
+  findings: set[text] = {}
+}
+
+fn index_name_of(raw: text) → RepoPath = (
+  match is_plain_steps(trim(raw)) | true → RepoPath { steps = trim(raw) } | false → default_index
+)
+
+rule r_an_empty_index_name_is_the_default must then (
+  ∀ raw ∈ text · trim(raw) = "" ⇒ index_name_of(raw) = default_index
+)
+
+section page_target
+
+enum DocOutput = file { path: RepoPath } | folder { dir: RepoDir, index: RepoPath }
+
+record DocTarget { key: NodeKey, output: DocOutput, config: DocConfig } where (
+  match output
+  | DocOutput.file { etc } → true
+  | DocOutput.folder { @dir, @index } → index = joined(dir, config.index_name)
+)
+  op is_folder(self) → bool = self.output is folder
+  op primary_file(self) → RepoPath = (
+    match self.output | DocOutput.file { @path } → path | DocOutput.folder { @index, etc } → index
+  )
+  op resolve_page(self, rel: text) → RepoPath? = (
+    match trim(rel)
+    | @t when ¬ is_plain_steps(t) ∨ contains(t, "..") → none
+    | @t → (
+      match self.output
+      | DocOutput.file { @path } when names_file(path.steps, t) → path
+      | DocOutput.file { etc } → none
+      | DocOutput.folder { @dir, etc } when is_markdown(t) → joined(dir, RepoPath { steps = t })
+      | _ → none
+    )
+  )
+    rule a_planned_file_is_the_deliverables_own must then (
+      result ≠ none ⇒ self.owns_markdown(result) ∨ self.is_folder()
+    )
+  op owns_markdown(self, path: RepoPath) → bool = (
+    match self.output
+    | DocOutput.file { path = @own } → path = own
+    | DocOutput.folder { @dir, etc } → held(dir, path) ≠ none ∧ is_markdown(path.steps)
+  )
+
+fn names_file(file: text, t: text) → bool = (
+  t = file ∨ (¬ contains(t, "/") ∧ ends_with(file, "/" ++ t))
+)
+fn is_markdown(p: text) → bool = (
+  ends_with(lower(p), "." ++ markdown_extension)
+  ∧ lower(p) ≠ "." ++ markdown_extension
+  ∧ ¬ ends_with(lower(p), "/." ++ markdown_extension)
+)
+
+fn path_in(dir: RepoDir, rel: text) → text = (
+  match dir.steps | none → rel | @steps → steps ++ "/" ++ rel
+)
+fn joined(dir: RepoDir, rel: RepoPath) → RepoPath ∈ RepoPath where (
+  self.steps = path_in(dir, rel.steps) ∧ held(dir, self) = rel
+)
+fn held(dir: RepoDir, path: RepoPath) → RepoPath? ∈ RepoPath? where (
+  match self | none → dir.steps ≠ none | @rel → path.steps = path_in(dir, rel.steps)
+)
+  via observed.observed
+
+record kept_at { key: text }
+const plan_path: template[kept_at] = ".fair/docs/{key}/doc_map/plan.json"
+const outline_path: template[kept_at] = ".fair/docs/{key}/document/outline.md"
+
+section page_places
+
+enum DocPlace = heading { heading: Cell } | file_heading { file: InDeliverable, heading: Cell }
+  op parse(cell: Cell, is_folder: bool) → DocPlace? = (
+    match is_folder
+    | false → DocPlace.heading { heading = cell }
+    | true → (
+      match split_once(cell.text, "#")
+      | none → none
+      | (@f, @h) when is_plain_steps(f) ∧ is_valid_cell(trim(h)) → DocPlace.file_heading {
+        file = InDeliverable { path = RepoPath { steps = f } },
+        heading = Cell { text = trim(h) }
+      }
+      | _ → none
+    )
+  )
+  op cell_text(self) → text = (
+    match self
+    | DocPlace.heading { @heading } → heading.text
+    | DocPlace.file_heading { @file, @heading } → file.path.steps ++ "#" ++ heading.text
+  )
+
+rule r_a_place_in_one_file_is_its_heading must then (
+  ∀ c ∈ Cell · DocPlace.parse(c, false) = DocPlace.heading { heading = c }
+)
+rule r_a_place_reads_back must then (
+  ∀ c ∈ Cell
+  · (
+    match DocPlace.parse(c, true)
+    | none → true
+    | @place → split_once(c.text, "#") ≠ none ∧ place is file_heading
+  )
+)

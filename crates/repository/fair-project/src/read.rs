@@ -189,7 +189,7 @@ impl Reader {
     }
 }
 
-/// Reads `design/meta/settings.toml` from disk or from HEAD / tooled design branches without writing git objects, and gives `std` with the projects it imports.
+/// Reads the design's `meta/settings.toml` from disk or from HEAD / tooled design branches without writing git objects, and gives `std` with the projects it imports.
 fn language_of(git: &Git, std: Std) -> Result<Language, ProjectError> {
     let settings_path = RepoPath::from(&DesignFile::Settings);
     let mut read = fair_os::Disk::read::<SettingsFile>(&git.root().join(settings_path.as_str()))
@@ -516,7 +516,7 @@ impl<'r> Snapshot<'r> {
         self.files.blob_of(path)
     }
 
-    /// The design files kept under the design folder `folder`, each by the path it has when `folder` is read as `design/`, with the path and blob it is read from; no blob is read.
+    /// The design files kept under the design folder `folder`, each by the path it has when `folder` is read as the design folder, with the path and blob it is read from; no blob is read.
     fn design_blobs(
         &self,
         folder: &RepoDir,

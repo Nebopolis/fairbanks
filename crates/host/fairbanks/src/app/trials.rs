@@ -74,19 +74,37 @@ pub(crate) fn walk(dir: &Path, scope: Option<&str>, out: &mut dyn Write) -> Resu
 /// `design blind`: writes a copy of the design in `dir` with opaque names and no comments into the folder `to`, and prints what each name stands for.
 ///
 /// # Errors
-/// When the design does not read, or `to` holds anything or cannot be written.
+/// When the design does not read, or `to` is inside it, holds anything or cannot be written.
 pub(crate) fn blind(dir: &Path, to: &Path, out: &mut dyn Write) -> Result<bool, Error> {
-    let blinded = whole(dir)?.blinded().map_err(said)?;
+    let design = whole(dir)?;
+    let whole_to = Places::working()?.join(to);
+    if is_inside(&whole_to, dir)? {
+        return Err(nothing(format!("{} is inside the design", to.display())));
+    }
+    let blinded = design.blinded().map_err(said)?;
     if Disk::list(to)?.is_some_and(|entries| !entries.is_empty()) {
         return Err(nothing(format!("{} is not empty", to.display())));
     }
     Disk::make_dir(to)?;
     let top = RepoDir::from(&FolderPath::top());
-    let tree = WorkingTree::mounted(None, top, Places::working()?.join(to));
+    let tree = WorkingTree::mounted(None, top, whole_to);
     let writes = blinded.copy.file_writes().map_err(said)?;
     tree.write_files(&writes).map_err(said)?;
-    for (name, stands_for) in &blinded.key {
-        writeln!(out, "{name}\t{stands_for}")?;
+    for name in &blinded.key {
+        writeln!(out, "{name}")?;
     }
     Ok(true)
+}
+
+/// Whether `path` lies in `dir`, by the nearest folder above it that is there.
+fn is_inside(path: &Path, dir: &Path) -> Result<bool, Error> {
+    let Some(dir) = Disk::resolved(dir)? else {
+        return Ok(false);
+    };
+    for above in path.ancestors() {
+        if let Some(there) = Disk::resolved(above)? {
+            return Ok(there.starts_with(&*dir));
+        }
+    }
+    Ok(false)
 }

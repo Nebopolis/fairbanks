@@ -1,0 +1,152 @@
+# fair
+use std.observed
+use std.sets
+use std.strings
+use language.base { RepoDir, RepoPath, Unreadable }
+
+section a_file_with_its_bodies_emptied
+
+const skeleton_stub_marker: text = "// fair-skeleton-stub\n"
+
+record SourcePiece {
+  text: text,
+  is_body: bool,
+  indent: text = "",
+  broken: bool = false,
+  in_macro: bool = false
+}
+fn pieces_of(file: ReadFile) → list[SourcePiece] ∈ list[SourcePiece] where (
+  strings.join(each piece ∈ self · piece.text, "") = text_of(file)
+)
+  via observed.observed { of = parser }
+fn stubbed(piece: SourcePiece) → text = (
+  match piece.is_body ∧ ¬ piece.broken ∧ ¬ piece.in_macro
+  | true → "\n" ++ piece.indent ++ "    todo!()\n" ++ piece.indent
+  | false → piece.text
+)
+pub fn stub_of(file: ReadFile) → text? = (
+  match file.is_source
+  | true → strings.join(each piece ∈ pieces_of(file) · stubbed(piece), "")
+  | false → none
+)
+pub fn seeded(raw: text) → text = (
+  match starts_with(raw, skeleton_stub_marker) | true → raw | false → skeleton_stub_marker ++ raw
+)
+  rule a_seeded_file_carries_the_marker_once must then (
+    starts_with(result, skeleton_stub_marker) ∧ seeded(result) = result
+  )
+
+section a_file_without_its_tests
+
+record ShippedPiece { text: text, in_test: bool }
+fn shipped_pieces(file: ReadFile) → list[ShippedPiece] ∈ list[ShippedPiece] where (
+  strings.join(each piece ∈ self · piece.text, "") = text_of(file)
+)
+  via observed.observed { of = parser }
+fn blanked(raw: text) → text ∈ text where strings.words(self) = [] ∧ lines(self) = lines(raw)
+pub fn shipped_text(file: ReadFile) → text? = (
+  match file.is_source
+  | false → none
+  | true → strings.join(
+    each piece ∈ shipped_pieces(file)
+    · match piece.in_test | true → blanked(piece.text) | false → piece.text,
+    ""
+  )
+)
+
+section paths_a_comment_cites
+
+record Candidate { line: (int where self ≥ 1), cited: text, path: text }
+fn candidates_of(file: ReadFile) → list[Candidate] ∈ list[Candidate] where (
+  ¬ file.is_source ⇒ self = []
+)
+  via observed.observed { of = parser }
+pub fn kept_citations(file: ReadFile, kept: set[text]) → list[KeptCitation] = (
+  each candidate ∈ candidates_of(file)
+  where candidate.path ∈ kept
+  · KeptCitation { line = candidate.line, cited = candidate.cited }
+)
+
+section names_a_text_brings_in
+
+pub record CodeImport { path: list[text], name: text? } where path = [] ⇒ name = none
+pub fn imports(raw: text) → list[CodeImport] ∈ list[CodeImport]
+  via observed.observed { of = parser }
+rule text_that_writes_no_use_imports_nothing must then (
+  ∀ raw ∈ text
+  · ¬ strings.contains(raw, "use") ∧ ¬ strings.contains(raw, "extern") ⇒ imports(raw) = []
+)
+
+section what_a_file_says_to_its_tools
+
+pub record ClapHelpItem { line: (int where self ≥ 1), anchor: text, kind: text, text: text }
+pub fn clap_help(file: ReadFile) → list[ClapHelpItem] ∈ list[ClapHelpItem] where (
+  ¬ file.is_source ⇒ self = []
+)
+pub record ProcMacroExport { name: text, has_helper_attrs: bool, doc: text? }
+pub fn proc_macro_exports(file: ReadFile) → list[ProcMacroExport] ∈ list[ProcMacroExport] where (
+  length(self) ≤ (count item ∈ items_of(file) · item.kind = ItemKind.function ∧ ¬ item.test)
+)
+pub fn crate_lints(file: ReadFile, level: LintLevel) → list[text] ∈ list[text] where (
+  sets.distinct(self) ∧ (level = LintLevel.allow ∨ ¬ file.is_source ⇒ self = [])
+)
+
+section methods_and_values_a_derive_writes
+
+pub record FactsMethod { fact: ItemKey, of: TypePath, name: text }
+pub fn derived_methods(code: CodeFiles, fact: ItemKey) → list[FactsMethod] ∈ list[
+  FactsMethod
+] where (
+  ∀ method ∈ self
+  · (
+    method.fact = fact
+    ∧ (
+      match code.item(fact)
+      | none → false
+      | @item → ¬ item.test ∧ item.kind ∈ { ItemKind.const_, ItemKind.method }
+    )
+  )
+)
+
+record SelfValues {
+  declared: set[text],
+  built: set[text],
+  factories: set[text],
+  root_factories: set[text],
+  equality: bool
+}
+fn self_values(code: CodeFiles, type_of: ItemKey) → SelfValues ∈ SelfValues where (
+  code.item(type_of) = none
+  ⇒ (
+    self
+    = SelfValues {
+      declared = {},
+      built = {},
+      factories = {},
+      root_factories = {},
+      equality = false
+    }
+  )
+)
+fn takes_foundation(code: CodeFiles, type_of: ItemKey) → bool ∈ bool
+pub fn self_constants(code: CodeFiles, type_of: ItemKey) → set[text] = (
+  match takes_foundation(code, type_of)
+  | true → self_values(code, type_of).declared ∪ self_values(code, type_of).built
+  | false → self_values(code, type_of).declared
+)
+pub fn generated_traits(code: CodeFiles, type_of: ItemKey) → set[text] = (
+  match takes_foundation(code, type_of) ∧ self_values(code, type_of).equality
+  | true → { "PartialEq", "Eq" }
+  | false → {}
+)
+
+rule a_broken_body_and_a_macros_stay_whole must then (
+  ∀ piece ∈ SourcePiece
+  · piece.broken ∨ piece.in_macro ∨ ¬ piece.is_body ⇒ stubbed(piece) = piece.text
+)
+
+pub fn self_factories(code: CodeFiles, type_of: ItemKey, at_root: bool) → set[text] = (
+  match at_root
+  | true → self_values(code, type_of).factories ∪ self_values(code, type_of).root_factories
+  | false → self_values(code, type_of).factories
+)

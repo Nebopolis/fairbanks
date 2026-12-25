@@ -1,0 +1,162 @@
+# fair
+use language.base { ModelName, ReadKind, SaidFailure, SentWords, Speaker }
+use hosting.changes { ChangeId, Decided, Decision, Heed, Said, SeatId, Tell, TaskId }
+use hosting.layers.propagate { Row }
+use hosting.project.checks { CheckResult, CheckStatus }
+use repository.git { Rev }
+use workers.agent { Limit, SessionId }
+
+section the_log
+
+pub opaque record Event { event_id: EventId via wire_name { name = "id" }, fact: Fact }
+  pub op id(self) → EventId = self.event_id
+  pub op heed(self) → Heed = fact_heed(self.fact)
+  pub op reaches(self, speaker: Speaker) → bool = (
+    match self.heed()
+    | Heed.record → false
+    | Heed.driver → true
+    | Heed.person → speaker = Speaker.person
+  )
+  pub op is_review_decision(self) → bool = (
+    self.fact is ruled ∨ (self.fact is engine { @said } ∧ said.is_settle())
+  )
+
+pub enum Fact =
+  | engine { said: Said }
+  | asked { question: Question }
+  | stalled { worker: SessionId, stall: Stall }
+  | limited { worker: SessionId, limit: Limit }
+  | faulted { op: HostOp, error: SaidFailure }
+  | reviewed { tip: Rev, row: Row? }
+  | ruled { ruled: Ruled }
+  via wire { case = snake }
+  pub op supervisor_actionable(self) → bool
+    | Fact.asked { etc } → true
+    | Fact.stalled { etc } → true
+    | Fact.engine { @said } → said.is_stuck()
+    | _ → false
+
+fn fact_heed(fact: Fact) → Heed
+  | Fact.engine { @said } → said.heed()
+  | Fact.asked { etc } → Heed.driver
+  | Fact.stalled { etc } → Heed.driver
+  | Fact.faulted { op = HostOp.check { etc }, etc } → Heed.driver
+  | Fact.faulted { etc } → Heed.person
+  | Fact.limited { etc } → Heed.person
+  | Fact.reviewed { @row, etc } when row ≠ none ∧ row.major → Heed.person
+  | Fact.reviewed { etc } → Heed.record
+  | Fact.ruled { @ruled } when ruled.by = Speaker.supervisor → Heed.person
+  | Fact.ruled { etc } → Heed.record
+
+pub rule r_a_person_hears_all_a_supervisor_hears must then (
+  ∀ e ∈ Event · e.reaches(Speaker.supervisor) ⇒ e.reaches(Speaker.person)
+)
+pub rule r_nothing_to_act_on_goes_unheard must then (
+  ∀ e ∈ Event · e.fact.supervisor_actionable() ⇒ e.reaches(Speaker.person)
+)
+pub rule r_a_question_or_a_stall_is_the_supervisors_to_act_on must then (
+  ∀ e ∈ Event
+  · ¬ (e.fact is engine) ∧ e.fact.supervisor_actionable() ⇒ e.reaches(Speaker.supervisor)
+)
+rule r_only_a_review_or_a_persons_own_ruling_stays_in_the_log must then (
+  ∀ e ∈ Event
+  · (
+    ¬ (e.fact is engine) ∧ ¬ e.reaches(Speaker.person)
+    ⇒ e.fact is reviewed ∨ (e.fact is ruled { @ruled } ∧ ruled.by = Speaker.person)
+  )
+)
+
+section questions_and_stalls
+
+pub record Question { question: SentWords, tile: text, asker: Asker? = none, seat: SeatId? = none }
+pub record Asker { session: SessionId, change: ChangeId, task: TaskId }
+
+pub enum Stall = unbriefed | undone | blocked | hung | idle | unfed | ended | unwoken | unreadable
+  via wire { case = snake }
+  subset deaf = blocked | hung | ended | unwoken
+  pub op offers(self, on_task: bool) → list[EventChoice]
+    | _, false → [EventChoice.retire]
+    | Stall.deaf, true → [EventChoice.relaunch { model = none }]
+    | _, true → [EventChoice.wake, EventChoice.relaunch { model = none }]
+
+pub enum EventChoice = wait | wake | relaunch { model: ModelName? = none } | retire | stop
+  via wire { case = snake }
+  pub op admits(self, choice: EventChoice) → bool = (
+    self = choice ∨ (self is relaunch ∧ choice is relaunch)
+  )
+  pub op made_by(self, `by`: Speaker) → bool = self = EventChoice.wait ⇒ `by` = Speaker.person
+
+pub rule r_a_supervisor_can_end_any_stall must then (
+  ∀ s ∈ Stall · ∀ t ∈ bool · s.offers(t) ≠ [] ∧ (∀ c ∈ s.offers(t) · c.made_by(Speaker.supervisor))
+)
+pub rule r_a_task_is_never_left_without_a_worker must then (
+  ∀ s ∈ Stall
+  · (
+    ∀ t ∈ bool
+    · (
+      (EventChoice.retire ∈ s.offers(t) ⇔ ¬ t)
+      ∧ (EventChoice.relaunch { model = none } ∈ s.offers(t) ⇔ t)
+    )
+  )
+)
+rule r_a_stalled_task_goes_on_with_any_model must then (
+  ∀ s ∈ Stall
+  · ∀ m ∈ ModelName · ∃ c ∈ s.offers(true) · c.admits(EventChoice.relaunch { model = m })
+)
+
+pub enum HostOp =
+  | save
+  | restore
+  | hold
+  | read { read: ReadKind }
+  | land
+  | finish
+  | review
+  | supervisor { held: bool }
+  | session
+  | check { run: int }
+  | observe
+  | carry
+  via wire { case = snake }
+
+section rulings
+
+pub enum Ruling =
+  | decided { decided: Decided }
+  | chose { event: EventId, choice: EventChoice }
+  | answered { event: EventId, text: SentWords }
+  via wire { case = snake }
+  pub op answer_to(self, id: EventId) → SentWords?
+    | Ruling.answered { @event, @text }, @asked when event = asked → text
+    | _, _ → none
+  pub op waited(self) → EventId?
+    | Ruling.chose { @event, choice = EventChoice.wait } → event
+    | _ → none
+
+fn recorded_retry(change: ChangeId, task: TaskId, relaunch: bool, model: ModelName?) → Decided = (
+  match relaunch
+  | true → Decided.retry { change, task, model }
+  | false → Decided.start_over { change, task, model, discard = "" }
+)
+  rule r_an_old_ruling_still_names_its_change must then (
+    result.change() = change ∧ (result is retry ⇔ relaunch)
+  )
+
+pub record Ruled { by: Speaker, made: Ruling, why: Why? = none, reverses: EventId? = none }
+
+section what_a_feed_carries
+
+pub enum Told =
+  | engine { tell: Tell }
+  | new_task
+  | check_ended { reply: CheckReply }
+  | ruled { ruling: Ruling }
+  | unreturned { returns: Returns }
+  | supervisor_open { events: list[EventId] }
+  via wire { case = snake }
+  pub op wakes(self) → bool
+    | Told.engine { @tell } → tell.wakes()
+    | _ → true
+
+pub enum FeedItem = raised { event: Event } | worker { told: Told } | unsaved { error: SaidFailure }
+  via wire { case = snake }

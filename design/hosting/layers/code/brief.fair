@@ -1,0 +1,155 @@
+# fair
+use std.sets
+use language.base { NodeKey }
+
+section scoped_design
+
+const max_inline_fair_bytes: int = 24_000
+const max_overflow_pointers: int = 64
+
+record Excerpt { node: NodeKey, private_helper: bool, bytes: (int where self ≥ 0) }
+
+record ScopedFair {
+  inlined: list[Excerpt],
+  pointed_at: list[Excerpt],
+  omitted: (int where self ≥ 0)
+}
+
+fn excerpts_shown(layer: CodeLayer, scoped: set[Excerpt]) → set[Excerpt]
+  | CodeLayer.skeleton, @es → (each e ∈ es where ¬ e.private_helper · e)
+  | _, @es → es
+
+fn push_scoped_fair(ordered: list[Excerpt]) → ScopedFair ∈ ScopedFair where (
+  (sum e ∈ self.inlined · e.bytes) ≤ max_inline_fair_bytes
+  ∧ length(self.pointed_at) ≤ max_overflow_pointers
+  ∧ take(ordered, length(self.inlined) + length(self.pointed_at)) = self.inlined ++ self.pointed_at
+  ∧ self.omitted = length(ordered) - length(self.inlined) - length(self.pointed_at)
+  ∧ (
+    match self.pointed_at
+    | [] → true
+    | [@next, ...@rest] → (sum e ∈ self.inlined · e.bytes) + next.bytes > max_inline_fair_bytes
+  )
+  ∧ (self.omitted > 0 ⇒ length(self.pointed_at) = max_overflow_pointers)
+)
+
+rule r_each_scoped_node_is_shown_named_or_counted must then (
+  ∀ es ∈ list[Excerpt]
+  · (
+    length(es)
+    = (
+      length(push_scoped_fair(es).inlined)
+      + length(push_scoped_fair(es).pointed_at)
+      + push_scoped_fair(es).omitted
+    )
+  )
+)
+
+rule r_a_skeleton_brief_hides_private_helpers must then (
+  ∀ es ∈ set[Excerpt]
+  · (
+    ∀ e ∈ es
+    · (
+      (e ∈ excerpts_shown(CodeLayer.skeleton, es) ⇔ ¬ e.private_helper)
+      ∧ e ∈ excerpts_shown(CodeLayer.bodies, es)
+    )
+  )
+)
+
+section caller_examples
+
+const max_lines_per_file: int = 8
+const max_lines_per_crate: int = 60
+
+enum CandidateTier = call | type_ref | import_line
+
+record CallerLine {
+  file: path,
+  line: (int where self ≥ 1),
+  text: text,
+  tier: CandidateTier,
+  names: set[text]
+}
+
+fn select_prioritized_examples(candidates: set[CallerLine]) → set[CallerLine] ∈ set[
+  CallerLine
+] where (
+  self ⊆ candidates
+  ∧ length(self) ≤ max_lines_per_crate
+  ∧ (∀ c ∈ self · (count d ∈ self · d.file = c.file) ≤ max_lines_per_file)
+  ∧ (
+    ∀ c ∈ candidates ∖ self
+    · (
+      c.tier = CandidateTier.call
+      ⇒ (
+        length(self) = max_lines_per_crate
+        ∨ (count d ∈ self · d.file = c.file) = max_lines_per_file
+        ∨ (∃ d ∈ self · d.text = c.text)
+        ∨ (∀ n ∈ c.names · ∃ d ∈ self · n ∈ d.names)
+      )
+    )
+  )
+)
+
+fn caller_sources(consumers: set[path], own: path, sources: map[path, bool]) → set[path] = (
+  each f ∈ sets.keys(sources)
+  where ¬ under(f, own) ∧ (∃ c ∈ consumers · under(f, c)) ∧ lookup(sources, f) = true
+  · f
+)
+
+rule r_a_crate_is_never_its_own_example must then (
+  ∀ cs ∈ set[path]
+  · ∀ own ∈ path · ∀ src ∈ map[path, bool] · ∀ f ∈ caller_sources(cs, own, src) · ¬ under(f, own)
+)
+
+rule r_a_first_call_is_always_shown must then (
+  ∀ cs ∈ set[CallerLine]
+  · ∀ c ∈ cs · c.tier = CandidateTier.call ∧ c.names ≠ {} ⇒ select_prioritized_examples(cs) ≠ {}
+)
+
+section upstream_idioms
+
+const max_core_types: int = 120
+
+enum ExportKind = macro_or_derive | shared_trait | free_function | core_type
+record UpstreamExport { name: text, kind: ExportKind }
+
+fn shown_exports(exports: set[UpstreamExport]) → set[UpstreamExport] ∈ set[UpstreamExport] where (
+  self ⊆ exports
+  ∧ (∀ e ∈ exports · e.kind ≠ ExportKind.core_type ⇒ e ∈ self)
+  ∧ (count e ∈ self · e.kind = ExportKind.core_type) ≤ max_core_types
+)
+
+rule r_a_macro_a_trait_and_a_function_are_never_cut must then (
+  ∀ es ∈ set[UpstreamExport] · ∀ e ∈ es ∖ shown_exports(es) · e.kind = ExportKind.core_type
+)
+
+section caller_types
+
+enum Receiver =
+  | own_type { name: text }
+  | own_value
+  | self_in { implements: text? }
+  | foreign
+  | unknown
+
+fn method_owner(receiver: Receiver, sole_type: text?, sole_trait: text?) → text?
+  | own_type { @name }, _, _ → name
+  | own_value, @t, _ → t
+  | self_in { @implements }, _, _ → implements
+  | foreign, _, _ → none
+  | unknown, _, @t → t
+  rule r_a_call_on_another_crate_s_value_is_no_use_of_this_one must then (
+    receiver = Receiver.foreign ⇒ result = none
+  )
+  rule r_self_is_of_this_crate_only_in_an_impl_of_its_trait must then (
+    receiver = Receiver.self_in { implements = none } ⇒ result = none
+  )
+
+fn canonical_paths(banned: set[text], crate_name: text) → set[text] = (
+  each p ∈ banned where starts_with(p, crate_name ++ "::") · p
+)
+
+rule r_only_this_crate_s_banned_paths_bind_its_modules must then (
+  ∀ banned ∈ set[text]
+  · ∀ name ∈ text · ∀ p ∈ canonical_paths(banned, name) · p ∈ banned ∧ starts_with(p, name)
+)

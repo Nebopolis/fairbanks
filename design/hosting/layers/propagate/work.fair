@@ -1,0 +1,149 @@
+# fair
+use language.base { Digest, NodeKey, PartKey, PathChange, RepoPath }
+use language { LayerName }
+use hosting.layers { StageKey, UnitKey }
+use language.ties { Tie, TieRole }
+use std.sets { keys }
+
+section what_a_unit_reads
+
+pub record RowRoles { reads: set[TieRole], writes: set[TieRole], judges: set[TieRole] }
+
+pub enum RowUse = `reads` | judges | wakes
+
+pub fn takes(row_use: RowUse, roles: RowRoles, role: TieRole) → bool
+  | RowUse.reads, @r, @x → x ∈ r.reads
+  | RowUse.judges, @r, @x → x ∈ r.judges
+  | RowUse.wakes, @r, @x → x ∈ r.reads ∧ x ∉ r.writes ∧ x ∉ r.judges
+
+fn takes_row(w: Work, row_use: RowUse, tie: Tie) = (
+  takes(row_use, w.roles, tie.role()) ∧ (row_use = RowUse.judges ⇒ tie.is_of(w.deliverable))
+)
+
+pub enum ReadDigest = content { digest: Digest? } | presence | stamped
+
+pub record WorkUnit {
+  design: set[(PartKey, ReadDigest)],
+  nodes: set[NodeKey],
+  wakers: set[Tie],
+  also: list[text],
+  outputs: set[RepoPath],
+  landed: set[RepoPath] = {},
+  extra_grants: set[RepoPath] = {},
+  waits_on: set[(LayerName, UnitKey)] = {},
+  shipped_under: set[RepoPath] = {},
+  edits: set[RepoPath] = {},
+  follows: set[(LayerName, UnitKey)] = {},
+  watched: set[RepoPath] = {}
+}
+
+pub record Inputs { design: set[(PartKey, ReadDigest)], wakers: set[Tie], also: list[text] }
+
+fn inputs_of(u: WorkUnit) → Inputs = Inputs {
+  design = each r ∈ u.design where r.1 ≠ ReadDigest.stamped · r,
+  wakers = u.wakers,
+  also = u.also
+}
+
+rule r_a_layers_own_rows_never_wake_it must then (
+  ∀ rs ∈ RowRoles · ∀ x ∈ TieRole · x ∈ rs.writes ∪ rs.judges ⇒ ¬ takes(RowUse.wakes, rs, x)
+)
+rule r_what_only_a_stamp_shows_stales_nothing must then (
+  ∀ u ∈ WorkUnit
+  · (
+    ∀ p ∈ PartKey
+    · (
+      (p, ReadDigest.stamped) ∉ inputs_of(u).design
+      ∧ (
+        ∀ r ∈ ReadDigest · (p, r) ∈ u.design ∧ r ≠ ReadDigest.stamped ⇒ (p, r) ∈ inputs_of(u).design
+      )
+    )
+  )
+)
+
+section where_a_unit_stands_in_its_stage
+
+pub enum TreeKey = top { stage: StageKey } | part { key: UnitKey } | leaf { key: UnitKey }
+  provides language.base.Word
+    op word = (
+      match this
+      | TreeKey.top { @stage } → "top " ++ stage.word()
+      | TreeKey.part { @key } → "part " ++ key
+      | TreeKey.leaf { @key } → "unit " ++ key
+    )
+
+pub fn group_of(way_down: list[TreeKey]) → TreeKey? = nth(way_down, 1)
+
+section what_a_unit_may_write
+
+pub fn grants(u: WorkUnit, path: RepoPath) = path ∈ u.outputs
+
+pub fn `writes`(u: WorkUnit, path: RepoPath) = grants(u, path) ∨ path ∈ u.landed
+
+pub fn may_edit(u: WorkUnit, path: RepoPath) = `writes`(u, path) ∨ path ∈ u.extra_grants
+
+section which_units_a_row_reaches
+
+fn nodes_of(w: Work, key: UnitKey) → set[NodeKey] = (
+  match lookup(w.units, key) | none → {} | @u → u.nodes
+)
+
+fn before_of(w: Work, key: UnitKey) → set[NodeKey] = (
+  match lookup(w.before, key) | none → {} | @ns → ns
+)
+
+fn reached(w: Work, key: UnitKey) → set[NodeKey] = nodes_of(w, key) ∪ before_of(w, key)
+
+fn rereads(was: Work, now: Work, after: Work) = (
+  after.units = now.units
+  ∧ after.deliverable = was.deliverable
+  ∧ after.roles = was.roles
+  ∧ (
+    ∀ k ∈ keys(now.units)
+    · before_of(after, k) = before_of(was, k) ∪ (nodes_of(was, k) ∖ nodes_of(now, k))
+  )
+)
+
+pub fn read_before(w: Work, was: Work) → Work
+  rule a_unit_that_lost_a_node_still_hears_of_it must then (
+    result.units = w.units ∧ (∀ k ∈ keys(w.units) · nodes_of(was, k) ⊆ reached(result, k))
+  )
+
+rule r_a_row_reaches_a_unit_that_read_its_node_before_or_now must then (
+  ∀ w, n ∈ Work
+  · ∀ k ∈ UnitKey · k ∈ keys(w.units) ∩ keys(n.units) ⇒ nodes_of(w, k) ⊆ reached(w.reread(n), k)
+)
+
+section what_changed_between_two_works
+
+pub fn changed_part(read: ReadDigest, presence: PathChange?, carried_back: bool) → bool
+  | _, _, true → false
+  | _, none, _ → false
+  | ReadDigest.presence, @p, _ → p = PathChange.added
+  | _, _, _ → true
+
+pub fn reads_unchanged(u: WorkUnit, changed: set[PartKey], carried_back: set[PartKey]) = (
+  ∀ r ∈ u.design · r.0 ∈ carried_back ∨ r.0 ∉ changed
+)
+
+pub fn gained_parts(was: WorkUnit, now: WorkUnit, changed: set[PartKey]) → set[PartKey] = (
+  each r ∈ now.design where r.0 ∈ changed ∧ ¬ (∃ had ∈ was.design · had.0 = r.0) · r.0
+)
+
+pub fn has_changes(was: Work, now: Work) = (
+  keys(was.units) ≠ keys(now.units)
+  ∨ (
+    ∃ k ∈ keys(now.units)
+    · (
+      match (lookup(was.units, k), lookup(now.units, k))
+      | (@a, @b) when a ≠ none ∧ b ≠ none → inputs_of(a) ≠ inputs_of(b) ∨ a.design ≠ b.design
+      | _ → true
+    )
+  )
+)
+
+pub fn told_by_nodes(now: WorkUnit, was: WorkUnit?) → bool = (
+  now.also = (match was | none → [] | @had → had.also)
+)
+
+pub fn born(was: Work, now: Work) → set[UnitKey] = keys(now.units) ∖ keys(was.units)

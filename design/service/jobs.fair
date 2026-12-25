@@ -1,0 +1,222 @@
+# fair
+use std.observed { observed }
+use std.sets
+use std.store
+use std.strings
+use hosting.project.checks { CheckCall }
+use workers.agent { SessionId }
+
+section where_a_job_stands
+
+pub enum JobStanding =
+  | served { client: HostClient }
+  | restarting
+  | parked
+  | idle
+  | unreached { why: Error }
+  pub op client(self) → Result[HostClient?, Error]
+    | JobStanding.served { @client } → Result.ok { value = client }
+    | JobStanding.unreached { @why } → Result.err { error = why }
+    | _ → Result.ok { value = none }
+  pub op is_active(self) → Result[bool, Error]
+    | JobStanding.unreached { @why } → Result.err { error = why }
+    | @s → Result.ok { value = s is served ∨ s = JobStanding.restarting }
+
+pub fn standing(
+  connect: Result[HostClient?, Error],
+  claim_restarts: bool,
+  park_recorded: bool
+) → JobStanding
+  | Result.err { @error }, _, _ → JobStanding.unreached { why = error }
+  | Result.ok { value = @client }, _, _ when client ≠ none → JobStanding.served { client }
+  | _, true, _ → JobStanding.restarting
+  | _, false, true → JobStanding.parked
+  | _, false, false → JobStanding.idle
+  rule r_a_failed_socket_never_reads_as_no_host must then (
+    result.client() = connect ∧ (result.is_active() is err ⇔ connect is err)
+  )
+  rule r_a_host_that_answers_is_active must then (
+    result is served ⇔ connect is ok { @value } ∧ value ≠ none
+  )
+  rule r_a_served_job_is_active must then (
+    result is served ⇒ result.is_active() = Result.ok { value = true }
+  )
+  rule r_a_job_whose_session_ended_is_parked must then (
+    connect = Result.ok { value = none } ∧ ¬ claim_restarts
+    ⇒ result = JobStanding.parked
+    ⇔ park_recorded
+  )
+  rule r_a_restart_keeps_a_parked_job_active must then (
+    connect = Result.ok { value = none } ⇒ result.is_active() = Result.ok { value = claim_restarts }
+  )
+
+pub fn standing_at(connect: Result[HostClient?, Error]) → JobStanding = standing(
+  connect,
+  false,
+  false
+)
+  rule r_a_named_socket_tells_only_whether_a_host_answers must then (
+    result ∉ { JobStanding.restarting, JobStanding.parked }
+  )
+
+section the_records_a_job_keeps
+
+store.dir runtime_dir { path = ".fairbanks" }
+store.file sessions_file {
+  path = "sessions.json",
+  under = runtime_dir,
+  holds = list[JobSession],
+  written = atomic
+}
+store.file parked_file {
+  path = "parked.json",
+  under = runtime_dir,
+  holds = Parked,
+  written = atomic
+}
+
+enum ParkState = parking | parked
+  via wire { case = snake }
+record Parked { workers: list[SessionId], state: ParkState = ParkState.parking }
+
+fn done_for(kept: Parked?, workers: list[SessionId]) → bool = (
+  match kept
+  | none → false
+  | @p → p.state = ParkState.parked ∧ sets.set_of(p.workers) = sets.set_of(workers)
+)
+
+record job_end { stage: end_stage }
+enum end_stage = running | parking | parked
+enum end_event =
+  | park { workers: list[SessionId], wrote: bool } via observed
+  | finish_park { workers: list[SessionId], wrote: bool } via observed
+  | unpark { removed: bool } via observed
+
+pub component OnDisk
+  var held: Parked?
+  var listed: list[JobSession]
+  effect record_sessions(sessions: list[JobSession]) writes listed, sessions_file
+    rule r_the_list_is_written_whole must then listed' = sessions ∧ store.write(sessions_file)
+  effect write_parked(workers: list[SessionId], state: ParkState) writes held, parked_file
+    rule r_a_record_is_written_whole must then (
+      held' = Parked { workers, state } ∧ store.write(parked_file)
+    )
+  effect remove_parked writes held
+    rule r_no_record_is_no_park must then held' = none
+  machine job_park over job_end.stage on end_event initial running
+    running, parking, parked on park { @workers, @wrote }
+      | wrote → parking do write_parked(workers, ParkState.parking)
+      | else → stay
+    running, parking, parked on finish_park { @workers, @wrote }
+      | wrote → parked do write_parked(workers, ParkState.parked)
+      | else → stay
+    running, parking, parked on unpark { @removed }
+      | removed → running do remove_parked
+      | else → stay
+    rule r_the_record_says_the_stage must then (
+      match held
+      | none → stage = running
+      | @p → (p.state = ParkState.parked ⇔ stage = end_stage.parked) ∧ stage ≠ running
+    )
+    rule r_an_end_is_done_only_once_its_last_step_says_so must when (
+      park { @workers, @wrote } ∧ wrote
+    ) then ¬ done_for(held', workers)
+    rule r_a_finished_end_is_not_repeated must when (
+      finish_park { @workers, @wrote } ∧ wrote
+    ) then done_for(held', workers)
+    rule r_a_job_taken_up_again_ends_again must when unpark { removed = true } then (
+      ∀ w ∈ list[SessionId] · ¬ done_for(held', w)
+    )
+    rule r_a_write_that_failed_changes_nothing must when park { wrote = false } then held' = held
+
+section the_jobs_of_this_machine
+
+pub enum SessionFile = reached_hosts | feed_lock
+
+pub opaque record UserDir { state: path, config: path? = none, orchestrator_env: text? = none }
+  pub op link(self, root: path) → path = join_path(self.state, "job-" ++ job_hash(root).hash.hex)
+  pub op session_file(self, digest: text, file: SessionFile) → path
+    | @dir, @digest, SessionFile.reached_hosts → join_path(
+      dir.state,
+      "person-" ++ digest ++ ".json"
+    )
+    | @dir, @digest, SessionFile.feed_lock → join_path(dir.state, "feed-" ++ digest)
+
+pub fn orchestrator(dir: UserDir, configured: (list[text] where self ≠ [])?, root: path) → list[
+  text
+]? = (
+  match (match dir.orchestrator_env | none → configured | @raw → strings.words(raw))
+  | none → none
+  | [] → none
+  | @command → command ++ [path_text(root)]
+)
+  rule r_a_blank_override_turns_it_off must then (
+    dir.orchestrator_env ≠ none ∧ strings.words(dir.orchestrator_env) = [] ⇒ result = none
+  )
+  rule r_the_environment_wins must then (
+    dir.orchestrator_env ≠ none ∧ strings.words(dir.orchestrator_env) ≠ []
+    ⇒ result = strings.words(dir.orchestrator_env) ++ [path_text(root)]
+  )
+  rule r_the_command_is_told_the_checkout must then (
+    dir.orchestrator_env = none
+    ⇒ result = (match configured | none → none | @c → c ++ [path_text(root)])
+  )
+
+enum Target = gone | unread | folder { git: Folder }
+enum Folder = checkout_root | no_root | git_unread
+enum Fate = listed | kept | removed
+
+fn fate(target: Target, job_finished: bool) → Fate
+  | _, true → Fate.removed
+  | Target.gone, _ → Fate.removed
+  | Target.unread, _ → Fate.kept
+  | Target.folder { git = Folder.no_root }, _ → Fate.kept
+  | Target.folder { etc }, _ → Fate.listed
+  rule r_a_link_goes_only_with_its_folder_or_its_job must then (
+    result = Fate.removed ⇔ job_finished ∨ target = Target.gone
+  )
+  rule r_a_job_git_cannot_read_is_a_job_still must then (
+    ¬ job_finished ⇒ result = Fate.listed ⇔ target is folder { @git } ∧ git ≠ Folder.no_root
+  )
+
+pub fn jobs(checkouts: list[path], sessions: list[JobSession]) → list[path] = (
+  each c ∈ checkouts where ¬ (∃ s ∈ sessions · s.dir ≠ none ∧ under(c, s.dir)) · c
+)
+
+section starting_a_host
+
+pub record StartedHost {
+  service: Service,
+  mode: HostMode,
+  socket: HostSocket,
+  after: EventId? = none
+}
+pub enum HostlessTurn = parked | noted
+
+pub interface Hosts
+  op start(lock: HostLock, mode: HostMode?, paused: bool) → Result[StartedHost, Error] writes this
+  op check_below(root: path, dir: path, call: CheckCall) → Result[CheckReply?, Error] reads this
+
+pub interface Hostless
+  op turn_ended(root: path, session_id: SessionId) → Result[HostlessTurn, Error] writes this
+  op session_ended(jobs: list[path]) → Error? writes this
+
+pub interface HostSide
+  ...Hosts
+  ...Hostless
+
+pub enum RootFound = checkout_root | inside_a_checkout { dir: path } | no_checkout
+pub enum Taken = held_elsewhere | not_the_root { why: Error } | no_repository | starts
+pub fn serve(root: RootFound, claim_free: bool, found: SocketFound) → Taken
+  | RootFound.no_checkout, _, _ → Taken.no_repository
+  | RootFound.inside_a_checkout { @dir }, _, _ → Taken.not_the_root {
+    why = Error.refused { why = CallRefused.not_checkout_root { dir } }
+  }
+  | _, true, { SocketFound.no_file, SocketFound.stale_file } → Taken.starts
+  | _, _, _ → Taken.held_elsewhere
+  rule r_only_a_live_host_keeps_another_from_starting must then (
+    (result = Taken.starts ∨ result = Taken.held_elsewhere ⇔ root = RootFound.checkout_root)
+    ∧ (result = Taken.no_repository ⇔ root = RootFound.no_checkout)
+    ∧ (result = Taken.starts ⇒ claim_free ∧ found ≠ SocketFound.live_process)
+    ∧ (result = Taken.held_elsewhere ⇒ ¬ claim_free ∨ found = SocketFound.live_process)
+  )
