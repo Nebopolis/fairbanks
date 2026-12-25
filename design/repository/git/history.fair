@@ -25,10 +25,13 @@ fn both_reach(repo: Repo, a: CommitId, b: CommitId, commit: CommitId) → bool =
   reaches(repo, a, commit) ∧ reaches(repo, b, commit)
 )
 
-fn base_of(repo: Repo, a: CommitId, b: CommitId) → Result[CommitId?, GitError] = (
-  match first(each c ∈ [a, b] where c ∉ sets.keys(repo.commits) · c)
-  | none → Result.ok { value = newest_common(repo, a, b) }
-  | @gone → missing_object(gone.object())
+fn base_of(repo: Repo, a: CommitId, b: CommitId) → Result[CommitId?, GitError] ∈ Result[
+  CommitId?,
+  GitError
+] where (
+  match { a, b } ⊆ sets.keys(repo.commits)
+  | true → self = Result.ok { value = newest_common(repo, a, b) }
+  | false → fails_in_the_store(self)
 )
 
 fn newest_common(repo: Repo, a: CommitId, b: CommitId) → CommitId? ∈ CommitId? where (

@@ -1,0 +1,353 @@
+# fair
+use hosting.changes { Relaunch }
+use language.base { ModelName }
+use std.observed { observed, reporter }
+use service { EventChoice, Stall }
+use workers.agent { SessionState }
+
+section a_sessions_turn
+
+enum Turn = working | sent_back | told | returned | idle
+
+enum TurnEvent =
+  | wakes via observed { by = reporter.system }
+  | asks_a_check via observed { by = reporter.client }
+  | reads_brief via observed { by = reporter.client }
+  | told_to_act via observed { by = reporter.system }
+  | hands_back via observed { by = reporter.client }
+  | ends { work: Work } via observed { by = reporter.client }
+  | limit_read { holds: bool } via observed { by = reporter.system }
+  | seen_idle via observed { by = reporter.system }
+  | seen_moving via observed { by = reporter.system }
+  | let_go_unfinished via observed { by = reporter.system }
+
+record Member {
+  who: Who,
+  turn: Turn,
+  seated: bool,
+  limited: bool,
+  idle: (int where self ≥ 0),
+  stall_decided: bool,
+  pushed: bool,
+  model: ModelName?,
+  asked_model: text,
+  omit_project_instructions: bool,
+  briefed: text?
+}
+
+record Work { unreturned: bool, on_person: bool, on_check: bool }
+
+machine session_turn over Member.turn on TurnEvent initial working
+  working, sent_back, told, returned, idle on wakes → working do restart_idle
+  working, sent_back, told, returned on asks_a_check → stay
+  idle on asks_a_check → working do restart_idle
+  working, sent_back, returned on reads_brief → stay
+  told, idle on reads_brief → working do restart_idle
+  working, sent_back, told, returned on told_to_act → told do restart_idle
+  idle on told_to_act → working do restart_idle
+  working, sent_back, told on hands_back → returned
+  returned, idle on hands_back → stay
+  working on ends { @work }
+    | owes(seated, limited, work) → sent_back do say_unreturned
+    | else → idle do say_nothing
+  sent_back on ends { @work }
+    | owes(seated, limited, work) → idle do say_nothing, decide_stall
+    | else → idle do say_nothing
+  told on ends → working do say_nothing
+  returned, idle on ends → idle do say_nothing
+  working, sent_back, told, returned, idle on limit_read { @holds } → stay do note_limit(holds)
+  working, sent_back, told, returned, idle on seen_idle → stay do count_idle
+  working, sent_back, told, returned, idle on seen_moving → stay do restart_idle
+  working, sent_back, told, returned on let_go_unfinished → stay
+  idle on let_go_unfinished → sent_back do restart_idle, say_unreturned
+  rule r_a_turn_that_owes_work_is_pushed_on must when ends { @work } ∧ turn = working then (
+    pushed' ⇔ owes(seated, limited, work)
+  )
+  rule r_a_session_let_go_is_first_told_what_it_owes must when (
+    let_go_unfinished ∧ turn = Turn.idle
+  ) then pushed'
+  rule r_a_turn_that_starts_counts_no_idle_pass must when wakes ∨ told_to_act ∨ seen_moving then (
+    idle' = 0
+  )
+  rule r_a_limit_that_lifted_holds_nobody must when limit_read { holds = false } then ¬ limited'
+  rule r_one_push_then_a_stall must when ends { @work } ∧ turn = sent_back then (
+    ¬ pushed' ∧ (owes(seated, limited, work) ⇔ stall_decided')
+  )
+  rule r_a_session_that_handed_back_is_left_alone must when ends ∧ turn = returned then (
+    ¬ pushed' ∧ ¬ stall_decided'
+  )
+  rule r_a_line_it_has_not_heard_starts_its_next_turn must when ends ∧ turn = told then (
+    turn' = working
+  )
+  rule r_no_push_that_nothing_owes must when ends { @work } ∧ pushed' then owes(
+    seated,
+    limited,
+    work
+  )
+
+effect restart_idle writes idle
+  rule r_idle_starts_again must then idle' = 0
+effect note_limit(holds: bool) writes limited, idle
+  rule r_as_last_read must then limited' = holds ∧ idle' = (match holds | true → 0 | false → idle)
+effect count_idle writes idle
+  rule r_one_more_pass must then idle' = idle + 1
+effect say_unreturned writes pushed, stall_decided
+  rule r_pushed_on must then pushed' ∧ ¬ stall_decided'
+effect say_nothing writes pushed, stall_decided
+  rule r_let_go must then ¬ pushed' ∧ ¬ stall_decided'
+effect decide_stall writes stall_decided
+  rule r_the_stall_is_decided must then stall_decided'
+
+fn owes(seated: bool, limited: bool, work: Work) → bool = (
+  seated ∧ ¬ limited ∧ work.unreturned ∧ ¬ work.on_person ∧ ¬ work.on_check
+)
+  rule r_a_session_that_waits_is_left_to_wait must when (
+    limited ∨ work.on_person ∨ work.on_check
+  ) then ¬ result
+
+section lines_no_feed_took
+
+const max_undelivered: int = 64
+
+fn queued(waiting: list[int], told: int) → list[int] = newest(waiting ++ [told])
+  rule r_the_newest_line_is_kept must then told ∈ result
+
+fn requeued(waiting: list[int], older: list[int]) → list[int] = newest(older ++ waiting)
+  rule r_lines_told_later_outlive_those_told_before must then (
+    length(waiting) ≤ max_undelivered ⇒ (∀ l ∈ waiting · l ∈ result)
+  )
+
+fn newest(lines: list[int]) → list[int] = (
+  match length(lines) > max_undelivered
+  | true → drop(lines, length(lines) - max_undelivered)
+  | false → lines
+)
+  rule r_no_more_than_the_most must then length(result) ≤ max_undelivered
+
+section what_a_stall_comes_to
+
+enum StallAnswer =
+  | left_alone
+  | relaunched
+  | ended_for_a_person
+  | asked { offers: list[EventChoice] }
+  | told_what_it_owes
+  | review_ended
+
+fn stall_answer(
+  who: Who,
+  turn: Turn,
+  stall: Stall,
+  unreturned: bool,
+  on_task: bool,
+  relaunch: Relaunch
+) → StallAnswer
+  | {
+    Who.reviewer,
+    Who.supervisor,
+    Who.serving
+  }, _, Stall.unwoken, _, _, _ → StallAnswer.left_alone
+  | _, _, @s, _, @t, _ when s = Stall.unreadable → StallAnswer.asked { offers = s.offers(t) }
+  | Who.reviewer { etc }, idle, Stall.idle, _, _, _ → StallAnswer.told_what_it_owes
+  | Who.reviewer { etc }, _, _, _, _, _ → StallAnswer.review_ended
+  | Who.supervisor, _, @s, _, _, _ when s = Stall.ended → StallAnswer.asked {
+    offers = s.offers(true)
+  }
+  | { Who.supervisor, Who.serving }, _, @s, _, _, _ → StallAnswer.asked { offers = s.offers(false) }
+  | Who.seat { etc }, _, @s, false, _, _ when s = Stall.blocked → StallAnswer.asked {
+    offers = s.offers(false)
+  }
+  | _, _, @s, false, @t, _ → StallAnswer.asked { offers = s.offers(t) }
+  | _, _, _, true, _, Relaunch.waits_on_person → StallAnswer.left_alone
+  | _, _, _, true, _, @left → end_answer(left)
+  rule r_the_host_never_relaunches_past_its_bound must when result = StallAnswer.relaunched then (
+    relaunch = Relaunch.allowed ∧ unreturned
+  )
+  rule r_held_work_goes_on_or_goes_to_a_person must when (
+    who.holder() ≠ none ∧ unreturned ∧ stall ≠ Stall.unreadable
+  ) then (
+    (relaunch = Relaunch.allowed ⇒ result = StallAnswer.relaunched)
+    ∧ (relaunch = Relaunch.exhausted ⇒ result = StallAnswer.ended_for_a_person)
+  )
+  rule r_a_review_that_stalls_ends must when (
+    who is Who.reviewer ∧ result ≠ StallAnswer.review_ended
+  ) then turn = Turn.idle ∨ stall ∈ { Stall.unwoken, Stall.unreadable }
+  rule r_a_stall_never_cuts_a_wait_on_a_person_short must when (
+    who.holder() ≠ none
+    ∧ unreturned
+    ∧ relaunch = Relaunch.waits_on_person
+    ∧ stall ≠ Stall.unreadable
+  ) then result = StallAnswer.left_alone
+
+fn end_answer(relaunch: Relaunch) → StallAnswer
+  | Relaunch.allowed → StallAnswer.relaunched
+  | { Relaunch.waits_on_person, Relaunch.exhausted } → StallAnswer.ended_for_a_person
+  rule r_a_session_that_ended_is_not_left_to_its_question must when (
+    relaunch = Relaunch.waits_on_person
+  ) then result = StallAnswer.ended_for_a_person
+
+section what_an_observe_pass_reads
+
+enum Found = goes_on | counted_idle | stalled | ended
+
+fn found_on_work(
+  state: SessionState?,
+  is_hung: bool,
+  waits_on_check: bool,
+  waits_on_person: bool
+) → Found
+  | { SessionState.stopped, SessionState.failed }, _, _, _ → Found.ended
+  | SessionState.blocked, _, _, _ → Found.stalled
+  | SessionState.working, true, _, _ → Found.stalled
+  | SessionState.working, false, _, _ → Found.goes_on
+  | _, _, _, true → Found.goes_on
+  | SessionState.idle, _, true, _ → Found.goes_on
+  | _, _, _, _ → Found.counted_idle
+  rule r_no_task_stays_with_a_session_that_cannot_work must when (
+    state ∈ { SessionState.blocked, SessionState.stopped, SessionState.failed }
+  ) then result ∈ { Found.stalled, Found.ended }
+  rule r_only_a_working_or_waiting_session_goes_on_uncounted must when result = Found.goes_on then (
+    state = SessionState.working ∨ waits_on_check ∨ waits_on_person
+  )
+
+const idle_passes: int = 2
+
+fn idle_stall(m: Member, state: SessionState?, lines_wait: bool, owes_unhindered: bool) → Stall? = (
+  match (owes_unhindered ∧ m.idle + 1 ≥ idle_passes, state, lines_wait)
+  | (false, _, _) → none
+  | (true, none, _) → (match m.who | Who.seat { etc } → Stall.ended | _ → none)
+  | (true, SessionState.idle, true) → Stall.unfed
+  | (true, SessionState.idle, false) → Stall.idle
+  | (_, _, _) → none
+)
+  rule r_one_idle_pass_is_no_stall must when m.idle = 0 then result = none
+  rule r_a_session_that_waits_for_its_feed_is_said_so must when (
+    result = Stall.idle
+  ) then ¬ lines_wait
+  rule r_who_owes_nothing_or_waits_may_idle must when ¬ owes_unhindered then result = none
+  rule r_a_second_idle_pass_is_one must when (
+    owes_unhindered ∧ m.idle ≥ 1 ∧ state = SessionState.idle
+  ) then result ≠ none
+
+fn hung(state: SessionState?, waits_on_check: bool, quiet: duration?, bound: duration?) → bool = (
+  state = SessionState.working ∧ ¬ waits_on_check ∧ quiet ≠ none ∧ bound ≠ none ∧ quiet ≥ bound
+)
+  rule r_a_session_that_waits_on_its_check_is_not_hung must when waits_on_check then ¬ result
+  rule r_a_runtime_that_measures_nothing_finds_none_hung must when bound = none then ¬ result
+
+enum FreeSeat = kept_warm | retired
+
+fn free_seat(state: SessionState?, waits: bool, context_full: bool) → FreeSeat
+  | _, true, _ → FreeSeat.kept_warm
+  | { SessionState.blocked, SessionState.stopped, SessionState.failed }, _, _ → FreeSeat.retired
+  | SessionState.idle, _, true → FreeSeat.retired
+  | _, _, _ → FreeSeat.kept_warm
+  rule r_a_free_session_that_can_take_no_task_goes must when (
+    ¬ waits ∧ state ∈ { SessionState.blocked, SessionState.stopped, SessionState.failed }
+  ) then result = FreeSeat.retired
+  rule r_what_it_waits_on_reaches_it must when result = FreeSeat.retired then ¬ waits
+
+record NextTask {
+  model: ModelName?,
+  asked_model: text,
+  omit_project_instructions: bool,
+  task: text
+}
+
+fn takes_next_task(m: Member, next: NextTask, context_full: bool, external: bool) → bool = (
+  (match external | true → m.asked_model = next.asked_model | false → m.model = next.model)
+  ∧ m.omit_project_instructions = next.omit_project_instructions
+  ∧ (m.briefed = next.task ∨ ¬ context_full)
+)
+  rule r_an_external_worker_works_only_for_the_model_asked_of_it must when external ∧ result then (
+    m.asked_model = next.asked_model
+  )
+  rule r_a_full_session_only_goes_on must when context_full ∧ result then m.briefed = next.task
+
+section closing_a_seat_keeps_its_edits
+
+enum Kept = no_task | uncreated | saved | failed | unread_as_its_wake_failed
+
+enum Asked = relaunch | end
+
+record Closed { worktree_removed: bool, edits_carried: bool, relaunched: bool }
+
+fn closed(kept: Kept, asked: Asked) → Closed
+  | Kept.saved, @a → Closed {
+    worktree_removed = true,
+    edits_carried = true,
+    relaunched = a = Asked.relaunch
+  }
+  | { Kept.no_task, Kept.uncreated, Kept.unread_as_its_wake_failed }, @a → Closed {
+    worktree_removed = true,
+    edits_carried = false,
+    relaunched = a = Asked.relaunch
+  }
+  | Kept.failed, _ → Closed { worktree_removed = false, edits_carried = false, relaunched = false }
+  rule r_only_a_failed_wake_loses_edits_with_their_worktree must when (
+    result.worktree_removed ∧ ¬ result.edits_carried
+  ) then kept ∈ { Kept.no_task, Kept.uncreated, Kept.unread_as_its_wake_failed }
+  rule r_the_next_session_takes_the_edits must when kept = Kept.saved then (
+    result.edits_carried ∧ (result.relaunched ⇔ asked = Asked.relaunch)
+  )
+  rule r_edits_that_do_not_read_wait_for_a_person must when kept = Kept.failed then (
+    ¬ result.worktree_removed ∧ ¬ result.relaunched
+  )
+
+section the_supervisors_turn
+
+const max_supervisor_holds: int = 5
+
+enum HoldState = free | holding | given_up
+
+enum HoldEvent =
+  | turn_ends { waiting: bool, same: bool } via observed { by = reporter.client }
+  | host_started via observed { by = reporter.system }
+
+record SupervisorHold { state: HoldState, holds: (int where self ∈ 0 .. 5), said: bool }
+
+machine supervisor_hold over SupervisorHold.state on HoldEvent initial free
+  free on turn_ends { @waiting }
+    | waiting → holding do hold_first
+    | else → free
+  holding on turn_ends { @waiting, @same }
+    | ¬ waiting → free do forget_holds
+    | ¬ same → holding do hold_first
+    | holds < max_supervisor_holds → holding do hold_again
+    | else → given_up do tell_a_person
+  given_up on turn_ends { @waiting, @same }
+    | ¬ waiting → free do forget_holds
+    | ¬ same → holding do hold_first
+    | else → given_up
+  free, holding, given_up on host_started → free do forget_holds
+  rule r_holding_counts must then (
+    (state = free ⇔ holds = 0) ∧ (state = given_up ⇒ holds = max_supervisor_holds)
+  )
+  rule r_a_person_hears_of_it_once must when (
+    turn_ends { waiting = true, same = true } ∧ state = given_up
+  ) then said' = said
+  rule r_a_person_hears_when_it_gives_up must when turn_ends ∧ state = holding then (
+    state' = given_up ⇒ said'
+  )
+
+effect forget_holds writes holds, said
+  rule r_no_holds must then holds' = 0 ∧ ¬ said'
+effect hold_first writes holds, said
+  rule r_first_hold must then holds' = 1 ∧ ¬ said'
+effect hold_again writes holds
+  rule r_one_more_hold must then holds < max_supervisor_holds ∧ holds' = holds + 1
+effect tell_a_person writes said
+  rule r_said must then said'
+
+record OpenEvent {
+  reaches_supervisor: bool,
+  actionable: bool,
+  person_waits: bool,
+  holds_it: bool,
+  job_waits: bool
+}
+
+fn supervisor_must_resolve(e: OpenEvent) → bool = (
+  e.reaches_supervisor ∧ e.actionable ∧ ¬ e.person_waits ∧ ¬ e.holds_it ∧ ¬ e.job_waits
+)
+  rule r_what_a_person_took_is_theirs must when e.person_waits then ¬ result

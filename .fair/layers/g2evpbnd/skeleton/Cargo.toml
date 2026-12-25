@@ -1,0 +1,52 @@
+[package]
+name = "fair-target-verify"
+description = "The unified verification target (deliver.verify): TLA+ model checking, concrete vectors, negative invariants, call/dependency boundaries, surface/opacity and hygiene checks, world probes, and runnable conformance adapters"
+license = "AGPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The statements the acceptance of agent-written tests takes, an item's path, and the runs,
+# records and standing the `accepted_tests` layer drives.
+fair-accept = { path = "../fair-accept" }
+# Node keys, error codes, and repository paths.
+fair-base = { workspace = true }
+# Language-agnostic source reading for call-boundary verification and code signatures.
+fair-code = { path = "../../code/fair-code" }
+# Deterministic text printing and reading for lowered .tla and .cfg specs.
+fair-form = { workspace = true }
+# Bounded process execution for optional TLC oracle verification and file emission.
+fair-os = { workspace = true }
+# First-class verifies and carries tie rows.
+fair-ties = { path = "../../code/fair-ties" }
+# Design machine specifications and deliverable kind declarations.
+fair-lang = { workspace = true }
+# Deterministic TLA+ lowering, explicit-state BFS/TLC model checking, JSONL traces, and TOML probes.
+fair-model = { workspace = true }
+# Layer contract implemented by the model target.
+fair-layer = { path = "../fair-layer" }
+# Which verify's agents write a crate's tests, where its accepted inline tests live, and which items its integration tests name.
+fair-rust-tests = { path = "../fair-rust-tests" }
+# Deserializes language-agnostic JSONL execution trace lines via fair-form's Json.
+serde = { workspace = true, features = ["std", "derive"] }
+
+[dev-dependencies]
+# In-memory file trees for standalone verification suite tests.
+fair-base = { workspace = true, features = ["fixtures"] }
+# The tests' files, written and read as text of their own.
+fair-form = { workspace = true, features = ["fixtures"] }
+# Language fixture kinds for standalone model target unit tests.
+fair-lang = { workspace = true, features = ["fixture"] }
+# A design folder on disk, read as a project for end-to-end oracle + adapters layer tests.
+fair-project = { path = "../../repository/fair-project" }
+# The target whose adapters compile a test's oracle source in place of the design's.
+fair-target-verify = { path = ".", features = ["fixture"] }
+
+[features]
+# The target whose adapters compile a test's oracle source, which only tests make.
+fixture = []
+
+[lints]
+workspace = true

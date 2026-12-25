@@ -1,0 +1,69 @@
+[package]
+name = "fairbanks"
+description = "Compact .fair designs carried to code, docs, and verification artifacts via subagents or an external orchestrator"
+license = "AGPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The job: the host, the commands that need none, and the engine the binary gives its targets.
+fair-host = { path = "../fair-host" }
+# The MCP server, the hooks and the feed of the runtime's plugin.
+fair-mcp = { path = "../../sessions/fair-mcp" }
+# The protocol's words the binary picks for its runtime and gives its own refusals in.
+fair-protocol = { path = "../../sessions/fair-protocol" }
+# The agent driver's contract, whose runtime the binary picks for the plugin and the jobs.
+fair-agent = { path = "../../agents/fair-agent" }
+# The code target, one of the layers the binary picks, whose crate and workspace kinds `lift` declares folders by.
+fair-target-code = { path = "../../carrying/fair-target-code" }
+# The docs target, one of the layers the binary picks.
+fair-target-docs = { path = "../../carrying/fair-target-docs" }
+# The unified verification target (`deliver.verify`): model checking, vectors, negative invariants, boundaries, probes, and adapters.
+fair-target-verify = { path = "../../carrying/fair-target-verify" }
+# The layer contract the binary hands the targets it picks to the host through, and the code index a test host reads.
+fair-carry = { path = "../../carrying/fair-carry" }
+# A job's hash, which the command line reads, a design folder and its lift, the design tool's answer, and the one write of a design folder's files, and the runtime folder whose files the whole-host tests read and write.
+fair-project = { path = "../../repository/fair-project" }
+# A check's call, which `check NAME [WORDS]` reads once where it arrives.
+fair-run = { path = "../../carrying/fair-run" }
+# A design's files, which `design fmt` writes, and the paths, keys and names a test writes and reads.
+fair-base = { workspace = true }
+# The seed `design fmt` mints new keys with, and the design files a test writes with the ids table fmt leaves.
+fair-lang = { workspace = true }
+# The working folder a command starts from, and the design folder `lift` makes.
+fair-os = { workspace = true }
+# The command line: its parse and help come from the typed commands, in place of hand matchers and usage text.
+clap = { workspace = true, features = ["derive"] }
+# The allocator, which returns a long-lived host's freed memory to the system.
+mimalloc.workspace = true
+# The tool-listing metadata Claude Code reads.
+serde_json.workspace = true
+
+[build-dependencies]
+# The run of git that names the commit a release is built from.
+fair-os = { workspace = true }
+
+[dev-dependencies]
+# A runtime that starts nothing, for the hosts the whole-host tests drive.
+fair-agent = { path = "../../agents/fair-agent", features = ["fake"] }
+# The hooks the whole-host tests drive a host through.
+fair-host = { path = "../fair-host", features = ["testing"] }
+# The calls, replies and events the whole-host tests make and read, the callers that name a worker by its id, the claim a test host takes on its checkout, and the records the tests read.
+fair-protocol = { path = "../../sessions/fair-protocol", features = ["fake"] }
+# A word the tests write, read into its type as the wire reads a string.
+serde = { workspace = true, features = ["std"] }
+# A test's runs of the binary, read as what it printed and the code it exited with, and the files a test writes and reads.
+fair-os = { workspace = true, features = ["fake"] }
+# The files a test writes and reads, as text of its own.
+fair-form = { workspace = true, features = ["fixtures"] }
+# Synthetic sender words built in whole-host tests.
+fair-base = { workspace = true, features = ["fixtures"] }
+# Direct three-way ties merge and editing conformance verification.
+fair-ties = { path = "../../code/fair-ties" }
+# The verify target whose adapters compile a test's oracle source, which a carry meets.
+fair-target-verify = { path = "../../carrying/fair-target-verify", features = ["fixture"] }
+
+[lints]
+workspace = true

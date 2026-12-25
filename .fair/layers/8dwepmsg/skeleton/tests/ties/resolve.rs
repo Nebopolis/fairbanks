@@ -73,6 +73,11 @@ fn cap_world(carry: &str, test: &str, rows: &[String]) -> Result<World, &'static
 }
 
 #[test]
+fn a_stamp_moves_with_nodes_that_say_the_same_and_with_no_other() -> Check {
+    todo!()
+}
+
+#[test]
 fn restamp_and_changed_test_retains_stamp_when_carry_advances() -> Check {
     todo!()
 }

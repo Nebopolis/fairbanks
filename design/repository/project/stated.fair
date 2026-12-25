@@ -30,7 +30,7 @@ pub record Departure { node: text, what: SentWords, mark: DepartureMark }
 pub record Departures { list: list[Departure] = [], unfinished: bool = false }
   pub op is_empty(self) → bool = self.list = [] ∧ ¬ self.unfinished
   pub op merge(self, other: Departures) → Departures = Departures {
-    list = self.list ++ (each one ∈ other.list where one ∉ self.list · one),
+    list = self.list ++ sets.dedupe(each one ∈ other.list where one ∉ self.list · one),
     unfinished = self.unfinished ∨ other.unfinished
   }
     rule merge_forgets_no_departure must then (

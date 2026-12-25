@@ -1,0 +1,47 @@
+# fair
+use std.strings
+use foundation.os { OsError, os_error_failure }
+use language.base { Fails, Failure }
+
+section why_a_runtime_refuses
+
+pub type RuntimeReason = text
+
+pub enum Invalid = hook { why: RuntimeReason }
+
+pub opaque record AgentError { refusal: Refusal }
+  provides Fails
+    op failure = (
+      match this.refusal
+      | not_found { etc } → Failure.not_found
+      | invalid { etc } → Failure.invalid
+      | setup { etc } → Failure.config
+      | os { @err } → os_error_failure(err.kind)
+      | _ → Failure.process
+    )
+  pub op is_unrecorded(self) → bool = self.refusal is unrecorded
+  pub op message(self) → text = (
+    match self.refusal
+    | not_found { @id } → "no session has the id " ++ id.text
+    | invalid { given = Invalid.hook { @why } } → why
+    | setup { @why } → "the runtime is not set up: " ++ why
+    | os { @err } → os_text(err)
+    | ran { @why } → why
+    | unrecorded { @name, @why } → name.text ++ " may run, and its id is unknown: " ++ why
+    | runtime { @why } → why
+  )
+
+enum Refusal =
+  | not_found { id: SessionId }
+  | invalid { given: Invalid }
+  | setup { why: RuntimeReason }
+  | os { err: OsError }
+  | ran { why: RuntimeReason }
+  | unrecorded { name: SessionName, why: RuntimeReason }
+  | runtime { why: RuntimeReason }
+
+fn names_unrecorded(e: AgentError, asked: SessionName) → bool = (
+  match e.refusal | unrecorded { @name, etc } → name = asked | _ → true
+)
+
+fn os_text(err: OsError) → text ∈ text where strings.contains(self, path_text(err.path))

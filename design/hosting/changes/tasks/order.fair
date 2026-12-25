@@ -1,0 +1,333 @@
+# fair
+use std.graph { acyclic, edge }
+use std.sets
+use language.base { RepoEntry, RepoPath }
+use hosting.layers { Direction, Reads, StageKey, Token }
+use hosting.layers.propagate { LayerUnit, WorkUnit }
+
+section what_a_plan_reads_of_a_task
+
+pub opaque record Placed { id: TaskId, task: Task, tile: PlanTile, behind: set[StageKey] }
+
+fn placed(p: Plan, id: TaskId, tasks: PlanTasks) → Placed? = (
+  match tasks.task(id)
+  | none → none
+  | @task → (
+    match p.tile_of(task)
+    | none → none
+    | @tile → Placed { id, task, tile, behind = stages_behind(p, id, tasks) }
+  )
+)
+
+fn stages_behind(p: Plan, id: TaskId, tasks: PlanTasks) → set[StageKey] = sets.union_all(
+  each up ∈ tasks.graph().upstream(id)
+  · (
+    match tasks.task(up)
+    | none → {}
+    | @task → (match p.tile_of(task) | none → {} | @tile → { tile.stage.key() })
+  )
+)
+
+fn stage_units(p: Plan, stage: StageKey) → set[LayerUnit] = (
+  each u ∈ sets.keys(p.units) where u.stage = stage · u
+)
+
+fn tile_units(tile: PlanTile) → set[LayerUnit] = (
+  each u ∈ sets.set_of(tile.units) · LayerUnit { stage = tile.stage.key(), unit = u }
+)
+
+fn stale_units(a: Placed) → set[LayerUnit] = (
+  each u ∈ sets.set_of(a.task.stale) · LayerUnit { stage = a.tile.stage.key(), unit = u }
+)
+
+fn written_units(p: Plan, a: Placed) → set[LayerUnit] = (
+  match a.task.direction.is_outward() ∧ ¬ a.task.wide ∧ a.task.audit = none
+  | true → (each u ∈ tile_units(a.tile) where u ∈ stale_units(a) ∨ u ∉ p.held · u)
+  | false → stale_units(a)
+)
+
+fn acting_units(p: Plan, a: Placed) → set[LayerUnit] = (
+  match (a.task.stale = [], a.task.audit = none)
+  | (false, _) → stale_units(a)
+  | (true, false) → stage_units(p, a.tile.stage.key())
+  | (true, true) → written_units(p, a)
+)
+
+fn stated(p: Plan, units: set[LayerUnit]) → set[WorkUnit] = sets.union_all(
+  each u ∈ units · match lookup(p.units, u) | none → {} | @one → { one }
+)
+
+fn read_of(p: Plan, units: set[LayerUnit]) → set[Reads] = sets.union_all(
+  each u ∈ units · match lookup(p.reads, u) | none → {} | @one → { one }
+)
+
+fn outputs(units: set[WorkUnit]) → set[RepoPath] = sets.union_all(each u ∈ units · u.outputs)
+
+section what_orders_two_tasks
+
+fn needs_met(p: Plan, needing: set[LayerUnit], giving: set[LayerUnit], writing: set[LayerUnit]) = (
+  ∃ r ∈ read_of(p, needing)
+  · (
+    ∃ need ∈ r.needs
+    · (
+      (∃ g ∈ read_of(p, giving) · need ∈ g.gives)
+      ∨ (
+        ∃ out ∈ outputs(stated(p, writing)) · need.covered_by_output(RepoEntry.file { path = out })
+      )
+    )
+  )
+)
+
+fn needs_given(p: Plan, a: Placed, b: Placed) = needs_met(
+  p,
+  acting_units(p, a),
+  acting_units(p, b),
+  match b.task.stale = [] | true → tile_units(b.tile) | false → stale_units(b)
+)
+
+fn follows_units(p: Plan, units: set[LayerUnit], stage: PlanStage, theirs: set[LayerUnit]) = (
+  ∃ u ∈ units
+  · (
+    u.stage.deliverable = stage.deliverable
+    ∧ (
+      match lookup(p.units, u)
+      | none → false
+      | @mine → (
+        ∃ up ∈ mine.waits_on ∪ mine.follows
+        · LayerUnit { stage = StageKey { ...stage.key(), layer = up.0 }, unit = up.1 } ∈ theirs
+      )
+    )
+  )
+)
+
+fn reads_from(p: Plan, a: Placed, b: Placed) = follows_units(
+  p,
+  tile_units(a.tile),
+  b.tile.stage,
+  tile_units(b.tile)
+)
+
+fn writes_of(p: Plan, tile: PlanTile) → set[RepoPath] = sets.union_all(
+  each u ∈ stated(p, tile_units(tile)) · u.outputs ∪ u.edits
+)
+
+fn write_together(p: Plan, a: Placed, b: Placed) = (
+  a.tile.stage = b.tile.stage ∧ writes_of(p, a.tile) ∩ writes_of(p, b.tile) ≠ {}
+)
+
+fn rework_together(p: Plan, a: Placed, b: Placed) = (
+  ∃ path ∈ p.reworks · grants(p, a, path) ∧ grants(p, b, path)
+)
+
+fn grants(p: Plan, a: Placed, path: RepoPath) = (
+  ∃ u ∈ stated(p, written_units(p, a)) · hosting.layers.propagate.grants(u, path)
+)
+
+fn depends_on_stage(p: Plan, a: Placed, stage: PlanStage) = (
+  stage.key() ∈ a.behind ∨ built_on_stage(p, a, stage)
+)
+
+fn built_on_stage(p: Plan, a: Placed, stage: PlanStage) = (
+  a.tile.stage ≠ stage
+  ∧ a.task.direction ≠ Direction.back
+  ∧ (
+    follows_units(p, acting_units(p, a), stage, stage_units(p, stage.key()))
+    ∨ (
+      hears_needs(a, stage)
+      ∧ needs_met(p, acting_units(p, a), stage_units(p, stage.key()), stage_units(p, stage.key()))
+    )
+  )
+)
+
+fn hears_needs(a: Placed, stage: PlanStage) = (
+  a.task.direction = Direction.carry
+  ∧ (¬ a.task.follows ∨ a.tile.stage.deliverable ≠ stage.deliverable)
+)
+
+section the_one_order
+
+fn waits(p: Plan, a: Placed, b: Placed) → bool = (
+  waits_by_work(p, a, b) ∨ (waits_by_turn(a, b) ∧ ¬ needs_given(p, b, a))
+)
+
+fn waits_by_turn(a: Placed, b: Placed) = (
+  ordinary(a) ∧ ordinary(b) ∧ a.task.tile = b.task.tile ∧ b.id.no < a.id.no
+)
+
+fn ordinary(a: Placed) = a.task.batch = none ∧ a.task.audit = none
+
+fn waits_by_work(p: Plan, a: Placed, b: Placed) → bool
+  | _, _, _ when b.task.batch ≠ none → a.task.batch = none ∧ a.tile.stage.key() ∈ p.rows_read
+  | _, _, _ when b.task.audit ≠ none → (
+    a.task.direction ≠ Direction.back
+    ∧ (
+      match a.tile.stage = b.tile.stage
+      | true → a.task.audit = none
+      | false → depends_on_stage(p, a, b.tile.stage)
+    )
+  )
+  | _, _, _ when a.task.audit ≠ none → (
+    a.tile.stage ≠ b.tile.stage
+    ∧ b.task.direction ≠ Direction.back
+    ∧ depends_on_stage(p, a, b.tile.stage)
+  )
+  | _, _, _ when hears_needs(a, b.tile.stage) ∧ needs_given(p, a, b) → true
+  | _, _, _ when b.id.no < a.id.no ∧ rework_together(p, a, b) → true
+  | _, _, _ when a.task.tile = b.task.tile → false
+  | _, _, _ → (
+    match (a.task.direction = Direction.back, b.task.direction = Direction.back)
+    | (true, true) → b.id.no < a.id.no
+    | (false, false) → reads_from(p, a, b) ∨ (b.id.no < a.id.no ∧ write_together(p, a, b))
+    | (_, _) → false
+  )
+
+rule r_two_writers_of_one_output_are_ordered must then (
+  ∀ p ∈ Plan
+  · (
+    ∀ a, b ∈ Placed
+    · (
+      ordinary(a)
+      ∧ ordinary(b)
+      ∧ a.id ≠ b.id
+      ∧ a.task.direction ≠ Direction.back
+      ∧ b.task.direction ≠ Direction.back
+      ∧ a.task.tile ≠ b.task.tile
+      ∧ write_together(p, a, b)
+      ⇒ waits(p, a, b) ∨ waits(p, b, a)
+    )
+  )
+)
+
+rule r_two_carries_of_a_tile_are_ordered must then (
+  ∀ p ∈ Plan
+  · (
+    ∀ a, b ∈ Placed
+    · (
+      ordinary(a)
+      ∧ ordinary(b)
+      ∧ a.id ≠ b.id
+      ∧ a.task.tile = b.task.tile
+      ∧ hears_needs(a, b.tile.stage)
+      ∧ hears_needs(b, a.tile.stage)
+      ⇒ waits(p, a, b) ∨ waits(p, b, a)
+    )
+  )
+)
+
+rule r_a_carry_waits_for_what_it_needs must then (
+  ∀ p ∈ Plan
+  · (
+    ∀ a, b ∈ Placed
+    · (
+      ordinary(a) ∧ ordinary(b) ∧ hears_needs(a, b.tile.stage) ∧ needs_given(p, a, b)
+      ⇒ waits(p, a, b)
+    )
+  )
+)
+
+rule r_a_carry_back_holds_up_no_carry must then (
+  ∀ p ∈ Plan
+  · (
+    ∀ a, b ∈ Placed
+    · (
+      ordinary(a)
+      ∧ ordinary(b)
+      ∧ b.task.direction = Direction.back
+      ∧ a.task.direction ≠ Direction.back
+      ∧ a.task.tile ≠ b.task.tile
+      ∧ waits(p, a, b)
+      ⇒ needs_given(p, a, b) ∨ rework_together(p, a, b)
+    )
+  )
+)
+
+fn agree(tasks: NewTasks) = (
+  sets.keys(tasks.entries) = (each n ∈ tasks.links.nodes · n.id)
+  ∧ (
+    ∀ n ∈ tasks.links.nodes
+    · (
+      match lookup(tasks.entries, n.id)
+      | none → false
+      | @task → task.tile = n.tile ∧ sets.set_of(task.deps) = n.deps
+    )
+  )
+)
+
+fn ordered(p: Plan, tasks: NewTasks) = (
+  agree(tasks)
+  ∧ acyclic(edges(tasks.links))
+  ∧ (
+    ∀ m, n ∈ tasks.links.nodes
+    where m.id ≠ n.id ∧ m.slot = TaskSlot.waiting
+    · (
+      waits_between(p, m.id, n.id, tasks) ∧ n.slot ≠ TaskSlot.closed
+      ⇒ tasks.links.waits_on(m.id, n.id) ∨ tasks.links.waits_on(n.id, m.id)
+    )
+  )
+)
+
+fn waits_between(p: Plan, a: TaskId, b: TaskId, tasks: NewTasks) = (
+  match (placed(p, a, tasks), placed(p, b, tasks))
+  | (@one, @other) when one ≠ none ∧ other ≠ none → waits(p, one, other)
+  | (_, _) → false
+)
+
+fn bare(a: Placed?) → Placed? = match a | none → none | @one → Placed { ...one, behind = {} }
+
+fn linked_in(
+  p: Plan,
+  was: NewTasks,
+  tasks: NewTasks,
+  ids: set[TaskId],
+  asked: set[edge[TaskId]],
+  ahead: set[edge[TaskId]]
+) = (
+  agree(tasks)
+  ∧ acyclic(edges(tasks.links))
+  ∧ (
+    ∀ m, n ∈ tasks.links.nodes
+    where (
+      m.id ≠ n.id ∧ (m.id ∈ ids ∨ n.id ∈ ids) ∧ m.slot = TaskSlot.waiting ∧ n.slot ≠ TaskSlot.closed
+    )
+    · (
+      match (bare(placed(p, m.id, tasks)), bare(placed(p, n.id, tasks)))
+      | (@a, @b) when a ≠ none ∧ b ≠ none → (
+        waits(p, a, b)
+        ⇒ either_way(tasks.links, m.id, n.id) ∨ given_way(tasks.links, ahead, m.id, n.id)
+      )
+      | (_, _) → true
+    )
+  )
+  ∧ keeps_waits(was.links, tasks.links, ahead)
+  ∧ (
+    ∀ m ∈ tasks.links.nodes
+    · (
+      ∀ d ∈ m.deps
+      · (
+        had_wait(was.links, m.id, d)
+        ∨ edge { from = m.id, to = d } ∈ asked
+        ∨ waits_between(p, m.id, d, tasks)
+      )
+    )
+  )
+)
+
+fn keeps_waits(was: TaskGraph, now: TaskGraph, ahead: set[edge[TaskId]]) = (
+  ∀ m, n ∈ was.nodes
+  where n.id ∈ m.deps
+  · (
+    given_way(now, ahead, m.id, n.id)
+    ∨ now.waits_on(m.id, n.id)
+    ∨ (m.tile = n.tile ∧ now.waits_on(n.id, m.id))
+  )
+)
+
+fn had_wait(g: TaskGraph, id: TaskId, d: TaskId) = ∃ n ∈ g.nodes · n.id = id ∧ d ∈ n.deps
+
+fn given_way(g: TaskGraph, ahead: set[edge[TaskId]], id: TaskId, d: TaskId) = (
+  ∃ e ∈ ahead · e.from = id ∧ (d = e.to ∨ g.waits_on(d, e.to))
+)
+
+fn linked(p: Plan, tasks: NewTasks) = (
+  ordered(p, tasks) ∧ (∀ n ∈ tasks.links.nodes · ∀ d ∈ n.deps · waits_between(p, n.id, d, tasks))
+)

@@ -1,0 +1,167 @@
+# fair
+use verify.accept { Direction, Failure, RunOutcome, TestId, Verdict }
+
+section what_a_patch_shows
+
+pub enum PatchOutcome =
+  | caught { tests: set[TestId] }
+  | survived
+  | clean
+  | false_reject { tests: set[TestId] }
+  | unbuilt { src: bool }
+  | out_of_scope
+  | unapplied
+  subset tested_wrong = caught | survived
+  subset needs_judge = survived | false_reject
+
+pub record TestRun { test: TestId, outcome: RunOutcome }
+
+fn tests_failed(runs: set[TestRun]) → set[TestId] = (
+  each run ∈ runs where run.outcome is failed · run.test
+)
+fn tests_not_passed(runs: set[TestRun]) → set[TestId] = (
+  each run ∈ runs where run.outcome ≠ RunOutcome.passed · run.test
+)
+
+pub fn run_patch_on_suite(direction: Direction, runs: set[TestRun]) → PatchOutcome
+  | _, @r when (∃ run ∈ r · run.outcome is out_of_scope) → PatchOutcome.out_of_scope
+  | _, @r when (∃ run ∈ r · run.outcome is unapplied) → PatchOutcome.unapplied
+  | _, @r when (∃ run ∈ r · run.outcome is unbuilt { src = false }) → PatchOutcome.unbuilt {
+    src = false
+  }
+  | Direction.wrong, @r when tests_failed(r) ≠ {} → PatchOutcome.caught { tests = tests_failed(r) }
+  | Direction.wrong, @r when (
+    ∃ run ∈ r · run.outcome is unbuilt { src = true }
+  ) → PatchOutcome.unbuilt { src = true }
+  | Direction.wrong, _ → PatchOutcome.survived
+  | Direction.permitted, @r when tests_not_passed(r) ≠ {} → PatchOutcome.false_reject {
+    tests = tests_not_passed(r)
+  }
+  | Direction.permitted, _ → PatchOutcome.clean
+  rule a_caught_patch_names_a_test_that_failed must when result is caught then (
+    ∃ run ∈ runs · run.outcome is failed
+  )
+  rule a_clean_patch_passed_every_test must when result = PatchOutcome.clean then (
+    ∀ run ∈ runs · run.outcome = RunOutcome.passed
+  )
+  rule a_survivor_failed_no_test_and_was_built must when result = PatchOutcome.survived then (
+    ∀ run ∈ runs · run.outcome = RunOutcome.passed ∨ run.outcome = RunOutcome.missing
+  )
+  rule only_a_wrong_patch_survives must then (
+    (result = PatchOutcome.survived ⇒ direction = Direction.wrong)
+    ∧ (result = PatchOutcome.clean ⇒ direction = Direction.permitted)
+  )
+
+section rulings
+
+pub fn may_rule(direction: Direction, verdict: Verdict) → bool = (
+  match verdict
+  | Verdict.overturned { etc } → true
+  | Verdict.upheld { etc } → direction = Direction.permitted
+  | _ → direction = Direction.wrong
+)
+
+pub record SuiteCounter {
+  id: int,
+  intent: text?,
+  direction: Direction,
+  outcome: PatchOutcome,
+  verdict: Verdict?
+} where verdict = none ∨ may_rule(direction, verdict)
+  pub op unruled(self) → bool = self.outcome ∈ PatchOutcome.needs_judge ∧ self.verdict = none
+  pub op upheld_problem(self) → bool = (
+    (self.outcome is survived ∧ self.verdict is slip)
+    ∨ (self.outcome is false_reject ∧ self.verdict is upheld)
+  )
+  pub op crate_wide_slip(self) → bool = (
+    self.intent = none ∧ self.direction = Direction.wrong ∧ self.upheld_problem()
+  )
+
+pub record RealFailure { intent: text?, test: TestId, ruling: Failure? }
+
+pub const max_plan_send_backs: int = 1
+pub const max_send_backs: int = 1
+
+pub record SuiteReview {
+  turn: (int where self ≥ 0) = 0,
+  plan_rounds: (int where self ∈ 0 .. max_plan_send_backs) = 0,
+  plan_feedback: bool = false,
+  pre_body_send_backs: (int where self ∈ 0 .. max_send_backs) = 0,
+  send_backs: (int where self ∈ 0 .. max_send_backs) = 0,
+  reviewed_digest: text? = none,
+  failures: set[RealFailure] = {},
+  counters: set[SuiteCounter] = {},
+  carried_slips: set[SuiteCounter] = {},
+  upheld_guards: set[TestId] = {}
+} where ∀ slip ∈ carried_slips · slip.crate_wide_slip()
+  pub op has_code_break(self) → bool = ∃ f ∈ self.failures · f.ruling is code
+  pub op unruled_failures(self) → set[RealFailure] = (
+    each f ∈ self.failures where f.ruling = none · f
+  )
+  pub op unfounded_failures(self) → set[RealFailure] = (
+    each f ∈ self.failures where f.ruling is test · f
+  )
+  pub op unruled_counters(self) → set[SuiteCounter] = each c ∈ self.counters where c.unruled() · c
+  pub op upheld_problems(self) → set[SuiteCounter] = (
+    each c ∈ self.counters where c.upheld_problem() · c
+  )
+  pub op may_rework(self, test: TestId) → bool = (
+    (∃ f ∈ self.unfounded_failures() · f.test = test)
+    ∨ (
+      ∃ c ∈ self.upheld_problems()
+      · match c.outcome | PatchOutcome.false_reject { @tests } → test ∈ tests | _ → false
+    )
+  )
+
+const review_header: text = "# fair-review 1"
+
+pub fn review_text(review: SuiteReview) → text
+  rule a_review_opens_with_its_header must then starts_with(result, review_header)
+pub fn read_review(raw: text) → SuiteReview?
+  rule a_file_with_another_header_is_no_review must then (
+    result ≠ none ⇒ starts_with(raw, review_header)
+  )
+  rule what_was_written_reads_back must then (
+    ∀ review ∈ SuiteReview · raw = review_text(review) ⇒ result = review
+  )
+
+section what_a_turn_must_show
+
+pub const least_tested_wrong: int = 2
+
+pub fn review_is_enough(counters: set[SuiteCounter]) → bool = (
+  length(each c ∈ counters where c.outcome ∈ PatchOutcome.tested_wrong · c.id) ≥ least_tested_wrong
+)
+
+pub enum BeforeAnyPatch = stands | asks_the_judge | blamed_unasked
+
+pub fn before_any_patch(outcome: RunOutcome) → BeforeAnyPatch
+  | RunOutcome.passed → BeforeAnyPatch.stands
+  | RunOutcome.failed { etc } → BeforeAnyPatch.asks_the_judge
+  | _ → BeforeAnyPatch.blamed_unasked
+
+pub fn replay_decides(direction: Direction, outcome: PatchOutcome) → bool
+  | Direction.wrong, PatchOutcome.caught { etc } → true
+  | Direction.permitted, PatchOutcome.clean → true
+  | _, PatchOutcome.unapplied → true
+  | _, PatchOutcome.out_of_scope → true
+  | _, PatchOutcome.unbuilt { src = false } → true
+  | _, _ → false
+  rule a_problem_that_still_stands_is_not_decided must then (
+    outcome ∈ PatchOutcome.needs_judge ⇒ ¬ result
+  )
+
+pub fn slip_is_carried_on(outcome: PatchOutcome) → bool = outcome = PatchOutcome.survived
+
+pub fn written_test_stands(stubs: bool, compile_fail: bool, outcome: RunOutcome) → bool = (
+  match stubs ∧ compile_fail
+  | true → outcome = RunOutcome.passed
+  | false → outcome = RunOutcome.passed ∨ outcome is failed
+)
+
+pub fn untouched_test_stands(
+  stubs: bool,
+  compile_fail: bool,
+  hits_stub: bool,
+  outcome: RunOutcome
+) → bool = outcome = RunOutcome.passed ∨ (stubs ∧ ¬ compile_fail ∧ outcome is failed ∧ hits_stub)

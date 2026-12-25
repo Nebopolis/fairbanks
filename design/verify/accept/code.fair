@@ -1,0 +1,161 @@
+# fair
+use std.observed { observed }
+use std.sets
+use std.strings { contains, ends_with }
+use language.base { RepoDir, RepoPath, Unreadable, is_plain_steps }
+use language.code { CodeFiles, CodeSurface, ReadItem }
+
+section where_an_item_stands
+
+pub fn item_path(item: ReadItem) → ItemPath? ∈ ItemPath? where (
+  self ≠ none ⇒ self.path ≠ "" ∧ package_dir(self.krate) ≠ none
+)
+
+pub fn item_hashes(code: CodeFiles, items: list[ItemPath]) → Result[
+  map[ItemPath, text],
+  Unreadable
+] ∈ Result[map[ItemPath, text], Unreadable] where (
+  match self
+  | Result.err { etc } → (∃ item ∈ items · held(code, item) is err)
+  | Result.ok { value = @hashes } → (
+    ¬ (∃ item ∈ items · held(code, item) is err)
+    ∧ (
+      ∀ item ∈ ItemPath
+      · (
+        lookup(hashes, item)
+        = (match item ∈ items | true → hash_of(held(code, item)) | false → none)
+      )
+    )
+  )
+)
+
+fn hash_of(found: Result[ReadItem?, Unreadable]) → text? = (
+  match found | Result.ok { value = @item } when item ≠ none → item.hash.hex | _ → none
+)
+
+pub fn item_file(code: CodeFiles, item: ItemPath) → Result[RepoPath?, Unreadable] = (
+  match held(code, item)
+  | Result.err { @error } → Result.err { error }
+  | Result.ok { value = @found } → Result.ok { value = file_of(found) }
+)
+
+fn file_of(found: ReadItem?) → RepoPath? = (
+  match found
+  | none → none
+  | @item → (match item.key | none → none | @key → RepoPath { steps = key.path })
+)
+
+fn held(code: CodeFiles, item: ItemPath) → Result[ReadItem?, Unreadable] = (
+  match package_dir(item.krate)
+  | none → Result.ok { value = none }
+  | @dir → code.item_at(dir, item.path)
+)
+
+fn package_dir(krate: text) → RepoDir? ∈ RepoDir? where (
+  (krate ∈ { "", "." } ⇒ self ≠ none ∧ self.steps = none)
+  ∧ (is_plain_steps(krate) ⇒ self ≠ none ∧ self.steps = krate)
+  ∧ (starts_with(krate, "/") ∨ contains("/" ++ krate ++ "/", "/../") ⇒ self = none)
+)
+
+pub fn public_items(code: CodeFiles, surface: CodeSurface, krate: text) → Result[
+  set[ItemPath],
+  Unreadable
+] ∈ Result[set[ItemPath], Unreadable] where (
+  match self
+  | Result.ok { value = @items } → (
+    ((∀ package ∈ surface.packages · package.dir ≠ package_dir(krate)) ⇒ items = {})
+    ∧ (∀ item ∈ items · held(code, item) ≠ Result.ok { value = none })
+  )
+  | _ → true
+)
+
+section where_a_test_stands
+
+fn target_roots(target: TestTarget, package_name: text?, bin_path: text?, declared: bool) → list[
+  text
+]
+  | TestTarget.lib, _, _, _ → ["src/lib.rs"]
+  | TestTarget.test { @file }, _, _, _ → ["tests/" ++ file ++ ".rs", "tests/" ++ file ++ "/main.rs"]
+  | TestTarget.bin { etc }, _, @path ∈ text, true → [path]
+  | TestTarget.bin { @name }, @package, _, @declared when declared ∨ package = name → [
+    "src/bin/" ++ name ++ ".rs",
+    "src/bin/" ++ name ++ "/main.rs",
+    "src/main.rs"
+  ]
+  | TestTarget.bin { @name }, _, _, _ → [
+    "src/bin/" ++ name ++ ".rs",
+    "src/bin/" ++ name ++ "/main.rs"
+  ]
+  | TestTarget.compile_fail, _, _, _ → []
+  rule a_library_test_never_reads_the_binary must when target = TestTarget.lib then (
+    "src/main.rs" ∉ result
+  )
+  rule another_binary_never_reads_the_default_one must when (
+    target is bin { @name } ∧ package_name ≠ name ∧ ¬ declared
+  ) then "src/main.rs" ∉ result
+
+pub fn test_source(code: CodeFiles, test: TestId) → Result[text?, Unreadable] ∈ Result[
+  text?,
+  Unreadable
+] where source_stands_in(revision_files(code), test, self)
+
+pub fn test_source_in(code: CodeFiles, files: map[RepoPath, text], test: TestId) → Result[
+  text?,
+  Unreadable
+] ∈ Result[text?, Unreadable] where source_stands_in(files, test, self)
+
+fn revision_files(code: CodeFiles) → map[RepoPath, text] ∈ map[RepoPath, text] where (
+  ∀ path ∈ RepoPath · code.file(path) ≠ none ⇒ path ∈ sets.keys(self)
+)
+  via observed
+
+fn source_stands_in(files: map[RepoPath, text], test: TestId, source: Result[text?, Unreadable]) = (
+  match source
+  | Result.ok { value = @found } when found ≠ none → (
+    has_root(files, test)
+    ∧ (test.target = TestTarget.compile_fail ∨ contains(found, last_name(test.name)))
+    ∧ source_parts(found) ≠ []
+    ∧ (
+      ∀ part ∈ source_parts(found)
+      · part ≠ "" ∧ (∃ file ∈ sets.entries(files) · contains(file.1, part))
+    )
+  )
+  | _ → true
+)
+
+fn last_name(name: text) → text ∈ text where (
+  ¬ contains(self, "::") ∧ (self = name ∨ ends_with(name, "::" ++ self))
+)
+
+fn has_root(files: map[RepoPath, text], test: TestId) = (
+  test.target = TestTarget.compile_fail
+  ∨ (
+    ∃ file ∈ sets.keys(files)
+    · (
+      ∃ root ∈ roots_of(manifest_of(files, test.krate), test.target)
+      · file.steps = steps_under(test.krate, root)
+    )
+  )
+)
+
+record Manifest { package_name: text?, bins: map[text, text?] }
+
+fn manifest_of(files: map[RepoPath, text], krate: text) → Manifest ∈ Manifest where (
+  (∀ file ∈ sets.keys(files) · file.steps ≠ steps_under(krate, "Cargo.toml"))
+  ⇒ self.package_name = none ∧ sets.keys(self.bins) = {}
+)
+
+fn roots_of(manifest: Manifest, target: TestTarget) → list[text] = (
+  match target
+  | TestTarget.bin { @name } → target_roots(
+    target,
+    manifest.package_name,
+    match lookup(manifest.bins, name) | none → none | @path → path,
+    name ∈ sets.keys(manifest.bins)
+  )
+  | _ → target_roots(target, none, none, false)
+)
+
+fn source_parts(source: text) → list[text] ∈ list[text] where (
+  self ≠ [] ∧ (∀ part ∈ self · contains(source, part))
+)

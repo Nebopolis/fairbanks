@@ -192,7 +192,7 @@ fn land_guide(repo: &Repo, backend: &FakeBackend, host: &TestHost, written: &str
     assert_eq!(repo.file(PAGE), written);
 }
 
-/// A page's path in the design is read from `design/`, which a worker reading it from the folder of its file takes as a path under `design/`.
+/// A page's path in the design is read from the design folder, though a worker that reads it from its file's own folder takes it as a path under the design folder.
 #[test]
 fn a_documents_brief_names_its_page_by_its_repository_path() {
     let repo = Repo::new("page-path");
@@ -266,7 +266,7 @@ fn a_page_whose_path_lies_in_a_kept_folder_is_a_finding_and_plans_nothing() {
     }
 }
 
-/// A `deliver.verify` whose path lies in a folder the host keeps fails `check design` with a `deliver.path` finding naming the declaration and where a path may lie, and the host plans no task; the same declaration at the repository's top, or an ephemeral plain folder strictly under `.fair/`, checks clean.
+/// A `deliver.verify` whose path lies in a folder the host keeps fails `check design` with a `deliver.path` finding naming the declaration and where a path may lie, and the host plans no task; the same declaration at the repository's top, or an ephemeral plain folder strictly under the host's own folder, checks clean.
 #[test]
 fn a_verify_deliverable_in_a_kept_folder_is_a_finding_and_plans_nothing() {
     let machine = "# fair\nenum st = open | done\nenum ev = go\nrecord r { st: st }\nmachine m over r.st on ev initial open terminal done otherwise refuse\n  open on go → done\n";
@@ -496,7 +496,7 @@ fn an_upstream_edit_lands_its_page_with_its_cause_and_undo_takes_it_back() {
 }
 
 /// A project with the guide and the notes, which cover the limits; its
-/// settings, `design/meta/settings.toml`, make it tooled.
+/// settings, the design's `meta/settings.toml`, make it tooled.
 fn tooled_project() -> String {
     format!(
         "{PROJECT}{GUIDE}deliver.page notes {{ path = \"../docs/notes.md\", reach = internals, covers = {{ items.limits }} }}\n"

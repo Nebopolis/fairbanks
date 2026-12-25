@@ -57,6 +57,40 @@ fn changed_units(l: DocLayout, t: PageTask) → set[UnitKey] = (
     · o
   )
 )
+record PagesGiven { stale: set[UnitKey], changed: set[RepoPath], whole: bool }
+fn pages_judged(l: DocLayout, asked: PagesGiven) → list[ResolvedPage] = (
+  match (l.target.is_folder(), asked.whole)
+  | (false, _) → take(l.pages, 1)
+  | (true, true) → (each p ∈ l.pages where p.path ∈ asked.changed · p)
+  | (true, false) → (each p ∈ l.pages where p.unit_key ∈ asked.stale · p)
+)
+rule r_a_folder_page_a_task_was_not_asked_for_is_not_judged must then (
+  ∀ l ∈ DocLayout
+  · (
+    ∀ g ∈ PagesGiven
+    · (
+      l.target.is_folder() ∧ ¬ g.whole
+      ⇒ (∀ p ∈ l.pages · p ∈ pages_judged(l, g) ⇔ p.unit_key ∈ g.stale)
+    )
+  )
+)
+rule r_a_piece_no_section_owns_is_not_guarded must then (
+  ∀ l ∈ DocLayout
+  · (
+    ∀ t ∈ PageTask
+    · (
+      match t.page
+      | none → changed_units(l, t) = {}
+      | @page → (
+        (
+          ∀ o ∈ edited_owners(l, t.before, page.cut()) ∪ edited_owners(l, page.cut(), t.before)
+          · o = none
+        )
+        ⇒ changed_units(l, t) = {}
+      )
+    )
+  )
+)
 rule r_polish_may_touch_the_whole_page must then (
   ∀ l ∈ DocLayout · ∀ p ∈ ResolvedPage · ∀ t ∈ PageTask · t.whole ⇒ ¬ job_of(l, p, t).edits_only_due
 )
@@ -82,7 +116,7 @@ record ReadPage {
   links: list[DocLink],
   diagrams: list[list[DiagramLine]],
   tree: LinkedTree
-}
+} where links = links_of(text) ∧ diagrams = mermaid_of(text) ∧ open_fence = left_open(text)
   op cut(self) → Cut = Cut.of(self.text)
   op has_bad_link(self) → bool = ∃ l ∈ self.links · link_problem(self.at, l, self.tree) ≠ none
   op has_bad_diagram(self) → bool = ∃ d ∈ self.diagrams · validate_one_block(d) ≠ {}

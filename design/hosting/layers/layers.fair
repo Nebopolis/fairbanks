@@ -1,0 +1,285 @@
+# fair
+via deliver.code { path = "../crates/carrying/fair-layer", adopted = true, lang = rust }
+use std.sets
+use language { Design, KindName, LayerName }
+use language.base { CitedText, DeclaredCode, InDeliverable, Name, NamedPath, NodeKey, NonNeg }
+use language.base { Outlined, PartKey, RepoDir, RepoPath, StatedFinding, Tier }
+use language.ties { Tie, TieRole }
+use repository.project { ProjectAt, StatedTie }
+
+section layer_contract
+
+pub type Shape
+
+pub interface Layer
+  op facts() → LayerFacts
+  op shape(`over`: Over) → Result[Shape, LayerError]
+  op units(`over`: Over, shape: Shape) → Units
+  op steps(direction: Direction) → Steps
+  op brief(task: TaskOver) → Result[BriefText, LayerError]
+  op refuses_first(task: TaskOver, rows: list[StatedTie]) → (set[NonNeg], CitedText)?
+  op accept(task: TaskOver, offered: Offered) → Result[Judged, LayerError]
+  op owes(task: TaskOver) → Result[list[CitedText], LayerError]
+  op unrealized(`over`: Over, shape: Shape, `unit`: UnitKey) → Result[Unrealized, LayerError]
+  op at_land(land: LandOver) → Result[Landed, LayerError]
+  op after_land(land: LandOver) → Result[AfterLanded, LayerError]
+  op removed(gone: Gone) → Result[list[Noted], LayerError]
+  op check(`over`: Over, shape: Shape) → Result[list[StatedFinding], LayerError]
+  op check_design(design: Design) → list[StatedFinding]
+  op noted(`over`: Over, shape: Shape) → Result[list[Noted], LayerError]
+  op outline(shape: Shape, parts: set[PartKey]) → Outlined?
+  op edits() → ReadsEdits?
+  op decides() → Decides?
+  op tasks() → RunsTasks?
+  op runs() → RunsPrograms?
+  op audits() → Audits?
+
+pub interface ReadsEdits
+  op addition_carries_back(`over`: Over, shape: Shape, `unit`: UnitKey, path: RepoPath) → Result[
+    bool,
+    LayerError
+  ]
+  op units_of_edit(`over`: Over, shape: Shape, edit: HandEdit) → Result[list[UnitKey]?, LayerError]
+  op removal_carries_back(
+    `over`: Over,
+    shape: Shape,
+    `unit`: UnitKey,
+    left: set[RepoPath]
+  ) → Result[bool, LayerError]
+  op forced(`over`: Over, shape: Shape, removed: list[RepoPath]) → Result[bool, LayerError]
+  op keeps_shape(`over`: Over, shape: Shape, edited: set[RepoPath]) → Result[bool, LayerError]
+  op shapes(`over`: Over, shape: Shape, changed: ChangedFiles) → Result[
+    list[ShapeMoved],
+    LayerError
+  ]
+  op tracks_referrers() → bool
+  op referrers(`over`: Over, shape: Shape, shapes: list[ShapeMoved]) → Result[Referrers, LayerError]
+  op departing(`over`: Over, shape: Shape, changed: list[RepoPath]) → Result[
+    list[Departing],
+    LayerError
+  ]
+
+pub interface Decides
+  op pass(`over`: Over, shape: Shape, facts: PassFacts) → Result[Asked, LayerError]
+  op unplaced(`over`: Over, shape: Shape, asked: list[NodeKey]) → Result[list[NodeKey], LayerError]
+  op open_count(`over`: Over, shape: Shape) → Result[NonNeg, LayerError]
+
+pub interface RunsTasks
+  op no_question(task: TaskOver) → Result[bool, LayerError]
+  op tools_settle(task: TaskOver) → Result[bool, LayerError]
+  op tier(task: TaskOver) → Result[Tier?, LayerError]
+  op measure(`over`: Over, shape: Shape, units: list[UnitKey]) → Result[
+    list[(UnitKey, NonNeg)],
+    LayerError
+  ]
+  op order(`over`: Over, shape: Shape, facts: OrderFacts) → Result[map[UnitKey, Reads], LayerError]
+
+pub interface RunsPrograms
+  op programs(shape: Shape) → list[StageProgram]
+  op reached(shape: Shape, nodes: set[NodeKey]) → bool
+  op runs_on(direction: Direction) → bool
+  op judge(`over`: Over, shape: Shape, outputs: list[(RepoPath, path)]) → Result[
+    list[StatedFinding],
+    LayerError
+  ]
+  op gap_class(code: DeclaredCode) → GapClass
+
+pub interface Audits
+  op audits(`over`: Over, shape: Shape) → bool
+  op policy() → AuditPolicy
+  op consolidator_path(`over`: Over, shape: Shape, path: RepoPath) → bool
+  op critic_brief(`over`: Over, shape: Shape, pass: NonNeg) → Result[BriefText, LayerError]
+  op consolidator_brief(
+    `over`: Over,
+    shape: Shape,
+    pass: NonNeg,
+    files: list[RepoPath],
+    findings: list[CriticFinding]
+  ) → Result[BriefText, LayerError]
+
+section layer_facts
+
+pub enum Runs = planned | pass
+
+pub enum ResultWakes = nothing | unless_standing | always
+  pub op wakes(self, standing: bool) → bool
+    | ResultWakes.nothing, _ → false
+    | ResultWakes.unless_standing, @stands → ¬ stands
+    | ResultWakes.always, _ → true
+
+pub record RowRoles {
+  reads: set[TieRole] = {},
+  writes: set[TieRole] = {},
+  judges: set[TieRole] = {},
+  states: set[TieRole] = {}
+}
+  pub op may_write(self, role: TieRole) → bool = role ∈ self.writes ∪ self.judges
+  pub op judges_over(self, deliverable: NodeKey, tie: Tie) → bool = (
+    tie.role() ∈ self.judges ∧ tie.is_of(deliverable)
+  )
+
+pub record LayerFacts {
+  name: LayerName,
+  tier: Tier? = none,
+  critic_tier: Tier? = none,
+  omit_project_instructions: bool = false,
+  upstream: list[LayerName] = [],
+  rows: RowRoles = RowRoles {},
+  room: NonNeg? = none,
+  task_room: NonNeg? = none,
+  result_wakes: ResultWakes = ResultWakes.nothing,
+  rows_wake_as: TaskWhy = TaskWhy.stated,
+  takes_findings: bool = false,
+  rules_ahead: bool = false,
+  stands_with_edit: bool = false,
+  lands_apart: bool = false,
+  steps_in_change: bool = false,
+  runs_checks: bool = false,
+  checks_written: bool = false,
+  runs_docs: bool = false,
+  runs_compile: bool = false,
+  defers_doc_lints: bool = false,
+  states_in_kept: bool = false,
+  reads_covered_inputs: bool = false,
+  applies: list[RowKind] = []
+}
+
+section targets
+
+pub type Label = text where is_label(self)
+fn is_label(raw: text) → bool = trim(raw) ≠ "" ∧ length(split_lines(raw)) = 1
+
+pub interface Indexer
+  op name() → Label
+  op indexes(design: Design) → bool
+  op command(dir: path, output: path) → list[text]
+  op failure(out: text, err: text) → CitedText
+
+pub interface Derives
+  op name() → Label
+  op file() → InDeliverable
+  op `reads`() → list[InDeliverable]
+  op derive(at: ProjectAt) → Result[map[RepoDir, text], LayerError]
+
+pub record TargetKind {
+  decl: KindName,
+  layers: list[Layer],
+  rows: list[RowKind],
+  indexer: Indexer?,
+  kept: Name
+}
+  via reject { kind = compile_fail }
+
+pub interface Target
+  op kinds() → list[TargetKind]
+  op derived() → list[Derives]
+
+section kinds_in_use
+
+record InUse {
+  kinds: list[KindInUse],
+  derived: list[Derives],
+  row_kinds: list[RowKind],
+  check_env: list[(text, text)] = []
+}
+  op new(
+    declared: list[TargetKind],
+    derived: list[Derives],
+    own: list[RowKind],
+    shared: list[NamedPath]
+  ) → Result[InUse, LayerError]
+    rule new_holds_every_edge_rule must then edge_read(
+      InUse {
+        kinds = kinds_read(declared),
+        derived,
+        row_kinds = own ++ flatten(each kind ∈ declared · kind.rows)
+      },
+      shared,
+      result
+    )
+  op layers(self) → list[LayerInUse] = flatten(each kind ∈ self.kinds · kind.layers)
+  op resolve(self, key: StageKey) → Stage? = (
+    match first(each layer ∈ self.layers() where layer.name() = key.layer · layer)
+    | none → none
+    | @layer → Stage { deliverable = key.deliverable, layer }
+  )
+  op layers_showing(self, design: Design) → list[LayerName] = (
+    each layer ∈ self.layers()
+    where (
+      layer.facts().takes_findings
+      ∧ (∃ d ∈ design.deliverables · d.kind = layer.kind ∧ d.shown_checks ≠ {})
+    )
+    · layer.name()
+  )
+  op derives_touch(self, paths: list[RepoPath]) → bool = (
+    ∃ changed ∈ paths
+    · self.derived ≠ [] ∧ touches_derived(changed.steps, watched_files(self.derived))
+  )
+  op with_check_env(self, env: list[(text, text)]) → InUse = InUse { ...self, check_env = env }
+  op read(self, at: ProjectAt, found: Found) → Revision = Revision { in_use = self, at, found }
+
+record Revision { in_use: InUse, at: ProjectAt, found: Found }
+  op stages(self) → list[Stage] = stages_of(self.in_use.layers(), design_of(self.at).deliverables)
+  op of_layer(self, layer: LayerInUse) → list[Stage] = (
+    each stage ∈ self.stages() where stage.layer.name() = layer.name() · stage
+  )
+  op stage_of(self, key: StageKey) → Stage? = first(
+    each stage ∈ self.stages() where stage.key() = key · stage
+  )
+  op runs(self, nodes: set[NodeKey]?, direction: Direction) → Result[
+    list[StageKey],
+    (LayerName, LayerError)
+  ]
+    rule runs_names_each_stage_that_owes_one must then (
+      match result
+      | Result.ok { value = @owing } → (
+        ¬ (
+          ∃ stage ∈ self.stages() · stage.layer.layer.runs() ≠ none ∧ read_stage(self, stage) is err
+        )
+        ∧ (
+          ∀ key ∈ StageKey
+          · (
+            key ∈ owing
+            ⇔ (
+              ∃ stage ∈ self.stages() · stage.key() = key ∧ owes_run(self, stage, nodes, direction)
+            )
+          )
+        )
+      )
+      | Result.err { error = (@name, @why) } → (
+        ∃ stage ∈ self.stages()
+        · (
+          stage.layer.name() = name
+          ∧ stage.layer.layer.runs() ≠ none
+          ∧ read_stage(self, stage) = Result.err { error = why }
+        )
+      )
+    )
+  op design_findings(self) → list[StatedFinding] = flatten(
+    each layer ∈ self.in_use.layers() · layer.layer.check_design(design_of(self.at))
+  )
+  op derived_files(self) → Result[Writes, (Label, LayerError)]
+    rule derived_files_prints_each_derive must then derived_matches(
+      self.in_use.derived,
+      self.at,
+      result
+    )
+  op derive(self, held: map[RepoPath, text]) → Result[Writes, (Label, LayerError)]
+    rule derive_leaves_out_what_the_tree_holds must then (
+      match (self.derived_files(), result)
+      | (Result.ok { value = @every }, Result.ok { value = @out }) → (
+        (∀ p ∈ sets.keys(out) · lookup(out, p) ≠ none)
+        ∧ (
+          ∀ p ∈ RepoPath
+          · (
+            lookup(out, p)
+            = (match lookup(every, p) = lookup(held, p) | true → none | false → lookup(every, p))
+          )
+        )
+      )
+      | (Result.err { error = @a }, Result.err { error = @b }) → a = b
+      | (Result.ok { etc }, Result.err { error = (@name, _) }) → (
+        ∃ one ∈ self.in_use.derived · one.name() = name
+      )
+      | _ → false
+    )

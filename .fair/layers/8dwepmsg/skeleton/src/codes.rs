@@ -12,4 +12,10 @@ pub enum TiesCode {
     /// A line of the ties file failed to parse.
     #[codes(code = "unread", severity = Error)]
     Unread,
+    /// A tied item changed since its tie was confirmed, so someone should look at the node again.
+    #[codes(code = "stale", severity = Gap)]
+    Stale,
+    /// Ties to items that nobody has confirmed, counted over the whole design.
+    #[codes(code = "unconfirmed", severity = Gap)]
+    Unconfirmed,
 }

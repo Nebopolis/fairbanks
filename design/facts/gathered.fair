@@ -32,6 +32,11 @@ fn bodies_are_whole(index: LiftIndex) → bool = (
 fn is_whole(body: FnBody) → bool = (
   (∀ block ∈ body.blocks · block_is_whole(body, block))
   ∧ (
+    match body.blocks
+    | [] → (∀ call ∈ body.calls · call.callee_paths ∈ CallPaths.weak)
+    | @blocks → (∃ block ∈ blocks · block.returns)
+  )
+  ∧ (
     ∀ call ∈ body.calls
     · (
       at_most(call.paths, call.callee_paths)
