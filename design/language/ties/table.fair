@@ -217,16 +217,6 @@ fn key_word(key: TieKey) → text = (
   )
 )
 
-fn role_word(role: TieRole) → text = (
-  match role.inner
-  | RoleKind.code { role = CodeRole.carries } → "carries"
-  | RoleKind.code { role = CodeRole.places } → "places"
-  | RoleKind.code { role = CodeRole.tests } → "tests"
-  | RoleKind.page → "page"
-  | RoleKind.verifies → "verifies"
-  | RoleKind.none → "none"
-)
-
 fn link_display_text(link: Link) → text ∈ text where (
   (link.inner is no_code ⇔ self = "none")
   ∧ (¬ (link.inner is no_code) ⇒ starts_with(self, role_word(link.role()) ++ " "))

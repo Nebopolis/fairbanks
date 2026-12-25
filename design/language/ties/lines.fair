@@ -1,0 +1,245 @@
+# fair
+use std.strings
+use language.base { Cell, NodeKey, ShortHash, is_node_key, is_valid_cell }
+
+section ties_cells
+
+record RowCells {
+  node: text,
+  target: text,
+  item: text,
+  role: text,
+  recorder: text,
+  stamp: text,
+  reason: text
+}
+
+fn listed(row: RowCells) → list[text] = (
+  match (row.stamp, row.reason)
+  | ("", "") → [row.node, row.target, row.item, row.role, row.recorder]
+  | (_, "") → [row.node, row.target, row.item, row.role, row.recorder, row.stamp]
+  | (_, _) → [row.node, row.target, row.item, row.role, row.recorder, row.stamp, row.reason]
+)
+
+fn from_list(cells: list[text]) → RowCells?
+  | [@node, @target, @item, @role] → RowCells {
+    node,
+    target,
+    item,
+    role,
+    recorder = "",
+    stamp = "",
+    reason = ""
+  }
+  | [@node, @target, @item, @role, @recorder] → RowCells {
+    node,
+    target,
+    item,
+    role,
+    recorder,
+    stamp = "",
+    reason = ""
+  }
+  | [@node, @target, @item, @role, @recorder, @stamp] → RowCells {
+    node,
+    target,
+    item,
+    role,
+    recorder,
+    stamp,
+    reason = ""
+  }
+  | [@node, @target, @item, @role, @recorder, @stamp, @reason] → RowCells {
+    node,
+    target,
+    item,
+    role,
+    recorder,
+    stamp,
+    reason
+  }
+  | _ → none
+
+rule r_cells_read_as_listed must then ∀ row ∈ RowCells · from_list(listed(row)) = row
+
+fn row_cells(held: Held[Tie, Stamp?]) → RowCells = RowCells {
+  ...key_cells(key_of(held.tie)),
+  recorder = match held.tie.made_by | Recorder.host → "host" | Recorder.worker → "worker",
+  stamp = match held.stamp | none → "" | @stamp → stamp_word(stamp),
+  reason = item_word(held.tie.row_reason)
+}
+
+fn key_cells(key: TieKey) → RowCells = (
+  match key
+  | TieKey.nothing { @file, @item } → RowCells {
+    node = ".",
+    target = file_word(file),
+    item = item.text,
+    role = role_word(role_none),
+    recorder = "",
+    stamp = "",
+    reason = ""
+  }
+  | TieKey.node { @node, @shape } → RowCells {
+    node,
+    target = (
+      match shape
+      | LinkShape.code { @at, etc } → file_word(at.file)
+      | LinkShape.verifies { @at } → file_word(at.file)
+      | LinkShape.page { @page, @heading } → page_word(page, heading)
+      | LinkShape.no_code { @deliverable } → (match deliverable | none → "" | @at → at)
+    ),
+    item = (
+      match shape
+      | LinkShape.code { @at, etc } → item_word(at.item)
+      | LinkShape.verifies { @at } → item_word(at.item)
+      | _ → ""
+    ),
+    role = role_word(link_shape_role(shape)),
+    recorder = "",
+    stamp = "",
+    reason = ""
+  }
+)
+
+fn row_of_cells(row: RowCells) → Result[Held[Tie, Stamp?], RowFault] = (
+  match (node_read(row.node), role_read(row.role))
+  | (@node, @role) when node ≠ none ∧ role ≠ none → row_of_words(node.value, role, row)
+  | (none, _) → Result.err { error = RowFault.node }
+  | (_, _) → Result.err { error = RowFault.role }
+)
+
+fn row_of_words(node: NodeKey?, role: TieRole, row: RowCells) → Result[
+  Held[Tie, Stamp?],
+  RowFault
+] = (
+  match (
+    target_read(role, row.target),
+    cell_read(row.item),
+    recorder_read(row.recorder),
+    stamp_cell_read(row.stamp),
+    cell_read(row.reason)
+  )
+  | (@at, @named, @writer, @stamp, @reason) when (
+    at ≠ none ∧ named ≠ none ∧ writer ≠ none ∧ stamp ≠ none ∧ reason ≠ none
+  ) → (
+    match Tie.of(node, role, at.value, named.value, writer, reason.value)
+    | Result.err { @error } → Result.err { error = RowFault.link { fault = error } }
+    | Result.ok { value = @tie } → Result.ok {
+      value = Held { tie, stamp = effective_stamp(tie, stamp.value) }
+    }
+  )
+  | (none, _, _, _, _) → Result.err { error = RowFault.target }
+  | (_, none, _, _, _) → Result.err { error = RowFault.cells }
+  | (_, _, none, _, _) → Result.err { error = RowFault.recorder }
+  | (_, _, _, none, _) → Result.err { error = RowFault.stamp }
+  | (_, _, _, _, _) → Result.err { error = RowFault.cells }
+)
+
+section ties_cell_words
+
+record Read[T] { value: T }
+
+fn stamp_word(stamp: Stamp) → text = stamp.node.hex ++ "." ++ stamp.item.hex
+
+fn item_word(item: Cell?) → text
+  | none → ""
+  | @cell → cell.text
+
+fn file_word(file: FileAt) → text = file.deliverable ++ ":" ++ file.path.path.steps
+
+fn page_word(page: NodeKey, heading: Cell) → text = page ++ ":" ++ heading.text
+
+fn role_word(role: TieRole) → text = (
+  match role.inner
+  | RoleKind.code { role = CodeRole.carries } → "carries"
+  | RoleKind.code { role = CodeRole.places } → "places"
+  | RoleKind.code { role = CodeRole.tests } → "tests"
+  | RoleKind.page → "page"
+  | RoleKind.verifies → "verifies"
+  | RoleKind.none → "none"
+)
+
+fn node_read(word: text) → Read[NodeKey?]? = (
+  match (word = ".", is_node_key(word))
+  | (true, _) → Read { value = none }
+  | (_, true) → Read { value = word }
+  | (_, _) → none
+)
+
+fn role_read(word: text) → TieRole?
+  | "carries" → role_carries
+  | "places" → role_places
+  | "tests" → role_tests
+  | "page" → role_page
+  | "verifies" → role_verifies
+  | "none" → role_none
+  | _ → none
+
+fn target_read(role: TieRole, word: text) → Read[(NodeKey, Place?)?]? = (
+  match (word = "", role = role_page, strings.contains(word, ":"), is_node_key(word))
+  | (true, _, _, _) → Read { value = none }
+  | (_, true, _, _) → (
+    match page_read(word)
+    | none → none
+    | (@page, @heading) → Read { value = (page, Place.heading { text = heading }) }
+  )
+  | (_, _, true, _) → (
+    match file_read(word)
+    | none → none
+    | @file → Read { value = (file.deliverable, Place.file { path = file.path }) }
+  )
+  | (_, _, _, true) → Read { value = (word, none) }
+  | (_, _, _, _) → none
+)
+
+fn file_read(word: text) → FileAt? ∈ FileAt? where (
+  match self | none → (∀ file ∈ FileAt · file_word(file) ≠ word) | @file → file_word(file) = word
+)
+
+fn page_read(word: text) → (NodeKey, Cell)? ∈ (NodeKey, Cell)? where (
+  match self
+  | none → (∀ page ∈ NodeKey · ∀ heading ∈ Cell · page_word(page, heading) ≠ word)
+  | (@page, @heading) → page_word(page, heading) = word
+)
+
+fn cell_read(word: text) → Read[Cell?]? = (
+  match (word = "", is_valid_cell(word))
+  | (true, _) → Read { value = none }
+  | (_, true) → Read { value = Cell { text = word } }
+  | (_, _) → none
+)
+
+fn recorder_read(word: text) → Recorder?
+  | "" → Recorder.worker
+  | "worker" → Recorder.worker
+  | "host" → Recorder.host
+  | _ → none
+
+fn stamp_cell_read(word: text) → Read[Stamp?]?
+  | "" → Read { value = none }
+  | @written → (match stamp_read(written) | none → none | @stamp → Read { value = stamp })
+
+fn stamp_read(word: text) → Stamp? ∈ Stamp? where (
+  match self
+  | none → (∀ stamp ∈ Stamp · stamp_word(stamp) ≠ word)
+  | @stamp → stamp_word(stamp) = word
+)
+
+rule r_a_role_reads_as_written must then ∀ role ∈ TieRole · role_read(role_word(role)) = role
+
+rule r_a_file_reads_as_written must then ∀ file ∈ FileAt · file_read(file_word(file)) = file
+
+rule r_a_page_reads_as_written must then (
+  ∀ page ∈ NodeKey · ∀ heading ∈ Cell · page_read(page_word(page, heading)) = (page, heading)
+)
+
+rule r_a_stamp_reads_as_written must then ∀ stamp ∈ Stamp · stamp_read(stamp_word(stamp)) = stamp
+
+rule r_a_row_reads_as_written must then (
+  ∀ held ∈ Held[Tie, Stamp?]
+  · (
+    row_of_cells(row_cells(held))
+    = Result.ok { value = Held { tie = held.tie, stamp = effective_stamp(held.tie, held.stamp) } }
+  )
+)
