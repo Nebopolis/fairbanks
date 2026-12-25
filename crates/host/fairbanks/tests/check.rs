@@ -49,7 +49,7 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 /// The todo example passes `check design` with zero errors and zero warnings,
-/// its committed trace conforms to its lifecycle model and its probe holds; the fair-compact example checks with zero errors and emits only
+/// its committed trace has no mismatch with its lifecycle model, which says what it left unchecked, and its probe holds; the fair-compact example checks with zero errors and emits only
 /// `steps.undecided` on its per-element machine's work limit.
 #[test]
 fn every_example_checks_cleanly_in_canonical_form() {
@@ -73,20 +73,26 @@ fn every_example_checks_cleanly_in_canonical_form() {
     let todo = example("examples/todo");
     let design = todo.join("design");
     let trace = todo.join("verify/traces/todo.jsonl");
-    for args in [
-        vec![
-            "verify".as_ref(),
-            design.as_os_str(),
-            "--traces".as_ref(),
-            trace.as_os_str(),
-        ],
-        vec!["verify".as_ref(), design.as_os_str(), "--probes".as_ref()],
+    for (args, said) in [
+        (
+            vec![
+                "verify".as_ref(),
+                design.as_os_str(),
+                "--traces".as_ref(),
+                trace.as_os_str(),
+            ],
+            "not checked at 9 steps: the model holds no values of `title`",
+        ),
+        (
+            vec!["verify".as_ref(), design.as_os_str(), "--probes".as_ref()],
+            "",
+        ),
     ] {
         let mut run = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
         run.arg("design").args(&args);
         let ran = Processes.wait(Run::new(run, BOUND)).unwrap();
         assert!(
-            ran.succeeded(),
+            ran.succeeded() && ran.printed().out().to_string().contains(said),
             "design {args:?}: {}{}",
             ran.printed().out(),
             ran.printed().err()
