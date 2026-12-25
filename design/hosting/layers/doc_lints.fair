@@ -1,0 +1,156 @@
+# fair
+use std.observed
+use std.sets
+use std.strings
+
+section documentation_lints_set_aside
+
+const DEFERRED_DOC_LINTS: list[text] = [
+  "missing_docs",
+  "clippy::missing_errors_doc",
+  "clippy::missing_panics_doc",
+  "clippy::missing_safety_doc",
+  "clippy::doc_markdown",
+  "clippy::doc_link_with_quotes",
+  "clippy::doc_lazy_continuation",
+  "clippy::doc_broken_link",
+  "clippy::doc_comment_double_space_linebreaks",
+  "clippy::doc_overindented_list_items",
+  "clippy::doc_nested_refdefs",
+  "clippy::doc_suspicious_footnotes",
+  "clippy::empty_docs",
+  "clippy::empty_line_after_doc_comments",
+  "clippy::tabs_in_doc_comments"
+]
+
+type LintLevel = text where self ∈ { "allow", "warn", "deny", "forbid" }
+record LintAttribute { level: LintLevel, lints: list[text] }
+
+enum SourcePiece = code { text: text } | attribute { one: LintAttribute, spelled: text }
+
+pub fn relax_crate_doc_lints(src: text) → text = strings.join(
+  each piece ∈ source_pieces(src) · relaxed_piece(piece),
+  ""
+)
+  rule relax_crate_doc_lints_leaves_a_source_that_defers_nothing must when (
+    ∀ piece ∈ source_pieces(src)
+    · piece is SourcePiece.code ∨ relaxed_piece(piece) = spelled_as(piece)
+  ) then result = src
+
+fn source_pieces(src: text) → list[SourcePiece] ∈ list[SourcePiece] where (
+  strings.join(each piece ∈ self · spelled_as(piece), "") = src
+)
+fn spelled_as(piece: SourcePiece) → text
+  | SourcePiece.code { @text } → text
+  | SourcePiece.attribute { @spelled, etc } → spelled
+
+fn relaxed_piece(piece: SourcePiece) → text
+  | SourcePiece.code { @text } → text
+  | SourcePiece.attribute { @one, @spelled } → (
+    match relaxed(one) = one | true → spelled | false → attribute_text(relaxed(one))
+  )
+fn attribute_text(one: LintAttribute) → text ∈ text where (
+  self = opened(one) ++ strings.join(one.lints, ", ") ++ ")]"
+  ∨ self = opened(one) ++ "\n    " ++ strings.join(one.lints, ",\n    ") ++ ",\n)]"
+  ∨ (one.level = "allow" ∧ starts_with(self, opened(one)) ∧ strings.ends_with(self, "]"))
+)
+fn opened(one: LintAttribute) → text = "#![" ++ one.level ++ "("
+
+fn relaxed(one: LintAttribute) → LintAttribute = (
+  match (one.lints, kept_lints(one))
+  | _ when one.level = "allow" → one
+  | (@held, []) when held ≠ [] → LintAttribute { ...one, level = "allow" }
+  | (_, @kept) → LintAttribute { ...one, lints = kept }
+)
+  rule relaxed_enforces_every_other_lint must then (
+    ∀ lint ∈ one.lints · lint ∉ DEFERRED_DOC_LINTS ⇒ lint ∈ result.lints ∧ result.level = one.level
+  )
+  rule relaxed_enforces_no_deferred_lint must when result.level ≠ "allow" then (
+    ∀ lint ∈ result.lints · lint ∉ DEFERRED_DOC_LINTS
+  )
+
+fn kept_lints(one: LintAttribute) → list[text] = (
+  each lint ∈ one.lints where lint ∉ DEFERRED_DOC_LINTS · lint
+)
+
+record LintEntry { section: text, key: text, level: LintLevel }
+
+record ManifestLine { text: text, entry: LintEntry? }
+
+pub fn relax_toml_doc_forbids(toml: text) → text = strings.join(
+  each line ∈ manifest_lines(toml) · relaxed_line(line),
+  ""
+)
+  rule relax_toml_doc_forbids_leaves_a_manifest_that_defers_nothing must when (
+    ∀ line ∈ manifest_lines(toml) · relaxed_line(line) = line.text
+  ) then result = toml
+
+fn manifest_lines(toml: text) → list[ManifestLine] ∈ list[ManifestLine] where (
+  strings.join(each line ∈ self · line.text, "") = toml
+)
+fn relaxed_line(line: ManifestLine) → text = (
+  match line.entry
+  | none → line.text
+  | @entry when lowered(entry) = entry → line.text
+  | _ → as_warn(line.text)
+)
+fn as_warn(line: text) → text ∈ text where (
+  match split_once(line, "\"forbid\"")
+  | none → self = line
+  | (@head, @rest) → self = head ++ "\"warn\"" ++ rest
+)
+
+fn lowered(one: LintEntry) → LintEntry = (
+  match one.level = "forbid" ∧ toml_lint(one) ∈ DEFERRED_DOC_LINTS
+  | true → LintEntry { ...one, level = "warn" }
+  | false → one
+)
+fn toml_lint(one: LintEntry) → text = (
+  match one.section
+  | "lints.rust" → one.key
+  | "workspace.lints.rust" → one.key
+  | "lints.clippy" → "clippy::" ++ one.key
+  | "workspace.lints.clippy" → "clippy::" ++ one.key
+  | _ → ""
+)
+
+section a_folder_relaxed_for_a_check
+
+enum GuardState = as_found | relaxed_copy | left_relaxed
+enum GuardEvent =
+  | relax { written: bool } via observed.observed
+  | dropped { written: bool } via observed.observed
+record GuardedFile { state: GuardState, found: text, held: text, eased: text }
+
+fn guarded(found: text, manifest: bool) → GuardedFile = GuardedFile {
+  state = GuardState.as_found,
+  found,
+  held = found,
+  eased = (
+    match manifest | true → relax_toml_doc_forbids(found) | false → relax_crate_doc_lints(found)
+  )
+}
+rule r_a_folder_is_read_before_it_is_relaxed must then (
+  ∀ found ∈ text · ∀ manifest ∈ bool · guarded(found, manifest).held = found
+)
+
+component relaxed_doc_lints
+  var file: GuardedFile
+  effect hold_eased writes file.held
+    rule hold_eased_writes_the_relaxed_text must then file.held' = file.eased
+  effect put_back writes file.held
+    rule put_back_writes_what_was_found must then file.held' = file.found
+  machine relaxing over file.state on GuardEvent initial as_found terminal left_relaxed
+    as_found on relax { @written }
+      | written ∧ file.eased ≠ file.found → relaxed_copy do hold_eased
+      | else → stay
+    as_found on dropped → stay
+    relaxed_copy on relax → stay
+    relaxed_copy on dropped { @written }
+      | written → as_found do put_back
+      | else → left_relaxed
+    left_relaxed on relax → stay
+    left_relaxed on dropped → stay
+    rule r_a_file_not_relaxed_holds_what_was_found must then (
+      file.state = as_found ⇒ file.held = file.found
+    )

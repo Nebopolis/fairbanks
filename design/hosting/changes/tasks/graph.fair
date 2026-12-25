@@ -1,0 +1,252 @@
+# fair
+use std.graph
+use std.graph { acyclic, edge, next_of, reach }
+use std.sets
+use std.strings
+use language { LayerName }
+use language.base { NonNeg, ShortHash }
+use hosting.layers { StageKey }
+
+section task_ids_and_slots
+
+pub record TaskId { no: NonNeg }
+  provides language.base.Word
+    op word = "t" ++ strings.decimal(this.no)
+
+pub enum TaskSlot = waiting | active | closed
+
+pub opaque record TaskGraph { next: NonNeg, nodes: set[Node] } where ∀ n ∈ nodes · n.id.no < next
+  pub op from_tasks(entries: list[(TaskId, Task, TaskSlot)]) → TaskGraph = graph_of(entries)
+  pub op set_slot(self, id: TaskId, slot: TaskSlot) writes self
+    rule set_slot_moves_that_task_alone must then self' = slotted(self, id, slot)
+  pub op ready_ids(self) → list[TaskId]
+    rule ready_ids_are_the_ready_in_order must then in_id_order(result, ready(self))
+  pub op all_closed(self) → bool = self.open_ids() = {}
+  pub op open_ids(self) → set[TaskId] = each n ∈ self.nodes where n.slot ≠ TaskSlot.closed · n.id
+  pub op waits_on(self, id: TaskId, `on`: TaskId) → bool = `on` ∈ self.upstream(id)
+  pub op upstream(self, id: TaskId) → set[TaskId] = reach(edges(self), next_of(edges(self), id))
+  pub op cycle_path(self, from: TaskId, to: TaskId) → list[TaskId]?
+    rule cycle_path_is_the_shortest_there_is must then closes_shortest(self, from, to, result)
+  pub op waiting_on_tile(self, tile: TileKey) → list[TaskId]
+    rule waiting_on_tile_lists_in_order must then in_id_order(
+      result,
+      each n ∈ self.nodes where n.slot = TaskSlot.waiting ∧ n.tile = tile · n.id
+    )
+
+fn is_waiting_on(g: TaskGraph, id: TaskId, tile: TileKey) = (
+  ∃ n ∈ g.nodes · n.id = id ∧ n.tile = tile ∧ n.slot = TaskSlot.waiting
+)
+
+record Node { id: TaskId, tile: TileKey, slot: TaskSlot, deps: set[TaskId] }
+
+section what_makes_a_task_ready
+
+fn graph_of(entries: list[(TaskId, Task, TaskSlot)]) → TaskGraph ∈ TaskGraph where (
+  self.nodes
+  = sets.set_of(
+    each e ∈ entries · Node { id = e.0, tile = e.1.tile, slot = e.2, deps = sets.set_of(e.1.deps) }
+  )
+)
+
+fn edges(g: TaskGraph) → set[edge[TaskId]] = sets.union_all(
+  each n ∈ g.nodes · each d ∈ n.deps · edge { from = n.id, to = d }
+)
+
+fn ready(g: TaskGraph) → set[TaskId] = (
+  each n ∈ g.nodes where n.slot = TaskSlot.waiting ∧ n.deps ∩ g.open_ids() = {} · n.id
+)
+  rule a_change_with_nothing_running_has_a_task_to_start must when (
+    acyclic(edges(g)) ∧ g.open_ids() ≠ {} ∧ (∀ n ∈ g.nodes · n.slot ≠ TaskSlot.active)
+  ) then result ≠ {}
+    via upto { size = 2 }
+
+fn in_id_order(l: list[TaskId], ids: set[TaskId]) = (
+  sets.set_of(l) = ids ∧ (∀ pair ∈ zip(l, drop(l, 1)) · pair.0.no < pair.1.no)
+)
+
+fn slotted(g: TaskGraph, id: TaskId, slot: TaskSlot) → TaskGraph = TaskGraph {
+  next = g.next,
+  nodes = each n ∈ g.nodes · match n.id = id | true → Node { ...n, slot } | false → n
+}
+
+rule r_a_task_is_ready_once_all_it_waits_on_closed must then (
+  ready(fresh) = { t(0) }
+  ∧ ready(running) = {}
+  ∧ ready(first_closed) = { t(1), t(2) }
+  ∧ ready(slotted(first_closed, t(0), TaskSlot.waiting)) = { t(0) }
+  ∧ first_closed.open_ids() = { t(1), t(2) }
+  ∧ ready(TaskGraph { next = 9, nodes = { node(1, TaskSlot.waiting, { t(7) }) } }) = { t(1) }
+)
+
+section waits_and_cycles
+
+fn with_wait(g: TaskGraph, task: TaskId, `on`: TaskId) → TaskGraph = (
+  match may_wait(g, task, `on`)
+  | false → g
+  | true → TaskGraph {
+    next = g.next,
+    nodes = (
+      each n ∈ g.nodes
+      · match n.id = task | true → Node { ...n, deps = n.deps ∪ { `on` } } | false → n
+    )
+  }
+)
+
+fn closes_a_cycle[T](waits: set[edge[T]], task: T, `on`: T) = task ∈ reach(waits, { `on` })
+
+fn one_more[T](waits: set[edge[T]], task: T, `on`: T) → set[edge[T]] = (
+  match closes_a_cycle(waits, task, `on`)
+  | true → waits
+  | false → waits ∪ { edge { from = task, to = `on` } }
+)
+  rule one_more_wait_closes_no_cycle must when acyclic(waits) then acyclic(result)
+    via upto { size = 3 }
+
+fn may_wait(g: TaskGraph, task: TaskId, `on`: TaskId) = (
+  ¬ closes_a_cycle(edges(g), task, `on`)
+  ∧ (∃ n ∈ g.nodes · n.id = task ∧ n.slot = TaskSlot.waiting)
+  ∧ (∃ n ∈ g.nodes · n.id = `on`)
+)
+
+fn without_wait(g: TaskGraph, task: TaskId, `on`: TaskId) → TaskGraph = TaskGraph {
+  next = g.next,
+  nodes = (
+    each n ∈ g.nodes
+    · (
+      match n.id = task ∧ n.slot = TaskSlot.waiting
+      | true → Node { ...n, deps = n.deps ∖ { `on` } }
+      | false → n
+    )
+  )
+}
+
+fn with_task(g: TaskGraph, tile: TileKey, deps: set[TaskId]) → TaskGraph = TaskGraph {
+  next = g.next + 1,
+  nodes = g.nodes ∪ { Node { id = TaskId { no = g.next }, tile, slot = TaskSlot.waiting, deps } }
+}
+
+fn closes(g: TaskGraph, from: TaskId, to: TaskId, path: list[TaskId]) = (
+  take(path, 2) = [from, to]
+  ∧ (from = to ∨ drop(path, length(path) - 1) = [from])
+  ∧ (∀ pair ∈ zip(drop(path, 1), drop(path, 2)) · pair.1 ∈ next_of(edges(g), pair.0))
+)
+
+fn closes_shortest(g: TaskGraph, from: TaskId, to: TaskId, out: list[TaskId]?) = (
+  match out
+  | none → ¬ closes_a_cycle(edges(g), from, to)
+  | @path → (
+    closes(g, from, to, path)
+    ∧ (
+      match from = to
+      | true → path = [from, to]
+      | false → from ∉ within(edges(g), { to }, drop(path, 3))
+    )
+  )
+)
+
+fn within(waits: set[edge[TaskId]], seen: set[TaskId], steps: list[TaskId]) → set[TaskId]
+  | _, @now, [] → now
+  | @all, @now, [_, ...@rest] → within(
+    all,
+    now ∪ sets.union_all(each id ∈ now · next_of(all, id)),
+    rest
+  )
+
+rule r_a_wait_is_refused_where_it_would_close_a_cycle must then (
+  with_wait(fresh, t(0), t(1)) = fresh
+  ∧ with_wait(fresh, t(1), t(1)) = fresh
+  ∧ with_wait(fresh, t(1), t(8)) = fresh
+  ∧ with_wait(running, t(0), t(3)) = running
+  ∧ ready(with_wait(first_closed, t(2), t(1))) = { t(1) }
+  ∧ ready(without_wait(with_wait(first_closed, t(2), t(1)), t(2), t(1))) = { t(1), t(2) }
+)
+
+rule r_a_cycle_is_told_as_its_path must then (
+  closes_shortest(fresh, t(0), t(1), [t(0), t(1), t(0)])
+  ∧ closes_shortest(fresh, t(1), t(2), none)
+  ∧ closes_shortest(fresh, t(1), t(1), [t(1), t(1)])
+  ∧ ¬ closes_shortest(fresh, t(0), t(1), none)
+  ∧ ¬ closes_shortest(fresh, t(1), t(2), [t(1), t(2), t(1)])
+  ∧ ¬ closes_shortest(fresh, t(0), t(1), [t(0), t(1)])
+)
+
+rule r_a_new_task_takes_an_id_no_task_had must then (
+  with_task(first_closed, tile_a, {}).nodes = first_closed.nodes ∪ { node(3, TaskSlot.waiting, {}) }
+)
+
+const fresh: TaskGraph = two_after_one(TaskSlot.waiting)
+const running: TaskGraph = two_after_one(TaskSlot.active)
+const first_closed: TaskGraph = two_after_one(TaskSlot.closed)
+fn t(no: NonNeg) → TaskId = TaskId { no }
+fn node(no: NonNeg, slot: TaskSlot, deps: set[TaskId]) → Node = Node {
+  id = t(no),
+  tile = tile_a,
+  slot,
+  deps
+}
+fn two_after_one(first: TaskSlot) → TaskGraph = TaskGraph {
+  next = 3,
+  nodes = {
+    node(0, first, {}),
+    node(1, TaskSlot.waiting, { t(0) }),
+    node(2, TaskSlot.waiting, { t(0) })
+  }
+}
+
+section example_tiles
+
+const tile_a: TileKey = example_tile("code", ShortHash { hex = "0000000a" })
+fn example_tile(layer: text, hash: ShortHash) → TileKey = TileKey {
+  of = StageKey {
+    deliverable = "3k9m2x7q",
+    layer = LayerName { name = language.base.Name { text = layer } }
+  },
+  hash
+}
+
+rule r_only_a_waiting_task_takes_or_drops_a_wait must then (
+  with_wait(running, t(0), t(2)) = running
+  ∧ with_wait(running, t(8), t(0)) = running
+  ∧ without_wait(started, t(1), t(0)) = started
+  ∧ (
+    without_wait(fresh, t(1), t(0)).nodes
+    = {
+      node(0, TaskSlot.waiting, {}),
+      node(1, TaskSlot.waiting, {}),
+      node(2, TaskSlot.waiting, { t(0) })
+    }
+  )
+  ∧ (slotted(fresh, t(0), TaskSlot.closed) = first_closed ∧ with_task(fresh, tile_a, {}).next = 4)
+)
+
+rule r_a_longer_cycle_is_told_whole must then (
+  closes_shortest(chain, t(0), t(2), [t(0), t(2), t(1), t(0)])
+  ∧ ¬ closes_shortest(chain, t(0), t(2), [t(0), t(2), t(1)])
+  ∧ ¬ closes_shortest(chain, t(0), t(2), [t(1), t(2), t(1), t(0)])
+  ∧ ¬ closes_shortest(shortcut, t(0), t(2), [t(0), t(2), t(1), t(0)])
+  ∧ closes_shortest(shortcut, t(0), t(2), [t(0), t(2), t(0)])
+  ∧ ¬ closes_shortest(two_ways, t(0), t(3), [t(0), t(3), t(2), t(1), t(0)])
+  ∧ closes_shortest(two_ways, t(0), t(3), [t(0), t(3), t(1), t(0)])
+  ∧ ¬ closes_shortest(chain, t(0), t(0), none)
+  ∧ ¬ closes_shortest(chain, t(0), t(0), [t(0), t(0), t(0)])
+)
+const started: TaskGraph = slotted(first_closed, t(1), TaskSlot.active)
+const chain: TaskGraph = TaskGraph {
+  next = 3,
+  nodes = {
+    node(0, TaskSlot.waiting, {}),
+    node(1, TaskSlot.waiting, { t(0) }),
+    node(2, TaskSlot.waiting, { t(1) })
+  }
+}
+const two_ways: TaskGraph = TaskGraph {
+  next = 4,
+  nodes = chain.nodes ∪ { node(3, TaskSlot.waiting, { t(1), t(2) }) }
+}
+const shortcut: TaskGraph = with_wait(chain, t(2), t(0))
+
+section waiting_on_several
+
+fn waiting_on_all(g: TaskGraph, task: TaskId, deps: list[TaskId]) → TaskGraph
+  | @now, _, [] → now
+  | @now, @id, [@d, ...@rest] → waiting_on_all(with_wait(now, id, d), id, rest)

@@ -1,0 +1,133 @@
+# fair
+via deliver.code { path = "../crates/carrying/fair-rust-tests", adopted = true, lang = rust }
+use std.observed { observed }
+use std.sets
+use std.strings { chars, contains, ends_with, join }
+use language { Deliverable, Design, KindField }
+use language.base { RepoDir, RepoPath, Unreadable }
+use language.code { CodeFiles, ItemKey }
+
+section who_writes_a_crates_tests
+
+pub const accepted_tests: KindField = KindField { name = "accepted_tests", default = true }
+
+pub fn accepts(design: Design, code: Deliverable) → bool = (
+  ∃ verify ∈ design.deliverables
+  · verify.kind = "verify" ∧ verify.truth(accepted_tests) ∧ covers(design, verify, code)
+)
+  rule a_crate_no_accepting_verify_covers_keeps_its_own_tests must when (
+    ∀ verify ∈ design.deliverables
+    · verify.kind ≠ "verify" ∨ ¬ verify.truth(accepted_tests) ∨ ¬ covers(design, verify, code)
+  ) then ¬ result
+
+pub fn covers(design: Design, verify: Deliverable, code: Deliverable) → bool = (
+  is_rust(code)
+  ∧ (∃ node ∈ design.nodes · design.holds_part(code, node) ∧ design.holds_part(verify, node))
+)
+  rule both_must_hold_the_node must when (
+    ∀ node ∈ design.nodes · ¬ (design.holds_part(code, node) ∧ design.holds_part(verify, node))
+  ) then ¬ result
+  rule a_crate_of_another_language_is_never_covered must when (
+    code.choice_of("lang") ∉ { none, "rust" }
+  ) then ¬ result
+
+fn is_rust(code: Deliverable) = code.choice_of("lang") ∈ { none, "rust" }
+
+section where_accepted_tests_live
+
+pub const accepted_module: text = "accepted_tests"
+
+pub fn accepted_file(krate: RepoDir, file: RepoPath) → bool = is_accepted(below(krate, file))
+
+fn is_accepted(steps: list[text]) → bool = (
+  first(steps) = "src"
+  ∧ (
+    nth(steps, length(steps) - 1) = accepted_module ++ ".rs"
+    ∨ nth(steps, length(steps) - 2) = accepted_module
+  )
+)
+
+pub rule a_listing_and_the_files_beside_it_are_accepted must then (
+  ∀ folder, name ∈ text
+  · (
+    is_accepted(["src", folder, accepted_module ++ ".rs"])
+    ∧ is_accepted(["src", folder, accepted_module, name])
+    ∧ ¬ is_accepted(["tests", folder, accepted_module ++ ".rs"])
+    ∧ (
+      is_accepted(["src", folder, name])
+      ⇒ folder = accepted_module ∨ name = accepted_module ++ ".rs"
+    )
+  )
+)
+
+fn below(krate: RepoDir, file: RepoPath) → list[text] ∈ list[text] where (
+  (∀ step ∈ self · ¬ contains(step, "/"))
+  ∧ (
+    match krate.steps
+    | none → join(self, "/") = file.steps
+    | @folder → (
+      match starts_with(file.steps, folder ++ "/")
+      | true → folder ++ "/" ++ join(self, "/") = file.steps
+      | false → self = []
+    )
+  )
+)
+
+pub fn slug_of_dir(dir: RepoDir) → text ∈ text where (
+  length(self) = length(folder_name(dir))
+  ∧ (
+    ∀ at ∈ 0 .. length(self) - 1
+    · nth(chars(self), at) = slug_letter(nth(chars(folder_name(dir)), at))
+  )
+)
+
+fn folder_name(dir: RepoDir) → text ∈ text where (
+  ¬ contains(self, "/")
+  ∧ (match dir.steps | none → self = "" | @steps → self = steps ∨ ends_with(steps, "/" ++ self))
+)
+
+const slug_letters: text = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+fn slug_letter(letter: text?) → text? = (
+  match letter | none → none | @one → (match contains(slug_letters, one) | true → one | false → "_")
+)
+
+section what_the_outside_tests_name
+
+pub fn named_outside(reading: CodeFiles, dir: RepoDir, items: list[ItemKey]) → Result[
+  set[ItemKey],
+  Unreadable
+] = (
+  match integration_tests(reading, dir)
+  | Result.err { @error } → Result.err { error }
+  | Result.ok { value = @tests } → Result.ok {
+    value = (
+      each item ∈ sets.set_of(items)
+      where (
+        ∃ held ∈ tests
+        · resolves_to(reading, dir, held, item) ∨ calls_unresolved(reading, held, item)
+      )
+      · item
+    )
+  }
+)
+  rule it_answers_for_the_items_asked_alone must then (
+    match result | Result.ok { value = @named } → named ⊆ sets.set_of(items) | _ → true
+  )
+
+fn integration_tests(reading: CodeFiles, dir: RepoDir) → Result[set[ItemKey], Unreadable] ∈ Result[
+  set[ItemKey],
+  Unreadable
+] where (
+  match self
+  | Result.ok { value = @tests } → (
+    ∀ held ∈ tests · first(below(dir, RepoPath { steps = held.path })) = "tests"
+  )
+  | _ → true
+)
+
+fn resolves_to(reading: CodeFiles, dir: RepoDir, held: ItemKey, item: ItemKey) → bool ∈ bool
+  via observed
+
+fn calls_unresolved(reading: CodeFiles, held: ItemKey, item: ItemKey) → bool ∈ bool
+  via observed

@@ -1,0 +1,231 @@
+# fair
+use std.sets
+use std.sets { precedes, set_of }
+use language.base { NonNeg }
+
+section what_every_cut_keeps
+
+fn held(tree: Part, c: Cut) → list[Key] = flatten(each k ∈ c.tile.held · tree.leaves([k]))
+
+fn holds_all(tree: Part, out: list[Cut]) = (
+  flatten(each c ∈ out · held(tree, c)) = all_leaves(tree)
+  ∧ (∀ c ∈ out · c.tile.held ≠ [] ∧ (∀ k ∈ c.tile.held · tree.leaves([k]) ≠ []))
+)
+
+fn fits(tree: Part, room: NonNeg, leaves: list[Key]) = (
+  weight(tree, leaves) ≤ room ∨ length(leaves) = 1
+)
+
+fn all_fit(tree: Part, room: NonNeg, out: list[Cut]) = ∀ c ∈ out · fits(tree, room, held(tree, c))
+
+fn bound_by_first(tree: Part, t: Tile) = ∀ k ∈ take(t.held, 1) · t.within = top_of(tree, k)
+
+fn all_bound(tree: Part, out: list[Cut]) = ∀ c ∈ out · bound_by_first(tree, c.tile)
+
+section what_stands_from_the_last_cut
+
+fn parts_weight(tree: Part, parts: list[Key]) → NonNeg = (
+  sum k ∈ parts · weight(tree, tree.leaves([k]))
+)
+
+fn overfull(tree: Part, room: NonNeg, t: Tile) = (
+  parts_weight(tree, t.held) > room ∧ length(tree.leaves(t.held)) > 1
+)
+
+fn standing(tree: Part, room: NonNeg, settled: list[Tile]) → list[Tile] = (
+  each t ∈ settled where ¬ overfull(tree, room, t) ∧ tree.leaves(t.held) ≠ [] · t
+)
+
+fn named(tree: Part, tiles: list[Tile]) → list[Key] = flatten(each t ∈ tiles · tree.leaves(t.held))
+
+fn free(tree: Part, room: NonNeg, settled: list[Tile], t: Tile) → list[Key] = (
+  each k ∈ tree.leaves([t.within]) where k ∉ named(tree, standing(tree, room, settled)) · k
+)
+
+fn stretch(tree: Part, t: Tile) → list[Key] = (
+  each k ∈ all_leaves(tree)
+  where (
+    k ∈ tree.leaves(t.held)
+    ∨ (
+      (∃ a ∈ tree.leaves(t.held) · precedes(all_leaves(tree), a, k))
+      ∧ (∃ b ∈ tree.leaves(t.held) · precedes(all_leaves(tree), k, b))
+    )
+  )
+  · k
+)
+
+fn undisturbed(tree: Part, room: NonNeg, settled: list[Tile], t: Tile) = (
+  (count s ∈ standing(tree, room, settled) · ∃ k ∈ tree.leaves(s.held) · k ∈ tree.leaves(t.held))
+  = 1
+  ∧ (∀ k ∈ stretch(tree, t) · k ∈ tree.leaves(t.held) ∨ k ∈ free(tree, room, settled, t))
+  ∧ fits(tree, room, stretch(tree, t))
+)
+
+fn keeps(tree: Part, room: NonNeg, settled: list[Tile], out: list[Cut]) = (
+  (∀ c ∈ out · c.goes_on = none ∨ (c.goes_on ∈ settled ∧ shared(tree, c, c.goes_on) > 0))
+  ∧ (
+    ∀ t ∈ standing(tree, room, settled)
+    where undisturbed(tree, room, settled, t)
+    · ∃ c ∈ out · c.goes_on = t ∧ keeps_parts(tree, t.held, c.tile.held)
+  )
+)
+
+fn keeps_parts(tree: Part, was: list[Key], now: list[Key]) = (
+  ∀ k ∈ was
+  where tree.leaves([k]) ≠ []
+  · ∃ h ∈ now · h ∈ was ∧ set_of(tree.leaves([k])) ⊆ set_of(tree.leaves([h]))
+)
+
+fn joins_in_bound(tree: Part, room: NonNeg, settled: list[Tile], out: list[Cut]) = (
+  ∀ c ∈ out
+  · (
+    ∀ t ∈ standing(tree, room, settled)
+    · c.goes_on = t ⇒ (∀ k ∈ held(tree, c) · k ∈ tree.leaves(t.held) ∨ k ∈ tree.leaves([t.within]))
+  )
+)
+
+section new_parts_beside_a_tile
+
+fn beside(tree: Part, room: NonNeg, settled: list[Tile], t: Tile, after: bool) → list[Key] = (
+  each k ∈ free(tree, room, settled, t)
+  where (
+    k ∉ stretch(tree, t)
+    ∧ (∃ h ∈ stretch(tree, t) · precedes(all_leaves(tree), h, k)) = after
+    ∧ (
+      ∀ j ∈ all_leaves(tree)
+      · lies_between(all_leaves(tree), k, j, stretch(tree, t)) ⇒ j ∈ free(tree, room, settled, t)
+    )
+  )
+  · k
+)
+
+fn lies_between(order: list[Key], k: Key, j: Key, run: list[Key]) = (
+  j ∉ run
+  ∧ (
+    (precedes(order, k, j) ∧ (∃ h ∈ run · precedes(order, j, h)))
+    ∨ (precedes(order, j, k) ∧ (∃ h ∈ run · precedes(order, h, j)))
+  )
+)
+
+fn joins_beside(tree: Part, room: NonNeg, settled: list[Tile], out: list[Cut]) = (
+  (∀ t ∈ standing(tree, room, settled) · undisturbed(tree, room, settled, t))
+  ⇒ (
+    ∀ t ∈ standing(tree, room, settled)
+    · (
+      joins_before(
+        tree,
+        out,
+        beside(tree, room, settled, t, false),
+        room,
+        weight(tree, stretch(tree, t))
+      )
+      ∧ joins_after(
+        tree,
+        out,
+        t,
+        beside(tree, room, settled, t, true),
+        room,
+        weight(tree, stretch(tree, t) ++ beside(tree, room, settled, t, false))
+      )
+    )
+  )
+)
+
+fn joins_before(tree: Part, out: list[Cut], run: list[Key], room: NonNeg, load: NonNeg) = (
+  weight(tree, run) + load ≤ room ⇒ (∀ c ∈ out · (∃ k ∈ held(tree, c) · k ∈ run) ⇒ c.goes_on ≠ none)
+)
+
+fn joins_after(tree: Part, out: list[Cut], t: Tile, run: list[Key], room: NonNeg, load: NonNeg) = (
+  weight(tree, run) + load ≤ room ⇒ (∃ c ∈ out · c.goes_on = t ∧ (∀ k ∈ run · k ∈ held(tree, c)))
+)
+
+section what_is_cut_afresh
+
+fn afresh(tree: Part, room: NonNeg, c: Cut) = (
+  match c.goes_on | none → true | @t → overfull(tree, room, t)
+)
+
+fn opens(tree: Part, c: Cut, piece: Part) = (
+  all_leaves(piece) ≠ []
+  ∧ take(held(tree, c), length(all_leaves(piece))) = all_leaves(piece)
+  ∧ (piece.key ∈ c.tile.held ∨ is_group(piece))
+)
+
+fn packed(tree: Part, room: NonNeg, out: list[Cut]) = (
+  ∀ pair ∈ zip(out, drop(out, 1))
+  · (
+    afresh(tree, room, pair.0) ∧ afresh(tree, room, pair.1)
+    ⇒ (
+      ∃ piece ∈ parts_in(tree)
+      · (
+        opens(tree, pair.1, piece)
+        ∧ weight(tree, held(tree, pair.0)) + weight(tree, all_leaves(piece)) > room
+      )
+    )
+  )
+)
+
+fn splits_no_part_that_fits(tree: Part, room: NonNeg, out: list[Cut]) = (
+  ∀ p ∈ parts_in(tree)
+  where all_leaves(p) ≠ [] ∧ weight(tree, all_leaves(p)) ≤ room
+  · (
+    (∀ c ∈ out · (∃ k ∈ all_leaves(p) · k ∈ held(tree, c)) ⇒ afresh(tree, room, c))
+    ⇒ (∃ c ∈ out · ∀ k ∈ all_leaves(p) · k ∈ held(tree, c))
+  )
+)
+
+fn names_whole(tree: Part, room: NonNeg, out: list[Cut]) = (
+  ∀ c ∈ out
+  where afresh(tree, room, c) ∧ weight(tree, held(tree, c)) ≤ room
+  · (
+    ∀ p ∈ parts_in(tree)
+    where ¬ is_group(p) ∧ all_leaves(p) ≠ []
+    · (
+      set_of(all_leaves(p)) ⊆ set_of(held(tree, c))
+      ⇒ (∃ k ∈ c.tile.held · set_of(all_leaves(p)) ⊆ set_of(tree.leaves([k])))
+    )
+  )
+)
+
+fn names_joined(tree: Part, out: list[Cut]) = (
+  ∀ c ∈ out
+  · (
+    match c.goes_on
+    | none → true
+    | @was → (
+      ∀ p ∈ parts_in(tree)
+      where ¬ is_group(p) ∧ all_leaves(p) ≠ [] ∧ (∀ k ∈ all_leaves(p) · k ∉ tree.leaves(was.held))
+      · (
+        set_of(all_leaves(p)) ⊆ set_of(held(tree, c))
+        ⇒ (∃ k ∈ c.tile.held · set_of(all_leaves(p)) ⊆ set_of(tree.leaves([k])))
+      )
+    )
+  )
+)
+
+fn shared(tree: Part, c: Cut, t: Tile) → NonNeg = count k ∈ held(tree, c) · k ∈ tree.leaves(t.held)
+
+fn heirs(tree: Part, room: NonNeg, settled: list[Tile], out: list[Cut]) = (
+  sets.distinct(each c ∈ out where c.goes_on ≠ none · c.goes_on)
+  ∧ (
+    ∀ t ∈ settled
+    where overfull(tree, room, t)
+    · (
+      ∀ c ∈ out
+      where c.goes_on = none ∧ shared(tree, c, t) > 0
+      · ∃ h ∈ out · h.goes_on = t ∧ shared(tree, h, t) ≥ shared(tree, c, t)
+    )
+  )
+)
+
+fn born_of(tree: Part, room: NonNeg, keys: list[Key], out: list[Tile]) = (
+  flatten(each t ∈ out · t.held) = (each k ∈ all_leaves(tree) where k ∈ keys · k)
+  ∧ (
+    ∀ t ∈ out
+    · t.held ≠ [] ∧ bound_by_first(tree, t) ∧ (weight(tree, t.held) ≤ room ∨ length(t.held) = 1)
+  )
+  ∧ (
+    ∀ pair ∈ zip(out, drop(out, 1))
+    · weight(tree, pair.0.held) + weight(tree, take(pair.1.held, 1)) > room
+  )
+)

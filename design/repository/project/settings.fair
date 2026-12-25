@@ -1,0 +1,181 @@
+# fair
+use std.sets
+use std.store
+use language.base { BranchName, ModelName, Name, RepoPath }
+
+section what_every_clone_shares
+
+const scratch: BranchName = BranchName { name = "fair/scratch" }
+store.file settings_file {
+  path = "design/meta/settings.toml",
+  holds = Settings,
+  format = store.format.toml
+}
+pub record Settings {
+  mode: Mode = native,
+  scratch_branch: BranchName = scratch,
+  models: map[Name, ModelName] = {},
+  reader_model: ModelName? = none via wire_name { name = "model_reader" },
+  imports: map[Name, ProjectImport] = {}
+}
+pub record ProjectImport { path: path, version: text }
+
+fn job_branch(
+  head: BranchName?,
+  defaults: set[BranchName],
+  settings: Settings,
+  taken: set[BranchName]
+) → Result[BranchName, ProjectRefused] = (
+  match head
+  | none → Result.err { error = ProjectRefused.detached_head }
+  | @branch when branch ∉ defaults → Result.ok { value = branch }
+  | _ → (
+    match settings.scratch_branch ∈ taken
+    | true → Result.err { error = ProjectRefused.scratch_checked_out }
+    | false → Result.ok { value = settings.scratch_branch }
+  )
+)
+  rule r_a_host_never_takes_a_branch_another_checkout_has must then (
+    match head
+    | none → result is err
+    | @branch → (
+      match result
+      | Result.ok { @value } → value = branch ∨ value ∉ taken
+      | _ → branch ∈ defaults ∧ settings.scratch_branch ∈ taken
+    )
+  )
+  rule r_a_host_commits_on_a_default_branch_only_by_the_settings_word must then (
+    match result
+    | Result.ok { @value } → value ∈ defaults ⇒ value = settings.scratch_branch
+    | _ → true
+  )
+
+section what_this_machine_sets
+
+store.file local_file {
+  path = ".fairbanks/local.toml",
+  holds = WrittenMachine,
+  format = store.format.toml
+}
+pub record WrittenMachine {
+  worker_cap: Count? = none,
+  check_concurrency: Count? = none,
+  check_timeout_secs: Count? = none,
+  target_cap_gib: Count? = none,
+  check_wrapper: list[text] = [],
+  cache_env: map[text, text] = {},
+  orchestrator: list[text]? = none
+}
+pub record Machine { worker_cap: Count = 4, checks: CheckLimits = CheckLimits {} }
+  pub op read(checkout: WrittenMachine?, main: WrittenMachine?) → Machine = (
+    match checkout
+    | none → (match main | none → Machine {} | @file → machine_of(file))
+    | @file → machine_of(file)
+  )
+    rule read_takes_one_file_whole must then (
+      match checkout
+      | none → (match main | none → result = Machine {} | @file → result = machine_of(file))
+      | @file → result = machine_of(file)
+    )
+  pub op orchestrator(
+    checkout: WrittenMachine?,
+    main: WrittenMachine?,
+    user: list[text]?
+  ) → OrchestratorCommand? = orchestrator(
+    orchestrator_of(match checkout | none → none | @file → file.orchestrator),
+    orchestrator_of(match main | none → none | @file → file.orchestrator),
+    orchestrator_of(user)
+  )
+fn machine_of(file: WrittenMachine) → Machine = Machine {
+  worker_cap = match file.worker_cap | none → Machine {}.worker_cap | @cap → cap,
+  checks = CheckLimits {
+    concurrency = match file.check_concurrency | none → CheckLimits {}.concurrency | @most → most,
+    wrapper = file.check_wrapper,
+    env = file.cache_env,
+    timeout_secs = (
+      match file.check_timeout_secs | none → CheckLimits {}.timeout_secs | @most → most
+    ),
+    target_cap_gib = match file.target_cap_gib | none → CheckLimits {}.target_cap_gib | @cap → cap
+  }
+}
+  rule r_an_empty_file_sets_nothing must then file = WrittenMachine {} ⇒ result = Machine {}
+fn orchestrator_of(words: list[text]?) → Orchestrator = (
+  match words
+  | none → Orchestrator.absent
+  | [] → Orchestrator.disabled
+  | [@program, ...@args] → Orchestrator.set { command = OrchestratorCommand { program, args } }
+)
+pub opaque record CheckLimits {
+  concurrency: Count = 2,
+  wrapper: list[text] = [],
+  env: map[text, text] = {},
+  timeout_secs: Count = 1200,
+  target_cap_gib: Count = 20
+}
+pub type Count = int where self ≥ 1
+
+enum Orchestrator = absent | disabled | set { command: OrchestratorCommand }
+pub opaque record OrchestratorCommand { program: text, args: list[text] }
+fn orchestrator(
+  checkout: Orchestrator,
+  main: Orchestrator,
+  user: Orchestrator
+) → OrchestratorCommand?
+  | Orchestrator.set { @command }, _, _ → command
+  | Orchestrator.absent, Orchestrator.set { @command }, _ → command
+  | Orchestrator.absent, Orchestrator.absent, Orchestrator.set { @command } → command
+  | _, _, _ → none
+  rule r_an_empty_command_in_a_checkout_ends_the_search must then (
+    checkout = Orchestrator.disabled
+    ∨ (checkout = Orchestrator.absent ∧ main = Orchestrator.disabled)
+    ⇒ result = none
+  )
+  rule r_the_narrowest_file_that_names_a_command_decides must then (
+    (match checkout | Orchestrator.set { @command } → result = command | _ → true)
+    ∧ (
+      checkout = Orchestrator.absent
+      ⇒ (
+        (match main | Orchestrator.set { @command } → result = command | _ → true)
+        ∧ (
+          main = Orchestrator.absent
+          ⇒ (match user | Orchestrator.set { @command } → result = command | _ → result = none)
+        )
+      )
+    )
+  )
+rule r_what_this_machine_sets_reaches_no_other_clone must then (
+  ¬ is_local({}, {}, RepoPath { steps = path_text(store.path_of(local_file)) })
+  ∧ is_local({}, {}, RepoPath { steps = path_text(store.path_of(settings_file)) })
+)
+
+section imported_projects
+
+enum Admitted = follow { held: map[Name, path] } | known | cycle | clash
+fn admit(within: list[path], held: map[Name, path], alias: Name, dir: path) → Admitted = (
+  match (
+    dir ∈ within,
+    ∃ name ∈ sets.keys(held) · (name = alias) ≠ (lookup(held, name) = dir),
+    alias ∈ sets.keys(held)
+  )
+  | (true, _, _) → Admitted.cycle
+  | (_, true, _) → Admitted.clash
+  | (_, _, true) → Admitted.known
+  | _ → Admitted.follow { held = naming(held, alias, dir) }
+)
+  rule r_a_project_has_one_name_in_every_design_that_imports_it must then (
+    match result
+    | Admitted.follow { held = @now } → (
+      lookup(now, alias) = dir
+      ∧ (
+        ∀ name ∈ sets.keys(held)
+        · name ≠ alias ∧ lookup(held, name) ≠ dir ∧ lookup(now, name) = lookup(held, name)
+      )
+    )
+    | Admitted.known → lookup(held, alias) = dir
+    | _ → true
+  )
+  rule r_no_project_imports_itself must then dir ∈ within ⇔ result = Admitted.cycle
+fn naming(held: map[Name, path], alias: Name, dir: path) → map[Name, path] ∈ map[Name, path] where (
+  ∀ name ∈ Name
+  · lookup(self, name) = (match name = alias | true → dir | false → lookup(held, name))
+)

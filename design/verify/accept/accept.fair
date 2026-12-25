@@ -1,0 +1,122 @@
+# fair
+via deliver.code { path = "../crates/carrying/fair-accept", adopted = true, lang = rust }
+use std.strings { decimal }
+use foundation.os { Stop }
+use language.base { Unparsed, Word }
+
+section what_a_test_and_a_patch_are
+
+pub enum TestTarget = lib | test { file: text } | bin { name: text } | compile_fail
+  provides Word
+    op word = target_word(this)
+  pub op parse(raw: text) → Result[TestTarget, Unparsed] = target_of(raw)
+
+pub record TestId { krate: text, target: TestTarget, name: text }
+
+pub record ItemPath { krate: text, path: text }
+  provides Word
+    op word = this.krate ++ "::" ++ this.path
+  pub op parse(raw: text) → Result[ItemPath, Unparsed] = item_of(raw)
+
+pub enum TestKind = inline | crate | integration
+  provides Word
+    op word = name_of(this)
+  pub op parse(raw: text) → Result[TestKind, Unparsed] = kind_of(raw)
+
+pub record Scope { kind: TestKind, items: list[ItemPath] }
+
+pub enum Direction = wrong | permitted
+  provides Word
+    op word = name_of(this)
+  pub op parse(raw: text) → Result[Direction, Unparsed] = direction_of(raw)
+
+pub record Patch { direction: Direction, diff: text, claim: text }
+
+section how_tests_run
+
+pub record Workspace { top: path, env: list[(text, text)] = [], stop: Stop? = none }
+  pub op at(top: path) → Workspace = Workspace { top }
+  pub op with_env(self, env: list[(text, text)]) → Workspace = Workspace { ...self, env = env }
+  pub op stopped_by(self, stop: Stop) → Workspace = Workspace { ...self, stop = stop }
+
+pub enum RunOutcome =
+  | unbuilt { src: bool, reason: text }
+  | missing
+  | passed
+  | failed { site: text? }
+  | out_of_scope { reason: text }
+  | unapplied { reason: text }
+
+pub fn run(workspace: Workspace, tests: list[TestId], patch: Patch?, scopes: list[Scope]) → list[
+  (TestId, RunOutcome)
+] = (
+  match patch
+  | none → outcomes(prepared(workspace, tests, scopes), Lints.as_written, tests)
+  | @change → outcomes(
+    patched(prepared(workspace, tests, scopes), change, scopes),
+    Lints.capped,
+    tests
+  )
+)
+  rule each_test_is_answered_in_its_place must then (
+    length(result) = length(tests)
+    ∧ (
+      ∀ i ∈ 0 .. length(tests) - 1
+      · match nth(result, i) | none → false | @end → end.0 = nth(tests, i)
+    )
+  )
+  rule a_patch_that_was_refused_says_so_for_every_test must when patch ≠ none then (
+    match patched(prepared(workspace, tests, scopes), patch, scopes)
+    | Result.err { @error } → (∀ end ∈ result · end.1 = error)
+    | _ → true
+  )
+
+pub fn run_on_stubs(workspace: Workspace, tests: list[TestId], scopes: list[Scope]) → list[
+  (TestId, RunOutcome)
+] = outcomes(prepared(workspace, tests, scopes), Lints.capped, tests)
+
+section how_statements_are_judged
+
+pub record Statement {
+  id: text,
+  text: text,
+  class: text,
+  obligation: text,
+  compile_fail: bool,
+  cost: bool,
+  fingerprint: text,
+  tied: list[ItemPath]
+}
+
+pub enum Verdict =
+  | upheld { why: text }
+  | slip { why: text }
+  | contrived { why: text }
+  | typed { by: text, why: text }
+  | overturned { why: text }
+  pub op call(self) → text
+    | Verdict.upheld { etc } → "upheld"
+    | Verdict.slip { etc } → "slip"
+    | Verdict.contrived { etc } → "contrived"
+    | Verdict.typed { by = @named, etc } → "typed:" ++ named
+    | Verdict.overturned { etc } → "overturned"
+  pub op rationale(self) → text = self.why
+  pub op read(direction: Direction, call: text, why: text) → Result[Verdict, Unparsed] = verdict_of(
+    direction,
+    call,
+    why
+  )
+
+pub enum Failure = code { why: text } | test { why: text }
+  pub op call(self) → text
+    | Failure.code { etc } → "code"
+    | Failure.test { etc } → "test"
+  pub op rationale(self) → text = self.why
+  pub op read(call: text, why: text) → Result[Failure, Unparsed] = (
+    match call
+    | "code" → Result.ok { value = Failure.code { why } }
+    | "test" → Result.ok { value = Failure.test { why } }
+    | _ → Result.err {
+      error = Unparsed { what = "ruling on a failure on the real code", text = call }
+    }
+  )

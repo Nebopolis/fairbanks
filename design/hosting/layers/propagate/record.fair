@@ -1,0 +1,171 @@
+# fair
+use language.base { Blob, NodeKey, Oid, RepoPath, ShortHash }
+use hosting.layers { StageKey, UnitKey }
+use std.sets { keys }
+use std.store
+
+section how_a_land_moves_it
+
+pub enum Written = holds { blob: Oid[Blob] } | gone
+
+pub record Land {
+  units: map[LayerUnit, Inputs],
+  written: map[RepoPath, Written],
+  by: map[RepoPath, StageKey]
+}
+
+fn output_after(was: CarryRecord, land: Land, path: RepoPath) → CarriedOutput? = (
+  match lookup(land.written, path)
+  | none → lookup(was.outputs, path)
+  | Written.gone → none
+  | Written.holds { @blob } → CarriedOutput { blob = blob, by = lookup(land.by, path) }
+)
+
+fn lands(was: CarryRecord, land: Land, now: CarryRecord) = (
+  now.agreed = was.agreed
+  ∧ (
+    ∀ at ∈ LayerUnit
+    · now.part(at) = (match lookup(land.units, at) | none → was.part(at) | @digest → digest)
+  )
+  ∧ (∀ path ∈ RepoPath · lookup(now.outputs, path) = output_after(was, land, path))
+)
+
+fn leaves(was: CarryRecord, stage: StageKey, now: CarryRecord) = (
+  now.agreed = was.agreed
+  ∧ (
+    ∀ at ∈ LayerUnit · now.part(at) = (match at.stage = stage | true → none | false → was.part(at))
+  )
+  ∧ (
+    ∀ path ∈ RepoPath
+    · (
+      lookup(now.outputs, path)
+      = (
+        match lookup(was.outputs, path)
+        | none → none
+        | @out → (match out.by = stage | true → none | false → out)
+      )
+    )
+  )
+)
+
+fn proves_gone(works: Works, at: LayerUnit) = (
+  match lookup(works.stages, at.stage) | none → false | @w → at.unit ∉ keys(w.units)
+)
+
+fn prunes(was: CarryRecord, works: Works, now: CarryRecord) = (
+  now.agreed = was.agreed
+  ∧ now.outputs = was.outputs
+  ∧ (
+    ∀ at ∈ LayerUnit
+    · now.part(at) = (match proves_gone(works, at) | true → none | false → was.part(at))
+  )
+)
+
+pub fn outputs(r: CarryRecord) → map[RepoPath, CarriedOutput] = r.outputs
+
+section what_a_person_agreed_to
+
+pub fn agree(
+  r: CarryRecord,
+  folds: map[NodeKey, ShortHash],
+  now: map[NodeKey, ShortHash],
+  inputs: map[NodeKey, ShortHash]
+) → CarryRecord
+  rule an_agreement_holds_only_at_the_fold_it_was_given_for must then (
+    result.parts = r.parts
+    ∧ result.outputs = r.outputs
+    ∧ (
+      ∀ n ∈ NodeKey
+      · (
+        lookup(result.agreed, n)
+        = (
+          match (lookup(folds, n), lookup(inputs, n))
+          | (@fold, @input) when fold ≠ none ∧ input ≠ none ∧ lookup(now, n) = fold → input
+          | _ → lookup(r.agreed, n)
+        )
+      )
+    )
+  )
+
+pub fn still_agreed(r: CarryRecord, inputs: map[NodeKey, ShortHash]) → set[NodeKey] = (
+  each n ∈ keys(r.agreed) where lookup(r.agreed, n) = lookup(inputs, n) · n
+)
+
+pub fn waits_or_agreed(
+  r: CarryRecord,
+  inputs: map[NodeKey, ShortHash],
+  waiting: set[NodeKey]
+) → set[NodeKey] = waiting ∪ still_agreed(r, inputs)
+
+pub fn prune_agreements(r: CarryRecord, inputs: map[NodeKey, ShortHash]) → CarryRecord
+  rule what_a_land_changed_is_asked_again must then (
+    keys(result.agreed) = still_agreed(r, inputs)
+    ∧ (∀ n ∈ keys(result.agreed) · lookup(result.agreed, n) = lookup(r.agreed, n))
+    ∧ result.parts = r.parts
+    ∧ result.outputs = r.outputs
+  )
+
+section how_it_is_kept
+
+const carry_header: text = "# fair-carry 2"
+
+const retired_header: text = "# fair-carry 1"
+
+store.file carry { path = ".fair/carry", holds = CarryRecord, format = rows, version = 2 }
+
+store.file findings { path = ".fair/findings", holds = Rows, format = rows, version = 1 }
+
+const engine_files: set[path] = { store.path_of(carry), store.path_of(findings) }
+
+rule r_the_record_and_the_rows_are_two_files must then length(engine_files) = 2
+
+pub enum RecordFault = version | cells | layer | `unit` | digest | output | agreement
+
+enum FileRead = holds_none | readable | refused { line: int, fault: RecordFault }
+
+fn record_read(first: (int, text)?, faults: list[(int, RecordFault)]) → FileRead
+  | none, _ → FileRead.holds_none
+  | (_, @line), _ when line = retired_header → FileRead.holds_none
+  | (@at, @line), _ when line ≠ carry_header → FileRead.refused {
+    line = at,
+    fault = RecordFault.version
+  }
+  | _, [] → FileRead.readable
+  | _, [(@line, @fault), etc] → FileRead.refused { line, fault }
+
+pub enum PropagateError =
+  | layer
+  | declared
+  | project
+  | `record` { line: int, fault: RecordFault }
+  | findings_version
+
+pub fn read_record(first: (int, text)?, faults: list[(int, RecordFault)]) → PropagateError? = (
+  match record_read(first, faults)
+  | FileRead.refused { @line, @fault } → PropagateError.record { line, fault }
+  | _ → none
+)
+
+const findings_header: text = "# fair-findings 1"
+
+const conflict_marks: set[text] = { "<<<<<<<", "=======", ">>>>>>>" }
+
+pub record RowsRead { version_bad: bool, reads_rows: bool, unread_first: bool }
+
+pub fn rows_read(first: text?) → RowsRead
+  | none → RowsRead { version_bad = false, reads_rows = false, unread_first = false }
+  | @line when (∃ m ∈ conflict_marks · starts_with(line, m)) → RowsRead {
+    version_bad = false,
+    reads_rows = false,
+    unread_first = true
+  }
+  | @line → RowsRead {
+    version_bad = line ≠ findings_header,
+    reads_rows = line = findings_header,
+    unread_first = false
+  }
+
+rule r_a_findings_file_that_does_not_read_is_never_taken_for_empty must then (
+  ∀ line ∈ text
+  · rows_read(line).version_bad ∨ rows_read(line).reads_rows ∨ rows_read(line).unread_first
+)

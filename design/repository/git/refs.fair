@@ -1,0 +1,106 @@
+# fair
+use std.sets
+use language.base { ObjectId, Oid }
+
+section refs_moved_in_one_transaction
+
+enum RefsMoved = moved { refs: map[RefName, ObjectId] } | stale
+
+fn move_name(one: RefMove) → RefName
+  | RefMove.point { @name, etc } → name
+  | RefMove.move { @name, etc } → name
+  | RefMove.delete { @name } → name
+
+fn move_target(one: RefMove) → ObjectId?
+  | RefMove.point { @to, etc } → to
+  | RefMove.move { @to, etc } → to.object()
+  | RefMove.delete { etc } → none
+
+fn move_expects(refs: map[RefName, ObjectId], one: RefMove) → bool = (
+  match one
+  | RefMove.move { @name, @was, etc } → (
+    match was
+    | none → lookup(refs, name) = none ∨ move_done(refs, one)
+    | @w → lookup(refs, name) = w.object()
+  )
+  | _ → true
+)
+
+fn move_done(refs: map[RefName, ObjectId], one: RefMove) → bool = (
+  lookup(refs, move_name(one)) = move_target(one)
+)
+
+fn applied(refs: map[RefName, ObjectId], moves: list[RefMove]) → map[RefName, ObjectId] ∈ map[
+  RefName,
+  ObjectId
+] where (
+  (∀ m ∈ moves · ∃ last ∈ moves · move_name(last) = move_name(m) ∧ move_done(self, last))
+  ∧ (
+    ∀ name ∈ sets.keys(refs) ∪ sets.keys(self)
+    · ¬ (∃ m ∈ moves · move_name(m) = name) ⇒ lookup(self, name) = lookup(refs, name)
+  )
+)
+
+fn refs_moved(refs: map[RefName, ObjectId], moves: list[RefMove]) → RefsMoved = (
+  match (∀ m ∈ moves · move_expects(refs, m))
+  | true → RefsMoved.moved { refs = applied(refs, moves) }
+  | false → (
+    match (∀ m ∈ moves · move_done(refs, m))
+    | true → RefsMoved.moved { refs }
+    | false → RefsMoved.stale
+  )
+)
+
+fn moved_or_kept(
+  refs: map[RefName, ObjectId],
+  moves: list[RefMove],
+  later: map[RefName, ObjectId],
+  result: Result[none, GitError]
+) → bool = (
+  match (refs_moved(refs, moves), result)
+  | (RefsMoved.moved { refs = @all }, Result.ok { etc }) → later = all
+  | (RefsMoved.moved { etc }, Result.err { @error }) → later = refs ∧ error.cause is Cause.store
+  | (RefsMoved.stale, Result.ok { etc }) → false
+  | (RefsMoved.stale, Result.err { @error }) → (
+    later = refs
+    ∧ (
+      ∃ m ∈ moves · ¬ move_expects(refs, m) ∧ error.cause = Cause.ref_moved { name = move_name(m) }
+    )
+  )
+)
+
+fn refs_listed[K](
+  repo: Repo,
+  dir: RefName,
+  result: Result[list[RefUnder[Oid[K]]], GitError]
+) → bool = (
+  match result
+  | Result.ok { value = @found } → (
+    sets.set_of(each u ∈ found · u.name)
+    = (each name ∈ sets.keys(repo.refs) where ref_steps_under(name, dir) ≠ none · name)
+    ∧ (
+      ∀ u ∈ found
+      · ref_steps_under(u.name, dir) = u.steps ∧ lookup(repo.refs, u.name) = u.object.object()
+    )
+  )
+  | Result.err { etc } → (∃ name ∈ sets.keys(repo.refs) · ref_steps_under(name, dir) ≠ none)
+)
+
+pub rule a_move_that_already_happened_counts_as_moved must then (
+  ∀ refs ∈ map[RefName, ObjectId]
+  · (
+    ∀ moves ∈ list[RefMove]
+    · (∀ m ∈ moves · move_done(refs, m)) ⇒ refs_moved(refs, moves) is RefsMoved.moved
+  )
+)
+
+pub rule a_ref_that_lost_its_expected_commit_moves_nothing must then (
+  ∀ refs ∈ map[RefName, ObjectId]
+  · (
+    ∀ moves ∈ list[RefMove]
+    · (
+      ∀ m ∈ moves
+      · ¬ move_expects(refs, m) ∧ ¬ move_done(refs, m) ⇒ refs_moved(refs, moves) = RefsMoved.stale
+    )
+  )
+)
