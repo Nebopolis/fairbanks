@@ -1,0 +1,137 @@
+# fair
+via deliver.code { path = "../crates/carrying/fair-target-docs", adopted = true, lang = rust }
+use hosting.layers { Direction, UnitKey }
+use language { DocDiagrams, DocItem }
+use language.base { RepoPath }
+
+section docs_target
+
+record PageKind {
+  name: text,
+  extension: text,
+  config: DocConfig,
+  layers: list[DocsLayer],
+  codes: set[DocsFinding],
+  rows: set[DocRow],
+  kept: text
+}
+const page_kind: PageKind = PageKind {
+  name = "page",
+  extension = markdown_extension,
+  config = DocConfig {},
+  layers = [DocsLayer.doc_map, DocsLayer.document],
+  codes = { DocsFinding.covers, DocsFinding.link, DocsFinding.diagram },
+  rows = { DocRow.doc_behind, DocRow.doc_uncovered },
+  kept = "docs"
+}
+enum DocsLayer = doc_map | document
+  op upstream(self) → DocsLayer?
+    | DocsLayer.doc_map → none
+    | DocsLayer.document → DocsLayer.doc_map
+  op asks_worker(self, direction: Direction, target: DocTarget) → bool
+    | DocsLayer.doc_map, @d, @t → d = Direction.carry ∧ t.is_folder()
+    | DocsLayer.document, @d, _ → d ≠ Direction.import
+enum DocsFinding = covers | link | diagram
+enum DocRow = doc_behind | doc_uncovered
+
+rule r_a_layer_runs_after_its_upstream must then (
+  ∀ l ∈ DocsLayer
+  · match l.upstream() | none → first(page_kind.layers) = l | @up → [up, l] = page_kind.layers
+)
+rule r_the_kind_declares_every_code_and_row must then (
+  (∀ c ∈ DocsFinding · c ∈ page_kind.codes) ∧ (∀ r ∈ DocRow · r ∈ page_kind.rows)
+)
+
+rule r_only_a_folder_is_planned must then (
+  ∀ t ∈ DocTarget
+  · DocsLayer.asks_worker(DocsLayer.doc_map, Direction.carry, t) ⇔ plan_unit(t, [], [], none) ≠ none
+)
+rule r_no_worker_adopts_a_page must then (
+  ∀ l ∈ DocsLayer · ∀ t ∈ DocTarget · ¬ l.asks_worker(Direction.import, t)
+)
+
+section the_two_layers
+
+component doc_map_layer
+  fn doc_map_owes(l: DocLayout) → DocUnit? = plan_unit(
+    l.target,
+    l.items,
+    l.indexed(l.target.config.kind ∈ DocKind.hub),
+    l.refusal
+  )
+  fn doc_map_seeds(saved: DocPlan?, s: PlanStart) → DocPlan = (
+    match saved | none → seed_plan(s.target, s.items, s.ties) | @plan → plan
+  )
+  fn doc_map_refuses(offered: PlanFor) → set[PlanProblem] = validate_plan(offered)
+
+component document_layer
+  fn document_pages(saved: DocPlan?, s: PlanStart, diagrams: DocDiagrams) → list[
+    ResolvedPage
+  ] = resolved(plan_of(saved, s), s.target, s.items, diagrams)
+  fn document_owes(l: DocLayout) → list[DocUnit] = units(l)
+  fn document_tells(l: DocLayout, d: Direction, stale: set[UnitKey]) → Brief = brief(l, d, stale)
+  fn document_refuses(d: Direction, l: DocLayout, p: ResolvedPage, t: PageTask) → set[
+    PageProblem
+  ] = (
+    match d ∈ { Direction.carry, Direction.finish }
+    | true → check_submission(job_of(l, p, t))
+    | false → {}
+  )
+  fn document_polishes(l: DocLayout) → bool = (
+    l.target.config.polish ∧ l.refusal = none ∧ l.pages ≠ []
+  )
+  fn polish_may_edit(l: DocLayout, live: set[RepoPath]) → set[RepoPath] = (
+    each f ∈ live where l.target.owns_markdown(f) · f
+  )
+  fn document_lands(land: DocLand) → Landed = after_land(land)
+  fn document_stands(land: StandingLand) → AtLand = at_land(land)
+  fn document_leaves(left: set[RepoPath]) → set[(DocRow, RepoPath)] = removed(left)
+  fn document_takes_edit(l: DocLayout, path: RepoPath, was: Cut, now: Cut) → set[
+    UnitKey
+  ]? = units_of_edit(l, path, was, now)
+  fn document_finds(l: DocLayout, live: list[ReadPage]) → set[DocsFinding] = (
+    match l.refusal ≠ none
+    | true → { DocsFinding.covers }
+    | false → (
+      (match (∃ p ∈ live · p.has_bad_link()) | true → { DocsFinding.link } | false → {})
+      ∪ (match (∃ p ∈ live · p.has_bad_diagram()) | true → { DocsFinding.diagram } | false → {})
+    )
+  )
+
+section what_a_page_promises
+
+rule r_an_accepted_page_says_what_its_items_say must then (
+  ∀ job ∈ PageJob
+  · (
+    match job.page
+    | none → check_submission(job) ≠ {}
+    | @page → (
+      check_submission(job) = {}
+      ⇒ (
+        ∀ due ∈ job.due · due.places ≠ {} ∧ due.states_consts ⇒ states_every_const(page.cut(), due)
+      )
+    )
+  )
+)
+rule r_an_accepted_page_leaves_other_sections_alone must then (
+  ∀ job ∈ PageJob
+  · check_submission(job) = {} ∧ job.edits_only_due ⇒ job.changed_units ⊆ job.due_units
+)
+rule r_a_complete_page_ties_every_item must then (
+  ∀ l ∈ SingleLand
+  · (
+    l.coverage = DocCoverage.complete
+    ⇒ (∀ row ∈ l.planned · ∃ kept ∈ land_ties(l) · kept.node = row.node)
+  )
+)
+rule r_a_heading_a_person_chose_stands must then (
+  ∀ l ∈ SingleLand
+  · (
+    ∀ row ∈ l.existing
+    · row.heading ∈ l.live ∧ (∃ p ∈ l.planned · p.node = row.node) ⇒ row ∈ land_ties(l)
+  )
+)
+rule r_a_standing_edit_keeps_the_page_and_says_so must then (
+  ∀ l ∈ StandingLand
+  · DocRow.doc_behind ∈ at_land(l).rows ⇒ l.whole_stands ∧ l.behind ⊆ at_land(l).counted_carried
+)

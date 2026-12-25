@@ -1,0 +1,109 @@
+# fair
+use language.base { CallAgain, Failure, Fails, JobHash, SaidFailure }
+use hosting.changes { ChangeId, RowId }
+use workers.agent { SessionId }
+
+section why_a_call_failed
+
+pub enum Error =
+  | not_found { what: Unfound }
+  | refused { why: CallRefused }
+  | stopped { how: Halted }
+  | invalid { unread: Unread }
+  | unparked { sessions: list[(SessionId, SaidFailure)] }
+  | failed { said: SaidFailure }
+  via wire { case = snake }
+  provides Fails
+    op failure = error_failure(this)
+
+fn error_failure(e: Error) → Failure
+  | Error.not_found { etc } → Failure.not_found
+  | Error.refused { etc } → Failure.refused
+  | Error.stopped { etc } → Failure.stopped
+  | Error.invalid { etc } → Failure.invalid
+  | Error.unparked { etc } → Failure.process
+  | Error.failed { @said } → said.kind
+
+  rule r_only_another_partys_failure_borrows_a_kind must then (
+    match e
+    | Error.failed { @said } → result = said.kind
+    | Error.unparked { etc } → result = Failure.process
+    | _ → (
+      (result = Failure.not_found ⇔ e is not_found)
+      ∧ (result = Failure.refused ⇔ e is refused)
+      ∧ (result = Failure.stopped ⇔ e is stopped)
+      ∧ (result = Failure.invalid ⇔ e is invalid)
+    )
+  )
+
+pub enum Unfound =
+  | event { id: EventId }
+  | change { id: ChangeId }
+  | worker { id: SessionId }
+  | row { id: RowId }
+  | leftovers { job: JobHash }
+  | open_event { id: EventId }
+  | slot { id: SlotId }
+  via wire { case = snake }
+
+pub enum Halted =
+  | host
+  | finished
+  | unlaunched
+  | unended
+  | unanswered { why: SaidFailure }
+  | unlistened
+  | closed
+  via wire { case = snake }
+
+pub enum Unread = misnamed | wire | protocol_version { found: int?, expected: int }
+  via wire { case = snake }
+
+pub enum CallRefused =
+  | state
+  | report
+  | unheld
+  | no_worker
+  | worker_speaks
+  | not_reader
+  | no_design_tool
+  | not_briefed
+  | invalid_draft
+  | confirm_discard
+  | stale_evidence
+  | check_unheld
+  | not_reviewer
+  | review
+  | review_paused
+  | no_tip
+  | unrelated
+  | unforked
+  | not_question { event: EventId }
+  | not_offered { event: EventId, choice: EventChoice }
+  | person_choice { event: EventId, choice: EventChoice }
+  | nothing_to_reverse { event: EventId }
+  | nothing_runs
+  | not_in_session { mode: HostMode }
+  | no_checkout
+  | not_checkout_root
+  | no_design
+  | nested_project
+  | mode_ran { mode: HostMode }
+  | checkout { said: SaidFailure, again: CallAgain? }
+  | job_checked_out { job: JobHash }
+  | main_held
+  | no_socket
+  | no_layer_applies { row: RowId }
+  | not_landed { change: ChangeId }
+  | claim_held
+  | `stream`
+  | apply_alone
+  | run_unscoped
+  | unscoped
+  | review_of
+  | no_why
+  | slot_already_bound { slot: SlotId }
+  | worker_already_bound { worker: SessionId }
+  | not_external
+  | ambiguous_worker { workers: list[SessionId] }
+  via wire { case = snake }
