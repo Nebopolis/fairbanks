@@ -132,7 +132,6 @@ pub(crate) enum Leaving {
 }
 
 impl Leaving {
-    /// The kind of commit it lands.
     /// Whether the settle whose evidence it is owes rows, none where it is no settle's evidence.
     #[cfg(test)]
     pub(crate) fn owes_rows(&self) -> Option<bool> {
@@ -142,6 +141,7 @@ impl Leaving {
         }
     }
 
+    /// The kind of commit it lands.
     pub(crate) fn kind(&self) -> JobCommit {
         JobCommit(match self {
             Leaving::Change { .. } => JobCommitKind::Change,

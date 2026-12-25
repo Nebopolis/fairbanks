@@ -1,21 +1,43 @@
 //! What the settle of each story did, as a trace of the design's machine `hosting.changes.settle_moves`: written where `FAIR_TRACES` names a folder, and kept nowhere else.
 
-use std::io::Write as _;
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use fair_form::Whole;
+use fair_os::{Env, LineLog as _};
 use fair_project::ViewCommit;
 
 use crate::Carrying;
 use crate::job::BuildOf;
 use crate::slot::{Came, Settling};
 
+/// One line of the trace, as fair-lang reads it.
+#[derive(serde::Serialize)]
+struct Step<'s> {
+    machine: &'static str,
+    instance: &'s str,
+    state: &'static str,
+    event: String,
+    next: &'static str,
+    fields: &'s BTreeMap<&'static str, Held>,
+    inputs: BTreeMap<&'static str, bool>,
+}
+
+/// What a field of the settle holds.
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(untagged)]
+enum Held {
+    Count(usize),
+    Is(bool),
+}
+
 /// A host's settle as the design names it, with what tells one event of it from another.
 #[derive(Clone, PartialEq, Eq)]
 struct Stands {
     state: &'static str,
-    /// The fields the code holds in that state, as JSON.
-    fields: String,
+    /// The fields the code holds in that state.
+    fields: BTreeMap<&'static str, Held>,
     tip: Option<ViewCommit>,
     /// Whether the settle's evidence waits to land.
     evidence: bool,
@@ -31,14 +53,17 @@ impl Stands {
         let (state, fields) = match &work.settle {
             Settling::Checking { tip: at, heard, .. } if tip.as_ref() == Some(at) => {
                 let failed = heard.iter().any(|result| !result.outcome().passed());
-                let fields = format!(r#""heard":{},"failed":{failed}"#, heard.len());
-                ("checking", fields)
+                let fields = [
+                    ("heard", Held::Count(heard.len())),
+                    ("failed", Held::Is(failed)),
+                ];
+                ("checking", BTreeMap::from(fields))
             }
             Settling::Settled { at, owing } if tip.as_ref() == Some(at) => {
-                ("settled", format!(r#""owing":{owing}"#))
+                ("settled", BTreeMap::from([("owing", Held::Is(*owing))]))
             }
             Settling::Unsettled | Settling::Checking { .. } | Settling::Settled { .. } => {
-                ("unsettled", String::new())
+                ("unsettled", BTreeMap::new())
             }
         };
         let owed = &carrying.state.lands.owed;
@@ -70,9 +95,10 @@ impl Settles {
     /// The trace of a new job, or the one before it gone on where `carrying` is a job restarted.
     pub(super) fn of(carrying: &Carrying) -> Settles {
         static JOBS: AtomicU32 = AtomicU32::new(0);
-        let to = std::env::var_os("FAIR_TRACES").map(|folder| {
-            let story = std::env::var("NEXTEST_TEST_NAME")
-                .unwrap_or_else(|_| std::process::id().to_string());
+        let told = |name| Env::read::<Whole>(name).present().unwrap();
+        let to = told("FAIR_TRACES").map(|Whole(folder)| {
+            let story = told("NEXTEST_TEST_NAME")
+                .map_or_else(|| std::process::id().to_string(), |Whole(name)| name);
             let job = if carrying.state.tip.is_some() {
                 JOBS.load(Ordering::Relaxed)
             } else {
@@ -125,10 +151,10 @@ impl Settles {
 
     /// The event of a move that named none: the tip moved, or the settle did with it as it was.
     fn moved(&self, now: &Stands) -> Option<Came> {
-        if self.was.tip != now.tip {
-            Some(("tip_moved", Vec::new()))
-        } else {
+        if self.was.tip == now.tip {
             (!self.was.settles_as(now)).then(|| ("commit_seen_past_tip", Vec::new()))
+        } else {
+            Some(("tip_moved", Vec::new()))
         }
     }
 
@@ -138,21 +164,15 @@ impl Settles {
         let (Some((event, brings)), Some((file, instance))) = (came, &self.to) else {
             return;
         };
-        let brings: Vec<String> = (brings.iter())
-            .map(|(name, value)| format!(r#""{name}":{value}"#))
-            .collect();
-        let line = format!(
-            r#"{{"machine":"hosting.changes.settle_moves","instance":"{instance}","state":"{}","event":"hosting.changes.SettleEvent.{event}","next":"{}","fields":{{{}}},"inputs":{{{}}}}}"#,
-            was.state,
-            self.was.state,
-            self.was.fields,
-            brings.join(","),
-        );
-        let mut file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(file)
-            .unwrap();
-        writeln!(file, "{line}").unwrap();
+        let step = Step {
+            machine: "hosting.changes.settle_moves",
+            instance,
+            state: was.state,
+            event: format!("hosting.changes.SettleEvent.{event}"),
+            next: self.was.state,
+            fields: &self.was.fields,
+            inputs: brings.into_iter().collect(),
+        };
+        Path::append_line(file, &step).unwrap();
     }
 }
