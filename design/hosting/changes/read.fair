@@ -1,0 +1,11 @@
+# fair
+
+use language.base { NonNeg }
+
+section read_by_the_crates
+pub record ChangeId { number: NonNeg }
+pub record TaskId { number: NonNeg }
+pub record SeatId { number: NonNeg }
+pub record RowId { text: text }
+pub record Row { id: RowId, major: bool }
+pub record RowsPage { rows: list[Row], from: NonNeg, next: NonNeg? }

@@ -1,0 +1,39 @@
+[package]
+name = "fair-target-docs"
+description = "The docs target: unified Markdown files and multi-page doc folders with item-level ties, diagrams, cross-references, and editorial polish"
+license = "AGPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The form a page, its outline, and its doc plan are read into and printed from.
+fair-form = { workspace = true }
+# Node keys, design parts, digests, and repository paths.
+fair-base = { workspace = true }
+# Deliverable forms, item-level doc extraction, and diagram facts from .fair designs.
+fair-lang = { workspace = true }
+# Tied Rust symbols and clap CLI help metadata surfaced into doc dossiers.
+fair-code = { path = "../../code/fair-code" }
+# Tie roles and page tie placement.
+fair-ties = { path = "../../code/fair-ties" }
+# The layer, transform, and post-carry audit contracts the target implements.
+fair-layer = { path = "../fair-layer" }
+# Parses Markdown headings, links, and fenced code blocks per CommonMark/GFM.
+pulldown-cmark.workspace = true
+# Typed serialization of doc plans decoded and printed through fair-form's Json.
+serde = { workspace = true, features = ["derive"] }
+
+[dev-dependencies]
+# The tests' files, written and read as text of their own.
+fair-form = { workspace = true, features = ["fixtures"] }
+# A result's files held in memory, as a revision a test gives the layer.
+fair-base = { workspace = true, features = ["fixtures"] }
+# The files a test writes and reads on disk.
+fair-os = { workspace = true }
+# A design folder on disk, read as a project.
+fair-project = { path = "../../repository/fair-project" }
+
+[lints]
+workspace = true

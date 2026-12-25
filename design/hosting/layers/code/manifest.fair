@@ -1,0 +1,138 @@
+# fair
+use std.sets
+use language.base { Severity }
+
+section manifests
+
+pub record WorkspaceDecl { path: path, members: set[path] }
+
+pub fn derived_members(workspace: WorkspaceDecl, manifests: set[path]) → list[path] ∈ list[
+  path
+] where (
+  sets.distinct(self)
+  ∧ (
+    sets.set_of(self)
+    = (each m ∈ workspace.members where join_path(m, "Cargo.toml") ∈ manifests · m)
+  )
+)
+
+rule r_a_workspace_lists_each_crate_it_holds_once_it_has_a_manifest must then (
+  ∀ w ∈ WorkspaceDecl
+  · (
+    ∀ manifests ∈ set[path]
+    · (
+      ∀ m ∈ w.members
+      · join_path(m, "Cargo.toml") ∈ manifests ⇔ m ∈ sets.set_of(derived_members(w, manifests))
+    )
+  )
+)
+
+enum BuildEntry = proc_macro | patch | replace | registry | script | links | path_dep
+
+record PackageManifest { reads: bool, entries: set[BuildEntry], registry_crates: set[text] }
+
+fn may_carry(entry: BuildEntry) → bool = (
+  entry ∉ { BuildEntry.proc_macro, BuildEntry.patch, BuildEntry.replace }
+)
+
+fn manifest_refused(changed: PackageManifest) → bool = (
+  ¬ changed.reads ∨ (∃ e ∈ changed.entries · ¬ may_carry(e))
+)
+
+section crate_findings
+
+enum CodeFinding =
+  | manifest
+  | dependency
+  | submodule
+  | skeleton
+  | dangling
+  | disconnected
+  | prose_logic
+  | unused_export
+  | duplicate_store
+  | param
+  | duplicate_carry
+  | kept_citation
+  subset warnings = manifest | dependency | unused_export | kept_citation
+  subset of_a_carried_crate = manifest | dependency | submodule | skeleton
+  subset of_an_adopted_crate = dangling | disconnected | prose_logic | unused_export | duplicate_store
+  op severity(self) → Severity
+    | warnings → Severity.warning
+    | _ → Severity.error
+
+record CrateFacts {
+  decl: CrateDecl,
+  manifest_due: bool,
+  manifest: PackageManifest?,
+  imported: set[text],
+  in_submodule: bool,
+  missing_items: set[DeclaredItem],
+  dangling: set[SourceItem],
+  design_faults: set[CodeFinding],
+  carried_twice: bool,
+  cites_a_kept_path: bool
+}
+
+fn finds(finding: CodeFinding, facts: CrateFacts) → bool
+  | of_a_carried_crate, @f when f.decl.ties_only → false
+  | of_an_adopted_crate, @f when ¬ f.decl.adopted → false
+  | manifest, @f → (match f.manifest | none → f.manifest_due | @m → ¬ m.reads)
+  | dependency, @f → (
+    match f.manifest | none → false | @m → m.reads ∧ ¬ (m.registry_crates ⊆ f.imported)
+  )
+  | submodule, @f → f.in_submodule
+  | skeleton, @f → f.missing_items ≠ {}
+  | CodeFinding.dangling, @f → f.dangling ≠ {}
+  | param, @f → ¬ (
+    f.decl.params
+    ⊆ {
+      "edition=2015",
+      "edition=2018",
+      "edition=2021",
+      "edition=2024",
+      "lints=workspace",
+      "lints=pedantic",
+      "lints=standard"
+    }
+  )
+  | duplicate_carry, @f → f.carried_twice
+  | kept_citation, @f → f.cites_a_kept_path
+  | @c, @f → c ∈ f.design_faults
+
+rule r_a_crate_only_ties_read_fails_for_nothing_it_would_write must then (
+  ∀ f ∈ CrateFacts · ∀ c ∈ CodeFinding.of_a_carried_crate · f.decl.ties_only ⇒ ¬ finds(c, f)
+)
+
+rule r_an_adopted_crate_with_an_untied_item_fails must then (
+  ∀ f ∈ CrateFacts
+  · (
+    f.decl.adopted ∧ f.dangling ≠ {}
+    ⇒ finds(CodeFinding.dangling, f) ∧ CodeFinding.severity(CodeFinding.dangling) = Severity.error
+  )
+)
+
+rule r_a_manifest_that_patches_or_makes_macros_is_refused must then (
+  ∀ m ∈ PackageManifest
+  · (
+    manifest_refused(m)
+    ⇔ (
+      ¬ m.reads
+      ∨ ¬ sets.disjoint(m.entries, { BuildEntry.proc_macro, BuildEntry.patch, BuildEntry.replace })
+    )
+  )
+)
+
+rule r_a_registry_crate_the_design_does_not_name_warns must then (
+  ∀ f ∈ CrateFacts
+  · (
+    ∀ m ∈ PackageManifest
+    · (
+      f.manifest = m ∧ m.reads ∧ f.decl.carried()
+      ⇒ (
+        (finds(CodeFinding.dependency, f) ⇔ ¬ (m.registry_crates ⊆ f.imported))
+        ∧ ¬ finds(CodeFinding.manifest, f)
+      )
+    )
+  )
+)

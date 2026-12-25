@@ -1,0 +1,175 @@
+# fair
+use std.observed { observed }
+use language.base { NonNeg, RepoPath }
+use repository.project { ReadCommit, ViewCommit }
+
+section reviews
+
+pub record ReviewerId { number: NonNeg }
+
+record ReviewRun { id: ReviewerId, change: ChangeId?, from: ReadCommit, to: ReadCommit, next: bool }
+
+record Reviews {
+  count: NonNeg,
+  running: ReviewRun?,
+  waiting: ReviewRun?,
+  last: ReadCommit?
+} where running = none ∨ waiting = none
+
+effect queue(reviews: Reviews, ask: ReviewRun) → ReviewerId? writes reviews.count, reviews.waiting
+  rule r_one_review_at_a_time must then (
+    match reviews.running = none ∧ reviews.waiting = none
+    | false → result = none ∧ reviews.count' = reviews.count ∧ reviews.waiting' = reviews.waiting
+    | true → (
+      reviews.count' = reviews.count + 1
+      ∧ result = ReviewerId { number = reviews.count' }
+      ∧ reviews.waiting' = ReviewRun { ...ask, id = ReviewerId { number = reviews.count + 1 } }
+    )
+  )
+
+effect finish_running(reviews: Reviews, finished: bool) writes reviews.running, reviews.last
+  rule r_only_a_finished_review_moves_the_next_range must then (
+    reviews.running' = none
+    ∧ (
+      match reviews.running
+      | none → reviews.last' = reviews.last
+      | @run → (
+        match finished ∧ run.next ∧ run.change = none
+        | true → reviews.last' = run.to
+        | false → reviews.last' = reviews.last
+      )
+    )
+  )
+
+enum ReviewRefused = ended | while_change
+
+fn review_refused(run: ReviewRun?, closes: list[RowId]) → ReviewRefused? = (
+  match run
+  | none → ReviewRefused.ended
+  | @live → (
+    match live.change ≠ none ∧ closes ≠ [] | true → ReviewRefused.while_change | false → none
+  )
+)
+
+rule r_a_review_of_a_running_change_closes_no_row must then (
+  ∀ run ∈ ReviewRun
+  · ∀ closes ∈ list[RowId] · review_refused(run, closes) = none ⇒ run.change = none ∨ closes = []
+)
+
+section supervisor
+
+enum SupervisorState = absent | waiting | launched | alive | held
+
+record Supervising { state: SupervisorState, heard: NonNeg? }
+
+var supervising: Supervising
+
+enum SupervisorEvent =
+  | needed { seq: NonNeg? } via observed
+  | opened via observed
+  | seen_running via observed
+  | session_over { hold: bool } via observed
+  | released via observed
+  | job_finished via observed
+
+effect hear_up_to(event: NonNeg?) writes heard
+  rule r_heard_follows_the_event must then match event | none → heard' = heard | @seq → heard' = seq
+
+machine supervisor_moves over supervising.state on SupervisorEvent initial absent otherwise stay
+  absent on needed { @seq } → waiting do hear_up_to(seq)
+  waiting, launched, alive, held on needed { @seq } → stay do hear_up_to(seq)
+  waiting on opened → launched
+  absent, waiting, launched, held on seen_running → alive
+  waiting, launched, alive, held on session_over { @hold }
+    | hold → held
+    | else → absent
+  held on released → absent
+  waiting, launched, alive on job_finished → absent
+  rule r_an_event_is_remembered must when needed { @seq } ∧ seq ≠ none then heard' = seq
+  rule r_a_lost_supervisor_waits_for_a_person must when state = SupervisorState.held ∧ needed then (
+    state' = state
+  )
+
+enum SupervisorObserve = quiet | mark_alive | hold_on_end | end
+
+fn observe(state: SupervisorState, running: bool) → SupervisorObserve
+  | SupervisorState.alive, true → SupervisorObserve.quiet
+  | _, true → SupervisorObserve.mark_alive
+  | SupervisorState.launched, false → SupervisorObserve.hold_on_end
+  | _, false → SupervisorObserve.end
+
+rule r_only_a_session_never_seen_is_held must then (
+  ∀ state ∈ SupervisorState
+  · observe(state, false) = SupervisorObserve.hold_on_end ⇔ state = SupervisorState.launched
+)
+
+section audit_after_a_carry
+
+const MAX_CLUSTER_FILES: (int where self ≥ 1) = 6
+const MAX_AUDIT_CYCLES: (int where self ≥ 1) = 3
+
+record CriticFinding { row: RowId, files: set[RepoPath] } where files ≠ {}
+record Cluster { files: set[RepoPath], rows: set[RowId], waits_on: set[int] } where (
+  length(files) ≤ MAX_CLUSTER_FILES
+)
+
+fn cluster_findings(findings: list[CriticFinding]) → list[Cluster] ∈ list[Cluster] where (
+  (∀ f ∈ findings · ∀ p ∈ f.files · ∃ c ∈ self · p ∈ c.files ∧ f.row ∈ c.rows)
+  ∧ (
+    ∀ i, j ∈ 0 .. length(self) - 1
+    where i < j
+    · (
+      match (nth(self, i), nth(self, j))
+      | (@a, @b) when a ≠ none ∧ b ≠ none → a.files ∩ b.files = {} ∨ i ∈ b.waits_on
+      | _ → true
+    )
+  )
+)
+
+enum AuditProgress =
+  | not_begun
+  | critic { pass: (int where self ≥ 1) }
+  | consolidating { pass: (int where self ≥ 1) }
+  | done
+
+fn after_critic(pass: (int where self ≥ 1), blocking: bool, passes_most: NonNeg) → AuditProgress = (
+  match blocking ∧ pass ≤ passes_most
+  | true → AuditProgress.consolidating { pass }
+  | false → AuditProgress.done
+)
+
+fn after_consolidating(pass: (int where self ≥ 1), verifies: bool) → AuditProgress
+  | @pass, true → AuditProgress.critic { pass = pass + 1 }
+  | _, false → AuditProgress.done
+
+rule r_an_audit_ends must then (
+  ∀ most ∈ NonNeg
+  · (
+    ∀ pass ∈ (int where self ≥ 1)
+    · (
+      match after_critic(pass, true, most)
+      | consolidating { pass = @next } → next ≤ most
+      | @ends → ends = AuditProgress.done
+    )
+  )
+)
+
+rule r_two_consolidators_never_share_a_file must then (
+  ∀ findings ∈ list[CriticFinding]
+  · (
+    match (nth(cluster_findings(findings), 0), nth(cluster_findings(findings), 1))
+    | (@a, @b) when a ≠ none ∧ b ≠ none → a.files ∩ b.files = {} ∨ 0 ∈ b.waits_on
+    | _ → true
+  )
+)
+
+rule r_a_verified_pass_is_criticised_again must then (
+  ∀ pass ∈ (int where self ≥ 1)
+  · after_consolidating(pass, true) = AuditProgress.critic { pass = pass + 1 }
+)
+
+fn audit_ends(cycles: NonNeg, stage_ready: bool) = stage_ready ∨ cycles ≥ MAX_AUDIT_CYCLES
+
+rule r_woken_tasks_reopen_an_audit_only_so_often must then (
+  ∀ cycles ∈ NonNeg · cycles ≥ MAX_AUDIT_CYCLES ⇒ audit_ends(cycles, false)
+)

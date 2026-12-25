@@ -1,0 +1,243 @@
+# fair
+use std.sets { distinct, set_of }
+use language { DocItem }
+use language.base { Cell, NodeKey, RepoPath, is_valid_cell }
+
+section page_plan
+
+enum PlannedDiagramKind = state | flowchart | sequence | structure
+record PlannedDiagram { kind: PlannedDiagramKind, items: list[NodeKey] = [], purpose: text }
+record PlannedSection {
+  id: text,
+  heading: text,
+  items: list[NodeKey] = [],
+  summary: text = "",
+  diagrams: list[PlannedDiagram] = [],
+  cross_refs: list[text] = []
+}
+record PlannedPage {
+  file: text,
+  title: text,
+  is_index: bool = false,
+  sections: list[PlannedSection]
+}
+  op ids(self) → list[text] = each s ∈ self.sections where trim(s.id) ≠ "" · s.id
+record DocPlan { pages: list[PlannedPage] }
+
+record PlanFor { target: DocTarget, items: list[DocItem], others: set[NodeKey], plan: DocPlan }
+  op placed_pages(self) → list[PlannedPage] = (
+    each p ∈ self.plan.pages where self.target.resolve_page(p.file) ≠ none · p
+  )
+  op mapped(self) → set[NodeKey] = (
+    each i ∈ self.items
+    where (∃ p ∈ self.placed_pages() · ∃ s ∈ p.sections · i.key ∈ s.items)
+    · i.key
+  )
+
+enum PlanProblem =
+  | no_plan
+  | no_pages
+  | page_count
+  | bad_file
+  | repeated_file
+  | no_title
+  | no_sections
+  | no_id
+  | repeated_id
+  | bad_heading
+  | repeated_heading
+  | untied_section
+  | unknown_item
+  | no_index
+  | unmapped_item
+  | nothing_mapped
+
+fn validate_plan(f: PlanFor) → set[PlanProblem] = (
+  match f.plan.pages
+  | [] → { PlanProblem.no_pages }
+  | _ → (each p ∈ PlanProblem where p ≠ PlanProblem.no_pages ∧ plan_has(f, p) · p)
+)
+  rule a_complete_plan_ties_every_item must then (
+    result = {} ∧ f.target.config.coverage = DocCoverage.complete
+    ⇒ (∀ i ∈ f.items · i.key ∈ f.mapped())
+  )
+  rule every_planned_section_is_tied must then (
+    result = {} ⇒ (∀ p ∈ f.placed_pages() · ∀ s ∈ p.sections · s.items ≠ [])
+  )
+  rule a_folder_has_its_index must then (
+    result = {} ∧ f.target.is_folder()
+    ⇒ (∃ p ∈ f.plan.pages · f.target.resolve_page(p.file) = f.target.primary_file())
+  )
+
+fn plan_has(f: PlanFor, p: PlanProblem) → bool
+  | _, PlanProblem.no_plan → false
+  | _, PlanProblem.no_pages → f.plan.pages = []
+  | _, PlanProblem.page_count → ¬ f.target.is_folder() ∧ length(f.plan.pages) ≠ 1
+  | _, PlanProblem.bad_file → (∃ g ∈ f.plan.pages · f.target.resolve_page(g.file) = none)
+  | _, PlanProblem.repeated_file → ¬ distinct(
+    each g ∈ f.placed_pages() · f.target.resolve_page(g.file)
+  )
+  | _, PlanProblem.no_title → (∃ g ∈ f.placed_pages() · trim(g.title) = "")
+  | _, PlanProblem.no_sections → (∃ g ∈ f.placed_pages() · g.sections = [])
+  | _, PlanProblem.no_id → (∃ g ∈ f.placed_pages() · ∃ s ∈ g.sections · trim(s.id) = "")
+  | _, PlanProblem.repeated_id → ¬ distinct(flatten(each g ∈ f.placed_pages() · g.ids()))
+  | _, PlanProblem.bad_heading → (
+    ∃ g ∈ f.placed_pages() · ∃ s ∈ g.sections · ¬ is_valid_cell(trim(s.heading))
+  )
+  | _, PlanProblem.repeated_heading → (
+    ∃ g ∈ f.placed_pages() · ¬ distinct(each s ∈ g.sections · trim(s.heading))
+  )
+  | _, PlanProblem.untied_section → (∃ g ∈ f.placed_pages() · ∃ s ∈ g.sections · s.items = [])
+  | _, PlanProblem.unknown_item → (
+    ∃ g ∈ f.placed_pages()
+    · (
+      ∃ s ∈ g.sections
+      · ∃ k ∈ s.items · ¬ (∃ i ∈ f.items · i.key = k) ∧ ¬ (g.is_index ∧ k ∈ f.others)
+    )
+  )
+  | _, PlanProblem.no_index → (
+    f.target.is_folder()
+    ∧ ¬ (∃ g ∈ f.plan.pages · f.target.resolve_page(g.file) = f.target.primary_file())
+  )
+  | _, PlanProblem.unmapped_item → (
+    f.target.config.coverage = DocCoverage.complete ∧ (∃ i ∈ f.items · i.key ∉ f.mapped())
+  )
+  | _, PlanProblem.nothing_mapped → (
+    f.target.config.coverage = DocCoverage.selective ∧ f.items ≠ [] ∧ f.mapped() = {}
+  )
+
+fn plain_plan(t: DocTarget, items: list[DocItem], ties: list[NodeKey]) → PlanFor = PlanFor {
+  target = t,
+  items,
+  others = {},
+  plan = DocPlan {
+    pages = [
+      PlannedPage {
+        file = t.primary_file().steps,
+        title = "Guide",
+        sections = [PlannedSection { id = "items", heading = "Items", items = ties }]
+      }
+    ]
+  }
+}
+rule r_a_plan_that_ties_nothing_or_a_stranger_is_refused must then (
+  ∀ t ∈ DocTarget
+  · (
+    ∀ i ∈ DocItem
+    · (
+      ∀ k ∈ NodeKey
+      · (
+        t.resolve_page(t.primary_file().steps) ≠ none ∧ k ≠ i.key
+        ⇒ (
+          PlanProblem.untied_section ∈ validate_plan(plain_plan(t, [i], []))
+          ∧ PlanProblem.unknown_item ∈ validate_plan(plain_plan(t, [i], [k]))
+        )
+      )
+    )
+  )
+)
+
+section seeded_plan
+
+fn seed_plan(
+  target: DocTarget,
+  items: list[DocItem],
+  ties: set[PageTie]
+) → DocPlan ∈ DocPlan where (
+  self.pages ≠ []
+  ∧ distinct(flatten(each p ∈ self.pages · p.ids()))
+  ∧ (∀ i ∈ items · ∃ p ∈ self.pages · ∃ s ∈ p.sections · i.key ∈ s.items)
+  ∧ (∀ p ∈ self.pages · distinct(each s ∈ p.sections · s.heading))
+  ∧ (items ≠ [] ⇒ (∀ p ∈ self.pages · ∀ s ∈ p.sections · s.items ≠ []))
+  ∧ (
+    match (first(self.pages), target.output)
+    | (none, _) → false
+    | (@lead ∈ PlannedPage, DocOutput.file { @path }) → lead.file = path.steps
+    | (@lead ∈ PlannedPage, DocOutput.folder { etc }) → (
+      lead.file = target.config.index_name.steps ∧ lead.is_index
+    )
+  )
+  ∧ (
+    ∀ t ∈ ties
+    · (
+      (∃ i ∈ items · i.key = t.node)
+      ⇒ (
+        match DocPlace.parse(t.heading, target.is_folder())
+        | none → true
+        | @place → (
+          ∃ p ∈ self.pages
+          · ∃ s ∈ p.sections · t.node ∈ s.items ∧ s.heading = place_heading(place).text
+        )
+      )
+    )
+  )
+)
+
+fn place_heading(p: DocPlace) → Cell
+  | DocPlace.heading { @heading } → heading
+  | DocPlace.file_heading { @heading, etc } → heading
+
+record PlanStart {
+  target: DocTarget,
+  items: list[DocItem],
+  ties: set[PageTie],
+  live: map[text, set[Cell]]
+}
+fn plan_of(saved: DocPlan?, s: PlanStart) → DocPlan = (
+  match saved
+  | none when (
+    s.target.is_folder() ∧ ¬ (∃ t ∈ s.ties · DocPlace.parse(t.heading, true) ≠ none)
+  ) → DocPlan { pages = [] }
+  | none → seed_plan(s.target, s.items, s.ties)
+  | @plan when s.target.is_folder() → DocPlan {
+    pages = (
+      each p ∈ plan.pages
+      · PlannedPage {
+        ...p,
+        sections = (
+          each w ∈ p.sections · PlannedSection { ...w, heading = heading_in_use(p.file, w, s) }
+        )
+      }
+    )
+  }
+  | @plan → plan
+)
+fn heading_in_use(file: text, w: PlannedSection, s: PlanStart) → text ∈ text where (
+  match lookup(s.live, file)
+  | none → self = w.heading
+  | @live when (∃ c ∈ live · c.text = trim(w.heading)) → self = w.heading
+  | @live → (
+    match headings_of(file, w, s)
+    | @tied when tied ≠ {} ∧ tied ⊆ live → (∃ now ∈ tied · self = now.text)
+    | @tied → self = w.heading ∨ (∃ now ∈ tied ∩ live · self = now.text)
+  )
+)
+fn headings_of(file: text, w: PlannedSection, s: PlanStart) → set[Cell] = (
+  each h ∈ (each t ∈ s.ties where t.node ∈ w.items · heading_at(t, true, file)) where h ≠ none · h
+)
+rule r_a_heading_a_person_renamed_in_a_folder_stays_renamed must then (
+  ∀ s ∈ PlanStart
+  · (
+    ∀ w ∈ PlannedSection
+    · (
+      ∀ live ∈ set[Cell]
+      · (
+        ∀ now ∈ Cell
+        · (
+          lookup(s.live, "a.md") = live
+          ∧ headings_of("a.md", w, s) = { now }
+          ∧ now ∈ live
+          ∧ ¬ (∃ c ∈ live · c.text = trim(w.heading))
+          ⇒ heading_in_use("a.md", w, s) = now.text
+        )
+      )
+    )
+  )
+)
+fn heading_at(t: PageTie, is_folder: bool, file: text) → Cell? = (
+  match DocPlace.parse(t.heading, is_folder)
+  | none → none
+  | DocPlace.heading { @heading } → heading
+  | DocPlace.file_heading { file = @at, @heading } when at.path.steps = file → heading
+  | _ → none
+)

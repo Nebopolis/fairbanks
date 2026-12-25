@@ -1,0 +1,357 @@
+# fair
+use std.observed
+use std.sets
+use std.strings
+use language { MadeForm, MadeLine, MadeSlot }
+use language.base { DesignPath, FolderPath, Name, NodePath, RepoDir }
+use language.code { CodeIdent, CodePath, ItemKey }
+
+section where_a_node_goes
+
+record Home { folder: FolderPath, file: DesignPath, reach: LiftReach, name: Name, value: Name? }
+
+fn node_in(folder: FolderPath, names: list[Name]) → NodePath = NodePath {
+  steps = folder.steps ++ (each n ∈ names · n.text)
+}
+
+fn workspace_folder(r: Reading, dir: RepoDir?) → FolderPath ∈ FolderPath where (
+  match dir
+  | none → self.steps = []
+  | @at → (
+    match lookup(r.workspaces, at)
+    | @made ∈ FolderPath → self = made
+    | none → length(self.steps) ≤ 1 ∧ (self.steps = [] ⇔ at.steps = none)
+  )
+)
+
+fn package_folder(r: Reading, dir: RepoDir) → FolderPath ∈ FolderPath where (
+  match lookup(r.packages, dir)
+  | none → true
+  | @p → (
+    match (p.declared, workspace_folder(r, p.workspace))
+    | (@made ∈ DeclaredCrate, _) → self = made.folder
+    | (none, @above) → (
+      length(self.steps) = length(above.steps) + 1
+      ∧ take(self.steps, length(above.steps)) = above.steps
+      ∧ (
+        ∃ taken ∈ set[Name]
+        · nth(self.steps, length(above.steps)) = claim(taken, [p.snake_name]).text
+      )
+    )
+  )
+)
+
+fn wanted_names(homes: map[ItemKey, Home], item: ItemRead, reach: LiftReach) → list[text] = (
+  match item.owner
+  | none → candidates(item.snake, item.name, item.module_name, reach)
+  | @ty → (
+    match lookup(homes, ty)
+    | none → [item.owner_snake ++ "_" ++ item.snake_ident]
+    | @home → [home.name.text ++ "_" ++ item.snake_ident]
+  )
+)
+
+fn module_file(folder: FolderPath, module: CodePath) → DesignPath ∈ DesignPath where (
+  folder_of(self) = folder
+)
+
+fn homes(r: Reading, scope: Scope, reach: LiftReach) → map[ItemKey, Home] ∈ map[
+  ItemKey,
+  Home
+] where (
+  sets.keys(self) = plan(r, scope, reach)
+  ∧ (
+    ∀ key ∈ sets.keys(self)
+    · (
+      match (lookup(self, key), lookup(r.items, key))
+      | (@home, @item) when home ≠ none ∧ item ≠ none → (
+        home.folder = package_folder(r, item.package)
+        ∧ home.file = module_file(home.folder, item.module)
+        ∧ home.reach = node_reach(r, scope, key)
+        ∧ (
+          ∃ taken ∈ set[Name]
+          · (
+            taken_in(r, home.folder) ⊆ taken
+            ∧ home.name = claim(taken, wanted_names(self, item, home.reach))
+          )
+        )
+        ∧ names_of(home) ∩ taken_in(r, home.folder) = {}
+        ∧ (home.value ≠ none ⇔ lifts(item.kind).value)
+        ∧ home.value ≠ home.name
+      )
+      | _ → false
+    )
+  )
+  ∧ (
+    ∀ a, b ∈ sets.keys(self)
+    · (
+      match (lookup(self, a), lookup(self, b))
+      | (@x, @y) when a ≠ b ∧ x ≠ none ∧ y ≠ none ∧ x.folder = y.folder → (
+        names_of(x) ∩ names_of(y) = {}
+      )
+      | _ → true
+    )
+  )
+)
+
+fn names_beside(r: Reading, homes: map[ItemKey, Home], folder: FolderPath) → set[Name] = (
+  held_in(r, folder)
+  ∪ sets.union_all(
+    each home ∈ sets.set_of(sets.values(homes)) where home.folder = folder · names_of(home)
+  )
+)
+
+fn names_of(home: Home) → set[Name] = (
+  match home.value | none → { home.name } | @value → { home.name, value }
+)
+
+section what_gets_a_row
+
+fn held_node(r: Reading, key: ItemKey, kind: HeldKind) → NodePath? = (
+  match lookup(r.tied, key)
+  | none → none
+  | @nodes → first(each at ∈ nodes where at.kind = kind · at.node)
+)
+
+fn has_type(r: Reading, homes: map[ItemKey, Home], ty: ItemKey) → bool = (
+  ty ∈ sets.keys(homes) ∨ held_node(r, ty, HeldKind.type_node) ≠ none
+)
+
+fn op_at(r: Reading, homes: map[ItemKey, Home], op_of: OpOf) → NodePath? = (
+  match (held_node(r, op_of.method, HeldKind.op_node), lookup(homes, op_of.trait))
+  | (@held ∈ NodePath, _) → held
+  | (none, @home ∈ Home) → (
+    match method_of(r, op_of)
+    | none → none
+    | @m → node_in(home.folder, [home.name, op_name(r, homes, home, m)])
+  )
+  | _ → none
+)
+
+fn method_of(r: Reading, op_of: OpOf) → MethodRead? = (
+  match shape_of(r, op_of.trait)
+  | ShapeRead.trait_ { @methods, etc } → first(each m ∈ methods where m.name = op_of.name · m)
+  | _ → none
+)
+
+fn rows_of(r: Reading, homes: map[ItemKey, Home]) → set[LiftTie] = sets.union_all(
+  each key ∈ sets.keys(r.items) ∖ sets.keys(r.tied)
+  · (
+    match (lookup(homes, key), lookup(r.items, key))
+    | (@home, _) when home ≠ none → (
+      each n ∈ names_of(home) · LiftTie { at = node_in(home.folder, [n]), carries = key }
+    )
+    | (none, @item) when item ≠ none ∧ item.op_of ≠ none ∧ ¬ item.test → (
+      match (
+        op_at(r, homes, item.op_of),
+        item.op_of.for = none ∨ (item.op_of.for ≠ none ∧ has_type(r, homes, item.op_of.for))
+      )
+      | (@at, true) when at ≠ none → { LiftTie { at, carries = key } }
+      | _ → {}
+    )
+    | _ → {}
+  )
+)
+  rule r_a_row_ties_only_what_no_row_ties must then ∀ row ∈ result · row.carries ∉ sets.keys(r.tied)
+  rule r_each_node_is_tied_to_its_item must when sets.disjoint(
+    sets.keys(homes),
+    sets.keys(r.tied)
+  ) then ∀ key ∈ sets.keys(homes) ∩ sets.keys(r.items) · ∃ row ∈ result · row.carries = key
+
+section what_each_file_gains
+
+fn lines_at(gained: map[DesignPath, list[MadeLine]], file: DesignPath) → list[MadeLine] = (
+  match lookup(gained, file) | none → [] | @lines → lines
+)
+
+fn states_nodes(
+  r: Reading,
+  homes: map[ItemKey, Home],
+  gained: map[DesignPath, list[MadeLine]]
+) → bool = (
+  (homes = {} ⇒ gained = {})
+  ∧ (
+    ∀ key ∈ sets.keys(homes)
+    · (
+      match lookup(homes, key)
+      | none → true
+      | @home → states_item(r, homes, key, home, gained) ∧ states_crate(r, key, home, gained)
+    )
+  )
+  ∧ (∀ file ∈ sets.keys(gained) · ∀ line ∈ lines_at(gained, file) · may_gain(r, homes, file, line))
+)
+
+fn states_item(
+  r: Reading,
+  homes: map[ItemKey, Home],
+  key: ItemKey,
+  home: Home,
+  gained: map[DesignPath, list[MadeLine]]
+) → bool = (
+  states_node(gained, home, home.name, line_params(r, key), form_of(r, homes, key, home))
+  ∧ (
+    home.value = none
+    ∨ states_node(
+      gained,
+      home,
+      home.value,
+      params_of(r, key),
+      MadeForm.record_ { fields = [], more = true, spelt = [] }
+    )
+  )
+)
+
+fn line_params(r: Reading, key: ItemKey) → list[Name] = (
+  match shape_of(r, key) | ShapeRead.trait_ { etc } → [] | _ → params_of(r, key)
+)
+
+fn states_node(
+  gained: map[DesignPath, list[MadeLine]],
+  home: Home,
+  n: Name?,
+  params: list[Name],
+  form: MadeForm?
+) → bool = (
+  ∃ line ∈ lines_at(gained, home.file)
+  · (
+    line.name = n
+    ∧ line.params = params
+    ∧ (line.exported ⇔ home.reach = LiftReach.surface)
+    ∧ line.form = form
+  )
+)
+
+fn may_gain(r: Reading, homes: map[ItemKey, Home], file: DesignPath, line: MadeLine) → bool = (
+  match line.form
+  | MadeForm.crate_line { @ships, @ties_only } → ties_only ∧ is_new_crate(r, ships)
+  | MadeForm.workspace_line { @ships, etc } → lookup(r.workspaces, ships) = none
+  | MadeForm.import { etc } → true
+  | @form → (
+    line.name ≠ none
+    ∧ line.name ∉ held_in(r, folder_of(file))
+    ∧ (
+      form is MadeForm.opaque_type
+      ∨ form is MadeForm.record_
+      ∨ form is MadeForm.bool_hole
+      ∨ form = result_form
+      ∨ (
+        ∃ key ∈ sets.keys(homes)
+        · match lookup(homes, key) | none → false | @home → home.name = line.name ∧ home.file = file
+      )
+    )
+  )
+)
+
+fn result_form → MadeForm = MadeForm.enumeration {
+  variants = [
+    (
+      Name { text = "ok" },
+      [MadeSlot.field { name = Name { text = "value" }, ty = core_type("T", []) }]
+    ),
+    (
+      Name { text = "err" },
+      [MadeSlot.field { name = Name { text = "error" }, ty = core_type("E", []) }]
+    )
+  ],
+  spelt = [none, none]
+}
+
+fn is_new_crate(r: Reading, dir: RepoDir) → bool = (
+  match lookup(r.packages, dir) | none → false | @p → p.declared = none
+)
+
+fn states_crate(
+  r: Reading,
+  key: ItemKey,
+  home: Home,
+  gained: map[DesignPath, list[MadeLine]]
+) → bool = (
+  match lookup(r.items, key)
+  | none → false
+  | @item → (
+    match lookup(r.packages, item.package)
+    | none → false
+    | @p → (
+      (
+        gains(gained, home, MadeForm.crate_line { ships = item.package, ties_only = true })
+        ⇔ p.declared = none
+      )
+      ∧ (
+        ∀ dep ∈ p.by_path ∩ sets.keys(r.packages)
+        · (
+          gains(gained, home, MadeForm.import { folder = package_folder(r, dep) })
+          ∨ (match p.declared | none → false | @made → package_folder(r, dep) ∈ made.imports)
+        )
+      )
+    )
+  )
+)
+
+fn gains(gained: map[DesignPath, list[MadeLine]], home: Home, form: MadeForm) → bool = (
+  ∃ line ∈ lines_at(gained, crate_file(home.folder)) · line.form = form
+)
+
+fn crate_file(folder: FolderPath) → DesignPath = module_file(folder, CodePath { segments = [] })
+
+fn folder_of(file: DesignPath) → FolderPath ∈ FolderPath where starts_with(
+  file.path.steps,
+  strings.join(self.steps, "/")
+)
+
+section a_crate_folder
+
+enum FolderState = unmet | declared | imported | made | finished
+
+enum FolderEvent =
+  | needed via observed.observed
+  | receives via observed.observed
+  | names_outside { krate: Name } via observed.observed
+  | lift_ends via observed.observed
+
+record CrateFolder {
+  state: FolderState,
+  known: bool,
+  ties_only: bool,
+  crate_lines: int,
+  imports_written: bool,
+  importable: set[Name],
+  outside_imports: set[Name],
+  refused: bool
+}
+
+machine crate_folder over CrateFolder.state on FolderEvent initial unmet terminal finished otherwise stay
+  unmet on needed
+    | known → declared
+    | else → made do write_crate_line, write_imports
+  declared on receives → imported do write_imports, refuse_carried
+  imported, made on names_outside { @krate }
+    | krate ∈ importable → stay do write_outside_import(krate)
+    | else → stay
+  unmet, declared, imported, made on lift_ends → finished
+  rule r_only_a_folder_the_lift_makes_gains_a_crate_line must then (
+    crate_lines = (match imports_written ∧ ¬ known | true → 1 | false → 0)
+  )
+  rule r_an_outside_crate_is_imported_beside_a_node_and_only_where_the_package_depends_on_it must then (¬ imports_written ⇒ outside_imports = {}) ∧ outside_imports ⊆ importable
+  rule r_a_carried_crate_refuses_the_lift must then refused ⇔ known ∧ ¬ ties_only ∧ imports_written
+  rule r_a_state_says_what_was_written must then (
+    match state
+    | FolderState.unmet → ¬ imports_written
+    | FolderState.declared → known ∧ ¬ imports_written
+    | FolderState.imported → known ∧ imports_written
+    | FolderState.made → ¬ known ∧ imports_written
+    | FolderState.finished → true
+  )
+
+effect write_crate_line writes crate_lines
+  rule r_one_crate_line must then crate_lines' = crate_lines + 1
+
+effect write_imports writes imports_written
+  rule r_imports_written must then imports_written' = true
+
+effect write_outside_import(krate: Name) writes outside_imports
+  rule r_each_outside_crate_is_imported_once must then (
+    outside_imports' = outside_imports ∪ { krate }
+  )
+
+effect refuse_carried writes refused
+  rule r_refused_where_carried must then refused' = (¬ ties_only)

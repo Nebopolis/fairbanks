@@ -1,0 +1,202 @@
+# fair
+use language.base { NodeKey }
+use hosting.layers { StageKey }
+use std.sets { keys }
+
+section the_task_that_asks
+
+pub record WorkerCheckContext {
+  own_deliverable: NodeKey? = none,
+  writes_in: list[NodeKey] = [],
+  compile_only_own: bool = false,
+  defer_doc_lints: bool = false,
+  closed_covered: list[NodeKey] = [],
+  deferred_doc_deliverables: list[NodeKey] = [],
+  open_covered: list[NodeKey] = [],
+  verify_stages: list[StageKey] = [],
+  has_todo_stubs: bool = false
+}
+
+section a_declared_check_as_a_task_may_run_it
+
+enum WorkerRun =
+  | as_declared
+  | deferring_docs
+  | compile_only { of: NodeKey }
+  | compile_only_stage { stage: StageKey }
+
+fn unscoped(d: Declared) = d.of = none ∧ d.targets = []
+
+fn defers_for(here: CheckOn, d: Declared, deliverable: NodeKey) = (
+  belongs(d, deliverable) ∨ (unscoped(d) ∧ deliverable ∈ keys(here.packages))
+)
+
+fn worker_run(here: CheckOn, d: Declared, ctx: WorkerCheckContext) → WorkerRun = (
+  match (
+    ctx.own_deliverable,
+    first(each o ∈ ctx.open_covered where belongs(d, o) ∧ o ∈ keys(here.packages) · o)
+  )
+  | (@own, _) when (
+    own ≠ none ∧ ctx.compile_only_own ∧ belongs(d, own) ∧ own ∈ keys(here.packages)
+  ) → WorkerRun.compile_only { of = own }
+  | (_, @open) when open ≠ none → (
+    match first(ctx.verify_stages)
+    | @stage when stage ≠ none ∧ is_lint(d) → WorkerRun.compile_only_stage { stage }
+    | _ → WorkerRun.compile_only { of = open }
+  )
+  | (@own, _) when (
+    own ≠ none ∧ ctx.defer_doc_lints ∧ defers_for(here, d, own)
+  ) → WorkerRun.deferring_docs
+  | _ when (∃ x ∈ ctx.deferred_doc_deliverables · defers_for(here, d, x)) → WorkerRun.deferring_docs
+  | _ → WorkerRun.as_declared
+)
+
+section the_checks_a_worker_has_beside_the_declared_ones
+
+fn primary_cargo_deliverable(here: CheckOn, ctx: WorkerCheckContext) → NodeKey? = (
+  match ctx.own_deliverable
+  | @own when own ≠ none ∧ own ∈ keys(here.packages) → own
+  | _ → (
+    match first(
+      each k ∈ (
+        ctx.writes_in ++ ctx.open_covered ++ ctx.closed_covered ++ ctx.deferred_doc_deliverables
+      )
+      where k ∈ keys(here.packages)
+      · k
+    )
+    | none → only_package(here)
+    | @k → k
+  )
+)
+
+fn only_package(here: CheckOn) → NodeKey? ∈ NodeKey? where (
+  match self | none → length(keys(here.packages)) ≠ 1 | @k → keys(here.packages) = { k }
+)
+
+fn relaxed_tests(ctx: WorkerCheckContext) = ctx.has_todo_stubs ∨ ctx.open_covered ≠ []
+
+fn test_relaxation(ctx: WorkerCheckContext, owner: NodeKey) → LintRelaxation
+  | _, _ when relaxed_tests(ctx) → LintRelaxation.cap_all
+  | _, _ when ctx.defer_doc_lints ∧ ctx.own_deliverable = owner → LintRelaxation.defer_docs
+  | _, _ when owner ∈ ctx.deferred_doc_deliverables → LintRelaxation.defer_docs
+  | _, _ → LintRelaxation.strict
+
+const verify_word: text = "verify"
+
+fn shorthand(name: CheckName) → BuiltIn?
+  | "compile" → BuiltIn.compile
+  | "test" → BuiltIn.tests
+  | "doc" → BuiltIn.docs
+  | "doctest" → BuiltIn.doctest
+  | _ → none
+
+fn named(here: CheckOn, name: CheckName) → (BuiltIn, NodeKey)? ∈ (BuiltIn, NodeKey)? where (
+  match self
+  | none → true
+  | (@b, @owner) → owner ∈ keys(here.packages) ∧ built_in_name(b, owner) = name
+)
+
+fn picked(here: CheckOn, name: CheckName, ctx: WorkerCheckContext) → (BuiltIn, NodeKey)? = (
+  match (shorthand(name), primary_cargo_deliverable(here, ctx))
+  | (@b, @owner) when b ≠ none ∧ owner ≠ none → (b, owner)
+  | (none, _) → named(here, name)
+  | _ → none
+)
+
+fn built_in_asked(
+  here: CheckOn,
+  name: CheckName,
+  target: CheckTarget,
+  ctx: WorkerCheckContext
+) → Asked? = (
+  match name = verify_word
+  | true → (
+    match first(ctx.verify_stages)
+    | none → none
+    | @stage → Asked.run { stage, compile_only = relaxed_tests(ctx), target }
+  )
+  | false → (
+    match picked(here, name, ctx)
+    | none → none
+    | (@b, @owner) → (
+      match lookup(here.packages, owner)
+      | @p when p ≠ none ∧ offers(b, p) → Asked.declared {
+        declared = built_in(b, owner, p, test_relaxation(ctx, owner)),
+        target
+      }
+      | _ → none
+    )
+  )
+)
+
+section what_a_worker_call_runs
+
+fn declared_asked(
+  here: CheckOn,
+  found: Declared,
+  target: CheckTarget,
+  ctx: WorkerCheckContext
+) → Asked = (
+  match worker_run(here, found, ctx)
+  | WorkerRun.as_declared → Asked.declared { declared = found, target }
+  | WorkerRun.deferring_docs → deferring(Asked.declared { declared = found, target })
+  | WorkerRun.compile_only_stage { @stage } → Asked.run {
+    stage,
+    compile_only = true,
+    target = no_target
+  }
+  | WorkerRun.compile_only { of = @owner } → (
+    match lookup(here.packages, owner)
+    | none → Asked.declared { declared = found, target }
+    | @p → Asked.declared {
+      declared = built_in(BuiltIn.compile, owner, p, LintRelaxation.cap_all),
+      target
+    }
+  )
+)
+
+fn worker_asked(
+  here: CheckOn,
+  name: CheckName,
+  target: CheckTarget,
+  ctx: WorkerCheckContext
+) → Asked? = (
+  match (here.declared, check_named(here, name))
+  | (none, _) → none
+  | (_, @found) when found ≠ none → declared_asked(here, found, target, ctx)
+  | _ → built_in_asked(here, name, target, ctx)
+)
+
+fn worker_ask_of(here: CheckOn, call: CheckCall, ctx: WorkerCheckContext) → Result[
+  CheckAsk,
+  RunFault
+] = (
+  match call
+  | CheckCall.design { etc } → ask_of(here, call)
+  | CheckCall.declared { @name, @target } → (
+    match worker_asked(here, name, target, ctx)
+    | none → Result.err { error = no_check(here, name) }
+    | @asked → Result.ok { value = CheckAsk { on = here, asked = asked } }
+  )
+)
+  rule a_task_asks_of_its_own_tree must then (
+    match result | Result.ok { @value } → value.on = here | Result.err { etc } → true
+  )
+
+rule r_a_weakened_run_never_vouches_for_the_declared_check must then (
+  ∀ here ∈ CheckOn
+  · (
+    ∀ d ∈ Declared
+    · (
+      ∀ t ∈ CheckTarget
+      · (
+        ∀ ctx ∈ WorkerCheckContext
+        · (
+          worker_run(here, d, ctx) ≠ WorkerRun.as_declared
+          ∧ declared_asked(here, d, t, ctx) ≠ Asked.declared { declared = d, target = t }
+          ⇒ relaxed(declared_asked(here, d, t, ctx))
+        )
+      )
+    )
+  )
+)
