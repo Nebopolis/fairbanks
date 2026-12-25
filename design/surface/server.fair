@@ -3,8 +3,8 @@ use std.clock
 use std.num
 use std.observed { observed, reporter }
 use std.sets
-use language.base { NonNeg, Resolved }
-use service { Call, HostMode }
+use language.base { NonNeg, Resolved, Speaker }
+use service { Call, Home, HostMode }
 
 section answering_a_line
 
@@ -32,9 +32,6 @@ fn rpc_code(reply: RpcReply) → int?
   | method_not_found → -32_601
   | invalid_params → -32_602
   | _ → none
-  rule a_code_marks_each_protocol_error must then (
-    result ≠ none ⇔ reply ∈ { parse_error, method_not_found, invalid_params }
-  )
 
 fn reply_to(line: Request?) → RpcReply? = (
   match line
@@ -54,6 +51,15 @@ rule r_only_a_request_is_answered must then (
   ∀ line ∈ Request · reply_to(line) ≠ none ⇔ line.has_id ∧ line.method ≠ Method.initialized
 )
 
+rule r_a_request_that_reads_gets_no_protocol_error must then (
+  ∀ line ∈ Request
+  · (
+    match reply_to(line)
+    | none → true
+    | @reply → line.reads ∧ line.method ≠ Method.other ⇒ rpc_code(reply) = none
+  )
+)
+
 section one_session_served
 
 const IDLE_CHECK: duration = 2s
@@ -69,14 +75,15 @@ enum Heard =
   | handshake_done via observed { by = reporter.client }
   | call_came { call: CallKey } via observed { by = reporter.client }
   | call_ended { call: CallKey, said: Outcome, settled: bool } via observed { by = reporter.system }
-  | host_held { root: Resolved, hold: Hold } via observed { by = reporter.system }
-  | host_dropped { root: Resolved } via observed { by = reporter.system }
+  | host_held { root: Resolved, hold: Hold, to_finish: bool } via observed { by = reporter.system }
+  | host_dropped { root: Resolved, to_finish: bool } via observed { by = reporter.system }
   | no_record_lists_it via observed { by = reporter.filesystem }
   | idled { settled: bool } via clock.timer { after = IDLE_CHECK }
   | build_seen {
     now: Stamp?,
     accepts: bool,
     took: duration,
+    mid_line: bool,
     quiet: bool,
     exec_ok: bool
   } via observed { by = reporter.filesystem }
@@ -111,21 +118,25 @@ fn recorded_of(held: Held, owns: bool, was: set[Resolved]) → set[Resolved] = (
   match owns | true → sets.keys(held) | false → was
 )
 
-effect hold_host(root: Resolved, hold: Hold) writes held, recorded, owed
+effect hold_host(root: Resolved, hold: Hold, to_finish: bool) writes held, recorded, owed
   rule one_hold_per_job must then (
     lookup(held', root) = hold
     ∧ sets.keys(held') = sets.keys(held) ∪ { root }
     ∧ (∀ other ∈ sets.keys(held) · other ≠ root ⇒ lookup(held', other) = lookup(held, other))
   )
   rule holding_is_recorded must then recorded' = recorded_of(held', owns_the_record, recorded)
-  rule holding_may_change_the_tools must then owed' = owes_a_list(owed, initialized, held, held')
-effect drop_host(root: Resolved) writes held, recorded, owed
+  rule holding_may_change_the_tools must then (
+    owed' = (match to_finish | true → owed | false → owes_a_list(owed, initialized, held, held'))
+  )
+effect drop_host(root: Resolved, to_finish: bool) writes held, recorded, owed
   rule only_that_hold_goes must then (
     sets.keys(held') = sets.keys(held) ∖ { root }
     ∧ (∀ other ∈ sets.keys(held') · lookup(held', other) = lookup(held, other))
   )
   rule dropping_is_recorded must then recorded' = recorded_of(held', owns_the_record, recorded)
-  rule dropping_may_change_the_tools must then owed' = owes_a_list(owed, initialized, held, held')
+  rule dropping_may_change_the_tools must then (
+    owed' = (match to_finish | true → owed | false → owes_a_list(owed, initialized, held, held'))
+  )
 effect take_a_call(call: CallKey) writes flying
   rule it_is_under_way must then flying' = flying ∪ { call }
 effect end_a_call(call: CallKey, said: Outcome) writes flying do Runtime.reply(call, said)
@@ -138,39 +149,51 @@ effect finish_the_handshake writes initialized
   rule initialized_now must then initialized'
 effect note_the_build(seen: Build) writes build
   rule noted must then build' = seen
-effect exec_onto_it writes claims_marked do NewBuild.exec(
-  Carry { initialized = initialized, jobs = held }
-)
+effect mark_the_claims writes claims_marked
   rule workers_know_to_call_again must then claims_marked'
+effect unmark_the_claims writes claims_marked
+  rule the_old_build_serves_on must then ¬ claims_marked'
+effect exec_onto_it do NewBuild.exec(Carry { initialized = initialized, jobs = held })
+  rule the_claims_say_so_first must then claims_marked
 effect exec_that_failed(now: Stamp?) writes build do NewBuild.exec(
   Carry { initialized = initialized, jobs = held }
 )
+  rule its_claims_said_so_too must then claims_marked
   rule it_is_not_tried_again must then build' = Build { ...build, refused = now }
 
 machine session_server of mcp_server over Server.phase on Heard initial serving terminal replaced, ended otherwise stay
   serving on handshake_done → stay do finish_the_handshake
   serving on call_came { @call } → stay do take_a_call(call)
-  serving, draining on call_ended { @call, @said, @settled }
+  serving on call_ended { @call, @said, @settled }
     | call ∉ flying → stay
     | owed ∧ settled → stay do end_a_call(call, said), say_the_list_changed
     | else → stay do end_a_call(call, said)
-  serving, draining on host_held { @root, @hold } → stay do hold_host(root, hold)
-  serving, draining on host_dropped { @root } → stay do drop_host(root)
+  draining on call_ended { @call, @said, @settled }
+    | call ∉ flying → stay
+    | flying = { call } ∧ owed ∧ settled → ended do end_a_call(call, said), say_the_list_changed
+    | flying = { call } → ended do end_a_call(call, said)
+    | owed ∧ settled → stay do end_a_call(call, said), say_the_list_changed
+    | else → stay do end_a_call(call, said)
+  serving, draining on host_held { @root, @hold, @to_finish } → stay do hold_host(
+    root,
+    hold,
+    to_finish
+  )
+  serving, draining on host_dropped { @root, @to_finish } → stay do drop_host(root, to_finish)
   serving, draining on no_record_lists_it → stay do owe_a_list
   serving on idled { @settled }
     | owed ∧ settled → stay do say_the_list_changed
     | else → stay
-  serving on build_seen { @now, @accepts, @took, @quiet, @exec_ok }
-    | flying ≠ {} → stay
+  serving on build_seen { @now, @accepts, @took, @mid_line, @quiet, @exec_ok }
+    | mid_line ∨ flying ≠ {} → stay
     | ¬ is_ready(build, now, accepts, took) ∨ ¬ quiet → stay do note_the_build(
       looked_at(build, now, accepts, took)
     )
-    | exec_ok → replaced do exec_onto_it
-    | else → stay do exec_that_failed(now)
-  serving on input_ended → draining
-  draining on idled
+    | exec_ok → replaced do mark_the_claims, exec_onto_it
+    | else → stay do mark_the_claims, exec_that_failed(now), unmark_the_claims
+  serving on input_ended
     | flying = {} → ended
-    | else → stay
+    | else → draining
 
 rule r_a_call_is_answered_once_to_whom_asked for session_server must when call_ended {
   @call,
@@ -181,7 +204,10 @@ rule r_a_call_is_answered_once_to_whom_asked for session_server must when call_e
 )
 rule r_a_restart_or_an_end_cuts_off_no_call for session_server must when (
   phase' ≠ phase ∧ phase' ∈ { replaced, ended }
-) then flying = {} ∧ flying' = {}
+) then flying' = {} ∧ (phase' = replaced ⇒ flying = {})
+rule r_a_half_read_request_is_lost_to_no_restart for session_server must when build_seen {
+  mid_line = true
+} then phase' = phase ∧ ¬ NewBuild.exec
 rule r_only_a_checked_build_takes_over for session_server must when build_seen {
   @now,
   @accepts,
@@ -203,9 +229,15 @@ rule r_a_restart_carries_every_host_it_holds for session_server must then (
 rule r_a_claim_says_restarting_only_across_the_exec for session_server must then (
   claims_marked ⇒ phase = replaced
 )
+rule r_a_debt_stands_until_it_is_told for session_server must then (
+  owed ⇒ owed' ∨ Runtime.list_changed
+)
 rule r_changed_tools_are_told_or_still_owed for session_server must when (
-  phase ∈ { serving, draining }
-) then owes_a_list(owed, initialized, held, held') ⇒ owed' ∨ Runtime.list_changed
+  host_held { to_finish = false } ∨ host_dropped { to_finish = false }
+) then phase ∈ { serving, draining } ∧ owes_a_list(owed, initialized, held, held') ⇒ owed'
+rule r_a_client_lists_again_only_once_the_list_is_whole for session_server must when call_ended {
+  @settled
+} then Runtime.list_changed ⇒ owed ∧ settled
 rule r_an_idle_server_pays_what_it_owes for session_server must when idled { @settled } then (
   phase = serving ⇒ Runtime.list_changed ⇔ owed ∧ settled
 )
@@ -215,48 +247,41 @@ rule r_the_feed_hears_each_held_host for session_server must when owns_the_recor
 
 section taken_up_by_the_new_build
 
-fn resumed(carry: Carry, retaken: set[Resolved], owns: bool, build: Build) → Server ∈ Server where (
+fn taken_back(carried: Hold, claim_free: bool, answers: bool) → Hold? = (
+  match (carried.how is Hosting.serving ∧ claim_free, answers)
+  | (true, _) → carried
+  | (_, true) → Hold { how = Hosting.joined, after = carried.after }
+  | _ → none
+)
+  rule the_feed_goes_on_from_where_it_stood must then result ≠ none ⇒ result.after = carried.after
+  rule a_served_host_with_a_free_claim_comes_back_as_it_was must then (
+    carried.how is Hosting.serving ∧ claim_free ⇒ result = carried
+  )
+  rule a_host_another_session_serves_is_joined must then (
+    (result ≠ none ∧ result.how is Hosting.serving ⇒ carried.how is Hosting.serving ∧ claim_free)
+    ∧ (result = none ⇒ ¬ answers)
+  )
+fn joined_at_start(home: Home, held: Held, answers: bool) → Hold? = (
+  match home.speaker() = Speaker.supervisor ∧ held = {} ∧ answers
+  | true → Hold { how = Hosting.joined, after = none }
+  | false → none
+)
+  rule only_a_supervisor_joins_unasked must then result ≠ none ⇒ home.speaker() = Speaker.supervisor
+
+fn resumed(carry: Carry, retaken: Held, owns: bool, build: Build) → Server ∈ Server where (
   self.phase = serving
   ∧ self.initialized = carry.initialized
   ∧ self.owed = carry.initialized
   ∧ self.flying = {}
-  ∧ sets.keys(self.held) = sets.keys(carry.jobs) ∩ retaken
-  ∧ (∀ r ∈ sets.keys(self.held) · lookup(self.held, r) = lookup(carry.jobs, r))
+  ∧ self.held = retaken
   ∧ self.recorded = recorded_of(self.held, owns, {})
   ∧ ¬ self.claims_marked
   ∧ self.build = build
 )
-rule r_a_restart_keeps_each_host_it_can_take_back must then (
-  ∀ held ∈ Held
-  · (
-    ∀ build ∈ Build
-    · (
-      ∀ root ∈ sets.keys(held)
-      · (
-        match resumed(Carry { initialized = true, jobs = held }, sets.keys(held), true, build)
-        | @server → lookup(server.held, root) = lookup(held, root)
-      )
-    )
-  )
-)
-rule r_a_new_build_goes_on_and_tells_its_client must then (
+rule r_a_new_builds_feed_hears_each_host_taken_back must then (
   ∀ carry ∈ Carry
   · (
-    ∀ retaken ∈ set[Resolved]
-    · (
-      ∀ build ∈ Build
-      · (
-        match resumed(carry, retaken, true, build)
-        | @server → (
-          server.phase = serving
-          ∧ server.initialized = carry.initialized
-          ∧ (carry.initialized ⇒ server.owed)
-          ∧ server.flying = {}
-          ∧ server.recorded = sets.keys(server.held)
-          ∧ ¬ server.claims_marked
-          ∧ server.build = build
-        )
-      )
-    )
+    ∀ retaken ∈ Held
+    · ∀ build ∈ Build · resumed(carry, retaken, true, build).recorded = sets.keys(retaken)
   )
 )

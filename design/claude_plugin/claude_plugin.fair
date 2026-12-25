@@ -47,6 +47,7 @@ enum JobStands =
   | checking
   | working
   | queued
+  | no_task_ready
   | settled
   | paused
   | finished
@@ -55,16 +56,30 @@ enum JobStands =
   | decides
   | owing
 enum DriverStatus = open_events | settled | waiting | fallback_main_dispatch
-fn driver_returns(open_events: bool, slots_or_checks: bool, stands: JobStands) → DriverStatus?
-  | true, _, _ → DriverStatus.open_events
-  | _, true, _ → none
-  | _, _, { JobStands.checking, JobStands.working, JobStands.queued } → none
-  | _, _, JobStands.settled → DriverStatus.settled
-  | _, _, _ → DriverStatus.waiting
+const unsaid_when_no_task_is_ready: DriverStatus? = ? interim none
+fn driver_returns(
+  open_events: bool,
+  no_agent_tool: bool,
+  slots_or_checks: bool,
+  stands: JobStands
+) → DriverStatus?
+  | true, _, _, _ → DriverStatus.open_events
+  | _, true, true, _ → DriverStatus.fallback_main_dispatch
+  | _, _, true, _ → none
+  | _, _, _, { JobStands.checking, JobStands.working, JobStands.queued } → none
+  | _, _, _, JobStands.no_task_ready → unsaid_when_no_task_is_ready
+  | _, _, _, JobStands.settled → DriverStatus.settled
+  | _, _, _, _ → DriverStatus.waiting
   rule a_running_job_is_polled_again must then (
     result = none
     ⇒ (
       ¬ open_events
-      ∧ (slots_or_checks ∨ stands ∈ { JobStands.checking, JobStands.working, JobStands.queued })
+      ∧ (
+        slots_or_checks
+        ∨ (
+          stands
+          ∈ { JobStands.checking, JobStands.working, JobStands.queued, JobStands.no_task_ready }
+        )
+      )
     )
   )

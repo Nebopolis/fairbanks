@@ -28,14 +28,19 @@ pub enum Error =
   | os
 
 pub opaque record Carry { initialized: bool = false, jobs: Held = {} }
-pub fn carry_text(carry: Carry) → text ∈ text where self ≠ ""
+pub fn carry_text(carry: Carry) → text ∈ text where (
+  self ≠ "" ∧ (∀ other ∈ Carry · other ≠ carry ⇒ carry_text(other) ≠ self)
+)
 pub fn read_carry(raw: text) → Result[Carry, Error] ∈ Result[Carry, Error] where (
   (∀ e ∈ Error · self = Result.err { error = e } ⇒ e is carried)
   ∧ (∀ carry ∈ Carry · raw = carry_text(carry) ⇒ self = Result.ok { value = carry })
 )
 
 pub opaque record FeedMarks { by_job: map[Resolved, EventId] = {} }
-pub fn marks_text(marks: FeedMarks) → text ∈ text where self = "" ⇔ sets.keys(marks.by_job) = {}
+pub fn marks_text(marks: FeedMarks) → text ∈ text where (
+  (self = "" ⇔ sets.keys(marks.by_job) = {})
+  ∧ (∀ other ∈ FeedMarks · other ≠ marks ⇒ marks_text(other) ≠ self)
+)
 pub fn read_marks(raw: text) → Result[FeedMarks, Error] ∈ Result[FeedMarks, Error] where (
   (∀ e ∈ Error · self = Result.err { error = e } ⇒ e is marks)
   ∧ (∀ marks ∈ FeedMarks · raw = marks_text(marks) ⇒ self = Result.ok { value = marks })

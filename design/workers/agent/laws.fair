@@ -60,12 +60,6 @@ pub rule r_an_editor_of_the_callers_checkout_runs_no_git must then (
   ∀ a ∈ Access · a.git() ⇔ ¬ (a.writes() ∧ ¬ a.worktree())
 )
 
-pub rule r_only_a_confined_session_hears_nothing must then ∀ a ∈ Access · a.hears() ⇔ ¬ a.confined()
-
-pub rule r_a_limit_holds_until_it_resets must then (
-  ∀ l ∈ Limit · l.holds(l.resets) = false ∧ (∀ at ∈ time · l.holds(at) ⇔ at < l.resets)
-)
-
 section runtimes
 
 pub rule r_the_caller_makes_a_processless_runtimes_worktrees must then (

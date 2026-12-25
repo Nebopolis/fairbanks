@@ -1,7 +1,7 @@
 # fair
 use std.sets
 use language.base { NonNeg, Speaker }
-use service { Call, HostMode, HostedModes, Home, Returns, Role, SeatAnswer }
+use service { Call, HostMode, HostedModes, Home, Returns, Role, SeatAnswer, hand_back_of }
 
 section words_for_a_role
 
@@ -14,13 +14,8 @@ fn role_of(home: Home) → Role = (
 
 enum Unserved = no_host | unrecorded | dismissed | restarting | parked
 
-fn hands_back_with(returns: Returns) → Call
-  | Returns.result → Call.submit
-  | Returns.read → Call.reading
-  | Returns.review → Call.reviewed
-
 fn started_names(returns: Returns) → set[Call] = (
-  { Call.brief, hands_back_with(returns) }
+  { Call.brief, hand_back_of(returns) }
   ∪ (match returns | Returns.review → { Call.finding } | _ → {})
 )
 
@@ -50,6 +45,7 @@ rule r_a_brief_names_only_tools_its_reader_has must then (
     ∀ design ∈ bool
     · (
       brief_names(returns, false, design) ⊆ tool_list([Role.works { returns }])
+      ∧ brief_names(returns, false, design) ⊆ tool_list([Role.orchestrates])
       ∧ (returns ≠ Returns.review ⇒ brief_names(returns, true, design) ⊆ tool_list([Role.serves]))
     )
   )
@@ -182,6 +178,6 @@ fn sent_back(opening: NonNeg, refusals: list[text], role: Role) → Verdict = bo
     ∧ (result.omitted > 0 ∧ role ≠ Role.serves ⇒ result.points_to_brief)
   )
   rule the_rest_is_read_with_a_tool_it_has must then (
-    result.points_to_brief ∧ (role.is_worker() ∨ role = Role.serves ∨ role = Role.orchestrates)
+    result.points_to_brief ∧ (role.is_worker() ∨ role = Role.orchestrates)
     ⇒ Call.brief ∈ tool_list([role])
   )

@@ -8,6 +8,13 @@ type Stamp = int
 
 record Build { running: Stamp, passed: Stamp?, refused: Stamp? }
 
+fn started_by(launcher: path?, launcher_stands: bool, binary: path) → path
+  | @l, true, _ when l ≠ none → l
+  | _, _, @b → b
+  rule a_new_build_is_checked_against_the_plugin_as_it_stands_now must then (
+    launcher ≠ none ∧ launcher_stands ⇒ result = launcher
+  )
+
 fn is_ready(build: Build, now: Stamp?, accepts: bool, took: duration) → bool = (
   now ≠ none
   ∧ now ≠ build.running

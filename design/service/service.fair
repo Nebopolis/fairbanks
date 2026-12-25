@@ -21,6 +21,8 @@ pub enum Role = works { returns: Returns } | drives | supervises | serves | orch
   pub op is_worker(self) → bool = self is works
   pub op tools(self) → set[Call] = each c ∈ Call where self ∈ c.roles() · c
 
+pub type WorkerRoles = list[Role] where length(self) = 1 ∧ (∀ r ∈ self · r.is_worker())
+
 pub enum HostMode = background | in_session | external
   via wire { case = snake }
 
@@ -68,6 +70,7 @@ pub enum Call =
   subset steers = status | events | show | answer | decide | run | `undo` | cancel | extend | override | commit | review | pause | resume | finish | jobs | start
   subset slots = poll | bind | unbind
   subset for_a_worker = brief | check | ties | submit | reading | ask | finding | reviewed | design
+  subset says_who_calls = holds | answer | decide | run | tools | brief | check | ties | submit | reading | ask | finding | reviewed | design | turn_ends
   pub op roles(self) → set[Role] = call_roles(self)
   pub op worker_scoped(self) → bool = self ∈ Call.for_a_worker
 
@@ -87,6 +90,9 @@ pub rule r_every_worker_reads_its_brief must then (
 )
 pub rule r_only_a_driver_or_supervisor_steers must then (
   ∀ c ∈ Call.steers · c.roles() = { Role.drives, Role.supervises }
+)
+rule r_a_workers_call_says_which_worker must then (
+  ∀ c ∈ Call · ∀ r ∈ c.roles() · r.is_worker() ⇒ c ∈ Call.says_who_calls
 )
 pub rule r_plumbing_is_no_tool must then ∀ c ∈ Call · c.roles() = {} ⇔ c ∈ Call.plumbing
 
@@ -114,7 +120,7 @@ pub interface Service
   op poll(call: Poll) → Result[PollReply, Error] writes this
   op bind(call: Bind) → Result[BoundReply, Error] writes this
   op unbind(call: Unbind) → Error? writes this
-  op roles(caller: Caller) → Result[list[Role], Error] reads this
+  op roles(caller: Caller) → Result[WorkerRoles, Error] writes this
   op brief(caller: Caller) → Result[Brief, Error] writes this
   op check(caller: Caller, call: CheckCall) → Result[CheckReply, Error] writes this
   op ties(caller: Caller, draft: Ties) → Result[text, Error] writes this
@@ -158,6 +164,3 @@ pub fn from_reply[T](reply: Result[T, Error]) → Reached[T]
 pub fn quiet_runs(host: Connection, work_under_way: bool) → bool
   | Connection.local { etc }, @busy → ¬ busy
   | Connection.socket { etc }, _ → true
-  rule r_only_this_process_waits_for_its_own_host must then (
-    result ⇔ host is socket ∨ ¬ work_under_way
-  )

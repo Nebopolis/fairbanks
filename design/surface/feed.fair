@@ -1,6 +1,6 @@
 # fair
 use std.clock
-use std.observed { observed, reporter }
+use std.observed { fact, observed, reporter }
 use std.sets
 use language.base { NonNeg, Resolved, Speaker }
 use service { Event, EventId, Home }
@@ -53,6 +53,36 @@ fn caught_up(job: Resolved, mark: EventId?, missed: list[Event], speaker: Speake
     )
   )
 
+fn after_catching_up(
+  job: Resolved,
+  mark: EventId?,
+  missed: list[Event],
+  waiting: list[Event],
+  speaker: Speaker
+) → list[FeedLine] = (
+  caught_up(job, mark, missed, speaker)
+  ++ raised_meanwhile(job, later(mark, newest(missed)), waiting, speaker)
+)
+
+fn raised_meanwhile(job: Resolved, mark: EventId?, waiting: list[Event], speaker: Speaker) → list[
+  FeedLine
+] = (
+  each e ∈ waiting
+  where e.reaches(speaker) ∧ is_new(mark, e.id())
+  · FeedLine.event { job, id = e.id() }
+)
+  rule nothing_raised_meanwhile_is_lost must then (
+    ∀ e ∈ waiting
+    · e.reaches(speaker) ∧ is_new(mark, e.id()) ⇒ FeedLine.event { job, id = e.id() } ∈ result
+  )
+  rule nothing_already_told_is_told_again must then (
+    ∀ id ∈ EventId
+    · (
+      FeedLine.event { job, id } ∈ result
+      ⇒ is_new(mark, id) ∧ (∃ e ∈ waiting · e.id() = id ∧ e.reaches(speaker))
+    )
+  )
+
 fn later(mark: EventId?, seen: EventId?) → EventId? = (
   match seen | none → mark | @s → (match is_new(mark, s) | true → s | false → mark)
 )
@@ -71,10 +101,18 @@ enum HostHeard =
   | looked { answers: bool, wanted: bool, delivers: bool } via clock.timer { after = FEED_RETRY }
   | caught { missed: list[Event], delivers: bool } via observed { by = reporter.socket }
   | raised { event: Event, delivers: bool } via observed { by = reporter.socket }
+  | host_told { line: text, delivers: bool } via observed { by = reporter.socket }
   | unsaved_said { delivers: bool } via observed { by = reporter.socket }
   | closed via observed { by = reporter.socket }
 
-record Follower { state: Following, job: Resolved, speaker: Speaker, heard: bool, mark: EventId? }
+record Follower {
+  state: Following,
+  job: Resolved,
+  speaker: Speaker,
+  heard: bool,
+  mark: EventId?,
+  waiting: list[Event]
+}
 
 record HostReached { root: Resolved, after: EventId? }
 
@@ -88,7 +126,8 @@ fn follower_of(
   job = host.root,
   speaker = speaker,
   heard = was_hearing,
-  mark = later(carried, host.after)
+  mark = later(carried, host.after),
+  waiting = []
 }
   rule a_restarted_feed_repeats_nothing must then ¬ goes_back(carried, result.mark)
 
@@ -99,24 +138,26 @@ fn feed_of(home: Home, has_session: bool, another_feeds_it: bool) → Feed = (
   | _ when has_session ∧ ¬ another_feeds_it → persons
   | _ → nothing
 )
-  rule one_feed_serves_a_person must then (
-    home.speaker() ≠ none ⇒ result = persons ⇔ has_session ∧ ¬ another_feeds_it
-  )
   rule a_worker_hears_no_persons_feed must then result = persons ⇒ home.speaker() ≠ none
 
-fn host_sends(speaker: Speaker, event: Event) → bool ∈ bool where self ⇒ event.reaches(speaker)
-  via observed { of = job_host }
+fn host_sends(speaker: Speaker, event: Event) → bool ∈ bool where self ⇔ event.reaches(speaker)
+  via fact { of = job_host, source = "fair-host, Feeds.send" }
 
-effect hear_it writes heard
-  rule heard_now must then heard'
-effect deliver_missed(missed: list[Event]) writes mark do Runtime.deliver(
-  caught_up(job, mark, missed, speaker)
+effect hear_it writes heard, waiting
+  rule heard_now must then heard' ∧ waiting' = []
+effect keep_for_after(event: Event) writes waiting
+  rule it_waits_its_turn must then waiting' = waiting ++ [event]
+effect deliver_missed(missed: list[Event]) writes mark, waiting do Runtime.deliver(
+  after_catching_up(job, mark, missed, waiting, speaker)
 )
-  rule missed_events_are_marked must then mark' = later(mark, newest(missed))
+  rule missed_events_are_marked must then (
+    mark' = later(later(mark, newest(missed)), newest(waiting)) ∧ waiting' = []
+  )
 effect deliver_raised(event: Event) writes mark do Runtime.deliver(
   [FeedLine.event { job, id = event.id() }]
 )
   rule a_raised_event_is_marked must then mark' = event.id()
+effect say_what_the_host_told(line: text) do Runtime.deliver([FeedLine.told { line }])
 effect say_unsaved do Runtime.deliver([FeedLine.note { job, note = FeedNote.unsaved }])
 effect say_host_stopped writes heard do Runtime.deliver(
   [FeedLine.note { job, note = FeedNote.host_stopped }]
@@ -135,10 +176,14 @@ machine follower of feed over Follower.state on HostHeard initial away terminal 
   catching_up on caught { @missed, @delivers }
     | delivers → listening do deliver_missed(missed)
     | else → broken
+  catching_up on raised { @event } → stay do keep_for_after(event)
   listening on raised { @event, @delivers } when host_sends(speaker, event)
     | is_new(mark, event.id()) ∧ delivers → stay do deliver_raised(event)
     | is_new(mark, event.id()) → broken
     | else → stay
+  listening on host_told { @line, @delivers }
+    | delivers → stay do say_what_the_host_told(line)
+    | else → broken
   listening on unsaved_said { @delivers }
     | delivers → stay do say_unsaved
     | else → broken
@@ -154,6 +199,10 @@ rule r_a_raised_event_reaches_only_its_speaker for follower must when raised { @
 rule r_nothing_raised_comes_before_what_was_missed for follower must when raised then (
   Runtime.deliver ⇒ state = listening
 )
+rule r_a_person_hears_what_the_host_tells for follower must when host_told {
+  @line,
+  @delivers
+} then Runtime.deliver([FeedLine.told { line }]) ⇔ state = listening ∧ delivers
 rule r_a_host_that_stops_is_said_to_stop_once for follower must when looked {
   @answers,
   @delivers

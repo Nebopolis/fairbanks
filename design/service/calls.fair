@@ -109,9 +109,6 @@ rule r_a_log_counts_from_its_first_event must then (
   ∧ (∀ e ∈ EventId · FIRST.seq ≤ e.seq)
   ∧ EventId.parse("e12") = EventId { seq = 12 }
 )
-rule r_a_worker_is_shown_by_its_prefix must then (
-  ∀ s ∈ SessionId · ShowOf.worker { id = s }.word() = "worker:" ++ s.word()
-)
 rule r_an_event_has_one_word must then ∀ a, b ∈ EventId · a.word() = b.word() ⇒ a = b
   via upto { size = 2 }
 rule r_what_show_names_has_one_word must then ∀ a, b ∈ ShowOf · a.word() = b.word() ⇒ a = b
@@ -146,6 +143,7 @@ pub opaque record Why { text: (text where strings.words(self) ≠ []) }
   )
 
 pub enum Decides = engine { decided: Decided } | event { id: EventId, choice: EventChoice }
+  via wire { case = snake }
 
 pub record Decide { decides: Decides, why: Why, reverses: EventId? = none }
 
@@ -196,9 +194,6 @@ pub fn review_of(rev: Rev?, diff: Patch?, reviewer: ReviewRange?) → Result[Rev
   rule r_a_dry_run_reads_one_thing must then (
     reviewer = none ⇒ result is ok ⇔ rev = none ⇔ diff ≠ none
   )
-  rule r_a_reviewer_stands_in_for_a_dry_run must then (
-    reviewer ≠ none ⇒ result = Result.ok { value = ReviewOf.reviewer { range = reviewer } }
-  )
 
 pub record ReviewEnd { closes: map[RowId, NonBlankWords] = {} }
 pub record Override { commit: Rev? = none, reading: Given[NamedLine] }
@@ -207,8 +202,3 @@ pub record Commit { message: CommitMessage? = none, paths: list[NamedPath] = [] 
 pub record Poll { since: EventId? = none, wait_secs: NonNeg? = none }
 pub record Bind { slot: SlotId, worker: SessionId? = none, include_brief: bool = false }
 pub record Unbind { worker: SessionId, keep_edits: bool = false, reason: SentWords? = none }
-
-rule r_a_call_asks_no_more_than_it_says must then (
-  (∀ s ∈ SlotId · ¬ Bind { slot = s }.include_brief)
-  ∧ (∀ w ∈ SessionId · ¬ Unbind { worker = w }.keep_edits)
-)

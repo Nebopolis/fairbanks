@@ -152,13 +152,21 @@ pub opaque record PlacedLaunch { pub launch: Launch, pub workdir: Workdir }
 pub opaque record Placing { launcher: Launcher, launch: Launch, pub place: Workplace }
   pub op start(self, start: path) → Result[SessionId, AgentError] writes self.launcher
     rule start_launches_at_the_launchers_own_place must then (
-      result
-      = self.launcher.launch(
+      self.launcher.launch(
         PlacedLaunch {
           launch = self.launch,
           workdir = Workdir { makes_worktree = self.place is made, start }
         }
-      ).answer
+      )
+      ∧ (
+        result
+        = self.launcher.launch(
+          PlacedLaunch {
+            launch = self.launch,
+            workdir = Workdir { makes_worktree = self.place is made, start }
+          }
+        ).answer
+      )
     )
 
 pub fn placing(launcher: Launcher, launch: Launch) → Placing = Placing {

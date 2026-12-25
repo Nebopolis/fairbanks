@@ -10,6 +10,7 @@ use service {
   JobStanding,
   Role,
   SeatAnswer,
+  WorkerRoles,
   home_returns
 }
 use workers.agent { SessionId }
@@ -82,22 +83,53 @@ fn start_of(held: Hosting?, standing: JobStanding, asked: HostMode?, orchestrate
     )
   )
 
-enum Claimed = serves { mode: HostMode } | joins { warns: bool } | nobody_answers
-fn claimed(claim_free: bool, runs: HostMode?, saved: HostMode, asked: HostMode?) → Claimed = (
+enum ClaimFor = start { asked: HostMode? } | finish_parked | take_back { mode: HostMode }
+fn mode_wanted(why: ClaimFor) → HostMode?
+  | ClaimFor.start { asked = none } → HostMode.background
+  | ClaimFor.start { @asked } → asked
+  | ClaimFor.finish_parked → none
+  | ClaimFor.take_back { @mode } → mode
+
+enum Claimed =
+  | serves { mode: HostMode }
+  | ran_in { mode: HostMode }
+  | joins { warns: bool }
+  | nobody_answers
+fn claimed(claim_free: bool, runs: HostMode?, ran: HostMode?, why: ClaimFor) → Claimed = (
   match claim_free
-  | true → serves { mode = match asked | none → saved | @m → m }
+  | true → served_in(ran, mode_wanted(why))
   | false → (
-    match runs | none → nobody_answers | @mode → joins { warns = warns_of_mode(asked, mode) }
+    match runs
+    | none → nobody_answers
+    | @mode → joins {
+      warns = match why | ClaimFor.start { @asked } → warns_of_mode(asked, mode) | _ → false
+    }
   )
 )
-  rule one_host_serves_a_job must then result is serves ⇒ claim_free
+  rule only_an_asked_mode_is_warned_of must then (
+    result = joins { warns = true } ⇒ why is ClaimFor.start { @asked } ∧ asked ≠ none
+  )
+  rule a_start_with_no_mode_is_a_background_start must then (
+    why = ClaimFor.start { asked = none } ∧ claim_free
+    ⇒ result = serves { mode = HostMode.background }
+    ⇔ ran ∈ { none, HostMode.background }
+  )
+  rule a_job_keeps_its_mode_until_it_finishes must then (
+    ran ≠ none ∧ result is serves { @mode } ⇒ mode = ran
+  )
+  rule a_parked_job_is_always_finished_in_its_mode must then (
+    why = ClaimFor.finish_parked ∧ claim_free ∧ ran ≠ none ⇒ result = serves { mode = ran }
+  )
+
+fn served_in(ran: HostMode?, wanted: HostMode?) → Claimed = (
+  match ran
+  | none → serves { mode = match wanted | none → HostMode.background | @w → w }
+  | @r → (match wanted ∈ { none, r } | true → serves { mode = r } | false → ran_in { mode = r })
+)
 
 fn warns_of_mode(asked: HostMode?, runs: HostMode) → bool = (
   match asked | none → false | @m → m ≠ runs ∨ m ∈ { HostMode.in_session, HostMode.external }
 )
-  rule a_background_ask_met_warns_of_nothing must then (
-    ¬ result ⇔ asked = none ∨ (asked = HostMode.background ∧ runs = HostMode.background)
-  )
 
 section finishing_a_job
 
@@ -121,9 +153,11 @@ fn finish_of(holds: bool, standing: JobStanding) → Finish = (
     | JobStanding.unreached { etc } → Finish.unreached
   )
 )
-  rule a_finish_retires_workers_only_through_a_host must then (
-    result ∈ { through_the_held_host, join_first, start_paused_first }
-    ⇔ holds ∨ (standing is served ∨ standing is parked)
+  rule a_finish_starts_no_host_where_one_may_run must then (
+    result = start_paused_first ⇒ standing.is_active() = Result.ok { value = false }
+  )
+  rule a_socket_that_failed_ends_no_job must then (
+    ¬ holds ∧ standing.client() is err ⇒ result = Finish.unreached
   )
 
 section which_host_a_call_reaches
@@ -251,7 +285,6 @@ fn heard_of(holds: bool?) → SeatAnswer
   | true → SeatAnswer.held
   | false → SeatAnswer.unheld
 
-type WorkerRoles = list[Role] where ∀ r ∈ self · r.is_worker()
 fn roles_now(home: Home, held: Held, holds: bool?, host_says: WorkerRoles?) → list[Role] = (
   match home.roles(hosted_modes(held), heard_of(holds))
   | @found → (

@@ -122,7 +122,8 @@ record Schema { is_object: bool, fields: map[text, set[text]], required: set[tex
 fn one_object(shapes: list[Schema], choice: text?) → Schema? ∈ Schema? where (
   match choice
   | none → self = none
-  | @c → (
+  | _ when length(shapes) < 2 → self = none
+  | _ → (
     match self
     | none → false
     | @root → (
@@ -140,7 +141,7 @@ rule r_a_merged_tool_shows_each_shapes_fields must then (
       ∀ s ∈ shapes
       · (
         match one_object(shapes, choice)
-        | none → false
+        | none → length(shapes) < 2
         | @root → sets.keys(s.fields) ⊆ sets.keys(root.fields) ∧ root.required ⊆ s.required
       )
     )
