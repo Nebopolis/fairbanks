@@ -1,0 +1,189 @@
+# fair
+use std.sets
+use language.base { CommitOrigin, SentWords }
+use repository.project { OnLine, ViewCommit }
+
+section an_edit_and_its_readings
+
+record Given { intent: SentWords, origins: map[OnLine, CommitOrigin] }
+
+record Reading { commits: set[OnLine], given: Given } where commits ≠ {}
+
+record Taken {
+  from: ViewCommit,
+  head: ViewCommit,
+  readings: set[Reading],
+  followed: ViewCommit?
+} where ∀ a, b ∈ readings · a = b ∨ a.commits ∩ b.commits = {}
+
+enum Editing = clean | taken { edit: Taken }
+  op unfollowed(self) → bool = self is taken { edit = @edit } ∧ edit.followed = none
+  op commits(self) → set[OnLine] = (
+    match self | clean → {} | taken { @edit } → sets.union_all(each r ∈ edit.readings · r.commits)
+  )
+
+fn take_readings(
+  was: Editing,
+  from: ViewCommit,
+  head: ViewCommit,
+  read: Reading,
+  owes: bool
+) → Editing ∈ Editing where (
+  self.unfollowed()
+  ∧ read.commits ⊆ self.commits()
+  ∧ (
+    match self
+    | clean → false
+    | taken { @edit } → (
+      edit.head = head
+      ∧ read ∈ edit.readings
+      ∧ (
+        match was
+        | taken { edit = @held } when held.from = from ∨ owes → (
+          edit.from = held.from
+          ∧ (∀ r ∈ held.readings · r.commits ∩ read.commits = {} ⇒ r ∈ edit.readings)
+        )
+        | _ → edit.from = from ∧ edit.readings = { read }
+      )
+    )
+  )
+)
+
+rule r_every_new_reading_is_followed must then (
+  ∀ was ∈ Editing
+  · (
+    ∀ from, head ∈ ViewCommit
+    · ∀ read ∈ Reading · ∀ owes ∈ bool · take_readings(was, from, head, read, owes).unfollowed()
+  )
+)
+
+enum ReadingRefusedKind = no_kinds | not_in_span { commit: OnLine }
+
+fn check_reading(
+  span: set[OnLine],
+  stated: Given,
+  states_kinds: bool,
+  cancels: bool
+) → ReadingRefusedKind? ∈ ReadingRefusedKind? where (
+  (¬ states_kinds ∧ ¬ cancels ∧ span ≠ {} ⇔ self = ReadingRefusedKind.no_kinds)
+  ∧ (
+    match self
+    | none → sets.keys(stated.origins) ⊆ span
+    | not_in_span { @commit } → commit ∉ span ∧ commit ∈ sets.keys(stated.origins)
+    | _ → true
+  )
+)
+
+rule r_a_reading_names_only_the_span must then (
+  ∀ span ∈ set[OnLine]
+  · (
+    ∀ stated ∈ Given
+    · check_reading(span, stated, true, false) = none ⇒ sets.keys(stated.origins) ⊆ span
+  )
+)
+
+section what_an_override_does
+
+enum Overrode =
+  | reads_so
+  | reading_dropped
+  | set_aside { change: ChangeId }
+  | runs_again { commit: OnLine }
+  | stands { commit: OnLine, carried_by: list[ChangeId] }
+
+enum OverrideAt =
+  | being_read
+  | carried { change: ChangeId }
+  | taken
+  | landed { carried_by: list[ChangeId] }
+  | past_tip
+
+fn override_reading(at: OverrideAt, commit: OnLine, upstream: bool, landing: bool) → (
+  Overrode ∪ StateFoundKind
+)
+  | carried { @change }, _, _, @land → (
+    match land | true → StateFoundKind.landing | false → Overrode.set_aside { change }
+  )
+  | OverrideAt.being_read, _, _, _ → Overrode.reading_dropped
+  | landed { @carried_by }, @commit, true, _ → Overrode.stands { commit, carried_by }
+  | landed { etc }, @commit, false, _ → Overrode.runs_again { commit }
+  | _, _, _, _ → Overrode.reads_so
+  rule r_a_landing_edit_is_not_read_again must when at is carried ∧ landing then (
+    result = StateFoundKind.landing
+  )
+
+section a_blast_waits_on_a_person
+
+enum Blast = unjudged | asked | continued
+
+record Cascade { blast: Blast, backs: list[ChangeId] }
+
+fn blast_after(
+  cascade: Cascade,
+  persons_edit: bool,
+  changes_nodes: bool,
+  has_tasks: bool
+) → Blast = (
+  match (
+    cascade.blast = Blast.unjudged ∧ cascade.backs ≠ [] ∧ persons_edit ∧ changes_nodes ∧ has_tasks
+  )
+  | true → Blast.asked
+  | false → cascade.blast
+)
+  rule r_a_person_is_asked_once must when cascade.blast = Blast.continued then (
+    result = Blast.continued
+  )
+
+rule r_only_a_persons_cascade_asks must then (
+  ∀ backs ∈ list[ChangeId]
+  · (
+    ∀ persons, changes, tasks ∈ bool
+    · (
+      blast_after(Cascade { blast = Blast.unjudged, backs }, persons, changes, tasks) = Blast.asked
+      ⇔ backs ≠ [] ∧ persons ∧ changes ∧ tasks
+    )
+  )
+)
+
+rule r_a_reading_with_no_kinds_is_refused must then (
+  ∀ span ∈ set[OnLine]
+  · (
+    ∀ stated ∈ Given
+    · span ≠ {} ⇒ check_reading(span, stated, false, false) = ReadingRefusedKind.no_kinds
+  )
+)
+
+rule r_a_new_reading_stands_beside_the_edits_others must then (
+  ∀ was ∈ Taken
+  · (
+    ∀ read ∈ Reading
+    · (
+      ∀ other ∈ was.readings
+      · (
+        other.commits ∩ read.commits = {}
+        ⇒ (
+          match take_readings(Editing.taken { edit = was }, was.from, was.head, read, false)
+          | taken { @edit } → other ∈ edit.readings ∧ read ∈ edit.readings ∧ edit.from = was.from
+          | clean → false
+        )
+      )
+    )
+  )
+)
+
+section what_an_edit_keeps
+
+record Underway { editing: Editing, overrides: map[OnLine, Given] }
+
+effect edit_ends(edit: Underway) writes edit.editing, edit.overrides
+  rule r_an_ended_edit_takes_its_overrides_with_it must then (
+    edit.editing' = Editing.clean
+    ∧ (
+      ∀ commit ∈ OnLine
+      · (
+        match commit ∈ edit.editing.commits()
+        | true → lookup(edit.overrides', commit) = none
+        | false → lookup(edit.overrides', commit) = lookup(edit.overrides, commit)
+      )
+    )
+  )

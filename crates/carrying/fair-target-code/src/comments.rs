@@ -914,7 +914,7 @@ impl Audits<CommentsShape> for CommentsLayer {
 
 /// Zero-LLM `Transform<CommentsShape>` performing per-module fresh vs. incremental comment
 /// stripping on the task's stale `src/*.rs` modules, writing the tile's disjoint dossier path
-/// under `.fair/layers/<KEY>/comments/` with harvested + upstream hints, and updating stale unit
+/// in the layer's `comments/` with harvested + upstream hints, and updating stale unit
 /// stamps.
 pub(crate) struct BuildDossier;
 
@@ -983,7 +983,7 @@ impl Transform<CommentsShape> for BuildDossier {
 }
 
 /// Path of the crate's root comment dossier under its kept comments stage folder:
-/// `.fair/layers/<KEY>/comments/dossier.md`.
+/// the layer's `comments/dossier.md`.
 #[must_use]
 pub(crate) fn dossier_path(over: &Over<'_>) -> RepoPath {
     let comments = CodeLayer::Comments.name();
@@ -992,7 +992,7 @@ pub(crate) fn dossier_path(over: &Over<'_>) -> RepoPath {
 }
 
 /// Disjoint dossier path owned by non-root module `file`:
-/// `.fair/layers/<KEY>/comments/dossiers/<file>.md`.
+/// the layer's `comments/dossiers/<file>.md`.
 #[must_use]
 pub(crate) fn module_dossier_path_for(over: &Over<'_>, file: &InDeliverable) -> RepoPath {
     let base = over.kept_of(&CodeLayer::Comments.name());
@@ -1004,8 +1004,8 @@ pub(crate) fn module_dossier_path_for(over: &Over<'_>, file: &InDeliverable) -> 
 }
 
 /// Single authoritative dossier path written by [`BuildDossier`] and named by [`CommentsLayer::brief`]
-/// for a task over `target_keys`: `.fair/layers/<KEY>/comments/dossier.md` when the crate root is
-/// in `target_keys`, otherwise `.fair/layers/<KEY>/comments/dossiers/<first_sorted_module>.md`.
+/// for a task over `target_keys`: the layer's `comments/dossier.md` when the crate root is
+/// in `target_keys`, otherwise `comments/dossiers/<first_sorted_module>.md`.
 #[must_use]
 fn dossier_path_for_task(
     over: &Over<'_>,
@@ -1027,7 +1027,7 @@ fn dossier_path_for_task(
     }
 }
 
-/// Path of one module's comments stamp under `.fair/layers/<KEY>/comments/stamps/`.
+/// Path of one module's comments stamp under the layer's `comments/stamps/`.
 #[must_use]
 pub(crate) fn stamp_path_for(over: &Over<'_>, file: &InDeliverable) -> RepoPath {
     let base = over.kept_of(&CodeLayer::Comments.name());

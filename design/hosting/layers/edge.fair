@@ -1,0 +1,286 @@
+# fair
+use std.sets
+use std.strings { ends_with }
+use language { KindName, LayerName }
+use language.base { Failure, InDeliverable, Name, NamedPath, NodeKey, NonNeg, RepoPath }
+use repository.project { ProjectAt }
+use language.ties { Tie, TieRole }
+
+section kinds_as_read
+
+record KindInUse {
+  name: KindName,
+  kept: text,
+  layers: list[LayerInUse],
+  rows: list[RowKind],
+  indexer: Indexer?
+}
+
+fn kinds_read(declared: list[TargetKind]) → list[KindInUse] = (
+  each kind ∈ declared
+  · KindInUse {
+    name = kind.decl,
+    kept = kept_folder(kind.kept),
+    layers = in_order(kind.layers, kind, 0),
+    rows = kind.rows,
+    indexer = kind.indexer
+  }
+)
+
+fn in_order(layers: list[Layer], kind: TargetKind, place: NonNeg) → list[LayerInUse]
+  | [], _, _ → []
+  | [@layer, ...@rest], @whole, @at → (
+    [LayerInUse { layer, kind = whole.decl, kept = kept_folder(whole.kept), place = at }]
+    ++ in_order(rest, whole, at + 1)
+  )
+
+fn kept_folder(name: Name) → text = ".fair/" ++ name.text
+
+fn placed(dir: text, file: text) → text = match dir | "" → file | _ → dir ++ "/" ++ file
+pub fn lies_in(dir: text, at: text) → bool = dir = "" ∨ at = dir ∨ starts_with(at, dir ++ "/")
+  rule lies_in_passes_on must then (
+    result ⇒ (∀ deeper ∈ text · starts_with(deeper, at ++ "/") ∧ at ≠ "" ⇒ lies_in(dir, deeper))
+  )
+
+section edge_rules
+
+fn edge_read(asked: InUse, shared: list[NamedPath], out: Result[InUse, LayerError]) → bool = (
+  match out
+  | Result.ok { @value } → (
+    value.kinds = asked.kinds
+    ∧ value.row_kinds = asked.row_kinds
+    ∧ derives_told(value.derived) = derives_told(asked.derived)
+    ∧ value.check_env = []
+    ∧ ¬ (∃ laid ∈ Laid · breaks_edge(asked, shared, laid))
+  )
+  | Result.err { @error } → breaks_edge(asked, shared, error.laid)
+)
+
+fn breaks_edge(in_use: InUse, shared: list[NamedPath], laid: Laid) → bool
+  | _, _, Laid.kind → ¬ language_takes(
+    each kind ∈ in_use.kinds · kind.name,
+    each layer ∈ in_use.layers() · layer.name()
+  )
+  | _, _, Laid.two_row_heads { @head } → (
+    ∃ i, j ∈ 0 .. length(in_use.row_kinds) - 1
+    where i < j
+    · (
+      match (nth(in_use.row_kinds, i), nth(in_use.row_kinds, j))
+      | (@a, @b) when a ≠ none ∧ b ≠ none → b.head = head ∧ heads_clash(a.head, b.head)
+      | _ → false
+    )
+  )
+  | _, _, Laid.two_apply { @head } → (
+    (count kind ∈ flatten(each layer ∈ in_use.layers() · layer.facts().applies) · kind.head = head)
+    > 1
+  )
+  | _, _, Laid.two_derives { @first, @second, @file } → (
+    ∃ i, j ∈ 0 .. length(derives_told(in_use.derived)) - 1
+    where i < j
+    · (
+      nth(derives_told(in_use.derived), i) = (first, file)
+      ∧ nth(derives_told(in_use.derived), j) = (second, file)
+    )
+  )
+  | _, _, Laid.kept_taken { @folder } → (
+    (∃ s ∈ shared · ∃ kind ∈ in_use.kinds · kind.kept = folder ∧ lies_in(s.steps, folder))
+    ∨ (count kind ∈ in_use.kinds · kind.kept = folder) > 1
+  )
+  | _, _, @one → (∃ kind ∈ in_use.kinds · breaks_kind(facts_of(kind), kind.rows, one))
+
+fn derives_told(derived: list[Derives]) → list[(Label, InDeliverable)] = (
+  each one ∈ derived · (one.name(), one.file())
+)
+fn language_takes(kinds: list[KindName], layers: list[LayerName]) → bool ∈ bool where (
+  self ⇒ sets.distinct(kinds) ∧ sets.distinct(layers)
+)
+
+pub fn heads_clash(a: text, b: text) → bool = starts_with(a, b) ∨ starts_with(b, a)
+fn facts_of(kind: KindInUse) → list[LayerFacts] = each layer ∈ kind.layers · layer.facts()
+
+fn breaks_kind(layers: list[LayerFacts], declared: list[RowKind], laid: Laid) → bool = (
+  match laid
+  | Laid.two_judges { @first, @second, @role } → (
+    ∃ a, b ∈ layers
+    · (
+      a.name = first
+      ∧ b.name = second
+      ∧ first ≠ second
+      ∧ role ∈ a.rows.judges
+      ∧ role ∈ b.rows.judges
+    )
+  )
+  | Laid.upstream { @layer, @up } → (
+    ∃ i ∈ 0 .. length(layers) - 1
+    · (
+      match nth(layers, i)
+      | @facts when facts ≠ none → (
+        facts.name = layer
+        ∧ up ∈ facts.upstream
+        ∧ ¬ (∃ `before` ∈ take(layers, i) · `before`.name = up)
+      )
+      | _ → false
+    )
+  )
+  | Laid.runs_docs_invalid { @layer } → (
+    ∃ facts ∈ layers
+    · facts.name = layer ∧ facts.runs_docs ∧ (¬ facts.runs_checks ∨ facts.defers_doc_lints)
+  )
+  | Laid.states_unwritable { @layer, @role } → (
+    ∃ facts ∈ layers · facts.name = layer ∧ role ∈ facts.rows.states ∧ ¬ facts.rows.may_write(role)
+  )
+  | Laid.applies_undeclared { @layer, @head } → (
+    ∃ facts ∈ layers
+    · facts.name = layer ∧ (∃ kind ∈ facts.applies · kind.head = head ∧ kind ∉ declared)
+  )
+  | _ → false
+)
+
+rule r_a_layer_that_states_its_name_alone_breaks_nothing must then (
+  ∀ name ∈ LayerName · ∀ laid ∈ Laid · ¬ breaks_kind([LayerFacts { name }], [], laid)
+)
+
+rule r_one_judge_of_a_row must then (
+  ∀ a, b ∈ LayerFacts
+  · (
+    ∀ tie ∈ Tie
+    · (
+      ∀ deliverable ∈ NodeKey
+      · (
+        a.rows.judges_over(deliverable, tie)
+        ∧ b.rows.judges_over(deliverable, tie)
+        ∧ a.name ≠ b.name
+        ⇒ breaks_kind(
+          [a, b],
+          [],
+          Laid.two_judges { first = a.name, second = b.name, role = tie.role() }
+        )
+      )
+    )
+  )
+)
+
+rule r_a_stated_row_is_one_its_layer_may_write must then (
+  ∀ facts ∈ LayerFacts
+  · (
+    ∀ role ∈ TieRole
+    · (
+      role ∈ facts.rows.states ∧ role ∉ facts.rows.writes
+      ⇒ (
+        role ∈ facts.rows.judges
+        ∨ breaks_kind([facts], [], Laid.states_unwritable { layer = facts.name, role })
+      )
+    )
+  )
+)
+
+section upstream_layers
+
+fn above(run_last_first: list[LayerFacts], layer: LayerName, other: LayerName) → bool
+  | [], _, _ → false
+  | [@last, ...@earlier], _, _ → (
+    match last.name = layer
+    | false → above(earlier, layer, other)
+    | true → (∃ up ∈ last.upstream · up = other ∨ above(earlier, up, other))
+  )
+  rule above_is_named_upstream must then (
+    result ⇒ (∃ facts ∈ run_last_first · other ∈ sets.set_of(facts.upstream))
+  )
+
+section derived_files
+
+fn watched_files(derived: list[Derives]) → list[InDeliverable] = flatten(
+  each one ∈ derived · [one.file()] ++ one.reads()
+)
+
+fn touches_derived(changed: text, files: list[InDeliverable]) → bool = (
+  ¬ lies_in(".fair", changed)
+  ∧ (
+    lies_in("design", changed)
+    ∨ (∃ file ∈ files · changed = file.path.steps ∨ ends_with(changed, "/" ++ file.path.steps))
+  )
+)
+  rule touches_derived_never_reads_the_shared_folder must when starts_with(
+    changed,
+    ".fair/"
+  ) then ¬ result
+
+fn derived_matches(
+  derived: list[Derives],
+  at: ProjectAt,
+  out: Result[Writes, (Label, LayerError)]
+) → bool = (
+  match out
+  | Result.err { error = (@name, @why) } → (
+    ∃ one ∈ derived · one.name() = name ∧ one.derive(at) = Result.err { error = why }
+  )
+  | Result.ok { value = @every } → (
+    (
+      ∀ one ∈ derived
+      · (
+        match one.derive(at)
+        | Result.err { etc } → false
+        | Result.ok { value = @folders } → (
+          ∀ folder ∈ sets.keys(folders) · path_under(folder, one.file()) ∈ sets.keys(every)
+        )
+      )
+    )
+    ∧ (∀ path ∈ sets.keys(every) · ∃ one ∈ derived · derives_at(one, at, path, lookup(every, path)))
+  )
+)
+
+fn derives_at(one: Derives, at: ProjectAt, path: RepoPath, written: text?) → bool = (
+  match one.derive(at)
+  | Result.err { etc } → false
+  | Result.ok { value = @folders } → (
+    ∃ folder ∈ sets.keys(folders)
+    · path_under(folder, one.file()) = path ∧ lookup(folders, folder) = written
+  )
+)
+
+section failures
+
+pub opaque record LayerError { laid: Laid }
+  provides language.base.Fails
+    op failure = laid_failure(this.laid)
+  pub op malformed(path: RepoPath) → LayerError = LayerError { laid = Laid.malformed { path } }
+  pub op file(self) → RepoPath? = laid_file(self.laid)
+
+enum Laid =
+  | project { why: Failure, path: RepoPath? }
+  | unreadable { why: Failure, path: RepoPath? }
+  | language { why: Failure }
+  | malformed { path: RepoPath? }
+  | index
+  | kind
+  | two_row_heads { head: text }
+  | two_derives { first: Label, second: Label, file: InDeliverable }
+  | two_judges { first: LayerName, second: LayerName, role: TieRole }
+  | two_apply { head: text }
+  | applies_undeclared { layer: LayerName, head: text }
+  | states_unwritable { layer: LayerName, role: TieRole }
+  | kept_taken { folder: text }
+  | upstream { layer: LayerName, up: LayerName }
+  | runs_docs_invalid { layer: LayerName }
+  | unwritable { role: TieRole }
+  | unprinted
+  | downstream { unit: UnitKey, layer: LayerName }
+  subset of_the_edge = kind | two_row_heads | two_derives | two_judges | two_apply | applies_undeclared | states_unwritable | kept_taken | upstream | runs_docs_invalid
+  subset of_a_position = unwritable | unprinted | downstream
+
+fn laid_failure(laid: Laid) → Failure
+  | Laid.project { @why, etc } → why
+  | Laid.unreadable { @why, etc } → why
+  | Laid.language { @why } → why
+  | Laid.malformed { etc } → Failure.invalid
+  | Laid.index → Failure.process
+  | _ → Failure.broken
+  rule laid_failure_blames_no_file_for_a_target must when (
+    laid ∈ Laid.of_the_edge ∪ Laid.of_a_position
+  ) then ¬ language.base.failure_of_the_files(result)
+
+fn laid_file(laid: Laid) → RepoPath?
+  | Laid.project { @path, etc } → path
+  | Laid.unreadable { @path, etc } → path
+  | Laid.malformed { @path } → path
+  | _ → none

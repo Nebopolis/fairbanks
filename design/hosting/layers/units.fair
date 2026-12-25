@@ -1,0 +1,170 @@
+# fair
+use std.sets
+use std.strings
+use language { LayerName }
+use language.base { InDeliverable, NodeKey, NonNeg, PartKey, Rename, RepoDir, RepoEntry, RepoPath }
+use language.base { Cell }
+
+section units_a_layer_states
+
+pub type UnitKey = text where is_unit_key(self)
+pub fn unit_key_of(raw: text) → UnitKey? = match is_unit_key(raw) | true → raw | false → none
+fn unit_of_node(node: NodeKey) → UnitKey ∈ UnitKey where strings.ends_with(self, node)
+fn is_unit_key(raw: text) → bool = (
+  raw ≠ "" ∧ ¬ strings.contains(raw, "\t") ∧ ¬ strings.contains(raw, "\n")
+)
+
+pub enum PartRead = content | presence | stamped
+
+record Unit {
+  reads: list[(PartKey, PartRead)] = [],
+  also: list[text] = [],
+  watched: list[RepoPath] = [],
+  outputs: list[RepoEntry] = [],
+  landed: list[RepoEntry] = [],
+  extra_grants: list[RepoEntry] = [],
+  edits: list[RepoEntry] = [],
+  waits_on: list[(LayerName, UnitKey)] = [],
+  follows: list[(LayerName, UnitKey)] = [],
+  found: list[RepoEntry] = [],
+  new_files: list[RepoPath] = [],
+  gone: list[RepoPath] = [],
+  size: (int where self ≥ 1) = 1
+} where ∀ entry ∈ edits · entry ∈ extra_grants
+  op edit(self, entry: RepoEntry) → Unit = Unit {
+    ...self,
+    edits = self.edits ++ [entry],
+    extra_grants = self.extra_grants ++ [entry]
+  }
+  op sized(self, size: NonNeg) → Unit = Unit { ...self, size = max n ∈ [size, 1] · n }
+
+enum UnitTree =
+  | `unit` { key: UnitKey }
+  | part { key: UnitKey, within: list[UnitTree] }
+  | group { within: list[UnitTree] }
+
+pub opaque record Units { tree: list[UnitTree], units: map[UnitKey, Unit] } where (
+  ∀ key ∈ UnitKey · key ∈ sets.keys(units) ⇔ (∃ top ∈ tree · holds_leaf(top, key))
+)
+
+fn holds_leaf(tree: UnitTree, key: UnitKey) → bool
+  | UnitTree.unit { key = @own }, _ → own = key
+  | UnitTree.part { @within, etc }, _ → (∃ one ∈ within · holds_leaf(one, key))
+  | UnitTree.group { @within }, _ → (∃ one ∈ within · holds_leaf(one, key))
+
+section one_path_rule
+
+pub enum PathScope = of_deliverable | of_units | of_granted
+
+pub opaque record Scoped[T] { scope: PathScope, items: list[T] }
+  via reject { kind = compile_fail }
+
+record UnitPaths { scope: PathScope, units: list[Unit] }
+  op of_deliverable(units: list[Unit]) → UnitPaths = UnitPaths {
+    scope = PathScope.of_deliverable,
+    units
+  }
+  op of_units(units: list[Unit]) → UnitPaths = UnitPaths { scope = PathScope.of_units, units }
+  op `writes`(self, path: RepoPath) → bool = (
+    ∃ one ∈ self.units · covered(one.outputs, path) ∨ covered(one.landed, path)
+  )
+  op paths(self, paths: list[RepoPath]) → Scoped[RepoPath] = Scoped {
+    scope = self.scope,
+    items = each path ∈ paths where self.writes(path) · path
+  }
+  op granted(self, paths: list[RepoPath]) → Scoped[RepoPath] = Scoped {
+    scope = PathScope.of_granted,
+    items = each path ∈ paths where (∃ one ∈ self.units · covered(one.outputs, path)) · path
+  }
+    via reject { kind = compile_fail }
+    rule granted_is_written must then ∀ path ∈ result.items · self.writes(path) ∧ path ∈ paths
+  op edits(self, edits: list[HandEdit]) → Scoped[HandEdit] = Scoped {
+    scope = self.scope,
+    items = each edit ∈ edits where self.writes(edit.path) · edit
+  }
+  op renames(self, renames: list[Rename]) → Scoped[Rename] = Scoped {
+    scope = self.scope,
+    items = each one ∈ renames where self.writes(one.from) ∨ self.writes(one.to) · one
+  }
+  op parts(self, parts: list[PartKey]) → Scoped[PartKey] = Scoped {
+    scope = PathScope.of_units,
+    items = each part ∈ parts where (∃ one ∈ self.units · ∃ read ∈ one.reads · read.0 = part) · part
+  }
+
+fn covered(entries: list[RepoEntry], path: RepoPath) → bool = (
+  ∃ entry ∈ entries · entry_covers(entry, path)
+)
+
+pub fn entry_covers(entry: RepoEntry, path: RepoPath) → bool
+  | RepoEntry.file { path = @own }, _ → own = path
+  | RepoEntry.dir { @dir }, _ → lies_in(dir_text(dir), path.steps) ∧ dir_text(dir) ≠ path.steps
+
+fn dir_text(dir: RepoDir) → text = match dir.steps | none → "" | @steps → steps
+fn path_under(dir: RepoDir, file: InDeliverable) → RepoPath ∈ RepoPath where (
+  self.steps = placed(dir_text(dir), file.path.steps)
+)
+
+section claimed_folders
+
+pub record PathClaim { owner: text, dir: RepoDir, is_code: bool }
+pub enum PartitionConflict =
+  | touches_code_src { target: PathClaim, code: PathClaim }
+  | overlapping_targets { first: PathClaim, second: PathClaim }
+
+pub fn check_path_partition(claims: list[PathClaim]) → list[PartitionConflict]
+  rule check_path_partition_names_every_overlap must then (
+    ∀ conflict ∈ PartitionConflict
+    · (
+      conflict ∈ result
+      ⇔ (
+        match conflict
+        | PartitionConflict.touches_code_src { @target, @code } → (
+          target ∈ claims
+          ∧ code ∈ claims
+          ∧ ¬ target.is_code
+          ∧ code.is_code
+          ∧ enters_src(target, code)
+        )
+        | PartitionConflict.overlapping_targets { @first, @second } → (
+          ∃ i, j ∈ 0 .. length(claims) - 1
+          where i < j
+          · (
+            nth(claims, i) = first
+            ∧ nth(claims, j) = second
+            ∧ ¬ first.is_code
+            ∧ ¬ second.is_code
+            ∧ overlap(dir_text(first.dir), dir_text(second.dir))
+          )
+        )
+      )
+    )
+  )
+
+fn overlap(a: text, b: text) → bool = lies_in(a, b) ∨ lies_in(b, a)
+fn src_of(code: PathClaim) → text = placed(dir_text(code.dir), "src")
+fn enters_src(target: PathClaim, code: PathClaim) → bool = (
+  dir_text(target.dir) ≠ "" ∧ overlap(dir_text(target.dir), src_of(code))
+)
+  rule enters_src_spares_a_folder_beside_src must when (
+    code.dir.steps ≠ none ∧ target.dir.steps = code.dir.steps ++ "/tests"
+  ) then ¬ result
+
+section what_an_output_lacks
+
+pub record Unrealized {
+  nodes: set[NodeKey] = {},
+  items: set[Cell] = {},
+  unshown: set[NodeKey] = {}
+}
+  pub op is_empty(self) → bool = self.nodes = {} ∧ self.items = {} ∧ self.unshown = {}
+  pub op owes_beside(self, waits: set[NodeKey]) → bool = ¬ (
+    self.nodes = {} ∧ self.items = {} ∧ self.unshown ⊆ waits
+  )
+    rule owes_beside_holds_of_nothing_realized must when self.is_empty() then ¬ result
+  pub op to_write(self, waits: set[NodeKey]) → NonNeg = length(self.nodes ∪ (self.unshown ∖ waits))
+    rule to_write_is_owed must when result > 0 then self.owes_beside(waits)
+    rule to_write_leaves_a_person_what_waits must when self.nodes = {} ∧ self.unshown ⊆ waits then (
+      result = 0
+    )
+
+pub record Departing { path: RepoPath, what: LayerWords }

@@ -1,0 +1,125 @@
+# fair
+use std.observed
+use language.base { NonNeg }
+
+section runtimes_that_start_no_process
+
+pub record ServingBackend {}
+  provides Backend
+    op sessions = Sessions.own(none)
+    op model = none
+    op wake writes this
+      rule serving_wakes_nothing must then answer = none
+    op park writes this
+      rule serving_parks_nothing must then answer = none
+    op observe = Result.ok { value = [] }
+    op longest_quiet = none
+    op fullest_context = none
+    op too_full = false
+    op retire writes this
+      rule serving_retires_nothing must then answer = none
+    op remove writes this
+      rule serving_removes_nothing must then answer = none
+    op forget writes this
+      rule serving_forgets_nothing must then answer = none
+    op usage = none
+    op why_ended = Result.ok { value = none }
+  provides Launcher
+    op launch writes this
+      rule serving_launch_is_the_serving_session must then (
+        answer = Result.ok { value = ServingBackend.session() }
+      )
+  pub op session() → SessionId ∈ SessionId where self.text = "serving-0"
+
+pub record ExternalBackend {}
+  provides Backend
+    op sessions = Sessions.own(none)
+    op model = none
+    op wake writes this
+      rule external_wakes_nothing must then answer = none
+    op park writes this
+      rule external_parks_nothing must then answer = none
+    op observe = Result.ok { value = [] }
+    op longest_quiet = none
+    op fullest_context = none
+    op too_full = false
+    op retire writes this
+      rule external_retires_nothing must then answer = none
+    op remove writes this
+      rule external_removes_nothing must then answer = none
+    op forget writes this
+      rule external_forgets_nothing must then answer = none
+    op usage = none
+    op why_ended = Result.ok { value = none }
+  provides Launcher
+    op launch writes this
+      rule external_never_launches must then (
+        match answer | Result.err { @error } → error.refusal is runtime | _ → false
+      )
+  pub op session(seq: NonNeg) → SessionId ∈ SessionId where self.text = "ext-" ++ hex_digits(seq)
+
+section a_worker_named_by_its_environment
+
+component process_environment
+  via observed.outside
+
+fn env_var(name: text) → text? ∈ text?
+  via observed.observed { of = process_environment }
+
+pub const SESSION_ID_ENV: text = "FAIR_AGENT_SESSION_ID"
+pub const SESSION_NAME_ENV: text = "FAIR_AGENT_SESSION_NAME"
+
+pub opaque record EnvSessionSide {
+  bound: SessionId,
+  launched_as: SessionName?,
+  printed: list[text] = []
+}
+  provides SessionSide
+    op session = this.bound
+    op name = this.launched_as
+    op is_worker_only = true
+    op report = Result.err {
+      error = AgentError {
+        refusal = Refusal.invalid {
+          given = Invalid.hook { why = "env-bound sessions do not handle runtime hooks" }
+        }
+      }
+    }
+    op answered = Answered {}
+    op deliver writes printed
+      rule env_delivers_on_standard_output must then (
+        match answer
+        | none → printed' = printed ++ [line ++ "\n"]
+        | @error → error.refusal is runtime
+      )
+    op hold_feed = none
+  pub op from_env() → Result[EnvSessionSide?, AgentError] = env_side(
+    env_var(SESSION_ID_ENV),
+    env_var(SESSION_NAME_ENV)
+  )
+  pub op new(session: SessionId, name: SessionName?) → EnvSessionSide = EnvSessionSide {
+    bound = session,
+    launched_as = name
+  }
+
+fn env_side(id: text?, name: text?) → Result[EnvSessionSide?, AgentError]
+  | none, _ → Result.ok { value = none }
+  | @i ∈ text, _ when ¬ reads_as_id(i) → Result.err { error = unread_variable(SESSION_ID_ENV) }
+  | _, @n ∈ text when ¬ reads_as_name(n) → Result.err { error = unread_variable(SESSION_NAME_ENV) }
+  | @i ∈ text, none → Result.ok {
+    value = EnvSessionSide { bound = SessionId { text = i }, launched_as = none }
+  }
+  | @i ∈ text, @n ∈ text → Result.ok {
+    value = EnvSessionSide {
+      bound = SessionId { text = i },
+      launched_as = SessionName { text = n }
+    }
+  }
+  rule no_id_is_no_worker must then result = Result.ok { value = none } ⇔ id = none
+  rule a_misspelled_worker_is_refused must then (
+    result is err ⇔ id ≠ none ∧ (¬ reads_as_id(id) ∨ (name ≠ none ∧ ¬ reads_as_name(name)))
+  )
+
+fn unread_variable(name: text) → AgentError ∈ AgentError where (
+  match self.refusal | Refusal.setup { @why } → starts_with(why, name ++ ": ") | _ → false
+)
