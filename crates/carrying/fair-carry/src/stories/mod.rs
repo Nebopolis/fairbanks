@@ -62,9 +62,10 @@ use crate::kept::KEPT_BEFORE_WAITING;
 use crate::slot::StuckOnKind;
 use crate::state::StateFoundKind;
 use crate::{
-    Action, Carrying, CheckedFor, Decided, Decision, Engine, GivenIndex, Handed, Head, IndexSource,
-    LayerWords, Next, Owe, ReaderStart, Rerun, Room, Row, Said, SavedCarrying, SavedParts, SeatId,
-    SeatMove, SessionEnd, StageKey, Start, TaskHolder, TaskId, TaskStart, Tell, Verdict,
+    Action, Carrying, CheckedFor, Checking, Decided, Decision, Engine, GivenIndex, Handed, Head,
+    IndexSource, LayerWords, Next, Owe, ReaderStart, Rerun, Room, Row, Said, SavedCarrying,
+    SavedParts, SeatId, SeatMove, SessionEnd, StageKey, Start, TaskHolder, TaskId, TaskStart, Tell,
+    Verdict,
 };
 use fair_base::{
     BranchName, CommitOrigin, DesignFile, EditKind, FilesAs as _, InDeliverable, ReadKind, RepoPath,
@@ -79,7 +80,7 @@ use fair_project::{
     CheckLimits, Diff, FileMode, GitCaller, Given, Identity, LocalFiles, Opening, Repository,
     StatedTie, StatedTies, Submitted, TreeFile, ViewCommit,
 };
-use fair_run::{CheckAsk, CheckOn, Checks, Hear, RunNumber};
+use fair_run::{CheckAsk, CheckOn, CheckResult, Checks, Hear, RunNumber};
 use fair_ties::{CodeRole, TieRole, TieRows as _};
 use note::{BATCH, COUNT, DECIDED, KEPT, LIB, LIST, LISTED, SUMMARY, StoryLayer};
 
@@ -702,12 +703,7 @@ impl<'s> Host<'s> {
                     for ask in checking.asks() {
                         self.checks_ran += 1;
                         let result = story.check(ask);
-                        let came = self.carrying.settle_heard(checking.evidence(), &result);
-                        let next = self
-                            .carrying
-                            .mover()
-                            .checked(checking.evidence().clone(), result);
-                        self.settles.took(came, &self.carrying);
+                        let next = self.checked(&checking, result);
                         self.take(next, &mut queue, &mut pending);
                     }
                     continue;
@@ -726,6 +722,15 @@ impl<'s> Host<'s> {
             };
             self.take(next, &mut queue, &mut pending);
         }
+    }
+
+    /// What follows once `result` answers `checking`.
+    fn checked(&mut self, checking: &Checking, result: CheckResult) -> Next {
+        let of = checking.evidence();
+        let came = self.carrying.settle_heard(of, &result);
+        let next = self.carrying.mover().checked(of.clone(), result);
+        self.settles.took(came, &self.carrying);
+        next
     }
 
     /// Queues `next`'s actions, each read of a key once, and keeps what it said.
@@ -3963,11 +3968,7 @@ deliver.check two {{ program = \"check-two\", args = [] }}\n"
 
     // Feed design and `one`, leaving `two` unheard, then restart.
     for ask in &checking.asks()[..2] {
-        let result = story.check(ask);
-        let next = host
-            .carrying
-            .mover()
-            .checked(checking.evidence().clone(), result);
+        let next = host.checked(checking, story.check(ask));
         host.go(next);
     }
     assert!(host.carrying.slot().settled().is_none());
@@ -4016,10 +4017,7 @@ deliver.check two {{ program = \"check-two\", args = [] }}\n"
 
     // Deliver `two` and confirm the tip settles.
     let result = story.check(&after_restart[0].asks()[0]);
-    let next = restarted
-        .carrying
-        .mover()
-        .checked(after_restart[0].evidence().clone(), result);
+    let next = restarted.checked(&after_restart[0], result);
     restarted.go(next);
     assert_eq!(restarted.carrying.slot().settled(), Some(&story.head()));
 }
