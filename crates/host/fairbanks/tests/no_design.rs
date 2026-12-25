@@ -217,6 +217,10 @@ fn an_argument_that_matches_nothing_in_the_design_is_refused() {
     for (args, said) in [
         (&["check", "design", "nope"][..], "`nope` names no node"),
         (
+            &["design", "blind", "design", "design/copy"],
+            "design/copy is inside the design",
+        ),
+        (
             &["design", "audit", "design", "--crate", "nope"],
             "`nope` matches the folder of no crate",
         ),
