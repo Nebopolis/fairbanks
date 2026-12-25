@@ -1,0 +1,691 @@
+# fair
+via deliver.code { path = "../crates/repository/fair-git", adopted = true, lang = rust }
+use std.sets
+use std.strings
+use language.base { BlobId, BranchName, Cell, CommitId, Failure, Fails, FileChanges, NamedPath }
+use language.base { NonNeg, Numbered, ObjectId, Oid, Parts, Rename, RepoDir, RepoEntry, RepoPath }
+use language.base { Resolved, ShortHash, TreeId, Unparsed, Unreadable, Word }
+use foundation.form { FileOf, Print, Sink, Spells }
+use repository.checkout { Claim }
+
+section what_a_caller_gives
+
+pub opaque record EnvMark { text: (text where is_env_mark(self)) }
+  via reject { kind = compile_fail }
+  provides Word
+    op word = this.text
+
+pub opaque record Identity {
+  name: (text where is_actor_part(self)),
+  email: (text where is_actor_part(self))
+}
+  via reject { kind = compile_fail }
+  pub op fixed(text: text) → Identity ∈ Identity where text = self.name ++ " <" ++ self.email ++ ">"
+
+pub record GitCaller {
+  mark: EnvMark,
+  identity: Identity,
+  leaves_out: list[RepoDir],
+  bound: duration
+}
+
+pub opaque record ReflogReason { text: (text where is_one_line(self)) }
+  via reject { kind = compile_fail }
+
+pub opaque record MarkerLabel { text: (text where is_marker_label(self)) }
+  via reject { kind = compile_fail }
+  provides Word
+    op word = this.text
+  pub op cell(self) → Result[Cell, Unparsed] ∈ Result[Cell, Unparsed] where (
+    match self | Result.ok { value = @cell } → is_marker_label(cell.text) | _ → false
+  )
+
+pub record Labels { base: MarkerLabel, ours: MarkerLabel, theirs: MarkerLabel }
+
+section names_a_person_or_git_writes
+
+pub opaque record RefName { text: (text where git_takes_ref(self)) }
+  provides Word
+    op word = this.text
+  provides Spells
+    op parse_text = git_takes_ref(input)
+  pub op parse(raw: text) → Result[RefName, Unparsed] = (
+    match git_takes_ref(raw)
+    | true → Result.ok { value = RefName { text = raw } }
+    | false → Result.err { error = Unparsed { what = "ref", text = raw } }
+  )
+  pub op branch(branch: BranchName) → RefName ∈ RefName where (
+    self.text = heads_dir ++ "/" ++ branch.name
+  )
+  pub op join(self, step: RefStep) → RefName
+    rule a_joined_ref_ends_with_the_step must then (
+      ¬ strings.ends_with(step.text, ".") ⇒ result.text = self.text ++ "/" ++ step.text
+    )
+
+pub opaque record RefStep { text: (text where is_held_step(self)) }
+  provides Word
+    op word = this.text
+  pub op parse(raw: text) → Result[RefStep, Unparsed] = (
+    match git_takes_step(raw)
+    | true → Result.ok { value = RefStep { text = raw } }
+    | false → Result.err { error = Unparsed { what = "ref's step", text = raw } }
+  )
+  pub op numbered(id: Numbered) → RefStep
+    rule a_numbered_step_ends_in_its_number must then strings.ends_with(
+      result.text,
+      strings.decimal(id.number())
+    )
+  pub op of_oid[K](oid: Oid[K]) → RefStep ∈ RefStep where self.text = oid.hex
+  pub op of_short_hash(hash: ShortHash) → RefStep ∈ RefStep where self.text = hash.hex
+  pub op of_number(number: NonNeg) → RefStep ∈ RefStep where self.text = strings.decimal(number)
+
+pub opaque record Rev { text: (text where takes_rev(self)) }
+  via wire { case = snake }
+  provides Word
+    op word = this.text
+  pub op parse(raw: text) → Result[Rev, Unparsed] = (
+    match takes_rev(raw)
+    | true → Result.ok { value = Rev { text = raw } }
+    | false → Result.err { error = Unparsed { what = "revision", text = raw } }
+  )
+
+pub opaque record FileEnding { text: (text where is_ending(self)) }
+  via reject { kind = compile_fail }
+
+pub opaque record PathRule { kind: Rule }
+  pub op file(path: RepoPath) → PathRule = PathRule { kind = Rule.file { path } }
+  pub op dir(dir: RepoDir) → PathRule = PathRule { kind = Rule.dir { dir } }
+  pub op entry(entry: RepoEntry) → PathRule
+    | RepoEntry.file { @path } → PathRule.file(path)
+    | RepoEntry.dir { @dir } → PathRule.dir(dir)
+  pub op named(path: NamedPath) → PathRule = PathRule { kind = Rule.named { at = path } }
+  pub op ending(ending: FileEnding) → PathRule = PathRule { kind = Rule.ending { ending } }
+  pub op holds(self, path: RepoPath) → bool = rule_holds(self.kind, path)
+
+section what_git_holds
+
+pub enum FileMode = file | executable | symlink
+  via wire { case = snake }
+  pub op is_symlink(self) → bool = self = FileMode.symlink
+
+pub record TreeFile { mode: FileMode, blob: BlobId }
+  via wire { case = snake }
+
+pub type Diff = map[RepoPath, TreeFile?]
+
+pub opaque record CheckoutFiles { files: map[RepoPath, TreeFile] }
+  pub op default() → CheckoutFiles = CheckoutFiles { files = {} }
+  pub op iter(self) → set[(RepoPath, TreeFile)] = sets.entries(self.files)
+
+pub record Head { commit: CommitId?, branch: BranchName? }
+  pub op committed(self) → Result[CommitId, GitError] = (
+    match self.commit
+    | none → git_error(Cause.no_commit { rev = Rev { text = head_rev } })
+    | @commit → Result.ok { value = commit }
+  )
+
+pub record RefUnder[K] { name: RefName, steps: list[RefStep], object: K } where steps ≠ []
+
+pub record LoggedCommit[A, M] { commit: CommitId, author: A, merge: bool, message: M }
+
+pub record BlamedLine[T] { commit: CommitId, text: T }
+
+pub record Stat { path: RepoPath, added: NonNeg?, removed: NonNeg? } where (
+  (added = none) = (removed = none)
+)
+  via wire { case = snake }
+
+pub opaque record DiffText { text: text }
+  provides Word
+    op word = this.text
+
+pub opaque record Merged { at: TreeId, conflicts: list[RepoPath] } where sorted_paths(conflicts)
+  pub op tree(self) → TreeId = self.at
+  pub op conflicting(self) → list[RepoPath] = self.conflicts
+
+pub opaque record Defaults { order: list[BranchName] } where sets.distinct(order) ∧ order ≠ []
+  pub op holds(self, branch: BranchName) → bool = branch ∈ self.order
+  pub op names(self) → list[BranchName] = self.order
+  pub op tips(self, git: Git) → Result[list[Tip], GitError] = tips_of(self.order, git.repo)
+
+pub enum Side = local | origin
+pub record Tip { side: Side, commit: CommitId }
+
+pub opaque record Patch { text: text } where patch_files(text) is ok
+  via wire { case = snake }
+  provides Word
+    op word = this.text
+  pub op read(raw: text) → Result[Patch, PatchFault] = (
+    match patch_files(raw)
+    | Result.ok { etc } → Result.ok { value = Patch { text = raw } }
+    | Result.err { @error } → Result.err { error }
+  )
+
+pub opaque record PatchFault { kind: PatchFaultKind }
+
+section what_a_writer_is_asked
+
+pub enum RefMove =
+  | point { name: RefName, to: ObjectId }
+  | move { name: RefName, to: CommitId, was: CommitId? }
+  | delete { name: RefName }
+
+pub record FileMove { path: RepoPath, was: TreeFile?, earlier: list[BlobId], now: TreeFile? }
+
+pub record Land {
+  change: CommitId,
+  onto: CommitId,
+  branch: BranchName,
+  files: list[FileMove],
+  exclude: list[PathRule],
+  with: list[RefMove],
+  why: ReflogReason
+}
+
+pub opaque record Refusal { refused: list[RepoPath], refuser: Refuser } where refused ≠ []
+  provides Fails
+    op failure = Failure.git
+  pub op paths(self) → list[RepoPath] = self.refused
+
+pub enum Landing[T] =
+  | landed { land: T }
+  | refused { refusal: Refusal }
+  | stale
+  | unrestored { refusal: Refusal }
+  via must_use
+  provides Parts
+    op walk_parts = this is landed
+  pub op map[U](self, land: U) → Landing[U]
+    | Landing.landed { etc }, @read → Landing.landed { land = read }
+    | Landing.refused { @refusal }, _ → Landing.refused { refusal }
+    | Landing.stale, _ → Landing.stale
+    | Landing.unrestored { @refusal }, _ → Landing.unrestored { refusal }
+  pub op ended_unmoved(self) → bool = self is refused ∨ self = Landing.stale
+
+pub opaque record GitError { cause: Cause }
+  provides Fails
+    op failure = cause_failure(this.cause)
+  pub op file(self) → RepoPath? = (
+    match self.cause | Cause.unreadable { @why, etc } → why.path | _ → none
+  )
+  pub op unread(self, path: RepoPath) → Unreadable
+    rule a_failed_read_names_its_file_unless_a_submodule_is_not_held must then (
+      result.path = (match self.cause is Cause.unheld | true → none | false → path)
+    )
+  pub op unlisted(self, dir: RepoDir) → Unreadable
+    rule a_failed_listing_names_no_file must then result.path = none
+
+section git_read
+
+pub opaque record Git {
+  at: Resolved,
+  main: Resolved,
+  caller: GitCaller,
+  repo: Repo,
+  objects: Objects
+}
+  pub op open(dir: path, caller: GitCaller) → Result[Git, GitError]
+    rule a_repository_opens_at_the_checkout_that_holds_the_folder must then opened_at(
+      result,
+      dir,
+      caller
+    )
+  pub op checkout(self, dir: path) → Result[Git, GitError]
+    rule another_checkout_shares_the_opening must then beside(self, dir, result)
+  pub op git_dir(self) → path ∈ path where absolute(self)
+  pub op common_dir(self) → path ∈ path where absolute(self)
+  pub op main_checkout(self) → Resolved = self.main
+  pub op root(self) → Resolved = self.at
+  pub op defaults(self) → Defaults = Defaults { order = default_names(self.repo.config) }
+  pub op checkout_of(self, branch: BranchName) → Result[path?, GitError] = checkout_on(
+    self.repo,
+    branch
+  )
+  pub op writer(self, claim: Claim) → Result[GitWriter, GitError] writes self
+    rule a_writer_is_made_only_under_this_checkouts_claim must then writer_made(
+      self,
+      self',
+      claim,
+      result
+    )
+
+  pub op has[K](self, oid: Oid[K]) → bool = holds_object(self.repo, oid.object())
+  pub op read(self, blob: BlobId) → Result[FileOf, GitError]
+    rule a_held_blob_reads_as_there must then (
+      match lookup(self.repo.blobs, blob)
+      | none → result = missing_object(blob.object())
+      | _ → (match result | Result.ok { value = @read } → read ≠ FileOf.absent | _ → false)
+    )
+  pub op write_out(self, blob: BlobId, path: path) → Result[none, GitError]
+    rule a_blob_the_store_lacks_is_not_written_out must then (
+      lookup(self.repo.blobs, blob) = none ⇒ result = missing_object(blob.object())
+    )
+  pub op write_blob(self, value: Print) → Result[BlobId, GitError] writes self
+    rule a_written_blob_reads_back must then (
+      blob_written(self, self', result)
+      ∧ (
+        match result
+        | Result.ok { value = @blob } → lookup(self.repo'.blobs, blob) = printed(value)
+        | _ → true
+      )
+    )
+  pub op write_file(self, file: path) → Result[BlobId, GitError] writes self
+    rule a_streamed_file_is_held_as_it_is must then (
+      blob_written(self, self', result)
+      ∧ (
+        match result
+        | Result.ok { value = @blob } → (
+          file_text(file) ≠ none ∧ lookup(self.repo'.blobs, blob) = file_text(file)
+        )
+        | _ → true
+      )
+    )
+
+  pub op resolve(self, rev: Rev) → Result[CommitId, GitError] = (
+    match rev_commit(self.repo, rev.text)
+    | none → git_error(Cause.no_commit { rev })
+    | @commit → Result.ok { value = commit }
+  )
+  pub op head(self) → Result[Head, GitError] = Result.ok { value = self.repo.head }
+  pub op ref_commit(self, name: RefName) → Result[CommitId?, GitError] = commit_of_ref(
+    self.repo,
+    name
+  )
+  pub op ref_tree(self, name: RefName) → Result[TreeId?, GitError] = tree_of_ref(self.repo, name)
+  pub op refs[K](self, dir: RefName) → Result[list[RefUnder[Oid[K]]], GitError]
+    rule each_ref_under_the_folder_is_listed must then refs_listed(self.repo, dir, result)
+  pub op remote_tips(self, branch: BranchName) → Result[list[CommitId], GitError] = remote_tips_of(
+    self.repo,
+    branch
+  )
+
+  pub op tree_of(self, commit: CommitId) → Result[TreeId, GitError] = (
+    match lookup(self.repo.commits, commit)
+    | none → missing_object(commit.object())
+    | @c → Result.ok { value = c.tree }
+  )
+  pub op tree_if(self, commit: CommitId) → Result[TreeId?, GitError] = Result.ok {
+    value = tree_of_commit(self.repo, commit)
+  }
+  pub op parent(self, commit: CommitId) → Result[CommitId?, GitError] = (
+    match lookup(self.repo.commits, commit)
+    | none → missing_object(commit.object())
+    | @c → Result.ok { value = first(c.parents) }
+  )
+  pub op message[M](self, commit: CommitId) → Result[M, GitError]
+    rule a_message_of_no_commit_is_missing must then (
+      lookup(self.repo.commits, commit) = none ⇒ result = missing_object(commit.object())
+    )
+
+  pub op files(self, tree: TreeId, dir: RepoDir) → Result[
+    map[RepoPath, TreeFile],
+    GitError
+  ] = files_in(self.repo, tree, dir)
+  pub op has_files(self, tree: TreeId, dir: RepoDir) → Result[bool, GitError] = (
+    match files_in(self.repo, tree, dir)
+    | Result.ok { value = @found } → Result.ok { value = found ≠ {} }
+    | Result.err { @error } → Result.err { error }
+  )
+  pub op file_at(self, tree: TreeId, path: RepoPath) → Result[TreeFile?, GitError] = file_in(
+    self.repo,
+    tree,
+    path
+  )
+  pub op open_at(self, tree: TreeId, path: RepoPath, into: Sink) → Result[bool, GitError]
+    rule open_at_says_whether_a_file_is_there must then (
+      match file_in(self.repo, tree, path)
+      | Result.ok { value = @found } → result = Result.ok { value = found ≠ none }
+      | Result.err { @error } → result = Result.err { error }
+    )
+  pub op submodule(self, tree: TreeId, dir: RepoDir) → Result[RepoDir?, GitError] = submodule_of(
+    self.repo,
+    tree,
+    dir
+  )
+
+  pub op diff(self, from: TreeId, to: TreeId) → Result[Diff, GitError] = between(
+    self.repo,
+    from,
+    to,
+    files_diff(held_files(self.repo, from), held_files(self.repo, to))
+  )
+  pub op file_changes(self, from: TreeId, to: TreeId) → Result[FileChanges, GitError] = between(
+    self.repo,
+    from,
+    to,
+    path_changes(held_files(self.repo, from), held_files(self.repo, to))
+  )
+  pub op renames(self, from: TreeId, to: TreeId) → Result[list[Rename], GitError] = between(
+    self.repo,
+    from,
+    to,
+    flatten(
+      each c ∈ changes_between(held_files(self.repo, from), held_files(self.repo, to), true)
+      · match rename_of(c) | none → [] | @rename → [rename]
+    )
+  )
+  pub op stat(self, from: TreeId, to: TreeId, without: list[PathRule]) → Result[
+    list[Stat],
+    GitError
+  ] = between(
+    self.repo,
+    from,
+    to,
+    each c ∈ changes_between(held_files(self.repo, from), held_files(self.repo, to), true)
+    where ¬ named_by(without, change_path(c))
+    · stat_of(c)
+  )
+  pub op patch_trees(self, from: TreeId, to: TreeId) → Result[DiffText, GitError] = between(
+    self.repo,
+    from,
+    to,
+    DiffText {
+      text = patch_text(
+        changes_between(held_files(self.repo, from), held_files(self.repo, to), true)
+      )
+    }
+  )
+  pub op patch_blobs(self, path: RepoPath, from: BlobId, to: BlobId) → Result[DiffText, GitError]
+    rule a_patch_of_two_blobs_needs_both must then (
+      match { from, to } ⊆ sets.keys(self.repo.blobs)
+      | false → fails_in_the_store(result)
+      | true → (
+        result
+        = Result.ok {
+          value = DiffText {
+            text = patch_text(
+              [
+                FileChange.changed {
+                  from = FileSide { path, file = TreeFile { mode = FileMode.file, blob = from } },
+                  to = FileSide { path, file = TreeFile { mode = FileMode.file, blob = to } },
+                  renamed = none
+                }
+              ]
+            )
+          }
+        }
+      )
+    )
+  pub op apply_patch(self, base: TreeId, patch: Patch) → Result[TreeId, GitError] writes self
+    rule a_patch_applies_file_by_file must then patch_applied(self, self', base, patch, result)
+    rule a_patch_this_writes_applies_to_the_tree_it_was_made_from must then own_patch_applied(
+      self.repo,
+      self.repo',
+      base,
+      patch,
+      result
+    )
+
+  pub op write_tree(self, base: TreeId?, changes: Diff) → Result[TreeId, GitError] writes self
+    rule a_written_tree_is_its_base_with_the_changes must then tree_written(
+      self,
+      self',
+      base,
+      changes,
+      result
+    )
+  pub op commit_tree(self, tree: TreeId, parents: list[CommitId], message: Print) → Result[
+    CommitId,
+    GitError
+  ] writes self
+    via restrict { callers = { "repository.project" } }
+    rule a_commit_is_by_the_configured_author_and_committer_now must then (
+      match (self.repo.config.author, self.repo.config.committer)
+      | (@author, @committer) when author ≠ none ∧ committer ≠ none → commit_written(
+        self,
+        self',
+        Facts {
+          tree,
+          parents,
+          time = self.repo.now,
+          author,
+          committer,
+          message = line_ended(printed(message))
+        },
+        result
+      )
+      | _ → result = git_error(Cause.no_identity) ∧ self.repo' = self.repo
+    )
+  pub op commit_tree_fixed(self, tree: TreeId, parents: list[CommitId], message: Print) → Result[
+    CommitId,
+    GitError
+  ] writes self
+    via restrict { callers = { "repository.project" } }
+    rule a_fixed_commit_rests_on_its_inputs_alone must then commit_written(
+      self,
+      self',
+      Facts {
+        tree,
+        parents,
+        time = 0,
+        author = self.caller.identity,
+        committer = self.caller.identity,
+        message = line_ended(printed(message))
+      },
+      result
+    )
+
+  pub op merge_base(self, a: CommitId, b: CommitId) → Result[CommitId?, GitError] = base_of(
+    self.repo,
+    a,
+    b
+  )
+  pub op is_ancestor(self, ancestor: CommitId, commit: CommitId) → Result[bool, GitError] = (
+    match ancestor = commit
+    | true → Result.ok { value = true }
+    | false → (
+      match base_of(self.repo, ancestor, commit)
+      | Result.ok { value = @base } → Result.ok { value = base = ancestor }
+      | Result.err { @error } → Result.err { error }
+    )
+  )
+  pub op merge(self, base: TreeId, ours: TreeId, theirs: TreeId, labels: Labels) → Result[
+    Merged,
+    GitError
+  ] writes self
+    rule a_merge_keeps_each_sides_change_and_marks_what_conflicts must then merge_made(
+      self,
+      self',
+      base,
+      ours,
+      theirs,
+      labels,
+      result
+    )
+  pub op merged_at(self, head: CommitId, target: CommitId) → Result[
+    CommitId?,
+    GitError
+  ] = landed_at(self.repo, head, target)
+
+  pub op log[A, M](self, from: CommitId?, to: CommitId) → Result[list[LoggedCommit[A, M]], GitError]
+    rule the_log_is_the_range_oldest_first must then logged_line(self.repo, from, to, result)
+  pub op paths_of(self, commit: CommitId) → Result[list[RepoPath], GitError] = (
+    match lookup(self.repo.commits, commit)
+    | none → missing_object(commit.object())
+    | _ → Result.ok { value = sorted_keys(own_diff(self.repo, commit)) }
+  )
+  pub op path_commits(self, to: CommitId, path: RepoPath, limit: NonNeg) → Result[
+    list[CommitId],
+    GitError
+  ]
+    rule a_paths_commits_each_changed_it must then path_line(self.repo, to, path, limit, result)
+  pub op recent_paths(self, to: CommitId, limit: NonNeg) → Result[
+    list[(CommitId, list[RepoPath])],
+    GitError
+  ]
+    rule each_commit_of_the_line_comes_with_its_own_paths must then (
+      match to ∈ sets.keys(self.repo.commits)
+      | false → fails_in_the_store(result) ∨ (limit = 0 ∧ result = Result.ok { value = [] })
+      | true → (
+        result
+        = Result.ok {
+          value = (
+            each c ∈ first_parent_line(self.repo, to, limit)
+            · (
+              c,
+              match is_merge(self.repo, c) | true → [] | false → sorted_keys(own_diff(self.repo, c))
+            )
+          )
+        }
+      )
+    )
+  pub op blame_line[T](self, at: CommitId, path: RepoPath, line: NonNeg) → Result[
+    BlamedLine[T],
+    GitError
+  ]
+    rule a_blamed_line_names_a_commit_that_changed_it must then blamed(
+      self.repo,
+      at,
+      path,
+      line,
+      result
+    )
+
+  pub op snapshot(self, local: list[PathRule]) → Result[TreeId, GitError] writes self
+    rule a_snapshot_is_the_checkout_as_it_stands must then snapshot_made(self, self', local, result)
+  pub op read_untracked(self, rules: list[PathRule]) → Result[CheckoutFiles, GitError] writes self
+    rule untracked_files_are_read_and_stored must then untracked_read(self, self', rules, result)
+  pub op edited(self, tree: TreeId, within: list[PathRule]) → Result[list[RepoPath], GitError] = (
+    match edits_against(self, tree, [within])
+    | Result.ok { value = @edits } → Result.ok { value = sorted_keys(edits) }
+    | Result.err { @error } → Result.err { error }
+  )
+  pub op stored_edits(self, tree: TreeId, within: list[list[PathRule]]) → Result[
+    Diff,
+    GitError
+  ] writes self
+    rule stored_edits_are_the_edits_found must then edits_stored(
+      self,
+      self',
+      edits_against(self, tree, within),
+      result
+    )
+  pub op store_untracked(self, read: CheckoutFiles, within: list[PathRule]) → Result[
+    Diff,
+    GitError
+  ] writes self
+    rule a_file_read_already_is_taken_as_read must then edits_stored(
+      self,
+      self',
+      Result.ok { value = edits_of(self, {}, [within], read.files) },
+      result
+    )
+  pub op write_checkout(self, dir: path, tree: TreeId, head: CommitId) → Result[
+    none,
+    GitError
+  ] writes self
+    rule a_check_checkout_writes_nothing_of_the_repository must then checkout_written(
+      self,
+      self',
+      dir,
+      tree,
+      head,
+      result
+    )
+  pub op ignored(self, patterns: RepoPath) → Result[list[RepoPath], GitError]
+    rule only_untracked_files_are_ignored must then ignored_by(self.repo, patterns, result)
+
+section git_written
+
+pub opaque record GitWriter { git: Git } where git.objects = Objects.stored
+  pub op deref(self) → Git = self.git
+  pub op checkout(self, dir: path) → Result[GitWriter, GitError]
+    rule a_writer_reaches_no_checkout_another_claim_holds must then writer_beside(self, dir, result)
+  pub op move_refs(self, moves: list[RefMove], why: ReflogReason) → Result[
+    none,
+    GitError
+  ] writes self.git
+    rule a_stale_move_moves_no_ref_and_a_failed_one_may_move_some must then (
+      moved_or_kept(self.git.repo.refs, moves, self.git.repo'.refs, result)
+      ∧ only_refs_moved(self.git.repo, self.git.repo')
+    )
+  pub op move_refs_or[E](
+    self,
+    moves: list[RefMove],
+    why: ReflogReason,
+    on_git: E,
+    on_stale: E
+  ) → Result[none, E] writes self.git
+    rule a_lost_race_is_told_apart_from_a_failed_store must then (
+      match refs_moved(self.git.repo.refs, moves)
+      | RefsMoved.moved { @refs } → (
+        (self.git.repo'.refs = refs ∧ result is ok)
+        ∨ (
+          some_moved(self.git.repo.refs, moves, self.git.repo'.refs)
+          ∧ result = Result.err { error = on_git }
+        )
+      )
+      | RefsMoved.stale → (
+        self.git.repo'.refs = self.git.repo.refs
+        ∧ result ∈ { Result.err { error = on_stale }, Result.err { error = on_git } }
+      )
+    )
+    rule a_ref_move_leaves_the_checkout must then only_refs_moved(self.git.repo, self.git.repo')
+  pub op lay(
+    self,
+    files: list[FileMove],
+    `record`: list[(RefName, ObjectId)],
+    why: ReflogReason
+  ) → Result[list[RepoPath], GitError] writes self.git
+    rule laid_files_skip_a_persons_edit must then files_laid(
+      self.git.repo,
+      self.git.repo',
+      files,
+      `record`,
+      result
+    )
+  pub op exclude(self, rules: list[PathRule]) → Result[none, GitError] writes self.git
+    rule excluded_files_are_hidden must then hidden_by(self.git.repo, self.git.repo', rules, result)
+  pub op switch(self, branch: BranchName) → Result[none, GitError] writes self.git
+    rule a_switch_keeps_uncommitted_edits must then switched(
+      self.git.repo,
+      self.git.repo',
+      branch,
+      result
+    )
+  pub op land(self, land: Land) → Result[Landing[none], GitError] writes self.git
+    rule a_land_moves_all_or_brings_the_checkout_back must then land_made(
+      self.git.repo,
+      self.git.repo',
+      land,
+      result
+    )
+  pub op undo_land(self, change: TreeId, onto: CommitId, files: list[FileMove]) → Result[
+    Refusal?,
+    GitError
+  ] writes self.git
+    rule an_undo_brings_the_checkout_back_by_the_lands_rule must then land_undone(
+      self.git.repo,
+      self.git.repo',
+      change,
+      onto,
+      files,
+      result
+    )
+  pub op reset_worktree(
+    self,
+    dir: path,
+    branch: BranchName,
+    commit: CommitId,
+    local: list[PathRule]
+  ) → Result[none, GitError] writes self.git
+    rule a_reset_worktree_is_on_the_branch_at_the_commit must then worktree_reset(
+      self.git,
+      self.git',
+      dir,
+      branch,
+      commit,
+      local,
+      result
+    )
+  pub op remove_worktree(self, dir: path, branch: BranchName) → Result[
+    none,
+    GitError
+  ] writes self.git
+    rule a_removed_worktree_is_gone_whoever_claims_it must then worktree_removed(
+      self.git,
+      self.git',
+      dir,
+      branch,
+      result
+    )

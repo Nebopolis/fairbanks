@@ -1,6 +1,6 @@
 //! A project in a repository: its two layouts, native and tooled, the
 //! files and design at a revision, the tool's settings read typed from
-//! `design/meta/settings.toml` and this machine's from the runtime folder,
+//! the design's `meta/settings.toml` and this machine's from the runtime folder,
 //! its commit message format, the job's land journal, the join of design, deliverables, ties and code that
 //! views and the design check read, and the project's own findings of a
 //! revision. A project's deliverables and checks are design, read through
@@ -77,7 +77,7 @@ mod folder;
 mod history;
 /// The ids and names of the project with one parse each: a job, a land's key, a check and a model.
 mod ids;
-/// Pinned cross-project world-contract imports declared in `design/meta/settings.toml`.
+/// Pinned cross-project world-contract imports declared in the design's `meta/settings.toml`.
 mod imports;
 /// The land journal: the refs a land writes, the move with its `landed` mark, and the read-back after a restart.
 mod journal;
@@ -178,7 +178,7 @@ pub(crate) enum ProjectFailed {
         /// What went wrong.
         kind: std::io::ErrorKind,
     },
-    /// A settings file does not read: the tool's `design/meta/settings.toml`, or this machine's settings in the runtime folder.
+    /// A settings file does not read: the design's `meta/settings.toml`, or this machine's settings in the runtime folder.
     Settings {
         /// The file, from the checkout's root.
         file: RepoPath,
@@ -455,7 +455,7 @@ pub struct Opening {
     caller: GitCaller,
 }
 
-/// The shared folder `.fair/` of a project: the files every clone shares beside the design, each named under it by the crate that keeps it, as the carry record, the open rows and a target's own state, which tooled mode keeps local. Only this value names the folder's files; its place is fair-base's `KeptFolder::Shared`.
+/// The shared folder of a project: the files every clone shares beside the design, each named under it by the crate that keeps it, as the carry record, the open rows and a target's own state, which tooled mode keeps local. Only this value names the folder's files; its place is fair-base's `KeptFolder::Shared`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SharedDir(fair_base::RepoDir);
 
@@ -543,16 +543,16 @@ pub struct Laid {
     pub design: DesignCommit,
 }
 
-/// An import of another project's design, declared under `[imports.<name>]` in `design/meta/settings.toml`.
+/// An import of another project's design, declared under `[imports.<name>]` in the design's `meta/settings.toml`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectImport {
-    /// Path to the imported project's `design/` folder (relative to this design folder, or absolute).
+    /// Path to the imported project's design folder (relative to this design folder, or absolute).
     pub path: PathBuf,
     /// Exact language version the imported project's `project.fair` must declare.
     pub version: fair_lang::LanguageVersion,
 }
 
-/// The tool's own settings, read typed from `design/meta/settings.toml`, which every clone shares and the design carries in both layouts: where the design lives, the scratch branch, each layer's model, the reader's model, and the projects it imports. The file's keys are `mode`, `scratch_branch`, `model_reader`, `models`, and `imports`.
+/// The tool's own settings, read typed from the design's `meta/settings.toml`, which every clone shares and the design carries in both layouts: where the design lives, the scratch branch, each layer's model, the reader's model, and the projects it imports. The file's keys are `mode`, `scratch_branch`, `model_reader`, `models`, and `imports`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     /// Where the design lives.
@@ -985,7 +985,7 @@ pub struct Snapshot<'r> {
     facts: Arc<read::Facts>,
 }
 
-/// A project read from a design folder on disk, in a repository or outside one, such as an example: the folder's files under `design/`, and the code read from the repository's top.
+/// A project read from a design folder on disk, in a repository or outside one, such as an example: the folder's files under the design folder, and the code read from the repository's top.
 pub struct Folder {
     /// The design folder, its path made canonical.
     dir: PathBuf,
@@ -1022,7 +1022,7 @@ pub struct ProjectAt<'a> {
     tree: Option<&'a read::TreeFiles>,
 }
 
-/// An operation of the design tool over a project's `design/` folder, stated once for the command line, the MCP tool and the brief. A NODE is a name qualified from design/, such as jobs.job or jobs.runners.Node.Start, or an id. A FILE is a path under design/.
+/// An operation of the design tool over a project's design folder, stated once for the command line, the MCP tool and the brief. A NODE is a name qualified from the design folder, such as jobs.job or jobs.runners.Node.Start, or an id. A FILE is a path under the design folder.
 #[derive(Clone, Debug, Subcommand, serde::Serialize, Deserialize, FieldsSchema)]
 #[command(rename_all = "snake_case")]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -1077,7 +1077,7 @@ pub(crate) enum ToolOp {
     },
     /// A folder's pub.fair entries, each with its node.
     Interface {
-        /// The folder, or a dot for design/ itself.
+        /// The folder, or a dot for the design folder itself.
         folder: NamedScope,
     },
     /// What the code readers find at each of the node's code ties.
@@ -1201,7 +1201,7 @@ pub(crate) enum ToolOp {
     },
     /// Folders' exports rendered as a view.
     RenderInterface {
-        /// The folders, or a dot for design/ itself.
+        /// The folders, or a dot for the design folder itself.
         folders: Vec<NamedScope>,
     },
     /// Makes an edit in memory, and lists the nodes, rules, ties and code tiles it reaches; with base and no edit, the same for the change from the design there, with the findings it adds and clears.
@@ -1327,7 +1327,7 @@ pub(crate) enum EditOp {
     },
     /// Settles a doubted node's row in meta/ids.tsv by pairing it with an existing row key or minting a fresh row.
     Settle {
-        /// The doubted node: `FILE:LINE` under design/ (such as a/x.fair:9), or the node's path or name.
+        /// The doubted node: `FILE:LINE` under the design folder (such as a/x.fair:9), or the node's path or name.
         node: DoubtedTarget,
         /// The existing row key in meta/ids.tsv to pair the node with, or `fresh` to mint a new row.
         row: SettleRow,

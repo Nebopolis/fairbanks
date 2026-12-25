@@ -1,0 +1,102 @@
+# fair
+use language.base { CallAgain, Failure, RepoPath }
+
+section whose_failure_it_is
+
+pub opaque record ProjectError { why: ProjectFailed }
+  pub op failure(self) → Failure = failure_of(self.why)
+  pub op again(self) → CallAgain? = (
+    match self.why | ProjectFailed.refused { @why } → again(why) | _ → none
+  )
+enum ProjectFailed =
+  | git { failure: Failure }
+  | language
+  | unreadable { failure: Failure }
+  | unwritten { failure: Failure }
+  | io_
+  | settings { why: SettingFault }
+  | user_settings { why: SettingFault }
+  | not_a_view
+  | not_on_job
+  | not_code
+  | no_branch
+  | refused { why: ProjectRefused }
+  | no_such
+  | no_design { failure: Failure }
+  | lift { failure: Failure }
+  | unparsed { failure: Failure }
+  | index
+  | lift_refused
+  | untied
+enum SettingFault =
+  | unread
+  | no_model
+  | no_branch
+  | no_layer
+  | too_large
+  | no_import_name
+  | no_import_path
+  | no_import_version
+  | import_version_mismatch
+  | import_cycle
+  | import_clash
+  | empty_orchestrator
+fn failure_of(why: ProjectFailed) → Failure
+  | {
+    ProjectFailed.language,
+    ProjectFailed.settings { etc },
+    ProjectFailed.user_settings { etc },
+    ProjectFailed.lift_refused,
+    ProjectFailed.untied
+  } → Failure.invalid
+  | { ProjectFailed.io_, ProjectFailed.index } → Failure.io
+  | ProjectFailed.not_a_view → Failure.broken
+  | {
+    ProjectFailed.not_on_job,
+    ProjectFailed.not_code,
+    ProjectFailed.no_branch,
+    ProjectFailed.no_such
+  } → Failure.not_found
+  | ProjectFailed.refused { etc } → Failure.refused
+  | ProjectFailed.git { @failure } → failure
+  | ProjectFailed.unreadable { @failure } → failure
+  | ProjectFailed.unwritten { @failure } → failure
+  | ProjectFailed.no_design { @failure } → failure
+  | ProjectFailed.lift { @failure } → failure
+  | ProjectFailed.unparsed { @failure } → failure
+
+section what_a_person_must_act_on
+
+enum ProjectRefused =
+  | detached_head
+  | scratch_checked_out
+  | native_design
+  | no_design_branch
+  | nothing_differs
+  | uncommitted_design { paths: set[RepoPath] }
+  | no_local_design
+  | pushed_not_merged
+  | not_merged
+  | conflicts { paths: set[RepoPath] }
+  | markers_left
+  | untaken
+  | tooled_root_at_head
+  | root_not_tooled
+  | local_paths_tracked { paths: set[RepoPath] }
+  | design_main_moved
+  | unfollowed { paths: set[RepoPath] }
+  | unlaid { paths: set[RepoPath] }
+fn refusal[T](why: ProjectRefused) → Result[T, ProjectError] = Result.err {
+  error = ProjectError { why = ProjectFailed.refused { why } }
+}
+fn again(why: ProjectRefused) → CallAgain?
+  | { ProjectRefused.detached_head, ProjectRefused.scratch_checked_out } → CallAgain.start
+  | {
+    ProjectRefused.uncommitted_design { etc },
+    ProjectRefused.pushed_not_merged,
+    ProjectRefused.markers_left,
+    ProjectRefused.untaken,
+    ProjectRefused.design_main_moved
+  } → CallAgain.finish
+  | { ProjectRefused.not_merged, ProjectRefused.conflicts { etc } } → CallAgain.finish_or_drop
+  | _ → none

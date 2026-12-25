@@ -1,0 +1,400 @@
+# fair
+use std.git { git }
+use std.observed { fact, observed }
+use std.sets
+use std.store
+use std.strings
+use foundation.form { Print }
+use language.base { BlobId, CommitId, FileChanges, NonNeg, PathChange, Rename, RepoPath, TreeId }
+
+section objects_a_read_makes
+
+fn kept_all[K, V](prior: map[K, V], later: map[K, V]) → bool = (
+  ∀ k ∈ sets.keys(prior) · lookup(later, k) = lookup(prior, k)
+)
+
+fn only_objects_made(prior: Git, later: Git) → bool = (
+  later.objects = (match prior.objects | Objects.clean → Objects.reading | @kept → kept)
+  ∧ kept_all(prior.repo.commits, later.repo.commits)
+  ∧ kept_all(prior.repo.trees, later.repo.trees)
+  ∧ kept_all(prior.repo.blobs, later.repo.blobs)
+  ∧ nothing_moved(prior.repo, later.repo)
+)
+
+fn nothing_moved(prior: Repo, later: Repo) → bool = (
+  refs_and_head_kept(prior, later)
+  ∧ checkout_kept(prior, later)
+  ∧ later.checkouts = prior.checkouts
+  ∧ later.linked = prior.linked
+)
+
+fn blob_written(prior: Git, later: Git, result: Result[BlobId, GitError]) → bool = (
+  match result
+  | Result.ok { value = @blob } → (
+    lookup(later.repo.blobs, blob) ≠ none ∧ only_objects_made(prior, later)
+  )
+  | Result.err { etc } → later.repo = prior.repo
+)
+
+fn files_diff(from: TreeFiles, to: TreeFiles) → Diff ∈ Diff where (
+  sets.keys(self)
+  = (each p ∈ sets.keys(from) ∪ sets.keys(to) where lookup(from, p) ≠ lookup(to, p) · p)
+  ∧ (∀ p ∈ sets.keys(self) · lookup(self, p) = lookup(to, p))
+)
+
+fn changed_files(base: TreeFiles, changes: Diff) → TreeFiles ∈ TreeFiles where (
+  ∀ p ∈ sets.keys(base) ∪ sets.keys(changes) ∪ sets.keys(self)
+  · (
+    lookup(self, p)
+    = (
+      match p ∈ sets.keys(changes)
+      | true → lookup(changes, p)
+      | false → (match gives_way(changes, p) | true → none | false → lookup(base, p))
+    )
+  )
+)
+
+fn gives_way(changes: Diff, path: RepoPath) → bool = (
+  ∃ w ∈ sets.keys(changes)
+  · lookup(changes, w) ≠ none ∧ (path_covers(w, path) ∨ path_covers(path, w))
+)
+
+fn tree_written(
+  prior: Git,
+  later: Git,
+  base: TreeId?,
+  changes: Diff,
+  result: Result[TreeId, GitError]
+) → bool = (
+  match tree_files(prior.repo, base)
+  | Result.err { etc } → fails_in_the_store(result) ∧ later.repo = prior.repo
+  | Result.ok { value = @files } → (
+    match result
+    | Result.ok { value = @tree } → (
+      lookup(later.repo.trees, tree) = changed_files(files, changes)
+      ∧ are_stored(prior.repo, changes)
+      ∧ only_objects_made(prior, later)
+    )
+    | Result.err { etc } → later.repo = prior.repo
+  )
+)
+
+fn commit_id(commit: Facts) → CommitId ∈ CommitId where (
+  ∀ other ∈ Facts · commit_id(other) = self ⇒ other = commit
+)
+  via observed { of = git }
+  via fact { of = git, source = "gitformat-commit(5)" }
+
+fn printed(value: Print) → text ∈ text where self = printed(value)
+
+fn file_text(file: path) → text? ∈ text? where (
+  store.kind(file) = store.entry_kind.missing ⇒ self = none
+)
+  via observed { by = filesystem }
+
+fn line_ended(t: text) → text = match strings.ends_with(t, "\n") | true → t | false → t ++ "\n"
+
+fn commit_written(
+  prior: Git,
+  later: Git,
+  made: Facts,
+  result: Result[CommitId, GitError]
+) → bool = (
+  match result
+  | Result.ok { value = @id } → (
+    id = commit_id(made) ∧ lookup(later.repo.commits, id) = made ∧ only_objects_made(prior, later)
+  )
+  | Result.err { etc } → later.repo = prior.repo
+)
+
+section the_changes_between_two_trees
+
+record FileSide { path: RepoPath, file: TreeFile }
+
+enum FileChange =
+  | added { to: FileSide }
+  | removed { from: FileSide }
+  | changed { from: FileSide, to: FileSide, renamed: (int where self ∈ 0 .. 100)? }
+
+fn change_path(change: FileChange) → RepoPath
+  | FileChange.added { @to } → to.path
+  | FileChange.removed { @from } → from.path
+  | FileChange.changed { @to, etc } → to.path
+
+fn changed_paths(changes: list[FileChange]) → list[RepoPath] = each c ∈ changes · change_path(c)
+
+fn change_paths(change: FileChange) → set[RepoPath]
+  | FileChange.added { @to } → { to.path }
+  | FileChange.removed { @from } → { from.path }
+  | FileChange.changed { @from, @to, etc } → { from.path, to.path }
+
+fn rename_of(change: FileChange) → Rename?
+  | FileChange.changed { @from, @to, renamed = @percent } when percent ≠ none → Rename {
+    from = from.path,
+    to = to.path
+  }
+  | _ → none
+
+fn sides_hold(from: TreeFiles, to: TreeFiles, change: FileChange) → bool = (
+  match change
+  | FileChange.added { to = @new } → lookup(from, new.path) = none ∧ lookup(to, new.path) = new.file
+  | FileChange.removed { from = @old } → (
+    lookup(from, old.path) = old.file ∧ lookup(to, old.path) = none
+  )
+  | FileChange.changed { from = @old, to = @new, @renamed } → (
+    lookup(from, old.path) = old.file
+    ∧ lookup(to, new.path) = new.file
+    ∧ (renamed = none ⇔ old.path = new.path)
+    ∧ (renamed ≠ none ⇒ lookup(to, old.path) = none ∧ lookup(from, new.path) = none)
+  )
+)
+
+fn changes_between(from: TreeFiles, to: TreeFiles, renames: bool) → list[FileChange] ∈ list[
+  FileChange
+] where (
+  sets.union_all(each c ∈ sets.set_of(self) · change_paths(c)) = sets.keys(files_diff(from, to))
+  ∧ sorted_paths(changed_paths(self))
+  ∧ (∀ c ∈ self · sides_hold(from, to, c) ∧ (rename_of(c) ≠ none ⇒ renames))
+)
+  via observed { of = git }
+  via fact { of = git, source = "git-diff(1) --find-renames" }
+
+fn between[T](repo: Repo, from: TreeId, to: TreeId, read: T) → Result[T, GitError] = (
+  match tree_files(repo, from)
+  | Result.err { @error } → Result.err { error }
+  | Result.ok { etc } → (
+    match tree_files(repo, to)
+    | Result.err { @error } → Result.err { error }
+    | Result.ok { etc } → Result.ok { value = read }
+  )
+)
+
+fn path_before(a: RepoPath, b: RepoPath) → bool ∈ bool where (
+  (self ⇒ a ≠ b ∧ ¬ path_before(b, a))
+  ∧ (a ≠ b ⇒ self ∨ path_before(b, a))
+  ∧ (∀ c ∈ RepoPath · self ∧ path_before(b, c) ⇒ path_before(a, c))
+)
+  via fact { of = git, source = "git-ls-tree(1)" }
+
+fn sorted_paths(paths: list[RepoPath]) → bool = (
+  sets.distinct(paths) ∧ (∀ a, b ∈ paths · sets.precedes(paths, a, b) ⇒ path_before(a, b))
+)
+
+fn sorted_keys[V](m: map[RepoPath, V]) → list[RepoPath] ∈ list[RepoPath] where (
+  sets.set_of(self) = sets.keys(m) ∧ sorted_paths(self)
+)
+
+fn path_changes(from: TreeFiles, to: TreeFiles) → FileChanges ∈ FileChanges where (
+  sets.keys(self.changes) = sets.keys(files_diff(from, to))
+  ∧ (
+    ∀ p ∈ sets.keys(self.changes)
+    · (
+      lookup(self.changes, p)
+      = (
+        match lookup(from, p)
+        | none → PathChange.added
+        | _ → (match lookup(to, p) | none → PathChange.removed | _ → PathChange.changed)
+      )
+    )
+  )
+)
+
+section what_a_change_says_line_by_line
+
+enum Lines = binary | text { added: NonNeg, removed: NonNeg }
+
+fn lines_of(change: FileChange) → Lines ∈ Lines where (
+  match change
+  | FileChange.changed { @from, @to, etc } → (
+    match from.file.blob = to.file.blob
+    | true → self ∈ { Lines.binary, Lines.text { added = 0, removed = 0 } }
+    | false → self ≠ Lines.text { added = 0, removed = 0 }
+  )
+  | FileChange.added { etc } → (match self | Lines.text { @removed, etc } → removed = 0 | _ → true)
+  | FileChange.removed { etc } → (match self | Lines.text { @added, etc } → added = 0 | _ → true)
+)
+  via observed { of = git }
+  via fact { of = git, source = "git-diff(1) --diff-algorithm=myers" }
+
+fn stat_of(change: FileChange) → Stat = (
+  match lines_of(change)
+  | Lines.binary → Stat { path = change_path(change), added = none, removed = none }
+  | Lines.text { @added, @removed } → Stat { path = change_path(change), added, removed }
+)
+
+fn keeps_its_blob(change: FileChange) → bool = (
+  match change | FileChange.changed { @from, @to, etc } → from.file.blob = to.file.blob | _ → false
+)
+
+fn patch_text(changes: list[FileChange]) → text ∈ text where (
+  (changes = [] ⇔ self = "")
+  ∧ (
+    match patch_files(self)
+    | Result.ok { value = @files } → (
+      (∀ c ∈ changes · lines_of(c) = Lines.binary ⇒ keeps_its_blob(c))
+      ∧ patched_paths(files) = changed_paths(changes)
+    )
+    | Result.err { @error } → (
+      error.kind is PatchFaultKind.binary ∨ error.kind is PatchFaultKind.unread
+    )
+  )
+)
+
+section a_three_way_merge
+
+const merge_ours_mark: text = "<<<<<<< "
+const merge_theirs_mark: text = ">>>>>>> "
+
+fn file_of(repo: Repo, tree: TreeId, path: RepoPath) → TreeFile? = lookup(
+  held_files(repo, tree),
+  path
+)
+
+fn moved_by(repo: Repo, base: TreeId, side: TreeId, path: RepoPath) → bool = (
+  ∃ c ∈ changes_between(held_files(repo, base), held_files(repo, side), true)
+  · (
+    match rename_of(c)
+    | none → false
+    | @rename → path ∈ change_paths(c) ∨ dir_holds(path_dir(rename.from), path)
+  )
+)
+
+fn beside_a_folder(repo: Repo, side: TreeId, path: RepoPath) → bool = (
+  ∃ p ∈ sets.keys(held_files(repo, side)) · p ≠ path ∧ (path_covers(p, path) ∨ path_covers(path, p))
+)
+
+fn stays_in_place(repo: Repo, base: TreeId, sides: set[TreeId], path: RepoPath) → bool = (
+  ∀ side ∈ sides · ¬ moved_by(repo, base, side, path) ∧ ¬ beside_a_folder(repo, side, path)
+)
+
+fn is_marked(repo: Repo, file: TreeFile?, labels: Labels) → bool = (
+  match file
+  | none → false
+  | @held → (
+    match lookup(repo.blobs, held.blob)
+    | none → false
+    | @t → (
+      strings.contains(t, merge_ours_mark ++ labels.ours.text)
+      ∧ strings.contains(t, merge_theirs_mark ++ labels.theirs.text)
+    )
+  )
+)
+
+fn both_text(path: RepoPath, ours: TreeFile?, theirs: TreeFile?) → bool = (
+  match ours
+  | none → false
+  | @a → (
+    match theirs
+    | none → false
+    | @b → (
+      FileMode.symlink ∉ { a.mode, b.mode }
+      ∧ (
+        lines_of(
+          FileChange.changed {
+            from = FileSide { path, file = a },
+            to = FileSide { path, file = b },
+            renamed = none
+          }
+        )
+        ≠ Lines.binary
+      )
+    )
+  )
+)
+
+fn merged_text(base: text, ours: text, theirs: text) → text? ∈ text? where (
+  (ours = theirs ⇒ self = ours) ∧ (base = ours ⇒ self = theirs) ∧ (base = theirs ⇒ self = ours)
+)
+  via observed { of = git }
+  via fact { of = git, source = "git-merge-file(1)" }
+
+fn mode_of(file: TreeFile?) → FileMode? = match file | none → none | @f → f.mode
+
+fn merged_mode(base: TreeFile?, ours: TreeFile?, theirs: TreeFile?) → FileMode? = (
+  match mode_of(ours) ∈ { mode_of(base), mode_of(theirs) }
+  | true → mode_of(theirs)
+  | false → (match mode_of(theirs) = mode_of(base) | true → mode_of(ours) | false → none)
+)
+
+fn text_of(repo: Repo, file: TreeFile?) → text = (
+  match file | none → "" | @held → (match lookup(repo.blobs, held.blob) | none → "" | @t → t)
+)
+
+fn both_changed(
+  prior: Repo,
+  later: Repo,
+  base: TreeId,
+  ours: TreeId,
+  theirs: TreeId,
+  labels: Labels,
+  merged: Merged,
+  path: RepoPath
+) → bool = (
+  match file_of(prior, ours, path) = file_of(prior, theirs, path)
+  | true → path ∉ merged.conflicts ∧ file_of(later, merged.at, path) = file_of(prior, ours, path)
+  | false → (
+    match both_text(path, file_of(prior, ours, path), file_of(prior, theirs, path))
+    | false → path ∈ merged.conflicts
+    | true → (
+      match merged_text(
+        text_of(prior, file_of(prior, base, path)),
+        text_of(prior, file_of(prior, ours, path)),
+        text_of(prior, file_of(prior, theirs, path))
+      )
+      | none → path ∈ merged.conflicts ∧ is_marked(later, file_of(later, merged.at, path), labels)
+      | @clean → (
+        text_of(later, file_of(later, merged.at, path)) = clean
+        ∧ (
+          merged_mode(
+            file_of(prior, base, path),
+            file_of(prior, ours, path),
+            file_of(prior, theirs, path)
+          )
+          ∈ { none, mode_of(file_of(later, merged.at, path)) }
+        )
+      )
+    )
+  )
+)
+
+fn merge_made(
+  prior: Git,
+  later: Git,
+  base: TreeId,
+  ours: TreeId,
+  theirs: TreeId,
+  labels: Labels,
+  result: Result[Merged, GitError]
+) → bool = (
+  match result
+  | Result.err { etc } → later.repo = prior.repo
+  | Result.ok { value = @merged } → (
+    only_objects_made(prior, later)
+    ∧ lookup(later.repo.trees, merged.at) ≠ none
+    ∧ (
+      ∀ p ∈ (
+        sets.keys(held_files(prior.repo, base))
+        ∪ sets.keys(held_files(prior.repo, ours))
+        ∪ sets.keys(held_files(prior.repo, theirs))
+      )
+      · (
+        stays_in_place(prior.repo, base, { base, ours, theirs }, p)
+        ⇒ (
+          match file_of(prior.repo, ours, p) = file_of(prior.repo, base, p)
+          | true → (
+            p ∉ merged.conflicts
+            ∧ file_of(later.repo, merged.at, p) = file_of(prior.repo, theirs, p)
+          )
+          | false → (
+            match file_of(prior.repo, theirs, p) = file_of(prior.repo, base, p)
+            | true → (
+              p ∉ merged.conflicts
+              ∧ file_of(later.repo, merged.at, p) = file_of(prior.repo, ours, p)
+            )
+            | false → both_changed(prior.repo, later.repo, base, ours, theirs, labels, merged, p)
+          )
+        )
+      )
+    )
+  )
+)

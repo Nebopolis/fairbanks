@@ -1,0 +1,42 @@
+[package]
+name = "fair-protocol"
+description = "The fairbanks protocol: the calls a host answers, their replies and events, the words and tools of a session, a machine's jobs with no host, and the socket's client and server"
+license = "AGPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# `Is`, `Variants`, `Visit` and `facts`, so each kind, choice and tool states its facts on its own type; the job's key, the runtime folder's place, the cells and roles of a tie row, and the paths, keys and names a message holds.
+fair-base = { workspace = true }
+# A session's id and name, the tokens it used, the read-only git a launch prompt names, and the runtime a caller is named by.
+fair-agent = { path = "../../agents/fair-agent" }
+# The checkout that holds a directory, a repository's checkouts, and the claim on a job's checkout.
+fair-checkout = { path = "../../repository/fair-checkout" }
+# The design tool's call, which a worker states and the protocol carries typed to the host, and the text a commit holds as its writer wrote it.
+fair-project = { path = "../../repository/fair-project" }
+# A review's brief, which the language owns.
+fair-lang = { workspace = true }
+# The words of a change's carrying, a task's brief, a row's line and the rows file's form, and the nodes a cascade changes, each the engine's own.
+fair-carry = { path = "../../carrying/fair-carry" }
+# What failed checks name, which the checks own.
+fair-run = { path = "../../carrying/fair-run" }
+# A process id, the whole write of a job's records, and a path a live process holds, which marks the socket.
+fair-os = { workspace = true }
+# The socket's lines read and written as their JSON form, and a path's digest.
+fair-form = { workspace = true }
+# Calls, replies and events as JSON lines on the host socket, and a job's records.
+serde = { workspace = true, features = ["std", "derive", "rc"] }
+# A tool's input schema, derived from its argument type and doc comments.
+schemars = { workspace = true, features = ["derive", "std"] }
+[dev-dependencies]
+# Printed JSON text compared in tests.
+fair-form = { workspace = true, features = ["fixtures"] }
+
+[features]
+# A service a caller's tests answer calls with.
+fake = ["fair-base/fixtures"]
+
+[lints]
+workspace = true

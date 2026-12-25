@@ -1,0 +1,145 @@
+# fair
+use std.sets
+use std.strings
+use language.base { BranchName, NamedPath, RepoDir, RepoPath }
+
+section what_git_takes_as_a_name
+
+const refs_prefix: text = "refs/"
+const heads_dir: text = "refs/heads"
+const remotes_dir: text = "refs/remotes"
+const origin_remote: text = "origin"
+const head_rev: text = "HEAD"
+const ref_refused_marks: set[text] = { " ", "~", "^", ":", "?", "*", "[", "\\", "\n", "\t" }
+const glob_marks: set[text] = { "/", "*", "?", "[", "]", "\\", "!" }
+const exclude_escaped: set[text] = { "*", "?", "[", "\\" }
+const env_refused_marks: set[text] = { "=", " ", "\t", "\n" }
+
+fn holds_any(t: text, marks: set[text]) → bool = ∃ c ∈ strings.chars(t) · c ∈ marks
+
+fn git_takes_ref(t: text) → bool = (
+  starts_with(t, refs_prefix)
+  ∧ ¬ holds_any(t, ref_refused_marks)
+  ∧ ¬ strings.contains(t, "..")
+  ∧ ¬ strings.contains(t, "@{{")
+  ∧ ¬ strings.ends_with(t, ".")
+  ∧ (∀ step ∈ ref_steps(t) · is_ref_step(step))
+)
+
+fn is_ref_step(step: text) → bool = (
+  step ≠ "" ∧ ¬ starts_with(step, ".") ∧ ¬ strings.ends_with(step, ".lock")
+)
+
+fn ref_steps(t: text) → list[text] ∈ list[text] where (
+  strings.join(self, "/") = t ∧ self ≠ [] ∧ (∀ step ∈ self · ¬ strings.contains(step, "/"))
+)
+
+fn git_takes_step(step: text) → bool = (
+  ¬ strings.contains(step, "/") ∧ git_takes_ref(refs_prefix ++ step)
+)
+
+fn is_held_step(step: text) → bool = (
+  git_takes_step(step) ∨ (strings.ends_with(step, ".") ∧ ¬ strings.contains(step, "/"))
+)
+
+fn takes_rev(t: text) → bool = is_one_line(t) ∧ ¬ starts_with(t, "-")
+
+fn is_one_line(t: text) → bool = t ≠ "" ∧ ¬ strings.contains(t, "\n")
+
+fn is_env_mark(t: text) → bool = t ≠ "" ∧ ¬ holds_any(t, env_refused_marks)
+
+fn is_marker_label(t: text) → bool = is_one_line(t) ∧ trim(t) = t ∧ ¬ strings.contains(t, "\t")
+
+fn is_actor_part(t: text) → bool = (
+  is_one_line(t)
+  ∧ ¬ starts_with(t, " ")
+  ∧ ¬ strings.ends_with(t, " ")
+  ∧ ¬ holds_any(t, { "<", ">" })
+)
+
+fn is_ending(t: text) → bool = t ≠ "" ∧ ¬ holds_any(t, glob_marks)
+
+pub rule a_name_reads_back_as_written must then (
+  (∀ r ∈ RefName · RefName.parse(r.text) = Result.ok { value = r })
+  ∧ (
+    ∀ s ∈ RefStep
+    · ¬ strings.ends_with(s.text, ".") ⇒ RefStep.parse(s.text) = Result.ok { value = s }
+  )
+  ∧ (∀ v ∈ Rev · Rev.parse(v.text) = Result.ok { value = v })
+)
+
+section a_refs_place_under_a_folder
+
+fn ref_steps_under(name: RefName, dir: RefName) → list[RefStep]? = steps_below(name, dir.text)
+
+fn steps_below(name: RefName, dir: text) → list[RefStep]? ∈ list[RefStep]? where (
+  match self
+  | none → ¬ starts_with(name.text, dir ++ "/")
+  | @steps → name.text = dir ++ "/" ++ strings.join(each s ∈ steps · s.text, "/")
+)
+
+fn remote_ref(remote: text, branch: BranchName) → RefName? = (
+  match RefName.parse(remotes_dir ++ "/" ++ remote ++ "/" ++ branch.name)
+  | Result.ok { @value } when git_takes_step(remote) → value
+  | _ → none
+)
+
+fn remote_branch_of(name: RefName, remote: text) → BranchName? ∈ BranchName? where (
+  match self
+  | none → true
+  | @branch → (
+    git_takes_step(remote) ∧ name.text = remotes_dir ++ "/" ++ remote ++ "/" ++ branch.name
+  )
+)
+
+rule a_remote_named_with_a_slash_has_no_copies must then (
+  ∀ remote ∈ text
+  · ∀ branch ∈ BranchName · strings.contains(remote, "/") ⇒ remote_ref(remote, branch) = none
+)
+
+section one_rule_names_paths
+
+enum Rule =
+  | file { path: RepoPath }
+  | dir { dir: RepoDir }
+  | named { at: NamedPath }
+  | ending { ending: FileEnding }
+
+fn dir_holds(dir: RepoDir, path: RepoPath) → bool = (
+  match dir.steps | none → true | @top → starts_with(path.steps, top ++ "/")
+)
+
+fn file_name(path: RepoPath) → text ∈ text where (
+  ¬ strings.contains(self, "/") ∧ (self = path.steps ∨ strings.ends_with(path.steps, "/" ++ self))
+)
+
+fn rule_holds(r: Rule, path: RepoPath) → bool
+  | Rule.file { path = @file }, @p → p = file
+  | Rule.dir { @dir }, @p → dir_holds(dir, p)
+  | Rule.named { @at }, @p → p.steps = at.steps ∨ starts_with(p.steps, at.steps ++ "/")
+  | Rule.ending { @ending }, @p → strings.ends_with(file_name(p), ending.text)
+
+fn escaped(t: text) → text = strings.join(
+  each c ∈ strings.chars(t) · match c ∈ exclude_escaped | true → "\\" ++ c | false → c,
+  ""
+)
+
+fn exclude_body(r: Rule) → text
+  | Rule.file { @path } → "/" ++ escaped(path.steps)
+  | Rule.named { @at } → "/" ++ escaped(at.steps)
+  | Rule.dir { @dir } → "/" ++ escaped(match dir.steps | none → "" | @steps → steps)
+  | Rule.ending { @ending } → "*" ++ escaped(ending.text)
+
+fn exclude_line(r: Rule) → text = (
+  match strings.ends_with(exclude_body(r), " ")
+  | true → strings.head(exclude_body(r), length(exclude_body(r)) - 1) ++ "\\ "
+  | false → exclude_body(r)
+)
+
+pub rule a_folders_rule_names_what_lies_in_it_alone must then (
+  ∀ dir ∈ RepoDir · ∀ path ∈ RepoPath · PathRule.dir(dir).holds(path) ⇔ dir_holds(dir, path)
+)
+
+pub rule a_files_rule_names_no_other_file must then (
+  ∀ one, other ∈ RepoPath · PathRule.file(one).holds(other) ⇔ one = other
+)

@@ -1,0 +1,109 @@
+# fair
+use language.base { CheckEnd, Failure, NodePath, NoVerdict, Severity, check_of_tree }
+use language.base { failure_of_the_files, severity_fails }
+
+section what_a_design_check_reads
+
+pub enum FindingAt = within { nodes: set[NodePath] } | the_ids_table
+pub record PlacedFinding { severity: Severity, at: FindingAt }
+
+fn concerns(f: PlacedFinding, path: NodePath) → bool = (
+  match f.at | FindingAt.the_ids_table → true | FindingAt.within { @nodes } → path ∈ nodes
+)
+
+pub enum DesignRead =
+  | unread
+  | empty
+  | checked { findings: list[PlacedFinding], nodes: set[NodePath] }
+
+fn findings_of(read: DesignRead, scope: NodePath?) → list[PlacedFinding]? = (
+  match (read, scope)
+  | (DesignRead.checked { @findings, etc }, none) → findings
+  | (DesignRead.checked { @findings, @nodes }, @path ∈ NodePath) when path ∈ nodes → (
+    each f ∈ findings where concerns(f, path) · f
+  )
+  | _ → none
+)
+
+fn read_of(failure: Failure?, checked: DesignRead) → Result[DesignRead, Failure]
+  | none, @c → Result.ok { value = c }
+  | @why, _ when why ≠ none ∧ failure_of_the_files(why) → Result.ok { value = DesignRead.unread }
+  | @why ∈ Failure, _ → Result.err { error = why }
+
+rule r_only_the_machines_fault_gives_no_run must then (
+  ∀ f ∈ Failure
+  · ∀ c ∈ DesignRead · read_of(f, c) = Result.err { error = f } ⇔ ¬ failure_of_the_files(f)
+)
+
+rule r_a_design_that_read_is_judged_as_read must then (
+  ∀ c ∈ DesignRead · read_of(none, c) = Result.ok { value = c }
+)
+
+section one_rule_for_its_verdict
+
+const no_design: CheckEnd ∈ CheckEnd where self is no_verdict ∧ check_of_tree(self)
+
+pub fn design_end(read: DesignRead, scope: NodePath?) → CheckEnd = (
+  match (read, findings_of(read, scope))
+  | (DesignRead.unread, _) → CheckEnd.failed
+  | (DesignRead.empty, _) → no_design
+  | (_, none) → CheckEnd.no_verdict { why = NoVerdict.no_scope }
+  | (_, @found) when found ≠ none → (
+    match (∃ f ∈ found · severity_fails(f.severity))
+    | true → CheckEnd.failed
+    | false → CheckEnd.passed
+  )
+  | _ → no_design
+)
+
+fn design_heard(r: Result[DesignRead, Failure], scope: NodePath?) → CheckEnd = (
+  match r
+  | Result.ok { @value } → design_end(value, scope)
+  | Result.err { etc } → CheckEnd.no_verdict { why = NoVerdict.machine }
+)
+
+rule r_a_pass_is_of_the_scope_that_was_asked must then (
+  ∀ r ∈ DesignRead
+  · (
+    ∀ s ∈ NodePath?
+    · (
+      design_end(r, s) = CheckEnd.passed
+      ⇒ (
+        match r
+        | DesignRead.checked { @findings, @nodes } → (
+          ∀ f ∈ findings · severity_fails(f.severity) ⇒ s ≠ none ∧ s ∈ nodes ∧ ¬ concerns(f, s)
+        )
+        | _ → false
+      )
+    )
+  )
+)
+rule r_an_ids_table_that_does_not_read_passes_no_scope must then (
+  ∀ fs ∈ list[PlacedFinding]
+  · (
+    ∀ ns ∈ set[NodePath]
+    · (
+      ∀ s ∈ NodePath?
+      · (
+        (∃ f ∈ fs · f.at = FindingAt.the_ids_table ∧ severity_fails(f.severity))
+        ⇒ design_end(DesignRead.checked { findings = fs, nodes = ns }, s) ≠ CheckEnd.passed
+      )
+    )
+  )
+)
+rule r_a_scope_that_names_nothing_passes_nothing must then (
+  ∀ fs ∈ list[PlacedFinding]
+  · (
+    ∀ ns ∈ set[NodePath]
+    · (
+      ∀ s ∈ NodePath
+      · (
+        s ∉ ns
+        ⇒ (
+          design_end(DesignRead.checked { findings = fs, nodes = ns }, s)
+          = CheckEnd.no_verdict { why = NoVerdict.no_scope }
+        )
+      )
+    )
+  )
+)

@@ -1,0 +1,275 @@
+# fair
+use std.git { git }
+use std.graph
+use std.observed { fact, observed }
+use std.sets
+use language.base { CommitId, Digest, NonNeg, RepoPath, TreeId }
+
+section what_a_commit_reaches
+
+fn parents_of(repo: Repo, commit: CommitId) → list[CommitId] = (
+  match lookup(repo.commits, commit) | none → [] | @c → c.parents
+)
+
+fn is_merge(repo: Repo, commit: CommitId) → bool = length(parents_of(repo, commit)) > 1
+
+fn reaches(repo: Repo, from: CommitId, commit: CommitId) → bool = (
+  commit ∈ graph.reach(parent_edges_of(repo.commits), { from })
+)
+
+fn tree_of_commit(repo: Repo, commit: CommitId) → TreeId? = (
+  match lookup(repo.commits, commit) | none → none | @c → c.tree
+)
+
+fn both_reach(repo: Repo, a: CommitId, b: CommitId, commit: CommitId) → bool = (
+  reaches(repo, a, commit) ∧ reaches(repo, b, commit)
+)
+
+fn base_of(repo: Repo, a: CommitId, b: CommitId) → Result[CommitId?, GitError] ∈ Result[
+  CommitId?,
+  GitError
+] where (
+  match { a, b } ⊆ sets.keys(repo.commits)
+  | true → self = Result.ok { value = newest_common(repo, a, b) }
+  | false → fails_in_the_store(self)
+)
+
+fn newest_common(repo: Repo, a: CommitId, b: CommitId) → CommitId? ∈ CommitId? where (
+  match self
+  | none → ¬ (∃ c ∈ sets.keys(repo.commits) · both_reach(repo, a, b, c))
+  | @base → (
+    both_reach(repo, a, b, base)
+    ∧ (reaches(repo, b, a) ⇒ base = a)
+    ∧ (reaches(repo, a, b) ⇒ base = b)
+    ∧ (
+      ∀ c ∈ sets.keys(repo.commits) · both_reach(repo, a, b, c) ∧ reaches(repo, c, base) ⇒ c = base
+    )
+  )
+)
+  via observed { of = git }
+  via fact { of = git, source = "git-merge-base(1)" }
+
+fn range(repo: Repo, from: CommitId?, to: CommitId) → list[CommitId] ∈ list[CommitId] where (
+  sets.distinct(self)
+  ∧ (
+    ∀ c ∈ sets.keys(repo.commits) ∪ sets.set_of(self)
+    · c ∈ self ⇔ reaches(repo, to, c) ∧ (match from | none → true | @f → ¬ reaches(repo, f, c))
+  )
+  ∧ (∀ c ∈ self · ∀ p ∈ parents_of(repo, c) · p ∈ self ⇒ sets.precedes(self, p, c))
+)
+
+section what_a_commit_changed
+
+fn path_file(repo: Repo, commit: CommitId, path: RepoPath) → TreeFile? = lookup(
+  held_files(repo, tree_of_commit(repo, commit)),
+  path
+)
+
+fn parent_files(repo: Repo, commit: CommitId) → TreeFiles = (
+  match first(parents_of(repo, commit))
+  | none → {}
+  | @parent → held_files(repo, tree_of_commit(repo, parent))
+)
+
+fn own_diff(repo: Repo, commit: CommitId) → Diff = files_diff(
+  parent_files(repo, commit),
+  held_files(repo, tree_of_commit(repo, commit))
+)
+
+fn changed_path(repo: Repo, commit: CommitId, path: RepoPath) → bool = (
+  match parents_of(repo, commit)
+  | [] → path_file(repo, commit, path) ≠ none
+  | @parents → (∀ p ∈ parents · path_file(repo, p, path) ≠ path_file(repo, commit, path))
+)
+
+fn first_parent_line(repo: Repo, commit: CommitId, limit: NonNeg) → list[CommitId] ∈ list[
+  CommitId
+] where (
+  length(self) ≤ limit
+  ∧ (limit > 0 ⇒ first(self) = commit)
+  ∧ (∀ i ∈ 1 .. length(self) - 1 · nth(self, i) = parent_at(repo, nth(self, i - 1)))
+  ∧ (length(self) < limit ⇒ parent_at(repo, nth(self, length(self) - 1)) = none)
+)
+
+fn parent_at(repo: Repo, commit: CommitId?) → CommitId? = (
+  match commit | none → none | @c → first(parents_of(repo, c))
+)
+
+fn logged_line[A, M](
+  repo: Repo,
+  from: CommitId?,
+  to: CommitId,
+  result: Result[list[LoggedCommit[A, M]], GitError]
+) → bool = (
+  match result
+  | Result.err { etc } → true
+  | Result.ok { value = @logged } → (
+    commits_of(logged) = range(repo, from, to) ∧ (∀ l ∈ logged · l.merge = is_merge(repo, l.commit))
+  )
+)
+
+fn commits_of[A, M](logged: list[LoggedCommit[A, M]]) → list[CommitId] = each l ∈ logged · l.commit
+
+fn path_line(
+  repo: Repo,
+  to: CommitId,
+  path: RepoPath,
+  limit: NonNeg,
+  result: Result[list[CommitId], GitError]
+) → bool = (
+  match result
+  | Result.err { etc } → true
+  | Result.ok { value = @found } → (
+    length(found) ≤ limit
+    ∧ sets.distinct(found)
+    ∧ (∀ c ∈ found · reaches(repo, to, c) ∧ changed_path(repo, c, path))
+    ∧ (limit > 0 ∧ changed_path(repo, to, path) ⇒ first(found) = to)
+    ∧ (
+      ¬ (∃ c ∈ range(repo, none, to) · is_merge(repo, c))
+      ⇒ (
+        ∀ c ∈ range(repo, none, to)
+        · (
+          changed_path(repo, c, path)
+          ⇒ (
+            (length(found) < limit ⇒ c ∈ found)
+            ∧ (
+              ∀ older ∈ found · older ≠ c ∧ reaches(repo, c, older) ⇒ sets.precedes(found, c, older)
+            )
+          )
+        )
+      )
+    )
+  )
+)
+
+fn blamed[T](
+  repo: Repo,
+  at: CommitId,
+  path: RepoPath,
+  line: NonNeg,
+  result: Result[BlamedLine[T], GitError]
+) → bool = (
+  match result
+  | Result.err { etc } → true
+  | Result.ok { value = @found } → (
+    line > 0
+    ∧ path_file(repo, at, path) ≠ none
+    ∧ reaches(repo, at, found.commit)
+    ∧ own_diff(repo, found.commit) ≠ {}
+    ∧ (
+      match parents_of(repo, at)
+      | [@p] when path_file(repo, p, path) = path_file(repo, at, path) → found.commit ≠ at
+      | _ → true
+    )
+  )
+)
+
+section where_a_lines_work_landed
+
+fn changed_lines(from: TreeFile?, to: TreeFile?) → list[text] ∈ list[text] where (
+  blob_of(from) = blob_of(to) ⇒ self = []
+)
+  via observed { of = git }
+  via fact { of = git, source = "git-patch-id(1)" }
+
+fn same_change(
+  from: TreeFiles,
+  to: TreeFiles,
+  other_from: TreeFiles,
+  other_to: TreeFiles
+) → bool = (
+  sets.keys(files_diff(from, to)) = sets.keys(files_diff(other_from, other_to))
+  ∧ (
+    ∀ p ∈ sets.keys(files_diff(from, to))
+    · (
+      changed_lines(lookup(from, p), lookup(to, p))
+      = changed_lines(lookup(other_from, p), lookup(other_to, p))
+    )
+  )
+)
+
+fn change_identity(from: TreeFiles, to: TreeFiles) → Digest ∈ Digest where (
+  ∀ a, b ∈ TreeFiles · change_identity(a, b) = self ⇔ same_change(from, to, a, b)
+)
+
+record Landed { commit: CommitId, identity: Digest }
+
+fn identities(repo: Repo, from: CommitId, to: CommitId) → list[Landed] = (
+  each c ∈ range(repo, from, to)
+  where ¬ is_merge(repo, c) ∧ own_diff(repo, c) ≠ {}
+  · Landed {
+    commit = c,
+    identity = change_identity(parent_files(repo, c), held_files(repo, tree_of_commit(repo, c)))
+  }
+)
+
+fn landed_at(repo: Repo, head: CommitId, target: CommitId) → Result[CommitId?, GitError] = (
+  match base_of(repo, head, target)
+  | Result.err { @error } → Result.err { error }
+  | Result.ok { value = @base } → Result.ok {
+    value = match base | none → none | @b → landed_since(repo, b, head, target)
+  }
+)
+
+fn landed_since(repo: Repo, base: CommitId, head: CommitId, target: CommitId) → CommitId? = first(
+  (each b ∈ [base] where tree_of_commit(repo, b) = tree_of_commit(repo, head) · b)
+  ++ squashed_at(repo, base, head, target)
+  ++ rebased_at(repo, base, head, target)
+  ++ (
+    each c ∈ range(repo, base, target)
+    where tree_of_commit(repo, c) = tree_of_commit(repo, head)
+    · c
+  )
+)
+
+fn squashed_at(repo: Repo, base: CommitId, head: CommitId, target: CommitId) → list[CommitId] = (
+  each l ∈ identities(repo, base, target)
+  where (
+    l.identity
+    = change_identity(
+      held_files(repo, tree_of_commit(repo, base)),
+      held_files(repo, tree_of_commit(repo, head))
+    )
+  )
+  · l.commit
+)
+
+fn rebased_at(repo: Repo, base: CommitId, head: CommitId, target: CommitId) → list[CommitId] = (
+  match (
+    identities(repo, base, head) ≠ []
+    ∧ (
+      ∀ own ∈ identities(repo, base, head)
+      · ∃ l ∈ identities(repo, base, target) · l.identity = own.identity
+    )
+  )
+  | false → []
+  | true → last_of(
+    each l ∈ identities(repo, base, target)
+    where (
+      (∃ own ∈ identities(repo, base, head) · own.identity = l.identity)
+      ∧ is_first_with_its_identity(identities(repo, base, target), l)
+    )
+    · l.commit
+  )
+)
+
+fn is_first_with_its_identity(landed: list[Landed], one: Landed) → bool = ¬ (
+  ∃ other ∈ landed · other.identity = one.identity ∧ sets.precedes(landed, other, one)
+)
+
+fn last_of(commits: list[CommitId]) → list[CommitId] = drop(commits, length(commits) - 1)
+
+rule work_merged_whole_landed_at_its_base must then (
+  ∀ repo ∈ Repo
+  · (
+    ∀ base, head, target ∈ CommitId
+    · (
+      tree_of_commit(repo, base) = tree_of_commit(repo, head)
+      ⇒ landed_since(repo, base, head, target) = base
+    )
+  )
+)
+
+pub rule a_commit_is_its_own_ancestor must then (
+  ∀ git ∈ Git · ∀ commit ∈ CommitId · git.is_ancestor(commit, commit) = Result.ok { value = true }
+)

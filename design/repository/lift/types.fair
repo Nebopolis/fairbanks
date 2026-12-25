@@ -1,0 +1,336 @@
+# fair
+use std.sets
+use language { MadeType }
+use language.base { FolderPath, Name, NodePath }
+use language.code { ItemKey }
+
+section what_a_rust_type_reads_as
+
+enum Scalar = int | ratio | bool | text | path | duration | time
+
+enum RustOwn =
+  | core { scalar: Scalar }
+  | list
+  | set
+  | map
+  | optional
+  | result
+  | held
+  | sequence
+  | marker
+  | callable
+
+enum RustType =
+  | item { key: ItemKey, args: list[RustType] }
+  | external { krate: Name, path: text, args: list[RustType] }
+  | param { name: Name }
+  | ref_ { to: RustType }
+  | slice { of: RustType }
+  | unit_type
+  | bounds { bounds: list[Bound] }
+  | unread
+
+enum Bound =
+  | marker
+  | sequence { item: RustType? }
+  | named { ty: RustType }
+  | external { krate: Name, path: text }
+  | callable
+  | unread
+
+record TypeNode { node: NodePath, arity: int }
+
+record TypeAt { nodes: map[ItemKey, TypeNode], slot: text, in_op: bool }
+
+fn rust_own(krate: Name, path: text) → RustOwn? = (
+  match krate.text ∈ { "std", "core", "alloc" } | true → own_at(path) | false → none
+)
+
+fn own_at(path: text) → RustOwn?
+  | {
+    "i8",
+    "i16",
+    "i32",
+    "i64",
+    "i128",
+    "isize",
+    "u8",
+    "u16",
+    "u32",
+    "u64",
+    "u128",
+    "usize"
+  } → RustOwn.core { scalar = Scalar.int }
+  | @p when starts_with(p, "num::NonZero") → RustOwn.core { scalar = Scalar.int }
+  | { "f32", "f64" } → RustOwn.core { scalar = Scalar.ratio }
+  | "bool" → RustOwn.core { scalar = Scalar.bool }
+  | { "char", "str", "String", "string::String", "ffi::OsStr", "ffi::OsString" } → RustOwn.core {
+    scalar = Scalar.text
+  }
+  | { "path::Path", "path::PathBuf" } → RustOwn.core { scalar = Scalar.path }
+  | "time::Duration" → RustOwn.core { scalar = Scalar.duration }
+  | { "time::SystemTime", "time::Instant" } → RustOwn.core { scalar = Scalar.time }
+  | {
+    "Vec",
+    "vec::Vec",
+    "collections::VecDeque",
+    "collections::vec_deque::VecDeque"
+  } → RustOwn.list
+  | {
+    "collections::BTreeSet",
+    "collections::btree_set::BTreeSet",
+    "collections::HashSet",
+    "collections::hash_set::HashSet"
+  } → RustOwn.set
+  | {
+    "collections::BTreeMap",
+    "collections::btree_map::BTreeMap",
+    "collections::HashMap",
+    "collections::hash_map::HashMap"
+  } → RustOwn.map
+  | { "Option", "option::Option" } → RustOwn.optional
+  | { "Result", "result::Result" } → RustOwn.result
+  | { "Box", "boxed::Box", "rc::Rc", "sync::Arc", "borrow::Cow", "pin::Pin" } → RustOwn.held
+  | {
+    "Iterator",
+    "iter::Iterator",
+    "IntoIterator",
+    "iter::IntoIterator",
+    "DoubleEndedIterator",
+    "iter::DoubleEndedIterator",
+    "ExactSizeIterator",
+    "iter::ExactSizeIterator"
+  } → RustOwn.sequence
+  | {
+    "Send",
+    "marker::Send",
+    "Sync",
+    "marker::Sync",
+    "Unpin",
+    "marker::Unpin",
+    "Sized",
+    "marker::Sized",
+    "panic::UnwindSafe",
+    "panic::RefUnwindSafe"
+  } → RustOwn.marker
+  | { "Fn", "ops::Fn", "FnMut", "ops::FnMut", "FnOnce", "ops::FnOnce" } → RustOwn.callable
+  | _ → none
+
+section the_design_type_of_a_rust_type
+
+fn unread_type(place: TypeAt) → MadeType = MadeType.named {
+  path = unread_node(place.slot),
+  args = []
+}
+
+fn unread_node(place_slot: text) → NodePath ∈ NodePath where (
+  length(self.steps) = 1 ∧ (∀ other ∈ text · other ≠ place_slot ⇒ self ≠ unread_node(other))
+)
+
+fn slot(place: TypeAt, at: text) → TypeAt = TypeAt { ...place, slot = place.slot ++ "_" ++ at }
+
+fn outside_folder(krate: Name) → FolderPath = FolderPath { steps = ["outside", krate.text] }
+
+fn outside_node(krate: Name, path: text) → NodePath = node_in(
+  outside_folder(krate),
+  [outside_name(path)]
+)
+
+fn outside_name(path: text) → Name ∈ Name where is_word(self.text)
+
+fn result_node → NodePath = NodePath { steps = ["outside", "std", "result"] }
+
+fn core_type(n: text, args: list[MadeType]) → MadeType = MadeType.named {
+  path = NodePath { steps = [n] },
+  args
+}
+
+fn arg(args: list[MadeType], at: int, else_type: MadeType) → MadeType = (
+  match nth(args, at) | none → else_type | @made → made
+)
+
+fn own_type(own: RustOwn, args: list[MadeType], o: MadeType) → MadeType
+  | RustOwn.core { @scalar }, _, _ → core_type(name_of(scalar), [])
+  | RustOwn.list, @held, @other → core_type("list", [arg(held, 0, other)])
+  | RustOwn.set, @held, @other → core_type("set", [arg(held, 0, other)])
+  | RustOwn.map, @held, @other → core_type("map", [arg(held, 0, other), arg(held, 1, other)])
+  | RustOwn.optional, @held, @other → MadeType.optional { of = arg(held, 0, other) }
+  | RustOwn.result, @held, @other → MadeType.named {
+    path = result_node,
+    args = [arg(held, 0, MadeType.nothing), arg(held, 1, other)]
+  }
+  | RustOwn.held, @held, @other → arg(held, 0, other)
+  | _, _, @other → other
+
+fn padded(args: list[MadeType], arity: int) → list[MadeType] ∈ list[MadeType] where (
+  (arity ≤ length(args) ⇒ self = args)
+  ∧ (arity > length(args) ⇒ length(self) = arity ∧ take(self, length(args)) = args)
+)
+
+fn made_args(args: list[RustType], place: TypeAt) → list[MadeType]
+  | [], _ → []
+  | [@a, ...@rest], @at → [made_type(a, at)] ++ made_args(rest, slot(at, "next"))
+
+fn made_type(ty: RustType, place: TypeAt) → MadeType
+  | RustType.external { @krate, @path, @args }, @at → (
+    match rust_own(krate, path)
+    | @own ∈ RustOwn → own_type(own, made_args(args, at), unread_type(at))
+    | none → MadeType.named { path = outside_node(krate, path), args = made_args(args, at) }
+  )
+  | RustType.item { @key, @args }, @at → (
+    match lookup(at.nodes, key)
+    | none → unread_type(at)
+    | @found → MadeType.named { path = found.node, args = padded(made_args(args, at), found.arity) }
+  )
+  | RustType.param { @name }, @at → (
+    match at.in_op | true → unread_type(at) | false → core_type(name.text, [])
+  )
+  | RustType.ref_ { @to }, @at → made_type(to, at)
+  | RustType.slice { of = @held }, @at → core_type("list", [made_type(held, at)])
+  | RustType.unit_type, _ → MadeType.nothing
+  | RustType.bounds { @bounds }, @at → bounds_type(bounds, at)
+  | RustType.unread, @at → unread_type(at)
+
+fn bounds_type(bounds: list[Bound], place: TypeAt) → MadeType
+  | [Bound.marker, ...@rest], @at → bounds_type(rest, at)
+  | [Bound.sequence { item = @held }, etc], @at when held ≠ none → core_type(
+    "list",
+    [made_type(held, at)]
+  )
+  | [Bound.named { @ty }, etc], @at → made_type(ty, at)
+  | [Bound.external { @krate, @path }, etc], _ → MadeType.named {
+    path = outside_node(krate, path),
+    args = []
+  }
+  | _, @at → unread_type(at)
+
+fn is_result(ty: RustType?) → bool = (
+  match ty
+  | RustType.external { @krate, @path, etc } → rust_own(krate, path) = RustOwn.result
+  | _ → false
+)
+
+fn is_check(ty: RustType?) → bool = (
+  is_result(ty)
+  ∧ (match ty | RustType.external { args = [RustType.unit_type, etc], etc } → true | _ → false)
+)
+
+fn given_type(result: RustType?, acts: bool, place: TypeAt) → MadeType? = (
+  match result
+  | none → none
+  | @ty ∈ RustType → (
+    match ¬ acts ∧ is_check(ty) | true → none | false → made_type(ty, slot(place, "result"))
+  )
+)
+
+section type_laws
+
+fn std_type(path: text, args: list[RustType]) → RustType = RustType.external {
+  krate = Name { text = "std" },
+  path,
+  args
+}
+
+rule r_a_holder_reads_as_what_it_holds must then (
+  ∀ ty ∈ RustType
+  · (
+    ∀ o ∈ TypeAt
+    · (
+      made_type(RustType.ref_ { to = ty }, o) = made_type(ty, o)
+      ∧ made_type(std_type("sync::Arc", [ty]), o) = made_type(ty, o)
+      ∧ (
+        made_type(RustType.bounds { bounds = [Bound.marker, Bound.named { ty }] }, o)
+        = made_type(ty, o)
+      )
+    )
+  )
+)
+
+rule r_a_sequence_reads_as_a_list_of_its_items must then (
+  ∀ ty ∈ RustType
+  · (
+    ∀ o ∈ TypeAt
+    · (
+      match made_type(RustType.slice { of = ty }, o)
+      | @listed → (
+        made_type(RustType.bounds { bounds = [Bound.sequence { item = ty }] }, o) = listed
+        ∧ made_type(std_type("Vec", [ty]), o) = listed
+      )
+    )
+  )
+)
+
+rule r_only_a_check_drops_its_result must then (
+  ∀ ty ∈ RustType
+  · (
+    ∀ o ∈ TypeAt
+    · (
+      given_type(ty, true, o) = made_type(ty, slot(o, "result"))
+      ∧ given_type(std_type("Result", [RustType.slice { of = ty }, ty]), false, o) ≠ none
+      ∧ given_type(std_type("Result", [RustType.unit_type, ty]), false, o) = none
+      ∧ (
+        given_type(std_type("Option", [RustType.unit_type]), false, o)
+        = MadeType.optional { of = MadeType.nothing }
+      )
+    )
+  )
+)
+
+rule r_two_types_that_do_not_read_are_two_nodes must then (
+  ∀ o ∈ TypeAt · made_type(RustType.unread, slot(o, "a")) ≠ made_type(RustType.unread, slot(o, "b"))
+)
+
+rule r_a_name_of_another_crate_is_no_type_of_rusts_own must then (
+  rust_own(Name { text = "serde" }, "Result") = none
+  ∧ rust_own(Name { text = "core" }, "Result") = RustOwn.result
+)
+
+rule r_a_collection_keeps_its_arguments_in_place must then (
+  ∀ a, b ∈ RustType
+  · (
+    ∀ o ∈ TypeAt
+    · (
+      made_type(std_type("collections::BTreeMap", [a, b]), o)
+      = core_type("map", [made_type(a, o), made_type(b, slot(o, "next"))])
+      ∧ made_type(std_type("collections::HashSet", [a, b]), o) = core_type("set", [made_type(a, o)])
+      ∧ (
+        made_type(std_type("Result", [a, b]), o)
+        = MadeType.named {
+          path = result_node,
+          args = [made_type(a, o), made_type(b, slot(o, "next"))]
+        }
+      )
+    )
+  )
+)
+
+rule r_a_type_parameter_stands_in_a_function_and_not_in_an_op must then (
+  ∀ n ∈ Name
+  · (
+    ∀ o ∈ TypeAt
+    · (
+      (o.in_op ⇒ made_type(RustType.param { name = n }, o) = unread_type(o))
+      ∧ (¬ o.in_op ⇒ made_type(RustType.param { name = n }, o) = core_type(n.text, []))
+    )
+  )
+)
+
+rule r_a_type_with_no_node_is_a_type_of_its_place must then (
+  ∀ key ∈ ItemKey
+  · (
+    ∀ o ∈ TypeAt
+    · (
+      ∀ at ∈ NodePath
+      · (
+        made_type(RustType.item { key, args = [] }, TypeAt { ...o, nodes = {} }) = unread_type(o)
+        ∧ (
+          made_type(
+            RustType.item { key, args = [] },
+            TypeAt { ...o, nodes = { key: TypeNode { node = at, arity = 0 } } }
+          )
+          = MadeType.named { path = at, args = [] }
+        )
+      )
+    )
+  )
+)

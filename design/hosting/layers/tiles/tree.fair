@@ -1,0 +1,65 @@
+# fair
+use std.sets
+use language.base { NonNeg }
+
+section parts_and_their_leaves
+
+enum Below = leaf { size: NonNeg } | parts { parts: list[Part] } | group { parts: list[Part] }
+
+fn resized(p: Part, size: map[Key, NonNeg]) → Part
+  | Part { key = @k, below = Below.leaf { size = @was } }, @new → (
+    match lookup(new, k) | none → Part.leaf(k, was) | @now → Part.leaf(k, now)
+  )
+  | Part { key = @k, below = Below.parts { @parts } }, @new → Part.node(
+    k,
+    each c ∈ parts · resized(c, new)
+  )
+  | Part { key = @k, below = Below.group { @parts } }, @new → Part.group(
+    k,
+    each c ∈ parts · resized(c, new)
+  )
+
+fn leaves_under(p: Part, wanted: set[Key], inside: bool) → list[Key]
+  | Part { key = @k, below = Below.leaf { etc } }, @w, @held → (
+    match held ∨ k ∈ w | true → [k] | false → []
+  )
+  | Part { key = @k, below = Below.parts { @parts } }, @w, @held → flatten(
+    each c ∈ parts · leaves_under(c, w, held ∨ k ∈ w)
+  )
+  | Part { below = Below.group { @parts }, etc }, @w, @held → flatten(
+    each c ∈ parts · leaves_under(c, w, held)
+  )
+
+fn parts_in(p: Part) → list[Part]
+  | Part { below = Below.leaf { etc }, etc } → [p]
+  | Part { below = Below.parts { @parts }, etc } → [p] ++ flatten(each c ∈ parts · parts_in(c))
+  | Part { below = Below.group { @parts }, etc } → [p] ++ flatten(each c ∈ parts · parts_in(c))
+
+fn is_group(p: Part) = p.below is Below.group
+fn all_leaves(p: Part) → list[Key] = leaves_under(p, {}, true)
+fn keyed(tree: Part) = sets.distinct(each p ∈ parts_in(tree) where ¬ is_group(p) · p.key)
+fn leaf_size(p: Part) → NonNeg = match p.below | Below.leaf { @size } → size | _ → 0
+
+fn weight(tree: Part, leaves: list[Key]) → NonNeg = (
+  sum p ∈ parts_in(tree) where p.below is Below.leaf ∧ p.key ∈ leaves · leaf_size(p)
+)
+
+fn tops_below(root: Part) → list[(Key, Key)] = flatten(
+  each c ∈ parts_below(root) · tops_under(c, root.key)
+)
+fn parts_below(p: Part) → list[Part] = (
+  match p.below
+  | Below.leaf { etc } → []
+  | Below.parts { @parts } → parts
+  | Below.group { @parts } → parts
+)
+fn tops_under(child: Part, root: Key) → list[(Key, Key)]
+  | Part { key = @k, below = Below.leaf { etc } }, @r → [(k, r)]
+  | Part { key = @k, below = Below.parts { etc } }, @r → (
+    each p ∈ parts_in(child) where ¬ is_group(p) · (p.key, k)
+  )
+  | Part { below = Below.group { @parts }, etc }, @r → flatten(each c ∈ parts · tops_under(c, r))
+
+fn top_of(tree: Part, key: Key) → Key = (
+  match first(each pair ∈ tree.tops() where pair.0 = key · pair.1) | none → tree.key | @top → top
+)

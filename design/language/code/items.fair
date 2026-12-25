@@ -1,0 +1,211 @@
+# fair
+use std.observed
+use std.sets
+use std.strings
+use language.base { CrateName, Decimal, Digest, Name, NameWord, RepoPath, ShortHash }
+
+section the_items_of_a_file
+
+fn entries_of(file: ReadFile) → list[CodeItem] ∈ list[CodeItem] where ¬ file.is_source ⇒ self = []
+  via observed.observed { of = parser }
+fn item_and_within(item: CodeItem) → list[CodeItem] = (
+  [item] ++ flatten(each member ∈ item.members · item_and_within(member))
+)
+fn items_of(file: ReadFile) → list[CodeItem] = flatten(
+  each entry ∈ entries_of(file) · item_and_within(entry)
+)
+fn items_of_root(code: CodeFiles, root: list[RepoPath]) → set[ItemKey] = sets.union_all(
+  each path ∈ sets.set_of(root)
+  · (
+    match code.file(path)
+    | none → {}
+    | @file → sets.union_all(
+      each item ∈ sets.set_of(items_of(file))
+      · (
+        match item.symbol
+        | none → {}
+        | @symbol → { ItemKey { path = path.steps, symbol = symbol.text } }
+      )
+    )
+  )
+)
+fn source_item(file: ReadFile, item: CodeItem) → ReadItem? = (
+  match item.symbol
+  | none → none
+  | @symbol → ReadItem {
+    name = ItemName { text = symbol.text },
+    key = ItemKey { path = file.path.steps, symbol = symbol.text },
+    hash = item.fingerprint.hash(),
+    line = item.line
+  }
+)
+
+section what_moves_a_fingerprint
+
+pub record Fingerprint { shape: ShortHash, body: ShortHash }
+  op hash(self) → ShortHash = text_hash(self.shape.hex ++ "." ++ self.body.hex)
+
+enum CodeToken = written { text: text } | local { nth: NonNeg } | own_name
+enum Lexeme = code { token: CodeToken } | comment | layout | attribute | qualifier
+
+fn code_tokens(lexemes: list[Lexeme]) → list[CodeToken]
+  | [] → []
+  | [Lexeme.code { @token }, ...@rest] → [token] ++ code_tokens(rest)
+  | [_, ...@rest] → code_tokens(rest)
+fn text_hash(raw: text) → ShortHash ∈ ShortHash
+fn wide_hash(raw: text) → ShortHash ∈ ShortHash
+const token_end: (text where length(self) = 1) ∈ text
+fn stream_text(tokens: list[CodeToken]) → text
+  | [] → ""
+  | [CodeToken.written { @text }, ...@rest] → text ++ token_end ++ stream_text(rest)
+  | [CodeToken.local { @nth }, ...@rest] → (
+    "$" ++ strings.decimal(nth) ++ token_end ++ stream_text(rest)
+  )
+  | [CodeToken.own_name, ...@rest] → "$" ++ token_end ++ stream_text(rest)
+rule tokens_joined_are_not_one_token must then (
+  ∀ a, b ∈ text
+  · (
+    stream_text([CodeToken.written { text = a }, CodeToken.written { text = b }])
+    ≠ stream_text([CodeToken.written { text = a ++ b }])
+  )
+)
+fn stream_hash(tokens: list[CodeToken]) → ShortHash = wide_hash(stream_text(tokens))
+fn fingerprint_of(head: list[Lexeme], rest: list[Lexeme]) → Fingerprint = Fingerprint {
+  shape = stream_hash(code_tokens(head)),
+  body = stream_hash(code_tokens(rest))
+}
+fn reflowed(tokens: list[CodeToken]) → list[CodeToken]
+  | [] → []
+  | [CodeToken.written { text = "," }] → []
+  | [CodeToken.written { text = "," }, @next, ...@rest] when closes_a_list(next) → (
+    [next] ++ reflowed(rest)
+  )
+  | [@token, ...@rest] → [token] ++ reflowed(rest)
+fn closes_a_list(token: CodeToken) → bool = (
+  match token | CodeToken.written { @text } → text ∈ { ")", "]", "}}", ">" } | _ → false
+)
+pub fn reflow_hash(item: CodeItem) → ShortHash = (
+  match item.macro_generated
+  | true → item.fingerprint.hash()
+  | false → stream_hash(reflowed(code_tokens(head_of(item) ++ rest_of(item))))
+)
+fn head_of(item: CodeItem) → list[Lexeme] ∈ list[Lexeme]
+  via observed.observed { of = parser }
+fn rest_of(item: CodeItem) → list[Lexeme] ∈ list[Lexeme] where (
+  item.macro_generated ∨ item.fingerprint = fingerprint_of(head_of(item), self)
+)
+  via observed.observed { of = parser }
+
+section who_may_name_an_item
+
+pub enum Limit = up { steps: NonNeg } | below { steps: NonNeg }
+pub enum Visibility = public | crate_ | restricted { limit: Limit } | private
+  pub op reaches(self, own: list[text], from: list[text]) → bool = (
+    match self
+    | { Visibility.public, Visibility.crate_ } → true
+    | Visibility.private → within_first(own, from, length(own))
+    | Visibility.restricted { limit = Limit.up { @steps } } → within_first(
+      own,
+      from,
+      length(own) - steps
+    )
+    | Visibility.restricted { limit = Limit.below { @steps } } → within_first(own, from, steps)
+  )
+fn within_first(own: list[text], from: list[text], steps: int) → bool = (
+  match steps ≤ 0 | true → true | false → take(from, length(take(own, steps))) = take(own, steps)
+)
+pub rule an_items_own_module_may_always_name_it must then (
+  ∀ visibility ∈ Visibility · ∀ own ∈ list[text] · visibility.reaches(own, own)
+)
+
+section names_in_a_case
+
+pub enum NameCase = snake | pascal | upper
+  pub op ident(self, name: text) → text = cased(self, name)
+  pub op to_name(self, ident: text) → text? = (
+    match (
+      cased(self, cased(NameCase.snake, ident)) = ident
+      ∧ is_design_name(cased(NameCase.snake, ident))
+    )
+    | true → cased(NameCase.snake, ident)
+    | false → none
+  )
+    rule a_name_given_is_written_back_as_the_identifier must when result ≠ none then (
+      self.ident(result) = ident
+    )
+fn is_design_name(name: text) → bool ∈ bool where (name = "" ⇒ ¬ self) ∧ (self ⇒ is_word(name))
+fn cased(case: NameCase, name: text) → text ∈ text where (
+  (case = NameCase.pascal ⇒ ¬ strings.contains(self, "_"))
+  ∧ (case ≠ NameCase.pascal ⇒ cased(case, self) = self)
+  ∧ (case = NameCase.snake ⇒ strings.lower(self) = self)
+  ∧ (
+    case = NameCase.snake
+    ∧ is_word(name)
+    ∧ strings.lower(name) = name
+    ∧ ¬ strings.contains(name, "_")
+    ⇒ self = name
+  )
+)
+
+pub opaque record CasedKinds { kinds: list[ItemKind], case: NameCase } where (
+  kinds ≠ [] ∧ (∀ kind ∈ kinds · kind.case() = case)
+)
+  via reject { kind = compile_fail }
+
+section what_an_item_states
+
+pub record CodeIdent { text: text }
+pub record CodePath { segments: list[CodeIdent] }
+
+pub enum CodeType =
+  | path { path: TypePath }
+  | param { name: text }
+  | ref_ { mutable: bool, static_ref: bool, to: CodeType }
+  | slice { of: CodeType, fixed: bool }
+  | tuple { items: list[CodeType] }
+  | bounds { traits: list[TypePath] }
+  | never
+  | unread
+  op writes_through(self) → bool = self is ref_ { mutable = true }
+pub record TypePath { words: (list[text] where self ≠ []), args: list[CodeType] }
+
+pub enum Receiving = shared | unique | owned
+enum Qualifier = plain | const_ | async_
+pub opaque record CodeSignature {
+  receiver: Receiving?,
+  pub params: list[CodeType],
+  result: CodeType?,
+  qualifier: Qualifier = Qualifier.plain,
+  constructs: bool = false
+}
+  op writes_receiver(self) → bool = self.receiver = Receiving.unique
+  pub op `gives`(self) → CodeType? = (
+    match self.result | CodeType.never → none | CodeType.tuple { items = [] } → none | @ty → ty
+  )
+
+pub enum ItemShape = fn_ | fields_ | variants | alias | value | trait_ | impl_
+pub fn shape_of(kind: ItemKind) → ItemShape?
+  | ItemKind.bodied → ItemShape.fn_
+  | { ItemKind.struct_, ItemKind.union_, ItemKind.variant } → ItemShape.fields_
+  | ItemKind.enum_ → ItemShape.variants
+  | ItemKind.type_alias → ItemShape.alias
+  | { ItemKind.const_, ItemKind.static_ } → ItemShape.value
+  | ItemKind.trait → ItemShape.trait_
+  | ItemKind.impl_ → ItemShape.impl_
+  | _ → none
+
+pub enum CodeConst =
+  | int { value: int }
+  | ratio { value: Decimal }
+  | millis { value: int }
+  | bool_ { value: bool }
+  | text { value: text }
+  | texts { values: list[text] }
+pub rule only_a_unique_borrow_writes_the_receiver must then (
+  ∀ signature ∈ CodeSignature
+  · signature.receiver ∈ { Receiving.shared, Receiving.owned } ⇒ ¬ signature.writes_receiver()
+)
+pub rule kinds_of_one_case_have_a_case must then (
+  ∀ held ∈ CasedKinds
+  · ∀ kind ∈ held.kinds · kind ∉ { ItemKind.impl_, ItemKind.use_, ItemKind.other }
+)

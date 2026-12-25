@@ -1,0 +1,540 @@
+# fair
+use std.sets
+use language.base { BlobId, BranchName, CommitId, ObjectId, RepoPath, TreeId }
+use repository.checkout { Checkout, Claim, Claimed }
+
+section a_file_git_does_not_track_moved
+
+enum Held = now | was | edited
+
+fn blob_of(file: TreeFile?) → BlobId? = match file | none → none | @f → f.blob
+
+fn worktree_blob(repo: Repo, path: RepoPath) → BlobId? = blob_of(lookup(repo.worktree, path))
+
+fn held(move: FileMove, blob: BlobId?) → Held = (
+  match blob = blob_of(move.now)
+  | true → Held.now
+  | false → (
+    match blob = blob_of(move.was) ∨ (blob ≠ none ∧ blob ∈ move.earlier)
+    | true → Held.was
+    | false → Held.edited
+  )
+)
+
+fn move_undone(move: FileMove) → FileMove = FileMove {
+  path = move.path,
+  was = move.now,
+  earlier = [],
+  now = move.was
+}
+
+fn moved_worktree(worktree: TreeFiles, moves: list[FileMove]) → TreeFiles ∈ TreeFiles where (
+  ∀ p ∈ sets.keys(worktree) ∪ sets.keys(self) ∪ (each m ∈ sets.set_of(moves) · m.path)
+  · (
+    lookup(self, p)
+    = (
+      match first(
+        each m ∈ moves where m.path = p ∧ held(m, blob_of(lookup(worktree, p))) = Held.was · m
+      )
+      | none → lookup(worktree, p)
+      | @m → m.now
+    )
+    ∨ length(each m ∈ moves where m.path = p · m) > 1
+  )
+)
+
+fn files_laid(
+  prior: Repo,
+  later: Repo,
+  files: list[FileMove],
+  `record`: list[(RefName, ObjectId)],
+  result: Result[list[RepoPath], GitError]
+) → bool = (
+  rest_kept(prior, later)
+  ∧ later.index = prior.index
+  ∧ later.exclude = prior.exclude
+  ∧ later.head.branch = prior.head.branch
+  ∧ (
+    match result
+    | Result.err { etc } → (
+      some_moved(prior.refs, each r ∈ `record` · RefMove.point { name = r.0, to = r.1 }, later.refs)
+      ∧ (
+        ∀ p ∈ sets.keys(prior.worktree) ∪ sets.keys(later.worktree)
+        · (
+          lookup(later.worktree, p)
+          ∈ { lookup(prior.worktree, p), lookup(moved_worktree(prior.worktree, files), p) }
+          ∨ (p ∈ (each m ∈ sets.set_of(files) · m.path) ∧ lookup(later.worktree, p) = none)
+        )
+      )
+    )
+    | Result.ok { value = @edited } → (
+      edited = edited_moves(prior, files)
+      ∧ later.worktree = moved_worktree(prior.worktree, files)
+      ∧ later.refs = applied(prior.refs, each r ∈ `record` · RefMove.point { name = r.0, to = r.1 })
+    )
+  )
+)
+
+rule a_file_a_person_edited_is_never_written must then (
+  ∀ worktree ∈ TreeFiles
+  · (
+    ∀ m ∈ FileMove
+    · (
+      held(m, blob_of(lookup(worktree, m.path))) = Held.edited
+      ⇒ lookup(moved_worktree(worktree, [m]), m.path) = lookup(worktree, m.path)
+    )
+  )
+)
+
+rule a_move_undone_brings_back_what_was_there must then (
+  ∀ worktree ∈ TreeFiles
+  · (
+    ∀ m ∈ FileMove
+    · (
+      lookup(worktree, m.path) = m.was ∧ blob_of(m.was) ≠ blob_of(m.now)
+      ⇒ lookup(moved_worktree(moved_worktree(worktree, [m]), [move_undone(m)]), m.path) = m.was
+    )
+  )
+)
+
+section which_files_a_read_lists
+
+fn named_by(rules: list[PathRule], path: RepoPath) → bool = ∃ r ∈ rules · rule_holds(r.kind, path)
+
+fn is_untracked(git: Git, path: RepoPath) → bool = (
+  path ∈ sets.keys(git.repo.worktree)
+  ∧ path ∉ sets.keys(git.repo.index)
+  ∧ path ∉ git.repo.ignored
+  ∧ ¬ (∃ d ∈ git.caller.leaves_out · dir_holds(d, path))
+)
+
+fn untracked(git: Git, rules: list[PathRule]) → set[RepoPath] = (
+  each p ∈ sets.keys(git.repo.worktree) where is_untracked(git, p) ∧ is_listed_by(rules, p) · p
+)
+
+fn is_listed_by(rules: list[PathRule], path: RepoPath) → bool = (
+  ∃ r ∈ rules
+  · (
+    match r.kind
+    | Rule.file { path = @file } → path_covers(file, path)
+    | Rule.dir { dir = @dir } when dir.steps ≠ none ∧ dir.steps = path.steps → true
+    | @kind → rule_holds(kind, path)
+  )
+)
+
+rule a_listing_can_take_more_than_its_rules_name_and_never_less must then (
+  ∀ rules ∈ list[PathRule] · ∀ p ∈ RepoPath · named_by(rules, p) ⇒ is_listed_by(rules, p)
+)
+
+fn ignored_by(repo: Repo, patterns: RepoPath, result: Result[list[RepoPath], GitError]) → bool = (
+  match result
+  | Result.err { etc } → true
+  | Result.ok { value = @found } → (
+    sorted_paths(found)
+    ∧ (∀ p ∈ found · p ∈ sets.keys(repo.worktree) ∧ p ∉ sets.keys(repo.index))
+    ∧ (patterns ∉ sets.keys(repo.worktree) ⇒ found = [])
+  )
+)
+
+section what_a_checkout_holds_against_a_tree
+
+fn in_snapshot(git: Git, local: list[PathRule], path: RepoPath) → bool = (
+  path ∈ sets.keys(git.repo.worktree)
+  ∧ (
+    path ∈ sets.keys(held_files(git.repo, head_tree(git.repo)))
+    ∨ (path ∉ git.repo.ignored ∧ path ∉ git.repo.excluded)
+    ∨ path ∈ untracked(git, local)
+  )
+)
+
+fn head_tree(repo: Repo) → TreeId? = (
+  match repo.head.commit | none → none | @c → tree_of_commit(repo, c)
+)
+
+fn snapshot_made(
+  prior: Git,
+  later: Git,
+  local: list[PathRule],
+  result: Result[TreeId, GitError]
+) → bool = (
+  match result
+  | Result.err { etc } → nothing_moved(prior.repo, later.repo)
+  | Result.ok { value = @tree } → (
+    only_objects_made(prior, later)
+    ∧ lookup(later.repo.trees, tree) ≠ none
+    ∧ (
+      ∀ p ∈ RepoPath
+      · (
+        lookup(held_files(later.repo, tree), p)
+        = (
+          match in_snapshot(prior, local, p) | true → lookup(prior.repo.worktree, p) | false → none
+        )
+      )
+    )
+  )
+)
+
+fn untracked_read(
+  prior: Git,
+  later: Git,
+  rules: list[PathRule],
+  result: Result[CheckoutFiles, GitError]
+) → bool = (
+  match result
+  | Result.err { etc } → nothing_moved(prior.repo, later.repo)
+  | Result.ok { value = @read } → (
+    only_objects_made(prior, later)
+    ∧ sets.keys(read.files) = untracked(prior, rules)
+    ∧ (∀ p ∈ sets.keys(read.files) · lookup(read.files, p) = lookup(prior.repo.worktree, p))
+    ∧ are_stored(later.repo, read.files)
+  )
+)
+
+fn are_stored(repo: Repo, files: Diff) → bool = (
+  ∀ p ∈ sets.keys(files)
+  · match lookup(files, p) | none → true | @file → file.blob ∈ sets.keys(repo.blobs)
+)
+
+fn is_named_by_all(within: list[list[PathRule]], path: RepoPath) → bool = (
+  within ≠ [] ∧ (∀ rules ∈ within · named_by(rules, path))
+)
+
+fn edits_of(
+  git: Git,
+  held: TreeFiles,
+  within: list[list[PathRule]],
+  read: TreeFiles
+) → Diff ∈ Diff where (
+  ∀ p ∈ RepoPath
+  · (
+    match p ∈ sets.keys(self)
+    | true → lookup(self, p) = now_at(git, read, p) ∧ is_edit(git, held, within, read, p)
+    | false → ¬ is_edit(git, held, within, read, p)
+  )
+)
+
+fn is_edit(
+  git: Git,
+  held: TreeFiles,
+  within: list[list[PathRule]],
+  read: TreeFiles,
+  path: RepoPath
+) → bool = (
+  is_named_by_all(within, path)
+  ∧ (path ∈ sets.keys(held) ∨ path ∈ sets.keys(read) ∨ is_untracked(git, path))
+  ∧ now_at(git, read, path) ≠ lookup(held, path)
+)
+
+fn now_at(git: Git, read: TreeFiles, path: RepoPath) → TreeFile? = (
+  match lookup(read, path) | none → lookup(git.repo.worktree, path) | @file → file
+)
+
+fn edits_against(git: Git, tree: TreeId, within: list[list[PathRule]]) → Result[Diff, GitError] = (
+  match tree_files(git.repo, tree)
+  | Result.err { @error } when within ≠ [] → Result.err { error }
+  | Result.err { etc } → Result.ok { value = edits_of(git, {}, within, {}) }
+  | Result.ok { value = @files } → Result.ok { value = edits_of(git, files, within, {}) }
+)
+
+fn edits_stored(
+  prior: Git,
+  later: Git,
+  edits: Result[Diff, GitError],
+  result: Result[Diff, GitError]
+) → bool = (
+  match result
+  | Result.err { etc } → nothing_moved(prior.repo, later.repo)
+  | Result.ok { value = @stored } → (
+    result = edits
+    ∧ (only_objects_made(prior, later) ∨ (stored = {} ∧ later = prior))
+    ∧ are_stored(later.repo, stored)
+  )
+)
+
+section what_a_writer_does_to_a_checkout
+
+fn excluded(lines: list[text], add: list[text]) → list[text] = (
+  lines ++ sets.dedupe(each line ∈ add where line ∉ lines · line)
+)
+
+pub rule the_exclude_file_gains_each_line_once must then (
+  ∀ lines, add ∈ list[text] · excluded(excluded(lines, add), add) = excluded(lines, add)
+)
+
+fn hidden_by(
+  prior: Repo,
+  later: Repo,
+  rules: list[PathRule],
+  result: Result[none, GitError]
+) → bool = (
+  rest_kept(prior, later)
+  ∧ refs_and_head_kept(prior, later)
+  ∧ later.worktree = prior.worktree
+  ∧ later.index = prior.index
+  ∧ later.checkouts = prior.checkouts
+  ∧ (
+    match result
+    | Result.err { etc } → later.exclude = prior.exclude
+    | Result.ok { etc } → (
+      later.exclude = excluded(prior.exclude, each r ∈ rules · exclude_line(r.kind))
+      ∧ (
+        ∀ p ∈ sets.keys(prior.worktree)
+        · (
+          p ∉ sets.keys(prior.index)
+          ∧ (∃ r ∈ rules · exclude_body(r.kind) ≠ "/" ∧ rule_holds(r.kind, p))
+          ⇒ p ∈ later.excluded ∪ prior.shown_again
+        )
+      )
+    )
+  )
+)
+
+fn switched(prior: Repo, later: Repo, branch: BranchName, result: Result[none, GitError]) → bool = (
+  rest_kept(prior, later)
+  ∧ (
+    ∀ name ∈ sets.keys(prior.refs)
+    · name ≠ RefName.branch(branch) ⇒ lookup(later.refs, name) = lookup(prior.refs, name)
+  )
+  ∧ (
+    match commit_in(prior.refs, RefName.branch(branch))
+    | none → (
+      checkout_kept(prior, later)
+      ∧ (
+        result is ok
+        ⇒ (
+          later.head = Head { commit = prior.head.commit, branch }
+          ∧ commit_in(later.refs, RefName.branch(branch)) = prior.head.commit
+        )
+      )
+    )
+    | @tip → (
+      later.refs = prior.refs
+      ∧ spares_edits(
+        prior,
+        later,
+        held_files(prior, head_tree(prior)),
+        files_diff(
+          held_files(prior, head_tree(prior)),
+          held_files(prior, tree_of_commit(prior, tip))
+        ),
+        []
+      )
+      ∧ (
+        result is ok
+        ⇒ (
+          later.head = Head { commit = tip, branch }
+          ∧ (
+            prior.head.branch = branch
+            ∨ ¬ (∃ d ∈ sets.keys(prior.checkouts) · lookup(prior.checkouts, d) = branch)
+          )
+          ∧ switched_files(
+            prior,
+            later,
+            files_diff(
+              held_files(prior, head_tree(prior)),
+              held_files(prior, tree_of_commit(prior, tip))
+            )
+          )
+        )
+      )
+    )
+  )
+)
+
+fn switched_files(prior: Repo, later: Repo, changes: Diff) → bool = (
+  is_clear(prior, held_files(prior, head_tree(prior)), changes)
+  ∧ later.index = changed_files(prior.index, changes)
+  ∧ later.worktree = two_way(prior, held_files(prior, head_tree(prior)), changes)
+)
+
+section handles_on_one_repository
+
+fn opened_at(at: Result[Git, GitError], dir: path, caller: GitCaller) → bool = (
+  match Checkout.holding(dir)
+  | Result.err { error = @why } → at = git_error(Cause.checkout { why })
+  | Result.ok { value = @found } → (
+    match at
+    | Result.err { @error } → error.cause is Cause.store
+    | Result.ok { value = @git } → (
+      git.at = found.root()
+      ∧ git.main = found.main_root()
+      ∧ git.caller = caller
+      ∧ git.objects = Objects.clean
+    )
+  )
+)
+
+fn beside(git: Git, dir: path, at: Result[Git, GitError]) → bool = (
+  match Checkout.holding_of(git.main, dir)
+  | Result.err { error = @why } → at = git_error(Cause.checkout { why })
+  | Result.ok { value = @found } → (
+    match at
+    | Result.err { @error } → error.cause is Cause.store
+    | Result.ok { value = @other } → (
+      other.at = found.root()
+      ∧ other.main = git.main
+      ∧ other.caller = git.caller
+      ∧ other.objects = git.objects
+    )
+  )
+)
+
+fn writer_made(prior: Git, later: Git, claim: Claim, result: Result[GitWriter, GitError]) → bool = (
+  later.repo = prior.repo
+  ∧ (
+    match claim.root() = prior.at
+    | false → (
+      result = git_error(Cause.claim_elsewhere { claimed = claim.root().path })
+      ∧ later.objects = prior.objects
+    )
+    | true → (
+      match result
+      | Result.err { etc } → later.objects = prior.objects
+      | Result.ok { value = @writer } → later.objects = Objects.stored ∧ writer.git = later
+    )
+  )
+)
+
+fn writer_beside(writer: GitWriter, dir: path, result: Result[GitWriter, GitError]) → bool = (
+  match Checkout.holding_of(writer.git.main, dir)
+  | Result.err { error = @why } → result = git_error(Cause.checkout { why })
+  | Result.ok { value = @found } → (
+    match found.root() ≠ writer.git.at ∧ Claimed.held(found.root().path)
+    | true → result = git_error(Cause.claim_elsewhere { claimed = writer.git.at.path })
+    | false → (
+      match result
+      | Result.err { @error } → error.cause is Cause.store
+      | Result.ok { value = @other } → beside(writer.git, dir, Result.ok { value = other.git })
+    )
+  )
+)
+
+section worktrees_and_check_checkouts
+
+fn checkout_written(
+  prior: Git,
+  later: Git,
+  dir: path,
+  tree: TreeId,
+  head: CommitId,
+  result: Result[none, GitError]
+) → bool = (
+  later.objects = prior.objects
+  ∧ (dir ∉ sets.keys(prior.repo.checkouts) ⇒ nothing_moved(prior.repo, later.repo))
+  ∧ (
+    ∀ d ∈ sets.keys(prior.repo.check_checkouts)
+    · d ≠ dir ⇒ lookup(later.repo.check_checkouts, d) = lookup(prior.repo.check_checkouts, d)
+  )
+  ∧ (
+    match result
+    | Result.err { etc } → true
+    | Result.ok { etc } → (
+      tree ∈ sets.keys(prior.repo.trees)
+      ∧ is_check_checkout(later.repo, dir, held_files(prior.repo, tree), head)
+    )
+  )
+)
+
+fn is_check_checkout(repo: Repo, dir: path, files: TreeFiles, head: CommitId) → bool = (
+  match lookup(repo.check_checkouts, dir)
+  | none → false
+  | @made → (
+    made.head = head
+    ∧ (∀ p ∈ sets.keys(files) · lookup(made.files, p) = lookup(files, p))
+    ∧ (∀ p ∈ sets.keys(made.files) · p ∈ sets.keys(files) ∨ p ∈ repo.ignored ∪ repo.excluded)
+  )
+)
+
+fn worktree_reset(
+  prior: Git,
+  later: Git,
+  dir: path,
+  branch: BranchName,
+  commit: CommitId,
+  local: list[PathRule],
+  result: Result[none, GitError]
+) → bool = (
+  only_worktree_touched(prior, later, dir, branch)
+  ∧ (
+    dir ∈ sets.keys(prior.repo.checkouts) ∧ ¬ is_own(prior, dir) ∧ Claimed.held(dir)
+    ⇒ result is err ∧ later = prior
+  )
+  ∧ (
+    match result
+    | Result.err { etc } → true
+    | Result.ok { etc } → (
+      commit_in(later.repo.refs, RefName.branch(branch)) = commit
+      ∧ lookup(later.repo.checkouts, dir) = branch
+      ∧ ¬ (
+        ∃ d ∈ sets.keys(prior.repo.checkouts) · d ≠ dir ∧ lookup(prior.repo.checkouts, d) = branch
+      )
+      ∧ holds_commit_at(later, dir, commit, local)
+    )
+  )
+)
+
+fn holds_commit_at(git: Git, dir: path, commit: CommitId, local: list[PathRule]) → bool = (
+  match lookup(git.repo.linked, dir)
+  | none → false
+  | @files → (
+    ∀ p ∈ sets.keys(files) ∪ sets.keys(held_files(git.repo, tree_of_commit(git.repo, commit)))
+    · (
+      match lookup(held_files(git.repo, tree_of_commit(git.repo, commit)), p)
+      | none → (
+        p ∈ git.repo.ignored
+        ∨ (
+          p ∈ git.repo.excluded
+          ∧ (¬ is_listed_by(local, p) ∨ (∃ d ∈ git.caller.leaves_out · dir_holds(d, p)))
+        )
+      )
+      | @file → lookup(files, p) = file
+    )
+  )
+)
+
+fn worktree_removed(
+  prior: Git,
+  later: Git,
+  dir: path,
+  branch: BranchName,
+  result: Result[none, GitError]
+) → bool = (
+  only_worktree_touched(prior, later, dir, branch)
+  ∧ (
+    match result
+    | Result.err { etc } → later.repo.refs = prior.repo.refs
+    | Result.ok { etc } → (
+      dir ∉ sets.keys(later.repo.linked)
+      ∧ (
+        lookup(later.repo.refs, RefName.branch(branch))
+        ∈ { none, lookup(prior.repo.refs, RefName.branch(branch)) }
+      )
+    )
+  )
+)
+
+fn is_own(git: Git, dir: path) → bool = (
+  match Checkout.holding(dir) | Result.ok { value = @found } → found.root() = git.at | _ → false
+)
+
+fn only_worktree_touched(git: Git, after: Git, dir: path, branch: BranchName) → bool = (
+  only_place_touched(git.repo, after.repo, dir, branch)
+  ∧ (¬ is_own(git, dir) ⇒ after.repo.head = git.repo.head ∧ checkout_kept(git.repo, after.repo))
+)
+
+fn only_place_touched(prior: Repo, later: Repo, dir: path, branch: BranchName) → bool = (
+  kept_all(prior.commits, later.commits)
+  ∧ kept_all(prior.trees, later.trees)
+  ∧ kept_all(prior.blobs, later.blobs)
+  ∧ later.check_checkouts = prior.check_checkouts
+  ∧ later.exclude = prior.exclude
+  ∧ (∀ d ∈ sets.keys(prior.linked) · d ≠ dir ⇒ lookup(later.linked, d) = lookup(prior.linked, d))
+  ∧ (
+    ∀ d ∈ sets.keys(prior.checkouts)
+    · d ≠ dir ⇒ lookup(later.checkouts, d) = lookup(prior.checkouts, d)
+  )
+  ∧ (
+    ∀ name ∈ sets.keys(prior.refs)
+    · name ≠ RefName.branch(branch) ⇒ lookup(later.refs, name) = lookup(prior.refs, name)
+  )
+)

@@ -1,0 +1,158 @@
+# fair
+use language.base { CheckEnd, NoVerdict, NodeKey }
+use std.process
+
+section what_a_command_is
+
+const cargo_program: text = "cargo"
+
+const flags_with_a_value: set[text] = { "--color", "--config", "-Z", "-C" }
+
+fn cargo_subcommand(args: list[text]) → text?
+  | [] → none
+  | [@flag, _, ...@rest] when flag ∈ flags_with_a_value → cargo_subcommand(rest)
+  | [@word, ...@rest] when starts_with(word, "-") ∨ starts_with(word, "+") → cargo_subcommand(rest)
+  | [@word, etc] → word
+
+fn builds(program: text, args: list[text]) = (
+  program = cargo_program ∧ cargo_subcommand(args) ≠ "fmt"
+)
+
+fn is_clippy(d: Declared) = d.program = cargo_program ∧ cargo_subcommand(d.args) = "clippy"
+
+fn is_lint(d: Declared) = is_clippy(d) ∨ (d.program = cargo_program ∧ "--lint" ∈ d.args)
+
+fn can_defer_docs(d: Declared) = (
+  is_lint(d) ∨ (d.program = cargo_program ∧ cargo_subcommand(d.args) = "test")
+)
+
+section the_words_it_runs_with
+
+const manifest_flag: text = "--manifest-path"
+
+fn without_manifest(args: list[text]) → list[text]
+  | [] → []
+  | ["--", ...@rest] → ["--"] ++ rest
+  | [@flag, _, ...@rest] when flag = manifest_flag → without_manifest(rest)
+  | [@word, ...@rest] when (
+    word = manifest_flag ∨ starts_with(word, manifest_flag ++ "=")
+  ) → without_manifest(rest)
+  | [@word, ...@rest] → [word] ++ without_manifest(rest)
+
+fn dash_at(args: list[text]) → int ∈ int where (
+  0 ≤ self
+  ∧ self ≤ length(args)
+  ∧ (self < length(args) ⇒ nth(args, self) = "--")
+  ∧ "--" ∉ take(args, self)
+)
+
+fn deferred_lints(d: Declared, words: list[text], lints: list[text]) → list[text] = (
+  match d.lint_relaxation = LintRelaxation.defer_docs ∧ is_clippy(d)
+  | true → (match "--" ∈ words | true → [] | false → ["--"]) ++ lints
+  | false → []
+)
+
+fn check_words(d: Declared, target: list[text]) → list[text] = (
+  match d.program = cargo_program
+  | true → narrowed(without_manifest(d.args), target)
+  | false → narrowed(d.args, target)
+)
+
+fn narrowed(args: list[text], target: list[text]) → list[text] = (
+  take(args, dash_at(args)) ++ target ++ drop(args, dash_at(args))
+)
+
+fn declared_command(d: Declared, target: list[text], wrapper: list[text], lints: list[text]) → list[
+  text
+] = process.wrapped(
+  wrapper,
+  d.program,
+  check_words(d, target) ++ deferred_lints(d, check_words(d, target), lints)
+)
+
+section the_variables_it_runs_with
+
+rule r_cargo_reads_its_configuration_where_the_manifest_is must then (
+  without_manifest(["test", manifest_flag, "a/Cargo.toml", "--doc", "--", manifest_flag, "b"])
+  = ["test", "--doc", "--", manifest_flag, "b"]
+)
+rule r_a_strict_check_runs_as_it_is_written must then (
+  ∀ d ∈ Declared
+  · (
+    ∀ t, w, l ∈ list[text]
+    · (
+      ∀ x ∈ text
+      · (
+        d.lint_relaxation = LintRelaxation.strict
+        ⇒ (
+          declared_command(d, t, w, l) = process.wrapped(w, d.program, check_words(d, t))
+          ∧ extra_rustflags(d, x) = none
+        )
+      )
+    )
+  )
+)
+rule r_each_deferral_reaches_the_compiler must then (
+  ∀ d ∈ Declared
+  · (
+    ∀ w, l ∈ list[text]
+    · (
+      ∀ x ∈ text
+      · (
+        d.lint_relaxation = LintRelaxation.defer_docs ∧ can_defer_docs(d) ∧ l ≠ []
+        ⇒ deferred_lints(d, w, l) ≠ [] ∨ extra_rustflags(d, x) = x
+      )
+    )
+  )
+)
+rule r_each_built_in_check_builds_in_the_shared_target must then (
+  ∀ b ∈ BuiltIn
+  · (
+    ∀ k ∈ NodeKey
+    · (
+      ∀ p ∈ CargoPackage
+      · ∀ r ∈ LintRelaxation · builds(built_in(b, k, p, r).program, built_in(b, k, p, r).args)
+    )
+  )
+)
+
+fn append_env_flag(had: text?, extra: text) → text = (
+  match had | none → extra | @flags when trim(flags) = "" → extra | @flags → flags ++ " " ++ extra
+)
+  rule what_the_machine_set_stays must then (
+    match had | none → true | @flags → trim(flags) = "" ∨ starts_with(result, flags)
+  )
+
+fn extra_rustflags(d: Declared, deferred: text) → text? = (
+  match d.lint_relaxation
+  | LintRelaxation.cap_all → "--cap-lints=allow"
+  | LintRelaxation.defer_docs when ¬ is_clippy(d) ∧ can_defer_docs(d) → deferred
+  | _ → none
+)
+
+rule r_a_target_narrows_and_never_replaces must then (
+  ∀ a, t ∈ list[text]
+  · (
+    length(narrowed(a, t)) = length(a) + length(t)
+    ∧ take(narrowed(a, t), dash_at(a)) = take(a, dash_at(a))
+  )
+)
+
+fn seeds_a_lockfile(has_its_own: bool, workspace_has_one: bool) = ¬ has_its_own ∧ workspace_has_one
+
+rule r_a_lockfile_that_is_there_is_never_replaced must then ∀ w ∈ bool · ¬ seeds_a_lockfile(true, w)
+
+section links_a_built_page_failed_to_resolve
+
+record HtmlPage { file: text, unresolved: set[text], is_local: bool }
+
+fn doc_end(crates: list[text], pages: map[text, list[HtmlPage]]) → CheckEnd = (
+  match (
+    ∃ c ∈ crates · lookup(pages, c) = none ∨ lookup(pages, c) = [],
+    ∃ c ∈ crates
+    · match lookup(pages, c) | none → false | @ps → (∃ p ∈ ps · p.is_local ∧ p.unresolved ≠ {})
+  )
+  | (true, _) → CheckEnd.no_verdict { why = NoVerdict.unrun }
+  | (_, true) → CheckEnd.failed
+  | _ → CheckEnd.passed
+)

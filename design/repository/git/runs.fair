@@ -1,0 +1,91 @@
+# fair
+use std.sets
+use std.strings
+use language.base { Failure }
+use foundation.os { By, Emitted, End, Exit }
+
+section how_the_git_binary_runs
+
+const index_variable: text = "GIT_INDEX_FILE"
+const objects_variable: text = "GIT_OBJECT_DIRECTORY"
+const unpacked_option: text = "core.bigFileThreshold="
+const largest_size: int = 18_446_744_073_709_551_615
+const taken_variables: set[text] = {
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  index_variable,
+  objects_variable
+}
+
+record GitRun { dir: path, args: list[text], index: path?, stdin: text? }
+
+fn run_environment(inherited: map[text, text], mark: EnvMark, run: GitRun, own_dir: path?) → map[
+  text,
+  text
+] ∈ map[text, text] where (
+  lookup(self, mark.text) = "1"
+  ∧ (
+    ∀ name ∈ taken_variables · name ≠ mark.text ⇒ lookup(self, name) = run_value(name, run, own_dir)
+  )
+  ∧ (
+    ∀ name ∈ sets.keys(inherited) ∪ sets.keys(self)
+    · name ∉ taken_variables ∧ name ≠ mark.text ⇒ lookup(self, name) = lookup(inherited, name)
+  )
+)
+
+fn run_value(name: text, run: GitRun, own_dir: path?) → text? = (
+  match name = index_variable
+  | true → (match run.index | none → none | @index → path_text(index))
+  | false → (
+    match name = objects_variable
+    | true → (match own_dir | none → none | @dir → path_text(dir))
+    | false → none
+  )
+)
+
+fn run_options(own_dir: path?) → list[text] = (
+  match own_dir | none → [] | _ → [unpacked_option ++ strings.decimal(largest_size)]
+)
+
+fn answered(run: GitRun, end: End) → Result[Emitted, GitError] = (
+  match end.by = By.exit { exit = Exit.code { n = 0 } } ∧ end.printed.out.left_out = 0
+  | true → Result.ok { value = end.printed.out }
+  | false → git_error(Cause.ran { args = run.args, end })
+)
+
+rule a_run_takes_none_of_the_callers_repository must then (
+  ∀ inherited ∈ map[text, text]
+  · (
+    ∀ mark ∈ EnvMark
+    · (
+      ∀ run ∈ GitRun
+      · (
+        ∀ own_dir ∈ path?
+        · (
+          mark.text ≠ "GIT_DIR"
+          ⇒ lookup(run_environment(inherited, mark, run, own_dir), "GIT_DIR") = none
+        )
+      )
+    )
+  )
+)
+
+rule a_run_beside_the_store_packs_no_object_a_move_would_miss must then (
+  ∀ own_dir ∈ path · ∃ option ∈ run_options(own_dir) · starts_with(option, unpacked_option)
+)
+
+rule a_run_that_was_cut_or_stopped_is_no_answer must then (
+  ∀ run ∈ GitRun
+  · (
+    ∀ end ∈ End
+    · (
+      end.by is By.bound ∨ end.printed.out.left_out > 0
+      ⇒ (
+        match answered(run, end)
+        | Result.err { @error } → error.failure() = Failure.git
+        | Result.ok { etc } → false
+      )
+    )
+  )
+)

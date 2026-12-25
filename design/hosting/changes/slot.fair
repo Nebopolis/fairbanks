@@ -1,0 +1,330 @@
+# fair
+use std.observed { observed }
+use language.base { NonNeg }
+
+section slot_state
+
+const HOST_RELAUNCHES: NonNeg = 2
+
+enum PhaseKind = free | reading | running | dropped | conflicted
+  subset holding = running | dropped | conflicted
+
+record ReadingSpan { opened: bool = false, given: bool = false, relaunches: NonNeg = 0 }
+
+pub enum JobCommitKind = change | drop | rows | settle_checks | ids | revert | `undo`
+  subset of_slot = change | drop
+
+enum Flight =
+  | free
+  | refused_at
+  | under_way { begun: JobCommitKind }
+  | unrestored { begun: JobCommitKind }
+
+fn begun(f: Flight) → JobCommitKind?
+  | Flight.under_way { @begun } → begun
+  | Flight.unrestored { @begun } → begun
+  | _ → none
+
+fn lands_change(f: Flight) = begun(f) ∈ JobCommitKind.of_slot
+
+record Slot {
+  phase: PhaseKind,
+  span: ReadingSpan,
+  was_dropped: bool,
+  carries_edit: bool,
+  lands_part: bool,
+  tasks_done: bool,
+  paused: bool,
+  ask_owed: bool,
+  flight: Flight,
+  ended: bool
+}
+
+var slot: Slot
+
+enum LandEnd = landed | refused | stale | unmoved | unrestored | failed
+
+enum SlotEvent =
+  | span_read { overridden: bool } via observed
+  | reader_started { room: bool } via observed
+  | reading_given via observed
+  | host_reads via observed
+  | reading_checked { holds: bool } via observed
+  | reader_closed { relaunched: bool, by_person: bool } via observed
+  | planned { ask: Ask } via observed
+  | tasks_moved { done: bool } via observed
+  | built { kind: JobCommitKind, unchanged: bool } via observed
+  | land_ran { end: LandEnd, in_flight: bool } via observed
+  | head_seen via observed
+  | cancelled via observed
+  | overlapped via observed
+  | input_lost via observed
+  | restarted via observed
+  | chose { choice: SlotChoice, any_accepted: bool } via observed
+  | held_work { held: bool } via observed
+  | finished via observed
+
+enum SlotChoice = rebuild | set_aside | drop | land_accepted
+
+section slot_refusals
+
+fn refuses(choice: SlotChoice, at: PhaseKind, flight: Flight) → StateFoundKind?
+  | SlotChoice.rebuild, PhaseKind.conflicted, _ → none
+  | SlotChoice.rebuild, _, _ → StateFoundKind.not_done
+  | _, { PhaseKind.free, PhaseKind.reading }, _ → StateFoundKind.no_change
+  | SlotChoice.set_aside, _, @f → (
+    match lands_change(f) | true → StateFoundKind.landing | false → none
+  )
+  | _, PhaseKind.dropped, _ → StateFoundKind.dropped
+  | _, PhaseKind.conflicted, _ → StateFoundKind.conflicted
+  | _, PhaseKind.running, @f → (
+    match lands_change(f) | true → StateFoundKind.landing | false → none
+  )
+  rule r_a_landing_change_is_out_of_reach must when (
+    lands_change(flight) ∧ at ∈ { PhaseKind.running, PhaseKind.dropped }
+  ) then result ≠ none
+
+section slot_effects
+
+effect read_span(next: ReadingSpan) writes span
+  rule r_span_moves must then span' = next
+
+effect move_flight(next: Flight) writes flight
+  rule r_flight_moves must then flight' = next
+
+effect keep_begun writes flight
+  rule r_begun_kept must then (
+    match begun(flight)
+    | none → flight' = flight
+    | @kind → flight' = Flight.unrestored { begun = kind }
+  )
+
+effect begin(ask: Ask) writes was_dropped, carries_edit, lands_part, tasks_done, ask_owed
+  rule r_a_change_begins_whole must then (
+    ¬ was_dropped'
+    ∧ carries_edit' = ask.carries_edit()
+    ∧ lands_part' = ask.lands_accepted()
+    ∧ ¬ tasks_done'
+    ∧ ¬ ask_owed'
+  )
+
+effect owe_again writes ask_owed
+  rule r_the_ask_is_owed_again must then ask_owed'
+
+effect note_dropped(dropped: bool) writes was_dropped
+  rule r_dropped_noted must then was_dropped' = dropped
+
+effect note_tasks(done: bool) writes tasks_done
+  rule r_tasks_noted must then tasks_done' = done
+
+effect hold_work(held: bool) writes paused
+  rule r_work_held must then paused' = held
+
+effect start_again writes ended
+  rule r_a_start_goes_on must then ¬ ended'
+
+effect end_job writes ended
+  rule r_job_ends must then ended'
+
+section slot_machine
+
+fn builds(kind: JobCommitKind, at: PhaseKind, done: bool, held: bool) → bool
+  | JobCommitKind.change, PhaseKind.running, @tasks, @paused → tasks ∧ ¬ paused
+  | JobCommitKind.drop, PhaseKind.dropped, _, @paused → ¬ paused
+  | JobCommitKind.of_slot, _, _, _ → false
+  | _, _, _, _ → true
+
+machine slot_moves over slot.phase on SlotEvent initial free otherwise stay
+  free on span_read { @overridden }
+    | ¬ overridden ∧ begun(flight) = none → reading do read_span(ReadingSpan {})
+    | else → stay
+  free on planned { @ask }
+    | ended → stay
+    | else → running do begin(ask)
+  reading on reader_started { @room }
+    | room ∧ ¬ span.opened ∧ ¬ span.given → stay do read_span(
+      ReadingSpan { ...span, opened = true }
+    )
+    | else → stay
+  reading on host_reads
+    | span.opened → stay
+    | else → free
+  reading on reading_given → stay do read_span(ReadingSpan { ...span, given = true })
+  reading on reading_checked { @holds }
+    | ¬ span.given → stay
+    | holds → free
+    | else → stay do read_span(ReadingSpan { ...span, given = false })
+  reading on reader_closed { @relaunched, @by_person }
+    | span.given → stay do read_span(ReadingSpan { ...span, opened = false })
+    | ¬ relaunched → free
+    | by_person → stay do read_span(ReadingSpan {})
+    | else → stay do read_span(ReadingSpan { relaunches = span.relaunches + 1 })
+  reading on cancelled, overlapped → free
+  reading on restarted → free do start_again
+  running, dropped, conflicted on cancelled, overlapped
+    | refuses(SlotChoice.set_aside, phase, flight) = none → free do owe_again
+    | else → stay
+  running, dropped, conflicted on input_lost
+    | lands_change(flight) → free do move_flight(Flight.free)
+    | else → free
+  free, running, dropped, conflicted on restarted → stay do start_again
+  running on tasks_moved { @done }
+    | lands_change(flight) ∨ tasks_done → stay
+    | else → stay do note_tasks(done)
+  free, reading, running, dropped, conflicted on built { @kind, @unchanged }
+    | begun(flight) ≠ none ∨ (flight = Flight.refused_at ∧ kind ∉ JobCommitKind.of_slot) → stay
+    | ¬ builds(kind, phase, tasks_done, paused) → stay
+    | ¬ unchanged → stay do move_flight(Flight.under_way { begun = kind })
+    | (
+      kind ∈ JobCommitKind.of_slot
+      ∨ (kind = JobCommitKind.revert ∧ phase ∈ PhaseKind.holding ∧ carries_edit)
+    ) → free
+    | else → stay
+  free, reading, running, dropped, conflicted on land_ran { @end, @in_flight }
+    | begun(flight) = none ∨ ¬ in_flight → stay
+    | end ∈ { LandEnd.unrestored, LandEnd.failed } → stay do keep_begun
+    | end ∈ { LandEnd.stale, LandEnd.unmoved } → stay do move_flight(Flight.free)
+    | (
+      end = LandEnd.landed
+      ∧ (
+        lands_change(flight)
+        ∨ (begun(flight) = JobCommitKind.revert ∧ phase ∈ PhaseKind.holding ∧ carries_edit)
+      )
+    ) → free do move_flight(Flight.free)
+    | end = LandEnd.landed → stay do move_flight(Flight.free)
+    | lands_change(flight) → conflicted do note_dropped(phase = PhaseKind.dropped), move_flight(
+      Flight.free
+    )
+    | else → stay do move_flight(Flight.refused_at)
+  free, reading, running, dropped, conflicted on head_seen
+    | flight = Flight.refused_at → stay do move_flight(Flight.free)
+    | else → stay
+  conflicted on chose { choice = rebuild, etc }
+    | was_dropped → dropped
+    | else → running
+  running on chose { choice = drop, etc }
+    | refuses(SlotChoice.drop, phase, flight) = none → dropped
+    | else → stay
+  running on chose { choice = land_accepted, @any_accepted }
+    | (
+      lands_part ∧ any_accepted ∧ refuses(SlotChoice.land_accepted, phase, flight) = none
+    ) → stay do note_tasks(true)
+    | else → stay
+  running, dropped, conflicted on chose { choice = set_aside, etc }
+    | refuses(SlotChoice.set_aside, phase, flight) = none → free do owe_again
+    | else → stay
+  free, reading, running, dropped, conflicted on held_work { @held } → stay do hold_work(held)
+  free, reading, running, dropped, conflicted on finished
+    | begun(flight) ≠ none → stay
+    | else → free do end_job
+
+  rule r_a_change_lands_from_its_own_phase must then (
+    (begun(flight) = JobCommitKind.change ⇒ phase = PhaseKind.running ∧ tasks_done)
+    ∧ (begun(flight) = JobCommitKind.drop ⇒ phase = PhaseKind.dropped)
+  )
+  rule r_one_land_runs must when begun(flight) ≠ none ∧ begun(flight') ≠ none then (
+    begun(flight') = begun(flight)
+  )
+  rule r_a_landing_change_stays must when lands_change(flight) ∧ lands_change(flight') then (
+    phase' = phase
+  )
+  rule r_a_dropped_change_never_writes_files must when (
+    phase = PhaseKind.dropped ∨ (phase = PhaseKind.conflicted ∧ was_dropped)
+  ) then phase' ≠ PhaseKind.running
+  rule r_a_refused_change_waits_for_a_person must when (
+    lands_change(flight) ∧ land_ran { end = refused, in_flight = true }
+  ) then phase' = PhaseKind.conflicted ∧ flight' = Flight.free
+  rule r_a_pause_lands_no_change must when (
+    paused ∧ paused' ∧ ¬ lands_change(flight)
+  ) then ¬ lands_change(flight')
+  rule r_a_job_never_ends_mid_land must when ended' ∧ ¬ ended then begun(flight) = none
+  rule r_a_given_reading_goes_only_to_its_check must when (
+    reading_given ∨ reader_closed ∨ reader_started
+  ) then phase = PhaseKind.reading ∧ span.given ⇒ phase' = PhaseKind.reading ∧ span'.given
+  rule r_an_aside_owes_its_ask_again must when cancelled ∨ overlapped ∨ chose then (
+    phase ∈ PhaseKind.holding ∧ phase' = PhaseKind.free ⇒ ask_owed'
+  )
+  rule r_a_reader_starts_on_unread_commits must when (
+    phase' = PhaseKind.reading ∧ phase ≠ phase'
+  ) then span' = ReadingSpan {} ∧ begun(flight) = none
+  rule r_overridden_commits_need_no_reader must when (
+    span_read { @overridden } ∧ phase = PhaseKind.free
+  ) then phase' = PhaseKind.reading ⇔ ¬ overridden ∧ begun(flight) = none
+  rule r_one_reader_opens must when reader_started { @room } ∧ phase = PhaseKind.reading then (
+    span'.opened ⇔ span.opened ∨ (room ∧ ¬ span.given)
+  )
+  rule r_a_reading_waits_to_be_checked must when (
+    reading_given ∧ phase = PhaseKind.reading
+  ) then span'.given
+  rule r_a_refused_reading_is_given_again must when (
+    reading_checked { @holds } ∧ phase = PhaseKind.reading ∧ span.given
+  ) then (
+    match holds
+    | true → phase' = PhaseKind.free
+    | false → phase' = PhaseKind.reading ∧ ¬ span'.given ∧ span'.opened = span.opened
+  )
+  rule r_a_lost_reader_is_counted must when (
+    reader_closed { @relaunched, @by_person } ∧ phase = PhaseKind.reading
+  ) then (
+    match (span.given, relaunched, by_person)
+    | (true, _, _) → span'.given ∧ ¬ span'.opened
+    | (_, false, _) → phase' = PhaseKind.free
+    | (_, _, true) → ¬ span'.opened ∧ span'.relaunches = 0
+    | _ → ¬ span'.opened ∧ span'.relaunches = span.relaunches + 1
+  )
+  rule r_what_is_built_lands must when (
+    built { @kind, unchanged = false }
+    ∧ flight = Flight.free
+    ∧ builds(kind, phase, tasks_done, paused)
+  ) then flight' = Flight.under_way { begun = kind }
+  rule r_a_build_that_changes_nothing_ends_the_change must when (
+    built { @kind, unchanged = true }
+    ∧ flight = Flight.free
+    ∧ builds(kind, phase, tasks_done, paused)
+  ) then (
+    flight' = flight
+    ∧ (
+      match (
+        kind ∈ JobCommitKind.of_slot
+        ∨ (kind = JobCommitKind.revert ∧ phase ∈ PhaseKind.holding ∧ carries_edit)
+      )
+      | true → phase' = PhaseKind.free
+      | false → phase' = phase
+    )
+  )
+  rule r_a_refused_own_land_waits_for_head must when (
+    flight = Flight.refused_at ∧ begun(flight') ≠ none
+  ) then lands_change(flight')
+  rule r_a_new_head_ends_a_refusal must when head_seen then flight' ≠ Flight.refused_at
+  rule r_a_land_that_ran_is_over must when (
+    land_ran { @end, in_flight = true } ∧ begun(flight) ≠ none
+  ) then (
+    (begun(flight') ≠ none ⇔ end ∈ { LandEnd.unrestored, LandEnd.failed })
+    ∧ (flight' = Flight.refused_at ⇔ end = LandEnd.refused ∧ ¬ lands_change(flight))
+  )
+  rule r_a_word_on_another_land_moves_nothing must when land_ran { in_flight = false } then (
+    flight' = flight ∧ phase' = phase
+  )
+  rule r_a_landed_change_leaves_the_slot must when (
+    land_ran { end = landed, in_flight = true } ∧ begun(flight) ≠ none ∧ phase ∈ PhaseKind.holding
+  ) then (
+    phase' = PhaseKind.free
+    ⇔ lands_change(flight) ∨ (begun(flight) = JobCommitKind.revert ∧ carries_edit)
+  )
+  rule r_a_conflict_remembers_a_drop must when phase' = PhaseKind.conflicted ∧ phase ≠ phase' then (
+    was_dropped' ⇔ phase = PhaseKind.dropped
+  )
+  rule r_a_change_is_done_when_its_tasks_say must when (
+    tasks_moved { @done } ∧ phase = PhaseKind.running ∧ ¬ lands_change(flight) ∧ ¬ tasks_done
+  ) then tasks_done' = done
+  rule r_a_person_may_land_what_is_accepted must when (
+    chose { choice = land_accepted, @any_accepted }
+    ∧ phase = PhaseKind.running
+    ∧ ¬ lands_change(flight)
+  ) then tasks_done' ⇔ tasks_done ∨ (lands_part ∧ any_accepted)
+  rule r_an_ended_job_begins_no_change must when ended ∧ phase = PhaseKind.free then (
+    phase' ≠ PhaseKind.running
+  )
+  rule r_the_host_reads_only_what_no_reader_has must when (
+    host_reads ∧ phase = PhaseKind.reading
+  ) then phase' = PhaseKind.free ⇔ ¬ span.opened

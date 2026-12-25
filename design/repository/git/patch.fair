@@ -1,0 +1,139 @@
+# fair
+use std.git { git }
+use std.observed { fact, observed }
+use std.sets
+use language.base { RepoPath, TreeId }
+
+section a_persons_patch
+
+record PatchedFile {
+  path: RepoPath,
+  read: RepoPath?,
+  write: RepoPath?,
+  gone: bool,
+  mode: FileMode?,
+  hunks: text
+} where path = (match write | none → read | @w → w) ∧ (write = none ⇒ gone)
+
+fn patch_files(raw: text) → Result[list[PatchedFile], PatchFault] ∈ Result[
+  list[PatchedFile],
+  PatchFault
+] where (
+  match self
+  | Result.ok { value = @files } → raw ≠ "" ∧ files ≠ []
+  | Result.err { @error } → (
+    error.kind is PatchFaultKind.unread
+    ∨ error.kind is PatchFaultKind.no_path
+    ∨ error.kind is PatchFaultKind.binary
+  )
+)
+  via fact { of = git, source = "git-diff(1)" }
+
+fn with_hunks(old: text, hunks: text) → text? ∈ text? where hunks = "" ⇒ self = old
+  via observed { of = git }
+  via fact { of = git, source = "git-apply(1)" }
+
+fn text_before(repo: Repo, base: TreeFiles, file: PatchedFile) → text = (
+  match file.read
+  | none → ""
+  | @p → (
+    match lookup(base, p)
+    | none → ""
+    | @held → (match lookup(repo.blobs, held.blob) | none → "" | @t → t)
+  )
+)
+
+fn written_mode(base: TreeFiles, file: PatchedFile) → FileMode = (
+  match file.mode
+  | none → (
+    match file.read
+    | none → FileMode.file
+    | @p → (match lookup(base, p) | none → FileMode.file | @held → held.mode)
+  )
+  | @mode → mode
+)
+
+fn patched_paths(files: list[PatchedFile]) → list[RepoPath] = each f ∈ files · f.path
+
+fn names_path(files: list[PatchedFile], path: RepoPath) → bool = (
+  ∃ f ∈ files · f.write = path ∨ (f.read = path ∧ f.gone)
+)
+
+fn stand_apart(files: list[PatchedFile]) → bool = (
+  sets.distinct(patched_paths(files))
+  ∧ (∀ f, g ∈ files · f ≠ g ∧ f.read ≠ none ⇒ g.write ≠ f.read ∧ ¬ (g.gone ∧ g.read = f.read))
+)
+
+fn is_gone_or_written(files: list[PatchedFile], later: TreeFiles, path: RepoPath?) → bool = (
+  path ∉ sets.keys(later) ∨ (∃ f ∈ files · f.write = path)
+)
+
+fn patched_as(repo: Repo, base: TreeFiles, files: list[PatchedFile], later: TreeFiles) → bool = (
+  (
+    ∀ p ∈ sets.keys(base) ∪ sets.keys(later)
+    · ¬ names_path(files, p) ⇒ lookup(later, p) = lookup(base, p)
+  )
+  ∧ (
+    stand_apart(files)
+    ⇒ (
+      ∀ f ∈ files
+      · (
+        match lookup(later, f.path)
+        | none → f.write = none
+        | @held → (
+          f.write ≠ none
+          ∧ (f.gone ∧ f.read ≠ none ∧ f.read ≠ f.write ⇒ is_gone_or_written(files, later, f.read))
+          ∧ held.mode = written_mode(base, f)
+          ∧ lookup(repo.blobs, held.blob) = with_hunks(text_before(repo, base, f), f.hunks)
+        )
+      )
+    )
+  )
+)
+
+fn patch_applied(
+  prior: Git,
+  later: Git,
+  base: TreeId,
+  patch: Patch,
+  result: Result[TreeId, GitError]
+) → bool = (
+  match tree_files(prior.repo, base)
+  | Result.err { @error } → result = Result.err { error } ∧ later.repo = prior.repo
+  | Result.ok { value = @files } → (
+    match patch_files(patch.text)
+    | Result.err { etc } → false
+    | Result.ok { value = @patched } → (
+      match result
+      | Result.err { etc } → nothing_moved(prior.repo, later.repo)
+      | Result.ok { value = @tree } → (
+        only_objects_made(prior, later)
+        ∧ (∀ f ∈ patched · f.write = none ⇒ f.path ∈ sets.keys(files))
+        ∧ (
+          stand_apart(patched)
+          ⇒ (∀ f ∈ patched · with_hunks(text_before(prior.repo, files, f), f.hunks) ≠ none)
+        )
+        ∧ patched_as(later.repo, files, patched, held_files(later.repo, tree))
+      )
+    )
+  )
+)
+
+fn own_patch_applied(
+  repo: Repo,
+  later: Repo,
+  base: TreeId,
+  patch: Patch,
+  result: Result[TreeId, GitError]
+) → bool = (
+  ∀ to ∈ sets.keys(repo.trees)
+  · (
+    base ∈ sets.keys(repo.trees)
+    ∧ patch.text = patch_text(changes_between(held_files(repo, base), held_files(repo, to), true))
+    ⇒ (
+      match result
+      | Result.ok { value = @tree } → lookup(later.trees, tree) = lookup(repo.trees, to)
+      | Result.err { @error } → ¬ (error.cause is Cause.patch_refused)
+    )
+  )
+)
