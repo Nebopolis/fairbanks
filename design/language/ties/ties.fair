@@ -169,21 +169,24 @@ pub interface TieRows
   op of_node(NodeKey) → set[(Tie, Link)]
   op pages_of(NodeKey) → set[(NodeKey, Cell)]
 
-pub opaque record TiesTable {
-  entries: set[Row],
-  unread: list[UnreadRow]
-} where rows_have_unique_keys(entries)
+pub opaque record TiesTable { entries: Rows, unread: list[UnreadRow] }
   via cost.table
   provides TieRows
-    op rows = each row ∈ this.entries · row.tie
-    op of_node = table_of_node(this.entries, input)
-    op pages_of = table_pages_of(this.entries, input)
+    op rows = each row ∈ rows_of(this.entries) · row.tie
+    op of_node = table_of_node(rows_of(this.entries), input)
+    op pages_of = table_pages_of(rows_of(this.entries), input)
   pub op merged(self, base: TiesTable, theirs: TiesTable) → TiesMerged
-    via cost.uses { n = length(self.entries) + length(base.entries) + length(theirs.entries) }
+    via cost.uses {
+      n = (
+        length(rows_of(self.entries))
+        + length(rows_of(base.entries))
+        + length(rows_of(theirs.entries))
+      )
+    }
     via cost.budget { all = true }
     rule merged_matches_three_way must then merge_tables_matches(self, base, theirs, result)
   pub op design_notes(self) → set[(NodeKey, Link)] = sets.union_all(
-    each row ∈ self.entries
+    each row ∈ rows_of(self.entries)
     · (
       match row.tie.node_link()
       | (@key, @link) when link.role() ≠ role_page → { (key, link) }
@@ -192,12 +195,12 @@ pub opaque record TiesTable {
   )
   pub op first_code_in(self, node: NodeKey, roles: list[CodeRole]) → CodeAt?
     rule first_code_in_matches must then table_first_code_in_matches(
-      self.entries,
+      rows_of(self.entries),
       node,
       roles,
       result
     )
-  pub op test_tie_counts(self) → TestTieCounts = table_test_tie_counts(self.entries)
+  pub op test_tie_counts(self) → TestTieCounts = table_test_tie_counts(rows_of(self.entries))
 
 pub opaque record TiesEdit {
   added_rows: set[Row],
@@ -401,7 +404,7 @@ pub opaque record TiesAt {
     TiesAt,
     Failure
   ] where ties_at_read_matches(parts, self)
-    via cost.uses { n = length(parts.table.entries) + length(sets.keys(parts.nodes)) }
+    via cost.uses { n = length(rows_of(parts.table.entries)) + length(sets.keys(parts.nodes)) }
     via cost.budget { all = true }
   pub op fold(self, node: NodeKey) → ShortHash? = lookup(self.folds, node)
   pub op agreement_input(self, node: NodeKey) → ShortHash?
@@ -491,9 +494,12 @@ pub opaque record TiesEditing { revision: TiedParts, edit: TiesEdit } where edit
 )
   via cost.table
   provides TieRows
-    op rows = each row ∈ editing_rows(this.revision.table.entries, this.edit) · row.tie
-    op of_node = table_of_node(editing_rows(this.revision.table.entries, this.edit), input)
-    op pages_of = table_pages_of(editing_rows(this.revision.table.entries, this.edit), input)
+    op rows = each row ∈ editing_rows(rows_of(this.revision.table.entries), this.edit) · row.tie
+    op of_node = table_of_node(editing_rows(rows_of(this.revision.table.entries), this.edit), input)
+    op pages_of = table_pages_of(
+      editing_rows(rows_of(this.revision.table.entries), this.edit),
+      input
+    )
   pub op `over`(revision: TiedParts) → TiesEditing = TiesEditing {
     revision = revision,
     edit = TiesEdit.new()
@@ -502,42 +508,46 @@ pub opaque record TiesEditing { revision: TiedParts, edit: TiesEdit } where edit
   pub op tie(self, tie: Tie) → Result[Fallen?, Failure] writes self.edit
     rule tie_applies_resolution must then tie_step_matches(
       self.revision,
-      editing_rows(self.revision.table.entries, self.edit),
+      editing_rows(rows_of(self.revision.table.entries), self.edit),
       tie,
-      editing_rows(self.revision.table.entries, self.edit'),
+      editing_rows(rows_of(self.revision.table.entries), self.edit'),
       result
     )
   pub op tie_ahead(self, tie: Tie) → Result[Fallen?, Failure] writes self.edit
     rule tie_ahead_validates_or_resolves must then tie_ahead_step_matches(
       self.revision,
-      editing_rows(self.revision.table.entries, self.edit),
+      editing_rows(rows_of(self.revision.table.entries), self.edit),
       tie,
-      editing_rows(self.revision.table.entries, self.edit'),
+      editing_rows(rows_of(self.revision.table.entries), self.edit'),
       result
     )
   pub op untie(self, tie: Tie) → bool writes self.edit
     rule untie_removes_matching_row must then untie_step_matches(
-      editing_rows(self.revision.table.entries, self.edit),
+      editing_rows(rows_of(self.revision.table.entries), self.edit),
       tie,
-      editing_rows(self.revision.table.entries, self.edit'),
+      editing_rows(rows_of(self.revision.table.entries), self.edit'),
       result
     )
   pub op move_rows(self, moves: Moves) → Failure? writes self.edit
     via cost.uses {
-      n = length(self.revision.table.entries) + length(self.edit.added_rows) + length(moves.moved)
+      n = (
+        length(rows_of(self.revision.table.entries))
+        + length(self.edit.added_rows)
+        + length(moves.moved)
+      )
     }
     via cost.budget { all = true }
     rule move_rows_applies_fixpoint must then move_step_matches(
       self.revision,
-      editing_rows(self.revision.table.entries, self.edit),
+      editing_rows(rows_of(self.revision.table.entries), self.edit),
       moves,
-      editing_rows(self.revision.table.entries, self.edit'),
+      editing_rows(rows_of(self.revision.table.entries), self.edit'),
       result
     )
   pub op restamp(self, agreed: map[NodeKey, ShortHash]) → Result[bool, Failure] writes self.edit
     via cost.uses {
       n = (
-        length(self.revision.table.entries)
+        length(rows_of(self.revision.table.entries))
         + length(self.edit.added_rows)
         + length(sets.keys(self.revision.nodes))
       )
@@ -545,15 +555,15 @@ pub opaque record TiesEditing { revision: TiedParts, edit: TiesEdit } where edit
     via cost.budget { all = true }
     rule restamp_updates_standing_stamps must then restamp_step_matches(
       self.revision,
-      editing_rows(self.revision.table.entries, self.edit),
+      editing_rows(rows_of(self.revision.table.entries), self.edit),
       agreed,
-      editing_rows(self.revision.table.entries, self.edit'),
+      editing_rows(rows_of(self.revision.table.entries), self.edit'),
       result
     )
   pub op restamp_same(self, was: map[NodeKey, ShortHash]) → bool writes self.edit
     via cost.uses {
       n = (
-        length(self.revision.table.entries)
+        length(rows_of(self.revision.table.entries))
         + length(self.edit.added_rows)
         + length(sets.keys(self.revision.nodes))
       )
@@ -561,9 +571,9 @@ pub opaque record TiesEditing { revision: TiedParts, edit: TiesEdit } where edit
     via cost.budget { all = true }
     rule restamp_same_moves_what_was_current must then restamp_same_matches(
       self.revision.nodes,
-      editing_rows(self.revision.table.entries, self.edit),
+      editing_rows(rows_of(self.revision.table.entries), self.edit),
       was,
-      editing_rows(self.revision.table.entries, self.edit'),
+      editing_rows(rows_of(self.revision.table.entries), self.edit'),
       result
     )
   pub op place_pages(
@@ -573,18 +583,18 @@ pub opaque record TiesEditing { revision: TiedParts, edit: TiesEdit } where edit
     headings: list[Cell]?
   ) → bool writes self.edit
     rule place_pages_replaces_and_follows must then place_pages_matches(
-      editing_rows(self.revision.table.entries, self.edit),
+      editing_rows(rows_of(self.revision.table.entries), self.edit),
       page,
       pages,
       headings,
-      editing_rows(self.revision.table.entries, self.edit'),
+      editing_rows(rows_of(self.revision.table.entries), self.edit'),
       result
     )
   pub op table(self) → TiesTable? = (
     match self.edit.is_empty()
     | true → none
     | false → TiesTable {
-      entries = editing_rows(self.revision.table.entries, self.edit),
+      entries = keyed(editing_rows(rows_of(self.revision.table.entries), self.edit)),
       unread = self.revision.table.unread
     }
   )
@@ -611,8 +621,8 @@ pub opaque record CommitSpan {
   pub op follow(self) → Result[Moves, Failure]
     via cost.uses {
       n = (
-        length(self.after.table.entries)
-        + length(self.prior.table.entries)
+        length(rows_of(self.after.table.entries))
+        + length(rows_of(self.prior.table.entries))
         + length(self.changed)
         + length(self.renames)
       )

@@ -9,7 +9,7 @@ fn editing_delta_valid(base: TiesTable, edit: TiesEdit) → bool = (
   edit
   = edit_between(
     base,
-    TiesTable { entries = editing_rows(base.entries, edit), unread = base.unread }
+    TiesTable { entries = keyed(editing_rows(rows_of(base.entries), edit)), unread = base.unread }
   )
 )
 

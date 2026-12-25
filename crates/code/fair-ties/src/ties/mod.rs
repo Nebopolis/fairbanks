@@ -1,4 +1,5 @@
 mod merge;
+mod merge_key;
 mod table;
 
 use std::collections::{BTreeMap, BTreeSet};
