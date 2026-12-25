@@ -834,7 +834,11 @@ impl<'a> ProjectAt<'a> {
     /// # Errors
     /// A file a row names does not read.
     pub fn ties_at(&self) -> Result<&'a TiesAt, Unreadable> {
-        let read = self.ties_at.get_or_init(|| TiesAt::read(self.tied()));
+        let read = self.ties_at.get_or_init(|| {
+            let files: BTreeSet<RepoPath> = self.tied_files().collect();
+            self.reading.read_each(files, fair_os::on_each_core);
+            TiesAt::read(self.tied())
+        });
         read.as_ref().map_err(Clone::clone)
     }
 }

@@ -5,17 +5,73 @@
 //! its code is fair-ties's, through [`fair_ties::TiesAt`].
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Deref;
 
 use fair_ties::codes::TiesCode;
-use fair_ties::{CodeAt, CodeRole, FileAt, Recorder, Tie, TieRows as _, TiedParts, TiesTable};
+use fair_ties::{
+    CodeAt, CodeRole, FileAt, Recorder, Tie, TieRows as _, TiedParts, TiesAt, TiesTable,
+};
 
 use crate::confirming::counted;
 use crate::{ProjectAt, ProjectError, ProjectFailed, Settings};
-use fair_base::{CitedText, Files, NodeKey, RowKey, StatedAt, StatedFinding, StatedSubject};
+use fair_base::{
+    CitedText, Files, NodeKey, RepoPath, RowKey, StatedAt, StatedFinding, StatedSubject, Unreadable,
+};
 use fair_lang::{Design, FindingCites, FindingWords, NodeName};
 use fair_lift::LiftTie;
 
+/// The rows of the ties table a question is about, resolved: among every row where the revision resolved them all already, else alone.
+pub(crate) enum AskedTies<'a> {
+    Among(&'a TiesAt),
+    Alone(Box<TiesAt>),
+}
+
+impl Deref for AskedTies<'_> {
+    type Target = TiesAt;
+
+    fn deref(&self) -> &TiesAt {
+        match self {
+            AskedTies::Among(ties) => ties,
+            AskedTies::Alone(ties) => ties,
+        }
+    }
+}
+
 impl<'a> ProjectAt<'a> {
+    /// The rows of `node`, resolved, for a question that reads no other row.
+    pub(crate) fn ties_of(&self, node: NodeKey) -> Result<AskedTies<'a>, Unreadable> {
+        self.ties_where(|tie, _| tie.node() == Some(node))
+    }
+
+    /// The rows of the code file `file`, resolved, for a question that reads no other row.
+    pub(crate) fn ties_in(&self, file: &FileAt) -> Result<AskedTies<'a>, Unreadable> {
+        let asked = self.placed(file);
+        self.ties_where(|_, path| path.is_some() && path == asked.as_ref())
+    }
+
+    /// Where `file` lies in the tree, while its deliverable is one the design declares.
+    fn placed(&self, file: &FileAt) -> Option<RepoPath> {
+        let code = (self.code.iter()).find(|code| code.key == file.deliverable)?;
+        Some(file.path.under(&code.dir))
+    }
+
+    /// The code file each row names, where the row's deliverable is one the design declares.
+    pub(crate) fn tied_files(&self) -> impl Iterator<Item = RepoPath> {
+        let files = self.ties.rows().filter_map(Tie::file);
+        files.filter_map(|file| self.placed(file))
+    }
+
+    fn ties_where(
+        &self,
+        asked: impl Fn(&Tie, Option<&RepoPath>) -> bool,
+    ) -> Result<AskedTies<'a>, Unreadable> {
+        if let Some(Ok(ties)) = self.ties_at.get() {
+            return Ok(AskedTies::Among(ties));
+        }
+        let some = TiesAt::read_where(self.tied(), asked)?;
+        Ok(AskedTies::Alone(Box::new(some)))
+    }
+
     /// The tool's settings.
     #[must_use]
     pub fn settings(&self) -> &'a Settings {
