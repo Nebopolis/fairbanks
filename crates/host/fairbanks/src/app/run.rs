@@ -20,9 +20,10 @@ use crate::cli::{Cli, Command, DesignArgs, DesignOp, VERSION};
 
 /// Runs the command the command line names, and gives its exit code.
 pub(crate) fn main() -> ExitCode {
+    let line = Cli::try_parse();
     if let Err(err) = fair_protocol::check_plugin_protocol() {
         let asks_check = matches!(
-            Cli::try_parse(),
+            line,
             Ok(Cli {
                 command: Command::Check { .. }
             })
@@ -31,9 +32,19 @@ pub(crate) fn main() -> ExitCode {
         // A check that did not run has no verdict.
         return if asks_check { ExitCode::from(2) } else { code };
     }
-    match run(Cli::parse().command) {
-        Ok(code) => code,
-        Err(err) => exit(Err(err)),
+    match line {
+        Ok(cli) => run(cli.command).unwrap_or_else(|err| exit(Err(err))),
+        Err(unrun) => answer_line(&unrun),
+    }
+}
+
+/// Prints the help or the version a line asks for, or why the line does not read, and gives its exit code. Help or a version that could not be printed fails.
+fn answer_line(unrun: &clap::Error) -> ExitCode {
+    let printed = unrun.print().and_then(|()| io::stdout().flush());
+    match printed {
+        _ if unrun.use_stderr() => ExitCode::from(2),
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => exit(Err(why.into())),
     }
 }
 
@@ -43,7 +54,7 @@ fn exit(result: Result<bool, Error>) -> ExitCode {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(err) => {
-            eprintln!("fairbanks: {err}");
+            fair_mcp::warn(err);
             ExitCode::FAILURE
         }
     }
@@ -77,7 +88,7 @@ fn run(command: Command) -> Result<ExitCode, Error> {
             match run_check(&dir, json, cut, limits, &name, words) {
                 Ok(code) => return Ok(code),
                 Err(err) => {
-                    eprintln!("fairbanks: {err}");
+                    fair_mcp::warn(err);
                     return Ok(ExitCode::from(2));
                 }
             }
@@ -267,11 +278,7 @@ fn run_orphans(remove: Option<JobHash>) -> Result<bool, Error> {
 fn run_mcp(carry: Option<&str>) -> Result<(), Error> {
     let cwd = Disk::real(&Places::working()?);
     // A carry this build cannot read still leaves a working server.
-    let carry = carry.and_then(|text| {
-        text.parse::<Carry>()
-            .map_err(|err| eprintln!("fairbanks: {err}"))
-            .ok()
-    });
+    let carry = carry.and_then(|text| text.parse::<Carry>().map_err(fair_mcp::warn).ok());
     let runtime: Arc<dyn SessionSide> =
         match EnvSessionSide::from_env().map_err(fair_host::Error::from)? {
             Some(env_side) => Arc::new(env_side),

@@ -53,7 +53,8 @@ use crate::patch::Refused;
 /// copy keeps their manifests as they are. A test whose target the crate lacks is
 /// [`RunOutcome::Missing`]. A compile-fail check passes where its rejected code fails to compile
 /// for the reason it states and its permitted code compiles, and fails where the rejected code
-/// compiles; it is unbuilt, with `src` built, where it fails otherwise.
+/// compiles; it is unbuilt, with `src` built, where it fails otherwise. A test whose build or run
+/// the machine ended is [`RunOutcome::Unanswered`], which says nothing of the test or the code.
 ///
 /// A patch is a unified diff with git's `a/` and `b/` prefixes over paths from the workspace's
 /// top. When `patch` is `Some`, rustc lints are capped (`--cap-lints=allow`) in a separate
@@ -101,7 +102,7 @@ pub fn run_on_stubs(
 /// tests are rejected immediately when they violate workspace clippy or doc lints.
 ///
 /// Returns one formatted failure per offending integration test target (empty when all targets
-/// pass or when `cargo-clippy` is unavailable).
+/// pass or when `cargo-clippy` is not installed), or the one reason nothing could be linted.
 #[must_use]
 pub fn lint_tests_on_stubs(workspace: Workspace<'_>, tests: &[TestId]) -> Vec<String> {
     stub_lint::lint_tests_on_stubs(workspace, tests)
@@ -128,11 +129,12 @@ fn run_in(
         .collect();
     let copy = match ScratchWorkspace::new(workspace, &crates) {
         Ok(copy) => copy,
-        Err(reason) => return every(RunOutcome::Unbuilt { src: false, reason }),
+        Err(reason) => return every(RunOutcome::Unanswered(reason)),
     };
     match prepare(&copy) {
         Err(Refused::OutOfScope(reason)) => return every(RunOutcome::OutOfScope(reason)),
         Err(Refused::Unapplied(reason)) => return every(RunOutcome::Unapplied(reason)),
+        Err(Refused::Unanswered(reason)) => return every(RunOutcome::Unanswered(reason)),
         Ok(()) => {}
     }
     let mut targets: BTreeMap<_, Vec<&str>> = BTreeMap::new();

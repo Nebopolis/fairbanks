@@ -416,6 +416,7 @@ impl SuiteEntry for DerivedObligation {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReconciledSuite<T> {
     active: Vec<T>,
+    optional: Vec<T>,
     retired: BTreeSet<String>,
 }
 
@@ -433,11 +434,27 @@ impl<T> ReconciledSuite<T> {
         &self.retired
     }
 
-    /// Narrows the active entries to a slice while keeping all retired stored ids.
+    /// Narrows the active and optional entries to a slice while keeping all retired stored ids.
     #[must_use]
-    pub(crate) fn retain_active(mut self, keep: impl FnMut(&T) -> bool) -> Self {
-        self.active.retain(keep);
+    pub(crate) fn retain_active(mut self, mut keep: impl FnMut(&T) -> bool) -> Self {
+        self.active.retain(&mut keep);
+        self.optional.retain(keep);
         self
+    }
+
+    /// Owes no answer to each active entry `optional` picks, which something else answers for: an
+    /// adapter may leave it out, and an answer it gives is judged as any other.
+    #[must_use]
+    pub(crate) fn owing_none_of(mut self, optional: impl Fn(&T) -> bool) -> Self {
+        let (free, owed) = (self.active.into_iter()).partition(|entry| optional(entry));
+        self.active = owed;
+        self.optional.extend::<Vec<T>>(free);
+        self
+    }
+
+    /// Each entry whose answer is judged where an adapter gives one.
+    fn known(&self) -> impl Iterator<Item = &T> {
+        self.active.iter().chain(&self.optional)
     }
 }
 
@@ -455,6 +472,7 @@ pub fn reconcile_suite<T: SuiteEntry + Clone>(
     let Some(derived) = derived else {
         return ReconciledSuite {
             active: stored.to_vec(),
+            optional: Vec::new(),
             retired: BTreeSet::new(),
         };
     };
@@ -472,7 +490,11 @@ pub fn reconcile_suite<T: SuiteEntry + Clone>(
             retired.insert(key.0.to_owned());
         }
     }
-    ReconciledSuite { active, retired }
+    ReconciledSuite {
+        active,
+        optional: Vec::new(),
+        retired,
+    }
 }
 
 /// Parses a `# fair-vector-results 1` JSONL adapter output and verifies it against `suite`.
@@ -653,11 +675,8 @@ pub fn verify_obligation_results(
     text: &str,
 ) -> Result<Vec<VerifyVerdict>, SuiteFileFault> {
     let rows = header_and_lines(text, "fair-obligation-results", OBLIGATION_RESULTS_VERSION)?;
-    let by_id: BTreeMap<&str, &DerivedObligation> = suite
-        .active()
-        .iter()
-        .map(|spec| (spec.id.as_str(), spec))
-        .collect();
+    let by_id: BTreeMap<&str, &DerivedObligation> =
+        suite.known().map(|spec| (spec.id.as_str(), spec)).collect();
     let mut seen = BTreeSet::new();
     let mut verdicts = Vec::new();
 
@@ -2169,6 +2188,28 @@ tied_parts_new\tlanguage.ties.tied_parts\tTiedParts::new\tcrates/repository/fair
         let unknown = verify_obligation_results("adapter", &suite, unknown_ob).unwrap();
         assert_eq!(unknown.len(), 1);
         assert_eq!(unknown[0].finding, VerifyFinding::CoverageMissing);
+    }
+
+    #[test]
+    fn an_answer_nobody_owes_is_judged_and_its_absence_is_no_gap() {
+        let specs = parse_obligations(
+            "# fair-obligations 1\n\
+{\"id\":\"moves:svc.life\",\"node\":\"svc.life\",\"kind\":\"machine_transition\",\"source\":\"svc.life\",\"spec\":\"queued on begins\"}\n",
+        )
+        .unwrap();
+        let suite = reconcile_suite(&specs, None)
+            .owing_none_of(|spec| spec.kind == fair_lang::ObligationKind::MachineTransition);
+        let found = |rows: &str| {
+            let text = format!("# fair-obligation-results 1\n{rows}");
+            let verdicts = verify_obligation_results("adapter", &suite, &text).unwrap();
+            verdicts.iter().map(|one| one.finding).collect::<Vec<_>>()
+        };
+        assert_eq!(found(""), []);
+        assert_eq!(found("{\"id\":\"moves:svc.life\",\"passed\":true}\n"), []);
+        assert_eq!(
+            found("{\"id\":\"moves:svc.life\",\"passed\":false}\n"),
+            [VerifyFinding::ObligationFailed]
+        );
     }
 
     #[test]

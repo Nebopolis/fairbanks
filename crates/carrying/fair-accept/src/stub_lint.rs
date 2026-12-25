@@ -11,7 +11,8 @@ use fair_form::{Fault, Format, Print, Printer, Raw, Toml};
 use fair_os::{Disk, End, Processes, Run, Runner as _, WholeFile as _};
 use serde::Deserialize;
 
-use crate::copy::{ScratchWorkspace, Workspace, cargo_with};
+use crate::copy::{ScratchWorkspace, Workspace};
+use crate::evidence::{Unmeasured, probe_tool};
 use crate::{TestId, TestTarget};
 
 /// Upper bound on one pre-body clippy run.
@@ -108,8 +109,13 @@ pub(crate) fn lint_tests_on_stubs(workspace: Workspace<'_>, tests: &[TestId]) ->
             targets.insert((test.krate.as_path(), file.as_str()));
         }
     }
-    if targets.is_empty() || !clippy_available(workspace) {
+    if targets.is_empty() {
         return Vec::new();
+    }
+    match probe_clippy(workspace) {
+        Ok(()) => {}
+        Err(Unmeasured::Absent { .. }) => return Vec::new(),
+        Err(unread @ Unmeasured::Failed(_)) => return vec![unread.to_string()],
     }
     let top = Disk::real(workspace.top());
     let tested_crates: BTreeSet<PathBuf> =
@@ -136,10 +142,14 @@ pub(crate) fn lint_tests_on_stubs(workspace: Workspace<'_>, tests: &[TestId]) ->
     failures
 }
 
-fn clippy_available(workspace: Workspace<'_>) -> bool {
-    let mut cmd = cargo_with(workspace.env());
-    cmd.args(["clippy", "--version"]);
-    wait(cmd, Duration::from_secs(10)).is_ok_and(|end| end.succeeded())
+/// Whether `workspace`'s cargo has clippy, absent or, where the probe gave no answer, not known.
+fn probe_clippy(workspace: Workspace<'_>) -> Result<(), Unmeasured> {
+    probe_tool(
+        (&Processes, workspace.env()),
+        "cargo-clippy",
+        &["clippy", "--version"],
+        "rustup component add clippy",
+    )
 }
 
 /// Walks `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]`, and ancestor

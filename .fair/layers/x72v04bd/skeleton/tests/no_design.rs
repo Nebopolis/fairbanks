@@ -120,6 +120,21 @@ fn a_verify_that_asks_tlc_fails_where_tlc_does_not_run() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn a_version_that_cannot_be_written_is_reported() {
+fn an_output_that_cannot_be_written_fails_with_its_own_code() {
+    todo!()
+}
+
+#[test]
+fn a_name_that_stands_in_a_file_left_out_is_refused_with_that_file() {
+    todo!()
+}
+
+/// `machines` machines over one event enum, each stepping through eight states of its own on its own event.
+fn stepping(machines: usize) -> String {
+    todo!()
+}
+
+#[test]
+fn a_joint_search_stopped_at_its_limit_does_not_pass() {
     todo!()
 }

@@ -7,7 +7,7 @@ use fair_base::{ModelName, Tier};
 
 use crate::{AgentError, Backend, Launcher, Observed, PlacedLaunch, SessionId, Sessions, Usage};
 
-/// Implements the no-op [`Backend`] used by backends that start, observe, and retire no processes.
+/// Implements the [`Backend`] of a runtime that starts, observes, and retires no processes, and whose sessions' ids only it makes: its `known` refuses any other session, which it can neither wake nor park.
 macro_rules! impl_noop_backend {
     ($ty:ty) => {
         impl Backend for $ty {
@@ -19,12 +19,12 @@ macro_rules! impl_noop_backend {
                 None
             }
 
-            fn wake(&self, _session: &SessionId) -> Result<(), AgentError> {
-                Ok(())
+            fn wake(&self, session: &SessionId) -> Result<(), AgentError> {
+                <$ty>::known(session)
             }
 
-            fn park(&self, _session: &SessionId) -> Result<(), AgentError> {
-                Ok(())
+            fn park(&self, session: &SessionId) -> Result<(), AgentError> {
+                <$ty>::known(session)
             }
 
             fn observe(&self) -> Result<Vec<Observed>, AgentError> {
@@ -73,6 +73,11 @@ impl ServingBackend {
     /// The id the caller's serving session goes by to the caller: the one session this runtime holds.
     #[must_use]
     pub fn session() -> SessionId {
+        todo!()
+    }
+
+    /// Refuses a session that is not the one this runtime holds.
+    fn known(session: &SessionId) -> Result<(), AgentError> {
         todo!()
     }
 }

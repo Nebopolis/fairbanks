@@ -98,10 +98,9 @@ impl<'a> AdapterSlice<'a> {
             &shape.obligations,
             derived.map(|d| d.obligations.as_slice()),
         )
-        .retain_active(|ob| {
-            ob.kind != fair_lang::ObligationKind::MachineTransition
-                && matches_node(ob.key.or_else(|| resolve_node_ref(design, &ob.node)))
-        });
+        // The machine's trace answers for its transitions.
+        .owing_none_of(|ob| ob.kind == fair_lang::ObligationKind::MachineTransition)
+        .retain_active(|ob| matches_node(ob.key.or_else(|| resolve_node_ref(design, &ob.node))));
         Self {
             machines,
             vectors,

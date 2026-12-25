@@ -49,7 +49,7 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 /// The todo example passes `check design` with zero errors and zero warnings,
-/// its committed trace conforms to its lifecycle model and its probe holds; the fair-compact example checks with zero errors and emits only
+/// its committed trace has no mismatch with its lifecycle model, which says what it left unchecked, and its probe holds; the fair-compact example checks with zero errors and emits only
 /// `steps.undecided` on its per-element machine's work limit.
 #[test]
 fn every_example_checks_cleanly_in_canonical_form() {
@@ -73,20 +73,26 @@ fn every_example_checks_cleanly_in_canonical_form() {
     let todo = example("examples/todo");
     let design = todo.join("design");
     let trace = todo.join("verify/traces/todo.jsonl");
-    for args in [
-        vec![
-            "verify".as_ref(),
-            design.as_os_str(),
-            "--traces".as_ref(),
-            trace.as_os_str(),
-        ],
-        vec!["verify".as_ref(), design.as_os_str(), "--probes".as_ref()],
+    for (args, said) in [
+        (
+            vec![
+                "verify".as_ref(),
+                design.as_os_str(),
+                "--traces".as_ref(),
+                trace.as_os_str(),
+            ],
+            "not checked at 9 steps: the model holds no values of `title`",
+        ),
+        (
+            vec!["verify".as_ref(), design.as_os_str(), "--probes".as_ref()],
+            "",
+        ),
     ] {
         let mut run = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
         run.arg("design").args(&args);
         let ran = Processes.wait(Run::new(run, BOUND)).unwrap();
         assert!(
-            ran.succeeded(),
+            ran.succeeded() && ran.printed().out().to_string().contains(said),
             "design {args:?}: {}{}",
             ran.printed().out(),
             ran.printed().err()
@@ -403,6 +409,29 @@ fn a_scoped_check_fails_where_the_ids_table_does_not_read() {
         assert!(ran.by().verdict().failed(), "{scope}: {out}");
         assert_eq!(out.matches("meta/ids.tsv:1").count(), 1, "{scope}: {out}");
     }
+}
+
+#[test]
+fn a_scoped_check_fails_where_a_file_of_another_folder_does_not_read() {
+    let dir = Scratch::new().unwrap();
+    write(dir.path(), "design/project.fair", "# fair 1.0\n");
+    write(dir.path(), "design/a/a.fair", "# fair\nconst x: int = 1\n");
+    write(dir.path(), "design/b/b.fair", "# fair\nconst y: int = 1\n");
+    let mut fmt = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+    fmt.args(["design", "fmt"]).arg(dir.path().join("design"));
+    assert!(Processes.wait(Run::new(fmt, BOUND)).unwrap().succeeded());
+
+    write(dir.path(), "design/b/b.fair", "# fair\nfn (\n");
+    for scope in [".", "a"] {
+        let ran = binary(&["design", scope], dir.path());
+        let out = out_of(&ran);
+        assert!(ran.by().verdict().failed(), "{scope}: {out}");
+        assert_eq!(out.matches("b/b.fair:").count(), 1, "{scope}: {out}");
+    }
+    // A finding of another folder whose files all read stays that folder's.
+    write(dir.path(), "design/b/b.fair", "# fair\nconst y: int = no\n");
+    assert!(binary(&["design", "b"], dir.path()).by().verdict().failed());
+    assert!(binary(&["design", "a"], dir.path()).succeeded());
 }
 
 #[test]

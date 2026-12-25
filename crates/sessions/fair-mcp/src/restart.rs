@@ -62,10 +62,10 @@ impl Build {
         let launcher = match fair_protocol::plugin_launcher() {
             Some(launcher) if Disk::exists(&launcher) => launcher,
             Some(gone) => {
-                eprintln!(
-                    "fairbanks: the plugin's launcher {} is gone, so a new build starts without it and may refuse the plugin's protocol",
+                crate::warn(format_args!(
+                    "the plugin's launcher {} is gone, so a new build starts without it and may refuse the plugin's protocol",
                     gone.display()
-                );
+                ));
                 path.clone()
             }
             None => path.clone(),
@@ -113,10 +113,10 @@ impl Swap for Build {
         } else {
             // A build still being written changes its stamp again, so it is checked again then.
             self.refused = Some(now);
-            eprintln!(
-                "fairbanks: the new build at {} failed its check, so this process keeps its old build",
+            crate::warn(format_args!(
+                "the new build at {} failed its check, so this process keeps its old build",
                 self.path.display()
-            );
+            ));
         }
         passed
     }

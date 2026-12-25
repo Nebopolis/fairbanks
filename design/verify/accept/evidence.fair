@@ -32,7 +32,11 @@ fn probe_ends(tool: text, ended: Ended) → Unmeasured? = (
 )
   rule only_a_run_that_succeeded_finds_the_tool must then result = none ⇔ builds(ended)
 
-fn install_of(tool: text) → text ∈ text where starts_with(self, "cargo install --locked " ++ tool)
+fn install_of(tool: text) → text ∈ text where (
+  match tool
+  | "cargo-clippy" → self = "rustup component add clippy"
+  | _ → starts_with(self, "cargo install --locked " ++ tool)
+)
 
 section lines_no_test_ran
 
