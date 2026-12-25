@@ -70,7 +70,7 @@ pub enum Relaunch {
     Exhausted,
 }
 
-/// A span being read: the tip it reads from, the span itself, which a restart reads again, whether its reader was opened, the reading it returned, which waits here until a read checks it, and how many times the host relaunched its reader.
+/// A span being read: the tip it reads from, the span itself, which a restart reads again, whether its reader was opened, the reading it returned, which waits here until a read checks it, how many times the host relaunched its reader, and the number and refusal of its readings.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct ReadingSpan {
     pub(crate) from: ViewCommit,
@@ -82,6 +82,12 @@ pub(crate) struct ReadingSpan {
     pub(crate) given: Option<Box<Given<OnLine>>>,
     #[serde(skip)]
     pub(crate) relaunches: u32,
+    /// The last reading handed in, which the next one counts on from.
+    #[serde(default)]
+    pub(crate) last_hand_back: Option<crate::HandBack>,
+    /// Its last reading that was refused, kept until a reading is handed in or a new reader opens.
+    #[serde(default)]
+    pub(crate) sent_back: Option<(crate::HandBack, crate::ReadingRefused)>,
 }
 
 /// A slot starts free.
@@ -460,9 +466,9 @@ pub enum Tell {
         verdict: Verdict,
     },
     /// What its report came to.
-    Reported(ReportOutcome),
+    Reported(ReportedFinding),
     /// The reader's reading was refused, as this says; its task stays.
-    Refused(ReadingRefused),
+    Refused(RefusedReading),
     /// A person let the edit it could not carry give way: it goes on with its task.
     GoOn,
     /// Its task ended.
@@ -478,20 +484,85 @@ impl Tell {
                 verdict: Verdict::SentBack { .. } | Verdict::Stuck { .. },
                 ..
             }
-            | Tell::Reported(ReportOutcome::Waits | ReportOutcome::Refused(_))
+            | Tell::Reported(ReportedFinding {
+                outcome: ReportOutcome::Waits | ReportOutcome::Refused(_),
+                ..
+            })
             | Tell::Refused(_)
             | Tell::GoOn => true,
             Tell::Judged {
                 verdict: Verdict::Holds { .. },
                 ..
             }
-            | Tell::Reported(
-                ReportOutcome::Opened(_)
-                | ReportOutcome::Closes
-                | ReportOutcome::Woke
-                | ReportOutcome::Gone,
-            )
+            | Tell::Reported(ReportedFinding {
+                outcome:
+                    ReportOutcome::Opened(_)
+                    | ReportOutcome::Closes
+                    | ReportOutcome::Woke
+                    | ReportOutcome::Gone,
+                ..
+            })
             | Tell::Ended(_) => false,
+        }
+    }
+}
+
+/// A refused reading, by its number, none in a line saved with no number.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "SavedRefusedReading")]
+pub struct RefusedReading {
+    /// Which of the reader's readings was refused.
+    pub of: Option<crate::HandBack>,
+    /// Why.
+    pub why: ReadingRefused,
+}
+
+/// A refused reading as a saved line holds it: with its number, or the reason alone.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SavedRefusedReading {
+    Numbered {
+        of: Option<crate::HandBack>,
+        why: ReadingRefused,
+    },
+    Unnumbered(ReadingRefused),
+}
+
+impl From<SavedRefusedReading> for RefusedReading {
+    fn from(saved: SavedRefusedReading) -> RefusedReading {
+        match saved {
+            SavedRefusedReading::Numbered { of, why } => RefusedReading { of, why },
+            SavedRefusedReading::Unnumbered(why) => RefusedReading { of: None, why },
+        }
+    }
+}
+
+/// What a finding came to, by its number, none in a line saved with no number.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "SavedReportedFinding")]
+pub struct ReportedFinding {
+    /// Which of the task's findings this is.
+    pub of: Option<crate::FindingNumber>,
+    /// What it came to.
+    pub outcome: ReportOutcome,
+}
+
+/// A finding's outcome as a saved line holds it: with its number, or the outcome alone.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SavedReportedFinding {
+    Numbered {
+        of: Option<crate::FindingNumber>,
+        outcome: ReportOutcome,
+    },
+    Unnumbered(ReportOutcome),
+}
+
+impl From<SavedReportedFinding> for ReportedFinding {
+    fn from(saved: SavedReportedFinding) -> ReportedFinding {
+        match saved {
+            SavedReportedFinding::Numbered { of, outcome } => ReportedFinding { of, outcome },
+            SavedReportedFinding::Unnumbered(outcome) => ReportedFinding { of: None, outcome },
         }
     }
 }
@@ -2072,20 +2143,29 @@ impl Move<'_> {
         carrying.answer(next)
     }
 
-    /// The reader returned its reading, which waits in the state until a read checks it against the span and the design. Refused unless a span is being read.
+    /// The reader returned its reading, which waits in the state until a read checks it against the span and the design, as the hand-back it returns. Refused unless a span is being read.
     ///
     /// # Errors
     /// The state refuses the move.
-    pub fn reading(self, given: Given<OnLine>) -> Result<Next, Refused<Given<OnLine>>> {
+    pub fn reading(
+        self,
+        given: Given<OnLine>,
+    ) -> Result<(Next, crate::HandBack), Refused<Given<OnLine>>> {
+        let carrying = self.carrying;
+        let Some(of) = carrying.hand_reading(given.clone()) else {
+            return Err(Refused::of(given, StateFound(StateFoundKind::EditClean)));
+        };
+        Ok((carrying.answer(Next::default()), of))
+    }
+
+    /// Asks again the check of the reading that waits: the slot moves, so its read is due.
+    pub fn recheck_reading(self) -> Next {
         let carrying = self.carrying;
         let state = &mut carrying.state;
-        if !matches!(*state.slot, Slot::Reading(_)) {
-            return Err(Refused::of(given, StateFound(StateFoundKind::EditClean)));
+        if state.slot.given().is_some() {
+            state.slot.edit(&mut state.clock);
         }
-        if let Slot::Reading(reading) = state.slot.edit(&mut state.clock) {
-            reading.given = Some(Box::new(given));
-        }
-        Ok(carrying.answer(Next::default()))
+        carrying.answer(Next::default())
     }
 
     /// Save the preflighted draft while the worker still holds this task.
@@ -2111,7 +2191,7 @@ impl Move<'_> {
         Ok((carrying.answer(Next::default()), of))
     }
 
-    /// A worker reported on `task`, which waits in the state until a read names it against the task's design; its outcome reaches the worker as a tell.
+    /// A worker reported on `task`, which waits in the state until a read names it against the task's design, as the finding it returns; its outcome reaches the worker as a tell naming it.
     ///
     /// # Errors
     /// The state refuses the move: the change's tasks do not run, or the task's worker holds it not.
@@ -2119,10 +2199,10 @@ impl Move<'_> {
         self,
         task: TaskId,
         report: Report<RowId>,
-    ) -> Result<Next, Refused<Report<RowId>>> {
+    ) -> Result<(Next, crate::FindingNumber), Refused<Report<RowId>>> {
         let carrying = self.carrying;
-        carrying.note_report(task, report)?;
-        Ok(carrying.answer(Next::default()))
+        let of = carrying.note_report(task, report)?;
+        Ok((carrying.answer(Next::default()), of))
     }
 
     /// A seat's session or the reader's ended, could not launch, or was relaunched: a seat's task keeps the edits its worktree held and waits for a seat again on relaunch or sticks otherwise; the reader's span reopens on relaunch or drops for a person without pausing the job.
@@ -2585,6 +2665,15 @@ impl Carrying {
         let task = self.task_of(seat)?;
         let state = self.state.tasks.state(task)?;
         Some(matches!(state, crate::TaskState::Working { .. }))
+    }
+
+    /// Whether the task `seat` holds has a result handed back that waits to be judged.
+    #[must_use]
+    pub fn seat_judged(&self, seat: SeatId) -> bool {
+        let state = self
+            .task_of(seat)
+            .and_then(|task| self.state.tasks.state(task));
+        matches!(state, Some(crate::TaskState::Handed { .. }))
     }
 
     /// Whether the engine allows the host to relaunch `holder`'s session: [`Relaunch::Allowed`] when it holds unreturned work under [`HOST_RELAUNCHES`] and its close would not make [`UNSUBMITTED_SESSIONS`] in a row with no submit, [`Relaunch::WaitsOnPerson`] when its task waits on an `Uncarried` decision, and [`Relaunch::Exhausted`] otherwise.
