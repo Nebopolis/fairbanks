@@ -472,7 +472,7 @@ pub opaque record TiesAt {
 
 section ties_editing_and_follow
 
-const heading_follow_rule: text = "starts with the old heading, or changes at most a third of it"
+pub const heading_follow_rule: text = "starts with the old heading, or changes at most a third of it"
 
 pub opaque record TiesEditing { revision: TiedParts, edit: TiesEdit } where (
   editing_delta_valid(revision.table.entries, edit)
