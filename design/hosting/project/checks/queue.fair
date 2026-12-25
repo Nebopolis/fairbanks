@@ -61,12 +61,12 @@ fn memo_answers(memo: DesignMemo?, ask: CheckAsk) → bool = (
   | @kept → ask.asked is design ∧ kept.tree = ask.on.tree ∧ kept.on = ask.on.on
 )
 
-rule r_a_program_run_answers_whoever_joined_it must then (
+rule r_a_run_answers_whoever_joined_it must then (
   ∀ first, joined ∈ CheckAsk
   · (
     ∀ left ∈ Leaves
     · (
-      key_of(first) = key_of(joined) ∧ ¬ (first.asked is design)
+      key_of(first) = key_of(joined)
       ⇒ result_of(joined, first.on, left).answers(joined)
       ⇔ check_of_tree(end_of(joined.asked, left))
     )

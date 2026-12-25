@@ -194,9 +194,9 @@ impl Manifest {
         todo!()
     }
 
-    /// Whether the manifest inherits workspace lints or explicitly configures `unreachable_pub`.
+    /// Whether the package's lints report `unreachable_pub`: its own table's level, or, where it inherits its lints, that of `workspace`, the manifest of its workspace. A lint no table sets, or one set to `allow`, reports nothing.
     #[must_use]
-    pub fn enforces_unreachable_pub(&self) -> bool {
+    pub fn enforces_unreachable_pub(&self, workspace: Option<&Manifest>) -> bool {
         todo!()
     }
 
@@ -232,7 +232,8 @@ impl Manifest {
     }
 
     /// Whether it declares a workspace.
-    pub(crate) fn is_workspace(&self) -> bool {
+    #[must_use]
+    pub fn is_workspace(&self) -> bool {
         todo!()
     }
 
@@ -452,6 +453,11 @@ mod tests {
 
     #[test]
     fn a_proc_macro_is_forbidden_however_the_manifest_spells_it() {
+        todo!()
+    }
+
+    #[test]
+    fn a_lint_is_enforced_at_the_level_the_table_in_effect_sets() {
         todo!()
     }
 

@@ -95,8 +95,8 @@ pub record TestPlan {
     deferrals = []
   }
   pub op validate(self) → list[text]
-    rule it_names_a_fault_exactly_where_the_plan_is_unsound must then (
-      result = [] ⇔ plan_is_sound(self)
+    rule it_names_a_fault_exactly_where_the_plan_would_not_read_back must then (
+      result = [] ⇔ plan_reads_back(self)
     )
   pub op can_revise(self) → bool = self.revision < max_plan_revisions
   pub op distinct_tests(self) → set[TestId] = sets.union_all(

@@ -124,14 +124,14 @@ rule r_a_finding_counts_once_by_its_class must then (
     ∧ (
       judged([f]).1.errors
       = (
-        match f.severity = Severity.error ∧ f.class ∈ { GapClass.fix, GapClass.unsupported }
+        match severity_fails(f.severity) ∧ f.class ∈ { GapClass.fix, GapClass.unsupported }
         | true → [f.line]
         | false → []
       )
     )
     ∧ (
       judged([f]).1.missing
-      = (match f.severity = Severity.error ∧ f.class = GapClass.owed | true → [f.line] | false → [])
+      = (match severity_fails(f.severity) ∧ f.class = GapClass.owed | true → [f.line] | false → [])
     )
     ∧ (judged([f]).1.only_unsupported ⇔ severity_fails(f.severity) ∧ f.class = GapClass.unsupported)
   )
@@ -278,7 +278,8 @@ rule r_a_lint_gate_and_a_test_may_defer_docs_and_a_build_may_not must then (
 )
 
 rule r_cargo_never_sees_the_manifest_flag must then (
-  ∀ m ∈ text · m ≠ "--" ⇒ without_manifest(["test", manifest_flag, m, "--doc"]) = ["test", "--doc"]
+  ∀ m ∈ text
+  · is_manifest(m) ⇒ without_manifest(["test", manifest_flag, m, "--doc"]) = ["test", "--doc"]
 )
 rule r_another_program_keeps_each_word must then (
   ∀ d ∈ Declared

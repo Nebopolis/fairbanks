@@ -57,6 +57,11 @@ fn a_rename_rewrites_every_name_and_the_node_keeps_its_key() {
 }
 
 #[test]
+fn a_reach_or_a_compare_of_an_edit_that_is_refused_does_not_pass() {
+    todo!()
+}
+
+#[test]
 fn resolving_a_hole_const_inlines_its_value_and_removes_it() {
     todo!()
 }

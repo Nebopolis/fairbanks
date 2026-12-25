@@ -154,6 +154,11 @@ mod tests {
     }
 
     #[test]
+    fn a_record_cut_to_nothing_is_no_record_of_no_tests() {
+        todo!()
+    }
+
+    #[test]
     fn diff_placed_reports_unchanged_and_handles_trailing_newline_only_change() {
         todo!()
     }

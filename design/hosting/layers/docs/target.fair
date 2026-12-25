@@ -21,6 +21,7 @@ record DocConfig {
   kind: DocKind = guide,
   coverage: DocCoverage = complete,
   index_name: RepoPath = default_index,
+  index_refused: text? = none,
   indexes: set[NodeKey] = {},
   exclude: set[PartKey] = {},
   diagrams: DocDiagramsMode = auto,
@@ -28,8 +29,26 @@ record DocConfig {
   findings: set[text] = {}
 }
 
+fn is_markdown_inside(rel: text) → bool = (
+  is_plain_steps(rel) ∧ ¬ contains(rel, "..") ∧ is_markdown(rel)
+)
+
 fn index_name_of(raw: text) → RepoPath = (
-  match is_plain_steps(trim(raw)) | true → RepoPath { steps = trim(raw) } | false → default_index
+  match is_markdown_inside(trim(raw))
+  | true → RepoPath { steps = trim(raw) }
+  | false → default_index
+)
+
+fn index_refused_of(raw: text) → text? = (
+  match trim(raw) = "" ∨ is_markdown_inside(trim(raw)) | true → none | false → trim(raw)
+)
+
+rule r_an_index_is_taken_as_named_or_refused must then (
+  ∀ raw ∈ text
+  · (
+    trim(raw) ≠ "" ∧ index_refused_of(raw) = none
+    ⇒ index_name_of(raw) = RepoPath { steps = trim(raw) }
+  )
 )
 
 rule r_an_empty_index_name_is_the_default must then (
@@ -51,13 +70,13 @@ record DocTarget { key: NodeKey, output: DocOutput, config: DocConfig } where (
   )
   op resolve_page(self, rel: text) → RepoPath? = (
     match trim(rel)
-    | @t when ¬ is_plain_steps(t) ∨ contains(t, "..") → none
-    | @t → (
-      match self.output
-      | DocOutput.file { @path } when names_file(path.steps, t) → path
-      | DocOutput.file { etc } → none
-      | DocOutput.folder { @dir, etc } when is_markdown(t) → joined(dir, RepoPath { steps = t })
+    | @t when self.is_folder() → (
+      match (self.output, is_markdown_inside(t))
+      | (DocOutput.folder { @dir, etc }, true) → joined(dir, RepoPath { steps = t })
       | _ → none
+    )
+    | @t → (
+      match self.output | DocOutput.file { @path } when names_file(path.steps, t) → path | _ → none
     )
   )
     rule a_planned_file_is_the_deliverables_own must then result ≠ none ⇒ self.owns_markdown(result)

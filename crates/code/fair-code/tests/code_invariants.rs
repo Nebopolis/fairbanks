@@ -385,6 +385,16 @@ impl Bag {
     assert_eq!(reached[0].0, &bump_key);
     assert!(reached[0].1.always);
 
+    // A second reading, such as another crate's, that read none of these bodies takes none away.
+    let elsewhere = fair_facts::LiftIndex {
+        compiles: Vec::new(),
+    };
+    for (first, second) in [(&lift, &elsewhere), (&elsewhere, &lift)] {
+        let twice = (index.joined(Outside::Rustc(first))).joined(Outside::Rustc(second));
+        assert!(!twice.bodies().writes_receiver(&noop_key, &noop_sig));
+        assert!(twice.bodies().writes_receiver(&bump_key, &bump_sig));
+    }
+
     let empty_scip = Scip::read_bytes(&[]).unwrap();
     let chained = joined.joined(Outside::Scip(&empty_scip));
     assert!(matches!(chained.bodies(), CodeBodies::Compiled(_)));

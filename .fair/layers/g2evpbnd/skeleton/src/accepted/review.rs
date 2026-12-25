@@ -62,7 +62,8 @@ pub(super) struct SuiteCounter {
 }
 
 impl SuiteCounter {
-    /// Whether the judge upheld this counterexample as a real problem requiring writer rework.
+    /// Whether the judge upheld this counterexample as a real problem requiring writer rework. A
+    /// slip the tests no longer compile under is still one, since no test ran against it.
     pub(super) fn upheld_problem(&self) -> bool {
         todo!()
     }

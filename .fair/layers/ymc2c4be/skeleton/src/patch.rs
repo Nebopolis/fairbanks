@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use fair_base::RepoPath;
 use fair_form::{Print, Printer};
-use fair_os::{Processes, Run, Runner as _};
+use fair_os::{Disk, Processes, Run, Runner as _};
 
 use crate::copy::ScratchWorkspace;
 use crate::scope::Code;
@@ -30,10 +30,12 @@ pub(crate) enum Refused {
     OutOfScope(String),
     /// It does not apply to the workspace.
     Unapplied(String),
+    /// Git did not end by itself, which says nothing of the patch.
+    Unanswered(String),
 }
 
-/// Applies `patch` to `workspace` once one of `scopes` allows each file it changes, and refuses
-/// it when it changed a source file's test code.
+/// Applies `patch` to `workspace` once one of `scopes` allows each file it changes, a file it
+/// renames among them, and refuses it when it changed a source file's test code.
 pub(crate) fn apply(
     workspace: &ScratchWorkspace,
     patch: &Patch,
@@ -48,7 +50,7 @@ fn git(workspace: &ScratchWorkspace, args: &[&str], diff: &str) -> Result<String
     todo!()
 }
 
-/// The files `git apply --numstat -z` lists, both sides of a rename.
+/// The files `git apply --numstat -z` lists.
 fn changed_paths(listed: &str) -> Result<Vec<RepoPath>, String> {
     todo!()
 }

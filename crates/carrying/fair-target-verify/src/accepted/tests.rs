@@ -1,25 +1,32 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use fair_accept::{
     Direction, Failure, Intent, IntentStatus, ItemPath, Mutant, MutationReport, Placement,
     RunOutcome, Statement, TestId, TestPlan, TestTarget, Unmeasured, Unrun, Verdict,
     stamp_statements,
 };
+use fair_base::{RepoDir, RepoPath};
 use fair_code::ItemKind;
-use fair_form::{Format as _, Printout};
+use fair_form::{Format as _, Printout, Whole};
+use fair_layer::Target as _;
+use fair_layer::engine::InUse;
+use fair_os::{Disk, Scratch, WholeFile as _};
+use fair_project::{EnvMark, Folder, GitCaller, Identity, Opening};
 
 use super::briefs::{format_mechanical_evidence, mutant_symbol_pattern};
 
 use super::review::{PatchOutcome, RealFailure, SuiteCounter, SuiteReview};
 use super::steps::{
-    ParsedVerdict, direction_of, parse_crate_item, parse_draft_placement, parse_patch,
-    parse_short_test_ref, parse_verdict_line, rebind_single_segment_sibling, replay_upheld_refusal,
-    strip_crate_name_prefix,
+    ParsedVerdict, WrittenEntry, apply_written, direction_of, parse_crate_item,
+    parse_draft_placement, parse_patch, parse_short_test_ref, parse_verdict_line, patch_outcome,
+    rebind_single_segment_sibling, repeated_patches, replay_upheld_refusal,
+    strip_crate_name_prefix, unpatched_failures,
 };
 use super::{
-    Phase, intent_module_ident, krate_path_of, panic_path_matches_stub, pending_write_targets,
-    phase_of,
+    Phase, compute_suite_digest, intent_module_ident, krate_path_of, panic_path_matches_stub,
+    pending_write_targets, phase_of,
 };
 
 fn stmt(id: &str, fp: &str) -> Statement {
@@ -808,4 +815,195 @@ fn replay_upheld_refusal_skips_stale_src_drift_and_rejects_writer_failures() {
         .is_some()
     );
     assert!(replay_upheld_refusal(&perm, &PatchOutcome::FalseReject(vec![tid])).is_some());
+}
+
+/// A plan of one intent, `flips`, of `status` with `tests`.
+fn plan_of(status: IntentStatus, tests: &[&str]) -> TestPlan {
+    TestPlan {
+        budget: 10,
+        revision: 0,
+        reviewed: true,
+        intents: vec![Intent {
+            id: "flips".to_owned(),
+            summary: "flip inverts bool".to_owned(),
+            placement: Placement::Interface,
+            status,
+            statements: BTreeMap::new(),
+            items: BTreeSet::new(),
+            tests: tests.iter().map(|name| test_id(name)).collect(),
+        }],
+        deferrals: Vec::new(),
+    }
+}
+
+#[test]
+fn a_run_the_machine_ended_blames_no_test_and_decides_no_patch() {
+    let unanswered = || RunOutcome::Unanswered("the test still ran at its bound".to_owned());
+    let failed = || RunOutcome::Failed { site: None };
+    let plan = plan_of(IntentStatus::Placed, &["a", "b"]);
+    let no_src = RunOutcome::Unbuilt {
+        src: false,
+        reason: "error in src".to_owned(),
+    };
+    for outcome in [unanswered(), no_src] {
+        let ran = vec![(test_id("a"), failed()), (test_id("b"), outcome)];
+        let refused = unpatched_failures(&plan, ran).unwrap_err();
+        assert_eq!(refused.len(), 1, "{refused:?}");
+        assert!(refused[0].contains(":b`"), "{refused:?}");
+    }
+    let judged = unpatched_failures(
+        &plan,
+        vec![
+            (test_id("a"), failed()),
+            (test_id("b"), RunOutcome::Missing),
+        ],
+    )
+    .unwrap();
+    assert_eq!(judged[0].ruling, None);
+    assert!(matches!(judged[1].ruling, Some(Failure::Test(_))));
+
+    // A test that answers decides the patch, and one that does not leaves it undecided.
+    for direction in [Direction::Wrong, Direction::Permitted] {
+        let beside = |outcome| {
+            patch_outcome(
+                direction,
+                &[(test_id("a"), outcome), (test_id("b"), unanswered())],
+            )
+        };
+        assert!(beside(RunOutcome::Passed).is_err(), "{direction:?}");
+        let decided = beside(failed()).unwrap();
+        assert!(
+            matches!(&decided, PatchOutcome::Caught(by) | PatchOutcome::FalseReject(by) if *by == [test_id("a")]),
+            "{decided:?}"
+        );
+    }
+}
+
+#[test]
+fn a_slip_the_tests_do_not_compile_under_is_still_a_problem() {
+    let mut review = SuiteReview::default();
+    review.counters.push(SuiteCounter {
+        id: 1,
+        intent: "*".to_owned(),
+        direction: Direction::Wrong,
+        claim: "drops negation".to_owned(),
+        diff: "x".to_owned(),
+        outcome: PatchOutcome::Unbuilt {
+            src: true,
+            reason: "error in the tests".to_owned(),
+        },
+        verdict: Some(Verdict::Slip("plausible".to_owned())),
+    });
+    review.reviewed_digest = Some("d1".to_owned());
+    let plan = plan_of(IntentStatus::Accepted, &["a"]);
+    assert_eq!(
+        phase_of(Some(&plan), &[], &review, "d1", false, false),
+        Phase::Write
+    );
+    let mut saved = Vec::new();
+    Printout::of(&review).unwrap().write_to(&mut saved).unwrap();
+    assert_eq!(SuiteReview::read_bytes(&saved).unwrap(), review);
+}
+
+#[test]
+fn a_patch_given_twice_counts_once() {
+    let diff = "diff --git a/src/lib.rs b/src/lib.rs\nindex 1..2\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-a\n+b\n";
+    let patch = |name: &str, claim: &str, diff: &str| {
+        let text = format!("*\t{claim}\n{diff}");
+        let file: RepoPath = name.parse().unwrap();
+        let (named, patch) = parse_patch(direction_of(&file).unwrap(), &text).unwrap();
+        (file, named, patch)
+    };
+    let again = diff.replace("index 1..2\n", "");
+    let other = diff.replace("+b", "+c");
+    let refused = repeated_patches(&[
+        patch("wrong-1.diff", "one", diff),
+        patch("wrong-2.diff", "two", &again),
+        patch("wrong-3.diff", "three", &other),
+    ]);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].contains("`wrong-2.diff`") && refused[0].contains("`wrong-1.diff`"));
+}
+
+#[test]
+fn a_rework_after_a_dispute_keeps_the_tests_nobody_blamed() {
+    let mut plan = plan_of(IntentStatus::Planned, &["a", "b", "c"]);
+    let written = [WrittenEntry {
+        intent: "flips".to_owned(),
+        test: test_id("b_again"),
+        items: Vec::new(),
+    }];
+    apply_written(&written, &BTreeSet::from([test_id("b")]), &mut plan);
+    assert_eq!(plan, plan_of(IntentStatus::Placed, &["a", "b_again", "c"]));
+}
+
+#[test]
+fn an_edit_of_a_helper_the_tests_share_reopens_the_review_and_one_beside_them_does_not() {
+    let plan = plan_of(IntentStatus::Accepted, &["a"]);
+    let layers = InUse::new(crate::Verify.kinds(), crate::Verify.derived(), &[], &[]).unwrap();
+    let caller = GitCaller {
+        mark: fair_base::fixed!(EnvMark, "FAIR_VERIFY_HELPERS_TEST"),
+        identity: fair_base::fixed!(Identity, "Fixed <fixed@example.com>"),
+        leaves_out: Vec::new(),
+        bound: Duration::from_mins(1),
+    };
+    let opening = Opening::over(layers.language().clone(), caller).unwrap();
+    let digest = |edits: &[(&str, &str)]| {
+        let mut files: BTreeMap<RepoPath, String> = BTreeMap::new();
+        let held = [
+            ("design/project.fair", "# fair 1.0\n"),
+            ("alpha/Cargo.toml", "[package]\nname = \"alpha\"\n"),
+            ("alpha/src/lib.rs", "pub fn flip() {}\n"),
+            (
+                "alpha/tests/alpha_behavior.rs",
+                "mod common;\nuse common::holds;\n#[test]\nfn a() { holds(); }\n",
+            ),
+            ("alpha/tests/common/mod.rs", "pub fn holds() {}\n"),
+            ("alpha/tests/other.rs", "fn apart() {}\n"),
+        ];
+        for (path, text) in held.iter().chain(edits) {
+            files.insert(path.parse().unwrap(), (*text).to_owned());
+        }
+        let scratch = Scratch::new().unwrap();
+        for (path, text) in &files {
+            let full = scratch.path().join(path.as_str());
+            Disk::make_dir(full.parent().unwrap()).unwrap();
+            full.write_whole(&Whole(text.clone())).unwrap();
+        }
+        let folder = Folder::read(&scratch.path().join("design"), &opening).unwrap();
+        let reading = folder.at().unwrap().reading();
+        let dir = RepoDir::named("alpha").unwrap();
+        compute_suite_digest(reading, &files, (&dir, &BTreeMap::new()), &plan).unwrap()
+    };
+    let settled = digest(&[]);
+    let behavior = |held: &str| {
+        format!("mod common;\nuse common::holds;\n#[test]\nfn a() {{ holds(); }}\n{held}")
+    };
+    let same = [
+        (
+            "alpha/tests/other.rs",
+            "fn apart() { loop {} }\n".to_owned(),
+        ),
+        ("alpha/tests/alpha_behavior.rs", behavior("// said\n")),
+        (
+            "alpha/tests/alpha_behavior.rs",
+            behavior("#[test]\nfn b() {}\n"),
+        ),
+    ];
+    for (path, text) in &same {
+        assert_eq!(digest(&[(path, text)]), settled, "{text}");
+    }
+    let moved = [
+        (
+            "alpha/tests/common/mod.rs",
+            "pub fn holds() { return; }\n".to_owned(),
+        ),
+        (
+            "alpha/tests/alpha_behavior.rs",
+            behavior("fn helper() {}\n"),
+        ),
+    ];
+    for (path, text) in &moved {
+        assert_ne!(digest(&[(path, text)]), settled, "{text}");
+    }
 }

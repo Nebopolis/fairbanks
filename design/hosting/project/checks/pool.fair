@@ -10,10 +10,24 @@ const pool_dir: path = "fair-check-pool"
 
 const target_dir: path = "fair-target"
 
+const workspaces_dir: path = "fair-builds/workspaces"
+
+const slots_dir: path = "fair-builds/slots"
+
+record SlotLink { at: text, to: text }
+
 record Pool { git_dir: path, common_dir: path }
   op dir(self) → path = join_path(self.git_dir, pool_dir)
   op slot(self, n: NonNeg) → text = path_text(self.dir()) ++ "/" ++ decimal(n)
   op target(self) → path = join_path(self.common_dir, target_dir)
+  op shared_builds(self) → text = path_text(join_path(self.target(), workspaces_dir))
+  op build_folder(self, workspace: text) → text = (
+    self.shared_builds() ++ "/" ++ workspace ++ "/.build"
+  )
+  op slot_link(self, n: NonNeg) → SlotLink = SlotLink {
+    at = path_text(join_path(self.target(), slots_dir)) ++ self.slot(n),
+    to = self.shared_builds()
+  }
 
 rule r_a_removed_pool_leaves_the_shared_target must then ∀ p ∈ Pool · p.target() ≠ p.dir()
 
@@ -21,6 +35,14 @@ rule r_two_slots_are_two_checkouts must then (
   ∀ p ∈ Pool · ∀ m, n ∈ NonNeg · m ≠ n ⇒ p.slot(m) ≠ p.slot(n)
 )
   via upto { size = 4 }
+
+rule r_two_workspaces_of_a_checkout_never_share_a_build must then (
+  ∀ p ∈ Pool · ∀ a, b ∈ text · a ≠ b ⇒ p.build_folder(a) ≠ p.build_folder(b)
+)
+
+rule r_the_slots_share_each_workspaces_builds must then (
+  ∀ p ∈ Pool · ∀ m, n ∈ NonNeg · p.slot_link(m).to = p.slot_link(n).to
+)
 
 section what_a_stage_leaves_in_a_slot
 
@@ -41,8 +63,8 @@ effect stage(
   rule each_named_ignored_file_is_the_checkouts must then (
     ∀ p ∈ keys(included) · lookup(s.copied', p) = lookup(included, p)
   )
-  rule a_named_ignored_file_that_went_stays_from_an_earlier_check must then (
-    ∀ p ∈ RepoPath · p ∉ keys(included) ⇒ lookup(s.copied', p) = lookup(s.copied, p)
+  rule an_ignored_file_that_is_no_longer_named_is_gone must then (
+    ∀ p ∈ RepoPath · p ∉ keys(included) ⇒ lookup(s.copied', p) = none
   )
   rule an_ephemeral_file_that_went_is_gone must then s.left_over' = {}
 
@@ -53,5 +75,14 @@ pub enum SlotOutput = wrote | nothing
 fn slot_end(ended: Ended, wrote: bool) → Result[SlotOutput, RunFault]
   | Ended.at_bound, _ → Result.err { error = RunFault.slot_timed_out }
   | Ended.not_started, _ → Result.err { error = RunFault.system }
-  | _, true → Result.ok { value = SlotOutput.wrote }
-  | _, false → Result.ok { value = SlotOutput.nothing }
+  | Ended.by_stop, _ → Result.err { error = RunFault.stopped }
+  | Ended.exited { well = true }, true → Result.ok { value = SlotOutput.wrote }
+  | Ended.exited { etc }, _ → Result.ok { value = SlotOutput.nothing }
+
+rule r_a_slots_output_is_of_a_command_that_ended_well must then (
+  ∀ e ∈ Ended
+  · (
+    ∀ w ∈ bool
+    · slot_end(e, w) = Result.ok { value = SlotOutput.wrote } ⇒ e = Ended.exited { well = true }
+  )
+)

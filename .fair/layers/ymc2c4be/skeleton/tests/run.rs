@@ -126,6 +126,12 @@ fn lint_based_compile_fail_enforces_deny_even_when_src_is_lint_capped() {
     todo!()
 }
 
+#[cfg(unix)]
+#[test]
+fn a_clippy_that_gives_no_answer_lints_nothing_and_says_so() {
+    todo!()
+}
+
 #[test]
 fn lint_tests_on_stubs_rejects_test_lint_errors_while_ignoring_stub_src_and_path_dep_lints() {
     todo!()
@@ -143,5 +149,39 @@ fn a_run_gets_the_environment_the_workspace_is_given_under_what_the_run_sets() {
 
 #[test]
 fn a_manifest_that_does_not_load_is_reported_with_its_cause() {
+    todo!()
+}
+
+/// The crate `lone` at `top` whose test target `api` holds `tests`, each by its name.
+fn lone_with(
+    top: &Path,
+    source: &str,
+    names: &[&str],
+) -> Result<(Vec<TestId>, Scope), fair_os::OsError> {
+    todo!()
+}
+
+#[test]
+fn a_test_writes_only_into_the_runs_copy_and_the_next_run_starts_from_the_workspace() {
+    todo!()
+}
+
+#[test]
+fn a_test_passes_where_the_harness_counts_it_as_passed() {
+    todo!()
+}
+
+#[test]
+fn a_patch_that_renames_a_file_its_scopes_do_not_hold_is_refused() {
+    todo!()
+}
+
+#[test]
+fn a_compile_fail_check_states_an_error_of_its_own() {
+    todo!()
+}
+
+#[test]
+fn a_run_that_is_stopped_says_nothing_of_the_test() {
     todo!()
 }

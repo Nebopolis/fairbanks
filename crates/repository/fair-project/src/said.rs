@@ -229,13 +229,14 @@ impl Overlay {
         }
     }
 
+    /// Whether the change adds no error, so the check lets it be written.
+    fn stands(&self) -> bool {
+        self.compared.refused.is_empty()
+    }
+
     /// Its verdict's word.
     fn verdict(&self) -> &'static str {
-        if self.compared.refused.is_empty() {
-            "checked"
-        } else {
-            "refused"
-        }
+        if self.stands() { "checked" } else { "refused" }
     }
 }
 
@@ -283,16 +284,18 @@ impl ToolSaid {
         ToolSaid::partial(Box::new(self), left_out)
     }
 
-    /// Whether it answered of the whole design, for an edit, whether its check let it be written, and for a `same`, whether the change lost no code item.
+    /// Whether it answered of the whole design, for an edit made or tried, whether its check lets it be written, and for a `same`, whether the change lost no code item.
     #[must_use]
     pub fn ok(&self) -> bool {
         match &self.0 {
             ToolAnswer::Refused(_) | ToolAnswer::Partial { .. } => false,
             ToolAnswer::Read { unfound, .. } => unfound.is_empty(),
             ToolAnswer::Edited { edit, .. } => edit.checked,
-            ToolAnswer::Reached(_)
-            | ToolAnswer::Compared(_)
-            | ToolAnswer::Reference(_)
+            ToolAnswer::Reached(reach) => reach.stands(),
+            ToolAnswer::Compared(candidates) => {
+                (candidates.iter()).all(|candidate| candidate.as_ref().is_ok_and(Overlay::stands))
+            }
+            ToolAnswer::Reference(_)
             | ToolAnswer::Costs(_)
             | ToolAnswer::Tied(_)
             | ToolAnswer::Confirmed(_)
