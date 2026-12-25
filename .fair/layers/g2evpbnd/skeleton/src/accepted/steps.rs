@@ -132,6 +132,16 @@ fn freeze_and_apply_written(
     todo!()
 }
 
+/// Gives each intent `written` names its tests there. A retained intent, and a planned one whose
+/// other tests a dispute left standing, keeps each test but those of `reworkable`.
+pub(super) fn apply_written(
+    written: &[WrittenEntry],
+    reworkable: &BTreeSet<TestId>,
+    plan: &mut TestPlan,
+) {
+    todo!()
+}
+
 fn finalize_pre_body_write(
     targets: &BTreeSet<String>,
     tests_to_run: &[TestId],
@@ -175,26 +185,53 @@ fn accept_review(
     todo!()
 }
 
+/// A patch a reviewer wrote: its file, the intent it names, and what it changes.
+type OfferedPatch = (RepoPath, String, Patch);
+
+/// The patches a reviewer wrote in its folder `step`, each with its file and the intent it names, or why they are refused.
+fn offered_patches(
+    plan: &TestPlan,
+    step: &RepoDir,
+    files: &dyn Files,
+) -> Result<Result<Vec<OfferedPatch>, Vec<String>>, LayerError> {
+    todo!()
+}
+
+/// What tells a reviewer or writer that nothing says how the tests end under `patch`.
+fn unanswered_patch(patch: &Patch, why: &str) -> String {
+    todo!()
+}
+
+/// Refuses each patch that makes the change another one makes, whatever each claims.
+pub(super) fn repeated_patches(parsed: &[OfferedPatch]) -> Vec<String> {
+    todo!()
+}
+
 /// Replays any crate-wide (`*`) wrong slips carried across a bounded plan revision so a weak
-/// revision cannot settle while the blind spot that triggered it still survives.
+/// revision cannot settle while the blind spot that triggered it still survives: a slip the tests
+/// do not decide goes on as a counter of this review. Gives a refusal for each whose replay gave
+/// no answer.
 fn replay_carried_slips(
     workspace: Workspace<'_>,
     suite: &CrateSuite,
     active_tests: &[TestId],
     review: &mut SuiteReview,
     counters: &mut Vec<SuiteCounter>,
-) {
+) -> Vec<String> {
     todo!()
 }
 
-/// Runs every active test on the unpatched workspace; returns `RealFailure` rows for any test
-/// that fails (routed to `Phase::Judge`) or is missing/unbuilt (routed directly to `Phase::Write`).
-fn check_unpatched_active(
-    workspace: Workspace<'_>,
-    suite: &CrateSuite,
+/// The `RealFailure` rows of `ran`, how every active test ended on the unpatched workspace: one
+/// that fails is routed to `Phase::Judge`, and one that is missing or does not build beside a
+/// `src` that does is its own fault, routed directly to `Phase::Write`.
+///
+/// # Errors
+/// The machine ended a run, or the crate's own `src` does not build. Neither is a test's fault, so
+/// the review has nothing to judge and is refused.
+pub(super) fn unpatched_failures(
     plan: &TestPlan,
-    active_tests: &[TestId],
-) -> Vec<RealFailure> {
+    ran: Vec<(TestId, RunOutcome)>,
+) -> Result<Vec<RealFailure>, Vec<String>> {
     todo!()
 }
 
@@ -247,12 +284,22 @@ fn clear_step(
     todo!()
 }
 
-pub(super) fn run_patch_on_suite(
+/// How the crate's whole suite ends under `patch`; else why it gave no answer.
+fn run_patch_on_suite(
     workspace: Workspace<'_>,
     krate: &Path,
     suite_tests: &[TestId],
     patch: &Patch,
-) -> PatchOutcome {
+) -> Result<PatchOutcome, String> {
+    todo!()
+}
+
+/// What `results`, how each test ended under a patch of `direction`, say of the suite; else why
+/// they say nothing, where the machine ended a test's run and no other test decides the patch.
+pub(super) fn patch_outcome(
+    direction: Direction,
+    results: &[(TestId, RunOutcome)],
+) -> Result<PatchOutcome, String> {
     todo!()
 }
 

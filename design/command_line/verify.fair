@@ -41,6 +41,9 @@ fn needs_machine(asked: VerifyOptions) → bool = (
 )
 
 fn holds(outcome: CheckOutcome) → bool = outcome ∉ CheckOutcome.faults
+fn searched_whole(outcome: ProductOutcome) → bool = (
+  outcome = ProductOutcome.passed { truncated = false }
+)
 
 fn trace_holds(read: TraceRead, require_coverage: bool) → bool = (
   read.mismatches = 0
@@ -74,7 +77,10 @@ fn verify(asked: VerifyOptions, met: Verified, whole_design: bool) → Result[bo
   rule a_pass_found_no_fault must when result = Result.ok { value = true } then (
     (∀ outcome ∈ met.builtin · outcome ∉ CheckOutcome.faults)
     ∧ (asked.tlc ⇒ (∀ outcome ∈ met.tlc · outcome ∉ CheckOutcome.faults))
-    ∧ (asked.product ⇒ (∀ outcome ∈ met.products · outcome ≠ ProductOutcome.deadlock))
+    ∧ (
+      asked.product
+      ⇒ (∀ outcome ∈ met.products · outcome = ProductOutcome.passed { truncated = false })
+    )
     ∧ (asked.traces ≠ none ⇒ met.trace.mismatches = 0)
     ∧ (
       asked.traces ≠ none ∧ asked.require_coverage
@@ -87,7 +93,7 @@ fn verify(asked: VerifyOptions, met: Verified, whole_design: bool) → Result[bo
     ∧ met.builtin ≠ []
     ∧ (∀ outcome ∈ met.builtin · outcome ∉ CheckOutcome.faults)
     ∧ (∀ outcome ∈ met.tlc · outcome ∉ CheckOutcome.faults)
-    ∧ (∀ outcome ∈ met.products · outcome is passed)
+    ∧ (∀ outcome ∈ met.products · searched_whole(outcome))
     ∧ met.trace = TraceRead { events = 1, mismatches = 0, machines = [] }
     ∧ met.probes = Result.ok { value = true }
   ) then result = Result.ok { value = true }
@@ -117,6 +123,6 @@ fn nothing_to_verify(asked: VerifyOptions, met: Verified) → bool = (
 fn machines_hold(asked: VerifyOptions, met: Verified) → bool = (
   (∀ outcome ∈ met.builtin · holds(outcome))
   ∧ (asked.tlc ⇒ (∀ outcome ∈ met.tlc · holds(outcome)))
-  ∧ (asked.product ⇒ (∀ outcome ∈ met.products · outcome is passed))
+  ∧ (asked.product ⇒ (∀ outcome ∈ met.products · searched_whole(outcome)))
   ∧ (asked.traces ≠ none ⇒ trace_holds(met.trace, asked.require_coverage))
 )

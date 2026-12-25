@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, VecDeque};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -6,11 +7,11 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fair_base::{BlobId, CitedText, Digest, NoVerdict, NodePath, OwnWords as _, RepoPath, TreeId};
+use fair_base::{BlobId, CitedText, Digest, NoVerdict, OwnWords as _, RepoPath, TreeId};
 use fair_form::{Fault, Format, Raw};
 use fair_lang::FindingWords;
 use fair_layer::engine::StageKey;
-use fair_os::{Disk, FileLock, FileStream, Places, Printed, Run, Runner, Stop};
+use fair_os::{By, Disk, FileLock, FileStream, Places, Printed, Run, Runner, Stop};
 use fair_project::{CheckLimits, ProjectCommit, ReadCommit, Repository, ViewCommit};
 
 use crate::call::CheckTarget;
@@ -18,11 +19,10 @@ use crate::error::{Behind, RunFault};
 use crate::line::{Ahead, Asks, Held, Word};
 use crate::on::{Asked, Declared, DocScan, LintRelaxation};
 use crate::pool::Pool;
-use crate::rust::TARGET_DIR;
 use crate::status::CheckState;
 use crate::{
-    CheckAsk, CheckCall, CheckId, CheckOn, CheckResult, CheckStatus, DesignCheck, DesignRun, Hear,
-    RunError, RunNumber,
+    CheckAsk, CheckId, CheckOn, CheckResult, CheckStatus, DesignCheck, DesignRun, Hear, RunError,
+    RunNumber,
 };
 
 /// How many passing runs of a check its usual time is read from.
@@ -40,12 +40,12 @@ const JUDGE_BOUND: Duration = Duration::from_mins(20);
 /// How long a stopped run has to end by itself before the queue ends it for those who wait on it.
 const STOP_WAIT: Duration = Duration::from_secs(3);
 
-/// What a command run in a staged slot left: the bytes it wrote to the output path it was given, or what it printed when it wrote none.
+/// What a command run in a staged slot left: the bytes it wrote to the output path it was given, or what it printed when it failed or wrote none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SlotOutput {
     /// The file it wrote, stored as a blob, which the tool only moves.
     Wrote(BlobId),
-    /// It wrote none, and printed this.
+    /// It failed or wrote none, and printed this.
     Nothing(Printed),
 }
 
@@ -112,9 +112,9 @@ impl Key {
     }
 }
 
-/// Who waits on a run: an asker that hears its result, a design run narrowed to the asker's scope, or a read of a commit's design check, which takes the run whole.
+/// Who waits on a run: an asker that hears its own ask's result, or a read of a commit's design check, which takes the run whole.
 enum Waiter {
-    Hear(Box<Hear>, Option<NodePath>),
+    Hear(Box<Hear>, CheckAsk),
     Design(mpsc::Sender<Result<DesignRun, NoVerdict>>),
 }
 
@@ -126,15 +126,24 @@ enum Ran {
 }
 
 impl Ran {
-    /// What an asker of `ask` hears: a declared check's or a stage's run's result, or a design run narrowed to the asker's `scope`; a design run that failed on the machine says nothing of the tree.
-    fn heard(&self, ask: &CheckAsk, scope: Option<&NodePath>) -> CheckResult {
+    /// What the asker of `ask` hears: a declared check's or a stage's run's result, or a design run narrowed to the asker's scope; a design run that failed on the machine says nothing of the tree.
+    fn heard(&self, ask: &CheckAsk) -> CheckResult {
         match self {
-            Ran::Design(Ok(run)) => run.result(scope),
+            Ran::Design(Ok(run)) => run.result(ask.scope(), Some(ask.on.digest())),
             Ran::Design(Err(why)) => {
-                let call = CheckCall::design(scope.cloned()).into();
-                CheckResult::none(call, ask.on.digest(), design_unrun(why), Some(why.words()))
+                CheckResult::none_for(ask, design_unrun(why), Some(why.words()))
             }
             Ran::Declared(result) | Ran::Run(result) => result.clone(),
+        }
+    }
+
+    /// Whether the run as a whole passed.
+    fn passed(&self) -> bool {
+        match self {
+            Ran::Design(run) => {
+                (run.as_ref()).is_ok_and(|run| run.result(None, None).outcome().passed())
+            }
+            Ran::Declared(result) | Ran::Run(result) => result.outcome().passed(),
         }
     }
 }
@@ -151,7 +160,7 @@ fn design_unrun(error: &RunError) -> NoVerdict {
 fn tell(asked: AskedRun, ran: &Ran) {
     for waiter in asked.waiting {
         match waiter {
-            Waiter::Hear(hear, scope) => hear.heard(ran.heard(&asked.ask, scope.as_ref())),
+            Waiter::Hear(hear, ask) => hear.heard(ran.heard(&ask)),
             Waiter::Design(tell) => {
                 let _ = tell.send(match ran {
                     Ran::Design(Ok(run)) => Ok(run.clone()),
@@ -417,21 +426,34 @@ impl Drop for Taken<'_> {
     }
 }
 
-/// A run's thread while it runs: dropped before the run is heard, as when the thread fails, it takes its own run out of the queue, and each waiter hears that it gave no verdict.
-struct Running<'c> {
-    checks: &'c Checks,
-    key: &'c Key,
+/// A run in the queue, from its ask until it is heard: dropped before that, as when its thread does not start or fails, it takes its own run out of the queue, and each waiter hears that it gave no verdict.
+struct Running {
+    checks: Checks,
+    key: Key,
     serial: u64,
 }
 
-impl Drop for Running<'_> {
+impl Running {
+    /// Runs its check, which `ask` asked for, and tells each who waits.
+    fn run(self, ask: &CheckAsk) {
+        self.checks.run(&self.key, self.serial, ask);
+    }
+}
+
+impl Drop for Running {
     fn drop(&mut self) {
         let mut queue = self.checks.queue();
         queue.line.retain(|place| *place != self.serial);
-        let asked = queue.take_out(self.key, self.serial);
+        let asked = queue.take_out(&self.key, self.serial);
         drop(queue);
+        self.checks.shared.freed.notify_all();
         drop(asked);
     }
+}
+
+/// Does `work` on a thread of its own; where none starts, drops it, so what it holds says what it did not do.
+fn on_thread(work: impl FnOnce() + Send + 'static) {
+    let _ = thread::Builder::new().spawn(work);
 }
 
 impl Checks {
@@ -472,28 +494,18 @@ impl Checks {
         let hear = hear.bound(unheard);
         let key = Key::of(ask);
         let queue = self.queue();
-        let scope = match &ask.asked {
-            Asked::Declared { .. } | Asked::Run { .. } => None,
-            Asked::Design { scope } => {
-                if let Some((tree, commit, run)) = &queue.design
-                    && tree == ask.on.tree()
-                    && commit == ask.on.on()
-                {
-                    let result = run.result(scope.as_ref());
-                    drop(queue);
-                    hear.heard(result);
-                    return;
-                }
-                scope.clone()
-            }
-        };
-        self.ask(
-            queue,
-            key,
-            ask,
-            Some(asker),
-            Waiter::Hear(Box::new(hear), scope),
-        );
+        if matches!(ask.asked, Asked::Design { .. })
+            && let Some((tree, commit, run)) = &queue.design
+            && tree == ask.on.tree()
+            && commit == ask.on.on()
+        {
+            let result = run.result(ask.scope(), Some(ask.on.digest()));
+            drop(queue);
+            hear.heard(result);
+            return;
+        }
+        let waiter = Waiter::Hear(Box::new(hear), ask.clone());
+        self.ask(queue, key, ask, Some(asker), waiter);
     }
 
     /// The run of the whole design check of `commit`'s own tree, for a reader of its findings: the memo's when it holds that commit's run, or else run, or joined while it runs, and waited for until the one run ends, by the prover's own bounds. It gives no verdict: a verdict reaches an asker only through its `Hear`.
@@ -578,23 +590,22 @@ impl Checks {
         };
         queue.asked.insert(key.clone(), run);
         drop(queue);
-        let (checks, ask) = (self.clone(), ask.clone());
-        thread::spawn(move || {
-            if let Some(stopped) = stopped {
-                checks.shared.freed.notify_all();
-                checks.tell_stopped(stopped);
-            }
-            checks.run(&key, serial, &ask);
-        });
+        if let Some(stopped) = stopped {
+            self.shared.freed.notify_all();
+            let checks = self.clone();
+            on_thread(move || checks.tell_stopped(stopped));
+        }
+        let running = Running {
+            checks: self.clone(),
+            key,
+            serial,
+        };
+        let ask = ask.clone();
+        on_thread(move || running.run(&ask));
     }
 
     /// Runs the asked check `key` of `serial`, and tells each who waits.
     fn run(&self, key: &Key, serial: u64, ask: &CheckAsk) {
-        let running = Running {
-            checks: self,
-            key,
-            serial,
-        };
         let ran = match &ask.asked {
             Asked::Design { .. } => {
                 Ran::Design((self.shared.design).run(&self.shared.repository, &ask.on))
@@ -609,7 +620,6 @@ impl Checks {
             } => Ran::Run(self.run_programs(key, serial, ask, stage, (*compile_only, target))),
         };
         self.ended(key, serial, &ran);
-        drop(running);
     }
 
     /// Takes the run of `key` and `serial` out of the queue with what it gave, a commit's own design run memoized, and tells each who waited.
@@ -620,7 +630,7 @@ impl Checks {
         };
         self.shared.freed.notify_all();
         if let Stand::Running { since, .. } = asked.stand
-            && ran.heard(&asked.ask, None).outcome().passed()
+            && ran.passed()
         {
             let times = queue.recent.entry(key.check.clone()).or_default();
             times.push_back(since.elapsed());
@@ -770,18 +780,33 @@ impl Checks {
         Ok(held)
     }
 
-    /// The bounded run of `check` with `target` added to its command in `slot`.
-    fn run_of(&self, check: &Declared, target: &CheckTarget, slot: usize, stop: &Stop) -> Run {
+    /// The bounded run of `check` with `target` added to its command in `slot`; why it cannot run on the tree there, where it names a manifest the tree does not hold.
+    fn run_of(
+        &self,
+        check: &Declared,
+        target: &CheckTarget,
+        slot: usize,
+        stop: &Stop,
+    ) -> Result<Run, String> {
         let limits = &self.shared.limits;
+        let dir = self.shared.pool.slot(slot);
+        let placed = Placed::of(check, &dir)?;
+        let is_missing = |manifest: &&PathBuf| !Disk::is_file(&dir.join(manifest));
+        if let Some(manifest) = placed.manifests.iter().find(is_missing) {
+            return Err(format!(
+                "the check names the manifest `{}`, which this tree does not hold",
+                manifest.display()
+            ));
+        }
         let command = declared_command(
             check,
+            placed,
             target.words(),
             limits.wrapper(),
             limits.env(),
-            &self.shared.pool.slot(slot),
             self.shared.pool.target(),
         );
-        Run::new(command, limits.timeout()).stopped_by(stop)
+        Ok(Run::new(command, limits.timeout()).stopped_by(stop))
     }
 
     /// Runs the declared check `declared` of `ask` in a free slot staged to its tree, holding the shared target for a cargo check.
@@ -803,7 +828,18 @@ impl Checks {
             }
             let _relaxed = (declared.lint_relaxation == LintRelaxation::DeferDocs)
                 .then(|| fair_layer::RelaxedDocLints::in_dir(dir));
-            match (self.shared.runner).wait(self.run_of(declared, &key.target, slot, stop)) {
+            let run = match self.run_of(declared, &key.target, slot, stop) {
+                Ok(run) => run,
+                Err(why) => {
+                    let of = (ask.call(), ask.on.digest());
+                    return CheckResult::failed_printed(of, &why, BTreeMap::new())
+                        .with_relaxed(ask.relaxed());
+                }
+            };
+            match (self.shared.runner).wait(run) {
+                Ok(end) if matches!(end.by(), By::Stop) && self.shared.pool_stop.stopped() => {
+                    CheckResult::none_for(ask, self.stopped_why(), Some(stopped_words()))
+                }
                 Ok(end) => {
                     let result = CheckResult::ran(
                         ask.call(),
@@ -937,9 +973,7 @@ impl Checks {
         let _seeded_lock = seed_cargo_lock(dir, program);
         let mut command = program.build_command(dir, output, limits.wrapper());
         command.envs(limits.env().iter().map(|(k, v)| (k, v)));
-        command
-            .env(TARGET_DIR, shared.pool.target())
-            .env("CARGO_BUILD_BUILD_DIR", shared.pool.target());
+        crate::rust::build_in(&mut command, shared.pool.target());
         if target.is_empty() {
             command.env_remove("FAIR_CHECK_TARGETS");
         } else {
@@ -1300,10 +1334,10 @@ impl Checks {
         Pool::of(repository).remove()
     }
 
-    /// What the command `command` makes for a slot's directory and an output path left, run in a slot of the pool staged to `commit`'s own tree, bounded by the check timeout, with the shared build target.
+    /// What the command `command` makes for a slot's directory and an output path left, run in a slot of the pool staged to `commit`'s own tree, bounded by the check timeout, with the shared build target. A command that fails wrote nothing, whatever stands at the output path.
     ///
     /// # Errors
-    /// The slot does not stage, the program does not start, or it runs past its bound.
+    /// The slot does not stage, the program does not start, the pool stops it, or it runs past its bound.
     pub fn slot_output(
         &self,
         commit: &ProjectCommit<impl fair_project::Whole>,
@@ -1326,16 +1360,16 @@ impl Checks {
             let mut command = command(&dir, &output);
             command.current_dir(&dir);
             command.envs(shared.limits.env().iter().map(|(k, v)| (k, v)));
-            command
-                .env(TARGET_DIR, shared.pool.target())
-                .env("CARGO_BUILD_BUILD_DIR", shared.pool.target());
+            crate::rust::build_in(&mut command, shared.pool.target());
             let run = Run::new(command, shared.limits.timeout()).stopped_by(stop);
             let end = shared.runner.wait(run)?;
-            if end.by().at_bound() {
-                return Err(RunError(RunFault::SlotTimedOut));
+            match end.by() {
+                By::Bound { .. } => return Err(RunError(RunFault::SlotTimedOut)),
+                By::Stop => return Err(RunError(RunFault::Stopped)),
+                By::Exit(_) | By::Line(_) => {}
             }
             let wrote = Disk::facts(&output).is_ok_and(|at| at.is_some_and(|at| !at.is_empty()));
-            if !wrote {
+            if !wrote || !end.succeeded() {
                 return Ok(SlotOutput::Nothing(end.printed().clone()));
             }
             let file = FileStream::open(&output).map_err(crate::error::io(&output))?;
@@ -1355,58 +1389,94 @@ fn append_env_flag(env: &[(String, String)], key: &str, extra: &str) -> String {
     }
 }
 
-/// The arguments `check` runs with and the folder it runs in under `slot_dir`. A cargo command that names a manifest with `--manifest-path` runs in that manifest's folder without the flag, so cargo reads that folder's `.cargo/config.toml` and its ancestors', as it does for a command run there. Any other command runs in `slot_dir` with its arguments as declared.
-fn in_manifest_dir(check: &Declared, slot_dir: &Path) -> (Vec<String>, PathBuf) {
-    if check.program != "cargo" {
-        return (check.args.clone(), slot_dir.to_path_buf());
-    }
-    let mut args = Vec::with_capacity(check.args.len());
-    let mut dir = slot_dir.to_path_buf();
-    let mut iter = check.args.iter();
-    while let Some(arg) = iter.next() {
-        // What follows `--` is the tool's, not cargo's.
-        if arg == "--" {
-            args.push(arg.clone());
-            args.extend(iter.by_ref().cloned());
-            break;
-        }
-        let manifest = if arg == "--manifest-path" {
-            iter.next().map(String::as_str)
-        } else {
-            arg.strip_prefix("--manifest-path=")
-        };
-        if let Some(manifest_path) = manifest {
-            let rel = Path::new(manifest_path);
-            let safe_rel = !rel.is_absolute()
-                && rel.components().all(|c| {
-                    matches!(
-                        c,
-                        std::path::Component::Normal(_) | std::path::Component::CurDir
-                    )
-                });
-            if safe_rel
-                && let Some(parent) = rel.parent()
-                && !parent.as_os_str().is_empty()
-            {
-                dir = slot_dir.join(parent);
-            }
-            continue;
-        }
-        args.push(arg.clone());
-    }
-    (args, dir)
+/// Where a declared check runs in its slot.
+struct Placed {
+    /// The arguments it runs with.
+    args: Vec<String>,
+    /// The folder it runs in.
+    dir: PathBuf,
+    /// The manifests a cargo command names, each by its path in the slot.
+    manifests: Vec<PathBuf>,
 }
 
-/// Builds the [`Command`] for a declared check with `target_words`, `wrapper`, `env`, lint relaxations, and `RUSTDOCFLAGS` applied, run where [`in_manifest_dir`] says.
+impl Placed {
+    /// Where `check` runs under `slot_dir`. A cargo command that names a manifest with `--manifest-path` runs in that manifest's folder without the flag, so cargo reads that folder's `.cargo/config.toml` and its ancestors', as it does for a command run there. Any other command runs in `slot_dir` with its arguments as declared. An error says that the manifest lies outside the slot, whose tree the check judges.
+    fn of(check: &Declared, slot_dir: &Path) -> Result<Placed, String> {
+        let mut placed = Placed {
+            args: check.args.clone(),
+            dir: slot_dir.to_path_buf(),
+            manifests: Vec::new(),
+        };
+        if check.program != "cargo" {
+            return Ok(placed);
+        }
+        placed.args.clear();
+        let mut iter = check.args.iter();
+        while let Some(arg) = iter.next() {
+            // What follows `--` is the tool's, not cargo's.
+            if arg == "--" {
+                placed.args.push(arg.clone());
+                placed.args.extend(iter.by_ref().cloned());
+                break;
+            }
+            let named = if arg == "--manifest-path" {
+                iter.next().map(String::as_str)
+            } else {
+                arg.strip_prefix("--manifest-path=")
+            };
+            let Some(named) = named else {
+                placed.args.push(arg.clone());
+                continue;
+            };
+            // Cargo itself refuses a manifest of another name.
+            if Path::new(named).file_name() != Some(OsStr::new("Cargo.toml")) {
+                placed.args.push(format!("--manifest-path={named}"));
+                continue;
+            }
+            let manifest = below_top(Path::new(named)).ok_or_else(|| {
+                format!(
+                    "the check names the manifest `{named}`, which lies outside the tree it judges"
+                )
+            })?;
+            if let Some(parent) = manifest.parent() {
+                placed.dir = slot_dir.join(parent);
+            }
+            placed.manifests.push(manifest);
+        }
+        Ok(placed)
+    }
+}
+
+/// `path`, a file under a folder, with its `.` and `..` steps worked out; none where it leads out of the folder.
+fn below_top(path: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+
+    let mut plain = PathBuf::new();
+    for step in path.components() {
+        match step {
+            Component::Normal(step) => plain.push(step),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !plain.pop() {
+                    return None;
+                }
+            }
+            Component::RootDir | Component::Prefix(_) => return None,
+        }
+    }
+    Some(plain)
+}
+
+/// Builds the [`Command`] for a declared check with `target_words`, `wrapper`, `env`, lint relaxations, and `RUSTDOCFLAGS` applied, run as `placed` says.
 fn declared_command(
     check: &Declared,
+    placed: Placed,
     target_words: &[String],
     wrapper: &[String],
     env: &[(String, String)],
-    slot_dir: &Path,
     target_dir: &Path,
 ) -> Command {
-    let (args, dir) = in_manifest_dir(check, slot_dir);
+    let Placed { args, dir, .. } = placed;
     let mut line: Vec<String> = wrapper.to_vec();
     line.push(check.program.clone());
     let program_args_start = line.len();
@@ -1443,9 +1513,7 @@ fn declared_command(
     command.args(words).current_dir(dir);
     command.envs(env.iter().map(|(k, v)| (k, v)));
     if check.builds() {
-        command
-            .env(TARGET_DIR, target_dir)
-            .env("CARGO_BUILD_BUILD_DIR", target_dir);
+        crate::rust::build_in(&mut command, target_dir);
     }
     if let Some(extra) = &extra_rustflags {
         command.env("RUSTFLAGS", append_env_flag(env, "RUSTFLAGS", extra));
@@ -2079,6 +2147,7 @@ fn check_doc_html_brackets(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::CheckCall;
 
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -2631,6 +2700,131 @@ mod tests {
     }
 
     #[test]
+    fn a_hearer_that_fails_takes_no_verdict_from_who_asks_after_a_stop() {
+        let (_scratch, repo, _) = git_repo(&[("design/project.fair", &held_checks())]);
+        let mut job = Job::of(repo);
+        let ask = job.of_name("x");
+        let fails = Hear::new(|_| panic!("the hearer of a stopped run fails"));
+        job.checks.start(&ask, RunNumber::from(1), fails);
+        assert_eq!(job.starts(), "x");
+        job.stop(1);
+        job.ask(2, "x");
+        assert!(job.hears("x").outcome().passed());
+        assert_eq!(job.checks.running(Instant::now()), []);
+        job.release["x"].send(()).unwrap();
+    }
+
+    #[test]
+    fn a_check_the_pools_stop_ends_answers_nothing() {
+        let (_scratch, repo, _) = git_repo(&[(
+            "design/project.fair",
+            "# fair 1.0\ndeliver.check long { program = \"sh\", args = [\"-c\", \"echo ready; sleep 60\"] }\n",
+        )]);
+        let in_use = Arc::new(InUse::new(Vec::new(), Vec::new(), &[], &[]).unwrap());
+        let checks = Checks::of(
+            DesignCheck::over(in_use),
+            &repo,
+            CheckLimits::default(),
+            Arc::new(Processes),
+        );
+        let on = CheckOn::commit(&repo, &repo.head().unwrap()).unwrap();
+        let ask = on
+            .ask(CheckCall::read("long", Vec::new()).unwrap())
+            .unwrap();
+        let (tell, heard) = mpsc::channel();
+        checks.start(
+            &ask,
+            RunNumber::from(1),
+            Hear::new(move |result| {
+                let _ = tell.send(result);
+            }),
+        );
+        let until = Instant::now() + Duration::from_secs(20);
+        while (checks.queue().asked.values()).all(|asked| asked.stop.running().is_empty()) {
+            assert!(Instant::now() < until);
+            thread::sleep(Duration::from_millis(20));
+        }
+        checks.stop_all();
+        let result = heard.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert_eq!(result.outcome().no_verdict(), Some(NoVerdict::PoolStopped));
+        assert!(!result.answers(&ask));
+    }
+
+    /// A design check reads no ignored file, so its run answers each ask of the same tree, whatever the checkout's ignored files say by then.
+    #[test]
+    fn a_design_result_answers_who_asked_after_an_ignored_file_changed() {
+        let (scratch, repo, head) = git_repo(&[
+            ("design/project.fair", "# fair 1.0\n"),
+            (".gitignore", "/.env\n"),
+            (".worktreeinclude", ".env\n"),
+        ]);
+        let job = Job::of(repo);
+        let env = scratch.path().join(".env");
+        for text in ["one", "two"] {
+            env.write_whole(&Whole(text.to_owned())).unwrap();
+            let ask = CheckOn::commit(&job.repo, &head).unwrap().design_check();
+            let result = run_one_check(&job.checks, &ask, 1);
+            assert!(result.outcome().passed(), "{result:?}");
+            assert!(result.answers(&ask), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_command_that_did_not_finish_well_wrote_no_output() {
+        let (_scratch, repo, head) = git_repo(&[("design/project.fair", "# fair 1.0\n")]);
+        let in_use = Arc::new(InUse::new(Vec::new(), Vec::new(), &[], &[]).unwrap());
+        let checks = Checks::of(
+            DesignCheck::over(in_use),
+            &repo,
+            CheckLimits::default(),
+            Arc::new(Processes),
+        );
+        let left = |code: u8| {
+            let ran = checks.slot_output(&head, |_, output| {
+                let mut command = Command::new("sh");
+                let script = format!("echo half > \"$0\"; echo why; exit {code}");
+                command.args(["-c", &script]).arg(output);
+                command
+            });
+            ran.unwrap()
+        };
+        assert!(matches!(left(0), SlotOutput::Wrote(_)));
+        assert!(
+            matches!(left(3), SlotOutput::Nothing(printed) if printed.to_string().contains("why"))
+        );
+    }
+
+    /// A check judges the manifest it names in the tree it was asked of, or fails: it never runs on another.
+    #[test]
+    fn a_cargo_check_whose_manifest_the_tree_does_not_hold_fails() {
+        let (_scratch, repo, head) = git_repo(&[
+            (
+                "design/project.fair",
+                "# fair 1.0\n\
+                 deliver.check outside { program = \"cargo\", args = [\"check\", \"--manifest-path\", \"../Cargo.toml\"] }\n\
+                 deliver.check root { program = \"cargo\", args = [\"check\", \"--manifest-path=/etc/Cargo.toml\"] }\n\
+                 deliver.check gone { program = \"cargo\", args = [\"check\", \"--manifest-path\", \"part/Cargo.toml\"] }\n\
+                 deliver.check held { program = \"cargo\", args = [\"check\", \"--manifest-path\", \"part/../Cargo.toml\"] }\n",
+            ),
+            ("Cargo.toml", "[package]\nname = \"top\"\n"),
+            ("part/note.txt", "no manifest here\n"),
+        ]);
+        let job = Job::of(repo);
+        let on = CheckOn::commit(&job.repo, &head).unwrap();
+        for (name, passes) in [
+            ("outside", false),
+            ("root", false),
+            ("gone", false),
+            ("held", true),
+        ] {
+            let ask = on.ask(CheckCall::read(name, Vec::new()).unwrap()).unwrap();
+            let result = run_one_check(&job.checks, &ask, 1);
+            assert_eq!(result.outcome().passed(), passes, "{name}: {result:?}");
+            assert_eq!(result.outcome().failed(), !passes, "{name}: {result:?}");
+        }
+    }
+
+    #[test]
     fn what_a_lost_ask_hears_tells_which_question_it_was() {
         let (_scratch, repo, head) = git_repo(&[("design/project.fair", &held_checks())]);
         let on = CheckOn::commit(&repo, &head).unwrap();
@@ -2769,7 +2963,7 @@ mod tests {
 
     #[test]
     fn declared_command_appends_deferred_doc_lints_after_dash_dash() {
-        use std::ffi::{OsStr, OsString};
+        use std::ffi::OsString;
 
         let slot = Path::new("/tmp/slot");
         let target_dir = Path::new("/tmp/target");
@@ -2801,7 +2995,7 @@ mod tests {
         };
         let target = vec!["--lib".to_owned()];
         let inherited = [("CARGO_BUILD_BUILD_DIR".to_owned(), "/tmp/parent".to_owned())];
-        let cmd = declared_command(
+        let cmd = command_of(
             &clippy_with_dash,
             &target,
             &[],
@@ -2809,12 +3003,14 @@ mod tests {
             slot,
             target_dir,
         );
-        for key in ["CARGO_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"] {
-            assert_eq!(
-                env_of(&cmd, key),
-                Some(target_dir.as_os_str().to_owned()),
-                "{key}"
-            );
+        for (key, dir) in [
+            ("CARGO_TARGET_DIR", "/tmp/target"),
+            (
+                "CARGO_BUILD_BUILD_DIR",
+                "/tmp/target/fair-builds/slots{workspace-root}/.build",
+            ),
+        ] {
+            assert_eq!(env_of(&cmd, key), Some(OsString::from(dir)), "{key}");
         }
         let mut expected: Vec<OsString> =
             ["clippy", "--all-targets", "--lib", "--", "-D", "warnings"]
@@ -2846,7 +3042,7 @@ mod tests {
             "--user".to_owned(),
             "--".to_owned(),
         ];
-        let cmd = declared_command(&clippy_no_dash, &[], &wrapper, &[], slot, target_dir);
+        let cmd = command_of(&clippy_no_dash, &[], &wrapper, &[], slot, target_dir);
         assert_eq!(cmd.get_program(), OsStr::new("systemd-run"));
         let mut expected: Vec<OsString> = ["--user", "--", "cargo", "clippy", "--"]
             .into_iter()
@@ -2859,10 +3055,23 @@ mod tests {
         assert_eq!(args_of(&cmd), expected);
     }
 
+    /// The command of `check` placed in `slot`.
+    fn command_of(
+        check: &Declared,
+        target_words: &[String],
+        wrapper: &[String],
+        env: &[(String, String)],
+        slot: &Path,
+        target_dir: &Path,
+    ) -> Command {
+        let placed = Placed::of(check, slot).unwrap();
+        declared_command(check, placed, target_words, wrapper, env, target_dir)
+    }
+
     /// A cargo check named with `--manifest-path` runs in the manifest's folder, so cargo reads that folder's `.cargo/config.toml`, which a run from the slot's top with the flag never did; a check with no manifest, or of another program, runs in the slot's top with its arguments as declared.
     #[test]
     fn a_cargo_check_runs_in_its_manifests_folder_without_the_flag() {
-        use std::ffi::{OsStr, OsString};
+        use std::ffi::OsString;
 
         let slot = Path::new("/tmp/slot");
         let target_dir = Path::new("/tmp/target");
@@ -2887,7 +3096,7 @@ mod tests {
                 "crates/facts/fair-facts-driver/Cargo.toml",
             ],
         );
-        let cmd = declared_command(&dep, &[], &[], &[], slot, target_dir);
+        let cmd = command_of(&dep, &[], &[], &[], slot, target_dir);
         assert_eq!(args_of(&cmd), [OsString::from("check")]);
         assert_eq!(
             cmd.get_current_dir(),
@@ -2904,7 +3113,7 @@ mod tests {
                 "fair-facts",
             ],
         );
-        let cmd = declared_command(&joined, &[], &[], &[], slot, target_dir);
+        let cmd = command_of(&joined, &[], &[], &[], slot, target_dir);
         let expected: Vec<OsString> = ["doc", "--no-deps", "-p", "fair-facts"]
             .into_iter()
             .map(OsString::from)
@@ -2917,11 +3126,11 @@ mod tests {
 
         // A manifest at the slot's top, and a check with no manifest, run at the top.
         let top = declared("cargo", &["test", "--manifest-path", "Cargo.toml"]);
-        let cmd = declared_command(&top, &[], &[], &[], slot, target_dir);
+        let cmd = command_of(&top, &[], &[], &[], slot, target_dir);
         assert_eq!(args_of(&cmd), [OsString::from("test")]);
         assert_eq!(cmd.get_current_dir(), Some(slot));
         let gate = declared("cargo", &["xtask", "check", "crates/code"]);
-        let cmd = declared_command(&gate, &[], &[], &[], slot, target_dir);
+        let cmd = command_of(&gate, &[], &[], &[], slot, target_dir);
         let expected: Vec<OsString> = ["xtask", "check", "crates/code"]
             .into_iter()
             .map(OsString::from)
@@ -2929,17 +3138,9 @@ mod tests {
         assert_eq!(args_of(&cmd), expected);
         assert_eq!(cmd.get_current_dir(), Some(slot));
 
-        // Escaping `--manifest-path` values stay confined to the slot root.
-        for bad in ["../../etc/Cargo.toml", "/etc/Cargo.toml"] {
-            let escaped = declared("cargo", &["check", "--manifest-path", bad]);
-            let cmd = declared_command(&escaped, &[], &[], &[], slot, target_dir);
-            assert_eq!(args_of(&cmd), [OsString::from("check")]);
-            assert_eq!(cmd.get_current_dir(), Some(slot));
-        }
-
         // Another program keeps the flag, and what follows `--` is not cargo's.
         let other = declared("sh", &["-c", "x", "--manifest-path", "a/Cargo.toml"]);
-        let cmd = declared_command(&other, &[], &[], &[], slot, target_dir);
+        let cmd = command_of(&other, &[], &[], &[], slot, target_dir);
         let expected: Vec<OsString> = ["-c", "x", "--manifest-path", "a/Cargo.toml"]
             .into_iter()
             .map(OsString::from)
@@ -2947,7 +3148,7 @@ mod tests {
         assert_eq!(args_of(&cmd), expected);
         assert_eq!(cmd.get_current_dir(), Some(slot));
         let after_dash = declared("cargo", &["run", "--", "--manifest-path", "a/Cargo.toml"]);
-        let cmd = declared_command(&after_dash, &[], &[], &[], slot, target_dir);
+        let cmd = command_of(&after_dash, &[], &[], &[], slot, target_dir);
         let expected: Vec<OsString> = ["run", "--", "--manifest-path", "a/Cargo.toml"]
             .into_iter()
             .map(OsString::from)
@@ -2958,7 +3159,7 @@ mod tests {
 
     #[test]
     fn declared_command_sets_and_appends_rustflags_and_rustdocflags() {
-        use std::ffi::{OsStr, OsString};
+        use std::ffi::OsString;
 
         let slot = Path::new("/tmp/slot");
         let target_dir = Path::new("/tmp/target");
@@ -2978,13 +3179,13 @@ mod tests {
             rustdocflags: None,
             doc_scan: None,
         };
-        let cmd_plain = declared_command(&compile, &[], &[], &[], slot, target_dir);
+        let cmd_plain = command_of(&compile, &[], &[], &[], slot, target_dir);
         assert_eq!(
             env_of(&cmd_plain, "RUSTFLAGS"),
             Some(OsString::from("--cap-lints=allow"))
         );
         let existing_env = vec![("RUSTFLAGS".to_owned(), "-C target-cpu=native".to_owned())];
-        let cmd_appended = declared_command(&compile, &[], &[], &existing_env, slot, target_dir);
+        let cmd_appended = command_of(&compile, &[], &[], &existing_env, slot, target_dir);
         assert_eq!(
             env_of(&cmd_appended, "RUSTFLAGS"),
             Some(OsString::from("-C target-cpu=native --cap-lints=allow"))
@@ -3001,13 +3202,13 @@ mod tests {
             rustdocflags: Some("-D warnings".to_owned()),
             doc_scan: None,
         };
-        let cmd_doc_plain = declared_command(&doc, &[], &[], &[], slot, target_dir);
+        let cmd_doc_plain = command_of(&doc, &[], &[], &[], slot, target_dir);
         assert_eq!(
             env_of(&cmd_doc_plain, "RUSTDOCFLAGS"),
             Some(OsString::from("-D warnings"))
         );
         let doc_env = vec![("RUSTDOCFLAGS".to_owned(), "--cfg docsrs".to_owned())];
-        let cmd_doc_appended = declared_command(&doc, &[], &[], &doc_env, slot, target_dir);
+        let cmd_doc_appended = command_of(&doc, &[], &[], &doc_env, slot, target_dir);
         assert_eq!(
             env_of(&cmd_doc_appended, "RUSTDOCFLAGS"),
             Some(OsString::from("--cfg docsrs -D warnings"))
@@ -3029,7 +3230,7 @@ mod tests {
             rustdocflags: None,
             doc_scan: None,
         };
-        let cmd = declared_command(&custom_lint, &[], &[], &existing_env, slot, target_dir);
+        let cmd = command_of(&custom_lint, &[], &[], &existing_env, slot, target_dir);
         let expected = OsString::from(format!(
             "-C target-cpu=native {}",
             crate::rust::deferred_doc_rustflags()
@@ -3092,7 +3293,7 @@ mod tests {
 
     #[test]
     fn defer_docs_run_sets_relaxed_and_stays_separate_from_strict_clippy() {
-        use std::ffi::{OsStr, OsString};
+        use std::ffi::OsString;
 
         struct RecordingRunner {
             seen: Mutex<Vec<Vec<OsString>>>,
@@ -3410,6 +3611,42 @@ mod tests {
                 .starts_with("Signature: 8a477f597d28d172789f06886806bc55")
         );
         let _ = checks.end();
+    }
+
+    #[test]
+    fn a_check_of_one_workspace_never_passes_on_the_build_of_another_with_a_package_of_its_name() {
+        let manifest =
+            "[package]\nname = \"same\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n";
+        let (_scratch, repo, head) = git_repo(&[
+            (
+                "design/project.fair",
+                "# fair 1.0\ndeliver.check good { program = \"cargo\", args = [\"check\"] }\ndeliver.check bad { program = \"cargo\", args = [\"check\", \"--manifest-path\", \"skel/Cargo.toml\"] }\n",
+            ),
+            // A compile cache of the machine's own can make a build wait past the test's bound.
+            (".cargo/config.toml", "[build]\nrustc-wrapper = \"\"\n"),
+            ("Cargo.toml", manifest),
+            ("src/lib.rs", "pub fn one() -> u32 { 1 }\n"),
+            ("skel/Cargo.toml", manifest),
+            ("skel/src/lib.rs", "pub fn one() -> u32 { \"one\" }\n"),
+        ]);
+        let passes = |name: &str| {
+            let in_use = Arc::new(InUse::new(Vec::new(), Vec::new(), &[], &[]).unwrap());
+            // Its own checks each time, since one job keeps a check's result.
+            let checks = Checks::of(
+                DesignCheck::over(in_use),
+                &repo,
+                CheckLimits::default(),
+                Arc::new(Processes),
+            );
+            let on = CheckOn::commit(&repo, &head).unwrap();
+            let ask = on.ask(CheckCall::read(name, Vec::new()).unwrap()).unwrap();
+            run_one_check(&checks, &ask, 1).outcome().passed()
+        };
+        assert_eq!(
+            ["bad", "good", "bad"].map(passes),
+            [false, true, false],
+            "`skel` does not compile, whatever was built before it"
+        );
     }
 
     #[test]

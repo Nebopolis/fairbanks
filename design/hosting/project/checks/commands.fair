@@ -1,6 +1,8 @@
 # fair
-use language.base { CheckEnd, NoVerdict, NodeKey }
+use language.base { CheckEnd, NoVerdict, NodeKey, RepoPath }
+use std.observed { observed }
 use std.process
+use std.strings { ends_with }
 
 section what_a_command_is
 
@@ -30,12 +32,51 @@ section the_words_it_runs_with
 
 const manifest_flag: text = "--manifest-path"
 
+const manifest_name: text = "Cargo.toml"
+
+fn is_manifest(file: text) = file = manifest_name ∨ ends_with(file, "/" ++ manifest_name)
+
 fn without_manifest(args: list[text]) → list[text]
   | [] → []
   | ["--", ...@rest] → ["--"] ++ rest
-  | [@flag, _, ...@rest] when flag = manifest_flag → without_manifest(rest)
-  | [@word, ...@rest] when starts_with(word, manifest_flag ++ "=") → without_manifest(rest)
+  | [@flag, @file, ...@rest] when flag = manifest_flag ∧ is_manifest(file) → without_manifest(rest)
+  | [@flag, @file, ...@rest] when flag = manifest_flag → (
+    [manifest_flag ++ "=" ++ file] ++ without_manifest(rest)
+  )
+  | [@word, ...@rest] when (
+    starts_with(word, manifest_flag ++ "=") ∧ is_manifest(word)
+  ) → without_manifest(rest)
   | [@word, ...@rest] → [word] ++ without_manifest(rest)
+
+fn manifests_named(args: list[text]) → set[text] ∈ set[text] where (
+  ∀ file ∈ self · is_manifest(file) ∧ (file ∈ args ∨ manifest_flag ++ "=" ++ file ∈ args)
+)
+
+fn place_in_tree(file: text) → RepoPath? ∈ RepoPath?
+  via observed
+
+fn is_judged_here(d: Declared, tree: set[RepoPath]) → bool = (
+  d.program ≠ cargo_program
+  ∨ (∀ file ∈ manifests_named(d.args) · match place_in_tree(file) | none → false | @at → at ∈ tree)
+)
+
+fn declared_leaves(d: Declared, tree: set[RepoPath], ran: Leaves) → Leaves = (
+  match is_judged_here(d, tree) | true → ran | false → Leaves.elsewhere
+)
+
+rule r_a_check_of_a_crate_outside_its_tree_fails must then (
+  ∀ d ∈ Declared
+  · (
+    ∀ tree ∈ set[RepoPath]
+    · (
+      ∀ ran ∈ Leaves
+      · (
+        ∀ a ∈ Asked
+        · ¬ is_judged_here(d, tree) ⇒ end_of(a, declared_leaves(d, tree, ran)) = CheckEnd.failed
+      )
+    )
+  )
+)
 
 fn dash_at(args: list[text]) → int ∈ int where (
   0 ≤ self

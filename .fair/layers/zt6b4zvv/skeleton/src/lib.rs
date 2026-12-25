@@ -37,7 +37,7 @@ mod words;
 #[cfg(test)]
 mod tests;
 
-pub use error::Error;
+pub use error::{Error, warn};
 pub use feed::FeedMarks;
 pub use plugin::Plugin;
 pub use server::Carry;

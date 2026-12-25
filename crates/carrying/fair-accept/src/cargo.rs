@@ -67,23 +67,22 @@ impl<'w> Cargo<'w> {
         }
         let mut no_run = self.command(krate, target);
         no_run.arg("--no-run");
-        let built = match self.workspace.wait(no_run, BUILD_BOUND) {
-            Ok(end) if end.succeeded() => Ok(()),
-            Ok(end) if names_no_target(&end) => {
-                return names.iter().map(|_| RunOutcome::Missing).collect();
-            }
-            Ok(end) => Err(first_error(&end)),
-            Err(reason) => Err(reason),
+        let every = |outcome: RunOutcome| vec![outcome; names.len()];
+        let built = match self.answer("build", no_run, BUILD_BOUND) {
+            Ok(end) => end,
+            Err(reason) => return every(RunOutcome::Unanswered(reason)),
         };
-        if let Err(reason) = built {
-            let src = self.src_builds(krate);
-            return names
-                .iter()
-                .map(|_| RunOutcome::Unbuilt {
+        if !built.succeeded() {
+            if names_no_target(&built) {
+                return every(RunOutcome::Missing);
+            }
+            return every(match self.src_builds(krate) {
+                Ok(src) => RunOutcome::Unbuilt {
                     src,
-                    reason: reason.clone(),
-                })
-                .collect();
+                    reason: first_error(&built),
+                },
+                Err(reason) => RunOutcome::Unanswered(reason),
+            });
         }
         names
             .iter()
@@ -96,19 +95,31 @@ impl<'w> Cargo<'w> {
                     "--include-ignored",
                     "--test-threads=1",
                 ]);
-                match self.workspace.wait(run, TEST_BOUND) {
+                match self.answer("test", run, TEST_BOUND) {
                     Ok(end) => outcome(&end, name),
-                    Err(reason) => RunOutcome::Unbuilt { src: false, reason },
+                    Err(reason) => RunOutcome::Unanswered(reason),
                 }
             })
             .collect()
+    }
+
+    /// The end of `command`, which runs a `what`, where it exited by itself; else why the machine
+    /// ended it.
+    fn answer(&self, what: &str, command: Command, bound: Duration) -> Result<End, String> {
+        let end = self.workspace.wait(command, bound)?;
+        if end.by().exited_with_code() {
+            Ok(end)
+        } else {
+            Err(format!("the {what} {}", end.by()))
+        }
     }
 
     /// How the compile-fail check `name` of the crate at `krate` ends, each of its files built in
     /// turn as the test target `tests/fair_compile_fail.rs` of the copy: passed where the rejected
     /// code fails to compile with an error that holds the text its first line states and the
     /// permitted code compiles, failed where the rejected code compiles, and unbuilt where either
-    /// fails otherwise, with `src` built where the fault is the check's own.
+    /// fails otherwise, with `src` built where the fault is the check's own, such as a text every
+    /// error holds.
     fn compile_fail(&mut self, krate: &Path, name: &str) -> RunOutcome {
         let plain = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
         if name.is_empty() || !name.chars().all(plain) {
@@ -136,12 +147,15 @@ impl<'w> Cargo<'w> {
                 "`rejected.rs`'s first line is not `// expect-error: <text>`".to_owned(),
             );
         };
-        let built = match self.build_as_test(krate, &rejected) {
-            Ok(built) => built,
-            Err(reason) => return RunOutcome::Unbuilt { src: false, reason },
-        };
-        match built {
-            Ok(()) => {
+        let own = expected.strip_prefix("error").unwrap_or(expected);
+        if !own.contains(char::is_alphanumeric) {
+            return mistaken(format!(
+                "every error holds `{expected}`, so state the code or the words of the one `rejected.rs` gives"
+            ));
+        }
+        let errors = match self.build_as_test(krate, &rejected) {
+            Ok(Err(errors)) => errors,
+            Ok(Ok(())) => {
                 return RunOutcome::Failed {
                     site: Some(format!(
                         "{}/{}/rejected.rs",
@@ -150,29 +164,33 @@ impl<'w> Cargo<'w> {
                     )),
                 };
             }
-            Err(errors) if !self.src_builds(krate) => {
+            Err(reason) => return RunOutcome::Unanswered(reason),
+        };
+        match self.src_builds(krate) {
+            Ok(true) => {}
+            Ok(false) => {
                 return RunOutcome::Unbuilt {
                     src: false,
                     reason: errors,
                 };
             }
-            Err(errors) if !errors.contains(expected) => {
-                return mistaken(format!(
-                    "`rejected.rs` fails with no error that holds `{expected}`: {errors}"
-                ));
-            }
-            Err(_) => {}
+            Err(reason) => return RunOutcome::Unanswered(reason),
+        }
+        if !errors.contains(expected) {
+            return mistaken(format!(
+                "`rejected.rs` fails with no error that holds `{expected}`: {errors}"
+            ));
         }
         match self.build_as_test(krate, &permitted) {
             Ok(Ok(())) => RunOutcome::Passed,
             Ok(Err(errors)) => mistaken(format!("`permitted.rs` does not compile: {errors}")),
-            Err(reason) => RunOutcome::Unbuilt { src: false, reason },
+            Err(reason) => RunOutcome::Unanswered(reason),
         }
     }
 
     /// Builds `code` as the copy's test target `tests/fair_compile_fail.rs` of the crate at
-    /// `krate`: the compiler's error lines where it does not compile, and why it did not run where
-    /// the build did not end.
+    /// `krate`: the compiler's error lines where it does not compile, without those that only
+    /// count the others, and why it did not run where the build did not end.
     fn build_as_test(&self, krate: &Path, code: &Source) -> Result<Result<(), String>, String> {
         let file = (self.workspace.root().join(krate))
             .join("tests")
@@ -196,18 +214,17 @@ impl<'w> Cargo<'w> {
             cmd.arg("--no-run");
             cmd
         };
-        let end = self.workspace.wait(no_run, BUILD_BOUND);
+        let end = self.answer("build", no_run, BUILD_BOUND);
         Disk::remove_file(&file).map_err(|err| err.to_string())?;
         let end = end?;
         if end.succeeded() {
             return Ok(Ok(()));
         }
-        if end.by().at_bound() {
-            return Err(format!("the build {}", end.by()));
-        }
         let printed = end.printed().err().to_string();
+        let counts = ["error: could not compile", "error: aborting due to"];
         let errors: Vec<&str> = (printed.lines())
             .filter(|line| line.starts_with("error"))
+            .filter(|line| !counts.iter().any(|count| line.starts_with(count)))
             .collect();
         Ok(Err(
             if errors.is_empty() || root_cause(&printed).is_some() {
@@ -218,16 +235,15 @@ impl<'w> Cargo<'w> {
         ))
     }
 
-    /// Whether the crate at `krate` builds its default targets, its tests left out.
-    fn src_builds(&mut self, krate: &Path) -> bool {
+    /// Whether the crate at `krate` builds its default targets, its tests left out; else why the
+    /// build did not end.
+    fn src_builds(&mut self, krate: &Path) -> Result<bool, String> {
         if let Some(built) = self.src_built.get(krate) {
-            return *built;
+            return Ok(*built);
         }
-        let built = (self.workspace)
-            .wait(self.cargo("build", krate), BUILD_BOUND)
-            .is_ok_and(|end| end.succeeded());
-        self.src_built.insert(krate.to_path_buf(), built);
-        built
+        let end = self.answer("build", self.cargo("build", krate), BUILD_BOUND)?;
+        self.src_built.insert(krate.to_path_buf(), end.succeeded());
+        Ok(end.succeeded())
     }
 
     fn command(&self, krate: &Path, target: &TestTarget) -> Command {
@@ -292,21 +308,19 @@ fn env_of(workspace: &ScratchWorkspace, key: &str) -> Option<String> {
     }
 }
 
-/// How the run of the one test `name` ended.
+/// How the run of the one test `name`, which exited, ended: passed where the harness counts one
+/// test passed, whatever stands on the test's own line, and missing where it found none.
 fn outcome(end: &End, name: &str) -> RunOutcome {
     let printed = end.printed().out().to_string();
-    let verdict = printed.lines().find_map(|line| {
-        line.strip_prefix("test ")?
-            .strip_prefix(name)?
-            .strip_prefix(" ... ")
-            .map(str::trim)
-    });
-    match verdict {
-        Some("ok") if end.succeeded() => RunOutcome::Passed,
-        None if end.succeeded() && printed.contains("running 0 tests") => RunOutcome::Missing,
-        _ => RunOutcome::Failed {
+    let says = |said: &str| end.succeeded() && printed.lines().any(|line| line.starts_with(said));
+    if says("test result: ok. 1 passed") {
+        RunOutcome::Passed
+    } else if says("running 0 tests") {
+        RunOutcome::Missing
+    } else {
+        RunOutcome::Failed {
             site: panic_site(&printed, name),
-        },
+        }
     }
 }
 
@@ -347,9 +361,6 @@ pub(crate) fn root_cause(printed: &str) -> Option<&str> {
 
 /// The compiler's first error with its place, else how the build ended.
 fn first_error(end: &End) -> String {
-    if end.by().at_bound() {
-        return format!("the build {}", end.by());
-    }
     let printed = end.printed().err().to_string();
     let mut lines = printed.lines();
     let Some(error) = lines.find(|line| line.starts_with("error")) else {

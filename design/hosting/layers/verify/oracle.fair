@@ -41,15 +41,13 @@ pub fn oracle_carry(disk: map[text, text], derived: map[text, text], asks_nothin
   text,
   text
 ]
-  rule only_a_suite_with_no_question_stays_stale must then (
-    stale_files(result, derived) ⊆ stale_files(disk, derived) ∩ asks_nothing
-  )
+  rule nothing_stays_stale_after_a_carry must then stale_files(result, derived) = {}
   rule no_file_goes_and_only_a_suite_is_written must then (
     keys(disk) ⊆ keys(result)
     ∧ (∀ f ∈ keys(disk) ∖ keys(derived) · lookup(result, f) = lookup(disk, f))
   )
-  rule a_suite_with_no_question_is_not_written must then (
-    ∀ f ∈ asks_nothing · lookup(result, f) = lookup(disk, f)
+  rule a_suite_with_no_question_is_never_started must then (
+    ∀ f ∈ asks_nothing ∖ keys(disk) · f ∉ keys(result)
   )
 
 pub fn vector_failures(suite: Suite, evaluated: map[text, text], trivial: set[text]) → set[text] = (

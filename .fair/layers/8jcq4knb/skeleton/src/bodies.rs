@@ -580,6 +580,25 @@ fn refuse_dropped_stage4_tests_and_fair_leakage(
     todo!()
 }
 
+/// Each test of `items` by its symbol.
+fn tests_by_name(items: Option<&CodeItems>) -> BTreeMap<String, &CodeItem> {
+    todo!()
+}
+
+/// Whether two forms of a test differ at most in layout and comments: their code is one, and so are the attributes that say whether and how it runs.
+fn says_the_same(was: &CodeItem, now: &CodeItem) -> bool {
+    todo!()
+}
+
+/// Whether a `tests` row ties `test` to a node that code carried before this task: a test of standing code, which changes with its node.
+fn tests_carried_code(
+    over: &Over<'_>,
+    path: &RepoPath,
+    test: &CodeItem,
+) -> Result<bool, LayerError> {
+    todo!()
+}
+
 /// Refuses each `none` row the worker added of a node a row places in a file of the crate: whether a node needs no item is the module map's decision, which places it or answers it, never both.
 pub(crate) fn refuse_placed_none(
     task: &TaskOver<'_, Crate>,

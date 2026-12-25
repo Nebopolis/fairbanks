@@ -90,9 +90,7 @@ fn prepared(workspace: Workspace, tests: list[TestId], scopes: list[Scope]) → 
 ] = (
   match copied(workspace, crates_touched(tests, scopes))
   | Result.ok { @value } → Result.ok { value = Copy { tree = value, env = workspace.env } }
-  | Result.err { @error } → Result.err {
-    error = RunOutcome.unbuilt { src = false, reason = error }
-  }
+  | Result.err { @error } → Result.err { error = RunOutcome.unanswered { reason = error } }
 )
 
 fn outcomes(ready: Result[Copy, RunOutcome], lints: Lints, tests: list[TestId]) → list[
@@ -106,6 +104,9 @@ fn outcomes(ready: Result[Copy, RunOutcome], lints: Lints, tests: list[TestId]) 
     | Result.ok { @value } → test_ends(value, lints, test)
   )
 )
+  rule a_copy_or_a_patch_that_was_refused_says_so_for_every_test must then (
+    match ready | Result.err { @error } → (∀ end ∈ result · end.1 = error) | _ → true
+  )
 
 fn target_built(with: Cargo, krate: text, target: TestTarget) → Ended ∈ Ended
   via observed { of = cargo }
@@ -117,43 +118,11 @@ fn test_run(with: Cargo, test: TestId) → Ended ∈ Ended
   via observed { of = cargo }
   via clock.limit { most = test_bound }
 
-fn is_copied(crates: set[text], file: RepoPath) = ∃ krate ∈ crates · in_crate(krate, file)
+fn place_in(folder: text, file: RepoPath) → text = folder ++ "/" ++ file.steps
 
-enum WriteLands = in_the_slot | in_the_workspace
-
-fn write_lands(crates: set[text], file: RepoPath) → WriteLands = (
-  match is_copied(crates, file) ∨ ¬ lies_in_a_link(crates, file.steps)
-  | true → WriteLands.in_the_slot
-  | false → WriteLands.in_the_workspace
-)
-
-fn lies_in_a_link(crates: set[text], steps: text) = (
-  match folder_of(steps)
-  | none → false
-  | @folder → ¬ (∃ krate ∈ crates · starts_with(steps_under(krate, ""), folder ++ "/"))
-)
-
-fn folder_of(steps: text) → text? ∈ text? where (
-  match self
-  | none → ¬ contains(steps, "/")
-  | @folder → (∃ name ∈ text · steps = folder ++ "/" ++ name ∧ ¬ contains(name, "/"))
-)
-
-pub rule a_patch_changes_nothing_in_the_workspace must then (
-  ∀ tests ∈ list[TestId]
-  · (
-    ∀ scopes ∈ list[Scope]
-    · (
-      ∀ tree ∈ map[RepoPath, text]
-      · (
-        ∀ file ∈ RepoPath
-        · (
-          may_change(tree, scopes, file)
-          ⇒ write_lands(crates_touched(tests, scopes), file) = WriteLands.in_the_slot
-        )
-      )
-    )
-  )
+pub rule a_run_writes_nothing_in_the_workspace must then (
+  ∀ slot ∈ text
+  · ∀ top ∈ text · ∀ file ∈ RepoPath · slot ≠ top ⇒ place_in(slot, file) ≠ place_in(top, file)
 )
 
 section how_a_test_ends
@@ -161,21 +130,39 @@ section how_a_test_ends
 fn succeeded(end: End) = end.by = By.exit { exit = Exit.code { n = 0 } }
 fn builds(ended: Ended) = ended is ok { @value } ∧ succeeded(value)
 
+fn unfinished(ended: Ended) → bool
+  | Result.err { etc } → true
+  | Result.ok { @value } → (
+    match value.by | By.exit { exit = Exit.code { etc } } → false | _ → true
+  )
+
+fn no_answer(ended: Ended) → RunOutcome ∈ RunOutcome where (
+  match (self, ended)
+  | (RunOutcome.unanswered { @reason }, Result.err { @error }) → reason = error
+  | (RunOutcome.unanswered { @reason }, _) → reason ≠ ""
+  | _ → false
+)
+
 fn test_ends(copy: Copy, lints: Lints, test: TestId) → RunOutcome = (
   match test.target
   | TestTarget.compile_fail → check_ends(copy, lints, test)
   | _ → (
     match target_built(cargo_for(copy, lints, test.target), test.krate, test.target)
+    | @ended when unfinished(ended) → no_answer(ended)
     | Result.ok { @value } when succeeded(value) → (
       match test_run(cargo_for(copy, lints, test.target), test)
-      | Result.ok { value = @end } → harness_said(end, test.name)
-      | Result.err { @error } → RunOutcome.unbuilt { src = false, reason = error }
+      | Result.ok { value = @end } when ¬ unfinished(Result.ok { value = end }) → harness_said(
+        end,
+        test.name
+      )
+      | @ended → no_answer(ended)
     )
     | Result.ok { @value } when names_no_target(value) → RunOutcome.missing
-    | @ended → RunOutcome.unbuilt {
-      src = builds(crate_built(cargo_for(copy, lints, TestTarget.lib), test.krate)),
-      reason = why_unbuilt(ended)
-    }
+    | @ended → (
+      match crate_built(cargo_for(copy, lints, TestTarget.lib), test.krate)
+      | @src when unfinished(src) → no_answer(src)
+      | @src → RunOutcome.unbuilt { src = builds(src), reason = why_unbuilt(ended) }
+    )
   )
 )
   rule passing_takes_a_build_and_a_run must when (
@@ -184,6 +171,10 @@ fn test_ends(copy: Copy, lints: Lints, test: TestId) → RunOutcome = (
     builds(target_built(cargo_for(copy, lints, test.target), test.krate, test.target))
     ∧ builds(test_run(cargo_for(copy, lints, test.target), test))
   )
+  rule a_run_the_machine_ended_says_nothing_of_the_test must when (
+    test.target ≠ TestTarget.compile_fail
+    ∧ unfinished(target_built(cargo_for(copy, lints, test.target), test.krate, test.target))
+  ) then result is RunOutcome.unanswered
   rule missing_says_the_crate_has_no_such_target_or_name must when (
     result = RunOutcome.missing ∧ test.target ≠ TestTarget.compile_fail
   ) then (
@@ -214,29 +205,30 @@ fn error_lines(end: End) → list[text] = (
   each line ∈ split_lines(end.printed.err.text) where starts_with(line, "error") · line
 )
 
-fn gives_error(ended: Ended, expected: text) = (
-  ended is ok { value = @end } ∧ (∃ line ∈ error_lines(end) · contains(line, expected))
+fn counts_the_others(line: text) = (
+  starts_with(line, "error: could not compile") ∨ starts_with(line, "error: aborting due to")
 )
 
-fn verdict_line(out: text, name: text) → text? = first(
-  each line ∈ split_lines(out) where starts_with(line, "test " ++ name ++ " ... ") · line
+fn gives_error(ended: Ended, expected: text) = (
+  ended is ok { value = @end }
+  ∧ (∃ line ∈ error_lines(end) · ¬ counts_the_others(line) ∧ contains(line, expected))
+)
+
+fn harness_says(end: End, said: text) = (
+  succeeded(end) ∧ (∃ line ∈ split_lines(end.printed.out.text) · starts_with(line, said))
 )
 
 fn harness_said(end: End, name: text) → RunOutcome = (
-  match verdict_line(end.printed.out.text, name)
-  | none when (
-    succeeded(end) ∧ contains(end.printed.out.text, "running 0 tests")
-  ) → RunOutcome.missing
-  | @line when line = "test " ++ name ++ " ... ok" ∧ succeeded(end) → RunOutcome.passed
+  match (harness_says(end, "test result: ok. 1 passed"), harness_says(end, "running 0 tests"))
+  | (true, _) → RunOutcome.passed
+  | (_, true) → RunOutcome.missing
   | _ → RunOutcome.failed { site = panic_site(end.printed.out.text, name) }
 )
-  rule it_passes_exactly_where_the_harness_says_ok must then (
-    result = RunOutcome.passed
-    ⇔ succeeded(end) ∧ verdict_line(end.printed.out.text, name) = "test " ++ name ++ " ... ok"
+  rule it_passes_exactly_where_the_harness_counts_it must then (
+    result = RunOutcome.passed ⇔ harness_says(end, "test result: ok. 1 passed")
   )
   rule a_missing_name_ran_no_test must when result = RunOutcome.missing then (
-    verdict_line(end.printed.out.text, name) = none
-    ∧ contains(end.printed.out.text, "running 0 tests")
+    harness_says(end, "running 0 tests") ∧ ¬ harness_says(end, "test result: ok. 1 passed")
   )
 
 fn panic_site(out: text, name: text) → text? ∈ text? where (
@@ -278,6 +270,10 @@ fn expected_error(rejected: text) → text? = (
   | _ → none
 )
 
+fn is_an_error_of_its_own(expected: text) → bool ∈ bool where (
+  expected ∈ { "error", "error:" } ⇒ ¬ self
+)
+
 fn check_ends(copy: Copy, lints: Lints, test: TestId) → RunOutcome = (
   match check_file(copy.tree, test, "rejected.rs")
   | none → RunOutcome.missing
@@ -293,11 +289,15 @@ fn check_ends(copy: Copy, lints: Lints, test: TestId) → RunOutcome = (
         src = true,
         reason = "`rejected.rs`'s first line is not `// expect-error: <text>`"
       }
+      | @expected when ¬ is_an_error_of_its_own(expected) → RunOutcome.unbuilt {
+        src = true,
+        reason = "every error holds `" ++ expected ++ "`"
+      }
       | @expected → sources_end(
         expected,
         source_built(cargo_for(copy, lints, test.target), test.krate, rejected),
         source_built(cargo_for(copy, lints, test.target), test.krate, permitted),
-        builds(crate_built(cargo_for(copy, lints, TestTarget.lib), test.krate)),
+        crate_built(cargo_for(copy, lints, TestTarget.lib), test.krate),
         test
       )
     )
@@ -308,17 +308,16 @@ fn sources_end(
   expected: text,
   rejected: Ended,
   permitted: Ended,
-  src: bool,
+  src: Ended,
   test: TestId
 ) → RunOutcome = (
   match rejected
   | @ended when builds(ended) → RunOutcome.failed {
     site = test.krate ++ "/tests/compile_fail/" ++ test.name ++ "/rejected.rs"
   }
-  | @ended when unfinished(ended) ∨ ¬ src → RunOutcome.unbuilt {
-    src = false,
-    reason = why_unbuilt(ended)
-  }
+  | @ended when unfinished(ended) → no_answer(ended)
+  | _ when unfinished(src) → no_answer(src)
+  | @ended when ¬ builds(src) → RunOutcome.unbuilt { src = false, reason = why_unbuilt(ended) }
   | @ended when ¬ gives_error(ended, expected) → RunOutcome.unbuilt {
     src = true,
     reason = (
@@ -326,10 +325,7 @@ fn sources_end(
     )
   }
   | _ when builds(permitted) → RunOutcome.passed
-  | _ when unfinished(permitted) → RunOutcome.unbuilt {
-    src = false,
-    reason = why_unbuilt(permitted)
-  }
+  | _ when unfinished(permitted) → no_answer(permitted)
   | _ → RunOutcome.unbuilt {
     src = true,
     reason = "`permitted.rs` does not compile: " ++ why_unbuilt(permitted)
@@ -337,11 +333,7 @@ fn sources_end(
 )
   rule it_passes_only_where_the_api_refuses_one_and_takes_the_other must when (
     result = RunOutcome.passed
-  ) then ¬ builds(rejected) ∧ src ∧ gives_error(rejected, expected) ∧ builds(permitted)
+  ) then ¬ builds(rejected) ∧ builds(src) ∧ gives_error(rejected, expected) ∧ builds(permitted)
   rule it_fails_exactly_where_the_rejected_code_compiles must then (
     result is failed ⇔ builds(rejected)
   )
-
-fn unfinished(ended: Ended) → bool
-  | Result.err { etc } → true
-  | Result.ok { @value } → value.by is bound

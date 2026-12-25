@@ -292,14 +292,78 @@ fn a_verify_that_asks_tlc_fails_where_tlc_does_not_run() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn a_version_that_cannot_be_written_is_reported() {
+fn an_output_that_cannot_be_written_fails_with_its_own_code() {
     use fair_os::{By, Exit};
 
-    let mut version = Command::new("sh");
-    version.args(["-c", "\"$0\" version > /dev/full"]);
-    version.arg(env!("CARGO_BIN_EXE_fairbanks"));
-    let ran = Processes.wait(Run::new(version, BOUND)).unwrap();
-    let said = ran.printed().err().to_string();
-    assert_eq!(*ran.by(), By::Exit(Exit::Code(1)), "{said}");
-    assert!(said.starts_with("fairbanks: "), "{said}");
+    for (line, code, said) in [
+        ("version > /dev/full", 1, "fairbanks: "),
+        ("--version > /dev/full", 1, "fairbanks: "),
+        ("--help > /dev/full", 1, "fairbanks: "),
+        ("design show gone m 2> /dev/full", 1, ""),
+        ("check -C gone design 2> /dev/full", 2, ""),
+        ("no-such-command 2> /dev/full", 2, ""),
+        ("--version", 0, ""),
+    ] {
+        let mut command = Command::new("sh");
+        command.args(["-c", &format!("\"$0\" {line}")]);
+        command.arg(env!("CARGO_BIN_EXE_fairbanks"));
+        let ran = Processes.wait(Run::new(command, BOUND)).unwrap();
+        let err = ran.printed().err().to_string();
+        assert_eq!(*ran.by(), By::Exit(Exit::Code(code)), "{line}: {err}");
+        assert!(err.starts_with(said), "{line}: {err}");
+    }
+}
+
+#[test]
+fn a_name_that_stands_in_a_file_left_out_is_refused_with_that_file() {
+    let scratch = folders();
+    let real = scratch.path().join("real");
+    write(&real.join("design/two.fair"), "# fair\nfn (\n");
+    for args in [
+        &["design", "surface", "design", "--deliverable", "two"][..],
+        &["design", "audit", "design", "--crate", "two"],
+        &["design", "view", "design", "two", "Cargo.toml"],
+    ] {
+        let (passed, printed) = run(args, &real);
+        assert!(
+            !passed && printed.contains("two.fair"),
+            "{args:?}: {printed}"
+        );
+    }
+}
+
+/// `machines` machines over one event enum, each stepping through eight states of its own on its own event.
+fn stepping(machines: usize) -> String {
+    let events: Vec<String> = (0..machines).map(|m| format!("step{m}")).collect();
+    let mut design = vec![format!("# fair 1.0\nenum ev = {}\n", events.join(" | "))];
+    for m in 0..machines {
+        let states: Vec<String> = (0..8).map(|n| format!("s{m}_{n}")).collect();
+        design.push(format!(
+            "enum st{m} = {}\nrecord item{m} {{ state: st{m} }}\nvar it{m}: item{m}\nmachine m{m} over it{m}.state on ev initial s{m}_0\n",
+            states.join(" | ")
+        ));
+        for (n, from) in states.iter().enumerate() {
+            for (nth, event) in events.iter().enumerate() {
+                let to = if nth == m { &states[(n + 1) % 8] } else { from };
+                design.push(format!("  {from} on {event} → {to}\n"));
+            }
+        }
+    }
+    design.concat()
+}
+
+#[test]
+fn a_joint_search_stopped_at_its_limit_does_not_pass() {
+    let scratch = folders();
+    // Eight states to the power of six pass the limit, and to the power of two do not.
+    for (machines, whole) in [(2, true), (6, false)] {
+        let dir = format!("of{machines}");
+        write(
+            &scratch.path().join(&dir).join("project.fair"),
+            &stepping(machines),
+        );
+        let (passed, printed) = run(&["design", "verify", &dir, "--product"], scratch.path());
+        assert_eq!(passed, whole, "{printed}");
+        assert_eq!(printed.contains("stopped at"), !whole, "{printed}");
+    }
 }

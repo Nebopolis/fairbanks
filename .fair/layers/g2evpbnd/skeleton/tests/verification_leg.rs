@@ -61,6 +61,20 @@ fn write_phase2_fixture(root: &std::path::Path, opening: &fair_project::Opening)
     todo!()
 }
 
+/// Runs the oracle's carry over the project at `root` and writes what it wrote, and gives each file it wrote with each `verify.stale` finding left.
+fn oracle_carried(
+    root: &std::path::Path,
+    in_use: &fair_layer::engine::InUse,
+    opening: &fair_project::Opening,
+) -> (Vec<String>, Vec<String>) {
+    todo!()
+}
+
+#[test]
+fn a_suite_with_nothing_left_to_ask_is_written_empty_and_an_absent_one_is_not_made() {
+    todo!()
+}
+
 #[test]
 fn oracle_vectors_reads_transitive_types_boundaries_orders_after_bodies_and_findings_stay_distinct()
 {

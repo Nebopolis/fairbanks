@@ -392,7 +392,8 @@ fn enclosing_cargo_workspace(stop_at: &Path, crate_dir: &Path) -> PathBuf {
     crate_dir.to_path_buf()
 }
 
-fn probe_tool(
+/// Whether cargo runs `tool`: absent where the probe ends with a code of failure, and failed where it does not start or end by itself.
+pub(crate) fn probe_tool(
     (runner, env): (&dyn Runner, &[(String, String)]),
     tool: &'static str,
     cargo_args: &[&str],
