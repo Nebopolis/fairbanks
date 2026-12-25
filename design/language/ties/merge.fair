@@ -1,7 +1,7 @@
 # fair
 use std.sets
 use std.strings
-use language.base { Cell, is_conflict_marker_line }
+use language.base { Cell, NodeKey, ShortHash, is_conflict_marker_line }
 
 section ties_merge_key
 
@@ -200,6 +200,75 @@ rule r_a_group_is_led_by_its_first_key must then (
 rule r_a_conflict_holds_a_mark must then (
   ∀ our_rows, their_rows ∈ list[text]
   · ∀ ours, theirs ∈ text · "=======" ∈ conflict_lines(our_rows, their_rows, ours, theirs)
+)
+
+section confirmed_merge
+
+enum ConfirmedPick = kept { hash: ShortHash? } | dropped
+
+fn confirmed_pick(base: ShortHash?, ours: ShortHash?, theirs: ShortHash?) → ConfirmedPick = (
+  match (ours = theirs ∨ theirs = base, ours = base)
+  | (true, _) → ConfirmedPick.kept { hash = ours }
+  | (_, true) → ConfirmedPick.kept { hash = theirs }
+  | _ → ConfirmedPick.dropped
+)
+
+fn node_confirmed(subject: ConfirmedOf) → NodeKey
+  | ConfirmedOf.tied_item { @tied } → tied.node
+  | ConfirmedOf.whole_node { @node } → node
+
+fn confirmed_at(
+  base: ConfirmedTable,
+  ours: ConfirmedTable,
+  theirs: ConfirmedTable,
+  subject: ConfirmedOf
+) → ConfirmedPick = confirmed_pick(
+  lookup(base.rows, subject),
+  lookup(ours.rows, subject),
+  lookup(theirs.rows, subject)
+)
+
+fn merge_confirmed_matches(
+  ours: ConfirmedTable,
+  base: ConfirmedTable,
+  theirs: ConfirmedTable,
+  out: ConfirmedTable,
+  dropped: set[NodeKey]
+) → bool = (
+  (
+    ∀ subject ∈ ConfirmedOf
+    · (
+      match confirmed_at(base, ours, theirs, subject)
+      | ConfirmedPick.kept { @hash } → lookup(out.rows, subject) = hash
+      | ConfirmedPick.dropped → lookup(out.rows, subject) = none ∧ node_confirmed(subject) ∈ dropped
+    )
+  )
+  ∧ (
+    ∀ node ∈ dropped
+    · (
+      ∃ subject ∈ ConfirmedOf
+      · (
+        node_confirmed(subject) = node
+        ∧ confirmed_at(base, ours, theirs, subject) = ConfirmedPick.dropped
+      )
+    )
+  )
+)
+
+pub rule r_a_confirmation_one_side_changed_is_taken_from_it must then (
+  ∀ was, now ∈ ShortHash?
+  · (
+    confirmed_pick(was, now, was) = ConfirmedPick.kept { hash = now }
+    ∧ confirmed_pick(was, was, now) = ConfirmedPick.kept { hash = now }
+  )
+)
+
+pub rule r_a_confirmation_both_sides_changed_apart_is_dropped must then (
+  ∀ was, ours, theirs ∈ ShortHash?
+  · (
+    confirmed_pick(was, ours, theirs) = ConfirmedPick.dropped
+    ⇔ ours ≠ theirs ∧ ours ≠ was ∧ theirs ≠ was
+  )
 )
 
 section ties_merge_laws

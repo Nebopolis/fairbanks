@@ -24,7 +24,7 @@ use super::refs::Refs;
 use super::shape::Shapes;
 use crate::reader::items::{
     Address, CodeRef, Factory, FactsEntry, FileText, ItemFlags, OwnTokens, Part, RefShape,
-    SelfValues, Tok,
+    SelfValues, Tok, token_hash,
 };
 use crate::reader::symbol::{Step, StepName};
 use crate::reader::{
@@ -927,7 +927,7 @@ impl ItemReading<'_> {
             k if k == ItemKind::TYPE_ALIAS => format!("type {}", member.name),
             _ => format!("const {}", member.name),
         };
-        let shape_hash = fair_base::ShortHash::wide(&format!("macro-member:{sym}"));
+        let shape_hash = token_hash(format_args!("macro-member:{sym}"));
         let item = CodeItem {
             symbol: Some(sym),
             span: span.end..span.end,
@@ -1002,7 +1002,7 @@ impl ItemReading<'_> {
             })
             .unzip();
         let (impl_shape, refs) = macro_impl_shape_and_refs(expanded);
-        let shape_hash = fair_base::ShortHash::wide(&format!("macro-impl:{impl_symbol}"));
+        let shape_hash = token_hash(format_args!("macro-impl:{impl_symbol}"));
         let signature = format!(
             "impl {} for {}",
             expanded.trait_impl.trait_name, expanded.target_name

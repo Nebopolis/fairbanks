@@ -1289,18 +1289,21 @@ fn a_main_checkout_that_ran_a_code_only_job_keeps_another_jobs_design_when_a_thi
         );
     }
 
-    // A ties table the person left holding conflict markers stays as they left it, and the next laying lays every other file.
-    let marked = format!("<<<<<<< the design laid now\n{table_rows}=======\n>>>>>>> your edits\n");
-    write(main, &[(ties, &marked)]);
+    // A table the person left holding conflict markers stays as they left it, and the next laying lays every other file.
+    let marked =
+        |rows: &str| format!("<<<<<<< the design laid now\n{rows}=======\n>>>>>>> your edits\n");
+    let (marked_ids, marked_ties) = (marked(&table), marked(&table_rows));
+    write(main, &[(ids.as_str(), &marked_ids), (ties, &marked_ties)]);
     let (_, finished) = job(
         "four",
         &[("design/four.fair", "# fair\nconst d: int = 4\n")],
     );
     let unsettled = (finished.follows.iter()).any(
-        |following| matches!(&following.took.0, TookAs::Laid(laid) if laid.unsettled == [path(ties)]),
+        |following| matches!(&following.took.0, TookAs::Laid(laid) if laid.unsettled == [ids.clone(), path(ties)]),
     );
     assert!(unsettled, "{finished:?}");
-    assert_eq!(read(&main.join(ties)), marked);
+    assert_eq!(read(&main.join(ids.as_str())), marked_ids);
+    assert_eq!(read(&main.join(ties)), marked_ties);
     assert!(Disk::exists(&main.join("design/four.fair")));
 }
 

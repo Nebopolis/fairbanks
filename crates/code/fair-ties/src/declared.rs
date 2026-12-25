@@ -6,15 +6,25 @@ use fair_code::{CodeFiles, ItemFacts};
 use fair_form::Fault;
 
 use crate::at::{CodeDeliverable, FileAt};
-use crate::tie::accepted_headers;
+use crate::tie::{RowFault, accepted_headers};
 use crate::ties::TiesTable;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Unread {
-    Marked { lines: Vec<std::num::NonZeroU32> },
+    Marked {
+        lines: Vec<std::num::NonZeroU32>,
+    },
     NotText,
-    Version { found: Option<String> },
-    Confirmed { line: std::num::NonZeroU32 },
+    Version {
+        found: Option<String>,
+    },
+    Confirmed {
+        line: std::num::NonZeroU32,
+    },
+    Row {
+        line: std::num::NonZeroU32,
+        why: RowFault,
+    },
 }
 
 /// Why a ties file could not be parsed.
@@ -39,15 +49,16 @@ fair_base::error!(Unresolved(Unread): fair_base::Cited {
     Unread::Marked { lines } => [
         "it holds git's conflict markers at lines ",
         each(lines, ", ", |line| [text(line)]),
-        ": keep one side's rows of each block and remove the markers",
+        ": keep one side's rows of each block and remove the markers. Where git merged its lines, `fairbanks merge setup` and then `git checkout --merge` of the file merge it by row",
     ],
     Unread::NotText => ["it is not UTF-8 text"],
     Unread::Confirmed { line } => [
         "line ",
         text(line),
-        " does not read: line 1 is `# fair-confirmed 1` and each later line a node, a file, an item and a hash, each item once, split by tabs",
+        " does not read: line 1 is `# fair-confirmed 1` and each later line a node, a file, an item and a hash, each item once, split by tabs. Where a merge of its lines wrote it, run `fairbanks merge setup` and merge again",
     ],
-    Unread::Version { found: None } => ["line 1 must be ", text(accepted_headers())],
+    Unread::Row { line, why } => ["line ", text(line), ": ", source(why)],
+    Unread::Version { found: None } =>["line 1 must be ", text(accepted_headers())],
     Unread::Version { found: Some(found) } => [
         "it declares ties version ",
         text(found),

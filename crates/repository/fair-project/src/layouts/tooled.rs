@@ -1236,9 +1236,9 @@ fn lays(checkout: &Git, tree: &TreeId) -> [RefMove; 2] {
 /// it again; it holds back no other file. Where any edit is not taken,
 /// each table the person changed is written as its rows merge by
 /// [`Snapshot::tables_merged`], never left, and the record names the
-/// design's table, but a ties table the person left holding conflict
-/// markers, which stays as they left it. A file the checkout lacks that the
-/// base held is a removal.
+/// design's table, but a table the person left holding conflict markers or
+/// an ids line that does not read, which stays as they left it. A file the
+/// checkout lacks that the base held is a removal.
 struct Laying {
     /// The files git access moves.
     files: Vec<FileMove>,

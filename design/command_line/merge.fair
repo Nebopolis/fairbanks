@@ -1,0 +1,23 @@
+# fair
+use std.cli
+use repository.project { TableMerge }
+
+section merges
+
+pub enum MergeOp =
+  | setup { dir: path via cli.positional }
+  | driver {
+    base: path via cli.positional,
+    ours: path via cli.positional,
+    theirs: path via cli.positional,
+    path: path via cli.positional
+  }
+
+fn by_git(line: Line) → bool
+  | Line.asks { command = Command.merge { op = MergeOp.driver { etc } } } → true
+  | _ → false
+
+fn exit_of_merge(merged: TableMerge?) → ExitCode
+  | TableMerge.settled → 0
+  | TableMerge.met → 1
+  | _ → 2

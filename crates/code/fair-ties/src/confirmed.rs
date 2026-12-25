@@ -1,6 +1,6 @@
 //! The table of what each tied item was when someone last confirmed its tie, kept beside the ties table so its readers read that table as before.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::io;
 use std::num::NonZeroU32;
@@ -47,9 +47,18 @@ enum Of {
     Node(NodeKey),
 }
 
+impl Of {
+    fn node(&self) -> NodeKey {
+        match self {
+            Of::Item(of) => of.node,
+            Of::Node(node) => *node,
+        }
+    }
+}
+
 /// The hash of each confirmed item's code, and of what someone saw of each node they compared with its code.
 ///
-/// The text holds one row a line with an empty line between rows, so that git merges changes of different rows.
+/// The text holds one row a line with an empty line between rows, so that a merge of its lines keeps changes of rows that stand apart.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConfirmedTable {
     rows: BTreeMap<Of, ShortHash>,
@@ -78,10 +87,37 @@ impl ConfirmedTable {
         self.rows.insert(Of::Node(node), seen);
     }
 
+    /// Merges the rows `theirs` changed since `base` into this table, ours, and gives the nodes of the rows it drops.
+    ///
+    /// A row that both sides changed apart is dropped: each side confirmed code of its own, and nobody saw what the two give together.
+    #[must_use]
+    pub fn merged(
+        &self,
+        base: &ConfirmedTable,
+        theirs: &ConfirmedTable,
+    ) -> (ConfirmedTable, BTreeSet<NodeKey>) {
+        let mut rows = BTreeMap::new();
+        let mut dropped = BTreeSet::new();
+        for of in self.rows.keys().chain(theirs.rows.keys()) {
+            let [was, own, other] = [base, self, theirs].map(|table| table.rows.get(of));
+            let kept = if own == other || other == was {
+                own
+            } else if own == was {
+                other
+            } else {
+                dropped.insert(of.node());
+                None
+            };
+            if let Some(hash) = kept {
+                rows.insert(of.clone(), *hash);
+            }
+        }
+        (ConfirmedTable { rows }, dropped)
+    }
+
     /// Drops each row of an item whose tie `ties` no longer holds.
     pub fn retain_tied(&mut self, ties: &impl TieRows) {
-        let held: std::collections::BTreeSet<TiedItem> =
-            ties.rows().filter_map(TiedItem::of).collect();
+        let held: BTreeSet<TiedItem> = ties.rows().filter_map(TiedItem::of).collect();
         self.rows.retain(|of, _| match of {
             Of::Item(of) => held.contains(of),
             Of::Node(_) => true,

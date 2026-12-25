@@ -36,6 +36,8 @@ pub(crate) enum Command {
     /// folder that holds no design yet, and it fails when it states nothing
     /// there.
     Lift(LiftArgs),
+    /// Have git merge the tables of a design by row.
+    Merge(MergeArgs),
     /// Commit a tooled job's local files on its design branch.
     ///
     /// Git ignores those files. With no path it takes every local file that
@@ -158,6 +160,44 @@ pub(crate) enum Command {
 pub(crate) struct DesignArgs {
     #[command(subcommand)]
     pub(crate) op: DesignOp,
+}
+
+/// `merge`: git's merge of the ids, ties and confirmed tables under a design's `meta/`.
+#[derive(Args)]
+pub(crate) struct MergeArgs {
+    #[command(subcommand)]
+    pub(crate) op: MergeOp,
+}
+
+/// An op of `merge`.
+#[derive(Subcommand)]
+pub(crate) enum MergeOp {
+    /// Write the config that has git merge the tables by row in a repository.
+    ///
+    /// Every checkout of the repository shares the config. Git reads which
+    /// files to merge so from `.gitattributes`, and this prints the lines to
+    /// add where it names none. `design fmt` and each design op that writes
+    /// do the same where `.gitattributes` names them.
+    Setup {
+        /// A folder of the repository, or a bare one.
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+    },
+    /// Merge one table, as git runs it.
+    ///
+    /// Writes the merge over OURS. It exits 0 when every row is settled, 1
+    /// when it leaves rows between conflict markers, and 2, with OURS as it
+    /// was, when a version does not read.
+    Driver {
+        /// The table as both sides last shared it (git's `%O`).
+        base: PathBuf,
+        /// The table of the side merged into (git's `%A`).
+        ours: PathBuf,
+        /// The table of the side merged in (git's `%B`).
+        theirs: PathBuf,
+        /// The table's path in the repository (git's `%P`).
+        path: PathBuf,
+    },
 }
 
 /// What `lift` reads: the design folder, what to lift, and an index of the code.
