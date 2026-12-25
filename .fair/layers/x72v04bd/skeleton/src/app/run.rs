@@ -23,6 +23,11 @@ pub(crate) fn main() -> ExitCode {
     todo!()
 }
 
+/// Prints the help or the version a line asks for, or why the line does not read, and gives its exit code. Help or a version that could not be printed fails.
+fn answer_line(unrun: &clap::Error) -> ExitCode {
+    todo!()
+}
+
 /// The exit code of a command that says whether it passed.
 fn exit(result: Result<bool, Error>) -> ExitCode {
     todo!()

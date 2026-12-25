@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use fair_base::{Digest, Files as _, RepoEntry, RepoPath, TreeId};
+use fair_form::Json;
 use fair_os::{Disk, FileStream, WholeFile as _, WorkingTree};
 
 use crate::RunError;
@@ -11,6 +12,8 @@ use fair_project::{ProjectCommit, ProjectError, Repository, Snapshot, Worktree};
 const WORKTREE_INCLUDE: &str = ".worktreeinclude";
 /// The pool's folder in its checkout's own git directory.
 const POOL: &str = "fair-check-pool";
+/// The extension of the list, beside a slot, of the files its last stage copied in.
+const COPIED: &str = "copied";
 /// The shared build target's folder in the common git directory.
 const TARGET: &str = "fair-target";
 
@@ -42,7 +45,7 @@ impl Pool {
         todo!()
     }
 
-    /// Brings the slot checkout `slot` to `tree` on `commit`, read through `worktree`: files the tree changes or removes are written or removed and the rest stay, so a check's build output is reused; a file a killed stage or a check left goes, ignored files such as `target` stay; the ignored files the checkout's `.worktreeinclude` names are copied in from it, and the files of the tree's `ephemeral` entries from the job's checkout `job`, as they stand; and git run in the slot sees the repository as that checkout does.
+    /// Brings the slot checkout `slot` to `tree` on `commit`, read through `worktree`: files the tree changes or removes are written or removed and the rest stay, so a check's build output is reused; a file a killed stage or a check left goes, ignored files such as `target` stay; the ignored files the checkout's `.worktreeinclude` names are copied in from it, and the files of the tree's `ephemeral` entries from the job's checkout `job`, as they stand; one an earlier stage copied in that this one does not goes; and git run in the slot sees the repository as that checkout does.
     ///
     /// # Errors
     /// When git or a write fails.
@@ -80,10 +83,11 @@ fn included_file(path: &Path) -> Result<Digest, RunError> {
 }
 
 impl Included {
-    /// Git keeps ignored files on slot reuse, including deleted ephemeral inputs.
+    /// Removes from `slot` each file of `copied`, which an earlier stage copied in, and each under the `ephemeral` entries, that this stage does not copy and the tree does not hold: git keeps ignored files on slot reuse.
     fn remove_stale(
         &self,
         slot: &Path,
+        copied: Vec<RepoPath>,
         ephemeral: &[RepoEntry],
         snapshot: &Snapshot<'_>,
     ) -> Result<(), RunError> {
@@ -111,6 +115,16 @@ mod tests {
     use fair_layer::engine::InUse;
     use fair_os::{Processes, Run, Runner as _, Scratch};
     use fair_project::{GitCaller, Identity, Opening};
+
+    /// A repository in `dir` with one commit, whose git leaves out what `ignored` names.
+    fn repo_at(dir: &Path, ignored: &str) -> (Repository, fair_project::ViewCommit) {
+        todo!()
+    }
+
+    #[test]
+    fn a_slot_holds_no_ignored_file_the_checkout_no_longer_names() {
+        todo!()
+    }
 
     #[test]
     fn an_ephemeral_folders_file_reaches_a_staged_slot_and_changing_it_changes_the_key() {

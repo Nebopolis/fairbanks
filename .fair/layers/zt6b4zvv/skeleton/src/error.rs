@@ -33,6 +33,11 @@ fair_base::error!(Error: <fair_protocol::Error as fair_base::TypedText>::Ref {
     Error::Os(err) => [source(err)],
 });
 
+/// Says `why` on this process's error output, for whoever reads it. An error output nobody reads stops nothing.
+pub fn warn(why: impl std::fmt::Display) {
+    todo!()
+}
+
 impl From<fair_agent::AgentError> for Error {
     fn from(err: fair_agent::AgentError) -> Error {
         todo!()

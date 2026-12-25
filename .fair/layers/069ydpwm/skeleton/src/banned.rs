@@ -1,5 +1,8 @@
 //! The methods and types a repository's `clippy.toml` bans, read from its text.
 
+use fair_form::{Fault, Format as _, Toml};
+use serde::Deserialize;
+
 /// A method or type `clippy.toml` bans: its path, why, and which list bans it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -21,29 +24,40 @@ pub enum BanKind {
     Type,
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum TomlTok {
-    Ident(String),
-    Str(String),
-    Eq,
-    LBracket,
-    RBracket,
-    LBrace,
-    RBrace,
-    Comma,
-    Other,
+/// The lists of `clippy.toml` that ban a method or a type.
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+struct BanLists {
+    #[serde(default)]
+    disallowed_methods: Vec<BanEntry>,
+    #[serde(default)]
+    disallowed_types: Vec<BanEntry>,
 }
 
-/// Each method and type the `clippy.toml` text `toml` bans, in the order written: each bare
-/// string of `disallowed-methods` and `disallowed-types`, and each inline table's `path` with its
+/// An entry of a list: a bare path, or a table that may say why.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum BanEntry {
+    Path(String),
+    Table {
+        path: String,
+        reason: Option<String>,
+    },
+}
+
+impl BanEntry {
+    fn banned(self, kind: BanKind) -> Banned {
+        todo!()
+    }
+}
+
+/// Each method the `clippy.toml` text `toml` bans, then each type, in the order its list has them: each bare
+/// string of `disallowed-methods` and `disallowed-types`, and each table's `path` with its
 /// `reason`.
-#[must_use]
-pub fn banned(toml: &str) -> Vec<Banned> {
-    todo!()
-}
-
-/// The tokens of a TOML text, as far as the lists of bans need them.
-fn tokenize(src: &str) -> Vec<TomlTok> {
+///
+/// # Errors
+/// The text is no TOML, or one of the lists holds an entry clippy does not take.
+pub fn banned(toml: &str) -> Result<Vec<Banned>, Fault> {
     todo!()
 }
 

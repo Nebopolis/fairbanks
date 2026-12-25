@@ -109,6 +109,8 @@ pub(crate) struct DocConfig {
     pub(crate) coverage: DocCoverage,
     /// Index filename inside a folder deliverable (`index`, default `README.md`).
     pub(crate) index_name: RepoPath,
+    /// What the deliverable gives as `index` where that names no Markdown file inside a folder.
+    pub(crate) index_refused: Option<String>,
     /// Sibling deliverables explicitly indexed (`indexes`).
     pub(crate) indexes: BTreeSet<PartKey>,
     /// Covered items, sections, or folders excluded (`exclude`).
@@ -119,6 +121,11 @@ pub(crate) struct DocConfig {
     pub(crate) polish: bool,
     /// Check codes whose findings on covered nodes appear in prose (`findings`).
     pub(crate) findings: BTreeSet<fair_lang::CheckCode>,
+}
+
+/// The path `rel` gives, where it names a Markdown file inside a folder.
+fn markdown_inside(rel: &str) -> Option<RepoPath> {
+    todo!()
 }
 
 impl DocConfig {
@@ -175,6 +182,11 @@ impl DocTarget {
 
     /// Whether this deliverable ships a multi-page folder.
     pub(crate) const fn is_folder(&self) -> bool {
+        todo!()
+    }
+
+    /// Why the deliverable's folder can hold no plan: its `index` names no Markdown file inside it, which every plan must hold.
+    pub(crate) fn index_refusal(&self) -> Option<fair_lang::FindingWords> {
         todo!()
     }
 

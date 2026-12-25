@@ -170,6 +170,11 @@ impl Overlay {
         todo!()
     }
 
+    /// Whether the change adds no error, so the check lets it be written.
+    fn stands(&self) -> bool {
+        todo!()
+    }
+
     /// Its verdict's word.
     fn verdict(&self) -> &'static str {
         todo!()
@@ -189,7 +194,7 @@ impl ToolSaid {
         todo!()
     }
 
-    /// Whether it answered of the whole design, for an edit, whether its check let it be written, and for a `same`, whether the change lost no code item.
+    /// Whether it answered of the whole design, for an edit made or tried, whether its check lets it be written, and for a `same`, whether the change lost no code item.
     #[must_use]
     pub fn ok(&self) -> bool {
         todo!()

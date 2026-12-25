@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::process::Command;
 
 use fair_os::{Disk, FileLock, WholeFile as _};
 use serde::{Deserialize, Serialize};
@@ -43,8 +44,10 @@ pub(crate) fn deferred_doc_rustflags() -> String {
     todo!()
 }
 
-/// The variable that points cargo at the shared target.
-pub(crate) const TARGET_DIR: &str = "CARGO_TARGET_DIR";
+/// The folder of the shared target that holds a build folder for each workspace of the repository, at the workspace's path in the checkout.
+const WORKSPACES: &str = "fair-builds/workspaces";
+/// The folder of the shared target that holds, at each slot checkout's own full path, a link to [`WORKSPACES`].
+const SLOTS: &str = "fair-builds/slots";
 /// The shared target's log of the builds made in it, which is also its lock.
 const LOG: &str = "fair-built";
 /// The file that marks a folder as a cache. Cargo writes it only in a target it makes, and a cleaner of old builds looks for it.
@@ -81,12 +84,22 @@ impl Log {
     }
 }
 
+/// Points cargo, wherever `command` runs it, at the shared target `target`. What a build leaves for others goes there; what it works with goes to a folder of its workspace's own, since cargo tells packages apart by their path in their workspace and would take one workspace's build of a package for another's of the same name.
+pub(crate) fn build_in(command: &mut Command, target: &Path) {
+    todo!()
+}
+
+/// Links the slot checkout `checkout` to the build folders that every slot shares in `target`.
+fn link_slot(target: &Path, checkout: &Path) -> Result<(), RunError> {
+    todo!()
+}
+
 /// What a build finds ahead of it in the shared target at `target`.
 pub(crate) fn ahead(target: &Path) -> Ahead {
     todo!()
 }
 
-/// Takes the shared target at `target` for a build of the slot checkout `checkout`, staged as `staged` from a checkout of `worktree`'s repository: waits in its line as `asks` says, empties a target grown past `cap` every few builds, and stamps as just written each file of the checkout that differs from a tree built since the checkout's own last build, every file when the log does not reach back to that build, so cargo never takes another checkout's build of a path package for this one's.
+/// Takes the shared target at `target` for a build of the slot checkout `checkout`, staged as `staged` from a checkout of `worktree`'s repository: waits in its line as `asks` says, empties a target grown past `cap` every few builds, and stamps as just written each file of the checkout that differs from a tree built since the checkout's own last build, every file when the log does not reach back to that build, so cargo never takes another checkout's build of a path package for this one's. The checkout is linked to the build folders the slots share.
 pub(crate) fn take(
     target: &Path,
     checkout: &Path,
@@ -115,7 +128,9 @@ fn stamp(dir: &Path) -> Result<(), RunError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{builds, is_clippy};
+    use fair_os::{Disk, Scratch};
+
+    use super::{SLOTS, WORKSPACES, builds, empty, is_clippy, link_slot};
 
     fn args(words: &[&str]) -> Vec<String> {
         todo!()
@@ -123,6 +138,11 @@ mod tests {
 
     #[test]
     fn cargo_subcommand_skips_value_taking_global_flags_and_toolchains() {
+        todo!()
+    }
+
+    #[test]
+    fn slots_share_a_workspaces_build_folder_and_an_emptied_target_is_linked_again() {
         todo!()
     }
 }
