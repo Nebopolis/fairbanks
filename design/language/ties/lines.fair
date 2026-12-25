@@ -1,0 +1,479 @@
+# fair
+use std.strings
+use language.base {
+  Cell,
+  InDeliverable,
+  NodeKey,
+  RepoPath,
+  is_node_key,
+  is_plain_steps,
+  is_valid_cell
+}
+
+section ties_row_parts
+
+fn row_text(held: Held[Tie, Stamp?]) → text = line_text(cells_of(parts_of(held)))
+
+fn link_text(tie: Tie) → text = (
+  match link_cells(link_parts(tie))
+  | @row → strings.join([row.node, row.target, row.item, row.role], "\t")
+)
+
+fn row_read(line: text) → Result[Held[Tie, Stamp?], RowFault] = (
+  match cells_read(line)
+  | none → Result.err { error = RowFault.cells }
+  | @row → (
+    match parts_read(row)
+    | Result.err { @error } → Result.err { error }
+    | Result.ok { value = @parts } → (
+      match row_of_parts(parts)
+      | Result.err { @error } → Result.err { error = RowFault.link { fault = error } }
+      | Result.ok { value = @held } → Result.ok { value = held }
+    )
+  )
+)
+
+record LinkParts { node: NodeKey?, role: TieRole, target: Target?, item: Cell? } where fits_role(
+  target,
+  role
+)
+
+record LookParts { recorder: Recorder, stamp: Stamp?, reason: Cell? }
+
+record RowParts { link: LinkParts, look: LookParts }
+
+record Target { deliverable: NodeKey, place: Place? }
+
+fn fits_role(target: Target?, role: TieRole) → bool = (
+  match target | none → true | @at → at.place is heading ⇔ role = role_page
+)
+
+fn parts_of(held: Held[Tie, Stamp?]) → RowParts = RowParts {
+  link = link_parts(held.tie),
+  look = LookParts { recorder = held.tie.made_by, stamp = held.stamp, reason = held.tie.row_reason }
+}
+
+fn link_parts(tie: Tie) → LinkParts = LinkParts {
+  node = tie.node(),
+  role = tie.role(),
+  target = target_of(tie),
+  item = tie.item()
+}
+
+fn target_of(tie: Tie) → Target? = (
+  match (tie.file(), tie.holder)
+  | (@file, _) when file ≠ none → Target {
+    deliverable = file.deliverable,
+    place = Place.file { path = file.path }
+  }
+  | (_, TieHolder.node { @link, etc }) → (
+    match link.inner
+    | LinkShape.page { @page, @heading } → Target {
+      deliverable = page,
+      place = Place.heading { text = heading }
+    }
+    | LinkShape.no_code { @deliverable } → (
+      match deliverable | none → none | @key → Target { deliverable = key, place = none }
+    )
+    | _ → none
+  )
+  | (_, _) → none
+)
+
+fn row_of_parts(parts: RowParts) → Result[Held[Tie, Stamp?], LinkFault] = (
+  match Tie.of(
+    parts.link.node,
+    parts.link.role,
+    match parts.link.target | none → none | @at → (at.deliverable, at.place),
+    parts.link.item,
+    parts.look.recorder,
+    parts.look.reason
+  )
+  | Result.err { @error } → Result.err { error }
+  | Result.ok { value = @tie } → Result.ok {
+    value = Held { tie, stamp = effective_stamp(tie, parts.look.stamp) }
+  }
+)
+
+rule r_the_parts_make_the_row must then (
+  ∀ held ∈ Held[Tie, Stamp?]
+  · (
+    row_of_parts(parts_of(held))
+    = Result.ok { value = Held { tie = held.tie, stamp = effective_stamp(held.tie, held.stamp) } }
+  )
+)
+
+section ties_cells
+
+record LinkCells { node: text, target: text, item: text, role: text }
+
+record LookCells { recorder: text, stamp: text, reason: text }
+
+record RowCells { link: LinkCells, look: LookCells }
+
+fn cells_of(parts: RowParts) → RowCells = RowCells {
+  link = link_cells(parts.link),
+  look = look_cells(parts.look)
+}
+
+fn link_cells(link: LinkParts) → LinkCells = LinkCells {
+  node = node_word(link.node),
+  target = target_word(link.target),
+  item = item_word(link.item),
+  role = role_word(link.role)
+}
+
+fn look_cells(look: LookParts) → LookCells = LookCells {
+  recorder = recorder_word(look.recorder),
+  stamp = stamp_word(look.stamp),
+  reason = item_word(look.reason)
+}
+
+fn parts_read(row: RowCells) → Result[RowParts, RowFault] = (
+  match (link_read(row.link), look_read(row.look))
+  | (Result.err { @error }, _) → Result.err { error }
+  | (_, Result.err { @error }) → Result.err { error }
+  | (Result.ok { value = @link }, Result.ok { value = @look }) → Result.ok {
+    value = RowParts { link, look }
+  }
+)
+
+fn link_read(row: LinkCells) → Result[LinkParts, RowFault] = (
+  match (node_read(row.node), role_read(row.role))
+  | (Result.err { @error }, _) → Result.err { error }
+  | (_, Result.err { @error }) → Result.err { error }
+  | (Result.ok { value = @node }, Result.ok { value = @role }) → (
+    match (target_read(role, row.target), cell_read(row.item))
+    | (Result.err { @error }, _) → Result.err { error }
+    | (_, Result.err { @error }) → Result.err { error }
+    | (Result.ok { value = @target }, Result.ok { value = @item }) → Result.ok {
+      value = LinkParts { node, role, target, item }
+    }
+  )
+)
+
+fn look_read(row: LookCells) → Result[LookParts, RowFault] = (
+  match (recorder_read(row.recorder), stamp_read(row.stamp), cell_read(row.reason))
+  | (Result.err { @error }, _, _) → Result.err { error }
+  | (_, Result.err { @error }, _) → Result.err { error }
+  | (_, _, Result.err { @error }) → Result.err { error }
+  | (
+    Result.ok { value = @recorder },
+    Result.ok { value = @stamp },
+    Result.ok { value = @reason }
+  ) → Result.ok { value = LookParts { recorder, stamp, reason } }
+)
+
+rule r_a_page_link_reads_as_written must then (
+  ∀ link ∈ LinkParts
+  · link.role = role_page ⇒ link_read(link_cells(link)) = Result.ok { value = link }
+)
+
+rule r_a_link_of_no_page_reads_as_written must then (
+  ∀ link ∈ LinkParts
+  · link.role ≠ role_page ⇒ link_read(link_cells(link)) = Result.ok { value = link }
+)
+
+rule r_a_look_reads_as_written must then (
+  ∀ look ∈ LookParts · look_read(look_cells(look)) = Result.ok { value = look }
+)
+
+rule r_a_row_reads_as_its_halves_do must then (
+  ∀ row ∈ RowCells
+  · (
+    ∀ link ∈ LinkParts
+    · (
+      ∀ look ∈ LookParts
+      · (
+        link_read(row.link) = Result.ok { value = link }
+        ∧ look_read(row.look) = Result.ok { value = look }
+        ⇔ parts_read(row) = Result.ok { value = RowParts { link, look } }
+      )
+    )
+  )
+)
+
+rule r_a_joined_word_holds_a_tab_only_where_a_part_does must then (
+  ∀ left, right ∈ text
+  · (
+    ¬ strings.contains(left, "\t") ∧ ¬ strings.contains(right, "\t")
+    ⇒ ¬ strings.contains(left ++ ":" ++ right, "\t")
+  )
+)
+  via upto { size = 3 }
+
+rule r_a_look_holds_a_tab_only_where_its_stamp_does must then (
+  ∀ look ∈ LookParts
+  · (
+    (
+      match look.stamp
+      | none → true
+      | @saved → ¬ strings.contains(saved.node.hex, "\t") ∧ ¬ strings.contains(saved.item.hex, "\t")
+    )
+    ⇒ look_has_no_tab(look_cells(look))
+  )
+)
+
+fn listed(row: RowCells) → list[text] = (
+  [row.link.node, row.link.target, row.link.item, row.link.role, row.look.recorder]
+  ++ (
+    match (row.look.stamp, row.look.reason)
+    | ("", "") → []
+    | (@stamp, "") → [stamp]
+    | (@stamp, @reason) → [stamp, reason]
+  )
+)
+
+fn from_list(cells: list[text]) → RowCells?
+  | [@node, @target, @item, @role] → row_cells(node, target, item, role, "", "", "")
+  | [@node, @target, @item, @role, @recorder] → row_cells(
+    node,
+    target,
+    item,
+    role,
+    recorder,
+    "",
+    ""
+  )
+  | [@node, @target, @item, @role, @recorder, @stamp] → row_cells(
+    node,
+    target,
+    item,
+    role,
+    recorder,
+    stamp,
+    ""
+  )
+  | [@node, @target, @item, @role, @recorder, @stamp, @reason] → row_cells(
+    node,
+    target,
+    item,
+    role,
+    recorder,
+    stamp,
+    reason
+  )
+  | _ → none
+
+fn row_cells(
+  node: text,
+  target: text,
+  item: text,
+  role: text,
+  recorder: text,
+  stamp: text,
+  reason: text
+) → RowCells = RowCells {
+  link = LinkCells { node, target, item, role },
+  look = LookCells { recorder, stamp, reason }
+}
+
+rule r_cells_read_as_listed must then ∀ row ∈ RowCells · from_list(listed(row)) = row
+
+fn line_text(row: RowCells) → text = strings.join(listed(row), "\t")
+
+fn cells_read(line: text) → RowCells? = from_list(each word ∈ split_at(line, "\t") · trim(word))
+
+fn link_has_no_tab(row: LinkCells) → bool = (
+  ¬ strings.contains(row.node, "\t")
+  ∧ ¬ strings.contains(row.target, "\t")
+  ∧ ¬ strings.contains(row.item, "\t")
+  ∧ ¬ strings.contains(row.role, "\t")
+)
+
+fn look_has_no_tab(row: LookCells) → bool = (
+  ¬ strings.contains(row.recorder, "\t")
+  ∧ ¬ strings.contains(row.stamp, "\t")
+  ∧ ¬ strings.contains(row.reason, "\t")
+)
+
+fn is_trimmed(row: RowCells) → bool = (
+  trim(row.link.node) = row.link.node
+  ∧ trim(row.link.target) = row.link.target
+  ∧ trim(row.link.item) = row.link.item
+  ∧ trim(row.link.role) = row.link.role
+  ∧ trim(row.look.recorder) = row.look.recorder
+  ∧ trim(row.look.stamp) = row.look.stamp
+  ∧ trim(row.look.reason) = row.look.reason
+)
+
+rule r_what_is_joined_splits_again must then (
+  ∀ parts ∈ list[text]
+  · (
+    ∀ mark ∈ text
+    · (
+      is_split(parts, strings.join(parts, mark), mark)
+      ⇒ split_at(strings.join(parts, mark), mark) = parts
+    )
+  )
+)
+
+rule r_a_line_splits_into_its_cells must then (
+  ∀ row ∈ RowCells
+  · (
+    link_has_no_tab(row.link) ∧ look_has_no_tab(row.look)
+    ⇒ is_split(listed(row), line_text(row), "\t")
+  )
+)
+
+rule r_trimmed_cells_read_as_listed must then (
+  ∀ row ∈ RowCells · is_trimmed(row) ⇒ from_list(each word ∈ listed(row) · trim(word)) = row
+)
+
+fn split_at(whole: text, mark: text) → list[text] ∈ list[text] where (
+  is_split(self, whole, mark) ∧ (∀ other ∈ list[text] · is_split(other, whole, mark) ⇒ other = self)
+)
+
+fn is_split(parts: list[text], whole: text, mark: text) → bool = (
+  parts ≠ [] ∧ strings.join(parts, mark) = whole ∧ (∀ part ∈ parts · ¬ strings.contains(part, mark))
+)
+
+section ties_cell_words
+
+fn file_read(word: text) → FileAt? ∈ FileAt? where (
+  match self
+  | none → (∀ key ∈ NodeKey · ∀ path ∈ InDeliverable · word ≠ key ++ ":" ++ path.path.steps)
+  | @file → word = file.deliverable ++ ":" ++ file.path.path.steps
+)
+
+fn page_read(word: text) → (NodeKey, Cell)? ∈ (NodeKey, Cell)? where (
+  match self
+  | none → (∀ page ∈ NodeKey · ∀ heading ∈ Cell · word ≠ page ++ ":" ++ heading.text)
+  | (@page, @heading) → word = page ++ ":" ++ heading.text
+)
+
+fn stamped(word: text) → Stamp? ∈ Stamp? where (
+  match self
+  | none → (∀ stamp ∈ Stamp · word ≠ stamp.node.hex ++ "." ++ stamp.item.hex)
+  | @stamp → word = stamp.node.hex ++ "." ++ stamp.item.hex
+)
+
+fn node_word(node: NodeKey?) → text
+  | none → "."
+  | @key → key
+
+fn node_read(word: text) → Result[NodeKey?, RowFault] = (
+  match (word = ".", is_node_key(word))
+  | (true, _) → Result.ok { value = none }
+  | (_, true) → Result.ok { value = word }
+  | (_, _) → Result.err { error = RowFault.node }
+)
+
+fn target_word(target: Target?) → text = (
+  match target
+  | none → ""
+  | @at → (
+    match at.place
+    | none → at.deliverable
+    | Place.file { @path } → at.deliverable ++ ":" ++ path.path.steps
+    | Place.heading { @text } → at.deliverable ++ ":" ++ text.text
+  )
+)
+
+fn target_read(role: TieRole, word: text) → Result[Target?, RowFault] = (
+  match word
+  | "" → Result.ok { value = none }
+  | _ → (
+    match some_target(role, word)
+    | none → Result.err { error = RowFault.target }
+    | @target → Result.ok { value = target }
+  )
+)
+
+fn some_target(role: TieRole, word: text) → Target? = (
+  match role = role_page
+  | true → (
+    match page_read(word)
+    | none → none
+    | (@page, @heading) → Target { deliverable = page, place = Place.heading { text = heading } }
+  )
+  | false → (
+    match file_read(word)
+    | none → (
+      match is_node_key(word) | true → Target { deliverable = word, place = none } | false → none
+    )
+    | @file → Target { deliverable = file.deliverable, place = Place.file { path = file.path } }
+  )
+)
+
+fn item_word(item: Cell?) → text
+  | none → ""
+  | @cell → cell.text
+
+fn cell_read(word: text) → Result[Cell?, RowFault] = (
+  match (word = "", is_valid_cell(word))
+  | (true, _) → Result.ok { value = none }
+  | (_, true) → Result.ok { value = Cell { text = word } }
+  | (_, _) → Result.err { error = RowFault.cells }
+)
+
+fn role_word(role: TieRole) → text = (
+  match role.inner
+  | RoleKind.code { role = CodeRole.carries } → "carries"
+  | RoleKind.code { role = CodeRole.places } → "places"
+  | RoleKind.code { role = CodeRole.tests } → "tests"
+  | RoleKind.page → "page"
+  | RoleKind.verifies → "verifies"
+  | RoleKind.none → "none"
+)
+
+fn role_read(word: text) → Result[TieRole, RowFault]
+  | "carries" → Result.ok { value = role_carries }
+  | "places" → Result.ok { value = role_places }
+  | "tests" → Result.ok { value = role_tests }
+  | "page" → Result.ok { value = role_page }
+  | "verifies" → Result.ok { value = role_verifies }
+  | "none" → Result.ok { value = role_none }
+  | _ → Result.err { error = RowFault.role }
+
+fn recorder_word(recorder: Recorder) → text
+  | Recorder.host → "host"
+  | Recorder.worker → "worker"
+
+fn recorder_read(word: text) → Result[Recorder, RowFault]
+  | "" → Result.ok { value = Recorder.worker }
+  | "worker" → Result.ok { value = Recorder.worker }
+  | "host" → Result.ok { value = Recorder.host }
+  | _ → Result.err { error = RowFault.recorder }
+
+fn stamp_word(stamp: Stamp?) → text
+  | none → ""
+  | @saved → saved.node.hex ++ "." ++ saved.item.hex
+
+fn stamp_read(word: text) → Result[Stamp?, RowFault] = (
+  match (word = "", stamped(word))
+  | (true, _) → Result.ok { value = none }
+  | (_, none) → Result.err { error = RowFault.stamp }
+  | (_, @stamp) → Result.ok { value = stamp }
+)
+
+rule r_a_node_reads_as_written must then (
+  ∀ node ∈ NodeKey? · node_read(node_word(node)) = Result.ok { value = node }
+)
+
+rule r_a_target_reads_as_written must then (
+  ∀ target ∈ Target?
+  · (
+    ∀ role ∈ TieRole
+    · (
+      fits_role(target, role)
+      ⇒ target_read(role, target_word(target)) = Result.ok { value = target }
+    )
+  )
+)
+
+rule r_a_cell_reads_as_written must then (
+  ∀ item ∈ Cell? · cell_read(item_word(item)) = Result.ok { value = item }
+)
+
+rule r_a_role_reads_as_written must then (
+  ∀ role ∈ TieRole · role_read(role_word(role)) = Result.ok { value = role }
+)
+
+rule r_a_recorder_reads_as_written must then (
+  ∀ recorder ∈ Recorder · recorder_read(recorder_word(recorder)) = Result.ok { value = recorder }
+)
+
+rule r_a_stamp_reads_as_written must then (
+  ∀ stamp ∈ Stamp? · stamp_read(stamp_word(stamp)) = Result.ok { value = stamp }
+)

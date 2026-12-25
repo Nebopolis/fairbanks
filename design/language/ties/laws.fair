@@ -6,65 +6,10 @@ use language.code { ItemFacts, ReadFile, ReadItem, read_file_item }
 
 section ties_laws
 
-rule r_confirmed_file_header must then (
-  match confirmed_file.version
-  | none → false
-  | @v → confirmed_header = "# fair-confirmed " ++ strings.decimal(v)
-)
-
-pub rule r_parse_confirmed_empty_and_bad_header must then (
-  parse_confirmed("") = Result.ok { value = ConfirmedTable { rows = {} } }
-  ∧ parse_confirmed(confirmed_header) = Result.ok { value = ConfirmedTable { rows = {} } }
-  ∧ parse_confirmed("# fair-confirmed 2") is err
-)
-
-pub rule r_confirmed_text_round_trips must then (
-  ∀ table ∈ ConfirmedTable · parse_confirmed(confirmed_text(table)) = Result.ok { value = table }
-)
-
-pub rule r_confirmed_item_is_a_code_tie must then (
-  ∀ tie ∈ Tie
-  · TiedItem.of(tie) ≠ none ⇔ tie.node() ≠ none ∧ tie.item() ≠ none ∧ ¬ tie.role().verifies()
-)
-
 fn one_row(tie: Tie, stamp: Stamp?) → TiesTable = TiesTable {
   entries = { key_of(tie): Row { tie, stamp } },
   unread = []
 }
-
-rule r_ties_file_header must then (
-  match ties_file.version | none → false | @v → ties_header = "# fair-ties " ++ strings.decimal(v)
-)
-
-rule r_parse_ties_empty_and_bad_header must then (
-  parse_ties("") = Result.ok { value = TiesTable { entries = {}, unread = [] } }
-  ∧ parse_ties(ties_header) = Result.ok { value = TiesTable { entries = {}, unread = [] } }
-  ∧ parse_ties("# fair-ties 1") = Result.ok { value = TiesTable { entries = {}, unread = [] } }
-  ∧ parse_ties("# fair-ties 3") is err
-)
-
-pub rule r_table_text_format must then (
-  ∀ table ∈ TiesTable
-  · (
-    match table_text(table)
-    | @rendered → (
-      (table.entries = {} ∧ table.unread = [] ⇒ rendered = "")
-      ∧ (
-        table.entries ≠ {} ∨ table.unread ≠ []
-        ⇒ (
-          starts_with(rendered, ties_header ++ "\n")
-          ∧ (
-            match drop(split_lines(rendered), 1)
-            | @rest → (
-              (∀ row ∈ rows_of(table.entries) · row_line_text(row) ∈ rest)
-              ∧ (∀ bad ∈ table.unread · bad.text ∈ rest)
-            )
-          )
-        )
-      )
-    )
-  )
-)
 
 pub rule r_key_order must then (
   ∀ node, deliv, page ∈ NodeKey
