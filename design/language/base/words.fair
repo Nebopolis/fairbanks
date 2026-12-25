@@ -13,7 +13,7 @@ pub enum Cited =
   | dir { dir: RepoDir }
   | node { path: NodePath }
   | key { key: NodeKey }
-  | commit { id: Oid }
+  | commit { id: CommitId }
 pub record OwnCrate { crate_name: CrateName }
 pub record SentWords { text: text }
 pub enum Piece = literal { text: text } | cited { ref: Cited }

@@ -14,6 +14,7 @@ use fair_os::{Disk, Places};
 
 use super::design;
 use super::error::Error;
+use super::trials;
 use super::wiring::{LocalSessionSide, jobs, plugin};
 use crate::cli::{Cli, Command, DesignArgs, DesignOp, VERSION};
 
@@ -117,12 +118,12 @@ fn run_design(op: DesignOp) -> Result<bool, Error> {
             dir,
             deliverable,
             with_ties,
-        } => design::surface(&dir, deliverable.as_deref(), with_ties, &mut out)?,
+        } => design::surface(&dir, deliverable.as_deref(), with_ties, &mut out, &mut err)?,
         DesignOp::Obligations {
             dir,
             deliverable: None,
             ..
-        } => design::obligations(&dir, &mut out)?,
+        } => design::obligations(&dir, &mut out, &mut err)?,
         DesignOp::Obligations {
             dir,
             deliverable: Some(deliverable),
@@ -136,11 +137,14 @@ fn run_design(op: DesignOp) -> Result<bool, Error> {
             &mut out,
             &mut err,
         )?,
+        DesignOp::Poke { dir, scope } => trials::poke(&dir, scope.as_deref(), &mut out)?,
+        DesignOp::Walk { dir, scope } => trials::walk(&dir, scope.as_deref(), &mut out)?,
+        DesignOp::Blind { dir, out: to } => trials::blind(&dir, &to, &mut out)?,
         DesignOp::Audit {
             dir,
             dangling,
             crate_filter,
-        } => design::audit(&dir, dangling, crate_filter.as_deref(), &mut out)?,
+        } => design::audit(&dir, dangling, crate_filter.as_deref(), &mut out, &mut err)?,
         DesignOp::Verify {
             dir,
             emit,
@@ -171,7 +175,9 @@ fn run_design(op: DesignOp) -> Result<bool, Error> {
             &mut out,
             &mut err,
         )?,
-        DesignOp::View { dir, view, output } => design::view(&dir, &view, &output, &mut out)?,
+        DesignOp::View { dir, view, output } => {
+            design::view(&dir, &view, &output, &mut out, &mut err)?
+        }
         DesignOp::Reference { topic } => {
             jobs()?.design_reference(topic.as_ref(), &mut out, &mut err)?
         }

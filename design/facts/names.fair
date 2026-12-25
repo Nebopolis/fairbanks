@@ -1,0 +1,50 @@
+# fair
+use std.strings
+use language.base { CrateName }
+
+section name_texts
+
+const path_separator: text = "::"
+
+fn splits_path(path: text, segments: list[Segment]) → bool = (
+  match path
+  | "" → segments = []
+  | _ → (
+    strings.join(each s ∈ segments · segment_text(s), path_separator) = path
+    ∧ (∀ s ∈ segments · ¬ strings.contains(segment_text(s), path_separator))
+  )
+)
+
+pub fn segment_text(s: Segment) → text = s.name
+
+pub fn def_path_text(p: DefPath) → text = strings.join(
+  each s ∈ p.segments · segment_text(s),
+  path_separator
+)
+
+pub fn item_ref_text(i: ItemRef) → text = (
+  match i.path().segments
+  | [] → i.krate().rust
+  | _ → i.krate().rust ++ path_separator ++ def_path_text(i.path())
+)
+
+rule r_a_path_shows_as_the_text_it_was_read_from must then (
+  ∀ t ∈ text · def_path_text(DefPath.from(t)) = t
+)
+
+rule r_an_item_shows_as_a_path_from_its_crate must then (
+  ∀ krate ∈ CrateName
+  · (
+    ∀ t ∈ text
+    · (
+      item_ref_text(ItemRef.external { krate, path = DefPath.from(t) })
+      = (match t | "" → krate.rust | _ → krate.rust ++ "::" ++ t)
+    )
+  )
+)
+
+rule r_a_path_splits_at_each_separator must then (
+  splits_path("a::b::c", [Segment.from("a"), Segment.from("b"), Segment.from("c")])
+  ∧ ¬ splits_path("a::b::c", [Segment.from("a::b"), Segment.from("c")])
+  ∧ ¬ splits_path("", [Segment.from("")])
+)

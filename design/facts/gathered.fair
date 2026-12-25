@@ -1,0 +1,75 @@
+# fair
+use std.observed
+
+section what_the_lift_reads
+
+component fair_facts_driver
+  via observed.outside
+
+fn gathered(checkout: path) → LiftIndex? ∈ LiftIndex? where self = none ∨ bodies_are_whole(self)
+  via observed.observed { of = fair_facts_driver }
+  via observed.fact {
+    of = fair_facts_driver,
+    source = "the driver's index mode, which writes a whole index or refuses and writes nothing"
+  }
+
+pub fn lifted(checkout: path) → Result[LiftIndex, Unread]? = (
+  match gathered(checkout) | none → none | @index → index_read(index_bytes(index))
+)
+  rule the_lift_reads_what_the_driver_gathered must then (
+    match gathered(checkout)
+    | none → result = none
+    | @index → (
+      result = Result.ok { value = index }
+      ∧ (∀ compile ∈ index.compiles · ∀ body ∈ compile.bodies · is_whole(body))
+    )
+  )
+
+fn bodies_are_whole(index: LiftIndex) → bool = (
+  ∀ compile ∈ index.compiles · ∀ body ∈ compile.bodies · is_whole(body)
+)
+
+fn is_whole(body: FnBody) → bool = (
+  (∀ block ∈ body.blocks · block_is_whole(body, block))
+  ∧ (
+    ∀ call ∈ body.calls
+    · (
+      at_most(call.paths, call.callee_paths)
+      ∧ (∀ arg ∈ call.args · arg = none ∨ place_is_whole(arg.place.path()))
+    )
+  )
+  ∧ (∀ place ∈ body.writes · place_is_whole(place))
+)
+  rule a_whole_body_can_be_followed must then (
+    result
+    ⇒ (
+      (
+        ∀ block ∈ body.blocks
+        · (
+          (block.call = none ∨ nth(body.calls, block.call) ≠ none)
+          ∧ (∀ to ∈ block.next · nth(body.blocks, to) ≠ none)
+        )
+      )
+      ∧ (
+        ∀ call ∈ body.calls
+        · (
+          (∀ ending ∈ Ending · covers(call.paths, ending) ⇒ covers(call.callee_paths, ending))
+          ∧ (∀ arg ∈ call.args · arg = none ∨ cut(arg.place.path()) = arg.place.path())
+        )
+      )
+      ∧ (∀ place ∈ body.writes · cut(place) = place)
+    )
+  )
+
+fn block_is_whole(body: FnBody, block: CallBlock) → bool = (
+  (block.call = none ∨ block.call < length(body.calls))
+  ∧ (∀ to ∈ block.next · to < length(body.blocks))
+)
+
+fn place_is_whole(place: ParamPath) → bool = length(place.fields) ≤ MAX_DEPTH
+  rule a_place_cut_to_the_depth_is_itself must then result ⇔ cut(place) = place
+
+fn cut(place: ParamPath) → ParamPath = ParamPath {
+  param = place.param,
+  fields = take(place.fields, MAX_DEPTH)
+}
