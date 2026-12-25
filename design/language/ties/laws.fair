@@ -27,6 +27,11 @@ pub rule r_confirmed_item_is_a_code_tie must then (
   · TiedItem.of(tie) ≠ none ⇔ tie.node() ≠ none ∧ tie.item() ≠ none ∧ ¬ tie.role().verifies()
 )
 
+fn one_row(tie: Tie, stamp: Stamp?) → TiesTable = TiesTable {
+  entries = { key_of(tie): Row { tie, stamp } },
+  unread = []
+}
+
 rule r_ties_file_header must then (
   match ties_file.version | none → false | @v → ties_header = "# fair-ties " ++ strings.decimal(v)
 )
@@ -51,7 +56,7 @@ pub rule r_table_text_format must then (
           ∧ (
             match drop(split_lines(rendered), 1)
             | @rest → (
-              (∀ row ∈ table.entries · row_line_text(row) ∈ rest)
+              (∀ row ∈ rows_of(table.entries) · row_line_text(row) ∈ rest)
               ∧ (∀ bad ∈ table.unread · bad.text ∈ rest)
             )
           )
@@ -284,8 +289,8 @@ pub rule r_design_notes_excludes_pages must then (
         | (@code_tie, @page_tie) → (
           match TiesTable {
             entries = {
-              Row { tie = code_tie, stamp = none },
-              Row { tie = page_tie, stamp = none }
+              key_of(code_tie): Row { tie = code_tie, stamp = none },
+              key_of(page_tie): Row { tie = page_tie, stamp = none }
             },
             unread = []
           }
@@ -301,7 +306,7 @@ pub rule r_design_notes_excludes_pages must then (
             )
             ∈ table.design_notes()
             ∧ (node, Link { inner = LinkShape.page { page, heading } }) ∉ table.design_notes()
-            ∧ (node, heading) ∈ table_pages_of(table.entries, page)
+            ∧ (node, heading) ∈ table_pages_of(rows_of(table.entries), page)
           )
         )
       )
@@ -328,10 +333,10 @@ pub rule r_place_pages_empty must then (
             page,
             [],
             none,
-            next.entries,
+            rows_of(next.entries),
             changed
           )
-          ⇒ next.entries = {} ∧ changed
+          ⇒ rows_of(next.entries) = {} ∧ changed
         )
       )
     )
@@ -345,10 +350,7 @@ pub rule r_edit_between_restamp_membership must then (
     · (
       before_stamp ≠ after_stamp
       ⇒ (
-        match TiesEdit.between(
-          TiesTable { entries = { Row { tie, stamp = before_stamp } }, unread = [] },
-          TiesTable { entries = { Row { tie, stamp = after_stamp } }, unread = [] }
-        )
+        match TiesEdit.between(one_row(tie, before_stamp), one_row(tie, after_stamp))
         | @edit → ¬ edit.is_empty() ∧ edit.written() = {} ∧ edit.removed() = {} ∧ edit.rows() = {}
       )
     )
@@ -375,8 +377,8 @@ pub rule r_merge_theirs_ff must then (
   ∀ base, theirs ∈ TiesTable
   · (
     match base.merged(base, theirs)
-    | TiesMerged.rows { @table } → same_rows(table.entries, theirs.entries)
-    | @merged → merged = TiesMerged.same ∧ same_rows(base.entries, theirs.entries)
+    | TiesMerged.rows { @table } → same_entries(table.entries, theirs.entries)
+    | @merged → merged = TiesMerged.same ∧ same_entries(base.entries, theirs.entries)
   )
 )
 
@@ -385,10 +387,7 @@ pub rule r_merge_dual_add_ours must then (
   · (
     ∀ stamp ∈ Stamp
     · (
-      TiesTable { entries = { Row { tie, stamp = none } }, unread = [] }.merged(
-        TiesTable { entries = {}, unread = [] },
-        TiesTable { entries = { Row { tie, stamp } }, unread = [] }
-      )
+      one_row(tie, none).merged(TiesTable { entries = {}, unread = [] }, one_row(tie, stamp))
       = TiesMerged.same
     )
   )
@@ -401,16 +400,9 @@ pub rule r_merge_stamp_prefers_ours must then (
     · (
       b_s ≠ o_s ∧ b_s ≠ t_s ∧ o_s ≠ t_s
       ⇒ (
-        TiesTable { entries = { Row { tie, stamp = o_s } }, unread = [] }.merged(
-          TiesTable { entries = { Row { tie, stamp = b_s } }, unread = [] },
-          TiesTable { entries = { Row { tie, stamp = t_s } }, unread = [] }
-        )
-        = TiesMerged.same
+        one_row(tie, o_s).merged(one_row(tie, b_s), one_row(tie, t_s)) = TiesMerged.same
         ∧ (
-          TiesTable { entries = { Row { tie, stamp = o_s } }, unread = [] }.merged(
-            TiesTable { entries = { Row { tie, stamp = b_s } }, unread = [] },
-            TiesTable { entries = {}, unread = [] }
-          )
+          one_row(tie, o_s).merged(one_row(tie, b_s), TiesTable { entries = {}, unread = [] })
           = TiesMerged.rows { table = TiesTable { entries = {}, unread = [] } }
         )
       )
@@ -449,25 +441,78 @@ pub rule r_merge_move_conflict_grouped must then (
           )
         )
         | (@old_t, @ours_t, @theirs_t) → (
-          match TiesTable { entries = { Row { tie = ours_t, stamp = none } }, unread = [] }.merged(
-            TiesTable { entries = { Row { tie = old_t, stamp = none } }, unread = [] },
-            TiesTable { entries = { Row { tie = theirs_t, stamp = none } }, unread = [] }
-          )
+          match one_row(ours_t, none).merged(one_row(old_t, none), one_row(theirs_t, none))
           | TiesMerged.met { @meeting } → (
             meeting.groups = { { key_of(old_t), key_of(ours_t), key_of(theirs_t) } }
-            ∧ same_rows(
-              meeting.standing(MergeSide.ours).entries,
-              { Row { tie = ours_t, stamp = none } }
-            )
-            ∧ same_rows(
+            ∧ same_entries(meeting.standing(MergeSide.ours).entries, one_row(ours_t, none).entries)
+            ∧ same_entries(
               meeting.standing(MergeSide.theirs).entries,
-              { Row { tie = theirs_t, stamp = none } }
+              one_row(theirs_t, none).entries
             )
             ∧ meeting.rows().written() = { theirs_t }
             ∧ meeting.rows().removed() = { old_t }
           )
           | _ → false
         )
+      )
+    )
+  )
+)
+
+rule r_merge_same_edits_keep_ours must then (
+  ∀ base, ours, both ∈ Rows
+  · (
+    ∀ key ∈ TieKey
+    · (
+      pick_at(base, ours, base, key) = MergePick.ours
+      ∧ pick_at(base, both, both, key) = MergePick.ours
+    )
+  )
+)
+
+rule r_merge_unchanged_ours_takes_theirs must then (
+  ∀ base, theirs ∈ Rows
+  · (
+    ∀ key ∈ TieKey
+    · (
+      match pick_at(base, base, theirs, key)
+      | MergePick.theirs → true
+      | @pick → pick = MergePick.ours ∧ held_at(base, key) = held_at(theirs, key)
+    )
+  )
+)
+
+rule r_merge_same_tie_prefers_ours must then (
+  ∀ base ∈ Held[Tie, Stamp?]?
+  · (
+    ∀ ours, theirs ∈ Held[Tie, Stamp?]
+    · ours.tie = theirs.tie ∧ ours ≠ base ⇒ merge_row(base, ours, theirs) = MergePick.ours
+  )
+)
+
+rule r_merge_removal_beats_restamp must then (
+  ∀ base, ours ∈ Held[Tie, Stamp?]
+  · (
+    ours.tie = base.tie
+    ⇒ merge_row(base, ours, none) = MergePick.theirs ∧ merge_row(base, none, ours) = MergePick.ours
+  )
+)
+
+rule r_merge_split_move_conflicts must then (
+  ∀ base, ours, theirs ∈ Rows
+  · (
+    ∀ was, to_ours, to_theirs ∈ TieKey
+    · (
+      key_node_role(was) ≠ none
+      ∧ key_node_role(to_ours) = key_node_role(was)
+      ∧ key_node_role(to_theirs) = key_node_role(was)
+      ∧ part_at(base, ours, theirs, was) = MovePart.left
+      ∧ part_at(base, ours, theirs, to_ours) = MovePart.added_apart
+      ∧ part_at(base, ours, theirs, to_theirs) = MovePart.added_apart
+      ⇒ (
+        pick_at(base, ours, theirs, was) = MergePick.move_conflict
+        ∧ pick_at(base, ours, theirs, to_ours) = MergePick.move_conflict
+        ∧ pick_at(base, ours, theirs, to_theirs) = MergePick.move_conflict
       )
     )
   )
