@@ -298,16 +298,16 @@ If a step after the first fails, the land restores the files it wrote and keeps 
 | `stale` | The branch moved first, so the land must be built again. |
 | `unrestored` | Git refused to restore over a person's edits. The land stays begun until it can. |
 
-If git or a file fails, the land gives an error instead of an end, and the checkout is back as it was. If the restore fails too, the land stays begun, as it does after `unrestored`.
+If git or a file fails, the land gives an error instead of an end, and the checkout is back as it was. When a ref that moved cannot go back, the change's files stay beside the moved branch, and the error names the ref. If the restore fails too, the land stays begun, as it does after `unrestored`.
 
 ### A journal of each land
 
 Before a land moves the branch, `fair-project` records its commit and its base as git refs. When the branch moves, a `landed` mark moves with it in the same transaction. The branch moves first, so a mark always means that the branch moved.
 
-After a crash, the next host reads the journal. A land with the mark is finished. The host treats a land without it as one that never moved the branch, so it restores the checkout and forgets the land. If a person's edits stop the restore, the land stays begun, and the host tries again later.
+After a crash, the next host reads the journal. A land with the mark is finished. For a land without it, the host looks at the branch. If the branch moved, the host moves the refs that were left and counts the land as landed. If it did not, the host restores the checkout and forgets the land. If a person's edits stop the restore, the land stays begun, and the host tries again later.
 
 > [!NOTE]
-> Git writes the refs of a transaction one after another. A crash between the branch and the mark leaves a branch that moved with no mark, and the host still restores the checkout to the files from before the land.
+> Git writes the refs of a transaction one after another. A crash between the branch and the mark leaves a branch that moved with no mark. The host then finishes the land.
 
 ### One result for each check
 

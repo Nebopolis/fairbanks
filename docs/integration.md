@@ -143,7 +143,7 @@ In a real orchestrator, call `finish` only when the job is done, because it drop
 
 - Read the socket's path from the first line `serve` prints. A path too long for a Unix socket is bound elsewhere, and the printed path is the real one.
 - `serve` prints the path only after the socket is bound, so you can connect at once.
-- `serve` runs until the host finishes, then exits 0. It exits 1 if it cannot start, for example when another host holds the checkout.
+- `serve` runs until the job finishes, then exits 0. It exits 1 if the host ends before that, or if it cannot start, for example when another host holds the checkout.
 
 ## Poll for open slots
 
@@ -155,7 +155,7 @@ Handle these parts of each reply:
 |---|---|
 | `open_slots` | Bind each one and start an agent. |
 | `active_slots` | Read `told`, the new notices for each bound worker. |
-| `retired` | Forget these workers. The host has already let them go. The field is absent when there are none. |
+| `retired` | Forget these workers. The host has already let them go. When it could not read a worker's edits, that worker's worktree stays on disk. The field is absent when there are none. |
 | `events` | Log them. They are the events after `since`, oldest first. |
 | `open_events` | Look each up with `show`, then settle it with `answer` or `decide`. |
 | `checks_running` | Do not treat the job as at rest until this is 0. |

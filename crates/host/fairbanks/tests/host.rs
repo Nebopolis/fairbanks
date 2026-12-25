@@ -5890,6 +5890,58 @@ fn a_restart_applies_the_tooled_finish_it_saved_and_keeps_the_jobs_refs_while_it
 }
 
 #[test]
+fn a_saved_finish_refused_over_a_later_design_commit_leaves_the_host_up_for_the_next_finish() {
+    let (repo, backend, host, _) = tooled_second_change("tooledlaterdesign");
+    let tree = repo.git(&["rev-parse", "job1^{tree}"]);
+    let squash = repo.git(&["commit-tree", &tree, "-p", "main", "-m", "Squash"]);
+    repo.git(&["update-ref", "refs/heads/main", &squash]);
+    let main = repo.git(&["rev-parse", "refs/fair/design/main"]);
+    let design = job_design(&repo);
+    // The finish decides its merge and cannot apply it, and the job's design gains a commit before a restart does.
+    let lock = repo.path().join(".git/refs/fair/design/main.lock");
+    common::write(&lock, "");
+    assert!(host.finish(common::MERGE).is_err());
+    drop(host);
+    fair_os::Disk::remove_file(&lock).unwrap();
+    let tree = repo.git(&["rev-parse", &format!("{design}^{{tree}}")]);
+    let later = repo.git(&["commit-tree", &tree, "-p", &design, "-m", "Later design"]);
+    repo.git(&["update-ref", &design, &later]);
+
+    let host = repo.start(&backend);
+    let (tell, ended) = std::sync::mpsc::channel();
+    host.on_end(Box::new(move |finished| {
+        let _ = tell.send(finished);
+    }));
+    let stuck = last_matching(&host, |f| {
+        matches!(
+            f,
+            Fact::Faulted {
+                op: HostOp::Finish,
+                ..
+            }
+        )
+    });
+    let why = common::event_text(&stuck);
+    assert!(
+        why.contains("a commit made since the finish read it"),
+        "{why}"
+    );
+    assert_eq!(repo.git(&["rev-parse", "refs/fair/design/main"]), main);
+    assert_eq!(repo.git(&["rev-parse", &design]), later);
+    assert_eq!(ended.try_recv(), Err(TryRecvError::Empty), "the host is up");
+
+    host.finish(common::MERGE).unwrap();
+    assert_eq!(ended.recv_timeout(common::BOUND), Ok(true));
+    repo.git(&[
+        "merge-base",
+        "--is-ancestor",
+        &later,
+        "refs/fair/design/main",
+    ]);
+    assert_eq!(job_design(&repo), "");
+}
+
+#[test]
 fn a_tooled_jobs_findings_stay_on_its_design_branch() {
     let repo = Repo::shared("toolfindings");
     repo.git(&["switch", "--quiet", "-c", "job1"]);
@@ -10426,6 +10478,29 @@ fn a_worker_whose_wake_fails_on_a_resume_leaves_its_edits_to_the_next() {
     host.brief(&Caller::worker(&worker), calls::Brief {})
         .unwrap();
     common::write_page(&workspace(&repo, &backend, &worker), "half done\n");
+    host.pause(calls::Pause {});
+    backend.lose(&worker);
+    host.resume();
+    host.arc().drained();
+    let second = backend.launched().last().unwrap().0.clone();
+    assert_ne!(second, worker, "another session took the task");
+    host.brief(&Caller::worker(&second), calls::Brief {})
+        .unwrap();
+    let page = common::text_of(workspace(&repo, &backend, &second).join(PAGE)).unwrap();
+    assert!(page.contains("half done"), "{page}");
+}
+
+#[test]
+fn a_new_file_a_worker_staged_past_an_ignore_rule_outlives_its_failed_wake() {
+    let repo = Repo::new("failedwakestaged");
+    let backend = FakeBackend::new();
+    let (host, worker) = one_worker(&repo, &backend);
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    let dir = workspace(&repo, &backend, &worker);
+    common::write(repo.path().join(".git/info/exclude"), &format!("/{PAGE}\n"));
+    common::write_page(&dir, "half done\n");
+    common::git_in(&dir, &["add", "--force", PAGE]);
     host.pause(calls::Pause {});
     backend.lose(&worker);
     host.resume();

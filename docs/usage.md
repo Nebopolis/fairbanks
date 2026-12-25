@@ -283,7 +283,7 @@ To answer an event with `fairbanks commit`, put the trailer `Fair-Answer: <event
 
 ## Serve a host
 
-`fairbanks serve` starts a host for an external orchestrator, prints the path of its socket, and runs until the host finishes.
+`fairbanks serve` starts a host for an external orchestrator, prints the path of its socket, and runs until the job finishes. It exits 1 if the host ends before that.
 
 > [!WARNING]
 > Run `serve` in a worktree on a feature branch. On a checkout of a default branch it first switches the checkout to the branch `fair/scratch`, also with `--paused`. The host then commits on the job's branch, keeps refs under `refs/fair/jobs/` and writes its state in `.fairbanks/`.
