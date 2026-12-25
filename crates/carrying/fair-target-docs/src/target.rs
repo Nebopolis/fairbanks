@@ -17,6 +17,9 @@ pub(crate) enum DocsFinding {
     /// A deliverable covers a part the design does not hold.
     #[codes(code = "covers", severity = Error)]
     Covers,
+    /// A folder's `index` names no Markdown file inside it, so no plan of the folder is valid.
+    #[codes(code = "index", severity = Error)]
+    Index,
     /// A Markdown file contains a broken internal `#anchor` or relative cross-page/file link.
     #[codes(code = "link", severity = Error)]
     Link,

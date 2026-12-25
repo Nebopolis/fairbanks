@@ -10,10 +10,14 @@ section what_a_patch_may_change
 fn listed(tree: Tree, diff: text) → Result[list[RepoPath], RunOutcome] ∈ Result[
   list[RepoPath],
   RunOutcome
-] where match self | Result.err { @error } → error is out_of_scope ∨ error is unapplied | _ → true
+] where (
+  match self
+  | Result.err { @error } → error is out_of_scope ∨ error is unapplied ∨ error is unanswered
+  | _ → true
+)
   via observed { of = git }
 
-fn applied(tree: Tree, diff: text) → Result[Tree, text] ∈ Result[Tree, text] where (
+fn applied(tree: Tree, diff: text) → Result[Tree, RunOutcome] ∈ Result[Tree, RunOutcome] where (
   match (self, listed(tree, diff))
   | (Result.ok { value = @after }, Result.ok { value = @paths }) → (
     ∀ path ∈ RepoPath
@@ -23,12 +27,13 @@ fn applied(tree: Tree, diff: text) → Result[Tree, text] ∈ Result[Tree, text]
       | false → path ∉ renamed_from(diff) ⇒ lookup(after, path) = lookup(tree, path)
     )
   )
+  | (Result.err { @error }, _) → error is unapplied ∨ error is unanswered
   | _ → true
 )
   via clock.limit { most = git_bound }
   via fact {
     of = git,
-    source = "git apply --numstat -z, which lists a rename under its new name alone"
+    source = "git apply --numstat -z, which lists a rename under its new name, and with -R under its old one"
   }
 
 fn renamed_from(diff: text) → set[RepoPath] ∈ set[RepoPath]
@@ -138,9 +143,14 @@ fn patched(ready: Result[Copy, RunOutcome], patch: Patch, scopes: list[Scope]) �
     ) → Result.err {
       error = RunOutcome.out_of_scope { reason = refusal(copy.tree, scopes, paths) }
     }
+    | Result.ok { etc } when (
+      ∃ path ∈ renamed_from(patch.diff) · ¬ may_change(copy.tree, scopes, path)
+    ) → Result.err {
+      error = RunOutcome.out_of_scope { reason = "the patch renames a file its scopes do not hold" }
+    }
     | Result.ok { value = @paths } → (
       match applied(copy.tree, patch.diff)
-      | Result.err { @error } → Result.err { error = RunOutcome.unapplied { reason = error } }
+      | Result.err { @error } → Result.err { error }
       | Result.ok { value = @after } when (
         ∃ path ∈ paths · test_code(after, path) ≠ test_code(copy.tree, path)
       ) → Result.err { error = RunOutcome.out_of_scope { reason = "the patch changes test code" } }
@@ -148,14 +158,11 @@ fn patched(ready: Result[Copy, RunOutcome], patch: Patch, scopes: list[Scope]) �
     )
   )
 )
-  rule a_patch_that_runs_changed_only_code_its_scopes_hold_and_what_it_renamed must then (
+  rule a_patch_that_runs_changed_only_code_its_scopes_hold must then (
     match (ready, result)
     | (Result.ok { value = @was }, Result.ok { value = @after }) → (
       ∀ path ∈ RepoPath
-      · (
-        lookup(after.tree, path) ≠ lookup(was.tree, path) ∧ path ∉ renamed_from(patch.diff)
-        ⇒ may_change(was.tree, scopes, path)
-      )
+      · lookup(after.tree, path) ≠ lookup(was.tree, path) ⇒ may_change(was.tree, scopes, path)
     )
     | _ → true
   )
@@ -187,7 +194,9 @@ fn patched(ready: Result[Copy, RunOutcome], patch: Patch, scopes: list[Scope]) �
   )
   rule a_refused_patch_is_never_blamed_on_a_test must then (
     match (ready, result)
-    | (Result.ok { etc }, Result.err { @error }) → error is out_of_scope ∨ error is unapplied
+    | (Result.ok { etc }, Result.err { @error }) → (
+      error is out_of_scope ∨ error is unapplied ∨ error is unanswered
+    )
     | _ → true
   )
 

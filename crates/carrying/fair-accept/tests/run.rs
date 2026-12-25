@@ -913,3 +913,191 @@ fn a_manifest_that_does_not_load_is_reported_with_its_cause() {
         );
     }
 }
+
+/// The crate `lone` at `top` whose test target `api` holds `tests`, each by its name.
+fn lone_with(
+    top: &Path,
+    source: &str,
+    names: &[&str],
+) -> Result<(Vec<TestId>, Scope), fair_os::OsError> {
+    let (test, scope) = lone(top, "", source)?;
+    let of = |name: &&str| TestId {
+        name: (*name).to_owned(),
+        ..test.clone()
+    };
+    Ok((names.iter().map(of).collect(), scope))
+}
+
+#[test]
+fn a_test_writes_only_into_the_runs_copy_and_the_next_run_starts_from_the_workspace() {
+    let scratch = Scratch::new().expect("scratch");
+    let top = scratch.path();
+    let (tests, scope) = lone_with(
+        top,
+        "#[test]
+fn holds() {
+    for file in [\"../data/deep/out.txt\", \"../top.txt\"] {
+        assert_eq!(std::fs::read_to_string(file).unwrap(), \"old\");
+        std::fs::write(file, \"new\").unwrap();
+    }
+    assert!(!std::path::Path::new(\"../data/more.txt\").exists());
+    std::fs::write(\"../data/more.txt\", \"new\").unwrap();
+    assert_eq!(std::fs::read_to_string(\"../linked.txt\").unwrap(), \"new\");
+}
+",
+        &["holds"],
+    )
+    .expect("a workspace");
+    Disk::make_dir(&top.join("data/deep")).expect("folder");
+    for file in ["data/deep/out.txt", "top.txt"] {
+        (top.join(file).write_whole(&RawText("old"))).expect("write");
+    }
+    Disk::link(&top.join("linked.txt"), Path::new("top.txt")).expect("a link");
+    for _ in 0..2 {
+        assert_eq!(
+            run(
+                Workspace::at(top),
+                &tests,
+                None,
+                std::slice::from_ref(&scope)
+            ),
+            [(tests[0].clone(), RunOutcome::Passed)]
+        );
+    }
+    assert!(!Disk::exists(&top.join("data/more.txt")));
+    for file in ["data/deep/out.txt", "top.txt"] {
+        let facts = Disk::facts(&top.join(file)).expect("facts");
+        assert_eq!(facts.map(|facts| facts.len()), Some(3), "{file}");
+    }
+}
+
+#[test]
+fn a_test_passes_where_the_harness_counts_it_as_passed() {
+    let scratch = Scratch::new().expect("scratch");
+    let (tests, scope) = lone_with(
+        scratch.path(),
+        "#[test]
+#[should_panic(expected = \"as told\")]
+fn panics() { panic!(\"as told\"); }
+#[test]
+fn starts_a_program() {
+    assert!(std::process::Command::new(\"echo\").arg(\"said\").status().unwrap().success());
+}
+#[test]
+fn leaves() { std::process::exit(0); }
+",
+        &["panics", "starts_a_program", "leaves"],
+    )
+    .expect("a workspace");
+    let ran = run(Workspace::at(scratch.path()), &tests, None, &[scope]);
+    let ends: Vec<RunOutcome> = ran.into_iter().map(|(_, outcome)| outcome).collect();
+    assert_eq!(
+        ends,
+        [
+            RunOutcome::Passed,
+            RunOutcome::Passed,
+            RunOutcome::Failed { site: None }
+        ]
+    );
+}
+
+#[test]
+fn a_patch_that_renames_a_file_its_scopes_do_not_hold_is_refused() {
+    let scratch = Scratch::new().expect("scratch");
+    let top = scratch.path();
+    let (tests, scope) =
+        lone_with(top, "#[test]\nfn holds() {}\n", &["holds"]).expect("a workspace");
+    Disk::make_dir(&top.join("data")).expect("folder");
+    for file in ["lone/tests/other.rs", "data/kept.rs"] {
+        (top.join(file).write_whole(&RawText("// kept\n"))).expect("write");
+    }
+    let moved = |how: &str, from: &str| {
+        let diff = format!(
+            "diff --git a/{from} b/lone/src/new.rs\nsimilarity index 100%\n{how} from {from}\n{how} to lone/src/new.rs\n"
+        );
+        let ran = run(
+            Workspace::at(top),
+            &tests,
+            Some(&patch(Direction::Wrong, &diff)),
+            std::slice::from_ref(&scope),
+        );
+        ran[0].1.clone()
+    };
+    for from in ["lone/tests/other.rs", "data/kept.rs"] {
+        assert!(
+            matches!(moved("rename", from), RunOutcome::OutOfScope(why) if why.contains(from)),
+            "{from}"
+        );
+    }
+    // A copy leaves the file it reads as it was.
+    assert_eq!(moved("copy", "data/kept.rs"), RunOutcome::Passed);
+}
+
+#[test]
+fn a_compile_fail_check_states_an_error_of_its_own() {
+    let scratch = Scratch::new().expect("scratch");
+    let top = scratch.path();
+    let (_, scope) = lone_with(top, "#[test]\nfn holds() {}\n", &[]).expect("a workspace");
+    let ends = |expected: &str| {
+        let check = top.join("lone/tests/compile_fail/refused");
+        Disk::make_dir(&check).expect("folder");
+        for (file, text) in [
+            (
+                "rejected.rs",
+                format!("// expect-error: {expected}\nfn main() {{ let _: u8 = \"\"; }}\n"),
+            ),
+            ("permitted.rs", "fn main() {}\n".to_owned()),
+        ] {
+            check
+                .join(file)
+                .write_whole(&RawText(&text))
+                .expect("write");
+        }
+        let test = TestId {
+            krate: "lone".into(),
+            target: TestTarget::CompileFail,
+            name: "refused".to_owned(),
+        };
+        let ran = run(
+            Workspace::at(top),
+            &[test],
+            None,
+            std::slice::from_ref(&scope),
+        );
+        ran[0].1.clone()
+    };
+    for stated in ["error", "error:", "could not compile"] {
+        assert!(
+            matches!(ends(stated), RunOutcome::Unbuilt { src: true, .. }),
+            "{stated}"
+        );
+    }
+    for stated in ["E0308", "error[E0308]", "mismatched types"] {
+        assert_eq!(ends(stated), RunOutcome::Passed, "{stated}");
+    }
+}
+
+#[test]
+fn a_run_that_is_stopped_says_nothing_of_the_test() {
+    let scratch = Scratch::new().expect("scratch");
+    let top = scratch.path();
+    let begun = top.join("begun");
+    let source = format!(
+        "#[test]\nfn holds() {{ std::fs::write({begun:?}, \"\").unwrap(); std::thread::sleep(std::time::Duration::from_secs(600)); }}\n"
+    );
+    let (tests, scope) = lone_with(top, &source, &["holds"]).expect("a workspace");
+    let stop = fair_os::Stop::default();
+    let ran = std::thread::scope(|threads| {
+        let ran =
+            threads.spawn(|| run(Workspace::at(top).stopped_by(&stop), &tests, None, &[scope]));
+        while !Disk::exists(&begun) && !ran.is_finished() {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        stop.stop();
+        ran.join().expect("the run ended")
+    });
+    assert!(
+        matches!(&ran[0].1, RunOutcome::Unanswered(why) if why.contains("stopped")),
+        "{ran:?}"
+    );
+}

@@ -194,7 +194,7 @@ pub fn relax_crate_doc_lints(src: &str) -> String {
         if skip_non_code(src, &mut i) {
             continue;
         }
-        if src[i..].starts_with("#![") {
+        if bytes[i..].starts_with(b"#![") {
             let attr_start = i;
             let mut j = i + 3;
             while j < bytes.len() && bytes[j].is_ascii_whitespace() {
@@ -323,10 +323,12 @@ pub struct RelaxedDocLints {
 
 impl RelaxedDocLints {
     /// Relaxes crate-root doc-lint attributes and `Cargo.toml` doc-lint `forbid` entries under
-    /// `dir`, returning an RAII guard that restores the exact original file contents on drop.
+    /// `dir`, returning an RAII guard that restores the exact original file contents on drop. The
+    /// guard holds each file before it is written, so one whose write fails halfway is restored
+    /// too.
     #[must_use]
     pub fn in_dir(dir: &Path) -> Self {
-        let mut saved = Vec::new();
+        let mut relaxed = Self { saved: Vec::new() };
         let Ok(entries) = Disk::files_under(dir, |path| {
             let name = path.file_name();
             name == Some(OsStr::new("target"))
@@ -334,7 +336,7 @@ impl RelaxedDocLints {
                 || name == Some(OsStr::new(".fair"))
                 || name == Some(OsStr::new("node_modules"))
         }) else {
-            return Self { saved };
+            return relaxed;
         };
         for entry in entries {
             let path = entry.as_path();
@@ -357,11 +359,12 @@ impl RelaxedDocLints {
             } else {
                 relax_crate_doc_lints(&orig)
             };
-            if updated != orig && path.write_whole(&Whole(updated)).is_ok() {
-                saved.push((path.to_path_buf(), orig));
+            if updated != orig {
+                relaxed.saved.push((path.to_path_buf(), orig));
+                let _ = path.write_whole(&Whole(updated));
             }
         }
-        Self { saved }
+        relaxed
     }
 }
 
@@ -375,7 +378,48 @@ impl Drop for RelaxedDocLints {
 
 #[cfg(test)]
 mod tests {
-    use super::{relax_crate_doc_lints, relax_toml_doc_forbids};
+    use fair_os::{Disk, Scratch, WholeFile as _};
+
+    use super::{RelaxedDocLints, Whole, relax_crate_doc_lints, relax_toml_doc_forbids};
+
+    #[test]
+    fn a_crate_root_is_relaxed_whatever_characters_it_holds() {
+        for before in ["\u{feff}", "", "// é\n"] {
+            let source = |level: &str| {
+                format!("{before}#![{level}(missing_docs)]\npub fn naïve() {{}} // …\n")
+            };
+            assert_eq!(relax_crate_doc_lints(&source("deny")), source("allow"));
+        }
+    }
+
+    #[test]
+    fn a_relaxed_folder_is_put_back_whatever_its_files_hold() {
+        let scratch = Scratch::new().unwrap();
+        let sources = [
+            ("a/src/lib.rs", "#![deny(missing_docs)]\npub fn a() {}\n"),
+            (
+                "b/src/lib.rs",
+                "#![deny(missing_docs)]\npub fn naïve() {}\n",
+            ),
+        ];
+        let holds = |path: &str| {
+            let read = Disk::read::<Whole>(&scratch.path().join(path)).unwrap();
+            read.present().unwrap().unwrap().0
+        };
+        for (path, text) in sources {
+            let at = scratch.path().join(path);
+            Disk::make_dir(at.parent().unwrap()).unwrap();
+            at.write_whole(&Whole(text.to_owned())).unwrap();
+        }
+        let relaxed = RelaxedDocLints::in_dir(scratch.path());
+        for (path, _) in sources {
+            assert!(holds(path).starts_with("#![allow(missing_docs)]"), "{path}");
+        }
+        drop(relaxed);
+        for (path, text) in sources {
+            assert_eq!(holds(path), text);
+        }
+    }
 
     #[test]
     fn relax_crate_doc_lints_handles_sole_mixed_and_non_doc_attributes() {

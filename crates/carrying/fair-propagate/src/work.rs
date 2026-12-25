@@ -318,6 +318,19 @@ fn inputs<'t>(
     Digest::of_saved(&text)
 }
 
+/// Keeps `lost`, nodes `unit` reads no more, among those rows reach it by, beside each it lost earlier.
+fn still_reach(
+    before: &mut BTreeMap<UnitKey, BTreeSet<NodeKey>>,
+    by_node: &mut BTreeMap<NodeKey, Vec<UnitKey>>,
+    unit: &UnitKey,
+    lost: Vec<NodeKey>,
+) {
+    if !lost.is_empty() {
+        index_nodes(by_node, unit, lost.iter().copied());
+        before.entry(unit.clone()).or_default().extend(lost);
+    }
+}
+
 impl Work {
     /// The work of `stage` over `revision`, from the units its layer states, with the room one tile of the layer holds: the tree under the stage's top, and each unit's record over the revision. None where the revision's design lacks the stage's deliverable.
     ///
@@ -572,9 +585,7 @@ impl Work {
                     .nodes()
                     .filter(|node| !next_nodes.contains(node))
                     .collect();
-                if !dropped.is_empty() {
-                    self.before.entry(key.clone()).or_default().extend(dropped);
-                }
+                still_reach(&mut self.before, &mut self.by_node, key, dropped);
                 unit.stated = Arc::clone(&read.stated);
                 unit.inputs = read.inputs;
                 unit.design.clone_from(&read.design);
@@ -599,13 +610,10 @@ impl Work {
     pub(crate) fn read_before(&mut self, was: &Work) {
         for key in self.units.keys() {
             let now: BTreeSet<NodeKey> = self.nodes_of(key).collect();
-            let lost: BTreeSet<NodeKey> = (was.nodes_of(key))
+            let lost: Vec<NodeKey> = (was.nodes_of(key))
                 .filter(|node| !now.contains(node))
                 .collect();
-            if !lost.is_empty() {
-                index_nodes(&mut self.by_node, key, lost.iter().copied());
-                self.before.insert(key.clone(), lost);
-            }
+            still_reach(&mut self.before, &mut self.by_node, key, lost);
         }
     }
 }

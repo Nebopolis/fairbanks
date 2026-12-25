@@ -110,6 +110,7 @@ record BodyOffer {
   scope: ChangeScope?,
   edits: set[OfferedEdit],
   tests: set[OfferedTest],
+  standing_tests: set[text],
   edited_design: bool,
   reported: bool,
   edited_public: set[text],
@@ -176,7 +177,10 @@ fn gate_refuses(gate: BodiesGate, offer: BodyOffer, at: SourceModule) → bool
     ∧ missing_from_code(o.copy, o.crate_items, o.derived) ≠ {}
   )
   | nodes_realized, @o, _ → ¬ o.ripple_only ∧ (o.lacks.nodes ≠ {} ∨ o.lacks.items ≠ {})
-  | tests_kept, @o, @m → (m.state = stub ∨ o.was_unfinished) ∧ ¬ (m.held.tests ⊆ o.reads_as.tests)
+  | tests_kept, @o, @m → (
+    (m.state = stub ∧ tests_lost(m.held.tests, o.reads_as.tests, {}) ≠ {})
+    ∨ (o.was_unfinished ∧ tests_lost(m.held.tests, o.reads_as.tests, o.standing_tests) ≠ {})
+  )
   | production_clean, @o, _ → (o.direction = Direction.carry ∨ o.adopted) ∧ o.hygiene ≠ {}
   | oracle_kept_out, @o, _ → o.direction ≠ Direction.back ∧ o.oracle_words ≠ {}
   | changes_tied, @o, _ → o.changed_untied ≠ {}
@@ -368,7 +372,16 @@ fn bodies_no_question(direction: Direction, asked: set[CodeUnit], stand: set[Cod
 
 section source_module_life
 
-record SourceText { logic: text, help: text, tests: set[text] }
+record ModuleTest { name: text, code: text, attributes: text }
+
+record SourceText { logic: text, help: text, tests: set[ModuleTest] }
+
+fn tests_lost(was: set[ModuleTest], now: set[ModuleTest], standing: set[text]) → set[ModuleTest] = (
+  each t ∈ was where t ∉ now ∧ ¬ (t.name ∈ standing ∧ (∃ n ∈ now · n.name = t.name)) · t
+)
+  rule a_test_written_before_its_body_stays_as_it_was must then (
+    ∀ t ∈ was · t.name ∉ standing ∧ t ∉ now ⇒ t ∈ result
+  )
 
 enum ModuleState = absent | stub | written
 

@@ -2,6 +2,7 @@
 use std.digest
 use std.observed { observed }
 use std.sets { set_of }
+use language.base { RepoPath }
 use verify.accept { Intent, IntentStatus, Placement, Statement, TestId, TestPlan }
 
 section where_a_suite_stands
@@ -454,6 +455,11 @@ pub fn guarding_tests(plan: TestPlan, statements: list[Statement], review: Suite
   TestId
 ] = set_of(plan.guarding_tests(statements, true)) ∖ (each f ∈ review.unfounded_failures() · f.test)
 
+fn tests_after_rework(had: list[TestId], blamed: set[TestId], written: list[TestId]) → list[
+  TestId
+] = (each t ∈ had where t ∉ blamed · t) ++ written
+  rule a_test_nobody_blamed_is_kept must then ∀ t ∈ had · t ∉ blamed ⇒ t ∈ result
+
 fn plan_stands(
   plan: TestPlan?,
   statements: list[Statement],
@@ -531,11 +537,18 @@ record IntentView {
   statements: map[text, text],
   sources: set[(TestId, text)]
 }
-record SuiteView { revision: int, budget: int, intents: list[IntentView] }
+record SuiteView {
+  revision: int,
+  budget: int,
+  intents: list[IntentView],
+  helpers: map[RepoPath, text]
+}
 
 fn view_text(view: SuiteView) → text ∈ text
 
-fn suite_digest(plan: TestPlan?, sources: map[TestId, text]) → text = (
+pub record TestFiles { sources: map[TestId, text], helpers: map[RepoPath, text] = {} }
+
+fn suite_digest(plan: TestPlan?, files: TestFiles) → text = (
   match plan
   | none → ""
   | @p → digest.hex_text(
@@ -552,10 +565,12 @@ fn suite_digest(plan: TestPlan?, sources: map[TestId, text]) → text = (
               summary = i.summary,
               statements = i.statements,
               sources = (
-                each t ∈ i.tests · (t, match lookup(sources, t) | none → "" | @source → source)
+                each t ∈ i.tests
+                · (t, match lookup(files.sources, t) | none → "" | @source → source)
               )
             }
-          )
+          ),
+          helpers = files.helpers
         }
       )
     )
@@ -586,13 +601,13 @@ pub fn phase_from_files(
   plan: TestPlan?,
   statements: list[Statement],
   review: SuiteReview,
-  sources: map[TestId, text],
+  files: TestFiles,
   stubs: bool,
   item_missing: bool
 ) → Phase = phase_of(
   plan_stands(plan, statements, review, ¬ stubs ∧ item_missing),
   owed_by(review, blames_an_interface_test(plan, review), stubs),
-  tests_stand(plan, review, suite_digest(plan, sources), stubs),
+  tests_stand(plan, review, suite_digest(plan, files), stubs),
   stubs,
   is_spent(stubs, review.pre_body_send_backs, review.send_backs)
 )
@@ -611,7 +626,7 @@ pub fn phase_from_files(
     result = Phase.settled ∧ (match plan | none → false | @p → p.intents ≠ [])
   ) then (
     review.failures = {}
-    ∧ (review.upheld_problems() = {} ∧ review.reviewed_digest = suite_digest(plan, sources))
+    ∧ (review.upheld_problems() = {} ∧ review.reviewed_digest = suite_digest(plan, files))
   )
 
 section beside_the_other_layers

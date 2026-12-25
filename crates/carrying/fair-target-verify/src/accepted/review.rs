@@ -62,12 +62,15 @@ pub(super) struct SuiteCounter {
 }
 
 impl SuiteCounter {
-    /// Whether the judge upheld this counterexample as a real problem requiring writer rework.
+    /// Whether the judge upheld this counterexample as a real problem requiring writer rework. A
+    /// slip the tests no longer compile under is still one, since no test ran against it.
     pub(super) fn upheld_problem(&self) -> bool {
         matches!(
             (&self.outcome, &self.verdict),
-            (PatchOutcome::Survived, Some(Verdict::Slip(_)))
-                | (PatchOutcome::FalseReject(_), Some(Verdict::Upheld(_)))
+            (
+                PatchOutcome::Survived | PatchOutcome::Unbuilt { src: true, .. },
+                Some(Verdict::Slip(_))
+            ) | (PatchOutcome::FalseReject(_), Some(Verdict::Upheld(_)))
         )
     }
 }
@@ -505,6 +508,7 @@ fn format_run_outcome(outcome: &RunOutcome) -> String {
         RunOutcome::Unbuilt { src: true, reason } => format!("unbuilt:tests:{reason}"),
         RunOutcome::OutOfScope(why) => format!("out-of-scope:{why}"),
         RunOutcome::Unapplied(why) => format!("unapplied:{why}"),
+        RunOutcome::Unanswered(why) => format!("unanswered:{why}"),
     }
 }
 
@@ -532,6 +536,7 @@ fn parse_run_outcome(cell: &str) -> Result<RunOutcome, String> {
         },
         ("out-of-scope", Some(why)) => RunOutcome::OutOfScope(why.to_owned()),
         ("unapplied", Some(why)) => RunOutcome::Unapplied(why.to_owned()),
+        ("unanswered", Some(why)) => RunOutcome::Unanswered(why.to_owned()),
         _ => return Err(format!("invalid run outcome `{word}`")),
     })
 }

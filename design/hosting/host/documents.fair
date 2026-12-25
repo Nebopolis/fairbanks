@@ -24,11 +24,12 @@ pub record Attention {
   holds: text?,
   unread: bool
 }
+  op is_whole(self) → bool = ¬ self.unread
   op says_nothing_waits(self) → bool = (
     self.concrete = [] ∧ self.other = [] ∧ self.decisions = [] ∧ self.open = [] ∧ self.holds = none
   )
 
-pub fn attention(at_head: list[Row], saved: SavedJob) → Attention = (
+pub fn attention(at_head: list[Row], rows_read: bool, saved: SavedJob) → Attention = (
   match saved.readable ∧ saved.restores
   | true → Attention {
     concrete = each r ∈ at_head ++ saved.waiting_rows where r.needs_edit · r,
@@ -36,7 +37,7 @@ pub fn attention(at_head: list[Row], saved: SavedJob) → Attention = (
     decisions = saved.decisions,
     open = saved.open_events,
     holds = saved.change,
-    unread = false
+    unread = ¬ rows_read
   }
   | false → Attention {
     concrete = each r ∈ at_head where r.needs_edit · r,
@@ -44,7 +45,7 @@ pub fn attention(at_head: list[Row], saved: SavedJob) → Attention = (
     decisions = [],
     open = saved.open_events,
     holds = none,
-    unread = ¬ saved.readable
+    unread = true
   }
 )
   rule r_every_row_is_in_one_list must then (
@@ -54,7 +55,9 @@ pub fn attention(at_head: list[Row], saved: SavedJob) → Attention = (
       ∧ (¬ r.needs_edit ⇒ r ∈ result.other ∧ r ∉ result.concrete)
     )
   )
-  rule r_a_state_that_does_not_read_is_said must then result.unread ⇔ ¬ saved.readable
+  rule r_a_job_is_whole_only_when_every_part_was_read must then (
+    result.is_whole() ⇔ rows_read ∧ saved.readable ∧ saved.restores
+  )
   rule r_an_open_event_is_never_dropped must when (
     saved.open_events ≠ []
   ) then ¬ result.says_nothing_waits()

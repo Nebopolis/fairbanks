@@ -14,7 +14,7 @@ use fair_base::{
     Digest, Files, FilesAs as _, NodeKey, PartKey, RepoDir, RepoEntry, RepoPath, StatedSubject,
     Tier,
 };
-use fair_code::{CodeFiles, InPackage, ItemKind, ItemName, Manifest, Symbol};
+use fair_code::{CodeFiles, CodeItem, CodeItems, InPackage, ItemKind, ItemName, Manifest, Symbol};
 use fair_lang::{Covering, DeliverableOf, LayerName, PlainFolder};
 use fair_layer::{
     Accepting, AtLanding, BriefText, Direction as Carry, Findings, LandOver, Layer, LayerError,
@@ -462,7 +462,7 @@ impl Layer for Accepted {
                 None => PlannedInlines::default(),
             };
             let suite_digest = match &plan {
-                Some(p) => compute_suite_digest(over.reading(), over.files(), &inlines, p)?,
+                Some(p) => compute_suite_digest(over.reading(), over.files(), (&dir, &inlines), p)?,
                 None => String::new(),
             };
             let phase = phase_of(
@@ -818,6 +818,12 @@ impl RunsPrograms<Shape> for Accepted {
             for (test, outcome) in outcomes {
                 if outcome == RunOutcome::Passed {
                     continue;
+                }
+                if let RunOutcome::Unanswered(why) = outcome {
+                    return Err(LayerError::unanswered(format!(
+                        "`{}:{}`: {why}",
+                        test.target, test.name
+                    )));
                 }
                 if !suite.stub_files.is_empty() && failure_hits_stub(suite, &outcome) {
                     continue;
@@ -1375,13 +1381,13 @@ fn src_target_and_prefix(
     Some((target, place.rust_module().to_string()))
 }
 
-/// Deterministic digest over a plan's intents and the current source text of every active test
-/// (including unwired inline test files), so post-settle test edits wake review while unchanged
-/// second settles do zero work.
+/// Deterministic digest over a plan's intents, the current source text of every active test
+/// (including unwired inline test files) and the helpers those tests may call, in the crate at
+/// `dir`, so post-settle edits of either wake review while unchanged second settles do zero work.
 pub(super) fn compute_suite_digest(
     reading: &CodeFiles,
     files: &dyn Files,
-    inlines: &BTreeMap<String, Inline>,
+    (dir, inlines): (&RepoDir, &BTreeMap<String, Inline>),
     plan: &TestPlan,
 ) -> Result<String, LayerError> {
     let mut buf = String::new();
@@ -1407,7 +1413,94 @@ pub(super) fn compute_suite_digest(
             );
         }
     }
+    let targets: BTreeSet<&TestTarget> = (plan.intents.iter())
+        .flat_map(|intent| intent.tests.iter().map(|test| &test.target))
+        .collect();
+    for (path, helpers) in test_helpers(reading, files, (dir, inlines), &targets)? {
+        let _ = writeln!(buf, "helpers:{path}={}", Digest::of(helpers.as_bytes()));
+    }
     Ok(Digest::of(buf.as_bytes()).to_string())
+}
+
+/// What each file of the crate at `dir` holds beside its tests that a test of `targets` may call:
+/// of a target's own file and an inline test file what no `#[test]` holds, of `src/` the same of
+/// its test code, and the whole of a module in a folder of `tests/`. A file with none is left out.
+fn test_helpers(
+    reading: &CodeFiles,
+    files: &dyn Files,
+    (dir, inlines): (&RepoDir, &BTreeMap<String, Inline>),
+    targets: &BTreeSet<&TestTarget>,
+) -> Result<Vec<(RepoPath, String)>, LayerError> {
+    let unit = (targets.iter()).any(|at| matches!(at, TestTarget::Lib | TestTarget::Bin(_)));
+    let tests = dir.below(&TESTS);
+    let checks = dir.below(&COMPILE_FAIL);
+    let mut held = Vec::new();
+    let mut paths = files.paths(&tests)?;
+    if unit {
+        paths.extend(files.paths(&dir.below(&SOURCE))?);
+    }
+    for path in paths {
+        if path.extension() != Some("rs") || checks.holds(&path).is_some() {
+            continue;
+        }
+        if let Some(under) = tests.holds(&path) {
+            let own = under.as_str().trim_end_matches(".rs");
+            let own = own.strip_suffix("/main").unwrap_or(own);
+            let is_target = |at: &&TestTarget| matches!(at, TestTarget::Test(file) if file == own);
+            if !own.contains('/') && !targets.iter().any(is_target) {
+                continue;
+            }
+        }
+        let Some(read) = reading.read_in(&path, files)? else {
+            continue;
+        };
+        let Some(text) = read.text() else { continue };
+        let is_inline = inlines.values().any(|inline| inline.file == path);
+        let code = if is_inline || tests.holds(&path).is_some() {
+            text.to_owned()
+        } else {
+            let kept = read.strip_cfg_test().unwrap_or_default();
+            let tests: Vec<&str> = (text.lines().zip(kept.lines()))
+                .filter(|(line, kept)| line != kept)
+                .map(|(line, _)| line)
+                .collect();
+            tests.join("\n")
+        };
+        let own: Vec<&str> = (read.items().into_iter())
+            .flat_map(CodeItems::every)
+            .filter(|item| item.kind() == ItemKind::TEST)
+            .map(CodeItem::written)
+            .collect();
+        let helpers = beside_tests(&code, &own);
+        if !helpers.is_empty() {
+            held.push((path, helpers));
+        }
+    }
+    Ok(held)
+}
+
+/// The definitions `code` holds beside `tests`, a line each: no import, module line, attribute, comment or lone brace.
+pub(super) fn beside_tests(code: &str, tests: &[&str]) -> String {
+    let mut code = code.to_owned();
+    for test in tests {
+        code = code.replacen(test, "", 1);
+    }
+    let mut held = String::new();
+    let mut importing = false;
+    for line in code.lines().map(str::trim) {
+        if importing || line.starts_with("use ") || line.starts_with("pub use ") {
+            importing = !line.ends_with(';');
+            continue;
+        }
+        let is_frame = ["//", "#", "mod ", "pub mod "]
+            .iter()
+            .any(|start| line.starts_with(start));
+        if !(line.is_empty() || line == "}" || is_frame) {
+            held.push_str(line);
+            held.push('\n');
+        }
+    }
+    held
 }
 
 /// The `#[test]` functions in `file` as `files` holds it.

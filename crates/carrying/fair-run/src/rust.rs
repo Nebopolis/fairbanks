@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::process::Command;
 
 use fair_os::{Disk, FileLock, WholeFile as _};
 use serde::{Deserialize, Serialize};
@@ -61,8 +62,10 @@ pub(crate) fn deferred_doc_rustflags() -> String {
         .join(" ")
 }
 
-/// The variable that points cargo at the shared target.
-pub(crate) const TARGET_DIR: &str = "CARGO_TARGET_DIR";
+/// The folder of the shared target that holds a build folder for each workspace of the repository, at the workspace's path in the checkout.
+const WORKSPACES: &str = "fair-builds/workspaces";
+/// The folder of the shared target that holds, at each slot checkout's own full path, a link to [`WORKSPACES`].
+const SLOTS: &str = "fair-builds/slots";
 /// The shared target's log of the builds made in it, which is also its lock.
 const LOG: &str = "fair-built";
 /// The file that marks a folder as a cache. Cargo writes it only in a target it makes, and a cleaner of old builds looks for it.
@@ -118,12 +121,37 @@ impl Log {
     }
 }
 
+/// Points cargo, wherever `command` runs it, at the shared target `target`. What a build leaves for others goes there; what it works with goes to a folder of its workspace's own, since cargo tells packages apart by their path in their workspace and would take one workspace's build of a package for another's of the same name.
+pub(crate) fn build_in(command: &mut Command, target: &Path) {
+    // Cargo puts the workspace's full path in, which leads through the slot's link to one folder for all slots.
+    let mut build_dir = target.join(SLOTS).into_os_string();
+    build_dir.push("{workspace-root}/.build");
+    command
+        .env("CARGO_TARGET_DIR", target)
+        .env("CARGO_BUILD_BUILD_DIR", build_dir);
+}
+
+/// Links the slot checkout `checkout` to the build folders that every slot shares in `target`.
+fn link_slot(target: &Path, checkout: &Path) -> Result<(), RunError> {
+    let real = Disk::real(checkout);
+    let link = (target.join(SLOTS)).join(real.strip_prefix("/").unwrap_or(&real));
+    if Disk::facts(&link)?.is_some() {
+        return Ok(());
+    }
+    let workspaces = target.join(WORKSPACES);
+    Disk::make_dir(&workspaces)?;
+    if let Some(parent) = link.parent() {
+        Disk::make_dir(parent)?;
+    }
+    Ok(Disk::link(&link, &workspaces)?)
+}
+
 /// What a build finds ahead of it in the shared target at `target`.
 pub(crate) fn ahead(target: &Path) -> Ahead {
     Ahead::read(target, &target.join(LOG))
 }
 
-/// Takes the shared target at `target` for a build of the slot checkout `checkout`, staged as `staged` from a checkout of `worktree`'s repository: waits in its line as `asks` says, empties a target grown past `cap` every few builds, and stamps as just written each file of the checkout that differs from a tree built since the checkout's own last build, every file when the log does not reach back to that build, so cargo never takes another checkout's build of a path package for this one's.
+/// Takes the shared target at `target` for a build of the slot checkout `checkout`, staged as `staged` from a checkout of `worktree`'s repository: waits in its line as `asks` says, empties a target grown past `cap` every few builds, and stamps as just written each file of the checkout that differs from a tree built since the checkout's own last build, every file when the log does not reach back to that build, so cargo never takes another checkout's build of a path package for this one's. The checkout is linked to the build folders the slots share.
 pub(crate) fn take(
     target: &Path,
     checkout: &Path,
@@ -147,6 +175,7 @@ pub(crate) fn take(
     if Disk::facts(&tag)?.is_none() {
         tag.as_path().copy_whole(&mut CACHE_TAG_TEXT.as_bytes())?;
     }
+    link_slot(target, checkout)?;
     let record = checkout.with_extension("built");
     let last = record.as_path().read_record::<u64>().ok().flatten();
     match log.since(last) {
@@ -218,7 +247,9 @@ fn stamp(dir: &Path) -> Result<(), RunError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{builds, is_clippy};
+    use fair_os::{Disk, Scratch};
+
+    use super::{SLOTS, WORKSPACES, builds, empty, is_clippy, link_slot};
 
     fn args(words: &[&str]) -> Vec<String> {
         words.iter().map(|word| (*word).to_owned()).collect()
@@ -240,5 +271,23 @@ mod tests {
         assert!(!is_clippy("cargo", &args(&["--color", "never", "fmt"])));
         assert!(!builds("sh", &args(&["clippy"])));
         assert!(!is_clippy("sh", &args(&["clippy"])));
+    }
+
+    #[test]
+    fn slots_share_a_workspaces_build_folder_and_an_emptied_target_is_linked_again() {
+        let scratch = Scratch::new().unwrap();
+        let target = scratch.path().join("target");
+        let real = |slot: &str| {
+            let checkout = scratch.path().join(slot);
+            Disk::make_dir(&checkout).unwrap();
+            link_slot(&target, &checkout).unwrap();
+            let at = Disk::real(&checkout);
+            Disk::real(&target.join(SLOTS).join(at.strip_prefix("/").unwrap()))
+        };
+        let shared = || Disk::real(&target).join(WORKSPACES);
+        assert_eq!(real("0"), shared());
+        assert_eq!(real("1"), shared());
+        empty(&target).unwrap();
+        assert_eq!(real("0"), shared());
     }
 }

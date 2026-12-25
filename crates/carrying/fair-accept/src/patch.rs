@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use fair_base::RepoPath;
 use fair_form::{Print, Printer};
-use fair_os::{Processes, Run, Runner as _};
+use fair_os::{Disk, Processes, Run, Runner as _};
 
 use crate::copy::ScratchWorkspace;
 use crate::scope::Code;
@@ -30,26 +30,45 @@ pub(crate) enum Refused {
     OutOfScope(String),
     /// It does not apply to the workspace.
     Unapplied(String),
+    /// Git did not end by itself, which says nothing of the patch.
+    Unanswered(String),
 }
 
-/// Applies `patch` to `workspace` once one of `scopes` allows each file it changes, and refuses
-/// it when it changed a source file's test code.
+/// Applies `patch` to `workspace` once one of `scopes` allows each file it changes, a file it
+/// renames among them, and refuses it when it changed a source file's test code.
 pub(crate) fn apply(
     workspace: &ScratchWorkspace,
     patch: &Patch,
     scopes: &[Scope],
 ) -> Result<(), Refused> {
-    let listed = git(workspace, &["apply", "--numstat", "-z"], &patch.diff)?;
-    let paths = changed_paths(&listed).map_err(Refused::OutOfScope)?;
+    let listed = |args: &[&str]| {
+        let listed = git(workspace, args, &patch.diff)?;
+        changed_paths(&listed).map_err(Refused::OutOfScope)
+    };
+    let paths = listed(&["apply", "--numstat", "-z"])?;
     if paths.is_empty() {
         return Err(Refused::Unapplied("the patch changes no file".to_owned()));
     }
+    // Git lists a rename and a copy under the new name, and in reverse under the old one.
+    let mut sources = listed(&["apply", "--numstat", "-z", "-R"])?;
+    sources.retain(|path| !paths.contains(path));
     let before = Code::at(workspace.root());
     if let Some(reason) = paths.iter().find_map(|path| before.refuses(scopes, path)) {
         return Err(Refused::OutOfScope(reason));
     }
+    let kept: Vec<_> = (sources.iter())
+        .map(|path| (path, before.refuses(scopes, path)))
+        .collect();
     let tests: Vec<_> = paths.iter().map(|path| before.test_code(path)).collect();
     git(workspace, &["apply"], &patch.diff)?;
+    for (path, refusal) in kept {
+        // A copy leaves its source there.
+        if let Some(reason) = refusal
+            && !Disk::is_file(&workspace.root().join(path.as_str()))
+        {
+            return Err(Refused::OutOfScope(reason));
+        }
+    }
     let after = Code::at(workspace.root());
     for (path, test) in paths.iter().zip(tests) {
         if after.test_code(path) != test {
@@ -70,11 +89,15 @@ fn git(workspace: &ScratchWorkspace, args: &[&str], diff: &str) -> Result<String
         .args(args)
         .current_dir(workspace.root())
         .env("GIT_CEILING_DIRECTORIES", workspace.beside(""));
-    let unstarted = |err: fair_os::OsError| Refused::Unapplied(format!("git did not start: {err}"));
+    let unstarted =
+        |err: fair_os::OsError| Refused::Unanswered(format!("git did not start: {err}"));
     let run = Run::new(command, GIT_BOUND)
         .stdin(&Diff(diff))
         .map_err(unstarted)?;
     let end = Processes.wait(run).map_err(unstarted)?;
+    if !end.by().exited_with_code() {
+        return Err(Refused::Unanswered(format!("git {}", end.by())));
+    }
     if !end.succeeded() {
         return Err(Refused::Unapplied(format!(
             "the patch does not apply: {}",
@@ -84,7 +107,7 @@ fn git(workspace: &ScratchWorkspace, args: &[&str], diff: &str) -> Result<String
     Ok(end.printed().out().to_string())
 }
 
-/// The files `git apply --numstat -z` lists, both sides of a rename.
+/// The files `git apply --numstat -z` lists.
 fn changed_paths(listed: &str) -> Result<Vec<RepoPath>, String> {
     let mut fields = listed.split('\0').filter(|field| !field.is_empty());
     let mut paths = Vec::new();

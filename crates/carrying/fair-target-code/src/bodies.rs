@@ -2253,28 +2253,23 @@ fn refuse_dropped_stage4_tests_and_fair_leakage(
         if !before_is_stub {
             continue;
         }
-        let before_tests: BTreeSet<String> = before
-            .items()
-            .into_iter()
-            .flat_map(CodeItems::every)
-            .filter(|item| item.kind() == fair_code::ItemKind::TEST)
-            .filter_map(|item| item.symbol().map(ToString::to_string))
-            .collect();
+        let before_tests = tests_by_name(before.items());
         if before_tests.is_empty() {
             continue;
         }
         let after = over.reading().read_in(path, offered.files())?;
-        let after_tests: BTreeSet<String> = after
-            .as_ref()
-            .and_then(ReadFile::items)
-            .into_iter()
-            .flat_map(CodeItems::every)
-            .filter(|item| item.kind() == fair_code::ItemKind::TEST)
-            .filter_map(|item| item.symbol().map(ToString::to_string))
-            .collect();
-        for missing in before_tests.difference(&after_tests) {
+        let after_tests = tests_by_name(after.as_ref().and_then(ReadFile::items));
+        for (name, test) in before_tests {
+            let did = match after_tests.get(&name) {
+                None => "deleted",
+                Some(kept) if says_the_same(test, kept) => continue,
+                Some(_) if !before.is_skeleton_stub() && tests_carried_code(over, path, test)? => {
+                    continue;
+                }
+                Some(_) => "changed",
+            };
             let msg = format!(
-                "`bodies` deleted pre-existing test-first `#[test]` `{missing}` in `{path}`; preserve Stage 4 unit tests (or report a `concrete edit needed` finding if a signature changed)"
+                "`bodies` {did} pre-existing test-first `#[test]` `{name}` in `{path}`; preserve Stage 4 unit tests as they are written (or report a `concrete edit needed` finding if a signature changed)"
             );
             out.refuse(fair_base::CitedText::text(
                 fair_base::CitedText::new(),
@@ -2283,6 +2278,49 @@ fn refuse_dropped_stage4_tests_and_fair_leakage(
         }
     }
     Ok(())
+}
+
+/// Each test of `items` by its symbol.
+fn tests_by_name(items: Option<&CodeItems>) -> BTreeMap<String, &CodeItem> {
+    (items.into_iter().flat_map(CodeItems::every))
+        .filter(|item| item.kind() == fair_code::ItemKind::TEST)
+        .filter_map(|item| Some((item.symbol()?.to_string(), item)))
+        .collect()
+}
+
+/// Whether two forms of a test differ at most in layout and comments: their code is one, and so are the attributes that say whether and how it runs.
+fn says_the_same(was: &CodeItem, now: &CodeItem) -> bool {
+    let attributes = |test: &CodeItem| -> String {
+        let written: String = (test.written().lines())
+            .map(str::trim)
+            .filter(|line| !line.starts_with("//"))
+            .flat_map(str::split_whitespace)
+            .flat_map(|word| [word, " "])
+            .collect();
+        let attributes = written.split("fn ").next().unwrap_or_default();
+        attributes.split_whitespace().collect()
+    };
+    was.fingerprint() == now.fingerprint() && attributes(was) == attributes(now)
+}
+
+/// Whether a `tests` row ties `test` to a node that code carried before this task: a test of standing code, which changes with its node.
+fn tests_carried_code(
+    over: &Over<'_>,
+    path: &RepoPath,
+    test: &CodeItem,
+) -> Result<bool, LayerError> {
+    let Some(symbol) = test.symbol() else {
+        return Ok(false);
+    };
+    let tested: BTreeSet<NodeKey> = (over.of_item(&ItemKey::new(path.clone(), symbol.clone()))?)
+        .filter(|row| row.tie().role() == TieRole::code(CodeRole::TESTS))
+        .filter_map(|row| row.tie().node())
+        .collect();
+    let carries = TieRole::code(CodeRole::CARRIES);
+    Ok((over.rows()?)
+        .filter(|row| row.tie().role() == carries && row.hash().is_some())
+        .filter_map(|row| row.tie().node())
+        .any(|node| tested.contains(&node)))
 }
 
 /// Refuses each `none` row the worker added of a node a row places in a file of the crate: whether a node needs no item is the module map's decision, which places it or answers it, never both.
@@ -3385,6 +3423,20 @@ mod tests {
                 .any(|m| m.contains("stage4_private_contract") && m.contains("Stage 4")),
             "expected Stage 4 test-lock refusal, got: {dropped:?}"
         );
+
+        // A test kept by name alone is refused: emptied, or no longer run.
+        for gutted in [
+            "    #[test]\n    fn stage4_private_contract() {}\n",
+            "    #[test]\n    #[ignore]\n    fn stage4_private_contract() { assert_eq!(super::greet(1), 2); }\n",
+        ] {
+            let kept_name = run_accept(&format!(
+                "pub fn greet(x: i64) -> i64 {{ x }}\n#[cfg(test)]\nmod tests {{\n{gutted}}}\n"
+            ));
+            assert!(
+                (kept_name.iter()).any(|m| m.contains("changed") && m.contains("Stage 4")),
+                "expected a refusal of the changed test, got: {kept_name:?}"
+            );
+        }
 
         // 2. Injecting `.fair` oracle tokens into src/lib.rs is refused.
         let leaked = run_accept(

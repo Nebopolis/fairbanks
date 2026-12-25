@@ -468,7 +468,8 @@ fn check_preserved_tests(
     }
     let mut other_active = BTreeSet::new();
     for intent in &plan.intents {
-        if intent.status == IntentStatus::Planned || targets.contains(&intent.id) {
+        // A planned intent holds tests only where a dispute blamed another of them.
+        if intent.status != IntentStatus::Planned && targets.contains(&intent.id) {
             continue;
         }
         for test in &intent.tests {
@@ -507,6 +508,17 @@ fn freeze_and_apply_written(
             placed.freeze(test.clone(), src);
         }
     }
+    apply_written(written, reworkable, plan);
+    Ok(())
+}
+
+/// Gives each intent `written` names its tests there. A retained intent, and a planned one whose
+/// other tests a dispute left standing, keeps each test but those of `reworkable`.
+pub(super) fn apply_written(
+    written: &[WrittenEntry],
+    reworkable: &BTreeSet<TestId>,
+    plan: &mut TestPlan,
+) {
     let mut by_intent: BTreeMap<String, (BTreeSet<TestId>, BTreeSet<ItemPath>)> = BTreeMap::new();
     for entry in written {
         let slot = by_intent.entry(entry.intent.clone()).or_default();
@@ -515,9 +527,11 @@ fn freeze_and_apply_written(
     }
     for (intent_id, (tests, items)) in by_intent {
         if let Some(intent) = plan.intent_mut(&intent_id) {
-            if intent.status == IntentStatus::Retained {
-                // Keep untouched incumbent tests on this intent, drop only blamed reworkable tests
-                // (including uneditable `src/` incumbent tests), and add the writer's tests.
+            if matches!(
+                intent.status,
+                IntentStatus::Retained | IntentStatus::Planned
+            ) {
+                // The blamed tests go, uneditable `src/` incumbent tests among them.
                 intent.tests.retain(|t| !reworkable.contains(t));
                 intent.tests.extend(tests);
             } else {
@@ -529,7 +543,6 @@ fn freeze_and_apply_written(
             intent.status = IntentStatus::Placed;
         }
     }
-    Ok(())
 }
 
 fn finalize_pre_body_write(
@@ -596,9 +609,9 @@ fn replay_upheld(
             diff: problem.diff.clone(),
             claim: problem.claim.clone(),
         };
-        let outcome = run_patch_on_suite(workspace, &suite.krate_path(), &active_tests, &patch);
-        if let Some(msg) = replay_upheld_refusal(problem, &outcome) {
-            refused.push(msg);
+        match run_patch_on_suite(workspace, &suite.krate_path(), &active_tests, &patch) {
+            Ok(outcome) => refused.extend(replay_upheld_refusal(problem, &outcome)),
+            Err(why) => refused.push(unanswered_patch(&patch, &why)),
         }
     }
     refused
@@ -639,16 +652,111 @@ fn accept_review(
     let Some(step) = suite.step() else {
         return Ok(Vec::new());
     };
+    let parsed = match offered_patches(plan, &step, files)? {
+        Ok(parsed) => parsed,
+        Err(refused) => return Ok(refused),
+    };
+
+    let copy = materialized(over, shape, files)?;
+    let workspace = Workspace::at(copy.path()).with_env(over.check_env());
+    let active_tests = suite.active_tests();
+
+    // Baseline check: every active test must compile and pass on the unpatched crate before
+    // counterexample patches can settle the suite.
+    let scope = crate_scope(&suite.krate_path());
+    let ran = fair_accept::run(workspace, &active_tests, None, &[scope]);
+    let unpatched = match unpatched_failures(plan, ran) {
+        Ok(failures) => failures,
+        Err(unanswered) => return Ok(unanswered),
+    };
+    if !unpatched.is_empty() {
+        review.turn += 1;
+        review.failures = unpatched;
+        review.counters.clear();
+        review.reviewed_digest = None;
+        clear_step(suite, files, out)?;
+        return Ok(Vec::new());
+    }
+
+    let mut refused = Vec::new();
+    let mut counters = Vec::new();
+    let mut tested_wrong = 0usize;
+    for (next_id, (_, intent, patch)) in (review.next_counter_id()..).zip(parsed) {
+        let ran = run_patch_on_suite(workspace, &suite.krate_path(), &active_tests, &patch);
+        let outcome = match ran {
+            Ok(outcome) => outcome,
+            Err(why) => {
+                refused.push(unanswered_patch(&patch, &why));
+                continue;
+            }
+        };
+        if patch.direction == Direction::Wrong && outcome.tested_wrong() {
+            tested_wrong += 1;
+        }
+        counters.push(SuiteCounter {
+            id: next_id,
+            intent,
+            direction: patch.direction,
+            claim: patch.claim,
+            diff: patch.diff,
+            outcome,
+            verdict: None,
+        });
+    }
+    if !refused.is_empty() {
+        return Ok(refused);
+    }
+    if tested_wrong < 2 {
+        let details: Vec<String> = counters
+            .iter()
+            .filter(|c| c.direction == Direction::Wrong && !c.outcome.tested_wrong())
+            .map(|c| format!("`{}`: {}", c.claim, c.outcome))
+            .collect();
+        return Ok(vec![format!(
+            "only {tested_wrong} wrong patch(es) compiled and ran the test suite; provide at least 2 runnable wrong patches ({})",
+            details.join("; ")
+        )]);
+    }
+
+    let unanswered = replay_carried_slips(workspace, suite, &active_tests, review, &mut counters);
+    if !unanswered.is_empty() {
+        return Ok(unanswered);
+    }
+
+    review.turn += 1;
+    review.counters = counters;
+    review.reviewed_digest = Some(suite.suite_digest.clone());
+    // Settle immediately only when every new counter passed/caught AND no carried slip survived.
+    if review.unruled_counters().is_empty() && review.upheld_problems().is_empty() {
+        for intent in &mut plan.intents {
+            if intent.status == IntentStatus::Placed {
+                intent.status = IntentStatus::Accepted;
+            }
+        }
+    }
+    clear_step(suite, files, out)?;
+    Ok(Vec::new())
+}
+
+/// A patch a reviewer wrote: its file, the intent it names, and what it changes.
+type OfferedPatch = (RepoPath, String, Patch);
+
+/// The patches a reviewer wrote in its folder `step`, each with its file and the intent it names, or why they are refused.
+fn offered_patches(
+    plan: &TestPlan,
+    step: &RepoDir,
+    files: &dyn Files,
+) -> Result<Result<Vec<OfferedPatch>, Vec<String>>, LayerError> {
     let mut patch_files = Vec::new();
-    for path in files.paths(&step)? {
+    for path in files.paths(step)? {
         if let Some(dir) = direction_of(&path) {
             patch_files.push((path, dir));
         }
     }
     if patch_files.is_empty() {
-        return Ok(vec![
+        return Ok(Err(vec![
             "write counterexample patches (`wrong-<n>.diff` and `permitted-<n>.diff`) in your working folder".to_owned(),
-        ]);
+        ]));
     }
     let mut parsed = Vec::new();
     let mut refused = Vec::new();
@@ -669,81 +777,54 @@ fn accept_review(
             Err(why) => refused.push(format!("`{path}`: {why}")),
         }
     }
-    if !refused.is_empty() {
-        return Ok(refused);
-    }
+    refused.extend(repeated_patches(&parsed));
+    Ok(if refused.is_empty() {
+        Ok(parsed)
+    } else {
+        Err(refused)
+    })
+}
 
-    let copy = materialized(over, shape, files)?;
-    let workspace = Workspace::at(copy.path()).with_env(over.check_env());
-    let active_tests = suite.active_tests();
+/// What tells a reviewer or writer that nothing says how the tests end under `patch`.
+fn unanswered_patch(patch: &Patch, why: &str) -> String {
+    format!(
+        "the tests gave no answer under the {} patch `{}`: {why}; submit again, or take a patch of your own out that never ends",
+        patch.direction, patch.claim
+    )
+}
 
-    // Baseline check: every active test must compile and pass on the unpatched crate before
-    // counterexample patches can settle the suite.
-    let unpatched = check_unpatched_active(workspace, suite, plan, &active_tests);
-    if !unpatched.is_empty() {
-        review.turn += 1;
-        review.failures = unpatched;
-        review.counters.clear();
-        review.reviewed_digest = None;
-        clear_step(suite, files, out)?;
-        return Ok(Vec::new());
-    }
-
-    let mut counters = Vec::new();
-    let mut tested_wrong = 0usize;
-    for (next_id, (_, intent, patch)) in (review.next_counter_id()..).zip(parsed) {
-        let outcome = run_patch_on_suite(workspace, &suite.krate_path(), &active_tests, &patch);
-        if patch.direction == Direction::Wrong && outcome.tested_wrong() {
-            tested_wrong += 1;
-        }
-        counters.push(SuiteCounter {
-            id: next_id,
-            intent,
-            direction: patch.direction,
-            claim: patch.claim,
-            diff: patch.diff,
-            outcome,
-            verdict: None,
-        });
-    }
-    if tested_wrong < 2 {
-        let details: Vec<String> = counters
-            .iter()
-            .filter(|c| c.direction == Direction::Wrong && !c.outcome.tested_wrong())
-            .map(|c| format!("`{}`: {}", c.claim, c.outcome))
+/// Refuses each patch that makes the change another one makes, whatever each claims.
+pub(super) fn repeated_patches(parsed: &[OfferedPatch]) -> Vec<String> {
+    let mut seen: BTreeMap<Vec<&str>, &RepoPath> = BTreeMap::new();
+    let mut refused = Vec::new();
+    for (path, _, patch) in parsed {
+        let change = (patch.diff.lines())
+            .map(str::trim_end)
+            .filter(|line| !line.is_empty() && !line.starts_with("index "))
             .collect();
-        return Ok(vec![format!(
-            "only {tested_wrong} wrong patch(es) compiled and ran the test suite; provide at least 2 runnable wrong patches ({})",
-            details.join("; ")
-        )]);
-    }
-
-    replay_carried_slips(workspace, suite, &active_tests, review, &mut counters);
-
-    review.turn += 1;
-    review.counters = counters;
-    review.reviewed_digest = Some(suite.suite_digest.clone());
-    // Settle immediately only when every new counter passed/caught AND no carried slip survived.
-    if review.unruled_counters().is_empty() && review.upheld_problems().is_empty() {
-        for intent in &mut plan.intents {
-            if intent.status == IntentStatus::Placed {
-                intent.status = IntentStatus::Accepted;
-            }
+        if let Some(first) = seen.get(&change) {
+            refused.push(format!(
+                "`{path}` makes the same change as `{first}`; each patch is a change of its own"
+            ));
+        } else {
+            seen.insert(change, path);
         }
     }
-    clear_step(suite, files, out)?;
-    Ok(Vec::new())
+    refused
 }
 
 /// Replays any crate-wide (`*`) wrong slips carried across a bounded plan revision so a weak
-/// revision cannot settle while the blind spot that triggered it still survives.
+/// revision cannot settle while the blind spot that triggered it still survives: a slip the tests
+/// do not decide goes on as a counter of this review. Gives a refusal for each whose replay gave
+/// no answer.
 fn replay_carried_slips(
     workspace: Workspace<'_>,
     suite: &CrateSuite,
     active_tests: &[TestId],
     review: &mut SuiteReview,
     counters: &mut Vec<SuiteCounter>,
-) {
+) -> Vec<String> {
+    let mut unanswered = Vec::new();
     let mut next_id = counters.iter().map(|c| c.id).max().unwrap_or(0) + 1;
     for mut slip in std::mem::take(&mut review.carried_slips) {
         let patch = Patch {
@@ -751,29 +832,47 @@ fn replay_carried_slips(
             diff: slip.diff.clone(),
             claim: slip.claim.clone(),
         };
-        let outcome = run_patch_on_suite(workspace, &suite.krate_path(), active_tests, &patch);
-        if outcome == PatchOutcome::Survived {
-            slip.id = next_id;
-            next_id += 1;
-            slip.outcome = outcome;
-            counters.push(slip);
+        match run_patch_on_suite(workspace, &suite.krate_path(), active_tests, &patch) {
+            Ok(outcome) if replay_upheld_refusal(&slip, &outcome).is_some() => {
+                slip.id = next_id;
+                next_id += 1;
+                slip.outcome = outcome;
+                counters.push(slip);
+            }
+            Ok(_) => {}
+            Err(why) => unanswered.push(unanswered_patch(&patch, &why)),
         }
     }
+    unanswered
 }
 
-/// Runs every active test on the unpatched workspace; returns `RealFailure` rows for any test
-/// that fails (routed to `Phase::Judge`) or is missing/unbuilt (routed directly to `Phase::Write`).
-fn check_unpatched_active(
-    workspace: Workspace<'_>,
-    suite: &CrateSuite,
+/// The `RealFailure` rows of `ran`, how every active test ended on the unpatched workspace: one
+/// that fails is routed to `Phase::Judge`, and one that is missing or does not build beside a
+/// `src` that does is its own fault, routed directly to `Phase::Write`.
+///
+/// # Errors
+/// The machine ended a run, or the crate's own `src` does not build. Neither is a test's fault, so
+/// the review has nothing to judge and is refused.
+pub(super) fn unpatched_failures(
     plan: &TestPlan,
-    active_tests: &[TestId],
-) -> Vec<RealFailure> {
-    let scope = crate_scope(&suite.krate_path());
-    let outcomes = fair_accept::run(workspace, active_tests, None, &[scope]);
+    ran: Vec<(TestId, RunOutcome)>,
+) -> Result<Vec<RealFailure>, Vec<String>> {
     let mut failures = Vec::new();
-    for (test, outcome) in outcomes {
+    let mut unanswered = Vec::new();
+    for (test, outcome) in ran {
         if outcome == RunOutcome::Passed {
+            continue;
+        }
+        if matches!(
+            outcome,
+            RunOutcome::Unanswered(_) | RunOutcome::Unbuilt { src: false, .. }
+        ) {
+            unanswered.push(format!(
+                "test `{}:{}` {} on unpatched code, which is no fault of the test",
+                test.target,
+                test.name,
+                ran_word(&outcome)
+            ));
             continue;
         }
         let intent = plan
@@ -797,7 +896,11 @@ fn check_unpatched_active(
             ruling,
         });
     }
-    failures
+    if unanswered.is_empty() {
+        Ok(failures)
+    } else {
+        Err(unanswered)
+    }
 }
 
 fn accept_judge(
@@ -1076,6 +1179,9 @@ fn rerun_breaking(
         .iter()
         .filter(|(_, o)| *o != RunOutcome::Passed)
         .map(|(t, o)| {
+            if let RunOutcome::Unanswered(why) = o {
+                return format!("`{}:{}` gave no answer on the code: {why}; submit again", t.target, t.name);
+            }
             format!(
                 "`{}:{}` still {} on the code; report a `concrete edit needed` finding on the production source file so code fixes it",
                 t.target,
@@ -1109,66 +1215,85 @@ fn clear_step(
     Ok(())
 }
 
-pub(super) fn run_patch_on_suite(
+/// How the crate's whole suite ends under `patch`; else why it gave no answer.
+fn run_patch_on_suite(
     workspace: Workspace<'_>,
     krate: &Path,
     suite_tests: &[TestId],
     patch: &Patch,
-) -> PatchOutcome {
+) -> Result<PatchOutcome, String> {
     let scope = crate_scope(krate);
     let results = fair_accept::run(workspace, suite_tests, Some(patch), &[scope]);
+    patch_outcome(patch.direction, &results)
+}
+
+/// What `results`, how each test ended under a patch of `direction`, say of the suite; else why
+/// they say nothing, where the machine ended a test's run and no other test decides the patch.
+pub(super) fn patch_outcome(
+    direction: Direction,
+    results: &[(TestId, RunOutcome)],
+) -> Result<PatchOutcome, String> {
     if let Some((_, RunOutcome::OutOfScope(why))) = results
         .iter()
         .find(|(_, o)| matches!(o, RunOutcome::OutOfScope(_)))
     {
-        return PatchOutcome::OutOfScope(why.clone());
+        return Ok(PatchOutcome::OutOfScope(why.clone()));
     }
     if let Some((_, RunOutcome::Unapplied(why))) = results
         .iter()
         .find(|(_, o)| matches!(o, RunOutcome::Unapplied(_)))
     {
-        return PatchOutcome::Unapplied(why.clone());
+        return Ok(PatchOutcome::Unapplied(why.clone()));
     }
     if let Some((_, RunOutcome::Unbuilt { src: false, reason })) = results
         .iter()
         .find(|(_, o)| matches!(o, RunOutcome::Unbuilt { src: false, .. }))
     {
-        return PatchOutcome::Unbuilt {
+        return Ok(PatchOutcome::Unbuilt {
             src: false,
             reason: reason.clone(),
-        };
+        });
     }
+    let unanswered = results.iter().find_map(|(test, outcome)| match outcome {
+        RunOutcome::Unanswered(why) => Some(format!("`{}:{}`: {why}", test.target, test.name)),
+        _ => None,
+    });
     let failed: Vec<TestId> = results
         .iter()
         .filter(|(_, o)| matches!(o, RunOutcome::Failed { .. }))
         .map(|(t, _)| t.clone())
         .collect();
-    match patch.direction {
+    match direction {
         Direction::Wrong => {
             if !failed.is_empty() {
-                return PatchOutcome::Caught(failed);
+                return Ok(PatchOutcome::Caught(failed));
+            }
+            if let Some(why) = unanswered {
+                return Err(why);
             }
             if let Some((_, RunOutcome::Unbuilt { src: true, reason })) = results
                 .iter()
                 .find(|(_, o)| matches!(o, RunOutcome::Unbuilt { src: true, .. }))
             {
-                return PatchOutcome::Unbuilt {
+                return Ok(PatchOutcome::Unbuilt {
                     src: true,
                     reason: reason.clone(),
-                };
+                });
             }
-            PatchOutcome::Survived
+            Ok(PatchOutcome::Survived)
         }
         Direction::Permitted => {
             let broken: Vec<TestId> = results
                 .iter()
-                .filter(|(_, o)| !matches!(o, RunOutcome::Passed))
+                .filter(|(_, o)| !matches!(o, RunOutcome::Passed | RunOutcome::Unanswered(_)))
                 .map(|(t, _)| t.clone())
                 .collect();
-            if broken.is_empty() {
-                PatchOutcome::Clean
+            if !broken.is_empty() {
+                Ok(PatchOutcome::FalseReject(broken))
+            } else if let Some(why) = unanswered {
+                Err(why)
             } else {
-                PatchOutcome::FalseReject(broken)
+                Ok(PatchOutcome::Clean)
             }
         }
     }
