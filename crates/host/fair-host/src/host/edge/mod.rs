@@ -30,7 +30,7 @@ use fair_protocol::views::{
     BoundReply, Brief, CheckReply, Details, Finished, HostStatus, PollReply, Ran, ReviewReply,
     StepReply,
 };
-use fair_protocol::{CallRefused, Caller, Error, EventId, Role, Service, Unfound};
+use fair_protocol::{CallRefused, Caller, Error, EventId, Returns, Role, Service, Unfound};
 
 use super::Host;
 use super::lanes::Lane;
@@ -46,6 +46,35 @@ impl Host {
     ) -> Result<R, Error> {
         let reply = self.calls.ask(call).ok_or_else(stopped)?;
         Ok(reply?)
+    }
+
+    /// Makes the hand-in `call` of the session `worker`, and keeps on it a refusal of how it hands back, so the end of its turn says why; none while an earlier hand-in waited to be judged as the call was made, or once one is taken since, as that one counts.
+    fn keeping_refusal<T>(
+        &self,
+        worker: &Worker,
+        returns: Returns,
+        call: impl FnOnce() -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let now = self.shared.now();
+        let judged = match worker.seat(&now.carrying) {
+            Ok(seat) => now.carrying.seat_judged(seat),
+            Err(_) => worker.reads(&now.carrying) && now.carrying.reading_given(),
+        };
+        let hand_ins = now.host.crew.get(worker.id()).map(|member| member.hand_ins);
+        let handed = call();
+        if !judged && let Err(why) = &handed {
+            let (id, why) = (worker.id().clone(), why.clone());
+            let _ = self.calls.ask(move |owner: &mut Owner, promise| {
+                if let Some(member) = owner.state.host.crew.get_mut(&id)
+                    && member.who.returns() == Some(returns)
+                    && Some(member.hand_ins) == hand_ins
+                {
+                    member.refused_call = Some(why);
+                }
+                promise.keep(());
+            });
+        }
+        handed
     }
 
     /// Whether a call's reply waits until the work it left due ran, as a test's queue runs it.
@@ -376,22 +405,31 @@ impl Service for Host {
     fn submit(&self, caller: &Caller, call: calls::Submit) -> Result<fair_carry::HandBack, Error> {
         let worker = self.member_of(caller).worker()?;
         let seat = worker.seat(&self.shared.now().carrying)?;
-        statements::submit(self, worker, seat, call)
+        self.keeping_refusal(&worker, Returns::Result, || {
+            statements::submit(self, worker.clone(), seat, call)
+        })
     }
 
-    fn reading(&self, caller: &Caller, call: calls::Reading) -> Result<(), Error> {
+    fn reading(
+        &self,
+        caller: &Caller,
+        call: calls::Reading,
+    ) -> Result<fair_carry::HandBack, Error> {
         let worker = (self.member_of(caller).worker().ok())
             .filter(|worker| worker.reads(&self.shared.now().carrying))
             .ok_or(Error::from(CallRefused::NotReader))?;
-        let given = statements::given(&self.shared.job, &call.given)?;
-        self.on_owner(move |owner, promise| {
-            let moved = owner.tried(|mover| mover.reading(given));
-            if moved.is_ok()
-                && let Some(member) = owner.state.host.crew.get_mut(worker.id())
-            {
-                member.returned();
-            }
-            promise.keep(moved.map(|_| ()).map_err(|refused| refusal(&refused)));
+        self.keeping_refusal(&worker, Returns::Read, || {
+            let given = statements::given(&self.shared.job, &call.given)?;
+            let id = worker.id().clone();
+            self.on_owner(move |owner, promise| {
+                let moved = owner.tried_with(|mover| mover.reading(given));
+                if moved.is_ok()
+                    && let Some(member) = owner.state.host.crew.get_mut(&id)
+                {
+                    member.returned();
+                }
+                promise.keep(moved.map_err(|refused| refusal(&refused)));
+            })
         })
     }
 
@@ -423,10 +461,14 @@ impl Service for Host {
         })
     }
 
-    fn finding(&self, caller: &Caller, call: calls::Finding) -> Result<(), Error> {
+    fn finding(
+        &self,
+        caller: &Caller,
+        call: calls::Finding,
+    ) -> Result<Option<fair_carry::FindingNumber>, Error> {
         let worker = self.member_of(caller).worker()?;
         if let Some(review) = review::reviewing(self, &worker) {
-            return review::reviewer_finding(self, &review, &call);
+            return review::reviewer_finding(self, &review, &call).map(|()| None);
         }
         let now = self.shared.now();
         let seat = worker.seat(&now.carrying)?;
@@ -469,13 +511,16 @@ impl Service for Host {
                 promise.keep(Err(crate::Error::from(CallRefused::StaleEvidence)));
                 return;
             }
-            let moved = owner.tried(|mover| mover.reported(task, call.report));
-            promise.keep(moved.map(|_| ()).map_err(|refused| refusal(&refused)));
+            let moved = owner.tried_with(|mover| mover.reported(task, call.report));
+            promise.keep(moved.map(Some).map_err(|refused| refusal(&refused)));
         })
     }
 
     fn reviewed(&self, caller: &Caller, call: calls::Reviewed) -> Result<(), Error> {
-        review::reviewed(self, caller, call)
+        let worker = self.member_of(caller).worker()?;
+        self.keeping_refusal(&worker, Returns::Review, || {
+            review::reviewed(self, caller, call)
+        })
     }
 
     fn design(
@@ -502,6 +547,12 @@ impl Service for Host {
         let dir = worker.workspace(job).join(top.path_text());
         let answer = crate::toolbox::worker_call(&job.engine, &dir, &call.call, access)?;
         Ok(fair_base::OwnWords::words(&answer).widen())
+    }
+
+    fn hand_in_refused(&self, caller: &Caller, call: calls::HandInRefused) {
+        if let Ok(worker) = self.member_of(caller).worker() {
+            let _ = self.keeping_refusal::<()>(&worker, call.returns, || Err(call.why));
+        }
     }
 
     fn turn_ends(&self, caller: &Caller, _call: calls::TurnEnds) -> Option<Told> {

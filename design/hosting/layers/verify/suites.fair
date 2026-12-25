@@ -1,4 +1,5 @@
 # fair
+use language.base { NonNeg }
 use std.strings { decimal, ends_with, lower }
 
 section suite_files
@@ -189,6 +190,20 @@ fn traced(run: AdapterRun) → set[text]? = (
   match run.output | AdapterOutput.answered { @covered } → covered | _ → none
 )
 
+pub record Move { from: text, event: text, to: text }
+
+pub record DepartedAt { state: text, event: text }
+
+pub fn moves_to_cover(moves: set[Move], departed: set[DepartedAt]) → set[Move] = (
+  each m ∈ moves where ¬ (∃ d ∈ departed · d.state = m.from ∧ d.event = m.event) · m
+)
+  rule a_move_a_step_departs_on_is_not_named_twice must then (
+    ∀ m ∈ result · ∀ d ∈ departed · d.state ≠ m.from ∨ d.event ≠ m.event
+  )
+  rule every_other_move_is_covered must then (
+    ∀ m ∈ moves · m ∈ result ∨ (∃ d ∈ departed · d.state = m.from ∧ d.event = m.event)
+  )
+
 pub fn uncovered_transitions(
   run: AdapterRun,
   runs: set[AdapterRun],
@@ -217,13 +232,41 @@ pub fn uncovered_transitions(
 pub fn unreadable_output(run: AdapterRun) → set[VerifyVerdict] = (
   match run.output
   | AdapterOutput.unread → {
-    VerifyVerdict { finding = VerifyFinding.trace_mismatch, subject = run.target.path }
+    VerifyVerdict { finding = VerifyFinding.trace_unread, subject = run.target.path }
   }
   | AdapterOutput.no_header → {
     VerifyVerdict { finding = VerifyFinding.coverage_missing, subject = run.target.path }
   }
   | _ → {}
 )
+
+section how_a_recorded_step_departs
+
+pub record StepDeparts { machine: text, state: text, event: text, what: text, line: NonNeg }
+
+pub record TraceMismatch { machine: text, state: text, event: text, what: text, lines: set[NonNeg] }
+
+pub fn trace_mismatches(steps: set[StepDeparts]) → set[TraceMismatch] = (
+  each s ∈ steps
+  · TraceMismatch {
+    machine = s.machine,
+    state = s.state,
+    event = s.event,
+    what = s.what,
+    lines = (
+      each t ∈ steps
+      where t.machine = s.machine ∧ t.state = s.state ∧ t.event = s.event ∧ t.what = s.what
+      · t.line
+    )
+  }
+)
+  rule a_mismatch_at_many_steps_is_one must then (
+    ∀ a, b ∈ result
+    · a.machine = b.machine ∧ a.state = b.state ∧ a.event = b.event ∧ a.what = b.what ⇒ a = b
+  )
+  rule each_step_that_departs_is_said must then (
+    ∀ s ∈ steps · ∃ m ∈ result · m.machine = s.machine ∧ m.what = s.what ∧ s.line ∈ m.lines
+  )
 
 section who_writes_what
 

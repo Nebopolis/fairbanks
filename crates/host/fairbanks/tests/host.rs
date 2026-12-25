@@ -2329,7 +2329,12 @@ fn a_worker_stopped_at_a_limit_relaunches_and_a_stalled_worker_can_be_woken_or_r
         .is_err()
     );
     host.decide(raised[0].id(), "wake").unwrap();
-    assert_eq!(lines(&feed).last(), Some(&unreturned()));
+    let woken = lines(&feed).pop().unwrap();
+    assert!(
+        woken.starts_with("Your last call of submit was refused:")
+            && woken.contains("is no checkout"),
+        "{woken}"
+    );
     let _ = stall_unreadable(&repo, &backend, &host, &second);
     let raised = stuck_events(&host);
     assert_eq!(raised.len(), 2);
@@ -7852,6 +7857,7 @@ fn reviewed_with(closes: &[(&str, &str)]) -> calls::Reviewed {
                 .iter()
                 .map(|(key, reason)| (common::from_text(key), non_blank(reason)))
                 .collect(),
+            ..ReviewEnd::default()
         },
     }
 }
@@ -10415,4 +10421,506 @@ fn a_paused_reviewer_is_left_alone_and_is_told_what_it_owes_after_the_resume() {
     read_as(&host, &backend, &reviewer, SessionState::Idle, 2);
     assert_eq!(reviewing(&host), None);
     assert_eq!(stalls_of(&host, &reviewer), [Stall::Idle]);
+}
+
+/// A host that holds each slow read of `held` for the test, once its one reader read its brief.
+fn reader_held(
+    repo: &Repo,
+    backend: &FakeBackend,
+    held: &[SlowKind],
+) -> (TestHost, SlowWork, SessionId) {
+    let slow = SlowWork::holding(held);
+    let options = common::queued(backend.index(), false, slow.clone());
+    let host = started_with(repo.path(), backend, options);
+    host.drained();
+    repo.write("design/notes/pub.fair", &notes("notes"));
+    commit(repo, "Name the notes");
+    host.arc().poke();
+    let (reader, _) = reader_brief(&host);
+    listens(&host, &reader);
+    (host, slow, reader)
+}
+
+/// The session of `reader` lists its tools, so its turns are answered.
+fn listens(host: &TestHost, reader: &SessionId) {
+    host.roles(&Caller::worker(reader), calls::Tools {})
+        .unwrap();
+}
+
+/// The check of a reading, as slow work a test holds.
+const CHECKS_READING: SlowKind = SlowKind::Read(fair_base::ReadKind::READING);
+
+/// Sets the state `observe` reports for `worker` and runs `n` observe passes, each with no reading handed in by the test host.
+fn passes(
+    host: &TestHost,
+    backend: &FakeBackend,
+    worker: &SessionId,
+    state: SessionState,
+    n: usize,
+) {
+    backend.set_state(worker, state);
+    for _ in 0..n {
+        host.arc().observe_workers().unwrap();
+        host.drained();
+    }
+}
+
+/// Hands in a reading that gives no kinds, which its check refuses, and gives its number.
+fn hand_no_kinds(host: &TestHost, reader: &SessionId) -> String {
+    let given = common::reading("Nothing changed.", &[]);
+    let of = (host.arc())
+        .reading(&Caller::worker(reader), calls::Reading { given })
+        .unwrap();
+    host.drained();
+    of.to_string()
+}
+
+/// The line that refuses reading `of` for giving no kinds.
+fn no_kinds_refused(of: u32) -> String {
+    format!(
+        "Reading {of} refused: the reading gives no kinds, while the span changes files. If it is your newest, fix it and call reading again."
+    )
+}
+
+/// The line the end of the turn of `worker` answers with.
+fn turn_end(host: &TestHost, worker: &SessionId) -> Option<String> {
+    (host.turn_ends(&Caller::worker(worker), calls::TurnEnds {}))
+        .map(|told| common::render_told(&told))
+}
+
+#[test]
+fn a_reader_hears_each_refusal_by_number_and_is_left_alone_while_one_is_judged() {
+    let repo = Repo::new("readerrefused");
+    let backend = FakeBackend::new();
+    let (host, slow, reader) = reader_held(&repo, &backend, &[CHECKS_READING]);
+    let feed = host.feed(&Caller::worker(&reader));
+    let _ = lines(&feed);
+    assert_eq!(hand_no_kinds(&host, &reader), "1");
+    // Judged: the end of its turn says nothing, however often it stops or is found idle.
+    assert_eq!(turn_end(&host, &reader), None);
+    assert_eq!(turn_end(&host, &reader), None);
+    passes(&host, &backend, &reader, SessionState::Idle, 4);
+    passes(&host, &backend, &reader, SessionState::Working, 1);
+    assert_eq!(removed_workers(&backend), []);
+    assert_eq!(lines(&feed), [] as [String; 0]);
+
+    run_held(&host, &slow, CHECKS_READING);
+    assert_eq!(lines(&feed), [no_kinds_refused(1)]);
+    // The line woke it between turns, and its end without a reading repeats it.
+    assert_eq!(turn_end(&host, &reader), Some(no_kinds_refused(1)));
+
+    assert_eq!(hand_no_kinds(&host, &reader), "2");
+    assert_eq!(turn_end(&host, &reader), None);
+    assert_eq!(turn_end(&host, &reader), None);
+    run_held(&host, &slow, CHECKS_READING);
+    assert_eq!(turn_end(&host, &reader), Some(no_kinds_refused(2)));
+
+    // A second stop relaunches: the new reader got no refusal, and counts on.
+    assert_eq!(turn_end(&host, &reader), None);
+    host.drained();
+    let (next, _) = reader_brief(&host);
+    listens(&host, &next);
+    assert_ne!(next, reader);
+    assert_eq!(
+        turn_end(&host, &next),
+        Some(common::render_told(&Told::Unreturned(Returns::Read)))
+    );
+    let feed = host.feed(&Caller::worker(&next));
+    let _ = lines(&feed);
+    assert_eq!(hand_no_kinds(&host, &next), "3");
+    // A reading that arrives while one is judged alone gets a verdict.
+    assert_eq!(hand_no_kinds(&host, &next), "4");
+    run_held(&host, &slow, CHECKS_READING);
+    assert_eq!(lines(&feed), [no_kinds_refused(4)]);
+}
+
+#[test]
+fn a_reader_opened_after_a_refusal_no_reader_heard_is_not_told_it() {
+    let repo = Repo::new("readergone");
+    let backend = FakeBackend::new();
+    let (host, slow, reader) = reader_held(&repo, &backend, &[CHECKS_READING]);
+    assert_eq!(hand_no_kinds(&host, &reader), "1");
+    backend.lose(&reader);
+    host.arc().observe_workers().unwrap();
+    host.drained();
+    run_held(&host, &slow, CHECKS_READING);
+    let (next, _) = reader_brief(&host);
+    listens(&host, &next);
+    assert_ne!(next, reader);
+    assert_eq!(
+        turn_end(&host, &next),
+        Some(common::render_told(&Told::Unreturned(Returns::Read)))
+    );
+    assert_eq!(hand_no_kinds(&host, &next), "2");
+}
+
+/// Hands in a reading whose check then fails, as git's objects are gone while it runs.
+fn hand_to_a_failing_check(repo: &Repo, host: &TestHost, slow: &SlowWork, reader: &SessionId) {
+    let notes = ("design/notes/pub.fair", EditKind::Instructions);
+    let given = common::reading("Notes get a name.", &[notes]);
+    (host.arc())
+        .reading(&Caller::worker(reader), calls::Reading { given })
+        .unwrap();
+    host.drained();
+    let objects = repo.path().join(".git/objects");
+    let aside = repo.path().join(".git/objects-aside");
+    Disk::rename(&objects, &aside).unwrap();
+    run_held(host, slow, CHECKS_READING);
+    Disk::rename(&aside, &objects).unwrap();
+    assert!(
+        (host.events(calls::Events { since: None }).iter()).any(|event| matches!(
+            event.fact(),
+            Fact::Engine(Said::Failed { read, .. }) if *read == fair_base::ReadKind::READING
+        )),
+        "the check did not fail"
+    );
+}
+
+#[test]
+fn a_reader_whose_check_failed_is_let_go_and_the_check_asked_again() {
+    let repo = Repo::new("readercheckfails");
+    let backend = FakeBackend::new();
+    let (host, slow, reader) = reader_held(&repo, &backend, &[CHECKS_READING]);
+    hand_to_a_failing_check(&repo, &host, &slow, &reader);
+    assert_eq!(turn_end(&host, &reader), None);
+    passes(&host, &backend, &reader, SessionState::Idle, 2);
+    assert!(Fake::removed(&backend).contains(&reader));
+    assert!(slow.finish(CHECKS_READING), "the check is asked again");
+}
+
+#[test]
+fn a_lifted_limit_asks_a_failed_check_again_and_tells_its_reader_nothing() {
+    let repo = Repo::new("readercheckagain");
+    let backend = FakeBackend::new();
+    let (host, slow, reader) = reader_held(&repo, &backend, &[CHECKS_READING]);
+    hand_to_a_failing_check(&repo, &host, &slow, &reader);
+    let feed = host.feed(&Caller::worker(&reader));
+    let _ = lines(&feed);
+    lift_a_limit(&host, &backend, &reader);
+    assert_eq!(lines(&feed), [] as [String; 0]);
+    assert!(slow.finish(CHECKS_READING), "the check is not asked again");
+    host.drained();
+    assert_eq!(
+        lines(&feed),
+        [common::render_told(&Told::Engine(Tell::Ended(
+            TaskEnded::Done
+        )))]
+    );
+}
+
+/// Ends the usage limit `worker` waits on, which the next pass finds lifted.
+fn lift_a_limit(host: &TestHost, backend: &FakeBackend, worker: &SessionId) {
+    let (held, reset) = held_and_reset();
+    backend.limit(worker, Some(held));
+    passes(host, backend, worker, SessionState::Idle, 1);
+    backend.limit(worker, Some(reset));
+    passes(host, backend, worker, SessionState::Idle, 1);
+}
+
+#[test]
+fn a_lifted_limit_repeats_a_readers_refusal() {
+    let repo = Repo::new("readerlimit");
+    let backend = FakeBackend::new();
+    let (host, _, reader) = reader_held(&repo, &backend, &[]);
+    let feed = host.feed(&Caller::worker(&reader));
+    assert_eq!(hand_no_kinds(&host, &reader), "1");
+    let _ = lines(&feed);
+    lift_a_limit(&host, &backend, &reader);
+    assert_eq!(lines(&feed), [no_kinds_refused(1)]);
+}
+
+#[test]
+fn a_line_that_says_nothing_was_returned_goes_as_the_reading_arrives() {
+    let repo = Repo::new("readerstale");
+    let backend = FakeBackend::new();
+    let (host, _, reader) = reader_held(&repo, &backend, &[CHECKS_READING]);
+    lift_a_limit(&host, &backend, &reader);
+    assert_eq!(hand_no_kinds(&host, &reader), "1");
+    let unreturned = common::render_told(&Told::Unreturned(Returns::Read));
+    let heard = lines(&host.feed(&Caller::worker(&reader)));
+    assert!(!heard.contains(&unreturned), "{heard:?}");
+}
+
+#[test]
+fn a_reading_refused_in_the_call_is_repeated_unless_an_earlier_one_is_being_judged() {
+    let repo = Repo::new("readercall");
+    let backend = FakeBackend::new();
+    let (host, slow, reader) = reader_held(&repo, &backend, &[CHECKS_READING]);
+    let role = Caller::worker(&reader);
+    let unresolved = || {
+        let mut given = common::reading("Nothing changed.", &[]);
+        let commit = "code:0000000000000000000000000000000000000000";
+        (given.origins).insert(commit.parse().unwrap(), fair_base::CommitOrigin::Here);
+        calls::Reading { given }
+    };
+    assert!(host.arc().reading(&role, unresolved()).is_err());
+    host.drained();
+    let said = turn_end(&host, &reader).unwrap();
+    assert!(
+        said.starts_with("Your last call of reading was refused:"),
+        "{said}"
+    );
+
+    assert_eq!(hand_no_kinds(&host, &reader), "1");
+    assert!(host.arc().reading(&role, unresolved()).is_err());
+    run_held(&host, &slow, CHECKS_READING);
+    assert_eq!(turn_end(&host, &reader), None);
+    assert_eq!(turn_end(&host, &reader), Some(no_kinds_refused(1)));
+}
+
+#[test]
+fn a_reviewer_whose_end_was_refused_in_the_call_hears_why() {
+    let repo = Repo::new("reviewercall");
+    let backend = FakeBackend::new();
+    let (host, reviewer) = one_reviewer(&repo, &backend);
+    let role = Caller::worker(&reviewer);
+    host.pause(calls::Pause {});
+    let end = calls::Reviewed {
+        end: ReviewEnd::default(),
+    };
+    assert!(host.arc().reviewed(&role, end).is_err());
+    host.resume();
+    let said = turn_end(&host, &reviewer).unwrap();
+    assert!(
+        said.starts_with("Your last call of reviewed was refused:"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_worker_woken_or_let_off_a_limit_hears_the_newest_refusal_of_its_result() {
+    let repo = Repo::new("workerrefused");
+    let backend = FakeBackend::new();
+    let (host, worker) = one_worker(&repo, &backend);
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    write_outputs(&repo, &backend, &worker, "first\n");
+    let stuck = stall_unreadable(&repo, &backend, &host, &worker);
+    // The refused call is saved with the crew, so a host started again still repeats it.
+    drop(host);
+    let host = repo.start(&backend);
+    let said = turn_end(&host, &worker).unwrap();
+    assert!(
+        said.starts_with("Your last call of submit was refused:"),
+        "{said}"
+    );
+    let dir = workspace(&repo, &backend, &worker);
+    common::write(dir.join("stray.txt"), "landed\n");
+    let (of, _) = hand_again(&host, &worker);
+    assert_eq!(of.to_string(), "1");
+    let feed = host.feed(&Caller::worker(&worker));
+    let _ = lines(&feed);
+    host.decide(stuck.id(), "wake").unwrap();
+    let woken = lines(&feed);
+    assert!(woken[0].starts_with("Submit 1: sent back"), "{woken:?}");
+    lift_a_limit(&host, &backend, &worker);
+    let lifted = lines(&feed);
+    assert!(lifted[0].starts_with("Submit 1: sent back"), "{lifted:?}");
+}
+
+#[test]
+fn a_persons_wake_of_a_worker_being_judged_tells_it_nothing() {
+    let repo = Repo::new("wakejudged");
+    let backend = FakeBackend::new();
+    let judges = SlowKind::Read(fair_base::ReadKind::JUDGE);
+    let slow = SlowWork::holding(&[judges]);
+    let options = common::queued(backend.index(), false, slow);
+    let host = started_with(repo.path(), &backend, options);
+    host.drained();
+    let (host, worker) = worker_on(&repo, &backend, host);
+    host.drained();
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    write_outputs(&repo, &backend, &worker, "first\n");
+    let stuck = stall_unreadable(&repo, &backend, &host, &worker);
+    let _ = finished_call(&host.arc(), &worker).unwrap();
+    host.drained();
+    let feed = host.feed(&Caller::worker(&worker));
+    let _ = lines(&feed);
+    let woken = backend.woken().len();
+    host.decide(stuck.id(), "wake").unwrap();
+    assert_eq!(backend.woken().len(), woken + 1);
+    assert_eq!(lines(&feed), [] as [String; 0]);
+}
+
+#[test]
+fn a_finding_is_refused_by_its_number_after_a_second_was_reported() {
+    let repo = Repo::new("findingnumber");
+    let backend = FakeBackend::new();
+    let reports = SlowKind::Read(fair_base::ReadKind::REPORT);
+    let slow = SlowWork::holding(&[reports]);
+    let options = common::queued(backend.index(), false, slow.clone());
+    let host = started_with(repo.path(), &backend, options);
+    host.drained();
+    let (host, worker) = worker_on(&repo, &backend, host);
+    host.drained();
+    let role = Caller::worker(&worker);
+    host.brief(&role, calls::Brief {}).unwrap();
+    let report = |targets: &[&str]| calls::Finding {
+        report: Report::Open {
+            targets: targets.iter().map(|t| t.parse().unwrap()).collect(),
+            at: "note".parse().unwrap(),
+            kind: ReportKind::UNSATISFIABLE,
+            text: non_blank("The note says nothing."),
+            suggested: fair_base::SentWords::default(),
+        },
+    };
+    let feed = host.feed(&role);
+    let _ = lines(&feed);
+    let numbered = |call| {
+        let of = host.arc().finding(&role, call).unwrap().unwrap();
+        host.drained();
+        of.to_string()
+    };
+    assert_eq!(numbered(report(&["design/notes/pub.fair"])), "1");
+    assert_eq!(numbered(report(&[])), "2");
+    run_held(&host, &slow, reports);
+    let heard = lines(&feed);
+    assert!(heard[0].starts_with("Finding 1 refused: "), "{heard:?}");
+    assert!(heard[1].starts_with("Finding 2 saved as `"), "{heard:?}");
+}
+
+#[test]
+fn a_serving_sessions_refused_reading_is_told_by_its_number_at_its_next_step() {
+    let repo = Repo::new("insessionrefused");
+    let host = common::in_session(repo.path(), given()).unwrap();
+    repo.write("design/notes/pub.fair", &notes("notes"));
+    common::commit_all(repo.path());
+    let next = host.step(calls::Step {}).unwrap().next;
+    assert!(
+        matches!(next, NextStep::Task { task: None, .. }),
+        "{next:?}"
+    );
+    let given = common::reading("Nothing changed.", &[]);
+    host.reading(&Caller::default(), calls::Reading { given })
+        .unwrap();
+    let told = host.step(calls::Step {}).unwrap().told;
+    let lines: Vec<String> = told.iter().map(common::render_told).collect();
+    assert_eq!(lines, [no_kinds_refused(1)]);
+}
+
+#[test]
+fn a_call_refused_while_a_result_is_judged_leaves_that_result_to_its_verdict() {
+    let repo = Repo::new("judgedcall");
+    let backend = FakeBackend::new();
+    let judges = SlowKind::Read(fair_base::ReadKind::JUDGE);
+    let slow = SlowWork::holding(&[judges]);
+    let options = common::queued(backend.index(), false, slow.clone());
+    let host = started_with(repo.path(), &backend, options);
+    host.drained();
+    let (host, worker) = worker_on(&repo, &backend, host);
+    host.drained();
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    write_outputs(&repo, &backend, &worker, "first\n");
+    let dir = workspace(&repo, &backend, &worker);
+    common::write(dir.join("stray.txt"), "landed\n");
+    let _ = finished_call(&host.arc(), &worker).unwrap();
+    host.drained();
+    assert!(finished_call(&host.arc(), &worker).is_err());
+    run_held(&host, &slow, judges);
+    assert_eq!(turn_end(&host, &worker), None);
+    let said = turn_end(&host, &worker).unwrap();
+    assert!(said.starts_with("Submit 1: sent back"), "{said}");
+}
+
+#[test]
+fn a_reading_whose_arguments_do_not_read_is_what_the_end_of_the_turn_says() {
+    let repo = Repo::new("unreadargs");
+    let backend = FakeBackend::new();
+    let (served, _socket) = common::served(
+        repo.path(),
+        &backend,
+        common::options(backend.index(), false),
+    );
+    served.poke();
+    let host = TestHost::new(served, repo.path());
+    repo.write("design/notes/pub.fair", &notes("notes"));
+    commit(&repo, "Name the notes");
+    host.arc().poke();
+    let (reader, _) = reader_brief(&host);
+    listens(&host, &reader);
+    // An older refusal, which the newer one replaces.
+    let mut given = common::reading("Nothing changed.", &[]);
+    let commit = "code:0000000000000000000000000000000000000000";
+    (given.origins).insert(commit.parse().unwrap(), fair_base::CommitOrigin::Here);
+    let older = (host.arc()).reading(&Caller::worker(&reader), calls::Reading { given });
+    assert!(older.is_err());
+
+    let user = scratch_dir().join(format!("fair-user-unread-{}", std::process::id()));
+    let user = UserDir::at(user);
+    user.note(&Disk::resolved(repo.path()).unwrap().unwrap())
+        .unwrap();
+    let plugin = fair_mcp::Plugin::new(
+        Arc::new(fair_agent::FakeSession::new(Some(reader.clone()), None)),
+        user,
+        Arc::new(common::jobs(&backend)),
+        common::said("arm the feed"),
+    );
+    let call = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"reading","arguments":{"intent":1}}}"#;
+    let input = std::io::Cursor::new(format!("{call}\n"));
+    let mut replies = Vec::new();
+    plugin
+        .serve(
+            repo.path(),
+            None,
+            fair_os::WakingLines::over(input),
+            &mut replies,
+        )
+        .unwrap();
+    let failed = br#""isError":true"#;
+    assert!(
+        replies.windows(failed.len()).any(|part| part == failed),
+        "the call was not refused"
+    );
+
+    let said = turn_end(&host, &reader).unwrap();
+    assert!(
+        said.starts_with("Your last call of reading was refused: invalid:")
+            && !said.contains("0000000"),
+        "{said}"
+    );
+}
+
+/// Returns once `slow` holds `count` pieces.
+fn holds_pieces(slow: &SlowWork, count: usize) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while slow.waiting().len() < count {
+        assert!(Instant::now() < deadline, "{:?}", slow.waiting());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_call_refused_after_a_parallel_one_was_taken_leaves_that_one_to_its_verdict() {
+    let repo = Repo::new("parallelcalls");
+    let backend = FakeBackend::new();
+    let judges = SlowKind::Read(fair_base::ReadKind::JUDGE);
+    let slow = SlowWork::holding(&[SlowKind::HandIn, judges]);
+    let options = common::queued(backend.index(), false, slow.clone());
+    let host = started_with(repo.path(), &backend, options);
+    host.drained();
+    let (host, worker) = worker_on(&repo, &backend, host);
+    host.drained();
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    write_outputs(&repo, &backend, &worker, "first\n");
+    let dir = workspace(&repo, &backend, &worker);
+    common::write(dir.join("stray.txt"), "landed\n");
+    let submit = || {
+        let (host, worker) = (host.arc(), worker.clone());
+        std::thread::spawn(move || finished_call(&host, &worker))
+    };
+    let first = submit();
+    holds_pieces(&slow, 1);
+    let second = submit();
+    holds_pieces(&slow, 2);
+    assert!(slow.finish(SlowKind::HandIn));
+    assert!(slow.finish(SlowKind::HandIn));
+    assert!(first.join().unwrap().is_ok());
+    assert!(second.join().unwrap().is_err());
+    run_held(&host, &slow, judges);
+    assert_eq!(turn_end(&host, &worker), None);
+    let said = turn_end(&host, &worker).unwrap();
+    assert!(said.starts_with("Submit 1: sent back"), "{said}");
 }

@@ -123,9 +123,16 @@ rule r_a_program_passes_only_by_exiting_well must then (
 
 section what_a_stage_run_finds
 
-record Found { line: text, severity: Severity, class: GapClass }
+record Found { key: text, line: text, severity: Severity, class: GapClass }
 
-pub record Departing { errors: list[text], missing: list[text], only_unsupported: bool }
+pub record Mismatch { key: text, line: text }
+
+pub record Departing {
+  errors: list[text],
+  mismatches: list[Mismatch],
+  missing: list[text],
+  only_unsupported: bool
+}
 
 fn judged(found: list[Found]) → (CheckEnd, Departing) = (
   match (∃ f ∈ found · severity_fails(f.severity))
@@ -133,24 +140,75 @@ fn judged(found: list[Found]) → (CheckEnd, Departing) = (
   | false → CheckEnd.passed,
   Departing {
     errors = codes_in_turn(
-      each f ∈ found where severity_fails(f.severity) ∧ f.class ≠ GapClass.owed · f.line
+      each f ∈ found
+      where severity_fails(f.severity) ∧ f.class ∉ { GapClass.owed, GapClass.investigate }
+      · f.line
+    ),
+    mismatches = (
+      each f ∈ found
+      where severity_fails(f.severity) ∧ f.class = GapClass.investigate
+      · Mismatch { key = f.key, line = f.line }
     ),
     missing = each f ∈ found where severity_fails(f.severity) ∧ f.class = GapClass.owed · f.line,
     only_unsupported = (
-      (∃ f ∈ found · severity_fails(f.severity))
-      ∧ (∀ f ∈ found · severity_fails(f.severity) ⇒ f.class = GapClass.unsupported)
+      (∃ f ∈ found · severity_fails(f.severity) ∧ f.class ≠ GapClass.investigate)
+      ∧ (
+        ∀ f ∈ found
+        · severity_fails(f.severity) ⇒ f.class ∈ { GapClass.unsupported, GapClass.investigate }
+      )
     )
   }
 )
 
 rule r_a_failed_stage_run_says_what_it_departs_by must then (
   ∀ found ∈ list[Found]
-  · judged(found).0 = CheckEnd.failed ⇒ judged(found).1.errors ≠ [] ∨ judged(found).1.missing ≠ []
+  · (
+    judged(found).0 = CheckEnd.failed
+    ⇒ judged(found).1.errors ≠ [] ∨ judged(found).1.mismatches ≠ [] ∨ judged(found).1.missing ≠ []
+  )
 )
 
 fn codes_in_turn(lines: list[text]) → list[text] ∈ list[text] where (
   length(self) = length(lines) ∧ (∀ line ∈ text · line ∈ self ⇔ line ∈ lines)
 )
+
+fn without_mismatches(r: CheckResult) → CheckResult = (
+  match r.departing
+  | none → r
+  | @d when d.mismatches = [] → r
+  | @d → CheckResult {
+    ...r,
+    outcome = (
+      match d.errors = [] ∧ d.missing = [] | true → CheckEnd.passed | false → CheckEnd.failed
+    ),
+    departing = Departing { ...d, mismatches = [] }
+  }
+)
+  rule what_else_failed_it_still_does must then (
+    match r.departing
+    | @d when d ≠ none ∧ d.mismatches ≠ [] → (
+      result.outcome = CheckEnd.passed ⇔ d.errors = [] ∧ d.missing = []
+    )
+    | _ → result = r
+  )
+
+fn stood(m: Mismatch, was: Departing) → bool = ∃ w ∈ was.mismatches · w.key = m.key
+
+fn all_stood(d: Departing, was: Departing) → bool = (
+  (∀ e ∈ d.errors · e ∈ was.errors) ∧ (∀ m ∈ d.mismatches · stood(m, was)) ∧ d.missing = []
+)
+
+fn own_of(d: Departing, was: Departing) → Departing = Departing {
+  ...d,
+  errors = each e ∈ d.errors where e ∉ was.errors · e,
+  mismatches = each m ∈ d.mismatches where ¬ stood(m, was) · m
+}
+  rule a_mismatch_that_stood_is_taken_out must then (
+    ∀ m ∈ result.mismatches · m ∈ d.mismatches ∧ (∀ w ∈ was.mismatches · w.key ≠ m.key)
+  )
+  rule a_new_mismatch_is_kept must then (
+    ∀ m ∈ d.mismatches · m ∈ result.mismatches ∨ (∃ w ∈ was.mismatches · w.key = m.key)
+  )
 
 fn own_part(r: CheckResult, `before`: CheckResult) → CheckResult = (
   match (r.call, r.departing, `before`.departing)
@@ -159,15 +217,11 @@ fn own_part(r: CheckResult, `before`: CheckResult) → CheckResult = (
     ∧ was ≠ none
     ∧ r.call = `before`.call
     ∧ r.outcome = CheckEnd.failed
-    ∧ (∃ e ∈ d.errors · e ∈ was.errors)
+    ∧ ((∃ e ∈ d.errors · e ∈ was.errors) ∨ (∃ m ∈ d.mismatches · stood(m, was)))
   ) → CheckResult {
     ...r,
-    outcome = (
-      match (∀ e ∈ d.errors · e ∈ was.errors) ∧ d.missing = []
-      | true → CheckEnd.passed
-      | false → CheckEnd.failed
-    ),
-    departing = Departing { ...d, errors = each e ∈ d.errors where e ∉ was.errors · e }
+    outcome = match all_stood(d, was) | true → CheckEnd.passed | false → CheckEnd.failed,
+    departing = own_of(d, was)
   }
   | _ → r
 )
@@ -178,7 +232,7 @@ rule r_a_run_is_excused_only_by_errors_that_were_there must then (
     r.outcome = CheckEnd.failed ∧ own_part(r, b).outcome = CheckEnd.passed
     ⇒ (
       match (r.departing, b.departing)
-      | (@d, @was) when d ≠ none ∧ was ≠ none → (∀ e ∈ d.errors · e ∈ was.errors) ∧ d.missing = []
+      | (@d, @was) when d ≠ none ∧ was ≠ none → all_stood(d, was)
       | _ → false
     )
   )

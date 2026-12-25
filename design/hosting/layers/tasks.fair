@@ -272,7 +272,7 @@ pub record CriticFinding { files: list[RepoPath], text: LayerWords, suggested: L
 
 section programs_that_check_an_output
 
-pub enum GapClass = fix | owed | unsupported
+pub enum GapClass = fix | investigate | owed | unsupported
 
 pub opaque record StageProgram { pub path: RepoPath, invocation: StageInvocation }
   pub op file(path: RepoPath) → StageProgram = StageProgram {

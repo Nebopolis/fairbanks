@@ -721,9 +721,7 @@ fn run_external_review(host: &dyn Service, cursor: Option<EventId>) {
     host.reviewed(
         &rev_caller,
         calls::Reviewed {
-            end: ReviewEnd {
-                closes: std::collections::BTreeMap::new(),
-            },
+            end: ReviewEnd::default(),
         },
     )
     .unwrap();
@@ -829,6 +827,17 @@ fn external_reader_and_reviewer_slots_complete_end_to_end() {
             fair_base::EditKind::TechnicalChange,
         )],
     );
+    let none = common::reading("Nothing changed.", &[]);
+    host.reading(&reader_caller, calls::Reading { given: none })
+        .unwrap();
+    let numbered = |told: &Told| {
+        matches!(told, Told::Engine(Tell::Refused(said))
+            if said.of.is_some_and(|of| of.to_string() == "1"))
+    };
+    poll_until(host.as_ref(), reader_poll.cursor, |r| {
+        (r.active_slots.iter())
+            .any(|slot| (slot.told.iter()).any(|notice| notice.wakes && numbered(&notice.told)))
+    });
     host.reading(&reader_caller, calls::Reading { given })
         .unwrap();
 

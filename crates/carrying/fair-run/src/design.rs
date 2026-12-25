@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use fair_base::{
     BySeverity, CheckEnd, CitedText, DeclaredCode, Digest, Fails as _, Failure, NoVerdict,
-    NodePath, OwnWords as _, RepoPath,
+    NodePath, OwnWords as _, RepoPath, Word as _,
 };
 use fair_lang::{Checked, Design, Finding, FindingCites, FindingWords, LayerName, ProverLimits};
 use fair_layer::engine::{InUse, StageKey};
@@ -12,7 +12,7 @@ use fair_layer::{GapClass, LayerError};
 use fair_project::{NoBase, ProjectAt, ProjectError, Repository};
 
 use crate::call::Called;
-use crate::check::Shown;
+use crate::check::{Departures, Mismatch, Shown};
 use crate::error::RunFault;
 use crate::{CheckCall, CheckOn, CheckResult, RunError};
 
@@ -235,13 +235,14 @@ impl DesignCheck {
                 .filter(|finding| finding.severity() == fair_base::Severity::Note)
                 .map(ToString::to_string),
         );
-        let (errors, missing) = departures(&findings, |code| view.gap_class(code));
+        let departures = departures(&findings, |code| view.gap_class(code));
         let gaps = gap_lines(&findings).collect();
-        let only_unsupported = failed
-            && findings
-                .iter()
-                .filter(|finding| finding.severity().fails())
-                .all(|finding| view.gap_class(finding.key().code) == GapClass::Unsupported);
+        let mut to_fix = (findings.iter().filter(|finding| finding.severity().fails()))
+            .map(|finding| view.gap_class(finding.key().code))
+            .filter(|class| *class != GapClass::Investigate)
+            .peekable();
+        let only_unsupported =
+            to_fix.peek().is_some() && to_fix.all(|class| class == GapClass::Unsupported);
         Ok(concluded(
             (call, Some(on.digest())),
             lines,
@@ -251,8 +252,7 @@ impl DesignCheck {
         )
         .departing(
             design.shown(stage.deliverable),
-            errors,
-            missing,
+            departures,
             gaps,
             only_unsupported,
         ))
@@ -448,32 +448,34 @@ impl DesignRun {
     }
 }
 
-/// The findings that fail a stage run, one code after another in turn, each warning beside the errors since both fail it: those its worker must fix, then those `class` says a later stage owes.
+/// The findings that fail a stage run by what `class` says each asks, each warning beside the errors since both fail it, with those its worker must fix one code after another in turn.
 fn departures(
     findings: &[Finding],
     class: impl Fn(&'static DeclaredCode) -> GapClass,
-) -> (Vec<String>, Vec<String>) {
+) -> Departures {
     let mut by_code: BTreeMap<String, VecDeque<String>> = BTreeMap::new();
-    let mut missing = Vec::new();
+    let mut found = Departures::default();
     for finding in findings {
         if !finding.severity().fails() {
             continue;
         }
         let code = finding.key().code;
-        if class(code) == GapClass::Owed {
-            missing.push(finding.to_string());
-        } else {
-            by_code
-                .entry(fair_base::Word::word(code).to_string())
+        match class(code) {
+            GapClass::Owed => found.missing.push(finding.to_string()),
+            GapClass::Investigate => found.mismatches.push(Mismatch {
+                key: finding.key().word().to_string(),
+                line: finding.to_string(),
+            }),
+            GapClass::Fix | GapClass::Unsupported => by_code
+                .entry(code.word().to_string())
                 .or_default()
-                .push_back(finding.to_string());
+                .push_back(finding.to_string()),
         }
     }
-    let mut errors = Vec::new();
     while by_code.values().any(|queue| !queue.is_empty()) {
-        errors.extend(by_code.values_mut().filter_map(VecDeque::pop_front));
+        (found.errors).extend(by_code.values_mut().filter_map(VecDeque::pop_front));
     }
-    (errors, missing)
+    found
 }
 
 /// Each gap among `findings`, by its line without its place: how a settle says it, so a gap whose
@@ -784,20 +786,30 @@ mod tests {
         let findings = run.0.read.as_ref().unwrap().findings();
         let holds = |lines: &[String], what: &str| lines.iter().any(|line| line.contains(what));
 
-        let (errors, missing) = departures(findings, |_| GapClass::Fix);
+        let Departures {
+            errors, missing, ..
+        } = departures(findings, |_| GapClass::Fix);
         assert!(holds(&errors, "only warning"), "{errors:?}");
         assert!(holds(&errors, "first error") && holds(&errors, "second error"));
         assert!(!holds(&errors, "gap") && missing.is_empty(), "{errors:?}");
 
         let warned = MixedCode::Warning.declared();
-        let (errors, missing) = departures(findings, |code| {
-            if code == warned {
-                GapClass::Owed
-            } else {
-                GapClass::Fix
-            }
-        });
-        assert!(!holds(&errors, "only warning") && holds(&missing, "only warning"));
+        let warned_as = |class: GapClass| {
+            departures(
+                findings,
+                |code| {
+                    if code == warned { class } else { GapClass::Fix }
+                },
+            )
+        };
+        let found = warned_as(GapClass::Owed);
+        assert!(!holds(&found.errors, "only warning") && holds(&found.missing, "only warning"));
+        let found = warned_as(GapClass::Investigate);
+        assert!(!holds(&found.errors, "only warning") && found.missing.is_empty());
+        let [mismatch] = found.mismatches.as_slice() else {
+            panic!("{found:?}")
+        };
+        assert!(mismatch.line.contains("only warning"));
     }
 
     #[test]

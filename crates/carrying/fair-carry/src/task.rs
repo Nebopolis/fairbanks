@@ -228,6 +228,9 @@ pub(crate) struct TaskRun {
     /// The reports its worker made, in order, while they wait to be read.
     #[serde(default)]
     reports: Vec<Report<RowId>>,
+    /// The reports taken or dropped so far, which the next one counts on from.
+    #[serde(default)]
+    reports_read: u32,
     /// What its worker said it did, once accepted.
     #[serde(default)]
     pub(crate) summary: fair_base::SentWords,
@@ -388,6 +391,7 @@ impl TaskRun {
             reblocks: 0,
             checks: Vec::new(),
             reports: Vec::new(),
+            reports_read: 0,
             summary: fair_base::SentWords::default(),
             verify_outcomes: Vec::new(),
             written: Vec::new(),
@@ -481,6 +485,8 @@ impl TaskRun {
             TaskState::NeedsSeat { .. } | TaskState::Working { .. } | TaskState::Handed { .. }
         ) {
             self.handed = None;
+            let dropped = u32::try_from(self.reports.len()).unwrap_or(u32::MAX);
+            self.reports_read = self.reports_read.saturating_add(dropped);
             self.reports.clear();
         }
         if !matches!(
@@ -712,9 +718,11 @@ impl TaskRun {
         of
     }
 
-    /// Its worker, who holds it, reported `report`, which waits here to be read.
-    fn note(&mut self, report: Report<RowId>) {
+    /// Its worker, who holds it, reported `report`, which waits here to be read, as the finding it counts.
+    fn note(&mut self, report: Report<RowId>) -> FindingNumber {
+        let of = FindingNumber::after(self.reports_read, self.reports.len());
         self.reports.push(report);
+        of
     }
 
     /// Number of upstream/sibling seam reblock rounds this task has taken.
@@ -928,6 +936,12 @@ impl Tasks {
     /// Task `id`'s run.
     pub(crate) fn get(&self, id: TaskId) -> Option<&TaskRun> {
         self.0.runs.get(&id).map(|part| &**part)
+    }
+
+    /// The number of the first report on `task` that waits to be read.
+    pub(crate) fn first_finding(&self, task: TaskId) -> Option<FindingNumber> {
+        let run = self.get(task)?;
+        (run.report()).map(|_| FindingNumber::after(run.reports_read, 0))
     }
 
     /// Where task `id` stands.
@@ -1587,13 +1601,36 @@ impl HandBack {
     pub const FIRST: HandBack = HandBack(std::num::NonZeroU32::MIN);
 
     /// The hand-back after this one.
-    fn next(self) -> HandBack {
+    pub(crate) fn next(self) -> HandBack {
         HandBack(self.0.saturating_add(1))
     }
 }
 
 /// The hand-back's number, as a person counts it.
 impl std::fmt::Display for HandBack {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// Which of its task's findings a worker reported, counted from 1 over the task's life, so what it comes to reads apart from an earlier one's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct FindingNumber(std::num::NonZeroU32);
+
+impl FindingNumber {
+    /// A task's first finding.
+    pub const FIRST: FindingNumber = FindingNumber(std::num::NonZeroU32::MIN);
+
+    /// The finding `place` places past the first `read`.
+    fn after(read: u32, place: usize) -> FindingNumber {
+        let place = u32::try_from(place).unwrap_or(u32::MAX);
+        FindingNumber(Self::FIRST.0.saturating_add(read).saturating_add(place))
+    }
+}
+
+/// The finding's number, as a person counts it.
+impl std::fmt::Display for FindingNumber {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.0.fmt(f)
     }
@@ -3307,6 +3344,7 @@ impl Carrying {
         let outcome = state.tasks.update(task, &mut state.clock, |run| {
             if !run.reports.is_empty() {
                 run.reports.remove(0);
+                run.reports_read = run.reports_read.saturating_add(1);
             }
             let ReportRead { report, growth, .. } = read?;
             Some(match report {
@@ -4604,6 +4642,12 @@ impl StateRead<'_> {
                                 owed.push(ask);
                                 continue;
                             };
+                            // The settle asks what is wrong where this task's own recording departs.
+                            let result = if key == stage.key() {
+                                result.less_mismatches()
+                            } else {
+                                result.clone()
+                            };
                             if result.only_unsupported() {
                                 continue;
                             }
@@ -4617,7 +4661,7 @@ impl StateRead<'_> {
                                 unmet_runs(change, slot.tasks, &stage, &result.check())
                             };
                             if unmet.is_empty() {
-                                ran.push(result.clone());
+                                ran.push(result);
                                 continue;
                             }
                             let before = handed.on.with_tree(&accepted)?.run_of(key.clone());
@@ -5642,7 +5686,7 @@ impl Carrying {
         &mut self,
         task: TaskId,
         report: Report<RowId>,
-    ) -> Result<(), Refused<Report<RowId>>> {
+    ) -> Result<FindingNumber, Refused<Report<RowId>>> {
         if let Err(found) = self.running() {
             return Err(Refused::of(report, found));
         }
@@ -5657,10 +5701,11 @@ impl Carrying {
                 });
             return Err(Refused::of(report, found));
         }
+        let mut of = FindingNumber::FIRST;
         state.tasks.update(task, &mut state.clock, |run| {
-            run.note(report);
+            of = run.note(report);
         });
-        Ok(())
+        Ok(of)
     }
 
     /// Whether a read of `task` that failed is asked again: its first failure on the machine's fault since its result changed, recorded on its run so a second sticks it.

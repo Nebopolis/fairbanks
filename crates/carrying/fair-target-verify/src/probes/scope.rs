@@ -170,18 +170,12 @@ fn observe(
     dir: &Path,
     required: &[String],
 ) -> Result<Observations, String> {
-    let mut rows = Vec::new();
-    let mut successful = Vec::new();
-    for spec in load_probes_dir(dir)? {
-        let row = run_probe(&spec, project);
-        if matches!(row.status, ProbeStatus::Verified | ProbeStatus::Measured) {
-            successful.push(spec);
-        }
-        rows.push(row);
-    }
+    let rows: Vec<ProbeObservation> = (load_probes_dir(dir)?.iter())
+        .map(|spec| run_probe(spec, project))
+        .collect();
     Ok(Observations {
+        coverage: probe_coverage(required, &rows),
         rows,
-        coverage: probe_coverage(required, &successful),
         directory: dir.strip_prefix(top).unwrap_or(dir).display().to_string(),
     })
 }

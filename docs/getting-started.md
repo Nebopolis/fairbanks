@@ -217,6 +217,7 @@ A project as small as this one can settle without a question. In a larger job yo
 | `departs` | A file you edited still differs from the design. | Let the design follow the file, or reverse the edit. |
 | `unchanged` | A worker says that the code already fits a changed design. | Agree, or refuse and have the code carried again. |
 | `outdated` | Code or pages changed after findings about them were reported. | Close those findings, or leave them open. The job does not wait. |
+| `mismatch` | The code was seen to take a step that the design does not have, and a review says the design is wrong or cannot tell. | Edit the design, have it investigated again, or let it stand until the design changes there. |
 
 To see whether a decision, a question or a finding waits on you, you can also ask from a shell. Open a second terminal in `first-queue`, and keep it for the next sections:
 

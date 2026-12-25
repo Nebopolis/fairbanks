@@ -428,14 +428,12 @@ fn report_trace_file(
         )));
     }
     let source = trace_path.display().to_string();
-    for verdict in fair_target_verify::trace_verdicts(&source, &report) {
+    for verdict in fair_target_verify::trace_verdicts(&source, lowered, &report) {
         writeln!(err, "[trace] {verdict}")?;
     }
     for machine in lowered {
-        for transition in
-            fair_target_verify::uncovered_reachable(machine, std::slice::from_ref(&report))
-        {
-            let verdict = fair_target_verify::uncovered_verdict(machine, transition);
+        let report = std::slice::from_ref(&report);
+        for verdict in fair_target_verify::uncovered_verdicts(machine, report) {
             writeln!(err, "[trace] {verdict}")?;
         }
     }

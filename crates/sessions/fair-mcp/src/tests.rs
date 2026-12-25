@@ -1840,6 +1840,7 @@ fn reviewer_brief_renders_its_open_rows_by_key() {
         from: read.clone(),
         to: read,
         fork: commit,
+        mismatches: Vec::new(),
         changed: Vec::new(),
         messages: Vec::new(),
         decisions: Vec::new(),
@@ -1873,6 +1874,7 @@ fn review_brief_includes_cross_crate_adversarial_checklist() {
         from: read.clone(),
         to: read,
         fork: commit,
+        mismatches: Vec::new(),
         changed: Vec::new(),
         messages: Vec::new(),
         decisions: Vec::new(),
@@ -2459,7 +2461,14 @@ fn external_orchestrator_lists_slot_and_worker_tools_and_routes_by_worker_id() {
             call(9, "submit", r#"{"summary":"done zero","worker":"w-s0"}"#),
             call(10, "submit", r#"{"summary":"done one","worker":"w-s1"}"#),
             call(11, "unbind", r#"{"worker":"w-s0","keep_edits":true}"#),
+            call(12, "submit", r#"{"summary":1,"worker":"w-s1"}"#),
         ],
+    );
+    // A hand-in that does not read reaches the host, for the worker it names.
+    assert!(
+        fake.calls().contains(&"refused Result of w-s1".to_owned()),
+        "{:?}",
+        fake.calls()
     );
 
     assert!(
@@ -2617,7 +2626,7 @@ fn env_session_side_worker_hides_orchestrator_tools_and_locks_identity() {
         "bound worker must reject unknown worker field on submit: {:?}",
         replies[3]
     );
-    assert_eq!(fake.calls(), ["ties w-env-0"]);
+    assert_eq!(fake.calls(), ["ties w-env-0", "refused Result of w-env-0"]);
 }
 
 #[test]
@@ -3121,4 +3130,95 @@ fn failing_or_unanswered_orchestrator_returns_error_and_leaves_job_unlinked() {
         text(&replies[0])
     );
     assert_eq!(machine.home().jobs(), Vec::<fair_base::Resolved>::new());
+}
+
+#[test]
+fn a_refusal_reads_by_its_number_and_a_line_saved_without_one_still_reads() {
+    let role = Role::Works(Returns::Read);
+    let line = |json: &str| {
+        let fair_form::Json(told) =
+            <fair_form::Json<Told> as fair_form::Format>::read_bytes(json.as_bytes()).unwrap();
+        rendered(&told, role)
+    };
+    let refused = "If it is your newest, fix it and call reading again.";
+    let commit = "0123456789012345678901234567890123456789";
+    assert_eq!(
+        line(r#"{"engine":{"refused":"no_kinds"}}"#),
+        format!(
+            "Reading refused: the reading gives no kinds, while the span changes files. {refused}"
+        )
+    );
+    assert!(
+        line(&format!(
+            r#"{{"engine":{{"refused":{{"not_in_span":"code:{commit}"}}}}}}"#
+        ))
+        .starts_with("Reading refused: commit `")
+    );
+    assert_eq!(
+        line(r#"{"engine":{"refused":{"of":2,"why":"no_kinds"}}}"#),
+        format!(
+            "Reading 2 refused: the reading gives no kinds, while the span changes files. {refused}"
+        )
+    );
+    assert_eq!(
+        line(r#"{"engine":{"reported":"closes"}}"#),
+        "Noted: the row closes when the change lands."
+    );
+    assert!(
+        line(r#"{"engine":{"reported":{"refused":"no_place"}}}"#).starts_with("Finding refused: ")
+    );
+    assert_eq!(
+        line(r#"{"engine":{"reported":{"of":1,"outcome":{"opened":"note unsatisfiable"}}}}"#),
+        "Finding 1 saved as `note unsatisfiable`. It opens when the change lands."
+    );
+    assert_eq!(
+        line(r#"{"engine":{"reported":{"of":3,"outcome":"closes"}}}"#),
+        "Finding 3 noted: the row closes when the change lands."
+    );
+    assert!(
+        line(r#"{"engine":{"reported":{"of":3,"outcome":{"refused":"no_place"}}}}"#)
+            .starts_with("Finding 3 refused: ")
+    );
+}
+
+#[test]
+fn a_later_reading_is_answered_by_its_number_and_a_refused_call_names_itself() {
+    let role = Role::Works(Returns::Read);
+    let ack = |of: &str| {
+        let fair_form::Json(of) =
+            <fair_form::Json<_> as fair_form::Format>::read_bytes(of.as_bytes()).unwrap();
+        rendered(&fair_protocol::calls::Answered::Reading(of), role)
+    };
+    assert!(
+        ack("1").starts_with("Reading 1 is in. End your turn"),
+        "{}",
+        ack("1")
+    );
+    assert!(
+        ack("2").starts_with("Reading 2 is in. End your turn"),
+        "{}",
+        ack("2")
+    );
+    let tools = serde_json::to_value(crate::tools::list(
+        &[role],
+        &fair_base::OwnWords::words(&ARMS).widen(),
+        None,
+    ));
+    let tools = tools.unwrap().to_string();
+    assert!(
+        tools.contains("A newer reading takes the place of one still being judged."),
+        "{tools}"
+    );
+    assert!(ack("2").contains("the verdict on reading 2 arrives on the feed"));
+    let why = fair_protocol::Error::from(fair_protocol::CallRefused::ReviewPaused);
+    let told = Told::CallRefused {
+        returns: Returns::Read,
+        why,
+    };
+    let words = rendered(&told, role);
+    assert!(
+        words.starts_with("Your last call of reading was refused: the host is paused"),
+        "{words}"
+    );
+    assert!(words.ends_with(&rendered(&Told::Unreturned(Returns::Read), role)));
 }

@@ -18,4 +18,7 @@ pub enum TiesCode {
     /// Ties to items that nobody has confirmed, counted over the whole design.
     #[codes(code = "unconfirmed", severity = Gap)]
     Unconfirmed,
+    /// The reason of a `tests` row names a statement the design does not hold.
+    #[codes(code = "misnamed", severity = Gap)]
+    Misnamed,
 }

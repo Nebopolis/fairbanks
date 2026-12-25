@@ -95,6 +95,7 @@ pub opaque record CheckResult {
     ∧ (match self.call | Called.check { @call } → call is declared | _ → false)
   )
   pub op less_inherited(self, `before`: CheckResult) → CheckResult = own_part(self, `before`)
+  pub op less_mismatches(self) → CheckResult = without_mismatches(self)
   pub op runs_on(self, here: CheckOn) → bool = (
     check_of_tree(self.outcome) ∧ self.call is run ∧ self.on = on_digest(here)
   )

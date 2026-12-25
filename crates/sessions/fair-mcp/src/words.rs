@@ -13,12 +13,15 @@ use fair_base::{CrateWords, JobHash, Plainly, ReportKind};
 use fair_form::Json;
 use fair_protocol::calls::{self, Answered, Call};
 use fair_protocol::events::{Event, FeedItem, Told};
-use fair_protocol::prelude::{FindingWords, Row, Stat, TaskEnded, Tell, Verdict};
+use fair_protocol::prelude::{
+    FindingWords, RefusedReading, ReportOutcome, ReportedFinding, Row, Stat, TaskEnded, Tell,
+    Verdict,
+};
 use fair_protocol::views::{
     BoundReply, Brief, CheckReply, Finished, JobsInReach, NextStep, Ran, ReviewBrief, StepReply,
     TaskBrief,
 };
-use fair_protocol::{EventId, Home, HostMode, HostedModes, Returns, Role, SeatAnswer};
+use fair_protocol::{Error, EventId, Home, HostMode, HostedModes, Returns, Role, SeatAnswer};
 
 use crate::tools::JobRef;
 
@@ -92,6 +95,7 @@ describe_static! {
     calls::Holds => calls::Holds::NAME,
     calls::Tools => calls::Tools::NAME,
     calls::TurnEnds => calls::TurnEnds::NAME,
+    calls::HandInRefused => calls::HandInRefused::NAME,
 }
 
 impl Describe for calls::Start {
@@ -255,18 +259,28 @@ impl Describe for calls::Submit {
 impl Describe for calls::Reading {
     fn describe(role: Role, _arms_feed: &CrateWords, into: &mut String) {
         let _ = if role.is_worker() {
-            into.write_str("Return your reading of the edit, which ends your task.")
+            write!(
+                into,
+                "Return your reading of the edit. The feed says whether it is taken, which ends your task; fix a refused one and call {} again.",
+                calls::Reading::NAME
+            )
         } else if role.orchestrates() {
-            into.write_str(
-                "Return a bound reader's reading of the edit (pass `worker` when more than one worker is active), then return control to the orchestrator.",
+            write!(
+                into,
+                "Return a bound reader's reading of the edit (pass `worker` when more than one worker is active), then return control to the orchestrator. Its verdict arrives on the next `{}` and ends the reader's task; fix a refused one and call `{}` again.",
+                calls::Poll::NAME,
+                calls::Reading::NAME
             )
         } else {
             write!(
                 into,
-                "For a host started in mode in_session: return the reading of the edit that the {}'s reading task asks for, which ends that task.",
-                calls::Step::NAME
+                "For a host started in mode in_session: return the reading of the edit that the {}'s reading task asks for. A later {} says whether it is taken, which ends that task; fix a refused one and call {} again.",
+                calls::Step::NAME,
+                calls::Step::NAME,
+                calls::Reading::NAME
             )
         };
+        into.push_str(" A newer reading takes the place of one still being judged.");
     }
 }
 
@@ -331,8 +345,39 @@ fn push_tell(tell: &Tell, role: Role, into: &mut String) {
             }
             Ok(())
         }
-        Tell::Reported(outcome) => write!(into, "{}", Plainly(outcome)),
-        Tell::Refused(why) => write!(into, "Reading refused: {}.", Plainly(why)),
+        Tell::Reported(ReportedFinding { of: None, outcome }) => {
+            write!(into, "{}", Plainly(outcome))
+        }
+        Tell::Reported(ReportedFinding {
+            of: Some(of),
+            outcome: ReportOutcome::Refused(why),
+        }) => write!(into, "Finding {of} refused: {}.", Plainly(why)),
+        Tell::Reported(ReportedFinding {
+            of: Some(of),
+            outcome: ReportOutcome::Opened(id),
+        }) => write!(
+            into,
+            "Finding {of} saved as `{id}`. It opens when the change lands."
+        ),
+        Tell::Reported(ReportedFinding {
+            of: Some(of),
+            outcome,
+        }) => {
+            let said = Plainly(outcome).to_string();
+            match said.strip_prefix("Noted: ") {
+                Some(rest) => write!(into, "Finding {of} noted: {rest}"),
+                None => write!(into, "Finding {of}: {said}"),
+            }
+        }
+        Tell::Refused(RefusedReading { of, why }) => {
+            let of = of.map_or_default(|of| format!(" {of}"));
+            write!(
+                into,
+                "Reading{of} refused: {}. If it is your newest, fix it and call {} again.",
+                Plainly(why),
+                calls::Reading::NAME
+            )
+        }
         Tell::GoOn => write!(
             into,
             "A person let the edit give way. Continue with your task."
@@ -520,6 +565,22 @@ fn push_unreturned(returns: Returns, role: Role, into: &mut String) {
     };
 }
 
+/// Renders why the hand-in call of `returns` was refused, then how to call it again.
+fn push_call_refused(returns: Returns, why: &Error, role: Role, into: &mut String) {
+    let call = match returns {
+        Returns::Result => calls::Submit::NAME,
+        Returns::Read => calls::Reading::NAME,
+        Returns::Review => calls::Reviewed::NAME,
+    };
+    let why = match why {
+        Error::Refused(refused) => Plainly(refused).to_string(),
+        other => Plainly(other).to_string(),
+    };
+    let why = why.trim_end_matches('.');
+    let _ = write!(into, "Your last call of {call} was refused: {why}. ");
+    push_unreturned(returns, role, into);
+}
+
 /// Renders a `CheckReply`: for the worker feed (`feed == true`) or when a failing check's raw
 /// excerpt was cut by byte size, uses the structured summary; otherwise keeps the excerpt verbatim.
 fn push_check(reply: &CheckReply, feed: bool, into: &mut String) {
@@ -658,6 +719,12 @@ fn push_review_brief(brief: &ReviewBrief, into: &mut String) {
             " while change {change} runs, read as the change's accepted results on top of its parent"
         )
     });
+    if !brief.mismatches.is_empty() {
+        push_mismatches(brief, into);
+        push_range(brief, into);
+        push_design(&brief.design, into);
+        return;
+    }
     let _ = writeln!(
         into,
         "You review the work of a fairbanks job{what}. This review covers {}..{}, and the job forked at {}.",
@@ -674,6 +741,36 @@ fn push_review_brief(brief: &ReviewBrief, into: &mut String) {
         calls::Reviewed::NAME
     );
     into.push_str(HOLISTIC_REVIEW_STANDARD);
+    push_range(brief, into);
+    push_open_findings(&brief.rows, into);
+    push_design(&brief.design, into);
+}
+
+/// What a review of mismatches is asked, and each of them.
+fn push_mismatches(brief: &ReviewBrief, into: &mut String) {
+    let _ = writeln!(
+        into,
+        "The checks of a fairbanks job at {} saw the code take steps that its design does not have. The code, what recorded its steps or the design may be wrong. Find out which, for each mismatch below. The job forked at {}.",
+        brief.to.id(),
+        brief.fork.id()
+    );
+    let _ = writeln!(
+        into,
+        "Each mismatch names the program that recorded the step, with the line of its recording, then the step. Read the machine in the design, the code that takes the step, and that program, and run the program again when it tells you more. {} Change no file.",
+        Plainly(&fair_agent::GitAllowed)
+    );
+    let _ = writeln!(
+        into,
+        "End with {}, whose `mismatches` answers each one by its id:\n- `rewrite`, when the recording or the code is wrong: the files that are wrong, and why. The task that writes them again reads your why.\n- `design`, when the code is right: the edit of the design you propose, and why. A person decides on it.\n- `unknown`, when you cannot tell: what speaks for each side. A person decides.\n\nMismatches:",
+        calls::Reviewed::NAME
+    );
+    for (id, what) in &brief.mismatches {
+        let _ = writeln!(into, "- {id}: {what}");
+    }
+}
+
+/// The files, commit messages and decisions of a review's range.
+fn push_range(brief: &ReviewBrief, into: &mut String) {
     push_changed(&brief.changed, into);
     if !brief.messages.is_empty() {
         into.push_str("\nCommit messages:\n");
@@ -687,8 +784,6 @@ fn push_review_brief(brief: &ReviewBrief, into: &mut String) {
             let _ = writeln!(into, "{}", Plainly(event));
         }
     }
-    push_open_findings(&brief.rows, into);
-    push_design(&brief.design, into);
 }
 
 /// The files a brief's range changed.
@@ -834,10 +929,18 @@ fn push_bound(bound: &BoundReply, role: Role, into: &mut String) {
 #[derive(Clone, Copy)]
 enum WorkerAck {
     Submit(fair_protocol::prelude::HandBack),
-    Reading,
+    Reading(fair_protocol::prelude::HandBack),
     Ask(EventId),
-    Finding,
+    Finding(Option<fair_protocol::prelude::FindingNumber>),
     Reviewed,
+}
+
+/// Renders that a finding is saved, with its number when it has one.
+fn push_saved(of: Option<fair_protocol::prelude::FindingNumber>, into: &mut String) {
+    let _ = match of {
+        Some(of) => write!(into, "Saved for the change as finding {of}."),
+        None => write!(into, "Saved for the change."),
+    };
 }
 
 /// Renders worker hand-back replies (`submit`, `reading`, `ask`, `finding`, `reviewed`) for `role`.
@@ -865,15 +968,23 @@ fn push_worker_ack(ack: WorkerAck, role: Role, into: &mut String) {
                 calls::Brief::NAME
             );
         }
-        WorkerAck::Reading if here => {
-            let _ = write!(into, "Handed back. Call {}.", calls::Step::NAME);
+        WorkerAck::Reading(of) if here => {
+            let _ = write!(
+                into,
+                "Reading {of} is in; its verdict follows. Call {}.",
+                calls::Step::NAME
+            );
         }
-        WorkerAck::Reading if orchestrates => {
-            into.push_str("Your reading is handed back. Return control to the orchestrator.");
+        WorkerAck::Reading(of) if orchestrates => {
+            let _ = write!(
+                into,
+                "Reading {of} is in. Return control to the orchestrator to poll the verdict."
+            );
         }
-        WorkerAck::Reading => {
-            into.push_str(
-                "Your reading is handed back. End your turn with one short line of text. The feed says whether it is taken.",
+        WorkerAck::Reading(of) => {
+            let _ = write!(
+                into,
+                "Reading {of} is in. End your turn with one short line of text; the verdict on reading {of} arrives on the feed."
             );
         }
         WorkerAck::Ask(event) if orchestrates => {
@@ -888,20 +999,21 @@ fn push_worker_ack(ack: WorkerAck, role: Role, into: &mut String) {
                 "Asked as {event}. End your turn. The answer arrives on the feed."
             );
         }
-        WorkerAck::Finding if here => {
+        WorkerAck::Finding(of) if here => {
+            push_saved(of, into);
             let _ = write!(
                 into,
-                "Saved for the change. A later {} says what it comes to. Go on with your task.",
+                " A later {} says what it comes to. Go on with your task.",
                 calls::Step::NAME
             );
         }
-        WorkerAck::Finding if orchestrates => {
-            into.push_str("Saved for the change. Go on with your task.");
+        WorkerAck::Finding(of) if orchestrates => {
+            push_saved(of, into);
+            into.push_str(" Go on with your task.");
         }
-        WorkerAck::Finding => {
-            into.push_str(
-                "Saved for the change. What it comes to arrives on the feed. Go on with your task.",
-            );
+        WorkerAck::Finding(of) => {
+            push_saved(of, into);
+            into.push_str(" What it comes to arrives on the feed. Go on with your task.");
         }
         WorkerAck::Reviewed if orchestrates => {
             into.push_str("Your review has ended. Return control to the orchestrator.");
@@ -961,14 +1073,17 @@ impl Renders for Answered {
             Answered::Check(reply) => push_check(reply, false, into),
             Answered::Ties(report) => into.push_str(report),
             Answered::Submit(of) => push_worker_ack(WorkerAck::Submit(*of), role, into),
-            Answered::Reading(()) => push_worker_ack(WorkerAck::Reading, role, into),
+            Answered::Reading(of) => push_worker_ack(WorkerAck::Reading(*of), role, into),
             Answered::Ask(event) => push_worker_ack(WorkerAck::Ask(*event), role, into),
-            Answered::Finding(()) => push_worker_ack(WorkerAck::Finding, role, into),
+            Answered::Finding(of) => push_worker_ack(WorkerAck::Finding(*of), role, into),
             Answered::Reviewed(()) => push_worker_ack(WorkerAck::Reviewed, role, into),
             Answered::Design(words) => {
                 let _ = write!(into, "{}", Plainly(words));
             }
-            Answered::Holds(_) | Answered::Tools(_) | Answered::TurnEnds(_) => {}
+            Answered::Holds(_)
+            | Answered::Tools(_)
+            | Answered::TurnEnds(_)
+            | Answered::HandInRefused(()) => {}
         }
     }
 }
@@ -1375,6 +1490,7 @@ impl Renders for Told {
                 let _ = write!(into, "{}", Plainly(ruling));
             }
             Told::Unreturned(returns) => push_unreturned(*returns, role, into),
+            Told::CallRefused { returns, why } => push_call_refused(*returns, why, role, into),
             Told::SupervisorOpen(events) => push_supervisor_open(events, into),
         }
     }

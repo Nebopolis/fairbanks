@@ -7,15 +7,23 @@ section reviews
 
 pub record ReviewerId { number: NonNeg }
 
-record ReviewRun { id: ReviewerId, change: ChangeId?, from: ReadCommit, to: ReadCommit, next: bool }
+record ReviewRun {
+  id: ReviewerId,
+  change: ChangeId?,
+  from: ReadCommit,
+  to: ReadCommit,
+  next: bool,
+  asks: set[MismatchId] = {}
+}
 
 record Reviews {
   count: NonNeg,
   running: ReviewRun?,
   waiting: ReviewRun?,
+  due: ReviewRun?,
   last: ReadCommit?,
   read_running: RunningRead?
-} where running = none ∨ waiting = none
+} where (running = none ∨ waiting = none) ∧ (due ≠ none ⇒ running ≠ none ∨ waiting ≠ none)
 
 record RunningRead { change: ChangeId, accepted: ReadCommit }
 
@@ -30,6 +38,20 @@ effect queue(reviews: Reviews, ask: ReviewRun) → ReviewerId? writes reviews.co
     )
   )
 
+effect ask_about(
+  reviews: Reviews,
+  ask: ReviewRun?
+) writes reviews.count, reviews.waiting, reviews.due
+  rule r_a_settle_s_review_waits_behind_the_one_before must then (
+    match (reviews.running = none ∧ reviews.waiting = none, ask)
+    | (true, @new) when new ≠ none → (
+      reviews.count' = reviews.count + 1
+      ∧ reviews.waiting' = ReviewRun { ...new, id = ReviewerId { number = reviews.count + 1 } }
+      ∧ reviews.due' = none
+    )
+    | _ → reviews.count' = reviews.count ∧ reviews.waiting' = reviews.waiting ∧ reviews.due' = ask
+  )
+
 effect start_waiting(reviews: Reviews) writes reviews.running, reviews.waiting
   rule r_a_waiting_review_runs_once_there_is_room must then (
     match reviews.running = none ∧ reviews.waiting ≠ none
@@ -37,10 +59,18 @@ effect start_waiting(reviews: Reviews) writes reviews.running, reviews.waiting
     | false → reviews.running' = reviews.running ∧ reviews.waiting' = reviews.waiting
   )
 
-effect finish_running(
-  reviews: Reviews,
-  finished: bool
-) writes reviews.running, reviews.last, reviews.read_running
+effect finish_running(reviews: Reviews, finished: bool) writes reviews.count, reviews.running, reviews.waiting, reviews.due, reviews.last, reviews.read_running
+  rule r_a_review_that_is_due_comes_next must then (
+    match reviews.due
+    | none → (
+      reviews.count' = reviews.count ∧ reviews.waiting' = reviews.waiting ∧ reviews.due' = none
+    )
+    | @ask → (
+      reviews.count' = reviews.count + 1
+      ∧ reviews.waiting' = ReviewRun { ...ask, id = ReviewerId { number = reviews.count + 1 } }
+      ∧ reviews.due' = none
+    )
+  )
   rule r_only_a_finished_review_moves_the_next_range must then (
     reviews.running' = none
     ∧ (
@@ -60,19 +90,30 @@ effect finish_running(
     )
   )
 
-enum ReviewRefused = ended | while_change
+enum ReviewRefused = ended | while_change | answers { why: AnswerRefused }
 
-fn review_refused(run: ReviewRun?, closes: list[RowId]) → ReviewRefused? = (
+fn review_refused(
+  run: ReviewRun?,
+  closes: list[RowId],
+  answers: map[MismatchId, WhatIsWrong],
+  written: set[RepoPath]
+) → ReviewRefused? = (
   match run
   | none → ReviewRefused.ended
   | @live → (
-    match live.change ≠ none ∧ closes ≠ [] | true → ReviewRefused.while_change | false → none
+    match (live.change ≠ none ∧ closes ≠ [], answer_refused(live.asks, answers, written))
+    | (true, _) → ReviewRefused.while_change
+    | (_, @why) when why ≠ none → ReviewRefused.answers { why }
+    | _ → none
   )
 )
 
 rule r_a_review_of_a_running_change_closes_no_row must then (
   ∀ run ∈ ReviewRun
-  · ∀ closes ∈ list[RowId] · review_refused(run, closes) = none ⇒ run.change = none ∨ closes = []
+  · (
+    ∀ closes ∈ list[RowId]
+    · review_refused(run, closes, {}, {}) = none ⇒ run.change = none ∨ closes = []
+  )
 )
 
 section supervisor

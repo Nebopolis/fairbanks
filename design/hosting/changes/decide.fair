@@ -4,7 +4,7 @@ use language.base { ModelName, ReadKind, RepoPath, SentWords, Speaker }
 
 section what_a_person_decides
 
-enum DecisionKind = conflict | stuck | uncarried | blast | departs | unchanged | outdated
+enum DecisionKind = conflict | stuck | uncarried | blast | departs | unchanged | outdated | mismatch
 
 pub enum Decision =
   | conflict { change: ChangeId, paths: list[RepoPath] }
@@ -20,6 +20,7 @@ pub enum Decision =
   | departs { path: RepoPath, commits: list[OnLine] }
   | unchanged { row: RowId }
   | outdated { rows: (list[RowId] where self ≠ []) }
+  | mismatch { id: MismatchId, asked_why: AskedWhy }
   pub op offers(self) → list[Decided]
     rule r_each_decision_can_be_answered must then (
       match self
@@ -34,6 +35,9 @@ pub enum Decision =
       | departs { @path, etc } → Decided.follow_again { path } ∈ result
       | unchanged { @row } → (∃ d ∈ result · d is agree { row = row })
       | outdated { @rows } → (∃ d ∈ result · d is close_outdated { rows = rows })
+      | Decision.mismatch { @id, etc } → (
+        Decided.investigate { id } ∈ result ∧ Decided.let_stand { id } ∈ result
+      )
     )
 
 pub enum Decided =
@@ -50,6 +54,8 @@ pub enum Decided =
   | agree { row: RowId, why: SentWords }
   | `refuse` { row: RowId, why: SentWords }
   | close_outdated { rows: list[RowId], why: SentWords }
+  | investigate { id: MismatchId }
+  | let_stand { id: MismatchId }
   subset judges_words = agree | `refuse` | close_outdated
   pub op change(self) → ChangeId?
     | rebuild { @change } → change
@@ -69,6 +75,7 @@ fn may_decide(decided: Decided, chooser: Speaker, stuck_for_person: bool) → bo
   | _, Speaker.person, _ → true
   | Decided.judges_words, _, _ → false
   | start_over { etc }, _, _ → false
+  | let_stand { etc }, _, _ → false
   | retry { etc }, _, @for_person → ¬ for_person
   | _, _, _ → true
 
@@ -90,6 +97,7 @@ enum StateFoundKind =
   | no_departure
   | no_unchanged
   | no_outdated
+  | no_mismatch
   | person_decides
   | no_task_decision
   | unmoved
@@ -117,7 +125,7 @@ fn found_of(
   )
   rule r_only_a_person_discards_or_judges must when (
     result = none ∧ chooser = Speaker.supervisor
-  ) then decided ∉ Decided.judges_words ∧ ¬ (decided is start_over)
+  ) then decided ∉ Decided.judges_words ∧ ¬ (decided is start_over) ∧ ¬ (decided is let_stand)
 
 rule r_a_choice_on_another_change_is_refused must then (
   ∀ decided ∈ Decided
@@ -189,7 +197,8 @@ const holds_first: list[DecisionKind] = [
   DecisionKind.departs,
   DecisionKind.blast,
   DecisionKind.conflict,
-  DecisionKind.stuck
+  DecisionKind.stuck,
+  DecisionKind.mismatch
 ]
 
 fn holds_the_job(open: set[DecisionKind]) → DecisionKind? = first(
@@ -211,7 +220,8 @@ record JobAt {
   idle_change: ChangeId?,
   paused: bool,
   settle: Settling,
-  owing: bool
+  owing: bool,
+  mismatches: set[MismatchState]
 }
 
 fn stands(at: JobAt) → JobStands = (
@@ -226,7 +236,7 @@ fn stands(at: JobAt) → JobStands = (
   ) → JobStands.no_task_ready { change = at.idle_change }
   | _ when at.phase ≠ PhaseKind.free ∨ at.landing → JobStands.working
   | _ when at.paused → JobStands.paused
-  | _ when at.settle ≠ Settling.settled → JobStands.checking
+  | _ when at.settle ≠ Settling.settled ∨ holds_the_settle(at.mismatches) → JobStands.checking
   | _ when at.owing → JobStands.owing
   | _ → JobStands.settled
 )
@@ -247,7 +257,12 @@ rule r_a_settled_job_waits_on_nobody must then (
   ∀ at ∈ JobAt
   · (
     stands(at) = JobStands.settled
-    ⇒ at.open ⊆ { DecisionKind.outdated } ∧ at.settle = Settling.settled ∧ ¬ at.owing
+    ⇒ (
+      at.open ⊆ { DecisionKind.outdated }
+      ∧ at.settle = Settling.settled
+      ∧ ¬ at.owing
+      ∧ ¬ holds_the_settle(at.mismatches)
+    )
   )
 )
 
@@ -259,6 +274,8 @@ pub enum Said =
   | stuck { change: ChangeId, task: TaskId, on_why: StuckOn }
   | uncarried { change: ChangeId, task: TaskId }
   | departs { path: RepoPath }
+  | looks_into { ids: list[MismatchId] }
+  | mismatched { id: MismatchId, asked_why: AskedWhy }
   | conflicted { change: ChangeId }
   | blast_asked { commit: OnLine }
   | refused { kind: JobCommitKind, paths: list[RepoPath] }
@@ -289,6 +306,7 @@ pub enum Said =
     | landed { by = Speaker.supervisor, etc } → Heed.person
     | landed { etc } → Heed.record
     | tells → Heed.record
+    | looks_into { etc } → Heed.record
     | unplanned { etc } → Heed.record
     | _ → Heed.person
   pub op is_stuck(self) → bool = self is stuck
@@ -312,6 +330,7 @@ rule r_what_waits_on_a_person_reaches_a_person must then (
     said is Said.conflicted
     ∨ said is Said.uncarried
     ∨ said is Said.departs
+    ∨ said is Said.mismatched
     ∨ said is Said.refused
     ∨ said is Said.unrestored
     ⇒ said.heed() = Heed.person

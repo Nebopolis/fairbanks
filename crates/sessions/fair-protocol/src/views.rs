@@ -341,6 +341,8 @@ pub struct ReviewBrief {
     pub to: fair_project::ReadCommit,
     /// The job's fork commit.
     pub fork: fair_project::ViewCommit,
+    /// The mismatches the review is asked about, each as the run that found it says it: with any, they are all it judges.
+    pub mismatches: Vec<(fair_carry::MismatchId, String)>,
     /// The files changed in the range.
     pub changed: Vec<fair_project::Stat>,
     /// The range's commit messages.

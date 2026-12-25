@@ -152,6 +152,7 @@ pub enum Told =
   | check_ended { reply: CheckReply }
   | ruled { ruling: Ruling }
   | unreturned { returns: Returns }
+  | call_refused { returns: Returns, why: Error }
   | supervisor_open { events: list[EventId] }
   via wire { case = snake }
   pub op wakes(self) → bool

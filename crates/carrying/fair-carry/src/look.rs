@@ -19,18 +19,20 @@ use crate::trees;
 
 use crate::engine::{Look, Seen};
 use crate::error::Carried;
+use crate::mismatch::WithPerson;
 use crate::owed::{Due, DueAsk};
 use crate::reading::Reading;
 use crate::slot::{
-    Action, Checking, Gaps, Head, Next, Said, SeatMove, Settling, Slot, Start, TaskEnded, Tell,
-    settle_asks,
+    Action, Checking, Decided, Gaps, Head, Next, RefusedReading, ReportedFinding, Said, SeatMove,
+    Settling, Slot, Start, TaskEnded, Tell, settle_asks,
 };
-use crate::state::{StateKey, StateRead};
+use crate::state::{StateFoundKind, StateKey, StateRead};
 use crate::task::JudgeOut;
 use crate::{
     Ask, CarryError, Carrying, CheckedReading, Engine, Fix, Follow, HandEdited, IndexMade,
-    PassRead, Plans, ReaderStart, ReadingRefused, ReportRead, ReportRefused, Rerun, Row, SeatId,
-    Stepped, TaskHolder, TaskId, TaskState, UnreadSpan,
+    MismatchId, PassRead, Plans, ReaderStart, ReadingRefused, ReportRead, ReportRefused, Rerun,
+    ReviewAsk, Row, SeatId, StateFound, Stepped, TaskHolder, TaskId, TaskState, UnreadSpan,
+    WhatIsWrong,
 };
 
 /// Where a read runs: off the owner, or on a seat's worktree lane.
@@ -281,6 +283,8 @@ enum Out {
         owing: Box<crate::own::Owing>,
         /// The rows its design check finds that no row holds.
         unopened: Vec<Row>,
+        /// The review the tip's settle asks about the mismatches it found, if it can.
+        review: Option<Box<ReviewAsk>>,
     },
     Pass(Box<PassRead>),
     Index(
@@ -565,7 +569,14 @@ impl StateRead<'_> {
             if !failed.is_empty() {
                 let tree = repository.at(at)?;
                 let look = engine.look(&tree, self.found())?;
+                let mismatched = failed.iter().any(|run| run.mismatches().next().is_some());
+                let review = if mismatched || !self.job().mismatches.asked().is_empty() {
+                    self.reviews().settle_ask(repository, at)?
+                } else {
+                    None
+                };
                 return Ok(Out::ChecksFailed {
+                    review: review.map(Box::new),
                     at: at.clone(),
                     fix: look.fix(self, heard).map(Box::new),
                     failed,
@@ -929,6 +940,20 @@ impl Carrying {
         }
     }
 
+    /// Whether a reading waits in the state, whatever its check came to.
+    #[must_use]
+    pub fn reading_given(&self) -> bool {
+        self.state.slot.given().is_some()
+    }
+
+    /// Whether the reading handed in waits on a check that has yet to answer.
+    #[must_use]
+    pub fn reading_judged(&self) -> bool {
+        let key = SlotRead::of(ReadAsk::Reading).key();
+        let head = self.live.head.as_ref();
+        self.reading_given() && !self.live.spent.holds(&key, &self.state, head)
+    }
+
     /// A read ended: its readout's move, and what follows. A readout read over a part that moved since its copy is not taken, and its read is asked again while what it reads is due; one taken over a copy that was the state as it stands, which moved nothing, is not asked again until the state or HEAD moves.
     pub(crate) fn took(&mut self, readout: SlotReadout) -> Next {
         let mut next = Next::default();
@@ -955,10 +980,10 @@ impl Carrying {
                 }));
             }
             Out::Reading(Err(refused)) => {
-                self.reading_refused();
+                let of = self.reading_refused(&refused);
                 next.act(Action::Seat(SeatMove::Tell {
                     to: TaskHolder::Reader,
-                    tell: Tell::Refused(refused),
+                    tell: Tell::Refused(RefusedReading { of, why: refused }),
                 }));
             }
             Out::Follow(follow) => self.followed(*follow),
@@ -1006,10 +1031,11 @@ impl Carrying {
                 gaps,
                 owing,
                 unopened,
+                review,
             } => self.checks_failed(
                 &mut next,
                 (at, failed, fix.map(|fix| *fix), *owing),
-                unopened,
+                (unopened, review.map(|review| *review)),
                 (found, gaps),
             ),
             Out::Pass(read) => self.take_pass(&mut next, *read),
@@ -1053,17 +1079,21 @@ impl Carrying {
         }
     }
 
-    /// Every settle ends here.
+    /// Every settle ends here. One that fails by no more than the runs that found mismatches is not over while one of them is looked into or waits on a person: its end is said once the tip settles after that.
     pub(crate) fn stand(
         &mut self,
         at: &ViewCommit,
         owing: crate::own::Owing,
-        failed: Vec<CheckResult>,
+        (failed, review): (Vec<CheckResult>, Option<ReviewAsk>),
         next: &mut Next,
     ) {
         let owed = !owing.rows.is_empty();
         let checked = failed.is_empty();
-        if !checked {
+        self.mismatches_found(at, &failed, review, next);
+        let over = checked
+            || !self.state.job.mismatches.hold_the_settle()
+            || failed.iter().any(|run| run.mismatches().next().is_none());
+        if !checked && over {
             next.say(Said::ChecksFailed {
                 at: at.clone(),
                 failed,
@@ -1071,18 +1101,100 @@ impl Carrying {
         }
         if owed {
             self.stood(at, true);
-            next.mark_settled();
             next.say(Said::Owed {
                 at: at.clone(),
                 rows: owing.rows,
             });
         } else {
             self.settled_at(at);
-            next.mark_settled();
             if checked {
                 next.say(Said::Settled(at.clone()));
             }
         }
+        if over {
+            next.mark_settled();
+        }
+    }
+
+    /// Takes the mismatches a settle at `at` found among what `failed`, while its check is current: `review` is asked about each that no review looks into yet, and with none each goes to a person.
+    fn mismatches_found(
+        &mut self,
+        at: &ViewCommit,
+        failed: &[CheckResult],
+        review: Option<ReviewAsk>,
+        next: &mut Next,
+    ) {
+        let found: Vec<_> = failed.iter().flat_map(CheckResult::mismatches).collect();
+        if !self.current(at) || (found.is_empty() && self.state.job.mismatches.is_empty()) {
+            return;
+        }
+        let whole = !failed.iter().any(CheckResult::unjudged);
+        let state = &mut self.state;
+        let mismatches = &mut state.job.edit(&mut state.clock).mismatches;
+        let mut waits = mismatches.found(&found, whole);
+        let looked_into = state.reviews.looked_into();
+        let mut open = mismatches.asked();
+        open.retain(|id| !looked_into.contains(id));
+        let ask = match review {
+            Some(review) if !open.is_empty() => {
+                let lines = (open.iter())
+                    .filter_map(|id| Some((*id, mismatches.line(*id)?.to_owned())))
+                    .collect();
+                next.say(Said::LooksInto(lines));
+                Some(review.about(open))
+            }
+            Some(_) => None,
+            None => {
+                waits.extend(mismatches.lost(&open));
+                None
+            }
+        };
+        let reviews = state.reviews.edit(&mut state.clock);
+        reviews.settle_asks(ask);
+        mismatches_wait(waits, next);
+    }
+
+    /// Takes what a review of mismatches ended with, none where it ended with no answer to those of `asked`: what it says is wrong is written again by one run, after which the tip settles again.
+    pub(crate) fn mismatches_judged(
+        &mut self,
+        asked: &BTreeSet<MismatchId>,
+        answers: Option<BTreeMap<MismatchId, WhatIsWrong>>,
+        next: &mut Next,
+    ) {
+        if asked.is_empty() {
+            return;
+        }
+        let state = &mut self.state;
+        let mismatches = &mut state.job.edit(&mut state.clock).mismatches;
+        let Some(answers) = answers else {
+            mismatches_wait(mismatches.lost(asked), next);
+            return;
+        };
+        let (answered, waits) = mismatches.judged(answers);
+        mismatches_wait(waits, next);
+        if !answered.wrong.is_empty() {
+            let note = crate::RunNote::Mismatched(answered.wrong);
+            let run = Rerun::of_paths(answered.files.into_iter().collect(), note);
+            state.edit_owed().queue(run);
+            self.unsettle();
+        }
+    }
+
+    /// The mismatch `id` is investigated again or let stand, as `decided` says: the tip settles again, which asks a new review or ends.
+    pub(crate) fn mismatch_decided(
+        &mut self,
+        id: MismatchId,
+        decided: &Decided,
+    ) -> Result<(), StateFound> {
+        let state = &mut self.state;
+        if !state.job.mismatches.waits(id) {
+            return Err(StateFound(StateFoundKind::NoMismatch));
+        }
+        let again = matches!(decided, Decided::Investigate { .. });
+        let job = state.job.edit(&mut state.clock);
+        job.mismatches.decided(id, again);
+        self.unsettle();
+        Ok(())
     }
 
     /// Takes a build's read: the gaps and the findings its settle's check left, then the build, which waits for the run a move of the findings owes.
@@ -1197,12 +1309,10 @@ impl Carrying {
     /// The read of `task`'s report refused it for `why`, which its seat is told.
     fn report_refused(&mut self, next: &mut Next, task: TaskId, why: ReportRefused) {
         let seat = self.state.seats.of_task(task);
+        let of = self.state.tasks.first_finding(task);
         self.report_taken(task, None);
-        tell(
-            next,
-            seat,
-            Tell::Reported(crate::ReportOutcome::Refused(why)),
-        );
+        let outcome = crate::ReportOutcome::Refused(why);
+        tell(next, seat, Tell::Reported(ReportedFinding { of, outcome }));
     }
 
     /// The settle's checks did not pass at `at`: the run that writes again what they name, or with nothing new to wake, the tip settles failed. A move of the findings the pages show owes its run in the same way, so the tip does not settle. While that check is current, the rows its design check finds that no row holds wait for a rows commit, and the tip settles again on it.
@@ -1210,7 +1320,7 @@ impl Carrying {
         &mut self,
         next: &mut Next,
         (at, failed, fix, owing): (ViewCommit, Vec<CheckResult>, Option<Fix>, crate::own::Owing),
-        unopened: Vec<Row>,
+        (unopened, review): (Vec<Row>, Option<ReviewAsk>),
         (found, gaps): (Option<Seen>, Option<Gaps>),
     ) {
         self.gaps_read(next, &at, gaps);
@@ -1227,7 +1337,7 @@ impl Carrying {
             self.unsettle();
         } else {
             self.drop_checks_build(&at);
-            self.stand(&at, owing, failed, next);
+            self.stand(&at, owing, (failed, review), next);
         }
     }
 
@@ -1369,6 +1479,7 @@ impl Carrying {
         let state = &mut self.state;
         if let Slot::Reading(reading) = state.slot.edit(&mut state.clock) {
             reading.opened = true;
+            reading.sent_back = None;
         }
         next.act(Action::Seat(SeatMove::Open(Start::Reader(start))));
     }
@@ -1424,6 +1535,7 @@ impl Carrying {
     /// Takes a read report, which takes the first report that waited, whose outcome its worker is told: a row of an edit that cannot be met, on a change that carries a person's edit, waits on a person's decision.
     pub(crate) fn take_report(&mut self, next: &mut Next, task: TaskId, read: Option<ReportRead>) {
         let seat = self.state.seats.of_task(task);
+        let of = self.state.tasks.first_finding(task);
         let reported = match self.report_taken(task, read) {
             Some(crate::ReportTaken::Opened { row, woke }) => {
                 let id = row.id();
@@ -1439,7 +1551,25 @@ impl Carrying {
             Some(crate::ReportTaken::Woke) => crate::ReportOutcome::Woke,
             None => crate::ReportOutcome::Gone,
         };
-        tell(next, seat, Tell::Reported(reported));
+        tell(
+            next,
+            seat,
+            Tell::Reported(ReportedFinding {
+                of,
+                outcome: reported,
+            }),
+        );
+    }
+}
+
+/// Says each mismatch of `waits` now waits on a person.
+fn mismatches_wait(waits: Vec<WithPerson>, next: &mut Next) {
+    for WithPerson { id, line, asked } in waits {
+        next.say(Said::Mismatched {
+            id,
+            what: line,
+            asked,
+        });
     }
 }
 

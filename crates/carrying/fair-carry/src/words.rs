@@ -10,8 +10,9 @@ use crate::slot::{StuckOnKind, UnsubmittedSession};
 use crate::state::StateFoundKind;
 use crate::task::{NoticeKind, ReportRefusedKind};
 use crate::{
-    Decided, Decision, JobCommit, JobStands, NoChange, Notice, Overrode, ReadingRefused,
-    ReportOutcome, ReportRefused, ReviewRefused, Said, StateFound, StuckOn, TaskState, Unbuilt,
+    AnswerRefused, AskedWhy, Decided, Decision, JobCommit, JobStands, NoChange, Notice, Overrode,
+    ReadingRefused, ReportOutcome, ReportRefused, ReviewRefused, Said, StateFound, StuckOn,
+    TaskState, Unbuilt,
 };
 
 fair_base::words!(JobCommit(JobCommitKind): FindingCites {
@@ -145,6 +146,28 @@ fair_base::words!(ReportRefused(ReportRefusedKind): FindingCites {
 fair_base::words!(ReviewRefused: FindingCites {
     ReviewRefused::Ended => ["your review ended"],
     ReviewRefused::WhileChange => ["a review while a change runs closes no row"],
+    ReviewRefused::Answers(why) => [then(why)],
+});
+
+fair_base::words!(AnswerRefused: FindingCites {
+    AnswerRefused::Unanswered(ids) => [
+        "`mismatches` says nothing of ", each(ids, ", ", |id| [text(id)]),
+    ],
+    AnswerRefused::NotAsked(ids) => [
+        "your review was not asked about ", each(ids, ", ", |id| [text(id)]),
+    ],
+    AnswerRefused::NamesNoFile(id) => ["the answer on ", text(id), " names no file to write again"],
+});
+
+fair_base::words!(AskedWhy: FindingCites {
+    AskedWhy::DesignWrong { edit, why } => [
+        "a review says the design is wrong: ", then(why), ". The edit it proposes: ", then(edit),
+    ],
+    AskedWhy::NotTold { why } => [
+        "a review could not tell which side is wrong: ", then(why),
+    ],
+    AskedWhy::ReviewLost => ["no review answered what is wrong"],
+    AskedWhy::NotCleared => ["it is there after what a review said was wrong was written again"],
 });
 
 fair_base::words!(ReadingRefused(ReadingRefusedKind): FindingCites {
@@ -201,6 +224,8 @@ fair_base::words!(Decided: FindingCites {
     Decided::CloseOutdated { rows, .. } => [
         "close outdated ", each(rows, ", ", |row| [text(row)]),
     ],
+    Decided::Investigate { mismatch } => ["investigate ", text(mismatch), " again"],
+    Decided::LetStand { mismatch } => ["let ", text(mismatch), " stand"],
 });
 
 fair_base::words!(Decision: FindingCites {
@@ -252,6 +277,10 @@ fair_base::words!(Decision: FindingCites {
         text(rows.len()), " reported rows whose place changed since the report: ",
         each(rows, "; ", |row| [text(row.id()), ": ", then(row.text())]),
         " [offers a person: close_outdated]",
+    ],
+    Decision::Mismatch { id, what, asked } => [
+        "the code departs from its design (", text(id), "): ", text(what), "; ", then(asked),
+        " [offers: investigate; a person also: let_stand]",
     ],
 });
 
@@ -312,6 +341,7 @@ fair_base::words!(StateFound(StateFoundKind): FindingCites {
     StateFoundKind::NoDeparture => ["no decision on that departing output is open"],
     StateFoundKind::NoUnchanged => ["no decision on that unchanged row is open"],
     StateFoundKind::NoOutdated => ["a row it names is not among the outdated rows open"],
+    StateFoundKind::NoMismatch => ["no decision on that mismatch is open"],
     StateFoundKind::PersonDecides => ["only a person makes this choice"],
     StateFoundKind::NoTaskDecision => ["no decision on that task is open"],
     StateFoundKind::Unmoved => ["no commit moved the branch under the running change"],
@@ -404,6 +434,13 @@ fair_base::words!(Said: FindingCites {
         "settled at ", cite(at.id()), " where ",
         each(failed, ", ", |result| [text(result.check())]),
         " did not pass",
+    ],
+    Said::LooksInto(found) => [
+        "a review looks into what departs from its design: ",
+        each(found, "; ", |(id, what)| [text(id), ": ", text(what)]),
+    ],
+    Said::Mismatched { id, what, asked } => [
+        "the code departs from its design (", text(id), "): ", text(what), "; ", then(asked),
     ],
     Said::Owed { at, rows, .. } => [
         "not settled at ", cite(at.id()), ":",
