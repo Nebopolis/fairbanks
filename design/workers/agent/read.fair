@@ -1,16 +1,23 @@
 # fair
+
 use language.base { Word }
 
 section read_by_the_crates
-
 pub opaque record SessionId { text: text }
   provides Word
     op word = this.text
-
 pub opaque record SessionName { text: text }
   provides Word
     op word = this.text
-
 pub enum Access = edits_worktree | reads_worktree | edits_checkout | reads_checkout
-
 pub enum SessionState = working | idle | blocked | failed | stopped
+pub enum PluginHook = stop | session_start | resume | session_end
+  via wire { case = kebab }
+pub enum Hook = turn_ends | started | resumed | ended { replaced: bool }
+pub enum HookAnswer =
+  | keep_turn { body: text }
+  | note { body: text }
+  | context { body: text }
+  | prompt { body: text }
+pub record Answered { out: text = "", err: text = "", code: (int where self ∈ 0 .. 255) = 0 }
+pub opaque record AgentError { why: text }
