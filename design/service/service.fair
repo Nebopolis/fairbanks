@@ -1,0 +1,162 @@
+# fair
+via deliver.code { path = "../crates/sessions/fair-protocol", adopted = true, lang = rust }
+
+use std.clock
+use language.base { NonNeg, SentWords, Speaker }
+use hosting.changes { ChangeId, HandBack, Said, Ties }
+use hosting.project.checks { CheckCall }
+use repository.project { Departures, DesignAtFinish, Given, OnLine, Report, ToolCall }
+
+section who_asks
+
+pub enum Returns = result | read | review
+  via wire { case = snake }
+
+pub enum Role = works { returns: Returns } | drives | supervises | serves | orchestrates
+  via wire { case = snake }
+  pub op of_speaker(speaker: Speaker) → Role
+    | Speaker.supervisor → Role.supervises
+    | Speaker.person → Role.drives
+  pub op is_worker(self) → bool = self is works
+  pub op tools(self) → set[Call] = each c ∈ Call where self ∈ c.roles() · c
+
+pub enum HostMode = background | in_session | external
+  via wire { case = snake }
+
+section what_may_be_asked
+
+pub enum Call =
+  | holds
+  | status
+  | events
+  | show
+  | answer
+  | decide
+  | run
+  | `undo`
+  | cancel
+  | extend
+  | override
+  | commit
+  | review
+  | pause
+  | resume
+  | finish
+  | step
+  | poll
+  | bind
+  | unbind
+  | tools
+  | brief
+  | check
+  | ties
+  | submit
+  | reading
+  | ask
+  | finding
+  | reviewed
+  | design
+  | turn_ends
+  | jobs
+  | start
+  subset plumbing = holds | tools | turn_ends
+  subset served = jobs | start
+  subset always_replies = holds | status | events | pause | resume | turn_ends
+  subset about_every_job = jobs
+  subset long_answers = bind | brief | ties
+  subset steers = status | events | show | answer | decide | run | `undo` | cancel | extend | override | commit | review | pause | resume | finish | jobs | start
+  subset slots = poll | bind | unbind
+  subset for_a_worker = brief | check | ties | submit | reading | ask | finding | reviewed | design
+  pub op roles(self) → set[Role] = call_roles(self)
+  pub op worker_scoped(self) → bool = self ∈ Call.for_a_worker
+
+pub fn hand_back_of(returns: Returns) → Call
+  | Returns.result → Call.submit
+  | Returns.read → Call.reading
+  | Returns.review → Call.reviewed
+
+pub rule r_a_worker_steers_nothing must then (
+  ∀ r ∈ Returns · Role.works { returns = r }.tools() ⊆ (each c ∈ Call.for_a_worker · c)
+)
+pub rule r_a_worker_has_one_way_to_hand_back must then (
+  ∀ r, s ∈ Returns · Role.works { returns = r } ∈ hand_back_of(s).roles() ⇔ r = s
+)
+pub rule r_every_worker_reads_its_brief must then (
+  ∀ r ∈ Returns · Role.works { returns = r } ∈ Call.roles(Call.brief)
+)
+pub rule r_only_a_driver_or_supervisor_steers must then (
+  ∀ c ∈ Call.steers · c.roles() = { Role.drives, Role.supervises }
+)
+pub rule r_plumbing_is_no_tool must then ∀ c ∈ Call · c.roles() = {} ⇔ c ∈ Call.plumbing
+
+section the_calls_a_host_answers
+
+pub interface Service
+  op holds(caller: Caller) → bool reads this
+    via clock.limit { most = HOLDS_WAIT }
+  op status() → HostStatus reads this
+  op events(since: EventId?) → list[Event] reads this
+  op show(id: ShowOf, from: NonNeg) → Result[Details, Error] reads this
+  op answer(caller: Caller, id: EventId, words: SentWords, reverses: EventId?) → Error? writes this
+  op decide(caller: Caller, call: Decide) → Error? writes this
+  op run(caller: Caller, ask: ScopedRun) → Result[Ran, Error] writes this
+  op `undo`(change: ChangeId) → Error? writes this
+  op review(`of`: ReviewOf) → Result[ReviewReply, Error] writes this
+  op cancel() → Result[list[Said], Error] writes this
+  op extend() → Result[list[Said], Error] writes this
+  op override_reading(call: Override) → Result[list[Said], Error] writes this
+  op commit(call: Commit) → Result[OnLine, Error] writes this
+  op pause() writes this
+  op resume() writes this
+  op finish(design: DesignAtFinish) → Result[Finished, Error] writes this
+  op step() → Result[StepReply, Error] writes this
+  op poll(call: Poll) → Result[PollReply, Error] writes this
+  op bind(call: Bind) → Result[BoundReply, Error] writes this
+  op unbind(call: Unbind) → Error? writes this
+  op roles(caller: Caller) → Result[list[Role], Error] reads this
+  op brief(caller: Caller) → Result[Brief, Error] writes this
+  op check(caller: Caller, call: CheckCall) → Result[CheckReply, Error] writes this
+  op ties(caller: Caller, draft: Ties) → Result[text, Error] writes this
+  op submit(caller: Caller, summary: SentWords, departures: Departures) → Result[
+    HandBack,
+    Error
+  ] writes this
+  op reading(caller: Caller, `given`: Given) → Error? writes this
+  op ask(caller: Caller, question: SentWords) → Result[EventId, Error] writes this
+  op finding(caller: Caller, report: Report) → Error? writes this
+  op reviewed(caller: Caller, end: ReviewEnd) → Error? writes this
+  op design(caller: Caller, call: ToolCall) → Result[text, Error] writes this
+  op turn_ends(caller: Caller) → Told? writes this
+  op feed(caller: Caller) → list[FeedItem] writes this
+  op feed_closed(caller: Caller, feed: list[FeedItem], unsent: FeedItem?) writes this
+  op quiet() → bool writes this
+
+section how_it_reaches_the_host
+
+pub enum Connection = local { service: Service, caller: Caller } | socket { client: HostClient }
+  pub op with_caller(self, caller: Caller) → Connection
+    | Connection.local { @service, etc }, @c → Connection.local { service, caller = c }
+    | Connection.socket { @client }, @c → Connection.socket { client = client.with_caller(c) }
+  pub op speaks_for(self) → Caller
+    | Connection.local { @caller, etc } → caller
+    | Connection.socket { @client } → client.caller
+    rule r_a_rebound_connection_speaks_for_its_new_caller must then (
+      ∀ c ∈ Caller · self.with_caller(c).speaks_for() = c
+    )
+
+pub enum Reached[T] = answered { value: T } | unreachable { why: Error }
+  pub op into_reply(self) → Result[T, Error]
+    | Reached.answered { @value } → Result.ok { value }
+    | Reached.unreachable { @why } → Result.err { error = why }
+
+pub fn from_reply[T](reply: Result[T, Error]) → Reached[T]
+  | Result.ok { @value } → Reached.answered { value }
+  | Result.err { @error } → Reached.unreachable { why = error }
+  rule r_an_unreachable_host_keeps_its_reason must then result.into_reply() = reply
+
+pub fn quiet_runs(host: Connection, work_under_way: bool) → bool
+  | Connection.local { etc }, @busy → ¬ busy
+  | Connection.socket { etc }, _ → true
+  rule r_only_this_process_waits_for_its_own_host must then (
+    result ⇔ host is socket ∨ ¬ work_under_way
+  )

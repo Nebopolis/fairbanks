@@ -1,0 +1,24 @@
+# fair
+use std.strings { words }
+
+section read_by_the_crates
+
+pub record Rev { text: text }
+
+pub record Patch { text: text }
+
+pub record CommitMessage { text: text }
+
+pub record OnLine { id: text, etc }
+
+pub enum DesignAtFinish = merge | drop
+
+pub record Given { text: text }
+
+pub record Report { text: text }
+
+pub record Departures { text: text }
+
+pub type NonBlankWords = text where words(self) ≠ []
+
+pub record ToolCall { text: text }
