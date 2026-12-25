@@ -36,6 +36,55 @@ pub opaque record Checkout { checkout: Resolved, main: Resolved, whole: Resolved
 
 section what_a_checkout_found_says
 
+pub rule a_checkout_found_stands_at_the_folders_git_names must then (
+  ∀ dir ∈ path
+  · (
+    match (discovered(dir), Checkout.holding(dir))
+    | (Result.ok { value = @dirs }, Result.ok { @value }) → (
+      dirs.workdir ≠ none
+      ∧ value.root().path = real(dirs.workdir)
+      ∧ value.main_root().path = real(main_of(real(dirs.common_dir)))
+    )
+    | _ → true
+  )
+)
+
+pub rule found_answers_as_holding_does must then (
+  ∀ dir ∈ path
+  · (
+    match (Checkout.found(dir), Checkout.holding(dir))
+    | (@found, Result.ok { @value }) → found = Result.ok { value }
+    | (@found, Result.err { @error }) → (
+      match error.failure() = Failure.not_found
+      | true → found = Result.ok { value = none }
+      | false → found = Result.err { error }
+    )
+  )
+)
+
+pub rule all_lists_every_checkout_that_stands_and_no_other must then (
+  ∀ value ∈ Checkout
+  · (
+    ∀ root ∈ Resolved
+    · (
+      match (discovered(value.root().path), value.all())
+      | (Result.ok { value = @dirs }, Result.ok { value = @roots }) → (
+        match worktrees_at(dirs.common_dir)
+        | Listed.unlisted { etc } → false
+        | Listed.listed { @bases } → (
+          root ∈ roots
+          ⇔ (
+            stands_at(main_repo_of(dirs), root)
+            ∨ (∃ base ∈ bases · on_disk(base) = OnDisk.at { resolved = root })
+          )
+        )
+      )
+      | (Result.err { @error }, @all) → all = Result.err { error }
+      | _ → true
+    )
+  )
+)
+
 pub rule the_checkout_found_is_the_nearest_that_holds_the_folder must then (
   ∀ dir ∈ path
   · (

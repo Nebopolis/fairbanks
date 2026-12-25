@@ -272,6 +272,10 @@ rule an_open_claim_holds_no_lock for claim_lifecycle must when phase ∈ ClaimPh
 rule a_released_claim_leaves_no_record for claim_lifecycle must when phase = unclaimed then (
   stored = none
 )
+rule a_release_that_clears_its_record_leaves_none for claim_lifecycle must when ClaimEvent.release {
+  @who,
+  @cleared
+} then cleared ∧ who = holder ∧ phase ∈ ClaimPhase.locked ⇒ stored' = none
 rule a_claim_ends_with_its_holder_or_its_files for claim_lifecycle must when (
   phase ∈ ClaimPhase.locked
   ∧ (ClaimEvent.holder_dies ∨ ClaimEvent.holder_execs ∨ ClaimEvent.files_removed)

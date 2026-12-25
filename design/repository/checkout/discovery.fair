@@ -153,25 +153,6 @@ fn stands_at(repo: MainRepo, root: Resolved) → bool = (
   | _ → false
 )
 
-rule a_list_holds_every_checkout_that_stands_and_no_other must then (
-  ∀ main, root ∈ Resolved
-  · (
-    ∀ dirs ∈ GitDirs
-    · (
-      match (checkouts_of(main, dirs), worktrees_at(dirs.common_dir))
-      | (Result.ok { value = @roots }, Listed.listed { @bases }) → (
-        root ∈ roots
-        ⇔ (
-          stands_at(main_repo_of(dirs), root)
-          ∨ (∃ base ∈ bases · on_disk(base) = OnDisk.at { resolved = root })
-        )
-      )
-      | (Result.ok { etc }, Listed.unlisted { etc }) → false
-      | _ → true
-    )
-  )
-)
-
 rule no_list_is_given_where_the_shared_directory_does_not_open must then (
   ∀ main ∈ Resolved
   · ∀ dirs ∈ GitDirs · main_repo_of(dirs) is unopened ⇒ checkouts_of(main, dirs) is err

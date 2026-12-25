@@ -28,10 +28,17 @@ fn is_nearest(dir: path, workdir: path) → bool = (
     ∀ between ∈ path
     · (
       under(real(dir), between) ∧ under(between, real(workdir)) ∧ between ≠ real(workdir)
-      ⇒ store.kind(join_path(between, ".git")) = store.entry_kind.missing
+      ⇒ ¬ ends_the_search(join_path(between, ".git"))
     )
   )
 )
+
+fn ends_the_search(entry: path) → bool ∈ bool where (
+  (store.kind(entry) = store.entry_kind.missing ⇒ ¬ self)
+  ∧ (store.kind(entry) = store.entry_kind.regular ⇒ self)
+)
+  via observed { of = git }
+  via fact { of = git, source = "gitrepository-layout(5)" }
 
 section what_git_lays_on_disk
 
