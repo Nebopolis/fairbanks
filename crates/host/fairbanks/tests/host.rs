@@ -9366,7 +9366,7 @@ fn wait_for_event(
     }
 }
 
-/// Starts a watched host, settles its initial note, edits the design's `meta/ids.tsv`
+/// Starts a watched host, settles its initial note, edits `design/meta/ids.tsv`
 /// in the checkout, commits a new node without its ids row, and returns once
 /// git has refused the ids land.
 fn start_refused_ids_watch(name: &str) -> (Repo, FakeBackend, TestHost, Event) {

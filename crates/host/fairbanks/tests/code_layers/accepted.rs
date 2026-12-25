@@ -1570,7 +1570,7 @@ fn cold_start_rebuild_places_blind_tests_after_skeleton_and_before_bodies() {
         ("design/alpha/alpha.fair", design),
         ("alpha/Cargo.toml", alpha_toml),
     ];
-    // Cold start: ZERO files under `alpha/src/` and ZERO rows in the design's `meta/ties.tsv`!
+    // Cold start: ZERO files under `alpha/src/` and ZERO rows in `design/meta/ties.tsv`!
     let repo = Repo::init("cold_start_prebody", ROOT, &files);
     let backend = FakeBackend::new();
     let host = repo.start(&backend);

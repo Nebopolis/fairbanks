@@ -317,7 +317,7 @@ pub enum PartitionConflict {
 /// Checks path-ownership partitioning across code, model, probe, and doc deliverables.
 ///
 /// Auxiliary targets may live in dedicated top-level folders (such as `model/` or
-/// `probes/`), beside `src/` in `tests/`, or ephemerally under the shared folder, but must
+/// `probes/`), beside `src/` in `tests/`, or ephemerally under `.fair/`, but must
 /// never overlap a code deliverable's `src/` subtree or another auxiliary target's
 /// output directory.
 #[must_use]
