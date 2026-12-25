@@ -1,0 +1,68 @@
+# fair
+use std.lock
+use std.observed { observed }
+use std.language { process_event }
+
+section where_a_run_builds
+
+const slots_of_one_crate_set: int ∈ int where self ≥ 1
+const build_bound: duration ∈ duration where self > test_bound
+const clippy_bound: duration ∈ duration where self > 0ms
+const git_bound: duration ∈ duration where self > 0ms
+const probe_bound: duration ∈ duration where self > 0ms
+const test_bound: duration ∈ duration where self > 0ms
+
+enum TurnState = seeking | holding | ended
+enum TurnEvent =
+  | found_free via observed
+  | all_held via observed
+  | run_stopped via observed
+  | build_begun via observed
+  | run_over via observed
+  | slot_failed via observed
+
+record Slot {
+  place: (int where 0 ≤ self ∧ self < slots_of_one_crate_set),
+  held: lock.lock,
+  source: text?,
+  built_from: text?
+}
+record Turn { state: TurnState, top: text }
+
+component scratch
+  var slot: Slot
+  effect start_over(top: text) writes slot.built_from, slot.source do drop_builds, name_source(top)
+  effect drop_builds writes slot.built_from
+    rule no_build_is_left must then slot.built_from' = none
+  effect name_source(top: text) writes slot.source
+    rule the_source_is_the_workspace must then slot.source' = top
+  effect keep_build(top: text) writes slot.built_from
+    rule the_build_is_of_the_workspace must then slot.built_from' = top
+  machine taking over Turn.state on TurnEvent initial seeking terminal ended
+    seeking on found_free
+      | slot.held.state ∈ lock.lock_state.free ∧ slot.source = top → holding do lock.acquire(
+        slot.held
+      )
+      | slot.held.state ∈ lock.lock_state.free → holding do lock.acquire(slot.held), start_over(top)
+      | else → stay
+    seeking on all_held → stay
+    seeking on run_stopped, slot_failed → ended
+    seeking on build_begun, run_over → stay
+    holding on build_begun → holding do keep_build(top)
+    holding on run_over, slot_failed → ended do lock.release(slot.held)
+    holding on found_free, all_held, run_stopped → stay
+    rule a_slot_builds_only_from_the_workspace_it_names must then (
+      slot.built_from ≠ none ⇒ slot.built_from = slot.source
+    )
+    rule a_run_builds_only_in_a_slot_it_holds must when state = holding then (
+      slot.source = top ∧ slot.held.state = lock.lock_state.held
+    )
+    rule a_build_is_named_for_its_workspace must when state = holding ∧ build_begun then (
+      slot.built_from' = top
+    )
+    rule a_run_that_ends_frees_its_slot must when state = holding ∧ (run_over ∨ slot_failed) then (
+      slot.held.state' ∈ lock.lock_state.free
+    )
+    rule a_crash_leaves_no_build_of_another_workspace must when process_event.crashed then (
+      slot.built_from' ≠ none ⇒ slot.built_from' = slot.source'
+    )

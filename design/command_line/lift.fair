@@ -1,0 +1,39 @@
+# fair
+use std.cli
+use language.base { RepoDir, RepoPath }
+
+section lifting
+
+pub enum LiftWhat =
+  | normalize
+  | workspace { path: RepoDir }
+  | crate { path: RepoDir }
+  | module { path: RepoDir, module: text }
+  | file { path: RepoPath }
+
+pub record LiftArgs {
+  design: path via cli.positional,
+  what: LiftWhat via cli.positional,
+  scip: path?,
+  rustc: path?,
+  inside: bool
+} where scip = none ∨ rustc = none
+
+pub enum IndexFile = scip { path: path } | rustc { path: path }
+pub fn index_of(args: LiftArgs) → IndexFile? = (
+  match args.scip
+  | none → (match args.rustc | none → none | @at → IndexFile.rustc { path = at })
+  | @at → IndexFile.scip { path = at }
+)
+  rule no_index_given_is_left_out must then (
+    (args.scip ≠ none ⇒ result is scip) ∧ (args.rustc ≠ none ⇒ result is rustc)
+  )
+
+fn lift(what: LiftWhat, had_design: bool, lifted: Result[set[path], Error]) → Result[bool, Error]
+  | LiftWhat.normalize, false, _ → Result.err { error = Error.host }
+  | _, _, Result.err { @error } → Result.err { error }
+  | _, false, Result.ok { value = @written } when written = {} → Result.err { error = Error.said }
+  | _, _, _ → Result.ok { value = true }
+  rule a_pass_leaves_a_design must then (
+    result is ok ⇒ had_design ∨ (lifted is ok { @value } ∧ value ≠ {})
+  )

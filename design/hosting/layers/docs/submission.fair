@@ -1,0 +1,196 @@
+# fair
+use std.sets { set_of, union_all }
+use hosting.layers { UnitKey }
+use language { ConstLiteral }
+use language.base { Cell, NodeKey, RepoPath }
+
+section submission
+
+record PageTask {
+  stale: set[UnitKey],
+  whole: bool,
+  stated: set[PageTie],
+  followed: set[PageTie],
+  before: Cut,
+  page: ReadPage?
+}
+fn job_of(l: DocLayout, p: ResolvedPage, t: PageTask) → PageJob = PageJob {
+  page = t.page,
+  title_due = l.target.is_folder() ∨ t.whole ∨ head_key ∈ t.stale,
+  due = (
+    each s ∈ p.sections
+    where l.target.is_folder() ∨ t.whole ∨ s.unit_key ∈ t.stale
+    · due_section(l, p, s, t)
+  ),
+  selective = ¬ l.target.is_folder() ∧ l.target.config.coverage = DocCoverage.selective,
+  stated_ties = ∃ s ∈ t.stated · s.heading ∈ live_headings(t),
+  dead_ties = ¬ l.target.is_folder() ∧ (∃ s ∈ t.stated · s.heading ∉ live_headings(t)),
+  edits_only_due = ¬ l.target.is_folder() ∧ ¬ t.whole,
+  due_units = t.stale,
+  changed_units = changed_units(l, t)
+}
+fn due_section(
+  l: DocLayout,
+  p: ResolvedPage,
+  s: ResolvedSection,
+  t: PageTask
+) → DueSection = DueSection {
+  places = (
+    match l.target.is_folder()
+    | true → { s.heading } ∩ live_headings(t)
+    | false → places_of(s.items, s.heading, t.stated, live_headings(t), t.followed)
+  ),
+  consts = flatten(
+    each i ∈ l.items where i.key ∈ s.items · flatten(each c ∈ i.consts · c.literals)
+  ),
+  states_consts = ¬ (l.target.is_folder() ∧ p.is_index)
+}
+fn live_headings(t: PageTask) → set[Cell] = (
+  match t.page | none → {} | @page → set_of(page.cut().headings())
+)
+fn changed_units(l: DocLayout, t: PageTask) → set[UnitKey] = (
+  match t.page
+  | none → {}
+  | @page → (
+    each o ∈ edited_owners(l, t.before, page.cut()) ∪ edited_owners(l, page.cut(), t.before)
+    where o ≠ none
+    · o
+  )
+)
+rule r_polish_may_touch_the_whole_page must then (
+  ∀ l ∈ DocLayout · ∀ p ∈ ResolvedPage · ∀ t ∈ PageTask · t.whole ⇒ ¬ job_of(l, p, t).edits_only_due
+)
+
+record DueSection { places: set[Cell], consts: list[ConstLiteral], states_consts: bool }
+
+record PageJob {
+  page: ReadPage?,
+  title_due: bool,
+  due: list[DueSection],
+  selective: bool,
+  stated_ties: bool,
+  dead_ties: bool,
+  edits_only_due: bool,
+  due_units: set[UnitKey],
+  changed_units: set[UnitKey]
+}
+
+record ReadPage {
+  at: RepoPath,
+  text: text,
+  open_fence: bool,
+  links: list[DocLink],
+  diagrams: list[list[DiagramLine]],
+  tree: LinkedTree
+}
+  op cut(self) → Cut = Cut.of(self.text)
+  op has_bad_link(self) → bool = ∃ l ∈ self.links · link_problem(self.at, l, self.tree) ≠ none
+  op has_bad_diagram(self) → bool = ∃ d ∈ self.diagrams · validate_one_block(d) ≠ {}
+
+enum PageProblem =
+  | missing
+  | dead_tie
+  | untitled
+  | not_yours
+  | unplaced
+  | empty_section
+  | unstated
+  | nothing_covered
+  | unhygienic
+  | bad_link
+  | bad_diagram
+
+fn check_submission(job: PageJob) → set[PageProblem] = (
+  match job.page
+  | none → { PageProblem.missing }
+  | @page → (each p ∈ PageProblem where page_has(job, page, p) · p)
+)
+  rule an_accepted_page_has_its_title must then (
+    match job.page | none → true | @page → result = {} ∧ job.title_due ⇒ page.cut().titles() = 1
+  )
+  rule an_accepted_page_leads_nowhere_broken must then (
+    match job.page
+    | none → true
+    | @page → result = {} ⇒ ¬ page.has_bad_link() ∧ ¬ page.has_bad_diagram()
+  )
+  rule an_accepted_page_writes_every_due_section must then (
+    match job.page
+    | none → true
+    | @page → (
+      result = {}
+      ⇒ (
+        ∀ d ∈ job.due
+        · (
+          (job.selective ∨ d.places ≠ {})
+          ∧ (∀ h ∈ d.places · is_written(page.cut().under(h.text), h.text))
+        )
+      )
+    )
+  )
+fn page_has(job: PageJob, page: ReadPage, p: PageProblem) → bool
+  | _, _, PageProblem.missing → false
+  | _, _, PageProblem.dead_tie → job.dead_ties
+  | _, _, PageProblem.untitled → job.title_due ∧ page.cut().titles() = 0
+  | _, _, PageProblem.not_yours → job.edits_only_due ∧ ¬ (job.changed_units ⊆ job.due_units)
+  | _, _, PageProblem.unplaced → ¬ job.selective ∧ (∃ d ∈ job.due · d.places = {})
+  | _, _, PageProblem.empty_section → (
+    ∃ d ∈ job.due · ∃ h ∈ d.places · ¬ is_written(page.cut().under(h.text), h.text)
+  )
+  | _, _, PageProblem.unstated → (
+    ∃ d ∈ job.due · d.places ≠ {} ∧ d.states_consts ∧ ¬ states_every_const(page.cut(), d)
+  )
+  | _, _, PageProblem.nothing_covered → (
+    job.selective ∧ job.due ≠ [] ∧ ¬ job.stated_ties ∧ (∀ d ∈ job.due · d.places = {})
+  )
+  | _, _, PageProblem.unhygienic → hygiene_problems(page.text, page.open_fence) ≠ {}
+  | _, _, PageProblem.bad_link → page.has_bad_link()
+  | _, _, PageProblem.bad_diagram → page.has_bad_diagram()
+
+fn states_every_const(page: Cut, d: DueSection) → bool = (
+  ∀ c ∈ d.consts
+  · (
+    ∃ h ∈ d.places
+    · (
+      ∃ p ∈ page.under(h.text)
+      · states_value(p.text, c) ∨ (p.heading ≠ h.text ∧ states_value(p.heading, c))
+    )
+  )
+)
+
+fn places_of(
+  items: list[NodeKey],
+  planned: Cell,
+  stated: set[PageTie],
+  live: set[Cell],
+  followed: set[PageTie]
+) → set[Cell] = union_all(
+  each k ∈ items
+  · (
+    match (each t ∈ stated where t.node = k ∧ t.heading ∈ live · t.heading)
+    | @chosen when chosen ≠ {} → chosen
+    | _ when planned ∈ live → { planned }
+    | _ → (each t ∈ followed where t.node = k ∧ t.heading ∈ live · t.heading)
+  )
+)
+  rule a_section_stands_only_under_live_headings must then result ⊆ live
+  rule a_stated_heading_wins must then (
+    ∀ t ∈ stated · t.node ∈ items ∧ t.heading ∈ live ⇒ t.heading ∈ result
+  )
+
+rule r_a_page_with_no_fault_passes must then (
+  ∀ job ∈ PageJob
+  · (
+    match job.page
+    | none → true
+    | @page → (
+      job.due = []
+      ∧ ¬ job.dead_ties
+      ∧ (¬ job.title_due ∨ page.cut().titles() = 1)
+      ∧ job.changed_units ⊆ job.due_units
+      ∧ hygiene_problems(page.text, page.open_fence) = {}
+      ∧ ¬ page.has_bad_link()
+      ∧ ¬ page.has_bad_diagram()
+      ⇒ check_submission(job) = {}
+    )
+  )
+)

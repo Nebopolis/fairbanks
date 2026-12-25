@@ -1,0 +1,10 @@
+# fair
+use language.base { Decimal, RepoDir, RepoPath, Unreadable }
+
+section read_by_the_crates
+
+pub enum CodeBodiesKind = unread | mentioned | compiled
+
+pub record CodeIdent { text: text }
+
+pub record CodePath { segments: list[CodeIdent] }

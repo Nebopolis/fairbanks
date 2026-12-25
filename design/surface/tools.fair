@@ -1,0 +1,148 @@
+# fair
+use std.sets
+use service { Call, HostedModes, Role }
+use workers.agent { SessionId }
+
+section which_tools_a_session_has
+
+fn admitting(call: Call, held: list[Role]) → Role? ∈ Role? where (
+  match self
+  | none → ¬ (∃ role ∈ held · role ∈ call.roles())
+  | @acts → (
+    acts ∈ held
+    ∧ acts ∈ call.roles()
+    ∧ (call ∈ Call.for_a_worker ∧ Role.orchestrates ∈ held ⇒ acts = Role.orchestrates)
+    ∧ (
+      acts ≠ Role.orchestrates
+      ⇒ (∀ other ∈ held · other ∈ call.roles() ⇒ other = acts ∨ sets.precedes(held, acts, other))
+    )
+  )
+)
+
+rule r_an_orchestrator_makes_a_workers_calls_as_one must then (
+  ∀ call ∈ Call.for_a_worker
+  · ∀ held ∈ list[Role] · Role.orchestrates ∈ held ⇒ admitting(call, held) = Role.orchestrates
+)
+
+fn tool_list(held: list[Role]) → set[Call] = each c ∈ Call where admitting(c, held) ≠ none · c
+
+fn call_named(name: text, held: list[Role]) → Call? ∈ Call? where (
+  ∀ c ∈ Call · self = c ⇔ name_of(c) = name ∧ c ∈ tool_list(held)
+)
+
+rule r_no_session_lists_plumbing must then (
+  ∀ held ∈ list[Role] · ∀ c ∈ Call.plumbing · c ∉ tool_list(held)
+)
+
+section what_a_call_names_beside_its_arguments
+
+enum JobRef = hash { hash: text } | at { path: path }
+record CallTarget { job: JobRef? = none, worker: SessionId? = none }
+
+enum Routing = own | on_job | on_worker_job
+fn listed_as(call: Call, role: Role) → Routing
+  | Call.for_a_worker, Role.orchestrates → on_worker_job
+  | @c, @r when ¬ r.is_worker() ∧ c ≠ Call.jobs → on_job
+  | _, _ → own
+
+fn read_as(call: Call, role: Role) → Routing
+  | Call.for_a_worker, Role.orchestrates → on_worker_job
+  | _, @r when ¬ r.is_worker() → on_job
+  | _, _ → own
+
+rule r_a_call_reads_what_its_listing_shows must then (
+  ∀ c ∈ Call · ∀ r ∈ Role · r ∈ c.roles() ∧ c ≠ Call.jobs ⇒ listed_as(c, r) = read_as(c, r)
+)
+rule r_a_worker_names_no_job must then ∀ c ∈ Call · ∀ r ∈ Role · r.is_worker() ⇒ read_as(c, r) = own
+
+record Definition { name: text, takes: Routing, asks_inline: Chars? }
+fn defined(call: Call, held: list[Role], plugin: Plugin) → Definition? = (
+  match admitting(call, held)
+  | none → none
+  | @role → Definition {
+    name = name_of(call),
+    takes = listed_as(call, role),
+    asks_inline = match call ∈ Call.long_answers | true → plugin.inline_result_chars | false → none
+  }
+)
+  rule a_session_sees_a_definition_of_each_tool_it_has must then (
+    result ≠ none ⇔ (∃ role ∈ held · role ∈ call.roles())
+  )
+
+section what_a_call_gives_back
+
+pub record Outcome { text: text, is_error: bool }
+
+enum Dispatched =
+  | dismissed
+  | no_such_tool
+  | arguments_do_not_read
+  | answered_here
+  | asked_of_the_host
+fn dispatched(name: text, held: list[Role], well_formed: bool) → Dispatched = (
+  match call_named(name, held)
+  | none when held = [] → dismissed
+  | none → no_such_tool
+  | @c → (
+    match (well_formed, c ∈ Call.served)
+    | (false, _) → arguments_do_not_read
+    | (true, true) → answered_here
+    | (true, false) → asked_of_the_host
+  )
+)
+  rule what_does_not_read_is_run_nowhere must then (
+    ¬ well_formed ⇒ result ≠ answered_here ∧ result ≠ asked_of_the_host
+  )
+  rule only_a_session_with_no_role_is_dismissed must then result = dismissed ⇒ held = []
+  rule a_host_is_asked_only_what_the_session_may_ask must then (
+    result = asked_of_the_host ⇒ (∃ c ∈ tool_list(held) · name_of(c) = name ∧ well_formed)
+  )
+
+fn outcome_of(
+  became: Dispatched,
+  words: text,
+  host_refused: bool,
+  refused_here: bool
+) → Outcome = Outcome {
+  text = words,
+  is_error = (
+    match became | asked_of_the_host → host_refused | answered_here → refused_here | _ → true
+  )
+}
+  rule a_call_that_was_not_made_reads_as_an_error must then (
+    became ∉ { asked_of_the_host, answered_here } ⇒ result.is_error
+  )
+  rule a_hosts_refusal_reads_as_one must then (
+    became = asked_of_the_host ⇒ (result.is_error ⇔ host_refused) ∧ result.text = words
+  )
+
+record Schema { is_object: bool, fields: map[text, set[text]], required: set[text] } where (
+  required ⊆ sets.keys(fields)
+)
+fn one_object(shapes: list[Schema], choice: text?) → Schema? ∈ Schema? where (
+  match choice
+  | none → self = none
+  | @c → (
+    match self
+    | none → false
+    | @root → (
+      root.is_object
+      ∧ (∀ f ∈ text · f ∈ sets.keys(root.fields) ⇔ (∃ s ∈ shapes · f ∈ sets.keys(s.fields)))
+      ∧ (∀ f ∈ text · f ∈ root.required ⇔ (∀ s ∈ shapes · f ∈ s.required))
+    )
+  )
+)
+rule r_a_merged_tool_shows_each_shapes_fields must then (
+  ∀ shapes ∈ list[Schema]
+  · (
+    ∀ choice ∈ text
+    · (
+      ∀ s ∈ shapes
+      · (
+        match one_object(shapes, choice)
+        | none → false
+        | @root → sets.keys(s.fields) ⊆ sets.keys(root.fields) ∧ root.required ⊆ s.required
+      )
+    )
+  )
+)
