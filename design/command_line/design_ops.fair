@@ -1,0 +1,180 @@
+# fair
+use std.cli
+use std.strings
+use language.base { NonNeg }
+
+section design_ops
+
+pub enum DesignOp =
+  | fmt { dir: path via cli.positional, check: bool }
+  | surface { dir: path via cli.positional, deliverable: text?, with_ties: bool }
+  | obligations { dir: path via cli.positional, ...ObligationsAsked }
+  | poke { dir: path via cli.positional, scope: text? via cli.positional }
+  | walk { dir: path via cli.positional, scope: text? via cli.positional }
+  | blind { dir: path via cli.positional, out: path via cli.positional }
+  | audit { dir: path via cli.positional, dangling: bool, crate: text? }
+  | verify { dir: path via cli.positional, options: VerifyOptions via cli.group }
+  | view {
+    dir: path via cli.positional,
+    view: text via cli.positional,
+    output: OutputFrom via cli.positional
+  }
+  | reference { topic: text? via cli.positional }
+  | tool { dir: path via cli.positional, call: text via cli.positional, json: bool }
+  via cli.program { name = "fairbanks design" }
+
+pub record ObligationsAsked { deliverable: text?, json: bool, against: path? } where (
+  deliverable = none ⇒ ¬ json ∧ against = none
+)
+
+pub enum OutputFrom = stdin | file { path: path }
+  pub op from_str(written: text) → OutputFrom ∈ OutputFrom where (
+    (written = "-" ⇔ self = OutputFrom.stdin) ∧ (self is file { @path } ⇒ path_text(path) = written)
+  )
+
+pub record DesignRead {
+  left_out: set[path],
+  left_out_before: set[path],
+  formatted: Formatted?,
+  trials: TrialsRead,
+  checks: set[text],
+  deliverables: set[text],
+  deliverables_before: set[text],
+  crates: set[text],
+  failed_rules: NonNeg,
+  adopted_dangling: NonNeg,
+  verified: Verified,
+  misfits: Result[NonNeg, Error],
+  tool_answered: Result[bool, Error]
+} where left_out ≠ {} ⇒ formatted = none
+
+fn run_design(design_op: DesignOp, design: DesignRead?, topic_known: bool) → Result[bool, Error] = (
+  match design_op
+  | DesignOp.reference { etc } → Result.ok { value = topic_known }
+  | _ → (
+    match design | none → Result.err { error = Error.host } | @read → run_on_design(design_op, read)
+  )
+)
+
+fn run_on_design(design_op: DesignOp, read: DesignRead) → Result[bool, Error] = (
+  match design_op
+  | DesignOp.fmt { @check, etc } → Result.ok { value = fmt(read.formatted, check).passed }
+  | DesignOp.surface { @deliverable, etc } → surface(deliverable, read)
+  | DesignOp.obligations { @deliverable, @against, etc } → Result.ok {
+    value = obligations(deliverable, against ≠ none, read)
+  }
+  | DesignOp.audit { crate = @filter, etc } → audit(filter, read)
+  | DesignOp.verify { @options, etc } → verify(options, read.verified, all_read(read.left_out))
+  | DesignOp.view { etc } → (
+    match read.misfits
+    | Result.ok { @value } → Result.ok { value = all_read(read.left_out) ∧ value = 0 }
+    | Result.err { @error } → Result.err { error }
+  )
+  | DesignOp.poke { @scope, etc } → poke(scope, read.left_out, read.trials)
+  | DesignOp.walk { @scope, etc } → walk(scope, read.left_out, read.trials)
+  | DesignOp.blind { etc } → blind(read.left_out, read.trials).ended
+  | _ → read.tool_answered
+)
+
+  rule no_op_here_passes_with_a_file_left_out must when read.left_out ≠ {} then (
+    result = Result.ok { value = true } ⇒ design_op is tool ∨ design_op is reference
+  )
+  rule a_pass_found_what_was_named_and_no_fault must when result = Result.ok { value = true } then (
+    match design_op
+    | DesignOp.surface { deliverable = @named, etc } → named = none ∨ named ∈ read.deliverables
+    | DesignOp.obligations { deliverable = @named, @against, etc } → (
+      named = none
+      ∨ (
+        named ∈ read.deliverables
+        ∧ (against ≠ none ⇒ named ∈ read.deliverables_before ∧ read.left_out_before = {})
+      )
+    )
+    | DesignOp.audit { crate = @filter, etc } → (
+      read.failed_rules = 0
+      ∧ read.adopted_dangling = 0
+      ∧ (filter = none ∨ (∃ folder ∈ read.crates · strings.contains(folder, filter)))
+    )
+    | DesignOp.view { etc } → read.misfits = Result.ok { value = 0 }
+    | DesignOp.poke { @scope, etc } → (
+      (scope = none ∨ scope ∈ read.trials.regions) ∧ read.trials.changes_in_scope ≠ 0
+    )
+    | DesignOp.walk { @scope, etc } → scope = none ∨ scope ∈ read.trials.regions
+    | DesignOp.blind { etc } → read.trials.out_holds = {} ∧ read.trials.key_printed
+    | _ → true
+  )
+  rule a_sound_design_passes must when (
+    read.left_out = {}
+    ∧ read.failed_rules = 0
+    ∧ read.adopted_dangling = 0
+    ∧ read.misfits = Result.ok { value = 0 }
+  ) then (
+    match design_op
+    | DesignOp.surface { deliverable = @named, etc } → (
+      named = none ∨ named ∈ read.deliverables ⇒ result = Result.ok { value = true }
+    )
+    | DesignOp.obligations { deliverable = @named, @against, etc } → (
+      (named = none ∨ named ∈ read.deliverables)
+      ∧ (against ≠ none ⇒ read.left_out_before = {} ∧ named ∈ read.deliverables_before)
+      ⇒ result = Result.ok { value = true }
+    )
+    | DesignOp.audit { crate = none, etc } → result = Result.ok { value = true }
+    | DesignOp.view { etc } → result = Result.ok { value = true }
+    | DesignOp.poke { scope = none, etc } → (
+      read.trials.changes_in_scope > 0 ⇒ result = Result.ok { value = true }
+    )
+    | DesignOp.walk { @scope, etc } → (
+      scope = none ∨ scope ∈ read.trials.regions ⇒ result = Result.ok { value = true }
+    )
+    | DesignOp.blind { etc } → (
+      read.trials.out_holds = {} ∧ read.trials.key_printed ⇒ result = Result.ok { value = true }
+    )
+    | _ → true
+  )
+
+section formatting
+
+pub record Formatted { changes: set[path], doubts: NonNeg }
+record FmtDid { written: set[path], named: set[path], passed: bool }
+fn fmt(read: Formatted?, check: bool) → FmtDid
+  | none, _ → FmtDid { written = {}, named = {}, passed = false }
+  | Formatted { @changes, @doubts }, true → FmtDid {
+    written = {},
+    named = changes,
+    passed = changes = {} ∧ doubts = 0
+  }
+  | Formatted { @changes, @doubts }, false → FmtDid {
+    written = changes,
+    named = {},
+    passed = doubts = 0
+  }
+  rule a_format_writes_each_change must when read ≠ none ∧ ¬ check then (
+    result.written = read.changes
+  )
+  rule a_check_writes_nothing must then check ⇒ result.written = {}
+  rule a_pass_leaves_nothing_to_change must then (
+    result.passed ⇒ read ≠ none ∧ read.changes ⊆ result.written ∧ read.doubts = 0
+  )
+
+section reading
+
+fn all_read(left_out: set[path]) → bool = left_out = {}
+
+fn surface(deliverable: text?, read: DesignRead) → Result[bool, Error] = (
+  match deliverable = none ∨ deliverable ∈ read.deliverables
+  | true → Result.ok { value = all_read(read.left_out) }
+  | false → Result.err { error = Error.host }
+)
+
+fn obligations(deliverable: text?, against: bool, read: DesignRead) → bool = (
+  all_read(read.left_out)
+  ∧ (deliverable ≠ none ⇒ deliverable ∈ read.deliverables)
+  ∧ (against ⇒ all_read(read.left_out_before) ∧ deliverable ∈ read.deliverables_before)
+)
+
+fn audit(filter: text?, read: DesignRead) → Result[bool, Error] = (
+  match filter ≠ none ∧ ¬ (∃ folder ∈ read.crates · strings.contains(folder, filter))
+  | true → Result.err { error = Error.said }
+  | false → Result.ok {
+    value = all_read(read.left_out) ∧ read.failed_rules = 0 ∧ read.adopted_dangling = 0
+  }
+)

@@ -58,8 +58,8 @@ pub(crate) enum Command {
     /// under the check wrapper. A running host's queue takes it, so it
     /// shares the host's limit and shows in status; with no host this
     /// process runs it. Outside any repository only `design` runs, on the
-    /// folder's design/, with no design to compare interfaces against. In a
-    /// project below the repository's top, which holds its own design/, only
+    /// folder's design, with no design to compare interfaces against. In a
+    /// project below the repository's top, which holds its own design, only
     /// `design` runs, on that design. A design check that finds no design
     /// gives no verdict. It exits 0 when the check passes, 1 when it fails
     /// and 2 with no verdict. The design check fails on an error or a
@@ -85,7 +85,7 @@ pub(crate) enum Command {
         /// `design`, or a declared check's name.
         name: String,
         /// For `design`, one node or folder whose findings and verdict it
-        /// gives, `.` for design/ itself; for a declared check, words added
+        /// gives, `.` for the design folder itself; for a declared check, words added
         /// to its command, before any --, to run less of it, as in
         /// `check test --test host`.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -145,9 +145,9 @@ pub(crate) enum Command {
 
 /// `design`: the formatter, the reference, and the design tool.
 ///
-/// Every op but `reference` takes the design folder DIR, a project's
-/// design/, first. A NODE is a name qualified from design/, such as
-/// jobs.job, or an id. A FILE is a path under design/. An op exits non-zero
+/// Every op but `reference` takes DIR, the project's design folder, first.
+/// A NODE is a name qualified from that folder, such as jobs.job, or an id.
+/// A FILE is a path under that folder. An op exits non-zero
 /// when DIR holds no `.fair` file, or when a word it is given matches
 /// nothing. An edit writes only when the check finds no error it adds, and
 /// exits non-zero when refused.
@@ -269,16 +269,16 @@ pub(crate) enum DesignOp {
     /// Write each file in its stored spelling and give every node a row in
     /// meta/ids.tsv; writes nothing while a file does not parse.
     Fmt {
-        /// The project's design/ folder.
+        /// The project's design folder.
         dir: PathBuf,
         /// Write nothing, name each file fmt would change, and exit non-zero
         /// when there is one.
         #[arg(long)]
         check: bool,
     },
-    /// Print the deterministic read-only derived `surface` view of a design/ folder.
+    /// Print the deterministic read-only derived `surface` view of a design folder.
     Surface {
-        /// The project's design/ folder.
+        /// The project's design folder.
         dir: PathBuf,
         /// Limit output to one named `deliver.code` deliverable.
         #[arg(long)]
@@ -287,9 +287,9 @@ pub(crate) enum DesignOp {
         #[arg(long)]
         with_ties: bool,
     },
-    /// Print the statement set of a design/ folder: each statement with its id, kind and input condition.
+    /// Print the statement set of a design folder: each statement with its id, kind and input condition.
     Obligations {
-        /// The project's design/ folder.
+        /// The project's design folder.
         dir: PathBuf,
         /// Show the whole code deliverable by folder or slug, with each statement's class, declarations and verification assignments.
         #[arg(long)]
@@ -306,7 +306,7 @@ pub(crate) enum DesignOp {
     /// Nothing the design claims rests on what such a change changes. Rules and attributes are not
     /// changed.
     Poke {
-        /// The project's design/ folder.
+        /// The project's design folder.
         dir: PathBuf,
         /// The folder or node to change (`.` for the whole design).
         scope: Option<String>,
@@ -316,7 +316,7 @@ pub(crate) enum DesignOp {
     /// A folder prints its nodes by layer: first the entrypoints, then what each layer reads. A
     /// node prints its lines, the rules it is held to, what it trusts, and what to open next.
     Walk {
-        /// The project's design/ folder.
+        /// The project's design folder.
         dir: PathBuf,
         /// The folder or node to read (`.` for the whole design).
         scope: Option<String>,
@@ -325,14 +325,14 @@ pub(crate) enum DesignOp {
     ///
     /// Prints what each name of the copy stands for. Fails when the folder to write holds anything.
     Blind {
-        /// The project's design/ folder.
+        /// The project's design folder.
         dir: PathBuf,
         /// The folder to write the copy into, a new or an empty one.
         out: PathBuf,
     },
-    /// Audit formality across a design/ folder: prose rules, assumptions, open obligations, `tests` tie reasons, and dangling Rust items.
+    /// Audit formality across a design folder: prose rules, assumptions, open obligations, `tests` tie reasons, and dangling Rust items.
     Audit {
-        /// The project's design/ folder.
+        /// The project's design folder.
         dir: PathBuf,
         /// List per-crate dangling non-test Rust items that have no `carries` tie in `meta/ties.tsv`.
         #[arg(long)]
@@ -347,7 +347,7 @@ pub(crate) enum DesignOp {
     /// state machine and neither `--probes` nor `--emit`, a trace file with
     /// no event, or no probe in the folders `--probes` reads.
     Verify {
-        /// The project's design/ folder.
+        /// The project's design folder.
         dir: PathBuf,
         /// Optional output directory where lowered `.tla` and `.cfg` files are written.
         #[arg(long)]
@@ -374,13 +374,13 @@ pub(crate) enum DesignOp {
         /// Use one directory of `*.toml` probe specs in place of the declared directories (implies `--probes`).
         #[arg(long)]
         probes_dir: Option<PathBuf>,
-        /// Carry grounded probe observations back into `design/meta/probes.tsv` and `design/meta/sizes.tsv` (implies `--probes`).
+        /// Carry grounded probe observations back into the design's `meta/probes.tsv` and `meta/sizes.tsv` (implies `--probes`).
         #[arg(long)]
         write_probes: bool,
     },
     /// Compare a command's rendered output with the layout of the view at that command, and print each line that departs from it.
     View {
-        /// The project's design/ folder.
+        /// The project's design folder.
         dir: PathBuf,
         /// The view, by its name or path.
         view: fair_lang::NodeName,
