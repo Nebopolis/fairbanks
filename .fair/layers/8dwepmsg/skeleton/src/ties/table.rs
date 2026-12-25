@@ -44,17 +44,17 @@ impl TiesEdit {
 
     /// Returns the ties the edit removes.
     pub fn removed(&self) -> impl Iterator<Item = &Tie> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 
     /// Returns the ties the edit adds. Excludes restamped rows.
     pub fn written(&self) -> impl Iterator<Item = &Tie> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 
     /// Returns removed ties, then added ties. Excludes restamped rows.
     pub fn rows(&self) -> impl Iterator<Item = &Tie> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 
     /// Returns the nodes of added and removed rows. Excludes restamped rows.
@@ -98,18 +98,6 @@ impl TiesEdit {
     }
 
     pub(crate) fn written_row(&self, key: &TieKey) -> Option<&Row> {
-        todo!()
-    }
-
-    pub(crate) fn added_rows(&self) -> &BTreeMap<TieKey, Row> {
-        todo!()
-    }
-
-    pub(crate) fn removed_rows(&self) -> &BTreeMap<TieKey, Row> {
-        todo!()
-    }
-
-    pub(crate) fn stamped_rows(&self) -> &BTreeMap<TieKey, Row> {
         todo!()
     }
 
@@ -186,6 +174,13 @@ impl<'a> TiesEditing<'a> {
         todo!()
     }
 
+    /// Moves the node half of each stamp that is current but for nodes that say what they said, and returns whether any moved.
+    ///
+    /// `was` gives the fingerprint each such node had. A stamp moves when it holds the fold its node has with those fingerprints in place of the present ones. Its code half stays, so code that changed still shows. A stamp that lagged before, and one whose fold takes in any other change, stay as they are.
+    pub fn restamp_same(&mut self, was: &BTreeMap<NodeKey, ShortHash>) -> bool {
+        todo!()
+    }
+
     /// Brings the stamps of carrying and testing rows up to date, and returns whether any changed.
     ///
     /// A node's rows restamp when every standing row is unstamped, matches the node's fold, or is a test row settled by a current sibling. They also restamp when `agreed` holds that fold, or when carrying code changed since it was stamped. A previously stamped test row whose code changed keeps its stamp.
@@ -232,19 +227,19 @@ impl<'a> TiesEditing<'a> {
     }
 
     fn editing_entries(&self) -> impl Iterator<Item = (&TieKey, &Row)> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 
     fn editing_rows(&self) -> impl Iterator<Item = &Row> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 
     fn node_rows(&self, node: NodeKey) -> impl Iterator<Item = &Row> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 
     fn page_rows(&self, page: NodeKey) -> impl Iterator<Item = (&TieKey, &Row)> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 }
 
@@ -281,15 +276,15 @@ where
 
 impl TieRows for TiesEditing<'_> {
     fn rows(&self) -> impl Iterator<Item = &Tie> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 
     fn of_node(&self, node: NodeKey) -> impl Iterator<Item = (&Tie, &Link)> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 
     fn pages_of(&self, page: NodeKey) -> impl Iterator<Item = (NodeKey, &Cell)> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 }
 

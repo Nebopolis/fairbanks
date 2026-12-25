@@ -4,7 +4,7 @@ use std::str::FromStr;
 use fair_base::{Cell, InDeliverable, SavedWord, Unparsed, Word};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) enum CodeKind {
+enum CodeKind {
     Carries,
     Places,
     Tests,
@@ -63,7 +63,7 @@ impl TieRole {
     /// Returns the role of a row whose code does `role`.
     #[must_use]
     pub const fn code(role: CodeRole) -> TieRole {
-        TieRole(RoleKind::Code(role))
+        todo!()
     }
 
     /// Returns whether this is the verifying role.
@@ -79,10 +79,6 @@ impl TieRole {
     }
 
     pub(crate) fn kind(self) -> RoleKind {
-        todo!()
-    }
-
-    pub(crate) fn inner(self) -> RoleKind {
         todo!()
     }
 

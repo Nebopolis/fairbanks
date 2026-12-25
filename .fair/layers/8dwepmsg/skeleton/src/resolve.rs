@@ -48,27 +48,16 @@ pub(crate) fn is_settled_by_sibling(
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct Entry {
+struct Entry {
     tie: Tie,
     path: Option<RepoPath>,
     stamp: Option<Stamp>,
-    pub(crate) outcome: Result<Option<Standing>, Fallen>,
+    outcome: Result<Option<Standing>, Fallen>,
     fold: Option<ShortHash>,
     line: Option<NonZeroU32>,
 }
 
 impl Entry {
-    pub(crate) fn new(
-        tie: Tie,
-        path: Option<RepoPath>,
-        stamp: Option<Stamp>,
-        outcome: Result<Option<Standing>, Fallen>,
-        fold: Option<ShortHash>,
-        line: Option<NonZeroU32>,
-    ) -> Entry {
-        todo!()
-    }
-
     fn standing(&self) -> Option<&Standing> {
         todo!()
     }
@@ -78,6 +67,11 @@ impl Entry {
     }
 
     fn item_name(&self) -> Option<&ItemName> {
+        todo!()
+    }
+
+    /// Why the row's target is gone, as `ties.gone` states it: a broken deliverable has its own error.
+    fn gone(&self) -> Option<&Fallen> {
         todo!()
     }
 }
@@ -105,6 +99,12 @@ impl<'a> ResolvedRow<'a> {
     /// Returns why the row's target is gone, or `None` when it stands.
     #[must_use]
     pub fn fallen(&self) -> Option<&'a Fallen> {
+        todo!()
+    }
+
+    /// Returns whether the row is one `ties.gone` reports.
+    #[must_use]
+    pub fn is_gone(&self) -> bool {
         todo!()
     }
 
@@ -169,10 +169,6 @@ impl<'a> ResolvedRow<'a> {
     pub fn facts(&self) -> Option<CodeFacts> {
         todo!()
     }
-
-    pub(crate) fn outcome(&self) -> &Result<Option<Standing>, Fallen> {
-        todo!()
-    }
 }
 
 static NO_NODES: BTreeSet<NodeKey> = BTreeSet::new();
@@ -222,7 +218,7 @@ impl TiesAt {
         &'s self,
         indices: Option<&'s Vec<usize>>,
     ) -> impl Iterator<Item = ResolvedRow<'s>> + 's {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 
     /// Returns the fold hash for a node that has a stamped row.
@@ -257,17 +253,17 @@ impl TiesAt {
 
     /// Returns the rows that target `deliverable`, in table order.
     pub fn of_deliverable(&self, deliverable: NodeKey) -> impl Iterator<Item = ResolvedRow<'_>> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 
     /// Returns each node tied to `page` with the heading it is tied under.
     pub fn pages_of(&self, page: NodeKey) -> impl Iterator<Item = (NodeKey, &Cell)> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 
     /// Returns the verifying rows that target `deliverable`.
     pub fn verifies_of(&self, deliverable: NodeKey) -> impl Iterator<Item = ResolvedRow<'_>> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 
     /// Returns the fallen carrying rows of `node` in `deliverable` whose item names the same member as `symbol`.
@@ -279,17 +275,17 @@ impl TiesAt {
         deliverable: NodeKey,
         symbol: &Symbol,
     ) -> impl Iterator<Item = &Tie> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 
     /// Returns the rows of `node`, in table order.
     pub fn of_node(&self, node: NodeKey) -> impl Iterator<Item = ResolvedRow<'_>> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 
     /// Returns each code path the rows of `node` resolve to, once each.
     pub fn code_paths_of(&self, node: NodeKey) -> impl Iterator<Item = &RepoPath> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 
     /// Returns the nodes whose rows resolve to the file at `path`, or an empty set.
@@ -300,7 +296,7 @@ impl TiesAt {
 
     /// Returns the rows whose code is the item at `key`.
     pub fn of_item(&self, key: &ItemKey) -> impl Iterator<Item = ResolvedRow<'_>> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 
     /// Returns whether any row ties the item at `key`.
@@ -313,7 +309,7 @@ impl TiesAt {
     ///
     /// When `target.item` is `None`, matches every row at that file. When `target.item` is `Some`, matches rows that write that item name or resolve to that canonical item, in table order. Returns nothing if the deliverable has no folder.
     pub fn of_code(&self, target: &CodeAt) -> impl Iterator<Item = ResolvedRow<'_>> {
-        std::iter::from_fn(|| todo!())
+        todo!()
     }
 
     /// Returns a finding for each unread line and for each fallen row.
@@ -329,17 +325,17 @@ fn same_member_texts(left: &Cell, right: &Symbol) -> bool {
     todo!()
 }
 
-pub(crate) struct Resolution {
+struct Resolution {
     path: Option<RepoPath>,
-    pub(crate) stands: Result<Option<Standing>, Fallen>,
+    stands: Result<Option<Standing>, Fallen>,
 }
 
 impl Resolution {
-    pub(crate) fn fallen(path: Option<RepoPath>, why: Fallen) -> Resolution {
+    fn fallen(path: Option<RepoPath>, why: Fallen) -> Resolution {
         todo!()
     }
 
-    pub(crate) fn stands(path: Option<RepoPath>, standing: Option<Standing>) -> Resolution {
+    fn stands(path: Option<RepoPath>, standing: Option<Standing>) -> Resolution {
         todo!()
     }
 
@@ -394,7 +390,7 @@ pub(crate) fn folds_of(
     todo!()
 }
 
-pub(crate) fn fold_of_node(
+fn fold_of_node(
     nodes: &BTreeMap<NodeKey, TiedNode>,
     children: &BTreeMap<NodeKey, Vec<NodeKey>>,
     node: NodeKey,

@@ -64,7 +64,7 @@ fn manifest_lint_levels(
 /// Which layer tree is being checked for required crate-root lints.
 #[derive(Clone, Copy)]
 enum LintTarget<'a> {
-    /// Skeleton copies the host keeps: checks `#![forbid(...)]` only; `#![deny(...)]`
+    /// Skeleton copies in a layer's folder: checks `#![forbid(...)]` only; `#![deny(...)]`
     /// waits for `bodies`.
     SkeletonTree,
     /// Real crate `src/` under `bodies`: checks `#![forbid(...)]` always, and `#![deny(...)]` on
@@ -92,7 +92,7 @@ pub(crate) fn refuse_missing_crate_lints(
     todo!()
 }
 
-/// Checks required crate-root `#![forbid(...)]` attributes on skeleton copies the host keeps
+/// Checks required crate-root `#![forbid(...)]` attributes on skeleton copies in a layer's folder
 /// (falling back to live `src/` where a copy is absent) for `adopted = true` crates.
 /// `#![deny(dead_code, unreachable_pub, unnameable_types)]` is deferred to `bodies` so `todo!()`
 /// skeletons do not trip `dead_code`.
