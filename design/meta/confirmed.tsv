@@ -1,52 +1,1886 @@
 # fair-confirmed 1
 
+0f1rxe6d	8jcq4knb:src/parts.rs	Answer	6c597acf
+
+0k0wt09r	8jcq4knb:tests/crate.rs	a_skeleton_copy_declaring_a_mod_no_tile_owns_or_lacking_a_placed_file_is_refused	0268b282
+
+0n6jz16r	8jcq4knb:src/skeleton.rs	SkeletonPlaces	e91a04e4
+
+0n6jz16r	8jcq4knb:src/skeleton.rs	summarize_skeleton_places	e7cbf08b
+
+0n6jz16r	8jcq4knb:src/skeleton.rs	surviving_tied_files	cf69ab1f
+
+0p5brw22	8jcq4knb:src/bodies.rs	<BodiesLayer as Layer>::owes	9f5c3f97
+
+0p5brw22	8jcq4knb:src/bodies.rs	unshown_owed	b9f0c87a
+
+0p5brw22	8jcq4knb:src/krate.rs	unshown	34977002
+
+0p5brw22	8jcq4knb:src/scope.rs	owes	4a2e6a51
+
+0ryy7drb	8jcq4knb:tests/crate.rs	a_module_lacks_each_placed_node_no_item_carries_and_each_item_of_a_gone_node	2f0fd488
+
+0s3fq362	8jcq4knb:src/context.rs	MAX_LINES_PER_FILE	dbbc9d94
+
+0y4nj7nd	8jcq4knb:tests/crate.rs	bp7_ratchet_enforces_scattered_inherent_impls_across_module_tree	3eb94550
+
+12jan8vq	8jcq4knb:tests/crate.rs	bodies_accept_and_check_catch_a_skeleton_const_missing_from_code	a29b7033
+
+13zqw30g	8jcq4knb:tests/crate.rs	bodies_accept_refuses_glob_reexport_dropped_lints_and_surface_leaks	b04aac24
+
+156g2ft5	8jcq4knb:src/hygiene.rs	all_crate_src_modules	53151ca9
+
+156g2ft5	8jcq4knb:src/hygiene.rs	inherent_impl_target	53b9f6ae
+
+156g2ft5	8jcq4knb:src/hygiene.rs	is_allowed_impl_location	fab44d26
+
+156g2ft5	8jcq4knb:src/hygiene.rs	module_parent_map	7aba367e
+
+156g2ft5	8jcq4knb:src/hygiene.rs	refuse_scattered_inherent_impls	1bd004d8
+
+173da0bc	8jcq4knb:src/bodies.rs	public_referable	02c54bb7
+
+173da0bc	8jcq4knb:src/bodies.rs	referable	6275f0ff
+
+173da0bc	8jcq4knb:src/kinds.rs	Referable	4f01f44e
+
+1fdjr2qv	8jcq4knb:src/skeleton.rs	fn_is_visible_outside_module	099e2d4a
+
+1fdjr2qv	8jcq4knb:src/skeleton.rs	skip_outer_attrs	f756d5d6
+
+1fdjr2qv	8jcq4knb:src/skeleton.rs	struct_field_body	0e92435c
+
+1fdjr2qv	8jcq4knb:src/skeleton.rs	struct_is_visible_outside_module	5c323b2a
+
+1fk8r9ft	8jcq4knb:src/scope.rs	ChangeScope::refuse_unasked	6c708d68
+
+1jn6fa0e	8jcq4knb:src/module_map.rs	stale_nodes	42896aa9
+
+1phr3jj7	8jcq4knb:tests/crate.rs	skeleton_refuses_emptying_parent_with_surviving_child_or_ties_and_accepts_emptying_subtree	302ee07a
+
+1vyzftts	8jcq4knb:src/bodies.rs	BodiesLayer::new	0aa8d32e
+
+1vyzftts	8jcq4knb:src/cli_docs.rs	CliDocsLayer::new	51d38f2e
+
+1vyzftts	8jcq4knb:src/comments.rs	CommentsLayer::new	fc31c1f8
+
+1vyzftts	8jcq4knb:src/module_map.rs	ModuleMap::new	2e978368
+
+1vyzftts	8jcq4knb:src/skeleton.rs	Skeleton::new	c449460a
+
+1vyzftts	8jcq4knb:src/ties.rs	Ties::new	36380c63
+
+1xrt9qp7	8jcq4knb:src/dangling.rs	dangling_in_crate	333c7ff1
+
+1xrt9qp7	8jcq4knb:src/dangling.rs	dangling_in_file	d96a0634
+
+1xrt9qp7	8jcq4knb:src/dangling.rs	refuse_adopted_ties	50b6d40e
+
+1xrt9qp7	8jcq4knb:src/dangling.rs	refuse_dangling	42961266
+
+1xrt9qp7	8jcq4knb:src/dangling.rs	refuse_untied_tests	ef4ca74c
+
+1ydxhvre	8jcq4knb:src/target.rs	<RustAnalyzer as Indexer>::command	baf06ba9
+
+1ydxhvre	8jcq4knb:src/target.rs	<RustAnalyzer as Indexer>::failure	240e77c6
+
+1ydxhvre	8jcq4knb:src/target.rs	<RustAnalyzer as Indexer>::indexes	ab2035a8
+
+1ydxhvre	8jcq4knb:src/target.rs	<RustAnalyzer as Indexer>::name	e3d17e0d
+
+1ydxhvre	8jcq4knb:src/target.rs	RustAnalyzer	d675475b
+
+2a92wqqf	8jcq4knb:src/bodies.rs	<BodiesLayer as Layer>::accept	60568e8b
+
+2a92wqqf	8jcq4knb:src/skeleton.rs	<Extract as Transform<Crate>>::name	8a89891d
+
+2a92wqqf	8jcq4knb:src/skeleton.rs	<Extract as Transform<Crate>>::run	e5336441
+
+2a92wqqf	8jcq4knb:src/skeleton.rs	<Skeleton as Layer>::accept	3c470de9
+
+2a92wqqf	8jcq4knb:src/skeleton.rs	<Skeleton as Layer>::at_land	b08d33ad
+
+2a92wqqf	8jcq4knb:src/skeleton.rs	EXTRACT	abdbfbd8
+
+2a92wqqf	8jcq4knb:src/skeleton.rs	Extract	a9fded62
+
+2a92wqqf	8jcq4knb:src/skeleton.rs	Stubbed	5d35a97f
+
+2a92wqqf	8jcq4knb:src/skeleton.rs	Stubbed::write	d6cc4aa4
+
+2a92wqqf	8jcq4knb:src/skeleton.rs	format_and_seed_copies	92ba6773
+
+2a92wqqf	8jcq4knb:src/skeleton.rs	module_copy	e4b2b10c
+
+2a92wqqf	8jcq4knb:src/skeleton.rs	stubbed	055b463d
+
 2d7aypbd	8dwepmsg:src/confirmed.rs	ConfirmedTable::retain_tied	1057b3fe
+
+2fe5eb75	8jcq4knb:src/krate.rs	Crate::adopted	0d080391
+
+2fe5eb75	8jcq4knb:src/krate.rs	Crate::carried	4341a9e5
+
+2fe5eb75	8jcq4knb:src/krate.rs	Crate::lang	37a1be88
+
+2fe5eb75	8jcq4knb:src/krate.rs	Crate::params	d32c4c70
+
+2fe5eb75	8jcq4knb:src/target.rs	ADOPTED	fe418355
+
+2fe5eb75	8jcq4knb:src/target.rs	CRATE	5f9fdb80
+
+2fe5eb75	8jcq4knb:src/target.rs	CRATE_KEPT	118df7d9
+
+2fe5eb75	8jcq4knb:src/target.rs	OWNS	e05226ba
+
+2fe5eb75	8jcq4knb:src/target.rs	PARAMS	a9f66cf1
+
+2fe5eb75	8jcq4knb:src/target.rs	TIES_ONLY	fc427bb3
 
 3295x0vt	8dwepmsg:src/confirmed.rs	ConfirmedTable::retain_nodes	652c76c1
 
+333gbcgx	8jcq4knb:src/comments.rs	StripMode	df123dcd
+
+3c73e6a8	8jcq4knb:src/module_map.rs	StatedPlacement	56f58050
+
+3sxpaf7q	8jcq4knb:src/scope.rs	ChangeScope	d1271d40
+
+3tnasaa3	8jcq4knb:src/dangling.rs	audit_dangling	5ca84c95
+
 47bgk8ng	8dwepmsg:src/confirmed.rs	HEADER	af57ff2f
+
+47mr4g04	8jcq4knb:src/krate.rs	Crate::reaches	ef9b5a06
+
+47mr4g04	8jcq4knb:src/krate.rs	Crate::read_from	786c0ebf
+
+47mr4g04	8jcq4knb:src/krate.rs	ReadFrom	1e434a49
+
+47mr4g04	8jcq4knb:src/krate.rs	ReadFrom::shown	e28e7719
+
+47mr4g04	8jcq4knb:src/skeleton.rs	Carrier	8c4a31b7
+
+47mr4g04	8jcq4knb:src/skeleton.rs	carriers_in	5157686d
+
+47mr4g04	8jcq4knb:src/skeleton.rs	refuse_unseen_reads	e72210f9
+
+499fb55q	8jcq4knb:src/krate.rs	Crate::places_at	03a74d7f
+
+499fb55q	8jcq4knb:src/krate.rs	Crate::places_of	3b88588b
+
+49pp864p	8jcq4knb:src/module_map.rs	StatedPlacement::refuse_placed_none	bfa196c1
+
+49pp864p	8jcq4knb:src/module_map.rs	StatedPlacement::refuse_unplaced	1fc6c52d
 
 4f9nm2p7	8dwepmsg:src/resolve.rs	ResolvedRow::is_gone	c8e69988
 
+4njqt2jg	8jcq4knb:src/krate.rs	Crate::is_placed_node	e1745c6e
+
+4njqt2jg	8jcq4knb:src/krate.rs	Crate::placed_at	d8394b52
+
+4njqt2jg	8jcq4knb:src/krate.rs	Crate::placed_in	8cbccecb
+
+52b2xf6j	8jcq4knb:src/kinds.rs	RequiresTie	04a50728
+
+5rhjpqmx	8jcq4knb:tests/crate.rs	a_module_map_places_a_node_in_a_top_level_module_of_a_crate_with_no_root_yet	3f3c0571
+
+60629egz	8jcq4knb:tests/crate.rs	the_skeleton_accept_states_the_carries_row_of_a_node_its_copy_answers_by_name	5ca6d3e1
+
+61pvj6r4	8jcq4knb:src/skeleton.rs	refuse_unseen_reads	e72210f9
+
+621crv15	8jcq4knb:src/bodies.rs	<BodiesLayer as Layer>::check	3763544b
+
+621crv15	8jcq4knb:src/bodies.rs	DuplicateCarry	05c32c91
+
+621crv15	8jcq4knb:src/bodies.rs	DuplicateCarry::of	5a568cc0
+
+621crv15	8jcq4knb:src/bodies.rs	DuplicateCarry::words	8b181764
+
+621crv15	8jcq4knb:src/bodies.rs	check_adopted	822bd6be
+
+621crv15	8jcq4knb:src/bodies.rs	check_duplicate_carries	b5687942
+
+621crv15	8jcq4knb:src/bodies.rs	check_kept_citations	d34d3e7e
+
+621crv15	8jcq4knb:src/bodies.rs	check_params	9806acd7
+
+621crv15	8jcq4knb:src/bodies.rs	check_skeleton_items	c471febe
+
+621crv15	8jcq4knb:src/bodies.rs	read_by_tests	24b04afd
+
+6n920zmg	8jcq4knb:src/skeleton.rs	collect_shape_type_names	e5aa8ba8
+
+6n920zmg	8jcq4knb:src/skeleton.rs	collect_skeleton_type_refs	79d08654
+
+6n920zmg	8jcq4knb:src/skeleton.rs	field_list_all_private	363d837d
+
+6n920zmg	8jcq4knb:src/skeleton.rs	has_visible_inspector	c10daadb
+
+6n920zmg	8jcq4knb:src/skeleton.rs	struct_all_fields_private	9c485e1c
+
+6n920zmg	8jcq4knb:src/skeleton.rs	symbol_belongs_to_struct	63303213
+
+6n920zmg	8jcq4knb:src/skeleton.rs	uninspectable_sibling_structs	383ec390
+
+6scfn6fs	8jcq4knb:src/krate.rs	Crate::opaque_fields	d710fdb6
+
+6scfn6fs	8jcq4knb:src/krate.rs	Crate::push_placed_api_checklist	1c27333e
+
+6scfn6fs	8jcq4knb:src/krate.rs	Crate::push_skeleton_fair_excerpts	2e59f01f
+
+6scfn6fs	8jcq4knb:src/krate.rs	ExcerptScope	33fb3a1f
+
+6scfn6fs	8jcq4knb:src/krate.rs	compact_fair_decl_head	4e187c8f
+
+6scfn6fs	8jcq4knb:src/krate.rs	compact_fair_op_sig	a3d6f263
+
+6scfn6fs	8jcq4knb:src/krate.rs	expand_surface_governing_types	e6f3970e
+
+6scfn6fs	8jcq4knb:src/krate.rs	surface_or_whole	48ed5b82
+
+6sra2mrt	8jcq4knb:tests/crate.rs	bodies_removal_carries_back_for_non_root_module_when_root_stays	4bfd3d63
+
+6w0v0494	8jcq4knb:src/bodies.rs	<BodiesLayer as Layer>::brief	792b247a
+
+6w0v0494	8jcq4knb:src/bodies.rs	BACK	80389ff1
+
+6w0v0494	8jcq4knb:src/bodies.rs	FINISH	ed900cd3
+
+6w0v0494	8jcq4knb:src/bodies.rs	WRITE	63d24995
+
+6w0v0494	8jcq4knb:src/bodies.rs	WRITE_ADOPTED	48460a3f
+
+6w0v0494	8jcq4knb:src/bodies.rs	WRITE_FRESH	68b1b774
+
+6w0v0494	8jcq4knb:src/bodies.rs	WRITE_KEPT	ae1e4d6c
+
+6w0v0494	8jcq4knb:src/bodies.rs	WRITE_TIES	fa0075e4
+
+6w0v0494	8jcq4knb:src/bodies.rs	accept_back_adopted	9cbaf180
+
+6w0v0494	8jcq4knb:src/bodies.rs	accept_back_cost_tables	cc176da5
+
+6w0v0494	8jcq4knb:src/bodies.rs	accept_carry_module	99cf1f0e
+
+6w0v0494	8jcq4knb:src/bodies.rs	accept_carry_modules	2263bedc
+
+6w0v0494	8jcq4knb:src/bodies.rs	brief_header	c02901a0
+
+6w0v0494	8jcq4knb:src/bodies.rs	grant	ff806364
+
+6w0v0494	8jcq4knb:src/bodies.rs	push_brief_notes	e368f401
+
+6w0v0494	8jcq4knb:src/bodies.rs	push_carry_closing	ab282b3d
+
+6w0v0494	8jcq4knb:src/bodies.rs	push_child_node_keys	d697fe4b
+
+6w0v0494	8jcq4knb:src/bodies.rs	push_stale_files	9817afa7
+
+6w0v0494	8jcq4knb:src/bodies.rs	refuse_dropped_stage4_tests_and_fair_leakage	7cab124b
+
+6w0v0494	8jcq4knb:src/bodies.rs	refuse_untied	723d3e83
+
+75exffg6	8jcq4knb:src/context.rs	MAX_CALL_EXAMPLE_LINES	4d59d42c
+
+75exffg6	8jcq4knb:src/context.rs	MAX_DERIVE_EXAMPLE_LINES	88444a81
+
+75exffg6	8jcq4knb:src/context.rs	MAX_EXAMPLE_BYTES	1b126a74
+
+75exffg6	8jcq4knb:src/context.rs	MAX_SIBLING_EXAMPLE_FILES	87d61e6f
+
+75exffg6	8jcq4knb:src/context.rs	SiblingUsageExample	d63cca9c
+
+75exffg6	8jcq4knb:src/context.rs	advance_to_item_header_end	11889a31
+
+75exffg6	8jcq4knb:src/context.rs	collect_sibling_macro_examples	72c675df
+
+75exffg6	8jcq4knb:src/context.rs	dedent_and_bound_snippet	90e8ca34
+
+75exffg6	8jcq4knb:src/context.rs	file_mentions_any_needed	e8acc969
+
+75exffg6	8jcq4knb:src/context.rs	is_noise_example_attr	168d42c7
+
+75exffg6	8jcq4knb:src/context.rs	is_read_file_test_only	7364b34f
+
+75exffg6	8jcq4knb:src/context.rs	is_rust_path	f767a980
+
+75exffg6	8jcq4knb:src/context.rs	line_start_of	0499a4a6
+
+75exffg6	8jcq4knb:src/context.rs	parse_derive_names	13cce4e1
+
+75exffg6	8jcq4knb:src/context.rs	push_downstream_caller_examples	f5cb5642
+
+75exffg6	8jcq4knb:src/context.rs	read_macro_call_end	6adbe22c
+
+75exffg6	8jcq4knb:src/context.rs	render_macro_examples	621816e6
+
+75exffg6	8jcq4knb:src/context.rs	scan_sibling_attr_examples	2fe6f710
+
+75exffg6	8jcq4knb:src/context.rs	scan_sibling_derive_examples	e44d30cb
+
+75exffg6	8jcq4knb:src/context.rs	scan_sibling_macro_call_examples	19259b48
+
+75exffg6	8jcq4knb:src/krate.rs	Crate::push_context	6dfb57bb
+
+75exffg6	8jcq4knb:src/krate.rs	Crate::push_downstream_consumers	d60df2bc
+
+75exffg6	8jcq4knb:src/krate.rs	Crate::push_shared_bindings	21ab2efc
+
+75kgr5t8	8jcq4knb:src/context.rs	CrateDataflow	78604412
+
+75kgr5t8	8jcq4knb:src/context.rs	DownstreamUsage	7cf02e5b
+
+75kgr5t8	8jcq4knb:src/context.rs	FieldAttrFlags	338e40e2
+
+75kgr5t8	8jcq4knb:src/context.rs	FieldAttrFlags::record_attr	bc648157
+
+75kgr5t8	8jcq4knb:src/context.rs	FileImportContext	45e60e5c
+
+75kgr5t8	8jcq4knb:src/context.rs	GENERIC_METHOD_NOISE	36e32309
+
+75kgr5t8	8jcq4knb:src/context.rs	ParsedFnHeader	404f178a
+
+75kgr5t8	8jcq4knb:src/context.rs	TargetApiHints	02691d64
+
+75kgr5t8	8jcq4knb:src/context.rs	TargetApiHints::collect_from_dir	0838522b
+
+75kgr5t8	8jcq4knb:src/context.rs	TargetApiHints::collect_from_items	9813d033
+
+75kgr5t8	8jcq4knb:src/context.rs	TargetApiHints::from_over	7a9eed08
+
+75kgr5t8	8jcq4knb:src/context.rs	TargetApiHints::record_fair_op_return	39d8531b
+
+75kgr5t8	8jcq4knb:src/context.rs	TargetApiHints::unique_iter_item	251cd108
+
+75kgr5t8	8jcq4knb:src/context.rs	TargetApiHints::unique_owner	11682e74
+
+75kgr5t8	8jcq4knb:src/context.rs	TargetApiHints::unique_return	0895de05
+
+75kgr5t8	8jcq4knb:src/context.rs	analyze_consumer_line	c24a6417
+
+75kgr5t8	8jcq4knb:src/context.rs	any_wildcard_trait_has_hints	b4c32554
+
+75kgr5t8	8jcq4knb:src/context.rs	build_multiline_chain_prefix	c0ec5484
+
+75kgr5t8	8jcq4knb:src/context.rs	collect_callee_param_trait_bounds	72bf36c9
+
+75kgr5t8	8jcq4knb:src/context.rs	collect_container_key_bounds	3109f401
+
+75kgr5t8	8jcq4knb:src/context.rs	collect_dot_method_calls	45468292
+
+75kgr5t8	8jcq4knb:src/context.rs	collect_downstream_usage	7e7b5c1d
+
+75kgr5t8	8jcq4knb:src/context.rs	collect_dyn_cast_trait_bounds	c4e73110
+
+75kgr5t8	8jcq4knb:src/context.rs	collect_fn_generic_bounds	417f6846
+
+75kgr5t8	8jcq4knb:src/context.rs	collect_format_placeholders	5034d863
+
+75kgr5t8	8jcq4knb:src/context.rs	collect_format_string_trait_bounds	6aaacf2a
+
+75kgr5t8	8jcq4knb:src/context.rs	collect_line_trait_bounds	6819a220
+
+75kgr5t8	8jcq4knb:src/context.rs	collect_qualified_members	93b9687d
+
+75kgr5t8	8jcq4knb:src/context.rs	collect_transparent_crate_types	5206beb6
+
+75kgr5t8	8jcq4knb:src/context.rs	collect_type_fields_and_derives	50366a6d
+
+75kgr5t8	8jcq4knb:src/context.rs	collect_type_fields_and_derives::ActiveType	2088571f
+
+75kgr5t8	8jcq4knb:src/context.rs	collect_type_fields_and_derives::ContainerKind	6dbd250b
+
+75kgr5t8	8jcq4knb:src/context.rs	collect_type_members	ed8e6739
+
+75kgr5t8	8jcq4knb:src/context.rs	collect_ufcs_trait_bounds	0d76b7ba
+
+75kgr5t8	8jcq4knb:src/context.rs	count_braces_in_code	290b56c7
+
+75kgr5t8	8jcq4knb:src/context.rs	detect_crate_trait_impl	8b1da72a
+
+75kgr5t8	8jcq4knb:src/context.rs	detect_impl_self_type	c4c453a2
+
+75kgr5t8	8jcq4knb:src/context.rs	detect_lower_call	9c4f5823
+
+75kgr5t8	8jcq4knb:src/context.rs	enclosing_call_name	ba2d9ff9
+
+75kgr5t8	8jcq4knb:src/context.rs	expr_calls_word	6cbdfaa9
+
+75kgr5t8	8jcq4knb:src/context.rs	extract_closure_param_types	c5c99b17
+
+75kgr5t8	8jcq4knb:src/context.rs	extract_crate_err_type_from_type_expr	2c5bbb52
+
+75kgr5t8	8jcq4knb:src/context.rs	extract_crate_type_from_type_expr	ae593250
+
+75kgr5t8	8jcq4knb:src/context.rs	extract_derive_names	a8834340
+
+75kgr5t8	8jcq4knb:src/context.rs	extract_fair_direct_return	c35811af
+
+75kgr5t8	8jcq4knb:src/context.rs	extract_fair_iter_elem	5428e9ce
+
+75kgr5t8	8jcq4knb:src/context.rs	extract_param_trait_bounds	5f836180
+
+75kgr5t8	8jcq4knb:src/context.rs	extract_quoted_string	cd7796f4
+
+75kgr5t8	8jcq4knb:src/context.rs	extract_wrapped_pat_ident	a6eae790
+
+75kgr5t8	8jcq4knb:src/context.rs	find_fn_param_open_paren	2bf4c52d
+
+75kgr5t8	8jcq4knb:src/context.rs	find_keyword_token	a4e61529
+
+75kgr5t8	8jcq4knb:src/context.rs	find_matching_close_angle	8456fced
+
+75kgr5t8	8jcq4knb:src/context.rs	find_matching_close_paren	ad4cdd6c
+
+75kgr5t8	8jcq4knb:src/context.rs	find_matching_open_paren	2605b9f5
+
+75kgr5t8	8jcq4knb:src/context.rs	ident_before	4d26b42b
+
+75kgr5t8	8jcq4knb:src/context.rs	impl_target_type_name	201b7f4a
+
+75kgr5t8	8jcq4knb:src/context.rs	inside_string_literal	4095e7e4
+
+75kgr5t8	8jcq4knb:src/context.rs	is_call_suffix	63e0fc87
+
+75kgr5t8	8jcq4knb:src/context.rs	is_generic_method_noise	31946c84
+
+75kgr5t8	8jcq4knb:src/context.rs	is_ident_byte	0d62f8de
+
+75kgr5t8	8jcq4knb:src/context.rs	is_rust_keyword	289c3da9
+
+75kgr5t8	8jcq4knb:src/context.rs	is_semantic_trait_bound	883ab94c
+
+75kgr5t8	8jcq4knb:src/context.rs	line_mentions_token	0fbcdb77
+
+75kgr5t8	8jcq4knb:src/context.rs	match_leading_crate_type	1d336f49
+
+75kgr5t8	8jcq4knb:src/context.rs	match_wildcard_trait_method	91144d9e
+
+75kgr5t8	8jcq4knb:src/context.rs	parse_combined_fn_header	3d49f881
+
+75kgr5t8	8jcq4knb:src/context.rs	parse_consumer_imports	8dfc9c94
+
+75kgr5t8	8jcq4knb:src/context.rs	parse_field_decl	90f8ca4a
+
+75kgr5t8	8jcq4knb:src/context.rs	parse_fn_headers	b94e4e5c
+
+75kgr5t8	8jcq4knb:src/context.rs	parse_trait_bound_list	b4093aa8
+
+75kgr5t8	8jcq4knb:src/context.rs	record_consumer_use	bf848b16
+
+75kgr5t8	8jcq4knb:src/context.rs	record_dot_method	c7ea59b8
+
+75kgr5t8	8jcq4knb:src/context.rs	record_field_type_bounds	35f24a6c
+
+75kgr5t8	8jcq4knb:src/context.rs	record_named_field	76f491bd
+
+75kgr5t8	8jcq4knb:src/context.rs	record_unique_hint	b598b574
+
+75kgr5t8	8jcq4knb:src/context.rs	render_downstream_usage	579e63ac
+
+75kgr5t8	8jcq4knb:src/context.rs	scan_consumer_file	8418042f
+
+75kgr5t8	8jcq4knb:src/context.rs	split_named_format_arg	6f4c4439
+
+75kgr5t8	8jcq4knb:src/context.rs	split_param_colon	8cda3dfc
+
+75kgr5t8	8jcq4knb:src/context.rs	split_top_level_args	223270e5
+
+75kgr5t8	8jcq4knb:src/context.rs	strip_line_comment	59782b6c
+
+75kgr5t8	8jcq4knb:src/context.rs	strip_use_prefix	10e6d59e
+
+75kgr5t8	8jcq4knb:src/context.rs	strip_visibility_prefix	3995b82d
+
+75kgr5t8	8jcq4knb:src/context.rs	take_ident	4b32f544
+
+76yxctdj	8jcq4knb:src/krate.rs	Crate::carried_modules	0672996d
+
+76yxctdj	8jcq4knb:src/krate.rs	Crate::children_of	a9098105
+
+76yxctdj	8jcq4knb:src/krate.rs	Crate::descendants_of	454d1110
+
+76yxctdj	8jcq4knb:src/krate.rs	Crate::parent_of	6f48ba23
+
+76yxctdj	8jcq4knb:src/krate.rs	Crate::push_declared_first	70881227
+
+76yxctdj	8jcq4knb:src/krate.rs	Crate::tree_of	3fbfb4d5
+
+76yxctdj	8jcq4knb:src/krate.rs	ModuleTree	eb9666ae
+
+79hqrcdn	8jcq4knb:src/scope.rs	ChangeScope::of	38773042
+
+7hrsy8qp	8jcq4knb:src/krate.rs	Crate::carried_nodes	d06a715b
+
+7hrsy8qp	8jcq4knb:src/krate.rs	Crate::manifest	9e0da283
+
+7hrsy8qp	8jcq4knb:src/krate.rs	Crate::modules_among	ed892761
+
+7hrsy8qp	8jcq4knb:src/krate.rs	Crate::nodes	7df10a95
+
+7hrsy8qp	8jcq4knb:src/krate.rs	Crate::unit	d53e1eb0
+
+7hrsy8qp	8jcq4knb:src/krate.rs	Crate::unit_of	03eed8ea
+
+7m22wd3m	8jcq4knb:src/target.rs	WORKSPACE	0bfa802a
+
+7q1h50a6	8jcq4knb:src/dangling.rs	is_crate_source	679dd445
+
+7q1h50a6	8jcq4knb:src/hygiene.rs	is_src_rust_file	62a73e94
+
+7qzqqtgq	8jcq4knb:src/kinds.rs	SkeletonClass	142aee16
+
+837gtzt7	8jcq4knb:src/ties.rs	<Ties as Decides<Crate>>::open_count	faa39cf1
+
+837gtzt7	8jcq4knb:src/ties.rs	<Ties as Decides<Crate>>::pass	abd9008a
+
+837gtzt7	8jcq4knb:src/ties.rs	<Ties as Decides<Crate>>::unplaced	794b6dc9
+
+837gtzt7	8jcq4knb:src/ties.rs	<Ties as Layer>::Form	612aa076
+
+837gtzt7	8jcq4knb:src/ties.rs	<Ties as Layer>::Rule	51b81160
+
+837gtzt7	8jcq4knb:src/ties.rs	<Ties as Layer>::Shape	f179bec7
+
+837gtzt7	8jcq4knb:src/ties.rs	<Ties as Layer>::accept	5a050aa4
+
+837gtzt7	8jcq4knb:src/ties.rs	<Ties as Layer>::brief	d6f0b530
+
+837gtzt7	8jcq4knb:src/ties.rs	<Ties as Layer>::decides	21cfd196
+
+837gtzt7	8jcq4knb:src/ties.rs	<Ties as Layer>::facts	10390640
+
+837gtzt7	8jcq4knb:src/ties.rs	<Ties as Layer>::shape	736fe0f6
+
+837gtzt7	8jcq4knb:src/ties.rs	<Ties as Layer>::units	12c4f0ea
+
+837gtzt7	8jcq4knb:src/ties.rs	ROOM	14291e87
+
+837gtzt7	8jcq4knb:src/ties.rs	RULES	621ccd09
+
+837gtzt7	8jcq4knb:src/ties.rs	Ties	ea487ba3
+
+837gtzt7	8jcq4knb:src/ties.rs	tied	ca99b5e3
+
+86r959b1	8jcq4knb:tests/crate.rs	a_cascade_result_that_changes_the_surface_of_nodes_its_edit_left_is_refused_naming_each	c121bbf4
+
+8ak2d8gr	8jcq4knb:src/cli_docs.rs	<BuildCliDossier as Transform<CliDocsShape>>::name	744eb12e
+
+8ak2d8gr	8jcq4knb:src/cli_docs.rs	<BuildCliDossier as Transform<CliDocsShape>>::run	94dd2708
+
+8ak2d8gr	8jcq4knb:src/cli_docs.rs	BUILD_CLI_DOSSIER	4e4cee60
+
+8ak2d8gr	8jcq4knb:src/cli_docs.rs	BuildCliDossier	cc7d7953
+
+8ak2d8gr	8jcq4knb:src/cli_docs.rs	cli_dossier_path	c2973fda
+
+8ak2d8gr	8jcq4knb:src/cli_docs.rs	cli_stamp_path	deeb1aa6
+
+8ak2d8gr	8jcq4knb:src/cli_docs.rs	collect_cli_scope_nodes	46dd549c
+
+8ak2d8gr	8jcq4knb:src/cli_docs.rs	compute_cli_dossier_digest	9da295c1
+
+8ak2d8gr	8jcq4knb:src/cli_docs.rs	render_cli_dossier	f2a919ac
+
+8ak2d8gr	8jcq4knb:src/krate.rs	refuse_kept_citations	296f5866
+
+8ak2d8gr	8jcq4knb:src/krate.rs	refuse_kept_citations_for_files	ee08467d
+
+8ak2d8gr	8jcq4knb:src/krate.rs	refuse_kept_citations_in	83657c1b
+
+8fd767h5	8jcq4knb:src/parts.rs	is_placed_kind	01a25c0f
+
+8fd767h5	8jcq4knb:src/parts.rs	placed	a680d299
+
+8rpasgq4	8jcq4knb:src/stages.rs	CodeLayer::ALL	7b051134
+
+8rpasgq4	8jcq4knb:src/target.rs	<Code as Target>::kinds	2c123590
+
+8rpasgq4	8jcq4knb:src/target.rs	Code	f036a4ad
+
 90aycy1s	8dwepmsg:src/ties/table.rs	TiesEditing::restamp_same	8d248de0
+
+92mkjgg7	8jcq4knb:src/krate.rs	Crate::itemed_in	2f5b5bad
+
+92mkjgg7	8jcq4knb:src/krate.rs	Crate::unitemed_at	fc931d81
+
+95p2dejh	8jcq4knb:src/krate.rs	Crate::push_scoped_fair_excerpts_with	7616e794
+
+95p2dejh	8jcq4knb:src/krate.rs	SCOPED_FAIR_HEADER	091b96c9
+
+95p2dejh	8jcq4knb:src/krate.rs	SCOPED_FAIR_SURFACE_HEADER	b44f1682
+
+95p2dejh	8jcq4knb:src/krate.rs	format_fair_span	8931516c
+
+9bv69d5p	8jcq4knb:src/dangling.rs	DanglingItem	2c8deeca
+
+9cfm111h	8jcq4knb:tests/crate.rs	a_new_top_level_state_rule_wakes_its_targets_module_and_unreached_rules_are_noted	91227d78
+
+9gg1y8c8	8jcq4knb:src/bodies.rs	canonical_symbol_key	b5aa4bec
+
+9gg1y8c8	8jcq4knb:src/bodies.rs	derived_trait_impls	601ff9ac
+
+9gg1y8c8	8jcq4knb:src/bodies.rs	missing_from_code	7529c9a0
+
+9gg1y8c8	8jcq4knb:src/bodies.rs	record_derived_traits	fae98b6e
+
+9gg1y8c8	8jcq4knb:src/bodies.rs	refuse_missing_from_skeleton	df9af77e
+
+9gg1y8c8	8jcq4knb:src/bodies.rs	strip_path_qualifiers	6885d532
+
+9gg1y8c8	8jcq4knb:src/bodies.rs	trait_impl_pair	b65124db
+
+9gn2fdjq	8jcq4knb:src/comments.rs	<BuildDossier as Transform<CommentsShape>>::run	5e13d50a
+
+9mp2vef7	8jcq4knb:tests/crate.rs	a_cascade_result_that_exports_an_item_of_an_unchanged_private_node_is_refused_as_a_leak	83a0c270
+
+9v9tc4c6	8jcq4knb:src/skeleton.rs	<Skeleton as Layer>::accept	3c470de9
+
+9weejn9d	8jcq4knb:src/krate.rs	Crate::needs_lib_root	0ed50c71
 
 a1ecrk6y	8dwepmsg:src/ties/table.rs	TiesEditing::restamp_same	8d248de0
 
+a5phnf4h	8jcq4knb:src/parts.rs	governs	1b0be174
+
 ab9cy5k6	8dwepmsg:src/ties/table.rs	TiesEditing::restamp_same	8d248de0
+
+ad6wk6r9	8jcq4knb:src/kinds.rs	SkeletonDeclared	db3f853e
+
+ad6wk6r9	8jcq4knb:src/kinds.rs	item_rules::FACTS	41861926
+
+ah8thwhy	8jcq4knb:src/scope.rs	face_change	b229edf0
+
+apb0zwmn	8jcq4knb:src/krate.rs	Crate::unrealized	7a927f00
 
 atk4eggw	8dwepmsg:src/confirmed.rs	ConfirmedTable::look	5dfb857a
 
+av2pcjpy	8jcq4knb:src/krate.rs	Crate::orphaned	1ad1bb2e
+
+b1nzameh	8jcq4knb:src/bodies.rs	refuse_hygiene	e7395b94
+
+b50xg1r0	8jcq4knb:src/cli_docs.rs	<CliDocsLayer as Layer>::accept	fdb67be2
+
+b50xg1r0	8jcq4knb:src/cli_docs.rs	CLI_HELP_STYLE	7a5813b1
+
+b50xg1r0	8jcq4knb:src/cli_docs.rs	read_after_file	b3b355b2
+
+b50xg1r0	8jcq4knb:src/cli_docs.rs	read_before_file	f6c1e017
+
+b50xg1r0	8jcq4knb:src/cli_docs.rs	refuse_kept_cli_mutations	b1e7537a
+
+b50xg1r0	8jcq4knb:src/comments.rs	<CommentsLayer as Layer>::accept	549574a2
+
+b50xg1r0	8jcq4knb:src/comments.rs	COMMENT_PROSE_STYLE	92fe22c4
+
+b50xg1r0	8jcq4knb:src/comments.rs	collect_crate_src_modules	6c480753
+
+b50xg1r0	8jcq4knb:src/comments.rs	is_src_module	49d415bb
+
+bkrqvxqd	8jcq4knb:src/bodies.rs	pub_use_targets	8e7e27f7
+
+bkrqvxqd	8jcq4knb:src/bodies.rs	refuse_opaque_item_leak	eaa85722
+
+bkrqvxqd	8jcq4knb:src/bodies.rs	refuse_root_reexport_leaks	e7983d25
+
+bkrqvxqd	8jcq4knb:src/bodies.rs	refuse_surface_leaks	60e90860
+
+bkrqvxqd	8jcq4knb:src/bodies.rs	refuse_unreachable_pub_in_skeleton	f2b1a3ba
+
+bkrqvxqd	8jcq4knb:src/bodies.rs	unowned_root_reexports	deccd540
+
 bkv43f2r	8dwepmsg:src/confirmed.rs	ConfirmedTable::record	c35180c4
 
+bp1gnn8x	8jcq4knb:src/bodies.rs	<BodiesLayer as Layer>::at_land	8e13211f
+
+bp1gnn8x	8jcq4knb:src/skeleton.rs	is_stub_or_missing_src	883d8981
+
+bp61n04d	8jcq4knb:src/context.rs	DefiningModuleHint	e8ef230f
+
+bp61n04d	8jcq4knb:src/context.rs	clippy_defining_module_hint	642deec2
+
+bp61n04d	8jcq4knb:src/context.rs	extract_clippy_canonical_paths	33d42e87
+
+bp61n04d	8jcq4knb:src/context.rs	push_clippy_canonical_paths	603042bd
+
+bswdfpem	8jcq4knb:src/skeleton.rs	collect_stated_places	d7a3855a
+
+bswdfpem	8jcq4knb:src/skeleton.rs	validate_skeleton_places	87f93bbc
+
+bynzv384	8jcq4knb:tests/crate.rs	skeleton_checks_sibling_seams_internal_interfaces_and_formats_canonically	faaa2a4c
+
+bz1rj9q2	8jcq4knb:tests/crate.rs	skeleton_module_waits_on_unplaced_sibling_nodes_but_not_none_ties	64d3504f
+
 c2smexx6	8dwepmsg:src/confirmed.rs	Of	fb354287
+
+c4e25pca	8jcq4knb:src/context.rs	ClosureFrame	fd636063
+
+c4e25pca	8jcq4knb:src/context.rs	FnScope	9f54b6e8
+
+c4e25pca	8jcq4knb:src/context.rs	FnScope::is_crate_receiver	8c9f5328
+
+c4e25pca	8jcq4knb:src/context.rs	FnScope::is_non_crate_var	46210280
+
+c4e25pca	8jcq4knb:src/context.rs	FnScope::lookup_var_type	128d98b8
+
+c4e25pca	8jcq4knb:src/context.rs	FnScope::pop_closed_closures	930bd5bb
+
+c4e25pca	8jcq4knb:src/context.rs	FnScope::pop_single_line_closures	4ade8f0d
+
+c4e25pca	8jcq4knb:src/context.rs	bind_local_from_expr	94841483
+
+c4e25pca	8jcq4knb:src/context.rs	has_explicit_non_crate_type	fbc6b05d
+
+c4e25pca	8jcq4knb:src/context.rs	infer_expr_crate_err_type	da91e861
+
+c4e25pca	8jcq4knb:src/context.rs	infer_expr_crate_type	3f74dbd9
+
+c4e25pca	8jcq4knb:src/context.rs	infer_iter_item_type	289f74d0
+
+c4e25pca	8jcq4knb:src/context.rs	is_bare_self_receiver	46f14623
+
+c4e25pca	8jcq4knb:src/context.rs	is_crate_receiver_before	f7c2e198
+
+c4e25pca	8jcq4knb:src/context.rs	is_non_crate_receiver_chain	0e8b21ae
+
+c4e25pca	8jcq4knb:src/context.rs	is_plain_local_receiver	89195e5b
+
+c4e25pca	8jcq4knb:src/context.rs	open_fn_scope	2ffe3eb6
+
+c4e25pca	8jcq4knb:src/context.rs	push_closure_frame_if_any	95d53960
+
+c4e25pca	8jcq4knb:src/context.rs	push_pattern_frame_if_any	33becbbf
+
+c4e25pca	8jcq4knb:src/context.rs	resolve_direct_crate_type_name	508895c8
+
+c4e25pca	8jcq4knb:src/context.rs	resolve_dot_receiver_type	f78719e9
+
+c4e25pca	8jcq4knb:src/context.rs	resolve_ident_crate_type	7ccfff33
+
+c4e25pca	8jcq4knb:src/context.rs	resolve_value_expr_crate_type	8a74cb41
+
+c4e25pca	8jcq4knb:src/context.rs	starts_with_known_crate_receiver	cacc03e1
+
+c4e25pca	8jcq4knb:src/context.rs	starts_with_self_or_non_crate	96385134
+
+c4e25pca	8jcq4knb:src/context.rs	update_fn_scope_bindings	0cbb2f10
+
+c4fve1yn	8jcq4knb:src/hygiene.rs	refuse_cost_table_unindexed	9cbef248
+
+ch9hy2z2	8jcq4knb:src/comments.rs	<CommentsLayer as Layer>::units	5b043b60
+
+ch9hy2z2	8jcq4knb:src/comments.rs	<CommentsLayer as RunsTasks<CommentsShape>>::order	9a73fdde
+
+ch9hy2z2	8jcq4knb:src/comments.rs	CommentsShape::line_count	fab23e0f
+
+ch9hy2z2	8jcq4knb:src/comments.rs	CommentsShape::root_module	11d6a13c
+
+ch9hy2z2	8jcq4knb:src/comments.rs	CommentsShape::total_lines	ad4aef77
+
+ch9hy2z2	8jcq4knb:src/comments.rs	pick_root_module	62944e9f
+
+d82tcgp7	8jcq4knb:src/bodies.rs	<BodiesLayer as Layer>::Form	612aa076
+
+d82tcgp7	8jcq4knb:src/bodies.rs	<BodiesLayer as Layer>::Rule	51b81160
+
+d82tcgp7	8jcq4knb:src/bodies.rs	<BodiesLayer as Layer>::Shape	f179bec7
+
+d82tcgp7	8jcq4knb:src/bodies.rs	<BodiesLayer as Layer>::facts	10390640
+
+d82tcgp7	8jcq4knb:src/bodies.rs	<BodiesLayer as Layer>::shape	736fe0f6
+
+d82tcgp7	8jcq4knb:src/bodies.rs	<BodiesLayer as Layer>::tasks	0c283c8b
+
+d82tcgp7	8jcq4knb:src/bodies.rs	<BodiesLayer as RunsTasks<Crate>>::no_question	bd50b6c0
+
+d82tcgp7	8jcq4knb:src/bodies.rs	BodiesLayer	144394e7
+
+d82tcgp7	8jcq4knb:src/cli_docs.rs	<CliDocsLayer as Layer>::Form	612aa076
+
+d82tcgp7	8jcq4knb:src/cli_docs.rs	<CliDocsLayer as Layer>::Rule	51b81160
+
+d82tcgp7	8jcq4knb:src/cli_docs.rs	<CliDocsLayer as Layer>::Shape	af160448
+
+d82tcgp7	8jcq4knb:src/cli_docs.rs	<CliDocsLayer as Layer>::brief	e02bd0ec
+
+d82tcgp7	8jcq4knb:src/cli_docs.rs	<CliDocsLayer as Layer>::facts	10390640
+
+d82tcgp7	8jcq4knb:src/cli_docs.rs	<CliDocsLayer as Layer>::shape	20f228bc
+
+d82tcgp7	8jcq4knb:src/cli_docs.rs	<CliDocsLayer as Layer>::tasks	6597b0e9
+
+d82tcgp7	8jcq4knb:src/cli_docs.rs	<CliDocsLayer as Layer>::units	88287d14
+
+d82tcgp7	8jcq4knb:src/cli_docs.rs	<CliDocsLayer as RunsTasks<CliDocsShape>>::order	578ab3df
+
+d82tcgp7	8jcq4knb:src/cli_docs.rs	CliDocsLayer	7a6ec208
+
+d82tcgp7	8jcq4knb:src/cli_docs.rs	CliDocsShape	cf94e17e
+
+d82tcgp7	8jcq4knb:src/cli_docs.rs	CliDocsShape::empty	e6a2ff50
+
+d82tcgp7	8jcq4knb:src/cli_docs.rs	CliDocsShape::file_of_unit	56e56378
+
+d82tcgp7	8jcq4knb:src/cli_docs.rs	CliDocsShape::from_over	b4b65d85
+
+d82tcgp7	8jcq4knb:src/cli_docs.rs	CliDocsShape::krate	bdb3cb5a
+
+d82tcgp7	8jcq4knb:src/cli_docs.rs	CliDocsShape::line_count	fab23e0f
+
+d82tcgp7	8jcq4knb:src/cli_docs.rs	CliDocsShape::logic_digest	b9d8d07c
+
+d82tcgp7	8jcq4knb:src/cli_docs.rs	CliDocsShape::primary_cli_module	a44d926b
+
+d82tcgp7	8jcq4knb:src/comments.rs	<CommentsLayer as Layer>::Form	612aa076
+
+d82tcgp7	8jcq4knb:src/comments.rs	<CommentsLayer as Layer>::Rule	51b81160
+
+d82tcgp7	8jcq4knb:src/comments.rs	<CommentsLayer as Layer>::Shape	907affd1
+
+d82tcgp7	8jcq4knb:src/comments.rs	<CommentsLayer as Layer>::brief	0d40c55d
+
+d82tcgp7	8jcq4knb:src/comments.rs	<CommentsLayer as Layer>::facts	10390640
+
+d82tcgp7	8jcq4knb:src/comments.rs	<CommentsLayer as Layer>::shape	e60e8652
+
+d82tcgp7	8jcq4knb:src/comments.rs	<CommentsLayer as Layer>::tasks	f58eef32
+
+d82tcgp7	8jcq4knb:src/comments.rs	CommentsLayer	eb19c85c
+
+d82tcgp7	8jcq4knb:src/module_map.rs	<ModuleMap as Layer>::Form	612aa076
+
+d82tcgp7	8jcq4knb:src/module_map.rs	<ModuleMap as Layer>::Rule	51b81160
+
+d82tcgp7	8jcq4knb:src/module_map.rs	<ModuleMap as Layer>::Shape	f179bec7
+
+d82tcgp7	8jcq4knb:src/module_map.rs	<ModuleMap as Layer>::at_land	0e133b17
+
+d82tcgp7	8jcq4knb:src/module_map.rs	<ModuleMap as Layer>::brief	595a41f9
+
+d82tcgp7	8jcq4knb:src/module_map.rs	<ModuleMap as Layer>::facts	10390640
+
+d82tcgp7	8jcq4knb:src/module_map.rs	<ModuleMap as Layer>::shape	736fe0f6
+
+d82tcgp7	8jcq4knb:src/module_map.rs	<ModuleMap as Layer>::tasks	0c283c8b
+
+d82tcgp7	8jcq4knb:src/module_map.rs	<ModuleMap as RunsTasks<Crate>>::order	2f56bad1
+
+d82tcgp7	8jcq4knb:src/module_map.rs	ModuleMap	bc6dd2c9
+
+d82tcgp7	8jcq4knb:src/module_map.rs	node_shown	98102603
+
+d82tcgp7	8jcq4knb:src/skeleton.rs	<Skeleton as Layer>::Form	612aa076
+
+d82tcgp7	8jcq4knb:src/skeleton.rs	<Skeleton as Layer>::Rule	51b81160
+
+d82tcgp7	8jcq4knb:src/skeleton.rs	<Skeleton as Layer>::Shape	f179bec7
+
+d82tcgp7	8jcq4knb:src/skeleton.rs	<Skeleton as Layer>::brief	23c3a93b
+
+d82tcgp7	8jcq4knb:src/skeleton.rs	<Skeleton as Layer>::facts	10390640
+
+d82tcgp7	8jcq4knb:src/skeleton.rs	<Skeleton as Layer>::shape	736fe0f6
+
+d82tcgp7	8jcq4knb:src/skeleton.rs	<Skeleton as Layer>::tasks	0c283c8b
+
+d82tcgp7	8jcq4knb:src/skeleton.rs	Skeleton	865a86c3
+
+d82tcgp7	8jcq4knb:src/stages.rs	CodeLayer	db02c8b6
+
+d82tcgp7	8jcq4knb:src/stages.rs	CodeLayer::into_layer	cc8e1053
+
+d82tcgp7	8jcq4knb:src/stages.rs	CodeLayer::name	51f3b4b9
+
+ddvt5a22	8jcq4knb:tests/crate.rs	bp7_ratchet_catches_warn_downgrade_and_dual_roots	5d038484
 
 dfk3zydc	8dwepmsg:src/confirmed.rs	<ConfirmedTable as Format>::Fault	97efdb41
 
 dtzb4zh9	8dwepmsg:src/ties/table.rs	TiesEditing::restamp_same	8d248de0
 
+e4nsjqrm	8jcq4knb:src/parts.rs	is_private_helper	40054f6f
+
+e72ewr42	8jcq4knb:tests/crate.rs	module_map_accepts_none_tie_and_clears_unrealized_finding	6459a793
+
+ed7wsnfz	8jcq4knb:tests/crate.rs	inherent_op_satisfies_coarse_parent_tie_check	aa5004bf
+
+egyt1zkk	8jcq4knb:src/skeleton.rs	ROOM	ae52170a
+
+ev3k73h5	8jcq4knb:src/context.rs	CoreTypeInfo	bcf57d9e
+
+ev3k73h5	8jcq4knb:src/context.rs	CoreTypeInfo::merge_from	35f0f968
+
+ev3k73h5	8jcq4knb:src/context.rs	INLINE_SIG_METHOD_CAP	2c41497b
+
+ev3k73h5	8jcq4knb:src/context.rs	MAX_CORE_TYPES_BYTES	645d1728
+
+ev3k73h5	8jcq4knb:src/context.rs	MAX_CORE_TYPE_DOC_LEN	0ee9d18c
+
+ev3k73h5	8jcq4knb:src/context.rs	MAX_CORE_TYPE_METHODS	82cff54e
+
+ev3k73h5	8jcq4knb:src/context.rs	MAX_CORE_TYPE_METHOD_SIG_LEN	fa931224
+
+ev3k73h5	8jcq4knb:src/context.rs	MAX_FN_SIGNATURE_LEN	7c7d1412
+
+ev3k73h5	8jcq4knb:src/context.rs	MAX_MACRO_DOC_LEN	98af0a49
+
+ev3k73h5	8jcq4knb:src/context.rs	MAX_RESOLVE_DEPTH	97c528d1
+
+ev3k73h5	8jcq4knb:src/context.rs	collect_core_type_methods	4683b291
+
+ev3k73h5	8jcq4knb:src/context.rs	collect_crate_inventory	59938c86
+
+ev3k73h5	8jcq4knb:src/context.rs	collect_macro_exports	ac266e9d
+
+ev3k73h5	8jcq4knb:src/context.rs	extract_fn_signature	fdbad2a4
+
+ev3k73h5	8jcq4knb:src/context.rs	find_fn_header_offset	547859f1
+
+ev3k73h5	8jcq4knb:src/context.rs	fn_decl_start_in_line	2b2009f3
+
+ev3k73h5	8jcq4knb:src/context.rs	format_core_type_entry	165b4f14
+
+ev3k73h5	8jcq4knb:src/context.rs	normalize_signature	85d48285
+
+ev3k73h5	8jcq4knb:src/context.rs	push_upstream_idioms	781d372c
+
+ev3k73h5	8jcq4knb:src/context.rs	render_core_types	43a1657e
+
+ev3k73h5	8jcq4knb:src/context.rs	render_upstream_idioms	fc1dabcb
+
+ev3k73h5	8jcq4knb:src/context.rs	summarize_doc_bounded	a7715aa2
+
+ev3k73h5	8jcq4knb:src/context.rs	summarize_doc_sentence	cb2445f5
+
+ev3k73h5	8jcq4knb:src/context.rs	summarize_doc_sentence_bounded	ec1648f9
+
+ev3k73h5	8jcq4knb:src/context.rs	truncate_signature	7e97a1a3
+
+ev3k73h5	8jcq4knb:src/context.rs	valid_fn_modifiers	0ba1e3d2
+
+f1z9day2	8jcq4knb:src/bodies.rs	<BodiesLayer as ReadsEdits<Crate>>::referrers	627b5507
+
+f1z9day2	8jcq4knb:src/bodies.rs	<BodiesLayer as ReadsEdits<Crate>>::shapes	8dc92100
+
+f1z9day2	8jcq4knb:src/bodies.rs	<BodiesLayer as ReadsEdits<Crate>>::tracks_referrers	bb5cb5c2
+
 f91yq45r	8dwepmsg:src/confirmed.rs	ConfirmedTable	bd179473
+
+fe1t6ade	8jcq4knb:src/bodies.rs	<BodiesLayer as Layer>::unrealized	72fb9098
+
+fe1t6ade	8jcq4knb:src/krate.rs	Crate::unrealized	7a927f00
+
+fe1t6ade	8jcq4knb:src/krate.rs	dead_items_clause	5a6905a4
+
+fe1t6ade	8jcq4knb:src/krate.rs	refuse_unrealized	a68d6c45
+
+fe1t6ade	8jcq4knb:src/skeleton.rs	<Skeleton as Layer>::unrealized	df748a20
+
+fee1jrsz	8jcq4knb:tests/crate.rs	skeleton_accept_allows_places_relocation_and_refuses_unplaced_drop	8515ec41
+
+fh1tcjnb	8jcq4knb:tests/crate.rs	transitive_cargo_path_deps_order_bodies_and_surface_downstream_checks	75a886ba
+
+fhr3aeey	8jcq4knb:src/bodies.rs	<BodiesLayer as Layer>::steps	8a2de724
+
+fhr3aeey	8jcq4knb:src/cli_docs.rs	<CliDocsLayer as Layer>::steps	9b9a6c63
+
+fhr3aeey	8jcq4knb:src/comments.rs	<CommentsLayer as Layer>::steps	00df6164
+
+fhr3aeey	8jcq4knb:src/module_map.rs	<ModuleMap as Layer>::steps	1eb34a0d
+
+fhr3aeey	8jcq4knb:src/skeleton.rs	<Skeleton as Layer>::steps	c9bf0285
+
+fhr3aeey	8jcq4knb:src/ties.rs	<Ties as Layer>::steps	f0f212e7
+
+frbts9sw	8jcq4knb:src/krate.rs	CodeUnit	22e6a18e
+
+frbts9sw	8jcq4knb:src/krate.rs	CodeUnit::file	139f8725
+
+frbts9sw	8jcq4knb:src/krate.rs	CodeUnit::key	c79cc3ef
+
+fwgs8kvr	8jcq4knb:src/comments.rs	HarvestedHint	d6b49e7d
+
+fwgs8kvr	8jcq4knb:src/comments.rs	MAX_STRIPPED_HINTS	8f2ddbd5
+
+fwgs8kvr	8jcq4knb:src/comments.rs	render_untrusted_hints	beaa4422
+
+g7xybx2r	8jcq4knb:src/dangling.rs	CrateDangling	16562c42
+
+gct8k4ep	8jcq4knb:src/target.rs	CodeFinding	d26fd8ba
+
+ggd8msdb	8jcq4knb:src/krate.rs	MAIN_RS	3e8aa78c
+
+gmhs4qbn	8jcq4knb:src/manifest.rs	imported_crates	86cbe85f
+
+gp8vr8fp	8jcq4knb:src/bodies.rs	accept_manifest	5c8d56c2
+
+gp8vr8fp	8jcq4knb:src/manifest.rs	forbidden	a72744a1
+
+gr2387wy	8jcq4knb:tests/crate.rs	auto_ties_ignores_macro_generated_methods_when_matching_fn_names	2c0704ae
+
+grkwdgwp	8jcq4knb:src/tiling.rs	CondensedDag	ad3c64ff
+
+grkwdgwp	8jcq4knb:src/tiling.rs	ModuleEdges	ccb87648
+
+grkwdgwp	8jcq4knb:src/tiling.rs	PathResolver	9e8cb24a
+
+grkwdgwp	8jcq4knb:src/tiling.rs	PathResolver::resolve	2769b6d3
+
+grkwdgwp	8jcq4knb:src/tiling.rs	TreeNode	2d85ac27
+
+grkwdgwp	8jcq4knb:src/tiling.rs	TreeNode::collect_leaves	7ea505b3
+
+grkwdgwp	8jcq4knb:src/tiling.rs	TreeNode::leaf_count	491acc55
+
+grkwdgwp	8jcq4knb:src/tiling.rs	TreeNode::sort_key	66daf476
+
+grkwdgwp	8jcq4knb:src/tiling.rs	acyclic_module_deps_with_fixed	0b6b96cf
+
+grkwdgwp	8jcq4knb:src/tiling.rs	branch_unit_key	dc580a83
+
+grkwdgwp	8jcq4knb:src/tiling.rs	build_branch	5dfc1f5b
+
+grkwdgwp	8jcq4knb:src/tiling.rs	build_sibling_weights	c2dd13e1
+
+grkwdgwp	8jcq4knb:src/tiling.rs	collect_file_edges	c70b46bc
+
+grkwdgwp	8jcq4knb:src/tiling.rs	condense_sccs	bd27a47a
+
+grkwdgwp	8jcq4knb:src/tiling.rs	emit_bodies_units	3edb1b46
+
+grkwdgwp	8jcq4knb:src/tiling.rs	emit_tree_node	e9f26752
+
+grkwdgwp	8jcq4knb:src/tiling.rs	expand_use_tokens	b07d007f
+
+grkwdgwp	8jcq4knb:src/tiling.rs	extract_module_edges	0b62d462
+
+grkwdgwp	8jcq4knb:src/tiling.rs	intra_crate_dag	0d221c70
+
+grkwdgwp	8jcq4knb:src/tiling.rs	module_path_of	e1e0d14f
+
+grkwdgwp	8jcq4knb:src/tiling.rs	order_and_group_siblings	125f7e58
+
+grkwdgwp	8jcq4knb:src/tiling.rs	order_scc_members	bce7a35c
+
+grkwdgwp	8jcq4knb:src/tiling.rs	pack_sibling_clusters	517bc41d
+
+grkwdgwp	8jcq4knb:src/tiling.rs	parse_use_tree	625fc917
+
+grkwdgwp	8jcq4knb:src/tiling.rs	tarjan_scc	ad007db3
+
+grkwdgwp	8jcq4knb:src/tiling.rs	tarjan_scc::State	82cee08d
+
+grkwdgwp	8jcq4knb:src/tiling.rs	tarjan_scc::strongconnect	2d5310bc
+
+grkwdgwp	8jcq4knb:src/tiling.rs	topo_order_sccs	d70e056a
+
+grvt98hs	8jcq4knb:tests/crate.rs	track_c_cost_table_refuses_record_set_even_with_extra_map	39394483
+
+gxh18x8j	8jcq4knb:src/parts.rs	AnswerName	c94a35b1
+
+gxva95a1	8jcq4knb:tests/crate.rs	bp7_ratchet_enforces_crate_root_lints_and_prod_allows	1ec34b04
 
 gzh3rdrg	8dwepmsg:src/confirmed.rs	TiedItem::of	c9fd3a32
 
+gzhqcz1y	8jcq4knb:src/krate.rs	LIB_RS	515554cc
+
+gzx6d5pw	8jcq4knb:src/skeleton.rs	TASK_ROOM	fcf75dda
+
+h0svtjr0	8jcq4knb:src/skeleton.rs	check_skeleton_copy_items	ecb36dee
+
+h1rfs4rt	8jcq4knb:src/manifest.rs	<Manifests as Derives>::File	4ef88859
+
+h1rfs4rt	8jcq4knb:src/manifest.rs	<Manifests as Derives>::derive	9a6453ca
+
+h1rfs4rt	8jcq4knb:src/manifest.rs	<Manifests as Derives>::file	002ee393
+
+h1rfs4rt	8jcq4knb:src/manifest.rs	<Manifests as Derives>::name	b1d93eae
+
+h1rfs4rt	8jcq4knb:src/manifest.rs	CARGO	0fd94a6a
+
+h1rfs4rt	8jcq4knb:src/manifest.rs	Manifests	e72d56c7
+
+h1rfs4rt	8jcq4knb:src/target.rs	<Code as Target>::derived	f0af807d
+
+h2xd16k4	8jcq4knb:src/krate.rs	Crate::upstream_needs	6849bd38
+
+h2zhdggz	8jcq4knb:src/krate.rs	Crate::propagate_private_helpers	1bb03ab8
+
+hwyf8zbm	8jcq4knb:src/bodies.rs	refuse_duplicate_carries	0037b79f
+
+hwyf8zbm	8jcq4knb:src/bodies.rs	refuse_placed_none	9ed83b1a
+
+hwyf8zbm	8jcq4knb:src/module_map.rs	<ModuleMap as Layer>::accept	41624d5c
+
+hwyf8zbm	8jcq4knb:src/module_map.rs	ANSWER	1d9b3b7e
+
+hwyf8zbm	8jcq4knb:src/module_map.rs	refuse_pub_none_tie	09dfb173
+
+j1xcnstf	8jcq4knb:src/context.rs	<Links as Has<IsProcMacro>>::FACTS	40b7bf07
+
+j1xcnstf	8jcq4knb:src/context.rs	<Patch as Has<IsProcMacro>>::FACTS	40b7bf07
+
+j1xcnstf	8jcq4knb:src/context.rs	<Path as Has<IsProcMacro>>::FACTS	40b7bf07
+
+j1xcnstf	8jcq4knb:src/context.rs	<ProcMacro as Has<IsProcMacro>>::FACTS	5c2e1cba
+
+j1xcnstf	8jcq4knb:src/context.rs	<Registry as Has<IsProcMacro>>::FACTS	40b7bf07
+
+j1xcnstf	8jcq4knb:src/context.rs	<Replace as Has<IsProcMacro>>::FACTS	40b7bf07
+
+j1xcnstf	8jcq4knb:src/context.rs	<Script as Has<IsProcMacro>>::FACTS	40b7bf07
+
+j1xcnstf	8jcq4knb:src/context.rs	ExportInventory	45b965c4
+
+j1xcnstf	8jcq4knb:src/context.rs	ExportInventory::insert	e16e2e12
+
+j1xcnstf	8jcq4knb:src/context.rs	ExportInventory::is_empty	7a1e0024
+
+j1xcnstf	8jcq4knb:src/context.rs	ExportResolver	bf1167a4
+
+j1xcnstf	8jcq4knb:src/context.rs	ExportResolver::find_crate_dir	71dd2d8c
+
+j1xcnstf	8jcq4knb:src/context.rs	ExportResolver::line_starts	f096ecc4
+
+j1xcnstf	8jcq4knb:src/context.rs	ExportResolver::manifest	16ed910a
+
+j1xcnstf	8jcq4knb:src/context.rs	ExportResolver::new	ec8c6e8f
+
+j1xcnstf	8jcq4knb:src/context.rs	ExportResolver::path_deps	096298dd
+
+j1xcnstf	8jcq4knb:src/context.rs	ExportResolver::proc_macro_info	0f3332d5
+
+j1xcnstf	8jcq4knb:src/context.rs	ExportResolver::pub_uses	8c223324
+
+j1xcnstf	8jcq4knb:src/context.rs	ExportResolver::resolve_in_file	8ba06835
+
+j1xcnstf	8jcq4knb:src/context.rs	ExportResolver::resolve_in_file_uncached	edc28875
+
+j1xcnstf	8jcq4knb:src/context.rs	ExportResolver::resolve_inline_module	3776cb99
+
+j1xcnstf	8jcq4knb:src/context.rs	ExportResolver::resolve_path	06e0e843
+
+j1xcnstf	8jcq4knb:src/context.rs	ExportResolver::source_text	4afbf3a1
+
+j1xcnstf	8jcq4knb:src/context.rs	ExportResolver::try_resolve_local_chain	963bf6dd
+
+j1xcnstf	8jcq4knb:src/context.rs	IsProcMacro	2cc0c409
+
+j1xcnstf	8jcq4knb:src/context.rs	ProcMacroInfo	98a0b58a
+
+j1xcnstf	8jcq4knb:src/context.rs	ResolverCache	75fd95c0
+
+j1xcnstf	8jcq4knb:src/context.rs	UseEntry	709ab477
+
+j1xcnstf	8jcq4knb:src/context.rs	advance_ident_or_char	37181abf
+
+j1xcnstf	8jcq4knb:src/context.rs	advance_one_char	454cfab2
+
+j1xcnstf	8jcq4knb:src/context.rs	child_module_file	bf0e5e6e
+
+j1xcnstf	8jcq4knb:src/context.rs	collect_pub_use_entries	171a95f8
+
+j1xcnstf	8jcq4knb:src/context.rs	export_group_of	4b39e16c
+
+j1xcnstf	8jcq4knb:src/context.rs	extract_inline_toml_string	5ced80cb
+
+j1xcnstf	8jcq4knb:src/context.rs	extract_toml_string_field	e376f2ec
+
+j1xcnstf	8jcq4knb:src/context.rs	find_top_level_char	5203e96b
+
+j1xcnstf	8jcq4knb:src/context.rs	is_export_ident	649a507d
+
+j1xcnstf	8jcq4knb:src/context.rs	manifest_is_proc_macro	2bba7abb
+
+j1xcnstf	8jcq4knb:src/context.rs	module_child_dir	1cf46efe
+
+j1xcnstf	8jcq4knb:src/context.rs	parent_module_file	84ebe14b
+
+j1xcnstf	8jcq4knb:src/context.rs	parse_use_body	d378f566
+
+j1xcnstf	8jcq4knb:src/context.rs	parse_use_tree	f2a9638f
+
+j1xcnstf	8jcq4knb:src/context.rs	read_attr_body	5b635ff0
+
+j1xcnstf	8jcq4knb:src/context.rs	read_manifest	90639405
+
+j1xcnstf	8jcq4knb:src/context.rs	read_manifest_path_deps	1df054b1
+
+j1xcnstf	8jcq4knb:src/context.rs	read_outer_attr	fdc1ad7e
+
+j1xcnstf	8jcq4knb:src/context.rs	read_source_text	18abba67
+
+j1xcnstf	8jcq4knb:src/context.rs	scan_proc_macro_docs	267a5e75
+
+j1xcnstf	8jcq4knb:src/context.rs	skip_raw_string_literal	9aae94e9
+
+j1xcnstf	8jcq4knb:src/context.rs	skip_string_literal	724578cc
+
+j1xcnstf	8jcq4knb:src/context.rs	skip_ws_and_comments	93a8f721
+
+j1xcnstf	8jcq4knb:src/context.rs	split_top_level_commas	589ed333
+
+j2ffzdmt	8jcq4knb:src/ties.rs	Answers::add	6aacb89b
+
+j2ffzdmt	8jcq4knb:src/ties.rs	Answers::has_match	005b499c
+
+j2ffzdmt	8jcq4knb:src/ties.rs	read_module_files	48452e7e
+
+jex21pnc	8jcq4knb:src/bodies.rs	<BodiesLayer as Layer>::units	400b09ab
+
+jex21pnc	8jcq4knb:src/module_map.rs	<ModuleMap as Layer>::units	ed591e4f
+
+jk6rb2md	8jcq4knb:src/skeleton.rs	format_and_seed_copies	92ba6773
+
+jshhfgby	8jcq4knb:src/context.rs	CallerCandidate	90c224dc
+
+jyrkwsh9	8jcq4knb:src/krate.rs	Crate::written_in	9496a3b2
+
+jyrkwsh9	8jcq4knb:src/krate.rs	WrittenIn	89c329da
+
+k2t4wvr5	8jcq4knb:src/krate.rs	Crate	1f9306be
+
+k2t4wvr5	8jcq4knb:src/krate.rs	Crate::file_of	2253f366
+
+k2t4wvr5	8jcq4knb:src/krate.rs	Crate::folder	65f52376
+
+k2t4wvr5	8jcq4knb:src/krate.rs	Crate::index	521ba2a7
+
+k2t4wvr5	8jcq4knb:src/krate.rs	Crate::is_source	c6489ad2
+
+k2t4wvr5	8jcq4knb:src/krate.rs	Crate::is_test_path	30121bf2
+
+k2t4wvr5	8jcq4knb:src/krate.rs	Crate::is_tied_none	5e1fcfdd
+
+k2t4wvr5	8jcq4knb:src/krate.rs	Crate::of	791e9654
+
+k2t4wvr5	8jcq4knb:src/krate.rs	Crate::path	b9a9907c
+
+k2t4wvr5	8jcq4knb:src/krate.rs	Crate::scope	ada93457
+
+k2t4wvr5	8jcq4knb:src/krate.rs	Crate::shown	e9b5c0b4
+
+k2t4wvr5	8jcq4knb:src/krate.rs	Crate::tree	dcc9320a
+
+k2t4wvr5	8jcq4knb:src/krate.rs	Crate::tree_path	2e43dc94
+
+k2t4wvr5	8jcq4knb:src/krate.rs	CrateOf	cc060573
+
+k2t4wvr5	8jcq4knb:src/krate.rs	covered_folders	b96e266b
+
+k2t4wvr5	8jcq4knb:src/krate.rs	is_source	e31196c6
+
+k2t4wvr5	8jcq4knb:src/krate.rs	read_module	6edb7487
+
+k2t4wvr5	8jcq4knb:src/lib.rs	<CrateAt as std::fmt::Display>::fmt	8065825b
+
+k2t4wvr5	8jcq4knb:src/lib.rs	CrateAt	7637052c
+
+k3st992q	8jcq4knb:src/comments.rs	comment_kind_label	2ac0cf45
+
 k5nxjjh0	8dwepmsg:src/confirmed.rs	ConfirmedTable::get	e1cf252e
+
+k7a3jc3z	8jcq4knb:src/comments.rs	SKELETON_STUB_TEXT	6caefc23
+
+k7a3jc3z	8jcq4knb:src/comments.rs	StrippedCrate	485ad489
+
+k7a3jc3z	8jcq4knb:src/comments.rs	strip_modules_comments	5285f5ba
+
+k7a3jc3z	8jcq4knb:src/comments.rs	strip_single_module_comments	c8fa2de4
+
+ka2pycd7	8jcq4knb:tests/crate.rs	private_fn_helpers_are_unplaced_govern_transitively_and_flag_orphans	520cf170
+
+kksstm4r	8jcq4knb:src/skeleton.rs	check_skeleton_copy_items	ecb36dee
+
+m1jjpj26	8jcq4knb:src/krate.rs	Crate::is_crate_root	6822a293
+
+m46wa07c	8jcq4knb:src/krate.rs	Crate::declared_by	b6f36efa
+
+m4b0ed5f	8jcq4knb:src/comments.rs	<CommentsLayer as RunsTasks<CommentsShape>>::no_question	fdd8b7d1
+
+m8nas43f	8jcq4knb:src/krate.rs	Crate::unplaced_nodes	d6f13e65
+
+m8nas43f	8jcq4knb:src/module_map.rs	<ModuleMap as Layer>::noted	5e4ab0c4
+
+m8nas43f	8jcq4knb:src/module_map.rs	UNREALIZED	6b2bdd0e
 
 mnbevtf1	8dwepmsg:src/ties/table.rs	TiesEditing::restamp_same	8d248de0
 
+mpd6fqgp	8jcq4knb:src/comments.rs	<CommentsLayer as Layer>::at_land	86d98d0a
+
+mt20d0vc	8jcq4knb:tests/crate.rs	briefs_cap_overflow_pointer_list_at_64_entries	ecbafeb5
+
+myecc7en	8jcq4knb:src/parts.rs	PartFacts	ec6f644b
+
+myecc7en	8jcq4knb:src/parts.rs	carried::FACTS	3f105718
+
+ndx01bed	8jcq4knb:src/dangling.rs	BehavioralTies	108fec4a
+
+ndx01bed	8jcq4knb:src/dangling.rs	collect_behavioral_ties	55bce38f
+
+ndx01bed	8jcq4knb:src/dangling.rs	is_behavioral_node	54cb48ce
+
+ndx01bed	8jcq4knb:src/dangling.rs	is_coarse_container	26341be1
+
+ndx01bed	8jcq4knb:src/dangling.rs	refuse_coarse_parent_ties	f936e891
+
+np2ack4x	8jcq4knb:src/scope.rs	faced	f573b14e
+
+np2ack4x	8jcq4knb:src/scope.rs	named	2d4a471b
+
+nrfy8c0j	8jcq4knb:src/parts.rs	must_reach	a81ed309
+
+ntnf1ehg	8jcq4knb:tests/crate.rs	rust_analyzer_indexes_only_when_root_manifest_exists	b6b93958
+
+ntv0fvn7	8jcq4knb:src/bodies.rs	<BodiesLayer as Layer>::accept	60568e8b
+
+ntyvh2tq	8jcq4knb:src/dangling.rs	audit_dangling	5ca84c95
+
+nw43gchf	8jcq4knb:tests/crate.rs	skeleton_and_bodies_accept_refuse_omitted_stale_module_files	74581e0b
+
+p02rrcdj	8jcq4knb:src/bodies.rs	<BodiesLayer as RunsTasks<Crate>>::order	ca418efe
+
+p6baza31	8jcq4knb:src/comments.rs	<BuildDossier as Transform<CommentsShape>>::name	79da021f
+
+p6baza31	8jcq4knb:src/comments.rs	ABSTRACT_COST_DISCLAIMER	0a7692d3
+
+p6baza31	8jcq4knb:src/comments.rs	BUILD_DOSSIER	b828a84e
+
+p6baza31	8jcq4knb:src/comments.rs	BuildDossier	dcb08e81
+
+p6baza31	8jcq4knb:src/comments.rs	BuiltDossier	eb7d5193
+
+p6baza31	8jcq4knb:src/comments.rs	ClassifiedItem	6630c724
+
+p6baza31	8jcq4knb:src/comments.rs	ClassifyCtx	ea0f6ce9
+
+p6baza31	8jcq4knb:src/comments.rs	DossierData	c3b2ad1a
+
+p6baza31	8jcq4knb:src/comments.rs	MAX_PAGE_OUTLINE_BYTES	72ee1d04
+
+p6baza31	8jcq4knb:src/comments.rs	OverlappingPage	14a2da04
+
+p6baza31	8jcq4knb:src/comments.rs	OverlappingPages	48d70d4d
+
+p6baza31	8jcq4knb:src/comments.rs	PageVocab	ca86419b
+
+p6baza31	8jcq4knb:src/comments.rs	RawItem	deadbd6e
+
+p6baza31	8jcq4knb:src/comments.rs	ScopedCost	86ab48c0
+
+p6baza31	8jcq4knb:src/comments.rs	build_dossier	efb30bd7
+
+p6baza31	8jcq4knb:src/comments.rs	classify_item	a688a281
+
+p6baza31	8jcq4knb:src/comments.rs	collapse_inline	80f1ebac
+
+p6baza31	8jcq4knb:src/comments.rs	collect_dossier_data	6519d200
+
+p6baza31	8jcq4knb:src/comments.rs	collect_module_items	4565650f
+
+p6baza31	8jcq4knb:src/comments.rs	collect_overlapping_pages	beb45e40
+
+p6baza31	8jcq4knb:src/comments.rs	collect_own_nodes	5e504b39
+
+p6baza31	8jcq4knb:src/comments.rs	collect_scoped_costs	4537ee1b
+
+p6baza31	8jcq4knb:src/comments.rs	compute_file_digests	5952eeb2
+
+p6baza31	8jcq4knb:src/comments.rs	dossier_path	546b454a
+
+p6baza31	8jcq4knb:src/comments.rs	dossier_path_for_task	5cbcc41a
+
+p6baza31	8jcq4knb:src/comments.rs	existing_dossiers	5f7dd95a
+
+p6baza31	8jcq4knb:src/comments.rs	expand_file_nodes	4fc08e8d
+
+p6baza31	8jcq4knb:src/comments.rs	extract_page_vocab_excerpt	d45ba013
+
+p6baza31	8jcq4knb:src/comments.rs	format_cited_rules	456c97d5
+
+p6baza31	8jcq4knb:src/comments.rs	hash_dossier_nodes_and_facts	5d6cc204
+
+p6baza31	8jcq4knb:src/comments.rs	is_boundary_via	ef7a541e
+
+p6baza31	8jcq4knb:src/comments.rs	ledger_row_in_scope	f3f56315
+
+p6baza31	8jcq4knb:src/comments.rs	module_dossier_path_for	8c1db15f
+
+p6baza31	8jcq4knb:src/comments.rs	partition_ledger	82aa0b4d
+
+p6baza31	8jcq4knb:src/comments.rs	read_outline_fallback	143a38bb
+
+p6baza31	8jcq4knb:src/comments.rs	read_overlapping_page_vocab	e4fafa8f
+
+p6baza31	8jcq4knb:src/comments.rs	render_abstract_costs	41b6d405
+
+p6baza31	8jcq4knb:src/comments.rs	render_assumptions_and_undecided	eb95ca30
+
+p6baza31	8jcq4knb:src/comments.rs	render_attention_map	bce1cf0e
+
+p6baza31	8jcq4knb:src/comments.rs	render_boundary_contracts	774526fe
+
+p6baza31	8jcq4knb:src/comments.rs	render_dossier_markdown	4456a627
+
+p6baza31	8jcq4knb:src/comments.rs	render_must_check	31bc89ff
+
+p6baza31	8jcq4knb:src/comments.rs	render_overlapping_pages	e34d1a04
+
+p6baza31	8jcq4knb:src/comments.rs	render_reference_only	b1302398
+
+p6baza31	8jcq4knb:src/comments.rs	render_tolerated_costs	148eebae
+
+p6baza31	8jcq4knb:src/comments.rs	short_node_name	a7339f68
+
+p6baza31	8jcq4knb:src/comments.rs	stamp_path_for	a6a5c22d
+
+p6baza31	8jcq4knb:src/comments.rs	truncate_utf8	4a6dcd0e
+
+pg90mr0a	8jcq4knb:src/scope.rs	ChangeScope::holds	a33a228a
+
+pnqy1aaz	8jcq4knb:src/krate.rs	MAX_OVERFLOW_POINTERS	ba763018
+
+pvhdqrg6	8jcq4knb:src/comments.rs	COMMENTS_ROOM	78b391f4
+
+q3bp514s	8jcq4knb:src/context.rs	CandidateTier	a2691433
+
 q3c64adn	8dwepmsg:src/resolve.rs	Entry::gone	8e56816b
+
+q62pgh88	8jcq4knb:src/krate.rs	Crate::load_ties	71b7fdfe
+
+q6ekw30t	8jcq4knb:src/bodies.rs	<BodiesLayer as ReadsEdits<Crate>>::removal_carries_back	fb972a3c
+
+qfkx8gb6	8jcq4knb:src/hygiene.rs	APP_RS	6bd0b3f0
+
+qfkx8gb6	8jcq4knb:src/hygiene.rs	CARGO_TOML	45a1cba1
+
+qfkx8gb6	8jcq4knb:src/hygiene.rs	LIB_RS	f28a05bf
+
+qfkx8gb6	8jcq4knb:src/hygiene.rs	MAIN_RS	cb8cb884
+
+qfkx8gb6	8jcq4knb:src/hygiene.rs	is_lint_root_file	655920b5
+
+qfkx8gb6	8jcq4knb:src/hygiene.rs	is_manifest_file	04b2c60b
+
+qfkx8gb6	8jcq4knb:src/hygiene.rs	manifest_lint_levels	b45388c2
+
+qfkx8gb6	8jcq4knb:src/hygiene.rs	read_lint_root	f16a936f
+
+qfp1rq49	8jcq4knb:tests/crate.rs	a_map_result_placing_a_node_below_a_folder_no_module_holds_is_refused	76b9e141
+
+qghg4vpk	8jcq4knb:src/bodies.rs	refuse_dropped_crate_lints	b773ce0a
+
+qghg4vpk	8jcq4knb:src/hygiene.rs	as_str_set	b1ffd67b
+
+qghg4vpk	8jcq4knb:src/hygiene.rs	check_crate_lint_target	447f49e3
+
+qghg4vpk	8jcq4knb:src/hygiene.rs	downgrade_note	1967f352
+
+qpfwx092	8jcq4knb:src/scope.rs	ChangeScope::refuse_unasked	6c708d68
+
+qpfwx092	8jcq4knb:src/scope.rs	ChangeScope::tests_out_of_scope	541e8536
+
+qqd1gk1r	8jcq4knb:src/hygiene.rs	check_crate_lint_target	447f49e3
+
+qs2kyxvp	8jcq4knb:tests/crate.rs	bodies_back_brief_includes_call_context_and_accept_refuses_silent_public_noop	37ee0d75
+
+qxg75hec	8jcq4knb:src/krate.rs	Crate::has_impl_sources	815cc13a
+
+qxg75hec	8jcq4knb:src/krate.rs	Crate::holds_module	3f69fafb
+
+qxg75hec	8jcq4knb:src/krate.rs	Crate::is_found	9383fcaf
+
+qxg75hec	8jcq4knb:src/krate.rs	Crate::mark_found	51889898
+
+qxg75hec	8jcq4knb:src/krate.rs	Crate::modules	fd228365
+
+qxg75hec	8jcq4knb:src/krate.rs	Crate::scan_sources	64348c6f
+
+qxg75hec	8jcq4knb:src/krate.rs	Crate::src_submodules	856ffcfe
+
+r5e22pbt	8jcq4knb:src/hygiene.rs	REQUIRED_FORBID_LINTS	ddea430a
+
+rbrj7e1w	8jcq4knb:src/context.rs	MAX_LINES_PER_CRATE	c3f7fef5
+
+rmtd5whw	8jcq4knb:src/ties.rs	Candidates	c4105c75
+
+rnbxf552	8jcq4knb:tests/crate.rs	a_carries_row_of_a_check_names_a_dead_item	40124747
+
+rvb9vewh	8jcq4knb:src/hygiene.rs	CostTableScan	86dd7dfa
+
+rvb9vewh	8jcq4knb:src/hygiene.rs	CostTableScan::visit	4305d8c0
+
+rvb9vewh	8jcq4knb:src/hygiene.rs	CostTableScan::visit_path	e02c1af9
+
+rvb9vewh	8jcq4knb:src/hygiene.rs	FLAT_COLLECTION_TYPES	e110f14b
+
+rvb9vewh	8jcq4knb:src/hygiene.rs	INDEXED_MAP_TYPES	3735c480
+
+rvb9vewh	8jcq4knb:src/hygiene.rs	LocalTypeDef	2a127f57
+
+rvb9vewh	8jcq4knb:src/hygiene.rs	TRANSPARENT_WRAPPERS	75e62af9
+
+rvb9vewh	8jcq4knb:src/hygiene.rs	collect_crate_type_defs	1d2bc8a5
+
+rvb9vewh	8jcq4knb:src/hygiene.rs	collect_type_defs_from	c4c6466d
+
+rvb9vewh	8jcq4knb:src/hygiene.rs	cost_budget_nodes	0efdcf22
+
+rvb9vewh	8jcq4knb:src/hygiene.rs	cost_table_nodes	a017c1e1
+
+rvb9vewh	8jcq4knb:src/hygiene.rs	is_index_scalar	fe329506
+
+rvb9vewh	8jcq4knb:src/hygiene.rs	is_multi_field_local_struct	3de193a8
+
+rvb9vewh	8jcq4knb:src/hygiene.rs	peel_wrapper_name	133ed217
+
+rvb9vewh	8jcq4knb:src/hygiene.rs	push_cost_guidance	c5ff3551
+
+rvb9vewh	8jcq4knb:src/hygiene.rs	resolve_cost_table_structs	4163b374
+
+rvb9vewh	8jcq4knb:src/hygiene.rs	type_mentions_usize	5115fed5
+
+s0w839rj	8jcq4knb:src/krate.rs	Crate::declared_words	15d56fb1
+
+s0w839rj	8jcq4knb:src/krate.rs	Crate::mod_lines_refused	3aad9a88
+
+s0w839rj	8jcq4knb:src/krate.rs	Crate::mod_lines_refused_with	0815be54
+
+s2yf77wq	8jcq4knb:src/comments.rs	CommentsShape	10412d81
+
+s2yf77wq	8jcq4knb:src/comments.rs	CommentsShape::dossier_digest	3c0ef3d0
+
+s2yf77wq	8jcq4knb:src/comments.rs	CommentsShape::empty	d8878a8b
+
+s2yf77wq	8jcq4knb:src/comments.rs	CommentsShape::file_of_unit	56e56378
+
+s2yf77wq	8jcq4knb:src/comments.rs	CommentsShape::from_over	61b4f150
+
+s2yf77wq	8jcq4knb:src/comments.rs	CommentsShape::has_unit	c97915e8
+
+s2yf77wq	8jcq4knb:src/comments.rs	CommentsShape::krate	bdb3cb5a
+
+s2yf77wq	8jcq4knb:src/comments.rs	CommentsShape::prod_digest	0b1ba1c1
 
 s74yfhc8	8dwepmsg:src/ties/table.rs	TiesEditing::restamp_same	8d248de0
 
+s7d6e5hq	8jcq4knb:src/bodies.rs	BodiesLayer::new	0aa8d32e
+
+s7d6e5hq	8jcq4knb:src/cli_docs.rs	CliDocsLayer::new	51d38f2e
+
+s7d6e5hq	8jcq4knb:src/comments.rs	CommentsLayer::new	fc31c1f8
+
+s7d6e5hq	8jcq4knb:src/module_map.rs	ModuleMap::new	2e978368
+
+s7d6e5hq	8jcq4knb:src/skeleton.rs	Skeleton::new	c449460a
+
+s7d6e5hq	8jcq4knb:src/ties.rs	Ties::new	36380c63
+
+sfz8yn6y	8jcq4knb:src/hygiene.rs	check_crate_lint_target	447f49e3
+
+sqrbcdw6	8jcq4knb:tests/crate.rs	bodies_order_has_zero_content_cycles_with_lib_rs_and_parent_modules	ba614770
+
+sy49njh0	8jcq4knb:src/target.rs	CODE_LANGS	17bedf5b
+
+sy49njh0	8jcq4knb:src/target.rs	LANG	2997f5d2
+
+sycc1cd6	8jcq4knb:src/skeleton.rs	code_type_constructs_target	3acdf649
+
+sycc1cd6	8jcq4knb:src/skeleton.rs	field_list_has_private	1617c0c5
+
+sycc1cd6	8jcq4knb:src/skeleton.rs	fn_returns_target	39624a53
+
+sycc1cd6	8jcq4knb:src/skeleton.rs	struct_derives_default	7bb59ac5
+
+sycc1cd6	8jcq4knb:src/skeleton.rs	struct_has_private_field	d17a9ab7
+
+sycc1cd6	8jcq4knb:src/skeleton.rs	unconstructible_struct_names	bf0f6413
+
+t0q43229	8jcq4knb:tests/crate.rs	submodule_placement_without_lib_rs_synthesizes_lib_rs	310f4dca
+
+tdg4x8tm	8jcq4knb:src/context.rs	ExportKind	f784a27f
+
+tdg4x8tm	8jcq4knb:src/context.rs	ExportResolver::classify_code_item	ed16b241
+
+tdg4x8tm	8jcq4knb:src/context.rs	fallback_kind	29172aa1
+
+tdg4x8tm	8jcq4knb:src/context.rs	rename_export_kind	c9fdfc19
+
 tmpne4jm	8dwepmsg:src/confirmed.rs	<ConfirmedTable as Print>::print	17173164
+
+v3gyfck6	8jcq4knb:src/bodies.rs	<BodiesLayer as Layer>::edits	3d8c9374
+
+v3gyfck6	8jcq4knb:src/bodies.rs	<BodiesLayer as ReadsEdits<Crate>>::units_of_edit	b803d2be
+
+v9kh6b4w	8jcq4knb:src/hygiene.rs	LintTarget	b5b5cb2c
+
+v9kh6b4w	8jcq4knb:src/hygiene.rs	refuse_missing_crate_lints	97ab20e3
+
+v9kh6b4w	8jcq4knb:src/hygiene.rs	refuse_missing_crate_lints_impl	5de3ccd8
+
+v9kh6b4w	8jcq4knb:src/hygiene.rs	refuse_missing_crate_lints_in_tree	5a52b17b
+
+vbsdj5bk	8jcq4knb:tests/crate.rs	the_ties_pass_writes_answered_carries_row_asks_unanswered_and_skips_nested_nodes	6d3d409b
+
+vcerpqs6	8jcq4knb:src/krate.rs	Crate::collect_scoped_fair_excerpts	3ed58a72
+
+vcerpqs6	8jcq4knb:src/krate.rs	Crate::push_scoped_fair_excerpts	f580490c
+
+vcerpqs6	8jcq4knb:src/krate.rs	ScopedFairExcerpt	8a21bad6
+
+vcerpqs6	8jcq4knb:src/module_map.rs	NodeGraphEntry	09446bc6
+
+vcerpqs6	8jcq4knb:src/module_map.rs	SectionRefs	3a8f33cb
+
+vcerpqs6	8jcq4knb:src/module_map.rs	TYPE_REF_GRAPH_MAX_BYTES	67dccf61
+
+vcerpqs6	8jcq4knb:src/module_map.rs	TYPE_REF_GRAPH_MAX_ENTRIES	8a315ef9
+
+vcerpqs6	8jcq4knb:src/module_map.rs	collect_node_graph_entry	656f304a
+
+vcerpqs6	8jcq4knb:src/module_map.rs	count_external_rules	2a379104
+
+vcerpqs6	8jcq4knb:src/module_map.rs	format_count	88ec506c
+
+vcerpqs6	8jcq4knb:src/module_map.rs	format_node_meta	a673a8ef
+
+vcerpqs6	8jcq4knb:src/module_map.rs	format_weight_summary	87790b62
+
+vcerpqs6	8jcq4knb:src/module_map.rs	is_type_decl	2f6d0aff
+
+vcerpqs6	8jcq4knb:src/module_map.rs	push_type_reference_graph	2232add9
+
+vcerpqs6	8jcq4knb:src/module_map.rs	render_type_reference_graph	852f5730
+
+vwm29gg4	8jcq4knb:tests/crate.rs	bodies_accept_shape_only_ripple_skips_preexisting_gone_node_debt	e8eefae9
+
+w0fj6pd0	8jcq4knb:tests/crate.rs	the_skeleton_refuses_a_restricted_field_that_does_not_reach_the_cousin_module_reading_it	2a350d3c
+
+w1z839hc	8jcq4knb:src/bodies.rs	ROOM	8c435905
 
 w4ssvb0j	8dwepmsg:src/confirmed.rs	<ConfirmedTable as Format>::read	e91abaa2
 
+w73vvye0	8jcq4knb:src/dangling.rs	scan_file_items	fd9a0dc4
+
+w973v687	8jcq4knb:src/bodies.rs	FORBIDDEN_ORACLE_LEAK_TOKENS	d64d0465
+
+w973v687	8jcq4knb:src/bodies.rs	format_back_symbol_context	e065030e
+
+w973v687	8jcq4knb:src/bodies.rs	is_ripple_only	dbbe57ce
+
+w973v687	8jcq4knb:src/bodies.rs	push_back_edit_context	0e6c1351
+
+w973v687	8jcq4knb:src/bodies.rs	push_back_edit_context::MAX_BACK_SYMBOL_LINES	a9aa574f
+
+w973v687	8jcq4knb:src/bodies.rs	refuse_back_noop_public_edit	4668bfc8
+
+w9wvd8a4	8jcq4knb:src/manifest.rs	<Links as Has<MayCarry>>::FACTS	65286a04
+
+w9wvd8a4	8jcq4knb:src/manifest.rs	<Patch as Has<MayCarry>>::FACTS	fe214981
+
+w9wvd8a4	8jcq4knb:src/manifest.rs	<Path as Has<MayCarry>>::FACTS	65286a04
+
+w9wvd8a4	8jcq4knb:src/manifest.rs	<ProcMacro as Has<MayCarry>>::FACTS	fe214981
+
+w9wvd8a4	8jcq4knb:src/manifest.rs	<Registry as Has<MayCarry>>::FACTS	65286a04
+
+w9wvd8a4	8jcq4knb:src/manifest.rs	<Replace as Has<MayCarry>>::FACTS	fe214981
+
+w9wvd8a4	8jcq4knb:src/manifest.rs	<Script as Has<MayCarry>>::FACTS	65286a04
+
+w9wvd8a4	8jcq4knb:src/manifest.rs	MayCarry	c423921d
+
+wan41d80	8jcq4knb:tests/crate.rs	module_map_refuses_none_tie_on_owned_pub_api_node	9942bbdf
+
+wbdceskk	8jcq4knb:src/krate.rs	AGENTS_TESTS	7972eebb
+
+wbdceskk	8jcq4knb:src/krate.rs	Crate::agents_tests_brief	b65cd137
+
+wbdceskk	8jcq4knb:src/krate.rs	Crate::is_integration_test_file	2089cd20
+
+wbdceskk	8jcq4knb:src/krate.rs	Crate::tied_at	b34290ea
+
+wbdceskk	8jcq4knb:src/krate.rs	Crate::verify_module	21d1f478
+
+wbdceskk	8jcq4knb:src/krate.rs	Crate::verify_writes_tests	069b1730
+
+wbdceskk	8jcq4knb:src/krate.rs	TestsBy	4884af7c
+
+wc9xwxgv	8jcq4knb:src/krate.rs	Crate::owes_item	0ea28759
+
+wh0nagbd	8jcq4knb:tests/crate.rs	module_map_refuses_empty_result_for_unplaced_stale_nodes	cedfe6ed
+
+wh3t03v5	8jcq4knb:src/scope.rs	ChangeScope::judges	0bff4f0f
+
+wh3t03v5	8jcq4knb:src/scope.rs	ChangeScope::refuse_surface	0c6c22ce
+
+wh3t03v5	8jcq4knb:src/scope.rs	refuse	ce05eebc
+
+whg5err9	8jcq4knb:tests/crate.rs	a_crate_with_both_roots_keeps_a_module_under_the_root_that_declares_it_and_a_new_one_in_the_library	da5ad185
+
+wmkbfnzy	8jcq4knb:tests/crate.rs	skeleton_audits_adopted_rust_crates_with_one_pass_policy_and_tree_paths	ad4a4b27
+
+wnd453dj	8jcq4knb:src/module_map.rs	StatedPlacement::refuse_placed_none	bfa196c1
+
+wnd453dj	8jcq4knb:src/module_map.rs	StatedPlacement::refuse_unplaced	1fc6c52d
+
+wvgrqe6b	8jcq4knb:src/bodies.rs	<BodiesLayer as Layer>::noted	ed9ef16a
+
+wvgrqe6b	8jcq4knb:src/krate.rs	Crate::compute_governing	86f7f841
+
+wvgrqe6b	8jcq4knb:src/krate.rs	Crate::governing_at	47ce3b67
+
+x827ytkz	8jcq4knb:src/krate.rs	Crate::has_pub_boundary	f69774dd
+
+x827ytkz	8jcq4knb:src/krate.rs	PubBoundary	aef48c33
+
+xmv4xsfd	8jcq4knb:src/skeleton.rs	tie_answered	c880f3ff
+
+xmv4xsfd	8jcq4knb:src/skeleton.rs	tie_answered_across_siblings	9a4ddff8
+
+xmv4xsfd	8jcq4knb:src/ties.rs	Answers	3c27fafd
+
+xmv4xsfd	8jcq4knb:src/ties.rs	Answers::tie	24a58640
+
+xmv4xsfd	8jcq4knb:src/ties.rs	Answers::tie_recording	7496da94
+
+xmv4xsfd	8jcq4knb:src/ties.rs	TieRecording	37c70d96
+
+xzbsj56g	8jcq4knb:src/krate.rs	MAX_INLINE_FAIR_BYTES	e06c2eea
+
+y146fa9a	8jcq4knb:src/hygiene.rs	REQUIRED_DENY_LINTS	b6bb7f7b
+
+y1zbybza	8jcq4knb:tests/crate.rs	a_crate_test_a_verify_s_agents_write_is_no_module_of_the_crate	c99ce02e
+
+y2hvcjfc	8jcq4knb:tests/crate.rs	a_registry_dependency_not_named_by_imports_is_a_warning	186d3b03
+
 y89bjga2	8dwepmsg:src/confirmed.rs	row	ae62f204
+
+yaecksjw	8jcq4knb:src/comments.rs	<BuildDossier as Transform<CommentsShape>>::run	5e13d50a
+
+ycbb4amd	8jcq4knb:src/skeleton.rs	BACK	4ec5ff4f
+
+ycbb4amd	8jcq4knb:src/skeleton.rs	COPIES_KEPT	eeec005c
+
+ycbb4amd	8jcq4knb:src/skeleton.rs	WRITE	402f9bac
+
+ycbb4amd	8jcq4knb:src/skeleton.rs	WRITE_MANIFEST	ef88836a
+
+ycbb4amd	8jcq4knb:src/skeleton.rs	accept_sibling_copies	460ef5ce
+
+ycbb4amd	8jcq4knb:src/skeleton.rs	check_skeleton_crate_lints	f722fc71
+
+ycbb4amd	8jcq4knb:src/skeleton.rs	collect_crate_pub_methods	939c95f4
+
+ycbb4amd	8jcq4knb:src/skeleton.rs	crate_rust_edition	7950514a
+
+ycbb4amd	8jcq4knb:src/skeleton.rs	push_internal_interface_guidance	e779f483
+
+ycbb4amd	8jcq4knb:src/skeleton.rs	refuse_missing_declared_pub_ops	dfa733c3
+
+ycbb4amd	8jcq4knb:src/skeleton.rs	refuse_private_internal_interface_in_skeleton	7517bf0a
+
+ycbb4amd	8jcq4knb:src/skeleton.rs	refuse_unconstructible_struct_in_skeleton	dd558c7f
+
+yegjpgfr	8jcq4knb:src/bodies.rs	TASK_ROOM	1cb33f9f
+
+yjqz01xj	8jcq4knb:src/context.rs	MAX_CORE_TYPES	aaa4ab7a
 
 ypm7jy6b	8dwepmsg:src/confirmed.rs	TiedItem	159c005e
 
+yza6a5eh	8jcq4knb:src/krate.rs	Answer	d1bb5b03
+
+yza6a5eh	8jcq4knb:src/krate.rs	Crate::answer	fa30d061
+
+yza6a5eh	8jcq4knb:src/krate.rs	Crate::answered	4f3a19ec
+
+yza6a5eh	8jcq4knb:src/parts.rs	<AnswerName as fmt::Display>::fmt	925e9b3d
+
+yza6a5eh	8jcq4knb:src/parts.rs	CONSTANTS	cc4fc231
+
+yza6a5eh	8jcq4knb:src/parts.rs	FUNCTIONS	cba0a1d7
+
+yza6a5eh	8jcq4knb:src/parts.rs	METHOD_KINDS	305ce219
+
+yza6a5eh	8jcq4knb:src/parts.rs	TESTS	c93c3542
+
+yza6a5eh	8jcq4knb:src/parts.rs	TYPES	235c23fa
+
+yza6a5eh	8jcq4knb:src/parts.rs	TYPE_KINDS	94c7ec18
+
+yza6a5eh	8jcq4knb:src/parts.rs	answer	f0984bd0
+
+yza6a5eh	8jcq4knb:src/parts.rs	named	9b8f9031
+
+z02bsntr	8jcq4knb:tests/crate.rs	skeleton_brief_strips_opaque_model_fields_op_bodies_and_private_helpers_while_bodies_keeps_them	bd40f426
+
 z317gfta	8dwepmsg:src/confirmed.rs	ConfirmedTable::looked	2ca52fe7
 
+z5h79fe3	8jcq4knb:src/cli_docs.rs	<CliDocsLayer as Layer>::accept	fdb67be2
+
+zdse9g1z	8jcq4knb:src/skeleton.rs	<Skeleton as Layer>::units	cb01cafb
+
+zdse9g1z	8jcq4knb:src/skeleton.rs	<Skeleton as RunsTasks<Crate>>::order	27a7eb1e
+
 zg60k460	8dwepmsg:src/ties/table.rs	TiesEditing::restamp_same	8d248de0
+
+zk7jx1kn	8jcq4knb:src/target.rs	CodeFinding	d26fd8ba
+
+zmzrkr1e	8jcq4knb:src/context.rs	dedup_preserve_order	dedf2e54
+
+zmzrkr1e	8jcq4knb:src/context.rs	select_prioritized_examples	1d6e363d
+
+ztrw3179	8jcq4knb:src/bodies.rs	<BodiesLayer as Audits<Crate>>::audits	240ffae2
+
+ztrw3179	8jcq4knb:src/bodies.rs	<BodiesLayer as Audits<Crate>>::consolidator_brief	9335f262
+
+ztrw3179	8jcq4knb:src/bodies.rs	<BodiesLayer as Audits<Crate>>::consolidator_path	ad7e07ea
+
+ztrw3179	8jcq4knb:src/bodies.rs	<BodiesLayer as Audits<Crate>>::critic_brief	8d90799e
+
+ztrw3179	8jcq4knb:src/bodies.rs	<BodiesLayer as Layer>::audits	413c83e9
+
+ztrw3179	8jcq4knb:src/bodies.rs	AUDIT_STANDARD	89e4ae71
+
+ztrw3179	8jcq4knb:src/cli_docs.rs	<CliDocsLayer as Audits<CliDocsShape>>::audits	25244f35
+
+ztrw3179	8jcq4knb:src/cli_docs.rs	<CliDocsLayer as Audits<CliDocsShape>>::consolidator_brief	e473c6a1
+
+ztrw3179	8jcq4knb:src/cli_docs.rs	<CliDocsLayer as Audits<CliDocsShape>>::consolidator_path	31428506
+
+ztrw3179	8jcq4knb:src/cli_docs.rs	<CliDocsLayer as Audits<CliDocsShape>>::critic_brief	fade191e
+
+ztrw3179	8jcq4knb:src/cli_docs.rs	<CliDocsLayer as Audits<CliDocsShape>>::policy	505007c6
+
+ztrw3179	8jcq4knb:src/cli_docs.rs	<CliDocsLayer as Layer>::audits	6c7a9eb7
+
+ztrw3179	8jcq4knb:src/cli_docs.rs	CLI_CRITIC_FOCUS	fe38ae5f
+
+ztrw3179	8jcq4knb:src/comments.rs	<CommentsLayer as Audits<CommentsShape>>::audits	c71f9df4
+
+ztrw3179	8jcq4knb:src/comments.rs	<CommentsLayer as Audits<CommentsShape>>::consolidator_brief	587cea35
+
+ztrw3179	8jcq4knb:src/comments.rs	<CommentsLayer as Audits<CommentsShape>>::consolidator_path	f2329715
+
+ztrw3179	8jcq4knb:src/comments.rs	<CommentsLayer as Audits<CommentsShape>>::critic_brief	2754b215
+
+ztrw3179	8jcq4knb:src/comments.rs	<CommentsLayer as Audits<CommentsShape>>::policy	505007c6
+
+ztrw3179	8jcq4knb:src/comments.rs	<CommentsLayer as Layer>::audits	bdd2ffe2
+
+ztrw3179	8jcq4knb:src/comments.rs	COMMENT_CRITIC_FOCUS	e0f67656
+
+ztrw3179	8jcq4knb:src/skeleton.rs	<Skeleton as Audits<Crate>>::audits	3ffd6c32
+
+ztrw3179	8jcq4knb:src/skeleton.rs	<Skeleton as Audits<Crate>>::consolidator_brief	b7dba829
+
+ztrw3179	8jcq4knb:src/skeleton.rs	<Skeleton as Audits<Crate>>::consolidator_path	f297daa1
+
+ztrw3179	8jcq4knb:src/skeleton.rs	<Skeleton as Audits<Crate>>::critic_brief	f24f3161
+
+ztrw3179	8jcq4knb:src/skeleton.rs	<Skeleton as Audits<Crate>>::policy	505007c6
+
+ztrw3179	8jcq4knb:src/skeleton.rs	<Skeleton as Layer>::audits	413c83e9
+
+ztrw3179	8jcq4knb:src/skeleton.rs	SKELETON_AUDIT_CHECKLIST	60cf86f0
+
+ztrw3179	8jcq4knb:src/skeleton.rs	is_stub_or_missing_src	883d8981
 
 2d7aypbd	35b12bba
 
