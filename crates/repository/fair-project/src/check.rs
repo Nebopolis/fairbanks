@@ -50,6 +50,7 @@ impl ProjectAt<'_> {
         let ties = self.ties_at()?.findings();
         let mut found: Vec<_> = ties.into_iter().map(StatedFinding::widen).collect();
         found.extend(self.confirmation_findings()?);
+        found.extend(self.reason_findings());
         found.extend(self.language.import_findings(self.design)?);
         Ok(found)
     }
