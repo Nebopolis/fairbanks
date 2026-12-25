@@ -1,0 +1,185 @@
+# fair
+via deliver.code { path = "../crates/repository/fair-project", adopted = true, lang = rust }
+use std.sets
+use language.base { BranchName, CommitId, CommitOrigin, JobHash, NodeKey, RepoPath }
+
+section commits_of_a_project
+
+pub enum Layout = native | tooled { design: DesignCommit? }
+
+pub type Read
+pub type View
+pub type CodeLine
+pub type DesignLine
+pub opaque record ProjectCommit[K] { id: CommitId }
+pub type ReadCommit = ProjectCommit[Read]
+pub type ViewCommit = ProjectCommit[View]
+pub type CodeCommit = ProjectCommit[CodeLine]
+pub type DesignCommit = ProjectCommit[DesignLine]
+pub record Laid { code: CodeCommit, design: DesignCommit }
+pub enum OnLine = code { commit: CodeCommit } | design { commit: DesignCommit }
+
+section reading_it
+
+pub opaque record Repository {
+  job: JobHash,
+  layout: Layout,
+  head: CodeCommit,
+  branch: BranchName?,
+  defaults: list[Tip]
+}
+  pub op open(dir: path, opening: Opening) → Result[Repository, ProjectError] ∈ Result[
+    Repository,
+    ProjectError
+  ] where (
+    match (start_of(opened_at(dir)), self)
+    | (_, Result.err { etc }) → true
+    | (Result.err { etc }, _) → false
+    | (Result.ok { value = @start }, Result.ok { @value }) → (
+      layout_starts(start, value.layout) ∧ value.head.id = opened_at(dir).head
+    )
+  )
+  pub op read_of(self, code: CodeCommit) → Result[ViewCommit, ProjectError] = (
+    match viewed(self.layout, code)
+    | none → refusal(ProjectRefused.no_design_branch)
+    | @view → Result.ok { value = view }
+  )
+  pub op laid(self, read: ViewCommit) → Result[Laid, ProjectError] = (
+    match split(self.layout, read)
+    | none → Result.err { error = ProjectError { why = ProjectFailed.not_a_view } }
+    | @laid → Result.ok { value = laid }
+  )
+  pub op line_of(self, commit: CommitId) → Result[OnLine, ProjectError] = placed(
+    on_line(self, commit, none)
+  )
+  pub op read_line(self, named: NamedLine) → Result[OnLine, ProjectError] = placed(
+    on_line(self, id_of(named.named), named.named)
+  )
+  pub op reach(self, commit: OnLine) → DefaultReach = reached(self.defaults, commit)
+  pub op unread_since(self, tip: ViewCommit, head: ViewCommit) → Unlanded
+    rule unread_since_gives_what_no_host_landed must then (
+      match (split(self.layout, tip), split(self.layout, head))
+      | (@from, @to) when from ≠ none ∧ to ≠ none → (
+        result.commits = unread_between(self.layout, from, to)
+      )
+      | _ → true
+    )
+  pub op landed_point(self, first: Laid) → Laid = (
+    match newest_landed(self)
+    | none → past_host_run(self, first)
+    | @mark → past_host_run(self, mark)
+  )
+  pub op fork(self, read: ViewCommit) → ViewCommit ∪ NoBase
+    rule fork_is_shared_with_a_default_branch must then (
+      match result
+      | ∈ NoBase → true
+      | @at ∈ ViewCommit → (
+        match (split(self.layout, at), split(self.layout, read))
+        | (@from, @to) when from ≠ none ∧ to ≠ none → (
+          reaches(to.code.id, from.code.id)
+          ∧ (∃ tip ∈ self.defaults · reaches(tip.commit, from.code.id))
+        )
+        | _ → false
+      )
+    )
+  pub op code_at(self, commit: CommitId) → Result[CodeCommit, ProjectError] = (
+    match self.layout is tooled ∧ is_design_commit(commit)
+    | true → Result.err { error = ProjectError { why = ProjectFailed.not_code } }
+    | false → Result.ok { value = ProjectCommit { id = commit } }
+  )
+    rule code_at_takes_no_view_and_no_design_for_code must then (
+      result is ok
+      ⇔ (
+        self.layout = Layout.native
+        ∨ (message_of(commit).design = none ∧ ¬ (∃ tip ∈ design_tips · reaches(tip, commit)))
+      )
+    )
+  pub op blame(self, path: RepoPath, line: int) → Blamed
+    rule blame_names_the_land_of_the_change must then (
+      result.landed = land_of(result.commit, design_line(self))
+    )
+  pub op reversed(self, commits: list[OnLine], onto: ViewCommit) → Reversed
+    rule reversed_stops_at_the_first_commit_it_cannot_take_back must then (
+      match result
+      | Reversed.gone { @commit } → (
+        commit ∈ commits
+        ∧ (on_line(self, id_of(commit), commit) = none ∨ parent_of(id_of(commit)) = none)
+      )
+      | Reversed.conflicts { @commit, @paths } → commit ∈ commits ∧ paths ≠ {}
+      | Reversed.clean { etc } → (∀ commit ∈ commits · on_line(self, id_of(commit), commit) ≠ none)
+    )
+  pub op marks(self) → Marks ∈ Marks
+  pub op at(self, commit: ReadCommit) → Snapshot ∈ Snapshot where self.files = files_of(commit.id)
+  pub op commit_of(self, files: Snapshot, onto: ViewCommit, message: NewMessage) → ReadCommit
+    rule commit_of_builds_the_files_on_the_view must then (
+      files_of(result.id) = files.files
+      ∧ parent_of(result.id) = onto.id
+      ∧ message_of(result.id) = parse(written(message))
+    )
+  pub op decide_finish(self, facts: FinishFacts) → Result[DesignFinish?, ProjectError] = (
+    match self.layout
+    | Layout.native → native_finish(facts)
+    | Layout.tooled { @design } → tooled_finish(facts, design)
+  )
+
+section writing_it
+
+pub record Started { repository: Repository, first_tip: ViewCommit? }
+pub interface Writer
+  op start(opening: Opening) → Started | refused { error: ProjectError }
+  op job_branch() → BranchName | refused { error: ProjectError }
+  op run_land(step: JournalStep) → LandRun | failed { error: ProjectError }
+  op end_land(MovedLand)
+  op drop_begun()
+  op reset_worktree(dir: path, commit: ReadCommit, local: LocalFiles)
+  op remove_worktree(dir: path)
+  op commit_local(message: CommitMessage?, paths: list[RepoPath]) → DesignCommit | refused {
+    error: ProjectError
+  }
+  op delete_job_refs(job: JobHash, held: JobRefs)
+  op finish_job(finish: DesignFinish?) → DesignFinished | refused { error: ProjectError }
+
+section promises
+
+pub rule r_heads_own_commit_is_on_the_job_branch must then (
+  ∀ repo ∈ Repository · on_line(repo, repo.head.id, none) = OnLine.code { commit = repo.head }
+)
+pub rule r_a_commit_of_a_line_is_one_its_tip_reaches must then (
+  ∀ repo ∈ Repository
+  · (
+    ∀ commit ∈ CommitId
+    · (
+      ∀ named ∈ OnLine?
+      · (
+        match on_line(repo, commit, named)
+        | none → true
+        | OnLine.code { commit = @it } → (
+          it.id = commit ∧ reaches(repo.head.id, commit) ∧ ¬ (named is design)
+        )
+        | OnLine.design { commit = @it } → (
+          it.id = commit
+          ∧ ¬ (named is code)
+          ∧ (match design_tip(repo.layout) | none → false | @tip → reaches(tip.id, commit))
+        )
+      )
+    )
+  )
+)
+pub rule r_a_caller_that_may_not_write_changes_nothing must then (
+  ∀ folder ∈ Folder · ∀ call ∈ ToolCall · folder.answer(call, false).written() = {}
+)
+pub rule r_a_lift_adds_only_to_a_design_its_printer_leaves_as_it_is must then (
+  ∀ folder ∈ Folder
+  · ∀ scope ∈ LiftScope · folder.lift(scope) is ok ⇒ folder.normalized().is_empty()
+)
+pub rule r_a_new_worktree_takes_the_main_checkouts_settings must then (
+  ∀ main ∈ WrittenMachine · Machine.read(none, main) = Machine.read(main, none)
+)
+pub rule r_code_nobody_can_find_settles_nothing must then (
+  ∀ compared ∈ Compared
+  · ∀ node ∈ NodeKey · lookup(compared.around, node) = none ⇒ ¬ compared.settles(node)
+)
+pub rule r_no_departure_a_worker_stated_is_forgotten must then (
+  ∀ first, again ∈ Submitted
+  · ∀ one ∈ again.departures.list · one ∈ first.departures.merge(again.departures).list
+)
