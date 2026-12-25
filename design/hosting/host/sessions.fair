@@ -1,7 +1,6 @@
 # fair
 use std.strings { decimal }
 use hosting.changes { ReviewerId, SeatId, TaskHolder }
-use language.base { Speaker }
 use service { Returns, SessionKind, SlotId }
 use workers.agent { Access }
 
@@ -57,7 +56,7 @@ rule r_only_the_reading_session_reads_the_edit must then (
 rule r_only_work_in_a_worktree_edits_one must then (
   ∀ w ∈ Who · w.access() = Access.edits_worktree ⇔ w = Who.serving ∨ w.kind() = SessionKind.worker
 )
-rule r_only_a_worker_owes_a_hand_back must then (
+rule r_all_but_a_persons_session_and_the_supervisor_owe_a_hand_back must then (
   ∀ w ∈ Who · w.returns() = none ⇔ w ∈ { Who.supervisor, Who.serving }
 )
 rule r_only_a_reviewer_and_the_supervisor_stay_off_the_worktrees must then (
@@ -90,17 +89,6 @@ fn who_of_slot(slot: SlotId) → Who
 section who_a_caller_is
 
 enum Caller = listed { who: Who, has_id: bool } | unrecorded_launch | person
-
-fn speaks_as(c: Caller) → Speaker?
-  | Caller.listed { who = Who.supervisor, etc } → Speaker.supervisor
-  | Caller.person → Speaker.person
-  | _ → none
-  rule r_a_person_and_the_supervisor_speak_for_themselves must when (
-    c = Caller.person ∨ (c is Caller.listed { @who } ∧ who = Who.supervisor)
-  ) then result = (match c | Caller.person → Speaker.person | _ → Speaker.supervisor)
-  rule r_no_worker_speaks_for_anyone must when (
-    c is Caller.listed { @who } ∧ who ≠ Who.supervisor
-  ) then result = none
 
 fn acts_for(c: Caller, serving: bool) → Who?
   | Caller.listed { @who, has_id = true }, _ → who

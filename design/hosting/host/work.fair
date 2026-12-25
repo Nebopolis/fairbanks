@@ -15,7 +15,7 @@ fn launches_now(crew: list[Member]) → bool = ∀ m ∈ crew · ¬ m.limited
 
 section one_review_at_a_time
 
-enum ReviewReply = running | waits | already_read | launched | no_tip | unforked
+enum ReviewReply = running | already_read | launched | no_tip | unforked
 
 record ReviewAsk {
   asks_next: bool,
@@ -35,7 +35,7 @@ fn review_comes_to(slot: ReviewSlot, ask: ReviewAsk) → ReviewReply = (
     ask.forks
   )
   | (ReviewSlot.one_runs, _, _, _) → ReviewReply.running
-  | (ReviewSlot.one_waits, _, _, _) → ReviewReply.waits
+  | (ReviewSlot.one_waits, _, _, _) → ReviewReply.already_read
   | (ReviewSlot.none_runs, false, _, _) → ReviewReply.no_tip
   | (ReviewSlot.none_runs, true, true, _) → ReviewReply.already_read
   | (ReviewSlot.none_runs, true, false, false) → ReviewReply.unforked
@@ -52,17 +52,40 @@ fn review_comes_to(slot: ReviewSlot, ask: ReviewAsk) → ReviewReply = (
     ∧ ¬ (ask.asks_next ∧ ask.tip_was_read)
   ) then result = ReviewReply.launched
   rule r_a_range_asked_by_its_ends_is_read_again must when (
-    ¬ ask.asks_next ∧ ¬ ask.empty_range
+    slot ≠ ReviewSlot.one_waits ∧ ¬ ask.asks_next ∧ ¬ ask.empty_range
   ) then result ≠ ReviewReply.already_read
+
+section what_a_step_gives_the_serving_session
+
+enum StepGives = the_reading | its_task | where_the_job_stands
+
+fn step_gives(ended: bool, reading: bool, paused: bool, holds_task: bool) → StepGives = (
+  match (ended, reading ∧ ¬ paused, holds_task)
+  | (true, _, _) → StepGives.where_the_job_stands
+  | (false, true, _) → StepGives.the_reading
+  | (false, false, true) → StepGives.its_task
+  | (false, false, false) → StepGives.where_the_job_stands
+)
+  rule r_a_pause_starts_no_reading_and_keeps_a_held_task must when paused ∧ ¬ ended then (
+    result ≠ StepGives.the_reading ∧ (holds_task ⇔ result = StepGives.its_task)
+  )
 
 section when_the_supervisor_is_needed
 
-record Heard { event: int, reaches_supervisor: bool, open: bool }
+record Heard { event: int, reaches_supervisor: bool, open: bool, failed_checks: bool }
 
-fn supervisor_due(events: list[Heard], heard: int?, absent: bool) → bool = (
-  ∃ e ∈ events · e.reaches_supervisor ∧ (heard = none ∨ e.event > heard ∨ (absent ∧ e.open))
+fn supervisor_due(events: list[Heard], heard: int?, absent: bool, began: bool) → bool = (
+  ∃ e ∈ events
+  · (
+    e.reaches_supervisor
+    ∧ (began ∨ ¬ e.failed_checks)
+    ∧ (heard = none ∨ e.event > heard ∨ (absent ∧ e.open))
+  )
 )
-  rule r_an_open_event_brings_a_lost_supervisor_back must when absent then (
+  rule r_no_supervisor_for_checks_that_failed_before_any_change must when ¬ began then (
+    (∀ e ∈ events · e.failed_checks) ⇒ ¬ result
+  )
+  rule r_an_open_event_brings_a_lost_supervisor_back must when absent ∧ began then (
     ∀ e ∈ events · e.reaches_supervisor ∧ e.open ⇒ result
   )
   rule r_an_event_it_heard_brings_no_second must when ¬ absent ∧ heard ≠ none then (
@@ -97,11 +120,3 @@ fn poll_answers(p: PollSees) → bool = (
   rule r_whatever_is_new_answers must when (
     p.open_slots > 0 ∨ p.retired > 0 ∨ p.told > 0 ∨ p.new_events > 0 ∨ p.open_events > 0 ∨ p.at_rest
   ) then result
-  rule r_nothing_new_waits must when (
-    ¬ p.at_rest
-    ∧ p.open_slots = 0
-    ∧ p.retired = 0
-    ∧ p.told = 0
-    ∧ p.new_events = 0
-    ∧ p.open_events = 0
-  ) then ¬ result

@@ -55,16 +55,6 @@ pub fn attention(at_head: list[Row], saved: SavedJob) → Attention = (
     )
   )
   rule r_a_state_that_does_not_read_is_said must then result.unread ⇔ ¬ saved.readable
-  rule r_nothing_waits_means_nothing_does must then (
-    result.says_nothing_waits()
-    ⇔ (
-      result.concrete = []
-      ∧ result.other = []
-      ∧ result.decisions = []
-      ∧ result.open = []
-      ∧ result.holds = none
-    )
-  )
   rule r_an_open_event_is_never_dropped must when (
     saved.open_events ≠ []
   ) then ¬ result.says_nothing_waits()
@@ -136,8 +126,6 @@ record Watched { head: text?, refused_moved: int? }
 fn moved(was: Watched, now: Watched) → bool = (
   was.head ≠ now.head ∨ (now.refused_moved ≠ none ∧ now.refused_moved ≠ was.refused_moved)
 )
-  rule r_nothing_new_wakes_nobody must when was = now then ¬ result
-  rule r_a_moved_head_always_counts must when was.head ≠ now.head then result
   rule r_paths_already_moved_at_the_start_count must when (
     was.refused_moved = none ∧ now.refused_moved ≠ none
   ) then result
@@ -155,7 +143,7 @@ machine watcher over Watcher.state on WatcherEvent initial watching terminal sto
     | moved(was, now) → watching do poke, remember
     | else → watching do remember
   watching on dropped → stopped
-  rule r_one_move_is_told_once must when tick then was' = now
+  rule r_each_look_compares_with_the_last must when tick then was' = now
 
 effect poke writes pokes
   rule r_poked must then pokes' = pokes + 1

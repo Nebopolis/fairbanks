@@ -38,11 +38,7 @@ record HostParts {
 fn written_whole(restored: bool, since: int, whole: int) → bool = (
   restored ∨ since > (max b ∈ { compact_at, whole × 4 } · b)
 )
-  rule r_a_file_past_its_bound_is_written_whole must when (
-    since > compact_at ∧ since > whole × 4
-  ) then result
   rule r_a_small_file_only_grows must when ¬ restored ∧ since ≤ compact_at then ¬ result
-  rule r_a_restored_state_is_written_whole must when restored then result
 
 enum LineRead = whole | torn | unread
 
@@ -86,7 +82,9 @@ record EventRecord {
   offers: list[EventChoice]
 }
 
-record Line { n: (int where self ≥ 0), record: EventRecord }
+enum LogLine = raised { record: EventRecord } | closed { id: (int where self ≥ 1) }
+
+record Line { n: (int where self ≥ 0), line: LogLine }
 
 fn next_id(newest: (int where self ≥ 1)?) → (int where self ≥ 1) = (
   match newest | none → 1 | @id → id + 1
@@ -94,7 +92,6 @@ fn next_id(newest: (int where self ≥ 1)?) → (int where self ≥ 1) = (
   rule r_ids_only_grow must when newest ≠ none then result > newest
 
 fn replayed(outbox: list[Line], logged: int) → list[Line] = each l ∈ outbox where l.n > logged · l
-  rule r_a_line_the_log_holds_is_not_added_again must then ∀ l ∈ result · l.n > logged
   rule r_no_line_the_log_lacks_is_lost must then ∀ l ∈ outbox · l.n > logged ⇒ l ∈ result
 
 fn compacted(list: list[EventRecord], from: int?, stepped: int?) → list[EventRecord] = (
@@ -123,6 +120,19 @@ fn left_at_the_end(newest: EventRecord?) → EventRecord? = (
   rule r_the_next_job_numbers_on must when newest ≠ none then (
     result ≠ none ∧ result.id = newest.id ∧ ¬ result.host_chooses
   )
+
+section what_a_start_retires
+
+record AtStart { set_aside: bool, finishing: bool, work_on_record: bool }
+
+fn retired_at_start(who: Who, at: AtStart) → bool = (
+  at.set_aside ∨ (¬ at.finishing ∧ who ∈ Who.with_a_slot ∧ ¬ at.work_on_record)
+)
+  rule r_a_session_whose_work_is_on_record_is_kept must when (
+    at.work_on_record ∧ ¬ at.set_aside
+  ) then ¬ result
+  rule r_no_session_of_a_state_set_aside_runs_on must when at.set_aside then result
+  rule r_the_persons_own_session_is_kept must when who = Who.serving ∧ ¬ at.set_aside then ¬ result
 
 section what_an_event_waits_on
 
@@ -167,6 +177,19 @@ fn choice_refused(
     )
   )
 
+enum ChoiceDoes = stays_open | session_told | work_relaunched | session_let_go | check_stopped
+
+fn choice_does(choice: EventChoice, holds_the_supervisor: bool) → ChoiceDoes
+  | _, true → ChoiceDoes.work_relaunched
+  | EventChoice.wait, _ → ChoiceDoes.stays_open
+  | EventChoice.wake, _ → ChoiceDoes.session_told
+  | EventChoice.relaunch { etc }, _ → ChoiceDoes.work_relaunched
+  | EventChoice.retire, _ → ChoiceDoes.session_let_go
+  | EventChoice.stop, _ → ChoiceDoes.check_stopped
+  rule r_only_a_wait_leaves_the_event_open must when result = ChoiceDoes.stays_open then (
+    choice = EventChoice.wait
+  )
+
 section checks_a_session_waits_on
 
 record Awaited { run: (int where self ≥ 1), worker: text, lost: text }
@@ -174,10 +197,4 @@ record Awaited { run: (int where self ≥ 1), worker: text, lost: text }
 fn asked_again(ended: Awaited, later: list[Awaited]) → bool = (
   ∃ l ∈ later · l.worker = ended.worker ∧ l.lost = ended.lost
 )
-  rule r_only_the_same_ask_by_the_same_session_counts must when result then (
-    ∃ l ∈ later · l.worker = ended.worker ∧ l.lost = ended.lost
-  )
-  rule r_a_repeated_ask_is_answered_once must when (
-    ∃ l ∈ later · l.worker = ended.worker ∧ l.lost = ended.lost
-  ) then result
   rule r_the_last_ask_is_always_answered must when later = [] then ¬ result

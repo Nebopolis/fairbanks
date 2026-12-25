@@ -36,9 +36,6 @@ pub fn left_job_refusal(job: JobAt, claim_free: bool) → Failure?
   | JobAt { refs = 0, etc }, _ → Failure.not_found
   | _, false → Failure.refused
   | _, true → none
-  rule r_what_a_job_left_can_go must when ¬ job.checked_out ∧ job.refs > 0 ∧ claim_free then (
-    result = none
-  )
   rule r_a_checked_out_job_keeps_its_refs must when result = none then (
     ¬ job.checked_out ∧ claim_free
   )

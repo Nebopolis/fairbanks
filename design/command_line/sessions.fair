@@ -25,7 +25,7 @@ enum ServeEvent =
   | start_failed via observed
   | socket_printed via observed
   | print_failed via observed
-  | host_finished via observed
+  | client_finished_it via observed
 record ServeRun {
   state: ServeState,
   asked: path?,
@@ -61,12 +61,12 @@ effect print_socket writes serve_run.printed
 machine run_serve over serve_run.state on ServeEvent initial starting terminal finished, failed otherwise stay
   starting on host_started → ServeState.bound do start_host
   starting on claim_held, start_failed → failed
-  ServeState.bound on host_finished → stay do note_end
+  ServeState.bound on client_finished_it → stay do note_end
   ServeState.bound on socket_printed
     | ended → finished do print_socket
     | else → serving do print_socket
   ServeState.bound on print_failed → failed do stop_host
-  serving on host_finished → finished
+  serving on client_finished_it → finished
   rule a_printed_socket_was_bound_first must then printed ≠ none ⇒ printed = bound_at
   rule a_served_host_answers_at_the_socket_asked must then (
     state ∈ { serving, finished } ⇒ printed ≠ none ∧ (fits_a_socket(asked) ⇒ printed = asked)
@@ -75,7 +75,7 @@ machine run_serve over serve_run.state on ServeEvent initial starting terminal f
     state ∈ { ServeState.bound, serving } ⇒ starts_paused = asked_paused
   )
   rule a_serve_that_fails_leaves_no_host must then state ∈ { starting, failed } ⇒ bound_at = none
-  rule a_host_that_ended_is_not_waited_for must then state = serving ⇒ ¬ ended
+  rule a_finish_before_the_print_is_not_waited_for must then state = serving ⇒ ¬ ended
   rule only_a_started_host_is_printed must then (
     state ∈ { starting, ServeState.bound, failed } ⇒ printed = none
   )
