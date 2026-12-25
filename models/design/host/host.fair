@@ -409,3 +409,214 @@ flow x37 → x63 { x61.d1, x61.d3 }
 flow x36 → x63 { x61.d2 }
 flow worker → x63 { x61.d4, x61.d5 }
 flow runtime → x63 { x61.d6 }
+section s6
+enum x70 = p1 | p2 | p3 | p4 | p5 | p6 | p7
+enum x71 = t1 | t2 | t3 | t4 | t5 | t6 | t7 | t8 | t9 | t10 | t11 | t12 | t13 | t14
+record Reader { v1: int, v2: int, v5: bool } where 0 ≤ v2 ∧ v2 ≤ v1
+record x72 {
+  x73: x70,
+  given: bool,
+  n1: int,
+  n2: int,
+  n3: int,
+  n4: int,
+  n8: bool,
+  n9: bool,
+  n10: int,
+  n11: bool,
+  w6: Reader
+} where (
+  0 ≤ n1
+  ∧ n1 ≤ n2
+  ∧ w6.v1 ≤ n2
+  ∧ 0 ≤ n3
+  ∧ n3 ≤ n2
+  ∧ -2 ≤ n4
+  ∧ (n9 ⇒ `given`)
+  ∧ -1 ≤ n10
+  ∧ n10 ≤ n2
+  ∧ (
+    x73 = p5
+    ∨ x73 = p6
+    ∨ n10 < 0
+    ∨ ((n11 ⇒ w6.v1 > 0) ∧ (n10 < n2 ⇒ w6.v1 = n2) ∧ (n10 = n2 ∧ ¬ n11 ⇒ ¬ `given`))
+  )
+  ∧ (x73 = p5 ∨ x73 = p6 ∨ (n4 ≤ w6.v1 ∧ (n8 ⇒ w6.v5) ∧ (w6.v5 ⇒ n8 ∨ w6.v1 > 0)))
+  ∧ (`given` ⇒ n3 = 0 ∧ (x73 = p6 ∨ ¬ n8) ∧ ¬ (x73 = p4))
+  ∧ (`given` ∧ ¬ (x73 = p6) ⇒ w6.v1 = n2 ∧ w6.v2 < n2 ∧ n4 < n2)
+  ∧ (
+    ¬ `given` ∧ ¬ (x73 = p5 ∨ x73 = p6)
+    ⇒ n3 = w6.v1 ∧ (w6.v2 = w6.v1 ∨ n4 = w6.v1 ∨ n8) ∧ (n4 ≤ 0 ∨ n4 = w6.v1)
+  )
+)
+component reader
+  via outside
+component x74
+  via outside
+component x75
+  var b: x72
+  machine m5 over b.x73 on x71 initial p1 terminal p5 otherwise stay
+    p1, p2, p3, p4 on t1 → p3 do l1
+    p7 on t1 → stay do l1
+    p1, p2, p3, p4, p7 on t14 → stay do l15
+    p1, p2, p3, p4, p7 on t12 when b.n10 ≥ 0
+      | b.n11 ∨ b.n10 < b.n2 → stay do l14
+      | else → stay do l11
+    p1, p2, p3, p4, p6, p7 on t8 when ¬ b.n9 → stay do l5
+    p1, p2, p3, p4, p6, p7 on t13 when b.given → stay do l12
+    p1, p2, p3 on t2 when b.given ∧ b.n1 = b.n2 ∧ ¬ b.n9 → p2 do l2
+    p7 on t2 when b.given ∧ b.n1 = b.n2 ∧ ¬ b.n9 → p1 do l2
+    p6 on t2 when b.given ∧ b.n1 = b.n2 ∧ ¬ b.n9 → stay do l7
+    p1, p2, p3, p4, p6, p7 on t3 when b.given ∧ b.n1 = b.n2 ∧ ¬ b.n9 → p5
+    p1, p2, p3, p4 on t11 → p2
+    p7 on t11 → p1
+    p1 on t4
+      | b.n9 → p7 do l10
+      | b.given → p7
+      | b.n8 → p4 do l13
+      | b.n3 > 0 → p4 do l8
+      | else → p4 do l3
+    p2 on t4 → p1
+    p3 on t4 → p7
+    p4 on t4 when b.n4 = 0 → p6
+    p1, p7 on t6 when b.n9 ∨ ¬ b.given
+      | b.n9 → stay do l10
+      | b.n8 → p1 do l13
+      | b.n3 > 0 → p1 do l8
+      | else → p1 do l3
+    p1, p2, p4, p7 on t7
+      | b.n9 → p6 do l10
+      | b.given → stay
+      | else → p6
+    p1, p2, p3, p4, p7 on t5
+      | b.n4 > 0 → stay do l4
+      | else → stay do l9
+    p1, p2, p3, p4, p7 on t10
+      | b.n9 → p6 do l10
+      | else → p6
+    p6 on t9 when ¬ b.given → p1 do l6
+    rule r70 must when x71.t5 ∧ b.n4 > 0 ∧ ¬ (b.x73 = p5 ∨ b.x73 = p6) then b.w6.v2' = b.n4
+    rule r71 must then b.n4' = -1 ∧ ¬ (b.n4 = -1) ⇒ b.w6.v1 = 0 ∧ ¬ b.w6.v5
+    rule r72 must then b.n4' > 0 ∧ ¬ (b.n4' = b.n4) ⇒ b.w6.v1 > 0
+    rule r90 must then b.n4' = -2 ∧ ¬ (b.n4 = -2) ⇒ b.w6.v5
+    rule r73 must when (
+      (x71.t4 ∨ x71.t6) ∧ b.x73 = p1 ∧ b.w6.v1 > 0 ∧ b.w6.v2 = b.w6.v1 ∧ ¬ b.w6.v5
+    ) then b.n4' = b.w6.v1
+    rule r91 must when x71.t4 ∧ b.x73 = p1 ∧ b.w6.v5 ∧ b.w6.v2 = b.w6.v1 then (
+      b.n4' = -2 ∨ (b.n4' = b.w6.v1 ∧ b.w6.v1 > 0)
+    )
+    rule r74 must when (
+      (x71.t4 ∨ x71.t7 ∨ x71.t13 ∨ x71.t12)
+      ∧ b.w6.v1 > b.w6.v2
+      ∧ ¬ (b.n4 = b.w6.v1)
+      ∧ ¬ b.w6.v5
+      ∧ ¬ (b.x73 = p5 ∨ b.x73 = p6)
+    ) then b.given'
+    rule r75 must when (x71.t4 ∨ x71.t6) ∧ b.x73 = p1 ∧ b.w6.v1 = 0 ∧ ¬ b.w6.v5 then b.n4' = -1
+    rule r76 must when x71.t1 ∧ ¬ (b.x73 = p5 ∨ b.x73 = p6) then b.w6.v1' > b.w6.v1 ∧ b.given'
+    rule r77 must when x71.t2 ∧ b.given ∧ b.n1 = b.n2 ∧ ¬ b.n9 ∧ ¬ (b.x73 = p5 ∨ b.x73 = p6) then (
+      b.n4' = b.n2 ∧ ¬ b.given'
+    )
+    rule r78 must when x71.t2 ∧ b.given ∧ b.n1 = b.n2 ∧ ¬ b.n9 then b.x73 = p6 ⇒ ¬ b.given'
+    rule r79 must when (x71.t2 ∨ x71.t3) ∧ b.given ∧ b.n1 < b.n2 then b.given' ∧ b.x73' = b.x73
+    rule r92 must when x71.t2 ∨ x71.t3 then b.n9 ⇒ b.given' ∧ b.x73' = b.x73
+    rule r83 must when x71.t3 ∧ ¬ (b.x73 = p5) then b.x73' = p5 ⇒ b.given
+    rule r84 must when x71.t8 ∧ b.given ∧ ¬ b.n9 ∧ ¬ (b.x73 = p5) then b.n1' = b.n2
+    rule r93 must when x71.t8 ∧ b.n9 then b.n1' = b.n1
+    rule r94 must when x71.t13 ∧ ¬ (b.x73 = p5) then b.n9' ⇔ b.given
+    rule r85 must when x71.t9 ∧ b.x73 = p6 ∧ ¬ b.given then b.x73' = p1 ∧ b.w6.v1' = 0 ∧ ¬ b.w6.v5'
+    rule r86 must when x71.t4 ∧ b.x73 = p4 then b.x73' = p6 ⇔ b.n4 = 0
+    rule r87 must when x71.t7 ∧ ¬ (b.x73 = p3 ∨ b.x73 = p5 ∨ b.x73 = p6) then (
+      b.x73' = p6 ⇔ ¬ b.given ∨ b.n9
+    )
+    rule r95 must when x71.t7 ∧ b.n9 ∧ ¬ (b.x73 = p3 ∨ b.x73 = p5 ∨ b.x73 = p6) then (
+      ¬ b.n9' ∧ b.given'
+    )
+    rule r97 must when x71.t1 ∧ ¬ (b.x73 = p5 ∨ b.x73 = p6) then b.n4' ≥ 0
+    rule r98 must when x71.t10 ∧ b.n9 ∧ ¬ (b.x73 = p5 ∨ b.x73 = p6) then ¬ b.n9' ∧ b.given'
+    rule r100 must when (
+      x71.t2 ∧ b.given ∧ b.n1 = b.n2 ∧ ¬ b.n9 ∧ ¬ (b.x73 = p5 ∨ b.x73 = p6)
+    ) then ¬ b.n8'
+    rule r101 must when x71.t14 ∧ ¬ (b.x73 = p5 ∨ b.x73 = p6) then b.n10' = b.n2
+    rule r102 must when x71.t12 ∧ b.n10 = b.n2 ∧ ¬ b.n11 ∧ ¬ (b.x73 = p5 ∨ b.x73 = p6) then b.n8'
+    rule r99 must when (x71.t4 ∨ x71.t6) ∧ b.x73 = p1 ∧ b.n9 then ¬ b.n9' ∧ b.given' ∧ b.n4' = b.n4
+    rule r96 must when x71.t12 ∧ b.n10 ≥ 0 ∧ ¬ (b.x73 = p5 ∨ b.x73 = p6) then (
+      b.w6.v5' ∧ b.w6.v1' = b.w6.v1
+    )
+  effect l1 writes b.n2, b.n3, b.n4, b.n8, b.n9, b.w6.v1, b.w6.v5, b.given
+    rule q70 must then (
+      b.n2' = b.n2 + 1
+      ∧ b.n3' = 0
+      ∧ b.n4' = (match b.n4 < 0 | true → 0 | false → b.n4)
+      ∧ ¬ b.n8'
+      ∧ ¬ b.n9'
+      ∧ b.w6.v1' = b.n2 + 1
+      ∧ ¬ b.w6.v5'
+      ∧ b.given'
+    )
+  effect l2 writes b.n3, b.n4, b.given
+    rule q71 must then b.n3' = b.n1 ∧ b.n4' = b.n1 ∧ ¬ b.given'
+  effect l3 writes b.n4
+    rule q72 must then b.n4' = -1
+  effect l4 writes b.w6.v2, b.n4
+    rule q73 must then b.w6.v2' = b.n4 ∧ b.n4' = 0
+  effect l5 writes b.n1
+    rule q74 must then b.n1' = b.n2
+  effect l6 writes b.n10, b.w6.v1, b.w6.v2, b.w6.v5, b.n3, b.n4, b.n8
+    rule q75 must then (
+      b.n10' = -1 ∧ b.w6.v1' = 0 ∧ b.w6.v2' = 0 ∧ ¬ b.w6.v5' ∧ b.n3' = 0 ∧ b.n4' = 0 ∧ ¬ b.n8'
+    )
+  effect l7 writes b.given
+    rule q76 must then ¬ b.given'
+  effect l8 writes b.n4
+    rule q77 must then b.n4' = b.n3
+  effect l9 writes b.n4
+    rule q78 must then b.n4' = 0
+  effect l10 writes b.n9
+    rule q79 must then ¬ b.n9'
+  effect l11 writes b.n8, b.n10, b.w6.v5
+    rule q84 must then b.n8' ∧ b.n10' = -1 ∧ b.w6.v5'
+  effect l12 writes b.n9
+    rule q85 must then b.n9'
+  effect l13 writes b.n4
+    rule q86 must then b.n4' = -2
+  effect l14 writes b.n10, b.w6.v5
+    rule q87 must then b.n10' = -1 ∧ b.w6.v5'
+  effect l15 writes b.n10, b.n11
+    rule q88 must then b.n10' = b.n2 ∧ (b.n11' ⇔ b.given)
+flow reader → x75 { x71.t1, x71.t4, x71.t5, x71.t9, x71.t12, x71.t14 }
+flow x74 → x75 { x71.t2, x71.t3, x71.t8, x71.t13 }
+flow runtime → x75 { x71.t6, x71.t7, x71.t10, x71.t11 }
+section s7
+enum x80 = o4 | o5
+enum x81 = i1 | i2 | i3 | i4
+record x86 { v3: int, v4: int } where 0 ≤ v4 ∧ v4 ≤ v3
+record x82 { x83: x80, n5: int, n6: int, n7: int, w7: x86 } where (
+  0 ≤ n6 ∧ n6 ≤ n5 ∧ 0 ≤ n7 ∧ n7 ≤ n6 ∧ w7.v3 = n5 ∧ (x83 = o4 ⇔ n5 = n6)
+)
+component x85
+  var e: x82
+  machine m6 over e.x83 on x81 initial o4 otherwise stay
+    o4, o5 on i1 → o5 do u10
+    o5 on i2
+      | e.n6 + 1 = e.n5 → o4 do u11
+      | else → stay do u11
+    o5 on i3
+      | e.n6 + 1 = e.n5 → o4 do u12
+      | else → stay do u12
+    o4, o5 on i4 when e.n7 > 0 → stay do u13
+    rule r80 must when x81.i4 ∧ e.n7 > 0 then e.w7.v4' = e.n7
+    rule r81 must when x81.i2 ∧ e.w7.v3 = e.n6 + 1 ∧ e.x83 = o5 then e.n7' = e.w7.v3
+    rule r82 must when x81.i2 ∧ e.w7.v3 = e.n6 + 2 then e.n7' < e.w7.v3 ∧ e.x83' = o5
+    rule r88 must when x81.i1 then e.w7.v3' > e.w7.v3 ∧ e.x83' = o5
+    rule r89 must when x81.i4 ∧ e.n7 = 0 then e.w7.v4' = e.w7.v4
+  effect u10 writes e.n5, e.w7.v3
+    rule q80 must then e.n5' = e.n5 + 1 ∧ e.w7.v3' = e.n5 + 1
+  effect u11 writes e.n6, e.n7
+    rule q81 must then e.n6' = e.n6 + 1 ∧ e.n7' = e.n6 + 1
+  effect u12 writes e.n6
+    rule q82 must then e.n6' = e.n6 + 1
+  effect u13 writes e.w7.v4, e.n7
+    rule q83 must then e.w7.v4' = e.n7 ∧ e.n7' = 0
+flow worker → x85 { x81.i1, x81.i4 }
+flow x74 → x85 { x81.i2, x81.i3 }
