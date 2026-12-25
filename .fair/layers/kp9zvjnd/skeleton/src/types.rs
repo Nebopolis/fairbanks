@@ -2,11 +2,17 @@
 //! a type of the language's core, a collection, an optional, a result, the
 //! type it holds, or nothing, each found by its whole path. Any other
 //! external type is an outside type of its crate, one node for each path,
-//! and a type the lift cannot read is an opaque type named for the place it
-//! stands.
+//! with as many type parameters as the code root's fullest use of it
+//! writes, and a type the lift cannot read is an opaque type named for the
+//! place it stands.
+
+use std::collections::BTreeMap;
 
 use fair_base::{CrateName, DesignPath, FolderPath, Name, NodePath};
-use fair_code::{CodeIdent, CodePath, CodeType, ExternalName, ItemKey, NameCase, Named, TypePath};
+use fair_code::{
+    CodeFiles, CodeIdent, CodePath, CodeSurface, CodeType, ExternalName, ItemKey, ItemShape,
+    NameCase, Named, TypePath,
+};
 use fair_lang::{MadeLine, MadeType};
 
 use crate::heads::qualified;
@@ -88,6 +94,9 @@ enum RustOwn {
     Optional,
     /// Its first argument on success, its second on failure.
     Result,
+    /// The `Result` of one of its modules: its first argument, or `()`, on success, and the error at
+    /// this path on failure.
+    ResultOf(&'static str),
     /// The type it holds, its first argument.
     Held,
     /// A trait whose values the design reads as a list of their `Item`.
@@ -141,6 +150,8 @@ const TABLE: &[(&str, RustOwn)] = &[
     ("option::Option", RustOwn::Optional),
     ("Result", RustOwn::Result),
     ("result::Result", RustOwn::Result),
+    ("io::Result", RustOwn::ResultOf("io::Error")),
+    ("fmt::Result", RustOwn::ResultOf("fmt::Error")),
     ("Box", RustOwn::Held),
     ("boxed::Box", RustOwn::Held),
     ("rc::Rc", RustOwn::Held),
@@ -177,6 +188,29 @@ const TABLE: &[(&str, RustOwn)] = &[
 /// Rust's own that the design reads as its own: matched by its whole path.
 fn rust_own(krate: &CrateName, path: &CodePath) -> Option<RustOwn> {
     todo!()
+}
+
+/// What a code root's shapes write of the types outside it: each one that is no type of the
+/// language's own, with the most type arguments a use of it writes.
+pub(crate) struct OutsideUses(BTreeMap<ExternalName, usize>);
+
+impl OutsideUses {
+    /// The uses in the shapes of the items the modules of `surface` hold in `code`.
+    pub(crate) fn of(code: &CodeFiles, surface: &CodeSurface) -> OutsideUses {
+        todo!()
+    }
+
+    /// The most type arguments a use of the type at `path` of `krate` writes.
+    fn most_args(&self, krate: &CrateName, path: &CodePath) -> usize {
+        todo!()
+    }
+
+    /// The name the node of the type at `path` of `krate` wants: the words of its whole path in
+    /// snake case, or, where the root names another type of the crate those words also spell, the path as Rust
+    /// writes it with `__` between its segments.
+    fn wanted(&self, krate: &CrateName, path: &CodePath) -> String {
+        todo!()
+    }
 }
 
 /// What a function's return type gives the design.
@@ -266,17 +300,18 @@ impl Lifting<'_> {
         todo!()
     }
 
-    /// How the node at `place` names the outside type at `path` of `krate`,
-    /// declared in the crate's outside folder where it is not yet, named
-    /// for its whole path: an opaque type, or a record of `arity` type
-    /// parameters with more than the design states. The package of the node imports the folder.
+    /// The outside type at `path` of `krate` with the arguments `args`, as the node at `place` names
+    /// it: declared in the crate's outside folder where no node there takes as many type parameters
+    /// yet, under the name [`OutsideUses`] gives its path, as an opaque type, or a record with those
+    /// parameters and more than the design states. Each argument its node takes and the code leaves
+    /// out is an opaque type. The package of the node imports the folder.
     fn outside_type(
         &mut self,
         krate: &CrateName,
         path: &CodePath,
-        arity: usize,
+        args: &[CodeType],
         place: &TypeAt,
-    ) -> NodePath {
+    ) -> MadeType {
         todo!()
     }
 
@@ -286,6 +321,16 @@ impl Lifting<'_> {
     fn result_type(&mut self, from: &FolderPath) -> NodePath {
         todo!()
     }
+}
+
+/// The type parameter at `at` of an outside type's record.
+fn outside_param(at: usize) -> Option<Name> {
+    todo!()
+}
+
+/// How many type parameters the first line `head` of a type's node declares, `pub record load[T0, T1] { etc }` two.
+fn params_of_head(head: &str) -> usize {
+    todo!()
 }
 
 /// `list[of]`.

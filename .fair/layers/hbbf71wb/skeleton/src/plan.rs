@@ -84,10 +84,10 @@ pub(crate) struct DocPlan {
 }
 
 impl DocPlan {
-    /// Reads a persisted plan from `files` at `path`; returns `None` when absent.
+    /// Reads the plan `files` keep for `target`; returns `None` when absent. The root page of a folder is its index, whatever the plan says of it.
     pub(crate) fn read(
         files: &dyn fair_base::Files,
-        path: &RepoPath,
+        target: &DocTarget,
     ) -> Result<Option<DocPlan>, LayerError> {
         todo!()
     }
@@ -156,6 +156,15 @@ fn build_topic_page(
     machine_owners: &BTreeSet<NodeKey>,
     used_ids: &mut BTreeSet<String>,
 ) -> PlannedPage {
+    todo!()
+}
+
+/// A section of the page `file` for each group of `group_items`, under headings and ids not used yet.
+fn topic_sections(
+    (file, used_headings, used_ids): (&str, &mut BTreeSet<String>, &mut BTreeSet<String>),
+    group_items: &[&DocItem],
+    machine_owners: &BTreeSet<NodeKey>,
+) -> Vec<PlannedSection> {
     todo!()
 }
 

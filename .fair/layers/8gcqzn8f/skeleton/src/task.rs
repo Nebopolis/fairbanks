@@ -348,14 +348,28 @@ impl TaskRun {
         todo!()
     }
 
-    /// Sends its handed result, the hand-back `of`, back with `refused`: its worker works on at `seat` where it still holds one, or it waits for a seat with `kept_commit` kept; once [`TASK_SEND_BACKS`] results have been sent back in this round, it escalates to `next_tier` on a fresh seat with `kept_commit` and `refused` when available, or else goes stuck on `refused` for a person with its worker's edits kept.
+    /// Its workers' edits as it stands: those of the result that waits to be judged, else those its worker started from.
+    fn held_edits(&self) -> Option<ReadCommit> {
+        todo!()
+    }
+
+    /// It goes stuck on `on` with its workers' edits kept, so a retry goes on from them.
+    fn stick(&mut self, on: crate::StuckOn) {
+        todo!()
+    }
+
+    /// It waits for a seat, whose worker starts from the edits its workers left, or from `current` where they left none.
+    fn reseat(&mut self, current: ReadCommit) {
+        todo!()
+    }
+
+    /// Sends its handed result, the hand-back `of`, back with `refused`: its worker works on at `seat` where it still holds one, or it waits for a seat with its edits kept; once [`TASK_SEND_BACKS`] results have been sent back in this round, it escalates to `next_tier` on a fresh seat with its edits and `refused` when available, or else goes stuck on `refused` for a person with its edits kept.
     fn send_back(
         &mut self,
         refused: Vec<crate::LayerWords>,
         seat: Option<SeatId>,
         of: Option<HandBack>,
         next_tier: Option<Tier>,
-        kept_commit: Option<ReadCommit>,
     ) -> SendBackOutcome {
         todo!()
     }
@@ -728,6 +742,9 @@ pub struct Handed {
     /// Worker files changed by submit-time formatting, as originally submitted.
     #[serde(default, skip_serializing_if = "Diff::is_empty")]
     pub originals: Diff,
+    /// Its changes on a commit, as [`Carrying::handed_edits`] keeps them, which its task goes on from wherever the result does not hold; none where it changed nothing the task writes.
+    #[serde(default)]
+    pub kept: Option<ReadCommit>,
     /// What it said with `done`.
     pub submitted: Submitted,
 }
@@ -887,8 +904,6 @@ pub(crate) struct Judged {
     discoveries: Vec<Discovery>,
     verdict: Verdict,
     merged: Option<ReadCommit>,
-    /// The worker's in-grant edits committed over the task's input when a worker result is sent back, so an escalated or unseated worker keeps them.
-    kept: Option<ReadCommit>,
     written: Vec<RepoPath>,
     /// Each carried unit's input digest from the work at the task's input.
     carried: BTreeMap<fair_layer::UnitKey, fair_base::Digest>,
@@ -952,8 +967,6 @@ pub(crate) struct BlockedUpstream {
     /// cites both a blocking upstream owner and a waiting downstream owner.
     pub(crate) extra_notes: Vec<(TaskId, crate::LayerWords)>,
     pub(crate) consumed_rows: Vec<Row>,
-    /// Its worker's edits in its grant, which it keeps while it waits.
-    pub(crate) kept: Option<ReadCommit>,
 }
 
 /// What a task's judge gives: a verdict, submit-time checks whose answers the task's record lacks, or an upstream block that grows/waits on the failing deliverable or sibling seam tile.
@@ -1152,6 +1165,21 @@ impl Carrying {
         repository: &Repository,
         task: TaskId,
     ) -> Option<Vec<RepoEntry>> {
+        todo!()
+    }
+
+    /// The edits a worker of `task` hands back, `diff` over `input` that `standing` holds, on a commit its task goes on from; none where it changed nothing the task writes. Its changes outside the task's grant, and of the tables no worker writes, are left out, unless the grant does not read or the language or a folder the host keeps takes none of the rest: then every change stays, for a later worker to mend.
+    ///
+    /// # Errors
+    /// Git does not read the input or write the commit.
+    pub fn handed_edits(
+        &self,
+        engine: &Engine,
+        repository: &Repository,
+        task: TaskId,
+        (input, standing): (&ReadCommit, &fair_project::Snapshot<'_>),
+        diff: &Diff,
+    ) -> Result<Option<ReadCommit>, CarryError> {
         todo!()
     }
 
@@ -1696,6 +1724,11 @@ fn sibling_seam_block(
     task: TaskId,
     grant: &[RepoEntry],
 ) -> Result<Option<SeamCheck>, CarryError> {
+    todo!()
+}
+
+/// What a worker wrote in `diff` that `grant` covers, but the tables no worker writes.
+fn granted_edits(diff: &Diff, grant: &[fair_base::RepoEntry]) -> Diff {
     todo!()
 }
 

@@ -24,10 +24,11 @@ pub(crate) struct Piece<'t> {
     text: &'t str,
 }
 
-/// One heading of a page: level, visible text, byte range of its text, and full line range.
+/// One heading of a page: level, its text as written, the text a reader sees of it, byte range of its text, and full line range.
 struct Heading<'t> {
     level: usize,
     text: &'t str,
+    shown: String,
     at: Range<usize>,
     lines: Range<usize>,
 }
@@ -90,6 +91,11 @@ impl<'t> Cut<'t> {
         todo!()
     }
 
+    /// Its sections under none of the headings `own`, each whole as its headings with their levels and texts, less any part under a heading of `own`.
+    pub(crate) fn sections_beside(&self, own: &BTreeSet<Cell>) -> Vec<Vec<(usize, &'t str, &str)>> {
+        todo!()
+    }
+
     /// Indices of pieces in `self` not held verbatim by `other`.
     pub(crate) fn differing(&self, other: &Cut<'_>) -> Vec<usize> {
         todo!()
@@ -110,8 +116,13 @@ pub(crate) fn heading_anchors(page: &str) -> Vec<(usize, String, String)> {
     todo!()
 }
 
-/// Set of every valid `#anchor` slug in `page`.
-pub(crate) fn heading_slugs(page: &str) -> BTreeSet<String> {
+/// Every `#anchor` of `page`: each heading's slug, and each `id` or `name` its HTML marks a place with.
+pub(crate) fn page_anchors(page: &str) -> BTreeSet<String> {
+    todo!()
+}
+
+/// The places `html`, raw HTML of a page, marks with an `id` or a `name`.
+fn html_marks(html: &str) -> Vec<String> {
     todo!()
 }
 
@@ -126,7 +137,7 @@ pub(crate) fn extract_fences(page: &str) -> Vec<CodeFence> {
 }
 
 /// Checks Markdown structural hygiene: unbalanced code fences, multiple H1 titles, or leaked
-/// paths the host keeps: the shared folder's and the design's `meta/ties.tsv`.
+/// paths of the shared folder, which the host keeps. The design's tables are a person's to commit, so a page may name them.
 pub(crate) fn hygiene_problems(file: &str, page: &str) -> Vec<String> {
     todo!()
 }
@@ -137,7 +148,7 @@ fn unclosed_fence_line(page: &str) -> Option<usize> {
 }
 
 /// Rewrites each section heading (`level > 1`) in `page` whose text appears in `renames`.
-pub(crate) fn renamed(page: &str, renames: &BTreeMap<&str, &str>) -> Option<String> {
+pub(crate) fn renamed(page: &str, renames: &BTreeMap<&str, Cell>) -> Option<String> {
     todo!()
 }
 
@@ -188,6 +199,29 @@ pub(crate) fn states(text: &str, literal: &str) -> bool {
     todo!()
 }
 
+/// A number as a text writes it, without its thousands separators, and what follows it: a unit, an ordinal's ending or any other word.
+struct SaidNumber<'t> {
+    digits: String,
+    after: &'t str,
+}
+
+impl<'t> SaidNumber<'t> {
+    /// The number a constant's `literal` starts with, and the rest of it.
+    fn of(literal: &'t str) -> Option<SaidNumber<'t>> {
+        todo!()
+    }
+
+    /// Whether it states the number `meant`: the same digits, and with a unit where `meant` has one, by the unit's first letter. An ordinal states no number.
+    fn says(&self, meant: &SaidNumber<'_>) -> bool {
+        todo!()
+    }
+}
+
+/// Each number of `text` that stands apart from the letters before it, as in `100MB` and not in `v100` or `100_000`.
+fn numbers(text: &str) -> Vec<SaidNumber<'_>> {
+    todo!()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -204,6 +238,21 @@ mod tests {
 
     #[test]
     fn hygiene_catches_unclosed_fences_multiple_h1_and_kept_paths() {
+        todo!()
+    }
+
+    #[test]
+    fn a_page_may_name_the_tables_a_person_commits() {
+        todo!()
+    }
+
+    #[test]
+    fn a_number_is_stated_where_it_stands_as_a_number() {
+        todo!()
+    }
+
+    #[test]
+    fn a_heading_answers_to_the_text_a_reader_sees_of_it() {
         todo!()
     }
 }

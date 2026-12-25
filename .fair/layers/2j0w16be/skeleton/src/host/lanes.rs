@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use fair_base::ReadKind;
 use fair_carry::{ReadLane, SeatId};
+use fair_protocol::events::HostOp;
 
 testing_pub! {
     /// A kind of slow work that a test may hold on its queue.
@@ -45,6 +46,11 @@ pub(crate) enum Lane {
 impl Lane {
     /// The lane of the engine's read of `kind` that runs where `lane` says.
     pub(crate) fn of_read(kind: ReadKind, lane: ReadLane) -> Lane {
+        todo!()
+    }
+
+    /// What the host does on this lane, as a fault of a piece on it names it.
+    pub(crate) fn op(self) -> HostOp {
         todo!()
     }
 }

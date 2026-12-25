@@ -245,9 +245,19 @@ impl Seats {
         todo!()
     }
 
-    /// Evicts the minimum number of idle seats (excluding tiles in `protect`) needed to achieve `self.seats.len() + outside < cap`.
-    /// Evicts nothing and returns `RoomMade::Full` if `outside >= cap` or too few idle spares exist.
+    /// The fewest idle seats (excluding tiles in `protect`) to evict so that `self.seats.len() + outside < cap`; none where `outside >= cap` or too few idle spares exist.
+    fn in_the_way(&self, cap: usize, outside: usize, protect: &[Needing]) -> Option<Vec<SeatId>> {
+        todo!()
+    }
+
+    /// Evicts the seats [`Seats::in_the_way`] names, or nothing where the room stays full.
     fn make_room_here(&mut self, cap: usize, outside: usize, protect: &[Needing]) -> RoomMade {
+        todo!()
+    }
+
+    /// Whether [`Seats::room_for_one`] would make room, moving nothing.
+    #[must_use]
+    pub fn fits_one(&self, room: Room, outside: usize) -> bool {
         todo!()
     }
 
@@ -261,7 +271,7 @@ impl Seats {
         todo!()
     }
 
-    /// The moves that seat `needing` in order, each on the idle seat [`Seats::idle_taking`] finds, else on a new one, which takes no room of background workers while it is idle, and in the person's own session on its tile's idle seat before a new one, within `room` beside the `outside` sessions running that hold no seat, each counted by `clock`; a task with no room waits for the next schedule.
+    /// The moves that seat `needing` in order, each on the idle seat [`Seats::idle_taking`] finds, else on a new one, which takes no room of background workers while it is idle, and in the person's own session on its tile's idle seat before a new one, within `room` beside the `outside` sessions running that hold no seat, each counted by `clock`; a task with no room waits for the next schedule, and in the person's own session holds up no later task whose tile's idle seat waits.
     pub fn schedule(
         &mut self,
         needing: &[Needing],
@@ -344,6 +354,12 @@ mod tests {
 
     #[test]
     fn a_first_seating_goes_on_a_stage_session_of_its_model_and_a_later_one_back_to_its_tile() {
+        todo!()
+    }
+
+    /// Every idle seat stands on a tile a later task needs, and the first task may take none of them.
+    #[test]
+    fn an_idle_seat_a_later_task_needs_stalls_no_schedule() {
         todo!()
     }
 }
