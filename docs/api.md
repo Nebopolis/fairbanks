@@ -85,7 +85,7 @@ An argument with no default is required. "Nothing" as an answer means `{"ok":nul
 | `reading` | Hands back what an edit means. | `intent`. `kinds`, `polish`, `parts`, `origins`: default empty | Nothing |
 | `ask` | Asks a question about the task. | `question` | The event's id |
 | `finding` | Reports a problem, or closes one the brief lists. | `node`, `kind` and `text`, with optional `targets`, `suggested`. To close: `closes` and `text`. For a failed check: `evidence` and `text` | Nothing. A notice says what came of it. |
-| `reviewed` | Ends a review. | `closes`: findings that no longer hold, each with why, default none | Nothing |
+| `reviewed` | Ends a review. | `closes`: findings that no longer hold, each with why, default none. `mismatches`: what is wrong at each mismatch the brief asks about | Nothing |
 | `design` | Runs a design operation for the task. | `op`, with that operation's own fields, such as `{"op":"show","node":NAME}` | Text in parts |
 | `holds` | Says whether the host holds the caller in a seat. | None | `true` or `false` |
 | `tools` | Gives the roles of a worker the host holds. | None | A list of [roles](#mcp-tools-and-roles) |
@@ -101,6 +101,7 @@ An argument with no default is required. "Nothing" as an answer means `{"ok":nul
 - In `reading`, `kinds` maps each changed file to `instructions`, `technical_change` or `rewording`. `polish` is a text on how far the edit reaches and how finished it is, and `parts` is a list of texts. `origins` maps a commit, as the brief names it, to `upstream` or `here`. `override` takes the same object as its `reading` argument.
 - In `submit`, `departures` is `{"list":[{"node":NAME,"what":TEXT,"mark":"direction"}],"unfinished":false}`. `mark` is `direction` when the person's edit brought the departure, and `finished` when the worker added it. Send it only for a task that finishes a person's edit.
 - In `reviewed`, `closes` maps each finding's key to the reason it no longer holds. In `finding`, `closes` is one key. A key is the finding's place and its cause, with a space between. `row`, `rows` and `apply` take the same key.
+- A mismatch is a step that a `deliver.verify` program saw the code take and that the design does not have. When the job settles, the host asks a review what is wrong. In `reviewed`, `mismatches` maps each id in the brief, such as `mismatch1`, to one answer. `{"rewrite":{"wrong":"code","files":[PATH],"why":TEXT}}` has the files written again. `wrong` is `code`, or `recording` when the program recorded the step wrongly. `{"design":{"edit":TEXT,"why":TEXT}}` proposes an edit of the design, and `{"unknown":{"why":TEXT}}` names no side. A person decides on these two, and on a mismatch that is there again after its files were written again.
 - `decides` is `{"event":{"id":"e4","choice":"wake"}}` for an event whose `waits` holds `choices`, or `{"engine":{"retry":{"change":"c3","task":"t22"}}}` for one whose `waits` holds a `decision`. `show` gives `waits`. An event's choices are `wait`, `wake`, `retire`, `stop` and `{"relaunch":{"model":"NAME"}}`, whose `model` is optional.
 
 An engine choice depends on the decision that `show` gives:
@@ -115,6 +116,7 @@ An engine choice depends on the decision that `show` gives:
 | `departs` | `follow_again` | `path` |
 | `unchanged` | `agree`, `refuse` | `row`, optional `why` |
 | `outdated` | `close_outdated` | `rows`, optional `why` |
+| `mismatch` | `investigate`, `let_stand` | `mismatch`: the decision's `id` |
 
 `uncarried`, `blast` and `departs` also offer `revert_edit` with `commit`, the first of the decision's `commits`. `stuck` offers it when `reverts` names a commit.
 

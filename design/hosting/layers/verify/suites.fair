@@ -190,6 +190,20 @@ fn traced(run: AdapterRun) → set[text]? = (
   match run.output | AdapterOutput.answered { @covered } → covered | _ → none
 )
 
+pub record Move { from: text, event: text, to: text }
+
+pub record DepartedAt { state: text, event: text }
+
+pub fn moves_to_cover(moves: set[Move], departed: set[DepartedAt]) → set[Move] = (
+  each m ∈ moves where ¬ (∃ d ∈ departed · d.state = m.from ∧ d.event = m.event) · m
+)
+  rule a_move_a_step_departs_on_is_not_named_twice must then (
+    ∀ m ∈ result · ∀ d ∈ departed · d.state ≠ m.from ∨ d.event ≠ m.event
+  )
+  rule every_other_move_is_covered must then (
+    ∀ m ∈ moves · m ∈ result ∨ (∃ d ∈ departed · d.state = m.from ∧ d.event = m.event)
+  )
+
 pub fn uncovered_transitions(
   run: AdapterRun,
   runs: set[AdapterRun],
