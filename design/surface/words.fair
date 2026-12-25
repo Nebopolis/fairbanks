@@ -1,0 +1,187 @@
+# fair
+use std.sets
+use language.base { NonNeg, Speaker }
+use service { Call, HostMode, HostedModes, Home, Returns, Role, SeatAnswer }
+
+section words_for_a_role
+
+fn role_of(home: Home) → Role = (
+  match first(home.roles(HostedModes {}, SeatAnswer.unheard))
+  | none → Role.works { returns = Returns.result }
+  | @role → role
+)
+  rule a_launched_session_reads_a_workers_words must then result.is_worker() ⇔ home.speaker() = none
+
+enum Unserved = no_host | unrecorded | dismissed | restarting | parked
+
+fn hands_back_with(returns: Returns) → Call
+  | Returns.result → Call.submit
+  | Returns.read → Call.reading
+  | Returns.review → Call.reviewed
+
+fn started_names(returns: Returns) → set[Call] = (
+  { Call.brief, hands_back_with(returns) }
+  ∪ (match returns | Returns.review → { Call.finding } | _ → {})
+)
+
+fn unreturned_names(returns: Returns) → set[Call]
+  | Returns.result → { Call.submit, Call.ask }
+  | Returns.read → { Call.brief, Call.reading }
+  | Returns.review → { Call.reviewed }
+
+rule r_a_worker_is_told_only_of_tools_it_has must then (
+  ∀ returns ∈ Returns
+  · started_names(returns) ∪ unreturned_names(returns) ⊆ tool_list([Role.works { returns }])
+)
+
+fn brief_names(returns: Returns, in_session: bool, may_edit_design: bool) → set[Call] = (
+  (
+    match (returns, in_session)
+    | (Returns.result, true) → { Call.finding, Call.submit }
+    | (Returns.result, false) → { Call.finding, Call.submit, Call.ask }
+    | (Returns.read, _) → { Call.reading }
+    | (Returns.review, _) → { Call.finding, Call.reviewed }
+  )
+  ∪ (match may_edit_design ∧ returns ≠ Returns.review | true → { Call.design } | false → {})
+)
+rule r_a_brief_names_only_tools_its_reader_has must then (
+  ∀ returns ∈ Returns
+  · (
+    ∀ design ∈ bool
+    · (
+      brief_names(returns, false, design) ⊆ tool_list([Role.works { returns }])
+      ∧ (returns ≠ Returns.review ⇒ brief_names(returns, true, design) ⊆ tool_list([Role.serves]))
+    )
+  )
+)
+
+fn next_after(done: Call, role: Role) → Call?
+  | { Call.submit, Call.reading, Call.finding }, Role.serves → Call.step
+  | Call.submit, Role.works { etc } → Call.brief
+  | Call.step, _ → Call.step
+  | Call.pause, _ → Call.resume
+  | Call.bind, _ → Call.brief
+  | _, _ → none
+rule r_an_answer_names_only_a_tool_its_reader_has must then (
+  ∀ done ∈ Call
+  · (
+    ∀ role ∈ done.roles()
+    · match next_after(done, role) | none → true | @next → next ∈ tool_list([role])
+  )
+)
+
+enum ServerTold =
+  | jobs
+  | unknown_tool
+  | not_started
+  | name_one
+  | not_held
+  | unknown_job
+  | no_jobs
+  | no_checkout
+  | already_started
+  | started { mode: HostMode }
+  | orchestrated
+  | orchestrator_ran
+  | orchestrator_unanswered
+  | joined { warns: bool }
+  | start_busy
+  | finished
+  | finish_restarting
+  | finish_no_host
+  | finish_busy
+fn first_call_after_start(mode: HostMode) → Call?
+  | HostMode.background → none
+  | HostMode.in_session → Call.step
+  | HostMode.external → Call.poll
+fn told_names(told: ServerTold) → set[Call]
+  | unknown_tool → { Call.jobs, Call.start }
+  | { not_started, not_held, no_jobs, start_busy } → { Call.start }
+  | { unknown_job, no_checkout } → { Call.jobs }
+  | { finish_restarting, finish_busy } → { Call.finish }
+  | finish_no_host → { Call.start, Call.finish }
+  | started { @mode } → (match first_call_after_start(mode) | none → {} | @c → { c })
+  | _ → {}
+rule r_a_person_is_told_only_of_tools_a_person_has must then (
+  ∀ told ∈ ServerTold
+  · told is started ∨ told_names(told) ⊆ tool_list([Role.drives]) ∩ tool_list([Role.supervises])
+)
+
+const supervisor_names: set[Call] = {
+  Call.start,
+  Call.status,
+  Call.events,
+  Call.show,
+  Call.answer,
+  Call.decide,
+  Call.run,
+  Call.undo,
+  Call.finish
+}
+rule r_the_supervisor_is_told_only_of_tools_it_has must then (
+  supervisor_names ⊆ tool_list([Role.supervises])
+)
+
+rule r_a_start_names_a_tool_the_session_just_got must then (
+  ∀ mode ∈ HostMode
+  · (
+    ∀ home ∈ Home
+    · (
+      match first_call_after_start(mode)
+      | none → true
+      | @next → (
+        home.speaker() ≠ none
+        ⇒ (
+          next
+          ∈ tool_list(
+            home.roles(
+              HostedModes {
+                any = true,
+                in_session = mode = HostMode.in_session,
+                external = mode = HostMode.external
+              },
+              SeatAnswer.unheard
+            )
+          )
+        )
+      )
+    )
+  )
+)
+
+section verdicts_that_fit_a_notification
+
+const FEED_TELL_MAX_CHARS: NonNeg = 2400
+const FEED_FOOTER_RESERVE: NonNeg = 96
+
+record Verdict { chars: NonNeg, shown: NonNeg, omitted: NonNeg, points_to_brief: bool }
+fn bounded_refusals(
+  opening: NonNeg,
+  refusals: list[text],
+  brief_has_all: bool
+) → Verdict ∈ Verdict where (
+  self.shown + self.omitted = length(refusals)
+  ∧ (refusals ≠ [] ⇒ self.shown ≥ 1)
+  ∧ (
+    opening + (sum r ∈ refusals · length(r) + 3) ≤ FEED_TELL_MAX_CHARS - FEED_FOOTER_RESERVE
+    ⇒ self.omitted = 0
+  )
+  ∧ (opening ≤ FEED_TELL_MAX_CHARS - FEED_FOOTER_RESERVE - 3 ⇒ self.chars ≤ FEED_TELL_MAX_CHARS)
+  ∧ (self.omitted > 0 ∧ brief_has_all ⇒ self.points_to_brief)
+  ∧ (self.points_to_brief ⇒ brief_has_all)
+)
+fn sent_back(opening: NonNeg, refusals: list[text], role: Role) → Verdict = bounded_refusals(
+  opening,
+  refusals,
+  role ≠ Role.serves
+)
+  rule a_verdict_fits_one_notification must then opening ≤ 200 ⇒ result.chars ≤ FEED_TELL_MAX_CHARS
+  rule each_refusal_is_shown_or_counted must then (
+    result.shown + result.omitted = length(refusals)
+    ∧ (refusals ≠ [] ⇒ result.omitted < length(refusals))
+    ∧ (result.omitted > 0 ∧ role ≠ Role.serves ⇒ result.points_to_brief)
+  )
+  rule the_rest_is_read_with_a_tool_it_has must then (
+    result.points_to_brief ∧ (role.is_worker() ∨ role = Role.serves ∨ role = Role.orchestrates)
+    ⇒ Call.brief ∈ tool_list([role])
+  )

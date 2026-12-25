@@ -1,0 +1,33 @@
+# fair
+use std.clock
+
+section a_new_build_in_place
+
+const CHECK_BOUND: duration = 10s
+type Stamp = int
+
+record Build { running: Stamp, passed: Stamp?, refused: Stamp? }
+
+fn is_ready(build: Build, now: Stamp?, accepts: bool, took: duration) → bool = (
+  now ≠ none
+  ∧ now ≠ build.running
+  ∧ now ≠ build.refused
+  ∧ (now = build.passed ∨ (accepts ∧ took ≤ CHECK_BOUND))
+)
+
+fn looked_at(build: Build, now: Stamp?, accepts: bool, took: duration) → Build = (
+  match now
+  | none → build
+  | @b when b = build.running ∨ b = build.refused ∨ b = build.passed → build
+  | @b when is_ready(build, now, accepts, took) → Build { ...build, passed = b }
+  | @b → Build { ...build, refused = b }
+)
+  rule only_a_failed_check_refuses must then (
+    result.refused ≠ build.refused ⇒ ¬ is_ready(build, now, accepts, took)
+  )
+  rule only_an_accepting_build_passes must then (
+    result.passed ≠ build.passed ⇒ accepts ∧ took ≤ CHECK_BOUND
+  )
+  rule a_build_is_checked_once must then (
+    now ≠ none ⇒ now ∈ { result.running, result.passed, result.refused }
+  )
