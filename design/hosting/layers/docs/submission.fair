@@ -47,10 +47,20 @@ fn due_section(
     | false → places_of(s.items, s.heading, t.stated, live_headings(t), t.followed)
   ),
   consts = flatten(
-    each i ∈ l.items where i.key ∈ s.items · flatten(each c ∈ i.consts · c.literals)
+    each i ∈ l.items
+    where i.key ∈ s.items
+    · flatten(
+      each c ∈ i.consts
+      · each n ∈ c.literals · DueConst { literal = n, elsewhere = also_under(l, p, i.key) }
+    )
   ),
   states_consts = ¬ (l.target.is_folder() ∧ p.is_index)
 }
+fn also_under(l: DocLayout, p: ResolvedPage, item: NodeKey) → set[Cell] = (
+  match l.target.is_folder()
+  | true → {}
+  | false → (each s ∈ p.sections where item ∈ s.items · s.heading)
+)
 fn live_headings(t: PageTask) → set[Cell] = (
   match t.page | none → {} | @page → set_of(page.cut().headings())
 )
@@ -82,7 +92,11 @@ rule r_a_folder_page_a_task_changed_or_owes_is_judged_and_no_other must then (
 )
 fn own_headings(l: DocLayout, p: ResolvedPage, t: PageTask) → set[text] = (
   (each s ∈ p.sections · s.heading.text)
-  ∪ (each r ∈ t.followed · r.heading.text)
+  ∪ (
+    match l.target.is_folder()
+    | true → {}
+    | false → (each r ∈ followed(l.rows(), set_of(t.before.headings())) · r.heading.text)
+  )
   ∪ (each r ∈ t.tied where heading_at(r, l.target.is_folder(), p.rel) ≠ none · tied_text(l, p, r))
 )
 fn tied_text(l: DocLayout, p: ResolvedPage, r: PageTie) → text = (
@@ -108,7 +122,8 @@ rule r_polish_may_touch_the_whole_page must then (
   ∀ l ∈ DocLayout · ∀ p ∈ ResolvedPage · ∀ t ∈ PageTask · t.whole ⇒ ¬ job_of(l, p, t).edits_only_due
 )
 
-record DueSection { places: set[Cell], consts: list[ConstLiteral], states_consts: bool }
+record DueConst { literal: ConstLiteral, elsewhere: set[Cell] }
+record DueSection { places: set[Cell], consts: list[DueConst], states_consts: bool }
 
 record PageJob {
   page: ReadPage?,
@@ -199,10 +214,20 @@ fn page_has(job: PageJob, page: ReadPage, p: PageProblem) → bool
 fn states_every_const(page: Cut, d: DueSection) → bool = (
   ∀ c ∈ d.consts
   · (
-    ∃ h ∈ d.places
+    ∃ h ∈ d.places ∪ c.elsewhere
     · (
       ∃ p ∈ page.under(h.text)
-      · states_value(p.text, c) ∨ (p.heading ≠ h.text ∧ states_value(p.heading, c))
+      · states_value(p.text, c.literal) ∨ (p.heading ≠ h.text ∧ states_value(p.heading, c.literal))
+    )
+  )
+)
+rule r_a_value_under_another_heading_of_its_item_is_stated must then (
+  ∀ page ∈ Cut
+  · (
+    ∀ c ∈ DueConst
+    · (
+      (∃ h ∈ c.elsewhere · ∃ p ∈ page.under(h.text) · states_value(p.text, c.literal))
+      ⇒ states_every_const(page, DueSection { places = {}, consts = [c], states_consts = true })
     )
   )
 )

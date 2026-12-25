@@ -200,24 +200,43 @@ fn plan_of(saved: DocPlan?, s: PlanStart) → DocPlan = (
   | @plan when s.target.is_folder() → DocPlan {
     pages = (
       each p ∈ plan.pages
-      · PlannedPage {
-        ...p,
-        sections = (
-          each w ∈ p.sections · PlannedSection { ...w, heading = heading_in_use(p.file, w, s) }
-        )
-      }
+      · PlannedPage { ...p, sections = in_use(p.file, p.sections, s, planned_headings(p.sections)) }
     )
   }
   | @plan → plan
 )
-fn heading_in_use(file: text, w: PlannedSection, s: PlanStart) → text ∈ text where (
+fn planned_headings(sections: list[PlannedSection]) → set[Cell] = (
+  each w ∈ sections where is_valid_cell(trim(w.heading)) · Cell { text = trim(w.heading) }
+)
+fn in_use(file: text, sections: list[PlannedSection], s: PlanStart, taken: set[Cell]) → list[
+  PlannedSection
+] = (
+  match sections
+  | [] → []
+  | [@w, ...@rest] → (
+    [PlannedSection { ...w, heading = heading_in_use(file, w, s, taken) }]
+    ++ in_use(
+      file,
+      rest,
+      s,
+      taken
+      ∪ (each h ∈ headings_of(file, w, s) where h.text = heading_in_use(file, w, s, taken) · h)
+    )
+  )
+)
+fn heading_in_use(
+  file: text,
+  w: PlannedSection,
+  s: PlanStart,
+  taken: set[Cell]
+) → text ∈ text where (
   match lookup(s.live, file)
   | none → self = w.heading
   | @live when (∃ c ∈ live · c.text = trim(w.heading)) → self = w.heading
   | @live → (
-    match headings_of(file, w, s)
-    | @tied when tied ≠ {} ∧ tied ⊆ live → (∃ now ∈ tied · self = now.text)
-    | @tied → self = w.heading ∨ (∃ now ∈ tied ∩ live · self = now.text)
+    match headings_of(file, w, s) ∩ live ∖ taken
+    | @free when free = {} → self = w.heading
+    | @free → (∃ now ∈ free · self = now.text)
   )
 )
 fn headings_of(file: text, w: PlannedSection, s: PlanStart) → set[Cell] = (
@@ -236,9 +255,19 @@ rule r_a_heading_a_person_renamed_in_a_folder_stays_renamed must then (
           ∧ headings_of("a.md", w, s) = { now }
           ∧ now ∈ live
           ∧ ¬ (∃ c ∈ live · c.text = trim(w.heading))
-          ⇒ heading_in_use("a.md", w, s) = now.text
+          ⇒ heading_in_use("a.md", w, s, {}) = now.text
         )
       )
+    )
+  )
+)
+rule r_a_section_of_a_folder_page_takes_no_heading_of_another must then (
+  ∀ s ∈ PlanStart
+  · (
+    ∀ w ∈ PlannedSection
+    · (
+      ∀ h ∈ Cell
+      · headings_of("a.md", w, s) = { h } ⇒ heading_in_use("a.md", w, s, { h }) = w.heading
     )
   )
 )
