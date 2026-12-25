@@ -1,6 +1,7 @@
 # fair
 use language.base { ModelName, ReadKind, SaidFailure, SentWords, Speaker }
-use hosting.changes { ChangeId, Decided, Decision, Heed, Row, Said, SeatId, Tell, TaskId }
+use hosting.changes { ChangeId, Decided, Decision, Heed, Said, SeatId, Tell, TaskId }
+use hosting.layers.propagate { Row }
 use hosting.project.checks { CheckResult, CheckStatus }
 use repository.git { Rev }
 use workers.agent { SessionId }

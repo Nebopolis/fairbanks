@@ -1,7 +1,8 @@
 # fair
 use std.strings
 use language.base { Failure, ModelName, NamedPath, NonNeg, SentWords }
-use hosting.changes { ChangeId, Decided, ReviewerId, RowId, SeatId }
+use hosting.changes { ChangeId, Decided, ReviewerId, SeatId }
+use hosting.layers.propagate { RowId }
 use repository.git { Patch, Rev }
 use repository.project { CommitMessage, Given, NamedLine, NonBlankWords }
 use workers.agent { SessionId }

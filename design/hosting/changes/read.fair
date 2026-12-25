@@ -11,8 +11,6 @@ pub record SeatId { number: NonNeg }
 
 pub record ReviewerId { number: NonNeg }
 
-pub record RowId { text: text }
-
 pub enum Heed = `record` | driver | person
 
 pub opaque record Said { heeded: Heed, settles: bool, sticks: bool } where (
@@ -21,10 +19,6 @@ pub opaque record Said { heeded: Heed, settles: bool, sticks: bool } where (
   pub op heed(self) → Heed = self.heeded
   pub op is_settle(self) → bool = self.settles
   pub op is_stuck(self) → bool = self.sticks
-
-pub record Row { id: RowId, major: bool }
-
-pub record RowsPage { rows: list[Row], from: NonNeg, next: NonNeg? }
 
 pub record Recovery { task: TaskId, discard: text }
 
