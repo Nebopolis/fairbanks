@@ -32,6 +32,9 @@ Use the `fairbanks` binary in this plugin's `bin/` directory, or a `fairbanks` o
 | After you rework a design, list which changed nodes still say what they said, which are still to compare with their code, and which code lost its tie | `fairbanks design same DIR [--base DIR]` |
 | After code changes, list the nodes to look at again, and say that a node still holds | `fairbanks design stale DIR [--json]`, `fairbanks design confirm DIR NODE [FILE [ITEM]]`, or `confirm DIR --all` |
 | List every hole, debt and question, the most reached first | `fairbanks design open DIR` |
+| List the small changes of a design, a folder or a node that no rule or type notices | `fairbanks design poke DIR [SCOPE]` |
+| Read a design from its entrypoints down, or one node with its rules, what it trusts and what to open next | `fairbanks design walk DIR [SCOPE]` |
+| Write a copy with opaque names and no comments, to see what the lines say alone | `fairbanks design blind DIR OUT` |
 | Show what the step check said of a rule | `fairbanks design explain DIR RULE` |
 | Show a node as a code tile, a reviewer or a page receives it | `fairbanks design render DIR NODE... --view design\|annotated\|tile\|doc`, `fairbanks design review DIR NODE... --base BEFORE_DIR`, or `fairbanks design render_interface DIR FOLDER...` |
 | Rename, move, export, add a member, fill a hole, set a const's value, split or merge a file or section, with every reference followed | `fairbanks design rename`, `move`, `export`, `unexport`, `add`, `resolve`, `set`, `split_file`, `split_at`, `merge_files`, `merge_sections` |

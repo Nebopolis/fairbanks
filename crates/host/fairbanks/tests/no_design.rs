@@ -32,6 +32,7 @@ machine m over it.state on ev initial idle terminal busy otherwise refuse
 /// The words each op of `design` takes after its folder. An op with none is not here.
 const WORDS: &[(&str, &[&str])] = &[
     ("add", &["m", "x"]),
+    ("blind", &["copy"]),
     ("code_ties", &["src/lib.rs"]),
     ("compare", &["export", "m"]),
     ("confirm", &["m"]),
@@ -90,17 +91,20 @@ fn folders() -> Scratch {
     scratch
 }
 
-#[test]
-fn every_command_that_reads_a_design_refuses_a_folder_that_holds_none() {
-    let scratch = folders();
-    let (_, help) = run(&["design", "--help"], scratch.path());
+/// What `design --help` prints.
+fn help() -> String {
+    run(&["design", "--help"], Path::new(".")).1
+}
+
+/// A call of each op of `design` that `help` lists and that reads a design, with `@` for its folder.
+fn calls(help: &str) -> Vec<Vec<&str>> {
     let ops = (help.lines())
         .skip_while(|line| *line != "Commands:")
         .skip(1)
         .take_while(|line| !line.is_empty())
         .filter_map(|line| line.split_whitespace().next())
         .filter(|op| !matches!(*op, "reference" | "help"));
-    let mut calls: Vec<Vec<&str>> = ops
+    let calls: Vec<Vec<&str>> = ops
         .map(|op| {
             let words = WORDS.iter().find(|(name, _)| *name == op);
             let words = words.map_or(&[][..], |(_, words)| words);
@@ -108,6 +112,36 @@ fn every_command_that_reads_a_design_refuses_a_folder_that_holds_none() {
         })
         .collect();
     assert!(calls.len() > WORDS.len(), "{help}");
+    calls
+}
+
+#[test]
+fn a_command_that_leaves_a_file_out_names_it_and_does_not_pass() {
+    let scratch = folders();
+    let design = scratch.path().join("real/design");
+    assert!(run(&["design", "fmt", "real/design"], scratch.path()).0);
+    write(&design.join("broken.fair"), "# fair\nfn (\n");
+    // A write of rows does all it is asked, whatever else does not read.
+    let writes_rows = ["confirm", "tie", "untie"];
+    let help = help();
+    let reads = calls(&help).into_iter();
+    for call in reads.filter(|call| !writes_rows.contains(&call[1])) {
+        let args: Vec<&str> = (call.iter())
+            .map(|word| if *word == "@" { "design" } else { word })
+            .collect();
+        let (passed, printed) = run(&args, &scratch.path().join("real"));
+        assert!(
+            !passed && printed.contains("broken.fair"),
+            "{args:?}: {printed}"
+        );
+    }
+}
+
+#[test]
+fn every_command_that_reads_a_design_refuses_a_folder_that_holds_none() {
+    let scratch = folders();
+    let help = help();
+    let mut calls = calls(&help);
     calls.push(vec!["design", "fmt", "@", "--check"]);
     calls.push(vec!["lift", "@", "normalize"]);
     for call in calls {

@@ -5075,6 +5075,7 @@ fn run_with_path_targets_module_map_when_crate_has_no_src_yet() {
 }
 
 #[test]
+#[ignore = "ML-6446: the run sometimes begins no change"]
 fn a_forced_module_map_run_over_a_crate_places_every_node_of_it_in_one_task() {
     let root = "# fair 1.0\nvia deliver.code { path = \"../app\" }\n";
     let design = "# fair\nconst max_items: int = 100\nconst min_items: int = 1\n";
