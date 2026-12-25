@@ -1,0 +1,212 @@
+# fair
+use std.strings
+use language.base { Failure, ModelName, NamedPath, NonNeg, SentWords }
+use hosting.changes { ChangeId, Decided, ReviewerId, RowId, SeatId }
+use repository.project { CommitMessage, Given, NonBlankWords, Patch, Rev }
+use workers.agent { SessionId }
+
+section the_roles_of_each_call
+
+fn call_roles(c: Call) → set[Role]
+  | Call.plumbing → {}
+  | Call.steers → { Role.drives, Role.supervises }
+  | Call.step → { Role.serves }
+  | Call.slots → { Role.orchestrates }
+  | Call.brief → {
+    Role.works { returns = Returns.result },
+    Role.works { returns = Returns.read },
+    Role.works { returns = Returns.review },
+    Role.orchestrates
+  }
+  | Call.check → {
+    Role.works { returns = Returns.result },
+    Role.serves,
+    Role.drives,
+    Role.supervises,
+    Role.orchestrates
+  }
+  | { Call.ties, Call.submit } → {
+    Role.works { returns = Returns.result },
+    Role.serves,
+    Role.orchestrates
+  }
+  | Call.reading → { Role.works { returns = Returns.read }, Role.serves, Role.orchestrates }
+  | Call.ask → { Role.works { returns = Returns.result }, Role.orchestrates }
+  | Call.finding → {
+    Role.works { returns = Returns.result },
+    Role.works { returns = Returns.review },
+    Role.serves,
+    Role.orchestrates
+  }
+  | Call.reviewed → { Role.works { returns = Returns.review }, Role.orchestrates }
+  | Call.design → {
+    Role.works { returns = Returns.result },
+    Role.works { returns = Returns.read },
+    Role.serves,
+    Role.orchestrates
+  }
+
+rule r_an_orchestrator_acts_for_any_worker must then (
+  ∀ c ∈ Call · Role.orchestrates ∈ c.roles() ⇔ c.worker_scoped() ∨ c ∈ Call.slots
+)
+rule r_a_serving_session_does_a_task_in_place must then (
+  ∀ c ∈ Call
+  · (
+    Role.serves ∈ c.roles()
+    ⇔ c = Call.step ∨ (c.worker_scoped() ∧ c ∉ { Call.brief, Call.ask, Call.reviewed })
+  )
+)
+rule r_a_driver_checks_with_no_task must then (
+  ∀ c ∈ Call.for_a_worker · Role.drives ∈ c.roles() ⇔ c = Call.check
+)
+
+section ids
+
+pub record EventId { seq: (int where self ≥ 1) }
+  pub op next(self) → EventId = EventId { seq = self.seq + 1 }
+  pub op word(self) → text = "e" ++ strings.decimal(self.seq)
+  pub op parse(raw: text) → EventId? ∈ EventId? where ∀ e ∈ EventId · self = e ⇔ raw = e.word()
+
+pub enum ShowOf = rows | event { id: EventId } | change { id: ChangeId } | worker { id: SessionId }
+  pub op word(self) → text
+    | ShowOf.rows → "rows"
+    | ShowOf.event { @id } → id.word()
+    | ShowOf.change { @id } → "c" ++ strings.decimal(id.number)
+    | ShowOf.worker { @id } → "worker:" ++ id.word()
+  pub op `of`(raw: text) → Result[ShowOf, Error] ∈ Result[ShowOf, Error] where (
+    (∀ s ∈ ShowOf · self = Result.ok { value = s } ⇔ raw = s.word())
+    ∧ (∀ e ∈ Error · self = Result.err { error = e } ⇒ e.failure() = Failure.invalid)
+  )
+
+pub enum SlotKind = task | reader | reviewer
+  via wire { case = snake }
+  pub op returns(self) → Returns
+    | SlotKind.task → Returns.result
+    | SlotKind.reader → Returns.read
+    | SlotKind.reviewer → Returns.review
+
+pub enum SlotId = seat { id: SeatId } | reader { number: NonNeg } | reviewer { id: ReviewerId }
+  pub op word(self) → text
+    | SlotId.seat { @id } → "s" ++ strings.decimal(id.number)
+    | SlotId.reader { @number } → "reader" ++ strings.decimal(number)
+    | SlotId.reviewer { @id } → "review" ++ strings.decimal(id.number)
+  pub op parse(raw: text) → SlotId? ∈ SlotId? where ∀ s ∈ SlotId · self = s ⇔ raw = s.word()
+  pub op kind(self) → SlotKind
+    | SlotId.seat { etc } → SlotKind.task
+    | SlotId.reader { etc } → SlotKind.reader
+    | SlotId.reviewer { etc } → SlotKind.reviewer
+
+rule r_an_id_reads_back_from_its_word must then (
+  ShowOf.of("rows") = Result.ok { value = ShowOf.rows }
+  ∧ SlotId.parse("reader1") = SlotId.reader { number = 1 }
+)
+const FIRST: EventId = EventId { seq = 1 }
+rule r_a_log_counts_from_its_first_event must then (
+  FIRST.word() = "e1"
+  ∧ FIRST.next().word() = "e2"
+  ∧ (∀ e ∈ EventId · FIRST.seq ≤ e.seq)
+  ∧ EventId.parse("e12") = EventId { seq = 12 }
+)
+rule r_a_worker_is_shown_by_its_prefix must then (
+  ∀ s ∈ SessionId · ShowOf.worker { id = s }.word() = "worker:" ++ s.word()
+)
+rule r_an_event_has_one_word must then ∀ a, b ∈ EventId · a.word() = b.word() ⇒ a = b
+  via upto { size = 2 }
+rule r_what_show_names_has_one_word must then ∀ a, b ∈ ShowOf · a.word() = b.word() ⇒ a = b
+  via upto { size = 2 }
+rule r_a_slot_has_one_word must then ∀ a, b ∈ SlotId · a.word() = b.word() ⇒ a = b
+  via upto { size = 2 }
+rule r_a_slot_is_named_by_its_kind must then (
+  SlotId.seat { id = SeatId { number = 0 } }.word() = "s0"
+  ∧ SlotId.reader { number = 1 }.word() = "reader1"
+  ∧ SlotId.reviewer { id = ReviewerId { number = 1 } }.word() = "review1"
+)
+rule r_a_bound_worker_hands_back_as_its_slot_asks must then (
+  ∀ s ∈ SlotId
+  · (
+    hand_back_of(s.kind().returns())
+    = (
+      match s
+      | SlotId.seat { etc } → Call.submit
+      | SlotId.reader { etc } → Call.reading
+      | SlotId.reviewer { etc } → Call.reviewed
+    )
+  )
+)
+
+section what_a_call_states
+
+pub opaque record Why { text: (text where strings.words(self) ≠ []) }
+  pub op `of`(raw: text) → Result[Why, Error] = (
+    match strings.words(raw)
+    | [] → Result.err { error = Error.refused { why = CallRefused.no_why } }
+    | _ → Result.ok { value = Why { text = raw } }
+  )
+
+pub enum Decides = engine { decided: Decided } | event { id: EventId, choice: EventChoice }
+
+pub record Decide { decides: Decides, why: Why, reverses: EventId? = none }
+
+pub opaque record Units { layers: list[text], paths: list[NamedPath] } where (
+  layers ≠ [] ∨ paths ≠ []
+)
+
+pub enum RunScope = apply { row: RowId } | units { units: Units }
+
+pub record ScopedRun {
+  scope: RunScope,
+  at: Rev? = none,
+  note: SentWords? = none,
+  model: ModelName? = none
+}
+
+pub fn run_scope(layers: list[text], paths: list[NamedPath], apply: RowId?) → Result[
+  RunScope,
+  Error
+]
+  | [], [], none → Result.err { error = Error.refused { why = CallRefused.run_unscoped } }
+  | [], [], @row when row ≠ none → Result.ok { value = RunScope.apply { row } }
+  | _, _, none → Result.ok { value = RunScope.units { units = Units { layers, paths } } }
+  | _, _, _ → Result.err { error = Error.refused { why = CallRefused.apply_alone } }
+  rule r_a_run_drops_nothing_it_was_given must then (
+    match result
+    | Result.ok { value = RunScope.apply { @row } } → apply = row ∧ layers = [] ∧ paths = []
+    | Result.ok { value = RunScope.units { @units } } → (
+      apply = none ∧ units.layers = layers ∧ units.paths = paths
+    )
+    | Result.err { @error } → (
+      (apply = none ⇔ layers = [] ∧ paths = [])
+      ∧ (error = Error.refused { why = CallRefused.apply_alone } ⇔ apply ≠ none)
+    )
+  )
+
+pub enum ReviewRange = next | between { from: Rev? = none, to: Rev? = none }
+  via wire { case = snake }
+
+pub enum ReviewOf = rev { rev: Rev } | diff { diff: Patch } | reviewer { range: ReviewRange }
+  via wire { case = snake }
+
+pub fn review_of(rev: Rev?, diff: Patch?, reviewer: ReviewRange?) → Result[ReviewOf, Error]
+  | _, _, @range when range ≠ none → Result.ok { value = ReviewOf.reviewer { range } }
+  | @r, none, _ when r ≠ none → Result.ok { value = ReviewOf.rev { rev = r } }
+  | none, @d, _ when d ≠ none → Result.ok { value = ReviewOf.diff { diff = d } }
+  | _, _, _ → Result.err { error = Error.refused { why = CallRefused.review_of } }
+  rule r_a_dry_run_reads_one_thing must then (
+    reviewer = none ⇒ result is ok ⇔ rev = none ⇔ diff ≠ none
+  )
+  rule r_a_reviewer_stands_in_for_a_dry_run must then (
+    reviewer ≠ none ⇒ result = Result.ok { value = ReviewOf.reviewer { range = reviewer } }
+  )
+
+pub record ReviewEnd { closes: map[RowId, NonBlankWords] = {} }
+pub record Override { commit: Rev? = none, reading: Given }
+pub record Commit { message: CommitMessage? = none, paths: list[NamedPath] = [] }
+
+pub record Poll { since: EventId? = none, wait_secs: NonNeg? = none }
+pub record Bind { slot: SlotId, worker: SessionId? = none, include_brief: bool = false }
+pub record Unbind { worker: SessionId, keep_edits: bool = false, reason: SentWords? = none }
+
+rule r_a_call_asks_no_more_than_it_says must then (
+  (∀ s ∈ SlotId · ¬ Bind { slot = s }.include_brief)
+  ∧ (∀ w ∈ SessionId · ¬ Unbind { worker = w }.keep_edits)
+)
