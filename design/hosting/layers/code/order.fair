@@ -1,6 +1,7 @@
 # fair
 use std.graph
 use std.sets
+use hosting.layers { PartRead }
 use language.base { NodeKey }
 use language.code { ItemKind }
 use language.ties { CodeRole }
@@ -29,8 +30,6 @@ fn waits_in_the_crate(
   rule r_no_module_waits_on_itself must then graph.acyclic(declares) ⇒ file ∉ result
 
 section unit_waits
-
-enum PartRead = content | stamped | presence
 
 fn reads_node(layer: CodeLayer, answered: bool) → PartRead?
   | CodeLayer.module_map, true → PartRead.presence

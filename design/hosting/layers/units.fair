@@ -14,7 +14,7 @@ fn is_unit_key(raw: text) → bool = (
   raw ≠ "" ∧ ¬ strings.contains(raw, "\t") ∧ ¬ strings.contains(raw, "\n")
 )
 
-enum PartRead = content | presence | stamped
+pub enum PartRead = content | presence | stamped
 
 record Unit {
   reads: list[(PartKey, PartRead)] = [],

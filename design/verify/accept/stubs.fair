@@ -3,6 +3,7 @@ use std.clock
 use std.observed { observed }
 use std.graph
 use std.sets
+use language.code { LintLevel }
 
 section lints_before_the_bodies
 
@@ -49,7 +50,6 @@ fn stubs_of(workspace: Workspace, tests: list[TestId]) → set[text] = graph.rea
     ∀ target ∈ integration_targets(tests) · target.0 ∈ result
   )
 
-enum LintLevel = allow | warn | deny | forbid
 enum SetBy = lint_table | stub_attribute
 
 fn relaxed(set_by: SetBy, lint: text, level: LintLevel) → LintLevel

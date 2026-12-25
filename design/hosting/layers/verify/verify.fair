@@ -1,6 +1,6 @@
 # fair
 via deliver.code { path = "../crates/carrying/fair-target-verify", adopted = true, lang = rust }
-use hosting.layers { Direction }
+use hosting.layers { Direction, GapClass }
 
 section findings
 
@@ -41,8 +41,6 @@ pub enum VerifyFinding =
     | VerifyFinding.coverage_missing → GapClass.owed
     | VerifyFinding.partial_coverage → GapClass.unsupported
     | _ → GapClass.fix
-
-pub enum GapClass = owed | unsupported | fix
 
 pub record VerifyVerdict { finding: VerifyFinding, subject: text }
 
