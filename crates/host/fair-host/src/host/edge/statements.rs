@@ -16,7 +16,7 @@ use fair_protocol::views::{Brief, BriefQuestion, CheckReply, TaskBrief};
 use fair_protocol::{CallRefused, Caller, Error, Returns, Unfound, calls, statements};
 use fair_run::{CheckOn, Hear};
 
-use super::super::lanes::Lane;
+use super::super::lanes::{Lane, SlowKind};
 use super::super::owner::Owner;
 use super::super::{Host, Job};
 use super::Worker;
@@ -315,7 +315,7 @@ pub(super) fn submit(
         let id = worker.id().clone();
         let job = Arc::clone(&owner.job);
         let carrying = owner.state.carrying.clone();
-        owner.lane(Lane::Seat(seat), None, move || {
+        owner.lane(Lane::Seat(seat), Some(SlowKind::HandIn), move || {
             let handed = handed(&job, &carrying, &worker, task, &assignment.input, submitted);
             Box::new(move |owner: &mut Owner| {
                 if let Err(why) = assignment.current(owner, &worker) {

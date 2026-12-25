@@ -9,7 +9,24 @@ const HOST_RELAUNCHES: NonNeg = 2
 enum PhaseKind = free | reading | running | dropped | conflicted
   subset holding = running | dropped | conflicted
 
-record ReadingSpan { opened: bool = false, given: bool = false, relaunches: NonNeg = 0 }
+record ReadingSpan {
+  opened: bool = false,
+  given: bool = false,
+  relaunches: NonNeg = 0,
+  last_hand_back: HandBack? = none,
+  sent_back: RefusedReading? = none
+}
+
+fn kept_refusal_of(last: HandBack?, why: ReadingRefusedKind) → RefusedReading? = (
+  match last | none → none | @n → RefusedReading { of = n, why }
+)
+
+fn reading_sent_back(at: PhaseKind, span: ReadingSpan) → Tell? = (
+  match (at, span.sent_back)
+  | (PhaseKind.reading, @r) when r ≠ none → Tell.refused { refusal = r }
+  | _ → none
+)
+  rule r_only_the_span_being_read_has_a_refusal must when at ≠ PhaseKind.reading then result = none
 
 pub enum JobCommitKind = change | drop | rows | settle_checks | ids | revert | `undo`
   subset of_slot = change | drop
@@ -49,7 +66,7 @@ enum SlotEvent =
   | reader_started { room: bool } via observed
   | reading_given via observed
   | host_reads { seen: SpanSeen } via observed
-  | reading_checked { holds: bool } via observed
+  | reading_checked { holds: bool, why: ReadingRefusedKind } via observed
   | reader_closed { relaunched: bool, by_person: bool } via observed
   | planned { ask: Ask } via observed
   | tasks_moved { at: Open } via observed
@@ -143,22 +160,33 @@ machine slot_moves over slot.phase on SlotEvent initial free otherwise stay
     | else → running do begin(ask)
   reading on reader_started { @room }
     | room ∧ ¬ span.opened ∧ ¬ span.given → stay do read_span(
-      ReadingSpan { ...span, opened = true }
+      ReadingSpan { ...span, opened = true, sent_back = none }
     )
     | else → stay
   reading on host_reads { @seen }
     | span.opened ∨ ¬ needs_no_reader(seen) → stay
     | else → free
-  reading on reading_given → stay do read_span(ReadingSpan { ...span, given = true })
-  reading on reading_checked { @holds }
+  reading on reading_given → stay do read_span(
+    ReadingSpan {
+      ...span,
+      given = true,
+      last_hand_back = next_hand_back(span.last_hand_back),
+      sent_back = none
+    }
+  )
+  reading on reading_checked { @holds, @why }
     | ¬ span.given → stay
     | holds → free
-    | else → stay do read_span(ReadingSpan { ...span, given = false })
+    | else → stay do read_span(
+      ReadingSpan { ...span, given = false, sent_back = kept_refusal_of(span.last_hand_back, why) }
+    )
   reading on reader_closed { @relaunched, @by_person }
     | span.given → stay do read_span(ReadingSpan { ...span, opened = false })
     | ¬ relaunched → free
-    | by_person → stay do read_span(ReadingSpan {})
-    | else → stay do read_span(ReadingSpan { relaunches = span.relaunches + 1 })
+    | by_person → stay do read_span(ReadingSpan { ...span, opened = false, relaunches = 0 })
+    | else → stay do read_span(
+      ReadingSpan { ...span, opened = false, relaunches = span.relaunches + 1 }
+    )
   reading on cancelled, overlapped → free
   reading on restarted → free do start_again
   running, dropped, conflicted on cancelled, overlapped
@@ -263,6 +291,18 @@ machine slot_moves over slot.phase on SlotEvent initial free otherwise stay
     | true → phase' = PhaseKind.free
     | false → phase' = PhaseKind.reading ∧ ¬ span'.given ∧ span'.opened = span.opened
   )
+  rule r_a_newer_reading_clears_the_kept_refusal must when (
+    reading_given ∧ phase = PhaseKind.reading
+  ) then span'.sent_back = none ∧ span'.last_hand_back = next_hand_back(span.last_hand_back)
+  rule r_a_refusal_is_kept_under_its_readings_number must when (
+    reading_checked { holds = false, @why } ∧ phase = PhaseKind.reading ∧ span.given
+  ) then span'.sent_back = kept_refusal_of(span.last_hand_back, why)
+  rule r_a_new_reader_starts_with_no_refusal must when (
+    reader_started { @room } ∧ phase = PhaseKind.reading ∧ ¬ span.opened ∧ room ∧ ¬ span.given
+  ) then span'.sent_back = none
+  rule r_a_relaunch_keeps_the_readings_count must when (
+    reader_closed ∧ phase = PhaseKind.reading ∧ phase' = PhaseKind.reading
+  ) then span'.last_hand_back = span.last_hand_back ∧ span'.sent_back = span.sent_back
   rule r_a_lost_reader_is_counted must when (
     reader_closed { @relaunched, @by_person } ∧ phase = PhaseKind.reading
   ) then (

@@ -24,8 +24,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use fair_agent::{SessionId, SessionState};
 use fair_base::{EditKind, Plainly, ReportKind};
 use fair_carry::{
-    ChangeId, Decided, Decision, DecisionKind, JobStands, ReportOutcome, Said, TaskId, TaskState,
-    Tell,
+    ChangeId, Decided, Decision, DecisionKind, JobStands, ReportOutcome, ReportedFinding, Said,
+    TaskId, TaskState, Tell,
 };
 use fair_host::Host;
 use fair_project::Report;
@@ -1909,8 +1909,13 @@ fn uncarried(name: &str, backend: &FakeBackend) -> (Repo, TestHost, SessionId, D
     });
     let told = told.unwrap();
     assert!(
-        told.iter()
-            .any(|t| matches!(t, Told::Engine(Tell::Reported(ReportOutcome::Waits)))),
+        told.iter().any(|t| matches!(
+            t,
+            Told::Engine(Tell::Reported(ReportedFinding {
+                outcome: ReportOutcome::Waits,
+                ..
+            }))
+        )),
         "the finding asked no decision: {told:?}"
     );
     let status = host.status(calls::Status {});

@@ -141,8 +141,27 @@ pub(crate) fn render_told(told: &Told) -> String {
             };
             format!("Submit {of}: {said}\n{}", rows.join("\n"))
         }
-        Told::Engine(Tell::Reported(outcome)) => Plainly(outcome).to_string(),
-        Told::Engine(Tell::Refused(why)) => Plainly(why).to_string(),
+        Told::Engine(Tell::Reported(said)) => match (said.of, &said.outcome) {
+            (None, outcome) => Plainly(outcome).to_string(),
+            (Some(of), fair_protocol::prelude::ReportOutcome::Refused(why)) => {
+                format!("Finding {of} refused: {}.", Plainly(why))
+            }
+            (Some(of), fair_protocol::prelude::ReportOutcome::Opened(id)) => {
+                format!("Finding {of} saved as `{id}`. It opens when the change lands.")
+            }
+            (Some(of), outcome) => {
+                let said = Plainly(outcome).to_string();
+                match said.strip_prefix("Noted: ") {
+                    Some(rest) => format!("Finding {of} noted: {rest}"),
+                    None => format!("Finding {of}: {said}"),
+                }
+            }
+        },
+        Told::Engine(Tell::Refused(said)) => format!(
+            "Reading{} refused: {}. If it is your newest, fix it and call reading again.",
+            said.of.map_or_default(|of| format!(" {of}")),
+            Plainly(&said.why)
+        ),
         Told::Engine(tell @ (Tell::GoOn | Tell::Ended(_))) => format!("{tell:?}"),
         Told::NewTask => "You have a new task. Call brief to read it.".to_owned(),
         Told::CheckEnded(CheckReply::Ran { result, .. }) => {
@@ -164,6 +183,15 @@ pub(crate) fn render_told(told: &Told) -> String {
                 fair_protocol::Returns::Review => "reviewed",
             };
             format!("Hand your task back with {tool}.")
+        }
+        Told::CallRefused { returns, why } => {
+            let tool = match returns {
+                fair_protocol::Returns::Result => "submit",
+                fair_protocol::Returns::Read => "reading",
+                fair_protocol::Returns::Review => "reviewed",
+            };
+            let how = render_told(&Told::Unreturned(*returns));
+            format!("Your last call of {tool} was refused: {why}\n{how}")
         }
         Told::SupervisorOpen(events) => {
             let ids: Vec<String> = events.iter().map(ToString::to_string).collect();
@@ -1564,7 +1592,11 @@ impl TestHost {
         self.drains(|host| host.step(call))
     }
 
-    pub(crate) fn finding(&self, caller: &Caller, call: calls::Finding) -> Result<(), Error> {
+    pub(crate) fn finding(
+        &self,
+        caller: &Caller,
+        call: calls::Finding,
+    ) -> Result<Option<fair_protocol::prelude::FindingNumber>, Error> {
         self.drains(|host| host.finding(caller, call))
     }
 }

@@ -793,7 +793,7 @@ impl<'s> Host<'s> {
             .into(),
             ..Given::default()
         };
-        let next = (self.carrying.mover()).reading(given).unwrap();
+        let (next, _) = (self.carrying.mover()).reading(given).unwrap();
         self.go(next);
         assert!(
             self.reader.is_none(),
@@ -3882,7 +3882,7 @@ deliver.check two {{ program = \"check-two\", args = [] }}\n"
             .into(),
             ..Given::default()
         };
-        let next = host.carrying.mover().reading(given).unwrap();
+        let (next, _) = host.carrying.mover().reading(given).unwrap();
         host.go(next);
     }
     let held = host.held_checks.take().unwrap();
@@ -5426,7 +5426,7 @@ fn a_report_for_a_task_whose_run_is_gone_does_not_tell_closes() {
         text: fair_project::NonBlankWords::try_from(sent("something disagrees")).unwrap(),
         suggested: fair_base::SentWords::default(),
     };
-    let next = host.carrying.mover().reported(first.task, report).unwrap();
+    let (next, _) = host.carrying.mover().reported(first.task, report).unwrap();
     let read = next
         .into_parts()
         .0
@@ -5457,7 +5457,7 @@ fn a_report_for_a_task_whose_run_is_gone_does_not_tell_closes() {
         .into_iter()
         .find_map(|action| {
             if let Action::Seat(SeatMove::Tell {
-                tell: Tell::Reported(outcome),
+                tell: Tell::Reported(crate::ReportedFinding { outcome, .. }),
                 ..
             }) = action
             {
@@ -5497,7 +5497,7 @@ fn finishing_a_worker_with_a_departure_on_an_uncarried_edit_carries_it_on_the_de
         .unwrap(),
         suggested: fair_base::SentWords::default(),
     };
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(back_start.task, report)
@@ -7533,7 +7533,7 @@ fn report_seam_for(
     suggested: &str,
     targets: &[&str],
 ) {
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(task, seam_report_for(path, text, suggested, targets))
@@ -7576,7 +7576,7 @@ fn verify_seam_needed_open_owner() {
     let owner = working_for_path(&host, "pkg/src/a.rs");
     let req = working_for_path(&host, "pkg/src/b.rs");
 
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(
@@ -7698,7 +7698,7 @@ fn verify_seam_needed_settled_owner() {
     ));
 
     // Requester now requests a seam on the ALREADY-SETTLED owner file + submits partial edit.
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(
@@ -7933,7 +7933,7 @@ fn report_kept_seam_findings(
             vec!["pkg/src/b.rs".parse().unwrap(), kept_a.clone()],
         ),
     ] {
-        let next = host
+        let (next, _) = host
             .carrying
             .mover()
             .reported(
@@ -8108,7 +8108,7 @@ fn report_cross_deliverable_noise(
         ("src/a.rs", "Other bare relative note."),
         (other_kept_a.as_str(), "Other kept note for src/a.rs."),
     ] {
-        let next = host
+        let (next, _) = host
             .carrying
             .mover()
             .reported(
@@ -8200,7 +8200,7 @@ fn states_in_kept_reported_seam_finding_reaches_waiting_sibling_brief() {
         "compile-only sibling brief must note deferred checks:\n{open_c_brief}"
     );
 
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(
@@ -8233,7 +8233,7 @@ fn states_in_kept_reported_seam_finding_reaches_waiting_sibling_brief() {
             &[],
         ),
     ] {
-        let next = host
+        let (next, _) = host
             .carrying
             .mover()
             .reported(tile_c.task, seam_report_for(at, msg, "", targets))
@@ -8343,7 +8343,7 @@ fn verify_direct_seam_to_a_waiting_owner() {
     let task_a = working_for_path(&host, "pkg/src/a.rs");
     let task_b = working_for_path(&host, "pkg/src/b.rs");
 
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(
@@ -8356,7 +8356,7 @@ fn verify_direct_seam_to_a_waiting_owner() {
     assert!(matches!(v, Verdict::SentBack { .. }), "{v:?}");
 
     // B's seam in A asks nothing of the plan: A already waits on B, so A reads the row once it resumes.
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(
@@ -8405,7 +8405,7 @@ fn verify_transitive_seam_to_a_waiting_owner() {
     let t_b = working_for_path(&host, "pkg/src/b.rs");
 
     // A -> B (parking A frees a seat so C starts).
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(t_a.task, seam_report("pkg/src/b.rs", "need seam in b", ""))
@@ -8417,7 +8417,7 @@ fn verify_transitive_seam_to_a_waiting_owner() {
     ));
 
     // B -> C
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(t_b.task, seam_report("pkg/src/c.rs", "need seam in c", ""))
@@ -8430,7 +8430,7 @@ fn verify_transitive_seam_to_a_waiting_owner() {
 
     // C's seam in A would close A -> B -> C -> A: A waits on C through B, so C holds and A reads the row when its turn comes.
     let t_c = working_for_path(&host, "pkg/src/c.rs");
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(t_c.task, seam_report("pkg/src/a.rs", "need seam in a", ""))
@@ -9183,7 +9183,7 @@ fn cross_tile_reblock_cap_bounds_negotiation() {
     // 6 allowed negotiation rounds (1..=UPSTREAM_BLOCKS).
     for round in 1..=crate::task::UPSTREAM_BLOCKS {
         let req = working_for_path(&host, "pkg/src/b.rs");
-        let next = host
+        let (next, _) = host
             .carrying
             .mover()
             .reported(
@@ -9212,7 +9212,7 @@ fn cross_tile_reblock_cap_bounds_negotiation() {
 
     // 7th seam request exceeds UPSTREAM_BLOCKS = 6 and escalates cleanly to Verdict::Stuck.
     let req_final = working_for_path(&host, "pkg/src/b.rs");
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(
@@ -9272,7 +9272,7 @@ fn cross_tile_settled_owner_structural_cycle_sticks_with_zero_orphans() {
 
     // Requester now requests a seam on the already-settled owner; waking owner would structurally
     // wait on requester (`owner -> req` via Token::Content), closing a cycle BEFORE any grow.
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(
@@ -9337,7 +9337,7 @@ fn cross_tile_settled_owner_structural_cycle_with_passing_edits_lands_first_and_
     // Requester lands real passing edits exporting a seam AND files a follow-up finding for the
     // structurally downstream owner (`pkg/src/a.rs`). Because requester passes cleanly, it must
     // land first (no cycle deadlock) and wake owner afterward so owner sees the landed export.
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(
@@ -9524,7 +9524,7 @@ fn open_reporter_seam_row_is_not_dropped_when_parallel_sibling_accepts_first() {
 
     // `c` reports a seam citing `pkg/src/a.rs` while `c` is still working.
     let seam_msg = "expose pub(super) fn needed_by_c in pkg/src/a.rs";
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(
@@ -9843,7 +9843,7 @@ fn cross_tile_settled_owner_structural_cycle_with_failing_edits_sends_back_with_
     assert!(matches!(v, Verdict::Holds { .. }), "{v:?}");
     let tasks_before = host.carrying.state.tasks.len();
 
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(
@@ -9954,7 +9954,7 @@ fn cross_tile_settled_owner_structural_cycle_relaunched_on_kept_edits_lands_and_
         )
         .unwrap();
 
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(
@@ -10059,7 +10059,7 @@ fn same_deliverable_cross_layer_finding_routes_via_finding_growth_not_seam_block
     // the SAME deliverable. Because they are different layers (`stage != own_tile.stage()`),
     // upstream must NOT be parked by sibling_seam_block; it must land and wake downstream via
     // normal finding_growth.
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(
@@ -11066,4 +11066,32 @@ fn replay_worker_findings() {
             assert_eq!(selected.unwrap(), RowAt::Path(name.parse().unwrap()));
         }
     }
+}
+
+#[test]
+fn a_findings_number_is_not_given_again_after_unread_findings_are_dropped() {
+    let files = [("design/project.fair".to_owned(), PROJECT.to_owned())];
+    let story = Story::new(&files, Vec::new());
+    let mut host = Host::start(&story);
+    let task = host.working("summary").task;
+    let report = || fair_project::Report::Open {
+        targets: Vec::new(),
+        at: fair_project::FindingAt::Neither,
+        kind: fair_base::ReportKind::DISAGREEMENT,
+        text: fair_project::NonBlankWords::try_from(sent("something disagrees")).unwrap(),
+        suggested: fair_base::SentWords::default(),
+    };
+    let reported = |host: &mut Host<'_>| {
+        let (_, of) = host.carrying.mover().reported(task, report()).unwrap();
+        of.to_string()
+    };
+    assert_eq!(reported(&mut host), "1");
+    assert_eq!(reported(&mut host), "2");
+    let state = &mut host.carrying.state;
+    state.tasks.update(task, &mut state.clock, |run| {
+        let works = run.state().clone();
+        run.enter(crate::TaskState::Waiting);
+        run.enter(works);
+    });
+    assert_eq!(reported(&mut host), "3");
 }

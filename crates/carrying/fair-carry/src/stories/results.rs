@@ -50,7 +50,7 @@ fn a_result_whose_worker_closes_its_listed_row_is_accepted_with_no_review_and_th
     // The first change lands with a row its worker reported, which stays open.
     let first = host.working("summary");
     let report = disagreement_on("notes/summary.txt", "the colors are not named");
-    let next = host.carrying.mover().reported(first.task, report).unwrap();
+    let (next, _) = host.carrying.mover().reported(first.task, report).unwrap();
     host.go(next);
     host.work("Two colors.\n");
     let row = (host.opened().into_iter().next()).expect("the report opened a row");
@@ -66,7 +66,7 @@ fn a_result_whose_worker_closes_its_listed_row_is_accepted_with_no_review_and_th
         key: row.id(),
         reason: fair_project::NonBlankWords::try_from(super::sent("the colors are named")).unwrap(),
     };
-    let next = host.carrying.mover().reported(start.task, close).unwrap();
+    let (next, _) = host.carrying.mover().reported(start.task, close).unwrap();
     host.go(next);
     let next = host.handed(&start, written, StatedTies::default());
     host.go(next);
@@ -144,7 +144,7 @@ fn placed_story(findings: super::note::Findings) -> Story {
 /// What the engine told the reporting worker its last report came to.
 fn reported_as(host: &Host<'_>) -> Option<crate::ReportOutcome> {
     (host.told.iter()).rev().find_map(|(_, tell)| match tell {
-        super::Tell::Reported(outcome) => Some(outcome.clone()),
+        super::Tell::Reported(said) => Some(said.outcome.clone()),
         _ => None,
     })
 }
@@ -152,7 +152,7 @@ fn reported_as(host: &Host<'_>) -> Option<crate::ReportOutcome> {
 /// `task`'s worker reports a disagreement on the node `node`.
 fn reporting(host: &mut Host<'_>, task: crate::TaskId, node: &str) {
     let report = disagreement_on(node, "nothing realizes the node");
-    let next = host.carrying.mover().reported(task, report).unwrap();
+    let (next, _) = host.carrying.mover().reported(task, report).unwrap();
     host.go(next);
 }
 

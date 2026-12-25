@@ -25,7 +25,7 @@ use crate::events::FeedItem;
 use crate::{Caller, Error, Service, Unread};
 
 /// Exact-match version of the host socket wire protocol and plugin contract.
-pub const PROTOCOL_VERSION: u32 = 12;
+pub const PROTOCOL_VERSION: u32 = 13;
 
 /// Environment variable pointing an externally orchestrated worker directly at a host Unix socket path.
 const HOST_SOCKET_ENV: &str = "FAIRBANKS_HOST_SOCKET";

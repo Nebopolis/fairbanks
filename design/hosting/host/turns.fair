@@ -1,8 +1,8 @@
 # fair
-use hosting.changes { Relaunch }
-use language.base { ModelName }
+use hosting.changes { Relaunch, Tell }
+use language.base { ModelName, NonNeg }
 use std.observed { observed, reporter }
-use service { EventChoice, Stall }
+use service { EventChoice, HostMode, Stall, Told }
 use workers.agent { SessionState }
 
 section a_sessions_turn
@@ -32,10 +32,12 @@ record Member {
   model: ModelName?,
   asked_model: text,
   omit_project_instructions: bool,
-  briefed: text?
+  briefed: text?,
+  refused_call: service.Error? = none,
+  hand_ins: NonNeg = 0
 }
 
-record Work { unreturned: bool, on_person: bool, on_check: bool }
+record Work { unreturned: bool, reading_waits: bool, on_person: bool, on_check: bool }
 
 machine session_turn over Member.turn on TurnEvent initial working
   working, sent_back, told, returned, idle on wakes → working do restart_idle
@@ -45,8 +47,8 @@ machine session_turn over Member.turn on TurnEvent initial working
   told, idle on reads_brief → working do restart_idle
   working, sent_back, told, returned on told_to_act → told do restart_idle
   idle on told_to_act → working do restart_idle
-  working, sent_back, told on hands_back → returned
-  returned, idle on hands_back → stay
+  working, sent_back, told on hands_back → returned do take_hand_in
+  returned, idle on hands_back → stay do take_hand_in
   working on ends { @work }
     | owes(seated, limited, work) → sent_back do say_unreturned
     | else → idle do say_nothing
@@ -60,6 +62,9 @@ machine session_turn over Member.turn on TurnEvent initial working
   working, sent_back, told, returned, idle on seen_moving → stay do restart_idle
   working, sent_back, told, returned on let_go_unfinished → stay
   idle on let_go_unfinished → sent_back do restart_idle, say_unreturned
+  rule r_a_newer_hand_in_clears_the_refusal must when hands_back then (
+    refused_call' = none ∧ hand_ins' = hand_ins + 1
+  )
   rule r_a_turn_that_owes_work_is_pushed_on must when ends { @work } ∧ turn = working then (
     pushed' ⇔ owes(seated, limited, work)
   )
@@ -98,9 +103,84 @@ effect say_nothing writes pushed, stall_decided
 effect decide_stall writes stall_decided
   rule r_the_stall_is_decided must then stall_decided'
 
-fn owes(seated: bool, limited: bool, work: Work) → bool = (
-  seated ∧ ¬ limited ∧ work.unreturned ∧ ¬ work.on_person ∧ ¬ work.on_check
+effect take_hand_in writes refused_call, hand_ins
+  rule r_a_taken_hand_in_is_counted must then refused_call' = none ∧ hand_ins' = hand_ins + 1
+
+effect keep_refusal(
+  m: Member,
+  why: service.Error,
+  judged: bool,
+  as_it_returns: bool,
+  hand_ins_then: NonNeg
+) writes m.refused_call
+  rule r_a_refusal_no_later_hand_in_overtook_is_kept must then (
+    m.refused_call'
+    = (
+      match ¬ judged ∧ as_it_returns ∧ hand_ins_then = m.hand_ins
+      | true → why
+      | false → m.refused_call
+    )
+  )
+
+effect forget_refusal_before(m: Member, briefed_on_it: bool) writes m.refused_call
+  rule r_new_work_drops_the_refusal_of_the_old must then (
+    m.refused_call' = (match briefed_on_it | true → m.refused_call | false → none)
+  )
+
+fn kept_past_a_hand_in(lines: list[Told]) → list[Told] = (
+  each l ∈ lines where ¬ (l is Told.unreturned ∨ l is Told.call_refused) · l
 )
+  rule r_no_line_that_says_it_has_not_handed_in_stays must then (
+    ∀ l ∈ result · ¬ (l is Told.unreturned ∨ l is Told.call_refused)
+  )
+rule r_a_hand_in_drops_every_line_that_says_it_has_not_handed_in must then (
+  ∀ returns ∈ service.Returns · kept_past_a_hand_in([Told.unreturned { returns }]) = []
+)
+
+record Holding { reads_edit: bool, reading_judged: bool, works: bool }
+
+fn holds_unreturned(holding: Holding) → bool = (
+  (holding.reads_edit ∧ ¬ holding.reading_judged) ∨ holding.works
+)
+  rule r_a_reader_whose_reading_is_judged_holds_nothing_else must when (
+    holding.reading_judged ∧ ¬ holding.works
+  ) then ¬ result
+
+fn owed(
+  returns: service.Returns,
+  unreturned: bool,
+  reading_waits: bool,
+  refused_call: service.Error?,
+  sent_back: Tell?
+) → Told? = (
+  match (reading_waits ∨ ¬ unreturned, refused_call, sent_back)
+  | (true, _, _) → none
+  | (false, @why, _) when why ≠ none → Told.call_refused { returns, why }
+  | (false, _, @tell) when tell ≠ none → Told.engine { tell }
+  | _ → Told.unreturned { returns }
+)
+  rule r_nothing_is_owed_while_a_hand_in_is_judged must when reading_waits ∨ ¬ unreturned then (
+    result = none
+  )
+  rule r_the_newest_refusal_is_said must when (
+    unreturned ∧ ¬ reading_waits ∧ refused_call ≠ none
+  ) then result = Told.call_refused { returns, why = refused_call }
+  rule r_else_a_session_hears_how_to_hand_in must when (
+    unreturned ∧ ¬ reading_waits ∧ refused_call = none ∧ sent_back = none
+  ) then result = Told.unreturned { returns }
+
+fn rechecks_reading(who: Who, waits: bool, judged: bool) → bool = (
+  who is Who.reader ∧ waits ∧ ¬ judged
+)
+  rule r_only_a_check_that_answered_nothing_is_asked_again must when judged then ¬ result
+
+fn wakes_a_runtime(mode: HostMode) → bool = mode ≠ HostMode.external
+  rule r_an_external_host_wakes_no_runtime must when mode = HostMode.external then ¬ result
+
+fn owes(seated: bool, limited: bool, work: Work) → bool = (
+  seated ∧ ¬ limited ∧ work.unreturned ∧ ¬ work.reading_waits ∧ ¬ work.on_person ∧ ¬ work.on_check
+)
+  rule r_a_session_whose_reading_waits_is_told_nothing must when work.reading_waits then ¬ result
   rule r_a_session_that_waits_is_left_to_wait must when (
     limited ∨ work.on_person ∨ work.on_check
   ) then ¬ result
@@ -148,7 +228,7 @@ fn stall_answer(
     Who.serving
   }, _, Stall.unwoken, _, _, _ → StallAnswer.left_alone
   | _, _, @s, _, @t, _ when s = Stall.unreadable → StallAnswer.asked { offers = s.offers(t) }
-  | Who.reviewer { etc }, idle, Stall.idle, _, _, _ → StallAnswer.told_what_it_owes
+  | Who.reviewer { etc }, idle, Stall.idle, true, _, _ → StallAnswer.told_what_it_owes
   | Who.reviewer { etc }, _, _, _, _, _ → StallAnswer.review_ended
   | Who.supervisor, _, @s, _, _, _ when s = Stall.ended → StallAnswer.asked {
     offers = s.offers(true)

@@ -2,7 +2,7 @@
 via deliver.code { path = "../crates/carrying/fair-carry", adopted = true, lang = rust }
 use std.observed
 use std.sets
-use language.base { Failure, Fails, ModelName, PartVersion, ReadKind, RepoPath, Speaker }
+use language.base { Failure, Fails, ModelName, NonNeg, PartVersion, ReadKind, RepoPath, Speaker }
 use repository.project { ReadCommit, ViewCommit }
 
 section engine
@@ -85,16 +85,85 @@ pub enum TaskHolder = seat { seat: SeatId } | reader
 
 pub type HandBack = int where self ≥ 1
 
+fn next_hand_back(last: HandBack?) → HandBack = match last | none → 1 | @n → n + 1
+  rule r_each_hand_back_counts_on_from_the_last must then (
+    result ≠ last ∧ (last ≠ none ⇒ result > last)
+  )
+
+pub type FindingNumber = int where self ≥ 1
+
+fn finding_after(read: NonNeg, place: NonNeg) → FindingNumber = read + place + 1
+
+record Findings { read: NonNeg = 0, waiting: NonNeg = 0 }
+  op noted(self) → Findings = Findings { ...self, waiting = self.waiting + 1 }
+  op next_number(self) → FindingNumber = finding_after(self.read, self.waiting)
+  op first(self) → FindingNumber? = (
+    match self.waiting > 0 | true → finding_after(self.read, 0) | false → none
+  )
+  op taken(self) → Findings = (
+    match self.waiting > 0
+    | true → Findings { read = self.read + 1, waiting = self.waiting - 1 }
+    | false → self
+  )
+  op dropped(self) → Findings = Findings { read = self.read + self.waiting, waiting = 0 }
+    rule r_a_dropped_findings_number_is_not_given_again must then (
+      result.next_number() = self.next_number()
+    )
+
+fn findings_on_entry(findings: Findings, to: TaskState) → Findings = (
+  match to ∈ { TaskState.needs_seat, TaskState.working, TaskState.handed }
+  | true → findings
+  | false → findings.dropped()
+)
+rule r_a_task_that_waits_again_drops_its_waiting_findings must then (
+  ∀ f ∈ Findings · findings_on_entry(f, TaskState.waiting) = f.dropped()
+)
+rule r_a_task_that_still_works_keeps_its_waiting_findings must then (
+  ∀ f ∈ Findings · findings_on_entry(f, TaskState.working) = f
+)
+
+pub record RefusedReading { of: HandBack?, why: ReadingRefusedKind }
+
+enum SavedRefusedReading =
+  | numbered { of: HandBack?, why: ReadingRefusedKind }
+  | unnumbered { why: ReadingRefusedKind }
+
+fn refused_reading(saved: SavedRefusedReading) → RefusedReading
+  | numbered { @`of`, @why } → RefusedReading { `of`, why }
+  | unnumbered { @why } → RefusedReading { of = none, why }
+
+rule r_a_refusal_saved_with_no_number_reads_with_none must then (
+  ∀ why ∈ ReadingRefusedKind
+  · refused_reading(SavedRefusedReading.unnumbered { why }) = RefusedReading { of = none, why }
+)
+
+pub record ReportedFinding { of: FindingNumber?, met: ReportOutcome }
+
+enum SavedReportedFinding =
+  | numbered { of: FindingNumber?, met: ReportOutcome }
+  | unnumbered { met: ReportOutcome }
+
+fn reported_finding(saved: SavedReportedFinding) → ReportedFinding
+  | numbered { @`of`, @met } → ReportedFinding { `of`, met }
+  | unnumbered { @met } → ReportedFinding { of = none, met }
+
+rule r_an_outcome_saved_with_no_number_reads_with_none must then (
+  ∀ met ∈ ReportOutcome
+  · reported_finding(SavedReportedFinding.unnumbered { met }) = ReportedFinding { of = none, met }
+)
+
 pub enum Tell =
   | judged { of_hand_back: HandBack, verdict: Verdict }
-  | reported { met: ReportOutcome }
-  | refused
+  | reported { finding: ReportedFinding }
+  | refused { refusal: RefusedReading }
   | go_on
   | ended { why: TaskEnded }
   pub op wakes(self) → bool
     | judged { @verdict, etc } → verdict ≠ Verdict.holds
-    | reported { @met } → met = ReportOutcome.waits ∨ met = ReportOutcome.refused
-    | Tell.refused → true
+    | reported { @finding } → (
+      finding.met = ReportOutcome.waits ∨ finding.met = ReportOutcome.refused
+    )
+    | refused { etc } → true
     | Tell.go_on → true
     | ended { etc } → false
 
@@ -147,6 +216,8 @@ record SessionOver { holder: TaskHolder, how: SeatClose }
 record Checked { task: TaskId?, tip: ViewCommit?, ran: CheckRun }
 record Chosen { choice: Decided, chooser: Speaker }
 
+record ReadingTaken { next: Next, of: HandBack }
+
 interface Moves
   op restored(Restoring) → Carrying ∪ CarryError
   op started(Started) → Next
@@ -154,7 +225,8 @@ interface Moves
   op took(SlotReadout) → Next
   op landed(LandRan) → Next
   op checked(Checked) → Next
-  op reading(Given) → Next | refused { found: StateFoundKind }
+  op reading(Given) → ReadingTaken | refused { found: StateFoundKind }
+  op recheck_reading() → Next
   op handed(HandedBack) → Next | refused { found: StateFoundKind }
   op session_ended(SessionOver) → Next
   op decided(Chosen) → Next | refused { found: StateFoundKind }
@@ -194,6 +266,7 @@ flow host → carrying {
   Moves.landed,
   Moves.checked,
   Moves.reading,
+  Moves.recheck_reading,
   Moves.handed,
   Moves.session_ended,
   Moves.decided,
@@ -330,6 +403,25 @@ fn is_spent(c: Carrying, key: ReadKey, head: Head?) = (
   | @was → unmoved(c.parts, was.read, was.at) ∧ was.head = head
 )
 
+fn reading_waits(at: Slot) → bool = at.phase = PhaseKind.reading ∧ at.span.given
+
+fn reading_being_judged(c: Carrying, at: Slot, head: Head?) → bool = (
+  reading_waits(at)
+  ∧ ¬ is_spent(
+    c,
+    ReadKey { kind = ReadKind.reading, build = none, task = none, commit = none },
+    head
+  )
+)
+  rule r_only_a_reading_that_waits_is_judged must then result ⇒ reading_waits(at)
+
+effect recheck_reading(c: Carrying, waits: bool) writes c.parts, c.now
+  rule r_a_recheck_moves_the_slot_so_its_check_is_asked_again must then (
+    match waits
+    | true → part_at(c.parts', StateKey.slot) > part_at(c.parts, StateKey.slot)
+    | false → c.parts' = c.parts
+  )
+
 rule r_a_stale_readout_moves_nothing must then (
   ∀ c ∈ Carrying · ∀ r ∈ SlotReadout · ∀ k ∈ r.read · part_at(c.parts, k) > r.at ⇒ ¬ took(c, r)
 )
@@ -463,7 +555,7 @@ rule r_a_worker_waits_only_on_a_row_a_person_decides must then (
 )
 
 rule r_a_worker_hears_what_it_must_act_on must then (
-  (∀ told ∈ Tell · told = Tell.refused ∨ told = Tell.go_on ⇒ told.wakes())
+  (∀ told ∈ Tell · told is Tell.refused ∨ told = Tell.go_on ⇒ told.wakes())
   ∧ (
     ∀ of_hand_back ∈ HandBack
     · (
@@ -475,8 +567,11 @@ rule r_a_worker_hears_what_it_must_act_on must then (
     )
   )
   ∧ (
-    ∀ met ∈ ReportOutcome
-    · Tell.reported { met }.wakes() ⇔ met ∈ { ReportOutcome.waits, ReportOutcome.refused }
+    ∀ finding ∈ ReportedFinding
+    · (
+      Tell.reported { finding }.wakes()
+      ⇔ finding.met ∈ { ReportOutcome.waits, ReportOutcome.refused }
+    )
   )
 )
 
