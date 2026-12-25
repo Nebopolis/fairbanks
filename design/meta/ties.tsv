@@ -655,7 +655,7 @@
 1rbde4kp	ymc2c4be:tests/run.rs	a_wrong_patch_fails_each_claiming_test_at_its_assertion	tests	worker	484a2dbf.e8a6e253	relied_on: A wrong patch fails each kind of test at the assertion's own file, line and column
 1rgtyx9x	zhes04n6:src/snapshot.rs	Snapshot::merged_as	carries	worker	5e939973.8d4ca693
 1rhcd5fn	8dwepmsg:src/role.rs	CodeRole::CARRIES	carries	worker	c40c51a7.2c089a91
-1rjy4xw1	8dwepmsg:src/resolve.rs	TiesAt::read	carries	worker
+1rjy4xw1	8dwepmsg:src/resolve.rs	TiesAt::read_where	carries	worker
 1s1hhf43	kp9zvjnd:src/writer.rs	Names	carries	worker	f35dccff.f74671c2
 1s1hhf43	kp9zvjnd:src/writer.rs	Names::free	carries	worker	f35dccff.91d0c218
 1s1hhf43	kp9zvjnd:src/writer.rs	Names::hold_folder	carries	worker	f35dccff.c61e5049
@@ -1548,7 +1548,7 @@
 4793p3db	069ydpwm:src/reader/read.rs	ReadFile::seeded_stub	carries	worker	b2cbee3b.e8d92c11
 47bgk8ng	8dwepmsg:src/confirmed.rs	HEADER	carries	worker	14674e87.f03c4ce9
 47brjwhe	tr36305j:src/part.rs	Remaining	carries	worker	4cae8c22.95298892
-47ecfc35	8dwepmsg:src/resolve.rs	TiesAt::read	carries	worker
+47ecfc35	8dwepmsg:src/resolve.rs	TiesAt::read_where	carries	worker
 47mr4g04	8jcq4knb:src/krate.rs	Crate::reaches	carries	worker	75bb584b.d46e6387
 47mr4g04	8jcq4knb:src/krate.rs	Crate::read_from	carries	worker	75bb584b.6d0bd5cb
 47mr4g04	8jcq4knb:src/krate.rs	ReadFrom	carries	worker	75bb584b.9bc8188c
@@ -3006,7 +3006,7 @@
 89gfe5yt	tnxt17yg:src/over.rs	Over::rows_of	carries	worker	6ba1a973.f419fc98
 89gfe5yt	tnxt17yg:src/over.rs	Over::submodule	carries	worker	6ba1a973.58ec32bb
 89gfe5yt	tnxt17yg:src/over.rs	Over::ties	carries	worker	6ba1a973.4b387fb3
-89rm972c	8dwepmsg:src/resolve.rs	TiesAt::read	carries	worker
+89rm972c	8dwepmsg:src/resolve.rs	TiesAt::read_where	carries	worker
 89s0c788	tnxt17yg:src/engine.rs	Lazy::shape	carries	worker
 89s0c788	tnxt17yg:src/engine.rs	Lazy::units	carries	worker
 8adyf36a	jyb6kyhk:src/rows.rs	RowKinds	carries	worker	95a3eca1.4f1ed712
@@ -3515,7 +3515,7 @@
 9jskcnet	8dwepmsg:tests/ties/resolve.rs	folds_propagate_untied_descendants_stopping_at_tied_ancestor	tests	worker	ddb86533.81aa9b59	decision [branch:language.ties.is_stamped_role side:language.ties.is_stamped_role:language.ties.role_carries:fails side:language.ties.is_stamped_role:language.ties.role_carries:holds side:language.ties.is_stamped_role:language.ties.role_tests:fails side:language.ties.is_stamped_role:language.ties.role_tests:holds]: Folds count only stamped carries/tests nodes as tied, fold untied descendants in key order including page-only children, and stop propagating at the nearest tied ancestor
 9jxcfrf6	8gcqzn8f:src/same.rs	is_said	carries	worker	5e8289be.afc14a04
 9jy7zqj5	tnxt17yg:src/engine.rs	StageAt::pass	carries	worker	9a6ac063.6784788e
-9k6cs364	8dwepmsg:src/resolve.rs	TiesAt::read	carries	worker
+9k6cs364	8dwepmsg:src/resolve.rs	TiesAt::read_where	carries	worker
 9m3h9q2c	8gcqzn8f:src/slot.rs	Decided::made_by	carries	worker	f621dd92.8d708ced
 9m3ybne8	zhes04n6:src/surface.rs	MAX_LINES_PER_FILE	carries	worker	800af85f.d34378ea
 9m79c75x	tnxt17yg:src/change.rs	<ChangeId as Made>::Of	carries	worker	175fa76d.d74cb0a9
@@ -5117,7 +5117,7 @@ dtpvxb8h	069ydpwm:src/manifest.rs	InPackage::child_file	carries	worker	41c7cc88.
 dtpvxb8h	069ydpwm:src/manifest.rs	InPackage::module_files	carries	worker	41c7cc88.226630fa
 dtpvxb8h	069ydpwm:src/reader/rust/resolve.rs	module_dir	carries	worker	41c7cc88.e2ba3ba0
 dtpvxb8h	069ydpwm:src/manifest.rs	a_child_module_sits_beside_a_root_or_mod_file_and_under_any_other	tests	worker	41c7cc88.943323e4	decision: where an out-of-line module's file lies
-dtzb4zh9	8dwepmsg:src/resolve.rs	TiesAt::read	carries	worker
+dtzb4zh9	8dwepmsg:src/resolve.rs	TiesAt::read_where	carries	worker
 dtzb4zh9	8dwepmsg:src/ties/table.rs	TiesEditing::restamp_same	carries	worker	23a8f4c6.e48eee5d
 dv83wb19	x72v04bd:src/app/trials.rs	walk	carries	worker	a8a619ba.1c8fcf1c
 dvethmdp	8dwepmsg:src/ties/merge_key.rs	merge_row	carries	worker	701144e0.c563fb21
@@ -9404,7 +9404,7 @@ sqxkx0sk	0w69yk7s:Work on a design folder		page	worker
 srjcms5s	8dwepmsg:src/role.rs	TieRole::TIED	carries	worker	46a790ca.8b076d6e
 srjcms5s	8dwepmsg:src/role.rs		places	worker
 srjcms5s	8dwepmsg:tests/ties/format.rs	roles_places_stamps_and_verifies_shape	tests	worker	46a790ca.51c8dcef	relied_on [value:language.ties.tied_roles]: TieRole::TIED matches carries/tests/none, every role and Stamp round-trips its word, Place::in_role separates headings from deliverable paths, and verifies ties return no node_code_at and do not hold the node while carries matches only its own file
-srx2wvhb	8dwepmsg:src/resolve.rs	Resolver::target	carries	worker
+srx2wvhb	8dwepmsg:src/resolve.rs	Resolver::path	carries	worker
 ss6a91bz	w79wcdya:src/checkout.rs	FileMove::undone	carries	worker	1aa538e3.8c7b82e3
 ssd28t2a	jyb6kyhk:src/work.rs	Work::reread	carries	worker	e7151a60.0a9807a4
 ssd28t2a	jyb6kyhk:src/work.rs	still_reach	carries	worker	e7151a60.7c59608a
@@ -9438,7 +9438,7 @@ stqpt4bk	zhes04n6:src/settings.rs	Unlined::refused_path	carries	worker	5b34554b.
 stqpt4bk	zhes04n6:src/settings.rs	line_of	carries	worker	5b34554b.002b3d78
 stqpt4bk	zhes04n6:src/tests.rs	settings_that_name_a_layer_no_kind_gives_are_refused_at_their_line	tests	worker	5b34554b.d2986c37	corner_case: A layer no kind in use gives is refused where it is written
 svax7acv	8dwepmsg:src/resolve.rs	TiesAt::code_shown	carries	worker
-svax7acv	8dwepmsg:src/resolve.rs	TiesAt::read	carries	worker
+svax7acv	8dwepmsg:src/resolve.rs	TiesAt::read_where	carries	worker
 svax7acv	8dwepmsg:tests/ties/resolve.rs	stamps_lag_only_while_standing_and_tests_never_hide_lagging_carries	tests	worker	b3c1df6a.58d8d711	corner_case [branch:language.ties.code_shown_by@0.0 branch:language.ties.code_shown_by@0.1]: Only standing rows lag, a current test row does not hide a lagging carries row from unshown, and code_shown hashes all standing stamped rows in order
 svecbk7k	ymc2c4be:src/plan.rs	<IntentStatus as fmt::Display>::fmt	carries	worker	2397d1e9.e83f20fe
 svecbk7k	ymc2c4be:src/plan.rs	IntentStatus	carries	worker	2397d1e9.4ca154a8
@@ -10706,7 +10706,7 @@ ww7bv19g	tnxt17yg:src/paths.rs	UnitPaths::renames	carries	worker	e40b94ad.0cd499
 wwa64d16	g2evpbnd:src/accepted.rs	phase_of	carries	worker	0863cdc0.3a0e6476
 wwa64d16	g2evpbnd:src/accepted/tests.rs	adopted_retained_only_plan_skips_write_and_settles_cleanly	tests	worker	0863cdc0.611776fb	corner_case: a plan that only keeps tests goes straight to its review
 wwa64d16	g2evpbnd:src/accepted/tests.rs	phase_machine_progresses_plan_plan_review_write_review_judge_and_settles	tests	worker	0863cdc0.0dcd950b	decision: the phase is read from the files in this order
-wwf1jps0	8dwepmsg:src/resolve.rs	TiesAt::read	carries	worker	4f8f894c.1055fd6b
+wwf1jps0	8dwepmsg:src/resolve.rs	TiesAt::read_where	carries	worker
 wwf1jps0	8dwepmsg:tests/ties/resolve.rs	folds_propagate_untied_descendants_stopping_at_tied_ancestor	tests	worker	4f8f894c.81aa9b59	decision [branch:language.ties.stamped_nodes_of branch:language.ties.stamped_nodes_of@0.0 branch:language.ties.stamped_nodes_of@0.1]: Folds count only stamped carries/tests nodes as tied, fold untied descendants in key order including page-only children, and stop propagating at the nearest tied ancestor
 wwg24e5s	c8qh297t:Install		page	worker
 wwh7mca0	tnxt17yg:src/target.rs	Target::derived	carries	worker	0d01d2ec.70cbf409

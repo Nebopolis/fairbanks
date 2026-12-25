@@ -5,8 +5,8 @@ use std.strings { contains }
 section keys_and_hashes
 
 pub type NonNeg = int where self ≥ 0
-pub type NodeKey = text where is_node_key(self)
-pub fn is_node_key(raw: text) → bool = length(raw) = 8
+pub type NodeKey = text where length(self) = 8
+pub fn is_node_key(raw: text) → bool = raw ∈ NodeKey
 pub const ids_table: path = "meta/ids.tsv"
 pub const ties_table: path = "meta/ties.tsv"
 pub const settings_table: path = "meta/settings.toml"
