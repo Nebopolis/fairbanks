@@ -17,7 +17,7 @@ use fair_carry::{
     AskedWhy, Decided, Decision, DecisionKind, JobStands, MismatchId, Rewritten, Said, WhatIsWrong,
 };
 use fair_os::{Disk, Scratch};
-use fair_project::{NonBlankWords, Repository};
+use fair_project::{NonBlankWords, Repository, ViewCommit};
 use fair_protocol::events::Fact;
 use fair_protocol::statements::{ReviewEnd, ReviewOf, ReviewRange};
 use fair_protocol::views::Brief;
@@ -73,6 +73,17 @@ struct Mismatched {
 
 /// A job settled on `program`, whose steps its adapter records.
 fn settled(files: &[(&str, &str)], program: &str) -> (Scratch, FakeBackend, TestHost) {
+    let job = handed_in(files, program, |tip| vec![Said::Settled(tip)]);
+    ran(job.0.path(), 2);
+    job
+}
+
+/// A job whose adapter's task handed in a record of the steps of `program`, after which the job said what `ends` gives for its tip.
+fn handed_in(
+    files: &[(&str, &str)],
+    program: &str,
+    ends: impl Fn(ViewCommit) -> Vec<Said>,
+) -> (Scratch, FakeBackend, TestHost) {
     let scratch = Scratch::new().unwrap();
     let root = scratch.path();
     common::git_in(root, &["init", "--quiet", "-b", "main"]);
@@ -118,8 +129,7 @@ fn settled(files: &[(&str, &str)], program: &str) -> (Scratch, FakeBackend, Test
     );
     let since = host.newest();
     host.done(worker, "observe the item lifecycle").unwrap();
-    assert_eq!(settles(&host, since), [Said::Settled(repo.head().unwrap())]);
-    ran(root, 2);
+    assert_eq!(settles(&host, since), ends(repo.head().unwrap()));
     drop(repo);
     (scratch, backend, host)
 }
@@ -276,14 +286,32 @@ fn a_recording_a_reviewer_says_is_wrong_is_written_again_and_the_job_settles() {
 #[test]
 fn a_mismatch_there_again_after_its_fix_waits_on_a_person() {
     let job = Mismatched::unstamped();
-    // Its first run, at the hand-in, records what the design says, and the settle's does not.
-    let ran = job.scratch.path().join(".git/ran-again");
-    let ran = ran.display();
-    job.written_again(&format!(
-        "if [ -e '{ran}' ]; then sh -e items.sh > \"$1\"; exit; fi\ntouch '{ran}'\ncat > \"$1\" <<'TRACE'\n{STAMPED}TRACE\n"
-    ));
+    job.written_again("sh -e items.sh > \"$1\"\n# Written again.\n");
     job.waits_on_a_person(|asked| *asked == AskedWhy::NotCleared);
     assert_eq!(job.backend.reviewers().len(), 1);
+}
+
+#[test]
+fn a_first_recording_that_departs_is_taken_and_a_review_is_asked_what_is_wrong() {
+    let unstamped = FINISH.replace(" stamp_finished;", "");
+    let files = [("design/items.fair", SMALL)];
+    let (_scratch, backend, host) = handed_in(&files, &unstamped, |_| Vec::new());
+    assert_eq!(stands(&host), JobStands::Checking);
+    let (_, line) = asked_about(&host, &backend).unwrap();
+    assert!(line.contains("stamp_finished"), "{line}");
+}
+
+#[test]
+fn a_recording_that_leaves_out_a_step_goes_back_to_its_task() {
+    let job = Mismatched::unstamped();
+    job.answer(recording(ADAPTER)).unwrap();
+    let workers = common::workers_of(&job.host, &job.backend, "adapters");
+    let (worker, launch) = workers.last().unwrap();
+    (job.host.brief(&Caller::worker(worker), calls::Brief {})).unwrap();
+    let dir = job.backend.worktree(job.scratch.path(), launch.name());
+    write_adapter(&dir, "echo '# fair-trace 1' > \"$1\"\n");
+    let refused = job.host.done(worker, "record no step").unwrap_err();
+    assert!(refused.to_string().contains("no trace covers"), "{refused}");
 }
 
 #[test]

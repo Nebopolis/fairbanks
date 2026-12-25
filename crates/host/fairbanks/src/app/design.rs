@@ -432,10 +432,8 @@ fn report_trace_file(
         writeln!(err, "[trace] {verdict}")?;
     }
     for machine in lowered {
-        for transition in
-            fair_target_verify::uncovered_reachable(machine, std::slice::from_ref(&report))
-        {
-            let verdict = fair_target_verify::uncovered_verdict(machine, transition);
+        let report = std::slice::from_ref(&report);
+        for verdict in fair_target_verify::uncovered_verdicts(machine, report) {
             writeln!(err, "[trace] {verdict}")?;
         }
     }

@@ -35,9 +35,9 @@ use crate::target::{
 };
 use crate::verdict::{
     VerifyVerdict, coverage_missing_verdict, fault_verdict, negative_verdict, obligation_verdict,
-    trace_verdicts, uncovered_verdict, vector_verdict,
+    trace_verdicts, uncovered_verdicts, vector_verdict,
 };
-use fair_model::{TraceActions, TraceFileFault, TraceReport, trace_report, uncovered_reachable};
+use fair_model::{TraceActions, TraceFileFault, TraceReport, trace_report};
 
 /// Layer 2 (`adapters`) of `deliver.verify`.
 pub(crate) struct AdaptersLayer {
@@ -254,13 +254,7 @@ fn judge_one_adapter(
 
     if is_auto && !slice.machines.is_empty() {
         for machine in &slice.machines {
-            let uncovered = uncovered_reachable(&machine.lowered, &own_traces);
-            machine.state(
-                uncovered
-                    .into_iter()
-                    .map(|t| uncovered_verdict(&machine.lowered, t)),
-                found,
-            );
+            machine.state(uncovered_verdicts(&machine.lowered, &own_traces), found);
         }
     } else {
         shared_traces.extend(own_traces);
@@ -354,13 +348,7 @@ impl RunsPrograms<VerifyShape> for AdaptersLayer {
                     && shape.obligations.is_empty()))
         {
             for machine in &shape.machines {
-                let uncovered = uncovered_reachable(&machine.lowered, &shared_traces);
-                machine.state(
-                    uncovered
-                        .into_iter()
-                        .map(|t| uncovered_verdict(&machine.lowered, t)),
-                    found,
-                );
+                machine.state(uncovered_verdicts(&machine.lowered, &shared_traces), found);
             }
         }
 
@@ -965,7 +953,7 @@ fn read_output_text(path: &Path) -> Result<String, TraceFileFault> {
 /// Concise static instructions shared by forward `adapters` briefs.
 fn format_static_brief(folder: &RepoDir) -> String {
     format!(
-        "Write each adapter in scope under `{folder}`: an executable that runs the covered code and prints its results in versioned sections, `# fair-trace 1` for the covered machines and `# fair-vector-results 1`, `# fair-negative-results 1` or `# fair-obligation-results 1` for the oracle's suites, one line for each case of its slice. The host runs the adapter and judges every case of the slice against the design. Never edit oracle files.\n\n"
+        "Write each adapter in scope under `{folder}`: an executable that runs the covered code and prints its results in versioned sections, `# fair-trace 1` for the covered machines and `# fair-vector-results 1`, `# fair-negative-results 1` or `# fair-obligation-results 1` for the oracle's suites, one line for each case of its slice. The host runs the adapter and judges every case of the slice against the design. In each trace step also give `fields`, the value the code holds after the step in each bool and enum field of the machine's record. Record what the code does. Where a step departs from the design, hand it in as the code takes it, and the host has a review find out which of them is wrong. Never edit oracle files.\n\n"
     )
 }
 

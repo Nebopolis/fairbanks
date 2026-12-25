@@ -100,6 +100,18 @@ machine mismatch_life over investigated_mismatch.state on MismatchEvent initial 
     found_again ∧ fixes ≥ 1
   ) then state' ∈ { MismatchState.with_person, MismatchState.stood }
 
+section what_a_hand_in_is_refused_for
+
+record HandInRun { of_own_stage: bool, mismatched: bool, fails_by_more: bool }
+
+fn is_refused_for(run: HandInRun) → bool = run.fails_by_more ∨ (run.mismatched ∧ ¬ run.of_own_stage)
+  rule a_step_a_task_recorded_is_looked_into_and_not_sent_back must when (
+    run.of_own_stage ∧ ¬ run.fails_by_more
+  ) then ¬ result
+  rule a_change_that_makes_a_recorded_step_depart_is_sent_back must when (
+    run.mismatched ∧ ¬ run.of_own_stage
+  ) then result
+
 section what_the_job_does_meanwhile
 
 fn holds_the_settle(states: set[MismatchState]) → bool = (

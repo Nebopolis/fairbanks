@@ -4642,6 +4642,12 @@ impl StateRead<'_> {
                                 owed.push(ask);
                                 continue;
                             };
+                            // The settle asks what is wrong where this task's own recording departs.
+                            let result = if key == stage.key() {
+                                result.less_mismatches()
+                            } else {
+                                result.clone()
+                            };
                             if result.only_unsupported() {
                                 continue;
                             }
@@ -4655,7 +4661,7 @@ impl StateRead<'_> {
                                 unmet_runs(change, slot.tasks, &stage, &result.check())
                             };
                             if unmet.is_empty() {
-                                ran.push(result.clone());
+                                ran.push(result);
                                 continue;
                             }
                             let before = handed.on.with_tree(&accepted)?.run_of(key.clone());

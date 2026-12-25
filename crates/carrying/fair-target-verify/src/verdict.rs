@@ -1,10 +1,10 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use fair_lang::MachineTransition;
 use fair_model::{
     CheckOutcome, LoweredMachine, MAX_FIELD_BFS_STATES, MAX_MOVE_SUCCESSORS, TraceFileFault,
-    TraceMismatch, TraceMismatchKind, TraceReport, TraceStep,
+    TraceMismatch, TraceMismatchKind, TraceReport, TraceStep, uncovered_reachable,
 };
 
 use crate::target::VerifyFinding;
@@ -189,12 +189,24 @@ pub fn fault_verdict(source: &str, fault: &TraceFileFault) -> VerifyVerdict {
         .with_subject(format!("trace_fault:{source}"))
 }
 
-/// The `uncovered_transition` finding of a reachable `transition` of `machine` that no trace covers.
+/// The `uncovered_transition` finding of each reachable transition of `machine` that no trace of `reports` covers, but one on a state and event at which a step departs, and those only it leads to: no recording covers them until what is wrong there is found.
 #[must_use]
-pub fn uncovered_verdict(
-    machine: &LoweredMachine,
-    transition: &MachineTransition,
-) -> VerifyVerdict {
+pub fn uncovered_verdicts(machine: &LoweredMachine, reports: &[TraceReport]) -> Vec<VerifyVerdict> {
+    let leaf = |event: &str| event.rsplit('.').next().map(str::to_owned);
+    let departed: BTreeSet<_> = (reports.iter())
+        .flat_map(|report| &report.mismatches)
+        .filter_map(|mismatch| mismatch.step.as_ref())
+        .filter(|step| step.machine == machine.source_name)
+        .map(|step| (step.state.clone(), leaf(&step.event)))
+        .collect();
+    let mut covered = machine.clone();
+    (covered.transitions).retain(|t| !departed.contains(&(t.from.clone(), leaf(&t.event))));
+    (uncovered_reachable(&covered, reports).into_iter())
+        .map(|transition| uncovered_verdict(machine, transition))
+        .collect()
+}
+
+fn uncovered_verdict(machine: &LoweredMachine, transition: &MachineTransition) -> VerifyVerdict {
     VerifyVerdict::new(
         VerifyFinding::UncoveredTransition,
         format!(
@@ -288,10 +300,7 @@ mod tests {
     use fair_lang::{MachineSpec, MachineTransition};
 
     use super::*;
-    use fair_model::{
-        BuiltinChecker, ModelChecker as _, lower_machine, uncovered_reachable,
-        verify_jsonl_trace_report,
-    };
+    use fair_model::{BuiltinChecker, ModelChecker as _, lower_machine, verify_jsonl_trace_report};
 
     fn step(from: &str, event: &str, to: &str) -> MachineTransition {
         MachineTransition {
@@ -351,10 +360,7 @@ mod tests {
     }
 
     fn uncovered(reports: &[TraceReport]) -> Vec<VerifyVerdict> {
-        let machine = door(&["locked"]);
-        (uncovered_reachable(&machine, reports).into_iter())
-            .map(|t| uncovered_verdict(&machine, t))
-            .collect()
+        uncovered_verdicts(&door(&["locked"]), reports)
     }
 
     const OPEN: &str =
@@ -481,5 +487,16 @@ mod tests {
 
         let with_lock = trace(&[OPEN, CLOSE, LOCK]);
         assert_eq!(uncovered(&[with_lock]), Vec::new());
+    }
+
+    #[test]
+    fn a_move_a_step_departs_on_and_those_it_leads_to_are_not_uncovered() {
+        let stays = OPEN.replace(r#""next":"open""#, r#""next":"closed""#);
+        let verdicts = uncovered(&[trace(&[&stays])]);
+        let said: Vec<String> = verdicts.iter().map(ToString::to_string).collect();
+        assert!(
+            matches!(said.as_slice(), [lock] if lock.contains("closed --[lock]--> locked")),
+            "{said:?}"
+        );
     }
 }
