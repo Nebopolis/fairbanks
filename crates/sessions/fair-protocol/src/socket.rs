@@ -9,7 +9,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, Once, PoisonError, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -250,15 +250,17 @@ impl HostLock {
         self.at.path()
     }
 
-    /// Serves `service` on the socket until the returned handle drops, or a client finishes the host.
+    /// Serves `service` on the socket until the returned handle drops, a client finishes the host, or the host ends.
     #[must_use]
     pub fn serve(self, service: Arc<dyn Service>) -> HostSocket {
         let HostLock { claim, at, socket } = self;
         let weak = Arc::downgrade(&service);
+        let ends = Arc::clone(&service);
         let serving = Arc::new(Serving {
             at,
             stop: AtomicBool::new(false),
-            closed: (Mutex::new(false), Condvar::new()),
+            closing: Once::new(),
+            closed: (Mutex::default(), Condvar::new()),
             service: Mutex::new(Some(service)),
             accepting: Mutex::new(None),
             claim: Mutex::new(Some(claim)),
@@ -283,6 +285,12 @@ impl HostLock {
         });
         *slot = Some(handle);
         drop(slot);
+        let ending = Arc::downgrade(&serving);
+        ends.on_end(Box::new(move |finished| {
+            if let Some(serving) = ending.upgrade() {
+                serving.close(finished);
+            }
+        }));
         HostSocket { serving }
     }
 }
@@ -291,14 +299,42 @@ impl HostLock {
 struct Serving {
     at: SocketAt,
     stop: AtomicBool,
-    /// Signals waiters when [`Serving::close`] completes.
-    closed: (Mutex<bool>, Condvar),
+    /// Runs the one close, which every other closer waits for.
+    closing: Once,
+    /// Signals [`HostSocket::wait_finished`] as either part moves.
+    closed: (Mutex<Closed>, Condvar),
     /// Keeps the served `Service` alive until the socket closes; handlers hold only `Weak`.
     service: Mutex<Option<Arc<dyn Service>>>,
     /// The accept loop, which holds the socket until it ends.
     accepting: Mutex<Option<JoinHandle<()>>>,
     /// The claim, held until the socket file is gone.
     claim: Mutex<Option<Arc<Claim>>>,
+}
+
+/// How far the socket's close went.
+#[derive(Debug, Default)]
+struct Closed {
+    /// Whether the host's job finished, once [`Serving::close`] completed.
+    finished: Option<bool>,
+    /// The clients' finishes whose replies are not written yet.
+    finishing: usize,
+}
+
+/// A client's finish whose reply is not written yet, which [`HostSocket::wait_finished`] waits for.
+struct Replying<'s>(&'s Serving);
+
+impl Replying<'_> {
+    /// A finish a client asked of `serving`.
+    fn to_finish(serving: &Serving) -> Replying<'_> {
+        serving.moved(|closed| closed.finishing += 1);
+        Replying(serving)
+    }
+}
+
+impl Drop for Replying<'_> {
+    fn drop(&mut self) {
+        self.0.moved(|closed| closed.finishing -= 1);
+    }
 }
 
 impl fmt::Debug for Serving {
@@ -311,10 +347,10 @@ impl fmt::Debug for Serving {
 }
 
 impl Serving {
-    /// Stops accepting, removes the socket file, releases the service reference, and gives up the claim.
-    /// When `notify_waiters` is true, also wakes [`HostSocket::wait_finished`].
-    fn close(&self, notify_waiters: bool) {
-        if !self.stop.swap(true, Ordering::SeqCst) {
+    /// Stops accepting, removes the socket file, releases the service reference, and gives up the claim, of a host whose job `finished` or not. It returns once that is done, whoever began it.
+    fn close(&self, finished: bool) {
+        self.closing.call_once(|| {
+            self.stop.store(true, Ordering::SeqCst);
             // Wakes the accept loop so it sees the stop flag, ends, and removes the socket file; a loop the wake did not reach is not waited for.
             let woke = UserSocket::connect(&self.at).is_ok_and(|stream| stream.is_some());
             let accepting = (self
@@ -329,16 +365,14 @@ impl Serving {
             drop(service);
             let claim = (self.claim.lock().unwrap_or_else(PoisonError::into_inner)).take();
             drop(claim);
-        }
-        if notify_waiters {
-            self.mark_finished();
-        }
+        });
+        self.moved(|closed| closed.finished = Some(finished || closed.finished == Some(true)));
     }
 
-    /// Wakes threads blocked in [`HostSocket::wait_finished`] after the finish reply is written.
-    fn mark_finished(&self) {
+    /// Moves how far the close went, and wakes [`HostSocket::wait_finished`].
+    fn moved(&self, make: impl FnOnce(&mut Closed)) {
         let (closed, notify) = &self.closed;
-        *closed.lock().unwrap_or_else(PoisonError::into_inner) = true;
+        make(&mut closed.lock().unwrap_or_else(PoisonError::into_inner));
         notify.notify_all();
     }
 }
@@ -387,25 +421,32 @@ impl HostSocket {
         UserSocket::sweep(&HostSocket::at(root));
     }
 
-    /// True once a client finished the host, which closed the socket.
+    /// True once the socket closed, as a client finished the host or the host ended.
     #[must_use]
     pub fn finished(&self) -> bool {
         self.serving.stop.load(Ordering::SeqCst)
     }
 
-    /// Blocks until a client finishes the host or the socket closes.
-    pub fn wait_finished(&self) {
+    /// Blocks until the host ended and each client that finished it has its reply; whether its job finished.
+    #[must_use]
+    pub fn wait_finished(&self) -> bool {
         let (closed, wake) = &self.serving.closed;
-        let mut done = closed.lock().unwrap_or_else(PoisonError::into_inner);
-        while !*done {
-            done = wake.wait(done).unwrap_or_else(PoisonError::into_inner);
+        let mut now = closed.lock().unwrap_or_else(PoisonError::into_inner);
+        loop {
+            match *now {
+                Closed {
+                    finished: Some(finished),
+                    finishing: 0,
+                } => return finished,
+                Closed { .. } => now = wake.wait(now).unwrap_or_else(PoisonError::into_inner),
+            }
         }
     }
 }
 
 impl Drop for HostSocket {
     fn drop(&mut self) {
-        self.serving.close(true);
+        self.serving.close(false);
     }
 }
 
@@ -466,18 +507,16 @@ fn handle(service: &Weak<dyn Service>, serving: &Serving, stream: &UserStream) {
         return;
     };
     let finish = matches!(request, Request::Finish(_));
+    let _replying = finish.then(|| Replying::to_finish(serving));
     let reply = crate::calls::dispatch(request, svc.as_ref(), &caller);
     drop(svc);
     // Closed before the reply, so the client that finished can start the host again at once,
     // while `wait_finished` wakes only after the reply line is flushed to the client.
     if finish && reply.succeeded() {
-        serving.close(false);
+        serving.close(true);
     }
     let _ = reply.line.write_to(&mut out);
     let _ = out.flush();
-    if finish && reply.succeeded() {
-        serving.mark_finished();
-    }
 }
 
 /// Writes `value` as one JSON line.

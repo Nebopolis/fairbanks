@@ -15,6 +15,7 @@ enum RustOwn =
   | map
   | optional
   | result
+  | result_of { error: text }
   | held
   | sequence
   | marker
@@ -34,13 +35,20 @@ enum Bound =
   | marker
   | sequence { item: RustType? }
   | named { ty: RustType }
-  | external { krate: Name, path: text }
+  | external { krate: Name, path: text, args: list[RustType] }
   | callable
   | unread
 
 record TypeNode { node: NodePath, arity: int }
 
-record TypeAt { nodes: map[ItemKey, TypeNode], slot: text, in_op: bool }
+record OutsideType { krate: Name, path: text }
+
+record TypeAt {
+  nodes: map[ItemKey, TypeNode],
+  outside_args: map[OutsideType, int],
+  slot: text,
+  in_op: bool
+}
 
 fn rust_own(krate: Name, path: text) → RustOwn? = (
   match krate.text ∈ { "std", "core", "alloc" } | true → own_at(path) | false → none
@@ -103,6 +111,8 @@ fn own_at(path: text) → RustOwn?
   } → RustOwn.map
   | { "Option", "option::Option" } → RustOwn.optional
   | { "Result", "result::Result" } → RustOwn.result
+  | "io::Result" → RustOwn.result_of { error = "io::Error" }
+  | "fmt::Result" → RustOwn.result_of { error = "fmt::Error" }
   | { "Box", "boxed::Box", "rc::Rc", "sync::Arc", "borrow::Cow", "pin::Pin" } → RustOwn.held
   | {
     "Iterator",
@@ -149,7 +159,23 @@ fn outside_node(krate: Name, path: text) → NodePath = node_in(
   [outside_name(path)]
 )
 
-fn outside_name(path: text) → Name ∈ Name where is_word(self.text)
+fn outside_name(path: text) → Name ∈ Name where (
+  is_word(self.text) ∧ (∀ other ∈ text · other ≠ path ⇒ self ≠ outside_name(other))
+)
+
+fn outside_type(
+  krate: Name,
+  path: text,
+  args: list[MadeType],
+  place: TypeAt
+) → MadeType = MadeType.named {
+  path = outside_node(krate, path),
+  args = (
+    match lookup(place.outside_args, OutsideType { krate, path })
+    | none → args
+    | @most → padded(args, most)
+  )
+}
 
 fn result_node → NodePath = NodePath { steps = ["outside", "std", "result"] }
 
@@ -187,8 +213,12 @@ fn made_args(args: list[RustType], place: TypeAt) → list[MadeType]
 fn made_type(ty: RustType, place: TypeAt) → MadeType
   | RustType.external { @krate, @path, @args }, @at → (
     match rust_own(krate, path)
+    | RustOwn.result_of { @error } → MadeType.named {
+      path = result_node,
+      args = [arg(made_args(args, at), 0, MadeType.nothing), outside_type(krate, error, [], at)]
+    }
     | @own ∈ RustOwn → own_type(own, made_args(args, at), unread_type(at))
-    | none → MadeType.named { path = outside_node(krate, path), args = made_args(args, at) }
+    | none → outside_type(krate, path, made_args(args, at), at)
   )
   | RustType.item { @key, @args }, @at → (
     match lookup(at.nodes, key)
@@ -211,21 +241,35 @@ fn bounds_type(bounds: list[Bound], place: TypeAt) → MadeType
     [made_type(held, at)]
   )
   | [Bound.named { @ty }, etc], @at → made_type(ty, at)
-  | [Bound.external { @krate, @path }, etc], _ → MadeType.named {
-    path = outside_node(krate, path),
-    args = []
-  }
+  | [Bound.external { @krate, @path, @args }, etc], @at → outside_type(
+    krate,
+    path,
+    made_args(args, at),
+    at
+  )
   | _, @at → unread_type(at)
 
 fn is_result(ty: RustType?) → bool = (
   match ty
-  | RustType.external { @krate, @path, etc } → rust_own(krate, path) = RustOwn.result
+  | RustType.external { @krate, @path, etc } → (
+    match rust_own(krate, path)
+    | RustOwn.result → true
+    | RustOwn.result_of { etc } → true
+    | _ → false
+  )
   | _ → false
 )
 
 fn is_check(ty: RustType?) → bool = (
-  is_result(ty)
-  ∧ (match ty | RustType.external { args = [RustType.unit_type, etc], etc } → true | _ → false)
+  match ty
+  | RustType.external { @krate, @path, @args } → (
+    match (rust_own(krate, path), args)
+    | (RustOwn.result, [RustType.unit_type, etc]) → true
+    | (RustOwn.result_of { etc }, []) → true
+    | (RustOwn.result_of { etc }, [RustType.unit_type, etc]) → true
+    | _ → false
+  )
+  | _ → false
 )
 
 fn given_type(result: RustType?, acts: bool, place: TypeAt) → MadeType? = (
@@ -284,6 +328,37 @@ rule r_only_a_check_drops_its_result must then (
       ∧ (
         given_type(std_type("Option", [RustType.unit_type]), false, o)
         = MadeType.optional { of = MadeType.nothing }
+      )
+    )
+  )
+)
+
+rule r_the_result_of_a_std_module_reads_as_rusts_own must then (
+  ∀ ty ∈ RustType
+  · (
+    ∀ o ∈ TypeAt
+    · (
+      made_type(std_type("io::Result", [ty]), o)
+      = MadeType.named {
+        path = result_node,
+        args = [made_type(ty, o), outside_type(Name { text = "std" }, "io::Error", [], o)]
+      }
+      ∧ given_type(std_type("io::Result", [RustType.unit_type]), false, o) = none
+      ∧ given_type(std_type("fmt::Result", []), false, o) = none
+    )
+  )
+)
+
+rule r_an_outside_type_takes_as_many_arguments_wherever_it_is_named must then (
+  ∀ o ∈ TypeAt
+  · (
+    ∀ at ∈ OutsideType
+    · (
+      match TypeAt { ...o, outside_args = { at: 2 } }
+      | @place → (
+        match outside_type(at.krate, at.path, [], place)
+        | MadeType.named { @args, etc } → length(args) = 2
+        | _ → false
       )
     )
   )

@@ -53,10 +53,37 @@ const VALID_HEADERS: &[&str] = &[
     "architecture-beta",
 ];
 
-/// Block-opening keywords in Mermaid diagrams closed by `end`.
-const BLOCK_OPENERS: &[&str] = &[
-    "subgraph", "alt", "opt", "loop", "par", "critical", "break", "rect", "box",
-];
+/// What a diagram's lines are read as, by its header: a word or a brace that opens a block in one kind is a name or free text in another.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DiagramSyntax {
+    /// Nodes drawn as `id[label]` or `id{label}`, in blocks from `subgraph` to `end`.
+    Flow,
+    /// Messages of free text, in blocks from a word such as `loop` to `end`.
+    Sequence,
+    /// Blocks from `block` or `block:id` to `end`.
+    Blocks,
+    /// Named parts whose blocks stand in braces.
+    Braced,
+    /// Lines of free text.
+    Free,
+}
+
+impl DiagramSyntax {
+    /// The syntax of a diagram whose header starts with `word`.
+    fn of(word: &str) -> DiagramSyntax {
+        todo!()
+    }
+
+    /// The words that open a block which `end` closes.
+    const fn block_openers(self) -> &'static [&'static str] {
+        todo!()
+    }
+
+    /// How many braces `line` opens, less those it closes, where braces hold a block or a shape: not in free text, a label after `:` or an entity diagram's relation such as `||--o{`.
+    fn braces(self, line: &str) -> isize {
+        todo!()
+    }
+}
 
 /// Raw HTML tag prefixes disallowed inside GitHub Mermaid labels for safety and rendering stability.
 const FORBIDDEN_HTML: &[&str] = &["<script", "<iframe", "<div", "<span", "<img", "<a "];
@@ -93,6 +120,11 @@ fn validate_one_block(file: &str, start_line: usize, body: &str, problems: &mut 
     todo!()
 }
 
+/// Whether `line` of a state diagram opens a note of several lines, which one with its text after `:` does not.
+fn opens_note(line: &str) -> bool {
+    todo!()
+}
+
 fn has_unbalanced_quotes(line: &str) -> bool {
     todo!()
 }
@@ -125,6 +157,21 @@ mod tests {
 
     #[test]
     fn validator_accepts_valid_mermaid_and_rejects_broken_blocks() {
+        todo!()
+    }
+
+    /// What the check says of the diagram `body`.
+    fn problems(body: &str) -> Vec<String> {
+        todo!()
+    }
+
+    #[test]
+    fn a_word_is_read_as_the_diagrams_own_kind_reads_it() {
+        todo!()
+    }
+
+    #[test]
+    fn a_block_left_open_is_refused_in_each_kind_that_has_one() {
         todo!()
     }
 }

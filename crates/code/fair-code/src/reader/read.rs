@@ -1081,8 +1081,9 @@ impl Fresh {
         Ok(defs)
     }
 
-    /// Non-recursive check of whether every out-of-line `mod` declaration loading `in_package`
-    /// under `package` in `files` is `#[cfg(test)]`.
+    /// As [`Fresh::in_test_module`], over `files` and with no item read: whether every out-of-line
+    /// `mod` declaration that loads `in_package` under `package` in `files` is `#[cfg(test)]`, or
+    /// stands in a file that is itself loaded as test code.
     fn in_test_module_in(
         &self,
         files: &dyn Files,
@@ -1094,18 +1095,20 @@ impl Fresh {
             if !files.is_file(&ancestor)? {
                 continue;
             }
-            let Some(mod_name) = target.name() else {
-                continue;
-            };
             let Ok(file_of) = files.read_as::<SourceText>(&ancestor) else {
                 continue;
             };
             let Ok(Some(src)) = file_of.present() else {
                 continue;
             };
-            if let Some(all_tested) = outline_mod_is_cfg_test(&src.0, &mod_name.0, &self.parsing) {
+            if let Some(all_tested) = outline_mod_is_cfg_test(&src.0, &target, &self.parsing) {
                 found = true;
-                if !all_tested {
+                // Each declarer stands nearer the crate root, so the walk up ends there.
+                let above = || match InPackage::within(package, &ancestor) {
+                    Some(ancestor) => self.in_test_module_in(files, package, &ancestor),
+                    None => Ok(false),
+                };
+                if !(all_tested || above()?) {
                     return Ok(false);
                 }
             }

@@ -24,9 +24,36 @@ fn may_join(w: Wake, one: Waiting) = (
   ∧ (one.task.follows ⇒ w.why = TaskWhy.inputs_changed)
 )
 
+fn holders(w: Wake, waiting: list[Waiting]) → list[Waiting] = (
+  each one ∈ waiting where may_join(w, one) ∧ (∃ u ∈ w.units · u ∈ one.task.stale) · one
+)
+
 fn holder(w: Wake, waiting: list[Waiting]) → TaskId? = first(
   each one ∈ waiting where may_join(w, one) ∧ (∃ u ∈ w.units · u ∈ one.task.stale) · one.id
 )
+
+fn by_holder(w: Wake, waiting: list[Waiting]) → list[Wake] = (
+  [
+    Wake {
+      ...w,
+      units = (
+        each u ∈ w.units where ¬ (∃ one ∈ drop(holders(w, waiting), 1) · u ∈ one.task.stale) · u
+      )
+    }
+  ]
+  ++ (
+    each one ∈ drop(holders(w, waiting), 1)
+    · Wake { ...w, units = each u ∈ w.units where u ∈ one.task.stale · u }
+  )
+)
+
+rule r_a_wake_of_units_two_tasks_hold_comes_to_each_with_its_own must then (
+  by_holder(a_b_and_c, [one_task(1, [key_a]), one_task(2, [key_b])])
+  = [Wake { ...found_a, units = [key_a, key_c] }, found_b]
+  ∧ by_holder(a_b_and_c, [one_task(1, [key_a])]) = [a_b_and_c]
+  ∧ by_holder(a_b_and_c, []) = [a_b_and_c]
+)
+const a_b_and_c: Wake = Wake { ...found_a, units = [key_a, key_b, key_c] }
 
 fn has_room(p: Plan, w: Wake, stage: PlanStage, one: Waiting) = (
   load(p, stage, w.units) = 0
@@ -421,7 +448,7 @@ fn a_lone_wake_joins(now: Plan, growth: Growth, was: NewTasks, tasks: NewTasks) 
 
 fn joins_by_the_one_rule(p: Plan, g: TaskGraph, w: Wake, was: list[Waiting], now: list[Waiting]) = (
   ∀ tile ∈ p.tiles
-  where tile.key = w.tile
+  where tile.key = w.tile ∧ length(holders(w, was)) ≤ 1
   · but_for_waits(each one ∈ now · one.task) = but_for_waits(woken(p, g, w, tile.stage, was))
 )
 
@@ -451,6 +478,14 @@ fn either_way(g: TaskGraph, a: TaskId, b: TaskId) = a = b ∨ g.waits_on(a, b) �
 
 fn tells_why(wakes: list[Wake], tile: TileKey, `unit`: UnitKey, t: Task) = (
   ∃ w ∈ wakes · w.tile = tile ∧ `unit` ∈ w.units ∧ w.why ∈ t.why
+)
+
+fn held_once(tasks: NewTasks, tile: TileKey, `unit`: UnitKey) = (
+  ∀ a, b ∈ waiting_tasks(tasks, tile)
+  · (
+    carries_narrowly(a.1) ∧ carries_narrowly(b.1) ∧ `unit` ∈ a.1.stale ∧ `unit` ∈ b.1.stale
+    ⇒ a.0 = b.0
+  )
 )
 
 fn wakes_in(w: Wake, `unit`: UnitKey, one: (TaskId, Task), g: TaskGraph) = (

@@ -941,7 +941,7 @@ impl SavedCarrying {
     pub fn ran(&self) -> bool {
         matches!(self.parts.get(&StateKey::Tip), Some(Saved::Tip(Some(_))))
     }
-    /// The state whole: its change's plan with the same tasks under the same ids and waits, each task's run as it was, with each stage's work, the design and the record read again; a change whose input git no longer holds is dropped with its tasks, its seats freed, and the land it began goes with it, which the start says. A span being read is read again, and a followed edit's commits are followed again to the same head. Every part starts at the state's first version, so a save part by part counts what it restored from as written at that version.
+    /// The state whole: its change's plan with the same tasks under the same ids and waits, each task's run as it was, with each stage's work, the design and the record read again; a change whose input git no longer holds is dropped with its tasks, its seats freed, and the land it began goes with it, which the start says, and what it was asked is owed again in its place. A span being read is read again, and a followed edit's commits are followed again to the same head. Every part starts at the state's first version, so a save part by part counts what it restored from as written at that version.
     ///
     /// # Errors
     /// The project or a layer fails.
@@ -969,14 +969,16 @@ impl SavedCarrying {
         } else {
             Versioned::restored(slot)
         };
-        if dropped.is_some() {
+        let dropped = dropped.map(|(change, ask)| {
+            state.edit_owed().again(ask);
             state.tasks = Tasks::default();
             state.accepts = Versioned::new(Accepts::default(), &mut state.clock);
             let _ = state.seats.free_all(&mut state.clock);
             let mut lands = Lands::clone(&state.lands);
             lands.change_lost();
             state.lands.set(lands, &mut state.clock);
-        }
+            change
+        });
         let mut edit = Underway::clone(&state.edit);
         edit.editing = edit.editing.restored(repository)?;
         state.edit = Versioned::restored(edit);

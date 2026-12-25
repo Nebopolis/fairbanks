@@ -234,9 +234,7 @@ fn stall_answer(
     offers = s.offers(true)
   }
   | { Who.supervisor, Who.serving }, _, @s, _, _, _ → StallAnswer.asked { offers = s.offers(false) }
-  | Who.seat { etc }, _, @s, false, _, _ when s = Stall.blocked → StallAnswer.asked {
-    offers = s.offers(false)
-  }
+
   | _, _, @s, false, @t, _ → StallAnswer.asked { offers = s.offers(t) }
   | _, _, _, true, _, Relaunch.waits_on_person → StallAnswer.left_alone
   | _, _, _, true, _, @left → end_answer(left)
@@ -249,6 +247,9 @@ fn stall_answer(
     (relaunch = Relaunch.allowed ⇒ result = StallAnswer.relaunched)
     ∧ (relaunch = Relaunch.exhausted ⇒ result = StallAnswer.ended_for_a_person)
   )
+  rule r_a_stalled_worker_of_a_task_is_asked_of_once_and_can_be_relaunched must when (
+    who is Who.seat ∧ on_task ∧ ¬ unreturned ∧ stall ≠ Stall.unreadable
+  ) then result = StallAnswer.asked { offers = stall.offers(true) }
   rule r_a_review_that_stalls_ends must when (
     who is Who.reviewer ∧ result ≠ StallAnswer.review_ended
   ) then turn = Turn.idle ∨ stall ∈ { Stall.unwoken, Stall.unreadable }
@@ -346,7 +347,7 @@ fn takes_next_task(m: Member, next: NextTask, context_full: bool, external: bool
 
 section closing_a_seat_keeps_its_edits
 
-enum Kept = no_task | uncreated | saved | failed | unread_as_its_wake_failed
+enum Kept = no_task | unbegun | saved | failed
 
 enum Asked = relaunch | end
 
@@ -358,15 +359,15 @@ fn closed(kept: Kept, asked: Asked) → Closed
     edits_carried = true,
     relaunched = a = Asked.relaunch
   }
-  | { Kept.no_task, Kept.uncreated, Kept.unread_as_its_wake_failed }, @a → Closed {
+  | { Kept.no_task, Kept.unbegun }, @a → Closed {
     worktree_removed = true,
     edits_carried = false,
     relaunched = a = Asked.relaunch
   }
   | Kept.failed, _ → Closed { worktree_removed = false, edits_carried = false, relaunched = false }
-  rule r_only_a_failed_wake_loses_edits_with_their_worktree must when (
+  rule r_no_worktree_goes_with_edits_nobody_kept must when (
     result.worktree_removed ∧ ¬ result.edits_carried
-  ) then kept ∈ { Kept.no_task, Kept.uncreated, Kept.unread_as_its_wake_failed }
+  ) then kept ∈ { Kept.no_task, Kept.unbegun }
   rule r_the_next_session_takes_the_edits must when kept = Kept.saved then (
     result.edits_carried ∧ (result.relaunched ⇔ asked = Asked.relaunch)
   )

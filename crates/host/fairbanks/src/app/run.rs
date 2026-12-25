@@ -300,7 +300,7 @@ fn normalize_socket_path(socket: Option<&Path>) -> Result<Option<std::path::Path
     Ok(Some(Disk::real(&Places::working()?).join(path)))
 }
 
-/// Serves an external work-slot host on `socket` (or the checkout's default socket) until finished.
+/// Serves an external work-slot host on `socket` (or the checkout's default socket) until its job finished; a host that ended before that is a failure.
 fn run_serve(dir: &Path, socket: Option<&Path>, paused: bool) -> Result<bool, Error> {
     let resolved = Disk::resolved(dir)?.ok_or_else(|| {
         Error::Host(
@@ -327,6 +327,11 @@ fn run_serve(dir: &Path, socket: Option<&Path>, paused: bool) -> Result<bool, Er
     writeln!(out, "{}", started.socket.socket_path().display())?;
     out.flush()?;
     drop(out);
-    started.socket.wait_finished();
-    Ok(true)
+    if started.socket.wait_finished() {
+        Ok(true)
+    } else {
+        Err(Error::Host(
+            fair_protocol::Error::from(fair_protocol::Halted::Host).into(),
+        ))
+    }
 }

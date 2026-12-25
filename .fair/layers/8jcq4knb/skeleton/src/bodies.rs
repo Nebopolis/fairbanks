@@ -261,7 +261,7 @@ fn check_duplicate_carries(
     todo!()
 }
 
-/// A `carries` tie of this deliverable on a node it does not hold, which another `deliver.code` package already carries.
+/// A `carries` tie of this deliverable on a node it does not hold, which another `deliver.code` package already carries, but for a method of a trait impl on the trait's op.
 struct DuplicateCarry {
     node: NodeKey,
     file: InDeliverable,

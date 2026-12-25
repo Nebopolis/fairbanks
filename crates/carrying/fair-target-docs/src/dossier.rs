@@ -150,25 +150,42 @@ pub(crate) fn render_code_and_cli_appendix(
     Ok(out)
 }
 
-/// Renders the Project Doc Catalog relative to `current_file` so the writer and critic can link
-/// directly to sibling pages and exact GitHub `#anchors` instead of duplicating explanations.
+/// Renders the Project Doc Catalog relative to each of the pages `from`, so the writer and critic
+/// can link directly to sibling pages and exact GitHub `#anchors` instead of duplicating
+/// explanations.
 pub(crate) fn render_catalog_appendix(
-    current_file: &RepoPath,
+    from: &[&RepoPath],
     target: &DocTarget,
     catalog: &DocCatalog,
 ) -> String {
-    let others: Vec<_> = catalog
-        .pages
-        .iter()
-        .filter(|page| page.path != *current_file)
-        .collect();
-    if others.is_empty() {
-        return String::new();
+    let mut out = String::new();
+    for current_file in from {
+        let links = links_from(current_file, target, catalog);
+        if links.is_empty() {
+            continue;
+        }
+        if from.len() > 1 {
+            let _ = writeln!(out, "From `{current_file}`:");
+        }
+        out.push_str(&links);
+        out.push('\n');
     }
-    let mut out = String::from(
-        "Link to these pages with relative Markdown paths instead of repeating explanations that live there. Every `#anchor` below is verified against GitHub's heading slug rules:\n\n",
-    );
-    for page in others {
+    if out.is_empty() {
+        return out;
+    }
+    format!(
+        "Link to these pages with relative Markdown paths instead of repeating explanations that live there. Every `#anchor` below is verified against GitHub's heading slug rules:\n\n{}",
+        out.trim_end_matches('\n')
+    ) + "\n"
+}
+
+/// Each other page of the catalog, with the link to it that `current_file` writes.
+fn links_from(current_file: &RepoPath, target: &DocTarget, catalog: &DocCatalog) -> String {
+    let mut out = String::new();
+    for page in &catalog.pages {
+        if page.path == *current_file {
+            continue;
+        }
         let rel = relative_md_path(current_file, &page.path);
         let title = if page.title.is_empty() {
             page.path.as_str()

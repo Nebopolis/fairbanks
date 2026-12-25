@@ -62,17 +62,39 @@ record DiagramScan {
   found: set[DiagramProblem] = {}
 }
 
-const block_openers: set[text] = {
-  "subgraph",
-  "alt",
-  "opt",
-  "loop",
-  "par",
-  "critical",
-  "break",
-  "rect",
-  "box"
-}
+enum DiagramSyntax = shapes | sequence | blocks | braced | free
+fn syntax_of(header: text) → DiagramSyntax
+  | { "flowchart", "graph" } → DiagramSyntax.shapes
+  | "sequenceDiagram" → DiagramSyntax.sequence
+  | "block-beta" → DiagramSyntax.blocks
+  | {
+    "stateDiagram-v2",
+    "stateDiagram",
+    "classDiagram",
+    "erDiagram",
+    "requirementDiagram",
+    "C4Context",
+    "C4Container",
+    "C4Component",
+    "C4Dynamic",
+    "C4Deployment"
+  } → DiagramSyntax.braced
+  | _ → DiagramSyntax.free
+fn block_openers(syntax: DiagramSyntax) → set[text]
+  | DiagramSyntax.shapes → { "subgraph" }
+  | DiagramSyntax.sequence → { "alt", "opt", "loop", "par", "critical", "break", "rect", "box" }
+  | DiagramSyntax.blocks → { "block" }
+  | _ → {}
+rule r_a_state_may_have_any_name must then (
+  ∀ s ∈ DiagramScan
+  · (
+    ∀ l ∈ DiagramLine
+    · (
+      scan_line(syntax_of("stateDiagram-v2"), s, l).open = s.open
+      ∧ ¬ line_has(syntax_of("stateDiagram-v2"), s, l, DiagramProblem.stray_end)
+    )
+  )
+)
 const valid_headers: set[text] = {
   "flowchart",
   "graph",
@@ -102,33 +124,33 @@ const valid_headers: set[text] = {
   "architecture-beta"
 }
 
-fn scan_line(s: DiagramScan, l: DiagramLine) → DiagramScan = DiagramScan {
+fn scan_line(x: DiagramSyntax, s: DiagramScan, l: DiagramLine) → DiagramScan = DiagramScan {
   open = (
     match l.first_word
-    | @w when w ∈ block_openers → s.open + 1
-    | "end" when s.open > 0 → s.open - 1
+    | @w when w ∈ block_openers(x) → s.open + 1
+    | "end" when block_openers(x) ≠ {} ∧ s.open > 0 → s.open - 1
     | _ → s.open
   ),
   braces = match s.braces + l.braces | @b when b < 0 → 0 | @b → b,
-  found = s.found ∪ (each p ∈ DiagramProblem where line_has(s, l, p) · p)
+  found = s.found ∪ (each p ∈ DiagramProblem where line_has(x, s, l, p) · p)
 }
-fn line_has(s: DiagramScan, l: DiagramLine, p: DiagramProblem) → bool
-  | _, _, DiagramProblem.raw_html → l.raw_html
-  | _, _, DiagramProblem.open_quote → l.open_quote
-  | _, _, DiagramProblem.stray_end → l.first_word = "end" ∧ s.open = 0
-  | _, _, DiagramProblem.stray_brace → s.braces + l.braces < 0
-  | _, _, DiagramProblem.bare_parens → l.bare_flow_parens
-  | _, _, _ → false
-fn scanned(s: DiagramScan, ls: list[DiagramLine]) → DiagramScan
-  | @s, [] → s
-  | @s, [@l, ...@rest] → scanned(scan_line(s, l), rest)
+fn line_has(x: DiagramSyntax, s: DiagramScan, l: DiagramLine, p: DiagramProblem) → bool
+  | _, _, _, DiagramProblem.raw_html → l.raw_html
+  | _, _, _, DiagramProblem.open_quote → l.open_quote
+  | _, _, _, DiagramProblem.stray_end → block_openers(x) ≠ {} ∧ l.first_word = "end" ∧ s.open = 0
+  | _, _, _, DiagramProblem.stray_brace → s.braces + l.braces < 0
+  | _, _, _, DiagramProblem.bare_parens → l.bare_flow_parens
+  | _, _, _, _ → false
+fn scanned(x: DiagramSyntax, s: DiagramScan, ls: list[DiagramLine]) → DiagramScan
+  | _, @s, [] → s
+  | @x, @s, [@l, ...@rest] → scanned(x, scan_line(x, s, l), rest)
 
 fn validate_one_block(block: list[DiagramLine]) → set[DiagramProblem]
   | [] → { DiagramProblem.empty }
   | [@head, etc] when head.first_word ∉ valid_headers → { DiagramProblem.unknown_header }
   | [_] → { DiagramProblem.no_content }
-  | [_, ...@rest] → (
-    match scanned(DiagramScan {}, rest)
+  | [@head, ...@rest] → (
+    match scanned(syntax_of(head.first_word), DiagramScan {}, rest)
     | @end → (
       end.found
       ∪ (match end.open > 0 | true → { DiagramProblem.missing_end } | false → {})
@@ -140,30 +162,39 @@ fn validate_one_block(block: list[DiagramLine]) → set[DiagramProblem]
   )
 
 rule r_a_block_and_its_end_balance must then (
-  ∀ s ∈ DiagramScan
+  ∀ x ∈ DiagramSyntax
   · (
-    ∀ a, b ∈ DiagramLine
+    ∀ s ∈ DiagramScan
     · (
-      a.first_word ∈ block_openers ∧ b.first_word = "end"
-      ⇒ (
-        scan_line(scan_line(s, a), b).open = s.open
-        ∧ (
-          DiagramProblem.stray_end
-          ∉ scan_line(DiagramScan { ...scan_line(s, a), found = {} }, b).found
+      ∀ a, b ∈ DiagramLine
+      · (
+        a.first_word ∈ block_openers(x) ∧ b.first_word = "end"
+        ⇒ (
+          scan_line(x, scan_line(x, s, a), b).open = s.open
+          ∧ (
+            DiagramProblem.stray_end
+            ∉ scan_line(x, DiagramScan { ...scan_line(x, s, a), found = {} }, b).found
+          )
         )
       )
     )
   )
 )
 rule r_a_brace_and_its_close_balance must then (
-  ∀ s ∈ DiagramScan
+  ∀ x ∈ DiagramSyntax
   · (
-    ∀ a, b ∈ DiagramLine
-    · a.braces ≥ 0 ∧ b.braces = 0 - a.braces ⇒ scan_line(scan_line(s, a), b).braces = s.braces
+    ∀ s ∈ DiagramScan
+    · (
+      ∀ a, b ∈ DiagramLine
+      · (
+        a.braces ≥ 0 ∧ b.braces = 0 - a.braces
+        ⇒ scan_line(x, scan_line(x, s, a), b).braces = s.braces
+      )
+    )
   )
 )
 rule r_a_problem_once_found_stays_found must then (
-  ∀ s ∈ DiagramScan · ∀ l ∈ DiagramLine · s.found ⊆ scan_line(s, l).found
+  ∀ x ∈ DiagramSyntax · ∀ s ∈ DiagramScan · ∀ l ∈ DiagramLine · s.found ⊆ scan_line(x, s, l).found
 )
 
 rule r_a_plain_diagram_passes must then (
@@ -177,7 +208,11 @@ rule r_a_plain_diagram_passes must then (
     ⇒ (
       validate_one_block([head, l])
       = (
-        (match l.first_word ∈ block_openers | true → { DiagramProblem.missing_end } | false → {})
+        (
+          match l.first_word ∈ block_openers(syntax_of(head.first_word))
+          | true → { DiagramProblem.missing_end }
+          | false → {}
+        )
         ∪ (
           match l.braces
           | 0 → {}

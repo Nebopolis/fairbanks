@@ -75,10 +75,12 @@ impl RefName {
     /// The branch whose copy of the remote `remote` it is, as [`RefName::remote`] names it.
     pub(crate) fn remote_branch(&self, remote: &str) -> Option<BranchName> {
         let dir = RefName::remotes().join(&remote.parse().ok()?);
-        let steps: Vec<Cow<'static, str>> = (self.steps_under(&dir)?.into_iter())
-            .map(|step| step.0)
-            .collect();
-        steps.join("/").parse().ok()
+        self.below(&dir)?.parse().ok()
+    }
+
+    /// The text of its name below the directory `dir`; `None` when `dir` does not hold it.
+    fn below(&self, dir: &RefName) -> Option<&str> {
+        self.0.strip_prefix(dir.0.as_ref())?.strip_prefix('/')
     }
 
     /// This ref as a directory, with `step` as its last step.
@@ -92,15 +94,11 @@ impl RefName {
         BranchName::of_ref(&self.0)
     }
 
-    /// Its steps below the directory `dir`, the first one first; `None` when `dir` does not hold it.
+    /// Its steps below the directory `dir`, the first one first; `None` when `dir` does not hold it, or when one of them is a step git refuses at a name's end, such as `a.`, which no caller could join.
     pub(crate) fn steps_under(&self, dir: &RefName) -> Option<Vec<RefStep>> {
-        let rest = self.0.strip_prefix(dir.0.as_ref())?.strip_prefix('/')?;
-        // Every step of a checked name is a step git takes.
-        Some(
-            rest.split('/')
-                .map(|step| RefStep(step.to_owned().into()))
-                .collect(),
-        )
+        (self.below(dir)?.split('/'))
+            .map(|step| step.parse().ok())
+            .collect()
     }
 }
 

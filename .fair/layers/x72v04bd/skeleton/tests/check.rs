@@ -37,7 +37,7 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 /// The todo example passes `check design` with zero errors and zero warnings,
-/// its committed trace conforms to its lifecycle model and its probe holds; the fair-compact example checks with zero errors and emits only
+/// its committed trace has no mismatch with its lifecycle model, which says what it left unchecked, and its probe holds; the fair-compact example checks with zero errors and emits only
 /// `steps.undecided` on its per-element machine's work limit.
 #[test]
 fn every_example_checks_cleanly_in_canonical_form() {

@@ -1,7 +1,7 @@
 # fair
 use std.observed
 use std.sets { keys }
-use std.strings { contains, decimal, lower }
+use std.strings { contains, decimal, head, lower }
 use language { ConstLiteral }
 use language.base { Cell, is_valid_cell }
 
@@ -121,14 +121,38 @@ fn states_value(said: text, literal: ConstLiteral) → bool
 
 fn states_word(said: text, literal: text) → bool = (
   stands_alone(said, literal)
-  ∨ (leading_number(literal) ≠ "" ∧ leading_number(literal) ∈ numbers(said))
+  ∨ (match number_of(literal) | none → false | @n → (∃ s ∈ numbers(said) · says_number(s, n)))
 )
 fn stands_alone(said: text, literal: text) → bool ∈ bool where (
   (self ⇒ contains(said, literal)) ∧ (said = literal ∧ literal ≠ "" ⇒ self)
 )
-fn leading_number(literal: text) → text ∈ text where starts_with(literal, self)
-fn numbers(said: text) → set[text] ∈ set[text] where (
-  ∀ n ∈ self · n ≠ "" ∧ ¬ contains(n, ",") ∧ (contains(said, n) ∨ contains(said, ","))
+
+record SaidNumber { digits: text, after: text } where digits ≠ ""
+const ordinals: set[text] = { "st", "nd", "rd", "th" }
+fn number_of(literal: text) → SaidNumber? ∈ SaidNumber? where (
+  match self | none → true | @n → literal = n.digits ++ n.after
+)
+fn numbers(said: text) → set[SaidNumber] ∈ set[SaidNumber] where (
+  ∀ n ∈ self · ¬ contains(n.digits, ",") ∧ (contains(said, n.digits) ∨ contains(said, ","))
+)
+fn says_number(said: SaidNumber, meant: SaidNumber) → bool = (
+  said.digits = meant.digits
+  ∧ (
+    match meant.after
+    | "" → lower(said.after) ∉ ordinals
+    | "%" → said.after ∈ { "%", "percent" }
+    | @size → head(said.after, 1) ≠ "" ∧ lower(head(said.after, 1)) = lower(head(size, 1))
+  )
+)
+rule r_an_ordinal_states_no_number must then (
+  ∀ d ∈ text
+  · (
+    d ≠ ""
+    ⇒ (
+      ∀ o ∈ ordinals
+      · ¬ says_number(SaidNumber { digits = d, after = o }, SaidNumber { digits = d, after = "" })
+    )
+  )
 )
 
 record SpanPart { millis: (int where self ≥ 0), unit: int, word: text } where (
@@ -193,14 +217,7 @@ effect open_fence(
 section page_hygiene
 
 enum HygieneProblem = two_titles | open_fence | host_path
-const host_paths: set[text] = {
-  ".fair/docs/",
-  ".fair/layers/",
-  ".fair/carry",
-  ".fair/findings",
-  "design/meta/ids.tsv",
-  "design/meta/ties.tsv"
-}
+const host_paths: set[text] = { ".fair/docs/", ".fair/layers/", ".fair/carry", ".fair/findings" }
 fn hygiene_problems(page: text, open_at_end: bool) → set[HygieneProblem] = (
   each p ∈ HygieneProblem
   where (

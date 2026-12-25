@@ -141,7 +141,7 @@ section what_a_checkout_holds_against_a_tree
 fn in_snapshot(git: Git, local: list[PathRule], path: RepoPath) → bool = (
   path ∈ sets.keys(git.repo.worktree)
   ∧ (
-    path ∈ sets.keys(held_files(git.repo, head_tree(git.repo)))
+    path ∈ sets.keys(held_files(git.repo, head_tree(git.repo))) ∪ sets.keys(git.repo.index)
     ∨ (path ∉ git.repo.ignored ∧ path ∉ git.repo.excluded)
     ∨ path ∈ untracked(git, local)
   )
@@ -221,8 +221,17 @@ fn is_edit(
   path: RepoPath
 ) → bool = (
   is_named_by_all(within, path)
-  ∧ (path ∈ sets.keys(held) ∨ path ∈ sets.keys(read) ∨ is_untracked(git, path))
+  ∧ (
+    path ∈ sets.keys(held)
+    ∨ path ∈ sets.keys(read)
+    ∨ is_untracked(git, path)
+    ∨ is_added(git.repo, path)
+  )
   ∧ now_at(git, read, path) ≠ lookup(held, path)
+)
+
+fn is_added(repo: Repo, path: RepoPath) → bool = (
+  path ∈ sets.keys(repo.index) ∧ path ∉ sets.keys(held_files(repo, head_tree(repo)))
 )
 
 fn now_at(git: Git, read: TreeFiles, path: RepoPath) → TreeFile? = (
@@ -320,6 +329,15 @@ fn switched(prior: Repo, later: Repo, branch: BranchName, result: Result[none, G
         [],
         {}
       )
+      ∧ staged_files_spared(
+        prior,
+        later,
+        files_diff(
+          held_files(prior, head_tree(prior)),
+          held_files(prior, tree_of_commit(prior, tip))
+        ),
+        result
+      )
       ∧ (
         result is ok
         ⇒ (
@@ -339,6 +357,19 @@ fn switched(prior: Repo, later: Repo, branch: BranchName, result: Result[none, G
         )
       )
     )
+  )
+)
+
+fn staged_files_spared(
+  prior: Repo,
+  later: Repo,
+  changes: Diff,
+  result: Result[none, GitError]
+) → bool = (
+  match staged_in_the_way(prior, changes)
+  | [] → true
+  | @paths → (
+    prior.head.commit ≠ none ⇒ later = prior ∧ result = git_error(Cause.staged_in_the_way { paths })
   )
 )
 
@@ -501,6 +532,7 @@ fn worktree_removed(
   result: Result[none, GitError]
 ) → bool = (
   only_worktree_touched(prior, later, dir, branch)
+  ∧ (¬ is_own(prior, dir) ∧ Claimed.held(dir) ⇒ result is err ∧ later = prior)
   ∧ (
     match result
     | Result.err { etc } → later.repo.refs = prior.repo.refs
