@@ -1,0 +1,42 @@
+# fair
+use std.git { git }
+use std.observed { fact, observed }
+use language.base { RepoPath }
+
+section merge_drivers
+
+pub record MergeDriver { name: text, title: text, command: text }
+  pub op is_named(self, dir: path, file: RepoPath, caller: GitCaller) → Result[bool, GitError] = (
+    match merge_attribute(dir, file, caller)
+    | Result.ok { value = @named } → Result.ok { value = named = self.name }
+    | Result.err { @error } → Result.err { error }
+  )
+  pub op is_set(self, dir: path, caller: GitCaller) → Result[bool, GitError] = (
+    match config_value(dir, driver_key(self, "driver"), caller)
+    | Result.ok { value = @held } → Result.ok { value = held ≠ none }
+    | Result.err { @error } → Result.err { error }
+  )
+  pub op set(self, dir: path, caller: GitCaller) → list[(text, text)] = [
+    (driver_key(self, "name"), self.title),
+    (driver_key(self, "recursive"), "binary"),
+    (driver_key(self, "driver"), self.command)
+  ]
+    rule set_states_the_command_last must then (
+      nth(result, 2) = (driver_key(self, "driver"), self.command)
+    )
+
+fn driver_key(driver: MergeDriver, key: text) → text = "merge." ++ driver.name ++ "." ++ key
+
+fn merge_attribute(dir: path, file: RepoPath, caller: GitCaller) → Result[text?, GitError] ∈ Result[
+  text?,
+  GitError
+]
+  via observed { of = git }
+  via fact { of = git, source = "gitattributes(5)" }
+
+fn config_value(dir: path, key: text, caller: GitCaller) → Result[text?, GitError] ∈ Result[
+  text?,
+  GitError
+]
+  via observed { of = git }
+  via fact { of = git, source = "git-config(1)" }

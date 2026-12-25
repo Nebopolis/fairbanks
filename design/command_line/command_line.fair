@@ -2,12 +2,14 @@
 via deliver.code { path = "../crates/host/fairbanks", adopted = true, lang = rust }
 use std.cli
 use language.base { CheckEnd, JobHash, NamedPath, check_exit_code }
+use repository.project { TableMerge }
 
 section commands
 
 pub enum Command =
   | design { op: DesignOp via cli.positional }
   | lift { ...LiftArgs }
+  | merge { op: MergeOp via cli.positional }
   | commit { message: text?, paths: list[NamedPath] via cli.positional }
   | check { ...CheckArgs }
   | attention
@@ -39,6 +41,7 @@ pub record Found {
   design: DesignRead?,
   topic_known: bool,
   lifted: Result[set[path], Error],
+  merged: TableMerge?,
   carried: Carried,
   served: ServeState,
   job_read: bool,
@@ -46,12 +49,16 @@ pub record Found {
 }
 
 pub fn main(line: Line, found: Found) → ExitCode
+  | @asked, _ when by_git(asked) → exit_of_merge(found.merged)
   | Line.asks { command = Command.check { etc } }, Found { protocol_agrees = false, etc } → 2
   | _, Found { protocol_agrees = false, etc } → 1
   | { Line.empty, Line.misread }, _ → 2
   | { Line.asks_help, Line.asks_version }, _ → (match found.failed | none → 0 | _ → 1)
   | Line.asks { @command }, _ → run(command, found)
-  rule the_plugins_version_is_read_first_then_the_line must then (
+  rule a_merge_that_git_runs_reads_no_plugins_version must when by_git(line) then (
+    (result = 0 ⇔ found.merged = TableMerge.settled) ∧ (result = 1 ⇔ found.merged = TableMerge.met)
+  )
+  rule the_plugins_version_is_read_first_then_the_line must when ¬ by_git(line) then (
     match found.protocol_agrees
     | false → result ≠ 0 ∧ (result = 2 ⇔ line is asks { @command } ∧ command is check)
     | true → (
@@ -74,12 +81,17 @@ pub fn main(line: Line, found: Found) → ExitCode
   )
   rule two_is_a_line_that_asks_nothing_or_a_check_with_no_verdict must then (
     result = 2
-    ⇒ line ∈ { Line.empty, Line.misread } ∨ (line is asks { @command } ∧ command is check)
+    ⇒ (
+      line ∈ { Line.empty, Line.misread }
+      ∨ (line is asks { @command } ∧ command is check)
+      ∨ by_git(line)
+    )
   )
   rule a_command_that_reads_no_design_passes_without_one must when (
     found.protocol_agrees
     ∧ found.topic_known
     ∧ found.failed = none
+    ∧ found.merged = TableMerge.settled
     ∧ found.carried ≠ Carried.unread
     ∧ found.served = ServeState.finished
     ∧ found.job_read

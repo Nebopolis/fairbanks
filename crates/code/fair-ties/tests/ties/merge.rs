@@ -2,7 +2,9 @@
 
 use fair_base::{NodeKey, StatedAt, StatedSubject};
 use fair_form::{Format as _, Whole};
-use fair_ties::{CodeRole, MergeSide, Recorder, Tie, TiesEdit, TiesMerged, TiesTable};
+use fair_ties::{
+    CodeRole, ConfirmedTable, MergeSide, Recorder, Tie, TiesEdit, TiesMerged, TiesTable,
+};
 
 use crate::common::{
     Check, HEADER, World, at, carries, cell, files, has_line, host, key, line, nine_nodes, render,
@@ -466,6 +468,38 @@ fn marked_conflict_text_labels_calm_rows_and_anchored_unread() -> Check {
         }
     }
     assert_marked_block_shapes(&base, &calm)
+}
+
+#[test]
+fn a_merge_of_confirmations_drops_only_the_rows_both_sides_changed_apart() -> Check {
+    let table = |rows: &[&str]| {
+        let text = format!("# fair-confirmed 1\n{}\n", rows.join("\n"));
+        ConfirmedTable::read_bytes(text.as_bytes()).map_err(|_| "a confirmed table")
+    };
+    let was = "aaaaaaa1\tbbbbbbb1:src/a.rs\tx\t00000001";
+    let [mine, yours] = ["0000000a", "0000000b"].map(|hash| was.replace("00000001", hash));
+    let [added, seen] = [
+        "aaaaaaa2\tbbbbbbb1:src/a.rs\ty\t00000002",
+        "aaaaaaa3\t00000003",
+    ];
+    let base = table(&[was])?;
+
+    // One side's change, removal and addition each stay, and so does what both did alike.
+    let (merged, dropped) = table(&[&mine, seen])?.merged(&base, &table(&[was, added, seen])?);
+    assert_eq!(merged, table(&[&mine, added, seen])?);
+    assert!(dropped.is_empty());
+    let (merged, dropped) = base.merged(&base, &table(&[seen])?);
+    assert_eq!((merged, dropped.len()), (table(&[seen])?, 0));
+
+    for theirs in [vec![yours.as_str(), added], vec![added]] {
+        let (ours, theirs) = (table(&[&mine])?, table(&theirs)?);
+        for (one, other) in [(&ours, &theirs), (&theirs, &ours)] {
+            let (merged, dropped) = one.merged(&base, other);
+            assert_eq!(merged, table(&[added])?);
+            assert_eq!(dropped, [key("aaaaaaa1")?].into());
+        }
+    }
+    Ok(())
 }
 
 #[test]
