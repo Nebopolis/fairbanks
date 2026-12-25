@@ -864,7 +864,13 @@ enum DefiningModuleHint {
 /// Extracts `disallowed-methods` and `disallowed-types` paths belonging to `crate_ident` from a
 /// `clippy.toml` document. Only bare array string elements and inline-table `path = ...` values
 /// are collected (never `reason` or `replacement`).
-fn extract_clippy_canonical_paths(toml_text: &str, crate_ident: &str) -> Vec<String> {
+///
+/// # Errors
+/// The document does not read.
+fn extract_clippy_canonical_paths(
+    toml_text: &str,
+    crate_ident: &str,
+) -> Result<Vec<String>, String> {
     todo!()
 }
 

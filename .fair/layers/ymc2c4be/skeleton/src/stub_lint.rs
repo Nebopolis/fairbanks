@@ -11,7 +11,8 @@ use fair_form::{Fault, Format, Print, Printer, Raw, Toml};
 use fair_os::{Disk, End, Processes, Run, Runner as _, WholeFile as _};
 use serde::Deserialize;
 
-use crate::copy::{ScratchWorkspace, Workspace, cargo_with};
+use crate::copy::{ScratchWorkspace, Workspace};
+use crate::evidence::{Unmeasured, probe_tool};
 use crate::{TestId, TestTarget};
 
 /// Upper bound on one pre-body clippy run.
@@ -104,7 +105,8 @@ pub(crate) fn lint_tests_on_stubs(workspace: Workspace<'_>, tests: &[TestId]) ->
     todo!()
 }
 
-fn clippy_available(workspace: Workspace<'_>) -> bool {
+/// Whether `workspace`'s cargo has clippy, absent or, where the probe gave no answer, not known.
+fn probe_clippy(workspace: Workspace<'_>) -> Result<(), Unmeasured> {
     todo!()
 }
 

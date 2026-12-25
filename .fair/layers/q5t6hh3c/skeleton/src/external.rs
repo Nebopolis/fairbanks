@@ -23,6 +23,11 @@ impl ExternalBackend {
     pub fn session(seq: u64) -> SessionId {
         todo!()
     }
+
+    /// Refuses a session whose id [`ExternalBackend::session`] never made, such as one a runtime with processes of its own started.
+    fn known(session: &SessionId) -> Result<(), AgentError> {
+        todo!()
+    }
 }
 
 impl Launcher for ExternalBackend {

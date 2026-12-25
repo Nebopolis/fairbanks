@@ -718,6 +718,11 @@ impl CheckAsk {
         todo!()
     }
 
+    /// The folder or node a design check is narrowed to; none for the whole one and for any other ask.
+    pub(crate) fn scope(&self) -> Option<&NodePath> {
+        todo!()
+    }
+
     /// The call it answers, its declared check named again, which its result holds.
     pub(crate) fn call(&self) -> Called {
         todo!()

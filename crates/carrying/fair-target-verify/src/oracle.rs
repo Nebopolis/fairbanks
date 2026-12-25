@@ -110,15 +110,21 @@ fn emit_derived_suites(
 ) -> Result<(), LayerError> {
     let design = over.design();
     let deliv = Some(over.deliverable());
+    // A suite with nothing left to ask is written where its file is there, which would otherwise ask what the design no longer does.
+    let holds = |path: &Option<RepoPath>, is_empty: bool| path.is_some() || !is_empty;
 
-    if (write_all || stale.contains(&obligations_unit_key())) && !derived.obligations.is_empty() {
+    if (write_all || stale.contains(&obligations_unit_key()))
+        && holds(&shape.obligations_path, derived.obligations.is_empty())
+    {
         // The list of what is asked holds no statement, so no `verifies` row points at it.
         out.write(
             shape.file_path(OBLIGATIONS_FILE),
             &PlainText(format_obligations(&derived.obligations)),
         )?;
     }
-    if (write_all || stale.contains(&vectors_unit_key())) && !derived.vectors.is_empty() {
+    if (write_all || stale.contains(&vectors_unit_key()))
+        && holds(&shape.vectors_path, derived.vectors.is_empty())
+    {
         let path = shape.file_path(VECTORS_FILE);
         out.write(path.clone(), &PlainText(format_vectors(&derived.vectors)))?;
         if let Some(in_deliv) = InDeliverable::within(&shape.folder, &path) {
@@ -131,7 +137,9 @@ fn emit_derived_suites(
             }
         }
     }
-    if (write_all || stale.contains(&negative_unit_key())) && !derived.negatives.is_empty() {
+    if (write_all || stale.contains(&negative_unit_key()))
+        && holds(&shape.negative_path, derived.negatives.is_empty())
+    {
         let path = shape.file_path(NEGATIVE_FILE);
         out.write(
             path.clone(),
@@ -153,7 +161,7 @@ fn emit_derived_suites(
     if write_all || stale.contains(&boundaries_unit_key()) {
         let derived_bounds =
             derived_boundaries_for(design, deliv, |key| carried_symbols_in(over, key));
-        if !derived_bounds.is_empty() {
+        if holds(&shape.boundaries_path, derived_bounds.is_empty()) {
             let path = shape.file_path(BOUNDARIES_FILE);
             out.write(path.clone(), &PlainText(format_boundaries(&derived_bounds)))?;
             if let Some(in_deliv) = InDeliverable::within(&shape.folder, &path) {
@@ -340,7 +348,7 @@ impl Layer for OracleLayer {
             u.write(RepoEntry::File(shape.file_path(BOUNDARIES_FILE)));
         }
 
-        if !derived.obligations.is_empty() {
+        if shape.obligations_path.is_some() || !derived.obligations.is_empty() {
             let u = units.unit(obligations_unit_key());
             let seed_nodes = derived
                 .obligations

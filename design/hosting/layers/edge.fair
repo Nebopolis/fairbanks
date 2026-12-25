@@ -244,6 +244,7 @@ pub opaque record LayerError { laid: Laid }
   provides language.base.Fails
     op failure = laid_failure(this.laid)
   pub op malformed(path: RepoPath) → LayerError = LayerError { laid = Laid.malformed { path } }
+  pub op unanswered(why: text) → LayerError = LayerError { laid = Laid.unanswered { why } }
   pub op file(self) → RepoPath? = laid_file(self.laid)
 
 enum Laid =
@@ -252,6 +253,7 @@ enum Laid =
   | language { why: Failure }
   | malformed { path: RepoPath? }
   | index
+  | unanswered { why: text }
   | kind
   | two_row_heads { head: text }
   | two_derives { first: Label, second: Label, file: InDeliverable }
@@ -273,10 +275,10 @@ fn laid_failure(laid: Laid) → Failure
   | Laid.unreadable { @why, etc } → why
   | Laid.language { @why } → why
   | Laid.malformed { etc } → Failure.invalid
-  | Laid.index → Failure.process
+  | { Laid.index, Laid.unanswered } → Failure.process
   | _ → Failure.broken
   rule laid_failure_blames_no_file_for_a_target must when (
-    laid ∈ Laid.of_the_edge ∪ Laid.of_a_position
+    laid ∈ Laid.of_the_edge ∪ Laid.of_a_position ∨ laid is Laid.unanswered
   ) then ¬ language.base.failure_of_the_files(result)
 
 fn laid_file(laid: Laid) → RepoPath?

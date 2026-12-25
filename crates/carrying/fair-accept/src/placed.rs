@@ -164,6 +164,10 @@ impl Format for PlacedSnapshots {
         let body = raw
             .text()
             .map_err(|fault| Unrecorded::for_file("placed.tsv", 0, fault.to_string()))?;
+        if body.is_empty() {
+            let why = format!("empty file; expected `{HEADER}`");
+            return Err(Unrecorded::for_file("placed.tsv", 0, why));
+        }
         for (at, line) in body.lines().enumerate() {
             let fault = |why: String| Unrecorded::for_file("placed.tsv", at + 1, why);
             if at == 0 {
@@ -282,6 +286,17 @@ mod tests {
         let diff_text = changed.diff.as_deref().expect("unified diff present");
         assert!(diff_text.contains("-    assert_eq!(1, 1);"), "{diff_text}");
         assert!(diff_text.contains("+    assert!(true);"), "{diff_text}");
+    }
+
+    #[test]
+    fn a_record_cut_to_nothing_is_no_record_of_no_tests() {
+        let of_none = Printout::of(&PlacedSnapshots::default()).expect("prints no snapshots");
+        let mut bytes = Vec::new();
+        of_none.write_to(&mut bytes).expect("writes bytes");
+        let read = PlacedSnapshots::read_bytes(&bytes).expect("reads no snapshots");
+        assert!(read.is_empty());
+
+        assert!(PlacedSnapshots::read_bytes(b"").is_err());
     }
 
     #[test]

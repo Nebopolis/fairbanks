@@ -2,6 +2,7 @@
 use std.observed
 use std.sets
 use std.strings
+use foundation.form { Fault }
 use language.base { Digest, RepoPath }
 
 section slices_of_a_source_file
@@ -106,23 +107,22 @@ section what_clippy_bans
 
 pub enum BanKind = method | type_
 pub record Banned { path: text, reason: text?, kind: BanKind }
-record BanEntry { path: text?, reason: text? }
-fn ban_lists(toml: text) → list[(text, list[BanEntry])] ∈ list[(text, list[BanEntry])]
+record BanEntry { path: text, reason: text? }
+record BanLists { disallowed_methods: list[BanEntry] = [], disallowed_types: list[BanEntry] = [] }
+fn ban_lists(toml: text) → Result[BanLists, Fault] ∈ Result[BanLists, Fault]
   via observed.observed { of = parser }
-fn list_kind(key: text) → BanKind?
-  | "disallowed-methods" → BanKind.method
-  | "disallowed-types" → BanKind.type_
-  | _ → none
-pub fn banned(toml: text) → list[Banned] = flatten(
-  each entry ∈ ban_lists(toml)
-  · (
-    match list_kind(entry.0)
-    | none → []
-    | @kind → flatten(
-      each ban ∈ entry.1
-      · match ban.path | none → [] | @path → [Banned { path, reason = ban.reason, kind }]
+fn bans_of(entries: list[BanEntry], kind: BanKind) → list[Banned] = (
+  each ban ∈ entries · Banned { path = ban.path, reason = ban.reason, kind }
+)
+pub fn banned(toml: text) → Result[list[Banned], Fault] = (
+  match ban_lists(toml)
+  | Result.err { @error } → Result.err { error }
+  | Result.ok { value = @lists } → Result.ok {
+    value = (
+      bans_of(lists.disallowed_methods, BanKind.method)
+      ++ bans_of(lists.disallowed_types, BanKind.type_)
     )
-  )
+  }
 )
 
 pub rule a_source_file_has_the_same_code_as_itself must then (

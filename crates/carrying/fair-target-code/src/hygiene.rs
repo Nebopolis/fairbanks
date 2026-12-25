@@ -84,33 +84,35 @@ fn manifest_lint_levels(
         return Ok((BTreeSet::new(), BTreeSet::new()));
     };
     let (mut forbids, mut denies) = pkg.package_lints_by_level();
-    if pkg.inherits_workspace_lints() {
-        let (self_ws_forbids, self_ws_denies) = pkg.workspace_lints_by_level();
-        if !self_ws_forbids.is_empty() || !self_ws_denies.is_empty() {
-            forbids.extend(self_ws_forbids);
-            denies.extend(self_ws_denies);
-        } else {
-            let mut dir = krate.folder().parent();
-            while let Some(ancestor) = dir {
-                let ws_path = cargo_rel.under(&ancestor);
-                if let Some(ws) = files
-                    .read_as::<Manifest>(&ws_path)?
-                    .present()
-                    .ok()
-                    .flatten()
-                {
-                    let (ws_forbids, ws_denies) = ws.workspace_lints_by_level();
-                    if !ws_forbids.is_empty() || !ws_denies.is_empty() {
-                        forbids.extend(ws_forbids);
-                        denies.extend(ws_denies);
-                        break;
-                    }
-                }
-                dir = ancestor.parent();
-            }
-        }
+    if pkg.inherits_workspace_lints()
+        && let Some(workspace) = workspace_of(krate, pkg, files)?
+    {
+        let (ws_forbids, ws_denies) = workspace.workspace_lints_by_level();
+        forbids.extend(ws_forbids);
+        denies.extend(ws_denies);
     }
     Ok((forbids, denies))
+}
+
+/// The manifest of the workspace that `krate`, whose own manifest is `pkg`, belongs to: `pkg` where it declares one, else that of the nearest folder above that does.
+pub(crate) fn workspace_of(
+    krate: &Crate,
+    pkg: Manifest,
+    files: &dyn Files,
+) -> Result<Option<Manifest>, LayerError> {
+    if pkg.is_workspace() {
+        return Ok(Some(pkg));
+    }
+    let mut dir = krate.folder().parent();
+    while let Some(ancestor) = dir {
+        let path = fair_base::fixed!(InDeliverable, "Cargo.toml").under(&ancestor);
+        let above = files.read_as::<Manifest>(&path)?.present().ok().flatten();
+        if let Some(workspace) = above.filter(Manifest::is_workspace) {
+            return Ok(Some(workspace));
+        }
+        dir = ancestor.parent();
+    }
+    Ok(None)
 }
 
 /// Which layer tree is being checked for required crate-root lints.

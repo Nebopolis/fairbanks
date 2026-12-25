@@ -121,7 +121,7 @@ pub fn read_placed(body: text) → Result[PlacedSnapshots, Unrecorded] ∈ Resul
 ] where (
   match self
   | Result.ok { @value } → (
-    (body = "" ∨ first_line(body) = placed_header)
+    first_line(body) = placed_header
     ∧ length(rows_of(body)) = length(sets.keys(value.entries))
     ∧ (
       ∀ line ∈ rows_of(body)

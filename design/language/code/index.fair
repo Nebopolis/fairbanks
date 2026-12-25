@@ -560,8 +560,26 @@ fn compiled_bodies(index: CodeIndex, lift: LiftIndex) → CompiledBodies ∈ Com
     )
   )
 )
+fn both_read(
+  earlier: CompiledBodies,
+  later: CompiledBodies
+) → CompiledBodies ∈ CompiledBodies where (
+  self.unread = earlier.unread ∩ later.unread
+  ∧ sets.keys(self.bodies) = sets.keys(earlier.bodies) ∪ sets.keys(later.bodies)
+  ∧ (
+    ∀ item ∈ sets.keys(self.bodies)
+    · (
+      match lookup(earlier.bodies, item)
+      | none → lookup(self.bodies, item) = lookup(later.bodies, item)
+      | @held → lookup(self.bodies, item) = held
+    )
+  )
+)
 fn bodies_joined(index: CodeIndex, outside: Outside) → CodeBodies = (
   match (outside, index.bodies)
+  | (Outside.rustc { index = @lift }, CodeBodies.compiled { @bodies }) → CodeBodies.compiled {
+    bodies = both_read(bodies, compiled_bodies(index, lift))
+  }
   | (Outside.rustc { index = @lift }, _) → CodeBodies.compiled {
     bodies = compiled_bodies(index, lift)
   }
@@ -579,6 +597,13 @@ fn outside_names(index: CodeIndex, outside: Outside) → map[(ItemKey, list[text
 ] where (
   (outside is scip ⇒ sets.keys(self) = {})
   ∧ (∀ entry ∈ sets.entries(self) · entry.0.0 ∈ index.items ∧ entry.1 ≠ Named.unread)
+)
+pub rule a_second_compiler_reading_forgets_no_body_of_the_first must then (
+  ∀ earlier, later ∈ CompiledBodies
+  · (
+    ∀ item ∈ sets.keys(earlier.bodies)
+    · lookup(both_read(earlier, later).bodies, item) = lookup(earlier.bodies, item)
+  )
 )
 pub rule a_scip_index_never_forgets_what_the_compiler_read must then (
   ∀ index ∈ CodeIndex

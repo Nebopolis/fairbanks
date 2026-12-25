@@ -284,6 +284,18 @@ struct Script {
     output: Output,
 }
 
+impl Script {
+    /// Waits for the reply to each request sent.
+    fn wait(&self) {
+        todo!()
+    }
+
+    /// Gives the next chunk.
+    fn give(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        todo!()
+    }
+}
+
 impl Read for Script {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         todo!()
@@ -431,6 +443,29 @@ fn a_held_tool_call_with_a_progress_token_emits_progress_notifications() {
 
 #[test]
 fn a_restarted_server_takes_back_its_host_in_its_mode_and_says_its_tools_changed() {
+    todo!()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_restart_carries_each_host_whatever_bytes_its_checkouts_path_holds() {
+    todo!()
+}
+
+/// A script whose client's other session ends the host it serves before the last chunk.
+struct EndsHost<H> {
+    script: Script,
+    host: Option<H>,
+}
+
+impl<H> Read for EndsHost<H> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        todo!()
+    }
+}
+
+#[test]
+fn a_joined_job_that_ended_elsewhere_is_counted_no_more() {
     todo!()
 }
 

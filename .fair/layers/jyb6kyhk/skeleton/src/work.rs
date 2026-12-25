@@ -205,6 +205,16 @@ fn inputs<'t>(
     todo!()
 }
 
+/// Keeps `lost`, nodes `unit` reads no more, among those rows reach it by, beside each it lost earlier.
+fn still_reach(
+    before: &mut BTreeMap<UnitKey, BTreeSet<NodeKey>>,
+    by_node: &mut BTreeMap<NodeKey, Vec<UnitKey>>,
+    unit: &UnitKey,
+    lost: Vec<NodeKey>,
+) {
+    todo!()
+}
+
 impl Work {
     /// The work of `stage` over `revision`, from the units its layer states, with the room one tile of the layer holds: the tree under the stage's top, and each unit's record over the revision. None where the revision's design lacks the stage's deliverable.
     ///

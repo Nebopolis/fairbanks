@@ -139,6 +139,11 @@ impl CompiledBodies {
         todo!()
     }
 
+    /// These and the bodies only the reading `later` holds, such as another crate's of the root: a body is unread where neither read it.
+    pub(crate) fn with(mut self, later: CompiledBodies) -> CompiledBodies {
+        todo!()
+    }
+
     /// The places under `item`'s parameters it writes, itself or through a call that is
     /// lent one `&mut`; none where the compiler did not read `item`'s body (including unread
     /// bodies and unbodied trait declarations).
