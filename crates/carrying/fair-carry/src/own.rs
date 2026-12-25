@@ -20,7 +20,7 @@ use crate::job::{
     Begun, Build, BuildOf, Built, Flight, LandAsk, LandRan, LandReason, Leaving, Ran, Unbuilt,
 };
 use crate::land::KeptLand;
-use crate::slot::{Action, Next, Said, SeatMove, Settling, TaskEnded, told};
+use crate::slot::{Action, Next, Said, SeatMove, TaskEnded, told};
 use crate::state::StateRead;
 use crate::trees::{self, WrittenBy};
 use crate::{CarryError, Carrying, ChangeId, Engine, Rerun};
@@ -657,6 +657,8 @@ impl Carrying {
             lands.owed.retain(|own| own != owed);
         }
         let at = moved.map_or_else(|| onto.clone(), |moved| moved.landed().clone());
+        // An answer or a move that unsettled the tip as its checks' land ran leaves it unsettled.
+        let settles = matches!(&leaving, Leaving::SettleChecks { at, .. } if self.settles_by(at));
         if moved.is_some() {
             self.record_moved(&at, &onto);
         }
@@ -679,7 +681,9 @@ impl Carrying {
                     .landed(&carried);
             }
             Leaving::SettleChecks { owing, .. } => {
-                self.stand(&at, *owing, Vec::new(), next);
+                if settles {
+                    self.stand(&at, *owing, Vec::new(), next);
+                }
             }
             Leaving::Revert { run } => {
                 let carries = (self.in_slot()).is_some_and(|slot| slot.change.ask().carries_edit());
@@ -733,10 +737,7 @@ impl Carrying {
             state.work.edit(&mut state.clock).under = Some(under);
         }
         state.tip.set(Some(at.clone()), &mut state.clock);
-        if state.work.settle != Settling::Unsettled {
-            state.work.edit(&mut state.clock).settle = Settling::Unsettled;
-        }
-        self.live.settling_asked = None;
+        self.unsettle();
     }
 }
 

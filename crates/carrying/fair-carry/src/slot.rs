@@ -2018,9 +2018,7 @@ impl Move<'_> {
                     // A commit seen past the tip while the checks ran makes their settle moot: the tip settles again once the commit is read.
                     let moved = matches!(&carrying.live.head, Some(Head::On(head)) if *head != tip);
                     if moved {
-                        let state = &mut carrying.state;
-                        state.work.edit(&mut state.clock).settle = Settling::Unsettled;
-                        carrying.live.settling_asked = None;
+                        carrying.unsettle();
                     } else if !result.outcome().of_tree() {
                         if let Settling::Checking { on, runs, docs, .. } =
                             &carrying.state.work.settle
@@ -2899,9 +2897,7 @@ impl Carrying {
             let tip = tip.clone();
             let moved = matches!(&self.live.head, Some(Head::On(head)) if *head != tip);
             if moved {
-                let state = &mut self.state;
-                state.work.edit(&mut state.clock).settle = Settling::Unsettled;
-                self.live.settling_asked = None;
+                self.unsettle();
             } else {
                 let asks = settle_asks(on, runs, docs);
                 let missing: Vec<CheckAsk> = (asks.iter())

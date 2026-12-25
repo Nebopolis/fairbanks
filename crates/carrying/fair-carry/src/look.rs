@@ -1090,20 +1090,31 @@ impl Carrying {
         self.in_slot().is_none() && self.state.tip.as_ref() == Some(at)
     }
 
-    /// Drops each owed evidence build of a settle's checks; one under way read the lands part, so it is not taken either.
-    fn drop_checks_build(&mut self) {
-        let settles = |own: &BuildOf| matches!(own, BuildOf::SettleChecks { .. });
+    /// Drops the owed settle-checks build at `at`.
+    fn drop_checks_build(&mut self, at: &ViewCommit) {
         let state = &mut self.state;
-        if state.lands.owed.iter().any(settles) {
-            (state.lands.edit(&mut state.clock).owed).retain(|own| !settles(own));
-        }
+        state
+            .lands
+            .edit(&mut state.clock)
+            .owed
+            .retain(|own| !matches!(own, BuildOf::SettleChecks { at: of, .. } if of == at));
     }
 
-    /// Leaves the tip unsettled with no evidence build of a settle's checks owed, so no settle that began before stands, and the next look plans what is owed and settles the tip after it.
+    /// Whether the settle checks `at`, so what its checks gave settles the tip.
+    pub(crate) fn settles_by(&self, at: &ViewCommit) -> bool {
+        matches!(&self.state.work.settle, Settling::Checking { tip, .. } if tip == at)
+    }
+
+    /// Leaves the tip unsettled and drops the evidence builds a settle owes, so the next look plans what is owed and settles the tip after it.
     pub(crate) fn unsettle(&mut self) {
-        self.drop_checks_build();
+        let evidence = |own: &BuildOf| matches!(own, BuildOf::SettleChecks { .. });
         let state = &mut self.state;
-        state.work.edit(&mut state.clock).settle = Settling::Unsettled;
+        if state.lands.owed.iter().any(evidence) {
+            (state.lands.edit(&mut state.clock).owed).retain(|own| !evidence(own));
+        }
+        if state.work.settle != Settling::Unsettled {
+            state.work.edit(&mut state.clock).settle = Settling::Unsettled;
+        }
         self.live.settling_asked = None;
     }
 
@@ -1181,7 +1192,7 @@ impl Carrying {
         if owes {
             self.unsettle();
         } else {
-            self.drop_checks_build();
+            self.drop_checks_build(&at);
             self.stand(&at, owing, failed, next);
         }
     }
