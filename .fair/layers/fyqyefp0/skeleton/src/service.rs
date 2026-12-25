@@ -11,6 +11,9 @@ use crate::{Caller, Error, EventId, Role, calls};
 
 /// The calls a host answers, over the owners' types. A caller reaches them through one call type each, in this process or over the host socket, whose connection gives the [`Caller`]. A call that acts for a worker acts for the caller when the caller is a worker, for the bound worker when an external orchestrator targets it, and for the task `step` gave when a session that serves an in-session host calls. The host implements each as the edge in front of the state's owner, and decides nothing itself.
 pub trait Service: Send + Sync {
+    /// Has `then` hear, once, that the host ended by itself or by a client's finish, and whether the job finished; `then` may let the host go.
+    fn on_end(&self, then: Box<dyn FnOnce(bool) + Send>);
+
     /// Whether the host holds the caller's session in a seat now.
     fn holds(&self, caller: &Caller) -> bool;
 

@@ -16,11 +16,11 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use common::{FakeBackend, Plain as _};
+use common::{FakeBackend, Plain as _, Shows as _};
 use fair_carry::{JobStands, Tell, Verdict};
 use fair_os::Disk;
 use fair_protocol::calls::{self, Connection, HostCall as _};
-use fair_protocol::events::{Fact, Ruling, Told};
+use fair_protocol::events::{EventChoice, Fact, Ruling, Told};
 use fair_protocol::statements::{ReviewEnd, ReviewOf, ReviewRange};
 use fair_protocol::views::{Brief, CheckReply, PollReply, ReviewReply, Reviewing, SlotKind};
 use fair_protocol::{CallRefused, Caller, EventId, HostMode, OnDisk, Service, SlotId};
@@ -1108,4 +1108,67 @@ fn an_external_workers_call_on_a_check_that_stands_still_ends_and_its_result_rea
             .iter()
             .any(|slot| (slot.told.iter()).any(|notice| matches!(notice.told, Told::CheckEnded(_))))
     });
+}
+
+#[test]
+fn a_poll_names_a_worker_let_go_with_edits_that_do_not_read() {
+    let repo = Repo::new("retired-unread");
+    repo.write("design/project.fair", &format!("{PROJECT}{GUIDE_A}"));
+    repo.write("design/alpha/alpha.fair", ALPHA_FAIR);
+    repo.commit("Single guide for a worker let go");
+    let host = repo.start_external();
+    let poll = poll_until(host.as_ref(), None, |poll| !poll.open_slots.is_empty());
+    let bound = host
+        .bind(calls::Bind {
+            slot: poll.open_slots[0].slot,
+            worker: None,
+            include_brief: true,
+        })
+        .unwrap();
+    Disk::remove_dir(&bound.worktree).unwrap();
+    host.submit(&Caller::worker(&bound.worker), calls::Submit::default())
+        .unwrap_err();
+    let (event, _) = (host.status(calls::Status {}).open.into_iter())
+        .map(|id| (id, host.event_choices(&id.to_string())))
+        .find(|(_, choices)| choices.contains(&"relaunch".to_owned()))
+        .expect("the stall offers a relaunch");
+    host.decide(
+        &Caller::default(),
+        calls::Decide {
+            decides: calls::Decides::Event {
+                id: event,
+                choice: EventChoice::Relaunch { model: None },
+            },
+            why: "Its worktree is gone.".to_owned().try_into().unwrap(),
+            reverses: None,
+        },
+    )
+    .unwrap();
+    poll_until(host.as_ref(), poll.cursor, |reply| {
+        reply.retired.iter().any(|gone| gone.worker == bound.worker)
+    });
+}
+
+#[test]
+fn serve_ends_with_the_finish_it_resumed() {
+    let repo = Repo::new("resumed-finish");
+    repo.write("design/project.fair", &format!("{PROJECT}{GUIDE_A}"));
+    repo.write("design/alpha/alpha.fair", ALPHA_FAIR);
+    repo.commit("Guide for a finish a crash split");
+    let host = repo.start_external();
+    poll_until(host.as_ref(), None, |poll| !poll.open_slots.is_empty());
+    drop(host);
+    fair_host::StateEdit::Finishing.apply(&repo.0).unwrap();
+    let state = fair_base::RuntimeDir::of(&repo.0)
+        .path()
+        .join("state.jsonl");
+    let mut serve = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+    serve.args(["serve", "-C"]).arg(&repo.0);
+    let end = fair_os::Runner::wait(
+        &fair_os::Processes,
+        fair_os::Run::new(serve, Duration::from_secs(60)),
+    )
+    .unwrap();
+    assert!(end.succeeded(), "{end}");
+    assert!(!Disk::exists(&state));
 }

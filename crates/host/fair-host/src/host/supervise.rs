@@ -170,6 +170,17 @@ impl Owner {
         }
     }
 
+    /// The supervisor could not launch, as `why` says: it is held on that event for a person's relaunch, as one lost before a pass saw it run is, since the events that need one still wait and each pass would launch it again.
+    pub(super) fn supervisor_unlaunched(&mut self, why: SaidFailure<fair_lang::FindingCites>) {
+        let fault = Fact::Faulted {
+            op: HostOp::Supervisor { held: true },
+            error: why,
+        };
+        let offers = Stall::Ended.offers(true);
+        let held = Some(self.state.events.record(fault, offers).seq());
+        self.moved(|mover| mover.supervisor_ended(held));
+    }
+
     /// A person relaunched the supervisor the event `event` held: the next event that reaches one launches it.
     pub(super) fn supervisor_released(&mut self, event: EventId) {
         self.state.events.close(event);

@@ -302,6 +302,24 @@ fn a_first_recording_that_departs_is_taken_and_a_review_is_asked_what_is_wrong()
 }
 
 #[test]
+fn what_else_fails_a_run_with_a_mismatch_is_said_at_once() {
+    let (scratch, backend, host) = settled(&[("design/items.fair", SMALL)], FINISH);
+    let since = host.newest();
+    let unstamped = FINISH.replace(" stamp_finished;", "");
+    let unread = format!("{unstamped}echo 'no step'\n");
+    common::write(scratch.path().join("items.sh"), &unread);
+    host.poke();
+    let ends = settles(&host, since);
+    let [Said::ChecksFailed { failed, .. }] = ends.as_slice() else {
+        panic!("{ends:?}")
+    };
+    let detail = common::excerpt(&failed[0]);
+    assert!(detail.contains("verify.trace_unread"), "{detail}");
+    assert!(asked_about(&host, &backend).is_some());
+    assert_eq!(stands(&host), JobStands::Checking);
+}
+
+#[test]
 fn a_recording_that_leaves_out_a_step_goes_back_to_its_task() {
     let job = Mismatched::unstamped();
     job.answer(recording(ADAPTER)).unwrap();

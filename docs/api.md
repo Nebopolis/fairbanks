@@ -73,7 +73,7 @@ An argument with no default is required. "Nothing" as an answer means `{"ok":nul
 | `review` | Tries an import without writing, or asks for a reviewer. | `of`: `{"rev":REV}`, `{"diff":TEXT}` or `{"reviewer":RANGE}` | `dry_run` or `reviewer`, with its state |
 | `pause` | Holds new changes. | None | Nothing |
 | `resume` | Releases held changes. | None | Nothing |
-| `finish` | Ends the job and stops the host. A running change does not land. | `design`: `merge` (default) or `drop`, for a tooled job | `retired`, `dropped`, `design` |
+| `finish` | Ends the job and stops the host. A running change does not land. | `design`: `merge` (default) or `drop`, for a tooled job. A native job refuses `drop`. | `retired`, `dropped`, `design` |
 | `step` | Gives the serving session its next task, or says where the job stands. | None | `next`, `events`, `told`, `open` |
 | `poll` | Reports open and active work slots. | `since`: default every event. `wait_secs`: default 0, at most 60 | See [Drive work slots](#drive-work-slots) |
 | `bind` | Binds a worker to an open slot and prepares its worktree. | `slot`. `worker`: default a new id. `include_brief`: default `false` | `slot`, `worker`, `worktree`, and `brief` when asked |
@@ -142,7 +142,7 @@ A slot is one place for a worker. Its id says what the worker does: `s0` is a ta
 | `stands` | Where the job stands, as an object: `{"stands":"working"}`. The other values are listed below. |
 | `open_slots` | Slots to bind. Each has `slot`, `kind`, `model`, `access`, `tools`, `worktree`, `project_instructions` and `kept`, and a task has `tile`. `model` is `{"tier":TIER}`, with `light`, `standard` or `strong` as the tier, or `{"named":NAME}`, or `"default"`. |
 | `active_slots` | Bound slots. Each has `slot`, `worker`, `kind`, `working` and `worktree`, a task has `tile`, and new notices are in `told`. |
-| `retired` | Workers the host retired since the last poll. Absent when there are none. |
+| `retired` | Workers the host retired since the last poll. A worker whose edits the host could not read is among them, and its worktree stays on disk. Absent when there are none. |
 | `events` | Events after `since`, oldest first. |
 | `open_events` | Ids of events that wait for an answer or a decision. |
 | `cursor` | The newest event id. Pass it as `since` in the next poll. Absent before the first event. |
@@ -181,9 +181,9 @@ A notice has `told`, what the host says, and `wakes`. When `wakes` is `true`, wa
 
 Start the agent in the `worktree` that `bind` returns, with `FAIR_AGENT_SESSION_ID` set to its `worker` id. For an agent without the MCP tools, build its prompt from the brief. A `task` brief has `returns` (`result` or `read`), the `workspace`, the instructions in `task`, and the `questions` asked so far. In `task`, `body` holds the instructions and `appendices` holds titled extra parts.
 
-A task worker stays bound after the host accepts its result. `working` is then `false`, its `brief`, `submit` and `ask` are refused as `unheld`, and it may get another task with a `new_task` notice. Call `unbind` when you want to let it go. The host lets readers and reviewers go itself and names them in `retired`.
+A task worker stays bound after the host accepts its result. `working` is then `false`, its `brief`, `submit` and `ask` are refused as `unheld`, and it may get another task with a `new_task` notice. Call `unbind` when you want to let it go. The host lets readers and reviewers go itself, and can let a task worker go too. It names each of them in `retired`.
 
-Set `keep_edits` in `unbind` to save a worker's uncommitted edits to the files of its task. The task opens again in a new slot with `kept` set to `true`, and the next worker goes on from those edits.
+Set `keep_edits` in `unbind` to save a worker's uncommitted edits to the files of its task. The task opens again in a new slot with `kept` set to `true`, and the next worker goes on from those edits. After the worker's `submit`, `keep_edits` has no effect. The task opens no slot while it waits on a question, or when the host has already opened it again twice. A person decides then, so look in `open_events`.
 
 ## MCP tools and roles
 
@@ -252,11 +252,14 @@ Common reasons in `refused`:
 | `slot_already_bound`, `worker_already_bound` | Poll again, or bind another worker id. |
 | `no_worker` | Name a bound worker in `caller`. |
 | `not_briefed` | Call `brief`, then hand back the task it gives. |
-| `unheld` | The worker holds no task now. Wait for a `new_task` notice, or unbind the worker. |
+| `unheld` | The worker holds no task now. Wait for a `new_task` notice, or unbind the worker. When `bind` gives this, the slot has no task any more, so poll again. |
 | `unforked` | Create the default branch that the job's work forks from, then ask for the review again. |
 | `worker_speaks` | Make `answer`, `decide` and `run` as a person, not as a worker. |
+| `checkout` | Clear what `said` names. It holds a `kind` and `words`, a [text in parts](#connect-to-the-host-socket). When `again` is `start` or `finish`, then make that call again. When it is `finish_or_drop`, call `finish` again, or call it with `design` set to `drop` to end the job and lose its design edits. When it is `null`, there is no call to make again. |
 | `not_question`, `not_offered` | Call `show` with the event's id to see what it waits on. |
 | `state` | Read `status` and choose again, since the job moved on. |
+
+In a tooled job, `finish` with `merge` is refused as `checkout` when the design gains a commit while the job ends. The workers are gone by then and a running change is dropped. Call `finish` again, and it takes that commit.
 
 On the socket, arguments that break a call's own rule, such as a `run` with no scope, give `invalid` with `wire`.
 
@@ -284,7 +287,7 @@ The crates are not on a registry. Depend on them by git from `https://github.com
 
 `OnDisk::standing` takes a checkout and a `Caller`, and gives a `JobStanding`. That is `Served` with a `HostClient` when a host answers. `OnDisk::standing_at` does the same for a socket path. Each call is a type in `calls`. Its `on` method, from the trait `HostCall`, makes the call through a `Connection`, such as `Connection::Socket(client)`. `HostClient::with_timeout` bounds how long each reply may take, which has no bound by default. `with_caller` gives a client that speaks for another caller.
 
-`HostLock` holds the claim on one checkout and its bound socket. `OnDisk::claim_checkout` takes the claim. `HostLock::bind` gives none while another live process holds the socket. `HostLock::serve` answers calls with your `Service` until you drop the `HostSocket` it returns. A successful `finish` closes the socket and frees the claim.
+`HostLock` holds the claim on one checkout and its bound socket. `OnDisk::claim_checkout` takes the claim. `HostLock::bind` gives none while another live process holds the socket. `HostLock::serve` answers calls with your `Service` until you drop the `HostSocket` it returns, a client's `finish` succeeds, or the service ends by itself. `serve` hands your service a closure through `Service::on_end`. Call it once when the service ends, with `true` if the job finished. When serving stops, the socket closes and gives up its claim. The checkout is free once nothing else in your program holds that claim.
 
 To run the real host in your process, make a `Jobs` with `Jobs::new`, which takes your runtime as `Backends` and a list of targets. Then start a host with `OnDisk::serve`, which takes the `Jobs`.
 

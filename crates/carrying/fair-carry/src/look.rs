@@ -530,7 +530,7 @@ fn run(
             Out::Settle(tip, quiet)
         }
         ReadAsk::Under { from, head } => {
-            let _ = (read.tip(), read.work());
+            let _ = (read.tip(), read.work(), read.lands());
             Out::Under(Box::new(read.under(engine, repository, &from, &head)?))
         }
     })
@@ -817,7 +817,10 @@ impl Carrying {
                 }
             }
             Slot::Reading(reading) => {
-                if !reading.opened && reading.given.is_none() {
+                // The room is no part of the state, so a start read while it is full would be spent and never asked again.
+                let fits = (self.room())
+                    .is_some_and(|room| self.state.seats.fits_one(room, self.outside()));
+                if !reading.opened && reading.given.is_none() && fits {
                     reads.push(read(ReadAsk::Reader));
                 }
             }
@@ -954,12 +957,12 @@ impl Carrying {
         self.reading_given() && !self.live.spent.holds(&key, &self.state, head)
     }
 
-    /// A read ended: its readout's move, and what follows. A readout read over a part that moved since its copy is not taken, and its read is asked again while what it reads is due; one taken over a copy that was the state as it stands, which moved nothing, is not asked again until the state or HEAD moves.
+    /// A read ended: its readout's move, and what follows. A job that ended takes none. A readout read over a part that moved since its copy is not taken, and its read is asked again while what it reads is due; one taken over a copy that was the state as it stands, which moved nothing, is not asked again until the state or HEAD moves.
     pub(crate) fn took(&mut self, readout: SlotReadout) -> Next {
         let mut next = Next::default();
         let before = self.version();
         let SlotReadout { at, key, read, out } = readout;
-        if !self.state.unmoved(&read, at) {
+        if self.state.job.ended || !self.state.unmoved(&read, at) {
             return self.answer(next);
         }
         if self.live.paused && matches!(&out, Out::Build(BuildOf::Change | BuildOf::Drop, ..)) {
@@ -1079,7 +1082,7 @@ impl Carrying {
         }
     }
 
-    /// Every settle ends here. One that fails by no more than the runs that found mismatches is not over while one of them is looked into or waits on a person: its end is said once the tip settles after that.
+    /// Every settle ends here. One that fails by no more than the mismatches its runs found is not over while one of them is looked into or waits on a person: its end is said once the tip settles after that.
     pub(crate) fn stand(
         &mut self,
         at: &ViewCommit,
@@ -1092,7 +1095,7 @@ impl Carrying {
         self.mismatches_found(at, &failed, review, next);
         let over = checked
             || !self.state.job.mismatches.hold_the_settle()
-            || failed.iter().any(|run| run.mismatches().next().is_none());
+            || (failed.iter()).any(|run| !run.less_mismatches().outcome().passed());
         if !checked && over {
             next.say(Said::ChecksFailed {
                 at: at.clone(),

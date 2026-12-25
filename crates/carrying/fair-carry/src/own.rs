@@ -649,7 +649,10 @@ impl Carrying {
             ..
         } = begun;
         let lands = self.state.lands.edit(&mut self.state.clock);
-        lands.flight = Flight::Free;
+        // A build that moves no branch ran no land, so a refusal of an own land stands until HEAD or its files move.
+        if moved.is_some() {
+            lands.flight = Flight::Free;
+        }
         if let Some(owed) = &owed {
             lands.owed.retain(|own| own != owed);
         }

@@ -93,8 +93,9 @@ enum Caller = listed { who: Who, has_id: bool } | unrecorded_launch | person
 fn acts_for(c: Caller, serving: bool) → Who?
   | Caller.listed { @who, has_id = true }, _ → who
   | Caller.listed { etc }, _ → none
-  | _, true → Who.serving
-  | _, false → none
+  | Caller.unrecorded_launch, _ → none
+  | Caller.person, true → Who.serving
+  | Caller.person, false → none
   rule r_a_launched_session_acts must when c is Caller.listed { has_id = true } then result ≠ none
   rule r_a_call_acts_for_the_session_that_makes_it must when (
     c is Caller.listed { @who } ∧ result ≠ none

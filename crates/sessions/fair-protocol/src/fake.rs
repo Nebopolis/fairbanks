@@ -241,6 +241,9 @@ impl FakeService {
 }
 
 impl Service for FakeService {
+    /// A fake host ends only as its socket closes.
+    fn on_end(&self, _: Box<dyn FnOnce(bool) + Send>) {}
+
     fn holds(&self, caller: &Caller) -> bool {
         self.is_worker(caller)
     }

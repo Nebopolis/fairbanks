@@ -158,6 +158,23 @@ fn an_upstream_edit_lands_its_page_with_its_cause_and_undo_takes_it_back() {
     todo!()
 }
 
+/// Has each worker of a folder's change write what its brief asks for: the plan `plan`, or each of `pages` the brief names.
+fn write_folder(
+    repo: &Repo,
+    backend: &FakeBackend,
+    host: &TestHost,
+    plan: &str,
+    pages: &[(&str, &str)],
+) {
+    todo!()
+}
+
+/// A page a person keeps in a folder that a docs target writes stands through every land of the folder, and a page the target wrote goes once the plan leaves it out.
+#[test]
+fn a_persons_page_in_a_docs_folder_stands_and_a_page_the_plan_drops_goes() {
+    todo!()
+}
+
 /// A project with the guide and the notes, which cover the limits; its
 /// settings, the design's `meta/settings.toml`, make it tooled.
 fn tooled_project() -> String {

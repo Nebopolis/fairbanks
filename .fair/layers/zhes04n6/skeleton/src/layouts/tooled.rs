@@ -32,6 +32,7 @@ use fair_git::{
 use fair_lang::{Design, DesignFiles, DesignText};
 use fair_os::{Disk, FileStream, WholeFile as _};
 
+use crate::journal::Refs;
 use crate::read::{Reader, TreeFiles, add_design, design_file, design_text};
 use crate::repository::Earlier;
 use crate::{
@@ -415,8 +416,9 @@ impl Local {
     /// it changes on the job branch `branch`, and its local files on the
     /// job's design branch, whose message names the code commit. Git access
     /// lands the code commit with the local files as files git does not
-    /// track, and moves the design branch and `landed`, which points at the
-    /// view of the two, in the branch's transaction.
+    /// track, and moves the design branch and the `landed` mark of `refs`,
+    /// which points at the view of the two, in the branch's transaction. The
+    /// `next` mark names that view before, for [`Local::rest_moved`].
     pub(crate) fn land(
         &self,
         reader: &Reader,
@@ -424,8 +426,23 @@ impl Local {
         branch: &BranchName,
         commit: &ReadCommit,
         onto: &ViewCommit,
-        landed: &RefName,
+        refs: &Refs,
     ) -> Result<Landing<ViewCommit>, ProjectError> {
+        todo!()
+    }
+
+    /// Whether a land of the view `next`, built on the view `onto`, moved its
+    /// first ref, with the job branch now at `tip`; the refs of `refs` and the
+    /// design branch that were left then move after it. A land that changes no
+    /// code moves the design branch first.
+    pub(crate) fn rest_moved(
+        &self,
+        git: &GitWriter,
+        tip: &CommitId,
+        next: &ViewCommit,
+        onto: &ViewCommit,
+        refs: &Refs,
+    ) -> Result<bool, ProjectError> {
         todo!()
     }
 
@@ -461,7 +478,9 @@ impl Local {
     }
 
     /// Does what finish chose with the job's design, which a merge whose
-    /// refs already moved has done. Then the job's own checkout, and the main
+    /// refs already moved has done, and deletes the job's design branch in the
+    /// same transaction. A design branch that holds a commit neither the finish
+    /// read nor the design main holds refuses it. Then the job's own checkout, and the main
     /// checkout at `main` unless it runs another job, each lays the design
     /// main as a [`Laying`] does, when git access laid a design in it before;
     /// a dropped design leaves them so. A checkout git access laid nothing in

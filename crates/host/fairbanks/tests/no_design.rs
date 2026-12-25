@@ -200,6 +200,10 @@ fn a_lift_starts_a_design_in_an_empty_folder_and_never_in_a_projects_own() {
         !passed && printed.contains("still holds no design"),
         "{printed}"
     );
+    assert!(
+        !Disk::exists(&real.join("new")),
+        "a lift that fails makes no folder"
+    );
     let (passed, printed) = run(&["lift", "new", "crate", "."], &real);
     assert!(passed, "{printed}");
     assert!(run(&["design", "fmt", "new"], &real).0);
@@ -213,6 +217,30 @@ fn a_lift_starts_a_design_in_an_empty_folder_and_never_in_a_projects_own() {
     }
     let (passed, printed) = run(&["lift", "new", "crate", "."], &real);
     assert!(passed && printed.contains("0 files written"), "{printed}");
+    assert!(!printed.contains("left out"), "{printed}");
+}
+
+#[test]
+fn a_lift_names_what_it_leaves_out_and_normalize_takes_no_option_of_a_lift() {
+    let scratch = folders();
+    let real = scratch.path().join("real");
+    write(&real.join("src/lib.rs"), "pub enum Mode { Slow }\n");
+    let (passed, printed) = run(&["lift", "new", "workspace", "."], &real);
+    assert!(passed, "{printed}");
+    write(&real.join("src/lib.rs"), "pub enum Mode { Slow, Fast }\n");
+    let (passed, printed) = run(&["lift", "new", "workspace", "."], &real);
+    assert!(
+        passed
+            && printed.contains("0 files written\nleft out")
+            && printed.contains("`real.mode` states no `Fast` of `Mode` in src/lib.rs"),
+        "{printed}"
+    );
+    for option in [&["--inside"][..], &["--scip", "gone"], &["--rustc", "gone"]] {
+        let (passed, printed) = run(&[&["lift", "new", "normalize"], option].concat(), &real);
+        assert!(!passed && printed.contains(option[0]), "{printed}");
+    }
+    let (passed, printed) = run(&["lift", "new", "normalize"], &real);
+    assert!(passed, "{printed}");
 }
 
 #[test]

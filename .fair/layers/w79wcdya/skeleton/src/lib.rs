@@ -255,6 +255,18 @@ pub(crate) enum Cause {
         /// The ref that moved.
         name: RefName,
     },
+    /// A transaction failed after it moved some refs, and these could not go back, so they hold what the transaction wrote.
+    PartMoved {
+        /// The refs that stay moved.
+        refs: Vec<RefName>,
+        /// Why the transaction failed, as gix said.
+        said: Foreign,
+    },
+    /// The index holds files that neither branch of a switch does, where the branch switched to has a folder or a file of its own.
+    StagedInTheWay {
+        /// The files.
+        paths: Vec<RepoPath>,
+    },
     /// The claim a writer was asked under is on another checkout.
     ClaimElsewhere {
         /// The checkout the claim is on.
@@ -343,10 +355,17 @@ pub enum RefMove {
         /// What it holds now.
         was: Option<CommitId>,
     },
-    /// Deletes the ref.
+    /// Deletes the ref, whatever it held.
     Delete {
         /// The ref.
         name: RefName,
+    },
+    /// Deletes the ref only while it holds the commit `was`; else the transaction fails, refused by the ref's state.
+    DeleteFrom {
+        /// The ref.
+        name: RefName,
+        /// What it holds now.
+        was: CommitId,
     },
 }
 

@@ -37,8 +37,8 @@ pub struct LandFacts<'a> {
     pub tasked: &'a BTreeSet<UnitKey>,
     /// The units of the stage a cascade moves the design past: those not carried at their present inputs that were not stale at the cascade's base; none for any other change.
     pub behind: &'a BTreeSet<UnitKey>,
-    /// Each output of the stage's deliverable the record holds whose file at the change's input still holds the blob it was carried as.
-    pub untouched: &'a Scoped<OfDeliverable, BTreeSet<RepoPath>>,
+    /// Each output the stage wrote, by the record, that no unit of any stage writes any more, outside the stage's kept part, whose file at the change's input still holds the blob it was carried as.
+    pub leftover: &'a BTreeSet<RepoPath>,
     /// The files the shared repository tracks at the change's parent; none in a native layout.
     pub shared: Option<&'a dyn Files>,
     /// Whether any tie row belonging to the stage's deliverable changed between `before` and the landed tree.
@@ -48,6 +48,7 @@ pub struct LandFacts<'a> {
 static NO_PATHS: Scoped<OfDeliverable, BTreeSet<RepoPath>> = Scoped::empty_set();
 static NO_EDITS: Scoped<OfDeliverable, Vec<HandEdit<'static>>> = Scoped::empty_vec();
 static NO_UNITS: BTreeSet<UnitKey> = BTreeSet::new();
+static NO_LEFTOVER: BTreeSet<RepoPath> = BTreeSet::new();
 
 /// The land of the change of the kind over the design before it is made of, with nothing written, carried, behind or edited and no shared repository.
 impl<'a> Made for LandFacts<'a> {

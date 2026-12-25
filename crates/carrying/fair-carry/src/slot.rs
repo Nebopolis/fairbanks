@@ -151,7 +151,7 @@ impl Slot<SavedPlan> {
         }
     }
 
-    /// The slot a restart resumes, and the change it drops because git no longer holds its input: a span being read is read again, and a change's plan is read again over its input, its `tasks`, its saved code `indexes`, and what it accepted, from where its edit began and what it accepted.
+    /// The slot a restart resumes, and the change it drops because git no longer holds its input, with the ask that change came from: a span being read is read again, and a change's plan is read again over its input, its `tasks`, its saved code `indexes`, and what it accepted, from where its edit began and what it accepted.
     pub(crate) fn restore(
         self,
         engine: &Engine,
@@ -160,11 +160,11 @@ impl Slot<SavedPlan> {
         tasks: &crate::task::Tasks,
         indexes: &BTreeMap<fair_lang::KindName, &fair_layer::Index>,
         found: &fair_layer::Found,
-    ) -> Result<(Slot<Plan>, Option<ChangeId>), CarryError> {
+    ) -> Result<(Slot<Plan>, Option<Lost>), CarryError> {
         let restored =
-            |change: Box<Change<_>>| -> Result<Result<Box<Change<Plan>>, ChangeId>, CarryError> {
+            |change: Box<Change<_>>| -> Result<Result<Box<Change<Plan>>, Lost>, CarryError> {
                 if !repository.holds(&change.input) {
-                    return Ok(Err(change.id));
+                    return Ok(Err((change.id, change.owed)));
                 }
                 let change = change.restore(engine, repository, from, tasks, indexes, found)?;
                 Ok(Ok(Box::new(change)))
@@ -197,6 +197,9 @@ impl Slot<SavedPlan> {
         })
     }
 }
+
+/// A change a restart finds without its input, and the ask it came from, which is owed again.
+pub(crate) type Lost = (ChangeId, crate::owed::DueAsk);
 
 /// The look's own marks, saved with the state as one part: what it named, indexed and followed, and where the settle stands. What the look asks is the owed work's.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -2169,16 +2172,21 @@ impl Move<'_> {
         self.carrying.answer(next)
     }
 
-    /// A check's result was heard, evidence for `evidence`, which records it, cut to kilobytes, in the saved state. A task keeps its worker's newest whole result of each check while it works, and while its handed result waits a result that answers one of that result's asks; once none of its asks runs, its judge is due again. A settle keeps it while it checks that tip, and the last of its asks heard owes the tip's evidence holding every result; a commit seen past the tip makes the settle moot. A result that says nothing of its tree leaves its ask waiting: the judge owes it again, and the settle asks it again at once. A result for what no longer stands is dropped.
+    /// A check's result was heard, evidence for `evidence`, which records it, cut to kilobytes, in the saved state. A task keeps its worker's newest whole result of each check while it works, and while its handed result waits a result that answers one of that result's asks, but for a run of its worker's own that a person stopped; once none of its asks runs, its judge is due again. A settle keeps it while it checks that tip, and the last of its asks heard owes the tip's evidence holding every result; a commit seen past the tip makes the settle moot. A result that says nothing of its tree leaves its ask waiting: the judge owes it again, and the settle asks it again at once. A result for what no longer stands is dropped.
     pub fn checked(self, evidence: CheckedFor, result: CheckResult) -> Next {
         let result = result.cut();
         let carrying = self.carrying;
         let mut next = Next::default();
         match evidence.0 {
-            // The engine asked for that check since, and what kept the worker's own run from a verdict says nothing of the engine's.
+            // A worker's own run without a verdict says nothing of the engine's where the engine asked for that check since, or where a person stopped it and the work is handed.
             Evidence::Worker(task)
-                if result.outcome().no_verdict().is_some()
-                    && carrying.awaits_check(task, &result.check()) => {}
+                if result.outcome().no_verdict().is_some_and(|why| {
+                    carrying.awaits_check(task, &result.check())
+                        || (why == fair_base::NoVerdict::Stopped
+                            && carrying.state.tasks.get(task).is_some_and(|run| {
+                                matches!(run.state(), crate::TaskState::Handed { .. })
+                            }))
+                }) => {}
             Evidence::Worker(task) | Evidence::Task(task) => {
                 carrying.task_checked(task, result, &mut next);
             }

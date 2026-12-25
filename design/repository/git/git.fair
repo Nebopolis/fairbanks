@@ -62,7 +62,7 @@ pub opaque record RefName { text: (text where git_takes_ref(self)) }
       ¬ strings.ends_with(step.text, ".") ⇒ result.text = self.text ++ "/" ++ step.text
     )
 
-pub opaque record RefStep { text: (text where is_held_step(self)) }
+pub opaque record RefStep { text: (text where git_takes_step(self)) }
   provides Word
     op word = this.text
   pub op parse(raw: text) → Result[RefStep, Unparsed] = (
@@ -169,6 +169,7 @@ pub enum RefMove =
   | point { name: RefName, to: ObjectId }
   | move { name: RefName, to: CommitId, was: CommitId? }
   | delete { name: RefName }
+  | delete_from { name: RefName, was: CommitId }
 
 pub record FileMove { path: RepoPath, was: TreeFile?, earlier: list[BlobId], now: TreeFile? }
 
@@ -311,6 +312,11 @@ pub opaque record Git {
     match lookup(self.repo.commits, commit)
     | none → missing_object(commit.object())
     | @c → Result.ok { value = first(c.parents) }
+  )
+  pub op parents(self, commit: CommitId) → Result[list[CommitId], GitError] = (
+    match lookup(self.repo.commits, commit)
+    | none → missing_object(commit.object())
+    | @c → Result.ok { value = c.parents }
   )
   pub op message[M](self, commit: CommitId) → Result[M, GitError]
     rule a_message_of_no_commit_is_missing must then (
@@ -595,7 +601,7 @@ pub opaque record GitWriter { git: Git } where git.objects = Objects.stored
     none,
     GitError
   ] writes self.git
-    rule a_stale_move_moves_no_ref_and_a_failed_one_may_move_some must then (
+    rule a_move_that_fails_names_each_ref_it_left_moved must then (
       moved_or_kept(self.git.repo.refs, moves, self.git.repo'.refs, result)
       ∧ only_refs_moved(self.git.repo, self.git.repo')
     )
@@ -682,7 +688,7 @@ pub opaque record GitWriter { git: Git } where git.objects = Objects.stored
     none,
     GitError
   ] writes self.git
-    rule a_removed_worktree_is_gone_whoever_claims_it must then worktree_removed(
+    rule a_worktree_another_claim_holds_is_not_removed must then worktree_removed(
       self.git,
       self.git',
       dir,

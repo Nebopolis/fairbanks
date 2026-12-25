@@ -1,13 +1,18 @@
 //! What a git failure and a refusal say to a person, and what a refusal and
 //! a land's end hold.
 
-use crate::{Cause, GitError, Landing, PatchFault, PatchFaultKind, Refusal, Refuser};
+use crate::{Cause, GitError, Landing, PatchFault, PatchFaultKind, RefName, Refusal, Refuser};
 use fair_base::{Cited, Fails, Failure, OwnWords as _, RepoDir, RepoPath, Unreadable};
 
 impl GitError {
     /// The file at fault, where a file that is there does not decode.
     #[must_use]
     pub fn file(&self) -> Option<&RepoPath> {
+        todo!()
+    }
+
+    /// Whether it left the ref `name` moved, where a transaction failed part way and could not go back.
+    pub(crate) fn left_moved(&self, name: &RefName) -> bool {
         todo!()
     }
 
@@ -24,7 +29,7 @@ impl GitError {
     }
 }
 
-/// A file that does not decode and a submodule the checkout does not hold are what the files gave, and a checkout not found is as the checkout's error says; a claim on another checkout is the state's refusal; every other failure is git's.
+/// A file that does not decode and a submodule the checkout does not hold are what the files gave, and a checkout not found is as the checkout's error says; a claim on another checkout, a ref that moved and a staged file in the way are the state's refusals; every other failure is git's.
 impl Fails for GitError {
     fn failure(&self) -> Failure {
         todo!()
@@ -62,6 +67,14 @@ fair_base::error!(GitError(Cause): Cited {
     Cause::Unreadable(why) => [source(why)],
     Cause::NoLine { path, line } => [cite(path), " has no line ", text(line)],
     Cause::RefMoved { name } => ["ref ", text(name), " moved before it could be updated"],
+    Cause::PartMoved { refs, said } => [
+        each(refs, ", ", |name| [text(name)]),
+        " moved and could not go back after the rest of the refs did not move: ", source(said),
+    ],
+    Cause::StagedInTheWay { paths } => [
+        "the index holds ", each(paths, ", ", |path| [cite(path)]),
+        " where the branch has a file or a folder of its own",
+    ],
     Cause::ClaimElsewhere { claimed } => [
         "the claim given is on the checkout ", text(claimed.display()), ", not this one",
     ],

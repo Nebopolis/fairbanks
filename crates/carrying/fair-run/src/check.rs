@@ -316,7 +316,7 @@ impl CheckResult {
                 .is_some_and(|run| run.only_unsupported && run.mismatches.is_empty())
     }
 
-    /// This run's result less its mismatches, which ask for an investigation and not for work of the task that recorded them: it passes when nothing else failed it.
+    /// This run's result less its mismatches, which ask for an investigation: it passes when nothing else failed it.
     #[must_use]
     pub fn less_mismatches(&self) -> CheckResult {
         let Some(departing) = (self.departing.as_deref()).filter(|run| !run.mismatches.is_empty())

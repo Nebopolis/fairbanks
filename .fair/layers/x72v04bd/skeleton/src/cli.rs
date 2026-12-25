@@ -191,7 +191,8 @@ pub(crate) struct LiftArgs {
 #[derive(Subcommand)]
 pub(crate) enum LiftWhat {
     /// Writes each design file that fmt or the ties table's writer would
-    /// change, as they write it, so a lift then adds to the folder.
+    /// change, as they write it, so a lift then adds to the folder. Takes
+    /// no option.
     Normalize,
     /// The members of the workspace whose manifest is in PATH.
     Workspace {
