@@ -176,13 +176,27 @@ impl CheckResult {
         CheckResult { declared, ..result }
     }
 
-    /// The result of the run `call` on the tree `on` digests whose program `end` says ended without the output the run judges: it ended with no verdict, or failed, or exited well and wrote nothing, which fails. It names no path, since what failed is not a file to write again.
+    /// The result of the run `call` on the tree `on` digests whose program `end` says ended without the output the run judges: it ended with no verdict, or failed, or exited well and wrote nothing, which fails. It says which before what the program printed, and names no path, since what failed is not a file to write again.
     pub(crate) fn unran(call: Called, on: Digest, end: &End) -> CheckResult {
-        let outcome = match end.by().verdict() {
-            CheckEnd::Passed => CheckEnd::Failed,
-            other => other,
+        let (outcome, why) = match end.by().verdict() {
+            CheckEnd::Passed => (
+                CheckEnd::Failed,
+                "the program ended well and wrote nothing to the file its last argument names, where the run reads its results".to_owned(),
+            ),
+            other => (other, format!("the program {}", end.by())),
         };
-        CheckResult::printed((call, on), end, outcome, BTreeMap::new())
+        let printed = end.printed().excerpt(EXCERPT_END, EXCERPT_END).to_string();
+        let shown = if printed.is_empty() {
+            why
+        } else {
+            format!("{why}; it printed:\n{printed}")
+        };
+        CheckResult::of(
+            (call, Some(on)),
+            outcome,
+            Shown::Printed(shown),
+            BTreeMap::new(),
+        )
     }
 
     /// The result of `call` on the tree `on` digests whose program ended as `end` says with `outcome`, showing what it printed and how it ended.

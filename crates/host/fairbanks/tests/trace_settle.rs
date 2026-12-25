@@ -330,6 +330,16 @@ fn a_recording_that_leaves_out_a_step_goes_back_to_its_task() {
     write_adapter(&dir, "echo '# fair-trace 1' > \"$1\"\n");
     let refused = job.host.done(worker, "record no step").unwrap_err();
     assert!(refused.to_string().contains("no trace covers"), "{refused}");
+
+    // One that prints its results leaves the file the run reads empty, and is told so.
+    write_adapter(&dir, "sh -e items.sh\n");
+    let refused = job.host.done(worker, "print the steps").unwrap_err();
+    let refused = refused.to_string();
+    assert!(
+        refused.contains("wrote nothing to the file its last argument names")
+            && refused.contains("it printed:\n# fair-trace 1"),
+        "{refused}"
+    );
 }
 
 #[test]

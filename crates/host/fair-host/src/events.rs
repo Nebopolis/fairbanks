@@ -393,10 +393,8 @@ impl Events {
             return (self.newest().is_some_and(|newest| id <= newest))
                 .then_some(Details::Compacted(id));
         };
-        Some(Details::Event {
-            event: record.event().clone(),
-            waits: Self::waits_of(record, Some(slot)),
-        })
+        let waits = Self::waits_of(record, Some(slot));
+        Some(Details::of_event(record.event().clone(), waits))
     }
 }
 

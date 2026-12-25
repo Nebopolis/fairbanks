@@ -51,13 +51,22 @@ rule r_a_settled_event_offers_nothing must then (
   ∀ w ∈ EventWaits · ∀ id ∈ EventId · w.offers(id) ≠ [] ⇒ w.is_open()
 )
 pub enum Details =
-  | event { event: Event, waits: EventWaits }
+  | event { event: Event, waits: EventWaits, decides: list[Decides] = [] }
   | compacted { id: EventId }
   | change { id: ChangeId, seated: list[(TaskId, SessionId)], recovery: list[Recovery] = [], etc }
   | landed { change: ChangeId, landed: Rev }
   | worker { worker: CrewMember }
   | rows { page: RowsPage }
   via wire { case = snake }
+
+fn of_event(raised: Event, waits: EventWaits) → Details = Details.event {
+  event = raised,
+  waits,
+  decides = waits.offers(raised.id())
+}
+  rule an_open_choice_is_shown_as_the_call_takes_it must then (
+    result is Details.event { @decides, etc } ∧ decides = waits.offers(raised.id())
+  )
 
 section what_a_call_gives_back
 
