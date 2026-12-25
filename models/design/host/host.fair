@@ -409,3 +409,235 @@ flow x37 → x63 { x61.d1, x61.d3 }
 flow x36 → x63 { x61.d2 }
 flow worker → x63 { x61.d4, x61.d5 }
 flow runtime → x63 { x61.d6 }
+section s6
+enum x70 = p1 | p2 | p3 | p4 | p5
+enum x71 =
+  | t1
+  | t2
+  | t3
+  | t4
+  | t5
+  | t6
+  | t7
+  | t8
+  | t9
+  | t10
+  | t11
+  | t12
+  | t13
+  | t14
+  | t15
+  | t16
+  | t17
+  | t18
+record x72 { i1: int, i2: int, i3: bool }
+record x73 {
+  x74: x70,
+  v1: bool,
+  v2: bool,
+  v3: bool,
+  v4: int,
+  v5: bool,
+  v6: int,
+  v7: bool,
+  v8: bool,
+  v9: int,
+  v10: bool,
+  v11: bool,
+  w6: x72
+} where w6.i1 ≤ v9 ∧ (v5 ⇒ w6.i1 = v9) ∧ (x74 = p2 ⇒ v7 ∧ ¬ v8 ∧ ¬ v5) ∧ (x74 = p4 ⇒ v8 ∧ ¬ v5)
+component x80
+  via outside
+component x81
+  via outside
+component x82
+  var a: x73
+  machine m5 over a.x74 on x71 initial p3 otherwise stay
+    p3 on t10, t11 → p1 do n1
+    p1 on t1
+      | a.v1 → stay do n1
+      | else → p5 do n2
+    p1 on t6
+      | a.v1 → stay do n1
+      | a.v11 → p5 do n3
+      | else → p3 do n4
+    p1 on t2, t5
+      | a.v1 → stay do n1
+      | ¬ a.v7 → p2 do n6
+      | a.v5 → p5 do n5
+      | a.v8 → p4
+      | else → p2
+    p1 on t3
+      | a.v1 → stay do n1
+      | else → p2 do n6
+    p1 on t4
+      | a.v1 → stay do n1
+      | a.v11 → p4 do n7
+      | else → p3 do n8
+    p1 on t11
+      | a.v1 → stay do n1
+      | else → p4 do n7
+    p2 on t7
+      | a.v1 → p1 do n1
+      | a.v2 → p4 do n9
+      | else → p3 do n10
+    p2 on t8
+      | a.v1 → p1 do n1
+      | a.v3 → p4 do n9
+      | else → p3 do n11
+    p2 on t9, t11
+      | a.v1 → p1 do n1
+      | else → p4 do n9
+    p1, p2, p3 on t12 → stay do n12
+    p4, p5 on t12 → p1 do n1
+    p1, p2, p3 on t17 → stay do n13
+    p4, p5 on t17 → p1 do n14
+    p4 on t13 → stay do n15
+    p5 on t18 → stay do n16
+    p4 on t14 when a.w6.i1 = a.v9 → p3 do n17
+    p4 on t15 when a.w6.i1 = a.v9 → p3 do n18
+    p4 on t16 when a.w6.i1 = a.v9 → p5 do n19
+    rule r70 must when (x71.t1 ∨ x71.t6) ∧ ¬ (a.x74 = p5) then a.x74' = p5 ⇒ ¬ a.v1
+    rule r71 must when (
+      (
+        x71.t2
+        ∨ x71.t3
+        ∨ x71.t4
+        ∨ x71.t5
+        ∨ x71.t7
+        ∨ x71.t8
+        ∨ x71.t9
+        ∨ x71.t10
+        ∨ x71.t11
+        ∨ x71.t12
+        ∨ x71.t14
+        ∨ x71.t15
+        ∨ x71.t17
+      )
+      ∧ ¬ (a.x74 = p5)
+    ) then a.x74' = p5 ⇒ a.v5' ∧ a.w6.i1 = a.v9'
+    rule r72 must when (
+      x71.t1
+      ∨ x71.t2
+      ∨ x71.t3
+      ∨ x71.t4
+      ∨ x71.t5
+      ∨ x71.t6
+      ∨ x71.t7
+      ∨ x71.t8
+      ∨ x71.t9
+      ∨ x71.t10
+      ∨ x71.t11
+      ∨ x71.t12
+      ∨ x71.t14
+      ∨ x71.t15
+      ∨ x71.t16
+    ) then a.v6' = a.v6
+    rule r73 must when x71.t17 then a.v6' = a.v6 + 1 ∧ ¬ a.v2' ∧ ¬ a.v3' ∧ ¬ a.v11'
+    rule r74 must when x71.t18 ∧ a.x74 = p5 then a.w6.i2' = a.v4 ∧ (a.w6.i3' ⇔ a.v10)
+    rule r75 must when a.v7 ∧ a.v7' ∧ a.v3' ∧ ¬ a.v3 then a.v4' > a.v4
+    rule r76 must when a.x74 = p1 ∧ a.x74' = p5 ∧ x71.t6 then a.v10'
+    rule r77 must when (
+      (x71.t1 ∨ x71.t2 ∨ x71.t5 ∨ x71.t16) ∧ ¬ (a.x74 = p5) ∧ a.x74' = p5
+    ) then ¬ a.v10'
+    rule r78 must when ¬ (a.x74 = p5) ∧ a.x74' = p5 then ¬ a.v2' ∧ ¬ a.v3' ∧ ¬ a.v11'
+    rule r79 must when x71.t3 ∧ a.x74 = p1 ∧ ¬ a.v1 then a.x74' = p2
+    rule r80 must when (x71.t2 ∨ x71.t5) ∧ a.x74 = p1 ∧ ¬ a.v1 ∧ a.v7 ∧ ¬ a.v8 ∧ ¬ a.v5 then (
+      a.x74' = p2
+    )
+    rule r81 must when (x71.t2 ∨ x71.t5) ∧ a.x74 = p1 ∧ ¬ a.v1 ∧ a.v7 ∧ a.v8 ∧ ¬ a.v5 then (
+      a.x74' = p4
+    )
+    rule r82 must when a.x74' = p2 then a.v7' ∧ ¬ a.v8'
+    rule r83 must when a.v5 ∧ a.x74' = p4 then a.v9' > a.v9
+    rule r84 must when ¬ (a.x74 = p3) ∧ (x71.t4 ∨ x71.t6 ∨ x71.t7 ∨ x71.t8) then (
+      a.x74' = p3 ⇒ (a.v2' ∧ ¬ a.v2) ∨ (a.v3' ∧ ¬ a.v3) ∨ (a.v11' ∧ ¬ a.v11)
+    )
+    rule r85 must when ¬ (a.x74 = p3) ∧ (x71.t7 ∨ x71.t8 ∨ x71.t14 ∨ x71.t15) then (
+      a.x74' = p3 ⇒ a.v8'
+    )
+    rule r86 must when (x71.t7 ∨ x71.t8 ∨ x71.t9 ∨ x71.t11) ∧ a.v1 ∧ a.x74 = p2 then a.x74' = p1
+    rule r87 must when (x71.t9 ∨ x71.t11) ∧ ¬ a.v1 ∧ a.x74 = p2 then a.x74' = p4
+    rule r88 must when ¬ (a.x74 = p4) ∧ a.x74' = p4 then ¬ a.v1
+    rule r89 must when ¬ (a.x74 = p1) ∧ a.x74' = p1 then ¬ a.v1'
+    rule r90 must when (
+      a.x74 = p1 ∧ a.v1 ∧ (x71.t1 ∨ x71.t2 ∨ x71.t3 ∨ x71.t4 ∨ x71.t5 ∨ x71.t6 ∨ x71.t11)
+    ) then a.x74' = p1 ∧ ¬ a.v1'
+    rule r91 must when x71.t12 ∨ x71.t17 then (¬ (a.x74 = p1) ∧ a.x74' = p1) ∨ a.v1'
+    rule r92 must when x71.t13 ∧ a.x74 = p4 then a.w6.i1' = a.v9'
+    rule r93 must when ¬ (a.v9' = a.v9) then ¬ (a.w6.i1' = a.v9')
+    rule r94 must when x71.t14 ∧ a.x74 = p4 ∧ a.w6.i1 = a.v9 then (
+      a.x74' = p3 ∧ a.v2' ∧ ¬ a.v3' ∧ ¬ (a.w6.i1' = a.v9')
+    )
+    rule r95 must when x71.t15 ∧ a.x74 = p4 ∧ a.w6.i1 = a.v9 then (
+      a.x74' = p3 ∧ ¬ a.v2' ∧ a.v4' > a.v4 ∧ ¬ (a.w6.i1' = a.v9')
+    )
+    rule r96 must when x71.t16 ∧ a.x74 = p4 ∧ a.w6.i1 = a.v9 then a.x74' = p5 ∧ (a.v5' ⇔ a.v7)
+    rule r97 must when (
+      a.x74 = p1 ∧ ¬ a.v1 ∧ (x71.t1 ∨ x71.t2 ∨ x71.t3 ∨ x71.t4 ∨ x71.t5 ∨ x71.t6 ∨ x71.t11)
+    ) then ¬ (a.x74' = p1)
+    rule r98 must when a.w6.i1 < a.v9 ∧ (x71.t14 ∨ x71.t15 ∨ x71.t16) then (
+      a.x74' = a.x74 ∧ (a.v5' ⇔ a.v5)
+    )
+    rule r99 must when x71.t17 then ¬ a.v5' ∧ ¬ (a.w6.i1' = a.v9')
+    rule r100 must when x71.t12 then a.v5' ⇔ a.v5
+    rule r109 must when (x71.t4 ∨ x71.t11) ∧ a.x74 = p1 ∧ a.x74' = p4 then ¬ a.v7'
+    rule r110 must when (x71.t2 ∨ x71.t5) ∧ a.x74 = p1 ∧ ¬ a.v1 ∧ ¬ a.v7 then a.x74' = p2
+    rule r101 must when (x71.t14 ∨ x71.t15 ∨ x71.t16) ∧ ¬ (a.x74 = p4) then a.x74' = a.x74
+    rule r102 must when x71.t11 ∧ a.x74 = p1 ∧ ¬ a.v1 then a.x74' = p4
+    rule r103 must when a.x74' = p4 then a.v8'
+    rule r104 must when a.v7 ∧ a.v7' ∧ a.v11' ∧ ¬ a.v11 then a.v4' > a.v4
+    rule r105 must when x71.t7 ∧ a.x74 = p2 ∧ ¬ a.v1 ∧ ¬ a.v2 then a.x74' = p3
+    rule r106 must when x71.t8 ∧ a.x74 = p2 ∧ ¬ a.v1 ∧ ¬ a.v3 then a.x74' = p3
+    rule r107 must when (x71.t4 ∨ x71.t6) ∧ a.x74 = p1 ∧ ¬ a.v1 ∧ ¬ a.v11 then a.x74' = p3
+    rule r108 must when (x71.t4 ∨ x71.t6) ∧ a.x74' = p3 then a.v3' ⇔ a.v3
+  effect n1 writes a.v1
+    rule q70 must then ¬ a.v1'
+  effect n2 writes a.v2, a.v3, a.v5, a.v7, a.v8, a.v10, a.v11
+    rule q71 must then ¬ a.v2' ∧ ¬ a.v3' ∧ ¬ a.v5' ∧ ¬ a.v7' ∧ ¬ a.v8' ∧ ¬ a.v10' ∧ ¬ a.v11'
+  effect n3 writes a.v2, a.v3, a.v5, a.v7, a.v8, a.v10, a.v11
+    rule q72 must then ¬ a.v2' ∧ ¬ a.v3' ∧ ¬ a.v5' ∧ ¬ a.v7' ∧ ¬ a.v8' ∧ a.v10' ∧ ¬ a.v11'
+  effect n4 writes a.v5, a.v7, a.v8, a.v11
+    rule q73 must then a.v11' ∧ ¬ a.v5' ∧ ¬ a.v7' ∧ ¬ a.v8'
+  effect n5 writes a.v2, a.v3, a.v10, a.v11
+    rule q74 must then ¬ a.v2' ∧ ¬ a.v3' ∧ ¬ a.v10' ∧ ¬ a.v11'
+  effect n6 writes a.v5, a.v7, a.v8, a.v9
+    rule q75 must then ¬ a.v5' ∧ a.v7' ∧ ¬ a.v8' ∧ a.v9' = a.v9 + 1
+  effect n7 writes a.v5, a.v7, a.v8, a.v9
+    rule q76 must then ¬ a.v5' ∧ ¬ a.v7' ∧ a.v8' ∧ a.v9' = a.v9 + 1
+  effect n8 writes a.v4, a.v11
+    rule q77 must then a.v11' ∧ a.v4' = (match a.v7 | true → a.v4 + 1 | false → a.v4)
+  effect n9 writes a.v8
+    rule q78 must then a.v8'
+  effect n10 writes a.v2, a.v8
+    rule q79 must then a.v2' ∧ a.v8'
+  effect n11 writes a.v3, a.v4, a.v8
+    rule q80 must then a.v3' ∧ a.v4' = a.v4 + 1 ∧ a.v8'
+  effect n12 writes a.v1
+    rule q81 must then a.v1'
+  effect n13 writes a.v1, a.v2, a.v3, a.v5, a.v6, a.v9, a.v11
+    rule q82 must then (
+      a.v1' ∧ ¬ a.v2' ∧ ¬ a.v3' ∧ ¬ a.v5' ∧ ¬ a.v11' ∧ a.v6' = a.v6 + 1 ∧ a.v9' = a.v9 + 1
+    )
+  effect n14 writes a.v1, a.v2, a.v3, a.v5, a.v6, a.v9, a.v11
+    rule q83 must then (
+      ¬ a.v1' ∧ ¬ a.v2' ∧ ¬ a.v3' ∧ ¬ a.v5' ∧ ¬ a.v11' ∧ a.v6' = a.v6 + 1 ∧ a.v9' = a.v9 + 1
+    )
+  effect n15 writes a.w6.i1
+    rule q84 must then a.w6.i1' = a.v9
+  effect n16 writes a.w6.i2, a.w6.i3
+    rule q85 must then a.w6.i2' = a.v4 ∧ (a.w6.i3' ⇔ a.v10)
+  effect n17 writes a.v1, a.v2, a.v3, a.v5, a.v8, a.v9
+    rule q86 must then ¬ a.v1' ∧ a.v2' ∧ ¬ a.v3' ∧ ¬ a.v5' ∧ a.v8' ∧ a.v9' = a.v9 + 1
+  effect n18 writes a.v1, a.v2, a.v3, a.v4, a.v5, a.v8, a.v9
+    rule q87 must then (
+      ¬ a.v1' ∧ ¬ a.v2' ∧ a.v3' ∧ a.v4' = a.v4 + 1 ∧ ¬ a.v5' ∧ a.v8' ∧ a.v9' = a.v9 + 1
+    )
+  effect n19 writes a.v2, a.v3, a.v5, a.v10, a.v11
+    rule q88 must then ¬ a.v2' ∧ ¬ a.v3' ∧ (a.v5' ⇔ a.v7) ∧ ¬ a.v10' ∧ ¬ a.v11'
+flow checks → x82 { x71.t1, x71.t2, x71.t3, x71.t4, x71.t5, x71.t6 }
+flow x80 → x82 { x71.t7, x71.t8, x71.t9 }
+flow x81 → x82 { x71.t10 }
+flow runtime → x82 { x71.t11 }
+flow worker → x82 { x71.t12 }
+flow person → x82 { x71.t12, x71.t13, x71.t14, x71.t15, x71.t16, x71.t17, x71.t18 }
