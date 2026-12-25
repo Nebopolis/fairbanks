@@ -1,0 +1,135 @@
+# fair
+use std.observed
+use std.sets
+use std.strings
+use language.base { Digest, RepoPath }
+
+section slices_of_a_source_file
+
+pub enum SourceSlice = production | logic | help_docs | test | comments
+
+record SliceHash { digest: Digest, broken: bool }
+fn slice_of(file: ReadFile, slice: SourceSlice) → SliceHash ∈ SliceHash
+  via observed.observed { of = parser }
+fn text_of(file: ReadFile) → text ∈ text
+  via observed.observed { of = git_blobs }
+
+fn slices_agree(mine_text: text, mine: SliceHash, other_text: text, other: SliceHash) → bool = (
+  mine = other ∧ (¬ mine.broken ∨ mine_text = other_text)
+)
+  rule a_file_agrees_with_itself must when mine_text = other_text ∧ mine = other then result
+  rule a_broken_slice_agrees_only_with_its_own_text must when mine.broken ∧ result then (
+    mine_text = other_text
+  )
+
+section comments_and_their_removal
+
+pub enum CommentKind = line | block | outer_doc | inner_doc
+pub enum CommentScope = production | all
+pub record SourceComment {
+  line: (int where self ≥ 1),
+  kind: CommentKind,
+  in_test: bool,
+  anchor: text?,
+  text: text
+}
+fn comments_of(file: ReadFile) → list[SourceComment] ∈ list[SourceComment]
+  via observed.observed { of = parser }
+
+record CommentKey { anchor: text?, kind: CommentKind, in_test: bool, words: list[text] }
+fn comment_key(comment: SourceComment) → CommentKey = CommentKey {
+  anchor = comment.anchor,
+  kind = comment.kind,
+  in_test = comment.in_test,
+  words = strings.words(comment.text)
+}
+fn without_one(standing: list[CommentKey], key: CommentKey) → list[CommentKey]
+  | [], _ → []
+  | [@held, ...@rest], @key → (
+    match held = key | true → rest | false → [held] ++ without_one(rest, key)
+  )
+fn removed_beside(
+  comments: list[SourceComment],
+  scope: CommentScope,
+  standing: list[CommentKey]
+) → list[SourceComment]
+  | [], _, _ → []
+  | [@comment, ...@rest], CommentScope.production, @standing when comment.in_test → removed_beside(
+    rest,
+    CommentScope.production,
+    standing
+  )
+  | [@comment, ...@rest], @scope, @standing when comment_key(comment) ∈ standing → removed_beside(
+    rest,
+    scope,
+    without_one(standing, comment_key(comment))
+  )
+  | [@comment, ...@rest], @scope, @standing → [comment] ++ removed_beside(rest, scope, standing)
+  rule only_comments_of_the_file_go must then ∀ comment ∈ result · comment ∈ comments
+    via upto { size = 1 }
+  rule a_test_comment_stays_out_of_the_production_scope must when (
+    scope = CommentScope.production
+  ) then ∀ comment ∈ result · ¬ comment.in_test
+fn comments_removed(
+  comments: list[SourceComment],
+  scope: CommentScope,
+  since: list[SourceComment]
+) → list[SourceComment] = removed_beside(
+  comments,
+  scope,
+  each comment ∈ since · comment_key(comment)
+)
+rule a_comment_that_stood_before_stays must then (
+  ∀ comment ∈ SourceComment
+  · (
+    comments_removed([comment], CommentScope.all, [comment]) = []
+    ∧ comments_removed([comment], CommentScope.all, []) = [comment]
+    ∧ comments_removed([comment, comment], CommentScope.all, [comment]) = [comment]
+  )
+)
+
+section what_a_check_flags_in_a_file
+
+pub enum HygieneKind = unsafe_ | suppression | panic | silent_drop | glob_export
+  pub op label(self) → text
+    | HygieneKind.unsafe_ → "unsafe"
+    | HygieneKind.suppression → "allow"
+    | HygieneKind.panic → "panic"
+    | HygieneKind.silent_drop → "silent_drop"
+    | HygieneKind.glob_export → "glob_export"
+pub record HygieneSite { kind: HygieneKind, line: (int where self ≥ 1), detail: text }
+pub fn hygiene(file: ReadFile) → list[HygieneSite] ∈ list[HygieneSite] where (
+  slice_of(file, SourceSlice.production) = slice_of(file, SourceSlice.test) ⇒ self = []
+)
+pub record KeptCitation { line: (int where self ≥ 1), cited: text }
+
+section what_clippy_bans
+
+pub enum BanKind = method | type_
+pub record Banned { path: text, reason: text?, kind: BanKind }
+record BanEntry { path: text?, reason: text? }
+fn ban_lists(toml: text) → list[(text, list[BanEntry])] ∈ list[(text, list[BanEntry])]
+  via observed.observed { of = parser }
+fn list_kind(key: text) → BanKind?
+  | "disallowed-methods" → BanKind.method
+  | "disallowed-types" → BanKind.type_
+  | _ → none
+pub fn banned(toml: text) → list[Banned] = flatten(
+  each entry ∈ ban_lists(toml)
+  · (
+    match list_kind(entry.0)
+    | none → []
+    | @kind → flatten(
+      each ban ∈ entry.1
+      · match ban.path | none → [] | @path → [Banned { path, reason = ban.reason, kind }]
+    )
+  )
+)
+
+pub rule a_source_file_has_the_same_code_as_itself must then (
+  ∀ file ∈ ReadFile
+  · (file.same_code(file) ⇔ file.is_source) ∧ (file.same_non_help_code(file) ⇔ file.is_source)
+)
+pub rule sameness_reads_both_ways must then (
+  ∀ a, b ∈ ReadFile · ∀ slice ∈ SourceSlice · a.same_slice(b, slice) ⇔ b.same_slice(a, slice)
+)

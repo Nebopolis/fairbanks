@@ -1,0 +1,175 @@
+# fair
+use std.sets
+use std.observed
+use language.base { BlobId, CrateName, Digest, Files, RepoDir, RepoPath, Unreadable }
+
+section where_a_file_stands
+
+enum Placement = source { place: SourcePlace } | keyed
+record SourcePlace {
+  package: RepoDir,
+  krate: CrateName?,
+  in_test_mod: bool,
+  macro_rules: list[ScopedMacroDef]
+}
+
+pub component git_blobs
+  via observed.outside
+pub component parser
+  via observed.outside
+
+fn parsed(path: RepoPath, blob: BlobId, placement: Placement) → ReadFile ∈ ReadFile where (
+  self.path = path ∧ (self.is_source ⇔ placement is source)
+)
+  via observed.fact {
+    of = git_blobs,
+    source = "a blob id is the hash of its bytes, so one id is one content"
+  }
+
+section files_shared_between_revisions
+
+const blobs_kept_of_a_path: int = 2
+
+record Kept { blob: BlobId, placement: Placement, file: ReadFile } where (
+  file = parsed(file.path, blob, placement)
+)
+  op answers(self, blob: BlobId, placement: Placement) → bool = (
+    self.blob = blob ∧ self.placement = placement
+  )
+
+fn latest_first(held: list[Kept], newest: Kept) → list[Kept] = take(
+  [newest] ++ (each k ∈ held where ¬ k.answers(newest.blob, newest.placement) · k),
+  blobs_kept_of_a_path
+)
+  rule the_newest_leads_and_the_oldest_goes must then first(result) = newest ∧ length(result) ≤ 2
+fn held_at(kept: map[RepoPath, list[Kept]], path: RepoPath) → list[Kept] = (
+  match lookup(kept, path) | none → [] | @held → held
+)
+fn kept_at(
+  kept: map[RepoPath, list[Kept]],
+  path: RepoPath,
+  held: list[Kept],
+  after: map[RepoPath, list[Kept]]
+) → bool = (
+  held_at(after, path) = held
+  ∧ (∀ other ∈ RepoPath · other ≠ path ⇒ held_at(after, other) = held_at(kept, other))
+)
+
+pub opaque record ReadFiles {
+  kept: map[RepoPath, list[Kept]] = {},
+  pub files_read: NonNeg = 0
+} where (
+  ∀ path ∈ RepoPath
+  · (
+    length(held_at(kept, path)) ≤ blobs_kept_of_a_path
+    ∧ (∀ k ∈ held_at(kept, path) · k.file.path = path)
+  )
+)
+  op file(self, path: RepoPath, blob: BlobId, placement: Placement) → ReadFile? writes self.kept
+    rule a_shared_file_is_what_a_fresh_read_gives must when result ≠ none then (
+      result = parsed(path, blob, placement)
+    )
+    rule a_file_kept_is_given_and_becomes_the_latest must then (
+      match first(each k ∈ held_at(self.kept, path) where k.answers(blob, placement) · k)
+      | none → result = none ∧ self.kept' = self.kept
+      | @found → (
+        result = found.file
+        ∧ kept_at(self.kept, path, latest_first(held_at(self.kept, path), found), self.kept')
+      )
+    )
+  op keep(self, newest: Kept) writes self.kept, self.files_read
+    rule keeping_counts_one_file_read must then (
+      kept_at(
+        self.kept,
+        newest.file.path,
+        latest_first(held_at(self.kept, newest.file.path), newest),
+        self.kept'
+      )
+      ∧ self.files_read' = self.files_read + 1
+    )
+  pub op prune(self, tree: Result[set[RepoPath], Unreadable]) → Unreadable? writes self.kept
+    rule only_a_tree_that_reads_drops_a_path must then (
+      match tree
+      | Result.err { @error } → result = error ∧ self.kept' = self.kept
+      | Result.ok { @value } → (
+        result = none
+        ∧ (
+          ∀ path ∈ RepoPath
+          · (
+            held_at(self.kept', path)
+            = (match path ∈ value | true → held_at(self.kept, path) | false → [])
+          )
+        )
+      )
+    )
+
+pub rule a_store_keeps_at_most_two_blobs_of_a_path must then (
+  ∀ store ∈ ReadFiles · ∀ path ∈ RepoPath · length(held_at(store.kept, path)) ≤ 2
+)
+
+section an_edit_read_beside_the_revision
+
+fn place_read_in(edited: SourcePlace?, standing: SourcePlace) → SourcePlace = (
+  match edited | none → standing | @own → own
+)
+rule an_edit_stands_in_its_own_tree_where_that_names_a_package must then (
+  ∀ own, standing ∈ SourcePlace
+  · place_read_in(own, standing) = own ∧ place_read_in(none, standing) = standing
+)
+
+section one_reading_of_a_revision
+
+enum ReadOutcome = failed { why: Unreadable } | nothing_there | found { file: ReadFile }
+enum Answer = absent | present { file: ReadFile }
+
+fn answered(outcome: ReadOutcome) → Result[ReadFile?, Unreadable]
+  | ReadOutcome.failed { @why } → Result.err { error = why }
+  | ReadOutcome.nothing_there → Result.ok { value = none }
+  | ReadOutcome.found { @file } → Result.ok { value = file }
+
+pub opaque record CodeFiles { held: map[RepoPath, Answer] }
+  op read(self, path: RepoPath, outcome: ReadOutcome) → Result[
+    ReadFile?,
+    Unreadable
+  ] writes self.held
+    rule a_path_answered_once_answers_the_same must when lookup(self.held, path) ≠ none then (
+      self.held' = self.held ∧ result = Result.ok { value = self.file(path) }
+    )
+    rule a_path_not_yet_answered_is_read must when lookup(self.held, path) = none then (
+      result = answered(outcome)
+      ∧ (
+        match outcome
+        | ReadOutcome.failed { etc } → self.held' = self.held
+        | ReadOutcome.nothing_there → lookup(self.held', path) = Answer.absent
+        | ReadOutcome.found { @file } → lookup(self.held', path) = Answer.present { file }
+      )
+    )
+    rule what_was_found_stays_found must then (
+      ∀ other ∈ RepoPath
+      · lookup(self.held, other) ≠ none ⇒ lookup(self.held', other) = lookup(self.held, other)
+    )
+  op was_asked(self, path: RepoPath) → bool = lookup(self.held, path) ≠ none
+  pub op file(self, path: RepoPath) → ReadFile? = (
+    match lookup(self.held, path) | Answer.present { @file } → file | _ → none
+  )
+  pub op item(self, key: ItemKey) → CodeItem? = (
+    match self.file(RepoPath { steps = key.path })
+    | none → none
+    | @file → first(
+      each item ∈ items_of(file) where item.symbol = Symbol { text = key.symbol } · item
+    )
+  )
+  pub op item_at(self, package: RepoDir, path: text) → ItemKey?
+    rule an_item_found_has_the_definition_path_asked must when result ≠ none then (
+      self.item(result) ≠ none ∧ path_in_crate(package, result) = path
+    )
+  pub op unconditional_item(self, key: ItemKey) → CodeItem? = (
+    match (self.item(key), self.file(RepoPath { steps = key.path }))
+    | (@found, @file) when found ≠ none ∧ file ≠ none → (
+      match found ∈ unconditional_within(entries_of(file)) | true → found | false → none
+    )
+    | _ → none
+  )
+fn unconditional_within(items: list[CodeItem]) → list[CodeItem] = flatten(
+  each item ∈ items where item.unconditional() · [item] ++ unconditional_within(item.members)
+)
