@@ -2030,6 +2030,7 @@
 64p81q99	8dwepmsg:src/codes.rs		places	worker
 64p81q99	8dwepmsg:src/codes.rs	TiesCode	carries	worker	e398c314.e496b075
 64p81q99	8dwepmsg:src/codes.rs	TiesCode::Gone	carries	worker	e398c314.79db478c
+64p81q99	8dwepmsg:src/codes.rs	TiesCode::Misnamed	carries	worker
 64p81q99	8dwepmsg:src/codes.rs	TiesCode::Stale	carries	worker	e398c314.d02d6518
 64p81q99	8dwepmsg:src/codes.rs	TiesCode::Unconfirmed	carries	worker	e398c314.26006621
 65h8yghy	g2evpbnd:src/accounted.rs	Check::of_negative	carries	worker	c55c8d95.b04d4a24
@@ -3698,6 +3699,7 @@ abw3dv6s	069ydpwm:src/reader/shape.rs	TypePath::words	carries	worker	269749ff.77
 abx89yr9	w79wcdya:src/lib.rs	DiffText	carries	worker	01ef0d2e.a553f225
 abx89yr9	w79wcdya:src/names.rs	<DiffText as std::fmt::Display>::fmt	carries	worker	01ef0d2e.c4fa66e3
 ac6gbe1x	q5t6hh3c:src/runtime.rs	Backend::park	carries	worker	293064e3.96776797
+ac7h46rj	zhes04n6:src/ties.rs	ProjectAt::reason_findings	carries	worker
 acey7hm7	jyb6kyhk:src/works.rs	Works	carries	worker	78a7fe08.ce8a7358
 acey7hm7	jyb6kyhk:src/works.rs	Works::extra_grants_of	carries	worker	78a7fe08.83311117
 acey7hm7	jyb6kyhk:src/works.rs	Works::from_stages	carries	worker	78a7fe08.07e32bf5
@@ -6841,6 +6843,7 @@ jz1xak2t	zhes04n6:src/imports.rs	Imports::files	carries	worker	31131c7e.a4d31cd1
 jz1xak2t	zhes04n6:src/imports.rs	Imports::findings	carries	worker	31131c7e.601220e8
 jz1xak2t	zhes04n6:src/imports.rs	broken	carries	worker	31131c7e.a230c36a
 jz1xak2t	zhes04n6:src/lib.rs	ProjectCode	carries	worker	31131c7e.6a607f27
+jz1xak2t	zhes04n6:src/ties.rs	ProjectAt::reason_findings	carries	worker
 jz3se8xm	2j0w16be:src/host/crew.rs	Crew::listed	carries	worker	6ff925d1.97cc2244
 jz3se8xm	2j0w16be:src/host/crew.rs	Crew::record	carries	worker	6ff925d1.27a62607
 jz3se8xm	2j0w16be:src/host/crew.rs	CrewRecord	carries	worker	6ff925d1.7bb2a2ba
@@ -7380,6 +7383,8 @@ mfav1bm0	ymc2c4be:src/patch.rs	apply	carries	worker	abeb0d98.8442eb28
 mfav1bm0	ymc2c4be:tests/run.rs	a_patch_that_does_not_apply_runs_nothing	tests	worker	abeb0d98.c009f0af	relied_on: A stale patch is unapplied and no test runs
 mfc7v0ys	w79wcdya:src/error.rs	GitError::unlisted	carries	worker	0e85440d.14a7a259
 mfq2eey1	tnxt17yg:src/task.rs	ChangedFiles::read	carries	worker	0eea36ba.8025ce1b
+mfzd1s5j	x72v04bd:tests/confirm.rs	a_test_reason_that_names_a_renamed_rule_is_a_gap_on_its_node	tests	worker
+mfzd1s5j	x72v04bd:tests/confirm.rs	a_test_reason_that_names_a_rule_stated_by_cases_says_where_they_begin	tests	worker
 mfzd1s5j	zhes04n6:src/check.rs	ProjectAt::findings	carries	worker	417c26d0.bf2d9edd
 mfzd1s5j	zhes04n6:src/tests.rs	a_design_checks_at_a_revision_with_its_settings_its_checks_and_its_ties	tests	worker	417c26d0.42598322	relied_on: The join of one revision gives its own findings
 mfzd1s5j	zhes04n6:src/tests.rs	an_import_that_does_not_stand_is_found_where_the_design_rests_on_it	tests	worker	417c26d0.c77e16f3	relied_on: A broken part of an import the design rests on is a finding here
