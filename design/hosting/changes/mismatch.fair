@@ -23,7 +23,7 @@ fn answer_refused(
   | _, _, _ when ¬ (keys(answers) ⊆ asked) → AnswerRefused.not_asked
   | _, _, _ when (∃ id ∈ asked · files_of(lookup(answers, id)) = {}) → AnswerRefused.names_no_file
   | _, _, _ when (
-    ∃ id ∈ asked · ¬ (else_none(files_of(lookup(answers, id))) ⊆ written)
+    ∃ id ∈ asked · match files_of(lookup(answers, id)) | none → false | @files → ¬ (files ⊆ written)
   ) → AnswerRefused.nobody_writes
   | _, _, _ → none
   rule an_end_answers_each_mismatch_it_was_asked must when result = none then keys(answers) = asked
@@ -32,10 +32,6 @@ fn files_of(answer: WhatIsWrong?) → set[RepoPath]?
   | rewrite { @files, etc } → files
   | _ → none
   rule only_a_rewrite_names_files must then result ≠ none ⇔ answer is rewrite
-
-fn else_none(files: set[RepoPath]?) → set[RepoPath]
-  | none → {}
-  | @named → named
 
 section one_mismatch
 
