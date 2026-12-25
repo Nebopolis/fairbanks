@@ -4,6 +4,7 @@
 //! them, and a person's git patch applied to a tree with `diffy`. A rename's
 //! similarity is the score gix's rename detection gave.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Write as _;
 
@@ -241,22 +242,49 @@ fn named(path: &str) -> Result<RepoPath, PatchFault> {
     todo!()
 }
 
+/// The names a patch's `diff --git` lines give, one line a file, in the order `diffy` reads the files.
+fn headers(written: &str) -> impl Iterator<Item = &str> {
+    todo!()
+}
+
+/// How many folders the patch puts before each path of `operation`, whose `diff --git` line names `header`: git's `a/` and `b/`, or others of a person's config, which can leave them out too. The two names of one file are the same only where nothing is put before them.
+fn put_before(header: &str, operation: &diffy::patch_set::FileOperation<'_, str>) -> usize {
+    todo!()
+}
+
 /// Each file of the patch `written`.
 fn patched_files(written: &str) -> impl Iterator<Item = Result<PatchedFile<'_>, PatchFault>> {
     todo!()
 }
 
+impl PatchedFile<'_> {
+    /// Whether the patch takes the file at `path` away from there.
+    fn frees(&self, path: &RepoPath) -> bool {
+        todo!()
+    }
+
+    /// The file's text after its hunks, over `before`, as the file at `path`.
+    fn applied(&self, before: &str, path: &RepoPath) -> Result<String, GitError> {
+        todo!()
+    }
+}
+
+/// The refusal of a patch at the file at `path`, for `why`.
+fn unapplied(path: &RepoPath, why: impl std::error::Error + Send + Sync + 'static) -> GitError {
+    todo!()
+}
+
+/// Whether a file at one of the paths leaves no room for one at the other: they are one path, or one is a folder of the other.
+fn in_one_place(a: &RepoPath, b: &RepoPath) -> bool {
+    todo!()
+}
+
 impl Git {
-    /// The tree `base` with a person's git patch `patch` applied, each file's hunks by `diffy`.
+    /// The tree `base` with a person's git patch `patch` applied, each file's hunks by `diffy`. As `git apply` does, it refuses a patch that reads a file which is not there, or that makes a file where one is that the patch does not take away.
     ///
     /// # Errors
     /// When the patch does not read or apply, or when the store does not hold `base`.
     pub fn apply_patch(&self, base: &TreeId, patch: &Patch) -> Result<TreeId, GitError> {
         todo!()
     }
-}
-
-/// Whether a patch's paths carry git's `a/` and `b/` prefixes, which a person's config can leave out.
-fn prefixed(operation: &diffy::patch_set::FileOperation<'_, str>) -> bool {
-    todo!()
 }
