@@ -2,7 +2,7 @@
 use std.sets
 use std.strings
 use language.base { Cell, Failure, NodeKey, NonNeg, ShortHash, closest, TiedNode }
-use language.looks { Look, code_moved_on, moved_along, node_moved_on }
+use language.looks { Look, code_moved_on, moved_along, node_moved_on, waits_as_a_changed_test }
 
 section ties_editing
 
@@ -221,7 +221,7 @@ fn stamped_if_open(
 )
 
 fn looked_again(held: Held[Tie, Stamp?], stands: Stamp) → Held[Tie, Stamp?] = (
-  match held.tie.role().tests() ∧ code_moved_on(look_of(held.stamp), stands.look.code)
+  match waits_as_a_changed_test(held.tie.role().tests(), look_of(held.stamp), stands.look.code)
   | true → held
   | false → Held { tie = held.tie, stamp = stands }
 )

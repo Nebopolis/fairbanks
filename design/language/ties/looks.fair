@@ -1,7 +1,7 @@
 # fair
 use language.base { NodeKey, ShortHash, TiedNode }
 use std.observed
-use language.looks { Look, code_moved_on, is_current, node_moved_on, other_or_own }
+use language.looks { Look, code_moved_on, is_current, merged_look, node_moved_on }
 
 section ties_are_looks
 
@@ -18,19 +18,24 @@ pub rule r_row_reads_current_by_its_look must then (
   )
 )
 
-pub rule r_merge_keeps_a_one_sided_look must then (
-  ∀ tie ∈ Tie
+rule r_a_merge_takes_the_look_of_the_side_it_takes must then (
+  ∀ base ∈ Held[Tie, Stamp?]?
   · (
-    ∀ base, ours, theirs ∈ Stamp?
+    ∀ ours, theirs ∈ Held[Tie, Stamp?]
     · (
-      match merge_row(
-        Held { tie, stamp = base },
-        Held { tie, stamp = ours },
-        Held { tie, stamp = theirs }
+      match (
+        merge_row(base, ours, theirs),
+        merged_look(
+          match base | none → none | @was → was.stamp,
+          ours.stamp,
+          theirs.stamp,
+          ¬ same_tie(ours, base),
+          ¬ same_tie(theirs, base)
+        )
       )
-      | MergePick.ours → ours = other_or_own(base, ours, theirs)
-      | MergePick.theirs → theirs = other_or_own(base, ours, theirs)
-      | _ → false
+      | (MergePick.ours, @look) → look = ours.stamp
+      | (MergePick.theirs, @look) → look = theirs.stamp
+      | (@pick, _) → pick = MergePick.conflict ∧ ours.tie ≠ theirs.tie
     )
   )
 )

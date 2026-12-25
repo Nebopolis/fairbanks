@@ -243,6 +243,14 @@ fn kept_since_rows(after: TiesTable, prior: TiesTable) → set[Tie] = (
   where is_followed_tie(row.tie) ∧ held_at(prior.entries, key_of(row.tie)) ≠ none
   · row.tie
 )
+  rule r_a_follow_answers_only_rows_of_both_tables must then (
+    ∀ tie ∈ result
+    · (
+      is_followed_tie(tie)
+      ∧ held_at(after.entries, key_of(tie)) ≠ none
+      ∧ held_at(prior.entries, key_of(tie)) ≠ none
+    )
+  )
 
 fn is_followed_tie(tie: Tie) → bool = (
   tie.file() ≠ none ∧ (tie.role().inner is code ∨ tie.holder is nothing)
@@ -346,7 +354,9 @@ fn file_has_canonical_item(
 ) → bool = (
   match file_state_at(files, path)
   | RevFileState.code_file { @file } → (
-    match lookup(file.items, item) | none → false | @found → found.read.name.text = item.text
+    match lookup(file.items, item)
+    | none → false
+    | @found → found.source ≠ none ∧ found.read.name.text = item.text
   )
   | _ → false
 )
@@ -362,25 +372,6 @@ rule r_follow_answers_a_row_once must then (
       · (
         follow_span_matches(span, Result.ok { value = moves }) ∧ MovedRow { was, now } ∈ moves.moved
         ⇒ was ∉ moves.asked
-      )
-    )
-  )
-)
-
-rule r_a_follow_answers_only_rows_of_both_tables must then (
-  ∀ span ∈ CommitSpan
-  · (
-    ∀ moves ∈ Moves
-    · (
-      ∀ was, now ∈ Tie
-      · (
-        follow_span_matches(span, Result.ok { value = moves })
-        ∧ (was ∈ moves.asked ∨ MovedRow { was, now } ∈ moves.moved)
-        ⇒ (
-          is_followed_tie(was)
-          ∧ held_at(span.after.table.entries, key_of(was)) ≠ none
-          ∧ held_at(span.prior.table.entries, key_of(was)) ≠ none
-        )
       )
     )
   )

@@ -101,11 +101,21 @@ fn is_merge(base: Rows, ours: Rows, theirs: Rows, out: Rows) → bool = (
   ∀ key ∈ TieKey
   · (
     match pick_at(base, ours, theirs, key)
-    | MergePick.theirs → (
-      held_at(out, key) = held_at(theirs, key)
-      ∧ (match lookup(out, key) | none → true | @row → row.line = none)
+    | MergePick.theirs → held_at(out, key) = held_at(theirs, key)
+    | _ → held_at(out, key) = held_at(ours, key)
+  )
+)
+
+fn keeps_lines_of_ours(base: Rows, ours: Rows, theirs: Rows, out: Rows) → bool = (
+  ∀ key ∈ TieKey
+  · (
+    match lookup(out, key)
+    | none → true
+    | @row → (
+      match same_entries(ours, base) ∨ pick_at(base, ours, theirs, key) = MergePick.theirs
+      | true → row.line = none
+      | false → row = lookup(ours, key)
     )
-    | _ → lookup(out, key) = lookup(ours, key)
   )
 )
 
@@ -129,6 +139,7 @@ fn merge_tables_matches(
       ∧ table.unread = ours.unread
       ∧ ¬ same_entries(table.entries, ours.entries)
       ∧ is_merge(base.entries, ours.entries, theirs.entries, table.entries)
+      ∧ keeps_lines_of_ours(base.entries, ours.entries, theirs.entries, table.entries)
     )
     | TiesMerged.met { @meeting } → (
       meeting.in_conflict = alone ∪ moved
@@ -136,6 +147,7 @@ fn merge_tables_matches(
       ∧ meeting.merged.unread = ours.unread
       ∧ meeting.theirs = edit_within_keys(edit_between(base, theirs), alone ∪ moved)
       ∧ is_merge(base.entries, ours.entries, theirs.entries, meeting.merged.entries)
+      ∧ keeps_lines_of_ours(base.entries, ours.entries, theirs.entries, meeting.merged.entries)
     )
   )
 )

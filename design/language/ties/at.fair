@@ -90,7 +90,9 @@ fn hash_read_in(row: ResolvedRow, file: ReadFile?) → ShortHash? = (
   | (none, _) → none
   | (_, Result.err { etc }) → none
   | (@read, Result.ok { value = StandingCode.item { @item, etc } }) when read ≠ none → (
-    match read_file_item(read, item.name) | none → none | @found → found.hash
+    match read_file_item(read, item.name)
+    | @found when found ≠ none ∧ (found.key = none ⇔ item.key = none) → found.hash
+    | _ → none
   )
   | (@read, _) → (match read | none → none | @whole → whole.hash)
 )

@@ -78,9 +78,11 @@ fn resolve_file(parts: TiedParts, deliverable: NodeKey, place: RepoPath?, missin
   | none → fallen_at(none, lacking_deliverable(parts, deliverable))
   | @path → (
     match file_state_at(parts.files, path)
-    | RevFileState.unreadable { @failure, etc } when ¬ failure_of_the_files(failure) → Result.err {
-      error = failure
-    }
+    | RevFileState.unreadable { @failure, @message, is_there = false } → unread_at(
+      path,
+      failure,
+      message
+    )
     | RevFileState.missing → fallen_at(
       match missing | Absent.page { etc } → none | _ → path,
       missing
@@ -94,7 +96,7 @@ fn resolve_code(parts: TiedParts, file: FileAt, item: Cell?) → Result[Resoluti
   | none → fallen_at(none, lacking_deliverable(parts, file.deliverable))
   | @path → (
     match file_state_at(parts.files, path)
-    | RevFileState.unreadable { @failure, @message } → unread_at(path, failure, message)
+    | RevFileState.unreadable { @failure, @message, etc } → unread_at(path, failure, message)
     | RevFileState.missing → fallen_at(none, Absent.file { at = file })
     | RevFileState.code_file { file = @read } → (
       match item
@@ -179,7 +181,7 @@ section ties_revision_files
 
 enum RevFileState =
   | missing
-  | unreadable { failure: Failure, message: text }
+  | unreadable { failure: Failure, message: text, is_there: bool }
   | code_file { file: RevisionFile }
 
 record RevisionFile { hash: ShortHash, is_source: bool, items: map[Cell, RevisionItem] }
@@ -196,12 +198,12 @@ fn states_of(code: CodeFiles) → map[RepoPath, RevFileState] ∈ map[RepoPath, 
   ∀ path ∈ RepoPath
   · (
     match (code.file(path), lookup(self, path))
-    | (@read, RevFileState.code_file { @file }) → (
-      read ≠ none
-      ∧ file.hash = read.hash
+    | (@read, RevFileState.code_file { @file }) when read ≠ none → (
+      file.hash = read.hash
       ∧ file.is_source = read.is_source
       ∧ (∀ cell ∈ Cell · is_seen_as(code, read.find(cell), lookup(file.items, cell)))
     )
+    | (none, RevFileState.code_file { etc }) → ¬ code.was_asked(path)
     | (@read, _) → read = none
   )
 )

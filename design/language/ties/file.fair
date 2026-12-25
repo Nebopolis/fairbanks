@@ -37,7 +37,8 @@ fn each_read(lines: list[Line]) → list[LineRead] = (
 record Line { at: Pos, text: text } where trim(text) ≠ "" ∧ ¬ strings.contains(text, "\n")
 
 fn written_lines(raw: text) → list[Line] ∈ list[Line] where (
-  (∀ line ∈ Line · line ∈ self ⇔ nth(split_lines(raw), line.at - 1) = line.text)
+  sets.distinct(self)
+  ∧ (∀ line ∈ Line · line ∈ self ⇔ nth(split_lines(raw), line.at - 1) = line.text)
   ∧ (∀ a, b ∈ self · sets.precedes(self, a, b) ⇔ a.at < b.at)
 )
 
