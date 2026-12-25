@@ -1,0 +1,375 @@
+# fair
+use std.sets
+use std.strings
+use language { MadeForm, MadeOp, MadeSlot, MadeType, MadeValue }
+use language.base { Decimal, FolderPath, Name, NodePath }
+use language.code { CodeConst, CodeIdent, ItemKey }
+
+section what_an_item_shows
+
+record FieldRead { name: Name, named: bool, public: bool, ty: RustType, serde_name: text? }
+
+record VariantRead { name: Name, fields: list[FieldRead], serde_name: text? }
+
+record MethodRead { name: CodeIdent, pascal: text, inputs: list[RustType], result: RustType? }
+
+record ParamRead { name: text, ty: RustType, mutable: bool, body_writes: bool? }
+
+enum ShapeRead =
+  | fn_ { receiver: ParamRead?, params: list[ParamRead], result: RustType? }
+  | fields { fields: list[FieldRead] }
+  | variants { variants: list[VariantRead] }
+  | alias { to: RustType }
+  | value { ty: RustType, value: CodeConst? }
+  | trait_ { supertraits: list[ItemKey], methods: list[MethodRead] }
+
+section the_form_each_item_takes
+
+fn shown(field: FieldRead, reach: LiftReach) → bool = field.public ∨ reach = LiftReach.inside
+
+fn record_form(
+  fields: list[FieldRead],
+  reach: LiftReach,
+  place: TypeAt
+) → MadeForm = MadeForm.record_ {
+  fields = (
+    each f ∈ fields where shown(f, reach) · (f.name, made_type(f.ty, slot(place, f.name.text)))
+  ),
+  more = ∃ f ∈ fields · ¬ shown(f, reach),
+  spelt = each f ∈ fields where shown(f, reach) · f.serde_name
+}
+
+fn spreadable(r: Reading, homes: map[ItemKey, Home], ty: RustType) → bool = (
+  match ty
+  | RustType.item { @key, etc } → (
+    match (lookup(homes, key), shape_of(r, key))
+    | (@home, ShapeRead.fields { @fields }) when home ≠ none → (
+      fields ≠ [] ∧ (∀ f ∈ fields · f.named ∧ shown(f, home.reach))
+    )
+    | _ → false
+  )
+  | _ → false
+)
+
+fn shape_of(r: Reading, key: ItemKey) → ShapeRead? = (
+  match lookup(r.items, key) | none → none | @item → item.shape
+)
+
+fn slots(r: Reading, homes: map[ItemKey, Home], fields: list[FieldRead], place: TypeAt) → list[
+  MadeSlot
+] = (
+  match fields
+  | [@one] when ¬ one.named ∧ spreadable(r, homes, one.ty) → [
+    MadeSlot.spread { ty = made_type(one.ty, place) }
+  ]
+  | _ → (
+    each f ∈ fields
+    · MadeSlot.field { name = f.name, ty = made_type(f.ty, slot(place, f.name.text)) }
+  )
+)
+
+fn written_params(params: list[ParamRead]) → set[int] = (
+  each at ∈ 0 .. length(params) - 1
+  where (match nth(params, at) | none → false | @p → p.mutable ∧ p.body_writes ≠ false)
+  · at
+)
+
+fn literal(value: CodeConst?, ty: MadeType) → MadeValue? = (
+  match (value, ty)
+  | (CodeConst.int { value = @n }, @as_type) when (
+    as_type ∈ { core_type("int", []), core_type("ratio", []) }
+  ) → MadeValue.int { n }
+  | (CodeConst.ratio { value = @n }, @as_type) when (
+    as_type = core_type("ratio", [])
+  ) → MadeValue.ratio { n }
+  | (CodeConst.millis { value = @n }, @as_type) when (
+    as_type = core_type("duration", [])
+  ) → MadeValue.millis { n }
+  | (CodeConst.bool_ { value = @holds }, @as_type) when (
+    as_type = core_type("bool", [])
+  ) → MadeValue.truth { holds }
+  | (CodeConst.text { value = @t }, @as_type) when (
+    as_type ∈ { core_type("text", []), core_type("path", []) } ∧ printable(t)
+  ) → MadeValue.text { text = t }
+  | (CodeConst.texts { @values }, @as_type) when (
+    as_type = core_type("list", [core_type("text", [])]) ∧ (∀ t ∈ values · printable(t))
+  ) → MadeValue.texts { texts = values }
+  | _ → none
+)
+
+fn printable(raw: text) → bool = ∀ c ∈ strings.chars(raw) · ¬ is_control(c) ∨ c = "\n"
+
+fn is_control(c: text) → bool ∈ bool where (
+  (c ∈ { "\n", "\t" } ⇒ self) ∧ (strings.contains(letters, c) ⇒ ¬ self)
+)
+
+fn op_input(inputs: list[MadeType], ask: NodePath) → MadeType?
+  | [], _ → none
+  | [@one], _ → one
+  | _, @at → MadeType.named { path = at, args = [] }
+
+fn trait_ops(
+  r: Reading,
+  homes: map[ItemKey, Home],
+  home: Home,
+  supertraits: list[ItemKey],
+  methods: list[MethodRead]
+) → MadeForm = MadeForm.interface_ {
+  includes = flatten(each t ∈ supertraits · interface_ref(r, homes, home.folder, t)),
+  ops = (
+    each m ∈ methods
+    · MadeOp {
+      name = op_name(r, homes, home, m),
+      input = op_input(op_inputs(r, homes, home, m), ask_of(home, m)),
+      result = given_type(m.result, true, op_place(r, homes, home, m))
+    }
+  )
+}
+
+fn interface_ref(r: Reading, homes: map[ItemKey, Home], from: FolderPath, key: ItemKey) → list[
+  NodePath
+] = (
+  match (lookup(homes, key), held_node(r, key, HeldKind.interface_node))
+  | (@home ∈ Home, _) → [qualified(from, home.folder, home.name)]
+  | (_, @at ∈ NodePath) → [seen_from(from, at)]
+  | _ → []
+)
+
+fn op_place(r: Reading, homes: map[ItemKey, Home], home: Home, m: MethodRead) → TypeAt = TypeAt {
+  nodes = type_refs(r, homes, home.folder),
+  slot = home.name.text ++ "_" ++ m.name.text,
+  in_op = true
+}
+
+fn op_inputs(r: Reading, homes: map[ItemKey, Home], home: Home, m: MethodRead) → list[
+  MadeType
+] = made_args(m.inputs, op_place(r, homes, home, m))
+
+fn op_name(r: Reading, homes: map[ItemKey, Home], home: Home, m: MethodRead) → Name = (
+  match (word(m.pascal), word(m.pascal ++ "Op"))
+  | (@n ∈ Name, _) when n ∉ names_beside(r, homes, home.folder) → n
+  | (_, @n ∈ Name) → n
+  | _ → Name { text = "Op" }
+)
+
+fn heads(r: Reading, homes: map[ItemKey, Home], from: FolderPath) → set[text] = sets.union_all(
+  each key ∈ sets.keys(homes)
+  · (
+    match (lookup(homes, key), lookup(r.items, key))
+    | (@home ∈ Home, @item ∈ ItemRead) when calls_through(item) → { head_from(from, home) }
+    | _ → {}
+  )
+)
+
+fn head_from(from: FolderPath, home: Home) → text = (
+  match first(home.folder.steps) | @top ∈ text when home.folder ≠ from → top | _ → home.name.text
+)
+
+fn type_refs(r: Reading, homes: map[ItemKey, Home], from: FolderPath) → map[
+  ItemKey,
+  TypeNode
+] ∈ map[ItemKey, TypeNode] where (
+  ∀ key ∈ sets.keys(r.items)
+  · (
+    match lookup(homes, key)
+    | @home ∈ Home → (
+      match (lookup(self, key), home.value)
+      | (none, _) → false
+      | (@at ∈ TypeNode, none) → (
+        at
+        = TypeNode {
+          node = qualified(from, home.folder, home.name),
+          arity = length(params_of(r, key))
+        }
+      )
+      | (@at ∈ TypeNode, @value ∈ Name) → (
+        at
+        = TypeNode { node = qualified(from, home.folder, value), arity = length(params_of(r, key)) }
+      )
+    )
+    | none → (
+      match (lookup(self, key), held_node(r, key, HeldKind.type_node))
+      | (none, none) → true
+      | (@at ∈ TypeNode, @held ∈ NodePath) → (
+        at = TypeNode { node = seen_from(from, held), arity = 0 }
+      )
+      | _ → false
+    )
+  )
+)
+
+fn params_of(r: Reading, key: ItemKey) → list[Name] = (
+  match lookup(r.items, key) | none → [] | @item → item.type_params
+)
+
+fn with_receiver(receiver: ParamRead?, params: list[ParamRead]) → list[ParamRead] = (
+  match receiver | none → params | @own → [own] ++ params
+)
+
+fn inputs(params: list[ParamRead], place: TypeAt) → list[MadeType] = (
+  each p ∈ params · made_type(p.ty, slot(place, p.name))
+)
+
+fn form_of(r: Reading, homes: map[ItemKey, Home], key: ItemKey, home: Home) → MadeForm? = (
+  match (
+    shape_of(r, key),
+    TypeAt { nodes = type_refs(r, homes, home.folder), slot = home.name.text, in_op = false }
+  )
+  | (none, _) → none
+  | (ShapeRead.fields { @fields }, @place) → record_form(fields, home.reach, place)
+  | (ShapeRead.variants { variants = [] }, _) → MadeForm.opaque_type
+  | (ShapeRead.variants { @variants }, @place) → MadeForm.enumeration {
+    variants = each v ∈ variants · (v.name, slots(r, homes, v.fields, slot(place, v.name.text))),
+    spelt = each v ∈ variants · v.serde_name
+  }
+  | (ShapeRead.alias { @to }, @place) → MadeForm.alias { to = made_type(to, slot(place, "type")) }
+  | (ShapeRead.value { @ty, @value }, @place) → MadeForm.constant {
+    ty = made_type(ty, slot(place, "type")),
+    value = literal(value, made_type(ty, slot(place, "type")))
+  }
+  | (ShapeRead.trait_ { @supertraits, @methods }, _) → trait_ops(
+    r,
+    homes,
+    home,
+    supertraits,
+    methods
+  )
+  | (ShapeRead.fn_ { @receiver, @params, @result }, @place) → (
+    match acts(r, key)
+    | false → MadeForm.function {
+      names = names_written(r, homes, home, receiver, params),
+      inputs = inputs(with_receiver(receiver, params), place),
+      result = given_type(result, false, place)
+    }
+    | true → MadeForm.effect_ {
+      names = names_written(r, homes, home, receiver, params),
+      inputs = inputs(with_receiver(receiver, params), place),
+      result = given_type(result, true, place),
+      writes = written_params(with_receiver(receiver, params)),
+      does = calls_stated(r, homes, key, CallForm.does),
+      when_ok = calls_stated(r, homes, key, CallForm.when_ok),
+      may = calls_stated(r, homes, key, CallForm.may_call)
+    }
+  )
+)
+
+fn acts(r: Reading, key: ItemKey) → bool = (
+  match lookup(r.items, key) | none → false | @item → item.acts
+)
+
+fn names_written(
+  r: Reading,
+  homes: map[ItemKey, Home],
+  home: Home,
+  receiver: ParamRead?,
+  params: list[ParamRead]
+) → list[text] = written_names(
+  receiver ≠ none,
+  each p ∈ params · p.name,
+  heads(r, homes, home.folder)
+)
+
+fn ask_of(home: Home, m: MethodRead) → NodePath ∈ NodePath where length(self.steps) = 1
+
+section form_laws
+
+rule r_a_record_says_when_it_leaves_a_field_out must then (
+  ∀ a, b ∈ Name
+  · (
+    ∀ ty ∈ RustType
+    · (
+      ∀ o ∈ TypeAt
+      · (
+        match [
+          FieldRead { name = a, named = true, public = true, ty, serde_name = "A" },
+          FieldRead { name = b, named = true, public = false, ty, serde_name = none }
+        ]
+        | @fields → (
+          record_form(fields, LiftReach.surface, o)
+          = MadeForm.record_ {
+            fields = [(a, made_type(ty, slot(o, a.text)))],
+            more = true,
+            spelt = ["A"]
+          }
+          ∧ (
+            record_form(fields, LiftReach.inside, o)
+            = MadeForm.record_ {
+              fields = [(a, made_type(ty, slot(o, a.text))), (b, made_type(ty, slot(o, b.text)))],
+              more = false,
+              spelt = ["A", none]
+            }
+          )
+        )
+      )
+    )
+  )
+)
+
+rule r_a_mutable_parameter_is_written_unless_its_body_is_read must then (
+  ∀ ty ∈ RustType
+  · (
+    match (
+      ParamRead { name = "p", ty, mutable = true, body_writes = none },
+      ParamRead { name = "q", ty, mutable = true, body_writes = false },
+      ParamRead { name = "s", ty, mutable = false, body_writes = none }
+    )
+    | (@unread, @untouched, @shared) → (
+      written_params(with_receiver(unread, [untouched, shared, unread])) = { 0, 3 }
+      ∧ written_params(with_receiver(none, [untouched, shared, unread])) = { 2 }
+    )
+  )
+)
+
+rule r_a_constant_is_written_only_where_its_value_is_of_its_type must then (
+  match (
+    core_type("int", []),
+    core_type("ratio", []),
+    core_type("bool", []),
+    core_type("text", []),
+    core_type("path", []),
+    core_type("duration", [])
+  )
+  | (@int_, @ratio_, @bool_, @text_, @path_, @duration_) → (
+    (
+      ∀ as_type ∈ { int_, ratio_, bool_, text_, path_, duration_ }
+      · (
+        (literal(CodeConst.int { value = 3 }, as_type) ≠ none ⇔ as_type ∈ { int_, ratio_ })
+        ∧ (literal(CodeConst.millis { value = 3 }, as_type) ≠ none ⇔ as_type = duration_)
+        ∧ (literal(CodeConst.bool_ { value = true }, as_type) ≠ none ⇔ as_type = bool_)
+        ∧ (literal(CodeConst.text { value = "a" }, as_type) ≠ none ⇔ as_type ∈ { text_, path_ })
+        ∧ (
+          literal(
+            CodeConst.ratio { value = Decimal { digits = 15, places = 1, exponent = none } },
+            as_type
+          )
+          ≠ none
+          ⇔ as_type = ratio_
+        )
+        ∧ literal(CodeConst.texts { values = ["a"] }, as_type) = none
+        ∧ literal(CodeConst.text { value = "\t" }, as_type) = none
+      )
+    )
+    ∧ (
+      literal(CodeConst.texts { values = ["a", "b"] }, core_type("list", [text_]))
+      = MadeValue.texts { texts = ["a", "b"] }
+    )
+    ∧ literal(CodeConst.texts { values = ["a", "\t"] }, core_type("list", [text_])) = none
+    ∧ literal(CodeConst.texts { values = [] }, core_type("list", [text_])) ≠ none
+  )
+)
+
+rule r_a_text_may_break_its_line_and_hold_no_other_control must then (
+  ∀ line ∈ { "a", "ab" } · printable(line ++ "\n") ∧ ¬ printable(line ++ "\t")
+)
+
+rule r_an_op_of_several_inputs_asks_for_a_record must then (
+  ∀ a, b ∈ MadeType
+  · (
+    ∀ ask ∈ NodePath
+    · (
+      op_input([], ask) = none
+      ∧ op_input([a], ask) = a
+      ∧ op_input([a, b], ask) = MadeType.named { path = ask, args = [] }
+    )
+  )
+)

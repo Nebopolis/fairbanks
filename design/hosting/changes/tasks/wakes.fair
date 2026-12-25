@@ -1,0 +1,250 @@
+# fair
+use std.sets
+use language.base { RepoPath }
+use hosting.layers { StageKey, TaskWhy, UnitKey }
+use hosting.layers.propagate { LayerUnit, WorkUnit }
+
+section what_a_wake_names
+
+fn woken_pairs(wakes: list[Wake]) → set[(TileKey, UnitKey)] = sets.union_all(
+  each w ∈ sets.set_of(wakes) · each u ∈ sets.set_of(w.units) · (w.tile, u)
+)
+
+fn on_tiles(p: Plan, units: set[LayerUnit], but: TileKey?) → set[
+  (TileKey, UnitKey)
+] = sets.union_all(
+  each tile ∈ sets.set_of(p.tiles)
+  where tile.key ≠ but
+  · each u ∈ units ∩ tile_units(tile) · (tile.key, u.unit)
+)
+
+fn wakes_after(out: list[Wake], pairs: set[(TileKey, UnitKey)], why: TaskWhy, after: TaskId) = (
+  woken_pairs(out) = pairs
+  ∧ (∀ w ∈ out · w.units ≠ [] ∧ w.why = why ∧ w.after = [after] ∧ w.ahead = none)
+)
+
+section a_finding_wakes_who_answers_it
+
+fn written_by(p: Plan, own: PlanTile, paths: list[RepoPath]) → set[LayerUnit] = (
+  each o ∈ owners(p)
+  where takes_finding(p, o, own) ∧ (∃ path ∈ paths · writes_it(p, o, path))
+  · o.at
+)
+
+fn heard_on(p: Plan, own: PlanTile, paths: list[RepoPath]) → set[(TileKey, UnitKey)] = on_tiles(
+  p,
+  sets.union_all(each path ∈ sets.set_of(paths) · each o ∈ hears(p, own, path) · o.at),
+  own.key
+)
+
+fn finding_wakes(
+  p: Plan,
+  own: PlanTile,
+  paths: list[RepoPath],
+  after: TaskId,
+  queued: set[(TileKey, UnitKey)],
+  out: list[Wake]
+) = (
+  woken_pairs(out) = on_tiles(p, written_by(p, own, paths), own.key)
+  ∧ (
+    ∀ w ∈ out
+    · (
+      length(w.units) = 1
+      ∧ w.why = TaskWhy.found
+      ∧ w.ahead = none
+      ∧ (
+        w.after
+        = (
+          match w.tile.of.deliverable = own.key.of.deliverable ∧ woken_pairs([w]) ∩ queued = {}
+          | true → [after]
+          | false → []
+        )
+      )
+    )
+  )
+)
+
+rule r_a_finding_wakes_the_writer_after_the_task_that_told_it must then (
+  finding_wakes(small, b2.tile, [file("src/a.rs")], b2.id, {}, [wake_on(a1, [b2.id])])
+  ∧ ¬ finding_wakes(small, b2.tile, [file("src/a.rs")], b2.id, {}, [wake_on(a1, [])])
+  ∧ ¬ finding_wakes(small, b2.tile, [file("src/a.rs")], b2.id, {}, [])
+  ∧ finding_wakes(
+    small,
+    b2.tile,
+    [file("src/a.rs")],
+    b2.id,
+    { (a1.tile.key, key_a) },
+    [wake_on(a1, [])]
+  )
+  ∧ finding_wakes(small, a1.tile, [file("src/a.rs")], a1.id, {}, [])
+  ∧ ¬ finding_wakes(
+    small,
+    b2.tile,
+    [file("src/a.rs")],
+    b2.id,
+    {},
+    [wake_on(a1, [b2.id]), wake_on(c3, [b2.id])]
+  )
+  ∧ finding_wakes(small, a1.tile, [file("tests/t.rs")], a1.id, {}, [wake_on(test5, [])])
+  ∧ ¬ finding_wakes(small, a1.tile, [file("tests/t.rs")], a1.id, {}, [wake_on(test5, [a1.id])])
+  ∧ ¬ finding_wakes(
+    small,
+    b2.tile,
+    [file("src/a.rs")],
+    b2.id,
+    {},
+    [Wake { ...wake_on(a1, [b2.id]), why = TaskWhy.shape }]
+  )
+)
+
+fn all_heard(p: Plan, own: PlanTile, paths: list[RepoPath], allowed: set[TileKey]) = (
+  paths ≠ [] ∧ (∀ path ∈ paths · ∃ pair ∈ heard_on(p, own, [path]) · pair.0 ∈ allowed)
+)
+
+rule r_siblings_are_woken_only_where_every_path_has_one must then (
+  all_heard(small, b2.tile, [file("src/a.rs"), file("src/c.rs")], { a1.tile.key, c3.tile.key })
+  ∧ ¬ all_heard(small, b2.tile, [file("src/a.rs"), file("src/c.rs")], { a1.tile.key })
+  ∧ ¬ all_heard(small, b2.tile, [file("src/a.rs"), file("src/nobody.rs")], { a1.tile.key })
+  ∧ ¬ all_heard(small, b2.tile, [], { a1.tile.key })
+  ∧ heard_on(small, b2.tile, [file("src/a.rs")]) = { (a1.tile.key, key_a) }
+)
+
+section a_result_wakes_what_reads_otherwise
+
+fn moved_units(p: Plan, now: map[LayerUnit, WorkUnit]) → set[LayerUnit] = (
+  each u ∈ sets.keys(now) where u ∉ p.held ∧ reads_otherwise(lookup(p.units, u), lookup(now, u)) · u
+)
+fn reads_otherwise(was: WorkUnit?, now: WorkUnit?) = (
+  match (was, now) | (@a, @b) when a ≠ none ∧ b ≠ none → a.also ≠ b.also | (_, _) → false
+)
+
+fn born_units(p: Plan, now: map[LayerUnit, WorkUnit]) → set[LayerUnit] = (
+  each u ∈ sets.keys(now) where u ∉ sets.keys(p.units) ∧ u ∉ p.held · u
+)
+
+fn owing_units(
+  p: Plan,
+  owing: set[LayerUnit],
+  gained: set[LayerUnit],
+  tasked: set[LayerUnit]
+) → set[LayerUnit] = owing ∖ gained ∖ tasked ∖ p.held ∖ p.behind
+
+fn rereads_right(
+  p: Plan,
+  out: Growth,
+  born: set[LayerUnit],
+  gained: set[LayerUnit],
+  owing: set[LayerUnit],
+  why: TaskWhy,
+  after: TaskId
+) = (
+  out.born = born
+  ∧ (born ≠ {} ⇒ out.born_after = [after])
+  ∧ woken_pairs(out.wakes) = on_tiles(p, gained ∪ owing, none)
+  ∧ (
+    ∀ w ∈ out.wakes
+    · (
+      w.units ≠ []
+      ∧ w.after = [after]
+      ∧ w.ahead = none
+      ∧ (
+        ∀ `unit` ∈ w.units
+        · (
+          w.why
+          = (
+            match LayerUnit { stage = w.tile.of, `unit` } ∈ gained
+            | true → why
+            | false → TaskWhy.unrealized
+          )
+        )
+      )
+    )
+  )
+)
+
+rule r_a_result_wakes_gained_and_owing_units_for_their_own_reason must then (
+  rereads_right(small, both_woken, { n_unit }, { a_unit }, { c_unit }, TaskWhy.decided, b2.id)
+  ∧ ¬ rereads_right(small, both_woken, {}, { a_unit }, { c_unit }, TaskWhy.decided, b2.id)
+  ∧ ¬ rereads_right(small, both_woken, { n_unit }, { a_unit, c_unit }, {}, TaskWhy.decided, b2.id)
+  ∧ ¬ rereads_right(small, both_woken, { n_unit }, { a_unit }, {}, TaskWhy.decided, b2.id)
+  ∧ ¬ rereads_right(small, both_woken, { n_unit }, { a_unit }, { c_unit }, TaskWhy.decided, a1.id)
+)
+const both_woken: Growth = Growth {
+  wakes = [
+    Wake { ...wake_on(a1, [b2.id]), why = TaskWhy.decided },
+    Wake { ...wake_on(c3, [b2.id]), why = TaskWhy.unrealized }
+  ],
+  born = { n_unit },
+  born_after = [b2.id]
+}
+
+rule r_a_result_wakes_only_what_reads_otherwise_and_nobody_holds must then (
+  moved_units(small, a_moved) = { a_unit }
+  ∧ moved_units(Plan { ...small, held = { a_unit } }, a_moved) = {}
+  ∧ born_units(small, a_moved) = { n_unit }
+  ∧ born_units(Plan { ...small, held = { n_unit } }, a_moved) = {}
+  ∧ (
+    owing_units(
+      Plan { ...small, held = { a_unit }, behind = { n_unit } },
+      { a_unit, n_unit, c_unit, b_unit, d_unit },
+      { b_unit },
+      { d_unit }
+    )
+    = { c_unit }
+  )
+)
+const a_unit: LayerUnit = unit_of(code_stage, "a")
+const b_unit: LayerUnit = unit_of(code_stage, "b")
+const c_unit: LayerUnit = unit_of(code_stage, "c")
+const d_unit: LayerUnit = unit_of(docs_stage, "a")
+const n_unit: LayerUnit = unit_of(code_stage, "n")
+const a_moved: map[LayerUnit, WorkUnit] = {
+  a_unit: WorkUnit { outputs = [out("src/a.rs")], also = ["other"] },
+  b_unit: WorkUnit { outputs = [out("src/other.rs")] },
+  n_unit: WorkUnit { also = ["new"] }
+}
+
+rule r_a_moved_unit_wakes_once_after_the_result must then (
+  wakes_after([moved_wake], { (a1.tile.key, key_a) }, TaskWhy.inputs_changed, b2.id)
+  ∧ ¬ wakes_after([], { (a1.tile.key, key_a) }, TaskWhy.inputs_changed, b2.id)
+  ∧ ¬ wakes_after([moved_wake], { (a1.tile.key, key_a) }, TaskWhy.inputs_changed, c3.id)
+  ∧ ¬ wakes_after([moved_wake], { (a1.tile.key, key_a) }, TaskWhy.shape, b2.id)
+  ∧ ¬ wakes_after([moved_wake], {}, TaskWhy.inputs_changed, b2.id)
+  ∧ ¬ wakes_after([Wake { ...moved_wake, units = [] }], {}, TaskWhy.inputs_changed, b2.id)
+  ∧ ¬ wakes_after(
+    [Wake { ...moved_wake, ahead = t(0) }],
+    { (a1.tile.key, key_a) },
+    TaskWhy.inputs_changed,
+    b2.id
+  )
+)
+const moved_wake: Wake = Wake { ...wake_on(a1, [b2.id]), why = TaskWhy.inputs_changed }
+fn wake_on(a: Placed, after: list[TaskId]) → Wake = Wake {
+  tile = a.tile.key,
+  units = a.tile.units,
+  why = TaskWhy.found,
+  after
+}
+
+section when_a_follower_has_work
+
+fn follower_has_work(
+  p: Plan,
+  id: TaskId,
+  changed: set[RepoPath],
+  rows_wake: set[LayerUnit],
+  tasks: PlanTasks
+) = (
+  (match placed(p, id, tasks) | none → false | @one → tile_units(one.tile) ∩ rows_wake ≠ {})
+  ∨ (
+    ∃ up ∈ tasks.graph().upstream(id)
+    · (
+      match placed(p, up, tasks)
+      | none → false
+      | @one → (
+        ∃ out ∈ outputs(stated(p, tile_units(one.tile)))
+        · ∃ path ∈ changed · hosting.layers.entry_covers(out, path)
+      )
+    )
+  )
+)

@@ -1,0 +1,540 @@
+# fair
+use std.sets
+use std.strings
+use language { Design, LayerName }
+use language.base { Cell, CitedText, InDeliverable, NodeKey, NodePath, NonNeg, RepoDir, RepoPath }
+use language.base { is_plain_steps, node_key_mark }
+use language.code { ItemName, ReadFile, read_file_item }
+use language.ties { CodeAt, CodeRole, Fallen, FileAt, Place, Recorder, Tie, TieRole, TiesEditing }
+use language.ties { tied_roles }
+use repository.project { StatedTie, StatedTies }
+
+section what_each_moment_may_write
+
+pub enum Moment = transforming | accepting | at_landing | after_landing | deciding
+enum WriteKind = noted | advice | discovery | refused_row | dropped_record | carried_unit | batch
+
+fn moment_takes(moment: Moment) → set[WriteKind]
+  | Moment.transforming → {}
+  | Moment.accepting → { advice, discovery, refused_row }
+  | Moment.at_landing → { noted, dropped_record, carried_unit }
+  | Moment.after_landing → { noted }
+  | Moment.deciding → { batch }
+
+type Writes = map[RepoPath, text?]
+
+pub opaque record Wrote {
+  moment: Moment,
+  rows: TiesOf,
+  files: Writes = {},
+  refused: list[LayerWords] = [],
+  discoveries: set[RepoPath] = {},
+  advice: list[LayerWords] = [],
+  noted: list[Noted] = [],
+  dropped: list[RepoPath] = [],
+  carried: list[UnitKey] = [],
+  batches: list[Batch] = [],
+  unnamed: list[NodePath] = [],
+  turned: set[NonNeg] = {}
+} where (
+  (noted ≠ [] ⇒ WriteKind.noted ∈ moment_takes(moment))
+  ∧ (advice ≠ [] ⇒ WriteKind.advice ∈ moment_takes(moment))
+  ∧ (discoveries ≠ {} ⇒ WriteKind.discovery ∈ moment_takes(moment) ∧ refused ≠ [])
+  ∧ (turned ≠ {} ⇒ WriteKind.refused_row ∈ moment_takes(moment) ∧ refused ≠ [])
+  ∧ (dropped ≠ [] ⇒ WriteKind.dropped_record ∈ moment_takes(moment))
+  ∧ (carried ≠ [] ⇒ WriteKind.carried_unit ∈ moment_takes(moment))
+  ∧ (batches ≠ [] ∨ unnamed ≠ [] ⇒ WriteKind.batch ∈ moment_takes(moment))
+)
+  via reject { kind = compile_fail }
+
+pub type Judged = Wrote where moment = Moment.accepting
+pub type Transformed = Wrote where moment = Moment.transforming
+pub type Decided = Wrote where moment = Moment.deciding
+pub type Landed = Wrote where moment = Moment.at_landing
+pub type AfterLanded = Wrote where moment = Moment.after_landing
+
+section rows_a_position_writes
+
+pub opaque record TiesOf { editing: TiesEditing, deliverable: NodeKey, roles: RowRoles }
+  pub op code(self, node: NodeKey, role: CodeRole, file: InDeliverable, item: Cell?) → Result[
+    Fallen?,
+    LayerError
+  ] writes self.editing
+    rule code_ties_that_item_alone must then ties_one(
+      RowLink { of = self, node, role = TieRole.code(role), file, item },
+      self.editing.rows(),
+      self.editing'.rows(),
+      result
+    )
+  pub op tie_verifies(
+    self,
+    node: NodeKey,
+    file: InDeliverable,
+    item: Cell?,
+    reason: Cell?
+  ) → Result[Fallen?, LayerError] writes self.editing
+    rule tie_verifies_ties_that_item_alone must then (
+      ∀ role ∈ TieRole
+      · (
+        role.verifies()
+        ⇒ ties_one(
+          RowLink { of = self, node, role, file, item, reason },
+          self.editing.rows(),
+          self.editing'.rows(),
+          result
+        )
+      )
+    )
+  pub op untie_code(self, node: NodeKey, role: CodeRole, file: InDeliverable, item: Cell?) → Result[
+    bool,
+    LayerError
+  ] writes self.editing
+    rule untie_code_unties_that_item_alone must then unties_one(
+      RowLink { of = self, node, role = TieRole.code(role), file, item },
+      self.editing.rows(),
+      self.editing'.rows(),
+      result
+    )
+  pub op place_pages(self, pages: list[(NodeKey, Cell)], headings: list[Cell]?) → Result[
+    bool,
+    LayerError
+  ] writes self.editing
+    rule place_pages_changes_its_page_alone must then (
+      match result
+      | Result.err { etc } → self.editing'.rows() = self.editing.rows()
+      | Result.ok { @value } → (
+        (value ⇔ self.editing'.rows() ≠ self.editing.rows())
+        ∧ (headings = none ⇒ self.editing'.pages_of(self.deliverable) = sets.set_of(pages))
+        ∧ (
+          ∀ tie ∈ moved_rows(self.editing.rows(), self.editing'.rows())
+          · (
+            tie.is_of(self.deliverable)
+            ∧ tie.role().word() = "page"
+            ∧ self.roles.may_write(tie.role())
+          )
+        )
+      )
+    )
+
+record RowLink {
+  of: TiesOf,
+  node: NodeKey,
+  role: TieRole,
+  file: InDeliverable,
+  item: Cell?,
+  reason: Cell? = none
+}
+
+fn says(tie: Tie, link: RowLink) → bool = (
+  tie.node() = link.node
+  ∧ tie.role() = link.role
+  ∧ tie.item() = link.item
+  ∧ tie.file() = FileAt { deliverable = link.of.deliverable, path = link.file }
+)
+
+fn moved_rows(prior: set[Tie], after: set[Tie]) → set[Tie] = prior ∖ after ∪ (after ∖ prior)
+
+fn ties_one(
+  link: RowLink,
+  prior: set[Tie],
+  after: set[Tie],
+  out: Result[Fallen?, LayerError]
+) → bool = (
+  match (link.of.roles.may_write(link.role), out)
+  | (false, Result.err { @error }) → (
+    after = prior ∧ error.laid = Laid.unwritable { role = link.role }
+  )
+  | (false, _) → false
+  | (_, Result.ok { value = none }) → (
+    (∃ tie ∈ after · says(tie, link) ∧ tie.recorder() = Recorder.host ∧ tie.reason() = link.reason)
+    ∧ (∀ tie ∈ moved_rows(prior, after) · says(tie, link))
+  )
+  | _ → after = prior
+)
+
+fn unties_one(
+  link: RowLink,
+  prior: set[Tie],
+  after: set[Tie],
+  out: Result[bool, LayerError]
+) → bool = (
+  match (link.of.roles.may_write(link.role), out)
+  | (false, Result.err { @error }) → (
+    after = prior ∧ error.laid = Laid.unwritable { role = link.role }
+  )
+  | (false, _) → false
+  | (_, Result.ok { @value }) → (
+    after ⊆ prior
+    ∧ (value ⇔ (∃ tie ∈ prior · says(tie, link)))
+    ∧ (∀ tie ∈ prior · tie ∈ after ⇔ ¬ says(tie, link))
+  )
+  | _ → after = prior
+)
+
+rule r_a_position_changes_no_row_past_its_bound must then (
+  ∀ link ∈ RowLink
+  · (
+    ∀ prior, after ∈ set[Tie]
+    · (
+      ∀ out ∈ Result[Fallen?, LayerError]
+      · (
+        ties_one(link, prior, after, out)
+        ⇒ (∀ tie ∈ moved_rows(prior, after) · says(tie, link) ∧ link.of.roles.may_write(tie.role()))
+      )
+    )
+  )
+)
+
+section rows_a_worker_states
+
+const no_node: text = "."
+
+pub record RowsRead {
+  deliverable: NodeKey,
+  folder: RepoDir?,
+  copy: RepoDir?,
+  roles: RowRoles,
+  before_result: Design,
+  design: Design,
+  files: language.base.Files
+}
+
+pub opaque record StatedRow { tie: Tie, removes: bool, at: NonNeg }
+  pub op node(self) → NodeKey? = self.tie.node()
+
+enum RowRefused =
+  | role { node: Cell, role: text }
+  | unexpected_reason { node: Cell, role: text }
+  | no_node { node: Cell }
+  | no_place { node: Cell, place: Cell }
+  | unread { node: Cell }
+  | test_reason { node: Cell, test: Cell }
+  | one_file { node: Cell, file: InDeliverable }
+  | folder { node: Cell, dir: InDeliverable }
+  | no_file { node: Cell, file: InDeliverable }
+  | no_item { node: Cell, file: InDeliverable, item: Cell }
+  subset of_an_added_row = unexpected_reason | test_reason | folder | no_file | no_item
+
+fn may_state(role: text, roles: RowRoles) → bool = ∃ one ∈ roles.states · one.word() = role
+fn role_of(role: text) → TieRole? ∈ TieRole? where (
+  match self | none → ¬ (∃ one ∈ TieRole · one.word() = role) | @read → read.word() = role
+)
+
+fn stated_node(name: Cell, adding: bool, task: RowsRead) → NodeKey? = (
+  match (task.design.resolve(name), adding)
+  | (@now, _) when now ≠ none → now
+  | (_, true) → none
+  | (_, false) → (
+    match task.before_result.resolve(name) | none → spelled_key(name.text) | @then_held → then_held
+  )
+)
+
+fn spelled_key(raw: text) → NodeKey? ∈ NodeKey? where (
+  self = none ∨ raw = self ∨ raw = node_key_mark ++ self
+)
+
+fn stated_target(tie: StatedTie, task: RowsRead) → (NodeKey, Place?)? = (
+  match tie.place
+  | none when tie.role = "none" ∧ tie.node.text ≠ no_node → (task.deliverable, none)
+  | none → none
+  | @place → (
+    match test_in_another_crate(tie.role, place, task)
+    | none → (
+      task.deliverable,
+      match role_of(tie.role) | none → none | @role → Place.in_role(role, place)
+    )
+    | @there → (there.deliverable, Place.file { path = there.path })
+  )
+)
+
+fn test_in_another_crate(role: text, place: Cell, task: RowsRead) → FileAt?
+  rule test_in_another_crate_is_the_deepest_code_folder must then (
+    match result
+    | none → role ≠ "tests" ∨ ¬ (∃ d ∈ task.design.deliverables · holds_place(d, place, task))
+    | @there → (
+      role = "tests"
+      ∧ (
+        ∃ d ∈ task.design.deliverables
+        · (
+          d.key = there.deliverable
+          ∧ holds_place(d, place, task)
+          ∧ place.text = placed(folder_text(d), there.path.path.steps)
+          ∧ (
+            ∀ other ∈ task.design.deliverables
+            · holds_place(other, place, task) ⇒ length(folder_text(other)) ≤ length(folder_text(d))
+          )
+        )
+      )
+    )
+  )
+
+fn holds_place(d: language.Deliverable, place: Cell, task: RowsRead) → bool = (
+  d.kind = "code"
+  ∧ d.key ≠ task.deliverable
+  ∧ d.entry is dir
+  ∧ is_plain_steps(place.text)
+  ∧ lies_in(folder_text(d), place.text)
+  ∧ folder_text(d) ≠ place.text
+)
+fn folder_text(d: language.Deliverable) → text = (
+  match d.entry | language.base.RepoEntry.dir { @dir } → dir_text(dir) | _ → ""
+)
+
+fn stated_tie(tie: StatedTie, adding: bool, task: RowsRead) → Tie? = (
+  match role_of(tie.role)
+  | none → none
+  | @role → (
+    match Tie.of(
+      stated_node(tie.node, adding, task),
+      role,
+      stated_target(tie, task),
+      tie.item,
+      Recorder.worker,
+      tie.reason
+    )
+    | Result.ok { value = @read } → read
+    | _ → none
+  )
+)
+
+fn file_folder(file: FileAt, task: RowsRead) → RepoDir? = (
+  match file.deliverable = task.deliverable
+  | true → task.folder
+  | false → first(
+    flatten(
+      each d ∈ task.design.deliverables
+      where d.key = file.deliverable
+      · match d.entry | language.base.RepoEntry.dir { @dir } → [dir] | _ → []
+    )
+  )
+)
+
+fn file_read_at(file: FileAt, folder: RepoDir, task: RowsRead) → RepoPath = (
+  match task.copy
+  | @copy when copy ≠ none ∧ file.deliverable = task.deliverable → path_under(copy, file.path)
+  | _ → path_under(folder, file.path)
+)
+
+fn code_in(files: language.base.Files, path: RepoPath) → ReadFile? ∈ ReadFile? where (
+  self = none ∨ files.is_file(path)
+)
+
+fn row_refused(tie: StatedTie, adding: bool, task: RowsRead) → RowRefused?
+  | _, _, _ when ¬ may_state(tie.role, task.roles) → RowRefused.role {
+    node = tie.node,
+    role = tie.role
+  }
+  | _, true, _ when (
+    tie.reason ≠ none ∧ tie.role ∈ { "carries", "places" }
+  ) → RowRefused.unexpected_reason { node = tie.node, role = tie.role }
+  | _, _, _ when (
+    tie.node.text ≠ no_node ∧ stated_node(tie.node, adding, task) = none
+  ) → RowRefused.no_node { node = tie.node }
+  | StatedTie { @place, etc }, _, _ when (
+    place ≠ none ∧ (match stated_target(tie, task) | (_, none) → true | _ → false)
+  ) → RowRefused.no_place { node = tie.node, place }
+  | _, _, _ → (
+    match stated_tie(tie, adding, task)
+    | none → RowRefused.unread { node = tie.node }
+    | @read → (
+      match (adding, read.test_statements())
+      | (true, Result.err { etc }) → RowRefused.test_reason {
+        node = tie.node,
+        test = (
+          match tie.item
+          | none → (match tie.place | none → tie.node | @place → place)
+          | @item → item
+        )
+      }
+      | _ → (
+        match read.file() | none → none | @file → file_refused(tie.node, read, file, adding, task)
+      )
+    )
+  )
+  rule row_refused_asks_no_file_of_a_removal must when ¬ adding then (
+    result = none ∨ result ∉ RowRefused.of_an_added_row
+  )
+
+fn file_refused(node: Cell, read: Tie, file: FileAt, adding: bool, task: RowsRead) → RowRefused? = (
+  match file_folder(file, task)
+  | none → RowRefused.one_file { node, file = file.path }
+  | _ when ¬ adding → none
+  | @folder → code_refused(node, read, file.path, file_read_at(file, folder, task), task.files)
+)
+
+fn code_refused(
+  node: Cell,
+  read: Tie,
+  file: InDeliverable,
+  path: RepoPath,
+  files: language.base.Files
+) → RowRefused? = (
+  match (is_folder(files, path), read.role() ∈ tied_roles)
+  | (true, _) → RowRefused.folder { node, dir = file }
+  | (_, false) → none
+  | _ → (
+    match code_in(files, path)
+    | none → RowRefused.no_file { node, file }
+    | @code → (
+      match read.item()
+      | none → none
+      | @item when read_file_item(code, ItemName { text = item.text }) = none → RowRefused.no_item {
+        node,
+        file,
+        item
+      }
+      | _ → none
+    )
+  )
+)
+
+fn is_folder(files: language.base.Files, path: RepoPath) → bool = (
+  ∃ dir ∈ RepoDir · dir.steps = path.steps ∧ files.is_dir(dir)
+)
+
+fn refusals(ties: StatedTies, task: RowsRead) → list[RowRefused]
+  rule refusals_names_each_row_that_does_not_read must then (
+    ∀ why ∈ RowRefused
+    · (
+      why ∈ result
+      ⇔ (
+        (∃ tie ∈ ties.add · row_refused(tie, true, task) = why)
+        ∨ (∃ tie ∈ ties.remove · row_refused(tie, false, task) = why)
+      )
+    )
+  )
+
+fn read_rows(ties: StatedTies, task: RowsRead) → list[StatedRow]
+  rule read_rows_reads_each_once_in_place must when refusals(ties, task) = [] then (
+    length(result) = length(ties.add) + length(ties.remove)
+    ∧ (
+      ∀ i ∈ 0 .. length(result) - 1
+      · (
+        match nth(result, i)
+        | none → false
+        | @row → (
+          row.at = i
+          ∧ row.removes = (i ≥ length(ties.add))
+          ∧ (
+            match nth(ties.add ++ ties.remove, i)
+            | none → false
+            | @tie → stated_tie(tie, ¬ row.removes, task) = row.tie
+          )
+        )
+      )
+    )
+  )
+
+section a_result_judged
+
+pub opaque record Offered {
+  files: language.base.Files,
+  changed: ChangedFiles,
+  stated: list[StatedRow]
+}
+
+pub record Accepted { wrote: Judged, asked: list[StatedRow], judged: bool }
+
+fn rows_left(ties: StatedTies, refused: set[NonNeg]) → StatedTies ∈ StatedTies where (
+  self.remove = ties.remove
+  ∧ length(self.add) = (count i ∈ 0 .. length(ties.add) - 1 · i ∉ refused)
+  ∧ (
+    ∀ i ∈ 0 .. length(ties.add) - 1
+    · match nth(ties.add, i) | none → false | @tie → i ∈ refused ∨ tie ∈ self.add
+  )
+)
+
+fn after_taking(wrote: Judged, asked: list[StatedRow]) → Judged ∈ Judged where (
+  take(self.refused, length(wrote.refused)) = wrote.refused
+  ∧ self.files = wrote.files
+  ∧ self.advice = wrote.advice
+  ∧ self.turned = wrote.turned
+  ∧ self.rows.deliverable = wrote.rows.deliverable
+  ∧ self.rows.roles = wrote.rows.roles
+  ∧ (
+    self.refused = wrote.refused
+    ⇒ (∀ row ∈ asked · undone(row, asked) ∨ stands(row, self.rows.editing.rows()))
+  )
+)
+
+fn stands(row: StatedRow, held: set[Tie]) → bool = row.tie ∈ held ⇔ ¬ row.removes
+fn undone(row: StatedRow, asked: list[StatedRow]) → bool = (
+  ∃ later ∈ asked · later.at > row.at ∧ later.tie = row.tie
+)
+
+fn accept_result(
+  layer: Layer,
+  task: TaskOver,
+  ties: StatedTies,
+  rows: RowsRead,
+  changed: ChangedFiles,
+  editing: TiesOf
+) → Result[Accepted, LayerError] = (
+  match layer.refuses_first(task, ties.add)
+  | (@places, @why) → Result.ok {
+    value = Accepted {
+      wrote = refused_unjudged(
+        editing,
+        [LayerWords { by = Teller.layer { name = task.layer }, text = why }]
+        ++ told_refusals(refusals(rows_left(ties, places), rows))
+      ),
+      asked = [],
+      judged = false
+    }
+  }
+  | none → (
+    match refusals(ties, rows)
+    | [] → (
+      match layer.accept(
+        task,
+        Offered { files = rows.files, changed, stated = read_rows(ties, rows) }
+      )
+      | Result.err { @error } → Result.err { error }
+      | Result.ok { value = @wrote } → Result.ok {
+        value = Accepted {
+          wrote = after_taking(wrote, unturned(ties, rows, wrote.turned)),
+          asked = unturned(ties, rows, wrote.turned),
+          judged = true
+        }
+      }
+    )
+    | @refused → Result.ok {
+      value = Accepted {
+        wrote = refused_unjudged(editing, told_refusals(refused)),
+        asked = [],
+        judged = false
+      }
+    }
+  )
+)
+  rule accept_result_judges_only_rows_that_read must then (
+    match result
+    | Result.ok { @value } → (
+      (value.judged ⇔ layer.refuses_first(task, ties.add) = none ∧ refusals(ties, rows) = [])
+      ∧ (¬ value.judged ⇒ value.wrote.refused ≠ [] ∧ value.asked = [])
+    )
+    | _ → true
+  )
+
+fn unturned(ties: StatedTies, rows: RowsRead, turned: set[NonNeg]) → list[StatedRow] = (
+  each row ∈ read_rows(ties, rows) where row.at ∉ turned · row
+)
+
+fn refused_unjudged(rows: TiesOf, refused: list[LayerWords]) → Judged = Wrote {
+  moment = Moment.accepting,
+  rows,
+  refused
+}
+
+fn told_refusals(refused: list[RowRefused]) → list[LayerWords] = (
+  each one ∈ refused · refusal_words(one)
+)
+fn refusal_words(one: RowRefused) → LayerWords ∈ LayerWords where (
+  self.by is crate ∧ strings.contains(said(self), one.node.text)
+)
+
+fn previewed(layer: Layer, task: TaskOver, ties: StatedTies, rows: RowsRead) → list[LayerWords] = (
+  match layer.refuses_first(task, ties.add)
+  | (_, @why) → [LayerWords { by = Teller.layer { name = task.layer }, text = why }]
+  | none → told_refusals(refusals(ties, rows))
+)

@@ -1,0 +1,176 @@
+# fair
+use std.digest
+use std.sets
+use std.strings { contains, first_line, join }
+use language.base { Digest }
+
+section how_a_table_keeps_any_text
+
+pub record Unrecorded { file: text, line: (int where self ≥ 0), why: text }
+
+type Mark = text where length(self) = 1
+
+fn escape(raw: text) → text ∈ text where (
+  unescape(self) = Result.ok { value = raw }
+  ∧ ¬ contains(self, "\n")
+  ∧ ¬ starts_with(self, "#")
+  ∧ fields_of(self, "\t") = [self]
+  ∧ fields_of(self, ";") = [self]
+  ∧ fields_of(self, ",") = [self]
+  ∧ fields_of(self, "=") = [self]
+)
+
+fn unescape(cell: text) → Result[text, text] ∈ Result[text, text] where (
+  ¬ contains(cell, "\\") ⇒ self = Result.ok { value = cell }
+)
+
+fn fields_of(cell: text, mark: Mark) → list[text] ∈ list[text] where (
+  join(self, mark) = cell ∧ self ≠ []
+)
+
+fn all_whole(parts: list[text], mark: Mark) = (
+  parts ≠ [] ∧ (∀ part ∈ parts · fields_of(part, mark) = [part] ∧ unescape(part) is ok)
+)
+
+fn joined(parts: list[text], mark: Mark) → text ∈ text where (
+  self = join(parts, mark) ∧ (all_whole(parts, mark) ⇒ fields_of(self, mark) = parts)
+)
+
+pub rule a_list_cell_keeps_its_entries_apart must then (
+  ∀ one, other ∈ text
+  · entries(joined([escape(one), escape(other)], ";")) = [escape(one), escape(other)]
+)
+
+fn entries(cell: text) → list[text] = match cell | "" → [] | _ → fields_of(cell, ";")
+
+section what_a_placed_test_was
+
+const placed_header: text = "# fair-placed 1"
+const plan_header: text = "# fair-plan 1"
+
+pub opaque record PlacedEntry { digest: Digest, source: text } where digest = digest_of(source)
+
+fn digest_of(source: text) → Digest = Digest { hex = digest.hex_text(digest.short(source)) }
+
+pub opaque record PlacedSnapshots { entries: map[TestId, PlacedEntry] }
+  pub op freeze(self, test: TestId, source: text) → Digest writes self.entries
+    rule the_first_source_stays must then (
+      ∀ held ∈ TestId
+      · (
+        lookup(self.entries', held)
+        = (
+          match lookup(self.entries, held)
+          | none when held = test → PlacedEntry { digest = digest_of(source), source }
+          | @kept → kept
+        )
+      )
+    )
+    rule it_answers_the_digest_that_stands must then (
+      ∃ entry ∈ PlacedEntry · lookup(self.entries', test) = entry ∧ result = entry.digest
+    )
+  pub op get(self, test: TestId) → PlacedEntry? = lookup(self.entries, test)
+  pub op iter(self) → set[(TestId, PlacedEntry)] = sets.entries(self.entries)
+  pub op is_empty(self) → bool = sets.keys(self.entries) = {}
+  pub op diff(self, test: TestId, current: text) → PlacedDiff? = (
+    match self.get(test) | none → none | @entry → diff_placed(test, entry.source, current)
+  )
+
+pub record PlacedDiff { test: TestId, placed_digest: Digest, current_digest: Digest, diff: text? }
+  pub op changed(self) → bool = self.diff ≠ none
+
+pub fn diff_placed(test: TestId, placed: text, current: text) → PlacedDiff ∈ PlacedDiff where (
+  self.test = test
+  ∧ self.placed_digest = digest_of(placed)
+  ∧ self.current_digest = digest_of(current)
+  ∧ (self.diff = none ⇔ placed = current)
+)
+
+section how_the_tables_read_back
+
+fn rows_of(body: text) → list[text] = (
+  each line ∈ drop(split_lines(body), 1) where line ≠ "" ∧ ¬ starts_with(line, "#") · line
+)
+
+fn placed_row(line: text) → Result[(TestId, PlacedEntry), text] = (
+  match fields_of(line, "\t")
+  | [@krate, @target, @name, @print, @source] → (
+    match (unescape(krate), unescape(target), unescape(name), unescape(source))
+    | (
+      Result.ok { value = @folder },
+      Result.ok { value = @word },
+      Result.ok { value = @case },
+      Result.ok { value = @frozen }
+    ) → (
+      match TestTarget.parse(word)
+      | Result.ok { value = @held } when print = digest_of(frozen).hex → Result.ok {
+        value = (
+          TestId { krate = folder, target = held, name = case },
+          PlacedEntry { digest = digest_of(frozen), source = frozen }
+        )
+      }
+      | _ → Result.err { error = line }
+    )
+    | _ → Result.err { error = line }
+  )
+  | _ → Result.err { error = line }
+)
+
+pub fn read_placed(body: text) → Result[PlacedSnapshots, Unrecorded] ∈ Result[
+  PlacedSnapshots,
+  Unrecorded
+] where (
+  match self
+  | Result.ok { @value } → (
+    (body = "" ∨ first_line(body) = placed_header)
+    ∧ length(rows_of(body)) = length(sets.keys(value.entries))
+    ∧ (
+      ∀ line ∈ rows_of(body)
+      · (
+        match placed_row(line)
+        | Result.ok { value = (@test, @entry) } → lookup(value.entries, test) = entry
+        | _ → false
+      )
+    )
+  )
+  | Result.err { @error } → error.file = "placed.tsv"
+)
+
+pub fn print_placed(placed: PlacedSnapshots) → text ∈ text where (
+  read_placed(self) = Result.ok { value = placed }
+)
+
+pub fn read_plan(body: text) → Result[TestPlan, Unrecorded] ∈ Result[TestPlan, Unrecorded] where (
+  match self
+  | Result.ok { @value } → (
+    first_line(body) = plan_header
+    ∧ plan_reads_back(value)
+    ∧ length(rows_of(body)) = length(value.intents) + length(value.deferrals)
+  )
+  | Result.err { @error } → error.file = "plan.tsv"
+)
+
+pub fn print_plan(plan: TestPlan) → text ∈ text where (
+  plan_reads_back(plan) ⇒ read_plan(self) = Result.ok { value = plan }
+)
+
+fn plan_reads_back(plan: TestPlan) = (
+  plan_is_sound(plan)
+  ∧ (
+    ∀ intent ∈ plan.intents
+    · (
+      links_are_named(intent.statements)
+      ∧ (∀ item ∈ intent.items · item_reads_back(item))
+      ∧ Placement.parse(intent.placement.word()) = Result.ok { value = intent.placement }
+    )
+  )
+  ∧ (
+    ∀ deferral ∈ plan.deferrals
+    · links_are_named(deferral.statements) ∧ (∀ item ∈ deferral.items · item_reads_back(item))
+  )
+)
+
+fn links_are_named(links: map[text, text]) = (
+  ∀ link ∈ sets.entries(links) · ¬ blank(link.0) ∧ ¬ blank(link.1)
+)
+
+fn item_reads_back(item: ItemPath) = ItemPath.parse(item.word()) = Result.ok { value = item }

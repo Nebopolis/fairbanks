@@ -1,0 +1,300 @@
+# fair
+use language.base { CheckEnd, Failure, NodePath, NoVerdict, RepoPath, Severity }
+use language.base { check_of_tree, severity_fails }
+use hosting.layers { GapClass, StageKey }
+use std.sets { keys }
+use std.strings { contains, ends_with, head, tail }
+
+section how_a_program_that_ended_is_judged
+
+pub enum Ended = exited { well: bool } | at_bound | by_stop | not_started
+
+fn verdict(e: Ended) → CheckEnd
+  | Ended.exited { well = true } → CheckEnd.passed
+  | Ended.exited { well = false } → CheckEnd.failed
+  | Ended.at_bound → CheckEnd.no_verdict { why = NoVerdict.timed_out }
+  | Ended.by_stop → CheckEnd.no_verdict { why = NoVerdict.stopped }
+  | Ended.not_started → CheckEnd.no_verdict { why = NoVerdict.unrun }
+
+fn none_for(ask: CheckAsk, why: NoVerdict) → CheckResult = CheckResult {
+  call = call_of(ask),
+  on = on_digest(ask.on),
+  outcome = CheckEnd.no_verdict { why },
+  relaxed = relaxed(ask.asked)
+}
+
+enum Leaves =
+  | read { of: Result[DesignRead, Failure], named: map[RepoPath, list[text]] = {} }
+  | program { ended: Ended, pages: map[text, list[HtmlPage]], printed: map[RepoPath, list[text]] }
+  | outputs { ended: Ended, wrote: bool, found: list[Found]? }
+
+fn doc_crates(asked: Asked) → list[text]
+  | Asked.declared { @declared, etc } → (match declared.doc_scan | none → [] | @scan → scan.crates)
+  | _ → []
+
+fn scope_of(asked: Asked) → NodePath? = match asked | Asked.design { @scope } → scope | _ → none
+
+fn end_of(asked: Asked, left: Leaves) → CheckEnd = (
+  match left
+  | Leaves.read { of = @read } → design_heard(read, scope_of(asked))
+  | Leaves.program { @ended, @pages, etc } → (
+    match verdict(ended) | CheckEnd.passed → doc_end(doc_crates(asked), pages) | @end → end
+  )
+  | Leaves.outputs { @ended, @wrote, @found } → (
+    match (verdict(ended), wrote)
+    | (CheckEnd.passed, true) → (
+      match found | none → CheckEnd.no_verdict { why = NoVerdict.unrun } | @fs → judged(fs).0
+    )
+    | (CheckEnd.passed, false) → CheckEnd.failed
+    | (@end, _) → end
+  )
+)
+
+fn result_of(ask: CheckAsk, left: Leaves) → CheckResult = CheckResult {
+  call = call_of(ask),
+  on = on_digest(ask.on),
+  outcome = end_of(ask.asked, left),
+  relaxed = relaxed(ask.asked),
+  named = (
+    match left
+    | Leaves.program { @printed, etc } when end_of(ask.asked, left) = CheckEnd.failed → bounded(
+      printed
+    )
+    | Leaves.read { @named, etc } → bounded(named)
+    | _ → {}
+  ),
+  departing = (
+    match left
+    | Leaves.outputs { @ended, @wrote, @found } when (
+      verdict(ended) = CheckEnd.passed ∧ wrote ∧ found ≠ none
+    ) → judged(found).1
+    | _ → none
+  )
+}
+
+rule r_a_result_answers_its_ask_unless_the_run_was_lost must then (
+  ∀ a ∈ CheckAsk · ∀ l ∈ Leaves · result_of(a, l).answers(a) ⇔ check_of_tree(end_of(a.asked, l))
+)
+rule r_a_program_passes_only_by_exiting_well must then (
+  ∀ a ∈ Asked
+  · (
+    ∀ l ∈ Leaves
+    · (
+      end_of(a, l) = CheckEnd.passed
+      ⇒ (
+        match l
+        | Leaves.read { etc } → true
+        | Leaves.program { @ended, etc } → ended = Ended.exited { well = true }
+        | Leaves.outputs { @ended, @wrote, @found } → (
+          ended = Ended.exited { well = true } ∧ wrote ∧ found ≠ none
+        )
+      )
+    )
+  )
+)
+
+section what_a_stage_run_finds
+
+record Found { line: text, severity: Severity, class: GapClass }
+
+pub record Departing { errors: list[text], missing: list[text], only_unsupported: bool }
+
+fn judged(found: list[Found]) → (CheckEnd, Departing) = (
+  match (∃ f ∈ found · severity_fails(f.severity))
+  | true → CheckEnd.failed
+  | false → CheckEnd.passed,
+  Departing {
+    errors = each f ∈ found where f.severity = Severity.error ∧ f.class ≠ GapClass.owed · f.line,
+    missing = each f ∈ found where f.severity = Severity.error ∧ f.class = GapClass.owed · f.line,
+    only_unsupported = (
+      (∃ f ∈ found · severity_fails(f.severity))
+      ∧ (∀ f ∈ found · severity_fails(f.severity) ⇒ f.class = GapClass.unsupported)
+    )
+  }
+)
+
+fn own_part(r: CheckResult, `before`: CheckResult) → CheckResult = (
+  match (r.call, r.departing, `before`.departing)
+  | (Called.run { etc }, @d, @was) when (
+    d ≠ none
+    ∧ was ≠ none
+    ∧ r.call = `before`.call
+    ∧ r.outcome = CheckEnd.failed
+    ∧ (∃ e ∈ d.errors · e ∈ was.errors)
+  ) → CheckResult {
+    ...r,
+    outcome = (
+      match (∀ e ∈ d.errors · e ∈ was.errors) ∧ d.missing = []
+      | true → CheckEnd.passed
+      | false → CheckEnd.failed
+    ),
+    departing = Departing { ...d, errors = each e ∈ d.errors where e ∉ was.errors · e }
+  }
+  | _ → r
+)
+
+rule r_a_run_is_excused_only_by_errors_that_were_there must then (
+  ∀ r, b ∈ CheckResult
+  · (
+    r.outcome = CheckEnd.failed ∧ own_part(r, b).outcome = CheckEnd.passed
+    ⇒ (
+      match (r.departing, b.departing)
+      | (@d, @was) when d ≠ none ∧ was ≠ none → (∀ e ∈ d.errors · e ∈ was.errors) ∧ d.missing = []
+      | _ → false
+    )
+  )
+)
+
+section what_a_result_keeps
+
+const named_paths: int = 64
+
+const named_block: int = 2048
+
+const named_all: int = 16_384
+
+const excerpt_end: int = 4096
+
+fn bytes_of(named: map[RepoPath, list[text]]) → int = (
+  sum p ∈ keys(named) · sum b ∈ blocks_at(named, p) · length(b)
+)
+
+fn blocks_at(named: map[RepoPath, list[text]], p: RepoPath) → list[text] = (
+  match lookup(named, p) | none → [] | @bs → bs
+)
+
+fn is_small(named: map[RepoPath, list[text]]) = (
+  length(keys(named)) ≤ named_paths
+  ∧ bytes_of(named) ≤ named_all
+  ∧ (∀ p ∈ keys(named) · ∀ b ∈ blocks_at(named, p) · length(b) ≤ named_block)
+)
+
+fn bounded(named: map[RepoPath, list[text]]) → map[RepoPath, list[text]] ∈ map[
+  RepoPath,
+  list[text]
+] where (
+  keys(self) ⊆ keys(named)
+  ∧ length(keys(self)) ≤ named_paths
+  ∧ bytes_of(self) ≤ named_all
+  ∧ (is_small(named) ⇒ self = named)
+  ∧ (self = {} ⇒ (∀ p ∈ keys(named) · blocks_at(named, p) = []))
+  ∧ (
+    ∀ p ∈ keys(self)
+    · (
+      ∀ b ∈ blocks_at(self, p)
+      · ∃ was ∈ blocks_at(named, p) · b = was ∨ starts_with(b, head(was, named_block - 3))
+    )
+  )
+  ∧ (∀ p ∈ keys(self) · ∀ b ∈ blocks_at(self, p) · length(b) ≤ named_block + 64)
+)
+
+const left_out_mark: text = " bytes left out]"
+
+pub fn excerpt(printed: text) → text ∈ text where (
+  (length(printed) ≤ 2 × excerpt_end + 64 ⇒ self = printed)
+  ∧ starts_with(self, head(printed, excerpt_end))
+  ∧ ends_with(self, tail(printed, excerpt_end))
+  ∧ length(self) ≤ 2 × excerpt_end + 64
+  ∧ (self ≠ printed ⇒ contains(self, left_out_mark))
+)
+
+section what_a_submit_is_refused_for
+
+pub enum Refusal = in_your_files | elsewhere | departs | did_not_complete | deferred
+
+fn is_a_gate(c: Called) → bool
+  | Called.check { @call } → call is declared
+  | Called.run { etc } → true
+  | Called.run_targeted { etc } → false
+
+pub fn refusal(r: CheckResult, owned: set[RepoPath], stage_is_open: bool) → Refusal?
+  | _, _, _ when r.outcome = CheckEnd.passed ∨ ¬ is_a_gate(r.call) → none
+  | _, _, _ when r.call is check → (
+    match r.outcome = CheckEnd.failed ∧ (∃ p ∈ keys(r.named) · p ∈ owned)
+    | true → Refusal.in_your_files
+    | false → Refusal.elsewhere
+  )
+  | _, _, _ → (
+    match r.departing
+    | @d when d ≠ none ∧ (d.errors ≠ [] ∨ (¬ stage_is_open ∧ d.missing ≠ [])) → Refusal.departs
+    | _ → (match stage_is_open | true → Refusal.deferred | false → Refusal.did_not_complete)
+  )
+
+rule r_no_failure_is_passed_over_in_silence must then (
+  ∀ r ∈ CheckResult
+  · (
+    ∀ o ∈ set[RepoPath]
+    · is_a_gate(r.call) ∧ r.outcome ≠ CheckEnd.passed ⇒ refusal(r, o, false) ≠ none
+  )
+)
+rule r_an_open_stage_defers_no_disagreement must then (
+  ∀ r ∈ CheckResult
+  · (
+    ∀ o ∈ set[RepoPath]
+    · match r.departing | none → true | @d → refusal(r, o, true) = Refusal.deferred ⇒ d.errors = []
+  )
+)
+
+section errors
+
+pub enum Behind = slots | target
+
+pub enum RunFault =
+  | project { failure: Failure }
+  | layer { failure: Failure }
+  | io
+  | system
+  | slot_timed_out
+  | stopped
+  | no_such_check { name: CheckName }
+  | unread
+  | no_such_run { stage: StageKey }
+  | no_verdict { why: NoVerdict }
+  | stuck
+  | overdue
+  | goes_on
+  | waits { behind: Behind }
+
+pub fn failure(f: RunFault) → Failure
+  | { RunFault.no_such_check, RunFault.unread, RunFault.no_such_run } → Failure.invalid
+  | RunFault.project { failure = @theirs } → theirs
+  | RunFault.layer { failure = @theirs } → theirs
+  | _ → Failure.git
+
+section what_a_reader_is_shown
+
+const summary_max_chars: int = 2200
+
+record Block { path: RepoPath, text: text, is_warning: bool, points: bool }
+
+fn pointed_at(blocks: list[Block]) → list[Block] = (
+  match (∃ b ∈ blocks · b.points, ∃ b ∈ blocks · b.points ∧ ¬ b.is_warning)
+  | (true, true) → (each b ∈ blocks where b.points ∧ ¬ b.is_warning · b)
+  | (true, false) → (each b ∈ blocks where b.points · b)
+  | (false, _) → blocks
+)
+
+pub fn summary(printed: text) → text ∈ text where (
+  length(self) ≤ summary_max_chars ∧ (trim(printed) ≠ "" ⇒ self ≠ "")
+)
+
+rule r_a_warning_never_stands_beside_an_error_a_compiler_points_at must then (
+  ∀ bs ∈ list[Block]
+  · (∃ b ∈ bs · b.points ∧ ¬ b.is_warning) ⇒ (∀ b ∈ pointed_at(bs) · ¬ b.is_warning)
+)
+
+pub enum CheckState = queued | running
+
+pub record CheckStatus { run: int?, serves: list[int], check: CheckId, state: CheckState }
+
+pub fn status(looked: Looked, id: CheckId, serves: list[int]) → CheckStatus? = (
+  match state_of(looked.look.stand)
+  | none → none
+  | @state → CheckStatus { run = looked.run, serves = serves, check = id, state = state }
+)
+
+fn state_of(stand: Stand) → CheckState? ∈ CheckState? where (
+  (self = none ⇔ stand ∈ Stand.told_of)
+  ∧ (stand ∈ { Stand.queued, Stand.placed } ⇒ self = CheckState.queued)
+  ∧ (stand ∈ { Stand.reading, Stand.running } ⇒ self = CheckState.running)
+)

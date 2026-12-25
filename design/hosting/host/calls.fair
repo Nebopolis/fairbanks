@@ -1,0 +1,244 @@
+# fair
+use service { HostMode }
+use std.observed { observed, reporter }
+
+section one_answer_for_each_check
+
+enum CheckCallState = waiting | left | answered
+
+enum CheckCallEvent =
+  | run_ended via observed { by = reporter.system }
+  | wait_passed via observed { by = reporter.system }
+  | host_ended via observed { by = reporter.system }
+  | stands_still via observed { by = reporter.system }
+
+record CheckCall {
+  state: CheckCallState,
+  leaves_early: bool,
+  is_worker: bool,
+  asked_again: bool,
+  heard_stall: bool,
+  evidence: bool,
+  told: bool
+} where leaves_early ⇒ is_worker
+
+machine check_call over CheckCall.state on CheckCallEvent initial waiting terminal answered
+  waiting on run_ended → answered do keep_evidence
+  waiting on wait_passed
+    | leaves_early → left
+    | else → waiting
+  waiting on stands_still
+    | ¬ leaves_early ∧ ¬ heard_stall → left
+    | else → waiting
+  left on run_ended
+    | is_worker ∧ ¬ asked_again → answered do keep_evidence, tell_worker
+    | else → answered do keep_evidence
+  left on wait_passed, stands_still → stay
+  waiting, left on host_ended → answered do say_it_is_gone
+  rule r_only_a_background_call_leaves_early must when wait_passed ∧ state = waiting then (
+    state' = left ⇔ leaves_early
+  )
+  rule r_a_call_waits_on_once_it_was_told_of_the_standstill must when (
+    stands_still ∧ state = waiting ∧ heard_stall
+  ) then state' = waiting
+  rule r_a_call_that_heard_the_result_is_not_told_it_again must when run_ended then (
+    state = waiting ⇒ told' = told
+  )
+  rule r_a_worker_whose_call_left_is_told must when run_ended ∧ state = left then (
+    is_worker ∧ ¬ asked_again ⇒ told'
+  )
+  rule r_every_workers_result_is_evidence must when run_ended ∧ is_worker then evidence'
+
+effect keep_evidence writes evidence
+  rule r_is_evidence must then evidence' = (evidence ∨ is_worker)
+effect say_it_is_gone writes told
+  rule r_a_worker_hears_that_it_is_gone must then told' = (told ∨ (is_worker ∧ ¬ asked_again))
+effect tell_worker writes told
+  rule r_is_told must then told'
+
+section external_slots
+
+enum SlotState = closed | open | claiming | bound
+
+enum SlotEvent =
+  | asked via observed { by = reporter.system }
+  | fresh_worker_asked via observed { by = reporter.system }
+  | bind { known_worker: bool, backed: bool } via observed { by = reporter.client }
+  | reset_ended { ok: bool, wanted: bool, worker_taken: bool } via observed { by = reporter.system }
+  | brief_failed { wanted: bool } via observed { by = reporter.system }
+  | unbind { keeps_edits: bool, readable: bool } via observed { by = reporter.client }
+  | polled via observed { by = reporter.client }
+  | no_longer_wanted via observed { by = reporter.system }
+
+record ExternalSlot {
+  state: SlotState,
+  worker: bool,
+  notices: bool,
+  worktree: bool,
+  edits_kept: bool
+}
+
+machine external_slot over ExternalSlot.state on SlotEvent initial closed otherwise stay
+  closed on asked → open
+  closed, open, claiming, bound on polled → stay do drain_notices
+  open on asked → stay
+  open on no_longer_wanted → closed
+  open on bind { @known_worker, @backed }
+    | ¬ backed → closed
+    | known_worker → open
+    | else → claiming
+  claiming on reset_ended { @ok, @wanted, @worker_taken }
+    | ok ∧ wanted ∧ worker_taken → open
+    | ok ∧ wanted → bound do make_worktree, hold_worker
+    | ¬ ok ∧ wanted → open
+    | ¬ ok → closed
+    | else → closed do drop_worktree
+  bound on brief_failed { @wanted }
+    | wanted → open do let_worker_go
+    | else → closed do let_worker_go, drop_worktree
+  bound on unbind { @keeps_edits, @readable }
+    | keeps_edits ∧ ¬ readable → bound
+    | keeps_edits → closed do keep_edits, let_worker_go, drop_worktree
+    | else → closed do let_worker_go, drop_worktree
+  bound on fresh_worker_asked → open do let_worker_go, note_retired, drop_worktree
+  bound on no_longer_wanted → closed do let_worker_go, note_retired, drop_worktree
+  rule r_no_worker_is_bound_to_work_that_is_gone must when reset_ended { wanted = false } then (
+    state ≠ bound ⇒ state' ≠ bound
+  )
+  rule r_no_worker_starts_in_an_unprepared_worktree must when reset_ended { ok = false } then (
+    state ≠ bound ⇒ state' ≠ bound
+  )
+  rule r_a_slot_with_no_work_behind_it_closes must when (
+    bind { backed = false } ∧ state = open
+  ) then state' = SlotState.closed
+  rule r_a_worker_is_held_while_its_slot_is_bound must then worker ⇔ state = bound
+  rule r_asked_edits_are_read_before_their_worktree_goes must when unbind {
+    keeps_edits = true,
+    readable = false
+  } then worktree' = worktree
+  rule r_edits_asked_for_are_kept must when (
+    unbind { keeps_edits = true, readable = true } ∧ state = bound
+  ) then edits_kept'
+  rule r_a_bound_worker_has_its_worktree must then state = bound ⇒ worktree
+
+effect hold_worker writes worker
+  rule r_held must then worker'
+effect let_worker_go writes worker
+  rule r_gone must then ¬ worker'
+effect keep_edits writes edits_kept
+  rule r_kept must then edits_kept'
+effect drain_notices writes notices
+  rule r_said_once must then ¬ notices'
+effect note_retired writes notices
+  rule r_next_poll_says_so must then notices'
+effect make_worktree writes worktree, edits_kept
+  rule r_made must then worktree' ∧ ¬ edits_kept'
+effect drop_worktree writes worktree
+  rule r_dropped must then ¬ worktree'
+
+section a_hand_back_is_of_the_task_it_was_read_for
+
+enum HandBackRefused = unheld | not_briefed | draft_changed | host_files_edited | unreadable
+
+record HandedAt { task: int, input: text, draft: text, briefed: int? }
+
+fn hand_back_refused(
+  read: HandedAt?,
+  now: HandedAt?,
+  files_read: bool,
+  edits_host_files: bool
+) → HandBackRefused? = (
+  match (read, now)
+  | (@r, @n) when r ≠ none ∧ n ≠ none → (
+    match (
+      r.briefed = r.task ∧ n.briefed = n.task,
+      r.task = n.task ∧ r.input = n.input,
+      r.draft = n.draft,
+      files_read,
+      edits_host_files
+    )
+    | (false, _, _, _, _) → HandBackRefused.not_briefed
+    | (_, false, _, _, _) → HandBackRefused.unheld
+    | (_, _, false, _, _) → HandBackRefused.draft_changed
+    | (_, _, _, false, _) → HandBackRefused.unreadable
+    | (_, _, _, _, true) → HandBackRefused.host_files_edited
+    | _ → none
+  )
+  | (_, _) → HandBackRefused.unheld
+)
+  rule r_no_hand_back_for_a_task_that_moved_on must when result = none then (
+    read ≠ none
+    ∧ now ≠ none
+    ∧ read.task = now.task
+    ∧ read.input = now.input
+    ∧ read.draft = now.draft
+  )
+  rule r_a_sound_hand_back_is_taken must when (
+    read ≠ none ∧ now ≠ none ∧ now = read ∧ now.briefed = now.task ∧ files_read ∧ ¬ edits_host_files
+  ) then result = none
+  rule r_no_edit_of_the_hosts_files_is_taken must when result = none then (
+    files_read ∧ ¬ edits_host_files
+  )
+  rule r_no_hand_back_of_a_task_nobody_read must when result = none then (
+    now ≠ none ∧ now.briefed = now.task
+  )
+
+section parking_when_the_serving_session_ends
+
+enum ParkState = unparked | parking | parked
+
+enum ParkEvent =
+  | session_ended { recorded: bool, all_done: bool } via observed { by = reporter.client }
+  | turn_ended via observed { by = reporter.client }
+  | host_started via observed { by = reporter.system }
+
+record Parking {
+  state: ParkState,
+  mode: HostMode,
+  host_lives: bool,
+  worker_in_turn: bool,
+  turn_noted: bool,
+  worker_parked: bool
+}
+
+machine job_parking over Parking.state on ParkEvent initial unparked
+  unparked on session_ended { @recorded, @all_done }
+    | host_lives ∨ mode ≠ HostMode.background ∨ ¬ recorded → unparked
+    | all_done → parked do park_between_turns
+    | else → parking do park_between_turns
+  parking on session_ended { @recorded, @all_done }
+    | host_lives ∨ mode ≠ HostMode.background ∨ ¬ recorded → parking
+    | all_done → parked do park_between_turns
+    | else → parking do park_between_turns
+  parked on session_ended → stay
+  parked, parking on turn_ended → stay do park_worker
+  unparked on turn_ended → stay do note_turn
+  unparked, parking, parked on host_started → unparked do forget_notes
+  rule r_only_a_background_job_parks must when session_ended ∧ mode ≠ HostMode.background then (
+    state' = state
+  )
+  rule r_a_worker_between_turns_is_parked_at_once must when (
+    session_ended { recorded = true }
+    ∧ mode = HostMode.background
+    ∧ ¬ host_lives
+    ∧ state ≠ parked
+    ∧ ¬ worker_in_turn
+  ) then worker_parked'
+  rule r_done_means_every_step_was_done must when session_ended { all_done = false } then (
+    state ≠ parked ⇒ state' ≠ parked
+  )
+  rule r_a_worker_in_its_turn_is_not_cut_off must when session_ended then (
+    worker_in_turn ∧ ¬ turn_noted ⇒ worker_parked' = worker_parked
+  )
+  rule r_a_job_a_host_serves_is_not_parked must when session_ended ∧ host_lives then state' = state
+
+effect park_between_turns writes worker_parked
+  rule r_a_worker_in_a_turn_finishes_it must then (
+    worker_parked' = (worker_parked ∨ ¬ worker_in_turn ∨ turn_noted)
+  )
+effect park_worker writes worker_in_turn, worker_parked
+  rule r_parked_as_its_turn_ends must then ¬ worker_in_turn' ∧ worker_parked'
+effect note_turn writes turn_noted
+  rule r_noted must then turn_noted'
+effect forget_notes writes turn_noted, worker_parked
+  rule r_the_host_wakes_them_again must then ¬ turn_noted' ∧ ¬ worker_parked'

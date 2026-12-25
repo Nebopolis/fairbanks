@@ -1,0 +1,87 @@
+# fair
+use language.base { Unparsed }
+
+section words_read_back
+
+fn target_word(target: TestTarget) → text
+  | TestTarget.lib → "lib"
+  | TestTarget.test { @file } → "test:" ++ file
+  | TestTarget.bin { @name } → "bin:" ++ name
+  | TestTarget.compile_fail → "compile-fail"
+
+fn target_of(raw: text) → Result[TestTarget, Unparsed] ∈ Result[TestTarget, Unparsed] where (
+  (
+    match self
+    | Result.ok { value = @target } → target_word(target) = raw
+    | Result.err { @error } → error = Unparsed { what = "test target", text = raw }
+  )
+  ∧ (∀ target ∈ TestTarget · target_word(target) = raw ⇒ self = Result.ok { value = target })
+)
+
+fn item_of(raw: text) → Result[ItemPath, Unparsed] = (
+  match split_once(raw, "::")
+  | (@krate, @path) → Result.ok { value = ItemPath { krate, path } }
+  | _ → Result.err { error = Unparsed { what = "item path", text = raw } }
+)
+
+fn kind_of(raw: text) → Result[TestKind, Unparsed]
+  | "inline" → Result.ok { value = TestKind.inline }
+  | "crate" → Result.ok { value = TestKind.crate }
+  | "integration" → Result.ok { value = TestKind.integration }
+  | @other → Result.err { error = Unparsed { what = "test kind", text = other } }
+
+fn direction_of(raw: text) → Result[Direction, Unparsed]
+  | "wrong" → Result.ok { value = Direction.wrong }
+  | "permitted" → Result.ok { value = Direction.permitted }
+  | @other → Result.err { error = Unparsed { what = "patch direction", text = other } }
+
+fn verdict_of(direction: Direction, call: text, why: text) → Result[Verdict, Unparsed]
+  | _, "overturned", @why → Result.ok { value = Verdict.overturned { why } }
+  | Direction.wrong, "slip", @why → Result.ok { value = Verdict.slip { why } }
+  | Direction.wrong, "contrived", @why → Result.ok { value = Verdict.contrived { why } }
+  | Direction.permitted, "upheld", @why → Result.ok { value = Verdict.upheld { why } }
+  | Direction.wrong, @call, @why → (
+    match typed_by(call)
+    | none → Result.err { error = Unparsed { what = "verdict on a wrong patch", text = call } }
+    | @named → Result.ok { value = Verdict.typed { by = named, why } }
+  )
+  | Direction.permitted, @call, _ → Result.err {
+    error = Unparsed { what = "verdict on a permitted patch", text = call }
+  }
+  rule only_a_permitted_patch_is_upheld must when result is ok { value = upheld { etc } } then (
+    direction = Direction.permitted
+  )
+
+fn typed_by(call: text) → text? ∈ text? where (
+  (self ≠ none ⇒ self ≠ "" ∧ (∃ rest ∈ text · call = "typed:" ++ rest ∧ trim(rest) = self))
+  ∧ (∀ named ∈ text · call = "typed:" ++ named ∧ named ≠ "" ∧ trim(named) = named ⇒ self = named)
+)
+
+pub rule a_target_reads_back must then (
+  ∀ target ∈ TestTarget · TestTarget.parse(target.word()) = Result.ok { value = target }
+)
+pub rule a_kind_reads_back must then (
+  ∀ kind ∈ TestKind · TestKind.parse(kind.word()) = Result.ok { value = kind }
+)
+pub rule a_direction_reads_back must then (
+  ∀ direction ∈ Direction · Direction.parse(direction.word()) = Result.ok { value = direction }
+)
+pub rule a_failure_reads_back must then (
+  ∀ failure ∈ Failure
+  · Failure.read(failure.call(), failure.rationale()) = Result.ok { value = failure }
+)
+pub rule a_verdict_on_a_wrong_patch_reads_back must then (
+  ∀ verdict ∈ Verdict
+  · (
+    ¬ (verdict is upheld)
+    ∧ (
+      match verdict
+      | Verdict.typed { by = @named, etc } → named ≠ "" ∧ trim(named) = named
+      | _ → true
+    )
+    ⇒ (
+      Verdict.read(Direction.wrong, verdict.call(), verdict.rationale())
+      = Result.ok { value = verdict }
+    )
+  )
+)

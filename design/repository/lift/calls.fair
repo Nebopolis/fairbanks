@@ -1,0 +1,108 @@
+# fair
+use std.graph
+use std.sets
+use language.base { NodePath }
+use language.code { CallMade, CodeBodiesKind, ItemKey }
+
+section how_an_effect_states_a_call
+
+enum CallForm = does | when_ok | may_call
+
+fn call_form(made: CallMade, ok_result: bool) → CallForm = (
+  match (made.always, made.unless_returned ∧ ok_result)
+  | (true, _) → CallForm.does
+  | (false, true) → CallForm.when_ok
+  | _ → CallForm.may_call
+)
+
+record StatedCall { from: ItemKey, to: ItemKey, form: CallForm }
+
+section which_calls_stand
+
+fn effects(r: Reading, homes: map[ItemKey, Home]) → set[ItemKey] = (
+  each key ∈ sets.keys(homes)
+  where (
+    match lookup(r.items, key) | none → false | @item → item.acts ∧ item.shape is ShapeRead.fn_
+  )
+  · key
+)
+
+fn helpers(r: Reading, homes: map[ItemKey, Home]) → set[ItemKey] = (
+  each key ∈ sets.keys(r.items) ∖ sets.keys(homes)
+  where (match lookup(r.items, key) | none → false | @item → calls_through(item))
+  · key
+)
+
+fn reached(r: Reading, homes: map[ItemKey, Home], from: ItemKey) → set[ItemKey] = (
+  graph.reach(
+    each use_ ∈ r.uses where use_.from = from ∨ use_.from ∈ helpers(r, homes) · use_,
+    { from }
+  )
+  ∩ effects(r, homes)
+  ∖ { from }
+)
+  rule r_with_no_index_no_call_is_read must when r.bodies = CodeBodiesKind.unread then result = {}
+
+fn reached_calls(r: Reading, homes: map[ItemKey, Home], from: ItemKey) → list[
+  (ItemKey, CallMade)
+] ∈ list[(ItemKey, CallMade)] where (
+  sets.distinct(each call ∈ self · call.0)
+  ∧ sets.set_of(each call ∈ self · call.0) = reached(r, homes, from)
+)
+
+fn ok_result(r: Reading, from: ItemKey) → bool = (
+  match shape_of(r, from) | ShapeRead.fn_ { @result, etc } → is_result(result) | _ → false
+)
+
+fn read_calls(r: Reading, homes: map[ItemKey, Home], from: ItemKey) → list[StatedCall] = (
+  each call ∈ reached_calls(r, homes, from)
+  · StatedCall {
+    from,
+    to = call.0,
+    form = (
+      match r.bodies
+      | CodeBodiesKind.compiled → call_form(call.1, ok_result(r, from))
+      | _ → CallForm.may_call
+    )
+  }
+)
+
+fn edges(calls: set[StatedCall]) → set[graph.edge[ItemKey]] = (
+  each c ∈ calls · graph.edge { from = c.from, to = c.to }
+)
+
+fn acyclic(calls: set[StatedCall]) → set[StatedCall] ∈ set[StatedCall] where (
+  self ⊆ calls
+  ∧ graph.acyclic(edges(self))
+  ∧ (∀ left ∈ calls ∖ self · left.from ∈ graph.reach(edges(self), { left.to }))
+)
+
+fn all_calls(r: Reading, homes: map[ItemKey, Home]) → set[StatedCall] = sets.union_all(
+  each from ∈ effects(r, homes) · sets.set_of(read_calls(r, homes, from))
+)
+
+fn calls_stated(r: Reading, homes: map[ItemKey, Home], from: ItemKey, form: CallForm) → list[
+  NodePath
+] = (
+  each call ∈ read_calls(r, homes, from)
+  where call.form = form ∧ call ∈ acyclic(all_calls(r, homes))
+  · callee_path(homes, from, call.to)
+)
+
+fn callee_path(homes: map[ItemKey, Home], from: ItemKey, to: ItemKey) → NodePath = (
+  match (lookup(homes, from), lookup(homes, to))
+  | (@at, @callee) when at ≠ none ∧ callee ≠ none → qualified(at.folder, callee.folder, callee.name)
+  | _ → NodePath { steps = [] }
+)
+
+rule r_a_call_made_always_is_a_do_and_a_doubt_is_a_may must then (
+  ∀ made ∈ CallMade
+  · (
+    ∀ ok ∈ bool
+    · (
+      (made.always ⇔ call_form(made, ok) = CallForm.does)
+      ∧ (¬ made.always ∧ ¬ made.unless_returned ⇒ call_form(made, ok) = CallForm.may_call)
+      ∧ (¬ ok ⇒ call_form(made, ok) ≠ CallForm.when_ok)
+    )
+  )
+)

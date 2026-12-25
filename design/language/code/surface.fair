@@ -1,0 +1,164 @@
+# fair
+use std.sets
+use std.strings
+use language.base { CrateName, RepoDir, RepoPath }
+
+section what_a_code_root_gives
+
+pub enum Named = item { key: ItemKey } | external { krate: CrateName, path: list[text] } | unread
+pub record Export { path: list[text], named: Named }
+pub record Package {
+  name: CrateName,
+  dir: RepoDir,
+  by_path: list[(CrateName, RepoDir)],
+  elsewhere: list[CrateName],
+  exports: list[Export],
+  macros: list[Export],
+  modules: list[RepoPath]
+}
+  op declares(self, krate: CrateName) → bool = (
+    krate ∈ self.elsewhere ∨ (∃ dependency ∈ self.by_path · dependency.0 = krate)
+  )
+
+fn holds(dir: RepoDir, path: RepoPath) → bool = (
+  match dir.steps | none → true | @steps → starts_with(path.steps, steps ++ "/")
+)
+fn holding(packages: list[Package], path: RepoPath) → list[Package] = (
+  each package ∈ packages where holds(package.dir, path) · package
+)
+fn nearest_package(packages: list[Package], path: RepoPath) → Package? = (
+  match holding(packages, path) | [] → none | @around → (max package ∈ around by package.dir.depth)
+)
+
+const rust_library_crates: set[text] = { "std", "core", "alloc" }
+fn in_rust_library(krate: CrateName, package: Package) → bool = (
+  krate.rust ∈ rust_library_crates ∧ ¬ package.declares(krate)
+)
+fn filled(
+  read: map[(ItemKey, list[text]), Named],
+  outside: map[(ItemKey, list[text]), Named]
+) → map[(ItemKey, list[text]), Named]
+  rule only_what_the_reader_left_unread_is_filled must then (
+    ∀ at ∈ (ItemKey, list[text])
+    · (
+      lookup(result, at)
+      = (
+        match lookup(read, at)
+        | none → lookup(outside, at)
+        | Named.unread when lookup(outside, at) ≠ none → lookup(outside, at)
+        | @kept → kept
+      )
+    )
+  )
+
+section the_type_a_method_belongs_to
+
+enum Owner =
+  | factory { type_of: ItemKey }
+  | receiver { type_of: ItemKey, getter: bool }
+  | unavailable
+fn owner_given(type_of: ItemKey, signature: CodeSignature) → Owner = (
+  match signature.receiver
+  | none when signature.constructs → Owner.factory { type_of }
+  | none → Owner.unavailable
+  | @how → Owner.receiver {
+    type_of,
+    getter = how = Receiving.shared ∧ signature.params = [] ∧ signature.constructs
+  }
+)
+fn owner_fits(code: CodeFiles, method: ItemKey, owner: Owner) → bool = (
+  match owner
+  | Owner.unavailable → true
+  | Owner.factory { @type_of } → owner_from(type_of, signature_at(code, method)) = owner
+  | Owner.receiver { @type_of, etc } → owner_from(type_of, signature_at(code, method)) = owner
+)
+fn owner_from(type_of: ItemKey, signature: CodeSignature?) → Owner = (
+  match signature | none → Owner.unavailable | @known → owner_given(type_of, known)
+)
+fn carries(code: CodeFiles, item: ItemKey) → bool = (
+  match code.unconditional_item(item)
+  | none → false
+  | @found → found.kind ∈ { ItemKind.struct_, ItemKind.union_, ItemKind.enum_ }
+)
+
+section a_definition_path_and_its_item
+
+fn within(package: RepoDir, path: RepoPath) → InPackage? ∈ InPackage? where (
+  (self ≠ none ⇔ holds(package, path))
+  ∧ (
+    match self
+    | none → true
+    | @place → (
+      place.rust
+      ⇒ (
+        path.steps
+        = (
+          (match package.steps | none → "" | @steps → steps ++ "/")
+          ++ strings.join(place.dirs ++ [place.stem ++ ".rs"], "/")
+        )
+      )
+    )
+  )
+)
+fn definition_path(place: InPackage, symbol: Symbol) → text = strings.join(
+  place.rust_module() ++ [symbol.text],
+  "::"
+)
+fn path_in_crate(package: RepoDir, key: ItemKey) → text? = (
+  match within(package, RepoPath { steps = key.path })
+  | none → none
+  | @place → definition_path(place, Symbol { text = key.symbol })
+)
+
+section what_a_reader_of_a_surface_relies_on
+
+pub rule a_name_once_read_is_kept must then (
+  ∀ surface ∈ CodeSurface
+  · (
+    ∀ outside ∈ Outside
+    · (
+      ∀ item ∈ ItemKey
+      · (
+        ∀ path ∈ list[text]
+        · (
+          surface.named(item, path) ≠ Named.unread
+          ⇒ surface.joined(outside).named(item, path) = surface.named(item, path)
+        )
+      )
+    )
+  )
+)
+pub rule a_file_belongs_to_the_nearest_package_around_it must then (
+  ∀ packages ∈ list[Package]
+  · (
+    ∀ path ∈ RepoPath
+    · (
+      ∀ package ∈ holding(packages, path)
+      · (
+        match nearest_package(packages, path)
+        | none → false
+        | @nearest → holds(nearest.dir, path) ∧ package.dir.depth ≤ nearest.dir.depth
+      )
+    )
+  )
+)
+pub rule a_crate_the_package_declares_is_never_rusts_own must then (
+  ∀ package ∈ Package
+  · ∀ krate ∈ CrateName · krate ∈ package.elsewhere ⇒ ¬ in_rust_library(krate, package)
+)
+
+pub rule a_getter_takes_a_shared_borrow_and_nothing_else must then (
+  ∀ type_of ∈ ItemKey
+  · (
+    ∀ signature ∈ CodeSignature
+    · (
+      match owner_given(type_of, signature)
+      | Owner.receiver { getter = true, etc } → (
+        signature.receiver = Receiving.shared ∧ signature.params = []
+      )
+      | Owner.receiver { etc } → signature.receiver ≠ none
+      | Owner.factory { etc } → signature.receiver = none ∧ signature.constructs
+      | Owner.unavailable → signature.receiver = none ∧ ¬ signature.constructs
+    )
+  )
+)
