@@ -912,9 +912,15 @@ impl fmt::Display for SortedScopes {
 /// The finding of each code deliverable of `design` that no `deliver.verify` covers and whose
 /// scope holds a statement, at the line that declares it, read from the design alone.
 pub(crate) fn unverified_crates(design: &Design) -> Vec<StatedFinding<FindingCites>> {
-    (unverified_code(design).into_iter())
+    let unverified = unverified_code(design);
+    if unverified.is_empty() {
+        return Vec::new();
+    }
+    let derived = design.derived_obligations(&BTreeSet::new());
+    (unverified.into_iter())
         .filter_map(|(at, dir, nodes)| {
-            let statements = design.derived_obligations(&nodes).len();
+            let held = (derived.iter()).filter(|one| one.key.is_some_and(|key| nodes.contains(&key)));
+            let statements = held.count();
             if statements == 0 {
                 return None;
             }

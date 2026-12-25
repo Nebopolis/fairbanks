@@ -183,6 +183,61 @@ fn sample_lift(lib: &RepoPath) -> LiftIndex {
     }
 }
 
+fn backwards(count: usize, one: &(dyn Fn(usize) + Sync)) {
+    (0..count).rev().for_each(one);
+}
+
+#[test]
+fn files_read_side_by_side_are_the_ones_read_one_by_one() {
+    let texts = [
+        (
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+        ),
+        (
+            "src/lib.rs",
+            "#[macro_use] mod made;\nmod unread;\nmake!(First);\npub fn whole() {}\n",
+        ),
+        (
+            "src/made.rs",
+            "macro_rules! make { ($name:ident) => { pub struct $name; } }\n",
+        ),
+        ("src/unread.rs", "pub fn (\n"),
+        ("data.toml", "[a]\nb = 1\n"),
+    ];
+    let paths = || {
+        let there = texts.iter().map(|(path, _)| *path);
+        there.chain(["src/gone.rs"]).map(rp)
+    };
+    let of = |code: &CodeFiles| -> Vec<String> {
+        paths()
+            .map(|path| {
+                let read = code.read(&path).map(|file| {
+                    file.map(|file| {
+                        let items = file.items().map(|items| {
+                            let named = items.every().filter_map(|item| item.symbol());
+                            named.map(ToString::to_string).collect::<Vec<_>>()
+                        });
+                        (file.is_skeleton_stub(), items)
+                    })
+                });
+                format!("{path}: {read:?}")
+            })
+            .collect()
+    };
+    let one_by_one = of(&CodeFiles::shared(
+        MemBlobs::from_texts(&texts),
+        &ReadFiles::default(),
+    ));
+    let store = ReadFiles::default();
+    for _ in 0..2 {
+        let code = CodeFiles::shared(MemBlobs::from_texts(&texts), &store);
+        code.read_each(paths(), backwards);
+        assert!(code.file(&rp("src/lib.rs")).is_some(), "it is held");
+        assert_eq!(of(&code), one_by_one);
+    }
+}
+
 #[test]
 fn conditional_fields_keep_their_declared_visibility() {
     let files = MemBlobs::from_texts(&[(

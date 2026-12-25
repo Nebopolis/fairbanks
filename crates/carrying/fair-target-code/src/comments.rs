@@ -6,6 +6,7 @@
 //! analyzer, overlapping `deliver.page` documentation vocabulary, and quarantined
 //! untrusted hints harvested from stripped inline comments.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
@@ -104,8 +105,7 @@ pub(crate) struct BuiltDossier {
 
 /// Precomputed crate state for one revision of [`CommentsLayer`]: its [`Crate`] shape, ordered
 /// `src/*.rs` modules (designated crate root first), per-module `Production` AST digests,
-/// crate-wide `Production` digest, empty-hint dossier digests, line counts, and overlapping
-/// `deliver.page` repo paths.
+/// crate-wide `Production` digest, line counts, and what its dossier reads of the crate.
 pub(crate) struct CommentsShape {
     krate: Crate,
     root_module: Option<InDeliverable>,
@@ -114,9 +114,10 @@ pub(crate) struct CommentsShape {
     units_by_key: BTreeMap<UnitKey, InDeliverable>,
     prod_digests: BTreeMap<InDeliverable, Digest>,
     crate_prod_digest: Digest,
-    dossier_digests: BTreeMap<InDeliverable, Digest>,
     line_counts: BTreeMap<InDeliverable, usize>,
-    overlapping_pages: Vec<RepoPath>,
+    dossier: Option<DossierRead>,
+    /// The empty-hint dossier digests, whose first read decides every goal of the design.
+    dossier_digests: OnceCell<BTreeMap<InDeliverable, Digest>>,
 }
 
 /// Picks the single canonical crate root module from `modules`: prefers `src/lib.rs`, then
@@ -178,15 +179,7 @@ impl CommentsShape {
         }
         let crate_prod_digest = Digest::of(crate_prod_buf.as_bytes());
 
-        let data = collect_dossier_data(over, krate.folder(), &raw_modules)?;
-        let dossier_digests = compute_file_digests(over.design(), &data, &[], root_module.as_ref());
-        let overlapping_pages: Vec<RepoPath> = data
-            .overlapping_pages
-            .iter()
-            .flat_map(|page| page.wait_paths.iter().cloned())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
+        let dossier = read_dossier(over, krate.folder(), &raw_modules)?;
         let units_by_key: BTreeMap<UnitKey, InDeliverable> = src_modules
             .iter()
             .map(|file| (UnitKey::of_file(file), file.clone()))
@@ -200,9 +193,9 @@ impl CommentsShape {
             units_by_key,
             prod_digests,
             crate_prod_digest,
-            dossier_digests,
             line_counts,
-            overlapping_pages,
+            dossier: Some(dossier),
+            dossier_digests: OnceCell::new(),
         })
     }
 
@@ -215,9 +208,9 @@ impl CommentsShape {
             units_by_key: BTreeMap::new(),
             prod_digests: BTreeMap::new(),
             crate_prod_digest: Digest::of(b"empty"),
-            dossier_digests: BTreeMap::new(),
             line_counts: BTreeMap::new(),
-            overlapping_pages: Vec::new(),
+            dossier: None,
+            dossier_digests: OnceCell::new(),
         }
     }
 
@@ -244,11 +237,26 @@ impl CommentsShape {
             .unwrap_or_else(|| Digest::of(b"absent"))
     }
 
-    fn dossier_digest(&self, file: &InDeliverable) -> Digest {
-        self.dossier_digests
+    fn dossier_digest(&self, over: &Over<'_>, file: &InDeliverable) -> Digest {
+        let digests = self.dossier_digests.get_or_init(|| {
+            let Some(read) = &self.dossier else {
+                return BTreeMap::new();
+            };
+            let data = dossier_data(over, read);
+            compute_file_digests(over.design(), &data, &[], self.root_module())
+        });
+        digests
             .get(file)
             .copied()
             .unwrap_or_else(|| Digest::of(b"absent"))
+    }
+
+    /// Every file the pages that overlap the crate write.
+    fn overlapping_pages(&self) -> BTreeSet<&RepoPath> {
+        let read = self.dossier.iter();
+        read.flat_map(|read| &read.pages.pages)
+            .flat_map(|page| &page.wait_paths)
+            .collect()
     }
 
     fn line_count(&self, file: &InDeliverable) -> usize {
@@ -342,7 +350,7 @@ impl Layer for CommentsLayer {
             };
             unit.sized(size);
             unit.stale_on(&shape.prod_digest(file));
-            unit.stale_on(&shape.dossier_digest(file));
+            unit.stale_on(&shape.dossier_digest(over, file));
             if is_root {
                 unit.stale_on(&shape.crate_prod_digest);
                 for (bodies_key, _) in krate.carried_modules() {
@@ -725,8 +733,8 @@ impl RunsTasks<CommentsShape> for CommentsLayer {
                 continue;
             };
             let mut needs: BTreeSet<Token> = shape
-                .overlapping_pages
-                .iter()
+                .overlapping_pages()
+                .into_iter()
                 .cloned()
                 .map(Token::Content)
                 .collect();
@@ -974,7 +982,7 @@ impl Transform<CommentsShape> for BuildDossier {
         for file in &stale_modules {
             let stamp = stamp_path_for(over, file);
             let prod = shape.prod_digest(file);
-            let doss = shape.dossier_digest(file);
+            let doss = shape.dossier_digest(over, file);
             let body = format!("{file}\t{prod}\t{doss}\n");
             out.write(stamp, &Written::text(&body))?;
         }
@@ -1125,7 +1133,8 @@ pub(crate) fn build_dossier(
 ) -> Result<BuiltDossier, LayerError> {
     let modules = collect_crate_src_modules(over, krate)?;
     let root_module = pick_root_module(&modules);
-    let data = collect_dossier_data(over, krate.folder(), &modules)?;
+    let read = read_dossier(over, krate.folder(), &modules)?;
+    let data = dossier_data(over, &read);
     let markdown = render_dossier_markdown(over.design(), &data, hints);
     let file_digests = compute_file_digests(over.design(), &data, hints, root_module.as_ref());
     Ok(BuiltDossier {
@@ -1222,28 +1231,35 @@ pub(crate) struct OverlappingPages {
     pub(crate) all_by_node: BTreeMap<NodeKey, Vec<String>>,
 }
 
-/// Precomputed crate-wide facts joined from `.fair`, ties, prover, costs, and pages.
-struct DossierData {
+/// What a dossier reads of the crate's files, its ties and the pages beside it.
+struct DossierRead {
     folder: RepoDir,
-    scope_nodes_order: Vec<NodeKey>,
+    modules: BTreeSet<InDeliverable>,
+    items: Vec<RawItem>,
     all_tied_nodes: BTreeSet<NodeKey>,
+    scope_nodes_order: Vec<NodeKey>,
+    scope_nodes: BTreeSet<NodeKey>,
+    pages: OverlappingPages,
+}
+
+/// Precomputed crate-wide facts joined from `.fair`, ties, prover, costs, and pages.
+struct DossierData<'r> {
+    read: &'r DossierRead,
     items_by_file: BTreeMap<InDeliverable, Vec<ClassifiedItem>>,
     via_by_node: BTreeMap<NodeKey, Vec<NodeVia>>,
     rules_by_node: BTreeMap<NodeKey, Vec<NodeKey>>,
     must_check_ledger: Vec<LedgerRow>,
     scoped_costs: Vec<ScopedCost>,
-    overlapping_pages: Vec<OverlappingPage>,
 }
 
-fn collect_dossier_data(
+fn read_dossier(
     over: &Over<'_>,
     folder: &RepoDir,
     modules: &BTreeSet<InDeliverable>,
-) -> Result<DossierData, LayerError> {
+) -> Result<DossierRead, LayerError> {
     let design = over.design();
-    let deliverable = over.deliverable();
-    let (own_nodes_order, own_nodes) = collect_own_nodes(design, deliverable);
-    let (raw_items, all_tied_nodes) = collect_module_items(over, folder, modules)?;
+    let (own_nodes_order, own_nodes) = collect_own_nodes(design, over.deliverable());
+    let (items, all_tied_nodes) = collect_module_items(over, folder, modules)?;
 
     let mut scope_nodes = own_nodes;
     let mut scope_nodes_order = own_nodes_order;
@@ -1252,6 +1268,24 @@ fn collect_dossier_data(
             scope_nodes_order.push(key);
         }
     }
+    let pages = collect_overlapping_pages(design, &scope_nodes, over.files())?;
+
+    Ok(DossierRead {
+        folder: folder.clone(),
+        modules: modules.clone(),
+        items,
+        all_tied_nodes,
+        scope_nodes_order,
+        scope_nodes,
+        pages,
+    })
+}
+
+/// Joins `read` with what the design's checks found, which decides every goal of it.
+fn dossier_data<'r>(over: &Over<'_>, read: &'r DossierRead) -> DossierData<'r> {
+    let design = over.design();
+    let deliverable = over.deliverable();
+    let scope_nodes = &read.scope_nodes;
 
     let via_by_node: BTreeMap<NodeKey, Vec<NodeVia>> = scope_nodes
         .iter()
@@ -1262,17 +1296,12 @@ fn collect_dossier_data(
         .map(|&key| (key, design.rules_citing(key)))
         .collect();
 
-    let (must_check_ledger, assumption_nodes) = partition_ledger(design, deliverable, &scope_nodes);
+    let (must_check_ledger, assumption_nodes) = partition_ledger(design, deliverable, scope_nodes);
     let (scoped_costs, tolerated_nodes) =
-        collect_scoped_costs(design, deliverable, &scope_nodes, &via_by_node);
-    let OverlappingPages {
-        pages: overlapping_pages,
-        explicit_by_node: explicit_pages_by_node,
-        all_by_node: all_pages_by_node,
-    } = collect_overlapping_pages(design, &scope_nodes, over.files())?;
+        collect_scoped_costs(design, deliverable, scope_nodes, &via_by_node);
 
     let mut items_by_file: BTreeMap<InDeliverable, Vec<ClassifiedItem>> = BTreeMap::new();
-    for file in modules {
+    for file in &read.modules {
         items_by_file.insert(file.clone(), Vec::new());
     }
     let ctx = ClassifyCtx {
@@ -1281,10 +1310,10 @@ fn collect_dossier_data(
         rules_by_node: &rules_by_node,
         assumption_nodes: &assumption_nodes,
         tolerated_nodes: &tolerated_nodes,
-        explicit_pages_by_node: &explicit_pages_by_node,
-        all_pages_by_node: &all_pages_by_node,
+        explicit_pages_by_node: &read.pages.explicit_by_node,
+        all_pages_by_node: &read.pages.all_by_node,
     };
-    for (file, symbol, is_public, tied_nodes) in raw_items {
+    for (file, symbol, is_public, tied_nodes) in read.items.iter().cloned() {
         let (tier1, tier2) = classify_item(&ctx, &symbol, is_public, &tied_nodes);
         items_by_file
             .entry(file.clone())
@@ -1299,17 +1328,14 @@ fn collect_dossier_data(
             });
     }
 
-    Ok(DossierData {
-        folder: folder.clone(),
-        scope_nodes_order,
-        all_tied_nodes,
+    DossierData {
+        read,
         items_by_file,
         via_by_node,
         rules_by_node,
         must_check_ledger,
         scoped_costs,
-        overlapping_pages,
-    })
+    }
 }
 
 fn collect_own_nodes(
@@ -1841,12 +1867,16 @@ fn short_node_name(design: &Design, key: NodeKey) -> String {
         )
 }
 
-fn render_dossier_markdown(design: &Design, data: &DossierData, hints: &[HarvestedHint]) -> String {
+fn render_dossier_markdown(
+    design: &Design,
+    data: &DossierData<'_>,
+    hints: &[HarvestedHint],
+) -> String {
     let mut out = String::new();
-    let crate_label = if data.folder.is_top() {
+    let crate_label = if data.read.folder.is_top() {
         "."
     } else {
-        data.folder.path_text()
+        data.read.folder.path_text()
     };
     let _ = writeln!(out, "# Comment dossier for `{crate_label}`\n");
     render_attention_map(data, &mut out);
@@ -1855,7 +1885,7 @@ fn render_dossier_markdown(design: &Design, data: &DossierData, hints: &[Harvest
     out
 }
 
-fn render_attention_map(data: &DossierData, out: &mut String) {
+fn render_attention_map(data: &DossierData<'_>, out: &mut String) {
     out.push_str("## 1. Attention map\n\n");
 
     let all_items: Vec<&ClassifiedItem> = data
@@ -1912,7 +1942,7 @@ fn render_attention_map(data: &DossierData, out: &mut String) {
 
 fn render_must_check(
     design: &Design,
-    data: &DossierData,
+    data: &DossierData<'_>,
     hints: &[HarvestedHint],
     out: &mut String,
 ) {
@@ -1924,7 +1954,7 @@ fn render_must_check(
     render_untrusted_hints(hints, out);
 }
 
-fn render_assumptions_and_undecided(design: &Design, data: &DossierData, out: &mut String) {
+fn render_assumptions_and_undecided(design: &Design, data: &DossierData<'_>, out: &mut String) {
     out.push_str("### Assumptions and undecided obligations\n");
     out.push_str(
         "> Unproved `by assumption` preconditions and undecided prover obligations below are NOT proved guarantees. Document caller or maintainer preconditions accurately and never state them as proved.\n",
@@ -1972,7 +2002,7 @@ fn render_assumptions_and_undecided(design: &Design, data: &DossierData, out: &m
     out.push('\n');
 }
 
-fn render_tolerated_costs(design: &Design, data: &DossierData, out: &mut String) {
+fn render_tolerated_costs(design: &Design, data: &DossierData<'_>, out: &mut String) {
     out.push_str("### Tolerated cost rationales\n");
     let mut lines: BTreeSet<String> = BTreeSet::new();
     let mut seen_nodes: BTreeSet<NodeKey> = BTreeSet::new();
@@ -1984,7 +2014,7 @@ fn render_tolerated_costs(design: &Design, data: &DossierData, out: &mut String)
             }
         }
     }
-    for &node in &data.scope_nodes_order {
+    for &node in &data.read.scope_nodes_order {
         if seen_nodes.contains(&node) {
             continue;
         }
@@ -2010,10 +2040,10 @@ fn render_tolerated_costs(design: &Design, data: &DossierData, out: &mut String)
     out.push('\n');
 }
 
-fn render_boundary_contracts(design: &Design, data: &DossierData, out: &mut String) {
+fn render_boundary_contracts(design: &Design, data: &DossierData<'_>, out: &mut String) {
     out.push_str("### Boundary contracts\n");
     let mut wrote = false;
-    for &node in &data.scope_nodes_order {
+    for &node in &data.read.scope_nodes_order {
         let boundary_vias: Vec<&NodeVia> = data
             .via_by_node
             .get(&node)
@@ -2043,13 +2073,13 @@ fn render_boundary_contracts(design: &Design, data: &DossierData, out: &mut Stri
     out.push('\n');
 }
 
-fn render_overlapping_pages(design: &Design, data: &DossierData, out: &mut String) {
+fn render_overlapping_pages(design: &Design, data: &DossierData<'_>, out: &mut String) {
     out.push_str("### Overlapping documentation pages\n");
-    if data.overlapping_pages.is_empty() {
+    if data.read.pages.pages.is_empty() {
         out.push_str("- (none)\n\n");
         return;
     }
-    for page in &data.overlapping_pages {
+    for page in &data.read.pages.pages {
         let _ = writeln!(out, "- Page `{}` (`{}`)", page.path, page.key);
         if !page.about.is_empty() {
             let _ = writeln!(out, "  - About: {}", collapse_inline(&page.about));
@@ -2157,12 +2187,12 @@ fn render_untrusted_hints(hints: &[HarvestedHint], out: &mut String) {
     out.push('\n');
 }
 
-fn render_reference_only(data: &DossierData, out: &mut String) {
+fn render_reference_only(data: &DossierData<'_>, out: &mut String) {
     out.push_str("## 3. Reference only (do not transcribe)\n\n");
     render_abstract_costs(data, out);
 }
 
-fn render_abstract_costs(data: &DossierData, out: &mut String) {
+fn render_abstract_costs(data: &DossierData<'_>, out: &mut String) {
     out.push_str("### Abstract `.fair` row-count cost growth\n");
     let _ = writeln!(out, "> {ABSTRACT_COST_DISCLAIMER}");
     if data.scoped_costs.is_empty() {
@@ -2191,11 +2221,12 @@ fn render_abstract_costs(data: &DossierData, out: &mut String) {
 
 fn compute_file_digests(
     design: &Design,
-    data: &DossierData,
+    data: &DossierData<'_>,
     hints: &[HarvestedHint],
     root_module: Option<&InDeliverable>,
 ) -> BTreeMap<InDeliverable, Digest> {
     let store_nodes: Vec<NodeKey> = data
+        .read
         .scope_nodes_order
         .iter()
         .copied()
@@ -2221,10 +2252,11 @@ fn compute_file_digests(
         }
     }
     let all_nodes: BTreeSet<NodeKey> = data
+        .read
         .scope_nodes_order
         .iter()
         .copied()
-        .chain(data.all_tied_nodes.iter().copied())
+        .chain(data.read.all_tied_nodes.iter().copied())
         .collect();
     hash_dossier_nodes_and_facts(design, data, hints, None, &all_nodes, &mut crate_buf);
     let crate_digest = Digest::of(crate_buf.as_bytes());
@@ -2263,7 +2295,7 @@ fn compute_file_digests(
 
 fn expand_file_nodes(
     design: &Design,
-    data: &DossierData,
+    data: &DossierData<'_>,
     store_nodes: &[NodeKey],
     file_nodes: &mut BTreeSet<NodeKey>,
 ) {
@@ -2290,7 +2322,7 @@ fn expand_file_nodes(
 
 fn hash_dossier_nodes_and_facts(
     design: &Design,
-    data: &DossierData,
+    data: &DossierData<'_>,
     hints: &[HarvestedHint],
     file: Option<&InDeliverable>,
     nodes: &BTreeSet<NodeKey>,
@@ -2337,7 +2369,7 @@ fn hash_dossier_nodes_and_facts(
             );
         }
     }
-    for page in &data.overlapping_pages {
+    for page in &data.read.pages.pages {
         if file.is_none() || page.nodes.iter().any(|key| nodes.contains(key)) {
             let _ = writeln!(
                 buf,
@@ -2346,7 +2378,7 @@ fn hash_dossier_nodes_and_facts(
             );
         }
     }
-    let filter_path = file.map(|f| f.under(&data.folder));
+    let filter_path = file.map(|f| f.under(&data.read.folder));
     for hint in hints {
         if filter_path.as_ref().is_none_or(|path| hint.file == *path) {
             let _ = writeln!(

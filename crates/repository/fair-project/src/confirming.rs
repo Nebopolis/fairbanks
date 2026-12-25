@@ -11,9 +11,10 @@ use fair_base::{
 };
 use fair_lang::{Finding, FindingCites, FindingWords, NodeAt, NodeName, PartKind};
 use fair_ties::codes::TiesCode;
-use fair_ties::{CodeRole, ConfirmedTable, FileAt, TieRole, TiedItem, TiesAt, TiesTable};
+use fair_ties::{CodeRole, ConfirmedTable, FileAt, Tie, TieRole, TiedItem, TiesAt, TiesTable};
 use serde::{Deserialize, Serialize};
 
+use crate::ties::AskedTies;
 use crate::tying::{BadRow, rows_text};
 use crate::{NamedCodeFile, ProjectAt, ProjectError, TieRefused};
 
@@ -298,7 +299,7 @@ pub struct Compared<'a> {
     nodes: &'a BTreeMap<NodeKey, TiedNode>,
     /// The nodes directly inside each node.
     inside: BTreeMap<NodeKey, Vec<NodeKey>>,
-    ties: &'a TiesAt,
+    ties: AskedTies<'a>,
     table: ConfirmedTable,
 }
 
@@ -308,6 +309,11 @@ impl<'a> ProjectAt<'a> {
     /// # Errors
     /// The confirmations or a file a row names does not read.
     pub fn compared(&self) -> Result<Compared<'a>, Unreadable> {
+        self.compared_by(AskedTies::Among(self.ties_at()?))
+    }
+
+    /// [`ProjectAt::compared`] of the nodes whose rows `ties` holds.
+    fn compared_by(&self, ties: AskedTies<'a>) -> Result<Compared<'a>, Unreadable> {
         let nodes = self.design.tied_nodes();
         let mut inside: BTreeMap<NodeKey, Vec<NodeKey>> = BTreeMap::new();
         for (key, node) in nodes {
@@ -318,7 +324,7 @@ impl<'a> ProjectAt<'a> {
         Ok(Compared {
             nodes,
             inside,
-            ties: self.ties_at()?,
+            ties,
             table: self.confirmed()?,
         })
     }
@@ -527,7 +533,10 @@ impl ProjectAt<'_> {
         // A row left by a tie removed by hand is no confirmation of the tie written now.
         after.retain_tied(self.ties);
         if !written.is_empty() {
-            let items = self.tied_items(&TiesAt::read(self.tied_over(ties))?);
+            let is_new = |tie: &Tie, _: Option<&RepoPath>| {
+                TiedItem::of(tie).is_some_and(|of| written.contains(&of))
+            };
+            let items = self.tied_items(&TiesAt::read_where(self.tied_over(ties), is_new)?);
             for of in written {
                 if after.get(of).is_none()
                     && let Some(Tied::Stands(standing)) = items.get(of)
@@ -554,8 +563,12 @@ impl ProjectAt<'_> {
         let mut table = self.confirmed()?;
         table.retain_tied(self.ties);
         table.retain_nodes(self.design().tied_nodes());
-        let items = self.tied_items(self.ties_at()?);
-        let compared = self.compared()?;
+        let ties = match &scope {
+            ConfirmScope::Node(asked) => self.ties_of(asked.node)?,
+            _ => AskedTies::Among(self.ties_at()?),
+        };
+        let items = self.tied_items(&ties);
+        let compared = self.compared_by(ties)?;
         let mut record =
             |asked: Option<&NodeTies>| self.record(&items, &compared, asked, &mut table);
         let recorded = match scope {

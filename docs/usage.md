@@ -54,7 +54,9 @@ A finding gives its severity and code, then the file and the line. Most findings
 
 For a rule that fails, run `fairbanks design explain DIR RULE`. For the meaning of each code, run `fairbanks design reference kinds`.
 
-To check one part, add a scope, as in `fairbanks check design item`. Use `.` for the design folder itself. A check of one part also fails while a design file anywhere else does not read.
+To check one part, add a scope, as in `fairbanks check design item`. Use `.` for the design folder itself. The check of one part gives the findings the whole check gives there, in less time. It also fails while a design file anywhere else does not read.
+
+On a large design, a long check, edit or `fairbanks design poke` says on standard error how far it is. You can stop it at any time, since an edit writes its files only at the end.
 
 ### Run a declared check
 

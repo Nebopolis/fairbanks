@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use fair_base::{NodeKey, RepoDir, ShortHash, StatedAt, TiedNode, Word as _};
 use fair_code::{CodeFiles, CodeLanguage, ItemKey, Symbol};
@@ -157,6 +158,56 @@ fn assert_missing_target_paths(held: &[(&str, String)]) -> Check {
         .ok_or("overridden verifies")?;
     assert!(overridden_ver.fallen().is_none());
     assert_eq!(overridden_ver.path(), Some(&path("verify/probe.txt")?));
+    Ok(())
+}
+
+#[test]
+fn rows_asked_alone_stand_as_they_do_among_all_and_read_no_file_of_the_others() -> Check {
+    let world = standing()?;
+    let all = world.read()?;
+    let nodes: BTreeSet<NodeKey> = (world.table.rows()).filter_map(Tie::node).collect();
+    assert!(nodes.len() > 3);
+    for node in &nodes {
+        let some = TiesAt::read_where(world.parts(), |tie, _| tie.node() == Some(*node))
+            .map_err(|_| "the rows of one node read")?;
+        let of = |ties: &TiesAt| format!("{:?}", ties.of_node(*node).collect::<Vec<_>>());
+        assert_eq!(of(&some), of(&all), "{node}");
+        for other in &nodes {
+            assert_eq!(some.fold(*other), all.fold(*other), "{other}");
+            assert_eq!(some.of_node(*other).count() > 0, other == node, "{other}");
+        }
+    }
+
+    let one = host("aaaaaaa1", "carries", "src/lib.rs", "alpha");
+    let other = host("aaaaaaa2", "carries", "src/other.rs", "beta");
+    let mut held = files();
+    held.push(("crates/x/src/other.rs", "pub fn beta() {}\n".to_owned()));
+    let node = key("aaaaaaa1")?;
+    let mut calls = Vec::new();
+    for lines in [vec![one.clone()], vec![one, other]] {
+        let world = World::new(&held, &lines, &nine_nodes())?;
+        TiesAt::read_where(world.parts(), |tie, _| tie.node() == Some(node))
+            .map_err(|_| "the rows of one node read")?;
+        calls.push(world.calls.load(Ordering::Relaxed));
+    }
+    assert!(calls[0] > 0 && calls[0] == calls[1], "{calls:?}");
+
+    // A `verifies` row lies in its own deliverable's folder, here inside the crate's.
+    let lines = [
+        host("aaaaaaa1", "carries", "src/lib.rs", "alpha"),
+        "aaaaaaa3\tddddddd1:lib.rs\t\tverifies\thost".to_owned(),
+    ];
+    let world = World::new(&files(), &lines, &nine_nodes())?;
+    let folders = BTreeMap::from([(key("ddddddd1")?, dir("crates/x/src/")?)]);
+    let parts = || world.parts().with_folders(&folders);
+    let lib = lib_path()?;
+    let whole_file = at("src/lib.rs", None)?;
+    let of = |ties: TiesAt| format!("{:?}", ties.of_code(&whole_file).collect::<Vec<_>>());
+    let all = TiesAt::read(parts()).map_err(|_| "every row reads")?;
+    assert_eq!(all.of_code(&whole_file).count(), 2);
+    let some = TiesAt::read_where(parts(), |_, path| path == Some(&lib))
+        .map_err(|_| "the rows of one file read")?;
+    assert_eq!(of(some), of(all));
     Ok(())
 }
 
