@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fair_agent::{
-    Access, AgentError, Answered, Backend, GitAllowed, GitRead, Hook, HookAnswer, Hooked, Invalid,
-    Launch, Launcher, McpTool, Observed, PluginHook, RuntimeWorktree, ServingBackend, SessionId,
-    SessionName, SessionState, Sessions, Usage, Worktrees,
+    Access, AgentError, Answered, Backend, ExternalBackend, GitAllowed, GitRead, Hook, HookAnswer,
+    Hooked, Invalid, Launch, Launcher, McpTool, Observed, PluginHook, RuntimeWorktree,
+    ServingBackend, SessionId, SessionName, SessionState, Sessions, Usage, Worktrees,
 };
 use fair_base::{BranchName, Fails, Failure, ModelName, NameWord, RepoDir, Tier};
 use fair_form::{Format as _, Json};

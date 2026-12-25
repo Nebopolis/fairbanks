@@ -148,6 +148,21 @@ fn folder_deliverable_plans_pages_orders_index_after_topics_and_carries_back_edi
     todo!()
 }
 
+fn refuses_a_broken_page_it_was_not_sent_for(
+    read: &Folder,
+    in_use: &InUse,
+    topic_key: &UnitKey,
+    topic_path: &RepoPath,
+) {
+    todo!()
+}
+
+/// Every plan of a folder holds its index as a Markdown page, so one that names no Markdown file is said at the design, and no plan is asked for.
+#[test]
+fn a_folder_whose_index_is_no_markdown_file_is_a_finding_and_asks_for_no_plan() {
+    todo!()
+}
+
 fn verify_folder_carry_back(
     dir: &fair_os::Scratch,
     opening: &Opening,

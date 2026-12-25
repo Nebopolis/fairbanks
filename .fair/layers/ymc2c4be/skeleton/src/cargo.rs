@@ -58,24 +58,32 @@ impl<'w> Cargo<'w> {
         todo!()
     }
 
+    /// The end of `command`, which runs a `what`, where it exited by itself; else why the machine
+    /// ended it.
+    fn answer(&self, what: &str, command: Command, bound: Duration) -> Result<End, String> {
+        todo!()
+    }
+
     /// How the compile-fail check `name` of the crate at `krate` ends, each of its files built in
     /// turn as the test target `tests/fair_compile_fail.rs` of the copy: passed where the rejected
     /// code fails to compile with an error that holds the text its first line states and the
     /// permitted code compiles, failed where the rejected code compiles, and unbuilt where either
-    /// fails otherwise, with `src` built where the fault is the check's own.
+    /// fails otherwise, with `src` built where the fault is the check's own, such as a text every
+    /// error holds.
     fn compile_fail(&mut self, krate: &Path, name: &str) -> RunOutcome {
         todo!()
     }
 
     /// Builds `code` as the copy's test target `tests/fair_compile_fail.rs` of the crate at
-    /// `krate`: the compiler's error lines where it does not compile, and why it did not run where
-    /// the build did not end.
+    /// `krate`: the compiler's error lines where it does not compile, without those that only
+    /// count the others, and why it did not run where the build did not end.
     fn build_as_test(&self, krate: &Path, code: &Source) -> Result<Result<(), String>, String> {
         todo!()
     }
 
-    /// Whether the crate at `krate` builds its default targets, its tests left out.
-    fn src_builds(&mut self, krate: &Path) -> bool {
+    /// Whether the crate at `krate` builds its default targets, its tests left out; else why the
+    /// build did not end.
+    fn src_builds(&mut self, krate: &Path) -> Result<bool, String> {
         todo!()
     }
 
@@ -100,7 +108,8 @@ fn env_of(workspace: &ScratchWorkspace, key: &str) -> Option<String> {
     todo!()
 }
 
-/// How the run of the one test `name` ended.
+/// How the run of the one test `name`, which exited, ended: passed where the harness counts one
+/// test passed, whatever stands on the test's own line, and missing where it found none.
 fn outcome(end: &End, name: &str) -> RunOutcome {
     todo!()
 }

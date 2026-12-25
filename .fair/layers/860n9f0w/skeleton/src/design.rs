@@ -1,10 +1,10 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fair_base::{
-    BySeverity, CheckEnd, CitedText, Digest, Fails as _, Failure, NoVerdict, NodePath,
-    OwnWords as _, RepoPath,
+    BySeverity, CheckEnd, CitedText, DeclaredCode, Digest, Fails as _, Failure, NoVerdict,
+    NodePath, OwnWords as _, RepoPath,
 };
 use fair_lang::{Checked, Design, Finding, FindingCites, FindingWords, LayerName, ProverLimits};
 use fair_layer::engine::{InUse, StageKey};
@@ -27,12 +27,11 @@ pub struct DesignCheck {
 #[derive(Clone, Debug)]
 pub struct DesignRun(Arc<RunOf>);
 
-/// What a run of the design check read: the language's check, or why the design, its settings, its ties table or a file they read did not read, which names the file where the failure names one; why it compared no base design, if none was compared; and the digest of the tree and commit it ran on, none for a folder or a tree a dry run tries.
+/// What a run of the design check read: the language's check, or why the design, its settings, its ties table or a file they read did not read, which names the file where the failure names one; and why it compared no base design, if none was compared.
 #[derive(Debug)]
 struct RunOf {
     read: Result<Checked, RunError>,
     unbased: Option<NoBase>,
-    on: Option<Digest>,
 }
 
 /// Why a revision's design check could not be joined: the project's part, or one stage's.
@@ -160,10 +159,18 @@ impl DesignRun {
         todo!()
     }
 
-    /// Its result, whole or narrowed to the folder or node `scope` names, which it resolves against the design it read, with the verdict of the checks' one rule over those findings: failed on an error or a warning, or where the design did not read, and no verdict where the design holds no `.fair` file or `scope` names nothing. Its excerpt notes a run that compared no base. The only maker of a design check's result with a verdict.
-    pub(crate) fn result(&self, scope: Option<&NodePath>) -> CheckResult {
+    /// Its result for an asker whose tree, commit and ignored files `on` digests, none for a folder no repository holds: the run read the tree alone, so it answers each ask of that tree. It is whole, or narrowed to the folder or node `scope` names, which it resolves against the design it read, with the verdict of the checks' one rule over those findings: failed on an error or a warning, or where the design did not read, and no verdict where the design holds no `.fair` file or `scope` names nothing. Its excerpt notes a run that compared no base. The only maker of a design check's result with a verdict.
+    pub(crate) fn result(&self, scope: Option<&NodePath>, on: Option<Digest>) -> CheckResult {
         todo!()
     }
+}
+
+/// The findings that fail a stage run, one code after another in turn, each warning beside the errors since both fail it: those its worker must fix, then those `class` says a later stage owes.
+fn departures(
+    findings: &[Finding],
+    class: impl Fn(&'static DeclaredCode) -> GapClass,
+) -> (Vec<String>, Vec<String>) {
+    todo!()
 }
 
 /// Each gap among `findings`, by its line without its place: how a settle says it, so a gap whose
@@ -310,6 +317,12 @@ mod tests {
 
     #[test]
     fn result_orders_failing_severities_before_gaps_preserving_relative_order() {
+        todo!()
+    }
+
+    /// A warning fails a run, so it stands among what the run departs by, where a run less the errors it inherited still fails for it.
+    #[test]
+    fn a_warning_that_fails_a_stage_run_is_among_its_departures() {
         todo!()
     }
 
