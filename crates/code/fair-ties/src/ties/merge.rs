@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use fair_base::{Cell, NodeKey, Word as _};
+use fair_base::{Cell, Word as _};
 
-use crate::role::TieRole;
-use crate::tie::{Row, TieKey, write_interleaved, write_with_header};
+use crate::tie::{Row, Stamp, Tie, TieKey, write_interleaved, write_with_header};
+use crate::ties::merge_key::{Held, MergePick, MovePart, merge_key, move_part};
 use crate::ties::{MarkedTable, TiesEdit, TiesTable};
 
 /// A side of a merge.
@@ -162,150 +162,6 @@ impl TiesMerged {
     }
 }
 
-struct AtKey<'r> {
-    base: Option<&'r Row>,
-    ours: Option<&'r Row>,
-    theirs: Option<&'r Row>,
-}
-
-impl<'r> AtKey<'r> {
-    fn of(base: &'r TiesTable, ours: &'r TiesTable, theirs: &'r TiesTable, key: &TieKey) -> Self {
-        AtKey {
-            base: base.entries.get(key),
-            ours: ours.entries.get(key),
-            theirs: theirs.entries.get(key),
-        }
-    }
-
-    // A row that differs from the base only in its stamp is no change.
-    fn changed(&self, side: Option<&Row>) -> bool {
-        matches!((self.base, side), (Some(base), Some(side)) if side.tie != base.tie)
-    }
-
-    fn single_conflict(&self) -> bool {
-        let both = match (self.ours, self.theirs) {
-            (Some(ours), Some(theirs)) => {
-                ours.tie != theirs.tie
-                    && (self.base.is_none()
-                        || (self.changed(self.ours) && self.changed(self.theirs)))
-            }
-            _ => false,
-        };
-        both || (self.ours.is_none() && self.changed(self.theirs))
-            || (self.theirs.is_none() && self.changed(self.ours))
-    }
-
-    fn move_shaped(&self) -> bool {
-        match self.base {
-            None => self.ours.is_some() || self.theirs.is_some(),
-            Some(_) => self.ours.is_none() && self.theirs.is_none(),
-        }
-    }
-}
-
-struct MoveIndex {
-    removed_both: BTreeSet<(NodeKey, TieRole)>,
-    added_one_side: BTreeSet<(NodeKey, TieRole)>,
-}
-
-impl MoveIndex {
-    fn of(base: &TiesTable, ours: &TiesTable, theirs: &TiesTable) -> MoveIndex {
-        let removed_both = (base.entries.keys())
-            .filter(|key| !ours.entries.contains_key(*key) && !theirs.entries.contains_key(*key))
-            .filter_map(TieKey::node_role)
-            .collect();
-        let added = |side: &TiesTable, other: &TiesTable| {
-            (side.entries.iter())
-                .filter(|(key, row)| {
-                    // Ignore ties added identically by both sides (even with different stamps) so dual adds do not trigger a move conflict.
-                    !base.entries.contains_key(*key)
-                        && other
-                            .entries
-                            .get(*key)
-                            .is_none_or(|held| held.tie != row.tie)
-                })
-                .filter_map(|(key, _)| key.node_role())
-                .collect::<Vec<_>>()
-        };
-        let mut added_one_side = BTreeSet::new();
-        added_one_side.extend(added(ours, theirs));
-        added_one_side.extend(added(theirs, ours));
-        MoveIndex {
-            removed_both,
-            added_one_side,
-        }
-    }
-
-    fn conflicts(&self, key: &TieKey, at: &AtKey<'_>) -> bool {
-        let Some(group) = key.node_role() else {
-            return false;
-        };
-        at.move_shaped()
-            && self.removed_both.contains(&group)
-            && self.added_one_side.contains(&group)
-    }
-}
-
-fn theirs_row_beats_ours(base: Option<&Row>, theirs: &Row, ours: &Row) -> bool {
-    // Dual adds and dual stamp-only edits keep ours. A tie edit from theirs beats a stamp-only edit in ours.
-    theirs != ours
-        && base.is_some_and(|base| base == ours || (theirs.tie != ours.tie && base.tie == ours.tie))
-}
-
-fn merged_entries(
-    base: &TiesTable,
-    ours: &TiesTable,
-    theirs: &TiesTable,
-    in_conflict: &BTreeSet<TieKey>,
-) -> BTreeMap<TieKey, Row> {
-    let mut rows: BTreeMap<TieKey, Row> = (ours.entries.iter())
-        .filter(|(key, row)| {
-            if in_conflict.contains(*key) {
-                return true;
-            }
-            let base_row = base.entries.get(*key);
-            match theirs.entries.get(*key) {
-                None => base_row.is_none(),
-                Some(theirs_row) => !theirs_row_beats_ours(base_row, theirs_row, row),
-            }
-        })
-        .map(|(key, row)| (key.clone(), row.clone()))
-        .collect();
-    let taken: Vec<(TieKey, Row)> = (theirs.entries.iter())
-        .filter(|(key, row)| {
-            if in_conflict.contains(*key) || rows.contains_key(*key) {
-                return false;
-            }
-            let base_row = base.entries.get(*key);
-            match ours.entries.get(*key) {
-                None => base_row.is_none(),
-                Some(ours_row) => theirs_row_beats_ours(base_row, row, ours_row),
-            }
-        })
-        .map(|(key, row)| (key.clone(), row.unlined()))
-        .collect();
-    rows.extend(taken);
-    rows
-}
-
-fn conflict_groups(
-    conflicts: &BTreeSet<TieKey>,
-    moved: &BTreeSet<TieKey>,
-) -> Vec<BTreeSet<TieKey>> {
-    let mut by_group: BTreeMap<(NodeKey, TieRole), BTreeSet<TieKey>> = BTreeMap::new();
-    let mut groups = Vec::new();
-    for key in conflicts {
-        match key.node_role() {
-            Some(group) if moved.contains(key) => {
-                (by_group.entry(group).or_default()).insert(key.clone());
-            }
-            _ => groups.push(BTreeSet::from([key.clone()])),
-        }
-    }
-    groups.extend(by_group.into_values());
-    groups
-}
-
 pub(super) fn merge_tables(ours: &TiesTable, base: &TiesTable, theirs: &TiesTable) -> TiesMerged {
     let unread = ours.unread.clone();
     // Ignore `unread` so a side with matching entries never triggers a rewrite.
@@ -319,36 +175,80 @@ pub(super) fn merge_tables(ours: &TiesTable, base: &TiesTable, theirs: &TiesTabl
             .collect();
         return TiesMerged::Rows(TiesTable::of_rows(rows, unread));
     }
-    let move_index = MoveIndex::of(base, ours, theirs);
     let keys: BTreeSet<&TieKey> = (base.entries.keys())
         .chain(ours.entries.keys())
         .chain(theirs.entries.keys())
         .collect();
-    let mut conflicts = BTreeSet::new();
-    let mut moved = BTreeSet::new();
-    for key in keys {
-        let at = AtKey::of(base, ours, theirs, key);
-        let is_move = move_index.conflicts(key, &at);
-        if is_move {
-            moved.insert(key.clone());
-        }
-        if is_move || at.single_conflict() {
-            conflicts.insert(key.clone());
+    let held = |key: &TieKey| [base, ours, theirs].map(|table| table.held(key));
+
+    let mut left = BTreeSet::new();
+    let mut added_apart = BTreeSet::new();
+    for &key in &keys {
+        let Some(group) = key.node_role() else {
+            continue;
+        };
+        let [b, o, t] = held(key);
+        match move_part(b.as_ref(), o.as_ref(), t.as_ref()) {
+            MovePart::Left => {
+                left.insert(group);
+            }
+            MovePart::AddedApart => {
+                added_apart.insert(group);
+            }
+            MovePart::AddedAlike | MovePart::Stays => {}
         }
     }
-    let rows = merged_entries(base, ours, theirs, &conflicts);
-    if conflicts.is_empty() {
+
+    let mut rows = BTreeMap::new();
+    let mut alone = Vec::new();
+    let mut moved: BTreeMap<_, BTreeSet<TieKey>> = BTreeMap::new();
+    for key in keys {
+        let group = key.node_role();
+        let group_moves = group.is_some_and(|g| left.contains(&g) && added_apart.contains(&g));
+        let [b, o, t] = held(key);
+        let pick = merge_key(b.as_ref(), o.as_ref(), t.as_ref(), group_moves);
+        let row = match pick {
+            MergePick::Theirs => theirs.entries.get(key).map(Row::unlined),
+            MergePick::Ours | MergePick::Conflict | MergePick::MoveConflict => {
+                ours.entries.get(key).cloned()
+            }
+        };
+        match pick {
+            MergePick::Ours | MergePick::Theirs => {}
+            MergePick::Conflict => alone.push(BTreeSet::from([key.clone()])),
+            MergePick::MoveConflict => {
+                moved.entry(group).or_default().insert(key.clone());
+            }
+        }
+        if let Some(row) = row {
+            rows.insert(key.clone(), row);
+        }
+    }
+
+    let mut groups = alone;
+    groups.extend(moved.into_values());
+    if groups.is_empty() {
         if rows == ours.entries {
             return TiesMerged::Same;
         }
         return TiesMerged::Rows(TiesTable::of_rows(rows, unread));
     }
+    let conflicts: BTreeSet<TieKey> = groups.iter().flatten().cloned().collect();
     let edit = TiesEdit::between(base, theirs).within_keys(&conflicts);
-    let groups = conflict_groups(&conflicts, &moved);
     TiesMerged::Met(TiesMeeting::new(
         TiesTable::of_rows(rows, unread),
         edit,
         conflicts,
         groups,
     ))
+}
+
+impl TiesTable {
+    fn held(&self, key: &TieKey) -> Option<Held<&Tie, &Option<Stamp>>> {
+        let row = self.entries.get(key)?;
+        Some(Held {
+            tie: &row.tie,
+            stamp: &row.stamp,
+        })
+    }
 }
