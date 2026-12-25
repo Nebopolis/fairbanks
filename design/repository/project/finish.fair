@@ -257,7 +257,11 @@ fn settled_files(
 section applying_a_finish
 
 enum FinishState = decided | ended
-enum FinishEvent = apply { mains_at_decided: bool via observed { by = filesystem } }
+enum FinishEvent =
+  | apply {
+    mains_at_decided: bool via observed { by = filesystem },
+    design_was_read: bool via observed { by = filesystem }
+  }
 record Finishing {
   state: FinishState,
   finish: Finish,
@@ -269,16 +273,19 @@ record Finishing {
 } where finish is merge ∨ ¬ in_main
 
 machine finishing_a_job over Finishing.state on FinishEvent initial decided terminal ended
-  decided on apply { @mains_at_decided }
-    | finish is merge ∧ ¬ in_main ∧ ¬ mains_at_decided → stay
-    | else → ended do move_mains, follow_design_main, drop_design_ref, drop_job_refs, drop_copies
+  decided on apply { @mains_at_decided, @design_was_read }
+    | (finish is merge ∧ ¬ in_main ∧ ¬ mains_at_decided) ∨ (design_ref ∧ ¬ design_was_read) → stay
+    | else → ended do move_mains, drop_design_ref, follow_design_main, drop_job_refs, drop_copies
   rule r_a_merged_design_leaves_its_branch_only_once_the_main_holds_it must when process_event.crashed then design_ref ∧ ¬ design_ref' ∧ finish is merge ⇒ in_main'
   rule r_a_finish_cut_short_finds_what_it_needs_again must when process_event.crashed then (
     ¬ job_refs' ∧ job_refs ⇒ ¬ design_ref' ∧ followed'
   )
-  rule r_a_design_main_that_moved_drops_nothing must when apply { @mains_at_decided } then (
-    match finish is merge ∧ ¬ in_main ∧ ¬ mains_at_decided
-    | true → design_ref' = design_ref ∧ in_main' = in_main ∧ copies' = copies
+  rule r_a_design_or_a_main_that_moved_on_drops_nothing must when apply {
+    @mains_at_decided,
+    @design_was_read
+  } then (
+    match (finish is merge ∧ ¬ in_main ∧ ¬ mains_at_decided) ∨ (design_ref ∧ ¬ design_was_read)
+    | true → design_ref' = design_ref ∧ in_main' = in_main ∧ job_refs' = job_refs ∧ copies' = copies
     | false → state' = ended
   )
   rule r_an_ended_job_leaves_nothing must then (

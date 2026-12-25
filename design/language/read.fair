@@ -80,7 +80,7 @@ pub enum MadeForm =
   | import { folder: FolderPath }
   | workspace_line { ships: RepoDir, public: set[Name] }
   | crate_line { ships: RepoDir, ties_only: bool }
-  | record_ { fields: list[(Name, MadeType)], more: bool, spelt: list[text?] }
+  | record_ { fields: list[(Name, MadeType)], more: bool, below: bool, spelt: list[text?] }
   | enumeration { variants: list[(Name, list[MadeSlot])], spelt: list[text?] }
   | opaque_type
   | alias { to: MadeType }

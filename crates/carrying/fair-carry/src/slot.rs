@@ -143,7 +143,7 @@ impl Slot<SavedPlan> {
         }
     }
 
-    /// The slot a restart resumes, and the change it drops because git no longer holds its input: a span being read is read again, and a change's plan is read again over its input, its `tasks`, its saved code `indexes`, and what it accepted, from where its edit began and what it accepted.
+    /// The slot a restart resumes, and the change it drops because git no longer holds its input, with the ask that change came from: a span being read is read again, and a change's plan is read again over its input, its `tasks`, its saved code `indexes`, and what it accepted, from where its edit began and what it accepted.
     pub(crate) fn restore(
         self,
         engine: &Engine,
@@ -152,11 +152,11 @@ impl Slot<SavedPlan> {
         tasks: &crate::task::Tasks,
         indexes: &BTreeMap<fair_lang::KindName, &fair_layer::Index>,
         found: &fair_layer::Found,
-    ) -> Result<(Slot<Plan>, Option<ChangeId>), CarryError> {
+    ) -> Result<(Slot<Plan>, Option<Lost>), CarryError> {
         let restored =
-            |change: Box<Change<_>>| -> Result<Result<Box<Change<Plan>>, ChangeId>, CarryError> {
+            |change: Box<Change<_>>| -> Result<Result<Box<Change<Plan>>, Lost>, CarryError> {
                 if !repository.holds(&change.input) {
-                    return Ok(Err(change.id));
+                    return Ok(Err((change.id, change.owed)));
                 }
                 let change = change.restore(engine, repository, from, tasks, indexes, found)?;
                 Ok(Ok(Box::new(change)))
@@ -189,6 +189,9 @@ impl Slot<SavedPlan> {
         })
     }
 }
+
+/// A change a restart finds without its input, and the ask it came from, which is owed again.
+pub(crate) type Lost = (ChangeId, crate::owed::DueAsk);
 
 /// The look's own marks, saved with the state as one part: what it named, indexed and followed, and where the settle stands. What the look asks is the owed work's.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -2259,8 +2262,7 @@ impl Move<'_> {
                 let work = state.work.edit(&mut state.clock);
                 work.departs.remove(path);
                 work.followed.remove(path);
-                work.settle = Settling::Unsettled;
-                carrying.live.settling_asked = None;
+                carrying.unsettle();
             }
             Decided::Agree { row, why } | Decided::Refuse { row, why } => {
                 let agrees = matches!(decided, Decided::Agree { .. });
@@ -2527,8 +2529,7 @@ impl Carrying {
         }
         let work = state.work.edit(&mut state.clock);
         work.unchanged.retain(|open| open.id() != *row);
-        work.settle = Settling::Unsettled;
-        self.live.settling_asked = None;
+        self.unsettle();
         Ok(())
     }
 
@@ -2550,8 +2551,7 @@ impl Carrying {
         state.waiting.edit(&mut state.clock).close(closes);
         let work = state.work.edit(&mut state.clock);
         work.outdated.retain(|open| !rows.contains(&open.id()));
-        work.settle = Settling::Unsettled;
-        self.live.settling_asked = None;
+        self.unsettle();
         Ok(())
     }
 

@@ -8,7 +8,9 @@
 //! gave it and comes back as an input.
 
 use std::collections::BTreeMap;
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -31,6 +33,7 @@ use super::life::{Finish, Life};
 use super::store::{Awaited, Store};
 use super::{Job, Published, Shared, edge};
 use crate::Error;
+use crate::error::WorkPanicked;
 use crate::events::{Feeds, asked_on_task_of};
 use crate::ids::Who;
 use crate::state::RuntimeEntry;
@@ -67,6 +70,8 @@ pub(super) struct Calls {
     thread: Option<JoinHandle<()>>,
     /// Disconnects once the owner's thread ends, so a call whose input it never ran stops waiting.
     stopped: Receiver<()>,
+    /// Whether the job finished, which its owner says before its thread ends.
+    finished: Arc<AtomicBool>,
     /// A call's reply waits until the work it left due ran, as a test's queue runs it.
     pub(super) settles: bool,
 }
@@ -105,6 +110,15 @@ impl Calls {
             recv(reply) -> value => value.ok(),
             recv(self.stopped) -> _ => reply.try_recv().ok(),
         }
+    }
+
+    /// Has `then` hear, on a thread of its own, that the owner's thread ended, a panic's end included, and whether the job finished.
+    pub(super) fn on_end(&self, then: Box<dyn FnOnce(bool) + Send>) {
+        let (stopped, finished) = (self.stopped.clone(), Arc::clone(&self.finished));
+        std::thread::spawn(move || {
+            let _ = stopped.recv();
+            then(finished.load(Ordering::SeqCst));
+        });
     }
 
     /// Reads HEAD and has the owner see it; gives where a reply comes once the look it left due ran.
@@ -171,6 +185,17 @@ pub(super) fn stopped() -> Error {
     Error::from(fair_protocol::Halted::Host)
 }
 
+/// How a save went.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Save {
+    /// What moved is written.
+    Written,
+    /// Nothing moved since the last write.
+    Unmoved,
+    /// Nothing was written, though something moved.
+    Failed,
+}
+
 /// The owner's state: the engine's and the host's own, the feeds, the store, and the work in flight.
 pub(super) struct Owner {
     pub(super) shared: Arc<Shared>,
@@ -215,7 +240,9 @@ pub(super) struct Owner {
     pub(super) standstills: BTreeMap<fair_protocol::EventId, fair_run::Standstill>,
     /// The job's finish deleted the state store, so later flushes do not write it back.
     ended: bool,
-    /// The host was dropped or finished, so the owner stops.
+    /// Whether the job finished, for who hears that the host ended.
+    finished: Arc<AtomicBool>,
+    /// The host was dropped or finished, or a piece of its slow work panicked, so the owner stops.
     stopping: bool,
 }
 
@@ -395,6 +422,7 @@ impl Owner {
             idle_raised: None,
             standstills: BTreeMap::new(),
             ended: false,
+            finished: Arc::default(),
             stopping: false,
         };
         (owner, from)
@@ -407,6 +435,7 @@ impl Owner {
         let settles = self.runner.settles();
         let ticks = observe.map(crossbeam_channel::tick);
         let (running, stopped) = crossbeam_channel::bounded::<()>(0);
+        let finished = Arc::clone(&self.finished);
         let thread = std::thread::spawn(move || {
             self.run(&from, ticks.as_ref());
             drop(running);
@@ -416,6 +445,7 @@ impl Owner {
             deliver,
             thread: Some(thread),
             stopped,
+            finished,
             settles,
         }
     }
@@ -442,16 +472,19 @@ impl Owner {
         self.job.checks.stop_all();
     }
 
-    /// Saves and sends anything this turn moved, then delivers any replies queued during the turn so callers observe the saved and published state.
+    /// Saves and sends anything this turn moved, or an earlier one whose save failed, then delivers any replies queued during the turn so callers observe the saved and published state.
     fn flush(&mut self) {
         if !self.ended {
-            let saved = self.save();
-            if saved
-                || !self.state.events.pending().is_empty()
-                || !self.told.is_empty()
-                || !self.effects.is_empty()
-            {
-                self.send();
+            match self.save() {
+                Save::Written => self.send(),
+                Save::Unmoved
+                    if !self.state.events.pending().is_empty()
+                        || !self.told.is_empty()
+                        || !self.effects.is_empty() =>
+                {
+                    self.send();
+                }
+                Save::Unmoved | Save::Failed => {}
             }
         }
         for deliver in self.deliver.try_iter() {
@@ -459,9 +492,13 @@ impl Owner {
         }
     }
 
-    /// Runs what waits on no work in flight, once none is.
+    /// Runs what waits on no work in flight, once none is and none waits for its move to be saved.
     fn settled(&mut self) {
-        while !self.stopping && self.busy <= self.runner.parked() && !self.drains.is_empty() {
+        while !self.stopping
+            && self.busy <= self.runner.parked()
+            && self.effects.is_empty()
+            && !self.drains.is_empty()
+        {
             for then in std::mem::take(&mut self.drains) {
                 then(self);
                 self.flush();
@@ -503,7 +540,7 @@ impl Owner {
         Ok(value)
     }
 
-    /// The one consumer of an answer: records each fact as an event as the engine said it, compacts the log when the move settled, takes each action's live state, saves the move with them in one write, and only then runs each action. Gives the facts back, for a call whose reply reads one.
+    /// The one consumer of an answer: records each fact as an event as the engine said it, compacts the log when the move settled, takes each action's live state, saves the move with them in one write, and only then runs each action: where the save failed, the lines and the actions wait for the turn whose save succeeds. Gives the facts back, for a call whose reply reads one.
     #[expect(
         clippy::disallowed_types,
         reason = "the one consumer of the engine's answer"
@@ -539,8 +576,9 @@ impl Owner {
         if self.job.mode.is_external() {
             self.state.host.crew.prune_open_slots(&self.state.carrying);
         }
-        self.save();
-        self.send();
+        if self.save() != Save::Failed {
+            self.send();
+        }
         said
     }
 
@@ -767,12 +805,17 @@ impl Owner {
 
     /// Retires the session `id` of `who` once the move that let it go is saved, recording the retirement for external `poll`.
     pub(super) fn retire(&mut self, id: SessionId, who: Who) {
+        self.let_go(&id, who);
+        self.effects.push(Effect::Retire(id, who));
+    }
+
+    /// Records for external `poll` that the host let the worker `id` of `who` go, whatever becomes of its worktree.
+    fn let_go(&mut self, id: &SessionId, who: Who) {
         if self.job.mode.is_external()
             && let Some(slot) = who.slot_id()
         {
             self.state.host.crew.note_retired(slot, id.clone());
         }
-        self.effects.push(Effect::Retire(id, who));
     }
 
     /// Retires an externally unbound worker without echoing it back in `poll.retired`.
@@ -785,8 +828,9 @@ impl Owner {
         self.effects.push(Effect::RemoveWorktree(who));
     }
 
-    /// Stops the session `id` of `who` once the move that let it go is saved, leaving its worktree and runtime record in place so unkept edits are not lost.
+    /// Stops the session `id` of `who` once the move that let it go is saved, recording it for external `poll`, and leaves its worktree and runtime record in place so unkept edits are not lost.
     pub(super) fn stop_session(&mut self, id: SessionId, who: Who) {
+        self.let_go(&id, who);
         self.effects.push(Effect::StopSession(id, who));
     }
 
@@ -899,17 +943,18 @@ impl Owner {
         }
     }
 
-    /// Saves the move: the engine's parts that moved, the host's parts and the event log's lines the log lacks, in one write; a failed save is raised to every feed, and the host goes on from what it last saved. Returns whether anything was written.
-    fn save(&mut self) -> bool {
+    /// Saves the move: the engine's parts that moved, the host's parts and the event log's lines the log lacks, in one write; a failed save is raised to every feed, and the next turn tries again.
+    fn save(&mut self) -> Save {
         match self.store.save(
             &self.state.carrying,
             &self.state.host,
             self.state.events.pending(),
         ) {
-            Ok(written) => written,
+            Ok(true) => Save::Written,
+            Ok(false) => Save::Unmoved,
             Err(err) => {
                 self.feeds.save_failed(&err);
-                false
+                Save::Failed
             }
         }
     }
@@ -950,9 +995,9 @@ impl Owner {
         }
     }
 
-    /// Whether no slow work is in flight and no land under way, so a restart cuts nothing off.
+    /// Whether no slow work is in flight or waits for its move to be saved, and no land is under way, so a restart cuts nothing off.
     pub(super) fn quiet(&self) -> bool {
-        self.busy == 0 && !self.state.carrying.slot().is_landing()
+        self.busy == 0 && self.effects.is_empty() && !self.state.carrying.slot().is_landing()
     }
 
     /// Publishes the state as it stands for every other thread and notifies waiting `poll` callers.
@@ -974,7 +1019,7 @@ impl Owner {
         }
     }
 
-    /// Runs `work` on `lane` as slow work of `kind`, and applies what it gives back as an input.
+    /// Runs `work` on `lane` as slow work of `kind`, and applies what it gives back as an input. A piece that panics gives nothing back, so the job could wait on it for ever: the host says so and ends, and the next start reads back from the saved state what the piece left.
     pub(super) fn lane(
         &mut self,
         lane: Lane,
@@ -984,10 +1029,17 @@ impl Owner {
         self.busy += 1;
         let to = self.to.clone();
         let piece: Piece = Box::new(move || {
-            let then = work();
+            let gave = std::panic::catch_unwind(AssertUnwindSafe(work));
             let _ = to.send(Box::new(move |owner: &mut Owner| {
                 owner.busy -= 1;
-                then(owner);
+                match gave {
+                    Ok(then) => then(owner),
+                    Err(panic) => {
+                        let why = WorkPanicked::of(panic.as_ref());
+                        owner.fault(lane.op(), fair_base::SaidFailure::of(&why));
+                        owner.stopping = true;
+                    }
+                }
             }));
         });
         self.runner.run(lane, kind, piece);
@@ -1067,6 +1119,10 @@ impl Owner {
             Err(err) => {
                 self.state.host.crew.unlaunched(who);
                 let why = fair_base::SaidFailure::of(&err);
+                if matches!(who, Who::Supervisor) {
+                    self.supervisor_unlaunched(why);
+                    return;
+                }
                 self.fault(HostOp::Session, why.clone());
                 match (who, who.holder()) {
                     (_, Some(holder)) => match self.host_relaunch(None, holder) {
@@ -1090,14 +1146,11 @@ impl Owner {
                             });
                         }
                     },
-                    (Who::Supervisor, None) => {
-                        self.moved(|mover| mover.supervisor_ended(None));
-                    }
                     (Who::Reviewer(review), None) => {
                         let _ = self.review_ended(review, None);
                         self.reviewer_launched(review, None);
                     }
-                    (Who::Seat(_) | Who::Reader(_) | Who::Serving, None) => {}
+                    (Who::Seat(_) | Who::Reader(_) | Who::Supervisor | Who::Serving, None) => {}
                 }
             }
         }
@@ -1414,6 +1467,7 @@ impl Owner {
         self.job.release();
         self.state.host.life = Life::default();
         self.ended = true;
+        self.finished.store(true, Ordering::SeqCst);
         self.stopping = true;
         self.publish();
     }

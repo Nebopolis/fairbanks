@@ -53,10 +53,63 @@ const VALID_HEADERS: &[&str] = &[
     "architecture-beta",
 ];
 
-/// Block-opening keywords in Mermaid diagrams closed by `end`.
-const BLOCK_OPENERS: &[&str] = &[
-    "subgraph", "alt", "opt", "loop", "par", "critical", "break", "rect", "box",
-];
+/// What a diagram's lines are read as, by its header: a word or a brace that opens a block in one kind is a name or free text in another.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DiagramSyntax {
+    /// Nodes drawn as `id[label]` or `id{label}`, in blocks from `subgraph` to `end`.
+    Flow,
+    /// Messages of free text, in blocks from a word such as `loop` to `end`.
+    Sequence,
+    /// Blocks from `block` or `block:id` to `end`.
+    Blocks,
+    /// Named parts whose blocks stand in braces.
+    Braced,
+    /// Lines of free text.
+    Free,
+}
+
+impl DiagramSyntax {
+    /// The syntax of a diagram whose header starts with `word`.
+    fn of(word: &str) -> DiagramSyntax {
+        match word {
+            "flowchart" | "graph" => DiagramSyntax::Flow,
+            "sequenceDiagram" => DiagramSyntax::Sequence,
+            "block-beta" => DiagramSyntax::Blocks,
+            "stateDiagram-v2" | "stateDiagram" | "classDiagram" | "erDiagram"
+            | "requirementDiagram" | "C4Context" | "C4Container" | "C4Component" | "C4Dynamic"
+            | "C4Deployment" => DiagramSyntax::Braced,
+            _ => DiagramSyntax::Free,
+        }
+    }
+
+    /// The words that open a block which `end` closes.
+    const fn block_openers(self) -> &'static [&'static str] {
+        match self {
+            DiagramSyntax::Flow => &["subgraph"],
+            DiagramSyntax::Sequence => &[
+                "alt", "opt", "loop", "par", "critical", "break", "rect", "box",
+            ],
+            DiagramSyntax::Blocks => &["block"],
+            DiagramSyntax::Braced | DiagramSyntax::Free => &[],
+        }
+    }
+
+    /// How many braces `line` opens, less those it closes, where braces hold a block or a shape: not in free text, a label after `:` or an entity diagram's relation such as `||--o{`.
+    fn braces(self, line: &str) -> isize {
+        match self {
+            DiagramSyntax::Sequence | DiagramSyntax::Free => 0,
+            DiagramSyntax::Flow | DiagramSyntax::Blocks => brace_delta(line),
+            DiagramSyntax::Braced => {
+                let named = line.split(':').next().unwrap_or(line);
+                if named.contains("--") || named.contains("..") {
+                    0
+                } else {
+                    brace_delta(named)
+                }
+            }
+        }
+    }
+}
 
 /// Raw HTML tag prefixes disallowed inside GitHub Mermaid labels for safety and rendering stability.
 const FORBIDDEN_HTML: &[&str] = &["<script", "<iframe", "<div", "<span", "<img", "<a "];
@@ -236,10 +289,19 @@ pub(crate) fn validate_mermaid_blocks(file: &str, markdown: &str) -> Vec<String>
 }
 
 fn validate_one_block(file: &str, start_line: usize, body: &str, problems: &mut Vec<String>) {
-    let meaningful: Vec<(usize, &str)> = body
+    let mut lines: Vec<(usize, &str)> = body
         .lines()
         .enumerate()
         .map(|(offset, line)| (start_line + 1 + offset, line.trim()))
+        .skip_while(|(_, line)| line.is_empty())
+        .collect();
+    // A block of settings between two `---` lines, such as the title, may stand before the header.
+    if lines.first().is_some_and(|(_, line)| *line == "---")
+        && let Some(closed) = lines.iter().skip(1).position(|(_, line)| *line == "---")
+    {
+        lines.drain(..closed + 2);
+    }
+    let meaningful: Vec<(usize, &str)> = (lines.into_iter())
         .filter(|(_, line)| !line.is_empty() && !line.starts_with("%%"))
         .collect();
 
@@ -265,9 +327,11 @@ fn validate_one_block(file: &str, start_line: usize, body: &str, problems: &mut 
         return;
     }
 
-    let is_flowchart = matches!(header_word, "flowchart" | "graph");
+    let syntax = DiagramSyntax::of(header_word);
+    let openers = syntax.block_openers();
     let mut open_blocks: usize = 0;
     let mut brace_depth: isize = 0;
+    let mut in_note = false;
 
     for &(line_no, line) in &meaningful[1..] {
         let lower = line.to_ascii_lowercase();
@@ -285,10 +349,16 @@ fn validate_one_block(file: &str, start_line: usize, body: &str, problems: &mut 
             ));
         }
 
-        let first_word = line.split_whitespace().next().unwrap_or("");
-        if BLOCK_OPENERS.contains(&first_word) {
+        // A state diagram's note runs as free text from `note right of x` to `end note`.
+        if in_note || (syntax == DiagramSyntax::Braced && opens_note(line)) {
+            in_note = line != "end note";
+            continue;
+        }
+
+        let first_word = line.split([' ', '\t', ':']).next().unwrap_or("");
+        if openers.contains(&first_word) {
             open_blocks += 1;
-        } else if first_word == "end" {
+        } else if first_word == "end" && !openers.is_empty() {
             if open_blocks == 0 {
                 problems.push(format!(
                     "{file}:{line_no}: unexpected `end` in Mermaid diagram with no matching block opener"
@@ -298,7 +368,7 @@ fn validate_one_block(file: &str, start_line: usize, body: &str, problems: &mut 
             }
         }
 
-        brace_depth += brace_delta(line);
+        brace_depth += syntax.braces(line);
         if brace_depth < 0 {
             problems.push(format!(
                 "{file}:{line_no}: unexpected closing `}}` in Mermaid diagram"
@@ -306,7 +376,7 @@ fn validate_one_block(file: &str, start_line: usize, body: &str, problems: &mut 
             brace_depth = 0;
         }
 
-        if is_flowchart && has_unquoted_parens_in_node_label(line) {
+        if syntax == DiagramSyntax::Flow && has_unquoted_parens_in_node_label(line) {
             problems.push(format!(
                 "{file}:{line_no}: Mermaid flowchart label has unquoted parentheses inside `[...]`; quote the label like `id[\"Label (info)\"]` so GitHub renders it"
             ));
@@ -323,6 +393,11 @@ fn validate_one_block(file: &str, start_line: usize, body: &str, problems: &mut 
             "{file}:{start_line}: Mermaid diagram has {brace_depth} unclosed `{{` brace(s)"
         ));
     }
+}
+
+/// Whether `line` of a state diagram opens a note of several lines, which one with its text after `:` does not.
+fn opens_note(line: &str) -> bool {
+    (line.starts_with("note left of ") || line.starts_with("note right of ")) && !line.contains(':')
 }
 
 fn has_unbalanced_quotes(line: &str) -> bool {
@@ -478,5 +553,56 @@ mod tests {
             probs.iter().any(|p| p.contains("unsupported Mermaid")),
             "{probs:?}"
         );
+    }
+
+    /// What the check says of the diagram `body`.
+    fn problems(body: &str) -> Vec<String> {
+        validate_mermaid_blocks("arch.md", &format!("# Arch\n\n```mermaid\n{body}\n```\n"))
+    }
+
+    #[test]
+    fn a_word_is_read_as_the_diagrams_own_kind_reads_it() {
+        for body in [
+            "erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER }|..|{ ITEM : holds\n  ORDER {\n    int id\n  }",
+            "stateDiagram-v2\n  [*] --> loop\n  loop --> end\n  end --> [*]\n  alt : waits for {x\n  note right of loop\n    goes { on\n  end note",
+            "stateDiagram-v2\n  state both {\n    a --> b\n  }",
+            "---\ntitle: A plan\n---\nflowchart LR\n  a --> b",
+            "%%{init: {\"theme\": \"dark\"}}%%\nflowchart LR\n  a --> b{ok?}",
+            "sequenceDiagram\n  A->>B: sends {\"id\"\n  loop each\n    B-->>A: ok\n  end",
+            "block-beta\n  block:group\n    a b\n  end",
+            "gantt\n  end of year : a, 2026-12-31, 1d",
+        ] {
+            assert_eq!(problems(body), Vec::<String>::new(), "{body}");
+        }
+    }
+
+    #[test]
+    fn a_block_left_open_is_refused_in_each_kind_that_has_one() {
+        for (body, said) in [
+            ("erDiagram\n  ORDER {\n    int id", "unclosed `{`"),
+            (
+                "stateDiagram-v2\n  state both {\n    a --> b",
+                "unclosed `{`",
+            ),
+            (
+                "classDiagram\n  class A {\n  }\n  }",
+                "unexpected closing `}`",
+            ),
+            (
+                "sequenceDiagram\n  loop each\n    A->>B: ok",
+                "closing `end`",
+            ),
+            ("flowchart LR\n  a --> b\n  end", "unexpected `end`"),
+            (
+                "---\ntitle: A plan\nflowchart LR\n  a --> b",
+                "unsupported Mermaid",
+            ),
+        ] {
+            let found = problems(body);
+            assert!(
+                found.iter().any(|one| one.contains(said)),
+                "{body}\n{found:?}"
+            );
+        }
     }
 }

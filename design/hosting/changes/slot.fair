@@ -165,8 +165,8 @@ machine slot_moves over slot.phase on SlotEvent initial free otherwise stay
     | refuses(SlotChoice.set_aside, phase, flight) = none → free do owe_again
     | else → stay
   running, dropped, conflicted on input_lost
-    | lands_change(flight) → free do move_flight(Flight.free)
-    | else → free
+    | lands_change(flight) → free do move_flight(Flight.free), owe_again
+    | else → free do owe_again
   free, running, dropped, conflicted on restarted → stay do start_again
   running on tasks_moved { @at }
     | lands_change(flight) ∨ tasks_done → stay
@@ -178,7 +178,7 @@ machine slot_moves over slot.phase on SlotEvent initial free otherwise stay
     | (
       kind ∈ JobCommitKind.of_slot
       ∨ (kind = JobCommitKind.revert ∧ phase ∈ PhaseKind.holding ∧ carries_edit)
-    ) → free do move_flight(Flight.free)
+    ) → free
     | else → stay
   free, reading, running, dropped, conflicted on land_ran { @end, @in_flight }
     | begun(flight) = none ∨ ¬ in_flight → stay
@@ -241,7 +241,7 @@ machine slot_moves over slot.phase on SlotEvent initial free otherwise stay
   rule r_a_given_reading_goes_only_to_its_check must when (
     reading_given ∨ reader_closed ∨ reader_started
   ) then phase = PhaseKind.reading ∧ span.given ⇒ phase' = PhaseKind.reading ∧ span'.given
-  rule r_an_aside_owes_its_ask_again must when cancelled ∨ overlapped ∨ chose then (
+  rule r_an_aside_owes_its_ask_again must when cancelled ∨ overlapped ∨ input_lost ∨ chose then (
     phase ∈ PhaseKind.holding ∧ phase' = PhaseKind.free ⇒ ask_owed'
   )
   rule r_a_reader_starts_on_unread_commits must when (
@@ -282,7 +282,7 @@ machine slot_moves over slot.phase on SlotEvent initial free otherwise stay
     ∧ (flight = Flight.free ∨ (flight = Flight.refused_at ∧ kind ∈ JobCommitKind.of_slot))
     ∧ builds(kind, phase, tasks_done, paused)
   ) then (
-    flight' = Flight.free
+    flight' = flight
     ∧ (
       match (
         kind ∈ JobCommitKind.of_slot
@@ -295,6 +295,9 @@ machine slot_moves over slot.phase on SlotEvent initial free otherwise stay
   rule r_a_refused_own_land_waits_for_head must when (
     flight = Flight.refused_at ∧ begun(flight') ≠ none
   ) then lands_change(flight')
+  rule r_a_build_that_changes_nothing_ends_no_refusal must when (
+    built { unchanged = true } ∨ chose ∨ cancelled ∨ overlapped ∨ input_lost
+  ) then flight = Flight.refused_at ⇒ flight' = flight
   rule r_a_new_head_ends_a_refusal must when head_seen then flight' ≠ Flight.refused_at
   rule r_a_land_that_ran_is_over must when (
     land_ran { @end, in_flight = true } ∧ begun(flight) ≠ none

@@ -51,7 +51,6 @@ struct LandParts<'a> {
     input: &'a Snapshot<'a>,
     edits: &'a [fair_layer::HandEdit<'a>],
     stands: &'a Stands,
-    untouched: &'a BTreeSet<RepoPath>,
     shared: &'a dyn Files,
     behind: Option<&'a BTreeSet<LayerUnit>>,
     ties_edited: &'a fair_ties::TiesEdit,
@@ -133,14 +132,14 @@ impl LandBuilt {
                 let ours = works.0.paths_of(stage.deliverable);
                 let edits = ours.edits(parts.edits);
                 let written = ours.paths(&written);
-                let untouched = ours.paths(parts.untouched);
+                let leftover = leftover_of(&self.record, &stage, works.0, parts.input)?;
                 let mut facts = LandFacts::made((parts.change, parts.kind, before));
                 facts.written = &written;
                 facts.edits = &edits;
                 facts.stands = parts.stands;
                 facts.tasked = &tasked;
                 facts.behind = &behind;
-                facts.untouched = &untouched;
+                facts.leftover = &leftover;
                 facts.shared = Some(parts.shared);
                 facts.ties_changed = parts
                     .ties_edited
@@ -352,7 +351,6 @@ impl StateRead<'_> {
             input: &input,
             edits: &hand,
             stands: &Stands::default(),
-            untouched: &BTreeSet::new(),
             shared: &*shared,
             behind: None,
             ties_edited: &fair_ties::TiesEdit::new(),
@@ -532,6 +530,34 @@ fn kind_of(ask: &Ask, owed: Option<&Cascade>) -> LandKind {
     }
 }
 
+/// Each output `record` says `stage` wrote that no unit of `works` writes any more, outside the stage's kept part.
+fn unwritten<'r>(
+    record: &'r CarryRecord,
+    stage: &'r Stage,
+    works: &'r Works,
+) -> impl Iterator<Item = (&'r RepoPath, &'r fair_propagate::CarriedOutput)> {
+    let kept = stage.kept();
+    (record.outputs().iter()).filter(move |(path, carried)| {
+        carried.by() == Some(stage) && kept.holds(path).is_none() && works.writers(path).is_empty()
+    })
+}
+
+/// Of the outputs `stage` wrote that no unit of `works` writes any more, those whose file in `input` still holds its carried blob.
+fn leftover_of(
+    record: &CarryRecord,
+    stage: &Stage,
+    works: &Works,
+    input: &Snapshot<'_>,
+) -> Result<BTreeSet<RepoPath>, CarryError> {
+    let mut leftover = BTreeSet::new();
+    for (path, carried) in unwritten(record, stage, works) {
+        if input.blob(path)?.as_ref() == Some(carried.blob()) {
+            leftover.insert(path.clone());
+        }
+    }
+    Ok(leftover)
+}
+
 /// The land of the stages the record holds whose deliverables the landed design lacks: of the outputs only that stage wrote that no unit of `works` writes, those that still hold their carried blob, and its kept part; and the rows their layers note of the others it leaves in the tree.
 fn removals(
     change: ChangeId,
@@ -553,11 +579,7 @@ fn removals(
             writes.insert(path, None);
         }
         let mut left = BTreeSet::new();
-        for (path, carried) in record.outputs() {
-            let in_kept = kept.holds(path).is_some();
-            if carried.by() != Some(&stage) || in_kept || !works.writers(path).is_empty() {
-                continue;
-            }
+        for (path, carried) in unwritten(record, &stage, works) {
             match landed.blob(path)? {
                 Some(blob) if blob == *carried.blob() => {
                     writes.insert(path.clone(), None);
@@ -703,15 +725,6 @@ impl StateRead<'_> {
         let stands = self.stands_of(change.ask());
         let edits = change.hand_edits(repository);
         let shared = repository.code_files(&change.parent)?;
-        let untouched: BTreeSet<RepoPath> = {
-            let mut still = BTreeSet::new();
-            for (path, carried) in landing.record.outputs() {
-                if input.blob(path)?.as_ref() == Some(carried.blob()) {
-                    still.insert(path.clone());
-                }
-            }
-            still
-        };
         let works = change.plan.works();
         let kind = kind_of(change.ask(), self.edit().owed.as_ref());
         let ties_edited = change.ties_edited(repository)?;
@@ -723,7 +736,6 @@ impl StateRead<'_> {
             input: &input,
             edits: &edits,
             stands: &stands,
-            untouched: &untouched,
             shared: &*shared,
             behind: (change.from.behind.as_ref()).filter(|_| kind == LandKind::Cascade),
             ties_edited,

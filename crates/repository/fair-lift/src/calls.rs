@@ -1,6 +1,7 @@
-//! The calls between the effects a lift writes, read from the code root's
-//! index: each effect's calls of the others, made in its own body or in
-//! the body of a function it calls that the lift writes no node of. Read
+//! The calls of the effects a lift writes, read from the code root's
+//! index: each effect's calls of the others and of the effects the design
+//! holds already, made in its own body or in the body of a function it
+//! calls that neither the lift nor the design has a node of. Read
 //! through the compiler, each call takes a form by how it is made; read
 //! through references alone, each is a call it may make, claiming no order
 //! and no certainty. A call that reaches its own effect again is an error
@@ -42,16 +43,17 @@ pub(crate) struct Calls {
 }
 
 impl Calls {
-    /// The calls between `effects` that the references of `index` give,
-    /// followed through each other item `through` holds of, each as a call
-    /// it may make, claiming no order and no certainty, with cycle-closing
-    /// edges left out.
+    /// The calls of `effects` to `targets`, `effects` among them, that the
+    /// references of `index` give, followed through each other item
+    /// `through` holds of, each as a call it may make, claiming no order and
+    /// no certainty, with cycle-closing edges left out.
     pub(crate) fn mentioned(
         index: &CodeIndex,
         effects: &BTreeSet<ItemKey>,
+        targets: &BTreeSet<ItemKey>,
         through: impl Fn(&ItemKey) -> bool,
     ) -> Calls {
-        let follows = |key: &ItemKey| effects.contains(key) || through(key);
+        let follows = |key: &ItemKey| targets.contains(key) || through(key);
         let mut next: BTreeMap<&ItemKey, Vec<&ItemKey>> = BTreeMap::new();
         for (from, to) in index.item_references() {
             if follows(from) && follows(to) {
@@ -68,7 +70,7 @@ impl Calls {
                     if !seen.insert(to) {
                         continue;
                     }
-                    if effects.contains(to) {
+                    if targets.contains(to) {
                         reached.insert(to);
                     } else {
                         open.push(to);
@@ -83,7 +85,8 @@ impl Calls {
         Calls::acyclic(&calls)
     }
 
-    /// The calls between `effects` the compiler read in `compiled`, followed
+    /// The calls of `effects` to `targets`, `effects` among them, the
+    /// compiler read in `compiled`, followed
     /// through each other function `through` holds of: each effect's
     /// callees in the order of its body, each once at its first place of
     /// its strongest kind across all paths of the body and its helpers, in
@@ -92,12 +95,13 @@ impl Calls {
     pub(crate) fn compiled(
         compiled: &CompiledBodies,
         effects: &BTreeSet<ItemKey>,
+        targets: &BTreeSet<ItemKey>,
         through: impl Fn(&ItemKey) -> bool,
         ok_result: impl Fn(&ItemKey) -> bool,
     ) -> Calls {
         let mut calls: BTreeMap<&ItemKey, Vec<(&ItemKey, CallForm)>> = BTreeMap::new();
         for effect in effects {
-            let (reached, _) = compiled.reached_calls(effect, effects, &through);
+            let (reached, _) = compiled.reached_calls(effect, targets, &through);
             let ok_result = ok_result(effect);
             let called: Vec<(&ItemKey, CallForm)> = reached
                 .into_iter()

@@ -282,7 +282,7 @@ The crates are not on a registry. Depend on them by git from `https://github.com
 
 `OnDisk::standing` takes a checkout and a `Caller`, and gives a `JobStanding`. That is `Served` with a `HostClient` when a host answers. `OnDisk::standing_at` does the same for a socket path. Each call is a type in `calls`. Its `on` method, from the trait `HostCall`, makes the call through a `Connection`, such as `Connection::Socket(client)`. `HostClient::with_timeout` bounds how long each reply may take, which has no bound by default. `with_caller` gives a client that speaks for another caller.
 
-`HostLock` holds the claim on one checkout and its bound socket. `OnDisk::claim_checkout` takes the claim. `HostLock::bind` gives none while another live process holds the socket. `HostLock::serve` answers calls with your `Service` until you drop the `HostSocket` it returns. A successful `finish` closes the socket and frees the claim.
+`HostLock` holds the claim on one checkout and its bound socket. `OnDisk::claim_checkout` takes the claim. `HostLock::bind` gives none while another live process holds the socket. `HostLock::serve` answers calls with your `Service` until you drop the `HostSocket` it returns or the service itself ends, which it says through `Service::on_end`. A successful `finish` closes the socket and frees the claim.
 
 To run the real host in your process, make a `Jobs` with `Jobs::new`, which takes your runtime as `Backends` and a list of targets. Then start a host with `OnDisk::serve`, which takes the `Jobs`.
 

@@ -416,6 +416,10 @@ pub component schedule
       tasks,
       tasks'
     )
+    rule grow_leaves_a_woken_unit_in_one_task must then (
+      ∀ w ∈ growth.wakes
+      · ∀ `unit` ∈ w.units · held_once(tasks, w.tile, `unit`) ⇒ held_once(tasks', w.tile, `unit`)
+    )
     rule grow_joins_a_lone_wake_by_the_one_rule must then a_lone_wake_joins(
       plan',
       growth,

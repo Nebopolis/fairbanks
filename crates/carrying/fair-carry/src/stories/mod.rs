@@ -451,8 +451,8 @@ impl Story {
         dir
     }
 
-    /// The workspace a worker of the task `start` names hands back: a worktree of its input with `diff` written over it, as it stands, saying `summary`.
-    fn handed(&self, start: &TaskStart, diff: Diff, summary: &str) -> Handed {
+    /// The workspace a worker of the task `start` names hands back, which `carrying` holds: a worktree of its input with `diff` written over it, as it stands, saying `summary`.
+    fn handed(&self, carrying: &Carrying, start: &TaskStart, diff: Diff, summary: &str) -> Handed {
         let dir = self.workspace(start);
         for (path, file) in &diff {
             let at = dir.join(path.as_str());
@@ -473,8 +473,13 @@ impl Story {
                 None => fair_os::Disk::remove_file(&at).unwrap(),
             }
         }
+        let worktree = self.repo.worktree(&dir).unwrap();
+        let standing = worktree.standing(&LocalFiles::default()).unwrap();
+        let over = (&start.input, &standing);
         Handed {
             on: CheckOn::standing(&self.repo, &dir, &LocalFiles::default()).unwrap(),
+            kept: (carrying.handed_edits(&self.engine, &self.repo, start.task, over, &diff))
+                .unwrap(),
             diff,
             originals: Diff::new(),
             submitted: Submitted {
@@ -835,7 +840,7 @@ impl<'s> Host<'s> {
 
     /// The answer to `start`'s worker handing back `diff` saying `summary` and stating `ties`: the move, and the read it asks, not yet run.
     fn handed(&mut self, start: &TaskStart, diff: Diff, ties: StatedTies) -> Next {
-        let mut handed = self.story.handed(start, diff, "Wrote it.");
+        let mut handed = (self.story).handed(&self.carrying, start, diff, "Wrote it.");
         handed.submitted.ties = ties;
         self.verdicts.remove(&start.task);
         (self.carrying.mover())
@@ -990,7 +995,7 @@ fn a_design_is_carried_through_its_layers_a_seat_and_its_checks_to_a_land_and_a_
 
     // The worker's own check fails in the file it writes, so the judge reuses that result and sends it back; once it passes (owed at submit time), the result holds.
     let empty = story.writing(Story::notes(&SUMMARY), "");
-    let handed = story.handed(&start, empty.clone(), "");
+    let handed = story.handed(&host.carrying, &start, empty.clone(), "");
     let result = story.check(&handed.on.checks()[1]);
     let next = host
         .carrying
@@ -5507,6 +5512,7 @@ fn finishing_a_worker_with_a_departure_on_an_uncarried_edit_carries_it_on_the_de
         on: CheckOn::over(&story.repo, &back_start.input, &story.head()).unwrap(),
         diff: Diff::new(),
         originals: Diff::new(),
+        kept: None,
         submitted: Submitted {
             summary: sent("partial carry back"),
             ties: StatedTies::default(),
@@ -8674,6 +8680,482 @@ fn reader_lands_after_the_owners_edit(story: &Story, host: &mut Host<'_>) -> Tas
         "the reader's kept edits compile once the owner's edit landed: {landed:?}"
     );
     owner.task
+}
+
+#[test]
+fn a_task_parked_again_with_nothing_new_still_holds_its_kept_edits() {
+    let design = "# fair 1.0\nvia deliver.seam { path = \"../pkg\" }\nenum a = one\nenum b = two\n";
+    let story = Story::with_target(
+        &[("design/project.fair".to_owned(), design.to_owned())],
+        Vec::new(),
+        Box::new(seam_target::SeamTarget),
+        note::ShapeReads::default(),
+        note::Heard::default(),
+    );
+    let mut host = Host::start(&story);
+    let (owned, own) = (
+        fair_base::fixed!(RepoPath, "pkg/src/a.rs"),
+        fair_base::fixed!(RepoPath, "pkg/src/b.rs"),
+    );
+    let mine = "// the requester's edit\n";
+    let answers = working_for_path(&host, owned.as_str());
+    let v = host.hand(
+        &answers,
+        story.writing(owned.clone(), "// round 0\n"),
+        StatedTies::default(),
+    );
+    assert!(matches!(v, Verdict::Holds { .. }), "{v:?}");
+
+    // The first hand-back writes the edit, the second changes nothing over it; each asks a seam.
+    let mut held = Vec::new();
+    for (round, diff) in [(1, story.writing(own.clone(), mine)), (2, Diff::new())] {
+        let req = working_for_path(&host, own.as_str());
+        assert_eq!(req.kept, round == 2, "round {round} starts from kept edits");
+        report_seam(
+            &mut host,
+            req.task,
+            owned.as_str(),
+            &format!("need seam round {round}"),
+            "",
+        );
+        let v = host.hand(&req, diff, StatedTies::default());
+        assert!(matches!(v, Verdict::SentBack { .. }), "{v:?}");
+        let run = host.carrying.state.tasks.get(req.task).unwrap();
+        assert!(
+            matches!(run.state(), crate::task::TaskState::Waiting),
+            "round {round} parks the requester: {:?}",
+            run.state()
+        );
+
+        let answers = working_for_path(&host, owned.as_str());
+        let v = host.hand(
+            &answers,
+            story.writing(owned.clone(), &format!("// round {round}\n")),
+            StatedTies::default(),
+        );
+        assert!(matches!(v, Verdict::Holds { .. }), "{v:?}");
+        let resumed = working_for_path(&host, own.as_str());
+        assert_eq!(resumed.task, req.task);
+        let tree = story.repo.at(&resumed.input).unwrap();
+        held.push((round, resumed.kept, read_text(&tree, &own)));
+    }
+    assert_eq!(
+        held,
+        [
+            (1, true, Some(mine.to_owned())),
+            (2, true, Some(mine.to_owned())),
+        ],
+        "each round's (round, resumed from kept edits, its file)"
+    );
+}
+
+/// Retries the one stuck task of `host` from its saved edits: whether its next worker starts from kept edits, and the summary it starts with.
+fn retried_from_saved_edits(host: &mut Host<'_>, story: &Story) -> (bool, Option<String>) {
+    let (change, task) = (host.asked.iter())
+        .find_map(|decision| match decision {
+            Decision::Stuck { change, task, .. } => Some((*change, *task)),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the task is stuck: {:?}", host.asked));
+    let retry = Decided::Retry {
+        change,
+        task,
+        model: None,
+    };
+    let next = (host.carrying.mover())
+        .decided(retry, fair_base::Speaker::Person)
+        .unwrap();
+    host.go(next);
+    let start = host.working("summary");
+    assert_eq!(start.task, task);
+    (start.kept, story.text_from(&start, &Story::notes(&SUMMARY)))
+}
+
+#[test]
+fn a_handed_result_whose_check_the_machine_loses_twice_is_kept_for_a_retry() {
+    let project =
+        format!("{PROJECT}deliver.check notes_check {{ program = \"check-notes\", args = [] }}\n");
+    let story = Story::new(&[("design/project.fair".to_owned(), project)], Vec::new());
+    let mut host = Host::start(&story);
+    let start = host.working("summary");
+    assert!(!start.kept);
+    host.held_checks = Some(Vec::new());
+    let written = story.writing(Story::notes(&SUMMARY), "Two colors.\n");
+    let next = host.handed(&start, written, StatedTies::default());
+    host.go(next);
+    for _ in 0..=crate::CHECK_RETRIES {
+        let asked = host.held_checks.replace(Vec::new()).unwrap();
+        let [checking] = &asked[..] else {
+            panic!("the engine asks for one check: {asked:?}");
+        };
+        for ask in checking.asks() {
+            let next = (host.carrying.mover()).checked(checking.evidence().clone(), ask.lost());
+            host.go(next);
+        }
+    }
+    assert_eq!(stuck_said(&host), 1, "{:?}", host.said);
+    assert_eq!(
+        retried_from_saved_edits(&mut host, &story),
+        (true, Some("Two colors.\n".to_owned())),
+        "(the next worker starts from kept edits, its summary)"
+    );
+}
+
+#[test]
+fn a_handed_result_whose_judge_read_fails_twice_is_kept_for_a_retry() {
+    let story = Story::one(Vec::new());
+    let mut host = Host::start(&story);
+    let start = host.working("summary");
+    assert!(!start.kept);
+    for found in [StateFoundKind::NoTask, StateFoundKind::NoChange] {
+        host.failing.push_back(machine_fault(found));
+    }
+    let written = story.writing(Story::notes(&SUMMARY), "Two colors.\n");
+    let next = host.handed(&start, written, StatedTies::default());
+    host.go(next);
+    assert_eq!(stuck_said(&host), 1, "{:?}", host.said);
+    assert_eq!(
+        retried_from_saved_edits(&mut host, &story),
+        (true, Some("Two colors.\n".to_owned())),
+        "(the next worker starts from kept edits, its summary)"
+    );
+}
+
+#[test]
+fn a_chosen_review_of_a_running_change_leaves_the_next_range_where_it_was() {
+    let story = Story::new(&notes(2, Some(("color\n", "Colors.\n"))), Vec::new());
+    let mut host = Host::start(&story);
+    host.work("Colors.\n");
+    let tip = host.carrying.slot().tip().unwrap().clone();
+
+    // A second change runs, with one of its two results accepted.
+    let mut project = story
+        .text(
+            &story.head(),
+            &fair_base::fixed!(RepoPath, "design/project.fair"),
+        )
+        .unwrap();
+    project.push_str("enum shade = light | dark\n");
+    host.follow(&[("design/project.fair", Some(&project))], "Add shade");
+    let first = host.working.values().next().unwrap().clone();
+    let file = story.file_of(&host.stage(first.task));
+    let verdict = host.hand(
+        &first,
+        story.writing(file, "Shaded.\n"),
+        StatedTies::default(),
+    );
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+
+    let ask = |host: &Host<'_>, start: &crate::ReviewStart| {
+        let slot = host.carrying.slot();
+        assert!(slot.change().is_some(), "the change still runs");
+        let target = crate::ReviewTarget::now(&slot).unwrap();
+        (slot.reviews())
+            .ask(&story.repo, target, start, 42)
+            .unwrap()
+    };
+    // No review has read the job yet, so the next range reads all of it.
+    let before = ask(&host, &crate::ReviewStart::Next);
+    assert!(
+        matches!(before, crate::ReviewAsked::Launch(_)),
+        "{before:?}"
+    );
+
+    // A chosen review reads the running change alone, from the landed tip.
+    let from_tip = crate::ReviewStart::Chosen(Some(tip));
+    let crate::ReviewAsked::Launch(chosen) = ask(&host, &from_tip) else {
+        panic!("the accepted result leaves a range to read");
+    };
+    let (review, next) = host.carrying.mover().begin_review(chosen);
+    host.go(next);
+    let review = review.unwrap();
+    assert_eq!(
+        (host.carrying.slot().reviews().running()).map(|run| run.id),
+        Some(review)
+    );
+    let next = (host.carrying.mover())
+        .review_ended(review, Some(crate::ReviewEnd::default()))
+        .unwrap();
+    host.go(next);
+
+    assert_eq!(ask(&host, &crate::ReviewStart::Next), before);
+}
+
+#[test]
+fn a_reader_refused_room_opens_once_the_review_ends() {
+    let files = [("design/project.fair".to_owned(), PROJECT.to_owned())];
+    let story = Story::new(&files, Vec::new());
+    let mut host = Host::start(&story);
+    host.work("Two colors.\n");
+    let tip = host.carrying.slot().tip().unwrap().clone();
+    host.carrying.live.room = Some(Room::Background { cap: 1 });
+    let asked = (host.carrying.slot().reviews())
+        .ask(
+            &story.repo,
+            crate::ReviewTarget::chosen(tip),
+            &crate::ReviewStart::Next,
+            42,
+        )
+        .unwrap();
+    let crate::ReviewAsked::Launch(ask) = asked else {
+        panic!("{asked:?}")
+    };
+    let (id, next) = host.carrying.mover().begin_review(ask);
+    host.go(next);
+    assert!(host.carrying.slot().reviews().running().is_some());
+    let updated = format!("{PROJECT}enum shade = light | dark\n");
+    host.edit(&[("design/project.fair", Some(&updated))], "Add shade");
+    assert!(
+        host.carrying.slot().reading(),
+        "the span waits for its reader"
+    );
+    assert!(host.reader.is_none(), "the room is full");
+    let next = (host.carrying.mover())
+        .review_ended(id.unwrap(), Some(crate::ReviewEnd::default()))
+        .unwrap();
+    host.go(next);
+    assert!(host.carrying.slot().reviews().running().is_none());
+    assert!(
+        host.reader.is_some(),
+        "the reader opens once the room frees"
+    );
+}
+
+#[test]
+fn a_run_whose_input_git_lost_is_owed_again() {
+    let story = Story::new(&notes(2, Some(("color\n", "Colors.\n"))), Vec::new());
+    let mut host = Host::start(&story);
+    let file: RepoPath = "notes0/summary.txt".parse().unwrap();
+    host.work("Colors.\n");
+    assert!(host.change().is_none());
+    let (id, next) = (host.carrying.mover()).run(crate::Rerun::of_paths(
+        vec![file],
+        crate::RunNote::FindingsMoved,
+    ));
+    host.go(next);
+    assert!(
+        host.carrying.slot().began_from(id).is_some(),
+        "the run began: {:?}",
+        host.said
+    );
+    let input = match &*host.carrying.state.slot {
+        crate::slot::Slot::Running(change) => change.input.id().to_string(),
+        _ => panic!("runs"),
+    };
+    let saved: BTreeMap<_, _> = (host.carrying.parts().into_iter())
+        .map(|part| (part.key(), part.value()))
+        .collect();
+    let line = serde_json::to_string(&saved)
+        .unwrap()
+        .replace(&input, &"f".repeat(input.len()));
+    let fair_form::Json(parts) =
+        fair_form::Json::<SavedParts>::read_bytes(line.as_bytes()).unwrap();
+    let mut read = SavedCarrying::default();
+    read.apply(parts, &[]);
+    let carrying = read.restore(&story.engine, &story.repo).unwrap();
+    let host = Host::on(&story, carrying, &story.head());
+    assert!(host.said.iter().any(|said| matches!(said, Said::Lost(_))));
+    assert!(
+        host.change().is_some(),
+        "the call's run is owed again: {:?}",
+        host.said
+    );
+}
+
+#[test]
+fn a_change_whose_land_runs_is_not_set_aside() {
+    let story = Story::new(&notes(2, Some(("color\n", "Colors.\n"))), Vec::new());
+    let mut host = Host::start(&story);
+    host.work("Colors.\n");
+    let mut project = story
+        .text(
+            &story.head(),
+            &fair_base::fixed!(RepoPath, "design/project.fair"),
+        )
+        .unwrap();
+    project.push_str("enum shade = light | dark\n");
+    host.follow(&[("design/project.fair", Some(&project))], "Add shade");
+    let next = host.carrying.mover().seen(Head::Off);
+    host.go(next);
+    let starts: Vec<_> = host.working.values().cloned().collect();
+    assert_eq!(starts.len(), 2);
+    let mut files = Vec::new();
+    for start in &starts {
+        let stage = host.stage(start.task);
+        let file = story.file_of(&stage);
+        files.push(file.to_string());
+        let text = if files.len() == 1 {
+            "Colors.\n"
+        } else {
+            "Shaded.\n"
+        };
+        let verdict = host.hand(start, story.writing(file, text), StatedTies::default());
+        assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+    }
+    while let Some(start) = host.working.values().next().cloned() {
+        let stage = host.stage(start.task);
+        let file = story.file_of(&stage);
+        host.hand(
+            &start,
+            story.writing(file, "Shaded.\n"),
+            StatedTies::default(),
+        );
+    }
+    let change = host.change().expect("done, and HEAD is off the branch");
+    let head = story.edit(&[(files[0].as_str(), Some("By hand.\n"))], "Words by hand");
+    let next = host.carrying.mover().seen(Head::On(head));
+    let (actions, _) = next.into_parts();
+    let copy = host.carrying.clone();
+    let mut build = None;
+    let mut under = None;
+    for action in actions {
+        if let Action::Read(read) = action {
+            let kind = read.kind();
+            let out = read.run(&copy, &story.engine, &story.repo, &story.checks);
+            if kind == ReadKind::UNDER {
+                under = Some(out);
+            } else if kind == ReadKind::BUILD {
+                build = Some(out);
+            }
+        }
+    }
+    let (Some(build), Some(under)) = (build, under) else {
+        panic!("both reads are asked at once")
+    };
+    let next = host.carrying.mover().took(build);
+    assert!(
+        host.carrying.state.lands.lands_change(),
+        "the land began: {next:?}"
+    );
+    let (_, said) = host.carrying.mover().took(under).into_parts();
+    assert_eq!(
+        host.change(),
+        Some(change),
+        "a landing change stays: {said:?}"
+    );
+}
+
+/// In the person's own session, a later change whose last tile keeps the only seat still starts its first task.
+#[test]
+fn a_session_of_one_seat_starts_the_next_change() {
+    let story = nested_drafts_story();
+    let mut host = start_with_cap(&story, 1);
+    host.carrying.live.room = Some(Room::Here { cap: 1 });
+    let mut handed = 0;
+    while let Some(start) = host.working.values().next().cloned() {
+        handed += 1;
+        assert!(handed < 9, "{:?}", host.said);
+        let (grant, _) = task_grant(&host, start.task);
+        let own: RepoPath = [
+            "out/summary.txt",
+            "out/mid/summary.txt",
+            "out/mid/leaf/summary.txt",
+        ]
+        .into_iter()
+        .map(|path| path.parse::<RepoPath>().unwrap())
+        .find(|path| grant.iter().any(|entry| entry.covers(path)))
+        .unwrap();
+        let verdict = host.hand(&start, story.writing(own, "one\n"), StatedTies::default());
+        assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+    }
+    host.edit(
+        &[
+            ("design/d0/d0.fair", Some("# fair\nvia deliver.draft { path = \"../out\" }\nenum a = x | y | z\n")),
+            ("design/d1/d1.fair", Some("# fair\nvia deliver.draft { path = \"../out/mid\" }\nenum b = x | y | z\n")),
+            ("design/d2/d2.fair", Some("# fair\nvia deliver.draft { path = \"../out/mid/leaf\" }\nenum c = x | y | z\n")),
+        ],
+        "Add a value",
+    );
+    if host.reader.is_some() {
+        host.read();
+    }
+    for _ in 0..3 {
+        host.seen();
+    }
+    assert!(
+        !host.working.is_empty(),
+        "a task works in the second change"
+    );
+}
+
+#[test]
+fn an_answer_that_unsettles_the_tip_drops_the_settle_commit_owed_before_it() {
+    let story = Story::one(Vec::new());
+    let mut host = Host::start(&story);
+    host.work("Two colors.\n");
+    let tip = host.carrying.slot().tip().unwrap().clone();
+    let path = Story::notes(&SUMMARY);
+
+    // The settle's checks passed and its commit is owed, beside an output that departs.
+    host.carrying
+        .owe_own(crate::job::BuildOf::settle(tip, Vec::new()));
+    let state = &mut host.carrying.state;
+    (state.work.edit(&mut state.clock).departs).insert(path.clone(), fair_base::said!("departs"));
+    let next = (host.carrying.mover())
+        .decided(Decided::FollowAgain { path }, fair_base::Speaker::Person)
+        .unwrap();
+
+    assert_eq!(host.carrying.state.lands.owed, []);
+    let (actions, _) = next.into_parts();
+    assert!(
+        !actions
+            .iter()
+            .any(|action| matches!(action, Action::Read(read) if read.kind() == ReadKind::BUILD)),
+        "{actions:?}"
+    );
+}
+
+#[test]
+fn a_build_read_before_a_finish_lands_nothing_after_it() {
+    let story = Story::one(Vec::new());
+    let mut host = Host::start(&story);
+    host.work("Two colors.\n");
+    let change = host.began()[0];
+    let next = host.carrying.mover().owe(Owe::Undo(change)).unwrap();
+    let (actions, _) = next.into_parts();
+    let read = (actions.into_iter())
+        .find_map(|action| match action {
+            Action::Read(read) if read.kind() == ReadKind::BUILD => Some(read),
+            _ => None,
+        })
+        .expect("the undo is built");
+    let copy = host.carrying.clone();
+    let readout = read.run(&copy, &story.engine, &story.repo, &story.checks);
+
+    let _ = host.carrying.mover().finish().unwrap();
+    let (actions, _) = host.carrying.mover().took(readout).into_parts();
+    assert!(
+        !(actions.iter()).any(|action| matches!(action, Action::Land(_))),
+        "{actions:?}"
+    );
+}
+
+#[test]
+fn a_build_that_changes_nothing_leaves_a_refused_land_refused() {
+    let story = Story::one(Vec::new());
+    let mut host = Host::start(&story);
+    let input = host.working.values().next().unwrap().input.clone();
+    let head = story.head();
+    let state = &mut host.carrying.state;
+    let refused = crate::job::Flight::RefusedAt {
+        at: head.clone(),
+        kind: Some(crate::JobCommit(JobCommit::Rows)),
+        paths: vec![Story::notes(&SUMMARY)],
+        facts: None,
+    };
+    state.lands.edit(&mut state.clock).flight = refused.clone();
+
+    let unchanged = crate::job::Built {
+        commit: input,
+        onto: head,
+        unchanged: true,
+        leaving: crate::job::Leaving::Ids,
+        opened: Vec::new(),
+        closed: Vec::new(),
+        owed: None,
+    };
+    host.carrying.begin_land(&mut Next::default(), unchanged);
+    assert_eq!(host.carrying.state.lands.flight, refused);
 }
 
 #[test]

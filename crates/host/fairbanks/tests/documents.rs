@@ -495,6 +495,96 @@ fn an_upstream_edit_lands_its_page_with_its_cause_and_undo_takes_it_back() {
     assert_eq!(repo.file(".fair/carry"), carry);
 }
 
+/// Has each worker of a folder's change write what its brief asks for: the plan `plan`, or each of `pages` the brief names.
+fn write_folder(
+    repo: &Repo,
+    backend: &FakeBackend,
+    host: &TestHost,
+    plan: &str,
+    pages: &[(&str, &str)],
+) {
+    for _ in 0..8 {
+        for (worker, dir, _) in busy(repo, backend, host) {
+            let brief = host
+                .brief(&Caller::worker(&worker), calls::Brief {})
+                .unwrap()
+                .as_str();
+            if brief.contains("Plan the reader-first Markdown documentation tree") {
+                let saved = (brief.split('`')).find(|word| word.ends_with("plan.json"));
+                common::write(dir.join(saved.unwrap()), plan);
+            }
+            for (path, text) in pages {
+                if brief.contains(&format!("- `{path}` (")) {
+                    Disk::make_dir(&dir.join("docs")).unwrap();
+                    common::write(dir.join(path), text);
+                }
+            }
+            assert_eq!(host.done(&worker, "handbook").unwrap(), Taken::default());
+        }
+    }
+    settle(repo, backend, host);
+}
+
+/// A page a person keeps in a folder that a docs target writes stands through every land of the folder, and a page the target wrote goes once the plan leaves it out.
+#[test]
+fn a_persons_page_in_a_docs_folder_stands_and_a_page_the_plan_drops_goes() {
+    let repo = Repo::new("persons-page");
+    let mine = "# Mine\n\nA page I wrote.\n";
+    repo.write("docs/mine.md", mine);
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "My page"]);
+    let backend = FakeBackend::new();
+    let host = repo.start(&backend);
+    let index = "# Handbook\n\n## Contents\n\nAll of it.\n";
+    let limits = "# Limits\n\n## Limits\n\nA list holds at most 100 items.\n";
+    let pages = [("docs/README.md", index), ("docs/limits.md", limits)];
+    let plan = |repo: &Repo, topic: bool| {
+        let ids = repo.file("design/meta/ids.tsv");
+        let key = |name: &str| {
+            let row = (ids.lines()).find(|row| row.split('\t').any(|cell| cell == name));
+            format!("\"{}\"", row.unwrap().split('\t').next().unwrap())
+        };
+        let section = |id: &str, heading: &str, items: &[&str]| {
+            let items: Vec<String> = items.iter().map(|name| key(name)).collect();
+            format!(
+                r#"{{"id":"{id}","heading":"{heading}","items":[{}]}}"#,
+                items.join(",")
+            )
+        };
+        let contents = section(
+            "contents",
+            "Contents",
+            &["list_label", "item", "max_items", "item_state"],
+        );
+        let topic = topic.then(|| {
+            format!(
+                r#",{{"file":"limits.md","title":"Limits","sections":[{}]}}"#,
+                section("limits", "Limits", &["max_items"])
+            )
+        });
+        format!(
+            r#"{{"pages":[{{"file":"README.md","title":"Handbook","is_index":true,"sections":[{contents}]}}{}]}}"#,
+            topic.unwrap_or_default()
+        )
+    };
+
+    let handbook = "deliver.page handbook { path = \"../docs\", reach = internals, polish = false, covers = { items } }\n";
+    repo.write("design/project.fair", &format!("{PROJECT}{handbook}"));
+    host.poke();
+    write_folder(&repo, &backend, &host, &plan(&repo, true), &pages);
+    assert_eq!(repo.file("docs/limits.md"), limits);
+    assert_eq!(repo.file("docs/mine.md"), mine);
+
+    // A new purpose has the folder planned again, and this plan leaves the topic page out.
+    let restated = handbook.replace("polish", "about = \"The list.\", polish");
+    repo.write("design/project.fair", &format!("{PROJECT}{restated}"));
+    host.poke();
+    write_folder(&repo, &backend, &host, &plan(&repo, false), &pages);
+    assert!(!fair_os::Disk::is_file(&repo.0.join("docs/limits.md")));
+    assert_eq!(repo.file("docs/README.md"), index);
+    assert_eq!(repo.file("docs/mine.md"), mine);
+}
+
 /// A project with the guide and the notes, which cover the limits; its
 /// settings, the design's `meta/settings.toml`, make it tooled.
 fn tooled_project() -> String {
@@ -932,8 +1022,9 @@ fn a_standing_cascade_opens_a_doc_behind_row_on_a_tracked_page_and_apply_updates
     host.apply(&behind.id().to_string()).unwrap();
     let (worker, dir, brief) = document_task(&repo, &backend, &host);
     assert!(brief.contains("docs/notes.md"), "{brief}");
-    let updated_notes = "# Notes\n\n## Limits\n\nA list holds at most 50.\n";
-    common::write(dir.join("docs/notes.md"), updated_notes);
+    // The page covers the limits alone, so its other sections are a person's and stay.
+    let updated_notes = page("A list holds at most 50.", "Open or done.");
+    common::write(dir.join("docs/notes.md"), &updated_notes);
     assert_eq!(host.done(&worker, "50").unwrap(), Taken::default());
     approve_editorial_critic(&repo, &backend, &host);
     host.arc().drained();

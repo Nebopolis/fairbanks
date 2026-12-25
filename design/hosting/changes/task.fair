@@ -35,6 +35,7 @@ record TaskRun {
   state: TaskState,
   seat: SeatId?,
   kept: bool,
+  left: bool,
   on_why: StuckOn?,
   send_backs: NonNeg,
   escalations: NonNeg,
@@ -56,9 +57,9 @@ enum SeatClose =
 enum TaskEvent =
   | stepped { outcome: StepOutcome } via observed
   | seated { seat: SeatId } via observed
-  | handed_back via observed
-  | judged { verdict: Verdict, edits: bool } via observed
-  | blocked { cycle: bool, edits: bool } via observed
+  | handed_back { edits: bool } via observed
+  | judged { verdict: Verdict } via observed
+  | blocked { cycle: bool } via observed
   | read_fails { files_at_fault: bool } via observed
   | seat_closed { how: SeatClose, edits: bool, submitted: bool } via observed
   | retried { from: RetryFrom, moved: bool, model: ModelName? } via observed
@@ -71,12 +72,12 @@ section task_effects
 effect take_seat(taken: SeatId?) writes seat
   rule r_seat_taken must then seat' = taken
 
-effect leave_with(edits: bool) writes seat, kept, read_failed
-  rule r_edits_go_with_the_task must then seat' = none ∧ kept' = edits ∧ ¬ read_failed'
+effect leave_with(edits: bool) writes seat, kept, left, read_failed
+  rule r_edits_go_with_the_task must then seat' = none ∧ kept' = edits ∧ ¬ left' ∧ ¬ read_failed'
 
-effect stick_on(why_stuck: StuckOn, edits: bool) writes seat, kept, on_why, read_failed
+effect stick_on(why_stuck: StuckOn, edits: bool) writes seat, kept, left, on_why, read_failed
   rule r_a_stuck_task_keeps_its_edits must then (
-    seat' = none ∧ on_why' = why_stuck ∧ (kept' ⇔ kept ∨ edits) ∧ ¬ read_failed'
+    seat' = none ∧ on_why' = why_stuck ∧ (kept' ⇔ kept ∨ left ∨ edits) ∧ ¬ left' ∧ ¬ read_failed'
   )
 
 effect count_send_back writes send_backs
@@ -98,8 +99,11 @@ effect count_session(submitted: bool) writes unsubmitted
     match submitted | true → unsubmitted' = unsubmitted | false → unsubmitted' = unsubmitted + 1
   )
 
-effect submit writes unsubmitted, read_failed
-  rule r_a_submit_ends_the_streak must then unsubmitted' = 0 ∧ ¬ read_failed'
+effect submit(edits: bool) writes unsubmitted, left, read_failed
+  rule r_a_submit_ends_the_streak must then unsubmitted' = 0 ∧ left' = edits ∧ ¬ read_failed'
+
+effect work_on writes left, read_failed
+  rule r_a_worker_works_on_in_its_worktree must then ¬ left' ∧ ¬ read_failed'
 
 effect note_read(failed: bool) writes read_failed
   rule r_read_failure_noted must then read_failed' = failed
@@ -126,9 +130,9 @@ effect start_afresh(
     )
   )
 
-effect close_task writes seat, kept, on_why, send_backs, read_failed
+effect close_task writes seat, kept, left, on_why, send_backs, read_failed
   rule r_a_closed_task_holds_nothing must then (
-    ¬ read_failed' ∧ seat' = none ∧ ¬ kept' ∧ on_why' = none ∧ send_backs' = 0
+    ¬ read_failed' ∧ seat' = none ∧ ¬ kept' ∧ ¬ left' ∧ on_why' = none ∧ send_backs' = 0
   )
 
 section task_machine
@@ -148,18 +152,18 @@ machine task_moves over task_run.state on TaskEvent initial waiting terminal acc
   waiting on stepped { outcome = needs_worker { @edits } } → needs_seat do leave_with(edits)
   waiting on stepped { outcome = broke } → stuck do stick_on(StuckOn.broke, false)
   needs_seat on seated { @seat } → working do take_seat(seat), note_read(false)
-  working on handed_back → handed do submit
+  working on handed_back { @edits } → handed do submit(edits)
   settled, handed on judged { verdict = holds } → accepted do close_task
-  settled, handed on judged { verdict = stuck, @edits } → stuck do stick_on(StuckOn.judged, edits)
-  handed on judged { verdict = sent_back, @edits }
-    | escalates(task_run) → needs_seat do escalate, leave_with(kept ∨ edits)
-    | send_backs + 1 ≥ TASK_SEND_BACKS → stuck do count_send_back, stick_on(StuckOn.repeats, edits)
-    | seat ≠ none → working do count_send_back, note_read(false)
-    | else → needs_seat do count_send_back, leave_with(kept ∨ edits)
-  settled, handed on blocked { @cycle, @edits }
-    | reblocks ≥ UPSTREAM_BLOCKS → stuck do stick_on(StuckOn.judged, edits)
-    | cycle → stuck do count_reblock, stick_on(StuckOn.judged, edits)
-    | else → waiting do count_reblock, leave_with(kept ∨ edits)
+  settled, handed on judged { verdict = stuck } → stuck do stick_on(StuckOn.judged, false)
+  handed on judged { verdict = sent_back }
+    | escalates(task_run) → needs_seat do escalate, leave_with(kept ∨ left)
+    | send_backs + 1 ≥ TASK_SEND_BACKS → stuck do count_send_back, stick_on(StuckOn.repeats, false)
+    | seat ≠ none → working do count_send_back, work_on
+    | else → needs_seat do count_send_back, leave_with(kept ∨ left)
+  settled, handed on blocked { @cycle }
+    | reblocks ≥ UPSTREAM_BLOCKS → stuck do stick_on(StuckOn.judged, false)
+    | cycle → stuck do count_reblock, stick_on(StuckOn.judged, false)
+    | else → waiting do count_reblock, leave_with(kept ∨ left)
   can_stick on read_fails { @files_at_fault }
     | files_at_fault ∨ read_failed → stuck do stick_on(StuckOn.failed, false)
     | else → stay do note_read(true)
@@ -206,13 +210,25 @@ machine task_moves over task_run.state on TaskEvent initial waiting terminal acc
     | TaskState.stuck → send_backs' = TASK_SEND_BACKS
     | _ → send_backs' = send_backs + 1 ∨ (send_backs' = 0 ∧ escalations' = escalations + 1)
   )
-  rule r_a_parked_worker_keeps_its_edits must when (
-    blocked { @edits } ∧ state ∈ TaskState.judged
-  ) then kept' ⇔ kept ∨ edits
+  rule r_only_a_result_that_waits_holds_what_its_worker_left must then (
+    left ⇒ state = TaskState.handed
+  )
+  rule r_no_edit_a_worker_handed_back_is_lost must when (
+    (left ∨ kept) ∧ state = TaskState.handed
+  ) then (
+    match state'
+    | TaskState.handed → left' = left ∧ kept' = kept
+    | TaskState.working → seat' = seat
+    | TaskState.closed → true
+    | _ → kept'
+  )
+  rule r_a_parked_worker_keeps_its_edits must when blocked ∧ state ∈ TaskState.judged then (
+    kept' ⇔ kept ∨ left
+  )
   rule r_a_changed_task_forgives_the_machine must when state' ≠ state then ¬ read_failed'
   rule r_a_sent_back_edit_is_kept must when (
-    judged { @edits, verdict = sent_back } ∧ state = TaskState.handed
-  ) then kept' ⇔ kept ∨ (edits ∧ state' ≠ TaskState.working)
+    judged { verdict = sent_back } ∧ state = TaskState.handed
+  ) then kept' ⇔ kept ∨ (left ∧ state' ≠ TaskState.working)
   rule r_a_relaunched_worker_starts_from_its_edits must when (
     seat_closed { @edits, @how } ∧ state = TaskState.working ∧ how is SeatClose.relaunch
   ) then (kept' ⇔ kept ∨ edits) ∧ (kept' ⇒ state' = TaskState.waiting)
@@ -242,8 +258,8 @@ machine task_moves over task_run.state on TaskEvent initial waiting terminal acc
   rule r_a_stuck_task_says_why must then on_why ≠ none ⇔ state = TaskState.stuck
   rule r_edits_outlive_a_failure must when kept ∧ state' = TaskState.stuck then kept'
   rule r_a_task_stuck_on_its_result_keeps_what_the_worker_left must when (
-    judged { verdict = stuck, @edits } ∧ state ∈ TaskState.judged
-  ) then kept' ⇔ kept ∨ edits
+    judged { verdict = stuck } ∧ state ∈ TaskState.judged
+  ) then kept' ⇔ kept ∨ left
   rule r_a_task_stuck_on_its_session_keeps_what_the_worker_left must when (
     seat_closed { @edits } ∧ state = TaskState.working
   ) then kept' ⇔ kept ∨ edits

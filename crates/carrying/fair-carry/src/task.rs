@@ -546,66 +546,88 @@ impl TaskRun {
         }
     }
 
-    /// Sends its handed result, the hand-back `of`, back with `refused`: its worker works on at `seat` where it still holds one, or it waits for a seat with `kept_commit` kept; once [`TASK_SEND_BACKS`] results have been sent back in this round, it escalates to `next_tier` on a fresh seat with `kept_commit` and `refused` when available, or else goes stuck on `refused` for a person with its worker's edits kept.
+    /// Its workers' edits as it stands: those of the result that waits to be judged, else those its worker started from.
+    fn held_edits(&self) -> Option<ReadCommit> {
+        if let Some(kept) = (self.handed.as_deref()).and_then(|handed| handed.kept.as_ref()) {
+            return Some(kept.clone());
+        }
+        match &self.state {
+            TaskState::NeedsSeat { current, kept }
+            | TaskState::Working { current, kept, .. }
+            | TaskState::Handed { current, kept, .. } => kept.then(|| current.clone()),
+            TaskState::Waiting
+            | TaskState::Settled { .. }
+            | TaskState::Accepted
+            | TaskState::Unfinished
+            | TaskState::Stuck(_) => None,
+        }
+    }
+
+    /// It goes stuck on `on` with its workers' edits kept, so a retry goes on from them.
+    fn stick(&mut self, on: crate::StuckOn) {
+        if let Some(held) = self.held_edits() {
+            self.kept = Some(held);
+        }
+        self.enter(TaskState::Stuck(on));
+    }
+
+    /// It waits for a seat, whose worker starts from the edits its workers left, or from `current` where they left none.
+    fn reseat(&mut self, current: ReadCommit) {
+        let next = match self.held_edits() {
+            Some(held) => {
+                self.kept = Some(held.clone());
+                TaskState::NeedsSeat {
+                    current: held,
+                    kept: true,
+                }
+            }
+            None => TaskState::NeedsSeat {
+                current,
+                kept: false,
+            },
+        };
+        self.handed = None;
+        self.enter(next);
+    }
+
+    /// Sends its handed result, the hand-back `of`, back with `refused`: its worker works on at `seat` where it still holds one, or it waits for a seat with its edits kept; once [`TASK_SEND_BACKS`] results have been sent back in this round, it escalates to `next_tier` on a fresh seat with its edits and `refused` when available, or else goes stuck on `refused` for a person with its edits kept.
     fn send_back(
         &mut self,
         refused: Vec<crate::LayerWords>,
         seat: Option<SeatId>,
         of: Option<HandBack>,
         next_tier: Option<Tier>,
-        kept_commit: Option<ReadCommit>,
     ) -> SendBackOutcome {
-        self.handed = None;
-        let (current, kept) = match self.state() {
-            TaskState::Handed { current, kept, .. } => (current.clone(), *kept),
-            _ => return SendBackOutcome::Retry,
+        let TaskState::Handed { current, kept, .. } = self.state() else {
+            self.handed = None;
+            return SendBackOutcome::Retry;
         };
+        let (current, kept) = (current.clone(), *kept);
         self.send_backs = self.send_backs.saturating_add(1);
         if self.send_backs >= TASK_SEND_BACKS {
             if let Some(tier) = next_tier {
-                let (current, kept) = match kept_commit {
-                    Some(commit) => {
-                        self.kept = Some(commit.clone());
-                        (commit, true)
-                    }
-                    None => (current, kept),
-                };
                 self.escalated_tier = Some(tier);
                 self.escalations = self.escalations.saturating_add(1);
                 self.send_backs = 0;
-                self.enter(TaskState::NeedsSeat { current, kept });
+                self.reseat(current);
                 if let Some(of) = of {
                     self.sent_back = Some(Box::new((of, refused)));
                 }
                 return SendBackOutcome::Escalated;
             }
-            if let Some(commit) = kept_commit {
-                self.kept = Some(commit);
-            } else if kept {
-                self.kept.get_or_insert(current);
-            }
-            self.enter(TaskState::Stuck(crate::StuckOn(StuckOnKind::Repeats(
-                refused,
-            ))));
+            self.stick(crate::StuckOn(StuckOnKind::Repeats(refused)));
             return SendBackOutcome::Stuck;
         }
-        let next = if let Some(seat) = seat {
-            TaskState::Working {
+        if let Some(seat) = seat {
+            self.handed = None;
+            self.enter(TaskState::Working {
                 seat,
                 current,
                 kept,
-            }
+            });
         } else {
-            let (current, kept) = match kept_commit {
-                Some(commit) => {
-                    self.kept = Some(commit.clone());
-                    (commit, true)
-                }
-                None => (current, kept),
-            };
-            TaskState::NeedsSeat { current, kept }
-        };
-        self.enter(next);
+            self.reseat(current);
+        }
         if let Some(of) = of {
             self.sent_back = Some(Box::new((of, refused)));
         }
@@ -1251,6 +1273,9 @@ pub struct Handed {
     /// Worker files changed by submit-time formatting, as originally submitted.
     #[serde(default, skip_serializing_if = "Diff::is_empty")]
     pub originals: Diff,
+    /// Its changes on a commit, as [`Carrying::handed_edits`] keeps them, which its task goes on from wherever the result does not hold; none where it changed nothing the task writes.
+    #[serde(default)]
+    pub kept: Option<ReadCommit>,
     /// What it said with `done`.
     pub submitted: Submitted,
 }
@@ -1294,6 +1319,9 @@ impl fair_base::Parts<ObjectId> for Handed {
         self.on.parts(each);
         for file in self.diff.values().chain(self.originals.values()).flatten() {
             each(file.blob.object());
+        }
+        if let Some(kept) = &self.kept {
+            each(kept.id().object());
         }
     }
 }
@@ -1418,8 +1446,6 @@ pub(crate) struct Judged {
     discoveries: Vec<Discovery>,
     verdict: Verdict,
     merged: Option<ReadCommit>,
-    /// The worker's in-grant edits committed over the task's input when a worker result is sent back, so an escalated or unseated worker keeps them.
-    kept: Option<ReadCommit>,
     written: Vec<RepoPath>,
     /// Each carried unit's input digest from the work at the task's input.
     carried: BTreeMap<fair_layer::UnitKey, fair_base::Digest>,
@@ -1483,8 +1509,6 @@ pub(crate) struct BlockedUpstream {
     /// cites both a blocking upstream owner and a waiting downstream owner.
     pub(crate) extra_notes: Vec<(TaskId, crate::LayerWords)>,
     pub(crate) consumed_rows: Vec<Row>,
-    /// Its worker's edits in its grant, which it keeps while it waits.
-    pub(crate) kept: Option<ReadCommit>,
 }
 
 /// What a task's judge gives: a verdict, submit-time checks whose answers the task's record lacks, or an upstream block that grows/waits on the failing deliverable or sibling seam tile.
@@ -1549,9 +1573,6 @@ impl fair_base::Parts<ObjectId> for Judged {
         }
         if let Some(merged) = &self.merged {
             each(merged.id().object());
-        }
-        if let Some(kept) = &self.kept {
-            each(kept.id().object());
         }
     }
 }
@@ -1897,6 +1918,41 @@ impl Carrying {
             |_, seen, _| Ok(effective_grant(seen, run)),
         )
         .ok()
+    }
+
+    /// The edits a worker of `task` hands back, `diff` over `input` that `standing` holds, on a commit its task goes on from; none where it changed nothing the task writes. Its changes outside the task's grant, and of the tables no worker writes, are left out, unless the grant does not read or the language or a folder the host keeps takes none of the rest: then every change stays, for a later worker to mend.
+    ///
+    /// # Errors
+    /// Git does not read the input or write the commit.
+    pub fn handed_edits(
+        &self,
+        engine: &Engine,
+        repository: &Repository,
+        task: TaskId,
+        (input, standing): (&ReadCommit, &fair_project::Snapshot<'_>),
+        diff: &Diff,
+    ) -> Result<Option<ReadCommit>, CarryError> {
+        let slot = self.in_slot();
+        let stage = (slot.as_ref()).and_then(|slot| slot.change.stage_of(task, slot.tasks));
+        let (Some(stage), Some(grant)) = (stage, self.task_grant(engine, repository, task)) else {
+            return Ok(if diff.is_empty() {
+                None
+            } else {
+                Some(engine.keep_edits(repository, standing, input)?)
+            });
+        };
+        let granted = granted_edits(diff, &grant);
+        if granted.is_empty() {
+            return Ok(None);
+        }
+        let kept = match trees::brought(&repository.at(input)?, WrittenBy::Stage(stage), &granted) {
+            Ok(Ok(tree)) => engine.keep_edits(repository, &tree, input)?,
+            Ok(Err(_)) | Err(CarryError(Carried::Kept(_))) => {
+                engine.keep_edits(repository, standing, input)?
+            }
+            Err(error) => return Err(error),
+        };
+        Ok(Some(kept))
     }
 
     /// Builds the check tree and worker context for `task`'s standing workspace at `dir`.
@@ -2466,6 +2522,7 @@ impl StateRead<'_> {
             on: CheckOn::over(repository, current, &slot.change.parent)?,
             diff: Diff::new(),
             originals: Diff::new(),
+            kept: None,
             submitted: Submitted::default(),
         })
     }
@@ -3444,7 +3501,6 @@ fn stuck_verdict(task: TaskId, refused: Vec<crate::LayerWords>) -> JudgeOut {
         discoveries: Vec::new(),
         verdict: Verdict::Stuck { refused },
         merged: None,
-        kept: None,
         written: Vec::new(),
         carried: BTreeMap::new(),
         overlaps: Vec::new(),
@@ -3719,7 +3775,6 @@ fn blocked_behind(
         dep_tile_notes: routed.dep_tile_notes,
         extra_notes: routed.extra_notes,
         consumed_rows: routed.consumed_rows,
-        kept: None,
     }
 }
 
@@ -3856,6 +3911,19 @@ fn sibling_seam_block(
     }
 }
 
+/// What a worker wrote in `diff` that `grant` covers, but the tables no worker writes.
+fn granted_edits(diff: &Diff, grant: &[fair_base::RepoEntry]) -> Diff {
+    let tables = [
+        fair_propagate::Rows::path(),
+        RepoPath::from(&fair_base::DesignFile::Ties),
+    ];
+    (diff.iter())
+        .filter(|(path, _)| !tables.contains(path))
+        .filter(|(path, _)| grant.iter().any(|output| output.covers(path)))
+        .map(|(path, file)| (path.clone(), file.clone()))
+        .collect()
+}
+
 impl StateRead<'_> {
     /// Judges the result of `task` that waits in the state off the owner, its worker's handed workspace or what its transforms settled: merged with what the change accepted since it started, with each kind's derived files written over the merged tree, settled by its layer, granted, validated, its holds tested by direction but those a lift answered while the change ran, its stated rows written by its layer's `stated`, the results of its deliverable's checks on its tree read from the task's own record, owing those it holds none of, and what it wakes read, with each layer's work over the merged files and what each waiting task's units give and need.
     #[expect(
@@ -3918,40 +3986,13 @@ impl StateRead<'_> {
                 let owners_ahead: std::cell::Cell<Option<Box<BlockedUpstream>>> =
                     std::cell::Cell::new(None);
                 let by = WrittenBy::Stage(&stage);
-                // What the worker wrote in its grant, which a result sent back or parked keeps.
-                let in_grant = || -> Diff {
-                    (handed.diff.iter())
-                        .filter(|(path, _)| **path != fair_propagate::Rows::path())
-                        .filter(|(path, _)| **path != RepoPath::from(&fair_base::DesignFile::Ties))
-                        .filter(|(path, _)| grant.iter().any(|output| output.covers(path)))
-                        .map(|(path, file)| (path.clone(), file.clone()))
-                        .collect()
-                };
-                let keep_handed = || -> Result<Option<ReadCommit>, CarryError> {
-                    let in_grant = in_grant();
-                    if workerless || in_grant.is_empty() {
-                        return Ok(None);
-                    }
-                    match trees::brought(&input_tree, by, &in_grant) {
-                        Ok(Ok(tree)) => Ok(Some(engine.keep_edits(repository, &tree, current)?)),
-                        Ok(Err(_)) | Err(CarryError(Carried::Kept(_))) => Ok(None),
-                        Err(error) => Err(error),
-                    }
-                };
                 if !is_critic
                     && let Some(seam_check) = sibling_seam_block(
                         engine, &context, &accepted, &slot, input_at, task, &grant,
                     )?
                 {
                     match seam_check {
-                        SeamCheck::Stop(mut seam_out) => {
-                            match &mut seam_out {
-                                JudgeOut::Blocked(blocked) => blocked.kept = keep_handed()?,
-                                JudgeOut::Verdict(judged) => judged.kept = keep_handed()?,
-                                JudgeOut::OweChecks { .. } => {}
-                            }
-                            return Ok(seam_out);
-                        }
+                        SeamCheck::Stop(seam_out) => return Ok(seam_out),
                         SeamCheck::DeferredCycle(deferred) => {
                             deferred_seam_cycle = Some(deferred);
                         }
@@ -3968,7 +4009,6 @@ impl StateRead<'_> {
                     |mut refused: Vec<crate::LayerWords>| -> Result<JudgeOut, CarryError> {
                         if !workerless && let Some(mut blocked) = owners_ahead.take() {
                             blocked.refused.extend(refused);
-                            blocked.kept = keep_handed()?;
                             return Ok(JudgeOut::Blocked(blocked));
                         }
                         if let Some(deferred) = &deferred_seam_cycle {
@@ -3980,7 +4020,6 @@ impl StateRead<'_> {
                             combined.extend(refused);
                             refused = combined;
                         }
-                        let kept = keep_handed()?;
                         Ok(JudgeOut::Verdict(Box::new(Judged {
                             task,
                             discoveries: Vec::new(),
@@ -3990,7 +4029,6 @@ impl StateRead<'_> {
                                 Verdict::SentBack { refused }
                             },
                             merged: None,
-                            kept,
                             written: Vec::new(),
                             carried: BTreeMap::new(),
                             overlaps: Vec::new(),
@@ -4042,7 +4080,7 @@ impl StateRead<'_> {
                     {
                         return sent_back(outside);
                     }
-                    scoped = in_grant();
+                    scoped = granted_edits(&handed.diff, &grant);
                     if scoped.is_empty() {
                         return sent_back(outside);
                     }
@@ -4122,7 +4160,6 @@ impl StateRead<'_> {
                         discoveries: Vec::new(),
                         verdict: Verdict::Holds { advice: Vec::new() },
                         merged: None,
-                        kept: None,
                         written: Vec::new(),
                         carried: BTreeMap::new(),
                         overlaps: Vec::new(),
@@ -4254,7 +4291,7 @@ impl StateRead<'_> {
                         return Ok(answer);
                     };
                     let (Some(kept), Verdict::SentBack { refused }) =
-                        (&judged.kept, &mut judged.verdict)
+                        (&handed.kept, &mut judged.verdict)
                     else {
                         return Ok(answer);
                     };
@@ -4848,7 +4885,6 @@ impl StateRead<'_> {
                                                     dep_tile_notes: Vec::new(),
                                                     extra_notes: Vec::new(),
                                                     consumed_rows: Vec::new(),
-                                                    kept: keep_handed()?,
                                                 },
                                             )));
                                         }
@@ -5037,7 +5073,6 @@ impl StateRead<'_> {
                     discoveries: Vec::new(),
                     verdict: Verdict::Holds { advice },
                     merged: Some(merged_commit),
-                    kept: None,
                     written: changed.paths().cloned().collect(),
                     carried,
                     overlaps,
@@ -5134,7 +5169,7 @@ impl Carrying {
                 }
                 let mut free_seat = false;
                 state.tasks.update(task, &mut state.clock, |run| {
-                    match run.send_back(refused, held_seat, of, next_tier, judged.kept) {
+                    match run.send_back(refused, held_seat, of, next_tier) {
                         SendBackOutcome::Retry => {}
                         SendBackOutcome::Escalated => {
                             free_seat = true;
@@ -5152,13 +5187,8 @@ impl Carrying {
             Verdict::Stuck { refused } => {
                 let state = &mut self.state;
                 state.tasks.update(task, &mut state.clock, |run| {
-                    run.handed = None;
-                    if judged.kept.is_some() {
-                        run.kept = judged.kept;
-                    }
-                    let stuck = TaskState::Stuck(crate::StuckOn(StuckOnKind::Judged(refused)));
-                    said_stuck(change, task, &stuck, next);
-                    run.enter(stuck);
+                    run.stick(crate::StuckOn(StuckOnKind::Judged(refused)));
+                    said_stuck(change, task, run.state(), next);
                 });
                 let _ = state.seats.free_task(task, &mut state.clock);
             }
@@ -5541,7 +5571,6 @@ impl Carrying {
             dep_tile_notes,
             extra_notes,
             consumed_rows,
-            kept,
         } = blocked;
         let change_id = self.in_slot().map(|slot| slot.change.id);
         self.live.checks_asked.remove(&task);
@@ -5581,7 +5610,7 @@ impl Carrying {
             });
         }
         state.tasks.update(task, &mut state.clock, |run| {
-            run.handed = None;
+            let held = run.held_edits();
             run.sent_back = None;
             run.checks.clear();
             for consumed in &consumed_rows {
@@ -5591,7 +5620,7 @@ impl Carrying {
             }
             run.upstream_grew.extend(grew_tiles);
             run.reblocks = run.reblocks.saturating_add(1);
-            run.wait_with(kept);
+            run.wait_with(held);
         });
         let mut cycle_stuck = None;
         if let crate::slot::Slot::Running(change) = state.slot.edit(&mut state.clock)
@@ -5694,30 +5723,9 @@ impl Carrying {
         if !was.can_stick() {
             return false;
         }
-        let kept_from = match was {
-            TaskState::NeedsSeat {
-                current,
-                kept: true,
-            }
-            | TaskState::Working {
-                current,
-                kept: true,
-                ..
-            }
-            | TaskState::Handed {
-                current,
-                kept: true,
-                ..
-            } => Some(current.clone()),
-            _ => None,
-        };
         state.tasks.update(task, &mut state.clock, |run| {
-            if let Some(kept) = kept_from {
-                run.kept.get_or_insert(kept);
-            }
-            let stuck = TaskState::Stuck(on);
-            said_stuck(change, task, &stuck, next);
-            run.enter(stuck);
+            run.stick(on);
+            said_stuck(change, task, run.state(), next);
         });
         let _ = state.seats.free_task(task, &mut state.clock);
         true
@@ -7256,6 +7264,7 @@ mod brief_budget_tests {
             on,
             diff: BTreeMap::new(),
             originals: BTreeMap::new(),
+            kept: None,
             submitted: Submitted::default(),
         };
         assert!(handed.keeps(&doc_res));
