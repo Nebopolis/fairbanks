@@ -1,0 +1,149 @@
+# fair
+use std.sets
+use std.strings
+use language.base { FolderPath, Name, NodePath }
+use language.code { CodeIdent, CodePath }
+
+section names_a_folder_leaves_free
+
+const letters: text = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+fn is_word(raw: text) → bool = (
+  match strings.chars(raw)
+  | [] → false
+  | [@head, ...@rest] → (
+    strings.contains(letters, head) ∧ (∀ c ∈ rest · strings.contains(letters ++ "0123456789_", c))
+  )
+)
+
+fn word(raw: text) → Name? = (
+  match (starts_with(raw, "_"), is_word(raw), is_word("n" ++ raw))
+  | (true, _, true) → Name { text = "n" ++ raw }
+  | (false, true, _) → Name { text = raw }
+  | _ → none
+)
+
+fn numbered(taken: set[Name], last: Name) → Name ∈ Name where (
+  self ∉ taken
+  ∧ (
+    ∃ n ∈ int
+    · (
+      n ≥ 2
+      ∧ self.text = last.text ++ "_" ++ strings.decimal(n)
+      ∧ (∀ m ∈ 2 .. n - 1 · Name { text = last.text ++ "_" ++ strings.decimal(m) } ∈ taken)
+    )
+  )
+)
+
+fn claim(taken: set[Name], wanted: list[text]) → Name
+  | _, [] → Name { text = "unnamed" }
+  | @held, [@raw, ...@rest] → (
+    match word(raw)
+    | @n ∈ Name when n ∉ held → n
+    | @n ∈ Name when rest = [] → numbered(held, n)
+    | _ → claim(held, rest)
+  )
+  rule r_a_claimed_name_is_free_or_unnamed must then (
+    result ∉ taken ∨ result = Name { text = "unnamed" }
+  )
+
+fn taken_in(r: Reading, folder: FolderPath) → set[Name] = (
+  held_in(r, folder) ∪ held_in(r, FolderPath { steps = [] }) ∪ r.core
+)
+
+fn held_in(r: Reading, folder: FolderPath) → set[Name] = (
+  match lookup(r.held, folder) | none → {} | @names → names
+)
+
+fn candidates(snake: text?, rust: CodeIdent, module_name: text?, reach: LiftReach) → list[
+  text
+] = sets.dedupe(
+  match reach
+  | LiftReach.surface → (
+    written(snake)
+    ++ [rust.text]
+    ++ prefixed(module_name, written(snake))
+    ++ prefixed(module_name, [rust.text])
+  )
+  | LiftReach.inside → (
+    written(snake)
+    ++ prefixed(module_name, written(snake))
+    ++ [rust.text]
+    ++ prefixed(module_name, [rust.text])
+  )
+)
+
+fn written(raw: text?) → list[text] = match raw | none → [] | @one → [one]
+
+fn prefixed(head: text?, names: list[text]) → list[text] = (
+  match head | none → [] | @h → (each n ∈ names · h ++ "_" ++ n)
+)
+
+rule r_an_inside_item_steps_aside_by_its_module must then (
+  candidates("sym", CodeIdent { text = "Sym" }, "store", LiftReach.inside)
+  = ["sym", "store_sym", "Sym", "store_Sym"]
+  ∧ (
+    candidates("sym", CodeIdent { text = "Sym" }, "store", LiftReach.surface)
+    = ["sym", "Sym", "store_sym", "store_Sym"]
+  )
+)
+
+rule r_the_first_free_word_is_the_name must then (
+  claim({}, ["a", "b"]) = Name { text = "a" }
+  ∧ claim({ Name { text = "a" } }, ["a", "b"]) = Name { text = "b" }
+  ∧ claim({}, ["2a", "_b"]) = Name { text = "n_b" }
+  ∧ claim({}, ["é"]) = Name { text = "unnamed" }
+)
+
+rule r_a_taken_name_takes_a_number must then (
+  ∀ n ∈ Name
+  · (
+    claim({ Name { text = "a" }, Name { text = "a_2" } }, ["a"]) = n
+    ⇒ n.text ∉ { "a", "a_2", "unnamed" }
+  )
+)
+
+section module_paths
+
+fn module_text(path: CodePath) → text = strings.join(each s ∈ path.segments · s.text, "::")
+
+fn module_named(raw: text) → CodePath? ∈ CodePath? where (
+  match self
+  | none → true
+  | @path → raw ≠ "" ∧ path.segments ≠ [] ∧ (strings.contains(raw, "r#") ∨ module_text(path) = raw)
+)
+
+section how_a_node_names_another
+
+fn qualified(from: FolderPath, folder: FolderPath, n: Name) → NodePath = (
+  match from = folder
+  | true → NodePath { steps = [n.text] }
+  | false → NodePath { steps = folder.steps ++ [n.text] }
+)
+
+fn seen_from(from: FolderPath, node: NodePath) → NodePath = (
+  match take(node.steps, length(node.steps) - 1) = from.steps
+  | true → NodePath { steps = drop(node.steps, length(from.steps)) }
+  | false → node
+)
+
+fn param_names(own: list[text], taken: set[text]) → list[text] ∈ list[text] where (
+  length(self) = length(own)
+  ∧ sets.distinct(self)
+  ∧ (∀ n ∈ self · n ∉ taken)
+  ∧ (∀ at ∈ 0 .. length(own) - 1 · lengthens(nth(own, at), nth(self, at)))
+  ∧ (sets.distinct(own) ∧ (∀ n ∈ own · n ∉ taken) ⇒ self = own)
+)
+
+fn lengthens(own: text?, given_name: text?) → bool = (
+  match (own, given_name) | (@a ∈ text, @b ∈ text) → a = b ∨ starts_with(b, a ++ "_") | _ → false
+)
+
+fn written_names(receiver: bool, own: list[text], heads: set[text]) → list[text] = (
+  match receiver
+  | true → param_names(["this"] ++ (each raw ∈ own · param_text(raw)), heads)
+  | false → param_names(each raw ∈ own · param_text(raw), heads ∪ { "this" })
+)
+  rule r_no_parameter_hides_a_call must then ∀ n ∈ result · n ∉ heads
+
+fn param_text(raw: text) → text = match word(raw) | none → "input" | @n → n.text
