@@ -97,8 +97,8 @@ impl Settles {
         static JOBS: AtomicU32 = AtomicU32::new(0);
         let told = |name| Env::read::<Whole>(name).present().unwrap();
         let to = told("FAIR_TRACES").map(|Whole(folder)| {
-            let story = told("NEXTEST_TEST_NAME")
-                .map_or_else(|| std::process::id().to_string(), |Whole(name)| name);
+            let Whole(story) = told("NEXTEST_TEST_NAME")
+                .expect("only `cargo nextest` runs each story in a process of its own");
             let job = if carrying.state.tip.is_some() {
                 JOBS.load(Ordering::Relaxed)
             } else {
@@ -124,7 +124,7 @@ impl Settles {
     pub(super) fn landed(&mut self, owes_rows: Option<bool>, carrying: &Carrying) {
         let now = Stands::of(carrying);
         let came = match owes_rows {
-            // A land that git refused leaves its evidence owed.
+            // A land that git refused leaves its evidence owed, and findings that moved leave none to land.
             Some(owes) => (self.was.evidence && !now.evidence).then(|| {
                 let brings = vec![("findings_moved", false), ("rows_owed", owes)];
                 ("checks_landed", brings)

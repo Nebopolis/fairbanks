@@ -67,7 +67,7 @@ jobs:
             exit 0
           fi
           grep "^\[trace\] $trace:" "$trace.said" || { cat "$trace.said"; exit 1; }
-          departs=$(grep -E "^\[trace\] $trace: departs .* and 0 lines are no step" "$trace.said")
+          departs=$(grep -E "^\[trace\] $trace: departs .* and 0 lines are no step" "$trace.said") || exit 1
           echo "::warning title=A recorded settle departs from hosting.changes.settle_moves::${departs#*: }. The log lists each way."
 
   check-macos:
