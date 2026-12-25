@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 use std::num::{NonZeroU64, NonZeroUsize};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use clap::{ArgMatches, Args, FromArgMatches, Parser, Subcommand};
@@ -639,6 +639,28 @@ impl Folder {
     /// # Errors
     /// When a file under the folder cannot be read or written.
     pub fn answer(
+        &self,
+        opening: &Opening,
+        call: &ToolCall,
+        may_write: bool,
+        outlines: &dyn Outlines,
+    ) -> Result<ToolSaid, ProjectError> {
+        let said = self.said_of_read(opening, call, may_write, outlines)?;
+        Ok(said.without(self.left_out()?))
+    }
+
+    /// Each file of the design that does not parse, which every read of the design leaves out.
+    ///
+    /// # Errors
+    /// When the design's settings or ties table do not read.
+    pub fn left_out(&self) -> Result<Vec<PathBuf>, ProjectError> {
+        let at = self.at()?;
+        let unread = at.design().unread().iter();
+        Ok(unread.map(|file| self.dir.join(file.to_string())).collect())
+    }
+
+    /// The answer over the files that parse.
+    fn said_of_read(
         &self,
         opening: &Opening,
         call: &ToolCall,
