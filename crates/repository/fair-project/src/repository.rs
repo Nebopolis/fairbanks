@@ -281,7 +281,10 @@ impl Repository {
     }
 
     /// The view at HEAD, as [`Repository::head`] gives it, or `None` before the first commit.
-    pub(crate) fn head_born(&self) -> Result<Option<ViewCommit>, ProjectError> {
+    ///
+    /// # Errors
+    /// When git fails.
+    pub fn head_born(&self) -> Result<Option<ViewCommit>, ProjectError> {
         match self.reader.git.head().git()?.commit {
             Some(code) => self.read_of(&ProjectCommit::of(code)).map(Some),
             None => Ok(None),
