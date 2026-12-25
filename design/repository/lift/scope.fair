@@ -1,0 +1,160 @@
+# fair
+use std.graph
+use std.sets
+use language { Design }
+use language.base { FolderPath, Name, NodePath, RepoDir, RepoPath, Unreadable }
+use language.code { CodeBodiesKind, CodeFiles, CodeIdent, CodePath, ItemKey, ItemKind }
+use language.code { Outside }
+use language.ties { TiesAt }
+
+section what_a_lift_reads
+
+enum Scope =
+  | file { file: RepoPath }
+  | module { package: RepoDir, module: CodePath }
+  | krate { package: RepoDir }
+  | workspace { dir: RepoDir }
+
+record PackageRead {
+  snake_name: text,
+  workspace: RepoDir?,
+  proc_macro: bool,
+  by_path: set[RepoDir],
+  modules: map[RepoPath, CodePath],
+  declared: DeclaredCrate?
+}
+
+record DeclaredCrate { folder: FolderPath, ties_only: bool, imports: set[FolderPath] }
+
+record ItemRead {
+  kind: ItemKind,
+  package: RepoDir,
+  module: CodePath,
+  name: CodeIdent,
+  snake: text?,
+  snake_ident: text,
+  type_params: list[Name],
+  module_name: text?,
+  exported: bool,
+  declared: bool,
+  public: bool,
+  test: bool,
+  acts: bool,
+  serde_plumbing: bool,
+  shape: ShapeRead?,
+  owner: ItemKey?,
+  owner_snake: text,
+  op_of: OpOf?
+}
+
+record OpOf { trait: ItemKey, method: ItemKey, name: CodeIdent, for: ItemKey? }
+
+enum HeldKind = type_node | interface_node | op_node | other_node
+record HeldNode { node: NodePath, kind: HeldKind }
+
+record Reading {
+  items: map[ItemKey, ItemRead],
+  packages: map[RepoDir, PackageRead],
+  members: map[RepoDir, list[RepoDir]],
+  package_of: map[RepoPath, RepoDir],
+  tied: map[ItemKey, list[HeldNode]],
+  held: map[FolderPath, set[Name]],
+  core: set[Name],
+  declares_kinds: bool,
+  bodies: CodeBodiesKind,
+  uses: set[graph.edge[ItemKey]],
+  names: set[graph.edge[ItemKey]],
+  hidden_names: set[graph.edge[ItemKey]],
+  workspaces: map[RepoDir, FolderPath]
+} where (
+  (∀ key ∈ sets.keys(tied) · lookup(tied, key) ≠ []) ∧ (bodies = CodeBodiesKind.unread ⇒ uses = {})
+)
+
+fn reading_of(
+  code: CodeFiles,
+  design: Design,
+  ties: TiesAt,
+  scope: LiftScope,
+  kinds: LiftKinds,
+  outside: Outside?
+) → Result[Reading, Unreadable] ∈ Result[Reading, Unreadable] where (
+  match self
+  | Result.err { etc } → true
+  | Result.ok { value = @r } → (
+    (∀ key ∈ ItemKey · key ∈ sets.keys(r.tied) ⇔ ties.ties_item(key))
+    ∧ (outside = none ⇒ r.bodies = CodeBodiesKind.unread)
+  )
+)
+
+section which_packages_a_scope_names
+
+fn scope_packages(r: Reading, scope: Scope) → list[RepoDir]
+  | @r, Scope.file { @file } → (match lookup(r.package_of, file) | none → [] | @dir → [dir])
+  | @r, Scope.module { @package, etc } → packages_among(r, [package])
+  | @r, Scope.krate { @package } → packages_among(r, [package])
+  | @r, Scope.workspace { @dir } → (
+    match lookup(r.members, dir) | none → [] | @members → packages_among(r, members)
+  )
+
+fn packages_among(r: Reading, dirs: list[RepoDir]) → list[RepoDir] = (
+  each dir ∈ dirs where lookup(r.packages, dir) ≠ none · dir
+)
+
+fn scope_refusal(r: Reading, scope: Scope) → Unlifted?
+  | @r, Scope.file { @file } when lookup(r.package_of, file) = none → Unlifted.no_source {
+    path = file
+  }
+  | @r, Scope.file { @file } when (
+    match lookup(r.package_of, file) | none → false | @dir → ¬ loads(r, dir, scope)
+  ) → Unlifted.unloaded { path = file }
+  | @r, Scope.module { @package, etc } when (
+    lookup(r.packages, package) = none
+  ) → Unlifted.no_package { dir = package }
+  | @r, Scope.module { @package, @module } when ¬ loads(r, package, scope) → Unlifted.no_module {
+    dir = package,
+    module
+  }
+  | @r, Scope.krate { @package } when lookup(r.packages, package) = none → Unlifted.no_package {
+    dir = package
+  }
+  | @r, Scope.workspace { @dir } when lookup(r.members, dir) = none → Unlifted.no_workspace { dir }
+  | _, _ → none
+  rule r_a_scope_is_read_where_its_package_loads_a_file_of_it must when ¬ (
+    scope is Scope.workspace
+  ) then (
+    result = none
+    ⇔ (
+      scope_packages(r, scope) ≠ []
+      ∧ (∀ package ∈ scope_packages(r, scope) · loads(r, package, scope))
+    )
+  )
+
+fn loads(r: Reading, package: RepoDir, scope: Scope) → bool = (
+  match (lookup(r.packages, package), scope)
+  | (none, _) → false
+  | (@p ∈ PackageRead, Scope.file { @file }) → lookup(p.modules, file) ≠ none
+  | (@p ∈ PackageRead, Scope.module { @module, etc }) → (
+    ∃ file ∈ sets.keys(p.modules)
+    · match lookup(p.modules, file) | none → false | @at → is_under(at, module)
+  )
+  | _ → true
+)
+
+fn is_under(at: CodePath, module: CodePath) → bool = (
+  take(at.segments, length(module.segments)) = module.segments
+)
+
+fn in_scope(r: Reading, scope: Scope, key: ItemKey) → bool = (
+  match lookup(r.items, key)
+  | none → false
+  | @item → (
+    item.package ∈ scope_packages(r, scope)
+    ∧ (match lookup(r.packages, item.package) | none → false | @p → ¬ p.proc_macro)
+    ∧ (
+      match scope
+      | Scope.file { @file } → file.steps = key.path
+      | Scope.module { @module, etc } → is_under(item.module, module)
+      | _ → true
+    )
+  )
+)

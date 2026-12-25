@@ -1,0 +1,142 @@
+# fair
+use std.graph
+use std.sets
+use hosting.layers { PartRead }
+use language.base { NodeKey }
+use language.code { ItemKind }
+use language.ties { CodeRole }
+
+section module_order
+
+fn intra_crate_dag(imports: set[graph.edge[path]], declares: set[graph.edge[path]]) → set[
+  graph.edge[path]
+] ∈ set[graph.edge[path]] where (
+  self ⊆ imports ∖ declares
+  ∧ (∀ e ∈ self · ¬ is_crate_root(e.to))
+  ∧ (graph.acyclic(declares) ⇒ graph.acyclic(self ∪ declares))
+  ∧ (
+    ∀ e ∈ imports ∖ (self ∪ declares)
+    · is_crate_root(e.to) ∨ is_crate_root(e.from) ∨ e.from ∈ graph.reach(self ∪ declares, { e.to })
+  )
+)
+
+fn waits_in_the_crate(
+  file: path,
+  imports: set[graph.edge[path]],
+  declares: set[graph.edge[path]]
+) → set[path] = (
+  graph.next_of(declares, file) ∪ graph.next_of(intra_crate_dag(imports, declares), file)
+)
+  rule r_no_module_waits_on_itself must then graph.acyclic(declares) ⇒ file ∉ result
+
+section unit_waits
+
+fn reads_node(layer: CodeLayer, answered: bool) → PartRead?
+  | CodeLayer.module_map, true → PartRead.presence
+  | CodeLayer.module_map, false → PartRead.content
+  | CodeLayer.skeleton, _ → PartRead.presence
+  | CodeLayer.bodies, true → PartRead.stamped
+  | CodeLayer.bodies, false → PartRead.content
+  | _, _ → none
+  rule r_a_layer_reads_an_answered_node_s_text_no_more must then (
+    answered ⇒ result ≠ PartRead.content
+  )
+
+fn skeleton_waits_on(krate: Crate, file: path, children: set[path]) → set[NodeKey] = (
+  krate.unplaced_nodes()
+  ∪ (
+    each n ∈ krate.nodes
+    where (
+      placed(n, has_pub_boundary(krate.nodes))
+      ∧ (
+        ¬ sets.disjoint(krate.placed_in(n.key), children ∪ { file })
+        ∨ (is_crate_root(file) ∧ (∀ r ∈ krate.rows · r.file = file ⇒ r.role = CodeRole.tests))
+      )
+    )
+    · n.key
+  )
+)
+
+rule r_no_copy_is_cut_before_every_node_has_its_place must then (
+  ∀ k ∈ Crate · ∀ f ∈ path · ∀ cs ∈ set[path] · k.unplaced_nodes() ⊆ skeleton_waits_on(k, f, cs)
+)
+
+rule r_a_copy_waits_on_the_places_of_its_own_nodes must then (
+  ∀ k ∈ Crate
+  · (
+    ∀ n ∈ k.nodes
+    · (
+      ∀ f ∈ k.placed_in(n.key)
+      · (
+        ∀ children ∈ set[path]
+        · (
+          placed(n, has_pub_boundary(k.nodes))
+          ⇒ n.key ∈ skeleton_waits_on(k, f, children) ∧ n.key ∈ skeleton_waits_on(k, main_rs, { f })
+        )
+      )
+    )
+  )
+)
+
+rule r_a_root_with_nothing_of_its_own_waits_on_the_whole_map must then (
+  ∀ k ∈ Crate
+  · (
+    ∀ n ∈ k.nodes
+    · (
+      placed(n, has_pub_boundary(k.nodes)) ∧ (∀ r ∈ k.rows · r.file ≠ lib_rs)
+      ⇒ n.key ∈ skeleton_waits_on(k, lib_rs, {})
+    )
+  )
+)
+
+fn upstream_needs(own: NodeKey, siblings: set[NodeKey], uses: set[graph.edge[NodeKey]]) → set[
+  NodeKey
+] = (
+  graph.reach(uses, { own } ∪ (each e ∈ uses where e.from ∈ siblings ∧ e.to ∉ siblings · e.to))
+  ∖ { own }
+)
+
+rule r_a_crate_waits_on_all_it_and_its_workspace_build_on must then (
+  ∀ own ∈ NodeKey
+  · (
+    ∀ siblings ∈ set[NodeKey]
+    · (
+      ∀ uses ∈ set[graph.edge[NodeKey]]
+      · (
+        ∀ e ∈ uses
+        · (
+          e.from = own
+          ∨ e.from ∈ upstream_needs(own, siblings, uses)
+          ∨ (e.from ∈ siblings ∧ e.to ∉ siblings)
+          ⇒ e.to = own ∨ e.to ∈ upstream_needs(own, siblings, uses)
+        )
+      )
+    )
+  )
+)
+
+fn comments_wait_on_root(file: path, root: path, crate_lines: int) → bool = (
+  file ≠ root ∧ crate_lines > comments_room
+)
+  rule r_the_crate_s_story_is_written_first must then file = root ⇒ ¬ result
+
+section source_edits
+
+record ItemPrint { symbol: text, kind: ItemKind, print: text }
+
+fn shapes_moved(was: set[ItemPrint], after: set[ItemPrint]) → set[text] = (
+  each i ∈ sets.sym_diff(was, after) where referable(i.kind) · i.symbol
+)
+
+rule r_a_moved_item_wakes_its_readers_and_a_standing_one_does_not must then (
+  ∀ i ∈ ItemPrint
+  · (
+    ∀ rest ∈ set[ItemPrint]
+    · shapes_moved(rest, rest) = {} ∧ (shapes_moved({}, { i }) = {} ⇔ ¬ referable(i.kind))
+  )
+)
+
+fn removal_carries_back(file: path, roots_on_disk: set[path]) → bool = (
+  under(file, "src") ∧ ¬ is_crate_root(file) ∧ (∃ r ∈ roots_on_disk · is_crate_root(r))
+)
+  rule r_a_lost_crate_root_is_put_back must then result ⇒ ¬ is_crate_root(file) ∧ roots_on_disk ≠ {}

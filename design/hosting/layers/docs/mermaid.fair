@@ -1,0 +1,213 @@
+# fair
+use language { DocDiagrams, DocFlowEdge, DocMachine, DocTypeRelation }
+use language.base { NodeKey }
+
+section diagram_scaffolds
+
+enum ScaffoldKind =
+  | state_diagram { of: DocMachine }
+  | class_diagram { of: set[DocTypeRelation] }
+  | flowchart { of: set[DocFlowEdge] }
+fn scaffolds_for(d: DocDiagrams, scope: set[NodeKey]?) → set[ScaffoldKind] = (
+  (
+    each m ∈ d.machines
+    where in_scope(scope, m.key) ∧ (m.states ≠ [] ∨ m.transitions > 0)
+    · ScaffoldKind.state_diagram { of = m }
+  )
+  ∪ (
+    match (each t ∈ d.types where in_scope(scope, t.key) · t)
+    | @ts when length(ts) ≥ 2 ∧ (∃ t ∈ ts · t.edges ≠ {}) → {
+      ScaffoldKind.class_diagram { of = ts }
+    }
+    | _ → {}
+  )
+  ∪ (
+    match (each f ∈ d.flows where in_scope(scope, f.from) ∨ in_scope(scope, f.to) · f)
+    | @fs when length(fs) ≥ 2 → { ScaffoldKind.flowchart { of = fs } }
+    | _ → {}
+  )
+)
+fn in_scope(scope: set[NodeKey]?, key: NodeKey) → bool = (
+  match scope | none → true | @keys → key ∈ keys
+)
+
+rule r_a_diagram_is_offered_only_for_what_is_in_scope must then (
+  ∀ d ∈ DocDiagrams · scaffolds_for(d, {}) = {}
+)
+
+section diagram_checks
+
+enum DiagramProblem =
+  | empty
+  | unknown_header
+  | no_content
+  | raw_html
+  | open_quote
+  | stray_end
+  | stray_brace
+  | bare_parens
+  | missing_end
+  | missing_brace
+
+record DiagramLine {
+  first_word: text,
+  open_quote: bool,
+  raw_html: bool,
+  bare_flow_parens: bool,
+  braces: int
+}
+record DiagramScan {
+  open: (int where self ≥ 0) = 0,
+  braces: (int where self ≥ 0) = 0,
+  found: set[DiagramProblem] = {}
+}
+
+const block_openers: set[text] = {
+  "subgraph",
+  "alt",
+  "opt",
+  "loop",
+  "par",
+  "critical",
+  "break",
+  "rect",
+  "box"
+}
+const valid_headers: set[text] = {
+  "flowchart",
+  "graph",
+  "sequenceDiagram",
+  "stateDiagram-v2",
+  "stateDiagram",
+  "classDiagram",
+  "erDiagram",
+  "gantt",
+  "pie",
+  "gitGraph",
+  "mindmap",
+  "timeline",
+  "journey",
+  "quadrantChart",
+  "requirementDiagram",
+  "C4Context",
+  "C4Container",
+  "C4Component",
+  "C4Dynamic",
+  "C4Deployment",
+  "sankey-beta",
+  "xychart-beta",
+  "block-beta",
+  "packet-beta",
+  "kanban",
+  "architecture-beta"
+}
+
+fn scan_line(s: DiagramScan, l: DiagramLine) → DiagramScan = DiagramScan {
+  open = (
+    match l.first_word
+    | @w when w ∈ block_openers → s.open + 1
+    | "end" when s.open > 0 → s.open - 1
+    | _ → s.open
+  ),
+  braces = match s.braces + l.braces | @b when b < 0 → 0 | @b → b,
+  found = s.found ∪ (each p ∈ DiagramProblem where line_has(s, l, p) · p)
+}
+fn line_has(s: DiagramScan, l: DiagramLine, p: DiagramProblem) → bool
+  | _, _, DiagramProblem.raw_html → l.raw_html
+  | _, _, DiagramProblem.open_quote → l.open_quote
+  | _, _, DiagramProblem.stray_end → l.first_word = "end" ∧ s.open = 0
+  | _, _, DiagramProblem.stray_brace → s.braces + l.braces < 0
+  | _, _, DiagramProblem.bare_parens → l.bare_flow_parens
+  | _, _, _ → false
+fn scanned(s: DiagramScan, ls: list[DiagramLine]) → DiagramScan
+  | @s, [] → s
+  | @s, [@l, ...@rest] → scanned(scan_line(s, l), rest)
+
+fn validate_one_block(block: list[DiagramLine]) → set[DiagramProblem]
+  | [] → { DiagramProblem.empty }
+  | [@head, etc] when head.first_word ∉ valid_headers → { DiagramProblem.unknown_header }
+  | [_] → { DiagramProblem.no_content }
+  | [_, ...@rest] → (
+    match scanned(DiagramScan {}, rest)
+    | @end → (
+      end.found
+      ∪ (match end.open > 0 | true → { DiagramProblem.missing_end } | false → {})
+      ∪ (match end.braces > 0 | true → { DiagramProblem.missing_brace } | false → {})
+    )
+  )
+  rule an_accepted_diagram_has_a_known_header must then (
+    result = {} ⇒ (match first(block) | none → false | @head → head.first_word ∈ valid_headers)
+  )
+
+rule r_a_block_and_its_end_balance must then (
+  ∀ s ∈ DiagramScan
+  · (
+    ∀ a, b ∈ DiagramLine
+    · (
+      a.first_word ∈ block_openers ∧ b.first_word = "end"
+      ⇒ (
+        scan_line(scan_line(s, a), b).open = s.open
+        ∧ (
+          DiagramProblem.stray_end
+          ∉ scan_line(DiagramScan { ...scan_line(s, a), found = {} }, b).found
+        )
+      )
+    )
+  )
+)
+rule r_a_brace_and_its_close_balance must then (
+  ∀ s ∈ DiagramScan
+  · (
+    ∀ a, b ∈ DiagramLine
+    · a.braces ≥ 0 ∧ b.braces = 0 - a.braces ⇒ scan_line(scan_line(s, a), b).braces = s.braces
+  )
+)
+rule r_a_problem_once_found_stays_found must then (
+  ∀ s ∈ DiagramScan · ∀ l ∈ DiagramLine · s.found ⊆ scan_line(s, l).found
+)
+
+rule r_a_plain_diagram_passes must then (
+  ∀ head, l ∈ DiagramLine
+  · (
+    head.first_word ∈ valid_headers
+    ∧ ¬ l.open_quote
+    ∧ ¬ l.raw_html
+    ∧ ¬ l.bare_flow_parens
+    ∧ l.first_word ≠ "end"
+    ⇒ (
+      validate_one_block([head, l])
+      = (
+        (match l.first_word ∈ block_openers | true → { DiagramProblem.missing_end } | false → {})
+        ∪ (
+          match l.braces
+          | 0 → {}
+          | @b when b > 0 → { DiagramProblem.missing_brace }
+          | _ → { DiagramProblem.stray_brace }
+        )
+      )
+    )
+  )
+)
+rule r_a_machine_two_flows_and_related_types_are_drawn must then (
+  ∀ m ∈ DocMachine
+  · (
+    ∀ f, g ∈ DocFlowEdge
+    · (
+      ∀ t, u ∈ DocTypeRelation
+      · (
+        m.states ≠ [] ∧ t.edges ≠ {} ∧ t.key ≠ u.key ∧ f.from ≠ g.from
+        ⇒ (
+          match scaffolds_for(
+            DocDiagrams { machines = [m], types = [t, u], flows = [f, g] },
+            { m.key, f.from, g.from, t.key, u.key }
+          )
+          | @drawn → (
+            ScaffoldKind.state_diagram { of = m } ∈ drawn
+            ∧ ScaffoldKind.flowchart { of = { f, g } } ∈ drawn
+            ∧ ScaffoldKind.class_diagram { of = { t, u } } ∈ drawn
+          )
+        )
+      )
+    )
+  )
+)

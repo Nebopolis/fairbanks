@@ -1,0 +1,35 @@
+[package]
+name = "fair-target-code"
+description = "The code target: module maps, skeletons, bodies and tying, for Rust"
+license = "AGPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# What its indexer printed, shown as the tool's words.
+fair-os = { workspace = true }
+# Node keys, paths, finding codes and a model's tier.
+fair-base = { workspace = true }
+# The crate and workspace kinds' declarations, a crate's nodes and its folders' imports.
+fair-lang = { workspace = true }
+# Code reading: a crate's items, their fingerprints and names' case, an item's row cell, its index, and its manifest read and written.
+fair-code = { path = "../../code/fair-code" }
+# The layer contract the target implements.
+fair-layer = { path = "../fair-layer" }
+# Whether a verify's agents write a crate's tests, which of its modules are theirs, and which items its integration tests name.
+fair-rust-tests = { path = "../fair-rust-tests" }
+# The roles of the tie rows the target reads, writes and judges.
+fair-ties = { path = "../../code/fair-ties" }
+
+[dev-dependencies]
+# In-memory file trees for code target tests.
+fair-base = { workspace = true, features = ["fixtures"] }
+# The tests' files, written and read as text of their own.
+fair-form = { workspace = true, features = ["fixtures"] }
+# A design folder on disk, read as a project.
+fair-project = { path = "../../repository/fair-project" }
+
+[lints]
+workspace = true

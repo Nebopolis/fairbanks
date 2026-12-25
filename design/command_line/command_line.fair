@@ -1,0 +1,114 @@
+# fair
+via deliver.code { path = "../crates/host/fairbanks", adopted = true, lang = rust }
+use std.cli
+use language.base { CheckEnd, JobHash, NamedPath, check_exit_code }
+
+section commands
+
+pub enum Command =
+  | design { op: DesignOp via cli.positional }
+  | lift { ...LiftArgs }
+  | commit { message: text?, paths: list[NamedPath] via cli.positional }
+  | check { ...CheckArgs }
+  | attention
+  | why { at: FileLine via cli.positional }
+  | orphans { remove: JobHash? }
+  | mcp { carry: text?, check: bool }
+  | serve { ...ServeArgs }
+  | version
+  via cli.program { name = "fairbanks" }
+
+pub fn reads_design(command: Command) → bool
+  | Command.design { op = DesignOp.reference { etc } } → false
+  | Command.design { etc } → true
+  | Command.check { etc } → true
+  | Command.lift { @what, etc } → what = LiftWhat.normalize
+  | _ → false
+
+section exit_codes
+
+pub type ExitCode = int where self ∈ 0 .. 2
+pub enum Line = empty | misread | asks_help | asks_version | asks { command: Command }
+pub enum Error = host | plugin | call | said
+const error_line: template[ErrorSaid] = "fairbanks: {error}"
+record ErrorSaid { error: text }
+pub fn error_text(error: text) → text = error_line { error }
+
+pub record Found {
+  protocol_agrees: bool,
+  design: DesignRead?,
+  topic_known: bool,
+  lifted: Result[set[path], Error],
+  carried: Carried,
+  served: ServeState,
+  failed: Error?
+}
+
+pub fn main(line: Line, found: Found) → ExitCode
+  | Line.asks { command = Command.check { etc } }, Found { protocol_agrees = false, etc } → 2
+  | _, Found { protocol_agrees = false, etc } → 1
+  | { Line.empty, Line.misread }, _ → 2
+  | { Line.asks_help, Line.asks_version }, _ → 0
+  | Line.asks { @command }, _ → run(command, found)
+  rule the_plugins_version_is_read_first_then_the_line must then (
+    match found.protocol_agrees
+    | false → result ≠ 0 ∧ (result = 2 ⇔ line is asks { @command } ∧ command is check)
+    | true → (
+      (line ∈ { Line.empty, Line.misread } ⇒ result = 2)
+      ∧ (line ∈ { Line.asks_help, Line.asks_version } ⇒ result = 0)
+    )
+  )
+  rule no_design_never_passes must then (
+    line is asks { @command } ∧ reads_design(command) ∧ found.design = none ⇒ result ≠ 0
+  )
+  rule a_serve_that_served_nothing_fails must then (
+    line is asks { @command } ∧ command is serve ∧ found.served = ServeState.failed ⇒ result = 1
+  )
+  rule two_is_a_line_that_asks_nothing_or_a_check_with_no_verdict must then (
+    result = 2
+    ⇒ line ∈ { Line.empty, Line.misread } ∨ (line is asks { @command } ∧ command is check)
+  )
+  rule a_command_that_reads_no_design_passes_without_one must when (
+    found.protocol_agrees
+    ∧ found.topic_known
+    ∧ found.failed = none
+    ∧ found.carried ≠ Carried.unread
+    ∧ found.served = ServeState.finished
+  ) then (
+    line is asks { @command } ∧ ¬ reads_design(command) ∧ found.lifted is ok { @value } ∧ value ≠ {}
+    ⇒ result = 0
+  )
+
+fn run(command: Command, found: Found) → ExitCode
+  | Command.design { op = @design_op }, _ → `exit`(
+    run_design(design_op, found.design, found.topic_known)
+  )
+  | Command.lift { @what, etc }, _ → `exit`(lift(what, found.design ≠ none, found.lifted))
+  | Command.check { @name, @words, @work_limit, @timeline_limit, etc }, _ → exit_of_check(
+    run_check(name, words, prover_limits(work_limit, timeline_limit), checks_of(found.design))
+  )
+  | Command.mcp { @check, etc }, _ when mcp(found.carried, check) = McpDoes.fail → 1
+  | Command.serve { etc }, _ when found.served ≠ ServeState.finished → 1
+  | _, _ → (match found.failed | none → 0 | _ → 1)
+
+fn checks_of(design: DesignRead?) → set[text]? = match design | none → none | @read → read.checks
+
+fn `exit`(ended: Result[bool, Error]) → ExitCode
+  | Result.ok { value = true } → 0
+  | _ → 1
+
+fn exit_of_check(ended: Result[CheckEnd, Error]) → ExitCode
+  | Result.ok { @value } → check_exit_code(value)
+  | Result.err { etc } → 2
+
+pub fn error_of_io(has_words_of_its_own: bool) → Error
+  | true → Error.said
+  | false → Error.host
+
+section version_text
+
+record Release { package: text, commit: text }
+const release_version: template[Release] = "{package} ({commit})"
+pub fn version(package: text, release: bool, commit: text?) → text
+  | _, true, @known when known ≠ none → release_version { package, commit = known }
+  | _, _, _ → package

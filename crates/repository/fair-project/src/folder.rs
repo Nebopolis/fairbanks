@@ -1,5 +1,5 @@
 //! A project read from a design folder on disk, in a repository or outside
-//! one: the folder's files under `design/`, and the rest read, as it is
+//! one: the folder's files under the design folder, and the rest read, as it is
 //! asked, from the top of the git checkout that holds the folder, or outside
 //! one from the folder that holds it. A walk enters neither git's folder, the
 //! runtime folder, the folders the caller leaves out, nor the folders a
@@ -563,7 +563,7 @@ fn checkout_of(dir: &Path) -> Result<Result<(PathBuf, RepoDir), NoBase>, Project
 struct Sited {
     /// The top of the git checkout that holds the folder; outside one, and for a folder that is a checkout's top itself, the folder that holds it.
     top: Option<PathBuf>,
-    /// Where the folder lies under `top`; `design/` where `top` is the folder that holds it.
+    /// Where the folder lies under `top`; the design folder where `top` is the folder that holds it.
     home: DesignHome,
     /// HEAD's tree of the checkout whose top is `top`; none outside one and before the first commit.
     head: Option<Arc<TreeFiles>>,

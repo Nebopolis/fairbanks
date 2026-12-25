@@ -1,0 +1,225 @@
+# fair
+use std.sets
+use std.strings { contains }
+use language { CheckCode, Design, Finding }
+use language.base {
+  CitedText,
+  InDeliverable,
+  NodeKey,
+  RepoDir,
+  RepoEntry,
+  RepoPath,
+  cited_text_empty
+}
+
+section laws_of_the_edge
+
+rule r_a_cause_has_one_kind_of_row must then (
+  ∀ a, b, cause ∈ text · starts_with(cause, a) ∧ starts_with(cause, b) ⇒ heads_clash(a, b)
+)
+
+rule r_a_layer_reads_upstream_what_runs_before_it must then (
+  ∀ first_run, then_run ∈ LayerFacts
+  · (
+    ∀ name ∈ language.LayerName
+    · (
+      (
+        name ∈ first_run.upstream
+        ⇒ breaks_kind(
+          [first_run, then_run],
+          [],
+          Laid.upstream { layer = first_run.name, up = name }
+        )
+      )
+      ∧ (
+        first_run.name ≠ then_run.name
+        ⇒ ¬ breaks_kind(
+          [first_run, then_run],
+          [],
+          Laid.upstream { layer = then_run.name, up = first_run.name }
+        )
+      )
+    )
+  )
+)
+
+rule r_a_layer_that_holds_docs_to_a_standard_runs_checks_that_see_them must then (
+  ∀ facts ∈ LayerFacts
+  · (
+    facts.runs_docs ∧ ¬ breaks_kind([facts], [], Laid.runs_docs_invalid { layer = facts.name })
+    ⇒ facts.runs_checks ∧ ¬ facts.defers_doc_lints
+  )
+)
+
+rule r_a_derive_is_run_again_where_its_own_file_changes must then (
+  ∀ folder ∈ RepoDir
+  · (
+    ∀ file ∈ InDeliverable
+    · (
+      match path_under(folder, file).steps
+      | @changed → lies_in(".fair", changed) ∨ touches_derived(changed, [file])
+    )
+  )
+)
+
+rule r_a_design_edit_reaches_every_derive must then (
+  ∀ file ∈ text · ∀ files ∈ list[InDeliverable] · touches_derived("design/" ++ file, files)
+)
+
+section laws_of_paths
+
+rule r_two_stages_keep_nothing_in_one_place must then (
+  ∀ folder ∈ text
+  · (
+    ∀ a, b ∈ StageKey
+    · stage_part(folder, a) = stage_part(folder, b) ⇒ a.deliverable = b.deliverable
+  )
+)
+
+rule r_a_folder_covers_each_file_placed_in_it must then (
+  ∀ dir ∈ RepoDir
+  · ∀ file ∈ InDeliverable · entry_covers(RepoEntry.dir { dir }, path_under(dir, file))
+)
+
+rule r_overlap_is_mutual must then (
+  ∀ a, b ∈ text · (overlap(a, b) ⇔ overlap(b, a)) ∧ (lies_in(a, b) ⇒ overlap(a, b))
+)
+
+section laws_of_a_task
+
+rule r_only_an_import_lands_unchecked must then (
+  ∀ way ∈ Direction · way.runs_checks() ∨ (way.is_outward() ∧ way ≠ Direction.carry)
+)
+
+rule r_a_deferred_forbid_is_lowered_where_its_table_names_it must then (
+  ∀ key ∈ text
+  · (
+    match (
+      lowered(LintEntry { section = "workspace.lints.clippy", key, level = "forbid" }).level
+      = "warn"
+    )
+    | @eased → eased ⇔ "clippy::" ++ key ∈ DEFERRED_DOC_LINTS
+  )
+)
+
+rule r_lowering_leaves_every_other_entry must then (
+  ∀ one ∈ LintEntry
+  · (
+    lowered(one) ≠ one
+    ⇒ (
+      one.level = "forbid"
+      ∧ lowered(one) = LintEntry { ...one, level = "warn" }
+      ∧ (
+        one.section
+        ∈ { "lints.rust", "lints.clippy", "workspace.lints.rust", "workspace.lints.clippy" }
+      )
+    )
+  )
+)
+
+section laws_of_words_and_rows
+
+rule r_an_appendix_added_is_read_with_what_was_there must then (
+  ∀ brief ∈ BriefText
+  · (
+    ∀ name ∈ Appendix
+    · (
+      ∀ text ∈ CitedText
+      · (
+        ¬ cited_text_empty(text)
+        ⇒ (
+          (∃ one ∈ brief.add_to(name, text).appendices · one.0 = name)
+          ∧ (∀ held ∈ brief.appendices · held.0 ≠ name ⇒ held ∈ brief.add_to(name, text).appendices)
+        )
+      )
+    )
+  )
+)
+
+rule r_a_reviewer_sees_each_row_of_a_place_it_touches must then (
+  ∀ seen ∈ Seen
+  · (
+    ∀ node ∈ NodeKey
+    · (
+      seen.shown_for(RowAt.node { key = node }, { node }, {})
+      ∧ (seen.shown_for(RowAt.node { key = node }, {}, {}) ⇔ seen = Seen.always)
+      ∧ (seen.shown_for(RowAt.nothing, { node }, {}) ⇔ seen ≠ Seen.by_place)
+    )
+  )
+)
+
+rule r_a_reviewer_sees_each_row_of_a_file_it_touches must then (
+  ∀ seen ∈ Seen
+  · (
+    ∀ file ∈ RepoPath
+    · (
+      seen.shown_for(RowAt.path { path = file }, {}, { file })
+      ∧ (seen.shown_for(RowAt.path { path = file }, {}, {}) ⇔ seen = Seen.always)
+    )
+  )
+)
+
+rule r_a_finding_shown_is_one_a_deliverable_asked_for must then (
+  ∀ design ∈ Design
+  · (
+    ∀ finding ∈ Finding
+    · (
+      ∀ line ∈ Found.of(design, [finding]).shown
+      · (
+        line.node = finding.node
+        ∧ line.text = finding.unplaced
+        ∧ (∃ d ∈ design.deliverables · line.node ∈ d.states ∧ d.shown_checks ≠ {})
+      )
+    )
+  )
+)
+
+section laws_of_narrowing
+
+rule r_each_path_given_is_one_its_units_write must then (
+  ∀ units ∈ list[Unit]
+  · (
+    ∀ paths ∈ list[RepoPath]
+    · (
+      ∀ path ∈ paths
+      · (
+        (path ∈ UnitPaths.of_deliverable(units).paths(paths).items ⇔ writes_one(units, path))
+        ∧ (path ∈ UnitPaths.of_units(units).granted(paths).items ⇒ writes_one(units, path))
+      )
+    )
+  )
+)
+
+fn writes_one(units: list[Unit], path: RepoPath) → bool = (
+  ∃ one ∈ units · covered(one.outputs ++ one.landed, path)
+)
+
+rule r_each_edit_given_is_of_a_path_its_units_write must then (
+  ∀ units ∈ list[Unit]
+  · (
+    ∀ edit ∈ HandEdit
+    · edit ∈ UnitPaths.of_units(units).edits([edit]).items ⇔ writes_one(units, edit.path)
+  )
+)
+
+rule r_a_rename_is_given_where_either_end_is_written must then (
+  ∀ units ∈ list[Unit]
+  · (
+    ∀ one ∈ language.base.Rename
+    · (
+      one ∈ UnitPaths.of_deliverable(units).renames([one]).items
+      ⇔ writes_one(units, one.from) ∨ writes_one(units, one.to)
+    )
+  )
+)
+
+rule r_a_part_is_given_where_a_unit_reads_it must then (
+  ∀ part, other ∈ language.base.PartKey
+  · (
+    ∀ how ∈ PartRead
+    · (
+      other ∈ UnitPaths.of_units([Unit { reads = [(part, how)] }]).parts([other]).items
+      ⇔ other = part
+    )
+  )
+)
