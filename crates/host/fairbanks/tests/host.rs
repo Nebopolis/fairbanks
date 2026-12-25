@@ -4236,7 +4236,8 @@ fn a_supervisor_waiting_on_its_own_check_past_the_bound_is_not_replaced() {
     };
     runs("cat", &[&started]);
     host.observe_workers_at(start + MINUTE).unwrap();
-    host.observe_workers_at(start + HOUR).unwrap();
+    // Past the session's bound, and within the 21 minutes a step of a check may take: past those the call may end as one on a check that stands still.
+    host.observe_workers_at(start + 19 * MINUTE).unwrap();
     assert_eq!(backend.supervisors().len(), 1);
 
     runs("sh", &["-c", &format!(": > {release}")]);
@@ -6907,7 +6908,9 @@ fn a_job_keeps_the_way_it_runs_its_tasks_until_it_finishes() {
     let repo = Repo::new("noexternal");
     let host =
         common::external(repo.path(), common::options(IndexSource::default(), false)).unwrap();
+    // The commit below needs the checkout's index, which the first look may hold.
     host.poke();
+    host.drained();
     repo.write("design/notes/pub.fair", &notes("notes"));
     common::commit_all(repo.path());
     host.poke();
