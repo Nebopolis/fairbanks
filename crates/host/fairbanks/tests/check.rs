@@ -10,12 +10,16 @@
     reason = "test helpers fail loudly"
 )]
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use fair_base::CheckEnd;
+use fair_base::{CheckEnd, Plainly};
+use fair_carry::Target;
 use fair_form::{Format as _, Printout, Whole};
 use fair_os::{By, Disk, End, Exit, Processes, Run, Runner as _, Scratch, WholeFile as _};
 
@@ -432,6 +436,101 @@ fn a_scoped_check_fails_where_a_file_of_another_folder_does_not_read() {
     write(dir.path(), "design/b/b.fair", "# fair\nconst y: int = no\n");
     assert!(binary(&["design", "b"], dir.path()).by().verdict().failed());
     assert!(binary(&["design", "a"], dir.path()).succeeded());
+}
+
+static DECIDED: AtomicUsize = AtomicUsize::new(0);
+
+fn counted(count: usize, one: &(dyn Fn(usize) + Sync)) {
+    DECIDED.fetch_add(count, Ordering::Relaxed);
+    (0..count).for_each(one);
+}
+
+#[test]
+fn a_check_of_one_place_finds_what_the_whole_one_does_there_and_decides_no_goal_elsewhere() {
+    let dir = Scratch::new().unwrap();
+    write(
+        dir.path(),
+        "design/project.fair",
+        "# fair 1.0\ndeliver.page guide { path = \"../guide.md\", about = \"A guide.\", covers = { app } }\n",
+    );
+    write(
+        dir.path(),
+        "design/app/app.fair",
+        "# fair\nvia deliver.code { path = \"../crates/app\" }\nconst most: int = ? ∈ 1 .. 9\n\
+         fn double(n: int) → int = n + n\n  rule r_double must then result = n + n\n\
+         rule r_more must then ∀ n ∈ int · double(n) > n\nrule r_most must then most > 3\n",
+    );
+    write(
+        dir.path(),
+        "design/app/below/below.fair",
+        "# fair\nconst low: int = 0\nrule r_low must then low > 0\n",
+    );
+    write(
+        dir.path(),
+        "design/lone/lone.fair",
+        "# fair\nconst few: int = 2\nrule r_few must then few = 2\n",
+    );
+    write(
+        dir.path(),
+        "crates/app/Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
+    write(
+        dir.path(),
+        "crates/app/src/lib.rs",
+        "pub fn double(n: i64) -> i64 { n + n }\n",
+    );
+    let mut fmt = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+    fmt.args(["design", "fmt"]).arg(dir.path().join("design"));
+    assert!(Processes.wait(Run::new(fmt, BOUND)).unwrap().succeeded());
+
+    let targets: [Box<dyn Target>; 3] = [
+        Box::new(fair_target_code::Code),
+        Box::new(fair_target_docs::Docs),
+        Box::new(fair_target_verify::Verify),
+    ];
+    let jobs = fair_host::Jobs::new(Arc::new(fair_agent::Fake::new()), &targets).unwrap();
+    let jobs = jobs.deciding_by(counted);
+    let checked = |scope: &str| {
+        let call = fair_run::CheckCall::read("design", vec![scope.to_owned()]).unwrap();
+        let limits = fair_lang::ProverLimits::defaults();
+        DECIDED.store(0, Ordering::Relaxed);
+        let result = jobs.check(dir.path(), call, limits, &mut |_| {}).unwrap();
+        let printed = Plainly(&result.excerpt()).to_string();
+        let said: BTreeSet<String> = (printed.lines())
+            .filter(|line| line.contains(".fair:") && !line.starts_with("scope "))
+            .map(str::to_owned)
+            .collect();
+        (said, DECIDED.load(Ordering::Relaxed))
+    };
+    // First a folder alone, then the checkout of a repository.
+    for in_checkout in [false, true] {
+        if in_checkout {
+            git(dir.path(), &["init", "--quiet", "-b", "main"]);
+            git(dir.path(), &["add", "--all"]);
+            git(dir.path(), &["commit", "--quiet", "-m", "Start"]);
+        }
+        let (whole, every) = checked(".");
+        for (scope, file) in [
+            ("app", " app/"),
+            ("app.below", " app/below/"),
+            ("lone", " lone/"),
+        ] {
+            let (said, some) = checked(scope);
+            let there: BTreeSet<String> = (whole.iter())
+                .filter(|line| line.contains(file))
+                .cloned()
+                .collect();
+            assert_eq!(said, there, "{scope}");
+            assert!(some < every, "{scope}: {some} of {every} goals");
+        }
+        for (scope, found) in [("app.r_more", "steps."), ("app.below.r_low", "steps.")] {
+            let (said, some) = checked(scope);
+            assert!(said.iter().any(|line| line.contains(found)), "{said:?}");
+            assert!(said.is_subset(&whole), "{scope}: {said:?} of {whole:?}");
+            assert!(some < every, "{scope}: {some} of {every} goals");
+        }
+    }
 }
 
 #[test]

@@ -17,6 +17,7 @@ use fair_os::Env;
 use fair_protocol::UserDir;
 
 use super::error::Error;
+use super::told;
 
 /// The longest tool result Claude Code keeps inline, in characters. Past its default of 50,000 it saves a result to a file, and a worker may stop reading its brief part way.
 const BRIEF_INLINE: NonZeroU64 = NonZeroU64::MIN.saturating_add(199_999);
@@ -80,17 +81,24 @@ impl SessionSide for LocalSessionSide {
     }
 }
 
-/// The jobs of this machine, wired to the code, docs, and verification targets.
+/// The jobs of a command, which says on standard error how far a long proof is.
 pub(crate) fn jobs() -> Result<Arc<Jobs>, Error> {
+    Ok(Arc::new(wired()?.deciding_by(told::goals)))
+}
+
+/// The jobs of a server, which has no one reading its standard error.
+pub(crate) fn serving_jobs() -> Result<Arc<Jobs>, Error> {
+    Ok(Arc::new(wired()?))
+}
+
+/// The jobs of this machine, wired to the code, docs, and verification targets.
+fn wired() -> Result<Jobs, Error> {
     let targets: Vec<Box<dyn Target>> = vec![
         Box::new(fair_target_code::Code),
         Box::new(fair_target_docs::Docs),
         Box::new(fair_target_verify::Verify),
     ];
-    Ok(Arc::new(Jobs::new(
-        Arc::new(NoBackgroundBackends),
-        &targets,
-    )?))
+    Ok(Jobs::new(Arc::new(NoBackgroundBackends), &targets)?)
 }
 
 /// The plugin over `jobs`, in `runtime`, with the inline tool-result size hint.

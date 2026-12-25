@@ -151,6 +151,20 @@ pub opaque record CodeFiles { held: map[RepoPath, Answer] } where (
       ∀ other ∈ RepoPath
       · lookup(self.held, other) ≠ none ⇒ lookup(self.held', other) = lookup(self.held, other)
     )
+  op read_each(self, outcomes: map[RepoPath, ReadOutcome]) writes self.held
+    rule each_path_is_held_as_one_read_alone_would_be must then (
+      ∀ path ∈ RepoPath
+      · (
+        lookup(self.held', path)
+        = (
+          match (lookup(self.held, path), lookup(outcomes, path))
+          | (@held, _) when held ≠ none → held
+          | (_, ReadOutcome.nothing_there) → Answer.absent
+          | (_, ReadOutcome.found { @file }) when file.path = path → Answer.present { file }
+          | _ → none
+        )
+      )
+    )
   op was_asked(self, path: RepoPath) → bool = lookup(self.held, path) ≠ none
   pub op file(self, path: RepoPath) → ReadFile? = (
     match lookup(self.held, path) | Answer.present { @file } → file | _ → none

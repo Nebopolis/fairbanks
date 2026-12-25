@@ -48,3 +48,12 @@ fn blind(left_out: set[path], met: TrialsRead) → BlindDid = (
   rule a_folder_in_the_design_or_that_holds_anything_is_left_as_it_was must when (
     met.out_in_design ∨ met.out_holds ≠ {}
   ) then result.written = {}
+
+section how_far_a_long_command_is
+
+const said_every_seconds: int = 5
+record Told { total: NonNeg, done: NonNeg, seconds_since_said: NonNeg } where done ≤ total
+  op says(self) → bool = self.seconds_since_said ≥ said_every_seconds
+rule r_a_command_that_ends_soon_says_nothing_of_how_far_it_is must then (
+  ∀ told ∈ Told · told.seconds_since_said < said_every_seconds ⇒ ¬ told.says()
+)

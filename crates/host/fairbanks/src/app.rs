@@ -11,6 +11,8 @@ mod error;
 mod lift;
 /// Each command run on the jobs and the plugin.
 mod run;
+/// How far a long command is.
+mod told;
 /// The trials of what a design says by itself.
 mod trials;
 /// The command line's values, each read from its argument.
