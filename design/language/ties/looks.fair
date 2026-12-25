@@ -18,22 +18,10 @@ pub rule r_row_reads_current_by_its_look must then (
 )
 
 rule r_reworded_node_moves_a_look must then (
-  ∀ nodes, earlier ∈ map[NodeKey, TiedNode]
+  ∀ stamp ∈ Stamp?
   · (
-    ∀ tied ∈ set[NodeKey]
-    · (
-      ∀ held ∈ Held[Tie, Stamp?]
-      · (
-        ∀ was, now ∈ ShortHash
-        · (
-          fold_of_tie(earlier, tied, held.tie) = was ∧ fold_of_tie(nodes, tied, held.tie) = now
-          ⇒ (
-            look_of(row_as_moved(nodes, earlier, tied, held).stamp)
-            = moved_along(look_of(held.stamp), was, now)
-          )
-        )
-      )
-    )
+    ∀ was, now ∈ ShortHash
+    · look_of(stamp_moved_along(stamp, was, now)) = moved_along(look_of(stamp), was, now)
   )
 )
 
@@ -119,33 +107,25 @@ rule r_a_merge_makes_no_look must then (
 )
 
 rule r_a_restamp_looks_at_what_stands must then (
-  ∀ parts ∈ TiedParts
+  ∀ held ∈ Held[Tie, Stamp?]
   · (
-    ∀ was ∈ Rows
+    ∀ stands ∈ Stamp
     · (
-      ∀ agreed ∈ map[NodeKey, ShortHash]
-      · (
-        ∀ held ∈ Held[Tie, Stamp?]
-        · (
-          match restamped(parts, was, agreed, held)
-          | @now when now ≠ held → (
-            now.tie = held.tie
-            ∧ (
-              match (
-                fold_of_tie(parts.nodes, stamped_nodes_of(rows_of(was)), held.tie),
-                resolved_code_hash(parts, held.tie)
-              )
-              | (@fold, Result.ok { value = @hash }) when fold ≠ none → is_current(
-                look_of(now.stamp),
-                fold,
-                hash
-              )
-              | (_, _) → false
-            )
-          )
-          | _ → true
-        )
+      match looked_again(held, stands)
+      | @now → (
+        now = held ∨ (now.tie = held.tie ∧ is_current(look_of(now.stamp), stands.node, stands.item))
       )
+    )
+  )
+)
+
+rule r_a_changed_test_keeps_its_look must then (
+  ∀ held ∈ Held[Tie, Stamp?]
+  · (
+    ∀ stands ∈ Stamp
+    · (
+      held.tie.role().tests() ∧ held.stamp ≠ none ∧ held.stamp.item ≠ stands.item
+      ⇒ looked_again(held, stands) = held
     )
   )
 )

@@ -1,0 +1,154 @@
+# fair
+use std.sets
+use language.base { Cell, NodeKey, NonNeg, text_lt }
+
+section ties_key_order
+
+enum TieKey = nothing { file: FileAt, item: Cell } | node { node: NodeKey, shape: LinkShape }
+
+fn key_lt(left: TieKey, right: TieKey) → bool ∈ bool where (
+  self = key_order(left, right)
+  ∧ (self ⇒ left ≠ right ∧ ¬ key_lt(right, left))
+  ∧ (left ≠ right ⇒ self ∨ key_lt(right, left))
+  ∧ (∀ last ∈ TieKey · self ∧ key_lt(right, last) ⇒ key_lt(left, last))
+)
+
+fn key_order(left: TieKey, right: TieKey) → bool
+  | TieKey.nothing { file = @f, item = @i }, TieKey.nothing { file = @g, item = @j } → code_at_lt(
+    CodeAt { file = f, item = i },
+    CodeAt { file = g, item = j }
+  )
+  | TieKey.nothing { etc }, TieKey.node { etc } → true
+  | TieKey.node { etc }, TieKey.nothing { etc } → false
+  | TieKey.node { node = @m, shape = @s }, TieKey.node { node = @n, shape = @t } → (
+    match m = n | true → shape_lt(s, t) | false → text_lt(m, n)
+  )
+
+fn shape_lt(left: LinkShape, right: LinkShape) → bool ∈ bool where (
+  self = shape_order(left, right)
+  ∧ (self ⇒ left ≠ right ∧ ¬ shape_lt(right, left))
+  ∧ (left ≠ right ⇒ self ∨ shape_lt(right, left))
+  ∧ (∀ last ∈ LinkShape · self ∧ shape_lt(right, last) ⇒ shape_lt(left, last))
+)
+
+fn shape_order(left: LinkShape, right: LinkShape) → bool = (
+  match (left, right)
+  | (LinkShape.code { role = @r, at = @a }, LinkShape.code { role = @s, at = @b }) when (
+    r = s
+  ) → code_at_lt(a, b)
+  | (LinkShape.verifies { at = @a }, LinkShape.verifies { at = @b }) → code_at_lt(a, b)
+  | (LinkShape.page { page = @p, heading = @h }, LinkShape.page { page = @q, heading = @k }) → (
+    match p = q | true → text_lt(h.text, k.text) | false → text_lt(p, q)
+  )
+  | (
+    LinkShape.no_code { deliverable = @d },
+    LinkShape.no_code { deliverable = @e }
+  ) → none_first_lt(d, e)
+  | (_, _) → link_shape_rank(left) < link_shape_rank(right)
+)
+
+fn link_shape_rank(shape: LinkShape) → NonNeg
+  | LinkShape.code { role = CodeRole.carries, etc } → 0
+  | LinkShape.code { role = CodeRole.places, etc } → 1
+  | LinkShape.code { role = CodeRole.tests, etc } → 2
+  | LinkShape.page { etc } → 3
+  | LinkShape.verifies { etc } → 4
+  | LinkShape.no_code { etc } → 5
+
+fn code_at_lt(left: CodeAt, right: CodeAt) → bool ∈ bool where (
+  self = code_at_order(left, right)
+  ∧ (self ⇒ left ≠ right ∧ ¬ code_at_lt(right, left))
+  ∧ (left ≠ right ⇒ self ∨ code_at_lt(right, left))
+  ∧ (∀ last ∈ CodeAt · self ∧ code_at_lt(right, last) ⇒ code_at_lt(left, last))
+)
+
+fn code_at_order(left: CodeAt, right: CodeAt) → bool = (
+  match left.file = right.file
+  | true → none_first_lt(text_of(left.item), text_of(right.item))
+  | false → file_at_lt(left.file, right.file)
+)
+
+fn text_of(item: Cell?) → text? = match item | none → none | @cell → cell.text
+
+fn file_at_lt(left: FileAt, right: FileAt) → bool = (
+  match left.deliverable = right.deliverable
+  | true → text_lt(left.path.path.steps, right.path.path.steps)
+  | false → text_lt(left.deliverable, right.deliverable)
+)
+
+fn none_first_lt(left: text?, right: text?) → bool = (
+  match (left, right)
+  | (_, none) → false
+  | (none, _) → true
+  | (@one, @other) when one ≠ none ∧ other ≠ none → text_lt(one, other)
+  | (_, _) → false
+)
+
+rule r_two_places_are_in_one_order must then (
+  ∀ a, b ∈ CodeAt
+  · (
+    (a ≠ b ⇔ code_at_order(a, b) ∨ code_at_order(b, a))
+    ∧ ¬ (code_at_order(a, b) ∧ code_at_order(b, a))
+  )
+)
+
+rule r_places_follow_on must then (
+  ∀ a, b, c ∈ CodeAt · code_at_order(a, b) ∧ code_at_order(b, c) ⇒ code_at_order(a, c)
+)
+
+rule r_two_shapes_are_in_one_order must then (
+  ∀ a, b ∈ LinkShape
+  · (a ≠ b ⇔ shape_order(a, b) ∨ shape_order(b, a)) ∧ ¬ (shape_order(a, b) ∧ shape_order(b, a))
+)
+
+rule r_shapes_follow_on must then (
+  ∀ a, b, c ∈ LinkShape · shape_order(a, b) ∧ shape_order(b, c) ⇒ shape_order(a, c)
+)
+
+rule r_two_keys_are_in_one_order must then (
+  ∀ a, b ∈ TieKey
+  · (a ≠ b ⇔ key_order(a, b) ∨ key_order(b, a)) ∧ ¬ (key_order(a, b) ∧ key_order(b, a))
+)
+
+rule r_keys_follow_on must then (
+  ∀ a, b, c ∈ TieKey · key_order(a, b) ∧ key_order(b, c) ⇒ key_order(a, c)
+)
+
+pub rule r_key_order must then (
+  ∀ node ∈ NodeKey
+  · (
+    ∀ one, other ∈ Link
+    · (
+      link_shape_rank(one.inner) < link_shape_rank(other.inner)
+      ⇒ key_lt(TieKey.node { node, shape = one.inner }, TieKey.node { node, shape = other.inner })
+    )
+  )
+)
+
+pub rule r_code_at_orders_file_before_item must then (
+  ∀ one, other ∈ CodeAt · file_at_lt(one.file, other.file) ⇒ code_at_lt(one, other)
+)
+
+pub rule r_a_whole_file_is_ahead_of_its_items must then (
+  ∀ at ∈ CodeAt · at.item ≠ none ⇒ code_at_lt(CodeAt { file = at.file, item = none }, at)
+)
+
+section ties_in_order
+
+fn keys_in_order(keys: set[TieKey]) → list[TieKey] ∈ list[TieKey] where (
+  sets.distinct(self)
+  ∧ sets.set_of(self) = keys
+  ∧ (∀ a, b ∈ keys · sets.precedes(self, a, b) ⇔ key_lt(a, b))
+)
+
+fn rows_in_order(rows: Rows) → list[Row] = flatten(
+  each key ∈ keys_in_order(sets.keys(rows)) · match lookup(rows, key) | none → [] | @row → [row]
+)
+
+rule r_each_row_is_met_in_order must then (
+  ∀ rows ∈ Rows
+  · (
+    ∀ key ∈ sets.keys(rows)
+    · match lookup(rows, key) | none → false | @row → row ∈ rows_in_order(rows)
+  )
+)

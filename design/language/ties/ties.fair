@@ -6,7 +6,7 @@ use std.store
 use std.strings
 use language.base { Cell, Failure, InDeliverable, NodeKey, NonNeg, Rename, RepoDir, RepoPath }
 use language.base { RowKey, ShortHash, StatedFinding, TiedNode, Word, is_plain_steps }
-use language.code { ItemKey, ItemName, ReadFile, ReadItem, Symbol }
+use language.code { CodeFiles, ItemKey, ItemName, ReadFile, ReadItem, Symbol }
 
 section ties_vocabulary
 
@@ -19,10 +19,7 @@ pub record FileAt { deliverable: NodeKey, path: InDeliverable }
   via reject { kind = compile_fail }
   provides Word
     op word = this.deliverable ++ ":" ++ this.path.path.steps
-  pub op `of`(
-    code: list[CodeDeliverable],
-    path: RepoPath
-  ) → FileAt? ∈ FileAt? where file_at_of_matches(code, path, self)
+  pub op `of`(code: list[CodeDeliverable], path: RepoPath) → FileAt? = file_at_of(code, path)
 
 pub record CodeAt { file: FileAt, item: Cell? }
 pub enum CodeRole = carries | places | tests
@@ -42,7 +39,7 @@ pub enum TestReason = corner_case | decision | relied_on
     | TestReason.corner_case → "corner_case"
     | TestReason.decision → "decision"
     | TestReason.relied_on → "relied_on"
-  pub op parse(raw: text) → TestReason? ∈ TestReason? where test_reason_parse_matches(raw, self)
+  pub op parse(raw: text) → TestReason? = reason_tagged(strings.lower(tag_and_rest(raw).0))
 
 pub record TestTieCounts {
   total: NonNeg = 0,
@@ -195,13 +192,11 @@ pub opaque record TiesTable { entries: Rows, unread: list[UnreadRow] }
       | _ → {}
     )
   )
-  pub op first_code_in(self, node: NodeKey, roles: list[CodeRole]) → CodeAt?
-    rule first_code_in_matches must then table_first_code_in_matches(
-      rows_of(self.entries),
-      node,
-      roles,
-      result
-    )
+  pub op first_code_in(self, node: NodeKey, roles: list[CodeRole]) → CodeAt? = first_code_in_rows(
+    rows_in_order(self.entries),
+    node,
+    roles
+  )
   pub op test_tie_counts(self) → TestTieCounts = table_test_tie_counts(rows_of(self.entries))
 
 pub opaque record TiesEdit { added_rows: Rows, removed_rows: Rows, stamped_rows: Rows } where (
@@ -330,15 +325,16 @@ pub opaque record TiedParts {
   pages: map[NodeKey, RepoPath],
   folders: map[NodeKey, RepoDir] = {},
   unplaced: set[NodeKey],
-  files: map[RepoPath, RevFileState] = {}
+  files: map[RepoPath, RevFileState]
 }
   pub op new(
     table: TiesTable,
+    code: CodeFiles,
     nodes: map[NodeKey, TiedNode],
     deliverables: list[CodeDeliverable],
     pages: map[NodeKey, RepoPath],
     unplaced: set[NodeKey]
-  ) → TiedParts = TiedParts { table, nodes, deliverables, pages, unplaced }
+  ) → TiedParts = TiedParts { table, nodes, deliverables, pages, unplaced, files = states_of(code) }
     via restrict { callers = { "repository.project" } }
   pub op with_folders(self, folders: map[NodeKey, RepoDir]) → TiedParts = TiedParts {
     ...self,
@@ -400,22 +396,17 @@ pub opaque record TiesAt {
   deliverables: list[CodeDeliverable],
   unread: list[UnreadRow],
   folds: map[NodeKey, ShortHash],
-  item_names: map[(RepoPath, Cell), ItemName] = {}
+  files: map[RepoPath, RevFileState] = {}
 }
   via cost.table
-  pub op read(parts: TiedParts) → Result[TiesAt, Failure] ∈ Result[
-    TiesAt,
-    Failure
-  ] where ties_at_read_matches(parts, self)
+  pub op read(parts: TiedParts) → Result[TiesAt, Failure] = ties_at(parts)
     via cost.uses { n = length(rows_of(parts.table.entries)) + length(sets.keys(parts.nodes)) }
     via cost.budget { all = true }
   pub op fold(self, node: NodeKey) → ShortHash? = lookup(self.folds, node)
-  pub op agreement_input(self, node: NodeKey) → ShortHash?
-    rule agreement_input_matches must then at_agreement_input_matches(
-      self.fold(node),
-      each row ∈ self.of_node(node) where is_stamped_role(row.row_tie) · row,
-      result
-    )
+  pub op agreement_input(self, node: NodeKey) → ShortHash? = agreement_of(
+    self.fold(node),
+    each row ∈ self.of_node(node) where is_stamped_role(row.row_tie) · row
+  )
   pub op unshown(self, deliverable: NodeKey, file: InDeliverable) → set[NodeKey] = sets.union_all(
     each row ∈ sets.set_of(self.of_deliverable(deliverable))
     where row.lags()
@@ -435,8 +426,7 @@ pub opaque record TiesAt {
       )
     )
   )
-  pub op code_shown(self, node: NodeKey) → ShortHash?
-    rule code_shown_matches must then at_code_shown_matches(self.entries, node, result)
+  pub op code_shown(self, node: NodeKey) → ShortHash? = code_shown_by(self.of_node(node))
   pub op of_deliverable(self, deliverable: NodeKey) → list[ResolvedRow] = (
     each row ∈ self.entries where row.row_tie.is_of(deliverable) · row
   )
@@ -461,15 +451,14 @@ pub opaque record TiesAt {
       ∧ row.row_tie.node() = node
       ∧ row.row_tie.role() = role_carries
       ∧ row.row_tie.is_of(deliverable)
-      ∧ (match row.row_tie.item() | none → false | @c → same_member_texts(c.text, symbol.text))
+      ∧ names_the_member(row.row_tie.item(), symbol)
     )
     · row.row_tie
   )
   pub op of_node(self, node: NodeKey) → list[ResolvedRow] = (
     each row ∈ self.entries where row.row_tie.node() = node · row
   )
-  pub op code_paths_of(self, node: NodeKey) → list[RepoPath]
-    rule code_paths_of_matches must then at_code_paths_matches(self.entries, node, result)
+  pub op code_paths_of(self, node: NodeKey) → list[RepoPath] = code_paths(self.of_node(node))
   pub op nodes_at(self, path: RepoPath) → set[NodeKey] = sets.union_all(
     each row ∈ sets.set_of(self.entries)
     where row.row_tie.file() ≠ none ∧ row.row_path = path
@@ -480,12 +469,7 @@ pub opaque record TiesAt {
   )
   pub op ties_item(self, key: ItemKey) → bool = self.of_item(key) ≠ []
   pub op of_code(self, target: CodeAt) → list[ResolvedRow] = at_of_code(self, target)
-  pub op findings(self) → list[StatedFinding]
-    rule findings_reports_unread_and_fallen must then at_findings_matches(
-      self.entries,
-      self.unread,
-      result
-    )
+  pub op findings(self) → list[StatedFinding] = findings_of(self.unread, self.entries)
 
 section ties_editing_and_follow
 

@@ -1,0 +1,232 @@
+# fair
+use std.cost
+use std.sets
+use std.strings
+use language.base { Cell, DesignFile, Failure, Located, NodeKey, RepoPath, Severity, ShortHash }
+use language.base { StatedAt, StatedFinding, StatedSubject, Weight, text_hash }
+use language.code { ItemFacts, ItemKey, ReadFile, Symbol, is_symbol_text, read_file_item }
+
+section ties_at_a_revision
+
+fn ties_at(parts: TiedParts) → Result[TiesAt, Failure] = (
+  match read_failures(parts)
+  | [@error, etc] → Result.err { error }
+  | [] → Result.ok {
+    value = TiesAt {
+      entries = rows_resolved(parts),
+      deliverables = parts.deliverables,
+      unread = parts.table.unread,
+      folds = folds_of(parts),
+      files = parts.files
+    }
+  }
+)
+
+fn read_failures(parts: TiedParts) → list[Failure] = flatten(
+  each row ∈ rows_in_order(parts.table.entries)
+  · match resolve_row(parts, row.tie) | Result.err { @error } → [error] | _ → []
+)
+
+fn rows_resolved(parts: TiedParts) → list[ResolvedRow] = flatten(
+  each row ∈ rows_in_order(parts.table.entries)
+  · (
+    match resolve_row(parts, row.tie)
+    | Result.ok { @value } → [row_found(parts, row, value)]
+    | _ → []
+  )
+)
+
+fn row_found(parts: TiedParts, row: Row, found: Resolution) → ResolvedRow = ResolvedRow {
+  row_tie = row.tie,
+  row_path = found.path,
+  row_stamp = row.stamp,
+  outcome = found.stands,
+  node_fold = fold_of_tie(parts.nodes, stamped_nodes_of(rows_of(parts.table.entries)), row.tie),
+  line = row.line
+}
+
+fn folds_of(parts: TiedParts) → map[NodeKey, ShortHash] ∈ map[NodeKey, ShortHash] where (
+  ∀ node ∈ NodeKey
+  · (
+    lookup(self, node)
+    = (
+      match node ∈ stamped_nodes_of(rows_of(parts.table.entries))
+      | true → fold_of(parts.nodes, stamped_nodes_of(rows_of(parts.table.entries)), node)
+      | false → none
+    )
+  )
+)
+
+section ties_one_resolved_row
+
+enum CodeFactsKind = gone { why: Fallen } | file | item { item_facts: ItemFacts }
+
+fn resolved_facts(row: ResolvedRow) → CodeFacts? = (
+  match row.row_tie.file()
+  | none → none
+  | _ → CodeFacts {
+    inner = (
+      match row.outcome
+      | Result.err { @error } → CodeFactsKind.gone { why = error }
+      | Result.ok { value = StandingCode.item { @item_facts, etc } } → CodeFactsKind.item {
+        item_facts
+      }
+      | _ → CodeFactsKind.file
+    )
+  }
+)
+
+fn code_facts_hash(facts: StandingCode) → ShortHash = (
+  match facts | StandingCode.file { @hash } → hash | StandingCode.item { @item, etc } → item.hash
+)
+
+fn resolved_shown_in(row: ResolvedRow, file: ReadFile?) → bool = (
+  match (row.row_stamp, hash_read_in(row, file))
+  | (@saved, @now) when saved ≠ none ∧ now ≠ none → now ≠ saved.item
+  | (_, _) → false
+)
+
+fn hash_read_in(row: ResolvedRow, file: ReadFile?) → ShortHash? = (
+  match (file, row.outcome)
+  | (none, _) → none
+  | (_, Result.err { etc }) → none
+  | (@read, Result.ok { value = StandingCode.item { @item, etc } }) when read ≠ none → (
+    match read_file_item(read, item.name) | none → none | @found → found.hash
+  )
+  | (@read, _) → (match read | none → none | @whole → whole.hash)
+)
+
+pub rule r_verifies_not_code must then (
+  ∀ row ∈ ResolvedRow
+  · (
+    (row.tie().role().verifies() ⇒ row.code_path() = none)
+    ∧ (row.fallen() ≠ none ⇒ ¬ row.lags() ∧ row.hash() = none ∧ row.item() = none)
+  )
+)
+
+pub rule r_resolved_shown_in_item_hash must then (
+  ∀ row ∈ ResolvedRow
+  · (
+    ∀ file ∈ ReadFile?
+    · (
+      row.shown_in(file)
+      ⇒ (
+        file ≠ none
+        ∧ row.fallen() = none
+        ∧ row.stamp() ≠ none
+        ∧ (
+          match (file, row.item())
+          | (@read, @item) when read ≠ none ∧ item ≠ none → read_file_item(read, item.name) ≠ none
+          | (_, _) → true
+        )
+      )
+    )
+  )
+)
+
+section ties_rows_of_a_node
+
+fn code_shown_by(rows: list[ResolvedRow]) → ShortHash? = (
+  match code_hashes(rows) | [] → none | @hashes → text_hash(hash_words(hashes))
+)
+
+fn code_hashes(rows: list[ResolvedRow]) → list[ShortHash] = flatten(
+  each row ∈ rows where is_stamped_role(row.row_tie) · match row.hash() | none → [] | @hash → [hash]
+)
+
+fn agreement_of(fold: ShortHash?, rows: list[ResolvedRow]) → ShortHash? = (
+  match fold
+  | @now when now ≠ none ∧ rows ≠ [] ∧ (∀ row ∈ rows · awaits_agreement(row)) → text_hash(
+    strings.join([now.hex] ++ (each row ∈ rows · agreement_line(row)), "\n")
+  )
+  | _ → none
+)
+  rule r_only_tests_that_changed_ask_for_agreement must when result ≠ none then (
+    fold ≠ none ∧ rows ≠ [] ∧ (∀ row ∈ rows · row.row_tie.role().tests() ∧ row.lags())
+  )
+
+fn awaits_agreement(row: ResolvedRow) → bool = (
+  row.lags()
+  ∧ row.row_tie.role().tests()
+  ∧ row.code_path() ≠ none
+  ∧ row.row_stamp ≠ none
+  ∧ row.hash() ≠ row.row_stamp.item
+)
+
+fn agreement_line(row: ResolvedRow) → text = strings.join(
+  [
+    row_text(Held { tie = row.row_tie, stamp = none }),
+    match row.code_path() | none → "" | @path → path.steps,
+    match row.hash() | none → "" | @hash → hash.hex
+  ],
+  "\t"
+)
+
+fn code_paths(rows: list[ResolvedRow]) → list[RepoPath] = sets.dedupe(
+  flatten(each row ∈ rows · match row.code_path() | none → [] | @path → [path])
+)
+
+fn names_the_member(written: Cell?, symbol: Symbol) → bool = (
+  match written
+  | @cell when cell ≠ none ∧ is_symbol_text(cell.text) → Symbol { text = cell.text }.same_member(
+    symbol
+  )
+  | _ → false
+)
+
+section ties_rows_of_code
+
+fn at_of_code(ties: TiesAt, target: CodeAt) → list[ResolvedRow] = (
+  match deliverable_repo_path(ties.deliverables, target.file)
+  | none → []
+  | @path → (
+    each row ∈ ties.entries
+    where (
+      row.row_tie.file() ≠ none
+      ∧ row.row_path = path
+      ∧ (match target.item | none → true | @cell → row_is_of_item(ties, row, path, cell))
+    )
+    · row
+  )
+)
+
+fn row_is_of_item(ties: TiesAt, row: ResolvedRow, path: RepoPath, cell: Cell) → bool = (
+  row.row_tie.item() = cell
+  ∨ (
+    match (item_named(ties.files, path, cell), row.item())
+    | (@name, @item) when name ≠ none ∧ item ≠ none → item.name = name
+    | (_, _) → false
+  )
+)
+
+fn row_matches_item(row: ResolvedRow, key: ItemKey) → bool = (
+  match row.item() | none → false | @item → item.key = key
+)
+
+section ties_findings
+
+fn findings_of(unread: list[UnreadRow], rows: list[ResolvedRow]) → list[StatedFinding] = (
+  (each bad ∈ unread · unread_finding(bad))
+  ++ (each row ∈ rows where is_reportable_fallen(row) · gone_finding(row))
+)
+
+fn is_reportable_fallen(row: ResolvedRow) → bool = (
+  match row.outcome | Result.err { @error } → ¬ (error.why is broken) | _ → false
+)
+
+fn unread_finding(bad: UnreadRow) → StatedFinding ∈ StatedFinding where (
+  is_ties_error(self, "unread", bad.line) ∧ self.subject = StatedSubject { row = none }
+)
+
+fn gone_finding(row: ResolvedRow) → StatedFinding ∈ StatedFinding where (
+  is_ties_error(self, "gone", row.line)
+  ∧ self.subject = StatedSubject { row = row.row_tie.row_key() }
+)
+
+fn is_ties_error(finding: StatedFinding, code: text, line: Pos?) → bool = (
+  finding.code.kind.word = "ties"
+  ∧ finding.code.code = code
+  ∧ finding.code.weight = Weight.fixed { severity = Severity.error }
+  ∧ finding.at = StatedAt.at { loc = Located { file = DesignFile.ties, line } }
+  ∧ length(finding.words.text.pieces) > 0
+)

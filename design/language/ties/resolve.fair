@@ -1,495 +1,13 @@
 # fair
-use std.graph
 use std.sets
-use std.strings
-use language.base { Cell, DesignFile, Failure, InDeliverable, Located, NodeKey, RepoDir, RepoPath }
-use language.base { Severity, ShortHash, StatedAt, StatedFinding, StatedSubject, TiedNode, Weight }
-use language.base { failure_of_the_files }
-use language.code { ItemFacts, ItemKey, ItemKind, ItemName, ReadFile, ReadItem, read_file_item }
+use language.base { Cell, Failure, NodeKey, RepoPath, ShortHash, failure_of_the_files }
+use language.code { CodeFiles, ItemFacts, ItemKey, ItemKind, ItemName, ReadItem }
 
 section ties_resolution
 
-fn ties_at_read_matches(parts: TiedParts, out: Result[TiesAt, Failure]) → bool = (
-  match out
-  | Result.err { @error } → (
-    ∃ row ∈ rows_of(parts.table.entries) · resolve_row(parts, row.tie) = Result.err { error }
-  )
-  | Result.ok { @value } → (
-    value.deliverables = parts.deliverables
-    ∧ value.unread = parts.table.unread
-    ∧ length(value.entries) = length(rows_of(parts.table.entries))
-    ∧ (∀ row ∈ rows_of(parts.table.entries) · resolve_row(parts, row.tie) is ok)
-    ∧ (
-      ∀ row ∈ rows_of(parts.table.entries)
-      · (
-        ∃ resolved ∈ value.entries
-        · (
-          resolved.row_tie = row.tie
-          ∧ resolved.row_stamp = row.stamp
-          ∧ resolved.line = row.line
-          ∧ (
-            resolve_row(parts, row.tie)
-            = Result.ok {
-              value = Resolution { path = resolved.row_path, stands = resolved.outcome }
-            }
-          )
-          ∧ (
-            resolved.node_fold
-            = (
-              match (is_stamped_role(row.tie), row.tie.node())
-              | (true, @key) when key ≠ none → lookup(value.folds, key)
-              | (_, _) → none
-            )
-          )
-        )
-      )
-    )
-    ∧ (
-      ∀ a, b ∈ value.entries
-      · sets.precedes(value.entries, a, b) ⇒ key_lt(key_of(a.row_tie), key_of(b.row_tie))
-    )
-    ∧ (
-      ∀ key ∈ sets.keys(value.folds)
-      · key ∈ stamped_nodes_of(rows_of(parts.table.entries)) ∧ key ∈ sets.keys(parts.nodes)
-    )
-    ∧ (
-      ∀ key ∈ stamped_nodes_of(rows_of(parts.table.entries))
-      · (
-        match lookup(parts.nodes, key)
-        | none → true
-        | @own → (
-          key ∈ sets.keys(value.folds)
-          ∧ (
-            lookup(value.folds, key)
-            = fold_of_node(parts.nodes, stamped_nodes_of(rows_of(parts.table.entries)), key, own)
-          )
-        )
-      )
-    )
-    ∧ (
-      ∀ path ∈ sets.keys(parts.files)
-      · (
-        (∃ resolved ∈ value.entries · resolved.row_path = path)
-        ⇒ (
-          match lookup(parts.files, path)
-          | RevFileState.code_file { file = @rev_file } → (
-            ∀ cell ∈ sets.keys(rev_file.items)
-            · (
-              ∃ found ∈ sets.values(rev_file.items)
-              · (
-                lookup(rev_file.items, cell) = found
-                ∧ lookup(value.item_names, (path, cell)) = ItemName { text = found.name.text }
-              )
-            )
-          )
-          | _ → true
-        )
-      )
-    )
-  )
-)
+record Resolution { path: RepoPath?, stands: Result[StandingCode?, Fallen] }
 
-fn standing_res(path: RepoPath?, code: StandingCode?) → Result[Resolution, Failure] = Result.ok {
-  value = Resolution { path, stands = Result.ok { value = code } }
-}
-
-fn fallen_res(path: RepoPath?, error: Fallen) → Result[Resolution, Failure] = Result.ok {
-  value = Resolution { path, stands = Result.err { error } }
-}
-
-fn resolve_row(parts: TiedParts, tie: Tie) → Result[Resolution, Failure] = (
-  match resolve_target(parts, tie)
-  | Result.err { @error } → Result.err { error }
-  | Result.ok { value = @target } → (
-    match tie.node()
-    | @key when key ≠ none ∧ key ∉ sets.keys(parts.nodes) → fallen_res(
-      target.path,
-      Fallen { why = Absent.node { key } }
-    )
-    | _ → Result.ok { value = target }
-  )
-)
-
-fn resolve_target(parts: TiedParts, tie: Tie) → Result[Resolution, Failure] = (
-  match tie.holder
-  | TieHolder.nothing { @file, @item } → resolve_code(parts, file, item)
-  | TieHolder.node { @link, etc } → (
-    match link.inner
-    | LinkShape.no_code { @deliverable } when (
-      deliverable ≠ none ∧ ¬ (∃ d ∈ parts.deliverables · d.key = deliverable)
-    ) → fallen_res(none, lacking_deliverable(parts, deliverable))
-    | LinkShape.no_code { etc } → standing_res(none, none)
-    | LinkShape.code { @at, etc } → resolve_code(parts, at.file, at.item)
-    | LinkShape.verifies { @at } → (
-      match (
-        match lookup(parts.folders, at.file.deliverable)
-        | @dir when dir ≠ none → join_repo_path(dir, at.file.path)
-        | _ → deliverable_repo_path(parts.deliverables, at.file)
-      )
-      | none → fallen_res(none, lacking_deliverable(parts, at.file.deliverable))
-      | @path → (
-        match file_state_at(parts.files, path)
-        | RevFileState.unreadable { @failure, @message } → resolve_io_error(path, failure, message)
-        | RevFileState.missing → fallen_res(path, Fallen { why = Absent.file { at = at.file } })
-        | RevFileState.code_file { etc } → standing_res(path, none)
-      )
-    )
-    | LinkShape.page { @page, etc } → (
-      match lookup(parts.pages, page)
-      | none → fallen_res(none, lacking_deliverable(parts, page))
-      | @path → (
-        match file_state_at(parts.files, path)
-        | RevFileState.unreadable { @failure, @message } → resolve_io_error(path, failure, message)
-        | RevFileState.missing → fallen_res(none, Fallen { why = Absent.page { key = page } })
-        | RevFileState.code_file { etc } → standing_res(path, none)
-      )
-    )
-  )
-)
-
-fn resolve_code(parts: TiedParts, file: FileAt, item: Cell?) → Result[Resolution, Failure] = (
-  match deliverable_repo_path(parts.deliverables, file)
-  | none → fallen_res(none, lacking_deliverable(parts, file.deliverable))
-  | @path → (
-    match file_state_at(parts.files, path)
-    | RevFileState.unreadable { @failure, @message } → resolve_io_error(path, failure, message)
-    | RevFileState.missing → fallen_res(none, Fallen { why = Absent.file { at = file } })
-    | RevFileState.code_file { file = @rev_file } → (
-      match item
-      | none → standing_res(path, StandingCode.file { path, hash = rev_file.hash })
-      | @cell → (
-        match lookup(rev_file.items, cell)
-        | none → fallen_res(path, Fallen { why = Absent.item { at = file, item = cell } })
-        | @found → standing_res(
-          path,
-          StandingCode.item {
-            path,
-            item = ReadItem {
-              name = ItemName { text = found.name.text },
-              key = found.key,
-              hash = found.hash,
-              line = found.line
-            },
-            item_facts = found.item_facts
-          }
-        )
-      )
-    )
-  )
-)
-
-fn resolve_io_error(path: RepoPath, err: Failure, message: text) → Result[Resolution, Failure] = (
-  match failure_of_the_files(err)
-  | true → fallen_res(none, Fallen { why = Absent.unread { path, message } })
-  | false → Result.err { error = err }
-)
-
-fn lacking_deliverable(parts: TiedParts, key: NodeKey) → Fallen = (
-  match key ∈ parts.unplaced
-  | true → Fallen { why = Absent.broken { key } }
-  | false → Fallen { why = Absent.deliverable { key } }
-)
-
-fn deliverable_repo_path(
-  deliverables: list[CodeDeliverable],
-  file: FileAt
-) → RepoPath? ∈ RepoPath? where (
-  (self = none ⇔ ¬ (∃ d ∈ deliverables · d.key = file.deliverable))
-  ∧ (
-    ∀ p ∈ RepoPath
-    · (
-      self = p
-      ⇒ (
-        ∃ d ∈ deliverables
-        · (
-          d.key = file.deliverable
-          ∧ p = join_repo_path(d.dir, file.path)
-          ∧ (
-            ∀ other ∈ deliverables
-            · other.key = file.deliverable ∧ other ≠ d ⇒ sets.precedes(deliverables, d, other)
-          )
-        )
-      )
-    )
-  )
-)
-
-fn join_repo_path(dir: RepoDir, rel: InDeliverable) → RepoPath ∈ RepoPath where (
-  match dir.steps | none → self = rel.path | @prefix → self.steps = prefix ++ "/" ++ rel.path.steps
-)
-
-fn file_state_at(files: map[RepoPath, RevFileState], path: RepoPath) → RevFileState = (
-  match lookup(files, path) | none → RevFileState.missing | @state → state
-)
-
-section ties_folds_and_queries
-
-fn fold_of_node(
-  nodes: map[NodeKey, TiedNode],
-  tied: set[NodeKey],
-  node: NodeKey,
-  own: TiedNode
-) → ShortHash ∈ ShortHash where (
-  (untied_below(nodes, tied, node) = {} ⇒ self = own.fingerprint)
-  ∧ (untied_below(nodes, tied, node) ≠ {} ⇒ strings.lower(self.hex) = self.hex)
-)
-
-fn untied_below(nodes: map[NodeKey, TiedNode], tied: set[NodeKey], root: NodeKey) → set[NodeKey] = (
-  graph.reach(
-    sets.union_all(
-      each child ∈ sets.keys(nodes)
-      where child ∉ tied
-      · (
-        match lookup(nodes, child)
-        | @entry when entry ≠ none ∧ entry.within ≠ none → {
-          graph.edge { from = entry.within, to = child }
-        }
-        | _ → {}
-      )
-    ),
-    { root }
-  )
-  ∖ { root }
-)
-
-fn stamped_nodes_of(rows: set[Row]) → set[NodeKey] = sets.union_all(
-  each row ∈ rows
-  · (
-    match row.tie.holder
-    | TieHolder.node { @key, etc } when is_stamped_role(row.tie) → { key }
-    | _ → {}
-  )
-)
-
-fn at_code_shown_matches(rows: list[ResolvedRow], node: NodeKey, out: ShortHash?) → bool = (
-  (
-    out = none
-    ⇔ ¬ (∃ r ∈ rows · r.row_tie.node() = node ∧ is_stamped_role(r.row_tie) ∧ r.hash() ≠ none)
-  )
-  ∧ (∀ h ∈ ShortHash · out = h ⇒ strings.lower(h.hex) = h.hex)
-)
-
-fn at_agreement_input_matches(fold: ShortHash?, rows: list[ResolvedRow], out: ShortHash?) → bool = (
-  (
-    out ≠ none
-    ⇔ (
-      fold ≠ none
-      ∧ rows ≠ []
-      ∧ (
-        ∀ r ∈ rows
-        · (
-          r.lags()
-          ∧ r.row_tie.role().tests()
-          ∧ r.code_path() ≠ none
-          ∧ r.row_stamp ≠ none
-          ∧ r.hash() ≠ none
-          ∧ r.row_stamp.item ≠ r.hash()
-        )
-      )
-    )
-  )
-  ∧ (∀ h ∈ ShortHash · out = h ⇒ strings.lower(h.hex) = h.hex)
-)
-
-fn at_code_paths_matches(rows: list[ResolvedRow], node: NodeKey, out: list[RepoPath]) → bool = (
-  sets.distinct(out)
-  ∧ (∀ p ∈ out · ∃ r ∈ rows · r.row_tie.node() = node ∧ r.code_path() = p)
-  ∧ (∀ r ∈ rows · r.row_tie.node() = node ∧ r.code_path() ≠ none ⇒ r.code_path() ∈ out)
-)
-
-fn at_of_code(ties: TiesAt, target: CodeAt) → list[ResolvedRow] = (
-  match deliverable_repo_path(ties.deliverables, target.file)
-  | none → []
-  | @path → (
-    each row ∈ ties.entries
-    where (
-      row.row_tie.file() ≠ none
-      ∧ row.row_path = path
-      ∧ (
-        match target.item
-        | none → true
-        | @cell → (
-          row.row_tie.item() = cell
-          ∨ (
-            match (lookup(ties.item_names, (path, cell)), row.outcome)
-            | (@canonical, Result.ok { value = @facts }) when canonical ≠ none ∧ facts ≠ none → (
-              match facts | StandingCode.item { @item, etc } → item.name = canonical | _ → false
-            )
-            | (_, _) → false
-          )
-        )
-      )
-    )
-    · row
-  )
-)
-
-fn row_matches_item(row: ResolvedRow, key: ItemKey) → bool = (
-  match row.outcome
-  | Result.ok { value = @facts } when facts ≠ none → (
-    match facts
-    | StandingCode.item { @path, @item, etc } → path.steps = key.path ∧ item.name.text = key.symbol
-    | _ → false
-  )
-  | _ → false
-)
-
-fn resolved_shown_in(row: ResolvedRow, file: ReadFile?) → bool = (
-  match (row.row_stamp, file, row.outcome)
-  | (@saved, @read_file, Result.ok { value = none }) when saved ≠ none ∧ read_file ≠ none → (
-    read_file.hash ≠ saved.item
-  )
-  | (@saved, @read_file, Result.ok { value = @facts }) when (
-    saved ≠ none ∧ read_file ≠ none ∧ facts ≠ none
-  ) → (
-    match facts
-    | StandingCode.file { etc } → read_file.hash ≠ saved.item
-    | StandingCode.item { @item, etc } → (
-      match read_file_item(read_file, item.name) | none → false | @found → found.hash ≠ saved.item
-    )
-  )
-  | (_, _, _) → false
-)
-
-fn resolved_facts(row: ResolvedRow) → CodeFacts? = (
-  match (row.row_tie.file(), row.outcome)
-  | (none, _) → none
-  | (_, Result.err { @error }) → CodeFacts { inner = CodeFactsKind.gone { why = error } }
-  | (_, Result.ok { value = @standing }) → (
-    match standing
-    | none → CodeFacts { inner = CodeFactsKind.file { path = row.row_path, hash = none } }
-    | StandingCode.file { @path, @hash } → CodeFacts { inner = CodeFactsKind.file { path, hash } }
-    | StandingCode.item { @path, @item, @item_facts } → CodeFacts {
-      inner = CodeFactsKind.item { path, hash = item.hash, item_name = item.name, item_facts }
-    }
-  )
-)
-
-fn code_facts_hash(facts: StandingCode) → ShortHash = (
-  match facts
-  | StandingCode.file { @hash, etc } → hash
-  | StandingCode.item { @item, etc } → item.hash
-)
-
-section ties_findings_and_members
-
-fn at_findings_matches(
-  rows: list[ResolvedRow],
-  unread: list[UnreadRow],
-  findings: list[StatedFinding]
-) → bool = (
-  match reportable_fallen_rows(rows)
-  | @fallen_rows → (
-    length(findings) = length(unread) + length(fallen_rows)
-    ∧ (∀ pair ∈ zip(take(findings, length(unread)), unread) · unread_finding_fits(pair.0, pair.1))
-    ∧ (
-      ∀ pair ∈ zip(drop(findings, length(unread)), fallen_rows)
-      · fallen_finding_fits(pair.0, pair.1)
-    )
-  )
-)
-
-fn reportable_fallen_rows(rows: list[ResolvedRow]) → list[ResolvedRow] = (
-  each row ∈ rows where is_reportable_fallen(row) · row
-)
-
-fn is_reportable_fallen(row: ResolvedRow) → bool = (
-  match row.outcome | Result.err { @error } → ¬ (error.why is broken) | _ → false
-)
-
-fn unread_finding_fits(f: StatedFinding, u: UnreadRow) → bool = (
-  f.code.kind.word = "ties"
-  ∧ f.code.code = "unread"
-  ∧ f.code.weight = Weight.fixed { severity = Severity.error }
-  ∧ f.at = StatedAt.at { loc = Located { file = DesignFile.ties, line = u.line } }
-  ∧ f.subject = StatedSubject { row = none }
-  ∧ length(f.words.text.pieces) > 0
-)
-
-fn fallen_finding_fits(f: StatedFinding, r: ResolvedRow) → bool = (
-  f.code.kind.word = "ties"
-  ∧ f.code.code = "gone"
-  ∧ f.code.weight = Weight.fixed { severity = Severity.error }
-  ∧ f.at = StatedAt.at { loc = Located { file = DesignFile.ties, line = r.line } }
-  ∧ f.subject = StatedSubject { row = r.row_tie.row_key() }
-  ∧ length(f.words.text.pieces) > 0
-)
-
-fn is_plain_step(s: text) → bool = (
-  length(s) > 0
-  ∧ ¬ strings.contains(s, ":")
-  ∧ ¬ strings.contains(s, " ")
-  ∧ ¬ strings.contains(s, "\t")
-  ∧ ¬ strings.contains(s, "\n")
-  ∧ ¬ strings.contains(s, "<")
-  ∧ ¬ strings.contains(s, ">")
-  ∧ ¬ strings.contains(s, "(")
-  ∧ ¬ strings.contains(s, ")")
-  ∧ ¬ strings.contains(s, "[")
-  ∧ ¬ strings.contains(s, "]")
-  ∧ ¬ strings.contains(s, "{{")
-  ∧ ¬ strings.contains(s, "}}")
-  ∧ ¬ strings.contains(s, "!")
-)
-
-fn member_owner_and_name(raw: text) → (text, text)? ∈ (text, text)? where (
-  (self ≠ none ⇒ strings.contains(raw, "::"))
-  ∧ (∀ owner, member ∈ text · self = (owner, member) ⇒ length(owner) > 0 ∧ length(member) > 0)
-  ∧ (
-    ∀ owner, member ∈ text
-    · (
-      is_plain_step(owner)
-      ∧ is_plain_step(member)
-      ∧ (
-        raw = owner ++ "::" ++ member
-        ∨ (
-          ∃ mod_name ∈ text
-          · is_plain_step(mod_name) ∧ raw = mod_name ++ "::" ++ owner ++ "::" ++ member
-        )
-      )
-      ⇒ self = (owner, member)
-    )
-  )
-  ∧ (
-    ∀ ty, trait_path, member ∈ text
-    · (
-      is_plain_step(ty)
-      ∧ is_plain_step(member)
-      ∧ length(trait_path) > 0
-      ∧ ¬ strings.contains(trait_path, "<")
-      ∧ ¬ strings.contains(trait_path, ">")
-      ∧ ¬ strings.contains(trait_path, "(")
-      ∧ ¬ strings.contains(trait_path, ")")
-      ∧ ¬ strings.contains(trait_path, "[")
-      ∧ ¬ strings.contains(trait_path, "]")
-      ∧ ¬ strings.contains(trait_path, "{{")
-      ∧ ¬ strings.contains(trait_path, "}}")
-      ∧ ¬ strings.contains(trait_path, " ")
-      ∧ ¬ strings.contains(trait_path, "\t")
-      ∧ ¬ strings.contains(trait_path, "\n")
-      ∧ ¬ strings.contains(trait_path, "!")
-      ∧ ¬ strings.contains(trait_path, ":::")
-      ∧ ¬ strings.ends_with(trait_path, "-")
-      ∧ raw = "<" ++ ty ++ " as " ++ trait_path ++ ">::" ++ member
-      ⇒ self = (ty, member)
-    )
-  )
-)
-
-fn same_member_texts(left: text, right: text) → bool = (
-  match member_owner_and_name(left) | none → false | @parts → member_owner_and_name(right) = parts
-)
-
-section ties_resolution_types
-
-enum StandingCode =
-  | file { path: RepoPath, hash: ShortHash }
-  | item { path: RepoPath, item: ReadItem, item_facts: ItemFacts }
-
-enum CodeFactsKind =
-  | gone { why: Fallen }
-  | file { path: RepoPath?, hash: ShortHash? }
-  | item { path: RepoPath, hash: ShortHash, item_name: ItemName, item_facts: ItemFacts }
+enum StandingCode = file { hash: ShortHash } | item { item: ReadItem, item_facts: ItemFacts }
 
 enum Absent =
   | node { key: NodeKey }
@@ -500,7 +18,169 @@ enum Absent =
   | page { key: NodeKey }
   | unread { path: RepoPath?, message: text }
 
-record Resolution { path: RepoPath?, stands: Result[StandingCode?, Fallen] }
+fn resolve_row(parts: TiedParts, tie: Tie) → Result[Resolution, Failure] = (
+  match tie.node()
+  | @key when key ≠ none ∧ key ∉ sets.keys(parts.nodes) → without_its_node(
+    key,
+    resolve_target(parts, tie)
+  )
+  | _ → resolve_target(parts, tie)
+)
+
+fn without_its_node(node: NodeKey, found: Result[Resolution, Failure]) → Result[
+  Resolution,
+  Failure
+] = (
+  match found
+  | Result.ok { value = @target } → fallen_at(target.path, Absent.node { key = node })
+  | @failed → failed
+)
+  rule r_nothing_stands_without_its_node must then (
+    match result | Result.ok { @value } → value.stands is err | _ → true
+  )
+
+fn resolve_target(parts: TiedParts, tie: Tie) → Result[Resolution, Failure] = (
+  match tie.holder
+  | TieHolder.nothing { @file, @item } → resolve_code(parts, file, item)
+  | TieHolder.node { @link, etc } → (
+    match link.inner
+    | LinkShape.code { @at, etc } → resolve_code(parts, at.file, at.item)
+    | LinkShape.verifies { @at } → resolve_file(
+      parts,
+      at.file.deliverable,
+      verified_path(parts, at.file),
+      Absent.file { at = at.file }
+    )
+    | LinkShape.page { @page, etc } → resolve_file(
+      parts,
+      page,
+      lookup(parts.pages, page),
+      Absent.page { key = page }
+    )
+    | LinkShape.no_code { @deliverable } → resolve_no_code(parts, deliverable)
+  )
+)
+
+fn resolve_no_code(parts: TiedParts, deliverable: NodeKey?) → Result[Resolution, Failure] = (
+  match deliverable
+  | @key when key ≠ none ∧ deliverable_dir(parts.deliverables, key) = none → fallen_at(
+    none,
+    lacking_deliverable(parts, key)
+  )
+  | _ → standing_at(none, none)
+)
+
+fn resolve_file(parts: TiedParts, deliverable: NodeKey, place: RepoPath?, missing: Absent) → Result[
+  Resolution,
+  Failure
+] = (
+  match place
+  | none → fallen_at(none, lacking_deliverable(parts, deliverable))
+  | @path → (
+    match file_state_at(parts.files, path)
+    | RevFileState.unreadable { @failure, etc } when ¬ failure_of_the_files(failure) → Result.err {
+      error = failure
+    }
+    | RevFileState.missing → fallen_at(
+      match missing | Absent.page { etc } → none | _ → path,
+      missing
+    )
+    | _ → standing_at(path, none)
+  )
+)
+
+fn resolve_code(parts: TiedParts, file: FileAt, item: Cell?) → Result[Resolution, Failure] = (
+  match deliverable_repo_path(parts.deliverables, file)
+  | none → fallen_at(none, lacking_deliverable(parts, file.deliverable))
+  | @path → (
+    match file_state_at(parts.files, path)
+    | RevFileState.unreadable { @failure, @message } → unread_at(path, failure, message)
+    | RevFileState.missing → fallen_at(none, Absent.file { at = file })
+    | RevFileState.code_file { file = @read } → (
+      match item
+      | none → standing_at(path, StandingCode.file { hash = read.hash })
+      | @cell → (
+        match lookup(read.items, cell)
+        | none → fallen_at(path, Absent.item { at = file, item = cell })
+        | @found → standing_at(path, item_found(found))
+      )
+    )
+  )
+)
+
+fn item_found(found: RevisionItem) → StandingCode = StandingCode.item {
+  item = ReadItem {
+    name = ItemName { text = found.name.text },
+    key = found.key,
+    hash = found.hash,
+    line = found.line
+  },
+  item_facts = found.item_facts
+}
+
+fn standing_at(path: RepoPath?, code: StandingCode?) → Result[Resolution, Failure] = Result.ok {
+  value = Resolution { path, stands = Result.ok { value = code } }
+}
+
+fn fallen_at(path: RepoPath?, why: Absent) → Result[Resolution, Failure] = Result.ok {
+  value = Resolution { path, stands = Result.err { error = Fallen { why } } }
+}
+
+fn unread_at(path: RepoPath, failure: Failure, message: text) → Result[Resolution, Failure] = (
+  match failure_of_the_files(failure)
+  | true → fallen_at(none, Absent.unread { path, message })
+  | false → Result.err { error = failure }
+)
+
+fn lacking_deliverable(parts: TiedParts, key: NodeKey) → Absent = (
+  match key ∈ parts.unplaced | true → Absent.broken { key } | false → Absent.deliverable { key }
+)
+
+fn verified_path(parts: TiedParts, file: FileAt) → RepoPath? = (
+  match lookup(parts.folders, file.deliverable)
+  | none → deliverable_repo_path(parts.deliverables, file)
+  | @dir → join_repo_path(dir, file.path)
+)
+
+rule r_a_read_fails_only_by_the_outside must then (
+  ∀ parts ∈ TiedParts
+  · (
+    ∀ tie ∈ Tie
+    · (
+      match resolve_row(parts, tie)
+      | Result.err { @error } → ¬ failure_of_the_files(error)
+      | _ → true
+    )
+  )
+)
+
+rule r_an_item_stands_where_its_file_holds_it must then (
+  ∀ parts ∈ TiedParts
+  · (
+    ∀ tie ∈ Tie
+    · (
+      match resolve_row(parts, tie)
+      | Result.ok {
+        value = Resolution {
+          path = @path,
+          stands = Result.ok { value = StandingCode.item { @item, etc } }
+        }
+      } → (
+        path ≠ none
+        ∧ (
+          match (file_state_at(parts.files, path), tie.item())
+          | (RevFileState.code_file { @file }, @cell) when cell ≠ none → (
+            match lookup(file.items, cell) | none → false | @found → found.hash = item.hash
+          )
+          | (_, _) → false
+        )
+      )
+      | _ → true
+    )
+  )
+)
+
+section ties_revision_files
 
 enum RevFileState =
   | missing
@@ -520,3 +200,42 @@ record RevisionItem {
   tokens: list[text],
   item_facts: ItemFacts
 }
+
+fn states_of(code: CodeFiles) → map[RepoPath, RevFileState] ∈ map[RepoPath, RevFileState] where (
+  ∀ path ∈ RepoPath
+  · (
+    match (code.file(path), lookup(self, path))
+    | (@read, RevFileState.code_file { @file }) when read ≠ none → (
+      file.hash = read.hash
+      ∧ file.is_source = read.is_source
+      ∧ (∀ cell ∈ Cell · is_seen_as(read.find(cell), lookup(file.items, cell)))
+    )
+    | (@read, _) → read = none
+  )
+)
+
+fn is_seen_as(read: ReadItem?, seen: RevisionItem?) → bool = (
+  match (read, seen)
+  | (@item, @held) when item ≠ none ∧ held ≠ none → (
+    item
+    = ReadItem {
+      name = ItemName { text = held.name.text },
+      key = held.key,
+      hash = held.hash,
+      line = held.line
+    }
+  )
+  | (@item, @held) → item = none ∧ held = none
+)
+
+fn file_state_at(files: map[RepoPath, RevFileState], path: RepoPath) → RevFileState = (
+  match lookup(files, path) | none → RevFileState.missing | @state → state
+)
+
+fn item_named(files: map[RepoPath, RevFileState], path: RepoPath, cell: Cell) → ItemName? = (
+  match file_state_at(files, path)
+  | RevFileState.code_file { @file } → (
+    match lookup(file.items, cell) | none → none | @found → ItemName { text = found.name.text }
+  )
+  | _ → none
+)

@@ -33,6 +33,16 @@ fn row_read(line: text) → Result[Held[Tie, Stamp?], RowFault] = (
   )
 )
 
+enum RowFault =
+  | cells
+  | stamp
+  | role
+  | node
+  | target
+  | link { fault: LinkFault }
+  | recorder
+  | repeated
+
 record LinkParts { node: NodeKey?, role: TieRole, target: Target?, item: Cell? } where fits_role(
   target,
   role

@@ -1,0 +1,123 @@
+# fair
+use std.strings
+use language.base { NonNeg }
+
+section ties_test_reasons
+
+enum UnreadNamesKind = untagged | bracket
+
+fn tag_and_rest(raw: text) → (text, text) = (
+  match trim(raw)
+  | @said → (
+    match (split_once(said, ":"), split_once(said, " "))
+    | ((@one, @after_colon), (@other, @after_space)) → (
+      match length(one) < length(other) | true → (one, after_colon) | false → (other, after_space)
+    )
+    | ((@one, @after), none) → (one, after)
+    | (none, (@one, @after)) → (one, after)
+    | (none, none) → (said, "")
+  )
+)
+
+fn reason_tagged(tag: text) → TestReason?
+  | { "corner_case", "corner-case" } → TestReason.corner_case
+  | "decision" → TestReason.decision
+  | { "relied_on", "relied-on" } → TestReason.relied_on
+  | _ → none
+
+fn after_reason_tag(raw: text) → text = strings.join(
+  drop_colon_and_space(strings.chars(tag_and_rest(raw).1)),
+  ""
+)
+
+fn drop_colon_and_space(chars: list[text]) → list[text]
+  | [] → []
+  | [@c, ...@rest] when c = ":" ∨ trim(c) = "" → drop_colon_and_space(rest)
+  | @cs → cs
+
+fn parse_statement_names(raw: text) → Result[list[text], UnreadNames] = (
+  match TestReason.parse(raw)
+  | none → Result.err { error = UnreadNames { kind = UnreadNamesKind.untagged } }
+  | _ → (
+    match split_once(after_reason_tag(raw), "[")
+    | ("", @open) → (
+      match split_once(open, "]")
+      | none → Result.err { error = UnreadNames { kind = UnreadNamesKind.bracket } }
+      | (@inner, _) → (
+        match strings.words(inner)
+        | [] → Result.err { error = UnreadNames { kind = UnreadNamesKind.bracket } }
+        | @ids → Result.ok { value = ids }
+      )
+    )
+    | _ → Result.ok { value = [] }
+  )
+)
+
+rule r_names_are_read_only_after_a_tag must then (
+  ∀ raw ∈ text
+  · (
+    TestReason.parse(raw) = none
+    ⇔ (
+      parse_statement_names(raw)
+      = Result.err { error = UnreadNames { kind = UnreadNamesKind.untagged } }
+    )
+  )
+)
+
+rule r_a_bracket_names_a_statement must then (
+  ∀ raw ∈ text
+  · (
+    match (split_once(after_reason_tag(raw), "["), parse_statement_names(raw))
+    | (("", _), Result.ok { @value }) → value ≠ []
+    | (_, _) → true
+  )
+)
+
+pub rule r_test_reasons must then (
+  ∀ reason ∈ TestReason
+  · (
+    TestReason.parse(reason.as_str()) = reason
+    ∧ TestReason.parse("Corner-Case: edge") = TestReason.corner_case
+    ∧ TieRole.code(CodeRole.carries) ∈ tied_roles
+  )
+)
+
+pub rule r_test_statements_untagged_and_brackets must then (
+  parse_statement_names("relied_on [a b]: why") = Result.ok { value = ["a", "b"] }
+  ∧ parse_statement_names("decision:: [a]") = Result.ok { value = ["a"] }
+  ∧ parse_statement_names("decision: see [later]") = Result.ok { value = [] }
+  ∧ (
+    parse_statement_names("decision []: bad")
+    = Result.err { error = UnreadNames { kind = UnreadNamesKind.bracket } }
+  )
+  ∧ (
+    parse_statement_names("decision [a: bad")
+    = Result.err { error = UnreadNames { kind = UnreadNamesKind.bracket } }
+  )
+  ∧ (
+    parse_statement_names("unknown [a]")
+    = Result.err { error = UnreadNames { kind = UnreadNamesKind.untagged } }
+  )
+)
+
+section ties_test_counts
+
+fn table_test_tie_counts(entries: set[Row]) → TestTieCounts = (
+  match (
+    count_tests_with(entries, TestReason.corner_case),
+    count_tests_with(entries, TestReason.decision),
+    count_tests_with(entries, TestReason.relied_on),
+    count_tests_with(entries, none)
+  )
+  | (@cc, @dec, @rel, @unr) → TestTieCounts {
+    total = cc + dec + rel + unr,
+    corner_case = cc,
+    decision = dec,
+    relied_on = rel,
+    unreasoned = unr
+  }
+)
+
+fn count_tests_with(entries: set[Row], reason: TestReason?) → NonNeg = length(
+  each row ∈ entries where row.tie.role().tests() ∧ row.tie.test_reason() = reason · row
+)

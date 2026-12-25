@@ -1,5 +1,5 @@
 # fair
-use std.sets { distinct }
+use std.sets { distinct, precedes, set_of }
 use std.strings { contains }
 
 section keys_and_hashes
@@ -25,6 +25,15 @@ pub enum HashAlgorithm =
   | splitmix64_crockford
 pub record ShortHash { hex: (text where is_short_hex(self)) }
 pub fn is_short_hex(raw: text) → bool = length(raw) = 8
+pub fn text_hash(raw: text) → ShortHash ∈ ShortHash
+pub fn text_lt(left: text, right: text) → bool ∈ bool where (
+  (self ⇒ left ≠ right ∧ ¬ text_lt(right, left))
+  ∧ (left ≠ right ⇒ self ∨ text_lt(right, left))
+  ∧ (∀ last ∈ text · self ∧ text_lt(right, last) ⇒ text_lt(left, last))
+)
+pub fn in_text_order(texts: set[text]) → list[text] ∈ list[text] where (
+  distinct(self) ∧ set_of(self) = texts ∧ (∀ a, b ∈ texts · precedes(self, a, b) ⇔ text_lt(a, b))
+)
 pub record Digest { hex: (text where length(self) = 16) }
 pub record JobHash { hash: ShortHash }
 pub record Resolved { path: path }

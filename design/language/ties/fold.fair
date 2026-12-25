@@ -1,0 +1,59 @@
+# fair
+use std.graph
+use std.sets
+use std.strings
+use language.base { NodeKey, ShortHash, TiedNode, in_text_order, text_hash }
+
+section ties_folds
+
+fn fold_of_tie(nodes: map[NodeKey, TiedNode], tied: set[NodeKey], tie: Tie) → ShortHash? = (
+  match is_stamped_role(tie) | true → fold_of(nodes, tied, tie.node()) | false → none
+)
+
+fn fold_of(nodes: map[NodeKey, TiedNode], tied: set[NodeKey], node: NodeKey?) → ShortHash? = (
+  match (node, lookup(nodes, node))
+  | (@key, @own) when key ≠ none ∧ own ≠ none → fold_with(
+    nodes,
+    own.fingerprint,
+    untied_below(nodes, tied, key)
+  )
+  | (_, _) → none
+)
+
+fn fold_with(nodes: map[NodeKey, TiedNode], own: ShortHash, below: set[NodeKey]) → ShortHash = (
+  match below = {}
+  | true → own
+  | false → text_hash(hash_words([own] ++ fingerprints_of(nodes, in_text_order(below))))
+)
+
+fn fingerprints_of(nodes: map[NodeKey, TiedNode], keys: list[text]) → list[ShortHash] = flatten(
+  each key ∈ keys · match lookup(nodes, key) | none → [] | @node → [node.fingerprint]
+)
+
+fn hash_words(hashes: list[ShortHash]) → text = strings.join(each one ∈ hashes · one.hex, " ")
+
+fn untied_below(nodes: map[NodeKey, TiedNode], tied: set[NodeKey], root: NodeKey) → set[NodeKey] = (
+  graph.reach(untied_steps(nodes, tied), { root }) ∖ { root }
+)
+
+fn untied_steps(nodes: map[NodeKey, TiedNode], tied: set[NodeKey]) → set[
+  graph.edge[NodeKey]
+] = sets.union_all(
+  each child ∈ sets.keys(nodes) ∖ tied
+  · (
+    match lookup(nodes, child)
+    | @entry when entry ≠ none ∧ entry.within ≠ none → {
+      graph.edge { from = entry.within, to = child }
+    }
+    | _ → {}
+  )
+)
+
+fn stamped_nodes_of(rows: set[Row]) → set[NodeKey] = sets.union_all(
+  each row ∈ rows where is_stamped_role(row.tie) · match row.tie.node() | none → {} | @key → { key }
+)
+
+rule r_no_step_leads_into_a_tied_node must then (
+  ∀ nodes ∈ map[NodeKey, TiedNode]
+  · ∀ tied ∈ set[NodeKey] · ∀ step ∈ untied_steps(nodes, tied) · step.to ∉ tied
+)
