@@ -104,10 +104,49 @@ impl fmt::Display for FeedMarks {
     }
 }
 
+/// How JSON spells any path a system holds: as its text, or as its bytes where it is no text.
+mod spelled_path {
+    use std::path::{Path, PathBuf};
+
+    use fair_form::{Fault, Format, Raw};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer, ser};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(untagged)]
+    enum Spelled {
+        Text(String),
+        Bytes(Vec<u8>),
+    }
+
+    impl Format for Spelled {
+        type Fault = Fault;
+
+        fn read(raw: Raw<'_>) -> Result<Spelled, Fault> {
+            Ok(match raw.text() {
+                Ok(text) => Spelled::Text(text.to_owned()),
+                Err(_) => Spelled::Bytes(raw.bytes().to_vec()),
+            })
+        }
+    }
+
+    pub(super) fn serialize<S: Serializer>(path: &Path, to: S) -> Result<S::Ok, S::Error> {
+        let spelled = Spelled::read_os(path.as_os_str()).map_err(ser::Error::custom)?;
+        spelled.serialize(to)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<PathBuf, D::Error> {
+        match Spelled::deserialize(from)? {
+            Spelled::Text(text) => Ok(PathBuf::from(text)),
+            Spelled::Bytes(bytes) => PathBuf::read_bytes(&bytes).map_err(serde::de::Error::custom),
+        }
+    }
+}
+
 /// A host a session with a person's tools reached, as its MCP server records it for the session's feed and carries it across a restart.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct HostReached {
     /// The job's checkout.
+    #[serde(with = "spelled_path")]
     pub(crate) root: PathBuf,
     /// The newest event when the session reached the host. The feed prints the events after it.
     pub(crate) after: Option<EventId>,
@@ -207,7 +246,9 @@ fn args(marks: &FeedMarks) -> Vec<String> {
 fn restart(swap: &mut dyn Swap, args: &[String]) {
     if swap.ready(args) {
         let err = swap.exec(args);
-        eprintln!("fairbanks: the feed could not restart on the new build: {err}");
+        crate::warn(format_args!(
+            "the feed could not restart on the new build: {err}"
+        ));
     }
 }
 
@@ -370,7 +411,9 @@ fn hear_hosts(
                 // Held through the exec, so no line is half delivered and each delivered one is carried.
                 let printer = lock(&printer);
                 let err = swap.exec(&args(&printer.marks));
-                eprintln!("fairbanks: the feed could not restart on the new build: {err}");
+                crate::warn(format_args!(
+                    "the feed could not restart on the new build: {err}"
+                ));
             }
         }
         if !pace.wait() {

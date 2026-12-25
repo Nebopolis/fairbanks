@@ -87,7 +87,7 @@ pub enum RunOutcome {
     Unbuilt {
         /// Whether the crate's `src` built.
         src: bool,
-        /// The compiler's first error, or why the build did not end.
+        /// The compiler's first error, or how the build ended.
         reason: String,
     },
     /// The built target lists no such test.
@@ -103,6 +103,10 @@ pub enum RunOutcome {
     OutOfScope(String),
     /// The patch did not apply to the code, so nothing ran.
     Unapplied(String),
+    /// The machine ended the run and not the code, as where no place to build was free, a program
+    /// did not start, or a build or the test was stopped or ran past its bound. It says nothing of
+    /// the test or of the code, and holds why.
+    Unanswered(String),
 }
 
 /// A statement of a deliverable, as plain data.

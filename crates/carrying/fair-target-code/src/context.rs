@@ -2860,7 +2860,16 @@ pub(crate) fn push_clippy_canonical_paths(
     let Some(text) = read_source_text(over.files(), &clippy_path) else {
         return;
     };
-    let paths = extract_clippy_canonical_paths(&text, pkg.as_str());
+    let paths = match extract_clippy_canonical_paths(&text, pkg.as_str()) {
+        Ok(paths) => paths,
+        Err(why) => {
+            let _ = writeln!(
+                out,
+                "\n`clippy.toml` does not read, so the paths it bans are not listed here: {why}"
+            );
+            return;
+        }
+    };
     if paths.is_empty() {
         return;
     }
@@ -2894,13 +2903,20 @@ enum DefiningModuleHint {
 /// Extracts `disallowed-methods` and `disallowed-types` paths belonging to `crate_ident` from a
 /// `clippy.toml` document. Only bare array string elements and inline-table `path = ...` values
 /// are collected (never `reason` or `replacement`).
-fn extract_clippy_canonical_paths(toml_text: &str, crate_ident: &str) -> Vec<String> {
+///
+/// # Errors
+/// The document does not read.
+fn extract_clippy_canonical_paths(
+    toml_text: &str,
+    crate_ident: &str,
+) -> Result<Vec<String>, String> {
     let prefix = format!("{crate_ident}::");
-    let paths: BTreeSet<String> = (fair_code::banned(toml_text).into_iter())
+    let banned = fair_code::banned(toml_text).map_err(|why| why.to_string())?;
+    let paths: BTreeSet<String> = (banned.into_iter())
         .map(|banned| banned.path)
         .filter(|path| path.starts_with(&prefix) && !path.chars().any(char::is_whitespace))
         .collect();
-    paths.into_iter().collect()
+    Ok(paths.into_iter().collect())
 }
 
 fn clippy_defining_module_hint(canonical_path: &str) -> Option<DefiningModuleHint> {
@@ -7883,8 +7899,7 @@ fn other(at: &Design) {
         let toml = r#"
 allow-unwrap-in-tests = true
 
-disallowed-methods =
-  [
+disallowed-methods = [
     # Comment mentioning "fair_ties::fake::Ignored::call"
     { path = "fair_ties::declared::TiedParts::new", reason = "owner [with ] bracket", replacement = "fair_ties::replacement::Ignored::call", allow-invalid = true },
     { path = 'fair_ties::ties::table::TiesEdit::nodes', reason = 'use "fair_ties::fake::Quoted::call"', allow-invalid = true },
@@ -7900,7 +7915,7 @@ disallowed-types = [
     { path = "fair_ties::internal::Hidden", reason = "submodule" },
 ]
 "#;
-        let paths = extract_clippy_canonical_paths(toml, "fair_ties");
+        let paths = extract_clippy_canonical_paths(toml, "fair_ties").unwrap();
         assert_eq!(
             paths,
             vec![

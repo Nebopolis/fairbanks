@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, VecDeque};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -6,11 +7,11 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fair_base::{BlobId, CitedText, Digest, NoVerdict, NodePath, OwnWords as _, RepoPath, TreeId};
+use fair_base::{BlobId, CitedText, Digest, NoVerdict, OwnWords as _, RepoPath, TreeId};
 use fair_form::{Fault, Format, Raw};
 use fair_lang::FindingWords;
 use fair_layer::engine::StageKey;
-use fair_os::{Disk, FileLock, FileStream, Places, Printed, Run, Runner, Stop};
+use fair_os::{By, Disk, FileLock, FileStream, Places, Printed, Run, Runner, Stop};
 use fair_project::{CheckLimits, ProjectCommit, ReadCommit, Repository, ViewCommit};
 
 use crate::call::CheckTarget;
@@ -18,11 +19,10 @@ use crate::error::{Behind, RunFault};
 use crate::line::{Ahead, Asks, Held, Word};
 use crate::on::{Asked, Declared, DocScan, LintRelaxation};
 use crate::pool::Pool;
-use crate::rust::TARGET_DIR;
 use crate::status::CheckState;
 use crate::{
-    CheckAsk, CheckCall, CheckId, CheckOn, CheckResult, CheckStatus, DesignCheck, DesignRun, Hear,
-    RunError, RunNumber,
+    CheckAsk, CheckId, CheckOn, CheckResult, CheckStatus, DesignCheck, DesignRun, Hear, RunError,
+    RunNumber,
 };
 
 /// How many passing runs of a check its usual time is read from.
@@ -40,12 +40,12 @@ const JUDGE_BOUND: Duration = Duration::from_mins(20);
 /// How long a stopped run has to end by itself before the queue ends it for those who wait on it.
 const STOP_WAIT: Duration = Duration::from_secs(3);
 
-/// What a command run in a staged slot left: the bytes it wrote to the output path it was given, or what it printed when it wrote none.
+/// What a command run in a staged slot left: the bytes it wrote to the output path it was given, or what it printed when it failed or wrote none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SlotOutput {
     /// The file it wrote, stored as a blob, which the tool only moves.
     Wrote(BlobId),
-    /// It wrote none, and printed this.
+    /// It failed or wrote none, and printed this.
     Nothing(Printed),
 }
 
@@ -80,9 +80,9 @@ impl Key {
     }
 }
 
-/// Who waits on a run: an asker that hears its result, a design run narrowed to the asker's scope, or a read of a commit's design check, which takes the run whole.
+/// Who waits on a run: an asker that hears its own ask's result, or a read of a commit's design check, which takes the run whole.
 enum Waiter {
-    Hear(Box<Hear>, Option<NodePath>),
+    Hear(Box<Hear>, CheckAsk),
     Design(mpsc::Sender<Result<DesignRun, NoVerdict>>),
 }
 
@@ -94,8 +94,13 @@ enum Ran {
 }
 
 impl Ran {
-    /// What an asker of `ask` hears: a declared check's or a stage's run's result, or a design run narrowed to the asker's `scope`; a design run that failed on the machine says nothing of the tree.
-    fn heard(&self, ask: &CheckAsk, scope: Option<&NodePath>) -> CheckResult {
+    /// What the asker of `ask` hears: a declared check's or a stage's run's result, or a design run narrowed to the asker's scope; a design run that failed on the machine says nothing of the tree.
+    fn heard(&self, ask: &CheckAsk) -> CheckResult {
+        todo!()
+    }
+
+    /// Whether the run as a whole passed.
+    fn passed(&self) -> bool {
         todo!()
     }
 }
@@ -308,17 +313,29 @@ impl Drop for Taken<'_> {
     }
 }
 
-/// A run's thread while it runs: dropped before the run is heard, as when the thread fails, it takes its own run out of the queue, and each waiter hears that it gave no verdict.
-struct Running<'c> {
-    checks: &'c Checks,
-    key: &'c Key,
+/// A run in the queue, from its ask until it is heard: dropped before that, as when its thread does not start or fails, it takes its own run out of the queue, and each waiter hears that it gave no verdict.
+struct Running {
+    checks: Checks,
+    key: Key,
     serial: u64,
 }
 
-impl Drop for Running<'_> {
+impl Running {
+    /// Runs its check, which `ask` asked for, and tells each who waits.
+    fn run(self, ask: &CheckAsk) {
+        todo!()
+    }
+}
+
+impl Drop for Running {
     fn drop(&mut self) {
         todo!()
     }
+}
+
+/// Does `work` on a thread of its own; where none starts, drops it, so what it holds says what it did not do.
+fn on_thread(work: impl FnOnce() + Send + 'static) {
+    todo!()
 }
 
 impl Checks {
@@ -417,8 +434,14 @@ impl Checks {
         todo!()
     }
 
-    /// The bounded run of `check` with `target` added to its command in `slot`.
-    fn run_of(&self, check: &Declared, target: &CheckTarget, slot: usize, stop: &Stop) -> Run {
+    /// The bounded run of `check` with `target` added to its command in `slot`; why it cannot run on the tree there, where it names a manifest the tree does not hold.
+    fn run_of(
+        &self,
+        check: &Declared,
+        target: &CheckTarget,
+        slot: usize,
+        stop: &Stop,
+    ) -> Result<Run, String> {
         todo!()
     }
 
@@ -552,10 +575,10 @@ impl Checks {
         todo!()
     }
 
-    /// What the command `command` makes for a slot's directory and an output path left, run in a slot of the pool staged to `commit`'s own tree, bounded by the check timeout, with the shared build target.
+    /// What the command `command` makes for a slot's directory and an output path left, run in a slot of the pool staged to `commit`'s own tree, bounded by the check timeout, with the shared build target. A command that fails wrote nothing, whatever stands at the output path.
     ///
     /// # Errors
-    /// The slot does not stage, the program does not start, or it runs past its bound.
+    /// The slot does not stage, the program does not start, the pool stops it, or it runs past its bound.
     pub fn slot_output(
         &self,
         commit: &ProjectCommit<impl fair_project::Whole>,
@@ -570,18 +593,35 @@ fn append_env_flag(env: &[(String, String)], key: &str, extra: &str) -> String {
     todo!()
 }
 
-/// The arguments `check` runs with and the folder it runs in under `slot_dir`. A cargo command that names a manifest with `--manifest-path` runs in that manifest's folder without the flag, so cargo reads that folder's `.cargo/config.toml` and its ancestors', as it does for a command run there. Any other command runs in `slot_dir` with its arguments as declared.
-fn in_manifest_dir(check: &Declared, slot_dir: &Path) -> (Vec<String>, PathBuf) {
+/// Where a declared check runs in its slot.
+struct Placed {
+    /// The arguments it runs with.
+    args: Vec<String>,
+    /// The folder it runs in.
+    dir: PathBuf,
+    /// The manifests a cargo command names, each by its path in the slot.
+    manifests: Vec<PathBuf>,
+}
+
+impl Placed {
+    /// Where `check` runs under `slot_dir`. A cargo command that names a manifest with `--manifest-path` runs in that manifest's folder without the flag, so cargo reads that folder's `.cargo/config.toml` and its ancestors', as it does for a command run there. Any other command runs in `slot_dir` with its arguments as declared. An error says that the manifest lies outside the slot, whose tree the check judges.
+    fn of(check: &Declared, slot_dir: &Path) -> Result<Placed, String> {
+        todo!()
+    }
+}
+
+/// `path`, a file under a folder, with its `.` and `..` steps worked out; none where it leads out of the folder.
+fn below_top(path: &Path) -> Option<PathBuf> {
     todo!()
 }
 
-/// Builds the [`Command`] for a declared check with `target_words`, `wrapper`, `env`, lint relaxations, and `RUSTDOCFLAGS` applied, run where [`in_manifest_dir`] says.
+/// Builds the [`Command`] for a declared check with `target_words`, `wrapper`, `env`, lint relaxations, and `RUSTDOCFLAGS` applied, run as `placed` says.
 fn declared_command(
     check: &Declared,
+    placed: Placed,
     target_words: &[String],
     wrapper: &[String],
     env: &[(String, String)],
-    slot_dir: &Path,
     target_dir: &Path,
 ) -> Command {
     todo!()
@@ -796,6 +836,7 @@ fn check_doc_html_brackets(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::CheckCall;
 
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -949,6 +990,33 @@ mod tests {
     }
 
     #[test]
+    fn a_hearer_that_fails_takes_no_verdict_from_who_asks_after_a_stop() {
+        todo!()
+    }
+
+    #[test]
+    fn a_check_the_pools_stop_ends_answers_nothing() {
+        todo!()
+    }
+
+    /// A design check reads no ignored file, so its run answers each ask of the same tree, whatever the checkout's ignored files say by then.
+    #[test]
+    fn a_design_result_answers_who_asked_after_an_ignored_file_changed() {
+        todo!()
+    }
+
+    #[test]
+    fn a_command_that_did_not_finish_well_wrote_no_output() {
+        todo!()
+    }
+
+    /// A check judges the manifest it names in the tree it was asked of, or fails: it never runs on another.
+    #[test]
+    fn a_cargo_check_whose_manifest_the_tree_does_not_hold_fails() {
+        todo!()
+    }
+
+    #[test]
     fn what_a_lost_ask_hears_tells_which_question_it_was() {
         todo!()
     }
@@ -980,6 +1048,18 @@ mod tests {
 
     #[test]
     fn declared_command_appends_deferred_doc_lints_after_dash_dash() {
+        todo!()
+    }
+
+    /// The command of `check` placed in `slot`.
+    fn command_of(
+        check: &Declared,
+        target_words: &[String],
+        wrapper: &[String],
+        env: &[(String, String)],
+        slot: &Path,
+        target_dir: &Path,
+    ) -> Command {
         todo!()
     }
 
@@ -1046,6 +1126,11 @@ mod tests {
 
     #[test]
     fn a_check_that_builds_marks_the_shared_target_as_a_cache() {
+        todo!()
+    }
+
+    #[test]
+    fn a_check_of_one_workspace_never_passes_on_the_build_of_another_with_a_package_of_its_name() {
         todo!()
     }
 

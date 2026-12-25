@@ -25,12 +25,20 @@ record ResolvedPage {
   sections: list[ResolvedSection],
   scaffolds: set[ScaffoldKind]
 }
+enum NoPages = covers_a_stranger { words: text } | index_is_no_page { named: text }
+
+fn why_no_pages(target: DocTarget, stranger: text?) → NoPages? = (
+  match (target.is_folder(), target.config.index_refused, stranger)
+  | (true, @named, _) when named ≠ none → NoPages.index_is_no_page { named }
+  | (_, _, @words) when words ≠ none → NoPages.covers_a_stranger { words }
+  | _ → none
+)
 record DocLayout {
   target: DocTarget,
   items: list[DocItem],
   catalog: DocCatalog,
   pages: list[ResolvedPage],
-  refusal: text?
+  refusal: NoPages?
 } where (
   (refusal ≠ none ⇒ pages = [])
   ∧ distinct(each p ∈ pages · p.unit_key)
@@ -192,7 +200,7 @@ fn plan_unit(
   target: DocTarget,
   items: list[DocItem],
   indexed: list[CatalogPage],
-  refusal: text?
+  refusal: NoPages?
 ) → DocUnit? = (
   match target.is_folder() ∧ refusal = none
   | false → none

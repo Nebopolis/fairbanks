@@ -13,7 +13,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use fair_form::Whole;
-use fair_os::{By, Disk, Exit, Processes, Run, Runner as _, WholeFile as _};
+use fair_os::{By, Disk, Exit, Processes, Run, Runner as _, Scratch, WholeFile as _};
 
 const LOOSE: &str = "# fair\nenum a = x|y\nfn f(v: a) → int = 1\n";
 
@@ -90,4 +90,36 @@ fn names(dir: &Path) -> Vec<std::ffi::OsString> {
         .collect();
     names.sort();
     names
+}
+
+#[test]
+fn a_check_names_the_rows_in_doubt_beside_the_files_it_would_change() {
+    let scratch = Scratch::new().unwrap();
+    let dir = scratch.path().join("design");
+    Disk::make_dir(&dir.join("meta")).unwrap();
+    let of = |name: &str, text: &str| dir.join(name).write_whole(&Whole(text.to_owned())).unwrap();
+    of("project.fair", "# fair 1.0\n");
+    of(
+        "pair.fair",
+        "# fair\nconst one: int = 1\nconst two: int = 1\n",
+    );
+    assert!(fmt(&dir, None));
+    let ids = read(&dir.join("meta/ids.tsv"));
+    let row = (ids.lines().find(|line| line.contains("\tone"))).unwrap();
+    let key = row.split('\t').next().unwrap();
+    // A file that names the row of `one`, so the row stays, and `uno` could take it or the row of `two`.
+    of(
+        "meta/confirmed.tsv",
+        &format!("# fair-confirmed 1\n{key}\t74b8c0f1\n"),
+    );
+    of("pair.fair", "# fair\nconst uno: int = 1\n");
+    of("loose.fair", LOOSE);
+
+    let mut check = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+    check.args(["design", "fmt", "--check"]).arg(&dir);
+    let ran = Processes.wait(Run::new(check, BOUND)).unwrap();
+    assert_eq!(*ran.by(), By::Exit(Exit::Code(1)));
+    assert!(ran.printed().out().to_string().contains("loose.fair"));
+    let err = ran.printed().err().to_string();
+    assert!(err.contains("names.row_ambiguous"), "{err}");
 }

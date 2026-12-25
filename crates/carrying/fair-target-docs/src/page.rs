@@ -166,6 +166,8 @@ pub(crate) struct DocConfig {
     pub(crate) coverage: DocCoverage,
     /// Index filename inside a folder deliverable (`index`, default `README.md`).
     pub(crate) index_name: RepoPath,
+    /// What the deliverable gives as `index` where that names no Markdown file inside a folder.
+    pub(crate) index_refused: Option<String>,
     /// Sibling deliverables explicitly indexed (`indexes`).
     pub(crate) indexes: BTreeSet<PartKey>,
     /// Covered items, sections, or folders excluded (`exclude`).
@@ -178,22 +180,27 @@ pub(crate) struct DocConfig {
     pub(crate) findings: BTreeSet<fair_lang::CheckCode>,
 }
 
+/// The path `rel` gives, where it names a Markdown file inside a folder.
+fn markdown_inside(rel: &str) -> Option<RepoPath> {
+    let path = rel.parse::<RepoPath>().ok()?;
+    let markdown = path.extension()?.eq_ignore_ascii_case("md");
+    markdown.then_some(path)
+}
+
 impl DocConfig {
     /// Reads all configuration fields from `deliverable`.
     pub(crate) fn of(deliverable: &Deliverable) -> DocConfig {
         let raw_index = deliverable.text(&INDEX).trim();
-        let index_name = if raw_index.is_empty() {
-            DEFAULT_INDEX.clone()
-        } else {
-            raw_index
-                .parse::<RepoPath>()
-                .unwrap_or_else(|_| DEFAULT_INDEX.clone())
-        };
+        let named = markdown_inside(raw_index);
+        let index_refused =
+            (named.is_none() && !raw_index.is_empty()).then(|| raw_index.to_owned());
+        let index_name = named.unwrap_or_else(|| DEFAULT_INDEX.clone());
         DocConfig {
             about: deliverable.text(&ABOUT).trim().to_owned(),
             kind: DocKind::of(deliverable),
             coverage: DocCoverage::of(deliverable),
             index_name,
+            index_refused,
             indexes: deliverable.names(&INDEXES),
             exclude: deliverable.names(&EXCLUDE),
             diagrams: DocDiagramsMode::of(deliverable),
@@ -295,6 +302,18 @@ impl DocTarget {
         matches!(self.output, DocOutput::Folder { .. })
     }
 
+    /// Why the deliverable's folder can hold no plan: its `index` names no Markdown file inside it, which every plan must hold.
+    pub(crate) fn index_refusal(&self) -> Option<fair_lang::FindingWords> {
+        let named = self
+            .config
+            .index_refused
+            .as_ref()
+            .filter(|_| self.is_folder())?;
+        Some(fair_base::said!(&format!(
+            "`index` is \"{named}\", which names no Markdown file inside the folder: give a relative path that ends in `.md`"
+        )))
+    }
+
     /// Primary file path: the file itself in single-file mode, or the root index in folder mode.
     pub(crate) const fn primary_file(&self) -> &RepoPath {
         match &self.output {
@@ -347,11 +366,7 @@ impl DocTarget {
                 }
             }
             DocOutput::Folder { dir, .. } => {
-                let rel_path = trimmed.parse::<RepoPath>().ok()?;
-                let ext = rel_path.extension()?;
-                if !ext.eq_ignore_ascii_case("md") {
-                    return None;
-                }
+                let rel_path = markdown_inside(trimmed)?;
                 Some(dir.join(&rel_path))
             }
         }

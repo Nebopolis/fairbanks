@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::str::FromStr;
 
 use fair_base::Unparsed;
-use fair_form::{Format, Print, Printer, Raw};
+use fair_form::{Format, Print, Printer, Printout, Raw};
 
 use crate::table::{entries, escape, fields, unescape};
 use crate::{ItemPath, Statement, TestId, TestTarget, Unrecorded};
@@ -191,9 +191,19 @@ impl Default for TestPlan {
 }
 
 impl TestPlan {
-    /// Checks structural invariants on this plan, returning every violation found.
+    /// Checks structural invariants on this plan, returning every violation found. A plan with none reads back as it was written.
     #[must_use]
     pub fn validate(&self) -> Vec<String> {
+        todo!()
+    }
+
+    /// Whether `plan.tsv` holds this plan whole.
+    fn reads_back(&self) -> Result<(), String> {
+        todo!()
+    }
+
+    /// Every structural invariant this plan breaks.
+    fn broken_rules(&self) -> Vec<String> {
         todo!()
     }
 
@@ -374,6 +384,11 @@ mod tests {
     }
 
     fn test_id(krate: &str, target: TestTarget, name: &str) -> TestId {
+        todo!()
+    }
+
+    #[test]
+    fn a_plan_its_file_would_not_read_back_is_not_valid() {
         todo!()
     }
 

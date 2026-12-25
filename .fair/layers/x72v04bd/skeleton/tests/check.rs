@@ -111,6 +111,11 @@ fn a_scoped_check_fails_where_the_ids_table_does_not_read() {
 }
 
 #[test]
+fn a_scoped_check_fails_where_a_file_of_another_folder_does_not_read() {
+    todo!()
+}
+
+#[test]
 fn plugin_protocol_mismatch_refuses_to_run() {
     todo!()
 }

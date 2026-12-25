@@ -37,7 +37,8 @@ pub(crate) struct DocMapShape {
     catalog: DocCatalog,
     structural_digest: Digest,
     seeded_plan: Option<DocPlan>,
-    refusal: Option<fair_lang::FindingWords>,
+    /// Whether the document layer's check says why the folder can have no plan.
+    refused: bool,
 }
 
 impl DocMapShape {
@@ -47,33 +48,16 @@ impl DocMapShape {
     ) -> Result<DocMapShape, LayerError> {
         let target = DocTarget::of(over, own.ships());
         if !target.is_folder() {
-            return Ok(DocMapShape {
-                target,
-                items: Vec::new(),
-                diagrams: DocDiagrams::default(),
-                catalog: DocCatalog::default(),
-                structural_digest: Digest::of(b"single-file"),
-                seeded_plan: None,
-                refusal: None,
-            });
+            return Ok(DocMapShape::unplanned(target, false));
         }
-        let items = match over.design().covered_items(
-            own.covered(),
-            &target.config().exclude,
-            &over.notes(),
-        ) {
-            Ok(items) => items,
-            Err(why) => {
-                return Ok(DocMapShape {
-                    target,
-                    items: Vec::new(),
-                    diagrams: DocDiagrams::default(),
-                    catalog: DocCatalog::default(),
-                    structural_digest: Digest::of(b"refused"),
-                    seeded_plan: None,
-                    refusal: Some(fair_base::OwnWords::words(&why)),
-                });
-            }
+        if target.index_refusal().is_some() {
+            return Ok(DocMapShape::unplanned(target, true));
+        }
+        let Ok(items) =
+            over.design()
+                .covered_items(own.covered(), &target.config().exclude, &over.notes())
+        else {
+            return Ok(DocMapShape::unplanned(target, true));
         };
         let item_keys: BTreeSet<_> = items.iter().map(|i| i.key).collect();
         let diagrams = over.design().doc_diagrams(&item_keys);
@@ -115,8 +99,22 @@ impl DocMapShape {
             catalog,
             structural_digest: Digest::of(sig.as_bytes()),
             seeded_plan: Some(seeded),
-            refusal: None,
+            refused: false,
         })
+    }
+
+    /// The shape of a deliverable with no folder plan: a single file, or a folder `refused` one.
+    fn unplanned(target: DocTarget, refused: bool) -> DocMapShape {
+        let why: &[u8] = if refused { b"refused" } else { b"single-file" };
+        DocMapShape {
+            target,
+            items: Vec::new(),
+            diagrams: DocDiagrams::default(),
+            catalog: DocCatalog::default(),
+            structural_digest: Digest::of(why),
+            seeded_plan: None,
+            refused,
+        }
     }
 }
 
@@ -172,7 +170,7 @@ impl Layer for DocMap {
     }
 
     fn units(&self, _: &Over<'_>, shape: &DocMapShape, units: &mut Units) {
-        if !shape.target.is_folder() || shape.refusal.is_some() {
+        if !shape.target.is_folder() || shape.refused {
             return;
         }
         let unit = units.unit(PLAN_UNIT.clone());

@@ -285,6 +285,7 @@ impl SuiteEntry for DerivedObligation {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReconciledSuite<T> {
     active: Vec<T>,
+    optional: Vec<T>,
     retired: BTreeSet<String>,
 }
 
@@ -302,9 +303,21 @@ impl<T> ReconciledSuite<T> {
         todo!()
     }
 
-    /// Narrows the active entries to a slice while keeping all retired stored ids.
+    /// Narrows the active and optional entries to a slice while keeping all retired stored ids.
     #[must_use]
-    pub(crate) fn retain_active(mut self, keep: impl FnMut(&T) -> bool) -> Self {
+    pub(crate) fn retain_active(mut self, mut keep: impl FnMut(&T) -> bool) -> Self {
+        todo!()
+    }
+
+    /// Owes no answer to each active entry `optional` picks, which something else answers for: an
+    /// adapter may leave it out, and an answer it gives is judged as any other.
+    #[must_use]
+    pub(crate) fn owing_none_of(mut self, optional: impl Fn(&T) -> bool) -> Self {
+        todo!()
+    }
+
+    /// Each entry whose answer is judged where an adapter gives one.
+    fn known(&self) -> impl Iterator<Item = &T> {
         todo!()
     }
 }
@@ -716,6 +729,11 @@ mod tests {
 
     #[test]
     fn parses_and_verifies_obligation_results() {
+        todo!()
+    }
+
+    #[test]
+    fn an_answer_nobody_owes_is_judged_and_its_absence_is_no_gap() {
         todo!()
     }
 

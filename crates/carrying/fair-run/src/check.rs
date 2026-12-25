@@ -21,8 +21,11 @@ const NAMED_PATHS: usize = 64;
 const NAMED_BLOCK: usize = 2 * 1024;
 /// The most bytes of blocks a result keeps under all its paths.
 const NAMED_ALL: usize = 16 * 1024;
-/// The most bytes of declared checks' blocks the failing part of a brief carries, and the refusals of the same selection.
+/// The most bytes of declared checks' blocks the failing part of a brief carries, and the refusals of the same selection, beside a line for each check and path they name.
 const FAILING_ALL: usize = 16 * 1024;
+
+/// What stands after a path whose blocks an earlier check said or the budget left out.
+const NO_BLOCKS: &str = ", whose errors are said above or left out\n";
 
 /// What a check gave: the call it answers, with the design check's scope or a declared check's target, the digest of the tree, the commit and the ignored files it ran on, how it ended with the verdict the checks decided, every finding of the design check or an excerpt of what a declared check printed, cut once as it ran, and each path a failure names with the blocks that name it, under one budget. A person reads it whole; [`CheckResult::cut`] gives the kilobytes an agent's context and the saved state keep. Only the checks make one, and one read from its saved form keeps its paths under the same budget.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, fair_base::Leaf)]
@@ -530,7 +533,7 @@ impl CheckResult {
         }
     }
 
-    /// The paths of the non-passing results in `results` for which `owns` holds, with each check's blocks on each, under one budget, alongside any verification runs that failed or did not complete and any declared checks that failed or gave no verdict outside `owns`. When `defer_run` holds for a run's stage (because that stage has an unaccepted task in the same change), unran failures and missing-coverage errors are deferred to that pending task while behavioral disagreements are still refused immediately. Results that passed are skipped so every caller passes its results unfiltered.
+    /// The paths of the non-passing results in `results` for which `owns` holds, with each check's blocks on each, under one budget that leaves out blocks and never a check or a path it names, alongside any verification runs that failed or did not complete and any declared checks that failed or gave no verdict outside `owns`. When `defer_run` holds for a run's stage (because that stage has an unaccepted task in the same change), unran failures and missing-coverage errors are deferred to that pending task while behavioral disagreements are still refused immediately. Results that passed are skipped so every caller passes its results unfiltered.
     #[must_use]
     pub fn failing(
         results: &[CheckResult],
@@ -561,12 +564,10 @@ impl CheckResult {
             }
             let mut on: Vec<(RepoPath, Vec<String>)> = Vec::new();
             let mut declared_outside: Vec<RepoPath> = Vec::new();
-            let mut saw_owned = false;
             let mut outside: Vec<RepoPath> = Vec::new();
             if result.outcome.failed() {
                 for (path, blocks) in &result.named {
                     if owns(path) {
-                        saw_owned = true;
                         if !paths.contains(path) {
                             paths.push(path.clone());
                         }
@@ -575,25 +576,22 @@ impl CheckResult {
                                 declared_outside.push(declared.clone());
                             }
                         }
-                        let unique_blocks: Vec<String> = blocks
-                            .iter()
-                            .filter(|block| seen_blocks.insert((path.clone(), (*block).clone())))
-                            .cloned()
-                            .collect();
-                        if unique_blocks.is_empty() {
-                            continue;
+                        bytes += check.to_string().len() + path.as_str().len() + 10;
+                        let mut kept = Vec::new();
+                        for block in blocks {
+                            let said = (path.clone(), block.clone());
+                            if seen_blocks.contains(&said) {
+                                continue;
+                            }
+                            if bytes + block.len() + 2 > FAILING_ALL {
+                                left += 1;
+                                continue;
+                            }
+                            bytes += block.len() + 2;
+                            seen_blocks.insert(said);
+                            kept.push(block.clone());
                         }
-                        let size = check.to_string().len()
-                            + path.as_str().len()
-                            + unique_blocks.iter().map(String::len).sum::<usize>()
-                            + unique_blocks.len().saturating_mul(2)
-                            + 10;
-                        if bytes + size > FAILING_ALL {
-                            left += unique_blocks.len();
-                        } else {
-                            bytes += size;
-                            on.push((path.clone(), unique_blocks));
-                        }
+                        on.push((path.clone(), kept));
                     } else {
                         outside.push(path.clone());
                         if !other_paths.contains(path) {
@@ -608,7 +606,7 @@ impl CheckResult {
                     on,
                     declared_outside,
                 });
-            } else if !saw_owned && check.declared_name().is_some() {
+            } else if check.declared_name().is_some() {
                 let excerpt = result.excerpt().to_string();
                 if seen_unowned.insert((outside.clone(), excerpt.clone())) {
                     unowned.push(UnownedCheck {
@@ -670,7 +668,7 @@ struct UnownedCheck {
     no_verdict: bool,
 }
 
-/// One failed check's blocks the budget kept, on each path it names, and the files outside `owns` that declare the private items its errors on those paths read.
+/// One failed check's blocks the budget kept, on each path it names, none where an earlier check said them all or the budget left them out, and the files outside `owns` that declare the private items its errors on those paths read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct FailedCheck {
     check: CheckId,
@@ -752,12 +750,12 @@ impl Failing {
                 text = text.text(", which you do not write: their visibility is set there, so report a `concrete edit needed` finding on that file with the change it needs:");
             }
             for (path, blocks) in &failed.on {
-                text = text
-                    .text("\n")
-                    .cite(path.clone())
-                    .text(":\n")
-                    .text(&blocks.join("\n\n"))
-                    .text("\n");
+                text = text.text("\n").cite(path.clone());
+                text = if blocks.is_empty() {
+                    text.text(NO_BLOCKS)
+                } else {
+                    text.text(":\n").text(&blocks.join("\n\n")).text("\n")
+                };
             }
             if self.left > 0 {
                 text = text.text(&format!("\n[{} more blocks left out]\n", self.left));
@@ -796,12 +794,12 @@ impl fmt::Display for Failing {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for failed in &self.checks {
             for (path, blocks) in &failed.on {
-                write!(
-                    f,
-                    "\n`{}` on {path}:\n{}\n",
-                    failed.check,
-                    blocks.join("\n\n")
-                )?;
+                write!(f, "\n`{}` on {path}", failed.check)?;
+                if blocks.is_empty() {
+                    f.write_str(NO_BLOCKS)?;
+                } else {
+                    write!(f, ":\n{}\n", blocks.join("\n\n"))?;
+                }
             }
         }
         for run in &self.runs {
@@ -2005,12 +2003,40 @@ error: could not compile `fair-ties` (lib) due to 2 previous errors
         let failing = CheckResult::failing(&failed, |path| path.as_str() == "src/a.rs", |_| false);
         assert_eq!(failing.paths(), [fair_base::fixed!(RepoPath, "src/a.rs")]);
         let text = failing.to_string();
-        assert!(text.len() <= FAILING_ALL + 64);
+        assert!(text.len() <= FAILING_ALL + 256);
         assert!(text.contains("more blocks left out"));
         assert_eq!(
             CheckResult::failing(&failed, |_| false, |_| false).paths(),
             []
         );
+    }
+
+    #[test]
+    fn each_failed_check_is_refused_however_long_or_often_said_its_errors_are() {
+        let long: Vec<String> = (1..=200)
+            .map(|n| format!("src/a.rs:{n}: wrong\n{}", "x".repeat(180)))
+            .collect();
+        let ran = |name: &str, out: &str| {
+            let call = CheckCall::read(name, Vec::new()).unwrap().into();
+            CheckResult::ran(call, Digest::of(b"tree"), &whole(1, out), None, &[])
+        };
+        let failed = [
+            ran("lint", &long.join("\n\n")),
+            ran("test", "src/a.rs:900: another error"),
+            ran("same", "src/a.rs:900: another error"),
+        ];
+        let failing = CheckResult::failing(&failed, |path| path.as_str() == "src/a.rs", |_| false);
+        let refusals: Vec<String> = (failing.refusals().iter())
+            .map(|words| fair_base::Plainly(words).to_string())
+            .collect();
+        assert_eq!(refusals.len(), 3, "{refusals:?}");
+        for (refusal, name) in refusals.iter().zip(["`lint`", "`test`", "`same`"]) {
+            assert!(refusal.contains(name), "{refusal}");
+            assert!(refusal.contains("`src/a.rs`"), "{refusal}");
+        }
+        assert!(refusals[0].contains("src/a.rs:1: wrong"), "{}", refusals[0]);
+        assert!(refusals[0].contains("more blocks left out"));
+        assert!(failing.to_string().len() <= FAILING_ALL + 256);
     }
 
     #[test]
@@ -2394,8 +2420,8 @@ error: could not compile `fair-ties` (lib) due to 2 previous errors
         let owned_refusals = failing_owned.refusals();
         assert_eq!(
             owned_refusals.len(),
-            2,
-            "expected 1 deduped check + 1 distinct block"
+            5,
+            "each failed check is named, though its error is said once"
         );
         let joined_owned: String = owned_refusals
             .iter()

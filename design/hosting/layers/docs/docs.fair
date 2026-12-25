@@ -20,7 +20,7 @@ const page_kind: PageKind = PageKind {
   extension = markdown_extension,
   config = DocConfig {},
   layers = [DocsLayer.doc_map, DocsLayer.document],
-  codes = { DocsFinding.covers, DocsFinding.link, DocsFinding.diagram },
+  codes = { DocsFinding.covers, DocsFinding.index, DocsFinding.link, DocsFinding.diagram },
   rows = { DocRow.doc_behind, DocRow.doc_uncovered },
   kept = "docs"
 }
@@ -31,7 +31,7 @@ enum DocsLayer = doc_map | document
   op asks_worker(self, direction: Direction, target: DocTarget) → bool
     | DocsLayer.doc_map, @d, @t → d = Direction.carry ∧ t.is_folder()
     | DocsLayer.document, @d, _ → d ≠ Direction.import
-enum DocsFinding = covers | link | diagram
+enum DocsFinding = covers | index | link | diagram
 enum DocRow = doc_behind | doc_uncovered
 
 rule r_a_layer_runs_after_its_upstream must then (
@@ -73,6 +73,7 @@ component document_layer
   fn document_pages(saved: DocPlan?, s: PlanStart, diagrams: DocDiagrams) → list[
     ResolvedPage
   ] = resolved(plan_of(saved, s), s.target, s.items, diagrams)
+  fn document_has_no_pages(t: DocTarget, stranger: text?) → NoPages? = why_no_pages(t, stranger)
   fn document_owes(l: DocLayout) → list[DocUnit] = units(l)
   fn document_tells(l: DocLayout, d: Direction, stale: set[UnitKey]) → Brief = brief(l, d, stale)
   fn document_refuses(d: Direction, l: DocLayout, p: ResolvedPage, t: PageTask) → set[
@@ -100,9 +101,10 @@ component document_layer
   ]? = units_of_edit(l, path, was, now)
   fn document_takes_new_page(l: DocLayout, path: RepoPath) → bool = l.target.owns_markdown(path)
   fn document_finds(l: DocLayout, live: list[ReadPage]) → set[DocsFinding] = (
-    match l.refusal ≠ none
-    | true → { DocsFinding.covers }
-    | false → (
+    match l.refusal
+    | NoPages.covers_a_stranger { etc } → { DocsFinding.covers }
+    | NoPages.index_is_no_page { etc } → { DocsFinding.index }
+    | none → (
       (match (∃ p ∈ live · p.has_bad_link()) | true → { DocsFinding.link } | false → {})
       ∪ (match (∃ p ∈ live · p.has_bad_diagram()) | true → { DocsFinding.diagram } | false → {})
     )

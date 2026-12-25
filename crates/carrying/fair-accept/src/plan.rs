@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::str::FromStr;
 
 use fair_base::Unparsed;
-use fair_form::{Format, Print, Printer, Raw};
+use fair_form::{Format, Print, Printer, Printout, Raw};
 
 use crate::table::{entries, escape, fields, unescape};
 use crate::{ItemPath, Statement, TestId, TestTarget, Unrecorded};
@@ -249,9 +249,33 @@ impl Default for TestPlan {
 }
 
 impl TestPlan {
-    /// Checks structural invariants on this plan, returning every violation found.
+    /// Checks structural invariants on this plan, returning every violation found. A plan with none reads back as it was written.
     #[must_use]
     pub fn validate(&self) -> Vec<String> {
+        let mut errors = self.broken_rules();
+        if errors.is_empty()
+            && let Err(why) = self.reads_back()
+        {
+            errors.push(format!("the plan does not read back once written: {why}"));
+        }
+        errors
+    }
+
+    /// Whether `plan.tsv` holds this plan whole.
+    fn reads_back(&self) -> Result<(), String> {
+        let printed = Printout::of(self).map_err(|why| why.to_string())?;
+        let mut bytes = Vec::new();
+        (printed.write_to(&mut bytes)).map_err(|why| why.to_string())?;
+        let read = TestPlan::read_bytes(&bytes).map_err(|why| why.to_string())?;
+        if read == *self {
+            Ok(())
+        } else {
+            Err("its text says another plan".to_owned())
+        }
+    }
+
+    /// Every structural invariant this plan breaks.
+    fn broken_rules(&self) -> Vec<String> {
         let mut errors = Vec::new();
         validate_meta(self, &mut errors);
         let mut intent_ids = BTreeSet::new();
@@ -596,7 +620,7 @@ impl Format for TestPlan {
         let plan = plan.ok_or_else(|| {
             Unrecorded::for_file("plan.tsv", 0, "missing `# meta` line".to_owned())
         })?;
-        if let Some(err) = plan.validate().into_iter().next() {
+        if let Some(err) = plan.broken_rules().into_iter().next() {
             return Err(Unrecorded::for_file("plan.tsv", 0, err));
         }
         Ok(plan)
@@ -838,6 +862,27 @@ mod tests {
             krate: PathBuf::from(krate),
             target,
             name: name.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_plan_its_file_would_not_read_back_is_not_valid() {
+        let deferring = |links: [(&str, &str); 1], krate: &str| TestPlan {
+            deferrals: vec![Deferral {
+                id: "held".to_owned(),
+                kind: DeferKind::TypeHeld,
+                why: "the type holds it".to_owned(),
+                statements: links.map(|(id, fp)| (id.to_owned(), fp.to_owned())).into(),
+                items: BTreeSet::from([item(krate, "Row")]),
+            }],
+            ..TestPlan::default()
+        };
+        assert_eq!(deferring([("a.b", "fp")], "crates/a").validate(), [""; 0]);
+        for unread in [
+            deferring([(" ", "fp")], "crates/a"),
+            deferring([("a.b", "")], "crates/a"),
+        ] {
+            assert_eq!(unread.validate().len(), 1, "{unread:?}");
         }
     }
 
