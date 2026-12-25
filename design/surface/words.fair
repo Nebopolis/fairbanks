@@ -1,5 +1,7 @@
 # fair
 use std.sets
+use std.strings
+use hosting.changes { FindingNumber, HandBack }
 use language.base { NonNeg, Speaker }
 use service { Call, HostMode, HostedModes, Home, Returns, Role, SeatAnswer, hand_back_of }
 
@@ -27,6 +29,42 @@ fn unreturned_names(returns: Returns) → set[Call]
 rule r_a_worker_is_told_only_of_tools_it_has must then (
   ∀ returns ∈ Returns
   · started_names(returns) ∪ unreturned_names(returns) ⊆ tool_list([Role.works { returns }])
+)
+
+fn call_refused_names(returns: Returns) → set[Call] = (
+  { hand_back_of(returns) } ∪ unreturned_names(returns)
+)
+rule r_a_refused_call_names_only_tools_its_reader_has must then (
+  ∀ returns ∈ Returns · call_refused_names(returns) ⊆ tool_list([Role.works { returns }])
+)
+
+fn call_refused_words(call: text, why: text) → text = (
+  "Your last call of " ++ call ++ " was refused: " ++ why ++ ". "
+)
+rule r_a_refused_call_says_why must then (
+  ∀ call, why ∈ text · strings.ends_with(call_refused_words(call, why), why ++ ". ")
+)
+
+fn reading_refused_words(`of`: HandBack?, why: text) → text = (
+  "Reading"
+  ++ (match `of` | none → "" | @n → " " ++ strings.decimal(n))
+  ++ " refused: "
+  ++ why
+  ++ ". If it is your newest, fix it and call "
+  ++ name_of(Call.reading)
+  ++ " again."
+)
+rule r_a_refused_reading_says_why must then (
+  ∀ why ∈ text · strings.contains(reading_refused_words(none, why), why)
+)
+
+fn finding_saved_words(`of`: FindingNumber?) → text = (
+  match `of`
+  | none → "Saved for the change."
+  | @n → "Saved for the change as finding " ++ strings.decimal(n) ++ "."
+)
+rule r_a_saved_finding_names_its_number must then (
+  ∀ n ∈ FindingNumber · strings.ends_with(finding_saved_words(n), " " ++ strings.decimal(n) ++ ".")
 )
 
 fn brief_names(returns: Returns, in_session: bool, may_edit_design: bool) → set[Call] = (
