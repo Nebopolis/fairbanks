@@ -1,4 +1,5 @@
 # fair
+use std.strings
 use language.base {
   Cell,
   InDeliverable,
@@ -10,6 +11,27 @@ use language.base {
 }
 
 section ties_row_parts
+
+fn row_text(held: Held[Tie, Stamp?]) → text = line_text(cells_of(parts_of(held)))
+
+fn link_text(tie: Tie) → text = (
+  match link_cells(link_parts(tie))
+  | @row → strings.join([row.node, row.target, row.item, row.role], "\t")
+)
+
+fn row_read(line: text) → Result[Held[Tie, Stamp?], RowFault] = (
+  match cells_read(line)
+  | none → Result.err { error = RowFault.cells }
+  | @row → (
+    match parts_read(row)
+    | Result.err { @error } → Result.err { error }
+    | Result.ok { value = @parts } → (
+      match row_of_parts(parts)
+      | Result.err { @error } → Result.err { error = RowFault.link { fault = error } }
+      | Result.ok { value = @held } → Result.ok { value = held }
+    )
+  )
+)
 
 record LinkParts { node: NodeKey?, role: TieRole, target: Target?, item: Cell? } where fits_role(
   target,
@@ -27,13 +49,15 @@ fn fits_role(target: Target?, role: TieRole) → bool = (
 )
 
 fn parts_of(held: Held[Tie, Stamp?]) → RowParts = RowParts {
-  link = LinkParts {
-    node = held.tie.node(),
-    role = held.tie.role(),
-    target = target_of(held.tie),
-    item = held.tie.item()
-  },
+  link = link_parts(held.tie),
   look = LookParts { recorder = held.tie.made_by, stamp = held.stamp, reason = held.tie.row_reason }
+}
+
+fn link_parts(tie: Tie) → LinkParts = LinkParts {
+  node = tie.node(),
+  role = tie.role(),
+  target = target_of(tie),
+  item = tie.item()
 }
 
 fn target_of(tie: Tie) → Target? = (
@@ -169,6 +193,15 @@ rule r_a_row_reads_as_its_halves_do must then (
   )
 )
 
+rule r_no_target_holds_a_tab must then (
+  ∀ target ∈ Target? · ¬ strings.contains(target_word(target), "\t")
+)
+  via upto { size = 6 }
+
+rule r_no_cell_of_a_look_holds_a_tab must then (
+  ∀ look ∈ LookParts · match look_cells(look) | @row → look_has_no_tab(row)
+)
+
 fn listed(row: RowCells) → list[text] = (
   [row.link.node, row.link.target, row.link.item, row.link.role, row.look.recorder]
   ++ (
@@ -224,6 +257,64 @@ fn row_cells(
 }
 
 rule r_cells_read_as_listed must then ∀ row ∈ RowCells · from_list(listed(row)) = row
+
+fn line_text(row: RowCells) → text = strings.join(listed(row), "\t")
+
+fn cells_read(line: text) → RowCells? = from_list(each word ∈ split_at(line, "\t") · trim(word))
+
+fn link_has_no_tab(row: LinkCells) → bool = (
+  ¬ strings.contains(row.node, "\t")
+  ∧ ¬ strings.contains(row.target, "\t")
+  ∧ ¬ strings.contains(row.item, "\t")
+  ∧ ¬ strings.contains(row.role, "\t")
+)
+
+fn look_has_no_tab(row: LookCells) → bool = (
+  ¬ strings.contains(row.recorder, "\t")
+  ∧ ¬ strings.contains(row.stamp, "\t")
+  ∧ ¬ strings.contains(row.reason, "\t")
+)
+
+fn is_trimmed(row: RowCells) → bool = (
+  trim(row.link.node) = row.link.node
+  ∧ trim(row.link.target) = row.link.target
+  ∧ trim(row.link.item) = row.link.item
+  ∧ trim(row.link.role) = row.link.role
+  ∧ trim(row.look.recorder) = row.look.recorder
+  ∧ trim(row.look.stamp) = row.look.stamp
+  ∧ trim(row.look.reason) = row.look.reason
+)
+
+rule r_what_is_joined_splits_again must then (
+  ∀ parts ∈ list[text]
+  · (
+    ∀ mark ∈ text
+    · (
+      is_split(parts, strings.join(parts, mark), mark)
+      ⇒ split_at(strings.join(parts, mark), mark) = parts
+    )
+  )
+)
+
+rule r_a_line_splits_into_its_cells must then (
+  ∀ row ∈ RowCells
+  · (
+    link_has_no_tab(row.link) ∧ look_has_no_tab(row.look)
+    ⇒ is_split(listed(row), line_text(row), "\t")
+  )
+)
+
+rule r_trimmed_cells_read_as_listed must then (
+  ∀ row ∈ RowCells · is_trimmed(row) ⇒ from_list(each word ∈ listed(row) · trim(word)) = row
+)
+
+fn split_at(whole: text, mark: text) → list[text] ∈ list[text] where (
+  is_split(self, whole, mark) ∧ (∀ other ∈ list[text] · is_split(other, whole, mark) ⇒ other = self)
+)
+
+fn is_split(parts: list[text], whole: text, mark: text) → bool = (
+  parts ≠ [] ∧ strings.join(parts, mark) = whole ∧ (∀ part ∈ parts · ¬ strings.contains(part, mark))
+)
 
 section ties_cell_words
 

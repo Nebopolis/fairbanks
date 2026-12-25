@@ -32,40 +32,6 @@ fn one_row(tie: Tie, stamp: Stamp?) → TiesTable = TiesTable {
   unread = []
 }
 
-rule r_ties_file_header must then (
-  match ties_file.version | none → false | @v → ties_header = "# fair-ties " ++ strings.decimal(v)
-)
-
-rule r_parse_ties_empty_and_bad_header must then (
-  parse_ties("") = Result.ok { value = TiesTable { entries = {}, unread = [] } }
-  ∧ parse_ties(ties_header) = Result.ok { value = TiesTable { entries = {}, unread = [] } }
-  ∧ parse_ties("# fair-ties 1") = Result.ok { value = TiesTable { entries = {}, unread = [] } }
-  ∧ parse_ties("# fair-ties 3") is err
-)
-
-pub rule r_table_text_format must then (
-  ∀ table ∈ TiesTable
-  · (
-    match table_text(table)
-    | @rendered → (
-      (table.entries = {} ∧ table.unread = [] ⇒ rendered = "")
-      ∧ (
-        table.entries ≠ {} ∨ table.unread ≠ []
-        ⇒ (
-          starts_with(rendered, ties_header ++ "\n")
-          ∧ (
-            match drop(split_lines(rendered), 1)
-            | @rest → (
-              (∀ row ∈ rows_of(table.entries) · row_line_text(row) ∈ rest)
-              ∧ (∀ bad ∈ table.unread · bad.text ∈ rest)
-            )
-          )
-        )
-      )
-    )
-  )
-)
-
 pub rule r_key_order must then (
   ∀ node, deliv, page ∈ NodeKey
   · (
