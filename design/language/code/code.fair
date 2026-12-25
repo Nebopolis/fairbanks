@@ -79,7 +79,7 @@ pub interface Blobs
   op blob(RepoPath) → Result[BlobId?, Unreadable]
 
 pub type NonNeg = int where self ≥ 0
-pub type SymbolText = text where symbol_steps(self) ≠ []
+pub type SymbolText = text where is_symbol_text(self)
 
 pub record Symbol { text: SymbolText }
   pub op name(self) → text? = (

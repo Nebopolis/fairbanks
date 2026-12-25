@@ -66,7 +66,28 @@ fn spelled(steps: list[SymbolStep]) → text
 fn symbol_steps(raw: text) → list[SymbolStep] ∈ list[SymbolStep] where (
   (self ≠ [] ⇒ are_steps(self) ∧ spelled(self) = raw)
   ∧ (∀ steps ∈ list[SymbolStep] · are_steps(steps) ∧ spelled(steps) = raw ⇒ self = steps)
+  ∧ (is_plain_symbol(raw) ⇒ self ≠ [])
 )
+
+const word_chars: text = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+
+fn is_plain_word(raw: text) → bool = (
+  raw ≠ "" ∧ (∀ c ∈ strings.chars(raw) · strings.contains(word_chars, c))
+)
+fn is_plain_impl(raw: text) → bool = (
+  match (starts_with(raw, "<"), split_once(strings.tail(raw, length(raw) - 1), " as "))
+  | (true, (@ty, @tr)) → (
+    is_plain_word(ty) ∧ strings.ends_with(tr, ">") ∧ is_plain_word(strings.head(tr, length(tr) - 1))
+  )
+  | _ → false
+)
+fn is_plain_symbol(raw: text) → bool = (
+  match split_once(raw, "::")
+  | none → is_plain_word(raw)
+  | (@owner, @own) → (is_plain_word(owner) ∨ is_plain_impl(owner)) ∧ is_plain_word(own)
+)
+pub fn is_symbol_text(raw: text) → bool = is_plain_symbol(raw) ∨ symbol_steps(raw) ≠ []
+  rule it_is_a_text_that_reads_as_steps must then result ⇔ symbol_steps(raw) ≠ []
 
 section symbols_in_a_file
 
@@ -140,6 +161,10 @@ fn fit(mine: Symbol, written: Symbol, generated: bool) → Fit? = (
   | (@m, @w) when generated ∧ ends_by_trait(m, w) → Fit.ends_trait_path
   | _ → none
 )
+  rule only_a_generated_item_fits_by_a_shorter_trait_path must when ¬ generated then (
+    result ∉ { Fit.trait_path, Fit.ends_trait_path }
+    ∧ (result ≠ none ⇒ fit(mine, written, true) = result)
+  )
 
 fn fits(item: CodeItem, written: Symbol, wanted: Fit) → bool = (
   match item.symbol | none → false | @mine → fit(mine, written, item.macro_generated) = wanted
@@ -158,13 +183,6 @@ fn best_fit(items: list[CodeItem], written: Symbol, order: list[Fit]) → CodeIt
   )
   rule it_is_one_of_the_items must then result = none ∨ result ∈ items
 
-pub rule only_a_generated_item_fits_by_a_shorter_trait_path must then (
-  ∀ mine, written ∈ Symbol
-  · (
-    fit(mine, written, false) ∉ { Fit.trait_path, Fit.ends_trait_path }
-    ∧ (fit(mine, written, false) ≠ none ⇒ fit(mine, written, true) = fit(mine, written, false))
-  )
-)
 pub rule a_top_level_item_is_no_ones_member must then (
   ∀ a, b ∈ Symbol
   · (a.same_member(b) ⇔ b.same_member(a)) ∧ (owner_type(a) = none ⇒ ¬ a.same_member(b))
