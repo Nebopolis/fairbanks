@@ -1,0 +1,186 @@
+# fair
+
+section pages
+
+deliver.page readme {
+  path = "../README.md",
+  reach = internals,
+  kind = overview,
+  coverage = selective,
+  about = "Somebody who has never heard of fairbanks: what it is, what it is for, a first result in five minutes, how to install it, and where to read on.",
+  indexes = { getting_started, usage, api, integration, examples, architecture_page },
+  covers = { FirstSteps, first_steps, Install, command_line.Command }
+}
+deliver.page getting_started {
+  path = "../docs/getting-started.md",
+  reach = internals,
+  kind = tutorial,
+  coverage = selective,
+  about = "A first user, from nothing to a finished job: every step is run and its output shown.",
+  covers = {
+    FirstSteps,
+    first_steps,
+    service.HostMode,
+    repository.project.Mode,
+    hosting.changes.Decision,
+    language.base.CheckEnd
+  }
+}
+deliver.page usage {
+  path = "../docs/usage.md",
+  reach = internals,
+  kind = guide,
+  coverage = selective,
+  about = "A daily user of the fairbanks command: each command with its options, its exit codes, what it writes, and the settings.",
+  covers = {
+    command_line.Command,
+    command_line.main,
+    command_line.CheckArgs,
+    command_line.default_limits,
+    command_line.DesignOp,
+    command_line.ObligationsAsked,
+    command_line.VerifyOptions,
+    command_line.LiftArgs,
+    command_line.LiftWhat,
+    command_line.ServeArgs,
+    language.base.CheckEnd,
+    language.base.NoVerdict,
+    repository.project.Settings,
+    repository.project.WrittenMachine,
+    repository.project.Machine,
+    repository.project.CheckLimits,
+    repository.project.orchestrator,
+    hosting.layers.docs.DocConfig
+  }
+}
+deliver.page api {
+  path = "../docs/api.md",
+  reach = internals,
+  kind = reference,
+  coverage = selective,
+  about = "Somebody who builds on fairbanks: the calls a host answers over its socket, the MCP tools and which role may use each, and the public types of the crates.",
+  covers = {
+    service.Service,
+    service.Call,
+    service.call_roles,
+    service.Role,
+    service.HostMode,
+    service.PROTOCOL_VERSION,
+    service.Error,
+    service.Poll,
+    service.Bind,
+    service.Unbind,
+    service.PollReply,
+    service.BoundReply,
+    service.SlotId,
+    service.ScopedRun,
+    service.HostClient,
+    service.HostLock,
+    hosting.layers.Layer,
+    hosting.layers.Target,
+    workers.agent.Backend,
+    repository.project.Repository
+  }
+}
+deliver.page integration {
+  path = "../docs/integration.md",
+  reach = internals,
+  kind = guide,
+  coverage = selective,
+  about = "Somebody who puts fairbanks into something else: Claude Code, an orchestrator of their own, serve, sessions and worktrees, CI, and an existing crate to adopt.",
+  covers = {
+    claude_plugin,
+    command_line.ServeArgs,
+    command_line.run_serve,
+    service.Poll,
+    service.Bind,
+    service.Unbind,
+    service.OpenSlot,
+    service.PollReply,
+    service.Role,
+    workers.agent.SESSION_ID_ENV,
+    workers.agent.SESSION_NAME_ENV,
+    repository.project.orchestrator,
+    hosting.layers.code.CrateDecl,
+    hosting.layers.code.audit_dangling
+  }
+}
+deliver.page examples {
+  path = "../docs/examples.md",
+  reach = internals,
+  kind = guide,
+  coverage = selective,
+  about = "Worked examples, smallest first, each one run: what it teaches, the files, the commands and what they print.",
+  covers = { Example, worked_examples, command_line.Command, hosting.layers.docs.DocConfig }
+}
+deliver.page architecture_page {
+  path = "../docs/architecture.md",
+  reach = internals,
+  kind = architecture,
+  coverage = selective,
+  about = "A contributor: the crates, what each promises and what each trusts, and how a change travels through them.",
+  covers = {
+    ChangeStep,
+    a_change_travels,
+    hosting.changes.slot_moves,
+    hosting.changes.task_moves,
+    hosting.layers.Layer,
+    hosting.layers.propagate.CarryRecord,
+    hosting.changes.tasks.Plan,
+    hosting.project.checks.asked_run,
+    repository.project.land_journal,
+    repository.git.land_steps,
+    repository.checkout.claim_lifecycle,
+    hosting.host.owner_turn,
+    service.Service,
+    language.ties.TiesTable
+  }
+}
+
+section what_a_reader_meets_first
+
+enum Install = release_archive | from_source | claude_code_plugin
+enum FirstSteps =
+  | install
+  | write_a_design
+  | check_it
+  | commit_on_a_branch_in_a_worktree
+  | start_a_job
+  | watch_it_settle
+  | finish_the_job
+const first_steps: list[FirstSteps] = [
+  install,
+  write_a_design,
+  check_it,
+  commit_on_a_branch_in_a_worktree,
+  start_a_job,
+  watch_it_settle,
+  finish_the_job
+]
+rule r_a_first_user_misses_no_step must then ∀ s ∈ FirstSteps · s ∈ first_steps
+
+section what_the_examples_teach
+
+enum Example = todo | a_check_finds_a_fault | lift_a_crate | a_page_from_a_design
+const worked_examples: list[Example] = [
+  a_check_finds_a_fault,
+  a_page_from_a_design,
+  lift_a_crate,
+  todo
+]
+rule r_each_example_is_shown must then ∀ e ∈ Example · e ∈ worked_examples
+
+section how_a_change_travels
+
+enum ChangeStep = committed | read | planned | worked | judged | checked | landed | settled
+const a_change_travels: list[ChangeStep] = [
+  committed,
+  read,
+  planned,
+  worked,
+  judged,
+  checked,
+  landed,
+  settled
+]
+rule r_a_change_passes_each_step must then ∀ s ∈ ChangeStep · s ∈ a_change_travels

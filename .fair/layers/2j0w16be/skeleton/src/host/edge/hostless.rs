@@ -5,18 +5,19 @@
 
 use std::num::NonZeroUsize;
 
-use fair_base::RepoPath;
-use fair_carry::{Carrying, ChangeId, Engine, LandReason, Row, Rows};
+use fair_base::{RepoPath, SaidFailure};
+use fair_carry::{CarryError, Carrying, ChangeId, Engine, LandReason, Row, Rows, RowsRead};
 use fair_project::{Blamed, Repository, ViewCommit};
 use fair_protocol::events::Event;
 
 use super::super::store::Store;
+use crate::documents::Unshown;
 use crate::error::StateUnread;
 use crate::events::Events;
 use crate::state::Runtime;
 use crate::{Attention, Error, WhyLine};
 
-/// The job a checkout saved: the engine's state read again over its repository, when it reads, why the state file does not read when it does not, and the event log.
+/// The job a checkout saved: the engine's state read again over its repository, or why it is not to be had, and the event log.
 struct Saved {
     carrying: Option<Carrying>,
     unread: Option<StateUnread>,
@@ -50,8 +51,8 @@ pub(crate) fn why(
     todo!()
 }
 
-/// The open rows of the rows file at HEAD; none when it does not read.
-fn rows_at_head(repo: &Repository) -> Vec<Row> {
+/// The open rows of the rows file at HEAD, none before the first commit, and what of the file does not read.
+fn rows_at_head(repo: &Repository) -> (Vec<Row>, Vec<Unshown>) {
     todo!()
 }
 

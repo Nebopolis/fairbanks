@@ -15,5 +15,18 @@ deliver.verify spec {
   path = "../verify",
   reach = internals,
   accepted_tests = false,
-  covers = { item_lifecycle, toolchain }
+  covers = {
+    item_lifecycle,
+    toolchain,
+    item,
+    item_state,
+    item_event,
+    item_id,
+    priority,
+    todo_list,
+    max_items,
+    max_reopens,
+    refused,
+    list_full
+  }
 }

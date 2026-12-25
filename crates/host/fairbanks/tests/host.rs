@@ -1287,6 +1287,57 @@ fn attention_with_no_host_says_why_a_saved_state_does_not_read() {
 }
 
 #[test]
+fn attention_and_why_say_what_of_the_job_they_could_not_read() {
+    let repo = Repo::new("attentionunrestored");
+    let backend = FakeBackend::new();
+    drop(one_worker(&repo, &backend));
+    let jobs = common::jobs(&backend);
+    let attention = || jobs.attention(repo.path()).unwrap();
+    let why = || {
+        let line = std::num::NonZeroUsize::MIN;
+        let at = "design/notes/pub.fair".parse().unwrap();
+        jobs.why(repo.path(), &at, line).unwrap()
+    };
+    assert!(attention().is_whole() && why().is_whole());
+
+    // The state reads, and its change came from a commit this repository does not hold.
+    let state = RuntimeDir::of(repo.path()).path().join("state.jsonl");
+    let saved = common::text_of(&state).unwrap();
+    let before = repo.git(&["rev-parse", "HEAD~1"]);
+    common::write(&state, &saved.replace(&before, &"1".repeat(40)));
+    for (whole, out) in [
+        (attention().is_whole(), attention().to_string()),
+        (why().is_whole(), why().to_string()),
+    ] {
+        assert!(!whole && out.contains("does not restore"), "{out}");
+        assert!(!out.contains("Nothing waits on you"), "{out}");
+    }
+    common::write(&state, &saved);
+
+    // A line of the rows file that reads as no row is said.
+    repo.write(".fair/findings", "# fair-findings 1\nno row\n");
+    repo.git(&["add", ".fair/findings"]);
+    repo.git(&["commit", "--quiet", "-m", "Break the rows"]);
+    let out = attention().to_string();
+    assert!(!attention().is_whole() && out.contains("no row"), "{out}");
+}
+
+#[test]
+fn attention_fails_when_a_part_of_the_job_does_not_read() {
+    let repo = Repo::new("attentionexit");
+    let passed = || {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+        command.arg("attention").current_dir(repo.path());
+        !common::ran(command).by().verdict().failed()
+    };
+    assert!(passed());
+    let runtime = RuntimeDir::of(repo.path());
+    Disk::make_dir(runtime.path()).unwrap();
+    common::write(runtime.path().join("state.jsonl"), "{\"version\":2}\n");
+    assert!(!passed());
+}
+
+#[test]
 fn attention_reads_what_waits_on_a_person_from_saved_state_with_no_host() {
     let repo = Repo::new("attention");
     let rows = "# fair-findings 1\n^n1n1n1n1\treported:disagreement\tdisagreement\tThe design and the code differ.\t\t⟦sender sent⟧\nnotes.txt\thand-edit\tconcrete edit needed\tnotes.txt was edited by hand.\tSay the same in the design.\t⟦crate fair_carry⟧\n";

@@ -95,14 +95,16 @@ pub(crate) enum Command {
     ///
     /// Findings that need an edit on a concrete layer, open events, the
     /// other open findings, and what holds the job from settling. Reads
-    /// the job's saved state.
+    /// the job's saved state. Exits 1 when a part of the job does not read,
+    /// after it prints the rest.
     Attention,
     /// Say which commit, cause and decision a line comes from.
     ///
     /// Names the commit that last changed the line, the cause the host
     /// recorded when it landed that commit, and the decisions made on that
     /// change while the job's state lasts. A commit with no host trailer
-    /// shows the open findings on the file instead. Needs no host.
+    /// shows the open findings on the file instead. Needs no host. Exits 1
+    /// when a part of the job does not read, after it prints the rest.
     Why {
         /// The line, as `FILE:LINE` with lines from 1.
         #[arg(value_parser = file_line)]

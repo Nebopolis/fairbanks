@@ -130,6 +130,41 @@ fn a_file_the_index_does_not_hold_that_a_person_brought_to_what_a_land_adds_is_n
     todo!()
 }
 
+/// The end of a land of `change` onto `onto` on `main`, which moves the refs `with` too.
+fn landing(
+    writer: &GitWriter,
+    change: &CommitId,
+    onto: &CommitId,
+    with: &[RefMove],
+) -> Result<Landing, fair_git::GitError> {
+    todo!()
+}
+
+/// Writes `text` at `at` under `dir`, as a person would.
+fn write(dir: &Path, at: &str, text: &str) {
+    todo!()
+}
+
+#[test]
+fn a_land_and_its_undo_move_a_files_mode() {
+    todo!()
+}
+
+#[test]
+fn a_land_whose_git_ends_part_way_leaves_the_checkout_as_it_was() {
+    todo!()
+}
+
+#[test]
+fn an_undo_brings_back_the_files_a_killed_git_wrote_over_an_index_that_never_moved() {
+    todo!()
+}
+
+#[test]
+fn no_undo_and_no_switch_writes_over_a_file_an_ignore_rule_hides() {
+    todo!()
+}
+
 #[test]
 fn a_checkout_file_reads_as_git_stores_it_through_the_filters() {
     todo!()
@@ -147,6 +182,26 @@ fn the_log_reads_each_commit_its_paths_and_its_renames_as_paths() {
 
 #[test]
 fn a_persons_patch_and_a_patch_this_writes_apply_to_the_tree_they_were_made_from() {
+    todo!()
+}
+
+/// Applies a person's patch of what `edit` commits over `base`, made with each kind of prefix, and compares the tree it makes with the edit's.
+fn repatched(base: &[(&str, &str)], edit: impl Fn(&Path)) {
+    todo!()
+}
+
+#[test]
+fn a_patch_changes_the_files_its_header_names_whatever_prefixes_it_was_made_with() {
+    todo!()
+}
+
+#[test]
+fn a_patch_replaces_no_file_it_does_not_name_and_reads_none_that_is_not_there() {
+    todo!()
+}
+
+#[test]
+fn a_removed_worktree_whose_branch_stays_is_an_error() {
     todo!()
 }
 
