@@ -719,6 +719,12 @@ fn push_review_brief(brief: &ReviewBrief, into: &mut String) {
             " while change {change} runs, read as the change's accepted results on top of its parent"
         )
     });
+    if !brief.mismatches.is_empty() {
+        push_mismatches(brief, into);
+        push_range(brief, into);
+        push_design(&brief.design, into);
+        return;
+    }
     let _ = writeln!(
         into,
         "You review the work of a fairbanks job{what}. This review covers {}..{}, and the job forked at {}.",
@@ -735,6 +741,36 @@ fn push_review_brief(brief: &ReviewBrief, into: &mut String) {
         calls::Reviewed::NAME
     );
     into.push_str(HOLISTIC_REVIEW_STANDARD);
+    push_range(brief, into);
+    push_open_findings(&brief.rows, into);
+    push_design(&brief.design, into);
+}
+
+/// What a review of mismatches is asked, and each of them.
+fn push_mismatches(brief: &ReviewBrief, into: &mut String) {
+    let _ = writeln!(
+        into,
+        "The checks of a fairbanks job at {} saw the code take steps that its design does not have. The code, what recorded its steps or the design may be wrong. Find out which, for each mismatch below. The job forked at {}.",
+        brief.to.id(),
+        brief.fork.id()
+    );
+    let _ = writeln!(
+        into,
+        "Each mismatch names the program that recorded the step, with the line of its recording, then the step. Read the machine in the design, the code that takes the step, and that program, and run the program again when it tells you more. {} Change no file.",
+        Plainly(&fair_agent::GitAllowed)
+    );
+    let _ = writeln!(
+        into,
+        "End with {}, whose `mismatches` answers each one by its id:\n- `rewrite`, when the recording or the code is wrong: the files that are wrong, and why. The task that writes them again reads your why.\n- `design`, when the code is right: the edit of the design you propose, and why. A person decides on it.\n- `unknown`, when you cannot tell: what speaks for each side. A person decides.\n\nMismatches:",
+        calls::Reviewed::NAME
+    );
+    for (id, what) in &brief.mismatches {
+        let _ = writeln!(into, "- {id}: {what}");
+    }
+}
+
+/// The files, commit messages and decisions of a review's range.
+fn push_range(brief: &ReviewBrief, into: &mut String) {
     push_changed(&brief.changed, into);
     if !brief.messages.is_empty() {
         into.push_str("\nCommit messages:\n");
@@ -748,8 +784,6 @@ fn push_review_brief(brief: &ReviewBrief, into: &mut String) {
             let _ = writeln!(into, "{}", Plainly(event));
         }
     }
-    push_open_findings(&brief.rows, into);
-    push_design(&brief.design, into);
 }
 
 /// The files a brief's range changed.

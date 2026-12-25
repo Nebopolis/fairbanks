@@ -237,11 +237,12 @@ impl DesignCheck {
         );
         let departures = departures(&findings, |code| view.gap_class(code));
         let gaps = gap_lines(&findings).collect();
-        let only_unsupported = failed
-            && findings
-                .iter()
-                .filter(|finding| finding.severity().fails())
-                .all(|finding| view.gap_class(finding.key().code) == GapClass::Unsupported);
+        let mut to_fix = (findings.iter().filter(|finding| finding.severity().fails()))
+            .map(|finding| view.gap_class(finding.key().code))
+            .filter(|class| *class != GapClass::Investigate)
+            .peekable();
+        let only_unsupported =
+            to_fix.peek().is_some() && to_fix.all(|class| class == GapClass::Unsupported);
         Ok(concluded(
             (call, Some(on.digest())),
             lines,

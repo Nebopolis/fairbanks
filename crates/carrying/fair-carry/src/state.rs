@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::aside::{Reviews, Supervising};
 use crate::change::{Accepts, Change, InSlot};
 use crate::job::Lands;
+use crate::mismatch::Mismatches;
 use crate::owed::{Owed, OwedEdit, SavedOwed};
 use crate::reading::Editing;
 use crate::slot::{Head, LookWork, Slot};
@@ -81,6 +82,9 @@ pub(crate) struct Job {
     /// The first submission of each discovery, including those already decided.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) discoveries: Vec<crate::change::Discovery>,
+    /// The mismatches its settles found.
+    #[serde(default, skip_serializing_if = "Mismatches::is_empty")]
+    pub(crate) mismatches: Mismatches,
     pub(crate) settled: Vec<SettledTile>,
     /// An after-land change of the ties table a land held back while the person's checkout held an edit of the table, by the table's blob before and after it, which the next write of the table the checkout allows applies.
     pub(crate) ties_held: Option<TiesEdited>,
@@ -195,6 +199,8 @@ pub(crate) enum StateFoundKind {
     NoUnchanged,
     /// A row the choice names is not among the outdated rows open.
     NoOutdated,
+    /// No decision on that mismatch is open.
+    NoMismatch,
     /// Only a person makes the choice.
     PersonDecides,
     /// No decision on the task is open.
@@ -419,6 +425,12 @@ impl<'a> StateRead<'a> {
     pub(crate) fn owed(&self) -> &'a Owed {
         self.record(StateKey::Owed);
         self.state.owed()
+    }
+
+    /// Reads the job's reviews.
+    pub(crate) fn reviews(&self) -> &'a Reviews {
+        self.record(StateKey::Reviews);
+        &self.state.reviews
     }
 
     /// Reads the code index part.
