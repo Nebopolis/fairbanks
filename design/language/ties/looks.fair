@@ -22,14 +22,14 @@ rule r_reworded_node_moves_a_look must then (
   · (
     ∀ tied ∈ set[NodeKey]
     · (
-      ∀ row ∈ Row
+      ∀ held ∈ Held[Tie, Stamp?]
       · (
         ∀ was, now ∈ ShortHash
         · (
-          fold_of_tie(earlier, tied, row.tie) = was ∧ fold_of_tie(nodes, tied, row.tie) = now
+          fold_of_tie(earlier, tied, held.tie) = was ∧ fold_of_tie(nodes, tied, held.tie) = now
           ⇒ (
-            look_of(row_as_moved(nodes, earlier, tied, row).stamp)
-            = moved_along(look_of(row.stamp), was, now)
+            look_of(row_as_moved(nodes, earlier, tied, held).stamp)
+            = moved_along(look_of(held.stamp), was, now)
           )
         )
       )
@@ -50,6 +50,127 @@ pub rule r_merge_keeps_a_one_sided_look must then (
       | MergePick.ours → ours = other_or_own(base, ours, theirs)
       | MergePick.theirs → theirs = other_or_own(base, ours, theirs)
       | _ → false
+    )
+  )
+)
+
+section ties_make_no_look
+
+rule r_a_tie_makes_no_look must then (
+  ∀ held ∈ Held[Tie, Stamp?]?
+  · (
+    ∀ tie ∈ Tie
+    · (
+      match put_preserving_stamp(held, tie).stamp
+      | none → true
+      | @stamp → held ≠ none ∧ held.stamp = stamp
+    )
+  )
+)
+
+rule r_moves_make_no_look must then (
+  ∀ was, now ∈ Rows
+  · (
+    ∀ moving ∈ set[MovedRow]
+    · (
+      moves_applied(was, moving, now)
+      ⇒ (
+        ∀ key ∈ TieKey
+        · (
+          match held_at(now, key)
+          | none → true
+          | @held → (
+            held.stamp = none
+            ∨ (
+              ∃ from ∈ TieKey
+              · match held_at(was, from) | none → false | @old → old.stamp = held.stamp
+            )
+          )
+        )
+      )
+    )
+  )
+)
+
+rule r_a_merge_makes_no_look must then (
+  ∀ base, ours, theirs, out ∈ Rows
+  · (
+    is_merge(base, ours, theirs, out)
+    ⇒ (
+      ∀ key ∈ TieKey
+      · held_at(out, key) = held_at(ours, key) ∨ held_at(out, key) = held_at(theirs, key)
+    )
+  )
+)
+
+rule r_a_restamp_looks_at_what_stands must then (
+  ∀ parts ∈ TiedParts
+  · (
+    ∀ was ∈ Rows
+    · (
+      ∀ agreed ∈ map[NodeKey, ShortHash]
+      · (
+        ∀ held ∈ Held[Tie, Stamp?]
+        · (
+          match restamped(parts, was, agreed, held)
+          | @now when now ≠ held → (
+            now.tie = held.tie
+            ∧ (
+              match (
+                fold_of_tie(parts.nodes, stamped_nodes_of(rows_of(was)), held.tie),
+                resolved_code_hash(parts, held.tie)
+              )
+              | (@fold, Result.ok { value = @hash }) when fold ≠ none → is_current(
+                look_of(now.stamp),
+                fold,
+                hash
+              )
+              | (_, _) → false
+            )
+          )
+          | _ → true
+        )
+      )
+    )
+  )
+)
+
+rule r_a_changed_node_waits_for_a_look must then (
+  ∀ parts ∈ TiedParts
+  · (
+    ∀ was ∈ Rows
+    · (
+      ∀ agreed ∈ map[NodeKey, ShortHash]
+      · (
+        ∀ row ∈ rows_of(was)
+        · (
+          match (
+            row.stamp,
+            fold_of_tie(parts.nodes, stamped_nodes_of(rows_of(was)), row.tie),
+            row.tie.node()
+          )
+          | (@stamp, @fold, @node) when (
+            stamp ≠ none
+            ∧ fold ≠ none
+            ∧ node ≠ none
+            ∧ stamp.node ≠ fold
+            ∧ row.tie.role() = role_carries
+            ∧ restamped(parts, was, agreed, Held { tie = row.tie, stamp = row.stamp }).stamp ≠ stamp
+          ) → (
+            lookup(agreed, node) = fold
+            ∨ (
+              ∃ other ∈ rows_of(was)
+              · (
+                other.tie.node() = node
+                ∧ other.tie.role() = role_carries
+                ∧ other.stamp ≠ none
+                ∧ resolved_code_hash(parts, other.tie) ≠ Result.ok { value = other.stamp.item }
+              )
+            )
+          )
+          | (_, _, _) → true
+        )
+      )
     )
   )
 )
