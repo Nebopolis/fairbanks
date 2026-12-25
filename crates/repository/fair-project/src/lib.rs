@@ -128,7 +128,7 @@ pub use fair_git::{
 
 pub use confirming::Compared;
 pub(crate) use confirming::{ConfirmArgs, ConfirmScope, Confirmed, Stale, Uncompared};
-pub use folder::{DesignWrites, IndexFile, NoBase};
+pub use folder::{DesignWrites, FolderLift, IndexFile, NoBase};
 pub use machine::OrchestratorCommand;
 pub use message::CommitText;
 pub use message::{AnswerTrailer, NewMessage};
@@ -143,7 +143,7 @@ pub(crate) use tool::{EditCall, NamedCodeFile, NamedScope, SettleRow};
 pub(crate) use tying::{TieArgs, TieRefused, TiesChanged};
 
 use fair_lang::{DoubtedTarget, EditRequest, LayerName, NodeName, Std, TopicWord};
-pub use fair_lift::{LiftKinds, LiftReach, LiftScope, ModulePath};
+pub use fair_lift::{LeftOut, LiftKinds, LiftReach, LiftScope, ModulePath};
 use fair_ties::{CodeDeliverable, TiesTable};
 
 /// The codes of the `project` kind, which the project states of its declarations.

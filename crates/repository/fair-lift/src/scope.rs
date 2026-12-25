@@ -5,7 +5,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use fair_base::{RepoDir, RepoPath, Unparsed};
-use fair_code::{CodeFiles, CodePath, CodeSurface, InPackage};
+use fair_code::{CodeFiles, CodePath, CodeSurface, InPackage, Package};
 use fair_lang::MadeLine;
 
 use crate::{LiftError, Unlifted};
@@ -152,14 +152,18 @@ impl LiftScope {
             Scope::Crate(package) => (surface.package(package))
                 .map(|_| vec![package.clone()])
                 .ok_or_else(|| Unlifted::NoPackage(package.clone()).into()),
-            Scope::Workspace(dir) => (surface.members(dir))
-                .map(|members| {
-                    (members.iter())
+            Scope::Workspace(dir) => {
+                let alone = |own: &Package| own.workspace.is_none();
+                match (surface.members(dir), surface.package(dir)) {
+                    (Some(members), _) => Ok((members.iter())
                         .filter(|member| surface.package(member).is_some())
                         .cloned()
-                        .collect()
-                })
-                .ok_or_else(|| Unlifted::NoWorkspace(dir.clone()).into()),
+                        .collect()),
+                    // A package no workspace holds is its own, as Cargo reads it.
+                    (None, Some(package)) if alone(package) => Ok(vec![dir.clone()]),
+                    (None, _) => Err(Unlifted::NoWorkspace(dir.clone()).into()),
+                }
+            }
         }
     }
 

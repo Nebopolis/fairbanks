@@ -1466,7 +1466,8 @@ fn a_lift_into_a_design_fmt_would_rewrite_refuses_until_it_is_normalized() {
             None,
         )
         .unwrap();
-    assert!(added.files().any(|(file, _)| file.is_ties()), "{added:?}");
+    let mut files = added.writes().files();
+    assert!(files.any(|(file, _)| file.is_ties()), "{added:?}");
 }
 
 #[test]
@@ -1529,7 +1530,8 @@ fn normalized_sorts_ties_and_lift_refuses_unsorted_ties_naming_file() {
             None,
         )
         .unwrap();
-    assert!(added.files().any(|(file, _)| file.is_ties()), "{added:?}");
+    let mut files = added.writes().files();
+    assert!(files.any(|(file, _)| file.is_ties()), "{added:?}");
 }
 
 #[test]

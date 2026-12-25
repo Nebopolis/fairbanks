@@ -2,11 +2,17 @@
 //! a type of the language's core, a collection, an optional, a result, the
 //! type it holds, or nothing, each found by its whole path. Any other
 //! external type is an outside type of its crate, one node for each path,
-//! and a type the lift cannot read is an opaque type named for the place it
-//! stands.
+//! with as many type parameters as the code root's fullest use of it
+//! writes, and a type the lift cannot read is an opaque type named for the
+//! place it stands.
+
+use std::collections::BTreeMap;
 
 use fair_base::{CrateName, DesignPath, FolderPath, Name, NodePath};
-use fair_code::{CodeIdent, CodePath, CodeType, ExternalName, ItemKey, NameCase, Named, TypePath};
+use fair_code::{
+    CodeFiles, CodeIdent, CodePath, CodeSurface, CodeType, ExternalName, ItemKey, ItemShape,
+    NameCase, Named, TypePath,
+};
 use fair_lang::{MadeLine, MadeType};
 
 use crate::heads::qualified;
@@ -109,6 +115,9 @@ enum RustOwn {
     Optional,
     /// Its first argument on success, its second on failure.
     Result,
+    /// The `Result` of one of its modules: its first argument, or `()`, on success, and the error at
+    /// this path on failure.
+    ResultOf(&'static str),
     /// The type it holds, its first argument.
     Held,
     /// A trait whose values the design reads as a list of their `Item`.
@@ -162,6 +171,8 @@ const TABLE: &[(&str, RustOwn)] = &[
     ("option::Option", RustOwn::Optional),
     ("Result", RustOwn::Result),
     ("result::Result", RustOwn::Result),
+    ("io::Result", RustOwn::ResultOf("io::Error")),
+    ("fmt::Result", RustOwn::ResultOf("fmt::Error")),
     ("Box", RustOwn::Held),
     ("boxed::Box", RustOwn::Held),
     ("rc::Rc", RustOwn::Held),
@@ -211,6 +222,69 @@ fn rust_own(krate: &CrateName, path: &CodePath) -> Option<RustOwn> {
         .iter()
         .find(|(entry, _)| *entry == written)
         .map(|(_, own)| *own)
+}
+
+/// What a code root's shapes write of the types outside it: each one that is no type of the
+/// language's own, with the most type arguments a use of it writes.
+pub(crate) struct OutsideUses(BTreeMap<ExternalName, usize>);
+
+impl OutsideUses {
+    /// The uses in the shapes of the items the modules of `surface` hold in `code`.
+    pub(crate) fn of(code: &CodeFiles, surface: &CodeSurface) -> OutsideUses {
+        let mut uses: BTreeMap<ExternalName, usize> = BTreeMap::new();
+        for path in surface.modules() {
+            let Some(items) = code.file(path).and_then(|file| file.items()) else {
+                continue;
+            };
+            for item in items.every() {
+                let (Some(symbol), Some(shape)) = (item.symbol(), item.shape()) else {
+                    continue;
+                };
+                let key = ItemKey::new(path.clone(), symbol.clone());
+                let written = match shape {
+                    ItemShape::Impl(block) => block.ty.paths(),
+                    ItemShape::Fn(_)
+                    | ItemShape::Fields { .. }
+                    | ItemShape::Variants { .. }
+                    | ItemShape::Alias { .. }
+                    | ItemShape::Value(_)
+                    | ItemShape::Trait { .. } => shape.written_paths(true),
+                };
+                for path in written {
+                    if let Named::External(outside) = surface.named(&key, path)
+                        && rust_own(&outside.krate, &outside.path).is_none()
+                    {
+                        let most = uses.entry(outside.clone()).or_default();
+                        *most = (*most).max(path.args().len());
+                    }
+                }
+            }
+        }
+        OutsideUses(uses)
+    }
+
+    /// The most type arguments a use of the type at `path` of `krate` writes.
+    fn most_args(&self, krate: &CrateName, path: &CodePath) -> usize {
+        (self.0.iter())
+            .find(|(outside, _)| outside.krate == *krate && outside.path == *path)
+            .map_or(0, |(_, most)| *most)
+    }
+
+    /// The name the node of the type at `path` of `krate` wants: the words of its whole path in
+    /// snake case, or, where the root names another type of the crate those words also spell, the path as Rust
+    /// writes it with `__` between its segments.
+    fn wanted(&self, krate: &CrateName, path: &CodePath) -> String {
+        let words = |path: &CodePath| path.snake_joined().map(|ident| ident.to_string());
+        let own = words(path);
+        let shared = (self.0.keys()).any(|outside| {
+            outside.krate == *krate && outside.path != *path && words(&outside.path) == own
+        });
+        if shared {
+            path.to_string().replace("::", "__")
+        } else {
+            own.unwrap_or_default()
+        }
+    }
 }
 
 /// What a function's return type gives the design.
@@ -309,7 +383,12 @@ impl Lifting<'_> {
         let (krate, words) = (&outside.krate, &outside.path);
         let own = rust_own(krate, words);
         // A check's error type is not lifted, so it adds no outside type.
-        if check && own == Some(RustOwn::Result) && args.first().is_some_and(CodeType::is_unit) {
+        let gives_nothing = match own {
+            Some(RustOwn::Result) => args.first().is_some_and(CodeType::is_unit),
+            Some(RustOwn::ResultOf(_)) => args.first().is_none_or(CodeType::is_unit),
+            Some(_) | None => false,
+        };
+        if check && gives_nothing {
             return Gives::Check;
         }
         let (made, is_result) = match own {
@@ -338,15 +417,22 @@ impl Lifting<'_> {
                 let result = self.result_type(&place.folder);
                 (MadeType::applied(result, vec![ok, err]), true)
             }
+            Some(RustOwn::ResultOf(error)) => {
+                let ok = args
+                    .first()
+                    .map_or(MadeType::nothing(), |arg| self.ty(arg, place));
+                let err = match error.parse::<CodePath>() {
+                    Ok(error) => self.outside_type(krate, &error, &[], place),
+                    Err(_) => self.opaque(place, "type"),
+                };
+                let result = self.result_type(&place.folder);
+                (MadeType::applied(result, vec![ok, err]), true)
+            }
             Some(RustOwn::Held) => (self.arg(args, 0, place), false),
             Some(RustOwn::Sequence | RustOwn::Marker | RustOwn::Callable) => {
                 (self.opaque(place, "type"), false)
             }
-            None => {
-                let name = self.outside_type(krate, words, args.len(), place);
-                let args = args.iter().map(|arg| self.ty(arg, place)).collect();
-                (MadeType::applied(name, args), false)
-            }
+            None => (self.outside_type(krate, words, args, place), false),
         };
         Gives::of(made, is_result)
     }
@@ -432,11 +518,11 @@ impl Lifting<'_> {
                         | RustOwn::Map
                         | RustOwn::Optional
                         | RustOwn::Result
+                        | RustOwn::ResultOf(_)
                         | RustOwn::Held,
                     )
                     | None => {
-                        let name = self.outside_type(&outside.krate, &outside.path, 0, place);
-                        Some(MadeType::named(name))
+                        Some(self.outside_type(&outside.krate, &outside.path, path.args(), place))
                     }
                 },
                 Named::Unread => None,
@@ -466,38 +552,53 @@ impl Lifting<'_> {
         MadeType::named(NodePath::under([], name))
     }
 
-    /// How the node at `place` names the outside type at `path` of `krate`,
-    /// declared in the crate's outside folder where it is not yet, named
-    /// for its whole path: an opaque type, or a record of `arity` type
-    /// parameters with more than the design states. The package of the node imports the folder.
+    /// The outside type at `path` of `krate` with the arguments `args`, as the node at `place` names
+    /// it: declared in the crate's outside folder where no node there takes as many type parameters
+    /// yet, under the name [`OutsideUses`] gives its path, as an opaque type, or a record with those
+    /// parameters and more than the design states. Each argument its node takes and the code leaves
+    /// out is an opaque type. The package of the node imports the folder.
     fn outside_type(
         &mut self,
         krate: &CrateName,
         path: &CodePath,
-        arity: usize,
+        args: &[CodeType],
         place: &TypeAt,
-    ) -> NodePath {
+    ) -> MadeType {
         let from = &place.folder;
         if let Some(dir) = package_dir(self.surface, place.at.path()) {
             self.layout.uses_outside(&dir, krate, &mut self.writer);
         }
         let folder = outside_folder(krate, &mut self.writer);
         let file = DesignPath::of(&folder, &folder.name());
-        let wanted = path
-            .snake_joined()
-            .map_or_default(|ident| ident.to_string());
-        let name = self.writer.keyed(&file, &wanted, |name| {
-            let params: Vec<Name> = (0..arity)
-                .filter_map(|at| crate::writer::word(&format!("T{at}")))
-                .collect();
-            let made = if params.is_empty() {
-                MadeLine::opaque(name)
-            } else {
-                MadeLine::record(name, params, Vec::new(), true)
-            };
-            made.exported()
-        });
-        qualified(from, &folder, &name)
+        let wanted = self.outside.wanted(krate, path);
+        let most = self.outside.most_args(krate, path).max(args.len());
+        let design = self.design;
+        let takes = |name: &Name| {
+            let node = NodePath::under(folder.names().iter().cloned(), name.clone());
+            let head = (design.selected(&node)).and_then(|(key, _)| design.head(key));
+            head.map_or(0, params_of_head)
+        };
+        let name = self.writer.keyed(
+            &file,
+            &wanted,
+            |held| takes(held) >= most,
+            |writer, name| {
+                let params: Vec<Name> = (0..most).map_while(outside_param).collect();
+                let made = if params.is_empty() {
+                    MadeLine::opaque(name)
+                } else {
+                    let open = writer.open(&folder);
+                    MadeLine::marked_record(name, params, Vec::new(), true, open)
+                };
+                made.exported()
+            },
+        );
+        let arity = takes(&name).max(most);
+        let mut made: Vec<MadeType> = args.iter().map(|arg| self.ty(arg, place)).collect();
+        while made.len() < arity {
+            made.push(self.opaque(place, "type"));
+        }
+        MadeType::applied(qualified(from, &folder, &name), made)
     }
 
     /// How a node of `from` names the design's result type, an enum of
@@ -507,7 +608,7 @@ impl Lifting<'_> {
         let std = fair_base::fixed!(CrateName, "std");
         let folder = outside_folder(&std, &mut self.writer);
         let file = DesignPath::of(&folder, &folder.name());
-        let name = self.writer.keyed(&file, "result", |name| {
+        let result = |name: Name| {
             let (t, e) = (fair_base::fixed!(Name, "T"), fair_base::fixed!(Name, "E"));
             let held = |field: Name, of: &Name| {
                 vec![(field, MadeType::named(NodePath::under([], of.clone())))]
@@ -524,9 +625,22 @@ impl Lifting<'_> {
             ];
             let made = MadeLine::enumeration(name.clone(), vec![t, e], variants);
             made.unwrap_or_else(|| MadeLine::opaque(name)).exported()
-        });
+        };
+        let name = (self.writer).keyed(&file, "result", |_| true, |_, name| result(name));
         qualified(from, &folder, &name)
     }
+}
+
+/// The type parameter at `at` of an outside type's record.
+fn outside_param(at: usize) -> Option<Name> {
+    crate::writer::word(&format!("T{at}"))
+}
+
+/// How many type parameters the first line `head` of a type's node declares, `pub record load[T0, T1] { etc }` two.
+fn params_of_head(head: &str) -> usize {
+    let declared = head.split(['{', '=', '(']).next().unwrap_or_default();
+    let params = (declared.split_once('[')).and_then(|(_, after)| after.split_once(']'));
+    params.map_or(0, |(params, _)| params.split(',').count())
 }
 
 /// `list[of]`.
