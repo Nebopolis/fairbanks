@@ -16,7 +16,7 @@ pub fn check_word(id: CheckId) → text
   | CheckId.declared { @name } → name
   | CheckId.run { @stage } → run_word ++ stage_word(stage)
 
-fn stage_word(s: StageKey) → text = s.deliverable ++ "/" ++ s.layer
+fn stage_word(s: StageKey) → text = s.deliverable ++ "/" ++ s.layer.name.text
 
 fn stage_read(raw: text) → StageKey? ∈ StageKey? where self ≠ none ⇒ stage_word(self) = raw
 

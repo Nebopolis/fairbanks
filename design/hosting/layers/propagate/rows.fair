@@ -191,14 +191,19 @@ pub enum SpokeOf = code { shown: ShortHash? } | file { blob: ShortHash? }
 
 pub fn is_outdated(row: Row, holds: SpokeOf?) = row.spoke_of ≠ none ∧ row.spoke_of ≠ holds
 
-pub fn shown_in_range(row: Row, nodes: set[NodeKey], paths: set[RepoPath], kinds: list[RowKind]) = (
-  match kind_of(kinds, row.cause)
-  | none → Seen.by_place.shown_for(row.at, nodes, paths)
-  | @k → k.seen.shown_for(row.at, nodes, paths)
-)
+fn seen_as(kind: RowKind?) → Seen
+  | none → Seen.by_place
+  | @k → k.seen
+
+pub fn shown_in_range(
+  row: Row,
+  nodes: set[NodeKey],
+  paths: set[RepoPath],
+  kinds: list[RowKind]
+) = seen_as(kind_of(kinds, row.cause)).shown_for(row.at, nodes, paths)
 
 pub fn stands_on(row: Row, changed: set[NodeKey], tied: set[RepoPath]) = (
-  row.major ∧ Seen.by_place.shown_for(row.at, changed, tied)
+  row.major ∧ seen_as(none).shown_for(row.at, changed, tied)
 )
 
 section what_an_undo_brings_back
