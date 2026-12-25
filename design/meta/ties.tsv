@@ -419,6 +419,7 @@
 173da0bc	8jcq4knb:src/kinds.rs	Referable	carries	worker	3f7277be.499a04fc
 177z7pv7	waqsy26z:src/lib.rs	<DefPath as From<&str>>::from	carries	worker	c1b6add3.11b3c4c1
 17beb8fd	gca7t70w:src/claim.rs	Claimed::restarts	carries	worker	c3137f9a.6836066d
+17beb8fd	gca7t70w:tests/checkout.rs	dead_process_with_restarting_record_never_counts_as_restarting_and_all_works_from_worktree	tests	worker
 17hyjhrd	g2evpbnd:src/accepted/steps.rs	validate_write_outcomes	carries	worker
 18hcmy2w	069ydpwm:src/reader/read.rs	CodeFiles::unconditional_item	carries	worker
 18mcpw25	zt6b4zvv:src/server.rs	Server::start	carries	worker	8522e637.8ddf4a88
@@ -474,6 +475,7 @@
 1dkcc4ks	tnxt17yg:src/stage.rs	<Stage as fmt::Display>::fmt	carries	worker
 1dkcc4ks	tnxt17yg:src/stage.rs	StageKey	carries	worker
 1dmz83hd	tnxt17yg:src/paths.rs	UnitPaths::writes	carries	worker
+1dqbamwx	gca7t70w:src/claim.rs	mark_claim	carries	worker
 1dr641qw	hbbf71wb:src/document.rs	DOC_BEHIND	carries	worker	7e6931c5.9cf1fd98
 1dr641qw	hbbf71wb:src/document.rs	DOC_UNCOVERED	carries	worker	7e6931c5.b8ffdd4d
 1ehr2dz9	tnxt17yg:src/doc_lints.rs	relax_crate_doc_lints	carries	worker
@@ -1310,7 +1312,6 @@
 3rb5ntpj	fyqyefp0:src/views.rs	Details	carries	worker	a0ca00c1.84d4efb1
 3rb5ntpj	fyqyefp0:src/views.rs	Details::event_waits	carries	worker	a0ca00c1.5b17f676
 3rggeb5t	069ydpwm:src/reader/rustc.rs	reaches_return	carries	worker
-3rt42we6	gca7t70w:tests/checkout.rs	dead_process_with_restarting_record_never_counts_as_restarting_and_all_works_from_worktree	tests	worker	39067659.ea69422e	corner_case: a restarting record of an ended process does not count as a restart
 3s7rhd6j	zhes04n6:src/layouts/tooled.rs	described	carries	worker	b0f564fe.396a04b0
 3sagj2vt	zhes04n6:src/account.rs	ItemsMoved	carries	worker	e0980812.34ed5c69
 3sjwgdqk	8dwepmsg:src/resolve.rs	Resolver	carries	worker	fc623d4a.3077fe03
@@ -2845,6 +2846,7 @@
 8es5srs5	069ydpwm:src/reader/surface.rs	CodeSurface::constructor_of	carries	worker
 8es5srs5	069ydpwm:tests/code_invariants.rs	conflicting_inherent_methods_have_no_owner	tests	worker		corner_case: two methods of one symbol have no owner
 8f72ycg8	w79wcdya:src/run.rs	Repo::run	carries	worker	bf7aa119.b0e44e6a
+8f72ycg8	w79wcdya:src/run.rs	Repo::run_as	carries	worker
 8fd767h5	8jcq4knb:src/parts.rs	is_placed_kind	carries	worker	c4dad093.bf1508e5
 8fd767h5	8jcq4knb:src/parts.rs	placed	carries	worker	c4dad093.b8a870af
 8gctsesd	860n9f0w:src/line.rs	<Held as Drop>::drop	carries	worker
@@ -4411,7 +4413,6 @@ cw8bztw0	hbbf71wb:src/doc_map.rs	PLAN_UNIT	carries	worker	a5f61d28.7195ab93
 cws4cpws	mcc138rk:src/plan.rs	tests::unblocked_ready_breaks_direct_two_stage_cross_dep_deadlock	tests	worker		corner_case: two stages wait on each other directly
 cx844wgx	860n9f0w:src/checks.rs	tests::no_verdict_from_deferred_clippy_preserves_relaxed_isolation	tests	worker		corner_case: A weakened run with no verdict answers no strict ask
 cx844wgx	860n9f0w:src/on.rs	CheckAsk::relaxed	carries	worker
-cxay50pe	w79wcdya:src/objects.rs	ref_object	carries	worker	4006e052.6c667d31
 cxgj78g6	8dwepmsg:src/declared.rs	TiedParts::lacking	carries	worker	33eeae04.c33a56bd
 cxgj78g6	8dwepmsg:tests/ties/resolve.rs	folders_unplaced_deliverables_and_no_code_resolution	tests	worker	33eeae04.bda9f0e7	relied_on [branch:language.ties.lacking_deliverable@0.0 branch:language.ties.lacking_deliverable@0.1]: TiedParts::with_folders resolves standing code and plain verifies rows without code_path, silently falls unplaced deliverables, checks no_code deliverables, and reports TiesCode::Gone with exact line numbers
 cy9qcrv9	8gcqzn8f:src/stories/mod.rs	a_land_of_the_ids_rows_git_refuses_waits_until_the_person_puts_their_edit_of_the_table_back	tests	worker		decision [rule:hosting.changes.slot_moves.r_a_refused_own_land_waits_for_head]: an own land git refused is built again only once the edit in its way is gone
@@ -4842,6 +4843,7 @@ e2s0phe9	8gcqzn8f:src/reading.rs	Underway::take	carries	worker
 e2twehgw	waqsy26z		none	worker		what the postcard crate writes
 e32c8m6n	jyb6kyhk:src/rows.rs	kinds::DEPARTS	carries	worker
 e3gdkv1a	zt6b4zvv:src/plugin.rs	Plugin::hook	carries	worker	080cf2fc.ce9308aa
+e42k0x9t	w79wcdya:src/run.rs	Repo::run_as	carries	worker
 e47nzwha	860n9f0w:src/checks.rs	RECENT	carries	worker
 e48569ww	069ydpwm:src/manifest.rs	Packages::find_workspace	carries	worker
 e48569ww	069ydpwm:src/manifest.rs	Packages::path_dependencies	carries	worker
@@ -6073,6 +6075,7 @@ h903akj7	tr36305j:src/part.rs	Part::born	carries	worker
 h903akj7	tr36305j:src/part.rs	Part::born::collect	carries	worker
 h96pg8nr	mcc138rk:src/plan.rs	TaskGraph::cycle_path	carries	worker
 ha7tmh9p	tr36305j:src/part.rs	Part::parts	carries	worker
+ham0j69s	w79wcdya:src/objects.rs	move_refs	carries	worker
 has3aqfb	kp9zvjnd:src/calls.rs	CallForm	carries	worker
 hb10hqmc	jyb6kyhk:src/rows.rs	kinds::OVERLAP	carries	worker
 hbcajs81	q5t6hh3c:src/launch.rs	<EditsCheckout as AccessFacts>::HEARS	carries	worker
@@ -6336,6 +6339,7 @@ j8b9e7xs	mcc138rk:src/plan.rs	OwnerTurn	carries	worker
 j8et98k3	tr36305j:src/tile.rs	Root	carries	worker
 j8et98k3	tr36305j:src/tile.rs	Root::key	carries	worker
 j8et98k3	tr36305j:src/tile.rs	Root::of	carries	worker
+j8m91qqd	w79wcdya:src/objects.rs	ref_object	carries	worker
 j8skw17e	tr36305j:src/tile.rs	Tile::bound	carries	worker
 j9c7wk9c	q5t6hh3c:src/runtime.rs	Backend::remove	carries	worker
 ja10x9sf	2j0w16be:src/host/oversee.rs	Owner::host_relaunch	carries	worker	b93c7f3e.4290f43b
@@ -8777,6 +8781,7 @@ sqakrbvw	860n9f0w:src/checks.rs	tests::a_cargo_check_runs_in_its_manifests_folde
 sqf53bt7	zhes04n6:src/lib.rs	Blamed	carries	worker	20adfc1d.0f0e5ba6
 sqhm67fn	w79wcdya:src/objects.rs	of_kind	carries	worker	b1746ba5.38b7817c
 sqhm67fn	w79wcdya:src/objects.rs	ref_commit	carries	worker	b1746ba5.8730306e
+sqhm67fn	w79wcdya:src/objects.rs	ref_object	carries	worker
 sqhm67fn	w79wcdya:src/store.rs	<Blob as Has<GixKind>>::FACTS	carries	worker	b1746ba5.4effb449
 sqhm67fn	w79wcdya:src/store.rs	<Commit as Has<GixKind>>::FACTS	carries	worker	b1746ba5.b3f55375
 sqhm67fn	w79wcdya:src/store.rs	<Tree as Has<GixKind>>::FACTS	carries	worker	b1746ba5.c0e42c69
@@ -10854,6 +10859,7 @@ z1vyzpar	8dwepmsg:src/follow.rs		places	worker
 z1vyzpar	8dwepmsg:src/follow.rs	Moves	carries	worker	f26da964.0f27852e
 z1vyzpar	8dwepmsg:src/follow.rs	Moves::moved	carries	worker	f26da964.ad4a4a59
 z1vyzpar	8dwepmsg:tests/ties/follow.rs	rename_chains_cycles_and_move_rows_fixpoint	tests	worker	f26da964.b94573fa	relied_on [invariant:language.ties.Moves]: Followed moves hold distinct pairs and disjoint asked rows
+z252a6w8	w79wcdya:src/land.rs	GitWriter::moving	carries	worker
 z26ja2gw	q5t6hh3c:src/observe.rs	Usage	carries	worker
 z2d6a5n8	fyqyefp0:src/ids.rs	<String as From<ShowOf>>::from	carries	worker	b8203102.15c32b07
 z2hxz7r2	ymc2c4be:src/evidence.rs	MutantLimit	carries	worker	963bd067.da2e38aa
