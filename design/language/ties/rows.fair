@@ -154,3 +154,33 @@ rule r_an_edit_writes_what_changed must then (
     )
   )
 )
+
+fn one_row(tie: Tie, stamp: Stamp?) → TiesTable = TiesTable {
+  entries = { key_of(tie): Row { tie, stamp } },
+  unread = []
+}
+
+pub rule r_edit_between_restamp_membership must then (
+  ∀ tie ∈ Tie
+  · (
+    ∀ before_stamp, after_stamp ∈ Stamp
+    · (
+      before_stamp ≠ after_stamp
+      ⇒ (
+        match TiesEdit.between(one_row(tie, before_stamp), one_row(tie, after_stamp))
+        | @edit → ¬ edit.is_empty() ∧ edit.written() = {} ∧ edit.removed() = {} ∧ edit.rows() = {}
+      )
+    )
+  )
+)
+
+rule r_ties_edit_within_preserves_subset must then (
+  ∀ edit ∈ TiesEdit
+  · (
+    ∀ keep ∈ set[Tie]
+    · (
+      edit.within(keep).written() = edit.written() ∩ keep
+      ∧ edit.within(keep).removed() = edit.removed() ∩ keep
+    )
+  )
+)

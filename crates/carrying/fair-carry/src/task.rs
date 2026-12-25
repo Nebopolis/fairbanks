@@ -2982,7 +2982,7 @@ impl Carrying {
                     ));
                 }
                 if seen.facts.why.contains(&TaskWhy::Forced) {
-                    part = part.text("\nA person asked for this task again: carry every node of its units against their files, not only what changed.\n");
+                    part = part.text("\nThis task was asked for again: carry every node of its units against their files, not only what changed.\n");
                 }
                 brief.push_own(fair_base::said!(part));
                 let (judged, kept): (Vec<&Row>, Vec<&Row>) =
