@@ -12,7 +12,7 @@ section ties_vocabulary
 
 pub const tied_roles: list[TieRole] = [role_carries, role_tests, role_none]
 
-pub enum TiesCode = gone | unread | stale | unconfirmed
+pub enum TiesCode = gone | unread | stale | unconfirmed | misnamed
 pub record CodeDeliverable { key: NodeKey, dir: RepoDir }
 
 pub record FileAt { deliverable: NodeKey, path: InDeliverable }

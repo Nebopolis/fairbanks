@@ -2007,6 +2007,7 @@
 63h5wqpy	ymc2c4be:src/plan.rs	TestPlan	carries	worker	31311cd1.2ee69667
 64p81q99	8dwepmsg:src/codes.rs	TiesCode	carries	worker	e398c314.e496b075
 64p81q99	8dwepmsg:src/codes.rs	TiesCode::Gone	carries	worker	e398c314.79db478c
+64p81q99	8dwepmsg:src/codes.rs	TiesCode::Misnamed	carries	worker
 64p81q99	8dwepmsg:src/codes.rs	TiesCode::Stale	carries	worker	e398c314.d02d6518
 64p81q99	8dwepmsg:src/codes.rs	TiesCode::Unconfirmed	carries	worker	e398c314.26006621
 64p81q99	8dwepmsg:src/codes.rs		places	worker
@@ -3659,6 +3660,7 @@ abw3dv6s	069ydpwm:src/reader/shape.rs	TypePath::words	carries	worker	269749ff.77
 abx89yr9	w79wcdya:src/lib.rs	DiffText	carries	worker	01ef0d2e.a553f225
 abx89yr9	w79wcdya:src/names.rs	<DiffText as std::fmt::Display>::fmt	carries	worker	01ef0d2e.c4fa66e3
 ac6gbe1x	q5t6hh3c:src/runtime.rs	Backend::park	carries	worker	293064e3.96776797
+ac7h46rj	zhes04n6:src/ties.rs	ProjectAt::reason_findings	carries	worker
 acey7hm7	jyb6kyhk:src/works.rs	Works	carries	worker	78a7fe08.ce8a7358
 acey7hm7	jyb6kyhk:src/works.rs	Works::extra_grants_of	carries	worker	78a7fe08.83311117
 acey7hm7	jyb6kyhk:src/works.rs	Works::from_stages	carries	worker	78a7fe08.07e32bf5
@@ -6773,6 +6775,7 @@ jz1xak2t	zhes04n6:src/imports.rs	Imports::files	carries	worker	31131c7e.a4d31cd1
 jz1xak2t	zhes04n6:src/imports.rs	Imports::findings	carries	worker	31131c7e.601220e8
 jz1xak2t	zhes04n6:src/imports.rs	broken	carries	worker	31131c7e.a230c36a
 jz1xak2t	zhes04n6:src/lib.rs	ProjectCode	carries	worker	31131c7e.6a607f27
+jz1xak2t	zhes04n6:src/ties.rs	ProjectAt::reason_findings	carries	worker
 jz1xak2t	zhes04n6:src/check.rs	tests::unread_on_two_deliverables_in_one_file_gives_distinct_finding_keys	tests	worker	31131c7e.72dfec0d	corner_case: Two deliverables of one file give two findings
 jz3se8xm	2j0w16be:src/host/crew.rs	Crew::listed	carries	worker	6ff925d1.97cc2244
 jz3se8xm	2j0w16be:src/host/crew.rs	Crew::record	carries	worker	6ff925d1.27a62607
@@ -7311,6 +7314,8 @@ mfav1bm0	ymc2c4be:tests/run.rs	a_patch_that_does_not_apply_runs_nothing	tests	wo
 mfc7v0ys	w79wcdya:src/error.rs	GitError::unlisted	carries	worker	0e85440d.658d8bdd
 mfq2eey1	tnxt17yg:src/task.rs	ChangedFiles::read	carries	worker	0eea36ba.8025ce1b
 mfzd1s5j	zhes04n6:src/check.rs	ProjectAt::findings	carries	worker	417c26d0.bf2d9edd
+mfzd1s5j	x72v04bd:tests/confirm.rs	a_test_reason_that_names_a_renamed_rule_is_a_gap_on_its_node	tests	worker
+mfzd1s5j	x72v04bd:tests/confirm.rs	a_test_reason_that_names_a_rule_stated_by_cases_says_where_they_begin	tests	worker
 mfzd1s5j	zhes04n6:src/tests.rs	a_design_checks_at_a_revision_with_its_settings_its_checks_and_its_ties	tests	worker	417c26d0.42598322	relied_on: The join of one revision gives its own findings
 mfzd1s5j	zhes04n6:src/tests.rs	an_import_that_does_not_stand_is_found_where_the_design_rests_on_it	tests	worker	417c26d0.c77e16f3	relied_on: A broken part of an import the design rests on is a finding here
 mgwx2sr6	2j0w16be:src/host/edge/known.rs	Worker::seat	carries	worker	229cb874.cef7a27a
@@ -9577,6 +9582,7 @@ v4g3dkk9	8gcqzn8f:src/look.rs	Carrying::drop_checks_build	carries	worker	5d2a7e2
 v4g3dkk9	8gcqzn8f:src/look.rs	Carrying::found_read	carries	worker	5d2a7e2c.26955b79
 v4g3dkk9	8gcqzn8f:src/look.rs	Carrying::gaps_read	carries	worker	5d2a7e2c.57423342
 v4g3dkk9	8gcqzn8f:src/look.rs	Carrying::settled_at	carries	worker	5d2a7e2c.127dcd1f
+v4g3dkk9	8gcqzn8f:src/look.rs	Carrying::settles_by	carries	worker
 v4g3dkk9	8gcqzn8f:src/look.rs	Carrying::stand	carries	worker	5d2a7e2c.9c45784a
 v4g3dkk9	8gcqzn8f:src/look.rs	Carrying::stood	carries	worker	5d2a7e2c.125bec45
 v4g3dkk9	8gcqzn8f:src/look.rs	Carrying::take_quiet	carries	worker	5d2a7e2c.dcc2cb14
@@ -9608,7 +9614,6 @@ v4g3dkk9	8gcqzn8f:src/slot.rs	Gaps::of	carries	worker	5d2a7e2c.25821da5
 v4g3dkk9	8gcqzn8f:src/slot.rs	Gaps::shown	carries	worker	5d2a7e2c.2fe53697
 v4g3dkk9	8gcqzn8f:src/slot.rs	Move::checked	carries	worker	5d2a7e2c.93ae51c8
 v4g3dkk9	8gcqzn8f:src/slot.rs	settle_asks	carries	worker	5d2a7e2c.0822dc2d
-v4g3dkk9	8gcqzn8f:src/look.rs	Carrying::settles_by	carries	worker
 v4vv4ana	w79wcdya:src/checkout.rs	io	carries	worker	2ac09d03.8e6c7582
 v4vv4ana	w79wcdya:src/store.rs	failed	carries	worker	2ac09d03.f1f3e3f5
 v51bn52q	hbbf71wb:src/page.rs	DocDiagramsMode	carries	worker	3bf07c0b.6026b920

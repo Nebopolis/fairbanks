@@ -210,7 +210,7 @@ impl fmt::Display for Stale {
     }
 }
 
-fn counted(count: usize, of: &str) -> String {
+pub(crate) fn counted(count: usize, of: &str) -> String {
     format!("{count} {of}{}", if count == 1 { "" } else { "s" })
 }
 
