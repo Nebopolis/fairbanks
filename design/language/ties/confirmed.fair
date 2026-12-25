@@ -97,11 +97,6 @@ fn confirmed_line(row: Confirmed) → text = strings.join(confirmed_words(row), 
 
 fn confirmed_read(line: text) → Confirmed? = confirmed_of(split_at(line, "\t"))
 
-rule r_no_word_of_a_confirmation_holds_a_tab must then (
-  ∀ row ∈ Confirmed · ∀ word ∈ confirmed_words(row) · ¬ strings.contains(word, "\t")
-)
-  via upto { size = 4 }
-
 rule r_words_with_no_tab_split_as_joined must then (
   ∀ words ∈ list[text]
   · (

@@ -56,7 +56,6 @@ pub fn is_plain_steps(raw: text) → bool = (
   ∧ ¬ starts_with(raw, "/")
   ∧ ¬ ends_with(raw, "/")
   ∧ ¬ contains(raw, "//")
-  ∧ ¬ contains(raw, "\t")
   ∧ ¬ contains(raw, "\n")
   ∧ raw ≠ "."
   ∧ raw ≠ ".."

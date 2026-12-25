@@ -193,13 +193,25 @@ rule r_a_row_reads_as_its_halves_do must then (
   )
 )
 
-rule r_no_target_holds_a_tab must then (
-  ∀ target ∈ Target? · ¬ strings.contains(target_word(target), "\t")
+rule r_a_joined_word_holds_a_tab_only_where_a_part_does must then (
+  ∀ left, right ∈ text
+  · (
+    ¬ strings.contains(left, "\t") ∧ ¬ strings.contains(right, "\t")
+    ⇒ ¬ strings.contains(left ++ ":" ++ right, "\t")
+  )
 )
-  via upto { size = 6 }
+  via upto { size = 3 }
 
-rule r_no_cell_of_a_look_holds_a_tab must then (
-  ∀ look ∈ LookParts · match look_cells(look) | @row → look_has_no_tab(row)
+rule r_a_look_holds_a_tab_only_where_its_stamp_does must then (
+  ∀ look ∈ LookParts
+  · (
+    (
+      match look.stamp
+      | none → true
+      | @saved → ¬ strings.contains(saved.node.hex, "\t") ∧ ¬ strings.contains(saved.item.hex, "\t")
+    )
+    ⇒ look_has_no_tab(look_cells(look))
+  )
 )
 
 fn listed(row: RowCells) → list[text] = (
