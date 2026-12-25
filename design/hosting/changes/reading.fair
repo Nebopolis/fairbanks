@@ -57,7 +57,7 @@ rule r_every_new_reading_is_followed must then (
   )
 )
 
-enum ReadingRefusedKind = no_kinds | not_in_span { commit: OnLine }
+pub enum ReadingRefusedKind = no_kinds | not_in_span { commit: OnLine }
 
 fn check_reading(
   span: set[OnLine],

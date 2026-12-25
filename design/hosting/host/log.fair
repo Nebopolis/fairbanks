@@ -177,12 +177,12 @@ fn choice_refused(
     )
   )
 
-enum ChoiceDoes = stays_open | session_told | work_relaunched | session_let_go | check_stopped
+enum ChoiceDoes = stays_open | session_woken | work_relaunched | session_let_go | check_stopped
 
 fn choice_does(choice: EventChoice, holds_the_supervisor: bool) → ChoiceDoes
   | _, true → ChoiceDoes.work_relaunched
   | EventChoice.wait, _ → ChoiceDoes.stays_open
-  | EventChoice.wake, _ → ChoiceDoes.session_told
+  | EventChoice.wake, _ → ChoiceDoes.session_woken
   | EventChoice.relaunch { etc }, _ → ChoiceDoes.work_relaunched
   | EventChoice.retire, _ → ChoiceDoes.session_let_go
   | EventChoice.stop, _ → ChoiceDoes.check_stopped

@@ -1009,7 +1009,7 @@ fn critic_cross_tile_finding_spawns_scoped_consolidator_and_settles_on_pass_1() 
         "Align both helpers with pkg/src/c.rs without editing that file.",
         &["pkg/src/b.rs"],
     );
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(critic1.task, report)
@@ -1130,7 +1130,7 @@ fn critic_persistent_findings_stop_cleanly_at_two_pass_cap() {
                 &format!("Persistent defect round {critic_rounds} in pkg/src/a.rs"),
                 "Fix pkg/src/a.rs",
             );
-            let next = host.carrying.mover().reported(critic.task, report).unwrap();
+            let (next, _) = host.carrying.mover().reported(critic.task, report).unwrap();
             host.go(next);
             assert!(matches!(
                 host.hand(&critic, Diff::new(), StatedTies::default()),
@@ -1226,7 +1226,7 @@ fn critic_runs_in_fresh_session_isolated_from_bodies() {
         "Fix pkg/src/a.rs and strengthen pkg/tests/edge.rs",
         &["pkg/tests/edge.rs"],
     );
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(critic1.task, report)
@@ -1322,7 +1322,7 @@ fn critic_consolidator_failing_design_check_is_refused_and_ignores_nonexistent_p
         "Fix pkg/src/a.rs; do not create untracked pkg/src/new_helper.rs",
         "Keep helpers in pkg/src/a.rs rather than pkg/src/new_helper.rs",
     );
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(critic1.task, report)
@@ -1429,7 +1429,7 @@ fn critic_consolidator_ignores_unrelated_and_preexisting_design_findings() {
         "Refine pkg/src/a.rs",
         "Update pkg/src/a.rs return value",
     );
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(critic1.task, report)
@@ -1514,7 +1514,7 @@ fn critic_parallel_consolidators_do_not_defer_checks() {
         ("pkg/src/b.rs", "Issue in pkg/src/b.rs"),
     ] {
         let report = seam_report(path, msg, msg);
-        let next = host
+        let (next, _) = host
             .carrying
             .mover()
             .reported(critic1.task, report)
@@ -1618,7 +1618,7 @@ fn report_seam_and_hand(
     suggested: &str,
     diff: Diff,
 ) -> Verdict {
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(task.task, super::seam_report(target_path, msg, suggested))
@@ -1757,7 +1757,7 @@ fn accept_critic_finding(
     fix: &str,
 ) {
     let report = seam_report(path, msg, fix);
-    let next = host.carrying.mover().reported(critic.task, report).unwrap();
+    let (next, _) = host.carrying.mover().reported(critic.task, report).unwrap();
     host.go(next);
     assert!(matches!(
         host.hand(critic, Diff::new(), StatedTies::default()),
@@ -2048,7 +2048,7 @@ fn tile_key_of(host: &Host<'_>, task: TaskId) -> fair_schedule::TileKey {
 }
 
 fn wake_via_finding(host: &mut Host<'_>, reporter: &TaskStart, target_path: &str) {
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(
@@ -2832,7 +2832,7 @@ fn spawn_consolidator_for_a(host: &mut Host<'_>, a_body: &str) -> TaskStart {
         accept_write(host, &body_b, "pkg/src/b.rs", "pub fn b() -> i32 { 2 }\n");
     }
     let critic = working_with_why(host, TaskWhy::Critic).expect("critic opens");
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(
@@ -3252,12 +3252,16 @@ fn consolidator_disagreement_on_unrealized_node_in_own_grant_is_refused_as_place
 
     let consol = spawn_consolidator_for_a(&mut host, "// UNREALIZED\npub fn a() -> i32 { 1 }\n");
     let report = super::results::disagreement_on("a", "a is not implemented yet");
-    let next = host.carrying.mover().reported(consol.task, report).unwrap();
+    let (next, _) = host.carrying.mover().reported(consol.task, report).unwrap();
     host.go(next);
     let refused_path = host.told.iter().rev().find_map(|(_, tell)| match tell {
-        super::Tell::Reported(crate::ReportOutcome::Refused(crate::ReportRefused(
-            crate::task::ReportRefusedKind::Placed { path, .. },
-        ))) => Some(path.as_str().to_owned()),
+        super::Tell::Reported(crate::ReportedFinding {
+            outcome:
+                crate::ReportOutcome::Refused(crate::ReportRefused(
+                    crate::task::ReportRefusedKind::Placed { path, .. },
+                )),
+            ..
+        }) => Some(path.as_str().to_owned()),
         _ => None,
     });
     assert_eq!(

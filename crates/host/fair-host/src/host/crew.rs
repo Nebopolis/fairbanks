@@ -77,6 +77,12 @@ pub(crate) struct Member {
     /// The lines told while no feed of its took them.
     #[serde(default)]
     pub(crate) undelivered: Vec<Told>,
+    /// What its newest refused hand-in call was answered with, until a later hand-in is taken or it gets new work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) refused_call: Option<fair_protocol::Error>,
+    /// The hand-ins taken from it so far, so a call a later one overtook is told apart.
+    #[serde(default)]
+    pub(crate) hand_ins: u64,
 }
 
 impl Member {
@@ -96,6 +102,8 @@ impl Member {
             stalled: None,
             limited: false,
             undelivered: Vec::new(),
+            refused_call: None,
+            hand_ins: 0,
         }
     }
 
@@ -130,8 +138,12 @@ impl Member {
         }
     }
 
-    /// It handed its task back in this turn.
+    /// It handed its task back in this turn, so no line that says it has not stays.
     pub(crate) fn returned(&mut self) {
+        self.hand_ins = self.hand_ins.saturating_add(1);
+        self.refused_call = None;
+        (self.undelivered)
+            .retain(|told| !matches!(told, Told::Unreturned(_) | Told::CallRefused { .. }));
         if matches!(self.turn, Turn::Working | Turn::SentBack | Turn::Told) {
             self.turn = Turn::Returned;
         }

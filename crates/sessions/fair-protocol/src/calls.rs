@@ -484,6 +484,17 @@ pub struct Design {
 #[derive(Debug, Serialize, Deserialize, FieldsSchema)]
 pub struct TurnEnds {}
 
+/// [`Service::hand_in_refused`]: a hand-in call the caller's server answered with no host, as its arguments did not read.
+#[derive(Debug, Serialize, Deserialize, FieldsSchema)]
+pub struct HandInRefused {
+    /// The way of handing back whose call it is.
+    #[schemars(with = "String")]
+    pub returns: crate::Returns,
+    /// What the session was answered with.
+    #[schemars(with = "String")]
+    pub why: Error,
+}
+
 /// The jobs in reach, which the plugin's server answers.
 #[derive(Debug, Serialize, Deserialize, FieldsSchema)]
 pub struct Jobs {}
@@ -728,12 +739,13 @@ calls! {
     Check: "check", Roles::of(&[RESULT, Role::Serves, Role::Drives, Role::Supervises, Role::Orchestrates]), Result<CheckReply, Error>, worker true, |service, caller, this| service.check(caller, this);
     Ties: "ties", Roles::of(&[RESULT, Role::Serves, Role::Orchestrates]), Result<String, Error>, long true, worker true, |service, caller, this| service.ties(caller, this);
     Submit: "submit", Roles::of(&[RESULT, Role::Serves, Role::Orchestrates]), Result<fair_carry::HandBack, Error>, worker true, |service, caller, this| service.submit(caller, this);
-    Reading: "reading", Roles::of(&[READ, Role::Serves, Role::Orchestrates]), Result<(), Error>, worker true, |service, caller, this| service.reading(caller, this);
+    Reading: "reading", Roles::of(&[READ, Role::Serves, Role::Orchestrates]), Result<fair_carry::HandBack, Error>, worker true, |service, caller, this| service.reading(caller, this);
     Ask: "ask", Roles::of(&[RESULT, Role::Orchestrates]), Result<EventId, Error>, worker true, |service, caller, this| service.ask(caller, this);
-    Finding: "finding", Roles::of(&[RESULT, REVIEW, Role::Serves, Role::Orchestrates]), Result<(), Error>, worker true, |service, caller, this| service.finding(caller, this);
+    Finding: "finding", Roles::of(&[RESULT, REVIEW, Role::Serves, Role::Orchestrates]), Result<Option<fair_carry::FindingNumber>, Error>, worker true, |service, caller, this| service.finding(caller, this);
     Reviewed: "reviewed", Roles::of(&[REVIEW, Role::Orchestrates]), Result<(), Error>, worker true, |service, caller, this| service.reviewed(caller, this);
     Design: "design", Roles::of(&[RESULT, READ, Role::Serves, Role::Orchestrates]), Result<fair_lang::FindingWords, Error>, worker true, |service, caller, this| service.design(caller, this);
     TurnEnds: "turn_ends", Roles::NONE, Reached<Option<Told>>, |service, caller, this| Reached::Answered(service.turn_ends(caller, this));
+    HandInRefused: "hand_in_refused", Roles::NONE, Reached<()>, |service, caller, this| { service.hand_in_refused(caller, this); Reached::Answered(()) };
     }
     served {
     Jobs: "jobs", JOB, Result<JobsInReach, Error>, routed false;
