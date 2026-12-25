@@ -50,9 +50,12 @@ pub enum VerifyFinding {
     /// A non-terminal reachable state has no outgoing transition (deadlock).
     #[codes(code = "deadlock", severity = Warning)]
     Deadlock,
-    /// An execution trace step violates the lowered state machine specification.
+    /// A recorded step departs from its state machine: the design, the code or the recording is wrong.
     #[codes(code = "trace_mismatch", severity = Error)]
     TraceMismatch,
+    /// A recording, or a line of it, does not read as steps of the design's machines.
+    #[codes(code = "trace_unread", severity = Error)]
+    TraceUnread,
     /// One or more reachable machine transitions were not exercised by the verified execution traces.
     #[codes(code = "uncovered_transition", severity = Warning)]
     UncoveredTransition,
@@ -140,12 +143,15 @@ pub enum VerifyFinding {
 
 impl VerifyFinding {
     /// What a failing finding of `code` asks: coverage the adapters owe, an observation the
-    /// checks cannot make, or else a fault the worker must fix.
+    /// checks cannot make, a mismatch whose wrong side is not known, or else a fault the worker
+    /// must fix.
     pub(crate) fn gap_class(code: &'static fair_base::DeclaredCode) -> GapClass {
         if code == VerifyFinding::CoverageMissing.declared() {
             GapClass::Owed
         } else if code == VerifyFinding::PartialCoverage.declared() {
             GapClass::Unsupported
+        } else if code == VerifyFinding::TraceMismatch.declared() {
+            GapClass::Investigate
         } else {
             GapClass::Fix
         }

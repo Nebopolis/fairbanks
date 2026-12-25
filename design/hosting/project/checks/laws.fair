@@ -130,6 +130,14 @@ rule r_a_finding_counts_once_by_its_class must then (
       )
     )
     ∧ (
+      judged([f]).1.mismatches
+      = (
+        match severity_fails(f.severity) ∧ f.class = GapClass.investigate
+        | true → [Mismatch { key = f.key, line = f.line }]
+        | false → []
+      )
+    )
+    ∧ (
       judged([f]).1.missing
       = (match severity_fails(f.severity) ∧ f.class = GapClass.owed | true → [f.line] | false → [])
     )
@@ -166,8 +174,9 @@ rule r_a_run_whose_every_error_was_there_is_excused must then (
         ∧ r.outcome = CheckEnd.failed
         ∧ r.departing = d
         ∧ b.departing = was
-        ∧ d.errors ≠ []
+        ∧ (d.errors ≠ [] ∨ d.mismatches ≠ [])
         ∧ (∀ e ∈ d.errors · e ∈ was.errors)
+        ∧ (∀ m ∈ d.mismatches · ∃ w ∈ was.mismatches · w.key = m.key)
         ∧ d.missing = []
         ⇒ own_part(r, b).outcome = CheckEnd.passed
       )
