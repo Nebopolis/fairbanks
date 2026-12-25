@@ -4,13 +4,13 @@
 
 use fair_form::Format as _;
 
-use super::note::UNCHECKED;
+use super::note::{Findings, StoryNotes, UNCHECKED};
 use super::results::{CHECK, checked, disagreement_on, passing};
 use super::{
     DesignFile, EditKind, Given, Host, PROJECT, RepoPath, SUMMARY, Said, StatedTies, Story, ended,
     sent,
 };
-use crate::JobStands;
+use crate::{Checking, JobStands};
 
 /// `PROJECT` with its declared check, and a third color.
 fn with_blue() -> String {
@@ -299,31 +299,14 @@ fn a_person_who_asks_to_follow_an_output_again_as_the_settle_ends_has_the_tip_lo
     hand_in(&mut host, &story, &first, "Two colors.\n");
 
     // The tip's checks all pass, and the person answers before what they gave is recorded.
-    host.held_checks = Some(Vec::new());
-    host.edit(
-        &[("README.md", Some("Notes.\n"))],
-        "Edit outside the design",
-    );
-    if host.reader.is_some() {
-        let given = Given {
-            intent: sent("Edit outside the design."),
-            kinds: [("README.md".parse().unwrap(), EditKind::TechnicalChange)].into(),
-            ..Given::default()
-        };
-        let (next, _) = host.carrying.mover().reading(given).unwrap();
-        host.go(next);
-    }
-    let Ok([checking]) = <[crate::Checking; 1]>::try_from(host.held_checks.take().unwrap()) else {
-        panic!("the tip's checks are asked: {:?}", host.said);
-    };
+    let checking = checks_of_an_edit(&mut host, "Notes.\n");
     let path = Story::notes(&SUMMARY);
     let state = &mut host.carrying.state;
     (state.work.edit(&mut state.clock).departs)
         .insert(path.clone(), fair_base::said!("departs from the design"));
     let mut last = crate::Next::default();
     for ask in checking.asks() {
-        let evidence = checking.evidence().clone();
-        last = host.carrying.mover().checked(evidence, story.check(ask));
+        last = host.checked(&checking, story.check(ask));
     }
     let again = (host.carrying.mover())
         .decided(
@@ -341,6 +324,140 @@ fn a_person_who_asks_to_follow_an_output_again_as_the_settle_ends_has_the_tip_lo
         "{:?}",
         host.said
     );
+}
+
+/// The checks the settle of a tip asks for, held back: a person's edit outside the design moved it.
+fn checks_of_an_edit(host: &mut Host<'_>, readme: &str) -> Checking {
+    host.held_checks = Some(Vec::new());
+    host.edit(&[("README.md", Some(readme))], "Edit outside the design");
+    read_edit(host);
+    let Ok([checking]) = <[Checking; 1]>::try_from(host.held_checks.take().unwrap()) else {
+        panic!("the tip's checks are asked: {:?}", host.said);
+    };
+    checking
+}
+
+/// A reader, where one is open, reads the edit as a technical change.
+fn read_edit(host: &mut Host<'_>) {
+    if host.reader.is_some() {
+        let given = Given {
+            intent: sent("Edit outside the design."),
+            kinds: [("README.md".parse().unwrap(), EditKind::TechnicalChange)].into(),
+            ..Given::default()
+        };
+        let (next, _) = host.carrying.mover().reading(given).unwrap();
+        host.go(next);
+    }
+}
+
+#[test]
+fn a_tips_check_that_gives_no_verdict_is_asked_again_and_holds_the_settle() {
+    let story = Story::new(&checked(&[]), passing(30));
+    let mut host = Host::start(&story);
+    let first = host.working("summary");
+    hand_in(&mut host, &story, &first, "Two colors.\n");
+    let checking = checks_of_an_edit(&mut host, "Notes.\n");
+    let (lost, rest) = checking.asks().split_last().unwrap();
+
+    host.held_checks = Some(Vec::new());
+    let mut results = vec![lost.lost()];
+    results.extend(rest.iter().map(|ask| story.check(ask)));
+    for result in results {
+        let next = host.checked(&checking, result);
+        host.go(next);
+    }
+    let again = host.held_checks.take().unwrap();
+    let [again] = &again[..] else {
+        panic!("the check with no verdict is asked again: {again:?}");
+    };
+    let [ask] = again.asks() else {
+        panic!("no other check is: {again:?}");
+    };
+    assert_eq!(ask.check(), lost.check());
+    assert_eq!(host.carrying.slot().settled(), None);
+
+    let next = host.checked(again, story.check(ask));
+    host.go(next);
+    assert_eq!(host.carrying.slot().settled(), Some(&story.head()));
+}
+
+#[test]
+fn a_tips_check_heard_again_does_not_change_what_it_first_said() {
+    // The runs of the task and its settle, then the tip's, which fails once.
+    let mut runs = passing(2);
+    runs.extend([ended(1, "a note is empty"), ended(0, "fine")]);
+    let story = Story::new(&checked(&[]), runs);
+    let mut host = Host::start(&story);
+    let first = host.working("summary");
+    hand_in(&mut host, &story, &first, "Two colors.\n");
+    let checking = checks_of_an_edit(&mut host, "Notes.\n");
+    let (last, rest) = checking.asks().split_last().unwrap();
+
+    for ask in [last, last].into_iter().chain(rest) {
+        let next = host.checked(&checking, story.check(ask));
+        host.go(next);
+    }
+    assert!(
+        (host.said.iter()).any(|said| matches!(said, Said::ChecksFailed { .. })),
+        "{:?}",
+        host.said
+    );
+}
+
+#[test]
+fn a_commit_seen_past_a_tip_whose_checks_run_ends_its_settle() {
+    let story = Story::new(&checked(&[]), passing(30));
+    let mut host = Host::start(&story);
+    let first = host.working("summary");
+    hand_in(&mut host, &story, &first, "Two colors.\n");
+    let checking = checks_of_an_edit(&mut host, "Notes.\n");
+    let tip = story.head();
+    let (last, rest) = checking.asks().split_last().unwrap();
+    for ask in rest {
+        let next = host.checked(&checking, story.check(ask));
+        host.go(next);
+    }
+
+    // The watcher sees a commit, and the tip's last check ends before that commit is read.
+    let past = story.edit(&[("README.md", Some("More notes.\n"))], "Edit again");
+    let seen = (host.carrying.mover()).seen(crate::Head::On(past));
+    let heard = host.checked(&checking, story.check(last));
+    host.go(heard);
+    host.go(seen);
+    read_edit(&mut host);
+    assert!(
+        !(host.said.iter()).any(|said| matches!(said, Said::Settled(at) if *at == tip)),
+        "{:?}",
+        host.said
+    );
+    assert_eq!(host.carrying.slot().settled(), Some(&story.head()));
+}
+
+#[test]
+fn a_tip_whose_passing_checks_move_the_findings_its_notes_show_waits_for_their_run() {
+    let shows = PROJECT.replace(
+        "\"../notes\" }",
+        "\"../notes\", findings = { steps.stated } }",
+    );
+    let notes = StoryNotes {
+        findings: Findings::Taken,
+        ..StoryNotes::default()
+    };
+    // The rule reads a function with no body, which the design check says as a gap and passes.
+    let stated = format!(
+        "{shows}fn darker(c: color) → color\nrule r_darker must then ∀ c ∈ color · darker(c) ≠ c\n"
+    );
+    let files = [("design/project.fair".to_owned(), stated)];
+    let story = Story::with(&files, Vec::new(), notes);
+    let mut host = Host::start(&story);
+
+    // The job starts before any check ran, so its first settle finds the gap. The run that owes finds each note as it should be, and the tip's checks run again.
+    host.work("Two colors.\n");
+    let at = |is: fn(&Said) -> bool| host.said.iter().position(is);
+    let ran = at(|said| matches!(said, Said::Unplanned(_)));
+    let settled = at(|said| matches!(said, Said::Settled(_)));
+    assert!(ran.is_some() && ran < settled, "{:?}", host.said);
+    assert_eq!(host.checks_ran, 2);
 }
 
 #[test]

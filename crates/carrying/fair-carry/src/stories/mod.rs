@@ -44,6 +44,7 @@ mod answered;
 mod comments;
 mod critic;
 mod note;
+mod recorded;
 mod results;
 mod same;
 mod settle;
@@ -61,9 +62,10 @@ use crate::kept::KEPT_BEFORE_WAITING;
 use crate::slot::StuckOnKind;
 use crate::state::StateFoundKind;
 use crate::{
-    Action, Carrying, CheckedFor, Decided, Decision, Engine, GivenIndex, Handed, Head, IndexSource,
-    LayerWords, Next, Owe, ReaderStart, Rerun, Room, Row, Said, SavedCarrying, SavedParts, SeatId,
-    SeatMove, SessionEnd, StageKey, Start, TaskHolder, TaskId, TaskStart, Tell, Verdict,
+    Action, Carrying, CheckedFor, Checking, Decided, Decision, Engine, GivenIndex, Handed, Head,
+    IndexSource, LayerWords, Next, Owe, ReaderStart, Rerun, Room, Row, Said, SavedCarrying,
+    SavedParts, SeatId, SeatMove, SessionEnd, StageKey, Start, TaskHolder, TaskId, TaskStart, Tell,
+    Verdict,
 };
 use fair_base::{
     BranchName, CommitOrigin, DesignFile, EditKind, FilesAs as _, InDeliverable, ReadKind, RepoPath,
@@ -78,7 +80,7 @@ use fair_project::{
     CheckLimits, Diff, FileMode, GitCaller, Given, Identity, LocalFiles, Opening, Repository,
     StatedTie, StatedTies, Submitted, TreeFile, ViewCommit,
 };
-use fair_run::{CheckAsk, CheckOn, Checks, Hear, RunNumber};
+use fair_run::{CheckAsk, CheckOn, CheckResult, Checks, Hear, RunNumber};
 use fair_ties::{CodeRole, TieRole, TieRows as _};
 use note::{BATCH, COUNT, DECIDED, KEPT, LIB, LIST, LISTED, SUMMARY, StoryLayer};
 
@@ -581,6 +583,8 @@ struct Host<'s> {
     checks_ran: usize,
     /// The failures the next judge reads give in place of their answers, in order.
     failing: VecDeque<crate::CarryError>,
+    /// The trace of its settle.
+    settles: recorded::Settles,
 }
 
 impl<'s> Host<'s> {
@@ -588,6 +592,7 @@ impl<'s> Host<'s> {
     fn on(story: &'s Story, carrying: Carrying, first: &ViewCommit) -> Host<'s> {
         let mut host = Host {
             story,
+            settles: recorded::Settles::of(&carrying),
             carrying,
             said: Vec::new(),
             asked: Vec::new(),
@@ -645,6 +650,7 @@ impl<'s> Host<'s> {
         let engine = &story.engine;
         let mut queue: VecDeque<Action> = VecDeque::new();
         let mut pending = BTreeSet::new();
+        self.settles.story_moved(&self.carrying);
         self.take(next, &mut queue, &mut pending);
         let mut ran = 0;
         while let Some(action) = queue.pop_front() {
@@ -669,7 +675,10 @@ impl<'s> Host<'s> {
                     if judge && let Some(error) = self.failing.pop_front() {
                         readout = readout.failed(error);
                     }
-                    self.carrying.mover().took(readout)
+                    let came = readout.settle_event(&self.carrying);
+                    let next = self.carrying.mover().took(readout);
+                    self.settles.took(came, &self.carrying);
+                    next
                 }
                 Action::Land(ask) => {
                     if let Some(held) = &mut self.held
@@ -680,8 +689,11 @@ impl<'s> Host<'s> {
                     }
                     let claim = Repository::claim(story.dir.path()).unwrap().unwrap();
                     let writer = story.repo.writer(&claim).unwrap();
+                    let evidence = ask.settle_owes_rows();
                     let ran = ask.land(&writer, &story.branch);
-                    self.carrying.mover().landed(ran)
+                    let next = self.carrying.mover().landed(ran);
+                    self.settles.landed(evidence, &self.carrying);
+                    next
                 }
                 Action::Check(checking) => {
                     if let Some(held) = &mut self.held_checks {
@@ -691,10 +703,7 @@ impl<'s> Host<'s> {
                     for ask in checking.asks() {
                         self.checks_ran += 1;
                         let result = story.check(ask);
-                        let next = self
-                            .carrying
-                            .mover()
-                            .checked(checking.evidence().clone(), result);
+                        let next = self.checked(&checking, result);
                         self.take(next, &mut queue, &mut pending);
                     }
                     continue;
@@ -706,11 +715,22 @@ impl<'s> Host<'s> {
                 Action::Answers(_) => continue,
                 Action::Head => {
                     let head = crate::Head::On(story.repo.head().unwrap());
-                    self.carrying.mover().seen(head)
+                    let next = self.carrying.mover().seen(head);
+                    self.settles.took(None, &self.carrying);
+                    next
                 }
             };
             self.take(next, &mut queue, &mut pending);
         }
+    }
+
+    /// What follows once `result` answers `checking`.
+    fn checked(&mut self, checking: &Checking, result: CheckResult) -> Next {
+        let of = checking.evidence();
+        let came = self.carrying.settle_heard(of, &result);
+        let next = self.carrying.mover().checked(of.clone(), result);
+        self.settles.took(came, &self.carrying);
+        next
     }
 
     /// Queues `next`'s actions, each read of a key once, and keeps what it said.
@@ -3948,11 +3968,7 @@ deliver.check two {{ program = \"check-two\", args = [] }}\n"
 
     // Feed design and `one`, leaving `two` unheard, then restart.
     for ask in &checking.asks()[..2] {
-        let result = story.check(ask);
-        let next = host
-            .carrying
-            .mover()
-            .checked(checking.evidence().clone(), result);
+        let next = host.checked(checking, story.check(ask));
         host.go(next);
     }
     assert!(host.carrying.slot().settled().is_none());
@@ -3969,6 +3985,7 @@ deliver.check two {{ program = \"check-two\", args = [] }}\n"
 
     let mut restarted = Host {
         story: &story,
+        settles: recorded::Settles::of(&carrying),
         carrying,
         said: Vec::new(),
         asked: Vec::new(),
@@ -4000,10 +4017,7 @@ deliver.check two {{ program = \"check-two\", args = [] }}\n"
 
     // Deliver `two` and confirm the tip settles.
     let result = story.check(&after_restart[0].asks()[0]);
-    let next = restarted
-        .carrying
-        .mover()
-        .checked(after_restart[0].evidence().clone(), result);
+    let next = restarted.checked(&after_restart[0], result);
     restarted.go(next);
     assert_eq!(restarted.carrying.slot().settled(), Some(&story.head()));
 }
@@ -4851,6 +4865,7 @@ fn reopening_a_saved_state_with_a_handed_result_does_not_restart_its_worker() {
     // Driving the reopened actions judges the waiting result and lands the change.
     let mut resumed = Host {
         story: &story,
+        settles: recorded::Settles::of(&carrying),
         carrying,
         said: Vec::new(),
         asked: Vec::new(),
@@ -4952,6 +4967,7 @@ fn nested_drafts_story() -> Story {
 fn start_with_cap(story: &Story, cap: usize) -> Host<'_> {
     let mut host = Host {
         story,
+        settles: recorded::Settles::of(&Carrying::default()),
         carrying: Carrying::default(),
         said: Vec::new(),
         asked: Vec::new(),
