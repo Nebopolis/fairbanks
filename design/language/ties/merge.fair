@@ -5,8 +5,6 @@ use language.base { Cell, is_conflict_marker_line }
 
 section ties_merge_key
 
-record Held[T, S] { tie: T, stamp: S }
-
 enum MovePart = stays | left | added_alike | added_apart
 
 enum MergePick = ours | theirs | conflict | move_conflict
@@ -65,10 +63,6 @@ rule r_merge_loses_no_edit must then (
 
 section ties_merge
 
-fn held_at(rows: Rows, key: TieKey) → Held[Tie, Stamp?]? = (
-  match lookup(rows, key) | none → none | @row → Held { tie = row.tie, stamp = row.stamp }
-)
-
 fn part_at(base: Rows, ours: Rows, theirs: Rows, key: TieKey) → MovePart = move_part(
   held_at(base, key),
   held_at(ours, key),
@@ -115,10 +109,6 @@ fn is_merge(base: Rows, ours: Rows, theirs: Rows, out: Rows) → bool = (
   )
 )
 
-fn same_entries(left: Rows, right: Rows) → bool = (
-  ∀ key ∈ TieKey · held_at(left, key) = held_at(right, key)
-)
-
 fn merge_tables_matches(
   ours: TiesTable,
   base: TiesTable,
@@ -150,12 +140,6 @@ fn merge_tables_matches(
   )
 )
 
-fn edit_within_keys(edit: TiesEdit, keys: set[TieKey]) → TiesEdit = TiesEdit {
-  added_rows = each r ∈ edit.added_rows where key_of(r.tie) ∈ keys · r,
-  removed_rows = each r ∈ edit.removed_rows where key_of(r.tie) ∈ keys · r,
-  stamped_rows = each r ∈ edit.stamped_rows where key_of(r.tie) ∈ keys · r
-}
-
 fn conflict_groups(alone: set[TieKey], moved: set[TieKey]) → set[set[TieKey]] = (
   (each key ∈ alone · { key })
   ∪ (each key ∈ moved · each k ∈ moved where key_node_role(k) = key_node_role(key) · k)
@@ -164,13 +148,9 @@ fn conflict_groups(alone: set[TieKey], moved: set[TieKey]) → set[set[TieKey]] 
 fn meeting_standing(meeting: TiesMeeting, side: MergeSide) → TiesTable
   | @m, MergeSide.ours → m.merged
   | @m, MergeSide.theirs → TiesTable {
-    entries = keyed(
-      (each row ∈ rows_of(m.merged.entries) where key_of(row.tie) ∉ m.in_conflict · row)
-      ∪ (
-        each row ∈ m.theirs.added_rows ∪ m.theirs.stamped_rows
-        where key_of(row.tie) ∈ m.in_conflict
-        · Row { tie = row.tie, stamp = row.stamp, line = none }
-      )
+    entries = laid(
+      only(m.merged.entries, sets.keys(m.merged.entries) ∖ m.in_conflict),
+      unlined(written_rows(m.theirs))
     ),
     unread = m.merged.unread
   }
@@ -224,11 +204,7 @@ fn marked_text_valid(
             ++ tl
           )
           ∧ block_holds_rows(block_ours, rows_of(meeting.merged.entries), group)
-          ∧ block_holds_rows(
-            block_theirs,
-            meeting.theirs.added_rows ∪ meeting.theirs.stamped_rows,
-            group
-          )
+          ∧ block_holds_rows(block_theirs, rows_of(written_rows(meeting.theirs)), group)
         )
       )
     )
@@ -244,13 +220,162 @@ fn marked_text_valid(
         ∨ is_conflict_marker_line(line)
         ∨ (∃ bad ∈ meeting.merged.unread · bad.text = line)
         ∨ (
-          ∃ row ∈ (
-            rows_of(meeting.merged.entries)
-            ∪ meeting.theirs.added_rows
-            ∪ meeting.theirs.stamped_rows
-          )
+          ∃ row ∈ rows_of(meeting.merged.entries) ∪ rows_of(written_rows(meeting.theirs))
           · row_line_text(row) = line
         )
+      )
+    )
+  )
+)
+
+section ties_merge_laws
+
+rule r_merge_same_edits_keep_ours must then (
+  ∀ base, ours, both ∈ Rows
+  · (
+    ∀ key ∈ TieKey
+    · (
+      pick_at(base, ours, base, key) = MergePick.ours
+      ∧ pick_at(base, both, both, key) = MergePick.ours
+    )
+  )
+)
+
+rule r_merge_unchanged_ours_takes_theirs must then (
+  ∀ base, theirs ∈ Rows
+  · (
+    ∀ key ∈ TieKey
+    · (
+      match pick_at(base, base, theirs, key)
+      | MergePick.theirs → true
+      | @pick → pick = MergePick.ours ∧ held_at(base, key) = held_at(theirs, key)
+    )
+  )
+)
+
+pub rule r_merge_same_tie_prefers_ours must then (
+  ∀ was, tie ∈ Tie
+  · (
+    ∀ held, ours, theirs ∈ Stamp?
+    · (
+      merge_row(none, Held { tie, stamp = ours }, Held { tie, stamp = theirs }) = MergePick.ours
+      ∧ (
+        was ≠ tie ∨ held ≠ ours
+        ⇒ (
+          merge_row(
+            Held { tie = was, stamp = held },
+            Held { tie, stamp = ours },
+            Held { tie, stamp = theirs }
+          )
+          = MergePick.ours
+        )
+      )
+    )
+  )
+)
+
+pub rule r_merge_removal_beats_restamp must then (
+  ∀ tie ∈ Tie
+  · (
+    ∀ held, kept ∈ Stamp?
+    · (
+      merge_row(Held { tie, stamp = held }, Held { tie, stamp = kept }, none) = MergePick.theirs
+      ∧ merge_row(Held { tie, stamp = held }, none, Held { tie, stamp = kept }) = MergePick.ours
+    )
+  )
+)
+
+rule r_merge_split_move_conflicts must then (
+  ∀ base, ours, theirs ∈ Rows
+  · (
+    ∀ was, to_ours, to_theirs ∈ TieKey
+    · (
+      key_node_role(was) ≠ none
+      ∧ key_node_role(to_ours) = key_node_role(was)
+      ∧ key_node_role(to_theirs) = key_node_role(was)
+      ∧ part_at(base, ours, theirs, was) = MovePart.left
+      ∧ part_at(base, ours, theirs, to_ours) = MovePart.added_apart
+      ∧ part_at(base, ours, theirs, to_theirs) = MovePart.added_apart
+      ⇒ (
+        pick_at(base, ours, theirs, was) = MergePick.move_conflict
+        ∧ pick_at(base, ours, theirs, to_ours) = MergePick.move_conflict
+        ∧ pick_at(base, ours, theirs, to_theirs) = MergePick.move_conflict
+      )
+    )
+  )
+)
+
+pub rule r_merge_idempotent_and_ours_ff must then (
+  ∀ base, ours ∈ TiesTable
+  · base.merged(base, base) = TiesMerged.same ∧ ours.merged(base, base) = TiesMerged.same
+)
+
+pub rule r_merge_theirs_ff must then (
+  ∀ base, theirs ∈ TiesTable
+  · (
+    match base.merged(base, theirs)
+    | TiesMerged.rows { @table } → same_entries(table.entries, theirs.entries)
+    | @merged → merged = TiesMerged.same ∧ same_entries(base.entries, theirs.entries)
+  )
+)
+
+pub rule r_merge_marked_unread must then (
+  ∀ meeting ∈ TiesMeeting
+  · (
+    parse_ties(meeting.marked(none, none).text)
+    is Result.err { error = Unresolved { reason = Unread.marked { etc } } }
+  )
+)
+
+rule r_ours_stands_whole must then (
+  ∀ ours, base, theirs ∈ TiesTable
+  · (
+    ∀ meeting ∈ TiesMeeting
+    · (
+      merge_tables_matches(ours, base, theirs, TiesMerged.met { meeting })
+      ⇒ (
+        ∀ key ∈ meeting.in_conflict
+        · held_at(meeting.standing(MergeSide.ours).entries, key) = held_at(ours.entries, key)
+      )
+    )
+  )
+)
+
+rule r_a_conflict_is_no_row_as_it_was must then (
+  ∀ b, o, t ∈ Held[Tie, Stamp?]?
+  · (
+    ∀ moves ∈ bool
+    · merge_key(b, o, t, moves) ∈ { MergePick.conflict, MergePick.move_conflict } ⇒ t = none ∨ t ≠ b
+  )
+)
+
+pub rule r_theirs_stands_whole must then (
+  ∀ base, theirs ∈ TiesTable
+  · (
+    ∀ meeting ∈ TiesMeeting
+    · (
+      meeting.theirs = edit_within_keys(edit_between(base, theirs), meeting.in_conflict)
+      ⇒ (
+        ∀ key ∈ meeting.in_conflict
+        · (
+          held_at(theirs.entries, key) = none
+          ∨ held_at(theirs.entries, key) ≠ held_at(base.entries, key)
+          ⇒ held_at(meeting.standing(MergeSide.theirs).entries, key) = held_at(theirs.entries, key)
+        )
+      )
+    )
+  )
+)
+
+rule r_a_side_changes_only_conflicts must then (
+  ∀ meeting ∈ TiesMeeting
+  · (
+    ∀ key ∈ TieKey
+    · (
+      key ∉ meeting.in_conflict
+      ⇒ (
+        held_at(meeting.standing(MergeSide.theirs).entries, key)
+        = held_at(meeting.merged.entries, key)
       )
     )
   )

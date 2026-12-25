@@ -72,20 +72,26 @@ pub record Machine { worker_cap: Count = 4, checks: CheckLimits = CheckLimits {}
     | none → (match main | none → Machine {} | @file → machine_of(file))
     | @file → machine_of(file)
   )
-    rule read_takes_one_file_whole must then (
-      match checkout
-      | none → (match main | none → result = Machine {} | @file → result = machine_of(file))
-      | @file → result = machine_of(file)
+  pub op orchestrator(checkout: WrittenMachine?, main: WrittenMachine?, user: list[text]?) → Result[
+    OrchestratorCommand?,
+    ProjectError
+  ] = (
+    match (
+      orchestrator_of(match checkout | none → none | @file → file.orchestrator),
+      orchestrator_of(match main | none → none | @file → file.orchestrator),
+      orchestrator_of(user)
     )
-  pub op orchestrator(
-    checkout: WrittenMachine?,
-    main: WrittenMachine?,
-    user: list[text]?
-  ) → OrchestratorCommand? = orchestrator(
-    orchestrator_of(match checkout | none → none | @file → file.orchestrator),
-    orchestrator_of(match main | none → none | @file → file.orchestrator),
-    orchestrator_of(user)
+    | (@own, @wider, @last) → (
+      match nameless(own, wider, last)
+      | none → Result.ok { value = orchestrator(own, wider, last) }
+      | @why → Result.err { error = ProjectError { why } }
+    )
   )
+    rule orchestrator_of_a_blank_program_falls_through_to_no_wider_file must then (
+      match checkout
+      | none → true
+      | @file → orchestrator_of(file.orchestrator) = Orchestrator.blank ⇒ result is err
+    )
 fn machine_of(file: WrittenMachine) → Machine = Machine {
   worker_cap = match file.worker_cap | none → Machine {}.worker_cap | @cap → cap,
   checks = CheckLimits {
@@ -103,6 +109,7 @@ fn orchestrator_of(words: list[text]?) → Orchestrator = (
   match words
   | none → Orchestrator.absent
   | [] → Orchestrator.disabled
+  | [@program, etc] when trim(program) = "" → Orchestrator.blank
   | [@program, ...@args] → Orchestrator.set { command = OrchestratorCommand { program, args } }
 )
 pub opaque record CheckLimits {
@@ -114,8 +121,17 @@ pub opaque record CheckLimits {
 }
 pub type Count = int where self ≥ 1
 
-enum Orchestrator = absent | disabled | set { command: OrchestratorCommand }
-pub opaque record OrchestratorCommand { program: text, args: list[text] }
+enum Orchestrator = absent | disabled | blank | set { command: OrchestratorCommand }
+pub opaque record OrchestratorCommand { program: text, args: list[text] } where trim(program) ≠ ""
+fn nameless(checkout: Orchestrator, main: Orchestrator, user: Orchestrator) → ProjectFailed?
+  | Orchestrator.blank, _, _ → ProjectFailed.settings { why = SettingFault.empty_orchestrator }
+  | Orchestrator.absent, Orchestrator.blank, _ → ProjectFailed.settings {
+    why = SettingFault.empty_orchestrator
+  }
+  | Orchestrator.absent, Orchestrator.absent, Orchestrator.blank → ProjectFailed.user_settings {
+    why = SettingFault.empty_orchestrator
+  }
+  | _, _, _ → none
 fn orchestrator(
   checkout: Orchestrator,
   main: Orchestrator,
@@ -143,7 +159,7 @@ fn orchestrator(
       )
     )
   )
-rule r_what_this_machine_sets_reaches_no_other_clone must then (
+rule r_only_the_shared_settings_go_with_the_design must then (
   ¬ is_local({}, {}, RepoPath { steps = path_text(store.path_of(local_file)) })
   ∧ is_local({}, {}, RepoPath { steps = path_text(store.path_of(settings_file)) })
 )

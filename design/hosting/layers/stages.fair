@@ -1,0 +1,433 @@
+# fair
+use std.observed
+use std.sets
+use std.strings
+use language { Deliverable, Design, KindName, LayerName }
+use language.base {
+  Unreadable,
+  DeclaredCode,
+  FolderPath,
+  Name,
+  NodeKey,
+  NodePath,
+  NonNeg,
+  RepoPath
+}
+use language.ties { ResolvedRow, TieRole, TiesAt }
+use repository.project { ProjectAt, StatedTies }
+
+section stages
+
+pub record StageKey { deliverable: NodeKey, layer: LayerName }
+  provides language.base.Word
+    op word = this.deliverable ++ "/" ++ this.layer.name.text
+
+pub opaque record LayerInUse { layer: Layer, pub kind: KindName, kept: text, place: NonNeg }
+  pub op name(self) → LayerName = self.layer.facts().name
+  pub op facts(self) → LayerFacts = self.layer.facts()
+  pub op rank(self) → NonNeg = self.place
+  pub op runs(self) → Runs = match self.layer.decides() | none → Runs.planned | _ → Runs.pass
+  pub op carries_back(self) → bool = self.layer.steps(Direction.back) ≠ Steps.none()
+  pub op tracks_referrers(self) → bool = (
+    match self.layer.edits() | none → false | @edits → edits.tracks_referrers()
+  )
+  pub op audit_policy(self) → AuditPolicy? = (
+    match self.layer.audits() | none → none | @audits → audits.policy()
+  )
+
+pub record Stage { deliverable: NodeKey, layer: LayerInUse }
+  pub op key(self) → StageKey = StageKey {
+    deliverable = self.deliverable,
+    layer = self.layer.name()
+  }
+  pub op kept(self) → text = stage_part(self.layer.kept, self.key())
+  pub op removed(self, change: ChangeId, left: set[RepoPath]) → Result[
+    list[Noted],
+    LayerError
+  ] = self.layer.layer.removed(Gone { change, left })
+
+fn stage_part(kind_folder: text, stage: StageKey) → text = kind_folder ++ "/" ++ stage.word()
+
+fn stages_of(layers: list[LayerInUse], deliverables: list[Deliverable]) → list[Stage] = flatten(
+  each layer ∈ layers
+  · each d ∈ deliverables where d.kind = layer.kind · Stage { deliverable = d.key, layer }
+)
+  rule stages_of_pairs_a_layer_with_its_own_kind_alone must then (
+    ∀ stage ∈ result · ∃ d ∈ deliverables · d.key = stage.deliverable ∧ d.kind = stage.layer.kind
+  )
+
+fn owes_run(revision: Revision, stage: Stage, nodes: set[NodeKey]?, direction: Direction) → bool = (
+  match (stage.layer.layer.runs(), read_stage(revision, stage))
+  | (@runs, Result.ok { @value }) when runs ≠ none → (
+    runs.programs(value.shape) ≠ []
+    ∧ (
+      match nodes
+      | none → true
+      | @changed → runs.runs_on(direction) ∧ runs.reached(value.shape, changed)
+    )
+  )
+  | _ → false
+)
+
+section one_read_of_a_stage
+
+record StageRead { shape: Shape, units: Units }
+
+fn read_stage(revision: Revision, stage: Stage) → Result[StageRead, LayerError] = (
+  match stage.layer.layer.shape(over_of(revision, stage))
+  | Result.err { @error } → Result.err { error }
+  | Result.ok { value = @shape } → held_to_its_upstream(
+    StageRead { shape, units = stage.layer.layer.units(over_of(revision, stage), shape) },
+    waits_past(revision, stage, stage.layer.layer.units(over_of(revision, stage), shape))
+  )
+)
+
+fn held_to_its_upstream(read: StageRead, past: list[(UnitKey, LayerName)]) → Result[
+  StageRead,
+  LayerError
+] = (
+  match past
+  | [] → Result.ok { value = read }
+  | [(@waiter, @layer), etc] → Result.err {
+    error = LayerError { laid = Laid.downstream { unit = waiter, layer } }
+  }
+)
+
+fn waits_past(revision: Revision, stage: Stage, units: Units) → list[(UnitKey, LayerName)] = (
+  each wait ∈ waits_of(units) where ¬ may_wait(revision, stage, wait.1) · wait
+)
+
+fn waits_of(units: Units) → list[(UnitKey, LayerName)] ∈ list[(UnitKey, LayerName)] where (
+  ∀ key ∈ UnitKey
+  · (
+    ∀ layer ∈ LayerName
+    · (
+      (key, layer) ∈ self
+      ⇔ (
+        match lookup(units.units, key)
+        | none → false
+        | @one → (∃ wait ∈ one.waits_on ++ one.follows · wait.0 = layer)
+      )
+    )
+  )
+)
+
+fn may_wait(revision: Revision, stage: Stage, upstream: LayerName) → bool = (
+  ∃ kind ∈ revision.in_use.kinds
+  · kind.name = stage.layer.kind ∧ above(last_first(facts_of(kind)), stage.layer.name(), upstream)
+)
+
+fn last_first(facts: list[LayerFacts]) → list[LayerFacts]
+  | [] → []
+  | [@one, ...@rest] → last_first(rest) ++ [one]
+
+enum ReadState = unread | held | failed
+enum ReadEvent = asked { well: bool } via observed.observed
+record Slot { state: ReadState, times_read: NonNeg }
+
+component revision_slot
+  var slot: Slot
+  effect count_read writes slot.times_read
+    rule read_counts_once must then slot.times_read' = slot.times_read + 1
+  machine stage_read over slot.state on ReadEvent initial unread terminal held, failed
+    unread on asked { @well }
+      | well → held do count_read
+      | else → failed do count_read
+    held on asked → stay
+    failed on asked → stay
+    rule r_a_revision_reads_a_stage_once must then (
+      (slot.state = unread ⇔ slot.times_read = 0) ∧ slot.times_read ≤ 1
+    )
+    rule r_a_failed_read_stays_failed must when slot.state = failed then slot.state' = failed
+
+section a_deliverable_at_a_revision
+
+pub opaque record Over { at: ProjectAt, stage: Stage, shown: Found, env: list[(text, text)] }
+  via reject { kind = compile_fail }
+  pub op deliverable(self) → NodeKey = self.stage.deliverable
+  pub op design(self) → Design = design_of(self.at)
+  pub op holds_node(self, node: NodeKey) → bool = design_of(self.at).holds(
+    self.stage.deliverable,
+    node
+  )
+  pub op kept(self) → text = self.stage.kept()
+  pub op kept_of(self, layer: LayerName) → text = stage_part(
+    self.stage.layer.kept,
+    StageKey { deliverable = self.stage.deliverable, layer }
+  )
+  pub op rows(self) → Result[list[ResolvedRow], LayerError] = self.rows_where(none, none)
+  pub op rows_where(self, role: TieRole?, node: NodeKey?) → Result[
+    list[ResolvedRow],
+    LayerError
+  ] = (
+    match ties_of(self.at)
+    | Result.err { error = @unread } → Result.err {
+      error = LayerError { laid = Laid.unreadable { why = why_unread(unread), path = unread.path } }
+    }
+    | Result.ok { value = @ties } → Result.ok {
+      value = own_rows(ties, self.stage.deliverable, role, node)
+    }
+  )
+  pub op found(self, node: NodeKey, shows: set[language.CheckCode]) → list[text] = self.shown.lines(
+    node,
+    shows
+  )
+  pub op check_env(self) → list[(text, text)] = self.env
+
+fn design_of(at: ProjectAt) → Design ∈ Design where sets.distinct(
+  each d ∈ self.deliverables · d.key
+)
+fn ties_of(at: ProjectAt) → Result[TiesAt, Unreadable] ∈ Result[TiesAt, Unreadable] where (
+  match self
+  | Result.err { etc } → true
+  | Result.ok { value = @ties } → (
+    ∀ d ∈ design_of(at).deliverables · ∀ row ∈ ties.of_deliverable(d.key) · row.tie().is_of(d.key)
+  )
+)
+
+fn why_unread(unread: Unreadable) → language.base.Failure ∈ language.base.Failure where (
+  unread.path ≠ none ⇒ language.base.failure_of_the_files(self)
+)
+
+fn over_of(revision: Revision, stage: Stage) → Over = Over {
+  at = revision.at,
+  stage,
+  shown = revision.found,
+  env = revision.in_use.check_env
+}
+
+fn own_rows(ties: TiesAt, deliverable: NodeKey, role: TieRole?, node: NodeKey?) → list[
+  ResolvedRow
+] = (
+  each row ∈ ties.of_deliverable(deliverable)
+  where (role = none ∨ row.tie().role() = role) ∧ (node = none ∨ row.tie().node() = node)
+  · row
+)
+
+section positions_of_a_stage
+
+pub interface StageAt
+  op at() → StageKey
+  op units() → Result[Units, LayerError]
+  op measure(units: list[UnitKey]) → Result[list[(UnitKey, NonNeg)], LayerError]
+  op brief(facts: TaskFacts) → Result[BriefText, LayerError]
+  op preview_ties(facts: TaskFacts, rows: RowsRead, ties: StatedTies) → Result[
+    list[LayerWords],
+    LayerError
+  ]
+  op accept(
+    facts: TaskFacts,
+    rows: RowsRead,
+    ties: StatedTies,
+    changed: ChangedFiles,
+    editing: TiesOf
+  ) → Result[Accepted, LayerError]
+  op at_land(facts: LandFacts) → Result[Landed, LayerError]
+  op after_land(facts: LandFacts) → Result[AfterLanded, LayerError]
+  op pass(facts: PassFacts, editing: TiesOf) → Result[Decided, LayerError]
+  op unplaced(asked: list[NodeKey]) → Result[list[NodeKey], LayerError]
+  op forced(removed: Scoped[RepoPath]) → Result[bool, LayerError]
+  op programs() → Result[list[StageProgram], LayerError]
+  op gap_class(code: DeclaredCode) → GapClass
+
+rule r_a_measured_unit_has_a_size must when StageAt.measure then (
+  match answer | Result.ok { @value } → (∀ one ∈ value · one.1 ≥ 1) | _ → true
+)
+
+rule r_a_passing_preview_is_a_result_the_layer_judges must when StageAt.accept then (
+  match (this.preview_ties(facts, rows, ties), answer)
+  | (Result.ok { value = @told }, Result.ok { value = @accepted }) → told = [] ⇔ accepted.judged
+  | _ → true
+)
+
+record Shaped { revision: Revision, stage: Stage }
+  provides StageAt
+    op at = this.stage.key()
+    op units = (
+      match read_stage(this.revision, this.stage)
+      | Result.err { @error } → Result.err { error }
+      | Result.ok { @value } → Result.ok { value = value.units }
+    )
+    op measure = (
+      match (layer_of(this).tasks(), read_stage(this.revision, this.stage))
+      | (_, Result.err { @error }) → Result.err { error }
+      | (@tasks, Result.ok { @value }) when tasks ≠ none → sized(
+        tasks.measure(over_of(this.revision, this.stage), value.shape, units)
+      )
+      | _ → Result.ok { value = [] }
+    )
+    op brief = (
+      match task_of(this, facts)
+      | Result.err { @error } → Result.err { error }
+      | Result.ok { @value } → (
+        match layer_of(this).brief(value)
+        | Result.err { @error } → Result.err { error }
+        | Result.ok { value = @told } → Result.ok {
+          value = with_checks(
+            told,
+            facts.direction,
+            checks_told(design_of(this.revision.at), this.stage.deliverable)
+          )
+        }
+      )
+    )
+    op preview_ties = (
+      match task_of(this, facts)
+      | Result.err { @error } → Result.err { error }
+      | Result.ok { @value } → Result.ok { value = previewed(layer_of(this), value, ties, rows) }
+    )
+    op accept = (
+      match task_of(this, facts)
+      | Result.err { @error } → Result.err { error }
+      | Result.ok { @value } → accept_result(layer_of(this), value, ties, rows, changed, editing)
+    )
+    op at_land = (
+      match read_stage(this.revision, this.stage)
+      | Result.err { @error } → Result.err { error }
+      | Result.ok { @value } → layer_of(this).at_land(
+        LandOver { over = over_of(this.revision, this.stage), shape = value.shape, facts }
+      )
+    )
+    op after_land = (
+      match read_stage(this.revision, this.stage)
+      | Result.err { @error } → Result.err { error }
+      | Result.ok { @value } → layer_of(this).after_land(
+        LandOver { over = over_of(this.revision, this.stage), shape = value.shape, facts }
+      )
+    )
+    op pass = (
+      match layer_of(this).decides()
+      | none → Result.ok { value = Wrote { moment = Moment.deciding, rows = editing } }
+      | @able → (
+        match read_stage(this.revision, this.stage)
+        | Result.err { @error } → Result.err { error }
+        | Result.ok { @value } → decided_in_scope(
+          over_of(this.revision, this.stage),
+          this.stage,
+          able.pass(over_of(this.revision, this.stage), value.shape, facts)
+        )
+      )
+    )
+    op unplaced = (
+      match layer_of(this).decides()
+      | none → Result.ok { value = [] }
+      | @able → (
+        match read_stage(this.revision, this.stage)
+        | Result.err { @error } → Result.err { error }
+        | Result.ok { @value } → able.unplaced(
+          over_of(this.revision, this.stage),
+          value.shape,
+          in_scope(over_of(this.revision, this.stage), asked)
+        )
+      )
+    )
+    op forced = (
+      match layer_of(this).edits()
+      | none → Result.ok { value = false }
+      | @able → (
+        match read_stage(this.revision, this.stage)
+        | Result.err { @error } → Result.err { error }
+        | Result.ok { @value } → able.forced(
+          over_of(this.revision, this.stage),
+          value.shape,
+          removed.items
+        )
+      )
+    )
+    op programs = (
+      match layer_of(this).runs()
+      | none → Result.ok { value = [] }
+      | @able → (
+        match read_stage(this.revision, this.stage)
+        | Result.err { @error } → Result.err { error }
+        | Result.ok { @value } → Result.ok { value = able.programs(value.shape) }
+      )
+    )
+    op gap_class = match layer_of(this).runs() | none → GapClass.fix | @runs → runs.gap_class(code)
+
+fn layer_of(at: Shaped) → Layer = at.stage.layer.layer
+
+fn task_of(at: Shaped, facts: TaskFacts) → Result[TaskOver, LayerError] = (
+  match read_stage(at.revision, at.stage)
+  | Result.err { @error } → Result.err { error }
+  | Result.ok { @value } → Result.ok {
+    value = TaskOver {
+      over = over_of(at.revision, at.stage),
+      shape = value.shape,
+      facts,
+      layer = at.stage.layer.name()
+    }
+  }
+)
+
+fn sized(measured: Result[list[(UnitKey, NonNeg)], LayerError]) → Result[
+  list[(UnitKey, NonNeg)],
+  LayerError
+] = (
+  match measured
+  | Result.err { @error } → Result.err { error }
+  | Result.ok { @value } → Result.ok { value = at_least_one(value) }
+)
+fn at_least_one(measured: list[(UnitKey, NonNeg)]) → list[(UnitKey, NonNeg)] = (
+  each one ∈ measured · (one.0, match one.1 | 0 → 1 | @size → size)
+)
+
+fn with_checks(told: BriefText, direction: Direction, checks: list[Name]) → BriefText = (
+  match direction = Direction.back ∨ checks = []
+  | true → told
+  | false → told.push_own(checks_line(checks))
+)
+
+fn checks_told(design: Design, deliverable: NodeKey) → list[Name] = (
+  each check ∈ design.checks where check.of = none ∨ check.of = deliverable · check.name
+)
+
+fn checks_line(checks: list[Name]) → LayerWords ∈ LayerWords where (
+  self.by is Teller.crate ∧ (∀ check ∈ checks · strings.contains(said(self), check.text))
+)
+
+fn in_scope(`over`: Over, asked: list[NodeKey]) → list[NodeKey] = (
+  each node ∈ asked where `over`.holds_node(node) · node
+)
+
+fn decided_in_scope(`over`: Over, stage: Stage, asked: Result[Asked, LayerError]) → Result[
+  Decided,
+  LayerError
+] = (
+  match asked
+  | Result.err { @error } → Result.err { error }
+  | Result.ok { @value } → Result.ok {
+    value = Wrote {
+      ...value.wrote,
+      unnamed = each at ∈ value.wrote.unnamed where path_in_scope(`over`, at) · at,
+      batches = (
+        value.wrote.batches
+        ++ batches_of(
+          stage.key(),
+          each ask ∈ value.asks where `over`.holds_node(ask.0) · ask,
+          stage.layer.facts().room
+        )
+      )
+    }
+  }
+)
+
+fn path_in_scope(`over`: Over, at: NodePath) → bool = (
+  match lookup(`over`.design().names, strings.join(at.steps, "."))
+  | @node when node ≠ none → `over`.holds_node(node)
+  | _ → (
+    ∃ folder ∈ `over`.design().folders
+    · (
+      holds_steps(folder, at)
+      ∧ `over`.design().holds_folder(`over`.deliverable(), folder)
+      ∧ ¬ (
+        ∃ deeper ∈ `over`.design().folders
+        · holds_steps(deeper, at) ∧ length(deeper.steps) > length(folder.steps)
+      )
+    )
+  )
+)
+
+fn holds_steps(folder: FolderPath, at: NodePath) → bool = (
+  length(folder.steps) < length(at.steps) ∧ take(at.steps, length(folder.steps)) = folder.steps
+)

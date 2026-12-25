@@ -1,0 +1,35 @@
+[package]
+name = "fair-layer"
+description = "The layer contract an output target implements"
+license = "AGPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# What an indexer printed, which a target reads into its own form or shows as the tool's words.
+fair-os = { workspace = true }
+# Names, keys, paths, digests, findings and versioned parts in the layer contract.
+fair-base = { workspace = true }
+# The form a layer's written file prints from and a code index is read into, the layer tools' arguments and replies, and a file a result changed read only into a form.
+fair-form = { workspace = true }
+# Holds, parts and findings of the design a layer reads.
+fair-lang = { workspace = true }
+# Tie rows a layer follows and states.
+fair-ties = { path = "../../code/fair-ties" }
+# The revision's reading of its code, which the engine's face hands a layer.
+fair-code = { path = "../../code/fair-code" }
+# The project at a revision the engine's face reads a layer's deliverable from, which no layer holds.
+fair-project = { path = "../../repository/fair-project" }
+# A unit's key, a change's id and what a task hands back are saved and sent.
+serde = { workspace = true, features = ["std", "derive"] }
+# How a layer tool's argument type states its schema, which a session's rule of tool schemas runs.
+schemars = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+# Unit tests construct in-memory whole-file fixtures via `fair_form::Whole`.
+fair-form = { workspace = true, features = ["fixtures"] }
+
+[lints]
+workspace = true

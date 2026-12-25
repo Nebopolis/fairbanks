@@ -1,0 +1,498 @@
+# fair
+use std.graph
+use std.sets
+use language { MadeSlot }
+use language.base { DesignPath, FolderPath, Name, NodePath, RepoDir, RepoPath }
+use language.code { CodeBodiesKind, CodeIdent, CodePath, ItemKey, ItemKind }
+
+section a_sample_workspace
+
+const base_dir: RepoDir = RepoDir { steps = "base", depth = 1 }
+const app_dir: RepoDir = RepoDir { steps = "app", depth = 1 }
+const top_dir: RepoDir = RepoDir { steps = none, depth = 0 }
+const macros_dir: RepoDir = RepoDir { steps = "macros", depth = 1 }
+const base_folder: FolderPath = FolderPath { steps = ["base"] }
+const store_module: CodePath = CodePath { segments = [CodeIdent { text = "store" }] }
+
+const files_trait: ItemKey = ItemKey { path = "base/src/lib.rs", symbol = "Files" }
+const files_read: ItemKey = ItemKey { path = "base/src/lib.rs", symbol = "Files::read" }
+const base_path: ItemKey = ItemKey { path = "base/src/lib.rs", symbol = "Path" }
+const walker: ItemKey = ItemKey { path = "app/src/lib.rs", symbol = "Walker" }
+const walker_step: ItemKey = ItemKey { path = "app/src/lib.rs", symbol = "Walker::step" }
+const walker_turn: ItemKey = ItemKey { path = "app/src/lib.rs", symbol = "Walker::turn" }
+const walker_read: ItemKey = ItemKey { path = "app/src/lib.rs", symbol = "<Walker as Files>::read" }
+const open_fn: ItemKey = ItemKey { path = "app/src/lib.rs", symbol = "open" }
+const kept: ItemKey = ItemKey { path = "app/src/store.rs", symbol = "Kept" }
+const kept_drop: ItemKey = ItemKey { path = "app/src/store.rs", symbol = "Kept::drop" }
+const keep_fn: ItemKey = ItemKey { path = "app/src/store.rs", symbol = "keep" }
+const keep_test: ItemKey = ItemKey { path = "app/src/store.rs", symbol = "keep_works" }
+const serde_helper: ItemKey = ItemKey { path = "app/src/store.rs", symbol = "as_text" }
+const base_inner: ItemKey = ItemKey { path = "base/src/lib.rs", symbol = "Inner" }
+const base_unseen: ItemKey = ItemKey { path = "base/src/lib.rs", symbol = "Unseen" }
+const macro_fn: ItemKey = ItemKey { path = "macros/src/lib.rs", symbol = "derive" }
+
+const plain_fn: ItemRead = ItemRead {
+  kind = ItemKind.function,
+  package = app_dir,
+  module = CodePath { segments = [] },
+  name = CodeIdent { text = "f" },
+  snake = "f",
+  snake_ident = "f",
+  type_params = [],
+  module_name = none,
+  exported = false,
+  declared = true,
+  public = false,
+  test = false,
+  acts = true,
+  serde_plumbing = false,
+  shape = ShapeRead.fn_ { receiver = none, params = [], result = none },
+  owner = none,
+  owner_snake = "",
+  op_of = none
+}
+const plain_type: ItemRead = ItemRead {
+  ...plain_fn,
+  kind = ItemKind.struct_,
+  acts = false,
+  shape = ShapeRead.fields { fields = [] }
+}
+const plain_method: ItemRead = ItemRead { ...plain_fn, kind = ItemKind.method, declared = false }
+
+const sample: Reading = Reading {
+  items = {
+    files_trait: ItemRead {
+      ...plain_type,
+      package = base_dir,
+      kind = ItemKind.trait,
+      exported = true,
+      public = true,
+      shape = ShapeRead.trait_ {
+        supertraits = [],
+        methods = [
+          MethodRead {
+            name = CodeIdent { text = "read" },
+            pascal = "Read",
+            inputs = [],
+            result = none
+          }
+        ]
+      }
+    },
+    files_read: ItemRead {
+      ...plain_method,
+      package = base_dir,
+      op_of = OpOf {
+        trait = files_trait,
+        method = files_read,
+        name = CodeIdent { text = "read" },
+        for = none
+      }
+    },
+    base_path: ItemRead { ...plain_type, package = base_dir, public = true },
+    base_inner: ItemRead { ...plain_type, package = base_dir, public = true },
+    base_unseen: ItemRead { ...plain_type, package = base_dir, public = true },
+    walker: ItemRead { ...plain_type, exported = true, public = true },
+    walker_step: ItemRead {
+      ...plain_method,
+      owner = walker,
+      owner_snake = "walker",
+      public = true
+    },
+    walker_turn: ItemRead { ...plain_method, owner = walker, owner_snake = "walker" },
+    walker_read: ItemRead {
+      ...plain_method,
+      op_of = OpOf {
+        trait = files_trait,
+        method = files_read,
+        name = CodeIdent { text = "read" },
+        for = walker
+      }
+    },
+    open_fn: ItemRead { ...plain_fn, exported = true, public = true },
+    kept: ItemRead { ...plain_type, module = store_module },
+    kept_drop: ItemRead {
+      ...plain_method,
+      module = store_module,
+      owner = kept,
+      owner_snake = "kept",
+      public = true
+    },
+    keep_fn: ItemRead { ...plain_fn, module = store_module },
+    keep_test: ItemRead { ...plain_fn, module = store_module, test = true },
+    serde_helper: ItemRead { ...plain_fn, module = store_module, serde_plumbing = true },
+    macro_fn: ItemRead { ...plain_fn, package = macros_dir, exported = true, public = true }
+  },
+  packages = {
+    base_dir: PackageRead {
+      snake_name = "base",
+      workspace = top_dir,
+      proc_macro = false,
+      by_path = {},
+      modules = { RepoPath { steps = "base/src/lib.rs" }: CodePath { segments = [] } },
+      declared = DeclaredCrate { folder = base_folder, ties_only = false, imports = {} }
+    },
+    app_dir: PackageRead {
+      snake_name = "app",
+      workspace = top_dir,
+      proc_macro = false,
+      by_path = { base_dir },
+      modules = {
+        RepoPath { steps = "app/src/lib.rs" }: CodePath { segments = [] },
+        RepoPath { steps = "app/src/store.rs" }: store_module
+      },
+      declared = none
+    },
+    macros_dir: PackageRead {
+      snake_name = "macros",
+      workspace = top_dir,
+      proc_macro = true,
+      by_path = {},
+      modules = { RepoPath { steps = "macros/src/lib.rs" }: CodePath { segments = [] } },
+      declared = none
+    }
+  },
+  members = { top_dir: [base_dir, app_dir, macros_dir] },
+  package_of = {
+    RepoPath { steps = "app/src/lib.rs" }: app_dir,
+    RepoPath { steps = "app/src/store.rs" }: app_dir,
+    RepoPath { steps = "app/src/unused.rs" }: app_dir
+  },
+  tied = {},
+  held = {},
+  core = {},
+  declares_kinds = true,
+  bodies = CodeBodiesKind.mentioned,
+  uses = {
+    graph.edge { from = open_fn, to = walker_turn },
+    graph.edge { from = walker_turn, to = walker_step },
+    graph.edge { from = walker_step, to = open_fn },
+    graph.edge { from = open_fn, to = keep_test },
+    graph.edge { from = keep_test, to = keep_fn }
+  },
+  names = {
+    graph.edge { from = walker_step, to = base_path },
+    graph.edge { from = walker_step, to = keep_fn },
+    graph.edge { from = keep_fn, to = kept }
+  },
+  hidden_names = {
+    graph.edge { from = walker, to = base_unseen },
+    graph.edge { from = kept, to = base_inner },
+    graph.edge { from = kept, to = macro_fn }
+  },
+  workspaces = {}
+}
+
+const app: Scope = Scope.krate { package = app_dir }
+const app_surface: set[ItemKey] = { walker, walker_step, open_fn, base_path }
+
+rule r_a_surface_lift_reads_what_the_crate_gives_and_the_types_that_names must then (
+  plan(sample, app, LiftReach.surface) = app_surface
+)
+
+rule r_an_inside_lift_adds_each_private_item_but_no_test_and_no_serde_helper must then (
+  plan(sample, app, LiftReach.inside)
+  = app_surface ∪ { walker_turn, kept, kept_drop, keep_fn, base_inner }
+  ∧ node_reach(sample, app, base_inner) = LiftReach.surface
+  ∧ node_reach(sample, app, base_path) = LiftReach.surface
+  ∧ node_reach(sample, app, kept) = LiftReach.inside
+)
+
+rule r_a_scope_narrows_what_is_read must then (
+  plan(sample, Scope.workspace { dir = top_dir }, LiftReach.surface) = app_surface ∪ { files_trait }
+  ∧ plan(sample, Scope.module { package = app_dir, module = store_module }, LiftReach.surface) = {}
+  ∧ (
+    plan(sample, Scope.module { package = app_dir, module = store_module }, LiftReach.inside)
+    = { kept, kept_drop, keep_fn, base_inner }
+  )
+  ∧ (
+    plan(sample, Scope.file { file = RepoPath { steps = "app/src/store.rs" } }, LiftReach.inside)
+    = { kept, kept_drop, keep_fn, base_inner }
+  )
+)
+
+rule r_a_lift_is_refused_for_its_scope_then_its_kinds_then_a_carried_crate must then (
+  refusal(
+    sample,
+    Scope.krate { package = RepoDir { steps = "gone", depth = 1 } },
+    LiftReach.surface
+  )
+  = Unlifted.no_package { dir = RepoDir { steps = "gone", depth = 1 } }
+  ∧ (
+    refusal(sample, Scope.workspace { dir = app_dir }, LiftReach.surface)
+    = Unlifted.no_workspace { dir = app_dir }
+  )
+  ∧ (
+    refusal(sample, Scope.file { file = RepoPath { steps = "notes.txt" } }, LiftReach.surface)
+    = Unlifted.no_source { path = RepoPath { steps = "notes.txt" } }
+  )
+  ∧ (
+    refusal(
+      sample,
+      Scope.file { file = RepoPath { steps = "app/src/unused.rs" } },
+      LiftReach.surface
+    )
+    = Unlifted.unloaded { path = RepoPath { steps = "app/src/unused.rs" } }
+  )
+  ∧ (
+    refusal(sample, Scope.module { package = base_dir, module = store_module }, LiftReach.surface)
+    = Unlifted.no_module { dir = base_dir, module = store_module }
+  )
+  ∧ (
+    refusal(Reading { ...sample, declares_kinds = false }, app, LiftReach.surface)
+    = Unlifted.no_kinds
+  )
+  ∧ refusal(sample, app, LiftReach.surface) = Unlifted.carried { folders = { base_folder } }
+  ∧ (
+    refusal(
+      Reading {
+        ...sample,
+        tied = {
+          base_path: [
+            HeldNode { node = NodePath { steps = ["base", "path_"] }, kind = HeldKind.type_node }
+          ]
+        }
+      },
+      app,
+      LiftReach.surface
+    )
+    = none
+  )
+)
+
+section the_sample_written
+
+fn sample_home(folder: text, n: text) → Home = Home {
+  folder = FolderPath { steps = [folder] },
+  file = DesignPath { path = RepoPath { steps = "app/app.fair" } },
+  reach = LiftReach.surface,
+  name = Name { text = n },
+  value = none
+}
+
+const sample_homes: map[ItemKey, Home] = {
+  files_trait: Home { ...sample_home("base", "Files"), value = Name { text = "files" } },
+  walker: sample_home("app", "walker"),
+  walker_step: sample_home("app", "walker_step"),
+  open_fn: sample_home("app", "open")
+}
+
+rule r_a_call_is_followed_through_an_item_with_no_node_but_no_further_than_an_effect must then (
+  reached(sample, sample_homes, open_fn) = { walker_step }
+  ∧ reached(sample, sample_homes, walker_step) = { open_fn }
+  ∧ effects(sample, sample_homes) = { open_fn, walker_step }
+  ∧ keep_fn ∉ reached(sample, sample_homes, open_fn)
+)
+
+rule r_a_call_starts_with_a_folder_of_another_crate_or_the_name_beside_it must then (
+  heads(sample, sample_homes, FolderPath { steps = ["app"] }) = { "walker_step", "open" }
+  ∧ heads(sample, sample_homes, FolderPath { steps = ["base"] }) = { "app" }
+)
+
+rule r_a_trait_method_and_each_impl_of_it_tie_to_its_op must then (
+  rows_of(sample, sample_homes)
+  = {
+    LiftTie { at = NodePath { steps = ["base", "Files"] }, carries = files_trait },
+    LiftTie { at = NodePath { steps = ["base", "files"] }, carries = files_trait },
+    LiftTie { at = NodePath { steps = ["app", "walker"] }, carries = walker },
+    LiftTie { at = NodePath { steps = ["app", "walker_step"] }, carries = walker_step },
+    LiftTie { at = NodePath { steps = ["app", "open"] }, carries = open_fn },
+    LiftTie { at = NodePath { steps = ["base", "Files", "Read"] }, carries = files_read },
+    LiftTie { at = NodePath { steps = ["base", "Files", "Read"] }, carries = walker_read }
+  }
+)
+
+const sample_tied: Reading = Reading {
+  ...sample,
+  tied = {
+    files_trait: [
+      HeldNode { node = NodePath { steps = ["base", "Files"] }, kind = HeldKind.interface_node }
+    ],
+    files_read: [
+      HeldNode { node = NodePath { steps = ["base", "Files", "Get"] }, kind = HeldKind.op_node }
+    ],
+    walker: [HeldNode { node = NodePath { steps = ["app", "walker"] }, kind = HeldKind.type_node }]
+  }
+}
+
+rule r_a_later_impl_ties_to_the_op_the_design_holds must then (
+  rows_of(sample_tied, {})
+  = { LiftTie { at = NodePath { steps = ["base", "Files", "Get"] }, carries = walker_read } }
+)
+
+rule r_an_impl_for_a_type_with_no_node_ties_nothing must then (
+  rows_of(sample, { files_trait: sample_home("base", "Files") })
+  = {
+    LiftTie { at = NodePath { steps = ["base", "Files"] }, carries = files_trait },
+    LiftTie { at = NodePath { steps = ["base", "Files", "Read"] }, carries = files_read }
+  }
+)
+
+rule r_an_impl_of_a_method_tied_to_no_op_ties_nothing must then (
+  rows_of(
+    Reading {
+      ...sample,
+      tied = {
+        files_read: [
+          HeldNode { node = NodePath { steps = ["base", "read"] }, kind = HeldKind.other_node }
+        ]
+      }
+    },
+    { files_trait: sample_home("base", "Files"), walker: sample_home("app", "walker") }
+  )
+  = {
+    LiftTie { at = NodePath { steps = ["base", "Files"] }, carries = files_trait },
+    LiftTie { at = NodePath { steps = ["app", "walker"] }, carries = walker }
+  }
+)
+
+rule r_an_impl_for_a_type_outside_the_code_ties_nothing must then (
+  ∀ foreign ∈ ItemRead
+  · (
+    foreign
+    = ItemRead {
+      ...plain_method,
+      op_of = OpOf {
+        trait = files_trait,
+        method = files_read,
+        name = CodeIdent { text = "read" },
+        for = none
+      }
+    }
+    ⇒ rows_of(Reading { ...sample_tied, items = { walker_read: foreign } }, {}) = {}
+  )
+)
+
+const read_method: MethodRead = MethodRead {
+  name = CodeIdent { text = "read" },
+  pascal = "Read",
+  inputs = [],
+  result = none
+}
+
+rule r_an_op_steps_aside_for_a_node_of_its_folder must then (
+  ∀ held ∈ { "Read", "other" }
+  · (
+    op_name(
+      Reading { ...sample, held = { base_folder: { Name { text = held } } } },
+      sample_homes,
+      sample_home("base", "Files"),
+      read_method
+    )
+    = (match held = "Read" | true → Name { text = "ReadOp" } | false → Name { text = "Read" })
+  )
+)
+
+rule r_a_crate_only_ties_read_is_added_to must then (
+  ∀ ties_only ∈ bool
+  · (
+    refusal(
+      Reading {
+        ...sample,
+        packages = {
+          app_dir: PackageRead {
+            snake_name = "app",
+            workspace = none,
+            proc_macro = false,
+            by_path = {},
+            modules = {},
+            declared = DeclaredCrate { folder = base_folder, ties_only, imports = {} }
+          }
+        }
+      },
+      app,
+      LiftReach.surface
+    )
+    = none
+    ⇔ ties_only
+  )
+)
+
+rule r_a_new_workspace_over_a_carried_crate_refuses_the_lift must then (
+  ∀ ties_only ∈ bool
+  · (
+    refusal(
+      Reading {
+        ...sample,
+        packages = {
+          app_dir: PackageRead {
+            snake_name = "app",
+            workspace = top_dir,
+            proc_macro = false,
+            by_path = {},
+            modules = { RepoPath { steps = "app/src/lib.rs" }: CodePath { segments = [] } },
+            declared = none
+          },
+          top_dir: PackageRead {
+            snake_name = "root",
+            workspace = top_dir,
+            proc_macro = false,
+            by_path = {},
+            modules = {},
+            declared = DeclaredCrate { folder = FolderPath { steps = [] }, ties_only, imports = {} }
+          }
+        },
+        members = { top_dir: [top_dir, app_dir] },
+        workspaces = {}
+      },
+      app,
+      LiftReach.surface
+    )
+    = none
+    ⇔ ties_only
+  )
+)
+
+rule r_a_tuple_variant_over_a_shown_struct_is_a_spread must then (
+  match FieldRead {
+    name = Name { text = "p0" },
+    named = false,
+    public = true,
+    ty = RustType.item { key = walker, args = [] },
+    serde_name = none
+  }
+  | @one → (
+    ¬ spreadable(sample, sample_homes, one.ty)
+    ∧ spreadable(sample_shown, sample_homes, one.ty)
+    ∧ ¬ spreadable(sample_shown, {}, one.ty)
+    ∧ ¬ spreadable(sample_partly, sample_homes, one.ty)
+    ∧ (
+      ∀ place ∈ TypeAt
+      · (
+        slots(sample_shown, sample_homes, [one], place)
+        = [MadeSlot.spread { ty = made_type(one.ty, place) }]
+        ∧ (
+          slots(sample_shown, sample_homes, [FieldRead { ...one, named = true }], place)
+          = [MadeSlot.field { name = one.name, ty = made_type(one.ty, slot(place, "p0")) }]
+        )
+      )
+    )
+  )
+)
+
+const shown_field: FieldRead = FieldRead {
+  name = Name { text = "at" },
+  named = true,
+  public = true,
+  ty = RustType.unit_type,
+  serde_name = none
+}
+
+const sample_shown: Reading = Reading {
+  ...sample,
+  items = {
+    walker: ItemRead { ...plain_type, shape = ShapeRead.fields { fields = [shown_field] } }
+  }
+}
+
+const sample_partly: Reading = Reading {
+  ...sample,
+  items = {
+    walker: ItemRead {
+      ...plain_type,
+      shape = ShapeRead.fields {
+        fields = [shown_field, FieldRead { ...shown_field, public = false }]
+      }
+    }
+  }
+}

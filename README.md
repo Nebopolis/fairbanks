@@ -1,25 +1,72 @@
 # fairbanks
 
-`fairbanks` is the harness, host, and output-driver suite built on [fair-lang](https://github.com/Nebopolis/fair-lang). It carries compact `.fair` designs to code, documentation, and verification suites, runs checks in isolated worktrees, and tracks bidirectional ties between design nodes and implementation items.
+`fairbanks` lets you state how a program must behave in a small design, and has AI coding agents write the code from it. The design is a folder of text files with the types, the state machines and the rules that must always hold. `fairbanks` checks that the design keeps its own rules, so you find a wrong case before any code exists.
 
-New to `fairbanks`? Read [docs/getting-started.md](docs/getting-started.md) and walk through [examples/todo/README.md](examples/todo/README.md). If you are new to `.fair` itself, start with the [fair-lang getting started guide](https://github.com/Nebopolis/fair-lang/blob/main/docs/getting-started.md).
+The design files are in the `.fair` language, which comes from [fair-lang](https://github.com/Nebopolis/fair-lang).
 
 ## What it does
 
-A person edits a compact `.fair` design and commits the change. The `fairbanks` host watches the checkout, plans a change across affected deliverables (`deliver.code`, `deliver.workspace`, `deliver.page`, `deliver.verify`), opens bounded work slots in isolated worktrees, runs declared checks, and lands accepted outputs on the job branch.
+When you commit a design, a process called the host plans the work and gives it to agents. They write Rust code, tests and documentation pages, and the host runs your project's checks on the result. This work on one branch is a job. Each function, type, test and page section stays linked to the part of the design it comes from. When you change the design later, the agents rewrite only what depends on the change.
 
-`fairbanks` ships two execution surfaces:
+The agents come from one of two places:
 
-1. **Claude Code subagents (`/fairbanks:work-subagents`)**: starts the host in `mode: "external"` inside the session's MCP server and delegates the `poll`/`bind`/`unbind` loop to the background `fair-driver` subagent, which dispatches parallel worker subagents matched to each slot's model tier.
-2. **External orchestrator integration (`fairbanks serve` + `orchestrator` hook)**: runs a standalone work-slot host on a Unix socket (protocol v11) for an external runner that polls open slots, binds workers with `FAIR_AGENT_SESSION_ID`, and collects verdicts.
+- The Claude Code plugin starts the host inside your session and runs the agents as subagents.
+- An orchestrator is a program of your own. It starts the host with `fairbanks serve`, asks it for open work and runs an agent for each piece.
+
+## What it looks like
+
+This design file describes a waiting line that holds at most eight names:
+
+```text
+# fair
+pub const capacity: int = 8
+pub record queue { waiting: list[text] } where length(waiting) ≤ capacity
+pub fn has_room(q: queue) = length(q.waiting) < capacity
+pub fn joined(q: queue, name: text) → queue
+  | @q, @name when has_room(q) → queue { waiting = q.waiting ++ [name] }
+  | @q, _ → q
+  rule nobody_is_lost must then ∀ w ∈ q.waiting · w ∈ result.waiting
+```
+
+The `where` clause says that no queue is ever longer than `capacity`. The function `joined` has two cases: a name joins when there is room, and a full queue stays as it is. The last line is a rule. For every (`∀`) name `w` that was waiting, `w` is still waiting in the `result`.
+
+Suppose you forget the guard `when has_room(q)`. The check finds a queue that breaks the limit. It shows nine names, each an empty text:
+
+```console
+$ fairbanks check design
+design: failed
+error[types.refinement] queue.fair:6: queue { queue.waiting = ["", "", "", "", "", "", "", "", ""] } where joined.name = "" breaks the refinement queue states, which every queue asks
+warning[matches.shadowed] queue.fair:7: no value reaches this case: the cases above it take every value it takes
+...
+1 errors, 1 warnings and 1 gaps. A warning fails this check, as it fails the CI's, and a gap fails nothing.
+```
+
+With the guard back in place, you commit the design and start a job. A second file, `design/project.fair`, says that the design is for a Rust crate. The job writes `src/lib.rs`, with documentation and two tests. This is the function in it:
+
+```rust
+/// Returns `q` with `name` at the back.
+///
+/// A full queue comes back unchanged and `name` is discarded.
+/// No waiting name is ever removed.
+pub fn joined(mut q: Queue, name: String) -> Queue {
+    if has_room(&q) {
+        q.waiting.push(name);
+    }
+    q
+}
+```
+
+[Getting started](docs/getting-started.md) builds this example from an empty folder.
 
 ## Install
 
+Install the binary from a release or from source. The plugin is for Claude Code and needs the binary.
+
 ### Prebuilt binaries (Linux and macOS)
 
-Prebuilt release archives for Linux (`x86_64-unknown-linux-gnu`) and macOS Apple Silicon (`aarch64-apple-darwin`) are published on [GitHub Releases](https://github.com/Nebopolis/fairbanks/releases) for each `v*` tag.
+[GitHub Releases](https://github.com/Nebopolis/fairbanks/releases) holds an archive of each version for Linux on `x86_64` and for macOS on Apple Silicon. Set `VERSION` to the release you want.
 
-On Linux (`x86_64`), download the release archive and its checksum file, verify the digest, and install `fairbanks` on your `PATH`:
+On Linux, download the archive and its checksum, verify it and install the binary:
 
 ```sh
 VERSION=v1.0.0
@@ -32,7 +79,7 @@ tar -xzf "fairbanks-${VERSION}-${TARGET}.tar.gz"
 install -Dm755 "fairbanks-${VERSION}-${TARGET}/fairbanks" "${HOME}/.local/bin/fairbanks"
 ```
 
-On macOS (`arm64`), download and verify with `shasum`, install `fairbanks`, and clear the download quarantine flag if Gatekeeper blocks an unsigned binary:
+On macOS, do the same with `shasum`. The last line clears the quarantine flag, so that Gatekeeper does not block the unsigned binary:
 
 ```sh
 VERSION=v1.0.0
@@ -48,17 +95,17 @@ chmod +x "${HOME}/.local/bin/fairbanks"
 xattr -d com.apple.quarantine "${HOME}/.local/bin/fairbanks" 2>/dev/null || true
 ```
 
-Ensure `${HOME}/.local/bin` is on your `PATH`, then run `fairbanks version` to verify installation.
+Make sure that `${HOME}/.local/bin` is on your `PATH`. Then run `fairbanks version`, which prints the version you installed.
 
 ### Build from source
 
-Building from source requires Rust 1.95 or later (see `rust-toolchain.toml`) and a C compiler (for example `gcc` or `clang` on Linux, or Xcode Command Line Tools on macOS):
+You need Rust 1.95 or later and a C compiler, such as `gcc` or `clang` on Linux or the Xcode Command Line Tools on macOS:
 
 ```sh
 cargo install --locked --git https://github.com/Nebopolis/fairbanks fairbanks
 ```
 
-Or install from a local checkout:
+To install from a checkout of this repository, run this at its top:
 
 ```sh
 cargo install --locked --path crates/host/fairbanks
@@ -66,58 +113,94 @@ cargo install --locked --path crates/host/fairbanks
 
 ### Claude Code plugin
 
-This repository is its own Claude Code plugin marketplace (`fairbanks`). Install it in user scope so the MCP server, `fair-driver` agent, and skills are available in any repository:
+With the plugin, Claude Code can run jobs and work on designs. It runs the `fairbanks` binary it finds on your `PATH`. This repository is also the plugin's marketplace. These commands install the plugin for your user, in every repository:
 
 ```sh
 claude plugin marketplace add Nebopolis/fairbanks
 claude plugin install fairbanks@fairbanks
 ```
 
-To update the plugin after a new release:
+To update the plugin after a new release, run these and restart Claude Code:
 
 ```sh
 claude plugin marketplace update fairbanks
 claude plugin update fairbanks@fairbanks
 ```
 
-The plugin registers the `fairbanks` MCP server (`plugin/bin/fairbanks`), the background `fair-driver` agent, and three skills:
+The plugin has five agents, an MCP server through which a session controls a job, and four skills:
 
-- `work-subagents`: runs a `fairbanks` job in `mode: "external"` with parallel worker subagents.
-- `fair-compact`: writes, formats, and checks compact `.fair` designs.
-- `model`: finds a fault or settles a change in a small `.fair` model of how the parts act on each other, before the code changes. The model stays in `design/`, and the next problem starts from it.
-- `reason`: models a problem, decision, or conceptual space as a checked `.fair` reasoning library tied to quoted sources.
+- `work-subagents` runs a job with parallel subagents.
+- `fair-compact` writes and checks `.fair` designs.
+- `model` writes a small design of how the parts of your system act on each other, to find a fault or settle a change before you edit code.
+- `reason` works through a problem, a decision or an idea as a checked design, with each fact linked to its evidence.
 
-## Quick start
+## A first result in five minutes
 
-Check this repository's adopted `fair-ties` design or verify the included todo example:
+Here you check a finished design, break it and read what the check finds. You need `git` and the `fairbanks` binary. No agent runs.
 
-```sh
-fairbanks check design
-fairbanks design verify examples/todo/design --traces examples/todo/verify/traces/todo.jsonl
-fairbanks design verify examples/todo/design --probes
-```
+1. Copy the todo example into a repository of its own. A check needs a repository with at least one commit.
 
-To carry the todo example end to end:
+   ```sh
+   git clone https://github.com/Nebopolis/fairbanks
+   cp -R fairbanks/examples/todo todo
+   cd todo
+   git init -b main
+   git add .
+   git commit -m "Add the todo example"
+   ```
 
-1. Copy `examples/todo` into a new git repository and commit it on `main`.
-2. Create a feature branch worktree beside that repository (`git worktree add --no-track -b carry-todo ../todo-carry main`).
-3. Copy `local.toml.example` to `../todo-carry/.fairbanks/local.toml`. Default settings work on both macOS and Linux with no `systemd-run` or OS-specific wrapper.
-4. Open Claude Code in `../todo-carry` and run `/fairbanks:work-subagents`.
+2. Check the design:
 
-See [examples/todo/README.md](examples/todo/README.md) for the complete walkthrough, [docs/getting-started.md](docs/getting-started.md) for the workflow and crate-adoption guide, and [docs/usage.md](docs/usage.md) for CLI commands, configuration, `fairbanks serve`, and external orchestrator integration.
+   ```console
+   $ fairbanks check design
+   design: passed
+   Read 4 .fair files.
+   0 errors, 0 warnings and 0 gaps. A warning fails this check, as it fails the CI's, and a gap fails nothing.
+   ```
 
-## Repository layout
+3. Open `design/items.fair`. Find the line `blocked on unblock → active do clear_blocker` and delete ` do clear_blocker` from its end.
 
-- `crates/code/`: multi-language source index (`fair-code`) and bidirectional tie tables (`fair-ties`)
-- `crates/facts/`: lift call/mention/write index format (`fair-facts`) and optional `rustc-dev` driver (`fair-facts-driver`)
-- `crates/repository/`: git worktrees (`fair-git`, `fair-checkout`), Rust-to-`.fair` lifting (`fair-lift`), and project store (`fair-project`)
-- `crates/agents/`: runtime-neutral agent contract and environment-bound session identity (`fair-agent`)
-- `crates/carrying/`: layer engine (`fair-carry`, `fair-layer`, `fair-schedule`, `fair-run`, `fair-propagate`, `fair-tiles`, `fair-accept`, `fair-rust-tests`) and targets (`fair-target-code`, `fair-target-docs`, `fair-target-verify`)
-- `crates/sessions/`: wire protocol v11 (`fair-protocol`) and MCP server (`fair-mcp`)
-- `crates/host/`: host state machine (`fair-host`) and `fairbanks` CLI binary (`crates/host/fairbanks`)
-- `design/`: adopted `fair-ties` design (`design/language/ties/`) and `design/meta/` tables
-- `examples/todo/`: runnable todo example with `.fair` design, JSONL trace, and TOML probe
-- `plugin/`: Claude Code plugin (`work-subagents`, `fair-compact`, `model`, `reason`, `fair-driver`, `breaker`, `expert`, `questioner`, `.mcp.json`)
+4. Check the design again:
+
+   ```console
+   $ fairbanks check design
+   design: failed
+   error[steps.breaks] items.fair:39 item_lifecycle.r_others_unblocked: step item_state.blocked on item_event.unblock → item_state.active of item_lifecycle breaks item_lifecycle.r_others_unblocked when item.state = item_state.blocked, item.state' = item_state.active, item.blocker = "", item.blocker' = ""
+   Read 4 .fair files.
+   1 errors, 0 warnings and 0 gaps. A warning fails this check, as it fails the CI's, and a gap fails nothing.
+   ```
+
+   The rule `r_others_unblocked` says that only a blocked item has a blocker. The finding names the step that breaks it: an item goes from `blocked` to `active` and keeps its blocker. A name with `'` is the value after the step. The blocker here is `""`, an empty text, which is not the same as `none`.
+
+5. Put the line back with `git checkout design/items.fair`. The check passes again.
+
+## From a design to code
+
+With Claude Code, a job goes like this:
+
+1. Install the `fairbanks` binary and the plugin.
+2. Write a design, or change one.
+3. Run `fairbanks check design` until it passes.
+4. Commit the design. Then make a feature branch in a git worktree of its own, for example with `git worktree add --no-track -b my-feature ../my-feature main`. The job commits its results there. Commit later changes of the design there too.
+5. Open Claude Code in the worktree and run `/fairbanks:work-subagents`. This starts the job.
+6. Wait until the job settles, which means that nothing is left to write. It asks you when it needs a decision.
+7. Merge the branch, and ask Claude Code to finish the job.
+
+While a job runs, two commands tell you about it from the shell. `fairbanks attention` lists what waits on you, and `fairbanks why src/lib.rs:1` says which change a line comes from. [Commands at a glance](docs/usage.md#commands-at-a-glance) has the others.
+
+To use an orchestrator of your own, see [Serve a host to your orchestrator](docs/integration.md#serve-a-host-to-your-orchestrator).
+
+## Where to read on
+
+| Page | Read it when you |
+|---|---|
+| [Getting started](docs/getting-started.md) | want to take a first design to a finished job |
+| [Worked examples](docs/examples.md) | learn best from an example you can run |
+| [Using the fairbanks command](docs/usage.md) | need a command, an option, an exit code or a setting |
+| [Putting fairbanks into other tools](docs/integration.md) | use Claude Code, CI or your own orchestrator, or have a crate to adopt |
+| [The fairbanks API](docs/api.md) | write a program that talks to a host or uses the crates |
+| [How fairbanks is built](docs/architecture.md) | want to change `fairbanks` itself, or see what each crate does |
+| [The language reference](plugin/skills/fair-compact/LANGUAGE.md) | write `.fair` files |
 
 ## License
 

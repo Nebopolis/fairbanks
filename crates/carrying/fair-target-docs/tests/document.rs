@@ -694,7 +694,7 @@ fn folder_deliverable_plans_pages_orders_index_after_topics_and_carries_back_edi
     let at = read.at().expect("the project reads");
 
     // 1. `doc_map` activates for folder deliverables and produces one plan unit; its transform
-    //    seeds `.fair/docs/<KEY>/doc_map/plan.json`.
+    //    seeds `plan.json` in the layer's kept folder.
     let plan_json = with_named_stage(&in_use, at, "doc_map", |stage, at| {
         let (tree, units) = stage.units().expect("doc_map units");
         assert_eq!(tree.len(), 1, "folder doc_map emits one plan unit");

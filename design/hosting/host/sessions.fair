@@ -1,0 +1,101 @@
+# fair
+use std.strings { decimal }
+use hosting.changes { ReviewerId, SeatId, TaskHolder }
+use service { Returns, SessionKind, SlotId }
+use workers.agent { Access }
+
+section sessions_and_whom_they_work_for
+
+enum Who =
+  | seat { seat: SeatId }
+  | reader { no: ReaderNo }
+  | reviewer { review: ReviewerId }
+  | supervisor
+  | serving
+  subset with_a_slot = seat | reader | reviewer
+  op holder(self) → TaskHolder?
+    | Who.seat { @seat } → TaskHolder.seat { seat }
+    | Who.reader { etc } → TaskHolder.reader
+    | _ → none
+  op kind(self) → SessionKind?
+    | Who.seat { etc } → SessionKind.worker
+    | Who.reader { etc } → SessionKind.reader
+    | Who.reviewer { etc } → SessionKind.reviewer
+    | Who.supervisor → SessionKind.supervisor
+    | Who.serving → none
+  op returns(self) → Returns? = match self.kind() | none → none | @k → k.returns()
+  op access(self) → Access = match self.kind() | none → Access.edits_worktree | @k → k.access()
+  op works(self, holder: TaskHolder) → bool = self = Who.serving ∨ self.holder() = holder
+  op reads_own_checkout(self) → bool = self is Who.reviewer
+  op seat_now(self, serving: SeatId?) → SeatId?
+    | Who.serving, @s → s
+    | Who.seat { @seat }, _ → seat
+    | _, _ → none
+  op reads_edit(self, reading: bool) → bool = reading ∧ (self = Who.serving ∨ self is Who.reader)
+  op word(self) → text
+    | Who.seat { @seat } → "s" ++ decimal(seat.number)
+    | Who.reader { @no } → "reader" ++ decimal(no.no)
+    | Who.reviewer { @review } → "review" ++ decimal(review.number)
+    | Who.supervisor → "supervisor"
+    | Who.serving → "seat"
+
+record ReaderNo { no: (int where self ≥ 0) }
+
+fn session_name(job: text, who: Who) → text = "fair-" ++ job ++ "-" ++ who.word()
+  rule r_a_job_s_sessions_carry_its_hash must then starts_with(result, "fair-" ++ job)
+
+rule r_a_session_hands_back_what_its_holder_takes must then (
+  ∀ w ∈ Who · w.holder() ≠ none ⇒ w.returns() ∈ { Returns.result, Returns.read }
+)
+rule r_a_seats_session_works_its_own_task_alone must then (
+  ∀ a, b ∈ SeatId · Who.seat { seat = a }.works(TaskHolder.seat { seat = b }) ⇔ a = b
+)
+rule r_only_the_reading_session_reads_the_edit must then (
+  ∀ w ∈ Who · w.reads_edit(true) ⇔ w = Who.serving ∨ w.holder() = TaskHolder.reader
+)
+rule r_only_work_in_a_worktree_edits_one must then (
+  ∀ w ∈ Who · w.access() = Access.edits_worktree ⇔ w = Who.serving ∨ w.kind() = SessionKind.worker
+)
+rule r_all_but_a_persons_session_and_the_supervisor_owe_a_hand_back must then (
+  ∀ w ∈ Who · w.returns() = none ⇔ w ∈ { Who.supervisor, Who.serving }
+)
+rule r_only_a_reviewer_and_the_supervisor_stay_off_the_worktrees must then (
+  ∀ w ∈ Who
+  · (
+    w.access() ∈ { Access.reads_checkout, Access.edits_checkout }
+    ⇔ w.kind() ∈ { SessionKind.reviewer, SessionKind.supervisor }
+  )
+)
+
+section two_sessions_of_a_job_never_share_a_name
+
+rule r_a_name_tells_whom_the_session_works_for must then ∀ a, b ∈ Who · a.word() = b.word() ⇒ a = b
+  via upto { size = 3 }
+
+section external_slots_name_sessions
+
+fn slot_of(who: Who) → SlotId?
+  | Who.seat { @seat } → SlotId.seat { id = seat }
+  | Who.reader { @no } → SlotId.reader { number = no.no }
+  | Who.reviewer { @review } → SlotId.reviewer { id = review }
+  | _ → none
+  rule r_a_slot_names_one_session must when result ≠ none then who_of_slot(result) = who
+
+fn who_of_slot(slot: SlotId) → Who
+  | SlotId.seat { @id } → Who.seat { seat = id }
+  | SlotId.reader { @number } → Who.reader { no = ReaderNo { no = number } }
+  | SlotId.reviewer { @id } → Who.reviewer { review = id }
+
+section who_a_caller_is
+
+enum Caller = listed { who: Who, has_id: bool } | unrecorded_launch | person
+
+fn acts_for(c: Caller, serving: bool) → Who?
+  | Caller.listed { @who, has_id = true }, _ → who
+  | Caller.listed { etc }, _ → none
+  | _, true → Who.serving
+  | _, false → none
+  rule r_a_launched_session_acts must when c is Caller.listed { has_id = true } then result ≠ none
+  rule r_a_call_acts_for_the_session_that_makes_it must when (
+    c is Caller.listed { @who } ∧ result ≠ none
+  ) then result = who

@@ -1,0 +1,195 @@
+# fair
+use std.sets
+use std.strings
+use language { CheckCode, Design, Finding, LayerName }
+use language.base { Cited, CitedText, FindingKind, NodeKey, OwnCrate, PartKey, Piece, RepoPath }
+use language.base { SavedText }
+use language.base { cited_text_empty, node_key_mark }
+
+section who_tells_words
+
+pub enum Teller = crate { by: OwnCrate } | layer { name: LayerName } | sent { by: text }
+pub record LayerWords { by: Teller, text: CitedText }
+fn said(words: LayerWords) → text = strings.join(
+  each piece ∈ words.text.pieces
+  · match piece | Piece.literal { @text } → text | Piece.cited { @ref } → shown_as(ref),
+  ""
+)
+fn shown_as(ref: Cited) → text ∈ text where self ≠ ""
+
+section briefs
+
+pub type Appendix = Label
+
+pub opaque record BriefText {
+  by: Teller,
+  body: list[LayerWords] = [],
+  appendices: list[(Appendix, list[LayerWords])] = []
+} where sets.distinct(each one ∈ appendices · one.0) ∧ (∀ one ∈ appendices · one.1 ≠ [])
+  pub op push(self, text: CitedText) → BriefText = BriefText {
+    ...self,
+    body = self.body ++ [LayerWords { by = self.by, text }]
+  }
+  pub op push_own(self, words: LayerWords) → BriefText = BriefText {
+    ...self,
+    body = self.body ++ [words]
+  }
+  pub op add_to(self, name: Appendix, text: CitedText) → BriefText
+    rule add_to_keeps_what_was_said must then (
+      result.body = self.body
+      ∧ result.by = self.by
+      ∧ (
+        match cited_text_empty(text)
+        | true → result.appendices = self.appendices
+        | false → added_last(self, result, name, LayerWords { by = self.by, text })
+      )
+    )
+  pub op rendered(self) → text = (
+    strings.join(each words ∈ self.body · said(words), "")
+    ++ (
+      match self.appendices
+      | [] → ""
+      | @held → (
+        "\nThe appendices follow, in this order: "
+        ++ strings.join(each one ∈ held · one.0, ", ")
+        ++ ". Each starts with a line `Appendix: <name>`.\n"
+        ++ strings.join(each one ∈ held · appendix_text(one.0, one.1), "")
+      )
+    )
+  )
+
+fn added_last(prior: BriefText, after: BriefText, name: Appendix, words: LayerWords) → bool = (
+  (∀ one ∈ prior.appendices · one.0 ≠ name ⇒ one ∈ after.appendices)
+  ∧ (
+    match first(each one ∈ prior.appendices where one.0 = name · one)
+    | none → after.appendices = prior.appendices ++ [(name, [words])]
+    | @held → (
+      (each one ∈ after.appendices · one.0) = (each one ∈ prior.appendices · one.0)
+      ∧ (name, held.1 ++ [words]) ∈ after.appendices
+    )
+  )
+)
+
+fn appendix_text(name: Appendix, held: list[LayerWords]) → text = (
+  match strings.join(each words ∈ held · said(words), "")
+  | @text when strings.ends_with(text, "\n") → "\nAppendix: " ++ name ++ "\n" ++ text
+  | @text → "\nAppendix: " ++ name ++ "\n" ++ text ++ "\n"
+)
+
+section open_rows
+
+pub enum RowAt = node { key: NodeKey } | path { path: RepoPath } | nothing
+  provides language.base.Word
+    op word = row_at_word(this)
+  pub op parse(raw: text) → RowAt? ∈ RowAt? where (
+    (
+      match self
+      | none → true
+      | RowAt.path { @path } when starts_with(trim(raw), "./") → strings.ends_with(raw, path.steps)
+      | @at → row_at_word(at) = trim(raw)
+    )
+    ∧ (∀ at ∈ RowAt · trim(raw) = row_at_word(at) ∧ ¬ spelled_as_a_node(at) ⇒ self = at)
+  )
+
+fn row_at_word(at: RowAt) → text
+  | RowAt.node { @key } → node_key_mark ++ key
+  | RowAt.path { @path } → path.steps
+  | RowAt.nothing → "."
+
+rule r_a_row_s_place_reads_back must then (
+  ∀ a, b ∈ RowAt
+  · row_at_word(a) = row_at_word(b) ∧ ¬ spelled_as_a_node(a) ∧ ¬ spelled_as_a_node(b) ⇒ a = b
+)
+fn spelled_as_a_node(at: RowAt) → bool = (
+  at is RowAt.path { @path } ∧ starts_with(path.steps, node_key_mark)
+)
+
+pub enum Joins = never | whole | suggestion
+pub enum WrittenOver = never | always | applied
+pub enum Seen = by_place | always | about_no_place
+  pub op shown_for(self, at: RowAt, nodes: set[NodeKey], paths: set[RepoPath]) → bool = (
+    match at
+    | RowAt.nothing → self ≠ Seen.by_place
+    | RowAt.node { @key } → self = Seen.always ∨ key ∈ nodes
+    | RowAt.path { @path } → self = Seen.always ∨ path ∈ paths
+  )
+
+pub record RowKind {
+  head: (text where self ≠ "" ∧ strings.words(self) = [self]),
+  rechecked: bool = false,
+  land_opens: bool = false,
+  joins: Joins = Joins.never,
+  written_over: WrittenOver = WrittenOver.never,
+  worker_judges: bool = false,
+  reviewer_closes: bool = false,
+  seen: Seen = Seen.by_place
+}
+
+pub opaque record Noted {
+  at: RowAt,
+  kind: RowKind,
+  finding: FindingKind,
+  text: LayerWords,
+  suggested: LayerWords,
+  detail: SavedText = SavedText { text = "" }
+} where suggested.by = text.by
+  pub op new(kind: RowKind, at: RowAt, finding: FindingKind, text: LayerWords) → Noted = Noted {
+    at,
+    kind,
+    finding,
+    text,
+    suggested = LayerWords { by = text.by, text = CitedText { pieces = [] } }
+  }
+  pub op detailed(self, detail: text) → Noted = Noted {
+    ...self,
+    detail = SavedText { text = detail }
+  }
+  pub op suggesting(self, suggested: CitedText) → Noted = Noted {
+    ...self,
+    suggested = LayerWords { by = self.text.by, text = suggested }
+  }
+
+section findings_a_deliverable_shows
+
+record Line { node: NodeKey, word: text, code: text, text: text }
+
+pub opaque record Found { shown: set[Line] }
+  pub op `of`(design: Design, findings: list[Finding]) → Found = Found {
+    shown = sets.set_of(
+      flatten(
+        each finding ∈ findings
+        · (
+          match finding.node
+          | none → []
+          | @node when asked_for(design, node, finding) → [
+            Line { node, word = finding.word, code = finding.code, text = finding.unplaced }
+          ]
+          | _ → []
+        )
+      )
+    )
+  }
+  pub op lines(self, node: NodeKey, shows: set[CheckCode]) → list[text]
+    rule lines_shows_a_node_its_own_findings must then (
+      ∀ told ∈ text
+      · (
+        told ∈ result
+        ⇔ (
+          ∃ line ∈ self.shown
+          · (
+            line.text = told
+            ∧ line.node = node
+            ∧ (∃ code ∈ shows · code.takes(line.word, line.code))
+          )
+        )
+      )
+    )
+  pub op asked_of(design: Design, parts: set[PartKey]) → bool = (
+    ∃ d ∈ design.deliverables
+    · d.shown_checks ≠ {} ∧ (PartKey.section { node = d.key } ∈ parts ∨ d.parts ∩ parts ≠ {})
+  )
+
+fn asked_for(design: Design, node: NodeKey, finding: Finding) → bool = (
+  ∃ d ∈ design.deliverables
+  · node ∈ d.states ∧ (∃ code ∈ d.shown_checks · code.takes(finding.word, finding.code))
+)

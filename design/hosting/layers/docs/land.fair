@@ -119,6 +119,10 @@ fn after_land(l: DocLand) → Landed = (
   rule a_refused_page_changes_nothing must then (
     l.layout.refusal ≠ none ⇒ result.rows = l.ties ∧ result.removed = {} ∧ result.page = none
   )
+  rule a_land_forward_deletes_each_page_the_plan_leaves_out must then (
+    l.layout.refusal = none ∧ l.layout.target.is_folder() ∧ l.kind ≠ LandKind.back
+    ⇒ result.removed = l.layout.orphan_files()
+  )
   rule only_a_folder_loses_files must then result.removed ≠ {} ⇒ l.layout.target.is_folder()
   rule a_carry_back_removes_no_file must then l.kind = LandKind.back ⇒ result.removed = {}
 fn landed(l: DocLand, rows: set[PageTie], removed: set[RepoPath]) → Landed = Landed {

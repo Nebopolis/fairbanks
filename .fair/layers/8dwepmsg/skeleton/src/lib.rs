@@ -4,6 +4,8 @@
 //!
 //! [`TiedParts`] gathers one revision's table, design, and code. [`TiesEditing`] edits a table over one revision by adding and removing rows, moving rows to new code, restamping rows, and updating page headings. [`TiesAt`] resolves a table against one revision and reports findings for unread lines and missing or unreadable targets.
 //!
+//! A [`ConfirmedTable`] holds, beside the ties table, the hash each tied item had when someone last confirmed its tie.
+//!
 //! [`CommitSpan`] pairs two revisions of a commit with its renames and changed files. [`CommitSpan::follow`] returns [`Moves`], listing rows that moved and rows with no clear destination. Callers apply those moves through [`TiesEditing`]. The crate performs no I/O. [`codes`] declares its finding codes.
 
 #![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
@@ -11,6 +13,7 @@
 
 mod at;
 pub mod codes;
+mod confirmed;
 mod declared;
 mod follow;
 mod resolve;
@@ -19,6 +22,7 @@ mod tie;
 mod ties;
 
 pub use at::{CodeAt, CodeDeliverable, FileAt};
+pub use confirmed::{ConfirmedTable, TiedItem};
 pub use declared::{CodeFacts, Fallen, TiedParts, Unresolved};
 pub use follow::{CommitSpan, Moves};
 pub use resolve::{ResolvedRow, TiesAt};

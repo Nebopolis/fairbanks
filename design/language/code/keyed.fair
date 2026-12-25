@@ -1,0 +1,146 @@
+# fair
+use std.observed
+use std.sets
+use std.strings
+use language.base { RepoPath, ShortHash }
+
+section files_read_for_their_names
+
+enum FileFormat = proto | json | outline { language: OutlineLanguage } | plain
+enum OutlineLanguage = python | java | kotlin | cpp | type_script | tsx
+
+const extensions_read: set[text] = {
+  "rs",
+  "proto",
+  "json",
+  "py",
+  "pyi",
+  "java",
+  "kt",
+  "kts",
+  "cpp",
+  "cc",
+  "cxx",
+  "c++",
+  "hpp",
+  "hh",
+  "hxx",
+  "h",
+  "ts",
+  "mts",
+  "cts",
+  "tsx"
+}
+fn extension_of(path: RepoPath) → text? ∈ text? where (
+  (self ≠ none ⇒ strings.ends_with(path.steps, "." ++ self))
+  ∧ (
+    ∀ ext ∈ extensions_read
+    · (
+      strings.ends_with(path.steps, "." ++ ext)
+      ∧ ¬ strings.ends_with(path.steps, "/." ++ ext)
+      ∧ path.steps ≠ "." ++ ext
+      ⇒ self = ext
+    )
+  )
+)
+fn format_of(path: RepoPath) → FileFormat = (
+  match extension_of(path)
+  | "proto" → FileFormat.proto
+  | "json" → FileFormat.json
+  | "py" → FileFormat.outline { language = OutlineLanguage.python }
+  | "pyi" → FileFormat.outline { language = OutlineLanguage.python }
+  | "java" → FileFormat.outline { language = OutlineLanguage.java }
+  | "kt" → FileFormat.outline { language = OutlineLanguage.kotlin }
+  | "kts" → FileFormat.outline { language = OutlineLanguage.kotlin }
+  | @ext when ext ∈ { "cpp", "cc", "cxx", "c++", "hpp", "hh", "hxx", "h" } → FileFormat.outline {
+    language = OutlineLanguage.cpp
+  }
+  | "ts" → FileFormat.outline { language = OutlineLanguage.type_script }
+  | "mts" → FileFormat.outline { language = OutlineLanguage.type_script }
+  | "cts" → FileFormat.outline { language = OutlineLanguage.type_script }
+  | "tsx" → FileFormat.outline { language = OutlineLanguage.tsx }
+  | _ → FileFormat.plain
+)
+
+fn separator_of(path: RepoPath) → text = (
+  match format_of(path)
+  | FileFormat.outline { language = OutlineLanguage.cpp } → "::"
+  | FileFormat.json → "/"
+  | _ → "."
+)
+
+section items_found_by_a_key
+
+record FoundItem {
+  steps: (list[text] where self ≠ []),
+  line: (int where self ≥ 1)?,
+  tokens: list[text]
+}
+record NamedItem {
+  steps: (list[text] where self ≠ []),
+  line: (int where self ≥ 1)?,
+  tokens: list[text]
+}
+
+fn found_items(file: ReadFile) → list[FoundItem] ∈ list[FoundItem] where (
+  (file.is_source ∨ format_of(file.path) = FileFormat.plain ⇒ self = [])
+  ∧ (
+    format_of(file.path) = FileFormat.json
+    ⇒ sets.distinct(each item ∈ self · item.steps) ∧ (∀ item ∈ self · item.line = none)
+  )
+)
+  via observed.observed { of = parser }
+fn tokens_named(found: list[FoundItem], steps: list[text]) → list[text] = flatten(
+  each item ∈ found where item.steps = steps · item.tokens
+)
+fn merged(found: list[FoundItem], seen: list[list[text]]) → list[NamedItem]
+  | [], _ → []
+  | [@item, ...@rest], @seen when item.steps ∈ seen → merged(rest, seen)
+  | [@item, ...@rest], @seen → (
+    [
+      NamedItem {
+        steps = item.steps,
+        line = item.line,
+        tokens = item.tokens ++ tokens_named(rest, item.steps)
+      }
+    ]
+    ++ merged(rest, seen ++ [item.steps])
+  )
+fn named_items_of(file: ReadFile) → list[NamedItem] = merged(found_items(file), [])
+
+fn ends_with_steps(steps: list[text], last: list[text]) → bool = (
+  length(last) ≤ length(steps) ∧ drop(steps, length(steps) - length(last)) = last
+)
+fn find_named(items: list[NamedItem], cell: list[text], by_last_steps: bool) → NamedItem? = (
+  match first(each item ∈ items where item.steps = cell · item)
+  | none → first(each item ∈ items where by_last_steps ∧ ends_with_steps(item.steps, cell) · item)
+  | @whole → whole
+)
+  rule the_whole_name_wins_over_a_last_step must when (∃ item ∈ items · item.steps = cell) then (
+    result ≠ none ∧ result.steps = cell
+  )
+    via upto { size = 1 }
+
+fn split_steps(name: text, separator: text) → list[text] ∈ list[text] where (
+  self ≠ []
+  ∧ strings.join(self, separator) = name
+  ∧ (∀ step ∈ self · ¬ strings.contains(step, separator))
+)
+fn token_hash(tokens: list[text]) → ShortHash ∈ ShortHash
+fn named_item(file: ReadFile, item: NamedItem) → ReadItem = ReadItem {
+  name = ItemName { text = strings.join(item.steps, separator_of(file.path)) },
+  key = none,
+  hash = token_hash(item.tokens),
+  line = item.line
+}
+
+rule items_of_one_name_share_one_hash must then (
+  ∀ a, b ∈ FoundItem
+  · (
+    a.steps = b.steps
+    ⇒ (
+      merged([a, b], [])
+      = [NamedItem { steps = a.steps, line = a.line, tokens = a.tokens ++ b.tokens }]
+    )
+  )
+)

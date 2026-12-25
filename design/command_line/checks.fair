@@ -1,0 +1,82 @@
+# fair
+use std.cli
+use std.observed
+use language.base { CheckEnd, design_check_name }
+
+section checks
+
+pub type Limit = int where self > 0
+pub record CheckArgs {
+  dir: path = ".",
+  json: bool,
+  cut: bool,
+  work_limit: Limit?,
+  timeline_limit: Limit?,
+  name: text via cli.positional,
+  words: list[text] via cli.positional
+}
+
+record ProverLimits { work: Limit, points: Limit }
+const default_limits: ProverLimits = ProverLimits { work = 20_000_000, points = 2048 }
+fn prover_limits(work: Limit?, points: Limit?) → ProverLimits = ProverLimits {
+  work = match work | none → default_limits.work | @given_work → given_work,
+  points = match points | none → default_limits.points | @given_points → given_points
+}
+  rule each_option_sets_its_own_limit must then (
+    (work ≠ none ⇒ result.work = work) ∧ (points ≠ none ⇒ result.points = points)
+  )
+
+fn names_a_check(name: text, checks: set[text]?) → bool = (
+  match checks | none → false | @declared → trim(name) ∈ declared ∪ { design_check_name }
+)
+
+component jobs
+  via observed.outside
+fn call_reads(name: text, words: list[text]) → bool ∈ bool where (
+  trim(name) = design_check_name ∧ length(words) > 1 ⇒ ¬ self
+)
+  via observed.fact { of = jobs, source = "fair-run, CheckCall::read" }
+fn checked(name: text, words: list[text], limits: ProverLimits, checks: set[text]?) → Result[
+  CheckEnd,
+  Error
+] ∈ Result[CheckEnd, Error] where (
+  self is ok { @value } ∧ ¬ names_a_check(name, checks) ⇒ value is no_verdict
+)
+  via observed.fact { of = jobs, source = "fair-host, Jobs::check" }
+
+fn run_check(name: text, words: list[text], limits: ProverLimits, checks: set[text]?) → Result[
+  CheckEnd,
+  Error
+] = (
+  match call_reads(name, words)
+  | false → Result.err { error = Error.call }
+  | true → (
+    match limits ≠ default_limits ∧ trim(name) ≠ design_check_name
+    | true → Result.err { error = Error.said }
+    | false → checked(name, words, limits, checks)
+  )
+)
+  rule the_design_check_takes_one_scope must then (
+    trim(name) = design_check_name ∧ length(words) > 1 ⇒ result is err
+  )
+  rule a_call_that_reads_is_run_with_the_default_limits must then (
+    call_reads(name, words) ∧ limits = default_limits
+    ⇒ result = checked(name, words, limits, checks)
+  )
+  rule a_name_that_is_no_check_never_passes must then (
+    ¬ names_a_check(name, checks) ⇒ result ≠ Result.ok { value = CheckEnd.passed }
+  )
+  rule limits_go_only_with_the_design_check must then (
+    result is ok ∧ limits ≠ default_limits ⇒ trim(name) = design_check_name
+  )
+
+section printed_check
+
+record CheckLine { check: text, outcome: text }
+const check_line: template[CheckLine] = "{check}: {outcome}\n"
+pub fn check_text(check: text, outcome: text, excerpt: text) → text = (
+  match excerpt
+  | "" → check_line { check, outcome }
+  | _ → check_line { check, outcome } ++ excerpt ++ "\n"
+)
+  rule the_verdict_comes_first must then starts_with(result, check_line { check, outcome })

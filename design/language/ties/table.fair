@@ -20,7 +20,6 @@ fn parse_ties(raw: text) → Result[TiesTable, Unresolved] ∈ Result[TiesTable,
       } → ¬ is_supported_ties_header(first)
       | Result.ok { value = @table } → (
         is_supported_ties_header(first)
-        ∧ rows_have_unique_keys(rows_of(table.entries))
         ∧ length(rows_of(table.entries)) + length(table.unread) = length(data_lines)
         ∧ (∀ row ∈ rows_of(table.entries) · ¬ is_stamped_role(row.tie) ⇒ row.stamp = none)
         ∧ (
@@ -57,16 +56,11 @@ fn parse_ties(raw: text) → Result[TiesTable, Unresolved] ∈ Result[TiesTable,
               )
             )
             ⇒ (
-              ∃ kept ∈ rows_of(table.entries)
-              · (
-                key_of(kept.tie) = key_of(row.tie)
-                ∧ (
-                  (∀ bad ∈ table.unread · bad.why ≠ RowFault.repeated)
-                  ⇒ same_row(
-                    kept,
-                    Row { tie = row.tie, stamp = effective_stamp(row.tie, row.stamp) }
-                  )
-                )
+              match held_at(table.entries, key_of(row.tie))
+              | none → false
+              | @kept → (
+                (∀ bad ∈ table.unread · bad.why ≠ RowFault.repeated)
+                ⇒ kept = Held { tie = row.tie, stamp = effective_stamp(row.tie, row.stamp) }
               )
             )
           )
@@ -140,7 +134,7 @@ fn table_text(table: TiesTable) → text ∈ text where (
                   )
                   ∧ (
                     bad.after ≠ none
-                    ∧ bad.after ∈ row_keys(rows_of(table.entries))
+                    ∧ bad.after ∈ sets.keys(table.entries)
                     ∧ key_lt(bad.after, key_of(row.tie))
                     ⇒ sets.precedes(rest, bad.text, row_line_text(row))
                   )
@@ -623,16 +617,6 @@ fn table_pages_of(rows: set[Row], page: NodeKey) → set[(NodeKey, Cell)] = sets
 
 section ties_key_order
 
-fn key_of(tie: Tie) → TieKey = (
-  match tie.holder
-  | TieHolder.nothing { @file, @item } → TieKey.nothing { file, item }
-  | TieHolder.node { @key, @link } → TieKey.node { node = key, shape = link.inner }
-)
-
-fn key_node_role(key: TieKey) → (NodeKey, TieRole)?
-  | TieKey.nothing { etc } → none
-  | TieKey.node { @node, @shape } → (node, link_shape_role(shape))
-
 fn key_lt(left: TieKey, right: TieKey) → bool ∈ bool where (
   (left = right ⇒ ¬ self)
   ∧ (self ⇒ ¬ key_lt(right, left))
@@ -682,47 +666,6 @@ fn file_at_lt(left: FileAt, right: FileAt) → bool ∈ bool where (
   ∧ (left ≠ right ⇒ self ∨ file_at_lt(right, left))
 )
 
-fn rows_have_unique_keys(rows: set[Row]) → bool = (
-  ∀ left, right ∈ rows · key_of(left.tie) = key_of(right.tie) ⇒ left = right
-)
-fn same_row(left: Row, right: Row) → bool = left.tie = right.tie ∧ left.stamp = right.stamp
-fn same_rows(left: set[Row], right: set[Row]) → bool = (
-  (∀ a ∈ left · ∃ b ∈ right · same_row(a, b)) ∧ (∀ b ∈ right · ∃ a ∈ left · same_row(a, b))
-)
-fn well_keyed(entries: map[TieKey, Row]) → bool = (
-  ∀ key ∈ sets.keys(entries)
-  · match lookup(entries, key) | none → false | @row → key_of(row.tie) = key
-)
-type Rows = map[TieKey, Row] where well_keyed(self)
-fn rows_of(entries: Rows) → (set[Row] where rows_have_unique_keys(self)) = sets.union_all(
-  each key ∈ sets.keys(entries) · match lookup(entries, key) | none → {} | @row → { row }
-)
-fn keyed(rows: (set[Row] where rows_have_unique_keys(self))) → Rows ∈ Rows where (
-  rows_of(self) = rows
-)
-fn row_keys(rows: set[Row]) → set[TieKey] = each row ∈ rows · key_of(row.tie)
-
-fn edit_between(prior: TiesTable, after: TiesTable) → TiesEdit = TiesEdit {
-  added_rows = (
-    each row ∈ rows_of(after.entries)
-    where (match lookup(prior.entries, key_of(row.tie)) | none → true | @old → old.tie ≠ row.tie)
-    · row
-  ),
-  removed_rows = (
-    each old ∈ rows_of(prior.entries) where lookup(after.entries, key_of(old.tie)) = none · old
-  ),
-  stamped_rows = (
-    each row ∈ rows_of(after.entries)
-    where (
-      match lookup(prior.entries, key_of(row.tie))
-      | none → false
-      | @old → old.tie = row.tie ∧ old.stamp ≠ row.stamp
-    )
-    · row
-  )
-}
-  via cost.uses { n = length(rows_of(prior.entries)) + length(rows_of(after.entries)) }
-
 section ties_internal_types
 
 type Pos = int where self ≥ 1
@@ -745,8 +688,6 @@ enum TieHolder = node { key: NodeKey, link: Link } | nothing { file: FileAt, ite
 enum UnreadNamesKind = untagged | bracket
 enum LinkFaultKind = target | shape
 enum TieKey = nothing { file: FileAt, item: Cell } | node { node: NodeKey, shape: LinkShape }
-record Row { tie: Tie, stamp: Stamp?, line: Pos? = none }
-
 enum RowFault =
   | cells
   | stamp

@@ -202,30 +202,26 @@ pub opaque record TiesTable { entries: Rows, unread: list[UnreadRow] }
     )
   pub op test_tie_counts(self) → TestTieCounts = table_test_tie_counts(rows_of(self.entries))
 
-pub opaque record TiesEdit {
-  added_rows: set[Row],
-  removed_rows: set[Row],
-  stamped_rows: set[Row]
-} where rows_have_unique_keys(added_rows ∪ stamped_rows) ∧ rows_have_unique_keys(removed_rows)
+pub opaque record TiesEdit { added_rows: Rows, removed_rows: Rows, stamped_rows: Rows } where (
+  sets.disjoint(sets.keys(added_rows), sets.keys(stamped_rows))
+  ∧ sets.disjoint(sets.keys(removed_rows), sets.keys(added_rows) ∪ sets.keys(stamped_rows))
+)
   via cost.table
   pub op new() → TiesEdit = TiesEdit { added_rows = {}, removed_rows = {}, stamped_rows = {} }
   pub op between(prior: TiesTable, after: TiesTable) → TiesEdit = edit_between(prior, after)
     via cost.budget { within = TiesTable }
-  pub op is_empty(self) → bool = (
-    self.added_rows = {} ∧ self.removed_rows = {} ∧ self.stamped_rows = {}
-  )
-  pub op removed(self) → set[Tie] = each row ∈ self.removed_rows · row.tie
-  pub op written(self) → set[Tie] = each row ∈ self.added_rows · row.tie
-  pub op rows(self) → set[Tie] = each row ∈ self.removed_rows ∪ self.added_rows · row.tie
+  pub op is_empty(self) → bool = edit_keys(self) = {}
+  pub op removed(self) → set[Tie] = each row ∈ rows_of(self.removed_rows) · row.tie
+  pub op written(self) → set[Tie] = each row ∈ rows_of(self.added_rows) · row.tie
+  pub op rows(self) → set[Tie] = self.removed() ∪ self.written()
   pub op nodes(self) → set[NodeKey] = sets.union_all(
-    each row ∈ self.added_rows ∪ self.removed_rows
-    · match row.tie.node() | none → {} | @key → { key }
+    each tie ∈ self.rows() · match tie.node() | none → {} | @key → { key }
   )
     via restrict { callers = { "hosting.layers.host_layer_model" } }
   pub op within(self, keep: set[Tie]) → TiesEdit = TiesEdit {
-    added_rows = each row ∈ self.added_rows where row.tie ∈ keep · row,
-    removed_rows = each row ∈ self.removed_rows where row.tie ∈ keep · row,
-    stamped_rows = each row ∈ self.stamped_rows where row.tie ∈ keep · row
+    added_rows = only(self.added_rows, keys_tied(self.added_rows, keep)),
+    removed_rows = only(self.removed_rows, keys_tied(self.removed_rows, keep)),
+    stamped_rows = only(self.stamped_rows, keys_tied(self.stamped_rows, keep))
   }
     via restrict { callers = { "hosting.layers.host_layer_model" } }
 
@@ -237,7 +233,12 @@ pub opaque record TiesMeeting {
   theirs: TiesEdit,
   in_conflict: set[TieKey],
   groups: set[set[TieKey]]
-} where in_conflict ≠ {} ∧ (∀ k ∈ in_conflict · ∃ g ∈ groups · k ∈ g) ∧ (∀ g ∈ groups · g ≠ {})
+} where (
+  in_conflict ≠ {}
+  ∧ sets.union_all(groups) = in_conflict
+  ∧ {} ∉ groups
+  ∧ edit_keys(theirs) ⊆ in_conflict
+)
   pub op rows(self) → TiesEdit = self.theirs
   pub op standing(self, side: MergeSide) → TiesTable = meeting_standing(self, side)
   pub op marked(self, ours_label: Cell?, theirs_label: Cell?) → MarkedTable
@@ -488,16 +489,16 @@ section ties_editing_and_follow
 
 const heading_follow_rule: text = "starts with the old heading, or changes at most a third of it"
 
-pub opaque record TiesEditing { revision: TiedParts, edit: TiesEdit } where editing_delta_valid(
-  revision.table,
-  edit
+pub opaque record TiesEditing { revision: TiedParts, edit: TiesEdit } where (
+  editing_delta_valid(revision.table.entries, edit)
+  ∧ unlined(written_rows(edit)) = written_rows(edit)
 )
   via cost.table
   provides TieRows
-    op rows = each row ∈ editing_rows(rows_of(this.revision.table.entries), this.edit) · row.tie
-    op of_node = table_of_node(editing_rows(rows_of(this.revision.table.entries), this.edit), input)
+    op rows = each row ∈ rows_of(editing_rows(this.revision.table.entries, this.edit)) · row.tie
+    op of_node = table_of_node(rows_of(editing_rows(this.revision.table.entries, this.edit)), input)
     op pages_of = table_pages_of(
-      editing_rows(rows_of(this.revision.table.entries), this.edit),
+      rows_of(editing_rows(this.revision.table.entries, this.edit)),
       input
     )
   pub op `over`(revision: TiedParts) → TiesEditing = TiesEditing {
@@ -507,73 +508,73 @@ pub opaque record TiesEditing { revision: TiedParts, edit: TiesEdit } where edit
     via cost.budget
   pub op tie(self, tie: Tie) → Result[Fallen?, Failure] writes self.edit
     rule tie_applies_resolution must then tie_step_matches(
-      self.revision,
-      editing_rows(rows_of(self.revision.table.entries), self.edit),
+      tie_stands(self.revision, tie),
+      editing_rows(self.revision.table.entries, self.edit),
       tie,
-      editing_rows(rows_of(self.revision.table.entries), self.edit'),
+      editing_rows(self.revision.table.entries, self.edit'),
       result
     )
   pub op tie_ahead(self, tie: Tie) → Result[Fallen?, Failure] writes self.edit
-    rule tie_ahead_validates_or_resolves must then tie_ahead_step_matches(
-      self.revision,
-      editing_rows(rows_of(self.revision.table.entries), self.edit),
+    rule tie_ahead_validates_or_resolves must then tie_step_matches(
+      tie_ahead_stands(self.revision, tie),
+      editing_rows(self.revision.table.entries, self.edit),
       tie,
-      editing_rows(rows_of(self.revision.table.entries), self.edit'),
+      editing_rows(self.revision.table.entries, self.edit'),
       result
     )
   pub op untie(self, tie: Tie) → bool writes self.edit
     rule untie_removes_matching_row must then untie_step_matches(
-      editing_rows(rows_of(self.revision.table.entries), self.edit),
+      editing_rows(self.revision.table.entries, self.edit),
       tie,
-      editing_rows(rows_of(self.revision.table.entries), self.edit'),
+      editing_rows(self.revision.table.entries, self.edit'),
       result
     )
   pub op move_rows(self, moves: Moves) → Failure? writes self.edit
     via cost.uses {
       n = (
         length(rows_of(self.revision.table.entries))
-        + length(self.edit.added_rows)
+        + length(sets.keys(self.edit.added_rows))
         + length(moves.moved)
       )
     }
     via cost.budget { all = true }
     rule move_rows_applies_fixpoint must then move_step_matches(
       self.revision,
-      editing_rows(rows_of(self.revision.table.entries), self.edit),
+      editing_rows(self.revision.table.entries, self.edit),
       moves,
-      editing_rows(rows_of(self.revision.table.entries), self.edit'),
+      editing_rows(self.revision.table.entries, self.edit'),
       result
     )
   pub op restamp(self, agreed: map[NodeKey, ShortHash]) → Result[bool, Failure] writes self.edit
     via cost.uses {
       n = (
         length(rows_of(self.revision.table.entries))
-        + length(self.edit.added_rows)
+        + length(sets.keys(self.edit.added_rows))
         + length(sets.keys(self.revision.nodes))
       )
     }
     via cost.budget { all = true }
     rule restamp_updates_standing_stamps must then restamp_step_matches(
       self.revision,
-      editing_rows(rows_of(self.revision.table.entries), self.edit),
+      editing_rows(self.revision.table.entries, self.edit),
       agreed,
-      editing_rows(rows_of(self.revision.table.entries), self.edit'),
+      editing_rows(self.revision.table.entries, self.edit'),
       result
     )
   pub op restamp_same(self, was: map[NodeKey, ShortHash]) → bool writes self.edit
     via cost.uses {
       n = (
         length(rows_of(self.revision.table.entries))
-        + length(self.edit.added_rows)
+        + length(sets.keys(self.edit.added_rows))
         + length(sets.keys(self.revision.nodes))
       )
     }
     via cost.budget { all = true }
     rule restamp_same_moves_what_was_current must then restamp_same_matches(
       self.revision.nodes,
-      editing_rows(rows_of(self.revision.table.entries), self.edit),
+      editing_rows(self.revision.table.entries, self.edit),
       was,
-      editing_rows(rows_of(self.revision.table.entries), self.edit'),
+      editing_rows(self.revision.table.entries, self.edit'),
       result
     )
   pub op place_pages(
@@ -583,18 +584,18 @@ pub opaque record TiesEditing { revision: TiedParts, edit: TiesEdit } where edit
     headings: list[Cell]?
   ) → bool writes self.edit
     rule place_pages_replaces_and_follows must then place_pages_matches(
-      editing_rows(rows_of(self.revision.table.entries), self.edit),
+      editing_rows(self.revision.table.entries, self.edit),
       page,
       pages,
       headings,
-      editing_rows(rows_of(self.revision.table.entries), self.edit'),
+      editing_rows(self.revision.table.entries, self.edit'),
       result
     )
   pub op table(self) → TiesTable? = (
     match self.edit.is_empty()
     | true → none
     | false → TiesTable {
-      entries = keyed(editing_rows(rows_of(self.revision.table.entries), self.edit)),
+      entries = editing_rows(self.revision.table.entries, self.edit),
       unread = self.revision.table.unread
     }
   )

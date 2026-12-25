@@ -463,7 +463,7 @@ impl<'a> Lifting<'a> {
         }
     }
 
-    /// The op node, by its path from `design/`, of the method `name` of the trait `tr`: the one
+    /// The op node, by its path in the design folder, of the method `name` of the trait `tr`: the one
     /// this lift wrote, else the op a row ties that method to.
     pub(crate) fn op_of(&self, tr: &ItemKey, name: &CodeIdent) -> Option<NodePath> {
         let (member, _) =
@@ -520,7 +520,7 @@ impl<'a> Lifting<'a> {
     }
 
     /// The first node a row ties to `key` whose kind `fits`, with its file's folder and its path
-    /// from `design/`.
+    /// in the design folder.
     fn tied_node(
         &self,
         key: &ItemKey,

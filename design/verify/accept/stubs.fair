@@ -1,0 +1,66 @@
+# fair
+use std.clock
+use std.observed { observed }
+use std.graph
+use std.sets
+use language.code { LintLevel }
+
+section lints_before_the_bodies
+
+pub fn lint_tests_on_stubs(workspace: Workspace, tests: list[TestId]) → list[text] ∈ list[
+  text
+] where (
+  self = []
+  ⇔ (
+    integration_targets(tests) = {}
+    ∨ ¬ clippy_there(workspace.env)
+    ∨ (
+      builds_a_copy(workspace, tests)
+      ∧ (
+        ∀ target ∈ integration_targets(tests)
+        · lints_clean(workspace, stubs_of(workspace, tests), target)
+      )
+    )
+  )
+)
+
+fn builds_a_copy(workspace: Workspace, tests: list[TestId]) = (
+  copied(workspace, stubs_of(workspace, tests)) is ok
+)
+
+fn integration_targets(tests: list[TestId]) → set[(text, TestTarget)] = (
+  each held ∈ sets.set_of(tests) where held.target is test · (held.krate, held.target)
+)
+
+fn clippy_there(env: list[(text, text)]) → bool ∈ bool
+  via observed { of = cargo }
+
+fn lints_clean(workspace: Workspace, stubs: set[text], target: (text, TestTarget)) → bool ∈ bool
+  via observed { of = cargo }
+  via clock.limit { most = clippy_bound }
+
+fn needs_of(workspace: Workspace) → set[graph.edge[text]] ∈ set[graph.edge[text]]
+  via observed
+
+fn stubs_of(workspace: Workspace, tests: list[TestId]) → set[text] = graph.reach(
+  needs_of(workspace),
+  each target ∈ integration_targets(tests) · target.0
+)
+  rule each_tested_crate_is_a_stub must then (
+    ∀ target ∈ integration_targets(tests) · target.0 ∈ result
+  )
+
+enum SetBy = lint_table | stub_attribute
+
+fn relaxed(set_by: SetBy, lint: text, level: LintLevel) → LintLevel
+  | _, "unsafe_code", @level → level
+  | SetBy.lint_table, _, LintLevel.forbid → LintLevel.deny
+  | SetBy.lint_table, _, @level → level
+  | SetBy.stub_attribute, _, _ → LintLevel.allow
+  rule a_test_still_fails_each_lint_its_manifest_sets must when set_by = SetBy.lint_table then (
+    result = LintLevel.allow ⇔ level = LintLevel.allow
+  )
+  rule a_stub_may_allow_every_lint_but_unsafe_code must when lint ≠ "unsafe_code" then (
+    result ≠ LintLevel.forbid
+  )
+  rule unsafe_code_stays_as_the_author_set_it must when lint = "unsafe_code" then result = level

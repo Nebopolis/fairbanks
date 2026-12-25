@@ -1,0 +1,31 @@
+[package]
+name = "fair-propagate"
+description = "Each layer's clean and dirty units, and the shared files under .fair/"
+license = "AGPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The forms the carry record and the rows file are read into and printed from, the owner's one read of each.
+fair-form = { workspace = true }
+# Keys, paths, digests and finding kinds shared by records and open rows.
+fair-base = { workspace = true }
+# Deliverables, parts and holds read from a revision's design.
+fair-lang = { workspace = true }
+# Project revisions and snapshots read when building a stage's work.
+fair-project = { path = "../../repository/fair-project" }
+# The layer contract and target kinds whose stages propagate.
+fair-layer = { path = "../fair-layer" }
+# The ties table's rows a stage's units read and route by.
+fair-ties = { path = "../../code/fair-ties" }
+# A stage's work is a tree of parts, which tiles cut.
+fair-tiles = { path = "../fair-tiles" }
+# The open rows are saved and sent as their rows.
+serde = { workspace = true, features = ["std", "derive"] }
+# The schema of a row's id, where a call names one.
+schemars = { workspace = true, features = ["std"] }
+
+[lints]
+workspace = true

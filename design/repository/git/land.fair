@@ -20,7 +20,6 @@ enum LandStep =
   | unrestored
   | begun
   | undone
-  subset ended_unmoved = refused | stale | failed
   subset waits_for_undo = unrestored | begun
 
 enum StepEnd = done | stopped | refused
@@ -35,27 +34,43 @@ enum LandEvent =
 
 enum Unmoved = lost_race | git_failed
 
+enum Written = untouched | partly | whole
+
 record LandWrites {
   step: LandStep,
-  tracked: bool,
+  tracked: Written,
   files: bool,
   lines: bool,
-  refs: bool,
+  refs: Written,
   why: Unmoved
 }
 
 effect write_tracked writes tracked
-  rule the_two_way_checkout_moves_every_tracked_file must then tracked'
+  rule the_two_way_checkout_moves_every_tracked_file must then tracked' = Written.whole
+effect cut_tracked writes tracked
+  rule a_git_killed_in_its_checkout_leaves_files_half_moved must then (
+    tracked' ∈ { tracked, Written.partly }
+  )
 effect write_files writes files
   rule each_file_written_is_kept_for_the_restore must then files'
 effect write_lines writes lines
   rule each_line_added_is_kept_for_the_restore must then lines'
 effect write_refs writes refs
-  rule the_branch_moves_with_every_ref must then refs'
+  rule the_branch_moves_with_every_ref must then refs' = Written.whole
+effect cut_refs writes refs
+  rule a_transaction_that_fails_keeps_the_refs_it_moved must then (
+    refs' ∈ { Written.untouched, Written.partly }
+  )
 effect fail_for(cause: Unmoved) writes why
   rule a_land_remembers_why_it_did_not_move must then why' = cause
+effect cut_restore writes tracked, files, lines
+  rule a_restore_cut_short_leaves_any_part must then (files' ⇒ files) ∧ (lines' ⇒ lines)
 effect take_back_files writes tracked, files
-  rule the_checkout_goes_back_by_the_same_rule must then ¬ tracked' ∧ ¬ files'
+  rule a_checkout_cut_short_is_taken_back_too must then ¬ files' ∧ tracked' = Written.untouched
+effect take_back_what_is_known writes tracked, files
+  rule an_undo_may_leave_a_file_half_written_that_reads_as_an_edit must then (
+    ¬ files' ∧ (tracked' = Written.untouched ∨ (tracked = Written.partly ∧ tracked' = tracked))
+  )
 effect take_back_lines writes lines
   rule the_exclude_file_loses_what_it_gained must then ¬ lines'
 
@@ -68,7 +83,7 @@ machine land_steps over LandWrites.step on LandEvent initial checking terminal l
   moving_tracked on step_ended { @end }
     | end = StepEnd.done → moving_untracked do write_tracked
     | end = StepEnd.refused → refused
-    | else → restoring do fail_for(Unmoved.git_failed)
+    | else → restoring do cut_tracked, fail_for(Unmoved.git_failed)
   moving_untracked on step_ended { @end }
     | end = StepEnd.done → hiding do write_files
     | else → restoring do write_files, fail_for(Unmoved.git_failed)
@@ -78,40 +93,52 @@ machine land_steps over LandWrites.step on LandEvent initial checking terminal l
   moving_refs on refs_answered { @moved, @lost_race }
     | moved → landed do write_refs
     | lost_race → restoring do fail_for(Unmoved.lost_race)
-    | else → restoring do fail_for(Unmoved.git_failed)
+    | else → restoring do cut_refs, fail_for(Unmoved.git_failed)
   restoring on step_ended { @end }
     | end = StepEnd.done ∧ why = Unmoved.lost_race → stale do take_back_files, take_back_lines
     | end = StepEnd.done → failed do take_back_files, take_back_lines
-    | end = StepEnd.refused → unrestored
-    | else → begun
+    | end = StepEnd.refused → unrestored do cut_tracked
+    | else → begun do cut_restore
   moving_refs on process_ended { @refs_moved }
     | refs_moved → landed do write_refs
-    | else → begun
-  moving_tracked, moving_untracked, hiding, restoring on process_ended → begun
+    | else → begun do cut_refs
+  checking on process_ended → begun
+  moving_tracked, restoring on process_ended → begun do cut_restore
+  moving_untracked on process_ended → begun do write_files
+  hiding on process_ended → begun do write_lines
   waits_for_undo on undo_asked { @end }
-    | end = StepEnd.done → undone do take_back_files
-    | else → stay
+    | end = StepEnd.done → undone do take_back_what_is_known
+    | else → stay do cut_restore
 
 rule nothing_is_written_before_the_checks_pass for land_steps must when (
   step ∈ { LandStep.checking, LandStep.moving_tracked }
-) then ¬ tracked ∧ ¬ files ∧ ¬ lines
+) then tracked = Written.untouched ∧ ¬ files ∧ ¬ lines
 rule the_tracked_files_move_first for land_steps must when step = moving_untracked then (
-  tracked ∧ ¬ files ∧ ¬ lines
+  tracked = Written.whole ∧ ¬ files ∧ ¬ lines
 )
 rule the_lines_come_after_the_files_they_hide for land_steps must when step = hiding then (
-  tracked ∧ files ∧ ¬ lines
+  tracked = Written.whole ∧ files ∧ ¬ lines
 )
-rule the_checkout_is_ready_before_a_ref_moves for land_steps must when step = moving_refs then (
-  tracked ∧ files ∧ lines
+rule the_checkout_is_ready_before_a_ref_moves for land_steps must when (
+  step = moving_refs ∨ (step = restoring ∧ why = Unmoved.lost_race)
+) then tracked = Written.whole ∧ files ∧ lines
+rule refs_move_last_and_only_in_a_land for land_steps must then (
+  (refs = Written.whole ⇔ step = landed)
+  ∧ (
+    refs = Written.partly
+    ⇒ (
+      step ∈ { LandStep.failed, LandStep.unrestored, LandStep.begun, LandStep.undone }
+      ∨ (step = restoring ∧ why = Unmoved.git_failed)
+    )
+  )
 )
-rule refs_move_last_and_only_in_a_land for land_steps must then refs ⇔ step = landed
 rule a_landed_branch_has_its_files_beside_it for land_steps must when step = landed then (
-  tracked ∧ files ∧ lines
+  tracked = Written.whole ∧ files ∧ lines
 )
-rule a_land_that_ended_unmoved_left_nothing for land_steps must when (
-  step ∈ LandStep.ended_unmoved
-) then ¬ tracked ∧ ¬ files ∧ ¬ lines
-rule an_undone_land_left_no_file for land_steps must when step = undone then ¬ tracked ∧ ¬ files
+rule a_refused_or_stale_land_leaves_nothing_written for land_steps must when (
+  step ∈ { LandStep.refused, LandStep.stale }
+) then ¬ files ∧ ¬ lines ∧ tracked = Written.untouched
+rule a_failed_land_leaves_nothing_written_and_an_undone_one_no_whole_checkout for land_steps must when step ∈ { LandStep.failed, LandStep.undone } then ¬ files ∧ tracked ≠ Written.whole ∧ (step = failed ⇒ ¬ lines ∧ tracked = Written.untouched)
 rule only_an_undo_settles_a_land_left_begun for land_steps must when (
   step ∈ LandStep.waits_for_undo ∧ step' ∉ LandStep.waits_for_undo
 ) then step' = undone
@@ -143,7 +170,7 @@ fn in_the_way(repo: Repo, changes: Diff) → list[RepoPath] ∈ list[RepoPath] w
             ∧ (path_covers(w, p) ∨ path_covers(p, w))
           )
         )
-        ∧ ¬ (lookup(changes, p) ≠ none ∧ worktree_blob(repo, p) = blob_of(lookup(changes, p)))
+        ∧ ¬ (lookup(changes, p) ≠ none ∧ lookup(repo.worktree, p) = lookup(changes, p))
       )
       · p
     )
@@ -174,22 +201,27 @@ section gits_two_way_checkout
 
 fn is_brought(repo: Repo, was: TreeFiles, changes: Diff, path: RepoPath) → bool = (
   lookup(changes, path) ≠ none
-  ∧ blob_of(lookup(repo.index, path)) = blob_of(lookup(was, path))
-  ∧ worktree_blob(repo, path) = blob_of(lookup(changes, path))
+  ∧ lookup(repo.index, path) = lookup(was, path)
+  ∧ lookup(repo.worktree, path) = lookup(changes, path)
 )
 
 fn is_persons(repo: Repo, was: TreeFiles, changes: Diff, path: RepoPath) → bool = (
   path ∈ sets.keys(changes)
   ∧ (
-    blob_of(lookup(repo.index, path)) ≠ blob_of(lookup(was, path))
+    lookup(repo.index, path) ≠ lookup(was, path)
     ∨ lookup(repo.worktree, path) ≠ lookup(repo.index, path)
   )
   ∧ ¬ is_brought(repo, was, changes, path)
 )
 
+fn is_written_over(repo: Repo, was: TreeFiles, path: RepoPath) → bool = (
+  path ∉ sets.keys(repo.worktree) ∧ lookup(repo.index, path) = lookup(was, path)
+)
+
 fn is_blocked(repo: Repo, was: TreeFiles, changes: Diff, path: RepoPath) → bool = (
   is_persons(repo, was, changes, path)
-  ∧ blob_of(lookup(repo.index, path)) ≠ blob_of(lookup(changes, path))
+  ∧ ¬ is_written_over(repo, was, path)
+  ∧ lookup(repo.index, path) ≠ lookup(changes, path)
 )
 
 fn is_clear(repo: Repo, was: TreeFiles, changes: Diff) → bool = ¬ (
@@ -200,23 +232,51 @@ fn two_way(repo: Repo, was: TreeFiles, changes: Diff) → TreeFiles ∈ TreeFile
   (
     ∀ p ∈ sets.keys(changes)
     · (
-      match is_persons(repo, was, changes, p)
+      match is_persons(repo, was, changes, p) ∧ ¬ is_written_over(repo, was, p)
       | true → (
-        lookup(self, p) = lookup(repo.worktree, p)
-        ∨ worktree_blob(repo, p) = blob_of(lookup(was, p))
+        lookup(self, p) = lookup(repo.worktree, p) ∨ lookup(repo.worktree, p) = lookup(was, p)
       )
-      | false → lookup(self, p) = lookup(changes, p)
+      | false → (
+        match is_brought(repo, was, changes, p)
+        | true → lookup(self, p) = lookup(repo.worktree, p)
+        | false → lookup(self, p) = lookup(changes, p)
+      )
     )
   )
   ∧ (
     ∀ p ∈ sets.keys(repo.worktree) ∪ sets.keys(self)
-    · p ∉ sets.keys(changes) ⇒ lookup(self, p) = lookup(repo.worktree, p)
+    · (
+      p ∉ sets.keys(changes)
+      ⇒ (
+        lookup(self, p)
+        = (match gives_way(changes, p) | true → none | false → lookup(repo.worktree, p))
+      )
+    )
   )
 )
   via fact { of = git, source = "git-read-tree(1)" }
 
-fn refused_by_git(repo: Repo, was: TreeFiles, changes: Diff, refusal: Refusal) → bool = (
-  refusal.refuser is Refuser.checkout ∧ (∀ p ∈ refusal.refused · is_persons(repo, was, changes, p))
+fn refused_by_git(
+  prior: Repo,
+  later: Repo,
+  changes: Diff,
+  half: set[RepoPath],
+  refusal: Refusal
+) → bool = (
+  refusal.refuser is Refuser.checkout
+  ∧ sets.set_of(refusal.refused) ⊆ sets.keys(changes)
+  ∧ later.exclude = prior.exclude
+  ∧ (
+    ∀ p ∈ sets.keys(prior.index) ∪ sets.keys(later.index)
+    · blob_of(lookup(later.index, p)) = blob_of(lookup(prior.index, p))
+  )
+  ∧ (
+    ∀ p ∈ sets.keys(prior.worktree) ∪ sets.keys(later.worktree)
+    · (
+      lookup(later.worktree, p) = lookup(prior.worktree, p)
+      ∨ (p ∈ half ∧ lookup(later.worktree, p) = lookup(changes, p))
+    )
+  )
 )
 
 section how_a_land_ends
@@ -231,16 +291,45 @@ fn land_lines(prior: Repo, land: Land) → list[text] = excluded(
   each r ∈ land.exclude · exclude_line(r.kind)
 )
 
-fn undone_to(prior: Repo, later: Repo, files: list[FileMove]) → bool = (
-  later.index = prior.index
-  ∧ later.exclude = prior.exclude
+fn is_staged_alike(repo: Repo, changes: Diff, path: RepoPath) → bool = (
+  path ∈ sets.keys(changes)
+  ∧ lookup(repo.index, path) = lookup(changes, path)
+  ∧ lookup(repo.worktree, path) = lookup(changes, path)
+)
+
+fn goes_to_onto(prior: Repo, land: Land, path: RepoPath) → bool = (
+  is_staged_alike(prior, land_changes(prior, land), path)
+  ∨ (path ∈ sets.keys(land_changes(prior, land)) ∧ path ∉ sets.keys(prior.worktree))
+  ∨ (path ∈ sets.keys(prior.index) ∧ gives_way(land_changes(prior, land), path))
+)
+
+fn undone_to(prior: Repo, later: Repo, land: Land) → bool = (
+  later.exclude = prior.exclude
+  ∧ (
+    ∀ p ∈ sets.keys(prior.index) ∪ sets.keys(later.index)
+    · (
+      blob_of(lookup(later.index, p)) = blob_of(lookup(prior.index, p))
+      ∨ (
+        goes_to_onto(prior, land, p)
+        ∧ lookup(later.index, p) = lookup(held_files(prior, tree_of_commit(prior, land.onto)), p)
+      )
+    )
+  )
   ∧ (
     ∀ p ∈ sets.keys(prior.worktree) ∪ sets.keys(later.worktree)
     · (
       lookup(later.worktree, p) = lookup(prior.worktree, p)
       ∨ (
-        ∃ m ∈ files
-        · m.path = p ∧ worktree_blob(prior, p) ∈ m.earlier ∧ lookup(later.worktree, p) = m.was
+        goes_to_onto(prior, land, p)
+        ∧ lookup(later.worktree, p) = lookup(held_files(prior, tree_of_commit(prior, land.onto)), p)
+      )
+      ∨ (
+        ∃ m ∈ land.files
+        · (
+          m.path = p
+          ∧ (worktree_blob(prior, p) ∈ m.earlier ∨ worktree_blob(prior, p) = blob_of(m.was))
+          ∧ lookup(later.worktree, p) = m.was
+        )
       )
     )
   )
@@ -250,19 +339,57 @@ fn no_edit_lost(prior: Repo, later: Repo, land: Land) → bool = (
   ∀ p ∈ sets.keys(prior.worktree)
   · (
     p ∈ sets.set_of(edited_moves(prior, land.files))
-    ∨ is_persons(
-      prior,
-      held_files(prior, tree_of_commit(prior, land.onto)),
-      land_changes(prior, land),
-      p
+    ∨ (
+      is_persons(
+        prior,
+        held_files(prior, tree_of_commit(prior, land.onto)),
+        land_changes(prior, land),
+        p
+      )
+      ∧ ¬ is_staged_alike(prior, land_changes(prior, land), p)
     )
-    ∨ (p ∉ sets.keys(land_changes(prior, land)) ∧ ¬ (∃ m ∈ land.files · m.path = p))
+    ∨ (
+      p ∉ sets.keys(land_changes(prior, land))
+      ∧ ¬ (p ∈ sets.keys(prior.index) ∧ gives_way(land_changes(prior, land), p))
+      ∧ ¬ (∃ m ∈ land.files · m.path = p)
+    )
     ⇒ lookup(later.worktree, p) = lookup(prior.worktree, p)
   )
 )
 
 fn checkout_kept(prior: Repo, later: Repo) → bool = (
   later.worktree = prior.worktree ∧ later.index = prior.index ∧ later.exclude = prior.exclude
+)
+
+fn rest_kept(prior: Repo, later: Repo) → bool = (
+  kept_all(prior.commits, later.commits)
+  ∧ kept_all(prior.trees, later.trees)
+  ∧ kept_all(prior.blobs, later.blobs)
+  ∧ later.linked = prior.linked
+  ∧ later.check_checkouts = prior.check_checkouts
+)
+
+fn spares_edits(
+  prior: Repo,
+  later: Repo,
+  was: TreeFiles,
+  changes: Diff,
+  files: list[FileMove],
+  half: set[RepoPath]
+) → bool = (
+  later.exclude = prior.exclude
+  ∧ (
+    ∀ p ∈ sets.keys(prior.worktree)
+    · (
+      (is_persons(prior, was, changes, p) ∧ ¬ is_written_over(prior, was, p) ∧ p ∉ half)
+      ∨ (
+        p ∉ sets.keys(changes)
+        ∧ ¬ gives_way(changes, p)
+        ∧ ¬ (∃ m ∈ files · m.path = p ∧ held(m, worktree_blob(prior, p)) = Held.was)
+      )
+      ⇒ lookup(later.worktree, p) = lookup(prior.worktree, p)
+    )
+  )
 )
 
 fn land_moved(prior: Repo, later: Repo, land: Land, end: Landing[none]) → bool = (
@@ -289,21 +416,20 @@ fn land_moved(prior: Repo, later: Repo, land: Land, end: Landing[none]) → bool
       )
     )
   )
-  | Landing.refused { @refusal } → (
-    refused_by_git(
-      prior,
-      held_files(prior, tree_of_commit(prior, land.onto)),
-      land_changes(prior, land),
-      refusal
-    )
-    ∧ checkout_kept(prior, later)
+  | Landing.refused { @refusal } → refused_by_git(
+    prior,
+    later,
+    land_changes(prior, land),
+    {},
+    refusal
   )
   | Landing.stale → (
-    refs_moved(prior.refs, branch_moves(land)) = RefsMoved.stale
-    ∧ undone_to(prior, later, land.files)
+    refs_moved(prior.refs, branch_moves(land)) = RefsMoved.stale ∧ undone_to(prior, later, land)
   )
   | Landing.unrestored { @refusal } → (
-    refusal.refuser is Refuser.checkout ∧ later.exclude = land_lines(prior, land)
+    later.exclude ∈ { prior.exclude, land_lines(prior, land) }
+    ∧ later.head.branch = prior.head.branch
+    ∧ some_moved(prior.refs, branch_moves(land), later.refs)
   )
 )
 
@@ -317,7 +443,7 @@ fn land_made(
   land: Land,
   result: Result[Landing[none], GitError]
 ) → bool = (
-  (¬ (result is Result.ok { value = Landing.landed { etc } }) ⇒ refs_and_head_kept(prior, later))
+  rest_kept(prior, later)
   ∧ no_edit_lost(prior, later, land)
   ∧ (
     prior.head.commit = land.onto ∧ land.change ∉ sets.keys(prior.commits)
@@ -325,13 +451,58 @@ fn land_made(
   )
   ∧ (
     match result
-    | Result.err { etc } → true
+    | Result.err { etc } → land_failed(prior, later, land)
     | Result.ok { value = @end } → (
-      match land_checked(prior, land)
-      | Landing.landed { etc } → land_moved(prior, later, land, end)
-      | @other → end = other ∧ later = prior
+      (end is Landing.stale ∨ end is Landing.refused ⇒ refs_and_head_kept(prior, later))
+      ∧ (
+        match land_checked(prior, land)
+        | Landing.landed { etc } → land_moved(prior, later, land, end)
+        | @other → end = other ∧ later = prior
+      )
     )
   )
+)
+
+fn land_failed(prior: Repo, later: Repo, land: Land) → bool = (
+  later.head.branch = prior.head.branch
+  ∧ some_moved(prior.refs, branch_moves(land), later.refs)
+  ∧ later.exclude ∈ { prior.exclude, land_lines(prior, land) }
+  ∧ (
+    ∀ p ∈ sets.keys(prior.index) ∪ sets.keys(later.index)
+    · (
+      p ∉ sets.keys(land_changes(prior, land)) ∧ ¬ gives_way(land_changes(prior, land), p)
+      ⇒ lookup(later.index, p) = lookup(prior.index, p)
+    )
+  )
+)
+
+section a_checkout_git_left_half_moved
+
+fn half_moved(repo: Repo, change: TreeFiles, back: TreeFiles) → set[RepoPath] = (
+  each p ∈ sets.keys(files_diff(back, change))
+  where (
+    lookup(repo.index, p) = lookup(back, p)
+    ∧ lookup(repo.worktree, p) ≠ lookup(back, p)
+    ∧ (p ∉ sets.keys(repo.worktree) ∨ lookup(repo.worktree, p) = lookup(change, p))
+  )
+  · p
+)
+
+fn beside_the_half(repo: Repo, change: TreeFiles, back: TreeFiles) → set[RepoPath] = (
+  each p ∈ sets.keys(files_diff(back, change))
+  where (
+    lookup(repo.index, p) = lookup(back, p)
+    ∧ p ∈ sets.keys(repo.worktree)
+    ∧ lookup(repo.worktree, p) ≠ lookup(back, p)
+    ∧ lookup(repo.worktree, p) ≠ lookup(change, p)
+    ∧ half_moved(repo, change, back) ≠ {}
+  )
+  · p
+)
+
+fn put_back(half: set[RepoPath], back: TreeFiles, files: TreeFiles) → TreeFiles ∈ TreeFiles where (
+  ∀ p ∈ half ∪ sets.keys(files) ∪ sets.keys(self)
+  · lookup(self, p) = (match p ∈ half | true → lookup(back, p) | false → lookup(files, p))
 )
 
 fn undone_worktree(
@@ -340,8 +511,35 @@ fn undone_worktree(
   back: TreeFiles,
   files: list[FileMove]
 ) → TreeFiles = moved_worktree(
-  two_way(repo, change, files_diff(change, back)),
+  put_back(half_moved(repo, change, back), back, two_way(repo, change, files_diff(change, back))),
   each m ∈ files · move_undone(m)
+)
+
+fn undo_refused(
+  prior: Repo,
+  later: Repo,
+  change: TreeFiles,
+  back: TreeFiles,
+  refusal: Refusal
+) → bool = (
+  match refusal.refuser
+  | Refuser.edited → (
+    checkout_kept(prior, later)
+    ∧ sets.set_of(refusal.refused) = beside_the_half(prior, change, back)
+    ∧ refusal.refused ≠ []
+  )
+  | Refuser.in_the_way → (
+    later.index = prior.index
+    ∧ refusal.refused ≠ []
+    ∧ sets.set_of(refusal.refused) ⊆ sets.set_of(in_the_way(prior, files_diff(change, back)))
+  )
+  | Refuser.checkout { etc } → refused_by_git(
+    prior,
+    later,
+    files_diff(change, back),
+    half_moved(prior, change, back),
+    refusal
+  )
 )
 
 fn land_undone(
@@ -353,18 +551,34 @@ fn land_undone(
   result: Result[Refusal?, GitError]
 ) → bool = (
   refs_and_head_kept(prior, later)
+  ∧ rest_kept(prior, later)
+  ∧ spares_edits(
+    prior,
+    later,
+    held_files(prior, change),
+    files_diff(held_files(prior, change), held_files(prior, tree_of_commit(prior, onto))),
+    each m ∈ files · move_undone(m),
+    half_moved(prior, held_files(prior, change), held_files(prior, tree_of_commit(prior, onto)))
+  )
   ∧ (
     match result
     | Result.err { etc } → true
     | Result.ok { value = @refusal } → (
       match refusal
       | none → (
-        later.index
-        = changed_files(
-          prior.index,
-          files_diff(held_files(prior, change), held_files(prior, tree_of_commit(prior, onto)))
+        beside_the_half(
+          prior,
+          held_files(prior, change),
+          held_files(prior, tree_of_commit(prior, onto))
         )
-        ∧ later.exclude = prior.exclude
+        = {}
+        ∧ (
+          later.index
+          = changed_files(
+            prior.index,
+            files_diff(held_files(prior, change), held_files(prior, tree_of_commit(prior, onto)))
+          )
+        )
         ∧ is_clear(
           prior,
           held_files(prior, change),
@@ -380,14 +594,12 @@ fn land_undone(
           )
         )
       )
-      | @said → (
-        refused_by_git(
-          prior,
-          held_files(prior, change),
-          files_diff(held_files(prior, change), held_files(prior, tree_of_commit(prior, onto))),
-          said
-        )
-        ∧ checkout_kept(prior, later)
+      | @said → undo_refused(
+        prior,
+        later,
+        held_files(prior, change),
+        held_files(prior, tree_of_commit(prior, onto)),
+        said
       )
     )
   )

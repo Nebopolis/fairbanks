@@ -1,0 +1,394 @@
+# fair
+use std.observed { observed }
+use std.sets
+use hosting.layers.propagate { LayerUnit }
+use language.base { BlobId, CommitOrigin, ModelName, NonNeg, RepoPath, Speaker }
+use repository.project { ViewCommit }
+
+section work_the_job_owes
+
+type OwedId = int where self ≥ 1
+
+enum Origin = fix | call | edit | look | discovery | pass | queued
+
+const planned_first: list[Origin] = [
+  Origin.fix,
+  Origin.call,
+  Origin.edit,
+  Origin.look,
+  Origin.discovery,
+  Origin.pass,
+  Origin.queued
+]
+
+record Rerun {
+  layers: list[text],
+  paths: list[RepoPath],
+  span: list[RepoPath],
+  stale: bool,
+  unforced: bool,
+  base: ViewCommit?,
+  applies: RowId?,
+  model: ModelName?,
+  asked_by: Speaker?
+}
+
+record HandEdited { path: RepoPath, origin: CommitOrigin }
+
+record Discovery {
+  owner: LayerUnit,
+  path: RepoPath,
+  blob: BlobId,
+  source: ViewCommit,
+  through: ViewCommit?
+}
+  op repeats(self, earlier: Discovery) → bool = (
+    self.owner = earlier.owner
+    ∧ self.path = earlier.path
+    ∧ self.blob = earlier.blob
+    ∧ (self.source = earlier.source ∨ earlier.through = self.source)
+  )
+
+rule r_a_retried_discovery_is_asked_once must then (
+  ∀ found ∈ Discovery · found.repeats(found) ∧ found.repeats(Discovery { ...found, through = none })
+)
+
+enum Ask =
+  | import
+  | carry
+  | discovery { found: Discovery }
+  | back { edits: list[HandEdited], rows: bool }
+  | fresh
+  | run { asks: Rerun }
+  | fix { woke: set[LayerUnit] }
+  | pass
+  op carries_edit(self) → bool = self = Ask.carry ∨ self is back ∨ self = Ask.fresh
+  op lands_accepted(self) → bool = self = Ask.carry ∨ self is run ∨ self is fix
+
+fn lands_in_part(ask: Ask, any_accepted: bool) → StateFoundKind? = (
+  match (ask.lands_accepted(), any_accepted)
+  | (false, _) → StateFoundKind.lands_whole
+  | (true, false) → StateFoundKind.none_accepted
+  | (true, true) → none
+)
+
+rule r_a_persons_edits_land_whole must then (
+  ∀ ask ∈ Ask · ask.carries_edit() ∧ ask ≠ Ask.carry ⇒ lands_in_part(ask, true) ≠ none
+)
+
+record EntryKey { origin: Origin, id: OwedId }
+
+enum Entry = plan { ask: Ask } | read_pass
+
+fn comes_before(a: EntryKey, b: EntryKey) = (
+  match (index(planned_first, a.origin), index(planned_first, b.origin))
+  | (@i, @j) when i ≠ none ∧ j ≠ none → i < j ∨ (i = j ∧ a.id < b.id)
+  | _ → false
+)
+
+record Owed { entries: map[EntryKey, Entry], last: NonNeg, fixed: set[LayerUnit] } where (
+  ∀ k ∈ sets.keys(entries) · k.id ≤ last
+)
+  op next(self) → EntryKey?
+    rule r_the_first_ask_is_planned must then (
+      match result
+      | none → sets.keys(self.entries) = {}
+      | @head → (
+        head ∈ sets.keys(self.entries)
+        ∧ (∀ k ∈ sets.keys(self.entries) · k = head ∨ comes_before(head, k))
+      )
+    )
+  op pass_owed(self) → EntryKey?
+    rule r_the_owed_pass_is_found must then (
+      match result
+      | none → (∀ k ∈ sets.keys(self.entries) · k.origin ≠ Origin.pass)
+      | @pass → pass ∈ sets.keys(self.entries) ∧ pass.origin = Origin.pass
+    )
+
+effect owe(queue: Owed, origin: Origin, entry: Entry) → OwedId writes queue.entries, queue.last
+  rule r_an_ask_waits_behind_its_own must then (
+    result = queue.last + 1
+    ∧ queue.last' = result
+    ∧ (
+      ∀ k ∈ EntryKey
+      · (
+        match k = EntryKey { origin, id = result }
+        | true → lookup(queue.entries', k) = entry
+        | false → lookup(queue.entries', k) = lookup(queue.entries, k)
+      )
+    )
+  )
+
+effect began(
+  queue: Owed,
+  key: EntryKey,
+  ask: Ask,
+  batches: NonNeg
+) writes queue.entries, queue.fixed
+  rule r_only_fixes_in_a_row_add_up must then (
+    match ask | fix { @woke } → queue.fixed' = queue.fixed ∪ woke | _ → queue.fixed' = {}
+  )
+  rule r_a_begun_ask_leaves must then (
+    ∀ k ∈ EntryKey
+    · (
+      match k = key
+      | true → (
+        match ask = Ask.pass ∧ batches_left(batches) > 0
+        | true → lookup(queue.entries', k) = Entry.plan { ask = Ask.pass }
+        | false → lookup(queue.entries', k) = none
+      )
+      | false → lookup(queue.entries', k) = lookup(queue.entries, k)
+    )
+  )
+
+record Change { id: ChangeId, owed: EntryKey, ask: Ask, parent: ViewCommit, model: ModelName? }
+
+fn place_again(aside: Change, pass_owed: EntryKey?) → EntryKey = (
+  match (aside.ask, pass_owed) | (Ask.pass, @k) when k ≠ none → k | _ → aside.owed
+)
+
+effect again(queue: Owed, aside: Change) writes queue.entries
+  rule r_an_aside_returns_to_its_place must then (
+    ∀ k ∈ EntryKey
+    · (
+      match k = place_again(aside, queue.pass_owed())
+      | true → (
+        lookup(queue.entries', k)
+        = (match aside.ask | Ask.pass → Entry.read_pass | @ask → Entry.plan { ask })
+      )
+      | false → lookup(queue.entries', k) = lookup(queue.entries, k)
+    )
+  )
+
+effect owe_pass(queue: Owed) → OwedId writes queue.entries, queue.last
+  rule r_a_pass_owed_twice_is_read_once must then (
+    match queue.pass_owed()
+    | none → (
+      result = queue.last + 1
+      ∧ queue.last' = result
+      ∧ (
+        ∀ k ∈ EntryKey
+        · (
+          match k = EntryKey { origin = Origin.pass, id = result }
+          | true → lookup(queue.entries', k) = Entry.read_pass
+          | false → lookup(queue.entries', k) = lookup(queue.entries, k)
+        )
+      )
+    )
+    | @pass → (
+      result = pass.id
+      ∧ queue.last' = queue.last
+      ∧ (
+        ∀ k ∈ EntryKey
+        · (
+          match k = pass
+          | true → lookup(queue.entries', k) = Entry.read_pass
+          | false → lookup(queue.entries', k) = lookup(queue.entries, k)
+        )
+      )
+    )
+  )
+
+effect followed(queue: Owed, asks: list[Ask]) writes queue.entries, queue.last
+  rule r_a_follow_replaces_only_the_edits_asks must then (
+    queue.last' = queue.last + length(asks)
+    ∧ (
+      ∀ i ∈ 0 .. length(asks) - 1
+      · (
+        match nth(asks, i)
+        | none → true
+        | @ask → (
+          lookup(queue.entries', EntryKey { origin = Origin.edit, id = queue.last + 1 + i })
+          = Entry.plan { ask }
+        )
+      )
+    )
+    ∧ (
+      ∀ k ∈ EntryKey
+      · (
+        match k.origin
+        | Origin.edit → k.id ≤ queue.last ⇒ lookup(queue.entries', k) = none
+        | _ → lookup(queue.entries', k) = lookup(queue.entries, k)
+      )
+    )
+  )
+
+fn asks_of_a_follow(
+  removed_outputs: bool,
+  edits: list[HandEdited],
+  rows: bool,
+  design_or_table_moved: bool
+) → list[Ask] = (
+  (match removed_outputs | true → [Ask.fresh] | false → [])
+  ++ (match edits ≠ [] ∨ rows | true → [Ask.back { edits, rows }] | false → [])
+  ++ (match edits ≠ [] ∨ rows ∨ design_or_table_moved | true → [Ask.carry] | false → [])
+)
+
+rule r_what_a_back_leaves_is_carried_forward must then (
+  ∀ edits ∈ list[HandEdited]
+  · (
+    ∀ removed, rows, moved ∈ bool
+    · edits ≠ [] ∨ rows ⇒ Ask.carry ∈ asks_of_a_follow(removed, edits, rows, moved)
+  )
+)
+
+pub enum NoChange = no_task | unscoped | no_batch | unread
+
+record Planning {
+  design_reads: bool,
+  scope_named: bool,
+  is_pass: bool,
+  has_a_batch_or_a_decision: bool,
+  has_work: bool
+}
+
+fn plans_nothing(at: Planning) → NoChange? = (
+  match (at.design_reads, at.scope_named, ¬ at.is_pass ∨ at.has_a_batch_or_a_decision, at.has_work)
+  | (false, _, _, _) → NoChange.unread
+  | (_, false, _, _) → NoChange.unscoped
+  | (_, _, false, _) → NoChange.no_batch
+  | (_, _, _, false) → NoChange.no_task
+  | _ → none
+)
+
+rule r_only_a_plan_with_work_on_a_design_that_reads_begins_a_change must then (
+  ∀ at ∈ Planning
+  · (
+    (plans_nothing(at) = none ⇒ at.design_reads ∧ at.scope_named ∧ at.has_work)
+    ∧ (¬ at.design_reads ⇒ plans_nothing(at) = NoChange.unread)
+  )
+)
+
+const PASS_CHANGE_BATCHES: (int where self ≥ 1) = 4
+
+fn batches_left(batches: NonNeg) → NonNeg = max b ∈ { 0, batches - PASS_CHANGE_BATCHES } · b
+
+rule r_a_pass_ends must then ∀ batches ∈ NonNeg · batches > 0 ⇒ batches_left(batches) < batches
+
+rule r_every_origin_has_its_turn must then ∀ o ∈ Origin · o ∈ planned_first
+
+rule r_one_ask_is_first must then ∀ a, b ∈ EntryKey · comes_before(a, b) ⇒ ¬ comes_before(b, a)
+
+section settle
+
+enum Settling = unsettled | checking | settled
+
+record LookWork {
+  settle: Settling,
+  owing: bool,
+  asked: NonNeg,
+  heard: NonNeg,
+  failed: bool,
+  departs: set[RepoPath]
+} where heard ≤ asked
+
+var work: LookWork
+
+enum SettleEvent =
+  | checks_due { asks: (int where self ≥ 1) } via observed
+  | result_heard { of_tree: bool, repeats: bool, passed: bool } via observed
+  | checks_landed { rows_owed: bool, findings_moved: bool } via observed
+  | checks_fail { fix: bool, findings_moved: bool, rows_owed: bool } via observed
+  | tip_moved via observed
+  | commit_seen_past_tip via observed
+  | person_answered via observed
+
+effect ask_checks(asks: NonNeg) writes asked, heard, failed, owing
+  rule r_a_settle_starts_unheard must then asked' = asks ∧ heard' = 0 ∧ ¬ failed' ∧ ¬ owing'
+
+effect hear(passed: bool) writes heard, failed
+  rule r_one_more_heard must then heard' = heard + 1 ∧ (failed' ⇔ failed ∨ ¬ passed)
+
+effect stand(rows_owed: bool) writes owing
+  rule r_owing_noted must then owing' = rows_owed
+
+machine settle_moves over work.settle on SettleEvent initial unsettled otherwise stay
+  unsettled, checking, settled on checks_due { @asks } → checking do ask_checks(asks)
+  checking on result_heard { @of_tree, @repeats, @passed }
+    | of_tree ∧ ¬ repeats ∧ heard < asked → stay do hear(passed)
+    | else → stay
+  checking on checks_landed { @rows_owed, @findings_moved }
+    | heard < asked ∨ failed → stay
+    | findings_moved → unsettled
+    | else → settled do stand(rows_owed)
+  checking on checks_fail { @fix, @findings_moved, @rows_owed }
+    | heard < asked ∨ ¬ failed → stay
+    | fix ∨ findings_moved → unsettled
+    | else → settled do stand(rows_owed)
+  checking, settled on tip_moved, person_answered → unsettled
+  checking on commit_seen_past_tip → unsettled
+
+  rule r_a_tip_settles_only_on_every_check must when (
+    settle' = Settling.settled ∧ settle ≠ settle'
+  ) then heard = asked
+  rule r_a_failed_check_never_settles_as_a_pass must when checks_landed ∧ failed then (
+    settle' = settle
+  )
+  rule r_no_verdict_is_no_answer must when result_heard { of_tree = false } then heard' = heard
+  rule r_a_check_is_counted_once must when result_heard { repeats = true } then heard' = heard
+  rule r_a_settle_says_what_it_owes must when (
+    checks_landed { @rows_owed } ∧ settle' = Settling.settled ∧ settle ≠ settle'
+  ) then owing' = rows_owed
+  rule r_a_failed_settle_says_what_it_owes must when (
+    checks_fail { @rows_owed } ∧ settle' = Settling.settled ∧ settle ≠ settle'
+  ) then owing' = rows_owed
+  rule r_a_moved_tip_is_unsettled must when tip_moved then settle' = Settling.unsettled
+  rule r_a_settle_waits_for_the_run_moved_findings_owe must when (
+    checks_landed { findings_moved = true } ∨ checks_fail { findings_moved = true }
+  ) then settle' = Settling.settled ⇒ settle = Settling.settled
+
+section what_a_failed_settle_does
+
+fn settles_with(failed: set[LayerUnit], woken_by_fixes: set[LayerUnit]) → Ask? ∈ Ask? where (
+  match self
+  | none → failed ⊆ woken_by_fixes
+  | fix { @woke } → woke ≠ {} ∧ woke ⊆ failed ∖ woken_by_fixes
+  | _ → false
+)
+
+rule r_a_fix_that_did_not_help_is_not_run_again must then (
+  ∀ failed, woken ∈ set[LayerUnit]
+  · (
+    match settles_with(failed, woken)
+    | none → failed ⊆ woken
+    | @ask → ask is fix { woke = @woke } ∧ woke ≠ {} ∧ woke ∩ woken = {}
+  )
+)
+
+section what_a_departing_output_does
+
+rule r_a_follow_is_tried_once must then (
+  ∀ person_moved_last ∈ bool
+  · follows(person_moved_last, true) ∈ { Following.raise_row, Following.person_decides }
+)
+
+enum Following = back_again | code_again | raise_row | person_decides
+
+fn follows(person_moved_last: bool, followed_since_settle: bool) → Following
+  | true, false → Following.back_again
+  | true, true → Following.person_decides
+  | false, false → Following.code_again
+  | false, true → Following.raise_row
+
+rule r_a_calls_runs_go_in_the_order_asked must then (
+  ∀ origin ∈ Origin
+  · ∀ x, y ∈ OwedId · comes_before(EntryKey { origin, id = x }, EntryKey { origin, id = y }) ⇔ x < y
+)
+
+rule r_a_fix_goes_before_a_call_and_a_call_before_an_edit must then (
+  ∀ x, y ∈ OwedId
+  · (
+    comes_before(
+      EntryKey { origin = Origin.fix, id = x },
+      EntryKey { origin = Origin.call, id = y }
+    )
+    ∧ comes_before(
+      EntryKey { origin = Origin.call, id = x },
+      EntryKey { origin = Origin.edit, id = y }
+    )
+    ∧ comes_before(
+      EntryKey { origin = Origin.edit, id = x },
+      EntryKey { origin = Origin.queued, id = y }
+    )
+  )
+)
