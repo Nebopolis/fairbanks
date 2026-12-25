@@ -4,11 +4,14 @@
 //! evidence stands, and what a view shows of a row. A row's resolution to
 //! its code is fair-ties's, through [`fair_ties::TiesAt`].
 
-use fair_ties::{CodeAt, CodeRole, FileAt, Recorder, Tie, TiedParts, TiesTable};
+use std::collections::{BTreeMap, BTreeSet};
+
+use fair_ties::codes::TiesCode;
+use fair_ties::{CodeAt, CodeRole, FileAt, Recorder, Tie, TieRows as _, TiedParts, TiesTable};
 
 use crate::{ProjectAt, ProjectError, ProjectFailed, Settings};
-use fair_base::{CitedText, Files};
-use fair_lang::{Design, NodeName};
+use fair_base::{CitedText, Files, NodeKey, RowKey, StatedAt, StatedFinding, StatedSubject};
+use fair_lang::{Design, FindingCites, FindingWords, NodeName};
 use fair_lift::LiftTie;
 
 impl<'a> ProjectAt<'a> {
@@ -44,6 +47,46 @@ impl<'a> ProjectAt<'a> {
 }
 
 impl ProjectAt<'_> {
+    /// A gap for each node with a `tests` row whose reason names a statement the design does not hold, as after a rename. A gap fails no check.
+    pub(crate) fn reason_findings(&self) -> Vec<StatedFinding<FindingCites>> {
+        let mut named: BTreeMap<NodeKey, BTreeSet<&str>> = BTreeMap::new();
+        for tie in self.ties.rows() {
+            if let (Some(node), Ok(names)) = (tie.node(), tie.test_statements())
+                && !names.is_empty()
+            {
+                named.entry(node).or_default().extend(names);
+            }
+        }
+        if named.is_empty() {
+            return Vec::new();
+        }
+        let statements = self.design.derived_obligations(&BTreeSet::new());
+        let held: BTreeSet<&str> = statements.iter().map(|one| one.id.as_str()).collect();
+        (named.into_iter())
+            // A node that is gone too is `ties.gone`.
+            .filter(|(node, _)| self.design.node(*node).is_some())
+            .filter_map(|(node, names)| {
+                let missing: Vec<String> = (names.difference(&held))
+                    .map(|name| format!("`{name}`"))
+                    .collect();
+                if missing.is_empty() {
+                    return None;
+                }
+                let said = format!(
+                    "the reasons of its tests name what the design does not state: {}. `design obligations` lists what it states",
+                    missing.join(", "),
+                );
+                let text: FindingWords = fair_base::said!(CitedText::new().text(&said));
+                Some(StatedFinding::new(
+                    TiesCode::Misnamed.declared(),
+                    StatedAt::Node(node),
+                    StatedSubject::row(RowKey::of(&node)),
+                    text,
+                ))
+            })
+            .collect()
+    }
+
     /// The ties table with a `carries` row of each node `lifted` names, by
     /// the host, against this revision, replacing any fallen `carries` row of
     /// the same member on that node in the same deliverable; none where it is
