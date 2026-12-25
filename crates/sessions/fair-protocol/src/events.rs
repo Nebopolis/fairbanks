@@ -547,6 +547,13 @@ pub enum Told {
     Ruled(Ruling),
     /// Its turn ended without handing its task back this way.
     Unreturned(crate::Returns),
+    /// Its last hand-in call was refused as the answer to the call.
+    CallRefused {
+        /// The way it hands back, which names the call.
+        returns: crate::Returns,
+        /// What the call was answered with.
+        why: crate::Error,
+    },
     /// The job supervisor's turn ended while supervisor-actionable open events remain unresolved.
     SupervisorOpen(Vec<EventId>),
 }
@@ -561,6 +568,7 @@ impl Told {
             | Told::CheckEnded(_)
             | Told::Ruled(_)
             | Told::Unreturned(_)
+            | Told::CallRefused { .. }
             | Told::SupervisorOpen(_) => true,
         }
     }

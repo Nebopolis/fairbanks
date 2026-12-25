@@ -1108,7 +1108,7 @@ fn drive_initial_bodies_and_audit(story: &Story, host: &mut Host<'_>) {
         "Refine alpha return value",
         "Return 10 in pkg/src/alpha.rs",
     );
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(critic1.task, report)
@@ -1894,7 +1894,7 @@ fn drive_comments_audit_and_check_consolidator(story: &Story, host: &mut Host<'_
         .into_iter()
         .find(|s| task_whys(host, s.task).contains(&TaskWhy::Critic))
         .expect("comments critic pass 1");
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(
@@ -2474,7 +2474,7 @@ fn comments_one_pass_critic_enforces_same_code_fixed_point_and_no_re_strip() {
         read_whole(&story, &critic.input, &"pkg/src/alpha.rs".parse().unwrap())
             .contains("Returns ten.")
     );
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(
@@ -2586,7 +2586,7 @@ fn comments_one_pass_critic_clean_and_unroutable_paths_end_without_consolidators
         ("pkg/tests/edge.rs", "Test file comment note"),
         ("pkg/Cargo.toml", "Manifest comment note"),
     ] {
-        let next = host
+        let (next, _) = host
             .carrying
             .mover()
             .reported(critic.task, seam_report(target, msg, ""))
@@ -2674,7 +2674,7 @@ fn drive_pkg_to_comments_consolidator_with_parallel_other(
                 && task_whys(host, s.task).contains(&TaskWhy::Critic)
         })
         .expect("pkg comments critic cycle 1 opens");
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(
@@ -2733,7 +2733,7 @@ fn comments_one_pass_consolidator_reopens_audit_when_earlier_stage_wakes_during_
                 .is_some_and(|g| g.starts_with("other/"))
         })
         .expect("parallel other bodies worker must be open");
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(
@@ -2884,7 +2884,7 @@ fn comments_accept_never_clears_bodies_code_finding() {
         let grants = task_grant_strings(&story, &host, seat.task);
         if grants.iter().any(|g| g == "pkg/src/alpha.rs") {
             alpha_task = Some(seat.task);
-            let next = host
+            let (next, _) = host
                 .carrying
                 .mover()
                 .reported(seat.task, seam_report(&alpha_stamp, msg_doc_target, ""))
@@ -2997,7 +2997,7 @@ fn comments_extra_grant_sibling_accept_does_not_drop_unseen_finding() {
                 .any(|g| g == "pkg/src/lib.rs")
         })
         .expect("comments root tile runs first");
-    let next = host
+    let (next, _) = host
         .carrying
         .mover()
         .reported(root_seat.task, seam_report("pkg/src/alpha.rs", msg, ""))

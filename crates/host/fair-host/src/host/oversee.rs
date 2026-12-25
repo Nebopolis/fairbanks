@@ -123,21 +123,21 @@ struct Quiet {
 }
 
 impl Owner {
-    /// The answer to the end of the turn of the session `seated`, which hands its task, reading or review back as it says: sent back once when it did not hand it back, waits on neither its login's usage limit, a question of its own nor a queued check, and was told no line that wakes it during the turn, with the verdict that sent its last result back or how to hand it back, or let go; a session sent back that stops again raises a stall. A session whose server has not listed its tools hears nothing yet.
+    /// The answer to the end of the turn of the session `seated`: sent back once when it owes what it did not hand back, waits on neither its login's usage limit, a question of its own nor a queued check, and was told no line that wakes it during the turn, with [`Owner::owed`]'s line, or let go; a session sent back that stops again raises a stall. A session whose server has not listed its tools hears nothing yet.
     pub(super) fn turn_ended(&mut self, seated: &Seated) -> Option<Told> {
-        let (id, returns) = (seated.id(), seated.returns());
+        let id = seated.id();
         let (who, seated, turn, limited) = {
             let member = self.state.host.crew.get(id)?;
             (member.who, member.seated, member.turn, member.limited)
         };
         let holds = !limited && self.pushed_on(id, who);
+        let owed = holds.then(|| self.owed(id, who)).flatten();
+        if seated && holds && turn == Turn::Working {
+            self.recheck_failed_reading(who);
+        }
         let told = match turn {
-            _ if !seated || !holds => None,
-            Turn::Working => Some(
-                (who.seat(&self.state.carrying))
-                    .and_then(|seat| self.state.carrying.sent_back(seat))
-                    .map_or(Told::Unreturned(returns), Told::Engine),
-            ),
+            _ if !seated || owed.is_none() => None,
+            Turn::Working => owed,
             Turn::SentBack => {
                 // Only a seat keeps whether its session read its task.
                 let briefed = matches!(who, Who::Reviewer(_)) || self.briefed(id, who);
@@ -269,8 +269,11 @@ impl Owner {
             return true;
         }
         let lifted = was && running.is_some() && self.pushed_on(id, who);
-        if let Some(returns) = who.returns().filter(|_| lifted) {
-            self.wake_to(id, Told::Unreturned(returns));
+        if lifted {
+            self.recheck_failed_reading(who);
+            if let Some(owed) = self.owed(id, who) {
+                self.wake_to(id, owed);
+            }
         }
         lifted
     }
@@ -321,9 +324,9 @@ impl Owner {
         let let_go = (self.state.host.crew.get(id)).is_some_and(|member| member.turn == Turn::Idle);
         if let_go
             && stall == Stall::Idle
-            && let Some(returns) = Who::Reviewer(review).returns()
+            && let Some(owed) = self.owed(id, Who::Reviewer(review))
         {
-            self.wake_to(id, Told::Unreturned(returns));
+            self.wake_to(id, owed);
             if let Some(member) = self.state.host.crew.get_mut(id) {
                 member.turn = Turn::SentBack;
             }
@@ -770,7 +773,7 @@ impl Owner {
         Ok(())
     }
 
-    /// A person's choice on the stall event `event`, recorded as `ruled` once its session is found: a wake tells the worker its task is not handed back and wakes it, a relaunch gives its task to a new seat with the edits it kept and `model`, and a retire lets a worker with no task go.
+    /// A person's choice on the stall event `event`, recorded as `ruled` once its session is found: a wake wakes the session and tells it what it still owes, a relaunch gives its task to a new seat with the edits it kept and `model`, and a retire lets a worker with no task go.
     ///
     /// # Errors
     /// When the event is about no session the host holds.
@@ -791,8 +794,12 @@ impl Owner {
         self.unstall(&id);
         match choice {
             EventChoice::Wake => {
-                if let Some(returns) = who.returns() {
-                    self.wake_to(&id, Told::Unreturned(returns));
+                if who.returns().is_some() {
+                    self.recheck_failed_reading(who);
+                    match self.owed(&id, who) {
+                        Some(owed) => self.wake_to(&id, owed),
+                        None => self.rouse(&id, who),
+                    }
                 }
             }
             EventChoice::Relaunch { model } => {
@@ -816,6 +823,39 @@ impl Owner {
             EventChoice::Wait | EventChoice::Stop => {}
         }
         Ok(())
+    }
+
+    /// What the session `id` of `who` still owes and why: the newest refusal of what it handed in, else how to hand it in; none while it owes nothing or its reading waits to be checked.
+    fn owed(&self, id: &SessionId, who: Who) -> Option<Told> {
+        let returns = who.returns()?;
+        let carrying = &self.state.carrying;
+        let holder = who.holder();
+        let read = holder == Some(TaskHolder::Reader) && carrying.reading_given();
+        if read || !self.holds_unreturned(who) {
+            return None;
+        }
+        if let Some(why) = self.state.host.crew.get(id)?.refused_call.clone() {
+            return Some(Told::CallRefused { returns, why });
+        }
+        let sent_back = match holder {
+            Some(TaskHolder::Seat(seat)) => carrying.sent_back(seat),
+            Some(TaskHolder::Reader) => carrying.reading_sent_back(),
+            None => None,
+        };
+        Some(sent_back.map_or(Told::Unreturned(returns), Told::Engine))
+    }
+
+    /// Asks again a reading's check that failed on the machine, for the reader `who` that waits on it: it did its part, so it is told nothing.
+    fn recheck_failed_reading(&mut self, who: Who) {
+        let carrying = &self.state.carrying;
+        let failed = carrying.reading_given() && !carrying.reading_judged();
+        if failed && who.holder() == Some(TaskHolder::Reader) {
+            #[expect(
+                clippy::redundant_closure_for_method_calls,
+                reason = "the method's own lifetime does not take the mover the closure is handed"
+            )]
+            self.moved(|mover| mover.recheck_reading());
+        }
     }
 
     /// Whether the session `id` of `who` is told to go on with its work when it stops: it holds work it has not handed back, and waits on neither a person nor a queued check of its own.
@@ -875,7 +915,7 @@ impl Owner {
         self.holds_task(who) || who.reads(&self.state.carrying)
     }
 
-    /// Whether the session of `who` holds work it has not handed back: the edit it reads, the review it runs, or its seat's working task. A paused job takes no review's end, so a reviewer then owes none until the resume.
+    /// Whether the session of `who` holds work it has not handed back: the edit it reads until a reading of it waits on its check, the review it runs, or its seat's working task. A paused job takes no review's end, so a reviewer then owes none until the resume.
     pub(super) fn holds_unreturned(&self, who: Who) -> bool {
         match who {
             Who::Reviewer(review) => {
@@ -883,7 +923,9 @@ impl Owner {
                 !slot.paused() && slot.reviews().of(review).is_some()
             }
             Who::Seat(_) | Who::Reader(_) | Who::Supervisor | Who::Serving => {
-                who.reads(&self.state.carrying) || self.holding(who).is_some_and(|working| working)
+                let carrying = &self.state.carrying;
+                (who.reads(carrying) && !carrying.reading_judged())
+                    || self.holding(who).is_some_and(|working| working)
             }
         }
     }

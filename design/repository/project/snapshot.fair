@@ -108,7 +108,9 @@ pub opaque record ProjectAt {
   version_differs: bool,
   gone_ties: set[text],
   broken_imports: set[text],
-  to_look_at: set[text]
+  to_look_at: set[text],
+  stated: set[text],
+  named_by_tests: map[text, set[text]] = {}
 }
   pub op findings(self) → set[ProjectFinding] = (
     match self.version_differs
@@ -116,6 +118,11 @@ pub opaque record ProjectAt {
     | false → (
       (each row ∈ self.gone_ties · ProjectFinding.ties { row })
       ∪ (each node ∈ self.to_look_at · ProjectFinding.look_again { node })
+      ∪ (
+        each node ∈ sets.keys(self.named_by_tests)
+        where ¬ (names_of(self, node) ⊆ self.stated)
+        · ProjectFinding.misnamed { node }
+      )
       ∪ (each part ∈ self.broken_imports · ProjectFinding.import { part })
     )
   )
@@ -123,8 +130,19 @@ pub opaque record ProjectAt {
       ¬ self.version_differs
       ⇒ (∀ part ∈ self.broken_imports · ProjectFinding.import { part } ∈ result)
     )
+    rule findings_say_which_tests_name_what_is_not_stated must then (
+      ∀ node ∈ sets.keys(self.named_by_tests)
+      · (
+        ProjectFinding.misnamed { node } ∈ result
+        ⇔ ¬ self.version_differs ∧ (∃ name ∈ names_of(self, node) · name ∉ self.stated)
+      )
+    )
+fn names_of(at: ProjectAt, node: text) → set[text] = (
+  match lookup(at.named_by_tests, node) | none → {} | @names → names
+)
 pub enum ProjectFinding =
   | look_again { node: text }
+  | misnamed { node: text }
   | ties { row: text }
   | unread { deliverable: NodeKey, layer: text }
   | import { part: text }

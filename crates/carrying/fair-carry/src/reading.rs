@@ -536,6 +536,8 @@ impl Carrying {
             opened: false,
             given: None,
             relaunches: 0,
+            last_hand_back: None,
+            sent_back: None,
         });
         SpanNext::Reader
     }
@@ -768,12 +770,44 @@ impl Carrying {
         StateRead::new(&self.state).reader_start(repository)
     }
 
-    /// The reading that waited in the state was refused, as its reader is told: it goes, and the reader reads again.
-    pub(crate) fn reading_refused(&mut self) {
+    /// Its reader handed `given` in, which waits to be checked while a span is being read, as the hand-back it counts.
+    pub(crate) fn hand_reading(&mut self, given: Given<OnLine>) -> Option<crate::HandBack> {
         let state = &mut self.state;
-        if let Slot::Reading(reading) = state.slot.edit(&mut state.clock) {
-            reading.given = None;
+        if !matches!(*state.slot, Slot::Reading(_)) {
+            return None;
         }
+        let Slot::Reading(reading) = state.slot.edit(&mut state.clock) else {
+            return None;
+        };
+        let of = (reading.last_hand_back).map_or(crate::HandBack::FIRST, crate::HandBack::next);
+        reading.last_hand_back = Some(of);
+        reading.sent_back = None;
+        reading.given = Some(Box::new(given));
+        Some(of)
+    }
+
+    /// The reading that waited in the state was refused for `why`, as its reader is told: it goes, its number and reason are kept, and the reader reads again.
+    pub(crate) fn reading_refused(&mut self, why: &ReadingRefused) -> Option<crate::HandBack> {
+        let state = &mut self.state;
+        let Slot::Reading(reading) = state.slot.edit(&mut state.clock) else {
+            return None;
+        };
+        reading.given = None;
+        reading.sent_back = reading.last_hand_back.map(|of| (of, why.clone()));
+        reading.last_hand_back
+    }
+
+    /// The last refused reading of the span being read, as its reader is told.
+    #[must_use]
+    pub fn reading_sent_back(&self) -> Option<crate::Tell> {
+        let Slot::Reading(reading) = &*self.state.slot else {
+            return None;
+        };
+        let (of, why) = reading.sent_back.as_ref()?;
+        Some(crate::Tell::Refused(crate::slot::RefusedReading {
+            of: Some(*of),
+            why: why.clone(),
+        }))
     }
 
     /// Takes a checked reading, read over the span being read: the edit's readings hold it with the paths its commits touch, and the slot frees.
