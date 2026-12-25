@@ -276,6 +276,7 @@ pub(crate) struct FakeBackend {
 
 #[derive(Debug, Default)]
 struct LaunchControl {
+    panics: bool,
     fail_remaining: usize,
     failed: usize,
     retires_failing: usize,
@@ -354,6 +355,10 @@ impl Backend for ControlledFake {
 
 impl Launcher for ControlledFake {
     fn launch(&self, placed: PlacedLaunch<'_>) -> Result<SessionId, AgentError> {
+        let panics = std::mem::take(
+            &mut (self.launches.lock().unwrap_or_else(PoisonError::into_inner)).panics,
+        );
+        assert!(!panics, "launch panicked");
         let should_fail = {
             let mut control = self.launches.lock().unwrap_or_else(PoisonError::into_inner);
             if control.fail_remaining > 0 {
@@ -408,6 +413,14 @@ impl FakeBackend {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .fail_remaining = count;
+    }
+
+    /// Makes the next launch attempt panic.
+    pub(crate) fn panic_launch(&self) {
+        self.launches
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .panics = true;
     }
 
     /// Fails the next `count` retires of a session with a runtime error.
