@@ -37,3 +37,13 @@ deliver.check fair_git_lint {
   args = ["clippy", "-p", "fair-git", "--all-targets", "--", "-D", "warnings"]
 }
 deliver.check fair_git_test { program = "cargo", args = ["test", "-p", "fair-git"] }
+deliver.check fair_project_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fair-project", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fair_project_test { program = "cargo", args = ["test", "-p", "fair-project"] }
+deliver.check fair_target_docs_lint {
+  program = "cargo",
+  args = ["clippy", "-p", "fair-target-docs", "--all-targets", "--", "-D", "warnings"]
+}
+deliver.check fair_target_docs_test { program = "cargo", args = ["test", "-p", "fair-target-docs"] }

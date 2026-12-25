@@ -17,8 +17,8 @@ pub record DocItem {
   consts: list[DocConst],
   group_hint: text?
 } where key ∈ member_keys
-pub record DocMachine { key: NodeKey, states: list[text], transitions: int, etc }
-pub record DocTypeRelation { key: NodeKey, edges: set[NodeKey], etc }
+pub record DocMachine { key: NodeKey, states: list[text], transitions: int }
+pub record DocTypeRelation { key: NodeKey, edges: set[NodeKey] }
 pub record DocFlowEdge { from: NodeKey, to: NodeKey, label: text }
 pub record DocDiagrams {
   machines: list[DocMachine],

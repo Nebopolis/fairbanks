@@ -3,6 +3,7 @@ use std.git { git }
 use std.observed { fact, observed }
 use std.sets
 use language.base { BlobId, CommitId, CommitOrigin, RepoPath }
+use repository.git { Side, Tip }
 
 section what_a_commit_holds_for_good
 
@@ -121,8 +122,6 @@ fn placed(found: OnLine?) → Result[OnLine, ProjectError]
   | none → Result.err { error = ProjectError { why = ProjectFailed.not_on_job } }
   | @line → Result.ok { value = line }
 
-enum Side = local | origin
-record Tip { side: Side, commit: CommitId }
 pub enum DefaultReach = origin | local_default | neither
   pub op normal_origin(self) → CommitOrigin
     | DefaultReach.origin → CommitOrigin.upstream

@@ -2,7 +2,8 @@
 use std.strings
 use language.base { Failure, ModelName, NamedPath, NonNeg, SentWords }
 use hosting.changes { ChangeId, Decided, ReviewerId, RowId, SeatId }
-use repository.project { CommitMessage, Given, NonBlankWords, Patch, Rev }
+use repository.git { Patch, Rev }
+use repository.project { CommitMessage, Given, NamedLine, NonBlankWords }
 use workers.agent { SessionId }
 
 section the_roles_of_each_call
@@ -199,7 +200,7 @@ pub fn review_of(rev: Rev?, diff: Patch?, reviewer: ReviewRange?) → Result[Rev
   )
 
 pub record ReviewEnd { closes: map[RowId, NonBlankWords] = {} }
-pub record Override { commit: Rev? = none, reading: Given }
+pub record Override { commit: Rev? = none, reading: Given[NamedLine] }
 pub record Commit { message: CommitMessage? = none, paths: list[NamedPath] = [] }
 
 pub record Poll { since: EventId? = none, wait_secs: NonNeg? = none }

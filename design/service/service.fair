@@ -3,9 +3,9 @@ via deliver.code { path = "../crates/sessions/fair-protocol", adopted = true, la
 
 use std.clock
 use language.base { NonNeg, SentWords, Speaker }
-use hosting.changes { ChangeId, HandBack, Said, Ties }
+use hosting.changes { ChangeId, HandBack, RowId, Said, Ties }
 use hosting.project.checks { CheckCall }
-use repository.project { Departures, DesignAtFinish, Given, OnLine, Report, ToolCall }
+use repository.project { Departures, DesignAtFinish, Given, NamedLine, OnLine, Report, ToolCall }
 
 section who_asks
 
@@ -121,9 +121,9 @@ pub interface Service
     HandBack,
     Error
   ] writes this
-  op reading(caller: Caller, `given`: Given) → Error? writes this
+  op reading(caller: Caller, `given`: Given[NamedLine]) → Error? writes this
   op ask(caller: Caller, question: SentWords) → Result[EventId, Error] writes this
-  op finding(caller: Caller, report: Report) → Error? writes this
+  op finding(caller: Caller, report: Report[RowId]) → Error? writes this
   op reviewed(caller: Caller, end: ReviewEnd) → Error? writes this
   op design(caller: Caller, call: ToolCall) → Result[text, Error] writes this
   op turn_ends(caller: Caller) → Told? writes this

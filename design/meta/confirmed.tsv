@@ -77,6 +77,26 @@
 18yy86bj	zhes04n6:src/repository.rs	Repository::design_tip	5d59fd3f
 18yy86bj	zhes04n6:src/repository.rs	Repository::has_design_branch	911bf262
 1985962n	zhes04n6:src/snapshot.rs	Taking::take	f95c6c61
+1ab49187	zhes04n6:src/lib.rs	CommitMessage	9bdc9b7b
+1ab49187	zhes04n6:src/lib.rs	EventAnswer	9903c1f8
+1ab49187	zhes04n6:src/message.rs	<CommitMessage as fair_base::Word>::word	606618f8
+1ab49187	zhes04n6:src/message.rs	<CommitText as Format>::Fault	94d07830
+1ab49187	zhes04n6:src/message.rs	<CommitText as Format>::read	483bc742
+1ab49187	zhes04n6:src/message.rs	<CommitText as FromStr>::Err	1d2c09c2
+1ab49187	zhes04n6:src/message.rs	<CommitText as FromStr>::from_str	44463c81
+1ab49187	zhes04n6:src/message.rs	<CommitText as fair_base::Word>::word	40ba421c
+1ab49187	zhes04n6:src/message.rs	CommitMessage::answers	f6fec30a
+1ab49187	zhes04n6:src/message.rs	CommitMessage::answers_any	4607655a
+1ab49187	zhes04n6:src/message.rs	CommitMessage::as_str	8a3f9cfa
+1ab49187	zhes04n6:src/message.rs	CommitMessage::body	6e299dd5
+1ab49187	zhes04n6:src/message.rs	CommitMessage::code	e36c35b8
+1ab49187	zhes04n6:src/message.rs	CommitMessage::design	b08a27cf
+1ab49187	zhes04n6:src/message.rs	CommitMessage::landed	847115d4
+1ab49187	zhes04n6:src/message.rs	CommitMessage::subject	6245d761
+1ab49187	zhes04n6:src/message.rs	CommitMessage::words	652cc0f3
+1ab49187	zhes04n6:src/message.rs	CommitText	e6c3bdd1
+1ab49187	zhes04n6:src/message.rs	CommitText::as_str	6d7c0357
+1ab49187	zhes04n6:src/message.rs	CommitText::read	ac752bc0
 1abgrztb	w79wcdya:src/lib.rs	Refuser	ed90c02c
 1ay8rezq	fyqyefp0:src/calls.rs	Submit	a229150c
 1ay8rezq	fyqyefp0:src/service.rs	Service::submit	ab647c60
@@ -103,26 +123,6 @@
 1s18dkmf	hbbf71wb:src/mermaid.rs	BLOCK_OPENERS	70aee341
 1vhn89sz	gca7t70w:src/checkout.rs	workdir	ff824acc
 1wr26w4r	hbbf71wb:src/mermaid.rs	scaffolds_for	5d342aef
-20sx4we6	zhes04n6:src/lib.rs	CommitMessage	9bdc9b7b
-20sx4we6	zhes04n6:src/lib.rs	EventAnswer	9903c1f8
-20sx4we6	zhes04n6:src/message.rs	<CommitMessage as fair_base::Word>::word	606618f8
-20sx4we6	zhes04n6:src/message.rs	<CommitText as Format>::Fault	94d07830
-20sx4we6	zhes04n6:src/message.rs	<CommitText as Format>::read	483bc742
-20sx4we6	zhes04n6:src/message.rs	<CommitText as FromStr>::Err	1d2c09c2
-20sx4we6	zhes04n6:src/message.rs	<CommitText as FromStr>::from_str	44463c81
-20sx4we6	zhes04n6:src/message.rs	<CommitText as fair_base::Word>::word	40ba421c
-20sx4we6	zhes04n6:src/message.rs	CommitMessage::answers	f6fec30a
-20sx4we6	zhes04n6:src/message.rs	CommitMessage::answers_any	4607655a
-20sx4we6	zhes04n6:src/message.rs	CommitMessage::as_str	8a3f9cfa
-20sx4we6	zhes04n6:src/message.rs	CommitMessage::body	6e299dd5
-20sx4we6	zhes04n6:src/message.rs	CommitMessage::code	e36c35b8
-20sx4we6	zhes04n6:src/message.rs	CommitMessage::design	b08a27cf
-20sx4we6	zhes04n6:src/message.rs	CommitMessage::landed	847115d4
-20sx4we6	zhes04n6:src/message.rs	CommitMessage::subject	6245d761
-20sx4we6	zhes04n6:src/message.rs	CommitMessage::words	652cc0f3
-20sx4we6	zhes04n6:src/message.rs	CommitText	e6c3bdd1
-20sx4we6	zhes04n6:src/message.rs	CommitText::as_str	6d7c0357
-20sx4we6	zhes04n6:src/message.rs	CommitText::read	ac752bc0
 210pgpfg	fyqyefp0:src/socket.rs	PLUGIN_LAUNCHER_ENV	78284526
 21s4626m	fyqyefp0:src/ids.rs	<SlotId as fmt::Display>::fmt	7302db7c
 21s4626m	fyqyefp0:src/ids.rs	<String as From<SlotId>>::from	a60c91ea
@@ -138,7 +138,6 @@
 22xfpwtg	fyqyefp0:src/socket.rs	served::a_clients_finish_stops_the_socket_and_frees_the_claim	1fc7cc93
 22xfpwtg	fyqyefp0:src/socket.rs	served::open_feed_client_does_not_pin_service_across_socket_shutdown	502282e6
 22z71228	fyqyefp0:src/views.rs	DryRun	15290ea3
-24nd9nhx	zhes04n6:src/repository.rs	JobRefs::design	d6361559
 2514d8v7	hbbf71wb:src/document.rs	check_single_section_content	adf7b1c7
 26q6tc9v	hbbf71wb:src/page.rs	DocConfig::of	8abfb3d5
 26wf3tze	waqsy26z:src/lib.rs	LiftCompile	b2d2f068
@@ -297,6 +296,7 @@
 5s6ak3cs	waqsy26z:src/lib.rs	CallPaths	946dcc44
 5t0xhmw7	hbbf71wb:src/document.rs	check_single_section_content	adf7b1c7
 5ve373cp	waqsy26z:src/lib.rs	ParamPath	cc64832b
+5weaht9k	zhes04n6:src/stated.rs	DesignAtFinish	985ce794
 5ycx4pv4	zhes04n6:src/tests.rs	a_lift_into_a_design_fmt_would_rewrite_refuses_until_it_is_normalized	1246d1ef
 5z2cde6r	fyqyefp0:src/calls.rs	calls::dispatch	93a815f5
 5z2cde6r	fyqyefp0:src/socket.rs	<IncomingRequest as Format>::Fault	94d07830
@@ -370,7 +370,6 @@
 7g3jx8t2	w79wcdya:src/open.rs	ORIGIN	179d24f7
 7gsxtjev	fyqyefp0:src/calls.rs	Step	cbb68965
 7gsxtjev	fyqyefp0:src/service.rs	Service::step	e2ff2c17
-7hek69pq	zhes04n6:src/layouts/tooled.rs	Laying::of	7737ff4c
 7jpgvk3g	w79wcdya:src/objects.rs	expected	e6695d2f
 7kzy3k2h	fyqyefp0:src/calls.rs	Connection	bf3a2382
 7kzy3k2h	fyqyefp0:src/calls.rs	HostCall	0c61699b
@@ -558,6 +557,8 @@ ad27kjps	zhes04n6:src/lib.rs	BegunLand	7cdf93dc
 adn8tak1	w79wcdya:src/names.rs	EnvMark::__fixed	c8dfd54b
 af6vgz1w	fyqyefp0:src/calls.rs	Holds	57537481
 af6vgz1w	fyqyefp0:src/service.rs	Service::holds	3cfa256f
+aj75c21y	zhes04n6:src/stated.rs	<Given as Default>::default	673ce3ac
+aj75c21y	zhes04n6:src/stated.rs	Given	72795258
 ajqzrhr1	zhes04n6:src/ids.rs	LandKey::of	e9044d56
 ak25nhw4	zhes04n6:src/journal.rs	<LandRun as fair_base::Parts<ObjectId>>::parts	c7e4a3d5
 ak25nhw4	zhes04n6:src/lib.rs	LandRun	12a0c0d3
@@ -668,7 +669,6 @@ b788mxjv	zhes04n6:src/folder.rs	read_as	76da320e
 b79wf7g4	fyqyefp0:src/views.rs	CrewMember	73578239
 b7ay0c4z	w79wcdya:src/error.rs	<GitError as From<fair_os::OsError>>::from	8a277b9a
 b8rxxzyg	zhes04n6:src/read.rs	TreeFiles	ec5c9597
-b9wwk4gm	zhes04n6:src/message.rs	NewMessage::kept	77e032db
 baj5wgm1	zhes04n6:src/lib.rs	DesignCommit	e67950fd
 bav44aa9	zhes04n6:src/stated.rs	Departures::is_empty	9a1d855a
 bce69j4z	zhes04n6:src/machine.rs	OrchestratorEntry	7d0ff2fc
@@ -746,6 +746,7 @@ cbx9pkbs	zhes04n6:src/layouts/tooled.rs	Marked	84fc5b57
 cbx9pkbs	zhes04n6:src/layouts/tooled.rs	Merging	6d7dd0b5
 cbx9pkbs	zhes04n6:src/layouts/tooled.rs	RESOLVING	6a0dae78
 cdy9tvjs	hbbf71wb:src/markdown.rs	unit_millis	8fea087f
+cf6jtd9s	zhes04n6:src/stated.rs	Departures	e2bf3ed1
 cfayjejp	waqsy26z:src/lib.rs	ArgPlace::path	5ccb4aff
 cft66m7x	waqsy26z:src/lib.rs	CallPaths::is_unless_returned	c3dc67af
 cgx32fkt	w79wcdya:src/trees.rs	gix_labels	103ae44e
@@ -822,7 +823,6 @@ djan410m	waqsy26z:src/lib.rs	CallPaths::followed	974b8a35
 djmj91am	waqsy26z:src/lib.rs	CallPaths	946dcc44
 dkmk6qqj	fyqyefp0:src/calls.rs	RunCarry	c29d1d48
 dkmk6qqj	fyqyefp0:src/statements.rs	ScopedRun	cb25502f
-dn9qydax	zhes04n6:src/stated.rs	Departures	e2bf3ed1
 dnyekyzb	hbbf71wb:src/target.rs	<Docs as Target>::kinds	1f4bd286
 dnyekyzb	hbbf71wb:src/target.rs	Docs	c843db43
 dnyekyzb	hbbf71wb:src/target.rs	PAGE	7d366f5a
@@ -866,6 +866,22 @@ e1pxhrjx	w79wcdya:src/land.rs	Brought	aac44c47
 e1pxhrjx	w79wcdya:src/land.rs	GitWriter::brought	25e43b1f
 e1pxhrjx	w79wcdya:src/land.rs	stage	3c6aeed2
 e2331ca0	zhes04n6:src/confirming.rs	Compared::seen	66ea6fff
+e4c6mx20	zhes04n6:src/lib.rs	ToolCall	ab2de0d0
+e4c6mx20	zhes04n6:src/tool.rs	<EditCall as FromArgMatches>::from_arg_matches	fe8f0864
+e4c6mx20	zhes04n6:src/tool.rs	<EditCall as FromArgMatches>::update_from_arg_matches	a2236c67
+e4c6mx20	zhes04n6:src/tool.rs	<EditCall as Subcommand>::augment_subcommands	7e331cb0
+e4c6mx20	zhes04n6:src/tool.rs	<EditCall as Subcommand>::augment_subcommands_for_update	d6b41b0f
+e4c6mx20	zhes04n6:src/tool.rs	<EditCall as Subcommand>::has_subcommand	aa19dd39
+e4c6mx20	zhes04n6:src/tool.rs	<ToolCall as FromArgMatches>::from_arg_matches	36492db6
+e4c6mx20	zhes04n6:src/tool.rs	<ToolCall as FromArgMatches>::update_from_arg_matches	401ac46b
+e4c6mx20	zhes04n6:src/tool.rs	<ToolCall as Subcommand>::augment_subcommands	039ec417
+e4c6mx20	zhes04n6:src/tool.rs	<ToolCall as Subcommand>::augment_subcommands_for_update	6ca20482
+e4c6mx20	zhes04n6:src/tool.rs	<ToolCall as Subcommand>::has_subcommand	aa19dd39
+e4c6mx20	zhes04n6:src/tool.rs	<ToolCall as schemars::JsonSchema>::json_schema	4db912d0
+e4c6mx20	zhes04n6:src/tool.rs	<ToolCall as schemars::JsonSchema>::schema_name	5030784a
+e4c6mx20	zhes04n6:src/tool.rs	<ToolCall as std::fmt::Debug>::fmt	f3326b0b
+e4c6mx20	zhes04n6:src/tool.rs	EditCall	bf0380ea
+e4c6mx20	zhes04n6:src/tool.rs	PREVIEW	0d5b2562
 e4kw99a8	fyqyefp0:src/events.rs	EventChoice::admits	1757647a
 e5jyr2em	hbbf71wb:src/markdown.rs	Cut::of	58050222
 e5jyr2em	hbbf71wb:src/markdown.rs	Heading	ab385802
@@ -1338,22 +1354,6 @@ kh6ctt2h	zhes04n6:src/writer.rs	Writer::finish_job	90707e47
 khsw6kx1	w79wcdya:src/trees.rs	write_commit	149ba394
 km8378by	fyqyefp0:src/who.rs	Caller	ffe1b3dc
 km8378by	fyqyefp0:src/who.rs	Caller::id	0bc07d32
-kmyj6d4r	zhes04n6:src/lib.rs	ToolCall	ab2de0d0
-kmyj6d4r	zhes04n6:src/tool.rs	<EditCall as FromArgMatches>::from_arg_matches	fe8f0864
-kmyj6d4r	zhes04n6:src/tool.rs	<EditCall as FromArgMatches>::update_from_arg_matches	a2236c67
-kmyj6d4r	zhes04n6:src/tool.rs	<EditCall as Subcommand>::augment_subcommands	7e331cb0
-kmyj6d4r	zhes04n6:src/tool.rs	<EditCall as Subcommand>::augment_subcommands_for_update	d6b41b0f
-kmyj6d4r	zhes04n6:src/tool.rs	<EditCall as Subcommand>::has_subcommand	aa19dd39
-kmyj6d4r	zhes04n6:src/tool.rs	<ToolCall as FromArgMatches>::from_arg_matches	36492db6
-kmyj6d4r	zhes04n6:src/tool.rs	<ToolCall as FromArgMatches>::update_from_arg_matches	401ac46b
-kmyj6d4r	zhes04n6:src/tool.rs	<ToolCall as Subcommand>::augment_subcommands	039ec417
-kmyj6d4r	zhes04n6:src/tool.rs	<ToolCall as Subcommand>::augment_subcommands_for_update	6ca20482
-kmyj6d4r	zhes04n6:src/tool.rs	<ToolCall as Subcommand>::has_subcommand	aa19dd39
-kmyj6d4r	zhes04n6:src/tool.rs	<ToolCall as schemars::JsonSchema>::json_schema	4db912d0
-kmyj6d4r	zhes04n6:src/tool.rs	<ToolCall as schemars::JsonSchema>::schema_name	5030784a
-kmyj6d4r	zhes04n6:src/tool.rs	<ToolCall as std::fmt::Debug>::fmt	f3326b0b
-kmyj6d4r	zhes04n6:src/tool.rs	EditCall	bf0380ea
-kmyj6d4r	zhes04n6:src/tool.rs	PREVIEW	0d5b2562
 kmyrwdrh	hbbf71wb:src/markdown.rs	states	2f18487e
 knc439ad	zhes04n6:src/lib.rs	Worktree	37bc2197
 knc439ad	zhes04n6:src/worktree.rs	Worktree::changed	51bbf51b
@@ -1535,7 +1535,6 @@ pdwhzzb5	fyqyefp0:src/events.rs	Told::wakes	003f62ee
 pena9h94	fyqyefp0:src/who.rs	Parked::FILE	62ab6e1e
 pena9h94	fyqyefp0:src/who.rs	Parked::read	185cc67d
 pg7cf9g2	hbbf71wb:src/plan.rs	validate_plan	8910cf75
-pgdpx2e1	zhes04n6:src/repository.rs	Repository::reach	5eb3d9a8
 pks61asr	zhes04n6:src/lib.rs	Reversed	f3fc8ff3
 pngah4w4	waqsy26z:tests/facts_invariants.rs	code_origin_predicates_satisfy_partition_and_implications	b4ecc0f3
 ppehqfqc	zhes04n6:src/stated.rs	<NonBlankWords as TryFrom<SentWords>>::Error	d1f95b9a
@@ -1659,15 +1658,12 @@ qcj01a81	zhes04n6:src/lib.rs	TookAs	34dc0454
 qgax1a07	fyqyefp0:src/service.rs	Service::poll	6c03c894
 qggpbd9n	zhes04n6:src/lib.rs	ViewCommit	8e8ed535
 qjrcewb6	waqsy26z:src/lib.rs	ItemRef	7fec3b9f
-qn80d38g	zhes04n6:src/stated.rs	<Given as Default>::default	673ce3ac
-qn80d38g	zhes04n6:src/stated.rs	Given	72795258
 qq5vzmzg	fyqyefp0:src/events.rs	Told	f1654bdd
 qrqft0v0	zhes04n6:src/repository.rs	Repository::of	ff814cf8
 qrqft0v0	zhes04n6:src/repository.rs	Repository::open	d8553eda
 qrw5g8jk	hbbf71wb:src/document.rs	check_single_section_content	adf7b1c7
 qrw5g8jk	hbbf71wb:src/document.rs	stated_page_heading	2a2bfefa
 qrw5g8jk	hbbf71wb:tests/document.rs	free_natural_headings_with_stated_page_ties_accept_and_persist_without_fair_names	8f03521c
-qspvfpbd	zhes04n6:src/stated.rs	DesignAtFinish	985ce794
 qt57t982	fyqyefp0:src/views.rs	SlotKind	26cd4444
 qwz05zcx	zhes04n6:src/snapshot.rs	Snapshot::at	4d3ae970
 qzw4mhzg	w79wcdya:src/store.rs	<OwnObjects as fmt::Debug>::fmt	62a1d847

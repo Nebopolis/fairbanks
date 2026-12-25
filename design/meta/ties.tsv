@@ -9,6 +9,8 @@
 0095vr3j	hbbf71wb:src/page.rs	DocTarget::key	carries	worker
 0095vr3j	hbbf71wb:src/page.rs	DocTarget::of	carries	worker
 0095vr3j	hbbf71wb:src/page.rs	DocTarget::output	carries	worker
+00a3kvgh	w79wcdya:src/error.rs	<Refusal as Fails>::failure	carries	worker	85f75516.04fa2b6d
+00a3kvgh	w79wcdya:src/lib.rs	Refusal	carries	worker	85f75516.8af283fe
 00ej6rae	8dwepmsg:src/tie.rs	Tie::holder	carries	worker	80c98b73.942d34dd
 00ej6rae	8dwepmsg:src/tie.rs	TieHolder	carries	worker	80c98b73.f309faa1
 01ymv5vj	w79wcdya:src/names.rs	<RefStep as From<&Oid<K>>>::from	carries	worker	ca04afd3.9baac3ab
@@ -117,6 +119,26 @@
 18yy86bj	zhes04n6:src/repository.rs	Repository::design_tip	carries	worker
 18yy86bj	zhes04n6:src/repository.rs	Repository::has_design_branch	carries	worker
 1985962n	zhes04n6:src/snapshot.rs	Taking::take	carries	worker
+1ab49187	zhes04n6:src/lib.rs	CommitMessage	carries	worker
+1ab49187	zhes04n6:src/lib.rs	EventAnswer	carries	worker
+1ab49187	zhes04n6:src/message.rs	<CommitMessage as fair_base::Word>::word	carries	worker
+1ab49187	zhes04n6:src/message.rs	<CommitText as Format>::Fault	carries	worker
+1ab49187	zhes04n6:src/message.rs	<CommitText as Format>::read	carries	worker
+1ab49187	zhes04n6:src/message.rs	<CommitText as FromStr>::Err	carries	worker
+1ab49187	zhes04n6:src/message.rs	<CommitText as FromStr>::from_str	carries	worker
+1ab49187	zhes04n6:src/message.rs	<CommitText as fair_base::Word>::word	carries	worker
+1ab49187	zhes04n6:src/message.rs	CommitMessage::answers	carries	worker
+1ab49187	zhes04n6:src/message.rs	CommitMessage::answers_any	carries	worker
+1ab49187	zhes04n6:src/message.rs	CommitMessage::as_str	carries	worker
+1ab49187	zhes04n6:src/message.rs	CommitMessage::body	carries	worker
+1ab49187	zhes04n6:src/message.rs	CommitMessage::code	carries	worker
+1ab49187	zhes04n6:src/message.rs	CommitMessage::design	carries	worker
+1ab49187	zhes04n6:src/message.rs	CommitMessage::landed	carries	worker
+1ab49187	zhes04n6:src/message.rs	CommitMessage::subject	carries	worker
+1ab49187	zhes04n6:src/message.rs	CommitMessage::words	carries	worker
+1ab49187	zhes04n6:src/message.rs	CommitText	carries	worker
+1ab49187	zhes04n6:src/message.rs	CommitText::as_str	carries	worker
+1ab49187	zhes04n6:src/message.rs	CommitText::read	carries	worker
 1abgrztb	w79wcdya:src/lib.rs	Refuser	carries	worker	5c3e02a4.ac79e45f
 1ag6hkcv	8dwepmsg:src/follow.rs	CommitSpan::follow	carries	worker	17add21c.8207dfe9
 1ag6hkcv	8dwepmsg:tests/ties/follow.rs	vanished_and_moved_items_keep_metadata_and_refuse_cross_kind	tests	worker	17add21c.53df979a	relied_on [rule:language.ties.CommitSpan.follow.follow_tracks_moves]: CommitSpan::follow asks on vanished or cross-kind items and preserves node, role, recorder, reason, and orphan holder on moved items
@@ -158,26 +180,6 @@
 1wr26w4r	hbbf71wb:src/mermaid.rs	scaffolds_for	carries	worker
 2072d4k8	8dwepmsg:src/ties/merge.rs	TiesMeeting::standing	carries	worker	8b114adb.f9f36a7a
 2072d4k8	8dwepmsg:tests/ties/merge.rs	conflicting_edits_deletes_and_moves_preserve_clean_siblings	tests	worker	8b114adb.f149cbcb	corner_case [branch:language.ties.TiesMeeting.standing]: Conflicting edits and grouped move conflicts return TiesMerged::Met with distinct standings for each side while preserving clean sibling additions on both sides
-20sx4we6	zhes04n6:src/lib.rs	CommitMessage	carries	worker
-20sx4we6	zhes04n6:src/lib.rs	EventAnswer	carries	worker
-20sx4we6	zhes04n6:src/message.rs	<CommitMessage as fair_base::Word>::word	carries	worker
-20sx4we6	zhes04n6:src/message.rs	<CommitText as Format>::Fault	carries	worker
-20sx4we6	zhes04n6:src/message.rs	<CommitText as Format>::read	carries	worker
-20sx4we6	zhes04n6:src/message.rs	<CommitText as FromStr>::Err	carries	worker
-20sx4we6	zhes04n6:src/message.rs	<CommitText as FromStr>::from_str	carries	worker
-20sx4we6	zhes04n6:src/message.rs	<CommitText as fair_base::Word>::word	carries	worker
-20sx4we6	zhes04n6:src/message.rs	CommitMessage::answers	carries	worker
-20sx4we6	zhes04n6:src/message.rs	CommitMessage::answers_any	carries	worker
-20sx4we6	zhes04n6:src/message.rs	CommitMessage::as_str	carries	worker
-20sx4we6	zhes04n6:src/message.rs	CommitMessage::body	carries	worker
-20sx4we6	zhes04n6:src/message.rs	CommitMessage::code	carries	worker
-20sx4we6	zhes04n6:src/message.rs	CommitMessage::design	carries	worker
-20sx4we6	zhes04n6:src/message.rs	CommitMessage::landed	carries	worker
-20sx4we6	zhes04n6:src/message.rs	CommitMessage::subject	carries	worker
-20sx4we6	zhes04n6:src/message.rs	CommitMessage::words	carries	worker
-20sx4we6	zhes04n6:src/message.rs	CommitText	carries	worker
-20sx4we6	zhes04n6:src/message.rs	CommitText::as_str	carries	worker
-20sx4we6	zhes04n6:src/message.rs	CommitText::read	carries	worker
 210pgpfg	fyqyefp0:src/socket.rs	PLUGIN_LAUNCHER_ENV	carries	worker	4248fec1.8acd5cef
 21s4626m	fyqyefp0:src/ids.rs	<SlotId as fmt::Display>::fmt	carries	worker	592ce8d3.4b94f80f
 21s4626m	fyqyefp0:src/ids.rs	<String as From<SlotId>>::from	carries	worker	592ce8d3.88493691
@@ -199,7 +201,6 @@
 22z71228	fyqyefp0:src/views.rs	DryRun	carries	worker	f14e506f.40513a45
 24k1sx5z	8dwepmsg:src/tie.rs	TestReason::as_str	carries	worker	dc3c8d8d.87e916f2
 24k1sx5z	8dwepmsg:tests/ties/format.rs	test_reasons_statements_and_counts	tests	worker	dc3c8d8d.1ed71569	decision [branch:language.ties.TestReason.as_str@0.0 branch:language.ties.TestReason.as_str@0.1 branch:language.ties.TestReason.as_str@0.2]: TestReason parses tags case- and hyphen-insensitively and round-trips as_str, test_statements extracts bracketed names or rejects untagged/empty/unclosed reasons while non-test rows ignore them, and test_tie_counts groups test rows accurately
-24nd9nhx	zhes04n6:src/repository.rs	JobRefs::design	carries	worker
 2514d8v7	hbbf71wb:src/document.rs	check_single_section_content	carries	worker
 26q6tc9v	hbbf71wb:src/page.rs	DocConfig::of	carries	worker
 26wf3tze	waqsy26z:src/lib.rs	LiftCompile	carries	worker	e5fd8465.d08b3e06
@@ -248,6 +249,7 @@
 2kwnvvp4	zhes04n6:src/surface.rs	line_mentions_token	carries	worker
 2kwnvvp4	zhes04n6:src/surface.rs	matches_deliverable	carries	worker
 2m4a8v4n	fyqyefp0:src/views.rs	EventWaits::offers	carries	worker	7e28f97d.72ec4f89
+2mhhrmf3	w79wcdya:src/error.rs	Refusal::paths	carries	worker	65261fbb.fbbe920f
 2n0tyn8t	w79wcdya:src/checkout.rs	Git::store_untracked	carries	worker	79cc8ea5.7e8f7a0d
 2n9hzsgf	w79wcdya:src/store.rs	gix_id	carries	worker	328b3f25.52a5477f
 2n9hzsgf	w79wcdya:src/store.rs	our_id	carries	worker	328b3f25.82570544
@@ -389,7 +391,6 @@
 4e7km2f0	fyqyefp0:src/ids.rs	ShowOf	carries	worker	1aa5fde4.19e39dbe
 4e7km2f0	fyqyefp0:src/ids.rs	tests::show_of_round_trips_each_kind	tests	worker	1aa5fde4.e5684c45	relied_on: each word reads back as what wrote it
 4ex12tx9	waqsy26z:tests/facts_invariants.rs	call_paths_followed_and_accepts_helper_laws	tests	worker	0fd3ae9b.f12628ef	relied_on: a followed call is never stronger than the outer or inner call
-4eyn87dv	w79wcdya:src/error.rs	Refusal::paths	carries	worker	65261fbb.fbbe920f
 4f9nm2p7	8dwepmsg:src/resolve.rs	ResolvedRow::is_gone	carries	worker
 4fdkvkh4	8dwepmsg:src/resolve.rs	Resolution	carries	worker	0f1d7c8e.279aedf0
 4fdkvkh4	8dwepmsg:src/resolve.rs	Resolution::fallen	carries	worker	0f1d7c8e.c63f89bc
@@ -454,6 +455,7 @@
 5s6ak3cs	waqsy26z:src/lib.rs	CallPaths	carries	worker	e29b2c37.d6c64c54
 5t0xhmw7	hbbf71wb:src/document.rs	check_single_section_content	carries	worker
 5ve373cp	waqsy26z:src/lib.rs	ParamPath	carries	worker	4f580fb0.a49c6d4d
+5weaht9k	zhes04n6:src/stated.rs	DesignAtFinish	carries	worker
 5ycx4pv4	zhes04n6:src/tests.rs	a_lift_into_a_design_fmt_would_rewrite_refuses_until_it_is_normalized	tests	worker		relied_on: A lift is refused until the folder is in its printed form
 5z2cde6r	fyqyefp0:src/calls.rs	calls::dispatch	carries	worker	3a678777.cd951296
 5z2cde6r	fyqyefp0:src/socket.rs	<IncomingRequest as Format>::Fault	carries	worker	3a678777.3470d7e7
@@ -572,7 +574,6 @@
 7g3jx8t2	w79wcdya:src/open.rs	ORIGIN	carries	worker	d6efd55f.b5b44344
 7gsxtjev	fyqyefp0:src/calls.rs	Step	carries	worker	ab5f1e4b.f399c121
 7gsxtjev	fyqyefp0:src/service.rs	Service::step	carries	worker	ab5f1e4b.fe1e85d0
-7hek69pq	zhes04n6:src/layouts/tooled.rs	Laying::of	carries	worker
 7hx2phfg	8dwepmsg:src/follow.rs	CommitSpan::new	carries	worker	99de4393.cd0a5598
 7hx2phfg	8dwepmsg:tests/ties/follow.rs	follow_skips_untouched_files_and_handles_file_vs_io_errors	tests	worker	99de4393.cf5fdbba	relied_on [branch:language.ties.CommitSpan.new]: CommitSpan::new binds prior, after, renames, and changed files for follow
 7jpgvk3g	w79wcdya:src/objects.rs	expected	carries	worker	8c273272.de4df81f
@@ -866,6 +867,8 @@ adn8tak1	w79wcdya:src/names.rs	EnvMark::__fixed	carries	worker	2f67893b.05caebdc
 af6vgz1w	fyqyefp0:src/calls.rs	Holds	carries	worker	c48e690c.0d515dd8
 af6vgz1w	fyqyefp0:src/service.rs	Service::holds	carries	worker	c48e690c.c00f61ee
 afyn416k	8dwepmsg:src/resolve.rs	ResolvedRow::tie	carries	host	9bbb1b61.42517b88
+aj75c21y	zhes04n6:src/stated.rs	<Given as Default>::default	carries	worker
+aj75c21y	zhes04n6:src/stated.rs	Given	carries	worker
 ajqzrhr1	zhes04n6:src/ids.rs	LandKey::of	carries	worker
 ajzkq36b	8dwepmsg:src/tie.rs	TieRows::rows	carries	worker	f7d63d7a.26a90df0
 ak25nhw4	zhes04n6:src/journal.rs	<LandRun as fair_base::Parts<ObjectId>>::parts	carries	worker
@@ -997,7 +1000,6 @@ b788mxjv	zhes04n6:src/folder.rs	read_as	carries	worker
 b79wf7g4	fyqyefp0:src/views.rs	CrewMember	carries	worker	7d283cf2.da01f0de
 b7ay0c4z	w79wcdya:src/error.rs	<GitError as From<fair_os::OsError>>::from	carries	worker	53007cc6.04985713
 b8rxxzyg	zhes04n6:src/read.rs	TreeFiles	carries	worker
-b9wwk4gm	zhes04n6:src/message.rs	NewMessage::kept	carries	worker
 baj5wgm1	zhes04n6:src/lib.rs	DesignCommit	carries	worker
 bav44aa9	zhes04n6:src/stated.rs	Departures::is_empty	carries	worker
 bbnjxwa0	w79wcdya:src/error.rs	Landing::map	carries	worker	a9ae6a48.edbb11f2
@@ -1103,6 +1105,7 @@ ccw2vm27	8dwepmsg:src/ties/table.rs	TiesEditing::HEADING_FOLLOW_RULE	carries	wor
 ccw2vm27	8dwepmsg:src/ties/table.rs	TiesEditing::place_pages	carries	host	6b2c5e0f.af0855ef
 cdx4j1t6	8dwepmsg:src/tie.rs	parse_ties	carries	worker	1e1ba4d3.5bc5b2b7
 cdy9tvjs	hbbf71wb:src/markdown.rs	unit_millis	carries	worker
+cf6jtd9s	zhes04n6:src/stated.rs	Departures	carries	worker
 cfayjejp	waqsy26z:src/lib.rs	ArgPlace::path	carries	worker	eeb3479d.1a8f8660
 cft66m7x	waqsy26z:src/lib.rs	CallPaths::is_unless_returned	carries	worker	ace36889.6fed1042
 cgx32fkt	w79wcdya:src/trees.rs	gix_labels	carries	worker	143e1af9.a59820fd
@@ -1213,7 +1216,6 @@ djmj91am	waqsy26z:src/lib.rs	CallPaths	carries	worker	b061d3a2.d6c64c54
 djwb3f8d	w79wcdya:src/land.rs	GitWriter::undo_land	carries	worker	b0ac1cd2.c2da3db8
 dkmk6qqj	fyqyefp0:src/calls.rs	RunCarry	carries	worker	6617a191.bcb11fca
 dkmk6qqj	fyqyefp0:src/statements.rs	ScopedRun	carries	worker	6617a191.e136eb08
-dn9qydax	zhes04n6:src/stated.rs	Departures	carries	worker
 dnyekyzb	hbbf71wb:src/target.rs	<Docs as Target>::kinds	carries	worker
 dnyekyzb	hbbf71wb:src/target.rs	Docs	carries	worker
 dnyekyzb	hbbf71wb:src/target.rs	PAGE	carries	worker
@@ -1272,6 +1274,22 @@ e1pxhrjx	w79wcdya:src/land.rs	stage	carries	worker	40a91c3e.b086f68e
 e1pxhrjx	w79wcdya:tests/git.rs	a_tracked_file_a_person_brought_to_what_a_land_writes_is_no_edit_but_over_another_index_entry	tests	worker	40a91c3e.18c7883b	corner_case: a file already at the land's content is no edit unless the index holds something else
 e2331ca0	zhes04n6:src/confirming.rs	Compared::seen	carries	worker
 e2twehgw	waqsy26z		none	worker		what the postcard crate writes
+e4c6mx20	zhes04n6:src/lib.rs	ToolCall	carries	worker
+e4c6mx20	zhes04n6:src/tool.rs	<EditCall as FromArgMatches>::from_arg_matches	carries	worker
+e4c6mx20	zhes04n6:src/tool.rs	<EditCall as FromArgMatches>::update_from_arg_matches	carries	worker
+e4c6mx20	zhes04n6:src/tool.rs	<EditCall as Subcommand>::augment_subcommands	carries	worker
+e4c6mx20	zhes04n6:src/tool.rs	<EditCall as Subcommand>::augment_subcommands_for_update	carries	worker
+e4c6mx20	zhes04n6:src/tool.rs	<EditCall as Subcommand>::has_subcommand	carries	worker
+e4c6mx20	zhes04n6:src/tool.rs	<ToolCall as FromArgMatches>::from_arg_matches	carries	worker
+e4c6mx20	zhes04n6:src/tool.rs	<ToolCall as FromArgMatches>::update_from_arg_matches	carries	worker
+e4c6mx20	zhes04n6:src/tool.rs	<ToolCall as Subcommand>::augment_subcommands	carries	worker
+e4c6mx20	zhes04n6:src/tool.rs	<ToolCall as Subcommand>::augment_subcommands_for_update	carries	worker
+e4c6mx20	zhes04n6:src/tool.rs	<ToolCall as Subcommand>::has_subcommand	carries	worker
+e4c6mx20	zhes04n6:src/tool.rs	<ToolCall as schemars::JsonSchema>::json_schema	carries	worker
+e4c6mx20	zhes04n6:src/tool.rs	<ToolCall as schemars::JsonSchema>::schema_name	carries	worker
+e4c6mx20	zhes04n6:src/tool.rs	<ToolCall as std::fmt::Debug>::fmt	carries	worker
+e4c6mx20	zhes04n6:src/tool.rs	EditCall	carries	worker
+e4c6mx20	zhes04n6:src/tool.rs	PREVIEW	carries	worker
 e4kw99a8	fyqyefp0:src/events.rs	EventChoice::admits	carries	worker	59a3d6f2.fa9c1c35
 e4m6ath1	w79wcdya:src/lib.rs	PathRule	carries	worker	de5be3cf.a89af031
 e4sdrr52	gca7t70w:src/claim.rs	Claimed::held	carries	worker	09b482f2.1760b8b2
@@ -1358,8 +1376,6 @@ ev5fj5jh	w79wcdya:src/store.rs	Gix::git_dir	carries	worker	8a99873a.6cf5d610
 evqepgys	w79wcdya:src/names.rs	is_ref	carries	worker	9ed878d1.d1ea1776
 ew3kpkdv	gca7t70w:src/claim.rs	take_claim	carries	worker	b711f5c5.d43c17a1
 ewkf6ymq	w79wcdya:src/trees.rs	write_tree	carries	worker	3617e06f.b5f294ad
-ez3tzcjg	w79wcdya:src/error.rs	<Refusal as Fails>::failure	carries	worker	85f75516.04fa2b6d
-ez3tzcjg	w79wcdya:src/lib.rs	Refusal	carries	worker	85f75516.8af283fe
 ez8zrzjn	w79wcdya:src/error.rs	<GitError as From<fair_checkout::CheckoutError>>::from	carries	worker	3674a93c.678b1a45
 ez8zrzjn	w79wcdya:src/lib.rs	GitError	carries	worker	3674a93c.41ad137e
 ezcgdmgg	w79wcdya:src/lib.rs	GitCaller	carries	worker	10987453.aa728bfc
@@ -1884,22 +1900,6 @@ khsw6kx1	w79wcdya:src/trees.rs	write_commit	carries	worker	b23935e2.232a59d9
 km8378by	fyqyefp0:src/who.rs	Caller	carries	worker	1aa5d419.3ac46ea8
 km8378by	fyqyefp0:src/who.rs	Caller::id	carries	worker	1aa5d419.a2c38380
 kmq7hg5v	waqsy26z		none	worker		what the postcard crate reads
-kmyj6d4r	zhes04n6:src/lib.rs	ToolCall	carries	worker
-kmyj6d4r	zhes04n6:src/tool.rs	<EditCall as FromArgMatches>::from_arg_matches	carries	worker
-kmyj6d4r	zhes04n6:src/tool.rs	<EditCall as FromArgMatches>::update_from_arg_matches	carries	worker
-kmyj6d4r	zhes04n6:src/tool.rs	<EditCall as Subcommand>::augment_subcommands	carries	worker
-kmyj6d4r	zhes04n6:src/tool.rs	<EditCall as Subcommand>::augment_subcommands_for_update	carries	worker
-kmyj6d4r	zhes04n6:src/tool.rs	<EditCall as Subcommand>::has_subcommand	carries	worker
-kmyj6d4r	zhes04n6:src/tool.rs	<ToolCall as FromArgMatches>::from_arg_matches	carries	worker
-kmyj6d4r	zhes04n6:src/tool.rs	<ToolCall as FromArgMatches>::update_from_arg_matches	carries	worker
-kmyj6d4r	zhes04n6:src/tool.rs	<ToolCall as Subcommand>::augment_subcommands	carries	worker
-kmyj6d4r	zhes04n6:src/tool.rs	<ToolCall as Subcommand>::augment_subcommands_for_update	carries	worker
-kmyj6d4r	zhes04n6:src/tool.rs	<ToolCall as Subcommand>::has_subcommand	carries	worker
-kmyj6d4r	zhes04n6:src/tool.rs	<ToolCall as schemars::JsonSchema>::json_schema	carries	worker
-kmyj6d4r	zhes04n6:src/tool.rs	<ToolCall as schemars::JsonSchema>::schema_name	carries	worker
-kmyj6d4r	zhes04n6:src/tool.rs	<ToolCall as std::fmt::Debug>::fmt	carries	worker
-kmyj6d4r	zhes04n6:src/tool.rs	EditCall	carries	worker
-kmyj6d4r	zhes04n6:src/tool.rs	PREVIEW	carries	worker
 kmyrwdrh	hbbf71wb:src/markdown.rs	states	carries	worker
 knc439ad	zhes04n6:src/lib.rs	Worktree	carries	worker
 knc439ad	zhes04n6:src/worktree.rs	Worktree::changed	carries	worker
@@ -2179,7 +2179,6 @@ pdwhzzb5	fyqyefp0:src/events.rs	Told::wakes	carries	worker	06da7a2c.c444c6fd
 pena9h94	fyqyefp0:src/who.rs	Parked::FILE	carries	worker	ce0d81b2.63e88655
 pena9h94	fyqyefp0:src/who.rs	Parked::read	carries	worker	ce0d81b2.cb82ae93
 pg7cf9g2	hbbf71wb:src/plan.rs	validate_plan	carries	worker
-pgdpx2e1	zhes04n6:src/repository.rs	Repository::reach	carries	worker
 pjpdwaw1	8dwepmsg:src/tie.rs	table_text	carries	worker	1ce569f2.5689f989
 pjpdwaw1	8dwepmsg:src/tie.rs	write_interleaved	carries	worker	1ce569f2.81678e87
 pjpdwaw1	8dwepmsg:src/tie.rs	write_with_header	carries	worker	1ce569f2.6a88da4f
@@ -2349,8 +2348,6 @@ qjc9qchg	8dwepmsg:src/role.rs	Place::in_role	carries	worker	c3541a1c.2c000469
 qjc9qchg	8dwepmsg:src/role.rs	TieRole::is_page	carries	worker	c3541a1c.bace220b
 qjc9qchg	8dwepmsg:tests/ties/format.rs	roles_places_stamps_and_verifies_shape	tests	worker	c3541a1c.51c8dcef	relied_on [branch:language.ties.Place.in_role@0.0 branch:language.ties.Place.in_role@0.1/0.0 branch:language.ties.Place.in_role@0.1/0.1]: TieRole::TIED matches carries/tests/none, every role and Stamp round-trips its word, Place::in_role separates headings from deliverable paths, and verifies ties return no node_code_at and do not hold the node while carries matches only its own file
 qjrcewb6	waqsy26z:src/lib.rs	ItemRef	carries	worker	09b2be77.b908731d
-qn80d38g	zhes04n6:src/stated.rs	<Given as Default>::default	carries	worker
-qn80d38g	zhes04n6:src/stated.rs	Given	carries	worker
 qnrwqfax	w79wcdya:src/history.rs	Git::blame_line	carries	worker	a1bb4c08.af9d3898
 qnvby01r	8dwepmsg:tests/ties/format.rs	file_at_chooses_deepest_deliverable_in_both_orders	tests	worker	a464df8b.9cbddda9	decision [branch:language.ties.file_at_of_matches]: FileAt::of chooses the deepest matching deliverable regardless of input order, handles RepoDir::TOP with FileAt word round-trip, returns None outside deliverables, and breaks equal-depth ties deterministically
 qq0xgmyc	8dwepmsg:src/tie.rs	<Row as PartialEq>::eq	carries	worker	698563f8.ef2b7855
@@ -2362,7 +2359,6 @@ qrqft0v0	zhes04n6:src/repository.rs	Repository::open	carries	worker
 qrw5g8jk	hbbf71wb:src/document.rs	check_single_section_content	carries	worker
 qrw5g8jk	hbbf71wb:src/document.rs	stated_page_heading	carries	worker
 qrw5g8jk	hbbf71wb:tests/document.rs	free_natural_headings_with_stated_page_ties_accept_and_persist_without_fair_names	tests	worker		decision: a worker may choose any heading and tie the item to it
-qspvfpbd	zhes04n6:src/stated.rs	DesignAtFinish	carries	worker
 qszxzgyk	w79wcdya:src/store.rs	authors	carries	worker	409b0551.9e911e12
 qszxzgyk	w79wcdya:src/store.rs	now	carries	worker	409b0551.de5a7a8d
 qszxzgyk	w79wcdya:src/trees.rs	Git::commit_tree	carries	worker	409b0551.6c799413

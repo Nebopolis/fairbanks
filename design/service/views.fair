@@ -2,7 +2,8 @@
 use language.base { JobHash, NonNeg, RepoPath, SentWords }
 use hosting.changes { ChangeId, Decision, Recovery, Row, RowsPage, TaskId }
 use hosting.project.checks { CheckResult, CheckStatus }
-use repository.project { OnLine, Rev }
+use repository.git { Rev }
+use repository.project { OnLine }
 use workers.agent { Access, SessionId }
 
 section what_a_host_shows
