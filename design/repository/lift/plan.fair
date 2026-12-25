@@ -1,0 +1,170 @@
+# fair
+use std.graph
+use std.sets
+use language.base { FolderPath }
+use language.code { ItemKey, ItemKind }
+
+section which_items_get_a_node
+
+enum Alone = never | named | export_gives
+
+record Lifts { alone: Alone, member: bool = false, through: bool = false, value: bool = false }
+
+fn lifts(kind: ItemKind) → Lifts
+  | { struct_, union_, enum_, type_alias } → Lifts { alone = Alone.named }
+  | trait → Lifts { alone = Alone.named, value = true }
+  | function → Lifts { alone = Alone.export_gives, member = true, through = true }
+  | const_ → Lifts { alone = Alone.export_gives, member = true }
+  | static_ → Lifts { alone = Alone.export_gives }
+  | method → Lifts { alone = Alone.never, member = true, through = true }
+  | _ → Lifts { alone = Alone.never }
+
+fn stands_alone(item: ItemRead) → bool = (
+  lifts(item.kind).alone ≠ Alone.never ∧ item.shape ≠ none ∧ ¬ item.serde_plumbing
+)
+
+fn is_member(item: ItemRead, public_only: bool) → bool = (
+  lifts(item.kind).member ∧ item.shape ≠ none ∧ ¬ item.test ∧ (item.public ∨ ¬ public_only)
+)
+
+fn calls_through(item: ItemRead) → bool = lifts(item.kind).through ∧ ¬ item.test
+
+section the_surface_then_the_inside
+
+fn seeds(r: Reading, scope: Scope, reach: LiftReach) → set[ItemKey] = (
+  each key ∈ sets.keys(r.items)
+  where (
+    in_scope(r, scope, key)
+    ∧ (
+      match lookup(r.items, key)
+      | none → false
+      | @item → (
+        stands_alone(item)
+        ∧ (item.exported ∨ (reach = LiftReach.inside ∧ item.declared ∧ ¬ item.test))
+      )
+    )
+  )
+  · key
+)
+
+fn members_of(r: Reading, types: set[ItemKey], public_only: bool) → set[ItemKey] = (
+  each key ∈ sets.keys(r.items)
+  where (
+    match lookup(r.items, key)
+    | none → false
+    | @item → item.owner ≠ none ∧ item.owner ∈ types ∧ is_member(item, public_only)
+  )
+  · key
+)
+
+fn shown_names(r: Reading) → set[graph.edge[ItemKey]] = each e ∈ r.names where is_named(r, e.to) · e
+
+fn is_named(r: Reading, key: ItemKey) → bool = (
+  match lookup(r.items, key)
+  | none → false
+  | @item → stands_alone(item) ∧ lifts(item.kind).alone = Alone.named
+)
+
+fn whole(r: Reading, scope: Scope) → set[ItemKey] = (
+  seeds(r, scope, LiftReach.surface) ∪ members_of(r, seeds(r, scope, LiftReach.surface), true)
+)
+
+fn named_from(r: Reading, items: set[ItemKey]) → set[ItemKey] = graph.reach(shown_names(r), items)
+  rule r_a_type_a_node_names_gets_a_node must then (
+    ∀ e ∈ r.names · e.from ∈ result ∧ is_named(r, e.to) ⇒ e.to ∈ result
+  )
+
+fn surface(r: Reading, scope: Scope) → set[ItemKey] = named_from(r, whole(r, scope))
+
+fn inside(r: Reading, scope: Scope) → set[ItemKey] = graph.reach(
+  shown_names(r)
+  ∪ (
+    each e ∈ r.hidden_names
+    where node_reach(r, scope, e.from) = LiftReach.inside ∧ is_named(r, e.to)
+    · e
+  ),
+  surface(r, scope) ∪ inside_seeds(r, scope)
+)
+  rule r_inside_adds_to_the_surface must then surface(r, scope) ⊆ result
+
+fn inside_seeds(r: Reading, scope: Scope) → set[ItemKey] = (
+  seeds(r, scope, LiftReach.inside)
+  ∪ (
+    each key ∈ members_of(r, surface(r, scope) ∪ seeds(r, scope, LiftReach.inside), false)
+    where in_scope(r, scope, key)
+    · key
+  )
+)
+
+fn node_reach(r: Reading, scope: Scope, key: ItemKey) → LiftReach = (
+  match (key ∈ surface(r, scope), lookup(r.items, key))
+  | (false, @item) when item ≠ none ∧ item.package ∈ scope_packages(r, scope) → LiftReach.inside
+  | _ → LiftReach.surface
+)
+
+fn plan(r: Reading, scope: Scope, reach: LiftReach) → set[ItemKey] = (
+  (match reach | LiftReach.surface → surface(r, scope) | LiftReach.inside → inside(r, scope))
+  ∖ sets.keys(r.tied)
+)
+
+fn carried_folders(r: Reading, planned: set[ItemKey]) → set[FolderPath] = sets.union_all(
+  each key ∈ planned
+  · (
+    match lookup(r.items, key)
+    | none → {}
+    | @item → (
+      match lookup(r.packages, item.package)
+      | @p when p ≠ none ∧ p.declared ≠ none ∧ ¬ p.declared.ties_only → { p.declared.folder }
+      | _ → {}
+    )
+  )
+)
+
+section plan_laws
+
+rule r_a_type_gets_a_node_wherever_it_is_named_and_a_value_only_where_it_is_given must then (
+  ∀ item ∈ ItemRead
+  · (
+    match (
+      item.kind
+      ∈ { ItemKind.struct_, ItemKind.union_, ItemKind.enum_, ItemKind.type_alias, ItemKind.trait }
+    )
+    | @is_type → (
+      (lifts(item.kind).alone = Alone.named ⇔ is_type)
+      ∧ (lifts(item.kind).value ⇔ item.kind = ItemKind.trait)
+      ∧ (
+        stands_alone(item)
+        ⇔ (
+          (is_type ∨ item.kind ∈ { ItemKind.function, ItemKind.const_, ItemKind.static_ })
+          ∧ item.shape ≠ none
+          ∧ ¬ item.serde_plumbing
+        )
+      )
+    )
+  )
+)
+
+rule r_a_member_is_a_function_a_method_or_a_constant must then (
+  ∀ item ∈ ItemRead
+  · (
+    (
+      is_member(item, false)
+      ⇔ (
+        item.kind ∈ { ItemKind.function, ItemKind.method, ItemKind.const_ }
+        ∧ item.shape ≠ none
+        ∧ ¬ item.test
+      )
+    )
+    ∧ (is_member(item, true) ⇔ is_member(item, false) ∧ item.public)
+    ∧ (calls_through(item) ⇔ item.kind ∈ { ItemKind.function, ItemKind.method } ∧ ¬ item.test)
+  )
+)
+
+rule r_a_tied_item_gets_no_node must then (
+  ∀ r ∈ Reading
+  · ∀ scope ∈ Scope · ∀ reach ∈ LiftReach · sets.disjoint(plan(r, scope, reach), sets.keys(r.tied))
+)
+
+rule r_a_lift_that_plans_nothing_is_not_refused_for_a_carried_crate must then (
+  ∀ r ∈ Reading · carried_folders(r, {}) = {}
+)

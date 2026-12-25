@@ -1,5 +1,5 @@
 # fair
-use language.base { RepoDir, RepoPath, Unreadable }
+use language.base { Decimal, RepoDir, RepoPath, Unreadable }
 
 section read_by_the_crates
 
@@ -10,3 +10,21 @@ pub record CodeFiles { files: map[RepoPath, text] }
   ]
 
 pub record CodeSurface { packages: set[RepoDir] }
+
+pub record CallMade { always: bool, unless_returned: bool }
+
+pub enum CodeBodiesKind = unread | mentioned | compiled
+
+pub enum CodeConst =
+  | int { value: int }
+  | ratio { value: Decimal }
+  | millis { value: int }
+  | bool_ { value: bool }
+  | text { value: text }
+  | texts { values: list[text] }
+
+pub record CodeIdent { text: text }
+
+pub record CodePath { segments: list[CodeIdent] }
+
+pub enum Outside = scip | rustc
