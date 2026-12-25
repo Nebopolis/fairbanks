@@ -712,7 +712,10 @@ impl TaskRun {
             if !handed.submitted.departures.is_empty() {
                 self.departures.merge(&handed.submitted.departures);
             }
-            self.checks.retain(|result| handed.keeps(result));
+            self.checks.retain(|result| {
+                result.outcome().no_verdict() != Some(fair_base::NoVerdict::Stopped)
+                    && handed.keeps(result)
+            });
             self.handed = Some(Box::new(handed));
         }
         of

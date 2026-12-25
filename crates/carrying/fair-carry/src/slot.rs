@@ -2130,16 +2130,21 @@ impl Move<'_> {
         self.carrying.answer(next)
     }
 
-    /// A check's result was heard, evidence for `evidence`, which records it, cut to kilobytes, in the saved state. A task keeps its worker's newest whole result of each check while it works, and while its handed result waits a result that answers one of that result's asks; once none of its asks runs, its judge is due again. A settle keeps it while it checks that tip, and the last of its asks heard owes the tip's evidence holding every result; a commit seen past the tip makes the settle moot. A result that says nothing of its tree leaves its ask waiting: the judge owes it again, and the settle asks it again at once. A result for what no longer stands is dropped.
+    /// A check's result was heard, evidence for `evidence`, which records it, cut to kilobytes, in the saved state. A task keeps its worker's newest whole result of each check while it works, and while its handed result waits a result that answers one of that result's asks, but for a run of its worker's own that a person stopped; once none of its asks runs, its judge is due again. A settle keeps it while it checks that tip, and the last of its asks heard owes the tip's evidence holding every result; a commit seen past the tip makes the settle moot. A result that says nothing of its tree leaves its ask waiting: the judge owes it again, and the settle asks it again at once. A result for what no longer stands is dropped.
     pub fn checked(self, evidence: CheckedFor, result: CheckResult) -> Next {
         let result = result.cut();
         let carrying = self.carrying;
         let mut next = Next::default();
         match evidence.0 {
-            // The engine asked for that check since, and what kept the worker's own run from a verdict says nothing of the engine's.
+            // A worker's own run without a verdict says nothing of the engine's where the engine asked for that check since, or where a person stopped it and the work is handed.
             Evidence::Worker(task)
-                if result.outcome().no_verdict().is_some()
-                    && carrying.awaits_check(task, &result.check()) => {}
+                if result.outcome().no_verdict().is_some_and(|why| {
+                    carrying.awaits_check(task, &result.check())
+                        || (why == fair_base::NoVerdict::Stopped
+                            && carrying.state.tasks.get(task).is_some_and(|run| {
+                                matches!(run.state(), crate::TaskState::Handed { .. })
+                            }))
+                }) => {}
             Evidence::Worker(task) | Evidence::Task(task) => {
                 carrying.task_checked(task, result, &mut next);
             }

@@ -454,6 +454,8 @@ enum Finds {
     VersionMismatch,
     /// This gap, which only its judgement knows.
     Gap(&'static str),
+    /// Nothing, but a person stops the second full run.
+    Stopped,
 }
 
 struct TestsAdaptersLayer {
@@ -572,7 +574,7 @@ impl RunsPrograms<TestsShape> for TestsAdaptersLayer {
         over: &Over<'_>,
         _shape: &TestsShape,
         outputs: &[(RepoPath, &Path)],
-        _: &fair_os::Stop,
+        stop: &fair_os::Stop,
         found: &mut Findings,
     ) -> Result<(), LayerError> {
         let (_, path) = outputs.first().expect("host meta file");
@@ -586,6 +588,11 @@ impl RunsPrograms<TestsShape> for TestsAdaptersLayer {
         let compile_only = meta.contains("compile_only=1");
         if let Some(verify) = &self.verify {
             verify.runs.lock().unwrap().push(compile_only);
+            if matches!(verify.finds, Finds::Stopped)
+                && *verify.runs.lock().unwrap() == [false, false]
+            {
+                stop.stop();
+            }
             if let (Finds::Gap(gap), false) = (verify.finds, compile_only) {
                 found.finding(TestsFinding::Unchecked.declared(), fair_base::said!(gap));
             }
@@ -3004,6 +3011,126 @@ fn a_gap_only_the_verification_runs_judgement_states_is_said_at_the_settle() {
             .any(|line| line.contains("a break of pkg nothing caught")),
         "{said:?}"
     );
+}
+
+#[test]
+fn a_stage_run_a_person_stopped_runs_anew_when_the_same_files_are_handed_in_again() {
+    let design = "# fair 1.0\n\
+        via deliver.pkg { path = \"../pkg\" }\n\
+        deliver.tests spec { path = \"../verify\", covers = { a } }\n\
+        enum a = x | y\n";
+    let cargo = "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+    let program_runs = Arc::new(Mutex::new(Vec::new()));
+    let story = Story::with_target(
+        &[
+            ("design/project.fair".to_owned(), design.to_owned()),
+            ("pkg/Cargo.toml".to_owned(), cargo.to_owned()),
+        ],
+        vec![ended(0, ""); 16],
+        Box::new(CriticTarget {
+            tests: TestsKind::AfterBodies,
+            checks: TargetChecks::Declared,
+            verify: Some(ProgramVerify {
+                runs: program_runs.clone(),
+                finds: Finds::Stopped,
+            }),
+            ..CriticTarget::default()
+        }),
+        super::note::ShapeReads::default(),
+        super::note::Heard::default(),
+    );
+    let mut host = Host::start(&story);
+    let body = find_working_by_grant(&host, |g| g == ["pkg/src/a.rs"]);
+    accept_write(
+        &mut host,
+        &body,
+        "pkg/src/a.rs",
+        "pub fn a() -> i32 { 1 }\n",
+    );
+    let adapters = find_working_by_grant(&host, |g| g.iter().any(|p| p.contains("tests")));
+    let written = story.writing(
+        fair_base::fixed!(RepoPath, "pkg/tests/edge.rs"),
+        "#[test] fn edge() { assert_eq!(2, 2); }\n",
+    );
+    let verdict = host.hand(&adapters, written.clone(), StatedTies::default());
+    assert!(matches!(verdict, Verdict::SentBack { .. }), "{verdict:?}");
+    assert_eq!(*program_runs.lock().unwrap(), [false, false]);
+
+    let verdict = host.hand(&adapters, written, StatedTies::default());
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+    assert_eq!(program_runs.lock().unwrap().get(2), Some(&false));
+}
+
+#[test]
+fn a_stop_of_the_hand_ins_run_heard_after_its_other_strictness_is_not_asked_again() {
+    let design = "# fair 1.0\n\
+        deliver.pkg code { path = \"../pkg\", covers = { a } }\n\
+        deliver.tests spec { path = \"../verify\", covers = { a } }\n\
+        deliver.check code_lint { program = \"cargo\", args = [\"clippy\", \"--manifest-path\", \"pkg/Cargo.toml\", \"--all-targets\", \"--\", \"-D\", \"warnings\"] }\n\
+        deliver.pkg inner { path = \"../pkg/tests/inner\", covers = {} }\n\
+        enum a = x | y\n";
+    let cargo = "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+    let stops = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stopping = stops.clone();
+    let story = Story::with_target_script(
+        &[
+            ("design/project.fair".to_owned(), design.to_owned()),
+            ("pkg/Cargo.toml".to_owned(), cargo.to_owned()),
+        ],
+        Box::new(CriticTarget {
+            tests: TestsKind::AfterBodies,
+            checks: TargetChecks::Declared,
+            pkg_layers: PkgLayers::WithComments,
+            comments_runs_docs: true,
+            ..CriticTarget::default()
+        }),
+        super::note::ShapeReads::default(),
+        super::note::Heard::default(),
+        move |_| {
+            if stopping.load(std::sync::atomic::Ordering::SeqCst) {
+                super::stopped()
+            } else {
+                ended(0, "")
+            }
+        },
+    );
+    let mut host = Host::start(&story);
+    let bodies = find_working_by_grant(&host, |g| g == ["pkg/src/a.rs"]);
+    accept_write(
+        &mut host,
+        &bodies,
+        "pkg/src/a.rs",
+        "pub fn a() -> i32 { 2 }\n",
+    );
+    let adapters = find_working_by_grant(&host, |g| g.iter().any(|p| p.contains("tests")));
+    // Its file lies in two deliverables, of which only the outer one defers doc lints.
+    let written = story.writing(
+        fair_base::fixed!(RepoPath, "pkg/tests/inner/edge.rs"),
+        "#[test] fn edge() { assert_eq!(2, 2); }\n",
+    );
+    host.held_checks = Some(Vec::new());
+    let next = host.handed(&adapters, written, StatedTies::default());
+    host.go(next);
+    let held = host.held_checks.replace(Vec::new()).unwrap();
+    let [checking] = &held[..] else {
+        panic!("one batch of checks: {held:?}");
+    };
+    let [first, second] = checking.asks() else {
+        panic!("one check asked twice: {:?}", checking.asks());
+    };
+    assert_eq!(first.check(), second.check());
+
+    let passed = story.check(second);
+    stops.store(true, std::sync::atomic::Ordering::SeqCst);
+    let stopped = story.check(first);
+    assert_ne!(passed.is_relaxed(), stopped.is_relaxed());
+    for result in [passed, stopped] {
+        let next = (host.carrying.mover()).checked(checking.evidence().clone(), result);
+        host.go(next);
+    }
+    let verdict = host.verdict(adapters.task);
+    assert!(matches!(verdict, Verdict::Stuck { .. }), "{verdict:?}");
+    assert!(host.held_checks.unwrap().is_empty());
 }
 
 #[test]
