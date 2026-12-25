@@ -3544,6 +3544,62 @@ fn a_workers_own_run_with_no_verdict_does_not_answer_the_engines_later_ask() {
     assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
 }
 
+/// A story whose project declares one check, its runs `runs`.
+fn one_check(runs: Vec<End>) -> Story {
+    Story::new(&results::checked(&[]), runs)
+}
+
+/// A run a person stopped.
+fn stopped() -> End {
+    End::fake(By::Stop, Printed::fake(Emitted::empty(), Emitted::empty()))
+}
+
+#[test]
+fn a_workers_stopped_run_is_run_anew_for_the_files_it_hands_in() {
+    // The worker's stopped run, the engine's own, and the one its settle asks for.
+    let story = one_check(vec![stopped(), ended(0, "fine"), ended(0, "fine")]);
+    let mut host = Host::start(&story);
+    let start = host.working("summary");
+    let written = story.writing(Story::notes(&SUMMARY), "Two colors.\n");
+    let handed = story.handed(&start, written.clone(), "");
+    let result = story.check(&handed.on.checks()[1]);
+    let next = (host.carrying.mover()).checked(CheckedFor::task(start.task), result);
+    host.go(next);
+
+    let verdict = host.hand(&start, written, StatedTies::default());
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+}
+
+#[test]
+fn a_workers_run_stopped_after_its_hand_in_does_not_answer_the_engines_ask() {
+    // The worker's stopped run, the engine's own, and the one its settle asks for.
+    let story = one_check(vec![stopped(), ended(0, "fine"), ended(0, "fine")]);
+    let mut host = Host::start(&story);
+    let start = host.working("summary");
+    let written = story.writing(Story::notes(&SUMMARY), "Two colors.\n");
+    let handed = story.handed(&start, written.clone(), "");
+    let late = story.check(&handed.on.checks()[1]);
+
+    // The stop lands once the work is handed in, before the engine has asked for the check.
+    let judging = host.handed(&start, written, StatedTies::default());
+    let heard = (host.carrying.mover()).checked(CheckedFor::task(start.task), late);
+    host.go(judging);
+    host.go(heard);
+    let verdict = host.verdict(start.task);
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+}
+
+#[test]
+fn a_stopped_run_the_hand_in_asked_for_sticks_the_task_and_is_not_asked_again() {
+    let story = one_check(vec![stopped()]);
+    let mut host = Host::start(&story);
+    let start = host.working("summary");
+    let written = story.writing(Story::notes(&SUMMARY), "Two colors.\n");
+    let verdict = host.hand(&start, written, StatedTies::default());
+    assert!(matches!(verdict, Verdict::Stuck { .. }), "{verdict:?}");
+    assert_eq!(host.checks_ran, 1);
+}
+
 #[test]
 fn each_asked_check_on_a_task_gets_its_own_no_verdict_retry() {
     let project = format!(
