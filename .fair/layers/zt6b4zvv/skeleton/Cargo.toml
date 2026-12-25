@@ -1,0 +1,43 @@
+[package]
+name = "fair-mcp"
+description = "The fairbanks MCP server and session tooling"
+license = "AGPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The protocol: who a session is, the tools and words of a session, the calls the tools make, the host socket's client, and the host side the plugin reaches.
+fair-protocol = { path = "../fair-protocol" }
+# The runtime the plugin runs in, which names its session and reads and answers its hooks.
+fair-agent = { path = "../../agents/fair-agent" }
+# The bounded run of a new build's check before the exec onto it, and the whole write of a session's record.
+fair-os = { workspace = true }
+# A job's hash, and a digest of a session's id, which names its files in the user's directory whatever the id holds.
+fair-base = { workspace = true }
+# A request line and what a restart carries, read as their JSON form.
+fair-form = { workspace = true }
+# MCP's JSON-RPC messages, a tool's arguments, and what a restart carries.
+serde = { workspace = true, features = ["std", "derive"] }
+# Encodes MCP JSON-RPC responses, notifications and tool schemas.
+serde_json.workspace = true
+# Each tool's input schema, rendered in the tool-list writer from the type its arguments read into.
+schemars = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+# A fake runtime for the server, hook, and feed tests.
+fair-agent = { path = "../../agents/fair-agent", features = ["fake"] }
+# A service the server's tests call.
+fair-protocol = { path = "../fair-protocol", features = ["fake"] }
+# The claim a test takes to serve a fake host and record its sessions, as a host would.
+fair-checkout = { path = "../../repository/fair-checkout" }
+# A test's input to the server, which waits on the server's replies as a client does.
+fair-os = { workspace = true, features = ["fake"] }
+# The feed's lines a test reads back whole.
+fair-form = { workspace = true, features = ["fixtures"] }
+# Synthetic sender words built in server tests.
+fair-base = { workspace = true, features = ["fixtures"] }
+
+[lints]
+workspace = true
