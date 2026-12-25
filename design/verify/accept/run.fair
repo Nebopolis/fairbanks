@@ -1,0 +1,318 @@
+# fair
+use std.clock
+use std.observed { observed, outside }
+use std.sets
+use std.strings { contains, first_line }
+use foundation.os { By, End, Exit }
+use language.base { RepoPath }
+
+section what_a_run_builds
+
+component cargo
+  via outside
+component git
+  via outside
+
+enum Lints = as_written | capped
+type Tree = map[RepoPath, text]
+record Copy { tree: Tree, env: list[(text, text)] }
+record Cargo { ...Copy, src_flags: text, test_flags: text }
+
+fn cargo_for(copy: Copy, lints: Lints, target: TestTarget) → Cargo = Cargo {
+  ...copy,
+  src_flags = rustflags(lints, copy.env),
+  test_flags = (
+    match target
+    | TestTarget.compile_fail → rustflags(Lints.as_written, copy.env)
+    | _ → rustflags(lints, copy.env)
+  )
+}
+
+fn rustflags(lints: Lints, env: list[(text, text)]) → text ∈ text where (
+  match (lints, inherited_flags(env))
+  | (Lints.as_written, @flags) → self = flags
+  | (Lints.capped, "") → self = "--cap-lints=allow"
+  | (Lints.capped, @flags) → (
+    ∃ gap ∈ text
+    · (
+      length(gap) = 1
+      ∧ (gap = " " ⇔ flags ≠ setting(env, "CARGO_ENCODED_RUSTFLAGS"))
+      ∧ self = flags ++ gap ++ "--cap-lints=allow"
+    )
+  )
+)
+
+fn inherited_flags(env: list[(text, text)]) → text = (
+  match (setting(env, "CARGO_ENCODED_RUSTFLAGS"), setting(env, "RUSTFLAGS"))
+  | (@encoded, _) when encoded ≠ none ∧ encoded ≠ "" → encoded
+  | (_, @plain) when plain ≠ none ∧ trim(plain) ≠ "" → plain
+  | _ → ""
+)
+
+fn setting(env: list[(text, text)], key: text) → text? = (
+  match values_given(env, key) | [] → process_setting(key) | @found → nth(found, length(found) - 1)
+)
+
+fn values_given(env: list[(text, text)], key: text) → list[text] = (
+  each pair ∈ env where pair.0 = key · pair.1
+)
+
+fn process_setting(key: text) → text? ∈ text?
+  via observed
+
+type Ended = Result[End, text]
+
+fn workspace_files(top: path) → Tree ∈ Tree where (
+  ∀ file ∈ sets.keys(self) · ¬ starts_with(file.steps, ".git/")
+)
+  via observed
+
+fn crates_touched(tests: list[TestId], scopes: list[Scope]) → set[text] = (
+  (each test ∈ sets.set_of(tests) · test.krate)
+  ∪ sets.union_all(
+    each scope ∈ sets.set_of(scopes) · each item ∈ sets.set_of(scope.items) · item.krate
+  )
+)
+
+fn copied(workspace: Workspace, crates: set[text]) → Result[Tree, text] ∈ Result[Tree, text] where (
+  match self
+  | Result.ok { @value } → (
+    value = workspace_files(workspace.top)
+    ∧ (workspace.stop ≠ none ⇒ ¬ workspace.stop.stopped)
+    ∧ (∀ krate ∈ crates · package_dir(krate) ≠ none)
+  )
+  | _ → true
+)
+
+fn prepared(workspace: Workspace, tests: list[TestId], scopes: list[Scope]) → Result[
+  Copy,
+  RunOutcome
+] = (
+  match copied(workspace, crates_touched(tests, scopes))
+  | Result.ok { @value } → Result.ok { value = Copy { tree = value, env = workspace.env } }
+  | Result.err { @error } → Result.err {
+    error = RunOutcome.unbuilt { src = false, reason = error }
+  }
+)
+
+fn outcomes(ready: Result[Copy, RunOutcome], lints: Lints, tests: list[TestId]) → list[
+  (TestId, RunOutcome)
+] = (
+  each test ∈ tests
+  · (
+    test,
+    match ready
+    | Result.err { @error } → error
+    | Result.ok { @value } → test_ends(value, lints, test)
+  )
+)
+
+fn target_built(with: Cargo, krate: text, target: TestTarget) → Ended ∈ Ended
+  via observed { of = cargo }
+  via clock.limit { most = build_bound }
+fn crate_built(with: Cargo, krate: text) → Ended ∈ Ended
+  via observed { of = cargo }
+  via clock.limit { most = build_bound }
+fn test_run(with: Cargo, test: TestId) → Ended ∈ Ended
+  via observed { of = cargo }
+  via clock.limit { most = test_bound }
+
+fn is_copied(crates: set[text], file: RepoPath) = ∃ krate ∈ crates · in_crate(krate, file)
+
+pub rule a_patch_changes_only_files_the_run_copied must then (
+  ∀ tests ∈ list[TestId]
+  · (
+    ∀ scopes ∈ list[Scope]
+    · (
+      ∀ tree ∈ map[RepoPath, text]
+      · (
+        ∀ file ∈ RepoPath
+        · may_change(tree, scopes, file) ⇒ is_copied(crates_touched(tests, scopes), file)
+      )
+    )
+  )
+)
+
+section how_a_test_ends
+
+fn succeeded(end: End) = end.by = By.exit { exit = Exit.code { n = 0 } }
+fn builds(ended: Ended) = ended is ok { @value } ∧ succeeded(value)
+
+fn test_ends(copy: Copy, lints: Lints, test: TestId) → RunOutcome = (
+  match test.target
+  | TestTarget.compile_fail → check_ends(copy, lints, test)
+  | _ → (
+    match target_built(cargo_for(copy, lints, test.target), test.krate, test.target)
+    | Result.ok { @value } when succeeded(value) → (
+      match test_run(cargo_for(copy, lints, test.target), test)
+      | Result.ok { value = @end } → harness_said(end, test.name)
+      | Result.err { @error } → RunOutcome.unbuilt { src = false, reason = error }
+    )
+    | Result.ok { @value } when names_no_target(value) → RunOutcome.missing
+    | @ended → RunOutcome.unbuilt {
+      src = builds(crate_built(cargo_for(copy, lints, TestTarget.lib), test.krate)),
+      reason = why_unbuilt(ended)
+    }
+  )
+)
+  rule passing_takes_a_build_and_a_run must when (
+    result = RunOutcome.passed ∧ test.target ≠ TestTarget.compile_fail
+  ) then (
+    builds(target_built(cargo_for(copy, lints, test.target), test.krate, test.target))
+    ∧ builds(test_run(cargo_for(copy, lints, test.target), test))
+  )
+  rule missing_says_the_crate_has_no_such_target_or_name must when (
+    result = RunOutcome.missing ∧ test.target ≠ TestTarget.compile_fail
+  ) then (
+    match target_built(cargo_for(copy, lints, test.target), test.krate, test.target)
+    | Result.ok { value = @end } → (
+      names_no_target(end)
+      ∨ (succeeded(end) ∧ builds(test_run(cargo_for(copy, lints, test.target), test)))
+    )
+    | _ → false
+  )
+
+fn names_no_target(end: End) = (
+  ∃ refusal ∈ { "no test target named", "no bin target named", "no library targets found" }
+  · contains(end.printed.err.text, refusal)
+)
+
+fn why_unbuilt(ended: Ended) → text ∈ text where (
+  match ended
+  | Result.err { @error } → self = error
+  | Result.ok { value = @end } → (
+    match error_lines(end)
+    | [@line, etc] when ¬ (end.by is bound) → starts_with(self, line)
+    | _ → self ≠ ""
+  )
+)
+
+fn error_lines(end: End) → list[text] = (
+  each line ∈ split_lines(end.printed.err.text) where starts_with(line, "error") · line
+)
+
+fn gives_error(ended: Ended, expected: text) = (
+  ended is ok { value = @end } ∧ (∃ line ∈ error_lines(end) · contains(line, expected))
+)
+
+fn verdict_line(out: text, name: text) → text? = first(
+  each line ∈ split_lines(out) where starts_with(line, "test " ++ name ++ " ... ") · line
+)
+
+fn harness_said(end: End, name: text) → RunOutcome = (
+  match verdict_line(end.printed.out.text, name)
+  | none when (
+    succeeded(end) ∧ contains(end.printed.out.text, "running 0 tests")
+  ) → RunOutcome.missing
+  | @line when line = "test " ++ name ++ " ... ok" ∧ succeeded(end) → RunOutcome.passed
+  | _ → RunOutcome.failed { site = panic_site(end.printed.out.text, name) }
+)
+  rule it_passes_exactly_where_the_harness_says_ok must then (
+    result = RunOutcome.passed
+    ⇔ succeeded(end) ∧ verdict_line(end.printed.out.text, name) = "test " ++ name ++ " ... ok"
+  )
+  rule a_missing_name_ran_no_test must when result = RunOutcome.missing then (
+    verdict_line(end.printed.out.text, name) = none
+    ∧ contains(end.printed.out.text, "running 0 tests")
+  )
+
+fn panic_site(out: text, name: text) → text? ∈ text? where (
+  self ≠ none
+  ⇒ (
+    ∃ line ∈ split_lines(out)
+    · starts_with(line, "thread '" ++ name ++ "'") ∧ contains(line, " panicked at " ++ self)
+  )
+)
+
+section how_a_compile_fail_check_ends
+
+fn check_file(tree: Tree, test: TestId, file: text) → text? ∈ text? where (
+  match self
+  | none → (∀ at ∈ sets.keys(tree) · at.steps ≠ check_steps(test, file))
+  | @source → (
+    ∃ at ∈ sets.keys(tree) · at.steps = check_steps(test, file) ∧ lookup(tree, at) = source
+  )
+)
+
+fn check_steps(test: TestId, file: text) → text = steps_under(
+  test.krate,
+  "tests/compile_fail/" ++ test.name ++ "/" ++ file
+)
+
+fn source_built(with: Cargo, krate: text, source: text) → Ended ∈ Ended
+  via observed { of = cargo }
+  via clock.limit { most = build_bound }
+
+fn expected_error(rejected: text) → text? = (
+  match split_once(trim(first_line(rejected)), "// expect-error:")
+  | ("", @rest) when trim(rest) ≠ "" → trim(rest)
+  | _ → none
+)
+
+fn check_ends(copy: Copy, lints: Lints, test: TestId) → RunOutcome = (
+  match check_file(copy.tree, test, "rejected.rs")
+  | none → RunOutcome.missing
+  | @rejected → (
+    match check_file(copy.tree, test, "permitted.rs")
+    | none → RunOutcome.unbuilt {
+      src = true,
+      reason = "`permitted.rs` is not beside `rejected.rs`"
+    }
+    | @permitted → (
+      match expected_error(rejected)
+      | none → RunOutcome.unbuilt {
+        src = true,
+        reason = "`rejected.rs`'s first line is not `// expect-error: <text>`"
+      }
+      | @expected → sources_end(
+        expected,
+        source_built(cargo_for(copy, lints, test.target), test.krate, rejected),
+        source_built(cargo_for(copy, lints, test.target), test.krate, permitted),
+        builds(crate_built(cargo_for(copy, lints, TestTarget.lib), test.krate)),
+        test
+      )
+    )
+  )
+)
+
+fn sources_end(
+  expected: text,
+  rejected: Ended,
+  permitted: Ended,
+  src: bool,
+  test: TestId
+) → RunOutcome = (
+  match rejected
+  | @ended when builds(ended) → RunOutcome.failed {
+    site = test.krate ++ "/tests/compile_fail/" ++ test.name ++ "/rejected.rs"
+  }
+  | @ended when unfinished(ended) ∨ ¬ src → RunOutcome.unbuilt {
+    src = false,
+    reason = why_unbuilt(ended)
+  }
+  | @ended when ¬ gives_error(ended, expected) → RunOutcome.unbuilt {
+    src = true,
+    reason = (
+      "`rejected.rs` fails with no error that holds `" ++ expected ++ "`: " ++ why_unbuilt(ended)
+    )
+  }
+  | _ when builds(permitted) → RunOutcome.passed
+  | _ when unfinished(permitted) → RunOutcome.unbuilt {
+    src = false,
+    reason = why_unbuilt(permitted)
+  }
+  | _ → RunOutcome.unbuilt {
+    src = true,
+    reason = "`permitted.rs` does not compile: " ++ why_unbuilt(permitted)
+  }
+)
+  rule it_passes_only_where_the_api_refuses_one_and_takes_the_other must when (
+    result = RunOutcome.passed
+  ) then ¬ builds(rejected) ∧ src ∧ gives_error(rejected, expected) ∧ builds(permitted)
+  rule it_fails_exactly_where_the_rejected_code_compiles must then (
+    result is failed ⇔ builds(rejected)
+  )
+
+fn unfinished(ended: Ended) → bool
+  | Result.err { etc } → true
+  | Result.ok { @value } → value.by is bound

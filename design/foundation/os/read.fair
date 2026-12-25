@@ -44,3 +44,5 @@ pub fn os_error_failure(k: OsErrorKind) → Failure
   | OsErrorKind.spawn → Failure.process
   | { OsErrorKind.foreign_folder, OsErrorKind.foreign_peer, OsErrorKind.busy } → Failure.refused
   | _ → Failure.io
+
+pub record Stop { stopped: bool, running: list[Process] }

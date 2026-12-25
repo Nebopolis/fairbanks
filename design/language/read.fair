@@ -1,0 +1,15 @@
+# fair
+use language.base { NodeKey }
+
+section read_by_the_crates
+
+pub record KindField { name: text, default: bool }
+
+pub record Deliverable { kind: text, choices: map[text, text], truths: map[text, bool] }
+  pub op choice_of(self, field: text) → text? = lookup(self.choices, field)
+  pub op truth(self, field: KindField) → bool = (
+    match lookup(self.truths, field.name) | none → field.default | @set → set
+  )
+
+pub record Design { deliverables: list[Deliverable], nodes: set[NodeKey] }
+  pub op holds_part(self, deliverable: Deliverable, node: NodeKey) → bool ∈ bool
