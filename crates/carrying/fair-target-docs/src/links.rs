@@ -3,12 +3,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{Digest, Files, NodeKey, PartKey, RepoDir, RepoPath};
-use fair_form::{Format as _, Whole};
+use fair_form::Format as _;
 use fair_lang::{Deliverable, HeadedPath, HeadedTarget};
 use fair_layer::{LayerError, Over};
 
 use crate::markdown::{Cut, extract_links, heading_anchors, page_anchors};
-use crate::page::{DocConfig, DocKind, DocTarget, page_text};
+use crate::page::{DocConfig, DocKind, DocTarget, PageText, page_text};
 
 /// One Markdown file in the project's documentation catalog.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -337,7 +337,7 @@ fn percent_decoded(text: &str) -> String {
         bytes.push(code.unwrap_or(first));
         rest = if code.is_some() { &after[2..] } else { after };
     }
-    Whole::read_bytes(&bytes).map_or_else(|_| text.to_owned(), |Whole(read)| read)
+    PageText::read_bytes(&bytes).map_or_else(|_| text.to_owned(), |PageText(read)| read)
 }
 
 /// `path` with each character that would end or change a Markdown link written as `%XX`.
