@@ -3,7 +3,7 @@ use std.graph { acyclic, edge }
 use std.sets
 use language.base { FolderPath, NodeKey, NonNeg, PartKey }
 use hosting.layers { Direction, LayerFacts, TaskWhy, UnitKey }
-use hosting.layers.propagate { LayerUnit, TreeKey, WorkUnit }
+use hosting.layers.propagate { LayerUnit, ReadDigest, TreeKey, WorkUnit }
 
 section what_wakes_a_running_plan
 
@@ -169,10 +169,12 @@ const reading_nodes: Plan = Plan {
   units = {
     LayerUnit { stage = tile_a.of, unit = key_a }: WorkUnit {
       ...writing({}),
+      design = { (node_a, ReadDigest.presence), (node_ab, ReadDigest.presence) },
       nodes = { "0000000a", "000000ab" }
     },
     LayerUnit { stage = tile_a.of, unit = key_b }: WorkUnit {
       ...writing({}),
+      design = { (node_ab, ReadDigest.presence) },
       nodes = { "000000ab" }
     }
   }
@@ -402,10 +404,7 @@ fn adds_what_was_asked(p: Plan, now: Plan, growth: Growth, was: NewTasks, tasks:
   ∧ (
     ∀ n ∈ tasks.links.nodes
     where n.slot = TaskSlot.waiting
-    · (
-      ∀ u ∈ stale_of(tasks, n.id)
-      · u ∈ stale_of(was, n.id) ∨ asked_for(p, now, growth, was, n.tile, u)
-    )
+    · ∀ u ∈ stale_of(tasks, n.id) · u ∈ stale_of(was, n.id) ∨ asked_for(p, now, growth, n.tile, u)
   )
 )
 
@@ -425,28 +424,14 @@ fn a_lone_wake_joins_by_the_one_rule(now: Plan, growth: Growth, was: NewTasks, t
 fn tasks_of(waiting: list[Waiting]) → list[Task] = each one ∈ waiting · one.task
 fn but_for_waits(tasks: list[Task]) → list[Task] = each t ∈ tasks · Task { ...t, deps = [] }
 
-fn waiting_in_order(tasks: NewTasks, key: TileKey) → list[Waiting] = waiting_from(
-  tasks,
-  key,
-  tasks.links.next,
-  []
+fn waiting_in_order(tasks: NewTasks, key: TileKey) → list[Waiting] = flatten(
+  each id ∈ ids_on(tasks, key) where is_waiting_on(tasks.links, id, key) · waiting_as(tasks, id)
 )
-fn waiting_from(tasks: NewTasks, key: TileKey, below: NonNeg, found: list[Waiting]) → list[Waiting]
-  | _, _, 0, @found → found
-  | @all, @k, @n, @found → waiting_from(
-    all,
-    k,
-    n - 1,
-    waiting_as(all, k, TaskId { no = n - 1 }) ++ found
-  )
-
-fn waiting_as(tasks: NewTasks, key: TileKey, id: TaskId) → list[Waiting] = (
-  match (lookup(tasks.entries, id), is_waiting_on(tasks.links, id, key))
-  | (@task, true) when task ≠ none → [Waiting { id, task }]
-  | (_, _) → []
+fn waiting_as(tasks: NewTasks, id: TaskId) → list[Waiting] = (
+  match lookup(tasks.entries, id) | none → [] | @task → [Waiting { id, task }]
 )
 
-fn asked_for(p: Plan, now: Plan, growth: Growth, was: NewTasks, key: TileKey, u: UnitKey) = (
+fn asked_for(p: Plan, now: Plan, growth: Growth, key: TileKey, u: UnitKey) = (
   (key, u) ∈ woken_pairs(growth.wakes)
   ∨ (∃ tile ∈ drop(now.tiles, length(p.tiles)) · tile.key = key ∧ u ∈ tile.units)
 )
