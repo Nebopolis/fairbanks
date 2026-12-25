@@ -81,6 +81,7 @@ fn folders_unplaced_deliverables_and_no_code_resolution() -> Check {
         .ok_or("missing_none")?;
     assert!(present_none.fallen().is_none() && present_none.facts().is_none());
     assert!(missing_none.fallen().is_some());
+    assert!(missing_none.is_gone() && !carry.is_gone() && !broken.is_gone());
 
     // Only the gone item and missing deliverable emit TiesCode::Gone findings (not broken).
     let findings = ties.findings();

@@ -168,9 +168,10 @@ fn followed_row_outcome(
 )
 
 fn kept_since_rows(after: TiesTable, prior: TiesTable) → set[Tie] = (
-  each row ∈ after.entries
+  each row ∈ rows_of(after.entries)
   where (
-    ∃ old ∈ prior.entries · key_of(old.tie) = key_of(row.tie) ∧ old.tie.holder = row.tie.holder
+    ∃ old ∈ rows_of(prior.entries)
+    · key_of(old.tie) = key_of(row.tie) ∧ old.tie.holder = row.tie.holder
   )
   · row.tie
 )

@@ -43,7 +43,7 @@
 0g5amj9r	8dwepmsg:src/follow.rs	Moves::moved_pairs	carries	worker	c6abb47a.4a33ae47
 0g5amj9r	8dwepmsg:tests/ties/follow.rs	rename_chains_cycles_and_move_rows_fixpoint	tests	worker	c6abb47a.b94573fa	relied_on [rule:language.ties.r_moved_pairs_matches_moved]: Moves::moved_pairs yields each moved (was, now) pair produced by follow
 0hg1r5d0	hbbf71wb:src/markdown.rs	spans	carries	worker	ec8f59c4.95645360
-0hmr05vm	8dwepmsg:src/resolve.rs	TiesAt::findings	carries	worker	9a8518a3.2c2f170e
+0hmr05vm	8dwepmsg:src/resolve.rs	TiesAt::findings	carries	worker	9a8518a3.719c437c
 0hmr05vm	8dwepmsg:tests/ties/format.rs	unread_and_repeated_rows_stay_anchored_and_report_exact_lines	tests	worker	9a8518a3.8e50b8ae	corner_case [branch:language.ties.at_findings_matches@0.0]: Leading, trailing, and unsorted malformed lines stay anchored, repeated rows stay out of entries without stealing unread anchors, and malformed rows report TiesCode::Unread at exact 1-based line numbers
 0jsr1998	waqsy26z:src/lib.rs	<LiftIndex as Print>::print	carries	worker	b09f8bb8.219358f5
 0k0r4f2v	waqsy26z:src/lib.rs	ItemRef::at	carries	worker	533cbdab.79239678
@@ -147,6 +147,7 @@
 1ay8rezq	fyqyefp0:src/service.rs	Service::submit	carries	worker	655b3a6c.1957ea5b
 1bc3zy78	waqsy26z:tests/facts_invariants.rs	def_path_and_item_ref_display_and_accessors	tests	worker	41956f07.77a81fcd	relied_on: only a repository item has a place
 1bvcyq0x	fyqyefp0:src/calls.rs	Start	carries	worker	e5916bda.835d5d7f
+1c89wp6y	8dwepmsg:src/ties/merge_key.rs	merge_row	carries	worker	06106d0a.c563fb21
 1dr641qw	hbbf71wb:src/document.rs	DOC_BEHIND	carries	worker	7e6931c5.9cf1fd98
 1dr641qw	hbbf71wb:src/document.rs	DOC_UNCOVERED	carries	worker	7e6931c5.b8ffdd4d
 1fch1t69	zhes04n6:src/repository.rs	Repository::finish_design	carries	worker	5408c187.7cc2fedc
@@ -221,7 +222,7 @@
 2bewgv8c	gca7t70w:src/error.rs	CheckoutError::worktrees	carries	worker	eff20d57.436de43c
 2bewgv8c	gca7t70w:src/error.rs	error!	carries	worker	eff20d57.2d6f1afb
 2bgyse0b	waqsy26z:tests/facts_invariants.rs	code_origin_predicates_satisfy_partition_and_implications	tests	worker	e4e92fc3.3a6fa3d0	decision: source code is in the source, and code in the source is written
-2d7aypbd	8dwepmsg:src/confirmed.rs	ConfirmedTable::retain_tied	carries	worker
+2d7aypbd	8dwepmsg:src/confirmed.rs	ConfirmedTable::retain_tied	carries	worker	f98c6351.2ce15691
 2edsp7am	8dwepmsg:src/follow.rs	CommitSpan::follow	carries	worker	ddf8ddb8.8207dfe9
 2edsp7am	8dwepmsg:src/follow.rs	Span::place	carries	worker	ddf8ddb8.e495e6de
 2edsp7am	8dwepmsg:tests/ties/follow.rs	follow_skips_untouched_files_and_handles_file_vs_io_errors	tests	worker	ddf8ddb8.cf5fdbba	decision [rule:language.ties.r_follow_skips_untouched_span rule:language.ties.r_follow_skips_untouched_span@0.0 rule:language.ties.r_follow_skips_untouched_span@0.1]: An empty commit span returns empty Moves with zero file reads on either revision
@@ -273,7 +274,7 @@
 329m6tay	8dwepmsg:src/tie.rs	parse_row	carries	worker	9d19a392.374263bd
 329m6tay	8dwepmsg:tests/ties/follow.rs	swap_cycle_follows_and_applies_in_one_move_rows_call	tests	worker	9d19a392.eec8ea95	relied_on [branch:language.ties.effective_stamp@0.0 branch:language.ties.effective_stamp@0.1]: Moved carries rows keep their stamp under effective_stamp
 33074gmd	zhes04n6:src/layouts/mod.rs	Repository::laid	carries	worker	ed30463a.57df05ea
-35d1t4bp	8dwepmsg:src/ties/merge.rs	conflict_groups	carries	worker	716dfd78.08c64ebb
+35d1t4bp	8dwepmsg:src/ties/merge.rs	merge_tables	carries	worker
 35d1t4bp	8dwepmsg:tests/ties/merge.rs	conflicting_edits_deletes_and_moves_preserve_clean_siblings	tests	worker	716dfd78.f149cbcb	corner_case [rule:language.ties.r_merge_move_conflict_grouped]: Conflicting edits and grouped move conflicts return TiesMerged::Met with distinct standings for each side while preserving clean sibling additions on both sides
 35sbkyzw	w79wcdya:src/patch.rs	FileSide	carries	worker	5cd7e35b.b016aa35
 36asbv39	zhes04n6:src/edits.rs	<Stored as Clone>::clone	carries	worker	7ab4a8c6.eda7e3ad
@@ -321,8 +322,6 @@
 3ng1vmgz	zhes04n6:src/layouts/mod.rs	Repository::landed_point	carries	worker	800e3939.7d9f32a5
 3nn5yt4y	8dwepmsg:src/ties/mod.rs	<TiesTable as Format>::read	carries	worker	9858b6fa.2ad47afc
 3nn5yt4y	8dwepmsg:tests/ties/format.rs	empty_v1_upgrade_and_invalid_table_texts	tests	worker	9858b6fa.973109d1	corner_case [rule:language.ties.r_parse_ties_empty_and_bad_header]: Empty and v2 headers yield empty output, v1 upgrades preserving anchored unread lines, and bad headers, conflict markers, malformed rows, and invalid UTF-8 are rejected
-3nnt78dk	8dwepmsg:src/ties/merge.rs	AtKey::changed	carries	worker	b95a9718.5eab28a8
-3nnt78dk	8dwepmsg:tests/ties/merge.rs	stamp_only_changes_never_conflict_and_delete_beats_restamp	tests	worker	b95a9718.162e78fb	decision [branch:language.ties.side_changed_tie]: Divergent stamp-only changes prefer ours without conflicting, theirs restamp applies when ours is at base, deletion beats restamp, and deletion versus human edit conflicts in both directions
 3q72bd3f	8dwepmsg:src/tie.rs	TieRows::of_node	carries	worker	d0a5549a.c2dba005
 3qa2b65c	8dwepmsg:src/resolve.rs	TiesAt::unshown	carries	worker	20cff100.e6a9fb4f
 3qa2b65c	8dwepmsg:src/resolve.rs	is_settled_by_sibling	carries	worker	20cff100.fe19f86c
@@ -346,9 +345,7 @@
 3wqzg484	8dwepmsg:src/declared.rs	<Unresolved as From<Fault>>::from	carries	worker	d9fb67e4.bc9a5588
 3wqzg484	8dwepmsg:src/declared.rs	Unresolved	carries	host	d9fb67e4.f774ac62
 3wqzg484	8dwepmsg:src/declared.rs	Unresolved::new	carries	worker	d9fb67e4.e5d03884
-3wqzg484	8dwepmsg:src/declared.rs	error!	carries	worker	d9fb67e4.b1ba2c85
-3wzjb18d	8dwepmsg:src/ties/merge.rs	theirs_row_beats_ours	carries	worker	c4138eef.8fded3ea
-3wzjb18d	8dwepmsg:tests/ties/merge.rs	stamp_only_changes_never_conflict_and_delete_beats_restamp	tests	worker	c4138eef.520f6543	decision [branch:language.ties.theirs_updates_over_ours]: Divergent stamp-only changes prefer ours without conflicting, theirs restamp applies when ours is at base, deletion beats restamp, and deletion versus human edit conflicts in both directions
+3wqzg484	8dwepmsg:src/declared.rs	error!	carries	worker	d9fb67e4.dafa5b42
 3xce38y3	fyqyefp0:src/views.rs	StepReply	carries	worker	2aad7764.1da9102f
 3xmhndmc	fyqyefp0:src/who.rs	JobPart	carries	worker	8f0aa646.7ea2caf2
 3xmhndmc	fyqyefp0:src/who.rs	JobPart::PERSON	carries	worker	8f0aa646.1651711f
@@ -372,7 +369,7 @@
 46h51dv2	fyqyefp0:src/who.rs	Caller::of	carries	worker	624b354f.f611d585
 46x91j9h	hbbf71wb:src/document.rs	resolve_single_file_land_ties	carries	worker	ccb4f144.13a37a81
 46x91j9h	hbbf71wb:tests/document.rs	a_land_writes_the_rows_and_the_outline_under_a_heading_the_worker_renamed	tests	worker	ccb4f144.83195fdd	relied_on: a tie follows a heading the worker renamed
-47bgk8ng	8dwepmsg:src/confirmed.rs	HEADER	carries	worker
+47bgk8ng	8dwepmsg:src/confirmed.rs	HEADER	carries	worker	2663fcdb.f03c4ce9
 495x12hq	fyqyefp0:src/calls.rs	Ask	carries	worker	b6095685.ec602f64
 495x12hq	fyqyefp0:src/service.rs	Service::ask	carries	worker	b6095685.f0909bd7
 4a45aysn	waqsy26z:src/lib.rs	<DefPath as FromIterator<Segment>>::from_iter	carries	worker	1f1f72f9.727078c0
@@ -392,7 +389,8 @@
 4e7km2f0	fyqyefp0:src/ids.rs	ShowOf	carries	worker	1aa5fde4.19e39dbe
 4e7km2f0	fyqyefp0:src/ids.rs	tests::show_of_round_trips_each_kind	tests	worker	1aa5fde4.e5684c45	relied_on: each word reads back as what wrote it
 4ex12tx9	waqsy26z:tests/facts_invariants.rs	call_paths_followed_and_accepts_helper_laws	tests	worker	0fd3ae9b.f12628ef	relied_on: a followed call is never stronger than the outer or inner call
-4f9nm2p7	8dwepmsg:src/resolve.rs	ResolvedRow::is_gone	carries	worker
+4f9nm2p7	8dwepmsg:src/resolve.rs	ResolvedRow::is_gone	carries	worker	a8e94c23.5acf9f41
+4f9nm2p7	8dwepmsg:tests/ties/resolve.rs	folders_unplaced_deliverables_and_no_code_resolution	tests	worker	a8e94c23.2d003506	decision: A row whose deliverable is broken is fallen but not gone, a row with a missing deliverable is gone, and a standing row is not.
 4fdkvkh4	8dwepmsg:src/resolve.rs	Resolution	carries	worker	0f1d7c8e.279aedf0
 4fdkvkh4	8dwepmsg:src/resolve.rs	Resolution::fallen	carries	worker	0f1d7c8e.c63f89bc
 4fdkvkh4	8dwepmsg:src/resolve.rs	Resolution::stands	carries	worker	0f1d7c8e.40c4081a
@@ -412,6 +410,9 @@
 4rrzvxpx	w79wcdya:src/trees.rs	Git::renames	carries	worker	7c052cf5.2d4fac00
 4se6ypqw	fyqyefp0:src/views.rs	ListedJob::new	carries	worker	42c2dd69.3d3d218e
 4sfagfwp	zhes04n6:src/tests.rs	adopting_a_tooled_project_keeps_its_design_local_and_a_land_splits_code_from_design	tests	worker	4188a527.086e2fe5	relied_on: A tooled land makes one code commit and one design commit
+4t22nh1c	8dwepmsg:src/ties/merge_key.rs	merge_key	carries	worker	6a3dddd0.e63d726e
+4t22nh1c	8dwepmsg:src/ties/mod.rs	merge_key	carries	worker	6a3dddd0.6b312a97
+4t7129av	8dwepmsg:src/ties/merge.rs	TiesTable::held	carries	worker	8ff9604e.755e4632
 4xsrnbb7	waqsy26z		none	worker		what the driver promises, which this crate does not check
 4yh3h001	zhes04n6:src/message.rs	NewMessage::paragraph	carries	worker	994101a0.d88e5ce6
 4ys3mndw	fyqyefp0:src/calls.rs	Cancel	carries	worker	6def9108.18c48424
@@ -457,6 +458,7 @@
 5t0xhmw7	hbbf71wb:src/document.rs	check_single_section_content	carries	worker	c3f003f5.13828c58
 5ve373cp	waqsy26z:src/lib.rs	ParamPath	carries	worker	4f580fb0.a49c6d4d
 5weaht9k	zhes04n6:src/stated.rs	DesignAtFinish	carries	worker	78ba72a8.9970f6ea
+5ybb6c1t	8dwepmsg:src/ties/merge_key.rs	merge_row	carries	worker	01f8a126.c563fb21
 5ycx4pv4	zhes04n6:src/tests.rs	a_lift_into_a_design_fmt_would_rewrite_refuses_until_it_is_normalized	tests	worker	83e107df.64d3ea82	relied_on: A lift is refused until the folder is in its printed form
 5z2cde6r	fyqyefp0:src/calls.rs	calls::dispatch	carries	worker	3a678777.cd951296
 5z2cde6r	fyqyefp0:src/socket.rs	<IncomingRequest as Format>::Fault	carries	worker	3a678777.3470d7e7
@@ -467,8 +469,10 @@
 5z2cde6r	fyqyefp0:src/socket.rs	served::socket_refuses_missing_or_mismatched_protocol_version	tests	worker	3a678777.571800e8	corner_case: a line with no version or a later one is refused before its call is read
 5z9zqtb5	zhes04n6:src/stated.rs	Given::try_map_commits	carries	worker	80a32383.1edbd97b
 64p81q99	8dwepmsg:src/codes.rs		places	worker
-64p81q99	8dwepmsg:src/codes.rs	TiesCode	carries	worker	e3e139f5.7634ca7b
-64p81q99	8dwepmsg:src/codes.rs	TiesCode::Gone	carries	worker	e3e139f5.79db478c
+64p81q99	8dwepmsg:src/codes.rs	TiesCode	carries	worker	e398c314.e496b075
+64p81q99	8dwepmsg:src/codes.rs	TiesCode::Gone	carries	worker	e398c314.79db478c
+64p81q99	8dwepmsg:src/codes.rs	TiesCode::Stale	carries	worker	e398c314.d02d6518
+64p81q99	8dwepmsg:src/codes.rs	TiesCode::Unconfirmed	carries	worker	e398c314.26006621
 65tr5fk6	8dwepmsg:src/resolve.rs	ResolvedRow::stamp	carries	host	e536a014.92b66c94
 65tr5fk6	8dwepmsg:tests/ties/resolve.rs	stamps_lag_only_while_standing_and_tests_never_hide_lagging_carries	tests	worker	e536a014.0d5153b6	corner_case [branch:language.ties.ResolvedRow.stamp]: Only standing rows lag, a current test row does not hide a lagging carries row from unshown, and code_shown hashes all standing stamped rows in order
 66pggyps	zhes04n6:src/account.rs	Before	carries	worker	56727a11.ffc60bb3
@@ -518,7 +522,7 @@
 6mfqewr7	w79wcdya:src/worktrees.rs	write	carries	worker	4ab2261c.d38f17aa
 6mww2yr8	hbbf71wb:src/layout.rs	DocLayout::units	carries	worker	67fb0787.30d5e1b4
 6pwfja4x	zhes04n6:src/repository.rs	Repository::open	carries	worker	d81a2eb0.9828d6cb
-6qt75n50	8dwepmsg:src/resolve.rs	TiesAt::findings	carries	worker	d414de25.2c2f170e
+6qt75n50	8dwepmsg:src/resolve.rs	TiesAt::findings	carries	worker	d414de25.719c437c
 6qt75n50	8dwepmsg:tests/ties/resolve.rs	folders_unplaced_deliverables_and_no_code_resolution	tests	worker	d414de25.bda9f0e7	relied_on [branch:language.ties.reportable_fallen_rows]: TiedParts::with_folders resolves standing code and plain verifies rows without code_path, silently falls unplaced deliverables, checks no_code deliverables, and reports TiesCode::Gone with exact line numbers
 6qx58pmy	zhes04n6:src/repository.rs	Repository::code_at	carries	worker	53a70500.51d753bc
 6r87evnt	gca7t70w:tests/checkout.rs	a_repository_whose_refs_gix_cannot_read_is_refused_when_it_is_found	tests	worker	9c047767.4b362bd7	relied_on: a reftable repository is refused as a git failure that names the ref store
@@ -559,6 +563,7 @@
 73awpqg4	hbbf71wb:src/layout.rs	reconcile_folder_plan_with_ties	carries	worker	0fa38232.749e942c
 742rnc53	zhes04n6:src/layouts/tooled.rs	Laying::refused	carries	worker	dc8015c7.be756525
 742rnc53	zhes04n6:src/repository.rs	Repository::start	carries	worker	dc8015c7.a318ae97
+75a7c6y8	8dwepmsg:src/ties/merge.rs	merge_tables	carries	worker	35d0c7de.0e63f4dc
 76613qwk	8dwepmsg:tests/ties/follow.rs	outline_languages_and_data_files_resolve_and_follow	tests	worker	9e647bfd.1731daf4	relied_on [where:language.ties.after_dest_path]: File renames map held paths to their renamed destination for proto and JSON item rows
 7687tkbe	w79wcdya:src/objects.rs	GitWriter::move_refs_or	carries	worker	c1aa2344.1d24f310
 76a0b539	fyqyefp0:src/socket.rs	PLUGIN_PROTOCOL_ENV	carries	worker	d3b2ef1a.8a026d69
@@ -610,7 +615,7 @@
 7snrjmzf	fyqyefp0:src/who.rs	UserDir::with_orchestrator_env	carries	worker	d3840acb.f1ba2f3c
 7snrjmzf	fyqyefp0:src/who.rs	tests::user_dir_current_reads_xdg_state_home	tests	worker	d3840acb.8cea92d6	relied_on: the user directory lies in the state home
 7tkpksh2	w79wcdya:src/open.rs	opened	carries	worker	faf8b5f6.388f6f5d
-7v60z5rt	8dwepmsg:src/resolve.rs	TiesAt::findings	carries	host	98c71d4d.2c2f170e
+7v60z5rt	8dwepmsg:src/resolve.rs	TiesAt::findings	carries	host	98c71d4d.719c437c
 7w9dv01y	w79wcdya:src/lib.rs	FileMove	carries	worker	6ffcee9d.98cdd517
 7wzq5r5w	zhes04n6:src/layouts/tooled.rs	LABELS	carries	worker	1918cf0f.2ba3d030
 7wzq5r5w	zhes04n6:src/snapshot.rs	Snapshot::merged_as	carries	worker	1918cf0f.8d4ca693
@@ -684,11 +689,6 @@
 8qeh522z	hbbf71wb:src/layout.rs	resolve_page	carries	worker	fb9f62b7.f6988f6b
 8qnjkb5e	8dwepmsg:tests/ties/follow.rs	follow_skips_untouched_files_and_handles_file_vs_io_errors	tests	worker	ba65ddb7.cf5fdbba	decision [branch:language.ties.row_touched@0.0 branch:language.ties.row_touched@0.1]: Rows in changed or renamed files are followed while untouched files are skipped
 8qt4ytbk	w79wcdya:src/names.rs	is_ending	carries	worker	dc724ca2.b9a0242c
-8sb1vk4g	8dwepmsg:src/ties/merge.rs	AtKey::move_shaped	carries	worker	b9beeb52.a8d7efa1
-8sb1vk4g	8dwepmsg:src/ties/merge.rs	MoveIndex	carries	worker	b9beeb52.5568bd1c
-8sb1vk4g	8dwepmsg:src/ties/merge.rs	MoveIndex::conflicts	carries	worker	b9beeb52.b4ec140d
-8sb1vk4g	8dwepmsg:src/ties/merge.rs	MoveIndex::of	carries	worker	b9beeb52.19501c8d
-8sb1vk4g	8dwepmsg:tests/ties/merge.rs	conflicting_edits_deletes_and_moves_preserve_clean_siblings	tests	worker	b9beeb52.f149cbcb	corner_case [branch:language.ties.move_conflicts@0.0 branch:language.ties.move_conflicts@0.1]: Conflicting edits and grouped move conflicts return TiesMerged::Met with distinct standings for each side while preserving clean sibling additions on both sides
 8sfhn1zx	zhes04n6:src/message.rs	<AnswerTrailer as std::fmt::Display>::fmt	carries	worker	196c4832.55a75599
 8sfhn1zx	zhes04n6:src/message.rs	ANSWER	carries	worker	196c4832.55c008cf
 8sfhn1zx	zhes04n6:src/message.rs	AnswerTrailer	carries	worker	196c4832.d74fd26b
@@ -738,6 +738,7 @@
 90xhqmss	zhes04n6:src/layouts/mod.rs	side	carries	worker	28f84288.359bc023
 90xhqmss	zhes04n6:src/lib.rs	Old	carries	worker	28f84288.f348b86c
 90xhqmss	zhes04n6:src/lib.rs	Unlanded	carries	worker	28f84288.6f842daa
+937mm7pv	8dwepmsg:src/ties/merge_key.rs	merge_row	carries	worker	4f13c72e.c563fb21
 93gbxqwz	waqsy26z:src/lib.rs	<Segment as From<&str>>::from	carries	worker	fccaf495.99669f6f
 95443xhn	8dwepmsg:tests/ties/resolve.rs	place_pages_follows_unique_headings_and_keeps_metadata	tests	worker	bca47243.2253dc04	decision [branch:language.ties.heading_replaces]: place_pages replaces missing headings only when one free heading matches uniquely without colliding with another missing heading
 95en7j2m	fyqyefp0:src/socket.rs	host_socket_env	carries	worker	49b7ed36.282c93a2
@@ -759,6 +760,7 @@
 9cjq7sv0	w79wcdya:src/form.rs	<Written as Print>::print	carries	worker	71963bf0.7b4193c6
 9cjq7sv0	w79wcdya:src/form.rs	Written	carries	worker	71963bf0.0c2c609e
 9cjq7sv0	w79wcdya:src/objects.rs	Git::write_out	carries	worker	71963bf0.1c752aaf
+9cjs5206	8dwepmsg:src/ties/merge_key.rs	move_part	carries	worker	a06e33a3.4cd616a2
 9d9qs5kd	fyqyefp0:src/calls.rs	Extend	carries	worker	6def9108.50d6adb4
 9d9qs5kd	fyqyefp0:src/service.rs	Service::extend	carries	worker	6def9108.0c46da8a
 9e1p8nmv	zhes04n6:src/journal.rs	JOBS_REFS	carries	worker	65e466c4.da3adddb
@@ -839,12 +841,11 @@
 a0ttq5rf	w79wcdya:src/names.rs	PathRule::file	carries	worker	48a72a4c.74061249
 a1ecrk6y	8dwepmsg:src/ties/table.rs	TiesEditing::restamp_same	carries	worker
 a1pcnjrc	zhes04n6:src/snapshot.rs	Snapshot::tables_merged	carries	worker	ad4a8037.d983ca9c
-a21sf8vn	8dwepmsg:tests/ties/merge.rs	fast_forward_identical_and_independent_merges	tests	worker	d032ea42.2ffe9073	relied_on [branch:language.ties.merge_clean_rows_preserved]: Three-way merge handles idempotent merges, fast-forwards on both sides, independent cross-role edits, dual identical additions and edits without theirs line numbers, dual deletions, and agreed moves
-a21sf8vn	8dwepmsg:tests/ties/merge.rs	merges_preserve_ours_unread_and_ignore_theirs	tests	worker	81adadf1.55a31201	corner_case [branch:language.ties.merge_clean_rows_preserved]: Three-way merges preserve unread lines from ours and base while omitting unread lines introduced only by theirs in clean merges, marked text, and both standings
 a3pjdzhg	zhes04n6:src/lib.rs	Mode	carries	worker	15400bfd.bd817095
 a4qavjjv	hbbf71wb:src/plan.rs	PlannedDiagramKind	carries	worker	6b26083f.5f427195
 a5972zkh	fyqyefp0:src/who.rs	Caller::among	carries	worker	fb1620fb.f9bf70ec
 a5cxvcn4	waqsy26z:tests/facts_invariants.rs	def_path_and_item_ref_display_and_accessors	tests	worker	178466d0.77a81fcd	decision: an item shows as its crate, then its path after `::` when the path has segments
+a63yxmn9	8dwepmsg:src/ties/merge_key.rs	same_tie	carries	worker	d43e11b1.a314728a
 a8td201b	w79wcdya:src/trees.rs	Git::file_changes	carries	worker	de7bc28a.374a57e7
 a8zs660j	fyqyefp0:src/who.rs	Returns	carries	worker	95974ae2.80df5c1e
 a9nc2tz1	fyqyefp0:src/who.rs	Home::is_supervisor	carries	worker	ee8c6f8a.b9c7605c
@@ -862,6 +863,7 @@ abx89yr9	w79wcdya:src/lib.rs	DiffText	carries	worker	01ef0d2e.a553f225
 abx89yr9	w79wcdya:src/names.rs	<DiffText as std::fmt::Display>::fmt	carries	worker	01ef0d2e.c4fa66e3
 ad27kjps	zhes04n6:src/journal.rs	Writer::moved_already	carries	worker	760e45b8.bf123acf
 ad27kjps	zhes04n6:src/lib.rs	BegunLand	carries	worker	760e45b8.e61f70d6
+ad3b3svt	8dwepmsg:src/ties/merge_key.rs	MovePart	carries	worker	906cc40d.44adbf09
 adn8tak1	w79wcdya:src/lib.rs	EnvMark	carries	worker	2f67893b.0ee03d4e
 adn8tak1	w79wcdya:src/names.rs	<EnvMark as std::fmt::Display>::fmt	carries	worker	2f67893b.562ec0fc
 adn8tak1	w79wcdya:src/names.rs	EnvMark::__fixed	carries	worker	2f67893b.05caebdc
@@ -1033,7 +1035,7 @@ bk9bg9jh	fyqyefp0:src/who.rs	Role::serves_in_session	carries	worker	950215a8.aa6
 bkstcmk0	zhes04n6:src/folder.rs	Folder::normalized	carries	worker	7bbf04b7.730e9ad5
 bkstcmk0	zhes04n6:src/folder.rs	Folder::normalized_at	carries	worker	7bbf04b7.19e86022
 bkstcmk0	zhes04n6:src/tests.rs	normalized_sorts_ties_and_lift_refuses_unsorted_ties_naming_file	tests	worker	7bbf04b7.eefad3c1	corner_case: A ties table out of order counts as a file to rewrite
-bkv43f2r	8dwepmsg:src/confirmed.rs	ConfirmedTable::record	carries	worker
+bkv43f2r	8dwepmsg:src/confirmed.rs	ConfirmedTable::record	carries	worker	bda12ac0.e01e332a
 bkw4mqp3	w79wcdya:src/names.rs	REMOTES	carries	worker	8d01273e.11837dcc
 bkw4mqp3	w79wcdya:src/names.rs	RefName::remote	carries	worker	8d01273e.156832ef
 bkw4mqp3	w79wcdya:src/names.rs	RefName::remotes	carries	worker	8d01273e.35e5c00a
@@ -1173,7 +1175,7 @@ cs8kwdnt	zhes04n6:src/tool.rs	ProjectAt::untie	carries	worker	67eb6a2f.91ab7318
 cs8kwdnt	zhes04n6:src/tool.rs	load_design	carries	worker	67eb6a2f.abc884d7
 cs8kwdnt	zhes04n6:src/tool.rs	no_such	carries	worker	67eb6a2f.1ce2d6de
 cs8kwdnt	zhes04n6:src/tool.rs	read_answer	carries	worker	67eb6a2f.075882b5
-csjrm5rr	8dwepmsg:src/ties/merge.rs	merge_tables	carries	worker	25ef5341.eb065f9c
+csjrm5rr	8dwepmsg:src/ties/merge.rs	merge_tables	carries	worker	25ef5341.0e63f4dc
 csjrm5rr	8dwepmsg:tests/ties/merge.rs	fast_forward_identical_and_independent_merges	tests	worker	25ef5341.2ffe9073	relied_on [rule:language.ties.r_merge_idempotent_and_ours_ff]: Three-way merge handles idempotent merges, fast-forwards on both sides, independent cross-role edits, dual identical additions and edits without theirs line numbers, dual deletions, and agreed moves
 ctgkzn27	8dwepmsg:src/ties/table.rs	TiesEditing::table	carries	host	0eb1b40e.78543b05
 ctgkzn27	8dwepmsg:tests/ties/resolve.rs	tie_tie_ahead_and_untie_preserve_stamps_and_refuse_invalid	tests	worker	0eb1b40e.745096be	relied_on [branch:language.ties.TiesEditing.table@0.0 branch:language.ties.TiesEditing.table@0.1]: TiesEditing::tie, tie_ahead, and untie enforce standing and known-node/deliverable checks, preserve stamps on re-tie, treat duplicate ties as no-ops, and keep TieRows views in sync
@@ -1203,7 +1205,7 @@ de4jc1rn	zhes04n6:src/lib.rs	LineOf	carries	worker	14d63f5b.852430ce
 de4jc1rn	zhes04n6:src/lib.rs	OnLine	carries	worker	14d63f5b.507ebfda
 df5ham7c	zhes04n6:src/said.rs	ToolSaid::without	carries	worker	d31e56c8.a704801c
 df7v2c7s	w79wcdya:src/lib.rs	GitWriter	carries	worker	5c85dffc.18ce4e13
-dfk3zydc	8dwepmsg:src/confirmed.rs	<ConfirmedTable as Format>::Fault	carries	worker
+dfk3zydc	8dwepmsg:src/confirmed.rs	<ConfirmedTable as Format>::Fault	carries	worker	5fb11438.e9111b2a
 dfqatb20	8dwepmsg:src/tie.rs	Tie::node_link	carries	worker	f449b633.81f877fe
 dfqatb20	8dwepmsg:tests/ties/format.rs	tie_of_builds_valid_shapes_and_separates_target_from_shape_faults	tests	worker	f449b633.3bea761b	corner_case [branch:language.ties.Tie.node_link@0.0 branch:language.ties.Tie.node_link@0.1 refinement:language.ties.Tie.node_link]: Tie::of builds valid orphan, page, and no-code shapes, separates shape faults from target faults for missing places and invalid combinations, and renders distinct Link display strings with holds_node matching carries and places
 dg25tzv9	8dwepmsg:src/role.rs	TieRole::tests	carries	worker	69d378e1.e87a63db
@@ -1224,6 +1226,7 @@ dnyekyzb	hbbf71wb:src/target.rs	PAGE	carries	worker	5e4a9e35.7c97065a
 dq2bdept	fyqyefp0:src/views.rs	CheckReply	carries	worker	6d7d3b1f.7568f51f
 dtfsaq55	zhes04n6:src/layouts/tooled.rs	Finish	carries	worker	7c7820d0.eb71e208
 dtzb4zh9	8dwepmsg:src/ties/table.rs	TiesEditing::restamp_same	carries	worker
+dvethmdp	8dwepmsg:src/ties/merge_key.rs	merge_row	carries	worker	701144e0.c563fb21
 dwh3tn9j	8dwepmsg:src/ties/table.rs	TiesEdit::overrides	carries	worker	e5aa04db.1e6d7d81
 dwh3tn9j	8dwepmsg:src/ties/table.rs	TiesEdit::written_row	carries	worker	e5aa04db.373e9e65
 dwh3tn9j	8dwepmsg:src/ties/table.rs	TiesEditing::current	carries	worker	e5aa04db.ec7deac7
@@ -1266,7 +1269,7 @@ dyrrjfhj	zhes04n6:src/ties.rs	ProjectAt::test_tie_counts	carries	worker	0c9480b0
 dyrrjfhj	zhes04n6:src/ties.rs	ProjectAt::tied	carries	worker	0c9480b0.fbbe9275
 dyrrjfhj	zhes04n6:src/ties.rs	ProjectAt::tied_over	carries	worker	0c9480b0.8968fd45
 dyrrjfhj	zhes04n6:src/ties.rs	ProjectAt::ties	carries	worker	0c9480b0.16587fd4
-e02yt9rf	8dwepmsg:src/ties/merge.rs	merge_tables	carries	worker	3eac87ae.eb065f9c
+e02yt9rf	8dwepmsg:src/ties/merge.rs	merge_tables	carries	worker	29707b2c.0e63f4dc
 e02yt9rf	8dwepmsg:tests/ties/merge.rs	fast_forward_identical_and_independent_merges	tests	worker	3eac87ae.2ffe9073	relied_on [rule:language.ties.r_merge_theirs_ff rule:language.ties.r_merge_theirs_ff@0.0 rule:language.ties.r_merge_theirs_ff@0.1]: Three-way merge handles idempotent merges, fast-forwards on both sides, independent cross-role edits, dual identical additions and edits without theirs line numbers, dual deletions, and agreed moves
 e0tcagx2	fyqyefp0:src/calls.rs	Brief	carries	worker	fb7bac6b.5ea73c21
 e0tcagx2	fyqyefp0:src/service.rs	Service::brief	carries	worker	fb7bac6b.8f08441f
@@ -1274,6 +1277,7 @@ e1pxhrjx	w79wcdya:src/land.rs	Brought	carries	worker	40a91c3e.b18c0fac
 e1pxhrjx	w79wcdya:src/land.rs	GitWriter::brought	carries	worker	40a91c3e.0ac3f4ec
 e1pxhrjx	w79wcdya:src/land.rs	stage	carries	worker	40a91c3e.b086f68e
 e1pxhrjx	w79wcdya:tests/git.rs	a_tracked_file_a_person_brought_to_what_a_land_writes_is_no_edit_but_over_another_index_entry	tests	worker	40a91c3e.18c7883b	corner_case: a file already at the land's content is no edit unless the index holds something else
+e1yyfpqp	8dwepmsg:src/ties/merge_key.rs	merge_key	carries	worker	ae672037.e63d726e
 e2331ca0	zhes04n6:src/confirming.rs	Compared::seen	carries	worker	e73bd72a.e1217944
 e2twehgw	waqsy26z		none	worker		what the postcard crate writes
 e4c6mx20	zhes04n6:src/lib.rs	ToolCall	carries	worker	1dd00198.6cb5fabd
@@ -1482,7 +1486,8 @@ f8e3gerx	zhes04n6:src/lib.rs	Laid	carries	worker	a1fe865e.3146b8cd
 f8erjham	8dwepmsg:src/tie.rs	<Link as fmt::Display>::fmt	carries	worker	19c63321.73965a4f
 f8erjham	8dwepmsg:src/tie.rs	write_code_at	carries	worker	19c63321.f4893304
 f8erjham	8dwepmsg:tests/ties/format.rs	tie_of_builds_valid_shapes_and_separates_target_from_shape_faults	tests	worker	7653dcf4.3bea761b	corner_case [rule:language.ties.r_link_display_format]: Tie::of builds valid orphan, page, and no-code shapes, separates shape faults from target faults for missing places and invalid combinations, and checks Link display strings start with the role word (with a trailing space for non-none links) and equal none if and only if the role is none
-f91yq45r	8dwepmsg:src/confirmed.rs	ConfirmedTable	carries	worker
+f91yq45r	8dwepmsg:src/confirmed.rs		places	worker
+f91yq45r	8dwepmsg:src/confirmed.rs	ConfirmedTable	carries	worker	50fd8dbb.bd67702f
 f9xfy6q5	w79wcdya:src/run.rs	<Args as fmt::Display>::fmt	carries	worker	1cf5abef.c6a4bdbb
 f9xfy6q5	w79wcdya:src/run.rs	Args	carries	worker	1cf5abef.e197f709
 f9xfy6q5	w79wcdya:src/run.rs	Args::of	carries	worker	1cf5abef.26b66c34
@@ -1724,7 +1729,7 @@ gxyf0n72	fyqyefp0:src/socket.rs	PROTOCOL_VERSION	carries	worker	dc09376d.694b9f4
 gyb1saxq	waqsy26z:src/lib.rs	<LiftIndex as Format>::read	carries	worker	7f4eb579.bd6b3b5f
 gyb1saxq	waqsy26z:src/lib.rs	tests::lift_index_requires_exact_format_version_header	tests	worker	7f4eb579.d4be6e97	decision: a refusal says whether the header is missing or of another version
 gz620ern	zhes04n6:src/writer.rs	Writer::finish_job	carries	worker	a6f38c6c.fd02d72b
-gzh3rdrg	8dwepmsg:src/confirmed.rs	TiedItem::of	carries	worker
+gzh3rdrg	8dwepmsg:src/confirmed.rs	TiedItem::of	carries	worker	f76c28a5.6289cf87
 gzhzg6g7	fyqyefp0:src/error.rs	<Error as From<Unfound>>::from	carries	worker	af98f670.2ef7dc2d
 gzhzg6g7	fyqyefp0:src/error.rs	Unfound	carries	worker	af98f670.b92eb0c9
 gzzvbb47	fyqyefp0:src/lib.rs	Crosses	carries	worker	72606f11.0bbf9d0c
@@ -1732,6 +1737,7 @@ gzzvbb47	fyqyefp0:src/lib.rs	seal::Sealed	carries	worker	72606f11.3ccc9910
 gzzvbb47	fyqyefp0:src/socket.rs	HostClient::send	carries	worker	72606f11.48e076ba
 gzzvbb47	fyqyefp0:src/socket.rs	RequestLine	carries	worker	72606f11.783d3c08
 gzzvbb47	fyqyefp0:src/socket.rs	write_json	carries	worker	72606f11.bd4616fa
+h0drhjy6	8dwepmsg:src/ties/merge_key.rs	Held	carries	worker	e6f07470.e5020ddc
 h0fydbws	zhes04n6:src/edits.rs	<UntakenWrite as fair_base::OwnWords>::Ref	carries	worker	282cab78.613f71f6
 h0fydbws	zhes04n6:src/edits.rs	<UntakenWrite as fair_base::OwnWords>::words	carries	worker	282cab78.669c9e55
 h0fydbws	zhes04n6:src/edits.rs	UntakenWrite	carries	worker	282cab78.d71f4310
@@ -1872,16 +1878,12 @@ k4h43wah	w79wcdya:src/gitlink.rs	Reached::tree	carries	worker	d5b46401.ae3a5bb5
 k4h43wah	w79wcdya:src/gitlink.rs	reach	carries	worker	d5b46401.fd4ec1bc
 k4h43wah	w79wcdya:src/objects.rs	files_under	carries	worker	d5b46401.d8109738
 k582ht91	waqsy26z:src/lib.rs	DefPath	carries	worker	a9caed24.57b9278d
-k5nxjjh0	8dwepmsg:src/confirmed.rs	ConfirmedTable::get	carries	worker
+k5nxjjh0	8dwepmsg:src/confirmed.rs	ConfirmedTable::get	carries	worker	17746c6c.c3fb4697
 k6xa5mng	w79wcdya:src/store.rs	Facts	carries	worker	b38ef388.ec72b645
 k6xa5mng	w79wcdya:src/store.rs	Facts::author	carries	worker	b38ef388.6256f1d5
 k6xa5mng	w79wcdya:src/store.rs	Facts::message	carries	worker	b38ef388.00b7a113
 k6xa5mng	w79wcdya:src/store.rs	facts	carries	worker	b38ef388.b0ede96c
 k8frmv6y	w79wcdya:src/lib.rs	Cause	carries	worker	fa07770f.6fd9d4e9
-kba5f6a5	8dwepmsg:src/ties/merge.rs	AtKey::single_conflict	carries	worker	26a9f4da.3b208f00
-kba5f6a5	8dwepmsg:src/ties/merge.rs	merge_tables	carries	worker	26a9f4da.eb065f9c
-kba5f6a5	8dwepmsg:tests/ties/merge.rs	conflicting_edits_deletes_and_moves_preserve_clean_siblings	tests	worker	26a9f4da.f149cbcb	corner_case [branch:language.ties.row_conflict]: Conflicting edits and grouped move conflicts return TiesMerged::Met with distinct standings for each side while preserving clean sibling additions on both sides
-kba5f6a5	8dwepmsg:tests/ties/merge.rs	stamp_only_changes_never_conflict_and_delete_beats_restamp	tests	worker	26a9f4da.162e78fb	decision [branch:language.ties.row_conflict]: Divergent stamp-only changes prefer ours without conflicting, theirs restamp applies when ours is at base, deletion beats restamp, and deletion versus human edit conflicts in both directions
 kc3d589q	w79wcdya:src/names.rs	PathRule::entry	carries	worker	cba731e7.4a31e1d2
 kc6e8aa2	gca7t70w:src/claim.rs	GITIGNORE	carries	worker	f5d48ba9.e882d031
 kc6e8aa2	gca7t70w:src/claim.rs	IgnoreAll	carries	worker	f5d48ba9.67941078
@@ -1951,6 +1953,7 @@ m6geart3	fyqyefp0:src/calls.rs	Finish	carries	worker	5dbaf409.d8541df8
 m6geart3	fyqyefp0:src/service.rs	Service::finish	carries	worker	5dbaf409.f2a588b5
 m7szaqa8	hbbf71wb:src/document.rs	<Document as Layer>::check	carries	worker	1c3a540a.1f44cdbf
 m7szaqa8	hbbf71wb:tests/document.rs	covering_a_part_the_design_lacks_gives_a_refusal_without_failing_units	tests	worker	1c3a540a.c1264738	corner_case: a cover the design lacks is a finding and no work
+m89xsrkg	8dwepmsg:src/ties/merge_key.rs	merge_row	carries	worker	6a3bc131.c563fb21
 m8a9fbps	hbbf71wb:src/page.rs	DocPlace::parse	carries	worker	1cb11676.e937b1e1
 m8rebvg8	8dwepmsg:tests/ties/format.rs	table_round_trip_canonical_key_order_and_code_at_order	tests	worker	41c97af8.e7cdcf25	decision [rule:language.ties.r_key_order rule:language.ties.r_key_order@0.0]: Reversed rows across all roles sort into canonical key order, bare 4-column rows default to worker with no reason, Tie::word round-trips, and CodeAt orders file before item
 m9ypdpjg	8dwepmsg:src/tie.rs	TieKey	carries	worker	2f3f994a.c16833f5
@@ -2073,8 +2076,8 @@ na93p844	zhes04n6:src/layouts/tooled.rs	Local::keep_now	carries	worker	613fcf82.
 na93p844	zhes04n6:src/lib.rs	LocalFiles	carries	worker	613fcf82.6f1be322
 na93p844	zhes04n6:src/repository.rs	Repository::local_files	carries	worker	613fcf82.a7395e5c
 nang3awb	fyqyefp0:src/events.rs	Stall::offers	carries	worker	5d253e66.4697f4d6
-nansgsmj	8dwepmsg:src/codes.rs	TiesCode::Unread	carries	worker	ae5466de.34a6f912
-nansgsmj	8dwepmsg:src/declared.rs	Unread	carries	worker	ae5466de.86129b71
+nansgsmj	8dwepmsg:src/codes.rs	TiesCode::Unread	carries	worker	7ee94225.34a6f912
+nansgsmj	8dwepmsg:src/declared.rs	Unread	carries	worker	7ee94225.a7310093
 nap0y7tp	w79wcdya:src/checkout.rs	GitWriter::lay	carries	worker	e14aaff5.3811a189
 nbhrvdg1	w79wcdya:src/patch.rs	FileChange::rename	carries	worker	5e274b4d.ea18c3a1
 ndvkpxvp	8dwepmsg:src/resolve.rs	ResolvedRow::shown_in	carries	worker	bc571f83.47e7fa09
@@ -2129,6 +2132,7 @@ nyd2d2qw	8dwepmsg:src/tie.rs	Tie::test_statements	carries	worker	8d7ad8aa.24a192
 nyd2d2qw	8dwepmsg:tests/ties/format.rs	test_reasons_statements_and_counts	tests	worker	8d7ad8aa.1ed71569	decision [branch:language.ties.Tie.test_statements@0.0 branch:language.ties.Tie.test_statements@0.1/0.0 branch:language.ties.Tie.test_statements@0.1/0.1]: TestReason parses tags case- and hyphen-insensitively and round-trips as_str, test_statements extracts bracketed names or rejects untagged/empty/unclosed reasons while non-test rows ignore them, and test_tie_counts groups test rows accurately
 nyxmfkz6	zhes04n6:src/layouts/tooled.rs	Planned	carries	worker	fe16b453.4c419268
 nz3h14ad	zhes04n6:src/snapshot.rs	Snapshot::merged_as	carries	worker	89c0d955.8d4ca693
+nzhf8d73	8dwepmsg:src/confirmed.rs	TiedItem::of	carries	worker	103b91ee.6289cf87
 nzre7tdz	zhes04n6:src/confirming.rs	<ChangedItem as fmt::Display>::fmt	carries	worker	b1344345.ebdfc044
 nzre7tdz	zhes04n6:src/confirming.rs	<GoneItem as fmt::Display>::fmt	carries	worker	b1344345.e2c645a8
 nzre7tdz	zhes04n6:src/confirming.rs	<NamedItem as fmt::Display>::fmt	carries	worker	b1344345.afd27365
@@ -2266,7 +2270,7 @@ q33pan12	zhes04n6:src/ids.rs	LandKey::id	carries	worker	e3b28556.c46ac9f0
 q33pan12	zhes04n6:src/ids.rs	LandKey::of_step	carries	worker	e3b28556.8a073235
 q33pan12	zhes04n6:src/lib.rs	LandKey	carries	worker	e3b28556.955d2fb2
 q3c64adn	8dwepmsg:src/declared.rs	Fallen::is_broken	carries	worker	7a8ee34c.4dbcce40
-q3c64adn	8dwepmsg:src/resolve.rs	Entry::gone	carries	worker
+q3c64adn	8dwepmsg:src/resolve.rs	Entry::gone	carries	worker	7a8ee34c.a889cdc6
 q3c64adn	8dwepmsg:tests/ties/resolve.rs	folders_unplaced_deliverables_and_no_code_resolution	tests	worker	7a8ee34c.bda9f0e7	relied_on [branch:language.ties.is_reportable_fallen@0.0 branch:language.ties.is_reportable_fallen@0.1]: TiedParts::with_folders resolves standing code and plain verifies rows without code_path, silently falls unplaced deliverables, checks no_code deliverables, and reports TiesCode::Gone with exact line numbers
 q3fbd4rf	8dwepmsg:src/ties/mod.rs	<TiesTable as Format>::Fault	carries	worker	3d6a8f8d.e9111b2a
 q3fbd4rf	8dwepmsg:src/ties/mod.rs	<TiesTable as Format>::read	carries	worker	3d6a8f8d.2ad47afc
@@ -2332,8 +2336,7 @@ q7zgbqs1	8dwepmsg:tests/ties/resolve.rs	restamp_and_changed_test_retains_stamp_w
 q8vkdyg6	gca7t70w:src/checkout.rs	Checkout::main_root	carries	worker	d7288b8d.2088da83
 q931az20	zhes04n6:src/writer.rs	Writer::finish_job	carries	worker	c6f76ada.fd02d72b
 qah3q2xz	fyqyefp0:src/who.rs	SessionKind::returns	carries	worker	2c51eb5c.6bd2926a
-qaqy34fv	8dwepmsg:src/ties/merge.rs	merged_entries	carries	worker	dab34c9b.2d4574bb
-qaqy34fv	8dwepmsg:src/ties/merge.rs	theirs_row_beats_ours	carries	worker	dab34c9b.8fded3ea
+qaqy34fv	8dwepmsg:src/ties/merge.rs	merge_tables	carries	worker
 qaqy34fv	8dwepmsg:tests/ties/merge.rs	stamp_only_changes_never_conflict_and_delete_beats_restamp	tests	worker	dab34c9b.162e78fb	decision [rule:language.ties.r_merge_stamp_prefers_ours]: Divergent stamp-only changes prefer ours without conflicting, theirs restamp applies when ours is at base, deletion beats restamp, and deletion versus human edit conflicts in both directions
 qb452f07	w79wcdya:src/objects.rs	Git::has	carries	worker	ae7afa4b.948db871
 qbs6aqaw	waqsy26z:src/lib.rs	Compile	carries	worker	43f4829c.42860ac0
@@ -2550,7 +2553,7 @@ t84h6mt2	8dwepmsg:src/ties/mod.rs	TiesTable::first_code_in	carries	worker	6e7744
 t9samtsa	zhes04n6:src/lib.rs	Cause	carries	worker	065cfad9.b4f64371
 t9samtsa	zhes04n6:src/lib.rs	Caused	carries	worker	065cfad9.d388cf38
 t9samtsa	zhes04n6:src/message.rs	Cause::read_commits	carries	worker	065cfad9.e5aeec6a
-ta94m1bj	8dwepmsg:src/declared.rs	Unread	carries	worker	ae17b460.86129b71
+ta94m1bj	8dwepmsg:src/declared.rs	Unread	carries	worker	ae17b460.a7310093
 ta9ynp4e	fyqyefp0:src/who.rs	JobStanding	carries	worker	6933f827.aee14d19
 tad8dbx9	fyqyefp0:src/events.rs	Event	carries	worker	5bc1478d.0ac1aa4d
 tad8dbx9	fyqyefp0:src/events.rs	Event::fact	carries	worker	5bc1478d.f19dc331
@@ -2595,9 +2598,10 @@ tj4eeaw2	8dwepmsg:src/ties/table.rs	TiesEditing::place_pages	carries	worker	0de7
 tj4eeaw2	8dwepmsg:tests/ties/resolve.rs	place_pages_follows_unique_headings_and_keeps_metadata	tests	worker	0de74e3b.2253dc04	decision [rule:language.ties.TiesEditing.place_pages.place_pages_replaces_and_follows]: place_pages refuses mismatched or ambiguous updates on existing pages, follows unique renamed headings preserving recorder and reason, and clears all rows when given an empty slice
 tj6wmktt	hbbf71wb:src/markdown.rs	Cut::headings	carries	worker	2de4bc63.dd11728f
 tj7xmwxf	hbbf71wb:src/document.rs	resolve_folder_back_ties	carries	worker	63429312.5e08f5e2
+tjhdp6vg	8dwepmsg:src/ties/merge.rs	merge_tables	carries	worker	3c0f00e1.0e63f4dc
 tjvsnatk	waqsy26z:src/lib.rs	<LiftIndex as Print>::print	carries	worker	9a57f6e2.219358f5
 tk9tvp1b	zhes04n6:src/repository.rs	Repository::start	carries	worker	4b504edd.a318ae97
-tmpne4jm	8dwepmsg:src/confirmed.rs	<ConfirmedTable as Print>::print	carries	worker
+tmpne4jm	8dwepmsg:src/confirmed.rs	<ConfirmedTable as Print>::print	carries	worker	bf06fe9e.8533f786
 tpwwhkpb	8dwepmsg:src/ties/table.rs	TiesEdit::rows	carries	host	d3c0f358.a258c30d
 tpwwhkpb	8dwepmsg:tests/ties/merge.rs	edit_between_written_removed_nodes_within_and_restamp	tests	worker	d3c0f358.9c472c62	decision [branch:language.ties.TiesEdit.rows]: TiesEdit::between separates written and removed rows, excludes nodeless rows from nodes, preserves subsets under within, and keeps restamp-only diffs non-empty while empty in membership iterators
 tq1b9e6b	fyqyefp0:src/calls.rs	Finding	carries	worker	77f30f61.89ef958a
@@ -2710,8 +2714,9 @@ vtxrrm1r	8dwepmsg:tests/ties/follow.rs	follow_skips_untouched_files_and_handles_
 vx8dyepn	gca7t70w:tests/checkout.rs	found_returns_none_outside_repo_and_classifies_no_repository_as_not_found	tests	worker	f06b3657.a932aff3	relied_on: found gives none outside every repository, where holding fails as not found
 vxf80e4j	fyqyefp0:src/calls.rs	Call::WORKER_SCOPED	carries	worker	ce824718.e7df2e10
 vxf80e4j	fyqyefp0:src/calls.rs	calls::WORKER_SCOPED	carries	worker	ce824718.489b1176
-vyfccwzy	8dwepmsg:src/ties/merge.rs	merge_tables	carries	worker	6f59712c.eb065f9c
+vyfccwzy	8dwepmsg:src/ties/merge.rs	merge_tables	carries	worker	0aff4f4a.0e63f4dc
 vyfccwzy	8dwepmsg:tests/ties/merge.rs	fast_forward_identical_and_independent_merges	tests	worker	6f59712c.2ffe9073	relied_on [rule:language.ties.r_merge_dual_add_ours]: Three-way merge handles idempotent merges, fast-forwards on both sides, independent cross-role edits, dual identical additions and edits without theirs line numbers, dual deletions, and agreed moves
+w1v53vzh	8dwepmsg:src/ties/mod.rs	TiesTable	carries	worker
 w1wh9aae	zhes04n6:src/stated.rs	<Report as TryFrom<ReportRead<R>>>::Error	carries	worker	e13884c2.874ec209
 w1wh9aae	zhes04n6:src/stated.rs	<Report as TryFrom<ReportRead<R>>>::try_from	carries	worker	e13884c2.29af49d9
 w251vr6z	zhes04n6:src/folder.rs	<Folder as Files>::changes	carries	worker	c2b36d85.abaea887
@@ -2735,7 +2740,7 @@ w251vr6z	zhes04n6:src/lib.rs	Folder	carries	worker	c2b36d85.d2f51448
 w2nddcry	fyqyefp0:src/views.rs	BoundReply	carries	worker	4d47abe0.a1cfedb3
 w49rz68f	waqsy26z:src/lib.rs	CallPaths	carries	worker	27e5a36c.d6c64c54
 w4rbb7j4	zhes04n6:src/ties.rs	ProjectAt::tie_lifted	carries	worker	d3ad1f25.c77c5c3e
-w4ssvb0j	8dwepmsg:src/confirmed.rs	<ConfirmedTable as Format>::read	carries	worker
+w4ssvb0j	8dwepmsg:src/confirmed.rs	<ConfirmedTable as Format>::read	carries	worker	d1af89d0.afdaec2b
 w5zb90ze	waqsy26z:src/lib.rs	<DefPath as From<&str>>::from	carries	worker	e690885b.11b3c4c1
 w69yksvv	zhes04n6:src/stated.rs	Report	carries	worker	9b6cf18d.2fb5f18b
 w6h9q1fn	w79wcdya:src/store.rs	read_only_open_does_not_create_openings_dir_until_first_write	tests	worker	2169a33a.5443f015	decision: an opening that only reads writes nothing into the repository
@@ -2762,6 +2767,7 @@ wetv62de	w79wcdya:src/patch.rs	named	carries	worker	9c65f993.f63411b0
 wetv62de	w79wcdya:src/patch.rs	patched_files	carries	worker	9c65f993.9e588756
 wetv62de	w79wcdya:src/patch.rs	prefixed	carries	worker	9c65f993.7c3d6332
 wj2pvpf7	8dwepmsg:src/role.rs	TieRole::PAGE	carries	worker	3cdb286e.803dba74
+wka96s40	8dwepmsg:src/ties/merge_key.rs	MergePick	carries	worker	2dd9a426.732b1530
 wkk6b7gq	8dwepmsg:src/tie.rs	Tie::code_at	carries	worker	297c6410.3f0f67f9
 wkk6b7gq	8dwepmsg:src/tie.rs	Tie::file	carries	worker	297c6410.d1566ce8
 wm1gecf1	w79wcdya:src/store.rs	OwnObjects::move_into	carries	worker	ee5b87a9.05eb97ea
@@ -2811,7 +2817,7 @@ wydy3fz8	8dwepmsg:src/ties/mod.rs	<TiesTable as PartialEq>::eq	carries	worker	af
 wydy3fz8	8dwepmsg:src/ties/mod.rs	<TiesTable as TieRows>::of_node	carries	worker	af854b34.4719e166
 wydy3fz8	8dwepmsg:src/ties/mod.rs	<TiesTable as TieRows>::pages_of	carries	worker	af854b34.17045bfb
 wydy3fz8	8dwepmsg:src/ties/mod.rs	<TiesTable as TieRows>::rows	carries	worker	af854b34.1e91d3f7
-wydy3fz8	8dwepmsg:src/ties/mod.rs	TiesTable	carries	host	af854b34.d9f54c3f
+wydy3fz8	8dwepmsg:src/ties/mod.rs	TiesTable	carries	worker	af854b34.d9f54c3f
 wydy3fz8	8dwepmsg:src/ties/mod.rs	TiesTable::entries	carries	worker	af854b34.e5724c47
 wydy3fz8	8dwepmsg:src/ties/mod.rs	TiesTable::of_rows	carries	worker	af854b34.0a5f3178
 wydy3fz8	8dwepmsg:src/ties/mod.rs	TiesTable::page_rows	carries	worker	af854b34.0c2f409b
@@ -2862,10 +2868,12 @@ xah60dh3	w79wcdya:src/land.rs	GitWriter::restore	carries	worker	a514cbfd.a921e41
 xbh87a8s	8dwepmsg:src/ties/merge.rs	TiesMeeting::marked	carries	worker	77749bac.f6098015
 xbh87a8s	8dwepmsg:tests/ties/merge.rs	marked_conflict_text_labels_calm_rows_and_anchored_unread	tests	worker	2cdb0566.4f76f3bc	decision [branch:language.ties.marked_text_valid@0.0 branch:language.ties.marked_text_valid@1.0 branch:language.ties.marked_text_valid@1.1 branch:language.ties.marked_text_valid@2.0 branch:language.ties.marked_text_valid@2.1 side:language.ties.marked_text_valid:language.ties.ties_header:fails side:language.ties.marked_text_valid:language.ties.ties_header:holds]: TiesMeeting::marked writes v2 header and custom or default conflict markers that do not parse as a table, keeping calm rows once and anchored unread lines outside markers
 xbj2d5c8	8dwepmsg:src/at.rs	DeliverableDirs::repo_path	carries	worker	8659506a.89418342
+xbt32mrx	8dwepmsg:src/ties/merge.rs	merge_tables	carries	worker	d81b3e60.0e63f4dc
 xcmn6epv	zhes04n6:src/lib.rs	Machine	carries	worker	9aa8f25f.188c186d
 xcmn6epv	zhes04n6:src/machine.rs	Written	carries	worker	9aa8f25f.34f28de2
 xcmn6epv	zhes04n6:src/machine.rs	defaults	carries	worker	9aa8f25f.f98f4848
 xcmn6epv	zhes04n6:src/machine.rs	parse	carries	worker	9aa8f25f.a575f1b0
+xcsbbzmx	8dwepmsg:src/ties/merge.rs	merge_tables	carries	worker	90892e9c.0e63f4dc
 xd7nkt11	hbbf71wb:src/layout.rs	DocLayout	carries	worker	f9fb2ef8.c920b7f9
 xd7nkt11	hbbf71wb:src/layout.rs	DocLayout::item	carries	worker	f9fb2ef8.a61c2e21
 xd7nkt11	hbbf71wb:src/layout.rs	DocLayout::of	carries	worker	f9fb2ef8.0ccc3d63
@@ -2909,8 +2917,7 @@ xr9gcr6t	w79wcdya:src/names.rs	Identity::__fixed	carries	worker	b739ba1d.5949ff7
 xrryech0	w79wcdya:src/objects.rs	move_refs	carries	worker	34d9d93c.3a145a43
 xsg5aesv	zhes04n6:src/lib.rs	DesignFinished	carries	worker	0370048c.14e2f8f8
 xvqvygsc	fyqyefp0:src/who.rs	JobStanding::as_job_host	carries	worker	91bf1131.5bbf4c8a
-xvzrgxt6	8dwepmsg:src/ties/merge.rs	AtKey	carries	worker	1792a889.d8b4c2e7
-xvzrgxt6	8dwepmsg:src/ties/merge.rs	AtKey::of	carries	worker	1792a889.0d5c2829
+xvzrgxt6	8dwepmsg:src/ties/merge.rs	merge_tables	carries	worker
 xvzrgxt6	8dwepmsg:tests/ties/merge.rs	fast_forward_identical_and_independent_merges	tests	worker	48048803.2ffe9073	relied_on [branch:language.ties.merge_tables_matches@0.0 branch:language.ties.merge_tables_matches@0.1/0.0 branch:language.ties.merge_tables_matches@0.1/0.1/0.0/0.0 branch:language.ties.merge_tables_matches@0.1/0.1/0.0/0.1 branch:language.ties.merge_tables_matches@0.1/0.1/0.1/0.0 branch:language.ties.merge_tables_matches@0.1/0.1/0.1/0.1 branch:language.ties.merge_tables_matches@0.1/0.1/0.1/0.2]: Three-way merge handles idempotent merges, fast-forwards on both sides, independent cross-role edits, dual identical additions and edits without theirs line numbers, dual deletions, and agreed moves
 xwgn14e9	fyqyefp0:src/socket.rs	HostLock	carries	worker	7fb64656.4c6fddac
 xwgn14e9	fyqyefp0:src/socket.rs	HostLock::claim	carries	worker	7fb64656.a75d8b7d
@@ -2925,7 +2932,7 @@ xx8qmpjg	zhes04n6:src/layouts/mod.rs	Repository::landed_point	carries	worker	6f6
 xxtf32nn	hbbf71wb:src/markdown.rs	Piece	carries	worker	3d6232b9.fb1ad469
 xxzfefy5	zhes04n6:src/layouts/tooled.rs	Local::finish	carries	worker	c176044b.a764f168
 xz325nfe	8dwepmsg:tests/ties/resolve.rs	item_keys_alternate_spellings_and_fallen_same_member	tests	worker	bc5a4f38.f45b1a01	relied_on [rule:language.ties.TiesAt.code_paths_of.code_paths_of_matches]: Item-key queries, Rust index edges, of_code alternate spellings, code_paths_of, nodes_at, and fallen_carries_same_member match only the intended rows and deliverables
-y0ydk9tt	8dwepmsg:src/resolve.rs	TiesAt::findings	carries	worker	2f0bfc2f.2c2f170e
+y0ydk9tt	8dwepmsg:src/resolve.rs	TiesAt::findings	carries	worker	2f0bfc2f.719c437c
 y0ydk9tt	8dwepmsg:tests/ties/format.rs	unread_and_repeated_rows_stay_anchored_and_report_exact_lines	tests	worker	2f0bfc2f.8e50b8ae	corner_case [rule:language.ties.TiesAt.findings.findings_reports_unread_and_fallen]: Leading, trailing, and unsorted malformed lines stay anchored, repeated rows stay out of entries without stealing unread anchors, and malformed rows report TiesCode::Unread at exact 1-based line numbers
 y0ydk9tt	8dwepmsg:tests/ties/resolve.rs	folders_unplaced_deliverables_and_no_code_resolution	tests	worker	2f0bfc2f.bda9f0e7	relied_on [rule:language.ties.TiesAt.findings.findings_reports_unread_and_fallen]: TiedParts::with_folders resolves standing code and plain verifies rows without code_path, silently falls unplaced deliverables, checks no_code deliverables, and reports TiesCode::Gone with exact line numbers
 y0z2s7nq	zhes04n6:src/snapshot.rs	Taking::table	carries	worker	8c092ca7.933a6039
@@ -3025,7 +3032,8 @@ ynvsrt3p	w79wcdya:src/walk.rs	Git::walk	carries	worker	a6e0a3ad.d68efccc
 ynvsrt3p	w79wcdya:src/walk.rs	Walk::rules	carries	worker	a6e0a3ad.73ccda85
 ynvsrt3p	w79wcdya:src/walk.rs	search	carries	worker	a6e0a3ad.2663976c
 yp3bnz69	zhes04n6:src/journal.rs	Writer::end_land	carries	worker	e220bbc6.2d3b9899
-ypm7jy6b	8dwepmsg:src/confirmed.rs	TiedItem	carries	worker
+ypm7jy6b	8dwepmsg:src/confirmed.rs		places	worker
+ypm7jy6b	8dwepmsg:src/confirmed.rs	TiedItem	carries	worker	76910421.c0ae0f35
 yprem673	zhes04n6:src/journal.rs	Writer::forget	carries	worker	14427757.08535e60
 yq9xyzp5	fyqyefp0:src/statements.rs	ReviewEnd	carries	worker	510ff539.5fb879e4
 ysmgyc62	zhes04n6:src/journal.rs	Repository::landed_onto	carries	worker	a27605c9.8946efac
@@ -3076,6 +3084,7 @@ z83sn55z	fyqyefp0:src/statements.rs	tests::why_refuses_blank_text	tests	worker	8
 z8db3e7t	8dwepmsg:src/at.rs		places	worker
 z8db3e7t	8dwepmsg:src/at.rs	CodeAt	carries	host	76440089.fa62eb8b
 z9kr9mmk	waqsy26z:src/lib.rs	Pos	carries	worker	a2443e75.f3e88241
+z9mjr63z	8dwepmsg:src/ties/merge_key.rs	merge_row	carries	worker	a25ab4d1.c563fb21
 zag7fajn	w79wcdya:src/names.rs	is_step	carries	worker	82cf9c71.cf5cd2be
 zb3nepxw	8dwepmsg:src/follow.rs	LEAST_TOKENS	carries	worker	8fc9b41a.d319a2fe
 zbbt8zem	fyqyefp0:src/socket.rs	<Reply as From<Result<T, Error>>>::from	carries	worker	d80de6bb.62dd882a

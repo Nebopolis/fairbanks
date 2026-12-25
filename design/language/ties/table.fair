@@ -20,11 +20,11 @@ fn parse_ties(raw: text) → Result[TiesTable, Unresolved] ∈ Result[TiesTable,
       } → ¬ is_supported_ties_header(first)
       | Result.ok { value = @table } → (
         is_supported_ties_header(first)
-        ∧ rows_have_unique_keys(table.entries)
-        ∧ length(table.entries) + length(table.unread) = length(data_lines)
-        ∧ (∀ row ∈ table.entries · ¬ is_stamped_role(row.tie) ⇒ row.stamp = none)
+        ∧ rows_have_unique_keys(rows_of(table.entries))
+        ∧ length(rows_of(table.entries)) + length(table.unread) = length(data_lines)
+        ∧ (∀ row ∈ rows_of(table.entries) · ¬ is_stamped_role(row.tie) ⇒ row.stamp = none)
         ∧ (
-          ∀ row ∈ table.entries
+          ∀ row ∈ rows_of(table.entries)
           · (
             row.line ≠ none
             ∧ 1 < row.line
@@ -38,7 +38,7 @@ fn parse_ties(raw: text) → Result[TiesTable, Unresolved] ∈ Result[TiesTable,
               )
             )
             ∧ (∀ bad ∈ table.unread · bad.line ≠ row.line)
-            ∧ (∀ other ∈ table.entries · other ≠ row ⇒ other.line ≠ row.line)
+            ∧ (∀ other ∈ rows_of(table.entries) · other ≠ row ⇒ other.line ≠ row.line)
           )
         )
         ∧ (
@@ -57,7 +57,7 @@ fn parse_ties(raw: text) → Result[TiesTable, Unresolved] ∈ Result[TiesTable,
               )
             )
             ⇒ (
-              ∃ kept ∈ table.entries
+              ∃ kept ∈ rows_of(table.entries)
               · (
                 key_of(kept.tie) = key_of(row.tie)
                 ∧ (
@@ -77,15 +77,15 @@ fn parse_ties(raw: text) → Result[TiesTable, Unresolved] ∈ Result[TiesTable,
             bad.text ∈ data_lines
             ∧ bad.line ≤ length(split_lines(raw))
             ∧ (bad.why = RowFault.repeated ⇒ bad.after ≠ none)
-            ∧ (bad.after = none ⇒ (∀ row ∈ table.entries · bad.line < row.line))
+            ∧ (bad.after = none ⇒ (∀ row ∈ rows_of(table.entries) · bad.line < row.line))
             ∧ (
               bad.after ≠ none
               ⇒ (
-                ∃ row ∈ table.entries
+                ∃ row ∈ rows_of(table.entries)
                 · (
                   key_of(row.tie) = bad.after
                   ∧ row.line < bad.line
-                  ∧ ¬ (∃ mid ∈ table.entries · row.line < mid.line ∧ mid.line < bad.line)
+                  ∧ ¬ (∃ mid ∈ rows_of(table.entries) · row.line < mid.line ∧ mid.line < bad.line)
                 )
               )
             )
@@ -98,25 +98,25 @@ fn parse_ties(raw: text) → Result[TiesTable, Unresolved] ∈ Result[TiesTable,
 )
 
 fn table_text(table: TiesTable) → text ∈ text where (
-  match table.entries = {} ∧ table.unread = []
+  match rows_of(table.entries) = {} ∧ table.unread = []
   | true → self = ""
   | false → (
     starts_with(self, ties_header ++ "\n")
     ∧ (
       match drop(split_lines(self), 1)
       | @rest → (
-        length(rest) = length(table.entries) + length(table.unread)
-        ∧ (∀ row ∈ table.entries · row_line_text(row) ∈ rest)
+        length(rest) = length(rows_of(table.entries)) + length(table.unread)
+        ∧ (∀ row ∈ rows_of(table.entries) · row_line_text(row) ∈ rest)
         ∧ (∀ bad ∈ table.unread · bad.text ∈ rest)
         ∧ (
           ∀ line ∈ rest
           · (
-            (∃ row ∈ table.entries · row_line_text(row) = line)
+            (∃ row ∈ rows_of(table.entries) · row_line_text(row) = line)
             ∨ (∃ bad ∈ table.unread · bad.text = line)
           )
         )
         ∧ (
-          ∀ a, b ∈ table.entries
+          ∀ a, b ∈ rows_of(table.entries)
           · (
             key_lt(key_of(a.tie), key_of(b.tie))
             ∧ (∀ bad ∈ table.unread · row_line_text(a) ≠ bad.text ∧ row_line_text(b) ≠ bad.text)
@@ -128,9 +128,9 @@ fn table_text(table: TiesTable) → text ∈ text where (
           ⇒ (
             ∀ bad ∈ table.unread
             · (
-              (∀ r ∈ table.entries · row_line_text(r) ≠ bad.text)
+              (∀ r ∈ rows_of(table.entries) · row_line_text(r) ≠ bad.text)
               ⇒ (
-                ∀ row ∈ table.entries
+                ∀ row ∈ rows_of(table.entries)
                 · (
                   (bad.after = none ⇒ sets.precedes(rest, bad.text, row_line_text(row)))
                   ∧ (
@@ -140,7 +140,7 @@ fn table_text(table: TiesTable) → text ∈ text where (
                   )
                   ∧ (
                     bad.after ≠ none
-                    ∧ bad.after ∈ row_keys(table.entries)
+                    ∧ bad.after ∈ row_keys(rows_of(table.entries))
                     ∧ key_lt(bad.after, key_of(row.tie))
                     ⇒ sets.precedes(rest, bad.text, row_line_text(row))
                   )
@@ -689,29 +689,39 @@ fn same_row(left: Row, right: Row) → bool = left.tie = right.tie ∧ left.stam
 fn same_rows(left: set[Row], right: set[Row]) → bool = (
   (∀ a ∈ left · ∃ b ∈ right · same_row(a, b)) ∧ (∀ b ∈ right · ∃ a ∈ left · same_row(a, b))
 )
+fn well_keyed(entries: map[TieKey, Row]) → bool = (
+  ∀ key ∈ sets.keys(entries)
+  · match lookup(entries, key) | none → false | @row → key_of(row.tie) = key
+)
+type Rows = map[TieKey, Row] where well_keyed(self)
+fn rows_of(entries: Rows) → (set[Row] where rows_have_unique_keys(self)) = sets.union_all(
+  each key ∈ sets.keys(entries) · match lookup(entries, key) | none → {} | @row → { row }
+)
+fn keyed(rows: (set[Row] where rows_have_unique_keys(self))) → Rows ∈ Rows where (
+  rows_of(self) = rows
+)
 fn row_keys(rows: set[Row]) → set[TieKey] = each row ∈ rows · key_of(row.tie)
 
 fn edit_between(prior: TiesTable, after: TiesTable) → TiesEdit = TiesEdit {
   added_rows = (
-    each row ∈ after.entries
-    where ¬ (∃ old ∈ prior.entries · key_of(old.tie) = key_of(row.tie) ∧ old.tie = row.tie)
+    each row ∈ rows_of(after.entries)
+    where (match lookup(prior.entries, key_of(row.tie)) | none → true | @old → old.tie ≠ row.tie)
     · row
   ),
   removed_rows = (
-    each old ∈ prior.entries
-    where ¬ (∃ cur ∈ after.entries · key_of(cur.tie) = key_of(old.tie))
-    · old
+    each old ∈ rows_of(prior.entries) where lookup(after.entries, key_of(old.tie)) = none · old
   ),
   stamped_rows = (
-    each row ∈ after.entries
+    each row ∈ rows_of(after.entries)
     where (
-      ∃ old ∈ prior.entries
-      · key_of(old.tie) = key_of(row.tie) ∧ old.tie = row.tie ∧ old.stamp ≠ row.stamp
+      match lookup(prior.entries, key_of(row.tie))
+      | none → false
+      | @old → old.tie = row.tie ∧ old.stamp ≠ row.stamp
     )
     · row
   )
 }
-  via cost.uses { n = length(prior.entries) + length(after.entries) }
+  via cost.uses { n = length(rows_of(prior.entries)) + length(rows_of(after.entries)) }
 
 section ties_internal_types
 
