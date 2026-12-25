@@ -236,7 +236,7 @@
 0m68dj2f	mcc138rk:src/tiles.rs	TileRecord	carries	worker	4eec937f.79ad7f56
 0m68dj2f	mcc138rk:src/tiles.rs	TileRecord::map_stage	carries	worker	4eec937f.a8ae3726
 0mtgqrk2	mcc138rk:src/plan.rs	Plan::waits_with	carries	worker	239cf8cf.7df7fb9d
-0mvjcfa5	8gcqzn8f:src/stories/mod.rs	a_result_sent_back_is_told_by_its_hand_back_and_kept_until_the_next_is_handed	tests	worker	82320a7b.d28dcb95	relied_on [rule:hosting.changes.task_moves.r_a_send_back_is_counted]: a refusal reaches the worker by the hand-back it judges
+0mvjcfa5	8gcqzn8f:src/stories/mod.rs	a_result_sent_back_is_told_by_its_hand_back_and_kept_until_the_next_is_handed	tests	worker	82320a7b.d28dcb95	relied_on [rule:hosting.changes.task_moves.r_a_send_back_is_counted@0.1]: a refusal reaches the worker by the hand-back it judges
 0mw1xhn2	fyqyefp0:src/statements.rs	ReviewRange	carries	worker	894fb547.f11d2dca
 0n39czec	zhes04n6:src/snapshot.rs	Snapshot::merged_as	carries	worker	fbe65f16.8d4ca693
 0n6jz16r	8jcq4knb:src/skeleton.rs	SkeletonPlaces	carries	worker	73a7ec7b.fc88f0e3
@@ -4649,7 +4649,7 @@ csjrm5rr	8dwepmsg:src/ties/merge.rs	merge_tables	carries	worker	25ef5341.0e63f4d
 csjrm5rr	8dwepmsg:tests/ties/merge.rs	fast_forward_identical_and_independent_merges	tests	worker	25ef5341.2bab09c0	relied_on [rule:language.ties.r_merge_idempotent_and_ours_ff]: Three-way merge handles idempotent merges, fast-forwards on both sides, independent cross-role edits, dual identical additions and edits without theirs line numbers, dual deletions, and agreed moves
 ctgkzn27	8dwepmsg:src/ties/table.rs	TiesEditing::table	carries	host	0eb1b40e.78543b05
 ctgkzn27	8dwepmsg:tests/ties/resolve.rs	tie_tie_ahead_and_untie_preserve_stamps_and_refuse_invalid	tests	worker	0eb1b40e.75240ecf	relied_on [branch:language.ties.TiesEditing.table@0.0 branch:language.ties.TiesEditing.table@0.1]: TiesEditing::tie, tie_ahead, and untie enforce standing and known-node/deliverable checks, preserve stamps on re-tie, treat duplicate ties as no-ops, and keep TieRows views in sync
-cv1z23tc	8gcqzn8f:src/stories/mod.rs	relaunch_reading_leaves_free_slot_unmoved_and_ended_reader_keeps_returned_reading	tests	worker	a13ea371.0adb47b4	relied_on [rule:hosting.changes.slot_moves.r_a_lost_reader_is_counted]: a returned reading outlives its reader's session
+cv1z23tc	8gcqzn8f:src/stories/mod.rs	relaunch_reading_leaves_free_slot_unmoved_and_ended_reader_keeps_returned_reading	tests	worker	a13ea371.0adb47b4	relied_on [rule:hosting.changes.slot_moves.r_a_lost_reader_is_counted@0.0]: a returned reading outlives its reader's session
 cv5t2npy	zt6b4zvv:src/feed.rs	Following::listen	carries	worker	9db45e56.65f7e3a5
 cv5t2npy	zt6b4zvv:src/tests.rs	a_feed_with_no_after_mark_reads_from_the_start_without_spurious_dropped	tests	worker	9db45e56.7342b688	corner_case: a feed with no mark says nothing of dropped events
 cv5t2npy	zt6b4zvv:src/tests.rs	the_job_supervisors_feed_hears_the_events_that_reach_it_alone	tests	worker	9db45e56.ec66068a	decision: a feed carries only the events that reach its speaker
