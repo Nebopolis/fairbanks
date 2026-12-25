@@ -1,0 +1,117 @@
+# fair
+use std.strings
+use language.base { CommitId }
+
+section trailers
+
+const reserved: text = "Fair-"
+enum Trailer =
+  | cause via wire_name { name = "Fair-Cause" }
+  | answer via wire_name { name = "Fair-Answer" }
+  | code via wire_name { name = "Fair-Code" }
+  | landed via wire_name { name = "Fair-Landed" }
+  | design via wire_name { name = "Fair-Design" }
+rule r_each_trailer_is_a_reserved_word must then ∀ t ∈ Trailer · starts_with(name_of(t), reserved)
+
+pub opaque record CommitMessage {
+  text: text,
+  cause: text?,
+  answers: list[text],
+  code: CodeCommit?,
+  landed: list[CommitId],
+  design: DesignCommit?
+}
+  pub op cause_of[R](self) → Cause[R]?
+    rule cause_of_a_host_commit_always_reads must then result ≠ none ⇔ self.host_made()
+  pub op host_made(self) → bool = self.cause ≠ none
+
+pub enum Cause[R] = read { commits: list[CommitId] } | reason { reason: R } | unknown { text: text }
+  pub op names(self, commit: CommitId) → bool = (
+    match self | Cause.read { @commits } → commit ∈ commits | _ → false
+  )
+
+section writing_and_reading_back
+
+type OneLine = text where ¬ strings.contains(self, "\n")
+enum MessageHead = subject { line: OneLine } | kept { message: CommitMessage }
+pub opaque record NewMessage {
+  head: MessageHead,
+  paragraphs: list[Paragraph] = [],
+  cause: OneLine? = none,
+  code: CodeCommit? = none,
+  landed: CodeCommit? = none,
+  design: DesignCommit? = none
+} where (landed ≠ none ⇒ code ≠ none) ∧ (head is kept ⇒ paragraphs = [] ∧ cause = none)
+
+type Paragraph = text where ∀ line ∈ split_lines(self) · ¬ starts_with(trim(line), reserved)
+fn as_paragraph(raw: text) → Paragraph ∈ Paragraph where (
+  (∀ line ∈ split_lines(self) · ∃ was ∈ split_lines(raw) · trim(was) = trim(line))
+  ∧ (
+    ∀ was ∈ split_lines(raw)
+    · (
+      ¬ starts_with(trim(was), reserved) ∧ trim(was) ≠ ""
+      ⇒ (∃ line ∈ split_lines(self) · trim(line) = trim(was))
+    )
+  )
+)
+
+fn parse(raw: text) → CommitMessage ∈ CommitMessage where self.text = raw
+
+fn kept_by(head: MessageHead) → CommitMessage?
+  | MessageHead.subject { etc } → none
+  | MessageHead.kept { @message } → message
+
+fn written(new: NewMessage) → text ∈ text where (
+  match kept_by(new.head)
+  | none → (
+    parse(self).cause = new.cause
+    ∧ parse(self).code = new.code
+    ∧ parse(self).landed = (match new.landed | none → [] | @made → [made.id])
+    ∧ parse(self).design = new.design
+  )
+  | @kept when kept.code ≠ none ∧ new.code ≠ none → true
+  | @kept → (
+    parse(self).cause = kept.cause
+    ∧ parse(self).code = (match new.code | none → kept.code | @code → code)
+    ∧ parse(self).landed = kept.landed ++ (match new.landed | none → [] | @made → [made.id])
+    ∧ parse(self).design = (match new.design | none → kept.design | @design → design)
+  )
+)
+rule r_a_workers_words_never_read_as_the_hosts_cause must then (
+  ∀ subject ∈ OneLine
+  · (
+    ∀ words ∈ text
+    · ¬ parse(
+      written(
+        NewMessage {
+          head = MessageHead.subject { line = subject },
+          paragraphs = [as_paragraph(words)]
+        }
+      )
+    ).host_made()
+  )
+)
+rule r_a_design_commit_keeps_the_cause_and_names_its_code must then (
+  ∀ message ∈ CommitMessage
+  where message.code = none
+  · (
+    ∀ code ∈ CodeCommit
+    · (
+      match parse(written(NewMessage { head = MessageHead.kept { message }, code, landed = code }))
+      | @read → read.cause = message.cause ∧ read.code = code ∧ code.id ∈ read.landed
+    )
+  )
+)
+rule r_a_cause_and_a_design_read_back_as_given must then (
+  ∀ subject, cause ∈ OneLine
+  · (
+    ∀ design ∈ DesignCommit
+    · (
+      match MessageHead.subject { line = subject }
+      | @head → (
+        parse(written(NewMessage { head, cause })).cause = cause
+        ∧ parse(written(NewMessage { head, design })).design = design
+      )
+    )
+  )
+)

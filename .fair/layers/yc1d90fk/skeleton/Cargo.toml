@@ -1,0 +1,21 @@
+[package]
+name = "fair-rust-tests"
+description = "A crate's Rust tests as the code and verification targets read them: which verify's agents write them, where the accepted inline tests live, and which items the integration tests name"
+license = "AGPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Paths and the files of a revision.
+fair-base = { workspace = true }
+# A deliverable's settings and the design's parts.
+fair-lang = { workspace = true }
+# A crate's items and the index that resolves what its tests name.
+fair-code = { path = "../../code/fair-code" }
+# The error a read returns.
+fair-layer = { path = "../fair-layer" }
+
+[lints]
+workspace = true

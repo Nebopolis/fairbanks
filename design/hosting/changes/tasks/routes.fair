@@ -1,0 +1,132 @@
+# fair
+use std.sets
+use language.base { RepoEntry, RepoPath }
+use hosting.layers { entry_covers }
+use hosting.layers.propagate { LayerUnit }
+
+section who_hears_of_a_finding
+
+record Owner { stage: PlanStage, at: LayerUnit }
+
+fn owners(p: Plan) → set[Owner] = sets.union_all(
+  each s ∈ sets.set_of(p.stages) · each u ∈ stage_units(p, s.key()) · Owner { stage = s, at = u }
+)
+
+fn writes_it(p: Plan, o: Owner, path: RepoPath) = (
+  match lookup(p.units, o.at) | none → false | @u → hosting.layers.propagate.writes(u, path)
+)
+
+fn may_edit(p: Plan, o: Owner, path: RepoPath) = (
+  match lookup(p.units, o.at) | none → false | @u → hosting.layers.propagate.may_edit(u, path)
+)
+
+fn has_grant(p: Plan, o: Owner, path: RepoPath) = (
+  match lookup(p.units, o.at) | none → false | @u → path ∈ u.extra_grants
+)
+
+fn takes_finding(p: Plan, o: Owner, own: PlanTile) = ∃ tile ∈ p.tiles · takes_on(p, o, own, tile)
+
+fn takes_on(p: Plan, o: Owner, own: PlanTile, tile: PlanTile) = (
+  o.stage.facts.takes_findings ∧ o.at ∉ p.held ∧ tile.key ≠ own.key ∧ o.at ∈ tile_units(tile)
+)
+
+fn hears(p: Plan, own: PlanTile, path: RepoPath) → set[Owner] = (
+  match (siblings(p, own, path) = {}, doc_granters(p, own, path) = {})
+  | (false, _) → siblings(p, own, path)
+  | (true, false) → doc_granters(p, own, path)
+  | (true, true) → (each o ∈ owners(p) where writes_it(p, o, path) ∧ takes_finding(p, o, own) · o)
+)
+
+fn siblings(p: Plan, own: PlanTile, path: RepoPath) → set[Owner] = (
+  each o ∈ owners(p)
+  where (
+    o.stage = own.stage
+    ∧ takes_finding(p, o, own)
+    ∧ (
+      match (∃ other ∈ owners(p) · other.stage = own.stage ∧ writes_it(p, other, path))
+      | true → writes_it(p, o, path)
+      | false → may_edit(p, o, path)
+    )
+  )
+  · o
+)
+
+fn doc_granters(p: Plan, own: PlanTile, path: RepoPath) → set[Owner] = (
+  each o ∈ owners(p)
+  where (
+    own.stage.facts.runs_docs
+    ∧ o.stage.facts.runs_docs
+    ∧ takes_finding(p, o, own)
+    ∧ has_grant(p, o, path)
+  )
+  · o
+)
+
+section which_paths_another_tile_answers
+
+fn granted(grant: list[RepoEntry], path: RepoPath) = ∃ e ∈ grant · entry_covers(e, path)
+
+fn docs_answer_docs(o: Owner, own: PlanTile) = o.stage.facts.runs_docs ⇒ own.stage.facts.runs_docs
+
+fn other_kind(o: Owner, own: PlanTile) = o.stage.kind ≠ own.stage.kind
+
+fn written_seam(p: Plan, o: Owner, own: PlanTile, path: RepoPath) = (
+  writes_it(p, o, path)
+  ∧ (o.stage = own.stage ∨ other_kind(o, own))
+  ∧ docs_answer_docs(o, own)
+  ∧ takes_finding(p, o, own)
+)
+
+fn followed_up(p: Plan, o: Owner, own: Placed, path: RepoPath, scheduled: set[LayerUnit]) = (
+  writes_it(p, o, path)
+  ∧ (o.stage.deliverable = own.tile.stage.deliverable ∨ other_kind(o, own.tile))
+  ∧ docs_answer_docs(o, own.tile)
+  ∧ o.stage.facts.takes_findings
+  ∧ o.at ∉ p.held
+  ∧ o.at ∈ scheduled
+)
+
+fn scheduled(p: Plan, own: Placed, g: TaskGraph, growth: Growth) → set[LayerUnit] = (
+  growth.born
+  ∪ sets.union_all(
+    each tile ∈ sets.set_of(p.tiles)
+    where (
+      tile.key ≠ own.tile.key
+      ∧ (
+        (∃ w ∈ growth.wakes · w.tile = tile.key)
+        ∨ (∃ n ∈ g.nodes · n.id ≠ own.id ∧ n.tile = tile.key ∧ n.slot = TaskSlot.waiting)
+      )
+    )
+    · tile_units(tile)
+  )
+)
+
+fn answers_first(p: Plan, o: Owner, own: Placed, path: RepoPath, g: TaskGraph) = (
+  match o.stage = own.tile.stage
+  | true → o ∈ siblings(p, own.tile, path)
+  | false → (
+    writes_it(p, o, path)
+    ∧ other_kind(o, own.tile)
+    ∧ (
+      ∃ tile ∈ p.tiles
+      · (
+        takes_on(p, o, own.tile, tile)
+        ∧ (o.stage.facts.rules_ahead ∨ ¬ waits_for_teller(p, o, tile, own, g))
+      )
+    )
+  )
+)
+
+fn waits_for_teller(p: Plan, o: Owner, tile: PlanTile, own: Placed, g: TaskGraph) = (
+  (
+    ∃ n ∈ g.nodes
+    · n.tile = tile.key ∧ n.slot ≠ TaskSlot.closed ∧ n.id ≠ own.id ∧ g.waits_on(n.id, own.id)
+  )
+  ∨ follows_units(p, tile_units(tile), own.tile.stage, tile_units(own.tile))
+  ∨ needs_met(
+    p,
+    { o.at },
+    acting_units(p, own),
+    match own.task.stale = [] | true → tile_units(own.tile) | false → stale_units(own)
+  )
+)

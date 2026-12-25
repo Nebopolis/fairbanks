@@ -1,0 +1,113 @@
+# fair
+use std.sets { set_of }
+use std.strings { join, lower }
+use language.base { NodeKey, RepoPath, is_plain_steps }
+
+section page_links
+
+record DocLink { path: text, fragment: text? }
+enum LinkProblem = leaves_repository | no_such_file | no_such_anchor
+const external_schemes: set[text] = { "http://", "https://", "mailto:", "tel:", "data:" }
+fn is_external_url(path: text) → bool = ∃ s ∈ external_schemes · starts_with(lower(path), s)
+
+record LinkedTree {
+  written: map[RepoPath, list[text]],
+  tree: map[RepoPath, list[text]],
+  dirs: set[RepoPath]
+}
+  op anchors(self, path: RepoPath) → set[text]? = (
+    match (lookup(self.written, path), lookup(self.tree, path))
+    | (@now ∈ list[text], _) → set_of(heading_anchors(now))
+    | (_, @stood ∈ list[text]) → set_of(heading_anchors(stood))
+    | _ → none
+  )
+
+fn link_problem(from: RepoPath, link: DocLink, seen: LinkedTree) → LinkProblem?
+  | _, @l, _ when is_external_url(l.path) → none
+  | @f, @l, @s when l.path = "" → anchor_problem(f, s.anchors(f), l.fragment)
+  | @f, @l, @s → (
+    match resolve_relative_link(f, l.path)
+    | none → LinkProblem.leaves_repository
+    | @to → (
+      match s.anchors(to)
+      | none when to ∈ s.dirs → none
+      | none → LinkProblem.no_such_file
+      | @have → anchor_problem(to, have, l.fragment)
+    )
+  )
+  rule a_link_with_no_problem_leads_somewhere must then (
+    result = none ∧ ¬ is_external_url(link.path) ∧ link.path ≠ ""
+    ⇒ (
+      match resolve_relative_link(from, link.path)
+      | none → false
+      | @to → seen.anchors(to) ≠ none ∨ to ∈ seen.dirs
+    )
+  )
+
+fn anchor_problem(at: RepoPath, have: set[text]?, fragment: text?) → LinkProblem? = (
+  match fragment
+  | none → none
+  | @a when have ≠ none ∧ (a ∈ have ∨ ¬ is_markdown(at.steps)) → none
+  | _ → LinkProblem.no_such_anchor
+)
+
+  rule an_anchor_is_good_where_a_heading_has_it must then (
+    ∀ a ∈ text
+    · (
+      fragment = a ∧ have ≠ none ∧ is_markdown(at.steps)
+      ⇒ result = none
+      ⇔ (match have | none → false | @known → a ∈ known)
+    )
+  )
+
+fn walked(stack: list[text], steps: list[text]) → list[text]?
+  | @s, [] → s
+  | @s, [{ "", "." }, ...@rest] → walked(s, rest)
+  | [], ["..", etc] → none
+  | @s, ["..", ...@rest] → walked(take(s, length(s) - 1), rest)
+  | @s, [@step, ...@rest] → walked(s ++ [step], rest)
+
+fn resolve_relative_link(from: RepoPath, path: text) → RepoPath? = (
+  match starts_with(path, "/") ∨ unqueried(path) = ""
+  | true → none
+  | false → (
+    match walked(folder_steps(from.steps), split_steps(unqueried(path)))
+    | none → none
+    | @steps when is_plain_steps(join(steps, "/")) → RepoPath { steps = join(steps, "/") }
+    | _ → none
+  )
+)
+fn unqueried(path: text) → text = match split_once(path, "?") | none → path | (@p, _) → p
+fn split_steps(path: text) → list[text] ∈ list[text] where self ≠ [] ∧ join(self, "/") = path
+fn folder_steps(file: text) → list[text] = take(split_steps(file), length(split_steps(file)) - 1)
+fn relative_md_path(from: RepoPath, to: RepoPath) → text ∈ text where (
+  match from = to | true → self = "" | false → resolve_relative_link(from, self) = to
+)
+rule r_a_link_climbs_and_descends must then (
+  (
+    ∀ stack ∈ list[text]
+    · ∀ step ∈ text · step ∉ { "", ".", ".." } ⇒ walked(stack, [step, ".."]) = stack
+  )
+  ∧ (∀ rest ∈ list[text] · walked([], [".."] ++ rest) = none)
+)
+
+section page_catalog
+
+record CatalogPage {
+  deliverable: NodeKey,
+  path: RepoPath,
+  about: text,
+  title: text,
+  top_headings: list[text]
+}
+record DocCatalog { pages: list[CatalogPage] }
+  op indexed_pages(self, own: NodeKey, indexes: set[NodeKey], is_hub: bool) → list[CatalogPage] = (
+    each p ∈ self.pages
+    where p.deliverable ≠ own ∧ (p.deliverable ∈ indexes ∨ (indexes = {} ∧ is_hub))
+    · p
+  )
+    rule a_named_page_is_indexed must then (
+      ∀ p ∈ self.pages · p.deliverable ∈ indexes ∧ p.deliverable ≠ own ⇒ p ∈ result
+    )
+    rule a_page_never_indexes_itself must then ∀ p ∈ result · p.deliverable ≠ own
+    rule a_plain_page_that_names_none_indexes_none must then indexes = {} ∧ ¬ is_hub ⇒ result = []

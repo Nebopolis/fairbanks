@@ -1,0 +1,111 @@
+# fair
+use std.observed { observed }
+use std.sets
+use language.base { DesignFile, NodeKey, TextFile }
+use repository.lift { LiftKinds, LiftReach, LiftScope }
+
+section a_design_folder_on_disk
+
+pub opaque record Opening { leaves_out: set[path] }
+pub opaque record Folder { dir: path, files: map[DesignFile, text] }
+  pub op read(dir: path, opening: Opening) → Result[Folder, ProjectError] ∈ Result[
+    Folder,
+    ProjectError
+  ] where (
+    match self
+    | Result.ok { @value } → (∃ file ∈ sets.keys(value.files) · is_fair_file(file))
+    | _ → true
+  )
+  pub op read_or_new(dir: path, opening: Opening) → Result[Folder, ProjectError] ∈ Result[
+    Folder,
+    ProjectError
+  ] where (
+    match self
+    | Result.ok { @value } → self = Folder.read(dir, opening) ∨ value.files = {}
+    | _ → true
+  )
+  pub op normalized(self) → DesignWrites = DesignWrites { files = rewritten(self) }
+  pub op write(self, change: DesignWrites) → Result[Folder, ProjectError]
+    rule write_replaces_each_file_it_names must then (
+      match result
+      | Result.ok { @value } → (
+        ∀ file ∈ DesignFile
+        · (
+          lookup(value.files, file)
+          = (
+            match file ∈ change.removes
+            | true → none
+            | false → (
+              match lookup(change.files, file) | none → lookup(self.files, file) | @text → text
+            )
+          )
+        )
+      )
+      | _ → true
+    )
+  pub op lift(
+    self,
+    scope: LiftScope,
+    reach: LiftReach,
+    kinds: LiftKinds,
+    index: IndexFile?
+  ) → Result[DesignWrites, ProjectError] = (
+    match self.normalized().is_empty()
+    | true → lifted(self, scope, reach, kinds, index)
+    | false → Result.err { error = ProjectError { why = ProjectFailed.lift_refused } }
+  )
+  pub op left_out(self) → set[DesignFile] = (
+    each file ∈ sets.keys(self.files) where ¬ parses(lookup(self.files, file)) · file
+  )
+  pub op answer(self, call: ToolCall, may_write: bool) → ToolSaid = said(
+    call,
+    worked(self, call),
+    may_write
+  ).without(self.left_out())
+pub opaque record DesignWrites {
+  files: map[DesignFile, text] = {},
+  removes: set[DesignFile] = {},
+  confirms: bool = false
+} where sets.disjoint(sets.keys(files), removes)
+  pub op is_empty(self) → bool = self.files = {} ∧ self.removes = {} ∧ ¬ self.confirms
+fn is_fair_file(file: DesignFile) → bool = (
+  match file | DesignFile.text_file { file = TextFile.fair { etc } } → true | _ → false
+)
+fn worked(folder: Folder, call: ToolCall) → Worked ∈ Worked
+fn parses(words: text?) → bool ∈ bool
+fn rewritten(folder: Folder) → map[DesignFile, text] ∈ map[DesignFile, text] where (
+  ∀ file ∈ sets.keys(self) · lookup(self, file) ≠ lookup(folder.files, file)
+)
+pub enum IndexFile = scip { file: path } | rustc { file: path }
+fn lifted(
+  folder: Folder,
+  scope: LiftScope,
+  reach: LiftReach,
+  kinds: LiftKinds,
+  index: IndexFile?
+) → Result[DesignWrites, ProjectError] ∈ Result[DesignWrites, ProjectError] where (
+  match self
+  | Result.ok { @value } → (
+    ∀ file ∈ sets.keys(folder.files)
+    · (
+      match (file, lookup(value.files, file), lookup(folder.files, file))
+      | (DesignFile.text_file { file = TextFile.fair { etc } }, @now, @was) when (
+        now ≠ none ∧ was ≠ none
+      ) → starts_with(now, was)
+      | _ → true
+    )
+  )
+  | _ → true
+)
+
+section the_design_before_a_change
+
+pub enum NoBase =
+  | outside_checkout
+  | outside_tree
+  | no_commits
+  | no_default_branch
+  | no_history
+  | no_design_branch
+  | unread
+  | version_mismatch

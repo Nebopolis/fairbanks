@@ -1,0 +1,393 @@
+# fair
+use std.git { git }
+use std.observed { fact, observed }
+use std.sets
+use language.base { BlobId, CommitId, CommitOrigin, RepoPath }
+use repository.git { Side, Tip }
+
+section what_a_commit_holds_for_good
+
+fn files_of(commit: CommitId) → map[RepoPath, BlobId] ∈ map[RepoPath, BlobId]
+  via fact { of = git, source = "gitdatamodel(7)" }
+fn parent_of(commit: CommitId) → CommitId? ∈ CommitId?
+  via fact { of = git, source = "gitdatamodel(7)" }
+fn message_of(commit: CommitId) → CommitMessage ∈ CommitMessage where (
+  self.host_made() ⇔ host_wrote(commit)
+)
+  via fact { of = git, source = "a person types no Fair-Cause trailer" }
+fn host_wrote(commit: CommitId) → bool ∈ bool
+fn reaches(tip: CommitId, commit: CommitId) → bool ∈ bool where tip = commit ⇒ self
+  via fact { of = git, source = "git-merge-base(1)" }
+fn log_between(from: CommitId, to: CommitId) → list[Logged] ∈ list[Logged] where (
+  (
+    ∀ one ∈ self
+    · (
+      reaches(to, id_of(one.commit))
+      ∧ ¬ reaches(from, id_of(one.commit))
+      ∧ one.message = message_of(id_of(one.commit))
+    )
+  )
+  ∧ (
+    ∀ commit ∈ CommitId
+    · reaches(to, commit) ∧ ¬ reaches(from, commit) ⇒ (∃ one ∈ self · id_of(one.commit) = commit)
+  )
+  ∧ oldest_first(self)
+)
+  via fact { of = git, source = "git-rev-list(1)" }
+fn whole_line(tip: CommitId) → list[Logged] ∈ list[Logged] where (
+  (∀ one ∈ self · reaches(tip, id_of(one.commit)) ∧ one.message = message_of(id_of(one.commit)))
+  ∧ (∀ commit ∈ CommitId · reaches(tip, commit) ⇒ (∃ one ∈ self · id_of(one.commit) = commit))
+  ∧ oldest_first(self)
+)
+  via fact { of = git, source = "git-rev-list(1)" }
+fn oldest_first(line: list[Logged]) → bool = (
+  ∀ late ∈ 0 .. length(line) - 1
+  · (
+    ∀ early ∈ 0 .. late - 1
+    · (
+      match (nth(line, early), nth(line, late))
+      | (@old, @new) when old ≠ none ∧ new ≠ none → ¬ reaches(id_of(old.commit), id_of(new.commit))
+      | _ → true
+    )
+  )
+)
+fn merge_base(a: CommitId, b: CommitId) → CommitId? ∈ CommitId? where (
+  match self
+  | none → ¬ (∃ commit ∈ CommitId · reaches(a, commit) ∧ reaches(b, commit))
+  | @base → (
+    reaches(a, base)
+    ∧ reaches(b, base)
+    ∧ (
+      ∀ commit ∈ CommitId
+      · reaches(a, commit) ∧ reaches(b, commit) ∧ reaches(commit, base) ⇒ commit = base
+    )
+  )
+)
+  via fact { of = git, source = "git-merge-base(1)" }
+
+section views
+
+fn laid_view(laid: Laid) → ViewCommit ∈ ViewCommit where (
+  parent_of(self.id) = laid.code.id
+  ∧ message_of(self.id).design = laid.design
+  ∧ (
+    ∀ path ∈ RepoPath
+    · (
+      lookup(files_of(self.id), path)
+      = (
+        match lookup(files_of(laid.design.id), path)
+        | none → lookup(files_of(laid.code.id), path)
+        | @blob → blob
+      )
+    )
+  )
+)
+
+fn viewed(layout: Layout, code: CodeCommit) → ViewCommit?
+  | Layout.native, @c → ProjectCommit { id = c.id }
+  | Layout.tooled { @design }, @c → (
+    match design | none → none | @tip → laid_view(Laid { code = c, design = tip })
+  )
+  rule r_a_view_gives_back_the_two_commits_it_lays must then (
+    match result
+    | none → layout = Layout.tooled { design = none }
+    | @view → (
+      match split(layout, view)
+      | none → false
+      | @laid → laid.code = code ∧ (layout is tooled ⇒ laid.design = design_tip(layout))
+    )
+  )
+  rule r_a_view_lacks_no_file_and_the_design_wins must then (
+    match (result, design_tip(layout))
+    | (@view, @design) when view ≠ none ∧ design ≠ none → (
+      ∀ path ∈ RepoPath
+      · (
+        match lookup(files_of(design.id), path)
+        | none → lookup(files_of(view.id), path) = lookup(files_of(code.id), path)
+        | @blob → lookup(files_of(view.id), path) = blob
+      )
+    )
+    | _ → true
+  )
+fn split(layout: Layout, read: ViewCommit) → Laid?
+  | Layout.native, @r → Laid {
+    code = ProjectCommit { id = r.id },
+    design = ProjectCommit { id = r.id }
+  }
+  | Layout.tooled { etc }, @r → (
+    match message_of(r.id).design
+    | none → none
+    | @design → (
+      match parent_of(r.id)
+      | none → none
+      | @code → Laid {
+        code = ProjectCommit { id = code },
+        design = ProjectCommit { id = design.id }
+      }
+    )
+  )
+
+section commits_of_one_line
+
+pub opaque record NamedLine { named: OnLine }
+
+fn id_of(commit: OnLine) → CommitId
+  | OnLine.code { commit = @c } → c.id
+  | OnLine.design { commit = @d } → d.id
+fn design_tip(layout: Layout) → DesignCommit?
+  | Layout.native → none
+  | Layout.tooled { @design } → design
+
+fn on_line(repo: Repository, commit: CommitId, named: OnLine?) → OnLine? = (
+  match ¬ (named is design) ∧ reaches(repo.head.id, commit)
+  | true → OnLine.code { commit = ProjectCommit { id = commit } }
+  | false → (
+    match design_tip(repo.layout)
+    | @tip when tip ≠ none ∧ ¬ (named is code) ∧ reaches(tip.id, commit) → OnLine.design {
+      commit = ProjectCommit { id = commit }
+    }
+    | _ → none
+  )
+)
+fn placed(found: OnLine?) → Result[OnLine, ProjectError]
+  | none → Result.err { error = ProjectError { why = ProjectFailed.not_on_job } }
+  | @line → Result.ok { value = line }
+
+pub enum DefaultReach = origin | local_default | neither
+  pub op normal_origin(self) → CommitOrigin
+    | DefaultReach.origin → CommitOrigin.upstream
+    | { DefaultReach.local_default, DefaultReach.neither } → CommitOrigin.here
+fn reached(tips: list[Tip], commit: OnLine) → DefaultReach
+  | _, OnLine.design { etc } → DefaultReach.neither
+  | @all, OnLine.code { commit = @c } when (
+    ∃ tip ∈ all · tip.side = Side.origin ∧ reaches(tip.commit, c.id)
+  ) → DefaultReach.origin
+  | @all, OnLine.code { commit = @c } when (
+    ∃ tip ∈ all · reaches(tip.commit, c.id)
+  ) → DefaultReach.local_default
+  | _, _ → DefaultReach.neither
+  rule r_a_commit_is_upstream_exactly_where_an_origin_tip_reaches_it must then (
+    commit is code
+    ⇒ (
+      (
+        result = DefaultReach.origin
+        ⇔ (∃ tip ∈ tips · tip.side = Side.origin ∧ reaches(tip.commit, id_of(commit)))
+      )
+      ∧ (result = DefaultReach.neither ⇔ ¬ (∃ tip ∈ tips · reaches(tip.commit, id_of(commit))))
+    )
+  )
+
+section what_a_host_has_not_read
+
+pub record Logged { commit: OnLine, message: CommitMessage }
+pub record Unlanded {
+  commits: list[Logged],
+  old: list[CodeCommit] = [],
+  design_ahead: bool = false
+}
+
+fn unread_of(line: list[Logged], own: set[CommitId]) → list[Logged] = (
+  each one ∈ line where ¬ one.message.host_made() ∧ id_of(one.commit) ∉ own · one
+)
+fn landed_by(line: list[Logged]) → set[CommitId] = sets.union_all(
+  each one ∈ sets.set_of(line) · sets.set_of(one.message.landed)
+)
+fn design_main → CommitId? ∈ CommitId?
+  via observed { of = git }
+fn code_main → CommitId? ∈ CommitId?
+  via observed { of = git }
+fn mains_laid → Laid? = (
+  match (code_main, design_main)
+  | (@code, @design) when code ≠ none ∧ design ≠ none → Laid {
+    code = ProjectCommit { id = code },
+    design = ProjectCommit { id = design }
+  }
+  | _ → none
+)
+
+fn forked(repo: Repository, laid: Laid) → ViewCommit ∪ NoBase = (
+  match code_fork(repo.defaults, laid.code)
+  | none → (match repo.defaults | [] → NoBase.no_default_branch | _ → NoBase.no_history)
+  | @code → (
+    match repo.layout
+    | Layout.native → ProjectCommit { id = code }
+    | Layout.tooled { etc } → (
+      match design_main
+      | none → NoBase.no_default_branch
+      | @main → (
+        match merge_base(laid.design.id, main)
+        | none → NoBase.no_history
+        | @design → laid_view(
+          Laid { code = ProjectCommit { id = code }, design = ProjectCommit { id = design } }
+        )
+      )
+    )
+  )
+)
+fn code_fork(defaults: list[Tip], code: CodeCommit) → CommitId?
+  | [], _ → none
+  | [@tip, ...@rest], @c → (
+    match merge_base(c.id, tip.commit) | none → code_fork(rest, c) | @base → base
+  )
+
+fn left_behind(from: CodeCommit, to: CodeCommit) → list[Logged] = (
+  match reaches(to.id, from.id) ∨ reaches(from.id, to.id) ∨ merge_base(from.id, to.id) = none
+  | true → []
+  | false → log_between(to.id, from.id)
+)
+fn described → set[CommitId] = (
+  match design_main
+  | none → {}
+  | @main → sets.union_all(
+    each one ∈ sets.set_of(whole_line(main))
+    · match one.message.code | none → {} | @code → { code.id }
+  )
+)
+fn unread_between(layout: Layout, from: Laid, to: Laid) → list[Logged]
+  | Layout.native, @f, @t → unread_of(log_between(f.code.id, t.code.id), {})
+  | Layout.tooled { etc }, @f, @t → (
+    match log_between(f.design.id, t.design.id)
+    | @designs → (
+      unread_of(designs, {})
+      ++ unread_of(log_between(f.code.id, t.code.id), landed_by(designs) ∪ described)
+    )
+  )
+  rule r_every_commit_a_person_made_is_read must then (
+    ∀ commit ∈ CommitId
+    · (
+      reaches(to.code.id, commit) ∧ ¬ reaches(from.code.id, commit) ∧ ¬ host_wrote(commit)
+      ⇒ (
+        (∃ one ∈ result · id_of(one.commit) = commit)
+        ∨ (
+          layout is tooled
+          ∧ (commit ∈ described ∨ commit ∈ landed_by(log_between(from.design.id, to.design.id)))
+        )
+      )
+    )
+  )
+  rule r_no_commit_the_host_wrote_is_read must then ∀ one ∈ result · ¬ host_wrote(id_of(one.commit))
+  rule r_only_commits_past_the_tip_are_read must then (
+    ∀ one ∈ result
+    · (
+      (reaches(to.code.id, id_of(one.commit)) ∧ ¬ reaches(from.code.id, id_of(one.commit)))
+      ∨ (reaches(to.design.id, id_of(one.commit)) ∧ ¬ reaches(from.design.id, id_of(one.commit)))
+    )
+  )
+
+fn is_host_step(one: Logged) → bool = (
+  one.message.host_made() ∧ (one.commit is code ∨ one.message.code ≠ none)
+)
+fn host_run(line: list[Logged]) → list[Logged]
+  | [] → []
+  | [@one, ...@rest] → (match is_host_step(one) | true → [one] ++ host_run(rest) | false → [])
+  rule r_a_host_with_no_state_takes_only_steps_a_host_made must then (
+    ∀ one ∈ result · is_host_step(one) ∧ one ∈ line
+  )
+  rule r_it_stops_at_the_first_commit_a_person_made must then (
+    match line | [@one, ...@rest] when ¬ is_host_step(one) → result = [] | _ → true
+  )
+fn last_of(line: list[Logged]) → Logged? = nth(line, length(line) - 1)
+fn past_host_run(repo: Repository, mark: Laid) → Laid = (
+  match last_of(host_run(line_past(repo, mark))) | none → mark | @last → laid_by(last, mark)
+)
+fn laid_by(last: Logged, first: Laid) → Laid = (
+  match (last.commit, last.message.code)
+  | (OnLine.code { commit = @c }, _) → Laid { code = c, design = ProjectCommit { id = c.id } }
+  | (OnLine.design { commit = @d }, @code) when code ≠ none → Laid { code, design = d }
+  | (OnLine.design { commit = @d }, _) → first
+)
+  rule r_a_land_moves_the_point_to_the_commits_it_made must then (
+    match last.commit
+    | OnLine.code { @commit } → result.code = commit
+    | OnLine.design { @commit } → (
+      last.message.code ≠ none ⇒ result.design = commit ∧ result.code = last.message.code
+    )
+  )
+fn newest_landed(repo: Repository) → Laid? = (
+  match design_tip(repo.layout) | none → none | @tip → landed_below(repo, tip.id)
+)
+fn landed_below(repo: Repository, at: CommitId) → Laid? = (
+  match (landed_at(repo, at), parent_of(at))
+  | (@mark, _) when mark ≠ none → mark
+  | (_, @parent) when parent ≠ none → landed_below(repo, parent)
+  | _ → none
+)
+  rule r_the_nearest_land_with_a_mark_is_the_newest must then (
+    landed_at(repo, at) ≠ none ⇒ result = landed_at(repo, at)
+  )
+fn landed_at(repo: Repository, at: CommitId) → Laid? ∈ Laid? where (
+  match self
+  | none → (
+    ∀ view ∈ sets.values(repo.marks().landed)
+    · match split(repo.layout, view) | none → true | @laid → laid.design.id ≠ at
+  )
+  | @mark → (
+    mark.design.id = at
+    ∧ (∃ view ∈ sets.values(repo.marks().landed) · split(repo.layout, view) = mark)
+  )
+)
+fn line_past(repo: Repository, laid: Laid) → list[Logged] = (
+  match repo.layout
+  | Layout.native → log_between(laid.code.id, repo.head.id)
+  | Layout.tooled { @design } → (
+    match design | none → [] | @tip → log_between(laid.design.id, tip.id)
+  )
+)
+
+section reading_a_line_back
+
+fn design_tips → set[CommitId] ∈ set[CommitId]
+  via observed { of = git }
+fn is_design_commit(commit: CommitId) → bool = (
+  message_of(commit).design ≠ none ∨ (∃ tip ∈ design_tips · reaches(tip, commit))
+)
+pub record Blamed { commit: OnLine, landed: OnLine }
+fn design_line(repo: Repository) → list[Logged] = (
+  match design_tip(repo.layout) | none → [] | @tip → whole_line(tip.id)
+)
+fn land_of(commit: OnLine, designs: list[Logged]) → OnLine = (
+  match message_of(id_of(commit)).host_made() ∨ commit is design
+  | true → commit
+  | false → (
+    match last_of(each land ∈ designs where id_of(commit) ∈ land.message.landed · land)
+    | none → commit
+    | @land → land.commit
+  )
+)
+  rule r_a_change_is_told_by_the_land_that_names_it must then (
+    (
+      result ≠ commit
+      ⇒ (∃ land ∈ designs · land.commit = result ∧ id_of(commit) ∈ land.message.landed)
+    )
+    ∧ (message_of(id_of(commit)).host_made() ∨ commit is design ⇒ result = commit)
+  )
+pub enum Reversed =
+  | clean { files: Snapshot }
+  | conflicts { commit: OnLine, paths: set[RepoPath] }
+  | gone { commit: OnLine }
+fn snapshot_of(commit: CommitId) → Snapshot ∈ Snapshot where self.files = files_of(commit)
+fn newest_first(commits: list[OnLine]) → list[OnLine] ∈ list[OnLine] where (
+  sets.set_of(self) = sets.set_of(commits)
+  ∧ (
+    ∀ late ∈ 0 .. length(self) - 1
+    · (
+      ∀ early ∈ 0 .. late - 1
+      · (
+        match (nth(self, early), nth(self, late))
+        | (@new, @old) when new ≠ none ∧ old ≠ none ∧ new ≠ old → ¬ reaches(id_of(old), id_of(new))
+        | _ → true
+      )
+    )
+  )
+)
+fn taken_back(commits: list[OnLine], files: Snapshot) → Reversed
+  | [], @f → Reversed.clean { files = f }
+  | [@commit, ...@rest], @f → (
+    match parent_of(id_of(commit))
+    | none → Reversed.gone { commit }
+    | @parent → (
+      match f.merged(snapshot_of(id_of(commit)), snapshot_of(parent))
+      | @edit ∈ TreeEdit → taken_back(rest, f.with(edit))
+      | @why ∈ Unmerged → Reversed.conflicts { commit, paths = unmerged_paths(why) }
+    )
+  )

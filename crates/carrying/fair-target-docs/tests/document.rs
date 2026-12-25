@@ -41,7 +41,7 @@ fn opening() -> Opening {
     Opening::over(in_use.language().clone(), caller).expect("std loads")
 }
 
-/// A folder holding `design/` with `files` and the ids fmt mints them, and the page `guide.md` holding `guide`.
+/// A folder holding the design folder with `files` and the ids fmt mints them, and the page `guide.md` holding `guide`.
 fn project(opening: &Opening, files: &[(&str, &str)], guide: &str) -> fair_os::Scratch {
     let dir = fair_os::Scratch::new().expect("a folder");
     let design = dir.path().join("design");

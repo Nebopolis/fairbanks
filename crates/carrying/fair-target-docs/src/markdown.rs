@@ -237,7 +237,7 @@ pub(crate) fn extract_fences(page: &str) -> Vec<CodeFence> {
 }
 
 /// Checks Markdown structural hygiene: unbalanced code fences, multiple H1 titles, or leaked
-/// host-kept paths (`.fair/docs/`, `.fair/layers/`, `.fair/carry`, `design/meta/ties.tsv`).
+/// paths the host keeps: the shared folder's and the design's `meta/ties.tsv`.
 pub(crate) fn hygiene_problems(file: &str, page: &str) -> Vec<String> {
     let mut problems = Vec::new();
     let cut = Cut::of(page);

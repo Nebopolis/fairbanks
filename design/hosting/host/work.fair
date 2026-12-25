@@ -1,0 +1,107 @@
+# fair
+
+section a_task_starts_from_its_input
+
+record Reset { task: text, input: text }
+
+fn resets_worktree(last: Reset?, now: Reset) → bool = last ≠ now
+  rule r_work_begun_on_the_task_survives_its_next_brief must when last = now then ¬ result
+  rule r_a_task_whose_input_moved_starts_again must when (
+    last ≠ none ∧ last.input ≠ now.input
+  ) then result
+
+fn launches_now(crew: list[Member]) → bool = ∀ m ∈ crew · ¬ m.limited
+  rule r_no_launch_meets_a_limit_a_session_waits_on must when (∃ m ∈ crew · m.limited) then ¬ result
+
+section one_review_at_a_time
+
+enum ReviewReply = running | waits | already_read | launched | no_tip | unforked
+
+record ReviewAsk {
+  asks_next: bool,
+  has_tip: bool,
+  tip_was_read: bool,
+  forks: bool,
+  empty_range: bool
+}
+
+enum ReviewSlot = none_runs | one_runs | one_waits
+
+fn review_comes_to(slot: ReviewSlot, ask: ReviewAsk) → ReviewReply = (
+  match (
+    slot,
+    ask.has_tip,
+    (ask.asks_next ∧ ask.tip_was_read) ∨ (ask.forks ∧ ask.empty_range),
+    ask.forks
+  )
+  | (ReviewSlot.one_runs, _, _, _) → ReviewReply.running
+  | (ReviewSlot.one_waits, _, _, _) → ReviewReply.waits
+  | (ReviewSlot.none_runs, false, _, _) → ReviewReply.no_tip
+  | (ReviewSlot.none_runs, true, true, _) → ReviewReply.already_read
+  | (ReviewSlot.none_runs, true, false, false) → ReviewReply.unforked
+  | (ReviewSlot.none_runs, true, false, true) → ReviewReply.launched
+)
+  rule r_a_second_reviewer_never_starts must when result = ReviewReply.launched then (
+    slot = ReviewSlot.none_runs
+  )
+  rule r_a_review_starts_when_nothing_stands_in_its_way must when (
+    slot = ReviewSlot.none_runs
+    ∧ ask.has_tip
+    ∧ ask.forks
+    ∧ ¬ ask.empty_range
+    ∧ ¬ (ask.asks_next ∧ ask.tip_was_read)
+  ) then result = ReviewReply.launched
+  rule r_a_range_asked_by_its_ends_is_read_again must when (
+    ¬ ask.asks_next ∧ ¬ ask.empty_range
+  ) then result ≠ ReviewReply.already_read
+
+section when_the_supervisor_is_needed
+
+record Heard { event: int, reaches_supervisor: bool, open: bool }
+
+fn supervisor_due(events: list[Heard], heard: int?, absent: bool) → bool = (
+  ∃ e ∈ events · e.reaches_supervisor ∧ (heard = none ∨ e.event > heard ∨ (absent ∧ e.open))
+)
+  rule r_an_open_event_brings_a_lost_supervisor_back must when absent then (
+    ∀ e ∈ events · e.reaches_supervisor ∧ e.open ⇒ result
+  )
+  rule r_an_event_it_heard_brings_no_second must when ¬ absent ∧ heard ≠ none then (
+    (∀ e ∈ events · e.event ≤ heard) ⇒ ¬ result
+  )
+
+section a_poll_waits_a_bounded_time
+
+const max_poll_wait_secs: int = 60
+
+fn poll_wait_secs(asked: (int where self ≥ 0)?) → int = (
+  match asked | none → 0 | @a when a > max_poll_wait_secs → max_poll_wait_secs | @a → a
+)
+  rule r_never_past_the_most must then 0 ≤ result ∧ result ≤ max_poll_wait_secs
+  rule r_a_short_wait_is_kept must when asked ≠ none ∧ asked ≤ max_poll_wait_secs then (
+    result = asked
+  )
+  rule r_never_longer_than_asked must when asked ≠ none then result ≤ asked
+
+record PollSees {
+  open_slots: (int where self ≥ 0),
+  retired: (int where self ≥ 0),
+  told: (int where self ≥ 0),
+  new_events: (int where self ≥ 0),
+  open_events: (int where self ≥ 0),
+  at_rest: bool
+}
+
+fn poll_answers(p: PollSees) → bool = (
+  p.open_slots + p.retired + p.told + p.new_events + p.open_events > 0 ∨ p.at_rest
+)
+  rule r_whatever_is_new_answers must when (
+    p.open_slots > 0 ∨ p.retired > 0 ∨ p.told > 0 ∨ p.new_events > 0 ∨ p.open_events > 0 ∨ p.at_rest
+  ) then result
+  rule r_nothing_new_waits must when (
+    ¬ p.at_rest
+    ∧ p.open_slots = 0
+    ∧ p.retired = 0
+    ∧ p.told = 0
+    ∧ p.new_events = 0
+    ∧ p.open_events = 0
+  ) then ¬ result

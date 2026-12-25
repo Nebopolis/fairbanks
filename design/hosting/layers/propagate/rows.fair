@@ -1,0 +1,279 @@
+# fair
+use language.base { NodeKey, RepoPath, ShortHash }
+use hosting.layers { Joins, RowAt, Seen, WrittenOver }
+use std.sets { keys }
+use std.strings { contains, ends_with }
+
+section the_kinds_of_rows
+
+pub type RowCause = text where (
+  length(self) > 0
+  ∧ trim(self) = self
+  ∧ ¬ contains(self, " ")
+  ∧ ¬ contains(self, "\t")
+  ∧ ¬ contains(self, "\n")
+)
+
+pub record RowKind {
+  head: text,
+  rechecked: bool = false,
+  joins: Joins = Joins.never,
+  written_over: WrittenOver = WrittenOver.never,
+  worker_judges: bool = false,
+  reviewer_closes: bool = false,
+  seen: Seen = Seen.by_place
+}
+
+RowKind diagnostic { head = "diagnostic:", joins = Joins.whole, seen = Seen.about_no_place }
+RowKind import_found { head = "import:", worker_judges = true }
+RowKind design_found { head = "check:", rechecked = true }
+RowKind cascade_dropped { head = "dropped-cascade:", rechecked = true }
+RowKind dropped { head = "dropped:" }
+RowKind hand_edit { head = "hand-edit", written_over = WrittenOver.always }
+RowKind lost_row { head = "lost-row", written_over = WrittenOver.always }
+RowKind overlap { head = "overlap", written_over = WrittenOver.always }
+RowKind reported {
+  head = "reported:",
+  joins = Joins.whole,
+  worker_judges = true,
+  reviewer_closes = true,
+  seen = Seen.about_no_place
+}
+RowKind must_rewritten { head = "must-rewritten", joins = Joins.whole }
+RowKind back_no_design_edit { head = "back-no-design-edit", joins = Joins.whole }
+RowKind departs { head = "departs", written_over = WrittenOver.always }
+RowKind unchanged { head = "unchanged:" }
+
+pub const engine_kinds: list[RowKind] = [
+  diagnostic,
+  import_found,
+  design_found,
+  cascade_dropped,
+  dropped,
+  hand_edit,
+  lost_row,
+  overlap,
+  reported,
+  must_rewritten,
+  back_no_design_edit,
+  departs,
+  unchanged
+]
+
+pub fn kind_of(kinds: list[RowKind], cause: RowCause) → RowKind? = first(
+  each k ∈ kinds where starts_with(cause, k.head) · k
+)
+
+rule r_a_cause_is_of_one_kind must then ∀ a, b ∈ engine_kinds · starts_with(a.head, b.head) ⇒ a = b
+
+section who_closes_a_row
+
+pub fn worker_may_close(row: Row, kinds: list[RowKind]) = (
+  ¬ row.major ∧ (match kind_of(kinds, row.cause) | none → false | @k → k.worker_judges)
+)
+
+pub fn reviewer_may_close(row: Row, kinds: list[RowKind]) = (
+  ¬ row.major ∧ (match kind_of(kinds, row.cause) | none → false | @k → k.reviewer_closes)
+)
+
+pub fn closed_by_recheck(row: Row, found: set[RowId], kinds: list[RowKind]) = (
+  (match kind_of(kinds, row.cause) | none → false | @k → k.rechecked) ∧ row.id() ∉ found
+)
+
+pub fn closed_by_land(row: Row, written: set[RepoPath], applied: RowId?, kinds: list[RowKind]) = (
+  (match row.at | RowAt.path { @path } → path ∈ written | _ → false)
+  ∧ (
+    match kind_of(kinds, row.cause)
+    | none → false
+    | @k → (
+      k.written_over = WrittenOver.always
+      ∨ (k.written_over = WrittenOver.applied ∧ applied = row.id())
+    )
+  )
+)
+
+pub fn closed_by_passing(row: Row, check_name: text) = row.cause = diagnostic.head ++ check_name
+
+rule r_only_its_own_check_closes_a_diagnostic must then (
+  ∀ r ∈ Row
+  · (
+    ∀ f ∈ set[RowId]
+    · (
+      ∀ w ∈ set[RepoPath]
+      · (
+        ∀ a ∈ RowId?
+        · (
+          kind_of(engine_kinds, r.cause) = diagnostic
+          ⇒ (
+            ¬ closed_by_recheck(r, f, engine_kinds)
+            ∧ ¬ closed_by_land(r, w, a, engine_kinds)
+            ∧ ¬ worker_may_close(r, engine_kinds)
+            ∧ ¬ reviewer_may_close(r, engine_kinds)
+          )
+        )
+      )
+    )
+  )
+)
+rule r_a_major_row_is_a_persons_to_close must then (
+  ∀ r ∈ Row
+  · ∀ ks ∈ list[RowKind] · r.major ⇒ ¬ worker_may_close(r, ks) ∧ ¬ reviewer_may_close(r, ks)
+)
+
+section a_row_that_is_open_already
+
+const joined_cap: int = 2048
+
+const joined_cut: text = " [cut at 2 KB]"
+
+fn sentences(said: text) → list[text] ∈ list[text] where ∀ s ∈ self · contains(said, s)
+
+fn joined(was: text, new: text) → text ∈ text where (
+  (length(self) ≤ joined_cap ∨ self ∈ { was, new })
+  ∧ (contains(new, was) ⇒ self = new)
+  ∧ (ends_with(self, joined_cut) ∨ (∀ s ∈ sentences(new) · contains(self, s)))
+  ∧ (¬ contains(new, was) ∧ length(was) ≤ joined_cap - length(joined_cut) ⇒ starts_with(self, was))
+)
+
+fn targets_of(row: Row) → set[RepoPath] = match row.targets | none → {} | @ts → ts
+
+pub fn added(was: Row?, new: Row, joins: Joins) → Row = (
+  match was
+  | none → new
+  | @had → (
+    match joins
+    | Joins.never → new
+    | @how → Row {
+      ...new,
+      text = (
+        match how = Joins.whole ∧ had.told_by = new.told_by
+        | true → joined(had.text, new.text)
+        | false → new.text
+      ),
+      suggested = (
+        match had.told_by = new.told_by
+        | true → joined(had.suggested, new.suggested)
+        | false → new.suggested
+      ),
+      targets = match had.targets | none → new.targets | @theirs → theirs ∪ targets_of(new)
+    }
+  )
+)
+
+fn joins_of(kinds: list[RowKind], row: Row) → Joins = (
+  match kind_of(kinds, row.cause) | none → Joins.never | @k → k.joins
+)
+
+pub fn add(rows: Rows, new: Row, kinds: list[RowKind]) → Rows
+  rule only_the_row_of_its_id_changes must then (
+    ∀ id ∈ RowId
+    · (
+      lookup(result.open, id)
+      = (
+        match id = new.id()
+        | true → added(lookup(rows.open, id), new, joins_of(kinds, new))
+        | false → lookup(rows.open, id)
+      )
+    )
+  )
+
+rule r_a_joined_row_keeps_each_file_it_asked_an_edit_of must then (
+  ∀ a, b ∈ Row
+  · (
+    ∀ j ∈ { Joins.whole, Joins.suggestion }
+    · a.targets ≠ none ⇒ added(a, b, j).targets ≠ none ∧ targets_of(a) ⊆ targets_of(added(a, b, j))
+  )
+)
+
+section when_what_a_row_speaks_of_moved_on
+
+pub enum SpokeOf = code { shown: ShortHash? } | file { blob: ShortHash? }
+
+pub fn is_outdated(row: Row, holds: SpokeOf?) = row.spoke_of ≠ none ∧ row.spoke_of ≠ holds
+
+fn seen_as(kind: RowKind?) → Seen
+  | none → Seen.by_place
+  | @k → k.seen
+
+pub fn shown_in_range(
+  row: Row,
+  nodes: set[NodeKey],
+  paths: set[RepoPath],
+  kinds: list[RowKind]
+) = seen_as(kind_of(kinds, row.cause)).shown_for(row.at, nodes, paths)
+
+pub fn stands_on(row: Row, changed: set[NodeKey], tied: set[RepoPath]) = (
+  row.major ∧ seen_as(none).shown_for(row.at, changed, tied)
+)
+
+section what_an_undo_brings_back
+
+pub fn undone(open: map[RowId, Row], landed: map[RowId, Row], onto: map[RowId, Row]) → map[
+  RowId,
+  Row
+]
+  rule what_the_land_opened_goes_and_what_it_closed_returns must then (
+    ∀ id ∈ RowId
+    · (
+      lookup(result, id)
+      = (
+        match (id ∈ keys(landed), id ∈ keys(onto))
+        | (true, false) → none
+        | (false, true) → (match lookup(open, id) | none → lookup(onto, id) | @row → row)
+        | _ → lookup(open, id)
+      )
+    )
+  )
+
+section a_page_of_them
+
+pub record RowCounts { total: int, major: list[RowId] }
+
+pub fn counts(open: list[Row]) → RowCounts = RowCounts {
+  total = length(open),
+  major = each r ∈ open where r.major · r.id()
+}
+
+pub fn rechecked(row: Row, found: Row) → Row = Row { ...row, text = found.text }
+
+pub record RowsPage { total: int, from: int, rows: list[Row], next: int?, outdated: list[Row] }
+
+pub fn page(
+  open: list[Row],
+  start: (int where self ≥ 0),
+  limit: (int where self ≥ 1),
+  outdated: set[RowId]
+) → RowsPage = paged(
+  each r ∈ open where r.id() ∉ outdated · r,
+  each r ∈ open where r.id() ∈ outdated · r,
+  start,
+  limit
+)
+
+fn paged(
+  listed: list[Row],
+  apart: list[Row],
+  start: (int where self ≥ 0),
+  limit: (int where self ≥ 1)
+) → RowsPage = RowsPage {
+  total = length(listed),
+  from = start,
+  rows = take(drop(listed, start), limit),
+  next = match start + limit < length(listed) | true → start + limit | false → none,
+  outdated = apart
+}
+
+rule r_no_row_is_missed_between_two_pages must then (
+  ∀ l, a ∈ list[Row]
+  · (
+    ∀ s ∈ (int where self ≥ 0)
+    · (
+      ∀ n ∈ (int where self ≥ 1)
+      · (
+        match paged(l, a, s, n).next
+        | none → s + length(paged(l, a, s, n).rows) ≥ length(l) ∨ s ≥ length(l)
+        | @next → next = s + length(paged(l, a, s, n).rows)
+      )
+    )
+  )
+)

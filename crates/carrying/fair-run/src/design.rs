@@ -469,6 +469,14 @@ impl DesignRun {
                         );
                     }
                 };
+                // Every node takes its key from the ids table, so a row that does not read is each scope's.
+                for finding in checked.findings() {
+                    if finding.key().code.to_string() == "parse.table"
+                        && !scoped.findings.contains(finding)
+                    {
+                        scoped.findings.push(finding.clone());
+                    }
+                }
                 let failed = listed(&mut scoped.findings, None, &mut found, &mut counted);
                 let shown = scoped.to_string();
                 let trimmed = shown.trim_end();

@@ -1,0 +1,406 @@
+# fair
+use std.observed { observed }
+use std.sets
+use language.base { BlobId, CallAgain, RepoPath }
+
+section what_a_finish_does_with_the_design
+
+pub enum DesignAtFinish = merge | drop
+pub record FinishFacts {
+  asked: DesignAtFinish,
+  edited: set[RepoPath],
+  pushed: bool,
+  landed_as: CodeCommit?,
+  carried: CodeCommit,
+  main: DesignCommit?,
+  folder: Copies?
+}
+enum Finish =
+  | merge { main: DesignCommit?, commit: DesignCommit, code: CodeCommit, carried: CodeCommit }
+  | drop
+  | nothing
+pub opaque record DesignFinish { finish: Finish }
+
+fn native_finish(f: FinishFacts) → Result[DesignFinish?, ProjectError] = (
+  match (f.asked, f.pushed, f.landed_as)
+  | (DesignAtFinish.drop, _, _) → refusal(ProjectRefused.no_local_design)
+  | (_, true, none) → refusal(ProjectRefused.pushed_not_merged)
+  | _ → Result.ok { value = none }
+)
+  rule r_a_native_finish_waits_only_for_a_pushed_branch_to_merge must then (
+    (
+      result = Result.ok { value = none }
+      ⇔ f.asked = DesignAtFinish.merge ∧ (¬ f.pushed ∨ f.landed_as ≠ none)
+    )
+    ∧ (result is ok ⇒ result = Result.ok { value = none })
+  )
+
+fn tooled_finish(f: FinishFacts, job: DesignCommit?) → Result[DesignFinish?, ProjectError] = (
+  match f.asked
+  | _ when job = none → refusal(ProjectRefused.no_design_branch)
+  | DesignAtFinish.drop → finishing(Finish.drop)
+  | DesignAtFinish.merge when f.edited ≠ {} → refusal(
+    ProjectRefused.uncommitted_design { paths = f.edited }
+  )
+  | DesignAtFinish.merge → (
+    match job
+    | none → refusal(ProjectRefused.no_design_branch)
+    | @design → (
+      match f.landed_as
+      | none → refusal(ProjectRefused.not_merged)
+      | @code → (
+        match main_holds(f.main, design)
+        | true → finishing(Finish.nothing)
+        | false → merging(f, design, code)
+      )
+    )
+  )
+)
+  rule r_a_design_merges_only_once_its_code_landed must then (
+    match result
+    | Result.ok { value = DesignFinish { finish = Finish.merge { @code, etc } } } → (
+      f.landed_as = code ∧ f.edited = {}
+    )
+    | _ → true
+  )
+  rule r_a_finish_that_drops_the_design_is_never_refused must then (
+    f.asked = DesignAtFinish.drop ∧ job ≠ none ⇒ result is ok
+  )
+  rule r_a_design_the_main_holds_is_not_merged_again must then (
+    match (job, f.landed_as)
+    | (@design, @code) when (
+      design ≠ none ∧ code ≠ none ∧ f.asked = DesignAtFinish.merge ∧ f.edited = {}
+    ) → main_holds(f.main, design) ⇒ result = finishing(Finish.nothing)
+    | _ → true
+  )
+  rule r_a_refused_finish_says_how_to_go_on must then (
+    match result
+    | Result.err { @error } → (
+      job = none ∨ error.again() ∈ { CallAgain.finish, CallAgain.finish_or_drop }
+    )
+    | _ → true
+  )
+  rule r_a_finish_that_merges_never_leaves_a_design_behind must then (
+    match result
+    | Result.ok { value = DesignFinish { finish = Finish.merge { @main, @commit, etc } } } → (
+      main = f.main
+      ∧ (match main | none → true | @held → reaches(commit.id, held.id))
+      ∧ (match job | none → false | @design → reaches(commit.id, design.id))
+    )
+    | Result.ok { value = DesignFinish { finish = Finish.drop } } → f.asked = DesignAtFinish.drop
+    | Result.ok { value = DesignFinish { finish = Finish.nothing } } → (
+      match job | none → true | @design → main_holds(f.main, design)
+    )
+    | _ → true
+  )
+fn merging(f: FinishFacts, job: DesignCommit, code: CodeCommit) → Result[
+  DesignFinish?,
+  ProjectError
+] = (
+  match merging_of(f.main, job, f.folder)
+  | Merging.clean { @files } → finishing(
+    Finish.merge {
+      main = f.main,
+      commit = merge_commit(f.main, job, code, files),
+      code,
+      carried = f.carried
+    }
+  )
+  | Merging.conflicts { @paths } → refusal(ProjectRefused.conflicts { paths })
+  | Merging.markers_left → refusal(ProjectRefused.markers_left)
+  | Merging.untaken → refusal(ProjectRefused.untaken)
+)
+  rule r_a_merge_holds_what_both_sides_and_the_person_settled must then (
+    match (merging_of(f.main, job, f.folder), result)
+    | (
+      Merging.clean { @files },
+      Result.ok { value = DesignFinish { finish = Finish.merge { @commit, etc } } }
+    ) → files_of(commit.id) = files.files
+    | (Merging.clean { etc }, _) → false
+    | _ → result is err
+  )
+fn merge_commit(
+  main: DesignCommit?,
+  job: DesignCommit,
+  code: CodeCommit,
+  files: Snapshot
+) → DesignCommit ∈ DesignCommit where (
+  files_of(self.id) = files.files
+  ∧ message_of(self.id).code = code
+  ∧ reaches(self.id, job.id)
+  ∧ (match main | none → true | @held → reaches(self.id, held.id))
+)
+  rule r_the_code_a_design_was_merged_for_is_never_read_as_a_persons must then (
+    design_main = result.id ⇒ code.id ∈ described
+  )
+fn refs_finished(finish: Finish, held: DesignRefs) → DesignRefs = (
+  match finish
+  | Finish.merge { @commit, @carried, etc } → DesignRefs {
+    job = none,
+    main = commit,
+    code_main = carried
+  }
+  | _ → DesignRefs { ...held, job = none }
+)
+rule r_the_next_job_reads_on_from_what_the_last_finish_left must then (
+  ∀ finish ∈ Finish
+  · (
+    ∀ held ∈ DesignRefs
+    · (
+      ∀ main ∈ DesignCommit
+      · (
+        ∀ head ∈ CodeCommit
+        · (
+          match (
+            finish,
+            refs_finished(finish, held),
+            refs_started(Start.branch { main }, refs_finished(finish, held), main, head)
+          )
+          | (Finish.merge { @commit, @carried, etc }, @left, @next) → (
+            left.main = commit ∧ next.job = main ∧ next.code_main = carried
+          )
+          | (_, @left, @next) → (
+            left.main = held.main ∧ next.job = main ∧ next.code_main = held.code_main
+          )
+        )
+      )
+    )
+  )
+)
+fn main_holds(main: DesignCommit?, job: DesignCommit) → bool = (
+  match main | none → false | @held → reaches(held.id, job.id)
+)
+fn finishing(finish: Finish) → Result[DesignFinish?, ProjectError] = Result.ok {
+  value = DesignFinish { finish }
+}
+
+fn followers(own: path, main: path, main_runs_a_job: bool) → list[path] = (
+  match main = own ∨ main_runs_a_job | true → [own] | false → [own, main]
+)
+  rule r_a_checkout_that_runs_another_job_keeps_that_jobs_design must then (
+    own ∈ result ∧ (main ∈ result ⇔ main = own ∨ ¬ main_runs_a_job)
+  )
+
+section conflicts_a_person_resolves
+
+pub record Copies {
+  of: (DesignCommit?, DesignCommit)?,
+  marked: bool,
+  taken: bool,
+  kept: map[RepoPath, BlobId]
+}
+enum Resolve = write_copies { set_aside: bool } | markers_left | untaken | settled
+fn resolved(folder: Copies?, merge: (DesignCommit?, DesignCommit)) → Resolve = (
+  match folder
+  | none → Resolve.write_copies { set_aside = false }
+  | @copies when copies.of ≠ merge → Resolve.write_copies { set_aside = true }
+  | @copies when copies.marked → Resolve.markers_left
+  | @copies when ¬ copies.taken → Resolve.untaken
+  | _ → Resolve.settled
+)
+  rule r_only_copies_of_this_merge_a_person_finished_settle_it must then (
+    result = Resolve.settled
+    ⇔ (match folder | none → false | @copies → copies.of = merge ∧ ¬ copies.marked ∧ copies.taken)
+  )
+  rule r_copies_of_an_earlier_merge_are_kept must then (
+    match result
+    | Resolve.write_copies { @set_aside } → (
+      match folder | none → ¬ set_aside | @copies → set_aside ∧ copies.of ≠ merge
+    )
+    | _ → folder ≠ none
+  )
+  rule r_a_copy_with_a_marker_left_says_so must then (
+    match folder
+    | none → true
+    | @copies → copies.of = merge ∧ copies.marked ⇒ result = Resolve.markers_left
+  )
+
+enum Merging =
+  | clean { files: Snapshot }
+  | conflicts { paths: set[RepoPath] }
+  | markers_left
+  | untaken
+fn merging_of(main: DesignCommit?, job: DesignCommit, folder: Copies?) → Merging = (
+  match (main_files(main), both_started_from(main, job))
+  | (@ours, @base) → (
+    match ours.merged(base, snapshot_of(job.id))
+    | @edit ∈ TreeEdit → Merging.clean { files = ours.with(edit) }
+    | @why ∈ Unmerged → (
+      match (resolved(folder, (main, job)), folder)
+      | (Resolve.settled, @copies) when copies ≠ none → Merging.clean {
+        files = settled_files(main, job, unmerged_paths(why), copies)
+      }
+      | (Resolve.markers_left, _) → Merging.markers_left
+      | (Resolve.untaken, _) → Merging.untaken
+      | _ → Merging.conflicts { paths = unmerged_paths(why) }
+    )
+  )
+)
+fn main_files(main: DesignCommit?) → Snapshot = (
+  match main | none → no_files | @held → snapshot_of(held.id)
+)
+fn both_started_from(main: DesignCommit?, job: DesignCommit) → Snapshot = (
+  match main
+  | none → no_files
+  | @held → (match merge_base(held.id, job.id) | none → no_files | @base → snapshot_of(base))
+)
+fn no_files → Snapshot ∈ Snapshot where self.files = {}
+fn settled_files(
+  main: DesignCommit?,
+  job: DesignCommit,
+  paths: set[RepoPath],
+  copies: Copies
+) → Snapshot ∈ Snapshot where (
+  ∀ path ∈ paths · path ≠ ties_path ⇒ lookup(self.files, path) = lookup(copies.kept, path)
+)
+
+section applying_a_finish
+
+enum FinishState = decided | ended
+enum FinishEvent = apply { mains_at_decided: bool via observed { by = filesystem } }
+record Finishing {
+  state: FinishState,
+  finish: Finish,
+  in_main: bool,
+  followed: bool,
+  design_ref: bool,
+  job_refs: bool,
+  copies: bool
+} where finish is merge ∨ ¬ in_main
+
+machine finishing_a_job over Finishing.state on FinishEvent initial decided terminal ended
+  decided on apply { @mains_at_decided }
+    | finish is merge ∧ ¬ in_main ∧ ¬ mains_at_decided → stay
+    | else → ended do move_mains, follow_design_main, drop_design_ref, drop_job_refs, drop_copies
+  rule r_a_merged_design_leaves_its_branch_only_once_the_main_holds_it must when process_event.crashed then design_ref ∧ ¬ design_ref' ∧ finish is merge ⇒ in_main'
+  rule r_a_finish_cut_short_finds_what_it_needs_again must when process_event.crashed then (
+    ¬ job_refs' ∧ job_refs ⇒ ¬ design_ref' ∧ followed'
+  )
+  rule r_a_design_main_that_moved_drops_nothing must when apply { @mains_at_decided } then (
+    match finish is merge ∧ ¬ in_main ∧ ¬ mains_at_decided
+    | true → design_ref' = design_ref ∧ in_main' = in_main ∧ copies' = copies
+    | false → state' = ended
+  )
+  rule r_an_ended_job_leaves_nothing must then (
+    state = ended ⇒ ¬ design_ref ∧ ¬ job_refs ∧ (finish is merge ⇒ in_main)
+  )
+
+effect move_mains writes in_main
+  rule r_a_merge_moves_the_design_main_once must then in_main' = (finish is merge)
+effect follow_design_main writes followed
+  rule r_each_checkout_that_follows_is_told_of must then followed'
+effect drop_design_ref writes design_ref
+  rule r_the_jobs_design_branch_goes must then ¬ design_ref'
+effect drop_job_refs writes job_refs
+  rule r_its_journal_goes must then ¬ job_refs'
+effect drop_copies writes copies
+  rule r_copies_that_will_not_go_fail_no_finish must then copies' ⇒ copies
+
+enum JobRef = journal | design | laid_tree
+pub opaque record JobRefs { refs: set[JobRef] }
+fn to_drop(held: JobRefs, checkout_stands: bool) → set[JobRef]
+  | @h, true → h.refs ∖ { JobRef.laid_tree }
+  | @h, false → h.refs
+  rule r_a_standing_checkout_keeps_the_design_laid_in_it_from_gc must then (
+    JobRef.laid_tree ∈ result ⇔ JobRef.laid_tree ∈ held.refs ∧ ¬ checkout_stands
+  )
+  rule r_a_forgotten_job_leaves_no_other_ref must then held.refs ∖ result ⊆ { JobRef.laid_tree }
+
+section laying_a_design_in_a_checkout
+
+record LocalFile { is_table: bool, base: BlobId?, now: BlobId?, held: BlobId? }
+enum Merge = clean { blob: BlobId? } | rows { both: BlobId } | clash
+fn holds_edit(text: BlobId?, base: BlobId?, edited: BlobId?) → bool ∈ bool where (
+  (edited = base ∨ text = edited ⇒ self)
+  ∧ (edited ≠ base ∧ edited ≠ text ∧ text ∈ { base, none } ⇒ ¬ self)
+)
+fn merge_of(file: LocalFile) → Merge ∈ Merge where (
+  (file.now = file.base ⇒ self = Merge.clean { blob = file.held })
+  ∧ (file.held = file.base ⇒ self = Merge.clean { blob = file.now })
+  ∧ (
+    match self
+    | Merge.clean { @blob } → (
+      holds_edit(blob, file.base, file.held)
+      ∧ holds_edit(blob, file.base, file.now)
+      ∧ (file.held = none ∧ file.base ≠ none ⇒ blob = none)
+    )
+    | Merge.rows { @both } → (
+      file.is_table ∧ holds_edit(both, file.base, file.held) ∧ holds_edit(both, file.base, file.now)
+    )
+    | Merge.clash → true
+  )
+)
+record LaidFile { holds: BlobId?, base: BlobId? }
+fn lay(file: LocalFile) → LaidFile = (
+  match merge_of(file)
+  | Merge.rows { @both } → LaidFile { holds = both, base = file.now }
+  | Merge.clean { @blob } → LaidFile { holds = blob, base = file.now }
+  | Merge.clash → LaidFile { holds = file.held, base = file.base }
+)
+  rule r_an_edit_that_does_not_merge_stays_as_the_person_left_it must then (
+    merge_of(file) = Merge.clash ⇒ result = LaidFile { holds = file.held, base = file.base }
+  )
+  rule r_no_laying_loses_an_edit_a_person_made must then holds_edit(
+    result.holds,
+    file.base,
+    file.held
+  )
+  rule r_a_file_the_design_did_not_change_keeps_the_persons_text must then (
+    file.now = file.base ⇒ result.holds = file.held
+  )
+  rule r_a_file_nobody_edited_takes_the_new_design must then (
+    file.held = file.base ⇒ result = LaidFile { holds = file.now, base = file.now }
+  )
+rule r_a_second_laying_of_one_design_changes_nothing must then (
+  ∀ file ∈ LocalFile
+  · (
+    match lay(file)
+    | @laid → (
+      lay(
+        LocalFile { is_table = file.is_table, base = laid.base, now = file.now, held = laid.holds }
+      )
+      = laid
+    )
+  )
+)
+pub enum Took =
+  | laid { kept: set[RepoPath], left: set[RepoPath], unsettled: set[RepoPath] }
+  | unlaid
+  | failed
+fn told(
+  files: map[RepoPath, LocalFile],
+  laid_before: bool,
+  moved_meanwhile: set[RepoPath],
+  met: set[RepoPath]
+) → Took = (
+  match laid_before
+  | false → Took.unlaid
+  | true → Took.laid {
+    kept = moved_meanwhile,
+    left = clashing(files, false),
+    unsettled = clashing(files, true) ∪ met
+  }
+)
+  rule r_an_edit_a_laying_did_not_take_is_named must then (
+    match result
+    | Took.laid { @left, @unsettled, etc } → (
+      ∀ path ∈ sets.keys(files)
+      · (
+        match lookup(files, path)
+        | none → true
+        | @file → merge_of(file) = Merge.clash ⇒ path ∈ left ∪ unsettled
+      )
+    )
+    | _ → ¬ laid_before
+  )
+fn clashing(files: map[RepoPath, LocalFile], table: bool) → set[RepoPath] = (
+  each path ∈ sets.keys(files)
+  where (
+    match lookup(files, path)
+    | none → false
+    | @file → merge_of(file) = Merge.clash ∧ file.is_table = table
+  )
+  · path
+)
+pub record DesignFinished { end: DesignEnded, follows: list[(path, Took)] }
+pub enum DesignEnded = merged { commit: DesignCommit, code: CodeCommit } | dropped | nothing

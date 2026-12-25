@@ -1,0 +1,23 @@
+[package]
+name = "fair-checkout"
+description = "The checkout that holds a folder, and the claim on a job's checkout"
+license = "AGPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# A checkout's runtime folder, which holds the claim file.
+fair-base = { workspace = true }
+# The print of the runtime folder's ignore file.
+fair-form = { workspace = true }
+# The claim file's lock and its record, and whether the process that holds it runs.
+fair-os = { workspace = true }
+# Finds the repository that holds a folder, its git directories and its worktrees, in place of parsing what the git binary prints.
+gix = { workspace = true, features = ["sha1"] }
+# The claim file's record, saved and read back as itself.
+serde = { workspace = true, features = ["std", "derive"] }
+
+[lints]
+workspace = true
