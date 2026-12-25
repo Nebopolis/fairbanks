@@ -52,10 +52,11 @@ record Spot { path: RepoPath, item: Cell? }
 
 fn code_now(span: CommitSpan, tie: Tie, at: Reached) → Spot? = (
   match tie.item()
+  | none when at.stands ∧ at.to ≠ at.held → Spot { path = at.to, item = none }
   | none → (
     match sibling_dest(span, tie, at.held)
-    | @dest when at.to = at.held ∧ dest ≠ none ∧ dest ≠ at.held → Spot { path = dest, item = none }
-    | _ → (match at.stands | true → Spot { path = at.to, item = none } | false → none)
+    | @dest when dest ≠ none ∧ dest ≠ at.held → Spot { path = dest, item = none }
+    | _ → (match at.stands | true → Spot { path = at.held, item = none } | false → none)
   )
   | @item → (
     match (at.stands, at.winner)
@@ -335,6 +336,80 @@ fn file_has_canonical_item(
 
 section ties_follow_laws
 
+rule r_follow_answers_a_row_once must then (
+  ∀ span ∈ CommitSpan
+  · (
+    ∀ moves ∈ Moves
+    · (
+      ∀ was, now ∈ Tie
+      · (
+        follow_span_matches(span, Result.ok { value = moves }) ∧ MovedRow { was, now } ∈ moves.moved
+        ⇒ was ∉ moves.asked
+      )
+    )
+  )
+)
+
+rule r_follow_leaves_out_only_what_stays must then (
+  ∀ span ∈ CommitSpan
+  · (
+    ∀ moves ∈ Moves
+    · (
+      ∀ was, now ∈ Tie
+      · (
+        follow_span_matches(span, Result.ok { value = moves })
+        ∧ was ∈ kept_since_rows(span.after.table, span.prior.table)
+        ∧ was ∉ moves.asked
+        ∧ MovedRow { was, now } ∉ moves.moved
+        ⇒ (
+          followed_step(span, was) ≠ FollowStep.asks
+          ∧ followed_step(span, was) ≠ FollowStep.moves { to = now }
+        )
+      )
+    )
+  )
+)
+
+rule r_follow_fails_by_the_outside must then (
+  ∀ span ∈ CommitSpan
+  · (
+    ∀ error ∈ Failure
+    · (
+      follow_span_matches(span, Result.err { error })
+      ⇒ ¬ failure_of_the_files(error) ∧ touched_paths(span) ≠ {}
+    )
+  )
+)
+
+rule r_unknown_code_is_asked must then (
+  ∀ span ∈ CommitSpan
+  · (
+    ∀ tie ∈ Tie
+    · (
+      ∀ at ∈ Reached
+      · (
+        reached(span, tie) = at ∧ code_now(span, tie, at) = none
+        ⇒ followed_step(span, tie) = FollowStep.asks
+      )
+    )
+  )
+)
+
+rule r_code_in_its_place_stays must then (
+  ∀ span ∈ CommitSpan
+  · (
+    ∀ tie ∈ Tie
+    · (
+      ∀ at ∈ Reached
+      · (
+        reached(span, tie) = at
+        ∧ code_now(span, tie, at) = Spot { path = at.held, item = tie.item() }
+        ⇒ followed_step(span, tie) = FollowStep.stays
+      )
+    )
+  )
+)
+
 rule r_a_move_keeps_the_row must then (
   ∀ span ∈ CommitSpan
   · (
@@ -414,43 +489,74 @@ rule r_an_item_is_where_it_stands must then (
   )
 )
 
-rule r_a_file_is_where_it_stands must then (
+rule r_a_renamed_file_goes_with_its_rename must then (
   ∀ span ∈ CommitSpan
   · (
     ∀ tie ∈ Tie
     · (
       ∀ at ∈ Reached
       · (
-        reached(span, tie) = at ∧ tie.item() = none
-        ⇒ (
-          match code_now(span, tie, at)
-          | none → ¬ at.stands
-          | @now → (
-            now.item = none ∧ (now.path = at.to ∨ sibling_dest(span, tie, at.held) = now.path)
-          )
+        tie.item() = none ∧ at.stands ∧ at.to ≠ at.held
+        ⇒ code_now(span, tie, at) = Spot { path = at.to, item = none }
+      )
+    )
+  )
+)
+
+rule r_a_file_goes_where_its_items_agree must then (
+  ∀ span ∈ CommitSpan
+  · (
+    ∀ tie ∈ Tie
+    · (
+      ∀ at ∈ Reached
+      · (
+        ∀ dest ∈ RepoPath
+        · (
+          tie.item() = none
+          ∧ (at.to = at.held ∨ ¬ at.stands)
+          ∧ items_share(span, tie, at.held, dest)
+          ∧ dest ≠ at.held
+          ⇒ code_now(span, tie, at) = Spot { path = dest, item = none }
         )
       )
     )
   )
 )
 
-rule r_a_file_goes_where_its_items_go must then (
+rule r_a_file_its_items_did_not_leave_is_where_it_stands must then (
+  ∀ span ∈ CommitSpan
+  · (
+    ∀ tie ∈ Tie
+    · (
+      ∀ at ∈ Reached
+      · (
+        tie.item() = none
+        ∧ (at.to = at.held ∨ ¬ at.stands)
+        ∧ (∀ dest ∈ RepoPath · items_share(span, tie, at.held, dest) ⇒ dest = at.held)
+        ⇒ (
+          code_now(span, tie, at)
+          = (match at.stands | true → Spot { path = at.held, item = none } | false → none)
+        )
+      )
+    )
+  )
+)
+
+rule r_items_agree_only_when_each_is_there must then (
   ∀ span ∈ CommitSpan
   · (
     ∀ tie, other ∈ kept_since_rows(span.after.table, span.prior.table)
     · (
-      ∀ at, beside ∈ Reached
+      ∀ held, dest ∈ RepoPath
       · (
-        tie.item() = none
-        ∧ other.item() ≠ none
-        ∧ other.node() = tie.node()
-        ∧ reached(span, tie) = at
-        ∧ reached(span, other) = beside
-        ∧ beside.held = at.held
-        ⇒ (
-          match code_now(span, tie, at)
-          | none → true
-          | @now → now.path = at.to ∨ now.path = reached_dest(beside)
+        ∀ beside ∈ Reached
+        · (
+          other.item() ≠ none
+          ∧ other.node() = tie.node()
+          ∧ reached(span, other) = beside
+          ∧ beside.held = held
+          ∧ items_share(span, tie, held, dest)
+          ⇒ reached_dest(beside) = dest
         )
       )
     )

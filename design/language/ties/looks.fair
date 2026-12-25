@@ -92,6 +92,21 @@ rule r_moves_make_no_look must then (
   )
 )
 
+rule r_a_look_goes_with_its_row must then (
+  ∀ span ∈ CommitSpan
+  · (
+    ∀ held ∈ Held[Tie, Stamp?]
+    · (
+      is_stamped_role(held.tie) ∨ held.stamp = none
+      ⇒ (
+        match followed_step(span, held.tie)
+        | FollowStep.moves { @to } → put_preserving_stamp(held, to).stamp = held.stamp
+        | _ → true
+      )
+    )
+  )
+)
+
 rule r_a_merge_makes_no_look must then (
   ∀ base, ours, theirs, out ∈ Rows
   · (
