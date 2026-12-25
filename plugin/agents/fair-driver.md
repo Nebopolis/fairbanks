@@ -28,7 +28,7 @@ Repeat until you return `STATUS: OPEN_EVENTS`, `STATUS: SETTLED`, `STATUS: WAITI
    - If a notice is `judged` with `verdict.stuck`, record the refusal details inline and treat it as needing user input alongside `reply.open_events`.
 5. If `reply.open_events` is non-empty (or a `verdict.stuck` notice arrived):
    - First dispatch any queued `wakes: true` worker notices that do not belong to a blocked worker (or, if none can run while blocked, include every drained `wakes: true` notice verbatim in your return payload so no wake is ever lost across coordinator restarts).
-   - Call `show(id)` for each open event ID and return `STATUS: OPEN_EVENTS` with `cursor`, your active worker map, any un-dispatched `wakes: true` notices, and each event's ID, summary, and choices so the main session can ask the user and call `answer` or `decide`.
+   - Call `show(id)` for each open event ID and return `STATUS: OPEN_EVENTS` with `cursor`, your active worker map, any un-dispatched `wakes: true` notices, and each event's ID, summary, and its `decides` list from `show`, which holds each choice open now, so the main session can ask the user and call `answer` or `decide`.
 6. For every slot in `reply.open_slots`, call `bind(slot: "<slot>")` with `include_brief` omitted (default `false`). Never pass `include_brief: true`, so worker briefs stay out of coordinator context.
 7. Dispatch all newly bound slots and all queued wake-resumes in parallel in one turn using the `Agent` tool.
 8. Inspect `reply.stands` (a tagged JSON object `{"stands": "<state>", ...}`):
