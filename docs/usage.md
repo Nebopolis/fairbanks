@@ -38,12 +38,12 @@ Run `fairbanks check design` in your checkout before you commit. It checks the f
 ```console
 $ fairbanks check design
 design: failed
-error[steps.breaks] items.fair:38 item_lifecycle.r_reopens_bounded: step item_state.done on item_event.reopen → item_state.active (case 1) of item_lifecycle breaks item_lifecycle.r_reopens_bounded when ...
+error[steps.breaks] items.fair:42 item_lifecycle.r_reopens_bounded: step item_state.done on item_event.reopen → item_state.active (case 1) of item_lifecycle breaks item_lifecycle.r_reopens_bounded when ...
 ...
 2 errors, 0 warnings and 0 gaps. A warning fails this check, as it fails the CI's, and a gap fails nothing.
 ```
 
-A finding gives its severity and code, then the file, the line and the node.
+A finding gives its severity and code, then the file and the line. Most findings also name the node.
 
 | Severity | Meaning | What to do |
 |---|---|---|
@@ -54,7 +54,7 @@ A finding gives its severity and code, then the file, the line and the node.
 
 For a rule that fails, run `fairbanks design explain DIR RULE`. For the meaning of each code, run `fairbanks design reference kinds`.
 
-To check one part, add a scope, as in `fairbanks check design item`. Use `.` for the design folder itself.
+To check one part, add a scope, as in `fairbanks check design item`. Use `.` for the design folder itself. A check of one part also fails while a design file anywhere else does not read.
 
 ### Run a declared check
 
@@ -79,7 +79,7 @@ Run it with `fairbanks check test`. Words after the name are added to its comman
 The two limits apply only to the design check. Raising them helps only when a rule is reported undecided.
 
 > [!NOTE]
-> Write every option before the name of the check. Words after the name belong to the check.
+> Write every option before the name of the check. After the name, `fairbanks` still takes the options of this table as its own. To pass such a word to the check, write `--` in front of it, as in `fairbanks check NAME -- --json`.
 
 A running host puts the check in its queue. With no host, the command runs it. Outside any repository, and in a project below the repository's top that holds its own `design/`, only `design` runs.
 
@@ -119,7 +119,7 @@ compared queue.capacity with its code
 | Op | What it does |
 |---|---|
 | `fmt DIR` | Writes each file in its stored spelling and gives every node an id. Writes nothing while a file does not parse. |
-| `fmt DIR --check` | Names each file `fmt` would change, writes nothing, and fails when there is one. |
+| `fmt DIR --check` | Names each file `fmt` would change and each node whose id it cannot tell, and writes nothing. Fails when there is one of either. |
 | `audit DIR` | Counts the rules by how they are shown, and the Rust items with no tie. `--dangling` lists those items by crate. |
 | `poke DIR [SCOPE]` | Makes each small change of the design in turn, and lists those that no rule or type notices. |
 | `obligations DIR` | Prints each statement the design makes, with its id, kind and input condition. |
@@ -197,7 +197,9 @@ fairbanks design reach design rename queue.capacity limit
 fairbanks design compare design set queue.capacity 5 --or set queue.capacity 200
 ```
 
-The ops in the last three tables take `--json`, except `walk`, `surface` and `reference`.
+Each prints `checked` for an edit that can stand and `refused` for one that adds an error. The command exits with code 1 when it refuses any of them.
+
+The ops in the last three tables take `--json`, except `walk`, `surface` and `reference`. For `reach` and `compare`, write it before `DIR`.
 
 ## Verify machines, traces and probes
 
@@ -213,9 +215,9 @@ $ fairbanks design verify design --traces verify/traces/todo.jsonl
 | Option | Meaning |
 |---|---|
 | `--traces <FILE>` | Checks a JSONL execution trace against the machines. |
-| `--require-coverage` | Fails when a trace or a probe leaves something uncovered. Without it, missing coverage passes. |
-| `--product` | Checks machines that interact as one combined machine, up to a bound. |
-| `--tlc` | Also runs the TLC model checker, if it is on your `PATH`. |
+| `--require-coverage` | Fails when a trace or a probe leaves something uncovered. Without it, missing coverage passes. Needs `--traces` or `--probes`. |
+| `--product` | Checks machines that interact as one combined machine. Fails when the search reaches its limit of 50,000 joint states. |
+| `--tlc` | Also runs the TLC model checker. Fails when `tlc` is not on your `PATH`. |
 | `--emit <DIR>` | Writes the machines as `.tla` and `.cfg` files, with `obligations.jsonl`, `vectors.jsonl`, `negative.jsonl` and `boundaries.tsv`. |
 | `--witnesses <FILE>` | Writes traces that cover the machines' transitions. |
 | `--probes` | Runs the commands that test what the design says of the outside world, from each `deliver.verify` folder. With none declared, it reads `verify/probes` beside the design folder. |
@@ -276,6 +278,8 @@ These commands need no host. Run them in the job's checkout.
 - `fairbanks commit` takes every local design file that differs, or only the paths you name. A native project refuses it, because `git commit` commits its design.
 - `fairbanks orphans` lists each job whose checkout is gone. `--remove JOB` deletes that job's refs, and takes the job's hash of eight hex digits.
 
+When a part of the job does not read, `attention` and `why` name that part, print the rest and exit with code 1. Something in the part they could not read may still wait on you.
+
 To answer an event with `fairbanks commit`, put the trailer `Fair-Answer: <event> <choice>` in the message. Such a commit needs no changed file.
 
 > [!WARNING]
@@ -301,8 +305,18 @@ The [README](../README.md#what-it-does) introduces external orchestrators and th
 | Code | Meaning |
 |---|---|
 | 0 | The command did its work, or the check passed. |
-| 1 | The command failed or was refused, or the check failed. |
-| 2 | The command line is not valid, or `fairbanks check` gave no verdict. |
+| 1 | The command failed or was refused, the check failed, or the command could not write its output. |
+| 2 | The command line is not valid, or `fairbanks check` gave no verdict or could not write it. |
+
+Some commands print what they have and still exit 1, because the answer is not whole or not good:
+
+| Command | When it exits 1 |
+|---|---|
+| `fairbanks attention`, `fairbanks why` | A part of the job does not read. The output names it. |
+| `fairbanks design fmt` | It cannot tell which id a node has. It names the node and the ids. Run `fairbanks design settle DIR NODE ROW` for that node. |
+| `fairbanks design surface`, `fairbanks design audit` | A design file does not read. |
+| `fairbanks design reach`, `fairbanks design compare` | An edit you gave is refused. |
+| `fairbanks design verify --product` | The search stopped at its limit of 50,000 joint states. |
 
 With no verdict, you do not know yet whether the tree is good:
 
@@ -310,6 +324,7 @@ With no verdict, you do not know yet whether the tree is good:
 |---|---|
 | The scope names nothing in the design. | Name one real folder or node. |
 | The folder holds no design, or the project declares no check of that name. | Correct `-C` or the name. The message lists the declared checks. |
+| A declared check ran outside a repository, or in a project below the repository's top. | Run it in a project at the top of its repository. Only `design` runs elsewhere. |
 | An imported project is missing or has another version. | Correct its entry in the [project settings](#project-settings). |
 | The settings file for this machine is not valid. | Correct the line of `.fairbanks/local.toml` that the message names. |
 | The plugin and the binary speak different protocol versions. | [Update both together](integration.md#install-the-claude-code-plugin). |
@@ -398,7 +413,7 @@ Commit the declaration, and the running job writes `docs/queue.md`. The job writ
 | `about` | empty | Whom the page is for and what it covers. |
 | `kind` | `guide` | The genre: `guide`, `reference`, `architecture`, `tutorial`, `overview` or `index`. |
 | `coverage` | `complete` | `complete` needs every covered node on the page. `selective` documents a chosen subset. |
-| `index` | `README.md` | The name of the index file, when `path` is a folder. |
+| `index` | `README.md` | The index file, when `path` is a folder. Name a `.md` file inside that folder. Any other name fails `check design` with `docs.index`. |
 | `indexes` | empty | Other `deliver.page` declarations this one indexes. They are written first. |
 | `diagrams` | `auto` | `auto` offers Mermaid diagrams drawn from the design. `none` leaves them out. |
 | `polish` | `true` | Runs an editorial review of the finished pages. |

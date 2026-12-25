@@ -270,7 +270,7 @@ Run two commands on every change:
 
 | Command | Exit 0 | Exit 1 | Exit 2 |
 |---|---|---|---|
-| `fairbanks design fmt --check design` | Every file is in its stored form. | A file would change, or the folder or a file in it does not read. For a file that would change, run `fairbanks design fmt design` and commit. | The command line is not valid. |
+| `fairbanks design fmt --check design` | Every file is in its stored form. | A file would change, `fmt` cannot tell which id a node has, or the folder or a file in it does not read. For a file that would change, run `fairbanks design fmt design` and commit. For an id, run `fairbanks design settle design NODE ROW` and commit. `ROW` is one of the ids that `fmt` prints, or `fresh`. | The command line is not valid. |
 | `fairbanks check design` | The design passes. | It has an error or a warning. | There is no verdict, for example when the folder holds no design. |
 
 A warning fails the design check. A gap does not.
@@ -327,7 +327,7 @@ Set `VERSION` to the release you use. To run a [check your project declares](usa
 
 Adopting a crate gives it a design that `fairbanks` carries. This example adopts a small queue crate at the top of its repository.
 
-**1. Commit the crate.** The design check in step 3 needs a repository with a commit. Without one it gives no verdict:
+**1. Commit the crate.** The design check in step 3 needs a repository with a commit. If you come to step 3 without one, it gives no verdict:
 
 ```console
 $ fairbanks check design

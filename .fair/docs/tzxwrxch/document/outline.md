@@ -116,7 +116,7 @@ machine land_steps over LandWrites.step on LandEvent initial checking terminal l
   checking on check_failed → failed
   moving_tracked on step_ended { @end }
     | end = StepEnd.done → moving_untracked do write_tracked
-    | end = StepEnd.refused → refused do cut_tracked
+    | end = StepEnd.refused → refused
     | else → restoring do cut_tracked, fail_for(Unmoved.git_failed)
   moving_untracked on step_ended { @end }
     | end = StepEnd.done → hiding do write_files
@@ -141,7 +141,7 @@ machine land_steps over LandWrites.step on LandEvent initial checking terminal l
   moving_untracked on process_ended → begun do write_files
   hiding on process_ended → begun do write_lines
   waits_for_undo on undo_asked { @end }
-    | end = StepEnd.done → undone do take_back_files
+    | end = StepEnd.done → undone do take_back_what_is_known
     | else → stay do cut_restore
 ```
 tie: carries w79wcdya:src/land.rs GitWriter::moving
@@ -725,9 +725,12 @@ tie: carries 860n9f0w:src/checks.rs Checks::tell_stopped
 tie: carries 860n9f0w:src/checks.rs Checks::wait_unread
 tie: carries 860n9f0w:src/checks.rs Queue::last_in_line
 tie: carries 860n9f0w:src/checks.rs Running
+tie: carries 860n9f0w:src/checks.rs Running::run
+tie: carries 860n9f0w:src/checks.rs on_thread
 tie: tests 860n9f0w:src/checks.rs tests::a_stopped_check_whose_program_goes_on_still_ends_for_who_waits_on_it
 tie: tests 860n9f0w:src/checks.rs tests::checks_take_a_slot_in_the_order_they_asked_and_one_that_waits_for_it_can_be_stopped
 tie: tests 860n9f0w:src/checks.rs tests::reasking_a_check_between_ended_and_running_drop_keeps_the_new_run_and_its_verdict
+tie: tests 860n9f0w:src/checks.rs tests::a_hearer_that_fails_takes_no_verdict_from_who_asks_after_a_stop
 
 ## Plans and tasks
 
