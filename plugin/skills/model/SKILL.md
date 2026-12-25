@@ -3,7 +3,7 @@ name: model
 description: Think a problem through in a small .fair model that shows how the parts of a system act on each other, and settle the change there before touching the code. Use for a fault, a design question or a change whose effects are not obvious.
 hooks:
   PreToolUse:
-    - matcher: "Read|Bash|Grep"
+    - matcher: "Read|Bash|Grep|Edit|Write|Agent"
       hooks:
         - type: command
           command: '"${CLAUDE_PLUGIN_ROOT}/skills/model/scripts/read-guard"'
@@ -43,7 +43,7 @@ Leave reading the code to somebody else. The `fairbanks:expert` agent reads it f
 
 It answers with the lines that decide the guess and with every place in the code that changes the same thing. Go through that list each time. Each place is a move of the model. Where the model has none, add it, and ask what breaks. A place you leave out needs a reason you can say.
 
-You can open a few short pieces yourself. Beyond that the code stays closed to you until `model-check` passes, or until the person you work for says something new. Then open the lines you are about to change and the tests beside them, and ask the expert for those too. When you catch yourself working something out in your head, stop, and have the model work it out. A model written after you have understood everything is only a report.
+You can open a few short pieces yourself. Beyond that the code stays closed to you until it is written, or until the person you work for says something new. The one who writes it reads what it needs. When you catch yourself working something out in your head, stop, and have the model work it out. A model written after you have understood everything is only a report.
 
 ## Start from what is kept
 
@@ -130,7 +130,11 @@ Once you have read the code, you will know why the code does what it does, and t
 
 Change the parts, not the rules: what a part remembers, what it is told, or what it does on an event. Run the check until no rule breaks. When two rules pull against each other, look for the change that keeps both, such as one more thing to remember, or a different answer the second time.
 
-Then write the code to match. Ask the expert for the lines the change needs, and show it the change once it is written: it names the places on its lists that the change leaves as they were. Each way to the trouble that the model found becomes a test. When the code turns out to work differently, the model was wrong there: change it, look at what else that changes, and go on from its answer.
+Then draw the line. Sort the ways to the trouble that the model found by their cause. Those that one change to one cause takes away belong to this change, also when nobody reported them. A way with another cause is a problem of its own, however near it lies. Leave it out, and put it at the top of your report with who is let down by it, so that it can be settled by itself. A change grows by one good reason at a time, and each costs whoever has to read it, test it and live with it.
+
+Then have the code written. You do not write it: your mind is full of how you got here, and that costs with every step. Give the `fairbanks:builder` agent the problem, the path of the model, what changes in plain words, each move the code has to make, the lines the expert named for it, and each way to the trouble, since each becomes a test. It starts with nothing but that, so leave out how you came to it, and leave nothing out that it needs. Let it work, and end your turn until it answers.
+
+It answers with the choices the model did not settle. Each is a question for the model: settle it there, and send the answer to the same agent. Then read the difference once, without the tests, against the moves of the model. Send what is wrong back to it. When the code turns out to work differently from the model, the model was wrong there: change it, and look at what else that changes. Show the change to the expert too: it names the places on its lists that the change leaves as they were.
 
 ## Check the model before you trust it
 
@@ -146,7 +150,7 @@ The model you settle the change with is seldom the one you had questioned first.
 
 A model holds the promises you thought of. A promise that is wrong, or that nobody wrote down, passes every check there is. So when the code is written and its tests pass, give it to the `fairbanks:breaker` agent: the problem in the words of whoever reported it, and the diff. Say nothing of the model or of your reasons.
 
-Each finding that holds is something your model lacks. Show it there first: a part that knows something else, a move that comes at another moment, or a promise that says the wrong thing. Then change the code, and have the difference broken once more. Leave out only what you can name, with who is let down by it, at the top of your report.
+Each finding that holds is something your model lacks. Show it there first: a part that knows something else, a move that comes at another moment, or a promise that says the wrong thing. A finding with another cause goes to the top of your report, as above. For the rest, have the builder change the code, and have the difference broken once more. Leave out only what you can name, with who is let down by it, at the top of your report.
 
 ## Finished
 

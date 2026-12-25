@@ -127,7 +127,7 @@ claude plugin marketplace update fairbanks
 claude plugin update fairbanks@fairbanks
 ```
 
-The plugin has four agents, an MCP server through which a session controls a job, and four skills:
+The plugin has five agents, an MCP server through which a session controls a job, and four skills:
 
 - `work-subagents` runs a job with parallel subagents.
 - `fair-compact` writes and checks `.fair` designs.
