@@ -470,9 +470,11 @@ impl Folder {
     /// The inner `Err` is the language's refusal of a design file that does not parse, as the tool prints it.
     ///
     /// # Errors
-    /// When a design file does not read, or fmt cannot write a file.
+    /// When a design file or a table beside it does not read, or fmt cannot write a file.
     pub fn fmt(&self) -> Result<Result<DesignWrites, ToolRefused>, ProjectError> {
-        match self.formatted(&self.at()?) {
+        let at = self.at()?;
+        at.confirmed()?;
+        match self.formatted(&at) {
             Ok(change) => Ok(Ok(change.into())),
             Err(why) => match why.0 {
                 ProjectFailed::Language(why) => Ok(Err(ToolRefused::from(*why))),

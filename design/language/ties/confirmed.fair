@@ -143,19 +143,19 @@ fn confirm_on(was: map[ConfirmedOf, ShortHash], lines: list[Line]) → Result[
       | false → confirm_on(with_confirmed(was, row), rest)
     )
   )
+  rule r_what_was_read_before_stays must then (
+    match result
+    | Result.err { etc } → true
+    | Result.ok { value = @now } → (
+      ∀ subject ∈ sets.keys(was) · lookup(now.rows, subject) = lookup(was, subject)
+    )
+  )
   rule r_what_reads_holds_each_line must then (
     match result
     | Result.err { etc } → true
     | Result.ok { value = @now } → (
-      (∀ subject ∈ sets.keys(was) · lookup(now.rows, subject) = lookup(was, subject))
-      ∧ (
-        ∀ line ∈ lines
-        · (
-          match confirmed_read(line.text)
-          | none → false
-          | @row → lookup(now.rows, row.of) = row.hash
-        )
-      )
+      ∀ line ∈ lines
+      · match confirmed_read(line.text) | none → false | @row → lookup(now.rows, row.of) = row.hash
     )
   )
 

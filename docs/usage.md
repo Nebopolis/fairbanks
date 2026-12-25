@@ -9,6 +9,7 @@
 | `fairbanks check [OPTIONS] <NAME> [WORDS]...` | Runs the design check, or a check the project declares. | Nothing in your files |
 | `fairbanks design <OP> <DIR> ...` | Formats, reads, checks or edits a design folder. | Design files, for `fmt`, the tie ops and the edits |
 | `fairbanks lift [OPTIONS] <DESIGN> <WHAT>` | Lifts Rust code into a design folder. | Design files |
+| `fairbanks merge setup [DIR]` | Has git [merge a design's tables by row](#merge-two-branches). | The repository's git config |
 | `fairbanks commit [-m MESSAGE] [PATHS]...` | Commits the design files a tooled project keeps out of the code branch. | The job's design branch |
 | `fairbanks attention` | Lists what waits on you in this checkout's job. | Nothing |
 | `fairbanks why <FILE:LINE>` | Names the commit, cause and decision a line comes from. | Nothing |
@@ -203,6 +204,35 @@ Each prints `checked` for an edit that can stand and `refused` for one that adds
 
 The ops in the last three tables take `--json`, except `walk`, `surface` and `reference`. For `reach` and `compare`, write it before `DIR`.
 
+### Merge two branches
+
+Three tables under `meta/` hold one row for each node, tie or confirmation: `ids.tsv`, `ties.tsv` and `confirmed.tsv`. Git merges a file by its lines, so two branches that each add a row conflict, or leave a table that `fairbanks` refuses to read. The merge driver of `fairbanks` merges the rows.
+
+Commit these lines in `.gitattributes`:
+
+```text
+**/design/meta/ids.tsv merge=fair-table
+**/design/meta/ties.tsv merge=fair-table
+**/design/meta/confirmed.tsv merge=fair-table
+```
+
+Git runs a driver only when the repository's config states it. `fairbanks design fmt`, and each op that writes a table, add it to the config when `.gitattributes` names it. In a clone where you have run none of them, run `fairbanks merge setup`. One run serves every worktree of the clone.
+
+| The two branches | What the merge gives |
+|---|---|
+| Changed different rows, or a row alike | Every change |
+| Changed one tie, or the place or name of one node, in two ways | A conflict that names the row |
+| Gave one new node two ids | A conflict that names both rows |
+| Confirmed one item over different code | No confirmation, and a line that names the node to compare again |
+| Changed the text of one node | One row for it. Run `fairbanks design fmt` to bring it up to date. |
+
+After a merge, run `fairbanks design fmt design` and `fairbanks check design`.
+
+When git has already left a conflict of lines, run `fairbanks merge setup` and then `git checkout --merge design/meta`. Git then merges the tables again by row, over anything you changed in them since.
+
+> [!NOTE]
+> The merge button and the merge queue of GitHub run no driver. Merge the main branch into yours on your machine first, so that GitHub has no table left to merge.
+
 ## Verify machines, traces and probes
 
 Use `fairbanks design verify DIR` when a design has a state machine and you want more than `check design` gives. It explores every state of the machine, and it holds a recorded trace of the real program against it.
@@ -354,7 +384,7 @@ With no verdict, you do not know yet whether the tree is good:
 
 Other commands fail when the folder holds no design, or when a node, filter or file you name matches nothing. Only `lift` can start a design in an empty folder.
 
-`fairbanks` compares the protocol versions before it reads the command line. When they differ, every command line except a valid `fairbanks check` exits with code 1, also `--help` and a line that is not valid.
+`fairbanks` compares the protocol versions before it runs a command. When they differ, every command line except a valid `fairbanks check` exits with code 1, also `--help` and a line that is not valid. The merge driver, which git runs, compares none.
 
 ## Project settings
 

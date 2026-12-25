@@ -187,6 +187,13 @@ pub opaque record TiesTable { entries: Rows, unread: list[UnreadRow] }
     }
     via cost.budget { all = true }
     rule merged_matches_three_way must then merge_tables_matches(self, base, theirs, result)
+  pub op whole(self) → Result[TiesTable, Unresolved] = (
+    match nth(self.unread, 0)
+    | none → Result.ok { value = self }
+    | @first → Result.err {
+      error = Unresolved { reason = Unread.row { line = first.line, why = first.why } }
+    }
+  )
   pub op design_notes(self) → set[(NodeKey, Link)] = sets.union_all(
     each row ∈ rows_of(self.entries)
     · (
@@ -295,6 +302,11 @@ pub opaque record ConfirmedTable { rows: map[ConfirmedOf, ShortHash] }
       self.rows',
       ConfirmedOf.whole_node { node },
       seen
+    )
+  pub op merged(self, base: ConfirmedTable, theirs: ConfirmedTable) → (ConfirmedTable, set[NodeKey])
+    rule merged_drops_only_what_both_sides_changed_apart must then (
+      match result
+      | (@table, @dropped) → merge_confirmed_matches(self, base, theirs, table, dropped)
     )
   pub op retain_tied(self, ties: TieRows) writes self.rows
     rule retain_tied_drops_exactly_the_untied must then (

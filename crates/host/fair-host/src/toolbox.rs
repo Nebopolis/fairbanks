@@ -109,6 +109,11 @@ impl Jobs {
         let said = answer(&self.engine, &dir, &call, DesignAccess::Edits)?;
         said.print(json, out, err)
             .map_err(fair_protocol::Error::from)?;
+        if said.is_write() {
+            fair_project::keep_merging_by_row(&dir, &self.opening()?)
+                .print(err)
+                .map_err(fair_protocol::Error::from)?;
+        }
         Ok(said.ok())
     }
 
