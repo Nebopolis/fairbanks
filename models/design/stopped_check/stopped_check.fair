@@ -1,0 +1,113 @@
+# fair
+use std.observed { outside }
+section s8
+enum TaskState = working | handed | x1 | accepted | stuck
+enum x2 = c0 | passed | failed | stopped
+enum x3 = i1 | i2 | i3 | i4 | i5 | i6 | i7 | i8 | i9 | i10
+record Worker { y1: bool }
+record Person { y3: bool }
+record AskedRun { z1: bool, z2: bool, z3: bool, stop: bool }
+record TaskRun {
+  state: TaskState,
+  checks: x2,
+  x4: bool,
+  x5: bool,
+  run: AskedRun,
+  w1: Worker,
+  w2: Person
+}
+component worker
+  via outside
+component person
+  via outside
+component checks
+  via outside
+component judge
+  via outside
+component carrying
+  var t: TaskRun
+  machine m7 over t.state on x3 initial working terminal accepted otherwise stay
+    working on i1 → stay do l1
+    working on i2
+      | t.run.z1 ∧ ¬ t.run.stop → stay
+      | else → stay do l3
+    working on i3 → handed do l4
+    working, handed, x1 on i4 when t.run.z1 → stay do l5
+    working, handed, x1 on i5 when t.run.z1 → stay do l6
+    working, x1 on i6 when t.run.z1 ∧ t.run.stop → stay do l7
+    handed on i6 when t.run.stop → stay do l13
+    working, handed, x1 on i7 when t.run.z1 → stay do l8
+    working, handed, x1 on i8 when t.x4 → stay do l9
+    handed, x1 on i9
+      | t.run.z1 ∧ t.run.z3 → stay
+      | t.checks = passed → accepted
+      | t.checks = failed → working do l14
+      | t.checks = stopped ∧ t.x5 → working
+      | t.checks = stopped → stuck
+      | t.run.z1 ∧ ¬ t.run.stop → x1 do l10
+      | else → x1 do l11
+    stuck on i10 → working do l12
+    rule r110 must when x3.i9 ∧ t.state = handed ∧ ¬ t.x4 ∧ ¬ t.w1.y1 then (
+      t.state' = accepted ∨ (t.state' = x1 ∧ t.run.z1' ∧ ¬ t.run.stop')
+    )
+    rule r111 must when x3.i9 ∧ t.state = x1 ∧ t.w2.y3 then t.run.z1' ⇒ t.run.z1
+    rule r112 must then t.state' = accepted ∧ ¬ (t.state = accepted) ⇒ t.checks = passed
+    rule r113 must when x3.i9 ∧ t.state = x1 ∧ ¬ t.run.z1 then ¬ (t.state' = x1)
+    rule r114 must when x3.i3 ∧ t.state = working then t.checks = passed ⇒ t.checks' = passed
+    rule r115 must when (
+      x3.i7 ∧ t.run.z1 ∧ ¬ (t.state = stuck) ∧ ¬ (t.state = accepted)
+    ) then t.run.stop'
+    rule r116 must when (
+      x3.i6 ∧ t.run.z1 ∧ t.run.stop ∧ ¬ (t.state = stuck) ∧ ¬ (t.state = accepted)
+    ) then ¬ t.run.z1'
+    rule r117 must when x3.i1 ∧ t.state = working then t.checks' = c0 ∧ ¬ t.run.z1' ∧ ¬ t.w1.y1'
+    rule r118 must when x3.i2 ∧ t.state = working then t.run.z1' ∧ t.run.z2' ∧ ¬ t.run.stop'
+    rule r119 must when x3.i4 ∧ t.state = handed ∧ t.run.z1 then t.checks' = passed ∧ ¬ t.run.z1'
+    rule r126 must when x3.i5 ∧ t.state = handed ∧ t.run.z1 then t.checks' = failed ∧ ¬ t.run.z1'
+    rule r120 must when (
+      x3.i9 ∧ t.checks = failed ∧ ¬ (t.run.z1 ∧ t.run.z3) ∧ (t.state = handed ∨ t.state = x1)
+    ) then t.x4'
+    rule r121 must when x3.i10 ∧ t.state = stuck then t.checks' = c0 ∧ ¬ t.run.z1'
+    rule r122 must when x3.i8 ∧ t.x4 ∧ ¬ (t.state = stuck) ∧ ¬ (t.state = accepted) then t.w1.y1'
+    rule r123 must then t.checks = failed ∧ (t.state = working ∨ t.state = handed) ⇒ t.x4 ∨ t.w1.y1
+    rule r124 must then t.state = x1 ⇒ (t.run.z1 ∧ t.run.z3) ∨ ¬ (t.checks = c0)
+    rule r125 must then t.run.z1 ⇒ (t.run.z3 ⇔ t.state = x1) ∧ (t.run.z2 ∨ t.run.z3)
+    rule r127 must when x3.i6 ∧ ¬ (t.run.z1 ∧ t.run.stop) then (
+      t.checks' = t.checks ∧ (t.run.z1' ⇔ t.run.z1)
+    )
+    rule r128 must when (x3.i4 ∨ x3.i5) ∧ ¬ t.run.z1 then t.checks' = t.checks
+    rule r129 must when x3.i8 ∧ ¬ t.x4 then t.w1.y1' ⇔ t.w1.y1
+    rule r130 must when x3.i9 ∧ t.state = handed then (
+      t.state' = working ∨ t.state' = stuck ⇒ t.checks = failed
+    )
+    rule r131 must when x3.i7 ∧ ¬ t.run.z1 then t.w2.y3' ⇔ t.w2.y3
+  effect l1 writes t.checks, t.run, t.x4, t.w1.y1
+    rule q110 must then t.checks' = c0 ∧ ¬ t.run.z1' ∧ ¬ t.x4' ∧ ¬ t.w1.y1'
+  effect l3 writes t.run
+    rule q112 must then t.run.z1' ∧ t.run.z2' ∧ ¬ t.run.z3' ∧ ¬ t.run.stop'
+  effect l4 writes t.checks
+    rule q113 must then t.checks' = (match t.checks | stopped → c0 | @x → x)
+  effect l5 writes t.checks, t.run.z1
+    rule q114 must then t.checks' = passed ∧ ¬ t.run.z1'
+  effect l6 writes t.checks, t.run.z1, t.x4
+    rule q115 must then t.checks' = failed ∧ ¬ t.run.z1' ∧ (t.x4' ⇔ t.x4 ∨ t.run.z2)
+  effect l7 writes t.checks, t.run.z1
+    rule q116 must then t.checks' = stopped ∧ ¬ t.run.z1'
+  effect l8 writes t.run.stop, t.w2.y3
+    rule q117 must then t.run.stop' ∧ t.w2.y3'
+  effect l9 writes t.w1.y1, t.x4
+    rule q118 must then t.w1.y1' ∧ ¬ t.x4'
+  effect l10 writes t.run.z3
+    rule q119 must then t.run.z3'
+  effect l11 writes t.run
+    rule q120 must then t.run.z1' ∧ ¬ t.run.z2' ∧ t.run.z3' ∧ ¬ t.run.stop'
+  effect l12 writes t.checks, t.run.z1, t.w2.y3
+    rule q121 must then t.checks' = c0 ∧ ¬ t.run.z1' ∧ ¬ t.w2.y3'
+  effect l13 writes t.run.z1
+    rule q122 must then ¬ t.run.z1'
+  effect l14 writes t.x4
+    rule q123 must then t.x4'
+flow worker → carrying { x3.i1, x3.i2, x3.i3, x3.i8 }
+flow person → carrying { x3.i7, x3.i10 }
+flow checks → carrying { x3.i4, x3.i5, x3.i6 }
+flow judge → carrying { x3.i9 }

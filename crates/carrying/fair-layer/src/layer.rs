@@ -566,6 +566,8 @@ pub trait RunsPrograms<S>: Send + Sync {
 pub enum GapClass {
     /// A disagreement between the code and the design, which the worker must fix.
     Fix,
+    /// What the code was seen to do departs from the design, and either may be wrong, or the record of what it did: somebody has to find out which.
+    Investigate,
     /// Coverage the stage's own programs owe, not yet updated: a result that meets it wakes the stage, and an upstream task leaves it to the stage while the stage has a task open in the change.
     Owed,
     /// An observation the tool cannot make: no fault of the worker, and strict verification still fails.

@@ -1,9 +1,10 @@
+use std::collections::BTreeMap;
 use std::fmt;
 
 use fair_lang::MachineTransition;
 use fair_model::{
     CheckOutcome, LoweredMachine, MAX_FIELD_BFS_STATES, MAX_MOVE_SUCCESSORS, TraceFileFault,
-    TraceReport, TraceStep,
+    TraceMismatch, TraceMismatchKind, TraceReport, TraceStep,
 };
 
 use crate::target::VerifyFinding;
@@ -118,24 +119,63 @@ pub fn outcome_verdicts(machine: &LoweredMachine, outcome: &CheckOutcome) -> Vec
     vec![VerifyVerdict::new(finding, text).with_subject(subject)]
 }
 
-/// The `trace_mismatch` finding of each mismatch of `report`, named by its `source` (a file or an adapter).
+/// The findings of `report`, named by its `source` (a file or an adapter), by the first line of each: a `trace_mismatch` for each way its steps depart from their machines, at however many steps, and a `trace_unread` for each line that is no step of one.
 #[must_use]
 pub fn trace_verdicts(source: &str, report: &TraceReport) -> Vec<VerifyVerdict> {
-    (report.mismatches.iter())
-        .map(|m| {
-            VerifyVerdict::new(
+    let mut found: BTreeMap<String, (VerifyFinding, &TraceMismatch, usize)> = BTreeMap::new();
+    for mismatch in &report.mismatches {
+        let (finding, subject) = match departure(mismatch) {
+            Some(departs) => (
                 VerifyFinding::TraceMismatch,
-                format!("{source}:{}: {}", m.line, m.message),
-            )
-            .with_subject(format!("trace:{source}:{}", m.line))
+                format!("trace:{source}:{departs}"),
+            ),
+            None => (
+                VerifyFinding::TraceUnread,
+                format!("trace_unread:{source}:{}", mismatch.line),
+            ),
+        };
+        let (_, _, steps) = found.entry(subject).or_insert((finding, mismatch, 0));
+        *steps += 1;
+    }
+    let mut found: Vec<_> = found.into_iter().collect();
+    found.sort_by_key(|(_, (_, first, _))| first.line);
+    (found.into_iter())
+        .map(|(subject, (finding, first, steps))| {
+            let often = match steps {
+                1 => String::new(),
+                _ => format!(" (at {steps} steps, this one first)"),
+            };
+            let text = format!("{source}:{}: {}{often}", first.line, first.message);
+            VerifyVerdict::new(finding, text).with_subject(subject)
         })
         .collect()
 }
 
-/// The `trace_mismatch` finding of a trace file of `source` that gave no report.
+/// What tells the step of `mismatch` from every other that departs: its machine, state and event, and what departs there; none where it is no step of a machine. Its line and the values it holds say nothing, since a recording made again moves both.
+fn departure(mismatch: &TraceMismatch) -> Option<String> {
+    let step = mismatch.step.as_ref()?;
+    let what = match &mismatch.kind {
+        TraceMismatchKind::VersionMismatch
+        | TraceMismatchKind::MalformedJson
+        | TraceMismatchKind::UnknownMachine => return None,
+        TraceMismatchKind::InvalidInitial => "start".to_owned(),
+        TraceMismatchKind::StateDiscontinuity { left } => format!("left in {left}"),
+        TraceMismatchKind::IllegalTransition => format!("to {}", step.next),
+        TraceMismatchKind::FalseGuard { .. } => format!("guard to {}", step.next),
+        TraceMismatchKind::UnknownField { field } => format!("no field {field}"),
+        TraceMismatchKind::WrongField { field, .. } => format!("field {field}"),
+        TraceMismatchKind::UnmodeledAction { action } => format!("action {action}"),
+    };
+    Some(format!(
+        "{}:{}:{}:{what}",
+        step.machine, step.state, step.event
+    ))
+}
+
+/// The `trace_unread` finding of a trace file of `source` that gave no report.
 #[must_use]
 pub fn fault_verdict(source: &str, fault: &TraceFileFault) -> VerifyVerdict {
-    VerifyVerdict::new(VerifyFinding::TraceMismatch, format!("{source}: {fault}"))
+    VerifyVerdict::new(VerifyFinding::TraceUnread, format!("{source}: {fault}"))
         .with_subject(format!("trace_fault:{source}"))
 }
 
@@ -354,6 +394,53 @@ mod tests {
         assert_eq!(verdicts.len(), 1);
         assert_eq!(verdicts[0].finding, VerifyFinding::TraceMismatch);
         assert!(verdicts[0].to_string().starts_with("adapters/door.sh:3:"));
+    }
+
+    #[test]
+    fn a_mismatch_is_the_same_wherever_its_step_stands_and_however_often_it_comes() {
+        let forced = |instance: &str, event: &str, next: &str| {
+            format!(
+                r#"{{"machine":"door.life","instance":"{instance}","state":"open","event":"{event}","next":"{next}"}}"#
+            )
+        };
+        let subjects = |lines: &[&str]| {
+            let verdicts = trace_verdicts("door.sh", &trace(lines));
+            let subjects: Vec<String> =
+                (verdicts.iter().map(|v| v.subject().unwrap().to_owned())).collect();
+            (subjects, verdicts)
+        };
+        let locks = forced("d", "lock", "locked");
+        let (once, _) = subjects(&[OPEN, &locks]);
+        assert_eq!(once, ["trace:door.sh:door.life:open:lock:to locked"]);
+
+        // Steps before it, and the same step of two more doors.
+        let others: Vec<String> = (["e", "f"].iter())
+            .flat_map(|door| [OPEN, &locks].map(|line| line.replace("\"d\"", &format!("{door:?}"))))
+            .collect();
+        let mut lines = vec![OPEN, CLOSE, OPEN, &locks];
+        lines.extend(others.iter().map(String::as_str));
+        let (thrice, verdicts) = subjects(&lines);
+        assert_eq!(thrice, once);
+        let said = verdicts[0].to_string();
+        assert!(
+            said.starts_with("door.sh:5:") && said.contains("at 3 steps"),
+            "{said}"
+        );
+
+        let (other, _) = subjects(&[OPEN, &forced("d", "lock", "closed")]);
+        assert_ne!(other, once);
+    }
+
+    #[test]
+    fn a_line_that_is_no_step_of_a_machine_is_unread_and_no_mismatch() {
+        let unknown = OPEN.replace("door.life", "window.life");
+        for line in ["{", &unknown] {
+            let verdicts = trace_verdicts("door.sh", &trace(&[OPEN, line]));
+            assert_eq!(verdicts.len(), 1, "{verdicts:?}");
+            assert_eq!(verdicts[0].finding, VerifyFinding::TraceUnread);
+            let class = VerifyFinding::gap_class(VerifyFinding::TraceUnread.declared());
+            assert_eq!(class, fair_layer::GapClass::Fix);
+        }
     }
 
     #[test]

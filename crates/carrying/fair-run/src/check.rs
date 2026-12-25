@@ -54,7 +54,7 @@ pub struct CheckResult {
     relaxed: bool,
 }
 
-/// What a run found that departs from its deliverable's design: the deliverable it ran for, as the design names it, each behavioral disagreement error as a line, each missing-coverage error as a line, and each gap its judgement states as its line without its place, which a settle says beside the design check's.
+/// What a run found that departs from its deliverable's design: the deliverable it ran for, as the design names it, each behavioral disagreement error as a line, each mismatch that has to be investigated, each missing-coverage error as a line, and each gap its judgement states as its line without its place, which a settle says beside the design check's.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, fair_base::Leaf)]
 struct Departing {
     name: NodeName,
@@ -63,11 +63,48 @@ struct Departing {
     #[parts(text)]
     errors: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    mismatches: Vec<Mismatch>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[parts(text)]
     missing: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[parts(text)]
     gaps: Vec<String>,
+}
+
+impl Departing {
+    /// Whether anything in it fails its run.
+    fn fails(&self) -> bool {
+        !self.errors.is_empty() || !self.mismatches.is_empty() || !self.missing.is_empty()
+    }
+
+    /// Each line it fails its run by, with its missing coverage where `missing`, round-robin across error categories.
+    fn failures(&self, missing: bool) -> Vec<String> {
+        let mismatches = self.mismatches.iter().map(|mismatch| mismatch.line.clone());
+        let disagreements: Vec<String> = self.errors.iter().cloned().chain(mismatches).collect();
+        let missing: &[String] = if missing { &self.missing } else { &[] };
+        interleave_error_categories(&disagreements, missing)
+    }
+}
+
+/// Something the code was seen to do that departs from the design, where the code, the design or what was recorded may be wrong: the line that says it, and the key it keeps in every run that finds it, which holds no line number.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, fair_base::Leaf)]
+pub(crate) struct Mismatch {
+    #[parts(text)]
+    pub(crate) key: String,
+    #[parts(text)]
+    pub(crate) line: String,
+}
+
+/// The findings that fail a stage run, by what each asks.
+#[derive(Debug, Default)]
+pub(crate) struct Departures {
+    /// Those its worker must fix, as lines.
+    pub(crate) errors: Vec<String>,
+    /// Those that have to be investigated.
+    pub(crate) mismatches: Vec<Mismatch>,
+    /// Those a later stage owes, as lines.
+    pub(crate) missing: Vec<String>,
 }
 
 /// What a result shows of its run: what the program printed, cut once, or the design check's findings; or why the run gave no verdict or the design did not read, in its owner's words.
@@ -243,20 +280,25 @@ impl CheckResult {
         self.relaxed
     }
 
-    /// It as the result of a run for the deliverable `name`, whose judgement found behavioral disagreement `errors`, `missing` coverage errors and `gaps`.
+    /// It as the result of a run for the deliverable `name`, whose judgement found `departures` and `gaps`.
     pub(crate) fn departing(
         self,
         name: NodeName,
-        errors: Vec<String>,
-        missing: Vec<String>,
+        departures: Departures,
         gaps: Vec<String>,
         only_unsupported: bool,
     ) -> CheckResult {
+        let Departures {
+            errors,
+            mismatches,
+            missing,
+        } = departures;
         CheckResult {
             departing: Some(Box::new(Departing {
                 name,
                 only_unsupported,
                 errors,
+                mismatches,
                 missing,
                 gaps,
             })),
@@ -276,7 +318,7 @@ impl CheckResult {
                 .is_some_and(|run| run.only_unsupported)
     }
 
-    /// This run's result less each error that `before`, the same run on the tree its change started from, finds too, and those errors as a result of their own: the result whole and none when this is no failed run of `before`'s stage or `before` finds none of its errors. A run left with no error and nothing missing passes.
+    /// This run's result less each error and mismatch that `before`, the same run on the tree its change started from, finds too, and those as a result of their own: the result whole and none when this is no failed run of `before`'s stage or `before` finds none of them. A mismatch is the same by its key, since a recording made again moves its line. A run left with no error, no mismatch and nothing missing passes.
     #[must_use]
     pub fn less_inherited(&self, before: &CheckResult) -> (CheckResult, Option<CheckResult>) {
         let (Called::Run(stage), Called::Run(earlier)) = (&self.call, &before.call) else {
@@ -288,25 +330,31 @@ impl CheckResult {
         };
         let (inherited, own): (Vec<String>, Vec<String>) =
             (departing.errors.iter().cloned()).partition(|error| was.errors.contains(error));
-        if stage != earlier || !self.outcome.failed() || inherited.is_empty() {
+        let (stood, new): (Vec<Mismatch>, Vec<Mismatch>) = (departing.mismatches.iter().cloned())
+            .partition(|mismatch| was.mismatches.iter().any(|had| had.key == mismatch.key));
+        let none_inherited = inherited.is_empty() && stood.is_empty();
+        if stage != earlier || !self.outcome.failed() || none_inherited {
             return (self.clone(), None);
         }
-        let outcome = if own.is_empty() && departing.missing.is_empty() {
-            CheckEnd::Passed
-        } else {
+        let own = Departing {
+            errors: own,
+            mismatches: new,
+            ..departing.clone()
+        };
+        let outcome = if own.fails() {
             CheckEnd::Failed
+        } else {
+            CheckEnd::Passed
         };
         let left = CheckResult {
             outcome,
-            departing: Some(Box::new(Departing {
-                errors: own,
-                ..departing.clone()
-            })),
+            departing: Some(Box::new(own)),
             ..self.clone()
         };
         let theirs = CheckResult {
             departing: Some(Box::new(Departing {
                 errors: inherited,
+                mismatches: stood,
                 missing: Vec::new(),
                 gaps: Vec::new(),
                 ..departing.clone()
@@ -460,10 +508,9 @@ impl CheckResult {
             && let Some(departing) = self
                 .departing
                 .as_deref()
-                .filter(|d| !d.errors.is_empty() || !d.missing.is_empty())
+                .filter(|departing| departing.fails())
         {
-            let balanced = interleave_error_categories(&departing.errors, &departing.missing);
-            return summarize_dedup_lines(&balanced, SUMMARY_MAX_LINES, "failure");
+            return summarize_dedup_lines(&departing.failures(true), SUMMARY_MAX_LINES, "failure");
         }
         let raw_owned = self.excerpt().to_string();
         let cleaned = strip_ansi(&raw_owned);
@@ -511,10 +558,9 @@ impl CheckResult {
         if let Some(departing) = self
             .departing
             .as_deref()
-            .filter(|d| !d.errors.is_empty() || !d.missing.is_empty())
+            .filter(|departing| departing.fails())
         {
-            let missing_slice: &[String] = if deferred { &[] } else { &departing.missing };
-            let kept = interleave_error_categories(&departing.errors, missing_slice);
+            let kept = departing.failures(!deferred);
             if kept.is_empty() {
                 return;
             }
@@ -522,6 +568,7 @@ impl CheckResult {
                 name: departing.name.clone(),
                 only_unsupported: departing.only_unsupported,
                 errors: kept,
+                mismatches: Vec::new(),
                 missing: Vec::new(),
                 gaps: Vec::new(),
             });
@@ -2252,8 +2299,10 @@ error: could not compile `fair-ties` (lib) due to 2 previous errors
         )
         .departing(
             "spec".parse().unwrap(),
-            Vec::new(),
-            vec!["missing observed result for vector `tied_roles#1`".to_owned()],
+            Departures {
+                missing: vec!["missing observed result for vector `tied_roles#1`".to_owned()],
+                ..Departures::default()
+            },
             Vec::new(),
             false,
         );
@@ -2278,8 +2327,11 @@ error: could not compile `fair-ties` (lib) due to 2 previous errors
         )
         .departing(
             "spec".parse().unwrap(),
-            vec!["vector `alpha#1` expected `20`, got `15`".to_owned()],
-            vec!["missing observed result for vector `tied_roles#1`".to_owned()],
+            Departures {
+                errors: vec!["vector `alpha#1` expected `20`, got `15`".to_owned()],
+                missing: vec!["missing observed result for vector `tied_roles#1`".to_owned()],
+                ..Departures::default()
+            },
             Vec::new(),
             false,
         );
@@ -2306,8 +2358,10 @@ error: could not compile `fair-ties` (lib) due to 2 previous errors
         )
         .departing(
             "spec".parse().unwrap(),
-            Vec::new(),
-            huge_missing,
+            Departures {
+                missing: huge_missing,
+                ..Departures::default()
+            },
             Vec::new(),
             false,
         );
@@ -2328,6 +2382,54 @@ error: could not compile `fair-ties` (lib) due to 2 previous errors
                 .len(),
             0
         );
+    }
+
+    fn mismatch(key: &str, line: &str) -> Mismatch {
+        Mismatch {
+            key: key.to_owned(),
+            line: format!("error[verify.trace_mismatch] trace line {line}"),
+        }
+    }
+
+    #[test]
+    fn a_mismatch_that_only_moved_its_line_was_there_before() {
+        let run = |mismatches: Vec<Mismatch>| {
+            let stage: StageKey = "3k9m2x7q/adapters".parse().unwrap();
+            CheckResult::of(
+                (Called::Run(stage), Some(Digest::of(b"tree"))),
+                CheckEnd::Failed,
+                Shown::Printed(String::new()),
+                BTreeMap::new(),
+            )
+            .departing(
+                "spec".parse().unwrap(),
+                Departures {
+                    mismatches,
+                    ..Departures::default()
+                },
+                Vec::new(),
+                false,
+            )
+        };
+        let before = run(vec![mismatch("lock", "3")]);
+
+        let (own, theirs) = run(vec![mismatch("lock", "7")]).less_inherited(&before);
+        assert_eq!(own.outcome(), CheckEnd::Passed);
+        assert!(theirs.unwrap().summary().contains("trace line 7"));
+
+        let more = run(vec![mismatch("lock", "7"), mismatch("open", "3")]);
+        let (own, theirs) = more.less_inherited(&before);
+        assert_eq!(own.outcome(), CheckEnd::Failed);
+        assert!(theirs.is_some());
+        let refused = CheckResult::failing(&[own], |_| false, |_| false).refusals();
+        let said = fair_base::Plainly(&refused[0]).to_string();
+        assert!(
+            said.contains("trace line 3") && !said.contains("trace line 7"),
+            "{said}"
+        );
+
+        let other = run(vec![mismatch("open", "3")]);
+        assert_eq!(other.less_inherited(&before), (other.clone(), None));
     }
 
     #[test]
@@ -2364,8 +2466,10 @@ error: could not compile `fair-ties` (lib) due to 2 previous errors
         )
         .departing(
             "spec".parse().unwrap(),
-            mixed_errors,
-            Vec::new(),
+            Departures {
+                errors: mixed_errors,
+                ..Departures::default()
+            },
             Vec::new(),
             false,
         );
@@ -2547,12 +2651,13 @@ error: could not compile `fair-ties` (lib) due to 2 previous errors
         )
         .departing(
             "ties".parse().unwrap(),
-            vec![
-                "error[verify.trace_mismatch] trace line A".to_owned(),
-                "error[verify.trace_mismatch] trace line A".to_owned(),
-                "error[verify.obligation_failed] obligation `r_one` failed".to_owned(),
-            ],
-            vec!["error[verify.coverage_missing] missing test".to_owned()],
+            Departures {
+                errors: vec![
+                    "error[verify.obligation_failed] obligation `r_one` failed".to_owned(),
+                ],
+                mismatches: ["one", "two"].map(|key| mismatch(key, "A")).into(),
+                missing: vec!["error[verify.coverage_missing] missing test".to_owned()],
+            },
             Vec::new(),
             false,
         );
