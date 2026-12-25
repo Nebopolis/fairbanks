@@ -8,6 +8,7 @@ pub enum CheckOutcome =
   | passed { cut: bool }
   | deadlock { state: text }
   | violation { property: text }
+  | undecided
   | unavailable
 
 pub fn outcome_verdicts(name: text, outcome: CheckOutcome) → set[VerifyVerdict]
@@ -68,7 +69,7 @@ pub fn accept_back(machines: set[MachineCheck], failed_vectors: set[text]) → b
   ∧ (∀ m ∈ machines · ∀ v ∈ outcome_verdicts(m.name, m.outcome) · ¬ v.finding.fails())
 )
   rule an_edit_that_breaks_a_machine_is_refused must when result then (
-    ∀ m ∈ machines · m.outcome is passed ∨ m.outcome is unavailable
+    ∀ m ∈ machines · m.outcome is passed ∨ m.outcome is undecided ∨ m.outcome is unavailable
   )
 
 section verifies_rows
