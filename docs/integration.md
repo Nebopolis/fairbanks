@@ -327,7 +327,7 @@ Set `VERSION` to the release you use. To run a [check your project declares](usa
 
 Adopting a crate gives it a design that `fairbanks` carries. This example adopts a small queue crate at the top of its repository.
 
-**1. Commit the crate.** The design check in step 3 needs a repository with a commit. If you come to step 3 without one, it gives no verdict:
+**1. Commit the crate.** In a repository that has no commit yet, the design check in step 3 gives no verdict:
 
 ```console
 $ fairbanks check design
@@ -345,30 +345,33 @@ The lift writes the public items as a design and ties each one to its code:
 
 ```fair
 # fair
+use std.world
 via deliver.code { path = "..", ties_only = true }
 pub const capacity: int = 8
 pub enum refused = full
 pub record Queue { etc }
+  via world.below
 pub effect Queue_push(this: Queue, job: text) → outside.std.result[none, refused] writes this
 pub fn Queue_len(this: Queue) → int
 ```
 
-**3. Check it.** The report lists what the lift left open:
+`etc` stands for the private field, which the lift leaves out. `via world.below` says that the code holds more than the record states.
+
+**3. Check it.** The lifted design passes. The gap says that nobody has compared the design with the code yet:
 
 ```console
 $ fairbanks check design
-design: failed
-warning[shapes.open_record] queue/queue.fair:5 queue.Queue: queue.Queue uses `etc` without `via wire` or `via observed`; list all fields on internal records
+design: passed
 gap[ties.unconfirmed] meta/ties.tsv: 5 ties never confirmed, so a change of the code there goes unsaid: `design confirm` records one
 Read 2 .fair files.
-0 errors, 1 warnings and 1 gaps. A warning fails this check, as it fails the CI's, and a gap fails nothing.
+0 errors, 0 warnings and 1 gaps. A warning fails this check, as it fails the CI's, and a gap fails nothing.
 ```
 
 **4. Confirm the ties.** Compare each node with its code first, because `confirm` does not compare them for you. `fairbanks design facts` prints what the code of a node holds:
 
 ```console
 $ fairbanks design facts design queue.capacity
-const queue.capacity e7p0yajx queue/queue.fair:3
+const queue.capacity e7p0yajx queue/queue.fair:4
 carries 8qcr2sqp:src/lib.rs CAPACITY: pub const CAPACITY: usize; value 8
 ```
 
@@ -417,9 +420,9 @@ These fields say how `fairbanks` treats the crate:
 | `owns` | empty | Outside symbols or dependencies that only this crate may use |
 
 > [!NOTE]
-> Without `ties_only`, a host's workers can write to the crate. If you do not want that yet, skip this step and keep `ties_only`. The ties still tell you when the code changes. You still need to list the fields of `Queue`, because the warning about the open record fails the check. Copy only the `pub record Queue` line from step 7, not its `via` line.
+> Without `ties_only`, a host's workers can write to the crate. If you do not want that yet, skip this step and keep `ties_only`. The ties still tell you when the code changes, and the design passes its check as it stands. You can then skip step 7 too.
 
-**7. State what the lift left open.** Here that is the queue's field with its limit, and what `Queue_len` returns. If you leave the function without a body, the check of an adopted crate fails:
+**7. State what the lift left open.** Here that is the queue's field with its limit, and what `Queue_len` returns. Replace `{ etc }` with the field and its limit, `{ jobs: list[text] } where length(jobs) ≤ capacity`. Then delete the line `via world.below`, because the record now states every field, and `use std.world`, because nothing else uses it. If you do not say what `Queue_len` returns, the check of an adopted crate fails:
 
 ```console
 $ fairbanks check design
