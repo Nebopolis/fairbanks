@@ -29,7 +29,7 @@ When `fair-driver` finishes a background run, inspect its status line:
 ## Open events and choices
 
 - `question`: Ask the user, then call `answer(id, text)`.
-- `decision` (`blast`, etc.) / `conflict` / `stuck`: Read the exact choices returned by `show(id)` (`continue`, `revert_edit`, `retry`, `start_over`, `drop`, `land_accepted`, `stop`, `wait`, etc.), present them to the user, and call `decide(decides, why)`.
+- `decision` (`blast`, etc.) / `conflict` / `stuck`: Call `show(id)`. Its `decides` lists each choice open now, as `decide` takes it. Present them to the user, and call `decide(decides, why)` with the one they pick. `start_over` also needs the `discard` token that `show` gives under `recovery` for the change.
 
 ## Design edits, reviews, and finishing
 

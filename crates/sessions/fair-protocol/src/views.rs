@@ -116,6 +116,9 @@ pub enum Details {
         event: Event,
         /// What it waits on.
         waits: EventWaits,
+        /// Each choice open on it now, as the `decides` that `decide` takes.
+        #[serde(default, skip_serializing_if = "<[_]>::is_empty")]
+        decides: Box<[crate::calls::Decides]>,
     },
     /// An event a compact dropped.
     Compacted(EventId),
@@ -143,6 +146,16 @@ pub enum Details {
 }
 
 impl Details {
+    /// The event `event`, which waits on `waits`, with each choice open on it.
+    #[must_use]
+    pub fn of_event(event: Event, waits: EventWaits) -> Details {
+        Details::Event {
+            decides: waits.offers(event.id()).into(),
+            event,
+            waits,
+        }
+    }
+
     /// What an event it shows waits on, none for any other kind.
     #[must_use]
     pub fn event_waits(&self) -> Option<&EventWaits> {
