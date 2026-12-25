@@ -107,7 +107,12 @@ pub record ItemKey { path: PlainSteps, symbol: SymbolText }
   )
 pub record ItemFacts { text: text }
 
-pub record ReadFile { path: RepoPath, hash: ShortHash, is_source: bool }
+pub opaque record ReadFile {
+  pub path: RepoPath,
+  pub hash: ShortHash,
+  pub is_source: bool,
+  placement: Placement
+} where is_source ⇔ placement is source
   pub op find(self, name: Cell) → ReadItem? = (
     match self.is_source
     | true → (
@@ -213,7 +218,7 @@ pub record CodeItem {
 } where (
   (kind = ItemKind.test ⇒ test)
   ∧ (kind ∈ { ItemKind.use_, ItemKind.other } ⇒ symbol = none)
-  ∧ (signature ≠ none ⇔ kind ∈ ItemKind.bodied)
+  ∧ (signature ≠ none ⇒ kind ∈ ItemKind.bodied ∧ ¬ macro_generated)
   ∧ (has_body ⇒ kind ∈ ItemKind.bodied)
   ∧ (test ⇒ (∀ m ∈ members · m.test))
 )
@@ -236,6 +241,9 @@ pub opaque record CodeIndex {
   · e.from ∈ items ∧ (match e.to | EdgeTarget.item { @key } → key ∈ items ∧ key ≠ e.from | _ → true)
 )
   pub op joined(self, outside: Outside) → CodeIndex = joined_index(self, outside)
+    rule a_join_keeps_the_calls_it_could_not_resolve must then (
+      ∀ item ∈ ItemKey · result.unresolved_calls(item) = self.unresolved_calls(item)
+    )
   pub op item_references(self) → set[(ItemKey, ItemKey)] = item_references(self.edges)
   pub op referring_items(self, to: ItemKey) → set[ItemKey] = (
     each e ∈ self.edges where e.to = EdgeTarget.item { key = to } · e.from
@@ -254,6 +262,9 @@ pub opaque record CodeSurface {
   owners: map[ItemKey, Owner],
   pub index: CodeIndex
 }
+  pub op package(self, dir: RepoDir) → Package? = first(
+    each package ∈ self.packages where package.dir = dir · package
+  )
   pub op package_of(self, path: RepoPath) → Package? = nearest_package(self.packages, path)
   pub op rust_library(self, item: ItemKey, named: Named) → bool = (
     match (named, self.package_of(RepoPath { steps = item.path }))
@@ -275,6 +286,16 @@ pub opaque record CodeSurface {
     rule a_carried_type_is_declared_whatever_the_build must when result ≠ none then carries(
       self.index.code,
       result
+    )
+    rule only_a_receiver_leads_to_another_type must when result ≠ none ∧ result ≠ item then (
+      lookup(self.owners, item) is Owner.receiver
+    )
+    rule a_method_of_a_declared_type_carries_that_type must then (
+      match (self.index.code.unconditional_item(item), lookup(self.owners, item))
+      | (@found, Owner.receiver { @type_of, etc }) when (
+        found ≠ none ∧ ¬ carries(self.index.code, item) ∧ carries(self.index.code, type_of)
+      ) → result = type_of
+      | _ → true
     )
     rule a_declared_type_carries_itself must when carries(self.index.code, item) then result = item
   pub op named(self, item: ItemKey, path: list[text]) → Named = (

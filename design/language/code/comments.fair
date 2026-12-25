@@ -17,7 +17,6 @@ fn text_of(file: ReadFile) → text ∈ text
 fn slices_agree(mine_text: text, mine: SliceHash, other_text: text, other: SliceHash) → bool = (
   mine = other ∧ (¬ mine.broken ∨ mine_text = other_text)
 )
-  rule a_file_agrees_with_itself must when mine_text = other_text ∧ mine = other then result
   rule a_broken_slice_agrees_only_with_its_own_text must when mine.broken ∧ result then (
     mine_text = other_text
   )
@@ -99,7 +98,7 @@ pub enum HygieneKind = unsafe_ | suppression | panic | silent_drop | glob_export
     | HygieneKind.glob_export → "glob_export"
 pub record HygieneSite { kind: HygieneKind, line: (int where self ≥ 1), detail: text }
 pub fn hygiene(file: ReadFile) → list[HygieneSite] ∈ list[HygieneSite] where (
-  slice_of(file, SourceSlice.production) = slice_of(file, SourceSlice.test) ⇒ self = []
+  match file.placement | Placement.source { @place } when ¬ place.in_test_mod → true | _ → self = []
 )
 pub record KeptCitation { line: (int where self ≥ 1), cited: text }
 

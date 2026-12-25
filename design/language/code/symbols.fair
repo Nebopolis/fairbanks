@@ -46,8 +46,12 @@ fn is_one_step(step: SymbolStep) → bool ∈ bool where (
       ⇒ (
         name.head ≠ ""
         ∧ ¬ starts_with(name.head, "impl ")
-        ∧ ¬ (starts_with(name.head, "<") ∧ strings.ends_with(name.word(), ">"))
-        ∧ ¬ strings.ends_with(name.word(), "!")
+        ∧ ¬ (
+          starts_with(name.head, "<")
+          ∧ strings.ends_with(name.word(), ">")
+          ∧ strings.contains(name.word(), " as ")
+        )
+        ∧ (name.word() = "!" ∨ ¬ strings.ends_with(name.word(), "!"))
       )
     )
   )

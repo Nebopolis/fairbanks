@@ -9,10 +9,32 @@ section files_read_for_their_names
 enum FileFormat = proto | json | outline { language: OutlineLanguage } | plain
 enum OutlineLanguage = python | java | kotlin | cpp | type_script | tsx
 
+const extensions_read: set[text] = {
+  "rs",
+  "proto",
+  "json",
+  "py",
+  "pyi",
+  "java",
+  "kt",
+  "kts",
+  "cpp",
+  "cc",
+  "cxx",
+  "c++",
+  "hpp",
+  "hh",
+  "hxx",
+  "h",
+  "ts",
+  "mts",
+  "cts",
+  "tsx"
+}
 fn extension_of(path: RepoPath) → text? ∈ text? where (
   (self ≠ none ⇒ strings.ends_with(path.steps, "." ++ self))
   ∧ (
-    ∀ ext ∈ { "rs", "proto", "json" }
+    ∀ ext ∈ extensions_read
     · (
       strings.ends_with(path.steps, "." ++ ext)
       ∧ ¬ strings.ends_with(path.steps, "/." ++ ext)

@@ -25,9 +25,12 @@ enum RefTarget =
 
 fn references_of(item: CodeItem) → list[CodeRef] ∈ list[CodeRef]
   via observed.observed { of = parser }
-fn meaning(index: CodeIndex, key: ItemKey, ref: CodeRef) → RefTarget ∈ RefTarget where (
-  match self | RefTarget.items { @keys } → keys ⊆ index.items | _ → true
-)
+fn meaning(
+  code: CodeFiles,
+  items: set[ItemKey],
+  key: ItemKey,
+  ref: CodeRef
+) → RefTarget ∈ RefTarget where match self | RefTarget.items { @keys } → keys ⊆ items | _ → true
 
 fn kinds_given(ref: CodeRef, target: RefTarget) → set[EdgeKind]
   | _, RefTarget.unresolved → {}
@@ -130,7 +133,7 @@ fn edges_read(index: CodeIndex, key: ItemKey) → set[IndexEdge] = (
   | @item → sets.union_all(
     each ref ∈ sets.set_of(references_of(item))
     · (
-      match meaning(index, key, ref)
+      match meaning(index.code, index.items, key, ref)
       | @target → sets.union_all(
         each kind ∈ kinds_given(ref, target)
         · each to ∈ ends_of(target) · IndexEdge { from = key, to, kind }
@@ -147,7 +150,10 @@ fn unresolved_calls(index: CodeIndex, key: ItemKey) → set[text] = (
   | none → {}
   | @item → sets.union_all(
     each ref ∈ sets.set_of(references_of(item))
-    where ref.shape = RefShape.method ∧ meaning(index, key, ref) = RefTarget.unresolved
+    where (
+      ref.shape = RefShape.method
+      ∧ meaning(index.code, index.items, key, ref) = RefTarget.unresolved
+    )
     · match nth(ref.path, length(ref.path) - 1) | none → {} | @name → { name }
   )
 )

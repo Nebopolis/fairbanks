@@ -43,9 +43,7 @@ fn source_item(file: ReadFile, item: CodeItem) → ReadItem? = (
 section what_moves_a_fingerprint
 
 pub record Fingerprint { shape: ShortHash, body: ShortHash }
-  op hash(self) → ShortHash = stream_hash(
-    [CodeToken.written { text = self.shape.hex }, CodeToken.written { text = self.body.hex }]
-  )
+  op hash(self) → ShortHash = text_hash(self.shape.hex ++ "." ++ self.body.hex)
 
 enum CodeToken = written { text: text } | local { nth: NonNeg } | own_name
 enum Lexeme = code { token: CodeToken } | comment | layout | attribute | qualifier
@@ -54,7 +52,24 @@ fn code_tokens(lexemes: list[Lexeme]) → list[CodeToken]
   | [] → []
   | [Lexeme.code { @token }, ...@rest] → [token] ++ code_tokens(rest)
   | [_, ...@rest] → code_tokens(rest)
-fn stream_hash(tokens: list[CodeToken]) → ShortHash ∈ ShortHash
+fn text_hash(raw: text) → ShortHash ∈ ShortHash
+fn wide_hash(raw: text) → ShortHash ∈ ShortHash
+const token_end: (text where length(self) = 1) ∈ text
+fn stream_text(tokens: list[CodeToken]) → text
+  | [] → ""
+  | [CodeToken.written { @text }, ...@rest] → text ++ token_end ++ stream_text(rest)
+  | [CodeToken.local { @nth }, ...@rest] → (
+    "$" ++ strings.decimal(nth) ++ token_end ++ stream_text(rest)
+  )
+  | [CodeToken.own_name, ...@rest] → "$" ++ token_end ++ stream_text(rest)
+rule tokens_joined_are_not_one_token must then (
+  ∀ a, b ∈ text
+  · (
+    stream_text([CodeToken.written { text = a }, CodeToken.written { text = b }])
+    ≠ stream_text([CodeToken.written { text = a ++ b }])
+  )
+)
+fn stream_hash(tokens: list[CodeToken]) → ShortHash = wide_hash(stream_text(tokens))
 fn fingerprint_of(head: list[Lexeme], rest: list[Lexeme]) → Fingerprint = Fingerprint {
   shape = stream_hash(code_tokens(head)),
   body = stream_hash(code_tokens(rest))
@@ -75,9 +90,11 @@ pub fn reflow_hash(item: CodeItem) → ShortHash = (
   | false → stream_hash(reflowed(code_tokens(head_of(item) ++ rest_of(item))))
 )
 fn head_of(item: CodeItem) → list[Lexeme] ∈ list[Lexeme]
+  via observed.observed { of = parser }
 fn rest_of(item: CodeItem) → list[Lexeme] ∈ list[Lexeme] where (
   item.macro_generated ∨ item.fingerprint = fingerprint_of(head_of(item), self)
 )
+  via observed.observed { of = parser }
 
 section who_may_name_an_item
 
@@ -95,7 +112,7 @@ pub enum Visibility = public | crate_ | restricted { limit: Limit } | private
     | Visibility.restricted { limit = Limit.below { @steps } } → within_first(own, from, steps)
   )
 fn within_first(own: list[text], from: list[text], steps: int) → bool = (
-  match steps ≤ 0 | true → true | false → take(from, steps) = take(own, steps)
+  match steps ≤ 0 | true → true | false → take(from, length(take(own, steps))) = take(own, steps)
 )
 pub rule an_items_own_module_may_always_name_it must then (
   ∀ visibility ∈ Visibility · ∀ own ∈ list[text] · visibility.reaches(own, own)
@@ -106,13 +123,17 @@ section names_in_a_case
 pub enum NameCase = snake | pascal | upper
   pub op ident(self, name: text) → text = cased(self, name)
   pub op to_name(self, ident: text) → text? = (
-    match cased(self, cased(NameCase.snake, ident)) = ident
+    match (
+      cased(self, cased(NameCase.snake, ident)) = ident
+      ∧ is_design_name(cased(NameCase.snake, ident))
+    )
     | true → cased(NameCase.snake, ident)
     | false → none
   )
     rule a_name_given_is_written_back_as_the_identifier must when result ≠ none then (
       self.ident(result) = ident
     )
+fn is_design_name(name: text) → bool ∈ bool where (name = "" ⇒ ¬ self) ∧ (self ⇒ is_word(name))
 fn cased(case: NameCase, name: text) → text ∈ text where (
   (case = NameCase.pascal ⇒ ¬ strings.contains(self, "_"))
   ∧ (case ≠ NameCase.pascal ⇒ cased(case, self) = self)
@@ -132,6 +153,9 @@ pub opaque record CasedKinds { kinds: list[ItemKind], case: NameCase } where (
   via reject { kind = compile_fail }
 
 section what_an_item_states
+
+pub record CodeIdent { text: text }
+pub record CodePath { segments: list[CodeIdent] }
 
 pub enum CodeType =
   | path { path: TypePath }

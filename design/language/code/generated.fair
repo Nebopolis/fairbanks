@@ -8,6 +8,8 @@ section items_a_macro_writes
 
 enum MacroScope = crate_ { krate: CrateName } | crate_exported | sibling_module { stem: text }
 record MacroDef { file: RepoPath, name: text, exported: bool, test: bool, traits: list[text] }
+enum CalledFrom = nowhere | path { head: text } | own_root | own_module { stem: text }
+record MacroCall { name: text, from: CalledFrom }
 record ScopedMacroDef { scope: MacroScope, def: MacroDef }
 
 fn from_dependency(krate: CrateName, defs: list[MacroDef]) → list[ScopedMacroDef] = (
@@ -15,25 +17,32 @@ fn from_dependency(krate: CrateName, defs: list[MacroDef]) → list[ScopedMacroD
   where def.exported ∧ ¬ def.test
   · ScopedMacroDef { scope = MacroScope.crate_ { krate }, def }
 )
-fn from_siblings(reading: RepoPath, stem: text, defs: list[MacroDef]) → list[ScopedMacroDef] = (
+fn from_siblings(reading: RepoPath, own: CrateName?, stem: text, defs: list[MacroDef]) → list[
+  ScopedMacroDef
+] = flatten(
   each def ∈ defs
   where def.file ≠ reading ∧ ¬ def.test
-  · ScopedMacroDef {
-    scope = (
-      match def.exported
-      | true → MacroScope.crate_exported
-      | false → MacroScope.sibling_module { stem }
-    ),
-    def
-  }
+  · (
+    match def.exported
+    | true → (
+      (
+        match own
+        | none → []
+        | @krate → [ScopedMacroDef { scope = MacroScope.crate_ { krate }, def }]
+      )
+      ++ [ScopedMacroDef { scope = MacroScope.crate_exported, def }]
+    )
+    | false → [ScopedMacroDef { scope = MacroScope.sibling_module { stem }, def }]
+  )
 )
 fn macros_offered(
   reading: RepoPath,
+  own: CrateName?,
   siblings: list[(text, list[MacroDef])],
   dependencies: list[(CrateName, list[MacroDef])]
 ) → list[ScopedMacroDef] = (
   flatten(each dependency ∈ dependencies · from_dependency(dependency.0, dependency.1))
-  ++ flatten(each sibling ∈ siblings · from_siblings(reading, sibling.0, sibling.1))
+  ++ flatten(each sibling ∈ siblings · from_siblings(reading, own, sibling.0, sibling.1))
 )
 rule only_shipped_macros_are_offered must then (
   ∀ reading ∈ RepoPath
@@ -42,7 +51,7 @@ rule only_shipped_macros_are_offered must then (
     · (
       ∀ dependencies ∈ list[(CrateName, list[MacroDef])]
       · (
-        ∀ scoped ∈ macros_offered(reading, siblings, dependencies)
+        ∀ scoped ∈ macros_offered(reading, none, siblings, dependencies)
         · (
           ¬ scoped.def.test
           ∧ (scoped.def.exported ∨ scoped.scope is sibling_module)
@@ -52,13 +61,69 @@ rule only_shipped_macros_are_offered must then (
     )
   )
 )
-fn macro_called(name: text, own: list[MacroDef], offered: list[ScopedMacroDef]) → MacroDef? = (
-  match first(each def ∈ own where def.name = name · def)
-  | none → (match offered_as(name, offered) | [@one] → one | _ → none)
-  | @mine → mine
+fn offered_as(name: text, offered: list[ScopedMacroDef]) → list[ScopedMacroDef] = (
+  each scoped ∈ offered where scoped.def.name = name · scoped
 )
-fn offered_as(name: text, offered: list[ScopedMacroDef]) → list[MacroDef] = (
-  each scoped ∈ offered where scoped.def.name = name · scoped.def
+fn offered_in(scope: MacroScope, offered: list[ScopedMacroDef]) → list[MacroDef] = (
+  each scoped ∈ offered where scoped.scope = scope · scoped.def
+)
+fn siblings_of(offered: list[ScopedMacroDef]) → list[MacroDef] = (
+  each scoped ∈ offered where scoped.scope is sibling_module · scoped.def
+)
+fn crates_of(offered: list[ScopedMacroDef]) → list[ScopedMacroDef] = (
+  each scoped ∈ offered where scoped.scope is crate_ · scoped
+)
+fn from_head(head: text, offered: list[ScopedMacroDef]) → list[MacroDef] = (
+  each scoped ∈ crates_of(offered) where crate_text(scoped) = head · scoped.def
+)
+fn named_so(name: text, own: list[MacroDef]) → list[MacroDef] = (
+  each def ∈ own where def.name = name · def
+)
+fn the_only_sibling(offered: list[ScopedMacroDef]) → list[MacroDef] = (
+  match siblings_of(offered) | [@one] → [one] | _ → []
+)
+fn the_only_crate(offered: list[ScopedMacroDef]) → list[MacroDef] = (
+  match crates_of(offered)
+  | [] → the_only_sibling(offered)
+  | [@one, ...@rest] → (
+    match (∀ other ∈ rest · other.scope = one.scope)
+    | true → offered_in(one.scope, offered)
+    | false → []
+  )
+)
+fn macros_called(call: MacroCall, own: list[MacroDef], offered: list[ScopedMacroDef]) → list[
+  MacroDef
+] = (
+  match (call.from, named_so(call.name, own))
+  | (CalledFrom.path { @head }, _) → (
+    match from_head(head, offered_as(call.name, offered))
+    | [] → offered_in(MacroScope.sibling_module { stem = head }, offered_as(call.name, offered))
+    | @theirs → theirs
+  )
+  | (CalledFrom.own_module { @stem }, @mine) when (
+    offered_in(MacroScope.sibling_module { stem }, offered_as(call.name, offered)) = []
+  ) → nearest_own(mine, offered_as(call.name, offered))
+  | (CalledFrom.own_module { @stem }, _) → offered_in(
+    MacroScope.sibling_module { stem },
+    offered_as(call.name, offered)
+  )
+  | (CalledFrom.own_root, @mine) → nearest_own(mine, offered_as(call.name, offered))
+  | (CalledFrom.nowhere, @mine) → nearest_bare(mine, offered_as(call.name, offered))
+)
+fn nearest_bare(mine: list[MacroDef], named: list[ScopedMacroDef]) → list[MacroDef] = (
+  match (mine, offered_in(MacroScope.crate_exported, named))
+  | ([], []) → the_only_crate(named)
+  | ([], @exported) → exported
+  | _ → mine
+)
+fn nearest_own(mine: list[MacroDef], named: list[ScopedMacroDef]) → list[MacroDef] = (
+  match (mine, offered_in(MacroScope.crate_exported, named))
+  | ([], []) → the_only_sibling(named)
+  | ([], @exported) → exported
+  | _ → mine
+)
+fn crate_text(scoped: ScopedMacroDef) → text = (
+  match scoped.scope | MacroScope.crate_ { @krate } → krate.rust | _ → ""
 )
 fn impls_written(target: text, called: MacroDef) → list[CodeItem] ∈ list[CodeItem] where (
   length(self) ≤ length(called.traits)
@@ -66,17 +131,47 @@ fn impls_written(target: text, called: MacroDef) → list[CodeItem] ∈ list[Cod
 )
 fn generated_items(
   target: text,
-  name: text,
+  call: MacroCall,
   own: list[MacroDef],
   offered: list[ScopedMacroDef]
-) → list[CodeItem] = (
-  match macro_called(name, own, offered) | none → [] | @called → impls_written(target, called)
+) → list[CodeItem] = flatten(
+  each called ∈ macros_called(call, own, offered) · impls_written(target, called)
 )
-rule a_macro_two_crates_offer_writes_nothing must then (
-  ∀ target, name ∈ text
+rule what_a_macro_call_writes_is_marked_as_generated must then (
+  ∀ target ∈ text
+  · (
+    ∀ call ∈ MacroCall
+    · (
+      ∀ def ∈ MacroDef
+      · (
+        def.name = call.name ∧ call.from = CalledFrom.nowhere
+        ⇒ (∀ item ∈ generated_items(target, call, [def], []) · item.macro_generated)
+      )
+    )
+  )
+)
+rule a_bare_call_two_crates_answer_names_no_macro must then (
+  ∀ name ∈ text
   · (
     ∀ a, b ∈ ScopedMacroDef
-    · a.def.name = name ∧ b.def.name = name ⇒ generated_items(target, name, [], [a, b]) = []
+    · (
+      a.def.name = name
+      ∧ b.def.name = name
+      ∧ a.scope is crate_
+      ∧ b.scope is crate_
+      ∧ a.scope ≠ b.scope
+      ⇒ macros_called(MacroCall { name, from = CalledFrom.nowhere }, [], [a, b]) = []
+    )
+  )
+)
+rule a_crates_own_exported_macro_wins_over_a_dependencys must then (
+  ∀ name ∈ text
+  · (
+    ∀ a, b ∈ ScopedMacroDef
+    · (
+      a.def.name = name ∧ b.def.name = name ∧ a.scope is crate_exported ∧ b.scope is crate_
+      ⇒ macros_called(MacroCall { name, from = CalledFrom.nowhere }, [], [b, a]) = [a.def]
+    )
   )
 )
 

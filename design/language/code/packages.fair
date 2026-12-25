@@ -43,7 +43,11 @@ pub opaque record InPackage { dirs: list[text], stem: text, rust: bool }
       · (
         match nth(self.rust_module(), length(self.rust_module()) - 1)
         | none → false
-        | @name → declarer.child_file(name) ∈ { self, self.module_alternative() }
+        | @name → (
+          declarer.child_file(name) ∈ { self, self.module_alternative() }
+          ∨ first(declarer.dirs) = "examples"
+          ∨ take(declarer.dirs, 2) = ["src", "bin"]
+        )
       )
     )
   pub op module_alternative(self) → InPackage? = (
@@ -67,7 +71,7 @@ pub opaque record InPackage { dirs: list[text], stem: text, rust: bool }
   )
 
 fn own_step(file: InPackage) → list[text] = (
-  match (file.dirs = ["src"] ∧ file.stem ∈ { "lib", "main" }) ∨ file.stem = "mod"
+  match (file.rust ∧ file.dirs = ["src"] ∧ file.stem ∈ { "lib", "main" }) ∨ file.stem = "mod"
   | true → []
   | false → [file.stem]
 )
@@ -152,7 +156,7 @@ pub opaque record Manifest {
   depends: list[Dependency] = [],
   lints: list[Lint]?,
   workspace_lints: list[Lint] = [],
-  pub edition: text? = none,
+  pub edition: text?,
   pub has_lib_target: bool = false
 }
   pub op crate_name(self) → CrateName? = (
@@ -207,8 +211,11 @@ fn marks_of(manifest: Manifest) → set[BuildEntry] = (
 section how_a_manifest_is_rewritten
 
 pub opaque record ManifestText { depends: list[Dependency], members: list[RepoDir] }
-  pub op standalone_package(path_deps: map[CrateName, RepoDir]) → ManifestText = ManifestText {
-    depends = missing_dependencies([], path_deps),
+  pub op standalone_package(
+    path_deps: map[CrateName, RepoDir],
+    registry_deps: list[(CrateName, text)]
+  ) → ManifestText = ManifestText {
+    depends = missing_dependencies([], path_deps) ++ from_a_registry(registry_deps),
     members = []
   }
   pub op set_members(self, members: list[RepoDir]) writes self.members
@@ -219,6 +226,18 @@ pub opaque record ManifestText { depends: list[Dependency], members: list[RepoDi
       = placed_dependencies(self.depends, deps) ++ missing_dependencies(self.depends, deps)
     )
 
+fn from_a_registry(versions: list[(CrateName, text)]) → list[Dependency] = (
+  each entry ∈ versions
+  · Dependency {
+    table = DependencyTable.dependencies,
+    target = none,
+    key = entry.0.rust,
+    package = entry.0,
+    path = none,
+    registry = true,
+    rest = entry.1
+  }
+)
 fn placed_dependencies(depends: list[Dependency], deps: map[CrateName, RepoDir]) → list[
   Dependency
 ] = (
@@ -233,6 +252,14 @@ fn given_a_path(d: Dependency, depends: list[Dependency], deps: map[CrateName, R
   ∧ d.target = none
   ∧ lookup(deps, d.package) ≠ none
   ∧ ¬ taken_from_a_path(depends, d.package)
+  ∧ (
+    d
+    = first(
+      each e ∈ depends
+      where e.table = DependencyTable.dependencies ∧ e.target = none ∧ e.package = d.package
+      · e
+    )
+  )
 )
 fn missing_dependencies(depends: list[Dependency], deps: map[CrateName, RepoDir]) → list[
   Dependency
@@ -249,6 +276,11 @@ fn missing_dependencies(depends: list[Dependency], deps: map[CrateName, RepoDir]
   )
   ∧ (
     ∀ krate ∈ sets.keys(deps) · taken_from_a_path(depends, krate) ∨ (∃ d ∈ self · d.package = krate)
+  )
+  ∧ sets.distinct(each d ∈ self · d.package)
+  ∧ (
+    ∀ d ∈ self
+    · ∀ old ∈ depends · given_a_path(old, depends, deps) ∧ old.package = d.package ⇒ d.key = old.key
   )
 )
 fn taken_from_a_path(depends: list[Dependency], krate: CrateName) → bool = (

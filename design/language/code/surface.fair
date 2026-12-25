@@ -51,6 +51,14 @@ fn filled(
     )
   )
 
+rule a_name_once_read_is_kept must then (
+  ∀ read, outside ∈ map[(ItemKey, list[text]), Named]
+  · (
+    ∀ at ∈ sets.keys(read)
+    · lookup(read, at) ≠ Named.unread ⇒ lookup(filled(read, outside), at) = lookup(read, at)
+  )
+)
+
 section the_type_a_method_belongs_to
 
 enum Owner =
@@ -68,10 +76,12 @@ fn owner_given(type_of: ItemKey, signature: CodeSignature) → Owner = (
 )
 fn owner_fits(code: CodeFiles, method: ItemKey, owner: Owner) → bool = (
   match owner
+  | @held when held ≠ Owner.unavailable ∧ in_a_trait_impl(method) → false
   | Owner.unavailable → true
   | Owner.factory { @type_of } → owner_from(type_of, signature_at(code, method)) = owner
   | Owner.receiver { @type_of, etc } → owner_from(type_of, signature_at(code, method)) = owner
 )
+fn in_a_trait_impl(method: ItemKey) → bool = Symbol { text = method.symbol }.in_trait_impl()
 fn owner_from(type_of: ItemKey, signature: CodeSignature?) → Owner = (
   match signature | none → Owner.unavailable | @known → owner_given(type_of, known)
 )
@@ -112,22 +122,6 @@ fn path_in_crate(package: RepoDir, key: ItemKey) → text? = (
 
 section what_a_reader_of_a_surface_relies_on
 
-pub rule a_name_once_read_is_kept must then (
-  ∀ surface ∈ CodeSurface
-  · (
-    ∀ outside ∈ Outside
-    · (
-      ∀ item ∈ ItemKey
-      · (
-        ∀ path ∈ list[text]
-        · (
-          surface.named(item, path) ≠ Named.unread
-          ⇒ surface.joined(outside).named(item, path) = surface.named(item, path)
-        )
-      )
-    )
-  )
-)
 pub rule a_file_belongs_to_the_nearest_package_around_it must then (
   ∀ packages ∈ list[Package]
   · (

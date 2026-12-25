@@ -2,7 +2,19 @@
 use std.graph
 use std.observed
 use std.sets
-use facts { CallPaths, LiftIndex }
+use facts { at_most }
+use facts {
+  ArgPlace,
+  CallFact,
+  CallPaths,
+  Compile,
+  FieldStep,
+  FnBody,
+  ItemRef,
+  LiftIndex,
+  MAX_DEPTH
+}
+use facts { ParamPath, Pos }
 use language.base { CrateName, RepoPath }
 
 section edges_between_items
@@ -69,17 +81,17 @@ pub rule a_const_function_never_acts must then (
 
 section what_the_compiler_read_of_bodies
 
-record ParamPlace { param: NonNeg, fields: list[text] }
+record ParamPlace { param: NonNeg, fields: list[FieldStep] }
   op holds(self, other: ParamPlace) → bool = (
     self.param = other.param ∧ take(other.fields, length(self.fields)) = self.fields
   )
 record CallBlock { call: int?, returns: bool, residual: bool, next: set[int] }
 record Call { to: EdgeTarget, paths: CallPaths, tried: bool }
-record Lent { callee: ItemKey?, param: NonNeg, place: ParamPlace }
+record Lent { callee: ItemKey?, param: NonNeg, place: ParamPlace, exact: bool }
 record JoinedBody {
   calls: list[Call],
   blocks: list[CallBlock],
-  lent: list[Lent],
+  lent: set[Lent],
   written: set[ParamPlace]
 }
 
@@ -113,6 +125,23 @@ pub opaque record CompiledBodies { bodies: map[ItemKey, JoinedBody], unread: set
         )
       )
     )
+    rule a_body_with_no_blocks_makes_what_its_strongest_call_makes must then (
+      match lookup(self.bodies, body)
+      | @joined when joined ≠ none ∧ joined.blocks = [] → (
+        (
+          ∀ call ∈ joined.calls
+          · (
+            match call_step(self, call, target, through)
+            | none → true
+            | @step → result ≠ none ∧ at_most(step, result)
+          )
+        )
+        ∧ (
+          result = none ∨ (∃ call ∈ joined.calls · call_step(self, call, target, through) = result)
+        )
+      )
+      | _ → true
+    )
     rule only_a_target_some_call_reaches_is_made must when result ≠ none then (
       target ∈ graph.reach(call_edges(CodeBodies.compiled { bodies = self }), { body })
     )
@@ -143,6 +172,7 @@ fn helper_edges(bodies: CompiledBodies, through: set[ItemKey]) → set[graph.edg
   each e ∈ call_edges(CodeBodies.compiled { bodies }) where e.to ∈ through · e
 )
 
+pub enum CodeBodiesKind = unread | mentioned | compiled
 pub enum CodeBodies = unread | mentioned | compiled { bodies: CompiledBodies }
   op writes_slot(self, item: ItemKey, slot: int) → bool = (
     match self
@@ -178,11 +208,17 @@ pub rule a_body_nobody_read_may_write must then (
   )
 )
 
-const place_depth: int = 4
-fn written_through(lent: Lent, below: list[text]) → ParamPlace = ParamPlace {
-  param = lent.place.param,
-  fields = take(lent.place.fields ++ below, place_depth)
-}
+fn written_through(lent: Lent, below: list[FieldStep]) → ParamPlace = (
+  match lent.exact
+  | true → ParamPlace {
+    param = lent.place.param,
+    fields = take(lent.place.fields ++ below, MAX_DEPTH)
+  }
+  | false → lent.place
+)
+  rule a_part_the_driver_does_not_name_counts_as_the_whole_place must when ¬ lent.exact then (
+    result = lent.place
+  )
 fn covered(written: set[ParamPlace], place: ParamPlace) → bool = (
   ∃ held ∈ written · held.holds(place)
 )
@@ -241,6 +277,16 @@ fn callee_makes(
   | EdgeTarget.item { @key } when key = target → CallPaths.always
   | EdgeTarget.item { @key } when key ∈ through → bodies.made(key, target, through)
   | _ → none
+)
+fn call_step(
+  bodies: CompiledBodies,
+  call: Call,
+  target: ItemKey,
+  through: set[ItemKey]
+) → CallPaths? = (
+  match callee_makes(bodies, call, target, through)
+  | none → none
+  | @inner → call.paths.followed(call.tried, inner)
 )
 fn blocks_making(
   bodies: CompiledBodies,
@@ -350,25 +396,155 @@ fn outside_edges(index: CodeIndex, outside: Outside) → set[IndexEdge] ∈ set[
     e.from ∈ index.items
     ∧ (match e.to | EdgeTarget.item { @key } → key ∈ index.items ∧ key ≠ e.from | _ → true)
     ∧ (e.kind = EdgeKind.refers ∨ (e.kind = EdgeKind.implements ∧ outside is rustc))
+    ∧ (match outside | Outside.rustc { index = @lift } → self = lift_edges(index, lift) | _ → true)
   )
 )
-pub component compiler
-  via observed.outside
-fn body_read(lift: LiftIndex, item: ItemKey) → JoinedBody? ∈ JoinedBody?
-  via observed.observed { of = compiler }
-fn writes_only_its_own_and_what_it_lends(body: JoinedBody, own: set[ParamPlace]) → bool = (
+fn lift_edges(index: CodeIndex, lift: LiftIndex) → set[IndexEdge] = sets.union_all(
+  each compile ∈ sets.set_of(lift.compiles)
+  · (
+    sets.union_all(
+      each name ∈ sets.set_of(compile.names)
+      where name.origin.is_written()
+      · edge_between(
+        holder_at(index, name.at),
+        item_meant(index, match name.trait_item | none → name.to | @of_trait → of_trait),
+        EdgeKind.refers
+      )
+    )
+    ∪ sets.union_all(
+      each held ∈ sets.set_of(compile.implements)
+      where held.origin.is_in_source()
+      · edge_between(
+        item_around(index, held.at),
+        item_meant(index, held.trait_item),
+        EdgeKind.implements
+      )
+    )
+    ∪ sets.union_all(
+      each held ∈ sets.set_of(compile.impls)
+      where held.origin.is_in_source()
+      · edge_between(
+        item_around(index, held.at),
+        item_meant(index, held.of_trait),
+        EdgeKind.implements
+      )
+    )
+  )
+)
+fn edge_between(from: ItemKey?, to: EdgeTarget?, kind: EdgeKind) → set[IndexEdge] = (
+  match (from, to)
+  | (@a, @b) when a ≠ none ∧ b ≠ none ∧ b ≠ EdgeTarget.item { key = a } → {
+    IndexEdge { from = a, to = b, kind }
+  }
+  | _ → {}
+)
+  rule an_edge_never_goes_to_the_item_it_starts_from must then (
+    ∀ e ∈ result · e.to ≠ EdgeTarget.item { key = e.from } ∧ e.kind = kind
+  )
+fn holder_at(index: CodeIndex, at: Pos) → ItemKey? ∈ ItemKey? where self = none ∨ self ∈ index.items
+fn item_around(index: CodeIndex, at: Pos) → ItemKey? ∈ ItemKey? where (
+  self = none ∨ self ∈ index.items
+)
+fn item_meant(index: CodeIndex, item: ItemRef) → EdgeTarget? ∈ EdgeTarget? where (
+  match self
+  | none → item.is_repository()
+  | EdgeTarget.item { @key } → item.is_repository() ∧ key ∈ index.items
+  | EdgeTarget.external { @krate } → krate = item.krate()
+)
+fn holds_a_body(code: CodeFiles, key: ItemKey) → bool = (
+  match code.item(key) | none → false | @item → item.kind ∈ ItemKind.bodied
+)
+fn call_read(index: CodeIndex, call: CallFact) → Call? = (
+  match item_meant(index, call.to)
+  | none → none
+  | EdgeTarget.item { @key } when ¬ holds_a_body(index.code, key) → none
+  | @to → Call { to, paths = call.callee_paths, tried = call.tried }
+)
+fn lends_read(index: CodeIndex, call: CallFact) → set[Lent] = sets.union_all(
+  each param ∈ 0 .. length(call.args) - 1
+  · (
+    match nth(call.args, param)
+    | @arg when arg ≠ none ∧ arg.lent_mut → {
+      Lent {
+        callee = callee_key(call_read(index, call)),
+        param,
+        place = place_read(arg.place.path()),
+        exact = arg.place is ArgPlace.Exact
+      }
+    }
+    | _ → {}
+  )
+)
+fn callee_key(call: Call?) → ItemKey? = (
+  match call | none → none | @joined → (match joined.to | EdgeTarget.item { @key } → key | _ → none)
+)
+fn place_read(path: ParamPath) → ParamPlace = ParamPlace {
+  param = path.param,
+  fields = path.fields
+}
+fn block_call(index: CodeIndex, body: FnBody, at: int) → int? = (
+  match nth(body.calls, at)
+  | @call when call ≠ none ∧ call_read(index, call) ≠ none → (
+    count earlier ∈ take(body.calls, at) · call_read(index, earlier) ≠ none
+  )
+  | _ → none
+)
+fn joined_body(index: CodeIndex, body: FnBody) → JoinedBody = JoinedBody {
+  calls = flatten(
+    each call ∈ body.calls · match call_read(index, call) | none → [] | @joined → [joined]
+  ),
+  blocks = (
+    each block ∈ body.blocks
+    · CallBlock {
+      call = match block.call | none → none | @at → block_call(index, body, at),
+      returns = block.returns,
+      residual = block.residual,
+      next = sets.set_of(block.next)
+    }
+  ),
+  lent = sets.union_all(each call ∈ sets.set_of(body.calls) · lends_read(index, call)),
+  written = each path ∈ sets.set_of(body.writes) · place_read(path)
+}
+fn bodies_of(lift: LiftIndex, compile: Compile) → list[FnBody] = flatten(
+  each held ∈ lift.compiles where held.compile = compile · held.bodies
+)
+fn body_read(index: CodeIndex, lift: LiftIndex, item: ItemKey) → JoinedBody? = (
+  match first(
+    each body ∈ bodies_of(lift, Compile.prod) ++ bodies_of(lift, Compile.test)
+    where (
+      item_meant(index, body.owner) = EdgeTarget.item { key = item }
+      ∧ holds_a_body(index.code, item)
+    )
+    · body
+  )
+  | none → none
+  | @body → joined_body(index, body)
+)
+fn writes_only_its_own_and_what_it_lends(
+  bodies: map[ItemKey, JoinedBody],
+  body: JoinedBody,
+  own: set[ParamPlace]
+) → bool = (
   (∀ place ∈ own · covered(body.written, place))
   ∧ (
     ∀ place ∈ body.written
-    · covered(own, place) ∨ (∃ lent ∈ body.lent · lent.place.param = place.param)
+    · (
+      covered(own, place)
+      ∨ (∃ lent ∈ body.lent · lent.place.param = place.param ∧ callee_writes(bodies, lent))
+    )
   )
+)
+fn callee_writes(bodies: map[ItemKey, JoinedBody], lent: Lent) → bool = (
+  match (match lent.callee | none → none | @callee → lookup(bodies, callee))
+  | none → true
+  | @callee → (∃ place ∈ callee.written · place.param = lent.param)
 )
 fn compiled_bodies(index: CodeIndex, lift: LiftIndex) → CompiledBodies ∈ CompiledBodies where (
   sets.keys(self.bodies) ∪ self.unread ⊆ index.items
   ∧ (
     ∀ item ∈ index.items
     · (
-      match (body_read(lift, item), lookup(self.bodies, item))
+      match (body_read(index, lift, item), lookup(self.bodies, item))
       | (none, @held) → (
         held = none
         ∧ (match index.code.item(item) | none → true | @found → found.has_body ⇔ item ∈ self.unread)
@@ -378,7 +554,7 @@ fn compiled_bodies(index: CodeIndex, lift: LiftIndex) → CompiledBodies ∈ Com
         held.calls = read.calls
         ∧ held.blocks = read.blocks
         ∧ held.lent = read.lent
-        ∧ writes_only_its_own_and_what_it_lends(held, read.written)
+        ∧ writes_only_its_own_and_what_it_lends(self.bodies, held, read.written)
       )
       | _ → true
     )
@@ -400,7 +576,10 @@ fn joined_index(index: CodeIndex, outside: Outside) → CodeIndex = CodeIndex {
 fn outside_names(index: CodeIndex, outside: Outside) → map[(ItemKey, list[text]), Named] ∈ map[
   (ItemKey, list[text]),
   Named
-] where match outside | Outside.scip { etc } → sets.keys(self) = {} | _ → true
+] where (
+  (outside is scip ⇒ sets.keys(self) = {})
+  ∧ (∀ entry ∈ sets.entries(self) · entry.0.0 ∈ index.items ∧ entry.1 ≠ Named.unread)
+)
 pub rule a_scip_index_never_forgets_what_the_compiler_read must then (
   ∀ index ∈ CodeIndex
   · (

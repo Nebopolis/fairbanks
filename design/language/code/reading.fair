@@ -19,7 +19,9 @@ pub component parser
   via observed.outside
 
 fn parsed(path: RepoPath, blob: BlobId, placement: Placement) → ReadFile ∈ ReadFile where (
-  self.path = path ∧ (self.is_source ⇔ placement is source)
+  self.path = path
+  ∧ self.placement = placement
+  ∧ (placement is source ⇒ self.hash = text_hash(text_of(self)))
 )
   via observed.fact {
     of = git_blobs,
@@ -103,10 +105,6 @@ pub opaque record ReadFiles {
       )
     )
 
-pub rule a_store_keeps_at_most_two_blobs_of_a_path must then (
-  ∀ store ∈ ReadFiles · ∀ path ∈ RepoPath · length(held_at(store.kept, path)) ≤ 2
-)
-
 section an_edit_read_beside_the_revision
 
 fn place_read_in(edited: SourcePlace?, standing: SourcePlace) → SourcePlace = (
@@ -127,7 +125,10 @@ fn answered(outcome: ReadOutcome) → Result[ReadFile?, Unreadable]
   | ReadOutcome.nothing_there → Result.ok { value = none }
   | ReadOutcome.found { @file } → Result.ok { value = file }
 
-pub opaque record CodeFiles { held: map[RepoPath, Answer] }
+pub opaque record CodeFiles { held: map[RepoPath, Answer] } where (
+  ∀ path ∈ RepoPath
+  · match lookup(held, path) | Answer.present { @file } → file.path = path | _ → true
+)
   op read(self, path: RepoPath, outcome: ReadOutcome) → Result[
     ReadFile?,
     Unreadable
@@ -139,9 +140,11 @@ pub opaque record CodeFiles { held: map[RepoPath, Answer] }
       result = answered(outcome)
       ∧ (
         match outcome
-        | ReadOutcome.failed { etc } → self.held' = self.held
+        | ReadOutcome.failed { etc } → lookup(self.held', path) = none
         | ReadOutcome.nothing_there → lookup(self.held', path) = Answer.absent
-        | ReadOutcome.found { @file } → lookup(self.held', path) = Answer.present { file }
+        | ReadOutcome.found { @file } → (
+          file.path = path ∧ lookup(self.held', path) = Answer.present { file }
+        )
       )
     )
     rule what_was_found_stays_found must then (
@@ -172,6 +175,19 @@ pub opaque record CodeFiles { held: map[RepoPath, Answer] }
       )
       | _ → true
     )
+    rule a_librarys_own_top_item_is_found_first must then (
+      match (result, self.file(library_root(package)))
+      | (Result.ok { value = @found }, @library) when library ≠ none ∧ is_word(path) → (
+        (∃ item ∈ items_of(library) · item.symbol ≠ none ∧ item.symbol.text = path)
+        ⇒ (
+          found ≠ none
+          ∧ found.key ≠ none
+          ∧ found.key.path = library_root(package).steps
+          ∧ found.key.symbol = path
+        )
+      )
+      | _ → true
+    )
   pub op unconditional_item(self, key: ItemKey) → CodeItem? = (
     match (self.item(key), self.file(RepoPath { steps = key.path }))
     | (@found, @file) when found ≠ none ∧ file ≠ none → (
@@ -179,6 +195,11 @@ pub opaque record CodeFiles { held: map[RepoPath, Answer] }
     )
     | _ → none
   )
+fn library_root(package: RepoDir) → RepoPath ∈ RepoPath where (
+  match package.steps
+  | none → self.steps = "src/lib.rs"
+  | @steps → self.steps = steps ++ "/src/lib.rs"
+)
 fn unconditional_within(items: list[CodeItem]) → list[CodeItem] = flatten(
   each item ∈ items where item.unconditional() · [item] ++ unconditional_within(item.members)
 )
