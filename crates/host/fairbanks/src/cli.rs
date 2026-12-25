@@ -353,6 +353,12 @@ pub(crate) enum DesignOp {
         dir: PathBuf,
         /// The folder or node to change (`.` for the whole design).
         scope: Option<String>,
+        /// Only what the edit of the design left unnoticed: its nodes and those a changed rule reads.
+        #[arg(long, conflicts_with = "scope")]
+        changed: bool,
+        /// The design folder before the edit; where the branch forked by default.
+        #[arg(long, requires = "changed")]
+        base: Option<PathBuf>,
     },
     /// Read a design from its entrypoints down, one layer at a time.
     ///

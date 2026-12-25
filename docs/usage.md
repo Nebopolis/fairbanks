@@ -125,6 +125,7 @@ compared queue.capacity with its code
 | `fmt DIR --check` | Names each file `fmt` would change and each node whose id it cannot tell, and writes nothing. Fails when there is one of either. |
 | `audit DIR` | Counts the rules by how they are shown, and the Rust items with no tie. `--dangling` lists those items by crate. |
 | `poke DIR [SCOPE]` | Makes each small change of the design in turn, and lists those that no rule or type notices. |
+| `poke DIR --changed` | Does so only where an edit of the design can have left a change unnoticed, and leaves out what went unnoticed before the edit. It compares with the design where your branch forked, or in the folder you name with `--base`. |
 | `obligations DIR` | Prints each statement the design makes, with its id, kind and input condition. |
 | `view DIR VIEW OUTPUT` | Prints each line of a command's output that departs from the layout in the design. `OUTPUT` is a file, or `-` for standard input. |
 | `blind DIR OUT` | Writes a copy with opaque names and no comments into an empty folder, to test whether the design explains itself. |

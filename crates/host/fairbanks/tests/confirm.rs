@@ -666,3 +666,24 @@ fn a_rework_lists_which_nodes_say_what_they_said() {
     let none = project.fails("same", &["--base", "nowhere"]);
     assert!(none.contains("nowhere"), "{none}");
 }
+
+#[test]
+fn an_edit_is_told_the_small_changes_it_left_unnoticed_itself() {
+    let project = Project::tied();
+    let base = kept(&project);
+    let since = ["--changed", "--base", base];
+    let printed = project.passes("poke", &since);
+    assert!(printed.starts_with("no small change to try"), "{printed}");
+
+    let app = project.read("design/app/app.fair");
+    let edited = format!("{app}\nfn loose(n: int) → bool = n ≥ 7\n");
+    project.write("design/app/app.fair", &edited);
+    let all = project.passes("poke", &[]);
+    assert!(all.contains("app.Factor"), "{all}");
+    let printed = project.passes("poke", &since);
+    assert!(
+        printed.contains("app.loose: no goal reads it, so 2 of 2"),
+        "{printed}"
+    );
+    assert!(!printed.contains("app.Factor"), "{printed}");
+}

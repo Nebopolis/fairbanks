@@ -9,7 +9,7 @@ pub enum DesignOp =
   | fmt { dir: path via cli.positional, check: bool }
   | surface { dir: path via cli.positional, deliverable: text?, with_ties: bool }
   | obligations { dir: path via cli.positional, ...ObligationsAsked }
-  | poke { dir: path via cli.positional, scope: text? via cli.positional }
+  | poke { dir: path via cli.positional, ...PokeAsked }
   | walk { dir: path via cli.positional, scope: text? via cli.positional }
   | blind { dir: path via cli.positional, out: path via cli.positional }
   | audit { dir: path via cli.positional, dangling: bool, crate: text? }
@@ -25,6 +25,10 @@ pub enum DesignOp =
 
 pub record ObligationsAsked { deliverable: text?, json: bool, against: path? } where (
   deliverable = none ⇒ ¬ json ∧ against = none
+)
+
+pub record PokeAsked { scope: text? via cli.positional, changed: bool, base: path? } where (
+  (changed ⇒ scope = none) ∧ (base ≠ none ⇒ changed)
 )
 
 pub enum OutputFrom = stdin | file { path: path }
@@ -70,6 +74,11 @@ fn run_on_design(design_op: DesignOp, read: DesignRead) → Result[bool, Error] 
     | Result.ok { @value } → Result.ok { value = all_read(read.left_out) ∧ value = 0 }
     | Result.err { @error } → Result.err { error }
   )
+  | DesignOp.poke { changed = true, etc } → poke_changed(
+    read.left_out,
+    read.left_out_before,
+    read.trials
+  )
   | DesignOp.poke { @scope, etc } → poke(scope, read.left_out, read.trials)
   | DesignOp.walk { @scope, etc } → walk(scope, read.left_out, read.trials)
   | DesignOp.blind { etc } → blind(read.left_out, read.trials).ended
@@ -95,6 +104,7 @@ fn run_on_design(design_op: DesignOp, read: DesignRead) → Result[bool, Error] 
       ∧ (filter = none ∨ (∃ folder ∈ read.crates · strings.contains(folder, filter)))
     )
     | DesignOp.view { etc } → read.misfits = Result.ok { value = 0 }
+    | DesignOp.poke { changed = true, etc } → read.trials.base_found ∧ read.left_out_before = {}
     | DesignOp.poke { @scope, etc } → (
       (scope = none ∨ scope ∈ read.trials.regions) ∧ read.trials.changes_in_scope ≠ 0
     )
@@ -121,6 +131,9 @@ fn run_on_design(design_op: DesignOp, read: DesignRead) → Result[bool, Error] 
     )
     | DesignOp.audit { crate = none, etc } → result = Result.ok { value = true }
     | DesignOp.view { etc } → result = Result.ok { value = true }
+    | DesignOp.poke { changed = true, etc } → (
+      read.trials.base_found ∧ read.left_out_before = {} ⇒ result = Result.ok { value = true }
+    )
     | DesignOp.poke { scope = none, etc } → (
       read.trials.changes_in_scope > 0 ⇒ result = Result.ok { value = true }
     )
