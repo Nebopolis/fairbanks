@@ -20,6 +20,14 @@ fn lines_read(lines: list[Line]) → Result[TiesTable, Unresolved] = (
   | (@marked, _) → Result.err { error = Unresolved { reason = Unread.marked { lines = marked } } }
 )
 
+type Pos = int where self ≥ 1
+
+enum Unread =
+  | marked { lines: list[Pos] }
+  | not_text
+  | version { found: text? }
+  | confirmed { line: Pos }
+
 record LineRead { line: Line, row: Result[Held[Tie, Stamp?], RowFault] }
 
 fn each_read(lines: list[Line]) → list[LineRead] = (
@@ -29,7 +37,8 @@ fn each_read(lines: list[Line]) → list[LineRead] = (
 record Line { at: Pos, text: text } where trim(text) ≠ "" ∧ ¬ strings.contains(text, "\n")
 
 fn written_lines(raw: text) → list[Line] ∈ list[Line] where (
-  (∀ line ∈ Line · line ∈ self ⇔ nth(split_lines(raw), line.at - 1) = line.text)
+  sets.distinct(self)
+  ∧ (∀ line ∈ Line · line ∈ self ⇔ nth(split_lines(raw), line.at - 1) = line.text)
   ∧ (∀ a, b ∈ self · sets.precedes(self, a, b) ⇔ a.at < b.at)
 )
 
@@ -71,6 +80,10 @@ fn version_named(line: text) → text? ∈ text? where (
   match self
   | none → ¬ starts_with(line, "# fair-ties ")
   | @found → (∃ rest ∈ text · line = "# fair-ties " ++ rest ∧ found = trim(rest))
+)
+
+record UnreadRow { line: Pos, text: text, why: RowFault, after: TieKey? } where (
+  trim(text) ≠ "" ∧ ¬ strings.contains(text, "\n")
 )
 
 record Reading { entries: Rows, unread: list[UnreadRow], last: TieKey? }
@@ -143,10 +156,90 @@ section ties_file_writing
 
 fn table_text(table: TiesTable) → text = file_text(table_lines(table))
 
-fn table_lines(table: TiesTable) → list[text] = file_lines(blocks_of(table.entries), table.unread)
+fn table_lines(table: TiesTable) → list[text] = file_lines(blocks_of(table), table.unread)
 
 fn file_text(lines: list[text]) → text = (
   match lines | [] → "" | _ → strings.join([ties_header] ++ lines ++ [""], "\n")
+)
+
+record Block { key: TieKey, lines: list[text] }
+
+fn blocks_of(table: TiesTable) → list[Block] = (
+  each key ∈ keys_in_order(sets.keys(table.entries))
+  · Block { key, lines = row_lines(table.entries, key) }
+)
+
+fn row_lines(rows: Rows, key: TieKey) → list[text] = (
+  match held_at(rows, key) | none → [] | @held → [row_text(held)]
+)
+
+fn file_lines(blocks: list[Block], unread: list[UnreadRow]) → list[text] = (
+  lines_after(none, unread)
+  ++ flatten(each block ∈ blocks · block.lines ++ lines_waiting(keys_of(blocks), unread, block.key))
+  ++ lines_waiting(keys_of(blocks), unread, none)
+)
+
+fn keys_of(blocks: list[Block]) → set[TieKey] = each block ∈ sets.set_of(blocks) · block.key
+
+fn lines_after(anchor: TieKey?, unread: list[UnreadRow]) → list[text] = (
+  each bad ∈ unread where bad.after = anchor · bad.text
+)
+
+fn lines_waiting(keys: set[TieKey], unread: list[UnreadRow], home: TieKey?) → list[text] = flatten(
+  each anchor ∈ keys_in_order(anchors_of(unread))
+  where home_of(keys, anchor) = home
+  · lines_after(anchor, unread)
+)
+
+fn anchors_of(unread: list[UnreadRow]) → set[TieKey] = sets.union_all(
+  each bad ∈ sets.set_of(unread) · match bad.after | none → {} | @key → { key }
+)
+
+fn home_of(keys: set[TieKey], anchor: TieKey) → TieKey? ∈ TieKey? where (
+  match self
+  | none → (∀ key ∈ keys · key_lt(key, anchor))
+  | @home → (
+    home ∈ keys
+    ∧ ¬ key_lt(home, anchor)
+    ∧ (∀ key ∈ keys · key_lt(key, anchor) ∨ ¬ key_lt(key, home))
+  )
+)
+
+rule r_only_a_table_of_no_line_has_no_text must then (
+  ∀ lines ∈ list[text] · file_text(lines) = "" ⇔ lines = []
+)
+
+rule r_each_line_of_a_block_is_written must then (
+  ∀ blocks ∈ list[Block]
+  · (
+    ∀ unread ∈ list[UnreadRow]
+    · ∀ block ∈ blocks · ∀ line ∈ block.lines · line ∈ file_lines(blocks, unread)
+  )
+)
+
+rule r_a_standing_row_is_its_own_home must then (
+  ∀ keys ∈ set[TieKey] · ∀ key ∈ keys · home_of(keys, key) = key
+)
+
+rule r_a_line_whose_row_is_gone_goes_past_the_next must then (
+  ∀ keys ∈ set[TieKey]
+  · (
+    ∀ anchor ∈ TieKey
+    · (
+      anchor ∉ keys
+      ⇒ (match home_of(keys, anchor) | none → true | @home → home ∈ keys ∧ key_lt(anchor, home))
+    )
+  )
+)
+
+rule r_each_unread_line_is_written must then (
+  ∀ blocks ∈ list[Block]
+  · ∀ unread ∈ list[UnreadRow] · ∀ bad ∈ unread · bad.text ∈ file_lines(blocks, unread)
+)
+
+rule r_each_anchor_is_waited_for must then (
+  ∀ unread ∈ list[UnreadRow]
+  · ∀ bad ∈ unread · bad.after = none ∨ bad.after ∈ keys_in_order(anchors_of(unread))
 )
 
 pub rule r_table_text_format must then (
@@ -159,93 +252,4 @@ pub rule r_table_text_format must then (
 
 pub rule r_table_text_keeps_each_unread_line must then (
   ∀ table ∈ TiesTable · ∀ bad ∈ table.unread · bad.text ∈ table_lines(table)
-)
-
-rule r_only_a_table_of_no_line_has_no_text must then (
-  ∀ lines ∈ list[text] · file_text(lines) = "" ⇔ lines = []
-)
-
-fn blocks_of(rows: Rows) → list[Block] = (
-  each key ∈ keys_in_order(sets.keys(rows)) · Block { key, lines = row_lines(rows, key) }
-)
-
-record Block { key: TieKey, lines: list[text] }
-
-fn row_lines(rows: Rows, key: TieKey) → list[text] = (
-  match held_at(rows, key) | none → [] | @held → [row_text(held)]
-)
-
-fn keys_in_order(keys: set[TieKey]) → list[TieKey] ∈ list[TieKey] where (
-  sets.distinct(self)
-  ∧ sets.set_of(self) = keys
-  ∧ (∀ a, b ∈ keys · sets.precedes(self, a, b) ⇔ key_lt(a, b))
-)
-
-fn file_lines(blocks: list[Block], unread: list[UnreadRow]) → list[text] = (
-  texts_at(Home.top, by_anchor(unread), keys_of(blocks))
-  ++ flatten(
-    each block ∈ blocks
-    · block.lines ++ texts_at(Home.below { key = block.key }, by_anchor(unread), keys_of(blocks))
-  )
-  ++ texts_at(Home.bottom, by_anchor(unread), keys_of(blocks))
-)
-
-fn keys_of(blocks: list[Block]) → set[TieKey] = sets.set_of(each block ∈ blocks · block.key)
-
-enum Home = top | below { key: TieKey } | bottom
-
-fn home_of(after: TieKey?, keys: set[TieKey]) → Home ∈ Home where (
-  match after
-  | none → self = Home.top
-  | @anchor → (
-    match self
-    | Home.top → false
-    | Home.bottom → (∀ key ∈ keys · key_lt(key, anchor))
-    | Home.below { @key } → (
-      key ∈ keys
-      ∧ ¬ key_lt(key, anchor)
-      ∧ (∀ other ∈ keys · key_lt(other, key) ⇒ key_lt(other, anchor))
-    )
-  )
-)
-
-fn texts_at(home: Home, unread: list[UnreadRow], keys: set[TieKey]) → list[text] = (
-  each bad ∈ unread where home_of(bad.after, keys) = home · bad.text
-)
-
-rule r_a_line_stays_below_the_row_it_followed must then (
-  ∀ keys ∈ set[TieKey] · ∀ anchor ∈ keys · home_of(anchor, keys) = Home.below { key = anchor }
-)
-
-rule r_each_line_of_a_block_is_written must then (
-  ∀ blocks ∈ list[Block]
-  · (
-    ∀ unread ∈ list[UnreadRow]
-    · ∀ block ∈ blocks · ∀ line ∈ block.lines · line ∈ file_lines(blocks, unread)
-  )
-)
-
-rule r_each_unread_line_is_written must then (
-  ∀ blocks ∈ list[Block]
-  · ∀ unread ∈ list[UnreadRow] · ∀ bad ∈ unread · bad.text ∈ file_lines(blocks, unread)
-)
-
-fn by_anchor(unread: list[UnreadRow]) → list[UnreadRow] ∈ list[UnreadRow] where (
-  sets.set_of(self) = sets.set_of(unread)
-  ∧ length(self) = length(unread)
-  ∧ (
-    ∀ a, b ∈ unread
-    · (
-      (a.after = b.after ∧ sets.precedes(unread, a, b)) ∨ anchor_lt(a.after, b.after)
-      ⇒ sets.precedes(self, a, b)
-    )
-  )
-)
-
-fn anchor_lt(one: TieKey?, other: TieKey?) → bool = (
-  match (one, other)
-  | (_, none) → false
-  | (none, _) → true
-  | (@left, @right) when left ≠ none ∧ right ≠ none → key_lt(left, right)
-  | (_, _) → false
 )

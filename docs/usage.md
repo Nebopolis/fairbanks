@@ -167,6 +167,7 @@ compared queue.capacity with its code
 | `stale DIR` | Lists each node whose tied item changed since its tie was confirmed, or is gone. |
 | `confirm DIR NODE` | Records that you compared the whole node with its code. Use this one after `stale`. |
 | `confirm DIR NODE FILE [ITEM]` | Records only how the tied items of that file stand now. |
+| `confirm DIR --from FILE` | Does the same for each line of a file, all or none: a node, an optional file and an optional item, split by tabs. `-` reads standard input. |
 | `confirm DIR --all` | Records only how every tied item stands now, as for a design you have just built. |
 
 Name a code file from the project, such as `src/lib.rs`. `confirm` fails when everything you asked it to record is already recorded.

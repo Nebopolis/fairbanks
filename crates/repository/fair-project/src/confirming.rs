@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
 use std::num::NonZeroU32;
+use std::path::PathBuf;
 
 use fair_base::{
     Cell, DesignFile, FieldsSchema, FilesAs as _, Located, NodeKey, RepoPath, RowKey, Severity,
@@ -14,6 +15,7 @@ use fair_ties::{CodeRole, ConfirmedTable, FileAt, Tie, TieRole, TiedItem, TiesAt
 use serde::{Deserialize, Serialize};
 
 use crate::ties::AskedTies;
+use crate::tying::{BadRow, rows_text};
 use crate::{NamedCodeFile, ProjectAt, ProjectError, TieRefused};
 
 /// The file of the confirmations, beside the ties table.
@@ -21,11 +23,11 @@ pub(crate) fn confirmed_path() -> RepoPath {
     fair_base::fixed!(RepoPath, "design/meta/confirmed.tsv")
 }
 
-/// The words of a `confirm`: a node, or every tie.
+/// The words of a `confirm`: a node, a file of nodes, or every tie.
 #[derive(Clone, Debug, clap::Args, Serialize, Deserialize, FieldsSchema)]
 pub(crate) struct ConfirmArgs {
     /// The node.
-    #[arg(required_unless_present = "all", conflicts_with = "all")]
+    #[arg(required_unless_present_any = ["all", "from"], conflicts_with_all = ["all", "from"])]
     node: Option<NodeName>,
     /// Only its ties to this code file, as `code_ties` reads it.
     file: Option<NamedCodeFile>,
@@ -35,19 +37,42 @@ pub(crate) struct ConfirmArgs {
     #[arg(long)]
     #[serde(default)]
     all: bool,
+    /// A file of nodes, `-` for standard input: node, optional file and optional item, split by tabs.
+    #[arg(long, value_name = "FILE", conflicts_with = "all")]
+    #[serde(skip)]
+    from: Option<PathBuf>,
+}
+
+/// The ties of a node, or those of them to one file or item.
+#[derive(Clone, Debug)]
+struct NodeTies {
+    node: NodeKey,
+    file: Option<FileAt>,
+    item: Option<Cell>,
+}
+
+impl NodeTies {
+    /// The node, where it names all of its ties.
+    fn whole(&self) -> Option<NodeKey> {
+        (self.file.is_none() && self.item.is_none()).then_some(self.node)
+    }
+
+    fn holds(&self, of: &TiedItem) -> bool {
+        self.node == of.node
+            && self.file.as_ref().is_none_or(|file| *file == of.file)
+            && self.item.as_ref().is_none_or(|item| *item == of.item)
+    }
 }
 
 /// What `confirm` was asked to confirm.
-#[derive(Clone, Debug)]
-pub(crate) enum ConfirmScope {
+#[derive(Debug)]
+enum ConfirmScope {
     /// Every tie.
     All,
-    /// The ties of a node, or those of them to one file or item.
-    Node {
-        node: NodeKey,
-        file: Option<FileAt>,
-        item: Option<Cell>,
-    },
+    /// The ties of one node.
+    Node(NodeTies),
+    /// The ties each line of a file names, by the line's number.
+    Listed(Vec<(usize, Result<NodeTies, BadRow>)>),
     /// Neither a node nor every tie.
     Unsaid,
     /// Words of one node beside every tie.
@@ -85,14 +110,59 @@ impl fmt::Display for NamedItem {
     }
 }
 
+/// Why a `confirm` recorded nothing of what it was asked.
+#[derive(Debug)]
+pub(crate) enum NotRecorded {
+    /// It names neither a node nor every tie.
+    Unsaid,
+    /// It names a node beside every tie.
+    Both,
+    NoTie,
+    Already,
+    /// The code of each tie it could record is gone.
+    Gone(Vec<NamedItem>),
+}
+
+impl fmt::Display for NotRecorded {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            NotRecorded::Unsaid => f.write_str("give a node, --from FILE or --all"),
+            NotRecorded::Both => f.write_str("give a node, file and item, or --all, not both"),
+            NotRecorded::NoTie => f.write_str("no tie asked for names a code item"),
+            NotRecorded::Already => {
+                f.write_str("what was asked for is already confirmed as it stands")
+            }
+            NotRecorded::Gone(items) => {
+                let gone: Vec<String> = items.iter().map(ToString::to_string).collect();
+                write!(
+                    f,
+                    "no tie asked for has a changed or new item to record, and the code of these is gone: {}",
+                    gone.join(", ")
+                )
+            }
+        }
+    }
+}
+
 /// What a `confirm` recorded.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 pub(crate) struct Confirmed {
     recorded: Vec<NamedItem>,
-    /// The node someone compared with all of its code.
-    compared: Option<String>,
+    /// Each node someone compared with all of its code.
+    compared: Vec<String>,
+    /// Each node of a list that was recorded before as it stands now.
+    already: Vec<String>,
     /// Ties asked for whose code is gone.
     gone: Vec<NamedItem>,
+}
+
+impl Confirmed {
+    fn add(&mut self, other: Confirmed) {
+        self.recorded.extend(other.recorded);
+        self.compared.extend(other.compared);
+        self.already.extend(other.already);
+        self.gone.extend(other.gone);
+    }
 }
 
 impl fmt::Display for Confirmed {
@@ -100,8 +170,11 @@ impl fmt::Display for Confirmed {
         for item in &self.recorded {
             writeln!(f, "confirmed {item}")?;
         }
-        if let Some(node) = &self.compared {
+        for node in &self.compared {
             writeln!(f, "compared {node} with its code")?;
+        }
+        for node in &self.already {
+            writeln!(f, "already confirmed as it stands: {node}")?;
         }
         for item in &self.gone {
             writeln!(f, "not recorded, its code is gone: {item}")?;
@@ -348,24 +421,64 @@ impl ProjectAt<'_> {
     /// What the words of a `confirm` name.
     ///
     /// # Errors
-    /// They name no node or code file.
-    pub(crate) fn confirm_scope(&self, words: &ConfirmArgs) -> Result<ConfirmScope, ProjectError> {
+    /// They name no node or code file, or the file of nodes does not read.
+    fn confirm_scope(&self, words: &ConfirmArgs) -> Result<ConfirmScope, ProjectError> {
         let ConfirmArgs {
             node,
             file,
             item,
             all,
+            from,
         } = words;
+        if let Some(from) = from {
+            let lines = rows_text(from)?;
+            let named = (lines.lines().zip(1..))
+                .filter(|(line, _)| !line.trim().is_empty())
+                .map(|(line, number)| (number, self.listed(line)))
+                .collect();
+            return Ok(ConfirmScope::Listed(named));
+        }
         Ok(match (node, all) {
-            (Some(node), false) => ConfirmScope::Node {
-                node: self.key(node)?,
-                file: file.as_ref().map(|file| self.file_at(file)).transpose()?,
-                item: item.clone(),
-            },
+            (Some(node), false) => {
+                ConfirmScope::Node(self.node_ties(node, file.as_ref(), item.as_ref())?)
+            }
             (None, true) if file.is_none() && item.is_none() => ConfirmScope::All,
             (None, false) => ConfirmScope::Unsaid,
             _ => ConfirmScope::Both,
         })
+    }
+
+    fn node_ties(
+        &self,
+        node: &NodeName,
+        file: Option<&NamedCodeFile>,
+        item: Option<&Cell>,
+    ) -> Result<NodeTies, ProjectError> {
+        Ok(NodeTies {
+            node: self.key(node)?,
+            file: file.map(|file| self.file_at(file)).transpose()?,
+            item: item.cloned(),
+        })
+    }
+
+    /// The ties a line of a list names: a node, an optional file and an optional item, split by tabs.
+    fn listed(&self, line: &str) -> Result<NodeTies, BadRow> {
+        let cells: Vec<&str> = line.split('\t').map(str::trim).collect();
+        let (node, file, item) = match cells.as_slice() {
+            [node] => (node, None, None),
+            [node, file] => (node, Some(file), None),
+            [node, file, item] => (node, Some(file), Some(item)),
+            _ => return Err(BadRow::Listed),
+        };
+        let node = node.parse().map_err(BadRow::Word)?;
+        let file = file.map(|file| file.parse()).transpose();
+        let item = item.map(|item| item.parse()).transpose();
+        self.node_ties(
+            &node,
+            file.map_err(BadRow::Word)?.as_ref(),
+            item.map_err(BadRow::Word)?.as_ref(),
+        )
+        .map_err(BadRow::Named)
     }
 
     /// The confirmations this revision holds, empty where it holds none.
@@ -437,81 +550,113 @@ impl ProjectAt<'_> {
         Ok((after != before).then_some(after))
     }
 
-    /// Records the present hash of each tied item `scope` names, and for one node named whole that someone compared it with its code, with the table to write.
+    /// Records the present hash of each tied item `words` name, and for each node named whole that someone compared it with its code, with the table to write. A list is recorded all or none.
     ///
     /// # Errors
-    /// The confirmations or a file a row names does not read.
+    /// The words name no node or code file, or the file of nodes, the confirmations or a file a row names does not read.
     pub(crate) fn confirm(
         &self,
-        scope: &ConfirmScope,
+        words: &ConfirmArgs,
     ) -> Result<Result<(Confirmed, ConfirmedTable), TieRefused>, ProjectError> {
-        let refused = |why: String| Ok(Err(TieRefused::Unrecorded(why)));
-        let (node, file, item) = match scope {
-            ConfirmScope::All => (None, None, None),
-            ConfirmScope::Node { node, file, item } => (Some(*node), file.as_ref(), item.as_ref()),
-            ConfirmScope::Unsaid => return refused("give a node, or --all".to_owned()),
-            ConfirmScope::Both => {
-                return refused("give a node, file and item, or --all, not both".to_owned());
-            }
-        };
+        let scope = self.confirm_scope(words)?;
+        let refused = |why| Ok(Err(TieRefused::Unrecorded(why)));
         let mut table = self.confirmed()?;
         table.retain_tied(self.ties);
         table.retain_nodes(self.design().tied_nodes());
-        let mut confirmed = Confirmed {
-            recorded: Vec::new(),
-            compared: None,
-            gone: Vec::new(),
+        let ties = match &scope {
+            ConfirmScope::Node(asked) => self.ties_of(asked.node)?,
+            _ => AskedTies::Among(self.ties_at()?),
         };
-        let mut asked = 0;
-        let ties = match node {
-            Some(node) => self.ties_of(node)?,
-            None => AskedTies::Among(self.ties_at()?),
+        let items = self.tied_items(&ties);
+        let compared = self.compared_by(ties)?;
+        let mut record =
+            |asked: Option<&NodeTies>| self.record(&items, &compared, asked, &mut table);
+        let recorded = match scope {
+            ConfirmScope::All => record(None),
+            ConfirmScope::Node(asked) => record(Some(&asked)),
+            ConfirmScope::Listed(lines) if lines.is_empty() => return Ok(Err(TieRefused::NoRows)),
+            ConfirmScope::Listed(lines) => {
+                let mut all = Confirmed::default();
+                let mut bad = Vec::new();
+                for (line, named) in lines {
+                    let done = named.and_then(|asked| match record(Some(&asked)) {
+                        Err(NotRecorded::Already) => Ok(Confirmed {
+                            already: vec![self.design().shown(asked.node).to_string()],
+                            ..Confirmed::default()
+                        }),
+                        done => done.map_err(BadRow::Unrecorded),
+                    });
+                    match done {
+                        Ok(done) => all.add(done),
+                        Err(why) => bad.push((line, why)),
+                    }
+                }
+                if !bad.is_empty() {
+                    return Ok(Err(TieRefused::Lines(bad)));
+                }
+                if all.recorded.is_empty() && all.compared.is_empty() {
+                    return refused(NotRecorded::Already);
+                }
+                Ok(all)
+            }
+            ConfirmScope::Unsaid => return refused(NotRecorded::Unsaid),
+            ConfirmScope::Both => return refused(NotRecorded::Both),
         };
-        for (of, standing) in self.tied_items(&ties) {
-            if node.is_some_and(|node| of.node != node)
-                || file.is_some_and(|file| of.file != *file)
-                || item.is_some_and(|item| of.item != *item)
-            {
+        match recorded {
+            Ok(confirmed) => Ok(Ok((confirmed, table))),
+            Err(why) => refused(why),
+        }
+    }
+
+    /// Records in `table` what `asked` names of `items`, or every one of them where none is given, and gives what it recorded.
+    fn record(
+        &self,
+        items: &BTreeMap<TiedItem, Tied>,
+        compared: &Compared<'_>,
+        asked: Option<&NodeTies>,
+        table: &mut ConfirmedTable,
+    ) -> Result<Confirmed, NotRecorded> {
+        let mut confirmed = Confirmed::default();
+        let mut found = 0;
+        for (of, standing) in items {
+            if asked.is_some_and(|asked| !asked.holds(of)) {
                 continue;
             }
-            asked += 1;
-            let named = NamedItem {
+            found += 1;
+            let named = || NamedItem {
                 node: self.design().shown(of.node).to_string(),
                 file: self.shown_file(&of.file),
                 item: of.item.clone(),
             };
             match standing {
-                Tied::Gone | Tied::LeftOut => confirmed.gone.push(named),
-                Tied::Stands(standing) if table.get(&of) == Some(standing.hash) => {}
+                Tied::Gone | Tied::LeftOut => confirmed.gone.push(named()),
+                Tied::Stands(standing) if table.get(of) == Some(standing.hash) => {}
                 Tied::Stands(standing) => {
-                    table.record(of, standing.hash);
-                    confirmed.recorded.push(named);
+                    table.record(of.clone(), standing.hash);
+                    confirmed.recorded.push(named());
                 }
             }
         }
-        // One node named whole says that someone compared it, and no other scope does.
-        let whole = node.filter(|_| file.is_none() && item.is_none());
+        // A node named whole says that someone compared it, and no other scope does.
+        let whole = asked.and_then(NodeTies::whole);
         if let Some(node) = whole
-            && let Some(seen) = self.compared_by(ties)?.seen(node)
+            && let Some(seen) = compared.seen(node)
             && table.looked(node) != Some(seen)
         {
             table.look(node, seen);
-            confirmed.compared = Some(self.design().shown(node).to_string());
+            confirmed
+                .compared
+                .push(self.design().shown(node).to_string());
         }
-        if !confirmed.recorded.is_empty() || confirmed.compared.is_some() {
-            return Ok(Ok((confirmed, table)));
+        if !confirmed.recorded.is_empty() || !confirmed.compared.is_empty() {
+            Ok(confirmed)
+        } else if found == 0 && whole.is_none() {
+            Err(NotRecorded::NoTie)
+        } else if confirmed.gone.is_empty() {
+            Err(NotRecorded::Already)
+        } else {
+            Err(NotRecorded::Gone(confirmed.gone))
         }
-        if asked == 0 && whole.is_none() {
-            return refused("no tie asked for names a code item".to_owned());
-        }
-        if confirmed.gone.is_empty() {
-            return refused("what was asked for is already confirmed as it stands".to_owned());
-        }
-        let gone: Vec<String> = confirmed.gone.iter().map(ToString::to_string).collect();
-        refused(format!(
-            "no tie asked for has a changed or new item to record, and the code of these is gone: {}",
-            gone.join(", ")
-        ))
     }
 
     fn looked(&self) -> Result<Looked, ProjectError> {

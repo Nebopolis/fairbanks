@@ -101,11 +101,21 @@ fn is_merge(base: Rows, ours: Rows, theirs: Rows, out: Rows) → bool = (
   ∀ key ∈ TieKey
   · (
     match pick_at(base, ours, theirs, key)
-    | MergePick.theirs → (
-      held_at(out, key) = held_at(theirs, key)
-      ∧ (match lookup(out, key) | none → true | @row → row.line = none)
-    )
+    | MergePick.theirs → held_at(out, key) = held_at(theirs, key)
     | _ → held_at(out, key) = held_at(ours, key)
+  )
+)
+
+fn keeps_lines_of_ours(base: Rows, ours: Rows, theirs: Rows, out: Rows) → bool = (
+  ∀ key ∈ TieKey
+  · (
+    match lookup(out, key)
+    | none → true
+    | @row → (
+      match same_entries(ours, base) ∨ pick_at(base, ours, theirs, key) = MergePick.theirs
+      | true → row.line = none
+      | false → row = lookup(ours, key)
+    )
   )
 )
 
@@ -129,6 +139,7 @@ fn merge_tables_matches(
       ∧ table.unread = ours.unread
       ∧ ¬ same_entries(table.entries, ours.entries)
       ∧ is_merge(base.entries, ours.entries, theirs.entries, table.entries)
+      ∧ keeps_lines_of_ours(base.entries, ours.entries, theirs.entries, table.entries)
     )
     | TiesMerged.met { @meeting } → (
       meeting.in_conflict = alone ∪ moved
@@ -136,6 +147,7 @@ fn merge_tables_matches(
       ∧ meeting.merged.unread = ours.unread
       ∧ meeting.theirs = edit_within_keys(edit_between(base, theirs), alone ∪ moved)
       ∧ is_merge(base.entries, ours.entries, theirs.entries, meeting.merged.entries)
+      ∧ keeps_lines_of_ours(base.entries, ours.entries, theirs.entries, meeting.merged.entries)
     )
   )
 )
@@ -197,12 +209,21 @@ rule r_a_group_is_led_by_its_first_key must then (
   )
 )
 
-rule r_a_conflict_holds_a_mark must then (
-  ∀ our_rows, their_rows ∈ list[text]
-  · ∀ ours, theirs ∈ text · "=======" ∈ conflict_lines(our_rows, their_rows, ours, theirs)
-)
-
 section ties_merge_laws
+
+rule r_a_merge_drops_a_line_only_they_could_not_read must then (
+  ∀ ours, base, theirs ∈ TiesTable
+  · (
+    ∀ table ∈ TiesTable
+    · (
+      ∀ bad ∈ theirs.unread
+      · (
+        merge_tables_matches(ours, base, theirs, TiesMerged.rows { table }) ∧ bad ∉ ours.unread
+        ⇒ bad ∉ table.unread
+      )
+    )
+  )
+)
 
 rule r_merge_same_edits_keep_ours must then (
   ∀ base, ours, both ∈ Rows
@@ -223,38 +244,6 @@ rule r_merge_unchanged_ours_takes_theirs must then (
       match pick_at(base, base, theirs, key)
       | MergePick.theirs → true
       | @pick → pick = MergePick.ours ∧ held_at(base, key) = held_at(theirs, key)
-    )
-  )
-)
-
-pub rule r_merge_same_tie_prefers_ours must then (
-  ∀ was, tie ∈ Tie
-  · (
-    ∀ held, ours, theirs ∈ Stamp?
-    · (
-      merge_row(none, Held { tie, stamp = ours }, Held { tie, stamp = theirs }) = MergePick.ours
-      ∧ (
-        was ≠ tie ∨ held ≠ ours
-        ⇒ (
-          merge_row(
-            Held { tie = was, stamp = held },
-            Held { tie, stamp = ours },
-            Held { tie, stamp = theirs }
-          )
-          = MergePick.ours
-        )
-      )
-    )
-  )
-)
-
-pub rule r_merge_removal_beats_restamp must then (
-  ∀ tie ∈ Tie
-  · (
-    ∀ held, kept ∈ Stamp?
-    · (
-      merge_row(Held { tie, stamp = held }, Held { tie, stamp = kept }, none) = MergePick.theirs
-      ∧ merge_row(Held { tie, stamp = held }, none, Held { tie, stamp = kept }) = MergePick.ours
     )
   )
 )
@@ -293,7 +282,7 @@ pub rule r_merge_theirs_ff must then (
   )
 )
 
-pub rule r_merge_marked_unread must then (
+rule r_merge_marked_unread must then (
   ∀ meeting ∈ TiesMeeting
   · (
     ∀ key ∈ meeting.in_conflict
@@ -301,7 +290,7 @@ pub rule r_merge_marked_unread must then (
   )
 )
 
-rule r_ours_stands_whole must then (
+pub rule r_ours_stands_whole must then (
   ∀ ours, base, theirs ∈ TiesTable
   · (
     ∀ meeting ∈ TiesMeeting
