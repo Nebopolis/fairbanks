@@ -8,10 +8,11 @@ use std::path::{Path, PathBuf};
 use fair_os::{Disk, WholeFile as _};
 
 use crate::form::Written;
+use crate::objects::ref_commit;
 use crate::run::GitRun;
 use crate::store::{Repo, failed};
 use crate::walk::Walk;
-use crate::{Git, GitError, GitWriter, PathRule};
+use crate::{Git, GitError, GitWriter, PathRule, RefName};
 use fair_base::{BranchName, CommitId, RepoPath, TreeId};
 
 /// Makes a directory unless it is there.
@@ -54,7 +55,7 @@ impl GitWriter {
     /// Removes a worktree and its branch.
     ///
     /// # Errors
-    /// When git fails and the directory is still there.
+    /// When git fails and the directory or the branch is still there.
     pub fn remove_worktree(&self, dir: &Path, branch: &BranchName) -> Result<(), GitError> {
         todo!()
     }

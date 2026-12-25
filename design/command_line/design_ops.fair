@@ -137,19 +137,24 @@ fn run_on_design(design_op: DesignOp, read: DesignRead) → Result[bool, Error] 
 section formatting
 
 pub record Formatted { changes: set[path], doubts: NonNeg }
-record FmtDid { written: set[path], named: set[path], passed: bool }
+record FmtDid { written: set[path], named: set[path], doubts_named: NonNeg, passed: bool }
 fn fmt(read: Formatted?, check: bool) → FmtDid
-  | none, _ → FmtDid { written = {}, named = {}, passed = false }
+  | none, _ → FmtDid { written = {}, named = {}, doubts_named = 0, passed = false }
   | Formatted { @changes, @doubts }, true → FmtDid {
     written = {},
     named = changes,
+    doubts_named = doubts,
     passed = changes = {} ∧ doubts = 0
   }
   | Formatted { @changes, @doubts }, false → FmtDid {
     written = changes,
     named = {},
+    doubts_named = doubts,
     passed = doubts = 0
   }
+  rule each_row_in_doubt_is_named_whatever_else_changes must when read ≠ none then (
+    result.doubts_named = read.doubts
+  )
   rule a_format_writes_each_change must when read ≠ none ∧ ¬ check then (
     result.written = read.changes
   )

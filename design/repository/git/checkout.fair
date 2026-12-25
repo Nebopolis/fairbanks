@@ -317,7 +317,8 @@ fn switched(prior: Repo, later: Repo, branch: BranchName, result: Result[none, G
           held_files(prior, head_tree(prior)),
           held_files(prior, tree_of_commit(prior, tip))
         ),
-        []
+        [],
+        {}
       )
       ∧ (
         result is ok
@@ -504,11 +505,7 @@ fn worktree_removed(
     match result
     | Result.err { etc } → later.repo.refs = prior.repo.refs
     | Result.ok { etc } → (
-      dir ∉ sets.keys(later.repo.linked)
-      ∧ (
-        lookup(later.repo.refs, RefName.branch(branch))
-        ∈ { none, lookup(prior.repo.refs, RefName.branch(branch)) }
-      )
+      dir ∉ sets.keys(later.repo.linked) ∧ lookup(later.repo.refs, RefName.branch(branch)) = none
     )
   )
 )

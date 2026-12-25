@@ -41,6 +41,7 @@ pub record Found {
   lifted: Result[set[path], Error],
   carried: Carried,
   served: ServeState,
+  job_read: bool,
   failed: Error?
 }
 
@@ -48,14 +49,17 @@ pub fn main(line: Line, found: Found) → ExitCode
   | Line.asks { command = Command.check { etc } }, Found { protocol_agrees = false, etc } → 2
   | _, Found { protocol_agrees = false, etc } → 1
   | { Line.empty, Line.misread }, _ → 2
-  | { Line.asks_help, Line.asks_version }, _ → 0
+  | { Line.asks_help, Line.asks_version }, _ → (match found.failed | none → 0 | _ → 1)
   | Line.asks { @command }, _ → run(command, found)
   rule the_plugins_version_is_read_first_then_the_line must then (
     match found.protocol_agrees
     | false → result ≠ 0 ∧ (result = 2 ⇔ line is asks { @command } ∧ command is check)
     | true → (
       (line ∈ { Line.empty, Line.misread } ⇒ result = 2)
-      ∧ (line ∈ { Line.asks_help, Line.asks_version } ⇒ result = 0)
+      ∧ (
+        line ∈ { Line.asks_help, Line.asks_version }
+        ⇒ result ≠ 2 ∧ (result = 0 ⇔ found.failed = none)
+      )
     )
   )
   rule no_design_never_passes must then (
@@ -63,6 +67,10 @@ pub fn main(line: Line, found: Found) → ExitCode
   )
   rule a_serve_that_served_nothing_fails must then (
     line is asks { @command } ∧ command is serve ∧ found.served = ServeState.failed ⇒ result = 1
+  )
+  rule a_job_not_read_whole_never_passes must then (
+    line is asks { @command } ∧ (command is attention ∨ command is why) ∧ ¬ found.job_read
+    ⇒ result = 1
   )
   rule two_is_a_line_that_asks_nothing_or_a_check_with_no_verdict must then (
     result = 2
@@ -74,6 +82,7 @@ pub fn main(line: Line, found: Found) → ExitCode
     ∧ found.failed = none
     ∧ found.carried ≠ Carried.unread
     ∧ found.served = ServeState.finished
+    ∧ found.job_read
   ) then (
     line is asks { @command } ∧ ¬ reads_design(command) ∧ found.lifted is ok { @value } ∧ value ≠ {}
     ⇒ result = 0
@@ -89,6 +98,7 @@ fn run(command: Command, found: Found) → ExitCode
   )
   | Command.mcp { @check, etc }, _ when mcp(found.carried, check) = McpDoes.fail → 1
   | Command.serve { etc }, _ when found.served ≠ ServeState.finished → 1
+  | { Command.attention, Command.why { etc } }, _ when ¬ found.job_read → 1
   | _, _ → (match found.failed | none → 0 | _ → 1)
 
 fn checks_of(design: DesignRead?) → set[text]? = match design | none → none | @read → read.checks

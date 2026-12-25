@@ -469,9 +469,9 @@ impl DesignRun {
                         );
                     }
                 };
-                // Every node takes its key from the ids table, so a row that does not read is each scope's.
+                // A file that does not read may hold what bears on any scope, so its findings are each scope's.
                 for finding in checked.findings() {
-                    if finding.key().code.to_string() == "parse.table"
+                    if finding.key().code.to_string().starts_with("parse.")
                         && !scoped.findings.contains(finding)
                     {
                         scoped.findings.push(finding.clone());

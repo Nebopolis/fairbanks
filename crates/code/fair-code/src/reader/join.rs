@@ -52,7 +52,11 @@ impl CodeIndex {
             Outside::Rustc(index) => {
                 let read = super::rustc::read(index, &places, &items);
                 found.extend(read.edges);
-                (CodeBodies::Compiled(read.bodies), read.named)
+                let bodies = match self.bodies() {
+                    CodeBodies::Compiled(earlier) => earlier.clone().with(read.bodies),
+                    CodeBodies::Unread | CodeBodies::Mentioned => read.bodies,
+                };
+                (CodeBodies::Compiled(bodies), read.named)
             }
         };
         let index = CodeIndex::new(code.clone(), paths, items, &found, unresolved).read_by(bodies);

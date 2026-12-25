@@ -409,6 +409,16 @@ fn attention_with_no_host_says_why_a_saved_state_does_not_read() {
 }
 
 #[test]
+fn attention_and_why_say_what_of_the_job_they_could_not_read() {
+    todo!()
+}
+
+#[test]
+fn attention_fails_when_a_part_of_the_job_does_not_read() {
+    todo!()
+}
+
+#[test]
 fn attention_reads_what_waits_on_a_person_from_saved_state_with_no_host() {
     todo!()
 }

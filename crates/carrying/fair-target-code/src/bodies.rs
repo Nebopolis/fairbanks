@@ -1912,12 +1912,18 @@ pub(crate) fn refuse_unreachable_pub_in_skeleton(
     let Some(lib_items) = lib_read.as_ref().and_then(ReadFile::items) else {
         return Ok(());
     };
-    let manifest_enforces = files
+    let manifest = files
         .read_as::<Manifest>(&krate.path(&fair_base::fixed!(InDeliverable, "Cargo.toml")))?
         .present()
         .ok()
-        .flatten()
-        .is_some_and(|manifest| manifest.enforces_unreachable_pub());
+        .flatten();
+    let manifest_enforces = match manifest {
+        Some(manifest) => {
+            let workspace = crate::hygiene::workspace_of(krate, manifest.clone(), files)?;
+            manifest.enforces_unreachable_pub(workspace.as_ref())
+        }
+        None => false,
+    };
     let enforces_unreachable_pub = krate.adopted()
         || manifest_enforces
         || lib_items

@@ -4,14 +4,22 @@ use language.base { NonNeg }
 
 section runtimes_that_start_no_process
 
+fn known(session: SessionId, own: bool) → AgentError? = (
+  match own | true → none | false → unknown_session(session)
+)
+
 pub record ServingBackend {}
   provides Backend
     op sessions = Sessions.own(none)
     op model = none
     op wake writes this
-      rule serving_wakes_nothing must then answer = none
+      rule serving_wakes_its_own_session_alone must then (
+        answer = known(session, session = ServingBackend.session())
+      )
     op park writes this
-      rule serving_parks_nothing must then answer = none
+      rule serving_parks_its_own_session_alone must then (
+        answer = known(session, session = ServingBackend.session())
+      )
     op observe = Result.ok { value = [] }
     op longest_quiet = none
     op fullest_context = none
@@ -36,9 +44,13 @@ pub record ExternalBackend {}
     op sessions = Sessions.own(none)
     op model = none
     op wake writes this
-      rule external_wakes_nothing must then answer = none
+      rule external_wakes_only_a_session_it_named must then (
+        answer = known(session, ExternalBackend.names(session))
+      )
     op park writes this
-      rule external_parks_nothing must then answer = none
+      rule external_parks_only_a_session_it_named must then (
+        answer = known(session, ExternalBackend.names(session))
+      )
     op observe = Result.ok { value = [] }
     op longest_quiet = none
     op fullest_context = none
@@ -56,6 +68,7 @@ pub record ExternalBackend {}
       rule external_never_launches must then (
         match answer | Result.err { @error } → error.refusal is runtime | _ → false
       )
+  op names(session: SessionId) → bool ∈ bool where self ⇒ starts_with(session.text, "ext-")
   pub op session(seq: NonNeg) → SessionId ∈ SessionId where self.text = "ext-" ++ hex_digits(seq)
 
 section a_worker_named_by_its_environment

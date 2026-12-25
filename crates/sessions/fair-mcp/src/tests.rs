@@ -374,11 +374,16 @@ struct Script {
     output: Output,
 }
 
-impl Read for Script {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+impl Script {
+    /// Waits for the reply to each request sent.
+    fn wait(&self) {
         let whole = (self.sent.split_inclusive('\n')).filter(|l| l.ends_with('\n'));
         self.output
             .wait_for(Output::answered(whole.collect::<String>().as_bytes()));
+    }
+
+    /// Gives the next chunk.
+    fn give(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if self.chunks.is_empty() {
             return Ok(0);
         }
@@ -390,6 +395,13 @@ impl Read for Script {
                 Ok(chunk.len())
             }
         }
+    }
+}
+
+impl Read for Script {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.wait();
+        self.give(buf)
     }
 }
 
@@ -828,6 +840,83 @@ fn a_restarted_server_takes_back_its_host_in_its_mode_and_says_its_tools_changed
     assert_eq!(text(&replies[2]), "Answered.");
     // The host came back paused, in the session, as it was.
     assert_eq!(machine.side.starts(), [(Some(HostMode::InSession), true)]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_restart_carries_each_host_whatever_bytes_its_checkouts_path_holds() {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let (machine, odd, plain) = (Machine::new(), TempDir::new(), TempDir::repo());
+    let odd = odd.path().join(std::ffi::OsStr::from_bytes(b"odd\xff"));
+    for part in ["objects", "refs"] {
+        Disk::make_dir(&odd.join(".git").join(part)).unwrap();
+    }
+    (odd.join(".git/HEAD")
+        .write_whole(&Whole("ref: refs/heads/main\n".to_owned())))
+    .unwrap();
+    let swap = FakeSwap::default();
+    let plugin = (machine.plugin("sup", None)).with_swap(Some(Box::new(swap.clone())));
+    let other = format!(r#"{{"job":"{}"}}"#, plain.path().display());
+    let replies = serve_script(
+        plugin,
+        &odd,
+        None,
+        vec![
+            Some(line(&call(1, "start", "{}"))),
+            Some(line(&call(2, "start", &other))),
+            None,
+        ],
+    );
+    assert!(!failed(&replies[0]) && !failed(&replies[1]), "{replies:?}");
+    let carried = swap.execs().pop().unwrap();
+
+    let restarted = Machine::new();
+    serve_script(restarted.plugin("sup", None), &odd, Some(carried), vec![]);
+    assert_eq!(restarted.side.starts().len(), 2);
+}
+
+/// A script whose client's other session ends the host it serves before the last chunk.
+struct EndsHost<H> {
+    script: Script,
+    host: Option<H>,
+}
+
+impl<H> Read for EndsHost<H> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.script.wait();
+        if self.script.chunks.len() == 1 {
+            self.host = None;
+        }
+        self.script.give(buf)
+    }
+}
+
+#[test]
+fn a_joined_job_that_ended_elsewhere_is_counted_no_more() {
+    let (machine, ended, root) = (Machine::new(), TempDir::repo(), TempDir::repo());
+    let start = |id: u64, root: &TempDir| {
+        let job = root.path().display();
+        Some(line(&call(id, "start", &format!(r#"{{"job":"{job}"}}"#))))
+    };
+    let status = |id: u64| Some(line(&call(id, "status", "{}")));
+    let output = Output::default();
+    let script = EndsHost {
+        script: Script {
+            chunks: vec![start(1, &ended), start(2, &root), status(3), status(4)],
+            sent: String::new(),
+            output: output.clone(),
+        },
+        host: Some(serve(ended.path(), &Arc::new(FakeService::default()))),
+    };
+    (machine.plugin("sup", None))
+        .serve(root.path(), None, WakingLines::over(script), output.clone())
+        .unwrap();
+    let replies = output.messages();
+    assert!(text(&replies[0]).contains("joined"), "{replies:?}");
+    // Both hosts run, so a call names its job. Then one has ended.
+    assert!(failed(&replies[2]), "{replies:?}");
+    assert!(!failed(&replies[3]), "{replies:?}");
 }
 
 #[test]
