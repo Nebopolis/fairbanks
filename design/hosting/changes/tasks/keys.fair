@@ -1,0 +1,69 @@
+# fair
+use std.strings
+use language { LayerName }
+use language.base { Digest, NonNeg, ShortHash }
+use hosting.layers { Stage, StageKey, UnitKey }
+use hosting.layers.propagate { TreeKey }
+use hosting.layers.tiles { Tile }
+
+section a_tile_and_its_key
+
+pub opaque record TileKey { of: StageKey, hash: ShortHash }
+  provides language.base.Word
+    op word = this.of.deliverable ++ "-" ++ this.of.layer.name.text ++ "-" ++ this.hash.hex
+  pub op parse(raw: text) → TileKey? ∈ TileKey? where self = none ∨ self.word() = raw
+  op shares_stage(self, other: TileKey) → bool = self.of = other.of
+
+fn tile_key(stage: StageKey, parts: list[TreeKey]) → TileKey = TileKey {
+  of = stage,
+  hash = parts_hash(strings.join(each p ∈ parts · p.word(), "\n"))
+}
+fn parts_hash(spelled: text) → ShortHash ∈ ShortHash
+
+pub opaque record PlanTile {
+  key: TileKey,
+  stage: Stage,
+  parts: list[TreeKey],
+  units: list[UnitKey],
+  inherits: TileKey?
+}
+
+fn batch_tile(stage: Stage, part: UnitKey) → PlanTile = PlanTile {
+  key = tile_key(stage.key(), [TreeKey.part { part }]),
+  stage,
+  parts = [TreeKey.part { part }],
+  units = [],
+  inherits = none
+}
+
+section what_a_plan_leaves_the_next
+
+pub opaque record SettledTile {
+  key: TileKey,
+  stage: StageKey,
+  tile: Tile,
+  measured: list[Measured]
+}
+record Measured { unit: UnitKey, inputs: Digest, size: (int where self ≥ 1) }
+
+fn measured_size(kept: list[Measured], u: UnitKey, now: Digest?, layer: NonNeg?) → NonNeg? = (
+  match first(each m ∈ kept where m.unit = u ∧ m.inputs = now · m.size)
+  | none → (match layer | none → none | @size → (match size ≥ 1 | true → size | false → 1))
+  | @size → size
+)
+
+rule r_a_measured_size_holds_while_the_inputs_do must then (
+  measured_size([measured_at("a", 4)], unit_key("a"), inputs_1, 9) = 4
+  ∧ measured_size([measured_at("a", 4)], unit_key("a"), inputs_2, 9) = 9
+  ∧ measured_size([measured_at("a", 4)], unit_key("b"), inputs_1, 0) = 1
+  ∧ measured_size([], unit_key("a"), inputs_1, none) = none
+)
+
+const inputs_1: Digest = Digest { hex = "0000000000000001" }
+const inputs_2: Digest = Digest { hex = "0000000000000002" }
+fn unit_key(raw: (text where self ≠ "")) → UnitKey = UnitKey { text = raw }
+fn measured_at(raw: (text where self ≠ ""), size: (int where self ≥ 1)) → Measured = Measured {
+  unit = unit_key(raw),
+  inputs = inputs_1,
+  size
+}

@@ -1,0 +1,566 @@
+# fair
+use std.sets
+use language { KindName, LayerName }
+use language.base { ModelName, Name, RepoEntry, RepoPath, ShortHash, Tier }
+use hosting.layers { Batch, Direction, LayerFacts, LayerInUse, Reads, Stage, TaskWhy, Token }
+use hosting.layers.propagate { LayerUnit, TreeKey, WorkUnit, Works }
+
+section a_small_plan
+
+fn layer(
+  name: text,
+  kind: text,
+  rank: language.base.NonNeg,
+  facts: LayerFacts
+) → LayerInUse = LayerInUse {
+  name = LayerName { name = Name { text = name } },
+  kind = KindName { name = Name { text = kind } },
+  rank,
+  facts
+}
+const code_stage: Stage = Stage {
+  deliverable = "3k9m2x7q",
+  layer = layer("bodies", "code", 1, LayerFacts { room = 9, task_room = 9, takes_findings = true })
+}
+const docs_stage: Stage = Stage {
+  deliverable = "3k9m2x7q",
+  layer = layer(
+    "comments",
+    "code",
+    2,
+    LayerFacts { room = 9, task_room = 9, takes_findings = true, runs_docs = true }
+  )
+}
+const test_stage: Stage = Stage {
+  deliverable = "8dwepmsg",
+  layer = layer(
+    "adapters",
+    "verify",
+    0,
+    LayerFacts { room = 9, task_room = 9, takes_findings = true }
+  )
+}
+
+fn file(steps: language.base.PlainSteps) → RepoPath = RepoPath { steps }
+fn out(steps: language.base.PlainSteps) → RepoEntry = RepoEntry.file { path = file(steps) }
+fn unit_of(stage: Stage, key: (text where self ≠ "")) → LayerUnit = LayerUnit {
+  stage = stage.key(),
+  unit = unit_key(key)
+}
+type Letter = text where length(self) = 1
+fn tile_of(stage: Stage, key: Letter) → PlanTile = PlanTile {
+  key = TileKey { of = stage.key(), hash = ShortHash { hex = "0000000" ++ key } },
+  stage,
+  parts = [TreeKey.unit { key = unit_key(key) }],
+  units = [unit_key(key)],
+  inherits = none
+}
+
+const small: Plan = Plan {
+  stages = [code_stage, docs_stage, test_stage],
+  units = {
+    unit_of(code_stage, "a"): WorkUnit { outputs = [out("src/a.rs")], edits = [out("Cargo.toml")] },
+    unit_of(code_stage, "b"): WorkUnit { outputs = [out("src/b.rs")], edits = [out("Cargo.toml")] },
+    unit_of(code_stage, "c"): WorkUnit { outputs = [out("src/c.rs")] },
+    unit_of(docs_stage, "a"): WorkUnit {
+      outputs = [out("docs/a.md")],
+      extra_grants = [out("src/a.rs")],
+      follows = [(code_stage.layer.name, unit_key("a"))]
+    },
+    unit_of(test_stage, "t"): WorkUnit { outputs = [out("tests/t.rs")] }
+  },
+  tiles = [
+    tile_of(code_stage, "a"),
+    tile_of(code_stage, "b"),
+    tile_of(code_stage, "c"),
+    tile_of(docs_stage, "a"),
+    tile_of(test_stage, "t")
+  ],
+  reads = {
+    unit_of(code_stage, "a"): Reads { needs = { Token.content { path = file("src/c.rs") } } },
+    unit_of(code_stage, "c"): Reads { gives = { Token.shape { path = file("src/c.rs") } } },
+    unit_of(test_stage, "t"): Reads { needs = { Token.shape { path = file("src/c.rs") } } }
+  },
+  held = {},
+  rows_read = { docs_stage.key() },
+  reworks = [file("src/a.rs")]
+}
+
+fn carry(no: language.base.NonNeg, stage: Stage, key: Letter) → Placed = Placed {
+  id = TaskId { no },
+  task = Task {
+    tile = tile_of(stage, key).key,
+    stale = [unit_key(key)],
+    direction = Direction.carry,
+    why = [TaskWhy.not_carried]
+  },
+  tile = tile_of(stage, key),
+  behind = {}
+}
+fn toward(a: Placed, direction: Direction) → Placed = Placed {
+  ...a,
+  task = Task { ...a.task, direction }
+}
+fn audit_of(no: language.base.NonNeg, stage: Stage) → Placed = Placed {
+  id = TaskId { no },
+  task = Task {
+    tile = batch_tile(stage, unit_key("critic")).key,
+    stale = [],
+    direction = Direction.carry,
+    why = [TaskWhy.critic],
+    audit = AuditTask.critic { pass = 1, consolidator_passes = 0 }
+  },
+  tile = batch_tile(stage, unit_key("critic")),
+  behind = {}
+}
+fn pass_of(no: language.base.NonNeg, stage: Stage) → Placed = Placed {
+  id = TaskId { no },
+  task = Task {
+    tile = batch_tile(stage, unit_key("pass")).key,
+    stale = [],
+    direction = Direction.carry,
+    why = [TaskWhy.pass],
+    batch = Batch { stage = stage.key(), part = unit_key("pass") }
+  },
+  tile = batch_tile(stage, unit_key("pass")),
+  behind = {}
+}
+
+const a1: Placed = carry(1, code_stage, "a")
+const b2: Placed = carry(2, code_stage, "b")
+const c3: Placed = carry(3, code_stage, "c")
+const doc4: Placed = carry(4, docs_stage, "a")
+const test5: Placed = carry(5, test_stage, "t")
+
+section who_waits_on_whom
+
+rule r_a_need_outranks_the_order_tasks_were_made_in must then (
+  waits(small, a1, c3)
+  ∧ ¬ waits(small, c3, a1)
+  ∧ waits(small, test5, c3)
+  ∧ ¬ waits(small, b2, c3)
+  ∧ ¬ waits(small, c3, b2)
+  ∧ ¬ waits(small, toward(a1, Direction.import), c3)
+)
+
+rule r_the_later_writer_of_a_shared_file_waits must then (
+  waits(small, b2, a1) ∧ ¬ waits(small, a1, b2) ∧ ¬ waits(small, test5, a1)
+)
+
+rule r_a_task_waits_on_the_units_its_own_follow must then (
+  waits(small, doc4, a1) ∧ ¬ waits(small, a1, doc4) ∧ ¬ waits(small, doc4, b2)
+)
+
+rule r_carry_backs_take_turns_apart_from_carries must then (
+  waits(small, toward(c3, Direction.back), toward(b2, Direction.back))
+  ∧ ¬ waits(small, toward(b2, Direction.back), toward(c3, Direction.back))
+  ∧ ¬ waits(small, b2, toward(a1, Direction.back))
+  ∧ ¬ waits(small, toward(b2, Direction.back), a1)
+  ∧ waits(small, toward(doc4, Direction.back), toward(a1, Direction.back))
+)
+
+rule r_an_audit_stands_between_its_stage_and_what_reads_it must then (
+  waits(small, a1, audit_of(9, code_stage))
+  ∧ waits(small, doc4, audit_of(9, code_stage))
+  ∧ waits(small, test5, audit_of(9, code_stage))
+  ∧ ¬ waits(small, a1, audit_of(9, docs_stage))
+  ∧ ¬ waits(small, toward(a1, Direction.back), audit_of(9, code_stage))
+  ∧ ¬ waits(small, audit_of(9, code_stage), a1)
+  ∧ ¬ waits(small, audit_of(9, code_stage), audit_of(8, code_stage))
+  ∧ waits(small, audit_of(9, docs_stage), a1)
+  ∧ ¬ waits(small, audit_of(9, docs_stage), toward(a1, Direction.back))
+)
+
+rule r_a_pass_goes_before_every_task_that_reads_rows must then (
+  waits(small, doc4, pass_of(9, code_stage))
+  ∧ ¬ waits(small, a1, pass_of(9, code_stage))
+  ∧ ¬ waits(small, pass_of(8, docs_stage), pass_of(9, code_stage))
+)
+
+section what_a_task_writes
+
+const pair_tile: PlanTile = PlanTile { ...a1.tile, units = [unit_key("a"), unit_key("b")] }
+const whole: Placed = Placed { ...a1, tile = pair_tile }
+const both_units: set[LayerUnit] = { unit_of(code_stage, "a"), unit_of(code_stage, "b") }
+const b_held: Plan = Plan { ...small, held = { unit_of(code_stage, "b") } }
+fn holding(task: Task) → Placed = Placed { ...whole, task }
+
+rule r_a_carry_writes_its_whole_tile_and_other_tasks_their_own_units must then (
+  written_units(small, whole) = both_units
+  ∧ written_units(b_held, whole) = { unit_of(code_stage, "a") }
+  ∧ (
+    written_units(
+      Plan { ...small, held = both_units },
+      holding(Task { ...whole.task, stale = [unit_key("b")] })
+    )
+    = { unit_of(code_stage, "b") }
+  )
+  ∧ (
+    written_units(small, holding(Task { ...whole.task, wide = true }))
+    = { unit_of(code_stage, "a") }
+  )
+  ∧ written_units(small, toward(whole, Direction.back)) = { unit_of(code_stage, "a") }
+  ∧ (
+    written_units(
+      small,
+      holding(Task { ...whole.task, audit = audit_of(1, code_stage).task.audit })
+    )
+    = { unit_of(code_stage, "a") }
+  )
+)
+
+rule r_two_tasks_across_stages_that_rework_one_file_take_turns must then (
+  waits(reworking, doc4, b2)
+  ∧ waits(reworking, toward(doc4, Direction.back), b2)
+  ∧ ¬ waits(reworking, b2, doc4)
+  ∧ ¬ waits(reworking, doc4, a1)
+  ∧ ¬ waits(Plan { ...reworking, reworks = [] }, doc4, b2)
+)
+const reworking: Plan = Plan {
+  ...small,
+  units = {
+    unit_of(code_stage, "a"): WorkUnit { outputs = [out("src/a.rs")] },
+    unit_of(code_stage, "b"): WorkUnit { outputs = [out("src/b.rs"), out("shared.rs")] },
+    unit_of(docs_stage, "a"): WorkUnit {
+      outputs = [out("docs/a.md"), out("shared.rs")],
+      extra_grants = [out("src/a.rs")]
+    }
+  },
+  reworks = [file("other.rs"), file("src/a.rs"), file("shared.rs")]
+}
+
+section who_a_finding_reaches
+
+fn heard(own: Placed, path: RepoPath) → set[LayerUnit] = (
+  each o ∈ hears(small, own.tile, path) · o.at
+)
+
+rule r_a_finding_goes_to_who_writes_the_file must then (
+  heard(b2, file("src/a.rs")) = { unit_of(code_stage, "a") }
+  ∧ heard(a1, file("src/a.rs")) = {}
+  ∧ heard(a1, file("tests/t.rs")) = { unit_of(test_stage, "t") }
+  ∧ heard(test5, file("src/a.rs")) = { unit_of(code_stage, "a") }
+  ∧ heard(doc4, file("docs/a.md")) = {}
+  ∧ heard(b2, file("src/nobody.rs")) = {}
+)
+
+const idle: TaskGraph = TaskGraph { next = 0, nodes = {} }
+fn answered(own: Placed, path: RepoPath, grant: list[RepoEntry], g: TaskGraph) = (
+  small.same_deliverable_sibling_paths([path], own, grant, g) = [path]
+)
+fn followed(own: Placed, path: RepoPath, growth: Growth, g: TaskGraph) = (
+  small.intra_change_followup_paths([path], own, [], growth, g) = [path]
+)
+fn born_only(u: LayerUnit) → Growth = Growth { wakes = [], born = { u } }
+fn waiting_on_tile(tile: TileKey, slot: TaskSlot) → TaskGraph = TaskGraph {
+  next = 9,
+  nodes = { Node { id = t(8), tile, slot, deps = { t(1) } } }
+}
+
+rule r_a_file_the_task_may_write_is_its_own_to_fix must then (
+  answered(b2, file("src/a.rs"), [], idle)
+  ∧ ¬ answered(b2, file("src/a.rs"), [out("src/a.rs")], idle)
+  ∧ ¬ answered(a1, file("src/a.rs"), [], idle)
+  ∧ ¬ answered(a1, file("docs/a.md"), [], idle)
+  ∧ answered(test5, file("src/b.rs"), [], idle)
+)
+
+rule r_a_task_asks_no_owner_that_waits_on_it must then (
+  answered(b2, file("tests/t.rs"), [], idle)
+  ∧ ¬ answered(c3, file("tests/t.rs"), [], idle)
+  ∧ answered(a1, file("tests/t.rs"), [], idle)
+  ∧ ¬ answered(a1, file("tests/t.rs"), [], waiting_on_tile(test5.tile.key, TaskSlot.waiting))
+  ∧ answered(a1, file("tests/t.rs"), [], waiting_on_tile(test5.tile.key, TaskSlot.closed))
+  ∧ answered(b2, file("tests/t.rs"), [], waiting_on_tile(test5.tile.key, TaskSlot.waiting))
+)
+
+rule r_docs_never_answer_for_code must then (
+  small.has_written_seam_owner(file("src/a.rs"), b2.tile)
+  ∧ small.has_written_seam_owner(file("tests/t.rs"), a1.tile)
+  ∧ ¬ small.has_written_seam_owner(file("docs/a.md"), a1.tile)
+  ∧ ¬ small.has_written_seam_owner(file("docs/a.md"), test5.tile)
+  ∧ ¬ small.has_written_seam_owner(file("src/a.rs"), doc4.tile)
+  ∧ ¬ followed(a1, file("docs/a.md"), born_only(unit_of(docs_stage, "a")), idle)
+)
+
+rule r_a_finding_is_left_to_a_tile_still_to_run must then (
+  followed(c3, file("src/a.rs"), born_only(unit_of(code_stage, "a")), idle)
+  ∧ ¬ followed(c3, file("src/a.rs"), born_only(unit_of(code_stage, "b")), idle)
+  ∧ followed(c3, file("src/a.rs"), Growth { wakes = [wake_on(a1, [])] }, idle)
+  ∧ followed(a1, file("tests/t.rs"), born_only(unit_of(test_stage, "t")), idle)
+  ∧ followed(c3, file("src/a.rs"), quiet_growth, waiting_on_tile(a1.tile.key, TaskSlot.waiting))
+  ∧ ¬ followed(c3, file("src/a.rs"), quiet_growth, waiting_on_tile(a1.tile.key, TaskSlot.active))
+  ∧ ¬ followed(a1, file("src/a.rs"), quiet_growth, waiting_on_tile(a1.tile.key, TaskSlot.waiting))
+  ∧ (
+    b_held.intra_change_followup_paths(
+      [file("src/b.rs")],
+      a1,
+      [],
+      born_only(unit_of(code_stage, "b")),
+      idle
+    )
+    = []
+  )
+)
+const quiet_growth: Growth = Growth { wakes = [] }
+
+rule r_a_held_unit_or_a_layer_that_takes_none_hears_nothing must then (
+  hears(Plan { ...small, held = { unit_of(code_stage, "a") } }, b2.tile, file("src/a.rs")) = {}
+  ∧ (each o ∈ hears(granting, b2.tile, file("shared.toml")) · o.at) = { unit_of(code_stage, "c") }
+  ∧ (each o ∈ hears(granting, b2.tile, file("src/a.rs")) · o.at) = { unit_of(code_stage, "a") }
+  ∧ (each o ∈ hears(granting, second_doc, file("src/a.rs")) · o.at) = { unit_of(docs_stage, "a") }
+)
+const granting: Plan = Plan {
+  ...small,
+  units = {
+    unit_of(code_stage, "a"): WorkUnit { outputs = [out("src/a.rs")] },
+    unit_of(code_stage, "c"): WorkUnit {
+      outputs = [out("src/c.rs")],
+      extra_grants = [out("other.toml"), out("shared.toml"), out("src/a.rs")]
+    },
+    unit_of(docs_stage, "a"): WorkUnit {
+      outputs = [out("docs/a.md")],
+      extra_grants = [out("src/a.rs")]
+    },
+    unit_of(docs_stage, "b"): WorkUnit { outputs = [out("docs/b.md")] }
+  }
+}
+const second_doc: PlanTile = tile_of(docs_stage, "b")
+
+section what_a_plan_knows_of_a_unit
+
+const a_only: set[LayerUnit] = { unit_of(code_stage, "a") }
+const works_read: Works = Works {
+  stages = [code_stage],
+  units = { unit_of(code_stage, "a"): WorkUnit { watched = [file("w.toml")] } },
+  inputs = { unit_of(code_stage, "a"): inputs_1 },
+  trees = {}
+}
+const asked: PlanAsk = PlanAsk {
+  record = { unit_of(code_stage, "a"): inputs_2 },
+  force = a_only,
+  edited = a_only,
+  reached = a_only,
+  blocked = a_only,
+  behind = a_only
+}
+fn read_as(ask: PlanAsk, works: Works) → UnitNow = unit_now(
+  ask,
+  works,
+  unit_of(code_stage, "a"),
+  inputs_1
+)
+rule r_a_plan_reads_each_unit_from_its_ask must then (
+  read_as(asked, works_read)
+  = UnitNow {
+    ...current,
+    carried = inputs_2,
+    forced = true,
+    edited = true,
+    reached = true,
+    reads_rows = false,
+    watches = true,
+    blocked = true,
+    was_behind = true
+  }
+  ∧ (
+    read_as(
+      PlanAsk { record = {}, reached_anew = a_only, rows_read = { code_stage.key() } },
+      Works {
+        ...works_read,
+        units = {},
+        unrealized = { unit_of(code_stage, "a"): 3 },
+        adopted = a_only
+      }
+    )
+    = UnitNow {
+      ...current,
+      carried = none,
+      unrealized = true,
+      reached = true,
+      reached_anew = true,
+      adopted = true
+    }
+  )
+)
+rule r_a_lag_is_quiet_only_in_a_plan_that_skips_what_was_behind must then (
+  read_as(lagging_ask, unwatched).carried = inputs_1
+  ∧ read_as(PlanAsk { ...lagging_ask, behind = none }, unwatched).carried = inputs_2
+  ∧ read_as(PlanAsk { ...lagging_ask, quiet_behind = false }, unwatched).carried = inputs_2
+)
+const lagging_ask: PlanAsk = PlanAsk {
+  record = { unit_of(code_stage, "a"): inputs_2 },
+  rows_read = { code_stage.key() },
+  behind = {},
+  quiet_behind = true
+}
+const unwatched: Works = Works { ...works_read, units = {} }
+
+section who_is_seated
+
+fn need_of(no: language.base.NonNeg, tile: TileKey, again: bool) → Needing = Needing {
+  task = TaskId { no },
+  tile,
+  model = strong,
+  fresh = false,
+  again
+}
+fn idle_seat(tile: TileKey, model: Model) → Seat = Seat {
+  tile,
+  model,
+  state = SeatState.idle,
+  held = none
+}
+const strong: Model = Model.tier { tier = Tier.standard }
+const runtime_s_own: Model = Model.default
+const cheap: Model = Model.tier { tier = Tier.light }
+const tile_b: TileKey = TileKey { ...tile_a, hash = ShortHash { hex = "0000000b" } }
+const tile_docs: TileKey = TileKey { of = docs_stage.key(), hash = ShortHash { hex = "0000000d" } }
+const s0: SeatId = SeatId { no = 0 }
+const s1: SeatId = SeatId { no = 1 }
+const s2: SeatId = SeatId { no = 2 }
+const two_idle: Seats = Seats {
+  seats = [(s0, idle_seat(tile_a, cheap)), (s1, idle_seat(tile_b, strong))],
+  next = s2
+}
+fn moves(t: Seats, needing: list[Needing], room: Room, outside: language.base.NonNeg) → list[
+  Assignment
+] = seat_each(t, needing, room, outside).moves
+fn give(no: language.base.NonNeg, seat: SeatId) → Assignment = Assignment.give {
+  task = TaskId { no },
+  seat
+}
+fn open_for(no: language.base.NonNeg, seat: SeatId) → Assignment = Assignment.open {
+  task = TaskId { no },
+  seat
+}
+
+rule r_a_first_seating_goes_on_a_session_of_its_model must then (
+  moves(two_idle, [need_of(1, tile_a, false)], Room.background { cap = 4 }, 0) = [give(1, s1)]
+  ∧ moves(two_idle, [need_of(1, tile_a, true)], Room.background { cap = 4 }, 0) = [give(1, s0)]
+  ∧ (
+    moves(
+      two_idle,
+      [Needing { ...need_of(1, tile_a, false), fresh = true }],
+      Room.background { cap = 4 },
+      0
+    )
+    = [open_for(1, s2)]
+  )
+  ∧ (
+    moves(two_idle, [need_of(1, tile_docs, false)], Room.background { cap = 4 }, 0)
+    = [open_for(1, s2)]
+  )
+)
+
+rule r_busy_seats_and_outside_sessions_stay_within_the_cap must then (
+  moves(
+    two_idle,
+    [need_of(1, tile_a, false), need_of(2, tile_docs, false)],
+    Room.background { cap = 2 },
+    1
+  )
+  = [give(1, s1)]
+  ∧ moves(two_idle, [need_of(1, tile_a, false)], Room.background { cap = 1 }, 1) = []
+  ∧ (
+    moves(
+      two_idle,
+      [need_of(1, tile_a, false), need_of(1, tile_a, false)],
+      Room.background { cap = 4 },
+      0
+    )
+    = [give(1, s1)]
+  )
+)
+
+rule r_a_person_s_own_session_frees_only_the_idle_seats_it_must must then (
+  moves(two_idle, [need_of(1, tile_docs, false)], Room.here { cap = 2 }, 0)
+  = [Assignment.free { seat = s0 }, open_for(1, s2)]
+  ∧ (
+    moves(two_idle, [need_of(1, tile_docs, false)], Room.here { cap = 1 }, 0)
+    = [Assignment.free { seat = s0 }, Assignment.free { seat = s1 }, open_for(1, s2)]
+  )
+  ∧ moves(two_idle, [need_of(1, tile_docs, false)], Room.here { cap = 3 }, 0) = [open_for(1, s2)]
+  ∧ (
+    moves(
+      two_idle,
+      [need_of(1, tile_docs, false), need_of(2, tile_a, true)],
+      Room.here { cap = 2 },
+      0
+    )
+    = [Assignment.free { seat = s1 }, open_for(1, s2), give(2, s0)]
+  )
+  ∧ (
+    moves(
+      Seats { ...two_idle, seats = [(s0, idle_seat(tile_a, cheap))] },
+      [need_of(1, tile_docs, false), need_of(2, tile_a, true)],
+      Room.here { cap = 1 },
+      0
+    )
+    = []
+  )
+)
+
+rule r_outside_sessions_take_room_too must then (
+  make_room(two_idle, 4, 1, []).room = RoomMade.open
+  ∧ make_room(two_idle, 3, 1, []).room = RoomMade.freed { seats = [s0] }
+  ∧ make_room(two_idle, 3, 2, []).room = RoomMade.freed { seats = [s0, s1] }
+  ∧ make_room(two_idle, 3, 3, []).room = RoomMade.full
+  ∧ make_room(one_busy, 2, 0, []).room = RoomMade.freed { seats = [s1] }
+  ∧ make_room(one_busy, 1, 0, []).room = RoomMade.full
+  ∧ make_room(one_busy, 2, 0, []).seats.seats = [(s0, busy_seat)]
+)
+
+rule r_a_freed_seat_keeps_its_tile_and_model must then (
+  restated(one_busy, [s0]) = two_idle ∧ restated(one_busy, [s1]) = one_busy
+)
+
+rule r_a_seat_given_a_task_leaves_the_others_as_they_were must then (
+  given_to(two_idle, s0, need_of(1, tile_a, true)).seats
+  = [(s0, seat_of(need_of(1, tile_a, true))), (s1, idle_seat(tile_b, strong))]
+  ∧ opened(two_idle, need_of(1, tile_a, true), []).seats.next = SeatId { no = 3 }
+  ∧ (
+    moves(
+      one_busy,
+      [need_of(5, tile_docs, false), need_of(1, tile_a, false)],
+      Room.background { cap = 4 },
+      0
+    )
+    = [give(1, s1)]
+  )
+  ∧ (
+    moves(own_and_other, [need_of(1, tile_a, false)], Room.background { cap = 4 }, 0)
+    = [give(1, s1)]
+  )
+)
+
+const busy_seat: Seat = Seat {
+  ...idle_seat(tile_a, cheap),
+  state = SeatState.holding,
+  held = TaskId { no = 5 }
+}
+const one_busy: Seats = Seats {
+  ...two_idle,
+  seats = [(s0, busy_seat), (s1, idle_seat(tile_b, strong))]
+}
+const own_and_other: Seats = Seats {
+  ...two_idle,
+  seats = [(s0, idle_seat(tile_b, strong)), (s1, idle_seat(tile_a, strong))]
+}
+
+rule r_a_seat_goes_with_its_tile_to_the_heir must then (
+  inherited(two_idle, [PlanTile { ...tile_of(code_stage, "a"), inherits = tile_b }]).seats
+  = [(s0, idle_seat(tile_a, cheap)), (s1, idle_seat(tile_of(code_stage, "a").key, strong))]
+  ∧ retired(two_idle, [tile_a], none) = [s1]
+  ∧ retired(two_idle, [], Room.here { cap = 9 }) = [s0, s1]
+  ∧ retired(two_idle, [], Room.background { cap = 1 }) = [s0]
+  ∧ retired(two_idle, [], Room.background { cap = 2 }) = []
+)
+
+rule r_a_model_is_the_one_named_else_its_tier must then (
+  Model.of(ModelName { text = "x" }, Tier.light) = Model.named { name = ModelName { text = "x" } }
+  ∧ Model.of(none, Tier.light) = cheap
+  ∧ Model.of(none, none) = runtime_s_own
+  ∧ cheap.name({ Tier.light: ModelName { text = "y" } }) = ModelName { text = "y" }
+  ∧ runtime_s_own.name({ Tier.light: ModelName { text = "y" } }) = none
+)
