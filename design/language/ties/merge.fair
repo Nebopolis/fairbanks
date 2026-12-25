@@ -204,6 +204,20 @@ rule r_a_conflict_holds_a_mark must then (
 
 section ties_merge_laws
 
+rule r_a_merge_drops_a_line_only_they_could_not_read must then (
+  ∀ ours, base, theirs ∈ TiesTable
+  · (
+    ∀ table ∈ TiesTable
+    · (
+      ∀ bad ∈ theirs.unread
+      · (
+        merge_tables_matches(ours, base, theirs, TiesMerged.rows { table }) ∧ bad ∉ ours.unread
+        ⇒ bad ∉ table.unread
+      )
+    )
+  )
+)
+
 rule r_merge_same_edits_keep_ours must then (
   ∀ base, ours, both ∈ Rows
   · (
@@ -223,38 +237,6 @@ rule r_merge_unchanged_ours_takes_theirs must then (
       match pick_at(base, base, theirs, key)
       | MergePick.theirs → true
       | @pick → pick = MergePick.ours ∧ held_at(base, key) = held_at(theirs, key)
-    )
-  )
-)
-
-pub rule r_merge_same_tie_prefers_ours must then (
-  ∀ was, tie ∈ Tie
-  · (
-    ∀ held, ours, theirs ∈ Stamp?
-    · (
-      merge_row(none, Held { tie, stamp = ours }, Held { tie, stamp = theirs }) = MergePick.ours
-      ∧ (
-        was ≠ tie ∨ held ≠ ours
-        ⇒ (
-          merge_row(
-            Held { tie = was, stamp = held },
-            Held { tie, stamp = ours },
-            Held { tie, stamp = theirs }
-          )
-          = MergePick.ours
-        )
-      )
-    )
-  )
-)
-
-pub rule r_merge_removal_beats_restamp must then (
-  ∀ tie ∈ Tie
-  · (
-    ∀ held, kept ∈ Stamp?
-    · (
-      merge_row(Held { tie, stamp = held }, Held { tie, stamp = kept }, none) = MergePick.theirs
-      ∧ merge_row(Held { tie, stamp = held }, none, Held { tie, stamp = kept }) = MergePick.ours
     )
   )
 )

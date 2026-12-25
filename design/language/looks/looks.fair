@@ -9,6 +9,10 @@ pub fn is_current[N, C](look: Look[N, C]?, node: N, code: C?) → bool = (
   code ≠ none ∧ look = Look { node, code }
 )
 
+pub fn node_moved_on[N, C](look: Look[N, C]?, node: N) → bool = look ≠ none ∧ look.node ≠ node
+
+pub fn code_moved_on[N, C](look: Look[N, C]?, code: C) → bool = look ≠ none ∧ look.code ≠ code
+
 pub fn moved_along[N, C](look: Look[N, C]?, was: N, now: N) → Look[N, C]? = (
   match look
   | @seen when seen ≠ none ∧ seen.node = was → Look { node = now, code = seen.code }
@@ -17,6 +21,17 @@ pub fn moved_along[N, C](look: Look[N, C]?, was: N, now: N) → Look[N, C]? = (
 
 pub fn other_or_own[L](base: L, own: L, other: L) → L = (
   match own = base | true → other | false → own
+)
+
+rule r_a_look_is_current_until_a_side_moves_on must then (
+  ∀ look ∈ Look[Node, Code]
+  · (
+    ∀ node ∈ Node
+    · (
+      ∀ code ∈ Code
+      · is_current(look, node, code) ⇔ ¬ node_moved_on(look, node) ∧ ¬ code_moved_on(look, code)
+    )
+  )
 )
 
 section rows

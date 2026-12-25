@@ -218,7 +218,10 @@ rule r_a_look_holds_a_tab_only_where_its_stamp_does must then (
     (
       match look.stamp
       | none → true
-      | @saved → ¬ strings.contains(saved.node.hex, "\t") ∧ ¬ strings.contains(saved.item.hex, "\t")
+      | @saved → (
+        ¬ strings.contains(saved.look.node.hex, "\t")
+        ∧ ¬ strings.contains(saved.look.code.hex, "\t")
+      )
     )
     ⇒ look_has_no_tab(look_cells(look))
   )
@@ -354,8 +357,8 @@ fn page_read(word: text) → (NodeKey, Cell)? ∈ (NodeKey, Cell)? where (
 
 fn stamped(word: text) → Stamp? ∈ Stamp? where (
   match self
-  | none → (∀ stamp ∈ Stamp · word ≠ stamp.node.hex ++ "." ++ stamp.item.hex)
-  | @stamp → word = stamp.node.hex ++ "." ++ stamp.item.hex
+  | none → (∀ stamp ∈ Stamp · word ≠ stamp.look.node.hex ++ "." ++ stamp.look.code.hex)
+  | @stamp → word = stamp.look.node.hex ++ "." ++ stamp.look.code.hex
 )
 
 fn node_word(node: NodeKey?) → text
@@ -448,7 +451,7 @@ fn recorder_read(word: text) → Result[Recorder, RowFault]
 
 fn stamp_word(stamp: Stamp?) → text
   | none → ""
-  | @saved → saved.node.hex ++ "." ++ saved.item.hex
+  | @saved → saved.look.node.hex ++ "." ++ saved.look.code.hex
 
 fn stamp_read(word: text) → Result[Stamp?, RowFault] = (
   match (word = "", stamped(word))

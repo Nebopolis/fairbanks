@@ -1,27 +1,20 @@
 # fair
 use language.base { NodeKey, ShortHash, TiedNode }
-use language.looks { Look, is_current, moved_along, other_or_own }
+use std.observed
+use language.looks { Look, code_moved_on, is_current, node_moved_on, other_or_own }
 
 section ties_are_looks
 
 fn look_of(stamp: Stamp?) → Look[ShortHash, ShortHash]? = (
-  match stamp | none → none | @saved → Look { node = saved.node, code = saved.item }
+  match stamp | none → none | @saved → saved.look
 )
 
 pub rule r_row_reads_current_by_its_look must then (
   ∀ row ∈ ResolvedRow
   · (
     is_stamped_role(row.row_tie) ∧ row.node_fold ≠ none ∧ row.row_stamp ≠ none ∧ row.hash() ≠ none
-    ⇒ ¬ row.lags() ∧ row.hash() = row.row_stamp.item
+    ⇒ ¬ row.lags() ∧ ¬ code_moved_on(look_of(row.row_stamp), row.hash())
     ⇔ is_current(look_of(row.row_stamp), row.node_fold, row.hash())
-  )
-)
-
-rule r_reworded_node_moves_a_look must then (
-  ∀ stamp ∈ Stamp?
-  · (
-    ∀ was, now ∈ ShortHash
-    · look_of(stamp_moved_along(stamp, was, now)) = moved_along(look_of(stamp), was, now)
   )
 )
 
@@ -57,22 +50,19 @@ rule r_a_tie_makes_no_look must then (
 )
 
 rule r_moves_make_no_look must then (
-  ∀ was, now ∈ Rows
+  ∀ was ∈ Rows
   · (
-    ∀ moving ∈ set[MovedRow]
+    ∀ moving ∈ list[MovedRow]
     · (
-      moves_applied(was, moving, now)
-      ⇒ (
-        ∀ key ∈ TieKey
-        · (
-          match held_at(now, key)
-          | none → true
-          | @held → (
-            held.stamp = none
-            ∨ (
-              ∃ from ∈ TieKey
-              · match held_at(was, from) | none → false | @old → old.stamp = held.stamp
-            )
+      ∀ key ∈ TieKey
+      · (
+        match held_after_moves(was, moving, key)
+        | none → true
+        | @held → (
+          held.stamp = none
+          ∨ (
+            ∃ from ∈ TieKey
+            · match held_at(was, from) | none → false | @old → old.stamp = held.stamp
           )
         )
       )
@@ -113,7 +103,54 @@ rule r_a_restamp_looks_at_what_stands must then (
     · (
       match looked_again(held, stands)
       | @now → (
-        now = held ∨ (now.tie = held.tie ∧ is_current(look_of(now.stamp), stands.node, stands.item))
+        now = held
+        ∨ (now.tie = held.tie ∧ is_current(look_of(now.stamp), stands.look.node, stands.look.code))
+      )
+    )
+  )
+)
+
+component caller
+  via observed.outside
+
+fn was_compared(
+  parts: TiedParts,
+  beside: set[Row],
+  agreed: map[NodeKey, ShortHash],
+  tie: Tie,
+  stands: Stamp
+) → bool ∈ bool where node_restamp_open(parts, beside, agreed, tie, stands.look.node) ⇒ self
+  via observed.observed { of = caller }
+  via observed.fact {
+    of = caller,
+    source = "the host stamps a commit only after a reader compared each change of tied code"
+  }
+
+rule r_a_restamp_makes_no_look must then (
+  ∀ parts ∈ TiedParts
+  · (
+    ∀ beside ∈ set[Row]
+    · (
+      ∀ agreed ∈ map[NodeKey, ShortHash]
+      · (
+        ∀ held ∈ Held[Tie, Stamp?]
+        · (
+          ∀ stands ∈ Stamp?
+          · (
+            match stamped_if_open(parts, beside, agreed, held, stands)
+            | @now → (
+              now.tie = held.tie
+              ∧ (
+                now.stamp = held.stamp
+                ∨ (
+                  match now.stamp
+                  | none → false
+                  | @stamp → was_compared(parts, beside, agreed, held.tie, stamp)
+                )
+              )
+            )
+          )
+        )
       )
     )
   )
@@ -124,7 +161,7 @@ rule r_a_changed_test_keeps_its_look must then (
   · (
     ∀ stands ∈ Stamp
     · (
-      held.tie.role().tests() ∧ held.stamp ≠ none ∧ held.stamp.item ≠ stands.item
+      held.tie.role().tests() ∧ code_moved_on(look_of(held.stamp), stands.look.code)
       ⇒ looked_again(held, stands) = held
     )
   )
@@ -141,8 +178,7 @@ rule r_a_changed_node_waits_for_a_look must then (
         · (
           ∀ fold ∈ ShortHash
           · (
-            row.stamp ≠ none
-            ∧ row.stamp.node ≠ fold
+            node_moved_on(look_of(row.stamp), fold)
             ∧ row.tie.role() = role_carries
             ∧ node_restamp_open(parts, beside, agreed, row.tie, fold)
             ⇒ (

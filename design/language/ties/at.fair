@@ -5,6 +5,7 @@ use std.strings
 use language.base { Cell, DesignFile, Failure, Located, NodeKey, RepoPath, Severity, ShortHash }
 use language.base { StatedAt, StatedFinding, StatedSubject, Weight, text_hash }
 use language.code { ItemFacts, ItemKey, ReadFile, Symbol, is_symbol_text, read_file_item }
+use language.looks { code_moved_on }
 
 section ties_at_a_revision
 
@@ -81,9 +82,7 @@ fn code_facts_hash(facts: StandingCode) → ShortHash = (
 )
 
 fn resolved_shown_in(row: ResolvedRow, file: ReadFile?) → bool = (
-  match (row.row_stamp, hash_read_in(row, file))
-  | (@saved, @now) when saved ≠ none ∧ now ≠ none → now ≠ saved.item
-  | (_, _) → false
+  match hash_read_in(row, file) | none → false | @now → code_moved_on(look_of(row.row_stamp), now)
 )
 
 fn hash_read_in(row: ResolvedRow, file: ReadFile?) → ShortHash? = (
@@ -149,8 +148,7 @@ fn awaits_agreement(row: ResolvedRow) → bool = (
   row.lags()
   ∧ row.row_tie.role().tests()
   ∧ row.code_path() ≠ none
-  ∧ row.row_stamp ≠ none
-  ∧ row.hash() ≠ row.row_stamp.item
+  ∧ (match row.hash() | none → false | @now → code_moved_on(look_of(row.row_stamp), now))
 )
 
 fn agreement_line(row: ResolvedRow) → text = strings.join(

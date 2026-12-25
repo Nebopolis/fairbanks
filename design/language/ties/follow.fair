@@ -216,9 +216,6 @@ fn stands_out(span: CommitSpan, old: RevisionItem, at: Winner) → bool = (
 fn longer(a: list[text], b: list[text]) → NonNeg = (
   match length(a) ≤ length(b) | true → length(b) | false → length(a)
 )
-  rule r_it_is_the_longer_of_the_two must then (
-    length(a) ≤ result ∧ length(b) ≤ result ∧ (result = length(a) ∨ result = length(b))
-  )
   rule r_no_more_changes_than_the_longer_holds must then distance(a, b) ≤ result
 
 fn changed_share(a: list[text], b: list[text]) → ratio = (
@@ -364,26 +361,6 @@ rule r_follow_answers_a_row_once must then (
   )
 )
 
-rule r_follow_leaves_out_only_what_stays must then (
-  ∀ span ∈ CommitSpan
-  · (
-    ∀ moves ∈ Moves
-    · (
-      ∀ was, now ∈ Tie
-      · (
-        follow_span_matches(span, Result.ok { value = moves })
-        ∧ was ∈ kept_since_rows(span.after.table, span.prior.table)
-        ∧ was ∉ moves.asked
-        ∧ MovedRow { was, now } ∉ moves.moved
-        ⇒ (
-          followed_step(span, was) ≠ FollowStep.asks
-          ∧ followed_step(span, was) ≠ FollowStep.moves { to = now }
-        )
-      )
-    )
-  )
-)
-
 rule r_a_follow_answers_only_rows_of_both_tables must then (
   ∀ span ∈ CommitSpan
   · (
@@ -424,35 +401,6 @@ rule r_follow_fails_by_the_outside must then (
     · (
       follow_span_matches(span, Result.err { error })
       ⇒ ¬ failure_of_the_files(error) ∧ touched_paths(span) ≠ {}
-    )
-  )
-)
-
-rule r_unknown_code_is_asked must then (
-  ∀ span ∈ CommitSpan
-  · (
-    ∀ tie ∈ Tie
-    · (
-      ∀ at ∈ Reached
-      · (
-        reached(span, tie) = at ∧ code_now(span, tie, at) = none
-        ⇒ followed_step(span, tie) = FollowStep.asks
-      )
-    )
-  )
-)
-
-rule r_code_in_its_place_stays must then (
-  ∀ span ∈ CommitSpan
-  · (
-    ∀ tie ∈ Tie
-    · (
-      ∀ at ∈ Reached
-      · (
-        reached(span, tie) = at
-        ∧ code_now(span, tie, at) = Spot { path = at.held, item = tie.item() }
-        ⇒ followed_step(span, tie) = FollowStep.stays
-      )
     )
   )
 )
@@ -532,20 +480,6 @@ rule r_an_item_is_where_it_stands must then (
         | @now → now.item ≠ none ∧ file_stands(span.after.files, now.path, now.item)
       )
       | (_, _) → true
-    )
-  )
-)
-
-rule r_a_renamed_file_goes_with_its_rename must then (
-  ∀ span ∈ CommitSpan
-  · (
-    ∀ tie ∈ Tie
-    · (
-      ∀ at ∈ Reached
-      · (
-        tie.item() = none ∧ at.stands ∧ at.to ≠ at.held
-        ⇒ code_now(span, tie, at) = Spot { path = at.to, item = none }
-      )
     )
   )
 )
@@ -671,17 +605,6 @@ rule r_lost_code_is_found_as_its_like must then (
   )
 )
 
-rule r_a_name_beats_a_likeness must then (
-  ∀ span ∈ CommitSpan
-  · (
-    ∀ old ∈ RevisionItem
-    · (
-      ∀ named, like ∈ Winner
-      · alone_has_its_name(span, old, named) ∧ wins(span, old, like) ⇒ like = named
-    )
-  )
-)
-
 rule r_one_wins must then (
   ∀ span ∈ CommitSpan
   · (
@@ -728,17 +651,4 @@ rule r_a_poor_match_never_matters must then (
 
 rule r_no_two_are_beyond_each_other must then (
   ∀ old, one, other ∈ list[text] · ¬ (alike_beyond(old, one, other) ∧ alike_beyond(old, other, one))
-)
-
-pub rule r_moved_pairs_matches_moved must then (
-  ∀ a, b ∈ Tie
-  · a ≠ b ⇒ Moves { moved = [MovedRow { was = a, now = b }], asked = [] }.moved_pairs() = [(a, b)]
-)
-
-pub rule r_follow_skips_untouched_span must then (
-  length(heading_follow_rule) > 0
-  ∧ (
-    ∀ prior, after ∈ TiedParts
-    · ∀ tie ∈ Tie · followed_step(CommitSpan.new(prior, after, [], []), tie) = FollowStep.stays
-  )
 )

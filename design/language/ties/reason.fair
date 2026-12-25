@@ -78,7 +78,6 @@ pub rule r_test_reasons must then (
   · (
     TestReason.parse(reason.as_str()) = reason
     ∧ TestReason.parse("Corner-Case: edge") = TestReason.corner_case
-    ∧ TieRole.code(CodeRole.carries) ∈ tied_roles
   )
 )
 

@@ -7,6 +7,7 @@ use std.strings
 use language.base { Cell, Failure, InDeliverable, NodeKey, NonNeg, Rename, RepoDir, RepoPath }
 use language.base { RowKey, ShortHash, StatedFinding, TiedNode, Word, is_plain_steps }
 use language.code { CodeFiles, ItemKey, ItemName, ReadFile, ReadItem, Symbol }
+use language.looks { Look, node_moved_on }
 
 section ties_vocabulary
 
@@ -64,9 +65,9 @@ pub opaque record Link { inner: LinkShape }
   pub op role(self) → TieRole = link_shape_role(self.inner)
   pub op holds_node(self) → bool = self.role() ∈ { role_carries, role_places }
 
-pub opaque record Stamp { node: ShortHash, item: ShortHash }
+pub opaque record Stamp { look: Look[ShortHash, ShortHash] }
   provides Word
-    op word = this.node.hex ++ "." ++ this.item.hex
+    op word = this.look.node.hex ++ "." ++ this.look.code.hex
 
 pub opaque record LinkFault { kind: LinkFaultKind }
 
@@ -365,11 +366,8 @@ pub opaque record ResolvedRow {
   pub op lags(self) → bool = (
     is_stamped_role(self.row_tie)
     ∧ self.hash() ≠ none
-    ∧ (
-      match self.row_stamp
-      | @saved when saved ≠ none ∧ self.node_fold ≠ none → saved.node ≠ self.node_fold
-      | _ → false
-    )
+    ∧ self.node_fold ≠ none
+    ∧ node_moved_on(look_of(self.row_stamp), self.node_fold)
   )
   pub op shown_in(self, file: ReadFile?) → bool = resolved_shown_in(self, file)
   pub op shows_carry_in(self, file: ReadFile?) → bool = (
@@ -396,7 +394,7 @@ pub opaque record TiesAt {
   deliverables: list[CodeDeliverable],
   unread: list[UnreadRow],
   folds: map[NodeKey, ShortHash],
-  files: map[RepoPath, RevFileState] = {}
+  files: map[RepoPath, RevFileState]
 }
   via cost.table
   pub op read(parts: TiedParts) → Result[TiesAt, Failure] = ties_at(parts)
@@ -587,7 +585,7 @@ pub opaque record TiesEditing { revision: TiedParts, edit: TiesEdit } where (
   )
 
 pub opaque record Moves { moved: list[MovedRow], pub asked: list[Tie] } where (
-  ∀ left, right ∈ moved · left.was = right.was ⇒ left.now = right.now
+  sets.distinct(moved) ∧ (∀ left, right ∈ moved · left.was = right.was ⇒ left.now = right.now)
 )
   pub op empty() → Moves = Moves { moved = [], asked = [] }
   pub op has_moved(self) → bool = self.moved ≠ []
