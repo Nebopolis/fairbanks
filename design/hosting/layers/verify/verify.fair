@@ -8,6 +8,7 @@ pub enum VerifyFinding =
   | violation
   | deadlock
   | trace_mismatch
+  | trace_unread
   | uncovered_transition
   | stale
   | partition
@@ -40,6 +41,7 @@ pub enum VerifyFinding =
   pub op gap_class(self) → GapClass
     | VerifyFinding.coverage_missing → GapClass.owed
     | VerifyFinding.partial_coverage → GapClass.unsupported
+    | VerifyFinding.trace_mismatch → GapClass.investigate
     | _ → GapClass.fix
 
 pub record VerifyVerdict { finding: VerifyFinding, subject: text }
