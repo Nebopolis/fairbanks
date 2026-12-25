@@ -393,15 +393,17 @@ impl Manifest {
         out
     }
 
-    /// Whether the manifest inherits workspace lints or explicitly configures `unreachable_pub`.
+    /// Whether the package's lints report `unreachable_pub`: its own table's level, or, where it inherits its lints, that of `workspace`, the manifest of its workspace. A lint no table sets, or one set to `allow`, reports nothing.
     #[must_use]
-    pub fn enforces_unreachable_pub(&self) -> bool {
-        match &self.0.lints {
-            cargo_toml::Inheritable::Inherited => true,
-            cargo_toml::Inheritable::Set(lints) => lints
-                .get("rust")
-                .is_some_and(|rust| rust.contains_key("unreachable_pub")),
-        }
+    pub fn enforces_unreachable_pub(&self, workspace: Option<&Manifest>) -> bool {
+        let lints = match &self.0.lints {
+            cargo_toml::Inheritable::Inherited => workspace
+                .and_then(|manifest| manifest.0.workspace.as_ref())
+                .map(|workspace| &workspace.lints),
+            cargo_toml::Inheritable::Set(lints) => Some(lints),
+        };
+        (lints.and_then(|groups| groups.get("rust")?.get("unreachable_pub")))
+            .is_some_and(|lint| lint.level != cargo_toml::LintLevel::Allow)
     }
 
     /// The package's Rust edition when explicitly set in `[package]` or `[workspace.package]`.
@@ -459,7 +461,8 @@ impl Manifest {
     }
 
     /// Whether it declares a workspace.
-    pub(crate) fn is_workspace(&self) -> bool {
+    #[must_use]
+    pub fn is_workspace(&self) -> bool {
         self.0.workspace.is_some()
     }
 
@@ -950,6 +953,37 @@ mod tests {
             assert!(
                 manifest.build_entries().contains(&BuildEntry::PROC_MACRO),
                 "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_lint_is_enforced_at_the_level_the_table_in_effect_sets() {
+        let manifest = |text: &str| Manifest::parse(text).unwrap();
+        let own = |level: &str| manifest(&format!("[lints.rust]\nunreachable_pub = \"{level}\"\n"));
+        let workspace = |lints: &str| manifest(&format!("[workspace]\nmembers = [\"a\"]\n{lints}"));
+        let inherits = manifest("[lints]\nworkspace = true\n");
+        let warns = workspace("[workspace.lints.rust]\nunreachable_pub = \"warn\"\n");
+        let allows = workspace(
+            "[workspace.lints.rust]\nunreachable_pub = { level = \"allow\", priority = 1 }\n",
+        );
+        for (package, workspace, enforced) in [
+            (&own("deny"), None, true),
+            (&own("warn"), Some(&allows), true),
+            (&own("allow"), Some(&warns), false),
+            (&inherits, Some(&warns), true),
+            (&inherits, Some(&allows), false),
+            (&inherits, Some(&workspace("")), false),
+            (
+                &manifest("[lints.clippy]\nall = \"deny\"\n"),
+                Some(&warns),
+                false,
+            ),
+        ] {
+            assert_eq!(
+                package.enforces_unreachable_pub(workspace),
+                enforced,
+                "{package:?} in {workspace:?}"
             );
         }
     }

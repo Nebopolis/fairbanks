@@ -61,6 +61,15 @@ fn manifest_lint_levels(
     todo!()
 }
 
+/// The manifest of the workspace that `krate`, whose own manifest is `pkg`, belongs to: `pkg` where it declares one, else that of the nearest folder above that does.
+pub(crate) fn workspace_of(
+    krate: &Crate,
+    pkg: Manifest,
+    files: &dyn Files,
+) -> Result<Option<Manifest>, LayerError> {
+    todo!()
+}
+
 /// Which layer tree is being checked for required crate-root lints.
 #[derive(Clone, Copy)]
 enum LintTarget<'a> {

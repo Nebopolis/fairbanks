@@ -84,7 +84,9 @@ pub struct RelaxedDocLints {
 
 impl RelaxedDocLints {
     /// Relaxes crate-root doc-lint attributes and `Cargo.toml` doc-lint `forbid` entries under
-    /// `dir`, returning an RAII guard that restores the exact original file contents on drop.
+    /// `dir`, returning an RAII guard that restores the exact original file contents on drop. The
+    /// guard holds each file before it is written, so one whose write fails halfway is restored
+    /// too.
     #[must_use]
     pub fn in_dir(dir: &Path) -> Self {
         todo!()
@@ -99,7 +101,19 @@ impl Drop for RelaxedDocLints {
 
 #[cfg(test)]
 mod tests {
-    use super::{relax_crate_doc_lints, relax_toml_doc_forbids};
+    use fair_os::{Disk, Scratch, WholeFile as _};
+
+    use super::{RelaxedDocLints, Whole, relax_crate_doc_lints, relax_toml_doc_forbids};
+
+    #[test]
+    fn a_crate_root_is_relaxed_whatever_characters_it_holds() {
+        todo!()
+    }
+
+    #[test]
+    fn a_relaxed_folder_is_put_back_whatever_its_files_hold() {
+        todo!()
+    }
 
     #[test]
     fn relax_crate_doc_lints_handles_sole_mixed_and_non_doc_attributes() {

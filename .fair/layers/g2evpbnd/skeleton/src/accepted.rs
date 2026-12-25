@@ -14,7 +14,7 @@ use fair_base::{
     Digest, Files, FilesAs as _, NodeKey, PartKey, RepoDir, RepoEntry, RepoPath, StatedSubject,
     Tier,
 };
-use fair_code::{CodeFiles, InPackage, ItemKind, ItemName, Manifest, Symbol};
+use fair_code::{CodeFiles, CodeItem, CodeItems, InPackage, ItemKind, ItemName, Manifest, Symbol};
 use fair_lang::{Covering, DeliverableOf, LayerName, PlainFolder};
 use fair_layer::{
     Accepting, AtLanding, BriefText, Direction as Carry, Findings, LandOver, Layer, LayerError,
@@ -490,15 +490,32 @@ fn src_target_and_prefix(
     todo!()
 }
 
-/// Deterministic digest over a plan's intents and the current source text of every active test
-/// (including unwired inline test files), so post-settle test edits wake review while unchanged
-/// second settles do zero work.
+/// Deterministic digest over a plan's intents, the current source text of every active test
+/// (including unwired inline test files) and the helpers those tests may call, in the crate at
+/// `dir`, so post-settle edits of either wake review while unchanged second settles do zero work.
 pub(super) fn compute_suite_digest(
     reading: &CodeFiles,
     files: &dyn Files,
-    inlines: &BTreeMap<String, Inline>,
+    (dir, inlines): (&RepoDir, &BTreeMap<String, Inline>),
     plan: &TestPlan,
 ) -> Result<String, LayerError> {
+    todo!()
+}
+
+/// What each file of the crate at `dir` holds beside its tests that a test of `targets` may call:
+/// of a target's own file and an inline test file what no `#[test]` holds, of `src/` the same of
+/// its test code, and the whole of a module in a folder of `tests/`. A file with none is left out.
+fn test_helpers(
+    reading: &CodeFiles,
+    files: &dyn Files,
+    (dir, inlines): (&RepoDir, &BTreeMap<String, Inline>),
+    targets: &BTreeSet<&TestTarget>,
+) -> Result<Vec<(RepoPath, String)>, LayerError> {
+    todo!()
+}
+
+/// The definitions `code` holds beside `tests`, a line each: no import, module line, attribute, comment or lone brace.
+pub(super) fn beside_tests(code: &str, tests: &[&str]) -> String {
     todo!()
 }
 

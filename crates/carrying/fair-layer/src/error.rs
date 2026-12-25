@@ -48,6 +48,8 @@ pub(crate) enum Laid {
     Unprinted(std::io::ErrorKind),
     /// A file does not read as the form a layer reads it into, the reader's fault.
     Malformed(Option<RepoPath>, fair_base::Foreign),
+    /// A program a position runs was ended by the machine, so it says nothing of what it was run on.
+    Unanswered(String),
     /// A unit the layer stated waits on or follows a unit of a layer not upstream of its own.
     #[non_exhaustive]
     Downstream {
@@ -106,6 +108,7 @@ fair_base::error!(LayerError(Laid): fair_lang::FindingCites {
     Laid::Unprinted(kind) => ["a file the layer wrote does not print: ", text(kind)],
     Laid::Malformed(Some(path), why) => [cite(path), " does not read as its form: ", source(why)],
     Laid::Malformed(None, why) => ["a file does not read as its form: ", source(why)],
+    Laid::Unanswered(why) => ["a run gave no answer: ", text(why)],
     Laid::Downstream { unit, layer } => [
         "the unit ", text(unit.as_str()), " waits on the layer ", cite(layer),
         ", which is not upstream of its own",
@@ -120,7 +123,7 @@ impl fair_base::Fails for LayerError {
             Laid::Unreadable(unread) => unread.failure(),
             Laid::Language(error) => error.failure(),
             Laid::Malformed(..) => fair_base::Failure::INVALID,
-            Laid::Index(_) => fair_base::Failure::PROCESS,
+            Laid::Index(_) | Laid::Unanswered(_) => fair_base::Failure::PROCESS,
             Laid::Kind(_)
             | Laid::TwoRowHeads(_)
             | Laid::TwoDerives(..)
@@ -139,6 +142,12 @@ impl fair_base::Fails for LayerError {
 }
 
 impl LayerError {
+    /// A run a position made that the machine ended, which `why` says, so it answers nothing.
+    #[must_use]
+    pub fn unanswered(why: String) -> LayerError {
+        LayerError(Laid::Unanswered(why))
+    }
+
     /// A file at `path` that does not read as its form, with the reader's fault `why`.
     #[must_use]
     pub fn malformed(
@@ -169,6 +178,7 @@ impl LayerError {
             | Laid::Unprinted(_)
             | Laid::Unwritable(_)
             | Laid::Index(_)
+            | Laid::Unanswered(_)
             | Laid::Downstream { .. } => None,
         }
     }

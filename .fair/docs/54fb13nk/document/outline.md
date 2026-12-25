@@ -41,6 +41,7 @@ record DocConfig {
   kind: DocKind = guide,
   coverage: DocCoverage = complete,
   index_name: RepoPath = default_index,
+  index_refused: text? = none,
   indexes: set[NodeKey] = {},
   exclude: set[PartKey] = {},
   diagrams: DocDiagramsMode = auto,

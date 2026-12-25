@@ -1,6 +1,6 @@
-//! A scratch workspace: copies of the crates a run touches, with every other folder of the
-//! workspace linked from its place, so a patch and a build write only into the copies. It sits
-//! in a slot kept between runs, so the slot's build serves the next run of the same crates.
+//! A scratch workspace: a copy of the workspace, so a patch, a build and a test write only into
+//! the copy. It sits in a slot kept between runs, so the slot's build serves the next run of the
+//! same crates.
 
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
@@ -58,8 +58,7 @@ impl<'a> Workspace<'a> {
 /// The scratch workspace of one run, in a slot of its crates it holds until it is dropped. The
 /// slot keeps its build, `target` beside the copy, for the next run from the same workspace: the
 /// copy sits at the same path every run, so cargo rebuilds only what changed. A run from another
-/// workspace starts the build over, since cargo would take that workspace's older files, which
-/// the copy links, for ones it built.
+/// workspace starts the build over.
 pub(crate) struct ScratchWorkspace {
     slot: PathBuf,
     root: PathBuf,
@@ -69,10 +68,10 @@ pub(crate) struct ScratchWorkspace {
 }
 
 impl ScratchWorkspace {
-    /// Mirrors `workspace` with each of `crates`, folders relative to it, copied whole, in a slot
-    /// of these crates under the temp folder. The files of each folder on the way to a copied
-    /// crate are copied too, so cargo's lock writes stay in the slot, and every other folder is a
-    /// link to the original. A crate at the workspace's top copies the whole workspace.
+    /// Mirrors `workspace` in a slot of `crates`, folders relative to it, under the temp folder,
+    /// so what a run writes beside its crates stays in the slot. Each of `crates` is copied anew,
+    /// and the rest is written only where the slot's last copy differs. A crate at the
+    /// workspace's top copies the whole workspace anew.
     pub(crate) fn new(
         workspace: Workspace<'_>,
         crates: &BTreeSet<PathBuf>,
@@ -133,7 +132,25 @@ fn left_out(path: &Path) -> bool {
     todo!()
 }
 
+/// Makes the folder `to` hold what `from`, at `at` under the workspace, holds: each of `crates`
+/// copied anew, so cargo builds it again, and any other file written only where it differs, so
+/// what cargo built of it stays good.
 fn mirror(from: &Path, to: &Path, at: &Path, crates: &BTreeSet<PathBuf>) -> Result<(), String> {
+    todo!()
+}
+
+/// Where the link at `path` leads; none where no link is there.
+fn link_at(path: &Path) -> Result<Option<PathBuf>, String> {
+    todo!()
+}
+
+/// Removes what is at `path`, a link and not what it leads to.
+fn clear(path: &Path) -> Result<(), String> {
+    todo!()
+}
+
+/// Whether a file at `copy` holds what the one at `path` holds, under the same mode.
+fn is_same_file(path: &Path, copy: &Path) -> Result<bool, String> {
     todo!()
 }
 

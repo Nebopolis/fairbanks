@@ -14,6 +14,7 @@ use crate::links::DocCatalog;
 use crate::markdown::Cut;
 use crate::page::{DocPlace, DocTarget, existing_markdown_files};
 use crate::plan::{DocPlan, PlannedPage, PlannedSection, seed_plan};
+use crate::target::DocsFinding;
 
 /// The head unit key for a single-file deliverable (title + opening above the first `##` section).
 static HEAD: UnitKey = fair_base::fixed!(UnitKey, "head");
@@ -73,8 +74,8 @@ pub(crate) struct DocLayout {
     pub(crate) removed: Vec<Cell>,
     /// Existing `.md` files in the deliverable folder on disk that are no longer in the plan.
     pub(crate) orphan_files: Vec<RepoPath>,
-    /// Refusal words when `covers` names a part absent from the design.
-    pub(crate) refusal: Option<fair_lang::FindingWords>,
+    /// Why the deliverable can have no page: its `covers` names a part absent from the design, or its folder's `index` no Markdown file.
+    pub(crate) refusal: Option<(DocsFinding, fair_lang::FindingWords)>,
 }
 
 impl DocLayout {
@@ -84,6 +85,9 @@ impl DocLayout {
         own: DeliverableOf<'_, HeadedTarget, Covering>,
     ) -> Result<DocLayout, LayerError> {
         let target = DocTarget::of(over, own.ships());
+        if let Some(why) = target.index_refusal() {
+            return Ok(DocLayout::refused(target, (DocsFinding::Index, why)));
+        }
         let config = target.config();
         let items = match over
             .design()
@@ -91,7 +95,8 @@ impl DocLayout {
         {
             Ok(items) => items,
             Err(why) => {
-                return Ok(DocLayout::refused(target, fair_base::OwnWords::words(&why)));
+                let why = (DocsFinding::Covers, fair_base::OwnWords::words(&why));
+                return Ok(DocLayout::refused(target, why));
             }
         };
 
@@ -188,7 +193,7 @@ impl DocLayout {
         })
     }
 
-    fn refused(target: DocTarget, why: fair_lang::FindingWords) -> DocLayout {
+    fn refused(target: DocTarget, why: (DocsFinding, fair_lang::FindingWords)) -> DocLayout {
         DocLayout {
             target,
             items: Vec::new(),

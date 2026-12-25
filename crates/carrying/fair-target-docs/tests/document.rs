@@ -753,9 +753,97 @@ fn folder_deliverable_plans_pages_orders_index_after_topics_and_carries_back_edi
     });
     let _ = index_key;
 
+    // A task may write each page of its tile, so each page it changed is judged.
+    refuses_a_broken_page_it_was_not_sent_for(&read, &in_use, &topic_key, &topic_path);
+
     // 3. Write live folder pages and verify carry-back routes a page edit to that page unit
     //    and reconciles a hand-renamed heading into opaque `file#heading` ties.
     verify_folder_carry_back(&dir, &opening, &in_use, &topic_key, &topic_path);
+}
+
+fn refuses_a_broken_page_it_was_not_sent_for(
+    read: &Folder,
+    in_use: &InUse,
+    topic_key: &UnitKey,
+    topic_path: &RepoPath,
+) {
+    let index: RepoPath = "docs/README.md".parse().expect("the index's path");
+    let topic = "# Guide\n\n## Limits\n\nAt most 100 items.\n\n## Next Item\n\nAdds one.\n";
+    let whole = "# Docs\n\n## Contents\n\nSee [Guide](./guide.md).\n";
+    let broken = "# Docs\n\nSee [Guide](./gone.md).\n";
+    with_stage(
+        in_use,
+        read.at().expect("the project reads"),
+        |stage, at| {
+            let refused = |index_text: &str| -> Vec<String> {
+                let stale = [topic_key.clone()];
+                let mut facts = TaskFacts::made((&stale[..], Direction::Carry));
+                facts.stale = &stale;
+                let merged = BTreeMap::from([
+                    (topic_path.clone(), topic.to_owned()),
+                    (index.clone(), index_text.to_owned()),
+                ]);
+                let paths = merged.keys().cloned().collect();
+                let changed = ChangedFiles::new(&merged, &paths);
+                let mut rows = at.editing();
+                let wrote = stage
+                    .accept(
+                        &facts,
+                        at.design(),
+                        &merged,
+                        changed,
+                        &Submitted::default(),
+                        &mut rows,
+                    )
+                    .expect("accept");
+                (wrote.refused().iter())
+                    .map(|why| fair_base::Plainly(why).to_string())
+                    .collect()
+            };
+            assert_eq!(refused(whole), Vec::<String>::new());
+            let refused = refused(broken);
+            assert!(refused.iter().any(|r| r.contains("gone.md")), "{refused:?}");
+            assert!(
+                refused.iter().any(|r| r.contains("Contents")),
+                "{refused:?}"
+            );
+        },
+    );
+}
+
+/// Every plan of a folder holds its index as a Markdown page, so one that names no Markdown file is said at the design, and no plan is asked for.
+#[test]
+fn a_folder_whose_index_is_no_markdown_file_is_a_finding_and_asks_for_no_plan() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    for (index, finds) in [("README.txt", true), ("../a.md", true), ("start.md", false)] {
+        let project_fair = format!(
+            "# fair 1.0\ndeliver.page handbook {{ path = \"../docs\", index = \"{index}\", covers = {{ limits, next_item }} }}\n"
+        );
+        let files = [
+            ("project.fair", project_fair.as_str()),
+            ("items.fair", ITEMS),
+            ("next.fair", NEXT),
+        ];
+        let dir = project(&opening, &files, "");
+        let read = folder(&dir, &opening);
+        let at = || read.at().expect("the project reads");
+        with_named_stage(&in_use, at(), "doc_map", |stage, _| {
+            let (_, units) = stage.units().expect("units");
+            assert_eq!(units.is_empty(), finds, "{index}: {units:?}");
+        });
+        with_stage(&in_use, at(), |stage, _| {
+            let found: Vec<String> = (stage.findings().expect("findings").into_iter())
+                .map(|finding| {
+                    let (code, _, _, text) = finding.into_parts();
+                    format!("{code} {}", fair_base::Plainly(&text))
+                })
+                .collect();
+            let said =
+                (found.iter()).any(|line| line.starts_with("docs.index") && line.contains(index));
+            assert_eq!(said, finds, "{index}: {found:?}");
+        });
+    }
 }
 
 fn verify_folder_carry_back(

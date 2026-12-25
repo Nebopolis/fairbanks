@@ -106,7 +106,7 @@ impl std::str::FromStr for Carry {
 
 impl std::fmt::Display for Carry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let text = serde_json::to_string(self).unwrap_or_default();
+        let text = serde_json::to_string(self).map_err(|_| std::fmt::Error)?;
         f.write_str(&text)
     }
 }
@@ -792,7 +792,7 @@ impl Server {
                 None => Ok(()),
             });
             if let Err(err) = written {
-                eprintln!("fairbanks: a tool's reply was not written: {err}");
+                crate::warn(format_args!("a tool's reply was not written: {err}"));
             }
         });
     }
@@ -839,10 +839,10 @@ impl Server {
             for held in &served {
                 let marked = (held.served()).map(|served| served.socket.mark_restart(restarting));
                 if let Some(Err(err)) = marked {
-                    eprintln!(
-                        "fairbanks: the claim on {} does not say whether its host restarts: {err}",
+                    crate::warn(format_args!(
+                        "the claim on {} does not say whether its host restarts: {err}",
                         held.root.display()
-                    );
+                    ));
                 }
             }
         };
@@ -853,9 +853,9 @@ impl Server {
             mark(false);
         });
         if let Some(err) = failed {
-            eprintln!(
-                "fairbanks: could not restart on the new build, so this server keeps its old build: {err}"
-            );
+            crate::warn(format_args!(
+                "could not restart on the new build, so this server keeps its old build: {err}"
+            ));
         }
     }
 
@@ -879,10 +879,10 @@ impl Server {
         }
         for carried in carry.jobs {
             if let Err(err) = self.reclaim(&carried) {
-                eprintln!(
-                    "fairbanks: the restarted server did not take back the host at {}: {err}",
+                crate::warn(format_args!(
+                    "the restarted server did not take back the host at {}: {err}",
                     carried.reached.root.display()
-                );
+                ));
             }
         }
         self.record(&mut self.state());
@@ -1101,10 +1101,28 @@ impl Server {
 
     /// Drops the hosts this session served that a client finished.
     fn prune(&self) {
+        self.keep(|held| !held.finished());
+    }
+
+    /// Drops the hosts this session joined that no longer run, so a call that names no job counts the jobs that go on. One that restarts or is parked is kept, and so is one whose socket fails, which may run.
+    fn let_go_ended(&self) {
+        let joined: Vec<Resolved> = (self.state().held.iter())
+            .filter(|held| held.served().is_none())
+            .map(|held| held.root.clone())
+            .collect();
+        let caller = &self.session.caller;
+        let ended: Vec<Resolved> = (joined.into_iter())
+            .filter(|root| matches!(OnDisk.standing(root, caller.clone()), JobStanding::Idle))
+            .collect();
+        self.keep(|held| held.served().is_some() || !ended.contains(&held.root));
+    }
+
+    /// Drops the hosts `kept` does not hold for, and records the rest where that changed them.
+    fn keep(&self, kept: impl Fn(&Hosted) -> bool) {
         let mut state = self.state();
         let before = state.held.len();
         let before_mode = tool_modes(&state.held);
-        state.held.retain(|held| !held.finished());
+        state.held.retain(kept);
         if state.held.len() != before {
             if state.initialized && tool_modes(&state.held) != before_mode {
                 state.owed = true;
@@ -1129,20 +1147,22 @@ impl Server {
             None => match feed::own_record(&self.user, session) {
                 Ok(Some(claim)) => claim,
                 Ok(None) => {
-                    eprintln!(
-                        "fairbanks: another live server of this session holds its feed's record, so the feed hears that server's hosts"
-                    );
+                    crate::warn(format_args!(
+                        "another live server of this session holds its feed's record, so the feed hears that server's hosts"
+                    ));
                     return;
                 }
                 Err(err) => {
-                    eprintln!("fairbanks: the feed's record was not claimed: {err}");
+                    crate::warn(format_args!("the feed's record was not claimed: {err}"));
                     return;
                 }
             },
         };
         let reached: Vec<HostReached> = (state.held.iter()).map(Hosted::reached).collect();
         if let Err(err) = feed::record(&claim, &reached) {
-            eprintln!("fairbanks: the feed may not hear every host this session holds: {err}");
+            crate::warn(format_args!(
+                "the feed may not hear every host this session holds: {err}"
+            ));
         }
         state.recorded = Some(claim);
     }
@@ -1211,6 +1231,9 @@ impl Server {
                 .is_some_and(|served| served.mode.is_external())
         };
         let Some(job) = job else {
+            if self.held_roots().len() > 1 {
+                self.let_go_ended();
+            }
             let state = self.state();
             return match state.held.as_slice() {
                 [] => Err(ServerTold::NotStarted),
