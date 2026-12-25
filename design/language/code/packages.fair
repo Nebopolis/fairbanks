@@ -180,10 +180,9 @@ pub opaque record Manifest {
     each d ∈ sets.set_of(self.depends) where d.path ≠ none · d.package
   )
   pub op inherits_workspace_lints(self) → bool = self.lints = none
-  pub op enforces_unreachable_pub(self) → bool = (
-    match self.lints
-    | none → true
-    | @lints → (∃ lint ∈ lints · lint.group = "rust" ∧ lint.name = "unreachable_pub")
+  pub op enforces_unreachable_pub(self, workspace: Manifest?) → bool = (
+    ∃ lint ∈ lints_in_effect(self, workspace)
+    · lint.group = "rust" ∧ lint.name = "unreachable_pub" ∧ lint.level ≠ LintLevel.allow
   )
   pub op package_lints(self, level: LintLevel) → set[text] = (
     match self.lints | none → {} | @lints → lints_at(lints, level)
@@ -192,6 +191,11 @@ pub opaque record Manifest {
     self.workspace_lints,
     level
   )
+fn lints_in_effect(manifest: Manifest, workspace: Manifest?) → list[Lint] = (
+  match manifest.lints
+  | none → (match workspace | none → [] | @above → above.workspace_lints)
+  | @own → own
+)
 fn lints_at(lints: list[Lint], level: LintLevel) → set[text] = (
   each lint ∈ sets.set_of(lints)
   where lint.level = level ∧ level ∈ { LintLevel.forbid, LintLevel.deny }
@@ -331,10 +335,21 @@ pub rule a_library_or_main_root_is_the_top_module must then (
     )
   )
 )
-pub rule a_manifest_that_inherits_its_lints_enforces_unreachable_pub must then (
-  ∀ manifest ∈ Manifest
+pub rule a_manifest_that_inherits_its_lints_enforces_what_its_workspace_does must then (
+  ∀ manifest, workspace ∈ Manifest
   · (
     manifest.inherits_workspace_lints()
-    ⇒ manifest.enforces_unreachable_pub() ∧ manifest.package_lints(LintLevel.forbid) = {}
+    ⇒ (
+      manifest.enforces_unreachable_pub(none) = false
+      ∧ (workspace.workspace_lints = [] ⇒ ¬ manifest.enforces_unreachable_pub(workspace))
+      ∧ manifest.package_lints(LintLevel.forbid) = {}
+    )
+  )
+)
+pub rule a_lint_set_to_allow_enforces_nothing must then (
+  ∀ manifest ∈ Manifest
+  · (
+    manifest.lints = [Lint { group = "rust", name = "unreachable_pub", level = LintLevel.allow }]
+    ⇒ ¬ manifest.enforces_unreachable_pub(manifest)
   )
 )

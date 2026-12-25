@@ -102,7 +102,7 @@ pub fn run_on_stubs(
 /// tests are rejected immediately when they violate workspace clippy or doc lints.
 ///
 /// Returns one formatted failure per offending integration test target (empty when all targets
-/// pass or when `cargo-clippy` is unavailable).
+/// pass or when `cargo-clippy` is not installed), or the one reason nothing could be linted.
 #[must_use]
 pub fn lint_tests_on_stubs(workspace: Workspace<'_>, tests: &[TestId]) -> Vec<String> {
     stub_lint::lint_tests_on_stubs(workspace, tests)

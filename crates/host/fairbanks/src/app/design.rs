@@ -30,27 +30,27 @@ pub(crate) fn fmt(
         }
     };
     let doubts = folder.doubts_after(&writes)?;
-    if check {
+    let to_change = check && !writes.is_empty();
+    if to_change {
         for (file, _) in writes.files() {
             writeln!(out, "{}", dir.join(file.to_string()).display())?;
         }
+    } else {
         if !writes.is_empty() {
-            return Ok(false);
+            folder.write(&writes)?;
         }
-    } else if !writes.is_empty() {
-        folder.write(&writes)?;
+        writeln!(
+            out,
+            "read {}, {} {}",
+            files_read(folder.at()?.design()),
+            writes.files().count(),
+            if check {
+                "files to change"
+            } else {
+                "files written"
+            }
+        )?;
     }
-    writeln!(
-        out,
-        "read {}, {} {}",
-        files_read(folder.at()?.design()),
-        writes.files().count(),
-        if check {
-            "files to change"
-        } else {
-            "files written"
-        }
-    )?;
     for doubt in &doubts {
         writeln!(err, "{doubt}")?;
     }
@@ -60,7 +60,7 @@ pub(crate) fn fmt(
             "A file beside the design names one of these rows by its key, so fmt keeps them all. Say which node takes which row with `fairbanks design settle`, or give a node a fresh one."
         )?;
     }
-    Ok(doubts.is_empty())
+    Ok(!to_change && doubts.is_empty())
 }
 
 /// The refusal of a call that had nothing to work on, which `why` says.
@@ -97,8 +97,9 @@ pub(crate) fn surface(
     let jobs = jobs()?;
     let opening = jobs.opening()?;
     let folder = Folder::read(dir, &opening)?;
+    let is_whole = all_read(&folder, err)?;
     write!(out, "{}", folder.surface_of(deliverable, with_ties)?)?;
-    all_read(&folder, err)
+    Ok(is_whole)
 }
 
 /// `design obligations`: prints the statement set of every node in `dir`, one row each, and its
@@ -203,6 +204,7 @@ pub(crate) fn audit(
     let jobs = jobs()?;
     let opening = jobs.opening()?;
     let folder = Folder::read(dir, &opening)?;
+    let is_whole = all_read(&folder, err)?;
     let at = folder.at()?;
     let design = at.design();
     let checked = design.check(None, Vec::new());
@@ -291,7 +293,6 @@ pub(crate) fn audit(
             writeln!(out, "  - {r}")?;
         }
     }
-    let is_whole = all_read(&folder, err)?;
     Ok(is_whole && summary.failed_rules.is_empty() && adopted_dangling == 0)
 }
 
@@ -356,7 +357,10 @@ fn report_product_clusters(
 ) -> Result<bool, std::io::Error> {
     use fair_target_verify::{ProductOutcome, check_interacting_products};
 
-    let clusters = check_interacting_products(lowered, 50_000);
+    /// The joint states the search of one cluster stops at.
+    const JOINT_STATES: usize = 50_000;
+
+    let clusters = check_interacting_products(lowered, JOINT_STATES);
     if clusters.is_empty() {
         writeln!(
             out,
@@ -372,14 +376,25 @@ fn report_product_clusters(
             ProductOutcome::Passed {
                 distinct_states,
                 transitions_explored,
-                diameter,
-                truncated,
+                truncated: true,
                 ..
             } => {
-                let cap = if *truncated { " (state-capped)" } else { "" };
+                ok = false;
+                writeln!(
+                    err,
+                    "[product-bfs] ({label}): stopped at its limit of {JOINT_STATES} joint states, with no deadlock in the {distinct_states} states and {transitions_explored} transitions it met, so it did not search the rest"
+                )?;
+            }
+            ProductOutcome::Passed {
+                distinct_states,
+                transitions_explored,
+                diameter,
+                truncated: false,
+                ..
+            } => {
                 writeln!(
                     out,
-                    "[product-bfs] ({label}): passed ({distinct_states} joint states, {transitions_explored} transitions, diameter {diameter}){cap}"
+                    "[product-bfs] ({label}): passed ({distinct_states} joint states, {transitions_explored} transitions, diameter {diameter})"
                 )?;
             }
             ProductOutcome::Deadlock { states, trace } => {

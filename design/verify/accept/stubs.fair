@@ -13,9 +13,10 @@ pub fn lint_tests_on_stubs(workspace: Workspace, tests: list[TestId]) → list[t
   self = []
   ⇔ (
     integration_targets(tests) = {}
-    ∨ ¬ clippy_there(workspace.env)
+    ∨ probe_clippy(workspace.env) is absent { etc }
     ∨ (
-      builds_a_copy(workspace, tests)
+      probe_clippy(workspace.env) = none
+      ∧ builds_a_copy(workspace, tests)
       ∧ (
         ∀ target ∈ integration_targets(tests)
         · lints_clean(workspace, stubs_of(workspace, tests), target)
@@ -32,8 +33,10 @@ fn integration_targets(tests: list[TestId]) → set[(text, TestTarget)] = (
   each held ∈ sets.set_of(tests) where held.target is test · (held.krate, held.target)
 )
 
-fn clippy_there(env: list[(text, text)]) → bool ∈ bool
-  via observed { of = cargo }
+fn probe_clippy(env: list[(text, text)]) → Unmeasured? = probe_ends(
+  "cargo-clippy",
+  probe_run("cargo-clippy", env)
+)
 
 fn lints_clean(workspace: Workspace, stubs: set[text], target: (text, TestTarget)) → bool ∈ bool
   via observed { of = cargo }

@@ -724,6 +724,33 @@ fn lint_based_compile_fail_enforces_deny_even_when_src_is_lint_capped() {
     ));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_clippy_that_gives_no_answer_lints_nothing_and_says_so() {
+    let ws = Scratch::new().expect("scratch");
+    let cargo = ws.path().join("cargo");
+    let answers = |script: &str| {
+        cargo
+            .write_whole(&RawText(&format!("#!/bin/sh\n{script}\n")))
+            .expect("fake cargo");
+        Disk::set_mode(&cargo, 0o755).expect("mode");
+        let env = [("PATH".to_owned(), ws.path().display().to_string())];
+        let test = TestId {
+            krate: "stubby".into(),
+            target: TestTarget::Test("api".to_owned()),
+            name: "checks".to_owned(),
+        };
+        lint_tests_on_stubs(Workspace::at(ws.path()).with_env(&env), &[test])
+    };
+    // A cargo with no clippy exits with a code, and one that is killed has said nothing.
+    assert_eq!(answers("exit 101"), Vec::<String>::new());
+    let unread = answers("kill -9 $$");
+    assert!(
+        unread.len() == 1 && unread[0].contains("clippy"),
+        "{unread:?}"
+    );
+}
+
 #[test]
 fn lint_tests_on_stubs_rejects_test_lint_errors_while_ignoring_stub_src_and_path_dep_lints() {
     let ws = Scratch::new().expect("scratch");
