@@ -1,5 +1,6 @@
 # fair
 via deliver.code { path = "../crates/carrying/fair-layer", adopted = true, lang = rust }
+use std.sets
 use language { Design, KindName, LayerName }
 use language.base { CitedText, DeclaredCode, InDeliverable, Name, NamedPath, NodeKey, NonNeg }
 use language.base { Outlined, PartKey, RepoDir, RepoPath, StatedFinding, Tier }
@@ -267,12 +268,18 @@ record Revision { in_use: InUse, at: ProjectAt, found: Found }
     rule derive_leaves_out_what_the_tree_holds must then (
       match (self.derived_files(), result)
       | (Result.ok { value = @every }, Result.ok { value = @out }) → (
-        ∀ p ∈ RepoPath
-        · (
-          lookup(out, p)
-          = (match lookup(every, p) = lookup(held, p) | true → none | false → lookup(every, p))
+        (∀ p ∈ sets.keys(out) · lookup(out, p) ≠ none)
+        ∧ (
+          ∀ p ∈ RepoPath
+          · (
+            lookup(out, p)
+            = (match lookup(every, p) = lookup(held, p) | true → none | false → lookup(every, p))
+          )
         )
       )
       | (Result.err { error = @a }, Result.err { error = @b }) → a = b
+      | (Result.ok { etc }, Result.err { error = (@name, _) }) → (
+        ∃ one ∈ self.in_use.derived · one.name() = name
+      )
       | _ → false
     )

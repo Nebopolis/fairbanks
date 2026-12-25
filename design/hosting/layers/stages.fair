@@ -22,10 +22,10 @@ pub record StageKey { deliverable: NodeKey, layer: LayerName }
   provides language.base.Word
     op word = this.deliverable ++ "/" ++ this.layer.name.text
 
-pub opaque record LayerInUse { layer: Layer, pub kind: KindName, kept: text }
+pub opaque record LayerInUse { layer: Layer, pub kind: KindName, kept: text, place: NonNeg }
   pub op name(self) → LayerName = self.layer.facts().name
   pub op facts(self) → LayerFacts = self.layer.facts()
-  pub op rank(self) → NonNeg ∈ NonNeg
+  pub op rank(self) → NonNeg = self.place
   pub op runs(self) → Runs = match self.layer.decides() | none → Runs.planned | _ → Runs.pass
   pub op carries_back(self) → bool = self.layer.steps(Direction.back) ≠ Steps.none()
   pub op tracks_referrers(self) → bool = (
@@ -162,9 +162,7 @@ pub opaque record Over { at: ProjectAt, stage: Stage, shown: Found, env: list[(t
   ] = (
     match ties_of(self.at)
     | Result.err { error = @unread } → Result.err {
-      error = LayerError {
-        laid = Laid.unreadable { why = language.base.Failure.io, path = unread.path }
-      }
+      error = LayerError { laid = Laid.unreadable { why = why_unread(unread), path = unread.path } }
     }
     | Result.ok { value = @ties } → Result.ok {
       value = own_rows(ties, self.stage.deliverable, role, node)
@@ -185,6 +183,10 @@ fn ties_of(at: ProjectAt) → Result[TiesAt, Unreadable] ∈ Result[TiesAt, Unre
   | Result.ok { value = @ties } → (
     ∀ d ∈ design_of(at).deliverables · ∀ row ∈ ties.of_deliverable(d.key) · row.tie().is_of(d.key)
   )
+)
+
+fn why_unread(unread: Unreadable) → language.base.Failure ∈ language.base.Failure where (
+  unread.path ≠ none ⇒ language.base.failure_of_the_files(self)
 )
 
 fn over_of(revision: Revision, stage: Stage) → Over = Over {

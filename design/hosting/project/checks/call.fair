@@ -8,7 +8,11 @@ section names
 const run_word: text = "run:"
 
 pub type CheckName = text where (
-  is_valid_cell(self) ∧ self ≠ design_check_name ∧ ¬ contains(self, ":")
+  is_valid_cell(self)
+  ∧ trim(self) = self
+  ∧ self ≠ design_check_name
+  ∧ ¬ contains(self, ":")
+  ∧ ¬ contains(self, " ")
 )
 
 pub fn check_word(id: CheckId) → text
@@ -18,14 +22,16 @@ pub fn check_word(id: CheckId) → text
 
 fn stage_word(s: StageKey) → text = s.deliverable ++ "/" ++ s.layer.name.text
 
-fn stage_read(raw: text) → StageKey? ∈ StageKey? where self ≠ none ⇒ stage_word(self) = raw
+fn stage_read(raw: text) → StageKey? ∈ StageKey? where (
+  match self | none → ¬ (∃ s ∈ StageKey · stage_word(s) = raw) | @read → stage_word(read) = raw
+)
 
 pub fn check_read(raw: text) → CheckId?
   | _ when trim(raw) = design_check_name → CheckId.design
   | _ when starts_with(trim(raw), run_word) → (
     match stage_read(drop_word(trim(raw))) | none → none | @stage → CheckId.run { stage }
   )
-  | _ when trim(raw) ∈ CheckName → CheckId.declared { name = trim(raw) }
+  | @name when name ∈ CheckName → CheckId.declared { name }
   | _ → none
 
 fn drop_word(raw: text) → text ∈ text where starts_with(raw, run_word) ⇒ raw = run_word ++ self
@@ -46,7 +52,7 @@ pub enum CallUnread =
   | forbidden_target_flag { word: text }
 
 fn scope_read(raw: text) → Result[NodePath?, CallUnread] ∈ Result[NodePath?, CallUnread] where (
-  (trim(raw) = "." ⇒ self = Result.ok { value = none })
+  (trim(raw) = "." ⇔ self = Result.ok { value = none })
   ∧ (∀ e ∈ CallUnread · self = Result.err { error = e } ⇒ e = CallUnread.scope { scope = raw })
   ∧ (∀ p ∈ NodePath · self = Result.ok { value = p } ⇒ join(p.steps, ".") = trim(raw))
 )
@@ -99,7 +105,9 @@ pub opaque record CheckTarget { words: list[text] } where (
   forbidden_in(words) = none ∧ (∀ w ∈ words · w ≠ "" ∧ one_line(w) = w)
 )
 
-fn one_line(word: text) → text ∈ text where ¬ contains(self, "\n") ∧ trim(self) = self
+fn one_line(word: text) → text ∈ text where (
+  ¬ contains(self, "\n") ∧ trim(self) = self ∧ (is_valid_cell(word) ⇒ self = trim(word))
+)
 
 fn cleaned(words: list[text]) → list[text] ∈ list[text] where (
   self = (each w ∈ words where one_line(w) ≠ "" · one_line(w))

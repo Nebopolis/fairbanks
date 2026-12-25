@@ -2,7 +2,7 @@
 use std.sets
 use std.strings { ends_with }
 use language { KindName, LayerName }
-use language.base { Failure, InDeliverable, Name, NamedPath, NodeKey, RepoPath }
+use language.base { Failure, InDeliverable, Name, NamedPath, NodeKey, NonNeg, RepoPath }
 use repository.project { ProjectAt }
 use language.ties { Tie, TieRole }
 
@@ -21,19 +21,23 @@ fn kinds_read(declared: list[TargetKind]) → list[KindInUse] = (
   · KindInUse {
     name = kind.decl,
     kept = kept_folder(kind.kept),
-    layers = (
-      each layer ∈ kind.layers
-      · LayerInUse { layer, kind = kind.decl, kept = kept_folder(kind.kept) }
-    ),
+    layers = in_order(kind.layers, kind, 0),
     rows = kind.rows,
     indexer = kind.indexer
   }
 )
 
+fn in_order(layers: list[Layer], kind: TargetKind, place: NonNeg) → list[LayerInUse]
+  | [], _, _ → []
+  | [@layer, ...@rest], @whole, @at → (
+    [LayerInUse { layer, kind = whole.decl, kept = kept_folder(whole.kept), place = at }]
+    ++ in_order(rest, whole, at + 1)
+  )
+
 fn kept_folder(name: Name) → text = ".fair/" ++ name.text
 
 fn placed(dir: text, file: text) → text = match dir | "" → file | _ → dir ++ "/" ++ file
-fn lies_in(dir: text, at: text) → bool = dir = "" ∨ at = dir ∨ starts_with(at, dir ++ "/")
+pub fn lies_in(dir: text, at: text) → bool = dir = "" ∨ at = dir ∨ starts_with(at, dir ++ "/")
   rule lies_in_passes_on must then (
     result ⇒ (∀ deeper ∈ text · starts_with(deeper, at ++ "/") ∧ at ≠ "" ⇒ lies_in(dir, deeper))
   )
@@ -91,7 +95,7 @@ fn language_takes(kinds: list[KindName], layers: list[LayerName]) → bool ∈ b
   self ⇒ sets.distinct(kinds) ∧ sets.distinct(layers)
 )
 
-fn heads_clash(a: text, b: text) → bool = starts_with(a, b) ∨ starts_with(b, a)
+pub fn heads_clash(a: text, b: text) → bool = starts_with(a, b) ∨ starts_with(b, a)
 fn facts_of(kind: KindInUse) → list[LayerFacts] = each layer ∈ kind.layers · layer.facts()
 
 fn breaks_kind(layers: list[LayerFacts], declared: list[RowKind], laid: Laid) → bool = (

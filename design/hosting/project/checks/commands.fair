@@ -34,9 +34,7 @@ fn without_manifest(args: list[text]) → list[text]
   | [] → []
   | ["--", ...@rest] → ["--"] ++ rest
   | [@flag, _, ...@rest] when flag = manifest_flag → without_manifest(rest)
-  | [@word, ...@rest] when (
-    word = manifest_flag ∨ starts_with(word, manifest_flag ++ "=")
-  ) → without_manifest(rest)
+  | [@word, ...@rest] when starts_with(word, manifest_flag ++ "=") → without_manifest(rest)
   | [@word, ...@rest] → [word] ++ without_manifest(rest)
 
 fn dash_at(args: list[text]) → int ∈ int where (

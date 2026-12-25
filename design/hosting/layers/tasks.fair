@@ -299,7 +299,10 @@ pub opaque record StageProgram { pub path: RepoPath, invocation: StageInvocation
   pub op cargo_manifest(self, dir: text) → text? = (
     match self.invocation
     | StageInvocation.command { program = "cargo", @args } → (
-      match manifest_arg(args) | none → none | @manifest → dir ++ "/" ++ manifest
+      match manifest_arg(args)
+      | none → none
+      | @manifest when starts_with(manifest, "/") → manifest
+      | @manifest → dir ++ "/" ++ manifest
     )
     | _ → none
   )

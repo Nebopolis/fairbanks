@@ -1,8 +1,8 @@
 # fair
 use language.base { NodeKey, RepoPath, ShortHash }
-use hosting.layers { Joins, RowAt, Seen, WrittenOver }
+use hosting.layers { Joins, RowAt, RowKind, Seen, WrittenOver }
 use std.sets { keys }
-use std.strings { contains, ends_with }
+use std.strings { contains, ends_with, join, words }
 
 section the_kinds_of_rows
 
@@ -13,16 +13,6 @@ pub type RowCause = text where (
   ∧ ¬ contains(self, "\t")
   ∧ ¬ contains(self, "\n")
 )
-
-pub record RowKind {
-  head: text,
-  rechecked: bool = false,
-  joins: Joins = Joins.never,
-  written_over: WrittenOver = WrittenOver.never,
-  worker_judges: bool = false,
-  reviewer_closes: bool = false,
-  seen: Seen = Seen.by_place
-}
 
 RowKind diagnostic { head = "diagnostic:", joins = Joins.whole, seen = Seen.about_no_place }
 RowKind import_found { head = "import:", worker_judges = true }
@@ -126,12 +116,18 @@ const joined_cap: int = 2048
 
 const joined_cut: text = " [cut at 2 KB]"
 
-fn sentences(said: text) → list[text] ∈ list[text] where ∀ s ∈ self · contains(said, s)
+fn sentences(said: text) → list[text] ∈ list[text] where (
+  (∀ s ∈ self · contains(said, s)) ∧ words(join(self, " ")) = words(said)
+)
 
 fn joined(was: text, new: text) → text ∈ text where (
   (length(self) ≤ joined_cap ∨ self ∈ { was, new })
   ∧ (contains(new, was) ⇒ self = new)
-  ∧ (ends_with(self, joined_cut) ∨ (∀ s ∈ sentences(new) · contains(self, s)))
+  ∧ ((∀ s ∈ sentences(new) · s ∈ sentences(was)) ⇒ self ∈ { was, new })
+  ∧ (
+    (∀ s ∈ sentences(new) · contains(self, s))
+    ∨ (ends_with(self, joined_cut) ∧ length(was) + 1 + length(new) > joined_cap)
+  )
   ∧ (¬ contains(new, was) ∧ length(was) ≤ joined_cap - length(joined_cut) ⇒ starts_with(self, was))
 )
 

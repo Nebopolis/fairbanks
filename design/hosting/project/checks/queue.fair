@@ -1,5 +1,5 @@
 # fair
-use language.base { CheckEnd, Digest, NoVerdict, RepoPath, TreeId }
+use language.base { CheckEnd, Digest, NoVerdict, RepoPath, TreeId, check_of_tree }
 use hosting.layers { StageKey }
 use std.clock
 use std.observed { observed }
@@ -53,6 +53,26 @@ rule r_one_run_answers_each_program_ask_that_joined_it must then (
   )
 )
 
+record DesignMemo { tree: TreeId, on: ViewCommit }
+
+fn memo_answers(memo: DesignMemo?, ask: CheckAsk) → bool = (
+  match memo
+  | none → false
+  | @kept → ask.asked is design ∧ kept.tree = ask.on.tree ∧ kept.on = ask.on.on
+)
+
+rule r_a_program_run_answers_whoever_joined_it must then (
+  ∀ first, joined ∈ CheckAsk
+  · (
+    ∀ left ∈ Leaves
+    · (
+      key_of(first) = key_of(joined) ∧ ¬ (first.asked is design)
+      ⇒ result_of(joined, first.on, left).answers(joined)
+      ⇔ check_of_tree(end_of(joined.asked, left))
+    )
+  )
+)
+
 section one_run_from_its_ask_to_its_end
 
 pub enum Stand = queued | reading | placed | running | withdrawn | stopping | abandoned | done
@@ -99,8 +119,7 @@ fn stopped_end(in_process: bool, pool_stopped: bool) → CheckEnd = CheckEnd.no_
 effect tell(end: CheckEnd) writes told, heard
   rule each_asker_is_told_once must then told = 0 ∧ told' = 1 ∧ heard' = end
 
-effect leave_slot writes slots.held, holds_target do slot.free(slots)
-  rule the_target_goes_too must then ¬ holds_target'
+effect leave_slot writes slots.held, holds_target do leave_target, slot.free(slots)
 
 effect hold_target writes holds_target
   rule the_target_is_this_runs must then holds_target'
@@ -119,6 +138,7 @@ machine asked_run over AskedRun.stand on RunEvent initial queued terminal done
     | in_process → reading
     | else → stay
   queued on slot_free { @is_first }
+    | pool_stopped ∧ ¬ in_process → done do tell(stopped_end(in_process, pool_stopped))
     | is_first ∧ ¬ in_process ∧ slot.room(slots) → placed do slot.claim(slots)
     | else → stay
   queued on unset { @why } → done do tell(CheckEnd.no_verdict { why })
@@ -181,6 +201,7 @@ machine asked_run over AskedRun.stand on RunEvent initial queued terminal done
   rule slots_go_in_the_order_of_the_asks must when slot_free { @is_first } then (
     stand' = placed ∧ stand = queued ⇒ is_first
   )
+  rule a_stopped_pool_gives_no_slot must then slots.held' > slots.held ⇒ ¬ pool_stopped
   rule nobody_joins_a_stopped_run must when asked_again then (
     askers' ≠ askers ⇒ stand ∈ Stand.joinable ∧ ¬ pool_stopped
   )

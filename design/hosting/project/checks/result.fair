@@ -26,7 +26,7 @@ fn none_for(ask: CheckAsk, why: NoVerdict) → CheckResult = CheckResult {
 enum Leaves =
   | read { of: Result[DesignRead, Failure], named: map[RepoPath, list[text]] = {} }
   | program { ended: Ended, pages: map[text, list[HtmlPage]], printed: map[RepoPath, list[text]] }
-  | outputs { ended: Ended, wrote: bool, found: list[Found]? }
+  | outputs { ended: Ended, wrote: bool, found: list[Found]?, stopped_by_pool: bool? = none }
 
 fn doc_crates(asked: Asked) → list[text]
   | Asked.declared { @declared, etc } → (match declared.doc_scan | none → [] | @scan → scan.crates)
@@ -40,7 +40,11 @@ fn end_of(asked: Asked, left: Leaves) → CheckEnd = (
   | Leaves.program { @ended, @pages, etc } → (
     match verdict(ended) | CheckEnd.passed → doc_end(doc_crates(asked), pages) | @end → end
   )
-  | Leaves.outputs { @ended, @wrote, @found } → (
+  | Leaves.outputs { stopped_by_pool = @by_pool, etc } when by_pool ≠ none → stopped_end(
+    false,
+    by_pool
+  )
+  | Leaves.outputs { @ended, @wrote, @found, etc } → (
     match (verdict(ended), wrote)
     | (CheckEnd.passed, true) → (
       match found | none → CheckEnd.no_verdict { why = NoVerdict.unrun } | @fs → judged(fs).0
@@ -50,9 +54,9 @@ fn end_of(asked: Asked, left: Leaves) → CheckEnd = (
   )
 )
 
-fn result_of(ask: CheckAsk, left: Leaves) → CheckResult = CheckResult {
+fn result_of(ask: CheckAsk, ran_on: CheckOn, left: Leaves) → CheckResult = CheckResult {
   call = call_of(ask),
-  on = on_digest(ask.on),
+  on = on_digest(ran_on),
   outcome = end_of(ask.asked, left),
   relaxed = relaxed(ask.asked),
   named = (
@@ -65,15 +69,25 @@ fn result_of(ask: CheckAsk, left: Leaves) → CheckResult = CheckResult {
   ),
   departing = (
     match left
-    | Leaves.outputs { @ended, @wrote, @found } when (
+    | Leaves.outputs { @ended, @wrote, @found, stopped_by_pool = none } when (
       verdict(ended) = CheckEnd.passed ∧ wrote ∧ found ≠ none
     ) → judged(found).1
     | _ → none
   )
 }
 
-rule r_a_result_answers_its_ask_unless_the_run_was_lost must then (
-  ∀ a ∈ CheckAsk · ∀ l ∈ Leaves · result_of(a, l).answers(a) ⇔ check_of_tree(end_of(a.asked, l))
+rule r_a_result_answers_its_ask_unless_the_run_was_lost_or_saw_other_files must then (
+  ∀ a ∈ CheckAsk
+  · (
+    ∀ on_ ∈ CheckOn
+    · (
+      ∀ l ∈ Leaves
+      · (
+        result_of(a, on_, l).answers(a)
+        ⇔ on_digest(on_) = on_digest(a.on) ∧ check_of_tree(end_of(a.asked, l))
+      )
+    )
+  )
 )
 rule r_a_program_passes_only_by_exiting_well must then (
   ∀ a ∈ Asked
@@ -85,8 +99,8 @@ rule r_a_program_passes_only_by_exiting_well must then (
         match l
         | Leaves.read { etc } → true
         | Leaves.program { @ended, etc } → ended = Ended.exited { well = true }
-        | Leaves.outputs { @ended, @wrote, @found } → (
-          ended = Ended.exited { well = true } ∧ wrote ∧ found ≠ none
+        | Leaves.outputs { @ended, @wrote, @found, @stopped_by_pool } → (
+          ended = Ended.exited { well = true } ∧ wrote ∧ found ≠ none ∧ stopped_by_pool = none
         )
       )
     )
@@ -104,13 +118,19 @@ fn judged(found: list[Found]) → (CheckEnd, Departing) = (
   | true → CheckEnd.failed
   | false → CheckEnd.passed,
   Departing {
-    errors = each f ∈ found where f.severity = Severity.error ∧ f.class ≠ GapClass.owed · f.line,
+    errors = codes_in_turn(
+      each f ∈ found where f.severity = Severity.error ∧ f.class ≠ GapClass.owed · f.line
+    ),
     missing = each f ∈ found where f.severity = Severity.error ∧ f.class = GapClass.owed · f.line,
     only_unsupported = (
       (∃ f ∈ found · severity_fails(f.severity))
       ∧ (∀ f ∈ found · severity_fails(f.severity) ⇒ f.class = GapClass.unsupported)
     )
   }
+)
+
+fn codes_in_turn(lines: list[text]) → list[text] ∈ list[text] where (
+  length(self) = length(lines) ∧ (∀ line ∈ text · line ∈ self ⇔ line ∈ lines)
 )
 
 fn own_part(r: CheckResult, `before`: CheckResult) → CheckResult = (
@@ -176,7 +196,11 @@ fn bounded(named: map[RepoPath, list[text]]) → map[RepoPath, list[text]] ∈ m
   keys(self) ⊆ keys(named)
   ∧ length(keys(self)) ≤ named_paths
   ∧ bytes_of(self) ≤ named_all
-  ∧ (is_small(named) ⇒ self = named)
+  ∧ (∀ p ∈ keys(self) · blocks_at(self, p) ≠ [])
+  ∧ (
+    is_small(named)
+    ⇒ (∀ p ∈ keys(named) · blocks_at(named, p) ≠ [] ⇒ lookup(self, p) = lookup(named, p))
+  )
   ∧ (self = {} ⇒ (∀ p ∈ keys(named) · blocks_at(named, p) = []))
   ∧ (
     ∀ p ∈ keys(self)

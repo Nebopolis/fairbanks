@@ -84,7 +84,10 @@ rule r_a_run_joined_for_another_scope_is_judged_on_ones_own must then (
       ∀ d ∈ DesignRead
       · (
         a.asked = Asked.design { scope = s }
-        ⇒ result_of(a, Leaves.read { of = Result.ok { value = d } }).outcome = design_end(d, s)
+        ⇒ (
+          result_of(a, a.on, Leaves.read { of = Result.ok { value = d } }).outcome
+          = design_end(d, s)
+        )
       )
     )
   )
@@ -105,8 +108,8 @@ rule r_a_result_is_kilobytes must then (
   · (
     ∀ l ∈ Leaves
     · (
-      bytes_of(result_of(a, l).named) ≤ named_all
-      ∧ length(keys(result_of(a, l).named)) ≤ named_paths
+      bytes_of(result_of(a, a.on, l).named) ≤ named_all
+      ∧ length(keys(result_of(a, a.on, l).named)) ≤ named_paths
     )
   )
 )
@@ -182,7 +185,7 @@ rule r_a_program_that_did_not_fail_names_no_file must then (
   ∀ a ∈ CheckAsk
   · (
     ∀ l ∈ Leaves
-    · l is program ∧ result_of(a, l).outcome ≠ CheckEnd.failed ⇒ result_of(a, l).named = {}
+    · l is program ∧ end_of(a.asked, l) ≠ CheckEnd.failed ⇒ result_of(a, a.on, l).named = {}
   )
 )
 rule r_a_judge_that_failed_passes_nothing must then (

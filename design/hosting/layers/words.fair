@@ -82,7 +82,12 @@ pub enum RowAt = node { key: NodeKey } | path { path: RepoPath } | nothing
   provides language.base.Word
     op word = row_at_word(this)
   pub op parse(raw: text) → RowAt? ∈ RowAt? where (
-    (self = none ∨ row_at_word(self) = trim(raw))
+    (
+      match self
+      | none → true
+      | RowAt.path { @path } when starts_with(trim(raw), "./") → strings.ends_with(raw, path.steps)
+      | @at → row_at_word(at) = trim(raw)
+    )
     ∧ (∀ at ∈ RowAt · trim(raw) = row_at_word(at) ∧ ¬ spelled_as_a_node(at) ⇒ self = at)
   )
 
@@ -111,13 +116,13 @@ pub enum Seen = by_place | always | about_no_place
 
 pub record RowKind {
   head: (text where self ≠ "" ∧ strings.words(self) = [self]),
-  rechecked: bool,
-  land_opens: bool,
-  joins: Joins,
-  written_over: WrittenOver,
-  worker_judges: bool,
-  reviewer_closes: bool,
-  seen: Seen
+  rechecked: bool = false,
+  land_opens: bool = false,
+  joins: Joins = Joins.never,
+  written_over: WrittenOver = WrittenOver.never,
+  worker_judges: bool = false,
+  reviewer_closes: bool = false,
+  seen: Seen = Seen.by_place
 }
 
 pub opaque record Noted {

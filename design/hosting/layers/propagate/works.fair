@@ -1,7 +1,7 @@
 # fair
-use language.base { NodeKey, RepoPath }
+use language.base { NamedPath, NodeKey, NonNeg, RepoPath }
 use language { LayerName }
-use hosting.layers { StageKey, UnitKey }
+use hosting.layers { StageKey, UnitKey, Unrealized, lies_in }
 use hosting.layers.tiles { Part }
 use std.graph { edge, reach }
 use std.sets { keys, union_all }
@@ -43,11 +43,21 @@ pub fn moved_by(carried: Inputs?, now: Inputs?, derived: Derived, had_been: Inpu
 
 section what_an_output_lacks
 
-pub record Unrealized { nodes: set[NodeKey], items: set[text], unshown: set[NodeKey] }
-
-pub fn owes_beside(u: Unrealized, agreed: set[NodeKey]) = (
-  u.nodes ≠ {} ∨ u.items ≠ {} ∨ ¬ (u.unshown ⊆ agreed)
-)
+pub opaque record UnrealizedUnits { to_write: map[LayerUnit, NonNeg] = {} }
+  pub op holds(self, at: LayerUnit) → bool = at ∈ keys(self.to_write)
+  pub op read(self, at: LayerUnit, lacks: Unrealized, waits: set[NodeKey]) → UnrealizedUnits
+    rule a_unit_owes_only_what_waits_on_nobody must then (
+      ∀ one ∈ LayerUnit
+      · (
+        lookup(result.to_write, one)
+        = (
+          match (one = at, lacks.owes_beside(waits))
+          | (false, _) → lookup(self.to_write, one)
+          | (_, true) → lacks.to_write(waits)
+          | _ → none
+        )
+      )
+    )
 
 section which_units_an_import_adopts
 
@@ -62,7 +72,7 @@ section what_a_named_run_covers
 pub record Scope { units: set[LayerUnit], forced: set[LayerUnit] } where forced ⊆ units
 
 pub enum Unscoped =
-  | unwritten { paths: list[RepoPath] }
+  | unwritten { paths: list[NamedPath] }
   | no_unit { layers: list[LayerName], by_paths: bool }
 
 fn waits(w: Works) → set[edge[LayerUnit]] = union_all(
@@ -87,25 +97,35 @@ pub fn upstream(w: Works, units: set[LayerUnit]) → set[LayerUnit] = (
   units ∪ reach(waits(w), units) ∩ units_of(w)
 )
 
-fn writes_there(w: Works, stage: StageKey, path: RepoPath) = (
+fn names(path: NamedPath, places: set[RepoPath]) → bool = (
+  ∃ place ∈ places · lies_in(path.steps, place.steps)
+)
+
+rule r_a_folder_names_each_file_in_it_and_no_other must then (
+  names(NamedPath { steps = "src" }, { RepoPath { steps = "src/a.rs" } })
+  ∧ ¬ names(NamedPath { steps = "src/a" }, { RepoPath { steps = "src/a.rs" } })
+)
+
+fn writes_there(w: Works, stage: StageKey, path: NamedPath) = (
   match lookup(w.stages, stage)
   | none → false
   | @work → (
-    ∃ k ∈ keys(work.units) · match lookup(work.units, k) | none → false | @u → grants(u, path)
+    ∃ k ∈ keys(work.units)
+    · match lookup(work.units, k) | none → false | @u → names(path, u.outputs)
   )
 )
 
-fn is_named_by(w: Works, at: LayerUnit, path: RepoPath, named: list[LayerName]) → bool = (
+fn is_named_by(w: Works, at: LayerUnit, path: NamedPath, named: list[LayerName]) → bool = (
   match unit_at(w, at)
   | none → false
-  | @u when u.outputs = {} → path ∈ u.shipped_under
+  | @u when u.outputs = {} → names(path, u.shipped_under)
   | @u → (
-    grants(u, path)
-    ∨ (¬ writes_there(w, at.stage, path) ∧ at.stage.layer ∈ named ∧ path ∈ u.extra_grants)
+    names(path, u.outputs)
+    ∨ (¬ writes_there(w, at.stage, path) ∧ at.stage.layer ∈ named ∧ names(path, u.extra_grants))
   )
 )
 
-fn asked_of(w: Works, path: RepoPath, named: list[LayerName]) → set[LayerUnit] = (
+fn asked_of(w: Works, path: NamedPath, named: list[LayerName]) → set[LayerUnit] = (
   each at ∈ units_of(w) where is_named_by(w, at, path, named) · at
 )
 
@@ -119,7 +139,7 @@ pub fn granters(w: Works, path: RepoPath) → set[LayerUnit] = (
   · at
 )
 
-fn targets(w: Works, paths: list[RepoPath], named: list[LayerName]) → set[LayerUnit] = (
+fn targets(w: Works, paths: list[NamedPath], named: list[LayerName]) → set[LayerUnit] = (
   match paths
   | [] → (each at ∈ units_of(w) where at.stage.layer ∈ named · at)
   | _ → union_all(each p ∈ paths · asked_of(w, p, named))
@@ -129,7 +149,7 @@ fn forced_of(units: set[LayerUnit], asked: set[LayerUnit], named: list[LayerName
   LayerUnit
 ] = match named | [] → asked ∩ units | _ → (each at ∈ units where at.stage.layer ∈ named · at)
 
-fn unwritten(w: Works, paths: list[RepoPath], named: list[LayerName]) → list[RepoPath] = (
+fn unwritten(w: Works, paths: list[NamedPath], named: list[LayerName]) → list[NamedPath] = (
   each p ∈ paths where asked_of(w, p, named) = {} · p
 )
 
@@ -137,7 +157,7 @@ fn missing(forced: set[LayerUnit], named: list[LayerName]) → list[LayerName] =
   each l ∈ named where ¬ (∃ at ∈ forced · at.stage.layer = l) · l
 )
 
-fn scope_of(w: Works, paths: list[RepoPath], named: list[LayerName]) → Result[Scope, Unscoped] = (
+fn scope_of(w: Works, paths: list[NamedPath], named: list[LayerName]) → Result[Scope, Unscoped] = (
   match unwritten(w, paths, named)
   | [] → concluded(
     upstream(w, targets(w, paths, named)),

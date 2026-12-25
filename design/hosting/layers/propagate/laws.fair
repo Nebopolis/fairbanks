@@ -1,7 +1,7 @@
 # fair
-use language.base { Digest, NodeKey, PartKey, PathChange, RepoPath }
+use language.base { Digest, NamedPath, NodeKey, PartKey, PathChange, RepoPath }
 use language { LayerName }
-use hosting.layers { Joins, RowAt, StageKey }
+use hosting.layers { Joins, RowAt, RowKind, RowRoles, Unrealized }
 use language.ties { Tie, TieRole }
 use std.sets { keys }
 
@@ -18,45 +18,6 @@ rule r_a_unit_a_land_carried_is_current must then (
         · (
           lookup(l.units, at) ≠ none ∧ lookup(l.units, at) = w.inputs(at)
           ⇒ ¬ w.is_stale(r.carried(l), at)
-        )
-      )
-    )
-  )
-)
-rule r_a_land_leaves_the_rest_of_the_record must then (
-  ∀ r ∈ CarryRecord
-  · (
-    ∀ l ∈ Land
-    · (
-      ∀ at ∈ LayerUnit
-      · (
-        ∀ p ∈ RepoPath
-        · (
-          (lookup(l.units, at) = none ⇒ r.carried(l).part(at) = r.part(at))
-          ∧ (lookup(l.written, p) = none ⇒ lookup(r.carried(l).outputs, p) = lookup(r.outputs, p))
-          ∧ (lookup(l.written, p) = Written.gone ⇒ lookup(r.carried(l).outputs, p) = none)
-          ∧ r.carried(l).agreed = r.agreed
-        )
-      )
-    )
-  )
-)
-rule r_a_lost_stage_takes_only_its_own must then (
-  ∀ r ∈ CarryRecord
-  · (
-    ∀ s ∈ StageKey
-    · (
-      ∀ at ∈ LayerUnit
-      · (
-        ∀ p ∈ RepoPath
-        · (
-          ∀ o ∈ CarriedOutput
-          · (
-            (at.stage = s ⇒ r.without(s).part(at) = none)
-            ∧ (at.stage ≠ s ⇒ r.without(s).part(at) = r.part(at))
-            ∧ (lookup(r.outputs, p) = o ∧ o.by = none ⇒ lookup(r.without(s).outputs, p) = o)
-            ∧ (lookup(r.outputs, p) = o ∧ o.by = s ⇒ lookup(r.without(s).outputs, p) = none)
-          )
         )
       )
     )
@@ -98,16 +59,6 @@ rule r_only_its_own_headers_read_as_a_record must then (
 
 section what_moves_a_unit
 
-rule r_a_unit_is_stale_exactly_where_the_record_differs must then (
-  ∀ w ∈ Works
-  · (
-    ∀ r ∈ CarryRecord
-    · (
-      ∀ at ∈ LayerUnit
-      · w.is_stale(r, at) ⇔ w.inputs(at) ≠ none ∧ (r.part(at) = none ∨ r.part(at) ≠ w.inputs(at))
-    )
-  )
-)
 rule r_each_thing_a_unit_derives_from_moves_it must then (
   ∀ a, b ∈ WorkUnit
   · (
@@ -158,36 +109,15 @@ rule r_a_move_is_forgiven_only_where_it_explains_the_record must then (
 
 section what_a_unit_may_touch
 
-rule r_what_only_a_land_writes_no_task_is_granted must then (
-  ∀ u ∈ WorkUnit
+rule r_a_person_s_agreement_ends_what_waits_on_it_and_no_more must then (
+  ∀ had ∈ UnrealizedUnits
   · (
-    ∀ p ∈ RepoPath
+    ∀ at, other ∈ LayerUnit
     · (
-      (grants(u, p) ⇒ `writes`(u, p))
-      ∧ (`writes`(u, p) ⇒ may_edit(u, p))
-      ∧ (p ∉ u.outputs ⇒ ¬ grants(u, p))
-      ∧ (p ∈ u.landed ⇒ `writes`(u, p))
-      ∧ (p ∈ u.extra_grants ∧ p ∉ u.outputs ∧ p ∉ u.landed ⇒ may_edit(u, p) ∧ ¬ `writes`(u, p))
-    )
-  )
-)
-rule r_a_lack_waits_only_on_what_a_person_decides must then (
-  ∀ u ∈ Unrealized
-  · (
-    ∀ a ∈ set[NodeKey]
-    · ¬ owes_beside(u, a) ⇔ u.nodes = {} ∧ u.items = {} ∧ (∀ n ∈ u.unshown · n ∈ a)
-  )
-)
-rule r_an_import_reads_only_what_no_carry_reached must then (
-  ∀ f ∈ Found
-  · (
-    ∀ g ∈ bool
-    · (
-      adopted(f, g, false)
-      ⇔ (
-        f.is_new
-        ∨ f.lists_gone
-        ∨ (f = Found { is_new = false, lists_gone = false, file_found = true } ∧ ¬ g)
+      ∀ lacks ∈ Unrealized
+      · (
+        (had.read(at, lacks, lacks.unshown).holds(at) ⇔ ¬ (lacks.nodes = {} ∧ lacks.items = {}))
+        ∧ (other ≠ at ⇒ had.read(at, lacks, {}).holds(other) ⇔ had.holds(other))
       )
     )
   )
@@ -198,7 +128,7 @@ section what_a_named_run_reaches
 rule r_a_path_nobody_writes_refuses_the_run must then (
   ∀ w ∈ Works
   · (
-    ∀ p ∈ RepoPath
+    ∀ p ∈ NamedPath
     · (
       ∀ ls ∈ list[LayerName]
       · (
@@ -216,7 +146,7 @@ rule r_a_grant_alone_needs_its_layer_named must then (
   · (
     ∀ at ∈ LayerUnit
     · (
-      ∀ p ∈ RepoPath
+      ∀ p ∈ NamedPath
       · (
         ∀ ls ∈ list[LayerName]
         · (
@@ -224,8 +154,8 @@ rule r_a_grant_alone_needs_its_layer_named must then (
           · (
             unit_at(w, at) = u ∧ u.outputs ≠ {}
             ⇒ (
-              (grants(u, p) ⇒ is_named_by(w, at, p, ls))
-              ∧ (is_named_by(w, at, p, []) ⇒ grants(u, p))
+              (names(p, u.outputs) ⇒ is_named_by(w, at, p, ls))
+              ∧ (is_named_by(w, at, p, []) ⇒ names(p, u.outputs))
             )
           )
         )

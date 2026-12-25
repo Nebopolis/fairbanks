@@ -39,6 +39,25 @@ fn usual_bound(usual: duration) → duration
 fn step_bound(timeout: duration) → duration = timeout + step_slack
   rule a_program_ends_at_its_own_bound_first must then result > timeout
 
+const seed_wait: duration = 300s
+
+const judge_least: duration = 1200s
+
+fn stage_program_bound(timeout: duration) → duration = step_bound(timeout) + seed_wait
+
+fn judge_bound(timeout: duration) → duration = (
+  match timeout > judge_least | true → timeout + step_slack | false → judge_least + step_slack
+)
+
+rule r_a_step_of_a_stage_run_may_take_longer_than_a_check must then (
+  ∀ t ∈ duration
+  · (
+    stage_program_bound(t) > step_bound(t)
+    ∧ judge_bound(t) > judge_least
+    ∧ judge_bound(t) ≥ step_bound(t)
+  )
+)
+
 section when_a_run_stands_still
 
 pub record Step {
@@ -95,7 +114,9 @@ rule r_a_short_check_has_its_minute must then (
   ∀ l ∈ Look · ∀ t ∈ duration · standing(l, t) = RunFault.stuck ⇒ l.ran ≥ stuck_floor
 )
 
-pub record Looked { serial: int, run: int?, look: Look, stopped: bool, holders: list[CheckId?] }
+pub enum Holds = slot { check: CheckId? } | target { says: Holder?, logged: time? }
+
+pub record Looked { serial: int, run: int?, look: Look, stopped: bool, holders: list[Holds] }
 
 fn why_it_stands(l: Looked, timeout: duration) → RunFault? = (
   match l.stopped | true → none | false → standing(l.look, timeout)
@@ -142,7 +163,7 @@ fn stops_waiting_for(why: RunFault?) → RunFault?
   | RunFault.stuck → none
   | _ → RunFault.goes_on
 
-pub opaque record Standstill { serial: int, holders: list[CheckId?], why: RunFault }
+pub opaque record Standstill { serial: int, holders: list[Holds], why: RunFault }
   pub op is_same(self, other: Standstill) → bool = (
     self.serial = other.serial
     ∧ self.why = other.why

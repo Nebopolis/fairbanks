@@ -7,13 +7,14 @@ use std.sets { set_of }
 
 section whose_turn_the_shared_target_is
 
-enum PlaceState = waiting | holding | gone
+enum PlaceState = waiting | holding | gone | died
 
 enum PlaceEvent =
   | look { ahead: (int where self ≥ 0), tried: bool, took: bool } via observed
-  | says_what_it_is via observed
+  | says_what_it_is { word: Holder, wrote: bool } via observed
   | gives_up via observed
   | drops via observed
+  | is_killed via observed
 
 const passed_looks: int = 3
 
@@ -25,28 +26,40 @@ effect count_free(took: bool) writes free
   rule a_look_that_found_it_free_counts must when took then free' = free + 1
   rule a_look_that_found_it_held_starts_again must when ¬ took then free' = 0
 
-effect say writes says
-  rule those_who_wait_can_read_it must then says' ≠ none
+effect say(word: Holder) writes says
+  rule those_who_wait_can_read_it must then says' = word
 
-effect let_go writes says, target.state do lock.release(target)
+effect is_let_go_by_the_kernel writes target.state
+  rule the_next_can_take_it must then target.state' = lock.lock_state.stale
+
+effect fall_silent writes says
   rule it_says_nothing_more must then says' = none
 
-machine place_in_line over Place.state on PlaceEvent initial waiting terminal gone
+effect let_go writes says, target.state do fall_silent, lock.release(target)
+
+machine place_in_line over Place.state on PlaceEvent initial waiting terminal gone, died
   waiting on look { @ahead, @tried, @took }
     | took ∧ may_go(ahead, free + 1) → holding do lock.acquire(target)
     | tried ∧ ahead > 0 → stay do count_free(took)
     | else → stay
   waiting on gives_up, drops → gone
+  waiting on is_killed → died
   waiting on says_what_it_is → stay
-  holding on says_what_it_is → stay do say
+  holding on says_what_it_is { @word, @wrote }
+    | wrote → stay do say(word)
+    | else → stay
   holding on drops → gone do let_go
+  holding on is_killed → died do is_let_go_by_the_kernel
   holding on look, gives_up → stay
   rule the_target_has_one_holder must then state = holding ⇔ target.state = lock.lock_state.held
-  rule only_the_holder_says_it_holds must then says ≠ none ⇒ state = holding
+  rule only_a_holder_or_one_that_was_killed_says_it_holds must then (
+    says ≠ none ⇒ state ∈ { holding, died }
+  )
+  rule what_a_killed_holder_said_stays must when is_killed then says' = says
 
 section what_the_holder_says_of_itself
 
-record Holder { check: CheckId?, build: int, step: int, within: duration }
+pub record Holder { job: path, check: CheckId?, build: int, step: int, within: duration }
 
 fn stepped(h: Holder, within: duration?) → Holder = Holder {
   ...h,

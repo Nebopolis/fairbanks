@@ -1,8 +1,8 @@
 # fair
 via deliver.code { path = "../crates/carrying/fair-propagate", adopted = true, lang = rust }
-use language.base { NodeKey, RepoPath, ShortHash, Oid, Blob }
+use language.base { NamedPath, NodeKey, RepoPath, ShortHash, Oid, Blob }
 use language { LayerName }
-use hosting.layers { RowAt, StageKey, UnitKey }
+use hosting.layers { RowAt, RowRoles, StageKey, UnitKey }
 use language.ties { Tie }
 use std.sets { keys }
 
@@ -32,7 +32,17 @@ pub opaque record Work {
   roles: RowRoles,
   units: map[UnitKey, WorkUnit],
   before: map[UnitKey, set[NodeKey]] = {}
-}
+} where (
+  ∀ key ∈ keys(units)
+  · (
+    match lookup(units, key)
+    | none → false
+    | @one → (∀ tie ∈ one.wakers · takes(RowUse.wakes, roles, tie.role()))
+  )
+)
+  pub op of_one_stage(self, other: Work) → bool = (
+    self.deliverable = other.deliverable ∧ self.roles = other.roles
+  )
   pub op inputs(self, key: UnitKey) → Inputs? = (
     match lookup(self.units, key) | none → none | @u → inputs_of(u)
   )
@@ -45,7 +55,11 @@ pub opaque record Work {
     · k
   )
   pub op reread(self, now: Work) → Work
-    rule a_reread_forgets_no_node_a_unit_lost must then rereads(self, now, result)
+    rule a_reread_forgets_no_node_a_unit_lost must when self.of_one_stage(now) then rereads(
+      self,
+      now,
+      result
+    )
 
 pub opaque record Works { stages: map[StageKey, Work] }
   pub op inputs(self, at: LayerUnit) → Inputs? = (
@@ -54,10 +68,10 @@ pub opaque record Works { stages: map[StageKey, Work] }
   pub op is_stale(self, record_: CarryRecord, at: LayerUnit) → bool = (
     self.inputs(at) ≠ none ∧ record_.part(at) ≠ self.inputs(at)
   )
-  pub op owed(self, record_: CarryRecord, unrealized: set[LayerUnit]) → set[LayerUnit] = (
-    (each at ∈ units_of(self) where self.is_stale(record_, at) · at) ∪ unrealized
+  pub op owed(self, record_: CarryRecord, unrealized: UnrealizedUnits) → set[LayerUnit] = (
+    (each at ∈ units_of(self) where self.is_stale(record_, at) · at) ∪ keys(unrealized.to_write)
   )
-  pub op scope(self, paths: list[RepoPath], named: list[LayerName]) → Result[
+  pub op scope(self, paths: list[NamedPath], named: list[LayerName]) → Result[
     Scope,
     Unscoped
   ] = scope_of(self, paths, named)
@@ -89,5 +103,6 @@ rule r_a_unit_carried_at_its_inputs_owes_nothing must then (
   · ∀ r ∈ CarryRecord · ∀ at ∈ LayerUnit · r.part(at) = w.inputs(at) ⇒ ¬ w.is_stale(r, at)
 )
 rule r_what_a_layer_finds_unrealized_is_owed_whatever_the_record_says must then (
-  ∀ w ∈ Works · ∀ r ∈ CarryRecord · ∀ u ∈ set[LayerUnit] · u ⊆ w.owed(r, u)
+  ∀ w ∈ Works
+  · ∀ r ∈ CarryRecord · ∀ u ∈ UnrealizedUnits · ∀ at ∈ LayerUnit · u.holds(at) ⇒ at ∈ w.owed(r, u)
 )

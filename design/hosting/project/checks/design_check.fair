@@ -35,10 +35,6 @@ rule r_only_the_machines_fault_gives_no_run must then (
   · ∀ c ∈ DesignRead · read_of(f, c) = Result.err { error = f } ⇔ ¬ failure_of_the_files(f)
 )
 
-rule r_a_design_that_read_is_judged_as_read must then (
-  ∀ c ∈ DesignRead · read_of(none, c) = Result.ok { value = c }
-)
-
 section one_rule_for_its_verdict
 
 const no_design: CheckEnd ∈ CheckEnd where self is no_verdict ∧ check_of_tree(self)

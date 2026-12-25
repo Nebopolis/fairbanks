@@ -1,5 +1,5 @@
 # fair
-use std.sets { set_of }
+use hosting.layers { RowKind, heads_clash }
 
 section the_kinds_in_use
 
@@ -14,7 +14,7 @@ pub fn with_check_env(l: Layers, env: list[(text, text)]) → Layers = Layers {
 pub fn layers(raised: list[RowKind], declared: list[RowKind]) → Result[Layers, PropagateError] = (
   match (
     ∃ i, j ∈ 0 .. length(engine_kinds ++ raised ++ declared) - 1
-    · i ≠ j ∧ heads_meet(engine_kinds ++ raised ++ declared, i, j)
+    · i < j ∧ heads_meet(engine_kinds ++ raised ++ declared, i, j)
   )
   | true → Result.err { error = PropagateError.declared }
   | false → Result.ok { value = Layers { rows = engine_kinds ++ raised ++ declared } }
@@ -22,6 +22,6 @@ pub fn layers(raised: list[RowKind], declared: list[RowKind]) → Result[Layers,
 
 fn heads_meet(kinds: list[RowKind], i: int, j: int) = (
   match (nth(kinds, i), nth(kinds, j))
-  | (@a, @b) when a ≠ none ∧ b ≠ none → starts_with(a.head, b.head)
+  | (@a, @b) when a ≠ none ∧ b ≠ none → heads_clash(a.head, b.head)
   | _ → false
 )

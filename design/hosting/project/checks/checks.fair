@@ -49,6 +49,14 @@ pub opaque record CheckOn {
   pub op checks_of(self, deliverable: NodeKey) → list[CheckAsk] = (
     each d ∈ declared_of(self) where belongs(d, deliverable) · whole_ask(self, d)
   )
+  pub op downstream_compiles_of(self, deliverable: NodeKey) → list[CheckAsk] = flatten(
+    each consumer ∈ consumers_of(self, deliverable)
+    · (
+      match lookup(self.packages, consumer)
+      | none → []
+      | @p → [whole_ask(self, built_in(BuiltIn.dep_compile, consumer, p, LintRelaxation.strict))]
+    )
+  )
   pub op ask(self, call: CheckCall) → Result[CheckAsk, RunFault] = ask_of(self, call)
   pub op ask_for_worker(self, call: CheckCall, ctx: WorkerCheckContext) → Result[
     CheckAsk,
@@ -96,7 +104,16 @@ pub opaque record CheckResult {
 
 section a_jobs_checks
 
-pub opaque record Checks { pool: Pool, runs: map[RunKey, AskedRun], timeout: duration }
+pub opaque record Checks {
+  pool: Pool,
+  runs: map[RunKey, AskedRun],
+  timeout: duration,
+  memo: DesignMemo? = none
+}
+
+pub fn starts_a_run(checks: Checks, ask: CheckAsk) → bool = (
+  ¬ memo_answers(checks.memo, ask) ∧ ¬ joins(checks, ask)
+)
 
 pub fn joins(checks: Checks, ask: CheckAsk) → bool = (
   match lookup(checks.runs, key_of(ask))

@@ -69,11 +69,7 @@ rule r_a_design_edit_reaches_every_derive must then (
 section laws_of_paths
 
 rule r_two_stages_keep_nothing_in_one_place must then (
-  ∀ folder ∈ text
-  · (
-    ∀ a, b ∈ StageKey
-    · stage_part(folder, a) = stage_part(folder, b) ⇒ a.deliverable = b.deliverable
-  )
+  ∀ folder ∈ text · ∀ a, b ∈ StageKey · stage_part(folder, a) = stage_part(folder, b) ⇒ a = b
 )
 
 rule r_a_folder_covers_each_file_placed_in_it must then (
@@ -81,15 +77,7 @@ rule r_a_folder_covers_each_file_placed_in_it must then (
   · ∀ file ∈ InDeliverable · entry_covers(RepoEntry.dir { dir }, path_under(dir, file))
 )
 
-rule r_overlap_is_mutual must then (
-  ∀ a, b ∈ text · (overlap(a, b) ⇔ overlap(b, a)) ∧ (lies_in(a, b) ⇒ overlap(a, b))
-)
-
 section laws_of_a_task
-
-rule r_only_an_import_lands_unchecked must then (
-  ∀ way ∈ Direction · way.runs_checks() ∨ (way.is_outward() ∧ way ≠ Direction.carry)
-)
 
 rule r_a_deferred_forbid_is_lowered_where_its_table_names_it must then (
   ∀ key ∈ text
@@ -220,6 +208,22 @@ rule r_a_part_is_given_where_a_unit_reads_it must then (
     · (
       other ∈ UnitPaths.of_units([Unit { reads = [(part, how)] }]).parts([other]).items
       ⇔ other = part
+    )
+  )
+)
+
+section laws_of_the_order_of_layers
+
+rule r_a_layer_that_runs_later_has_a_higher_rank must then (
+  ∀ kind ∈ TargetKind
+  · (
+    ∀ earlier, later ∈ Layer
+    · (
+      match in_order([earlier, later], kind, 0)
+      | [@a, @b] → (
+        a.name() = earlier.facts().name ∧ b.name() = later.facts().name ∧ a.rank() < b.rank()
+      )
+      | _ → false
     )
   )
 )

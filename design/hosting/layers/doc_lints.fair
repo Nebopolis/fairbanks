@@ -39,6 +39,16 @@ pub fn relax_crate_doc_lints(src: text) → text = strings.join(
 
 fn source_pieces(src: text) → list[SourcePiece] ∈ list[SourcePiece] where (
   strings.join(each piece ∈ self · spelled_as(piece), "") = src
+  ∧ (
+    ∀ piece ∈ self
+    · match piece | SourcePiece.attribute { @one, @spelled } → spells(spelled, one) | _ → true
+  )
+)
+fn spells(spelled: text, one: LintAttribute) → bool = (
+  starts_with(spelled, "#![")
+  ∧ strings.ends_with(spelled, "]")
+  ∧ strings.contains(spelled, one.level)
+  ∧ (∀ lint ∈ one.lints · strings.contains(spelled, lint))
 )
 fn spelled_as(piece: SourcePiece) → text
   | SourcePiece.code { @text } → text
@@ -47,12 +57,17 @@ fn spelled_as(piece: SourcePiece) → text
 fn relaxed_piece(piece: SourcePiece) → text
   | SourcePiece.code { @text } → text
   | SourcePiece.attribute { @one, @spelled } → (
-    match relaxed(one) = one | true → spelled | false → attribute_text(relaxed(one))
+    match relaxed(one)
+    | @same when same = one → spelled
+    | LintAttribute { level = "allow", etc } → allowed(spelled, one.level)
+    | @kept → attribute_text(kept)
   )
+fn allowed(spelled: text, level: LintLevel) → text = (
+  match split_once(spelled, level) | none → spelled | (@head, @rest) → head ++ "allow" ++ rest
+)
 fn attribute_text(one: LintAttribute) → text ∈ text where (
   self = opened(one) ++ strings.join(one.lints, ", ") ++ ")]"
   ∨ self = opened(one) ++ "\n    " ++ strings.join(one.lints, ",\n    ") ++ ",\n)]"
-  ∨ (one.level = "allow" ∧ starts_with(self, opened(one)) ∧ strings.ends_with(self, "]"))
 )
 fn opened(one: LintAttribute) → text = "#![" ++ one.level ++ "("
 
@@ -83,10 +98,24 @@ pub fn relax_toml_doc_forbids(toml: text) → text = strings.join(
 )
   rule relax_toml_doc_forbids_leaves_a_manifest_that_defers_nothing must when (
     ∀ line ∈ manifest_lines(toml) · relaxed_line(line) = line.text
-  ) then result = toml
+  ) then result = one_line_end(toml)
+
+fn one_line_end(toml: text) → text ∈ text where self = toml ∨ length(self) < length(toml)
 
 fn manifest_lines(toml: text) → list[ManifestLine] ∈ list[ManifestLine] where (
-  strings.join(each line ∈ self · line.text, "") = toml
+  strings.join(each line ∈ self · line.text, "") = one_line_end(toml)
+  ∧ (
+    ∀ line ∈ self
+    · (
+      match line.entry
+      | none → true
+      | @entry → (
+        strings.contains(line.text, entry.key)
+        ∧ strings.contains(line.text, "\"" ++ entry.level ++ "\"")
+        ∧ length(split_lines(line.text)) = 1
+      )
+    )
+  )
 )
 fn relaxed_line(line: ManifestLine) → text = (
   match line.entry
@@ -118,20 +147,28 @@ section a_folder_relaxed_for_a_check
 
 enum GuardState = as_found | relaxed_copy | left_relaxed
 enum GuardEvent =
-  | relax { written: bool } via observed.observed
+  | relax { written: bool, landed: bool } via observed.observed
   | dropped { written: bool } via observed.observed
+  | is_killed via observed.observed
 record GuardedFile { state: GuardState, found: text, held: text, eased: text }
 
-fn guarded(found: text, manifest: bool) → GuardedFile = GuardedFile {
+fn guarded(file: path, found: text) → GuardedFile = GuardedFile {
   state = GuardState.as_found,
   found,
   held = found,
   eased = (
-    match manifest | true → relax_toml_doc_forbids(found) | false → relax_crate_doc_lints(found)
+    match (base_name(file) = "Cargo.toml", is_crate_root(file))
+    | (true, _) → relax_toml_doc_forbids(found)
+    | (_, true) → relax_crate_doc_lints(found)
+    | _ → found
   )
 }
-rule r_a_folder_is_read_before_it_is_relaxed must then (
-  ∀ found ∈ text · ∀ manifest ∈ bool · guarded(found, manifest).held = found
+fn is_crate_root(file: path) → bool = (
+  base_name(file) ∈ { "lib.rs", "main.rs" } ∧ base_name(parent(file)) = "src"
+)
+rule r_only_a_manifest_or_a_crate_root_is_relaxed must then (
+  ∀ found ∈ text
+  · guarded("a/src/part.rs", found).eased = found ∧ guarded("a/tests/lib.rs", found).eased = found
 )
 
 component relaxed_doc_lints
@@ -141,10 +178,13 @@ component relaxed_doc_lints
   effect put_back writes file.held
     rule put_back_writes_what_was_found must then file.held' = file.found
   machine relaxing over file.state on GuardEvent initial as_found terminal left_relaxed
-    as_found on relax { @written }
+    as_found on relax { @written, @landed }
       | written ∧ file.eased ≠ file.found → relaxed_copy do hold_eased
+      | landed ∧ file.eased ≠ file.found → left_relaxed do hold_eased
       | else → stay
-    as_found on dropped → stay
+    as_found on dropped, is_killed → stay
+    relaxed_copy on is_killed → left_relaxed
+    left_relaxed on is_killed → stay
     relaxed_copy on relax → stay
     relaxed_copy on dropped { @written }
       | written → as_found do put_back

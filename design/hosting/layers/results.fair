@@ -149,6 +149,7 @@ fn ties_one(
     (∃ tie ∈ after · says(tie, link) ∧ tie.recorder() = Recorder.host ∧ tie.reason() = link.reason)
     ∧ (∀ tie ∈ moved_rows(prior, after) · says(tie, link))
   )
+  | (_, Result.err { error = LayerError { laid = Laid.unwritable { etc } } }) → false
   | _ → after = prior
 )
 
@@ -168,6 +169,7 @@ fn unties_one(
     ∧ (value ⇔ (∃ tie ∈ prior · says(tie, link)))
     ∧ (∀ tie ∈ prior · tie ∈ after ⇔ ¬ says(tie, link))
   )
+  | (_, Result.err { error = LayerError { laid = Laid.unwritable { etc } } }) → false
   | _ → after = prior
 )
 
@@ -316,7 +318,7 @@ fn file_read_at(file: FileAt, folder: RepoDir, task: RowsRead) → RepoPath = (
 )
 
 fn code_in(files: language.base.Files, path: RepoPath) → ReadFile? ∈ ReadFile? where (
-  self = none ∨ files.is_file(path)
+  match self | none → true | @read → files.is_file(path) ∧ read.path = path
 )
 
 fn row_refused(tie: StatedTie, adding: bool, task: RowsRead) → RowRefused?
@@ -448,19 +450,28 @@ fn after_taking(wrote: Judged, asked: list[StatedRow]) → Judged ∈ Judged whe
   take(self.refused, length(wrote.refused)) = wrote.refused
   ∧ self.files = wrote.files
   ∧ self.advice = wrote.advice
+  ∧ self.discoveries = wrote.discoveries
   ∧ self.turned = wrote.turned
   ∧ self.rows.deliverable = wrote.rows.deliverable
   ∧ self.rows.roles = wrote.rows.roles
   ∧ (
-    self.refused = wrote.refused
-    ⇒ (∀ row ∈ asked · undone(row, asked) ∨ stands(row, self.rows.editing.rows()))
+    match self.refused = wrote.refused
+    | true → (∀ row ∈ asked · undone(row, asked) ∨ stands(row, self.rows.editing.rows()))
+    | false → (∃ row ∈ asked · ¬ row.removes)
+  )
+  ∧ (
+    ∀ tie ∈ moved_rows(wrote.rows.editing.rows(), self.rows.editing.rows())
+    · ∃ row ∈ asked · one_link(row.tie, tie)
   )
 )
 
-fn stands(row: StatedRow, held: set[Tie]) → bool = row.tie ∈ held ⇔ ¬ row.removes
-fn undone(row: StatedRow, asked: list[StatedRow]) → bool = (
-  ∃ later ∈ asked · later.at > row.at ∧ later.tie = row.tie
+fn stands(row: StatedRow, held: set[Tie]) → bool = (
+  match row.removes | true → ¬ (∃ tie ∈ held · one_link(tie, row.tie)) | false → row.tie ∈ held
 )
+fn undone(row: StatedRow, asked: list[StatedRow]) → bool = (
+  ∃ later ∈ asked · later.at > row.at ∧ one_link(later.tie, row.tie)
+)
+fn one_link(a: Tie, b: Tie) → bool = a.row_key() = b.row_key()
 
 fn accept_result(
   layer: Layer,

@@ -1,23 +1,23 @@
 # fair
 use language.base { Digest, NodeKey, PartKey, PathChange, RepoPath }
 use language { LayerName }
-use hosting.layers { StageKey, UnitKey }
+use hosting.layers { RowRoles, StageKey, UnitKey }
 use language.ties { Tie, TieRole }
-use std.sets { keys }
+use std.sets { keys, union_all }
 
 section what_a_unit_reads
-
-pub record RowRoles { reads: set[TieRole], writes: set[TieRole], judges: set[TieRole] }
 
 pub enum RowUse = `reads` | judges | wakes
 
 pub fn takes(row_use: RowUse, roles: RowRoles, role: TieRole) → bool
   | RowUse.reads, @r, @x → x ∈ r.reads
   | RowUse.judges, @r, @x → x ∈ r.judges
-  | RowUse.wakes, @r, @x → x ∈ r.reads ∧ x ∉ r.writes ∧ x ∉ r.judges
+  | RowUse.wakes, @r, @x → x ∈ r.reads ∧ ¬ r.may_write(x)
 
-fn takes_row(w: Work, row_use: RowUse, tie: Tie) = (
-  takes(row_use, w.roles, tie.role()) ∧ (row_use = RowUse.judges ⇒ tie.is_of(w.deliverable))
+fn takes_row(w: Work, row_use: RowUse, tie: Tie) → bool = (
+  match row_use
+  | RowUse.judges → w.roles.judges_over(w.deliverable, tie)
+  | _ → takes(row_use, w.roles, tie.role())
 )
 
 pub enum ReadDigest = content { digest: Digest? } | presence | stamped
@@ -35,7 +35,11 @@ pub record WorkUnit {
   edits: set[RepoPath] = {},
   follows: set[(LayerName, UnitKey)] = {},
   watched: set[RepoPath] = {}
-}
+} where nodes = nodes_read(design) ∧ (∀ tie ∈ wakers · ∃ node ∈ nodes · tie.node() = node)
+
+fn nodes_read(design: set[(PartKey, ReadDigest)]) → set[NodeKey] = union_all(
+  each r ∈ design · match r.0 | PartKey.section { @node } → { node } | _ → {}
+)
 
 pub record Inputs { design: set[(PartKey, ReadDigest)], wakers: set[Tie], also: list[text] }
 
@@ -105,13 +109,22 @@ fn rereads(was: Work, now: Work, after: Work) = (
 )
 
 pub fn read_before(w: Work, was: Work) → Work
-  rule a_unit_that_lost_a_node_still_hears_of_it must then (
-    result.units = w.units ∧ (∀ k ∈ keys(w.units) · nodes_of(was, k) ⊆ reached(result, k))
+  rule a_unit_that_lost_a_node_still_hears_of_it must when w.before = {} then (
+    result.units = w.units
+    ∧ result.deliverable = w.deliverable
+    ∧ result.roles = w.roles
+    ∧ (∀ k ∈ keys(w.units) · reached(result, k) = nodes_of(w, k) ∪ nodes_of(was, k))
   )
 
 rule r_a_row_reaches_a_unit_that_read_its_node_before_or_now must then (
   ∀ w, n ∈ Work
-  · ∀ k ∈ UnitKey · k ∈ keys(w.units) ∩ keys(n.units) ⇒ nodes_of(w, k) ⊆ reached(w.reread(n), k)
+  · (
+    ∀ k ∈ UnitKey
+    · (
+      w.of_one_stage(n) ∧ k ∈ keys(w.units) ∩ keys(n.units)
+      ⇒ nodes_of(w, k) ⊆ reached(w.reread(n), k)
+    )
+  )
 )
 
 section what_changed_between_two_works
@@ -142,8 +155,27 @@ pub fn has_changes(was: Work, now: Work) = (
   )
 )
 
-pub fn told_by_nodes(now: WorkUnit, was: WorkUnit?) → bool = (
-  now.also = (match was | none → [] | @had → had.also)
+pub fn moved_nodes(now: WorkUnit, was: WorkUnit?) → set[NodeKey]? = (
+  match was
+  | none → nodes_between(inputs_of(now), Inputs { design = {}, wakers = {}, also = [] })
+  | @had → nodes_between(inputs_of(now), inputs_of(had))
+)
+
+fn nodes_between(a: Inputs, b: Inputs) → set[NodeKey]? = (
+  match a.also = b.also ∧ (∀ r ∈ apart(a.design, b.design) · r.0 is `section`)
+  | false → none
+  | true → (
+    nodes_read(apart(a.design, b.design))
+    ∪ union_all(
+      each tie ∈ apart(a.wakers, b.wakers) · match tie.node() | none → {} | @node → { node }
+    )
+  )
+)
+
+fn apart[T](a: set[T], b: set[T]) → set[T] = a ∖ b ∪ (b ∖ a)
+
+rule r_a_unit_moved_by_no_node_and_nothing_else_has_not_moved must then (
+  ∀ now, was ∈ WorkUnit · moved_nodes(now, was) = {} ⇒ inputs_of(now) = inputs_of(was)
 )
 
 pub fn born(was: Work, now: Work) → set[UnitKey] = keys(now.units) ∖ keys(was.units)

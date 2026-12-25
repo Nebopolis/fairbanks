@@ -1,6 +1,7 @@
 # fair
-use language.base { Digest, RepoPath, TreeId }
+use language.base { Digest, NonNeg, RepoPath, TreeId }
 use std.sets { keys }
+use std.strings { decimal }
 use repository.project { ReadCommit }
 
 section the_checkouts_of_a_pool
@@ -11,16 +12,15 @@ const target_dir: path = "fair-target"
 
 record Pool { git_dir: path, common_dir: path }
   op dir(self) → path = join_path(self.git_dir, pool_dir)
-  op slot(self, n: int) → SlotAt = SlotAt { pool = self.dir(), number = n }
+  op slot(self, n: NonNeg) → text = path_text(self.dir()) ++ "/" ++ decimal(n)
   op target(self) → path = join_path(self.common_dir, target_dir)
 
 rule r_a_removed_pool_leaves_the_shared_target must then ∀ p ∈ Pool · p.target() ≠ p.dir()
 
-record SlotAt { pool: path, number: int }
-
 rule r_two_slots_are_two_checkouts must then (
-  ∀ p ∈ Pool · ∀ m, n ∈ int · m ≠ n ⇒ p.slot(m) ≠ p.slot(n)
+  ∀ p ∈ Pool · ∀ m, n ∈ NonNeg · m ≠ n ⇒ p.slot(m) ≠ p.slot(n)
 )
+  via upto { size = 4 }
 
 section what_a_stage_leaves_in_a_slot
 
@@ -38,7 +38,12 @@ effect stage(
   included: map[RepoPath, Digest]
 ) writes s.head, s.tree, s.copied, s.left_over
   rule a_check_sees_the_tree_on_its_commit must then s.tree' = tree ∧ s.head' = head
-  rule the_named_ignored_files_are_the_checkouts must then s.copied' = included
+  rule each_named_ignored_file_is_the_checkouts must then (
+    ∀ p ∈ keys(included) · lookup(s.copied', p) = lookup(included, p)
+  )
+  rule a_named_ignored_file_that_went_stays_from_an_earlier_check must then (
+    ∀ p ∈ RepoPath · p ∉ keys(included) ⇒ lookup(s.copied', p) = lookup(s.copied, p)
+  )
   rule an_ephemeral_file_that_went_is_gone must then s.left_over' = {}
 
 section what_a_slots_command_leaves

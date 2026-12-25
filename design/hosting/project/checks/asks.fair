@@ -196,6 +196,10 @@ fn built_in(
   )
 }
 
+fn consumers_of(here: CheckOn, deliverable: NodeKey) → list[NodeKey] = (
+  match lookup(here.consumers, deliverable) | none → [] | @direct → direct
+)
+
 pub fn all_downstream_of(edges: set[edge[NodeKey]], deliverable: NodeKey) → set[NodeKey] = (
   reach(edges, { deliverable }) ∖ { deliverable }
 )
