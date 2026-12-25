@@ -52,11 +52,18 @@ fn defining_file(tree: Tree, item: ItemPath) → RepoPath? ∈ RepoPath? where (
   )
 )
 
+fn library_path(path: text) → text ∈ text where (
+  match starts_with(path, "crate::") | true → path = "crate::" ++ self | false → self = path
+)
+
 fn may_define(tree: Tree, item: ItemPath, file: RepoPath) = (
   file ∈ sets.keys(tree)
   ∧ in_sources(item.krate, file)
   ∧ ¬ starts_with(file.steps, steps_under(item.krate, "src/bin/"))
-  ∧ (module_of(tree, file) = "" ∨ starts_with(item.path ++ "::", module_of(tree, file) ++ "::"))
+  ∧ (
+    module_of(tree, file) = ""
+    ∨ starts_with(library_path(item.path) ++ "::", module_of(tree, file) ++ "::")
+  )
 )
 
 fn module_of(tree: Tree, file: RepoPath) → text ∈ text

@@ -45,7 +45,7 @@ pub record NoProbe {}
 pub fn run_probes(
   scopes: set[ProbeScope],
   observed_nodes: set[text],
-  strict: bool,
+  declared: bool,
   require_coverage: bool
 ) → bool ∪ NoProbe = (
   match (∀ scope ∈ scopes · scope.rows = {})
@@ -53,7 +53,10 @@ pub fn run_probes(
   | false → (
     (
       ∀ scope ∈ scopes
-      · ∀ v ∈ judge_probes(scope.required, scope.rows, strict) · ¬ v.finding.fails()
+      · (
+        ∀ v ∈ judge_probes(scope.required, scope.rows, declared ∨ require_coverage)
+        · ¬ v.finding.fails()
+      )
     )
     ∧ (require_coverage ⇒ observed_nodes ⊆ union_all(each scope ∈ scopes · scope.required))
   )

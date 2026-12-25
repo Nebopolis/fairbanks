@@ -44,6 +44,10 @@ pub fn oracle_carry(disk: map[text, text], derived: map[text, text], asks_nothin
   rule only_a_suite_with_no_question_stays_stale must then (
     stale_files(result, derived) ⊆ stale_files(disk, derived) ∩ asks_nothing
   )
+  rule no_file_goes_and_only_a_suite_is_written must then (
+    keys(disk) ⊆ keys(result)
+    ∧ (∀ f ∈ keys(disk) ∖ keys(derived) · lookup(result, f) = lookup(disk, f))
+  )
   rule a_suite_with_no_question_is_not_written must then (
     ∀ f ∈ asks_nothing · lookup(result, f) = lookup(disk, f)
   )
@@ -52,7 +56,7 @@ pub fn vector_failures(suite: Suite, evaluated: map[text, text], trivial: set[te
   each v ∈ suite
   where (
     v.node ∈ trivial
-    ∨ (match lookup(evaluated, v.expr) | none → true | @value → trim(value) ≠ trim(v.expected))
+    ∨ (match lookup(evaluated, v.id) | none → true | @value → trim(value) ≠ trim(v.expected))
   )
   · v.id
 )
@@ -77,7 +81,7 @@ pub enum VerifiesTarget =
   | hook
   | probe
 
-pub record VerifiesRow { node: NodeKey, target: VerifiesTarget, stands: bool }
+pub record VerifiesRow { node: NodeKey, file: text, target: VerifiesTarget, stands: bool }
 
 pub fn holds_a_check(target: VerifiesTarget) → bool
   | VerifiesTarget.hook → false
@@ -88,23 +92,28 @@ pub fn holds_a_check(target: VerifiesTarget) → bool
 pub fn check_unheld_ties(rows: set[VerifiesRow]) → set[VerifyVerdict] = (
   each row ∈ rows
   where row.stands ∧ ¬ holds_a_check(row.target)
-  · VerifyVerdict { finding = VerifyFinding.unheld_tie, subject = row.node }
+  · VerifyVerdict { finding = VerifyFinding.unheld_tie, subject = row.node ++ ":" ++ row.file }
 )
 
 pub fn check_verifies_ties(
   rows: set[VerifiesRow],
-  asked: set[NodeKey],
+  asked: set[(NodeKey, text)],
   any_suite: bool,
   ephemeral: bool
 ) → set[VerifyVerdict] = (
   (
     each row ∈ rows
     where ¬ row.stands
-    · VerifyVerdict { finding = VerifyFinding.verify_dangling, subject = row.node }
+    · VerifyVerdict {
+      finding = VerifyFinding.verify_dangling,
+      subject = row.node ++ ":" ++ row.file
+    }
   )
   ∪ (
-    each node ∈ asked
-    where ¬ ephemeral ∧ (rows ≠ {} ∨ any_suite) ∧ ¬ (∃ row ∈ rows · row.stands ∧ row.node = node)
-    · VerifyVerdict { finding = VerifyFinding.verify_uncovered, subject = node }
+    each question ∈ asked
+    where (
+      ¬ ephemeral ∧ (rows ≠ {} ∨ any_suite) ∧ ¬ (∃ row ∈ rows · row.stands ∧ row.node = question.0)
+    )
+    · VerifyVerdict { finding = VerifyFinding.verify_uncovered, subject = question.1 }
   )
 )

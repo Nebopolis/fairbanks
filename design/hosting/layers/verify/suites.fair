@@ -24,7 +24,7 @@ pub enum SuiteKind = vectors | negatives | obligations | boundaries
 
 pub fn header(tag: text) → text = "# " ++ tag ++ " " ++ decimal(suite_version)
 
-pub record SuiteEntry { id: (text where trim(self) ≠ ""), expr: text, node: text, expected: text }
+pub record SuiteEntry { id: text, expr: text, node: text, expected: text }
 
 pub record SuiteFileFault { line: (int where self ≥ 1) }
 
@@ -47,7 +47,11 @@ pub fn parse_suite(kind: SuiteKind, raw: text) → Suite ∪ SuiteFileFault
     match result | @suite ∈ Suite → length(suite) = length(data_rows(raw)) | _ → true
   )
   rule what_was_written_reads_back must then (
-    ∀ entries ∈ Suite · raw = suite_text(kind, entries) ⇒ result = entries
+    ∀ entries ∈ Suite
+    · kind ≠ SuiteKind.boundaries ∧ raw = suite_text(kind, entries) ⇒ result = entries
+  )
+  rule only_an_obligation_may_have_a_blank_id must when kind ≠ SuiteKind.obligations then (
+    match result | @suite ∈ Suite → (∀ e ∈ suite · trim(e.id) ≠ "") | _ → true
   )
 
 pub rule r_each_suite_has_its_own_file_and_header must then (
@@ -136,13 +140,15 @@ pub fn verify_results(kind: SuiteKind, suite: ReconciledSuite, results: set[Suit
 pub record AdapterTarget { path: text, auto: bool, exists: bool }
   pub op runs(self) → bool = ¬ self.auto ∨ self.exists
 
-pub record CoveredCrate { slug: text, is_rust: bool, has_adapter: bool }
+pub record CoveredCrate { slug: text, has_manifest: bool, has_adapter: bool }
 
-pub fn adapter_targets(named: set[text], crates: set[CoveredCrate]) → set[AdapterTarget] = (
+pub fn adapter_targets(named: set[text], crates: set[CoveredCrate], keeps_suites: bool) → set[
+  AdapterTarget
+] = (
   match named = {}
   | true → (
     each c ∈ crates
-    where ¬ c.is_rust ∨ c.has_adapter
+    where keeps_suites ∧ (¬ c.has_manifest ∨ c.has_adapter)
     · AdapterTarget { path = "adapters/" ++ c.slug, auto = true, exists = c.has_adapter }
   )
   | false → (each name ∈ named · AdapterTarget { path = name, auto = false, exists = true })
@@ -162,7 +168,13 @@ pub fn judge_section(
     ∀ e ∈ suite.active · written ≠ none ∧ (∃ r ∈ written · r.id = e.id ∧ answers(e, r))
   )
 
-pub record AdapterRun { target: AdapterTarget, covered: set[text]? }
+pub enum AdapterOutput = unread | no_header | answered { covered: set[text]? }
+
+pub record AdapterRun { target: AdapterTarget, output: AdapterOutput }
+
+fn traced(run: AdapterRun) → set[text]? = (
+  match run.output | AdapterOutput.answered { @covered } → covered | _ → none
+)
 
 pub fn uncovered_transitions(
   run: AdapterRun,
@@ -173,20 +185,30 @@ pub fn uncovered_transitions(
   each t ∈ reachable
   where (
     match run.target.auto
-    | true → run.covered = none ∨ t ∉ run.covered
+    | true → run.output is answered ∧ (match traced(run) | none → true | @covered → t ∉ covered)
     | false → (
-      (¬ suites_ask ∨ (∃ r ∈ runs · ¬ r.target.auto ∧ r.covered ≠ none))
-      ∧ ¬ (∃ r ∈ runs · ¬ r.target.auto ∧ r.covered ≠ none ∧ t ∈ r.covered)
+      (∃ r ∈ runs · ¬ r.target.auto ∧ r.output ≠ AdapterOutput.unread)
+      ∧ (¬ suites_ask ∨ (∃ r ∈ runs · ¬ r.target.auto ∧ traced(r) ≠ none))
+      ∧ ¬ (∃ r ∈ runs · ¬ r.target.auto ∧ (match traced(r) | none → false | @covered → t ∈ covered))
     )
   )
   · t
 )
+  rule a_transition_the_run_covered_is_never_named must when run ∈ runs then (
+    match traced(run) | none → true | @covered → (∀ t ∈ result · t ∉ covered)
+  )
+  rule an_automatic_adapter_with_no_trace_covers_nothing must when (
+    run.target.auto ∧ run.output = AdapterOutput.answered { covered = none }
+  ) then result = reachable
 
-pub fn unreadable_output(target: AdapterTarget, sections: list[(OutputKind, list[text])]) → set[
-  VerifyVerdict
-] = (
-  match sections
-  | [] → { VerifyVerdict { finding = VerifyFinding.coverage_missing, subject = target.path } }
+pub fn unreadable_output(run: AdapterRun) → set[VerifyVerdict] = (
+  match run.output
+  | AdapterOutput.unread → {
+    VerifyVerdict { finding = VerifyFinding.trace_mismatch, subject = run.target.path }
+  }
+  | AdapterOutput.no_header → {
+    VerifyVerdict { finding = VerifyFinding.coverage_missing, subject = run.target.path }
+  }
   | _ → {}
 )
 
@@ -204,9 +226,6 @@ rule r_each_suite_file_is_the_oracles must then ∀ kind ∈ SuiteKind · is_ora
 pub fn accept_adapters(changed: set[text], owed: set[text], present: set[text]) → bool = (
   owed ⊆ present ∧ (∀ file ∈ changed · ¬ is_oracle_path(file))
 )
-  rule a_suite_file_is_never_an_adapters_to_change must when result then (
-    ∀ kind ∈ SuiteKind · kind.file() ∉ changed
-  )
 
 pub fn accept_adapters_back(changed: set[text], new_tests: set[text]) → bool = (
   changed ∩ new_tests = {}

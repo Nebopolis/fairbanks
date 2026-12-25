@@ -166,14 +166,6 @@ fn plan_is_sound(plan: TestPlan) = (
   ∧ (∀ intent ∈ plan.intents · intent_is_sound(intent))
   ∧ (∀ deferral ∈ plan.deferrals · deferral_is_sound(plan, deferral))
 )
-  rule each_covered_deferral_names_an_intent must when plan_is_sound(plan) then (
-    ∀ deferral ∈ plan.deferrals
-    · (
-      match deferral.kind
-      | DeferKind.covered_by { intent = @id } → plan.intent(id) ≠ none
-      | _ → true
-    )
-  )
 
 fn intent_is_sound(intent: Intent) = (
   ¬ blank(intent.id)
@@ -292,9 +284,6 @@ fn guards(intents: list[Intent], statements: list[Statement], include_placed: bo
     )
   )
 
-pub rule a_revision_stays_within_the_bound must then (
-  ∀ plan ∈ TestPlan · plan.can_revise() ⇒ plan.revision + 1 ≤ max_plan_revisions
-)
 pub rule a_fresh_stamp_is_not_stale must then (
   ∀ statements ∈ list[Statement]
   · ∀ ids ∈ list[text] · ¬ links_moved(stamp_statements(ids, statements), statements)

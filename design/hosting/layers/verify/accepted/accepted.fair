@@ -1,4 +1,5 @@
 # fair
+use std.digest
 use std.observed { observed }
 use std.sets { set_of }
 use verify.accept { Intent, IntentStatus, Placement, Statement, TestId, TestPlan }
@@ -82,7 +83,7 @@ enum SuiteTurn =
   | guard_ruled_wrong { needs_body: bool, nothing_else_open: bool } via observed
   | plan_outdated via observed
   | bodies_land { item_missing: bool, unwritten: bool } via observed
-  | stubs_return via observed
+  | stubs_return { needs_body: bool } via observed
   | test_edited via observed
 
 fn is_spent(stubs: bool, on_stubs: int, on_code: int) → bool
@@ -250,7 +251,7 @@ machine suite_turns over CrateSuite.phase on SuiteTurn initial plan otherwise st
     | ¬ problem ∧ ¬ rework_follows(owed) → review do stand(plan, Owed.nothing, TestsStand.placed)
     | crate_wide ∧ can_revise ∧ tests = TestsStand.under_review → plan do spend_revision, stand(
       PlanStands.outdated,
-      Owed.nothing,
+      mend_for_patch,
       TestsStand.placed
     )
     | send_backs < max_send_backs → write do stand(plan, mend_for_patch, tests)
@@ -329,7 +330,17 @@ machine suite_turns over CrateSuite.phase on SuiteTurn initial plan otherwise st
     | else → review do lose_stubs
   plan, plan_review on stubs_return → stay do gain_stubs
   settled on stubs_return when plan = PlanStands.empty → stay do gain_stubs
-  settled, review, judge, write, exhausted on stubs_return when plan = PlanStands.ready ∧ ¬ stubs
+  settled, review, judge, write, exhausted on stubs_return { @needs_body } when (
+    plan = PlanStands.ready ∧ ¬ stubs
+  )
+    | (
+      needs_body ∧ owed = mend_tests ∧ tests ≠ TestsStand.unwritten
+    ) → await_bodies do gain_stubs, stand(plan, Owed.rework_after_bodies, tests)
+    | needs_body ∧ owed = mend_tests → write do gain_stubs, stand(
+      plan,
+      Owed.rework_after_bodies,
+      tests
+    )
     | owed = mend_tests ∧ pre_body_send_backs = max_send_backs → exhausted do gain_stubs
     | owed = mend_tests ∨ tests = TestsStand.unwritten → write do gain_stubs
     | else → await_bodies do gain_stubs
@@ -479,17 +490,29 @@ fn plan_stands(
     )
   )
 
-fn owed_by(review: SuiteReview) → Owed
-  | @r when r.has_code_break() → Owed.code_fix { rework_too = r.unfounded_failures() ≠ {} }
-  | @r when r.unruled_failures() ≠ {} → Owed.failure_rulings {
+fn blames_an_interface_test(plan: TestPlan?, review: SuiteReview) → bool = (
+  match plan
+  | none → false
+  | @p → (
+    ∃ f ∈ review.unfounded_failures()
+    · ∃ i ∈ p.intents · i.placement = Placement.interface ∧ (f.intent = i.id ∨ f.test ∈ i.tests)
+  )
+)
+
+fn owed_by(review: SuiteReview, interface_blamed: bool, stubs: bool) → Owed
+  | @r, _, _ when r.has_code_break() → Owed.code_fix { rework_too = r.unfounded_failures() ≠ {} }
+  | @r, true, true when r.unfounded_failures() ≠ {} → mend_tests
+  | @r, _, _ when r.unruled_failures() ≠ {} → Owed.failure_rulings {
     rework_too = r.unfounded_failures() ≠ {}
   }
-  | @r when r.unfounded_failures() ≠ {} → mend_tests
-  | @r when r.unruled_counters() ≠ {} → Owed.patch_rulings { old_slip = r.upheld_problems() ≠ {} }
-  | @r when r.upheld_problems() ≠ {} → mend_for_patch
-  | _ → Owed.nothing
+  | @r, _, @on_stubs when r.unfounded_failures() ≠ {} → mend(true, on_stubs)
+  | @r, _, _ when r.unruled_counters() ≠ {} → Owed.patch_rulings {
+    old_slip = r.upheld_problems() ≠ {}
+  }
+  | @r, _, _ when r.upheld_problems() ≠ {} → mend_for_patch
+  | _, _, _ → Owed.nothing
   rule a_failure_nobody_ruled_on_goes_to_the_judge must when (
-    review.unruled_failures() ≠ {} ∧ ¬ review.has_code_break()
+    review.unruled_failures() ≠ {} ∧ ¬ review.has_code_break() ∧ ¬ stubs
   ) then result is failure_rulings
   rule a_patch_nobody_ruled_on_goes_to_the_judge must when (
     review.failures = {} ∧ review.unruled_counters() ≠ {}
@@ -500,6 +523,44 @@ fn owed_by(review: SuiteReview) → Owed
   rule a_suite_that_owes_nothing_has_no_failure_and_no_problem must when (
     result = Owed.nothing
   ) then review.failures = {} ∧ review.upheld_problems() = {} ∧ review.unruled_counters() = {}
+
+record IntentView {
+  id: text,
+  placement: Placement,
+  summary: text,
+  statements: map[text, text],
+  sources: set[(TestId, text)]
+}
+record SuiteView { revision: int, budget: int, intents: list[IntentView] }
+
+fn view_text(view: SuiteView) → text ∈ text
+
+fn suite_digest(plan: TestPlan?, sources: map[TestId, text]) → text = (
+  match plan
+  | none → ""
+  | @p → digest.hex_text(
+    digest.short(
+      view_text(
+        SuiteView {
+          revision = p.revision,
+          budget = p.budget,
+          intents = (
+            each i ∈ p.intents
+            · IntentView {
+              id = i.id,
+              placement = i.placement,
+              summary = i.summary,
+              statements = i.statements,
+              sources = (
+                each t ∈ i.tests · (t, match lookup(sources, t) | none → "" | @source → source)
+              )
+            }
+          )
+        }
+      )
+    )
+  )
+)
 
 fn tests_stand(plan: TestPlan?, review: SuiteReview, digest: text, stubs: bool) → TestsStand
   | none, _, _, _ → TestsStand.unwritten
@@ -525,22 +586,33 @@ pub fn phase_from_files(
   plan: TestPlan?,
   statements: list[Statement],
   review: SuiteReview,
-  digest: text,
+  sources: map[TestId, text],
   stubs: bool,
   item_missing: bool
 ) → Phase = phase_of(
   plan_stands(plan, statements, review, ¬ stubs ∧ item_missing),
-  owed_by(review),
-  tests_stand(plan, review, digest, stubs),
+  owed_by(review, blames_an_interface_test(plan, review), stubs),
+  tests_stand(plan, review, suite_digest(plan, sources), stubs),
   stubs,
   is_spent(stubs, review.pre_body_send_backs, review.send_backs)
 )
   rule a_ruling_against_the_code_comes_first must when review.has_code_break() then (
     result = Phase.breaks
   )
+  rule on_stubs_only_an_interface_test_is_written must when stubs ∧ result = Phase.write then (
+    blames_an_interface_test(plan, review)
+    ∨ (
+      match plan
+      | none → false
+      | @p → (∃ i ∈ p.intents · i.status = IntentStatus.planned ∧ may_write(i, stubs))
+    )
+  )
   rule a_settled_suite_was_reviewed_as_it_is must when (
     result = Phase.settled ∧ (match plan | none → false | @p → p.intents ≠ [])
-  ) then review.failures = {} ∧ review.upheld_problems() = {} ∧ review.reviewed_digest = digest
+  ) then (
+    review.failures = {}
+    ∧ (review.upheld_problems() = {} ∧ review.reviewed_digest = suite_digest(plan, sources))
+  )
 
 section beside_the_other_layers
 

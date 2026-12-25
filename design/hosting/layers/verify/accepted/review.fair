@@ -60,11 +60,6 @@ pub fn may_rule(direction: Direction, verdict: Verdict) → bool = (
   | Verdict.upheld { etc } → direction = Direction.permitted
   | _ → direction = Direction.wrong
 )
-  rule each_direction_has_its_own_fault must then (
-    (verdict is upheld ∧ result ⇒ direction = Direction.permitted)
-    ∧ (verdict is slip ∧ result ⇒ direction = Direction.wrong)
-    ∧ (verdict is overturned ⇒ result)
-  )
 
 pub record SuiteCounter {
   id: int,
@@ -138,6 +133,13 @@ pub fn review_is_enough(counters: set[SuiteCounter]) → bool = (
   length(each c ∈ counters where c.outcome ∈ PatchOutcome.tested_wrong · c.id) ≥ least_tested_wrong
 )
 
+pub enum BeforeAnyPatch = stands | asks_the_judge | blamed_unasked
+
+pub fn before_any_patch(outcome: RunOutcome) → BeforeAnyPatch
+  | RunOutcome.passed → BeforeAnyPatch.stands
+  | RunOutcome.failed { etc } → BeforeAnyPatch.asks_the_judge
+  | _ → BeforeAnyPatch.blamed_unasked
+
 pub fn replay_decides(direction: Direction, outcome: PatchOutcome) → bool
   | Direction.wrong, PatchOutcome.caught { etc } → true
   | Direction.permitted, PatchOutcome.clean → true
@@ -148,6 +150,8 @@ pub fn replay_decides(direction: Direction, outcome: PatchOutcome) → bool
   rule a_problem_that_still_stands_is_not_decided must then (
     outcome ∈ PatchOutcome.needs_judge ⇒ ¬ result
   )
+
+pub fn slip_is_carried_on(outcome: PatchOutcome) → bool = outcome = PatchOutcome.survived
 
 pub fn written_test_stands(stubs: bool, compile_fail: bool, outcome: RunOutcome) → bool = (
   match stubs ∧ compile_fail

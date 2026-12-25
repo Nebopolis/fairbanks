@@ -93,6 +93,7 @@ pub record Claim {
   stated_on: NodeKey?,
   node: NodeKey,
   test: text,
+  code: NodeKey,
   found: bool,
   stamped: bool
 }
@@ -109,6 +110,7 @@ pub fn integrity_failed(was: set[Claim], now: set[Claim]) → bool = (
         ∧ new.stated_on = old.stated_on
         ∧ new.node = old.node
         ∧ new.test = old.test
+        ∧ new.code = old.code
         ∧ new.found
         ∧ new.stamped
       )

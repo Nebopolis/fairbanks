@@ -119,7 +119,27 @@ fn test_run(with: Cargo, test: TestId) → Ended ∈ Ended
 
 fn is_copied(crates: set[text], file: RepoPath) = ∃ krate ∈ crates · in_crate(krate, file)
 
-pub rule a_patch_changes_only_files_the_run_copied must then (
+enum WriteLands = in_the_slot | in_the_workspace
+
+fn write_lands(crates: set[text], file: RepoPath) → WriteLands = (
+  match is_copied(crates, file) ∨ ¬ lies_in_a_link(crates, file.steps)
+  | true → WriteLands.in_the_slot
+  | false → WriteLands.in_the_workspace
+)
+
+fn lies_in_a_link(crates: set[text], steps: text) = (
+  match folder_of(steps)
+  | none → false
+  | @folder → ¬ (∃ krate ∈ crates · starts_with(steps_under(krate, ""), folder ++ "/"))
+)
+
+fn folder_of(steps: text) → text? ∈ text? where (
+  match self
+  | none → ¬ contains(steps, "/")
+  | @folder → (∃ name ∈ text · steps = folder ++ "/" ++ name ∧ ¬ contains(name, "/"))
+)
+
+pub rule a_patch_changes_nothing_in_the_workspace must then (
   ∀ tests ∈ list[TestId]
   · (
     ∀ scopes ∈ list[Scope]
@@ -127,7 +147,10 @@ pub rule a_patch_changes_only_files_the_run_copied must then (
       ∀ tree ∈ map[RepoPath, text]
       · (
         ∀ file ∈ RepoPath
-        · may_change(tree, scopes, file) ⇒ is_copied(crates_touched(tests, scopes), file)
+        · (
+          may_change(tree, scopes, file)
+          ⇒ write_lands(crates_touched(tests, scopes), file) = WriteLands.in_the_slot
+        )
       )
     )
   )
@@ -226,11 +249,17 @@ fn panic_site(out: text, name: text) → text? ∈ text? where (
 
 section how_a_compile_fail_check_ends
 
+fn is_check_name(name: text) → bool ∈ bool where (
+  name = "" ∨ contains(name, "/") ∨ contains(name, ".") ⇒ ¬ self
+)
+
 fn check_file(tree: Tree, test: TestId, file: text) → text? ∈ text? where (
   match self
+  | none when ¬ is_check_name(test.name) → true
   | none → (∀ at ∈ sets.keys(tree) · at.steps ≠ check_steps(test, file))
   | @source → (
-    ∃ at ∈ sets.keys(tree) · at.steps = check_steps(test, file) ∧ lookup(tree, at) = source
+    is_check_name(test.name)
+    ∧ (∃ at ∈ sets.keys(tree) · at.steps = check_steps(test, file) ∧ lookup(tree, at) = source)
   )
 )
 

@@ -1,6 +1,6 @@
 # fair
 use std.sets { union_all }
-use std.strings { ends_with }
+use std.strings { ends_with, join }
 
 section call_boundaries
 
@@ -13,7 +13,11 @@ pub fn derived_boundaries_for(restrictions: set[Restriction]) → set[BoundaryRu
   where r.owners ≠ {}
   · (
     each symbol ∈ r.symbols
-    · BoundaryRule { id = r.id, target_symbol = symbol, allowed_callers = r.owners ∪ r.callers }
+    · BoundaryRule {
+      id = r.id ++ ":" ++ join(symbol, "_"),
+      target_symbol = symbol,
+      allowed_callers = r.owners ∪ r.callers
+    }
   )
 )
   rule the_owner_is_never_shut_out must then (
@@ -76,9 +80,9 @@ pub fn surface_holds(e: Export) → bool = (
   ∧ (∀ d ∈ e.declared · d.is_opaque ⇒ ¬ e.open_variants ∧ e.open_fields ⊆ d.pub_fields)
 )
 
-pub fn check_surface_and_opacity(exports: set[Export]) → set[VerifyVerdict] = (
+pub fn check_surface_and_opacity(exports: set[Export], any_item_tied: bool) → set[VerifyVerdict] = (
   each e ∈ exports
-  where (∃ tied ∈ exports · tied.declared ≠ {}) ∧ ¬ surface_holds(e)
+  where any_item_tied ∧ ¬ surface_holds(e)
   · VerifyVerdict { finding = VerifyFinding.surface_violation, subject = e.name }
 )
 

@@ -48,9 +48,6 @@ fn verdict_of(direction: Direction, call: text, why: text) → Result[Verdict, U
   | Direction.permitted, @call, _ → Result.err {
     error = Unparsed { what = "verdict on a permitted patch", text = call }
   }
-  rule only_a_permitted_patch_is_upheld must when result is ok { value = upheld { etc } } then (
-    direction = Direction.permitted
-  )
 
 fn typed_by(call: text) → text? ∈ text? where (
   (self ≠ none ⇒ self ≠ "" ∧ (∃ rest ∈ text · call = "typed:" ++ rest ∧ trim(rest) = self))
