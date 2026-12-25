@@ -27,6 +27,7 @@ enum Unread =
   | not_text
   | version { found: text? }
   | confirmed { line: Pos }
+  | row { line: Pos, why: RowFault }
 
 record LineRead { line: Line, row: Result[Held[Tie, Stamp?], RowFault] }
 

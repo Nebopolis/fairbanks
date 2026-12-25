@@ -1,0 +1,91 @@
+# fair
+use std.strings
+use repository.git { MergeDriver }
+
+section tables_git_merges
+
+pub enum TableMerge = settled | met | unread
+pub record MergeOf { base: path, ours: path, theirs: path, at: path }
+pub record MergedTable { merge: TableMerge }
+
+enum RowsMerged = settled | met
+enum SidesRead = no_table | a_line_does_not_read | read { rows: RowsMerged }
+
+fn sides_read(files: MergeOf) → Result[SidesRead, ProjectError] ∈ Result[SidesRead, ProjectError]
+
+fn table_merge(sides: SidesRead) → TableMerge
+  | SidesRead.read { rows = RowsMerged.settled } → TableMerge.settled
+  | SidesRead.read { rows = RowsMerged.met } → TableMerge.met
+  | { SidesRead.no_table, SidesRead.a_line_does_not_read } → TableMerge.unread
+
+pub fn merge_table(files: MergeOf) → Result[MergedTable, ProjectError] = (
+  match sides_read(files)
+  | Result.ok { value = @sides } → Result.ok { value = MergedTable { merge = table_merge(sides) } }
+  | Result.err { @error } → Result.err { error }
+)
+
+section what_git_runs
+
+const table_driver: MergeDriver = MergeDriver {
+  name = "fair-table",
+  title = "the rows of a fair design's tables",
+  command = "fairbanks merge driver %O %A %B %P; s=$?; [ $s -le 1 ] && exit $s; git merge-file -L ours -L base -L theirs %A %O %B; exit 1"
+}
+const merge_attributes: text = "**/design/meta/ids.tsv merge=fair-table\n**/design/meta/ties.tsv merge=fair-table\n**/design/meta/confirmed.tsv merge=fair-table\n"
+
+rule r_the_attributes_name_the_driver must then (
+  ∀ line ∈ split_lines(merge_attributes)
+  · trim(line) = "" ∨ strings.ends_with(line, " merge=" ++ table_driver.name)
+)
+
+pub record GitTook { merged_lines: bool, conflict: bool }
+
+pub fn git_took(driver_exit: int) → GitTook = GitTook {
+  merged_lines = driver_exit > 1,
+  conflict = driver_exit ≠ 0
+}
+  rule r_a_table_no_row_merge_settled_is_a_conflict must then result.merged_lines ⇒ result.conflict
+
+section when_git_is_set_up
+
+pub opaque record MergeSetup { setup: Setup }
+  pub op print(self) → text = setup_text(self.setup)
+
+enum Setup = as_it_was | stated | unasked | failed { why: text }
+
+fn setup_text(setup: Setup) → text
+  | Setup.as_it_was → ""
+  | Setup.stated → "git merges the design's tables by row in this repository from now on\n"
+  | Setup.unasked → (
+    "git merges by row the tables that `.gitattributes` names. Commit these lines there:\n\n"
+    ++ merge_attributes
+  )
+  | Setup.failed { @why } → "git is not set up to merge the design's tables by row: " ++ why ++ "\n"
+
+pub record ConfigFound { in_checkout: bool, asked: bool, stated: bool, failed: text? }
+
+pub fn keep_merging_by_row(found: ConfigFound) → MergeSetup = MergeSetup {
+  setup = (
+    match (found.failed, found.in_checkout ∧ found.asked ∧ ¬ found.stated)
+    | (@why, _) when why ≠ none → Setup.failed { why }
+    | (_, true) → Setup.stated
+    | (_, false) → Setup.as_it_was
+  )
+}
+  rule r_a_write_leaves_a_config_that_states_the_driver must when (
+    found.stated ∧ found.failed = none
+  ) then result.print() = ""
+  rule r_a_write_sets_up_only_a_repository_that_asks must when (
+    result.setup = Setup.stated
+  ) then found.asked
+
+pub fn merge_by_row(found: ConfigFound) → Result[MergeSetup, ProjectError] ∈ Result[
+  MergeSetup,
+  ProjectError
+] where (
+  match self
+  | Result.ok { value = @made } → (
+    made.setup = (match found.asked | true → Setup.stated | false → Setup.unasked)
+  )
+  | Result.err { etc } → found.failed ≠ none
+)
