@@ -3,7 +3,7 @@ via deliver.code { path = "../crates/sessions/fair-protocol", adopted = true, la
 
 use std.clock
 use language.base { NonNeg, SentWords, Speaker }
-use hosting.changes { ChangeId, HandBack, Said, Ties }
+use hosting.changes { ChangeId, FindingNumber, HandBack, Said, Ties }
 use hosting.layers.propagate { RowId }
 use hosting.project.checks { CheckCall }
 use repository.project { Departures, DesignAtFinish, Given, NamedLine, OnLine, Report, ToolCall }
@@ -60,17 +60,18 @@ pub enum Call =
   | reviewed
   | design
   | turn_ends
+  | hand_in_refused
   | jobs
   | start
-  subset plumbing = holds | tools | turn_ends
+  subset plumbing = holds | tools | turn_ends | hand_in_refused
   subset served = jobs | start
-  subset always_replies = holds | status | events | pause | resume | turn_ends
+  subset always_replies = holds | status | events | pause | resume | turn_ends | hand_in_refused
   subset about_every_job = jobs
   subset long_answers = bind | brief | ties
   subset steers = status | events | show | answer | decide | run | `undo` | cancel | extend | override | commit | review | pause | resume | finish | jobs | start
   subset slots = poll | bind | unbind
   subset for_a_worker = brief | check | ties | submit | reading | ask | finding | reviewed | design
-  subset says_who_calls = holds | answer | decide | run | tools | brief | check | ties | submit | reading | ask | finding | reviewed | design | turn_ends
+  subset says_who_calls = holds | answer | decide | run | tools | brief | check | ties | submit | reading | ask | finding | reviewed | design | turn_ends | hand_in_refused
   pub op roles(self) → set[Role] = call_roles(self)
   pub op worker_scoped(self) → bool = self ∈ Call.for_a_worker
 
@@ -97,6 +98,8 @@ rule r_a_workers_call_says_which_worker must then (
 pub rule r_plumbing_is_no_tool must then ∀ c ∈ Call · c.roles() = {} ⇔ c ∈ Call.plumbing
 
 section the_calls_a_host_answers
+
+pub record HandInRefused { returns: Returns, why: Error }
 
 pub interface Service
   op holds(caller: Caller) → bool reads this
@@ -128,12 +131,14 @@ pub interface Service
     HandBack,
     Error
   ] writes this
-  op reading(caller: Caller, `given`: Given[NamedLine]) → Error? writes this
+  op reading(caller: Caller, `given`: Given[NamedLine]) → Result[HandBack, Error] writes this
   op ask(caller: Caller, question: SentWords) → Result[EventId, Error] writes this
-  op finding(caller: Caller, report: Report[RowId]) → Error? writes this
+  op finding(caller: Caller, report: Report[RowId]) → Result[FindingNumber?, Error] writes this
   op reviewed(caller: Caller, end: ReviewEnd) → Error? writes this
   op design(caller: Caller, call: ToolCall) → Result[text, Error] writes this
   op turn_ends(caller: Caller) → Told? writes this
+  op hand_in_refused(caller: Caller, call: HandInRefused) writes this
+    via clock.limit { most = HOLDS_WAIT }
   op feed(caller: Caller) → list[FeedItem] writes this
   op feed_closed(caller: Caller, feed: list[FeedItem], unsent: FeedItem?) writes this
   op quiet() → bool writes this

@@ -22,8 +22,8 @@ use crate::error::Carried;
 use crate::owed::{Due, DueAsk};
 use crate::reading::Reading;
 use crate::slot::{
-    Action, Checking, Gaps, Head, Next, Said, SeatMove, Settling, Slot, Start, TaskEnded, Tell,
-    settle_asks,
+    Action, Checking, Gaps, Head, Next, RefusedReading, ReportedFinding, Said, SeatMove, Settling,
+    Slot, Start, TaskEnded, Tell, settle_asks,
 };
 use crate::state::{StateKey, StateRead};
 use crate::task::JudgeOut;
@@ -892,6 +892,20 @@ impl Carrying {
         }
     }
 
+    /// Whether a reading waits in the state, whatever its check came to.
+    #[must_use]
+    pub fn reading_given(&self) -> bool {
+        self.state.slot.given().is_some()
+    }
+
+    /// Whether the reading handed in waits on a check that has yet to answer.
+    #[must_use]
+    pub fn reading_judged(&self) -> bool {
+        let key = SlotRead::of(ReadAsk::Reading).key();
+        let head = self.live.head.as_ref();
+        self.reading_given() && !self.live.spent.holds(&key, &self.state, head)
+    }
+
     /// A read ended: its readout's move, and what follows. A readout read over a part that moved since its copy is not taken, and its read is asked again while what it reads is due; one taken over a copy that was the state as it stands, which moved nothing, is not asked again until the state or HEAD moves.
     pub(crate) fn took(&mut self, readout: SlotReadout) -> Next {
         let mut next = Next::default();
@@ -918,10 +932,10 @@ impl Carrying {
                 }));
             }
             Out::Reading(Err(refused)) => {
-                self.reading_refused();
+                let of = self.reading_refused(&refused);
                 next.act(Action::Seat(SeatMove::Tell {
                     to: TaskHolder::Reader,
-                    tell: Tell::Refused(refused),
+                    tell: Tell::Refused(RefusedReading { of, why: refused }),
                 }));
             }
             Out::Follow(follow) => self.followed(*follow),
@@ -1160,12 +1174,10 @@ impl Carrying {
     /// The read of `task`'s report refused it for `why`, which its seat is told.
     fn report_refused(&mut self, next: &mut Next, task: TaskId, why: ReportRefused) {
         let seat = self.state.seats.of_task(task);
+        let of = self.state.tasks.first_finding(task);
         self.report_taken(task, None);
-        tell(
-            next,
-            seat,
-            Tell::Reported(crate::ReportOutcome::Refused(why)),
-        );
+        let outcome = crate::ReportOutcome::Refused(why);
+        tell(next, seat, Tell::Reported(ReportedFinding { of, outcome }));
     }
 
     /// The settle's checks did not pass at `at`: the run that writes again what they name, or with nothing new to wake, the tip settles failed. A move of the findings the pages show owes its run in the same way, so the tip does not settle. While that check is current, the rows its design check finds that no row holds wait for a rows commit, and the tip settles again on it.
@@ -1332,6 +1344,7 @@ impl Carrying {
         let state = &mut self.state;
         if let Slot::Reading(reading) = state.slot.edit(&mut state.clock) {
             reading.opened = true;
+            reading.sent_back = None;
         }
         next.act(Action::Seat(SeatMove::Open(Start::Reader(start))));
     }
@@ -1387,6 +1400,7 @@ impl Carrying {
     /// Takes a read report, which takes the first report that waited, whose outcome its worker is told: a row of an edit that cannot be met, on a change that carries a person's edit, waits on a person's decision.
     pub(crate) fn take_report(&mut self, next: &mut Next, task: TaskId, read: Option<ReportRead>) {
         let seat = self.state.seats.of_task(task);
+        let of = self.state.tasks.first_finding(task);
         let reported = match self.report_taken(task, read) {
             Some(crate::ReportTaken::Opened { row, woke }) => {
                 let id = row.id();
@@ -1402,7 +1416,14 @@ impl Carrying {
             Some(crate::ReportTaken::Woke) => crate::ReportOutcome::Woke,
             None => crate::ReportOutcome::Gone,
         };
-        tell(next, seat, Tell::Reported(reported));
+        tell(
+            next,
+            seat,
+            Tell::Reported(ReportedFinding {
+                of,
+                outcome: reported,
+            }),
+        );
     }
 }
 

@@ -4,7 +4,7 @@ use service { Call, PROTOCOL_VERSION, Role }
 
 section the_launcher
 
-const FAIRBANKS_PLUGIN_PROTOCOL: int = 12
+const FAIRBANKS_PLUGIN_PROTOCOL: int = 13
 rule r_the_plugin_speaks_the_protocol_of_the_build_it_ships_with must then (
   FAIRBANKS_PLUGIN_PROTOCOL = PROTOCOL_VERSION
 )

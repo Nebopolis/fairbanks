@@ -127,17 +127,22 @@ pub trait Service: Send + Sync {
     ///
     /// # Errors
     /// When the caller reads no edit, or the engine refuses it.
-    fn reading(&self, caller: &Caller, call: calls::Reading) -> Result<(), Error>;
+    fn reading(&self, caller: &Caller, call: calls::Reading)
+    -> Result<fair_carry::HandBack, Error>;
     /// Raises a question event; the answer arrives on the feed.
     ///
     /// # Errors
     /// When the call acts for no worker.
     fn ask(&self, caller: &Caller, call: calls::Ask) -> Result<EventId, Error>;
-    /// Opens a row or closes one the brief lists.
+    /// Opens a row or closes one the brief lists, and numbers a worker's finding.
     ///
     /// # Errors
     /// When the call acts for no worker with a task, or the engine refuses it.
-    fn finding(&self, caller: &Caller, call: calls::Finding) -> Result<(), Error>;
+    fn finding(
+        &self,
+        caller: &Caller,
+        call: calls::Finding,
+    ) -> Result<Option<fair_carry::FindingNumber>, Error>;
     /// Ends the caller's review.
     ///
     /// # Errors
@@ -155,6 +160,8 @@ pub trait Service: Send + Sync {
 
     /// The answer to the end of the caller's turn, which keeps it in its turn: for a worker, the verdict that sent its last result back or how it must hand its task back; for the job supervisor, any supervisor-actionable open events it left unresolved; none when the turn may end.
     fn turn_ends(&self, caller: &Caller, call: calls::TurnEnds) -> Option<Told>;
+    /// Keeps why a hand-in call of the caller's that never reached the host was refused.
+    fn hand_in_refused(&self, caller: &Caller, call: calls::HandInRefused);
     /// What the caller's feed carries, one item per line its runtime delivers.
     fn feed(&self, caller: &Caller) -> Receiver<FeedItem>;
     /// Takes back a feed whose delivery stopped, with the item it could not deliver; a worker's lines, that one and those `feed` still holds, go to its session's next feed.

@@ -26,6 +26,8 @@ testing_pub! {
         Finish,
         /// The start of a session.
         Launch,
+        /// The read of a worker's files as it hands them in.
+        HandIn,
     }
 }
 
