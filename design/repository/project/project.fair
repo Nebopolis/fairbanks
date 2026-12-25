@@ -2,7 +2,8 @@
 via deliver.code { path = "../crates/repository/fair-project", adopted = true, lang = rust }
 use std.sets
 use language.base { BranchName, CommitId, CommitOrigin, JobHash, NodeKey, RepoPath }
-use repository.git { Tip }
+use repository.git { Landing, Refusal, Tip }
+use repository.lift { LiftKinds, LiftReach, LiftScope }
 
 section commits_of_a_project
 
@@ -57,31 +58,29 @@ pub opaque record Repository {
     on_line(self, id_of(named.named), named.named)
   )
   pub op reach(self, commit: OnLine) → DefaultReach = reached(self.defaults, commit)
-  pub op unread_since(self, tip: ViewCommit, head: ViewCommit) → Unlanded
-    rule unread_since_gives_what_no_host_landed must then (
-      match (split(self.layout, tip), split(self.layout, head))
-      | (@from, @to) when from ≠ none ∧ to ≠ none → (
-        result.commits = unread_between(self.layout, from, to)
-      )
-      | _ → true
-    )
+  pub op unread_since(self, tip: ViewCommit, head: ViewCommit) → Result[Unlanded, ProjectError] = (
+    match (split(self.layout, tip), split(self.layout, head))
+    | (@from, @to) when from ≠ none ∧ to ≠ none → Result.ok {
+      value = Unlanded {
+        commits = unread_between(self.layout, from, to),
+        old = each one ∈ left_behind(from.code, to.code) · ProjectCommit { id = id_of(one.commit) },
+        design_ahead = (
+          self.layout is tooled
+          ∧ reaches(from.code.id, to.code.id)
+          ∧ ¬ reaches(to.code.id, from.code.id)
+        )
+      }
+    }
+    | _ → Result.err { error = ProjectError { why = ProjectFailed.not_a_view } }
+  )
   pub op landed_point(self, first: Laid) → Laid = (
     match newest_landed(self)
     | none → past_host_run(self, first)
     | @mark → past_host_run(self, mark)
   )
   pub op fork(self, read: ViewCommit) → ViewCommit ∪ NoBase
-    rule fork_is_shared_with_a_default_branch must then (
-      match result
-      | ∈ NoBase → true
-      | @at ∈ ViewCommit → (
-        match (split(self.layout, at), split(self.layout, read))
-        | (@from, @to) when from ≠ none ∧ to ≠ none → (
-          reaches(to.code.id, from.code.id)
-          ∧ (∃ tip ∈ self.defaults · reaches(tip.commit, from.code.id))
-        )
-        | _ → false
-      )
+    rule fork_is_the_newest_code_and_design_both_sides_share must then (
+      match split(self.layout, read) | none → true | @laid → result = forked(self, laid)
     )
   pub op code_at(self, commit: CommitId) → Result[CodeCommit, ProjectError] = (
     match self.layout is tooled ∧ is_design_commit(commit)
@@ -99,18 +98,20 @@ pub opaque record Repository {
     rule blame_names_the_land_of_the_change must then (
       result.landed = land_of(result.commit, design_line(self))
     )
-  pub op reversed(self, commits: list[OnLine], onto: ViewCommit) → Reversed
-    rule reversed_stops_at_the_first_commit_it_cannot_take_back must then (
-      match result
-      | Reversed.gone { @commit } → (
-        commit ∈ commits
-        ∧ (on_line(self, id_of(commit), commit) = none ∨ parent_of(id_of(commit)) = none)
+  pub op reversed(self, commits: list[OnLine], onto: ViewCommit) → Reversed = (
+    match first(each one ∈ commits where on_line(self, id_of(one), one) = none · one)
+    | none → taken_back(newest_first(commits), snapshot_of(onto.id))
+    | @commit → Reversed.gone { commit }
+  )
+  pub op marks(self) → Marks
+    rule marks_are_the_refs_of_each_change must then (
+      ∀ key ∈ LandKey
+      · (
+        lookup(result.landed, key) = held_refs(self.job, JournalEntry.land { key }).at_landed
+        ∧ (key ∈ result.undone ⇔ held_refs(self.job, JournalEntry.revert { key }).at_landed ≠ none)
       )
-      | Reversed.conflicts { @commit, @paths } → commit ∈ commits ∧ paths ≠ {}
-      | Reversed.clean { etc } → (∀ commit ∈ commits · on_line(self, id_of(commit), commit) ≠ none)
     )
-  pub op marks(self) → Marks ∈ Marks
-  pub op at(self, commit: ReadCommit) → Snapshot ∈ Snapshot where self.files = files_of(commit.id)
+  pub op at(self, commit: ReadCommit) → Snapshot ∈ Snapshot where self = snapshot_of(commit.id)
   pub op commit_of(self, files: Snapshot, onto: ViewCommit, message: NewMessage) → ReadCommit
     rule commit_of_builds_the_files_on_the_view must then (
       files_of(result.id) = files.files
@@ -171,7 +172,13 @@ pub rule r_a_caller_that_may_not_write_changes_nothing must then (
 )
 pub rule r_a_lift_adds_only_to_a_design_its_printer_leaves_as_it_is must then (
   ∀ folder ∈ Folder
-  · ∀ scope ∈ LiftScope · folder.lift(scope) is ok ⇒ folder.normalized().is_empty()
+  · (
+    ∀ scope ∈ LiftScope
+    · (
+      ∀ kinds ∈ LiftKinds
+      · folder.lift(scope, LiftReach.inside, kinds, none) is ok ⇒ folder.normalized().is_empty()
+    )
+  )
 )
 pub rule r_a_new_worktree_takes_the_main_checkouts_settings must then (
   ∀ main ∈ WrittenMachine · Machine.read(none, main) = Machine.read(main, none)

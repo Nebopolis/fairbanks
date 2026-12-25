@@ -9,7 +9,7 @@ enum Objects = clean | reading | stored
 
 enum ObjectsEvent =
   | call_begun
-  | object_made { id: ObjectId }
+  | object_made { id: ObjectId, hashing_a_filtered_file: bool = false }
   | call_returned
   | writer_asked { claimed_here: bool, moved: bool via observed { by = filesystem } }
   | last_handle_dropped
@@ -41,7 +41,9 @@ effect remove_own writes own_dir, own
 machine opening_objects over Opening.phase on ObjectsEvent initial clean otherwise stay
   clean, reading, stored on call_begun → stay do begin_call
   clean, reading, stored on call_returned when calls > 0 → stay do end_call
-  clean, reading on object_made { @id } when calls > 0 → reading do make_in_own(id)
+  clean, reading on object_made { @id, @hashing_a_filtered_file } when calls > 0
+    | hashing_a_filtered_file ∧ phase = clean → stay do make_in_store(id)
+    | else → reading do make_in_own(id)
   stored on object_made { @id } when calls > 0 → stay do make_in_store(id)
   clean on writer_asked { @claimed_here }
     | claimed_here ∧ calls = 0 → stored
@@ -57,8 +59,9 @@ rule only_a_reading_opening_has_a_directory for opening_objects must then (
   calls ≥ 0 ∧ (own_dir ⇔ phase = reading) ∧ (own ≠ {} ⇒ own_dir)
 )
 rule an_opening_that_reads_leaves_the_store_as_it_was for opening_objects must when (
-  object_made ∧ phase ≠ stored
+  object_made ∧ phase = reading
 ) then store' = store
+rule only_a_filtered_file_hashed_first_reaches_the_store_with_no_writer for opening_objects must when object_made { hashing_a_filtered_file = false } ∧ phase = clean then store' = store
 rule no_object_leaves_an_opening for opening_objects must when object_made ∨ writer_asked then (
   own ∪ store ⊆ own' ∪ store'
 )

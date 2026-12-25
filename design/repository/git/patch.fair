@@ -20,7 +20,7 @@ fn patch_files(raw: text) → Result[list[PatchedFile], PatchFault] ∈ Result[
   PatchFault
 ] where (
   match self
-  | Result.ok { value = @files } → raw = "" ⇔ files = []
+  | Result.ok { value = @files } → raw ≠ "" ∧ files ≠ []
   | Result.err { @error } → (
     error.kind is PatchFaultKind.unread
     ∨ error.kind is PatchFaultKind.no_path
@@ -59,7 +59,10 @@ fn names_path(files: list[PatchedFile], path: RepoPath) → bool = (
   ∃ f ∈ files · f.write = path ∨ (f.read = path ∧ f.gone)
 )
 
-fn is_gone(files: list[PatchedFile], path: RepoPath?) → bool = ∃ f ∈ files · f.read = path ∧ f.gone
+fn stand_apart(files: list[PatchedFile]) → bool = (
+  sets.distinct(patched_paths(files))
+  ∧ (∀ f, g ∈ files · f ≠ g ∧ f.read ≠ none ⇒ g.write ≠ f.read ∧ ¬ (g.gone ∧ g.read = f.read))
+)
 
 fn is_gone_or_written(files: list[PatchedFile], later: TreeFiles, path: RepoPath?) → bool = (
   path ∉ sets.keys(later) ∨ (∃ f ∈ files · f.write = path)
@@ -71,7 +74,7 @@ fn patched_as(repo: Repo, base: TreeFiles, files: list[PatchedFile], later: Tree
     · ¬ names_path(files, p) ⇒ lookup(later, p) = lookup(base, p)
   )
   ∧ (
-    sets.distinct(patched_paths(files))
+    stand_apart(files)
     ⇒ (
       ∀ f ∈ files
       · (
@@ -79,7 +82,6 @@ fn patched_as(repo: Repo, base: TreeFiles, files: list[PatchedFile], later: Tree
         | none → f.write = none
         | @held → (
           f.write ≠ none
-          ∧ (f.write ≠ f.read ⇒ f.path ∉ sets.keys(base) ∨ is_gone(files, f.path))
           ∧ (f.gone ∧ f.read ≠ none ∧ f.read ≠ f.write ⇒ is_gone_or_written(files, later, f.read))
           ∧ held.mode = written_mode(base, f)
           ∧ lookup(repo.blobs, held.blob) = with_hunks(text_before(repo, base, f), f.hunks)
@@ -100,7 +102,7 @@ fn patch_applied(
   | Result.err { @error } → result = Result.err { error } ∧ later.repo = prior.repo
   | Result.ok { value = @files } → (
     match patch_files(patch.text)
-    | Result.err { error = @fault } → result = git_error(Cause.patch_refused { fault })
+    | Result.err { etc } → false
     | Result.ok { value = @patched } → (
       match result
       | Result.err { etc } → nothing_moved(prior.repo, later.repo)
@@ -108,7 +110,7 @@ fn patch_applied(
         only_objects_made(prior, later)
         ∧ (∀ f ∈ patched · f.write = none ⇒ f.path ∈ sets.keys(files))
         ∧ (
-          sets.distinct(patched_paths(patched))
+          stand_apart(patched)
           ⇒ (∀ f ∈ patched · with_hunks(text_before(prior.repo, files, f), f.hunks) ≠ none)
         )
         ∧ patched_as(later.repo, files, patched, held_files(later.repo, tree))

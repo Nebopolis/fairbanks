@@ -1,0 +1,262 @@
+# fair
+use std.sets
+use language.base { NodeKey }
+use language.code { ItemKind }
+use language.ties { CodeRole }
+
+section adopted_ties
+
+record SourceItem {
+  file: path,
+  symbol: text,
+  name: text,
+  kind: ItemKind,
+  test: bool,
+  macro_generated: bool
+}
+
+pub record DanglingItem { path: path, symbol: text }
+
+pub record CrateDangling {
+  folder: path,
+  adopted: bool,
+  checked: (int where self ≥ 0),
+  dangling: set[DanglingItem]
+} where length(dangling) ≤ checked
+
+fn owes_a_tie(item: SourceItem) → bool = (
+  (under(item.file, "src") ∨ item.file = "build.rs")
+  ∧ requires_tie(item.kind)
+  ∧ ¬ item.test
+  ∧ ¬ item.macro_generated
+)
+
+fn dangling(items: set[SourceItem], rows: set[Row]) → set[SourceItem] = (
+  each i ∈ items
+  where (
+    owes_a_tie(i) ∧ ¬ (∃ r ∈ rows · r.role = CodeRole.carries ∧ r.file = i.file ∧ r.item = i.symbol)
+  )
+  · i
+)
+
+pub fn audit_dangling(krate: CrateDecl, tree: SourceTree) → CrateDangling ∈ CrateDangling where (
+  self.folder = krate.path
+  ∧ self.adopted = krate.adopted
+  ∧ self.checked = (count i ∈ tree.items · owes_a_tie(i))
+  ∧ (
+    self.dangling
+    = (each i ∈ dangling(tree.items, tree.rows) · DanglingItem { path = i.file, symbol = i.symbol })
+  )
+)
+
+pub opaque record SourceTree { items: set[SourceItem], rows: set[Row] }
+
+rule r_a_file_row_ties_no_item must then (
+  ∀ i ∈ SourceItem
+  · ∀ rows ∈ set[Row] · owes_a_tie(i) ∧ (∀ r ∈ rows · r.item = none) ⇒ i ∈ dangling({ i }, rows)
+)
+
+rule r_only_an_item_s_own_carries_row_clears_it must then (
+  ∀ i ∈ SourceItem
+  · (
+    ∀ r ∈ Row
+    · (
+      i ∈ dangling({ i }, { r })
+      ⇔ owes_a_tie(i) ∧ (r.role ≠ CodeRole.carries ∨ r.file ≠ i.file ∨ r.item ≠ i.symbol)
+    )
+  )
+)
+
+rule r_an_audit_names_each_untied_item_and_says_whether_it_binds must then (
+  ∀ k ∈ CrateDecl
+  · (
+    ∀ t ∈ SourceTree
+    · (
+      ∀ i ∈ dangling(t.items, t.rows)
+      · (
+        DanglingItem { path = i.file, symbol = i.symbol } ∈ audit_dangling(k, t).dangling
+        ∧ audit_dangling(k, t).adopted = k.adopted
+        ∧ audit_dangling(k, t).folder = k.path
+      )
+    )
+  )
+)
+
+fn tied_too_coarsely(carried: set[PartKind], invoked: set[PartKind]) → bool = (
+  carried ≠ {}
+  ∧ carried ⊆ { PartKind.record, PartKind.enum, PartKind.interface, PartKind.type }
+  ∧ ¬ sets.disjoint(
+    invoked,
+    { PartKind.fn, PartKind.op, PartKind.rule, PartKind.effect, PartKind.transition, PartKind.case }
+  )
+)
+  rule r_an_item_tied_to_a_behaviour_is_tied_closely_enough must then (
+    PartKind.fn ∈ carried ∨ PartKind.op ∈ carried ∨ invoked = {} ⇒ ¬ result
+  )
+
+section adopted_surface
+
+record PublicItem {
+  carries: set[NodePart],
+  crate_exports: bool,
+  was: Face?,
+  after: Face?,
+  open_enum: bool,
+  public_fields: set[text],
+  untouched_root_exports_it: bool,
+  opaque_fields: set[text]?
+}
+
+fn leaks(item: PublicItem) → bool = (
+  item.crate_exports
+  ∧ item.carries ≠ {}
+  ∧ (
+    match (∃ n ∈ item.carries · n.public)
+    | false → ¬ item.untouched_root_exports_it
+    | true → (
+      match item.opaque_fields
+      | none → false
+      | @stated → item.open_enum ∨ ¬ (item.public_fields ⊆ stated)
+    )
+  )
+)
+
+fn leaks_anew(scope: ChangeScope?, item: PublicItem) → bool = (
+  leaks(item)
+  ∧ (
+    scope = none
+    ∨ holds(scope, each n ∈ item.carries · n.key)
+    ∨ face_change(item.was, item.after) ≠ none
+  )
+)
+  rule r_a_leak_that_stood_is_no_change_of_this_carry must then (
+    ∀ s ∈ ChangeScope
+    · scope = s ∧ ¬ holds(s, each n ∈ item.carries · n.key) ∧ item.was = item.after ⇒ ¬ result
+  )
+
+rule r_an_exported_item_carries_an_exported_node must then (
+  ∀ i ∈ PublicItem
+  · (
+    i.crate_exports ∧ i.carries ≠ {} ∧ ¬ i.untouched_root_exports_it ∧ i.opaque_fields = none
+    ⇒ leaks(i)
+    ⇔ ¬ (∃ n ∈ i.carries · n.public)
+  )
+)
+
+rule r_an_opaque_record_shows_only_the_fields_the_design_marks must then (
+  ∀ i ∈ PublicItem
+  · (
+    ∀ marked ∈ set[text]
+    · (
+      i.crate_exports ∧ (∃ n ∈ i.carries · n.public) ∧ i.opaque_fields = marked ∧ ¬ leaks(i)
+      ⇒ i.public_fields ⊆ marked ∧ ¬ i.open_enum
+    )
+  )
+)
+
+section adopted_lints
+
+const required_forbid_lints: set[text] = {
+  "unsafe_code",
+  "clippy::disallowed_methods",
+  "clippy::disallowed_types"
+}
+const required_deny_lints: set[text] = { "dead_code", "unreachable_pub", "unnameable_types" }
+
+record Lints { forbids: set[text], denies: set[text], warns: set[text] }
+record LintRoot { root: Lints, app: Lints, manifest: Lints }
+
+fn weakened(at: LintRoot) → set[text] = (
+  at.root.warns ∪ at.app.warns ∪ at.app.denies ∪ (at.root.denies ∖ at.app.forbids)
+)
+
+fn held_forbids(at: LintRoot) → set[text] = (
+  at.root.forbids ∪ at.app.forbids ∪ at.manifest.forbids ∖ weakened(at)
+)
+
+fn held_denies(at: LintRoot) → set[text] = (
+  held_forbids(at)
+  ∪ at.root.denies
+  ∪ at.app.denies
+  ∪ at.manifest.forbids
+  ∪ at.manifest.denies
+  ∖ (at.root.warns ∪ at.app.warns)
+)
+
+rule r_a_forbidden_lint_is_denied_too must then (
+  ∀ l ∈ LintRoot · held_forbids(l) ⊆ held_denies(l) ∧ sets.disjoint(held_forbids(l), weakened(l))
+)
+
+fn lints_missing(at: LintRoot, still_a_stub: bool) → set[text]
+  | @l, true → required_forbid_lints ∖ held_forbids(l)
+  | @l, false → required_forbid_lints ∖ held_forbids(l) ∪ (required_deny_lints ∖ held_denies(l))
+
+rule r_a_warn_anywhere_loses_a_required_lint must then (
+  ∀ l ∈ LintRoot
+  · ∀ lint ∈ required_forbid_lints · lint ∈ l.root.warns ⇒ lint ∈ lints_missing(l, true)
+)
+
+rule r_a_skeleton_owes_no_more_than_the_code must then (
+  ∀ l ∈ LintRoot · lints_missing(l, true) ⊆ lints_missing(l, false)
+)
+
+rule r_a_root_that_states_each_lint_once_lacks_none must then (
+  ∀ l ∈ LintRoot
+  · (
+    l.app = Lints { forbids = {}, denies = {}, warns = {} }
+    ∧ l.root.warns = {}
+    ∧ (required_forbid_lints ⊆ l.root.forbids ∨ required_forbid_lints ⊆ l.manifest.forbids)
+    ∧ (required_deny_lints ⊆ l.root.denies ∨ required_deny_lints ⊆ l.manifest.denies)
+    ∧ sets.disjoint(l.root.denies, required_forbid_lints)
+    ⇒ lints_missing(l, false) = {}
+  )
+)
+
+rule r_a_lint_stated_nowhere_is_missing must then (
+  ∀ l ∈ LintRoot
+  · (
+    ∀ lint ∈ required_forbid_lints ∪ required_deny_lints
+    · (
+      l.app = Lints { forbids = {}, denies = {}, warns = {} }
+      ∧ lint ∉ l.root.forbids ∪ l.root.denies ∪ l.manifest.forbids ∪ l.manifest.denies
+      ⇒ lint ∈ lints_missing(l, false)
+    )
+  )
+)
+
+section adopted_structure
+
+fn is_allowed_impl_location(declared: path, written: path, parents: map[path, path]) → bool = (
+  declared = written ∨ lookup(parents, declared) = written ∨ lookup(parents, written) = declared
+)
+  rule r_an_impl_sits_with_its_type_or_next_to_it must then (
+    result ⇒ declared = written ∨ lookup(parents, declared) ≠ none ∨ lookup(parents, written) ≠ none
+  )
+
+record TableStruct {
+  index_maps: (int where self ≥ 0),
+  flat_containers: (int where self ≥ 0),
+  record_sets: set[text],
+  indexed_records: set[text]
+}
+
+fn keyed(table: TableStruct) → bool = (
+  (table.index_maps > 0 ∧ table.record_sets ⊆ table.indexed_records)
+  ∨ (table.index_maps = 0 ∧ table.record_sets = {} ∧ table.flat_containers = 0)
+)
+
+rule r_a_flat_table_is_refused must then (
+  ∀ t ∈ TableStruct · t.index_maps = 0 ∧ t.flat_containers > 0 ⇒ ¬ keyed(t)
+)
+
+rule r_a_table_with_a_key_for_each_record_set_is_kept must then (
+  ∀ t ∈ TableStruct · t.index_maps > 0 ⇒ keyed(t) ⇔ t.record_sets ⊆ t.indexed_records
+)
+
+rule r_a_set_of_records_no_key_reaches_is_refused must then (
+  ∀ t ∈ TableStruct · t.indexed_records = {} ∧ t.record_sets ≠ {} ⇒ ¬ keyed(t)
+)
+
+rule r_a_table_that_holds_no_collection_needs_no_key must then (
+  ∀ t ∈ TableStruct · t.index_maps = 0 ∧ t.flat_containers = 0 ⇒ keyed(t) ⇔ t.record_sets = {}
+)

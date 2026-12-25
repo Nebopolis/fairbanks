@@ -1,0 +1,171 @@
+# fair
+use std.sets
+use language.base { NodeKey }
+use hosting.layers { Direction, TaskWhy }
+
+section change_bounds
+
+record ChangeScope { edited: set[NodeKey], tied: set[NodeKey], within: map[NodeKey, set[NodeKey]] }
+
+fn bounded_scope(
+  direction: Direction,
+  fresh: bool,
+  why: set[TaskWhy],
+  change: ChangeScope
+) → ChangeScope? = (
+  match direction = Direction.carry ∧ ¬ fresh ∧ TaskWhy.consolidate ∉ why
+  | true → change
+  | false → none
+)
+
+fn owes(changed: set[NodeKey], unshown: set[NodeKey], answered_unchanged: set[NodeKey]) → set[
+  NodeKey
+] = changed ∪ (unshown ∖ answered_unchanged)
+
+rule r_an_edited_node_is_always_owed must then (
+  ∀ changed, unshown, unchanged ∈ set[NodeKey]
+  · (
+    changed ⊆ owes(changed, unshown, unchanged)
+    ∧ unshown ⊆ owes(changed, unshown, {})
+    ∧ sets.disjoint(owes({}, unshown, unchanged), unchanged)
+  )
+)
+
+fn scope_of(
+  owed: set[NodeKey],
+  tied: set[NodeKey],
+  within: map[NodeKey, set[NodeKey]]
+) → ChangeScope = ChangeScope {
+  edited = (
+    owed ∪ sets.union_all(each n ∈ owed · match lookup(within, n) | none → {} | @under → under)
+  ),
+  tied,
+  within
+}
+
+rule r_the_code_of_an_owed_node_is_the_change_s_to_write must then (
+  ∀ owed, tied ∈ set[NodeKey]
+  · ∀ within ∈ map[NodeKey, set[NodeKey]] · ∀ n ∈ owed · holds(scope_of(owed, tied, within), { n })
+)
+
+fn sent_back(
+  lagging: set[NodeKey],
+  rewritten: set[NodeKey],
+  answered_unchanged: set[NodeKey]
+) → set[NodeKey] = lagging ∖ (rewritten ∪ answered_unchanged)
+
+fn holds(scope: ChangeScope, nodes: set[NodeKey]) → bool = (
+  ∃ n ∈ nodes
+  · (
+    n ∉ scope.tied
+    ∨ n ∈ scope.edited
+    ∨ (match lookup(scope.within, n) | none → false | @under → ¬ sets.disjoint(under, scope.edited))
+  )
+)
+
+record Face { signature: text, derives: set[text], value: text? }
+
+enum FaceChange = appears | leaves | signature | derives | value
+
+fn face_change(was: Face?, after: Face?) → FaceChange?
+  | none, none → none
+  | none, _ → FaceChange.appears
+  | _, none → FaceChange.leaves
+  | @w, @n when w ≠ none ∧ n ≠ none ∧ w.signature ≠ n.signature → FaceChange.signature
+  | @w, @n when w ≠ none ∧ n ≠ none ∧ w.derives ≠ n.derives → FaceChange.derives
+  | @w, @n when w ≠ none ∧ n ≠ none ∧ w.value ≠ none ∧ w.value ≠ n.value → FaceChange.value
+  | _, _ → none
+
+fn refuses_unasked(scope: ChangeScope?, nodes: set[NodeKey], was: Face?, after: Face?) → bool = (
+  scope ≠ none ∧ nodes ≠ {} ∧ ¬ holds(scope, nodes) ∧ face_change(was, after) ≠ none
+)
+
+rule r_callers_of_an_unedited_public_item_see_no_change must then (
+  ∀ s ∈ ChangeScope
+  · (
+    ∀ ns ∈ set[NodeKey]
+    · (
+      ∀ w ∈ Face
+      · (
+        ∀ n ∈ Face?
+        · (
+          ns ≠ {} ∧ ¬ holds(s, ns) ∧ ¬ refuses_unasked(s, ns, w, n)
+          ⇒ (
+            n ≠ none
+            ∧ n.signature = w.signature
+            ∧ n.derives = w.derives
+            ∧ (w.value = none ∨ n.value = w.value)
+          )
+        )
+      )
+    )
+  )
+)
+
+rule r_a_node_no_code_carried_is_the_change_s_to_write must then (
+  ∀ s ∈ ChangeScope · ∀ n ∈ NodeKey · n ∉ s.tied ∨ n ∈ s.edited ⇒ holds(s, { n })
+)
+
+rule r_a_fresh_carry_and_a_person_s_edit_are_not_bounded must then (
+  ∀ d ∈ Direction
+  · (
+    ∀ fresh ∈ bool
+    · (
+      ∀ why ∈ set[TaskWhy]
+      · (
+        ∀ s ∈ ChangeScope
+        · (
+          ∀ ns ∈ set[NodeKey]
+          · (
+            ∀ w, n ∈ Face?
+            · (
+              fresh ∨ d ≠ Direction.carry
+              ⇒ ¬ refuses_unasked(bounded_scope(d, fresh, why, s), ns, w, n)
+            )
+          )
+        )
+      )
+    )
+  )
+)
+
+rule r_a_carry_over_standing_code_is_bounded must then (
+  ∀ s ∈ ChangeScope · bounded_scope(Direction.carry, false, { TaskWhy.inputs_changed }, s) = s
+)
+
+rule r_code_an_edited_node_or_one_inside_it_names_is_free must then (
+  ∀ s ∈ ChangeScope
+  · (
+    ∀ n, inner ∈ NodeKey
+    · (
+      ∀ w, a ∈ Face?
+      · inner ∈ s.edited ∧ lookup(s.within, n) = { inner } ⇒ ¬ refuses_unasked(s, { n }, w, a)
+    )
+  )
+)
+
+rule r_an_item_left_as_it_was_is_never_refused must then (
+  ∀ s ∈ ChangeScope · ∀ ns ∈ set[NodeKey] · ∀ f ∈ Face? · ¬ refuses_unasked(s, ns, f, f)
+)
+
+record OfferedEdit { nodes: set[NodeKey], was: Face?, after: Face? }
+
+fn asks_too_much(scope: ChangeScope?, edits: set[OfferedEdit]) → set[OfferedEdit] = (
+  each e ∈ edits where refuses_unasked(scope, e.nodes, e.was, e.after) · e
+)
+
+record OfferedTest { nodes: set[NodeKey], was: text?, after: text? }
+
+fn tests_disturbed(scope: ChangeScope?, tests: set[OfferedTest]) → set[OfferedTest] = (
+  each t ∈ tests
+  where scope ≠ none ∧ t.nodes ≠ {} ∧ ¬ holds(scope, t.nodes) ∧ t.was ≠ none ∧ t.after ≠ t.was
+  · t
+)
+
+rule r_a_new_test_of_an_unedited_node_is_welcome must then (
+  ∀ s ∈ ChangeScope?
+  · (
+    ∀ ns ∈ set[NodeKey]
+    · ∀ a ∈ text · tests_disturbed(s, { OfferedTest { nodes = ns, was = none, after = a } }) = {}
+  )
+)

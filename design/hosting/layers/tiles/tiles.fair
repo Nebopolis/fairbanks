@@ -1,0 +1,66 @@
+# fair
+via deliver.code { path = "../crates/carrying/fair-tiles", adopted = true, lang = rust }
+use std.sets
+use std.sets { set_of }
+use language.base { NonNeg }
+
+section tiles_surface
+
+pub type Key = text
+
+pub opaque record Part { key: Key, below: Below }
+  pub op leaf(key: Key, size: NonNeg) → Part = Part { key, below = Below.leaf { size } }
+  pub op node(key: Key, parts: list[Part]) → Part = Part { key, below = Below.parts { parts } }
+  pub op group(fallback: Key, parts: list[Part]) → Part = Part {
+    key = fallback,
+    below = Below.group { parts }
+  }
+  pub op root(self) → Root = Root { key = self.key }
+  pub op batch(self, part: Key) → Tile = Tile.under(self.root(), [part])
+  pub op sized(self, size: map[Key, NonNeg]) → Part = resized(self, size)
+  pub op tops(self) → list[(Key, Key)] = tops_below(self)
+  pub op leaves(self, parts: list[Key]) → list[Key] = leaves_under(self, set_of(parts), false)
+  pub op cut(self, room: NonNeg, settled: list[Tile]) → list[Cut]
+    rule cut_holds_each_leaf_once_in_order must when keyed(self) then holds_all(self, result)
+    rule cut_fits_the_room must when keyed(self) then all_fit(self, room, result)
+    rule cut_binds_each_tile_by_its_first_part must when keyed(self) then all_bound(self, result)
+    rule cut_packs_what_it_cuts_afresh must when keyed(self) then packed(self, room, result)
+    rule cut_splits_no_part_that_fits must when keyed(self) then splits_no_part_that_fits(
+      self,
+      room,
+      result
+    )
+    rule cut_names_whole_parts must when keyed(self) then names_whole(self, room, result)
+    rule cut_keeps_what_stands must when keyed(self) then keeps(self, room, settled, result)
+    rule cut_takes_in_only_within_the_bound must when keyed(self) then joins_in_bound(
+      self,
+      room,
+      settled,
+      result
+    )
+    rule cut_takes_in_what_fits_beside must when keyed(self) then joins_beside(
+      self,
+      room,
+      settled,
+      result
+    )
+    rule cut_names_a_whole_new_part_that_joins must when keyed(self) then names_joined(self, result)
+    rule cut_names_an_heir_of_what_it_cut_again must when (
+      keyed(self) ∧ sets.distinct(settled)
+    ) then heirs(self, room, settled, result)
+  pub op born(self, room: NonNeg, keys: list[Key]) → list[Tile]
+    rule born_packs_the_named_leaves must when keyed(self) then born_of(self, room, keys, result)
+
+pub opaque record Root { key: Key }
+
+pub opaque record Tile {
+  held: list[Key] via wire_name { name = "parts" },
+  within: Key via wire_name { name = "bound" }
+}
+  via wire { case = snake }
+  pub op under(top: Root, parts: list[Key]) → Tile = Tile { held = parts, within = top.key }
+  pub op parts(self) → list[Key] = self.held
+  pub op bound(self) → Key = self.within
+
+pub opaque record Cut { tile: Tile, goes_on: Tile? }
+  pub op into_parts(self) → (Tile, Tile?) = (self.tile, self.goes_on)

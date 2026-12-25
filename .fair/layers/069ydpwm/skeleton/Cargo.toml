@@ -1,0 +1,75 @@
+[package]
+name = "fair-code"
+description = "Source code read through a parser: a file's items, signatures, facts and fingerprints, and a code root's index of reference edges"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Parses source code for the reader behind `CodeReader`, so no crate scans text by hand.
+tree-sitter.workspace = true
+# The Rust grammar for tree-sitter.
+tree-sitter-rust.workspace = true
+# The proto grammar for tree-sitter, which reads a `.proto` file's messages
+# and enums as far as it parses, resolving no import, in place of a hand
+# lexer of the proto grammar.
+tree-sitter-proto.workspace = true
+# Reads a C++ file's items as far as it parses, in place of a hand scanner.
+tree-sitter-cpp.workspace = true
+# Reads a Java file's items as far as it parses, in place of a hand scanner.
+tree-sitter-java.workspace = true
+# Reads a Kotlin file's items as far as it parses, in place of a hand scanner.
+tree-sitter-kotlin-ng.workspace = true
+# Reads a Python file's items as far as it parses, in place of a hand scanner.
+tree-sitter-python.workspace = true
+# Reads a TypeScript or TSX file's items as far as it parses, in place of a
+# hand scanner.
+tree-sitter-typescript.workspace = true
+# Reads a Rust string literal's value, escapes and raw and byte forms
+# included, so no literal decoder is written by hand.
+litrs.workspace = true
+# A map that takes entries through a shared borrow and keeps each where it
+# was put, so a revision's one reading takes more files while the files it
+# read are borrowed, in place of a hand-written append-only arena.
+elsa.workspace = true
+# Short hashes, exact numbers and the facts derive.
+fair-base = { workspace = true }
+# The forms a code file, a manifest and a SCIP index are read into, the owner's one read of each.
+fair-form = { workspace = true }
+# Matches a workspace member written as a glob, as cargo matches it, in
+# place of a hand matcher of glob patterns.
+glob.workspace = true
+# Reads a Cargo manifest by cargo's schema, both spellings of a key
+# included, in place of hand readers over a TOML table.
+cargo_toml.workspace = true
+# Writes the parts of a Cargo manifest that follow from a design into its
+# text with its format and comments kept, in place of a hand writer of
+# TOML lines.
+toml_edit.workspace = true
+# Serde's own rule of each `rename_all` case, in place of a hand recase.
+serde_derive_internals.workspace = true
+# The kebab case clap's derive names a subcommand and a long flag by, in
+# place of a hand recase.
+heck.workspace = true
+# Saves an item's key and fingerprint, which a task that a moved shape woke holds.
+serde = { workspace = true, features = ["std", "derive"] }
+# Reads a JSON file, and finds its item by JSON pointer.
+serde_json.workspace = true
+# Sourcegraph's bindings for the SCIP schema, in place of a hand-written
+# reader of the protobuf wire format.
+scip.workspace = true
+# The decoder the SCIP bindings are generated for, whose `Message` trait
+# reads an index from its bytes.
+protobuf.workspace = true
+# The rustc driver's index of a checkout, whose names, impls, bodies and
+# type paths a code root's index joins.
+fair-facts = { path = "../../facts/fair-facts" }
+
+[dev-dependencies]
+# The tests' revisions written as maps of paths to text.
+fair-base = { workspace = true, features = ["fixtures"] }
+
+[lints]
+workspace = true

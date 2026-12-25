@@ -58,9 +58,11 @@ pub opaque record RefName { text: (text where git_takes_ref(self)) }
     self.text = heads_dir ++ "/" ++ branch.name
   )
   pub op join(self, step: RefStep) → RefName
-    rule a_joined_ref_ends_with_the_step must then result.text = self.text ++ "/" ++ step.text
+    rule a_joined_ref_ends_with_the_step must then (
+      ¬ strings.ends_with(step.text, ".") ⇒ result.text = self.text ++ "/" ++ step.text
+    )
 
-pub opaque record RefStep { text: (text where git_takes_step(self)) }
+pub opaque record RefStep { text: (text where is_held_step(self)) }
   provides Word
     op word = this.text
   pub op parse(raw: text) → Result[RefStep, Unparsed] = (
@@ -240,7 +242,12 @@ pub opaque record Git {
     branch
   )
   pub op writer(self, claim: Claim) → Result[GitWriter, GitError] writes self
-    rule a_writer_needs_this_checkouts_claim must then writer_made(self, self', claim, result)
+    rule a_writer_is_made_only_under_this_checkouts_claim must then writer_made(
+      self,
+      self',
+      claim,
+      result
+    )
 
   pub op has[K](self, oid: Oid[K]) → bool = holds_object(self.repo, oid.object())
   pub op read(self, blob: BlobId) → Result[FileOf, GitError]
@@ -263,7 +270,16 @@ pub opaque record Git {
       )
     )
   pub op write_file(self, file: path) → Result[BlobId, GitError] writes self
-    rule a_streamed_file_is_held must then blob_written(self, self', result)
+    rule a_streamed_file_is_held_as_it_is must then (
+      blob_written(self, self', result)
+      ∧ (
+        match result
+        | Result.ok { value = @blob } → (
+          file_text(file) ≠ none ∧ lookup(self.repo'.blobs, blob) = file_text(file)
+        )
+        | _ → true
+      )
+    )
 
   pub op resolve(self, rev: Rev) → Result[CommitId, GitError] = (
     match rev_commit(self.repo, rev.text)
@@ -369,26 +385,27 @@ pub opaque record Git {
       )
     }
   )
-  pub op patch_blobs(self, path: RepoPath, from: BlobId, to: BlobId) → Result[
-    DiffText,
-    GitError
-  ] = (
-    match first(each blob ∈ [from, to] where blob ∉ sets.keys(self.repo.blobs) · blob)
-    | none → Result.ok {
-      value = DiffText {
-        text = patch_text(
-          [
-            FileChange.changed {
-              from = FileSide { path, file = TreeFile { mode = FileMode.file, blob = from } },
-              to = FileSide { path, file = TreeFile { mode = FileMode.file, blob = to } },
-              renamed = none
-            }
-          ]
-        )
-      }
-    }
-    | @blob → missing_object(blob.object())
-  )
+  pub op patch_blobs(self, path: RepoPath, from: BlobId, to: BlobId) → Result[DiffText, GitError]
+    rule a_patch_of_two_blobs_needs_both must then (
+      match { from, to } ⊆ sets.keys(self.repo.blobs)
+      | false → fails_in_the_store(result)
+      | true → (
+        result
+        = Result.ok {
+          value = DiffText {
+            text = patch_text(
+              [
+                FileChange.changed {
+                  from = FileSide { path, file = TreeFile { mode = FileMode.file, blob = from } },
+                  to = FileSide { path, file = TreeFile { mode = FileMode.file, blob = to } },
+                  renamed = none
+                }
+              ]
+            )
+          }
+        }
+      )
+    )
   pub op apply_patch(self, base: TreeId, patch: Patch) → Result[TreeId, GitError] writes self
     rule a_patch_applies_file_by_file must then patch_applied(self, self', base, patch, result)
     rule a_patch_this_writes_applies_to_the_tree_it_was_made_from must then own_patch_applied(
@@ -412,10 +429,9 @@ pub opaque record Git {
     GitError
   ] writes self
     via restrict { callers = { "repository.project" } }
-    rule a_commit_is_by_the_configured_author_now must then (
-      match self.repo.config.author
-      | none → result = git_error(Cause.no_identity) ∧ self.repo' = self.repo
-      | @author → commit_written(
+    rule a_commit_is_by_the_configured_author_and_committer_now must then (
+      match (self.repo.config.author, self.repo.config.committer)
+      | (@author, @committer) when author ≠ none ∧ committer ≠ none → commit_written(
         self,
         self',
         Facts {
@@ -423,11 +439,12 @@ pub opaque record Git {
           parents,
           time = self.repo.now,
           author,
-          committer = match self.repo.config.committer | none → author | @named → named,
+          committer,
           message = line_ended(printed(message))
         },
         result
       )
+      | _ → result = git_error(Cause.no_identity) ∧ self.repo' = self.repo
     )
   pub op commit_tree_fixed(self, tree: TreeId, parents: list[CommitId], message: Print) → Result[
     CommitId,
@@ -495,19 +512,23 @@ pub opaque record Git {
   pub op recent_paths(self, to: CommitId, limit: NonNeg) → Result[
     list[(CommitId, list[RepoPath])],
     GitError
-  ] = (
-    match lookup(self.repo.commits, to)
-    | none → missing_object(to.object())
-    | _ → Result.ok {
-      value = (
-        each c ∈ first_parent_line(self.repo, to, limit)
-        · (
-          c,
-          match is_merge(self.repo, c) | true → [] | false → sorted_keys(own_diff(self.repo, c))
-        )
+  ]
+    rule each_commit_of_the_line_comes_with_its_own_paths must then (
+      match to ∈ sets.keys(self.repo.commits)
+      | false → fails_in_the_store(result) ∨ (limit = 0 ∧ result = Result.ok { value = [] })
+      | true → (
+        result
+        = Result.ok {
+          value = (
+            each c ∈ first_parent_line(self.repo, to, limit)
+            · (
+              c,
+              match is_merge(self.repo, c) | true → [] | false → sorted_keys(own_diff(self.repo, c))
+            )
+          )
+        }
       )
-    }
-  )
+    )
   pub op blame_line[T](self, at: CommitId, path: RepoPath, line: NonNeg) → Result[
     BlamedLine[T],
     GitError
@@ -574,10 +595,9 @@ pub opaque record GitWriter { git: Git } where git.objects = Objects.stored
     none,
     GitError
   ] writes self.git
-    rule refs_move_all_or_none must then (
+    rule a_stale_move_moves_no_ref_and_a_failed_one_may_move_some must then (
       moved_or_kept(self.git.repo.refs, moves, self.git.repo'.refs, result)
-      ∧ checkout_kept(self.git.repo, self.git.repo')
-      ∧ self.git.repo'.head.branch = self.git.repo.head.branch
+      ∧ only_refs_moved(self.git.repo, self.git.repo')
     )
   pub op move_refs_or[E](
     self,
@@ -590,13 +610,17 @@ pub opaque record GitWriter { git: Git } where git.objects = Objects.stored
       match refs_moved(self.git.repo.refs, moves)
       | RefsMoved.moved { @refs } → (
         (self.git.repo'.refs = refs ∧ result is ok)
-        ∨ (self.git.repo'.refs = self.git.repo.refs ∧ result = Result.err { error = on_git })
+        ∨ (
+          some_moved(self.git.repo.refs, moves, self.git.repo'.refs)
+          ∧ result = Result.err { error = on_git }
+        )
       )
       | RefsMoved.stale → (
-        self.git.repo'.refs = self.git.repo.refs ∧ result = Result.err { error = on_stale }
+        self.git.repo'.refs = self.git.repo.refs
+        ∧ result ∈ { Result.err { error = on_stale }, Result.err { error = on_git } }
       )
     )
-    rule a_ref_move_leaves_the_checkout must then checkout_kept(self.git.repo, self.git.repo')
+    rule a_ref_move_leaves_the_checkout must then only_refs_moved(self.git.repo, self.git.repo')
   pub op lay(
     self,
     files: list[FileMove],
@@ -646,8 +670,8 @@ pub opaque record GitWriter { git: Git } where git.objects = Objects.stored
     local: list[PathRule]
   ) → Result[none, GitError] writes self.git
     rule a_reset_worktree_is_on_the_branch_at_the_commit must then worktree_reset(
-      self.git.repo,
-      self.git.repo',
+      self.git,
+      self.git',
       dir,
       branch,
       commit,
@@ -658,9 +682,9 @@ pub opaque record GitWriter { git: Git } where git.objects = Objects.stored
     none,
     GitError
   ] writes self.git
-    rule a_removed_worktree_is_gone must then worktree_removed(
-      self.git.repo,
-      self.git.repo',
+    rule a_removed_worktree_is_gone_whoever_claims_it must then worktree_removed(
+      self.git,
+      self.git',
       dir,
       branch,
       result

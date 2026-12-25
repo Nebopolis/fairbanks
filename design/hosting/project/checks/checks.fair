@@ -1,0 +1,168 @@
+# fair
+via deliver.code { path = "../crates/carrying/fair-run", adopted = true, lang = rust }
+use language.base { CheckEnd, Digest, NoVerdict, NodeKey, NodePath, RepoPath, TreeId }
+use language.base { Word, check_of_tree }
+use hosting.layers { StageKey }
+use repository.project { ReadCommit, ViewCommit }
+
+section a_check_as_a_caller_names_it
+
+pub enum CheckId = design | declared { name: CheckName } | run { stage: StageKey }
+  provides Word
+    op word = check_word(this)
+  pub op is_design(self) → bool = self = CheckId.design
+  pub op parse(raw: text) → CheckId? = check_read(raw)
+
+pub enum CheckCall = design { scope: NodePath? } | declared { name: CheckName, target: CheckTarget }
+  pub op read(name: text, words: list[text]) → Result[CheckCall, CallUnread] = call_read(
+    name,
+    words
+  )
+  pub op check(self) → CheckId
+    | CheckCall.design { etc } → CheckId.design
+    | CheckCall.declared { @name, etc } → CheckId.declared { name }
+  op whole(self) → bool
+    | CheckCall.design { @scope } → scope = none
+    | CheckCall.declared { @target, etc } → target.words = []
+
+section a_tree_and_a_check_asked_of_it
+
+pub opaque record CheckOn {
+  tree: TreeId,
+  commit: ReadCommit,
+  on: ViewCommit,
+  included: map[RepoPath, Digest],
+  own: bool,
+  declared: list[Declared]?,
+  packages: map[NodeKey, CargoPackage],
+  consumers: map[NodeKey, list[NodeKey]]
+} where (
+  (declared = none ⇒ packages = {}) ∧ (∀ a, b ∈ declared_in(declared) · a.name = b.name ⇒ a = b)
+)
+  pub op design_check(self) → CheckAsk = CheckAsk {
+    on = self,
+    asked = Asked.design { scope = none }
+  }
+  pub op checks(self) → list[CheckAsk] = (
+    [self.design_check()] ++ (each d ∈ declared_of(self) · whole_ask(self, d))
+  )
+  pub op checks_of(self, deliverable: NodeKey) → list[CheckAsk] = (
+    each d ∈ declared_of(self) where belongs(d, deliverable) · whole_ask(self, d)
+  )
+  pub op downstream_compiles_of(self, deliverable: NodeKey) → list[CheckAsk] = flatten(
+    each consumer ∈ consumers_of(self, deliverable)
+    · (
+      match lookup(self.packages, consumer)
+      | none → []
+      | @p → [whole_ask(self, built_in(BuiltIn.dep_compile, consumer, p, LintRelaxation.strict))]
+    )
+  )
+  pub op ask(self, call: CheckCall) → Result[CheckAsk, RunFault] = ask_of(self, call)
+  pub op ask_for_worker(self, call: CheckCall, ctx: WorkerCheckContext) → Result[
+    CheckAsk,
+    RunFault
+  ] = worker_ask_of(self, call, ctx)
+  pub op run_of(self, stage: StageKey) → CheckAsk = stage_ask(self, stage, false)
+  pub op compile_run_of(self, stage: StageKey) → CheckAsk = stage_ask(self, stage, true)
+
+pub opaque record CheckAsk { on: CheckOn, asked: Asked }
+  pub op check(self) → CheckId
+    rule names_the_check_asked must then result = called_check(call_of(self))
+  pub op lost(self) → CheckResult = none_for(self, NoVerdict.unheard)
+  pub op deferring_docs(self) → CheckAsk = CheckAsk { ...self, asked = deferring(self.asked) }
+
+section what_a_check_gives
+
+pub opaque record CheckResult {
+  call: Called,
+  on: DigestOf?,
+  outcome: CheckEnd,
+  relaxed: bool,
+  named: map[RepoPath, list[text]] = {},
+  departing: Departing? = none
+}
+  pub op answers(self, ask: CheckAsk) → bool = (
+    check_of_tree(self.outcome)
+    ∧ self.call = call_of(ask)
+    ∧ self.on = on_digest(ask.on)
+    ∧ self.relaxed = relaxed(ask.asked)
+  )
+  pub op whole(self) → bool = called_whole(self.call)
+  pub op is_evidence(self) → bool = (
+    self.on ≠ none
+    ∧ self.whole()
+    ∧ ¬ self.relaxed
+    ∧ (match self.call | Called.check { @call } → call is declared | _ → false)
+  )
+  pub op less_inherited(self, `before`: CheckResult) → CheckResult = own_part(self, `before`)
+  pub op runs_on(self, here: CheckOn) → bool = (
+    check_of_tree(self.outcome) ∧ self.call is run ∧ self.on = on_digest(here)
+  )
+  pub op stands_beside(self, kept: CheckResult) → bool = (
+    self.call is run ∧ self.call = kept.call ∧ self.on ≠ kept.on
+  )
+
+section a_jobs_checks
+
+pub opaque record Checks {
+  pool: Pool,
+  runs: map[RunKey, AskedRun],
+  timeout: duration,
+  memo: DesignMemo? = none
+}
+
+pub fn starts_a_run(checks: Checks, ask: CheckAsk) → bool = (
+  ¬ memo_answers(checks.memo, ask) ∧ ¬ joins(checks, ask)
+)
+
+pub fn joins(checks: Checks, ask: CheckAsk) → bool = (
+  match lookup(checks.runs, key_of(ask))
+  | none → false
+  | @run → run.stand ∈ Stand.joinable ∧ ¬ run.pool_stopped
+)
+
+pub fn stuck(checks: Checks, looks: list[Looked]) → list[Standstill] = (
+  each l ∈ looks where is_named(l, looks, checks.timeout) · standstill(l, checks.timeout)
+)
+
+pub fn stands(checks: Checks, l: Looked) → RunFault? = stops_waiting_for(
+  standing(l.look, checks.timeout)
+)
+
+pub fn slot_output(ended: Ended, wrote: bool) → Result[SlotOutput, RunFault] = slot_end(
+  ended,
+  wrote
+)
+
+pub fn declared_checks_for(checks: list[Declared], deliverable: NodeKey) → list[CheckName] = (
+  each d ∈ checks where belongs(d, deliverable) · d.name
+)
+
+section what_every_caller_may_rely_on
+
+rule r_no_relaxed_result_answers_a_strict_ask must then (
+  ∀ r ∈ CheckResult · ∀ a ∈ CheckAsk · r.relaxed ∧ ¬ relaxed(a.asked) ⇒ ¬ r.answers(a)
+)
+rule r_a_lost_run_answers_nothing must then ∀ a ∈ CheckAsk · ¬ a.lost().answers(a)
+rule r_a_part_never_answers_the_whole must then (
+  ∀ r ∈ CheckResult · ∀ a ∈ CheckAsk · r.answers(a) ⇒ r.whole() ⇔ called_whole(call_of(a))
+)
+rule r_a_result_answers_only_its_own_tree must then (
+  ∀ r ∈ CheckResult
+  · (
+    ∀ a ∈ CheckAsk
+    · (
+      r.answers(a)
+      ⇒ (
+        match r.on
+        | none → false
+        | @on_ → (
+          on_.tree = a.on.tree
+          ∧ on_.commit = a.on.commit
+          ∧ on_.on = a.on.on
+          ∧ on_.included = a.on.included
+        )
+      )
+    )
+  )
+)

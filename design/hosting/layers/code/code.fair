@@ -1,0 +1,135 @@
+# fair
+via deliver.code { path = "../crates/carrying/fair-target-code", adopted = true, lang = rust }
+use std.sets
+use hosting.layers { Direction }
+
+section code_target_kinds
+
+pub enum CodeLang = rust
+
+pub record CrateDecl {
+  path: path,
+  lang: CodeLang = CodeLang.rust,
+  ties_only: bool = false,
+  adopted: bool = false,
+  params: set[text] = {},
+  owns: set[text] = {}
+}
+  pub op carried(self) → bool = ¬ self.ties_only
+  pub op audited(self) → bool = self.adopted ∧ self.carried() ∧ self.lang = CodeLang.rust
+
+section code_target_layers
+
+enum CodeLayer = module_map | skeleton | bodies | cli_docs | comments | ties
+  op upstream(self) → set[CodeLayer]
+    | module_map → {}
+    | skeleton → { module_map }
+    | bodies → { skeleton }
+    | cli_docs → { bodies }
+    | comments → { bodies, cli_docs }
+    | ties → {}
+  op steps(self, direction: Direction) → list[LayerStep]
+    | skeleton, Direction.import → [LayerStep.extract]
+    | { module_map, skeleton, bodies }, { Direction.carry, Direction.back } → [LayerStep.judgement]
+    | bodies, Direction.finish → [LayerStep.judgement]
+    | cli_docs, Direction.carry → [LayerStep.build_cli_dossier, LayerStep.judgement]
+    | comments, Direction.carry → [LayerStep.build_dossier, LayerStep.judgement]
+    | ties, Direction.carry → [LayerStep.judgement]
+    | else → []
+  op may_change(self) → set[CodeChange]
+    | module_map → { CodeChange.placement }
+    | skeleton → { CodeChange.placement, CodeChange.copy, CodeChange.stub, CodeChange.tie }
+    | bodies → { CodeChange.code, CodeChange.help_text, CodeChange.comment, CodeChange.tie }
+    | cli_docs → { CodeChange.help_text, CodeChange.comment }
+    | comments → { CodeChange.comment }
+    | ties → { CodeChange.tie }
+
+const code_layers: list[CodeLayer] = [
+  CodeLayer.module_map,
+  CodeLayer.skeleton,
+  CodeLayer.bodies,
+  CodeLayer.cli_docs,
+  CodeLayer.comments,
+  CodeLayer.ties
+]
+
+enum LayerStep = extract | build_cli_dossier | build_dossier | judgement
+
+enum CodeChange = placement | copy | stub | code | help_text | comment | tie
+
+rule r_a_layer_waits_only_on_layers_before_it must then (
+  ∀ l ∈ CodeLayer · ∀ u ∈ l.upstream() · sets.precedes(code_layers, u, l)
+)
+
+rule r_only_the_bodies_write_code must then (
+  ∀ l ∈ CodeLayer · CodeChange.code ∈ l.may_change() ⇔ l = CodeLayer.bodies
+)
+
+rule r_an_import_asks_no_worker must then (
+  ∀ l ∈ CodeLayer · LayerStep.judgement ∉ sets.set_of(l.steps(Direction.import))
+)
+
+rule r_every_layer_ends_a_carry_with_a_worker_s_judgement must then (
+  ∀ l ∈ CodeLayer
+  · nth(l.steps(Direction.carry), length(l.steps(Direction.carry)) - 1) = LayerStep.judgement
+)
+
+rule r_a_person_s_edit_goes_back_through_the_layers_that_hold_code must then (
+  ∀ l ∈ CodeLayer
+  · (
+    l.steps(Direction.back) ≠ []
+    ⇔ (
+      l = CodeLayer.module_map
+      ∨ ¬ sets.disjoint(l.may_change(), { CodeChange.copy, CodeChange.code })
+    )
+  )
+)
+
+rule r_layers_that_write_one_file_run_in_turn must then (
+  ∀ a, b ∈ CodeLayer
+  · (
+    a ≠ b
+    ∧ ¬ sets.disjoint(
+      a.may_change(),
+      { CodeChange.stub, CodeChange.code, CodeChange.help_text, CodeChange.comment }
+    )
+    ∧ ¬ sets.disjoint(
+      b.may_change(),
+      { CodeChange.stub, CodeChange.code, CodeChange.help_text, CodeChange.comment }
+    )
+    ⇒ a ∈ b.upstream() ∨ b ∈ a.upstream() ∨ CodeLayer.bodies ∈ a.upstream() ∪ b.upstream()
+  )
+)
+
+fn audits(layer: CodeLayer, krate: CrateDecl, stubs_left: bool, has_cli: bool) → bool
+  | CodeLayer.skeleton, @k, @stubs, _ → k.audited() ∧ stubs
+  | { CodeLayer.bodies, CodeLayer.comments }, @k, _, _ → k.audited()
+  | CodeLayer.cli_docs, @k, _, @cli → k.audited() ∧ cli
+  | _, _, _, _ → false
+  rule r_only_an_adopted_crate_the_layers_write_is_audited must then (
+    result ⇒ krate.adopted ∧ ¬ krate.ties_only
+  )
+  rule r_a_crate_with_no_command_gets_no_help_audit must then (
+    layer = CodeLayer.cli_docs ∧ ¬ has_cli ⇒ ¬ result
+  )
+
+section code_target_index
+
+pub fn indexes(root_files: set[path], crates: set[CrateDecl]) → bool = (
+  ("Cargo.toml" ∈ root_files ∨ "rust-project.json" ∈ root_files) ∧ (∃ c ∈ crates · c.carried())
+)
+
+rule r_an_index_is_made_for_a_cargo_project_a_layer_writes must then (
+  ∀ c ∈ CrateDecl
+  · (
+    ∀ d ∈ CrateDecl
+    · (
+      ∀ files ∈ set[path]
+      · (
+        (indexes({ "Cargo.toml" }, { c, d }) ⇔ ¬ c.ties_only ∨ ¬ d.ties_only)
+        ∧ (indexes({ "rust-project.json" }, { c }) ⇔ ¬ c.ties_only)
+        ∧ ("Cargo.toml" ∉ files ∧ "rust-project.json" ∉ files ⇒ ¬ indexes(files, { c }))
+      )
+    )
+  )
+)

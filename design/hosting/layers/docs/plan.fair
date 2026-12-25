@@ -35,6 +35,7 @@ record PlanFor { target: DocTarget, items: list[DocItem], others: set[NodeKey], 
   )
 
 enum PlanProblem =
+  | no_plan
   | no_pages
   | page_count
   | bad_file
@@ -69,6 +70,7 @@ fn validate_plan(f: PlanFor) → set[PlanProblem] = (
   )
 
 fn plan_has(f: PlanFor, p: PlanProblem) → bool
+  | _, PlanProblem.no_plan → false
   | _, PlanProblem.no_pages → f.plan.pages = []
   | _, PlanProblem.page_count → ¬ f.target.is_folder() ∧ length(f.plan.pages) ≠ 1
   | _, PlanProblem.bad_file → (∃ g ∈ f.plan.pages · f.target.resolve_page(g.file) = none)
@@ -145,6 +147,8 @@ fn seed_plan(
   self.pages ≠ []
   ∧ distinct(flatten(each p ∈ self.pages · p.ids()))
   ∧ (∀ i ∈ items · ∃ p ∈ self.pages · ∃ s ∈ p.sections · i.key ∈ s.items)
+  ∧ (∀ p ∈ self.pages · distinct(each s ∈ p.sections · s.heading))
+  ∧ (items ≠ [] ⇒ (∀ p ∈ self.pages · ∀ s ∈ p.sections · s.items ≠ []))
   ∧ (
     match (first(self.pages), target.output)
     | (none, _) → false
@@ -199,15 +203,34 @@ fn plan_of(saved: DocPlan?, s: PlanStart) → DocPlan = (
   | @plan → plan
 )
 fn heading_in_use(file: text, w: PlannedSection, s: PlanStart) → text ∈ text where (
-  self = w.heading
-  ∨ (
-    ∃ t ∈ s.ties
+  match lookup(s.live, file)
+  | none → self = w.heading
+  | @live when (∃ c ∈ live · c.text = trim(w.heading)) → self = w.heading
+  | @live → (
+    match headings_of(file, w, s)
+    | @tied when tied ≠ {} ∧ tied ⊆ live → (∃ now ∈ tied · self = now.text)
+    | @tied → self = w.heading ∨ (∃ now ∈ tied ∩ live · self = now.text)
+  )
+)
+fn headings_of(file: text, w: PlannedSection, s: PlanStart) → set[Cell] = (
+  each h ∈ (each t ∈ s.ties where t.node ∈ w.items · heading_at(t, true, file)) where h ≠ none · h
+)
+rule r_a_heading_a_person_renamed_in_a_folder_stays_renamed must then (
+  ∀ s ∈ PlanStart
+  · (
+    ∀ w ∈ PlannedSection
     · (
-      match (lookup(s.live, file), heading_at(t, true, file))
-      | (@live ∈ set[Cell], @now ∈ Cell) → (
-        t.node ∈ w.items ∧ now ∈ live ∧ self = now.text ∧ ¬ (∃ c ∈ live · c.text = trim(w.heading))
+      ∀ live ∈ set[Cell]
+      · (
+        ∀ now ∈ Cell
+        · (
+          lookup(s.live, "a.md") = live
+          ∧ headings_of("a.md", w, s) = { now }
+          ∧ now ∈ live
+          ∧ ¬ (∃ c ∈ live · c.text = trim(w.heading))
+          ⇒ heading_in_use("a.md", w, s) = now.text
+        )
       )
-      | _ → false
     )
   )
 )

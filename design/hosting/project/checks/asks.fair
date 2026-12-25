@@ -1,0 +1,205 @@
+# fair
+use language.base { Digest, NodeKey, NodePath, RepoPath, TreeId }
+use hosting.layers { StageKey }
+use std.sets { keys }
+use std.graph { edge, reach }
+use std.strings { ends_with }
+use repository.project { ReadCommit, ViewCommit }
+
+section what_a_tree_declares
+
+pub enum LintRelaxation = strict | cap_all | defer_docs
+
+pub record DocScan { manifest_dir: text, crates: list[text] }
+
+pub record Declared {
+  name: CheckName,
+  program: text,
+  args: list[text],
+  of: NodeKey? = none,
+  targets: list[NodeKey] = [],
+  lint_relaxation: LintRelaxation = LintRelaxation.strict,
+  rustdocflags: text? = none,
+  doc_scan: DocScan? = none
+}
+
+fn declared_in(declared: list[Declared]?) → list[Declared] = match declared | none → [] | @ds → ds
+
+fn declared_of(here: CheckOn) → list[Declared] = declared_in(here.declared)
+
+fn belongs(d: Declared, deliverable: NodeKey) = d.of = deliverable ∨ deliverable ∈ d.targets
+
+section the_same_files
+
+record DigestOf {
+  tree: TreeId,
+  commit: ReadCommit,
+  on: ViewCommit,
+  included: map[RepoPath, Digest]
+}
+
+fn on_digest(here: CheckOn) → DigestOf = DigestOf {
+  tree = here.tree,
+  commit = here.commit,
+  on = here.on,
+  included = here.included
+}
+
+section what_is_asked
+
+pub enum Asked =
+  | design { scope: NodePath? }
+  | declared { declared: Declared, target: CheckTarget }
+  | run { stage: StageKey, compile_only: bool, target: CheckTarget }
+
+pub enum Called =
+  | check { call: CheckCall }
+  | run { stage: StageKey }
+  | run_targeted { stage: StageKey, target: CheckTarget }
+
+const no_target: CheckTarget = CheckTarget { words = [] }
+
+fn whole_ask(here: CheckOn, d: Declared) → CheckAsk = CheckAsk {
+  on = here,
+  asked = Asked.declared { declared = d, target = no_target }
+}
+
+fn stage_ask(here: CheckOn, stage: StageKey, compile_only: bool) → CheckAsk = CheckAsk {
+  on = here,
+  asked = Asked.run { stage, compile_only, target = no_target }
+}
+
+fn call_of(ask: CheckAsk) → Called = (
+  match ask.asked
+  | Asked.design { @scope } → Called.check { call = CheckCall.design { scope } }
+  | Asked.declared { @declared, @target } → Called.check {
+    call = CheckCall.declared { name = declared.name, target }
+  }
+  | Asked.run { @stage, @target, etc } when target.words = [] → Called.run { stage }
+  | Asked.run { @stage, @target, etc } → Called.run_targeted { stage, target }
+)
+
+fn called_check(c: Called) → CheckId
+  | Called.check { @call } → call.check()
+  | Called.run { @stage } → CheckId.run { stage }
+  | Called.run_targeted { @stage, etc } → CheckId.run { stage }
+
+fn called_whole(c: Called) → bool
+  | Called.check { @call } → call.whole()
+  | Called.run { etc } → true
+  | Called.run_targeted { etc } → false
+
+fn relaxed(asked: Asked) → bool
+  | Asked.design { etc } → false
+  | Asked.declared { @declared, etc } → declared.lint_relaxation ≠ LintRelaxation.strict
+  | Asked.run { @compile_only, etc } → compile_only
+
+fn deferring(asked: Asked) → Asked
+  | Asked.declared { @declared, @target } when (
+    declared.lint_relaxation = LintRelaxation.strict ∧ can_defer_docs(declared)
+  ) → Asked.declared {
+    declared = Declared { ...declared, lint_relaxation = LintRelaxation.defer_docs },
+    target
+  }
+  | @other → other
+
+rule r_a_deferral_keeps_the_question_and_marks_the_answer must then (
+  ∀ a ∈ CheckAsk
+  · (
+    call_of(a.deferring_docs()) = call_of(a)
+    ∧ (a.deferring_docs().asked ≠ a.asked ⇒ relaxed(a.deferring_docs().asked))
+  )
+)
+
+fn check_named(here: CheckOn, name: CheckName) → Declared? = first(
+  each d ∈ declared_of(here) where d.name = name · d
+)
+
+fn no_check(here: CheckOn, name: CheckName) → RunFault = (
+  match here.declared = none | true → RunFault.unread | false → RunFault.no_such_check { name }
+)
+
+fn ask_of(here: CheckOn, call: CheckCall) → Result[CheckAsk, RunFault] = (
+  match call
+  | CheckCall.design { @scope } → Result.ok {
+    value = CheckAsk { on = here, asked = Asked.design { scope } }
+  }
+  | CheckCall.declared { @name, @target } → (
+    match check_named(here, name)
+    | none → Result.err { error = no_check(here, name) }
+    | @found → Result.ok {
+      value = CheckAsk { on = here, asked = Asked.declared { declared = found, target } }
+    }
+  )
+)
+  rule an_ask_keeps_the_call must then (
+    match result
+    | Result.ok { @value } → value.on = here ∧ call_of(value) = Called.check { call }
+    | Result.err { etc } → true
+  )
+
+section cargo_packages
+
+record CargoPackage {
+  manifest: text,
+  dir: text,
+  pkg_name: text?,
+  doc_crates: list[text],
+  has_doctestable_lib: bool
+}
+
+enum BuiltIn = compile | dep_compile | tests | docs | doctest
+
+fn built_in_word(b: BuiltIn) → text
+  | BuiltIn.compile → "check"
+  | BuiltIn.dep_compile → "dep"
+  | BuiltIn.tests → "test"
+  | BuiltIn.docs → "doc"
+  | BuiltIn.doctest → "doctest"
+
+fn built_in_name(b: BuiltIn, owner: NodeKey) → CheckName ∈ CheckName where (
+  starts_with(self, "cargo_" ++ built_in_word(b) ++ "_") ∧ ends_with(self, owner)
+)
+
+fn package_flag(p: CargoPackage) → list[text] = match p.pkg_name | none → [] | @name → ["-p", name]
+
+fn built_in_args(b: BuiltIn, p: CargoPackage) → list[text]
+  | BuiltIn.compile, _ → ["check", "--manifest-path", p.manifest, "--all-targets"]
+  | BuiltIn.dep_compile, _ → ["check", "--manifest-path", p.manifest]
+  | BuiltIn.tests, _ → ["test", "--manifest-path", p.manifest]
+  | BuiltIn.docs, _ → ["doc", "--manifest-path", p.manifest, "--no-deps"] ++ package_flag(p)
+  | BuiltIn.doctest, _ → ["test", "--manifest-path", p.manifest, "--doc"] ++ package_flag(p)
+
+fn offers(b: BuiltIn, p: CargoPackage) = b ≠ BuiltIn.doctest ∨ p.has_doctestable_lib
+
+fn built_in(
+  b: BuiltIn,
+  owner: NodeKey,
+  p: CargoPackage,
+  tests: LintRelaxation
+) → Declared = Declared {
+  name = built_in_name(b, owner),
+  program = cargo_program,
+  args = built_in_args(b, p),
+  of = owner,
+  lint_relaxation = (
+    match b
+    | { BuiltIn.compile, BuiltIn.dep_compile } → LintRelaxation.cap_all
+    | BuiltIn.tests → tests
+    | { BuiltIn.docs, BuiltIn.doctest } → LintRelaxation.strict
+  ),
+  rustdocflags = match b | BuiltIn.docs → "-D warnings" | _ → none,
+  doc_scan = (
+    match b
+    | BuiltIn.docs when p.doc_crates ≠ [] → DocScan { manifest_dir = p.dir, crates = p.doc_crates }
+    | _ → none
+  )
+}
+
+fn consumers_of(here: CheckOn, deliverable: NodeKey) → list[NodeKey] = (
+  match lookup(here.consumers, deliverable) | none → [] | @direct → direct
+)
+
+pub fn all_downstream_of(edges: set[edge[NodeKey]], deliverable: NodeKey) → set[NodeKey] = (
+  reach(edges, { deliverable }) ∖ { deliverable }
+)

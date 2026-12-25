@@ -20,7 +20,7 @@ pub(crate) type Check = Result<(), &'static str>;
 pub(crate) const HEADER: &str = "# fair-ties 2";
 pub(crate) const DELIVERABLE: &str = "bbbbbbb1";
 pub(crate) const MANIFEST: &str = "[package]\nname = \"x\"\nversion = \"0.1.0\"\n";
-pub(crate) const LIB: &str = "pub fn alpha() {}\n\npub fn beta() {}\n\npub fn gamma() {}\n";
+const LIB: &str = "pub fn alpha() {}\n\npub fn beta() {}\n\npub fn gamma() {}\n";
 
 pub(crate) fn key(text: &str) -> Result<NodeKey, &'static str> {
     todo!()
@@ -105,7 +105,7 @@ pub(crate) fn files() -> Vec<(&'static str, String)> {
     todo!()
 }
 
-pub(crate) fn standing_lines() -> Vec<String> {
+fn standing_lines() -> Vec<String> {
     todo!()
 }
 
@@ -113,9 +113,9 @@ pub(crate) fn with_manifest(extra: &[(&'static str, &str)]) -> Vec<(&'static str
     todo!()
 }
 
-pub(crate) struct Counting {
-    pub(crate) files: BTreeMap<RepoPath, String>,
-    pub(crate) calls: Arc<AtomicUsize>,
+struct Counting {
+    files: BTreeMap<RepoPath, String>,
+    calls: Arc<AtomicUsize>,
 }
 
 impl Files for Counting {
@@ -186,10 +186,7 @@ impl Files for FaultyFiles {
     clippy::disallowed_methods,
     reason = "a test owns the revision it reads"
 )]
-pub(crate) fn reading_of(
-    files: &BTreeMap<RepoPath, String>,
-    calls: &Arc<AtomicUsize>,
-) -> CodeFiles {
+fn reading_of(files: &BTreeMap<RepoPath, String>, calls: &Arc<AtomicUsize>) -> CodeFiles {
     todo!()
 }
 

@@ -2,6 +2,7 @@
 use std.git { git }
 use std.observed { fact, observed }
 use std.sets
+use language.base { JobHash }
 use repository.git { Landing, Refusal }
 
 section what_a_land_leaves_in_refs
@@ -49,7 +50,13 @@ pub record Marks { landed: map[LandKey, ViewCommit], undone: set[LandKey] }
 section one_land_at_a_time
 
 enum EntryState = clear | begun | landed
-enum Moved = landed | unmoved | unrestored | cut_short | unbegun
+enum Moved =
+  | landed
+  | half_moved { restored: bool }
+  | unmoved
+  | unrestored
+  | cut_short
+  | unbegun { restored: bool }
 enum JournalEvent =
   | begin {
     commit: ReadCommit,
@@ -71,10 +78,20 @@ record Entry {
 
 machine land_journal over Entry.state on JournalEvent initial clear
   clear, begun, landed on begin { @commit, @onto, @head, @moved }
-    | moved = Moved.unbegun → stay
+    | (
+      moved = Moved.unbegun { restored = true }
+      ∧ state = EntryState.begun
+      ∧ at_commit = commit
+      ∧ at_onto = onto
+    ) → clear do forget
+    | moved is Moved.unbegun → stay
     | moved ∈ { Moved.unrestored, Moved.cut_short } → begun do point_refs(commit, onto)
     | moved = Moved.unmoved ∨ head ≠ onto → clear do point_refs(commit, onto), forget
-    | else → landed do point_refs(commit, onto), move_branch(commit)
+    | moved = Moved.half_moved { restored = true } → clear do point_refs(commit, onto), move_branch(
+      commit
+    ), forget
+    | moved is Moved.half_moved → begun do point_refs(commit, onto), move_branch(commit)
+    | else → landed do point_refs(commit, onto), move_branch(commit), mark_landed(commit)
   begun on find { @commit, @onto, @restored }
     | restored ∧ at_commit = commit ∧ at_onto = onto → clear do forget
     | else → stay
@@ -88,6 +105,18 @@ machine land_journal over Entry.state on JournalEvent initial clear
     | own → landed do forget
     | else → stay
   clear on drop_begun → stay
+  rule r_a_land_is_told_as_its_refs_say must when Writer.run_land then (
+    match (step, answer)
+    | (JournalStep.find { @entry, @commit, @onto }, @told ∈ LandRun) → (
+      ∃ job ∈ JobHash
+      · ∃ refused ∈ Refusal? · told = found(entry, held_refs(job, entry), commit, onto, refused)
+    )
+    | (
+      JournalStep.begin { @commit, @onto, etc },
+      LandRun.land { landing = Landing.landed { @land } }
+    ) → files_of(land.landed.id) = files_of(commit.id) ∧ land.onto = onto
+    | _ → true
+  )
   rule r_a_mark_says_the_branch_moved must then at_landed ≠ none ⇒ branch = at_landed
   rule r_a_restart_reads_a_land_cut_short_at_any_step must when process_event.crashed then (
     at_landed' ≠ none ⇒ branch' = at_landed'
@@ -100,7 +129,16 @@ machine land_journal over Entry.state on JournalEvent initial clear
   } then (
     match moved
     | Moved.landed when head = onto → at_landed' = landed_as(commit) ∧ branch' = landed_as(commit)
+    | Moved.half_moved { etc } when head = onto → branch' = landed_as(commit)
     | _ → branch' = branch
+  )
+  rule r_a_land_that_moved_is_found_again_and_never_landed_twice must when begin {
+    @commit,
+    @onto,
+    @moved
+  } then (
+    ¬ (moved is Moved.unbegun) ∧ state' = landed
+    ⇒ at_commit' = commit ∧ at_onto' = onto ∧ at_landed' ≠ none
   )
   rule r_a_begun_land_names_its_commit_and_its_base must then (
     state = begun ⇒ at_commit ≠ none ∧ at_onto ≠ none
@@ -109,8 +147,22 @@ machine land_journal over Entry.state on JournalEvent initial clear
     moved = Moved.unmoved ∨ (moved = Moved.landed ∧ head ≠ onto)
     ⇒ at_commit' = none ∧ at_onto' = none ∧ at_landed' = none
   )
-  rule r_a_begin_git_refused_changes_nothing must when begin { @moved } then (
-    moved = Moved.unbegun ⇒ at_commit' = at_commit ∧ at_onto' = at_onto ∧ at_landed' = at_landed
+  rule r_a_branch_that_moved_with_no_mark_reads_as_never_moved must when begin { @moved } then (
+    moved is Moved.half_moved ⇒ at_landed' = none ∧ state' ≠ landed
+  )
+  rule r_a_begin_git_refused_keeps_the_land_before_unless_it_was_taken_back must when begin {
+    @commit,
+    @onto,
+    @moved
+  } then (
+    moved is Moved.unbegun
+    ⇒ (
+      at_landed' = at_landed
+      ∧ (
+        (at_commit' = at_commit ∧ at_onto' = at_onto)
+        ∨ (state = begun ∧ at_commit = commit ∧ at_onto = onto)
+      )
+    )
   )
   rule r_a_find_forgets_only_the_land_it_names must when find { @commit, @onto, @restored } then (
     match state = begun ∧ restored ∧ at_commit = commit ∧ at_onto = onto
@@ -121,8 +173,8 @@ machine land_journal over Entry.state on JournalEvent initial clear
     state = begun ⇒ at_commit' = none ∧ at_onto' = none
   )
   rule r_only_a_begin_moves_the_branch must when find ∨ end ∨ drop_begun then branch' = branch
-  rule r_a_change_keeps_what_it_landed must when end then (
-    ¬ own ⇒ at_landed' = at_landed ∧ at_onto' = at_onto
+  rule r_a_changes_land_stays_found_until_its_next_one must when find ∨ end ∨ drop_begun then (
+    ¬ own ∧ state ≠ begun ⇒ at_commit' = at_commit ∧ at_onto' = at_onto ∧ at_landed' = at_landed
   )
 
 fn landed_as(commit: ReadCommit) → ViewCommit ∈ ViewCommit
@@ -130,15 +182,100 @@ effect point_refs(commit: ReadCommit, onto: ViewCommit) writes at_commit, at_ont
   rule r_a_begin_drops_the_mark_of_the_land_before must then (
     at_commit' = commit ∧ at_onto' = onto ∧ at_landed' = none
   )
-effect move_branch(commit: ReadCommit) writes branch, at_landed
-  rule r_the_mark_moves_with_the_branch must then (
-    at_landed' = landed_as(commit) ∧ branch' = landed_as(commit)
-  )
-    via fact { of = git, source = "git-update-ref(1), one transaction" }
+effect move_branch(commit: ReadCommit) writes branch
+  rule r_the_branch_moves_before_its_mark must then branch' = landed_as(commit)
+effect mark_landed(commit: ReadCommit) writes at_landed
+  rule r_the_mark_names_where_the_branch_went must then at_landed' = landed_as(commit)
 effect forget writes at_commit, at_onto
   rule r_the_refs_that_began_it_go must then at_commit' = none ∧ at_onto' = none
 effect drop_all writes at_commit, at_onto, at_landed
   rule r_all_three_go must then at_commit' = none ∧ at_onto' = none ∧ at_landed' = none
+
+fn held_refs(job: JobHash, entry: JournalEntry) → Entry ∈ Entry where (
+  self.own ⇔ entry = JournalEntry.own
+)
+  via observed { of = git }
+
+section the_commits_a_land_makes
+
+fn made_by_land(layout: Layout, commit: ReadCommit, onto: Laid) → Laid ∈ Laid where (
+  match layout
+  | Layout.native → self.code.id = commit.id ∧ self.design.id = commit.id
+  | Layout.tooled { etc } → (
+    parent_of(self.design.id) = onto.design.id
+    ∧ message_of(self.design.id).cause = message_of(commit.id).cause
+    ∧ message_of(self.design.id).code = self.code
+    ∧ files_of(laid_view(self).id) = files_of(commit.id)
+    ∧ (
+      match self.code = onto.code
+      | true → message_of(self.design.id).landed = []
+      | false → (
+        parent_of(self.code.id) = onto.code.id
+        ∧ message_of(self.design.id).landed = [self.code.id]
+        ∧ ¬ message_of(self.code.id).host_made()
+      )
+    )
+  )
+)
+rule r_a_restart_with_no_record_stands_where_a_tooled_land_ended must then (
+  ∀ layout ∈ Layout
+  · (
+    ∀ commit ∈ ReadCommit
+    · (
+      ∀ onto ∈ Laid
+      · (
+        match made_by_land(layout, commit, onto)
+        | @made → (
+          layout is tooled
+          ⇒ (
+            laid_by(
+              Logged {
+                commit = OnLine.design { commit = made.design },
+                message = message_of(made.design.id)
+              },
+              onto
+            )
+            = made
+          )
+        )
+      )
+    )
+  )
+)
+rule r_the_code_a_tooled_land_made_is_never_read_as_a_persons must then (
+  ∀ layout ∈ Layout
+  · (
+    ∀ commit ∈ ReadCommit
+    · (
+      ∀ onto ∈ Laid
+      · (
+        match made_by_land(layout, commit, onto)
+        | @made → (
+          layout is tooled ∧ made.code ≠ onto.code
+          ⇒ (
+            unread_of(
+              [
+                Logged {
+                  commit = OnLine.code { commit = made.code },
+                  message = message_of(made.code.id)
+                }
+              ],
+              landed_by(
+                [
+                  Logged {
+                    commit = OnLine.design { commit = made.design },
+                    message = message_of(made.design.id)
+                  }
+                ]
+              )
+            )
+            = []
+          )
+        )
+      )
+    )
+  )
+)
 
 section what_a_step_answers
 

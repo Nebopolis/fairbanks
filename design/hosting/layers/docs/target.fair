@@ -60,13 +60,13 @@ record DocTarget { key: NodeKey, output: DocOutput, config: DocConfig } where (
       | _ → none
     )
   )
-    rule a_planned_file_is_the_deliverables_own must then (
-      result ≠ none ⇒ self.owns_markdown(result) ∨ self.is_folder()
-    )
+    rule a_planned_file_is_the_deliverables_own must then result ≠ none ⇒ self.owns_markdown(result)
   op owns_markdown(self, path: RepoPath) → bool = (
     match self.output
     | DocOutput.file { path = @own } → path = own
-    | DocOutput.folder { @dir, etc } → held(dir, path) ≠ none ∧ is_markdown(path.steps)
+    | DocOutput.folder { @dir, etc } → (
+      match held(dir, path) | none → false | @rel → is_markdown(rel.steps)
+    )
   )
 
 fn names_file(file: text, t: text) → bool = (

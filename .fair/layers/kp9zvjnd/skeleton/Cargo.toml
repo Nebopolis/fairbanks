@@ -1,0 +1,21 @@
+[package]
+name = "fair-lift"
+description = "The lift: a Rust code root's public interfaces read into a .fair design, each declaration stated, assumed or left open"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Names, folders, paths and node keys, which a lift's design and rows hold.
+fair-base = { workspace = true }
+# The design a lift adds to, std's names, and the declarations it writes in the language's forms.
+fair-lang = { workspace = true }
+# The code a lift reads: a revision's reading, a code root's surface and index, and an item kind's case.
+fair-code = { path = "../../code/fair-code" }
+# The rows that tie items to the design's nodes, each resolved once by the ties' own rule.
+fair-ties = { path = "../../code/fair-ties" }
+
+[lints]
+workspace = true
