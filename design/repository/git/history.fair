@@ -60,9 +60,12 @@ fn range(repo: Repo, from: CommitId?, to: CommitId) → list[CommitId] ∈ list[
 
 section what_a_commit_changed
 
-fn path_file(repo: Repo, commit: CommitId, path: RepoPath) → TreeFile? = lookup(
-  held_files(repo, tree_of_commit(repo, commit)),
-  path
+fn path_file(repo: Repo, commit: CommitId, path: RepoPath) → TreeFile? = (
+  match tree_of_commit(repo, commit)
+  | none → none
+  | @tree → (
+    match file_in(repo, tree, path) | Result.ok { @value } → value | Result.err { etc } → none
+  )
 )
 
 fn parent_files(repo: Repo, commit: CommitId) → TreeFiles = (

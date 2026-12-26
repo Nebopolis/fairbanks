@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Write as _;
 
-use fair_base::{BlobId, Digest, Rename, RepoDir, RepoPath, TreeId, Unreadable};
+use fair_base::{BlobId, Digest, Rename, RepoDir, RepoPath, TreeId};
 use gix::bstr::BStr;
 use gix::diff::blob::platform::prepare_diff::Operation;
 use gix::diff::blob::unified_diff::{ConsumeHunk, ContextSize, DiffLineKind, HunkHeader};
@@ -603,9 +603,15 @@ impl PatchedFile<'_> {
         self.gone && self.read.as_ref() == Some(path) && self.write.as_ref() != Some(path)
     }
 
-    /// The file's text after its hunks, over `before`, as the file at `path`.
-    fn applied(&self, before: &str, path: &RepoPath) -> Result<String, GitError> {
-        diffy::apply(before, &self.hunks).map_err(|why| unapplied(path, why))
+    /// The file's bytes after its hunks, over `before`, as the file at `path`.
+    fn applied(&self, before: &[u8], path: &RepoPath) -> Result<Vec<u8>, GitError> {
+        if self.hunks.hunks().is_empty() {
+            return Ok(before.to_vec());
+        }
+        let hunks = self.hunks.to_string();
+        let hunks =
+            diffy::Patch::from_bytes(hunks.as_bytes()).map_err(|why| unapplied(path, why))?;
+        diffy::apply_bytes(before, &hunks).map_err(|why| unapplied(path, why))
     }
 }
 
@@ -644,33 +650,21 @@ impl Git {
             let held = match &file.read {
                 Some(name) => {
                     let held = displaced.get(name).or_else(|| files.get(name));
-                    Some((
-                        name,
-                        held.cloned().ok_or_else(|| {
-                            unapplied(
-                                name,
-                                std::io::Error::new(
-                                    std::io::ErrorKind::NotFound,
-                                    "the patch reads this file, and it is not there",
-                                ),
-                            )
-                        })?,
-                    ))
+                    Some(held.cloned().ok_or_else(|| {
+                        unapplied(
+                            name,
+                            std::io::Error::new(
+                                std::io::ErrorKind::NotFound,
+                                "the patch reads this file, and it is not there",
+                            ),
+                        )
+                    })?)
                 }
                 None => None,
             };
             let before = match &held {
-                Some((name, held)) => {
-                    let blob = crate::objects::find_blob(&repo, &held.blob)?;
-                    let GitText(text) = GitText::read_bytes(&blob.data).map_err(|fault| {
-                        let why = Unreadable::undecodable(name, fair_base::said!(&fault));
-                        GitError(Cause::PatchRefused(PatchFault(
-                            PatchFaultKind::Undecodable(why),
-                        )))
-                    })?;
-                    text
-                }
-                None => String::new(),
+                Some(held) => crate::objects::find_blob(&repo, &held.blob)?.data.clone(),
+                None => Vec::new(),
             };
             if let Some(path) = file.read.as_ref().filter(|_| file.gone) {
                 if file.write.is_none() {
@@ -705,7 +699,7 @@ impl Git {
                 let id = repo.write_blob(after).map_err(failed("write a blob"))?;
                 let blob: BlobId = our_id(&id);
                 let mode = (file.mode)
-                    .or(held.map(|(_, held)| held.mode))
+                    .or(held.map(|held| held.mode))
                     .unwrap_or(FileMode::File);
                 let entry = TreeFile { mode, blob };
                 files.insert(write.clone(), entry.clone());

@@ -316,9 +316,7 @@ pub(crate) enum PatchFaultKind {
         /// The file.
         path: RepoPath,
     },
-    /// The file a patch applies to does not read as text.
-    Undecodable(Unreadable),
-    /// A file's hunks do not apply to its text, as the patch reader says.
+    /// A file's hunks do not apply to its bytes, as the patch reader says.
     Unapplied {
         /// The file.
         path: RepoPath,

@@ -544,8 +544,8 @@ fn refusal_words(one: RowRefused) → LayerWords ∈ LayerWords where (
   self.by is crate ∧ strings.contains(said(self), one.node.text)
 )
 
-fn previewed(layer: Layer, task: TaskOver, ties: StatedTies, rows: RowsRead) → list[LayerWords] = (
+fn previewed(layer: Layer, task: TaskOver, ties: StatedTies, rows: RowsRead) → list[text] = (
   match layer.refuses_first(task, ties.add)
-  | (_, @why) → [LayerWords { by = Teller.layer { name = task.layer }, text = why }]
-  | none → (match refusals(ties, rows) | [] → [] | @refused → told_refusals(refused))
+  | (_, @why) → [said(LayerWords { by = Teller.layer { name = task.layer }, text = why })]
+  | none → (each one ∈ told_refusals(refusals(ties, rows)) · said(one))
 )

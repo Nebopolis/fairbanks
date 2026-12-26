@@ -181,7 +181,6 @@ fair_base::error!(PatchFault(PatchFaultKind): Cited {
     PatchFaultKind::Unread { said } => ["it does not read: ", source(said)],
     PatchFaultKind::NoPath(why) => [source(why)],
     PatchFaultKind::Binary { path } => [cite(path), "'s patch is binary"],
-    PatchFaultKind::Undecodable(why) => [source(why)],
     PatchFaultKind::Unapplied { path, said } => [cite(path), ": ", source(said)],
 });
 

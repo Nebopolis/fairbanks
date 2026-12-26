@@ -602,7 +602,7 @@ pub opaque record GitWriter { git: Git } where git.objects = Objects.stored
     GitError
   ] writes self.git
     rule a_move_that_fails_names_each_ref_it_left_moved must then (
-      moved_or_kept(self.git.repo.refs, moves, self.git.repo'.refs, result)
+      moved_or_kept(self.git.repo.refs, self.git.repo.symbolic, moves, self.git.repo'.refs, result)
       ∧ only_refs_moved(self.git.repo, self.git.repo')
     )
   pub op move_refs_or[E](
@@ -613,7 +613,7 @@ pub opaque record GitWriter { git: Git } where git.objects = Objects.stored
     on_stale: E
   ) → Result[none, E] writes self.git
     rule a_lost_race_is_told_apart_from_a_failed_store must then (
-      match refs_moved(self.git.repo.refs, moves)
+      match refs_moved(self.git.repo.refs, self.git.repo.symbolic, moves)
       | RefsMoved.moved { @refs } → (
         (self.git.repo'.refs = refs ∧ result is ok)
         ∨ (

@@ -292,7 +292,14 @@ fn two_way(repo: Repo, was: TreeFiles, changes: Diff) → TreeFiles ∈ TreeFile
       | false → (
         match is_brought(repo, was, changes, p)
         | true → lookup(self, p) = lookup(repo.worktree, p)
-        | false → lookup(self, p) = lookup(changes, p)
+        | false → (
+          lookup(self, p)
+          = (
+            match p ∈ repo.skipped ∧ p ∉ sets.keys(repo.worktree)
+            | true → none
+            | false → lookup(changes, p)
+          )
+        )
       )
     )
   )
@@ -425,7 +432,8 @@ fn spares_edits(
 fn land_moved(prior: Repo, later: Repo, land: Land, end: Landing[none]) → bool = (
   match end
   | Landing.landed { etc } → (
-    refs_moved(prior.refs, branch_moves(land)) = RefsMoved.moved { refs = later.refs }
+    refs_moved(prior.refs, prior.symbolic, branch_moves(land))
+    = RefsMoved.moved { refs = later.refs }
     ∧ later.head = Head { commit = land.change, branch = land.branch }
     ∧ later.exclude = land_lines(prior, land)
     ∧ is_clear(
@@ -454,7 +462,8 @@ fn land_moved(prior: Repo, later: Repo, land: Land, end: Landing[none]) → bool
     refusal
   )
   | Landing.stale → (
-    refs_moved(prior.refs, branch_moves(land)) = RefsMoved.stale ∧ undone_to(prior, later, land)
+    refs_moved(prior.refs, prior.symbolic, branch_moves(land)) = RefsMoved.stale
+    ∧ undone_to(prior, later, land)
   )
   | Landing.unrestored { @refusal } → (
     later.exclude ∈ { prior.exclude, land_lines(prior, land) }
