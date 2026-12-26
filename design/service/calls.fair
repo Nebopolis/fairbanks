@@ -111,9 +111,7 @@ rule r_a_log_counts_from_its_first_event must then (
 )
 rule r_an_event_has_one_word must then ∀ a, b ∈ EventId · a.word() = b.word() ⇒ a = b
 rule r_what_show_names_has_one_word must then ∀ a, b ∈ ShowOf · a.word() = b.word() ⇒ a = b
-  via upto { size = 2 }
 rule r_a_slot_has_one_word must then ∀ a, b ∈ SlotId · a.word() = b.word() ⇒ a = b
-  via upto { size = 2 }
 rule r_a_slot_is_named_by_its_kind must then (
   SlotId.seat { id = SeatId { number = 0 } }.word() = "s0"
   ∧ SlotId.reader { number = 1 }.word() = "reader1"
