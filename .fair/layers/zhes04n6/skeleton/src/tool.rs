@@ -17,7 +17,7 @@ use fair_lang::{
     CodeFolder, Design, EditRequest, Exports, FindingWords, Listed, NodeName, ProverLimits, Query,
     Region, TopicWord, View,
 };
-use fair_ties::{CodeAt, FileAt};
+use fair_ties::{CodeAt, FileAt, TieRows as _};
 
 use crate::account::Before;
 use crate::tying::Retied;
@@ -251,7 +251,7 @@ impl ProjectAt<'_> {
     }
 
     /// The key of a node the design no longer holds, by which rows of the ties table still name it.
-    fn gone_key(&self, name: &NodeName) -> Result<Option<NodeKey>, ProjectError> {
+    fn gone_key(&self, name: &NodeName) -> Option<NodeKey> {
         todo!()
     }
 

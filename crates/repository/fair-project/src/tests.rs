@@ -27,7 +27,7 @@ use fair_base::{
     BlobId, BranchName, CommitId, Fails as _, Failure, Files, FilesAs as _, Plainly, RepoDir,
     RepoPath, RuntimeDir, TextFile,
 };
-use fair_form::{Format as _, Whole};
+use fair_form::{Format as _, Printout, Whole};
 use fair_os::{Disk, Processes, Run as Bounded, Runner as _, WholeFile as _};
 
 /// Runs git in `dir` as a person would, and gives what it printed.
@@ -487,6 +487,31 @@ fn stored(dir: &Path) -> (String, Vec<std::path::PathBuf>, String) {
         .unwrap()
         .map_or_else(String::new, |Whole(text)| text);
     (git(dir, &["for-each-ref"]), objects, exclude)
+}
+
+/// A command that compares with the design at the fork says why it cannot, and does not fail.
+#[test]
+fn a_fork_whose_design_does_not_read_is_no_base() {
+    let dir = fair_os::Scratch::new().unwrap();
+    let project = dir.path().join("design/project.fair");
+    Disk::make_dir(project.parent().unwrap()).unwrap();
+    let undecodable = Printout::read_bytes(&[0xff, 0xfe]).unwrap();
+    project.write_whole(&undecodable).unwrap();
+    git(dir.path(), &["init", "-q", "-b", "main"]);
+    git(dir.path(), &["add", "--all"]);
+    git(
+        dir.path(),
+        &["commit", "-q", "-m", "A design that does not read"],
+    );
+    git(dir.path(), &["switch", "-q", "-c", "work"]);
+    let reads = [("design/project.fair", "# fair 1.0\n")];
+    commit(dir.path(), &reads, "A design that reads");
+    let folder = Folder::read(&dir.path().join("design"), &opening()).unwrap();
+    let why = folder.fork_base(&opening()).unwrap().unwrap_err();
+    assert!(
+        (why.to_string()).starts_with("the design at the fork does not read: "),
+        "{why}"
+    );
 }
 
 #[test]

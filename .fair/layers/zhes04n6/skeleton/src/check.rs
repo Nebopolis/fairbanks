@@ -6,7 +6,7 @@
 use std::fmt;
 
 use fair_base::{DeclaredCode, NodeKey, RowKey, StatedAt, StatedFinding, StatedSubject, Word};
-use fair_lang::{Declarations, FindingCites, FindingWords, Kinds, LayerName, Std};
+use fair_lang::{Declarations, EachBelow, FindingCites, FindingWords, Kinds, LayerName, Std};
 
 use crate::{GitCaller, Opening, ProjectAt, ProjectCode, ProjectError};
 
@@ -21,6 +21,12 @@ impl Opening {
     /// # Errors
     /// A kind or code does not declare, or std does not load over them.
     pub fn over(kinds: Kinds, caller: GitCaller) -> Result<Opening, ProjectError> {
+        todo!()
+    }
+
+    /// It with the goals of each design decided by `each`, in place of one on each core.
+    #[must_use]
+    pub fn deciding_by(self, each: EachBelow) -> Opening {
         todo!()
     }
 

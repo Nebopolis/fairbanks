@@ -37,7 +37,7 @@ use crate::{
 /// The folder git keeps a repository in.
 const GIT: DirName = fair_base::fixed!(DirName, ".git");
 
-/// Why a folder or revision has no fork base design to compare interfaces against.
+/// Why a folder or revision has no fork base design to compare with.
 #[derive(Clone, Debug)]
 pub struct NoBase(pub(crate) NoBaseReason);
 
@@ -60,11 +60,6 @@ pub(crate) enum NoBaseReason {
     Unread(ProjectError),
     /// The design at the fork uses a different language or ids table version, so keys cannot be paired across versions.
     VersionMismatch,
-}
-
-impl NoBase {
-    /// The folder is outside any git repository.
-    pub const OUTSIDE_CHECKOUT: NoBase = NoBase(NoBaseReason::OutsideCheckout);
 }
 
 impl fair_base::TypedText for NoBase {
@@ -586,7 +581,7 @@ fn nearest_folder(dir: &Path) -> &Path {
 fn checkout_of(dir: &Path) -> Result<Result<(PathBuf, RepoDir), NoBase>, ProjectError> {
     let root = match fair_checkout::Checkout::found(nearest_folder(dir)) {
         Ok(Some(at)) => at.root().to_path_buf(),
-        Ok(None) => return Ok(Err(NoBase::OUTSIDE_CHECKOUT)),
+        Ok(None) => return Ok(Err(NoBase(NoBaseReason::OutsideCheckout))),
         Err(why) => return Err(ProjectError::from_git(fair_git::GitError::from(why))),
     };
     let within = dir.strip_prefix(&root).ok();

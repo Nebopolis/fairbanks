@@ -54,7 +54,7 @@ pub struct CheckResult {
     relaxed: bool,
 }
 
-/// What a run found that departs from its deliverable's design: the deliverable it ran for, as the design names it, each behavioral disagreement error as a line, each missing-coverage error as a line, and each gap its judgement states as its line without its place, which a settle says beside the design check's.
+/// What a run found that departs from its deliverable's design: the deliverable it ran for, as the design names it, each behavioral disagreement error as a line, each mismatch that has to be investigated, each missing-coverage error as a line, and each gap its judgement states as its line without its place, which a settle says beside the design check's.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, fair_base::Leaf)]
 struct Departing {
     name: NodeName,
@@ -63,11 +63,45 @@ struct Departing {
     #[parts(text)]
     errors: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    mismatches: Vec<Mismatch>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[parts(text)]
     missing: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[parts(text)]
     gaps: Vec<String>,
+}
+
+impl Departing {
+    /// Whether anything in it fails its run.
+    fn fails(&self) -> bool {
+        todo!()
+    }
+
+    /// Each line it fails its run by, with its missing coverage where `missing`, round-robin across error categories.
+    fn failures(&self, missing: bool) -> Vec<String> {
+        todo!()
+    }
+}
+
+/// Something the code was seen to do that departs from the design, where the code, the design or what was recorded may be wrong: the line that says it, and the key it keeps in every run that finds it, which holds no line number.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, fair_base::Leaf)]
+pub(crate) struct Mismatch {
+    #[parts(text)]
+    pub(crate) key: String,
+    #[parts(text)]
+    pub(crate) line: String,
+}
+
+/// The findings that fail a stage run, by what each asks.
+#[derive(Debug, Default)]
+pub(crate) struct Departures {
+    /// Those its worker must fix, as lines.
+    pub(crate) errors: Vec<String>,
+    /// Those that have to be investigated.
+    pub(crate) mismatches: Vec<Mismatch>,
+    /// Those a later stage owes, as lines.
+    pub(crate) missing: Vec<String>,
 }
 
 /// What a result shows of its run: what the program printed, cut once, or the design check's findings; or why the run gave no verdict or the design did not read, in its owner's words.
@@ -117,7 +151,7 @@ impl CheckResult {
         todo!()
     }
 
-    /// The result of the run `call` on the tree `on` digests whose program `end` says ended without the output the run judges: it ended with no verdict, or failed, or exited well and wrote nothing, which fails. It names no path, since what failed is not a file to write again.
+    /// The result of the run `call` on the tree `on` digests whose program `end` says ended without the output the run judges: it ended with no verdict, or failed, or exited well and wrote nothing, which fails. It says which before what the program printed, and names no path, since what failed is not a file to write again.
     pub(crate) fn unran(call: Called, on: Digest, end: &End) -> CheckResult {
         todo!()
     }
@@ -187,12 +221,11 @@ impl CheckResult {
         todo!()
     }
 
-    /// It as the result of a run for the deliverable `name`, whose judgement found behavioral disagreement `errors`, `missing` coverage errors and `gaps`.
+    /// It as the result of a run for the deliverable `name`, whose judgement found `departures` and `gaps`.
     pub(crate) fn departing(
         self,
         name: NodeName,
-        errors: Vec<String>,
-        missing: Vec<String>,
+        departures: Departures,
         gaps: Vec<String>,
         only_unsupported: bool,
     ) -> CheckResult {
@@ -205,7 +238,29 @@ impl CheckResult {
         todo!()
     }
 
-    /// This run's result less each error that `before`, the same run on the tree its change started from, finds too, and those errors as a result of their own: the result whole and none when this is no failed run of `before`'s stage or `before` finds none of its errors. A run left with no error and nothing missing passes.
+    /// This run's result less its mismatches, which ask for an investigation: it passes when nothing else failed it.
+    #[must_use]
+    pub fn less_mismatches(&self) -> CheckResult {
+        todo!()
+    }
+
+    /// It with `departing` left of what it found.
+    fn left(&self, departing: Departing) -> CheckResult {
+        todo!()
+    }
+
+    /// Each mismatch its judgement found, as the key it keeps in every run and the line that says it.
+    pub fn mismatches(&self) -> impl Iterator<Item = (&str, &str)> {
+        todo!()
+    }
+
+    /// Whether it is a run that gave no judgement, so what it does not name may still hold.
+    #[must_use]
+    pub fn unjudged(&self) -> bool {
+        todo!()
+    }
+
+    /// This run's result less each error and mismatch that `before`, the same run on the tree its change started from, finds too, and those as a result of their own: the result whole and none when this is no failed run of `before`'s stage or `before` finds none of them. A mismatch is the same by its key, since a recording made again moves its line. A run left with no error, no mismatch and nothing missing passes.
     #[must_use]
     pub fn less_inherited(&self, before: &CheckResult) -> (CheckResult, Option<CheckResult>) {
         todo!()
@@ -755,6 +810,25 @@ error: could not compile `fair-ties` (lib) due to 2 previous errors
 
     #[test]
     fn pending_run_defers_missing_coverage_enforces_disagreements_and_refuses_large_runs_whole() {
+        todo!()
+    }
+
+    fn mismatch(key: &str, line: &str) -> Mismatch {
+        todo!()
+    }
+
+    /// A failed stage run that departs by `departures`.
+    fn departed(departures: Departures, only_unsupported: bool) -> CheckResult {
+        todo!()
+    }
+
+    #[test]
+    fn a_run_less_its_mismatches_fails_by_what_else_failed_it() {
+        todo!()
+    }
+
+    #[test]
+    fn a_mismatch_that_only_moved_its_line_was_there_before() {
         todo!()
     }
 

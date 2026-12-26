@@ -294,8 +294,6 @@ jobs:
       TARGET: x86_64-unknown-linux-gnu
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - name: Install fairbanks
         run: |
           name="fairbanks-${VERSION}-${TARGET}"
@@ -310,15 +308,6 @@ jobs:
         run: fairbanks design fmt --check design
       - name: Check the design
         run: fairbanks check design
-```
-
-Keep `fetch-depth: 0`. The design check compares interfaces with the design at the point where the branch left the default branch. In a shallow checkout it cannot find that point, so it skips the comparison and can still pass.
-
-A CI checkout may not record which branch is the default, and the check then looks for `main` or `master`. If yours has another name, add this step before the checks, with your branch's name for `trunk`. Without it, the check can skip the comparison, print a note and still pass:
-
-```yaml
-      - name: Name the default branch
-        run: git remote set-head origin trunk
 ```
 
 Set `VERSION` to the release you use. To run a [check your project declares](usage.md#run-a-check), add a step such as `fairbanks check test`, with the tools that check needs.

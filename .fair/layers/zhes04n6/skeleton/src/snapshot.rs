@@ -316,7 +316,7 @@ impl<'r> Snapshot<'r> {
         todo!()
     }
 
-    /// Both tables of the three-way merge onto these files of what `theirs` changed since `base` as their rows merge, never git's lines, each that `settled` holds as it holds it: the ids table as the language brings `theirs`'s rows onto these files' ([`fair_lang::DesignFiles::ids_onto`]), so every key either side minted stays, and the ties table by [`Snapshot::ties_merged`], each link both changed otherwise between git's conflict markers, each side named by `labels`; and the tables so marked. What the tables hold where a merge does not take every file.
+    /// Both tables of the three-way merge onto these files of what `theirs` changed since `base` as their rows merge, never git's lines, each that `settled` holds as it holds it: the ids table as the language brings `theirs`'s rows onto these files' ([`fair_lang::DesignFiles::ids_onto`]), so every key either side minted stays, and the ties table by [`Snapshot::ties_merged`], each link both changed otherwise between git's conflict markers, each side named by `labels`; and the tables so marked, or left as `theirs` holds them because a line of one does not read. What the tables hold where a merge does not take every file.
     pub(crate) fn tables_merged(
         &self,
         labels: Labels,
