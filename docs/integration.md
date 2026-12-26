@@ -95,7 +95,7 @@ path = host.stdout.readline().strip()
 
 
 def call(name, **fields):
-    line = json.dumps({"protocol": 12, "call": name, **fields}) + "\n"
+    line = json.dumps({"protocol": 13, "call": name, **fields}) + "\n"
     with socket.socket(socket.AF_UNIX) as link:
         link.connect(path)
         link.sendall(line.encode())
