@@ -300,7 +300,7 @@ fn run_check(
         serde_json::to_writer(&mut out, &result).map_err(io::Error::other)?;
         writeln!(out)?;
     } else {
-        writeln!(out, "{}: {}", result.check(), result.outcome())?;
+        writeln!(out, "{}: {}", result.check(), result.what_happened())?;
         let excerpt = fair_base::Plainly(&result.excerpt()).to_string();
         if !excerpt.is_empty() {
             writeln!(out, "{excerpt}")?;

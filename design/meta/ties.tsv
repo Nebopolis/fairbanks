@@ -8366,6 +8366,7 @@ pv6cdg6g	ymc2c4be:src/evidence.rs	probe_coverage_with	carries	worker	c52179a7.2b
 pv6mjcwz	2j0w16be:src/host/crew.rs	Crew::clear	carries	worker	2f2c7511.bcb49da4
 pv6mjcwz	2j0w16be:src/host/owner.rs	Owner::ending	carries	worker	2f2c7511.71dd4348
 pvhdqrg6	8jcq4knb:src/comments.rs	COMMENTS_ROOM	carries	worker	d538a0ab.f398b0c6
+pvpvwcjw	860n9f0w:src/check.rs	CheckResult::at_limit	carries	worker
 pvpvwcjw	860n9f0w:src/check.rs	CheckResult::unran	carries	worker	272ba25b.73469a8f
 pvpvwcjw	860n9f0w:src/checks.rs	Checks::run_program	carries	worker	272ba25b.1db5f501
 pvx0mftt	ymc2c4be:src/cargo.rs	COMPILE_FAIL	carries	worker	73c08663.78cbe0e1
@@ -10234,7 +10235,6 @@ vmbt4b50	w79wcdya:tests/git.rs	a_land_whose_second_ref_fails_leaves_the_branch_a
 vmtghdzd	kp9zvjnd:src/lifting.rs	Lifting::type_ref	carries	worker	9f924f20.c599032a
 vn363wwa	8dwepmsg:src/resolve.rs	TiesAt::code_paths_of	carries	worker
 vn363wwa	8dwepmsg:tests/ties/resolve.rs	item_keys_alternate_spellings_and_fallen_same_member	tests	worker	3ca636b9.5cc7efaa	relied_on [branch:language.ties.code_paths branch:language.ties.code_paths@0.0 branch:language.ties.code_paths@0.1]: Item-key queries, Rust index edges, of_code alternate spellings, code_paths_of, nodes_at, and fallen_carries_same_member match only the intended rows and deliverables
-vn3r66b9	8gcqzn8f:src/slot.rs	Carrying::awaits_check	carries	worker	7c25daf6.534a5e48
 vn3r66b9	8gcqzn8f:src/slot.rs	Carrying::task_checked	carries	worker	7c25daf6.99e3d308
 vn3r66b9	8gcqzn8f:src/stories/mod.rs	each_asked_check_on_a_task_gets_its_own_no_verdict_retry	tests	worker	7c25daf6.e6d3417f	corner_case: two checks of one task with no verdict are each asked again once
 vn6a32rn	069ydpwm:src/reader/index.rs	CodeIndex::acts	carries	worker	32519f48.b97587a4
@@ -11926,6 +11926,7 @@ zqvhw86e	860n9f0w:src/check.rs	CheckResult::any_declared_failed	carries	worker	b
 zqvhw86e	860n9f0w:src/check.rs	CheckResult::failing	carries	worker	bc301305.429bcbff
 zqvhw86e	860n9f0w:src/check.rs	CheckResult::missing_coverage	carries	worker	bc301305.dc349894
 zqvhw86e	860n9f0w:src/check.rs	CheckResult::push_run_failure	carries	worker	bc301305.26298f51
+zqvhw86e	860n9f0w:src/check.rs	CheckResult::what_happened	carries	worker
 zqvhw86e	860n9f0w:src/check.rs	FAILING_ALL	carries	worker	bc301305.331ac7d7
 zqvhw86e	860n9f0w:src/check.rs	FailedCheck	carries	worker	bc301305.a0c7e6be
 zqvhw86e	860n9f0w:src/check.rs	Failing	carries	worker	bc301305.acbc43f7
@@ -11936,6 +11937,7 @@ zqvhw86e	860n9f0w:src/check.rs	Failing::unowned_refusals	carries	worker	bc301305
 zqvhw86e	860n9f0w:src/check.rs	NO_BLOCKS	carries	worker	bc301305.b90e40b6
 zqvhw86e	860n9f0w:src/check.rs	UnownedCheck	carries	worker	bc301305.23cd4a21
 zqvhw86e	860n9f0w:src/check.rs	UnranCheck	carries	worker	bc301305.f21eac28
+zqvhw86e	860n9f0w:src/check.rs	what_happened	carries	worker
 zqvhw86e	860n9f0w:src/check.rs	tests::each_failed_check_is_refused_however_long_or_often_said_its_errors_are	tests	worker	bc301305.ddb2a35b
 zqvhw86e	860n9f0w:src/check.rs	tests::non_passing_checks_outside_grant_no_verdict_and_unran_runs_never_pass_silently	tests	worker	bc301305.f349680d	relied_on: Each failure outside the task's files, and each run with no verdict, is said
 zqvhw86e	860n9f0w:src/check.rs	tests::pending_run_defers_missing_coverage_enforces_disagreements_and_refuses_large_runs_whole	tests	worker	bc301305.bf3ad8d6	decision: An open stage defers what is missing and never a disagreement

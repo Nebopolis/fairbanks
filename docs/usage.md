@@ -361,7 +361,7 @@ The [README](../README.md#what-it-does) introduces external orchestrators and th
 |---|---|
 | 0 | The command did its work, or the check passed. |
 | 1 | The command failed or was refused, the check failed, or the command could not write its output. |
-| 2 | The command line is not valid, or `fairbanks check` gave no verdict or could not write it. |
+| 2 | The command line is not valid, or `fairbanks check` could not finish or could not write its result. |
 
 Some commands print what they have and still exit 1, because the answer is not whole or not good:
 
@@ -373,9 +373,9 @@ Some commands print what they have and still exit 1, because the answer is not w
 | `fairbanks design reach`, `fairbanks design compare` | An edit you gave is refused. |
 | `fairbanks design verify --product` | The search stopped at its limit of 50,000 joint states. |
 
-With no verdict, you do not know yet whether the tree is good:
+A check that could not finish says what happened. You do not know yet whether the tree is good:
 
-| Why there is no verdict | What to do |
+| What happened | What to do |
 |---|---|
 | The scope names nothing in the design. | Name one real folder or node. |
 | The folder holds no design, or the project declares no check of that name. | Correct `-C` or the name. The message lists the declared checks. |

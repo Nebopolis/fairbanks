@@ -211,7 +211,7 @@ Every retry of a task has a bound:
 | Times it is blocked on upstream work | 6 | The next block makes the task stuck. |
 | Sessions in a row that end with nothing submitted | 3 | The task gets stuck, and a person decides. |
 | Sessions the host starts again on its own | 2 | The task gets stuck, and a person decides. |
-| Retries of a check that broke off with no verdict | 1 | The task gets stuck when the result is lost again. |
+| Retries of a check that ended without passing or failing | 1 | The task gets stuck when the result is lost again. |
 
 A worker's edits survive these failures, submitted or not, and the next worker of the task starts from them. When the host cannot read the edits, the task gets stuck and the worktree stays on disk.
 
@@ -332,7 +332,7 @@ After a crash, the next host reads the journal. A land with the mark is finished
 
 - Slots go out in the order of the asks.
 - A second ask for the same check on the same commit and the same files joins the first run, unless a person stopped that run. For a declared check, the ignored files it copies in must be the same too.
-- Each asker hears once. A lost thread gives "no verdict", never a pass. So does a declared check that ends because the pool stops.
+- Each asker hears once. A lost thread says that the check crashed, never that it passed. A declared check that ends because the pool stops says so.
 - When a person stops a run, those who wait hear of it within 6 seconds, even if the program goes on. The run keeps its slot until the program ends.
 
 ## Where to start reading

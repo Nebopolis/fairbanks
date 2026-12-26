@@ -151,7 +151,7 @@ Run `fairbanks check design` once more. It passes again.
 |---|---|---|
 | `passed` | 0 | The check holds. A gap may remain. |
 | `failed` | 1 | The design check found an error or a warning, the command of a declared check failed, or a check that runs `cargo` names a `Cargo.toml` that your project does not hold. |
-| no verdict | 2 | The check could not run, for example because the repository has no commit. |
+| what happened | 2 | The check neither passed nor failed. It says what happened, for example `ran out of time and was killed`. |
 
 ## Make a worktree on a feature branch
 
