@@ -720,7 +720,7 @@ std's names, each module's in the order it writes them:
 - `std.digest`: records `derived`; types `hex`; functions `parse_hex`, `hex_text`, `digits`, `short`, `strong`, `spread`, `prefix`.
 - `std.formats`: types `uuid`, `iso_time`; functions `parse_uuid`, `uuid_text`, `parse_iso_time`, `iso_time_text`.
 - `std.git`: records `commit`, `ref`, `trailer`; types `object_id`, `ref_name`, `branch`; functions `parse_object_id`, `object_id_text`, `parse_ref_name`, `ref_name_text`, `head_ref`, `parse_branch`, `branch_text`, `branch_ref`, `one_ref_per_branch`, `head_commit`, `commit_at`, `tree_of`, `ancestor`, `merge_base`, `first_parents`, `patch_id`, `switch_keeps_edits`, `two_way_checkout_keeps_edits`, `blob_id`, `trailers`, `worktree_root`, `gitdir_of`, `linked_common_dir`, `common_root`, `main_root`; effects `update_ref`, `update_refs`; components `git`.
-- `std.graph`: records `edge`; functions `next_of`, `acyclic`; computed `reach`, `topo_order`.
+- `std.graph`: records `edge`; functions `next_of`, `acyclic`, `with_edge`, `sinks`; computed `reach`, `topo_order`.
 - `std.http`: records `bodiless`, `service`, `headers`, `route`, `query`, `header`, `body`, `status`; enums `method`.
 - `std.infra`: records `node`, `connection`, `runs_on`; enums `role`.
 - `std.language`: enums `node_kind`, `discharge`, `process_event`.
