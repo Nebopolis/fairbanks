@@ -274,6 +274,13 @@ enum Looked {
     Span(Box<UnreadSpan>),
 }
 
+/// Why a read made no index of a tip's code: the indexer failed over the code tree `code`, or the tree did not read.
+#[derive(Debug)]
+struct NoIndexMade {
+    code: Option<fair_base::TreeId>,
+    error: CarryError,
+}
+
 /// What a read gave.
 #[derive(Debug)]
 enum Out {
@@ -303,10 +310,7 @@ enum Out {
         review: Option<Box<ReviewAsk>>,
     },
     Pass(Box<PassRead>),
-    Index(
-        ViewCommit,
-        Result<Option<Box<IndexMade>>, (fair_base::TreeId, CarryError)>,
-    ),
+    Index(ViewCommit, Result<Option<Box<IndexMade>>, NoIndexMade>),
     Settle(ViewCommit, Quiet),
     Under(Box<crate::under::Under>),
 }
@@ -535,12 +539,13 @@ fn run(
             Out::Pass(Box::new(read.read_pass(engine, repository, &tip)?))
         }
         ReadAsk::Index(tip) => {
-            let made = match read.index_due(repository, &tip)? {
-                Some(code) => match engine.index(repository, checks, &tip, code.clone()) {
-                    Ok(made) => Ok(Some(Box::new(made))),
-                    Err(error) => Err((code, error)),
-                },
-                None => Ok(None),
+            let failed = |code| move |error| NoIndexMade { code, error };
+            let made = match read.index_due(repository, &tip).map_err(failed(None)) {
+                Ok(Some(code)) => (engine.index(repository, checks, &tip, code.clone()))
+                    .map(|made| Some(Box::new(made)))
+                    .map_err(failed(Some(code))),
+                Ok(None) => Ok(None),
+                Err(none) => Err(none),
             };
             Out::Index(tip, made)
         }
@@ -1346,18 +1351,18 @@ impl Carrying {
         self.live.settling_asked = None;
     }
 
-    /// Takes the index a read made of `tip`, if any, and marks the tip indexed. A failing indexer emits its failure once, records an empty index for its code tree so unchanged code is not re-indexed, and still marks the tip indexed so adoption, planning, and settling proceed on syntax edges.
+    /// Takes the index a read made of `tip`, if any, and marks the tip indexed. A read that made none says why once, and still marks the tip indexed, so the results that wait are judged by the references their own crate's text shows. An indexer that failed leaves an empty index of its code tree, so the same code is not indexed again.
     fn index_taken(
         &mut self,
         next: &mut Next,
         tip: ViewCommit,
-        made: Result<Option<Box<IndexMade>>, (fair_base::TreeId, CarryError)>,
+        made: Result<Option<Box<IndexMade>>, NoIndexMade>,
     ) {
         match made {
-            Ok(Some(made)) => self.index_made(*made),
+            Ok(Some(made)) => self.index_made(Some(*made)),
             Ok(None) => {}
-            Err((code, error)) => {
-                self.index_made(IndexMade::empty(code, tip.clone()));
+            Err(NoIndexMade { code, error }) => {
+                self.index_made(code.map(|code| IndexMade::empty(code, tip.clone())));
                 next.say(Said::Failed {
                     read: ReadKind::INDEX,
                     error: fair_base::SaidFailure::of(&error),
@@ -1699,12 +1704,14 @@ fn tell(next: &mut Next, seat: Option<SeatId>, tell: Tell) {
 
 #[cfg(test)]
 mod tests {
-    use super::{ReadAsk, SlotRead};
+    use super::{NoIndexMade, ReadAsk, SlotRead};
+    use crate::error::Carried;
     use crate::job::BuildOf;
     use crate::owed::Due;
     use crate::state::StateKey;
     use crate::stories::ReadFixture;
-    use crate::{Ask, ChangeId, TaskId};
+    use crate::{Ask, CarryError, ChangeId, Next, Said, TaskId};
+    use fair_base::ReadKind;
     use fair_layer::engine::Made;
 
     fn run_ask(fixture: &ReadFixture, ask: ReadAsk) -> Vec<StateKey> {
@@ -1850,6 +1857,22 @@ mod tests {
                 expected,
             );
         }
+    }
+
+    /// A tip whose code tree does not read gets no index and is not asked for again, so no result waits on it for good.
+    #[test]
+    fn code_that_does_not_read_leaves_no_index_to_wait_for() {
+        let (mut running, _) = crate::stories::running_read_fixture();
+        let head = running.head.clone();
+        let mut next = Next::default();
+        let none = NoIndexMade {
+            code: None,
+            error: CarryError(Carried::Kept(Vec::new())),
+        };
+        (running.carrying).index_taken(&mut next, head.clone(), Err(none));
+        assert!(matches!(next.said(), [Said::Failed { read, .. }] if *read == ReadKind::INDEX));
+        assert!(running.carrying.state.index.is_none());
+        assert_eq!(running.carrying.state.work.indexed, Some(head));
     }
 
     fn check_running_asks() {

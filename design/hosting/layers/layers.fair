@@ -158,7 +158,7 @@ fn is_label(raw: text) → bool = trim(raw) ≠ "" ∧ length(split_lines(raw)) 
 
 pub interface Indexer
   op name() → Label
-  op indexes(design: Design) → bool
+  op indexes(files: set[RepoPath]) → bool
   op command(dir: path, output: path) → list[text]
   op failure(out: text, err: text) → CitedText
 

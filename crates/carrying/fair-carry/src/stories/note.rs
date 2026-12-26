@@ -554,7 +554,7 @@ impl Indexer for NoIndexer {
         fair_base::fixed!(IndexerName, "none")
     }
 
-    fn indexes(&self, _: &fair_lang::Design, _: &dyn fair_base::Files) -> bool {
+    fn indexes(&self, _: &dyn fair_base::Files) -> bool {
         true
     }
 

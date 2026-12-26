@@ -6,7 +6,7 @@
 //! that resumes the land under way, which the journal reads back unmoved, so
 //! it is built again; a deliverable the design drops removed at a land, but
 //! for what a person edited; a project adopted as it stands, its design and
-//! code read and its code indexed as often whatever its size, and its pass
+//! code read as often whatever its size, and its pass
 //! deciding what the import left; a pass over more nodes than one batch
 //! holds, which asks about them across batches and asks again about a node a
 //! round left open; a failed settle written again once; a

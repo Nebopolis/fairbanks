@@ -666,7 +666,7 @@ impl Engine {
         }
     }
 
-    /// Each target's code index of `tip`'s own tree, made by its indexer in a slot of `checks`' pool or as the engine's index source gives it, kept as blobs and keyed by `code`, the tree of the code `tip` holds. An indexer whose code the tip's design does not hold makes none.
+    /// Each target's code index of `tip`'s own tree, made by its indexer in a slot of `checks`' pool or as the engine's index source gives it, kept as blobs and keyed by `code`, the tree of the code `tip` holds. An indexer that cannot index the tip's files makes none.
     pub(crate) fn index(
         &self,
         repository: &Repository,
@@ -676,10 +676,9 @@ impl Engine {
     ) -> Result<IndexMade, CarryError> {
         let source = &self.index;
         let tree = repository.at(tip)?;
-        let at = tree.at()?;
         let mut blobs = BTreeMap::new();
         let indexers = self.layers.in_use().indexers();
-        for (name, indexer) in indexers.filter(|(_, indexer)| indexer.indexes(at.design(), &tree)) {
+        for (name, indexer) in indexers.filter(|(_, indexer)| indexer.indexes(&tree)) {
             let blob = match source {
                 IndexSource::Given(given) => match given.failure() {
                     Some(why) => {

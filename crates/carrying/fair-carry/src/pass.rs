@@ -286,9 +286,9 @@ impl Carrying {
         ends.then_some(open)
     }
 
-    /// Keeps `made`, read while the state kept no index of its code, as the code index, which plans, wakes and passes read.
-    pub(crate) fn index_made(&mut self, made: IndexMade) {
+    /// Keeps `made`, read while the state kept no index of its code, as the code index a result is judged with; none where its code did not read.
+    pub(crate) fn index_made(&mut self, made: Option<IndexMade>) {
         let state = &mut self.state;
-        *state.index.edit(&mut state.clock) = Some(made);
+        *state.index.edit(&mut state.clock) = made;
     }
 }

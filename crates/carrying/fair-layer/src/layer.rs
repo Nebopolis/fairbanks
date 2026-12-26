@@ -322,7 +322,7 @@ pub trait Decides<S>: Send + Sync {
     /// What a pass over `over` decides with no worker, written into `out`, the batches it leaves and the nodes it asks batches about.
     ///
     /// # Errors
-    /// A file, the index or the history does not read.
+    /// A file or the history does not read.
     fn pass(
         &self,
         over: &Over<'_>,
@@ -407,7 +407,7 @@ pub trait RunsTasks<S>: Send + Sync {
     /// What each unit of `facts.units` needs from the change's other tasks, and gives them beyond the content of its outputs, which the engine gives for every unit: tasks that write one output already run in turn.
     ///
     /// # Errors
-    /// A file or the index does not read.
+    /// A file does not read.
     fn order(
         &self,
         over: &Over<'_>,

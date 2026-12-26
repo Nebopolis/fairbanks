@@ -70,8 +70,8 @@ pub trait Indexer: Send + Sync {
     /// The tool's name, as a status names it.
     fn name(&self) -> IndexerName;
 
-    /// Whether a tree whose design is `design` and files are `files` has code a layer reads this index of. The engine runs it for no other tree.
-    fn indexes(&self, design: &Design, files: &dyn Files) -> bool;
+    /// Whether the tool can index a tree whose files are `files`. The engine runs it for no other tree.
+    fn indexes(&self, files: &dyn Files) -> bool;
 
     /// The program and arguments that index the checkout at `dir` into the file `output`; the check runner sets where it runs and its environment.
     fn command(&self, dir: &Path, output: &Path) -> Command;
