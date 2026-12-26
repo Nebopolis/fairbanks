@@ -2536,8 +2536,8 @@
 70cnn4j8	tr36305j:src/part.rs	joined	carries	worker	c27b608f.d3926347
 70dsc0cf	x72v04bd:src/app/design.rs	ProbeOptions	carries	worker	96f51a81.cc0ff3eb
 70dsc0cf	x72v04bd:src/app/design.rs	VerifyOptions	carries	worker	96f51a81.f2b690e9
-70dsc0cf	0w69yk7s:Verify traces and probes		page	worker
 70dsc0cf	x72v04bd:tests/world_probes.rs	explicit_directory_replaces_the_declared_directories	tests	worker	96f51a81.8b0a2319	relied_on: A probe folder given on the command line runs its probes alone
+70dsc0cf	0w69yk7s:Verify traces and probes		page	worker
 70f3etat	x72v04bd:src/app/told.rs	Told	carries	worker	6e3ae34c.5f490c1b
 70f3etat	x72v04bd:src/app/told.rs	Told::done	carries	worker	6e3ae34c.d581e889
 70f3etat	x72v04bd:src/app/told.rs	Told::over	carries	worker	6e3ae34c.47a2f282
@@ -3607,10 +3607,10 @@
 9jpd7khf	860n9f0w:src/checks.rs	Running	carries	worker	4c9badd8.8c77782f
 9jpd7khf	860n9f0w:src/checks.rs	Running::run	carries	worker	4c9badd8.762a05a5
 9jpd7khf	860n9f0w:src/checks.rs	on_thread	carries	worker	4c9badd8.45f82f17
-9jpd7khf	tzxwrxch:One result for each check		page	worker
 9jpd7khf	860n9f0w:src/checks.rs	tests::a_stopped_check_whose_program_goes_on_still_ends_for_who_waits_on_it	tests	worker	4c9badd8.6a05d823	relied_on: A stop is heard though the program goes on
 9jpd7khf	860n9f0w:src/checks.rs	tests::checks_take_a_slot_in_the_order_they_asked_and_one_that_waits_for_it_can_be_stopped	tests	worker	4c9badd8.eae9dbc5	relied_on: Slots go in the order of the asks, and a waiting run can be stopped
 9jpd7khf	860n9f0w:src/checks.rs	tests::reasking_a_check_between_ended_and_running_drop_keeps_the_new_run_and_its_verdict	tests	worker	4c9badd8.3515b8fe	corner_case: An ask while the last run of it is ending gets a run of its own and hears it
+9jpd7khf	tzxwrxch:One result for each check		page	worker
 9jxcfrf6	8gcqzn8f:src/same.rs	is_said	carries	worker	5e8289be.afc14a04
 9jy7zqj5	tnxt17yg:src/engine.rs	StageAt::pass	carries	worker	9a6ac063.6784788e
 9m3h9q2c	8gcqzn8f:src/slot.rs	Decided::made_by	carries	worker	bca8f812.933f82b2
@@ -3695,8 +3695,8 @@
 9wnyyzew	zhes04n6:src/journal.rs	Writer::moved_after_all	carries	worker	73636c1b.ebd2e6df
 9wnyyzew	zhes04n6:src/journal.rs	Writer::moved_already	carries	worker	73636c1b.dba7637d
 9wnyyzew	zhes04n6:src/layouts/tooled.rs	Local::rest_moved	carries	worker	73636c1b.83b0b1ca
-9wnyyzew	tzxwrxch:A journal of each land		page	worker
 9wnyyzew	zhes04n6:src/tests.rs	a_land_whose_host_ended_between_its_refs_is_read_back_as_landed_with_the_rest_moved	tests	worker	73636c1b.2706cf1e
+9wnyyzew	tzxwrxch:A journal of each land		page	worker
 9wznadkm	g2evpbnd:src/verdict.rs	negative_verdict	carries	worker	f9888745.170c1175
 9wznadkm	g2evpbnd:src/verdict.rs	obligation_verdict	carries	worker	f9888745.a6a5ad4e
 9wznadkm	g2evpbnd:src/verdict.rs	vector_verdict	carries	worker	f9888745.a1fc6537
@@ -4192,8 +4192,8 @@ b3hbwq3z	mcc138rk:src/plan.rs	Plan::works	carries	worker	ea678034.80fe9a86
 b3hbwq3z	mcc138rk:src/plan.rs	PlanRead	carries	worker	ea678034.f849cf2b
 b3hbwq3z	mcc138rk:src/plan.rs	PlanTiles	carries	worker	ea678034.a4ed12e5
 b3hbwq3z	mcc138rk:src/plan.rs	build_tile_indices	carries	worker	ea678034.23031007
-b3hbwq3z	tzxwrxch:Plans and tasks		page	worker
 b3hbwq3z	mcc138rk:src/plan.rs	tests::of_works_populates_auditing_stages_and_consolidator_respects_upstream_audit	tests	worker	ea678034.372ce429	relied_on: a pass's plan audits as a change's does
+b3hbwq3z	tzxwrxch:Plans and tasks		page	worker
 b3jv1kfx	tnxt17yg:src/layer.rs	Decides	carries	worker	e60307b8.804e394d
 b3kax6g1	hbbf71wb:src/document.rs	BACK_RULES	carries	worker	515a46d4.3bf83657
 b3kax6g1	hbbf71wb:src/document.rs	DOC_CRAFT_RULES	carries	worker	515a46d4.e91643a7
@@ -4397,9 +4397,9 @@ bndkdq5w	zhes04n6:src/lib.rs	ProjectFailed	carries	worker	24f54243.152274b6
 bndkdq5w	zhes04n6:src/lib.rs	Wanted	carries	worker	24f54243.a35602e1
 bndys65q	069ydpwm:src/reader/items.rs	StrippedComments	carries	worker	7d25877b.a47ec5d9
 bnkf3r4x	zhes04n6:src/layouts/tooled.rs	Local::finish	carries	worker	a9fb417a.a764f168
-bnp0vzzx	0w69yk7s:Run a check		page	worker
 bnp0vzzx	x72v04bd:tests/check.rs	a_person_reads_every_finding_in_text_and_in_json	tests	worker	c63c1d6f.c2f10bb8	relied_on: Without cut, the text and the JSON hold every finding
 bnp0vzzx	x72v04bd:tests/check.rs	cut_prints_the_head_and_tail_of_the_findings_with_what_it_left_out	tests	worker	c63c1d6f.346da796	relied_on: The verdict line comes first, and a cut run keeps the first and last findings
+bnp0vzzx	0w69yk7s:Run a check		page	worker
 bnp7h7t4	tnxt17yg:src/over.rs	Over::design	carries	worker	de58fdf4.8a20a643
 bntzgxz1	8gcqzn8f:src/designing.rs	batches	carries	worker	e78cfdfb.1a9cd429
 bp1gnn8x	8jcq4knb:src/bodies.rs	<BodiesLayer as Layer>::at_land	carries	worker	ef8bfad8.81032977
@@ -4809,8 +4809,8 @@ crm0p2s3	860n9f0w:src/check.rs	Excerpt	carries	worker	1051cd4e.30e7a309
 crm0p2s3	860n9f0w:src/check.rs	excerpt	carries	worker	1051cd4e.0d4e32e6
 crm0p2s3	860n9f0w:src/check.rs	has_excerpt_cut_marker	carries	worker	1051cd4e.bc881210
 crppzrfj	8dwepmsg:src/follow.rs	FileState::source_item	carries	worker	8391201d.8ec04b4c
-crrx3hqv	tr36305j		none	worker		states what the rule over every cut promises, which no one item decides
 crrx3hqv	tr36305j:tests/cut.rs	joining_a_gap_with_an_empty_part_leaves_the_empty_part_out	tests	worker	a2709dbf.62752a90	corner_case: a part with no leaf lies in the gap a tile takes in
+crrx3hqv	tr36305j		none	worker		states what the rule over every cut promises, which no one item decides
 crxbfrry	tnxt17yg:src/engine.rs	<Shaped as StageAt>::owes	carries	worker	aa2ebf6c.c7a51fc2
 crxbfrry	tnxt17yg:src/engine.rs	StageAt::owes	carries	worker	aa2ebf6c.dadd7199
 crxbfrry	tnxt17yg:src/layer.rs	Layer::owes	carries	worker	aa2ebf6c.f7dd5cb0
@@ -7790,7 +7790,6 @@ mt3s3h44	860n9f0w:src/on.rs	CheckOn::primary_cargo_deliverable	carries	worker	a9
 mt3s3h44	860n9f0w:src/on.rs	tests::closed_covered_resolves_worker_shorthands_in_multi_crate_repo	tests	worker	a97ee11c.35b9b469	corner_case: A short name finds the one crate the task's grant covers
 mtcgg9h5	tnxt17yg:src/task.rs	Steps::judgement	carries	worker	76700c23.691abb28
 mteh4xxz	w79wcdya:src/land.rs	GitWriter::land	carries	worker	79a681da.22a20d1f
-mttcd424	8dwepmsg:src/follow.rs	Span::same_code_once	carries	worker	636049bf.ec609863
 mttcd424	8dwepmsg:src/follow.rs	is_alike	carries	worker	636049bf.7a975b84
 mttcd424	8dwepmsg:src/follow.rs	is_same_code	carries	worker	636049bf.978b9f22
 mva8t28x	w79wcdya:src/open.rs	Git::checkout	carries	worker	82edb032.c52654b2
@@ -7912,10 +7911,7 @@ n4er1v2r	kp9zvjnd:src/heads.rs	SelfParam::of	carries	worker	1bcf7a50.d1371f64
 n4er1v2r	kp9zvjnd:src/heads.rs	SelfParam::written	carries	worker	1bcf7a50.66a26819
 n4k2qdv9	8gcqzn8f:src/task.rs	CHECK_RETRIES	carries	worker	52733a30.c0c3b32b
 n4kp0njq	2j0w16be:src/host/store.rs	COMPACT_AT	carries	worker	8b1f2ad9.1911f20e
-n4naewfw	8dwepmsg:src/follow.rs	Owners	carries	worker	ce5689af.2f9d49ee
 n4naewfw	8dwepmsg:src/follow.rs	Span::matched_item_target	carries	worker	ce5689af.2e74346f
-n4naewfw	8dwepmsg:src/follow.rs	Span::owner_of	carries	worker	ce5689af.29be6371
-n4naewfw	8dwepmsg:src/follow.rs	owners_of	carries	worker	ce5689af.bd75b133
 n4r36c8v	waqsy26z:src/lib.rs	Implements	carries	worker	d74e4286.46bd31f2
 n5fx8x4j	8gcqzn8f:src/mismatch.rs	Held::ask	carries	worker	76795ec4.6515f402
 n5myqxre	ymc2c4be:src/placed.rs	PlacedSnapshots::diff	carries	worker	9ee5ecff.e64eb7dd
@@ -10910,9 +10906,9 @@ wydy3fz8	8dwepmsg:src/ties/mod.rs	TiesTable	carries	worker	9cf95520.d9f54c3f
 wydy3fz8	8dwepmsg:src/ties/mod.rs	TiesTable::entries	carries	worker	9cf95520.e5724c47
 wydy3fz8	8dwepmsg:src/ties/mod.rs	TiesTable::page_rows	carries	worker	9cf95520.0c2f409b
 wydy3fz8	8dwepmsg:src/ties/mod.rs	TiesTable::unread	carries	worker	9cf95520.d76d4d06
-wydy3fz8	tzxwrxch:The ties table		page	worker
 wydy3fz8	8dwepmsg:src/ties/mod.rs		places	worker
 wydy3fz8	8dwepmsg:tests/ties/format.rs	unread_and_repeated_rows_stay_anchored_and_report_exact_lines	tests	worker	9cf95520.8e50b8ae	corner_case [opaque:language.ties.TiesTable]: Leading, trailing, and unsorted malformed lines stay anchored, repeated rows stay out of entries without stealing unread anchors, and malformed rows report TiesCode::Unread at exact 1-based line numbers
+wydy3fz8	tzxwrxch:The ties table		page	worker
 wyf01hkn	zhes04n6:src/writer.rs	Writer::delete_job_refs	carries	worker	1c99e1cd.e9127d1d
 wyggk8c1	8dwepmsg:src/follow.rs	Span::matched_item_target	carries	worker	5e4fbeac.2e74346f
 wypf1sw1	fyqyefp0:src/calls.rs	Connection::with_caller	carries	worker	adf81851.6869b91b
@@ -11014,9 +11010,9 @@ x7xfy9rt	x72v04bd:src/app/run.rs	answer_line	carries	worker	bafa5cf5.49944482
 x7xfy9rt	x72v04bd:src/app/run.rs	main	carries	worker	bafa5cf5.0fdcbb23
 x7xfy9rt	x72v04bd:src/main.rs	ALLOCATOR	carries	worker	bafa5cf5.367d2b64
 x7xfy9rt	x72v04bd:src/main.rs	main	carries	worker	bafa5cf5.614322e7
-x7xfy9rt	0w69yk7s:Exit codes		page	worker
 x7xfy9rt	x72v04bd:tests/check.rs	plugin_protocol_mismatch_refuses_to_run	tests	worker	bafa5cf5.5d4139f0	relied_on: A plugin of another protocol version ends every command before it runs
 x7xfy9rt	x72v04bd:tests/no_design.rs	an_output_that_cannot_be_written_fails_with_its_own_code	tests	worker	bafa5cf5.7000cb70
+x7xfy9rt	0w69yk7s:Exit codes		page	worker
 x8078j2x	g2evpbnd:src/adapters.rs	judge_one_adapter	carries	worker	d7b99e7d.28ae3da8
 x8078j2x	g2evpbnd:src/adapters.rs	read_output_text	carries	worker	d7b99e7d.e6c8d56c
 x8078j2x	g2evpbnd:src/verdict.rs	fault_verdict	carries	worker	d7b99e7d.ce557911
@@ -11147,8 +11143,8 @@ xk5h2009	tnxt17yg:src/rows.rs	TiesOf::untie_code	carries	worker	ce5ecde8.f547ce1
 xk9thxnr	w79wcdya:src/checkout.rs	GitWriter::switch	carries	worker	c46ef8b6.77100af1
 xkw4jx7k	8dwepmsg:src/follow.rs	unpaired_items	carries	worker	11273fa3.46289a86
 xmdwpzqb	fyqyefp0:src/ids.rs	SlotId	carries	worker	2c85802a.45aeb095
-xmdwpzqb	wpbyxfje:Drive work slots		page	worker
 xmdwpzqb	fyqyefp0:src/socket.rs	served::bind_at_and_connect_at_roundtrip_external_slot_calls	tests	worker	2c85802a.40dfc525	relied_on: poll, bind and unbind cross an explicit socket
+xmdwpzqb	wpbyxfje:Drive work slots		page	worker
 xmfh4d86	8gcqzn8f:src/change.rs	Ask	carries	worker	1a279345.4c24f1f0
 xmfh4d86	8gcqzn8f:src/change.rs	Ask::as_fix	carries	worker	1a279345.2c56d3ae
 xmfh4d86	8gcqzn8f:src/change.rs	Ask::edits	carries	worker	1a279345.12707375
@@ -11247,8 +11243,8 @@ xwgn14e9	fyqyefp0:src/socket.rs	HostSocket::at	carries	worker	7fb64656.709689e0
 xwgn14e9	fyqyefp0:src/socket.rs	HostSocket::at_path	carries	worker	7fb64656.3cbb844c
 xwgn14e9	fyqyefp0:src/socket.rs	SHORT_PREFIX	carries	worker	7fb64656.368553b4
 xwgn14e9	fyqyefp0:src/socket.rs	SOCKET	carries	worker	7fb64656.a3d47f27
-xwgn14e9	wpbyxfje:Reach or serve a host		page	worker
 xwgn14e9	fyqyefp0:src/socket.rs	served::connect_via_symlinked_deep_checkout_reaches_short_socket	tests	worker	7fb64656.4758d55a	corner_case: a checkout reached through a link has the same socket
+xwgn14e9	wpbyxfje:Reach or serve a host		page	worker
 xwk0pj1d	zt6b4zvv:src/tools.rs	<CallArguments as CallReader>::Carry	carries	worker	eec9c440.0da25380
 xwk0pj1d	zt6b4zvv:src/tools.rs	<CallArguments as CallReader>::read	carries	worker	eec9c440.f1010571
 xwk0pj1d	zt6b4zvv:src/tools.rs	CallArguments	carries	worker	eec9c440.755b779c
@@ -11532,8 +11528,8 @@ ydm3286e	w79wcdya:src/names.rs	RefStep::numbered	carries	worker	56b98f59.4e365f2
 ydmygkq4	gca7t70w:src/claim.rs	<Claim as Drop>::drop	carries	worker	a2fa69f6.a4376ac2
 ydmygkq4	gca7t70w:src/claim.rs	mark_claim	carries	worker
 ydmygkq4	gca7t70w:src/claim.rs	take_claim	carries	worker
-ydmygkq4	tzxwrxch:One claim on a checkout		page	worker
 ydmygkq4	gca7t70w:tests/checkout.rs	one_process_holds_a_checkouts_claim_which_says_when_it_restarts_and_frees_on_drop	tests	worker	a2fa69f6.fada8293	relied_on: a second take finds the claim held, a mark says the holder restarts, and a dropped claim can be taken again
+ydmygkq4	tzxwrxch:One claim on a checkout		page	worker
 ye5a6k5d	x72v04bd:src/app/design.rs	files_read	carries	worker	73225a0c.4390f5f2
 ye5a6k5d	x72v04bd:src/app/design.rs	fmt	carries	worker	73225a0c.337d9ee2
 ye5a6k5d	x72v04bd:tests/fmt.rs	a_check_names_the_rows_in_doubt_beside_the_files_it_would_change	tests	worker	73225a0c.6cc143e8
