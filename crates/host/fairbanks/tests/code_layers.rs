@@ -3585,6 +3585,56 @@ fn a_fresh_start_with_no_record_and_no_copy_adopts_tied_code_with_no_worker() {
     assert_eq!(repo.read(copy), stubbed);
 }
 
+/// A job started fresh on a design that changed since its rows were stamped starts no worker for the nodes someone compared with their code, and stamps their rows, whether or not a carry record came with the code. For nodes nobody compared, it asks for the bodies.
+#[test]
+fn a_fresh_start_starts_no_worker_for_a_changed_node_someone_compared() {
+    let backend = FakeBackend::new();
+    let (carried, host, _) = carried("compared-carried", &backend);
+    drop(host);
+    for (name, recorded) in [("compared-record", true), ("compared-adopted", false)] {
+        let started = |compared: &[&str]| {
+            let name = format!("{name}-{}", compared.len());
+            let repo = fresh_from(&carried, &name, &|path, text| {
+                let shared = path == ".fair/carry" || path.starts_with(".fair/layers/");
+                match path {
+                    "design/items.fair" => Some(rule_changed()),
+                    _ => (recorded || !shared).then_some(text),
+                }
+            });
+            // An ids table behind the design would have the host follow it as a person's edit.
+            design(&repo, &["fmt", "design"]);
+            for node in compared {
+                confirm(&repo, node);
+            }
+            repo.git(&["add", "design"]);
+            repo.git(&["commit", "-qm", "Leave the design as its commands do"]);
+            let backend = FakeBackend::new();
+            let host = repo.start(&backend);
+            host.poke();
+            host.arc().drained();
+            (repo, backend, host)
+        };
+
+        let (_repo, _, host) = started(&[]);
+        assert_eq!(bodies_asked(&host).as_deref(), Some("carry"), "{name}");
+
+        // `fits` carries both.
+        let (repo, backend, host) = started(&["r_bounded", "count"]);
+        finish_comments(&host, &repo, &backend);
+        let subjects = repo.git(&["log", "--format=%s"]);
+        let slot = host.status(calls::Status {}).slot;
+        assert_eq!(
+            (slot.change, slot.stale),
+            (None, Vec::new()),
+            "{name}: {subjects}"
+        );
+        for layer in ["module_map", "skeleton", "bodies"] {
+            let workers = common::workers_of(&host, &backend, layer).len();
+            assert_eq!(workers, 0, "{name}, {layer}: {subjects}");
+        }
+    }
+}
+
 /// A job started fresh with no carry record that reads, on a tip where the item that carries the placed node `item` is gone from its copy and its code, carries that file's skeleton and bodies. An import only reads code, so it cannot add the item, and the look does not ask for one of that file again and again.
 #[test]
 fn a_fresh_start_with_no_record_carries_a_file_that_lacks_a_placed_nodes_item() {
@@ -3772,10 +3822,14 @@ fn rule_change_planned(name: &str, backend: &FakeBackend) -> (Repo, TestHost, Se
 
 /// Confirms `node` in the checkout as a person's `design confirm` does.
 fn confirm(repo: &Repo, node: &str) {
+    design(repo, &["confirm", "design", node]);
+}
+
+/// Runs `fairbanks design` with `words` in the checkout.
+fn design(repo: &Repo, words: &[&str]) {
     let mut run = std::process::Command::new(env!("CARGO_BIN_EXE_fairbanks"));
-    run.current_dir(&repo.0)
-        .args(["design", "confirm", "design", node]);
-    assert!(common::ran(run).succeeded(), "confirm {node}");
+    run.current_dir(&repo.0).arg("design").args(words);
+    assert!(common::ran(run).succeeded(), "design {words:?}");
 }
 
 /// The direction of the bodies task a look plans, if it plans one.
