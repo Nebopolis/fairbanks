@@ -475,6 +475,14 @@ impl CheckResult {
         self.call.check()
     }
 
+    /// It as the answer for what `on` is the digest of.
+    pub(crate) fn on(self, on: Digest) -> CheckResult {
+        CheckResult {
+            on: Some(on),
+            ..self
+        }
+    }
+
     pub(crate) fn with_definition(mut self, definition: &[u8]) -> Self {
         self.definition = format!("{}-{}", self.check(), Digest::of(definition))
             .parse()

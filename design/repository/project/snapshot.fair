@@ -25,6 +25,13 @@ pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where 
         )
       )
     )
+  pub op is_same_beside_shared(self, was: Snapshot) → bool = (
+    was.with(shared_files_of(was, self)).tree = self.tree
+  )
+    rule no_file_differs_beside_the_shared_folder must then (
+      ∀ path ∈ RepoPath
+      · result ∧ ¬ in_dir(shared_folder, path) ⇒ lookup(self.files, path) = lookup(was.files, path)
+    )
   pub op at(self) → ProjectAt
     rule at_reads_the_same_settings must then (
       match self.settings() | Result.ok { @value } → result.settings = value | _ → true
@@ -279,6 +286,17 @@ fn changed_whole(base: Snapshot, theirs: Snapshot) → TreeEdit ∈ TreeEdit whe
     | false → (
       lookup(self.puts, path) = lookup(theirs.files, path)
       ∧ (path ∈ self.removes ⇔ lookup(theirs.files, path) = none)
+    )
+  )
+)
+fn shared_files_of(was: Snapshot, now: Snapshot) → TreeEdit ∈ TreeEdit where (
+  ∀ path ∈ RepoPath
+  · (
+    match in_dir(shared_folder, path)
+    | false → path ∉ sets.keys(self.puts) ∪ self.removes
+    | true → (
+      lookup(self.puts, path) = lookup(now.files, path)
+      ∧ (path ∈ self.removes ⇔ lookup(now.files, path) = none ∧ lookup(was.files, path) ≠ none)
     )
   )
 )
