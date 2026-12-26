@@ -109,6 +109,18 @@ fn comparing(host: &Host<'_>) -> (Vec<fair_base::NodeKey>, TaskStart) {
     (asked.keys().copied().collect(), start)
 }
 
+/// Whether the brief of `start` has nodes to compare in full, and nodes of which it asks only whether they are true.
+fn looks_for_what_is_open(host: &Host<'_>, start: &TaskStart) -> (bool, bool) {
+    let brief = (host.carrying)
+        .brief(&host.story.engine, &host.story.repo, start.task)
+        .unwrap();
+    let says = |asked: &str| brief.as_str().contains(asked);
+    (
+        says("Compare each of these nodes with its code"),
+        says("Say of each only whether what it states now is true of its code"),
+    )
+}
+
 /// `start`'s worker hands back the source's design saying `design`, or nothing written.
 fn answer(host: &mut Host<'_>, start: &TaskStart, design: Option<&str>) -> Verdict {
     let diff = design.map_or_else(Diff::new, |text| {
@@ -169,6 +181,7 @@ fn a_node_whose_code_changed_is_compared_and_corrected_and_another_worker_compar
     run(&mut host, note::StoryLayer::Link);
     let (asked, start) = comparing(&host);
     assert!(asked.contains(&story.node("next")), "{asked:?}");
+    assert_eq!(looks_for_what_is_open(&host, &start), (true, false));
     let verdict = answer(&mut host, &start, Some(&next_is("of_size + 2")));
     assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
 
@@ -178,6 +191,7 @@ fn a_node_whose_code_changed_is_compared_and_corrected_and_another_worker_compar
     let (asked, again) = comparing(&host);
     assert_eq!(asked, [story.node("next")]);
     assert_ne!(again.seat, start.seat);
+    assert_eq!(looks_for_what_is_open(&host, &again), (false, true));
     let verdict = answer(&mut host, &again, None);
     assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
     assert_eq!(due(&story, "next"), None);

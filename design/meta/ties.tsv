@@ -1248,6 +1248,8 @@
 30hdqe7f	860n9f0w:src/checks.rs	Checks::standing	carries	worker	c6de9668.289f8b9e
 30hdqe7f	860n9f0w:src/checks.rs	usual_bound	carries	worker	c6de9668.10e6edc6
 30r76m12	tnxt17yg:src/stated.rs	read	carries	worker	174c1bff.9d4642c9
+30vs5xm5	tnxt17yg:src/pass.rs	FIRST_LOOK	carries	worker
+30vs5xm5	tnxt17yg:src/pass.rs	SECOND_LOOK	carries	worker
 310tr9q0	tnxt17yg:src/engine.rs	KindInUse::check	carries	worker	e63a1f80.8edf1fa5
 3182nmwv	8dwepmsg:src/tie.rs	parse_ties	carries	worker	1753c330.5bc5b2b7
 3182nmwv	8dwepmsg:tests/ties/format.rs	unread_and_repeated_rows_stay_anchored_and_report_exact_lines	tests	worker	1753c330.8e50b8ae	corner_case [branch:language.ties.line_read@0.0 branch:language.ties.line_read@0.1]: Leading, trailing, and unsorted malformed lines stay anchored, repeated rows stay out of entries without stealing unread anchors, and malformed rows report TiesCode::Unread at exact 1-based line numbers
@@ -3220,6 +3222,7 @@
 7qnrp19c	069ydpwm:src/reader/symbol.rs	strip_std_root	carries	worker	38a88910.40ee34cc
 7qnrp19c	069ydpwm:src/reader/symbol.rs	trait_paths_compatible	carries	worker	38a88910.cd332fab
 7qnrp19c	069ydpwm:src/reader/symbol.rs	symbol_fit_matches_compatible_trait_paths_without_conflicting_qualifiers_or_inverting_ends	tests	worker	38a88910.1cb7ab9f	decision: a shorter trait path fits and two different qualifiers never do
+7qts423q	8gcqzn8f:src/designing.rs	DesignRun::before	carries	worker
 7qzqqtgq	8jcq4knb:src/kinds.rs	SkeletonClass	carries	worker	f3c6f8aa.8ccdcb40
 7r5xkan7	hbbf71wb:src/mermaid.rs	validate_one_block	carries	worker	cfc9811f.3140bde8
 7r6sppyy	069ydpwm:src/reader/read.rs	ReadItem::rust_path	carries	worker	77a8d8e2.03e26083
@@ -3412,6 +3415,10 @@
 83geqvr6	hbbf71wb		none	worker		No item of this crate declares this rule. The code it checks is DocLayout::owner in src/layout.rs.
 83gx3hqw	jyb6kyhk:src/rows.rs	Rows::written_over	carries	worker	60f6b997.5fe02066
 83gx3hqw	jyb6kyhk:src/rows.rs	kinds::HAND_EDIT	carries	worker	60f6b997.5d52dbf3
+83t896j3	tnxt17yg:src/pass.rs	AskedBefore	carries	worker
+83t896j3	tnxt17yg:src/pass.rs	FIRST_LOOK	carries	worker
+83t896j3	tnxt17yg:src/pass.rs	SECOND_LOOK	carries	worker
+83t896j3	tnxt17yg:src/pass.rs	comparisons	carries	worker
 84g3f4vk	860n9f0w:src/call.rs	<CheckCall as TryFrom<CallWords>>::Error	carries	worker	eb42e980.879a3105
 84g3f4vk	860n9f0w:src/call.rs	<CheckCall as TryFrom<CallWords>>::try_from	carries	worker	eb42e980.810c16dc
 84g3f4vk	860n9f0w:src/call.rs	<CheckCall as serde::Deserialize<'de>>::deserialize	carries	worker	eb42e980.2ced9c33
@@ -4226,7 +4233,7 @@ a0gjb73z	8dwepmsg:src/ties/merge.rs	TiesTable::with_rows_it_may_hold	carries	wor
 a0t8bp23	jyb6kyhk:src/rows.rs	Rows::for_range	carries	worker	7755e8ed.5572d232
 a0ttq5rf	w79wcdya:src/names.rs	PathRule::file	carries	worker	48a72a4c.74061249
 a0zk070h	tnxt17yg:src/words.rs	LayerWords	carries	worker	0a27f0e6.4ccb4f6c
-a15egx64	8gcqzn8f:src/designing.rs	DesignRun::spent	carries	worker	3a4474af.988f0acd
+a15egx64	8gcqzn8f:src/designing.rs	DesignRun::before	carries	worker
 a1cbrx0g	ymc2c4be:src/evidence.rs	summarize_mutants	carries	worker	4eacf842.3a8fc210
 a1he8j39	8dwepmsg:src/follow.rs	Span::place	carries	worker	ce7e297a.cc491491
 a1he8j39	8dwepmsg:tests/ties/follow.rs	follow_skips_untouched_files_and_handles_file_vs_io_errors	tests	worker	ce7e297a.cf5fdbba	decision [rule:language.ties.step.r_only_code_that_a_change_touched_goes@0.1]: An empty commit span moves nothing, asks nothing and reads no file
@@ -4742,6 +4749,8 @@ b1y1gfkq	q5t6hh3c:src/fake.rs	FakeWorktrees	carries	worker	d66e7eaf.a087a7e0
 b2j8sj7f	q5t6hh3c:src/sessions/serve.rs	Sessions::place	carries	worker	4b7dd903.98ff14b7
 b2mm6k6s	mcc138rk:src/plan.rs	Plan::joinable	carries	worker	065e0316.e2416cc4
 b2qw1gyt	zt6b4zvv:src/feed.rs	worker	carries	worker	73bfbb49.a5715500
+b2va73ed	tnxt17yg:src/pass.rs	comparisons	carries	worker
+b2va73ed	tnxt17yg:src/pass.rs	with_code	carries	worker
 b2wm65bk	jyb6kyhk:src/works.rs	Works::stood	carries	worker	c3ae27e0.7a382554
 b2wm65bk	jyb6kyhk:src/works.rs	lies_found	carries	worker	c3ae27e0.38059419
 b3204h5p	jyb6kyhk:src/works.rs	Works::adopted	carries	worker	061c74f7.93b90cee
@@ -10545,7 +10554,7 @@ rwkp8hsk	860n9f0w:src/error.rs	RunError	carries	worker	848d87fa.5dc86ac5
 rwkp8hsk	860n9f0w:src/error.rs	RunError::file	carries	worker	848d87fa.b3408055
 rwkp8hsk	860n9f0w:src/error.rs	RunFault	carries	worker	848d87fa.5505fe42
 rwkp8hsk	860n9f0w:src/error.rs	io	carries	worker	848d87fa.ecedc4dd
-rwm6ngp9	8gcqzn8f:src/designing.rs	DesignRun::spent	carries	worker	69b3223c.988f0acd
+rwm6ngp9	8gcqzn8f:src/designing.rs	DesignRun::before	carries	worker
 rwm6ngp9	8gcqzn8f:src/designing.rs	most_asks	carries	worker	69b3223c.e0103ceb
 rwq3tpqf	w79wcdya:src/store.rs	Objects	carries	worker	9b5052b0.650c06c8
 rwxepaxm	8dwepmsg:src/tie.rs	parse_statement_names	carries	worker	8ded1f01.b894cb73
@@ -13631,6 +13640,8 @@ zpktg7xr	8dwepmsg:tests/ties/format.rs	empty_v1_upgrade_and_invalid_table_texts	
 zpv965rp	mcc138rk:src/plan.rs	Plan::unit_isolates_in_tile	carries	worker	c9f86c25.50bd3f64
 zpw2jezf	069ydpwm:src/reader/items.rs	SourceComment	carries	worker	d60a3278.39206c7e
 zpwvrqas	zt6b4zvv:src/restart.rs	CHECK_BOUND	carries	worker	4f154dea.5d8a1ee4
+zq7hbt6p	8gcqzn8f:src/designing.rs	DesignRun::before	carries	worker
+zq7hbt6p	8gcqzn8f:src/stories/designing.rs	a_node_whose_code_changed_is_compared_and_corrected_and_another_worker_compares_the_correction	tests	worker
 zqjnn9dk	tnxt17yg:src/writing.rs	OpensRows	carries	worker	89c71f1f.5cb9cf96
 zqkqyjtg	zhes04n6:src/journal.rs	Refs	carries	worker	53392085.a75aa977
 zqkqyjtg	zhes04n6:src/journal.rs	Refs::all	carries	worker	53392085.1f1fb4c0
