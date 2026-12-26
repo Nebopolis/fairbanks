@@ -2215,8 +2215,25 @@ pub(crate) const FORBIDDEN_ORACLE_LEAK_TOKENS: &[&str] = &[
     "# fair-trace 1",
 ];
 
+/// The verification-oracle tokens that `text` holds.
+pub(crate) fn oracle_words(text: &str) -> impl Iterator<Item = &'static str> {
+    (FORBIDDEN_ORACLE_LEAK_TOKENS.iter().copied()).filter(move |token| text.contains(token))
+}
+
+/// The verification-oracle tokens that the file `path` of `files` holds; none where it has no text.
+fn oracle_words_at(
+    files: &dyn fair_base::Files,
+    path: &RepoPath,
+) -> Result<BTreeSet<&'static str>, LayerError> {
+    let text = (files.read_as::<fair_code::SourceText>(path)?).present();
+    let text = text.ok().flatten();
+    Ok((text.iter())
+        .flat_map(|text| oracle_words(&text.0))
+        .collect())
+}
+
 /// Protects test-first Stage 4 unit tests inside `<crate>/src/` from deletion by `bodies` and
-/// blocks `.fair` verification-oracle tokens from leaking into checked-in crate files.
+/// blocks `.fair` verification-oracle tokens from leaking into checked-in crate files. A token that a file held before the task is not refused, except where the task writes the file fresh.
 fn refuse_dropped_stage4_tests_and_fair_leakage(
     task: &TaskOver<'_, Crate>,
     offered: &Offered<'_>,
@@ -2239,22 +2256,19 @@ fn refuse_dropped_stage4_tests_and_fair_leakage(
         if !is_src_rs && !is_manifest {
             continue;
         }
-        let text = (offered.files().read_as::<fair_code::SourceText>(path)?)
-            .present()
-            .ok()
-            .flatten();
-        if let Some(text) = &text {
-            for &tok in FORBIDDEN_ORACLE_LEAK_TOKENS {
-                if text.0.contains(tok) {
-                    let msg = format!(
-                        "checked-in crate file `{path}` leaks verification oracle token `{tok}`; keep verification out of the crate's files"
-                    );
-                    out.refuse(fair_base::CitedText::text(
-                        fair_base::CitedText::new(),
-                        &msg,
-                    ));
-                }
-            }
+        let stood = if task.facts().fresh {
+            BTreeSet::new()
+        } else {
+            oracle_words_at(over.files(), path)?
+        };
+        for tok in oracle_words_at(offered.files(), path)?.difference(&stood) {
+            let msg = format!(
+                "checked-in crate file `{path}` leaks verification oracle token `{tok}`; keep verification out of the crate's files"
+            );
+            out.refuse(fair_base::CitedText::text(
+                fair_base::CitedText::new(),
+                &msg,
+            ));
         }
         if !is_carry || !is_src_rs {
             continue;

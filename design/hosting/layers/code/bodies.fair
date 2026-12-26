@@ -56,7 +56,7 @@ enum HygieneKind = lint_allowed | glob_reexport | unsafe_code | bare_panic | dro
 
 record ImplPlace { declared: path, written: path }
 
-record Standing { lacked: set[text], impls: set[ImplPlace] }
+record Standing { lacked: set[text], impls: set[ImplPlace], oracle_words: set[text] }
 
 record StatedRow { ties: RowTie, held: bool, carried_elsewhere: bool, placed: bool }
 enum RowTie = to_code { role: CodeRole } | to_no_code
@@ -153,9 +153,9 @@ enum BodiesGate =
   subset over_the_back = edit_said
 
 fn excused(offer: BodyOffer) → Standing = (
-  match offer.direction = Direction.carry ∧ ¬ offer.fresh
+  match offer.direction ≠ Direction.back ∧ ¬ offer.fresh
   | true → offer.stood
-  | false → Standing { lacked = {}, impls = {} }
+  | false → Standing { lacked = {}, impls = {}, oracle_words = {} }
 )
 
 fn gate_refuses(gate: BodiesGate, offer: BodyOffer, at: SourceModule) → bool
@@ -192,7 +192,7 @@ fn gate_refuses(gate: BodiesGate, offer: BodyOffer, at: SourceModule) → bool
     ∨ (o.was_unfinished ∧ tests_lost(m.held.tests, o.reads_as.tests, o.standing_tests) ≠ {})
   )
   | production_clean, @o, _ → (o.direction = Direction.carry ∨ o.adopted) ∧ o.hygiene ≠ {}
-  | oracle_kept_out, @o, _ → o.direction ≠ Direction.back ∧ o.oracle_words ≠ {}
+  | oracle_kept_out, @o, _ → o.oracle_words ∖ excused(o).oracle_words ≠ {}
   | changes_tied, @o, _ → o.changed_untied ≠ {}
   | change_kept_to, @o, _ → (
     asks_too_much(o.scope, o.edits) ≠ {} ∨ tests_disturbed(o.scope, o.tests) ≠ {}
@@ -227,7 +227,7 @@ rule r_an_accepted_carry_is_whole must then (
         ∧ o.changed_untied = {}
         ∧ o.lagging ⊆ o.rewritten ∪ o.answered_unchanged
         ∧ o.hygiene = {}
-        ∧ o.oracle_words = {}
+        ∧ o.oracle_words ⊆ excused(o).oracle_words
         ∧ (
           ∀ c ∈ o.copy
           · (

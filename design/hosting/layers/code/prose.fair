@@ -11,14 +11,14 @@ record ProseEdit {
   cli_module: bool,
   was: SourceText?,
   after: SourceText?,
-  oracle_words: set[text],
+  oracle_words_in_comments: set[text],
   kept_citations: set[text]
 }
 
 fn prose_refuses(layer: CodeLayer, edit: ProseEdit) → bool
   | _, @e when e.kept_by_host → e.was ≠ e.after
   | _, @e when ¬ e.source_module ∨ e.was = none ∨ e.after = none ∨ e.kept_citations ≠ {} → true
-  | CodeLayer.comments, @e → e.was ≠ e.after ∨ e.oracle_words ≠ {}
+  | CodeLayer.comments, @e → e.was ≠ e.after ∨ e.oracle_words_in_comments ≠ {}
   | CodeLayer.cli_docs, @e → (
     ¬ e.cli_module ∨ ¬ (e.was ≠ none ∧ e.after ≠ none ∧ keeps_logic(e.was, e.after))
   )
@@ -54,7 +54,11 @@ rule r_a_kept_file_stays_as_the_host_wrote_it must then (
 rule r_an_edit_of_comments_alone_is_accepted must then (
   ∀ e ∈ ProseEdit
   · (
-    e.source_module ∧ e.was ≠ none ∧ e.after = e.was ∧ e.kept_citations = {} ∧ e.oracle_words = {}
+    e.source_module
+    ∧ e.was ≠ none
+    ∧ e.after = e.was
+    ∧ e.kept_citations = {}
+    ∧ e.oracle_words_in_comments = {}
     ⇒ (
       ¬ prose_refuses(CodeLayer.comments, e)
       ∧ (e.cli_module ⇒ ¬ prose_refuses(CodeLayer.cli_docs, e))
