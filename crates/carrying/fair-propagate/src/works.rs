@@ -292,18 +292,34 @@ impl Works {
                 let new =
                     (unit.new_files().iter()).any(|path| !record.outputs().contains_key(path));
                 let unreached = !top.get(key).is_some_and(|group| reached.contains(group));
-                let mut found = false;
-                if unreached && !new && unit.gone().is_empty() {
-                    for output in unit.found() {
-                        found = found || holds(present, output)?;
-                    }
-                }
-                if (unreached && found) || new || !unit.gone().is_empty() {
+                if new
+                    || !unit.gone().is_empty()
+                    || (unreached && lies_found(unit.found(), present)?)
+                {
                     adopted.insert(LayerUnit::of(stage, key.clone()));
                 }
             }
         }
         Ok(adopted)
+    }
+
+    /// Whether the content of the unit `at` stood before a carry of it: `record` holds that one reached it, or a file of `present` lies where the unit says its content is found.
+    ///
+    /// # Errors
+    /// A listing of `present` does not read.
+    pub fn stood(
+        &self,
+        at: &LayerUnit,
+        record: &CarryRecord,
+        present: &dyn Files,
+    ) -> Result<bool, PropagateError> {
+        if record.part(at).is_some() {
+            return Ok(true);
+        }
+        match self.unit(at) {
+            Some(unit) => lies_found(unit.stated().found(), present),
+            None => Ok(false),
+        }
     }
 
     /// The outputs of `units`, as a person reads what they write.
@@ -495,6 +511,16 @@ fn groups(
         .filter_map(|(key, _)| top.get(key).cloned())
         .collect();
     (top, reached)
+}
+
+/// Whether `files` holds one of the outputs `found`, where a unit says its content is found.
+fn lies_found(found: &[RepoEntry], files: &dyn Files) -> Result<bool, PropagateError> {
+    for output in found {
+        if holds(files, output)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether `files` holds a file `output` covers.
