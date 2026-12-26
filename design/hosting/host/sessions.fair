@@ -70,7 +70,6 @@ rule r_only_a_reviewer_and_the_supervisor_stay_off_the_worktrees must then (
 section two_sessions_of_a_job_never_share_a_name
 
 rule r_a_name_tells_whom_the_session_works_for must then ∀ a, b ∈ Who · a.word() = b.word() ⇒ a = b
-  via upto { size = 3 }
 
 section external_slots_name_sessions
 

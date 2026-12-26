@@ -34,7 +34,6 @@ rule r_a_removed_pool_leaves_the_shared_target must then ∀ p ∈ Pool · p.tar
 rule r_two_slots_are_two_checkouts must then (
   ∀ p ∈ Pool · ∀ m, n ∈ NonNeg · m ≠ n ⇒ p.slot(m) ≠ p.slot(n)
 )
-  via upto { size = 4 }
 
 rule r_two_workspaces_of_a_checkout_never_share_a_build must then (
   ∀ p ∈ Pool · ∀ a, b ∈ text · a ≠ b ⇒ p.build_folder(a) ≠ p.build_folder(b)

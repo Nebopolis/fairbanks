@@ -1,6 +1,6 @@
 # fair
 use std.graph
-use std.graph { acyclic, edge, next_of, reach }
+use std.graph { acyclic, edge, next_of, reach, sinks, with_edge }
 use std.sets
 use std.strings
 use language { LayerName }
@@ -51,14 +51,15 @@ fn graph_of(entries: list[(TaskId, Task, TaskSlot)]) → TaskGraph ∈ TaskGraph
 fn edges(g: TaskGraph) → set[edge[TaskId]] = sets.union_all(
   each n ∈ g.nodes · each d ∈ n.deps · edge { from = n.id, to = d }
 )
+  rule each_wait_is_an_edge must then ∀ n ∈ g.nodes · n.deps ⊆ next_of(result, n.id)
 
 fn ready(g: TaskGraph) → set[TaskId] = (
   each n ∈ g.nodes where n.slot = TaskSlot.waiting ∧ n.deps ∩ g.open_ids() = {} · n.id
 )
   rule a_change_with_nothing_running_has_a_task_to_start must when (
     acyclic(edges(g)) ∧ g.open_ids() ≠ {} ∧ (∀ n ∈ g.nodes · n.slot ≠ TaskSlot.active)
-  ) then result ≠ {}
-    via upto { size = 2 }
+  ) then sinks(edges(g), g.open_ids()) ⊆ result ∧ result ≠ {}
+    via holds_by { rules = { edges.each_wait_is_an_edge } }
 
 fn in_id_order(l: list[TaskId], ids: set[TaskId]) = (
   sets.set_of(l) = ids ∧ (∀ pair ∈ zip(l, drop(l, 1)) · pair.0.no < pair.1.no)
@@ -97,10 +98,9 @@ fn closes_a_cycle[T](waits: set[edge[T]], task: T, `on`: T) = task ∈ reach(wai
 fn one_more[T](waits: set[edge[T]], task: T, `on`: T) → set[edge[T]] = (
   match closes_a_cycle(waits, task, `on`)
   | true → waits
-  | false → waits ∪ { edge { from = task, to = `on` } }
+  | false → with_edge(waits, edge { from = task, to = `on` })
 )
   rule one_more_wait_closes_no_cycle must when acyclic(waits) then acyclic(result)
-    via upto { size = 3 }
 
 fn may_wait(g: TaskGraph, task: TaskId, `on`: TaskId) = (
   ¬ closes_a_cycle(edges(g), task, `on`)

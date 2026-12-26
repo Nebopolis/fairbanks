@@ -1,7 +1,7 @@
 # fair
 use language.base { Speaker }
 use service { EventChoice, HostMode }
-use std.strings { decimal }
+use std.strings { contains, decimal }
 use std.store
 
 section the_two_files
@@ -57,10 +57,12 @@ fn restored_from(state: list[LineRead], log: list[LineRead]) → Restored = (
 enum Restored = resumed | set_aside
 
 record Aside { version: (int where self ≥ 0), k: (int where self ≥ 1)? }
-  op name(self, stem: text) → text = (
-    match self.k
-    | none → stem ++ ".v" ++ decimal(self.version) ++ ".jsonl"
-    | @k → stem ++ ".v" ++ decimal(self.version) ++ "." ++ decimal(k) ++ ".jsonl"
+  op name(self, stem: text) → text = stem ++ ".v" ++ dotted(decimal(self.version), self.ending())
+  op ending(self) → text = match self.k | none → "jsonl" | @k → decimal(k) ++ ".jsonl"
+
+fn dotted(first: text, rest: text) → text = first ++ "." ++ rest
+  rule its_first_dot_is_one_place must when ¬ contains(first, ".") then (
+    ∀ a, b ∈ text · ¬ contains(a, ".") ∧ dotted(a, b) = result ⇒ a = first ∧ b = rest
   )
 
 fn free_pair(version: (int where self ≥ 0), taken: set[Aside]) → Aside ∈ Aside where (
@@ -71,7 +73,7 @@ fn free_pair(version: (int where self ≥ 0), taken: set[Aside]) → Aside ∈ A
 rule r_no_pair_set_aside_hides_another must then (
   ∀ a, b ∈ Aside · a.name("state") = b.name("state") ⇒ a = b
 )
-  via upto { size = 3 }
+  via holds_by { rules = { dotted.its_first_dot_is_one_place } }
 
 section events_and_their_numbers
 
