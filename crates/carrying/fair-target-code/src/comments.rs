@@ -16,7 +16,8 @@ use fair_base::{
 };
 use fair_code::{CodeItems, CommentKind, CommentScope, ItemKey, ReadFile, SourceSlice, SourceText};
 use fair_lang::{
-    CodeFolder, Covering, Deliverable, Design, KindName, LayerName, LedgerRow, NodeVia, RowOutcome,
+    CodeFolder, Covering, Deliverable, Design, EvidenceKind, KindName, LayerName, LedgerRow,
+    NodeVia, RowOutcome,
 };
 use fair_layer::{
     Accepting, AtLanding, AuditPolicy, Audits, BriefText, CriticFinding, Direction, LandOver,
@@ -1415,6 +1416,22 @@ fn ledger_row_in_scope(
         .is_some_and(|file| deliverable.holds(file.folder()))
 }
 
+/// Whether the node `key` is stated as a fact of the outside world.
+fn is_fact(design: &Design, key: NodeKey) -> bool {
+    (design.node_via_attributes(key).iter()).any(|via| via.name == "fact")
+}
+
+/// Whether `row` is of a rule that is a fact of the outside world, which its source answers for.
+fn is_fact_row(design: &Design, row: &LedgerRow) -> bool {
+    match row.outcome() {
+        RowOutcome::Assumed => true,
+        RowOutcome::Holds(EvidenceKind::Stated) => {
+            row.node().is_some_and(|key| is_fact(design, key))
+        }
+        _ => false,
+    }
+}
+
 fn partition_ledger(
     design: &Design,
     deliverable: &Deliverable,
@@ -1426,8 +1443,7 @@ fn partition_ledger(
         if !ledger_row_in_scope(row, deliverable, scope_nodes) {
             continue;
         }
-        let relies_on_assumption =
-            matches!(row.outcome(), RowOutcome::Assumed) || !row.assumed().is_empty();
+        let relies_on_assumption = is_fact_row(design, row) || !row.assumed().is_empty();
         if relies_on_assumption {
             if let Some(key) = row.node() {
                 assumption_nodes.insert(key);
@@ -1955,10 +1971,11 @@ fn render_assumptions_and_undecided(design: &Design, data: &DossierData<'_>, out
     }
     for row in &data.must_check_ledger {
         let mut tags = Vec::new();
+        if is_fact_row(design, row) {
+            tags.push("a fact of the outside world, which its source answers for".to_owned());
+        }
         match row.outcome() {
-            RowOutcome::Assumed => {
-                tags.push("a fact of the outside world, which its source answers for".to_owned());
-            }
+            RowOutcome::Holds(EvidenceKind::Stated) => {}
             RowOutcome::Undecided(blocker) => {
                 tags.push(format!("undecided: {blocker}"));
             }
@@ -1971,7 +1988,7 @@ fn render_assumptions_and_undecided(design: &Design, data: &DossierData<'_>, out
             RowOutcome::Holds(evidence) => {
                 tags.push(format!("evidence: {evidence}"));
             }
-            RowOutcome::OfCall | RowOutcome::NotAsked => {}
+            RowOutcome::Assumed | RowOutcome::OfCall | RowOutcome::NotAsked => {}
         }
         if !row.assumed().is_empty() {
             let names: Vec<String> = row.assumed().iter().map(ToString::to_string).collect();
@@ -2263,14 +2280,12 @@ fn compute_file_digests(
 
 /// Adds to `file_nodes` each fact of the outside the design declares of what they read, and each of `store_nodes` that keeps one of them.
 fn expand_file_nodes(design: &Design, store_nodes: &[NodeKey], file_nodes: &mut BTreeSet<NodeKey>) {
-    let is_fact =
-        |rule: &NodeKey| (design.node_via_attributes(*rule).iter()).any(|via| via.name == "fact");
     let mut extra: Vec<NodeKey> = (file_nodes.iter())
         .flat_map(|node| design.reads_and_ancestors(*node))
         .collect::<BTreeSet<NodeKey>>()
         .into_iter()
         .flat_map(|read| design.rules_citing(read))
-        .filter(is_fact)
+        .filter(|rule| is_fact(design, *rule))
         .collect();
     for &store_key in store_nodes {
         if design
@@ -2628,6 +2643,8 @@ mod tests {
                 "    via fact {{ of = clock, source = \"clock(3)\" }}\n",
                 "\n",
                 "pub fn uses_assumed(x: int) → Pos = assumed_source(x)\n",
+                "rule r_clock_goes_on must then ∀ x ∈ int · assumed_source(x + 1) ≥ assumed_source(x)\n",
+                "  via fact {{ of = clock, source = \"clock(3)\" }}\n",
                 "\n",
                 "pub rule r_choose_id_ge must then ∀ t ∈ Table · ∀ floor ∈ int · t.choose_id(floor) ≥ floor\n",
                 "pub rule r_vacuous must when 1 = 2 then other_val(0) = 999\n",
@@ -2935,6 +2952,7 @@ mod tests {
             assumptions_sec.contains("a fact of the outside world, which its source answers for")
                 && assumptions_sec.contains("rests on facts of the outside")
                 && assumptions_sec.contains("r_assumed_pos")
+                && assumptions_sec.contains("r_clock_goes_on")
                 && assumptions_sec.contains("result > 0"),
             "assumptions section must include cited node name and rule text:\n{assumptions_sec}"
         );
