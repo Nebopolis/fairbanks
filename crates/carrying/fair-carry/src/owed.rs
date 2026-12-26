@@ -128,22 +128,24 @@ pub(crate) enum Due {
     ReadPass,
 }
 
-/// The inner state of [`Owed`], private to this module: every queued entry in order, the last minted id, the units fixes woke since the last other change, and what the pass read left.
+/// The inner state of [`Owed`], private to this module: every queued entry in order, the last minted id, the units fixes woke since the last other change, what the pass read left, and the rounds of comparisons owed since a person's last edit.
 #[derive(Clone, Debug, Default)]
 struct Queue {
     entries: BTreeMap<EntryKey, Entry>,
     last: u64,
     fixed: BTreeSet<LayerUnit>,
     pass: PassLeft,
+    rounds: u32,
 }
 
-/// Serialized form of [`Queue`]: entries as a list of `(key, entry)` pairs in order, the last minted id, the fixed units, and the pass state.
+/// Serialized form of [`Queue`]: entries as a list of `(key, entry)` pairs in order, the last minted id, the fixed units, the pass state, and the rounds of comparisons.
 #[derive(Serialize)]
 struct WireOwed<'a> {
     entries: Vec<(EntryKey, &'a Entry)>,
     last: u64,
     fixed: &'a BTreeSet<LayerUnit>,
     pass: &'a PassLeft,
+    rounds: u32,
 }
 
 /// Saved form of [`Owed`], deserialized by the state reader and converted only through [`Owed::restored`].
@@ -159,6 +161,8 @@ impl<'de> Deserialize<'de> for SavedOwed {
             fixed: BTreeSet<LayerUnit>,
             #[serde(default)]
             pass: PassLeft,
+            #[serde(default)]
+            rounds: u32,
         }
         let raw = RawOwed::deserialize(deserializer)?;
         Ok(SavedOwed(Queue {
@@ -170,6 +174,7 @@ impl<'de> Deserialize<'de> for SavedOwed {
             last: raw.last,
             fixed: raw.fixed,
             pass: raw.pass,
+            rounds: raw.rounds,
         }))
     }
 }
@@ -186,6 +191,7 @@ impl Serialize for Owed {
             last: queue.last,
             fixed: &queue.fixed,
             pass: &queue.pass,
+            rounds: queue.rounds,
         }
         .serialize(serializer)
     }
@@ -246,6 +252,11 @@ impl Owed {
     pub(crate) fn pass_decided(&self) -> Option<&PassDecided> {
         self.0.pass.decided.as_ref()
     }
+
+    /// The rounds of comparisons a quiet tip owed since a person's last edit.
+    pub(crate) fn rounds(&self) -> u32 {
+        self.0.rounds
+    }
 }
 
 /// The sole mutating handle to [`Owed`], keeping every invariant inside this module and handing out no `&mut Owed`.
@@ -279,6 +290,20 @@ impl OwedEdit<'_> {
             Origin::Look
         };
         self.queue_mut().owe(origin, Entry::plan(ask));
+    }
+
+    /// Owes the next round of comparisons, which `batches` make.
+    pub(crate) fn compare(&mut self, batches: Vec<Batch>) {
+        let q = self.queue_mut();
+        q.rounds = q.rounds.saturating_add(1);
+        q.owe(Origin::Look, Entry::plan(Ask::Compare(batches)));
+    }
+
+    /// A person's edit gives the comparisons after it their rounds again.
+    pub(crate) fn compares_anew(&mut self) {
+        if self.owed.rounds > 0 {
+            self.queue_mut().rounds = 0;
+        }
     }
 
     /// A retry can supply a missing caller or distinction before the review begins.

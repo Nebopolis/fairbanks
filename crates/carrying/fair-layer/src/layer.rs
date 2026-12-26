@@ -353,6 +353,12 @@ pub trait Decides<S>: Send + Sync {
         let _ = (over, shape);
         Ok(0)
     }
+
+    /// Whether its batches compare the deliverable's nodes with their code. The engine cuts those batches itself, from the nodes nobody compared as they and their code stand, asks them while the deliverable owes no work, and drops one its worker cannot finish. By default it compares none.
+    fn compares(&self, shape: &S) -> bool {
+        let _ = shape;
+        false
+    }
 }
 
 /// How a layer's tasks run beyond their steps and brief; each answer defaults to the engine's own.

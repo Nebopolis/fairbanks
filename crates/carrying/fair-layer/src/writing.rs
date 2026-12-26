@@ -271,7 +271,12 @@ impl Writing<'_, Accepting> {
         self.refuse(why);
     }
 
-    /// Takes each row the worker stated with `offered` that the layer did not refuse, whole and as the worker's, and refuses each that does not stand, worded for the worker: the engine's one take of a worker's rows, after the layer's judgement.
+    /// Leaves `row`, a row the worker stated, as the table holds it.
+    pub fn leave_row(&mut self, row: &StatedRow) {
+        self.wrote.turned.insert(row.at());
+    }
+
+    /// Takes each row the worker stated with `offered` that the layer neither refused nor left, whole and as the worker's, and refuses each that does not stand, worded for the worker: the engine's one take of a worker's rows, after the layer's judgement.
     pub(crate) fn take_stated(&mut self, offered: &Offered<'_>) -> Result<(), LayerError> {
         for row in offered.stated() {
             if self.wrote.turned.contains(&row.at()) {

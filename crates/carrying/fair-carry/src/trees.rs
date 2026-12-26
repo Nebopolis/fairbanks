@@ -160,7 +160,7 @@ fn ties_path() -> RepoPath {
 pub(crate) enum WrittenBy<'a> {
     /// A stage of a deliverable: under the shared folder, only its own part of its kind's kept folder; nothing under the design folder.
     Stage(&'a Stage),
-    /// The engine's record and rows, and nothing else under the shared folder or the design folder.
+    /// The engine's record and rows, and the confirmations of what its workers compared: nothing else under the shared folder or the design folder.
     Engine,
     /// A kind's derived files, a pass's files or a keep's restored outputs: nothing under the shared folder or the design folder.
     Taken,
@@ -171,12 +171,15 @@ pub(crate) enum WrittenBy<'a> {
 }
 
 impl WrittenBy<'_> {
-    /// Whether this writer may write the plain file `path`: under the design folder only a person's reversed edit or a moved tree.
+    /// Whether this writer may write the plain file `path`: under the design folder only a person's reversed edit, a moved tree or the engine's confirmations.
     fn may(&self, path: &PlainPath) -> bool {
         let path = path.path();
         match (self, KeptFolder::of(path)) {
             (WrittenBy::Moved, _) | (_, None) => true,
             (WrittenBy::Person, Some(kept)) => kept == KeptFolder::Design,
+            (WrittenBy::Engine, Some(KeptFolder::Design)) => {
+                *path == fair_project::confirmed_path()
+            }
             (_, Some(KeptFolder::Design)) | (WrittenBy::Taken, Some(KeptFolder::Shared)) => false,
             (WrittenBy::Stage(stage), Some(KeptFolder::Shared)) => {
                 stage.kept().holds(path).is_some()

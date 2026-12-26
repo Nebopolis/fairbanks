@@ -13,7 +13,7 @@ use fair_lang::{
     AnyDecl, DeliverableOf, Design, FindingCites, Form, Kind, KindDecl, KindName, Kinds, LayerName,
     Rule,
 };
-use fair_project::{CodeCommit, ProjectAt, Repository, StatedTies, Submitted};
+use fair_project::{CodeCommit, Compared, Due, ProjectAt, Repository, StatedTies, Submitted};
 use fair_ties::{TieRole, TiesEditing};
 
 use crate::{
@@ -642,6 +642,16 @@ pub trait StageAt: sealed::Viewed {
     /// # Errors
     /// The layer fails.
     fn open_count(&self) -> Result<usize, LayerError>;
+
+    /// The batches that compare the deliverable's nodes with their code, each with why it is due, where the layer compares any: those due by `compared`, a node of `moved` nobody compared as one that changed.
+    ///
+    /// # Errors
+    /// The layer's shape or a file a row names does not read.
+    fn comparisons(
+        &self,
+        compared: &Compared<'_>,
+        moved: &BTreeSet<NodeKey>,
+    ) -> Result<Vec<(Due, Batch)>, LayerError>;
 
     /// Whether this deliverable runs the post-carry adversarial critic and consolidator cycle.
     ///
@@ -1310,6 +1320,21 @@ impl<L: Layer> StageAt for Shaped<'_, '_, L> {
             Some(decides) => decides.open_count(&self.over, self.shape()?),
             None => Ok(0),
         }
+    }
+
+    fn comparisons(
+        &self,
+        compared: &Compared<'_>,
+        moved: &BTreeSet<NodeKey>,
+    ) -> Result<Vec<(Due, Batch)>, LayerError> {
+        let Some(decides) = self.typed().decides() else {
+            return Ok(Vec::new());
+        };
+        if !decides.compares(self.shape()?) {
+            return Ok(Vec::new());
+        }
+        let room = Layer::facts(self.typed()).room;
+        crate::pass::comparisons(&self.over, &self.layer(), room, (compared, moved))
     }
 
     fn audits(&self) -> Result<bool, LayerError> {

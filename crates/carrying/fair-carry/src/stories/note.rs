@@ -337,6 +337,16 @@ enum StoryVariant {
     WakeReads,
     PlacedSheets,
     OwnReads,
+    Compares,
+}
+
+/// The target whose source kind compares its nodes with their code, two to a batch.
+pub(super) struct ComparedSource(pub(super) StoryNotes);
+
+impl Target for ComparedSource {
+    fn kinds(&self) -> Vec<AnyKind> {
+        self.0.kinds_with(StoryVariant::Compares)
+    }
 }
 
 impl Target for TwoPasses {
@@ -456,6 +466,10 @@ impl StoryNotes {
             shapes: self.shapes.clone(),
         };
         link.facts.rows.judges = BTreeSet::from([TieRole::code(CodeRole::CARRIES)]);
+        if variant == StoryVariant::Compares {
+            link.of = PassOf::Compares;
+            link.facts.room = 2;
+        }
         let mut draft = layer(StoryLayer::Draft, Vec::new(), true, &[], self);
         draft.reads = NodesRead::Own;
         draft.grant_dir = variant == StoryVariant::DirDrafts;
@@ -1009,6 +1023,8 @@ enum PassOf {
     Asks,
     /// The source kind's link pass.
     Source,
+    /// The source kind's link pass, which also compares its nodes with their code.
+    Compares,
 }
 
 impl Layer for PassLayer {
@@ -1072,7 +1088,7 @@ impl Decides<RepoDir> for PassLayer {
                 }
                 return Ok(());
             }
-            PassOf::Source => return Ok(()),
+            PassOf::Source | PassOf::Compares => return Ok(()),
             PassOf::Asks => {
                 for node in over.nodes().filter_map(|part| part.as_node()) {
                     if over.of_node(node.key)?.next().is_none()
@@ -1102,6 +1118,10 @@ impl Decides<RepoDir> for PassLayer {
             );
         }
         Ok(())
+    }
+
+    fn compares(&self, _: &RepoDir) -> bool {
+        self.of == PassOf::Compares
     }
 }
 

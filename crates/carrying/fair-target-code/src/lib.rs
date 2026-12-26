@@ -3,7 +3,8 @@
 //! its files as the ties table's `places` rows, its skeleton, which keeps a
 //! copy of each module with every body a stub in its own part, its bodies,
 //! and the ties pass, whose linker ties what it is sure of and leaves the
-//! rest to a worker; rust-analyzer's index is its code index. A workspace
+//! rest to a worker; its comparisons find where a node and its code disagree;
+//! rust-analyzer's index is its code index. A workspace
 //! has no layer. A workspace's members follow from the design, so the engine
 //! writes them in every tree it builds, with no worker; a crate's path
 //! dependencies stay in its manifest for its bodies worker to maintain. The
@@ -19,6 +20,8 @@ mod bodies;
 mod cli_docs;
 /// Deterministic filtered comment dossier builder and comment strip helper.
 mod comments;
+/// The comparisons of a crate's nodes with its code.
+mod compare;
 /// Upstream workspace dependency idioms and downstream caller examples for worker briefs.
 mod context;
 /// Dangling-item detection for crates whose non-test items lack `carries` ties.

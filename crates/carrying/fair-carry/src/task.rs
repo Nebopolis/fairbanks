@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::audit::{AuditOutcome, AuditProgress};
 use crate::change::{Discovery, InSlot, TaskBase};
+use crate::compare::compared_by;
 use crate::error::Carried;
 use crate::input::{Context, with_input};
 use crate::kept::KeptOver;
@@ -478,8 +479,14 @@ impl TaskRun {
         self.reports.first()
     }
 
-    /// It enters `state`; a state its worker no longer works in takes no statement, so those that wait go.
+    /// It enters `state`; a state its worker no longer works in takes no statement, so those that wait go. A comparison that gets stuck closes unfinished in its place, since its nodes stay due and nobody needs to decide on it.
     pub(crate) fn enter(&mut self, state: TaskState) {
+        let state = match state {
+            TaskState::Stuck(_) if compared_by(self.entry.batch()).is_some() => {
+                TaskState::Unfinished
+            }
+            state => state,
+        };
         if !matches!(
             state,
             TaskState::NeedsSeat { .. } | TaskState::Working { .. } | TaskState::Handed { .. }
@@ -2761,7 +2768,6 @@ impl Carrying {
                 base,
                 steps: steps.clone(),
             });
-            said_stuck(change, task, &state, next);
             run.tier = tier;
             match kept {
                 // The worker starts from its kept edits over the steps, which the base keeps as what they left.
@@ -2775,6 +2781,7 @@ impl Carrying {
                 }
                 None => run.enter(state),
             }
+            said_stuck(change, task, run.state(), next);
             if let Some(carried) = carried {
                 run.carried = carried;
             }
@@ -2799,7 +2806,9 @@ impl Carrying {
                     task: id,
                     tile: tile.key().clone(),
                     model: self.model_of(id)?,
-                    fresh: run.entry().audit().is_some(),
+                    // A worker who corrected a node does not judge its own correction.
+                    fresh: run.entry().audit().is_some()
+                        || compared_by(run.entry().batch()).is_some(),
                     again: run.held_seat,
                 })
             })
@@ -2859,14 +2868,15 @@ impl Carrying {
         let direction = run.entry().direction();
         let stage = slot.change.stage_of(task, slot.tasks)?;
         let model = self.model_of(task)?;
-        // Every layer's worker hands its result back with `done`, and only a carry back edits the design.
+        // Every layer's worker hands its result back with `done`, and only a carry back and a comparison edit the design.
+        let edits = direction == Direction::Back || compared_by(run.entry().batch()).is_some();
         Some(TaskStart {
             task,
             seat,
             input,
             kept,
             model,
-            design: (direction == Direction::Back).then_some(DesignAccess::Edits),
+            design: edits.then_some(DesignAccess::Edits),
             omit_project_instructions: stage.layer.facts().omit_project_instructions,
         })
     }
@@ -4307,6 +4317,24 @@ impl StateRead<'_> {
                         return sent_back(refusals);
                     }
                 }
+                let compares = compared_by(run.entry().batch()).is_some();
+                if compares
+                    && (paths.iter()).any(|path| fair_base::DesignFile::in_repo(path).is_some())
+                {
+                    let ask = handed.on.with_tree(&result_tree)?.design_check();
+                    let Some(result) = run.check_answer(&ask) else {
+                        return Ok(JudgeOut::OweChecks {
+                            task,
+                            asks: vec![ask],
+                        });
+                    };
+                    if !result.outcome().passed() {
+                        return sent_back(vec![fair_base::said!(&format!(
+                            "The check `design` does not pass with your correction. Correct it, or leave the design as it was and report a finding:\n{}",
+                            result.excerpt()
+                        ))]);
+                    }
+                }
                 let changed = ChangedFiles::new(&result_tree, &paths);
                 // The items the result adds or changes, read once for the item-test check and the wake.
                 let shapes: Shapes = layered(layer, layer.shapes(changed));
@@ -4467,6 +4495,18 @@ impl StateRead<'_> {
                             }
                             merged = next_merged;
                         }
+                    }
+                }
+                if compares {
+                    // The code of each node that holds carries what the node says now, so a corrected node starts no work on it.
+                    let ties = merged.at()?.ties_at().map_err(trees::unreadable)?;
+                    let holds: BTreeMap<NodeKey, fair_base::ShortHash> =
+                        (seen.facts.compares.iter())
+                            .filter_map(|node| Some((*node, ties.fold(*node)?)))
+                            .collect();
+                    let stamped = trees::stamped(&merged, &holds, &BTreeMap::new())?;
+                    if let Some(stamped) = stamped {
+                        merged = stamped;
                     }
                 }
                 let rows_moved = trees::rows_since(&merged, &accepted)?;
@@ -5935,7 +5975,6 @@ impl Carrying {
             if let Some(streak) = unsubmitted {
                 run.unsubmitted = streak;
             }
-            said_stuck(change, task, &next, said);
             if matches!(next, TaskState::Waiting) {
                 run.wait_with(kept_commit);
             } else {
@@ -5944,6 +5983,7 @@ impl Carrying {
                 }
                 run.enter(next);
             }
+            said_stuck(change, task, run.state(), said);
         });
     }
 }

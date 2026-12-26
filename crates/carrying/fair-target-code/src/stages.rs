@@ -6,6 +6,7 @@ use fair_layer::engine::LayerOf;
 use crate::bodies::BodiesLayer;
 use crate::cli_docs::CliDocsLayer;
 use crate::comments::CommentsLayer;
+use crate::compare::Compare;
 use crate::module_map::ModuleMap;
 use crate::skeleton::Skeleton;
 use crate::ties::Ties;
@@ -25,17 +26,20 @@ pub(crate) enum CodeLayer {
     Comments,
     /// The ties pass, which ties the crate's nodes to its code.
     Ties,
+    /// The comparisons, which find where a node and its code disagree.
+    Compare,
 }
 
 impl CodeLayer {
     /// Every layer of the `crate` kind, in the order they run.
-    pub(crate) const ALL: [CodeLayer; 6] = [
+    pub(crate) const ALL: [CodeLayer; 7] = [
         CodeLayer::ModuleMap,
         CodeLayer::Skeleton,
         CodeLayer::Bodies,
         CodeLayer::CliDocs,
         CodeLayer::Comments,
         CodeLayer::Ties,
+        CodeLayer::Compare,
     ];
 
     /// Its layer name.
@@ -47,6 +51,7 @@ impl CodeLayer {
             CodeLayer::CliDocs => fair_base::fixed!(LayerName, "cli_docs"),
             CodeLayer::Comments => fair_base::fixed!(LayerName, "comments"),
             CodeLayer::Ties => fair_base::fixed!(LayerName, "ties"),
+            CodeLayer::Compare => fair_base::fixed!(LayerName, "compare"),
         }
     }
 
@@ -59,6 +64,7 @@ impl CodeLayer {
             CodeLayer::CliDocs => Box::new(CliDocsLayer::new()),
             CodeLayer::Comments => Box::new(CommentsLayer::new()),
             CodeLayer::Ties => Box::new(Ties::new()),
+            CodeLayer::Compare => Box::new(Compare::new()),
         }
     }
 }

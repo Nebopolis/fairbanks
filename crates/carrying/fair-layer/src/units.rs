@@ -2,7 +2,9 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::str::FromStr;
 
-use fair_base::{InDeliverable, PartKey, RepoEntry, RepoPath, SavedWord, Unparsed, Word as _};
+use fair_base::{
+    InDeliverable, NodeKey, PartKey, RepoEntry, RepoPath, SavedWord, ShortHash, Unparsed, Word as _,
+};
 use fair_lang::LayerName;
 
 use crate::engine::StatedUnit;
@@ -37,6 +39,13 @@ impl UnitKey {
     #[must_use]
     pub fn of_part(part: &PartKey) -> UnitKey {
         UnitKey(Cow::Owned(part.word().to_string()))
+    }
+
+    /// The key of a comparison that begins at `node` as `seen` has it, so a node whose text or code changed since is another unit, which another worker's seat owns.
+    #[must_use]
+    pub(crate) fn of_seen(node: NodeKey, seen: ShortHash) -> UnitKey {
+        let part = PartKey::Section(node);
+        UnitKey(Cow::Owned(format!("{} {}", part.word(), seen.word())))
     }
 
     /// The key of a unit of the file `file` under a deliverable's folder, spelled as its path, which is one line with no tab.

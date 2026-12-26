@@ -1,10 +1,16 @@
-use fair_base::{FileOf, RepoEntry, RepoPath};
+use std::collections::{BTreeMap, BTreeSet};
+
+use fair_base::{
+    Cited, CitedText, DesignFile, FileOf, NodeKey, RepoEntry, RepoPath, ShortHash, Word as _,
+};
 use fair_form::Format;
-use fair_project::{CodeCommit, Repository};
+use fair_lang::LayerName;
+use fair_project::{CodeCommit, Compared, Due, Repository};
+use fair_ties::TieRole;
 
 use crate::error::Laid;
 use crate::stage::StageKey;
-use crate::{Index, LayerError, UnitKey};
+use crate::{Index, LayerError, LayerWords, Over, Teller, UnitKey};
 
 /// One commit of the job branch, as a pass reads the history: the paths it changed.
 #[derive(Clone, Debug)]
@@ -79,6 +85,81 @@ pub struct Batch {
     part: UnitKey,
     text: crate::LayerWords,
     grant: Vec<RepoEntry>,
+    /// The nodes its worker compares with their code, each with the hash of what there was to see; empty for any other batch.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    compares: BTreeMap<NodeKey, ShortHash>,
+}
+
+/// The batches that compare the nodes of `over` due it by `compared` with their code, asked by the layer `by`: at most one for each design file, which its worker may write, so no two write one file. Each asks about at most `room` nodes, those that changed first, a node of `moved` nobody compared among them; it is due as its first.
+///
+/// # Errors
+/// A file a row names does not read.
+pub(crate) fn comparisons(
+    over: &Over<'_>,
+    by: &LayerName,
+    room: usize,
+    (compared, moved): (&Compared<'_>, &BTreeSet<NodeKey>),
+) -> Result<Vec<(Due, Batch)>, LayerError> {
+    let mut files: BTreeMap<RepoPath, Vec<(Due, NodeKey, ShortHash)>> = BTreeMap::new();
+    for part in over.nodes() {
+        let Some(node) = part.as_node().map(|node| node.key) else {
+            continue;
+        };
+        if let Some((due, seen)) = compared.due(node) {
+            let due = if moved.contains(&node) {
+                Due::Changed
+            } else {
+                due
+            };
+            (files.entry(RepoPath::from(&part.file)).or_default()).push((due, node, seen));
+        }
+    }
+    let mut batches = Vec::new();
+    for (file, mut nodes) in files {
+        // A stable sort, so nodes due alike keep the design's order.
+        nodes.sort_by_key(|(due, _, _)| *due);
+        nodes.truncate(room.max(1));
+        let Some((due, first, seen)) = nodes.first().copied() else {
+            continue;
+        };
+        let mut text = CitedText::new()
+            .text("Compare each of these nodes of ")
+            .cite(Cited::from(file.clone()))
+            .text(" with its code:\n");
+        for (_, node, _) in &nodes {
+            text = text
+                .text("- ")
+                .cite(over.design().shown(*node).cited())
+                .text(":");
+            let rows = (over.node_rows(*node)?)
+                .filter(|row| TieRole::TIED.contains(&row.tie().role()))
+                .filter_map(|row| Some((row, row.code_path()?)));
+            for (at, (row, path)) in rows.enumerate() {
+                text = text.text(if at == 0 { " " } else { ", " });
+                if let Some(item) = row.item() {
+                    text = text.text(&format!("`{}` in ", item.name()));
+                }
+                text = (text.cite(Cited::from(path.clone())))
+                    .text(&format!(" ({})", row.tie().role().word()));
+            }
+            text = text.text("\n");
+        }
+        let stage = StageKey {
+            deliverable: over.deliverable().key,
+            layer: by.clone(),
+        };
+        let part = UnitKey::of_seen(first, seen);
+        let said = LayerWords::new(Teller::layer(by.clone()), text);
+        // A correction that adds a part mints its id, and the rows of two workers' ids meet nowhere.
+        let ids = RepoPath::from(&DesignFile::IDS);
+        let grant = [file, ids].map(RepoEntry::File).into();
+        let mut batch = Batch::new(stage, part, said, grant);
+        batch.compares = (nodes.iter())
+            .map(|(_, node, seen)| (*node, *seen))
+            .collect();
+        batches.push((due, batch));
+    }
+    Ok(batches)
 }
 
 impl Batch {
@@ -94,6 +175,7 @@ impl Batch {
             part,
             text,
             grant,
+            compares: BTreeMap::new(),
         }
     }
 
@@ -119,5 +201,11 @@ impl Batch {
     #[must_use]
     pub fn grant(&self) -> &[RepoEntry] {
         &self.grant
+    }
+
+    /// The nodes its worker compares with their code, each with the hash of what there was to see as the batch was cut; empty for a batch that decides something else.
+    #[must_use]
+    pub fn compares(&self) -> &BTreeMap<NodeKey, ShortHash> {
+        &self.compares
     }
 }

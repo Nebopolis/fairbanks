@@ -69,6 +69,8 @@ mod aside;
 mod audit;
 /// A change: what to plan, the plan read off the owner, its begin, and how it stands.
 mod change;
+/// The nodes a quiet tip has compared with their code.
+mod compare;
 /// The engine of the targets in use, and what a revision owes.
 mod engine;
 /// Every error fair-carry returns.

@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use fair_base::{BlobId, Files, NodeKey, RepoPath};
+use fair_base::{BlobId, Files, NodeKey, RepoPath, ShortHash};
 use fair_lang::Design;
 use fair_layer::engine::{EditBlobs, LayerInUse, Made as _, Revision, Stage, StatedUnit as _};
 use fair_layer::{
@@ -524,9 +524,13 @@ fn kind_of(ask: &Ask, owed: Option<&Cascade>) -> LandKind {
     match ask {
         Ask::Carry if owed.is_some() => LandKind::Cascade,
         Ask::Back { .. } | Ask::Discovery(_) => LandKind::Back,
-        Ask::Import | Ask::Carry | Ask::Fresh { .. } | Ask::Run(_) | Ask::Fix(_) | Ask::Pass => {
-            LandKind::Carry
-        }
+        Ask::Import
+        | Ask::Carry
+        | Ask::Fresh { .. }
+        | Ask::Run(_)
+        | Ask::Fix(_)
+        | Ask::Pass
+        | Ask::Compare(_) => LandKind::Carry,
     }
 }
 
@@ -1061,6 +1065,18 @@ impl StateRead<'_> {
                     .filter(|(at, _)| realized(at)),
             );
         }
+        let compares = matches!(change.ask(), Ask::Compare(_));
+        // A comparison corrects the design to its code, so the code stays carried, while an output of another kind that reads a corrected node is carried on.
+        if let (true, Some(stale), false) = (compares, &change.from.behind, dropped) {
+            let kinds: BTreeSet<_> = (slot.tasks.iter())
+                .filter_map(|(id, _)| change.stage_of(id, slot.tasks))
+                .map(|stage| stage.layer.kind())
+                .collect();
+            (landing.carried).extend(
+                (landed_works.moved_off(&landing.record, stale).into_iter())
+                    .filter(|(at, _)| kinds.contains(at.0.layer.kind()) && realized(at)),
+            );
+        }
         let record = (landing
             .record
             .carried(&landing.carried, &outputs, &landing.owners))
@@ -1087,14 +1103,32 @@ impl StateRead<'_> {
             .collect();
         closed.extend(rows.close(&worker_closes));
         let opened = rows.opened_since(open);
+        // Each node a worker compared is confirmed as it read it, so one it corrected is due again.
+        let looks: BTreeMap<NodeKey, ShortHash> = (slot.tasks.iter())
+            .filter(|(id, _)| landing_tasks.contains(id))
+            .filter_map(|(_, run)| crate::compare::compared_by(run.entry().batch()))
+            .flatten()
+            .map(|(node, seen)| (*node, *seen))
+            .collect();
+        let confirmed = if looks.is_empty() {
+            None
+        } else {
+            let table = (landed.at()?.looked_at(&looks)).map_err(trees::unreadable)?;
+            let table = table.as_ref().map(Written::of).transpose();
+            table.map_err(|why| CarryError(Carried::Shared(why)))?
+        };
         let shared = |record: &CarryRecord| -> Result<Writes, CarryError> {
             let record = Written::of(record).map_err(|why| CarryError(Carried::Shared(why)))?;
             let rows = rows.file().map(Written::of).transpose();
             let rows = rows.map_err(|why| CarryError(Carried::Shared(why)))?;
-            Ok(Writes::from([
+            let mut writes = Writes::from([
                 (CarryRecord::path(), Some(record)),
                 (Rows::path(), rows),
-            ]))
+            ]);
+            if let Some(confirmed) = &confirmed {
+                writes.insert(fair_project::confirmed_path(), Some(confirmed.clone()));
+            }
+            Ok(writes)
         };
         let finished = trees::files(&landed, WrittenBy::Engine, &shared(&record)?)?;
         let unchanged = finished.tree() == tip.tree();
@@ -1178,6 +1212,7 @@ impl StateRead<'_> {
             Ask::Fresh { .. } => "Write removed outputs again in",
             Ask::Run(_) | Ask::Fix(_) => "Write outputs again in",
             Ask::Pass => "Decide a pass's batches in",
+            Ask::Compare(_) => "Compare the design with its code in",
         };
         let mut by_accept: Vec<_> = slot.tasks.iter().collect();
         by_accept.sort_by_key(|(id, run)| (run.accepted_at, *id));

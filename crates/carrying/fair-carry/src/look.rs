@@ -204,6 +204,8 @@ enum Quiet {
     Stamps,
     /// The tip's settle stands, and it owes nothing before its checks, which ran.
     Stands,
+    /// Nodes nobody compared with their code as both stand: a round of batches that compare them.
+    Compares(Vec<fair_layer::engine::Batch>),
     /// The settle's checks, with what the tip owes and the rows a person decides; none where the tip's design does not read, which says nothing of either.
     Checks(
         CheckOn,
@@ -624,7 +626,7 @@ impl StateRead<'_> {
         })
     }
 
-    /// What a quiet tip owes, in order: an import of outputs no carry reached, the carry of outputs that owe work, once for each set of them, one follow of an output the job changed since its last settle that departs from the design, the stamps of rows no unit's work stamps, nothing where its settle already stands, else its settle's checks, with what a carry left stale and the open `unchanged:` and outdated rows, as the rows that wait leave them. A tip whose design does not read owes its settle's checks alone, unless they ran.
+    /// What a quiet tip owes, in order: an import of outputs no carry reached, the carry of outputs that owe work, once for each set of them, one follow of an output the job changed since its last settle that departs from the design, the stamps of rows no unit's work stamps, nothing where its settle already stands, a round of comparisons of nodes with their code, else its settle's checks, with what a carry left stale and the open `unchanged:` and outdated rows, as the rows that wait leave them. A tip whose design does not read owes its settle's checks alone, unless they ran.
     fn quiet(
         &self,
         engine: &Engine,
@@ -653,6 +655,10 @@ impl StateRead<'_> {
             }
             if self.stands_at(tip) {
                 return Ok(Quiet::Stands);
+            }
+            let batches = self.comparisons(engine, repository, &tree, &look)?;
+            if !batches.is_empty() {
+                return Ok(Quiet::Compares(batches));
             }
             let mut open = Rows::at(&tree)?.rows;
             self.waiting().leave(&mut open, &engine.row_kinds());
@@ -1413,6 +1419,7 @@ impl Carrying {
             }
             Quiet::Stamps => state.waiting.edit(&mut state.clock).stamp(),
             Quiet::Stands => self.live.looked = Some(tip),
+            Quiet::Compares(batches) => state.edit_owed().compare(batches),
             Quiet::Checks(on, runs, docs, asked, owes) => {
                 // A tip whose design does not read says nothing of what is owed, so what the look holds of it stands.
                 if let Some(TipOwes {
@@ -1466,6 +1473,7 @@ impl Carrying {
             }
             return;
         }
+        self.state.edit_owed().compares_anew();
         next.act(Action::Answers(span.unread().clone()));
         self.read_span(span);
     }

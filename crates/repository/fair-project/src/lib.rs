@@ -128,7 +128,7 @@ pub use fair_git::{
     Stat, TreeFile,
 };
 
-pub use confirming::Compared;
+pub use confirming::{Compared, Due, confirmed_path};
 pub(crate) use confirming::{ConfirmArgs, Confirmed, Stale, Uncompared};
 pub use folder::{DesignWrites, FolderLift, IndexFile, NoBase};
 pub use machine::OrchestratorCommand;

@@ -6,7 +6,7 @@ use fair_base::{
     Versioned,
 };
 use fair_lang::{KindName, LayerName, NodeLabel};
-use fair_layer::engine::{Made as _, Revision, Stage, StatedUnit as _};
+use fair_layer::engine::{Batch, Made as _, Revision, Stage, StatedUnit as _};
 use fair_layer::{Direction, Found, HandEdit, ShapeMoved, Stands, UnitKey};
 use fair_project::{Compared, NewMessage, ProjectAt, ReadCommit, Repository, TreeFile, ViewCommit};
 use fair_propagate::{CarryRecord, Edited, LayerUnit, Row, RowId, RowUse, Rows, Scope, Works};
@@ -363,6 +363,8 @@ pub(crate) enum Ask {
     Fix(Fix),
     /// Decide the batches the pass left.
     Pass,
+    /// Compare the nodes of each batch with their code.
+    Compare(Vec<Batch>),
 }
 
 impl Ask {
@@ -386,7 +388,8 @@ impl Ask {
             | Ask::Fresh { .. }
             | Ask::Run(_)
             | Ask::Fix(_)
-            | Ask::Pass => &[],
+            | Ask::Pass
+            | Ask::Compare(_) => &[],
         }
     }
 
@@ -409,7 +412,8 @@ impl Ask {
             | Ask::Carry
             | Ask::Back { .. }
             | Ask::Fresh { .. }
-            | Ask::Pass => None,
+            | Ask::Pass
+            | Ask::Compare(_) => None,
         }
     }
 }
@@ -1296,7 +1300,7 @@ impl<'c> StateRead<'c> {
                     }
                 }
             }
-            Ask::Pass => {
+            Ask::Pass | Ask::Compare(_) => {
                 from.behind = Some(works.stale_units(&record));
                 from.quiet_behind = true;
             }
@@ -1332,15 +1336,19 @@ impl<'c> StateRead<'c> {
             waits,
         );
         let (plan, tasks) = match ask {
-            Ask::Pass => {
-                let left = self.owed().pass_left();
-                if left.batches.is_empty() && left.decided.is_none() {
-                    return nothing(NoChange::NoBatch);
-                }
-                let batches: Vec<_> = (left.batches.iter())
-                    .take(crate::pass::PASS_CHANGE_BATCHES)
-                    .cloned()
-                    .collect();
+            Ask::Pass | Ask::Compare(_) => {
+                let batches: Vec<Batch> = if let Ask::Compare(batches) = ask {
+                    batches.clone()
+                } else {
+                    let left = self.owed().pass_left();
+                    if left.batches.is_empty() && left.decided.is_none() {
+                        return nothing(NoChange::NoBatch);
+                    }
+                    (left.batches.iter())
+                        .take(crate::pass::PASS_CHANGE_BATCHES)
+                        .cloned()
+                        .collect()
+                };
                 let mut plan = Plan::of_works(&at, works).map_err(CarryError::from_schedule)?;
                 let mut tasks = NewTasks::default();
                 let mut pass_works = BTreeMap::new();

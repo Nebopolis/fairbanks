@@ -42,6 +42,7 @@
 
 mod answered;
 mod comments;
+mod compare;
 mod critic;
 mod note;
 mod recorded;
