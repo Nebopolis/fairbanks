@@ -22,7 +22,7 @@ pub(crate) enum PropagateFailed {
         /// What is wrong.
         fault: RecordFault,
     },
-    /// `.fair/findings` does not declare `# fair-findings 1` on line 1.
+    /// The file of open rows does not declare `# fair-findings 1` on line 1.
     FindingsVersion,
 }
 

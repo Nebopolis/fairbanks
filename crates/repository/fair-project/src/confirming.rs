@@ -429,19 +429,48 @@ impl Compared<'_> {
         let still = |node: NodeKey| {
             let looked = (looks.get(&node).copied()).or_else(|| was.table.looked(node))?;
             let before = was.shown(node).filter(|shown| shown.hash() == looked)?;
-            let now = self.shown(node)?;
-            let stands = |(part, text): (&NodeKey, &ShortHash)| {
-                let within = |at: &NodeKey| self.nodes.get(at).and_then(|at| at.within);
-                (self.nodes.get(part)).is_some_and(|held| held.fingerprint == *text)
-                    && std::iter::successors(Some(*part), within).any(|at| at == node)
-            };
-            let left_alone = before.texts.len() > now.texts.len()
-                && before.rows == now.rows
-                && (now.texts.keys()).all(|part| before.texts.contains_key(part))
-                && before.texts.iter().all(stands);
-            left_alone.then(|| (node, now.hash()))
+            let now = self.shown_as_before((node, &before), node)?;
+            let has_let_go = before.texts.len() > now.texts.len() && before.rows == now.rows;
+            has_let_go.then(|| (node, now.hash()))
         };
         (was.nodes.keys().copied()).filter_map(still).collect()
+    }
+
+    /// The nodes of `looks`, which one worker compared over `was`, each as that worker left it. Where a node says what it said, the worker judged which code carries it, so the node is taken with the rows it has now, and so is each part of it with rows of its own. Any other node keeps its hash, which leaves it due.
+    #[must_use]
+    pub fn left_by(
+        &self,
+        was: &Compared<'_>,
+        looks: &BTreeMap<NodeKey, ShortHash>,
+    ) -> BTreeMap<NodeKey, ShortHash> {
+        let mut left = looks.clone();
+        for (node, looked) in looks {
+            let Some(before) = was.shown(*node).filter(|shown| shown.hash() == *looked) else {
+                continue;
+            };
+            let judged = (before.texts.keys()).filter(|part| *part == node || self.is_tied(**part));
+            left.extend(judged.filter_map(|part| {
+                let now = self.shown_as_before((*node, &before), *part)?;
+                Some((*part, now.hash()))
+            }));
+        }
+        left
+    }
+
+    /// What someone sees who compares `part`, which is `node` or a part of it, with its code, where each text `before` shows of `node` stands in it as it did, and `part` says nothing beside them.
+    fn shown_as_before(
+        &self,
+        (node, before): (NodeKey, &ShownWithCode),
+        part: NodeKey,
+    ) -> Option<ShownWithCode> {
+        let within = |at: &NodeKey| self.nodes.get(at).and_then(|at| at.within);
+        let stands = |(at, text): (&NodeKey, &ShortHash)| {
+            (self.nodes.get(at)).is_some_and(|held| held.fingerprint == *text)
+                && std::iter::successors(Some(*at), within).any(|at| at == node)
+        };
+        let now = self.shown(part)?;
+        let is_known = (now.texts.keys()).all(|at| before.texts.contains_key(at));
+        (is_known && before.texts.iter().all(stands)).then_some(now)
     }
 
     /// What someone sees who compares `node` with its code, as [`Compared::seen`] says.

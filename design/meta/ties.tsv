@@ -2062,6 +2062,9 @@
 524vmqa7	zhes04n6:src/layouts/mod.rs	Repository::fork	carries	worker	7caf84b1.0ee48a82
 524vmqa7	zhes04n6:src/layouts/mod.rs	Repository::fork_status	carries	worker	7caf84b1.d0de77eb
 52b2xf6j	8jcq4knb:src/kinds.rs	RequiresTie	carries	worker	b3a6166d.a8f2329b
+52brcjqe	zhes04n6:src/confirming.rs	Compared::left_by	carries	worker
+52brcjqe	8gcqzn8f:src/stories/designing.rs	a_part_that_a_comparing_worker_ties_is_compared_with_its_node	tests	worker
+52brcjqe	8gcqzn8f:src/stories/designing.rs	a_worker_that_corrects_only_which_code_carries_a_node_leaves_it_compared	tests	worker
 52fhte21	2j0w16be:src/host/owner.rs	Owner::rouse	carries	worker	ed761974.00b58c97
 52nm2nvk	8jcq4knb:src/comments.rs	compute_file_digests	carries	worker	8d4ec635.34af8c92
 52npr7a5	8dwepmsg:src/follow.rs	Ratio::CLEAR	carries	worker	4cb00b1b.2f432cc0
@@ -2313,6 +2316,7 @@
 5xsybsr2	8gcqzn8f:src/job.rs	LandReason	carries	worker	32945378.af0bdc14
 5xsybsr2	8gcqzn8f:src/job.rs	LandReasonKind	carries	worker	32945378.17aad2fb
 5xsybsr2	8gcqzn8f:src/own.rs	message	carries	worker	32945378.6fed4949
+5xsybsr2	8gcqzn8f:src/own.rs	message_of_rows	carries	worker
 5xvws1w7	860n9f0w:src/design.rs	DesignCheck	carries	worker	f7e89816.dd332de2
 5xvws1w7	860n9f0w:src/design.rs	DesignCheck::join	carries	worker	f7e89816.dbe195ca
 5xvws1w7	860n9f0w:src/design.rs	DesignCheck::over	carries	worker	f7e89816.841d76de
@@ -8033,6 +8037,7 @@ jshhfgby	8jcq4knb:src/context.rs	CallerCandidate	carries	worker	2ec3bd2a.d2e850a
 jsqdtqmc	8dwepmsg:src/resolve.rs	TiesAt::findings	carries	worker	8d9208ed.719c437c
 jsqdtqmc	8dwepmsg:tests/ties/format.rs	unread_and_repeated_rows_stay_anchored_and_report_exact_lines	tests	worker	8d9208ed.8e50b8ae	corner_case [where:language.ties.ties_finding where:language.ties.ties_finding@0.0 where:language.ties.ties_finding@1.0]: Leading, trailing, and unsorted malformed lines stay anchored, repeated rows stay out of entries without stealing unread anchors, and malformed rows report TiesCode::Unread at exact 1-based line numbers
 jsqdtqmc	8dwepmsg:tests/ties/resolve.rs	folders_unplaced_deliverables_and_no_code_resolution	tests	worker	8d9208ed.2d003506	relied_on [where:language.ties.ties_finding where:language.ties.ties_finding@0.1]: TiedParts::with_folders resolves standing code and plain verifies rows without code_path, silently falls unplaced deliverables, checks no_code deliverables, and reports TiesCode::Gone with exact line numbers
+jsyqzpv0	zhes04n6:src/confirming.rs	Compared::shown_as_before	carries	worker
 jt2jkd6c	g2evpbnd:src/oracle.rs	<OracleLayer as Layer>::check	carries	worker	c6769736.8fb8f009
 jt2jkd6c	g2evpbnd:src/oracle.rs	check_verifies_ties	carries	worker	c6769736.7719268b
 jt2jkd6c	g2evpbnd:src/verdict.rs	verify_dangling_verdict	carries	worker	c6769736.2a0e9d7e
@@ -10620,6 +10625,7 @@ s24yw21k	g2evpbnd:src/suite.rs	check_consumer_surface	carries	worker	63c3bc89.e3
 s24yw21k	g2evpbnd:src/verdict.rs	surface_mismatch_verdict	carries	worker	63c3bc89.06d1bdfa
 s24yw21k	g2evpbnd:tests/verification_leg.rs	check_consumer_surface_catches_missing_export_and_discovers_consumer_workspaces	tests	worker	63c3bc89.32d8ba8c	decision: a name a dependent crate uses must be exported
 s26rrs8h	8jcq4knb:src/krate.rs	Crate::orphaned	carries	worker	f79dc912.0097e116
+s27527hv	8gcqzn8f:src/land.rs	looked	carries	worker
 s2yf77wq	8jcq4knb:src/comments.rs	CommentsShape	carries	worker	0f90ddf1.7c89c849
 s2yf77wq	8jcq4knb:src/comments.rs	CommentsShape::dossier_digest	carries	worker	0f90ddf1.8de8a0b5
 s2yf77wq	8jcq4knb:src/comments.rs	CommentsShape::empty	carries	worker	0f90ddf1.a5b70b41
@@ -10989,6 +10995,7 @@ szyww2sr	8jcq4knb:src/skeleton.rs	uninspectable_sibling_structs	carries	worker	d
 t00znby1	069ydpwm:src/reader/rust/macros.rs	MacroScope	carries	worker	2778d569.3308e929
 t00znby1	069ydpwm:src/reader/rust/macros.rs	MacroScope::crate_bucket	carries	worker	2778d569.3c00e4d9
 t00znby1	069ydpwm:src/reader/rust/macros.rs	MacroScope::dollar_crate_name	carries	worker	2778d569.db1c810f
+t09mjccw	zhes04n6:src/confirming.rs	Compared::left_by	carries	worker
 t09pfe2q	w79wcdya:src/names.rs	is_marker_label	carries	worker	6effd244.a844379c
 t0jm0dk5	8dwepmsg:src/tie.rs	<Tie as fmt::Display>::fmt	carries	worker	f2c8f986.84a2bc8b
 t0jm0dk5	8dwepmsg:src/tie.rs	Tie	carries	worker	f2c8f986.1ede7dd6
