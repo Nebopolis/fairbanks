@@ -5,8 +5,8 @@ use std::hash::{BuildHasher as _, BuildHasherDefault, DefaultHasher};
 
 use fair_base::{Cell, Fails as _, Has, NodeKey, Rename, RepoPath, Unreadable, distance};
 use fair_code::{
-    CodeIdent, CodeItem, CodeItems, CodeToken, Holder, ItemKey, ItemKind, ItemName, ReadFile,
-    ReadItem, Symbol, item_kind,
+    CodeIdent, CodeItem, CodeToken, Holder, ItemKey, ItemKind, ItemName, ReadFile, ReadItem,
+    Symbol, item_kind,
 };
 
 use crate::at::{DeliverableDirs, FileAt};
@@ -244,7 +244,6 @@ struct FollowCandidate<'f> {
     item: &'f CodeItem,
     symbol: &'f Symbol,
     holder: Option<Holder<'f>>,
-    owner: Option<&'f CodeIdent>,
     alone_named: bool,
     token_len: usize,
     tokens: OnceCell<Tokens<'f>>,
@@ -294,7 +293,7 @@ impl<'f> Tokens<'f> {
 #[derive(Default)]
 struct Unpaired<'f> {
     all: Vec<FollowCandidate<'f>>,
-    by_name: BTreeMap<(&'f CodeIdent, Option<&'f CodeIdent>), Vec<usize>>,
+    by_name: BTreeMap<&'f CodeIdent, Vec<usize>>,
     by_kind: BTreeMap<ItemKind, Vec<usize>>,
 }
 
@@ -306,8 +305,7 @@ impl<'f> Unpaired<'f> {
         };
         for (at, candidate) in unpaired.all.iter().enumerate() {
             if let Some(ident) = candidate.item.name() {
-                let key = (ident, candidate.owner);
-                unpaired.by_name.entry(key).or_default().push(at);
+                unpaired.by_name.entry(ident).or_default().push(at);
             }
             (unpaired.by_kind.entry(candidate.item.kind()).or_default()).push(at);
         }
@@ -389,19 +387,6 @@ struct Span<'a> {
     lost: OnceCell<Unpaired<'a>>,
     matched: RefCell<BTreeMap<*const CodeItem, Option<Winner<'a>>>>,
     taken: RefCell<BTreeMap<*const CodeItem, bool>>,
-    same: RefCell<BTreeMap<(*const CodeItem, *const CodeItem), bool>>,
-    owners: RefCell<BTreeMap<*const ReadFile, Owners<'a>>>,
-}
-
-type Owners<'f> = BTreeMap<*const CodeItem, &'f CodeIdent>;
-
-fn owners_of(items: &CodeItems) -> Owners<'_> {
-    (items.every())
-        .filter_map(|owner| Some((owner.name()?, owner.members())))
-        .flat_map(|(name, members)| {
-            (members.iter()).map(move |member| (std::ptr::from_ref(member), name))
-        })
-        .collect()
 }
 
 impl<'a> Span<'a> {
@@ -423,8 +408,6 @@ impl<'a> Span<'a> {
             lost: OnceCell::new(),
             matched: RefCell::new(BTreeMap::new()),
             taken: RefCell::new(BTreeMap::new()),
-            same: RefCell::new(BTreeMap::new()),
-            owners: RefCell::new(BTreeMap::new()),
         }
     }
 
@@ -455,7 +438,7 @@ impl<'a> Span<'a> {
         let winner = match item.and_then(|cell| Some((cell, was.source_item(cell)?))) {
             Some((cell, old)) => {
                 let new = now.source_item(cell);
-                if new.is_some_and(|new| self.same_code_once(old, new)) {
+                if new.is_some_and(|new| is_same_code(old, new)) {
                     None
                 } else {
                     // Scan now, so that a read error fails the follow even if no match needs the scan.
@@ -468,10 +451,7 @@ impl<'a> Span<'a> {
                     if goes {
                         let holder = (was.file().and_then(ReadFile::items))
                             .and_then(|items| items.holder(old.symbol()?));
-                        let owner = holder
-                            .and(was.file())
-                            .and_then(|file| self.owner_of(file, old));
-                        self.matched_once(old, holder, owner)?
+                        self.matched_once(old, holder)?
                     } else {
                         None
                     }
@@ -533,22 +513,6 @@ impl<'a> Span<'a> {
         }
     }
 
-    fn owner_of(&self, file: &'a ReadFile, member: &CodeItem) -> Option<&'a CodeIdent> {
-        let items = file.items()?;
-        let mut owners = self.owners.borrow_mut();
-        let of_file = owners
-            .entry(std::ptr::from_ref(file))
-            .or_insert_with(|| owners_of(items));
-        of_file.get(&std::ptr::from_ref(member)).copied()
-    }
-
-    fn same_code_once(&self, old: &'a CodeItem, new: &'a CodeItem) -> bool {
-        let key = (std::ptr::from_ref(old), std::ptr::from_ref(new));
-        *(self.same.borrow_mut())
-            .entry(key)
-            .or_insert_with(|| is_same_code(old, new))
-    }
-
     fn is_taken(&self, now: &'a CodeItem) -> Result<bool, Unreadable> {
         let key = std::ptr::from_ref(now);
         if let Some(taken) = self.taken.borrow().get(&key) {
@@ -559,7 +523,7 @@ impl<'a> Span<'a> {
         let mut taken = false;
         for item in lost.at(lost.within_floor(now.kind(), tokens.all.len())) {
             if is_alike(item.tokens(), &tokens)
-                && (self.matched_once(item.item, item.holder, item.owner)?)
+                && (self.matched_once(item.item, item.holder)?)
                     .is_some_and(|won| std::ptr::eq(won.code, now))
             {
                 taken = true;
@@ -574,13 +538,12 @@ impl<'a> Span<'a> {
         &self,
         old: &'a CodeItem,
         holder: Option<Holder<'_>>,
-        owner: Option<&'a CodeIdent>,
     ) -> Result<Option<Winner<'a>>, Unreadable> {
         let key = std::ptr::from_ref(old);
         if let Some(found) = self.matched.borrow().get(&key) {
             return Ok(found.clone());
         }
-        let found = self.matched_item_target(old, holder, owner)?;
+        let found = self.matched_item_target(old, holder)?;
         self.matched.borrow_mut().insert(key, found.clone());
         Ok(found)
     }
@@ -589,14 +552,13 @@ impl<'a> Span<'a> {
         &self,
         old: &'a CodeItem,
         holder: Option<Holder<'_>>,
-        owner: Option<&'a CodeIdent>,
     ) -> Result<Option<Winner<'a>>, Unreadable> {
         let fresh = self.fresh()?;
         let fits = |candidate: &&FollowCandidate<'a>| candidate_fits(old, candidate);
         // A lone new item of the same name, held alike, wins whatever its size or likeness.
         if let Some(name) = old.name() {
             let mut same_named = fresh
-                .at(fresh.by_name.get(&(name, owner)).map_or(&[], Vec::as_slice))
+                .at(fresh.by_name.get(name).map_or(&[], Vec::as_slice))
                 .filter(fits)
                 .filter(|candidate| {
                     candidate.alone_named && is_held_alike(holder, candidate.holder)
@@ -651,7 +613,6 @@ fn unpaired_items<'f>(
     let Some((file, items)) = file.and_then(|file| Some((file, file.items()?))) else {
         return Vec::new();
     };
-    let owners = owners_of(items);
     (items.every())
         .filter_map(|item| {
             let symbol = item.symbol()?;
@@ -667,13 +628,11 @@ fn unpaired_items<'f>(
             let is_paired = (other.as_ref())
                 .and_then(ReadItem::code)
                 .is_some_and(|other| is_same_code(other, item));
-            let holder = items.holder(symbol);
             (!is_paired).then(|| FollowCandidate {
                 path,
                 item,
                 symbol,
-                holder,
-                owner: holder.and_then(|_| owners.get(&std::ptr::from_ref(item)).copied()),
+                holder: items.holder(symbol),
                 alone_named: other.is_none(),
                 token_len: item.tokens().count(),
                 tokens: OnceCell::new(),

@@ -1086,8 +1086,7 @@
 2qy1rttt	fyqyefp0:src/hosts.rs	HostlessTurn	carries	worker	6c15d7fc.501df591
 2r5cttcf	mcc138rk:src/seats.rs	SeatId	carries	worker	a34c4d7d.ad0135e7
 2rwmbcy7	8dwepmsg:src/follow.rs	CommitSpan::follow	carries	worker	575faef2.8207dfe9
-2rwmbcy7	8dwepmsg:tests/scaling.rs	following_a_commit_that_renamed_every_file_scales_sub_quadratically	tests	worker	575faef2.64545661	relied_on [rule:language.ties.CommitSpan.follow.r_every_row_is_answered_or_the_outside_failed@0.0]: Following a commit that renamed every file moves all 2n rows, with in-memory time that stays sub-quadratic from 250 to 4000 files.
-2rwmbcy7	8dwepmsg:tests/ties/follow.rs	follow_reads_every_candidate_once_code_left_its_name	tests	worker	575faef2.1a58f8bd	corner_case [rule:language.ties.CommitSpan.follow.r_every_row_is_answered_or_the_outside_failed@0.1]: A rewritten item under its own name still makes follow read the renamed candidates, so an outside failure reading the old path is an error.
+2rwmbcy7	8dwepmsg:tests/ties/follow.rs	a_follow_fails_when_a_file_that_may_hold_the_code_cannot_be_read	tests	worker	575faef2.1a58f8bd	corner_case [rule:language.ties.CommitSpan.follow.r_every_row_is_answered_or_the_outside_failed@0.1]: A rewritten item under its own name still makes follow read the renamed candidates, so an outside failure reading the old path is an error.
 2rwmbcy7	8dwepmsg:tests/ties/follow.rs	follow_skips_untouched_files_and_handles_file_vs_io_errors	tests	worker	575faef2.cf5fdbba	corner_case [rule:language.ties.CommitSpan.follow.r_every_row_is_answered_or_the_outside_failed@0.0 rule:language.ties.CommitSpan.follow.r_every_row_is_answered_or_the_outside_failed@0.1]: Hard I/O failures on touched files fail follow while untouched files are never opened and file-local errors do not fail follow
 2rwmbcy7	8dwepmsg:tests/ties/follow.rs	vanished_and_moved_items_keep_metadata_and_refuse_cross_kind	tests	worker	575faef2.53df979a	relied_on [rule:language.ties.CommitSpan.follow.r_every_row_is_answered_or_the_outside_failed@0.0]: CommitSpan::follow asks on vanished or cross-kind items and preserves node, role, recorder, reason, and orphan holder on moved items
 2sa7znke	kp9zvjnd:src/traits.rs	Lifting::tie_impl	carries	worker	b82d5f6e.9f4fdb83
@@ -2107,7 +2106,6 @@
 60mxa895	069ydpwm:src/reader/rust/mod.rs	<RustFile as SourceFile>::kept_citations	carries	worker	e752a9f4.b7aefa54
 60mxa895	069ydpwm:src/readers_tests.rs	kept_citations_resolve_existing_kept_paths_and_ignore_non_citations	tests	worker	e752a9f4.a391c059	decision: only a path that exists in a kept folder is a citation
 60qcrstj	8dwepmsg:src/ties/table.rs	TiesEditing::restamp	carries	worker	1c2a8992.2de59dd0
-60qcrstj	8dwepmsg:tests/scaling.rs	restamping_the_rows_of_every_node_scales_sub_quadratically	tests	worker	1c2a8992.35493f84	relied_on [rule:language.ties.TiesEditing.restamp.r_a_look_counts_again_where_it_was_made_again@0.1]: Restamping the rows of every node reports a change and writes a table, with in-memory time that stays sub-quadratic from 250 to 4000 nodes.
 60qcrstj	8dwepmsg:tests/ties/resolve.rs	restamp_and_changed_test_retains_stamp_when_carry_advances	tests	worker	1c2a8992.8f5acc89	corner_case [rule:language.ties.TiesEditing.restamp.r_a_look_counts_again_where_it_was_made_again@0.1]: restamp updates standing rows, retains a changed test's prior stamp when carry advances, computes content-sensitive agreement_input only for lagging changed tests, and does not overwrite lagging unchanged carry stamps when adding a sibling
 61mkzc29	8gcqzn8f:src/task.rs	<FindingNumber as std::fmt::Display>::fmt	carries	worker	7b789a81.e86cbbfb
 61mkzc29	8gcqzn8f:src/task.rs	FindingNumber	carries	worker	7b789a81.209410d5
@@ -2538,8 +2536,8 @@
 70cnn4j8	tr36305j:src/part.rs	joined	carries	worker	c27b608f.d3926347
 70dsc0cf	x72v04bd:src/app/design.rs	ProbeOptions	carries	worker	96f51a81.cc0ff3eb
 70dsc0cf	x72v04bd:src/app/design.rs	VerifyOptions	carries	worker	96f51a81.f2b690e9
-70dsc0cf	x72v04bd:tests/world_probes.rs	explicit_directory_replaces_the_declared_directories	tests	worker	96f51a81.8b0a2319	relied_on: A probe folder given on the command line runs its probes alone
 70dsc0cf	0w69yk7s:Verify traces and probes		page	worker
+70dsc0cf	x72v04bd:tests/world_probes.rs	explicit_directory_replaces_the_declared_directories	tests	worker	96f51a81.8b0a2319	relied_on: A probe folder given on the command line runs its probes alone
 70f3etat	x72v04bd:src/app/told.rs	Told	carries	worker	6e3ae34c.5f490c1b
 70f3etat	x72v04bd:src/app/told.rs	Told::done	carries	worker	6e3ae34c.d581e889
 70f3etat	x72v04bd:src/app/told.rs	Told::over	carries	worker	6e3ae34c.47a2f282
@@ -3609,10 +3607,10 @@
 9jpd7khf	860n9f0w:src/checks.rs	Running	carries	worker	4c9badd8.8c77782f
 9jpd7khf	860n9f0w:src/checks.rs	Running::run	carries	worker	4c9badd8.762a05a5
 9jpd7khf	860n9f0w:src/checks.rs	on_thread	carries	worker	4c9badd8.45f82f17
+9jpd7khf	tzxwrxch:One result for each check		page	worker
 9jpd7khf	860n9f0w:src/checks.rs	tests::a_stopped_check_whose_program_goes_on_still_ends_for_who_waits_on_it	tests	worker	4c9badd8.6a05d823	relied_on: A stop is heard though the program goes on
 9jpd7khf	860n9f0w:src/checks.rs	tests::checks_take_a_slot_in_the_order_they_asked_and_one_that_waits_for_it_can_be_stopped	tests	worker	4c9badd8.eae9dbc5	relied_on: Slots go in the order of the asks, and a waiting run can be stopped
 9jpd7khf	860n9f0w:src/checks.rs	tests::reasking_a_check_between_ended_and_running_drop_keeps_the_new_run_and_its_verdict	tests	worker	4c9badd8.3515b8fe	corner_case: An ask while the last run of it is ending gets a run of its own and hears it
-9jpd7khf	tzxwrxch:One result for each check		page	worker
 9jxcfrf6	8gcqzn8f:src/same.rs	is_said	carries	worker	5e8289be.afc14a04
 9jy7zqj5	tnxt17yg:src/engine.rs	StageAt::pass	carries	worker	9a6ac063.6784788e
 9m3h9q2c	8gcqzn8f:src/slot.rs	Decided::made_by	carries	worker	bca8f812.933f82b2
@@ -3653,8 +3651,7 @@
 9s52t97y	8dwepmsg:src/follow.rs	CommitSpan::follow	carries	worker	189c20e5.8207dfe9
 9s52t97y	8dwepmsg:src/follow.rs	Span::fresh	carries	worker	189c20e5.9fa86e55
 9s52t97y	8dwepmsg:src/follow.rs	Span::place	carries	worker
-9s52t97y	8dwepmsg:tests/scaling.rs	following_a_commit_that_renamed_every_file_scales_sub_quadratically	tests	worker	9e16ef1d.988979b6	relied_on [std.cost.budget:language.ties.CommitSpan.follow]: Following a commit that renamed every file moves all 2n rows, with in-memory time that stays sub-quadratic from 250 to 4000 files.
-9s52t97y	8dwepmsg:tests/scaling.rs	following_moved_methods_of_one_name_scales_sub_quadratically	tests	worker		corner_case [std.cost.budget:language.ties.CommitSpan.follow]: Follow time in memory stays near linear when many moved methods of one name sit under different types.
+9s52t97y	8dwepmsg:tests/scaling.rs	following_a_commit_that_renamed_every_file_scales_sub_quadratically	tests	worker	9e16ef1d.988979b6	relied_on [std.cost.budget:language.ties.CommitSpan.follow]: following a commit that renamed every file scales sub-quadratically
 9s5aztkr	jyb6kyhk:src/work.rs	Work::gained_parts	carries	worker	99c5172e.0ae8b186
 9sdthkhx	g2evpbnd:src/accepted.rs	<Accepted as RunsTasks<Shape>>::order	carries	worker	3817a1f4.95cff5e2
 9sngwk1w	069ydpwm:src/manifest.rs	collect_lint_groups	carries	worker	e0a5430e.ea47c6c5
@@ -3698,8 +3695,8 @@
 9wnyyzew	zhes04n6:src/journal.rs	Writer::moved_after_all	carries	worker	73636c1b.ebd2e6df
 9wnyyzew	zhes04n6:src/journal.rs	Writer::moved_already	carries	worker	73636c1b.dba7637d
 9wnyyzew	zhes04n6:src/layouts/tooled.rs	Local::rest_moved	carries	worker	73636c1b.83b0b1ca
-9wnyyzew	zhes04n6:src/tests.rs	a_land_whose_host_ended_between_its_refs_is_read_back_as_landed_with_the_rest_moved	tests	worker	73636c1b.2706cf1e
 9wnyyzew	tzxwrxch:A journal of each land		page	worker
+9wnyyzew	zhes04n6:src/tests.rs	a_land_whose_host_ended_between_its_refs_is_read_back_as_landed_with_the_rest_moved	tests	worker	73636c1b.2706cf1e
 9wznadkm	g2evpbnd:src/verdict.rs	negative_verdict	carries	worker	f9888745.170c1175
 9wznadkm	g2evpbnd:src/verdict.rs	obligation_verdict	carries	worker	f9888745.a6a5ad4e
 9wznadkm	g2evpbnd:src/verdict.rs	vector_verdict	carries	worker	f9888745.a1fc6537
@@ -4195,8 +4192,8 @@ b3hbwq3z	mcc138rk:src/plan.rs	Plan::works	carries	worker	ea678034.80fe9a86
 b3hbwq3z	mcc138rk:src/plan.rs	PlanRead	carries	worker	ea678034.f849cf2b
 b3hbwq3z	mcc138rk:src/plan.rs	PlanTiles	carries	worker	ea678034.a4ed12e5
 b3hbwq3z	mcc138rk:src/plan.rs	build_tile_indices	carries	worker	ea678034.23031007
-b3hbwq3z	mcc138rk:src/plan.rs	tests::of_works_populates_auditing_stages_and_consolidator_respects_upstream_audit	tests	worker	ea678034.372ce429	relied_on: a pass's plan audits as a change's does
 b3hbwq3z	tzxwrxch:Plans and tasks		page	worker
+b3hbwq3z	mcc138rk:src/plan.rs	tests::of_works_populates_auditing_stages_and_consolidator_respects_upstream_audit	tests	worker	ea678034.372ce429	relied_on: a pass's plan audits as a change's does
 b3jv1kfx	tnxt17yg:src/layer.rs	Decides	carries	worker	e60307b8.804e394d
 b3kax6g1	hbbf71wb:src/document.rs	BACK_RULES	carries	worker	515a46d4.3bf83657
 b3kax6g1	hbbf71wb:src/document.rs	DOC_CRAFT_RULES	carries	worker	515a46d4.e91643a7
@@ -4400,9 +4397,9 @@ bndkdq5w	zhes04n6:src/lib.rs	ProjectFailed	carries	worker	24f54243.152274b6
 bndkdq5w	zhes04n6:src/lib.rs	Wanted	carries	worker	24f54243.a35602e1
 bndys65q	069ydpwm:src/reader/items.rs	StrippedComments	carries	worker	7d25877b.a47ec5d9
 bnkf3r4x	zhes04n6:src/layouts/tooled.rs	Local::finish	carries	worker	a9fb417a.a764f168
+bnp0vzzx	0w69yk7s:Run a check		page	worker
 bnp0vzzx	x72v04bd:tests/check.rs	a_person_reads_every_finding_in_text_and_in_json	tests	worker	c63c1d6f.c2f10bb8	relied_on: Without cut, the text and the JSON hold every finding
 bnp0vzzx	x72v04bd:tests/check.rs	cut_prints_the_head_and_tail_of_the_findings_with_what_it_left_out	tests	worker	c63c1d6f.346da796	relied_on: The verdict line comes first, and a cut run keeps the first and last findings
-bnp0vzzx	0w69yk7s:Run a check		page	worker
 bnp7h7t4	tnxt17yg:src/over.rs	Over::design	carries	worker	de58fdf4.8a20a643
 bntzgxz1	8gcqzn8f:src/designing.rs	batches	carries	worker	e78cfdfb.1a9cd429
 bp1gnn8x	8jcq4knb:src/bodies.rs	<BodiesLayer as Layer>::at_land	carries	worker	ef8bfad8.81032977
@@ -4812,8 +4809,8 @@ crm0p2s3	860n9f0w:src/check.rs	Excerpt	carries	worker	1051cd4e.30e7a309
 crm0p2s3	860n9f0w:src/check.rs	excerpt	carries	worker	1051cd4e.0d4e32e6
 crm0p2s3	860n9f0w:src/check.rs	has_excerpt_cut_marker	carries	worker	1051cd4e.bc881210
 crppzrfj	8dwepmsg:src/follow.rs	FileState::source_item	carries	worker	8391201d.8ec04b4c
-crrx3hqv	tr36305j:tests/cut.rs	joining_a_gap_with_an_empty_part_leaves_the_empty_part_out	tests	worker	a2709dbf.62752a90	corner_case: a part with no leaf lies in the gap a tile takes in
 crrx3hqv	tr36305j		none	worker		states what the rule over every cut promises, which no one item decides
+crrx3hqv	tr36305j:tests/cut.rs	joining_a_gap_with_an_empty_part_leaves_the_empty_part_out	tests	worker	a2709dbf.62752a90	corner_case: a part with no leaf lies in the gap a tile takes in
 crxbfrry	tnxt17yg:src/engine.rs	<Shaped as StageAt>::owes	carries	worker	aa2ebf6c.c7a51fc2
 crxbfrry	tnxt17yg:src/engine.rs	StageAt::owes	carries	worker	aa2ebf6c.dadd7199
 crxbfrry	tnxt17yg:src/layer.rs	Layer::owes	carries	worker	aa2ebf6c.f7dd5cb0
@@ -8986,7 +8983,7 @@ qty3scd0	069ydpwm:src/reader/rust/attrs.rs	Attrs::may_pack	carries	worker	b84595
 qv4ds31y	8gcqzn8f:src/owed.rs	tests::two_runs_owed_back_to_back_both_run_in_order	tests	worker	15a6e29f.40c4a8aa	relied_on: runs a call owes run in the order they were asked
 qven95pd	w79wcdya:src/open.rs	Defaults::tips	carries	worker	5f68c123.7c797c81
 qvjavfvn	8dwepmsg:src/ties/table.rs	TiesEditing::restamp	carries	host	f6119e02.2de59dd0
-qvjavfvn	8dwepmsg:tests/scaling.rs	restamping_the_rows_of_every_node_scales_sub_quadratically	tests	worker	f68d6d12.4fb6cee4	relied_on [std.cost.budget:language.ties.TiesEditing.restamp]: Restamping the rows of every node reports a change and writes a table, with in-memory time that stays sub-quadratic from 250 to 4000 nodes.
+qvjavfvn	8dwepmsg:tests/scaling.rs	restamping_the_rows_of_every_node_scales_sub_quadratically	tests	worker	f68d6d12.4fb6cee4	relied_on [std.cost.budget:language.ties.TiesEditing.restamp]: restamping the unstamped rows of every node scales sub-quadratically
 qvpdha78	zhes04n6:src/layouts/tooled.rs	resolved	carries	worker	af11b194.e2310885
 qw4f6wha	2j0w16be:src/host/edge/external.rs	MAX_POLL_WAIT_SECS	carries	worker	e453f533.03574e6d
 qw77zhjd	tnxt17yg:src/engine.rs	StageAt::at_land	carries	worker	83dae03d.b4ca4932
@@ -9113,7 +9110,7 @@ r8rfa6ja	tnxt17yg:src/task.rs	Token::covered_by_output	carries	worker	750c1eed.6
 ra7gc5g0	2j0w16be:src/host/edge/hostless.rs	rows_at_head	carries	worker	52e31bb5.1f3f6117
 ra7gc5g0	2j0w16be:src/host/edge/views.rs	open_rows	carries	worker	52e31bb5.b8ac06d1
 raf0py5k	8dwepmsg:src/ties/table.rs	TiesEditing::over	carries	host	2fdf96e6.8aa71384
-raf0py5k	8dwepmsg:tests/scaling.rs	opening_an_edit_for_one_tie_asks_no_more_as_rows_grow	tests	worker		relied_on [branch:language.ties.TiesEditing.over]: An edit opened over a revision takes a new tie into its table with about as many revision calls at 2000 nodes as at 250.
+raf0py5k	8dwepmsg:tests/scaling.rs	opening_an_edit_over_a_revision_scales_sub_quadratically	tests	worker	dc4d2dbb.77c6e317	relied_on [std.cost.table:language.ties.TiesEditing]: opening an edit and tying a row over a large revision scales sub-quadratically
 raf0py5k	8dwepmsg:tests/ties/resolve.rs	tie_tie_ahead_and_untie_preserve_stamps_and_refuse_invalid	tests	worker	2fdf96e6.75240ecf	relied_on [branch:language.ties.TiesEditing.over]: TiesEditing::tie, tie_ahead, and untie enforce standing and known-node/deliverable checks, preserve stamps on re-tie, treat duplicate ties as no-ops, and keep TieRows views in sync
 rap552w5	kp9zvjnd:src/types.rs	Lifting::outside_type	carries	worker	5eaddf40.c5992d72
 rap552w5	kp9zvjnd:src/types.rs	OutsideUses::wanted	carries	worker	5eaddf40.6145bee6
@@ -9433,7 +9430,7 @@ s7d6e5hq	8jcq4knb:src/ties.rs	Ties::new	carries	worker	d8c695e4.cc5cb73d
 s7th07fq	zhes04n6:src/layouts/tooled.rs	Opened::prepare	carries	worker	12e9c726.c2f03cf0
 s7th07fq	zhes04n6:src/tests.rs	a_hostless_open_of_a_tooled_checkout_and_a_read_through_a_worktree_write_nothing	tests	worker	12e9c726.5166b2dd	relied_on: An open and every read of a tooled checkout leave refs, objects and files as they were
 s7vmsms2	8dwepmsg:src/ties/table.rs	TiesEditing::move_rows	carries	host	0cfa7f52.92d5bc6c
-s7vmsms2	8dwepmsg:tests/scaling.rs	applying_the_moves_of_every_row_scales_sub_quadratically	tests	worker	0cfa7f52.1b285f73	relied_on [std.cost.budget:language.ties.TiesEditing.move_rows]: applying the moves of every row scales sub-quadratically
+s7vmsms2	8dwepmsg:tests/scaling.rs	applying_the_moves_of_every_row_scales_sub_quadratically	tests	worker	a16d1e76.1b285f73	relied_on [std.cost.budget:language.ties.TiesEditing.move_rows]: applying the moves of every row scales sub-quadratically
 s8cedbmr	q5t6hh3c:src/env.rs	EnvSessionSide::from_env	carries	worker	3034d1ab.21871e65
 s8heewy8	8dwepmsg:src/resolve.rs	TiesAt::agreement_input	carries	worker	a81f9017.8a4a16cf
 s8ry7tyn	zt6b4zvv:src/server.rs	ORCHESTRATOR_CONNECT_PAUSE	carries	worker	8168d85b.e32ac67c
@@ -10344,7 +10341,7 @@ vtc26z30	fyqyefp0:src/who.rs	Caller::is_bound	carries	worker	0c8ad2b7.c3bf8995
 vtc26z30	fyqyefp0:src/who.rs	Calling	carries	worker	0c8ad2b7.d6b11d9b
 vtcpzd05	mcc138rk:src/plan.rs	Plan::upstream_candidates	carries	worker	90edd9ad.ff866040
 vts9r4xh	8dwepmsg:src/resolve.rs	TiesAt::read	carries	host	87206fce.8e2ca395
-vts9r4xh	8dwepmsg:tests/scaling.rs	reading_a_revision_with_rows_of_each_node_scales_sub_quadratically	tests	worker	87206fce.3d6b56d6	relied_on [std.cost.budget:language.ties.TiesAt.read]: reading a revision whose nodes each hold two rows scales sub-quadratically
+vts9r4xh	8dwepmsg:tests/scaling.rs	reading_a_revision_with_rows_of_each_node_scales_sub_quadratically	tests	worker	767c85d1.3d6b56d6	relied_on [std.cost.budget:language.ties.TiesAt.read]: reading a revision whose nodes each hold two rows scales sub-quadratically
 vts9r4xh	8dwepmsg:tests/ties/resolve.rs	file_faults_fall_rows_while_hard_io_fails_read_and_move	tests	worker	87206fce.a388f5a2	corner_case [branch:language.ties.TiesAt.read where:language.ties.read_of@0.0 where:language.ties.read_of@0.1]: File-level faults fall rows during TiesAt::read and leave TiesEditing::move_rows unchanged while hard I/O faults fail both operations
 vv1y9s9k	gca7t70w:tests/checkout.rs	found_returns_none_outside_repo_and_classifies_no_repository_as_not_found	tests	worker	ec00e82b.a932aff3
 vv7p1wvv	tnxt17yg:src/engine.rs	Shaped::layer	carries	worker	fee2c642.9a34afc9
@@ -10913,9 +10910,9 @@ wydy3fz8	8dwepmsg:src/ties/mod.rs	TiesTable	carries	worker	9cf95520.d9f54c3f
 wydy3fz8	8dwepmsg:src/ties/mod.rs	TiesTable::entries	carries	worker	9cf95520.e5724c47
 wydy3fz8	8dwepmsg:src/ties/mod.rs	TiesTable::page_rows	carries	worker	9cf95520.0c2f409b
 wydy3fz8	8dwepmsg:src/ties/mod.rs	TiesTable::unread	carries	worker	9cf95520.d76d4d06
+wydy3fz8	tzxwrxch:The ties table		page	worker
 wydy3fz8	8dwepmsg:src/ties/mod.rs		places	worker
 wydy3fz8	8dwepmsg:tests/ties/format.rs	unread_and_repeated_rows_stay_anchored_and_report_exact_lines	tests	worker	9cf95520.8e50b8ae	corner_case [opaque:language.ties.TiesTable]: Leading, trailing, and unsorted malformed lines stay anchored, repeated rows stay out of entries without stealing unread anchors, and malformed rows report TiesCode::Unread at exact 1-based line numbers
-wydy3fz8	tzxwrxch:The ties table		page	worker
 wyf01hkn	zhes04n6:src/writer.rs	Writer::delete_job_refs	carries	worker	1c99e1cd.e9127d1d
 wyggk8c1	8dwepmsg:src/follow.rs	Span::matched_item_target	carries	worker	5e4fbeac.2e74346f
 wypf1sw1	fyqyefp0:src/calls.rs	Connection::with_caller	carries	worker	adf81851.6869b91b
@@ -11017,9 +11014,9 @@ x7xfy9rt	x72v04bd:src/app/run.rs	answer_line	carries	worker	bafa5cf5.49944482
 x7xfy9rt	x72v04bd:src/app/run.rs	main	carries	worker	bafa5cf5.0fdcbb23
 x7xfy9rt	x72v04bd:src/main.rs	ALLOCATOR	carries	worker	bafa5cf5.367d2b64
 x7xfy9rt	x72v04bd:src/main.rs	main	carries	worker	bafa5cf5.614322e7
+x7xfy9rt	0w69yk7s:Exit codes		page	worker
 x7xfy9rt	x72v04bd:tests/check.rs	plugin_protocol_mismatch_refuses_to_run	tests	worker	bafa5cf5.5d4139f0	relied_on: A plugin of another protocol version ends every command before it runs
 x7xfy9rt	x72v04bd:tests/no_design.rs	an_output_that_cannot_be_written_fails_with_its_own_code	tests	worker	bafa5cf5.7000cb70
-x7xfy9rt	0w69yk7s:Exit codes		page	worker
 x8078j2x	g2evpbnd:src/adapters.rs	judge_one_adapter	carries	worker	d7b99e7d.28ae3da8
 x8078j2x	g2evpbnd:src/adapters.rs	read_output_text	carries	worker	d7b99e7d.e6c8d56c
 x8078j2x	g2evpbnd:src/verdict.rs	fault_verdict	carries	worker	d7b99e7d.ce557911
@@ -11150,8 +11147,8 @@ xk5h2009	tnxt17yg:src/rows.rs	TiesOf::untie_code	carries	worker	ce5ecde8.f547ce1
 xk9thxnr	w79wcdya:src/checkout.rs	GitWriter::switch	carries	worker	c46ef8b6.77100af1
 xkw4jx7k	8dwepmsg:src/follow.rs	unpaired_items	carries	worker	11273fa3.46289a86
 xmdwpzqb	fyqyefp0:src/ids.rs	SlotId	carries	worker	2c85802a.45aeb095
-xmdwpzqb	fyqyefp0:src/socket.rs	served::bind_at_and_connect_at_roundtrip_external_slot_calls	tests	worker	2c85802a.40dfc525	relied_on: poll, bind and unbind cross an explicit socket
 xmdwpzqb	wpbyxfje:Drive work slots		page	worker
+xmdwpzqb	fyqyefp0:src/socket.rs	served::bind_at_and_connect_at_roundtrip_external_slot_calls	tests	worker	2c85802a.40dfc525	relied_on: poll, bind and unbind cross an explicit socket
 xmfh4d86	8gcqzn8f:src/change.rs	Ask	carries	worker	1a279345.4c24f1f0
 xmfh4d86	8gcqzn8f:src/change.rs	Ask::as_fix	carries	worker	1a279345.2c56d3ae
 xmfh4d86	8gcqzn8f:src/change.rs	Ask::edits	carries	worker	1a279345.12707375
@@ -11250,8 +11247,8 @@ xwgn14e9	fyqyefp0:src/socket.rs	HostSocket::at	carries	worker	7fb64656.709689e0
 xwgn14e9	fyqyefp0:src/socket.rs	HostSocket::at_path	carries	worker	7fb64656.3cbb844c
 xwgn14e9	fyqyefp0:src/socket.rs	SHORT_PREFIX	carries	worker	7fb64656.368553b4
 xwgn14e9	fyqyefp0:src/socket.rs	SOCKET	carries	worker	7fb64656.a3d47f27
-xwgn14e9	fyqyefp0:src/socket.rs	served::connect_via_symlinked_deep_checkout_reaches_short_socket	tests	worker	7fb64656.4758d55a	corner_case: a checkout reached through a link has the same socket
 xwgn14e9	wpbyxfje:Reach or serve a host		page	worker
+xwgn14e9	fyqyefp0:src/socket.rs	served::connect_via_symlinked_deep_checkout_reaches_short_socket	tests	worker	7fb64656.4758d55a	corner_case: a checkout reached through a link has the same socket
 xwk0pj1d	zt6b4zvv:src/tools.rs	<CallArguments as CallReader>::Carry	carries	worker	eec9c440.0da25380
 xwk0pj1d	zt6b4zvv:src/tools.rs	<CallArguments as CallReader>::read	carries	worker	eec9c440.f1010571
 xwk0pj1d	zt6b4zvv:src/tools.rs	CallArguments	carries	worker	eec9c440.755b779c
@@ -11535,8 +11532,8 @@ ydm3286e	w79wcdya:src/names.rs	RefStep::numbered	carries	worker	56b98f59.4e365f2
 ydmygkq4	gca7t70w:src/claim.rs	<Claim as Drop>::drop	carries	worker	a2fa69f6.a4376ac2
 ydmygkq4	gca7t70w:src/claim.rs	mark_claim	carries	worker
 ydmygkq4	gca7t70w:src/claim.rs	take_claim	carries	worker
-ydmygkq4	gca7t70w:tests/checkout.rs	one_process_holds_a_checkouts_claim_which_says_when_it_restarts_and_frees_on_drop	tests	worker	a2fa69f6.fada8293	relied_on: a second take finds the claim held, a mark says the holder restarts, and a dropped claim can be taken again
 ydmygkq4	tzxwrxch:One claim on a checkout		page	worker
+ydmygkq4	gca7t70w:tests/checkout.rs	one_process_holds_a_checkouts_claim_which_says_when_it_restarts_and_frees_on_drop	tests	worker	a2fa69f6.fada8293	relied_on: a second take finds the claim held, a mark says the holder restarts, and a dropped claim can be taken again
 ye5a6k5d	x72v04bd:src/app/design.rs	files_read	carries	worker	73225a0c.4390f5f2
 ye5a6k5d	x72v04bd:src/app/design.rs	fmt	carries	worker	73225a0c.337d9ee2
 ye5a6k5d	x72v04bd:tests/fmt.rs	a_check_names_the_rows_in_doubt_beside_the_files_it_would_change	tests	worker	73225a0c.6cc143e8
@@ -11725,7 +11722,6 @@ yz3sjjj4	8dwepmsg:src/ties/table.rs	<TiesEditing as TieRows>::rows	carries	worke
 yz3sjjj4	8dwepmsg:src/ties/table.rs	TiesEditing	carries	host	732b5eb7.8405e33e
 yz3sjjj4	8dwepmsg:src/ties/table.rs	TiesEditing::base	carries	worker	732b5eb7.0c4b3125
 yz3sjjj4	8dwepmsg:src/ties/table.rs		places	worker
-yz3sjjj4	8dwepmsg:tests/scaling.rs	opening_an_edit_for_one_tie_asks_no_more_as_rows_grow	tests	worker		relied_on [std.cost.table:language.ties.TiesEditing]: An edit opened over a revision takes a new tie into its table with about as many revision calls at 2000 nodes as at 250.
 yz3sjjj4	8dwepmsg:tests/ties/resolve.rs	tie_tie_ahead_and_untie_preserve_stamps_and_refuse_invalid	tests	worker	732b5eb7.75240ecf	relied_on [branch:language.ties.TiesEditing.table@0.0 branch:language.ties.TiesEditing.table@0.1]: TiesEditing::tie, tie_ahead, and untie enforce standing and known-node/deliverable checks, preserve stamps on re-tie, treat duplicate ties as no-ops, and keep TieRows views in sync
 yza6a5eh	8jcq4knb:src/krate.rs	Answer	carries	worker	37cb1fbd.44835ae3
 yza6a5eh	8jcq4knb:src/krate.rs	Crate::answer	carries	worker	37cb1fbd.0854c94f

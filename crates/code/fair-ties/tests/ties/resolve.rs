@@ -8,8 +8,8 @@ use std::sync::atomic::Ordering;
 use fair_base::{NodeKey, RepoDir, ShortHash, StatedAt, TiedNode, Word as _};
 use fair_code::{CodeFiles, CodeLanguage, ItemKey, Symbol};
 use fair_ties::{
-    CodeAt, CodeRole, DocPlace, FileAt, Recorder, Tie, TieRole, TieRows as _, TiedParts, TiesAt,
-    TiesEditing, codes::TiesCode,
+    CodeAt, CodeRole, DocPlace, FileAt, Recorder, ResolvedRow, Tie, TieRole, TieRows as _,
+    TiedParts, TiesAt, TiesEditing, codes::TiesCode,
 };
 
 use crate::common::{
@@ -593,7 +593,7 @@ fn every_lagging_test_row_of_a_node_settles_only_by_its_own_current_sibling() ->
         lagging("aaaaaaa2", "alpha"),
     ];
     let alone = World::new(&files(), &lines, &nine_nodes())?.read()?;
-    assert_eq!(alone.of_node(node).filter(|row| row.lags()).count(), 3);
+    assert_eq!(alone.of_node(node).filter(ResolvedRow::lags).count(), 3);
     assert_eq!(
         alone.unshown(key(DELIVERABLE)?, &rel("src/lib.rs")?),
         BTreeSet::from([node, other])
@@ -608,7 +608,7 @@ fn every_lagging_test_row_of_a_node_settles_only_by_its_own_current_sibling() ->
         &format!("worker\t{}.12345678\trelied_on: alpha", fold.word()),
     ));
     let beside = World::new(&files(), &lines, &nine_nodes())?.read()?;
-    assert_eq!(beside.of_node(node).filter(|row| row.lags()).count(), 3);
+    assert_eq!(beside.of_node(node).filter(ResolvedRow::lags).count(), 3);
     assert_eq!(
         beside.unshown(key(DELIVERABLE)?, &rel("src/lib.rs")?),
         BTreeSet::from([other])

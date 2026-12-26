@@ -920,7 +920,7 @@ fn moved_deliverable_and_person_repointed_rows_are_not_followed() -> Check {
 }
 
 #[test]
-fn follow_reads_every_candidate_once_code_left_its_name() -> Check {
+fn a_follow_fails_when_a_file_that_may_hold_the_code_cannot_be_read() -> Check {
     let prior_lib = long_fn("alpha", 7);
     let prior_files = with_manifest(&[
         ("crates/x/src/lib.rs", prior_lib.as_str()),

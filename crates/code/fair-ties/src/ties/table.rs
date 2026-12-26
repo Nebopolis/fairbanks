@@ -208,7 +208,7 @@ impl<'a> TiesEditing<'a> {
 
     /// Adds `tie`, or replaces the row of the same link, if its target resolves.
     ///
-    /// A replaced row keeps its stamp. The inner [`Fallen`] says why the target does not resolve, and then nothing changes.
+    /// A replaced row keeps its stamp if its role has one. The inner [`Fallen`] says why the target does not resolve, and then nothing changes.
     ///
     /// # Errors
     ///
