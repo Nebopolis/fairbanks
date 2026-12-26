@@ -142,10 +142,7 @@ pub opaque record Tie { key: TieKey, said: Said }
   pub op is_of(self, deliverable: NodeKey) → bool = (
     match self.key.target | none → false | (@owner, _) → owner = deliverable
   )
-  pub op row_key(self) → RowKey = RowKey {
-    text = line_of(link_cells(self.key)),
-    has_newline = false
-  }
+  pub op row_key(self) → RowKey = RowKey { text = line_of(link_cells(self.key)) }
   pub op recorder(self) → Recorder = self.said.by
   pub op reason(self) → Cell? = self.said.reason
   pub op test_reason(self) → TestReason? = (
