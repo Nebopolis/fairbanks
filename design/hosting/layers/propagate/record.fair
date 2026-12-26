@@ -95,8 +95,8 @@ pub fn no_code_job_answers(
   r: CarryRecord,
   inputs: map[NodeKey, ShortHash],
   waiting: set[NodeKey],
-  compared: set[NodeKey]
-) → set[NodeKey] = waiting ∪ compared ∪ still_agreed(r, inputs)
+  compared_since_stamped: set[NodeKey]
+) → set[NodeKey] = waiting ∪ compared_since_stamped ∪ still_agreed(r, inputs)
 
 pub fn prune_agreements(r: CarryRecord, inputs: map[NodeKey, ShortHash]) → CarryRecord
   rule what_a_land_changed_is_asked_again must then (

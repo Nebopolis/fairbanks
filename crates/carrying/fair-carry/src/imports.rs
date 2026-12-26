@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fair_base::{ObjectId, RepoPath};
+use fair_base::{ObjectId, ReadKind, RepoPath};
 use fair_layer::{Direction, Writes};
 use fair_project::{NewMessage, ReadCommit, Repository};
 use fair_propagate::Work;
@@ -13,7 +13,7 @@ use crate::error::Carried;
 use crate::input::{Context, with_read};
 use crate::slot::{Next, StuckOnKind};
 use crate::state::StateRead;
-use crate::task::{effective_grant, said_stuck, step_writes};
+use crate::task::{effective_grant, step_writes};
 use crate::trees::{self, WrittenBy};
 use crate::{CarryError, Carrying, Engine, LayerWords, StepName, TaskId, TaskState};
 
@@ -40,6 +40,8 @@ enum Took {
         step: StepName,
         found: Vec<LayerWords>,
     },
+    /// Its layer could not read what it needs.
+    Failed(CarryError),
 }
 
 /// The commit the imports built.
@@ -91,7 +93,7 @@ impl StateRead<'_> {
                         continue;
                     };
                     let read = (&accepted, &at);
-                    with_read(
+                    let ran = with_read(
                         engine,
                         (plan, tasks),
                         &context,
@@ -118,11 +120,14 @@ impl StateRead<'_> {
                             }
                             Ok(())
                         },
-                    )?;
+                    );
+                    if let Err(failed) = ran {
+                        broke.insert(task, Took::Failed(failed));
+                    }
                 }
                 Ok(())
             })?;
-            // A refused import leaves its rows in the change of rows, so the others write into a new one.
+            // An import that came to nothing leaves its rows in the change of rows, so the others write into a new one.
             if broke.is_empty() {
                 let by_stage = (wrote.iter()).filter_map(|(task, files)| {
                     let stage = slot.change.stage_of(*task, tasks)?;
@@ -176,28 +181,32 @@ impl StateRead<'_> {
 }
 
 impl Carrying {
-    /// Takes what the imports came to: each stands accepted, or is stuck on what its transform broke.
+    /// Takes what the imports came to: each stands accepted, or is stuck on what its transform broke, or on its second failure. An accepted one names no commit it left, since it wrote only what the code says and no failing check is its doing.
     pub(crate) fn imported(&mut self, imported: Imported, next: &mut Next) {
         let Imported { left, took } = imported;
-        let change = self.in_slot().map(|slot| slot.change.id);
-        let state = &mut self.state;
         for (task, took) in took {
-            state
-                .tasks
-                .update(task, &mut state.clock, |run| match took {
-                    Took::Stands { written, carried } => {
+            match took {
+                Took::Stands { written, carried } => {
+                    let state = &mut self.state;
+                    state.tasks.update(task, &mut state.clock, |run| {
                         run.enter(TaskState::Accepted);
                         run.written = written;
-                        run.left.clone_from(&left);
                         run.carried = carried;
-                    }
-                    Took::Broke { step, found } => {
-                        let on = crate::StuckOn(StuckOnKind::Broke { step, found });
-                        run.enter(TaskState::Stuck(on));
-                        said_stuck(change, task, run, next);
-                    }
-                });
+                    });
+                }
+                Took::Broke { step, found } => {
+                    self.stick(
+                        task,
+                        crate::StuckOn(StuckOnKind::Broke { step, found }),
+                        next,
+                    );
+                }
+                Took::Failed(error) => {
+                    self.task_read_failed(task, ReadKind::STEP, &error, next);
+                }
+            }
         }
+        let state = &mut self.state;
         if left.is_some() {
             state.accepts.edit(&mut state.clock).accepted = left;
         }

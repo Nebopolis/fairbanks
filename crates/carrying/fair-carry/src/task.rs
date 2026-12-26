@@ -6029,7 +6029,7 @@ impl Carrying {
 }
 
 /// Says that the task `task` of `change` got stuck: the one fact every method that sticks a task says as it applies it.
-pub(crate) fn said_stuck(
+fn said_stuck(
     change: Option<crate::ChangeId>,
     task: TaskId,
     run: &mut TaskRun,

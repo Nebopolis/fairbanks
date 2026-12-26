@@ -584,7 +584,7 @@ struct Host<'s> {
     checks_ran: usize,
     /// Number of reads this host ran that took several imports at once.
     imports_read: usize,
-    /// The failures the next judge reads give in place of their answers, in order.
+    /// The failures the next judge and import reads give in place of their answers, in order.
     failing: VecDeque<crate::CarryError>,
     /// The trace of its settle.
     settles: recorded::Settles,
@@ -593,6 +593,16 @@ struct Host<'s> {
 impl<'s> Host<'s> {
     /// A host started on `carrying` at the head, its job's first tip `first`, with room for two background workers.
     fn on(story: &'s Story, carrying: Carrying, first: &ViewCommit) -> Host<'s> {
+        Host::failing_on(story, carrying, first, Vec::new())
+    }
+
+    /// As [`Host::on`], its first judge and import reads failing as `failing` says.
+    fn failing_on(
+        story: &'s Story,
+        carrying: Carrying,
+        first: &ViewCommit,
+        failing: Vec<crate::CarryError>,
+    ) -> Host<'s> {
         let mut host = Host {
             story,
             settles: recorded::Settles::of(&carrying),
@@ -612,7 +622,7 @@ impl<'s> Host<'s> {
             held_checks: None,
             checks_ran: 0,
             imports_read: 0,
-            failing: VecDeque::new(),
+            failing: failing.into(),
         };
         let head = Head::On(story.head());
         let room = Room::Background { cap: 2 };
@@ -672,14 +682,13 @@ impl<'s> Host<'s> {
                 }
                 Action::Read(read) => {
                     pending.remove(&read.key());
-                    if read.kind() == ReadKind::STEP && read.task().is_none() {
-                        self.imports_read += 1;
-                    }
+                    let imports = read.kind() == ReadKind::STEP && read.task().is_none();
+                    self.imports_read += usize::from(imports);
                     let copy = self.carrying.clone();
-                    let judge = read.kind() == ReadKind::JUDGE;
+                    let can_fail = imports || read.kind() == ReadKind::JUDGE;
                     let mut readout =
                         story.measured(|| read.run(&copy, engine, &story.repo, &story.checks));
-                    if judge && let Some(error) = self.failing.pop_front() {
+                    if can_fail && let Some(error) = self.failing.pop_front() {
                         readout = readout.failed(error);
                     }
                     let came = readout.settle_event(&self.carrying);
@@ -2014,6 +2023,33 @@ fn failed_read_of(host: &Host<'_>) -> Option<(ReadKind, fair_base::SaidFailure<F
         } => Some((*read, why.clone())),
         _ => None,
     })
+}
+
+/// A host that takes over what stands in `story`, its reads of the imports failing as `failing` says.
+fn adopting(story: &Story, failing: Vec<crate::CarryError>) -> Host<'_> {
+    Host::failing_on(story, Carrying::default(), &story.head(), failing)
+}
+
+#[test]
+fn a_read_of_the_imports_that_fails_once_on_the_machines_fault_is_asked_again() {
+    let story = Story::new(&notes(2, Some(("color\n", "Some colors.\n"))), Vec::new());
+    let mut host = adopting(&story, vec![machine_fault(StateFoundKind::NoTask)]);
+    assert_eq!(host.imports_read, 2);
+    assert_eq!(stuck_said(&host), 0, "{:?}", host.said);
+    assert_eq!(host.landed_kinds()[..1], [JobCommit::Change]);
+}
+
+/// No import is left waiting on a read that nothing asks again: each that was ready says why it is stuck, for somebody to decide.
+#[test]
+fn a_read_of_the_imports_that_fails_of_the_files_sticks_each_with_the_cause() {
+    let story = Story::new(&notes(2, Some(("color\n", "Some colors.\n"))), Vec::new());
+    let mut host = adopting(&story, vec![files_fault()]);
+    assert_eq!(host.imports_read, 1);
+    // The summary of each deliverable waits on its list.
+    assert_eq!(stuck_said(&host), 2, "{:?}", host.said);
+    let cause = fair_base::SaidFailure::of(&files_fault());
+    assert_eq!(failed_read_of(&host), Some((ReadKind::STEP, cause)));
+    assert_eq!(host.landed_kinds(), []);
 }
 
 #[test]

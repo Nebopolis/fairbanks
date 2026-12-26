@@ -877,12 +877,7 @@ impl Carrying {
                             && state.tasks.get(*task).is_some_and(|r| r.report().is_none())
                     });
                     reads.extend(judgeable.map(|task| read(ReadAsk::Judge(task))));
-                    let imports = |task: &TaskId| {
-                        (state.tasks.get(*task))
-                            .is_some_and(|run| run.entry().direction() == Direction::Import)
-                    };
-                    let (imports, steps): (Vec<TaskId>, Vec<TaskId>) =
-                        self.ready().into_iter().partition(imports);
+                    let (imports, steps) = self.ready_by_import();
                     if !imports.is_empty() {
                         reads.push(read(ReadAsk::Imports));
                     }
@@ -957,28 +952,52 @@ impl Carrying {
         }
     }
 
-    /// A read failed with `error`: a read of a task is asked again once when the machine failed, else it sticks the task with the cause, and a read of no task says the failure.
+    /// A read failed with `error`: a read of tasks fails each of them, and a read of no task says the failure.
     fn read_failed(&mut self, key: &ReadKey, error: &CarryError, next: &mut Next) {
-        let why = fair_base::SaidFailure::of(error);
-        let said = |why| Said::Failed {
-            read: key.kind,
-            error: why,
+        let tasks = match key.task {
+            Some(task) => vec![task],
+            None if key.kind == ReadKind::STEP => self.ready_by_import().0,
+            None => Vec::new(),
         };
-        match key.task {
-            None => next.say(said(why)),
-            Some(task) => {
-                if self.retries_read(task, why.kind().of_the_files()) {
-                    return;
-                }
-                let on = crate::StuckOn(crate::slot::StuckOnKind::Failed {
-                    read: key.kind,
-                    why: why.clone(),
-                });
-                if !self.stick(task, on, next) {
-                    next.say(said(why));
-                }
-            }
+        if tasks.is_empty() {
+            next.say(Said::Failed {
+                read: key.kind,
+                error: fair_base::SaidFailure::of(error),
+            });
         }
+        for task in tasks {
+            self.task_read_failed(task, key.kind, error, next);
+        }
+    }
+
+    /// The read `read` of `task` failed with `error`: it is asked again once when the machine failed, else the task is stuck on the cause.
+    pub(crate) fn task_read_failed(
+        &mut self,
+        task: TaskId,
+        read: ReadKind,
+        error: &CarryError,
+        next: &mut Next,
+    ) {
+        let why = fair_base::SaidFailure::of(error);
+        if self.retries_read(task, why.kind().of_the_files()) {
+            return;
+        }
+        let on = crate::StuckOn(crate::slot::StuckOnKind::Failed {
+            read,
+            why: why.clone(),
+        });
+        if !self.stick(task, on, next) {
+            next.say(Said::Failed { read, error: why });
+        }
+    }
+
+    /// The tasks ready to step: the imports, which one read takes, then the others, each of which has a read of its own.
+    fn ready_by_import(&self) -> (Vec<TaskId>, Vec<TaskId>) {
+        let is_import = |task: &TaskId| {
+            (self.state.tasks.get(*task))
+                .is_some_and(|run| run.entry().direction() == Direction::Import)
+        };
+        self.ready().into_iter().partition(is_import)
     }
 
     /// Whether a reading waits in the state, whatever its check came to.
