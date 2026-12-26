@@ -160,6 +160,9 @@ pub(crate) enum ToolRefusal {
     /// The folder takes no edit, and a row was to be written or removed.
     #[is(built = "pub(crate)")]
     NoTies,
+    /// A worker asked to confirm a node, which only the host does.
+    #[is(built = "pub(crate)")]
+    HostConfirms,
     /// A `tie` or an `untie` changed nothing.
     #[is(built = "pub(crate)")]
     Untied(TieRefused),
@@ -441,6 +444,9 @@ fair_base::typed_text!(ToolSaid);
 fair_base::error!(ToolRefused(ToolRefusal): fair_lang::FindingCites {
     ToolRefusal::NoEdits => ["this folder takes no edit, so an edit runs only with preview"],
     ToolRefusal::NoTies => ["this folder takes no edit, so no row is written or removed"],
+    ToolRefusal::HostConfirms => [
+        "only the host records that a node was compared, so say in your summary what you compared"
+    ],
     ToolRefusal::Untied(why) => [text(why)],
     ToolRefusal::Uncompared(why) => [text(why)],
     ToolRefusal::NoBase(why) => [

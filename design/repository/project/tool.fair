@@ -6,6 +6,7 @@ use language.base { DesignFile, NodeKey, NonNeg, RepoPath, ShortHash }
 section one_call_of_the_design_tool
 
 pub opaque record ToolCall { asked: ToolOp, preview: bool = false }
+  pub op left_to_the_host(self) → bool = self.asked = ToolOp.confirm
 enum ToolOp =
   | show
   | refs

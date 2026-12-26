@@ -1390,6 +1390,8 @@ fn commit_module(repo: &Repo) -> (String, String) {
 
 #[test]
 fn an_edit_that_spans_tiles_carries_back_and_settles_as_it_left_the_code() {
+    use fair_form::{Format as _, Json};
+
     let backend = FakeBackend::new();
     let (repo, host) = built_crates("spans", &backend);
     let feed = host.feed(&Caller::default());
@@ -1418,6 +1420,17 @@ fn an_edit_that_spans_tiles_carries_back_and_settles_as_it_left_the_code() {
     host.brief(&Caller::worker(&back_worker), calls::Brief {})
         .unwrap();
     let back_dir = worker_dir(&backend, &repo, &back_worker);
+    // The task grants the design's edits, but only the host records a comparison.
+    let confirmed = back_dir.join("design/meta/confirmed.tsv");
+    let recorded = common::text_of(&confirmed);
+    let Json(call) =
+        Json::<fair_project::ToolCall>::read_bytes(br#"{"op":"confirm","all":true}"#).unwrap();
+    let answered = host
+        .design(&Caller::worker(&back_worker), calls::Design { call })
+        .unwrap();
+    let words = fair_base::Plainly(&answered).to_string();
+    assert!(words.contains("only the host records"), "{words}");
+    assert_eq!(common::text_of(&confirmed), recorded);
     let was_parts = common::text_of(back_dir.join("design/parts.fair")).unwrap();
     write(
         &back_dir,
