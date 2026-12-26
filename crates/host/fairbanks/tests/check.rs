@@ -529,3 +529,35 @@ fn plugin_protocol_mismatch_refuses_to_run() {
     let ran = Processes.wait(Run::new(check, BOUND)).unwrap();
     assert_eq!(*ran.by(), By::Exit(Exit::Code(2)));
 }
+
+/// Every number that comes right after `mark` in the repository's `file`.
+fn numbers_after(file: &str, mark: &str) -> BTreeSet<u32> {
+    let text = Disk::read::<Whole>(&example(file)).unwrap();
+    let text = text.present().unwrap().unwrap().0.replace("\": ", "\":");
+    text.split(mark)
+        .skip(1)
+        .filter_map(|rest| {
+            rest.split(|c: char| !c.is_ascii_digit())
+                .next()?
+                .parse()
+                .ok()
+        })
+        .collect()
+}
+
+#[test]
+fn the_pages_and_the_plugin_speak_the_protocol_of_the_binary() {
+    let spoken = BTreeSet::from([fair_protocol::PROTOCOL_VERSION]);
+    let refused = numbers_after("docs/api.md", "\"found\":");
+    assert!(refused.is_disjoint(&spoken), "{refused:?}");
+    let shown = numbers_after("docs/api.md", "\"protocol\":");
+    assert_eq!(&shown - &refused, spoken);
+    for (file, mark) in [
+        ("docs/api.md", "The protocol version is "),
+        ("docs/api.md", "\"expected\":"),
+        ("docs/integration.md", "\"protocol\":"),
+        ("plugin/bin/fairbanks", "FAIRBANKS_PLUGIN_PROTOCOL="),
+    ] {
+        assert_eq!(numbers_after(file, mark), spoken, "{file}: {mark}");
+    }
+}
