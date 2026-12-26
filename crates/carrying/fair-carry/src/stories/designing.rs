@@ -311,11 +311,19 @@ fn a_rework_that_says_the_same_in_less_lands_and_another_worker_compares_what_it
 
 /// A story whose project has a settled host go on with work on the design.
 fn tended() -> Story {
+    tended_with(&[])
+}
+
+/// As [`tended`], with the files `more` in place of any at their paths.
+fn tended_with(more: &[(&str, &str)]) -> Story {
     let mut files = files();
-    files.push((
-        "design/meta/settings.toml".to_owned(),
-        "tend_design = true\n".to_owned(),
-    ));
+    files.retain(|(path, _)| more.iter().all(|(other, _)| path != other));
+    for (path, text) in [("design/meta/settings.toml", "tend_design = true\n")]
+        .iter()
+        .chain(more)
+    {
+        files.push(((*path).to_owned(), (*text).to_owned()));
+    }
     story_of(&files)
 }
 
@@ -344,6 +352,27 @@ fn a_settled_host_works_on_the_design_with_nobody_asking_until_nothing_is_left()
     assert_eq!(asked, [story.node("next")]);
     let _ = answer(&mut host, &compares, None);
     assert!(host.working.is_empty(), "{:?}", host.said);
+}
+
+#[test]
+fn a_settled_host_writes_a_design_again_after_the_design_it_reads() {
+    let story = tended_with(&[
+        (SOURCE, &DESIGN.replace("fn next", "pub fn next")),
+        (
+            "design/ahead/ahead.fair",
+            "# fair\nuse code { next }\nvia deliver.source { path = \"../ahead\" }\nfn after_next(of_size: int) → int = next(next(of_size))\n",
+        ),
+    ]);
+    let mut host = settled(&story, &["next", "twice"]);
+    let read = story.source();
+    for is_read in [true, false] {
+        let start = at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+        let run = host.carrying.state.tasks.get(start.task).unwrap();
+        let about = run.entry().batch().unwrap().about().unwrap();
+        assert_eq!(about.contains_key(&read), is_read);
+        let verdict = answer(&mut host, &start, None);
+        assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+    }
 }
 
 #[test]

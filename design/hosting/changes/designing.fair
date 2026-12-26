@@ -93,6 +93,7 @@ section what_a_settled_host_goes_on_with
 
 record DesignAt {
   deliverable: NodeKey,
+  reads: set[NodeKey],
   reworked: bool,
   owes_other_work: bool,
   whole: DueNode,
@@ -133,10 +134,20 @@ rule r_work_nobody_finishes_waits_for_a_change must then (
   )
 )
 
+fn reads_among(at: DesignAt, waiting: list[DesignAt]) → NonNeg = length(
+  each other ∈ waiting where other.deliverable ∈ at.reads · other
+)
+
+fn least_reading(waiting: list[DesignAt]) → DesignAt? = first(
+  each at ∈ waiting
+  where (∀ other ∈ waiting · reads_among(at, waiting) ≤ reads_among(other, waiting))
+  · at
+)
+
 fn next_of_all(all: list[DesignAt], left: map[NodeKey, ShortHash]) → DesignAt? = (
-  match first(each at ∈ all where goes_on_with(at, left) = DesignWork.compare · at)
+  match least_reading(each at ∈ all where goes_on_with(at, left) = DesignWork.compare · at)
   | @at ∈ DesignAt → at
-  | none → first(each at ∈ all where goes_on_with(at, left) = DesignWork.rework · at)
+  | none → least_reading(each at ∈ all where goes_on_with(at, left) = DesignWork.rework · at)
 )
 
 section what_a_quiet_tip_does
