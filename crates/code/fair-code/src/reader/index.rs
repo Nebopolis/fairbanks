@@ -1,11 +1,3 @@
-//! A code root's reference edges between the items of its files in one
-//! reading, each edge with the readings that back it: the language
-//! reader's resolution, and a SCIP index a language server wrote or the
-//! rustc driver's index of the same tree. What a reference means is the
-//! index's answer, its edges, not a field of the item. The items are the
-//! reading's: the index keeps each item's key once, and each edge as places
-//! among those keys.
-
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
@@ -13,12 +5,10 @@ use std::sync::LazyLock;
 use fair_base::{CrateName, RepoPath};
 
 use super::items::{CodeIdent, CodePath, CodeRef, RefShape};
+use super::join::{Outside, RootPlaces};
 use super::shape::Qualifier;
-use super::surface::ExternalName;
+use super::surface::{ExternalName, Resolved};
 
-/// The paths outside the root whose call or mention acts beyond a result: I/O, the clock,
-/// threads and interior mutability, each a crate and the path under it. A reference acts where
-/// its resolved path is one of these or lies under one.
 const ACTING_PATHS: &[(&str, &[&str])] = &[
     ("std", &["fs"]),
     ("std", &["io", "stdin"]),
@@ -46,8 +36,6 @@ const ACTING_PATHS: &[(&str, &[&str])] = &[
     ("smol", &[]),
 ];
 
-/// The macros whose use acts: the print macros, which the prelude gives every file, and the
-/// async runtimes'. A macro is in its own namespace, so `env!` is not the `env` module.
 const ACTING_MACROS: &[(&str, &[&str])] = &[
     ("std", &["print"]),
     ("std", &["println"]),
@@ -59,7 +47,6 @@ const ACTING_MACROS: &[(&str, &[&str])] = &[
     ("smol", &[]),
 ];
 
-/// `table` as typed names, in order.
 fn typed(table: &[(&str, &[&str])]) -> Vec<ExternalName> {
     (table.iter())
         .filter_map(|(krate, path)| {
@@ -74,9 +61,6 @@ fn typed(table: &[(&str, &[&str])]) -> Vec<ExternalName> {
 static ACTING_PATH_NAMES: LazyLock<Vec<ExternalName>> = LazyLock::new(|| typed(ACTING_PATHS));
 static ACTING_MACRO_NAMES: LazyLock<Vec<ExternalName>> = LazyLock::new(|| typed(ACTING_MACROS));
 
-/// Whether the reference of `shape` that the resolver took to `name` acts: a macro is one of
-/// the acting macros, a path to a value is or lies under one of the acting paths, and any other
-/// mention, a type or an import, does not.
 fn acts_by(name: &ExternalName, shape: &RefShape) -> bool {
     let acting: &[ExternalName] = match shape {
         RefShape::Macro => &ACTING_MACRO_NAMES,
@@ -94,7 +78,6 @@ fn acts_by(name: &ExternalName, shape: &RefShape) -> bool {
         .any(|at| at.krate == name.krate && name.path.starts_with(&at.path))
 }
 
-/// The method names a call on a value acts by where the language reader cannot resolve its type.
 const ACTING_METHODS: &[&str] = &[
     "lock",
     "try_lock",
@@ -112,45 +95,26 @@ const ACTING_METHODS: &[&str] = &[
     "swap",
 ];
 use super::rustc::CodeBodies;
-use super::{CodeFiles, CodeItem, EdgeKind, EdgeTarget, ItemKey, ItemShape, Symbol};
+use super::{CodeFiles, CodeItem, EdgeKind, EdgeTarget, ItemKey, ItemShape, ReadFile, Symbol};
 
-/// The edges between the items of a code root's source files as one
-/// reading read them, each with the readings that back it. Only a
-/// language's index makes one, complete: every target it names is in its
-/// table before it is made. It keeps the revision's reading it was built
-/// over and borrows no file, so a reader of a revision keeps one as long
-/// as it keeps the revision.
+/// The items of a set of source files and the reference edges between them.
+///
+/// Built by [`CodeLanguage::index`](crate::CodeLanguage::index).
 pub struct CodeIndex {
-    /// The revision's reading whose files the edges join.
     code: CodeFiles,
-    /// The paths of the root's files, whose items the edges join.
     files: Box<[RepoPath]>,
-    /// Each item of the root's files with a symbol, then each crate outside
-    /// the root an edge names, each once and in order, so a target's place
-    /// here is its id and the ids keep the targets' order.
     targets: Box<[EdgeTarget]>,
-    /// How many of the targets are items.
     items: usize,
-    /// Every edge, in its rows' order.
     rows: Box<[Row]>,
-    /// The place in `rows` of each edge, by where it goes, then the item it
-    /// starts from, then what it says.
     into: Box<[u32]>,
-    /// What it knows of its items' bodies, by what read them beside the language reader.
     bodies: CodeBodies,
-    /// The functions of the root that serde calls for a field.
     plumbing: BTreeSet<ItemKey>,
-    /// The functions of the root that may act beyond giving their result.
     acting: BTreeSet<ItemKey>,
-    /// The name of each method an item calls on a value whose type the language reader did not resolve.
     unresolved: Calls,
 }
 
-/// The names of the methods each item calls on a value the language reader did not resolve.
 pub(crate) type Calls = BTreeMap<TargetId, BTreeSet<String>>;
 
-/// One edge, parameterized by its target representation (`TargetId` in the
-/// built index, `FoundTo` while collecting edges).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct EdgeRow<T> {
     from: TargetId,
@@ -159,55 +123,33 @@ pub(crate) struct EdgeRow<T> {
     sources: EdgeSources,
 }
 
-/// One edge as an index keeps it. The order of its fields is the order of
-/// an index's edges: by the item it starts from, then where it goes, then
-/// what it says.
 type Row = EdgeRow<TargetId>;
 
-/// A target's place in an index's table, which only the table gives out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct TargetId(u32);
 
-/// The items of a code root's files that have a symbol, each key made once,
-/// in order: the first part of an index's table, by which a reading names
-/// the items its edges join.
 pub(crate) struct RootItems {
     keys: Vec<ItemKey>,
 }
 
-/// One edge as a reading found it, before its index is made.
 pub(crate) type FoundEdge = EdgeRow<FoundTo>;
 
-/// Where a found edge goes: an item of the root, or a crate outside it,
-/// which takes its place in the table once every edge is found.
 pub(crate) enum FoundTo {
     Item(TargetId),
     External(CrateName),
 }
 
-/// What a reference means.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RefTarget {
-    /// These items. There is more than one when the reader needs types to
-    /// choose, as among a type's impls of a generic trait. A path whose last
-    /// segments the reader cannot find on a type means that type. None when
-    /// the path names a whole crate.
     Items(Vec<TargetId>),
-    /// The item of a crate outside the code root, with the path after the crate.
     External(ExternalName),
-    /// The reader cannot say without types, or the code root does not hold it:
-    /// a method call on a value, or a name a macro brings in.
     Unresolved,
 }
 
-/// Which reading backs an edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum EdgeSource {
-    /// The language reader's resolver, from the files alone, with no build.
     TreeSitter,
-    /// A SCIP index a language server wrote for this tree.
     Scip,
-    /// The rustc driver's index of this tree.
     Rustc,
 }
 
@@ -225,7 +167,6 @@ pub(crate) struct Edge<'i> {
     pub(crate) sources: EdgeSources,
 }
 
-/// The readings that back an edge, each at most once.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct EdgeSources {
     tree_sitter: bool,
@@ -234,7 +175,6 @@ pub(crate) struct EdgeSources {
 }
 
 impl EdgeSources {
-    /// The one reading `source`.
     pub(crate) fn of(source: EdgeSource) -> EdgeSources {
         EdgeSources::default().with(source)
     }
@@ -258,7 +198,6 @@ impl EdgeSources {
             .filter(move |source| self.contains(*source))
     }
 
-    /// The same readings and `source`.
     fn with(mut self, source: EdgeSource) -> EdgeSources {
         match source {
             EdgeSource::TreeSitter => self.tree_sitter = true,
@@ -268,7 +207,6 @@ impl EdgeSources {
         self
     }
 
-    /// The readings of both.
     fn and(self, other: EdgeSources) -> EdgeSources {
         EdgeSources {
             tree_sitter: self.tree_sitter || other.tree_sitter,
@@ -294,14 +232,12 @@ impl TargetId {
         usize::try_from(self.0).unwrap_or(usize::MAX)
     }
 
-    /// The id of the target at `at`. No root holds more than a `u32` counts.
     fn of(at: usize) -> TargetId {
         TargetId(u32::try_from(at).unwrap_or(u32::MAX))
     }
 }
 
 impl RootItems {
-    /// The items of `symbols`, each the symbol of an item at a path.
     pub(crate) fn of<'a>(symbols: impl Iterator<Item = (&'a RepoPath, &'a Symbol)>) -> RootItems {
         let mut keys: Vec<ItemKey> = symbols
             .map(|(path, symbol)| ItemKey::new(path.clone(), symbol.clone()))
@@ -311,7 +247,6 @@ impl RootItems {
         RootItems { keys }
     }
 
-    /// The id of the item of `symbol` at `path`, when the root holds one.
     pub(crate) fn find(&self, path: &RepoPath, symbol: &Symbol) -> Option<TargetId> {
         let at = (self.keys)
             .binary_search_by(|key| (key.path(), key.symbol()).cmp(&(path, symbol)))
@@ -319,16 +254,10 @@ impl RootItems {
         Some(TargetId::of(at))
     }
 
-    /// The key of the item `id`.
     pub(crate) fn key(&self, id: TargetId) -> Option<&ItemKey> {
         self.keys.get(id.at())
     }
 
-    /// The edges `item`, of the id `from` at `path`, gains from its
-    /// reference `r`, which means `target`: one to each item or crate it
-    /// means, and for the trait an impl names, the impl to the trait and
-    /// each member to the trait's member of its name. A trait outside the
-    /// code root has no members to tie.
     pub(crate) fn edges_of(
         &self,
         (from, path, item): (TargetId, &RepoPath, &CodeItem),
@@ -343,7 +272,7 @@ impl RootItems {
             sources: EdgeSources::of(EdgeSource::TreeSitter),
         };
         let implements = r.shape.is_implements();
-        // A function serde calls for a field is plumbing, not a reference of its struct.
+        // A function serde calls for a field is plumbing, not a reference made by the struct.
         if r.shape == RefShape::Plumbing {
             if let RefTarget::Items(items) = target {
                 out.extend(
@@ -389,12 +318,10 @@ impl RootItems {
 }
 
 impl FoundEdge {
-    /// An edge SCIP found, from the item `from` to `to`.
     pub(crate) fn scip(from: TargetId, to: Result<TargetId, CrateName>) -> FoundEdge {
         FoundEdge::read(EdgeSource::Scip, from, to, EdgeKind::Refers)
     }
 
-    /// An edge of `kind` the rustc driver found, from the item `from` to `to`.
     pub(crate) fn rustc(
         from: TargetId,
         to: Result<TargetId, CrateName>,
@@ -422,16 +349,59 @@ impl FoundEdge {
 }
 
 impl CodeIndex {
-    /// The index over the files at `files` of `code`, whose items are `items`, with
-    /// the edges `found` and every crate they name in its table, and the calls on a value
-    /// `unresolved` the language reader did not resolve. Two edges alike but for their
-    /// readings are one, and an item's edge to itself says nothing, so it does not count.
     pub(crate) fn new(
         code: CodeFiles,
         files: Vec<RepoPath>,
         items: RootItems,
         found: &[FoundEdge],
         unresolved: Calls,
+    ) -> CodeIndex {
+        CodeIndex::with_bodies(code, files, items, found, unresolved, CodeBodies::Unread)
+    }
+
+    /// Returns a new index of the same files with the edges of `outside` added.
+    ///
+    /// [`Outside::Rustc`] also records what function bodies call and write, adding to any such record already held. [`Outside::Scip`] leaves such a record as it is.
+    #[must_use]
+    pub fn joined(&self, outside: Outside<'_>) -> CodeIndex {
+        self.join(outside).0
+    }
+
+    pub(crate) fn join(&self, outside: Outside<'_>) -> (CodeIndex, Resolved) {
+        let code = self.code();
+        let (paths, items, mut found, unresolved) = self.found();
+        let files: Vec<&ReadFile> = paths.iter().filter_map(|path| code.file(path)).collect();
+        let places = RootPlaces::of(&files);
+        let (bodies, named) = match outside {
+            Outside::Scip(scip) => {
+                found.extend(super::scip::edges(scip, &places, &items));
+                let bodies = match self.bodies() {
+                    CodeBodies::Compiled(compiled) => CodeBodies::Compiled(compiled.clone()),
+                    CodeBodies::Unread | CodeBodies::Mentioned => CodeBodies::Mentioned,
+                };
+                (bodies, Resolved::new())
+            }
+            Outside::Rustc(index) => {
+                let read = super::rustc::read(index, &places, &items);
+                found.extend(read.edges);
+                let bodies = match self.bodies() {
+                    CodeBodies::Compiled(earlier) => earlier.clone().with(read.bodies),
+                    CodeBodies::Unread | CodeBodies::Mentioned => read.bodies,
+                };
+                (CodeBodies::Compiled(bodies), read.named)
+            }
+        };
+        let index = CodeIndex::with_bodies(code.clone(), paths, items, &found, unresolved, bodies);
+        (index, named)
+    }
+
+    fn with_bodies(
+        code: CodeFiles,
+        files: Vec<RepoPath>,
+        items: RootItems,
+        found: &[FoundEdge],
+        unresolved: Calls,
+        bodies: CodeBodies,
     ) -> CodeIndex {
         let mut externals: Vec<&CrateName> = (found.iter())
             .filter_map(|edge| match &edge.to {
@@ -456,6 +426,7 @@ impl CodeIndex {
                 Some(edge.with_to(to))
             })
             .collect();
+        // Rows sort by `from` first, which the range lookups by source rely on.
         rows.sort_unstable();
         rows.dedup_by(|later, kept| {
             let alike = (later.from, later.to, later.kind) == (kept.from, kept.to, kept.kind);
@@ -465,6 +436,7 @@ impl CodeIndex {
             alike
         });
         let externals: Vec<CrateName> = externals.into_iter().cloned().collect();
+        // Items come first, in key order, then external crates. `id` and `found` rely on this.
         let targets: Box<[EdgeTarget]> = (items.keys.into_iter().map(EdgeTarget::Item))
             .chain(externals.into_iter().map(EdgeTarget::External))
             .collect();
@@ -482,17 +454,16 @@ impl CodeIndex {
             items: count,
             into: into.into_boxed_slice(),
             rows: rows.into_boxed_slice(),
-            bodies: CodeBodies::Unread,
+            bodies,
             unresolved,
         };
         CodeIndex {
             plumbing: index.plumbed(),
+            acting: index.acting_functions(),
             ..index
         }
-        .read_by(CodeBodies::Unread)
     }
 
-    /// The functions of the root that the edges say serde calls for a field.
     fn plumbed(&self) -> BTreeSet<ItemKey> {
         (self.rows.iter())
             .filter(|row| row.kind == EdgeKind::Plumbs)
@@ -505,40 +476,24 @@ impl CodeIndex {
             .collect()
     }
 
-    /// The revision's reading this index was built over.
     pub(crate) fn code(&self) -> &CodeFiles {
         &self.code
     }
 
-    /// It with what `bodies` knows of its items' bodies.
-    pub(crate) fn read_by(self, bodies: CodeBodies) -> CodeIndex {
-        let index = CodeIndex { bodies, ..self };
-        CodeIndex {
-            acting: index.acting_functions(),
-            ..index
-        }
-    }
-
-    /// What the index knows of its items' bodies.
+    /// What the index knows about function bodies.
     #[must_use]
     pub fn bodies(&self) -> &CodeBodies {
         &self.bodies
     }
 
-    /// Whether the function `item` may act beyond giving its result: it is async, writes through
-    /// a `&mut` parameter or receiver, or its body reaches, directly or through the root's
-    /// functions, I/O, interior mutability or a root trait method with no body, by what the
-    /// readers of its bodies found. An effect's own write list still comes from `CodeBodies`.
+    /// Whether `item` may do more than compute its result.
+    ///
+    /// This is a conservative estimate for functions. A function acts if it is `async`, has no body, may write through a `&mut` receiver or parameter, or uses an effectful API or method such as I/O or locking. It also acts if it refers to or calls a function that acts. A `const fn` never acts, and neither does an item that is not a function. An item the reading does not hold counts as acting.
     #[must_use]
     pub fn acts(&self, item: &ItemKey) -> bool {
         self.acting.contains(item) || self.code.item(item).is_none()
     }
 
-    /// The functions of the root that act beyond giving their result, by what its readings of
-    /// the bodies found. A function is async or writes through a `&mut` parameter by itself, and
-    /// reaches I/O or interior mutability when its own body does, when it has no body the source
-    /// holds, or when a function it calls reaches it. A callee's own `&mut` writes and `async`
-    /// stay its own, and a `const fn` reaches nothing.
     fn acting_functions(&self) -> BTreeSet<ItemKey> {
         let mut functions = Vec::new();
         let mut callers: BTreeMap<&ItemKey, Vec<&ItemKey>> = BTreeMap::new();
@@ -585,9 +540,6 @@ impl CodeIndex {
             .collect()
     }
 
-    /// Whether the function `key`, read as `found`, acts by what its own text says: the edges
-    /// the resolver made from it to a path that acts, or a method on a value by a name that acts,
-    /// where the resolver cannot say what the value is.
     fn names_acting(&self, key: &ItemKey, found: &CodeItem) -> bool {
         let Some(id) = self.id(key) else {
             return false;
@@ -603,7 +555,6 @@ impl CodeIndex {
             })
     }
 
-    /// The items `from` refers to, in order.
     fn callees(&self, from: &ItemKey) -> impl Iterator<Item = &ItemKey> {
         let rows: &[Row] = match self.id(from) {
             Some(id) => {
@@ -619,16 +570,12 @@ impl CodeIndex {
             .chain(self.bodies.calls_of(from))
     }
 
-    /// Whether serde calls the function `item` for a field, named by a field's `deserialize_with`
-    /// or `serialize_with` or a function of the module its `with` names, so it carries no design
-    /// of its own.
+    /// Whether `item` is a function that serde calls for a field, as a `serde` attribute names it.
     #[must_use]
     pub fn serde_plumbing(&self, item: &ItemKey) -> bool {
         self.plumbing.contains(item)
     }
 
-    /// The paths of the index's files, its items, every edge it holds and the calls it did not
-    /// resolve, as a reading found them, to make another with more.
     pub(crate) fn found(&self) -> (Vec<RepoPath>, RootItems, Vec<FoundEdge>, Calls) {
         let mut targets = self.targets.to_vec();
         let externals: Vec<CrateName> = (targets.split_off(self.items).iter())
@@ -651,7 +598,7 @@ impl CodeIndex {
         (self.files.to_vec(), RootItems { keys }, found, unresolved)
     }
 
-    /// Every reference edge between items of the code root, `(from, to)`, in order.
+    /// Each `(from, to)` pair where one item of the index refers to another.
     pub fn item_references(&self) -> impl Iterator<Item = (&ItemKey, &ItemKey)> {
         self.rows.iter().filter_map(|row| {
             if !row.kind.refers() {
@@ -663,7 +610,9 @@ impl CodeIndex {
         })
     }
 
-    /// The distinct items that refer to or implement `to`, in order.
+    /// The items with any edge to `to`, each once, in key order.
+    ///
+    /// Unlike [`Self::item_references`], this includes items that implement `to` or name it for serde.
     pub fn referring_items<'i>(&'i self, to: &ItemKey) -> impl Iterator<Item = &'i ItemKey> {
         let mut prev: Option<TargetId> = None;
         self.rows_into(to).filter_map(move |row| {
@@ -675,8 +624,9 @@ impl CodeIndex {
         })
     }
 
-    /// The name of each method `from` calls on a value whose type the language reader did not
-    /// resolve, so which method it means is unknown, in order.
+    /// The names of the method calls in `from` that the source reading could not resolve.
+    ///
+    /// [`Self::joined`] does not remove names from this list.
     pub fn unresolved_calls<'i>(&'i self, from: &ItemKey) -> impl Iterator<Item = &'i str> {
         let names = self.id(from).and_then(|id| self.unresolved.get(&id));
         names.into_iter().flatten().map(String::as_str)
@@ -718,7 +668,6 @@ impl CodeIndex {
         places.iter().filter_map(row)
     }
 
-    /// The id of the item `key`, when the index holds it.
     fn id(&self, key: &ItemKey) -> Option<TargetId> {
         let items = self.targets.get(..self.items)?;
         let at = (items.binary_search_by(|target| {

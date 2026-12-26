@@ -1,6 +1,3 @@
-//! The checkout that holds a folder, its repository refused when gix would
-//! misread it, and the other checkouts of its repository.
-
 use std::path::{Path, PathBuf};
 
 use fair_base::Resolved;
@@ -8,20 +5,24 @@ use fair_os::Disk;
 
 use crate::CheckoutError;
 
-/// The checkout that holds a folder: its root, and the root of its repository's main checkout. Git access opens the repository at its root.
+/// A working tree of a git repository, either the main one or a linked worktree.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Checkout {
     root: Resolved,
     main: Resolved,
-    /// The checkout a write over the whole repository claims.
     whole: Resolved,
 }
 
 impl Checkout {
-    /// The checkout that holds `dir`.
+    /// Finds the checkout that holds `dir`.
     ///
     /// # Errors
-    /// When no checkout holds `dir`, an unsupported-form error when its repository keeps its refs or hashes its objects in a form gix does not read, or a git error when a git directory above `dir` does not open.
+    ///
+    /// Fails if no repository with a work tree holds `dir`. This includes a bare repository.
+    ///
+    /// Also fails if the repository does not open or its main repository cannot be read. A repository that stores refs other than as files, or uses object ids other than SHA-1, is rejected. Only the repository's own config is consulted for this, not included files.
+    ///
+    /// A broken `.git` file between `dir` and the work tree found, such as that of a nested worktree whose registration is gone, is an error. The outer checkout does not answer for it.
     pub fn holding(dir: &Path) -> Result<Checkout, CheckoutError> {
         let repo = discover(dir)?;
         let none = || CheckoutError::no_repository(dir);
@@ -38,10 +39,21 @@ impl Checkout {
         })
     }
 
-    /// The checkout that holds `dir`, or none when no repository holds it.
+    /// Like [`holding`](Checkout::holding), but returns `None` where no repository with a work tree holds `dir`.
     ///
     /// # Errors
-    /// As [`Checkout::holding`], but for a directory no repository holds.
+    ///
+    /// Fails as [`holding`](Checkout::holding) does in every other case, so a broken repository is not mistaken for none.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use fair_checkout::Checkout;
+    ///
+    /// let dir = fair_os::Scratch::new()?;
+    /// assert_eq!(Checkout::found(dir.path())?, None);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn found(dir: &Path) -> Result<Option<Checkout>, CheckoutError> {
         match Checkout::holding(dir) {
             Ok(found) => Ok(Some(found)),
@@ -50,10 +62,11 @@ impl Checkout {
         }
     }
 
-    /// The checkout that holds `dir`, when it is a checkout of the repository whose main checkout is `main`.
+    /// Finds the checkout that holds `dir` and requires it to belong to the repository at `main`, as given by [`main_root`](Checkout::main_root).
     ///
     /// # Errors
-    /// As [`Checkout::holding`], or when the checkout is another repository's.
+    ///
+    /// Fails as [`holding`](Checkout::holding) does, or if the checkout found belongs to another repository.
     pub fn holding_of(main: &Resolved, dir: &Path) -> Result<Checkout, CheckoutError> {
         let found = Checkout::holding(dir)?;
         if found.main == *main {
@@ -63,30 +76,37 @@ impl Checkout {
         }
     }
 
-    /// Its root.
+    /// The top directory of this working tree.
     #[must_use]
     pub fn root(&self) -> &Resolved {
         &self.root
     }
 
-    /// The root of its repository's main checkout: the folder that holds the shared git directory as `.git`, or that directory itself for a bare one.
+    /// The directory that identifies the repository across all its checkouts.
+    ///
+    /// This is the parent of the shared git directory if that is named `.git`, and the shared git directory itself otherwise. It is not necessarily a working tree.
     #[must_use]
     pub fn main_root(&self) -> &Resolved {
         &self.main
     }
 
-    /// The checkout a write over the whole repository, such as a removal of a job's refs, claims: the main checkout, or, for a bare repository, which has none, this one.
+    /// The root to use for a write that concerns the whole repository.
+    ///
+    /// This is [`main_root`](Checkout::main_root), except that it is [`root`](Checkout::root) if the main repository has no work tree, as when it is bare.
     #[must_use]
     pub fn whole_write_root(&self) -> &Resolved {
         &self.whole
     }
 
-    /// The root of every checkout of its repository whose folder is there, the main checkout's first.
+    /// The roots of the repository's working trees: the main one first, if there is one, then the linked worktrees.
+    ///
+    /// A linked worktree whose directory cannot be resolved, for example because it was deleted, is left out.
     ///
     /// # Errors
-    /// When the shared git directory does not open, or its worktrees do not list.
+    ///
+    /// Fails if the repository no longer opens from this checkout, its worktrees do not list, or the main work tree is missing.
     pub fn all(&self) -> Result<Vec<Resolved>, CheckoutError> {
-        // The shared directory, not the main root, since a bare one named `.git` is found from no folder.
+        // Discover from `root`, since `main` need not be a directory that discovery can open.
         let repo = (discover(&self.root)?.main_repo())
             .map_err(|why| CheckoutError::worktrees(&self.main, why))?;
         let mut found = match repo.workdir() {
@@ -95,7 +115,6 @@ impl Checkout {
         };
         let linked = (repo.worktrees()).map_err(|why| CheckoutError::worktrees(&self.main, why))?;
         for linked in linked {
-            // A worktree whose directory is gone is no checkout.
             if let Ok(base) = linked.base()
                 && let Ok(Some(base)) = Disk::resolved(&base)
             {
@@ -106,8 +125,6 @@ impl Checkout {
     }
 }
 
-/// The unsupported repository format description, checking `extensions.refStorage`
-/// before `extensions.objectFormat`.
 fn unsupported_form(
     refs: Option<gix::bstr::BString>,
     hash: Option<gix::bstr::BString>,
@@ -123,49 +140,73 @@ fn unsupported_form(
     }
 }
 
-/// The repository that holds `dir`, refused when gix would misread it: a ref
-/// store other than files, or objects hashed other than by SHA-1. A git
-/// directory found above `dir` that does not open is git's failure, not the
-/// absence of a repository.
 fn discover(dir: &Path) -> Result<gix::Repository, CheckoutError> {
     let repo = match gix::discover(dir) {
         Ok(repo) => repo,
         Err(why) => return Err(unopened(dir, why)),
     };
-    let config = repo.config_snapshot();
-    if let Some(form) = unsupported_form(
-        config.string("extensions.refStorage"),
-        config.string("extensions.objectFormat"),
-    ) {
+    if let Some(entry) = passed_over(&repo, dir) {
+        let said = std::io::Error::other("not a git repository");
+        return Err(CheckoutError::unopened(&entry, said));
+    }
+    if let Some(form) = form_at(repo.common_dir()) {
         return Err(CheckoutError::unsupported(repo.git_dir(), form));
     }
     Ok(repo)
 }
 
-/// Why the repository that holds `dir` did not open, as gix said `why`: no git directory above `dir`, a form gix does not read, or a git directory that did not open.
+fn passed_over(repo: &gix::Repository, dir: &Path) -> Option<PathBuf> {
+    let dir = Disk::real(dir);
+    let git_dir = Disk::real(repo.git_dir());
+    let set_apart = repo.git_dir() == repo.common_dir()
+        && local_config(repo.common_dir())
+            .is_some_and(|config| config.string("core.worktree").is_some());
+    // A git directory, or a work tree set by `core.worktree`, need not stand below the `.git` entry that led to it.
+    if set_apart || dir.starts_with(&git_dir) {
+        return None;
+    }
+    let workdir = repo.workdir().map(Disk::real);
+    dir.ancestors()
+        .take_while(|at| workdir.as_deref() != Some(*at))
+        .map(|at| at.join(".git"))
+        .find(|entry| Disk::is_file(entry))
+        // A `.git` file that names the repository found was followed, not skipped, as when it leads to a bare one.
+        .filter(|entry| {
+            !gix::discover::path::from_gitdir_file(entry)
+                .is_ok_and(|named| Disk::real(&named) == git_dir)
+        })
+}
+
+fn local_config(common_dir: &Path) -> Option<gix::config::File> {
+    // Not gix's merged config, which also reads system, global, environment and included values.
+    gix::config::File::from_path_no_includes(common_dir.join("config"), gix::config::Source::Local)
+        .ok()
+}
+
+fn form_at(common_dir: &Path) -> Option<fair_base::CitedText<fair_base::Uncited>> {
+    let config = local_config(common_dir)?;
+    unsupported_form(
+        config.string("extensions.refStorage"),
+        config.string("extensions.objectFormat"),
+    )
+}
+
 fn unopened(dir: &Path, why: gix::Error) -> CheckoutError {
+    // Opening can fail on an unsupported object format before gix exposes the config, so find the common directory by hand.
     let Ok((found, _)) = gix::discover::upwards(dir) else {
         return CheckoutError::no_repository(dir);
     };
     let (git_dir, _) = found.into_repository_and_work_tree_directories();
-    // gix fails to open a repository whose objects it does not hash before its config is reachable, so the local config is read here.
-    let config_dir = match gix::discover::path::from_plain_file(&git_dir.join("commondir")) {
+    let common_dir = match gix::discover::path::from_plain_file(&git_dir.join("commondir")) {
         Some(Ok(common)) => git_dir.join(common),
         _ => git_dir.clone(),
     };
-    if let Ok(config) = gix::config::File::from_path_no_includes(
-        config_dir.join("config"),
-        gix::config::Source::Local,
-    ) && let Some(form) = unsupported_form(
-        config.string("extensions.refStorage"),
-        config.string("extensions.objectFormat"),
-    ) {
+    if let Some(form) = form_at(&common_dir) {
         return CheckoutError::unsupported(&git_dir, form);
     }
     CheckoutError::unopened(&git_dir, why)
 }
 
-/// The main checkout's root of the repository whose shared git directory is `common`.
 fn main_of(common: PathBuf) -> PathBuf {
     match common.parent() {
         Some(parent)
@@ -178,7 +219,6 @@ fn main_of(common: PathBuf) -> PathBuf {
     }
 }
 
-/// The checkout's root of `repo`, which a repository with no checkout lacks.
 fn workdir(repo: &gix::Repository, dir: &Path) -> Result<Resolved, CheckoutError> {
     let none = || CheckoutError::no_repository(dir);
     let root = repo.workdir().ok_or_else(none)?;

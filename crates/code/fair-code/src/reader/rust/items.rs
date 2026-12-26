@@ -1,12 +1,3 @@
-//! A Rust file's items read once from its parse: each top-level entry, and
-//! each item with its symbol, kind, visibility, signature, references,
-//! members, body, tokens and fingerprint, beside the node each was read
-//! from while the parse lives. A function, a constant or a macro in a
-//! macro's input or definition is read from the macro's flat tokens as a
-//! member of the item whose code holds it, so a macro nobody invokes still
-//! declares it. Each token is read once, by the innermost item whose code
-//! it is.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -33,38 +24,28 @@ use crate::reader::{
     Unread, Visibility, children, text, walk,
 };
 
-/// A file's items with the parse nodes they were read from, which live as
-/// long as the parse, and the file's match arms.
 pub(super) struct Parsed<'t> {
     pub(super) items: CodeItems,
-    /// Each entry's nodes, `None` for text that is no item.
+    // Mirrors the items and their members index for index, which is how an `Address` finds a node.
     nodes: Vec<Option<Nodes<'t>>>,
-    /// Each match arm in the file, in order.
     pub(super) arms: Vec<Node<'t>>,
 }
 
-/// An item's node, and its members' in the order of its members.
 struct Nodes<'t> {
-    /// Only unconditional source declarations may supply a value.
+    // The outer attributes, kept only for an unconditional item with no generic parameters.
     unconditional: Option<Attrs>,
     at: NodeAt<'t>,
     members: Vec<Nodes<'t>>,
 }
 
-/// What an item was read from.
 #[derive(Clone)]
 pub(super) enum NodeAt<'t> {
-    /// Its node.
     Node(Node<'t>),
-    /// A constant in a macro's flat tokens, by the span of its value.
     Tokens(Range<usize>),
-    /// A function or a macro in a macro's flat tokens, which has no node
-    /// of its own.
     Flat,
 }
 
 impl<'t> NodeAt<'t> {
-    /// Its node, where it has one.
     pub(super) fn node(&self) -> Option<Node<'t>> {
         match self {
             NodeAt::Node(node) => Some(*node),
@@ -73,11 +54,9 @@ impl<'t> NodeAt<'t> {
     }
 }
 
-/// What an address that holds no node was read from.
 const NO_NODE: NodeAt<'static> = NodeAt::Flat;
 
 impl<'t> Parsed<'t> {
-    /// What the item at `at` was read from.
     pub(super) fn node(&self, at: &Address) -> &NodeAt<'t> {
         let mut steps = at.steps();
         let first = steps
@@ -88,10 +67,6 @@ impl<'t> Parsed<'t> {
     }
 }
 
-/// The items of a file's text as far as its parse `tree` reads, a fragment
-/// parsed through `parsing`. Every item of a file that is test code is test
-/// code: one its package's tests or benches hold, `in_tests`, or one whose
-/// head says it is built only for tests.
 pub(super) fn read<'t>(
     src: &Arc<str>,
     tree: &'t Tree,
@@ -122,18 +97,17 @@ pub(super) fn read<'t>(
     let mut out: Vec<Entry> = Vec::new();
     let mut nodes: Vec<Option<Nodes<'t>>> = Vec::new();
     let mut extras = Extras::default();
-    // Whether the last entry is a run of text that could not be read.
     let mut rough = false;
     let mut start = 0;
     for (node, readable) in top_level(src, root) {
         let kind = node.kind();
         if is_comment(kind) || is_attribute(kind) || (kind == "empty_statement" && out.is_empty()) {
-            // The file's header is no item's, or it would move with the item.
             if out.is_empty() && is_inner(node) {
                 start = node.end_byte();
             }
             continue;
         }
+        // A run of unreadable nodes is one entry. A stray `;` joins the entry before it.
         match out.last_mut() {
             Some(last) if (!readable && rough) || kind == "empty_statement" => {
                 last.ending(node.end_byte());
@@ -145,6 +119,8 @@ pub(super) fn read<'t>(
                 } else {
                     (Entry::Unread(Unread::new(node.byte_range())), None)
                 };
+                // An entry starts where the one before ended, so it takes the comments and
+                // attributes above it.
                 out.push(entry.starting(start));
                 nodes.push(read);
                 rough = !readable;
@@ -166,7 +142,6 @@ pub(super) fn read<'t>(
     }
 }
 
-/// Only a bare local type and an unconditional declaration in the same module establish ownership.
 fn self_values(
     parsing: &Parsing,
     entries: &[Entry],
@@ -178,6 +153,8 @@ fn self_values(
         Some((item, nodes, nodes.at.node()?))
     });
     let mut imported = false;
+    // A glob or another `fair_base` or `Is` could change what `derive(Is)` names,
+    // so no derived value is then trusted.
     let mut shadowed = false;
     let mut owners = BTreeMap::new();
     for (item, read, node) in declarations.clone() {
@@ -309,8 +286,6 @@ fn qualified(path: &TypePath, scope: &str, owner: &str) -> bool {
             .all(|s| s.args.is_empty() && s.bindings.is_empty())
 }
 
-/// Only direct members of an unconditional inherent impl can construct a value.
-/// An impl in a child must explicitly name its parent’s type.
 fn factories(
     block: &CodeItem,
     read: &Nodes<'_>,
@@ -342,6 +317,8 @@ fn factories(
         if !root_only && !local && !result.is_self() {
             continue;
         }
+        // In a child module, `pub(super)` reaches only as far as a private item of the type's
+        // module, and anything narrower does not reach that module at all.
         let reach = match member.visibility() {
             Visibility::Restricted(Limit::Up(1)) if child => Visibility::Private,
             Visibility::Restricted(_) | Visibility::Private if child => continue,
@@ -355,7 +332,6 @@ fn factories(
     }
 }
 
-/// Gives each impl block sharing its owners, type and trait with an earlier one in the file a distinct occurrence number.
 fn disambiguate_impls(entries: &mut [Entry]) {
     fn visit(item: &mut CodeItem, counts: &mut BTreeMap<Symbol, u32>) {
         if let Some(symbol) = item.symbol.as_mut()
@@ -377,29 +353,21 @@ fn disambiguate_impls(entries: &mut [Entry]) {
     }
 }
 
-/// The items around an item: the steps of its owners, which its symbol
-/// starts with, and their names, which its body blanks as it does its own.
 #[derive(Clone, Copy)]
 struct Around<'w> {
     owners: &'w Arc<[Step]>,
     names: &'w [&'w str],
 }
 
-/// Where an item stands in the file.
 struct Within<'w> {
     around: Around<'w>,
-    /// The generic names its enclosing items declare.
     generics: &'w [String],
-    /// Whether it belongs to an impl or a trait.
     member: bool,
-    /// Its visibility when it states none.
     visibility: Visibility,
-    /// Whether it lies in test code.
     tested: bool,
 }
 
 impl<'w> Within<'w> {
-    /// In a module, an extern block or a body, or at a file's top.
     fn module(around: Around<'w>, tested: bool) -> Within<'w> {
         Within {
             around,
@@ -410,8 +378,6 @@ impl<'w> Within<'w> {
         }
     }
 
-    /// In an impl or a trait that declares `generics`, as visible as
-    /// `visibility` when it states nothing.
     fn member(
         around: Around<'w>,
         generics: &'w [String],
@@ -427,8 +393,6 @@ impl<'w> Within<'w> {
         }
     }
 
-    /// A variant of an enum that declares `generics`, as visible as the
-    /// enum.
     fn variant(
         around: Around<'w>,
         generics: &'w [String],
@@ -442,8 +406,6 @@ impl<'w> Within<'w> {
         }
     }
 
-    /// The items around a member of the item that has the step `owner`,
-    /// if it has one, and the name `name`.
     fn owning<'n>(
         &'n self,
         owner: Option<Step>,
@@ -459,29 +421,21 @@ impl<'w> Within<'w> {
     }
 }
 
-/// One file's text, to read its items from.
 struct ItemReading<'s> {
     conditional: bool,
     src: &'s str,
-    /// The text each item keeps, which its tokens index.
     text: FileText,
-    /// The source with comments and attributes blanked.
     shown: String,
-    /// What parses a string that may hold an item.
     parsing: &'s Parsing,
-    /// Resolved `macro_rules!` trait-impl templates in scope for this file.
     macros: &'s MacroTable,
 }
 
-/// Side-table metadata gathered in source order during the single AST walk of a file.
 #[derive(Default)]
 struct Extras {
     facts_methods: Vec<FactsEntry>,
     proc_macro_exports: Vec<ProcMacroExport>,
 }
 
-/// What an item's head says: its name, its kind, whether it is test code,
-/// and its visibility.
 struct Head {
     name: Option<String>,
     kind: ItemKind,
@@ -490,8 +444,6 @@ struct Head {
 }
 
 impl ItemReading<'_> {
-    /// The item `node` is, standing as `within` says, with the nodes it and
-    /// its members were read from.
     fn item<'t>(
         &self,
         node: Node<'t>,
@@ -523,6 +475,7 @@ impl ItemReading<'_> {
         members.extend(inner.into_iter().map(|n| self.item(n, &nested, extras)));
         members.extend(flat.iter().map(|f| self.macro_item(f, &nested)));
         self.append_macro_impls(node, within.around.owners, head.tested, &mut members);
+        // The token stream below matches nodes to members in source order.
         members.sort_by_key(|(member, _)| member.span.start);
         let (members, read): (Vec<CodeItem>, Vec<Nodes<'t>>) = members.into_iter().unzip();
         let signature = self.signature(node, head.kind, &members);
@@ -536,7 +489,7 @@ impl ItemReading<'_> {
             written: start..node.end_byte(),
             line: Some(crate::reader::line(node.start_position().row)),
             flags: ItemFlags::EMPTY
-                .with(ItemFlags::TEST, head.tested || head.kind.is_test())
+                .with(ItemFlags::TEST, head.tested)
                 .with(
                     ItemFlags::BORROW_FIELDS,
                     node.kind() == "struct_item" && !attrs.may_pack(),
@@ -596,8 +549,6 @@ impl ItemReading<'_> {
         (item, read)
     }
 
-    /// Records `#[facts(of = ...)]` methods and proc-macro exports for non-test traits and
-    /// functions during the single AST walk. `members` are the owners of `node`'s members.
     fn record_extras(
         &self,
         node: Node<'_>,
@@ -637,8 +588,6 @@ impl ItemReading<'_> {
         }
     }
 
-    /// The public method `method` the derive writes in the impl of `of`, read as an item of
-    /// that impl is.
     fn accessor(&self, of: &TypePath, method: &FactsMethod) -> Option<CodeItem> {
         let text: Arc<str> = format!(
             "impl {} {{ pub {} {{}} }}",
@@ -652,7 +601,6 @@ impl ItemReading<'_> {
         block.members().first().cloned()
     }
 
-    /// What `node`'s head says, standing as `within` says.
     fn head(
         &self,
         node: Node<'_>,
@@ -662,18 +610,19 @@ impl ItemReading<'_> {
     ) -> Head {
         let src = self.src;
         let read = ItemNode::of(node);
+        let kind = read.map_or(ItemKind::OTHER, |read| read.kind(attrs, within.member));
         Head {
             name: read.and_then(|read| read.name(src, node)),
-            kind: read.map_or(ItemKind::OTHER, |read| read.kind(attrs, within.member)),
-            tested: within.tested || attrs.cfg_test() || inner.is_some_and(Attrs::cfg_test),
+            kind,
+            // What a test function declares is test code too.
+            tested: within.tested
+                || kind.is_test()
+                || attrs.cfg_test()
+                || inner.is_some_and(Attrs::cfg_test),
             visibility: visibility_of(node).unwrap_or(within.visibility),
         }
     }
 
-    /// The item's own step, and the step its members' symbols take after
-    /// it: an impl block is `impl T` and owns as `T` or `<T as Tr>`, an
-    /// extern block's members stand beside it, and a macro call whose input
-    /// names no item goes by the macro's name.
     fn steps(&self, node: Node<'_>, name: Option<&str>) -> (Option<Step>, Option<Step>) {
         let src = self.src;
         match node.kind() {
@@ -684,6 +633,7 @@ impl ItemReading<'_> {
                 let ty = StepName::new(name, self.impl_args(node));
                 let tr = (node.child_by_field_name("trait"))
                     .map(|tr| Box::<str>::from(shown(&self.shown[tr.byte_range()])));
+                // The block's own symbol and the one its members sit under differ in form.
                 let owner = match &tr {
                     Some(tr) => Step::As {
                         ty: ty.clone(),
@@ -708,8 +658,6 @@ impl ItemReading<'_> {
         }
     }
 
-    /// The members the item's kind holds in its own body, with the
-    /// references its head and parts give `refs`.
     fn parts<'t>(
         &self,
         node: Node<'t>,
@@ -725,7 +673,7 @@ impl ItemReading<'_> {
                 refs.header(node, &["type", "trait", "body"]);
                 refs.impl_part(node.child_by_field_name("type"), &RefShape::ImplFor);
                 refs.impl_part(tr, &RefShape::Implements);
-                // A trait impl's member is as visible as the trait.
+                // A trait impl's members are as visible as the trait.
                 let visibility = if tr.is_some() {
                     Visibility::PUBLIC
                 } else {
@@ -802,9 +750,6 @@ impl ItemReading<'_> {
             .collect()
     }
 
-    /// A function, a constant or a macro in a macro's flat tokens, standing
-    /// as `within` says, with the items its body declares. A constant keeps
-    /// the span of its value, which the file's facts read.
     fn macro_item<'t>(&self, found: &MacroItem<'_>, within: &Within<'_>) -> (CodeItem, Nodes<'t>) {
         let own = Step::Name(StepName::new(&found.name, None));
         let (owners, names) = within.owning(Some(own.clone()), Some(&found.name));
@@ -877,8 +822,6 @@ impl ItemReading<'_> {
         (item, read)
     }
 
-    /// Appends synthetic trait impl items expanded from `macro_rules!` templates when `node` is a
-    /// matching macro invocation.
     fn append_macro_impls<'t>(
         &self,
         node: Node<'t>,
@@ -907,8 +850,6 @@ impl ItemReading<'_> {
         }
     }
 
-    /// Builds one synthetic associated item (`fn`, `type`, or `const`) inside a macro-generated
-    /// trait impl.
     fn synthetic_macro_member<'t>(
         &self,
         member_owners: &Arc<[Step]>,
@@ -928,6 +869,8 @@ impl ItemReading<'_> {
             _ => format!("const {}", member.name),
         };
         let shape_hash = token_hash(format_args!("macro-member:{sym}"));
+        // No source text is a generated item's own, so its span is empty. Its body hash is the
+        // whole call's, so any change to the call changes it.
         let item = CodeItem {
             symbol: Some(sym),
             span: span.end..span.end,
@@ -961,8 +904,6 @@ impl ItemReading<'_> {
         )
     }
 
-    /// Builds a synthetic `ItemKind::IMPL` (with its synthetic associated methods, types, and
-    /// constants) instantiated from a `macro_rules!` template at a `macro_invocation` site.
     fn synthetic_macro_impl<'t>(
         &self,
         expanded: &ExpandedTraitImpl,
@@ -1041,8 +982,6 @@ impl ItemReading<'_> {
         )
     }
 
-    /// An item's signature: its own text up to its body or value, and for
-    /// a trait its header with its members' signatures.
     fn signature(&self, node: Node<'_>, kind: ItemKind, members: &[CodeItem]) -> String {
         let own = shown(&self.shown[signature_span(node)]);
         if !kind.signs_members() {
@@ -1059,8 +998,6 @@ impl ItemReading<'_> {
         }
     }
 
-    /// A function's body: the range between its braces, and whether its
-    /// closing brace may be the next item's.
     fn body(&self, body: Node<'_>) -> Body {
         Body {
             span: body.start_byte() + 1..body.end_byte() - 1,
@@ -1068,9 +1005,6 @@ impl ItemReading<'_> {
         }
     }
 
-    /// The arguments of the type an impl block is for, as written, where
-    /// one is not the impl's own parameter, lifetimes dropped. None when
-    /// every one is.
     fn impl_args(&self, node: Node<'_>) -> Option<String> {
         let src = self.src;
         let mut ty = node.child_by_field_name("type")?;
@@ -1096,38 +1030,23 @@ impl ItemReading<'_> {
     }
 }
 
-/// An item's own code as its walk reads it, its signature or type
-/// definition then its body or value, leaving out comments, attributes and
-/// the paths that qualify a name, which change when code moves between
-/// files, and each member's code, which the member reads. The names of the
-/// items around it are blanked wherever it names them, and its own name in
-/// its body, so an item's stream reads the same when one of them is
-/// renamed. Its locals are numbered in its body.
 struct Stream<'s, 'm> {
     src: &'s str,
-    /// The names of the items around it.
     around: &'m [&'m str],
-    /// Its own name.
     own: Option<&'m str>,
     members: &'m [CodeItem],
-    /// The first member the walk has not reached.
     next: usize,
     shape: Vec<Part>,
     body: Vec<BodyStep<'s>>,
     locals: BTreeSet<&'s str>,
 }
 
-/// Where a node stands against an item's members: outside them, the first
-/// of a member's the walk reaches, at that member's place, or in a member
-/// already reached.
 enum InMember {
     No,
     First(usize),
     Again,
 }
 
-/// A part of an item's body as its walk reads it: a word that may be a
-/// local, or a part already known.
 enum BodyStep<'s> {
     Word(&'s str, Range<usize>),
     Part(Part),
@@ -1152,7 +1071,6 @@ impl<'s, 'm> Stream<'s, 'm> {
         }
     }
 
-    /// Reads the code under `root`, its body from `body_at` on.
     fn walk(&mut self, root: Node<'_>, body_at: usize) {
         let src = self.src;
         let mut parameter_name: Option<usize> = None;
@@ -1171,6 +1089,7 @@ impl<'s, 'm> Stream<'s, 'm> {
                 InMember::Again => return false,
             }
             bind(src, n, &mut self.locals);
+            // Renaming a parameter must not change the shape.
             if kind == "parameter" && !in_body {
                 parameter_name = n.child_by_field_name("pattern").map(|p| p.id());
             }
@@ -1180,6 +1099,7 @@ impl<'s, 'm> Stream<'s, 'm> {
             if last.is_none() && !is_literal(kind) && (n.child_count() > 0 || n.is_missing()) {
                 return true;
             }
+            // A body's identifier is held as a word until the walk has seen every binding.
             let at = last.unwrap_or(n);
             let word = text(src, at);
             let named = matches!(kind, "identifier" | "type_identifier");
@@ -1188,7 +1108,6 @@ impl<'s, 'm> Stream<'s, 'm> {
             } else if !in_body {
                 BodyStep::Part(Part::Tok(Tok::span(at.byte_range())))
             } else if kind == "identifier" {
-                // Whether it is a local is known once the walk has seen every binding.
                 BodyStep::Word(word, at.byte_range())
             } else if kind == "type_identifier" && self.blanks(word) {
                 BodyStep::Part(Part::Tok(Tok::OWN))
@@ -1200,8 +1119,6 @@ impl<'s, 'm> Stream<'s, 'm> {
         });
     }
 
-    /// Whether its body blanks `word`: its own name, or the name of an item
-    /// around it.
     fn blanks(&self, word: &str) -> bool {
         self.own == Some(word) || self.around.contains(&word)
     }
@@ -1213,7 +1130,7 @@ impl<'s, 'm> Stream<'s, 'm> {
         }
     }
 
-    /// Whether `n` lies in a member.
+    // Relies on `members` being sorted and `n` arriving in source order.
     fn member_at(&mut self, n: Node<'_>) -> InMember {
         let holds = |member: &CodeItem| {
             member.span.start <= n.start_byte() && n.end_byte() <= member.span.end
@@ -1231,8 +1148,8 @@ impl<'s, 'm> Stream<'s, 'm> {
         }
     }
 
-    /// Its own tokens and its fingerprint, each local numbered by first use.
     fn finish(mut self, text: &FileText) -> (OwnTokens, Fingerprint) {
+        // Locals are numbered by first use, so renaming one changes no hash.
         let mut numbered: Vec<&str> = Vec::new();
         let body: Vec<Part> = (std::mem::take(&mut self.body).into_iter())
             .map(|read| match read {
@@ -1253,8 +1170,6 @@ impl<'s, 'm> Stream<'s, 'm> {
     }
 }
 
-/// Adds the names `n` binds to `out`, when it is an item's parameter, let,
-/// loop, closure or match arm.
 fn bind<'s>(src: &'s str, n: Node<'_>, out: &mut BTreeSet<&'s str>) {
     let pattern = match n.kind() {
         "parameter" | "let_declaration" | "for_expression" | "let_condition" => {
@@ -1268,6 +1183,7 @@ fn bind<'s>(src: &'s str, n: Node<'_>, out: &mut BTreeSet<&'s str>) {
         walk(pattern, |p| match p.kind() {
             "identifier" => {
                 let word = text(src, p);
+                // A capitalised name in a pattern is taken as a constant or a variant.
                 if word.starts_with(|c: char| c.is_lowercase() || c == '_') {
                     out.insert(word);
                 }
@@ -1279,9 +1195,8 @@ fn bind<'s>(src: &'s str, n: Node<'_>, out: &mut BTreeSet<&'s str>) {
     }
 }
 
-/// Whether a body's closing brace may be the next item's: a parse error lies
-/// under it and its brackets do not match, or a string over several lines
-/// holds an item, as a stray quote takes in an item with its brackets.
+// A parse error alone does not break a body. Its brackets must mismatch, or a literal that
+// spans lines must hold what reads as an item.
 fn is_broken(src: &str, body: Node<'_>, parsing: &Parsing) -> bool {
     body.has_error()
         && (!brackets_match(src, body)
@@ -1292,7 +1207,6 @@ fn is_broken(src: &str, body: Node<'_>, parsing: &Parsing) -> bool {
             }))
 }
 
-/// Builds the `ImplShape` and `ImplFor`/`Implements` references for one synthetic macro trait impl.
 fn macro_impl_shape_and_refs(expanded: &ExpandedTraitImpl) -> (ImplShape, Vec<CodeRef>) {
     let target_type = TypePath::new(
         expanded
@@ -1331,9 +1245,6 @@ fn macro_impl_shape_and_refs(expanded: &ExpandedTraitImpl) -> (ImplShape, Vec<Co
     )
 }
 
-/// Extracts non-test `const` and `fn` accessor methods declared inside a `#[facts(of = ...)]`
-/// trait using tree-sitter AST nodes and comment-blanked slices from `shown`, each with the name
-/// of the trait's item it is written for.
 fn extract_facts_trait_methods<'s>(
     src: &'s str,
     shown_src: &str,
@@ -1437,6 +1348,7 @@ fn extract_facts_fn<'s>(
             _ => {}
         }
     }
+    // The accessor is a method on the target, even where the trait function takes no `self`.
     if !has_self {
         params.insert(0, "self".to_owned());
     }
@@ -1475,8 +1387,6 @@ fn extract_facts_fn<'s>(
     ))
 }
 
-/// Normalizes a comment-blanked Rust type or signature fragment, removing whitespace left behind
-/// by blanked inline comments around generic brackets, commas, and path separators.
 fn clean_rust_fragment(fragment: &str) -> String {
     let mut out = shown(fragment);
     loop {
@@ -1489,5 +1399,38 @@ fn clean_rust_fragment(fragment: &str) -> String {
             return out;
         }
         out = next;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use fair_base::RepoPath;
+
+    use crate::reader::testing;
+
+    #[test]
+    fn every_item_inside_a_test_function_is_test_code() {
+        let path: RepoPath = "src/lib.rs".parse().unwrap();
+        let text = "#[test]\nfn t() {\n    struct Inner;\n    fn helper() { const DEEP: u8 = 0; }\n    macro_rules! m { () => { fn made() {} } }\n}\nfn prod() { fn nested() {} }\n";
+        let code = testing::reading(BTreeMap::from([(path.clone(), text.to_owned())]));
+        let file = code.read(&path).unwrap().unwrap();
+        let read: Vec<(&str, bool)> = (file.items().unwrap().every())
+            .filter_map(|item| Some((item.name_str()?, item.test())))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                ("t", true),
+                ("Inner", true),
+                ("helper", true),
+                ("DEEP", true),
+                ("m", true),
+                ("made", true),
+                ("prod", false),
+                ("nested", false),
+            ]
+        );
     }
 }

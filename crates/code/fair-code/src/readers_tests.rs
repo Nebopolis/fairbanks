@@ -601,6 +601,32 @@ fn an_index_resolves_a_call_by_the_type_its_code_writes() {
     assert_eq!(unresolved("unseen"), [] as [&str; 0]);
 }
 
+/// A type alias whose path leads back to itself, alone or through another, which rustc rejects
+/// and a draft may hold, ends the path: the index and the surface are still read.
+#[test]
+fn an_index_and_a_surface_end_a_loop_of_type_aliases() {
+    let src = "pub type A = A::B;\npub type X = Y::Z;\npub type Y = X::W;\n\
+               pub fn looped(a: A::C, x: X::V) { plain() }\nfn plain() {}\n";
+    let code = reading(&[
+        ("app/Cargo.toml", "[package]\nname = \"app\"\n"),
+        ("app/src/lib.rs", src),
+    ]);
+    let lib = path("app/src/lib.rs");
+    let index = CodeLanguage::RUST
+        .index(&code, std::slice::from_ref(&lib))
+        .unwrap();
+    let plain = ItemKey::new(lib, "plain".parse().unwrap());
+    let callers: Vec<String> = (index.referring_items(&plain))
+        .map(|key| key.symbol().to_string())
+        .collect();
+    assert_eq!(callers, ["looped"]);
+    let app = fair_base::fixed!(RepoDir, "app");
+    let surface = CodeLanguage::RUST
+        .surface(&code, std::slice::from_ref(&app))
+        .unwrap();
+    assert!(surface.package(&app).is_some());
+}
+
 /// Three types that each have a method `turn`, the receivers of the tests below.
 const TURNERS: &str = "pub struct Knob { pub lever: Lever }\n\
                        impl Knob {\n    pub fn new() -> Self { Knob { lever: Lever } }\n    \

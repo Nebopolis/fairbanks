@@ -1,9 +1,3 @@
-//! What a code root's packages give and what their items' types name, read
-//! by the one scoping a code root's index uses: each package's exports from
-//! its root after its re-exports and its `#[macro_export]` macros, what each
-//! type path of each item's shape names, each package's workspace and
-//! dependencies, and the root's index.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{CrateName, RepoDir, RepoPath};
@@ -12,17 +6,13 @@ use super::{
     CodeIdent, CodeIndex, CodePath, CodeType, ItemKey, ItemKind, ItemShape, Outside, TypePath,
 };
 
-/// What a code root's packages give, what their items' types name, and the
-/// root's index, all read over one scoping of its files. It owns what it
-/// holds and borrows no file.
+/// What the packages of a code root give, and what their items' types name.
+///
+/// Built by [`CodeLanguage::surface`](crate::CodeLanguage::surface).
 pub struct CodeSurface {
     packages: Box<[Package]>,
-    /// The members of each workspace a package of the root stands in.
     workspaces: BTreeMap<RepoDir, Box<[RepoDir]>>,
-    /// What each path of an item's shape names, by the item and the path's
-    /// words, which one scope reads one way.
     named: Resolved,
-    /// The resolved Self of inherent functions used as factories or receiver methods.
     owners: BTreeMap<ItemKey, Owner>,
     index: CodeIndex,
 }
@@ -33,82 +23,71 @@ pub(crate) enum Owner {
     Unavailable,
 }
 
-/// What each path of an item's shape names, by the item and the path's
-/// words.
 pub(crate) type Resolved = BTreeMap<(ItemKey, Box<[Box<str>]>), Named>;
 
-/// A package of a code root: its crate's name, its folder, what its
-/// manifest states, and what its root gives.
+/// A package of a code root.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Package {
-    /// Its crate's name.
+    /// The crate name its manifest gives.
     pub name: CrateName,
-    /// Its folder.
+    /// The package's folder.
     pub dir: RepoDir,
-    /// Whether its library is a procedural macro, whose exports are macros.
+    /// Whether it builds a procedural macro library.
     pub proc_macro: bool,
-    /// The folder of the workspace whose members hold it.
+    /// The folder of the workspace it belongs to.
     pub workspace: Option<RepoDir>,
-    /// The crates it takes from a path, each by its name as code names it
-    /// with its folder, in the order of their names.
+    /// The dependencies it takes from a path, each by the name code uses, with its folder.
     pub by_path: Box<[(CrateName, RepoDir)]>,
-    /// The crates it takes from no path, in the order of their names.
+    /// Its other dependencies.
     pub elsewhere: Box<[CrateName]>,
-    /// What its root gives, in the order of their paths.
+    /// What its library makes public, sorted by path.
+    ///
+    /// An item that several paths reach appears once under each.
     pub exports: Box<[Export]>,
-    /// Each `#[macro_export]` macro of its crate, at the root wherever it
-    /// stands, in the order of their names.
+    /// Its library's `#[macro_export]` macros, in name order.
     pub macros: Box<[Export]>,
-    /// The files its crate loads through the `mod` tree of its library root (`src/lib.rs`), or of its main binary root (`src/main.rs`) when the package has no library, its root first, leaving out modules built only for tests, and the build script, examples, tests and other targets.
+    /// The source files of its modules, without those that test modules load.
     pub modules: Box<[RepoPath]>,
 }
 
-/// What a package's manifest states that its surface gives.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PackageFacts {
-    /// Whether its library is a procedural macro.
     pub(crate) proc_macro: bool,
-    /// The folder of the workspace whose members hold it.
     pub(crate) workspace: Option<RepoDir>,
-    /// The crates it takes from a path, each with its folder.
     pub(crate) by_path: Vec<(CrateName, RepoDir)>,
-    /// The crates it takes from no path.
     pub(crate) others: Vec<CrateName>,
 }
 
-/// One name a crate's root gives: its path from the root and what it names.
+/// One name that a package's library gives.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Export {
-    /// Its path from the crate's root.
+    /// The path from the crate root.
     pub path: CodePath,
-    /// What it names.
+    /// What the path names.
     pub named: Named,
 }
 
-/// What a path names: an item of the code root, an item outside it, or what
-/// the reader cannot tell.
+/// What a path names.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, fair_base::Variants)]
 pub enum Named {
     /// An item of the code root.
     #[variants(project)]
     Item(ItemKey),
-    /// An item of a crate outside the root that the package's manifest
-    /// declares, or of Rust's own library.
+    /// An item of a crate outside the code root.
     External(ExternalName),
-    /// The reader cannot tell: a name a macro writes, a path into a crate
-    /// the manifest does not declare, or a name of two items.
+    /// Nothing that could be settled, such as an unresolved or ambiguous path.
     Unread,
 }
 
-/// An item of a crate outside the root: the crate and the path after it, as the code reaches it.
+/// An item of a crate outside the code root.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 #[non_exhaustive]
 pub struct ExternalName {
     /// The crate.
     pub krate: CrateName,
-    /// The path after the crate.
+    /// The item's path within the crate.
     pub path: CodePath,
 }
 
@@ -122,13 +101,11 @@ impl ExternalName {
 }
 
 impl Named {
-    /// Whether the reader cannot tell what it names.
     fn is_unread(&self) -> bool {
         matches!(self, Named::Unread)
     }
 }
 
-/// What a path names where the surface has no answer for it.
 static UNREAD: Named = Named::Unread;
 
 impl CodeSurface {
@@ -150,7 +127,7 @@ impl CodeSurface {
         }
     }
 
-    /// The files of every package's modules: see [`Package::modules`].
+    /// The [`modules`](Package::modules) of every package.
     pub fn modules(&self) -> impl Iterator<Item = &RepoPath> {
         (self.packages.iter()).flat_map(|package| package.modules.iter())
     }
@@ -161,8 +138,7 @@ impl CodeSurface {
         self.packages.iter().find(|package| package.dir == *dir)
     }
 
-    /// The package that holds the file `path`: the nearest whose folder
-    /// holds it.
+    /// The innermost package whose folder holds `path`.
     #[must_use]
     pub fn package_of(&self, path: &RepoPath) -> Option<&Package> {
         (self.packages.iter())
@@ -170,21 +146,26 @@ impl CodeSurface {
             .max_by_key(|package| package.dir.depth())
     }
 
-    /// The folders of the members of the workspace in `dir`, where a
-    /// package of the root stands in it.
+    /// The member folders of the workspace in `dir`.
+    ///
+    /// Returns `None` if no package read here belongs to such a workspace.
     #[must_use]
     pub fn members(&self, dir: &RepoDir) -> Option<&[RepoDir]> {
         self.workspaces.get(dir).map(|members| &**members)
     }
 
-    /// What the path `path` of the shape of the item `item` names.
+    /// What `path`, as written in the definition of `item`, names.
+    ///
+    /// A path that the definition does not write gives [`Named::Unread`].
     #[must_use]
     pub fn named(&self, item: &ItemKey, path: &TypePath) -> &Named {
         (self.named.get(&(item.clone(), path.words()))).unwrap_or(&UNREAD)
     }
 
-    /// The resolved name in Rust's own library, unless a dependency of the
-    /// item's package binds the same crate name, including a Cargo rename.
+    /// Returns `named` if it is an item of one of Rust's own libraries, as seen from the package of
+    /// `item`.
+    ///
+    /// A dependency of that package with the same crate name takes precedence over Rust's library.
     #[must_use]
     pub fn rust_library<'n>(&self, item: &ItemKey, named: &'n Named) -> Option<&'n ExternalName> {
         let Named::External(external) = named else {
@@ -194,20 +175,26 @@ impl CodeSurface {
         in_rust_library(&external.krate, &package.by_path, &package.elsewhere).then_some(external)
     }
 
-    /// The item of the code root that `path` of the shape of `item` names, if any.
+    /// Like [`named`](Self::named), but only for an item of the code root.
     #[must_use]
     pub fn item_of(&self, item: &ItemKey, path: &TypePath) -> Option<&ItemKey> {
         self.named(item, path).as_item()
     }
 
-    /// The item of the code root that the whole type `ty` of the shape of `item` names, if any.
+    /// Like [`item_of`](Self::item_of), for a type that is written as a path.
+    ///
+    /// References, slices, tuples and other types give `None`.
     #[must_use]
     pub fn item_of_type(&self, item: &ItemKey, ty: &CodeType) -> Option<&ItemKey> {
         let path = ty.whole_path()?;
         self.item_of(item, path)
     }
 
-    /// The owner of an inherent function callable without a receiver or special syntax.
+    /// The type that `method` can be called on to construct a value, without a receiver.
+    ///
+    /// This covers only simple inherent functions, which need no type arguments and are neither
+    /// `async` nor `unsafe`. A function with a `&'static` parameter does not count. The return type
+    /// is not checked.
     #[must_use]
     pub fn constructor_of(&self, method: &ItemKey) -> Option<&ItemKey> {
         match self.owners.get(method)? {
@@ -216,7 +203,9 @@ impl CodeSurface {
         }
     }
 
-    /// The owner of an inherent method callable with just an ordinary shared borrow.
+    /// The type that `method` is a getter of.
+    ///
+    /// A getter here is a simple inherent method that takes `&self` and nothing else.
     #[must_use]
     pub fn shared_getter_of(&self, method: &ItemKey) -> Option<&ItemKey> {
         match self.owners.get(method)? {
@@ -225,8 +214,11 @@ impl CodeSurface {
         }
     }
 
-    /// The unconditional declaration carried directly by a struct, union or enum, or
-    /// through the resolved receiver of an unambiguous inherent method.
+    /// The struct, union or enum that `item` carries.
+    ///
+    /// A struct, union or enum carries itself. An inherent method with a receiver carries the type
+    /// it belongs to, found through any type aliases. Every other item gives `None`, as does any
+    /// step through a conditionally compiled item.
     #[must_use]
     pub fn carried_type<'a>(&'a self, item: &'a ItemKey) -> Option<&'a ItemKey> {
         let code = self.index.code();
@@ -237,9 +229,11 @@ impl CodeSurface {
             if [ItemKind::STRUCT, ItemKind::UNION, ItemKind::ENUM].contains(&found.kind()) {
                 return Some(key);
             }
+            // Type aliases can form a cycle.
             if !seen.insert(key) {
                 return None;
             }
+            // Only the starting item steps from a method to its type. Later steps follow aliases.
             key = if key == item {
                 let Owner::Receiver { of, .. } = self.owners.get(key)? else {
                     return None;
@@ -254,14 +248,15 @@ impl CodeSurface {
         }
     }
 
-    /// The root's index of the references between its items.
+    /// The index of the code root's source files.
     #[must_use]
     pub fn index(&self) -> &CodeIndex {
         &self.index
     }
 
-    /// It with `outside` joined to its index, filling in each type path of an item's shape
-    /// that tree-sitter left absent or `Named::Unread` with what the rustc reading resolved.
+    /// Adds what an outside reading found to the index and to the names.
+    ///
+    /// The outside reading only fills in names that are missing or [`Named::Unread`].
     #[must_use]
     pub fn joined(self, outside: Outside<'_>) -> CodeSurface {
         let (index, resolved) = self.index.join(outside);
@@ -279,8 +274,6 @@ impl CodeSurface {
     }
 }
 
-/// Whether `krate` is a crate of Rust's own library to a package that takes the crates `by_path`
-/// and `elsewhere`, where no dependency binds its name, a Cargo rename included.
 pub(crate) fn in_rust_library(
     krate: &CrateName,
     by_path: &[(CrateName, RepoDir)],

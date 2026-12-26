@@ -277,6 +277,21 @@ mod tests {
     }
 
     #[test]
+    fn a_plain_typescript_namespace_is_a_step_of_its_items() {
+        let src = "namespace N {\n  const X = 1;\n}\n";
+        let at = fair_base::fixed!(RepoPath, "app/n.ts");
+        assert_eq!(lines(&at, src, &["N.X"]), [Some(2)]);
+    }
+
+    #[test]
+    fn python_items_under_a_top_level_block_are_the_modules() {
+        let src = "for x in y:\n    def a():\n        pass\nwhile x:\n    B = 1\nmatch x:\n    case 1:\n        def c():\n            pass\ntry:\n    pass\nexcept* E:\n    def d():\n        pass\n";
+        let at = fair_base::fixed!(RepoPath, "app/blocks.py");
+        let found = lines(&at, src, &["a", "B", "c", "d"]);
+        assert_eq!(found, [Some(2), Some(5), Some(8), Some(13)]);
+    }
+
+    #[test]
     fn a_comment_or_a_reformat_leaves_an_items_hash_and_a_change_moves_it() {
         let hash = |src: &str| {
             let at = fair_base::fixed!(RepoPath, "app/jobs.py");

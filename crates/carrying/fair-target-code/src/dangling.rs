@@ -1,10 +1,7 @@
-//! Dangling-code detection for Rust crates: non-test items under `src/` (or `build.rs`)
-//! that have no `carries` tie in `meta/ties.tsv`.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{Files, InDeliverable, NodeKey, RepoDir, RepoPath, RowKey, Unreadable, Word as _};
-use fair_code::{CodeFiles, CodeItems, InPackage, ItemKey, ItemKind, ReadFile};
+use fair_code::{CodeFiles, CodeItem, CodeItems, InPackage, ItemKey, ItemKind, ReadFile};
 use fair_lang::{Design, PartKind};
 use fair_layer::{LayerError, Over, StatedRow};
 use fair_ties::{CodeRole, TieRole, TiesAt};
@@ -13,29 +10,28 @@ use crate::kinds::RequiresTie;
 use crate::krate::Crate;
 use crate::target::{ADOPTED, CRATE};
 
-/// One non-test item in a crate's source tree with no `carries` tie in `meta/ties.tsv`.
+/// A non-test item with no `carries` tie.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DanglingItem {
-    /// Repository-relative path to the Rust source file.
+    /// The source file, relative to the repository root.
     pub path: RepoPath,
-    /// Symbol name as `fair-code` reads it (e.g. `Checkout::holding`, `<Claim as Drop>::drop`).
+    /// The item's symbol within its file, such as `Type::method`.
     pub symbol: String,
 }
 
-/// Dangling-item audit summary for one declared `deliver.code`.
+/// The audit result for one declared crate.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CrateDangling {
-    /// Crate folder relative to repository root.
+    /// The crate's folder, relative to the repository root.
     pub folder: RepoDir,
-    /// Whether the crate declares `adopted = true`.
+    /// Whether the crate is declared `adopted`, which makes a `carries` tie mandatory.
     pub adopted: bool,
-    /// Number of non-test logic/data items checked in the crate.
+    /// The number of items that need a tie, tied or not.
     pub checked_items: usize,
-    /// Non-test items with no `carries` tie in `meta/ties.tsv`.
+    /// The items with no tie.
     pub dangling: Vec<DanglingItem>,
 }
 
-/// Whether `file` under `folder` is non-test crate source (`src/**/*.rs` or `build.rs`).
 pub(crate) fn is_crate_source(folder: &RepoDir, file: &InDeliverable) -> bool {
     let rel = format!("{}", file.word());
     if !(rel.starts_with("src/") || rel == "build.rs") {
@@ -45,7 +41,6 @@ pub(crate) fn is_crate_source(folder: &RepoDir, file: &InDeliverable) -> bool {
         .is_some_and(|in_package| in_package.is_rust_source())
 }
 
-/// Counts non-test items in `items` and collects those lacking an explicit `carries` tie in `deliverable`.
 fn scan_file_items(
     path: &RepoPath,
     items: &CodeItems,
@@ -81,11 +76,6 @@ fn scan_file_items(
     }
 }
 
-/// Dangling non-test items in one source `file`, evaluated against `over` plus `stated` rows
-/// during `BodiesLayer::accept` for `adopted = true` crates.
-///
-/// # Errors
-/// When the ties table does not read.
 pub(crate) fn dangling_in_file(
     over: &Over<'_>,
     krate: &Crate,
@@ -142,11 +132,6 @@ pub(crate) fn dangling_in_file(
     Ok(dangling)
 }
 
-/// Refuses a `bodies` submission on an `adopted = true` crate when `file` declares any untied
-/// non-test item (including inherent and trait methods).
-///
-/// # Errors
-/// When the ties table does not read.
 pub(crate) fn refuse_dangling(
     over: &Over<'_>,
     krate: &Crate,
@@ -181,7 +166,6 @@ pub(crate) fn refuse_dangling(
     Ok(())
 }
 
-/// Whether `kind` is a coarse type container rather than a behavioral node.
 fn is_coarse_container(kind: PartKind) -> bool {
     matches!(
         kind,
@@ -189,7 +173,6 @@ fn is_coarse_container(kind: PartKind) -> bool {
     )
 }
 
-/// Whether `kind` is a behavioral design node whose invocation deserves specific attribution.
 fn is_behavioral_node(kind: PartKind) -> bool {
     matches!(
         kind,
@@ -202,11 +185,6 @@ fn is_behavioral_node(kind: PartKind) -> bool {
     )
 }
 
-/// Refuses a `bodies` submission on an `adopted = true` crate when `file` declares any `#[test]`
-/// function lacking an explicit `tests` tie in `meta/ties.tsv`.
-///
-/// # Errors
-/// When the ties table does not read.
 pub(crate) fn refuse_untied_tests(
     over: &Over<'_>,
     krate: &Crate,
@@ -279,11 +257,6 @@ pub(crate) fn refuse_untied_tests(
     Ok(())
 }
 
-/// Runs all three adopted-crate tie checks (`dangling`, untied `#[test]`, and coarse parent-only
-/// ties) for one source file.
-///
-/// # Errors
-/// When the ties table does not read.
 pub(crate) fn refuse_adopted_ties(
     over: &Over<'_>,
     krate: &Crate,
@@ -347,13 +320,31 @@ fn collect_behavioral_ties(
     })
 }
 
-/// Refuses a `bodies` submission on an `adopted = true` crate when a non-test function or method in
-/// `file` is tied *only* to coarse parent type node(s) (`record`/`enum`/`interface`/`type`) even
-/// though its body directly invokes unambiguous crate items carrying behavioral design nodes
-/// (`fn`/`op`/`rule`/`effect`/`transition`/`case`).
-///
-/// # Errors
-/// When the ties table does not read.
+fn invoked_nodes(
+    item: &CodeItem,
+    own: &str,
+    by_sym: &BTreeMap<String, BTreeSet<NodeKey>>,
+) -> BTreeSet<NodeKey> {
+    let mut invoked = BTreeSet::new();
+    let mut add = |sym: &str| {
+        if sym != own
+            && let Some(found) = by_sym.get(sym)
+        {
+            invoked.extend(found.iter().copied());
+        }
+    };
+    // A method call's bare name says nothing of its type, so `.parse()` must not match `fn parse`.
+    for segs in item.named_values() {
+        if let [.., holder, last] = segs {
+            add(&format!("{holder}::{last}"));
+        }
+        if let Some(last) = segs.last() {
+            add(last);
+        }
+    }
+    invoked
+}
+
 pub(crate) fn refuse_coarse_parent_ties(
     over: &Over<'_>,
     krate: &Crate,
@@ -414,23 +405,7 @@ pub(crate) fn refuse_coarse_parent_ties(
         {
             continue;
         }
-        let mut invoked_behavioral: BTreeSet<NodeKey> = BTreeSet::new();
-        for segs in item.referenced_paths() {
-            if segs.len() >= 2 {
-                let pair = format!("{}::{}", segs[segs.len() - 2], segs[segs.len() - 1]);
-                if pair != sym_text
-                    && let Some(found) = behavioral_by_sym.get(&pair)
-                {
-                    invoked_behavioral.extend(found.iter().copied());
-                }
-            }
-            if let Some(last) = segs.last()
-                && *last != sym_text
-                && let Some(found) = behavioral_by_sym.get(last.as_str())
-            {
-                invoked_behavioral.extend(found.iter().copied());
-            }
-        }
+        let invoked_behavioral = invoked_nodes(item, &sym_text, &behavioral_by_sym);
         if invoked_behavioral.is_empty() {
             continue;
         }
@@ -456,10 +431,6 @@ pub(crate) fn refuse_coarse_parent_ties(
     Ok(())
 }
 
-/// Dangling non-test items in `krate`, evaluated during `BodiesLayer::check`.
-///
-/// # Errors
-/// When a source file or the ties table does not read.
 pub(crate) fn dangling_in_crate(
     over: &Over<'_>,
     krate: &Crate,
@@ -499,10 +470,19 @@ pub(crate) fn dangling_in_crate(
     Ok(dangling)
 }
 
-/// Audits every declared `deliver.code` in `design` for dangling non-test items.
+/// Reports the untied items of every crate that `design` declares.
+///
+/// The result has one entry per crate, including crates that are not adopted.
+/// The audit reads the Rust files under `src/` and `build.rs`. It checks
+/// functions, methods, structs, enums, unions, traits, type aliases, constants
+/// and statics. It skips test code and macro-generated items. Items that share a
+/// symbol in one file count once. Only a `carries` tie held by the audited crate
+/// ties an item.
 ///
 /// # Errors
-/// When listing crate paths or reading a Rust source file fails.
+///
+/// Returns an error if a crate's files cannot be listed or a source file cannot
+/// be read.
 pub fn audit_dangling(
     design: &Design,
     files: &dyn Files,
@@ -552,6 +532,7 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
+    use fair_base::Word as _;
     use fair_form::Whole;
     use fair_layer::Target as _;
     use fair_layer::engine::InUse;
@@ -645,6 +626,57 @@ mod tests {
         }
         write_text(&root.join("design/meta/ties.tsv"), &ties);
         dir
+    }
+
+    #[test]
+    fn a_method_call_invokes_no_free_function_of_its_name() {
+        let (_in_use, opening) = test_opening();
+        let dir = setup_project(&opening, true, false);
+        write_text(
+            &dir.path().join("crates/demo/src/lib.rs"),
+            concat!(
+                "fn parse(s: &str) -> u8 { 0 }\n",
+                "fn method(s: &str) { let _ = s.parse::<u8>(); }\n",
+                "fn direct(s: &str) { parse(s); }\n",
+            ),
+        );
+        let folder = Folder::read(&dir.path().join("design"), &opening).expect("read");
+        let at = folder.at().expect("at");
+        let node = at
+            .design()
+            .parts()
+            .iter()
+            .find_map(fair_lang::Part::as_node)
+            .expect("node")
+            .key;
+        let by_sym = std::collections::BTreeMap::from([(
+            "parse".to_owned(),
+            std::collections::BTreeSet::from([node]),
+        )]);
+        let read = at
+            .reading()
+            .read(&fair_base::fixed!(
+                fair_base::RepoPath,
+                "crates/demo/src/lib.rs"
+            ))
+            .expect("read")
+            .expect("exists");
+        let invoked: Vec<usize> = ["method", "direct"]
+            .into_iter()
+            .map(|name| {
+                let item = read
+                    .items()
+                    .expect("items")
+                    .every()
+                    .find(|item| {
+                        item.symbol()
+                            .is_some_and(|s| format!("{}", s.word()) == name)
+                    })
+                    .expect("item");
+                super::invoked_nodes(item, name, &by_sym).len()
+            })
+            .collect();
+        assert_eq!(invoked, [0, 1]);
     }
 
     #[test]

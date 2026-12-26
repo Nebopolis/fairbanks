@@ -1,16 +1,16 @@
-//! Code reading: a revision's code files read once through a parser into
-//! that revision's one reading, each source file into its items, each item
-//! with its symbol, signature, body, tokens, fingerprint and what it states,
-//! and a code root's index of the reference edges between the items of its
-//! files in that same reading. It knows no folder of any tool that reads
-//! code and no rule of the ties. A code language is a seam: each
-//! [`CodeLanguage`] reads a source file once and indexes a code root. A
-//! [`CodeFiles`] is a revision's reading, made with the revision's files
-//! and reading from those alone, a source file at its place in its package
-//! and a keyed file, a proto, JSON, Python, Java, Kotlin, C++ or TypeScript
-//! file, in its format, and a [`ReadFile`] finds an item by name in it. It
-//! does no I/O: a caller passes a
-//! [`fair_base::Files`] for what it reads.
+//! Reads source code into items, signatures, facts, fingerprints and reference edges.
+//!
+//! [`CodeFiles`] is the reading of one revision's files. It reads each file on first use and keeps the answer, so later questions do not parse the file again. Readings built with [`CodeFiles::shared`] also reuse files across revisions through a [`ReadFiles`] store. Each [`ReadFile`] is either a Rust source file or a keyed file, such as a proto or JSON file or a source file read only for its outline. Its items are looked up by name or key as [`ReadItem`]s.
+//!
+//! [`CodeLanguage`] reads more than one file at a time. [`CodeLanguage::index`] builds a [`CodeIndex`] of a set of files and resolves references only among them. [`CodeIndex::joined`] adds what an [`Outside`] reading, from SCIP or the Rust compiler, found. [`CodeLanguage::surface`] builds a [`CodeSurface`] of what packages give to their callers.
+//!
+//! ```text
+//! revision's files ─> CodeFiles ─┬─> ReadFile ─> ReadItem
+//!                                ├─> CodeIndex ── joined(Outside) ─> CodeIndex
+//!                                └─> CodeSurface
+//! ```
+//!
+//! A file need not parse whole. The readers answer from what they can read, and an item's span in such a file may be wrong. The crate also reads Cargo manifests ([`Manifest`]) and edits them ([`ManifestText`]), reads the headings of Markdown pages ([`markdown`]), and reads the bans in a `clippy.toml` ([`banned()`]).
 
 #![forbid(unsafe_code, clippy::disallowed_types)]
 #![deny(
@@ -20,16 +20,11 @@
     clippy::disallowed_methods
 )]
 
-/// The methods and types a repository's `clippy.toml` bans.
 mod banned;
-/// What code reading returns when it fails.
 mod error;
-/// The languages code is read in.
 mod language;
-/// A Cargo manifest read through its typed schema, and where a file stands in its package.
 mod manifest;
 pub mod markdown;
-/// The readers, one per language and format, and what they read.
 mod reader;
 #[cfg(test)]
 mod readers_tests;

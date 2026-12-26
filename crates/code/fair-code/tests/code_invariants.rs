@@ -643,7 +643,11 @@ fn raw_identifier_trait_members_referring_items_dedup_fn_bounds_and_empty_inline
     assert!(!prod_item.test());
 
     let broken_file = code.file(&broken).unwrap();
-    assert!(broken_file.stub().is_some());
+    assert!(broken_file.items().unwrap().has_parse_error());
+    assert_eq!(
+        printed_text(&broken_file.stub().unwrap()),
+        "pub fn broken() }\n"
+    );
 }
 
 #[test]
@@ -662,7 +666,7 @@ fn shared_read_files_cache_reuses_blobs_prunes_and_tracks_in_package() {
     let after_first = store.files_read();
     assert!(after_first >= 1);
 
-    let code2 = CodeFiles::shared(v1, &store);
+    let code2 = CodeFiles::shared(Arc::clone(&v1), &store);
     let _ = code2.read(&lib).unwrap().unwrap();
     assert_eq!(store.files_read(), after_first);
 
@@ -679,6 +683,10 @@ fn shared_read_files_cache_reuses_blobs_prunes_and_tracks_in_package() {
 
     let empty_tree: BTreeMap<RepoPath, String> = BTreeMap::new();
     store.prune(&empty_tree).unwrap();
+    let before_reread = store.files_read();
+    let code4 = CodeFiles::shared(v1, &store);
+    let _ = code4.read(&lib).unwrap().unwrap();
+    assert!(store.files_read() > before_reread, "prune dropped the path");
 
     let in_pkg = InPackage::within(&RepoDir::TOP, &rp("src/foo/mod.rs")).unwrap();
     assert!(in_pkg.is_rust_source());

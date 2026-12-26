@@ -978,12 +978,13 @@ fn a_follow_fails_when_a_file_that_may_hold_the_code_cannot_be_read() -> Check {
 fn follow_skips_untouched_files_and_handles_file_vs_io_errors() -> Check {
     let prior_files = with_manifest(&[
         ("crates/x/src/lib.rs", "pub fn alpha() {}\n"),
-        ("crates/x/src/kept.rs", "pub fn beta() {}\n"),
+        // Outside `src/`, whose every file a read in it opens for macros.
+        ("crates/x/kept/kept.rs", "pub fn beta() {}\n"),
         ("crates/x/src/other.rs", "pub fn elsewhere() {}\n"),
     ]);
     let after_files = with_manifest(&[
         ("crates/x/src/lib.rs", "pub fn unrelated() {}\n"),
-        ("crates/x/src/kept.rs", "pub fn unrelated() {}\n"),
+        ("crates/x/kept/kept.rs", "pub fn unrelated() {}\n"),
         (
             "crates/x/src/other.rs",
             "pub fn elsewhere() {}\n\npub fn alpha() {}\n\npub fn beta() {}\n",
@@ -991,7 +992,7 @@ fn follow_skips_untouched_files_and_handles_file_vs_io_errors() -> Check {
     ]);
     let lines = [
         host("aaaaaaa1", "carries", "src/lib.rs", "alpha"),
-        host("aaaaaaa2", "carries", "src/kept.rs", "beta"),
+        host("aaaaaaa2", "carries", "kept/kept.rs", "beta"),
     ];
 
     // Empty change makes zero file calls on either revision.
@@ -1030,7 +1031,7 @@ fn follow_skips_untouched_files_and_handles_file_vs_io_errors() -> Check {
         CommitSpan::new(parts, later.parts(), &[], changed).follow()
     };
     let changed = [path("crates/x/src/lib.rs")?, path("crates/x/src/other.rs")?];
-    let untouched_ok = run_with_fault(path("crates/x/src/kept.rs")?, false, &changed)
+    let untouched_ok = run_with_fault(path("crates/x/kept/kept.rs")?, false, &changed)
         .map_err(|_| "untouched file must not be opened")?;
     assert_eq!(
         untouched_ok
