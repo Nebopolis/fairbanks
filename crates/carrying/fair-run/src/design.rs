@@ -148,8 +148,8 @@ impl DesignCheck {
         }
         let design = revision.at().design();
         Ok(match &self.only {
-            Some(path) => design.check_on(path, None, stated),
-            None => design.check_with_limits(None, stated, self.limits),
+            Some(path) => design.check_on(path, stated),
+            None => design.check_with_limits(stated, self.limits),
         })
     }
 

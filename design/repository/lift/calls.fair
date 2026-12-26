@@ -100,6 +100,14 @@ fn calls_stated(r: Reading, homes: map[ItemKey, Home], from: ItemKey, form: Call
   · callee_path(r, homes, from, call.to)
 )
 
+fn keeps_a_do(r: Reading, homes: map[ItemKey, Home], from: ItemKey) → bool = (
+  calls_stated(r, homes, from, CallForm.when_ok) = []
+  ∧ calls_stated(r, homes, from, CallForm.may_call) = []
+)
+  rule an_effect_with_a_do_makes_no_call_beside_it must when result then (
+    ∀ form ∈ CallForm · calls_stated(r, homes, from, form) ≠ [] ⇒ form = CallForm.does
+  )
+
 fn callee_path(r: Reading, homes: map[ItemKey, Home], from: ItemKey, to: ItemKey) → NodePath = (
   match (lookup(homes, from), lookup(homes, to), held_node(r, to, HeldKind.effect_node))
   | (@at ∈ Home, @callee ∈ Home, _) → qualified(at.folder, callee.folder, callee.name)

@@ -512,7 +512,7 @@ machine gate over gate_state.phase on gate_event initial locked otherwise refuse
     let rev2 = in_use.read(at2);
     let oracle_stage2 = rev2.of_layer(oracle_layer).next().expect("oracle stage 2");
     let stated = oracle_stage2.findings().expect("oracle check");
-    let checked = rev2.at().design().check(None, stated);
+    let checked = rev2.at().design().check(stated);
     let verify_findings: Vec<String> = checked
         .findings()
         .iter()
@@ -639,7 +639,7 @@ fn oracle_carried(
     let revision = in_use.read(folder.at().unwrap());
     let stage = revision.of_layer(oracle).next().unwrap();
     let stated = stage.findings().unwrap();
-    let checked = revision.at().design().check(None, stated);
+    let checked = revision.at().design().check(stated);
     let left = (checked.findings().iter())
         .filter(|f| f.key().code.to_string() == "verify.stale")
         .map(fair_lang::Finding::unplaced)
@@ -784,7 +784,7 @@ fn oracle_vectors_reads_transitive_types_boundaries_orders_after_bodies_and_find
 
     // 3. Multiple findings under the same verify.* code retain distinct keys instead of collapsing on `whole`.
     let stated = oracle_stage.findings().expect("oracle check");
-    let checked = rev.at().design().check(None, stated);
+    let checked = rev.at().design().check(stated);
     let stale_keys: BTreeSet<_> = checked
         .findings()
         .iter()
@@ -1108,7 +1108,7 @@ fn whole_design_check(
     for stage in rev.stages() {
         stated.extend(stage.findings().unwrap());
     }
-    rev.at().design().check(None, stated)
+    rev.at().design().check(stated)
 }
 
 /// The pure tests of `alpha`.
@@ -2076,7 +2076,7 @@ fn oracle_emits_and_checks_vectors_for_pub_inherent_ops_with_transitive_types() 
     let verify_findings: Vec<String> = rev2
         .at()
         .design()
-        .check(None, stated)
+        .check(stated)
         .findings()
         .iter()
         .filter(|f| f.key().code.to_string().starts_with("verify."))

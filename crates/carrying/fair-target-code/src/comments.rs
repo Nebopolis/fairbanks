@@ -1455,7 +1455,7 @@ fn partition_ledger(
             | RowOutcome::Undecided(_)
             | RowOutcome::Faulted
             | RowOutcome::Assumed => must_check.push(row.clone()),
-            RowOutcome::NotAsked => {}
+            RowOutcome::OfCall | RowOutcome::NotAsked => {}
         }
     }
     (must_check, assumption_nodes)
@@ -1981,7 +1981,7 @@ fn render_assumptions_and_undecided(design: &Design, data: &DossierData<'_>, out
             RowOutcome::Holds(evidence) => {
                 tags.push(format!("evidence: {evidence}"));
             }
-            RowOutcome::NotAsked => {}
+            RowOutcome::OfCall | RowOutcome::NotAsked => {}
         }
         if !row.assumed().is_empty() {
             let names: Vec<String> = row.assumed().iter().map(ToString::to_string).collect();

@@ -515,29 +515,33 @@ impl<'a> Lifting<'a> {
     }
 
     /// States each effect's calls of the others it wrote, as `calls` has
-    /// them from the root's index `read`: the `do` of those made always,
-    /// the rule on `ok` of those made unless an error returned, and a boolean
-    /// hole plus guarded rule for those it may make.
+    /// them from the root's index `read`: the rule on `ok` of those made
+    /// unless an error returned, a boolean hole plus guarded rule for those it
+    /// may make, and the `do` of those made always, or a rule that names them
+    /// where the effect has either of the others, since an effect with a `do`
+    /// makes no call beside it.
     fn state_calls(&mut self, calls: &Calls) {
         let mut does = Vec::new();
+        let mut always = Vec::new();
         let mut when_ok = Vec::new();
         let mut may = Vec::new();
         for (key, effect) in &self.effects {
-            if let Some(called) = self.heads.calls(effect, calls.stated(key, CallForm::Does)) {
-                does.push(called);
+            let stated = |form| self.heads.calls(effect, calls.stated(key, form));
+            let made = stated(CallForm::Does);
+            let (on_ok, perhaps) = (stated(CallForm::WhenOk), stated(CallForm::May));
+            if on_ok.is_none() && perhaps.is_none() {
+                does.extend(made);
+            } else {
+                always.extend(made);
             }
-            if let Some(called) = self
-                .heads
-                .calls(effect, calls.stated(key, CallForm::WhenOk))
-            {
-                when_ok.push(called);
-            }
-            if let Some(called) = self.heads.calls(effect, calls.stated(key, CallForm::May)) {
-                may.push(called);
-            }
+            when_ok.extend(on_ok);
+            may.extend(perhaps);
         }
         for called in does {
             self.writer.calls(called);
+        }
+        for called in always {
+            self.writer.calls_always(called);
         }
         for called in when_ok {
             self.writer.calls_when(called);
