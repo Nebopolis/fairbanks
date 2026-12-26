@@ -893,11 +893,15 @@ impl StateRead<'_> {
                             if *head != change.parent {
                                 let written = trees::since(&landed, &input)?;
                                 let moved = trees::since(&tip, &parent)?;
-                                // A table's rows of both reach the tip, so it overlaps nothing.
-                                let overlap: Vec<RepoPath> = (written.keys())
+                                // A table's rows of both reach the tip, so it overlaps nothing. A design written again stands only beside the design it was judged with.
+                                let designs = matches!(change.ask(), Ask::Design(_));
+                                let overlap: Vec<RepoPath> = (moved.keys())
                                     .filter(|&path| {
-                                        moved.contains_key(path)
-                                            && !fair_base::DesignFile::merges_as_rows(path)
+                                        !fair_base::DesignFile::merges_as_rows(path)
+                                            && (written.contains_key(path)
+                                                || designs
+                                                    && fair_base::DesignFile::in_repo(path)
+                                                        .is_some())
                                     })
                                     .cloned()
                                     .collect();
@@ -1209,7 +1213,7 @@ impl StateRead<'_> {
             Ask::Fresh { .. } => "Write removed outputs again in",
             Ask::Run(_) | Ask::Fix(_) => "Write outputs again in",
             Ask::Pass => "Decide a pass's batches in",
-            Ask::Design(batches) => crate::designing::subject(batches),
+            Ask::Design(round) => crate::designing::subject(&round.batches),
         };
         let mut by_accept: Vec<_> = slot.tasks.iter().collect();
         by_accept.sort_by_key(|(id, run)| (run.accepted_at, *id));
@@ -1324,6 +1328,10 @@ impl Carrying {
         let ask = (self.in_slot()).map(|slot| slot.change.ask());
         let cascade = ask.is_some_and(|ask| matches!(ask, Ask::Carry));
         let forward = matches!(ask, Some(Ask::Discovery(_))) && leaves.cascade.is_some();
+        let unfinished = matches!(ask, Some(Ask::Design(_)))
+            && (leaves.dropped
+                || !(self.state.tasks.iter())
+                    .any(|(_, run)| matches!(run.state(), crate::TaskState::Accepted)));
         let ends_edit =
             ask.is_some_and(Ask::carries_edit) && !leaves.dropped && !self.state.owed().owes_edit();
         // Follow just the decision's own carry into its possible recheck.
@@ -1341,6 +1349,10 @@ impl Carrying {
         });
         self.clear_slot();
         let state = &mut self.state;
+        // A round nobody finished, or that a person dropped, ends the run, so no work is asked over and over.
+        if unfinished {
+            state.edit_owed().design_dropped();
+        }
         if let Some(index) = successor {
             let tip = state.tip().cloned();
             state.job.edit(&mut state.clock).discoveries[index].through = tip;

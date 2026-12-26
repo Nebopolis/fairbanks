@@ -14,6 +14,7 @@ use fair_schedule::{NewTasks, Plan, PlanAsk, PlanTile, SavedPlan};
 use fair_ties::TiesEdit;
 use serde::{Deserialize, Serialize};
 
+use crate::designing::DesignRound;
 use crate::engine::Indexes;
 use crate::error::Carried;
 use crate::mismatch::Rewritten;
@@ -363,8 +364,8 @@ pub(crate) enum Ask {
     Fix(Fix),
     /// Decide the batches the pass left.
     Pass,
-    /// Do the work on the design that each batch asks.
-    Design(Vec<Batch>),
+    /// Do a round of the work on a design.
+    Design(DesignRound),
 }
 
 impl Ask {
@@ -930,6 +931,8 @@ pub enum NoChange {
     NoBatch,
     /// These design files do not read, so the units of what they say are unknown.
     Unread(Vec<fair_base::DesignPath>),
+    /// The branch moved since a round of work on the design was cut, so a quiet tip cuts it again.
+    Recut,
 }
 
 /// Where the change slot stands: the public projection of its one machine. A land of its change is the land machine's to say.
@@ -1161,6 +1164,9 @@ impl<'c> StateRead<'c> {
             })))
         };
         let ask = owed.ask();
+        if matches!(ask, Ask::Design(round) if round.tip != *parent) {
+            return nothing(NoChange::Recut);
+        }
         let edit = self.edit();
         let before_commit = match ask {
             Ask::Carry => edit
@@ -1337,8 +1343,8 @@ impl<'c> StateRead<'c> {
         );
         let (plan, tasks) = match ask {
             Ask::Pass | Ask::Design(_) => {
-                let batches: Vec<Batch> = if let Ask::Design(batches) = ask {
-                    batches.clone()
+                let batches: Vec<Batch> = if let Ask::Design(round) = ask {
+                    round.batches.clone()
                 } else {
                     let left = self.owed().pass_left();
                     if left.batches.is_empty() && left.decided.is_none() {

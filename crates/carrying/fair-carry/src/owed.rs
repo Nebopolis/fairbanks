@@ -12,6 +12,7 @@ use fair_layer::engine::Batch;
 use fair_propagate::LayerUnit;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::designing::DesignRound;
 use crate::pass::{PassDecided, PassLeft};
 use crate::state::EditOwes;
 use crate::{Ask, DesignRun, Fix, Rerun};
@@ -297,13 +298,13 @@ impl OwedEdit<'_> {
         self.queue_mut().designs.extend(runs);
     }
 
-    /// Owes the next round of the first work on the design, which `batches` make.
-    pub(crate) fn design_round(&mut self, batches: Vec<Batch>) {
+    /// Owes the next round of the first work on the design.
+    pub(crate) fn design_round(&mut self, round: DesignRound) {
         let q = self.queue_mut();
-        if let Some(run) = q.designs.pop_front() {
-            q.designs.push_front(run.after_round());
+        if let Some(run) = q.designs.front_mut() {
+            run.ask(&round.batches);
         }
-        q.owe(Origin::Look, Entry::plan(Ask::Design(batches)));
+        q.owe(Origin::Look, Entry::plan(Ask::Design(round)));
     }
 
     /// The first work on the design is done, and what follows it takes its place.
@@ -315,7 +316,7 @@ impl OwedEdit<'_> {
         }
     }
 
-    /// The first work on the design cannot be done as the tip stands, so it goes with what follows it.
+    /// The first work on the design is not done, so it goes with what follows it.
     pub(crate) fn design_dropped(&mut self) {
         self.queue_mut().designs.pop_front();
     }
@@ -414,12 +415,16 @@ impl OwedEdit<'_> {
         }
     }
 
-    /// The plan of `ask` gave nothing: its entry goes.
+    /// The plan of `ask` gave nothing: its entry goes, and a round of work on the design is cut again.
     pub(crate) fn unplanned(&mut self, ask: &DueAsk) {
-        self.queue_mut().entries.remove(&ask.key);
+        let q = self.queue_mut();
+        q.entries.remove(&ask.key);
+        if let Ask::Design(round) = &ask.ask {
+            q.design_undone(round);
+        }
     }
 
-    /// A change set aside before it landed owes its ask again under its own key, so it returns to its place; a set-aside pass reads again, as its begin took its batches.
+    /// A change set aside before it landed owes its ask again under its own key, so it returns to its place; a set-aside pass reads again, as its begin took its batches, and a round of work on the design is cut again once a tip is quiet.
     pub(crate) fn again(&mut self, set_aside: DueAsk) {
         let q = self.queue_mut();
         match set_aside.ask {
@@ -427,6 +432,7 @@ impl OwedEdit<'_> {
                 let key = q.pass_key().unwrap_or(set_aside.key);
                 q.entries.insert(key, Entry::ReadPass);
             }
+            Ask::Design(round) => q.design_undone(&round),
             ask => {
                 q.entries.insert(set_aside.key, Entry::plan(ask));
             }
@@ -440,6 +446,13 @@ impl Queue {
         (self.entries.keys())
             .find(|key| key.by == Origin::Pass)
             .copied()
+    }
+
+    /// Nobody finished `round` of the first work on the design, since the branch moved.
+    fn design_undone(&mut self, round: &DesignRound) {
+        if let Some(run) = self.designs.front_mut() {
+            run.unask(&round.batches);
+        }
     }
 
     /// Owes `entry` by `by` under a fresh key, and gives its id.

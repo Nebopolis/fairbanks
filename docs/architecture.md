@@ -187,7 +187,7 @@ The diagram shows the usual moves. These rules hold:
 
 Most layers write an output from the design. Two layers of the crate target write the design instead: `rework`, which writes a crate's design again in fewer lines, and `compare`, which finds where a node and its code disagree. They run only when a person's `run` names them.
 
-This work never holds up an edit. The host keeps the crates a run named in a queue, and takes the first one only when the tip owes nothing else, before the checks that settle the job. Each round is an ordinary change with a few tasks. A rework has one round, and comparisons of the same crate follow it, done by sessions that did not write the new text.
+This work never holds up an edit. The host keeps the crates a run named in a queue, and takes the first one only when the tip owes nothing else, before the checks that settle the job. Each round is an ordinary change with a few tasks. A commit that changes the design or an output sets the round aside, and a new round is cut once that commit's work is done. A rework has one round, and comparisons of the same crate follow it, done by sessions that did not write the new text. A comparison asks about each node three times at most, so two workers who disagree come to an end.
 
 The engine cuts these batches, not the layer, and it judges what they hand back. The design check runs on the result as it would land. The nodes that a worker compared are recorded in `design/meta/confirmed.tsv`, so they are compared again only when their text or their code changes.
 

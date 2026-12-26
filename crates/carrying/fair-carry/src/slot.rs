@@ -1437,9 +1437,11 @@ impl Said {
             | Said::Refused { .. }
             | Said::Unrestored { .. }
             | Said::RowsWait(_)
-            | Said::Notice(Notice(NoticeKind::Unnamed(_) | NoticeKind::DesignLeft(_))) => {
-                Heed::Person
-            }
+            | Said::Notice(Notice(
+                NoticeKind::Unnamed(_)
+                | NoticeKind::DesignLeft(_)
+                | NoticeKind::DesignUnfinished { .. },
+            )) => Heed::Person,
             Said::Opened(rows) => {
                 if rows.iter().any(|row| row.kind().major()) {
                     Heed::Person

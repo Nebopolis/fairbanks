@@ -3322,6 +3322,7 @@
 95r3jnv2	ymc2c4be:src/plan.rs	TestPlan::retained_tests	carries	worker	86e51c30.fa519726
 95xyknwq	8gcqzn8f:src/slot.rs	Decided	carries	worker	7b774b5b.eb9b9673
 96akfhz3	mcc138rk:src/plan.rs	TaskGraph::all_closed	carries	worker	8cd07381.f9b57fcf
+96npnbx0	tnxt17yg:src/pass.rs	Batch::compares	carries	worker
 97g5d2w7	069ydpwm:src/reader/index.rs	CodeIndex::item_references	carries	worker	f5daeddc.fa426565
 97jb1wz2	w79wcdya:src/names.rs	<RefStep as std::str::FromStr>::from_str	carries	worker	1b697400.a54cab60
 97tvjtaj	g2evpbnd:src/accepted.rs	CrateSuite::write_targets	carries	worker	a06c2c8c.dd284a0a
@@ -3407,6 +3408,10 @@
 9b0wtq73	8gcqzn8f:src/pass.rs	PASS_CHANGE_BATCHES	carries	worker	ac8352e8.1cdda010
 9bf7yt4c	j1tpgcw1:agents/fair-driver.md		carries	worker
 9bf7yt4c	j6mqtctt:Answer what the driver brings back		page	worker
+9bf8tekt	8gcqzn8f:src/designing.rs	DesignRun::ask	carries	worker
+9bf8tekt	8gcqzn8f:src/designing.rs	DesignRun::unask	carries	worker
+9bf8tekt	8gcqzn8f:src/owed.rs	OwedEdit::design_round	carries	worker
+9bf8tekt	8gcqzn8f:src/owed.rs	Queue::design_undone	carries	worker
 9bv69d5p	8jcq4knb:src/dangling.rs	DanglingItem	carries	worker	c9895b97.10cffbbb
 9bwgrttn	8gcqzn8f:src/reading.rs	Editing::followed	carries	worker	ad2433a9.a6787819
 9bwgrttn	8gcqzn8f:src/reading.rs	Editing::restored	carries	worker	ad2433a9.991c3702
@@ -3664,6 +3669,7 @@ a0ag9c3x	zt6b4zvv:src/server.rs	Server::rejoin_as_supervisor	carries	worker	2db8
 a0t8bp23	jyb6kyhk:src/rows.rs	Rows::for_range	carries	worker	7755e8ed.5572d232
 a0ttq5rf	w79wcdya:src/names.rs	PathRule::file	carries	worker	48a72a4c.74061249
 a0zk070h	tnxt17yg:src/words.rs	LayerWords	carries	worker	0a27f0e6.4ccb4f6c
+a15egx64	8gcqzn8f:src/designing.rs	DesignRun::spent	carries	worker
 a1cbrx0g	ymc2c4be:src/evidence.rs	summarize_mutants	carries	worker	4eacf842.3a8fc210
 a1he8j39	8dwepmsg:src/follow.rs	Span::place	carries	worker
 a1he8j39	8dwepmsg:tests/ties/follow.rs	follow_skips_untouched_files_and_handles_file_vs_io_errors	tests	worker		decision [rule:language.ties.step.r_only_code_that_a_change_touched_goes@0.1]: An empty commit span moves nothing, asks nothing and reads no file
@@ -4316,6 +4322,8 @@ bkwj6998	jyb6kyhk:src/works.rs	Works::units	carries	worker	71a37696.af0ca333
 bm2zf3dn	ymc2c4be:src/evidence.rs	probe_tool	carries	worker	75523df3.21ee7a57
 bm2zf3dn	ymc2c4be:src/evidence.rs	tests::probe_tool_distinguishes_absent_exit_code_from_timeout_and_spawn_failure	tests	worker	75523df3.35106d57	corner_case: A probe that times out is a failure and no missing tool
 bm3txty0	w79wcdya:src/lib.rs	Land	carries	worker	65ba570b.9c5b914e
+bmkzhn0v	8gcqzn8f:src/land.rs	Carrying::change_landed	carries	worker
+bmkzhn0v	8gcqzn8f:src/owed.rs	OwedEdit::design_dropped	carries	worker
 bmtwskrw	zhes04n6:src/repository.rs	Repository::reversed	carries	worker	308ed9e3.e925339b
 bmz8zvyw	fyqyefp0:src/who.rs	OnRecord	carries	worker	4e105546.085aeb04
 bn7mgpxj	hbbf71wb:src/mermaid.rs	validate_mermaid_blocks	carries	worker	2bf1c9c4.a9410c43
@@ -4338,6 +4346,7 @@ bnp0vzzx	x72v04bd:tests/check.rs	a_person_reads_every_finding_in_text_and_in_jso
 bnp0vzzx	x72v04bd:tests/check.rs	cut_prints_the_head_and_tail_of_the_findings_with_what_it_left_out	tests	worker	c63c1d6f.346da796	relied_on: The verdict line comes first, and a cut run keeps the first and last findings
 bnp0vzzx	0w69yk7s:Run a check		page	worker
 bnp7h7t4	tnxt17yg:src/over.rs	Over::design	carries	worker	de58fdf4.8a20a643
+bntzgxz1	8gcqzn8f:src/designing.rs	batches	carries	worker
 bp1gnn8x	8jcq4knb:src/bodies.rs	<BodiesLayer as Layer>::at_land	carries	worker	ef8bfad8.81032977
 bp1gnn8x	8jcq4knb:src/skeleton.rs	is_stub_or_missing_src	carries	worker	ef8bfad8.140f64e0
 bp5k8rwx	zhes04n6:src/layouts/tooled.rs	Opened::prepare	carries	worker	bcb4f0b4.c2f03cf0
@@ -4399,6 +4408,7 @@ bwxhvy9k	hbbf71wb:src/doc_map.rs	SeedPlan	carries	worker	ad12fba8.39ba932c
 bx8p5dn1	ymc2c4be:src/plan.rs	TestPlan::projected_size	carries	worker	5120fc05.16745497
 bxcb7gjw	fyqyefp0:src/ids.rs	EventId::next	carries	worker	9f51055d.a030e1b2
 bxkz0sty	tnxt17yg:src/engine.rs	InUse::with_check_env	carries	worker	f2e113e3.e353a36e
+bxs4w1rj	8gcqzn8f:src/designing.rs	DesignRound	carries	worker
 bxs4w1rj	8gcqzn8f:src/designing.rs	Designs	carries	worker
 by71fbjr	2j0w16be:src/host/supervise.rs	Owner::supervisor_turn_ended	carries	worker	ff544872.767a25cd
 byba7qzf	8gcqzn8f:src/mismatch.rs	AnswerRefused	carries	worker
@@ -7285,6 +7295,7 @@ kmqf7d51	8gcqzn8f:src/state.rs	Refused::of	carries	worker	a3650c02.e2b18daa
 kmqf7d51	8gcqzn8f:src/state.rs	StateFound	carries	worker	a3650c02.f68a2cbb
 kmqf7d51	8gcqzn8f:src/state.rs	StateFoundKind	carries	worker	a3650c02.84934449
 kmyrwdrh	hbbf71wb:src/markdown.rs	states	carries	worker	cd0e5f5f.4a8ef538
+kn4zya7p	8gcqzn8f:src/designing.rs	DesignRun::about	carries	worker
 kn98msqw	mcc138rk:src/plan.rs	shares	carries	worker	1320f6e0.5089c773
 kn98msqw	mcc138rk:src/plan.rs	shares_isolating	carries	worker	1320f6e0.51a538cc
 knc439ad	zhes04n6:src/lib.rs	Worktree	carries	worker	a5d93c41.6b84534f
@@ -7317,7 +7328,6 @@ kr117xzh	zt6b4zvv:src/server.rs	serve_with	carries	worker	50483583.bdcaf4ce
 kr117xzh	zt6b4zvv:src/tests.rs	a_slow_call_holds_no_other_call	tests	worker	50483583.e119d0e2	decision: each call runs on a thread of its own
 krf0z4jg	gca7t70w:src/checkout.rs	Checkout::all	carries	worker
 krf0z4jg	gca7t70w:tests/checkout.rs	a_bare_repository_kept_as_dot_git_lists_its_linked_worktrees	tests	worker	56b5bb32.56e9384b	corner_case: a bare repository named .git lists only its linked worktrees
-krjakgx6	8gcqzn8f:src/designing.rs	DesignRun::after_round	carries	worker
 krjakgx6	8gcqzn8f:src/designing.rs	DesignRun::then	carries	worker
 krjakgx6	8gcqzn8f:src/owed.rs	OwedEdit::design_done	carries	worker
 krjakgx6	8gcqzn8f:src/owed.rs	OwedEdit::design_dropped	carries	worker
@@ -9181,7 +9191,7 @@ rwkp8hsk	860n9f0w:src/error.rs	RunError	carries	worker	848d87fa.5dc86ac5
 rwkp8hsk	860n9f0w:src/error.rs	RunError::file	carries	worker	848d87fa.b3408055
 rwkp8hsk	860n9f0w:src/error.rs	RunFault	carries	worker	848d87fa.5505fe42
 rwkp8hsk	860n9f0w:src/error.rs	io	carries	worker	848d87fa.ecedc4dd
-rwm6ngp9	8gcqzn8f:src/designing.rs	DesignRun::limit	carries	worker
+rwm6ngp9	8gcqzn8f:src/designing.rs	DesignRun::spent	carries	worker
 rwq3tpqf	w79wcdya:src/store.rs	Objects	carries	worker	9b5052b0.650c06c8
 rwxepaxm	8dwepmsg:src/tie.rs	parse_statement_names	carries	worker
 rx1de26b	g2evpbnd:src/oracle.rs	boundaries_unit_key	carries	worker	f079cb3e.97d1ca2a

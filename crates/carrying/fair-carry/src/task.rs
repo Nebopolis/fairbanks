@@ -69,7 +69,7 @@ pub enum TaskState {
     },
     /// Its result is in the change, or it had no question, so the land counts its units carried.
     Accepted,
-    /// A person chose to land what its change accepted before this task closed, so the land leaves its units owed.
+    /// A person chose to land what its change accepted before this task closed, so the land leaves its units owed; or it is work on the design that got stuck, which leaves the design as it was.
     Unfinished,
     /// It waits on a person's choice, for this reason.
     Stuck(crate::StuckOn),
@@ -313,6 +313,9 @@ pub(crate) struct TaskRun {
     /// How many times each asked check of the current handed or settled result was retried after giving no verdict.
     #[serde(default)]
     pub(crate) check_retries: BTreeMap<fair_run::CheckId, u32>,
+    /// Why work on the design closed unfinished, until a move says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    unfinished: Option<crate::StuckOn>,
 }
 
 /// How many results a task's workers may have sent back (identical or differing refusals) before the task escalates model tier or goes stuck for a person to decide.
@@ -414,6 +417,7 @@ impl TaskRun {
             escalated_tier: None,
             escalations: 0,
             check_retries: BTreeMap::new(),
+            unfinished: None,
         }
     }
 
@@ -487,7 +491,10 @@ impl TaskRun {
     /// It enters `state`; a state its worker no longer works in takes no statement, so those that wait go. Work on the design that gets stuck closes unfinished in its place, since the design stands as it was and nobody needs to decide on it.
     pub(crate) fn enter(&mut self, state: TaskState) {
         let state = match state {
-            TaskState::Stuck(_) if self.design_work().is_some() => TaskState::Unfinished,
+            TaskState::Stuck(on) if self.design_work().is_some() => {
+                self.unfinished = Some(on);
+                TaskState::Unfinished
+            }
             state => state,
         };
         if !matches!(
@@ -1461,6 +1468,13 @@ pub(crate) enum NoticeKind {
     Undecided(Vec<NodePath>),
     /// A run asked for work on the design of these deliverables, which owe other work, so none was done.
     DesignLeft(Vec<NodePath>),
+    /// No worker finished work on the design in these files, for this reason, so they stay as they were.
+    DesignUnfinished {
+        /// The files.
+        of: Vec<RepoEntry>,
+        /// Why.
+        why: crate::StuckOn,
+    },
     /// These nodes have no id, so no row can tie them and no stop can name them: changed nodes a pass met, or holds a result, a report or a reading contradicts, which hold nothing until they have one.
     Unnamed(Vec<NodePath>),
     /// What a result reaches could not be read, with the error's kind and words.
@@ -2786,7 +2800,7 @@ impl Carrying {
                 }
                 None => run.enter(state),
             }
-            said_stuck(change, task, run.state(), next);
+            said_stuck(change, task, run, next);
             if let Some(carried) = carried {
                 run.carried = carried;
             }
@@ -5261,7 +5275,7 @@ impl Carrying {
                             free_seat = true;
                         }
                         SendBackOutcome::Stuck => {
-                            said_stuck(change, task, run.state(), next);
+                            said_stuck(change, task, run, next);
                             free_seat = true;
                         }
                     }
@@ -5274,7 +5288,7 @@ impl Carrying {
                 let state = &mut self.state;
                 state.tasks.update(task, &mut state.clock, |run| {
                     run.stick(crate::StuckOn(StuckOnKind::Judged(refused)));
-                    said_stuck(change, task, run.state(), next);
+                    said_stuck(change, task, run, next);
                 });
                 let _ = state.seats.free_task(task, &mut state.clock);
             }
@@ -5719,8 +5733,8 @@ impl Carrying {
             state.tasks.update(task, &mut state.clock, |run| {
                 let stuck =
                     TaskState::Stuck(crate::StuckOn(StuckOnKind::Judged(vec![words.clone()])));
-                said_stuck(change_id, task, &stuck, next);
                 run.enter(stuck);
+                said_stuck(change_id, task, run, next);
             });
             cycle_stuck = Some(words);
         }
@@ -5812,7 +5826,7 @@ impl Carrying {
         }
         state.tasks.update(task, &mut state.clock, |run| {
             run.stick(on);
-            said_stuck(change, task, run.state(), next);
+            said_stuck(change, task, run, next);
         });
         let _ = state.seats.free_task(task, &mut state.clock);
         true
@@ -5983,7 +5997,7 @@ impl Carrying {
                 }
                 run.enter(next);
             }
-            said_stuck(change, task, run.state(), said);
+            said_stuck(change, task, run, said);
         });
     }
 }
@@ -5992,15 +6006,23 @@ impl Carrying {
 fn said_stuck(
     change: Option<crate::ChangeId>,
     task: TaskId,
-    state: &TaskState,
+    run: &mut TaskRun,
     next: &mut crate::slot::Next,
 ) {
-    if let (Some(change), TaskState::Stuck(on)) = (change, state) {
+    if let (Some(change), TaskState::Stuck(on)) = (change, run.state()) {
         next.say(crate::Said::Stuck {
             change,
             task,
             on: on.clone(),
         });
+    }
+    if let (Some(why), Some(batch)) = (run.unfinished.take(), run.entry.batch()) {
+        let of = (batch.grant().iter())
+            .filter(|entry| **entry != RepoEntry::File(RepoPath::from(&fair_base::DesignFile::IDS)))
+            .cloned()
+            .collect();
+        let unfinished = NoticeKind::DesignUnfinished { of, why };
+        next.say(crate::Said::Notice(crate::Notice(unfinished)));
     }
 }
 

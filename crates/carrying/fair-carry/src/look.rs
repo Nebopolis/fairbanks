@@ -17,7 +17,7 @@ use fair_run::{CheckOn, CheckResult, Checks};
 use crate::job::{Build, BuildOf, Built};
 use crate::trees;
 
-use crate::designing::Designs;
+use crate::designing::{DesignRound, Designs};
 use crate::engine::{Look, Seen};
 use crate::error::Carried;
 use crate::mismatch::WithPerson;
@@ -1424,7 +1424,9 @@ impl Carrying {
             Quiet::Stamps => state.waiting.edit(&mut state.clock).stamp(),
             Quiet::Stands => self.live.looked = Some(tip),
             Quiet::Designs(found) => match found {
-                Designs::Round(batches) => state.edit_owed().design_round(batches),
+                Designs::Round(batches) => {
+                    state.edit_owed().design_round(DesignRound { batches, tip })
+                }
                 Designs::Done => state.edit_owed().design_done(),
                 Designs::Owing(of) => {
                     state.edit_owed().design_dropped();

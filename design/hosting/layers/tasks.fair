@@ -208,6 +208,9 @@ pub opaque record Batch {
     | BatchAsks.rework → DesignWork.rework
     | BatchAsks.compare { etc } → DesignWork.compare
   )
+  pub op compares(self) → list[NodeKey] = (
+    match self.asks | BatchAsks.compare { @nodes } → (each one ∈ nodes · one.node) | _ → []
+  )
 
 enum BatchAsks = decision | rework | compare { nodes: list[DueNode] }
 

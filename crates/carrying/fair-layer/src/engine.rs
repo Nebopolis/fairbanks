@@ -643,11 +643,15 @@ pub trait StageAt: sealed::Viewed {
     /// The layer fails.
     fn open_count(&self) -> Result<usize, LayerError>;
 
-    /// The batches of the layer's work on the deliverable's design, where it does any and the deliverable takes it: one that writes the design again, or those that compare the nodes due it by `compared` with their code, those that changed first.
+    /// The batches of the layer's work on the deliverable's design, where it does any and the deliverable takes it: one that writes the design again, or those that compare the nodes due it by `compared` with their code, those that changed first. None asks about a node of `spent`, and a rework asks about the deliverable.
     ///
     /// # Errors
     /// The layer's shape, a design file or a file a row names does not read.
-    fn design_batches(&self, compared: &Compared<'_>) -> Result<Vec<(Due, Batch)>, LayerError>;
+    fn design_batches(
+        &self,
+        compared: &Compared<'_>,
+        spent: &BTreeSet<NodeKey>,
+    ) -> Result<Vec<(Due, Batch)>, LayerError>;
 
     /// Whether this deliverable runs the post-carry adversarial critic and consolidator cycle.
     ///
@@ -1318,7 +1322,11 @@ impl<L: Layer> StageAt for Shaped<'_, '_, L> {
         }
     }
 
-    fn design_batches(&self, compared: &Compared<'_>) -> Result<Vec<(Due, Batch)>, LayerError> {
+    fn design_batches(
+        &self,
+        compared: &Compared<'_>,
+        spent: &BTreeSet<NodeKey>,
+    ) -> Result<Vec<(Due, Batch)>, LayerError> {
         let facts = Layer::facts(self.typed());
         let (Some(work), Some(decides)) = (facts.design_work, self.typed().decides()) else {
             return Ok(Vec::new());
@@ -1328,11 +1336,13 @@ impl<L: Layer> StageAt for Shaped<'_, '_, L> {
         }
         match work {
             DesignWork::Rework => {
-                let batch = crate::pass::rework(&self.over, &self.layer());
+                let batch = (!spent.contains(&self.over.deliverable().key))
+                    .then(|| crate::pass::rework(&self.over, &self.layer()))
+                    .flatten();
                 Ok(batch.map(|batch| (Due::Never, batch)).into_iter().collect())
             }
             DesignWork::Compare => {
-                crate::pass::comparisons(&self.over, &self.layer(), facts.room, compared)
+                crate::pass::comparisons(&self.over, &self.layer(), facts.room, compared, spent)
             }
         }
     }

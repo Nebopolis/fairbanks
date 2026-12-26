@@ -9,7 +9,7 @@ use fair_base::{NamedPath, NodeKey, NodePath, RepoPath, ShortHash};
 use fair_lang::LayerName;
 use fair_layer::engine::{Batch, StageAt};
 use fair_layer::{DesignWork, LayerWords};
-use fair_project::{Repository, Snapshot};
+use fair_project::{Compared, Due, Repository, Snapshot, ViewCommit};
 use fair_ties::{Tie, TieRows as _};
 use serde::{Deserialize, Serialize};
 
@@ -21,12 +21,19 @@ use crate::{CarryError, Carrying, Engine, trees};
 /// The batches one round asks at most.
 const BATCHES: usize = 4;
 
-/// Work on the design of one deliverable that a person's run asked for, with the rounds it had.
+/// Work on the design of one deliverable that a person's run asked for, with how often its rounds asked about each node; a rework asks about the deliverable itself.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DesignRun {
     work: DesignWork,
     deliverable: NodeKey,
-    rounds: u32,
+    asked: BTreeMap<NodeKey, u32>,
+}
+
+/// One round of a design run: its batches, and the tip they were cut from, the only one they are asked on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct DesignRound {
+    pub(crate) batches: Vec<Batch>,
+    pub(crate) tip: ViewCommit,
 }
 
 /// What a quiet tip finds of the first design run it owes.
@@ -34,7 +41,7 @@ pub struct DesignRun {
 pub(crate) enum Designs {
     /// Its next round.
     Round(Vec<Batch>),
-    /// It has no round left, or nothing left to ask.
+    /// It has nothing left to ask.
     Done,
     /// The deliverable owes other work, so its code does not follow its design yet and nobody can say which of the two is right.
     Owing(Option<NodePath>),
@@ -45,15 +52,32 @@ impl DesignRun {
         DesignRun {
             work,
             deliverable,
-            rounds: 0,
+            asked: BTreeMap::new(),
         }
     }
 
-    /// The run after a round of it.
-    pub(crate) fn after_round(self) -> DesignRun {
-        DesignRun {
-            rounds: self.rounds.saturating_add(1),
-            ..self
+    /// The nodes `batches` ask about.
+    fn about(&self, batches: &[Batch]) -> Vec<NodeKey> {
+        let nodes = |batch: &Batch| match batch.compares() {
+            Some(nodes) => nodes.keys().copied().collect(),
+            None => vec![self.deliverable],
+        };
+        batches.iter().flat_map(nodes).collect()
+    }
+
+    /// Counts a round of `batches`.
+    pub(crate) fn ask(&mut self, batches: &[Batch]) {
+        for node in self.about(batches) {
+            *self.asked.entry(node).or_default() += 1;
+        }
+    }
+
+    /// Takes back the count of a round of `batches`, which nobody finished since the branch moved.
+    pub(crate) fn unask(&mut self, batches: &[Batch]) {
+        for node in self.about(batches) {
+            if let Some(times) = self.asked.get_mut(&node) {
+                *times = times.saturating_sub(1);
+            }
         }
     }
 
@@ -62,12 +86,16 @@ impl DesignRun {
         (self.work.then()).map(|work| DesignRun::first(work, self.deliverable))
     }
 
-    /// The rounds it has at most: a rework is written once, and a comparison goes on over a large design in several rounds, but two workers who disagree on a node end.
-    fn limit(&self) -> u32 {
-        match self.work {
+    /// The nodes it asks about no more: a rework is written once, and two workers who disagree on a node end.
+    fn spent(&self) -> BTreeSet<NodeKey> {
+        let most = match self.work {
             DesignWork::Rework => 1,
-            DesignWork::Compare => 6,
-        }
+            DesignWork::Compare => 3,
+        };
+        (self.asked.iter())
+            .filter(|(_, times)| **times >= most)
+            .map(|(node, _)| *node)
+            .collect()
     }
 }
 
@@ -80,9 +108,6 @@ impl StateRead<'_> {
         look: &Look,
         run: &DesignRun,
     ) -> Result<Designs, CarryError> {
-        if run.rounds >= run.limit() {
-            return Ok(Designs::Done);
-        }
         let at = engine.read(tree.at()?, self.found());
         if look.stale_deliverables().contains(&run.deliverable) {
             let label = at.at().design().label(run.deliverable);
@@ -91,11 +116,12 @@ impl StateRead<'_> {
             ));
         }
         let compared = at.at().compared().map_err(trees::unreadable)?;
+        let spent = run.spent();
         let mut due = Vec::new();
         for layer in engine.designing(run.work) {
             for stage_at in at.of_layer(layer) {
                 if stage_at.stage().deliverable == run.deliverable {
-                    due.extend(batches(stage_at.as_ref(), &compared)?);
+                    due.extend(batches(stage_at.as_ref(), &compared, &spent)?);
                 }
             }
         }
@@ -109,12 +135,13 @@ impl StateRead<'_> {
     }
 }
 
-/// The batches of `stage_at`'s work on its deliverable's design.
+/// The batches of `stage_at`'s work on its deliverable's design, about no node of `spent`.
 fn batches(
     stage_at: &dyn StageAt,
-    compared: &fair_project::Compared<'_>,
-) -> Result<Vec<(fair_project::Due, Batch)>, CarryError> {
-    (stage_at.design_batches(compared))
+    compared: &Compared<'_>,
+    spent: &BTreeSet<NodeKey>,
+) -> Result<Vec<(Due, Batch)>, CarryError> {
+    (stage_at.design_batches(compared, spent))
         .map_err(|e| CarryError(Carried::Layer(stage_at.stage().layer.name().clone(), e)))
 }
 
@@ -179,7 +206,7 @@ pub(crate) fn refused(
 
 /// Asking what a run of design work reaches before it is owed.
 impl Carrying {
-    /// The runs that do the design work of `layer` over HEAD, one for each deliverable that takes it whose design lies in `paths`, or for each with none named; none where nothing lies there, or `layer` does no such work.
+    /// The runs that do the design work of `layer` over HEAD, one for each deliverable whose design lies in `paths`, or for each with none named, and has such work to do; none where nothing lies there, or `layer` does no such work.
     ///
     /// # Errors
     /// The repository or a layer fails.
@@ -196,6 +223,7 @@ impl Carrying {
         let head = repository.head()?;
         let tree = repository.at(&head)?;
         let at = engine.read(tree.at()?, StateRead::new(&self.state).found());
+        let compared = at.at().compared().map_err(trees::unreadable)?;
         let mut found = BTreeSet::new();
         for layer in engine.designing(work) {
             for stage_at in at.of_layer(layer) {
@@ -211,7 +239,7 @@ impl Carrying {
                             let file = RepoPath::from(&part.file);
                             paths.iter().any(|path| path.covers(&file))
                         });
-                if lies {
+                if lies && !batches(stage_at.as_ref(), &compared, &BTreeSet::new())?.is_empty() {
                     found.insert(deliverable);
                 }
             }

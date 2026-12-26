@@ -69,6 +69,7 @@ fair_base::words!(NoChange: FindingCites {
     NoChange::NoTask(direction) => ["nothing to ", text(direction)],
     NoChange::Unscoped(why) => [text(why)],
     NoChange::NoBatch => ["the pass found nothing to ask or land"],
+    NoChange::Recut => ["the branch moved, so the work on the design is cut again"],
     NoChange::Unread(files) => [
         "design files do not read: ",
         each(files, ", ", |path| [cite(&fair_base::RepoPath::from(path))]),
@@ -128,6 +129,11 @@ fair_base::words!(Notice(NoticeKind): FindingCites {
     NoticeKind::DesignLeft(nodes) => [
         "the design was left as it is, since outputs of its deliverable owe work. Run it again once they are carried: ",
         each(nodes, ", ", |node| [cite(node)]),
+    ],
+    NoticeKind::DesignUnfinished { of, why } => [
+        "no worker finished the work on ",
+        each(of, ", ", |entry| [text(entry)]),
+        ", so that design stays as it was: ", then(why),
     ],
     NoticeKind::Unnamed(nodes) => [
         "nodes have no id: ",

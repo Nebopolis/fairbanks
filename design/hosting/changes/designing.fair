@@ -5,51 +5,89 @@ use repository.project { stated_lines }
 
 section work_a_person_asks_on_a_design
 
-record DesignRun { work: DesignWork, deliverable: NodeKey, rounds: NonNeg }
+record DesignRun { work: DesignWork, deliverable: NodeKey, asked: map[NodeKey, NonNeg] }
 
 const DESIGN_BATCHES: (int where self ≥ 1) = 4
 
-fn round_limit(work: DesignWork) → NonNeg
+fn most_asks(work: DesignWork) → NonNeg
   | DesignWork.rework → 1
-  | DesignWork.compare → 6
+  | DesignWork.compare → 3
+
+fn about(run: DesignRun, batch: Batch) → list[NodeKey] = (
+  match run.work | DesignWork.rework → [run.deliverable] | DesignWork.compare → batch.compares()
+)
+
+fn asks_left(run: DesignRun, node: NodeKey) → int = (
+  most_asks(run.work) - (match lookup(run.asked, node) | none → 0 | @times → times)
+)
 
 enum DesignFound = round { batches: list[Batch] } | done | owing
 
+fn still_asks(run: DesignRun, due: list[Batch]) → list[Batch] = (
+  each batch ∈ due where (∃ node ∈ about(run, batch) · asks_left(run, node) > 0) · batch
+)
+
 fn finds(run: DesignRun, owes_other_work: bool, due: list[Batch]) → DesignFound = (
-  match (run.rounds < round_limit(run.work), owes_other_work, due)
-  | (false, _, _) → DesignFound.done
-  | (_, true, _) → DesignFound.owing
-  | (_, _, []) → DesignFound.done
-  | _ → DesignFound.round { batches = take(due, DESIGN_BATCHES) }
+  match (owes_other_work, still_asks(run, due))
+  | (true, _) → DesignFound.owing
+  | (_, []) → DesignFound.done
+  | (_, @asks) → DesignFound.round { batches = take(asks, DESIGN_BATCHES) }
 )
 
-fn after(run: DesignRun, found: DesignFound) → DesignRun? = (
-  match (found, run.work.followed_by())
-  | (round { etc }, _) → DesignRun { ...run, rounds = run.rounds + 1 }
-  | (DesignFound.done, @work) when work ≠ none → DesignRun { ...run, work, rounds = 0 }
-  | _ → none
-)
-
-fn turns_left(run: DesignRun) → int = (
-  round_limit(run.work)
-  - run.rounds
-  + (match run.work.followed_by() | none → 1 | @work → round_limit(work) + 2)
-)
-
-rule r_work_on_a_design_ends must then (
+rule r_a_design_is_worked_on_only_while_its_code_follows_it must then (
   ∀ run ∈ DesignRun
   · (
     ∀ owes ∈ bool
+    · ∀ due ∈ list[Batch] · finds(run, owes, due) is round ⇔ ¬ owes ∧ still_asks(run, due) ≠ []
+  )
+)
+
+enum RoundEnd = accepted_some | accepted_none | dropped | branch_moved
+
+fn asked_after(times: NonNeg, end: RoundEnd) → NonNeg = (
+  match end | RoundEnd.branch_moved → times | _ → times + 1
+)
+
+enum RunThen = goes_on | goes_on_as { work: DesignWork } | ends
+
+fn after_round(end: RoundEnd) → RunThen
+  | { RoundEnd.accepted_some, RoundEnd.branch_moved } → RunThen.goes_on
+  | { RoundEnd.accepted_none, RoundEnd.dropped } → RunThen.ends
+
+fn after(run: DesignRun, found: DesignFound) → RunThen = (
+  match (found, run.work.followed_by())
+  | (round { etc }, _) → RunThen.goes_on
+  | (DesignFound.done, @work) when work ≠ none → RunThen.goes_on_as { work }
+  | _ → RunThen.ends
+)
+
+rule r_only_a_moved_branch_asks_again_for_nothing must then (
+  ∀ run ∈ DesignRun
+  · (
+    ∀ end ∈ RoundEnd
     · (
-      ∀ due ∈ list[Batch]
+      ∀ node ∈ NodeKey
       · (
-        run.rounds ≤ round_limit(run.work)
-        ⇒ (
-          match after(run, finds(run, owes, due))
-          | none → true
-          | @next → turns_left(next) < turns_left(run) ∧ next.rounds ≤ round_limit(next.work)
+        ∀ times ∈ NonNeg
+        · (
+          lookup(run.asked, node) = times
+          ∧ after_round(end) = RunThen.goes_on
+          ∧ end ≠ RoundEnd.branch_moved
+          ⇒ most_asks(run.work) - asked_after(times, end) < asks_left(run, node)
         )
       )
+    )
+  )
+)
+
+rule r_what_follows_a_run_is_followed_by_nothing must then (
+  ∀ run ∈ DesignRun
+  · (
+    ∀ found ∈ DesignFound
+    · (
+      match after(run, found)
+      | goes_on_as { @work } → after(DesignRun { ...run, work }, DesignFound.done) = RunThen.ends
+      | _ → true
     )
   )
 )

@@ -138,7 +138,7 @@ The layers `rework` and `compare` work on the design itself and write no code. N
 - `rework` writes the design of each crate under `paths` again, so that it says the same in fewer lines. Comparisons of the new text with the code follow it.
 - `compare` checks nodes against the code tied to them. It corrects the design where the design is wrong, and reports a finding where the code is.
 
-A result changes the design only when the check `design` passes. A reworked design must also have no more lines than before, and each code item that had a node must still have one. Otherwise the design stays as it was, and nobody is asked. A crate that owes other work is left out, and an event names it.
+A result changes the design only when the check `design` passes. A reworked design must also have no more lines than before, and each code item that had a node must still have one. Otherwise the design stays as it was, an event says why, and nobody is asked. A round in which no worker finishes ends the run. A crate that owes other work is left out, and an event names it.
 
 ### Drive work slots
 

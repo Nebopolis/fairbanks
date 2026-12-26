@@ -9,6 +9,7 @@ use super::answered::{look, tie};
 use super::results::disagreement_on;
 use super::{Host, RepoPath, Said, StatedTies, Story, Verdict, note};
 use crate::TaskStart;
+use crate::task::NoticeKind;
 use fair_layer::DesignWork;
 use fair_project::{Diff, Due};
 
@@ -117,7 +118,17 @@ fn skip_one(host: &mut Host<'_>) {
     assert_eq!(due(host.story, "next"), Some(Due::Changed));
 }
 
-/// Nothing of the design moved since `before`, nobody was asked, and the job settled.
+/// Whether the host said that no worker finished work on a design.
+fn said_unfinished(host: &Host<'_>) -> bool {
+    (host.said.iter()).any(|said| {
+        matches!(
+            said,
+            Said::Notice(crate::Notice(NoticeKind::DesignUnfinished { .. }))
+        )
+    })
+}
+
+/// Nothing of the design moved since `before`, a person heard why and was asked nothing, and the job settled with no run left.
 fn left_as_it_was(host: &Host<'_>, before: &fair_project::ViewCommit) {
     let story = host.story;
     let source: RepoPath = SOURCE.parse().unwrap();
@@ -127,7 +138,9 @@ fn left_as_it_was(host: &Host<'_>, before: &fair_project::ViewCommit) {
     );
     let stuck = (host.said.iter()).any(|said| matches!(said, Said::Stuck { .. }));
     assert!(!stuck, "{:?}", host.said);
+    assert!(said_unfinished(host), "{:?}", host.said);
     assert!(host.asked.is_empty(), "{:?}", host.asked);
+    assert!(host.carrying.state.owed().design().is_none());
     assert_eq!(host.carrying.slot().settled(), Some(&story.head()));
 }
 
@@ -205,8 +218,8 @@ fn a_correction_that_breaks_the_design_goes_back_and_a_comparison_nobody_finishe
         handed += 1;
         assert!(handed < 60, "the comparisons end: {:?}", host.said);
     }
-    // Each round sends results back to a worker and then a stronger one, and none of them lands.
-    assert!(handed > 3, "{handed}");
+    // The one round nobody finishes ends the run.
+    assert_eq!(handed, crate::TASK_SEND_BACKS);
     left_as_it_was(&host, &before);
     assert_eq!(due(&story, "next"), Some(Due::Changed));
 }
@@ -256,4 +269,68 @@ fn a_rework_that_grows_or_leaves_code_with_no_node_goes_back_and_ends_with_the_d
         }
         left_as_it_was(&host, &before);
     }
+}
+
+#[test]
+fn an_edit_of_the_design_sets_a_rework_aside_which_starts_again_on_top_of_it() {
+    let story = story();
+    let mut host = settled(&story, &["next", "twice", "spare"]);
+    run(&mut host, note::StoryLayer::Rework);
+    let before = at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+    let edited = DESIGN.replace("spare: int = 3", "spare: int = 4");
+    host.edit(&[(SOURCE, Some(&edited))], "Keep one more");
+    assert!(
+        (host.said.iter()).any(|said| matches!(said, Said::SetAside(_))),
+        "{:?}",
+        host.said
+    );
+    if host.reader.is_some() {
+        host.read();
+    }
+    while host.working.values().any(|start| start.design.is_none()) {
+        host.work("Two still.\n");
+    }
+    let again = at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+    assert_ne!(again.input, before.input);
+    let source: RepoPath = SOURCE.parse().unwrap();
+    assert_eq!(
+        story.text(&story.head(), &source).as_deref(),
+        Some(edited.as_str())
+    );
+}
+
+#[test]
+fn a_rework_a_person_drops_ends_its_run_and_nothing_compares_the_design() {
+    let story = story();
+    let mut host = settled(&story, &["next"]);
+    let before = story.head();
+    run(&mut host, note::StoryLayer::Rework);
+    let _ = at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+    let change = host.change().unwrap();
+    let drop = crate::Decided::Drop { change };
+    let next = (host.carrying.mover())
+        .decided(drop, fair_base::Speaker::Person)
+        .unwrap();
+    host.go(next);
+    assert!(host.working.is_empty(), "{:?}", host.said);
+    assert!(host.carrying.state.owed().design().is_none());
+    let source: RepoPath = SOURCE.parse().unwrap();
+    assert_eq!(
+        story.text(&story.head(), &source),
+        story.text(&before, &source)
+    );
+}
+
+#[test]
+fn a_rework_goes_on_after_a_restart_and_is_asked_once() {
+    let story = story();
+    let mut host = settled(&story, &["next", "twice", "spare"]);
+    run(&mut host, note::StoryLayer::Rework);
+    let _ = at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+    let mut host = host.restarted();
+    let start = at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+    let verdict = answer(&mut host, &start, None);
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+    assert!(host.working.is_empty(), "{:?}", host.said);
+    assert!(host.carrying.state.owed().design().is_none());
 }

@@ -237,9 +237,10 @@ rule r_what_a_back_leaves_is_carried_forward must then (
   )
 )
 
-pub enum NoChange = no_task | unscoped | no_batch | unread
+pub enum NoChange = no_task | unscoped | no_batch | unread | recut
 
 record Planning {
+  cut_at_this_tip: bool,
   design_reads: bool,
   scope_named: bool,
   is_pass: bool,
@@ -249,6 +250,7 @@ record Planning {
 
 fn plans_nothing(at: Planning) → NoChange? = (
   match (at.design_reads, at.scope_named, ¬ at.is_pass ∨ at.has_a_batch_or_a_decision, at.has_work)
+  | _ when ¬ at.cut_at_this_tip → NoChange.recut
   | (false, _, _, _) → NoChange.unread
   | (_, false, _, _) → NoChange.unscoped
   | (_, _, false, _) → NoChange.no_batch
@@ -259,8 +261,8 @@ fn plans_nothing(at: Planning) → NoChange? = (
 rule r_only_a_plan_with_work_on_a_design_that_reads_begins_a_change must then (
   ∀ at ∈ Planning
   · (
-    (plans_nothing(at) = none ⇒ at.design_reads ∧ at.scope_named ∧ at.has_work)
-    ∧ (¬ at.design_reads ⇒ plans_nothing(at) = NoChange.unread)
+    (plans_nothing(at) = none ⇒ at.cut_at_this_tip ∧ at.design_reads ∧ at.scope_named ∧ at.has_work)
+    ∧ (at.cut_at_this_tip ∧ ¬ at.design_reads ⇒ plans_nothing(at) = NoChange.unread)
   )
 )
 

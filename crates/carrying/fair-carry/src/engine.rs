@@ -315,11 +315,10 @@ impl Engine {
         (self.layers.in_use().layers()).filter(|layer| layer.runs() == Runs::Pass)
     }
 
-    /// Whether `name` is a layer in use that runs as a pass and decides rows: one that works on the design is asked by [`crate::Mover::run_design`].
+    /// Whether `name` is a layer in use that runs as a pass.
     #[must_use]
     pub fn is_pass_layer(&self, name: &LayerName) -> bool {
-        self.passes()
-            .any(|layer| layer.name() == name && layer.facts().design_work.is_none())
+        self.passes().any(|layer| layer.name() == name)
     }
 
     /// The work on the design that the layer `name` does, where it does any.

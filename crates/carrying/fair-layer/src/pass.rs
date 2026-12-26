@@ -143,7 +143,7 @@ pub(crate) fn rework(over: &Over<'_>, by: &LayerName) -> Option<Batch> {
     Some(batch.asking(Asks::Rework))
 }
 
-/// The batches that compare the nodes of `over` due it by `compared` with their code, asked by the layer `by`: at most one for each design file, which its worker may write, so no two write one file. Each asks about at most `room` nodes, those that changed first, and is due as its first.
+/// The batches that compare the nodes of `over` due it by `compared` with their code, asked by the layer `by`: at most one for each design file, which its worker may write, so no two write one file. Each asks about at most `room` nodes, those that changed first and none of `spent`, and is due as its first.
 ///
 /// # Errors
 /// A file a row names does not read.
@@ -152,13 +152,14 @@ pub(crate) fn comparisons(
     by: &LayerName,
     room: usize,
     compared: &Compared<'_>,
+    spent: &BTreeSet<NodeKey>,
 ) -> Result<Vec<(Due, Batch)>, LayerError> {
     let mut files: BTreeMap<RepoPath, Vec<(Due, NodeKey, ShortHash)>> = BTreeMap::new();
     for part in over.nodes() {
         let Some(node) = part.as_node().map(|node| node.key) else {
             continue;
         };
-        if let Some((due, seen)) = compared.due(node) {
+        if let Some((due, seen)) = compared.due(node).filter(|_| !spent.contains(&node)) {
             (files.entry(RepoPath::from(&part.file)).or_default()).push((due, node, seen));
         }
     }
