@@ -162,16 +162,33 @@ impl<'a> TiedParts<'a> {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Absent {
-    Node { key: NodeKey },
-    Deliverable { key: NodeKey },
-    Broken { key: NodeKey },
-    File { at: FileAt },
-    Item { at: FileAt, item: fair_base::Cell },
-    Page { key: NodeKey },
+    Node {
+        key: NodeKey,
+    },
+    Deliverable {
+        key: NodeKey,
+    },
+    Broken {
+        key: NodeKey,
+    },
+    File {
+        at: FileAt,
+    },
+    Item {
+        at: FileAt,
+        item: fair_base::Cell,
+    },
+    Page {
+        key: NodeKey,
+    },
+    Heading {
+        page: NodeKey,
+        heading: fair_base::Cell,
+    },
     Unread(Unreadable),
 }
 
-/// Why a row's target cannot be resolved: a node, deliverable, file, item, or page is missing, or the code cannot be read.
+/// Why a row's target cannot be resolved: a node, deliverable, file, item, page, or heading is missing, or the code cannot be read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fallen {
     why: Absent,
@@ -211,6 +228,11 @@ impl fmt::Display for Fallen {
             Absent::Page { key } => {
                 write!(f, "the page of the deliverable `{}` is no file", key.word())
             }
+            Absent::Heading { page, heading } => write!(
+                f,
+                "the page of the deliverable `{}` has no heading `{heading}`",
+                page.word()
+            ),
             Absent::Unread(why) => why.fmt(f),
         }
     }

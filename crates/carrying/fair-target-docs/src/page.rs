@@ -1,8 +1,8 @@
-//! Unified documentation target configuration, opaque tie places (`DocPlace`), and Markdown text I/O.
+//! Unified documentation target configuration and Markdown text I/O.
 
 use std::collections::BTreeSet;
 
-use fair_base::{Cell, Files, FilesAs as _, InDeliverable, NodeKey, PartKey, RepoDir, RepoPath};
+use fair_base::{Files, FilesAs as _, NodeKey, PartKey, RepoDir, RepoPath};
 use fair_lang::{Deliverable, HeadedPath};
 use fair_layer::{LayerError, Over};
 
@@ -392,64 +392,6 @@ impl DocTarget {
     }
 }
 
-/// Opaque tie target stored in `meta/ties.tsv`'s `page` cell: one owner that formats and parses
-/// both single-file (`Heading`) and folder (`rel/file.md#Heading`) places.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) enum DocPlace {
-    /// A section heading in a single-file deliverable.
-    Heading(Cell),
-    /// A relative Markdown file and section heading in a folder deliverable.
-    FileHeading {
-        /// Relative `.md` file path inside the deliverable folder.
-        file: InDeliverable,
-        /// Heading text inside that file.
-        heading: Cell,
-    },
-}
-
-impl DocPlace {
-    /// Builds a [`DocPlace`] for `target`, given a page-relative path string and heading text.
-    pub(crate) fn for_target(target: &DocTarget, rel: &str, heading: &str) -> Option<DocPlace> {
-        let heading = heading.trim().parse::<Cell>().ok()?;
-        if target.is_folder() {
-            let file = rel.trim().parse::<InDeliverable>().ok()?;
-            Some(DocPlace::FileHeading { file, heading })
-        } else {
-            Some(DocPlace::Heading(heading))
-        }
-    }
-
-    /// Parses an opaque `page` tie `Cell` according to whether `is_folder` holds.
-    pub(crate) fn parse(cell: &Cell, is_folder: bool) -> Option<DocPlace> {
-        let raw = cell.as_str();
-        if is_folder {
-            let (file_raw, heading_raw) = raw.split_once('#')?;
-            let file = file_raw.parse::<InDeliverable>().ok()?;
-            let heading = heading_raw.trim().parse::<Cell>().ok()?;
-            Some(DocPlace::FileHeading { file, heading })
-        } else {
-            Some(DocPlace::Heading(cell.clone()))
-        }
-    }
-
-    /// Encodes this place into an opaque `Cell` for `meta/ties.tsv`.
-    pub(crate) fn to_cell(&self) -> Option<Cell> {
-        match self {
-            DocPlace::Heading(heading) => Some(heading.clone()),
-            DocPlace::FileHeading { file, heading } => {
-                format!("{file}#{heading}").parse::<Cell>().ok()
-            }
-        }
-    }
-
-    /// Returns the heading cell.
-    pub(crate) const fn heading(&self) -> &Cell {
-        match self {
-            DocPlace::Heading(heading) | DocPlace::FileHeading { heading, .. } => heading,
-        }
-    }
-}
-
 /// The text of a Markdown page or outline as the tree holds it, the target's one read and print.
 pub(crate) struct PageText(pub(crate) String);
 
@@ -501,25 +443,5 @@ pub(crate) fn existing_markdown_files(
             found.sort();
             Ok(found)
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn doc_place_round_trips_single_and_folder_cells() {
-        let single = DocPlace::Heading("Handling retries".parse().expect("cell"));
-        let cell = single.to_cell().expect("cell");
-        assert_eq!(DocPlace::parse(&cell, false), Some(single));
-
-        let folder = DocPlace::FileHeading {
-            file: fair_base::fixed!(InDeliverable, "concepts/lifecycle.md"),
-            heading: "Job states".parse().expect("cell"),
-        };
-        let cell = folder.to_cell().expect("cell");
-        assert_eq!(cell.as_str(), "concepts/lifecycle.md#Job states");
-        assert_eq!(DocPlace::parse(&cell, true), Some(folder));
     }
 }

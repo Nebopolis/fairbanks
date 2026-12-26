@@ -109,37 +109,3 @@ fn held(dir: RepoDir, path: RepoPath) → RepoPath? ∈ RepoPath? where (
 record kept_at { key: text }
 const plan_path: template[kept_at] = ".fair/docs/{key}/doc_map/plan.json"
 const outline_path: template[kept_at] = ".fair/docs/{key}/document/outline.md"
-
-section page_places
-
-enum DocPlace = heading { heading: Cell } | file_heading { file: InDeliverable, heading: Cell }
-  op parse(cell: Cell, is_folder: bool) → DocPlace? = (
-    match is_folder
-    | false → DocPlace.heading { heading = cell }
-    | true → (
-      match split_once(cell.text, "#")
-      | none → none
-      | (@f, @h) when is_plain_steps(f) ∧ is_valid_cell(trim(h)) → DocPlace.file_heading {
-        file = InDeliverable { path = RepoPath { steps = f } },
-        heading = Cell { text = trim(h) }
-      }
-      | _ → none
-    )
-  )
-  op cell_text(self) → text = (
-    match self
-    | DocPlace.heading { @heading } → heading.text
-    | DocPlace.file_heading { @file, @heading } → file.path.steps ++ "#" ++ heading.text
-  )
-
-rule r_a_place_in_one_file_is_its_heading must then (
-  ∀ c ∈ Cell · DocPlace.parse(c, false) = DocPlace.heading { heading = c }
-)
-rule r_a_place_reads_back must then (
-  ∀ c ∈ Cell
-  · (
-    match DocPlace.parse(c, true)
-    | none → true
-    | @place → split_once(c.text, "#") ≠ none ∧ place is file_heading
-  )
-)
