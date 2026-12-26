@@ -42,9 +42,9 @@ pub use reader::{
     Blobs, CallMade, CasedKinds, ClapHelpItem, CodeBodies, CodeConst, CodeFiles, CodeIdent,
     CodeImport, CodeIndex, CodeItem, CodeItems, CodeParam, CodePath, CodeSignature, CodeSurface,
     CodeToken, CodeType, CommentKind, CommentScope, CompiledBodies, Export, ExternalName,
-    FactsMethod, FieldShape, Fingerprint, HygieneKind, HygieneSite, ImplShape, ItemContents,
-    ItemFacts, ItemKey, ItemKind, ItemName, ItemShape, KeptCitation, Limit, NameCase, Named,
-    Outside, Package, ProcMacroExport, ReadFile, ReadFiles, ReadItem, Receiving, Scip,
+    FactsMethod, FieldShape, Fingerprint, Holder, HygieneKind, HygieneSite, ImplShape,
+    ItemContents, ItemFacts, ItemKey, ItemKind, ItemName, ItemShape, KeptCitation, Limit, NameCase,
+    Named, Outside, Package, ProcMacroExport, ReadFile, ReadFiles, ReadItem, Receiving, Scip,
     SourceComment, SourceOrder, SourceSlice, SourceText, StrippedComments, StubText, Symbol,
     TestModule, TypeParam, TypePath, Visibility, item_kind,
 };

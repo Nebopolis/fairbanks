@@ -82,6 +82,24 @@ pub(crate) enum StepName {
     Written(Box<str>),
 }
 
+/// The type whose impl or trait holds an item, as [`CodeItems::holder`] gives it.
+///
+/// [`CodeItems::holder`]: crate::CodeItems::holder
+#[derive(Clone, Copy, Debug)]
+pub struct Holder<'s> {
+    ty: &'s StepName,
+    /// The trait's own name, without the path before it, in a trait's impl.
+    tr: Option<&'s str>,
+}
+
+impl Holder<'_> {
+    /// Whether both are one type, whatever modules hold it, and one trait where both are a trait's impl.
+    #[must_use]
+    pub fn is_one(&self, other: &Holder<'_>) -> bool {
+        self.ty == other.ty && self.tr.zip(other.tr).is_none_or(|(one, two)| one == two)
+    }
+}
+
 /// How a written symbol names an item's.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(crate) enum Fit {
@@ -221,6 +239,18 @@ impl Symbol {
             }
         }
         self.own == other.own && owner_ty(self).is_some() && owner_ty(self) == owner_ty(other)
+    }
+
+    /// The type its last owner names, and the trait's own name where that is a trait's impl; for an item an impl or a trait holds.
+    pub(crate) fn holder(&self) -> Option<Holder<'_>> {
+        match self.owners.last()? {
+            Step::As { ty, tr } => Some(Holder {
+                ty,
+                tr: split_trait_segments(tr).last().copied(),
+            }),
+            Step::Name(ty) => Some(Holder { ty, tr: None }),
+            Step::Impl { .. } | Step::Macro(_) => None,
+        }
     }
 
     /// Sets the occurrence number of an impl block's symbol.

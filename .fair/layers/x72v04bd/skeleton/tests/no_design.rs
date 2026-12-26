@@ -119,6 +119,11 @@ fn an_argument_that_matches_nothing_in_the_design_is_refused() {
 }
 
 #[test]
+fn a_verify_counts_the_ways_a_trace_departs_apart_from_the_lines_it_cannot_read() {
+    todo!()
+}
+
+#[test]
 fn a_verify_that_asks_tlc_fails_where_tlc_does_not_run() {
     todo!()
 }
