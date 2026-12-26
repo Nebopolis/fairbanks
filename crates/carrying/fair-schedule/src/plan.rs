@@ -3,11 +3,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use fair_base::{Clock, NodeKey, PartKey, PartVersion, RepoPath, Versioned};
-use fair_lang::{Described, KindName, Presence};
+use fair_lang::{Described, Presence};
 use fair_layer::engine::{Batch, Made as _, Revision, Stage, StageKey, StatedUnit as _};
 use fair_layer::{
-    CriticFinding, Direction, Index, OrderFacts, Reads, Runs, ShapeMoved, TaskFacts, TaskWhy,
-    Token, UnitKey, Unrealized,
+    CriticFinding, Direction, OrderFacts, Reads, Runs, ShapeMoved, TaskFacts, TaskWhy, Token,
+    UnitKey, Unrealized,
 };
 use fair_propagate::{
     CarryRecord, Edited, LayerUnit, Layers, RowUse, Scope, UnrealizedUnits, Work, WorkUnit, Works,
@@ -859,8 +859,6 @@ pub struct PlanAsk<'a> {
     pub quiet_behind: bool,
     /// Every hand edit reads upstream.
     pub upstream: bool,
-    /// Each kind's code index, which its layers' order reads; a restore reads none.
-    pub indexes: &'a BTreeMap<KindName, &'a Index>,
     /// The hand-edited outputs a cascade's intents rework, whose writers across stages wait on the first of them.
     pub reworks: &'a [RepoPath],
     /// The nodes whose code waits on a person's agreement that it carries them as it stands, which make no unit unrealized.
@@ -968,7 +966,7 @@ impl SavedPlan {
             reworks: Arc::new(ask.reworks.to_vec()),
         };
         let ids: Vec<TaskId> = tasks.graph().tiles.keys().copied().collect();
-        let (reads, _) = plan.reads_of(ask.at, &ReadOverlay::empty(), ask.indexes, tasks, ids)?;
+        let (reads, _) = plan.reads_of(ask.at, &ReadOverlay::empty(), tasks, ids)?;
         plan.reads = Arc::new(reads);
         Ok(plan)
     }
@@ -1559,13 +1557,7 @@ impl Plan {
         mut tasks: NewTasks,
     ) -> Result<(Plan, NewTasks), ScheduleError> {
         let ids: Vec<TaskId> = tasks.graph().tiles.keys().copied().collect();
-        let (reads, _) = self.reads_of(
-            ask.at,
-            &ReadOverlay::empty(),
-            ask.indexes,
-            &tasks,
-            ids.clone(),
-        )?;
+        let (reads, _) = self.reads_of(ask.at, &ReadOverlay::empty(), &tasks, ids.clone())?;
         self.reads = Arc::new(reads);
         for &id in &ids {
             self.link_structural(id, &mut tasks);
@@ -2832,7 +2824,7 @@ impl Plan {
                 if waiting.is_empty() {
                     (BTreeMap::new(), BTreeSet::new())
                 } else {
-                    self.reads_of(at, &ReadOverlay::empty(), &BTreeMap::new(), tasks, waiting)?
+                    self.reads_of(at, &ReadOverlay::empty(), tasks, waiting)?
                 }
             }
         } else {
@@ -2843,7 +2835,7 @@ impl Plan {
                 joined_shapes: &joined_shapes,
             };
             let waiting: Vec<TaskId> = tasks.graph().waiting.iter().copied().collect();
-            self.reads_of(at, &overlay, &BTreeMap::new(), tasks, waiting)?
+            self.reads_of(at, &overlay, tasks, waiting)?
         };
         Ok(Growth {
             grows,
@@ -3891,7 +3883,6 @@ impl Plan {
         &self,
         at: &Revision<'_>,
         overlay: &ReadOverlay<'_>,
-        indexes: &BTreeMap<KindName, &Index>,
         tasks: &impl PlanTasks,
         ids: Vec<TaskId>,
     ) -> Result<(BTreeMap<LayerUnit, Reads>, BTreeSet<LayerUnit>), ScheduleError> {
@@ -3955,7 +3946,6 @@ impl Plan {
             facts.changed = &changed;
             facts.added = &added;
             facts.shapes = shapes.get(&stage).unwrap_or(&no_shapes);
-            facts.index = indexes.get(stage.layer.kind()).copied();
             let reads = stage_at.order(&facts).map_err(failed)?;
             for (unit, read) in reads {
                 out.insert(LayerUnit::of(&stage, unit), read);
@@ -4380,7 +4370,6 @@ mod tests {
                 let blocked = BTreeSet::new();
                 let carried_back = BTreeSet::new();
                 let rows = TiesEdit::new();
-                let indexes = BTreeMap::new();
                 let waits = BTreeSet::new();
                 let ask = PlanAsk {
                     layers: &layers,
@@ -4399,7 +4388,6 @@ mod tests {
                     behind: None,
                     quiet_behind: false,
                     upstream: false,
-                    indexes: &indexes,
                     reworks: &[],
                     waits: &waits,
                 };

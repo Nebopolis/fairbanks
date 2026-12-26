@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use fair_base::{
-    Codes, FilesAs as _, InDeliverable, Name, PartKey, RepoDir, RepoEntry, RepoPath, Tier,
+    Codes, FilesAs as _, InDeliverable, Name, PartKey, ReadKind, RepoDir, RepoEntry, RepoPath, Tier,
 };
 use fair_form::{Format as _, Whole};
 use fair_lang::{
@@ -22,6 +22,7 @@ use fair_layer::{
 use fair_project::{Diff, StatedTies};
 
 use super::{Host, Story, ended, refusals, seam_report};
+use crate::slot::Action;
 use crate::{Said, SeatId, TaskId, TaskStart, TaskWhy, Verdict};
 
 static ADOPTED: KindField = KindField {
@@ -806,7 +807,7 @@ impl Target for CriticTarget {
                 decl: &PKG_KIND,
                 layers: pkg_layers,
                 rows: Vec::new(),
-                indexer: None,
+                indexer: Some(Box::new(super::note::NoIndexer)),
                 kept: fair_base::fixed!(Name, "pkg"),
             }
             .into_any(),
@@ -943,6 +944,55 @@ fn finish_initial_bodies(host: &mut Host<'_>) -> (BTreeSet<SeatId>, BTreeSet<Str
         ));
     }
     (seats, layers)
+}
+
+const TWO_ITEMS: &str = "# fair 1.0\n\
+    via deliver.pkg { path = \"../pkg\", adopted = true }\n\
+    enum a = x | y\n\
+    enum b = p | q\n";
+
+/// The code is indexed while a worker writes, and a result that may move a shape is judged once it is.
+#[test]
+fn a_result_that_may_move_a_shape_waits_for_the_code_index() {
+    let story = critic_story(TWO_ITEMS, false);
+    let mut host = Host::start(&story);
+    assert_eq!(story.index.made(), 1);
+
+    // The index is still being made as the worker hands back.
+    let state = &mut host.carrying.state;
+    state.work.edit(&mut state.clock).indexed = None;
+    let start = find_working_by_grant(&host, |g| g == ["pkg/src/a.rs"]);
+    let path = fair_base::fixed!(RepoPath, "pkg/src/a.rs");
+    let diff = story.writing(path, "pub const A: i32 = 1;\n");
+    let next = host.handed(&start, diff, StatedTies::default());
+    let asked: Vec<_> = (next.actions().iter())
+        .filter_map(|action| match action {
+            Action::Read(read) => Some(read.kind()),
+            _ => None,
+        })
+        .collect();
+    assert!(asked.contains(&ReadKind::INDEX), "{asked:?}");
+    assert!(!asked.contains(&ReadKind::JUDGE), "{asked:?}");
+
+    host.go(next);
+    assert!(matches!(host.verdict(start.task), Verdict::Holds { .. }));
+}
+
+/// An indexer fails over a repository with no manifest at its root, say. It is said once, and the change goes on without an index.
+#[test]
+fn an_index_that_fails_is_said_once_and_holds_no_change() {
+    let story = critic_story(TWO_ITEMS, false);
+    story.index.fail(fair_base::said!("no projects"));
+    let mut host = Host::start(&story);
+    finish_initial_bodies(&mut host);
+    let critic = working_with_why(&host, TaskWhy::Critic).expect("the critic opens");
+    let verdict = host.hand(&critic, Diff::new(), StatedTies::default());
+    assert!(matches!(verdict, Verdict::Holds { .. }));
+    assert!(host.change().is_none(), "{:?}", host.said);
+
+    let failed = (host.said.iter())
+        .filter(|said| matches!(said, Said::Failed { read, .. } if *read == ReadKind::INDEX));
+    assert_eq!(failed.count(), 1, "{:?}", host.said);
 }
 
 #[test]

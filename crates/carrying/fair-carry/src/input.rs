@@ -13,7 +13,6 @@ use fair_propagate::{RoutedRows, Row, RowUse, Rows, Work, Works};
 use fair_schedule::{AuditTask, Plan, PlanTasks as _, TaskId};
 
 use crate::change::{Change, InSlot};
-use crate::engine::Indexes;
 use crate::error::Carried;
 use crate::state::{StateFoundKind, StateRead};
 use crate::task::Tasks;
@@ -31,7 +30,6 @@ pub(crate) struct Context<'c> {
     stands: Stands,
     carried: Option<&'c BTreeSet<NodeKey>>,
     renamed: &'c [Rename],
-    indexes: Indexes<'c>,
     /// The check findings the pages show.
     pub(crate) found: &'c Found,
     /// Read-only files of the change's parent commit for incremental transforms.
@@ -61,7 +59,6 @@ impl<'c> Context<'c> {
             stands: read.stands_of(change.ask()),
             carried: owed.map(|cascade| &cascade.carried),
             renamed: edit.editing.renamed(),
-            indexes: read.indexes(repository)?,
             found: read.found(),
             base: repository.at(&change.parent)?,
         })
@@ -81,12 +78,10 @@ impl<'c> Context<'c> {
     }
 }
 
-/// What the engine's own part of a task's brief and its grant read beside the layer's: the task's work, its units as its layer states them at its input, the code index its result's reach reads, the open rows its units can act on, and the rows the edit under way moved that reach them.
+/// What the engine's own part of a task's brief and its grant read beside the layer's: the task's work, its units as its layer states them at its input, the open rows its units can act on, and the rows the edit under way moved that reach them.
 pub(crate) struct TaskSeen<'a> {
     /// The plan's facts of the task.
     pub(crate) facts: TaskFacts<'a>,
-    /// The code index of the tip the change began on, when the task's kind has one.
-    pub(crate) index: Option<&'a fair_layer::Index>,
     /// The stage's work in the plan.
     pub(crate) work: &'a Work,
     /// The task's units as its layer states them over its input, the read its brief makes, so its
@@ -195,7 +190,6 @@ pub(crate) fn with_read<T>(
         .map_err(|error| CarryError(Carried::Layer(stage.layer.name().clone(), error)))?;
     let seen = TaskSeen {
         facts,
-        index: context.indexes.of(&stage.layer),
         work,
         stated: (units.iter())
             .filter_map(|key| at_input.get(key))

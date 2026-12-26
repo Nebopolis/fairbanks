@@ -87,9 +87,9 @@ impl fair_base::Parts<ObjectId> for PassRead {
     }
 }
 
-/// The pass and the tip's code index, read off the owner through [`StateRead`].
+/// The pass and the code index a change is judged with, read off the owner through [`StateRead`].
 impl StateRead<'_> {
-    /// Reads the pass over `head` off the owner, with the tip's index and the repository's history: an import the tip owes first; else what each pass layer decides with no worker, written as blobs, the batches it leaves, only those over the deliverables of outputs that owe a carry while the tip owes one, and what it says; the carry itself once nothing of those deliverables is left; and when the pass leaves nothing, the nodes the last round's batches asked about that no row places.
+    /// Reads the pass over `head` off the owner, with the repository's history: an import the tip owes first; else what each pass layer decides with no worker, written as blobs, the batches it leaves, only those over the deliverables of outputs that owe a carry while the tip owes one, and what it says; the carry itself once nothing of those deliverables is left; and when the pass leaves nothing, the nodes the last round's batches asked about that no row places.
     pub(crate) fn read_pass(
         &self,
         engine: &Engine,
@@ -108,7 +108,6 @@ impl StateRead<'_> {
             _ => None,
         };
         let at = engine.read(tree.at()?, self.found());
-        let indexes = self.indexes(repository)?;
         let line = repository.laid(head)?.code;
         let (mut said, mut batches, mut asked, mut unnamed) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -117,11 +116,10 @@ impl StateRead<'_> {
         for layer in engine.passes() {
             let name = layer.name();
             let failed = |e| CarryError(Carried::Layer(name.clone(), e));
-            let index = indexes.of(layer);
             let (found, rows) = trees::open(&tree, |rows| {
                 let mut found = Vec::new();
                 for stage_at in at.of_layer(layer) {
-                    let wrote = stage_at.pass(index, (repository, &line), rows);
+                    let wrote = stage_at.pass((repository, &line), rows);
                     found.push(wrote.map_err(failed)?);
                 }
                 Ok(found)

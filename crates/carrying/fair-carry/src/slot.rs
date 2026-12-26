@@ -151,14 +151,13 @@ impl Slot<SavedPlan> {
         }
     }
 
-    /// The slot a restart resumes, and the change it drops because git no longer holds its input, with the ask that change came from: a span being read is read again, and a change's plan is read again over its input, its `tasks`, its saved code `indexes`, and what it accepted, from where its edit began and what it accepted.
+    /// The slot a restart resumes, and the change it drops because git no longer holds its input, with the ask that change came from: a span being read is read again, and a change's plan is read again over its input, its `tasks`, and what it accepted, from where its edit began and what it accepted.
     pub(crate) fn restore(
         self,
         engine: &Engine,
         repository: &Repository,
         from: (&crate::reading::Editing, Option<&ReadCommit>),
         tasks: &crate::task::Tasks,
-        indexes: &BTreeMap<fair_lang::KindName, &fair_layer::Index>,
         found: &fair_layer::Found,
     ) -> Result<(Slot<Plan>, Option<Lost>), CarryError> {
         let restored =
@@ -166,7 +165,7 @@ impl Slot<SavedPlan> {
                 if !repository.holds(&change.input) {
                     return Ok(Err((change.id, change.owed)));
                 }
-                let change = change.restore(engine, repository, from, tasks, indexes, found)?;
+                let change = change.restore(engine, repository, from, tasks, found)?;
                 Ok(Ok(Box::new(change)))
             };
         Ok(match self {

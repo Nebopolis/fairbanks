@@ -13,7 +13,9 @@ use fair_base::{NodeKey, ObjectId, PartVersion, ReadKind, RepoPath, ShortHash};
 use fair_project::{Repository, Snapshot, ViewCommit};
 use fair_propagate::{CarryRecord, Rows, kinds};
 use fair_run::{CheckOn, CheckResult, Checks};
+use fair_schedule::Plan;
 
+use crate::change::Change;
 use crate::job::{Build, BuildOf, Built};
 use crate::trees;
 
@@ -533,7 +535,6 @@ fn run(
             Out::Pass(Box::new(read.read_pass(engine, repository, &tip)?))
         }
         ReadAsk::Index(tip) => {
-            let _ = (read.tip(), read.work());
             let made = match read.index_due(repository, &tip)? {
                 Some(code) => match engine.index(repository, checks, &tip, code.clone()) {
                     Ok(made) => Ok(Some(Box::new(made))),
@@ -796,7 +797,9 @@ impl Carrying {
         let mut reads = Vec::new();
         let state = &self.state;
         let read = SlotRead::of;
-        let head = match &self.live.head {
+        let at = self.live.head.as_ref();
+        let is_due = |read: &SlotRead| !self.live.spent.holds(&read.key(), state, at);
+        let head = match at {
             Some(Head::On(head)) => Some(head),
             Some(Head::Off) | None => None,
         };
@@ -804,17 +807,14 @@ impl Carrying {
         if let Some(head) = head
             && state.lands.builds_at(head)
         {
-            if let Some(own) = state.lands.owed.first() {
-                reads.push(read(ReadAsk::Build {
-                    of: own.clone(),
+            let rows = (!state.waiting.is_empty()).then_some(BuildOf::Rows);
+            let build = (state.lands.owed.first().cloned().or(rows)).map(|of| {
+                read(ReadAsk::Build {
+                    of,
                     head: head.clone(),
-                }));
-            } else if !state.waiting.is_empty() {
-                reads.push(read(ReadAsk::Build {
-                    of: BuildOf::Rows,
-                    head: head.clone(),
-                }));
-            }
+                })
+            });
+            reads.extend(build.filter(is_due));
         }
         match &*state.slot {
             Slot::Reading(reading) if reading.given.is_some() => {
@@ -834,18 +834,21 @@ impl Carrying {
         if !self.live.paused {
             self.work_due(head, land_free, &mut reads);
         }
-        let head = self.live.head.as_ref();
-        reads.retain(|read| !self.live.spent.holds(&read.key(), &self.state, head));
+        reads.retain(is_due);
         reads
     }
 
-    /// Reads that move the job's work, pushed only while work is not paused: a free slot's next work, the reader's start, a running change's branch-move check, judges, steps and land, or a dropped change's land.
+    /// Reads that move the job's work, pushed only while work is not paused: a free slot's next work, the reader's start, a running change's branch-move check, code index, judges, steps and land, or a dropped change's land.
     fn work_due(&self, head: Option<&ViewCommit>, land_free: bool, reads: &mut Vec<SlotRead>) {
         let state = &self.state;
         let read = SlotRead::of;
         match &*state.slot {
             Slot::Free => {
-                if let (Some(head), Some(tip), true) = (head, state.tip(), land_free) {
+                // A commit of the job's own moves the tip, and the stamps it holds may leave nothing to carry.
+                let builds_own = !reads.is_empty();
+                if let (Some(head), Some(tip), true) = (head, state.tip(), land_free)
+                    && !builds_own
+                {
                     reads.extend(self.free_work(head, tip).map(read));
                 }
             }
@@ -872,9 +875,14 @@ impl Carrying {
                             head: head.clone(),
                         }));
                     }
+                    let unindexed = self.unindexed(change);
+                    if let Some(tip) = unindexed {
+                        reads.push(read(ReadAsk::Index(tip.clone())));
+                    }
                     let judgeable = state.tasks.judging_ids().into_iter().filter(|task| {
                         !self.live.checks_asked.contains_key(task)
                             && state.tasks.get(*task).is_some_and(|r| r.report().is_none())
+                            && (unindexed.is_none() || !self.moves_shapes(change, *task))
                     });
                     reads.extend(judgeable.map(|task| read(ReadAsk::Judge(task))));
                     let (imports, steps) = self.ready_by_import();
@@ -907,7 +915,23 @@ impl Carrying {
         }
     }
 
-    /// The next work of a free slot at `head` over the tip `tip`, in order: the follow of the edit's commits, the commits past the tip, the tip's index, the head of the owed work ([`Owed::next`](crate::owed::Owed::next)), then the settle. A cascade that waits on its blast decision holds the slot free.
+    /// The commit `change` is over, while the look has yet to index its code and an open task of the change may move a shape that other code refers to. The index is made beside the workers, and their results wait for it.
+    fn unindexed<'c>(&self, change: &'c Change<Plan>) -> Option<&'c ViewCommit> {
+        let state = &self.state;
+        (state.work.indexed.as_ref() != Some(&change.parent)
+            && (state.tasks.open()).any(|(task, _)| self.moves_shapes(change, task)))
+        .then_some(&change.parent)
+    }
+
+    /// Whether the result of `task` may move a shape that other code refers to: a layer that says so writes it, and it is no import, which writes no code.
+    fn moves_shapes(&self, change: &Change<Plan>, task: TaskId) -> bool {
+        let tasks = &self.state.tasks;
+        let writes =
+            (tasks.get(task)).is_some_and(|run| run.entry().direction() != Direction::Import);
+        writes && (change.stage_of(task, tasks)).is_some_and(|stage| stage.layer.tracks_referrers())
+    }
+
+    /// The next work of a free slot at `head` over the tip `tip`, in order: the follow of the edit's commits, the commits past the tip, the head of the owed work ([`Owed::next`](crate::owed::Owed::next)), then the settle. A cascade that waits on its blast decision holds the slot free.
     fn free_work(&self, head: &ViewCommit, tip: &ViewCommit) -> Option<ReadAsk> {
         let state = &self.state;
         let work = &state.work;
@@ -927,9 +951,6 @@ impl Carrying {
                 head: head.clone(),
                 onto: head.clone(),
             });
-        }
-        if work.indexed.as_ref() != Some(tip) {
-            return Some(ReadAsk::Index(tip.clone()));
         }
         if let Some(due) = state.owed().next() {
             return match due {
@@ -1751,7 +1772,6 @@ mod tests {
                 StateKey::Tip,
                 StateKey::Edit,
                 StateKey::Slot,
-                StateKey::Index,
                 StateKey::Owed,
                 StateKey::Job,
             ],
@@ -1768,13 +1788,13 @@ mod tests {
             fixture,
             "Pass",
             ReadAsk::Pass(head.clone()),
-            &[StateKey::Tip, StateKey::Index, StateKey::Owed],
+            &[StateKey::Tip, StateKey::Owed],
         );
         assert_reads(
             fixture,
             "Index",
             ReadAsk::Index(head.clone()),
-            &[StateKey::Tip, StateKey::Index, StateKey::Work],
+            &[StateKey::Index],
         );
         assert_reads(
             fixture,
@@ -1844,7 +1864,6 @@ mod tests {
                 StateKey::Accepts,
                 StateKey::Task(task),
                 StateKey::Edit,
-                StateKey::Index,
             ],
         );
         assert_reads(
@@ -1854,12 +1873,7 @@ mod tests {
             &[StateKey::Slot, StateKey::Accepts, StateKey::Task(task)],
         );
         let report_r = run_ask(&running, ReadAsk::Report(task));
-        for key in [
-            StateKey::Slot,
-            StateKey::Task(task),
-            StateKey::Edit,
-            StateKey::Index,
-        ] {
+        for key in [StateKey::Slot, StateKey::Task(task), StateKey::Edit] {
             assert!(
                 report_r.contains(&key),
                 "running Report missing {key:?}: {report_r:?}"

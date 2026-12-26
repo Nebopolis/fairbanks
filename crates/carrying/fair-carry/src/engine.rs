@@ -146,34 +146,6 @@ impl PartialEq for IndexRead {
 
 impl Eq for IndexRead {}
 
-/// The code index the state keeps, each kind's decoded once, as plans, tasks and passes give it to a layer.
-#[derive(Clone, Copy)]
-pub(crate) struct Indexes<'c>(Option<&'c BTreeMap<KindName, Index>>);
-
-impl<'c> Indexes<'c> {
-    /// No index.
-    pub(crate) const NONE: Indexes<'static> = Indexes(None);
-
-    /// The index `read`.
-    pub(crate) fn of_read(read: &'c BTreeMap<KindName, Index>) -> Indexes<'c> {
-        Indexes(Some(read))
-    }
-
-    /// The index of the kind whose layers hold `layer`, when the state keeps one.
-    pub(crate) fn of(self, layer: &LayerInUse) -> Option<&'c Index> {
-        self.0?.get(layer.kind())
-    }
-
-    /// Each kind's index as a borrowed map for a plan's order calls.
-    pub(crate) fn as_map(self) -> BTreeMap<KindName, &'c Index> {
-        self.0.map_or_else(BTreeMap::new, |read| {
-            read.iter()
-                .map(|(kind, index)| (kind.clone(), index))
-                .collect()
-        })
-    }
-}
-
 /// The tip and the index blobs.
 impl fair_base::Parts<ObjectId> for IndexMade {
     fn parts(&self, each: &mut dyn FnMut(ObjectId)) {

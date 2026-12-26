@@ -1,5 +1,6 @@
 # fair
 use std.observed { observed }
+use hosting.layers { Direction }
 use repository.project { ReadCommit }
 use language.base {
   CheckEnd,
@@ -347,6 +348,27 @@ rule r_an_import_asks_nobody must then (
 rule r_kept_edits_never_settle_without_a_worker must then (
   ∀ at ∈ Stepping
   · at.kept ⇒ steps_come_to(at) ∈ { StepOutcome.needs_worker { edits = true }, StepOutcome.broke }
+)
+
+section what_the_code_index_is_made_for
+
+record OpenTask { tracks_referrers: bool, direction: Direction }
+  op may_move_a_shape(self) → bool = self.tracks_referrers ∧ self.direction ≠ Direction.import
+
+fn index_is_due(open: list[OpenTask], indexed: bool) → bool = (
+  ¬ indexed ∧ (∃ t ∈ open · t.may_move_a_shape())
+)
+
+fn may_be_judged(t: OpenTask, indexed: bool) → bool = indexed ∨ ¬ t.may_move_a_shape()
+
+rule r_a_takeover_indexes_nothing must then (
+  ∀ open ∈ list[OpenTask]
+  · ∀ indexed ∈ bool · (∀ t ∈ open · t.direction = Direction.import) ⇒ ¬ index_is_due(open, indexed)
+)
+
+rule r_a_result_waits_only_while_its_index_is_made must then (
+  ∀ open ∈ list[OpenTask]
+  · ∀ t ∈ open · ∀ indexed ∈ bool · ¬ may_be_judged(t, indexed) ⇒ index_is_due(open, indexed)
 )
 
 section judging_a_result

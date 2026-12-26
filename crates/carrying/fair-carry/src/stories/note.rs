@@ -547,7 +547,7 @@ fn page_kind() -> AnyKind {
 }
 
 /// An indexer the stories never run: they give the engine its index.
-struct NoIndexer;
+pub(super) struct NoIndexer;
 
 impl Indexer for NoIndexer {
     fn name(&self) -> IndexerName {

@@ -769,11 +769,6 @@
 1vxe2thg	8gcqzn8f:src/engine.rs	IndexMade::indexes	carries	worker	8e9e6373.9557d713
 1vxe2thg	8gcqzn8f:src/engine.rs	IndexRead	carries	worker	8e9e6373.a245f36a
 1vxe2thg	8gcqzn8f:src/engine.rs	IndexSource	carries	worker	8e9e6373.6d0845b1
-1vxe2thg	8gcqzn8f:src/engine.rs	Indexes	carries	worker	8e9e6373.8eb559e7
-1vxe2thg	8gcqzn8f:src/engine.rs	Indexes::NONE	carries	worker	8e9e6373.ea6dd81b
-1vxe2thg	8gcqzn8f:src/engine.rs	Indexes::as_map	carries	worker	8e9e6373.ff0bc05c
-1vxe2thg	8gcqzn8f:src/engine.rs	Indexes::of	carries	worker	8e9e6373.61ebde37
-1vxe2thg	8gcqzn8f:src/engine.rs	Indexes::of_read	carries	worker	8e9e6373.d5671d09
 1vxe2thg	8gcqzn8f:src/look.rs	Carrying::index_taken	carries	worker	8e9e6373.77673772
 1vyzftts	8jcq4knb:src/bodies.rs	BodiesLayer::new	carries	worker	958b53f3.ca13d85c
 1vyzftts	8jcq4knb:src/cli_docs.rs	CliDocsLayer::new	carries	worker	958b53f3.6fd480e6
@@ -1331,6 +1326,7 @@
 37eaxr2z	tr36305j:src/part.rs	Part::sized	carries	worker	89513466.557fca81
 37fskzra	8dwepmsg:src/resolve.rs	ResolvedRow::lags	carries	worker	effe8f27.e51c6cfa
 37p7tsps	tnxt17yg:src/engine.rs	InUse::derives_touch	carries	worker	bdd6667a.008e2225
+37ryrbn4	8gcqzn8f:src/look.rs	Carrying::work_due	carries	worker
 380hmw61	gca7t70w:tests/checkout.rs	holding_of_accepts_same_repo_worktree_and_refuses_different_repo_as_elsewhere	tests	worker	89b3a2d4.8e7a19be
 382t8gsk	8dwepmsg:src/at.rs	DocPlace::new	carries	worker	d527597b.e974fe89
 382t8gsk	8dwepmsg:src/at.rs	tests::a_new_place_trims_its_parts_and_names_a_file_only_in_a_folder	tests	worker	d527597b.abed0cf1	decision [branch:language.ties.DocPlace.new@0.0 branch:language.ties.DocPlace.new@0.1 branch:language.ties.DocPlace.new@0.2]: A single page ignores the file text, a folder needs a plain relative path, both parts are trimmed, and a bad heading or path gives no place.
@@ -3153,6 +3149,9 @@
 7snrjmzf	fyqyefp0:src/who.rs	UserDir::with_orchestrator_env	carries	worker	d3840acb.f1ba2f3c
 7snrjmzf	fyqyefp0:src/who.rs	tests::user_dir_current_reads_xdg_state_home	tests	worker	d3840acb.8cea92d6	relied_on: the user directory lies in the state home
 7sv0am7d	mcc138rk		none	worker		No item of this crate declares PlanStage.key. The crate calls `Stage::key` from fair_layer (plan.rs, tiles.rs) and declares no StageKey-returning method on a stage type of its own.
+7sxjv3j5	8gcqzn8f:src/look.rs	Carrying::due	carries	worker
+7sxjv3j5	8gcqzn8f:src/look.rs	Carrying::work_due	carries	worker
+7sxjv3j5	8gcqzn8f:src/stories/same.rs	a_rewrite_that_says_the_same_asks_no_reader_and_no_worker_and_keeps_its_ties	tests	worker
 7taxtbhe	tnxt17yg:src/doc_lints.rs	<Whole as Format>::Fault	carries	worker	f1648b56.3470d7e7
 7taxtbhe	tnxt17yg:src/doc_lints.rs	<Whole as Format>::read	carries	worker	f1648b56.bdd2057b
 7taxtbhe	tnxt17yg:src/doc_lints.rs	<Whole as Print>::print	carries	worker	f1648b56.01b5cd65
@@ -7125,6 +7124,7 @@ gr32achg	069ydpwm:src/reader/read.rs	Fresh::read_from	carries	worker	60ed3411.11
 gr32achg	069ydpwm:src/readers_tests.rs	a_file_of_another_revision_is_test_code_by_the_whole_path_that_loads_it	tests	worker	60ed3411.62c3a7be	corner_case: a file read from another revision is test code by its whole loading path
 gr7scmj9	fyqyefp0:src/calls.rs	Events	carries	worker	4ef87173.24044d09
 gr7scmj9	fyqyefp0:src/service.rs	Service::events	carries	worker	4ef87173.f4a21ea9
+gr8p7r4e	8gcqzn8f:src/look.rs	Carrying::moves_shapes	carries	worker
 gr905btq	8gcqzn8f:src/task.rs	Handed::keeps	carries	worker	bf60f8b3.27f00c94
 gr9hnpb6	069ydpwm:src/reader/surface.rs	Owner	carries	worker	e931893a.763f6db7
 grgm2r89	g2evpbnd:src/accepted/review.rs	SuiteReview::unfounded_failures	carries	worker	2f9f2d88.9ccb7d6a
@@ -7420,6 +7420,8 @@ hev8mxhb	860n9f0w:src/on.rs	CheckAsk::relaxed	carries	worker	8f0341d4.c58e6b20
 hev8mxhb	860n9f0w:src/on.rs	CheckOn::resolve_builtin_for_worker	carries	worker	8f0341d4.ba3a7503
 hev8mxhb	860n9f0w:src/on.rs	CheckOn::resolve_declared_for_worker	carries	worker	8f0341d4.2323fa0b
 hewgkk70	8gcqzn8f:src/slot.rs	Said::heed	carries	worker	a588ad4d.8e793029
+hez8qw4p	8gcqzn8f:src/look.rs	Carrying::unindexed	carries	worker
+hez8qw4p	8gcqzn8f:src/stories/mod.rs	an_adoption_reads_its_design_once_and_no_code_at_any_size_and_its_pass_decides_what_it_left	tests	worker
 hfnf98zx	fyqyefp0:src/who.rs	KindFacts::PARKS	carries	worker	4c3e2a0f.209216d6
 hfnf98zx	fyqyefp0:src/who.rs	SessionKind::parks	carries	worker	4c3e2a0f.ab671a31
 hfnf98zx	fyqyefp0:src/who.rs	kinds::PARKS	carries	worker	4c3e2a0f.0349a1cf
@@ -7738,6 +7740,8 @@ jg0hxqdh	8gcqzn8f:src/land.rs	StateRead::message	carries	worker	4e4eb6db.2ad02c3
 jg0hxqdh	x72v04bd:tests/code_layers.rs	a_rework_nobody_finishes_lands_what_its_worker_reported_and_says_no_more	tests	worker	4e4eb6db.79d58adb
 jg5nrzys	zt6b4zvv:src/tools.rs	Dispatched::outcome	carries	worker	5fbfb4bd.6b21055a
 jg7k6far	069ydpwm:src/reader/items.rs	NameCase	carries	worker	8bc79a68.586186d1
+jgn54m7c	8gcqzn8f:src/look.rs	Carrying::unindexed	carries	worker
+jgn54m7c	8gcqzn8f:src/stories/critic.rs	an_index_that_fails_is_said_once_and_holds_no_change	tests	worker
 jh5c0nma	g2evpbnd:src/accepted/steps.rs	OfferedPatch	carries	worker	29b5c0be.e2dfab77
 jh5c0nma	g2evpbnd:src/accepted/steps.rs	offered_patches	carries	worker	29b5c0be.d8366b97
 jh5c0nma	g2evpbnd:src/accepted/steps.rs	repeated_patches	carries	worker	29b5c0be.88591aba
@@ -11548,7 +11552,6 @@ w0gskz16	8gcqzn8f:src/change.rs	Planned::tasks	carries	worker	4a55a5a3.1c826273
 w0gskz16	8gcqzn8f:src/change.rs	Plans	carries	worker	4a55a5a3.8f7301d8
 w0gskz16	8gcqzn8f:src/change.rs	RowsJudged	carries	worker	4a55a5a3.9eeb2d8c
 w0gskz16	8gcqzn8f:src/change.rs	RowsJudged::of	carries	worker	4a55a5a3.04ebb971
-w0gskz16	8gcqzn8f:src/change.rs	StateRead::indexes	carries	worker	4a55a5a3.ce5237ec
 w0gskz16	8gcqzn8f:src/change.rs	StateRead::stands_of	carries	worker	4a55a5a3.f2a9e899
 w0gskz16	8gcqzn8f:src/change.rs	edited_of	carries	worker	4a55a5a3.b1645a5a
 w0gskz16	8gcqzn8f:src/change.rs	forced_units	carries	worker	4a55a5a3.8c75830c
@@ -12461,6 +12464,7 @@ xsg5aesv	zhes04n6:src/lib.rs	DesignFinished	carries	worker	0370048c.14e2f8f8
 xtcz66g4	x72v04bd:src/app/design.rs	report_trace_file	carries	worker	aed7ce03.141f3aa0
 xtggwqqa	tnxt17yg:src/target.rs	is_label	carries	worker	28fa8566.8e996dca
 xtkysf4a	mcc138rk:src/plan.rs	is_stage_or_earlier	carries	worker	1c28bcc8.62cda017
+xtpqkykf	8gcqzn8f:src/look.rs	Carrying::moves_shapes	carries	worker
 xv58p5v4	8dwepmsg:src/follow.rs	Span::matched_item_target	carries	worker	376569b7.2e74346f
 xv58p5v4	8dwepmsg:src/follow.rs	Span::matched_once	carries	worker	376569b7.4565da2f
 xv58p5v4	8dwepmsg:src/follow.rs	Winner	carries	worker	376569b7.5e45060d
@@ -13106,6 +13110,9 @@ z4cxdgaw	8dwepmsg:src/confirmed.rs	row	carries	worker	cf096361.e7824791
 z4trcpre	8gcqzn8f:src/state.rs	Spent::insert	carries	worker	f9440152.bb98d63d
 z4trcpre	8gcqzn8f:src/state.rs	Spent::spend	carries	worker	f9440152.9878bd9f
 z4xed940	zhes04n6:src/layouts/mod.rs	Repository::unread_since	carries	worker	0ce2601a.f2f3a1ef
+z52kx1en	8gcqzn8f:src/change.rs	StateRead::index_of	carries	worker
+z52kx1en	8gcqzn8f:src/look.rs	Carrying::work_due	carries	worker
+z52kx1en	8gcqzn8f:src/stories/critic.rs	a_result_that_may_move_a_shape_waits_for_the_code_index	tests	worker
 z5h79fe3	8jcq4knb:src/cli_docs.rs	<CliDocsLayer as Layer>::accept	carries	worker	6c298293.fbec97b9
 z5jg68ty	069ydpwm:src/reader/symbol.rs	ItemKey::cell	carries	worker	1781acc0.f66564f3
 z5m54rbq	8jcq4knb:src/context.rs	select_prioritized_examples	carries	worker	beba13ac.4bd09921

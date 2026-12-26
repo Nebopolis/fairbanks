@@ -282,7 +282,7 @@ pub trait ReadsEdits<S>: Send + Sync {
         Ok(Vec::new())
     }
 
-    /// Whether this layer implements [`ReadsEdits::referrers`] to report units referring to moved shapes.
+    /// Whether this layer says which shapes a result moved, by [`ReadsEdits::shapes`], and which units refer to them, by [`ReadsEdits::referrers`]. Neither is asked of a layer that does not, and no code index is made for its tasks.
     fn tracks_referrers(&self) -> bool {
         false
     }
