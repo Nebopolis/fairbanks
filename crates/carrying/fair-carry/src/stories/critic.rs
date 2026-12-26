@@ -121,7 +121,8 @@ impl Layer for PkgBodiesLayer {
             let path: RepoPath = format!("{}{rel}", shape.folder).parse().unwrap();
             units
                 .unit(UnitKey::of_file(&rel))
-                .write(RepoEntry::File(path))
+                .write(RepoEntry::File(path.clone()))
+                .find(RepoEntry::File(path))
                 .read(PartKey::Section(*key), PartRead::Content);
         }
     }
@@ -699,7 +700,8 @@ impl Layer for PkgSkeletonLayer {
             let path: RepoPath = format!("{}{rel}", shape.folder).parse().unwrap();
             units
                 .unit(UnitKey::of_file(&rel))
-                .write(RepoEntry::File(path))
+                .write(RepoEntry::File(path.clone()))
+                .find(RepoEntry::File(path))
                 .read(PartKey::Section(*key), PartRead::Content);
         }
     }
@@ -976,6 +978,26 @@ fn a_result_that_may_move_a_shape_waits_for_the_code_index() {
 
     host.go(next);
     assert!(matches!(host.verdict(start.task), Verdict::Holds { .. }));
+}
+
+/// Outputs that stand as they are move no shape, so a host that takes them over indexes nothing.
+#[test]
+fn a_takeover_of_code_that_stands_makes_no_code_index() {
+    let files = [
+        ("design/project.fair", TWO_ITEMS),
+        ("pkg/src/a.rs", "pub const A: i32 = 1;\n"),
+        ("pkg/src/b.rs", "pub const B: i32 = 1;\n"),
+    ];
+    let story = Story::with_target(
+        &files.map(|(path, text)| (path.to_owned(), text.to_owned())),
+        Vec::new(),
+        Box::new(CriticTarget::default()),
+        super::note::ShapeReads::default(),
+        super::note::Heard::default(),
+    );
+    let host = Host::start(&story);
+    assert_eq!(host.imports_read, 1, "{:?}", host.said);
+    assert_eq!(story.index.made(), 0);
 }
 
 /// An indexer fails over a repository with no manifest at its root, say. It is said once, and the change goes on without an index.

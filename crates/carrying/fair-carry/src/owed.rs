@@ -120,7 +120,7 @@ impl Entry {
     }
 }
 
-/// The head of the owed work, which the look acts on between the index and the settle. An outcome: `free_work` alone matches it.
+/// The head of the owed work, which the look acts on before the settle. An outcome: `free_work` alone matches it.
 #[derive(Clone, Debug)]
 pub(crate) enum Due {
     /// Plan the ask.

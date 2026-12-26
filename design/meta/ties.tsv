@@ -533,6 +533,9 @@
 1abgrztb	w79wcdya:src/lib.rs	Refuser	carries	worker	5c3e02a4.ac79e45f
 1ac86x3z	8jcq4knb:src/comments.rs	compute_file_digests	carries	worker
 1ac86x3z	8jcq4knb:src/comments.rs	expand_file_nodes	carries	worker
+1ag4n4te	8gcqzn8f:src/change.rs	StateRead::index_of	carries	worker
+1ag4n4te	8gcqzn8f:src/look.rs	Carrying::index_taken	carries	worker
+1ag4n4te	8gcqzn8f:src/stories/critic.rs	an_index_that_fails_is_said_once_and_holds_no_change	tests	worker
 1ay8rezq	fyqyefp0:src/calls.rs	Submit	carries	worker	655b3a6c.d2dc45af
 1ay8rezq	fyqyefp0:src/service.rs	Service::submit	carries	worker	655b3a6c.1957ea5b
 1b4dqsb9	2j0w16be:src/host/oversee.rs	Owner::holds_unreturned	carries	worker	3e121a83.e8b07df8
@@ -4010,6 +4013,7 @@
 9nh8smnm	fyqyefp0		none	worker		No item of this crate declares RootFound. The checkout lookup it names is in fair_checkout, which OnDisk::home and Home::root read through Checkout::holding.
 9nnxfb7p	069ydpwm:src/reader/rust/macros.rs	MacroTable::lookup_crate_relative	carries	worker	5b563462.9f3afec9
 9np33186	8gcqzn8f:src/slot.rs	Decision::offers	carries	worker	301c92e0.e42c1376
+9nqnptw0	8gcqzn8f:src/change.rs	StateRead::index_of	carries	worker
 9nydyadg	tnxt17yg:src/engine.rs	StageAt::after_land	carries	worker	7559d109.39b3027f
 9pd3vjnz	fyqyefp0:src/events.rs	Event::heed	carries	worker	e7d969b4.71482ddd
 9q7zr3qb	q5t6hh3c:src/fake.rs	Fake::progress	carries	worker	ac738546.14561c68
@@ -7429,7 +7433,7 @@ hev8mxhb	860n9f0w:src/on.rs	CheckOn::resolve_builtin_for_worker	carries	worker	8
 hev8mxhb	860n9f0w:src/on.rs	CheckOn::resolve_declared_for_worker	carries	worker	8f0341d4.2323fa0b
 hewgkk70	8gcqzn8f:src/slot.rs	Said::heed	carries	worker	a588ad4d.8e793029
 hez8qw4p	8gcqzn8f:src/look.rs	Carrying::unindexed	carries	worker
-hez8qw4p	8gcqzn8f:src/stories/mod.rs	an_adoption_reads_its_design_once_and_no_code_at_any_size_and_its_pass_decides_what_it_left	tests	worker
+hez8qw4p	8gcqzn8f:src/stories/critic.rs	a_takeover_of_code_that_stands_makes_no_code_index	tests	worker
 hfnf98zx	fyqyefp0:src/who.rs	KindFacts::PARKS	carries	worker	4c3e2a0f.209216d6
 hfnf98zx	fyqyefp0:src/who.rs	SessionKind::parks	carries	worker	4c3e2a0f.ab671a31
 hfnf98zx	fyqyefp0:src/who.rs	kinds::PARKS	carries	worker	4c3e2a0f.0349a1cf
@@ -7749,6 +7753,8 @@ jg0hxqdh	x72v04bd:tests/code_layers.rs	a_rework_nobody_finishes_lands_what_its_w
 jg5nrzys	zt6b4zvv:src/tools.rs	Dispatched::outcome	carries	worker	5fbfb4bd.6b21055a
 jg7k6far	069ydpwm:src/reader/items.rs	NameCase	carries	worker	8bc79a68.586186d1
 jgn54m7c	8gcqzn8f:src/look.rs	Carrying::unindexed	carries	worker
+jgn54m7c	8gcqzn8f:src/look.rs	NoIndexMade	carries	worker
+jgn54m7c	8gcqzn8f:src/look.rs	tests::code_that_does_not_read_leaves_no_index_to_wait_for	tests	worker
 jgn54m7c	8gcqzn8f:src/stories/critic.rs	an_index_that_fails_is_said_once_and_holds_no_change	tests	worker
 jh5c0nma	g2evpbnd:src/accepted/steps.rs	OfferedPatch	carries	worker	29b5c0be.e2dfab77
 jh5c0nma	g2evpbnd:src/accepted/steps.rs	offered_patches	carries	worker	29b5c0be.d8366b97
@@ -13113,6 +13119,8 @@ z3htz80h	860n9f0w:src/status.rs	CheckState	carries	worker	a3909027.92495c11
 z3sc7dg5	2j0w16be:src/host/mod.rs	mode_of	carries	worker	6211fbeb.f4f78af9
 z3sc7dg5	2j0w16be:src/host/store.rs	Store::saved_mode	carries	worker	6211fbeb.78138893
 z3sc7dg5	2j0w16be:src/jobs.rs	<Jobs as Hosts>::start	carries	worker	6211fbeb.03235bc7
+z4c76egb	8gcqzn8f:src/look.rs	Carrying::index_taken	carries	worker
+z4c76egb	8gcqzn8f:src/look.rs	NoIndexMade	carries	worker
 z4cxdgaw	8dwepmsg:src/confirmed.rs	<ConfirmedTable as Print>::print	carries	worker	cf096361.0c9e401a
 z4cxdgaw	8dwepmsg:src/confirmed.rs	line_of	carries	worker	cf096361.141147bf
 z4cxdgaw	8dwepmsg:src/confirmed.rs	row	carries	worker	cf096361.e7824791

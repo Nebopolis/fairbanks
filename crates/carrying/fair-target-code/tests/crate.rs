@@ -1650,9 +1650,7 @@ pub enum Color = red | blue
         &[("project.fair", sub_design)],
         &[("crates/sub/Cargo.toml", MANIFEST)],
     );
-    let read_no_root = folder(&no_root, &opening);
-    let at_no_root = read_no_root.at().expect("reads");
-    assert!(!indexer.indexes(at_no_root.design(), &read_no_root));
+    assert!(!indexer.indexes(&folder(&no_root, &opening)));
 
     // Single-workspace layout with root Cargo.toml: indexer runs.
     let with_root = project(
@@ -1660,9 +1658,7 @@ pub enum Color = red | blue
         &[("project.fair", CRATE)],
         &[("Cargo.toml", MANIFEST)],
     );
-    let read_root = folder(&with_root, &opening);
-    let at_root = read_root.at().expect("reads");
-    assert!(indexer.indexes(at_root.design(), &read_root));
+    assert!(indexer.indexes(&folder(&with_root, &opening)));
 }
 
 #[test]
