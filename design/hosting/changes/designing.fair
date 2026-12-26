@@ -18,7 +18,7 @@ fn asks_left(run: DesignRun, node: NodeKey) → int = (
   most_asks(run.work) - (match lookup(run.asked, node) | none → 0 | @times → times)
 )
 
-enum DesignFound = round { batches: list[Batch] } | done | owing
+enum DesignFound = round { batches: list[Batch] } | done { left: list[DueNode] } | owing
 
 fn still_asks(run: DesignRun, due: list[Batch]) → list[Batch] = (
   each batch ∈ due where (∃ one ∈ batch.about() · asks_left(run, one.node) > 0) · batch
@@ -27,7 +27,7 @@ fn still_asks(run: DesignRun, due: list[Batch]) → list[Batch] = (
 fn finds(run: DesignRun, owes_other_work: bool, due: list[Batch]) → DesignFound = (
   match (owes_other_work, still_asks(run, due))
   | (true, _) → DesignFound.owing
-  | (_, []) → DesignFound.done
+  | (_, []) → DesignFound.done { left = flatten(each batch ∈ due · batch.about()) }
   | (_, @asks) → DesignFound.round { batches = take(asks, DESIGN_BATCHES) }
 )
 
@@ -54,7 +54,7 @@ fn after_round(end: RoundEnd) → RunThen
 fn after(run: DesignRun, found: DesignFound) → RunThen = (
   match (found, run.work.followed_by())
   | (round { etc }, _) → RunThen.goes_on
-  | (DesignFound.done, @work) when work ≠ none → RunThen.goes_on_as { work }
+  | (done { etc }, @work) when work ≠ none → RunThen.goes_on_as { work }
   | _ → RunThen.ends
 )
 
@@ -83,7 +83,7 @@ rule r_what_follows_a_run_is_followed_by_nothing must then (
     ∀ found ∈ DesignFound
     · (
       match after(run, found)
-      | goes_on_as { @work } → after(DesignRun { ...run, work }, DesignFound.done) = RunThen.ends
+      | goes_on_as { @work } → after(DesignRun { ...run, work }, found) = RunThen.ends
       | _ → true
     )
   )
