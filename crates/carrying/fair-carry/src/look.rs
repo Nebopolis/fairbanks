@@ -20,6 +20,7 @@ use crate::trees;
 use crate::designing::{DesignRound, Designs};
 use crate::engine::{Look, Seen};
 use crate::error::Carried;
+use crate::imports::Imported;
 use crate::mismatch::WithPerson;
 use crate::owed::{Due, DueAsk};
 use crate::reading::Reading;
@@ -31,9 +32,9 @@ use crate::state::{StateFoundKind, StateKey, StateRead};
 use crate::task::{JudgeOut, NoticeKind};
 use crate::waiting::Waiting;
 use crate::{
-    Ask, CarryError, Carrying, CheckedReading, Engine, Fix, Follow, HandEdited, IndexMade,
-    MismatchId, PassRead, Plans, ReaderStart, ReadingRefused, ReportRead, ReportRefused, Rerun,
-    ReviewAsk, Row, SeatId, StateFound, Stepped, TaskHolder, TaskId, TaskState, UnreadSpan,
+    Ask, CarryError, Carrying, CheckedReading, Direction, Engine, Fix, Follow, HandEdited,
+    IndexMade, MismatchId, PassRead, Plans, ReaderStart, ReadingRefused, ReportRead, ReportRefused,
+    Rerun, ReviewAsk, Row, SeatId, StateFound, Stepped, TaskHolder, TaskId, TaskState, UnreadSpan,
     WhatIsWrong,
 };
 
@@ -92,6 +93,8 @@ enum ReadAsk {
         ask: Box<DueAsk>,
         parent: ViewCommit,
     },
+    /// The steps of every import that waits on nothing but others.
+    Imports,
     Step(TaskId),
     Judge(TaskId),
     Report(TaskId),
@@ -280,6 +283,7 @@ enum Out {
     Reading(Result<Box<CheckedReading>, ReadingRefused>),
     Follow(Box<Follow>),
     Plan(Plans),
+    Imports(Box<Imported>),
     Step(Box<Stepped>),
     Judge(JudgeOut),
     Report(TaskId, Result<Box<ReportRead>, ReportRefused>),
@@ -311,6 +315,7 @@ impl fair_base::Parts<ObjectId> for SlotReadout {
         match &self.out {
             Out::Follow(follow) => follow.parts(each),
             Out::Plan(Plans::Planned(planned)) => planned.parts(each),
+            Out::Imports(imported) => imported.parts(each),
             Out::Step(stepped) => stepped.parts(each),
             Out::Judge(judged) => judged.parts(each),
             Out::Build(_, Build::Built(built), ..) | Out::Look(Looked::Ids(built)) => {
@@ -348,7 +353,7 @@ impl SlotRead {
             ReadAsk::Reading => ReadKind::READING,
             ReadAsk::Follow => ReadKind::FOLLOW,
             ReadAsk::Plan { .. } => ReadKind::PLAN,
-            ReadAsk::Step(_) => ReadKind::STEP,
+            ReadAsk::Imports | ReadAsk::Step(_) => ReadKind::STEP,
             ReadAsk::Judge(_) => ReadKind::JUDGE,
             ReadAsk::Report(_) => ReadKind::REPORT,
             ReadAsk::Build { .. } => ReadKind::BUILD,
@@ -369,6 +374,7 @@ impl SlotRead {
             | ReadAsk::Reading
             | ReadAsk::Follow
             | ReadAsk::Plan { .. }
+            | ReadAsk::Imports
             | ReadAsk::Build { .. }
             | ReadAsk::Pass(_)
             | ReadAsk::Index(_)
@@ -389,6 +395,7 @@ impl SlotRead {
             ReadAsk::Reader
             | ReadAsk::Reading
             | ReadAsk::Follow
+            | ReadAsk::Imports
             | ReadAsk::Step(_)
             | ReadAsk::Judge(_)
             | ReadAsk::Report(_) => None,
@@ -440,6 +447,7 @@ impl SlotRead {
             | ReadAsk::Reading
             | ReadAsk::Follow
             | ReadAsk::Plan { .. }
+            | ReadAsk::Imports
             | ReadAsk::Step(_)
             | ReadAsk::Judge(_)
             | ReadAsk::Report(_)
@@ -512,6 +520,7 @@ fn run(
             let _ = (read.tip(), read.slot(), read.owed());
             Out::Plan(read.plan(engine, repository, *ask, &parent)?)
         }
+        ReadAsk::Imports => Out::Imports(Box::new(read.import(engine, repository)?)),
         ReadAsk::Step(task) => Out::Step(Box::new(read.step(engine, repository, task)?)),
         ReadAsk::Judge(task) => Out::Judge(read.judge(engine, repository, task)?),
         ReadAsk::Report(task) => Out::Report(
@@ -868,11 +877,11 @@ impl Carrying {
                             && state.tasks.get(*task).is_some_and(|r| r.report().is_none())
                     });
                     reads.extend(judgeable.map(|task| read(ReadAsk::Judge(task))));
-                    reads.extend(
-                        self.ready()
-                            .into_iter()
-                            .map(|task| read(ReadAsk::Step(task))),
-                    );
+                    let (imports, steps) = self.ready_by_import();
+                    if !imports.is_empty() {
+                        reads.push(read(ReadAsk::Imports));
+                    }
+                    reads.extend((steps.into_iter()).map(|task| read(ReadAsk::Step(task))));
                     if state.tasks.all_closed()
                         && !state.tasks.has_deciding()
                         && state.accepts.audits_done()
@@ -943,28 +952,52 @@ impl Carrying {
         }
     }
 
-    /// A read failed with `error`: a read of a task is asked again once when the machine failed, else it sticks the task with the cause, and a read of no task says the failure.
+    /// A read failed with `error`: a read of tasks fails each of them, and a read of no task says the failure.
     fn read_failed(&mut self, key: &ReadKey, error: &CarryError, next: &mut Next) {
-        let why = fair_base::SaidFailure::of(error);
-        let said = |why| Said::Failed {
-            read: key.kind,
-            error: why,
+        let tasks = match key.task {
+            Some(task) => vec![task],
+            None if key.kind == ReadKind::STEP => self.ready_by_import().0,
+            None => Vec::new(),
         };
-        match key.task {
-            None => next.say(said(why)),
-            Some(task) => {
-                if self.retries_read(task, why.kind().of_the_files()) {
-                    return;
-                }
-                let on = crate::StuckOn(crate::slot::StuckOnKind::Failed {
-                    read: key.kind,
-                    why: why.clone(),
-                });
-                if !self.stick(task, on, next) {
-                    next.say(said(why));
-                }
-            }
+        if tasks.is_empty() {
+            next.say(Said::Failed {
+                read: key.kind,
+                error: fair_base::SaidFailure::of(error),
+            });
         }
+        for task in tasks {
+            self.task_read_failed(task, key.kind, error, next);
+        }
+    }
+
+    /// The read `read` of `task` failed with `error`: it is asked again once when the machine failed, else the task is stuck on the cause.
+    pub(crate) fn task_read_failed(
+        &mut self,
+        task: TaskId,
+        read: ReadKind,
+        error: &CarryError,
+        next: &mut Next,
+    ) {
+        let why = fair_base::SaidFailure::of(error);
+        if self.retries_read(task, why.kind().of_the_files()) {
+            return;
+        }
+        let on = crate::StuckOn(crate::slot::StuckOnKind::Failed {
+            read,
+            why: why.clone(),
+        });
+        if !self.stick(task, on, next) {
+            next.say(Said::Failed { read, error: why });
+        }
+    }
+
+    /// The tasks ready to step: the imports, which one read takes, then the others, each of which has a read of its own.
+    fn ready_by_import(&self) -> (Vec<TaskId>, Vec<TaskId>) {
+        let is_import = |task: &TaskId| {
+            (self.state.tasks.get(*task))
+                .is_some_and(|run| run.entry().direction() == Direction::Import)
+        };
+        self.ready().into_iter().partition(is_import)
     }
 
     /// Whether a reading waits in the state, whatever its check came to.
@@ -1033,6 +1066,7 @@ impl Carrying {
                 self.unplanned(&unplanned);
                 next.say(Said::Unplanned(unplanned.why().clone()));
             }
+            Out::Imports(imported) => self.imported(*imported, &mut next),
             Out::Step(stepped) => self.stepped(*stepped, &mut next),
             Out::Judge(out) => match out {
                 JudgeOut::Verdict(judged) => self.take_judged(&mut next, *judged),

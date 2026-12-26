@@ -1756,7 +1756,7 @@ fn audit_brief(
 }
 
 /// A layer's error, named by its layer.
-fn layered<T>(
+pub(crate) fn layered<T>(
     layer: &dyn StageAt,
     result: Result<T, fair_layer::LayerError>,
 ) -> Result<T, CarryError> {
@@ -1810,7 +1810,7 @@ fn audit_grant(audit: &AuditTask) -> Vec<RepoEntry> {
 /// What a task may write, including the design directory when carrying back and any unit-level
 /// forward-carry extra grants (such as crate-root boundary cleanup in child modules). Audit tasks
 /// override the normal unit grant with [`audit_grant`].
-fn effective_grant(seen: &crate::input::TaskSeen<'_>, run: &TaskRun) -> Vec<RepoEntry> {
+pub(crate) fn effective_grant(seen: &crate::input::TaskSeen<'_>, run: &TaskRun) -> Vec<RepoEntry> {
     if let Some(audit) = run.entry().audit() {
         return audit_grant(audit);
     }
@@ -2687,12 +2687,8 @@ impl StateRead<'_> {
                     !judged || (wrote_any && layered(layer, layer.tools_settle(&step_facts))?);
                 let current = match left {
                     Some(over) if wrote_any => {
-                        let wrote = if direction == Direction::Import {
-                            over
-                        } else {
-                            let written = trees::since(&over, &tree)?;
-                            trees::derived_over(engine.layers(), over, written.keys())?
-                        };
+                        let written = trees::since(&over, &tree)?;
+                        let wrote = trees::derived_over(engine.layers(), over, written.keys())?;
                         repository.commit_of(&wrote, &[accepted], &message)?
                     }
                     _ => repository.commit_of(&tree, &[accepted], &message)?,
@@ -2731,28 +2727,15 @@ fn run_transforms<'a>(
 ) -> Result<TransformRun<'a>, CarryError> {
     let mut left: Option<fair_project::Snapshot<'a>> = None;
     let mut wrote_any = false;
-    let kept_dir = stage.kept();
-    let grant_scopes_kept = grant.iter().any(|entry| entry.lies_in(&kept_dir));
     for step in transforms {
         let over = left.as_ref().unwrap_or(tree);
         let by = WrittenBy::Stage(stage);
         let (next, found) = trees::wrote(over, by, |rows| {
-            let wrote = layered(layer, step.run(step_facts, rows))?;
-            let mut refused = wrote.refused().to_vec();
-            for path in wrote.files().keys() {
-                let allowed_unscoped_kept = !grant_scopes_kept && kept_dir.holds(path).is_some();
-                if !allowed_unscoped_kept && !grant.iter().any(|entry| entry.covers(path)) {
-                    refused.push(fair_base::said!(
-                        fair_base::CitedText::new()
-                            .cite(fair_base::Cited::from(path.clone()))
-                            .text(" lies outside this task's write grant; a transform may write only granted paths.")
-                    ));
-                }
-            }
-            if !refused.is_empty() {
-                return Ok((fair_layer::Writes::new(), refused));
-            }
-            Ok((wrote.files().clone(), refused))
+            let wrote = step_writes(layer, stage, step.as_ref(), step_facts, grant, rows)?;
+            Ok(match wrote {
+                Ok(files) => (files, Vec::new()),
+                Err(found) => (fair_layer::Writes::new(), found),
+            })
         })?;
         if !found.is_empty() {
             return Ok(Err((step.name().clone(), found)));
@@ -2761,6 +2744,36 @@ fn run_transforms<'a>(
         left = Some(next);
     }
     Ok(Ok((left, wrote_any)))
+}
+
+/// The files the transform `step` writes for a task of `stage`, its rows written into `rows`; or what refuses them: the layer's rules, or a path outside `grant`.
+pub(crate) fn step_writes(
+    layer: &dyn fair_layer::engine::StageAt,
+    stage: &Stage,
+    step: &dyn fair_layer::engine::StageTransform,
+    facts: &fair_layer::TaskFacts<'_>,
+    grant: &[RepoEntry],
+    rows: &mut fair_ties::TiesEditing<'_>,
+) -> Result<Result<fair_layer::Writes, Vec<crate::LayerWords>>, CarryError> {
+    let kept_dir = stage.kept();
+    let grant_scopes_kept = grant.iter().any(|entry| entry.lies_in(&kept_dir));
+    let wrote = layered(layer, step.run(facts, rows))?;
+    let mut refused = wrote.refused().to_vec();
+    for path in wrote.files().keys() {
+        let allowed_unscoped_kept = !grant_scopes_kept && kept_dir.holds(path).is_some();
+        if !allowed_unscoped_kept && !grant.iter().any(|entry| entry.covers(path)) {
+            refused.push(fair_base::said!(
+                fair_base::CitedText::new()
+                    .cite(fair_base::Cited::from(path.clone()))
+                    .text(" lies outside this task's write grant; a transform may write only granted paths.")
+            ));
+        }
+    }
+    Ok(if refused.is_empty() {
+        Ok(wrote.files().clone())
+    } else {
+        Err(refused)
+    })
 }
 
 impl Carrying {

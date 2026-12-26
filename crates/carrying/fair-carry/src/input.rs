@@ -114,6 +114,20 @@ pub(crate) fn with_input<T>(
     id: TaskId,
     then: impl FnOnce(&dyn StageAt, &TaskSeen<'_>, &Revision<'_>) -> Result<T, CarryError>,
 ) -> Result<T, CarryError> {
+    let staged = engine.read(tree.at()?, context.found);
+    let read = (tree, &staged);
+    with_read(engine, (plan, tasks), context, read, id, then)
+}
+
+/// [`with_input`] over `staged`, the one read of `tree` that several tasks share.
+pub(crate) fn with_read<T>(
+    engine: &Engine,
+    (plan, tasks): (&Plan, &Tasks),
+    context: &Context<'_>,
+    (tree, staged): (&Snapshot<'_>, &Revision<'_>),
+    id: TaskId,
+    then: impl FnOnce(&dyn StageAt, &TaskSeen<'_>, &Revision<'_>) -> Result<T, CarryError>,
+) -> Result<T, CarryError> {
     let task = tasks
         .task(id)
         .ok_or(CarryError(Carried::Nothing(StateFound(
@@ -125,7 +139,6 @@ pub(crate) fn with_input<T>(
             StateFoundKind::NoTask,
         ))))?;
     let stage = tile.stage();
-    let staged = engine.read(tree.at()?, context.found);
     let stage_at = (staged.stage(stage)).ok_or(CarryError(Carried::Nothing(StateFound(
         StateFoundKind::NoTask,
     ))))?;
@@ -148,7 +161,7 @@ pub(crate) fn with_input<T>(
     let renamed = deliverable.renames(context.renamed);
     // A node a person decides on waits for them, whichever task answered it.
     let record = context.change.input_record(engine, tree)?;
-    let mut unchanged = record.unchanged(context.open, &staged)?;
+    let mut unchanged = record.unchanged(context.open, staged)?;
     unchanged.extend(
         (tasks.get(id).into_iter())
             .flat_map(|run| &run.rows)
@@ -209,7 +222,7 @@ pub(crate) fn with_input<T>(
         ),
         ties_edited: work.rows_of(&units, context.ties_edited, by),
     };
-    then(stage_at.as_ref(), &seen, &staged)
+    then(stage_at.as_ref(), &seen, staged)
 }
 
 /// The files the place `at` cites: its path, or the code its node's ties name; none for a place that cites no code.

@@ -316,6 +316,7 @@ rule r_the_host_relaunches_only_so_often must then (
 section what_a_tasks_steps_come_to
 
 record Stepping {
+  imports: bool,
   audits: bool,
   kept: bool,
   follows: bool,
@@ -325,15 +326,22 @@ record Stepping {
   has_a_judgement: bool,
   wrote: bool,
   tools_settle: bool
-}
+} where imports ⇒ ¬ audits ∧ ¬ kept ∧ ¬ follows
 
 fn steps_come_to(at: Stepping) → StepOutcome = (
   match (at.audits, at.kept, (at.follows ∧ ¬ at.upstream_changed) ∨ at.asks_nothing, at.broke)
+  | _ when at.imports → (
+    match at.broke | true → StepOutcome.broke | false → StepOutcome.no_question
+  )
   | (true, _, _, _) → StepOutcome.needs_worker { edits = at.kept }
   | (_, false, true, _) → StepOutcome.no_question
   | (_, _, _, true) → StepOutcome.broke
   | (_, false, _, _) when ¬ at.has_a_judgement ∨ (at.wrote ∧ at.tools_settle) → StepOutcome.settled
   | _ → StepOutcome.needs_worker { edits = at.kept }
+)
+
+rule r_an_import_asks_nobody must then (
+  ∀ at ∈ Stepping · at.imports ⇒ steps_come_to(at) ∈ { StepOutcome.no_question, StepOutcome.broke }
 )
 
 rule r_kept_edits_never_settle_without_a_worker must then (

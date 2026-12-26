@@ -582,7 +582,9 @@ struct Host<'s> {
     held_checks: Option<Vec<crate::Checking>>,
     /// Number of check asks executed by this host.
     checks_ran: usize,
-    /// The failures the next judge reads give in place of their answers, in order.
+    /// Number of reads this host ran that took several imports at once.
+    imports_read: usize,
+    /// The failures the next judge and import reads give in place of their answers, in order.
     failing: VecDeque<crate::CarryError>,
     /// The trace of its settle.
     settles: recorded::Settles,
@@ -591,6 +593,16 @@ struct Host<'s> {
 impl<'s> Host<'s> {
     /// A host started on `carrying` at the head, its job's first tip `first`, with room for two background workers.
     fn on(story: &'s Story, carrying: Carrying, first: &ViewCommit) -> Host<'s> {
+        Host::failing_on(story, carrying, first, Vec::new())
+    }
+
+    /// As [`Host::on`], its first judge and import reads failing as `failing` says.
+    fn failing_on(
+        story: &'s Story,
+        carrying: Carrying,
+        first: &ViewCommit,
+        failing: Vec<crate::CarryError>,
+    ) -> Host<'s> {
         let mut host = Host {
             story,
             settles: recorded::Settles::of(&carrying),
@@ -609,7 +621,8 @@ impl<'s> Host<'s> {
             steps: None,
             held_checks: None,
             checks_ran: 0,
-            failing: VecDeque::new(),
+            imports_read: 0,
+            failing: failing.into(),
         };
         let head = Head::On(story.head());
         let room = Room::Background { cap: 2 };
@@ -669,11 +682,13 @@ impl<'s> Host<'s> {
                 }
                 Action::Read(read) => {
                     pending.remove(&read.key());
+                    let imports = read.kind() == ReadKind::STEP && read.task().is_none();
+                    self.imports_read += usize::from(imports);
                     let copy = self.carrying.clone();
-                    let judge = read.kind() == ReadKind::JUDGE;
+                    let can_fail = imports || read.kind() == ReadKind::JUDGE;
                     let mut readout =
                         story.measured(|| read.run(&copy, engine, &story.repo, &story.checks));
-                    if judge && let Some(error) = self.failing.pop_front() {
+                    if can_fail && let Some(error) = self.failing.pop_front() {
                         readout = readout.failed(error);
                     }
                     let came = readout.settle_event(&self.carrying);
@@ -1158,6 +1173,7 @@ fn adopt(count: usize) -> [u64; 4] {
         })
         .unwrap();
     assert_eq!(tasks, 2 * count);
+    assert_eq!(host.imports_read, 1);
 
     // The pass the import owes decides each folder's file with no worker and leaves each folder a batch, which its worker writes; then it ends.
     host.work("batch\n");
@@ -1191,11 +1207,11 @@ fn adopt(count: usize) -> [u64; 4] {
     ]
 }
 
-/// At 2 tasks and at 8, an adoption reads its design once and its one code file once, indexes its code once before it and once more when the pass writes code, and each engine read reads a stage's shape once over each revision it reads.
+/// At 2 tasks and at 8, an adoption takes its imports by one read, reads its design once and no code file, indexes its code once before it and once more when the pass writes code, and each engine read reads a stage's shape once over each revision it reads.
 #[test]
 fn an_adoption_reads_its_design_and_code_and_indexes_as_often_at_any_size_and_its_pass_decides_what_it_left()
  {
-    assert_eq!([adopt(1), adopt(4)], [[1, 1, 2, 1], [1, 1, 2, 1]]);
+    assert_eq!([adopt(1), adopt(4)], [[1, 0, 2, 1], [1, 0, 2, 1]]);
 }
 
 /// When the code indexer fails (for example on a multi-workspace repository with no root manifest), the engine records the failure once and still proceeds to adopt, run the tie pass, and settle.
@@ -2007,6 +2023,33 @@ fn failed_read_of(host: &Host<'_>) -> Option<(ReadKind, fair_base::SaidFailure<F
         } => Some((*read, why.clone())),
         _ => None,
     })
+}
+
+/// A host that takes over what stands in `story`, its reads of the imports failing as `failing` says.
+fn adopting(story: &Story, failing: Vec<crate::CarryError>) -> Host<'_> {
+    Host::failing_on(story, Carrying::default(), &story.head(), failing)
+}
+
+#[test]
+fn a_read_of_the_imports_that_fails_once_on_the_machines_fault_is_asked_again() {
+    let story = Story::new(&notes(2, Some(("color\n", "Some colors.\n"))), Vec::new());
+    let mut host = adopting(&story, vec![machine_fault(StateFoundKind::NoTask)]);
+    assert_eq!(host.imports_read, 2);
+    assert_eq!(stuck_said(&host), 0, "{:?}", host.said);
+    assert_eq!(host.landed_kinds()[..1], [JobCommit::Change]);
+}
+
+/// No import is left waiting on a read that nothing asks again: each that was ready says why it is stuck, for somebody to decide.
+#[test]
+fn a_read_of_the_imports_that_fails_of_the_files_sticks_each_with_the_cause() {
+    let story = Story::new(&notes(2, Some(("color\n", "Some colors.\n"))), Vec::new());
+    let mut host = adopting(&story, vec![files_fault()]);
+    assert_eq!(host.imports_read, 1);
+    // The summary of each deliverable waits on its list.
+    assert_eq!(stuck_said(&host), 2, "{:?}", host.said);
+    let cause = fair_base::SaidFailure::of(&files_fault());
+    assert_eq!(failed_read_of(&host), Some((ReadKind::STEP, cause)));
+    assert_eq!(host.landed_kinds(), []);
 }
 
 #[test]
@@ -4044,6 +4087,7 @@ deliver.check two {{ program = \"check-two\", args = [] }}\n"
         steps: None,
         held_checks: Some(Vec::new()),
         checks_ran: 0,
+        imports_read: 0,
         failing: VecDeque::new(),
     };
     let tip = Head::On(story.head());
@@ -4924,6 +4968,7 @@ fn reopening_a_saved_state_with_a_handed_result_does_not_restart_its_worker() {
         steps: None,
         held_checks: None,
         checks_ran: 0,
+        imports_read: 0,
         failing: VecDeque::new(),
     };
     resumed.go(reopened);
@@ -5026,6 +5071,7 @@ fn start_with_cap(story: &Story, cap: usize) -> Host<'_> {
         steps: None,
         held_checks: None,
         checks_ran: 0,
+        imports_read: 0,
         failing: VecDeque::new(),
     };
     let tip = Head::On(story.head());

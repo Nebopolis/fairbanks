@@ -280,6 +280,17 @@ impl TaskGraph {
         self.ready.iter().copied().collect()
     }
 
+    /// The tasks of `among` that wait on nothing but closed tasks and one another, in id order, so one read can take them together.
+    #[must_use]
+    pub fn ready_together(&self, among: &BTreeSet<TaskId>) -> Vec<TaskId> {
+        let held_back = |id: TaskId| {
+            (self.upstream(id).iter()).any(|on| self.open.contains(on) && !among.contains(on))
+        };
+        (among.iter().copied())
+            .filter(|id| self.waiting.contains(id) && !held_back(*id))
+            .collect()
+    }
+
     /// Whether every task in the graph is closed, in O(1).
     #[must_use]
     pub fn all_closed(&self) -> bool {
@@ -4727,6 +4738,36 @@ mod tests {
         let ready = fixture.tasks.graph().ready_ids();
         assert!(ready.contains(&a_comments[0]));
         assert!(ready.contains(&a_comments[1]));
+    }
+
+    /// Two tasks that wait on one another alone are ready together, and neither is where something else that is open holds the first back.
+    #[test]
+    fn tasks_are_ready_together_where_nothing_but_each_other_holds_them_back() {
+        let mut fixture = PlanFixture::build(TWO_PKG_FILES, true);
+        let [outside, first, then] = [
+            fixture.tasks_in("alpha", "bodies")[0],
+            fixture.tasks_in("beta", "bodies")[0],
+            fixture.tasks_in("beta", "comments")[0],
+        ];
+        let together = |fixture: &PlanFixture| {
+            let graph = fixture.tasks.graph();
+            let among: BTreeSet<TaskId> = (graph.upstream(then).into_iter())
+                .chain([first, then])
+                .filter(|id| *id != outside)
+                .collect();
+            let ready = graph.ready_together(&among);
+            (ready.contains(&first), ready.contains(&then))
+        };
+        assert!(fixture.tasks.graph().upstream(then).contains(&first));
+        assert_eq!(together(&fixture), (true, true));
+
+        (fixture.plan)
+            .wait_on(first, &[outside], &mut fixture.tasks)
+            .unwrap();
+        assert_eq!(together(&fixture), (false, false));
+
+        fixture.close(outside);
+        assert_eq!(together(&fixture), (true, true));
     }
 
     #[test]
