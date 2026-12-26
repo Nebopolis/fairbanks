@@ -301,6 +301,13 @@ impl State {
         self.owed.edit(&mut self.clock)
     }
 
+    /// Adds to what waits as `add` does. Where all of it waits already nothing moves, so a read that asks for it again is spent, and a commit being built over what waits stands.
+    pub(crate) fn wait(&mut self, add: impl FnOnce(&mut Waiting)) {
+        let mut waiting = Waiting::clone(&self.waiting);
+        add(&mut waiting);
+        self.waiting.set(waiting, &mut self.clock);
+    }
+
     /// The version of `key`'s last move, none for a task the slot's change does not have.
     pub(crate) fn at(&self, key: StateKey) -> Option<PartVersion> {
         Some(match key {
