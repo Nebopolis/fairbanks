@@ -65,6 +65,38 @@ fn memo_answers(memo: DesignMemo?, ask: CheckAsk) → bool = (
   )
 )
 
+fn read_by_programs(tree: TreeId) → TreeId ∈ TreeId
+
+record Passed {
+  check: KeyCheck,
+  target: CheckTarget,
+  included: map[RepoPath, Digest]?,
+  reads: TreeId
+}
+
+fn passed_as(ask: CheckAsk) → Passed = Passed {
+  check = key_of(ask).check,
+  target = key_of(ask).target,
+  included = key_of(ask).included,
+  reads = read_by_programs(ask.on.tree)
+}
+
+fn passed_before(passed: set[Passed], ask: CheckAsk) → bool = (
+  ask.asked is declared ∧ ask.on.own ∧ passed_as(ask) ∈ passed
+)
+
+rule r_a_check_that_passed_stands_while_no_program_reads_a_change must then (
+  ∀ first, ask ∈ CheckAsk
+  · (
+    first.asked is declared
+    ∧ first.asked = ask.asked
+    ∧ ask.on.own
+    ∧ first.on.included = ask.on.included
+    ∧ read_by_programs(first.on.tree) = read_by_programs(ask.on.tree)
+    ⇒ passed_before({ passed_as(first) }, ask)
+  )
+)
+
 rule r_a_run_answers_whoever_joined_it must then (
   ∀ first, joined ∈ CheckAsk
   · (
@@ -86,6 +118,7 @@ pub enum Stand = queued | reading | placed | running | withdrawn | stopping | ab
 
 enum RunEvent =
   | begins via observed
+  | passed_before via observed
   | slot_free { is_first: bool } via observed
   | staged via observed
   | target_ready via observed
@@ -141,6 +174,9 @@ machine asked_run over AskedRun.stand on RunEvent initial queued terminal done
   queued on begins
     | in_process → reading
     | else → stay
+  queued on passed_before
+    | in_process → stay
+    | else → done do tell(CheckEnd.passed)
   queued on slot_free { @is_first }
     | pool_stopped ∧ ¬ in_process → done do tell(stopped_end(in_process, pool_stopped))
     | is_first ∧ ¬ in_process ∧ slot.room(slots) → placed do slot.claim(slots)
@@ -167,6 +203,7 @@ machine asked_run over AskedRun.stand on RunEvent initial queued terminal done
   joinable on pool_stop → stay do stop_pool
   withdrawn, stopping on pool_stop → stay do stop_pool
   withdrawn on ends { @end } → done do tell(end)
+  withdrawn on passed_before → done do tell(CheckEnd.passed)
   stopping on ends { @end } → done do leave_slot, tell(end)
   withdrawn on unset { @why } → done do tell(CheckEnd.no_verdict { why })
   stopping on unset { @why } → done do leave_slot, tell(CheckEnd.no_verdict { why })
@@ -182,15 +219,15 @@ machine asked_run over AskedRun.stand on RunEvent initial queued terminal done
   abandoned on ends, unset, thread_lost → done do leave_slot
   abandoned on target_left → stay do leave_target
   queued on staged, target_ready, target_left, ends, stop_wait_over → stay
-  reading on begins, slot_free, staged, target_ready, target_left, unset, stop_wait_over → stay
-  running on begins, slot_free, staged, target_ready, unset, stop_wait_over → stay
-  placed on begins, slot_free, target_left, ends, stop_wait_over → stay
+  reading on begins, passed_before, slot_free, staged, target_ready, target_left, unset, stop_wait_over → stay
+  running on begins, passed_before, slot_free, staged, target_ready, unset, stop_wait_over → stay
+  placed on begins, passed_before, slot_free, target_left, ends, stop_wait_over → stay
   withdrawn on begins, slot_free, staged, target_ready, target_left, stopped_by_a_person → stay
   stopping, abandoned on target_ready
     | builds → stay do hold_target
     | else → stay
-  stopping on begins, slot_free, staged, stopped_by_a_person → stay
-  abandoned on begins, slot_free, staged, stop_wait_over → stay
+  stopping on begins, passed_before, slot_free, staged, stopped_by_a_person → stay
+  abandoned on begins, passed_before, slot_free, staged, stop_wait_over → stay
   abandoned on asked_again, stopped_by_a_person, pool_stop → stay
   rule every_asker_hears_exactly_once must then told = 1 ⇔ stand ∈ Stand.told_of
   rule what_is_told_is_kept must then told = 1 ⇔ heard ≠ none
