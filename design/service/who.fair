@@ -150,13 +150,13 @@ pub record HostedModes { any: bool = false, in_session: bool = false, external: 
 pub opaque record Home { found: Among, root: path? = none }
   pub op speaker(self) → Speaker? = self.found.speaker()
   pub op unrecorded(self) → bool = self.found.lookup = Lookup.unrecorded
-  pub op roles(self, hosting: HostedModes, answer: SeatAnswer) → list[Role] = roles_held(
+  pub op roles(self, hosting: HostedModes, said: SeatAnswer) → list[Role] = roles_held(
     match self.found.lookup
     | Lookup.held { @listed } → listed.kind.part()
     | Lookup.unrecorded → none
     | Lookup.unlaunched → JobPart.person { speaker = Speaker.person },
     hosting,
-    answer
+    said
   )
 
 rule r_a_launch_no_record_lists_is_a_worker_until_a_host_says_no must then (
@@ -210,8 +210,8 @@ fn home_of(calling: Calling, `record`: OnRecord?, holding: path?) → Home = (
     `record` = none ∧ ¬ (calling is launched) ⇒ result.root = holding
   )
 
-fn roles_held(part: JobPart?, hosting: HostedModes, answer: SeatAnswer) → list[Role] = (
-  match (part, answer)
+fn roles_held(part: JobPart?, hosting: HostedModes, said: SeatAnswer) → list[Role] = (
+  match (part, said)
   | (JobPart.person { @speaker }, _) when hosting.any → person_roles(speaker, hosting)
   | (JobPart.worker { @returns }, SeatAnswer.unheld) → []
   | (JobPart.worker { @returns }, _) → [Role.works { returns }]
@@ -221,11 +221,11 @@ fn roles_held(part: JobPart?, hosting: HostedModes, answer: SeatAnswer) → list
   | (JobPart.person { @speaker }, _) → person_roles(speaker, hosting)
 )
   rule r_only_a_worker_no_host_holds_has_no_role must then (
-    result = [] ⇔ answer = SeatAnswer.unheld ∧ ¬ (part is person)
+    result = [] ⇔ said = SeatAnswer.unheld ∧ ¬ (part is person)
   )
   rule r_a_worker_holds_no_other_role must then (∃ r ∈ result · r.is_worker()) ⇒ length(result) = 1
   rule r_a_worker_keeps_its_tools_while_no_host_answers must then (
-    part is worker { @returns } ∧ answer ≠ SeatAnswer.unheld ⇒ result = [Role.works { returns }]
+    part is worker { @returns } ∧ said ≠ SeatAnswer.unheld ⇒ result = [Role.works { returns }]
   )
   rule r_a_session_that_holds_a_host_keeps_a_persons_tools must then (
     part is person { @speaker } ∧ hosting.any ⇒ Role.of_speaker(speaker) ∈ result

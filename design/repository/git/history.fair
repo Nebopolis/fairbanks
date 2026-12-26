@@ -99,9 +99,9 @@ fn logged_line[A, M](
   repo: Repo,
   from: CommitId?,
   to: CommitId,
-  result: Result[list[LoggedCommit[A, M]], GitError]
+  gave: Result[list[LoggedCommit[A, M]], GitError]
 ) → bool = (
-  match result
+  match gave
   | Result.err { etc } → true
   | Result.ok { value = @logged } → (
     commits_of(logged) = range(repo, from, to) ∧ (∀ l ∈ logged · l.merge = is_merge(repo, l.commit))
@@ -115,9 +115,9 @@ fn path_line(
   to: CommitId,
   path: RepoPath,
   limit: NonNeg,
-  result: Result[list[CommitId], GitError]
+  gave: Result[list[CommitId], GitError]
 ) → bool = (
-  match result
+  match gave
   | Result.err { etc } → true
   | Result.ok { value = @found } → (
     length(found) ≤ limit
@@ -147,9 +147,9 @@ fn blamed[T](
   at: CommitId,
   path: RepoPath,
   line: NonNeg,
-  result: Result[BlamedLine[T], GitError]
+  gave: Result[BlamedLine[T], GitError]
 ) → bool = (
-  match result
+  match gave
   | Result.err { etc } → true
   | Result.ok { value = @found } → (
     line > 0

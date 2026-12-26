@@ -300,17 +300,17 @@ fn form_of(r: Reading, homes: map[ItemKey, Home], key: ItemKey, home: Home) → 
     supertraits,
     methods
   )
-  | (ShapeRead.fn_ { @receiver, @params, @result }, @place) → (
+  | (ShapeRead.fn_ { @receiver, @params, result = @gave }, @place) → (
     match acts(r, key)
     | false → MadeForm.function {
       names = names_written(r, homes, home, receiver, params),
       inputs = inputs(with_receiver(receiver, params), place),
-      result = given_type(result, false, place)
+      result = given_type(gave, false, place)
     }
     | true → MadeForm.effect_ {
       names = names_written(r, homes, home, receiver, params),
       inputs = inputs(with_receiver(receiver, params), place),
-      result = given_type(result, true, place),
+      result = given_type(gave, true, place),
       writes = written_params(with_receiver(receiver, params)),
       does = calls_stated(r, homes, key, CallForm.does),
       when_ok = calls_stated(r, homes, key, CallForm.when_ok),

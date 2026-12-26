@@ -24,6 +24,16 @@ use crate::{LeftOut, LiftError, LiftReach, LiftTie, Lifted, Unlifted};
 /// The std module whose `below` marks an open record, and the name its `use` line brings into a folder.
 pub(crate) static BELOW_MODULE: Name = fair_base::fixed!(Name, "world");
 
+/// The words of the language. Alone each is that word, so no node and no
+/// parameter is named by one; a field is, since it is read of its record.
+pub(crate) static WORDS: [Name; 5] = [
+    fair_base::fixed!(Name, "self"),
+    fair_base::fixed!(Name, "result"),
+    fair_base::fixed!(Name, "input"),
+    fair_base::fixed!(Name, "answer"),
+    fair_base::fixed!(Name, "this"),
+];
+
 /// What a lift adds, file by file, and the names each folder holds.
 pub(crate) struct Writer {
     names: Names,
@@ -101,7 +111,7 @@ struct Blocks {
 /// The names each folder holds, and those no folder gives a node.
 struct Names {
     taken: BTreeMap<FolderPath, BTreeSet<Name>>,
-    /// Std's core names, which every file sees, and [`BELOW_MODULE`].
+    /// Std's core names, which every file sees, [`BELOW_MODULE`] and [`WORDS`].
     reserved: BTreeSet<Name>,
 }
 
@@ -365,7 +375,10 @@ impl Names {
     fn of(design: &Design) -> Names {
         let mut names = Names {
             taken: BTreeMap::new(),
-            reserved: BTreeSet::from([BELOW_MODULE.clone()]),
+            reserved: std::iter::once(&BELOW_MODULE)
+                .chain(&WORDS)
+                .cloned()
+                .collect(),
         };
         for part in design.parts() {
             if let Some(node) = part.as_node()

@@ -305,8 +305,8 @@ pub const capacity: int = 8
 pub enum refused = full
 pub record queue { etc }
   via world.below
-pub effect queue_push(this: queue, job: text) → outside.std.result[none, refused] writes this
-pub fn queue_len(this: queue) → int
+pub effect queue_push(own: queue, job: text) → outside.std.outcome[none, refused] writes own
+pub fn queue_len(own: queue) → int
 ```
 
 `etc` stands for the private field, which `lift` leaves out. The mark `via world.below` says that the code holds more than the record states. So the draft passes the check as it is:
@@ -324,7 +324,7 @@ Now state what the draft leaves out, in `design/jobs/jobs.fair`:
 1. In the `via deliver.code` line, replace `ties_only = true` with `adopted = true, lang = rust`. Each item of the crate then needs a tie.
 2. In `queue`, replace `{ etc }` with the field and its limit: `{ jobs: list[text] } where length(jobs) ≤ capacity`.
 3. Delete the line `via world.below`, because the record now states every field. Delete `use std.world` too, because nothing else uses it.
-4. Say what `queue_len` returns: add `= length(this.jobs)` at the end of its line.
+4. Say what `queue_len` returns: add `= length(own.jobs)` at the end of its line.
 
 The file then reads:
 
@@ -334,8 +334,8 @@ via deliver.code { path = "..", adopted = true, lang = rust }
 pub const capacity: int = 8
 pub enum refused = full
 pub record queue { jobs: list[text] } where length(jobs) ≤ capacity
-pub effect queue_push(this: queue, job: text) → outside.std.result[none, refused] writes this
-pub fn queue_len(this: queue) → int = length(this.jobs)
+pub effect queue_push(own: queue, job: text) → outside.std.outcome[none, refused] writes own
+pub fn queue_len(own: queue) → int = length(own.jobs)
 ```
 
 Compare each node with its code. `confirm` records that they agree, so that a later change of the code shows. Then check again. The order of the `confirmed` lines can differ:

@@ -340,8 +340,8 @@ pub const capacity: int = 8
 pub enum refused = full
 pub record Queue { etc }
   via world.below
-pub effect Queue_push(this: Queue, job: text) → outside.std.result[none, refused] writes this
-pub fn Queue_len(this: Queue) → int
+pub effect Queue_push(own: Queue, job: text) → outside.std.outcome[none, refused] writes own
+pub fn Queue_len(own: Queue) → int
 ```
 
 `etc` stands for the private field, which the lift leaves out. `via world.below` says that the code holds more than the record states.
@@ -428,8 +428,8 @@ via deliver.code { path = "..", adopted = true, lang = rust }
 pub const capacity: int = 32
 pub enum refused = full
 pub record Queue { jobs: list[text] } where length(jobs) ≤ capacity
-pub effect Queue_push(this: Queue, job: text) → outside.std.result[none, refused] writes this
-pub fn Queue_len(this: Queue) → int = length(this.jobs)
+pub effect Queue_push(own: Queue, job: text) → outside.std.outcome[none, refused] writes own
+pub fn Queue_len(own: Queue) → int = length(own.jobs)
 ```
 
 Run `fairbanks design fmt design` after each edit by hand.

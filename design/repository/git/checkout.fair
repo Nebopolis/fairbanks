@@ -48,14 +48,14 @@ fn files_laid(
   later: Repo,
   files: list[FileMove],
   `record`: list[(RefName, ObjectId)],
-  result: Result[list[RepoPath], GitError]
+  gave: Result[list[RepoPath], GitError]
 ) → bool = (
   rest_kept(prior, later)
   ∧ later.index = prior.index
   ∧ later.exclude = prior.exclude
   ∧ later.head.branch = prior.head.branch
   ∧ (
-    match result
+    match gave
     | Result.err { etc } → (
       some_moved(prior.refs, each r ∈ `record` · RefMove.point { name = r.0, to = r.1 }, later.refs)
       ∧ (
@@ -126,8 +126,8 @@ rule a_listing_can_take_more_than_its_rules_name_and_never_less must then (
   ∀ rules ∈ list[PathRule] · ∀ p ∈ RepoPath · named_by(rules, p) ⇒ is_listed_by(rules, p)
 )
 
-fn ignored_by(repo: Repo, patterns: RepoPath, result: Result[list[RepoPath], GitError]) → bool = (
-  match result
+fn ignored_by(repo: Repo, patterns: RepoPath, gave: Result[list[RepoPath], GitError]) → bool = (
+  match gave
   | Result.err { etc } → true
   | Result.ok { value = @found } → (
     sorted_paths(found)
@@ -155,9 +155,9 @@ fn snapshot_made(
   prior: Git,
   later: Git,
   local: list[PathRule],
-  result: Result[TreeId, GitError]
+  gave: Result[TreeId, GitError]
 ) → bool = (
-  match result
+  match gave
   | Result.err { etc } → nothing_moved(prior.repo, later.repo)
   | Result.ok { value = @tree } → (
     only_objects_made(prior, later)
@@ -178,9 +178,9 @@ fn untracked_read(
   prior: Git,
   later: Git,
   rules: list[PathRule],
-  result: Result[CheckoutFiles, GitError]
+  gave: Result[CheckoutFiles, GitError]
 ) → bool = (
-  match result
+  match gave
   | Result.err { etc } → nothing_moved(prior.repo, later.repo)
   | Result.ok { value = @read } → (
     only_objects_made(prior, later)
@@ -249,12 +249,12 @@ fn edits_stored(
   prior: Git,
   later: Git,
   edits: Result[Diff, GitError],
-  result: Result[Diff, GitError]
+  gave: Result[Diff, GitError]
 ) → bool = (
-  match result
+  match gave
   | Result.err { etc } → nothing_moved(prior.repo, later.repo)
   | Result.ok { value = @stored } → (
-    result = edits
+    gave = edits
     ∧ (only_objects_made(prior, later) ∨ (stored = {} ∧ later = prior))
     ∧ are_stored(later.repo, stored)
   )
@@ -274,7 +274,7 @@ fn hidden_by(
   prior: Repo,
   later: Repo,
   rules: list[PathRule],
-  result: Result[none, GitError]
+  gave: Result[none, GitError]
 ) → bool = (
   rest_kept(prior, later)
   ∧ refs_and_head_kept(prior, later)
@@ -282,7 +282,7 @@ fn hidden_by(
   ∧ later.index = prior.index
   ∧ later.checkouts = prior.checkouts
   ∧ (
-    match result
+    match gave
     | Result.err { etc } → later.exclude = prior.exclude
     | Result.ok { etc } → (
       later.exclude = excluded(prior.exclude, each r ∈ rules · exclude_line(r.kind))
@@ -298,7 +298,7 @@ fn hidden_by(
   )
 )
 
-fn switched(prior: Repo, later: Repo, branch: BranchName, result: Result[none, GitError]) → bool = (
+fn switched(prior: Repo, later: Repo, branch: BranchName, gave: Result[none, GitError]) → bool = (
   rest_kept(prior, later)
   ∧ (
     ∀ name ∈ sets.keys(prior.refs)
@@ -309,7 +309,7 @@ fn switched(prior: Repo, later: Repo, branch: BranchName, result: Result[none, G
     | none → (
       checkout_kept(prior, later)
       ∧ (
-        result is ok
+        gave is ok
         ⇒ (
           later.head = Head { commit = prior.head.commit, branch }
           ∧ commit_in(later.refs, RefName.branch(branch)) = prior.head.commit
@@ -336,10 +336,10 @@ fn switched(prior: Repo, later: Repo, branch: BranchName, result: Result[none, G
           held_files(prior, head_tree(prior)),
           held_files(prior, tree_of_commit(prior, tip))
         ),
-        result
+        gave
       )
       ∧ (
-        result is ok
+        gave is ok
         ⇒ (
           later.head = Head { commit = tip, branch }
           ∧ (
@@ -364,12 +364,12 @@ fn staged_files_spared(
   prior: Repo,
   later: Repo,
   changes: Diff,
-  result: Result[none, GitError]
+  gave: Result[none, GitError]
 ) → bool = (
   match staged_in_the_way(prior, changes)
   | [] → true
   | @paths → (
-    prior.head.commit ≠ none ⇒ later = prior ∧ result = git_error(Cause.staged_in_the_way { paths })
+    prior.head.commit ≠ none ⇒ later = prior ∧ gave = git_error(Cause.staged_in_the_way { paths })
   )
 )
 
@@ -411,30 +411,30 @@ fn beside(git: Git, dir: path, at: Result[Git, GitError]) → bool = (
   )
 )
 
-fn writer_made(prior: Git, later: Git, claim: Claim, result: Result[GitWriter, GitError]) → bool = (
+fn writer_made(prior: Git, later: Git, claim: Claim, gave: Result[GitWriter, GitError]) → bool = (
   later.repo = prior.repo
   ∧ (
     match claim.root() = prior.at
     | false → (
-      result = git_error(Cause.claim_elsewhere { claimed = claim.root().path })
+      gave = git_error(Cause.claim_elsewhere { claimed = claim.root().path })
       ∧ later.objects = prior.objects
     )
     | true → (
-      match result
+      match gave
       | Result.err { etc } → later.objects = prior.objects
       | Result.ok { value = @writer } → later.objects = Objects.stored ∧ writer.git = later
     )
   )
 )
 
-fn writer_beside(writer: GitWriter, dir: path, result: Result[GitWriter, GitError]) → bool = (
+fn writer_beside(writer: GitWriter, dir: path, gave: Result[GitWriter, GitError]) → bool = (
   match Checkout.holding_of(writer.git.main, dir)
-  | Result.err { error = @why } → result = git_error(Cause.checkout { why })
+  | Result.err { error = @why } → gave = git_error(Cause.checkout { why })
   | Result.ok { value = @found } → (
     match found.root() ≠ writer.git.at ∧ Claimed.held(found.root().path)
-    | true → result = git_error(Cause.claim_elsewhere { claimed = writer.git.at.path })
+    | true → gave = git_error(Cause.claim_elsewhere { claimed = writer.git.at.path })
     | false → (
-      match result
+      match gave
       | Result.err { @error } → error.cause is Cause.store
       | Result.ok { value = @other } → beside(writer.git, dir, Result.ok { value = other.git })
     )
@@ -449,7 +449,7 @@ fn checkout_written(
   dir: path,
   tree: TreeId,
   head: CommitId,
-  result: Result[none, GitError]
+  gave: Result[none, GitError]
 ) → bool = (
   later.objects = prior.objects
   ∧ (dir ∉ sets.keys(prior.repo.checkouts) ⇒ nothing_moved(prior.repo, later.repo))
@@ -458,7 +458,7 @@ fn checkout_written(
     · d ≠ dir ⇒ lookup(later.repo.check_checkouts, d) = lookup(prior.repo.check_checkouts, d)
   )
   ∧ (
-    match result
+    match gave
     | Result.err { etc } → true
     | Result.ok { etc } → (
       tree ∈ sets.keys(prior.repo.trees)
@@ -484,15 +484,15 @@ fn worktree_reset(
   branch: BranchName,
   commit: CommitId,
   local: list[PathRule],
-  result: Result[none, GitError]
+  gave: Result[none, GitError]
 ) → bool = (
   only_worktree_touched(prior, later, dir, branch)
   ∧ (
     dir ∈ sets.keys(prior.repo.checkouts) ∧ ¬ is_own(prior, dir) ∧ Claimed.held(dir)
-    ⇒ result is err ∧ later = prior
+    ⇒ gave is err ∧ later = prior
   )
   ∧ (
-    match result
+    match gave
     | Result.err { etc } → true
     | Result.ok { etc } → (
       commit_in(later.repo.refs, RefName.branch(branch)) = commit
@@ -529,12 +529,12 @@ fn worktree_removed(
   later: Git,
   dir: path,
   branch: BranchName,
-  result: Result[none, GitError]
+  gave: Result[none, GitError]
 ) → bool = (
   only_worktree_touched(prior, later, dir, branch)
-  ∧ (¬ is_own(prior, dir) ∧ Claimed.held(dir) ⇒ result is err ∧ later = prior)
+  ∧ (¬ is_own(prior, dir) ∧ Claimed.held(dir) ⇒ gave is err ∧ later = prior)
   ∧ (
-    match result
+    match gave
     | Result.err { etc } → later.repo.refs = prior.repo.refs
     | Result.ok { etc } → (
       dir ∉ sets.keys(later.repo.linked) ∧ lookup(later.repo.refs, RefName.branch(branch)) = none

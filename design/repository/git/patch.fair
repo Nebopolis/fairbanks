@@ -101,15 +101,15 @@ fn patch_applied(
   later: Git,
   base: TreeId,
   patch: Patch,
-  result: Result[TreeId, GitError]
+  gave: Result[TreeId, GitError]
 ) → bool = (
   match tree_files(prior.repo, base)
-  | Result.err { @error } → result = Result.err { error } ∧ later.repo = prior.repo
+  | Result.err { @error } → gave = Result.err { error } ∧ later.repo = prior.repo
   | Result.ok { value = @files } → (
     match patch_files(patch.text)
     | Result.err { etc } → false
     | Result.ok { value = @patched } → (
-      match result
+      match gave
       | Result.err { etc } → nothing_moved(prior.repo, later.repo)
       | Result.ok { value = @tree } → (
         only_objects_made(prior, later)
@@ -135,14 +135,14 @@ fn own_patch_applied(
   later: Repo,
   base: TreeId,
   patch: Patch,
-  result: Result[TreeId, GitError]
+  gave: Result[TreeId, GitError]
 ) → bool = (
   ∀ to ∈ sets.keys(repo.trees)
   · (
     base ∈ sets.keys(repo.trees)
     ∧ patch.text = patch_text(changes_between(held_files(repo, base), held_files(repo, to), true))
     ⇒ (
-      match result
+      match gave
       | Result.ok { value = @tree } → lookup(later.trees, tree) = lookup(repo.trees, to)
       | Result.err { @error } → ¬ (error.cause is Cause.patch_refused)
     )

@@ -177,7 +177,7 @@ fn outside_type(
   )
 }
 
-fn result_node → NodePath = NodePath { steps = ["outside", "std", "result"] }
+fn result_node → NodePath = NodePath { steps = ["outside", "std", "outcome"] }
 
 fn core_type(n: text, args: list[MadeType]) → MadeType = MadeType.named {
   path = NodePath { steps = [n] },
@@ -272,8 +272,8 @@ fn is_check(ty: RustType?) → bool = (
   | _ → false
 )
 
-fn given_type(result: RustType?, acts: bool, place: TypeAt) → MadeType? = (
-  match result
+fn given_type(gave: RustType?, acts: bool, place: TypeAt) → MadeType? = (
+  match gave
   | none → none
   | @ty ∈ RustType → (
     match ¬ acts ∧ is_check(ty) | true → none | false → made_type(ty, slot(place, "result"))

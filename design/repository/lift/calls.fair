@@ -62,7 +62,7 @@ fn reached_calls(r: Reading, homes: map[ItemKey, Home], from: ItemKey) → list[
 )
 
 fn ok_result(r: Reading, from: ItemKey) → bool = (
-  match shape_of(r, from) | ShapeRead.fn_ { @result, etc } → is_result(result) | _ → false
+  match shape_of(r, from) | ShapeRead.fn_ { result = @gave, etc } → is_result(gave) | _ → false
 )
 
 fn read_calls(r: Reading, homes: map[ItemKey, Home], from: ItemKey) → list[StatedCall] = (

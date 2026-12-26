@@ -467,20 +467,15 @@ fn refs_and_head_kept(prior: Repo, later: Repo) → bool = (
   later.refs = prior.refs ∧ later.head = prior.head
 )
 
-fn land_made(
-  prior: Repo,
-  later: Repo,
-  land: Land,
-  result: Result[Landing[none], GitError]
-) → bool = (
+fn land_made(prior: Repo, later: Repo, land: Land, gave: Result[Landing[none], GitError]) → bool = (
   rest_kept(prior, later)
   ∧ no_edit_lost(prior, later, land)
   ∧ (
     prior.head.commit = land.onto ∧ land.change ∉ sets.keys(prior.commits)
-    ⇒ ¬ (result is Result.ok { value = Landing.landed { etc } })
+    ⇒ ¬ (gave is Result.ok { value = Landing.landed { etc } })
   )
   ∧ (
-    match result
+    match gave
     | Result.err { etc } → land_failed(prior, later, land)
     | Result.ok { value = @end } → (
       (end is Landing.stale ∨ end is Landing.refused ⇒ refs_and_head_kept(prior, later))
@@ -590,7 +585,7 @@ fn land_undone(
   change: TreeId,
   onto: CommitId,
   files: list[FileMove],
-  result: Result[Refusal?, GitError]
+  gave: Result[Refusal?, GitError]
 ) → bool = (
   refs_and_head_kept(prior, later)
   ∧ rest_kept(prior, later)
@@ -603,7 +598,7 @@ fn land_undone(
     half_moved(prior, held_files(prior, change), held_files(prior, tree_of_commit(prior, onto)))
   )
   ∧ (
-    match result
+    match gave
     | Result.err { etc } → true
     | Result.ok { value = @refusal } → (
       match refusal

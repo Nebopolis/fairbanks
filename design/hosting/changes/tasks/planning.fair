@@ -648,8 +648,8 @@ fn plans_its_edits(ask: PlanAsk, works: Works, p: Plan, tasks: NewTasks) = (
   )
 )
 
-fn made_by(result: Result[(Plan, NewTasks), ScheduleError]) → list[(Plan, NewTasks)] = (
-  match result | Result.err { etc } → [] | Result.ok { @value } → [value]
+fn made_by(gave: Result[(Plan, NewTasks), ScheduleError]) → list[(Plan, NewTasks)] = (
+  match gave | Result.err { etc } → [] | Result.ok { @value } → [value]
 )
 
 section the_tiles_a_plan_settles

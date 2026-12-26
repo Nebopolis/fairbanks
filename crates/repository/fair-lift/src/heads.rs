@@ -10,10 +10,13 @@ use fair_base::{FolderPath, Name, NodePath};
 use fair_code::ItemKey;
 
 use crate::layout::Home;
-use crate::writer::{EffectSlot, WrittenEffect, word};
+use crate::writer::{EffectSlot, WORDS, WrittenEffect, word};
 
 /// The receiver's name, which a call of an op on it starts with.
-static THIS: Name = fair_base::fixed!(Name, "this");
+static OWN: Name = fair_base::fixed!(Name, "own");
+
+/// The name of a parameter whose own is no word.
+static ARG: Name = fair_base::fixed!(Name, "arg");
 
 /// How a node of `from` names the node `name` of `folder`: bare in its own
 /// folder, else by its folder's path in the design folder.
@@ -41,8 +44,8 @@ pub(crate) enum SelfParam {
     Absent,
     /// It takes one, which its line does not write.
     Unwritten,
-    /// Its line writes it, starting from `this`.
-    This,
+    /// Its line writes it, starting from `own`.
+    Own,
 }
 
 /// How a resolved `Params` holds its `self` parameter.
@@ -103,12 +106,12 @@ impl Heads {
     }
 
     /// The names an effect at `home` gives its parameters: its receiver where
-    /// `receiver` says its line writes `self` (starting from `this`), then
+    /// `receiver` says its line writes `self` (starting from `own`), then
     /// each other one's `own` name, or `p` and its place among them where it
-    /// has none, or `input` where it is no word, each with a `_` added while
-    /// a call from `home`'s folder starts with it or another bare name of the
-    /// effect already holds it. `bare` holds any fixed bare names in scope
-    /// (such as a provider's field names).
+    /// has none, or `arg` where it is no word, each with a `_` added while
+    /// a call from `home`'s folder starts with it, it is a word of the
+    /// language, or another bare name of the effect already holds it. `bare`
+    /// holds any fixed bare names in scope (such as a provider's field names).
     pub(crate) fn params(
         &self,
         home: &Home,
@@ -118,7 +121,7 @@ impl Heads {
     ) -> Params {
         let heads = self.heads.get(&home.folder);
         let bare: BTreeSet<Name> = bare.into_iter().collect();
-        let mut taken = bare.clone();
+        let mut taken: BTreeSet<Name> = bare.iter().chain(&WORDS).cloned().collect();
         let collides = |text: &str, taken: &BTreeSet<Name>| {
             word(text).is_some_and(|name| {
                 taken.contains(&name) || heads.is_some_and(|heads| heads.contains(&name))
@@ -127,28 +130,28 @@ impl Heads {
         let receiver = match receiver {
             SelfParam::Absent => ReceiverParam::Absent,
             SelfParam::Unwritten => ReceiverParam::Unwritten,
-            SelfParam::This => {
-                let mut slot = THIS.as_str().to_owned();
+            SelfParam::Own => {
+                let mut slot = OWN.as_str().to_owned();
                 while collides(&slot, &taken) {
                     slot.push('_');
                 }
-                let name = word(&slot).unwrap_or_else(|| THIS.clone());
+                let name = word(&slot).unwrap_or_else(|| OWN.clone());
                 taken.insert(name.clone());
                 ReceiverParam::Written(name)
             }
         };
-        taken.insert(THIS.clone());
+        taken.insert(OWN.clone());
         let others = own
             .enumerate()
             .map(|(at, own)| {
                 let mut slot = own.unwrap_or_else(|| format!("p{at}"));
                 if word(&slot).is_none() {
-                    "input".clone_into(&mut slot);
+                    ARG.as_str().clone_into(&mut slot);
                 }
                 while collides(&slot, &taken) {
                     slot.push('_');
                 }
-                let name = word(&slot).unwrap_or(fair_base::fixed!(Name, "input"));
+                let name = word(&slot).unwrap_or_else(|| ARG.clone());
                 taken.insert(name.clone());
                 Param { slot, name }
             })
@@ -199,7 +202,7 @@ impl SelfParam {
     /// It as its line writes it, where it is a `self` the line does not write
     /// yet.
     pub(crate) fn written(self) -> Option<SelfParam> {
-        (self == SelfParam::Unwritten).then_some(SelfParam::This)
+        (self == SelfParam::Unwritten).then_some(SelfParam::Own)
     }
 }
 
@@ -285,10 +288,10 @@ mod tests {
     }
 
     #[test]
-    fn params_avoids_this_input_fallback_and_provider_bare_names() {
+    fn params_avoid_call_heads_words_and_provider_bare_names() {
         let app_home = home(&["app"], "run");
-        let this_callee = key("this/src/lib.rs", "go");
-        let input_callee = key("input/src/lib.rs", "check");
+        let own_callee = key("own/src/lib.rs", "go");
+        let arg_callee = key("arg/src/lib.rs", "check");
         let store_callee = key("store/src/lib.rs", "save");
         let caller = key("app/src/lib.rs", "run");
         let heads = Heads::of(BTreeMap::from([
@@ -297,16 +300,16 @@ mod tests {
                 (app_home.folder.clone(), app_home.name.clone()),
             ),
             (
-                this_callee.clone(),
+                own_callee.clone(),
                 (
-                    FolderPath::of([fair_base::fixed!(Name, "this")]),
+                    FolderPath::of([fair_base::fixed!(Name, "own")]),
                     fair_base::fixed!(Name, "go"),
                 ),
             ),
             (
-                input_callee.clone(),
+                arg_callee.clone(),
                 (
-                    FolderPath::of([fair_base::fixed!(Name, "input")]),
+                    FolderPath::of([fair_base::fixed!(Name, "arg")]),
                     fair_base::fixed!(Name, "check"),
                 ),
             ),
@@ -318,15 +321,15 @@ mod tests {
                 ),
             ),
         ]));
-        // `this` receiver, explicit `input`, non-word fallback (which maps to `input`), and a provider bare field `store`.
+        // The receiver `own`, a word of the language, a name that is no word (which maps to `arg`), and a provider bare field `store`.
         let params = heads.params(
             &app_home,
-            SelfParam::This,
+            SelfParam::Own,
             [Some("input".to_owned()), Some("123".to_owned())].into_iter(),
             [fair_base::fixed!(Name, "store")],
         );
         let written: Vec<&str> = params.written().map(Name::as_str).collect();
-        assert_eq!(written, ["this_", "input_", "input__"]);
+        assert_eq!(written, ["own_", "input_", "arg_"]);
 
         let kinds = Kinds::new(Vec::new()).unwrap();
         let std = Std::load(&Declarations::new(kinds, Vec::new()).unwrap()).unwrap();
@@ -340,15 +343,15 @@ mod tests {
             Vec::new(),
         );
         let effect = writer.effect(caller, made, params);
-        // Calls whose heads are `this` and `input` stand because params renamed past them;
+        // Calls whose heads are `own` and `arg` stand because params renamed past them;
         // `store` is a fixed bare field name, so `store.save` is hidden and omitted.
         let resolved = heads
             .calls(
                 &effect,
-                [&this_callee, &input_callee, &store_callee].into_iter(),
+                [&own_callee, &arg_callee, &store_callee].into_iter(),
             )
             .unwrap();
         let paths: Vec<String> = resolved.paths.iter().map(ToString::to_string).collect();
-        assert_eq!(paths, ["this.go", "input.check"]);
+        assert_eq!(paths, ["own.go", "arg.check"]);
     }
 }
