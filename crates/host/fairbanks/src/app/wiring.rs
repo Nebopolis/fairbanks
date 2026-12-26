@@ -77,7 +77,9 @@ impl SessionSide for LocalSessionSide {
     }
 
     fn deliver(&self, _line: &str) -> Result<(), AgentError> {
-        Ok(())
+        Err(AgentError::runtime(fair_base::said!(
+            "this session has no channel that takes a feed line"
+        )))
     }
 }
 
@@ -112,4 +114,15 @@ pub(crate) fn plugin(jobs: Arc<Jobs>, runtime: Arc<dyn SessionSide>) -> Plugin {
         ),
     )
     .with_inline_result_chars(BRIEF_INLINE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_session_with_no_channel_refuses_a_feed_line() {
+        let side = LocalSessionSide { session: None };
+        assert!(side.deliver("c3 landed").is_err());
+    }
 }
