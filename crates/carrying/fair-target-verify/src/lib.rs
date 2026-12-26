@@ -1,7 +1,6 @@
 //! The unified bidirectional verification target (`deliver.verify`):
 //!
-//! - Layer 1 (`oracle`): deterministic `.fair` -> `.tla`/`.cfg` lowering, explicit-state
-//!   model checking (built-in pure-Rust BFS plus optional TLC oracle), `fair-interp`
+//! - Layer 1 (`oracle`): `fair-interp`
 //!   concrete `# fair-vectors 1` specs, `# fair-negative 1` rejection specs,
 //!   `# fair-boundaries 1` call and dependency boundary rules checked over `fair-code`,
 //!   `.fair` surface/opacity and production hygiene checks, and bidirectional
@@ -21,6 +20,9 @@ mod accepted;
 mod accounted;
 /// Layer 2 (`adapters`): thin verification harnesses and deterministic output judges.
 mod adapters;
+/// The design the tests judge traces of.
+#[cfg(test)]
+mod door;
 /// Layer 1 (`oracle`): deterministic oracle generation and upward `.fair` verification gate.
 mod oracle;
 /// Verification-scope probe layer and re-exported probe runner/table helpers from `fair-model`.
@@ -34,13 +36,11 @@ mod verdict;
 
 pub use accounted::{NoAccount, SortedScopes, sort_statements};
 pub use fair_model::{
-    BuiltinChecker, CheckOutcome, Cut, LoweredMachine, MachineTraceCoverage, ModelChecker,
-    PROBES_VERSION, ProbeCoverage, ProbeObservation, ProbeRow, ProbeSpec, ProbeStatus, ProbeTable,
-    ProductOutcome, ProductStep, SIZES_VERSION, SizeRow, TRACE_VERSION, TableError, TlcChecker,
-    TraceEvent, TraceFieldValue, TraceFileFault, TraceMismatch, TraceMismatchKind, TraceReport,
-    TraceStep, carry_back_observations, check_design, check_interacting_products, check_product,
-    covering_traces, emit_lowered, format_jsonl_trace, load_probes_dir, lower_design,
-    lower_machine, probe_coverage, read_probes_table, read_sizes_table, run_probe, run_probes_dir,
+    CoveringTraces, MachineTraceCoverage, PROBES_VERSION, ProbeCoverage, ProbeObservation,
+    ProbeRow, ProbeSpec, ProbeStatus, ProbeTable, SIZES_VERSION, SizeRow, TRACE_VERSION,
+    TableError, TraceEvent, TraceFieldValue, TraceFileFault, TraceMismatch, TraceMismatchKind,
+    TraceReport, carry_back_observations, covering_traces, format_jsonl_trace, load_probes_dir,
+    probe_coverage, read_probes_table, read_sizes_table, run_probe, run_probes_dir,
     uncovered_reachable, verify_jsonl_trace, verify_jsonl_trace_file,
     verify_jsonl_trace_file_report, verify_jsonl_trace_report, write_jsonl_trace_file,
     write_probes_table, write_sizes_table,
@@ -61,7 +61,7 @@ pub use suite::{
 pub use target::{Verify, VerifyFinding};
 pub use verdict::{
     VerifyVerdict, back_disagreement_verdict, boundary_verdict, fault_verdict, hygiene_verdict,
-    negative_verdict, obligation_verdict, outcome_verdicts, surface_mismatch_verdict,
-    surface_verdict, trace_verdicts, uncovered_verdicts, vector_verdict, verify_dangling_verdict,
+    negative_verdict, obligation_verdict, surface_mismatch_verdict, surface_verdict,
+    trace_verdicts, uncovered_verdicts, vector_verdict, verify_dangling_verdict,
     verify_uncovered_verdict,
 };

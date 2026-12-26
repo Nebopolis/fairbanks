@@ -287,7 +287,14 @@ fn an_argument_that_matches_nothing_in_the_design_is_refused() {
             &["design", "verify", "design", "--traces", "empty.jsonl"],
             "no trace event in empty.jsonl",
         ),
-        (&["design", "verify", "still"], "declares no state machine"),
+        (
+            &["design", "verify", "still", "--witnesses", "all.jsonl"],
+            "declares no state machine",
+        ),
+        (
+            &["design", "verify", "design"],
+            "needs --traces, --witnesses, --probes or --emit",
+        ),
         (
             &["design", "verify", "design", "--require-coverage"],
             "--require-coverage",
@@ -298,9 +305,10 @@ fn an_argument_that_matches_nothing_in_the_design_is_refused() {
     }
     // A file the tree holds with no tie, and a design with a machine, are answers.
     assert!(run(&["design", "code_ties", "design", "src/lib.rs"], &real).0);
-    let (passed, printed) = run(&["design", "verify", "design"], &real);
+    let witnesses = ["design", "verify", "design", "--witnesses", "all.jsonl"];
+    let (passed, printed) = run(&witnesses, &real);
     assert!(
-        passed && printed.contains("checked 1 machines in 1 .fair files"),
+        passed && printed.contains("covering witness events into all.jsonl"),
         "{printed}"
     );
 }
@@ -321,19 +329,6 @@ fn a_verify_counts_the_ways_a_trace_departs_apart_from_the_lines_it_cannot_read(
     );
     let said = "[trace] steps.jsonl: departs from the design in 1 ways, and 1 lines are no step";
     assert!(!passed && printed.contains(said), "{printed}");
-}
-
-#[test]
-fn a_verify_that_asks_tlc_fails_where_tlc_does_not_run() {
-    let scratch = folders();
-    let mut verify = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
-    verify
-        .args(["design", "verify", "real/design", "--tlc"])
-        .current_dir(scratch.path())
-        .env("PATH", scratch.path().join("empty"));
-    let ran = Processes.wait(Run::new(verify, BOUND)).unwrap();
-    let said = ran.printed().err().to_string();
-    assert!(!ran.succeeded() && said.contains("TLC"), "{said}");
 }
 
 #[cfg(target_os = "linux")]
@@ -375,41 +370,5 @@ fn a_name_that_stands_in_a_file_left_out_is_refused_with_that_file() {
             !passed && printed.contains("two.fair"),
             "{args:?}: {printed}"
         );
-    }
-}
-
-/// `machines` machines over one event enum, each stepping through eight states of its own on its own event.
-fn stepping(machines: usize) -> String {
-    let events: Vec<String> = (0..machines).map(|m| format!("step{m}")).collect();
-    let mut design = vec![format!("# fair 1.0\nenum ev = {}\n", events.join(" | "))];
-    for m in 0..machines {
-        let states: Vec<String> = (0..8).map(|n| format!("s{m}_{n}")).collect();
-        design.push(format!(
-            "enum st{m} = {}\nrecord item{m} {{ state: st{m} }}\nvar it{m}: item{m}\nmachine m{m} over it{m}.state on ev initial s{m}_0\n",
-            states.join(" | ")
-        ));
-        for (n, from) in states.iter().enumerate() {
-            for (nth, event) in events.iter().enumerate() {
-                let to = if nth == m { &states[(n + 1) % 8] } else { from };
-                design.push(format!("  {from} on {event} → {to}\n"));
-            }
-        }
-    }
-    design.concat()
-}
-
-#[test]
-fn a_joint_search_stopped_at_its_limit_does_not_pass() {
-    let scratch = folders();
-    // Eight states to the power of six pass the limit, and to the power of two do not.
-    for (machines, whole) in [(2, true), (6, false)] {
-        let dir = format!("of{machines}");
-        write(
-            &scratch.path().join(&dir).join("project.fair"),
-            &stepping(machines),
-        );
-        let (passed, printed) = run(&["design", "verify", &dir, "--product"], scratch.path());
-        assert_eq!(passed, whole, "{printed}");
-        assert_eq!(printed.contains("stopped at"), !whole, "{printed}");
     }
 }

@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use fair_lang::MachineTransition;
+use fair_base::{NodeKey, NodePath, PartKey};
+use fair_lang::{Design, MachineSpec, MachineTransition};
 use fair_model::{
-    CheckOutcome, LoweredMachine, MAX_FIELD_BFS_STATES, MAX_MOVE_SUCCESSORS, TraceFileFault,
-    TraceMismatch, TraceMismatchKind, TraceReport, TraceStep, uncovered_reachable,
+    TraceFileFault, TraceMismatch, TraceMismatchKind, TraceReport, uncovered_reachable,
 };
 
 use crate::target::VerifyFinding;
@@ -66,87 +66,12 @@ impl fmt::Display for VerifyVerdict {
     }
 }
 
-/// The way `trace` takes, and nothing for a finding of TLC, which has none.
-fn via(trace: &[TraceStep]) -> String {
-    let steps: Vec<_> = (trace.iter())
-        .map(|s| format!("{}({})", s.state, s.event))
-        .collect();
-    if steps.is_empty() {
-        String::new()
-    } else {
-        format!(" via {}", steps.join(" -> "))
-    }
-}
-
-/// The finding an outcome of checking `machine` states: `violation` or `deadlock`, the `unchecked` gap of a search a bound cut, a finding it did not decide or a checker that could not run, and none for a whole pass.
+/// The findings of `report`, which judged a trace of machines of `design`, named by its `source` (a file or an adapter), by the first line of each: a `trace_mismatch` for each way its steps depart from their machines, at however many steps, and a `trace_unread` for each line that is no step of one.
 #[must_use]
-pub fn outcome_verdicts(machine: &LoweredMachine, outcome: &CheckOutcome) -> Vec<VerifyVerdict> {
-    let name = &machine.source_name;
-    let (finding, subject, text) = match outcome {
-        CheckOutcome::Passed { cut: Some(cut), .. } => {
-            let states = cut.states().then(|| {
-                format!(
-                    "the bound of {MAX_FIELD_BFS_STATES} states, so the states past the first {MAX_FIELD_BFS_STATES} it reached, and the moves from them, were not searched"
-                )
-            });
-            let successors = cut.successors().then(|| {
-                format!(
-                    "the bound of {MAX_MOVE_SUCCESSORS} successors of one move, so a move's successors past its first {MAX_MOVE_SUCCESSORS}, and the states only they reach, were not searched"
-                )
-            });
-            let reached = [states, successors]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join("; and ");
-            (
-                VerifyFinding::Unchecked,
-                format!("machine:unchecked:{name}"),
-                format!(
-                    "{name}: the tool did not check the whole machine: its search reached {reached}; a gap in the tool, not a fault of the design"
-                ),
-            )
-        }
-        CheckOutcome::Unavailable { reason } => (
-            VerifyFinding::Unchecked,
-            format!("machine:unchecked:{name}"),
-            format!(
-                "{name}: the tool did not check the machine, since its model checker could not run ({reason}), so none of its states were searched; a gap in the tool, not a fault of the design"
-            ),
-        ),
-        CheckOutcome::Undecided { found, trace } => (
-            VerifyFinding::Unchecked,
-            format!("machine:unchecked:{name}"),
-            format!(
-                "{name}: the tool did not decide a finding, {found}{}: it comes only through what the model does not read whole, and the design's own check decides it; a gap in the tool, not a fault of the design",
-                via(trace)
-            ),
-        ),
-        CheckOutcome::Deadlock { state, trace } => (
-            VerifyFinding::Deadlock,
-            format!("deadlock:{name}:{state}"),
-            format!("DEADLOCK at `{state}`{}", via(trace)),
-        ),
-        CheckOutcome::Violation { property, trace } => (
-            VerifyFinding::Violation,
-            format!("violation:{name}:{property}"),
-            format!("VIOLATION `{property}`{}", via(trace)),
-        ),
-        CheckOutcome::Passed { cut: None, .. } => return Vec::new(),
-    };
-    vec![VerifyVerdict::new(finding, text).with_subject(subject)]
-}
-
-/// The findings of `report`, which judged a trace of `machines`, named by its `source` (a file or an adapter), by the first line of each: a `trace_mismatch` for each way its steps depart from their machines, at however many steps, and a `trace_unread` for each line that is no step of one.
-#[must_use]
-pub fn trace_verdicts(
-    source: &str,
-    machines: &[LoweredMachine],
-    report: &TraceReport,
-) -> Vec<VerifyVerdict> {
+pub fn trace_verdicts(source: &str, design: &Design, report: &TraceReport) -> Vec<VerifyVerdict> {
     let mut found: BTreeMap<String, (VerifyFinding, &TraceMismatch, usize)> = BTreeMap::new();
     for mismatch in &report.mismatches {
-        let (finding, subject) = match departure(machines, mismatch) {
+        let (finding, subject) = match departure(design, mismatch) {
             Some(departs) => (
                 VerifyFinding::TraceMismatch,
                 format!("trace:{source}:{departs}"),
@@ -173,8 +98,8 @@ pub fn trace_verdicts(
         .collect()
 }
 
-/// What tells the step of `mismatch` from every other that departs: its machine as the design has it now, its state and event, and what departs there; none where it is no step of a machine. Its line and the values it holds say nothing, since a recording made again moves both.
-fn departure(machines: &[LoweredMachine], mismatch: &TraceMismatch) -> Option<String> {
+/// What tells the step of `mismatch` from every other that departs: its machine as the design has it now where the design gives it a key, its state and event, and what departs there; none where it is no step of a machine. Its line and the values it holds say nothing, since a recording made again moves both.
+fn departure(design: &Design, mismatch: &TraceMismatch) -> Option<String> {
     let step = mismatch.step.as_ref()?;
     let what = match &mismatch.kind {
         TraceMismatchKind::VersionMismatch
@@ -188,13 +113,42 @@ fn departure(machines: &[LoweredMachine], mismatch: &TraceMismatch) -> Option<St
         TraceMismatchKind::WrongField { field, .. } => format!("field {field}"),
         TraceMismatchKind::UnmodeledAction { action } => format!("action {action}"),
     };
-    let machine = machines.iter().find(|m| m.source_name == step.machine)?;
-    let mut design = fair_base::Digest::of(machine.tla.as_bytes()).to_string();
-    design.truncate(DESIGN_DIGITS);
+    let machine = step.machine.parse::<NodePath>().ok();
+    let keyed = machine.and_then(|path| design.selected(&path));
+    let mut form = keyed.map_or_else(String::new, |(key, _)| form_of(design, key));
+    form.truncate(DESIGN_DIGITS);
     Some(format!(
-        "{}@{design}:{}:{}:{what}",
+        "{}@{form}:{}:{}:{what}",
         step.machine, step.state, step.event
     ))
+}
+
+/// A digest of the node `key` of `design` with each node inside it, and of each they read, with
+/// those inside that one, and so on.
+fn form_of(design: &Design, key: NodeKey) -> String {
+    let mut read = BTreeSet::new();
+    let mut next = vec![key];
+    while let Some(at) = next.pop() {
+        for one in design.under(at) {
+            if read.insert(one) {
+                next.extend(named_by(design, one));
+            }
+        }
+    }
+    let each = read.iter().filter_map(|key| {
+        let part = design.part(&PartKey::Section(*key))?;
+        Some(format!("{key} {}\n", part.digest))
+    });
+    fair_base::Digest::of(each.collect::<String>().as_bytes()).to_string()
+}
+
+/// Each node the own lines of `key` name, the innermost where one is inside another.
+fn named_by(design: &Design, key: NodeKey) -> Vec<NodeKey> {
+    let named: BTreeSet<NodeKey> = design.reads_and_ancestors(key).collect();
+    let holds_another =
+        |outer: NodeKey| (named.iter()).any(|one| *one != outer && design.declared_in(*one, outer));
+    let each = named.iter().copied();
+    each.filter(|one| !holds_another(*one)).collect()
 }
 
 /// How many digits of a machine's digest tell one form of its design from another.
@@ -209,12 +163,13 @@ pub fn fault_verdict(source: &str, fault: &TraceFileFault) -> VerifyVerdict {
 
 /// The `uncovered_transition` finding of each reachable transition of `machine` that no trace of `reports` covers, but one on a state and event at which a step departs, and those only it leads to: no recording covers them until what is wrong there is found.
 #[must_use]
-pub fn uncovered_verdicts(machine: &LoweredMachine, reports: &[TraceReport]) -> Vec<VerifyVerdict> {
+pub fn uncovered_verdicts(machine: &MachineSpec, reports: &[TraceReport]) -> Vec<VerifyVerdict> {
     let leaf = |event: &str| event.rsplit('.').next().map(str::to_owned);
+    let name = machine.name.to_string();
     let departed: BTreeSet<_> = (reports.iter())
         .flat_map(|report| &report.mismatches)
         .filter_map(|mismatch| mismatch.step.as_ref())
-        .filter(|step| step.machine == machine.source_name)
+        .filter(|step| step.machine == name)
         .map(|step| (step.state.clone(), leaf(&step.event)))
         .collect();
     let mut covered = machine.clone();
@@ -224,17 +179,17 @@ pub fn uncovered_verdicts(machine: &LoweredMachine, reports: &[TraceReport]) -> 
         .collect()
 }
 
-fn uncovered_verdict(machine: &LoweredMachine, transition: &MachineTransition) -> VerifyVerdict {
+fn uncovered_verdict(machine: &MachineSpec, transition: &MachineTransition) -> VerifyVerdict {
     VerifyVerdict::new(
         VerifyFinding::UncoveredTransition,
         format!(
             "{}: no trace covers the transition `{} --[{}]--> {}`",
-            machine.source_name, transition.from, transition.event, transition.to
+            machine.name, transition.from, transition.event, transition.to
         ),
     )
     .with_subject(format!(
         "uncovered:{}:{}:{}:{}",
-        machine.source_name, transition.from, transition.event, transition.to
+        machine.name, transition.from, transition.event, transition.to
     ))
 }
 
@@ -312,141 +267,34 @@ pub(crate) fn coverage_missing_verdict(text: String) -> VerifyVerdict {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
-    use fair_base::NodePath;
-    use fair_lang::{MachineSpec, MachineTransition};
+    use fair_model::verify_jsonl_trace_report;
 
     use super::*;
-    use fair_model::{BuiltinChecker, ModelChecker as _, lower_machine, verify_jsonl_trace_report};
-
-    fn step(from: &str, event: &str, to: &str) -> MachineTransition {
-        MachineTransition {
-            from: from.into(),
-            event: event.into(),
-            to: to.into(),
-            guarded: false,
-            calls: Vec::new(),
-            guard_expr: None,
-            binds: true,
-            field_updates: BTreeMap::new(),
-            reads: Vec::new(),
-            lost_updates: Vec::new(),
-            guard_whole: true,
-        }
-    }
-
-    /// A door that opens and closes, plus a `lock` move into `locked`, which `terminal` may or may not mark as an end.
-    fn door(terminal: &[&str]) -> LoweredMachine {
-        lower_machine(&MachineSpec {
-            name: "door.life"
-                .parse::<NodePath>()
-                .unwrap_or_else(|_| unreachable!()),
-            component: None,
-            refines: None,
-            phase_field: None,
-            state_fields: Vec::new(),
-            finite_fields: Vec::new(),
-            inputs: Vec::new(),
-            within: Vec::new(),
-            within_whole: true,
-            states: vec!["closed".into(), "open".into(), "locked".into()],
-            initial: vec!["closed".into()],
-            terminal: terminal.iter().map(|s| (*s).to_owned()).collect(),
-            events: vec!["open".into(), "close".into(), "lock".into()],
-            transitions: vec![
-                step("closed", "open", "open"),
-                step("open", "close", "closed"),
-                step("closed", "lock", "locked"),
-            ],
-            rules: Vec::new(),
-            invariants: Vec::new(),
-            refusals: Vec::new(),
-            exits: Vec::new(),
-            pairs: Vec::new(),
-            losses: Vec::new(),
-            unstated: Vec::new(),
-        })
-    }
+    use crate::door::{door, door_with, machine_of};
 
     fn trace(lines: &[&str]) -> TraceReport {
         let text = format!("# fair-trace 1\n{}\n", lines.join("\n"));
-        verify_jsonl_trace_report(&[door(&["locked"])], &text)
+        verify_jsonl_trace_report(&door().judge(|_| true), &text)
     }
 
     /// The findings of a trace of `lines` that `source` made.
     fn traced(source: &str, lines: &[&str]) -> Vec<VerifyVerdict> {
-        trace_verdicts(source, &[door(&["locked"])], &trace(lines))
+        trace_verdicts(source, &door(), &trace(lines))
     }
 
     fn uncovered(reports: &[TraceReport]) -> Vec<VerifyVerdict> {
-        uncovered_verdicts(&door(&["locked"]), reports)
+        uncovered_verdicts(&machine_of(&door()), reports)
     }
 
-    const OPEN: &str =
-        r#"{"machine":"door.life","instance":"d","state":"closed","event":"open","next":"open"}"#;
+    const OPEN: &str = r#"{"machine":"door.life","instance":"d","state":"closed","event":"unlatch","next":"open"}"#;
     const CLOSE: &str =
-        r#"{"machine":"door.life","instance":"d","state":"open","event":"close","next":"closed"}"#;
+        r#"{"machine":"door.life","instance":"d","state":"open","event":"shut","next":"closed"}"#;
     const LOCK: &str =
         r#"{"machine":"door.life","instance":"d","state":"closed","event":"lock","next":"locked"}"#;
 
     #[test]
-    fn a_door_that_can_lock_for_good_without_an_end_state_deadlocks() {
-        let machine = door(&[]);
-        let outcome = BuiltinChecker.check(&machine);
-        let verdicts = outcome_verdicts(&machine, &outcome);
-        assert_eq!(verdicts.len(), 1);
-        assert_eq!(verdicts[0].finding, VerifyFinding::Deadlock);
-        assert_eq!(
-            verdicts[0].subject.as_deref(),
-            Some("deadlock:door.life:locked")
-        );
-
-        let violation = outcome_verdicts(
-            &machine,
-            &CheckOutcome::Violation {
-                property: "safe".into(),
-                trace: Vec::new(),
-            },
-        );
-        assert_eq!(
-            violation[0].subject.as_deref(),
-            Some("violation:door.life:safe")
-        );
-    }
-
-    #[test]
-    fn a_machine_whose_checker_could_not_run_is_a_gap() {
-        let machine = door(&["locked"]);
-        let outcome = CheckOutcome::Unavailable {
-            reason: "no tlc".into(),
-        };
-        let verdicts = outcome_verdicts(&machine, &outcome);
-        assert_eq!(verdicts.len(), 1);
-        assert_eq!(verdicts[0].finding, VerifyFinding::Unchecked);
-        assert!(verdicts[0].to_string().contains("door.life"));
-    }
-
-    #[test]
-    fn a_door_that_may_lock_behind_a_guard_the_model_does_not_read_is_a_gap() {
-        let mut machine = door(&[]);
-        machine.transitions[2].guard_whole = false;
-        let outcome = BuiltinChecker.check(&machine);
-        let verdicts = outcome_verdicts(&machine, &outcome);
-        assert_eq!(verdicts.len(), 1);
-        assert_eq!(verdicts[0].finding, VerifyFinding::Unchecked);
-        assert!(
-            verdicts[0]
-                .to_string()
-                .contains("deadlock at `locked` via closed(INIT) -> locked(lock)"),
-            "{}",
-            verdicts[0]
-        );
-    }
-
-    #[test]
     fn a_trace_that_opens_a_locked_door_is_a_mismatch() {
-        let open_locked = r#"{"machine":"door.life","instance":"d","state":"locked","event":"open","next":"open"}"#;
+        let open_locked = r#"{"machine":"door.life","instance":"d","state":"locked","event":"unlatch","next":"open"}"#;
         let verdicts = traced("adapters/door.sh", &[LOCK, open_locked]);
         assert_eq!(verdicts.len(), 1);
         assert_eq!(verdicts[0].finding, VerifyFinding::TraceMismatch);
@@ -494,9 +342,14 @@ mod tests {
         let (other, _) = subjects(&[OPEN, &forced("d", "lock", "closed")]);
         assert_ne!(other, once);
 
-        // The same step once the design of its machine changed.
-        let changed = trace_verdicts("door.sh", &[door(&[])], &trace(&[OPEN, &locks]));
-        assert_ne!(changed[0].subject(), Some(subject.as_str()));
+        // The same step once the design of its machine, or of what a step of it does, changed.
+        let of = |design: &Design| {
+            let verdicts = trace_verdicts("door.sh", design, &trace(&[OPEN, &locks]));
+            verdicts[0].subject().unwrap().to_owned()
+        };
+        assert_eq!(of(&door()), *subject);
+        assert_ne!(of(&door_with(" terminal locked", "")), *subject);
+        assert_ne!(of(&door_with("then bolted'", "then ¬ bolted'")), *subject);
     }
 
     #[test]
@@ -519,7 +372,7 @@ mod tests {
         assert!(
             verdicts[0]
                 .to_string()
-                .contains("closed --[lock]--> locked")
+                .contains("closed --[door.ev.lock]--> locked")
         );
 
         let with_lock = trace(&[OPEN, CLOSE, LOCK]);
@@ -532,7 +385,7 @@ mod tests {
         let verdicts = uncovered(&[trace(&[&stays])]);
         let said: Vec<String> = verdicts.iter().map(ToString::to_string).collect();
         assert!(
-            matches!(said.as_slice(), [lock] if lock.contains("closed --[lock]--> locked")),
+            matches!(said.as_slice(), [lock] if lock.contains("closed --[door.ev.lock]--> locked")),
             "{said:?}"
         );
     }

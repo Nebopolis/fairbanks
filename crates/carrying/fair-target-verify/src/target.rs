@@ -6,8 +6,8 @@ use fair_base::{
 };
 use fair_code::Manifest;
 use fair_lang::{
-    Covering, DeliverableOf, Design, FieldType, KindDecl, KindField, KindName, LayerName, NodeName,
-    PlainFolder,
+    Covering, DeliverableOf, Design, FieldType, KindDecl, KindField, KindName, LayerName,
+    MachineSpec, NodeName, PlainFolder,
 };
 use fair_layer::engine::LayerOf;
 use fair_layer::{
@@ -24,7 +24,6 @@ use crate::suite::{
     parse_obligations, parse_vectors,
 };
 use crate::verdict::VerifyVerdict;
-use crate::{LoweredMachine, lower_machine};
 
 /// Layer 1 name (`oracle`): deterministic oracle generation and upward `.fair` verification gate.
 pub(crate) const ORACLE_LAYER: LayerName = fair_base::fixed!(LayerName, "oracle");
@@ -44,12 +43,6 @@ pub(crate) const OBLIGATIONS_FILE: &str = "obligations.jsonl";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Codes)]
 #[codes(word = "verify")]
 pub enum VerifyFinding {
-    /// A lowered state machine violates a safety or reachability property.
-    #[codes(code = "violation", severity = Error)]
-    Violation,
-    /// A non-terminal reachable state has no outgoing transition (deadlock).
-    #[codes(code = "deadlock", severity = Warning)]
-    Deadlock,
     /// A recorded step departs from its state machine: the design, the code or the recording is wrong.
     #[codes(code = "trace_mismatch", severity = Error)]
     TraceMismatch,
@@ -59,7 +52,7 @@ pub enum VerifyFinding {
     /// One or more reachable machine transitions were not exercised by the verified execution traces.
     #[codes(code = "uncovered_transition", severity = Warning)]
     UncoveredTransition,
-    /// Checked-in `.tla` or `.cfg` output has drifted from the deterministic lowering.
+    /// A checked-in suite has drifted from what the design derives.
     #[codes(code = "stale", severity = Error)]
     Stale,
     /// The declared `deliver.verify` folder overlaps a code `src/` tree or another auxiliary target.
@@ -107,7 +100,7 @@ pub enum VerifyFinding {
     /// A `deliver.verify` sets `rust_tests`, whose generated tests are gone: the `accepted_tests` layer writes a covered crate's tests unless the verify turns it off.
     #[codes(code = "rust_tests_retired", severity = Error)]
     RustTestsRetired,
-    /// A covered machine or declared verification item has no `verifies` tie row.
+    /// A declared verification item has no `verifies` tie row.
     #[codes(code = "verify_uncovered", severity = Warning)]
     VerifyUncovered,
     /// A `verifies` tie row points to a missing design node or missing verification file.
@@ -119,7 +112,7 @@ pub enum VerifyFinding {
     /// A verification adapter omitted a required spec, emitted an unknown spec id, or lacked a result header.
     #[codes(code = "coverage_missing", severity = Error)]
     CoverageMissing,
-    /// What the design states that the tool does not check: a covered machine whose model check a bound cut or whose checker could not run. A gap in the tool, no fault of the design or the crate.
+    /// What a probe states that the tool did not check. A gap in the tool, no fault of the design or the crate.
     #[codes(code = "unchecked", severity = Gap)]
     Unchecked,
     /// A code deliverable no `deliver.verify` covers: no carry writes or runs a check of it, so nothing checks its statements. The design's choice, no fault of the design or of the tool; a `deliver.verify` whose `covers` reaches it would check it.
@@ -180,32 +173,25 @@ pub(crate) static RUST_TESTS: KindField = KindField {
     about: "retired: no tests are generated; agents write each covered crate's tests unless `accepted_tests = false`",
 };
 
-/// The `deliver.verify` deliverable kind: a unified bidirectional verification folder holding lowered TLA+ specs, concrete vectors, negative invariants, call/dependency boundaries, world probes, and runnable verification adapters.
+/// The `deliver.verify` deliverable kind: a unified bidirectional verification folder holding concrete vectors, negative invariants, call/dependency boundaries, world probes, and runnable verification adapters.
 static VERIFY_KIND: KindDecl<PlainFolder, Covering> = KindDecl {
     name: fair_base::fixed!(KindName, "verify"),
-    about: "a unified bidirectional verification folder holding lowered TLA+ specs, concrete vectors, negative invariants, call and dependency boundaries, world probes, and verification adapters",
+    about: "a unified bidirectional verification folder holding concrete vectors, negative invariants, call and dependency boundaries, world probes, and verification adapters",
     fields: &[&VERIFY_ADAPTERS, &VERIFY_DEPS, &RUST_TESTS, &ACCEPTED_TESTS],
     scope: Covering,
     form: PlainFolder,
     codes: VerifyFinding::DECLARED,
 };
 
-/// One machine a `deliver.model` covers: its key, where it is declared, every node declared inside it, and its lowering.
+/// One machine a `deliver.verify` covers: its key, where it is declared, every node declared inside it, and its states and transitions.
 pub(crate) struct CoveredMachine {
     pub(crate) key: NodeKey,
     pub(crate) at: Located,
     pub(crate) nodes: BTreeSet<NodeKey>,
-    pub(crate) lowered: LoweredMachine,
+    pub(crate) spec: MachineSpec,
 }
 
 impl CoveredMachine {
-    /// Deterministic unit key for this covered machine in the `oracle` layer.
-    pub(crate) fn unit_key(&self) -> UnitKey {
-        format!("machine:{}", self.lowered.module_name)
-            .parse::<UnitKey>()
-            .unwrap_or(fair_base::fixed!(UnitKey, "machine"))
-    }
-
     /// Each verdict stated at this machine's declaration.
     pub(crate) fn state(
         &self,
@@ -330,14 +316,6 @@ impl VerifyShape {
             .unwrap_or_else(|| self.folder.join(&fair_base::fixed!(RepoPath, "spec")))
     }
 
-    pub(crate) fn tla_path(&self, module_name: &str) -> RepoPath {
-        self.file_path(&format!("{module_name}.tla"))
-    }
-
-    pub(crate) fn cfg_path(&self, module_name: &str) -> RepoPath {
-        self.file_path(&format!("{module_name}.cfg"))
-    }
-
     /// Whether `path` is owned by the `oracle` layer (not editable by `adapters`).
     pub(crate) fn is_oracle_path(&self, path: &RepoPath) -> bool {
         if self.vectors_path.as_ref() == Some(path)
@@ -356,9 +334,6 @@ impl VerifyShape {
             || rel_str == BOUNDARIES_FILE
             || rel_str == OBLIGATIONS_FILE
             || rel_str.starts_with("probes/")
-            || path.extension().is_some_and(|ext| {
-                ext.eq_ignore_ascii_case("tla") || ext.eq_ignore_ascii_case("cfg")
-            })
     }
 }
 
@@ -410,15 +385,7 @@ pub(crate) fn read_shape(
 ) -> Result<VerifyShape, LayerError> {
     let ephemeral = is_ephemeral(design, &folder);
 
-    let machines: Vec<CoveredMachine> = covered_machines(design, deliverable)
-        .into_iter()
-        .map(|m| CoveredMachine {
-            key: m.key,
-            at: m.at,
-            nodes: m.nodes,
-            lowered: lower_machine(&m.spec),
-        })
-        .collect();
+    let machines = covered_machines(design, deliverable);
 
     let explicit_adapters: Vec<RepoPath> = (deliverable.texts(&VERIFY_ADAPTERS).iter())
         .filter_map(|written| folder.resolve_file(written))
@@ -504,20 +471,8 @@ fn collect_suite_nodes(
     suite_nodes
 }
 
-/// One machine `deliverable` covers in `design`, before TLA+ lowering.
-struct CoveredMachineSpec {
-    key: NodeKey,
-    at: Located,
-    nodes: BTreeSet<NodeKey>,
-    spec: fair_lang::MachineSpec,
-}
-
-/// Returns every machine covered by `deliverable` in `design`, with its key, declaration location,
-/// inner node keys, and spec (without lowering TLA+).
-fn covered_machines(
-    design: &Design,
-    deliverable: &fair_lang::Deliverable,
-) -> Vec<CoveredMachineSpec> {
+/// Every machine `deliverable` covers in `design`.
+fn covered_machines(design: &Design, deliverable: &fair_lang::Deliverable) -> Vec<CoveredMachine> {
     design
         .machines()
         .into_iter()
@@ -532,7 +487,7 @@ fn covered_machines(
                 .filter(|n| design.declared_in(n.key, key))
                 .map(|n| n.key)
                 .collect();
-            Some(CoveredMachineSpec {
+            Some(CoveredMachine {
                 key,
                 at: part.at(),
                 nodes,
