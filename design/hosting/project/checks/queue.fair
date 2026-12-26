@@ -175,7 +175,7 @@ machine asked_run over AskedRun.stand on RunEvent initial queued terminal done
     | in_process → reading
     | else → stay
   queued on passed_before
-    | in_process → stay
+    | in_process ∨ pool_stopped → stay
     | else → done do tell(CheckEnd.passed)
   queued on slot_free { @is_first }
     | pool_stopped ∧ ¬ in_process → done do tell(stopped_end(in_process, pool_stopped))

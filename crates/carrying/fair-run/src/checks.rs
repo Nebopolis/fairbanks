@@ -7,9 +7,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fair_base::{
-    BlobId, CitedText, Digest, KeptFolder, NoVerdict, OwnWords as _, RepoPath, TreeId,
-};
+use fair_base::{BlobId, CitedText, Digest, NoVerdict, OwnWords as _, RepoPath, TreeId};
 use fair_form::{Fault, Format, Raw};
 use fair_lang::FindingWords;
 use fair_layer::engine::StageKey;
@@ -636,20 +634,21 @@ impl Checks {
         self.ended(key, serial, &ran);
     }
 
-    /// What the declared check `key` gave when it last passed on a commit's own tree, as the answer to `ask`, whose place in the line it gives up: none where `ask` is of no such tree, or a file changed since that a program of the project may read, which is each file but those the host keeps in the shared folder.
+    /// What the declared check `key` gave when it last passed on a commit's own tree, as the answer to `ask`, whose place in the line it gives up: none where `ask` is of no such tree, the pool stops, or the two trees differ in more than the files the host keeps in the shared folder. The commits themselves are not compared.
     fn passed_before(&self, key: &Key, serial: u64, ask: &CheckAsk) -> Option<CheckResult> {
+        if !ask.on.own() || self.shared.pool_stop.stopped() {
+            return None;
+        }
         let passed = (self.queue().passed)
             .get(&(key.check.clone(), key.target.clone()))
-            .filter(|passed| ask.on.own() && passed.included == key.included)
+            .filter(|passed| passed.included == key.included)
             .cloned()?;
         let repository = &self.shared.repository;
-        let (was, now) = (
-            repository.at_tree(&passed.tree),
-            repository.at_tree(&key.tree),
-        );
-        let changed = now.since(&was).ok()?;
-        let is_kept = |path: &RepoPath| KeptFolder::of(path) == Some(KeptFolder::Shared);
-        if !changed.keys().all(is_kept) {
+        let now = repository.at_tree(&key.tree);
+        if !now
+            .is_same_beside_shared(&repository.at_tree(&passed.tree))
+            .ok()?
+        {
             return None;
         }
         self.queue().line.retain(|place| *place != serial);
@@ -2411,20 +2410,8 @@ mod tests {
         dir.join(".hang")
             .write_whole(&Whole(String::new()))
             .unwrap();
-        let git = |args: &[&str]| {
-            let mut cmd = Command::new("git");
-            cmd.arg("-C").arg(dir).args(args);
-            for (k, v) in [("NAME", "Ann"), ("EMAIL", "ann@example.com")] {
-                cmd.env(format!("GIT_AUTHOR_{k}"), v);
-                cmd.env(format!("GIT_COMMITTER_{k}"), v);
-            }
-            let end = Processes
-                .wait(Run::new(cmd, Duration::from_secs(30)))
-                .unwrap();
-            assert!(end.succeeded(), "git {args:?}: {}", end.printed().err());
-        };
-        git(&["add", ".hang"]);
-        git(&["commit", "--quiet", "-m", "Hang"]);
+        git_in(scratch.path(), &["add", ".hang"]);
+        git_in(scratch.path(), &["commit", "--quiet", "-m", "Hang"]);
         let head2 = repo.head().unwrap();
         let on_slow = CheckOn::commit(&repo, &head2).unwrap();
         let slow_ask = on_slow
@@ -2441,16 +2428,17 @@ mod tests {
         );
         // Wait until run 2 is actively running in a slot.
         let deadline = Instant::now() + Duration::from_secs(10);
-        while Instant::now() < deadline {
+        loop {
             if matches!(
                 checks.status_of(RunNumber::from(2), Instant::now()),
                 Some(CheckStatus {
-                    state: CheckState::Running { .. },
+                    state: CheckState::Running { usual: Some(_), .. },
                     ..
                 })
             ) {
                 break;
             }
+            assert!(Instant::now() < deadline, "run 2 runs beside a usual time");
             thread::sleep(Duration::from_millis(20));
         }
         assert_eq!(checks.stuck(Instant::now()), []);
@@ -2462,10 +2450,16 @@ mod tests {
         let second = second_rx.recv_timeout(Duration::from_secs(10)).unwrap();
         assert_eq!(second.outcome().no_verdict(), Some(NoVerdict::Stopped));
 
-        // Stopping run 2 leaves the slot reusable for a subsequent passing run.
+        // Stopping run 2 leaves the slot reusable for a subsequent passing run, of a tree no run passed on.
+        git_in(scratch.path(), &["mv", ".hang", ".fast"]);
+        git_in(scratch.path(), &["commit", "--quiet", "-m", "Go on"]);
+        let again = CheckOn::commit(&repo, &repo.head().unwrap()).unwrap();
+        let again = again
+            .ask(CheckCall::read("slow", Vec::new()).unwrap())
+            .unwrap();
         let (third_tx, third_rx) = mpsc::channel();
         checks.start(
-            &fast_ask,
+            &again,
             RunNumber::from(3),
             Hear::new(move |r| {
                 let _ = third_tx.send(r);
@@ -2848,6 +2842,15 @@ mod tests {
 
         commit("src/lib.rs");
         job.ask(3, "x");
+        assert_eq!(job.starts(), "x");
+        assert!(job.hears("x").outcome().passed());
+
+        // A submodule's link is no file of the repository, and a program may read what it names.
+        let link = format!("160000,{},vendor", job.repo.head().unwrap());
+        let staged = ["update-index", "--add", "--cacheinfo", link.as_str()];
+        git_in(scratch.path(), &staged);
+        git_in(scratch.path(), &["commit", "--quiet", "-m", "Link"]);
+        job.ask(4, "x");
         assert_eq!(job.starts(), "x");
         assert!(job.hears("x").outcome().passed());
     }

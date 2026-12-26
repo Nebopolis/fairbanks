@@ -475,7 +475,7 @@ impl CheckResult {
         self.call.check()
     }
 
-    /// It as the answer for what `on` is the digest of, which gives the check nothing else to read.
+    /// It as the answer for what `on` is the digest of.
     pub(crate) fn on(self, on: Digest) -> CheckResult {
         CheckResult {
             on: Some(on),
