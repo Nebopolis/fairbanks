@@ -739,7 +739,7 @@ fn the_log_reads_each_commit_its_paths_and_its_renames_as_paths() {
     );
     let git_at = open(dir.path());
     let none = git_at.log::<Whole, Whole>(Some(&moved), &moved).unwrap();
-    assert!(none.is_empty());
+    assert_eq!(none.len(), 0);
     let logged = git_at.log::<Whole, Whole>(Some(&start), &moved).unwrap();
     let read: Vec<(&str, &str, bool)> = (logged.iter())
         .map(|one| (one.message.0.as_str(), one.author.0.as_str(), one.merge))
