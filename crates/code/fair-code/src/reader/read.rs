@@ -1018,15 +1018,17 @@ impl Fresh {
             {
                 continue;
             }
+            let defs = self.file_macro_defs(ctx, &path)?;
+            if defs.is_empty() {
+                continue;
+            }
+            // This parses each module above the file, so it is asked only of a file that defines a macro.
             if let Some(in_pkg) = InPackage::within(package, &path)
                 && self.in_test_module_in(ctx.files, package, &in_pkg)?
             {
                 continue;
             }
-            let defs = self.file_macro_defs(ctx, &path)?;
-            if !defs.is_empty() {
-                out.push((path, defs));
-            }
+            out.push((path, defs));
         }
         let result: PackageMacroFiles = out.into();
         if ctx.use_cache && only_stems.is_none() {
