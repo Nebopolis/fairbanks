@@ -54,7 +54,7 @@ impl Eq for TiesTable {}
 impl TiesTable {
     /// Merges `theirs` into this table, where `base` is their common ancestor.
     ///
-    /// Rows merge one link at a time, and a change on one side only is taken. A removal, or a change of recorder or reason, beats a change of the stamp alone. When both sides changed only the stamp, or gave the row the same recorder and reason, this table's row wins. Other differing changes conflict. Rows also conflict when both sides dropped the same row and added different rows for that node and role. Unread lines of the result are this table's.
+    /// Rows merge one link at a time, and a change on one side only is taken. A removal, or a change of recorder or reason, beats a change of the stamp alone. When both sides changed only the stamp, or gave the row the same recorder and reason, this table's row wins. Other differing changes conflict. Rows also conflict when both sides dropped the same row and added different rows for that node and role. Unread lines of the result are this table's. A row that `theirs` lacks does not count as removed where a line that `theirs` damaged still names the row's node, or its code.
     ///
     /// # Examples
     ///

@@ -4117,6 +4117,7 @@
 9zvx2gvq	ymc2c4be:src/evidence.rs	line_prefix_is_blank	carries	worker	25a1b52b.850a5060
 a03z5tad	8gcqzn8f:src/trees.rs	replayed	carries	worker	6b5d1a04.a06aaaeb
 a0ag9c3x	zt6b4zvv:src/server.rs	Server::rejoin_as_supervisor	carries	worker	2db8ad0a.f0028fbb
+a0gjb73z	8dwepmsg:src/ties/merge.rs	TiesTable::with_rows_it_may_hold	carries	worker
 a0t8bp23	jyb6kyhk:src/rows.rs	Rows::for_range	carries	worker	7755e8ed.5572d232
 a0ttq5rf	w79wcdya:src/names.rs	PathRule::file	carries	worker	48a72a4c.74061249
 a0zk070h	tnxt17yg:src/words.rs	LayerWords	carries	worker	0a27f0e6.4ccb4f6c
@@ -6138,6 +6139,7 @@ emssvth2	860n9f0w:src/on.rs	CheckOn::checks	carries	worker	3b08b830.cf57f6a9
 emz606nk	069ydpwm:src/reader/read.rs	CodeFiles::item	carries	worker	32f9cd90.3de00c03
 en04a595	w79wcdya:src/lib.rs	<GitWriter as std::ops::Deref>::Target	carries	worker	acfc7442.e2030986
 en04a595	w79wcdya:src/lib.rs	<GitWriter as std::ops::Deref>::deref	carries	worker	acfc7442.e7a40b34
+en0z41pm	8dwepmsg:src/tie.rs	TieKey::may_be	carries	worker
 en5w5bbv	tr36305j:src/part.rs	Part::cut	carries	worker	91405d6e.568ab564
 enkcd80f	8gcqzn8f:src/task.rs	StateRead::judge	carries	worker	b3bc8e0e.9ab8465a
 env6xvec	hbbf71wb:src/document.rs	<Document as Layer>::outline	carries	worker	e6ef7ba3.24d9898a
@@ -9380,6 +9382,7 @@ pv6cdg6g	ymc2c4be:src/evidence.rs	probe_coverage	carries	worker	c52179a7.0a525dc
 pv6mjcwz	2j0w16be:src/host/crew.rs	Crew::clear	carries	worker	2f2c7511.bcb49da4
 pv6mjcwz	2j0w16be:src/host/owner.rs	Owner::ending	carries	worker	2f2c7511.71dd4348
 pvhdqrg6	8jcq4knb:src/comments.rs	COMMENTS_ROOM	carries	worker	d538a0ab.f398b0c6
+pvnhwmkk	8dwepmsg:src/ties/merge.rs	TiesTable::with_rows_it_may_hold	carries	worker
 pvpvwcjw	860n9f0w:src/check.rs	CheckResult::at_limit	carries	worker	272ba25b.274d0539
 pvpvwcjw	860n9f0w:src/check.rs	CheckResult::unran	carries	worker	272ba25b.94508233
 pvpvwcjw	860n9f0w:src/checks.rs	Checks::run_program	carries	worker	272ba25b.54fe222a
@@ -12248,6 +12251,7 @@ x8pkfgw4	tnxt17yg:src/change.rs	Stands	carries	worker	8b9e749f.0a45e9b0
 x8qzp97q	q5t6hh3c:src/runtime.rs	SessionSide::session	carries	worker	0438f464.703dbac6
 x8rn8ydk	g2evpbnd:src/suite.rs	header_and_lines	carries	worker	7f7a1bdd.c4cbc57f
 x8smnfy4	8dwepmsg:src/at.rs	DeliverableDirs::repo_path	carries	worker	fa87d148.89418342
+x8t7ptqj	8dwepmsg:src/tie.rs	TieKey::may_be	carries	worker
 x8vkddnc	tr36305j:src/part.rs	Part::leaf	carries	worker	8be7767a.4342dbb1
 x990kfck	069ydpwm:src/reader/index.rs	CodeIndex	carries	worker	5a480d73.f41c5da6
 x990kfck	069ydpwm:src/reader/index.rs	CodeIndex::bodies	carries	worker	5a480d73.fbb56672
@@ -13393,6 +13397,8 @@ zv034yj8	jyb6kyhk:src/work.rs	Work::units_reaching	carries	worker	ab7f6e40.13016
 zv034yj8	jyb6kyhk:src/work.rs	index_nodes	carries	worker	ab7f6e40.9d1e75b5
 zv2zgjxx	jyb6kyhk		none	worker		No item of this crate declares Derived. Its parts, the derived digest map, are held by the parameter of Works::moved_by in src/works.rs and read by WorkUnit::inputs_of in src/work.rs.
 zv45pkpe	tnxt17yg:src/layer.rs	Layer::facts	carries	worker	f4d63df6.c97bb743
+zvf9fvwk	8dwepmsg:src/ties/merge.rs	TiesTable::with_rows_it_may_hold	carries	worker
+zvf9fvwk	8dwepmsg:tests/ties/merge.rs	a_line_of_theirs_that_does_not_read_removes_no_row	tests	worker
 zvfpbp0r	069ydpwm:src/banned.rs	BanEntry	carries	worker	924b45a7.38839ee8
 zvg3w4qp	8dwepmsg:src/resolve.rs	ResolvedRow::shows_carry_in	carries	worker	95919b4a.d9b15314
 zvg3w4qp	8dwepmsg:tests/ties/resolve.rs	restamp_and_changed_test_retains_stamp_when_carry_advances	tests	worker	95919b4a.8f5acc89	corner_case [branch:language.ties.ResolvedRow.shows_carry_in side:language.ties.ResolvedRow.shows_carry_in:language.ties.role_carries:fails side:language.ties.ResolvedRow.shows_carry_in:language.ties.role_carries:holds]: restamp updates standing rows, retains a changed test's prior stamp when carry advances, computes content-sensitive agreement_input only for lagging changed tests, and does not overwrite lagging unchanged carry stamps when adding a sibling
