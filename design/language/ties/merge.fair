@@ -130,15 +130,18 @@ pub opaque record TiesMeeting { base: Rows, ours: TiesTable, theirs: Rows } wher
       ∧ ">>>>>>> " ++ label(theirs_label, "theirs") ∈ split_lines(result.text)
     )
     rule r_what_a_side_keeps_is_the_table_where_it_wins must then (
-      ∀ side ∈ MergeSide
-      · says_table(lines_of_side(split_lines(result.text), none, side), self.standing(side))
+      (∀ bad ∈ self.ours.unread · row_said(bad.line) = none)
+      ⇒ (
+        ∀ side ∈ MergeSide
+        · says_table(lines_of_side(split_lines(result.text), none, side), self.standing(side))
+      )
     )
-    rule r_what_both_agree_on_stands_outside_the_markers must then says_table(
-      lines_of_side(split_lines(result.text), none, none),
-      TiesTable {
-        entries = laid(self.standing(MergeSide.ours).entries, {}, self.in_conflict()),
-        unread = self.ours.unread
-      }
+    rule r_what_is_in_no_conflict_stands_outside_the_markers must then (
+      ∀ row ∈ sets.entries(self.standing(MergeSide.ours).entries)
+      · (
+        row.0 ∈ self.in_conflict()
+        ∨ line_of(row_cells(row.0, row.1)) ∈ lines_of_side(split_lines(result.text), none, none)
+      )
     )
 
 pub opaque record MarkedTable { text: text }

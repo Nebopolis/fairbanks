@@ -80,7 +80,16 @@ pub opaque record Link { kind: TieRole, target: (NodeKey, Place?)?, item: Cell? 
 
 fn link_of(key: TieKey) → Link = Link { kind = key.role, target = key.target, item = key.item }
 
-pub opaque record LinkFault {}
+pub opaque record LinkFault { wrong: Misfit }
+enum Misfit = target | shape
+
+fn misfit_of(node: NodeKey?, role: TieRole, target: (NodeKey, Place?)?, item: Cell?) → Misfit = (
+  match (node, role.inner)
+  | (none, RoleKind.none) when item ≠ none → Misfit.target
+  | (none, _) → Misfit.shape
+  | (_, { RoleKind.none, RoleKind.page }) → Misfit.shape
+  | _ → (match target | none → Misfit.shape | _ → Misfit.target)
+)
 
 pub opaque record Tie { key: TieKey, said: Said }
   provides Word
@@ -100,7 +109,7 @@ pub opaque record Tie { key: TieKey, said: Said }
         said = Said { by = recorder, reason }
       }
     }
-    | false → Result.err { error = LinkFault {} }
+    | false → Result.err { error = LinkFault { wrong = misfit_of(node, role, target, item) } }
   )
   pub op code(
     node: NodeKey,

@@ -1,5 +1,6 @@
 # fair
 use std.cost
+use std.observed
 use std.sets
 use std.strings
 use language.base { Cell, DesignFile, Failure, InDeliverable, NodeKey, RepoDir, RepoPath, RowKey }
@@ -28,7 +29,7 @@ pub opaque record TiedParts {
   pages: map[NodeKey, RepoPath],
   folders: map[NodeKey, RepoDir] = {},
   unplaced: set[NodeKey],
-  files: map[RepoPath, RevFile]
+  code: CodeFiles
 }
   pub op new(
     table: TiesTable,
@@ -37,7 +38,7 @@ pub opaque record TiedParts {
     deliverables: list[CodeDeliverable],
     pages: map[NodeKey, RepoPath],
     unplaced: set[NodeKey]
-  ) → TiedParts = TiedParts { table, nodes, deliverables, pages, unplaced, files = files_of(code) }
+  ) → TiedParts = TiedParts { table, nodes, deliverables, pages, unplaced, code }
     via restrict { callers = { "repository.project" } }
   pub op with_folders(self, folders: map[NodeKey, RepoDir]) → TiedParts = TiedParts {
     ...self,
@@ -57,18 +58,30 @@ record RevItem {
   tokens: list[CodeToken]
 }
 
-fn files_of(code: CodeFiles) → map[RepoPath, RevFile] ∈ map[RepoPath, RevFile] where (
-  ∀ path ∈ RepoPath
-  · (
-    match (lookup(self, path), code.file(path))
-    | (RevFile.read { @file, @items }, @held) → (
-      (held = file ∨ ¬ code.was_asked(path))
-      ∧ (∀ name ∈ Cell · is_item_of(code, file.find(name), lookup(items, name)))
+component tree
+  via observed.outside
+
+fn read_at(code: CodeFiles, path: RepoPath) → RevFile ∈ RevFile where (
+  match (self, code.file(path))
+  | (RevFile.read { @file, @items }, @held) → (
+    file.path = path
+    ∧ (held = file ∨ ¬ code.was_asked(path))
+    ∧ (
+      ∀ read ∈ CodeFiles
+      · (
+        read.file(path) = file
+        ⇒ (∀ name ∈ Cell · is_item_of(read, file.find(name), lookup(items, name)))
+      )
     )
-    | (RevFile.unreadable { etc }, _) → ¬ code.was_asked(path)
-    | (_, @held) → held = none
   )
+  | (RevFile.unreadable { etc }, _) → ¬ code.was_asked(path)
+  | (_, @held) → held = none
 )
+  via observed.observed { of = tree }
+  via observed.fact {
+    of = tree,
+    source = "a read that fails says so, and only a file that is not there is missing"
+  }
 
 fn is_item_of(code: CodeFiles, found: ReadItem?, held: RevItem?) → bool = (
   match (found, held)
@@ -90,9 +103,7 @@ fn is_item_of(code: CodeFiles, found: ReadItem?, held: RevItem?) → bool = (
   | (@item, @seen) → item = none ∧ seen = none
 )
 
-fn file_state(parts: TiedParts, path: RepoPath) → RevFile = (
-  match lookup(parts.files, path) | none → RevFile.missing | @state → state
-)
+fn file_state(parts: TiedParts, path: RepoPath) → RevFile = read_at(parts.code, path)
 
 section where_a_tie_looks
 
@@ -205,7 +216,7 @@ fn page_stands(parts: TiedParts, page: NodeKey, heading: Cell, path: RepoPath?) 
   | (none, _) → Standing.fallen { why = lacking(parts, page) }
   | (_, @at) when at ≠ none → (
     match (file_state(parts, at), written_on(parts, page, heading))
-    | (RevFile.unreadable { etc }, _) → Standing.fallen { why = Absent.unread }
+    | (RevFile.unreadable { is_there = false, etc }, _) → Standing.fallen { why = Absent.unread }
     | (RevFile.read { @file, etc }, (_, @own)) when own.text ∈ headings_of(file) → Standing.told
     | (RevFile.missing, _) when lookup(parts.folders, page) = none → Standing.fallen {
       why = Absent.page
@@ -436,11 +447,11 @@ pub opaque record TiesAt { parts: TiedParts, asked: set[Tie]? }
     | _ → none
   )
   pub op findings(self) → list[StatedFinding] = (
-    (each bad ∈ self.parts.table.unread · ties_finding(TiesCode.unread, none))
+    (each bad ∈ self.parts.table.unread · ties_finding(TiesCode.unread, none, bad.number))
     ++ (
       each row ∈ rows_at(self)
       where row.is_gone()
-      · ties_finding(TiesCode.gone, row.row_tie.row_key())
+      · ties_finding(TiesCode.gone, row.row_tie.row_key(), none)
     )
   )
 
@@ -517,12 +528,18 @@ fn seen_by_a_person(ties: TiesAt, node: NodeKey) → list[text] = (
   )
 )
 
-fn ties_finding(code: TiesCode, row: RowKey?) → StatedFinding ∈ StatedFinding where (
+fn ties_finding(
+  code: TiesCode,
+  row: RowKey?,
+  line: (int where self ≥ 1)?
+) → StatedFinding ∈ StatedFinding where (
   self.code.kind.word = "ties"
   ∧ self.code.code = (match code | TiesCode.unread → "unread" | _ → "gone")
   ∧ self.code.weight = Weight.fixed { severity = Severity.error }
   ∧ self.subject = StatedSubject { row }
   ∧ (
-    match self.at | StatedAt.at { @loc } → loc.file = DesignFile.ties ∧ loc.line ≠ none | _ → false
+    match self.at
+    | StatedAt.at { @loc } → loc.file = DesignFile.ties ∧ (line = none ∨ loc.line = line)
+    | _ → false
   )
 )

@@ -6,7 +6,15 @@ use language.base { Cell, ConflictMarker, NodeKey, text_lt }
 
 section lines_of_cells
 
-fn lines_in(raw: text) → list[text] = each line ∈ split_lines(raw) where trim(line) ≠ "" · line
+record Line { number: (int where self ≥ 1), text: text }
+
+fn lines_in(raw: text) → list[Line] = (
+  each line ∈ numbered(split_lines(raw), 1) where trim(line.text) ≠ "" · line
+)
+
+fn numbered(lines: list[text], from: (int where self ≥ 1)) → list[Line]
+  | [], _ → []
+  | [@text, ...@rest], _ → [Line { number = from, text }] ++ numbered(rest, from + 1)
 
 fn text_of(header: text, lines: list[text]) → text = (
   match lines | [] → "" | _ → strings.join([header] ++ lines, "\n") ++ "\n"
@@ -163,7 +171,7 @@ rule r_the_header_says_the_version must then (
   match ties_file.version | none → false | @v → ties_header = "# fair-ties " ++ strings.decimal(v)
 )
 
-record UnreadRow { line: text, after: TieKey? }
+record UnreadRow { number: (int where self ≥ 1), line: text, after: TieKey? }
 
 fn table_text(table: TiesTable) → text = text_of(
   ties_header,
@@ -194,7 +202,7 @@ fn table_read(raw: text) → Result[TiesTable, Unresolved] = (
   match (ConflictMarker.held_in(raw), lines_in(raw))
   | (true, _) → Result.err { error = Unresolved { why = Unread.marked } }
   | (_, []) → Result.ok { value = TiesTable { entries = {}, unread = [] } }
-  | (_, [@header, ...@lines]) when header ∈ { ties_header, "# fair-ties 1" } → Result.ok {
+  | (_, [@header, ...@lines]) when header.text ∈ { ties_header, "# fair-ties 1" } → Result.ok {
     value = lines_read(
       Reading { table = TiesTable { entries = {}, unread = [] }, last = none },
       lines
@@ -205,7 +213,7 @@ fn table_read(raw: text) → Result[TiesTable, Unresolved] = (
 
 record Reading { table: TiesTable, last: TieKey? }
 
-fn lines_read(so_far: Reading, lines: list[text]) → Reading
+fn lines_read(so_far: Reading, lines: list[Line]) → Reading
   | _, [] → so_far
   | _, [@line, ...@rest] → lines_read(line_read(so_far, line), rest)
   rule r_an_unread_line_is_kept must then ∀ bad ∈ so_far.table.unread · bad ∈ result.table.unread
@@ -223,8 +231,8 @@ fn lines_read(so_far: Reading, lines: list[text]) → Reading
 
 fn row_said(line: text) → WrittenRow? = row_read(each cell ∈ cells_of(line) · trim(cell))
 
-fn line_read(so_far: Reading, line: text) → Reading = (
-  match row_said(line)
+fn line_read(so_far: Reading, line: Line) → Reading = (
+  match row_said(line.text)
   | @row when row ≠ none ∧ row.key ∉ sets.keys(so_far.table.entries) → Reading {
     table = TiesTable {
       entries = laid(so_far.table.entries, { row.key: row.held }, { row.key }),
@@ -235,7 +243,10 @@ fn line_read(so_far: Reading, line: text) → Reading = (
   | _ → Reading {
     table = TiesTable {
       entries = so_far.table.entries,
-      unread = so_far.table.unread ++ [UnreadRow { line, after = so_far.last }]
+      unread = (
+        so_far.table.unread
+        ++ [UnreadRow { number = line.number, line = line.text, after = so_far.last }]
+      )
     },
     last = so_far.last
   }

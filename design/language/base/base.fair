@@ -225,10 +225,13 @@ pub fn tied_node_has_fingerprint(t: TiedNode) = length(t.fingerprint.hex) = 8
 pub fn unparsed_fails_invalid(u: Unparsed, s: SavedText) = length(u.what) > 0 ∧ length(s.text) ≥ 0
 pub fn edit_distance_within_third(dist: NonNeg, max_len: NonNeg) = dist × 3 ≤ max_len
 pub fn distance[T](a: list[T], b: list[T]) → NonNeg ∈ NonNeg where (
-  (a = b ⇔ self = 0)
-  ∧ (length(a) = 0 ⇒ self = length(b))
-  ∧ (length(b) = 0 ⇒ self = length(a))
-  ∧ (self ≤ length(a) ∨ self ≤ length(b))
+  match (a, b)
+  | ([], _) → self = length(b)
+  | (_, []) → self = length(a)
+  | ([@x, ...@xs], [@y, ...@ys]) when x = y → self = distance(xs, ys)
+  | ([_, ...@xs], [_, ...@ys]) → (
+    self = 1 + (min n ∈ { distance(xs, ys), distance(xs, b), distance(a, ys) } · n)
+  )
 )
 pub fn closest(name: list[text], candidates: list[list[text]]) → list[NonNeg] ∈ list[NonNeg] where (
   distinct(self)

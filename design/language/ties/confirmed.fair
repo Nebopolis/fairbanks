@@ -172,8 +172,10 @@ fn lines_where(rows: Confirmed, of_items: bool) → set[text] = (
   · line_of(confirmed_cells(row.0, row.1))
 )
 
+fn texts_of(lines: list[Line]) → list[text] = each line ∈ lines · line.text
+
 fn reads_as(raw: text, table: ConfirmedTable) → bool = (
-  match lines_in(raw)
+  match texts_of(lines_in(raw))
   | [] → table.rows = {}
   | [@header, ...@lines] → (
     header = confirmed_header
