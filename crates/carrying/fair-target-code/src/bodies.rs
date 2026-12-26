@@ -1188,6 +1188,7 @@ fn accept_back_adopted(
     crate::hygiene::refuse_scattered_inherent_impls(
         task.over(),
         krate,
+        None,
         offered.files(),
         &back_src_files,
         unreadable,
@@ -1321,6 +1322,7 @@ fn accept_carry_modules(
             crate::hygiene::refuse_scattered_inherent_impls(
                 task.over(),
                 krate,
+                ChangeScope::of(task)?.as_ref(),
                 offered.files(),
                 &non_stub_checked,
                 unreadable,

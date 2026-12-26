@@ -17,6 +17,7 @@ use fair_layer::{Accepting, LayerError, Offered, Over, Writing};
 use fair_ties::{CodeRole, Tie, TieRole};
 
 use crate::krate::Crate;
+use crate::scope::ChangeScope;
 
 /// Lints required at `#![forbid(...)]` strength on every `adopted = true` crate.
 pub(crate) const REQUIRED_FORBID_LINTS: &[&str] = &[
@@ -461,10 +462,12 @@ fn inherent_impl_target(item: &fair_code::CodeItem) -> Option<&str> {
 /// Refuses any non-test inherent `impl Type` block in `target_files` when `Type` (`struct`, `enum`,
 /// or `union`) is declared in another module of the crate that is neither the same module, its
 /// direct parent module, nor its direct child submodule. Trait impls and `#[cfg(test)]` blocks are
-/// always allowed.
+/// always allowed. Where a `scope` bounds the change, so is a block for a type its file held one of
+/// before, since the change may not move it.
 pub(crate) fn refuse_scattered_inherent_impls(
     over: &Over<'_>,
     krate: &Crate,
+    scope: Option<&ChangeScope>,
     files: &dyn Files,
     target_files: &BTreeSet<InDeliverable>,
     unreadable: &BTreeSet<RepoPath>,
@@ -514,6 +517,14 @@ pub(crate) fn refuse_scattered_inherent_impls(
 
     for (impl_file, items) in &parsed_targets {
         let code_path = krate.path(impl_file);
+        let before = match scope {
+            Some(_) => over.reading().read(&code_path)?.and_then(ReadFile::items),
+            None => None,
+        };
+        let stood: BTreeSet<&str> = (before.into_iter().flat_map(CodeItems::every))
+            .filter(|item| !item.test())
+            .filter_map(inherent_impl_target)
+            .collect();
         let mut reported: BTreeSet<String> = BTreeSet::new();
         for item in items.every() {
             if item.test() {
@@ -525,9 +536,9 @@ pub(crate) fn refuse_scattered_inherent_impls(
             let Some(decl_files) = type_decls.get(type_name) else {
                 continue;
             };
-            let allowed = decl_files
-                .iter()
-                .any(|decl_file| is_allowed_impl_location(decl_file, impl_file, &parents));
+            let allowed = stood.contains(type_name)
+                || (decl_files.iter())
+                    .any(|decl_file| is_allowed_impl_location(decl_file, impl_file, &parents));
             if !allowed && reported.insert(type_name.to_owned()) {
                 let declared_in: Vec<String> = decl_files
                     .iter()

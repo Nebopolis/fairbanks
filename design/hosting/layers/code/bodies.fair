@@ -54,7 +54,7 @@ const bodies_task_room: int = 15
 
 enum HygieneKind = lint_allowed | glob_reexport | unsafe_code | bare_panic | dropped_error
 
-record ImplPlace { declared: path, written: path }
+record ImplPlace { declared: path, written: path, stood: bool }
 
 record StatedRow { ties: RowTie, held: bool, carried_elsewhere: bool, placed: bool }
 enum RowTie = to_code { role: CodeRole } | to_no_code
@@ -168,7 +168,8 @@ fn gate_refuses(gate: BodiesGate, offer: BodyOffer, at: SourceModule) → bool
   | items_tied, @o, _ → ¬ o.ripple_only ∧ o.untied ≠ {}
   | lints_held, @o, _ → o.missing_lints ≠ {}
   | impls_beside_types, @o, _ → (
-    ∃ i ∈ o.impls · ¬ is_allowed_impl_location(i.declared, i.written, o.parents)
+    ∃ i ∈ o.impls
+    · ¬ is_allowed_impl_location(i.declared, i.written, o.parents) ∧ (o.scope = none ∨ ¬ i.stood)
   )
   | keyed_tables, @o, _ → (∃ t ∈ o.tables · ¬ keyed(t))
   | stub_replaced, @o, @m → o.marked_stub ∧ ¬ is_neighbour_s_stub(o, m)
