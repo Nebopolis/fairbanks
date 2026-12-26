@@ -3,6 +3,7 @@ use std::sync::Arc;
 use fair_base::NamedPath;
 use fair_layer::engine::InUse;
 use fair_layer::{RowKind, Target};
+use fair_os::Runner;
 
 use crate::{PropagateError, RowKinds};
 use fair_lang::Kinds;
@@ -39,6 +40,14 @@ impl Layers {
     pub fn with_check_env(&self, env: &[(String, String)]) -> Layers {
         Layers {
             in_use: Arc::new(self.in_use.with_check_env(env)),
+        }
+    }
+
+    /// The same kinds for a project whose checks `runner` runs.
+    #[must_use]
+    pub fn with_check_runner(&self, runner: Arc<dyn Runner>) -> Layers {
+        Layers {
+            in_use: Arc::new(self.in_use.with_check_runner(runner)),
         }
     }
 

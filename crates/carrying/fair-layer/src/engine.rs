@@ -13,6 +13,7 @@ use fair_lang::{
     AnyDecl, DeliverableOf, Design, FindingCites, Form, Kind, KindDecl, KindName, Kinds, LayerName,
     Rule,
 };
+use fair_os::{Processes, Runner};
 use fair_project::{CodeCommit, ProjectAt, Repository, StatedTies, Submitted};
 use fair_ties::{TieRole, TiesEditing};
 
@@ -29,7 +30,7 @@ use crate::{
 use crate::error::Laid;
 use crate::layer::Absent;
 use crate::pass::History;
-use sealed::Frame as _;
+use sealed::{CheckRuns, Frame as _};
 
 pub use crate::pass::Batch;
 pub use crate::paths::{OfDeliverable, OfGranted, OfUnits, Scoped, UnitPaths};
@@ -139,6 +140,7 @@ pub(crate) mod sealed {
 
     use fair_base::{Name, RepoDir, RepoPath, StatedFinding};
     use fair_lang::{AnyDecl, DeliverableOf, Design, FindingCites, Form, KindName, Rule};
+    use fair_os::Runner;
 
     use super::{AnyLayer, Gone, LayerError, LayerFacts, LayerInUse, Noted, ProjectAt, Stage};
     use super::{Found, Indexer, RowKind, StageAt};
@@ -149,6 +151,13 @@ pub(crate) mod sealed {
         pub(super) kind: Box<dyn Erased>,
         pub(super) kept: RepoDir,
         pub(super) layers: Vec<LayerInUse>,
+    }
+
+    /// How this machine runs each check of the project: the environment it gives it, and what runs it.
+    #[derive(Clone, Copy)]
+    pub struct CheckRuns<'a> {
+        pub(crate) env: &'a [(String, String)],
+        pub(crate) runner: &'a dyn Runner,
     }
 
     /// Seals [`super::AnyLayer`]: only a [`crate::Layer`] is held.
@@ -169,7 +178,7 @@ pub(crate) mod sealed {
             layer: LayerInUse,
             own: DeliverableOf<'a, F, R>,
             found: &'a Found,
-            check_env: &'a [(String, String)],
+            runs: CheckRuns<'a>,
         ) -> Box<dyn Slot + 'a>;
     }
 
@@ -196,7 +205,7 @@ pub(crate) mod sealed {
             kind: &'a KindInUse,
             design: &'a Design,
             found: &'a Found,
-            check_env: &'a [(String, String)],
+            runs: CheckRuns<'a>,
         ) -> Vec<Box<dyn Slot + 'a>>;
     }
 
@@ -362,12 +371,12 @@ impl<F: Form, R: Rule> sealed::Erased for ErasedKind<F, R> {
         kind: &'a KindInUse,
         design: &'a Design,
         found: &'a Found,
-        check_env: &'a [(String, String)],
+        runs: CheckRuns<'a>,
     ) -> Vec<Box<dyn sealed::Slot + 'a>> {
         let mut slots = Vec::new();
         for (layer, handle) in self.layers.iter().zip(kind.layers()) {
             for own in design.deliverables().of(self.decl) {
-                slots.push(layer.slot(kind, handle.clone(), own, found, check_env));
+                slots.push(layer.slot(kind, handle.clone(), own, found, runs));
             }
         }
         slots
@@ -717,7 +726,7 @@ impl<L: Layer> sealed::Typed<L::Form, L::Rule> for L {
         handle: LayerInUse,
         own: DeliverableOf<'a, L::Form, L::Rule>,
         found: &'a Found,
-        check_env: &'a [(String, String)],
+        runs: CheckRuns<'a>,
     ) -> Box<dyn sealed::Slot + 'a> {
         let key = own.deliverable().key;
         let kept = handle.kept_of(key);
@@ -732,7 +741,7 @@ impl<L: Layer> sealed::Typed<L::Form, L::Rule> for L {
             part: kind.part_of(key),
             kept,
             found,
-            check_env,
+            runs,
             shape: OnceCell::new(),
             units: OnceCell::new(),
         })
@@ -754,7 +763,7 @@ struct Lazy<'a, L: Layer> {
     part: RepoDir,
     kept: RepoDir,
     found: &'a Found,
-    check_env: &'a [(String, String)],
+    runs: CheckRuns<'a>,
     shape: OnceCell<Result<L::Shape, LayerError>>,
     units: OnceCell<Result<LaidUnits, LayerError>>,
 }
@@ -768,7 +777,7 @@ impl<'a, L: Layer> Lazy<'a, L> {
             &self.part,
             &self.kept,
             self.found,
-            self.check_env,
+            self.runs,
         )
     }
 
@@ -1461,6 +1470,8 @@ pub struct InUse {
     rows: Vec<&'static RowKind>,
     /// The environment this machine gives each check of the project it reads.
     check_env: Vec<(String, String)>,
+    /// What runs each check of the project it reads.
+    check_runner: Arc<dyn Runner>,
 }
 
 impl InUse {
@@ -1505,6 +1516,7 @@ impl InUse {
             language,
             rows,
             check_env: Vec::new(),
+            check_runner: Arc::new(Processes),
         };
         in_use.check(shared)?;
         Ok(in_use)
@@ -1627,6 +1639,15 @@ impl InUse {
         }
     }
 
+    /// The same kinds for a project whose checks `runner` runs.
+    #[must_use]
+    pub fn with_check_runner(&self, runner: Arc<dyn Runner>) -> InUse {
+        InUse {
+            check_runner: runner,
+            ..self.clone()
+        }
+    }
+
     /// The project `at`, read with each layer of each kind over each deliverable of its kind its design declares, in layer order, then the design's order; no shape is read yet, nor any hold resolved to a stage.
     #[must_use]
     pub fn read<'a>(&'a self, at: ProjectAt<'a>) -> Revision<'a> {
@@ -1637,10 +1658,14 @@ impl InUse {
     #[must_use]
     pub fn read_found<'a>(&'a self, at: ProjectAt<'a>, found: &'a Found) -> Revision<'a> {
         let design = at.design();
+        let runs = CheckRuns {
+            env: &self.check_env,
+            runner: &*self.check_runner,
+        };
         let mut stages: Vec<Box<dyn sealed::Slot + 'a>> = Vec::new();
         let mut index = BTreeMap::new();
         for kind in self.kinds.iter() {
-            for slot in kind.kind.slots(kind, design, found, &self.check_env) {
+            for slot in kind.kind.slots(kind, design, found, runs) {
                 index.insert(slot.stage().key(), stages.len());
                 stages.push(slot);
             }

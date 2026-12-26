@@ -21,6 +21,7 @@ use super::briefs::ran_word;
 use super::review::{MAX_PLAN_SEND_BACKS, PatchOutcome, RealFailure, SuiteCounter, SuiteReview};
 use super::{
     CrateSuite, Phase, Shape, crate_scope, krate_text_of, suites_of, test_source_in_files, wiring,
+    workspace_at,
 };
 
 const DRAFT_PLAN: RepoPath = fair_base::fixed!(RepoPath, "draft-plan.tsv");
@@ -299,7 +300,7 @@ fn accept_write(
     }
 
     let copy = materialized(over, shape, files)?;
-    let workspace = Workspace::at(copy.path()).with_env(over.check_env());
+    let workspace = workspace_at(over, copy.path());
     let tests_to_run: Vec<TestId> = written
         .iter()
         .map(|w| w.test.clone())
@@ -658,7 +659,7 @@ fn accept_review(
     };
 
     let copy = materialized(over, shape, files)?;
-    let workspace = Workspace::at(copy.path()).with_env(over.check_env());
+    let workspace = workspace_at(over, copy.path());
     let active_tests = suite.active_tests();
 
     // Baseline check: every active test must compile and pass on the unpatched crate before
@@ -1164,7 +1165,7 @@ fn rerun_breaking(
     out: &mut Writing<'_, Accepting>,
 ) -> Result<Vec<String>, LayerError> {
     let copy = materialized(over, shape, files)?;
-    let workspace = Workspace::at(copy.path()).with_env(over.check_env());
+    let workspace = workspace_at(over, copy.path());
     let scope = crate_scope(&suite.krate_path());
     let broken_tests: Vec<TestId> = review
         .code_breaks()

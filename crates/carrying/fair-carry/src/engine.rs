@@ -5,6 +5,7 @@ use fair_base::{BlobId, NamedPath, ObjectId, Outlined, PartKey, RepoEntry, RepoP
 use fair_lang::{Design, FindingWords, KindName, Kinds, LayerName};
 use fair_layer::engine::{LayerInUse, Revision};
 use fair_layer::{Found, Index, Runs, Written};
+use fair_os::Runner;
 use fair_project::{Folder, ProjectAt, ReadCommit, Report, Repository, Snapshot, ViewCommit};
 use fair_propagate::{CarryRecord, LayerUnit, Layers, RowUse, Works};
 use serde::{Deserialize, Serialize};
@@ -241,6 +242,15 @@ impl Engine {
     pub fn with_check_env(self, env: &[(String, String)]) -> Engine {
         Engine {
             layers: self.layers.with_check_env(env),
+            ..self
+        }
+    }
+
+    /// The engine for a project whose checks `runner` runs, which its layers read as [`fair_layer::Over::check_runner`].
+    #[must_use]
+    pub fn with_check_runner(self, runner: Arc<dyn Runner>) -> Engine {
+        Engine {
+            layers: self.layers.with_check_runner(runner),
             ..self
         }
     }

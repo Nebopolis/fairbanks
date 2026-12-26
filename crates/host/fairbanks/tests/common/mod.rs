@@ -864,6 +864,7 @@ pub(crate) fn queued(index: IndexSource, paused: bool, slow: SlowWork) -> Option
     Options {
         paused,
         index,
+        check_runner: Arc::new(Processes),
         testing: Testing {
             watch: false,
             observe: false,

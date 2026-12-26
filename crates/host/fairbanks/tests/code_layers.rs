@@ -10,15 +10,19 @@
 
 #[path = "code_layers/accepted.rs"]
 mod accepted;
+#[path = "code_layers/cargo.rs"]
+mod cargo;
 mod common;
 
+use cargo::{CannedCargo, CargoCall};
 use common::{
     Began as _, FakeBackend, Given, Plain as _, Shows as _, Spelled, Taken, TestHost, check_call,
 };
-use fair_os::Disk;
+use fair_os::{Disk, Runner};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use fair_agent::{SessionId, SessionState};
@@ -177,7 +181,13 @@ impl Repo {
 
     /// A host the session `session` serves, as its MCP server claims it.
     fn start_as(&self, backend: &FakeBackend, session: &str) -> TestHost {
-        let options = common::options(backend.index(), false);
+        self.start_on(backend, session, CannedCargo::passing())
+    }
+
+    /// A host the session `session` serves, whose checks `runner` runs.
+    fn start_on(&self, backend: &FakeBackend, session: &str, runner: Arc<dyn Runner>) -> TestHost {
+        let mut options = common::options(backend.index(), false);
+        options.check_runner = runner;
         let host = common::background_as(&self.0, session, backend, options);
         TestHost::new(host.unwrap(), &self.0)
     }
@@ -187,6 +197,17 @@ impl Drop for Repo {
     fn drop(&mut self) {
         let _ = fair_os::Disk::remove_dir(&self.0);
     }
+}
+
+/// A cargo whose build fails while the code gives a function the type `name`, which nothing declares.
+fn unknown_type(name: &'static str) -> Arc<dyn Runner> {
+    CannedCargo::ending(move |call| {
+        (call.is("check") && call.holds(&format!("-> {name}"))).then(|| {
+            call.failed(&format!(
+                "error[E0425]: cannot find type `{name}` in this scope\n --> src/lib.rs:1:29\n"
+            ))
+        })
+    })
 }
 
 /// Writes `text` at `path` under `dir`, a path under a crate's folder of layers, `layers/NAME/`, read as [`at`] reads it.
@@ -4542,7 +4563,14 @@ fn bodies_brief_lists_other_tile_files_and_cross_tile_shape_wakes_intra_crate_ca
     let use_after = format!("{z_mods}pub fn call_api() -> i64 {{\n    crate::a::api(2)\n}}\n");
     let (repo, design) = two_tile_crate("intra-crate-shapes", api_before, use_before);
 
-    let host = repo.start(&backend);
+    // `src/z.rs` does not compile between the change of `api` and its own.
+    let cargo = CannedCargo::ending(|call| {
+        let stale = call.holds("fn api(scale: i64)") && call.holds("crate::a::api()");
+        (call.is("check") && stale).then(|| {
+            call.failed("error[E0061]: this function takes 1 argument but 0 arguments were supplied\n --> src/z.rs:9:5\n")
+        })
+    });
+    let host = repo.start_on(&backend, "", cargo);
     host.poke();
     carry(&repo, &backend, &host);
     assert_eq!(host.status(calls::Status {}).slot.change, None);
@@ -7001,7 +7029,7 @@ fn skeleton_seeds_compiling_stubs_refuses_broken_skeleton_and_bodies_requires_re
         "skel-compile",
         &[("Cargo.toml", MANIFEST), ("design/items.fair", DESIGN)],
     );
-    let host = repo.start(&backend);
+    let host = repo.start_on(&backend, "", unknown_type("MissingType"));
     host.poke();
 
     // 1. Place all nodes in `src/lib.rs` via `module_map`.
@@ -7096,7 +7124,12 @@ fn cross_tile_check_failure_wakes_owning_tile_with_failing_diagnostics() {
     repo.git(&["commit", "--quiet", "-m", "Declare crate test check"]);
 
     let backend = FakeBackend::new();
-    let host = repo.start(&backend);
+    let cargo = CannedCargo::ending(|call| {
+        (call.is("test") && call.holds("assert_eq!(super::A_0, 999)")).then(|| {
+            call.failed("test a::tests::a_holds ... FAILED\n\nthread 'a::tests::a_holds' panicked at src/a.rs:6:9:\nassertion `left == right` failed\n\ntest result: FAILED. 0 passed; 1 failed\n")
+        })
+    });
+    let host = repo.start_on(&backend, "", cargo);
     host.poke();
     carry_with(&repo, &backend, &host, &|_| None);
 
@@ -7876,31 +7909,25 @@ fn a_task_hitting_send_back_bound_retries_once_on_next_model_tier_before_stickin
 
 /// A task check that gives `NoVerdict` (`TimedOut`) is retried once automatically: a transient no-verdict passes and lands, while a persistent no-verdict runs twice and then sticks for a person.
 #[test]
-#[ignore = "its one-second check bound also bounds the real cargo check"]
 fn a_no_verdict_check_retries_once_before_sticking() {
-    // Case 1: first run times out (NoVerdict::TimedOut), second run passes -> change lands.
-    let count_pass = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("fair-noverdict-pass-{}.txt", std::process::id()));
-    let _ = fair_os::Disk::remove_file(&count_pass);
-    let flaky_script = format!(
-        "#!/bin/sh\n\
-         echo run >> '{count}'\n\
-         if [ \"$(wc -l < '{count}')\" -eq 1 ]; then sleep 5; fi\n\
-         exit 0\n",
-        count = count_pass.display()
-    );
-    let root = root_with("deliver.check flaky { program = \"sh\", args = [\"flaky.sh\"] }\n");
-    let repo = Repo::init(
-        "noverdict-pass",
-        &root,
-        &[
-            ("flaky.sh", &flaky_script),
-            (".fairbanks/local.toml", "check_timeout_secs = 1\n"),
-            ("design/items.fair", DESIGN),
-        ],
-    );
+    let root = root_with("deliver.check slow { program = \"cargo\", args = [\"slow\"] }\n");
+    let files = [("design/items.fair", DESIGN)];
+    // A cargo whose `slow` times out its first `times` runs, and how many runs it had.
+    let timing_out = |times: usize| {
+        let runs = Arc::new(AtomicUsize::new(0));
+        let ran = Arc::clone(&runs);
+        let cargo = CannedCargo::ending(move |call| {
+            (call.is("slow") && ran.fetch_add(1, Ordering::Relaxed) < times)
+                .then(CargoCall::timed_out)
+        });
+        (cargo, runs)
+    };
+
+    // Case 1: the first run times out and the second passes, so the change lands.
+    let repo = Repo::init("noverdict-pass", &root, &files);
     let backend = FakeBackend::new();
-    let host = repo.start(&backend);
+    let (cargo, runs) = timing_out(1);
+    let host = repo.start_on(&backend, "", cargo);
     host.poke();
     carry(&repo, &backend, &host);
     assert_eq!(
@@ -7908,64 +7935,39 @@ fn a_no_verdict_check_retries_once_before_sticking() {
         None,
         "transient NoVerdict check should retry once, pass, and land"
     );
-    let runs = common::text_of(&count_pass)
-        .unwrap_or_default()
-        .lines()
-        .count();
+    let runs = runs.load(Ordering::Relaxed);
     assert!(
         runs >= 2,
-        "expected flaky check to run at least twice (initial + retry), ran {runs}"
+        "expected the check to run at least twice (initial + retry), ran {runs}"
     );
 
-    // Case 2: check times out on every run -> runs twice (initial + 1 retry) then sticks for a person.
-    let count_stuck = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("fair-noverdict-stuck-{}.txt", std::process::id()));
-    let _ = fair_os::Disk::remove_file(&count_stuck);
-    let always_timeout = format!(
-        "#!/bin/sh\n\
-         echo run >> '{count}'\n\
-         sleep 5\n",
-        count = count_stuck.display()
-    );
-    let root2 = root_with("deliver.check hang { program = \"sh\", args = [\"hang.sh\"] }\n");
-    let repo2 = Repo::init(
-        "noverdict-stuck",
-        &root2,
-        &[
-            ("hang.sh", &always_timeout),
-            (".fairbanks/local.toml", "check_timeout_secs = 1\n"),
-            ("design/items.fair", DESIGN),
-        ],
-    );
-    let backend2 = FakeBackend::new();
-    let host2 = repo2.start(&backend2);
-    host2.poke();
-    // Complete module_map and skeleton, then submit bodies tasks until `hang` runs and sticks.
-    let _ = submit_each(&host2, &repo2, &backend2, "module_map", &|_| None, "");
-    let _ = submit_each(&host2, &repo2, &backend2, "skeleton", &|_| None, "");
-    while let Some((bodies_id, bodies_dir)) = worker(&host2, &repo2, &backend2, "bodies") {
-        let brief = host2
+    // Case 2: every run times out, so the check runs twice and then sticks for a person.
+    let repo = Repo::init("noverdict-stuck", &root, &files);
+    let backend = FakeBackend::new();
+    let (cargo, runs) = timing_out(usize::MAX);
+    let host = repo.start_on(&backend, "", cargo);
+    host.poke();
+    // Complete module_map and skeleton, then submit bodies tasks until `slow` runs and sticks.
+    let _ = submit_each(&host, &repo, &backend, "module_map", &|_| None, "");
+    let _ = submit_each(&host, &repo, &backend, "skeleton", &|_| None, "");
+    while let Some((bodies_id, bodies_dir)) = worker(&host, &repo, &backend, "bodies") {
+        let brief = host
             .brief(&Caller::worker(&bodies_id), calls::Brief {})
             .unwrap()
             .as_str();
         let (rows, _) = answer("bodies", &brief, &bodies_dir, &|_| None);
-        let res = host2.done_stating(&bodies_id, "as briefed", &rows);
-        host2.arc().drained();
+        let res = host.done_stating(&bodies_id, "as briefed", &rows);
+        host.arc().drained();
         if res.is_err() {
             break;
         }
     }
-
-    let stuck_runs = common::text_of(&count_stuck)
-        .unwrap_or_default()
-        .lines()
-        .count();
     assert_eq!(
-        stuck_runs,
+        runs.load(Ordering::Relaxed),
         1 + fair_carry::CHECK_RETRIES as usize,
         "persistent NoVerdict check must run 1 + CHECK_RETRIES times before sticking"
     );
-    let decisions = host2.status(calls::Status {}).slot.decisions;
+    let decisions = host.status(calls::Status {}).slot.decisions;
     assert!(
         decisions
             .iter()
@@ -8296,7 +8298,7 @@ fn skeleton_worker_checks_projected_copies_via_compile_without_mutating_crate() 
         ],
     );
     let backend = FakeBackend::new();
-    let host = repo.start(&backend);
+    let host = repo.start_on(&backend, "", unknown_type("NotARealType"));
     host.poke();
 
     let _ = submit_each(&host, &repo, &backend, "module_map", &|_| None, "");

@@ -93,7 +93,6 @@
 05csy0px	2j0w16be:src/host/crew.rs	tests::crew_preserves_omit_project_instructions_across_launch_and_release	tests	worker	f8ed69bd.83d859ee
 06d4ygem	ymc2c4be:src/stub_lint.rs	CLIPPY_BOUND	carries	worker	3501dbf2.209f6b5e
 06d4ygem	ymc2c4be:src/stub_lint.rs	lint_test_target	carries	worker	3501dbf2.783614d9
-06d4ygem	ymc2c4be:src/stub_lint.rs	wait	carries	worker	3501dbf2.1aedef2d
 06ptjqsn	zt6b4zvv:src/server.rs	Server::let_go_ended	carries	worker	f2a5a75d.27880df3
 06ptjqsn	zt6b4zvv:src/tests.rs	a_joined_job_that_ended_elsewhere_is_counted_no_more	tests	worker	f2a5a75d.24ac3d39
 06q64fxh	g2evpbnd:src/probes/scope.rs	Verify::run_probes	carries	worker	20b56a7a.ac0f2b90
@@ -876,6 +875,7 @@
 2cp20xt5	tnxt17yg:src/engine.rs	InUse::indexers	carries	worker	b06c08af.38fc1d2c
 2cp20xt5	tnxt17yg:src/engine.rs	InUse::language	carries	worker	b06c08af.9b0bd9c3
 2cp20xt5	tnxt17yg:src/engine.rs	InUse::rows	carries	worker	b06c08af.cc475643
+2cp20xt5	tnxt17yg:src/engine.rs	InUse::with_check_runner	carries	worker
 2d7aypbd	8dwepmsg:src/confirmed.rs	ConfirmedTable::retain_tied	carries	worker	c94007a7.37a602c1
 2d7qvcwj	g2evpbnd:src/suite.rs	is_non_prod_path	carries	worker	8536888a.e5fd1e4f
 2de927ya	tnxt17yg:src/engine.rs	<ErasedKind as sealed::Erased>::slots	carries	worker	2dc400cb.671f3e50
@@ -1514,7 +1514,6 @@
 42c846w7	069ydpwm:src/reader/read.rs	Held	carries	worker	a9769a41.74cba31e
 42c846w7	069ydpwm:src/reader/read.rs	Held::of	carries	worker	a9769a41.e683a331
 42q7yad6	ymc2c4be:src/evidence.rs	probe_mutants	carries	worker	6f926929.2d60baef
-42q7yad6	ymc2c4be:src/evidence.rs	probe_mutants_with	carries	worker	6f926929.6445f506
 433p7wey	069ydpwm:src/reader/index.rs	acts_by	carries	worker	e6c63f57.396f6657
 433p7wey	069ydpwm:src/reader/index.rs	typed	carries	worker	e6c63f57.2ef149f1
 43p8fsjz	hbbf71wb:src/document.rs	check_folder_submission	carries	worker	9094e539.aa059ed9
@@ -1928,6 +1927,8 @@
 5m99xqe3	p0ar4fqj:Watch the job settle		page	worker
 5mhbspy0	ymc2c4be:src/copy.rs	Workspace	carries	worker	6437b1a1.05a066a5
 5mhbspy0	ymc2c4be:src/copy.rs	Workspace::env	carries	worker	6437b1a1.718771cb
+5mhbspy0	ymc2c4be:src/copy.rs	Workspace::run_by	carries	worker
+5mhbspy0	ymc2c4be:src/copy.rs	Workspace::runner	carries	worker
 5mhbspy0	ymc2c4be:src/copy.rs	Workspace::top	carries	worker	6437b1a1.f5c7d397
 5nnrrhky	2j0w16be:src/error.rs	<JobIdle as Fails>::failure	carries	worker	a83e2209.0afedf35
 5nnrrhky	2j0w16be:src/error.rs	JobIdle	carries	worker	a83e2209.ab043f57
@@ -2371,6 +2372,7 @@
 6sdesyew	8gcqzn8f:src/engine.rs	Engine::runnable	carries	worker	53c2fe36.1ab75139
 6sdesyew	8gcqzn8f:src/engine.rs	Engine::standing	carries	worker	53c2fe36.c3fda487
 6sdesyew	8gcqzn8f:src/engine.rs	Engine::with_check_env	carries	worker	53c2fe36.57257d3b
+6sdesyew	8gcqzn8f:src/engine.rs	Engine::with_check_runner	carries	worker
 6sdesyew	8gcqzn8f:src/engine.rs	Engine::works	carries	worker	53c2fe36.fc671087
 6sdesyew	8gcqzn8f:src/engine.rs	Engine::works_before	carries	worker	53c2fe36.05574702
 6sdesyew	8gcqzn8f:src/engine.rs	FreshStart	carries	worker	53c2fe36.c6a4f2d3
@@ -2993,7 +2995,9 @@
 88zw6rpd	860n9f0w:src/checks.rs	Queue::usual	carries	worker	846ae577.c64f2f39
 898vkvye	069ydpwm:src/reader/items.rs	SourceSlice	carries	worker	265b6229.e1ccad3b
 899twbbk	w79wcdya:src/lib.rs	PatchFault	carries	worker	0d650383.7e37eb0c
+89gfe5yt	tnxt17yg:src/engine.rs	sealed::CheckRuns	carries	worker
 89gfe5yt	tnxt17yg:src/over.rs	Over	carries	worker	6ba1a973.73a1999b
+89gfe5yt	tnxt17yg:src/over.rs	Over::check_runner	carries	worker
 89gfe5yt	tnxt17yg:src/over.rs	Over::code_rows	carries	worker	6ba1a973.730967ea
 89gfe5yt	tnxt17yg:src/over.rs	Over::deliverable_rows_of	carries	worker	6ba1a973.ef3ffaa7
 89gfe5yt	tnxt17yg:src/over.rs	Over::files	carries	worker	6ba1a973.d07571b1
@@ -3225,7 +3229,6 @@
 8wyday76	q5t6hh3c:src/error.rs	AgentError	carries	worker	bb7c0664.6f4eb503
 8wztkg4s	kp9zvjnd:src/types.rs	RustOwn	carries	worker	b15a0fd4.bed86385
 8x31zdbr	ymc2c4be:src/evidence.rs	uncovered	carries	worker	884b59dd.3f0988c6
-8x31zdbr	ymc2c4be:src/evidence.rs	uncovered_with	carries	worker	884b59dd.135b22fa
 8x31zdbr	ymc2c4be:src/evidence.rs	tests::uncovered_distinguishes_missing_llvm_tools_from_runtime_and_signal_failures	tests	worker	884b59dd.bb55a016	corner_case: Only an exit that names the missing component reads as a missing tool
 8x31zdbr	ymc2c4be:src/evidence.rs	tests::uncovered_uses_output_path_no_lib_no_setup_and_cleans_up	tests	worker	884b59dd.ef3d0f34	relied_on: The report lies in the slot and is removed after it is read
 8x6y3kc3	w79wcdya:src/lib.rs	Side	carries	worker	84ac1f86.adbce49d
@@ -4140,6 +4143,7 @@ b5tz4kxe	kp9zvjnd:src/lifting.rs	Lifting::left_out	carries	worker	a1b26dfc.34cbb
 b640rnm1	2j0w16be:src/host/mod.rs	Options::production	carries	worker	a2facb69.165ffdee
 b640rnm1	2j0w16be:src/host/mod.rs	Options::unpack	carries	worker	a2facb69.86476fc3
 b640rnm1	2j0w16be:src/host/mod.rs	Testing	carries	worker	a2facb69.12e0003c
+b640rnm1	2j0w16be:src/host/mod.rs	checked	carries	worker
 b640rnm1	2j0w16be:src/jobs.rs	Jobs	carries	worker	a2facb69.f679a1ac
 b640rnm1	2j0w16be:src/jobs.rs	Jobs::deciding_by	carries	worker
 b640rnm1	2j0w16be:src/jobs.rs	Jobs::new	carries	worker	a2facb69.1afde369
@@ -6498,6 +6502,7 @@ h89w5sn9	860n9f0w:src/call.rs	<CheckId as fair_base::Word>::word	carries	worker	
 h8dm00cf	jyb6kyhk:src/layers.rs	Layers	carries	worker	4e46ad52.c9b8e6e1
 h8dm00cf	jyb6kyhk:src/layers.rs	Layers::in_use	carries	worker	4e46ad52.b2a52ec8
 h8dm00cf	jyb6kyhk:src/layers.rs	Layers::kinds	carries	worker	4e46ad52.01ef073b
+h8dm00cf	jyb6kyhk:src/layers.rs	Layers::with_check_runner	carries	worker
 h8gcysyy	q5t6hh3c:src/fake.rs	<Fake as Backend>::observe	carries	worker	fdbe3a26.9a4f49bd
 h8zrnqn6	tnxt17yg:src/engine.rs	<Shaped as StageAt>::referrers	carries	worker	4c8f0556.2686f0fd
 h8zrnqn6	tnxt17yg:src/engine.rs	StageAt::referrers	carries	worker	4c8f0556.6df96626
@@ -7921,6 +7926,7 @@ nrcby3a2	g2evpbnd:src/accepted.rs	join_mod_prefix	carries	worker	8c791882.e27389
 nrcby3a2	g2evpbnd:src/accepted.rs	src_target_and_prefix	carries	worker	8c791882.575fcd2e
 nrcby3a2	g2evpbnd:src/accepted.rs	test_source_in_files	carries	worker	8c791882.fbb1786d
 nrcby3a2	g2evpbnd:src/accepted.rs	tests_in	carries	worker	8c791882.23357f51
+nrcby3a2	g2evpbnd:src/accepted.rs	workspace_at	carries	worker
 nrcby3a2	g2evpbnd:src/accepted/steps.rs	copied	carries	worker	8c791882.406b3d7c
 nrcby3a2	g2evpbnd:src/accepted/steps.rs	materialized	carries	worker	8c791882.3250e35e
 nre83jb2	8dwepmsg:src/follow.rs	Span::lost	carries	worker
@@ -8258,7 +8264,6 @@ pv4ec72b	2j0w16be:src/events.rs	Drain	carries	worker	ac361cc3.e2aebd03
 pv4ec72b	2j0w16be:src/events.rs	Events::drain	carries	worker	ac361cc3.8634ca33
 pv4ec72b	2j0w16be:src/events.rs	Events::push	carries	worker	ac361cc3.5bcd0f72
 pv6cdg6g	ymc2c4be:src/evidence.rs	probe_coverage	carries	worker	c52179a7.2aa5206c
-pv6cdg6g	ymc2c4be:src/evidence.rs	probe_coverage_with	carries	worker	c52179a7.2baf06ab
 pv6mjcwz	2j0w16be:src/host/crew.rs	Crew::clear	carries	worker	2f2c7511.bcb49da4
 pv6mjcwz	2j0w16be:src/host/owner.rs	Owner::ending	carries	worker	2f2c7511.71dd4348
 pvhdqrg6	8jcq4knb:src/comments.rs	COMMENTS_ROOM	carries	worker	d538a0ab.f398b0c6
@@ -9397,7 +9402,7 @@ st2f3g97	ymc2c4be:src/evidence.rs	RemovePath::file	carries	worker	1ea97a83.42d6e
 st2f3g97	ymc2c4be:src/evidence.rs	WorkspaceManifest	carries	worker	1ea97a83.42eb240f
 st2f3g97	ymc2c4be:src/evidence.rs	enclosing_cargo_workspace	carries	worker	1ea97a83.a79bb345
 st2f3g97	ymc2c4be:src/evidence.rs	run_bounded	carries	worker	1ea97a83.800ee45e
-st2f3g97	ymc2c4be:src/evidence.rs	survivors_with	carries	worker	1ea97a83.e6fb9fb6
+st2f3g97	ymc2c4be:src/evidence.rs	survivors	carries	worker
 st6cefpv	ymc2c4be:src/cargo.rs	<Source as Format>::Fault	carries	worker	ea4459ff.3470d7e7
 st6cefpv	ymc2c4be:src/cargo.rs	<Source as Format>::read	carries	worker	ea4459ff.bdd2057b
 st6cefpv	ymc2c4be:src/cargo.rs	<Source as Print>::print	carries	worker	ea4459ff.01b5cd65
