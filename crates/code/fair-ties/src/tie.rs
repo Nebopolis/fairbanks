@@ -644,6 +644,24 @@ impl TieKey {
             TieKey::Nothing { .. } | TieKey::Node { shape: None, .. } => None,
         }
     }
+
+    /// Whether `line`, which does not read, may be the row of this key: it still names the row's node, or its target and item. Damage in one place leaves one of the two.
+    pub(crate) fn may_be(&self, line: &str) -> bool {
+        let (file, item) = match self {
+            TieKey::Nothing { file, item } => (file, item),
+            TieKey::Node { node, shape } => {
+                if line.contains(&node.word().to_string()) {
+                    return true;
+                }
+                let Some(LinkShape::Code { at, .. } | LinkShape::Verifies { at }) = shape else {
+                    return false;
+                };
+                let Some(item) = &at.item else { return false };
+                (&at.file, item)
+            }
+        };
+        line.contains(&format!("{}\t{}", file.word(), item.as_str()))
+    }
 }
 
 fn write_nothing_key(f: &mut fmt::Formatter<'_>, file: &FileAt, item: &Cell) -> fmt::Result {
