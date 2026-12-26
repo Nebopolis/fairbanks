@@ -210,7 +210,7 @@
 0e5azvw5	069ydpwm:src/reader/rust/mod.rs	tests::reads_consts_in_a_macros_input	tests	worker	3aa32162.b8ba9b14	corner_case: a constant inside a macro's input keeps its value
 0e5azvw5	069ydpwm:src/reader/rust/mod.rs	tests::reads_rust_consts	tests	worker	3aa32162.9fc3ad01	decision: which constant expressions have a value
 0ebqgvxb	jyb6kyhk:src/error.rs	RecordFault	carries	worker	5a27b7ae.bb93a3a1
-0ef6sjev	860n9f0w:src/checks.rs	tests::a_check_of_one_workspace_never_passes_on_the_build_of_another_with_a_package_of_its_name	tests	worker	bc261bb4.a99b383d
+0ef6sjev	860n9f0w:src/checks.rs	tests::a_build_works_in_a_folder_of_its_workspaces_own	tests	worker	bc261bb4.a99b383d
 0ekvqpyy	069ydpwm:src/reader/items.rs	NameCase::ident	carries	worker	1970b991.e5e58a04
 0ep0x1j2	fyqyefp0		none	worker		A rule over Event.reaches and Fact.supervisor_actionable. No item of this crate declares it; the code it checks is in src/events.rs.
 0eqqcnhx	069ydpwm:src/manifest.rs	PackagePlace::rank	carries	worker	23ca23a2.c93fd571
@@ -4523,7 +4523,7 @@ axbv59d8	069ydpwm:src/reader/index.rs	RootItems::find	carries	worker	755484d9.dd
 axbv59d8	069ydpwm:src/reader/index.rs	RootItems::of	carries	worker	755484d9.adbdbe47
 axbv59d8	069ydpwm:src/reader/rust/resolve.rs	Graph::items	carries	worker	755484d9.f7245a9f
 axffxf0b	ymc2c4be:src/cargo.rs	Cargo::src_builds	carries	worker	a0eca935.6adb3019
-axffxf0b	ymc2c4be:tests/run.rs	a_patch_whose_src_does_not_build_is_unbuilt_with_its_src_unbuilt	tests	worker	a0eca935.0b01acce	decision: A patch that breaks the crate's own sources says so for each kind of test
+axffxf0b	ymc2c4be:tests/run.rs	a_test_that_does_not_build_is_unbuilt_and_says_whether_its_src_builds	tests	worker	a0eca935.0b01acce	decision: A patch that breaks the crate's own sources says so
 axh6r8ws	waqsy26z:tests/facts_invariants.rs	def_path_and_item_ref_display_and_accessors	tests	worker	c0a53061.77a81fcd	relied_on: a path read from text shows as that text again
 axpn1br7	tnxt17yg:src/engine.rs	Shaped::rows	carries	worker	8e084958.147e16ba
 axpn1br7	tnxt17yg:src/rows.rs	<TiesEditing as EditsRows>::pages_of	carries	worker	8e084958.727c04f7
@@ -5523,7 +5523,7 @@ dagess1e	069ydpwm:src/manifest.rs	tests::package_and_workspace_lints_stay_separa
 dapr2w0p	jyb6kyhk:src/work.rs	Work::changed_design_parts	carries	worker	de4bcdc3.d37d340d
 dase4nzs	ymc2c4be:src/cargo.rs	Cargo::cargo	carries	worker	27cf0b3e.c3c2c0bd
 dase4nzs	ymc2c4be:src/cargo.rs	Cargo::new	carries	worker	27cf0b3e.13e6d4a9
-dase4nzs	ymc2c4be:tests/run.rs	lint_based_compile_fail_enforces_deny_even_when_src_is_lint_capped	tests	worker	27cf0b3e.83edfd50	corner_case: A compile-fail check keeps its lints while the sources it builds against are capped
+dase4nzs	ymc2c4be:tests/run.rs	stubs_and_patches_cap_every_lint_but_those_of_a_compile_fail_checks_own_code	tests	worker	27cf0b3e.83edfd50	corner_case: A compile-fail check keeps its lints while the sources it builds against are capped
 db8jrq2a	zhes04n6:src/merging.rs	merge_table	carries	worker	a0032c8d.053f673b
 db8jrq2a	x72v04bd:tests/merge_tables.rs	a_row_the_branches_changed_apart_is_a_conflict_that_names_it	tests	worker	a0032c8d.778fd06c	relied_on: a person settles the row, and git commits no table that holds markers
 dbpd6krb	waqsy26z:src/lib.rs	FORMAT_VERSION	carries	worker	ca48290e.bb4b4ed8
@@ -6777,7 +6777,7 @@ g1a5kc2j	tnxt17yg:src/task.rs	Written::of	carries	worker	33222ca4.e0a9670a
 g1a5kc2j	tnxt17yg:src/task.rs	Written::printout	carries	worker	33222ca4.22a4e444
 g1a5kc2j	tnxt17yg:src/task.rs	Written::text	carries	worker	33222ca4.805a1570
 g1h9r8cx	ymc2c4be:src/cargo.rs	apply_cap_lints	carries	worker	d93af3ff.dd8a7d12
-g1h9r8cx	ymc2c4be:tests/run.rs	run_on_stubs_and_patches_cap_dead_code_lints	tests	worker	d93af3ff.7186b26c	decision: Stubs and patches build although they leave dead code that the crate denies
+g1h9r8cx	ymc2c4be:tests/run.rs	stubs_and_patches_cap_every_lint_but_those_of_a_compile_fail_checks_own_code	tests	worker	d93af3ff.7186b26c	decision: Stubs and patches build although they leave dead code that the crate denies
 g24bjyc5	8dwepmsg:src/ties/table.rs	<TiesEdit as fmt::Display>::fmt	carries	worker	131d00f6.a3927d00
 g24bjyc5	8dwepmsg:src/ties/table.rs	TiesEdit	carries	host	131d00f6.c08a3f41
 g24bjyc5	8dwepmsg:src/ties/table.rs		places	worker
@@ -7949,7 +7949,7 @@ k4h43wah	w79wcdya:src/gitlink.rs	reach	carries	worker	d21b0ede.fd4ec1bc
 k4h43wah	w79wcdya:src/objects.rs	files_under	carries	worker	d21b0ede.d8109738
 k4jqvwzq	jyb6kyhk:src/works.rs	Works::stale_units	carries	worker	baccf571.fe342016
 k4np8bea	ymc2c4be:src/cargo.rs	Cargo::tests	carries	worker	3efc86ea.0c748ad7
-k4np8bea	ymc2c4be:tests/run.rs	a_permitted_patch_whose_src_builds_while_the_tests_do_not_is_unbuilt_with_its_src_built	tests	worker	3efc86ea.27b38d30	decision: A test that no longer compiles against sources that build is told apart from sources that do not
+k4np8bea	ymc2c4be:tests/run.rs	a_test_that_does_not_build_is_unbuilt_and_says_whether_its_src_builds	tests	worker	3efc86ea.27b38d30	decision: A test that no longer compiles against sources that build is told apart from sources that do not
 k4np8bea	ymc2c4be:tests/run.rs	each_claiming_test_passes_on_the_real_code_and_under_a_patch_it_permits	tests	worker	3efc86ea.04e93a26	decision: An inline, a crate and an integration test each pass on the real code and under a patch that keeps the behaviour
 k582ht91	waqsy26z:src/lib.rs	DefPath	carries	worker	a9caed24.57b9278d
 k5dtkyfd	069ydpwm:src/reader/keyed.rs	<PlainData as Format>::Fault	carries	worker	7f95eb5f.3470d7e7
