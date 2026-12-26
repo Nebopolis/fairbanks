@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use fair_base::{BlobId, NamedPath, ObjectId, Outlined, PartKey, RepoEntry, RepoPath, TreeId};
 use fair_lang::{Design, FindingWords, KindName, Kinds, LayerName};
 use fair_layer::engine::{LayerInUse, Revision};
-use fair_layer::{Found, Index, Runs, Written};
+use fair_layer::{DesignWork, Found, Index, Runs, Written};
 use fair_project::{Folder, ProjectAt, ReadCommit, Report, Repository, Snapshot, ViewCommit};
 use fair_propagate::{CarryRecord, LayerUnit, Layers, RowUse, Works};
 use serde::{Deserialize, Serialize};
@@ -315,10 +315,23 @@ impl Engine {
         (self.layers.in_use().layers()).filter(|layer| layer.runs() == Runs::Pass)
     }
 
-    /// Whether `name` is a layer in use that runs as a pass.
+    /// Whether `name` is a layer in use that runs as a pass and decides rows: one that works on the design is asked by [`crate::Mover::run_design`].
     #[must_use]
     pub fn is_pass_layer(&self, name: &LayerName) -> bool {
-        self.passes().any(|layer| layer.name() == name)
+        self.passes()
+            .any(|layer| layer.name() == name && layer.facts().design_work.is_none())
+    }
+
+    /// The work on the design that the layer `name` does, where it does any.
+    #[must_use]
+    pub fn design_work(&self, name: &LayerName) -> Option<DesignWork> {
+        (self.passes().find(|layer| layer.name() == name))
+            .and_then(|layer| layer.facts().design_work)
+    }
+
+    /// Each layer in use that does `work` on the design.
+    pub(crate) fn designing(&self, work: DesignWork) -> impl Iterator<Item = &LayerInUse> {
+        (self.passes()).filter(move |layer| layer.facts().design_work == Some(work))
     }
 
     /// Each planned layer's work over each deliverable of its kind at `revision`.

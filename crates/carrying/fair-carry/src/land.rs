@@ -530,7 +530,7 @@ fn kind_of(ask: &Ask, owed: Option<&Cascade>) -> LandKind {
         | Ask::Run(_)
         | Ask::Fix(_)
         | Ask::Pass
-        | Ask::Compare(_) => LandKind::Carry,
+        | Ask::Design(_) => LandKind::Carry,
     }
 }
 
@@ -1065,9 +1065,8 @@ impl StateRead<'_> {
                     .filter(|(at, _)| realized(at)),
             );
         }
-        let compares = matches!(change.ask(), Ask::Compare(_));
-        // A comparison corrects the design to its code, so the code stays carried, while an output of another kind that reads a corrected node is carried on.
-        if let (true, Some(stale), false) = (compares, &change.from.behind, dropped) {
+        // Work on the design writes it to its code, so the code stays carried, while an output of another kind that reads a node it wrote is carried on.
+        if let (Ask::Design(_), Some(stale), false) = (change.ask(), &change.from.behind, dropped) {
             let kinds: BTreeSet<_> = (slot.tasks.iter())
                 .filter_map(|(id, _)| change.stage_of(id, slot.tasks))
                 .map(|stage| stage.layer.kind())
@@ -1106,7 +1105,7 @@ impl StateRead<'_> {
         // Each node a worker compared is confirmed as it read it, so one it corrected is due again.
         let looks: BTreeMap<NodeKey, ShortHash> = (slot.tasks.iter())
             .filter(|(id, _)| landing_tasks.contains(id))
-            .filter_map(|(_, run)| crate::compare::compared_by(run.entry().batch()))
+            .filter_map(|(_, run)| run.entry().batch()?.compares())
             .flatten()
             .map(|(node, seen)| (*node, *seen))
             .collect();
@@ -1212,7 +1211,7 @@ impl StateRead<'_> {
             Ask::Fresh { .. } => "Write removed outputs again in",
             Ask::Run(_) | Ask::Fix(_) => "Write outputs again in",
             Ask::Pass => "Decide a pass's batches in",
-            Ask::Compare(_) => "Compare the design with its code in",
+            Ask::Design(batches) => crate::designing::subject(batches),
         };
         let mut by_accept: Vec<_> = slot.tasks.iter().collect();
         by_accept.sort_by_key(|(id, run)| (run.accepted_at, *id));

@@ -378,6 +378,23 @@ pub(crate) fn open<'b, 'r, T>(
     open_at(base, |_, rows| write(rows))
 }
 
+/// `base` with `rows` gone from its ties table.
+pub(crate) fn unrowed<'r>(
+    base: Snapshot<'r>,
+    rows: &[fair_ties::Tie],
+) -> Result<Snapshot<'r>, CarryError> {
+    if rows.is_empty() {
+        return Ok(base);
+    }
+    let ((), opened) = open(&base, |table| {
+        for row in rows {
+            table.untie(row);
+        }
+        Ok(())
+    })?;
+    opened.written(std::iter::empty::<(WrittenBy<'_>, &Writes)>())
+}
+
 /// `base` with its rows stamped by the one rule of a stamp ([`fair_ties::TiesEditing::restamp`]), `agreed` giving the fold at which a person agreed each node's code carries it as it stands, and `was` the fingerprint each node had that an edit left saying what it said; none where no stamp changes.
 pub(crate) fn stamped<'r>(
     base: &Snapshot<'r>,

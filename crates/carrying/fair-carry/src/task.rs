@@ -6,7 +6,7 @@ use fair_base::{
     RepoPath, Tier, Versioned,
 };
 use fair_layer::engine::{LayerInUse, Made as _, Revision, StageAt, StatedUnit as _};
-use fair_layer::{BriefText, ChangedFiles, Noted};
+use fair_layer::{BriefText, ChangedFiles, DesignWork, Noted};
 use fair_project::{Diff, NewMessage, ProjectError, ReadCommit, Report, Repository, Submitted};
 use fair_propagate::{LayerUnit, RowUse, Work, Works, kinds};
 use fair_schedule::{
@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::audit::{AuditOutcome, AuditProgress};
 use crate::change::{Discovery, InSlot, TaskBase};
-use crate::compare::compared_by;
+use crate::designing;
 use crate::error::Carried;
 use crate::input::{Context, with_input};
 use crate::kept::KeptOver;
@@ -479,12 +479,15 @@ impl TaskRun {
         self.reports.first()
     }
 
-    /// It enters `state`; a state its worker no longer works in takes no statement, so those that wait go. A comparison that gets stuck closes unfinished in its place, since its nodes stay due and nobody needs to decide on it.
+    /// The work on the design it does, none for a task that writes an output or decides rows.
+    pub(crate) fn design_work(&self) -> Option<DesignWork> {
+        self.entry.batch()?.design_work()
+    }
+
+    /// It enters `state`; a state its worker no longer works in takes no statement, so those that wait go. Work on the design that gets stuck closes unfinished in its place, since the design stands as it was and nobody needs to decide on it.
     pub(crate) fn enter(&mut self, state: TaskState) {
         let state = match state {
-            TaskState::Stuck(_) if compared_by(self.entry.batch()).is_some() => {
-                TaskState::Unfinished
-            }
+            TaskState::Stuck(_) if self.design_work().is_some() => TaskState::Unfinished,
             state => state,
         };
         if !matches!(
@@ -1456,6 +1459,8 @@ pub(crate) enum NoticeKind {
     ShapesAgain(Vec<RepoEntry>),
     /// A pass's batches left these changed nodes with no row, so they reached no code.
     Undecided(Vec<NodePath>),
+    /// A run asked for work on the design of these deliverables, which owe other work, so none was done.
+    DesignLeft(Vec<NodePath>),
     /// These nodes have no id, so no row can tie them and no stop can name them: changed nodes a pass met, or holds a result, a report or a reading contradicts, which hold nothing until they have one.
     Unnamed(Vec<NodePath>),
     /// What a result reaches could not be read, with the error's kind and words.
@@ -2807,8 +2812,7 @@ impl Carrying {
                     tile: tile.key().clone(),
                     model: self.model_of(id)?,
                     // A worker who corrected a node does not judge its own correction.
-                    fresh: run.entry().audit().is_some()
-                        || compared_by(run.entry().batch()).is_some(),
+                    fresh: run.entry().audit().is_some() || run.design_work().is_some(),
                     again: run.held_seat,
                 })
             })
@@ -2868,8 +2872,8 @@ impl Carrying {
         let direction = run.entry().direction();
         let stage = slot.change.stage_of(task, slot.tasks)?;
         let model = self.model_of(task)?;
-        // Every layer's worker hands its result back with `done`, and only a carry back and a comparison edit the design.
-        let edits = direction == Direction::Back || compared_by(run.entry().batch()).is_some();
+        // Every layer's worker hands its result back with `done`, and only a carry back and the work on the design edit the design.
+        let edits = direction == Direction::Back || run.design_work().is_some();
         Some(TaskStart {
             task,
             seat,
@@ -4317,24 +4321,6 @@ impl StateRead<'_> {
                         return sent_back(refusals);
                     }
                 }
-                let compares = compared_by(run.entry().batch()).is_some();
-                if compares
-                    && (paths.iter()).any(|path| fair_base::DesignFile::in_repo(path).is_some())
-                {
-                    let ask = handed.on.with_tree(&result_tree)?.design_check();
-                    let Some(result) = run.check_answer(&ask) else {
-                        return Ok(JudgeOut::OweChecks {
-                            task,
-                            asks: vec![ask],
-                        });
-                    };
-                    if !result.outcome().passed() {
-                        return sent_back(vec![fair_base::said!(&format!(
-                            "The check `design` does not pass with your correction. Correct it, or leave the design as it was and report a finding:\n{}",
-                            result.excerpt()
-                        ))]);
-                    }
-                }
                 let changed = ChangedFiles::new(&result_tree, &paths);
                 // The items the result adds or changes, read once for the item-test check and the wake.
                 let shapes: Shapes = layered(layer, layer.shapes(changed));
@@ -4497,16 +4483,30 @@ impl StateRead<'_> {
                         }
                     }
                 }
-                if compares {
-                    // The code of each node that holds carries what the node says now, so a corrected node starts no work on it.
-                    let ties = merged.at()?.ties_at().map_err(trees::unreadable)?;
-                    let holds: BTreeMap<NodeKey, fair_base::ShortHash> =
-                        (seen.facts.compares.iter())
-                            .filter_map(|node| Some((*node, ties.fold(*node)?)))
-                            .collect();
-                    let stamped = trees::stamped(&merged, &holds, &BTreeMap::new())?;
-                    if let Some(stamped) = stamped {
-                        merged = stamped;
+                if let Some(work) = run.design_work() {
+                    merged = designing::written(&accepted, merged, seen.facts.compares)?;
+                    let refused = match work {
+                        DesignWork::Rework => designing::refused(&accepted, &merged)?,
+                        DesignWork::Compare => Vec::new(),
+                    };
+                    if !refused.is_empty() {
+                        return sent_back(refused);
+                    }
+                    if paths
+                        .iter()
+                        .any(|path| fair_base::DesignFile::in_repo(path).is_some())
+                    {
+                        let ask = handed.on.with_tree(&merged)?.design_check();
+                        let Some(result) = run.check_answer(&ask) else {
+                            let asks = vec![ask];
+                            return Ok(JudgeOut::OweChecks { task, asks });
+                        };
+                        if !result.outcome().passed() {
+                            return sent_back(vec![fair_base::said!(&format!(
+                                "The check `design` does not pass with your design and its ties. Correct them, or leave the design as it was:\n{}",
+                                result.excerpt()
+                            ))]);
+                        }
                     }
                 }
                 let rows_moved = trees::rows_since(&merged, &accepted)?;

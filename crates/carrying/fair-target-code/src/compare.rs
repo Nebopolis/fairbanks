@@ -4,8 +4,8 @@
 
 use fair_base::{CitedText, Tier};
 use fair_layer::{
-    Accepting, BriefText, Decides, Deciding, Direction, Layer, LayerError, LayerFacts, Offered,
-    Over, PassFacts, Steps, TaskOver, Units, Writing,
+    Accepting, BriefText, Decides, Deciding, DesignWork, Direction, Layer, LayerError, LayerFacts,
+    Offered, Over, PassFacts, Steps, TaskOver, Units, Writing,
 };
 use fair_ties::{CodeRole, TieRole};
 
@@ -41,6 +41,7 @@ impl Compare {
         let roles = [CodeRole::CARRIES, CodeRole::TESTS].map(TieRole::code);
         facts.rows.writes = roles.into();
         facts.rows.states = roles.into();
+        facts.design_work = Some(DesignWork::Compare);
         Compare { facts }
     }
 }
@@ -126,8 +127,8 @@ impl Decides<Crate> for Compare {
         Ok(())
     }
 
-    /// Those of a crate the layers write: the rows of a `ties_only` crate are a person's.
-    fn compares(&self, krate: &Crate) -> bool {
+    /// The nodes of a crate the layers write: a person keeps the rows of a `ties_only` one.
+    fn takes_design_work(&self, krate: &Crate) -> bool {
         krate.carried()
     }
 }

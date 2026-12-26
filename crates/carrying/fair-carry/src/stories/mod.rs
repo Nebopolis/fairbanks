@@ -42,7 +42,7 @@
 
 mod answered;
 mod comments;
-mod compare;
+mod designing;
 mod critic;
 mod note;
 mod recorded;

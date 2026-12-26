@@ -233,6 +233,8 @@ pub enum CallRefused {
     RunUnscoped,
     /// The layers or paths a run names reach no unit of the project, as the engine says.
     Unscoped(fair_carry::Unscoped),
+    /// A run names a layer that works on the design with another layer, a revision, a note or a model, none of which that work takes.
+    DesignAlone(fair_lang::LayerName),
     /// A review takes both a rev and a diff, or neither.
     ReviewOf,
     /// A choice gives no why.
@@ -347,6 +349,7 @@ fair_base::words!(CallRefused: FindingCites {
     CallRefused::ApplyAlone => ["apply runs a row's suggested edit alone, with no layer or path"],
     CallRefused::RunUnscoped => ["run needs at least one layer, one path or a row to apply"],
     CallRefused::Unscoped(why) => ["the run has no scope: ", text(why)],
+    CallRefused::DesignAlone(layer) => ["layer ", cite(layer), " works on the design. A run of it takes design folders in paths, and nothing else"],
     CallRefused::ReviewOf => ["review takes a rev or a diff, and not both"],
     CallRefused::NoWhy => ["a choice needs a why"],
     CallRefused::SlotAlreadyBound(slot) => ["slot ", text(slot), " is already bound"],

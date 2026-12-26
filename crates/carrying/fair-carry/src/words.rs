@@ -125,6 +125,10 @@ fair_base::words!(Notice(NoticeKind): FindingCites {
         "a pass left nodes without a row: ",
         each(nodes, ", ", |node| [cite(node)]),
     ],
+    NoticeKind::DesignLeft(nodes) => [
+        "the design was left as it is, since outputs of its deliverable owe work. Run it again once they are carried: ",
+        each(nodes, ", ", |node| [cite(node)]),
+    ],
     NoticeKind::Unnamed(nodes) => [
         "nodes have no id: ",
         each(nodes, ", ", |node| [cite(node)]),

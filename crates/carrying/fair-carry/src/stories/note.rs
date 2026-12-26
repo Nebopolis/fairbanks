@@ -49,10 +49,11 @@ use fair_lang::{
     KindField, KindName, LayerName,
 };
 use fair_layer::{
-    Accepting, AfterLanding, AnyKind, AtLanding, BriefText, Decides, Deciding, Direction, HandEdit,
-    Indexer, IndexerName, LandOver, Layer, LayerError, LayerFacts, Offered, OrderFacts, Over,
-    PartRead, PassFacts, Reads, ReadsEdits, ResultWakes, RunsTasks, Steps, Target, TargetKind,
-    TaskOver, Token, Transform, Transforming, UnitKey, Units, Unrealized, Writing,
+    Accepting, AfterLanding, AnyKind, AtLanding, BriefText, Decides, Deciding, DesignWork,
+    Direction, HandEdit, Indexer, IndexerName, LandOver, Layer, LayerError, LayerFacts, Offered,
+    OrderFacts, Over, PartRead, PassFacts, Reads, ReadsEdits, ResultWakes, RunsTasks, Steps,
+    Target, TargetKind, TaskOver, Token, Transform, Transforming, UnitKey, Units, Unrealized,
+    Writing,
 };
 use fair_os::Emitted;
 use fair_ties::{CodeRole, TieRole};
@@ -160,6 +161,7 @@ pub(super) enum StoryLayer {
     Summary,
     Pass,
     PassTwo,
+    Rework,
     Link,
     Draft,
     Place,
@@ -175,6 +177,7 @@ impl StoryLayer {
             StoryLayer::Summary => fair_base::fixed!(LayerName, "summary"),
             StoryLayer::Pass => fair_base::fixed!(LayerName, "pass"),
             StoryLayer::PassTwo => fair_base::fixed!(LayerName, "pass_two"),
+            StoryLayer::Rework => fair_base::fixed!(LayerName, "rework"),
             StoryLayer::Link => fair_base::fixed!(LayerName, "link"),
             StoryLayer::Draft => fair_base::fixed!(LayerName, "draft"),
             StoryLayer::Place => fair_base::fixed!(LayerName, "place"),
@@ -337,15 +340,15 @@ enum StoryVariant {
     WakeReads,
     PlacedSheets,
     OwnReads,
-    Compares,
+    Designs,
 }
 
-/// The target whose source kind compares its nodes with their code, two to a batch.
-pub(super) struct ComparedSource(pub(super) StoryNotes);
+/// The target whose source kind reworks its design, and compares its nodes with their code, two to a batch.
+pub(super) struct DesignedSource(pub(super) StoryNotes);
 
-impl Target for ComparedSource {
+impl Target for DesignedSource {
     fn kinds(&self) -> Vec<AnyKind> {
-        self.0.kinds_with(StoryVariant::Compares)
+        self.0.kinds_with(StoryVariant::Designs)
     }
 }
 
@@ -466,10 +469,20 @@ impl StoryNotes {
             shapes: self.shapes.clone(),
         };
         link.facts.rows.judges = BTreeSet::from([TieRole::code(CodeRole::CARRIES)]);
-        if variant == StoryVariant::Compares {
-            link.of = PassOf::Compares;
+        let mut source: Vec<Box<dyn fair_layer::engine::LayerOf<CodeFolder, Covering>>> =
+            Vec::new();
+        if variant == StoryVariant::Designs {
             link.facts.room = 2;
+            link.facts.design_work = Some(DesignWork::Compare);
+            let mut rework = PassLayer {
+                facts: LayerFacts::new(StoryLayer::Rework.name()),
+                of: PassOf::Source,
+                shapes: self.shapes.clone(),
+            };
+            rework.facts.design_work = Some(DesignWork::Rework);
+            source.push(Box::new(rework));
         }
+        source.push(Box::new(link));
         let mut draft = layer(StoryLayer::Draft, Vec::new(), true, &[], self);
         draft.reads = NodesRead::Own;
         draft.grant_dir = variant == StoryVariant::DirDrafts;
@@ -497,7 +510,7 @@ impl StoryNotes {
             note_kind.into_any(),
             TargetKind {
                 decl: &SOURCE,
-                layers: vec![Box::new(link)],
+                layers: source,
                 rows: Vec::new(),
                 indexer: None,
                 kept: fair_base::fixed!(Name, "sources"),
@@ -1023,8 +1036,6 @@ enum PassOf {
     Asks,
     /// The source kind's link pass.
     Source,
-    /// The source kind's link pass, which also compares its nodes with their code.
-    Compares,
 }
 
 impl Layer for PassLayer {
@@ -1088,7 +1099,7 @@ impl Decides<RepoDir> for PassLayer {
                 }
                 return Ok(());
             }
-            PassOf::Source | PassOf::Compares => return Ok(()),
+            PassOf::Source => return Ok(()),
             PassOf::Asks => {
                 for node in over.nodes().filter_map(|part| part.as_node()) {
                     if over.of_node(node.key)?.next().is_none()
@@ -1118,10 +1129,6 @@ impl Decides<RepoDir> for PassLayer {
             );
         }
         Ok(())
-    }
-
-    fn compares(&self, _: &RepoDir) -> bool {
-        self.of == PassOf::Compares
     }
 }
 

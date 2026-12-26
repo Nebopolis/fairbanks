@@ -17,6 +17,7 @@ use fair_run::{CheckOn, CheckResult, Checks};
 use crate::job::{Build, BuildOf, Built};
 use crate::trees;
 
+use crate::designing::Designs;
 use crate::engine::{Look, Seen};
 use crate::error::Carried;
 use crate::mismatch::WithPerson;
@@ -27,7 +28,7 @@ use crate::slot::{
     Settling, Slot, Start, TaskEnded, Tell, settle_asks,
 };
 use crate::state::{StateFoundKind, StateKey, StateRead};
-use crate::task::JudgeOut;
+use crate::task::{JudgeOut, NoticeKind};
 use crate::{
     Ask, CarryError, Carrying, CheckedReading, Engine, Fix, Follow, HandEdited, IndexMade,
     MismatchId, PassRead, Plans, ReaderStart, ReadingRefused, ReportRead, ReportRefused, Rerun,
@@ -204,8 +205,8 @@ enum Quiet {
     Stamps,
     /// The tip's settle stands, and it owes nothing before its checks, which ran.
     Stands,
-    /// Nodes nobody compared with their code as both stand: a round of batches that compare them.
-    Compares(Vec<fair_layer::engine::Batch>),
+    /// What it finds of the first work on the design a person's run asked for.
+    Designs(crate::designing::Designs),
     /// The settle's checks, with what the tip owes and the rows a person decides; none where the tip's design does not read, which says nothing of either.
     Checks(
         CheckOn,
@@ -626,7 +627,7 @@ impl StateRead<'_> {
         })
     }
 
-    /// What a quiet tip owes, in order: an import of outputs no carry reached, the carry of outputs that owe work, once for each set of them, one follow of an output the job changed since its last settle that departs from the design, the stamps of rows no unit's work stamps, nothing where its settle already stands, a round of comparisons of nodes with their code, else its settle's checks, with what a carry left stale and the open `unchanged:` and outdated rows, as the rows that wait leave them. A tip whose design does not read owes its settle's checks alone, unless they ran.
+    /// What a quiet tip owes, in order: an import of outputs no carry reached, the carry of outputs that owe work, once for each set of them, one follow of an output the job changed since its last settle that departs from the design, the stamps of rows no unit's work stamps, a round of the work on the design a person's run asked for, nothing where its settle already stands, else its settle's checks, with what a carry left stale and the open `unchanged:` and outdated rows, as the rows that wait leave them. A tip whose design does not read owes its settle's checks alone, unless they ran.
     fn quiet(
         &self,
         engine: &Engine,
@@ -653,12 +654,11 @@ impl StateRead<'_> {
             {
                 return Ok(Quiet::Stamps);
             }
+            if let Some(run) = self.owed().design() {
+                return Ok(Quiet::Designs(self.designs(engine, &tree, &look, run)?));
+            }
             if self.stands_at(tip) {
                 return Ok(Quiet::Stands);
-            }
-            let batches = self.comparisons(engine, repository, &tree, &look)?;
-            if !batches.is_empty() {
-                return Ok(Quiet::Compares(batches));
             }
             let mut open = Rows::at(&tree)?.rows;
             self.waiting().leave(&mut open, &engine.row_kinds());
@@ -916,7 +916,11 @@ impl Carrying {
         }
         match &work.settle {
             Settling::Checking { tip: at, .. } if at == tip => None,
-            Settling::Settled { at, .. } if at == tip && self.live.looked.as_ref() == Some(tip) => {
+            Settling::Settled { at, .. }
+                if at == tip
+                    && self.live.looked.as_ref() == Some(tip)
+                    && state.owed().design().is_none() =>
+            {
                 None
             }
             Settling::Unsettled | Settling::Checking { .. } | Settling::Settled { .. } => {
@@ -1419,7 +1423,15 @@ impl Carrying {
             }
             Quiet::Stamps => state.waiting.edit(&mut state.clock).stamp(),
             Quiet::Stands => self.live.looked = Some(tip),
-            Quiet::Compares(batches) => state.edit_owed().compare(batches),
+            Quiet::Designs(found) => match found {
+                Designs::Round(batches) => state.edit_owed().design_round(batches),
+                Designs::Done => state.edit_owed().design_done(),
+                Designs::Owing(of) => {
+                    state.edit_owed().design_dropped();
+                    let left = NoticeKind::DesignLeft(of.into_iter().collect());
+                    next.say(Said::Notice(crate::Notice(left)));
+                }
+            },
             Quiet::Checks(on, runs, docs, asked, owes) => {
                 // A tip whose design does not read says nothing of what is owed, so what the look holds of it stands.
                 if let Some(TipOwes {
@@ -1473,7 +1485,6 @@ impl Carrying {
             }
             return;
         }
-        self.state.edit_owed().compares_anew();
         next.act(Action::Answers(span.unread().clone()));
         self.read_span(span);
     }

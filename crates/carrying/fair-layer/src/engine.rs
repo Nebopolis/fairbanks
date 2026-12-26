@@ -18,12 +18,12 @@ use fair_ties::{TieRole, TiesEditing};
 
 use crate::{
     Accepting, AfterLanding, AnyDerives, AnyKind, AtLanding, AuditPolicy, BriefText, ChangeId,
-    ChangedFiles, CriticFinding, Deciding, Departing, DeriveName, Direction, Findings, Found,
-    GapClass, Gone, HandEdit, Index, Indexer, LandFacts, LandOver, Layer, LayerError, LayerFacts,
-    LayerWords, Noted, Offered, OrderFacts, Over, PartRead, PassFacts, Reads, ReadsEdits,
-    Referrers, RowHead, RowKind, Runs, RunsTasks, ShapeMoved, StageProgram, StatedCells, StepName,
-    TargetKind, TaskFacts, TaskOver, Teller, TiesOf, Transform, Transforming, Unit, UnitKey, Units,
-    Unrealized, Writes, Writing,
+    ChangedFiles, CriticFinding, Deciding, Departing, DeriveName, DesignWork, Direction, Findings,
+    Found, GapClass, Gone, HandEdit, Index, Indexer, LandFacts, LandOver, Layer, LayerError,
+    LayerFacts, LayerWords, Noted, Offered, OrderFacts, Over, PartRead, PassFacts, Reads,
+    ReadsEdits, Referrers, RowHead, RowKind, Runs, RunsTasks, ShapeMoved, StageProgram,
+    StatedCells, StepName, TargetKind, TaskFacts, TaskOver, Teller, TiesOf, Transform,
+    Transforming, Unit, UnitKey, Units, Unrealized, Writes, Writing,
 };
 
 use crate::error::Laid;
@@ -643,15 +643,11 @@ pub trait StageAt: sealed::Viewed {
     /// The layer fails.
     fn open_count(&self) -> Result<usize, LayerError>;
 
-    /// The batches that compare the deliverable's nodes with their code, each with why it is due, where the layer compares any: those due by `compared`, a node of `moved` nobody compared as one that changed.
+    /// The batches of the layer's work on the deliverable's design, where it does any and the deliverable takes it: one that writes the design again, or those that compare the nodes due it by `compared` with their code, those that changed first.
     ///
     /// # Errors
-    /// The layer's shape or a file a row names does not read.
-    fn comparisons(
-        &self,
-        compared: &Compared<'_>,
-        moved: &BTreeSet<NodeKey>,
-    ) -> Result<Vec<(Due, Batch)>, LayerError>;
+    /// The layer's shape, a design file or a file a row names does not read.
+    fn design_batches(&self, compared: &Compared<'_>) -> Result<Vec<(Due, Batch)>, LayerError>;
 
     /// Whether this deliverable runs the post-carry adversarial critic and consolidator cycle.
     ///
@@ -1322,19 +1318,23 @@ impl<L: Layer> StageAt for Shaped<'_, '_, L> {
         }
     }
 
-    fn comparisons(
-        &self,
-        compared: &Compared<'_>,
-        moved: &BTreeSet<NodeKey>,
-    ) -> Result<Vec<(Due, Batch)>, LayerError> {
-        let Some(decides) = self.typed().decides() else {
+    fn design_batches(&self, compared: &Compared<'_>) -> Result<Vec<(Due, Batch)>, LayerError> {
+        let facts = Layer::facts(self.typed());
+        let (Some(work), Some(decides)) = (facts.design_work, self.typed().decides()) else {
             return Ok(Vec::new());
         };
-        if !decides.compares(self.shape()?) {
+        if !decides.takes_design_work(self.shape()?) {
             return Ok(Vec::new());
         }
-        let room = Layer::facts(self.typed()).room;
-        crate::pass::comparisons(&self.over, &self.layer(), room, (compared, moved))
+        match work {
+            DesignWork::Rework => {
+                let batch = crate::pass::rework(&self.over, &self.layer());
+                Ok(batch.map(|batch| (Due::Never, batch)).into_iter().collect())
+            }
+            DesignWork::Compare => {
+                crate::pass::comparisons(&self.over, &self.layer(), facts.room, compared)
+            }
+        }
     }
 
     fn audits(&self) -> Result<bool, LayerError> {

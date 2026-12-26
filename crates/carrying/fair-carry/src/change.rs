@@ -363,8 +363,8 @@ pub(crate) enum Ask {
     Fix(Fix),
     /// Decide the batches the pass left.
     Pass,
-    /// Compare the nodes of each batch with their code.
-    Compare(Vec<Batch>),
+    /// Do the work on the design that each batch asks.
+    Design(Vec<Batch>),
 }
 
 impl Ask {
@@ -389,7 +389,7 @@ impl Ask {
             | Ask::Run(_)
             | Ask::Fix(_)
             | Ask::Pass
-            | Ask::Compare(_) => &[],
+            | Ask::Design(_) => &[],
         }
     }
 
@@ -413,7 +413,7 @@ impl Ask {
             | Ask::Back { .. }
             | Ask::Fresh { .. }
             | Ask::Pass
-            | Ask::Compare(_) => None,
+            | Ask::Design(_) => None,
         }
     }
 }
@@ -1300,7 +1300,7 @@ impl<'c> StateRead<'c> {
                     }
                 }
             }
-            Ask::Pass | Ask::Compare(_) => {
+            Ask::Pass | Ask::Design(_) => {
                 from.behind = Some(works.stale_units(&record));
                 from.quiet_behind = true;
             }
@@ -1336,8 +1336,8 @@ impl<'c> StateRead<'c> {
             waits,
         );
         let (plan, tasks) = match ask {
-            Ask::Pass | Ask::Compare(_) => {
-                let batches: Vec<Batch> = if let Ask::Compare(batches) = ask {
+            Ask::Pass | Ask::Design(_) => {
+                let batches: Vec<Batch> = if let Ask::Design(batches) = ask {
                     batches.clone()
                 } else {
                     let left = self.owed().pass_left();

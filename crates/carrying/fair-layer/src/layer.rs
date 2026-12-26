@@ -354,10 +354,10 @@ pub trait Decides<S>: Send + Sync {
         Ok(0)
     }
 
-    /// Whether its batches compare the deliverable's nodes with their code. The engine cuts those batches itself, from the nodes nobody compared as they and their code stand, asks them while the deliverable owes no work, and drops one its worker cannot finish. By default it compares none.
-    fn compares(&self, shape: &S) -> bool {
+    /// Whether the deliverable takes the work on its design that the layer's facts name ([`crate::LayerFacts::design_work`]). The engine cuts those batches itself, asks them while the deliverable owes no other work, and drops one its worker cannot finish. By default each deliverable does.
+    fn takes_design_work(&self, shape: &S) -> bool {
         let _ = shape;
-        false
+        true
     }
 }
 

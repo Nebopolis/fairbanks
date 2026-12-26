@@ -5,7 +5,7 @@
 //! ask, so no code outside this module can obtain `&mut Owed` or replace the
 //! whole part, and no id can be minted or deserialized outside this module.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use fair_base::{Clock, NodeKey, PartVersion, Versioned};
 use fair_layer::engine::Batch;
@@ -14,7 +14,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::pass::{PassDecided, PassLeft};
 use crate::state::EditOwes;
-use crate::{Ask, Fix, Rerun};
+use crate::{Ask, DesignRun, Fix, Rerun};
 
 /// An owed ask's id, which only this module mints, in the order asks are owed. A call's run keeps it, so the call names the change its own run began. Saved as its number; deserializing one goes through this module's saved-state reader.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -128,24 +128,24 @@ pub(crate) enum Due {
     ReadPass,
 }
 
-/// The inner state of [`Owed`], private to this module: every queued entry in order, the last minted id, the units fixes woke since the last other change, what the pass read left, and the rounds of comparisons owed since a person's last edit.
+/// The inner state of [`Owed`], private to this module: every queued entry in order, the last minted id, the units fixes woke since the last other change, what the pass read left, and the work on the design that a quiet tip does, in order.
 #[derive(Clone, Debug, Default)]
 struct Queue {
     entries: BTreeMap<EntryKey, Entry>,
     last: u64,
     fixed: BTreeSet<LayerUnit>,
     pass: PassLeft,
-    rounds: u32,
+    designs: VecDeque<DesignRun>,
 }
 
-/// Serialized form of [`Queue`]: entries as a list of `(key, entry)` pairs in order, the last minted id, the fixed units, the pass state, and the rounds of comparisons.
+/// Serialized form of [`Queue`]: entries as a list of `(key, entry)` pairs in order, the last minted id, the fixed units, the pass state, and the work on the design.
 #[derive(Serialize)]
 struct WireOwed<'a> {
     entries: Vec<(EntryKey, &'a Entry)>,
     last: u64,
     fixed: &'a BTreeSet<LayerUnit>,
     pass: &'a PassLeft,
-    rounds: u32,
+    designs: &'a VecDeque<DesignRun>,
 }
 
 /// Saved form of [`Owed`], deserialized by the state reader and converted only through [`Owed::restored`].
@@ -162,7 +162,7 @@ impl<'de> Deserialize<'de> for SavedOwed {
             #[serde(default)]
             pass: PassLeft,
             #[serde(default)]
-            rounds: u32,
+            designs: VecDeque<DesignRun>,
         }
         let raw = RawOwed::deserialize(deserializer)?;
         Ok(SavedOwed(Queue {
@@ -174,7 +174,7 @@ impl<'de> Deserialize<'de> for SavedOwed {
             last: raw.last,
             fixed: raw.fixed,
             pass: raw.pass,
-            rounds: raw.rounds,
+            designs: raw.designs,
         }))
     }
 }
@@ -191,7 +191,7 @@ impl Serialize for Owed {
             last: queue.last,
             fixed: &queue.fixed,
             pass: &queue.pass,
-            rounds: queue.rounds,
+            designs: &queue.designs,
         }
         .serialize(serializer)
     }
@@ -253,9 +253,9 @@ impl Owed {
         self.0.pass.decided.as_ref()
     }
 
-    /// The rounds of comparisons a quiet tip owed since a person's last edit.
-    pub(crate) fn rounds(&self) -> u32 {
-        self.0.rounds
+    /// The work on the design a quiet tip does next, none where nobody asked for any that is left.
+    pub(crate) fn design(&self) -> Option<&DesignRun> {
+        self.0.designs.front()
     }
 }
 
@@ -292,18 +292,32 @@ impl OwedEdit<'_> {
         self.queue_mut().owe(origin, Entry::plan(ask));
     }
 
-    /// Owes the next round of comparisons, which `batches` make.
-    pub(crate) fn compare(&mut self, batches: Vec<Batch>) {
-        let q = self.queue_mut();
-        q.rounds = q.rounds.saturating_add(1);
-        q.owe(Origin::Look, Entry::plan(Ask::Compare(batches)));
+    /// Owes the work on the design a person's run asked for, behind any asked before it.
+    pub(crate) fn call_designs(&mut self, runs: Vec<DesignRun>) {
+        self.queue_mut().designs.extend(runs);
     }
 
-    /// A person's edit gives the comparisons after it their rounds again.
-    pub(crate) fn compares_anew(&mut self) {
-        if self.owed.rounds > 0 {
-            self.queue_mut().rounds = 0;
+    /// Owes the next round of the first work on the design, which `batches` make.
+    pub(crate) fn design_round(&mut self, batches: Vec<Batch>) {
+        let q = self.queue_mut();
+        if let Some(run) = q.designs.pop_front() {
+            q.designs.push_front(run.after_round());
         }
+        q.owe(Origin::Look, Entry::plan(Ask::Design(batches)));
+    }
+
+    /// The first work on the design is done, and what follows it takes its place.
+    pub(crate) fn design_done(&mut self) {
+        let q = self.queue_mut();
+        let then = q.designs.pop_front().and_then(|run| run.then());
+        if let Some(then) = then {
+            q.designs.push_front(then);
+        }
+    }
+
+    /// The first work on the design cannot be done as the tip stands, so it goes with what follows it.
+    pub(crate) fn design_dropped(&mut self) {
+        self.queue_mut().designs.pop_front();
     }
 
     /// A retry can supply a missing caller or distinction before the review begins.
