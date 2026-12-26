@@ -9,8 +9,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fair_base::{NodeKey, ObjectId, PartVersion, ReadKind, RepoPath};
-use fair_project::{Repository, ViewCommit};
+use fair_base::{NodeKey, ObjectId, PartVersion, ReadKind, RepoPath, ShortHash};
+use fair_project::{Repository, Snapshot, ViewCommit};
 use fair_propagate::{CarryRecord, Rows, kinds};
 use fair_run::{CheckOn, CheckResult, Checks};
 
@@ -182,11 +182,13 @@ impl SlotReadout {
     }
 }
 
-/// The carry a tip owes before any other work, a pass's next batch included: the look at a quiet tip and the pass's read both find it.
+/// What a tip owes before any other work, a pass's next batch included: the look at a quiet tip and the pass's read both find it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum OwedCarry {
     /// Outputs exist that no carry reached: an import.
     Import,
+    /// Someone compared these nodes with their code, each at its fold, and the stamps of their rows do not show it: a rows commit with no worker.
+    Compared(BTreeMap<NodeKey, ShortHash>),
     /// Outputs owe work that the look did not start a carry of last, with the deliverables they belong to.
     Start {
         outputs: Vec<fair_base::RepoEntry>,
@@ -197,7 +199,7 @@ pub(crate) enum OwedCarry {
 /// What a quiet tip owes, or the checks of its settle.
 #[derive(Debug)]
 enum Quiet {
-    /// The carry the tip owes before anything else.
+    /// What the tip owes before anything else.
     Carry(OwedCarry),
     /// An output the job changed since its last settle departs from the design: one follow of it.
     Departs(Departed),
@@ -631,7 +633,7 @@ impl StateRead<'_> {
         })
     }
 
-    /// What a quiet tip owes, in order: an import of outputs no carry reached, the carry of outputs that owe work, once for each set of them, one follow of an output the job changed since its last settle that departs from the design, the stamps of rows no unit's work stamps, a round of the work on the design that the job owes, the next such work or nothing where its settle already stands, else its settle's checks, with what a carry left stale and the open `unchanged:` and outdated rows, as the rows that wait leave them. A tip whose design does not read owes its settle's checks alone, unless they ran.
+    /// What a quiet tip owes, in order: an import of outputs no carry reached, the stamps of nodes someone compared with their code, the carry of outputs that owe work, once for each set of them, one follow of an output the job changed since its last settle that departs from the design, the stamps of rows no unit's work stamps, a round of the work on the design that the job owes, the next such work or nothing where its settle already stands, else its settle's checks, with what a carry left stale and the open `unchanged:` and outdated rows, as the rows that wait leave them. A tip whose design does not read owes its settle's checks alone, unless they ran.
     fn quiet(
         &self,
         engine: &Engine,
@@ -646,7 +648,7 @@ impl StateRead<'_> {
                 None => Vec::new(),
             };
             let (look, departing) = engine.look_departing(&tree, &changed, self.found())?;
-            if let Some(carry) = self.carry_owed(&look) {
+            if let Some(carry) = self.carry_owed(&tree, &look)? {
                 return Ok(Quiet::Carry(carry));
             }
             let stale = look.stale();
@@ -712,16 +714,25 @@ impl StateRead<'_> {
         matches!(&self.work().settle, Settling::Settled { at, .. } if at == tip)
     }
 
-    /// The carry the tip `look` read owes before any other work: an import of outputs no carry reached, else the carry of outputs that owe work, once for each set of them, since each owed output has work a carry does.
-    pub(crate) fn carry_owed(&self, look: &Look) -> Option<OwedCarry> {
+    /// What `tree`, the tip `look` read, owes before any other work: an import of outputs no carry reached, else the stamps of nodes someone compared with their code, whose old stamps read as owed work, else the carry of outputs that owe work, once for each set of them, since each owed output has work a carry does.
+    pub(crate) fn carry_owed(
+        &self,
+        tree: &Snapshot<'_>,
+        look: &Look,
+    ) -> Result<Option<OwedCarry>, CarryError> {
         if !look.adopted().is_empty() {
-            return Some(OwedCarry::Import);
+            return Ok(Some(OwedCarry::Import));
+        }
+        let compared = (tree.at()?.compared().map_err(trees::unreadable)?).unstamped();
+        if !compared.is_empty() && trees::stamped(tree, &compared, &BTreeMap::new())?.is_some() {
+            return Ok(Some(OwedCarry::Compared(compared)));
         }
         let outputs = look.stale();
-        (!outputs.is_empty() && outputs != self.work().owed_carried).then(|| OwedCarry::Start {
+        let starts = !outputs.is_empty() && outputs != self.work().owed_carried;
+        Ok(starts.then(|| OwedCarry::Start {
             outputs,
             deliverables: look.stale_deliverables(),
-        })
+        }))
     }
 
     /// The first of `departing`, the outputs the job changed since its last settle that depart from the design at `tree`, the tip, that no decision or row names yet, with what its follow does: a person's edit moved it last when it no longer holds the blob its carry left.
@@ -1375,11 +1386,17 @@ impl Carrying {
         }
     }
 
-    /// Owes the carry a tip owes before any other work: an import, or the carry of the outputs that owe work, which the look names as stale.
+    /// Owes what a tip owes before any other work: an import, the stamps of compared nodes, or the carry of the outputs that owe work, which the look names as stale.
     fn take_carry(&mut self, next: &mut Next, carry: OwedCarry) {
         let state = &mut self.state;
         match carry {
             OwedCarry::Import => state.edit_owed().look(Ask::Import),
+            OwedCarry::Compared(nodes) => {
+                let waiting = state.waiting.edit(&mut state.clock);
+                for (node, fold) in nodes {
+                    waiting.agree(node, fold);
+                }
+            }
             OwedCarry::Start { outputs, .. } => {
                 let work = state.work.edit(&mut state.clock);
                 // What a person's undo left owing is theirs to run again, so the look names it at the checks and starts no carry.

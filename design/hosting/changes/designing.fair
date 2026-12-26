@@ -154,6 +154,8 @@ section what_a_quiet_tip_does
 
 record QuietTip {
   design_reads: bool,
+  has_code_no_carry_reached: bool,
+  compared_since_stamped: bool,
   owes_a_carry: bool,
   departs: bool,
   stamps_alone: bool,
@@ -164,11 +166,22 @@ record QuietTip {
   left: map[NodeKey, ShortHash]
 }
 
-enum QuietWork = carry | follow | stamp | design | tend { at: DesignAt } | nothing | checks
+enum QuietWork = import | stamp | carry | follow | design | tend { at: DesignAt } | nothing | checks
+
+fn owed_first(tip: QuietTip) → QuietWork? = (
+  match tip
+  | _ when ¬ tip.design_reads → none
+  | _ when tip.has_code_no_carry_reached → QuietWork.import
+  | _ when tip.compared_since_stamped → QuietWork.stamp
+  | _ when tip.owes_a_carry → QuietWork.carry
+  | _ → none
+)
+
+fn holds_up_a_pass(tip: QuietTip) → bool = owed_first(tip) ∈ { QuietWork.import, QuietWork.stamp }
 
 fn quiet_work(tip: QuietTip) → QuietWork = (
-  match tip
-  | _ when tip.design_reads ∧ tip.owes_a_carry → QuietWork.carry
+  match owed_first(tip)
+  | @first when first ≠ none → first
   | _ when tip.design_reads ∧ tip.departs → QuietWork.follow
   | _ when tip.design_reads ∧ tip.stamps_alone → QuietWork.stamp
   | _ when tip.design_reads ∧ tip.design_asked → QuietWork.design
@@ -178,6 +191,14 @@ fn quiet_work(tip: QuietTip) → QuietWork = (
     | _ → QuietWork.nothing
   )
   | _ → QuietWork.checks
+)
+
+rule r_no_carry_starts_while_a_comparison_is_not_stamped must then (
+  ∀ tip ∈ QuietTip · tip.compared_since_stamped ⇒ quiet_work(tip) ≠ QuietWork.carry
+)
+
+rule r_a_pass_goes_before_a_carry must then (
+  ∀ tip ∈ QuietTip · quiet_work(tip) = QuietWork.carry ⇒ ¬ holds_up_a_pass(tip)
 )
 
 rule r_a_host_tends_a_design_only_on_a_settled_tip_that_owes_nothing must then (
