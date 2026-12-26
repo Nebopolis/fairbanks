@@ -37,7 +37,7 @@ impl VerifyVerdict {
     }
 
     /// Attaches a deterministic per-violation subject key so distinct findings under the same
-    /// code and deliverable declaration do not collide in `.fair/findings`.
+    /// code and deliverable declaration do not collide among the open rows.
     #[must_use]
     pub fn with_subject(mut self, subject: impl Into<String>) -> Self {
         let key = subject.into();

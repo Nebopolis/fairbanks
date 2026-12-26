@@ -316,7 +316,7 @@ impl FromStr for SpokeOf {
     }
 }
 
-/// One open row of `.fair/findings`, keyed by its place and cause. Only this crate makes one, of a noted row's words, a design check's finding, or the rows file's line, so its text is its writer's.
+/// One open row, keyed by its place and cause. Only this crate makes one, of a noted row's words, a design check's finding, or the rows file's line, so its text is its writer's.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, fair_base::Leaf)]
 pub struct Row {
     at: RowAt,
@@ -588,7 +588,7 @@ impl From<Rows> for Vec<Row> {
     }
 }
 
-/// The exact-match first-line version header of `.fair/findings`.
+/// The exact-match first-line version header of the file of open rows.
 const HEADER: &str = "# fair-findings 1";
 /// The rows file under the shared folder.
 const FILE: &str = "findings";
@@ -615,7 +615,7 @@ impl Print for Rows {
 }
 
 impl Rows {
-    /// The rows file, `.fair/findings`, under the folder `fair-project` names for the shared files.
+    /// The file of open rows, under the folder `fair-project` names for the shared files.
     #[must_use]
     pub fn path() -> RepoPath {
         SharedDir::at_top()
