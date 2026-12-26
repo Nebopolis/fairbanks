@@ -66,7 +66,6 @@ fn removed_beside(
   )
   | [@comment, ...@rest], @scope, @standing → [comment] ++ removed_beside(rest, scope, standing)
   rule only_comments_of_the_file_go must then ∀ comment ∈ result · comment ∈ comments
-    via upto { size = 1 }
   rule a_test_comment_stays_out_of_the_production_scope must when (
     scope = CommentScope.production
   ) then ∀ comment ∈ result · ¬ comment.in_test

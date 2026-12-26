@@ -278,10 +278,17 @@ fn rework(stage: StageKey, own: set[RepoPath], of_others: set[RepoPath], due: Du
 
 pub record DueNode { node: NodeKey, why: Due, seen: ShortHash }
 
+fn due_as(due: list[DueNode], why: Due) → list[DueNode] = each one ∈ due where one.why = why · one
+  rule each_is_due_so must then ∀ one ∈ result · one.why = why
+  rule one_due_so_is_there must when (∃ one ∈ due · one.why = why) then result ≠ []
+
 fn changed_first(due: list[DueNode]) → list[DueNode] = (
-  (each one ∈ due where one.why = Due.changed · one)
-  ++ (each one ∈ due where one.why = Due.never · one)
+  due_as(due, Due.changed) ++ due_as(due, Due.never)
 )
+  rule what_changed_leads must when (∃ one ∈ due · one.why = Due.changed) then (
+    match result | [] → false | [@first, etc] → first.why = Due.changed
+  )
+    via holds_by { rules = { due_as.each_is_due_so, due_as.one_due_so_is_there } }
 
 fn asked_first(due: list[DueNode], room: NonNeg) → list[DueNode] = take(
   changed_first(due),
@@ -340,7 +347,7 @@ rule r_what_changed_is_compared_before_what_nobody_compared must then (
     )
   )
 )
-  via upto { size = 4 }
+  via holds_by { rules = { changed_first.what_changed_leads } }
 
 rule r_work_on_a_design_writes_no_other_design must then (
   ∀ stage ∈ StageKey
