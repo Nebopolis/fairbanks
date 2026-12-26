@@ -849,11 +849,11 @@ fn a_table_of_confirmations_that_does_not_read_reaches_no_other_tree_and_its_rep
     let broken = Some("aaaaaaa1\n");
     let head: ReadCommit = repo.head().unwrap().into();
     let at = |text: Option<&str>| {
-        let held = text.map(|text| file(repo.put(&Whole(text.to_owned())).unwrap()));
+        let table = text.map(|text| file(repo.put(&Whole(text.to_owned())).unwrap()));
         repo.at(&built(
             &repo,
             &head,
-            &Diff::from([(confirmed.clone(), held)]),
+            &Diff::from([(confirmed.clone(), table)]),
         ))
         .unwrap()
     };
@@ -883,7 +883,7 @@ fn a_table_of_confirmations_that_does_not_read_reaches_no_other_tree_and_its_rep
             "{sides:?}"
         );
         if let Err(why) = merged {
-            assert_eq!(why.paths(), [confirmed.clone()], "{sides:?}");
+            assert_eq!(why.paths(), vec![confirmed.clone()], "{sides:?}");
         }
         let replayed = ours.replayed(&base, &theirs, &Settled::default());
         assert_eq!(
@@ -1482,7 +1482,7 @@ fn a_finish_takes_a_resolved_copy_of_a_table_only_once_it_reads() {
         format!("# fair-ties 1\n0000000a\tappcrate:src/a.rs\t\tplaces\t{recorder}\n")
     };
     let confirmed = "design/meta/confirmed.tsv";
-    const COMPARED: &str = "# fair-confirmed 1\n\naaaaaaa1\t00000001\n";
+    let compared = "# fair-confirmed 1\n\naaaaaaa1\t00000001\n";
     // Two jobs from one design each land their own row of one link, and one of them confirmations that do not read.
     let jobs = ["one", "two"].map(|name| {
         let at = beside.path().join(name);
@@ -1494,15 +1494,15 @@ fn a_finish_takes_a_resolved_copy_of_a_table_only_once_it_reads() {
         let repo = started.unwrap().repository;
         let writer = repo.writer(&claim).unwrap();
         let onto = repo.head().unwrap();
-        let (recorder, compared) = if name == "one" {
-            ("host", COMPARED)
+        let (recorder, held) = if name == "one" {
+            ("host", compared)
         } else {
             ("worker", "aaaaaaa1\n")
         };
         let files = [
             ("design/project.fair", "# fair 1.0\n"),
             (ties, &row(recorder)),
-            (confirmed, compared),
+            (confirmed, held),
         ];
         let change = keyed(&repo, &onto, &files);
         let begun = writer.begin(JournalEntry::Land(key("c1")), change, onto.clone());
@@ -1546,7 +1546,7 @@ fn a_finish_takes_a_resolved_copy_of_a_table_only_once_it_reads() {
     );
     (resolve
         .join(confirmed)
-        .write_whole(&Whole(COMPARED.to_owned())))
+        .write_whole(&Whole(compared.to_owned())))
     .unwrap();
     assert!(matches!(
         finish(two).unwrap().end,

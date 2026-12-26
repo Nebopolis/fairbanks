@@ -23,6 +23,14 @@ use crate::{
     Stat, TreeFile, Unmerged,
 };
 
+/// What a merge does with the file of the confirmations.
+pub(crate) enum ConfirmedMerge {
+    /// The files merged into hold it already.
+    Same,
+    /// It becomes this file, or goes where there is none.
+    Written(Option<TreeFile>),
+}
+
 /// What a read of a write's files does with the ties table and the settings.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tables {
@@ -462,16 +470,16 @@ impl<'r> Snapshot<'r> {
         Ok(ours.and_then(|ours| Ok(ours.merged(&*base?, &theirs))))
     }
 
-    /// The file of the confirmations that the three-way merge onto these files of what `theirs` recorded since `base` writes: none where these files hold it already; `theirs`'s where these hold `base`'s; and else the rows [`ConfirmedTable::merged`] gives, no file where it gives none. [`Unresolved`] where a table the merge takes does not read.
+    /// The file of the confirmations that the three-way merge onto these files of what `theirs` recorded since `base` writes: `theirs`'s where these hold `base`'s; and else the rows [`ConfirmedTable::merged`] gives, no file where it gives none. [`Unresolved`] where a table the merge takes does not read.
     pub(crate) fn confirmed_merged(
         &self,
         base: &Snapshot<'_>,
         theirs: &Snapshot<'_>,
-    ) -> Result<Result<Option<Option<TreeFile>>, Unresolved>, ProjectError> {
+    ) -> Result<Result<ConfirmedMerge, Unresolved>, ProjectError> {
         let path = confirmed_path();
         let (was, own, other) = (base.blob(&path)?, self.blob(&path)?, theirs.blob(&path)?);
         if other == was || other == own {
-            return Ok(Ok(None));
+            return Ok(Ok(ConfirmedMerge::Same));
         }
         let read =
             |side: &Snapshot<'_>| -> Result<Result<ConfirmedTable, Unresolved>, ProjectError> {
@@ -490,7 +498,7 @@ impl<'r> Snapshot<'r> {
         };
         let held = Some(&table).filter(|table| **table != ConfirmedTable::default());
         let file = self.file_as(&path, held.map(|table| table as &dyn Print))?;
-        Ok(Ok(Some(file)))
+        Ok(Ok(ConfirmedMerge::Written(file)))
     }
 
     /// The table a merge gave, stored; none where ours already holds it.
@@ -605,7 +613,7 @@ impl<'r> Snapshot<'r> {
         let confirmed = confirmed_path();
         if let Some(file) = settled.files.get(&confirmed) {
             tables.insert(confirmed, file.clone());
-        } else if let Ok(Some(file)) = self.confirmed_merged(base, theirs)? {
+        } else if let Ok(ConfirmedMerge::Written(file)) = self.confirmed_merged(base, theirs)? {
             tables.insert(confirmed, file);
         }
         Ok((tables, marked))
@@ -646,7 +654,7 @@ impl<'r> Snapshot<'r> {
         let confirmed = confirmed_path();
         files.remove(&confirmed);
         // A table that does not read reaches no other tree.
-        if let Ok(Some(file)) = self.confirmed_merged(base, theirs)? {
+        if let Ok(ConfirmedMerge::Written(file)) = self.confirmed_merged(base, theirs)? {
             files.insert(confirmed, file);
         }
         for (path, file) in &settled.files {
