@@ -6,7 +6,7 @@ use fair_base::{
     Versioned,
 };
 use fair_lang::{KindName, LayerName, NodeLabel};
-use fair_layer::engine::{Made as _, Revision, Stage, StatedUnit as _};
+use fair_layer::engine::{Batch, Made as _, Revision, Stage, StatedUnit as _};
 use fair_layer::{Direction, Found, HandEdit, ShapeMoved, Stands, UnitKey};
 use fair_project::{Compared, NewMessage, ProjectAt, ReadCommit, Repository, TreeFile, ViewCommit};
 use fair_propagate::{CarryRecord, Edited, LayerUnit, Row, RowId, RowUse, Rows, Scope, Works};
@@ -14,6 +14,7 @@ use fair_schedule::{NewTasks, Plan, PlanAsk, PlanTile, SavedPlan};
 use fair_ties::TiesEdit;
 use serde::{Deserialize, Serialize};
 
+use crate::designing::DesignRound;
 use crate::engine::Indexes;
 use crate::error::Carried;
 use crate::mismatch::Rewritten;
@@ -363,6 +364,8 @@ pub(crate) enum Ask {
     Fix(Fix),
     /// Decide the batches the pass left.
     Pass,
+    /// Do a round of the work on a design.
+    Design(DesignRound),
 }
 
 impl Ask {
@@ -386,7 +389,8 @@ impl Ask {
             | Ask::Fresh { .. }
             | Ask::Run(_)
             | Ask::Fix(_)
-            | Ask::Pass => &[],
+            | Ask::Pass
+            | Ask::Design(_) => &[],
         }
     }
 
@@ -409,7 +413,8 @@ impl Ask {
             | Ask::Carry
             | Ask::Back { .. }
             | Ask::Fresh { .. }
-            | Ask::Pass => None,
+            | Ask::Pass
+            | Ask::Design(_) => None,
         }
     }
 }
@@ -926,6 +931,8 @@ pub enum NoChange {
     NoBatch,
     /// These design files do not read, so the units of what they say are unknown.
     Unread(Vec<fair_base::DesignPath>),
+    /// The branch moved since a round of work on the design was cut, so a quiet tip cuts it again.
+    Recut,
 }
 
 /// Where the change slot stands: the public projection of its one machine. A land of its change is the land machine's to say.
@@ -1157,6 +1164,9 @@ impl<'c> StateRead<'c> {
             })))
         };
         let ask = owed.ask();
+        if matches!(ask, Ask::Design(round) if round.tip != *parent) {
+            return nothing(NoChange::Recut);
+        }
         let edit = self.edit();
         let before_commit = match ask {
             Ask::Carry => edit
@@ -1296,7 +1306,7 @@ impl<'c> StateRead<'c> {
                     }
                 }
             }
-            Ask::Pass => {
+            Ask::Pass | Ask::Design(_) => {
                 from.behind = Some(works.stale_units(&record));
                 from.quiet_behind = true;
             }
@@ -1332,15 +1342,19 @@ impl<'c> StateRead<'c> {
             waits,
         );
         let (plan, tasks) = match ask {
-            Ask::Pass => {
-                let left = self.owed().pass_left();
-                if left.batches.is_empty() && left.decided.is_none() {
-                    return nothing(NoChange::NoBatch);
-                }
-                let batches: Vec<_> = (left.batches.iter())
-                    .take(crate::pass::PASS_CHANGE_BATCHES)
-                    .cloned()
-                    .collect();
+            Ask::Pass | Ask::Design(_) => {
+                let batches: Vec<Batch> = if let Ask::Design(round) = ask {
+                    round.batches.clone()
+                } else {
+                    let left = self.owed().pass_left();
+                    if left.batches.is_empty() && left.decided.is_none() {
+                        return nothing(NoChange::NoBatch);
+                    }
+                    (left.batches.iter())
+                        .take(crate::pass::PASS_CHANGE_BATCHES)
+                        .cloned()
+                        .collect()
+                };
                 let mut plan = Plan::of_works(&at, works).map_err(CarryError::from_schedule)?;
                 let mut tasks = NewTasks::default();
                 let mut pass_works = BTreeMap::new();

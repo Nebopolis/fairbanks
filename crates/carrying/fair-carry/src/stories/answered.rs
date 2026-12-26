@@ -57,7 +57,7 @@ fn story() -> Story {
 }
 
 /// Ties each of `nodes` to the function of its name, and nothing else.
-fn tie(story: &Story, nodes: &[&str]) {
+pub(super) fn tie(story: &Story, nodes: &[&str]) {
     let rows: Vec<(&str, &str)> = nodes.iter().map(|node| (*node, *node)).collect();
     tie_each(story, &rows);
 }
@@ -80,7 +80,7 @@ fn tie_each(story: &Story, rows: &[(&str, &str)]) {
 }
 
 /// Records that someone compared each of `nodes` with its code as the head holds both.
-fn look(story: &Story, nodes: &[&str]) {
+pub(super) fn look(story: &Story, nodes: &[&str]) {
     let mut table = ConfirmedTable::default();
     {
         let tree = story.repo.at(&story.head()).unwrap();

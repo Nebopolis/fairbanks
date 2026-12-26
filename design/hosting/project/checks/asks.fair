@@ -35,14 +35,16 @@ record DigestOf {
   tree: TreeId,
   commit: ReadCommit,
   on: ViewCommit,
-  included: map[RepoPath, Digest]
+  included: map[RepoPath, Digest],
+  since: TreeId?
 }
 
 fn on_digest(here: CheckOn) → DigestOf = DigestOf {
   tree = here.tree,
   commit = here.commit,
   on = here.on,
-  included = here.included
+  included = here.included,
+  since = here.since
 }
 
 section what_is_asked

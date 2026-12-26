@@ -1,0 +1,177 @@
+# fair
+use hosting.layers { Batch, DesignWork }
+use hosting.project.checks { DesignRead, design_end, less_what_stood }
+use language.base { CheckEnd, NodeKey, NonNeg }
+use repository.project { stated_lines }
+
+section work_a_person_asks_on_a_design
+
+record DesignRun { work: DesignWork, deliverable: NodeKey, asked: map[NodeKey, NonNeg] }
+
+const DESIGN_BATCHES: (int where self ≥ 1) = 4
+
+fn most_asks(work: DesignWork) → NonNeg
+  | DesignWork.rework → 1
+  | DesignWork.compare → 3
+
+fn about(run: DesignRun, batch: Batch) → list[NodeKey] = (
+  match run.work | DesignWork.rework → [run.deliverable] | DesignWork.compare → batch.compares()
+)
+
+fn asks_left(run: DesignRun, node: NodeKey) → int = (
+  most_asks(run.work) - (match lookup(run.asked, node) | none → 0 | @times → times)
+)
+
+enum DesignFound = round { batches: list[Batch] } | done | owing
+
+fn still_asks(run: DesignRun, due: list[Batch]) → list[Batch] = (
+  each batch ∈ due where (∃ node ∈ about(run, batch) · asks_left(run, node) > 0) · batch
+)
+
+fn finds(run: DesignRun, owes_other_work: bool, due: list[Batch]) → DesignFound = (
+  match (owes_other_work, still_asks(run, due))
+  | (true, _) → DesignFound.owing
+  | (_, []) → DesignFound.done
+  | (_, @asks) → DesignFound.round { batches = take(asks, DESIGN_BATCHES) }
+)
+
+rule r_a_design_is_worked_on_only_while_its_code_follows_it must then (
+  ∀ run ∈ DesignRun
+  · (
+    ∀ owes ∈ bool
+    · ∀ due ∈ list[Batch] · finds(run, owes, due) is round ⇔ ¬ owes ∧ still_asks(run, due) ≠ []
+  )
+)
+
+enum RoundEnd = accepted_some | accepted_none | dropped | branch_moved
+
+fn asked_after(times: NonNeg, end: RoundEnd) → NonNeg = (
+  match end | RoundEnd.branch_moved → times | _ → times + 1
+)
+
+enum RunThen = goes_on | goes_on_as { work: DesignWork } | ends
+
+fn after_round(end: RoundEnd) → RunThen
+  | { RoundEnd.accepted_some, RoundEnd.branch_moved } → RunThen.goes_on
+  | { RoundEnd.accepted_none, RoundEnd.dropped } → RunThen.ends
+
+fn after(run: DesignRun, found: DesignFound) → RunThen = (
+  match (found, run.work.followed_by())
+  | (round { etc }, _) → RunThen.goes_on
+  | (DesignFound.done, @work) when work ≠ none → RunThen.goes_on_as { work }
+  | _ → RunThen.ends
+)
+
+rule r_only_a_moved_branch_asks_again_for_nothing must then (
+  ∀ run ∈ DesignRun
+  · (
+    ∀ end ∈ RoundEnd
+    · (
+      ∀ node ∈ NodeKey
+      · (
+        ∀ times ∈ NonNeg
+        · (
+          lookup(run.asked, node) = times
+          ∧ after_round(end) = RunThen.goes_on
+          ∧ end ≠ RoundEnd.branch_moved
+          ⇒ most_asks(run.work) - asked_after(times, end) < asks_left(run, node)
+        )
+      )
+    )
+  )
+)
+
+rule r_what_follows_a_run_is_followed_by_nothing must then (
+  ∀ run ∈ DesignRun
+  · (
+    ∀ found ∈ DesignFound
+    · (
+      match after(run, found)
+      | goes_on_as { @work } → after(DesignRun { ...run, work }, DesignFound.done) = RunThen.ends
+      | _ → true
+    )
+  )
+)
+
+section what_a_quiet_tip_does
+
+record QuietTip {
+  design_reads: bool,
+  owes_a_carry: bool,
+  departs: bool,
+  stamps_alone: bool,
+  design_asked: bool,
+  settle_stands: bool
+}
+
+enum QuietWork = carry | follow | stamp | design | nothing | checks
+
+fn quiet_work(tip: QuietTip) → QuietWork = (
+  match tip
+  | _ when tip.design_reads ∧ tip.owes_a_carry → QuietWork.carry
+  | _ when tip.design_reads ∧ tip.departs → QuietWork.follow
+  | _ when tip.design_reads ∧ tip.stamps_alone → QuietWork.stamp
+  | _ when tip.design_reads ∧ tip.design_asked → QuietWork.design
+  | _ when tip.settle_stands → QuietWork.nothing
+  | _ → QuietWork.checks
+)
+
+rule r_work_on_a_design_holds_up_the_settle_and_nothing_else must then (
+  ∀ tip ∈ QuietTip
+  · (
+    quiet_work(QuietTip { ...tip, design_asked = true })
+    ≠ quiet_work(QuietTip { ...tip, design_asked = false })
+    ⇒ (
+      quiet_work(QuietTip { ...tip, design_asked = false })
+      ∈ { QuietWork.nothing, QuietWork.checks }
+    )
+  )
+)
+
+section what_work_on_a_design_may_land
+
+record DesignWritten {
+  files_changed: bool,
+  before: list[text],
+  now: list[text],
+  code_with_no_node_now: NonNeg,
+  definitions_with_no_code_named: NonNeg,
+  checked_before: DesignRead,
+  checked_now: DesignRead
+}
+
+fn adds_no_failure(written: DesignWritten) → bool = (
+  design_end(less_what_stood(written.checked_now, written.checked_before), none) = CheckEnd.passed
+)
+
+fn may_land(work: DesignWork, written: DesignWritten) → bool = (
+  (
+    work = DesignWork.rework
+    ⇒ (
+      stated_lines(written.now) ≤ stated_lines(written.before)
+      ∧ written.code_with_no_node_now = 0
+      ∧ written.definitions_with_no_code_named = 0
+    )
+  )
+  ∧ (written.files_changed ⇒ adds_no_failure(written))
+)
+
+rule r_a_rework_is_held_to_all_that_a_correction_is must then (
+  ∀ written ∈ DesignWritten
+  · may_land(DesignWork.rework, written) ⇒ may_land(DesignWork.compare, written)
+)
+
+enum RowThen = goes | stamped | stays
+
+fn row_then(node_was: bool, node_is: bool, written_in_part_or_compared: bool) → RowThen
+  | true, false, _ → RowThen.goes
+  | _, true, true → RowThen.stamped
+  | _, _, _ → RowThen.stays
+
+rule r_a_row_left_alone_has_its_node_and_owes_nothing must then (
+  ∀ node_was, node_is, written ∈ bool
+  · (
+    row_then(node_was, node_is, written) = RowThen.stays
+    ⇒ (node_was ⇒ node_is) ∧ ¬ (node_is ∧ written)
+  )
+)

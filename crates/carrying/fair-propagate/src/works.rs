@@ -203,13 +203,25 @@ impl Works {
         record: &CarryRecord,
         stale_before: &BTreeSet<LayerUnit>,
     ) -> Vec<((Stage, UnitKey), fair_base::Digest)> {
+        (self.off_record(record, stale_before))
+            .filter(|((stage, unit), _)| {
+                (record.part(&LayerUnit::of(stage, unit.clone()))).is_some()
+            })
+            .collect()
+    }
+
+    /// Those of [`Works::moved_off`], and each unit the record does not hold that `stale_before` does not either: one that the change made.
+    pub fn off_record(
+        &self,
+        record: &CarryRecord,
+        stale_before: &BTreeSet<LayerUnit>,
+    ) -> impl Iterator<Item = ((Stage, UnitKey), fair_base::Digest)> {
         (self.units())
             .filter(|(_, at, _)| !stale_before.contains(at))
             .filter_map(|(stage, at, _)| {
                 let now = self.inputs(&at)?;
-                (record.part(&at)? != now).then_some(((stage.clone(), at.unit), now))
+                (record.part(&at) != Some(now)).then(|| ((stage.clone(), at.unit), now))
             })
-            .collect()
     }
 
     /// Each unit whose inputs differ from those in `was`, with those, none where it is new, then its inputs here.

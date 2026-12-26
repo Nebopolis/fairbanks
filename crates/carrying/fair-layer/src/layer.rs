@@ -353,6 +353,12 @@ pub trait Decides<S>: Send + Sync {
         let _ = (over, shape);
         Ok(0)
     }
+
+    /// Whether the deliverable takes the work on its design that the layer's facts name ([`crate::LayerFacts::design_work`]). The engine cuts those batches itself, asks them while the deliverable owes no other work, and drops one its worker cannot finish. By default each deliverable does.
+    fn takes_design_work(&self, shape: &S) -> bool {
+        let _ = shape;
+        true
+    }
 }
 
 /// How a layer's tasks run beyond their steps and brief; each answer defaults to the engine's own.

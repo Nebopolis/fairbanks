@@ -171,6 +171,16 @@ record Crate {
   op owes_item(self, node: NodeKey) → bool = (
     self.decl.carried() ∧ (∃ f ∈ self.places_of(node) · ¬ self.itemed_in(node, f))
   )
+  op untied_definitions(self) → set[NodeKey] = (
+    each n ∈ self.nodes
+    where (
+      n.parent = none
+      ∧ n.kind ∈ PartKind.declares
+      ∧ self.placed_in(n.key) = {}
+      ∧ n.key ∉ self.tied_none
+    )
+    · n.key
+  )
   op unplaced_nodes(self) → set[NodeKey] = (
     each n ∈ self.nodes
     where (
@@ -275,6 +285,10 @@ rule r_each_node_the_crate_carries_is_placed_answered_or_asked must then (
       )
     )
   )
+)
+
+rule r_a_design_that_ties_each_definition_asks_for_no_code must then (
+  ∀ k ∈ Crate · k.untied_definitions() = {} ⇒ k.unplaced_nodes() = {}
 )
 
 rule r_tests_that_agents_write_are_no_module must then (

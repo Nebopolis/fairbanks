@@ -417,6 +417,8 @@ pub struct TaskFacts<'a> {
     pub edits: &'a Scoped<OfUnits, Vec<HandEdit<'a>>>,
     /// Whether this task's worker has reported at least one finding.
     pub reported: bool,
+    /// The nodes a batch asks its worker to compare with their code that no finding of the worker's is on, each of which its result answers; empty for any other task.
+    pub compares: &'a BTreeSet<NodeKey>,
     /// Read-only files of the change's parent commit, when available (for incremental transforms).
     pub base_files: Option<&'a dyn Files>,
     /// Accepted upstream worker summaries, resolved critic findings, and verify outcomes for this deliverable.
@@ -458,6 +460,7 @@ impl<'a> Made for TaskFacts<'a> {
             why: &[],
             edits: &NO_TASK_EDITS,
             reported: false,
+            compares: &NO_NODES,
             base_files: None,
             upstream_hints: &NO_HINTS,
         }

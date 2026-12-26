@@ -115,6 +115,12 @@ fn findings_on_entry(findings: Findings, to: TaskState) → Findings = (
   | true → findings
   | false → findings.dropped()
 )
+fn entered(to: TaskState, works_on_a_design: bool) → TaskState = (
+  match to = TaskState.stuck ∧ works_on_a_design | true → TaskState.unfinished | false → to
+)
+rule r_work_on_a_design_waits_on_nobody must then (
+  ∀ to ∈ TaskState · entered(to, true) ≠ TaskState.stuck
+)
 rule r_a_task_that_waits_again_drops_its_waiting_findings must then (
   ∀ f ∈ Findings · findings_on_entry(f, TaskState.waiting) = f.dropped()
 )

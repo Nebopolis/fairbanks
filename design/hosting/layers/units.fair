@@ -3,13 +3,16 @@ use std.sets
 use std.strings
 use language { LayerName }
 use language.base { InDeliverable, NodeKey, NonNeg, PartKey, Rename, RepoDir, RepoEntry, RepoPath }
-use language.base { Cell }
+use language.base { Cell, ShortHash }
 
 section units_a_layer_states
 
 pub type UnitKey = text where is_unit_key(self)
 pub fn unit_key_of(raw: text) → UnitKey? = match is_unit_key(raw) | true → raw | false → none
 fn unit_of_node(node: NodeKey) → UnitKey ∈ UnitKey where strings.ends_with(self, node)
+fn unit_of_seen(node: NodeKey, seen: ShortHash) → UnitKey ∈ UnitKey where (
+  self = unit_of_node(node) ++ " " ++ seen.hex
+)
 fn is_unit_key(raw: text) → bool = (
   raw ≠ "" ∧ ¬ strings.contains(raw, "\t") ∧ ¬ strings.contains(raw, "\n")
 )

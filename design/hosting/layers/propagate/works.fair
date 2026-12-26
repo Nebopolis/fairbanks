@@ -27,8 +27,12 @@ pub fn tree_at(w: Works, stage: StageKey) → Part? ∈ Part? where self = none 
 
 section what_a_change_moved
 
+pub fn off_record(w: Works, r: CarryRecord, stale_before: set[LayerUnit]) → set[LayerUnit] = (
+  each at ∈ units_of(w) where at ∉ stale_before ∧ r.part(at) ≠ w.inputs(at) · at
+)
+
 pub fn moved_off(w: Works, r: CarryRecord, stale_before: set[LayerUnit]) → set[LayerUnit] = (
-  each at ∈ units_of(w) where at ∉ stale_before ∧ r.part(at) ≠ none ∧ r.part(at) ≠ w.inputs(at) · at
+  each at ∈ off_record(w, r, stale_before) where r.part(at) ≠ none · at
 )
 
 pub fn moved_since(w: Works, was: Works) → set[LayerUnit] = (

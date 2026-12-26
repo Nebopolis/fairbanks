@@ -1,11 +1,12 @@
 # fair
 use language.base { CheckEnd, Failure, NodePath, NoVerdict, Severity, check_of_tree }
 use language.base { failure_of_the_files, severity_fails }
+use std.sets
 
 section what_a_design_check_reads
 
 pub enum FindingAt = within { nodes: set[NodePath] } | a_file_that_does_not_read
-pub record PlacedFinding { severity: Severity, at: FindingAt }
+pub record PlacedFinding { key: text, severity: Severity, at: FindingAt }
 
 fn concerns(f: PlacedFinding, path: NodePath) → bool = (
   match f.at
@@ -120,6 +121,38 @@ rule r_a_scope_that_names_nothing_passes_nothing must then (
           design_end(DesignRead.checked { findings = fs, nodes = ns }, s)
           = CheckEnd.no_verdict { why = NoVerdict.no_scope }
         )
+      )
+    )
+  )
+)
+
+section work_answers_for_what_it_adds
+
+fn failing_keys(read: DesignRead) → set[text]
+  | DesignRead.checked { @findings, etc } → sets.set_of(
+    each f ∈ findings where severity_fails(f.severity) · f.key
+  )
+  | _ → {}
+
+pub fn less_what_stood(read: DesignRead, start: DesignRead) → DesignRead = (
+  match read
+  | DesignRead.checked { @findings, @nodes } → DesignRead.checked {
+    findings = each f ∈ findings where severity_fails(f.severity) ⇒ f.key ∉ failing_keys(start) · f,
+    nodes
+  }
+  | _ → read
+)
+
+rule r_a_failure_that_stood_before_the_work_never_fails_it must then (
+  ∀ fs ∈ list[PlacedFinding]
+  · (
+    ∀ ns ∈ set[NodePath]
+    · (
+      ∀ start ∈ DesignRead
+      · (
+        design_end(less_what_stood(DesignRead.checked { findings = fs, nodes = ns }, start), none)
+        = CheckEnd.failed
+        ⇔ (∃ f ∈ fs · severity_fails(f.severity) ∧ f.key ∉ failing_keys(start))
       )
     )
   )

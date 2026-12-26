@@ -5,16 +5,17 @@
 //! ask, so no code outside this module can obtain `&mut Owed` or replace the
 //! whole part, and no id can be minted or deserialized outside this module.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use fair_base::{Clock, NodeKey, PartVersion, Versioned};
 use fair_layer::engine::Batch;
 use fair_propagate::LayerUnit;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::designing::DesignRound;
 use crate::pass::{PassDecided, PassLeft};
 use crate::state::EditOwes;
-use crate::{Ask, Fix, Rerun};
+use crate::{Ask, DesignRun, Fix, Rerun};
 
 /// An owed ask's id, which only this module mints, in the order asks are owed. A call's run keeps it, so the call names the change its own run began. Saved as its number; deserializing one goes through this module's saved-state reader.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -128,22 +129,24 @@ pub(crate) enum Due {
     ReadPass,
 }
 
-/// The inner state of [`Owed`], private to this module: every queued entry in order, the last minted id, the units fixes woke since the last other change, and what the pass read left.
+/// The inner state of [`Owed`], private to this module: every queued entry in order, the last minted id, the units fixes woke since the last other change, what the pass read left, and the work on the design that a quiet tip does, in order.
 #[derive(Clone, Debug, Default)]
 struct Queue {
     entries: BTreeMap<EntryKey, Entry>,
     last: u64,
     fixed: BTreeSet<LayerUnit>,
     pass: PassLeft,
+    designs: VecDeque<DesignRun>,
 }
 
-/// Serialized form of [`Queue`]: entries as a list of `(key, entry)` pairs in order, the last minted id, the fixed units, and the pass state.
+/// Serialized form of [`Queue`]: entries as a list of `(key, entry)` pairs in order, the last minted id, the fixed units, the pass state, and the work on the design.
 #[derive(Serialize)]
 struct WireOwed<'a> {
     entries: Vec<(EntryKey, &'a Entry)>,
     last: u64,
     fixed: &'a BTreeSet<LayerUnit>,
     pass: &'a PassLeft,
+    designs: &'a VecDeque<DesignRun>,
 }
 
 /// Saved form of [`Owed`], deserialized by the state reader and converted only through [`Owed::restored`].
@@ -159,6 +162,8 @@ impl<'de> Deserialize<'de> for SavedOwed {
             fixed: BTreeSet<LayerUnit>,
             #[serde(default)]
             pass: PassLeft,
+            #[serde(default)]
+            designs: VecDeque<DesignRun>,
         }
         let raw = RawOwed::deserialize(deserializer)?;
         Ok(SavedOwed(Queue {
@@ -170,6 +175,7 @@ impl<'de> Deserialize<'de> for SavedOwed {
             last: raw.last,
             fixed: raw.fixed,
             pass: raw.pass,
+            designs: raw.designs,
         }))
     }
 }
@@ -186,6 +192,7 @@ impl Serialize for Owed {
             last: queue.last,
             fixed: &queue.fixed,
             pass: &queue.pass,
+            designs: &queue.designs,
         }
         .serialize(serializer)
     }
@@ -246,6 +253,11 @@ impl Owed {
     pub(crate) fn pass_decided(&self) -> Option<&PassDecided> {
         self.0.pass.decided.as_ref()
     }
+
+    /// The work on the design a quiet tip does next, none where nobody asked for any that is left.
+    pub(crate) fn design(&self) -> Option<&DesignRun> {
+        self.0.designs.front()
+    }
 }
 
 /// The sole mutating handle to [`Owed`], keeping every invariant inside this module and handing out no `&mut Owed`.
@@ -279,6 +291,34 @@ impl OwedEdit<'_> {
             Origin::Look
         };
         self.queue_mut().owe(origin, Entry::plan(ask));
+    }
+
+    /// Owes the work on the design a person's run asked for, behind any asked before it.
+    pub(crate) fn call_designs(&mut self, runs: Vec<DesignRun>) {
+        self.queue_mut().designs.extend(runs);
+    }
+
+    /// Owes the next round of the first work on the design.
+    pub(crate) fn design_round(&mut self, round: DesignRound) {
+        let q = self.queue_mut();
+        if let Some(run) = q.designs.front_mut() {
+            run.ask(&round.batches);
+        }
+        q.owe(Origin::Look, Entry::plan(Ask::Design(round)));
+    }
+
+    /// The first work on the design is done, and what follows it takes its place.
+    pub(crate) fn design_done(&mut self) {
+        let q = self.queue_mut();
+        let then = q.designs.pop_front().and_then(|run| run.then());
+        if let Some(then) = then {
+            q.designs.push_front(then);
+        }
+    }
+
+    /// The first work on the design is not done, so it goes with what follows it.
+    pub(crate) fn design_dropped(&mut self) {
+        self.queue_mut().designs.pop_front();
     }
 
     /// A retry can supply a missing caller or distinction before the review begins.
@@ -375,12 +415,16 @@ impl OwedEdit<'_> {
         }
     }
 
-    /// The plan of `ask` gave nothing: its entry goes.
+    /// The plan of `ask` gave nothing: its entry goes, and a round of work on the design is cut again.
     pub(crate) fn unplanned(&mut self, ask: &DueAsk) {
-        self.queue_mut().entries.remove(&ask.key);
+        let q = self.queue_mut();
+        q.entries.remove(&ask.key);
+        if let Ask::Design(round) = &ask.ask {
+            q.design_undone(round);
+        }
     }
 
-    /// A change set aside before it landed owes its ask again under its own key, so it returns to its place; a set-aside pass reads again, as its begin took its batches.
+    /// A change set aside before it landed owes its ask again under its own key, so it returns to its place; a set-aside pass reads again, as its begin took its batches, and a round of work on the design is cut again once a tip is quiet.
     pub(crate) fn again(&mut self, set_aside: DueAsk) {
         let q = self.queue_mut();
         match set_aside.ask {
@@ -388,6 +432,7 @@ impl OwedEdit<'_> {
                 let key = q.pass_key().unwrap_or(set_aside.key);
                 q.entries.insert(key, Entry::ReadPass);
             }
+            Ask::Design(round) => q.design_undone(&round),
             ask => {
                 q.entries.insert(set_aside.key, Entry::plan(ask));
             }
@@ -401,6 +446,13 @@ impl Queue {
         (self.entries.keys())
             .find(|key| key.by == Origin::Pass)
             .copied()
+    }
+
+    /// Nobody finished `round` of the first work on the design, since the branch moved.
+    fn design_undone(&mut self, round: &DesignRound) {
+        if let Some(run) = self.designs.front_mut() {
+            run.unask(&round.batches);
+        }
     }
 
     /// Owes `entry` by `by` under a fresh key, and gives its id.

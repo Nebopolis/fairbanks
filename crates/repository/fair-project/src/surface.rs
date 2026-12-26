@@ -20,7 +20,7 @@ const MAX_LINES_PER_FILE: usize = 8;
 const MAX_LINES_PER_DELIVERABLE: usize = 60;
 
 /// Plain UTF-8 source text format for scanning downstream caller files.
-struct SourceText(String);
+pub(crate) struct SourceText(pub(crate) String);
 
 impl Format for SourceText {
     type Fault = Fault;

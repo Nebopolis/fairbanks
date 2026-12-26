@@ -43,6 +43,7 @@
 mod answered;
 mod comments;
 mod critic;
+mod designing;
 mod note;
 mod recorded;
 mod results;

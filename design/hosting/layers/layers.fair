@@ -63,6 +63,7 @@ pub interface Decides
   op pass(`over`: Over, shape: Shape, facts: PassFacts) → Result[Asked, LayerError]
   op unplaced(`over`: Over, shape: Shape, asked: list[NodeKey]) → Result[list[NodeKey], LayerError]
   op open_count(`over`: Over, shape: Shape) → Result[NonNeg, LayerError]
+  op takes_design_work(shape: Shape) → bool
 
 pub interface RunsTasks
   op no_question(task: TaskOver) → Result[bool, LayerError]
@@ -100,6 +101,11 @@ pub interface Audits
 section layer_facts
 
 pub enum Runs = planned | pass
+
+pub enum DesignWork = rework | compare
+  pub op followed_by(self) → DesignWork?
+    | DesignWork.rework → DesignWork.compare
+    | DesignWork.compare → none
 
 pub enum ResultWakes = nothing | unless_standing | always
   pub op wakes(self, standing: bool) → bool
@@ -141,7 +147,8 @@ pub record LayerFacts {
   defers_doc_lints: bool = false,
   states_in_kept: bool = false,
   reads_covered_inputs: bool = false,
-  applies: list[RowKind] = []
+  applies: list[RowKind] = [],
+  design_work: DesignWork? = none
 }
 
 section targets

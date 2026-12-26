@@ -1,6 +1,7 @@
 # fair
 use std.observed { observed }
 use std.sets
+use hosting.layers { Batch }
 use hosting.layers.propagate { LayerUnit }
 use language.base { BlobId, CommitOrigin, ModelName, NonNeg, RepoPath, Speaker }
 use repository.project { ViewCommit }
@@ -62,6 +63,7 @@ enum Ask =
   | run { asks: Rerun }
   | fix { woke: set[LayerUnit] }
   | pass
+  | design { batches: list[Batch] }
   op carries_edit(self) → bool = self = Ask.carry ∨ self is back ∨ self = Ask.fresh
   op lands_accepted(self) → bool = self = Ask.carry ∨ self is run ∨ self is fix
 
@@ -86,9 +88,12 @@ fn comes_before(a: EntryKey, b: EntryKey) = (
   | _ → false
 )
 
-record Owed { entries: map[EntryKey, Entry], last: NonNeg, fixed: set[LayerUnit] } where (
-  ∀ k ∈ sets.keys(entries) · k.id ≤ last
-)
+record Owed {
+  entries: map[EntryKey, Entry],
+  last: NonNeg,
+  fixed: set[LayerUnit],
+  designs: list[DesignRun]
+} where ∀ k ∈ sets.keys(entries) · k.id ≤ last
   op next(self) → EntryKey?
     rule r_the_first_ask_is_planned must then (
       match result
@@ -154,7 +159,12 @@ effect again(queue: Owed, aside: Change) writes queue.entries
       match k = place_again(aside, queue.pass_owed())
       | true → (
         lookup(queue.entries', k)
-        = (match aside.ask | Ask.pass → Entry.read_pass | @ask → Entry.plan { ask })
+        = (
+          match aside.ask
+          | Ask.pass → Entry.read_pass
+          | design { etc } → none
+          | @ask → Entry.plan { ask }
+        )
       )
       | false → lookup(queue.entries', k) = lookup(queue.entries, k)
     )
@@ -232,9 +242,10 @@ rule r_what_a_back_leaves_is_carried_forward must then (
   )
 )
 
-pub enum NoChange = no_task | unscoped | no_batch | unread
+pub enum NoChange = no_task | unscoped | no_batch | unread | recut
 
 record Planning {
+  cut_at_this_tip: bool,
   design_reads: bool,
   scope_named: bool,
   is_pass: bool,
@@ -244,6 +255,7 @@ record Planning {
 
 fn plans_nothing(at: Planning) → NoChange? = (
   match (at.design_reads, at.scope_named, ¬ at.is_pass ∨ at.has_a_batch_or_a_decision, at.has_work)
+  | _ when ¬ at.cut_at_this_tip → NoChange.recut
   | (false, _, _, _) → NoChange.unread
   | (_, false, _, _) → NoChange.unscoped
   | (_, _, false, _) → NoChange.no_batch
@@ -254,8 +266,8 @@ fn plans_nothing(at: Planning) → NoChange? = (
 rule r_only_a_plan_with_work_on_a_design_that_reads_begins_a_change must then (
   ∀ at ∈ Planning
   · (
-    (plans_nothing(at) = none ⇒ at.design_reads ∧ at.scope_named ∧ at.has_work)
-    ∧ (¬ at.design_reads ⇒ plans_nothing(at) = NoChange.unread)
+    (plans_nothing(at) = none ⇒ at.cut_at_this_tip ∧ at.design_reads ∧ at.scope_named ∧ at.has_work)
+    ∧ (at.cut_at_this_tip ∧ ¬ at.design_reads ⇒ plans_nothing(at) = NoChange.unread)
   )
 )
 

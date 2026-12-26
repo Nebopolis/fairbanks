@@ -6,7 +6,7 @@ use fair_base::{
     RepoPath, Tier, Versioned,
 };
 use fair_layer::engine::{LayerInUse, Made as _, Revision, StageAt, StatedUnit as _};
-use fair_layer::{BriefText, ChangedFiles, Noted};
+use fair_layer::{BriefText, ChangedFiles, DesignWork, Noted};
 use fair_project::{Diff, NewMessage, ProjectError, ReadCommit, Report, Repository, Submitted};
 use fair_propagate::{LayerUnit, RowUse, Work, Works, kinds};
 use fair_schedule::{
@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::audit::{AuditOutcome, AuditProgress};
 use crate::change::{Discovery, InSlot, TaskBase};
+use crate::designing;
 use crate::error::Carried;
 use crate::input::{Context, with_input};
 use crate::kept::KeptOver;
@@ -68,7 +69,7 @@ pub enum TaskState {
     },
     /// Its result is in the change, or it had no question, so the land counts its units carried.
     Accepted,
-    /// A person chose to land what its change accepted before this task closed, so the land leaves its units owed.
+    /// A person chose to land what its change accepted before this task closed, so the land leaves its units owed; or it is work on the design that got stuck, which leaves the design as it was.
     Unfinished,
     /// It waits on a person's choice, for this reason.
     Stuck(crate::StuckOn),
@@ -312,6 +313,9 @@ pub(crate) struct TaskRun {
     /// How many times each asked check of the current handed or settled result was retried after giving no verdict.
     #[serde(default)]
     pub(crate) check_retries: BTreeMap<fair_run::CheckId, u32>,
+    /// Why work on the design closed unfinished, until a move says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    unfinished: Option<crate::StuckOn>,
 }
 
 /// How many results a task's workers may have sent back (identical or differing refusals) before the task escalates model tier or goes stuck for a person to decide.
@@ -413,6 +417,7 @@ impl TaskRun {
             escalated_tier: None,
             escalations: 0,
             check_retries: BTreeMap::new(),
+            unfinished: None,
         }
     }
 
@@ -478,8 +483,20 @@ impl TaskRun {
         self.reports.first()
     }
 
-    /// It enters `state`; a state its worker no longer works in takes no statement, so those that wait go.
+    /// The work on the design it does, none for a task that writes an output or decides rows.
+    pub(crate) fn design_work(&self) -> Option<DesignWork> {
+        self.entry.batch()?.design_work()
+    }
+
+    /// It enters `state`; a state its worker no longer works in takes no statement, so those that wait go. Work on the design that gets stuck closes unfinished in its place, since the design stands as it was and nobody needs to decide on it.
     pub(crate) fn enter(&mut self, state: TaskState) {
+        let state = match state {
+            TaskState::Stuck(on) if self.design_work().is_some() => {
+                self.unfinished = Some(on);
+                TaskState::Unfinished
+            }
+            state => state,
+        };
         if !matches!(
             state,
             TaskState::NeedsSeat { .. } | TaskState::Working { .. } | TaskState::Handed { .. }
@@ -1449,6 +1466,15 @@ pub(crate) enum NoticeKind {
     ShapesAgain(Vec<RepoEntry>),
     /// A pass's batches left these changed nodes with no row, so they reached no code.
     Undecided(Vec<NodePath>),
+    /// A run asked for work on the design of these deliverables, which owe other work, so none was done.
+    DesignLeft(Vec<NodePath>),
+    /// No worker finished work on the design in these files, for this reason, so they stay as they were.
+    DesignUnfinished {
+        /// The files.
+        of: Vec<RepoEntry>,
+        /// Why.
+        why: crate::StuckOn,
+    },
     /// These nodes have no id, so no row can tie them and no stop can name them: changed nodes a pass met, or holds a result, a report or a reading contradicts, which hold nothing until they have one.
     Unnamed(Vec<NodePath>),
     /// What a result reaches could not be read, with the error's kind and words.
@@ -1994,7 +2020,8 @@ impl Carrying {
         Ok(Some(kept))
     }
 
-    /// Builds the check tree and worker context for `task`'s standing workspace at `dir`.
+    /// Builds the check tree and worker context for `task`'s standing workspace at `dir`. Work on
+    /// the design is checked with the ties its hand-back would land, as its judge checks it.
     /// For compile-only skeleton stages, projects the edits of the kept skeleton onto the
     /// crate directory in an in-memory git tree without touching the worker's checkout.
     ///
@@ -2032,6 +2059,10 @@ impl Carrying {
             return default_plan(on);
         };
 
+        if run.design_work().is_some() {
+            let at = (&context, &slot, &stage, task);
+            return run.design_check_plan(engine, at, &input_tree, (on, standing));
+        }
         let defer_doc_lints = stage.layer.facts().defers_doc_lints;
         let meta = with_input(
             engine,
@@ -2129,6 +2160,15 @@ fn standing_for_worker_check<'a>(
         standing = minted;
     }
     Ok(standing)
+}
+
+/// Whether the design of `tree` reads, which a worker's half-written files need not.
+fn design_reads(tree: &fair_project::Snapshot<'_>) -> Result<bool, CarryError> {
+    match tree.design() {
+        Ok(_) => Ok(true),
+        Err(error) if error.failure().of_the_files() => Ok(false),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// Minimal worker check context used when a task's input tree cannot be read.
@@ -2761,7 +2801,6 @@ impl Carrying {
                 base,
                 steps: steps.clone(),
             });
-            said_stuck(change, task, &state, next);
             run.tier = tier;
             match kept {
                 // The worker starts from its kept edits over the steps, which the base keeps as what they left.
@@ -2775,6 +2814,7 @@ impl Carrying {
                 }
                 None => run.enter(state),
             }
+            said_stuck(change, task, run, next);
             if let Some(carried) = carried {
                 run.carried = carried;
             }
@@ -2799,7 +2839,8 @@ impl Carrying {
                     task: id,
                     tile: tile.key().clone(),
                     model: self.model_of(id)?,
-                    fresh: run.entry().audit().is_some(),
+                    // A worker who corrected a node does not judge its own correction.
+                    fresh: run.entry().audit().is_some() || run.design_work().is_some(),
                     again: run.held_seat,
                 })
             })
@@ -2859,14 +2900,15 @@ impl Carrying {
         let direction = run.entry().direction();
         let stage = slot.change.stage_of(task, slot.tasks)?;
         let model = self.model_of(task)?;
-        // Every layer's worker hands its result back with `done`, and only a carry back edits the design.
+        // Every layer's worker hands its result back with `done`, and only a carry back and the work on the design edit the design.
+        let edits = direction == Direction::Back || run.design_work().is_some();
         Some(TaskStart {
             task,
             seat,
             input,
             kept,
             model,
-            design: (direction == Direction::Back).then_some(DesignAccess::Edits),
+            design: edits.then_some(DesignAccess::Edits),
             omit_project_instructions: stage.layer.facts().omit_project_instructions,
         })
     }
@@ -4469,6 +4511,31 @@ impl StateRead<'_> {
                         }
                     }
                 }
+                if let Some(work) = run.design_work() {
+                    let refused;
+                    (merged, refused) =
+                        designing::written(work, &accepted, merged, seen.facts.compares)?;
+                    if !refused.is_empty() {
+                        return sent_back(refused);
+                    }
+                    if paths
+                        .iter()
+                        .any(|path| fair_base::DesignFile::in_repo(path).is_some())
+                    {
+                        let on = handed.on.with_tree(&merged)?.since(&accepted);
+                        let ask = on.design_check();
+                        let Some(result) = run.check_answer(&ask) else {
+                            let asks = vec![ask];
+                            return Ok(JudgeOut::OweChecks { task, asks });
+                        };
+                        if !result.outcome().passed() {
+                            return sent_back(vec![fair_base::said!(&format!(
+                                "The check `design` does not pass with your design and its ties. Correct them, or leave the design as it was:\n{}",
+                                result.excerpt()
+                            ))]);
+                        }
+                    }
+                }
                 let rows_moved = trees::rows_since(&merged, &accepted)?;
                 let mut deferred_verify_grows = change.plan.empty_grows();
                 let mut woke_notes: Vec<(TileKey, crate::LayerWords)> = Vec::new();
@@ -5221,7 +5288,7 @@ impl Carrying {
                             free_seat = true;
                         }
                         SendBackOutcome::Stuck => {
-                            said_stuck(change, task, run.state(), next);
+                            said_stuck(change, task, run, next);
                             free_seat = true;
                         }
                     }
@@ -5234,7 +5301,7 @@ impl Carrying {
                 let state = &mut self.state;
                 state.tasks.update(task, &mut state.clock, |run| {
                     run.stick(crate::StuckOn(StuckOnKind::Judged(refused)));
-                    said_stuck(change, task, run.state(), next);
+                    said_stuck(change, task, run, next);
                 });
                 let _ = state.seats.free_task(task, &mut state.clock);
             }
@@ -5679,8 +5746,8 @@ impl Carrying {
             state.tasks.update(task, &mut state.clock, |run| {
                 let stuck =
                     TaskState::Stuck(crate::StuckOn(StuckOnKind::Judged(vec![words.clone()])));
-                said_stuck(change_id, task, &stuck, next);
                 run.enter(stuck);
+                said_stuck(change_id, task, run, next);
             });
             cycle_stuck = Some(words);
         }
@@ -5772,7 +5839,7 @@ impl Carrying {
         }
         state.tasks.update(task, &mut state.clock, |run| {
             run.stick(on);
-            said_stuck(change, task, run.state(), next);
+            said_stuck(change, task, run, next);
         });
         let _ = state.seats.free_task(task, &mut state.clock);
         true
@@ -5935,7 +6002,6 @@ impl Carrying {
             if let Some(streak) = unsubmitted {
                 run.unsubmitted = streak;
             }
-            said_stuck(change, task, &next, said);
             if matches!(next, TaskState::Waiting) {
                 run.wait_with(kept_commit);
             } else {
@@ -5944,6 +6010,7 @@ impl Carrying {
                 }
                 run.enter(next);
             }
+            said_stuck(change, task, run, said);
         });
     }
 }
@@ -5952,15 +6019,23 @@ impl Carrying {
 fn said_stuck(
     change: Option<crate::ChangeId>,
     task: TaskId,
-    state: &TaskState,
+    run: &mut TaskRun,
     next: &mut crate::slot::Next,
 ) {
-    if let (Some(change), TaskState::Stuck(on)) = (change, state) {
+    if let (Some(change), TaskState::Stuck(on)) = (change, run.state()) {
         next.say(crate::Said::Stuck {
             change,
             task,
             on: on.clone(),
         });
+    }
+    if let (Some(why), Some(batch)) = (run.unfinished.take(), run.entry.batch()) {
+        let of = (batch.grant().iter())
+            .filter(|entry| **entry != RepoEntry::File(RepoPath::from(&fair_base::DesignFile::IDS)))
+            .cloned()
+            .collect();
+        let unfinished = NoticeKind::DesignUnfinished { of, why };
+        next.say(crate::Said::Notice(crate::Notice(unfinished)));
     }
 }
 
@@ -6890,6 +6965,68 @@ impl TaskRun {
         }
     }
 
+    /// The check of the `standing` files of a worker of `task` that does design work of `stage`: of what its hand-back would land over `input`, where its design reads, and only for what the work adds.
+    fn design_check_plan(
+        &self,
+        engine: &Engine,
+        (context, slot, stage, task): (&Context<'_>, &InSlot<'_>, &Stage, TaskId),
+        input: &fair_project::Snapshot<'_>,
+        (mut on, standing): (CheckOn, fair_project::Snapshot<'_>),
+    ) -> Result<WorkerCheckPlan, CarryError> {
+        if design_reads(&standing)? {
+            let paths = standing.since(input)?.into_keys().collect();
+            let tree = trees::derived_over(engine.layers(), standing, &paths)?;
+            let seat = (&slot.change.plan, slot.tasks);
+            let (landing, _) = with_input(engine, seat, context, input, task, |layer, seen, _| {
+                self.accepted(layer, seen, input, (&tree, &paths), &self.draft)
+            })?;
+            on = on.with_tree(&landing)?;
+        }
+        let defers = stage.layer.facts().defers_doc_lints;
+        Ok(WorkerCheckPlan {
+            on: on.since(input),
+            context: fallback_worker_context(stage.deliverable, defers),
+        })
+    }
+
+    /// `tree`, the worker's files over `input` with `paths` changed, as its layer accepts them with the rows `draft` states, and why it refuses them.
+    fn accepted<'r>(
+        &self,
+        layer: &dyn StageAt,
+        seen: &crate::input::TaskSeen<'_>,
+        input: &fair_project::Snapshot<'_>,
+        (tree, paths): (&fair_project::Snapshot<'r>, &BTreeSet<RepoPath>),
+        draft: &fair_project::StatedTies,
+    ) -> Result<(fair_project::Snapshot<'r>, Vec<crate::LayerWords>), CarryError> {
+        let submitted = Submitted {
+            ties: draft.clone(),
+            summary: fair_base::SentWords::default(),
+            departures: fair_project::Departures::default(),
+        };
+        let by = WrittenBy::Stage(layer.stage());
+        let (landing, wrote) = trees::wrote_at(tree, by, |at, rows| {
+            let wrote = layered(
+                layer,
+                layer.accept(
+                    &seen.facts,
+                    at.design(),
+                    tree,
+                    ChangedFiles::new(tree, paths),
+                    &submitted,
+                    rows,
+                ),
+            )?;
+            Ok((wrote.files().clone(), wrote))
+        })?;
+        let mut refused = wrote.refused().to_vec();
+        let Some(work) = self.design_work() else {
+            return Ok((landing, refused));
+        };
+        let (landing, more) = designing::written(work, input, landing, seen.facts.compares)?;
+        refused.extend(more);
+        Ok((landing, refused))
+    }
+
     // Reuse the layer's acceptance transaction, but keep all files and links in
     // memory. The final judge still merges, runs programs and checks the result.
     fn preflight(
@@ -6922,27 +7059,7 @@ impl TaskRun {
             }
         }
         let tree = trees::derived_over(engine.layers(), working, &paths)?;
-        let submitted = Submitted {
-            ties: draft.clone(),
-            summary: fair_base::SentWords::default(),
-            departures: fair_project::Departures::default(),
-        };
-        let by = WrittenBy::Stage(layer.stage());
-        let (landing, wrote) = trees::wrote_at(&tree, by, |at, rows| {
-            let wrote = layered(
-                layer,
-                layer.accept(
-                    &seen.facts,
-                    at.design(),
-                    &tree,
-                    ChangedFiles::new(&tree, &paths),
-                    &submitted,
-                    rows,
-                ),
-            )?;
-            Ok((wrote.files().clone(), wrote))
-        })?;
-        let mut refused = wrote.refused().to_vec();
+        let (landing, mut refused) = self.accepted(layer, seen, input, (&tree, &paths), draft)?;
         if refused.is_empty() && self.entry().direction().is_carry() {
             let revision = engine.layers().in_use().read(landing.at()?);
             if let Some(landed) = revision.stage_of(&layer.stage().key()) {

@@ -19,7 +19,8 @@ use crate::tying::{BadRow, rows_text};
 use crate::{NamedCodeFile, ProjectAt, ProjectError, TieRefused};
 
 /// The file of the confirmations, beside the ties table.
-pub(crate) fn confirmed_path() -> RepoPath {
+#[must_use]
+pub fn confirmed_path() -> RepoPath {
     fair_base::fixed!(RepoPath, "design/meta/confirmed.tsv")
 }
 
@@ -294,6 +295,15 @@ fn resting(rules: usize, on: &str) -> String {
     format!("{} {rest} on {on}", counted(rules, "rule"))
 }
 
+/// Why a node is due a comparison with its code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Due {
+    /// Someone compared the two, and one of them changed since.
+    Changed,
+    /// Nobody compared them.
+    Never,
+}
+
 /// What someone compared with the design tool's `confirm`, over one revision: the one answer to whether anybody has to look at a node and its code.
 pub struct Compared<'a> {
     nodes: &'a BTreeMap<NodeKey, TiedNode>,
@@ -327,6 +337,35 @@ impl<'a> ProjectAt<'a> {
             ties,
             table: self.confirmed()?,
         })
+    }
+
+    /// The confirmations to write once each node of `looks` was compared with its code while what there was to see hashed to its hash there. Its tied items are confirmed too where it and its code still stand so. None where nothing changes.
+    ///
+    /// # Errors
+    /// The confirmations or a file a row names does not read.
+    pub fn looked_at(
+        &self,
+        looks: &BTreeMap<NodeKey, ShortHash>,
+    ) -> Result<Option<ConfirmedTable>, Unreadable> {
+        let compared = self.compared()?;
+        let mut table = compared.table.clone();
+        let stand: BTreeSet<NodeKey> = (looks.iter())
+            .filter(|(node, seen)| compared.seen(**node) == Some(**seen))
+            .map(|(node, _)| *node)
+            .collect();
+        for (of, tied) in self.tied_items(self.ties_at()?) {
+            if let Tied::Stands(standing) = tied
+                && stand.contains(&of.node)
+            {
+                table.record(of, standing.hash);
+            }
+        }
+        for (node, seen) in looks {
+            table.look(*node, *seen);
+        }
+        table.retain_tied(self.ties);
+        table.retain_nodes(self.design().tied_nodes());
+        Ok((table != compared.table).then_some(table))
     }
 }
 
@@ -375,6 +414,20 @@ impl Compared<'_> {
                 .looked(node)
                 .is_some_and(|seen| self.seen(node) == Some(seen))
         })
+    }
+
+    /// Why `node` is due a comparison with the code a row ties it to, with the hash of what is there to see: none where someone compared both as they stand, no row ties the node itself, or its code is gone.
+    #[must_use]
+    pub fn due(&self, node: NodeKey) -> Option<(Due, ShortHash)> {
+        if !self.is_tied(node) {
+            return None;
+        }
+        let seen = self.seen(node)?;
+        match self.table.looked(node) {
+            Some(looked) if looked == seen => None,
+            Some(_) => Some((Due::Changed, seen)),
+            None => Some((Due::Never, seen)),
+        }
     }
 
     /// `node`, then each node that one is part of, up to the first that has a tie.
