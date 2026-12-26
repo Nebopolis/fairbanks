@@ -155,27 +155,21 @@ pub opaque record CodeFiles { held: map[RepoPath, Answer] } where (
     rule each_path_is_held_as_one_read_alone_would_be must then (
       ∀ path ∈ RepoPath
       · (
-        lookup(self.held', path)
-        = (
-          match (lookup(self.held, path), lookup(outcomes, path))
-          | (@held, _) when held ≠ none → held
-          | (_, ReadOutcome.nothing_there) → Answer.absent
-          | (_, ReadOutcome.found { @file }) when file.path = path → Answer.present { file }
-          | _ → none
+        match (lookup(self.held, path), lookup(outcomes, path))
+        | (@held, _) when held ≠ none → lookup(self.held', path) = held
+        | (_, ReadOutcome.nothing_there) → lookup(self.held', path) = Answer.absent
+        | (_, ReadOutcome.found { @file }) when file.path = path → (
+          lookup(self.held', path) = Answer.present { file }
         )
+        | (_, ReadOutcome.failed { etc }) → lookup(self.held', path) = none
+        | _ → true
       )
     )
   pub op was_asked(self, path: RepoPath) → bool = lookup(self.held, path) ≠ none
   pub op file(self, path: RepoPath) → ReadFile? = (
     match lookup(self.held, path) | Answer.present { @file } → file | _ → none
   )
-  pub op item(self, key: ItemKey) → CodeItem? = (
-    match self.file(RepoPath { steps = key.path })
-    | none → none
-    | @file → first(
-      each item ∈ items_of(file) where item.symbol = Symbol { text = key.symbol } · item
-    )
-  )
+  pub op item(self, key: ItemKey) → CodeItem? = first(items_named(self, key))
   pub op item_at(self, package: RepoDir, path: text) → Result[ReadItem?, Unreadable]
     rule an_item_found_has_the_definition_path_asked must then (
       match result

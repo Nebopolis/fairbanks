@@ -348,6 +348,14 @@ fn failures_met(span: CommitSpan) → set[Failure] = sets.union_all(
         | (@was, @item) when was ≠ none ∧ item ≠ none ∧ has_left(span, was) → (
           failures_in(span.after, sources_changed(span))
           ∪ failures_in(span.prior, each path ∈ sources_changed(span) · came_from(span, path))
+          ∪ (
+            match source_at(span.after, Spot { path = now_at(span, was.path), item = was.item })
+            | none → {}
+            | _ → (
+              failures_in(span.prior, sources_touched(span))
+              ∪ failures_in(span.after, each path ∈ sources_touched(span) · now_at(span, path))
+            )
+          )
         )
         | _ → {}
       )
@@ -371,6 +379,12 @@ fn failures_in(parts: TiedParts, paths: set[RepoPath]) → set[Failure] = sets.u
 
 fn sources_changed(span: CommitSpan) → set[RepoPath] = (
   each path ∈ sets.set_of(span.changed) ∪ (each rename ∈ sets.set_of(span.renames) · rename.to)
+  where strings.ends_with(path.steps, ".rs")
+  · path
+)
+
+fn sources_touched(span: CommitSpan) → set[RepoPath] = (
+  each path ∈ sets.set_of(span.changed) ∪ (each rename ∈ sets.set_of(span.renames) · rename.from)
   where strings.ends_with(path.steps, ".rs")
   · path
 )

@@ -78,8 +78,11 @@ fn owner_fits(code: CodeFiles, method: ItemKey, owner: Owner) → bool = (
   match owner
   | @held when held ≠ Owner.unavailable ∧ in_a_trait_impl(method) → false
   | Owner.unavailable → true
-  | Owner.factory { @type_of } → owner_from(type_of, signature_at(code, method)) = owner
-  | Owner.receiver { @type_of, etc } → owner_from(type_of, signature_at(code, method)) = owner
+  | Owner.factory { @type_of } → is_owned_so(code, method, type_of, owner)
+  | Owner.receiver { @type_of, etc } → is_owned_so(code, method, type_of, owner)
+)
+fn is_owned_so(code: CodeFiles, method: ItemKey, type_of: ItemKey, owner: Owner) → bool = (
+  ∃ item ∈ items_named(code, method) · owner_from(type_of, item.signature) = owner
 )
 fn in_a_trait_impl(method: ItemKey) → bool = Symbol { text = method.symbol }.in_trait_impl()
 fn owner_from(type_of: ItemKey, signature: CodeSignature?) → Owner = (

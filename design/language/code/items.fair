@@ -14,6 +14,11 @@ fn item_and_within(item: CodeItem) → list[CodeItem] = (
 fn items_of(file: ReadFile) → list[CodeItem] = flatten(
   each entry ∈ entries_of(file) · item_and_within(entry)
 )
+fn items_named(code: CodeFiles, key: ItemKey) → list[CodeItem] = (
+  match code.file(RepoPath { steps = key.path })
+  | none → []
+  | @file → (each item ∈ items_of(file) where item.symbol = Symbol { text = key.symbol } · item)
+)
 fn items_of_root(code: CodeFiles, root: list[RepoPath]) → set[ItemKey] = sets.union_all(
   each path ∈ sets.set_of(root)
   · (

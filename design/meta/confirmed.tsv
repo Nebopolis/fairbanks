@@ -384,6 +384,8 @@
 
 0e5azvw5	069ydpwm:src/reader/rust/facts.rs	texts	2666e385
 
+0e5azvw5	069ydpwm:src/reader/rust/names.rs	IntType::named	c6ead7c6
+
 0ebqgvxb	jyb6kyhk:src/error.rs	RecordFault	092ae444
 
 0ef6sjev	860n9f0w:src/checks.rs	tests::a_check_of_one_workspace_never_passes_on_the_build_of_another_with_a_package_of_its_name	33393019
@@ -2982,7 +2984,11 @@
 
 4ca9kmwg	069ydpwm:src/reader/rust/attrs.rs	written_path	7fa731d2
 
+4ca9kmwg	069ydpwm:src/reader/rust/items.rs	Extras	af64baa1
+
 4ca9kmwg	069ydpwm:src/reader/rust/items.rs	ItemReading::accessor	2e9daf00
+
+4ca9kmwg	069ydpwm:src/reader/rust/items.rs	clean_rust_fragment	36150abe
 
 4ca9kmwg	069ydpwm:src/reader/rust/items.rs	extract_facts_const	c413cf07
 
@@ -3381,6 +3387,10 @@
 55q9ebk8	ymc2c4be:src/placed.rs	PlacedDiff::changed	90dafd43
 
 55wdzsq3	jyb6kyhk:src/rows.rs	kinds::ALL	e4366d6b
+
+563d1dty	x72v04bd:tests/confirm.rs	a_node_that_changed_since_a_host_stamped_it_is_stale_until_compared	770c5a75
+
+563d1dty	x72v04bd:tests/confirm.rs	a_node_whose_text_changed_is_stale_until_compared	c0d23cdd
 
 563d1dty	zhes04n6:src/confirming.rs	Compared::lags	b6fdf082
 
@@ -4538,6 +4548,8 @@
 
 6w0v0494	8jcq4knb:src/dangling.rs	refuse_untied_tests	ef4ca74c
 
+6w0v0494	8jcq4knb:tests/crate.rs	a_carry_is_refused_for_written_code_it_marks_as_a_stub_and_not_for_a_neighbours_stub	27f3a1b5
+
 6wcc9k4r	jyb6kyhk:src/works.rs	UnrealizedUnits::contains	d96bd65a
 
 6wdy3zga	860n9f0w:src/checks.rs	Checks::stuck	99b8f820
@@ -5302,6 +5314,8 @@
 
 7tzxb0jm	069ydpwm:src/reader/rust/facts.rs	state	b29ce9f4
 
+7tzxb0jm	069ydpwm:src/readers_tests.rs	an_items_serde_names_follow_rename_and_rename_all	61848d9e
+
 7v60z5rt	8dwepmsg:src/resolve.rs	TiesAt::findings	ae4b1383
 
 7v60z5rt	8dwepmsg:tests/ties/format.rs	unread_and_repeated_rows_stay_anchored_and_report_exact_lines	f94b026a
@@ -5358,7 +5372,21 @@
 
 7yzy6nvp	069ydpwm:src/reader/read.rs	<Recent as Default>::default	c978ed67
 
+7yzy6nvp	069ydpwm:src/reader/read.rs	MAX_HASHED_MACRO_DEFS	a33d32fb
+
 7yzy6nvp	069ydpwm:src/reader/read.rs	ReadFiles	fe2d9673
+
+7yzy6nvp	069ydpwm:src/reader/read.rs	ReadFiles::crate_of	b2a7f010
+
+7yzy6nvp	069ydpwm:src/reader/read.rs	ReadFiles::keep_crate	20ddf87f
+
+7yzy6nvp	069ydpwm:src/reader/read.rs	ReadFiles::keep_macro_defs	92def392
+
+7yzy6nvp	069ydpwm:src/reader/read.rs	ReadFiles::keep_macro_defs_hash	991643c0
+
+7yzy6nvp	069ydpwm:src/reader/read.rs	ReadFiles::macro_defs_of	3c4ee66a
+
+7yzy6nvp	069ydpwm:src/reader/read.rs	ReadFiles::macro_defs_of_hash	c0f06d3b
 
 7yzy6nvp	069ydpwm:src/reader/read.rs	Recent	6cf3e797
 
@@ -7048,10 +7076,6 @@ a5pp6pye	069ydpwm:src/reader/rust/attrs.rs	outer	6fba0bc4
 
 a5pp6pye	069ydpwm:src/reader/rust/attrs.rs	steps	e6cbd86d
 
-a5pp6pye	069ydpwm:src/reader/rust/items.rs	Extras	af64baa1
-
-a5pp6pye	069ydpwm:src/reader/rust/items.rs	ItemReading::record_extras	3ba0b727
-
 a5wq12ja	q5t6hh3c:src/runtime.rs	Backend::wake	cf5e17fe
 
 a5zm9qas	q5t6hh3c:src/runtime.rs	Backend::observe	bf1dfc6b
@@ -7147,12 +7171,6 @@ abtp93kn	zt6b4zvv:src/feed.rs	MARKS	5b6244cf
 abtp93kn	zt6b4zvv:src/feed.rs	Marks	0581b6a0
 
 abtp93kn	zt6b4zvv:src/feed.rs	args	41241602
-
-abw3dv6s	069ydpwm:src/reader/items.rs	CodePath::iterator_item	f640c793
-
-abw3dv6s	069ydpwm:src/reader/items.rs	CodePath::map_kind	5d963015
-
-abw3dv6s	069ydpwm:src/reader/items.rs	CodePath::nonzero_integer	5722b88f
 
 abw3dv6s	069ydpwm:src/reader/rust/shape.rs	Shapes::arguments	fa548382
 
@@ -9790,13 +9808,13 @@ e48569ww	069ydpwm:src/reader/rust/macros.rs	MacroEnv::new	64ff55e3
 
 e48569ww	069ydpwm:src/reader/rust/macros.rs	MacroEnv::resolve_for_file	c950edf7
 
+e48569ww	069ydpwm:src/reader/rust/macros.rs	a_macro_of_a_sibling_file_that_writes_no_impl_shadows_a_dependencys	5f1cd683
+
 e48569ww	069ydpwm:src/reader/rust/macros.rs	build_macro_table	74595a43
 
 e48569ww	069ydpwm:src/reader/rust/macros.rs	insert_resolved_macro	acd9dc0e
 
 e48569ww	069ydpwm:src/reader/rust/macros.rs	macro_path_segments	9da655e1
-
-e48569ww	069ydpwm:src/reader/rust/macros.rs	multi_arm_macros_do_not_bleed_impls_and_non_impl_arms_stay_quiet	f41f0d1f
 
 e48569ww	069ydpwm:src/reader/rust/macros.rs	resolve_table	d79e143a
 
@@ -14606,6 +14624,12 @@ nrvcwdsx	w79wcdya:src/lib.rs	Defaults	24be57bb
 
 nsgyk8ez	mcc138rk:src/seats.rs	Seats::give	23612973
 
+nsw4nfqc	069ydpwm:src/reader/items.rs	CodePath::iterator_item	f640c793
+
+nsw4nfqc	069ydpwm:src/reader/items.rs	CodePath::map_kind	40503698
+
+nsw4nfqc	069ydpwm:src/reader/items.rs	CodePath::nonzero_integer	cce01313
+
 nsz428cv	tnxt17yg:src/over.rs	Over::ties	a467e8bf
 
 ntj0xwp9	tnxt17yg:src/engine.rs	<Shaped as StageAt>::addition_carries_back	b1375390
@@ -15884,8 +15908,6 @@ qmjvmqmy	069ydpwm:src/reader/rust/items.rs	ItemReading::synthetic_macro_impl	114
 
 qmjvmqmy	069ydpwm:src/reader/rust/items.rs	ItemReading::synthetic_macro_member	3965033b
 
-qmjvmqmy	069ydpwm:src/reader/rust/items.rs	clean_rust_fragment	36150abe
-
 qmjvmqmy	069ydpwm:src/reader/rust/items.rs	macro_impl_shape_and_refs	7fb59330
 
 qmjvmqmy	069ydpwm:src/reader/rust/macros.rs	AfterTarget	d96b5621
@@ -15955,6 +15977,8 @@ qmjvmqmy	069ydpwm:src/reader/rust/macros.rs	is_rust_keyword	fa895984
 qmjvmqmy	069ydpwm:src/reader/rust/macros.rs	is_type_fragment	4ad4daae
 
 qmjvmqmy	069ydpwm:src/reader/rust/macros.rs	matches_after_target	7e8554d6
+
+qmjvmqmy	069ydpwm:src/reader/rust/macros.rs	multi_arm_macros_do_not_bleed_impls_and_non_impl_arms_stay_quiet	f41f0d1f
 
 qmjvmqmy	069ydpwm:src/reader/rust/macros.rs	needs_generic_space	89cdc62b
 
@@ -17094,13 +17118,7 @@ seh0pftm	tnxt17yg:src/layer.rs	AuditPolicy::max_consolidator_passes	8bcbec2d
 
 sfcmszyv	ymc2c4be:src/code.rs	public_items	b4215563
 
-sffhgdxb	069ydpwm:src/reader/read.rs	ReadFiles::crate_of	b2a7f010
-
 sffhgdxb	069ydpwm:src/reader/read.rs	ReadFiles::file	7784335a
-
-sffhgdxb	069ydpwm:src/reader/read.rs	ReadFiles::macro_defs_of	7773eba2
-
-sffhgdxb	069ydpwm:src/reader/read.rs	ReadFiles::macro_defs_of_hash	487ca121
 
 sffhgdxb	069ydpwm:src/reader/read.rs	ReadFiles::shelf	403062e9
 
@@ -17108,17 +17126,9 @@ sffhgdxb	069ydpwm:src/reader/read.rs	Recent::get	0754c313
 
 sfwm9753	x72v04bd:src/app/wiring.rs	LocalSessionSide::current	dd2abd04
 
-sfxe518g	069ydpwm:src/reader/read.rs	MAX_HASHED_MACRO_DEFS	a33d32fb
-
 sfxe518g	069ydpwm:src/reader/read.rs	ReadFiles::files_read	c495f12d
 
 sfxe518g	069ydpwm:src/reader/read.rs	ReadFiles::keep	076475bf
-
-sfxe518g	069ydpwm:src/reader/read.rs	ReadFiles::keep_crate	20ddf87f
-
-sfxe518g	069ydpwm:src/reader/read.rs	ReadFiles::keep_macro_defs	b7205635
-
-sfxe518g	069ydpwm:src/reader/read.rs	ReadFiles::keep_macro_defs_hash	712b1561
 
 sfyzfp5b	860n9f0w:src/check.rs	CheckResult::mismatches	ee091a8a
 
@@ -19397,8 +19407,6 @@ wq08pte2	069ydpwm:src/reader/items.rs	Receiver	7c6ef19e
 wq08pte2	069ydpwm:src/reader/items.rs	Receiver::then	52db29d5
 
 wq08pte2	069ydpwm:src/reader/rust/names.rs	IntType	02ee6f95
-
-wq08pte2	069ydpwm:src/reader/rust/names.rs	IntType::named	c6ead7c6
 
 wq08pte2	069ydpwm:src/reader/rust/names.rs	PRELUDE	7cf30ea8
 

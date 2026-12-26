@@ -110,7 +110,7 @@ pub(crate) enum Command {
     /// then too, and 2 when there is nothing to compare.
     Check {
         /// Run as if started in DIR.
-        #[arg(short = 'C', value_name = "DIR", default_value = ".")]
+        #[arg(short = 'C', long, value_name = "DIR", default_value = ".")]
         dir: PathBuf,
         /// Print the run as JSON.
         #[arg(long, conflicts_with = "outside")]
