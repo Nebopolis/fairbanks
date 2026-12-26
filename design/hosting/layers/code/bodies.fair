@@ -54,7 +54,9 @@ const bodies_task_room: int = 15
 
 enum HygieneKind = lint_allowed | glob_reexport | unsafe_code | bare_panic | dropped_error
 
-record ImplPlace { declared: path, written: path, stood: bool }
+record ImplPlace { declared: path, written: path }
+
+record Standing { lacked: set[text], impls: set[ImplPlace] }
 
 record StatedRow { ties: RowTie, held: bool, carried_elsewhere: bool, placed: bool }
 enum RowTie = to_code { role: CodeRole } | to_no_code
@@ -74,6 +76,7 @@ fn dropped_lints(was: Lints, now: Lints) → set[text] = (
 
 record BodyOffer {
   direction: Direction,
+  fresh: bool,
   adopted: bool,
   ripple_only: bool,
   stale: bool,
@@ -98,6 +101,7 @@ record BodyOffer {
   lints_are: Lints,
   tables: set[TableStruct],
   impls: set[ImplPlace],
+  stood: Standing,
   parents: map[path, path],
   oracle_words: set[text],
   kept_citations: set[text],
@@ -148,6 +152,12 @@ enum BodiesGate =
   subset not_of_a_back = oracle_kept_out | nothing_kept_cited
   subset over_the_back = edit_said
 
+fn excused(offer: BodyOffer) → Standing = (
+  match offer.direction = Direction.carry ∧ ¬ offer.fresh
+  | true → offer.stood
+  | false → Standing { lacked = {}, impls = {} }
+)
+
 fn gate_refuses(gate: BodiesGate, offer: BodyOffer, at: SourceModule) → bool
   | reads_as_rust, @o, _ → ¬ o.readable
   | rows_sound, @o, _ → (∃ r ∈ o.rows · row_refused(r))
@@ -166,10 +176,9 @@ fn gate_refuses(gate: BodiesGate, offer: BodyOffer, at: SourceModule) → bool
   | lints_kept, @o, _ → o.root ∧ dropped_lints(o.lints_were, o.lints_are) ≠ {}
   | nothing_leaks, @o, _ → (∃ i ∈ o.exported · leaks_anew(o.scope, i))
   | items_tied, @o, _ → ¬ o.ripple_only ∧ o.untied ≠ {}
-  | lints_held, @o, _ → o.missing_lints ≠ {}
+  | lints_held, @o, _ → o.missing_lints ∖ excused(o).lacked ≠ {}
   | impls_beside_types, @o, _ → (
-    ∃ i ∈ o.impls
-    · ¬ is_allowed_impl_location(i.declared, i.written, o.parents) ∧ (o.scope = none ∨ ¬ i.stood)
+    ∃ i ∈ o.impls ∖ excused(o).impls · ¬ is_allowed_impl_location(i.declared, i.written, o.parents)
   )
   | keyed_tables, @o, _ → (∃ t ∈ o.tables · ¬ keyed(t))
   | stub_replaced, @o, @m → o.marked_stub ∧ ¬ is_neighbour_s_stub(o, m)
@@ -300,7 +309,7 @@ rule r_an_adopted_crate_leaves_a_carry_tied_and_shut must then (
       ∧ bodies_accept(o, m)
       ⇒ (
         o.untied = {}
-        ∧ o.missing_lints = {}
+        ∧ o.missing_lints ⊆ excused(o).lacked
         ∧ (o.scope = none ⇒ (∀ i ∈ o.exported · ¬ leaks(i)))
         ∧ (∀ t ∈ o.tables · keyed(t))
       )

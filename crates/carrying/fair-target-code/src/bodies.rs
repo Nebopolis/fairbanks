@@ -1180,7 +1180,7 @@ fn accept_back_adopted(
         crate::hygiene::refuse_missing_crate_lints(
             task.over(),
             krate,
-            offered.files(),
+            (offered.files(), None),
             &back_src_files,
             out,
         )?;
@@ -1188,8 +1188,7 @@ fn accept_back_adopted(
     crate::hygiene::refuse_scattered_inherent_impls(
         task.over(),
         krate,
-        None,
-        offered.files(),
+        (offered.files(), None),
         &back_src_files,
         unreadable,
         out,
@@ -1306,6 +1305,8 @@ fn accept_carry_modules(
         .manifest()
         .is_some_and(|(unit, _)| task.facts().stale.contains(&unit));
     if krate.adopted() {
+        // What code that stood before got wrong is none of the result's, except where it is written fresh.
+        let stood = (!task.facts().fresh).then(|| task.over().files());
         if is_consolidate
             || manifest_changed
             || checked.iter().any(crate::hygiene::is_lint_root_file)
@@ -1313,7 +1314,7 @@ fn accept_carry_modules(
             crate::hygiene::refuse_missing_crate_lints(
                 task.over(),
                 krate,
-                offered.files(),
+                (offered.files(), stood),
                 &checked,
                 out,
             )?;
@@ -1322,8 +1323,7 @@ fn accept_carry_modules(
             crate::hygiene::refuse_scattered_inherent_impls(
                 task.over(),
                 krate,
-                ChangeScope::of(task)?.as_ref(),
-                offered.files(),
+                (offered.files(), stood),
                 &non_stub_checked,
                 unreadable,
                 out,
