@@ -7,7 +7,7 @@ use fair_layer::{
     Accepting, BriefText, Decides, Deciding, DesignWork, Direction, Layer, LayerError, LayerFacts,
     Offered, Over, PassFacts, Steps, TaskOver, Units, Writing,
 };
-use fair_ties::{CodeRole, TieRole};
+use fair_ties::TieRole;
 
 use crate::bodies::refuse_duplicate_carries;
 use crate::krate::{Crate, CrateOf};
@@ -20,7 +20,7 @@ const ROOM: usize = 10;
 const RULES: &str = "Read a node's own words first and write down, for yourself, what they claim: each field, case, condition, order, bound and result. Then read the code its rows name, with what that code calls where the claim rests on it, and look for an input or a sequence that makes the claim false. Do not trust a comment, a name or a test's title for either side.
 
 Answer each node in one of these ways:
-- The code does what the node says: state with `ties` each row of the node that holds, by its file and item. A row whose item does not carry the node is one to remove, and code that carries it with no row is a row to add.
+- The code does what the node says: state with `ties` each row of the node that holds, by its file and item. A row whose item does not carry the node is one to remove, and code that carries it with no row is a row to add. A definition that only serves the design's own rules, and that no code does, takes one row of role `none` with that reason.
 - The design is wrong: it states something false of code that does what it should, or it is so loose that wrong code would satisfy it. Correct the node with the design tool, in the design file of this batch, then state its rows. Say what the code guarantees and no more, keep the node's name and place, and run the check `design` before you hand back.
 - The code is wrong: it breaks what the node demands, and the demand makes sense for the callers it has. Change nothing, and report a `finding` on the node with the input that shows it, what the design demands and what the code does.
 
@@ -38,9 +38,8 @@ impl Compare {
         let mut facts = LayerFacts::new(CodeLayer::Compare.name());
         facts.tier = Some(Tier::STANDARD);
         facts.room = ROOM;
-        let roles = [CodeRole::CARRIES, CodeRole::TESTS].map(TieRole::code);
-        facts.rows.writes = roles.into();
-        facts.rows.states = roles.into();
+        facts.rows.writes = TieRole::TIED.into();
+        facts.rows.states = TieRole::TIED.into();
         facts.design_work = Some(DesignWork::Compare);
         Compare { facts }
     }

@@ -925,6 +925,51 @@ fn a_none_row_one_crates_ties_pass_states_answers_for_that_crate_and_another_cra
     );
 }
 
+#[test]
+fn a_comparison_may_answer_that_no_code_does_what_a_node_says() {
+    let opening = opening();
+    let in_use = InUse::new(Code.kinds(), Code.derived(), &[], &[]).expect("the kinds read");
+    let design = "\
+# fair 1.0
+via deliver.code { path = \"..\" }
+pub enum Carried = a | b
+fn law_alone(c: Carried) → bool = c = Carried.a
+";
+    let dir = project(
+        &opening,
+        &[("project.fair", design)],
+        &[("Cargo.toml", MANIFEST)],
+    );
+    let read = folder(&dir, &opening);
+    with_stage(
+        &in_use,
+        read.at().expect("reads"),
+        "compare",
+        |stage, at| {
+            let asked = BTreeSet::from([node(at, "law_alone")]);
+            let mut facts = TaskFacts::made((&[], Direction::Carry));
+            facts.compares = &asked;
+            let submitted = stated_none(node(at, "law_alone"), "Only the design's rules read it.");
+            let mut rows = at.editing();
+            let wrote = stage
+                .accept(
+                    &facts,
+                    at.design(),
+                    at.files(),
+                    ChangedFiles::new(at.files(), &BTreeSet::new()),
+                    &submitted,
+                    &mut rows,
+                )
+                .expect("accept runs");
+            assert!(wrote.refused().is_empty(), "{:?}", wrote.refused());
+            let stated: Vec<TieRole> = (rows.of_node(node(at, "law_alone")))
+                .map(|(tie, _)| tie.role())
+                .collect();
+            assert_eq!(stated, [TieRole::NONE]);
+        },
+    );
+}
+
 /// The key of the node `name` in `at`'s design.
 fn node(at: &ProjectAt<'_>, name: &str) -> NodeKey {
     (at.design().parts().iter())
