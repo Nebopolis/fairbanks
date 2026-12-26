@@ -4863,6 +4863,7 @@ cvx3t0d4	069ydpwm:src/reader/items.rs	CodeItems::test_module	carries	worker	e0ae
 cvx3t0d4	069ydpwm:src/reader/items.rs	TestModule	carries	worker	e0ae0aed.fa35e46d
 cvzgwm8d	kp9zvjnd:src/plan.rs	Plan::inside	carries	worker	c392f202.9a30abd4
 cw036hdg	mcc138rk:src/plan.rs	Plan::born	carries	worker	f1dabaa1.0695c022
+cw70vmjb	8jcq4knb:src/hygiene.rs	MissingLints	carries	worker
 cw8bztw0	hbbf71wb:src/doc_map.rs	PLAN_UNIT	carries	worker	a5f61d28.7195ab93
 cws4cpws	mcc138rk:src/plan.rs	tests::unblocked_ready_breaks_direct_two_stage_cross_dep_deadlock	tests	worker	883f5540.4164b4e4	corner_case: two stages wait on each other directly
 cx844wgx	860n9f0w:src/on.rs	CheckAsk::relaxed	carries	worker	a5830bdf.c58e6b20
@@ -8766,6 +8767,10 @@ qcj01a81	zhes04n6:src/lib.rs	Took	carries	worker	c2ffcd67.6d950c98
 qcj01a81	zhes04n6:src/lib.rs	TookAs	carries	worker	c2ffcd67.4a91c694
 qckg4j7t	tnxt17yg:src/engine.rs	StageAt::preview_ties	carries	worker	d4055092.bc962794
 qdmsaqgy	860n9f0w:src/call.rs	Called::check	carries	worker	428ffd70.7570a27b
+qe554a6y	8jcq4knb:src/bodies.rs	accept_carry_modules	carries	worker
+qe554a6y	8jcq4knb:src/hygiene.rs	lints_that_stood_missing	carries	worker
+qe554a6y	8jcq4knb:src/hygiene.rs	refuse_scattered_inherent_impls	carries	worker
+qe554a6y	8jcq4knb:tests/crate.rs	a_carry_is_refused_for_a_lint_it_drops_and_not_for_one_the_crate_lacked	tests	worker
 qeew3jhv	gca7t70w:tests/checkout.rs	a_bare_repository_kept_as_dot_git_lists_its_linked_worktrees	tests	worker	9a530054.56e9384b
 qeew3jhv	gca7t70w:tests/checkout.rs	all_places_main_first_and_skips_removed_linked_worktrees	tests	worker	9a530054.a3dd9222
 qekj6261	jyb6kyhk:src/works.rs	Scope	carries	worker	f30cc6b3.2fae5539
@@ -8789,7 +8794,7 @@ qg3pdfyn	860n9f0w:src/call.rs	CheckTarget::new	carries	worker	e9d9bab3.f5e3abe8
 qgax1a07	fyqyefp0:src/service.rs	Service::poll	carries	worker	1e985e1b.c4f49ed0
 qggpbd9n	zhes04n6:src/lib.rs	ViewCommit	carries	worker	59f1b31b.e6f7845d
 qghg4vpk	8jcq4knb:src/hygiene.rs	as_str_set	carries	worker	4f7dfbfa.3f59b4f7
-qghg4vpk	8jcq4knb:src/hygiene.rs	check_crate_lint_target	carries	worker	4f7dfbfa.c5e55cf0
+qghg4vpk	8jcq4knb:src/hygiene.rs	missing_lints	carries	worker
 qghwbxb6	mcc138rk:src/plan.rs	Plan::add_rereads	carries	worker	5be0130c.bc93ef19
 qgts5x2d	8dwepmsg:src/ties/table.rs	TiesEdit::written	carries	host	45a1a0ef.8a8a2277
 qgts5x2d	8dwepmsg:src/ties/table.rs	TiesEdit::written_row	carries	worker	45a1a0ef.373e9e65
@@ -8923,7 +8928,7 @@ qpmm0nre	069ydpwm:src/reader/items.rs	CodePath::starts_with	carries	worker	42f73
 qpmm0nre	069ydpwm:src/reader/items.rs	CodePath::steps	carries	worker	42f730bf.40c7cfac
 qpn701jw	8gcqzn8f:src/stories/mod.rs	a_task_its_judge_leaves_stuck_steps_again_on_a_retry	tests	worker	3ad45b12.cf36d1c8	relied_on [rule:hosting.changes.task_moves.r_a_stuck_task_waits_for_a_choice]: a retry starts a stuck task again
 qq5vzmzg	fyqyefp0:src/events.rs	Told	carries	worker	943cf17c.07b83ff9
-qqd1gk1r	8jcq4knb:src/hygiene.rs	check_crate_lint_target	carries	worker	8f0cf361.c5e55cf0
+qqd1gk1r	8jcq4knb:src/hygiene.rs	missing_lints	carries	worker
 qqemdyj8	8gcqzn8f:src/task.rs	Carrying::note_report	carries	worker	c6612cad.42bcc518
 qqemdyj8	8gcqzn8f:src/task.rs	Carrying::report_taken	carries	worker	c6612cad.f03f4942
 qqemdyj8	8gcqzn8f:src/task.rs	PlacedReport	carries	worker	c6612cad.5974a7ad
@@ -9509,7 +9514,7 @@ sfxe518g	069ydpwm:src/reader/read.rs	ReadFiles::keep_macro_defs	carries	worker	5
 sfxe518g	069ydpwm:src/reader/read.rs	ReadFiles::keep_macro_defs_hash	carries	worker	5a8aa991.5f0fcedf
 sfyzfp5b	860n9f0w:src/check.rs	CheckResult::mismatches	carries	worker	54298a2b.ac1dfd44
 sfyzfp5b	860n9f0w:src/check.rs	Mismatch	carries	worker	54298a2b.d4a4043b
-sfz8yn6y	8jcq4knb:src/hygiene.rs	check_crate_lint_target	carries	worker	f09a9e08.c5e55cf0
+sfz8yn6y	8jcq4knb:src/hygiene.rs	missing_lints	carries	worker
 sfz9hn7h	tnxt17yg:src/writing.rs	AfterLanding	carries	worker	fedfe183.b6ce62be
 sg45bsyg	860n9f0w:src/rust.rs	cargo_subcommand	carries	worker	e413f076.148fd1b1
 sg45bsyg	860n9f0w:src/rust.rs	tests::cargo_subcommand_skips_value_taking_global_flags_and_toolchains	tests	worker	e413f076.35314989	corner_case: Global flags with a value and a toolchain word are read past
@@ -10148,7 +10153,10 @@ v9gj53sr	mcc138rk:src/seats.rs	Seats::schedule	carries	worker	9bc1858e.b3ee2bc4
 v9j048c1	8gcqzn8f:src/slot.rs	Decided::edit	carries	worker	7c1e78c8.e38c9c8c
 v9k5jt9e	zt6b4zvv:src/words.rs	push_saved	carries	worker	368b88a3.b5f96ae6
 v9kh6b4w	8jcq4knb:src/hygiene.rs	LintTarget	carries	worker	7d1775e8.f6c7c2cc
+v9kh6b4w	8jcq4knb:src/hygiene.rs	MissingLints	carries	worker
+v9kh6b4w	8jcq4knb:src/hygiene.rs	check_crate_lint_target	carries	worker
 v9kh6b4w	8jcq4knb:src/hygiene.rs	downgrade_note	carries	worker	7d1775e8.611d8adc
+v9kh6b4w	8jcq4knb:src/hygiene.rs	missing_lints	carries	worker
 v9kh6b4w	8jcq4knb:src/hygiene.rs	refuse_missing_crate_lints	carries	worker	7d1775e8.6a5a8233
 v9kh6b4w	8jcq4knb:src/hygiene.rs	refuse_missing_crate_lints_impl	carries	worker	7d1775e8.a824873e
 v9kh6b4w	8jcq4knb:src/hygiene.rs	refuse_missing_crate_lints_in_tree	carries	worker	7d1775e8.ddceb351

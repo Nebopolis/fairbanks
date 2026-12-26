@@ -17,7 +17,6 @@ use fair_layer::{Accepting, LayerError, Offered, Over, Writing};
 use fair_ties::{CodeRole, Tie, TieRole};
 
 use crate::krate::Crate;
-use crate::scope::ChangeScope;
 
 /// Lints required at `#![forbid(...)]` strength on every `adopted = true` crate.
 pub(crate) const REQUIRED_FORBID_LINTS: &[&str] = &[
@@ -126,7 +125,15 @@ enum LintTarget<'a> {
     /// any crate root that is in `checked` or is no longer a skeleton stub.
     CrateCode {
         checked: &'a BTreeSet<InDeliverable>,
+        stood: Option<&'a dyn Files>,
     },
+}
+
+/// The required lints that one crate root lacks.
+#[derive(Default)]
+struct MissingLints {
+    forbids: Vec<&'static str>,
+    denies: Vec<&'static str>,
 }
 
 /// Checks required crate-root `#![forbid(...)]` and `#![deny(...)]` attributes on an `adopted = true`
@@ -137,14 +144,41 @@ enum LintTarget<'a> {
 /// still an unowned `// fair-skeleton-stub` (so a `Cargo.toml` tile running before the root tile
 /// is never blocked on a file it cannot edit), while still enforcing `REQUIRED_DENY_LINTS` once
 /// the root is no longer a stub or appears in `checked`.
+///
+/// A lint that the root lacked already in the files `stood`, where the task has some, is not refused.
 pub(crate) fn refuse_missing_crate_lints(
     over: &Over<'_>,
     krate: &Crate,
-    files: &dyn Files,
+    (files, stood): (&dyn Files, Option<&dyn Files>),
     checked: &BTreeSet<InDeliverable>,
     out: &mut Writing<'_, Accepting>,
 ) -> Result<(), LayerError> {
-    refuse_missing_crate_lints_impl(over, krate, files, LintTarget::CrateCode { checked }, out)
+    let target = LintTarget::CrateCode { checked, stood };
+    refuse_missing_crate_lints_impl(over, krate, files, target, out)
+}
+
+/// What the crate root `root`, with its firewall `app` where it has one, lacked in the files `stood`.
+/// A root that was not there or was still a stub lacked nothing.
+fn lints_that_stood_missing(
+    over: &Over<'_>,
+    krate: &Crate,
+    stood: &dyn Files,
+    root: &InDeliverable,
+    app: Option<&InDeliverable>,
+) -> Result<MissingLints, LayerError> {
+    let read = |file: &InDeliverable| match over.reading().read_in(&krate.path(file), stood) {
+        Ok(read) => Ok(read.filter(|read| !read.is_skeleton_stub())),
+        Err(why) if why.file().is_some() => Ok(None),
+        Err(why) => Err(LayerError::from(why)),
+    };
+    let root = read(root)?;
+    let Some(items) = root.as_ref().and_then(ReadFile::items) else {
+        return Ok(MissingLints::default());
+    };
+    let app = app.map(read).transpose()?.flatten();
+    let manifest = manifest_lint_levels(krate, stood, false)?;
+    let app = app.as_ref().and_then(ReadFile::items);
+    Ok(missing_lints(items, app, &manifest))
 }
 
 /// Checks required crate-root `#![forbid(...)]` attributes on skeleton copies in a layer's folder
@@ -213,11 +247,19 @@ fn refuse_missing_crate_lints_impl(
         return Ok(());
     }
 
-    let (manifest_forbids, manifest_denies) = manifest_lint_levels(krate, files, prefer_tree)?;
+    let manifest = manifest_lint_levels(krate, files, prefer_tree)?;
+    let stood = |root, app| match target {
+        LintTarget::CrateCode {
+            stood: Some(files), ..
+        } => lints_that_stood_missing(over, krate, files, root, app),
+        LintTarget::CrateCode { stood: None, .. } | LintTarget::SkeletonTree => {
+            Ok(MissingLints::default())
+        }
+    };
     let check_denies = |file: &InDeliverable, read: Option<&ReadFile>| -> bool {
         match target {
             LintTarget::SkeletonTree => false,
-            LintTarget::CrateCode { checked } => {
+            LintTarget::CrateCode { checked, .. } => {
                 checked.contains(file) || read.is_some_and(|r| !r.is_skeleton_stub())
             }
         }
@@ -225,10 +267,9 @@ fn refuse_missing_crate_lints_impl(
     if let Some(items) = lib_items {
         check_crate_lint_target(
             &lib_path,
-            items,
-            None,
-            &manifest_forbids,
-            &manifest_denies,
+            (items, None),
+            &manifest,
+            &stood(&lib_file, None)?,
             check_denies(&lib_file, lib_read.as_ref()),
             out,
         );
@@ -236,10 +277,9 @@ fn refuse_missing_crate_lints_impl(
     if let Some(items) = main_items {
         check_crate_lint_target(
             &main_path,
-            items,
-            app_read.as_ref().and_then(ReadFile::items),
-            &manifest_forbids,
-            &manifest_denies,
+            (items, app_read.as_ref().and_then(ReadFile::items)),
+            &manifest,
+            &stood(&main_file, Some(&app_file))?,
             check_denies(&main_file, main_read.as_ref()),
             out,
         );
@@ -251,17 +291,13 @@ fn as_str_set(list: &[Box<str>]) -> BTreeSet<&str> {
     list.iter().map(AsRef::as_ref).collect()
 }
 
-/// Validates required crate-root `forbid` (and, when `require_denies`, `deny`)
-/// lints on one target (`src/lib.rs`, or `src/main.rs` paired with optional `src/app.rs` firewall).
-fn check_crate_lint_target(
-    report_path: &RepoPath,
+/// The required lints that a crate root (`src/lib.rs`, or `src/main.rs` paired with optional
+/// `src/app.rs` firewall) lacks, given those its manifest forbids and denies.
+fn missing_lints(
     root_items: &CodeItems,
     app_items: Option<&CodeItems>,
-    manifest_forbids: &BTreeSet<String>,
-    manifest_denies: &BTreeSet<String>,
-    require_denies: bool,
-    out: &mut Writing<'_, Accepting>,
-) {
+    (manifest_forbids, manifest_denies): &(BTreeSet<String>, BTreeSet<String>),
+) -> MissingLints {
     let root_forbids = as_str_set(root_items.crate_forbids());
     let root_denies = as_str_set(root_items.crate_denies());
     let root_warns = as_str_set(root_items.crate_warns());
@@ -308,11 +344,37 @@ fn check_crate_lint_target(
         }
     }
 
-    let missing_forbids: Vec<&str> = REQUIRED_FORBID_LINTS
-        .iter()
-        .copied()
-        .filter(|lint| !effective_forbids.contains(lint))
-        .collect();
+    let lacks = |required: &[&'static str], held: &BTreeSet<&str>| {
+        (required.iter().copied())
+            .filter(|lint| !held.contains(lint))
+            .collect()
+    };
+    MissingLints {
+        forbids: lacks(REQUIRED_FORBID_LINTS, &effective_forbids),
+        denies: lacks(REQUIRED_DENY_LINTS, &effective_denies),
+    }
+}
+
+/// Refuses the required crate-root `forbid` (and, when `require_denies`, `deny`) lints that one
+/// target lacks and did not lack as it `stood`.
+fn check_crate_lint_target(
+    report_path: &RepoPath,
+    (root_items, app_items): (&CodeItems, Option<&CodeItems>),
+    manifest: &(BTreeSet<String>, BTreeSet<String>),
+    stood: &MissingLints,
+    require_denies: bool,
+    out: &mut Writing<'_, Accepting>,
+) {
+    let root_denies = as_str_set(root_items.crate_denies());
+    let root_warns = as_str_set(root_items.crate_warns());
+    let app_denies = app_items.map_or_default(|items| as_str_set(items.crate_denies()));
+    let app_warns = app_items.map_or_default(|items| as_str_set(items.crate_warns()));
+    let MissingLints {
+        forbids: mut missing_forbids,
+        denies: mut missing_denies,
+    } = missing_lints(root_items, app_items, manifest);
+    missing_forbids.retain(|lint| !stood.forbids.contains(lint));
+    missing_denies.retain(|lint| !stood.denies.contains(lint));
     if !missing_forbids.is_empty() {
         let downgraded_deny: Vec<&str> = missing_forbids
             .iter()
@@ -338,11 +400,6 @@ fn check_crate_lint_target(
     if !require_denies {
         return;
     }
-    let missing_denies: Vec<&str> = REQUIRED_DENY_LINTS
-        .iter()
-        .copied()
-        .filter(|lint| !effective_denies.contains(lint))
-        .collect();
     if !missing_denies.is_empty() {
         let downgraded_warn: Vec<&str> = missing_denies
             .iter()
@@ -462,13 +519,12 @@ fn inherent_impl_target(item: &fair_code::CodeItem) -> Option<&str> {
 /// Refuses any non-test inherent `impl Type` block in `target_files` when `Type` (`struct`, `enum`,
 /// or `union`) is declared in another module of the crate that is neither the same module, its
 /// direct parent module, nor its direct child submodule. Trait impls and `#[cfg(test)]` blocks are
-/// always allowed. Where a `scope` bounds the change, so is a block for a type its file held one of
-/// before, since the change may not move it.
+/// always allowed. So is a block for a type that its file held one of already in the files `stood`,
+/// where the task has some.
 pub(crate) fn refuse_scattered_inherent_impls(
     over: &Over<'_>,
     krate: &Crate,
-    scope: Option<&ChangeScope>,
-    files: &dyn Files,
+    (files, stood): (&dyn Files, Option<&dyn Files>),
     target_files: &BTreeSet<InDeliverable>,
     unreadable: &BTreeSet<RepoPath>,
     out: &mut Writing<'_, Accepting>,
@@ -517,11 +573,13 @@ pub(crate) fn refuse_scattered_inherent_impls(
 
     for (impl_file, items) in &parsed_targets {
         let code_path = krate.path(impl_file);
-        let before = match scope {
-            Some(_) => over.reading().read(&code_path)?.and_then(ReadFile::items),
-            None => None,
+        let before = match stood.map(|files| over.reading().read_in(&code_path, files)) {
+            Some(Ok(read)) => read,
+            Some(Err(why)) if why.file().is_none() => return Err(why.into()),
+            Some(Err(_)) | None => None,
         };
-        let stood: BTreeSet<&str> = (before.into_iter().flat_map(CodeItems::every))
+        let before = before.as_ref().and_then(ReadFile::items);
+        let held: BTreeSet<&str> = (before.into_iter().flat_map(CodeItems::every))
             .filter(|item| !item.test())
             .filter_map(inherent_impl_target)
             .collect();
@@ -536,7 +594,7 @@ pub(crate) fn refuse_scattered_inherent_impls(
             let Some(decl_files) = type_decls.get(type_name) else {
                 continue;
             };
-            let allowed = stood.contains(type_name)
+            let allowed = held.contains(type_name)
                 || (decl_files.iter())
                     .any(|decl_file| is_allowed_impl_location(decl_file, impl_file, &parents));
             if !allowed && reported.insert(type_name.to_owned()) {

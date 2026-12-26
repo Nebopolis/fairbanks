@@ -3882,6 +3882,7 @@ fn run_adopted_bodies_accept(
     let owned = [lib_unit];
     let mut facts = TaskFacts::made((&owned[..], Direction::Carry));
     facts.stale = &owned[..];
+    facts.fresh = true;
     let lib_path: RepoPath = "crates/alpha/src/lib.rs".parse().expect("path");
     let changed_set = BTreeSet::from([lib_path]);
     let changed = ChangedFiles::new(revision.at().files(), &changed_set);
@@ -7433,6 +7434,7 @@ fn bp7_ratchet_enforces_binary_firewall() {
         let why = [fair_layer::TaskWhy::Found];
         let mut f = TaskFacts::made((&owned[..], Direction::Carry));
         f.stale = &owned[..];
+        f.fresh = true;
         f.why = &why;
         let cset = BTreeSet::from(["crates/binapp/src/main.rs"
             .parse::<RepoPath>()
@@ -7565,47 +7567,52 @@ version = \"0.1.0\"
 edition = \"2024\"
 ";
 
+// What the bodies refuse of a module as `dir` holds it, written fresh.
 fn accept_bodies_unit_changed(
     dir: &fair_os::Scratch,
     opening: &Opening,
-    in_use: &InUse,
     stale_unit: &str,
     changed_path: &str,
 ) -> Vec<String> {
-    let bodies_layer = in_use
-        .layers()
-        .find(|one| one.name().name().as_str() == "bodies")
-        .expect("bodies");
-    let r = folder(dir, opening);
-    let rev = in_use.read(r.at().expect("reads"));
-    let st = rev.of_layer(bodies_layer).next().expect("bodies");
-    let u: UnitKey = stale_unit.parse().expect("unit");
-    let owned = [u];
-    let why = [fair_layer::TaskWhy::Found];
-    let mut f = TaskFacts::made((&owned[..], Direction::Carry));
-    f.stale = &owned[..];
-    f.why = &why;
-    let cset = BTreeSet::from([changed_path.parse::<RepoPath>().expect("path")]);
-    let mut rows = rev.at().editing();
-    st.accept(
-        &f,
-        rev.at().design(),
-        rev.at().files(),
-        ChangedFiles::new(rev.at().files(), &cset),
-        &Submitted::default(),
-        &mut rows,
-    )
-    .expect("accept")
-    .refused()
-    .iter()
-    .map(|w| fair_base::Plainly(w).to_string())
-    .collect()
+    module_refusals(opening, (dir, dir), true, (stale_unit, changed_path))
+}
+
+#[test]
+fn a_carry_is_refused_for_a_lint_it_drops_and_not_for_one_the_crate_lacked() {
+    let opening = opening();
+    let design = "# fair 1.0\n\
+        via deliver.code { path = \"../crates/alpha\", adopted = true, lang = rust }\n\
+        pub fn val(x: int) → int = x\n";
+    let crate_with = |lints: &str| {
+        let lib = format!("{lints}pub fn val(x: i64) -> i64 {{ x }}\n");
+        let dir = project(
+            &opening,
+            &[("project.fair", design)],
+            &[
+                ("crates/alpha/Cargo.toml", MANIFEST),
+                ("crates/alpha/src/lib.rs", &lib),
+            ],
+        );
+        place(&dir, &opening, &[("val", "src/lib.rs")]);
+        dir
+    };
+    let (whole, lacking) = (
+        crate_with(VALID_CRATE_LINTS),
+        crate_with("#![forbid(unsafe_code)]\n#![deny(clippy::disallowed_methods)]\n"),
+    );
+    let lib = ("src/lib.rs", "crates/alpha/src/lib.rs");
+    let refused = |before, after, fresh| {
+        let refused = module_refusals(&opening, (before, after), fresh, lib);
+        refused.iter().any(|s| s.contains("lacks required"))
+    };
+    assert!(!refused(&lacking, &lacking, false));
+    assert!(refused(&whole, &lacking, false));
+    assert!(refused(&lacking, &lacking, true));
 }
 
 #[test]
 fn bp7_ratchet_catches_warn_downgrade_and_dual_roots() {
     let opening = opening();
-    let in_use = InUse::new(Code.kinds(), Code.derived(), &[], &[]).expect("kinds");
     let design = "# fair 1.0\n\
         via deliver.code { path = \"../crates/alpha\", adopted = true, lang = rust }\n\
         pub fn val(x: int) → int = x\n";
@@ -7626,13 +7633,8 @@ fn bp7_ratchet_catches_warn_downgrade_and_dual_roots() {
         ],
     );
     place(&warn_dir, &opening, &[("val", "src/lib.rs")]);
-    let warn_refused = accept_bodies_unit_changed(
-        &warn_dir,
-        &opening,
-        &in_use,
-        "src/lib.rs",
-        "crates/alpha/src/lib.rs",
-    );
+    let warn_refused =
+        accept_bodies_unit_changed(&warn_dir, &opening, "src/lib.rs", "crates/alpha/src/lib.rs");
     assert!(
         warn_refused
             .iter()
@@ -7651,13 +7653,8 @@ fn bp7_ratchet_catches_warn_downgrade_and_dual_roots() {
         "crates/alpha/src/main.rs",
         "fn main() { let _ = alpha::val(1); }\n",
     );
-    let dual_refused = accept_bodies_unit_changed(
-        &warn_dir,
-        &opening,
-        &in_use,
-        "src/lib.rs",
-        "crates/alpha/src/lib.rs",
-    );
+    let dual_refused =
+        accept_bodies_unit_changed(&warn_dir, &opening, "src/lib.rs", "crates/alpha/src/lib.rs");
     assert!(
         dual_refused
             .iter()
@@ -7669,13 +7666,8 @@ fn bp7_ratchet_catches_warn_downgrade_and_dual_roots() {
         "crates/alpha/src/main.rs",
         "#![forbid(clippy::disallowed_methods, clippy::disallowed_types)]\nfn main() { let _ = alpha::val(1); }\n",
     );
-    let dual_ok = accept_bodies_unit_changed(
-        &warn_dir,
-        &opening,
-        &in_use,
-        "src/lib.rs",
-        "crates/alpha/src/lib.rs",
-    );
+    let dual_ok =
+        accept_bodies_unit_changed(&warn_dir, &opening, "src/lib.rs", "crates/alpha/src/lib.rs");
     assert!(
         !dual_ok.iter().any(|s| s.contains("lacks required")),
         "dual lib.rs + compliant main.rs must pass: {dual_ok:?}"
@@ -7714,7 +7706,6 @@ fn bp7_ratchet_catches_cargo_toml_edits_on_carry_and_back() {
     let cargo_carry = accept_bodies_unit_changed(
         &cargo_only_dir,
         &opening,
-        &in_use,
         "Cargo.toml",
         "crates/alpha/Cargo.toml",
     );
@@ -7780,7 +7771,6 @@ fn bp7_ratchet_catches_cargo_toml_edits_on_carry_and_back() {
 #[test]
 fn bp7_ratchet_requires_explicit_workspace_lint_inheritance_on_root_packages() {
     let opening = opening();
-    let in_use = InUse::new(Code.kinds(), Code.derived(), &[], &[]).expect("kinds");
     let design = "# fair 1.0\n\
         via deliver.code { path = \"../crates/alpha\", adopted = true, lang = rust }\n\
         pub fn val(x: int) → int = x\n";
@@ -7815,7 +7805,6 @@ unnameable_types = \"deny\"
     let root_no_inherit_refused = accept_bodies_unit_changed(
         &root_pkg_dir,
         &opening,
-        &in_use,
         "src/lib.rs",
         "crates/alpha/src/lib.rs",
     );
@@ -7833,7 +7822,6 @@ unnameable_types = \"deny\"
     let root_with_inherit_ok = accept_bodies_unit_changed(
         &root_pkg_dir,
         &opening,
-        &in_use,
         "src/lib.rs",
         "crates/alpha/src/lib.rs",
     );
@@ -7848,7 +7836,6 @@ unnameable_types = \"deny\"
 #[test]
 fn bp7_ratchet_catches_cfg_attr_warn_downgrades() {
     let opening = opening();
-    let in_use = InUse::new(Code.kinds(), Code.derived(), &[], &[]).expect("kinds");
     let design = "# fair 1.0\n\
         via deliver.code { path = \"../crates/alpha\", adopted = true, lang = rust }\n\
         pub fn val(x: int) → int = x\n";
@@ -7867,13 +7854,8 @@ fn bp7_ratchet_catches_cfg_attr_warn_downgrades() {
         ],
     );
     place(&dir, &opening, &[("val", "src/lib.rs")]);
-    let refused = accept_bodies_unit_changed(
-        &dir,
-        &opening,
-        &in_use,
-        "src/lib.rs",
-        "crates/alpha/src/lib.rs",
-    );
+    let refused =
+        accept_bodies_unit_changed(&dir, &opening, "src/lib.rs", "crates/alpha/src/lib.rs");
     assert!(
         refused
             .iter()
@@ -7888,13 +7870,7 @@ fn bp7_ratchet_catches_cfg_attr_warn_downgrades() {
          #![cfg_attr(test, warn(dead_code))]\n\
          pub fn val(x: i64) -> i64 { x }\n",
     );
-    let ok = accept_bodies_unit_changed(
-        &dir,
-        &opening,
-        &in_use,
-        "src/lib.rs",
-        "crates/alpha/src/lib.rs",
-    );
+    let ok = accept_bodies_unit_changed(&dir, &opening, "src/lib.rs", "crates/alpha/src/lib.rs");
     assert!(
         !ok.iter().any(|s| s.contains("lacks required")),
         "#![cfg_attr(test, warn(dead_code))] must be accepted: {ok:?}"
