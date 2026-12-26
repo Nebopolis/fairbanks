@@ -28,8 +28,8 @@ fn nothing_moved(prior: Repo, later: Repo) → bool = (
   ∧ later.linked = prior.linked
 )
 
-fn blob_written(prior: Git, later: Git, result: Result[BlobId, GitError]) → bool = (
-  match result
+fn blob_written(prior: Git, later: Git, gave: Result[BlobId, GitError]) → bool = (
+  match gave
   | Result.ok { value = @blob } → (
     lookup(later.repo.blobs, blob) ≠ none ∧ only_objects_made(prior, later)
   )
@@ -64,12 +64,12 @@ fn tree_written(
   later: Git,
   base: TreeId?,
   changes: Diff,
-  result: Result[TreeId, GitError]
+  gave: Result[TreeId, GitError]
 ) → bool = (
   match tree_files(prior.repo, base)
-  | Result.err { etc } → fails_in_the_store(result) ∧ later.repo = prior.repo
+  | Result.err { etc } → fails_in_the_store(gave) ∧ later.repo = prior.repo
   | Result.ok { value = @files } → (
-    match result
+    match gave
     | Result.ok { value = @tree } → (
       lookup(later.repo.trees, tree) = changed_files(files, changes)
       ∧ are_stored(prior.repo, changes)
@@ -94,13 +94,8 @@ fn file_text(file: path) → text? ∈ text? where (
 
 fn line_ended(t: text) → text = match strings.ends_with(t, "\n") | true → t | false → t ++ "\n"
 
-fn commit_written(
-  prior: Git,
-  later: Git,
-  made: Facts,
-  result: Result[CommitId, GitError]
-) → bool = (
-  match result
+fn commit_written(prior: Git, later: Git, made: Facts, gave: Result[CommitId, GitError]) → bool = (
+  match gave
   | Result.ok { value = @id } → (
     id = commit_id(made) ∧ lookup(later.repo.commits, id) = made ∧ only_objects_made(prior, later)
   )
@@ -364,9 +359,9 @@ fn merge_made(
   ours: TreeId,
   theirs: TreeId,
   labels: Labels,
-  result: Result[Merged, GitError]
+  gave: Result[Merged, GitError]
 ) → bool = (
-  match result
+  match gave
   | Result.err { etc } → later.repo = prior.repo
   | Result.ok { value = @merged } → (
     only_objects_made(prior, later)

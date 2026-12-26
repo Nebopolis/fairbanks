@@ -80,7 +80,7 @@ pub fn agree(
         lookup(result.agreed, n)
         = (
           match (lookup(folds, n), lookup(inputs, n))
-          | (@fold, @input) when fold ≠ none ∧ input ≠ none ∧ lookup(now, n) = fold → input
+          | (@fold, @had) when fold ≠ none ∧ had ≠ none ∧ lookup(now, n) = fold → had
           | _ → lookup(r.agreed, n)
         )
       )

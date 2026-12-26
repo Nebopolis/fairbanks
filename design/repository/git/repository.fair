@@ -92,8 +92,8 @@ fn peeled(repo: Repo, id: ObjectId) → ObjectId ∈ ObjectId where holds_object
   via observed { of = git }
   via fact { of = git, source = "gitrevisions(7)" }
 
-fn fails_in_the_store[T](result: Result[T, GitError]) → bool = (
-  match result | Result.ok { etc } → false | Result.err { @error } → error.cause is Cause.store
+fn fails_in_the_store[T](gave: Result[T, GitError]) → bool = (
+  match gave | Result.ok { etc } → false | Result.err { @error } → error.cause is Cause.store
 )
 
 fn commit_of_ref(repo: Repo, name: RefName) → Result[CommitId?, GitError] ∈ Result[

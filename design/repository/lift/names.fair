@@ -175,9 +175,12 @@ fn lengthens(own: text?, given_name: text?) → bool = (
 
 fn written_names(receiver: bool, own: list[text], heads: set[text]) → list[text] = (
   match receiver
-  | true → param_names(["this"] ++ (each raw ∈ own · param_text(raw)), heads)
-  | false → param_names(each raw ∈ own · param_text(raw), heads ∪ { "this" })
+  | true → param_names(["own"] ++ (each raw ∈ own · param_text(raw)), heads ∪ reserved_words)
+  | false → param_names(each raw ∈ own · param_text(raw), heads ∪ reserved_words ∪ { "own" })
 )
   rule r_no_parameter_hides_a_call must then ∀ n ∈ result · n ∉ heads
+  rule r_no_parameter_is_a_word_of_the_language must then ∀ n ∈ result · n ∉ reserved_words
 
-fn param_text(raw: text) → text = match word(raw) | none → "input" | @n → n.text
+const reserved_words: set[text] = { "self", "result", "input", "answer", "this" }
+
+fn param_text(raw: text) → text = match word(raw) | none → "arg" | @n → n.text

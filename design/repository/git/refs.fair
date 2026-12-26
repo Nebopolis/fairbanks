@@ -57,9 +57,9 @@ fn moved_or_kept(
   refs: map[RefName, ObjectId],
   moves: list[RefMove],
   later: map[RefName, ObjectId],
-  result: Result[none, GitError]
+  gave: Result[none, GitError]
 ) → bool = (
-  match (refs_moved(refs, moves), result)
+  match (refs_moved(refs, moves), gave)
   | (RefsMoved.moved { refs = @all }, Result.ok { etc }) → later = all
   | (RefsMoved.moved { etc }, Result.err { @error }) → (
     match error.cause
@@ -109,9 +109,9 @@ fn only_refs_moved(prior: Repo, later: Repo) → bool = (
 fn refs_listed[K](
   repo: Repo,
   dir: RefName,
-  result: Result[list[RefUnder[Oid[K]]], GitError]
+  gave: Result[list[RefUnder[Oid[K]]], GitError]
 ) → bool = (
-  match result
+  match gave
   | Result.ok { value = @found } → (
     sets.set_of(each u ∈ found · u.name)
     = (

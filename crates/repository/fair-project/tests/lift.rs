@@ -700,7 +700,7 @@ fn a_lift_inside_gives_each_method_the_generics_of_its_own_impl_when_two_impls_s
     assert!(lift_reaching(&design, LiftReach::Inside, None));
     let app = text(&design.join("app/app.fair"));
     let starts = |head: &str| app.lines().any(|line| line.starts_with(head));
-    assert!(starts("fn res_is[T, M](this: res[T, M])"), "{app}");
+    assert!(starts("fn res_is[T, M](own: res[T, M])"), "{app}");
     assert!(starts("fn res_broken[T]("), "{app}");
     assert_eq!(failing(&design), Vec::<String>::new());
 }
@@ -875,7 +875,7 @@ fn a_lift_lifts_associated_consts_of_plain_and_generic_impls() {
 }
 
 #[test]
-fn a_lift_renames_an_input_parameter_beside_a_call_headed_by_input() {
+fn a_lift_names_no_parameter_and_no_folder_by_a_word_of_the_language() {
     let top = fair_os::Scratch::new().unwrap();
     write(
         top.path(),
@@ -932,8 +932,8 @@ fn a_lift_renames_an_input_parameter_beside_a_call_headed_by_input() {
     assert!(lift_reaching(&design, LiftReach::Surface, Some(&file)));
     let app = text(&design.join("app/app.fair"));
     assert!(
-        app.contains("pub effect run(input_: int) → int do input.check\n"),
-        "parameter renamed past call head `input`: {app}"
+        app.contains("pub effect run(input_: int) → int do input_2.check\n"),
+        "neither the parameter nor the folder is named by the word `input`: {app}"
     );
     assert_eq!(failing(&design), Vec::<String>::new());
 }
@@ -1437,7 +1437,7 @@ fn the_result_of_a_std_module_reads_as_rusts_own() {
     for line in [
         "pub fn check(n: int)\n",
         "pub fn shown(n: int)\n",
-        "pub fn total(n: int) → outside.std.result[int, outside.std.io_error]\n",
+        "pub fn total(n: int) → outside.std.outcome[int, outside.std.io_error]\n",
     ] {
         assert!(text.contains(line), "{line}in {text}");
     }

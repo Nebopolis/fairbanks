@@ -626,7 +626,7 @@ impl Lifting<'_> {
             let made = MadeLine::enumeration(name.clone(), vec![t, e], variants);
             made.unwrap_or_else(|| MadeLine::opaque(name)).exported()
         };
-        let name = (self.writer).keyed(&file, "result", |_| true, |_, name| result(name));
+        let name = (self.writer).keyed(&file, "outcome", |_| true, |_, name| result(name));
         qualified(from, &folder, &name)
     }
 }

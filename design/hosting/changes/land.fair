@@ -341,17 +341,17 @@ fn leftover(
   wrote: map[RepoPath, text],
   own_folder: set[RepoPath],
   still_written: set[RepoPath],
-  input: Tree
+  found: Tree
 ) → set[RepoPath] = (
   each p ∈ sets.keys(wrote)
-  where p ∉ own_folder ∧ p ∉ still_written ∧ lookup(input.files, p) = lookup(wrote, p)
+  where p ∉ own_folder ∧ p ∉ still_written ∧ lookup(found.files, p) = lookup(wrote, p)
   · p
 )
   rule r_a_layer_is_offered_only_files_its_stage_wrote must then (
     ∀ p ∈ RepoPath · p ∉ sets.keys(wrote) ⇒ p ∉ result
   )
   rule r_a_file_changed_since_it_was_written_is_not_offered must then (
-    ∀ p ∈ RepoPath · lookup(input.files, p) ≠ lookup(wrote, p) ⇒ p ∉ result
+    ∀ p ∈ RepoPath · lookup(found.files, p) ≠ lookup(wrote, p) ⇒ p ∉ result
   )
 
 rule r_a_change_lands_whole_on_an_unmoved_tip must then (

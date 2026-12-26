@@ -92,7 +92,7 @@ enum NameCase = pascal | snake | screaming
 
 record Answer { kinds: set[ItemKind], casing: NameCase, role: CodeRole }
 
-fn answer(node: NodePart, owner: NodePart?, exported: bool) → Answer?
+fn answered_by(node: NodePart, owner: NodePart?, exported: bool) → Answer?
   | @n, _, @e when is_private_helper(n, e) → none
   | @n, @o, @e when (
     n.kind = PartKind.op
