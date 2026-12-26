@@ -314,7 +314,7 @@ impl<'a> Lifting<'a> {
                 let more = written.more;
                 // A record on the wire is open already, and a record takes one mark.
                 let via = match wire {
-                    None if more => self.writer.open(&home.folder),
+                    None if more => self.writer.open(&home.node.file),
                     wire => wire,
                 };
                 Some(MadeLine::marked_record(
