@@ -32,7 +32,9 @@ fair-run = { path = "../../carrying/fair-run" }
 fair-base = { workspace = true }
 # The seed `design fmt` mints new keys with, and the design files a test writes with the ids table fmt leaves.
 fair-lang = { workspace = true }
-# The working folder a command starts from, and the design folder `lift` makes.
+# What earlier checks of a design showed, kept in the user's cache folder, which `fair check` keeps the same way.
+fair-kept = { workspace = true }
+# The working folder a command starts from, the design folder `lift` makes, and the user's cache folder.
 fair-os = { workspace = true }
 # The command line: its parse and help come from the typed commands, in place of hand matchers and usage text.
 clap = { workspace = true, features = ["derive"] }

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use fair_carry::{Engine, Target};
-use fair_lang::EachBelow;
+use fair_lang::{EachBelow, KeepsChecks};
 use fair_os::Disk;
 use fair_project::{Folder, Opening, Repository};
 use fair_protocol::calls::HostCall as _;
@@ -31,6 +31,8 @@ pub struct Jobs {
     pub(crate) engine: Arc<Engine>,
     /// What decides the goals of each design they open.
     each: EachBelow,
+    /// Where the checks of the designs they open are kept, none where each check asks every goal.
+    kept: Option<Arc<dyn KeepsChecks>>,
 }
 
 impl Jobs {
@@ -47,6 +49,7 @@ impl Jobs {
             runtime,
             engine: Arc::new(engine),
             each: fair_os::on_each_core,
+            kept: None,
         })
     }
 
@@ -54,6 +57,15 @@ impl Jobs {
     #[must_use]
     pub fn deciding_by(self, each: EachBelow) -> Jobs {
         Jobs { each, ..self }
+    }
+
+    /// The jobs with the check of each design made from the nearest that `kept` holds, and kept there.
+    #[must_use]
+    pub fn keeping_checks(self, kept: Arc<dyn KeepsChecks>) -> Jobs {
+        Jobs {
+            kept: Some(kept),
+            ..self
+        }
     }
 
     /// What the jobs open a repository or a design folder with: the language over the engine's kinds, and git access for the host.
@@ -92,7 +104,11 @@ impl Jobs {
 
     fn opening_without(&self, folders: &[fair_base::RepoDir]) -> Result<Opening, Error> {
         let opening = crate::opening::opening(self.engine.kinds().clone(), folders)?;
-        Ok(opening.deciding_by(self.each))
+        let opening = opening.deciding_by(self.each);
+        Ok(match &self.kept {
+            Some(kept) => opening.keeping_checks(Arc::clone(kept)),
+            None => opening,
+        })
     }
 
     /// Runs `call` from `dir` until its run ends, or on a running host comes to stand still, with custom prover `limits` for the design check, and gives the check result with the verdict the checks decide; `progress` hears about once a minute while it waits. Inside a checkout it runs on the checkout's standing snapshot, its files as they stand with the job's local files: when `limits` is default, a running host's queue takes it in one call that the host answers when the run ends; otherwise, or with no host, this process runs it in a check checkout of the job's pool. Where `dir` lies in a project below the checkout's top, which holds its own design, and outside any repository, only the design check runs, on that project's own design through `DesignCheck::folder`.

@@ -48,23 +48,23 @@ pub(crate) struct ResolvedPage {
     pub(crate) planned: PlannedPage,
     /// Resolved sections in document order.
     pub(crate) sections: Vec<ResolvedSection>,
-    says: OnceCell<PageSays>,
+    states: OnceCell<PageStates>,
 }
 
-/// What a page is to say, which holds what the design leaves open, so its first read decides every goal of the design.
-struct PageSays {
-    /// What each section says, in the page's order.
-    sections: Vec<SectionSays>,
-    /// Combined digest over every section's factual body + diagram scaffolds + index catalog.
+/// What the design's text states of a page, which makes the page stale and sizes it. The prover's answers are no part of it, so a plan asks for none.
+struct PageStates {
+    /// What is stated of each section, in the page's order.
+    sections: Vec<SectionStates>,
+    /// Combined digest over every section's text + diagram scaffolds + index catalog.
     digest: Digest,
     /// Approximate line size for tiling.
     lines: usize,
 }
 
-/// What one section is to say.
-pub(crate) struct SectionSays {
-    /// Rendered factual outline body (items + notes + findings) for staleness and `outline.md`.
-    pub(crate) body: String,
+/// What the design's text states of one section.
+struct SectionStates {
+    /// Digest over its items, the holes they rest on, notes and findings.
+    digest: Digest,
     /// Approximate `.fair` + notes + findings line count for tiling (excludes markdown fences).
     source_lines: usize,
 }
@@ -266,19 +266,45 @@ impl DocLayout {
             .flatten()
     }
 
-    /// Each section of `page` with what it is to say.
-    pub(crate) fn told<'l>(
-        &'l self,
-        page: &'l ResolvedPage,
-    ) -> impl Iterator<Item = (&'l ResolvedSection, &'l SectionSays)> + use<'l> {
-        page.sections.iter().zip(&self.says(page).sections)
+    /// What a writer of `section` is to say: its items, each with all that its reader is shown to be open under it, notes and findings. The first read for a reader of internals decides every goal of the design.
+    pub(crate) fn body_of(&self, section: &ResolvedSection) -> String {
+        let open = |item: &DocItem| provisional(&self.design, self.target.key(), item);
+        self.body_with(section, open).0
     }
 
-    fn says<'l>(&self, page: &'l ResolvedPage) -> &'l PageSays {
-        page.says.get_or_init(|| self.say(page))
+    /// The text of `section` where `open` says what is open under an item, and its lines without fences.
+    fn body_with(
+        &self,
+        section: &ResolvedSection,
+        open: impl Fn(&DocItem) -> Vec<String>,
+    ) -> (String, usize) {
+        let mut body = String::new();
+        let mut source_lines = 0usize;
+        for item in (section.planned.items.iter()).filter_map(|&key| self.item(key)) {
+            let written = item.written.trim_end();
+            source_lines += written.lines().count().max(1);
+            let _ = writeln!(body, "```fair\n{written}\n```");
+            for open in open(item) {
+                source_lines += open.lines().count().max(1);
+                let _ = writeln!(body, "Provisional: {open}");
+            }
+            for note in &item.notes {
+                source_lines += note.lines().count().max(1);
+                let _ = writeln!(body, "{note}");
+            }
+        }
+        if !section.findings.is_empty() {
+            source_lines += section.findings.lines().count();
+            let _ = write!(body, "\n{}", section.findings);
+        }
+        (body, source_lines.max(1))
     }
 
-    fn say(&self, page: &ResolvedPage) -> PageSays {
+    fn states<'l>(&self, page: &'l ResolvedPage) -> &'l PageStates {
+        page.states.get_or_init(|| self.stated_of(page))
+    }
+
+    fn stated_of(&self, page: &ResolvedPage) -> PageStates {
         let config = self.target.config();
         let mut digest_buf = format!(
             "{}\n{}\n{}\n",
@@ -288,25 +314,8 @@ impl DocLayout {
         );
         let mut sections = Vec::with_capacity(page.sections.len());
         for section in &page.sections {
-            let mut body = String::new();
-            let mut source_lines = 0usize;
-            for item in (section.planned.items.iter()).filter_map(|&key| self.item(key)) {
-                let written = item.written.trim_end();
-                source_lines += written.lines().count().max(1);
-                let _ = writeln!(body, "```fair\n{written}\n```");
-                for open in provisional(&self.design, self.target.key(), item) {
-                    source_lines += open.lines().count().max(1);
-                    let _ = writeln!(body, "Provisional: {open}");
-                }
-                for note in &item.notes {
-                    source_lines += note.lines().count().max(1);
-                    let _ = writeln!(body, "{note}");
-                }
-            }
-            if !section.findings.is_empty() {
-                source_lines += section.findings.lines().count();
-                let _ = write!(body, "\n{}", section.findings);
-            }
+            let (body, source_lines) =
+                self.body_with(section, |item| self.design.holes_under(item));
 
             // Include diagram scaffolds in staleness digest when enabled.
             if config.diagrams == crate::page::DocDiagramsMode::Auto {
@@ -318,18 +327,18 @@ impl DocLayout {
             digest_buf.push_str(section.heading.as_str());
             digest_buf.push('\n');
             digest_buf.push_str(&body);
-            sections.push(SectionSays {
-                body,
-                source_lines: source_lines.max(1),
+            sections.push(SectionStates {
+                digest: Digest::of(body.as_bytes()),
+                source_lines,
             });
         }
 
         if page.planned.is_index {
             digest_buf.push_str(&DocCatalog::digest_of(&self.pages_listed(page)).to_string());
         }
-        PageSays {
+        PageStates {
             digest: Digest::of(digest_buf.as_bytes()),
-            lines: sections.iter().map(|says| says.source_lines).sum(),
+            lines: sections.iter().map(|states| states.source_lines).sum(),
             sections,
         }
     }
@@ -372,14 +381,14 @@ impl DocLayout {
             let plan_unit = fair_base::fixed!(UnitKey, "plan");
             let doc_map = crate::target::DocsLayer::DocMap.name();
             for page in &self.pages {
-                let says = self.says(page);
+                let states = self.states(page);
                 let unit = units.unit(page.unit_key.clone());
                 let file_entry = RepoEntry::File(page.repo_path.clone());
                 unit.read(PartKey::Section(self.target.key()), PartRead::Content)
                     .write(file_entry.clone())
                     .find(file_entry)
-                    .stale_on(&says.digest)
-                    .sized(says.lines.max(1))
+                    .stale_on(&states.digest)
+                    .sized(states.lines.max(1))
                     .wait_on(doc_map.clone(), plan_unit.clone());
                 if page.planned.is_index {
                     unit.land(outline.clone());
@@ -411,7 +420,7 @@ impl DocLayout {
         for section in &page.sections {
             head.stale_on(&section.unit_key);
         }
-        for (section, says) in self.told(page) {
+        for (section, states) in page.sections.iter().zip(&self.states(page).sections) {
             let unit = units.unit(section.unit_key.clone());
             for &member in &section.all_member_keys {
                 unit.read(PartKey::Section(member), PartRead::Content);
@@ -419,10 +428,10 @@ impl DocLayout {
             if page.planned.is_index {
                 unit.stale_on(&DocCatalog::digest_of(&self.pages_listed(page)));
             }
-            unit.stale_on(&Digest::of(says.body.as_bytes()))
+            unit.stale_on(&states.digest)
                 .write(file_entry.clone())
                 .find(file_entry.clone())
-                .sized(says.source_lines);
+                .sized(states.source_lines);
         }
     }
 
@@ -454,9 +463,13 @@ impl DocLayout {
     pub(crate) fn outline(&self) -> String {
         let mut text = String::new();
         for page in &self.pages {
-            for (section, says) in self.told(page) {
+            for section in &page.sections {
                 let head = self.outline_head(page, section);
-                let _ = write!(text, "## {head}\n\n{}\n\n", says.body.trim_end());
+                let _ = write!(
+                    text,
+                    "## {head}\n\n{}\n\n",
+                    self.body_of(section).trim_end()
+                );
             }
         }
         text
@@ -500,7 +513,7 @@ impl DocLayout {
             .collect();
         let mut text = String::new();
         for page in &self.pages {
-            for (at, section) in page.sections.iter().enumerate() {
+            for section in &page.sections {
                 let mut asked: Vec<PartKey> = section
                     .all_member_keys
                     .iter()
@@ -520,8 +533,11 @@ impl DocLayout {
                 }
                 if whole || !asked.is_empty() {
                     let head = self.outline_head(page, section);
-                    let says = &self.says(page).sections[at];
-                    let _ = write!(text, "## {head}\n\n{}\n\n", says.body.trim_end());
+                    let _ = write!(
+                        text,
+                        "## {head}\n\n{}\n\n",
+                        self.body_of(section).trim_end()
+                    );
                 }
                 states.extend(asked);
             }
@@ -568,13 +584,14 @@ impl DocLayout {
         let mut text = String::new();
         for page in &self.pages {
             let tied = headings_by_node(is_folder, &page.rel, pages_ties);
-            for ((_, says), heading) in self.told(page).zip(headings_now(page, &tied)) {
+            for (section, heading) in page.sections.iter().zip(headings_now(page, &tied)) {
                 let file = if is_folder {
                     format!("{}#", page.rel)
                 } else {
                     String::new()
                 };
-                let _ = write!(text, "## {file}{heading}\n\n{}\n\n", says.body.trim_end());
+                let body = self.body_of(section);
+                let _ = write!(text, "## {file}{heading}\n\n{}\n\n", body.trim_end());
             }
         }
         text
@@ -668,7 +685,7 @@ fn resolve_page(
         repo_path,
         planned,
         sections,
-        says: OnceCell::new(),
+        states: OnceCell::new(),
     })
 }
 

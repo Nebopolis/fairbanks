@@ -118,21 +118,30 @@ fn resolved_section(
     each i ∈ items where i.key ∈ s.items · union_all(each k ∈ i.member_keys · tied_code(k))
   )
 }
-fn said_in(l: DocLayout, s: ResolvedSection) → text = section_body(
+enum OpenShown = holes | all_that_is_open
+fn stated_in(l: DocLayout, s: ResolvedSection) → text = body_of(l, s, OpenShown.holes)
+fn said_in(l: DocLayout, s: ResolvedSection) → text = body_of(l, s, OpenShown.all_that_is_open)
+fn body_of(l: DocLayout, s: ResolvedSection, open: OpenShown) → text = section_body(
   each i ∈ l.items where i.key ∈ s.items · i,
-  l.target.config.findings
+  l.target.config.findings,
+  open
 )
-fn section_body(items: list[DocItem], shows: set[text]) → text ∈ text where (
+fn section_body(items: list[DocItem], shows: set[text], open: OpenShown) → text ∈ text where (
   ∀ i ∈ items
   · (
     contains(self, trim_end(i.written))
-    ∧ (∀ p ∈ provisional(i.key) · contains(self, p))
+    ∧ (∀ p ∈ open_under(i.key, open) · contains(self, p))
     ∧ (∀ n ∈ i.notes · contains(self, n))
     ∧ (∀ k ∈ i.member_keys · ∀ line ∈ found(k, shows) · contains(self, line))
   )
 )
 
 fn tied_code(key: NodeKey) → set[RepoPath] ∈ set[RepoPath]
+  via observed.observed
+fn open_under(item: NodeKey, open: OpenShown) → list[text]
+  | _, OpenShown.holes → holes_under(item)
+  | _, OpenShown.all_that_is_open → provisional(item)
+fn holes_under(item: NodeKey) → list[text] ∈ list[text]
   via observed.observed
 fn provisional(item: NodeKey) → list[text] ∈ list[text]
   via observed.observed
@@ -243,7 +252,7 @@ fn page_unit(l: DocLayout, p: ResolvedPage) → DocUnit = DocUnit {
   reads = { l.target.key } ∪ union_all(each s ∈ p.sections · s.members),
   stale_on = (
     { StaleOn.config { config = l.target.config }, StaleOn.title { text = p.title } }
-    ∪ (each s ∈ p.sections · StaleOn.body { text = said_in(l, s) })
+    ∪ (each s ∈ p.sections · StaleOn.body { text = stated_in(l, s) })
     ∪ { StaleOn.headings { of = each s ∈ p.sections · s.heading } }
     ∪ (
       each k ∈ p.scaffolds
@@ -278,7 +287,7 @@ fn section_unit(l: DocLayout, p: ResolvedPage, s: ResolvedSection) → DocUnit =
   writes = p.path.steps,
   lands = none,
   reads = s.members,
-  stale_on = { StaleOn.body { text = said_in(l, s) } } ∪ catalog_of(pages_listed(l, p.is_index)),
+  stale_on = { StaleOn.body { text = stated_in(l, s) } } ∪ catalog_of(pages_listed(l, p.is_index)),
   after = none,
   waits_for = s.code ∪ (each q ∈ pages_listed(l, p.is_index) · q.path),
   waits_for_parts = s.members
