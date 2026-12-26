@@ -17,7 +17,7 @@ pub record VerifyOptions {
 
 pub enum CheckOutcome = passed { cut: bool } | undecided | deadlock | violation | unavailable
   subset faults = deadlock | violation | unavailable
-pub enum ProductOutcome = passed { truncated: bool } | deadlock
+pub enum ProductOutcome = passed { truncated: bool } | deadlock | unavailable
 
 pub record Verified {
   builtin: list[CheckOutcome],

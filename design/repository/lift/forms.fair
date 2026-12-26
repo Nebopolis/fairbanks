@@ -312,7 +312,16 @@ fn form_of(r: Reading, homes: map[ItemKey, Home], key: ItemKey, home: Home) → 
       inputs = inputs(with_receiver(receiver, params), place),
       result = given_type(gave, true, place),
       writes = written_params(with_receiver(receiver, params)),
-      does = calls_stated(r, homes, key, CallForm.does),
+      does = (
+        match keeps_a_do(r, homes, key)
+        | true → calls_stated(r, homes, key, CallForm.does)
+        | false → []
+      ),
+      always = (
+        match keeps_a_do(r, homes, key)
+        | true → []
+        | false → calls_stated(r, homes, key, CallForm.does)
+      ),
       when_ok = calls_stated(r, homes, key, CallForm.when_ok),
       may = calls_stated(r, homes, key, CallForm.may_call)
     }

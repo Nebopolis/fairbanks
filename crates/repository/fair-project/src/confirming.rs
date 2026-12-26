@@ -738,7 +738,7 @@ impl ProjectAt<'_> {
         let mut found = Vec::new();
         if !self.unplaced.is_empty() {
             // A line that rests on an error reports it under that error's own code, so every error is named.
-            let checked = design.check(None, Vec::new());
+            let checked = design.check(Vec::new());
             let errors =
                 (checked.findings().iter()).filter(|one| one.severity() == Severity::Error);
             found.extend(errors.cloned());

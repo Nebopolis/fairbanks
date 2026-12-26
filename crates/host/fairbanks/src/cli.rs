@@ -209,17 +209,18 @@ pub(crate) struct LiftArgs {
     #[command(subcommand)]
     pub(crate) what: LiftWhat,
     /// A SCIP index of the code, such as `rust-analyzer scip` writes, whose
-    /// references join the index's. With it each lifted effect ends in a
-    /// `do` of the other lifted effects it calls. Without it or `--rustc`
-    /// no effect states its calls, and a fact at each crate's root file
-    /// says so.
+    /// references join the index's. With it each lifted effect states the
+    /// other lifted effects it may call. Without it or `--rustc` no effect
+    /// states its calls.
     #[arg(long, global = true, conflicts_with = "rustc")]
     pub(crate) scip: Option<PathBuf>,
     /// The rustc driver's index of the code, such as `fair-facts-driver
     /// index` writes for this repository, whose calls, mentions and
     /// writes join the index's. With it each lifted effect states the
-    /// other lifted effects it calls by how it makes them: a `do` of those
-    /// made always, and a fact of those it may make.
+    /// other lifted effects it calls by how it makes them: a `do` where it
+    /// always makes each of them, else a rule for those it always makes, one
+    /// for those it makes where its result is `ok`, and one for those it may
+    /// make.
     #[arg(long, global = true)]
     pub(crate) rustc: Option<PathBuf>,
     /// Lifts every item of the crates it reads, whatever its visibility: what each crate's root gives, and every type those nodes name, as nodes marked `pub`; every other item as a node of its crate's folder not marked `pub`. With `--rustc`, each lifted effect states its calls of the others, private ones included.

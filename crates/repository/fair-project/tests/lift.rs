@@ -102,7 +102,7 @@ fn failing(design: &Path) -> Vec<String> {
         .map(ToString::to_string)
         .collect();
     assert_eq!(failing, Vec::<String>::new(), "every row stands");
-    let checked = at.design().check(None, stated);
+    let checked = at.design().check(stated);
     (checked.findings().iter())
         .filter(|found| found.severity().fails())
         .map(|found| format!("{} {}", found.at(), fair_base::Plainly(found.text())))
@@ -554,7 +554,10 @@ fn a_lift_with_the_rustc_index_states_a_call_after_a_question_mark_in_its_rule_o
         app.contains("load(base_: int)"),
         "a parameter named as a top folder hides no call: {app}"
     );
-    assert!(app.contains(" do base.check\n"), "{app}");
+    assert!(
+        app.contains("rule load_calls must then base.check\n") && !app.contains(" do "),
+        "a call made only at times leaves no `do`: {app}"
+    );
     assert!(
         app.contains("rule load_calls_when_ok must by assumption then result is ok ⇒ base.save"),
         "the call a `?` may return before: {app}"
