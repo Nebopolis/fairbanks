@@ -165,6 +165,55 @@ fn a_changed_body_is_stale_until_confirmed_and_fails_no_check() {
     assert!(printed.starts_with("0 nodes to look at again"), "{printed}");
 }
 
+#[test]
+fn a_node_whose_text_changed_is_stale_until_compared() {
+    let project = Project::tied();
+    project.passes("confirm", &["app.double"]);
+    project.write(
+        "design/app/app.fair",
+        &DESIGN.replace("n + Factor", "Factor + n"),
+    );
+    project.passes("fmt", &[]);
+    let printed = project.passes("stale", &[]);
+    assert!(
+        printed.contains("app.double: 2 rules rest on it\n  nobody compared the whole node"),
+        "{printed}"
+    );
+    assert!(printed.contains("1 node to look at again"), "{printed}");
+
+    project.passes("confirm", &["app.double"]);
+    let printed = project.passes("stale", &[]);
+    assert!(printed.starts_with("0 nodes to look at again"), "{printed}");
+}
+
+#[test]
+fn a_node_that_changed_since_a_host_stamped_it_is_stale_until_compared() {
+    let project = Project::tied();
+    let ties = project.read("design/meta/ties.tsv");
+    let row = (ties.lines())
+        .find(|row| row.split('\t').nth(2) == Some("double"))
+        .unwrap();
+    let stamped: Vec<&str> = row
+        .split('\t')
+        .take(5)
+        .chain(["00000000.00000000"])
+        .collect();
+    project.write(
+        "design/meta/ties.tsv",
+        &ties.replace(row, &stamped.join("\t")),
+    );
+    let printed = project.passes("stale", &[]);
+    assert!(
+        printed.starts_with("app.double: 2 rules rest on it\n  nobody compared the whole node"),
+        "{printed}"
+    );
+    assert!(printed.contains("1 node to look at again"), "{printed}");
+
+    project.passes("confirm", &["app.double"]);
+    let printed = project.passes("stale", &[]);
+    assert!(printed.starts_with("0 nodes to look at again"), "{printed}");
+}
+
 /// The `ties.misnamed` line of the check once the rule that a test of `app.double` names reads as `rule`, which changes no verdict.
 fn misnamed_once_the_rule_reads(rule: &str) -> String {
     let project = Project::tied();

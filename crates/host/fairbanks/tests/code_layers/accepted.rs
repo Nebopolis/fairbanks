@@ -8,8 +8,8 @@ use super::{
     Fact, FakeBackend, Repo, Report, ReportKind, Said, TIES_PATH, TestHost, answer, calls, common,
     init_rust_adapter_manifest_repo, layer_of, write,
 };
-use crate::cargo::{CannedCargo, CargoCall};
 use crate::common::Plain as _;
+use crate::common::cargo::{CannedCargo, CargoCall};
 use fair_os::End;
 use fair_protocol::{Caller, Service as _};
 

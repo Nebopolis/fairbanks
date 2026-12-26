@@ -10,6 +10,7 @@
 
 mod common;
 
+use common::cargo::CannedCargo;
 use common::{
     Began as _, DryRuns as _, FakeBackend, Plain as _, Shows as _, Spelled, Taken, TestHost,
     check_call, check_result_from_wire, excerpt, page, sent, texts, tool_words, worker_check,
@@ -9148,14 +9149,10 @@ fn build_folder_held(repo: &Repo) -> fair_os::FileLock {
 
 /// A repository whose check `built` builds in the shared folder.
 fn building(name: &str) -> Repo {
-    building_with(Repo::new(name), "\"--version\"")
-}
-
-/// `repo` with a check `built` that runs cargo with `args` in the shared folder.
-fn building_with(repo: Repo, args: &str) -> Repo {
+    let repo = Repo::new(name);
     repo.write(
         "design/root.fair",
-        &format!("{ROOT}deliver.check built {{ program = \"cargo\", args = [{args}] }}\n"),
+        &format!("{ROOT}deliver.check built {{ program = \"cargo\", args = [\"check\"] }}\n"),
     );
     repo
 }
@@ -9246,13 +9243,23 @@ fn a_check_that_waits_behind_a_build_that_stands_still_is_raised_and_can_be_stop
 
 #[test]
 fn the_open_event_of_a_check_says_why_it_stands_still_now() {
-    let repo = Repo::new("changedreason");
-    repo.write(".git/cargo.toml", "");
-    let config = repo.path().join(".git/cargo.toml");
-    let args = format!("\"--config\", \"{}\", \"--version\"", config.display());
-    let repo = building_with(repo, &args);
+    let repo = building("changedreason");
     let backend = FakeBackend::new();
-    let (host, worker) = one_worker(&repo, &backend);
+    let mut options = common::options(backend.index(), false);
+    // The first build passes at once, and the next hangs until the test is over.
+    let (over, hung) = std::sync::mpsc::channel::<()>();
+    let (hung, built) = (std::sync::Mutex::new(hung), AtomicUsize::new(0));
+    options.check_runner = CannedCargo::ending(move |_| {
+        if built.fetch_add(1, Ordering::Relaxed) > 0 {
+            let _ = hung.lock().unwrap().recv();
+        }
+        None
+    });
+    let host = started_with(repo.path(), &backend, options);
+    host.drained();
+    let (host, worker) = worker_on(&repo, &backend, host);
+    // Dropped before the host, whose end waits for its checks.
+    let over = over;
     host.brief(&Caller::worker(&worker), calls::Brief {})
         .unwrap();
     let ask = || {
@@ -9271,9 +9278,6 @@ fn the_open_event_of_a_check_says_why_it_stands_still_now() {
     ask();
     let passes = check_ended(&feed);
     assert!(passes.outcome().passed(), "{passes:?}");
-    // Cargo waits for ever to read a configuration that is a pipe nobody writes to.
-    fair_os::Disk::remove_file(&config).unwrap();
-    runs("mkfifo", &[&config.display().to_string()]);
     let held = build_folder_held(&repo);
     ask();
     let waits = standing_check(&host);
@@ -9294,6 +9298,7 @@ fn the_open_event_of_a_check_says_why_it_stands_still_now() {
     // A look that finds the same raises nothing anew.
     assert_eq!(look().id(), hangs.id());
     host.decide_event(hangs.id(), EventChoice::Stop).unwrap();
+    drop(over);
 }
 
 #[test]
