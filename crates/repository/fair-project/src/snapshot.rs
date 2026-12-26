@@ -299,6 +299,22 @@ impl<'r> Snapshot<'r> {
         self.reader.git.diff(from.tree(), self.tree()).git()
     }
 
+    /// Whether this tree is `was` but for the files the host keeps in the shared folder. Nothing else that git holds in the two differs, a submodule's link or a path no [`RepoPath`] spells included.
+    ///
+    /// # Errors
+    /// When git fails.
+    pub fn is_same_beside_shared(&self, was: &Snapshot<'_>) -> Result<bool, ProjectError> {
+        let changed = self.since(was)?;
+        let is_shared = |path: &RepoPath| {
+            fair_base::KeptFolder::of(path) == Some(fair_base::KeptFolder::Shared)
+        };
+        if !changed.keys().all(is_shared) {
+            return Ok(false);
+        }
+        let git = &self.reader.git;
+        Ok(git.write_tree(Some(was.tree()), &changed).git()? == *self.tree())
+    }
+
     /// Each path added, changed or removed from `from` to this one.
     ///
     /// # Errors
