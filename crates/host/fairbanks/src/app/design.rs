@@ -299,134 +299,15 @@ pub(crate) fn audit(
     Ok(is_whole && summary.failed_rules.is_empty() && adopted_dangling == 0)
 }
 
-fn report_outcome(
-    backend: &str,
-    machine: &fair_target_verify::LoweredMachine,
-    outcome: &fair_target_verify::CheckOutcome,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> Result<bool, std::io::Error> {
-    use fair_target_verify::CheckOutcome;
-
-    let name = &machine.source_name;
-    match outcome {
-        CheckOutcome::Passed {
-            distinct_states,
-            transitions_explored,
-            diameter,
-            unreachable_states,
-            trap_cycles,
-            ..
-        } => {
-            write!(
-                out,
-                "[{backend}] {name}: passed ({distinct_states} states, {transitions_explored} transitions, diameter {diameter})"
-            )?;
-            if !unreachable_states.is_empty() {
-                write!(out, " [unreachable: {}]", unreachable_states.join(", "))?;
-            }
-            if !trap_cycles.is_empty() {
-                let cycles: Vec<String> = trap_cycles
-                    .iter()
-                    .map(|c| format!("{{{}}}", c.join(", ")))
-                    .collect();
-                write!(out, " [trap-cycles: {}]", cycles.join(", "))?;
-            }
-            writeln!(out)?;
-            for gap in fair_target_verify::outcome_verdicts(machine, outcome) {
-                writeln!(err, "[{backend}] gap: {gap}")?;
-            }
-            Ok(true)
-        }
-        CheckOutcome::Deadlock { .. } | CheckOutcome::Violation { .. } => {
-            for verdict in fair_target_verify::outcome_verdicts(machine, outcome) {
-                writeln!(err, "[{backend}] {name}: {verdict}")?;
-            }
-            Ok(false)
-        }
-        CheckOutcome::Undecided { .. } | CheckOutcome::Unavailable { .. } => {
-            for gap in fair_target_verify::outcome_verdicts(machine, outcome) {
-                writeln!(err, "[{backend}] gap: {gap}")?;
-            }
-            Ok(matches!(outcome, CheckOutcome::Undecided { .. }))
-        }
-    }
-}
-
-fn report_product_clusters(
-    lowered: &[fair_target_verify::LoweredMachine],
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> Result<bool, std::io::Error> {
-    use fair_target_verify::{ProductOutcome, check_interacting_products};
-
-    /// The joint states the search of one cluster stops at.
-    const JOINT_STATES: usize = 50_000;
-
-    let clusters = check_interacting_products(lowered, JOINT_STATES);
-    if clusters.is_empty() {
-        writeln!(
-            out,
-            "[product-bfs] all {} machines have disjoint event alphabets (no multi-machine sync clusters)",
-            lowered.len()
-        )?;
-        return Ok(true);
-    }
-    let mut ok = true;
-    for (names, outcome) in &clusters {
-        let label = names.join(" × ");
-        match outcome {
-            ProductOutcome::Passed {
-                distinct_states,
-                transitions_explored,
-                truncated: true,
-                ..
-            } => {
-                ok = false;
-                writeln!(
-                    err,
-                    "[product-bfs] ({label}): stopped at its limit of {JOINT_STATES} joint states, with no deadlock in the {distinct_states} states and {transitions_explored} transitions it met, so it did not search the rest"
-                )?;
-            }
-            ProductOutcome::Passed {
-                distinct_states,
-                transitions_explored,
-                diameter,
-                truncated: false,
-                ..
-            } => {
-                writeln!(
-                    out,
-                    "[product-bfs] ({label}): passed ({distinct_states} joint states, {transitions_explored} transitions, diameter {diameter})"
-                )?;
-            }
-            ProductOutcome::Unavailable { reason } => {
-                ok = false;
-                writeln!(err, "[product-bfs] ({label}): unavailable ({reason})")?;
-            }
-            ProductOutcome::Deadlock { states, trace } => {
-                ok = false;
-                let joined: Vec<String> = states.iter().map(|(m, s)| format!("{m}={s}")).collect();
-                writeln!(
-                    err,
-                    "[product-bfs] ({label}): DEADLOCK at [{}] after {} steps",
-                    joined.join(", "),
-                    trace.len().saturating_sub(1)
-                )?;
-            }
-        }
-    }
-    Ok(ok)
-}
-
 fn report_trace_file(
-    lowered: &[fair_target_verify::LoweredMachine],
+    design: &fair_lang::Design,
+    judge: &fair_lang::Judge<'_>,
     trace_path: &Path,
     require_coverage: bool,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<bool, Error> {
-    let report = fair_target_verify::verify_jsonl_trace_file_report(lowered, trace_path)
+    let report = fair_target_verify::verify_jsonl_trace_file_report(judge, trace_path)
         .map_err(std::io::Error::other)?;
     if report.events_checked == 0 && report.mismatches.is_empty() {
         return Err(nothing(format!(
@@ -435,11 +316,11 @@ fn report_trace_file(
         )));
     }
     let source = trace_path.display().to_string();
-    let found = fair_target_verify::trace_verdicts(&source, lowered, &report);
+    let found = fair_target_verify::trace_verdicts(&source, design, &report);
     for verdict in &found {
         writeln!(err, "[trace] {verdict}")?;
     }
-    for machine in lowered {
+    for machine in judge.machines() {
         let report = std::slice::from_ref(&report);
         for verdict in fair_target_verify::uncovered_verdicts(machine, report) {
             writeln!(err, "[trace] {verdict}")?;
@@ -500,6 +381,38 @@ fn report_trace_file(
     Ok(ok)
 }
 
+/// Writes traces that together take each transition a run is found to take, and names each other
+/// one: whether there is none.
+fn write_witnesses(
+    judge: &fair_lang::Judge<'_>,
+    path: &Path,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<bool, Error> {
+    let mut events = Vec::new();
+    let mut takes_all = true;
+    for (nth, machine) in judge.machines().enumerate() {
+        let traces = fair_target_verify::covering_traces(judge, nth);
+        events.extend(traces.runs.into_iter().flatten());
+        for left in &traces.untaken {
+            takes_all = false;
+            writeln!(
+                err,
+                "[witness] {}: no run is found to take `{} --({})--> {}`",
+                machine.name, left.from, left.event, left.to
+            )?;
+        }
+    }
+    fair_target_verify::write_jsonl_trace_file(path, &events).map_err(std::io::Error::other)?;
+    writeln!(
+        out,
+        "wrote {} covering witness events into {}",
+        events.len(),
+        path.display()
+    )?;
+    Ok(takes_all)
+}
+
 /// Probe-execution options for `design verify`.
 pub(crate) struct ProbeOptions<'a> {
     pub(crate) dir: Option<&'a Path>,
@@ -512,26 +425,28 @@ pub(crate) struct VerifyOptions<'a> {
     pub(crate) traces: Option<&'a Path>,
     pub(crate) witnesses: Option<&'a Path>,
     pub(crate) require_coverage: bool,
-    pub(crate) product: bool,
-    pub(crate) use_tlc: bool,
     pub(crate) probes: Option<ProbeOptions<'a>>,
 }
 
-/// `design verify`: lowers machines to TLA+/.cfg, runs explicit-state checking, verifies JSONL traces, and optionally runs world probes.
+/// `design verify`: holds recorded steps to the state machines of the design, writes traces of them, writes the derived suites, and runs world probes. The design's own check judges the machines.
 ///
 /// # Errors
-/// When the design, trace file, or probes cannot be read, executed, or carried back, or there is nothing to verify: no state machine for what `opts` asks of one, no trace event, no probe, or coverage required of neither traces nor probes.
+/// When the design, trace file, or probes cannot be read, executed, or carried back, or there is nothing to verify: `opts` asks for nothing, no state machine for what it asks of one, no trace event, no probe, or coverage required of neither traces nor probes.
 pub(crate) fn verify(
     dir: &Path,
     opts: &VerifyOptions<'_>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<bool, Error> {
-    use fair_target_verify::{
-        BuiltinChecker, ModelChecker as _, TlcChecker, check_design, covering_traces, emit_lowered,
-        emit_suite, write_jsonl_trace_file,
-    };
-
+    if opts.emit.is_none()
+        && opts.traces.is_none()
+        && opts.witnesses.is_none()
+        && opts.probes.is_none()
+    {
+        return Err(nothing(
+            "`design verify` needs --traces, --witnesses, --probes or --emit. `fairbanks check` judges the state machines".to_owned(),
+        ));
+    }
     if opts.require_coverage && opts.traces.is_none() && opts.probes.is_none() {
         return Err(nothing(
             "--require-coverage needs --traces or --probes, whose coverage it requires".to_owned(),
@@ -542,16 +457,9 @@ pub(crate) fn verify(
     let folder = Folder::read(dir, &opening)?;
     let at = folder.at()?;
     let mut ok = all_read(&folder, err)?;
-    let results = check_design(at.design(), &BuiltinChecker);
-
-    let lowered: Vec<_> = results.iter().map(|(m, _)| m.clone()).collect();
-    // The suite `--emit` writes and the probes need no machine.
-    let needs_machine = (opts.probes.is_none() && opts.emit.is_none())
-        || opts.traces.is_some()
-        || opts.witnesses.is_some()
-        || opts.product
-        || opts.use_tlc;
-    if lowered.is_empty() && needs_machine {
+    let judge = at.design().judge(|_| true);
+    let reads_a_machine = opts.traces.is_some() || opts.witnesses.is_some();
+    if judge.machines().len() == 0 && reads_a_machine {
         return Err(nothing(format!(
             "the design in {} declares no state machine, so there is nothing to verify",
             dir.display()
@@ -559,14 +467,11 @@ pub(crate) fn verify(
     }
 
     if let Some(emit_dir) = opts.emit {
-        let written = emit_lowered(emit_dir, &lowered)
-            .map_err(|why| std::io::Error::other(why.to_string()))?;
-        let counts = emit_suite(emit_dir, at.design(), Some(at.ties()))
+        let counts = fair_target_verify::emit_suite(emit_dir, at.design(), Some(at.ties()))
             .map_err(|why| std::io::Error::other(why.to_string()))?;
         writeln!(
             out,
-            "emitted {} files ({} obligations, {} vectors, {} negatives, {} boundaries) into {}",
-            written.len() + 4,
+            "emitted 4 files ({} obligations, {} vectors, {} negatives, {} boundaries) into {}",
             counts.obligations,
             counts.vectors,
             counts.negatives,
@@ -574,41 +479,12 @@ pub(crate) fn verify(
             emit_dir.display()
         )?;
     }
-
-    if let Some(witness_path) = opts.witnesses {
-        let events: Vec<_> = lowered.iter().flat_map(covering_traces).flatten().collect();
-        write_jsonl_trace_file(witness_path, &events).map_err(std::io::Error::other)?;
-        writeln!(
-            out,
-            "wrote {} covering witness events into {}",
-            events.len(),
-            witness_path.display()
-        )?;
+    if let Some(path) = opts.witnesses {
+        ok &= write_witnesses(&judge, path, out, err)?;
     }
-
-    let tlc = TlcChecker::default();
-    for (machine, outcome) in &results {
-        ok &= report_outcome("builtin-bfs", machine, outcome, out, err)?;
-        if opts.use_tlc {
-            let tlc_out = tlc.check(machine);
-            ok &= report_outcome("tlc", machine, &tlc_out, out, err)?;
-        }
+    if let Some(path) = opts.traces {
+        ok &= report_trace_file(at.design(), &judge, path, opts.require_coverage, out, err)?;
     }
-
-    if opts.product {
-        ok &= report_product_clusters(&lowered, out, err)?;
-    }
-
-    if let Some(trace_path) = opts.traces {
-        ok &= report_trace_file(&lowered, trace_path, opts.require_coverage, out, err)?;
-    }
-
-    writeln!(
-        out,
-        "checked {} machines in {}",
-        results.len(),
-        files_read(at.design())
-    )?;
 
     if let Some(probes) = &opts.probes {
         ok &= run_design_probes(

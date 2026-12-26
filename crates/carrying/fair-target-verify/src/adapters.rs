@@ -204,6 +204,7 @@ fn judge_suite_sections(
 
 /// Judges a single adapter's (potentially multi-section) output against its deliverable slice.
 fn judge_one_adapter(
+    design: &Design,
     adapter: &RepoPath,
     text: &str,
     slice: &AdapterSlice<'_>,
@@ -236,7 +237,7 @@ fn judge_one_adapter(
         }
     }
 
-    let lowered: Vec<_> = slice.machines.iter().map(|m| m.lowered.clone()).collect();
+    let judge = design.judge(|spec| slice.machines.iter().any(|m| m.spec.name == spec.name));
     let mut own_traces = Vec::new();
     let saw_trace = !trace_sections.is_empty();
     let actions = if is_auto {
@@ -245,8 +246,8 @@ fn judge_one_adapter(
         TraceActions::ExplicitAdapter
     };
     for trace_text in &trace_sections {
-        let report = trace_report(&lowered, trace_text, actions);
-        for verdict in trace_verdicts(adapter.as_str(), &lowered, &report) {
+        let report = trace_report(&judge, trace_text, actions);
+        for verdict in trace_verdicts(adapter.as_str(), design, &report) {
             emit_verdict(found, &verdict);
         }
         own_traces.push(report);
@@ -254,7 +255,7 @@ fn judge_one_adapter(
 
     if is_auto && !slice.machines.is_empty() {
         for machine in &slice.machines {
-            machine.state(uncovered_verdicts(&machine.lowered, &own_traces), found);
+            machine.state(uncovered_verdicts(&machine.spec, &own_traces), found);
         }
     } else {
         shared_traces.extend(own_traces);
@@ -330,8 +331,15 @@ impl RunsPrograms<VerifyShape> for AdaptersLayer {
                 has_explicit_adapter = true;
             }
             let slice = AdapterSlice::of(design, shape, target);
-            let saw_trace =
-                judge_one_adapter(adapter, &text, &slice, is_auto, found, &mut shared_traces);
+            let saw_trace = judge_one_adapter(
+                design,
+                adapter,
+                &text,
+                &slice,
+                is_auto,
+                found,
+                &mut shared_traces,
+            );
             if !is_auto && saw_trace {
                 saw_explicit_trace = true;
             }
@@ -348,7 +356,7 @@ impl RunsPrograms<VerifyShape> for AdaptersLayer {
                     && shape.obligations.is_empty()))
         {
             for machine in &shape.machines {
-                machine.state(uncovered_verdicts(&machine.lowered, &shared_traces), found);
+                machine.state(uncovered_verdicts(&machine.spec, &shared_traces), found);
             }
         }
 
@@ -419,7 +427,6 @@ impl Layer for AdaptersLayer {
                     || machine.nodes.iter().any(|n| target.nodes.contains(n))
                 {
                     u.read(PartKey::Section(machine.key), PartRead::Content);
-                    u.wait_on(oracle.clone(), machine.unit_key());
                 }
             }
 
@@ -768,11 +775,7 @@ fn append_adapters_scope(
             }
             body.push('\n');
             for machine in &slice.machines {
-                let _ = writeln!(
-                    body,
-                    "  - Covered machine: `{}`",
-                    machine.lowered.source_name
-                );
+                let _ = writeln!(body, "  - Covered machine: `{}`", machine.spec.name);
             }
             append_node_counts(
                 body,
@@ -794,7 +797,7 @@ fn append_adapters_scope(
     } else if !shape.machines.is_empty() {
         body.push_str("Covered state machines:\n");
         for machine in &shape.machines {
-            let _ = writeln!(body, "- `{}`", machine.lowered.source_name);
+            let _ = writeln!(body, "- `{}`", machine.spec.name);
         }
         body.push('\n');
     }
@@ -982,11 +985,13 @@ mod tests {
     #[test]
     fn each_section_the_brief_shows_is_read_by_the_reader_that_judges_it() {
         let sample = sample_output();
+        let design = crate::door::door();
+        let none = design.judge(|_| false);
         let mut kinds = Vec::new();
         for (kind, section) in split_output_sections(&sample) {
             let read = match kind {
                 OutputKind::Trace => {
-                    let report = trace_report(&[], &section, TraceActions::ExplicitAdapter);
+                    let report = trace_report(&none, &section, TraceActions::ExplicitAdapter);
                     let said: Vec<_> = report.mismatches.iter().map(|m| &m.kind).collect();
                     assert_eq!(said, [&fair_model::TraceMismatchKind::UnknownMachine]);
                     Ok(Vec::new())

@@ -1130,9 +1130,8 @@ fn the_todo_example_carries_every_code_layer() {
         "{code}"
     );
     assert!(
-        repo.read("verify/item_lifecycle.tla")
-            .contains("MODULE item_lifecycle"),
-        "deliver.verify oracle layer should emit verify/item_lifecycle.tla"
+        repo.read("verify/vectors.jsonl").contains("fits"),
+        "deliver.verify oracle layer should write verify/vectors.jsonl"
     );
     let subjects = repo.git(&["log", "--format=%s"]);
     assert!(subjects.contains("Carry design change"), "{subjects}");

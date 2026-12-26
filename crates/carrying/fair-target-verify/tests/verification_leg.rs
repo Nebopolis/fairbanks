@@ -476,8 +476,6 @@ machine gate over gate_state.phase on gate_event initial locked otherwise refuse
         .unwrap();
 
     // Verify every artifact was deterministically generated and duration vectors cover both branches.
-    assert!(Disk::exists(&root.join("verify/demo_gate.tla")));
-    assert!(Disk::exists(&root.join("verify/demo_gate.cfg")));
     let vectors_text = Disk::read::<Whole>(&root.join("verify/vectors.jsonl"))
         .unwrap()
         .present()
@@ -1376,65 +1374,6 @@ fn write_alpha_suite(root: &std::path::Path, opening: &fair_project::Opening) {
     let folder = fair_project::Folder::read(&root.join("design"), opening).unwrap();
     fair_target_verify::emit_suite(&root.join("verify"), folder.at().unwrap().design(), None)
         .unwrap();
-}
-
-/// The machine `panel.board`, whose three free dials of 22 settings, which its guards read, make 22^3 = 10 648 states, past the built-in search's bound of 10 000.
-const CUT_DESIGN: &str = "# fair
-pub enum phase = idle | busy
-pub enum signal = go | halt
-pub enum level = l0 | l1 | l2 | l3 | l4 | l5 | l6 | l7 | l8 | l9 | l10 | l11 | l12 | l13 | l14 | l15 | l16 | l17 | l18 | l19 | l20 | l21
-pub record dials { phase: phase, x: level, y: level, z: level }
-machine board over dials.phase on signal initial idle otherwise refuse
-  idle on go
-    | x = l0 → busy
-    | or → stay
-  busy on halt
-    | y = l0 ∧ z = l0 → idle
-    | or → stay
-";
-
-#[test]
-fn a_machine_whose_search_the_bound_cuts_is_a_gap_the_design_check_states() {
-    use fair_form::Whole;
-    use fair_os::{Disk, Scratch, WholeFile as _};
-    use fair_project::Folder;
-
-    let (in_use, opening) = phase3_in_use();
-    let scratch = Scratch::new().unwrap();
-    let root = scratch.path();
-    Disk::make_dir(&root.join("design/panel")).unwrap();
-    let put = |path: &str, text: &str| {
-        root.join(path)
-            .write_whole(&Whole(text.to_owned()))
-            .unwrap();
-    };
-    put(
-        "design/project.fair",
-        "# fair 1.0\ndeliver.verify spec { path = \"../verify\", covers = { panel } }\n",
-    );
-    put("design/panel/panel.fair", CUT_DESIGN);
-    let design_dir = root.join("design");
-    let raw = Folder::read(&design_dir, &opening).unwrap();
-    raw.normalized().unwrap().write(&design_dir).unwrap();
-
-    let folder = Folder::read(&design_dir, &opening).unwrap();
-    let checked = whole_design_check(&in_use, &folder);
-    let found: Vec<String> = checked.findings().iter().map(ToString::to_string).collect();
-    let gaps: Vec<&fair_lang::Finding> = (checked.findings().iter())
-        .filter(|f| f.key().code.to_string() == "verify.unchecked")
-        .collect();
-    let [gap] = gaps[..] else {
-        panic!("one gap in the design check: {found:#?}");
-    };
-    assert!(gap.to_string().contains("panel.board"), "{gap}");
-    assert!(
-        gap.severity().shown() && !gap.severity().fails(),
-        "a person sees the gap and the check does not fail for it: {gap}"
-    );
-    assert!(
-        !(checked.findings().iter()).any(|f| f.severity().fails()),
-        "{found:#?}"
-    );
 }
 
 /// [`accept_alpha_adapter`] as a carry of a crate built before, which changed the design parts
