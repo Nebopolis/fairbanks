@@ -2509,10 +2509,11 @@ impl Move<'_> {
         (id, carrying.answer(Next::default()))
     }
 
-    /// A call owes work on the design, `runs` as [`Carrying::design_runs`] found them, which a quiet tip does behind any asked before it.
+    /// A call owes work on the design, `runs` as [`Carrying::design_runs`] found them, which a quiet tip does behind any asked before it and ahead of the settle's checks.
     pub fn run_design(self, runs: Vec<crate::DesignRun>) -> Next {
         let carrying = self.carrying;
         carrying.state.edit_owed().call_designs(runs);
+        carrying.unsettle();
         carrying.answer(Next::default())
     }
 

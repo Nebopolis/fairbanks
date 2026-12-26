@@ -498,9 +498,7 @@ record FreeSlot {
   tip_indexed: bool,
   owed_next: Entry?,
   blast_asked: bool,
-  checks_run: bool,
-  settle_stands: bool,
-  design_asked: bool
+  settle_stands: bool
 }
 
 fn due(slot_free: FreeSlot) → FreeWork = (
@@ -517,9 +515,7 @@ fn due(slot_free: FreeSlot) → FreeWork = (
   | (_, _, _, plan { etc }) → FreeWork.plan
   | (_, _, _, Entry.read_pass) → FreeWork.pass
   | (_, _, _, none) → (
-    match slot_free.checks_run ∨ (slot_free.settle_stands ∧ ¬ slot_free.design_asked)
-    | true → FreeWork.nothing
-    | false → FreeWork.settle
+    match slot_free.settle_stands | true → FreeWork.nothing | false → FreeWork.settle
   )
 )
 

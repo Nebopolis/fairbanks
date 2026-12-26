@@ -916,11 +916,7 @@ impl Carrying {
         }
         match &work.settle {
             Settling::Checking { tip: at, .. } if at == tip => None,
-            Settling::Settled { at, .. }
-                if at == tip
-                    && self.live.looked.as_ref() == Some(tip)
-                    && state.owed().design().is_none() =>
-            {
+            Settling::Settled { at, .. } if at == tip && self.live.looked.as_ref() == Some(tip) => {
                 None
             }
             Settling::Unsettled | Settling::Checking { .. } | Settling::Settled { .. } => {

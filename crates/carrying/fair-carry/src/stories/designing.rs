@@ -334,3 +334,19 @@ fn a_rework_goes_on_after_a_restart_and_is_asked_once() {
     assert!(host.working.is_empty(), "{:?}", host.said);
     assert!(host.carrying.state.owed().design().is_none());
 }
+
+#[test]
+fn a_rework_asked_while_the_settle_checks_run_does_not_wait_for_them() {
+    let story = story();
+    tie(&story, &["next", "twice"]);
+    let mut host = Host::start(&story);
+    host.held_checks = Some(Vec::new());
+    host.work("Two.\n");
+    assert!(
+        (host.held_checks.as_ref()).is_some_and(|held| !held.is_empty()),
+        "the tip's checks run: {:?}",
+        host.said
+    );
+    run(&mut host, note::StoryLayer::Rework);
+    let _ = at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+}
