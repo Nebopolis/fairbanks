@@ -2,30 +2,44 @@
 use std.sets { distinct, precedes, set_of }
 use std.strings { contains }
 
-section keys_and_hashes
+section what_a_thing_goes_by
 
 pub type NonNeg = int where self ≥ 0
+
 pub type NodeKey = text where length(self) = 8
-pub fn is_node_key(raw: text) → bool = raw ∈ NodeKey
-pub const ids_table: path = "meta/ids.tsv"
-pub const ties_table: path = "meta/ties.tsv"
-pub const settings_table: path = "meta/settings.toml"
-pub const design_check_name: text = "design"
 pub const node_key_mark: text = "^"
-pub const base32_alphabet_len: int = 32
-const crockford_base32_alphabet: text = "0123456789abcdefghjkmnpqrstvwxyz"
-const short_hash_bits: int = 32
-const digest_bits: int = 64
-const key_mint_bits: int = 40
-pub enum HashAlgorithm =
-  | fnv1a_32
-  | fnv1a_64
-  | fnv1a_128_high32
-  | murmur3_finalizer
-  | splitmix64_crockford
-pub record ShortHash { hex: (text where is_short_hex(self)) }
-pub fn is_short_hex(raw: text) → bool = length(raw) = 8
+
+pub record ShortHash { hex: (text where length(self) = 8) }
 pub fn text_hash(raw: text) → ShortHash ∈ ShortHash
+pub record Digest { hex: (text where length(self) = 16) }
+pub record JobHash { hash: ShortHash }
+
+pub record Name { text: text }
+pub record NameWord { word: text }
+pub record CrateName { written: text, rust: text }
+pub record BranchName { name: text }
+pub record ModelName { text: text }
+pub enum Tier = light | standard | strong
+
+pub record TiedNode { fingerprint: ShortHash, within: NodeKey? }
+pub type PartVersion = NonNeg
+pub record Resolved { path: path }
+pub record Decimal { digits: NonNeg, places: NonNeg, exponent: int? }
+
+pub interface Word
+  op word() → text
+pub interface Numbered
+  op number() → int
+pub interface Parts
+  op walk_parts() → bool
+
+section lines_of_a_table
+
+pub fn is_valid_cell(raw: text) → bool = (
+  length(raw) > 0 ∧ trim(raw) = raw ∧ ¬ contains(raw, "\t") ∧ ¬ contains(raw, "\n")
+)
+pub record Cell { text: (text where is_valid_cell(self)) }
+
 pub fn text_lt(left: text, right: text) → bool ∈ bool where (
   (self ⇒ left ≠ right ∧ ¬ text_lt(right, left))
   ∧ (left ≠ right ⇒ self ∨ text_lt(right, left))
@@ -34,73 +48,8 @@ pub fn text_lt(left: text, right: text) → bool ∈ bool where (
 pub fn in_text_order(texts: set[text]) → list[text] ∈ list[text] where (
   distinct(self) ∧ set_of(self) = texts ∧ (∀ a, b ∈ texts · precedes(self, a, b) ⇔ text_lt(a, b))
 )
-pub record Digest { hex: (text where length(self) = 16) }
-pub record JobHash { hash: ShortHash }
-pub record Resolved { path: path }
-pub record RuntimeDir { dir: path }
-pub record KeyMint { taken: set[NodeKey], minted_count: (int where self ≥ 0) }
-effect mint_key(km: KeyMint, next: NodeKey) writes km.taken, km.minted_count
-  rule r_mint_key_unique must when next ∉ km.taken then (
-    next ∈ km.taken' ∧ km.minted_count' = km.minted_count + 1
-  )
-pub fn job_hash_short(j: JobHash) → ShortHash = j.hash
-pub fn digest_hex_len(d: Digest) = length(d.hex) = 16
-pub fn key_mint_count(km: KeyMint) → NonNeg = km.minted_count
-pub fn meta_consts_valid(algo: HashAlgorithm) = (
-  length(node_key_mark) = 1
-  ∧ base32_alphabet_len = 32
-  ∧ length(crockford_base32_alphabet) = base32_alphabet_len
-  ∧ short_hash_bits = 32
-  ∧ digest_bits = 64
-  ∧ key_mint_bits = 40
-  ∧ algo ∈ HashAlgorithm
-  ∧ length(design_check_name) > 0
-  ∧ settings_table ≠ ids_table
-  ∧ settings_table ≠ ties_table
-)
 
-section exact_numbers
-
-pub enum Sign = plus | minus
-pub fn sign_negates(s: Sign) = s = minus
-pub record Digits { value: (int where self ≥ 0), count: (int where self ≥ 1) }
-pub record Decimal { digits: (int where self ≥ 0), places: (int where self ≥ 0), exponent: int? }
-pub record OutOfRange { overflow: bool }
-pub fn decimal_is_integer(d: Decimal) = d.places = 0 ∧ d.exponent = none
-pub fn decimal_zero(d: Decimal) = d.digits = 0
-pub fn digits_non_empty(d: Digits) = d.count ≥ 1
-pub fn out_of_range_overflowed(o: OutOfRange) = o.overflow
-rule r_sign_negates_iff_minus must then ∀ s ∈ Sign · sign_negates(s) ⇔ s = Sign.minus
-
-section failures_and_verdicts
-
-pub enum Severity = error | warning | note | expected
-pub fn severity_fails(s: Severity) → bool
-  | { Severity.error, Severity.warning } → true
-  | _ → false
-pub fn severity_shown(s: Severity) → bool
-  | Severity.note → false
-  | _ → true
-pub record BySeverity {
-  errors: (int where self ≥ 0),
-  warnings: (int where self ≥ 0),
-  notes: (int where self ≥ 0),
-  expected: (int where self ≥ 0)
-}
-pub fn by_severity_fails(b: BySeverity) = b.errors > 0 ∨ b.warnings > 0
-pub record CodeKind { word: text }
-pub enum Weight = fixed { severity: Severity } | graded
-pub record DeclaredCode { kind: CodeKind, code: text, weight: Weight, says: text }
-pub enum Twice = word | spelled | mixed
-pub interface KindCode
-  op declared() → DeclaredCode
-pub fn code_weigh(w: Weight, grade: Severity?) → Severity
-  | Weight.fixed { severity = @s }, _ → s
-  | Weight.graded, @g ∈ Severity → g
-  | Weight.graded, none → Severity.error
-rule r_fixed_weight_ignores_grade must then (
-  ∀ s ∈ Severity · ∀ g ∈ Severity? · code_weigh(Weight.fixed { severity = s }, g) = s
-)
+section how_an_act_ends
 
 pub enum Failure =
   | not_found
@@ -113,61 +62,27 @@ pub enum Failure =
   | process
   | worker
   | broken
-pub fn failure_of_the_files(f: Failure) → bool
-  | { invalid, worker } → true
-  | _ → false
+pub fn failure_of_the_files(f: Failure) → bool = f ∈ { Failure.invalid, Failure.worker }
 pub interface Fails
   op failure() → Failure
-pub record SaidFailure { kind: Failure, words: WordsOf }
-pub fn said_failure_of_files(sf: SaidFailure) = failure_of_the_files(sf.kind)
+
+pub record Unparsed { what: text, text: text }
+pub record SavedText { text: text }
+
+pub const design_check_name: text = "design"
 pub enum NoVerdict = stopped | timed_out | unrun | pool_stopped | `machine` | unheard | no_scope
 pub enum CheckEnd = passed | failed | no_verdict { why: NoVerdict }
 pub fn check_exit_code(e: CheckEnd) → int
   | passed → 0
   | failed → 1
   | no_verdict { etc } → 2
+pub fn no_verdict_is_lost(w: NoVerdict) → bool = w ∈ { NoVerdict.machine, NoVerdict.unheard }
 pub fn check_of_tree(e: CheckEnd) → bool
-  | passed → true
-  | failed → true
-  | no_verdict { why = NoVerdict.stopped } → true
-  | no_verdict { why = NoVerdict.timed_out } → true
-  | no_verdict { why = NoVerdict.unrun } → true
-  | no_verdict { why = NoVerdict.no_scope } → true
-  | no_verdict { why = NoVerdict.pool_stopped } → false
-  | no_verdict { why = NoVerdict.machine } → false
-  | no_verdict { why = NoVerdict.unheard } → false
-pub fn no_verdict_is_lost(w: NoVerdict) → bool
-  | { NoVerdict.machine, NoVerdict.unheard } → true
-  | _ → false
-rule r_lost_verdict_never_of_tree must then (
-  ∀ w ∈ NoVerdict · no_verdict_is_lost(w) ⇒ ¬ check_of_tree(CheckEnd.no_verdict { why = w })
-)
-rule r_exit_code_bounded must then ∀ e ∈ CheckEnd · 0 ≤ check_exit_code(e) ∧ check_exit_code(e) ≤ 2
+  | no_verdict { @why } → ¬ no_verdict_is_lost(why) ∧ why ≠ NoVerdict.pool_stopped
+  | _ → true
 
-section versioned_parts
+section who_asks_and_what_is_read
 
-pub type PartVersion = int where self ≥ 0
-pub record Clock { now: PartVersion }
-pub fn clock_now(c: Clock) → PartVersion = c.now
-pub record VersionedPart { at: PartVersion, saved_at: PartVersion }
-pub fn part_dirty(p: VersionedPart) = p.at > p.saved_at
-effect edit_versioned(c: Clock, p: VersionedPart) writes c.now, p.at
-  rule r_edit_advances_clock must then c.now' = c.now + 1 ∧ p.at' = c.now'
-effect save_versioned(p: VersionedPart) writes p.saved_at
-  rule r_save_clears_dirty must then p.saved_at' = p.at ∧ ¬ (p.at > p.saved_at')
-
-section identifiers_and_enums
-
-pub record Name { text: text }
-pub record CrateName { written: text, rust: text }
-pub record ModelName { text: text }
-pub enum Tier = light | standard | strong
-pub record BranchName { name: text }
-pub record NameWord { word: text }
-pub fn is_valid_cell(raw: text) → bool = (
-  length(raw) > 0 ∧ trim(raw) = raw ∧ ¬ contains(raw, "\t") ∧ ¬ contains(raw, "\n")
-)
-pub record Cell { text: (text where is_valid_cell(self)) }
 pub enum Speaker = person | supervisor
 pub enum CallAgain = start | finish | finish_or_drop
 pub enum ReadKind =
@@ -186,44 +101,9 @@ pub enum ReadKind =
   | under
 pub enum ReportKind = disagreement | major | unsatisfiable | kept_statement | concrete_edit_needed
 pub enum FindingKind = reported { kind: ReportKind } | not_carried
-pub record TiedNode { fingerprint: ShortHash, within: NodeKey? }
-pub record Unparsed { what: text, text: text }
-pub record SavedText { text: text }
-pub enum WalkFieldKind = part | leaf | explicit_text | version_param | unmarked_text
-pub fn walk_field_accepted(k: WalkFieldKind) → bool
-  | WalkFieldKind.unmarked_text → false
-  | _ → true
-pub fn static_literal_accepted(is_const: bool, satisfies_domain: bool) = is_const ∧ satisfies_domain
-  via reject { kind = compile_fail }
-pub fn code_pair_unique(word_a: text, spell_a: text, word_b: text, spell_b: text) = (
-  word_a ≠ word_b ∧ spell_a ≠ spell_b
-)
-  via reject { kind = compile_fail }
-pub interface Word
-  op word() → text
-pub interface Numbered
-  op number() → int
-pub interface Parts
-  op walk_parts() → bool
 
-pub fn name_valid(n: Name, c: CrateName, m: ModelName, b: BranchName, w: NameWord, cell: Cell) = (
-  length(n.text) > 0
-  ∧ length(c.rust) > 0
-  ∧ length(m.text) > 0
-  ∧ length(b.name) > 0
-  ∧ length(w.word) > 0
-  ∧ length(cell.text) > 0
-)
-pub fn tier_is_light(t: Tier) = t = Tier.light
-pub fn speaker_is_supervisor(s: Speaker) = s = Speaker.supervisor
-pub fn call_again_is_start(c: CallAgain) = c = CallAgain.start
-pub fn read_kind_is_look(r: ReadKind) = r = ReadKind.look
-pub fn finding_is_major(f: FindingKind) → bool
-  | FindingKind.reported { kind = ReportKind.major } → true
-  | _ → false
-pub fn tied_node_has_fingerprint(t: TiedNode) = length(t.fingerprint.hex) = 8
-pub fn unparsed_fails_invalid(u: Unparsed, s: SavedText) = length(u.what) > 0 ∧ length(s.text) ≥ 0
-pub fn edit_distance_within_third(dist: NonNeg, max_len: NonNeg) = dist × 3 ≤ max_len
+section the_nearest_of_several_texts
+
 pub fn distance[T](a: list[T], b: list[T]) → NonNeg ∈ NonNeg where (
   match (a, b)
   | ([], _) → self = length(b)
@@ -232,6 +112,9 @@ pub fn distance[T](a: list[T], b: list[T]) → NonNeg ∈ NonNeg where (
   | ([_, ...@xs], [_, ...@ys]) → (
     self = 1 + (min n ∈ { distance(xs, ys), distance(xs, b), distance(a, ys) } · n)
   )
+)
+fn is_near(name: list[text], other: list[text]) → bool = (
+  distance(name, other) × 3 ≤ length(name) ∨ distance(name, other) × 3 ≤ length(other)
 )
 pub fn closest(name: list[text], candidates: list[list[text]]) → list[NonNeg] ∈ list[NonNeg] where (
   distinct(self)
@@ -244,27 +127,12 @@ pub fn closest(name: list[text], candidates: list[list[text]]) → list[NonNeg] 
       | @c → (
         j ∈ self
         ⇔ (
-          (
-            edit_distance_within_third(distance(name, c), length(name))
-            ∨ edit_distance_within_third(distance(name, c), length(c))
-          )
+          is_near(name, c)
           ∧ (
-            ∀ other ∈ candidates
-            · (
-              edit_distance_within_third(distance(name, other), length(name))
-              ∨ edit_distance_within_third(distance(name, other), length(other))
-              ⇒ distance(name, c) ≤ distance(name, other)
-            )
+            ∀ other ∈ candidates · is_near(name, other) ⇒ distance(name, c) ≤ distance(name, other)
           )
         )
       )
     )
   )
-)
-rule r_zero_distance_always_within_third must then ∀ n ∈ NonNeg · edit_distance_within_third(0, n)
-rule r_static_literal_requires_const_and_domain must then (
-  ∀ c ∈ bool · ∀ d ∈ bool · static_literal_accepted(c, d) ⇒ c ∧ d
-)
-rule r_code_family_rejects_duplicate_word_or_spelling must then (
-  ∀ w ∈ text · ∀ s1 ∈ text · ∀ s2 ∈ text · ¬ code_pair_unique(w, s1, w, s2)
 )
