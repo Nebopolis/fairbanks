@@ -5545,6 +5545,27 @@ fn a_tooled_checkout_with_no_tip_on_record_takes_the_local_files_it_lacks() {
     drop(host);
 }
 
+/// Whether each commit up to `head` that the host updated the open rows in opens or closes them, the oldest first.
+fn rows_commits(repo: &Repo, head: &str) -> Vec<&'static str> {
+    let commits = repo.git(&[
+        "log",
+        "--reverse",
+        "--format=%H",
+        "--grep=^Update the open rows$",
+        head,
+    ]);
+    (commits.lines())
+        .map(|commit| {
+            let closes = repo.git(&["log", "-1", "--format=%b", commit]);
+            if closes.contains("Close ") {
+                "closes"
+            } else {
+                "opens"
+            }
+        })
+        .collect()
+}
+
 #[test]
 fn a_tooled_host_with_no_state_file_stands_where_its_lands_and_writes_left_the_job() {
     let (repo, backend, host, worker) = tooled_second_change("tooledfresh");
@@ -5555,13 +5576,7 @@ fn a_tooled_host_with_no_state_file_stands_where_its_lands_and_writes_left_the_j
     ann_removes_the_page(&repo);
     host.poke();
     host.arc().drained();
-    let rows = repo.git(&[
-        "log",
-        "--format=%H",
-        "--grep=^Update the open rows$",
-        &job_design(&repo),
-    ]);
-    assert_eq!(rows.lines().count(), 1, "{rows}");
+    assert_eq!(rows_commits(&repo, &job_design(&repo)), ["opens"]);
     drop(host);
     let design = design_head(&repo);
     fair_os::Disk::remove_file(&RuntimeDir::of(repo.path()).path().join("state.jsonl")).unwrap();
@@ -5598,8 +5613,7 @@ fn a_native_host_with_no_state_file_stands_at_its_newest_land() {
     ann_removes_the_page(&repo);
     host.poke();
     host.arc().drained();
-    let rows = repo.git(&["log", "--format=%H", "--grep=^Update the open rows$"]);
-    assert_eq!(rows.lines().count(), 1, "{rows}");
+    assert_eq!(rows_commits(&repo, "HEAD"), ["opens", "closes"]);
     let written = repo.git(&["rev-parse", "HEAD"]);
     drop(host);
     fair_os::Disk::remove_file(&RuntimeDir::of(repo.path()).path().join("state.jsonl")).unwrap();
@@ -10200,6 +10214,12 @@ fn toolbox_diagnostic_is_bound_to_the_checked_workspace() {
         "--format=%H",
         "--grep=Resolve diagnostics after passing checks",
     ]);
+    // The rows it closes are no part of the subject.
+    assert_eq!(
+        repo.git(&["log", "-1", "--format=%s", resolved.trim()])
+            .trim(),
+        "Resolve diagnostics after passing checks"
+    );
     let before = repo.git(&["show", &format!("{}^:.fair/findings", resolved.trim())]);
     assert!(before.contains("Correct the API."), "{before}");
     assert!(

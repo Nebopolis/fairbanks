@@ -2,7 +2,7 @@
 //! stage's work over each deliverable of its kind, which units are clean and
 //! which dirty against the carry record, and the two shared files under
 //! the shared folder, whose names it owns: the carry record, `carry`, and the
-//! open rows, `.fair/findings`. A layer's state is kept by its stage, one
+//! open rows, `findings`. A layer's state is kept by its stage, one
 //! deliverable at one layer, and the record keeps which stage wrote each
 //! output, so a stage whose deliverable the design lost can be removed. A
 //! stage's [`Work`] is the engine's: [`Work::at`] and [`Works::of`] make it

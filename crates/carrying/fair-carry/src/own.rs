@@ -4,7 +4,6 @@
 //! one move that takes the journal's outcome.
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 
 use fair_base::{RepoEntry, RepoPath};
 use fair_layer::engine::StatedUnit as _;
@@ -30,6 +29,12 @@ fn message(subject: &str, reason: LandReason) -> NewMessage {
     NewMessage::new(subject).cause(&Cause::reason(reason))
 }
 
+/// The message of a commit that opens or closes rows: `subject`, then what `said` says of each row, a line apart.
+fn message_of_rows(subject: &str, said: &[String]) -> NewMessage {
+    let said: fair_base::CrateWords = fair_base::said!(&said.join("\n"));
+    message(subject, LandReason(crate::job::LandReasonKind::Rows)).paragraph(&said)
+}
+
 /// A build that changes no file of `head`, which closes at its begin.
 fn closes(head: &ViewCommit, leaving: Leaving, owed: Option<BuildOf>) -> Build {
     Build::Built(Box::new(Built {
@@ -47,14 +52,14 @@ fn closes(head: &ViewCommit, leaving: Leaving, owed: Option<BuildOf>) -> Build {
 fn built(
     repository: &Repository,
     (tree, head): (&Snapshot<'_>, &ViewCommit),
-    (subject, reason): (&str, LandReason),
+    message: &NewMessage,
     leaving: Leaving,
     owed: Option<BuildOf>,
 ) -> Result<Build, CarryError> {
     if tree.tree() == repository.at(head)?.tree() {
         return Ok(closes(head, leaving, owed));
     }
-    let commit = repository.commit_of(tree, &[head], &message(subject, reason))?;
+    let commit = repository.commit_of(tree, &[head], message)?;
     Ok(Build::Built(Box::new(Built {
         commit,
         onto: head.clone(),
@@ -155,24 +160,18 @@ impl StateRead<'_> {
         }
         let leaving = Leaving::Rows(waiting.carried());
         let written = trees::files(&landed.tree, WrittenBy::Engine, &writes)?;
-        let mut subject = if waiting.kept().is_empty() {
-            "Update the open rows\n"
+        let subject = if waiting.kept().is_empty() {
+            "Update the open rows"
         } else {
-            "Keep edits no layer carries back\n"
-        }
-        .to_owned();
-        for row in &closed {
-            let _ = write!(
-                subject,
-                "\nClose {}: {}",
-                row.id(),
-                fair_base::Plainly(row.text())
-            );
-        }
+            "Keep edits no layer carries back"
+        };
+        let said: Vec<String> = (closed.iter())
+            .map(|row| format!("Close {}: {}", row.id(), fair_base::Plainly(row.text())))
+            .collect();
         let mut build = built(
             repository,
             (&written, head),
-            (&subject, LandReason(crate::job::LandReasonKind::Rows)),
+            &message_of_rows(subject, &said),
             leaving,
             None,
         )?;
@@ -271,14 +270,13 @@ impl StateRead<'_> {
             WrittenBy::Engine,
             &Writes::from([(Rows::path(), file)]),
         )?;
-        let mut subject = "Resolve diagnostics after passing checks\n".to_owned();
-        for row in &closed {
-            let _ = write!(subject, "\nClose {}", row.id());
-        }
+        let said: Vec<String> = (closed.iter())
+            .map(|row| format!("Close {}", row.id()))
+            .collect();
         let mut build = built(
             repository,
             (&written, at),
-            (&subject, LandReason(crate::job::LandReasonKind::Rows)),
+            &message_of_rows("Resolve diagnostics after passing checks", &said),
             Leaving::Rows(crate::waiting::Waiting::default().carried()),
             Some(of.clone()),
         )?;
@@ -299,16 +297,12 @@ impl StateRead<'_> {
         let tree = repository.at(at)?;
         let mut open = Rows::at(&tree)?.rows;
         let kinds = engine.row_kinds();
-        let mut subject = "Open the rows the settle's design check found\n".to_owned();
         for row in &rows {
             open.add(row.clone(), &kinds);
-            let _ = write!(
-                subject,
-                "\nOpen {}: {}",
-                row.id(),
-                fair_base::Plainly(row.text())
-            );
         }
+        let said: Vec<String> = (rows.iter())
+            .map(|row| format!("Open {}: {}", row.id(), fair_base::Plainly(row.text())))
+            .collect();
         let file = open.file().map(Written::of).transpose();
         let writes = Writes::from([(
             Rows::path(),
@@ -322,7 +316,7 @@ impl StateRead<'_> {
         let mut build = built(
             repository,
             (&written, at),
-            (&subject, LandReason(crate::job::LandReasonKind::Rows)),
+            &message_of_rows("Open the rows the settle's design check found", &said),
             leaving,
             Some(of.clone()),
         )?;
@@ -392,7 +386,7 @@ impl StateRead<'_> {
         let build = built(
             repository,
             (&written, head),
-            (
+            &message(
                 "Add the ids rows a design edit left off",
                 LandReason(crate::job::LandReasonKind::Ids),
             ),
@@ -423,7 +417,7 @@ impl StateRead<'_> {
         built(
             repository,
             (&reversed, head),
-            (
+            &message(
                 "Revert the edit under way",
                 LandReason(crate::job::LandReasonKind::Reverted(oldest)),
             ),
@@ -482,7 +476,7 @@ impl StateRead<'_> {
         built(
             repository,
             (&undone, head),
-            (
+            &message(
                 &format!("Undo {change}"),
                 LandReason(crate::job::LandReasonKind::Undo(change)),
             ),
