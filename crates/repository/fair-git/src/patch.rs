@@ -605,9 +605,6 @@ impl PatchedFile<'_> {
 
     /// The file's bytes after its hunks, over `before`, as the file at `path`.
     fn applied(&self, before: &[u8], path: &RepoPath) -> Result<Vec<u8>, GitError> {
-        if self.hunks.hunks().is_empty() {
-            return Ok(before.to_vec());
-        }
         let hunks = self.hunks.to_string();
         let hunks =
             diffy::Patch::from_bytes(hunks.as_bytes()).map_err(|why| unapplied(path, why))?;

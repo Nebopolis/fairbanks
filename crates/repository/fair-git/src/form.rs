@@ -1,6 +1,6 @@
 //! The forms this crate reads git's answers into and prints what it writes
 //! for git from: the bytes it makes, and a text git holds that this crate
-//! shows or patches.
+//! shows.
 
 use std::io;
 
@@ -15,7 +15,7 @@ impl Print for Written<'_> {
     }
 }
 
-/// A text git holds that this crate shows or patches itself, such as a blamed line or a file a patch applies to.
+/// A text git holds that this crate shows itself, such as the lines of a hunk.
 pub(crate) struct GitText(pub(crate) String);
 
 impl Format for GitText {
