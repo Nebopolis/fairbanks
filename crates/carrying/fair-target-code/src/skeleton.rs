@@ -1589,7 +1589,7 @@ fn check_skeleton_copy_items(
     if let Some(refusal) = krate.mod_lines_refused_with(
         file,
         tree_path,
-        items,
+        (items, None),
         &places.emptied_files,
         added_children,
     ) {

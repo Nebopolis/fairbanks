@@ -365,8 +365,8 @@ pub opaque record Task {
   batch: Batch? = none,
   audit: AuditTask? = none
 }
-  pub op earns_audit(self) → bool = (
-    self.direction = Direction.carry ∧ self.fresh ∧ self.audit = none
+  pub op earns_audit(self, wrote: bool) → bool = (
+    wrote ∧ self.direction = Direction.carry ∧ self.fresh ∧ self.audit = none
   )
 
 pub enum AuditTask =

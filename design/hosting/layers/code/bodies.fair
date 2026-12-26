@@ -56,7 +56,12 @@ enum HygieneKind = lint_allowed | glob_reexport | unsafe_code | bare_panic | dro
 
 record ImplPlace { declared: path, written: path }
 
-record Standing { lacked: set[text], impls: set[ImplPlace], oracle_words: set[text] }
+record Standing {
+  lacked: set[text],
+  impls: set[ImplPlace],
+  oracle_words: set[text],
+  modules: set[text]
+}
 
 record StatedRow { ties: RowTie, held: bool, carried_elsewhere: bool, placed: bool }
 enum RowTie = to_code { role: CodeRole } | to_no_code
@@ -155,8 +160,17 @@ enum BodiesGate =
 fn excused(offer: BodyOffer) → Standing = (
   match offer.direction ≠ Direction.back ∧ ¬ offer.fresh
   | true → offer.stood
-  | false → Standing { lacked = {}, impls = {}, oracle_words = {} }
+  | false → Standing { lacked = {}, impls = {}, oracle_words = {}, modules = {} }
 )
+
+fn answered_modules(offer: BodyOffer) → set[text] = (
+  match offer.adopted
+  | true → offer.declared ∖ (excused(offer).modules ∖ offer.children)
+  | false → offer.declared
+)
+  rule r_a_child_s_line_always_counts must then (
+    offer.declared ∩ offer.children ⊆ result ∧ result ⊆ offer.declared
+  )
 
 fn gate_refuses(gate: BodiesGate, offer: BodyOffer, at: SourceModule) → bool
   | reads_as_rust, @o, _ → ¬ o.readable
@@ -170,7 +184,9 @@ fn gate_refuses(gate: BodiesGate, offer: BodyOffer, at: SourceModule) → bool
   | of_an_owed_module, @o, _ when ¬ o.stale → false
   | of_finished_code, @o, @m when is_neighbour_s_stub(o, m) → false
   | module_written, @o, _ → ¬ o.present ∧ (o.root ∨ o.places_a_node)
-  | mod_lines, @o, _ → o.present ∧ ¬ mod_lines_match(o.children, o.declared, o.agents_tests)
+  | mod_lines, @o, _ → (
+    o.present ∧ ¬ mod_lines_match(o.children, answered_modules(o), o.agents_tests)
+  )
   | nothing_kept_cited, @o, _ → o.kept_citations ≠ {}
   | changes_carried, @o, _ → sent_back(o.lagging, o.rewritten, o.answered_unchanged) ≠ {}
   | lints_kept, @o, _ → o.root ∧ dropped_lints(o.lints_were, o.lints_are) ≠ {}

@@ -1050,9 +1050,14 @@ fn accept_carry_module(
             );
             return Ok(());
         }
+        let stood = if krate.adopted() && !task.facts().fresh {
+            read_module(task.over(), &code_path)?.and_then(ReadFile::items)
+        } else {
+            None
+        };
         if is_stale
             && let Some(items) = code_items
-            && let Some(refusal) = krate.mod_lines_refused(file, &code_path, items)
+            && let Some(refusal) = krate.mod_lines_refused(file, &code_path, items, stood)
         {
             out.refuse(refusal);
         }
