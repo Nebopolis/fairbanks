@@ -1875,6 +1875,75 @@ fn a_hand_rename_fmt_cannot_follow_is_still_a_finding_of_a_workers_design_check(
     );
 }
 
+/// The worker of a rework a person asks of `repo`'s one crate, and its workspace.
+fn reworking(repo: &Repo, host: &TestHost, backend: &FakeBackend) -> (SessionId, PathBuf) {
+    host.run(&["rework".to_owned()], &["design".to_owned()], None)
+        .unwrap();
+    host.arc().drained();
+    let running = host.status(calls::Status {}).slot.change.unwrap().id;
+    let worker = task_worker(host, running, "rework");
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    let (_, launch, _) = (backend.launched().into_iter())
+        .find(|(id, _, _)| *id == worker)
+        .unwrap();
+    let dir = backend.worktree(&repo.0, launch.name());
+    (worker, dir)
+}
+
+#[test]
+fn a_rework_nobody_finishes_lands_what_its_worker_reported_and_says_no_more() {
+    let backend = FakeBackend::new();
+    let (repo, host, _) = carried("unfinished", &backend);
+    let (worker, dir) = reworking(&repo, &host, &backend);
+    let report = Report::Open {
+        targets: Vec::new(),
+        at: format!("^{}", repo.id("max_items")).parse().unwrap(),
+        kind: ReportKind::UNSATISFIABLE,
+        text: fair_project::NonBlankWords::try_from(common::sent("No list is this long.")).unwrap(),
+        suggested: fair_base::SentWords::default(),
+    };
+    host.arc()
+        .finding(&Caller::worker(&worker), calls::Finding { report })
+        .unwrap();
+    let longer = format!("{DESIGN}const min_items: int = 0\n");
+    write(&dir, "design/items.fair", &longer);
+    while host.status(calls::Status {}).slot.change.is_some() {
+        let handed = host.done_stating(&worker, "longer", "min_items\t\t\tnone\tspec only\n");
+        assert!(handed.is_err(), "{handed:?}");
+        host.arc().drained();
+    }
+    assert!(!repo.read("design/items.fair").contains("min_items"));
+    let subject = repo.git(&["log", "-1", "--format=%s"]);
+    assert!(subject.starts_with("Record what unfinished"), "{subject}");
+}
+
+/// A rework states a thing under another name and another in other words, and ties both to the code that stands.
+#[test]
+fn a_rework_leaves_the_code_it_was_written_to_nothing_to_carry() {
+    let backend = FakeBackend::new();
+    let (repo, host, _) = carried("reworked", &backend);
+    let (worker, dir) = reworking(&repo, &host, &backend);
+    let shorter = DESIGN
+        .replace(
+            "record item { id: int, state: item_state }",
+            "record entry { state: item_state, number: int }",
+        )
+        .replace("= 100", "= 50 + 50");
+    write(&dir, "design/items.fair", &shorter);
+    let taken = host.done_stating(&worker, "shorter", "entry\tsrc/lib.rs\tItem\tcarries\n");
+    assert_eq!(taken.unwrap(), Taken::default());
+    host.arc().drained();
+
+    assert!(repo.read("design/items.fair").contains("entry"));
+    let next = host.status(calls::Status {}).slot.change.unwrap();
+    let (shown, _) = host.change_shown(&next.id.spelled()).unwrap();
+    let layers: Vec<String> = (shown.tasks.iter())
+        .map(|task| task.stage.layer.to_string())
+        .collect();
+    assert_eq!(layers, ["compare"], "{shown:?}");
+}
+
 /// A carried project whose person's edit of `src/lib.rs` the worker that carries it back finds breaks a must rule: the repository, the host, the worker and the decision it asks the person.
 fn uncarried(name: &str, backend: &FakeBackend) -> (Repo, TestHost, SessionId, Decision) {
     let (repo, host, _) = carried(name, backend);

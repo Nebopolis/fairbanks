@@ -2020,7 +2020,8 @@ impl Carrying {
         Ok(Some(kept))
     }
 
-    /// Builds the check tree and worker context for `task`'s standing workspace at `dir`.
+    /// Builds the check tree and worker context for `task`'s standing workspace at `dir`. Work on
+    /// the design is checked with the ties its hand-back would land, as its judge checks it.
     /// For compile-only skeleton stages, projects the edits of the kept skeleton onto the
     /// crate directory in an in-memory git tree without touching the worker's checkout.
     ///
@@ -2058,6 +2059,10 @@ impl Carrying {
             return default_plan(on);
         };
 
+        if run.design_work().is_some() {
+            let at = (&context, &slot, &stage, task);
+            return run.design_check_plan(engine, at, &input_tree, (on, standing));
+        }
         let defer_doc_lints = stage.layer.facts().defers_doc_lints;
         let meta = with_input(
             engine,
@@ -2155,6 +2160,15 @@ fn standing_for_worker_check<'a>(
         standing = minted;
     }
     Ok(standing)
+}
+
+/// Whether the design of `tree` reads, which a worker's half-written files need not.
+fn design_reads(tree: &fair_project::Snapshot<'_>) -> Result<bool, CarryError> {
+    match tree.design() {
+        Ok(_) => Ok(true),
+        Err(error) if error.failure().of_the_files() => Ok(false),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// Minimal worker check context used when a task's input tree cannot be read.
@@ -4498,11 +4512,9 @@ impl StateRead<'_> {
                     }
                 }
                 if let Some(work) = run.design_work() {
-                    merged = designing::written(&accepted, merged, seen.facts.compares)?;
-                    let refused = match work {
-                        DesignWork::Rework => designing::refused(&accepted, &merged)?,
-                        DesignWork::Compare => Vec::new(),
-                    };
+                    let refused;
+                    (merged, refused) =
+                        designing::written(work, &accepted, merged, seen.facts.compares)?;
                     if !refused.is_empty() {
                         return sent_back(refused);
                     }
@@ -4510,7 +4522,8 @@ impl StateRead<'_> {
                         .iter()
                         .any(|path| fair_base::DesignFile::in_repo(path).is_some())
                     {
-                        let ask = handed.on.with_tree(&merged)?.design_check();
+                        let on = handed.on.with_tree(&merged)?.since(&accepted);
+                        let ask = on.design_check();
                         let Some(result) = run.check_answer(&ask) else {
                             let asks = vec![ask];
                             return Ok(JudgeOut::OweChecks { task, asks });
@@ -6952,6 +6965,68 @@ impl TaskRun {
         }
     }
 
+    /// The check of the `standing` files of a worker of `task` that does design work of `stage`: of what its hand-back would land over `input`, where its design reads, and only for what the work adds.
+    fn design_check_plan(
+        &self,
+        engine: &Engine,
+        (context, slot, stage, task): (&Context<'_>, &InSlot<'_>, &Stage, TaskId),
+        input: &fair_project::Snapshot<'_>,
+        (mut on, standing): (CheckOn, fair_project::Snapshot<'_>),
+    ) -> Result<WorkerCheckPlan, CarryError> {
+        if design_reads(&standing)? {
+            let paths = standing.since(input)?.into_keys().collect();
+            let tree = trees::derived_over(engine.layers(), standing, &paths)?;
+            let seat = (&slot.change.plan, slot.tasks);
+            let (landing, _) = with_input(engine, seat, context, input, task, |layer, seen, _| {
+                self.accepted(layer, seen, input, (&tree, &paths), &self.draft)
+            })?;
+            on = on.with_tree(&landing)?;
+        }
+        let defers = stage.layer.facts().defers_doc_lints;
+        Ok(WorkerCheckPlan {
+            on: on.since(input),
+            context: fallback_worker_context(stage.deliverable, defers),
+        })
+    }
+
+    /// `tree`, the worker's files over `input` with `paths` changed, as its layer accepts them with the rows `draft` states, and why it refuses them.
+    fn accepted<'r>(
+        &self,
+        layer: &dyn StageAt,
+        seen: &crate::input::TaskSeen<'_>,
+        input: &fair_project::Snapshot<'_>,
+        (tree, paths): (&fair_project::Snapshot<'r>, &BTreeSet<RepoPath>),
+        draft: &fair_project::StatedTies,
+    ) -> Result<(fair_project::Snapshot<'r>, Vec<crate::LayerWords>), CarryError> {
+        let submitted = Submitted {
+            ties: draft.clone(),
+            summary: fair_base::SentWords::default(),
+            departures: fair_project::Departures::default(),
+        };
+        let by = WrittenBy::Stage(layer.stage());
+        let (landing, wrote) = trees::wrote_at(tree, by, |at, rows| {
+            let wrote = layered(
+                layer,
+                layer.accept(
+                    &seen.facts,
+                    at.design(),
+                    tree,
+                    ChangedFiles::new(tree, paths),
+                    &submitted,
+                    rows,
+                ),
+            )?;
+            Ok((wrote.files().clone(), wrote))
+        })?;
+        let mut refused = wrote.refused().to_vec();
+        let Some(work) = self.design_work() else {
+            return Ok((landing, refused));
+        };
+        let (landing, more) = designing::written(work, input, landing, seen.facts.compares)?;
+        refused.extend(more);
+        Ok((landing, refused))
+    }
+
     // Reuse the layer's acceptance transaction, but keep all files and links in
     // memory. The final judge still merges, runs programs and checks the result.
     fn preflight(
@@ -6984,27 +7059,7 @@ impl TaskRun {
             }
         }
         let tree = trees::derived_over(engine.layers(), working, &paths)?;
-        let submitted = Submitted {
-            ties: draft.clone(),
-            summary: fair_base::SentWords::default(),
-            departures: fair_project::Departures::default(),
-        };
-        let by = WrittenBy::Stage(layer.stage());
-        let (landing, wrote) = trees::wrote_at(&tree, by, |at, rows| {
-            let wrote = layered(
-                layer,
-                layer.accept(
-                    &seen.facts,
-                    at.design(),
-                    &tree,
-                    ChangedFiles::new(&tree, &paths),
-                    &submitted,
-                    rows,
-                ),
-            )?;
-            Ok((wrote.files().clone(), wrote))
-        })?;
-        let mut refused = wrote.refused().to_vec();
+        let (landing, mut refused) = self.accepted(layer, seen, input, (&tree, &paths), draft)?;
         if refused.is_empty() && self.entry().direction().is_carry() {
             let revision = engine.layers().in_use().read(landing.at()?);
             if let Some(landed) = revision.stage_of(&layer.stage().key()) {

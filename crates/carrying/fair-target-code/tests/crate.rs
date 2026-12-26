@@ -1688,6 +1688,61 @@ pub enum Skipped = e | f
     );
 }
 
+#[test]
+fn a_rework_owes_a_row_for_each_definition_it_leaves_with_no_code() {
+    let opening = opening();
+    let in_use = InUse::new(Code.kinds(), Code.derived(), &[], &[]).expect("the kinds read");
+    let design = "\
+# fair 1.0
+via deliver.code { path = \"..\" }
+pub enum Carried = a | b
+fn story(c: Carried) → Carried = c
+pub enum Skipped = e | f
+";
+    let dir = project(
+        &opening,
+        &[("project.fair", design)],
+        &[
+            ("Cargo.toml", MANIFEST),
+            ("src/lib.rs", "pub enum Carried {\n    A,\n    B,\n}\n"),
+        ],
+    );
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("reads");
+    let krate = (at.design().deliverables().iter().next())
+        .expect("deliverable")
+        .key;
+    let (carried, story, skipped) = (
+        node(&at, "Carried"),
+        node(&at, "story"),
+        node(&at, "Skipped"),
+    );
+    let owed = |rows: &str| {
+        let ties = format!(
+            "# fair-ties 2\n\
+             {carried}\t{krate}:src/lib.rs\tCarried\tcarries\tworker\t\t\n\
+             {rows}\
+             {skipped}\t{krate}\t\tnone\tworker\t\tspec only\n"
+        );
+        (dir.path().join("design/meta/ties.tsv"))
+            .write_whole(&fair_form::Whole(ties))
+            .expect("writes ties");
+        let read = folder(&dir, &opening);
+        with_stage(&in_use, read.at().expect("reads"), "rework", |stage, _| {
+            let facts = TaskFacts::made((&[], Direction::Carry));
+            (stage.owes(&facts).expect("owes").iter())
+                .map(|why| fair_base::Plainly(why).to_string())
+                .collect::<Vec<_>>()
+        })
+    };
+    let said = owed("");
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("story"), "{said:?}");
+    assert!(!said[0].contains("Carried") && !said[0].contains("Skipped"));
+    let row = format!("{story}\t{krate}:src/lib.rs\tCarried\tcarries\tworker\t\t\n");
+    assert_eq!(owed(&row), Vec::<String>::new());
+}
+
 /// A manifest beside no Rust source is no code to adopt, so the crate owes its carry: no unit of a code layer stands as found, and the skeleton holds the library root as a module of its own beside the manifest, both waiting on the placing of every node, so no tile of theirs runs before the map. Beside the crate's source, the manifest stands as found, and waits on the placing of each node still unplaced.
 #[test]
 fn a_manifest_beside_no_code_is_not_found_and_waits_with_the_root_on_the_module_map() {

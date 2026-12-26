@@ -1,9 +1,11 @@
 //! The rework of a crate's design: one worker writes it again from its story
 //! down, so that it says the same in less, and writes no code. The engine
 //! refuses a result that the design check fails, that takes more to say it or
-//! that leaves an item with no node.
+//! that leaves an item with no node, and this layer one that leaves a definition
+//! with no code named.
 
 use fair_base::{CitedText, Tier};
+use fair_lang::{FindingCites, Part};
 use fair_layer::{
     Accepting, BriefText, Decides, Deciding, DesignWork, Direction, Layer, LayerError, LayerFacts,
     Offered, Over, PassFacts, Steps, TaskOver, Units, Writing,
@@ -12,6 +14,7 @@ use fair_ties::TieRole;
 
 use crate::bodies::refuse_duplicate_carries;
 use crate::krate::{Crate, CrateOf};
+use crate::parts;
 use crate::stages::CodeLayer;
 
 /// What a finished design is, and how to get there.
@@ -37,9 +40,9 @@ These make a text short and keep it exact:
 
 The design says what the code does. Where the code looks wrong, say what it does and report a `finding` on the node, with the input that shows it. Write no code.
 
-Keep the ties with the text. Each item of the crate that a node carried or tested still needs a node: state its row with `ties`, by the node's name in your text. A node may carry several items, and an item that decides nothing takes a row with no node and the reason. Ask the design tool for `same` to see what lost its last tie.
+Keep the ties with the text. Each item of the crate that a node carried or tested still needs a node: state its row with `ties`, by the node's name in your text. A node may carry several items, an item may carry several nodes, and an item that decides nothing takes a row with no node and the reason. Each node of your text needs a row too, the story's most of all: name the code that makes it true, since another worker reads the two side by side. Ask the design tool for `same` to see what lost its last tie.
 
-Run the check `design` until it passes, with no undecided rule that was decided before. Your result is refused when the check fails, when the design takes more lines than it did, or when an item has no row. Aim for much less than it had: a text that is only a little shorter is the old one edited. If the design already meets all of this, hand it back as it is and say so.
+Run the check `design` until it passes, with no undecided rule that was decided before. It reads your files with the ties you staged, and it fails only on what your work adds. Then ask `ties` for its `preflight`, which says what else would send your result back. Your result is refused when the check fails, when the design takes more lines than it did, or when an item or a node has no row. Aim for much less than it had: a text that is only a little shorter is the old one edited. If the design already meets all of this, hand it back as it is and say so.
 ";
 
 /// The rework of a crate's design, a pass whose batch the engine cuts.
@@ -101,6 +104,26 @@ impl Layer for Rework {
         out: &mut Writing<'_, Accepting>,
     ) -> Result<(), LayerError> {
         refuse_duplicate_carries(task, offered, out)
+    }
+
+    /// The definitions of the new text that no row ties, a private one with them: nobody could compare one with the code.
+    fn owes(&self, task: &TaskOver<'_, Crate>) -> Result<Vec<CitedText<FindingCites>>, LayerError> {
+        let (over, krate) = (task.over(), task.shape());
+        let mut nodes = (over.nodes().filter_map(Part::as_node))
+            .filter(|node| node.parent.is_none() && parts::is_placed_kind(node.kind))
+            .map(|node| node.key)
+            .filter(|node| !krate.is_tied_none(*node) && krate.placed_in(*node).next().is_none())
+            .peekable();
+        if nodes.peek().is_none() {
+            return Ok(Vec::new());
+        }
+        let mut owed = CitedText::from(
+            "No row says which code makes these true. State one with `ties` for each item that does, or, where none does, one of role `none` with the reason:",
+        );
+        for node in nodes {
+            owed = owed.text("\n").cite(over.design().shown(node).cited());
+        }
+        Ok(vec![owed])
     }
 
     fn decides(&self) -> Option<&dyn Decides<Crate>> {

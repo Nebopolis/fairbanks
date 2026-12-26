@@ -33,12 +33,18 @@ pub opaque record CheckOn {
   on: ViewCommit,
   included: map[RepoPath, Digest],
   own: bool,
+  since: TreeId? = none,
   declared: list[Declared]?,
   packages: map[NodeKey, CargoPackage],
   consumers: map[NodeKey, list[NodeKey]]
 } where (
   (declared = none ⇒ packages = {}) ∧ (∀ a, b ∈ declared_in(declared) · a.name = b.name ⇒ a = b)
 )
+  pub op for_work_from(self, start: TreeId) → CheckOn = CheckOn {
+    ...self,
+    since = start,
+    own = false
+  }
   pub op design_check(self) → CheckAsk = CheckAsk {
     on = self,
     asked = Asked.design { scope = none }
@@ -162,6 +168,7 @@ rule r_a_result_answers_only_its_own_tree must then (
           ∧ on_.commit = a.on.commit
           ∧ on_.on = a.on.on
           ∧ on_.included = a.on.included
+          ∧ on_.since = a.on.since
         )
       )
     )

@@ -10,7 +10,7 @@ use fair_lang::LayerName;
 use fair_layer::engine::{Batch, StageAt};
 use fair_layer::{DesignWork, LayerWords};
 use fair_project::{Compared, Due, Repository, Snapshot, ViewCommit};
-use fair_ties::{Tie, TieRows as _};
+use fair_ties::{Tie, TieRows as _, TiesAt};
 use serde::{Deserialize, Serialize};
 
 use crate::engine::Look;
@@ -155,36 +155,47 @@ pub(crate) fn subject(batches: &[Batch]) -> &'static str {
     }
 }
 
-/// `after`, a design a worker wrote over that of `before`, with the ties it leaves: the rows of a node it took away go, and the code of each node it wrote or `compared` carries what the node says now, since the design was written to the code, so none of it starts work.
+/// `after`, a design a worker wrote over that of `before` as `work` asks, with the ties it leaves, and why it is no such work: the rows of a node it took away go, and the code of each node it wrote, wrote a part of or `compared` carries what the node says now, since the design was written to the code, so none of it starts work.
 pub(crate) fn written<'r>(
+    work: DesignWork,
     before: &Snapshot<'_>,
     after: Snapshot<'r>,
     compared: &BTreeSet<NodeKey>,
-) -> Result<Snapshot<'r>, CarryError> {
-    let (was, now) = (before.design()?, after.design()?);
-    let gone: Vec<Tie> = (after.ties()?.rows())
-        .filter(|row| {
-            row.node().is_some_and(|node| {
-                was.tied_nodes().contains_key(&node) && !now.tied_nodes().contains_key(&node)
-            })
-        })
-        .cloned()
-        .collect();
+) -> Result<(Snapshot<'r>, Vec<LayerWords>), CarryError> {
+    let was = before.design()?;
+    let gone: Vec<Tie> = {
+        let now = after.design()?;
+        let left = |node: &NodeKey| {
+            was.tied_nodes().contains_key(node) && !now.tied_nodes().contains_key(node)
+        };
+        (after.ties()?.rows())
+            .filter(|row| row.node().as_ref().is_some_and(left))
+            .cloned()
+            .collect()
+    };
     let after = trees::unrowed(after, &gone)?;
-    let ties = after.at()?.ties_at().map_err(trees::unreadable)?;
-    let holds: BTreeMap<NodeKey, ShortHash> = (after.design()?.changed_nodes(was).iter())
+    let now = after.design()?;
+    let (at_was, at_now) = (before.at()?, after.at()?);
+    let old_ties = at_was.ties_at().map_err(trees::unreadable)?;
+    let ties = at_now.ties_at().map_err(trees::unreadable)?;
+    let lags = |ties: &TiesAt, node: NodeKey| ties.of_node(node).any(|row| row.lags());
+    let parts_written =
+        (now.tied_nodes().keys()).filter(|node| lags(ties, **node) && !lags(old_ties, **node));
+    let holds: BTreeMap<NodeKey, ShortHash> = (now.changed_nodes(was).iter())
+        .chain(parts_written)
         .chain(compared)
         .filter_map(|node| Some((*node, ties.fold(*node)?)))
         .collect();
-    let stamped = trees::stamped(&after, &holds, &BTreeMap::new())?;
-    Ok(stamped.unwrap_or(after))
+    let after = trees::stamped(&after, &holds, &BTreeMap::new())?.unwrap_or(after);
+    let refused = match work {
+        DesignWork::Rework => refused(before, &after)?,
+        DesignWork::Compare => Vec::new(),
+    };
+    Ok((after, refused))
 }
 
 /// Why `after` is no rework of the design of `before`: it takes more to say it, or code that a node carried or tested has no row since. Empty where it is one.
-pub(crate) fn refused(
-    before: &Snapshot<'_>,
-    after: &Snapshot<'_>,
-) -> Result<Vec<LayerWords>, CarryError> {
+fn refused(before: &Snapshot<'_>, after: &Snapshot<'_>) -> Result<Vec<LayerWords>, CarryError> {
     let mut refused = Vec::new();
     let (was, now) = (before.at()?, after.at()?);
     let lines = |at: &fair_project::ProjectAt<'_>| at.stated_lines().map_err(trees::unreadable);

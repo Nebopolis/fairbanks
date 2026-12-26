@@ -11,6 +11,7 @@ use super::{Host, RepoPath, Said, StatedTies, Story, Verdict, note};
 use crate::TaskStart;
 use crate::task::NoticeKind;
 use fair_layer::DesignWork;
+use fair_os::WholeFile as _;
 use fair_project::{Diff, Due};
 
 const LIB: &str = "src/lib.rs";
@@ -43,18 +44,26 @@ fn settled<'s>(story: &'s Story, looked: &[&str]) -> Host<'s> {
     host
 }
 
-fn story() -> Story {
-    let notes = note::StoryNotes {
-        back: true,
-        ..note::StoryNotes::default()
-    };
+fn files() -> Vec<(String, String)> {
     let mut files = super::sourced();
     files.retain(|(path, _)| path != SOURCE && path != LIB);
     files.push((SOURCE.to_owned(), DESIGN.to_owned()));
     files.push((LIB.to_owned(), CODE.to_owned()));
+    files
+}
+
+fn story() -> Story {
+    story_of(&files())
+}
+
+fn story_of(files: &[(String, String)]) -> Story {
+    let notes = note::StoryNotes {
+        back: true,
+        ..note::StoryNotes::default()
+    };
     let (shapes, heard) = (notes.shapes.clone(), notes.heard.clone());
     let target = Box::new(note::DesignedSource(notes));
-    Story::with_target(&files, Vec::new(), target, shapes, heard)
+    Story::with_target(files, Vec::new(), target, shapes, heard)
 }
 
 /// A person runs the source kind's layer `layer`, which works on the design in the source's folder.
@@ -242,6 +251,115 @@ fn a_rework_that_says_the_same_in_less_lands_and_another_worker_compares_what_it
     assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
     assert_eq!(due(&story, "next"), None);
     assert_eq!(host.carrying.slot().settled(), Some(&story.head()));
+
+    // A person's next edit of what a worker wrote is an edit of the design.
+    host.edit(
+        &[(SOURCE, Some(&shorter.replace("1 +", "2 +")))],
+        "Skip one",
+    );
+    if host.reader.is_some() {
+        host.read();
+    }
+    for start in host.working.values() {
+        assert_eq!(start.design, None, "{start:?}");
+    }
+}
+
+/// The rows by which `next` carries the function `twice` too.
+fn next_carries_twice() -> StatedTies {
+    StatedTies {
+        add: vec![fair_project::StatedTie {
+            node: "next".parse().unwrap(),
+            place: Some("lib.rs".parse().unwrap()),
+            item: Some("twice".parse().unwrap()),
+            role: fair_ties::TieRole::code(fair_ties::CodeRole::CARRIES),
+            reason: None,
+        }],
+        remove: Vec::new(),
+    }
+}
+
+#[test]
+fn the_check_of_a_rework_reads_the_design_with_the_ties_that_would_land() {
+    let story = story();
+    let mut host = settled(&story, &["next", "twice", "spare"]);
+    run(&mut host, note::StoryLayer::Rework);
+    let start = at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+    let (kept, _) = DESIGN.split_once("fn twice").unwrap();
+    let dir = story.workspace(&start);
+    let whole = fair_form::Whole(kept.to_owned());
+    dir.join(SOURCE).write_whole(&whole).unwrap();
+    let ties = next_carries_twice();
+    let next = (host.carrying.mover()).stage_ties(start.task, ties.clone());
+    host.go(next);
+    let local = fair_project::LocalFiles::default();
+    let checked = (host.carrying)
+        .worker_check_plan(
+            &story.engine,
+            &story.repo,
+            start.task,
+            &dir,
+            &local,
+            &start.input,
+        )
+        .unwrap()
+        .on;
+
+    let result = story.check(&checked.design_check());
+    assert!(result.outcome().passed(), "{result:?}");
+    assert!(result.excerpt().to_string().contains("0 warnings"));
+
+    let source: RepoPath = SOURCE.parse().unwrap();
+    let verdict = host.hand(&start, story.writing(source, kept), ties);
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+}
+
+#[test]
+fn the_code_of_a_node_carries_a_part_of_it_that_a_rework_wrote_again() {
+    let ruled = "of_size + 1\n  rule grows must then result > of_size";
+    let design = next_is(ruled);
+    let mut files = files();
+    files.retain(|(path, _)| path != SOURCE);
+    files.push((SOURCE.to_owned(), design.clone()));
+    let story = story_of(&files);
+    let mut host = settled(&story, &["next", "twice", "spare"]);
+    run(&mut host, note::StoryLayer::Rework);
+    let start = at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+    let again = design.replace("result > of_size", "of_size < result");
+    let verdict = answer(&mut host, &start, Some(&again));
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+
+    let landed = story.repo.at(&story.head()).unwrap();
+    let at = landed.at().unwrap();
+    let ties = at.ties_at().unwrap();
+    let rows: Vec<bool> = (ties.of_node(story.node("next")))
+        .map(|row| row.lags())
+        .collect();
+    assert_eq!(rows, [false]);
+}
+
+#[test]
+fn a_rework_of_a_design_that_fails_its_check_elsewhere_answers_for_what_it_adds() {
+    let broken = "# fair\nrule r_three must then 1 + 1 = 3\n";
+    let mut files = files();
+    files.push(("design/other.fair".to_owned(), broken.to_owned()));
+    let story = story_of(&files);
+    let mut host = settled(&story, &["next", "twice", "spare"]);
+    run(&mut host, note::StoryLayer::Rework);
+    let start = at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+    let worse = DESIGN.replace("const spare: int = 3", "rule r_four must then 1 + 1 = 4");
+    let verdict = answer(&mut host, &start, Some(&worse));
+    let Verdict::SentBack { refused } = &verdict else {
+        panic!("{verdict:?}");
+    };
+    let said = format!("{refused:?}");
+    assert!(
+        said.contains("r_four") && !said.contains("r_three"),
+        "{said}"
+    );
+    let shorter = DESIGN.replace("const spare: int = 3\n", "");
+    let verdict = answer(&mut host, &start, Some(&shorter));
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
 }
 
 #[test]

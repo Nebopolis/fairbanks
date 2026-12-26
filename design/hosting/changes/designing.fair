@@ -1,6 +1,7 @@
 # fair
 use hosting.layers { Batch, DesignWork }
-use language.base { NodeKey, NonNeg }
+use hosting.project.checks { DesignRead, design_end, less_what_stood }
+use language.base { CheckEnd, NodeKey, NonNeg }
 use repository.project { stated_lines }
 
 section work_a_person_asks_on_a_design
@@ -134,15 +135,25 @@ record DesignWritten {
   before: list[text],
   now: list[text],
   code_with_no_node_now: NonNeg,
-  check_passes: bool
+  definitions_with_no_code_named: NonNeg,
+  checked_before: DesignRead,
+  checked_now: DesignRead
 }
+
+fn adds_no_failure(written: DesignWritten) → bool = (
+  design_end(less_what_stood(written.checked_now, written.checked_before), none) = CheckEnd.passed
+)
 
 fn may_land(work: DesignWork, written: DesignWritten) → bool = (
   (
     work = DesignWork.rework
-    ⇒ stated_lines(written.now) ≤ stated_lines(written.before) ∧ written.code_with_no_node_now = 0
+    ⇒ (
+      stated_lines(written.now) ≤ stated_lines(written.before)
+      ∧ written.code_with_no_node_now = 0
+      ∧ written.definitions_with_no_code_named = 0
+    )
   )
-  ∧ (written.files_changed ⇒ written.check_passes)
+  ∧ (written.files_changed ⇒ adds_no_failure(written))
 )
 
 rule r_a_rework_is_held_to_all_that_a_correction_is must then (
@@ -152,7 +163,7 @@ rule r_a_rework_is_held_to_all_that_a_correction_is must then (
 
 enum RowThen = goes | stamped | stays
 
-fn row_then(node_was: bool, node_is: bool, written_or_compared: bool) → RowThen
+fn row_then(node_was: bool, node_is: bool, written_in_part_or_compared: bool) → RowThen
   | true, false, _ → RowThen.goes
   | _, true, true → RowThen.stamped
   | _, _, _ → RowThen.stays

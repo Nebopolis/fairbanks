@@ -1069,14 +1069,14 @@ impl StateRead<'_> {
                     .filter(|(at, _)| realized(at)),
             );
         }
-        // Work on the design writes it to its code, so the code stays carried, while an output of another kind that reads a node it wrote is carried on.
+        // Work on the design writes it to its code, so the code is carried, a node it adds with it, while an output of another kind that reads a node it wrote is carried on.
         if let (Ask::Design(_), Some(stale), false) = (change.ask(), &change.from.behind, dropped) {
             let kinds: BTreeSet<_> = (slot.tasks.iter())
                 .filter_map(|(id, _)| change.stage_of(id, slot.tasks))
                 .map(|stage| stage.layer.kind())
                 .collect();
             (landing.carried).extend(
-                (landed_works.moved_off(&landing.record, stale).into_iter())
+                (landed_works.off_record(&landing.record, stale))
                     .filter(|(at, _)| kinds.contains(at.0.layer.kind()) && realized(at)),
             );
         }
@@ -1213,6 +1213,9 @@ impl StateRead<'_> {
             Ask::Fresh { .. } => "Write removed outputs again in",
             Ask::Run(_) | Ask::Fix(_) => "Write outputs again in",
             Ask::Pass => "Decide a pass's batches in",
+            Ask::Design(_) if !slot.tasks.iter().any(|(_, run)| run.state().carries()) => {
+                "Record what unfinished work on the design leaves in"
+            }
             Ask::Design(round) => crate::designing::subject(&round.batches),
         };
         let mut by_accept: Vec<_> = slot.tasks.iter().collect();
