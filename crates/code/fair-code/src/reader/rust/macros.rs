@@ -2176,6 +2176,60 @@ cycle!(Item);
         assert_eq!(CodeLanguage::of_source(&lib_path), Some(CodeLanguage::RUST));
     }
 
+    /// Files that count each time one is opened.
+    struct Counted(Arc<MemBlobs>, std::sync::Mutex<BTreeMap<RepoPath, usize>>);
+
+    impl Files for Counted {
+        fn open(&self, path: &RepoPath, into: &mut Sink<'_>) -> Result<bool, Unreadable> {
+            *(self.1.lock().expect("count"))
+                .entry(path.clone())
+                .or_default() += 1;
+            self.0.open(path, into)
+        }
+
+        fn paths(&self, dir: &RepoDir) -> Result<Vec<RepoPath>, Unreadable> {
+            self.0.paths(dir)
+        }
+
+        fn is_file(&self, path: &RepoPath) -> Result<bool, Unreadable> {
+            self.0.is_file(path)
+        }
+
+        fn is_dir(&self, dir: &RepoDir) -> Result<bool, Unreadable> {
+            self.0.is_dir(dir)
+        }
+    }
+
+    #[test]
+    fn a_crate_of_more_modules_opens_its_root_no_more_often() {
+        let opened = |modules: usize| {
+            let mut root = "struct A;\ngen!(A);\n".to_owned();
+            let mut files = vec![(
+                "crates/app/Cargo.toml".to_owned(),
+                "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n".to_owned(),
+            )];
+            for at in 0..modules {
+                root.push_str(&format!("mod m{at};\n"));
+                files.push((format!("crates/app/src/m{at}.rs"), "fn f() {}\n".to_owned()));
+            }
+            root.push_str("mod made;\n");
+            let made =
+                "macro_rules! gen { ($t:ty) => { impl First for $t { fn one(&self) {} } }; }\n";
+            files.push(("crates/app/src/made.rs".to_owned(), made.to_owned()));
+            files.push(("crates/app/src/lib.rs".to_owned(), root));
+            let files: Vec<(&str, &str)> = (files.iter())
+                .map(|(path, text)| (path.as_str(), text.as_str()))
+                .collect();
+            let files = Arc::new(Counted(MemBlobs::of(&files), std::sync::Mutex::default()));
+            let root = fair_base::fixed!(RepoPath, "crates/app/src/lib.rs");
+            let code = CodeFiles::new(files.clone());
+            let read = code.read(&root).expect("read").expect("exists");
+            assert!(read.find(&"<A as First>::one".parse().unwrap()).is_some());
+            files.1.lock().expect("count")[&root]
+        };
+        assert_eq!(opened(40), opened(2));
+    }
+
     #[test]
     fn relaxed_trait_path_lookup_applies_only_to_macro_generated_impls() {
         with_single(
