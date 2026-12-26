@@ -114,7 +114,8 @@ impl GitReadFacts for git_read::Diff {
 
 impl GitReadFacts for git_read::Blame {
     const WORD: &'static str = "blame";
-    const WRITES_OUTPUT: bool = false;
+    // Its usage does not list the option, and it opens the file all the same.
+    const WRITES_OUTPUT: bool = true;
 }
 
 impl GitReadFacts for git_read::LsTree {

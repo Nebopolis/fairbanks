@@ -395,7 +395,7 @@ fn idle_seat(tile: TileKey, model: Model) → Seat = Seat {
   state = SeatState.idle,
   held = none
 }
-const strong: Model = Model.tier { tier = Tier.standard }
+const strong: Model = Model.tier { tier = Tier.strong }
 const runtime_s_own: Model = Model.default
 const cheap: Model = Model.tier { tier = Tier.light }
 const tile_b: TileKey = TileKey { ...tile_a, hash = ShortHash { hex = "0000000b" } }
