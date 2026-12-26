@@ -398,8 +398,8 @@ fn write_witnesses(
             takes_all = false;
             writeln!(
                 err,
-                "[witness] {}: no run is found to take `{} --({})--> {}`",
-                machine.name, left.from, left.event, left.to
+                "[witness] {}: no run is found to take `{left}`",
+                machine.name
             )?;
         }
     }

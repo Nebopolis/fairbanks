@@ -180,17 +180,22 @@ pub fn uncovered_verdicts(machine: &MachineSpec, reports: &[TraceReport]) -> Vec
 }
 
 fn uncovered_verdict(machine: &MachineSpec, transition: &MachineTransition) -> VerifyVerdict {
+    let mut subject = format!(
+        "uncovered:{}:{}:{}:{}",
+        machine.name, transition.from, transition.event, transition.to
+    );
+    // Two cases between the same states are two findings.
+    if transition.nth > 1 {
+        subject = format!("{subject}#{}", transition.nth);
+    }
     VerifyVerdict::new(
         VerifyFinding::UncoveredTransition,
         format!(
-            "{}: no trace covers the transition `{} --[{}]--> {}`",
-            machine.name, transition.from, transition.event, transition.to
+            "{}: no trace covers the transition `{transition}`",
+            machine.name
         ),
     )
-    .with_subject(format!(
-        "uncovered:{}:{}:{}:{}",
-        machine.name, transition.from, transition.event, transition.to
-    ))
+    .with_subject(subject)
 }
 
 /// A `vector_mismatch` finding for a concrete `.fair` input/output vector failure.
@@ -372,11 +377,21 @@ mod tests {
         assert!(
             verdicts[0]
                 .to_string()
-                .contains("closed --[door.ev.lock]--> locked")
+                .contains("closed --(door.ev.lock)--> locked")
         );
 
         let with_lock = trace(&[OPEN, CLOSE, LOCK]);
         assert_eq!(uncovered(&[with_lock]), Vec::new());
+    }
+
+    #[test]
+    fn two_cases_between_the_same_states_are_two_findings() {
+        let split =
+            "closed on unlatch when bolted → open\n  closed on unlatch when ¬ bolted → open";
+        let machine = machine_of(&door_with("closed on unlatch → open", split));
+        let verdicts = uncovered_verdicts(&machine, &[]);
+        let subjects: BTreeSet<_> = verdicts.iter().map(VerifyVerdict::subject).collect();
+        assert_eq!((verdicts.len(), subjects.len()), (4, 4), "{verdicts:?}");
     }
 
     #[test]
@@ -385,7 +400,7 @@ mod tests {
         let verdicts = uncovered(&[trace(&[&stays])]);
         let said: Vec<String> = verdicts.iter().map(ToString::to_string).collect();
         assert!(
-            matches!(said.as_slice(), [lock] if lock.contains("closed --[door.ev.lock]--> locked")),
+            matches!(said.as_slice(), [lock] if lock.contains("closed --(door.ev.lock)--> locked")),
             "{said:?}"
         );
     }
