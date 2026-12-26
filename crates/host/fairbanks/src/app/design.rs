@@ -438,15 +438,6 @@ pub(crate) fn verify(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<bool, Error> {
-    if opts.emit.is_none()
-        && opts.traces.is_none()
-        && opts.witnesses.is_none()
-        && opts.probes.is_none()
-    {
-        return Err(nothing(
-            "`design verify` needs --traces, --witnesses, --probes or --emit. `fairbanks check` judges the state machines".to_owned(),
-        ));
-    }
     if opts.require_coverage && opts.traces.is_none() && opts.probes.is_none() {
         return Err(nothing(
             "--require-coverage needs --traces or --probes, whose coverage it requires".to_owned(),
@@ -457,6 +448,15 @@ pub(crate) fn verify(
     let folder = Folder::read(dir, &opening)?;
     let at = folder.at()?;
     let mut ok = all_read(&folder, err)?;
+    if opts.emit.is_none()
+        && opts.traces.is_none()
+        && opts.witnesses.is_none()
+        && opts.probes.is_none()
+    {
+        return Err(nothing(
+            "`design verify` needs --traces, --witnesses, --probes or --emit. `fairbanks check` judges the state machines".to_owned(),
+        ));
+    }
     let judge = at.design().judge(|_| true);
     let reads_a_machine = opts.traces.is_some() || opts.witnesses.is_some();
     if judge.machines().len() == 0 && reads_a_machine {

@@ -1,6 +1,6 @@
 # fair
 use language.base { NonNeg }
-use std.strings { decimal, ends_with, lower }
+use std.strings { decimal }
 
 section suite_files
 
@@ -271,10 +271,7 @@ pub fn trace_mismatches(steps: set[StepDeparts]) → set[TraceMismatch] = (
 section who_writes_what
 
 pub fn is_oracle_path(file: text) → bool = (
-  (∃ kind ∈ SuiteKind · file = kind.file())
-  ∨ starts_with(file, "probes/")
-  ∨ ends_with(lower(file), ".tla")
-  ∨ ends_with(lower(file), ".cfg")
+  (∃ kind ∈ SuiteKind · file = kind.file()) ∨ starts_with(file, "probes/")
 )
 
 rule r_each_suite_file_is_the_oracles must then ∀ kind ∈ SuiteKind · is_oracle_path(kind.file())

@@ -8,21 +8,14 @@ pub record VerifyOptions {
   traces: path?,
   witnesses: path?,
   require_coverage: bool,
-  product: bool,
-  tlc: bool,
   probes: bool,
   probes_dir: path?,
   write_probes: bool
 }
 
-pub enum CheckOutcome = passed { cut: bool } | undecided | deadlock | violation | unavailable
-  subset faults = deadlock | violation | unavailable
-pub enum ProductOutcome = passed { truncated: bool } | deadlock | unavailable
-
 pub record Verified {
-  builtin: list[CheckOutcome],
-  tlc: list[CheckOutcome],
-  products: list[ProductOutcome],
+  machines: NonNeg,
+  untaken: NonNeg,
   trace: TraceRead,
   probes: Result[bool, Error]
 }
@@ -32,17 +25,9 @@ pub record TraceRead { events: NonNeg, mismatches: NonNeg, machines: list[Covera
 fn runs_probes(asked: VerifyOptions) → bool = (
   asked.probes ∨ asked.probes_dir ≠ none ∨ asked.write_probes
 )
-fn needs_machine(asked: VerifyOptions) → bool = (
-  (¬ runs_probes(asked) ∧ asked.emit = none)
-  ∨ asked.traces ≠ none
-  ∨ asked.witnesses ≠ none
-  ∨ asked.product
-  ∨ asked.tlc
-)
-
-fn holds(outcome: CheckOutcome) → bool = outcome ∉ CheckOutcome.faults
-fn searched_whole(outcome: ProductOutcome) → bool = (
-  outcome = ProductOutcome.passed { truncated = false }
+fn needs_machine(asked: VerifyOptions) → bool = asked.traces ≠ none ∨ asked.witnesses ≠ none
+fn asks_something(asked: VerifyOptions) → bool = (
+  needs_machine(asked) ∨ runs_probes(asked) ∨ asked.emit ≠ none
 )
 
 fn trace_holds(read: TraceRead, require_coverage: bool) → bool = (
@@ -58,71 +43,63 @@ fn verify(asked: VerifyOptions, met: Verified, whole_design: bool) → Result[bo
     | true → (
       match met.probes
       | Result.err { @error } → Result.err { error }
-      | Result.ok { @value } → Result.ok {
-        value = whole_design ∧ value ∧ machines_hold(asked, met)
-      }
+      | Result.ok { @value } → Result.ok { value = whole_design ∧ value ∧ steps_hold(asked, met) }
     )
-    | false → Result.ok { value = whole_design ∧ machines_hold(asked, met) }
+    | false → Result.ok { value = whole_design ∧ steps_hold(asked, met) }
   )
 )
   rule a_pass_checked_what_was_asked must then (
     result = Result.ok { value = true }
     ⇒ (
       whole_design
-      ∧ (needs_machine(asked) ⇒ met.builtin ≠ [])
+      ∧ (needs_machine(asked) ⇒ met.machines > 0)
       ∧ (asked.traces ≠ none ⇒ met.trace.events > 0)
       ∧ (runs_probes(asked) ⇒ met.probes = Result.ok { value = true })
     )
   )
   rule a_pass_found_no_fault must when result = Result.ok { value = true } then (
-    (∀ outcome ∈ met.builtin · outcome ∉ CheckOutcome.faults)
-    ∧ (asked.tlc ⇒ (∀ outcome ∈ met.tlc · outcome ∉ CheckOutcome.faults))
-    ∧ (
-      asked.product
-      ⇒ (∀ outcome ∈ met.products · outcome = ProductOutcome.passed { truncated = false })
-    )
+    (asked.witnesses ≠ none ⇒ met.untaken = 0)
     ∧ (asked.traces ≠ none ⇒ met.trace.mismatches = 0)
     ∧ (
       asked.traces ≠ none ∧ asked.require_coverage
       ⇒ ¬ (∃ seen ∈ met.trace.machines · seen.observed ∧ ¬ seen.complete)
     )
   )
-  rule machines_with_no_fault_pass must when (
+  rule steps_with_no_fault_pass must when (
     whole_design
+    ∧ asks_something(asked)
     ∧ (asked.require_coverage ⇒ asked.traces ≠ none ∨ runs_probes(asked))
-    ∧ met.builtin ≠ []
-    ∧ (∀ outcome ∈ met.builtin · outcome ∉ CheckOutcome.faults)
-    ∧ (∀ outcome ∈ met.tlc · outcome ∉ CheckOutcome.faults)
-    ∧ (∀ outcome ∈ met.products · searched_whole(outcome))
+    ∧ met.machines > 0
+    ∧ met.untaken = 0
     ∧ met.trace = TraceRead { events = 1, mismatches = 0, machines = [] }
     ∧ met.probes = Result.ok { value = true }
   ) then result = Result.ok { value = true }
-  rule each_option_over_machines_wants_one must when met.builtin = [] then (
-    asked.traces ≠ none ∨ asked.witnesses ≠ none ∨ asked.product ∨ asked.tlc ⇒ result is err
+  rule each_option_over_machines_wants_one must when met.machines = 0 then (
+    asked.traces ≠ none ∨ asked.witnesses ≠ none ⇒ result is err
   )
   rule coverage_is_required_of_traces_or_probes must when asked.require_coverage then (
     asked.traces = none ∧ ¬ runs_probes(asked) ⇒ result is err
-  )
-  rule a_pass_with_tlc_ran_it_on_each_machine must when asked.tlc then (
-    CheckOutcome.unavailable ∈ met.tlc ⇒ result ≠ Result.ok { value = true }
   )
   rule each_probe_option_runs_the_probes must when met.probes = Result.ok { value = false } then (
     asked.probes ∨ asked.probes_dir ≠ none ∨ asked.write_probes
     ⇒ result ≠ Result.ok { value = true }
   )
-  rule with_no_option_it_wants_a_machine must when (
-    met.builtin = [] ∧ asked.emit = none ∧ ¬ asked.probes ∧ asked.probes_dir = none
+  rule asked_for_nothing_it_passes_nothing must when (
+    asked.emit = none
+    ∧ asked.traces = none
+    ∧ asked.witnesses = none
+    ∧ ¬ asked.probes
+    ∧ asked.probes_dir = none
   ) then ¬ asked.write_probes ⇒ result is err
 
 fn nothing_to_verify(asked: VerifyOptions, met: Verified) → bool = (
-  (asked.require_coverage ∧ asked.traces = none ∧ ¬ runs_probes(asked))
-  ∨ (needs_machine(asked) ∧ met.builtin = [])
+  ¬ asks_something(asked)
+  ∨ (asked.require_coverage ∧ asked.traces = none ∧ ¬ runs_probes(asked))
+  ∨ (needs_machine(asked) ∧ met.machines = 0)
   ∨ (asked.traces ≠ none ∧ met.trace.events = 0 ∧ met.trace.mismatches = 0)
 )
 
-fn machines_hold(asked: VerifyOptions, met: Verified) → bool = (
-  (∀ outcome ∈ met.builtin · holds(outcome))
-  ∧ (asked.tlc ⇒ (∀ outcome ∈ met.tlc · holds(outcome)))
-  ∧ (asked.product ⇒ (∀ outcome ∈ met.products · searched_whole(outcome)))
+fn steps_hold(asked: VerifyOptions, met: Verified) → bool = (
+  (asked.witnesses ≠ none ⇒ met.untaken = 0)
   ∧ (asked.traces ≠ none ⇒ trace_holds(met.trace, asked.require_coverage))
 )

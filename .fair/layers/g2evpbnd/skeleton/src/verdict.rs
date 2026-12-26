@@ -51,12 +51,6 @@ fn path_of(trace: &[TraceStep]) -> String {
     todo!()
 }
 
-/// The finding an outcome of checking `machine` states: `violation` or `deadlock`, the `unchecked` gap of a search a bound cut or a checker that could not run, and none for a whole pass.
-#[must_use]
-pub fn outcome_verdicts(machine: &LoweredMachine, outcome: &CheckOutcome) -> Vec<VerifyVerdict> {
-    todo!()
-}
-
 /// The `trace_mismatch` finding of each mismatch of `report`, named by its `source` (a file or an adapter).
 #[must_use]
 pub fn trace_verdicts(source: &str, report: &TraceReport) -> Vec<VerifyVerdict> {

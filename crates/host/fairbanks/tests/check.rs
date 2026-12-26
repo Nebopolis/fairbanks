@@ -85,7 +85,7 @@ fn every_example_checks_cleanly_in_canonical_form() {
                 "--traces".as_ref(),
                 trace.as_os_str(),
             ],
-            "not checked at 9 steps: the model holds no values of `title`",
+            "not checked at 9 steps: the trace leaves out `title`",
         ),
         (
             vec!["verify".as_ref(), design.as_os_str(), "--probes".as_ref()],

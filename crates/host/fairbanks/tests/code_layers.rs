@@ -1130,7 +1130,7 @@ fn the_todo_example_carries_every_code_layer() {
         "{code}"
     );
     assert!(
-        repo.read("verify/vectors.jsonl").contains("fits"),
+        repo.read("verify/vectors.jsonl").contains("max_items"),
         "deliver.verify oracle layer should write verify/vectors.jsonl"
     );
     let subjects = repo.git(&["log", "--format=%s"]);

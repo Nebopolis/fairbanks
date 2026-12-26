@@ -2,28 +2,6 @@
 use std.sets { keys }
 use language.base { NodeKey }
 
-section model_check
-
-pub enum CheckOutcome =
-  | passed { cut: bool }
-  | deadlock { state: text }
-  | violation { property: text }
-  | undecided
-  | unavailable
-
-pub fn outcome_verdicts(name: text, outcome: CheckOutcome) → set[VerifyVerdict]
-  | _, CheckOutcome.passed { cut = false } → {}
-  | @n, CheckOutcome.deadlock { @state } → {
-    VerifyVerdict { finding = VerifyFinding.deadlock, subject = n ++ ":" ++ state }
-  }
-  | @n, CheckOutcome.violation { @property } → {
-    VerifyVerdict { finding = VerifyFinding.violation, subject = n ++ ":" ++ property }
-  }
-  | @n, _ → { VerifyVerdict { finding = VerifyFinding.unchecked, subject = n } }
-  rule only_a_whole_search_is_silent must then (
-    result = {} ⇔ outcome = CheckOutcome.passed { cut = false }
-  )
-
 section files_and_their_freshness
 
 pub fn stale_files(disk: map[text, text], derived: map[text, text]) → set[text] = (
@@ -62,23 +40,19 @@ pub fn vector_failures(suite: Suite, evaluated: map[text, text], trivial: set[te
 
 section back_from_an_edit
 
-pub record MachineCheck { name: text, outcome: CheckOutcome }
+pub record MachineCheck { name: text, before: set[text], offered: set[text] }
+  op breaks_at(self) → set[text] = self.offered ∖ self.before
 
 pub fn accept_back(machines: set[MachineCheck], failed_vectors: set[text]) → bool = (
-  failed_vectors = {}
-  ∧ (∀ m ∈ machines · ∀ v ∈ outcome_verdicts(m.name, m.outcome) · ¬ v.finding.fails())
+  failed_vectors = {} ∧ (∀ m ∈ machines · m.breaks_at() = {})
 )
   rule an_edit_that_breaks_a_machine_is_refused must when result then (
-    ∀ m ∈ machines · m.outcome is passed ∨ m.outcome is undecided ∨ m.outcome is unavailable
+    ∀ m ∈ machines · ∀ found ∈ m.offered · found ∈ m.before
   )
 
 section verifies_rows
 
-pub enum VerifiesTarget =
-  | machine_spec
-  | suite { kind: SuiteKind, of_a_statement: bool }
-  | hook
-  | probe
+pub enum VerifiesTarget = suite { kind: SuiteKind, of_a_statement: bool } | hook | probe
 
 pub record VerifiesRow { node: NodeKey, file: text, target: VerifiesTarget, stands: bool }
 

@@ -835,7 +835,7 @@ fn check_generated_suite_freshness(
                 &VerifyVerdict::from_parts(
                     VerifyFinding::Stale,
                     format!(
-                        "checked-in `{path}` has drifted from deterministic `.fair` lowering; run `design verify --emit`"
+                        "checked-in `{path}` has drifted from what the design derives; run `design verify --emit`"
                     ),
                 )
                 .with_subject(format!("stale:{path}")),

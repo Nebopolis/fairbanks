@@ -98,7 +98,7 @@ pub fn trace_verdicts(source: &str, design: &Design, report: &TraceReport) -> Ve
         .collect()
 }
 
-/// What tells the step of `mismatch` from every other that departs: its machine as the design has it now, its state and event, and what departs there; none where it is no step of a machine. Its line and the values it holds say nothing, since a recording made again moves both.
+/// What tells the step of `mismatch` from every other that departs: its machine as the design has it now where the design gives it a key, its state and event, and what departs there; none where it is no step of a machine. Its line and the values it holds say nothing, since a recording made again moves both.
 fn departure(design: &Design, mismatch: &TraceMismatch) -> Option<String> {
     let step = mismatch.step.as_ref()?;
     let what = match &mismatch.kind {
@@ -113,9 +113,9 @@ fn departure(design: &Design, mismatch: &TraceMismatch) -> Option<String> {
         TraceMismatchKind::WrongField { field, .. } => format!("field {field}"),
         TraceMismatchKind::UnmodeledAction { action } => format!("action {action}"),
     };
-    let machine = step.machine.parse::<NodePath>().ok()?;
-    let (key, _) = design.selected(&machine)?;
-    let mut form = form_of(design, key);
+    let machine = step.machine.parse::<NodePath>().ok();
+    let keyed = machine.and_then(|path| design.selected(&path));
+    let mut form = keyed.map_or_else(String::new, |(key, _)| form_of(design, key));
     form.truncate(DESIGN_DIGITS);
     Some(format!(
         "{}@{form}:{}:{}:{what}",
