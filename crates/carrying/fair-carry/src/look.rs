@@ -29,6 +29,7 @@ use crate::slot::{
 };
 use crate::state::{StateFoundKind, StateKey, StateRead};
 use crate::task::{JudgeOut, NoticeKind};
+use crate::waiting::Waiting;
 use crate::{
     Ask, CarryError, Carrying, CheckedReading, Engine, Fix, Follow, HandEdited, IndexMade,
     MismatchId, PassRead, Plans, ReaderStart, ReadingRefused, ReportRead, ReportRefused, Rerun,
@@ -1351,8 +1352,7 @@ impl Carrying {
     ) {
         self.gaps_read(next, &at, gaps);
         if self.current(&at) && !unopened.is_empty() {
-            let state = &mut self.state;
-            state.waiting.edit(&mut state.clock).add(unopened);
+            self.state.wait(|waiting| waiting.add(unopened));
         }
         let moved = self.found_read(self.current(&at).then_some(found).flatten(), true);
         let owes = moved || fix.is_some();
@@ -1391,12 +1391,11 @@ impl Carrying {
         let state = &mut self.state;
         match carry {
             OwedCarry::Import => state.edit_owed().look(Ask::Import),
-            OwedCarry::Compared(nodes) => {
-                let waiting = state.waiting.edit(&mut state.clock);
+            OwedCarry::Compared(nodes) => state.wait(|waiting| {
                 for (node, fold) in nodes {
                     waiting.agree(node, fold);
                 }
-            }
+            }),
             OwedCarry::Start { outputs, .. } => {
                 let work = state.work.edit(&mut state.clock);
                 // What a person's undo left owing is theirs to run again, so the look names it at the checks and starts no carry.
@@ -1436,11 +1435,11 @@ impl Carrying {
                     }
                     Following::RaiseRow => {
                         let row = departs_row(path, &what);
-                        state.waiting.edit(&mut state.clock).add([row]);
+                        state.wait(|waiting| waiting.add([row]));
                     }
                 }
             }
-            Quiet::Stamps => state.waiting.edit(&mut state.clock).stamp(),
+            Quiet::Stamps => state.wait(Waiting::stamp),
             Quiet::Stands => self.live.looked = Some(tip),
             Quiet::Tends(run) => state.edit_owed().call_designs(vec![run]),
             Quiet::Designs(found) => match found {
@@ -1472,7 +1471,7 @@ impl Carrying {
                         let closes = (answered.iter())
                             .map(|row| (row.id(), fair_base::SentWords::default()))
                             .collect();
-                        state.waiting.edit(&mut state.clock).close(closes);
+                        state.wait(|waiting| waiting.close(closes));
                     }
                     let work = state.work.edit(&mut state.clock);
                     work.unchanged = unchanged;

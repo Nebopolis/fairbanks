@@ -7,9 +7,11 @@
 
 use super::answered::{look, tie};
 use super::results::disagreement_on;
-use super::{Host, RepoPath, Said, StatedTies, Story, Verdict, note};
+use super::{Host, RepoPath, Said, StatedTies, Story, Verdict, git, note, refused_kinds, write};
 use crate::TaskStart;
+use crate::job::JobCommitKind as JobCommit;
 use crate::task::NoticeKind;
+use fair_base::DesignFile;
 use fair_layer::DesignWork;
 use fair_os::WholeFile as _;
 use fair_project::{Diff, Due};
@@ -584,6 +586,30 @@ fn a_rework_goes_on_after_a_restart_and_is_asked_once() {
     assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
     assert!(host.working.is_empty(), "{:?}", host.said);
     assert!(host.carrying.state.owed().design().is_none());
+}
+
+/// The stamps of a compared node wait where git refuses their commit: the look asks for them once, starts nothing, and they land once the checkout lets them.
+#[test]
+fn stamps_that_cannot_land_are_asked_for_once() {
+    let story = story();
+    drop(settled(&story, &[]));
+    story.edit(&[(SOURCE, Some(&next_is("1 + of_size")))], "Turn it round");
+    look(&story, &["next"]);
+    let table = RepoPath::from(&DesignFile::Ties);
+    let stood = story.text(&story.head(), &table).unwrap();
+    write(
+        &story.dir.path().join(table.as_str()),
+        &format!("{stood}# mine\n"),
+    );
+
+    let mut host = Host::start(&story);
+    assert_eq!(refused_kinds(&host), [JobCommit::Rows], "{:?}", host.said);
+    assert!(host.working.is_empty(), "{:?}", host.said);
+
+    git(story.dir.path(), &["checkout", "--", table.as_str()]);
+    host.seen();
+    assert_eq!(host.landed_kinds(), [JobCommit::Rows], "{:?}", host.said);
+    assert_ne!(story.text(&story.head(), &table).unwrap(), stood);
 }
 
 #[test]
