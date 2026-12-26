@@ -150,9 +150,9 @@
 
 04rja91v	zt6b4zvv:src/server.rs	ToolsCapability	e5d49e1f
 
-04y5a7q9	8dwepmsg:src/follow.rs	Appeared::within_floor	58d0a2d2
-
 04y5a7q9	8dwepmsg:src/follow.rs	Ratio::FLOOR	ea4b7788
+
+04y5a7q9	8dwepmsg:src/follow.rs	Unpaired::within_floor	58d0a2d2
 
 05csy0px	2j0w16be:src/host/crew.rs	Crew::bound	5ce687ec
 
@@ -634,15 +634,19 @@
 
 0ws8cc0s	8dwepmsg:tests/ties/resolve.rs	item_keys_alternate_spellings_and_fallen_same_member	85b68be8
 
-0wvs8t34	8dwepmsg:src/follow.rs	Appeared	e5e43958
-
-0wvs8t34	8dwepmsg:src/follow.rs	Appeared::at	a806f0dd
-
 0wvs8t34	8dwepmsg:src/follow.rs	FollowCandidate	fcd072d1
 
 0wvs8t34	8dwepmsg:src/follow.rs	FollowCandidate::winner	c700a84c
 
-0wvs8t34	8dwepmsg:src/follow.rs	Span::appeared_items	265a7d47
+0wvs8t34	8dwepmsg:src/follow.rs	Span::fresh	2fb2921a
+
+0wvs8t34	8dwepmsg:src/follow.rs	Unpaired	f5b1dcf0
+
+0wvs8t34	8dwepmsg:src/follow.rs	Unpaired::at	a806f0dd
+
+0wvs8t34	8dwepmsg:src/follow.rs	Unpaired::of	70ab1412
+
+0wvs8t34	8dwepmsg:src/follow.rs	unpaired_items	bee494fd
 
 0xhb5wkq	mcc138rk:src/tiles.rs	<SettledTile as AsRef<Tile<TreeKey>>>::as_ref	77a5b708
 
@@ -711,8 +715,6 @@
 115vzm70	tnxt17yg:src/target.rs	Indexer::failure	573f685c
 
 11an1gjt	fyqyefp0:src/service.rs	Service::unbind	4ae851ba
-
-11jkc1n6	8dwepmsg:src/ties/table.rs	TiesEditing::unblocked	af66981e
 
 11x7szah	kp9zvjnd:src/lifting.rs	Lifting::write	e439d071
 
@@ -3390,6 +3392,8 @@
 
 57j03h7d	w79wcdya:src/history.rs	first_parent_walk	aa750960
 
+57kfcgyc	8dwepmsg:src/ties/table.rs	TiesEditing::move_rows	5d5d9fb1
+
 59nq8dxp	2j0w16be:src/park.rs	stop_oversight	9ef6556e
 
 59tp1c0k	zt6b4zvv:src/tools.rs	field	1f80b1ed
@@ -4906,6 +4910,10 @@
 
 76a0b539	fyqyefp0:src/socket.rs	PLUGIN_PROTOCOL_ENV	fc294b0b
 
+76fbj6bm	8dwepmsg:src/follow.rs	Span::matched_once	f75f14f1
+
+76fbj6bm	8dwepmsg:src/follow.rs	Span::place	63d50aff
+
 76hqv9k5	q5t6hh3c:src/launch.rs	Access	0815c00a
 
 76hqv9k5	q5t6hh3c:src/launch.rs	AccessFacts	671b36c7
@@ -6146,6 +6154,10 @@
 
 96akfhz3	mcc138rk:src/plan.rs	TaskGraph::all_closed	420f1f79
 
+9743zfd8	8dwepmsg:src/follow.rs	Span::lost	d0ac7570
+
+9743zfd8	8dwepmsg:src/follow.rs	unpaired_items	bee494fd
+
 97g5d2w7	069ydpwm:src/reader/index.rs	CodeIndex::item_references	f5187b50
 
 97jb1wz2	w79wcdya:src/names.rs	<RefStep as std::str::FromStr>::from_str	c41a335f
@@ -6500,8 +6512,6 @@
 
 9h3s648p	069ydpwm:src/reader/symbol.rs	Symbol::same_member	c5de3ab4
 
-9h3s648p	069ydpwm:src/reader/symbol.rs	Symbol::same_member::owner_ty	dbdaecf8
-
 9hbqvgn7	fyqyefp0:src/calls.rs	Decide	a7fefa6f
 
 9hbqvgn7	fyqyefp0:src/calls.rs	DecideRead	88482b92
@@ -6626,7 +6636,7 @@
 
 9s52t97y	8dwepmsg:src/follow.rs	CommitSpan::follow	17991b34
 
-9s52t97y	8dwepmsg:src/follow.rs	Span::appeared	0e4e147f
+9s52t97y	8dwepmsg:src/follow.rs	Span::fresh	2fb2921a
 
 9s52t97y	8dwepmsg:tests/scaling.rs	following_a_commit_that_renamed_every_file_scales_sub_quadratically	d381894c
 
@@ -6758,8 +6768,6 @@
 
 9zvx2gvq	ymc2c4be:src/evidence.rs	line_prefix_is_blank	e29b8247
 
-a02t3x90	8dwepmsg:src/ties/table.rs	TiesEditing::unblocked	af66981e
-
 a0ag9c3x	zt6b4zvv:src/server.rs	Server::rejoin_as_supervisor	c6bff9c5
 
 a0t8bp23	jyb6kyhk:src/rows.rs	Rows::for_range	afe7379d
@@ -6795,6 +6803,8 @@ a44pp653	zhes04n6:src/ties.rs	ProjectAt::ties_of	1db88806
 a44pp653	zhes04n6:src/ties.rs	ProjectAt::ties_where	799a796a
 
 a4qavjjv	hbbf71wb:src/plan.rs	PlannedDiagramKind	d8b4a596
+
+a559azmc	8dwepmsg:src/follow.rs	unpaired_items	bee494fd
 
 a5972zkh	fyqyefp0:src/who.rs	Caller::among	374bc956
 
@@ -6975,6 +6985,10 @@ a7vcya7e	x72v04bd:src/app/design.rs	sorted_of	10ac1387
 a7vcya7e	x72v04bd:tests/obligations.rs	a_comparison_distinguishes_test_edits_losses_and_design_changes	dcf7402e
 
 a810bx1j	q5t6hh3c:src/fake.rs	Fake::at	8ffb431d
+
+a84eejxr	8dwepmsg:src/follow.rs	is_one_item	ad43206e
+
+a84eejxr	8dwepmsg:tests/ties/follow.rs	a_shared_name_moves_a_row_only_within_its_type	4c2b1188
 
 a89vca4c	8gcqzn8f:src/look.rs	Carrying::due	3f409adb
 
@@ -8492,12 +8506,6 @@ cbcph153	8dwepmsg:src/resolve.rs	fold_of_node	bae20dfa
 
 cbgth4p7	8gcqzn8f:src/stories/mod.rs	settle_keeps_heard_results_across_restart_and_runs_only_missing_checks	87ac5937
 
-cbtqq2j0	8dwepmsg:src/ties/table.rs	TiesEditing::unblocked	af66981e
-
-cbtqq2j0	8dwepmsg:tests/ties/follow.rs	rename_chains_cycles_and_move_rows_fixpoint	a2a1604c
-
-cbtqq2j0	8dwepmsg:tests/ties/follow.rs	swap_cycle_follows_and_applies_in_one_move_rows_call	0e277daf
-
 cc18qchc	tnxt17yg:src/brief.rs	<BriefText as TypedText>::Ref	58739151
 
 cc18qchc	tnxt17yg:src/brief.rs	<BriefText as TypedText>::render	68cf685b
@@ -9154,6 +9162,8 @@ dc4tdr9m	tnxt17yg:src/stated.rs	resolve_node	0d8f5554
 
 dc4tdr9m	tnxt17yg:src/stated.rs	tests::added_row_resolves_against_post_edit_design_and_removed_row_falls_back_to_pre_edit	f1c97dfe
 
+dcf5zwbc	069ydpwm:src/reader/symbol.rs	Symbol::same_member	f5b2284d
+
 dd6v2mfm	069ydpwm:src/manifest.rs	Manifest::inherits_workspace_lints	9ebcb09f
 
 dd8mczvk	8dwepmsg:src/tie.rs	parse_ties	45cbc0cf
@@ -9798,6 +9808,10 @@ e5d8s8pn	g2evpbnd:src/oracle.rs	OracleLayer::new	92284a26
 
 e5d8s8pn	g2evpbnd:src/oracle.rs	oracle_layer_name	b3d539f3
 
+e5dv3e2p	8dwepmsg:src/follow.rs	Span::is_taken	1a030c0c
+
+e5dv3e2p	8dwepmsg:src/follow.rs	Span::place	63d50aff
+
 e5jyr2em	hbbf71wb:src/markdown.rs	Cut::of	58050222
 
 e5jyr2em	hbbf71wb:src/markdown.rs	Heading	f6662b01
@@ -9818,9 +9832,9 @@ e5r1ej19	w79wcdya:src/patch.rs	Lines	d6788685
 
 e5r1ej19	w79wcdya:src/patch.rs	Lines::counts	4d1da996
 
-e5rk6pn6	8dwepmsg:src/follow.rs	Span::appeared_items	265a7d47
-
 e5rk6pn6	8dwepmsg:src/follow.rs	candidate_fits	7a056630
+
+e5rk6pn6	8dwepmsg:src/follow.rs	unpaired_items	bee494fd
 
 e5rk6pn6	8dwepmsg:tests/ties/follow.rs	vanished_and_moved_items_keep_metadata_and_refuse_cross_kind	421367f2
 
@@ -11563,6 +11577,10 @@ gq7250jc	tnxt17yg:src/engine.rs	<Shaped as StageAt>::unrealized	5dd8d88c
 gq7250jc	tnxt17yg:src/engine.rs	StageAt::unrealized	05367416
 
 gq7250jc	tnxt17yg:src/layer.rs	Layer::unrealized	baff7616
+
+gqbfg706	8dwepmsg:src/follow.rs	Span::is_taken	1a030c0c
+
+gqbfg706	8dwepmsg:tests/ties/follow.rs	rows_go_with_code_whose_name_another_item_takes	1257565d
 
 gqj66azk	hbbf71wb:src/page.rs	DocOutput	6688cc6f
 
@@ -13560,6 +13578,8 @@ m2tq3k10	g2evpbnd:src/suite.rs	tests::classify_output_distinguishes_all_four_for
 
 m2x5h5we	fyqyefp0:src/events.rs	Ruling::answer_to	70680f5a
 
+m2xvqy2f	8dwepmsg:src/ties/table.rs	TiesEditing::move_rows	5d5d9fb1
+
 m37d4qg4	tnxt17yg:src/over.rs	Over::rows_of	d27ead7f
 
 m3m6h6q4	8dwepmsg:src/follow.rs	<Ratio as Ord>::cmp	e995295c
@@ -14103,6 +14123,10 @@ mt3s3h44	860n9f0w:src/on.rs	tests::closed_covered_resolves_worker_shorthands_in_
 mtcgg9h5	tnxt17yg:src/task.rs	Steps::judgement	e5271d72
 
 mteh4xxz	w79wcdya:src/land.rs	GitWriter::land	39c3a265
+
+mttcd424	8dwepmsg:src/follow.rs	is_alike	0ffa01a5
+
+mttcd424	8dwepmsg:src/follow.rs	is_same_code	920a4579
 
 mva8t28x	w79wcdya:src/open.rs	Git::checkout	9f46a512
 
@@ -15444,8 +15468,6 @@ q4j6b5k7	q5t6hh3c:src/error.rs	AgentError::is_unrecorded	a4642d5f
 
 q4vg9h99	g2evpbnd:src/suite.rs	header_and_lines	9aac5d89
 
-q4vqw18d	8dwepmsg:src/follow.rs	Span::appeared_items	265a7d47
-
 q52xskcz	2j0w16be:src/state.rs	Aside	f8e06048
 
 q52xskcz	2j0w16be:src/state.rs	Aside::events	bb56b5e5
@@ -16380,6 +16402,10 @@ rcambj84	tnxt17yg:src/doc_lints.rs	relax_crate_doc_lints	048e9421
 
 rcaqtg8s	zhes04n6:src/lib.rs	JournalEntry	deaeccd7
 
+rcdb96vp	069ydpwm:src/reader/symbol.rs	Symbol::same_member	f5b2284d
+
+rcdb96vp	069ydpwm:src/reader/symbol.rs	trait_paths_compatible	d73dbd18
+
 rcqm6583	2j0w16be:src/host/edge/views.rs	stepped	5ff21fd6
 
 rcqm6583	2j0w16be:src/host/store.rs	HostParts	aec0e6bb
@@ -16639,6 +16665,10 @@ rvb9vewh	8jcq4knb:src/hygiene.rs	type_mentions_usize	5115fed5
 rw0ccnrj	8dwepmsg:src/ties/mod.rs	TiesTable::merged	42b83982
 
 rw2xf2zd	gca7t70w:src/claim.rs	CLAIM	3727ee63
+
+rwbw49qm	8dwepmsg:src/ties/table.rs	TiesEditing::move_rows	5d5d9fb1
+
+rwbw49qm	8dwepmsg:tests/ties/follow.rs	rename_chains_cycles_and_move_rows_fixpoint	d964cdd6
 
 rwcm80xr	zt6b4zvv:src/feed.rs	Hearing	ec40f86e
 
@@ -17130,6 +17160,8 @@ sgjfwqk5	tnxt17yg:src/over.rs	Over::holds_node	633ae9f9
 
 sgv4etze	w79wcdya:src/history.rs	Git::paths_of	03f87aaa
 
+sgwegmv2	069ydpwm:src/reader/symbol.rs	Symbol::same_member	f5b2284d
+
 sh24qx5f	w79wcdya:src/checkout.rs	GitWriter::move_files	efe1a2aa
 
 sh24qx5f	w79wcdya:src/checkout.rs	GitWriter::moved	5d3059f5
@@ -17522,6 +17554,10 @@ t8trab1h	2j0w16be:src/host/owner.rs	Owner::connect	3d47f46d
 
 t8trab1h	2j0w16be:src/host/owner.rs	Owner::retell	549f97ed
 
+t8vz6jjq	8dwepmsg:src/follow.rs	Span::is_taken	1a030c0c
+
+t8vz6jjq	8dwepmsg:src/follow.rs	Span::place	63d50aff
+
 t8zafdkk	mcc138rk:src/plan.rs	Plan::add_input_change_wakes	7b57ab5b
 
 t957rm40	8dwepmsg:src/tie.rs	parse_row	f1c18616
@@ -17707,6 +17743,8 @@ tmy7dekr	8dwepmsg:src/confirmed.rs	ConfirmedTable::merged	861f85a2
 tn299q52	tnxt17yg:src/shown.rs	Found::lines	3faca838
 
 tnss35p1	8gcqzn8f:src/slot.rs	Relaunch	76ca078b
+
+tpdj7g2s	8dwepmsg:src/ties/table.rs	TiesEditing::move_rows	5d5d9fb1
 
 tpt3q865	zhes04n6:src/merging.rs	keep_merging_by_row	4a18bb4d
 
@@ -18293,6 +18331,8 @@ v9kh6b4w	8jcq4knb:src/hygiene.rs	refuse_missing_crate_lints_in_tree	5a52b17b
 va345w6t	ymc2c4be:src/words.rs	Failure::rationale	d33bcbd1
 
 va9ksefv	tnxt17yg:src/writing.rs	Transforming	a702860a
+
+va9rrj0m	8dwepmsg:src/follow.rs	unpaired_items	bee494fd
 
 vad1rw7w	zhes04n6:src/repository.rs	Repository::reversed	a5078469
 
@@ -20248,8 +20288,6 @@ xpe4ss8v	w79wcdya:src/objects.rs	moved_off	b7484167
 
 xpe4ss8v	w79wcdya:tests/git.rs	a_transaction_that_fails_part_way_takes_back_the_refs_it_moved	e2d2ce74
 
-xpfz30qe	8dwepmsg:src/ties/table.rs	TiesEditing::move_rows	b1f9b4ea
-
 xprh9c3y	yc1d90fk:src/lib.rs	ACCEPTED_MODULE	f5e385cf
 
 xpwv5ch7	gca7t70w:src/claim.rs	mark_claim	871ed9e6
@@ -20841,6 +20879,10 @@ ycn9k32p	2j0w16be:src/host/edge/statements.rs	reading	68da1c01
 ycn9k32p	2j0w16be:src/host/owner.rs	reset	a83bbc3b
 
 ycn9k32p	2j0w16be:src/host/owner.rs	start	96ab9eed
+
+ycny974e	8dwepmsg:src/follow.rs	Span::is_taken	1a030c0c
+
+ycny974e	8dwepmsg:tests/ties/follow.rs	rows_go_with_code_whose_name_another_item_takes	1257565d
 
 ycqgvpde	860n9f0w:src/checks.rs	<SeededLock as Drop>::drop	396b5ea9
 
@@ -21644,6 +21686,10 @@ zk947tkp	ymc2c4be:src/patch.rs	Diff	6e3057ec
 
 zk947tkp	ymc2c4be:src/patch.rs	git	df6fc6fc
 
+zkd9p4pg	8dwepmsg:src/follow.rs	Span::matched_item_target	27773f76
+
+zkd9p4pg	8dwepmsg:tests/ties/follow.rs	a_shared_name_moves_a_row_only_within_its_type	4c2b1188
+
 zmd1ppxm	zhes04n6:src/stated.rs	<FindingAt as fair_base::Word>::word	81de0b94
 
 zmd1ppxm	zhes04n6:src/stated.rs	<FindingAt as std::str::FromStr>::Err	8b08cc84
@@ -22169,8 +22215,6 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 1116mzhq	487673a1
 
 11an1gjt	2a3f9079
-
-11jkc1n6	016657f8
 
 11x7szah	b40706b5
 
@@ -23864,8 +23908,6 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 9zvbf67z	21773584
 
-a02t3x90	8cdb2c07
-
 a0ag9c3x	5edc76f9
 
 a0t8bp23	1b91b23b
@@ -24329,8 +24371,6 @@ caqnq4xb	5e53a724
 cbcph153	d3ad88ce
 
 cbgth4p7	72e08a39
-
-cbtqq2j0	731d5051
 
 cc5eem32	2b748011
 
@@ -26334,8 +26374,6 @@ q49eppwy	c3433d0a
 
 q4j6b5k7	3fc4b018
 
-q4vqw18d	116a1bca
-
 q52xskcz	a90c589a
 
 q56jkra2	8a07688f
@@ -27775,8 +27813,6 @@ ydm3286e	aa93deb0
 ydmygkq4	9ae755fd
 
 ye5a6k5d	350292e1
-
-ye670b8f	1ffa1c90
 
 ye6swnpg	8a29639e
 

@@ -351,6 +351,154 @@ fn long_item_similarity_token_threshold_margin_and_non_test_guard() -> Check {
     Ok(())
 }
 
+/// Follows one commit of `src/lib.rs` from `prior` to `after`, with a row of a node of its own for each of `items`.
+fn follow_lib(prior: &str, after: &str, items: &[&str]) -> Result<Followed, &'static str> {
+    let lines: Vec<String> = (items.iter().zip(nine_nodes()))
+        .map(|(item, node)| host(&node, "carries", "src/lib.rs", item))
+        .collect();
+    follow(
+        &with_manifest(&[("crates/x/src/lib.rs", prior)]),
+        &with_manifest(&[("crates/x/src/lib.rs", after)]),
+        &lines,
+        &[],
+        &["crates/x/src/lib.rs"],
+    )
+}
+
+fn lib_moves(moves: &[(&str, &str, &str)]) -> Result<Vec<(Tie, Tie)>, &'static str> {
+    (moves.iter())
+        .map(|(node, was, now)| {
+            Ok((
+                carries(node, "src/lib.rs", Some(was))?,
+                carries(node, "src/lib.rs", Some(now))?,
+            ))
+        })
+        .collect()
+}
+
+#[test]
+fn a_shared_name_moves_a_row_only_within_its_type() -> Check {
+    // The only new `new` is another type's, so the row asks.
+    let other_type = follow_lib(
+        "pub struct A;\npub struct B;\nimpl A { pub fn new() -> A { A } }\n",
+        "pub struct A;\npub struct B;\nimpl B { pub fn new() -> B { B } }\n",
+        &["A::new"],
+    )?;
+    assert!(!other_type.has_moved);
+    assert_eq!(
+        other_type.asked,
+        vec![carries("aaaaaaa1", "src/lib.rs", Some("A::new"))?]
+    );
+
+    // Two traits' methods of one name on one type are two items.
+    let shown = |tr: &str, body: &str| {
+        format!(
+            "use std::fmt;\npub struct A {{ x: u8 }}\nimpl fmt::{tr} for A {{\n    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {{ {body} }}\n}}\n"
+        )
+    };
+    let other_trait = follow_lib(
+        &shown(
+            "Debug",
+            "f.debug_struct(\"A\").field(\"x\", &self.x).finish()",
+        ),
+        &shown(
+            "Display",
+            "if self.x > 9 { return Ok(()); } f.write_str(\"a\")",
+        ),
+        &["<A as fmt::Debug>::fmt"],
+    )?;
+    assert_eq!((other_trait.has_moved, other_trait.asked.len()), (false, 1));
+
+    // A method goes along to an impl of its type in another file, however short.
+    let into_trait = follow(
+        &with_manifest(&[
+            (
+                "crates/x/src/lib.rs",
+                "pub struct A;\nimpl A { pub fn id(&self) -> u8 { 1 } }\n",
+            ),
+            (
+                "crates/x/src/other.rs",
+                "pub trait Named { fn id(&self) -> u8; }\n",
+            ),
+        ]),
+        &with_manifest(&[
+            ("crates/x/src/lib.rs", "pub struct A;\n"),
+            (
+                "crates/x/src/other.rs",
+                "pub trait Named { fn id(&self) -> u8; }\nimpl Named for super::A { fn id(&self) -> u8 { 2 } }\n",
+            ),
+        ]),
+        &[host("aaaaaaa1", "carries", "src/lib.rs", "A::id")],
+        &[],
+        &["crates/x/src/lib.rs", "crates/x/src/other.rs"],
+    )?;
+    assert_eq!(
+        into_trait.moved,
+        vec![(
+            carries("aaaaaaa1", "src/lib.rs", Some("A::id"))?,
+            carries("aaaaaaa1", "src/other.rs", Some("<A as Named>::id"))?,
+        )]
+    );
+    Ok(())
+}
+
+#[test]
+fn rows_go_with_code_whose_name_another_item_takes() -> Check {
+    let (one, two) = (
+        |name: &str| long_fn(name, 7),
+        |name: &str| {
+            format!(
+                "pub fn {name}(text: &str) -> usize {{\n    let mut found = 0;\n    for word in text.split(' ') {{\n        if word.starts_with('a') {{ found += word.len(); }}\n    }}\n    found\n}}\n"
+            )
+        },
+    );
+    let pair = |alpha: String, beta: String| format!("{alpha}\n{beta}");
+
+    // Two functions swap names.
+    let swapped = follow_lib(
+        &pair(one("alpha"), two("beta")),
+        &pair(two("alpha"), one("beta")),
+        &["alpha", "beta"],
+    )?;
+    assert_eq!(
+        swapped.moved,
+        lib_moves(&[("aaaaaaa1", "alpha", "beta"), ("aaaaaaa2", "beta", "alpha")])?
+    );
+    assert_eq!(swapped.asked, Vec::new());
+
+    // `beta` takes a new name and `alpha` takes the one it leaves.
+    let shifted = follow_lib(
+        &pair(one("alpha"), two("beta")),
+        &pair(one("beta"), two("gamma")),
+        &["alpha", "beta"],
+    )?;
+    assert_eq!(
+        shifted.moved,
+        lib_moves(&[("aaaaaaa1", "alpha", "beta"), ("aaaaaaa2", "beta", "gamma")])?
+    );
+
+    // `alpha` is deleted and `beta` takes its name: the row of `alpha` has nowhere to go and stays.
+    let replaced = follow_lib(
+        &pair(one("alpha"), two("beta")),
+        &two("alpha"),
+        &["alpha", "beta"],
+    )?;
+    assert_eq!(replaced.moved, lib_moves(&[("aaaaaaa2", "beta", "alpha")])?);
+    assert_eq!(replaced.asked, Vec::new());
+
+    // The body of `alpha` goes to a new helper that `alpha` calls. The code under its name is no other item's, so the row stays.
+    let wrapped = follow_lib(
+        &one("alpha"),
+        &pair(
+            "pub fn alpha(x: u32) -> u32 { alpha_of(x) }\n".to_owned(),
+            one("alpha_of"),
+        ),
+        &["alpha"],
+    )?;
+    assert!(!wrapped.has_moved && wrapped.asked.is_empty());
+    Ok(())
+}
+
 #[test]
 fn whole_file_rows_follow_siblings_and_ask_on_split() -> Check {
     // Only a standing sibling of the same node keeps a whole-file row in place.
@@ -478,7 +626,7 @@ fn assert_other_file_sibling_does_not_pin_whole_file() -> Check {
 
 #[test]
 fn rename_chains_cycles_and_move_rows_fixpoint() -> Check {
-    // Blocked chain: a -> b and c -> a while b stays, so neither move lands.
+    // a -> b and c -> a while the node already holds b: the row from a goes, and c lands on a.
     let prior_b = with_manifest(&[
         ("crates/x/src/a.rs", "pub fn alpha() {}\n"),
         ("crates/x/src/c.rs", "pub fn gamma() {}\n"),
@@ -509,8 +657,12 @@ fn rename_chains_cycles_and_move_rows_fixpoint() -> Check {
     let cur_b = World::new(&after_b, &held_b, &nine_nodes())?;
     let mut edit_b = TiesEditing::over(cur_b.parts());
     edit_b.move_rows(&blocked_moves).map_err(|_| "blocked")?;
-    assert!(edit_b.table().is_none());
-    assert_eq!(rows_now(&edit_b), sorted_rows(&held_b)?);
+    let mut want_b = vec![
+        whole("aaaaaaa1", "src/a.rs")?,
+        whole("aaaaaaa1", "src/b.rs")?,
+    ];
+    want_b.sort();
+    assert_eq!(rows_now(&edit_b), want_b);
 
     // Free chain (a -> b -> e) applies together, needs target code, and skips stale sources.
     let prior_c = with_manifest(&[

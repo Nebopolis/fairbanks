@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{Cell, Fails as _, Has, NodeKey, Rename, RepoPath, Unreadable, distance};
 use fair_code::{
-    CodeIdent, CodeItem, CodeToken, ItemKey, ItemKind, ItemName, ReadFile, Symbol, item_kind,
+    CodeIdent, CodeItem, CodeToken, ItemKey, ItemKind, ItemName, ReadFile, ReadItem, Symbol,
+    item_kind,
 };
 
 use crate::at::{DeliverableDirs, FileAt};
@@ -90,7 +91,9 @@ impl<'a> CommitSpan<'a> {
     ///
     /// A whole-file row that was not renamed to a standing file also follows when every followed sibling item row of its node in that file agrees on one new destination file. Rows whose destination falls outside every deliverable in `after`, or cannot form a valid moved tie, are returned in [`Moves::asked`].
     ///
-    /// Missing items are matched against newly appearing `.rs` items of the same kind in changed or renamed-to files, excluding variants, `impl` blocks, modules, `extern` blocks, `use` items, and other unclassified items. Shadowed symbols and items already present at the file's prior path are skipped. Non-test items never match test items. A unique same-named candidate wins regardless of token count. Otherwise, matching requires more than 20 tokens and a single candidate scoring at least 4/5 by normalized edit distance and leading the next candidate by at least 1/20.
+    /// Missing items are matched against the `.rs` items of the same kind in changed or renamed-to files whose name held nothing or other code at the file's prior path, excluding variants, `impl` blocks, modules, `extern` blocks, `use` items, and other unclassified items. Shadowed symbols are skipped. Non-test items never match test items. A single candidate under a new name wins regardless of token count when it has the item's symbol, or is the same member of the same type. Otherwise, matching requires more than 20 tokens and a single candidate scoring at least 4/5 by normalized edit distance and leading the next candidate by at least 1/20.
+    ///
+    /// An item whose name still stands counts as missing when the code there now is another item's, matched the same way, and its own code is found elsewhere. So two items that swap names swap their rows, and an item that was only rewritten keeps its own.
     ///
     /// # Errors
     ///
@@ -148,26 +151,27 @@ enum FollowStep {
     Asks,
 }
 
-struct Reached {
+struct Reached<'f> {
     held: RepoPath,
     to: RepoPath,
     stands: bool,
-    winner: Option<Winner>,
+    winner: Option<Winner<'f>>,
 }
 
-impl Reached {
+impl Reached<'_> {
     fn dest(&self) -> Option<&RepoPath> {
         match &self.winner {
             _ if self.stands => (self.to != self.held).then_some(&self.to),
-            Some(winner) => Some(&winner.path),
+            Some(winner) => Some(winner.path),
             None => None,
         }
     }
 }
 
 #[derive(Clone)]
-struct Winner {
-    path: RepoPath,
+struct Winner<'f> {
+    path: &'f RepoPath,
+    code: &'f CodeItem,
     item: Cell,
 }
 
@@ -242,6 +246,8 @@ struct FollowCandidate<'f> {
     path: &'f RepoPath,
     item: &'f CodeItem,
     symbol: &'f Symbol,
+    /// Whether its name held nothing on the other side of the commit.
+    alone_named: bool,
     token_len: usize,
     tokens: OnceCell<Vec<CodeToken<'f>>>,
 }
@@ -251,29 +257,48 @@ impl<'f> FollowCandidate<'f> {
         self.tokens.get_or_init(|| self.item.tokens().collect())
     }
 
-    fn winner(&self) -> Option<Winner> {
+    fn winner(&self) -> Option<Winner<'f>> {
         let item = ItemKey::new(self.path.clone(), self.symbol.clone()).cell()?;
         Some(Winner {
-            path: self.path.clone(),
+            path: self.path,
+            code: self.item,
             item,
         })
     }
 }
 
+/// Items whose code the other side of the commit does not hold under their name.
 #[derive(Default)]
-struct Appeared<'f> {
+struct Unpaired<'f> {
     all: Vec<FollowCandidate<'f>>,
     by_name: BTreeMap<&'f CodeIdent, Vec<usize>>,
     by_kind: BTreeMap<ItemKind, Vec<usize>>,
 }
 
-impl<'f> Appeared<'f> {
+impl<'f> Unpaired<'f> {
+    fn of(all: Vec<FollowCandidate<'f>>) -> Unpaired<'f> {
+        let mut unpaired = Unpaired {
+            all,
+            ..Unpaired::default()
+        };
+        for (at, candidate) in unpaired.all.iter().enumerate() {
+            if let Some(ident) = candidate.item.name() {
+                unpaired.by_name.entry(ident).or_default().push(at);
+            }
+            (unpaired.by_kind.entry(candidate.item.kind()).or_default()).push(at);
+        }
+        for indices in unpaired.by_kind.values_mut() {
+            indices.sort_by_key(|at| unpaired.all.get(*at).map_or(0, |held| held.token_len));
+        }
+        unpaired
+    }
+
     fn at<'s>(&'s self, indices: &'s [usize]) -> impl Iterator<Item = &'s FollowCandidate<'f>> {
         indices.iter().filter_map(|at| self.all.get(*at))
     }
 
     fn within_floor(&self, kind: ItemKind, len: usize) -> &[usize] {
-        // Slicing by binary search is sound only because `appeared_items` sorts each kind by token count.
+        // Slicing by binary search is sound only because `Unpaired::of` sorts each kind by token count.
         let Some(indices) = self.by_kind.get(&kind) else {
             return &[];
         };
@@ -336,9 +361,10 @@ struct Span<'a> {
     renamed: BTreeMap<&'a RepoPath, &'a RepoPath>,
     sources: BTreeMap<&'a RepoPath, &'a RepoPath>,
     changed: BTreeSet<&'a RepoPath>,
-    scan: BTreeSet<&'a RepoPath>,
-    appeared: OnceCell<Appeared<'a>>,
-    matched: RefCell<BTreeMap<(RepoPath, Cell), Option<Winner>>>,
+    fresh: OnceCell<Unpaired<'a>>,
+    lost: OnceCell<Unpaired<'a>>,
+    matched: RefCell<BTreeMap<*const CodeItem, Option<Winner<'a>>>>,
+    taken: RefCell<BTreeMap<*const CodeItem, bool>>,
 }
 
 impl<'a> Span<'a> {
@@ -357,9 +383,10 @@ impl<'a> Span<'a> {
             renamed,
             sources,
             changed: span.changed.iter().collect(),
-            scan: scan_paths(span.changed, span.renames),
-            appeared: OnceCell::new(),
+            fresh: OnceCell::new(),
+            lost: OnceCell::new(),
             matched: RefCell::new(BTreeMap::new()),
+            taken: RefCell::new(BTreeMap::new()),
         }
     }
 
@@ -367,7 +394,7 @@ impl<'a> Span<'a> {
         self.sources.get(to).copied().unwrap_or(to)
     }
 
-    fn place(&self, tie: &Tie) -> Result<Option<Reached>, Unreadable> {
+    fn place(&self, tie: &Tie) -> Result<Option<Reached<'a>>, Unreadable> {
         let Some(held) = tie.file().and_then(|file| self.prior_dirs.repo_path(file)) else {
             return Ok(None);
         };
@@ -386,15 +413,17 @@ impl<'a> Span<'a> {
             // A file-level read failure leaves the row untouched instead of asking for a destination.
             return Ok(None);
         }
-        let stands = now.stands(item);
-        let winner = match item {
-            Some(cell) if !stands => self.matched_once(&held, was, cell)?,
+        let named = now.stands(item);
+        let winner = match item.and_then(|cell| Some((cell, was.source_item(cell)?))) {
+            Some((cell, old)) if !named || self.is_taken(old, now.source_item(cell))? => {
+                self.matched_once(old)?
+            }
             _ => None,
         };
         Ok(Some(Reached {
             held,
             to,
-            stands,
+            stands: named && winner.is_none(),
             winner,
         }))
     }
@@ -402,7 +431,7 @@ impl<'a> Span<'a> {
     fn step(
         &self,
         tie: &Tie,
-        place: Option<&Reached>,
+        place: Option<&Reached<'_>>,
         siblings: &BTreeMap<SiblingKey<'_>, &RepoPath>,
     ) -> FollowStep {
         let Some(reached) = place else {
@@ -422,7 +451,7 @@ impl<'a> Span<'a> {
             (Some(_), true) if reached.to == reached.held => FollowStep::Stays,
             (Some(cell), true) => self.move_to(tie, &reached.to, Some(cell.clone())),
             (Some(_), false) => match &reached.winner {
-                Some(winner) => self.move_to(tie, &winner.path, Some(winner.item.clone())),
+                Some(winner) => self.move_to(tie, winner.path, Some(winner.item.clone())),
                 None => FollowStep::Asks,
             },
         }
@@ -439,38 +468,51 @@ impl<'a> Span<'a> {
         }
     }
 
-    fn matched_once(
-        &self,
-        held: &RepoPath,
-        was: FileState<'a>,
-        item: &Cell,
-    ) -> Result<Option<Winner>, Unreadable> {
-        // Rows that tie one item share this scan, so each held file and item scores candidates once.
-        let key = (held.clone(), item.clone());
+    /// Whether the code that stands under the name of `old` now is another item's.
+    fn is_taken(&self, old: &'a CodeItem, now: Option<&'a CodeItem>) -> Result<bool, Unreadable> {
+        let Some(now) = now.filter(|now| !is_same_code(old, now)) else {
+            return Ok(false);
+        };
+        let key = std::ptr::from_ref(old);
+        if let Some(taken) = self.taken.borrow().get(&key) {
+            return Ok(*taken);
+        }
+        let tokens: Vec<CodeToken<'a>> = now.tokens().collect();
+        let lost = self.lost()?;
+        let mut taken = false;
+        for item in lost.at(lost.within_floor(now.kind(), tokens.len())) {
+            if is_alike(item.tokens(), &tokens)
+                && (self.matched_once(item.item)?).is_some_and(|won| std::ptr::eq(won.code, now))
+            {
+                taken = true;
+                break;
+            }
+        }
+        self.taken.borrow_mut().insert(key, taken);
+        Ok(taken)
+    }
+
+    fn matched_once(&self, old: &'a CodeItem) -> Result<Option<Winner<'a>>, Unreadable> {
+        // Rows that tie one item share this scan, so each item scores candidates once.
+        let key = std::ptr::from_ref(old);
         if let Some(found) = self.matched.borrow().get(&key) {
             return Ok(found.clone());
         }
-        let found = self.matched_item_target(was, item)?;
+        let found = self.matched_item_target(old)?;
         self.matched.borrow_mut().insert(key, found.clone());
         Ok(found)
     }
 
-    fn matched_item_target(
-        &self,
-        was: FileState<'a>,
-        item: &Cell,
-    ) -> Result<Option<Winner>, Unreadable> {
-        let Some(old) = was.source_item(item) else {
-            return Ok(None);
-        };
-        let appeared = self.appeared()?;
+    fn matched_item_target(&self, old: &'a CodeItem) -> Result<Option<Winner<'a>>, Unreadable> {
+        let fresh = self.fresh()?;
         let fits = |candidate: &&FollowCandidate<'a>| candidate_fits(old, candidate);
-        if let Some(name) = old.name() {
-            let mut same_named = appeared
-                .at(appeared.by_name.get(name).map_or(&[], Vec::as_slice))
-                .filter(fits);
+        if let (Some(symbol), Some(name)) = (old.symbol(), old.name()) {
+            let mut same_named = fresh
+                .at(fresh.by_name.get(name).map_or(&[], Vec::as_slice))
+                .filter(fits)
+                .filter(|candidate| candidate.alone_named && is_one_item(symbol, candidate.symbol));
             if let (Some(only), None) = (same_named.next(), same_named.next()) {
-                // A unique same-named candidate wins regardless of token count or similarity.
+                // A single item of the same name in the same type wins regardless of token count or similarity.
                 return Ok(only.winner());
             }
         }
@@ -478,67 +520,96 @@ impl<'a> Span<'a> {
         if old_tokens.len() <= LEAST_TOKENS {
             return Ok(None);
         }
-        let window = appeared.within_floor(old.kind(), old_tokens.len());
-        let among = appeared.at(window).filter(fits);
+        let window = fresh.within_floor(old.kind(), old_tokens.len());
+        let among = fresh.at(window).filter(fits);
         Ok(one_match(&old_tokens, among).and_then(FollowCandidate::winner))
     }
 
-    fn appeared(&self) -> Result<&Appeared<'a>, Unreadable> {
-        if let Some(appeared) = self.appeared.get() {
-            return Ok(appeared);
+    /// The items of the later revision whose name held nothing or other code before.
+    fn fresh(&self) -> Result<&Unpaired<'a>, Unreadable> {
+        if let Some(fresh) = self.fresh.get() {
+            return Ok(fresh);
         }
-        let appeared = self.appeared_items()?;
-        Ok(self.appeared.get_or_init(|| appeared))
+        let mut all = Vec::new();
+        for path in scan_paths(self.changed.iter().copied(), self.sources.keys().copied()) {
+            // Compare against the rename source path so items carried by a renamed file are not treated as new.
+            let before = FileState::of(self.prior, self.rename_source_path(path))?;
+            let now = FileState::of(self.after, path)?;
+            all.extend(unpaired_items(path, now.file(), before.file()));
+        }
+        Ok(self.fresh.get_or_init(|| Unpaired::of(all)))
     }
 
-    fn appeared_items(&self) -> Result<Appeared<'a>, Unreadable> {
-        let mut appeared = Appeared::default();
-        for after_path in self.scan.iter().copied() {
-            // Compare against the rename source path so items carried by a renamed file are not treated as new.
-            let before = FileState::of(self.prior, self.rename_source_path(after_path))?.file();
-            let Some(file) = FileState::of(self.after, after_path)?.file() else {
-                continue;
-            };
-            let Some(items) = file.items() else {
-                continue;
-            };
-            for item in items.every() {
-                let Some(symbol) = item.symbol() else {
-                    continue;
-                };
-                if !item.kind().facts::<Followable>().0 {
-                    continue;
-                }
-                let name = ItemName::from(symbol.clone());
-                // Skip shadowed symbols that do not resolve back to this item, and symbols already present before the commit.
-                let named_so = (file.item(&name).and_then(|found| found.code()))
-                    .is_some_and(|found| std::ptr::eq(found, item));
-                if !named_so || before.is_some_and(|before| before.item(&name).is_some()) {
-                    continue;
-                }
-                let at = appeared.all.len();
-                if let Some(ident) = item.name() {
-                    appeared.by_name.entry(ident).or_default().push(at);
-                }
-                appeared.by_kind.entry(item.kind()).or_default().push(at);
-                appeared.all.push(FollowCandidate {
-                    path: after_path,
-                    item,
-                    symbol,
-                    token_len: item.tokens().count(),
-                    tokens: OnceCell::new(),
-                });
-            }
+    /// The items of the earlier revision whose name holds nothing or other code now.
+    fn lost(&self) -> Result<&Unpaired<'a>, Unreadable> {
+        if let Some(lost) = self.lost.get() {
+            return Ok(lost);
         }
-        let Appeared { all, by_kind, .. } = &mut appeared;
-        for indices in by_kind.values_mut() {
-            indices.sort_by_key(|at| all.get(*at).map_or(0, |candidate| candidate.token_len));
+        let mut all = Vec::new();
+        for path in scan_paths(self.changed.iter().copied(), self.renamed.keys().copied()) {
+            let to = self.renamed.get(path).copied().unwrap_or(path);
+            let before = FileState::of(self.prior, path)?;
+            let now = FileState::of(self.after, to)?;
+            all.extend(unpaired_items(path, before.file(), now.file()));
         }
-        Ok(appeared)
+        Ok(self.lost.get_or_init(|| Unpaired::of(all)))
     }
 }
 
-fn whole_file_sibling_dest<'r>(siblings: &[&'r Reached]) -> Option<&'r RepoPath> {
+/// The items of `file` a row can follow whose name `beside`, the same file on the other side of the commit, gives to nothing or to other code.
+fn unpaired_items<'f>(
+    path: &'f RepoPath,
+    file: Option<&'f ReadFile>,
+    beside: Option<&ReadFile>,
+) -> Vec<FollowCandidate<'f>> {
+    let Some((file, items)) = file.and_then(|file| Some((file, file.items()?))) else {
+        return Vec::new();
+    };
+    (items.every())
+        .filter_map(|item| {
+            let symbol = item.symbol()?;
+            if !item.kind().facts::<Followable>().0 {
+                return None;
+            }
+            let name = ItemName::from(symbol.clone());
+            // Skip a shadowed symbol, which does not resolve back to this item.
+            if !std::ptr::eq(file.item(&name)?.code()?, item) {
+                return None;
+            }
+            let other = beside.and_then(|beside| beside.item(&name));
+            let is_paired = (other.as_ref())
+                .and_then(ReadItem::code)
+                .is_some_and(|other| is_same_code(other, item));
+            (!is_paired).then(|| FollowCandidate {
+                path,
+                item,
+                symbol,
+                alone_named: other.is_none(),
+                token_len: item.tokens().count(),
+                tokens: OnceCell::new(),
+            })
+        })
+        .collect()
+}
+
+/// Whether one item's code is the other's, as it was or edited.
+fn is_same_code(one: &CodeItem, other: &CodeItem) -> bool {
+    one.fingerprint() == other.fingerprint() || {
+        let (one, other): (Vec<_>, Vec<_>) = (one.tokens().collect(), other.tokens().collect());
+        is_alike(&one, &other)
+    }
+}
+
+fn is_alike(one: &[CodeToken<'_>], other: &[CodeToken<'_>]) -> bool {
+    kept_share(one, other, Ratio::STRONG).is_some_and(|share| share >= Ratio::STRONG)
+}
+
+/// Whether two symbols are one item's in two places: alike, or the same member of the same type.
+fn is_one_item(one: &Symbol, other: &Symbol) -> bool {
+    one == other || one.same_member(other)
+}
+
+fn whole_file_sibling_dest<'r>(siblings: &[&'r Reached<'_>]) -> Option<&'r RepoPath> {
     let (first, rest) = siblings.split_first()?;
     let dest = first.dest()?;
     let shared = rest.iter().all(|sibling| sibling.dest() == Some(dest));
@@ -554,9 +625,11 @@ fn is_rust_source(path: &RepoPath) -> bool {
     path.extension() == Some("rs")
 }
 
-fn scan_paths<'p>(changed: &'p [RepoPath], renames: &'p [Rename]) -> BTreeSet<&'p RepoPath> {
-    (changed.iter())
-        .chain(renames.iter().map(|rename| &rename.to))
+fn scan_paths<'p>(
+    changed: impl Iterator<Item = &'p RepoPath>,
+    renamed: impl Iterator<Item = &'p RepoPath>,
+) -> BTreeSet<&'p RepoPath> {
+    (changed.chain(renamed))
         .filter(|path| is_rust_source(path))
         .collect()
 }
@@ -594,6 +667,19 @@ fn kept_share(left: &[CodeToken<'_>], right: &[CodeToken<'_>], least: Ratio) -> 
     if Ratio::new(left.len().min(right.len()), longer) < least {
         return None;
     }
+    // The tokens both begin and end with change no distance, and most edits leave most of them.
+    let same = |pairs: &mut dyn Iterator<Item = bool>| pairs.take_while(|same| *same).count();
+    let begun = same(&mut left.iter().zip(right).map(|(l, r)| l == r));
+    let (left, right) = (left.get(begun..)?, right.get(begun..)?);
+    let ended = same(
+        &mut left
+            .iter()
+            .rev()
+            .zip(right.iter().rev())
+            .map(|(l, r)| l == r),
+    );
+    let left = left.get(..left.len() - ended)?;
+    let right = right.get(..right.len() - ended)?;
     Some(Ratio::new(
         longer.saturating_sub(distance(left, right)),
         longer,

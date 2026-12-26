@@ -211,16 +211,20 @@ impl Symbol {
             .collect()
     }
 
-    /// Whether `self` and `other` name the same member of the same type, regardless of enclosing modules or how a trait path is spelled.
+    /// Whether `self` and `other` name the same member of the same type, regardless of enclosing modules or how a trait path is spelled. Members of a type's impls of two different traits are two members.
     #[must_use]
     pub fn same_member(&self, other: &Symbol) -> bool {
-        fn owner_ty(symbol: &Symbol) -> Option<&StepName> {
-            match symbol.owners.last() {
-                Some(Step::As { ty, .. } | Step::Name(ty)) => Some(ty),
-                Some(Step::Impl { .. } | Step::Macro(_)) | None => None,
+        let owned_alike = match (self.owners.last(), other.owners.last()) {
+            (Some(Step::As { ty, tr }), Some(Step::As { ty: ty2, tr: tr2 })) => {
+                ty == ty2 && trait_paths_compatible(tr, tr2)
             }
-        }
-        self.own == other.own && owner_ty(self).is_some() && owner_ty(self) == owner_ty(other)
+            (
+                Some(Step::As { ty, .. } | Step::Name(ty)),
+                Some(Step::As { ty: ty2, .. } | Step::Name(ty2)),
+            ) => ty == ty2,
+            _ => false,
+        };
+        owned_alike && self.own == other.own
     }
 
     /// Sets the occurrence number of an impl block's symbol.

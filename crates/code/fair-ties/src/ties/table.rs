@@ -5,7 +5,7 @@ use std::iter::Peekable;
 use fair_base::{Cell, NodeKey, ShortHash, Unreadable, Word as _, closest};
 
 use crate::declared::{Absent, Fallen, TiedParts};
-use crate::follow::{MovedRow, Moves};
+use crate::follow::Moves;
 use crate::resolve::{Resolver, folds_of, is_settled_by_sibling, retains_test_stamp, shows_carry};
 use crate::tie::{Link, Row, Stamp, Tie, TieKey, TieRows};
 use crate::ties::{TiesTable, node_range};
@@ -264,72 +264,38 @@ impl<'a> TiesEditing<'a> {
 
     /// Applies `moves`, so each moved row stands on its new code.
     ///
-    /// A move applies only when its old row still stands with the same tie (ignoring stamp) and its new place resolves. A move is dropped when an unmoving row holds its destination. Dropping a move also drops any move waiting for its vacated key. Cyclic swaps succeed because destinations being vacated are not treated as blocked. A moved row keeps its stamp if its role takes one.
+    /// A move applies only when its old row still stands with the same tie (ignoring stamp) and its new place resolves. A moved row keeps its stamp if its role takes one. Where a row that does not move already holds the destination, that row stays as it is and the moved one goes, since its node is tied to that code already. Of two rows that move to one destination, the first stands there.
     ///
     /// # Errors
     ///
     /// Returns `Unreadable` when reading fails for a cause beyond a single file.
     pub fn move_rows(&mut self, moves: &Moves) -> Result<(), Unreadable> {
-        let mut eligible: Vec<(TieKey, &MovedRow)> = Vec::new();
+        let mut moving: Vec<(TieKey, Row)> = Vec::new();
         for pair in moves.moved() {
             let was = pair.was.key();
-            let stands = self.current(&was).is_some_and(|row| row.tie == pair.was);
-            if stands && self.resolver.resolve_stands(&pair.now)?.is_ok() {
-                eligible.push((was, pair));
-            }
-        }
-        let accepted = self.unblocked(&eligible);
-        let mut placed: Vec<(TieKey, Row)> = Vec::new();
-        for (was, pair) in eligible {
-            if !accepted.contains(&was) {
+            let Some(row) = self.current(&was).filter(|row| row.tie == pair.was) else {
                 continue;
-            }
-            if let Some(orig) = self.current(&was) {
-                let row = Row {
-                    tie: pair.now.clone(),
-                    stamp: effective_stamp(&pair.now, orig.stamp),
-                    line: None,
-                };
-                placed.push((pair.now.key(), row));
+            };
+            let row = Row {
+                tie: pair.now.clone(),
+                stamp: effective_stamp(&pair.now, row.stamp),
+                line: None,
+            };
+            if self.resolver.resolve_stands(&pair.now)?.is_ok() {
+                moving.push((was, row));
             }
         }
-        // Remove all accepted sources before inserting destinations so swaps never clobber a moving row.
-        for was in accepted {
-            self.settle(was, None);
+        // Every row leaves before any arrives, so a row found at a destination is one that stays.
+        for (was, _) in &moving {
+            self.settle(was.clone(), None);
         }
-        for (key, row) in placed {
-            self.settle(key, Some(row));
+        for (_, row) in moving {
+            let key = row.tie.key();
+            if self.current(&key).is_none() {
+                self.settle(key, Some(row));
+            }
         }
         Ok(())
-    }
-
-    fn unblocked(&self, eligible: &[(TieKey, &MovedRow)]) -> BTreeSet<TieKey> {
-        let mut alive: BTreeMap<TieKey, TieKey> = (eligible.iter())
-            .map(|(was, pair)| (was.clone(), pair.now.key()))
-            .collect();
-        let mut into: BTreeMap<TieKey, Vec<TieKey>> = BTreeMap::new();
-        for (was, now) in &alive {
-            into.entry(now.clone()).or_default().push(was.clone());
-        }
-        let blocked = |alive: &BTreeMap<TieKey, TieKey>, now: &TieKey| {
-            self.current(now).is_some() && !alive.contains_key(now)
-        };
-        let mut drop: Vec<TieKey> = (alive.iter())
-            .filter(|(_, now)| blocked(&alive, now))
-            .map(|(was, _)| was.clone())
-            .collect();
-        // A dropped move leaves its old row standing, which blocks any move waiting for that key.
-        while let Some(was) = drop.pop() {
-            if alive.remove(&was).is_none() {
-                continue;
-            }
-            for waiting in into.get(&was).into_iter().flatten() {
-                if alive.contains_key(waiting) && blocked(&alive, &was) {
-                    drop.push(waiting.clone());
-                }
-            }
-        }
-        alive.into_keys().collect()
     }
 
     /// Moves the node half of each stamp that is current but for nodes that say what they said, and returns whether any moved.

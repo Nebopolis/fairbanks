@@ -99,11 +99,30 @@ fn owner_steps(symbol: Symbol) → list[SymbolStep] = (
   match symbol_steps(symbol.text) | @steps → take(steps, length(steps) - 1)
 )
 fn last_step(steps: list[SymbolStep]) → SymbolStep? = nth(steps, length(steps) - 1)
-fn owner_type(symbol: Symbol) → StepName? = (
-  match last_step(owner_steps(symbol))
-  | SymbolStep.as_trait { @ty, etc } → ty
-  | SymbolStep.named { @name } → name
+
+pub record Member { name: text, of: text, through: text? }
+pub fn member_of(symbol: Symbol) → Member? = (
+  match (last_step(symbol_steps(symbol.text)), last_step(owner_steps(symbol)))
+  | (@own, SymbolStep.as_trait { @ty, @tr }) when own ≠ none → Member {
+    name = step_text(own),
+    of = ty.word(),
+    through = tr
+  }
+  | (@own, SymbolStep.named { @name }) when own ≠ none → Member {
+    name = step_text(own),
+    of = name.word(),
+    through = none
+  }
   | _ → none
+)
+pub fn is_one_member(a: Member, b: Member) → bool = (
+  a.name = b.name
+  ∧ a.of = b.of
+  ∧ (
+    match (a.through, b.through)
+    | (@tr, @tr2) when tr ≠ none ∧ tr2 ≠ none → same_trait(tr, tr2)
+    | _ → true
+  )
 )
 
 section finding_an_item_by_a_written_name
@@ -189,5 +208,5 @@ fn best_fit(items: list[CodeItem], written: Symbol, order: list[Fit]) → CodeIt
 
 pub rule a_top_level_item_is_no_ones_member must then (
   ∀ a, b ∈ Symbol
-  · (a.same_member(b) ⇔ b.same_member(a)) ∧ (owner_type(a) = none ⇒ ¬ a.same_member(b))
+  · (a.same_member(b) ⇔ b.same_member(a)) ∧ (owner_steps(a) = [] ⇒ ¬ a.same_member(b))
 )

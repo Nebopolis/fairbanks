@@ -68,28 +68,6 @@ fn still_there(was: Rows, move: MovedRow) → bool = (
   match held_at(was, key_of(move.was)) | none → false | @held → held.tie = move.was
 )
 
-fn moves_are_free(was: Rows, moving: set[MovedRow]) → bool = (
-  ∀ move ∈ moving
-  · (
-    held_at(was, key_of(move.now)) = none
-    ∨ (∃ other ∈ moving · key_of(other.was) = key_of(move.now))
-  )
-)
-
-rule r_free_moves_join must then (
-  ∀ was ∈ Rows
-  · (
-    ∀ one, other ∈ set[MovedRow]
-    · moves_are_free(was, one) ∧ moves_are_free(was, other) ⇒ moves_are_free(was, one ∪ other)
-  )
-)
-
-fn freed_moves(was: Rows, able: set[MovedRow]) → set[MovedRow] ∈ set[MovedRow] where (
-  self ⊆ able
-  ∧ moves_are_free(was, self)
-  ∧ (∀ some ∈ set[MovedRow] · some ⊆ able ∧ moves_are_free(was, some) ⇒ some ⊆ self)
-)
-
 fn move_step_matches(
   revision: TiedParts,
   was: Rows,
@@ -102,9 +80,7 @@ fn move_step_matches(
     (∀ move ∈ moves.moved · still_there(was, move) ⇒ tie_stands(revision, move.now) is ok)
     ∧ moves_applied(
       was,
-      each move ∈ moves.moved
-      where move ∈ freed_moves(was, moves_that_stand(revision, was, moves))
-      · move,
+      each move ∈ moves.moved where move ∈ moves_that_stand(revision, was, moves) · move,
       now
     )
   )
@@ -128,19 +104,46 @@ fn moves_applied(was: Rows, moving: list[MovedRow], now: Rows) → bool = (
 )
 
 fn held_after_moves(was: Rows, moving: list[MovedRow], key: TieKey) → Held[Tie, Stamp?]? = (
-  match (last_to(moving, key), ∃ move ∈ moving · key_of(move.was) = key)
+  match (first_to(moving, key), stays_put(was, moving, key))
+  | (_, @staying) when staying ≠ none → staying
   | (@move, _) when move ≠ none → put_preserving_stamp(held_at(was, key_of(move.was)), move.now)
-  | (_, true) → none
-  | (_, false) → held_at(was, key)
+  | (_, _) → none
 )
 
-fn last_to(moving: list[MovedRow], key: TieKey) → MovedRow? ∈ MovedRow? where (
+fn stays_put(was: Rows, moving: list[MovedRow], key: TieKey) → Held[Tie, Stamp?]? = (
+  match (∃ move ∈ moving · key_of(move.was) = key) | true → none | false → held_at(was, key)
+)
+
+rule r_a_node_stays_tied_where_its_row_goes must then (
+  ∀ was ∈ Rows
+  · (
+    ∀ moving ∈ list[MovedRow]
+    · ∀ move ∈ moving · held_after_moves(was, moving, key_of(move.now)) ≠ none
+  )
+)
+
+rule r_a_row_that_stays_is_left_as_it_is must then (
+  ∀ was ∈ Rows
+  · (
+    ∀ moving ∈ list[MovedRow]
+    · (
+      ∀ key ∈ TieKey
+      · (
+        match stays_put(was, moving, key)
+        | none → true
+        | @held → held_after_moves(was, moving, key) = held
+      )
+    )
+  )
+)
+
+fn first_to(moving: list[MovedRow], key: TieKey) → MovedRow? ∈ MovedRow? where (
   match self
   | none → (∀ move ∈ moving · key_of(move.now) ≠ key)
-  | @last → (
-    last ∈ moving
-    ∧ key_of(last.now) = key
-    ∧ (∀ move ∈ moving · key_of(move.now) = key ⇒ ¬ sets.precedes(moving, last, move))
+  | @one → (
+    one ∈ moving
+    ∧ key_of(one.now) = key
+    ∧ (∀ move ∈ moving · key_of(move.now) = key ⇒ ¬ sets.precedes(moving, move, one))
   )
 )
 
