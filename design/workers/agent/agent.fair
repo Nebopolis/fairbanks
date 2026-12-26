@@ -72,7 +72,7 @@ pub enum Access = edits_worktree | reads_worktree | edits_checkout | reads_check
 
 pub enum GitRead = log | show | diff | blame | ls_tree | merge_base
   via wire { case = kebab }
-  pub op writes_output(self) → bool = self ∈ { log, show, diff }
+  pub op writes_output(self) → bool = self ∈ { log, show, diff, blame }
   pub op all() → list[GitRead] = [log, show, diff, blame, ls_tree, merge_base]
 
 pub record GitAllowed {}

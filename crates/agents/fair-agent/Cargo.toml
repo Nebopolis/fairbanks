@@ -17,6 +17,10 @@ fair-form = { workspace = true }
 # The saved form of a session's id, name, state and usage, of the answer that keeps a session in its turn, and of a task's tier, which a caller keeps.
 serde = { workspace = true, features = ["std", "derive"] }
 
+[dev-dependencies]
+# The text of a whole environment variable, which a test tells its own child process.
+fair-form = { workspace = true, features = ["fixtures"] }
+
 [features]
 # A runtime that starts nothing and records every call, for a caller's tests.
 fake = []
