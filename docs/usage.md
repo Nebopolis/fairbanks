@@ -91,8 +91,8 @@ A running host puts the check in its queue. With no host, the command runs it. O
 1. Edit the design, the code or both.
 2. Run `fairbanks design fmt design`. A node you added by hand needs the id that `fmt` gives it.
 3. Run `fairbanks check design`.
-4. Run `fairbanks design stale design` to list the nodes whose code changed.
-5. Compare each listed node with its code. Correct the one that is wrong.
+4. Run `fairbanks design stale design` to list the nodes whose text or code changed.
+5. Compare each listed node with its code. Correct the one that is wrong. Leave a node as it is where a host is to write its code.
 6. Run `fairbanks design confirm design NODE` for each node that now holds.
 7. Commit with `git commit`. In a [tooled project](#project-settings), commit the design with `fairbanks commit`.
 
@@ -166,7 +166,7 @@ compared queue.capacity with its code
 | `tie DIR NODE FILE [ITEM]` | Adds a tie and records the item as confirmed. `--role` is `carries` (the default), `places` or `tests`. |
 | `tie DIR --from FILE` | Adds a file of rows, all or none. A row is node, file, item and role, split by tabs, and the last two may be left out. `-` reads standard input. |
 | `untie DIR NODE FILE [ITEM]` | Removes a node's ties to a file, or to one item of it. |
-| `stale DIR` | Lists each node whose tied item changed since its tie was confirmed, or is gone. |
+| `stale DIR` | Lists each node whose text changed since its code was tied, or whose tied item changed since its tie was confirmed or is gone. |
 | `confirm DIR NODE` | Records that you compared the whole node with its code. Use this one after `stale`. |
 | `confirm DIR NODE FILE [ITEM]` | Records only how the tied items of that file stand now. |
 | `confirm DIR --from FILE` | Does the same for each line of a file, all or none: a node, an optional file and an optional item, split by tabs. `-` reads standard input. |

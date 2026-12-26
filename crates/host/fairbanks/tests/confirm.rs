@@ -165,6 +165,27 @@ fn a_changed_body_is_stale_until_confirmed_and_fails_no_check() {
     assert!(printed.starts_with("0 nodes to look at again"), "{printed}");
 }
 
+#[test]
+fn a_node_whose_text_changed_is_stale_until_compared() {
+    let project = Project::tied();
+    project.passes("confirm", &["app.double"]);
+    project.write(
+        "design/app/app.fair",
+        &DESIGN.replace("n + Factor", "Factor + n"),
+    );
+    project.passes("fmt", &[]);
+    let printed = project.passes("stale", &[]);
+    assert!(
+        printed.contains("app.double: 2 rules rest on it\n  its text or its ties changed"),
+        "{printed}"
+    );
+    assert!(printed.contains("1 node to look at again"), "{printed}");
+
+    project.passes("confirm", &["app.double"]);
+    let printed = project.passes("stale", &[]);
+    assert!(printed.starts_with("0 nodes to look at again"), "{printed}");
+}
+
 /// The `ties.misnamed` line of the check once the rule that a test of `app.double` names reads as `rule`, which changes no verdict.
 fn misnamed_once_the_rule_reads(rule: &str) -> String {
     let project = Project::tied();

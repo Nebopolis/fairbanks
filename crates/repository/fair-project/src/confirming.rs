@@ -215,10 +215,12 @@ impl fmt::Display for GoneItem {
     }
 }
 
-/// A node with a tied item that changed or is gone, and the rules that rest on it.
+/// A node that changed, or with a tied item that changed or is gone, and the rules that rest on it.
 #[derive(Debug, Serialize)]
 struct StaleNode {
     node: String,
+    /// Its text or its ties changed, and nobody compared it with its code since.
+    itself: bool,
     changed: Vec<ChangedItem>,
     gone: Vec<GoneItem>,
     rules: Vec<NodeAt>,
@@ -257,6 +259,7 @@ impl fmt::Display for Stale {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for StaleNode {
             node,
+            itself,
             changed,
             gone,
             rules,
@@ -264,6 +267,12 @@ impl fmt::Display for Stale {
         } in &self.nodes
         {
             writeln!(f, "{node}: {}", resting(rules.len(), "it"))?;
+            if *itself {
+                writeln!(
+                    f,
+                    "  its text or its ties changed, and nobody compared it with its code since"
+                )?;
+            }
             for item in changed {
                 writeln!(f, "  changed {item}")?;
             }
@@ -468,10 +477,23 @@ impl Compared<'_> {
     pub fn unstamped(&self) -> BTreeMap<NodeKey, ShortHash> {
         (self.nodes.keys())
             .filter(|node| self.table.looked(**node).is_some())
-            .filter(|node| self.ties.of_node(**node).any(|row| row.lags()))
-            .filter(|node| self.settles(**node))
+            .filter(|node| self.lags(**node) && self.settles(**node))
             .filter_map(|node| Some((*node, self.ties.fold(*node)?)))
             .collect()
+    }
+
+    /// Whether what `node` says changed since a row that ties it to code was stamped.
+    fn lags(&self, node: NodeKey) -> bool {
+        self.ties.of_node(node).any(|row| row.lags())
+    }
+
+    /// Each node with a tie that nobody compared with its code since one of the two changed: since they were last compared, or since a row was stamped.
+    fn to_compare(&self) -> impl Iterator<Item = NodeKey> {
+        (self.nodes.keys().copied()).filter(|node| match self.due(*node) {
+            Some((Due::Changed, _)) => true,
+            Some((Due::Never, _)) => self.lags(*node),
+            None => false,
+        })
     }
 }
 
@@ -831,7 +853,7 @@ impl ProjectAt<'_> {
         Ok((!found.is_empty()).then_some(Uncompared(found)))
     }
 
-    /// Each node with a tied item that changed since its tie was confirmed or is gone, most rested-on first; or why it compares nothing of a deliverable.
+    /// Each node that changed since its code was tied or compared with it, or with a tied item that changed since its tie was confirmed or is gone, most rested-on first; or why it compares nothing of a deliverable.
     ///
     /// # Errors
     /// The confirmations or a file a row names does not read.
@@ -839,13 +861,19 @@ impl ProjectAt<'_> {
         if let Some(why) = self.uncompared()? {
             return Ok(Err(why));
         }
-        let looked = self.looked()?;
+        let mut looked = self.looked()?;
+        let compared = self.compared()?;
+        for node in compared.to_compare() {
+            looked.nodes.entry(node).or_default();
+        }
         let design = self.design();
         let mut nodes: Vec<StaleNode> = (looked.nodes.into_iter())
             .map(|(node, ToLook { changed, gone })| {
                 let rules = self.rules_resting_on(node);
                 StaleNode {
                     node: design.shown(node).to_string(),
+                    itself: compared.lags(node) && !compared.settles(node)
+                        || changed.is_empty() && gone.is_empty(),
                     changed,
                     gone,
                     rule_names: (rules.iter())
