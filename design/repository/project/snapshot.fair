@@ -4,6 +4,7 @@ use std.observed { fact, observed }
 use std.sets
 use std.strings { ends_with }
 use language.base { BlobId, DesignFile, Failure, NodeKey, RepoPath, TextFile, TreeId }
+use language.ties { ConfirmedTable }
 
 section files_at_a_revision
 
@@ -63,11 +64,17 @@ pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where 
       lookup(base.files, ids_path),
       lookup(theirs.files, ids_path)
     ),
+    self.confirmations_merged(base, theirs),
     git_merge(self.tree, base.tree, theirs.tree)
+  )
+  op confirmations_merged(self, base: Snapshot, theirs: Snapshot) → ConfirmedMerge = confirmed_rows(
+    lookup(self.files, confirmed_path),
+    lookup(base.files, confirmed_path),
+    lookup(theirs.files, confirmed_path)
   )
   pub op replayed(self, base: Snapshot, theirs: Snapshot) → TreeEdit ∪ UntakenWrite = taken(
     self,
-    changed_whole(base, theirs),
+    with_confirmations(changed_whole(base, theirs), self.confirmations_merged(base, theirs)),
     Tables.read
   )
     rule replayed_takes_their_file_over_a_change_of_ours must then (
@@ -76,10 +83,24 @@ pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where 
         ∀ path ∈ RepoPath
         · (
           ¬ is_design_text(path)
-          ∧ path ≠ ties_path
+          ∧ path ∉ { ties_path, confirmed_path }
           ∧ lookup(theirs.files, path) ≠ lookup(base.files, path)
           ⇒ lookup(self.with(edit).files, path) = lookup(theirs.files, path)
         )
+      )
+      | _ → true
+    )
+    rule replayed_keeps_what_each_side_confirmed must then (
+      match (result, self.confirmations_merged(base, theirs))
+      | (@edit ∈ TreeEdit, ConfirmedMerge.rows { @table }) → (
+        lookup(edit.puts, confirmed_path) = stored(table)
+      )
+      | _ → true
+    )
+    rule replayed_leaves_a_table_only_these_files_changed must then (
+      match (result, self.confirmations_merged(base, theirs))
+      | (@edit ∈ TreeEdit, ConfirmedMerge.same) → (
+        confirmed_path ∉ sets.keys(edit.puts) ∪ edit.removes
       )
       | _ → true
     )
@@ -281,6 +302,42 @@ fn ties_merged(ours: BlobId?, base: BlobId?, theirs: BlobId?) → TiesMerge = (
     ∧ (match result | TiesMerge.newer { @table } → table = as_printed(theirs) | _ → true)
   )
 
+enum ConfirmedMerge = same | rows { table: ConfirmedTable } | unread
+fn confirmations(blob: BlobId?) → ConfirmedTable? ∈ ConfirmedTable?
+fn stored(table: ConfirmedTable) → BlobId ∈ BlobId
+fn confirmed_rows(ours: BlobId?, base: BlobId?, theirs: BlobId?) → ConfirmedMerge = (
+  match (theirs ∈ { base, ours }, confirmations(ours), confirmations(base), confirmations(theirs))
+  | (true, _, _, _) → ConfirmedMerge.same
+  | (_, @own, @was, @other) when own ≠ none ∧ was ≠ none ∧ other ≠ none → (
+    match own.merged(was, other) | (@table, _) → ConfirmedMerge.rows { table }
+  )
+  | _ → ConfirmedMerge.unread
+)
+  rule r_a_side_that_recorded_a_comparison_is_never_dropped_unread must then (
+    result = ConfirmedMerge.same ⇔ theirs ∈ { base, ours }
+  )
+fn with_confirmations(edit: TreeEdit, merged: ConfirmedMerge) → TreeEdit ∈ TreeEdit where (
+  (
+    match merged
+    | ConfirmedMerge.rows { @table } → lookup(self.puts, confirmed_path) = stored(table)
+    | ConfirmedMerge.same → confirmed_path ∉ sets.keys(self.puts) ∪ self.removes
+    | ConfirmedMerge.unread → (
+      lookup(self.puts, confirmed_path) = lookup(edit.puts, confirmed_path)
+      ∧ (confirmed_path ∈ self.removes ⇔ confirmed_path ∈ edit.removes)
+    )
+  )
+  ∧ (
+    ∀ path ∈ RepoPath
+    · (
+      path ≠ confirmed_path
+      ⇒ (
+        lookup(self.puts, path) = lookup(edit.puts, path)
+        ∧ (path ∈ self.removes ⇔ path ∈ edit.removes)
+      )
+    )
+  )
+)
+
 pub enum Unmerged = conflicts { paths: set[RepoPath] } | untaken { why: UntakenWrite }
 fn unmerged_paths(why: Unmerged) → set[RepoPath]
   | Unmerged.conflicts { @paths } → paths
@@ -288,6 +345,7 @@ fn unmerged_paths(why: Unmerged) → set[RepoPath]
   | Unmerged.untaken { why = UntakenWrite.table { @path } } → { path }
 const ties_path: RepoPath = table_path(DesignFile.ties)
 const ids_path: RepoPath = table_path(DesignFile.text_file { file = TextFile.ids })
+const confirmed_path: RepoPath = RepoPath { steps = "design/meta/confirmed.tsv" }
 record GitMerge { edit: TreeEdit, clashes: set[RepoPath] } where (
   ties_path ∉ sets.keys(edit.puts) ∪ edit.removes
 )
@@ -317,9 +375,7 @@ fn renamed(ours: TreeId, base: TreeId, theirs: TreeId) → set[RepoPath] ∈ set
     ∨ (lookup(files_in(base), path) = none) ≠ (lookup(files_in(theirs), path) = none)
   )
 )
-fn merges_as_rows(path: RepoPath) → bool = (
-  path = ties_path ∨ path = table_path(DesignFile.text_file { file = TextFile.ids })
-)
+pub fn merges_as_rows(path: RepoPath) → bool = path ∈ { ties_path, ids_path, confirmed_path }
 fn with_tables(edit: TreeEdit, ties: TiesMerge, ids: BlobId?) → TreeEdit ∈ TreeEdit where (
   (
     match ties
@@ -332,7 +388,7 @@ fn with_tables(edit: TreeEdit, ties: TiesMerge, ids: BlobId?) → TreeEdit ∈ T
   ∧ (
     ∀ path ∈ RepoPath
     · (
-      ¬ merges_as_rows(path)
+      path ∉ { ties_path, ids_path }
       ⇒ (
         lookup(self.puts, path) = lookup(edit.puts, path)
         ∧ (path ∈ self.removes ⇔ path ∈ edit.removes)
@@ -340,20 +396,40 @@ fn with_tables(edit: TreeEdit, ties: TiesMerge, ids: BlobId?) → TreeEdit ∈ T
     )
   )
 )
-fn merge_trees(ours: Snapshot, ties: TiesMerge, ids: BlobId?, git: GitMerge) → (
-  TreeEdit ∪ Unmerged
-) = (
-  match (each path ∈ git.clashes where ¬ merges_as_rows(path) · path) ∪ ties_conflict(ties)
+fn merge_trees(
+  ours: Snapshot,
+  ties: TiesMerge,
+  ids: BlobId?,
+  confirmed: ConfirmedMerge,
+  git: GitMerge
+) → TreeEdit ∪ Unmerged = (
+  match (
+    (each path ∈ git.clashes where ¬ merges_as_rows(path) · path)
+    ∪ ties_conflict(ties)
+    ∪ confirmed_conflict(confirmed)
+  )
   | @paths when paths = {} → (
     match taken(ours, git.edit, Tables.read)
     | @why ∈ UntakenWrite → Unmerged.untaken { why }
-    | @edit ∈ TreeEdit → with_tables(edit, ties, ids)
+    | @edit ∈ TreeEdit → with_confirmations(with_tables(edit, ties, ids), confirmed)
   )
   | @paths → Unmerged.conflicts { paths }
 )
   rule r_a_clash_is_left_to_a_person must then (
     result ∈ TreeEdit
-    ⇒ (∀ path ∈ git.clashes · merges_as_rows(path)) ∧ ties ∉ { TiesMerge.met, TiesMerge.unresolved }
+    ⇒ (
+      (∀ path ∈ git.clashes · merges_as_rows(path))
+      ∧ ties ∉ { TiesMerge.met, TiesMerge.unresolved }
+      ∧ confirmed ≠ ConfirmedMerge.unread
+    )
+  )
+  rule r_what_either_side_confirmed_reaches_the_tree must then (
+    match (result, confirmed)
+    | (@edit ∈ TreeEdit, ConfirmedMerge.rows { @table }) → (
+      lookup(edit.puts, confirmed_path) = stored(table)
+    )
+    | (@edit ∈ TreeEdit, _) → confirmed_path ∉ sets.keys(edit.puts) ∪ edit.removes
+    | _ → true
   )
   rule r_both_sides_rows_reach_the_tree must then (
     match result
@@ -392,8 +468,9 @@ fn merge_trees(ours: Snapshot, ties: TiesMerge, ids: BlobId?, git: GitMerge) →
     | _ → true
   )
   rule r_a_clash_of_a_tables_lines_alone_is_no_conflict must then (
-    git.clashes ⊆ { ties_path }
+    git.clashes ⊆ { ties_path, ids_path, confirmed_path }
     ∧ ties ∉ { TiesMerge.met, TiesMerge.unresolved }
+    ∧ confirmed ≠ ConfirmedMerge.unread
     ∧ taken(ours, git.edit, Tables.read) ∈ TreeEdit
     ⇒ result ∈ TreeEdit
   )
@@ -403,3 +480,6 @@ fn merge_trees(ours: Snapshot, ties: TiesMerge, ids: BlobId?, git: GitMerge) →
 fn ties_conflict(ties: TiesMerge) → set[RepoPath]
   | { TiesMerge.met, TiesMerge.unresolved } → { ties_path }
   | _ → {}
+fn confirmed_conflict(confirmed: ConfirmedMerge) → set[RepoPath] = (
+  match confirmed | ConfirmedMerge.unread → { confirmed_path } | _ → {}
+)
