@@ -1,6 +1,6 @@
 [package]
 name = "fair-target-verify"
-description = "The unified verification target (deliver.verify): TLA+ model checking, concrete vectors, negative invariants, call/dependency boundaries, surface/opacity and hygiene checks, world probes, and runnable conformance adapters"
+description = "The unified verification target (deliver.verify): concrete vectors, negative invariants, call/dependency boundaries, surface/opacity and hygiene checks, world probes, and runnable conformance adapters"
 license = "AGPL-3.0-or-later"
 version.workspace = true
 edition.workspace = true
@@ -15,15 +15,15 @@ fair-accept = { path = "../fair-accept" }
 fair-base = { workspace = true }
 # Language-agnostic source reading for call-boundary verification and code signatures.
 fair-code = { path = "../../code/fair-code" }
-# Deterministic text printing and reading for lowered .tla and .cfg specs.
+# Deterministic text printing and reading for the suites and the traces.
 fair-form = { workspace = true }
-# Bounded process execution for optional TLC oracle verification and file emission.
+# Files on disk: the suites it emits and the outputs of its adapters.
 fair-os = { workspace = true }
 # First-class verifies and carries tie rows.
 fair-ties = { path = "../../code/fair-ties" }
 # Design machine specifications and deliverable kind declarations.
 fair-lang = { workspace = true }
-# Deterministic TLA+ lowering, explicit-state BFS/TLC model checking, JSONL traces, and TOML probes.
+# JSONL traces held to the design, and TOML probes.
 fair-model = { workspace = true }
 # Layer contract implemented by the model target.
 fair-layer = { path = "../fair-layer" }

@@ -391,32 +391,27 @@ pub(crate) enum DesignOp {
         #[arg(long = "crate")]
         crate_filter: Option<String>,
     },
-    /// Check state machines, traces and probes.
+    /// Hold recorded steps and probes to the design. `check` judges its state machines.
     ///
-    /// Exits non-zero when there is nothing to verify: a design with no
-    /// state machine and neither `--probes` nor `--emit`, a trace file with
-    /// no event, or no probe in the folders `--probes` reads.
+    /// Exits non-zero when there is nothing to verify: no option that asks
+    /// for something, a design with no state machine for `--traces` or
+    /// `--witnesses`, a trace file with no event, or no probe in the folders
+    /// `--probes` reads.
     Verify {
         /// The project's design folder.
         dir: PathBuf,
-        /// Optional output directory where lowered `.tla` and `.cfg` files are written.
+        /// Write the suites derived from the design into this directory: `obligations.jsonl`, `vectors.jsonl`, `negative.jsonl` and `boundaries.tsv`.
         #[arg(long)]
         emit: Option<PathBuf>,
-        /// Optional JSONL execution trace file to verify against the lowered state machines.
+        /// Hold the steps of this JSONL trace file to the state machines.
         #[arg(long)]
         traces: Option<PathBuf>,
-        /// Optional output file where edge-covering `# fair-trace 1` witness traces are written.
+        /// Write `# fair-trace 1` traces that together take every transition into this file. Fails where no run is found to take one, and names it.
         #[arg(long)]
         witnesses: Option<PathBuf>,
         /// Fail when `--traces` or `--probes` leaves any covered state, transition, or observed node uncovered. Needs one of them.
         #[arg(long)]
         require_coverage: bool,
-        /// Run multi-machine product composition check over interacting machines (bounded BFS).
-        #[arg(long)]
-        product: bool,
-        /// Also invoke official TLC as an oracle. Fails where it is not on PATH.
-        #[arg(long)]
-        tlc: bool,
         /// Run each deliver.verify folder's probes and require its observed nodes to be grounded.
         /// Without declarations, read `<design>/../verify/probes`.
         #[arg(long)]

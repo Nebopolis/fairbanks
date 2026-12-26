@@ -235,40 +235,34 @@ When git has already left a conflict of lines, run `fairbanks merge setup` and t
 > [!NOTE]
 > The merge button and the merge queue of GitHub run no driver. Merge the main branch into yours on your machine first, so that GitHub has no table left to merge.
 
-## Verify machines, traces and probes
+## Verify traces and probes
 
-Use `fairbanks design verify DIR` when a design has a state machine and you want more than `check design` gives. It explores every state of the machine, and it holds a recorded trace of the real program against it.
+`fairbanks check design` checks the state machines of a design. Use `fairbanks design verify DIR` to compare the design with the real program and the real world. It holds a recorded trace of the program to the machines, and it runs probes.
 
 ```console
 $ fairbanks design verify design --traces verify/traces/todo.jsonl
-[builtin-bfs] item_lifecycle: passed (5 states, 25 transitions, diameter 2)
 [trace] item_lifecycle: no trace covers the transition `active --[item_event.block]--> blocked`
 ...
 [trace] verify/traces/todo.jsonl: no mismatch, but not all is checked (10 events, states 3/5, transitions 4/25)
-[trace] item_lifecycle: not checked at 4 steps: a guard may hold a condition the model does not read
+[trace] item_lifecycle: not checked at 9 steps: the trace leaves out `blocker`
 ...
-[trace] item_lifecycle: not checked at 9 steps: the model holds no values of `title`
+[trace] item_lifecycle: not checked at 9 steps: a trace has no way to record `finished`
   item_lifecycle: states 3/5, transitions 4/25
-checked 1 machines in 4 .fair files
 ```
 
-`conformant` in the line of the trace file means that the check judged the whole trace and found no mismatch. `no mismatch, but not all is checked` means that some steps hold something the check could not judge. A `not checked` line names each such thing. It does not fail the command, so read these lines before you rely on a trace.
-
-A `gap` line of a machine names what its search did not reach or did not decide. The search does not decide a finding that it meets only through a guard, an update or a record's `where` that the model does not read whole. That does not fail the command either, and `check design` decides the rule.
+`conformant` in the line of the trace file means that the check judged the whole trace and found no mismatch. `no mismatch, but not all is checked` means that the trace leaves out values that a step reads or writes, and that the design allows the step for some value of them. A `not checked` line names each such value. It does not fail the command, so read these lines before you rely on a trace.
 
 | Option | Meaning |
 |---|---|
-| `--traces <FILE>` | Checks a JSONL execution trace against the machines. |
+| `--traces <FILE>` | Holds the steps of a JSONL execution trace to the machines. |
 | `--require-coverage` | Fails when a trace or a probe leaves something uncovered. Without it, missing coverage passes. Needs `--traces` or `--probes`. |
-| `--product` | Checks machines that interact as one combined machine. Fails when the search reaches its limit of 50,000 joint states. |
-| `--tlc` | Also runs the TLC model checker. Fails when `tlc` is not on your `PATH`. |
-| `--emit <DIR>` | Writes the machines as `.tla` and `.cfg` files, with `obligations.jsonl`, `vectors.jsonl`, `negative.jsonl` and `boundaries.tsv`. |
-| `--witnesses <FILE>` | Writes traces that cover the machines' transitions. |
+| `--emit <DIR>` | Writes what the design asks of its code: `obligations.jsonl`, `vectors.jsonl`, `negative.jsonl` and `boundaries.tsv`. |
+| `--witnesses <FILE>` | Writes traces that together take each transition. Fails when no run is found to take one, and names it. |
 | `--probes` | Runs the commands that test what the design says of the outside world, from each `deliver.verify` folder. With none declared, it reads `verify/probes` beside the design folder. |
 | `--probes-dir <DIR>` | Runs the `*.toml` probes of this one folder instead. |
 | `--write-probes` | Runs the probes and writes what they observed into the design's `meta/probes.tsv` and `meta/sizes.tsv`. |
 
-The command fails when it finds no state machine, no event in the trace file or no probe to run. With `--probes` or `--emit` alone, it needs no machine.
+The command needs at least one of `--traces`, `--witnesses`, `--emit` and the probe options. It fails when it finds no event in the trace file, no probe to run, or no state machine for `--traces` or `--witnesses`.
 
 ## Lift Rust code into a design
 
@@ -371,7 +365,6 @@ Some commands print what they have and still exit 1, because the answer is not w
 | `fairbanks design fmt` | It cannot tell which id a node has. It names the node and the ids. Run `fairbanks design settle DIR NODE ROW` for that node. |
 | `fairbanks design surface`, `fairbanks design audit` | A design file does not read. |
 | `fairbanks design reach`, `fairbanks design compare` | An edit you gave is refused. |
-| `fairbanks design verify --product` | The search stopped at its limit of 50,000 joint states. |
 
 A check that could not finish says what happened. You do not know yet whether the tree is good:
 

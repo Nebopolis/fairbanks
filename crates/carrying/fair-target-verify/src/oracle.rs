@@ -1,26 +1,26 @@
 //! Layer 1 (`oracle`) of the unified bidirectional verification leg (`deliver.verify`):
 //!
 //! - Downward (`Direction::Carry`): 100% deterministic `Steps::transform` (zero LLM)
-//!   lowering `.tla`/`.cfg` specs, writing `verifies` ties, and validating `vectors.jsonl`
+//!   writing the derived suites and their `verifies` ties, and validating `vectors.jsonl`
 //!   against `Design::eval_expr_in`.
 //! - Upward (`Direction::Back`): LLM carries human edits to verification artifacts
 //!   (`vectors.jsonl`, `negative.jsonl`, `boundaries.tsv`, or traces) back to `.fair`
-//!   via `verifies` ties, gated by deterministic `Layer::accept` (`BuiltinChecker` +
-//!   `fair-interp` re-evaluation).
-//! - Whole-design `check`: runs `BuiltinChecker`, `.tla`/`.cfg` staleness, `vectors.jsonl`
-//!   oracle evaluation, `boundaries.tsv` static `fair-code` checks, and `verifies` tie
-//!   completeness (`VerifyDangling` / `VerifyUncovered`).
+//!   via `verifies` ties, gated by deterministic `Layer::accept` (the design's own check of
+//!   each covered machine + `fair-interp` re-evaluation).
+//! - Whole-design `check`: runs `vectors.jsonl` oracle evaluation, `boundaries.tsv` static
+//!   `fair-code` checks, and `verifies` tie completeness (`VerifyDangling` / `VerifyUncovered`).
+//!   What a machine of the design does wrong is the design check's own finding.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
 
 use fair_base::{
-    Cell, CitedText, FilesAs as _, InDeliverable, NodeKey, PartKey, RepoDir, RepoEntry, RepoPath,
-    RowKey, StatedFinding, StatedSubject, Tier, Word,
+    Cell, CitedText, FilesAs as _, InDeliverable, NodeKey, NodePath, PartKey, RepoDir, RepoEntry,
+    RepoPath, RowKey, StatedFinding, StatedSubject, Tier, Word,
 };
 use fair_code::ItemKey;
 use fair_lang::{
-    Covering, DeliverableOf, Design, DesignFiles, FindingCites, LayerName, NodeName, PlainFolder,
+    Covering, DeliverableOf, Design, DesignFiles, FindingCites, FindingKey, LayerName, PlainFolder,
 };
 use fair_layer::{
     Accepting, BriefText, Direction, Findings, Layer, LayerError, LayerFacts, Offered, OrderFacts,
@@ -41,10 +41,9 @@ use crate::target::{
     VerifyFinding, VerifyShape, resolve_node_ref, shape_of, transitive_folder_nodes,
 };
 use crate::verdict::{
-    VerifyVerdict, back_disagreement_verdict, obligation_verdict, outcome_verdicts,
-    unheld_tie_verdict, verify_dangling_verdict, verify_uncovered_verdict,
+    VerifyVerdict, back_disagreement_verdict, obligation_verdict, unheld_tie_verdict,
+    verify_dangling_verdict, verify_uncovered_verdict,
 };
-use crate::{BuiltinChecker, ModelChecker as _, lower_machine};
 
 /// Deterministic transform for `oracle` downward carries (`Direction::Carry`).
 struct OracleCarryTransform;
@@ -67,21 +66,6 @@ impl Transform<VerifyShape> for OracleCarryTransform {
         };
         let stale: BTreeSet<&UnitKey> = task.facts().stale.iter().collect();
         let write_all = stale.is_empty();
-
-        for machine in &shape.machines {
-            let unit_key = machine.unit_key();
-            if !write_all && !stale.contains(&unit_key) {
-                continue;
-            }
-            let tla_path = shape.tla_path(&machine.lowered.module_name);
-            let cfg_path = shape.cfg_path(&machine.lowered.module_name);
-            out.write(tla_path.clone(), &PlainText(machine.lowered.tla.clone()))?;
-            out.write(cfg_path, &PlainText(machine.lowered.cfg.clone()))?;
-
-            if let Some(in_deliv) = InDeliverable::within(&shape.folder, &tla_path) {
-                tie_verifies_or_refuse(out, machine.key, &in_deliv, None, None)?;
-            }
-        }
 
         let over = task.over();
         let design = over.design();
@@ -282,21 +266,6 @@ impl Layer for OracleLayer {
         let design = over.design();
         let deliv = Some(over.deliverable());
 
-        for machine in &shape.machines {
-            let key = machine.unit_key();
-            let u = units.unit(key);
-            u.read(PartKey::Section(machine.key), PartRead::Content);
-            for &node in &machine.nodes {
-                u.read(PartKey::Section(node), PartRead::Content);
-            }
-            u.write(RepoEntry::File(
-                shape.tla_path(&machine.lowered.module_name),
-            ));
-            u.write(RepoEntry::File(
-                shape.cfg_path(&machine.lowered.module_name),
-            ));
-        }
-
         if shape.vectors_path.is_some() || !derived.vectors.is_empty() {
             let u = units.unit(vectors_unit_key());
             let mut seed_nodes = Vec::new();
@@ -439,28 +408,12 @@ impl Layer for OracleLayer {
         let offered_files = DesignFiles::read_from(offered.files(), &design_dir)?;
         let offered_design = Design::load(over.design().std(), offered_files);
 
-        // 1. Check every covered machine in the offered design with BuiltinChecker.
-        let offered_machines = offered_design.machines();
+        // 1. Ask the design's check of every covered machine in the offered design.
         for machine in &shape.machines {
-            let Ok(name) = machine.lowered.source_name.parse::<NodeName>() else {
-                continue;
-            };
-            let Some(spec) = offered_machines
-                .iter()
-                .find(|m| m.name.to_string() == name.to_string())
-            else {
-                continue;
-            };
-            let lowered = lower_machine(spec);
-            let outcome = BuiltinChecker.check(&lowered);
-            for verdict in outcome_verdicts(&lowered, &outcome) {
-                // A gap in the tool is the design check's to state, and no row of this result.
-                if !verdict.finding.declared().weigh(None).fails() {
-                    continue;
-                }
+            let name = &machine.spec.name;
+            for found in breaks_at(over.design(), &offered_design, name) {
                 let msg = back_disagreement_verdict(format!(
-                    "updated `.fair` fails model check for `{}`: {verdict}",
-                    lowered.source_name
+                    "updated `.fair` fails its check at machine `{name}`: {found}"
                 ))
                 .to_string();
                 out.refuse(CitedText::<FindingCites>::text(CitedText::new(), &msg));
@@ -506,32 +459,8 @@ impl Layer for OracleLayer {
         shape: &VerifyShape,
         found: &mut Findings,
     ) -> Result<(), LayerError> {
-        // 1. Explicit-state model checking of every covered machine.
-        for machine in &shape.machines {
-            let outcome = BuiltinChecker.check(&machine.lowered);
-            machine.state(outcome_verdicts(&machine.lowered, &outcome), found);
-
-            // Check `.tla` and `.cfg` freshness when files exist on disk in a non-ephemeral folder.
-            if !shape.ephemeral {
-                check_checked_in_spec(
-                    over,
-                    &shape.tla_path(&machine.lowered.module_name),
-                    &machine.lowered.tla,
-                    &machine.at,
-                    found,
-                )?;
-                check_checked_in_spec(
-                    over,
-                    &shape.cfg_path(&machine.lowered.module_name),
-                    &machine.lowered.cfg,
-                    &machine.at,
-                    found,
-                )?;
-            }
-        }
-
-        // 1b. Deterministically generated suite freshness checks (`obligations.jsonl`,
-        //     `vectors.jsonl`, `negative.jsonl`, `boundaries.tsv`) when present on disk.
+        // 1. Deterministically generated suite freshness checks (`obligations.jsonl`,
+        //    `vectors.jsonl`, `negative.jsonl`, `boundaries.tsv`) when present on disk.
         if let Some(derived) = &shape.derived {
             check_generated_suite_freshness(over, shape, derived, found)?;
         }
@@ -606,14 +535,14 @@ impl Layer for OracleLayer {
 }
 
 impl RunsTasks<VerifyShape> for OracleLayer {
-    /// Emits `Token::Oracle` for pre-`bodies` oracle suites (`machines`, `vectors`, `negative`,
+    /// Emits `Token::Oracle` for pre-`bodies` oracle suites (`vectors`, `negative`,
     /// `obligations`) so `deliver.code` `bodies` tasks wait for fresh specifications, while
     /// ordering `boundaries` after `bodies` (`Token::Part`) so `std.restrict` symbol rules see
     /// the freshly landed `carries` ties on the same pass.
     fn order(
         &self,
         over: &Over<'_>,
-        shape: &VerifyShape,
+        _: &VerifyShape,
         facts: &OrderFacts<'_>,
     ) -> Result<BTreeMap<UnitKey, Reads>, LayerError> {
         let mut out = BTreeMap::new();
@@ -628,8 +557,6 @@ impl RunsTasks<VerifyShape> for OracleLayer {
             .map(|node| Token::Part(PartKey::Section(node.key)))
             .collect();
         let boundaries_key = boundaries_unit_key();
-        let machine_by_key: BTreeMap<UnitKey, _> =
-            shape.machines.iter().map(|m| (m.unit_key(), m)).collect();
         for unit in facts.units {
             if unit == &boundaries_key {
                 if !all_covered_parts.is_empty() {
@@ -643,20 +570,11 @@ impl RunsTasks<VerifyShape> for OracleLayer {
                 }
                 continue;
             }
-            let gives = if let Some(machine) = machine_by_key.get(unit) {
-                let mut set = BTreeSet::from([Token::Oracle(PartKey::Section(machine.key))]);
-                for &node in &machine.nodes {
-                    set.insert(Token::Oracle(PartKey::Section(node)));
-                }
-                set
-            } else {
-                all_covered_oracle.clone()
-            };
-            if !gives.is_empty() {
+            if !all_covered_oracle.is_empty() {
                 out.insert(
                     unit.clone(),
                     Reads {
-                        gives,
+                        gives: all_covered_oracle.clone(),
                         needs: BTreeSet::new(),
                     },
                 );
@@ -825,16 +743,6 @@ fn check_verifies_ties(
     if !enforce_coverage {
         return Ok(());
     }
-    for machine in &shape.machines {
-        if !tied_nodes.contains(&machine.key) {
-            let verdict = verify_uncovered_verdict(format!(
-                "covered machine `{}` has no `verifies` tie row",
-                machine.lowered.source_name
-            ))
-            .with_subject(format!("uncovered:machine:{}", machine.lowered.source_name));
-            machine.state([verdict], found);
-        }
-    }
     for spec in &shape.vectors {
         if let Some(node) = resolve_node_ref(design, &spec.node)
             && !tied_nodes.contains(&node)
@@ -927,7 +835,7 @@ fn check_generated_suite_freshness(
                 &VerifyVerdict::from_parts(
                     VerifyFinding::Stale,
                     format!(
-                        "checked-in `{path}` has drifted from deterministic `.fair` lowering; run `design verify --emit`"
+                        "checked-in `{path}` has drifted from what the design derives; run `design verify --emit`"
                     ),
                 )
                 .with_subject(format!("stale:{path}")),
@@ -937,33 +845,27 @@ fn check_generated_suite_freshness(
     Ok(())
 }
 
-/// Checks whether an already-checked-in `.tla` or `.cfg` file matches `expected`.
-fn check_checked_in_spec(
-    over: &Over<'_>,
-    path: &RepoPath,
-    expected: &str,
-    at: &fair_base::Located,
-    found: &mut Findings,
-) -> Result<(), LayerError> {
-    let Some(PlainText(actual)) = over
-        .files()
-        .read_as::<PlainText>(path)?
-        .present()
-        .ok()
-        .flatten()
-    else {
-        return Ok(());
-    };
-    if actual != expected {
-        let msg = format!("checked-in `{path}` has drifted from deterministic `.fair` lowering");
-        found.finding_at_on(
-            VerifyFinding::Stale.declared(),
-            at,
-            StatedSubject::row(verdict_row_key(&format!("stale:{path}"))),
-            fair_base::said!(msg.as_str()),
-        );
+/// Each finding the design's check of the machine `name`, and of what it reads, fails on in
+/// `offered` and not in `before`.
+fn breaks_at(before: &Design, offered: &Design, name: &NodePath) -> Vec<String> {
+    let mut found = failing_at(offered, name);
+    if !found.is_empty() {
+        let had = failing_at(before, name);
+        found.retain(|key, _| !had.contains_key(key));
     }
-    Ok(())
+    found.into_values().collect()
+}
+
+/// Each finding the design's check of the machine `name` of `design`, and of what it reads, fails
+/// on, by its key with no line.
+fn failing_at(design: &Design, name: &NodePath) -> BTreeMap<FindingKey, String> {
+    let Ok(scoped) = design.check_on(name, Vec::new()).scope(name) else {
+        return BTreeMap::new();
+    };
+    (scoped.findings.iter())
+        .filter(|found| found.severity().fails())
+        .map(|found| (found.key().without_line(), found.unplaced()))
+        .collect()
 }
 
 struct VerdictKey<'a>(&'a str);
@@ -997,4 +899,24 @@ pub(crate) fn emit_verdict(found: &mut Findings, verdict: &VerifyVerdict) {
 #[must_use]
 pub(crate) fn oracle_layer_name() -> LayerName {
     ORACLE_LAYER
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::door::{door, door_with, machine_of};
+
+    #[test]
+    fn a_change_that_leaves_a_machine_no_way_on_is_refused_with_what_the_check_finds() {
+        let name = machine_of(&door()).name;
+        let stuck = door_with(" terminal locked", "");
+        let found = breaks_at(&door(), &stuck, &name);
+        assert!(
+            matches!(found.as_slice(), [one] if one.contains("locked")),
+            "{found:?}"
+        );
+        // What failed before the change is no fault of it.
+        assert_eq!(breaks_at(&stuck, &stuck, &name), Vec::<String>::new());
+        assert_eq!(breaks_at(&stuck, &door(), &name), Vec::<String>::new());
+    }
 }

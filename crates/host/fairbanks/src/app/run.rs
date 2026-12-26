@@ -225,8 +225,6 @@ fn run_design(op: DesignOp) -> Result<bool, Error> {
             traces,
             witnesses,
             require_coverage,
-            product,
-            tlc,
             probes,
             probes_dir,
             write_probes,
@@ -237,8 +235,6 @@ fn run_design(op: DesignOp) -> Result<bool, Error> {
                 traces: traces.as_deref(),
                 witnesses: witnesses.as_deref(),
                 require_coverage,
-                product,
-                use_tlc: tlc,
                 probes: (probes || probes_dir.is_some() || write_probes).then_some(
                     design::ProbeOptions {
                         dir: probes_dir.as_deref(),
