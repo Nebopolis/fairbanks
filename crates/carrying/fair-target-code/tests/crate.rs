@@ -244,7 +244,7 @@ fn a_crate_folder_with_files_and_no_manifest_is_a_warning() {
     let read = folder(&dir, &opening);
     with_stage(&in_use, read.at().expect("reads"), "bodies", |stage, at| {
         let stated = stage.findings().expect("the check");
-        let checked = at.design().check(None, stated);
+        let checked = at.design().check(stated);
         let codes: Vec<String> = (checked.findings().iter())
             .map(|finding| finding.key().code.to_string())
             .collect();
@@ -273,7 +273,7 @@ secret = { version = \"1\", registry = \"corp\" }
     let read = folder(&dir, &opening);
     with_stage(&in_use, read.at().expect("reads"), "bodies", |stage, at| {
         let stated = stage.findings().expect("the check");
-        let checked = at.design().check(None, stated);
+        let checked = at.design().check(stated);
         let codes: Vec<String> = (checked.findings().iter())
             .map(|finding| finding.key().code.to_string())
             .collect();
@@ -321,7 +321,7 @@ ext-lib = { version = \"1\", registry = \"corp\" }
     let read = folder(&dir, &opening);
     with_stage(&in_use, read.at().expect("reads"), "bodies", |stage, at| {
         let stated = stage.findings().expect("the check");
-        let checked = at.design().check(None, stated);
+        let checked = at.design().check(stated);
         let codes: Vec<String> = (checked.findings().iter())
             .map(|finding| finding.key().code.to_string())
             .collect();
@@ -343,7 +343,7 @@ fn a_malformed_manifest_is_a_finding_and_fails_derive() {
     let read = folder(&dir, &opening);
     with_stage(&in_use, read.at().expect("reads"), "bodies", |stage, at| {
         let stated = stage.findings().expect("the check");
-        let checked = at.design().check(None, stated);
+        let checked = at.design().check(stated);
         let codes: Vec<String> = (checked.findings().iter())
             .map(|finding| finding.key().code.to_string())
             .collect();
@@ -1027,7 +1027,7 @@ fn bodies_accept_and_check_catch_a_skeleton_const_missing_from_code() {
     let read = folder(&dir, &opening);
     with_stage(&in_use, read.at().expect("reads"), "bodies", |stage, at| {
         let stated = stage.findings().expect("check");
-        let checked = at.design().check(None, stated);
+        let checked = at.design().check(stated);
         let findings: Vec<(String, String)> = (checked.findings().iter())
             .map(|f| {
                 (
@@ -1080,7 +1080,7 @@ fn bodies_accept_and_check_catch_a_skeleton_const_missing_from_code() {
     let read = folder(&dir, &opening);
     with_stage(&in_use, read.at().expect("reads"), "bodies", |stage, at| {
         let stated = stage.findings().expect("check");
-        let checked = at.design().check(None, stated);
+        let checked = at.design().check(stated);
         let codes: Vec<String> = (checked.findings().iter())
             .map(|f| f.key().code.to_string())
             .collect();
@@ -2781,7 +2781,7 @@ fn a_none_row_of_a_check_checks_clean_and_plans_nothing() {
             stated.extend(stage.findings().expect("stage findings"));
         }
     }
-    let checked = revision.at().design().check(None, stated);
+    let checked = revision.at().design().check(stated);
     assert!(
         (checked.findings().iter()).all(|found| !found.severity().fails()),
         "expected clean check, got: {:?}",
@@ -3100,7 +3100,7 @@ fn deliver_code_validates_lang_enum_and_rust_params() {
     );
     let read = folder(&dir, &opening);
     let at = read.at().expect("reads");
-    let checked = at.design().check(None, Vec::new());
+    let checked = at.design().check(Vec::new());
     assert!(
         checked.findings().is_empty(),
         "valid deliver.code must have no design findings: {:?}",
@@ -3108,7 +3108,7 @@ fn deliver_code_validates_lang_enum_and_rust_params() {
     );
     with_stage(&in_use, at, "bodies", |stage, at| {
         let stated = stage.findings().expect("the check");
-        let checked = at.design().check(None, stated);
+        let checked = at.design().check(stated);
         let codes: Vec<String> = (checked.findings().iter())
             .map(|finding| finding.key().code.to_string())
             .collect();
@@ -3142,7 +3142,7 @@ fn deliver_code_validates_lang_enum_and_rust_params() {
     );
     let bad_lang_read = folder(&bad_lang_dir, &opening);
     let bad_lang_at = bad_lang_read.at().expect("reads");
-    let bad_lang_checked = bad_lang_at.design().check(None, Vec::new());
+    let bad_lang_checked = bad_lang_at.design().check(Vec::new());
     assert!(
         !bad_lang_checked.findings().is_empty(),
         "unimplemented lang variant must fail design check"
@@ -3162,7 +3162,7 @@ fn deliver_code_validates_lang_enum_and_rust_params() {
         "bodies",
         |stage, at| {
             let stated = stage.findings().expect("the check");
-            let checked = at.design().check(None, stated);
+            let checked = at.design().check(stated);
             let codes: Vec<String> = (checked.findings().iter())
                 .map(|finding| finding.key().code.to_string())
                 .collect();
@@ -3268,7 +3268,7 @@ fn covering_code_deliverables_split_conceptual_folder_across_packages() {
             stated.extend(stage.findings().expect("findings"));
         }
     }
-    let checked = design.check(None, stated);
+    let checked = design.check(stated);
     let errors: Vec<String> = (checked.findings().iter())
         .map(ToString::to_string)
         .collect();
@@ -3450,7 +3450,7 @@ fn duplicate_carry_for_imported_node_is_flagged() {
     let rendered: Vec<String> = revision
         .at()
         .design()
-        .check(None, consumer_bodies.findings().expect("findings"))
+        .check(consumer_bodies.findings().expect("findings"))
         .findings()
         .iter()
         .map(ToString::to_string)
@@ -3476,7 +3476,7 @@ fn duplicate_carry_for_imported_node_is_flagged() {
     let rendered: Vec<String> = revision
         .at()
         .design()
-        .check(None, consumer_bodies.findings().expect("findings"))
+        .check(consumer_bodies.findings().expect("findings"))
         .findings()
         .iter()
         .map(ToString::to_string)
@@ -3555,7 +3555,7 @@ fn an_impl_of_another_packages_trait_carries_its_op_beside_the_trait() {
             .find(|stage| stage.stage().deliverable == consumer)
             .expect("the consumer's bodies");
         let stated = bodies.findings().expect("findings");
-        let checked = revision.at().design().check(None, stated);
+        let checked = revision.at().design().check(stated);
         let found = (checked.findings().iter())
             .any(|found| found.to_string().contains("code.duplicate_carry"));
         assert_eq!(found, duplicate, "{item}: {:?}", checked.findings());
@@ -4288,7 +4288,7 @@ fn skeleton_uses_standard_tier_compile_check_and_accepts_symbol_reshape() {
     let read = folder(&dir, &opening);
     with_stage(&in_use, read.at().expect("reads"), "bodies", |stage, at| {
         let stated = stage.findings().expect("check");
-        let checked = at.design().check(None, stated);
+        let checked = at.design().check(stated);
         let skeleton_findings: Vec<String> = checked
             .findings()
             .iter()
@@ -4312,7 +4312,7 @@ fn skeleton_uses_standard_tier_compile_check_and_accepts_symbol_reshape() {
     let read = folder(&dir, &opening);
     with_stage(&in_use, read.at().expect("reads"), "bodies", |stage, at| {
         let stated = stage.findings().expect("check");
-        let checked = at.design().check(None, stated);
+        let checked = at.design().check(stated);
         let skeleton_findings: Vec<String> = checked
             .findings()
             .iter()
@@ -5114,7 +5114,7 @@ pub fn ok() {}
     let read = folder(&dir, &opening);
     with_stage(&in_use, read.at().expect("reads"), "bodies", |stage, at| {
         let stated = stage.findings().expect("the check");
-        let checked = at.design().check(None, stated);
+        let checked = at.design().check(stated);
         let citations: Vec<_> = checked
             .findings()
             .iter()
@@ -5842,7 +5842,7 @@ fn assert_private_fn_bodies_semantics(stage: &dyn fair_layer::engine::StageAt, a
     );
 
     let stated = stage.findings().expect("check");
-    let checked = at.design().check(None, stated);
+    let checked = at.design().check(stated);
     let codes: Vec<String> = checked
         .findings()
         .iter()

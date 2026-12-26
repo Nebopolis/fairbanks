@@ -39,25 +39,24 @@ When you want to explain something in a name, the model does not show it yet. Ch
 
 The model is where the thinking happens, so it comes before the answer. Start it from the question alone, before you read any code: who takes part, what each knows, what passes between them, and what the one who was let down counted on. Guess what you do not know. Then make the trouble happen in the model.
 
-Leave reading the code to somebody else. The `fairbanks:expert` agent reads it for you, and you keep your mind on the model. Start it as soon as the first version of the model stands, with the problem, the path of `design/` and your guesses. Go on with the model while it reads. Continue the same agent each time, so that it keeps what it knows, and send it all the guesses of the moment in one message. When nothing is left to do until it answers, end your turn: its answer wakes you, and no reminder is needed. Name each as a move or a field: this part, on this event, does this.
+Leave reading the code to somebody else. The `fairbanks:expert` agent reads it for you, and you keep your mind on the model. Start it as soon as the first version of the model stands, with the problem, the path of the model and your guesses. Go on with the model while it reads. Continue the same agent each time, so that it keeps what it knows, and send it all the guesses of the moment in one message. When nothing is left to do until it answers, end your turn: its answer wakes you, and no reminder is needed. Name each as a move or a field: this part, on this event, does this.
 
 It answers with the lines that decide the guess and with every place in the code that changes the same thing. Go through that list each time. Each place is a move of the model. Where the model has none, add it, and ask what breaks. A place you leave out needs a reason you can say.
 
 You can open a few short pieces yourself. Beyond that the code stays closed to you until it is written, or until the person you work for says something new. The one who writes it reads what it needs. When you catch yourself working something out in your head, stop, and have the model work it out. A model written after you have understood everything is only a report.
 
-## Start from what is kept
+## Start from the design
 
-Models live in `design/` at the top of the repository. When that folder already holds the design its code is carried from, models live in `models/design/` instead: put that path wherever this skill says `design`, and run `scripts/model-check models .`, with the repository as the second word. Check it with `fairbanks check -C models design`. Its `project.fair` reads a code folder's path from `models/design/`, as in `path = "../../crates/desk"`.
+The repository's `design/` holds what is known of the system: what its parts do and what somebody counts on, under real names, tied to the code and checked with each change. The model is scratch work beside it. It gets a folder of its own outside the repository and goes once the change is written: `DIR=$(mktemp -d)`, with the model in `DIR/design/` and the line `# fair 1.0` in `DIR/design/project.fair`. Check it with `fairbanks check -C DIR design`.
 
-When the folder already holds a model, someone thought about this system before you. The model shows how its parts act on each other, and its rules are what somebody counts on.
+1. **Read what the design says of your question**, before any code. `fairbanks design code_ties design FILE` names the nodes of a file.
+2. **Look for the promise.** Write down what the one who was let down counted on, and look for a rule of the design that says it.
+   - A rule says it, though the trouble happened: the code departs from the design there, or the design leaves out how it comes to that. Settle which first.
+   - No rule says it: that is what the design will have to learn from your model.
+3. **Look first where the code moved on.** `fairbanks design stale design` lists the nodes whose code has changed since someone last looked, with the rules that rest on each. These are guesses to settle first.
+4. **Keep its rules.** Each one that speaks of your parts is a rule of your model too, in the model's own terms. An earlier trouble taught it. When your change breaks one, your change lets down somebody else: find one that keeps both. Drop a rule only when nobody counts on it any more, and never because it is in the way.
 
-1. **Read it as it stands**, before any code. Say to yourself which of its parts take part in your question.
-2. **Put your question to it.** Write what the one who was let down counted on as a rule beside the others, and ask what breaks.
-   - It breaks: the model already knew a way to the trouble. Follow it to the code it is tied to.
-   - It holds, or you cannot write it, though the trouble happened: the model lacks what matters. A part, a hand-over or a field is missing, or a move no longer does what the code does.
-3. **Look first where the code moved on.** `fairbanks design stale design` lists the nodes whose code has changed since someone last looked, with the rules that rest on each. A tie that the check calls gone is one more. These are your guesses to settle first. Ask the expert what each does now, make the move do that, and see which rules still hold. A rule that breaks here may be your trouble.
-4. **Build beside it.** Your question gets a folder of its own among the models, named after what it is about, such as `hand_in`. Take the parts, records and events you share from the kept ones with `use`, and make them `pub` there. A rule over both holds them together. Change a kept model itself only where it no longer says what the code does. Somebody else may be at work on another question at this moment: two who add to one file, each with an `x70` of their own, cannot be brought together.
-5. **Keep its rules.** An earlier trouble taught each of them. When your change breaks one, your change lets down somebody else: find one that keeps both. Drop a rule only when nobody counts on it any more, and never because it is in the way.
+With no design in the repository, start from the question alone.
 
 ## Build it
 
@@ -68,7 +67,6 @@ When the folder already holds a model, someone thought about this system before 
 5. **Keep what is so apart from what is said.** A part seldom sees another one. It has a report of it: a status somebody reads out, a count, a list, a clock, a flag another part keeps. The report is a part's own event and says what that part believes. Let it say anything at any time, also the opposite of what is so, and the opposite of what it said last. Keep what is so in one field and what was last said in another. A move that decides on a report reads only the second, and a promise speaks of the first. When a move of yours is set off by the thing itself, look in the code for what it is really set off by.
 6. **Show what grows.** Where the size of an input matters, keep the size as a number, and work out from it how much is done, held or waited for.
 7. **Say what each part counts on.** Write this first, from the question alone, before you know how the code works. Such a rule speaks only of what that part knows and of what is done to it. It never mentions what the part cannot see, such as another's queue, flag or count, because nobody can count on that. Beside it, say what the others count on from that part.
-8. **Tie** each part and each move to the code it stands for, with `fairbanks design tie`.
 
 ## Think with it
 
@@ -140,9 +138,9 @@ It answers with the choices the model did not settle. Each is a question for the
 
 A passing check says that the model does not contradict itself. It does not say that the model is any good. Do these three before you settle a change with it, and again after you change it:
 
-1. `scripts/model-check DIR`, in this skill's folder, where `DIR/design` holds the model: names that explain, tables that only give back an answer, rules that keep quiet when they break, parts that learn a thing at the moment someone else sends it, moves that decide on what only another part knows, parts that take one thing in, or stop waiting for it, on two events, promises that read what a part knows after the step, promises with the code's own exceptions in them, and whatever the prover still finds. When it fails, neither the model nor the change is settled, and the code waits.
+1. `scripts/model-check DIR REPOSITORY`, in this skill's folder, where `DIR/design` holds the model: names that explain, tables that only give back an answer, rules that keep quiet when they break, parts that learn a thing at the moment someone else sends it, moves that decide on what only another part knows, parts that take one thing in, or stop waiting for it, on two events, promises that read what a part knows after the step, promises with the code's own exceptions in them, and whatever the prover still finds. When it fails, neither the model nor the change is settled, and the code waits.
 2. `fairbanks design poke DIR/design` makes each small change in turn and lists those that no rule or type notices. Name a node after it to ask about that node alone. Each is one of two things. Either somebody counts on that move and the model does not say so, and you add the rule. Or nobody does, and the line goes. Very often the missing rule is the other side of the one you have: you said who must be left alone, and not who must be caught.
-3. **Have it questioned.** Give the `fairbanks:questioner` agent the question you started from and the path of `design/`, and nothing else. It asks what the model cannot answer. Put each of its questions to the model. Where the model has no answer, it is missing a part, a hand-over or a field: add it.
+3. **Have it questioned.** Give the `fairbanks:questioner` agent the question you started from and the path of the model, and nothing else. It asks what the model cannot answer. Put each of its questions to the model. Where the model has no answer, it is missing a part, a hand-over or a field: add it.
 
 The model you settle the change with is seldom the one you had questioned first. Once you have read the code and the change holds, have that model questioned by a new `fairbanks:questioner`, and only then write the code. Tell it in one line each which parts of the code take over from which, so that it can see which of them the model leaves out.
 
@@ -156,7 +154,18 @@ Each finding that holds is something your model lacks. Show it there first: a pa
 
 A model is finished when it shows the trouble, every other way to the same trouble, and a change after which none of them happens, and when the three checks and the breaker leave nothing open. Keep it small enough to hold in mind: a few machines on one or two pages.
 
-Leave it for the next one who has a question here. Once the code is written, tie each part and each move to the code as it is now, and run `fairbanks design confirm design --all`. It records what the tied code looks like, so that a later change to it shows up in `design stale`. It says nothing of a comparison, so a running host still checks the code. Confirm a node by its name only when you have looked at its code and the node still does the same.
+## Give the design what you learned
+
+The next one who has a question here starts from the design, so what the model taught goes there, and the model goes. Do this once the code is written, in the same change.
+
+1. **Take each promise of the model** and find what the design says of it. Where a rule says it already, nothing is to be done. A design that says a thing twice has to be changed twice.
+2. **State what is missing where it belongs:** in the folder that owns the parts, on the function or machine that is there, under names that a reader of the code knows. Add a machine only where the design has none for what the model showed over several steps.
+3. **Correct what your change made untrue.** The rules and moves of the design say what the code does now.
+4. **Tie each new node** to its code with `fairbanks design tie`, and to the tests of the ways to the trouble with the role `tests`. Confirm by name each node that you compared with its code.
+5. **Check it** with `fairbanks check design`, and run `fairbanks design poke design --changed`: each line it lists needs a rule, or goes.
+6. **Remove the model**, and name in your report what the design says now that it did not say before.
+
+A repository with no design gets one from this: a folder named after the subject, with only what you learned.
 
 ## Rework a design that exists
 

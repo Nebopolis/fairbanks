@@ -652,7 +652,7 @@ mod tests {
                 .into_iter()
                 .collect(),
         );
-        let checked = design.check(None, Vec::new());
+        let checked = design.check(Vec::new());
         (checked.findings().iter()).any(|found| found.key().code.to_string() == "deliver.path")
     }
 

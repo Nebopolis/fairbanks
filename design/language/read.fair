@@ -91,6 +91,7 @@ pub enum MadeForm =
     result: MadeType?,
     writes: set[int],
     does: list[NodePath],
+    always: list[NodePath],
     when_ok: list[NodePath],
     may: list[NodePath]
   }

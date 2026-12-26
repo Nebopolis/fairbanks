@@ -684,7 +684,7 @@ mod tests {
             .expect("bodies layer");
         let stage = revision.of_layer(layer).next().expect("crate stage");
         let stated = stage.findings().expect("stage findings");
-        let checked = revision.at().design().check(None, stated);
+        let checked = revision.at().design().check(stated);
         checked
             .findings()
             .iter()
@@ -936,7 +936,7 @@ record DemoEnv {{ tag: int }}\n  provides DemoApi\n    op greet = prose_only(inp
             .expect("bodies layer");
         let stage = revision.of_layer(layer).next().expect("crate stage");
         let stated = stage.findings().expect("stage findings");
-        let checked = revision.at().design().check(None, stated);
+        let checked = revision.at().design().check(stated);
         let unused: Vec<String> = (checked.findings().iter())
             .filter(|f| f.key().code.to_string() == "code.unused_export")
             .map(fair_lang::Finding::unplaced)

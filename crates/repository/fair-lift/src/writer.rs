@@ -265,6 +265,16 @@ impl Writer {
         self.change(&effect, |line| line.calling(calls));
     }
 
+    /// Puts under the effect `called` is bound to its rule `<name>_calls`,
+    /// that it makes those calls.
+    pub(crate) fn calls_always(&mut self, called: Called) {
+        let (effect, paths) = called.into_parts();
+        let Some(rule) = word(&format!("{}_calls", effect.name)) else {
+            return;
+        };
+        self.change(&effect, |line| line.calling_always(rule, paths));
+    }
+
     /// Puts under the effect `called` is bound to its rule
     /// `<name>_calls_when_ok`, that it makes those calls where its result is
     /// `ok`.

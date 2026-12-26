@@ -661,7 +661,7 @@ fn a_design_checks_at_a_revision_with_its_settings_its_checks_and_its_ties() {
         .map(|c| c.name.to_string())
         .collect();
     assert_eq!(named, ["test"]);
-    let checked = joined.design().check(None, joined.findings().unwrap());
+    let checked = joined.design().check(joined.findings().unwrap());
     let codes: Vec<String> = (checked.findings().iter())
         .map(|found| found.key().code.to_string())
         .filter(|code| code.starts_with("deliver.") || code.starts_with("ties."))
@@ -693,7 +693,7 @@ fn ties_rows_of_a_deliverable_whose_via_line_fails_rest_on_that_error_alone() {
     let tied = keyed(&repo, &keyed_head, &[("design/meta/ties.tsv", &rows)]);
     let at = repo.at(&tied).unwrap();
     let joined = at.at().unwrap();
-    let checked = joined.design().check(None, joined.findings().unwrap());
+    let checked = joined.design().check(joined.findings().unwrap());
     let codes: Vec<String> = (checked.findings().iter())
         .map(|found| found.key().code.to_string())
         .collect();
@@ -719,7 +719,7 @@ fn ties_rows_of_a_deliverable_left_out_for_its_path_rest_on_the_path_error_alone
     let tied = keyed(&repo, &keyed_head, &[("design/meta/ties.tsv", &rows)]);
     let at = repo.at(&tied).unwrap();
     let joined = at.at().unwrap();
-    let checked = joined.design().check(None, joined.findings().unwrap());
+    let checked = joined.design().check(joined.findings().unwrap());
     let codes: Vec<String> = (checked.findings().iter())
         .map(|found| found.key().code.to_string())
         .collect();
@@ -1974,7 +1974,7 @@ fn pinned_world_import_loads_world_contract_and_rejects_version_mismatch() {
     let downstream_design = dir.path().join("downstream/design");
     let folder = Folder::read(&downstream_design, &open).unwrap();
     let at = folder.at().unwrap();
-    let checked = at.design().check(None, Vec::new());
+    let checked = at.design().check(Vec::new());
     let codes: Vec<String> = checked
         .findings()
         .iter()
@@ -2043,7 +2043,7 @@ fn repository_open_loads_pinned_world_imports() {
     let repo = Repository::open(&repo_dir, &open).unwrap();
     let head = repo.head().unwrap();
     let snap = repo.at(&head).unwrap();
-    let checked = snap.design().unwrap().check(None, Vec::new());
+    let checked = snap.design().unwrap().check(Vec::new());
     let repo_codes: Vec<String> = checked
         .findings()
         .iter()

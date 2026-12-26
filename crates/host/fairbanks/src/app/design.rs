@@ -210,7 +210,7 @@ pub(crate) fn audit(
     let is_whole = all_read(&folder, err)?;
     let at = folder.at()?;
     let design = at.design();
-    let checked = design.check(None, Vec::new());
+    let checked = design.check(Vec::new());
     let summary = design.audit(&checked);
     let ties = at.test_tie_counts();
     let ties_at = at.ties_at().map_err(fair_project::ProjectError::from)?;
@@ -399,6 +399,10 @@ fn report_product_clusters(
                     out,
                     "[product-bfs] ({label}): passed ({distinct_states} joint states, {transitions_explored} transitions, diameter {diameter})"
                 )?;
+            }
+            ProductOutcome::Unavailable { reason } => {
+                ok = false;
+                writeln!(err, "[product-bfs] ({label}): unavailable ({reason})")?;
             }
             ProductOutcome::Deadlock { states, trace } => {
                 ok = false;

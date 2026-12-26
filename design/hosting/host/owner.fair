@@ -1,6 +1,7 @@
 # fair
 use std.observed { observed, reporter }
 use hosting.changes { SeatId, TaskHolder }
+use hosting.project.checks { Standstill }
 use language.base { ReadKind }
 use service { HostMode }
 use std.store
@@ -204,6 +205,48 @@ fn watches(mode: HostMode) → Watches
   rule r_a_check_that_stands_still_is_seen_in_every_mode must then result.checks
   rule r_only_the_hosts_own_sessions_are_watched must then (
     result.sessions ⇔ backend_of(mode) = Backend.runtime
+  )
+
+section what_a_person_hears_of_a_check_that_stands_still
+
+enum NoticeState = quiet | open
+
+enum NoticeEvent =
+  | look { found: Standstill? } via observed { by = reporter.system }
+  | person_stops_it via observed { by = reporter.operator }
+
+record StandstillNotice { state: NoticeState, told_of: Standstill?, raised: int } where (
+  state = NoticeState.open ⇔ told_of ≠ none
+)
+
+fn says_the_same(said: Standstill?, found: Standstill?) → bool = (
+  match (said, found) | (@s, @f) when s ≠ none ∧ f ≠ none → f.is_same(s) | _ → false
+)
+
+effect raise(found: Standstill?) writes told_of, raised
+  rule r_one_more_notice must then told_of' = found ∧ raised' = raised + 1
+
+effect close writes told_of
+  rule r_nothing_is_said_of_it must then told_of' = none
+
+machine standstill_notice over StandstillNotice.state on NoticeEvent initial quiet
+  quiet on look { @found }
+    | found = none → stay
+    | else → open do raise(found)
+  open on look { @found }
+    | found = none → quiet do close
+    | says_the_same(told_of, found) → stay
+    | else → stay do raise(found)
+  open on person_stops_it → quiet do close
+  quiet on person_stops_it → stay
+  rule r_a_person_hears_why_each_check_stands_still must when look { @found } ∧ found ≠ none then (
+    state' = NoticeState.open ∧ (raised' > raised ∨ says_the_same(told_of, found))
+  )
+  rule r_a_person_hears_of_one_standstill_once must when (
+    look { @found } ∧ says_the_same(told_of, found)
+  ) then raised' = raised
+  rule r_no_notice_outlives_the_standstill must when look { found = none } ∨ person_stops_it then (
+    state' = NoticeState.quiet
   )
 
 section a_job_with_work_and_nothing_running
