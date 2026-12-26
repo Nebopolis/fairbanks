@@ -1425,7 +1425,7 @@ impl Carrying {
             Quiet::Stands => self.live.looked = Some(tip),
             Quiet::Designs(found) => match found {
                 Designs::Round(batches) => {
-                    state.edit_owed().design_round(DesignRound { batches, tip })
+                    state.edit_owed().design_round(DesignRound { batches, tip });
                 }
                 Designs::Done => state.edit_owed().design_done(),
                 Designs::Owing(of) => {

@@ -159,7 +159,12 @@ effect again(queue: Owed, aside: Change) writes queue.entries
       match k = place_again(aside, queue.pass_owed())
       | true → (
         lookup(queue.entries', k)
-        = (match aside.ask | Ask.pass → Entry.read_pass | @ask → Entry.plan { ask })
+        = (
+          match aside.ask
+          | Ask.pass → Entry.read_pass
+          | design { etc } → none
+          | @ask → Entry.plan { ask }
+        )
       )
       | false → lookup(queue.entries', k) = lookup(queue.entries, k)
     )
