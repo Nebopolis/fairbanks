@@ -145,14 +145,7 @@ rule r_each_deferral_reaches_the_compiler must then (
   )
 )
 rule r_each_built_in_check_builds_in_the_shared_target must then (
-  ∀ b ∈ BuiltIn
-  · (
-    ∀ k ∈ NodeKey
-    · (
-      ∀ p ∈ CargoPackage
-      · ∀ r ∈ LintRelaxation · builds(built_in(b, k, p, r).program, built_in(b, k, p, r).args)
-    )
-  )
+  ∀ b ∈ BuiltIn · ∀ p ∈ CargoPackage · builds(cargo_program, built_in_args(b, p))
 )
 
 fn append_env_flag(had: text?, extra: text) → text = (

@@ -333,9 +333,16 @@ fn both_changed(
   match file_of(prior, ours, path) = file_of(prior, theirs, path)
   | true → path ∉ merged.conflicts ∧ file_of(later, merged.at, path) = file_of(prior, ours, path)
   | false → (
-    match both_text(path, file_of(prior, ours, path), file_of(prior, theirs, path))
-    | false → path ∈ merged.conflicts
-    | true → (
+    match (
+      path ∈ sets.keys(prior.merge_attributes),
+      both_text(path, file_of(prior, ours, path), file_of(prior, theirs, path))
+    )
+    | (true, _) → true
+    | (_, false) → (
+      path ∈ merged.conflicts
+      ∨ blob_of(file_of(prior, ours, path)) = blob_of(file_of(prior, theirs, path))
+    )
+    | (false, true) → (
       match merged_text(
         text_of(prior, file_of(prior, base, path)),
         text_of(prior, file_of(prior, ours, path)),
@@ -367,7 +374,7 @@ fn merge_made(
   gave: Result[Merged, GitError]
 ) → bool = (
   match gave
-  | Result.err { etc } → later.repo = prior.repo
+  | Result.err { etc } → later.repo = prior.repo ∨ only_objects_made(prior, later)
   | Result.ok { value = @merged } → (
     only_objects_made(prior, later)
     ∧ lookup(later.repo.trees, merged.at) ≠ none

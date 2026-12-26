@@ -1,18 +1,22 @@
 # fair
 use language.base { NodeKey, NodePath, design_check_name, is_valid_cell }
 use hosting.layers { StageKey }
-use std.strings { contains, join }
+use std.strings { chars, contains, ends_with, join }
 
 section names
 
 const run_word: text = "run:"
 
+const never_first: text = "0123456789_."
+const name_chars: text = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ" ++ never_first
+
 pub type CheckName = text where (
   is_valid_cell(self)
-  ∧ trim(self) = self
   ∧ self ≠ design_check_name
   ∧ ¬ contains(self, ":")
-  ∧ ¬ contains(self, " ")
+  ∧ ¬ ends_with(self, ".")
+  ∧ (∀ c ∈ chars(self) · contains(name_chars, c))
+  ∧ (∀ c ∈ chars(never_first) · ¬ starts_with(self, c) ∧ ¬ contains(self, "." ++ c))
 )
 
 pub fn check_word(id: CheckId) → text

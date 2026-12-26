@@ -226,7 +226,7 @@ pub interface StageAt
   op measure(units: list[UnitKey]) → Result[list[(UnitKey, NonNeg)], LayerError]
   op brief(facts: TaskFacts) → Result[BriefText, LayerError]
   op preview_ties(facts: TaskFacts, rows: RowsRead, ties: StatedTies) → Result[
-    list[LayerWords],
+    list[text],
     LayerError
   ]
   op accept(
