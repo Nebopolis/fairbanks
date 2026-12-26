@@ -13,6 +13,7 @@ use crate::at::{DeliverableDirs, FileAt};
 use crate::declared::TiedParts;
 use crate::tie::{Tie, TieHolder};
 
+// An item of this many tokens or fewer is followed by its name only, never by likeness.
 const LEAST_TOKENS: usize = 20;
 
 pub(crate) const HEADING_FOLLOW_RULE: &str =
@@ -24,18 +25,16 @@ pub(crate) struct MovedRow {
     pub(crate) now: Tie,
 }
 
-/// Rows moved by a commit and rows left without a single clear destination.
-///
-/// Returned by [`CommitSpan::follow`]. Rows that stay in place are omitted from both lists.
+/// What [`CommitSpan::follow`] found for the rows whose code a change touched.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Moves {
     moved: Vec<MovedRow>,
-    /// Rows whose target moved or disappeared without a single clear destination.
+    /// Rows left as they are because no new place could be chosen or written for them.
     pub asked: Vec<Tie>,
 }
 
 impl Moves {
-    /// Returns moves that hold no row.
+    /// Returns a value with no moved and no asked rows.
     #[must_use]
     pub const fn empty() -> Moves {
         Moves {
@@ -50,7 +49,7 @@ impl Moves {
         !self.moved.is_empty()
     }
 
-    /// Returns each moved row as the tie it was and the tie it becomes.
+    /// Returns each moved row as it was and as it should become.
     pub fn moved_pairs(&self) -> impl Iterator<Item = (&Tie, &Tie)> {
         self.moved.iter().map(|row| (&row.was, &row.now))
     }
@@ -60,7 +59,7 @@ impl Moves {
     }
 }
 
-/// One commit seen as the revision before it, the revision after it, and its renames and changed files.
+/// The two revisions on either side of a change, between which tied code is followed.
 #[derive(Clone, Copy)]
 pub struct CommitSpan<'a> {
     prior: TiedParts<'a>,
@@ -70,7 +69,9 @@ pub struct CommitSpan<'a> {
 }
 
 impl<'a> CommitSpan<'a> {
-    /// Gathers a commit's two revisions with the files it renamed and changed.
+    /// Gathers the revisions before and after a change.
+    ///
+    /// `renames` and `changed` hold repository paths. Where several renames share a source or a destination, the first one counts.
     #[must_use]
     pub fn new(
         prior: TiedParts<'a>,
@@ -86,24 +87,17 @@ impl<'a> CommitSpan<'a> {
         }
     }
 
-    /// Follows the commit's rows to their new locations.
+    /// Finds the new place of tied code that the change renamed, moved or removed.
     ///
-    /// Only code rows and unassigned item rows that hold the same link in both tables are followed, ignoring recorder, stamp, and reason. Moved rows keep the recorder and reason from `after`. Duplicate entries in `renames` keep the first mapping for each source path and for each destination path. Rows in untouched files, rows not standing in `prior`, and rows whose target file fails to read with a file-level error stay where they are.
-    ///
-    /// A whole-file row that was not renamed to a standing file also follows when every followed sibling item row of its node in that file agrees on one new destination file. Rows whose destination falls outside every deliverable in `after`, or cannot form a valid moved tie, are returned in [`Moves::asked`].
-    ///
-    /// Missing items are matched against the `.rs` items of the same kind in changed or renamed-to files whose name held nothing or other code at the file's prior path, excluding variants, `impl` blocks, modules, `extern` blocks, `use` items, and other unclassified items. Shadowed symbols are skipped. Non-test items never match test items. A single candidate under a new name wins regardless of token count when it has the item's own name and the same type holds both, or none does; modules do not count. Otherwise, matching requires more than 20 tokens and a single candidate scoring at least 4/5 by normalized edit distance and leading the next candidate by at least 1/20.
-    ///
-    /// An item whose name still stands counts as missing when the code there now is another item's, matched the same way, and its own code is found elsewhere. So two items that swap names swap their rows, where both are long enough and different enough to tell, and an item that was only rewritten keeps its own.
-    ///
-    /// A row whose node already has another row at its destination is asked about when it gives a reason that the other does not.
+    /// Only `carries`, `places`, `tests` and no-node rows that both tables hold with the same link are followed, and only if their file was renamed or is in `changed`. An item's new home is searched for only in Rust files. A row stays untouched when its code was not there before the change or its new file does not read.
     ///
     /// # Errors
     ///
-    /// Returns `Unreadable` when reading fails for a cause beyond a single file.
+    /// Returns `Unreadable` when a read fails for a reason other than the content of the files.
     pub fn follow(&self) -> Result<Moves, Unreadable> {
         let span = Span::of(self);
         let prior_rows = self.prior.table().entries();
+        // A row whose link the change itself edited is already where its author put it.
         let kept: Vec<&Tie> = (self.after.table().entries().iter())
             .filter(|(key, row)| {
                 is_followed_tie(&row.tie)
@@ -250,7 +244,6 @@ struct FollowCandidate<'f> {
     item: &'f CodeItem,
     symbol: &'f Symbol,
     holder: Option<Holder<'f>>,
-    /// Whether its name held nothing on the other side of the commit.
     alone_named: bool,
     token_len: usize,
     tokens: OnceCell<Tokens<'f>>,
@@ -271,7 +264,6 @@ impl<'f> FollowCandidate<'f> {
     }
 }
 
-/// An item's tokens, with the hash of each in the order of the hashes, which bounds how alike two items can be at little cost.
 struct Tokens<'f> {
     all: Vec<CodeToken<'f>>,
     sorted: Vec<u64>,
@@ -287,7 +279,6 @@ impl<'f> Tokens<'f> {
         Tokens { all, sorted }
     }
 
-    /// How many tokens both hold, wherever they stand.
     fn shared(&self, other: &Tokens<'_>) -> usize {
         let mut theirs = other.sorted.iter().peekable();
         (self.sorted.iter())
@@ -299,7 +290,6 @@ impl<'f> Tokens<'f> {
     }
 }
 
-/// Items whose code the other side of the commit does not hold under their name.
 #[derive(Default)]
 struct Unpaired<'f> {
     all: Vec<FollowCandidate<'f>>,
@@ -329,8 +319,8 @@ impl<'f> Unpaired<'f> {
         indices.iter().filter_map(|at| self.all.get(*at))
     }
 
+    // The binary search relies on `of` having sorted each kind by token count.
     fn within_floor(&self, kind: ItemKind, len: usize) -> &[usize] {
-        // Slicing by binary search is sound only because `Unpaired::of` sorts each kind by token count.
         let Some(indices) = self.by_kind.get(&kind) else {
             return &[];
         };
@@ -346,7 +336,7 @@ impl<'f> Unpaired<'f> {
     }
 }
 
-// Exact fraction, so similarity thresholds avoid floating-point drift.
+// An exact fraction, so the similarity thresholds have no floating-point drift.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Ratio {
     num: u128,
@@ -404,7 +394,6 @@ impl<'a> Span<'a> {
         let mut renamed = BTreeMap::new();
         let mut sources = BTreeMap::new();
         for rename in span.renames {
-            // Duplicate rename entries keep the first mapping for each source and destination.
             renamed.entry(&rename.from).or_insert(&rename.to);
             sources.entry(&rename.to).or_insert(&rename.from);
         }
@@ -441,18 +430,34 @@ impl<'a> Span<'a> {
         }
         let to = dest.cloned().unwrap_or_else(|| held.clone());
         let now = FileState::of(self.after, &to)?;
+        // A file that does not read leaves its rows as they are, without asking.
         if matches!(now, FileState::Unreadable) {
-            // A file-level read failure leaves the row untouched instead of asking for a destination.
             return Ok(None);
         }
         let named = now.stands(item);
         let winner = match item.and_then(|cell| Some((cell, was.source_item(cell)?))) {
-            Some((cell, old)) if !named || self.is_taken(old, now.source_item(cell))? => {
-                let holder = (was.file().and_then(ReadFile::items))
-                    .and_then(|items| items.holder(old.symbol()?));
-                self.matched_once(old, holder)?
+            Some((cell, old)) => {
+                let new = now.source_item(cell);
+                if new.is_some_and(|new| is_same_code(old, new)) {
+                    None
+                } else {
+                    // Scan now, so that a read error fails the follow even if no match needs the scan.
+                    self.fresh()?;
+                    let goes = !named
+                        || match new {
+                            Some(new) => self.is_taken(new)?,
+                            None => false,
+                        };
+                    if goes {
+                        let holder = (was.file().and_then(ReadFile::items))
+                            .and_then(|items| items.holder(old.symbol()?));
+                        self.matched_once(old, holder)?
+                    } else {
+                        None
+                    }
+                }
             }
-            _ => None,
+            None => None,
         };
         Ok(Some(Reached {
             held,
@@ -473,7 +478,7 @@ impl<'a> Span<'a> {
         };
         match (tie.item(), reached.stands) {
             (None, true) if reached.to != reached.held => self.move_to(tie, &reached.to, None),
-            // A whole-file row still standing in its file still follows when every sibling item row agrees on one destination.
+            // A whole-file row follows its node's item rows even while its own file still stands.
             (None, stands) => match tie
                 .node()
                 .and_then(|node| siblings.get(&(node, &reached.held)))
@@ -508,12 +513,8 @@ impl<'a> Span<'a> {
         }
     }
 
-    /// Whether the code that stands under the name of `old` now is another item's.
-    fn is_taken(&self, old: &'a CodeItem, now: Option<&'a CodeItem>) -> Result<bool, Unreadable> {
-        let Some(now) = now.filter(|now| !is_same_code(old, now)) else {
-            return Ok(false);
-        };
-        let key = std::ptr::from_ref(old);
+    fn is_taken(&self, now: &'a CodeItem) -> Result<bool, Unreadable> {
+        let key = std::ptr::from_ref(now);
         if let Some(taken) = self.taken.borrow().get(&key) {
             return Ok(*taken);
         }
@@ -538,7 +539,6 @@ impl<'a> Span<'a> {
         old: &'a CodeItem,
         holder: Option<Holder<'_>>,
     ) -> Result<Option<Winner<'a>>, Unreadable> {
-        // Rows that tie one item share this scan, so each item scores candidates once.
         let key = std::ptr::from_ref(old);
         if let Some(found) = self.matched.borrow().get(&key) {
             return Ok(found.clone());
@@ -555,6 +555,7 @@ impl<'a> Span<'a> {
     ) -> Result<Option<Winner<'a>>, Unreadable> {
         let fresh = self.fresh()?;
         let fits = |candidate: &&FollowCandidate<'a>| candidate_fits(old, candidate);
+        // A lone new item of the same name, held alike, wins whatever its size or likeness.
         if let Some(name) = old.name() {
             let mut same_named = fresh
                 .at(fresh.by_name.get(name).map_or(&[], Vec::as_slice))
@@ -563,7 +564,6 @@ impl<'a> Span<'a> {
                     candidate.alone_named && is_held_alike(holder, candidate.holder)
                 });
             if let (Some(only), None) = (same_named.next(), same_named.next()) {
-                // A single item of the same name in the same type wins regardless of token count or similarity.
                 return Ok(only.winner());
             }
         }
@@ -576,14 +576,13 @@ impl<'a> Span<'a> {
         Ok(one_match(&old_tokens, among).and_then(FollowCandidate::winner))
     }
 
-    /// The items of the later revision whose name held nothing or other code before.
     fn fresh(&self) -> Result<&Unpaired<'a>, Unreadable> {
         if let Some(fresh) = self.fresh.get() {
             return Ok(fresh);
         }
         let mut all = Vec::new();
         for path in scan_paths(self.changed.iter().copied(), self.sources.keys().copied()) {
-            // Compare against the rename source path so items carried by a renamed file are not treated as new.
+            // Compare with the rename source, so items that came with a renamed file are not new.
             let before = FileState::of(self.prior, self.rename_source_path(path))?;
             let now = FileState::of(self.after, path)?;
             all.extend(unpaired_items(path, now.file(), before.file()));
@@ -591,7 +590,6 @@ impl<'a> Span<'a> {
         Ok(self.fresh.get_or_init(|| Unpaired::of(all)))
     }
 
-    /// The items of the earlier revision whose name holds nothing or other code now.
     fn lost(&self) -> Result<&Unpaired<'a>, Unreadable> {
         if let Some(lost) = self.lost.get() {
             return Ok(lost);
@@ -607,7 +605,6 @@ impl<'a> Span<'a> {
     }
 }
 
-/// The items of `file` a row can follow whose name `beside`, the same file on the other side of the commit, gives to nothing or to other code.
 fn unpaired_items<'f>(
     path: &'f RepoPath,
     file: Option<&'f ReadFile>,
@@ -623,7 +620,7 @@ fn unpaired_items<'f>(
                 return None;
             }
             let name = ItemName::from(symbol.clone());
-            // Skip a shadowed symbol, which does not resolve back to this item.
+            // Skip a shadowed item, which its own symbol does not lead back to.
             if !std::ptr::eq(file.item(&name)?.code()?, item) {
                 return None;
             }
@@ -644,7 +641,6 @@ fn unpaired_items<'f>(
         .collect()
 }
 
-/// Whether one item's code is the other's, as it was or edited.
 fn is_same_code(one: &CodeItem, other: &CodeItem) -> bool {
     one.fingerprint() == other.fingerprint() || is_alike(&Tokens::of(one), &Tokens::of(other))
 }
@@ -653,7 +649,6 @@ fn is_alike(one: &Tokens<'_>, other: &Tokens<'_>) -> bool {
     kept_share(one, other, Ratio::STRONG).is_some_and(|share| share >= Ratio::STRONG)
 }
 
-/// Whether one type holds both, or none does.
 fn is_held_alike(one: Option<Holder<'_>>, other: Option<Holder<'_>>) -> bool {
     match (one, other) {
         (Some(one), Some(other)) => one.is_one(&other),
@@ -687,6 +682,7 @@ fn scan_paths<'p>(
         .collect()
 }
 
+// Test code may move out of tests, but other code never moves into them.
 fn candidate_fits(old: &CodeItem, candidate: &FollowCandidate<'_>) -> bool {
     candidate.item.kind() == old.kind() && (old.test() || !candidate.item.test())
 }
@@ -700,6 +696,7 @@ fn one_match<'a, 'b>(
         let Some(score) = kept_share(old_tokens, candidate.tokens(), next.max(Ratio::FLOOR)) else {
             continue;
         };
+        // A tie for best raises `next` to the top score, so neither candidate wins.
         match best {
             Some((_, top)) if score <= top => next = next.max(score),
             Some((_, top)) => {
@@ -710,20 +707,19 @@ fn one_match<'a, 'b>(
         }
     }
     let (winner, top) = best?;
-    // Ties set `next` equal to `top`, which fails `clear_above` and leaves the move ambiguous.
     (top >= Ratio::STRONG && top.clear_above(next)).then_some(winner)
 }
 
-// Returns None when the tokens both hold cannot reach `least`, skipping edit distance.
 fn kept_share(left: &Tokens<'_>, right: &Tokens<'_>, least: Ratio) -> Option<Ratio> {
     let longer = left.all.len().max(right.all.len());
+    // Cheap upper bounds on the share, checked to skip the edit distance.
     if Ratio::new(left.all.len().min(right.all.len()), longer) < least
         || Ratio::new(left.shared(right), longer) < least
     {
         return None;
     }
     let (left, right) = (left.all.as_slice(), right.all.as_slice());
-    // The tokens both begin and end with change no distance, and most edits leave most of them.
+    // Trimming the common start and end leaves the distance unchanged.
     let same = |pairs: &mut dyn Iterator<Item = bool>| pairs.take_while(|same| *same).count();
     let begun = same(&mut left.iter().zip(right).map(|(l, r)| l == r));
     let (left, right) = (left.get(begun..)?, right.get(begun..)?);

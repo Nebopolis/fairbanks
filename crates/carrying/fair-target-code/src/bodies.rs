@@ -743,7 +743,7 @@ fn push_carry_closing(task: &TaskOver<'_, Crate>, body: &mut String) {
     } else {
         body.push_str(WRITE_TIES);
         body.push_str(
-            "\nWrite focused unit and integration tests for public entrypoints, error paths, edge cases, and stateful workflows, and stage every `tests` tie with the `ties` tool using a `tag` of `corner_case`, `decision` or `relied_on` and a separate `why`.\n",
+            "\nWrite focused unit and integration tests for public entrypoints, error paths, edge cases, and stateful workflows, and stage every `tests` tie with the `ties` tool using a `tag` of `corner_case`, `decision` or `relied_on` and a separate `why`. Test a bound on cost by a count of the calls or reads the code makes at a small and a larger input. Never time the code, since a machine's speed moves with its load.\n",
         );
     }
     if krate.adopted() {

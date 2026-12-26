@@ -75,13 +75,12 @@ impl Entry {
         self.standing().and_then(Standing::item_name)
     }
 
-    /// Why the row's target is gone, as `ties.gone` states it: a broken deliverable has its own error.
     fn gone(&self) -> Option<&Fallen> {
         (self.outcome.as_ref().err()).filter(|why| !why.is_broken())
     }
 }
 
-/// One tie row resolved against a revision, borrowed from its [`TiesAt`].
+/// One row of a [`TiesAt`] with what its target resolved to.
 #[derive(Clone, Copy)]
 pub struct ResolvedRow<'a> {
     entry: &'a Entry,
@@ -102,39 +101,39 @@ impl fmt::Debug for ResolvedRow<'_> {
 }
 
 impl<'a> ResolvedRow<'a> {
-    /// Returns the tie.
+    /// Returns the row.
     #[must_use]
     pub fn tie(&self) -> &'a Tie {
         &self.entry.tie
     }
 
-    /// Returns why the row's target is gone, or `None` when it stands.
+    /// Returns why the row does not resolve, or `None` when it does.
     #[must_use]
     pub fn fallen(&self) -> Option<&'a Fallen> {
         self.entry.outcome.as_ref().err()
     }
 
-    /// Returns whether the row is one `ties.gone` reports.
+    /// Returns whether the row does not resolve, unless that is because the design leaves out its deliverable by its own error.
     #[must_use]
     pub fn is_gone(&self) -> bool {
         self.entry.gone().is_some()
     }
 
-    /// Returns the stamp saved in the table, if the row has one.
+    /// Returns the hashes recorded on the row.
     #[must_use]
     pub fn stamp(&self) -> Option<Stamp> {
         self.entry.stamp
     }
 
-    /// Returns the repository path of the row's file, when its deliverable resolves to one.
+    /// Returns the repository path of the row's target.
     ///
-    /// Missing items, missing verifying files and missing headings still return their path, as do standing page rows. Missing code files, missing pages, missing deliverables, and unreadable files return `None`.
+    /// It can be present for a row that does not resolve, such as one whose file lacks the item. It is `None` for a `none` row of a node, a missing or unreadable code file, and a deliverable with no known place.
     #[must_use]
     pub fn path(&self) -> Option<&'a RepoPath> {
         self.entry.path.as_ref()
     }
 
-    /// Returns the file path, or `None` for a verifying row, a row with no file, or a row whose path did not resolve.
+    /// Like [`path`](ResolvedRow::path), but `None` for verifying and page rows.
     #[must_use]
     pub fn code_path(&self) -> Option<&'a RepoPath> {
         let tie = &self.entry.tie;
@@ -144,9 +143,9 @@ impl<'a> ResolvedRow<'a> {
         self.path()
     }
 
-    /// Returns whether the row's saved stamp differs from its node's current fold.
+    /// Returns whether the node changed since the row was stamped.
     ///
-    /// Only a stamped row whose code resolved to a hash can lag.
+    /// It is false for a row with no stamp or whose code does not resolve.
     #[must_use]
     pub fn lags(&self) -> bool {
         self.entry.tie.is_stamped()
@@ -157,9 +156,9 @@ impl<'a> ResolvedRow<'a> {
             )
     }
 
-    /// Returns whether the code in `file` differs from the code hash the row's stamp saved.
+    /// Returns whether `file`, another version of the row's file, holds code that differs from the stamped code.
     ///
-    /// Returns `false` for unstamped or fallen rows, when `file` is `None`, or when a stamped item is absent from `file`.
+    /// It is false without a stamp or a `file`, for a row that does not resolve, and when `file` lacks the row's item.
     #[must_use]
     pub fn shown_in(&self, file: Option<&ReadFile>) -> bool {
         let (Some(saved), Some(file)) = (self.entry.stamp, file) else {
@@ -174,19 +173,21 @@ impl<'a> ResolvedRow<'a> {
         }
     }
 
-    /// Returns whether `file` shows a change to carrying code.
+    /// Like [`shown_in`](ResolvedRow::shown_in), but true only for a `carries` row.
     #[must_use]
     pub fn shows_carry_in(&self, file: Option<&ReadFile>) -> bool {
         self.entry.tie.role() == TieRole::code(CodeRole::CARRIES) && self.shown_in(file)
     }
 
-    /// Returns the hash of the code the row stands on, if it has one.
+    /// Returns the current hash of the row's item, or of its file when it names no item.
+    ///
+    /// Page, verifying and `none` rows of a node have no hash.
     #[must_use]
     pub fn hash(&self) -> Option<ShortHash> {
         self.entry.hash()
     }
 
-    /// Returns the code item the row names, if it resolved to one.
+    /// Returns the item the row resolved to.
     #[must_use]
     pub fn item(&self) -> Option<ReadItem<'a>> {
         let name = self.entry.item_name()?;
@@ -194,9 +195,7 @@ impl<'a> ResolvedRow<'a> {
         self.ties.reading.file(path)?.item(name)
     }
 
-    /// Returns what the row's code is, or `None` for a row with no file.
-    ///
-    /// A fallen row returns facts that say the code is gone.
+    /// Returns what there is to report about the row's code, or `None` for a row that names no file.
     #[must_use]
     pub fn facts(&self) -> Option<CodeFacts> {
         self.entry.tie.file()?;
@@ -215,7 +214,7 @@ static NO_NODES: BTreeSet<NodeKey> = BTreeSet::new();
 
 /// A ties table resolved against one revision.
 ///
-/// [`TiesAt::read`] builds it. Its lookups by node, deliverable, file, item, and code return rows in table order.
+/// Queries that return rows give them in table order.
 pub struct TiesAt {
     entries: Vec<Entry>,
     by_node: BTreeMap<NodeKey, Vec<usize>>,
@@ -243,30 +242,27 @@ impl fmt::Debug for TiesAt {
 }
 
 impl TiesAt {
-    /// Resolves every row of `parts` against its revision.
-    ///
-    /// A row whose node or target is missing, or whose file fails to read with a file-level error, resolves as fallen.
+    /// Resolves every row of the table in `parts`.
     ///
     /// # Errors
     ///
-    /// Returns `Unreadable` when reading fails for a cause beyond a single file.
+    /// Returns `Unreadable` when a read fails for a reason other than the content of the files. Where the files are at fault, the row does not resolve instead.
     pub fn read(parts: TiedParts<'_>) -> Result<TiesAt, Unreadable> {
         TiesAt::read_where(parts, |_, _| true)
     }
 
-    /// Resolves each row of `parts` that `asked` picks, by the row and where its file lies in the tree, as [`TiesAt::read`] resolves every row, and reads no file that only the others name.
+    /// Resolves only the rows that `asked` accepts, given each row and the repository path of its file.
     ///
-    /// Its lookups and findings know the picked rows alone. A fold is what [`TiesAt::read`] gives, for every node with a stamped row.
+    /// The other rows are absent from every query. [`fold`](TiesAt::fold) and the unread lines still come from the whole table.
     ///
     /// # Errors
     ///
-    /// As [`TiesAt::read`], for the picked rows.
+    /// Fails as [`read`](TiesAt::read) does.
     pub fn read_where(
         parts: TiedParts<'_>,
         asked: impl Fn(&Tie, Option<&RepoPath>) -> bool,
     ) -> Result<TiesAt, Unreadable> {
         let table = parts.table();
-        // Include fallen stamped rows so folds cover every node with a stamped row in the table.
         let stamped: BTreeSet<NodeKey> = (table.entries().values())
             .filter(|row| row.tie.is_stamped())
             .filter_map(|row| row.tie.node())
@@ -279,6 +275,7 @@ impl TiesAt {
             by_item: BTreeMap::new(),
             by_written_item: BTreeMap::new(),
             nodes_at: BTreeMap::new(),
+            // Taken from the whole table, so folds do not depend on which rows are asked or resolve.
             folds: folds_of(parts.nodes(), &stamped),
             code_shown: BTreeMap::new(),
             deliverables: parts.deliverables().to_vec(),
@@ -361,17 +358,17 @@ impl TiesAt {
         })
     }
 
-    /// Returns the fold hash for a node that has a stamped row.
+    /// Returns the hash of `node` that a stamp is compared with.
     ///
-    /// Hashes the node's own fingerprint with the fingerprints of descendants reachable without crossing another node that has a stamped row, in key order. Returns the node's own fingerprint when no such descendants exist.
+    /// It covers the node and the nodes nested in it, leaving out each nested node that has its own `carries` or `tests` row and all below it. It is `None` unless `node` is in the design and has such a row.
     #[must_use]
     pub fn fold(&self, node: NodeKey) -> Option<ShortHash> {
         self.folds.get(&node).copied()
     }
 
-    /// Returns a hash of the node's fold and its stamped rows.
+    /// Returns a hash of what an agreement that `node` needs no change would cover: its fold and its lagging tests.
     ///
-    /// Returns `None` unless the node has at least one stamped row and every stamped row stands with a code path and is a lagging, previously stamped `tests` row whose code hash changed.
+    /// It is `None` unless the node has a stamped row, and every stamped row is a `tests` row that lags and whose code also changed.
     #[must_use]
     pub fn agreement_input(&self, node: NodeKey) -> Option<ShortHash> {
         let mut lines = vec![self.fold(node)?.word().to_string()];
@@ -390,18 +387,31 @@ impl TiesAt {
         (lines.len() > 1).then(|| ShortHash::of(lines.join("\n")))
     }
 
-    /// Returns the nodes tied to `file` in `deliverable` that have a lagging row not settled by a current sibling.
+    /// Returns the nodes that have a lagging row for `file` in `deliverable`.
     ///
-    /// Only a lagging `tests` row is settled by another standing stamped row of its node that does not lag.
+    /// A lagging `tests` row does not count when its node has a stamped row that resolves and does not lag.
     #[must_use]
     pub fn unshown(&self, deliverable: NodeKey, file: &InDeliverable) -> BTreeSet<NodeKey> {
-        self.of_deliverable(deliverable)
+        // Cached so that each node's rows are scanned once, however many of them lag.
+        let mut has_current: BTreeMap<NodeKey, bool> = BTreeMap::new();
+        let path = (self
+            .dirs
+            .get_or_init(|| DeliverableDirs::of(&self.deliverables)))
+        .repo_path(&FileAt {
+            deliverable,
+            path: file.clone(),
+        });
+        self.rows_at(path.and_then(|path| self.by_file.get(&path)))
+            // Nested deliverable folders can share a path, so the deliverable is checked too.
+            .filter(|row| row.tie().is_of(deliverable))
             .filter(ResolvedRow::lags)
             .filter_map(|row| {
                 let (node, _) = row.tie().node_code_at(file)?;
                 let settled = is_settled_by_sibling(row.tie().role(), || {
-                    self.of_node(node).any(|other| {
-                        other.stamp().is_some() && other.hash().is_some() && !other.lags()
+                    *has_current.entry(node).or_insert_with(|| {
+                        self.of_node(node).any(|other| {
+                            other.stamp().is_some() && other.hash().is_some() && !other.lags()
+                        })
                     })
                 });
                 (!settled).then_some(node)
@@ -409,18 +419,20 @@ impl TiesAt {
             .collect()
     }
 
-    /// Returns the hash of the code hashes of `node`'s standing stamped rows in table order, or `None` when none has code.
+    /// Returns a combined hash of the current code of the node's `carries` and `tests` rows.
+    ///
+    /// It is `None` when none of them has a hash.
     #[must_use]
     pub fn code_shown(&self, node: NodeKey) -> Option<ShortHash> {
         self.code_shown.get(&node).copied()
     }
 
-    /// Returns the rows that target `deliverable`, in table order.
+    /// Returns the rows whose target is in `deliverable`.
     pub fn of_deliverable(&self, deliverable: NodeKey) -> impl Iterator<Item = ResolvedRow<'_>> {
         self.rows_at(self.by_deliverable.get(&deliverable))
     }
 
-    /// Returns each node tied to `page` with the heading it is tied under.
+    /// Returns each node that a page row places on `page`, with its heading.
     pub fn pages_of(&self, page: NodeKey) -> impl Iterator<Item = (NodeKey, &Cell)> {
         self.of_deliverable(page).filter_map(|row| {
             let tie = row.tie();
@@ -429,15 +441,13 @@ impl TiesAt {
         })
     }
 
-    /// Returns the verifying rows that target `deliverable`.
+    /// Returns the verifying rows of `deliverable`.
     pub fn verifies_of(&self, deliverable: NodeKey) -> impl Iterator<Item = ResolvedRow<'_>> {
         self.of_deliverable(deliverable)
             .filter(|row| row.tie().role().verifies())
     }
 
-    /// Returns the fallen carrying rows of `node` in `deliverable` whose item names the same member as `symbol`.
-    ///
-    /// Two names match when they name one member of one type, however each spells the modules around it.
+    /// Returns the `carries` rows of `node` in `deliverable` that do not resolve and whose item names the same member as `symbol`.
     pub fn fallen_carries_same_member(
         &self,
         node: NodeKey,
@@ -457,12 +467,12 @@ impl TiesAt {
             .map(|row| row.tie())
     }
 
-    /// Returns the rows of `node`, in table order.
+    /// Returns the rows of `node`.
     pub fn of_node(&self, node: NodeKey) -> impl Iterator<Item = ResolvedRow<'_>> {
         self.rows_at(self.by_node.get(&node))
     }
 
-    /// Returns each code path the rows of `node` resolve to, once each.
+    /// Returns each distinct [`code_path`](ResolvedRow::code_path) among the rows of `node`.
     pub fn code_paths_of(&self, node: NodeKey) -> impl Iterator<Item = &RepoPath> {
         let mut seen: BTreeSet<&RepoPath> = BTreeSet::new();
         (self.of_node(node))
@@ -470,27 +480,27 @@ impl TiesAt {
             .filter(move |path| seen.insert(*path))
     }
 
-    /// Returns the nodes whose rows resolve to the file at `path`, or an empty set.
+    /// Returns the nodes with a code or verifying row for the file at `path`.
     #[must_use]
     pub fn nodes_at(&self, path: &RepoPath) -> &BTreeSet<NodeKey> {
         self.nodes_at.get(path).unwrap_or(&NO_NODES)
     }
 
-    /// Returns the rows whose code is the item at `key`.
+    /// Returns the rows that resolved to the item `key`, however each one writes it.
     pub fn of_item(&self, key: &ItemKey) -> impl Iterator<Item = ResolvedRow<'_>> {
         let name = ItemName::from(key.symbol().clone());
         self.rows_at(self.by_item.get(&(key.path().clone(), name)))
     }
 
-    /// Returns whether any row ties the item at `key`.
+    /// Returns whether [`of_item`](TiesAt::of_item) yields any row.
     #[must_use]
     pub fn ties_item(&self, key: &ItemKey) -> bool {
         self.of_item(key).next().is_some()
     }
 
-    /// Returns the rows tied to `target`.
+    /// Returns the rows for `target`.
     ///
-    /// When `target.item` is `None`, matches every row at that file. When `target.item` is `Some`, matches rows that write that item name or resolve to that canonical item, in table order. Returns nothing if the deliverable has no folder.
+    /// With no item, these are all rows for the file. With an item, they are the rows that write it that way or resolved to the same item.
     pub fn of_code(&self, target: &CodeAt) -> impl Iterator<Item = ResolvedRow<'_>> {
         let path = (self
             .dirs
@@ -512,7 +522,7 @@ impl TiesAt {
                     .flatten()
                     .copied()
                     .collect();
-                // Indices are assigned sequentially in table order, so sorting preserves table order while deduplicating.
+                // Indices follow table order, so sorting restores it.
                 at.sort_unstable();
                 at.dedup();
                 Cow::Owned(at)
@@ -524,9 +534,7 @@ impl TiesAt {
         })
     }
 
-    /// Returns a finding for each unread line and for each fallen row.
-    ///
-    /// A fallen row whose deliverable is listed as unplaced emits no finding.
+    /// Returns a finding for each unread line, then one for each row that [is gone](ResolvedRow::is_gone).
     #[must_use]
     pub fn findings(&self) -> Vec<StatedFinding> {
         let unread = self.unread.iter().map(|bad| {
@@ -624,7 +632,7 @@ impl<'p> Resolver<'p> {
     }
 
     fn row(&mut self, tie: &Tie) -> Result<Resolution, Unreadable> {
-        // Resolve the target first so a missing-node row keeps its path and still propagates non-file read errors.
+        // Resolve the target even for a missing node, to keep its path and to surface read errors.
         let target = self.target(tie)?;
         match tie.node() {
             Some(key) if !self.parts.nodes().contains_key(&key) => Ok(Resolution::fallen(
@@ -639,7 +647,6 @@ impl<'p> Resolver<'p> {
         self.dirs.dir(key).is_some()
     }
 
-    /// Where the file of `tie` lies in the tree, or `None` for a row that names no file or one of a deliverable with no folder.
     fn path(&self, tie: &Tie) -> Option<RepoPath> {
         let file = tie.file()?;
         let verified = (tie.node_link())
@@ -713,17 +720,16 @@ impl<'p> Resolver<'p> {
         Ok(resolution)
     }
 
-    /// The headings of the page at `path`, or `None` where no file is.
     fn headings_of(&mut self, path: &RepoPath) -> Result<Option<&BTreeSet<String>>, Unreadable> {
         if !self.headings.contains_key(path) {
             let page = (self.parts.reading().files().read_as::<SourceText>(path)?).present();
-            // A page that is no text holds no heading.
             let found = match page {
                 Ok(page) => page.map(|SourceText(text)| {
                     (markdown::headings(&text).into_iter())
                         .map(|heading| heading.text.to_owned())
                         .collect()
                 }),
+                // A page that is not text holds no heading.
                 Err(_) => Some(BTreeSet::new()),
             };
             self.headings.insert(path.clone(), found);
@@ -775,7 +781,7 @@ pub(crate) fn folds_of(
 ) -> BTreeMap<NodeKey, ShortHash> {
     let mut children: BTreeMap<NodeKey, Vec<NodeKey>> = BTreeMap::new();
     for (child, node) in nodes {
-        // Stop traversal at descendants with their own stamped row so each change folds once.
+        // Leave tied nodes out of the tree, so each change counts in one fold only.
         if !tied.contains(child)
             && let Some(parent) = node.within
         {
@@ -797,8 +803,8 @@ fn fold_of_node(
     if nested.is_empty() {
         return Some(own.fingerprint);
     }
+    // The set iterates in key order, which fixes the order of the hashed text.
     let mut text = own.fingerprint.word().to_string();
-    // A set of keys iterates in text order, which is the order the fold takes.
     for below in nested.iter().filter_map(|key| nodes.get(key)) {
         push_word(&mut text, below.fingerprint);
     }

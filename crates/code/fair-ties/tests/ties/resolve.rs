@@ -8,8 +8,8 @@ use std::sync::atomic::Ordering;
 use fair_base::{NodeKey, RepoDir, ShortHash, StatedAt, TiedNode, Word as _};
 use fair_code::{CodeFiles, CodeLanguage, ItemKey, Symbol};
 use fair_ties::{
-    CodeAt, CodeRole, DocPlace, FileAt, Recorder, Tie, TieRole, TieRows as _, TiedParts, TiesAt,
-    TiesEditing, codes::TiesCode,
+    CodeAt, CodeRole, DocPlace, FileAt, Recorder, ResolvedRow, Tie, TieRole, TieRows as _,
+    TiedParts, TiesAt, TiesEditing, codes::TiesCode,
 };
 
 use crate::common::{
@@ -571,6 +571,48 @@ fn stamps_lag_only_while_standing_and_tests_never_hide_lagging_carries() -> Chec
     .read()?;
     assert_ne!(Some(two_shown), alpha_only.code_shown(node));
     assert_ne!(Some(two_shown), beta_only.code_shown(node));
+    Ok(())
+}
+
+#[test]
+fn every_lagging_test_row_of_a_node_settles_only_by_its_own_current_sibling() -> Check {
+    let (node, other) = (key("aaaaaaa1")?, key("aaaaaaa2")?);
+    let lagging = |node: &str, item: &str| {
+        line(
+            node,
+            "tests",
+            "src/lib.rs",
+            item,
+            "worker\t00000000.12345678\trelied_on: alpha",
+        )
+    };
+    let mut lines = vec![
+        lagging("aaaaaaa1", "alpha"),
+        lagging("aaaaaaa1", "beta"),
+        lagging("aaaaaaa1", "gamma"),
+        lagging("aaaaaaa2", "alpha"),
+    ];
+    let alone = World::new(&files(), &lines, &nine_nodes())?.read()?;
+    assert_eq!(alone.of_node(node).filter(ResolvedRow::lags).count(), 3);
+    assert_eq!(
+        alone.unshown(key(DELIVERABLE)?, &rel("src/lib.rs")?),
+        BTreeSet::from([node, other])
+    );
+
+    let fold = alone.fold(node).ok_or("fold")?;
+    lines.push(line(
+        "aaaaaaa1",
+        "tests",
+        "src/other.rs",
+        "elsewhere",
+        &format!("worker\t{}.12345678\trelied_on: alpha", fold.word()),
+    ));
+    let beside = World::new(&files(), &lines, &nine_nodes())?.read()?;
+    assert_eq!(beside.of_node(node).filter(ResolvedRow::lags).count(), 3);
+    assert_eq!(
+        beside.unshown(key(DELIVERABLE)?, &rel("src/lib.rs")?),
+        BTreeSet::from([other])
+    );
     Ok(())
 }
 

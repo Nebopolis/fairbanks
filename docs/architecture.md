@@ -255,9 +255,9 @@ A land updates the parts it carried and no others. A unit leaves the record only
 
 ### The ties table
 
-The ties table links design nodes to the code, test, page heading or verifying file that carries it. `TiesTable` in `fair-ties` reads and merges it.
+The ties table links design nodes to the code, test, page heading or verifying file that carries it. A row can also say that a node has no code, or that a code item has no node. `TiesTable` in `fair-ties` reads and merges it.
 
-A merge works row by row over a common base, and a change of a row's freshness stamp alone never conflicts. A row that cannot be read stays in the table and is reported. A merge keeps such rows of its own side and drops those of the other side. A second table holds the hash of each tied item when somebody last confirmed the tie.
+A merge works row by row over a common base, and a change of a row's freshness stamp alone never conflicts. A row that cannot be read stays in the table and is reported. A merge keeps such rows of its own side and drops those of the other side. A second table holds the hash of each tied item when somebody last confirmed the tie. It also holds a hash of what somebody saw when they last compared a node with its code.
 
 Git merges both tables and the ids table by the same rows, through the merge driver `fairbanks merge driver`. It writes a table only when every line of the three versions reads. Otherwise git merges the lines, and the merge is a conflict.
 

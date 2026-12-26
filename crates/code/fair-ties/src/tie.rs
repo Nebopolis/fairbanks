@@ -19,13 +19,13 @@ pub(crate) fn accepted_headers() -> String {
 
 const HEADER_PREFIX: &str = "# fair-ties ";
 
-/// Who recorded a row.
+/// Who wrote a row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Variants)]
 #[variants(spelled(what = "recorder"))]
 pub enum Recorder {
-    /// The host recorded the row.
+    /// The host.
     Host,
-    /// A worker recorded the row.
+    /// A worker. A row that names no recorder reads as this.
     Worker,
 }
 
@@ -36,7 +36,7 @@ enum UnreadNamesKind {
     Bracket,
 }
 
-/// A test row's reason starts with no recognized tag, or its statement bracket does not close or is empty.
+/// Why the statement ids in the reason of a `tests` row do not read. Its text says how to write them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct UnreadNames(UnreadNamesKind);
 
@@ -53,19 +53,19 @@ impl fmt::Display for UnreadNames {
     }
 }
 
-/// Why a test row exists, as the first word of its reason.
+/// The tag that starts the reason of a `tests` row and says why the test is kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TestReason {
-    /// The tag `corner_case`.
+    /// An edge case.
     CornerCase,
-    /// The tag `decision`.
+    /// A choice between plausible behaviors.
     Decision,
-    /// The tag `relied_on`.
+    /// Behavior that other code depends on.
     ReliedOn,
 }
 
 impl TestReason {
-    /// Returns the tag the reason is written with: `corner_case`, `decision` or `relied_on`.
+    /// Returns the tag as a reason spells it, such as `corner_case`.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -75,9 +75,9 @@ impl TestReason {
         }
     }
 
-    /// Reads the tag at the start of `raw` after trimming, up to the first `:` or `' '`.
+    /// Reads the tag at the start of a reason, ignoring the text after the first `:` or space.
     ///
-    /// Matches ASCII case-insensitively and accepts `-` in place of `_`. Returns `None` for an unknown tag.
+    /// Case does not matter, and `-` may stand for `_`.
     #[must_use]
     pub fn parse(raw: &str) -> Option<TestReason> {
         let head = raw.trim().split([':', ' ']).next().unwrap_or("");
@@ -135,20 +135,18 @@ impl LinkShape {
     }
 }
 
-/// What a node's row ties it to: code, a page heading, verifying code, or nothing.
-///
-/// The `Display` text is the row's role and target.
+/// What a row ties its node to: code, a verifying file, a page heading, or no code.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, SaidPhrase)]
 pub struct Link(LinkShape);
 
 impl Link {
-    /// Returns the link's role.
+    /// Returns the role of the row.
     #[must_use]
     pub fn role(&self) -> TieRole {
         self.0.role()
     }
 
-    /// Returns whether the link's code carries or places its node.
+    /// Returns whether the role is `carries` or `places`.
     #[must_use]
     pub fn holds_node(&self) -> bool {
         self.role().holds_node()
@@ -186,9 +184,9 @@ impl fmt::Display for Link {
     }
 }
 
-/// The hashes a row saved when it was last settled: its node's fold hash and its code hash.
+/// The hashes of a node and of its code that a `carries` or `tests` row records.
 ///
-/// The text form is the two hashes joined by a dot.
+/// The text form is `NODE.ITEM`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Spelled)]
 #[spelled(sep = ".", what = "stamp")]
 pub struct Stamp {
@@ -216,7 +214,7 @@ enum LinkFaultKind {
     Shape,
 }
 
-/// The reason a role, node, target and item make no tie.
+/// Why the role, target and item of a row do not fit together.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LinkFault(LinkFaultKind);
 
@@ -235,9 +233,9 @@ pub(crate) enum TieHolder {
     Node { key: NodeKey, link: Link },
 }
 
-/// One tie: a design node tied to code, to a page heading, to verifying code, or to nothing, with who recorded it and why.
+/// One row of the ties table, without its stamp.
 ///
-/// A row with no node holds a file item that no node ties.
+/// A row either links a node to something, or names a code item that carries no node. Its text form is `NODE ROLE [TARGET] [ITEM]`, or `none FILE ITEM` for a row of no node.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Tie {
     holder: TieHolder,
@@ -257,7 +255,7 @@ impl Tie {
         }
     }
 
-    /// Returns a tie of `node` to `at`, in a code `role`.
+    /// Returns a row that ties `node` to code.
     #[must_use]
     pub fn code(
         node: NodeKey,
@@ -269,9 +267,7 @@ impl Tie {
         Tie::of_node(node, LinkShape::Code { role, at }, recorder, reason)
     }
 
-    /// Returns a tie of `node` to a file that verifies it.
-    ///
-    /// Resolution checks only that the file exists and ignores any item in `at`.
+    /// Returns a row that ties `node` to a file that verifies it.
     #[must_use]
     pub fn verifies(node: NodeKey, at: CodeAt, recorder: Recorder, reason: Option<Cell>) -> Tie {
         Tie::of_node(node, LinkShape::Verifies { at }, recorder, reason)
@@ -286,13 +282,20 @@ impl Tie {
         )
     }
 
-    /// Builds a tie from the cells of a row.
+    /// Builds a row from its parts.
     ///
-    /// The role determines what `target` and `item` may hold. A code or `verifies` role requires a file target. A `page` role requires a heading and no item. A `none` role with a node accepts at most a deliverable and no item. A row with no node requires the `none` role, a file target, and an item.
+    /// The `target` is a deliverable and, where the role calls for one, a place in it:
+    ///
+    /// | Role | `target` place | `item` |
+    /// |---|---|---|
+    /// | `carries`, `places`, `tests`, `verifies` | file | optional |
+    /// | `page` | heading | none |
+    /// | `none` | no place, or no `target` at all | none |
+    /// | `none` with no `node` | file | required |
     ///
     /// # Errors
     ///
-    /// Returns a [`LinkFault`] when the cells fit no tie.
+    /// Returns [`LinkFault`] when the parts do not fit the role. Only the `none` role may omit `node`.
     pub fn of(
         node: Option<NodeKey>,
         role: TieRole,
@@ -364,7 +367,7 @@ impl Tie {
         Ok(Tie::of_node(key, link, recorder, reason))
     }
 
-    /// Returns the tied node, or `None` for a row with no node.
+    /// Returns the node, or `None` for a row of no node.
     #[must_use]
     pub fn node(&self) -> Option<NodeKey> {
         match &self.holder {
@@ -373,7 +376,7 @@ impl Tie {
         }
     }
 
-    /// Returns the tie's role.
+    /// Returns the role, which is `none` for a row of no node.
     #[must_use]
     pub fn role(&self) -> TieRole {
         match &self.holder {
@@ -392,7 +395,7 @@ impl Tie {
         }
     }
 
-    /// Returns the tied file, or `None` for a tie with no file.
+    /// Returns the file of a code row, a verifying row or a row of no node.
     #[must_use]
     pub fn file(&self) -> Option<&FileAt> {
         match &self.holder {
@@ -401,7 +404,7 @@ impl Tie {
         }
     }
 
-    /// Returns the tied item, or `None` when the tie names the whole file or has no file.
+    /// Returns the item as the row writes it, or `None` when the row names no item.
     #[must_use]
     pub fn item(&self) -> Option<&Cell> {
         match &self.holder {
@@ -410,7 +413,7 @@ impl Tie {
         }
     }
 
-    /// Returns the node and its link, or `None` for a row with no node.
+    /// Returns the node and its link, or `None` for a row of no node.
     #[must_use]
     pub fn node_link(&self) -> Option<(NodeKey, &Link)> {
         match &self.holder {
@@ -419,7 +422,9 @@ impl Tie {
         }
     }
 
-    /// Returns the node and item of a code row whose file is `file`, or `None` for any other row.
+    /// Returns the node and item of a `carries`, `places` or `tests` row at the path `file`.
+    ///
+    /// Only the path inside the deliverable is compared. Use [`is_of`](Tie::is_of) to check the deliverable.
     #[must_use]
     pub fn node_code_at(
         &self,
@@ -434,49 +439,48 @@ impl Tie {
         }
     }
 
-    /// Returns whether the tie targets `deliverable`.
+    /// Returns whether the row's target is in `deliverable`.
     #[must_use]
     pub fn is_of(&self, deliverable: NodeKey) -> bool {
         self.deliverable() == Some(deliverable)
     }
 
-    /// Returns the key that names the tie's row in findings.
+    /// Returns the key of the link, which ignores the recorder, reason and stamp.
     #[must_use]
     pub fn row_key(&self) -> RowKey {
         RowKey::of(&self.key())
     }
 
-    /// Returns who recorded the tie.
+    /// Returns who wrote the row.
     #[must_use]
     pub fn recorder(&self) -> Recorder {
         self.recorder
     }
 
-    /// Returns the reason the row was recorded with, if any.
+    /// Returns the free-text reason.
     #[must_use]
     pub fn reason(&self) -> Option<&Cell> {
         self.reason.as_ref()
     }
 
-    /// Whether this tie gives a reason that `held` does not.
     pub(crate) fn says_more_than(&self, held: &Tie) -> bool {
         self.reason.is_some() && self.reason != held.reason
     }
 
-    /// Returns the tag of a test row's reason, or `None` for a row that does not test or has no known tag.
+    /// Returns the tag of a `tests` row's reason, or `None` for other roles and untagged reasons.
     #[must_use]
     pub fn test_reason(&self) -> Option<TestReason> {
         let reason = self.reason.as_ref().filter(|_| self.role().tests())?;
         TestReason::parse(reason.as_str())
     }
 
-    /// Returns the statement names in the brackets of a test row's reason.
+    /// Returns the statement ids in the brackets after the tag, as in `decision [a b]: why`.
     ///
-    /// Returns an empty list for a non-test row, or for a tagged test reason that does not open `[` after the tag and any separating colons or whitespace.
+    /// The list is empty for a role other than `tests`, and for a tagged reason with no brackets.
     ///
     /// # Errors
     ///
-    /// Returns [`UnreadNames`] when a test row has no recognized reason tag, or when its bracket is empty or does not close.
+    /// Returns [`UnreadNames`] when a `tests` row has no tagged reason, or its brackets are empty or unclosed.
     pub fn test_statements(&self) -> Result<Vec<&str>, UnreadNames> {
         if !self.role().tests() {
             return Ok(Vec::new());
@@ -594,15 +598,15 @@ impl fmt::Display for Tie {
 
 fair_base::typed_text!(Tie);
 
-/// A set of tie rows that can be read by node and by page.
+/// Read access to a set of rows.
 pub trait TieRows {
-    /// Returns every tie.
+    /// Returns every row, in the order the table prints them.
     fn rows(&self) -> impl Iterator<Item = &Tie>;
 
-    /// Returns the ties of `node` with their links.
+    /// Returns the rows of `node` with their links.
     fn of_node(&self, node: NodeKey) -> impl Iterator<Item = (&Tie, &Link)>;
 
-    /// Returns each node tied to `page` with the heading it is tied under.
+    /// Returns each node that a page row places on `page`, with its heading.
     fn pages_of(&self, page: NodeKey) -> impl Iterator<Item = (NodeKey, &Cell)>;
 }
 
@@ -614,7 +618,7 @@ pub(crate) enum TieKey {
     },
     Node {
         node: NodeKey,
-        // `None` is only built by `first_of` as an inclusive lower bound for one node's keys.
+        // Only `first_of` builds `None`, as an inclusive lower bound for one node's keys.
         shape: Option<LinkShape>,
     },
 }
@@ -695,7 +699,7 @@ pub(crate) struct Row {
 
 impl PartialEq for Row {
     fn eq(&self, other: &Row) -> bool {
-        // Compare by content only so line-number shifts do not count as row changes.
+        // Leave `line` out, so a row that only shifted does not count as changed.
         self.tie == other.tie && self.stamp == other.stamp
     }
 }
@@ -832,7 +836,6 @@ fn parse_row(text: &str, line: NonZeroU32) -> Result<Row, RowFault> {
     let role: TieRole = role.parse().map_err(|_| RowFault::Role)?;
     let target = row_target(role, target)?;
     let item = optional_cell(item)?;
-    // A missing or empty recorder defaults to worker.
     let recorder = match rest.first().copied() {
         None | Some("") => Recorder::Worker,
         Some(raw) => raw.parse().map_err(|_| RowFault::Recorder)?,
@@ -843,7 +846,7 @@ fn parse_row(text: &str, line: NonZeroU32) -> Result<Row, RowFault> {
     };
     let reason = optional_cell(rest.get(2).copied().unwrap_or(""))?;
     let tie = Tie::of(node, role, target, item, recorder, reason).map_err(RowFault::Link)?;
-    // Drop stamps on roles that are not stamped (`places`, `verifies`, `page`, and `none`).
+    // A stamp on a row that takes none is dropped, not refused.
     let stamp = stamp.filter(|_| tie.is_stamped());
     Ok(Row {
         tie,
@@ -853,7 +856,7 @@ fn parse_row(text: &str, line: NonZeroU32) -> Result<Row, RowFault> {
 }
 
 pub(crate) fn parse_ties(raw: &str) -> Result<TiesTable, Unresolved> {
-    // Scan for conflict markers before header checks so marked files never report a bad header.
+    // Look for conflict markers before the header, so a marked file never reports a bad header.
     let marked: Vec<NonZeroU32> = (raw.lines().enumerate())
         .filter(|(_, line)| ConflictMarker::of(line.as_bytes()).is_some())
         .map(|(index, _)| line_no(index))
@@ -901,7 +904,7 @@ pub(crate) fn write_with_header(write_body: impl FnOnce(&mut String)) -> String 
     text.push('\n');
     let header_len = text.len();
     write_body(&mut text);
-    // Omit the version header when the table has no valid or unread rows.
+    // A table with no rows and no unread lines is an empty file, without a header.
     if text.len() == header_len {
         return String::new();
     }
@@ -914,7 +917,7 @@ pub(crate) fn write_interleaved<'k, W: FnOnce(&mut String)>(
     pieces: impl IntoIterator<Item = (&'k TieKey, W)>,
 ) {
     let mut bad: Vec<&UnreadRow> = unread.iter().collect();
-    // Stable sort preserves file order among unread lines sharing an anchor. `None` sorts before all keys.
+    // The sort is stable, so unread lines after one row keep file order. `None` sorts before every key.
     bad.sort_by(|left, right| left.after.cmp(&right.after));
     let mut bad = bad.into_iter().peekable();
     let mut write_up_to = |out: &mut String, key: Option<&TieKey>| {
