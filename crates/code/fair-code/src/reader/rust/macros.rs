@@ -1,11 +1,3 @@
-//! Extraction of trait impl templates from `macro_rules!` definitions (same-file, same-package,
-//! and Cargo path dependencies) and instantiation on matching `macro_invocation` AST nodes.
-//!
-//! Only `impl ... Trait for $var { ... }` blocks whose target type is a captured metavariable of
-//! the macro arm are recorded, so internal helper structs inside a macro expansion are ignored.
-//! Intra-macro `@helper` calls and cross-macro `$crate::other!(@tag ...)` delegations are resolved
-//! to a fixed point so multi-layer macros work without special-casing their names.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -17,69 +9,47 @@ use super::attrs::{Attrs, inner_cfg_test};
 use super::nodes::{is_comment, is_literal, opens};
 use crate::reader::{ItemKind, Parsing, children, text, walk};
 
-/// One associated item (`fn`, `type`, or `const`) declared inside a macro-generated trait impl.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct MacroImplMember {
     pub(crate) name: Box<str>,
     pub(crate) kind: ItemKind,
 }
 
-/// One trait impl template a `macro_rules!` arm generates for a captured type metavariable.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct MacroTraitImpl {
-    /// Resolved trait path with concrete generic arguments retained (for example
-    /// `core::fmt::Display`, `fair_base::TypedText`, `From<u8>`).
+    // In a `RawArm` this is only the generic arguments. Resolving prefixes the path.
     pub(crate) trait_name: Box<str>,
-    /// Normalized trait path segments for `RefShape::Implements` (leading `::` dropped; `$crate`
-    /// resolved to the defining crate's name or `"crate"` for local macros).
     pub(crate) trait_path: Box<[Box<str>]>,
-    /// Associated methods, types, and constants declared in the impl body.
     pub(crate) members: Box<[MacroImplMember]>,
 }
 
-/// Token/delimiter constraint immediately following the leading `$target` in a `FirstTarget` arm.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum AfterTarget {
-    /// Nothing (or at most an optional trailing comma) follows `$target`.
     End,
-    /// Exact literal tokens immediately follow `$target` (for example `[":"]` or `[",", "error"]`).
     Tokens(Box<[Box<str>]>),
-    /// A delimited group (`(`, `[`, or `{`) immediately follows `$target`.
     Delim(char),
-    /// Another metavariable or repetition follows `$target` (matches any trailing tokens).
     Any,
 }
 
-/// How a macro's public arm accepts target type argument(s).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum TargetArgShape {
-    /// Leading type or identifier argument constrained by the tokens immediately after it.
     FirstTarget(AfterTarget),
-    /// Comma-separated list of target types (`typed_text!(A, B)`).
     TypeList,
 }
 
-/// Crate qualifier on a delegated macro call inside a `macro_rules!` expansion.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum CalleeCrate {
-    /// `$crate::...` or unqualified call resolved in the defining macro's crate.
     OwnCrate,
-    /// Explicit crate path (`other_crate::mac!`).
     Named(Box<str>),
 }
 
-/// Syntax right after a forwarded metavariable in an untagged delegated macro call.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum DelegateShape {
-    /// Tagged helper call (`@tag ...`) matched solely by tag and slot index.
     Tagged,
-    /// Forwarded via a repetition (`$($t),+`), matching `TypeList` or `FirstTarget`.
     Repetition,
-    /// Forwarded directly at slot `to_arg`, with the immediate trailing syntax in the call.
     Direct(AfterTarget),
 }
 
-/// One delegation from a `macro_rules!` arm to another arm or macro passing a captured parameter.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct RawDelegate {
     pub(crate) from_slot: usize,
@@ -90,29 +60,23 @@ pub(crate) struct RawDelegate {
     pub(crate) shape: DelegateShape,
 }
 
-/// One arm of a `macro_rules!` definition before fixed-point delegation resolution.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct RawArm {
-    /// Helper tag when the arm matches `(@tag ...)`, or `None` for a public arm.
     pub(crate) tag: Option<Box<str>>,
-    /// How a public arm receives target type(s) at slot `0`, when applicable.
     pub(crate) arg_shape: Option<TargetArgShape>,
-    /// Direct `impl Trait for $param` blocks in this arm's expansion, keyed by pattern slot index.
     pub(crate) direct_impls: Box<[(usize, MacroTraitImpl)]>,
-    /// Delegated macro calls in this arm's expansion forwarding a parameter slot.
     pub(crate) delegates: Box<[RawDelegate]>,
 }
 
-/// Unresolved macro definition extracted purely from a single Rust source file's AST.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct RawMacroDef {
     pub(crate) name: Box<str>,
     pub(crate) exported: bool,
     pub(crate) arms: Box<[RawArm]>,
+    pub(crate) digest: Digest,
 }
 
 impl RawMacroDef {
-    /// Whether any arm generates a trait impl or delegates a parameter.
     pub(crate) fn has_signal(&self) -> bool {
         self.arms
             .iter()
@@ -120,21 +84,15 @@ impl RawMacroDef {
     }
 }
 
-/// Visibility and crate scope of a [`RawMacroDef`] relative to the Rust file being read.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum MacroScope {
-    /// Defined inside the file being read (shadows sibling and dependency macros).
     SameFile,
-    /// `#[macro_export]` macro from a sibling file in the same crate.
     CrateExported,
-    /// Non-exported macro from a sibling file in the same crate, tagged by its module stem.
     SiblingModule(Box<str>),
-    /// `#[macro_export]` macro from a named Cargo dependency crate (or the own crate by name).
     Crate(Box<str>),
 }
 
 impl MacroScope {
-    /// Crate name substituted for `$crate` when resolving impl trait paths (`"crate"` locally).
     fn dollar_crate_name(&self) -> &str {
         match self {
             MacroScope::Crate(name) => name,
@@ -144,7 +102,6 @@ impl MacroScope {
         }
     }
 
-    /// Logical crate bucket used when resolving intra-crate (`CalleeCrate::OwnCrate`) delegations.
     fn crate_bucket(&self) -> Option<Box<str>> {
         match self {
             MacroScope::Crate(name) => Some(name.clone()),
@@ -153,17 +110,15 @@ impl MacroScope {
     }
 }
 
-/// One `RawMacroDef` tagged with its [`MacroScope`].
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct ScopedMacroDef {
     pub(crate) scope: MacroScope,
-    pub(crate) def: RawMacroDef,
+    pub(crate) def: Arc<RawMacroDef>,
 }
 
-/// External and sibling-file macro definitions available while reading one Rust source file,
-/// paired with a deterministic digest included in the shared `ReadFiles` cache key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MacroEnv {
+    under: Arc<[ScopedMacroDef]>,
     defs: Arc<[ScopedMacroDef]>,
     digest: Digest,
 }
@@ -175,40 +130,49 @@ impl Default for MacroEnv {
 }
 
 impl MacroEnv {
-    /// An empty environment with no external or sibling-file macro rules.
     pub(crate) fn empty() -> Self {
         Self {
+            under: Arc::from([]),
             defs: Arc::from([]),
-            digest: Digest::of(b"macro-env-v2:empty"),
+            digest: Digest::of(b"macro-env-v3:empty"),
         }
     }
 
-    /// Builds an environment from external and sibling-file `ScopedMacroDef`s with a canonical
-    /// digest for cache invalidation.
     pub(crate) fn new(mut defs: Vec<ScopedMacroDef>) -> Self {
         if defs.is_empty() {
             return Self::empty();
         }
         defs.sort();
         defs.dedup();
-        let mut buf = String::from("macro-env-v2\n");
+        let mut buf = String::from("macro-env-v3\n");
         for scoped in &defs {
-            let _ = writeln!(buf, "{scoped:?}");
+            let _ = writeln!(buf, "{:?} {}", scoped.scope, scoped.def.digest);
         }
         let digest = Digest::of(buf.as_bytes());
         Self {
+            under: Arc::from([]),
             defs: defs.into(),
             digest,
         }
     }
 
-    /// Content digest of every external and sibling-file macro rule in this environment.
+    pub(crate) fn over(self, base: &MacroEnv) -> Self {
+        // Only two layers are kept: what `base` itself sits over is dropped.
+        if base.defs.is_empty() {
+            return self;
+        }
+        let buf = format!("macro-env-v3:over\n{}\n{}", base.digest, self.digest);
+        Self {
+            under: Arc::clone(&base.defs),
+            defs: self.defs,
+            digest: Digest::of(buf.as_bytes()),
+        }
+    }
+
     pub(crate) fn digest(&self) -> Digest {
         self.digest
     }
 
-    /// Combines this environment with same-file `macro_rules!` definitions extracted from `tree`
-    /// and resolves all intra-macro and cross-macro delegations to a fixed point.
     pub(crate) fn resolve_for_file(
         &self,
         src: &str,
@@ -216,14 +180,15 @@ impl MacroEnv {
         own_crate: Option<&str>,
     ) -> MacroTable {
         let local_defs = extract_defs_from_tree(src, tree, true);
-        if self.defs.is_empty() && local_defs.is_empty() {
+        if self.under.is_empty() && self.defs.is_empty() && local_defs.is_empty() {
             return MacroTable::default();
         }
         let mut same_file_names = BTreeSet::new();
         let mut combined: Vec<ScopedMacroDef> =
-            Vec::with_capacity(self.defs.len() + local_defs.len());
-        combined.extend(self.defs.iter().cloned());
+            Vec::with_capacity(self.under.len() + self.defs.len() + local_defs.len());
+        combined.extend(self.under.iter().chain(self.defs.iter()).cloned());
         for def in local_defs {
+            // A local macro that implements nothing still shadows an outer one of its name.
             same_file_names.insert(def.name.clone());
             if def.has_signal() {
                 if def.exported
@@ -244,19 +209,13 @@ impl MacroEnv {
     }
 }
 
-/// Summary of `macro_invocation` paths present in one Rust file, used to avoid unnecessary
-/// dependency scans in uncached `CodeFiles::read_in` calls.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct CalledMacros {
-    /// Whether the file contains at least one `macro_invocation` AST node.
     pub(crate) any: bool,
-    /// Whether any call is unqualified (`mac!`) or crate-relative (`crate::`/`self::`/`super::`).
     pub(crate) has_bare_or_local: bool,
-    /// Leading path segments of qualified calls (`fair_base::words!` -> `"fair_base"`).
     pub(crate) heads: BTreeSet<Box<str>>,
 }
 
-/// Scans `src` for `macro_invocation` paths, fast-pathing away files without `'!'`.
 pub(crate) fn scan_called_macros(src: &str, parsing: &Parsing) -> CalledMacros {
     if !src.contains('!') {
         return CalledMacros::default();
@@ -293,44 +252,31 @@ pub(crate) fn scan_called_macros(src: &str, parsing: &Parsing) -> CalledMacros {
     out
 }
 
-/// One resolved public macro arm ready to instantiate on matching `macro_invocation` nodes.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct ResolvedMacro {
     pub(crate) arg_shape: TargetArgShape,
     pub(crate) impls: Box<[MacroTraitImpl]>,
 }
 
-/// Resolved macro rules available inside a single Rust file.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MacroTable {
-    /// Every `macro_rules!` name defined in the current file (including non-impl macros that
-    /// shadow sibling/dependency macros).
     same_file_names: BTreeSet<Box<str>>,
-    /// Impl-generating macros defined in the current file.
     same_file: BTreeMap<Box<str>, Vec<ResolvedMacro>>,
-    /// `#[macro_export]` macros defined in sibling files of the same crate.
     crate_exported: BTreeMap<Box<str>, Vec<ResolvedMacro>>,
-    /// Private sibling macros keyed by `(module_stem, macro_name)`.
     sibling_by_mod: BTreeMap<(Box<str>, Box<str>), Vec<ResolvedMacro>>,
-    /// Private sibling macros keyed by bare name when unambiguous (only one sibling defines it).
     sibling_bare: BTreeMap<Box<str>, Option<Vec<ResolvedMacro>>>,
-    /// Dependency and crate-scoped exported macros keyed by `(crate_name, macro_name)`.
     by_crate: BTreeMap<(Box<str>, Box<str>), Vec<ResolvedMacro>>,
 }
 
-/// One instantiated trait impl expansion for a single `macro_invocation` AST node.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ExpandedTraitImpl {
-    /// Target type path segments as written in the macro invocation (for `RefShape::ImplFor`).
     pub(crate) target_path: Vec<String>,
-    /// Last identifier segment of the target type (used in the symbol).
     pub(crate) target_name: String,
-    /// Trait impl template instantiated for `target_name`.
     pub(crate) trait_impl: MacroTraitImpl,
 }
 
 impl MacroTable {
-    /// Whether this table holds no resolved trait-impl macro rules.
+    // `sibling_bare` is filled only alongside `sibling_by_mod`.
     pub(crate) fn is_empty(&self) -> bool {
         self.same_file.is_empty()
             && self.crate_exported.is_empty()
@@ -338,7 +284,6 @@ impl MacroTable {
             && self.by_crate.is_empty()
     }
 
-    /// Instantiates matching macro trait impls for a `macro_invocation` node.
     pub(crate) fn expand_call(&self, src: &str, call: Node<'_>) -> Vec<ExpandedTraitImpl> {
         if self.is_empty() {
             return Vec::new();
@@ -362,6 +307,7 @@ impl MacroTable {
             return Vec::new();
         };
         let mut out = Vec::new();
+        // Keyed by the target's last name, as the generated symbols are.
         let mut seen: BTreeSet<(String, Box<str>)> = BTreeSet::new();
         for rule in rules {
             let targets = extract_invocation_targets(src, arg_tree, &rule.arg_shape);
@@ -420,6 +366,7 @@ impl MacroTable {
         if dep_matches.len() == 1 {
             return dep_matches[0].iter().collect();
         }
+        // Several crates export the name, so none is guessed.
         if dep_matches.len() > 1 {
             return Vec::new();
         }
@@ -455,9 +402,7 @@ impl MacroTable {
     }
 }
 
-/// Extracts every non-test `macro_rules!` definition with trait impls or delegations from `src`.
-/// Fast-paths away files that do not contain the literal substring `"macro_rules!"`.
-pub(crate) fn extract_defs_from_text(src: &str, parsing: &Parsing) -> Arc<[RawMacroDef]> {
+pub(crate) fn extract_defs_from_text(src: &str, parsing: &Parsing) -> Arc<[Arc<RawMacroDef>]> {
     if !src.contains("macro_rules!") {
         return Arc::from([]);
     }
@@ -467,10 +412,11 @@ pub(crate) fn extract_defs_from_text(src: &str, parsing: &Parsing) -> Arc<[RawMa
     extract_defs_from_tree(src, &tree, false).into()
 }
 
-/// Extracts non-test `macro_rules!` definitions from `tree`. When `keep_empty` is `true`, retains
-/// non-impl `macro_rules!` definitions so same-file macros shadow dependency macros of the same
-/// name.
-pub(crate) fn extract_defs_from_tree(src: &str, tree: &Tree, keep_empty: bool) -> Vec<RawMacroDef> {
+pub(crate) fn extract_defs_from_tree(
+    src: &str,
+    tree: &Tree,
+    keep_empty: bool,
+) -> Vec<Arc<RawMacroDef>> {
     if !src.contains("macro_rules!") {
         return Vec::new();
     }
@@ -483,7 +429,12 @@ pub(crate) fn extract_defs_from_tree(src: &str, tree: &Tree, keep_empty: bool) -
     out
 }
 
-fn collect_macro_defs(src: &str, node: Node<'_>, keep_empty: bool, out: &mut Vec<RawMacroDef>) {
+fn collect_macro_defs(
+    src: &str,
+    node: Node<'_>,
+    keep_empty: bool,
+    out: &mut Vec<Arc<RawMacroDef>>,
+) {
     let attrs = Attrs::before(src, node);
     if attrs.cfg_test() {
         return;
@@ -491,10 +442,11 @@ fn collect_macro_defs(src: &str, node: Node<'_>, keep_empty: bool, out: &mut Vec
     if node.kind() == "macro_definition" {
         if let Some(def) = parse_macro_definition(src, node, attrs.has("macro_export"), keep_empty)
         {
-            out.push(def);
+            out.push(Arc::new(def));
         }
         return;
     }
+    // Macros declared inside function bodies or other blocks are not collected.
     for child in children(node) {
         match child.kind() {
             "mod_item" => {
@@ -513,7 +465,6 @@ fn collect_macro_defs(src: &str, node: Node<'_>, keep_empty: bool, out: &mut Vec
     }
 }
 
-/// Parses one `macro_definition` AST node into a [`RawMacroDef`].
 fn parse_macro_definition(
     src: &str,
     node: Node<'_>,
@@ -532,15 +483,16 @@ fn parse_macro_definition(
             arms.push(arm);
         }
     }
+    let digest = Digest::of(format!("{name:?} {exported} {arms:?}").as_bytes());
     let def = RawMacroDef {
         name: name.into(),
         exported,
         arms: arms.into_boxed_slice(),
+        digest,
     };
     (keep_empty || def.has_signal()).then_some(def)
 }
 
-/// Parses one `macro_rule` (`left => right`) into a [`RawArm`].
 fn parse_macro_rule(src: &str, rule: Node<'_>) -> Option<RawArm> {
     let left = rule.child_by_field_name("left")?;
     let right = rule.child_by_field_name("right")?;
@@ -566,10 +518,8 @@ fn parse_macro_rule(src: &str, rule: Node<'_>) -> Option<RawArm> {
     })
 }
 
-/// Maps captured metavariable names (`"$ty"`) to their top-level argument slot index.
 type SlotMap = BTreeMap<Box<str>, usize>;
 
-/// Parses a `token_tree_pattern` into `(helper_tag, public_arg_shape, var_to_slot)`.
 fn parse_arm_pattern(
     src: &str,
     pattern: Node<'_>,
@@ -618,10 +568,9 @@ fn parse_arm_pattern(
     (tag, arg_shape, slots)
 }
 
-/// Collects each top-level metavariable binding mapped to its `,`/`;`/`:`-separated slot index,
-/// aligning helper arm patterns with [`parse_delegate_call`].
 fn collect_pattern_slots(src: &str, nodes: &[Node<'_>]) -> SlotMap {
     let mut slots = BTreeMap::new();
+    // A delegating call numbers its arguments the same way, which is how the two line up.
     for (slot_idx, slice) in split_top_level_slots(src, nodes).into_iter().enumerate() {
         if let Some(first) = slice.first() {
             if first.kind() == "token_binding_pattern"
@@ -638,7 +587,6 @@ fn collect_pattern_slots(src: &str, nodes: &[Node<'_>]) -> SlotMap {
     slots
 }
 
-/// Classifies the pattern tokens immediately following the leading `$target` binding.
 fn parse_after_target_pattern(src: &str, rest: &[Node<'_>]) -> AfterTarget {
     if rest.is_empty() || rest.iter().all(|n| is_optional_comma_rep(src, *n)) {
         return AfterTarget::End;
@@ -674,7 +622,6 @@ fn parse_after_target_pattern(src: &str, rest: &[Node<'_>]) -> AfterTarget {
     }
 }
 
-/// Splits a `token_repetition_pattern` into `(inner_nodes, close_paren_node, tail_nodes)`.
 fn rep_pattern_parts<'t>(node: Node<'t>) -> Option<(Vec<Node<'t>>, Node<'t>, Vec<Node<'t>>)> {
     let kids: Vec<Node<'t>> = children(node)
         .into_iter()
@@ -692,7 +639,6 @@ fn rep_pattern_parts<'t>(node: Node<'t>) -> Option<(Vec<Node<'t>>, Node<'t>, Vec
     ))
 }
 
-/// Whether `node` is an optional trailing comma repetition `$(,)?`.
 fn is_optional_comma_rep(src: &str, node: Node<'_>) -> bool {
     if node.kind() != "token_repetition_pattern" {
         return false;
@@ -709,7 +655,6 @@ fn is_optional_comma_rep(src: &str, node: Node<'_>) -> bool {
         && src[close.end_byte()..quant.start_byte()].trim().is_empty()
 }
 
-/// Extracts `(var, frag)` when a `token_repetition_pattern`'s body holds only one binding.
 fn single_binding_in_repetition<'a>(src: &'a str, rep: Node<'_>) -> Option<(&'a str, &'a str)> {
     let (inner, _, _) = rep_pattern_parts(rep)?;
     if inner.len() != 1 || inner[0].kind() != "token_binding_pattern" {
@@ -718,8 +663,6 @@ fn single_binding_in_repetition<'a>(src: &'a str, rep: Node<'_>) -> Option<(&'a 
     binding_var_and_frag(src, inner[0])
 }
 
-/// Recognizes a strict comma-separated list of types: `$($ty:ty),+ $(,)?` or `$($ty:ident),*`.
-/// Rejects extra tokens inside the repetition (`$($ty:ty { ... })+`) or non-comma separators.
 fn single_type_list_pattern(src: &str, nodes: &[Node<'_>]) -> Option<Box<str>> {
     let first = *nodes.first()?;
     if first.kind() != "token_repetition_pattern" {
@@ -753,7 +696,6 @@ fn is_type_fragment(frag: &str) -> bool {
     matches!(frag, "ty" | "ident" | "path")
 }
 
-/// Splits top-level token nodes by `,`, `;`, or `:` separators (ignoring grouped token trees).
 fn split_top_level_slots<'a, 't>(src: &'a str, nodes: &'a [Node<'t>]) -> Vec<&'a [Node<'t>]> {
     let mut out = Vec::new();
     let mut start = 0;
@@ -769,7 +711,6 @@ fn split_top_level_slots<'a, 't>(src: &'a str, nodes: &'a [Node<'t>]) -> Vec<&'a
     out
 }
 
-/// Strips enclosing delimiters `( ... )`, `[ ... ]`, or `{ ... }` and comments from a tree node.
 fn strip_delimiters<'t>(node: Node<'t>) -> Vec<Node<'t>> {
     let kids: Vec<Node<'t>> = children(node)
         .into_iter()
@@ -785,8 +726,6 @@ fn strip_delimiters<'t>(node: Node<'t>) -> Vec<Node<'t>> {
     }
 }
 
-/// Scans an arm's expansion `token_tree` (and nested `{ ... }` / `$( ... )+` groups) for direct
-/// `impl Trait for $param { ... }` items and delegated macro invocations.
 fn scan_expansion_tree(
     src: &str,
     tree: Node<'_>,
@@ -828,8 +767,6 @@ fn scan_expansion_tree(
     }
 }
 
-/// Parses `impl [<...>] <TraitPath> for $<param> [where ...] { <members> }` inside flat macro
-/// expansion tokens. Returns `None` for inherent, negative, or non-parameter impls.
 fn parse_impl_in_tokens(
     src: &str,
     nodes: &[Node<'_>],
@@ -846,6 +783,7 @@ fn parse_impl_in_tokens(
     while i < nodes.len() {
         let node = nodes[i];
         if node.kind() == "token_tree" {
+            // A brace before any `for` makes this an inherent impl.
             if opens(node, "{") && depth == 0 {
                 return None;
             }
@@ -920,15 +858,10 @@ fn skip_angle_brackets(src: &str, nodes: &[Node<'_>], open_at: usize) -> Option<
 }
 
 struct ParsedTraitPath {
-    /// Concrete generic suffix such as `<u8>` (empty when omitted or containing metavariables).
     display_with_generics: Box<str>,
-    /// Path segments without generic arguments (preserving `"$crate"` for later substitution).
     segments: Box<[Box<str>]>,
 }
 
-/// Extracts normalized trait path segments and optional concrete generic args before `for`.
-/// Rejects negative impls (`impl !Send for $ty`), skips `const`/`default` qualifiers, and drops
-/// generic argument lists that reference any `$metavariable`.
 fn parse_trait_path(src: &str, nodes: &[Node<'_>]) -> Option<ParsedTraitPath> {
     let mut i = 0;
     while i < nodes.len() && matches!(text(src, nodes[i]), "const" | "default") {
@@ -975,8 +908,6 @@ fn parse_trait_path(src: &str, nodes: &[Node<'_>]) -> Option<ParsedTraitPath> {
     })
 }
 
-/// Formats concrete `<...>` generic arguments (for example `<u8>` or `<Foo, Bar>`), returning an
-/// empty string if any metavariable or repetition appears inside the brackets.
 fn format_concrete_generics(src: &str, nodes: &[Node<'_>]) -> String {
     if nodes.is_empty() {
         return String::new();
@@ -1022,8 +953,6 @@ fn needs_generic_space(prev: &str, next: &str) -> bool {
     true
 }
 
-/// Extracts associated `fn`, `type`, and `const` declarations at item-start positions inside an
-/// impl body `{ ... }`, ignoring `*const T` pointers and `<const N: usize>` generic parameters.
 fn parse_impl_body_members(src: &str, body_tree: Node<'_>) -> Box<[MacroImplMember]> {
     let mut members = Vec::new();
     scan_impl_body_nodes(src, &strip_delimiters(body_tree), &mut members);
@@ -1073,6 +1002,7 @@ fn scan_impl_body_nodes(src: &str, nodes: &[Node<'_>], members: &mut Vec<MacroIm
             if let Some(m) = member {
                 members.push(m);
             }
+            // An advance of one is the `const` of `const fn`, so the `fn` still starts the item.
             at_item_start = advance == 1;
             i += advance;
             continue;
@@ -1082,9 +1012,6 @@ fn scan_impl_body_nodes(src: &str, nodes: &[Node<'_>], members: &mut Vec<MacroIm
     }
 }
 
-/// Attempts to parse `fn <name>`, `type <name>`, `const fn`, or `const <name>:` at `nodes[i]`.
-/// Returns `Some((None, 1))` for `const fn` so the next iteration stays at item start and reads
-/// `fn`.
 fn try_parse_impl_member(
     src: &str,
     nodes: &[Node<'_>],
@@ -1108,6 +1035,7 @@ fn try_parse_impl_member(
     if !is_ident_word(name) || is_rust_keyword(name) {
         return None;
     }
+    // `const` also appears in `*const T`, so only `const NAME:` declares a member.
     if kind == ItemKind::CONST && nodes.get(i + 2).is_none_or(|m| text(src, *m) != ":") {
         return None;
     }
@@ -1120,7 +1048,6 @@ fn try_parse_impl_member(
     ))
 }
 
-/// Parses a delegated macro call `<path>!(<args>)` occurring at `bang_idx` inside an arm expansion.
 fn parse_delegate_call(
     src: &str,
     nodes: &[Node<'_>],
@@ -1206,8 +1133,6 @@ fn parse_delegate_callee<'a>(
     Some((callee_crate, callee_macro))
 }
 
-/// Checks whether a delegate call argument slice forwards a captured `$param` (either as its
-/// leading token, such as `$err` or `$err($cases)`, or inside a `$($t),+` repetition).
 fn forwarded_slot_in_slice(
     src: &str,
     slice: &[Node<'_>],
@@ -1231,7 +1156,6 @@ fn forwarded_slot_in_slice(
     None
 }
 
-/// Infers the [`AfterTarget`] shape immediately following the forwarded metavariable in `body`.
 fn delegate_after_target(src: &str, body: &[Node<'_>], slice: &[Node<'_>]) -> AfterTarget {
     if slice.len() >= 2 && slice[1].kind() == "token_tree" {
         if let Some(ch) = text(src, slice[1]).chars().next()
@@ -1266,7 +1190,6 @@ fn delegate_after_target(src: &str, body: &[Node<'_>], slice: &[Node<'_>]) -> Af
     }
 }
 
-/// Identifies one specific arm within `defs` so sibling public arms never conflate their impls.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct ArmRef {
     def: usize,
@@ -1274,8 +1197,6 @@ struct ArmRef {
     slot: usize,
 }
 
-/// Resolves direct trait impls and delegations across all scoped macro definitions into a
-/// [`MacroTable`].
 fn resolve_table(defs: &[ScopedMacroDef], same_file_names: BTreeSet<Box<str>>) -> MacroTable {
     let mut impls_by_arm: BTreeMap<ArmRef, BTreeSet<MacroTraitImpl>> = BTreeMap::new();
     for (def_idx, scoped) in defs.iter().enumerate() {
@@ -1302,6 +1223,8 @@ fn propagate_delegations(
     defs: &[ScopedMacroDef],
     impls_by_arm: &mut BTreeMap<ArmRef, BTreeSet<MacroTraitImpl>>,
 ) {
+    // Each round carries impls at least one delegation further. A chain of more than eight
+    // may be cut short.
     for _ in 0..8 {
         let mut changed = false;
         for (def_idx, scoped) in defs.iter().enumerate() {
@@ -1410,6 +1333,7 @@ fn build_macro_table(
             let Some(shape) = arm.arg_shape.clone() else {
                 continue;
             };
+            // An arm with an argument shape takes its target in the first slot.
             let key = ArmRef {
                 def: def_idx,
                 arm: arm_idx,
@@ -1463,6 +1387,7 @@ fn insert_resolved_macro(
                     .or_default(),
                 resolved.clone(),
             );
+            // A second definition of a name makes the bare name ambiguous for good.
             table
                 .sibling_bare
                 .entry(scoped.def.name.clone())
@@ -1488,9 +1413,6 @@ fn extend_dedup(dst: &mut Vec<ResolvedMacro>, extra: Vec<ResolvedMacro>) {
     dst.dedup();
 }
 
-/// Replaces any `"$crate"` segment in `raw.trait_path` with `dollar_crate` (the defining crate's
-/// name, or `"crate"` for local macros) and formats the resolved `trait_name` with any concrete
-/// generic suffix retained.
 fn substitute_dollar_crate(raw: &MacroTraitImpl, dollar_crate: &str) -> MacroTraitImpl {
     let segs: Vec<Box<str>> = raw
         .trait_path
@@ -1516,8 +1438,6 @@ fn substitute_dollar_crate(raw: &MacroTraitImpl, dollar_crate: &str) -> MacroTra
     }
 }
 
-/// Extracts the path segments of a `macro_invocation`'s `macro` field (`fair_base::words` ->
-/// `["fair_base", "words"]`).
 fn macro_path_segments(src: &str, node: Node<'_>) -> Vec<String> {
     let mut out = Vec::new();
     collect_path_segments(src, node, &mut out);
@@ -1541,8 +1461,6 @@ fn collect_path_segments(src: &str, node: Node<'_>, out: &mut Vec<String>) {
     }
 }
 
-/// Extracts target `(path_segments, last_ident_name)` pairs from a `macro_invocation`'s argument
-/// `token_tree` according to `shape`.
 fn extract_invocation_targets(
     src: &str,
     arg_tree: Node<'_>,
@@ -1593,10 +1511,7 @@ fn matches_after_target(src: &str, rest: &[Node<'_>], expected: &AfterTarget) ->
     }
 }
 
-/// Extracts valid type paths from a comma-separated `TypeList` invocation, skipping non-path
-/// entries such as `()`, `&str`, or `[u8; 4]` instead of aborting the whole list.
 fn extract_type_list_targets(src: &str, nodes: &[Node<'_>]) -> Vec<(Vec<String>, String)> {
-    // Reject invocations with top-level statement/declaration separators not belonging in a type list.
     for &n in nodes {
         if n.kind() != "token_tree" && matches!(text(src, n), ";" | "=" | ":") {
             return Vec::new();
@@ -1632,8 +1547,6 @@ fn extract_type_list_targets(src: &str, nodes: &[Node<'_>]) -> Vec<(Vec<String>,
     out
 }
 
-/// Reads a Rust type path `[::] ident (:: ident)*` starting at `nodes[start]`. Rejects keywords,
-/// helper `@tag` prefixes, literals, and nested groups.
 fn read_type_path_at(
     src: &str,
     nodes: &[Node<'_>],

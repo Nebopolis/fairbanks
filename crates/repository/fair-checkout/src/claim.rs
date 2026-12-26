@@ -1,14 +1,3 @@
-//! The job's claim on its checkout: an exclusive lock on the claim file in
-//! the checkout's runtime folder, which the system releases when the lock
-//! drops or its process ends, so a crashed holder leaves nothing stale. The
-//! claim makes the runtime folder, with a `.gitignore` of `*` that keeps it
-//! and all it holds out of git's untracked files and its adds. The file
-//! holds a [`Claimed`] record as JSON through `fair-os`, which only this module reads and
-//! writes, and which a released claim empties. Git access writes only
-//! through a writer the claim makes. A claim reaches its own checkout and
-//! the worktrees its job launched, which hold no claim of their own: its
-//! writer writes no checkout that holds another claim.
-
 use std::io;
 use std::path::Path;
 use std::time::Duration;
@@ -19,14 +8,18 @@ use fair_os::{Disk, FileLock, Pid, WholeFile as _};
 
 use crate::CheckoutError;
 
-/// The job's claim on its checkout: the lock on the claim file in the checkout's runtime folder, which one process holds at a time, a host or a command with no host. Git's writer takes it as the proof that this process is the checkout's one writer.
+/// An exclusive claim on a directory, normally the root of a checkout.
+///
+/// Dropping it clears the claim's record and releases the lock. The system also releases the lock when the process ends, but the record then stays.
 #[derive(Debug)]
 pub struct Claim {
     root: Resolved,
     lock: FileLock,
 }
 
-/// What the claim on a checkout says of the process that holds it, or held it until that process ended, read with no claim held. It is the claim file's record, which only the claim writes, and which a released claim empties.
+/// The record a claim keeps of its holder, as last written.
+///
+/// A record can outlive its claim, so its presence does not show that the claim is held. Use [`Claimed::held`] for that.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Claimed {
     process: Pid,
@@ -34,13 +27,13 @@ pub struct Claimed {
     restarting: bool,
 }
 
-/// The file lock holding a checkout's claim inside `.fairbanks/`.
 const CLAIM: &str = "claim";
 
-/// The ignore file keeping runtime state out of git inside `.fairbanks/`.
+// `Claimed::held` locks the file briefly to ask, so one failed try does not show that a holder exists.
+const TAKE_WAIT: Duration = Duration::from_millis(50);
+
 const GITIGNORE: &str = ".gitignore";
 
-/// The runtime folder's ignore file, which keeps it out of git.
 struct IgnoreAll;
 
 impl Print for IgnoreAll {
@@ -49,17 +42,25 @@ impl Print for IgnoreAll {
     }
 }
 
-/// Takes the claim on the checkout `root` for this process, making its runtime folder, or `None` while a live process holds it.
+/// Claims `root`, or returns `None` if it is already claimed, even by this process.
+///
+/// This waits briefly for the lock before giving up. A new claim is marked as not restarting.
+///
+/// `root` is claimed as given. It need not be in a git repository, and a subdirectory of a checkout is claimed separately from its root. Pass [`Checkout::root`](crate::Checkout::root) to claim a checkout.
+///
+/// The claim lives in `.fairbanks/` under `root`. That directory is created if needed, along with a `.gitignore` that hides its contents from git. An existing `.gitignore` is kept.
 ///
 /// # Errors
-/// When the runtime folder or the claim file cannot be made.
+///
+/// Fails if `root` does not exist, if the path from `root` to the claim file passes through a symbolic link, or if the claim's files cannot be created, locked or written.
 pub fn take_claim(root: &Path) -> Result<Option<Claim>, CheckoutError> {
     let io = |kind| CheckoutError::io(root, kind);
     let root = Disk::resolved(root)?.ok_or_else(|| io(io::ErrorKind::NotFound))?;
     let runtime = RuntimeDir::of(&root);
-    Disk::ensure_no_symlink_components(&root, runtime.path())?;
+    let file = runtime.path().join(CLAIM);
+    Disk::ensure_no_symlink_components(&root, &file)?;
     Disk::make_dir(runtime.path())?;
-    let Some(lock) = FileLock::take(&runtime.path().join(CLAIM), Duration::ZERO)? else {
+    let Some(lock) = FileLock::take(&file, TAKE_WAIT)? else {
         return Ok(None);
     };
     let ignore = runtime.path().join(GITIGNORE);
@@ -71,34 +72,46 @@ pub fn take_claim(root: &Path) -> Result<Option<Claim>, CheckoutError> {
     Ok(Some(claim))
 }
 
-/// Says in `claim`'s record whether its process is about to restart on a new build, so a caller that finds no host calls again.
+/// Rewrites the record of `claim` to name this process and say whether it is restarting.
 ///
 /// # Errors
-/// When the claim file cannot be written.
+///
+/// Fails if the record cannot be written, or if the claim file under the root does not read back as that record, as when it was removed.
 pub fn mark_claim(claim: &Claim, restarting: bool) -> Result<(), CheckoutError> {
-    Ok(claim.lock.write_record(&Claimed {
+    let record = Claimed {
         process: Pid::this(),
         restarting,
-    })?)
+    };
+    claim.lock.write_record(&record)?;
+    // A removed or replaced claim file leaves the lock on a file that no reader opens, so read back by path.
+    if Claimed::of(&claim.root) == Some(record) {
+        return Ok(());
+    }
+    let path = RuntimeDir::of(&claim.root).path().join(CLAIM);
+    Err(CheckoutError::io(&path, io::ErrorKind::NotFound))
 }
 
 impl Claim {
-    /// The checkout it claims.
+    /// The claimed directory, with symbolic links resolved.
     #[must_use]
     pub fn root(&self) -> &Resolved {
         &self.root
     }
 }
 
-/// A claim released empties its record while it still holds the lock, so no reader takes the checkout as held.
 impl Drop for Claim {
     fn drop(&mut self) {
-        let _ = self.lock.clear_record();
+        // The lock still releases if this fails, so the stale record is only reported.
+        if let Err(why) = self.lock.clear_record() {
+            eprintln!("a released claim kept its record: {why}");
+        }
     }
 }
 
 impl Claimed {
-    /// What the claim on the checkout `root` says, or `None` when there is no claim file, its claim was released, or it does not read.
+    /// Reads the claim record under `root`, without checking that the claim is held.
+    ///
+    /// Returns `None` if there is no record or it cannot be read.
     #[must_use]
     pub fn of(root: &Path) -> Option<Claimed> {
         RuntimeDir::of(root)
@@ -109,13 +122,15 @@ impl Claimed {
             .flatten()
     }
 
-    /// Whether a claim on the checkout `root` is held: a live holder keeps its exclusive file lock.
+    /// Whether any process, this one included, holds the claim on `root`.
+    ///
+    /// Returns `false` if the claim file cannot be opened. Creates nothing.
     #[must_use]
     pub fn held(root: &Path) -> bool {
         FileLock::is_held(&RuntimeDir::of(root).path().join(CLAIM))
     }
 
-    /// Whether the checkout's host restarts on a new build: its process said so and still runs.
+    /// Whether the record says its holder is restarting and that process is still running.
     #[must_use]
     pub fn restarts(&self) -> bool {
         self.restarting && self.process.runs()

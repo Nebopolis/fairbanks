@@ -1,6 +1,3 @@
-//! What an item is, sealed with the language's facts of each kind. Each
-//! reader that moves per kind states its own row on [`item_kind`]'s types.
-
 use fair_base::{Has, Is};
 
 use super::NameCase;
@@ -9,13 +6,13 @@ use super::items::Signed;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Is)]
 #[is(on = ItemKind, has)]
 pub(crate) enum Kind {
-    /// A free function.
+    /// A function that is neither a test nor a method.
     #[is(built)]
     Function,
-    /// A function of an impl or a trait.
+    /// A non-test function of an impl or a trait.
     #[is(built)]
     Method,
-    /// A function that runs as a test, ignored or not.
+    /// A function that an attribute such as `#[test]` runs as a test.
     #[is(built)]
     Test,
     /// A struct.
@@ -27,7 +24,7 @@ pub(crate) enum Kind {
     /// An enum.
     #[is(built)]
     Enum,
-    /// An enum's variant.
+    /// An enum variant.
     #[is(built = "pub(crate)")]
     Variant,
     /// A trait.
@@ -48,36 +45,30 @@ pub(crate) enum Kind {
     /// A module.
     #[is(built)]
     Module,
-    /// A macro's definition.
+    /// A macro definition.
     #[is(built)]
     Macro,
-    /// A macro called where an item goes, which goes by the first item in its
-    /// input.
+    /// A macro call where an item goes.
     #[is(built = "pub(crate)")]
     MacroCall,
-    /// An extern block, which goes by the first item in it.
+    /// An `extern` block.
     #[is(built = "pub(crate)")]
     ExternBlock,
-    /// An item that brings in names from elsewhere.
+    /// A `use` declaration.
     #[is(built)]
     Use,
-    /// An extern crate, or a statement the grammar reads where Rust has none.
+    /// Any other item, such as an `extern crate` declaration.
     #[is(built = "pub(crate)")]
     Other,
 }
 
-/// What an item is. A crate that reads items states its own facts of each
-/// kind through [`fair_base::Has`] on the kind's type in [`item_kind`].
+/// What sort of item a [`CodeItem`](super::CodeItem) is.
 #[derive(Debug, Clone, Copy, PartialOrd, Ord)]
 pub struct ItemKind(pub(crate) Kind);
 
-/// What the language states internally of each kind of item.
 #[derive(Clone, Copy)]
 pub(crate) struct KindMeta {
-    /// The Rust keyword that declares it, if one does.
     keyword: Option<&'static str>,
-    /// Whether its name is one the file declares, which
-    /// [`super::CodeItems::names`] lists.
     #[cfg_attr(
         not(test),
         expect(dead_code, reason = "read by unit tests in items.rs")
@@ -86,8 +77,7 @@ pub(crate) struct KindMeta {
 }
 
 impl ItemKind {
-    /// The case its name is written in, for a kind whose names have one.
-    /// A constant can ask it, as [`super::CasedKinds::__fixed`] does via `fair_base::fixed!`.
+    /// The case that names of this kind follow, or `None` for a kind with no such convention.
     #[must_use]
     pub const fn case(self) -> Option<NameCase> {
         self.facts()
@@ -99,13 +89,11 @@ impl ItemKind {
         self.facts::<KindMeta>().declares
     }
 
-    /// The kind the keyword `word` declares: the first that `word` is the keyword of.
     pub(crate) fn of_keyword(word: &str) -> Option<ItemKind> {
         (ItemKind::EVERY.iter().copied())
             .find(|kind| kind.facts::<KindMeta>().keyword == Some(word))
     }
 
-    /// What a function reads as, by its attributes and place: a test where it runs as one, a method where it is a member; any other kind as itself.
     pub(crate) fn refined(self, test: bool, member: bool) -> ItemKind {
         match self.0 {
             Kind::Function if test => ItemKind::TEST,
@@ -131,26 +119,21 @@ impl ItemKind {
         }
     }
 
-    /// Whether it runs as a test.
+    /// Whether this is the kind of a test function. Other items in test code do not count.
     #[must_use]
     pub fn is_test(self) -> bool {
         matches!(self.0, Kind::Test)
     }
 
-    /// Whether its signature holds its members' signatures: a trait's.
     pub(crate) fn signs_members(self) -> bool {
         matches!(self.0, Kind::Trait)
     }
 
-    /// Whether it is an enum's variant.
     pub(crate) fn is_variant(self) -> bool {
         matches!(self.0, Kind::Variant)
     }
 }
 
-/// One row per kind of item, each column a fact of [`KindMeta`], then
-/// the case its names are written in and whether a skeleton compares its
-/// signature.
 macro_rules! item_facts {
     (@case -) => { None };
     (@case $case:ident) => { Some(NameCase::$case) };

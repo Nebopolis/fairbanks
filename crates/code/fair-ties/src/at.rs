@@ -141,3 +141,30 @@ impl DocPlace {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cell_of(place: Option<DocPlace>) -> Option<String> {
+        place
+            .and_then(|place| place.to_cell())
+            .map(|cell| cell.as_str().to_owned())
+    }
+
+    #[test]
+    fn a_new_place_trims_its_parts_and_names_a_file_only_in_a_folder() {
+        assert_eq!(
+            cell_of(DocPlace::new(false, "../unused", " Job states ")).as_deref(),
+            Some("Job states")
+        );
+        assert_eq!(
+            cell_of(DocPlace::new(true, " jobs/states.md ", " Job states ")).as_deref(),
+            Some("jobs/states.md#Job states")
+        );
+        assert_eq!(DocPlace::new(true, "../states.md", "Job states"), None);
+        assert_eq!(DocPlace::new(true, "", "Job states"), None);
+        assert_eq!(DocPlace::new(false, "states.md", "  "), None);
+        assert_eq!(DocPlace::new(true, "states.md", "Job\tstates"), None);
+    }
+}

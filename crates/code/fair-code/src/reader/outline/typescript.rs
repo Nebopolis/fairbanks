@@ -1,26 +1,14 @@
-//! TypeScript's items, of `.tsx` files too: each function, class, interface,
-//! type alias and enum, an enum's members under it, a class's methods and
-//! fields and an interface's members under them, and each name a `const`,
-//! `let` or `var` declares at the top of a module or namespace. An `export`
-//! adds nothing to the name, an `export default` of a named function or
-//! class is that item, and an anonymous one is no item. A decorator adds
-//! nothing to its item's name. A namespace or module declaration is a step
-//! of the names under it. Overloads share a name and are one item.
-
 use tree_sitter::Node;
 
 use super::{Declared, field_name};
 use crate::reader::{children, text};
 
-/// The items of the program whose parse is `root`, in source order.
 pub(super) fn declared<'t>(src: &str, root: Node<'t>) -> Vec<Declared<'t>> {
     let mut out = Vec::new();
     items(src, root, None, &mut Vec::new(), &mut out);
     out
 }
 
-/// Adds the items declared directly in `holder`, each written as the
-/// `export` or `declare` statement `wrapper` where `holder` is one.
 fn items<'t>(
     src: &str,
     holder: Node<'t>,
@@ -29,6 +17,7 @@ fn items<'t>(
     out: &mut Vec<Declared<'t>>,
 ) {
     for node in children(holder) {
+        // An `export` or `declare` wrapper is part of the declaration's text.
         let written = wrapper.unwrap_or(node);
         match node.kind() {
             "function_declaration"
@@ -56,7 +45,7 @@ fn items<'t>(
             "internal_module" | "module" => {
                 let before = steps.len();
                 if let Some((name, at)) = field_name(src, node, "name") {
-                    // A string names one step, as a quoted member does.
+                    // A quoted module name is one step, even when it contains dots.
                     if at.kind() == "string" {
                         steps.push(name.trim_matches(['"', '\'']).to_owned());
                     } else {
@@ -90,14 +79,16 @@ fn items<'t>(
                     out.push(Declared::new(steps, &name, at, node));
                 }
             }
-            // A bare enum member.
+            // An enum member without a value is a bare name, not an `enum_assignment`.
             "property_identifier" | "string" if holder.kind() == "enum_body" => {
                 if let Some(name) = member(src, node) {
                     out.push(Declared::new(steps, &name, node, node));
                 }
             }
+            // A namespace neither exported nor declared parses inside an `expression_statement`.
             "export_statement"
             | "ambient_declaration"
+            | "expression_statement"
             | "class_body"
             | "interface_body"
             | "enum_body"
@@ -111,8 +102,6 @@ fn items<'t>(
     }
 }
 
-/// A member's name as its source writes it, a string's without its quotes;
-/// none for a computed one.
 fn member(src: &str, name: Node<'_>) -> Option<String> {
     match name.kind() {
         "computed_property_name" => None,

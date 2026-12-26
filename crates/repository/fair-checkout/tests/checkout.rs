@@ -141,6 +141,8 @@ fn holding_of_accepts_same_repo_worktree_and_refuses_different_repo_as_elsewhere
     let linked = Checkout::holding_of(main_checkout.main_root(), &wt_path).unwrap();
     assert_eq!(linked.main_root(), main_checkout.main_root());
     assert_ne!(linked.root(), main_checkout.main_root());
+    assert_eq!(main_checkout.whole_write_root(), main_checkout.main_root());
+    assert_eq!(linked.whole_write_root(), main_checkout.main_root());
 
     let err = Checkout::holding_of(main_checkout.main_root(), other_dir.path()).unwrap_err();
     assert_eq!(err.failure(), Failure::GIT);
@@ -182,7 +184,33 @@ fn a_bare_repository_kept_as_dot_git_lists_its_linked_worktrees() {
     let held = Checkout::holding(&linked).unwrap();
     let linked = Disk::resolved(&linked).unwrap().unwrap();
     assert_eq!(held.root(), &linked);
+    assert_eq!(held.whole_write_root(), held.root());
     assert_eq!(held.all().unwrap(), vec![linked]);
+}
+
+#[test]
+fn take_claim_refuses_a_symlinked_claim_file_and_leaves_its_target_alone() {
+    let outside = fair_os::Scratch::new().unwrap();
+    let kept = outside.path().join("kept");
+    kept.write_whole(&PlainText("known".to_owned())).unwrap();
+    let dangling = outside.path().join("dangling");
+
+    for target in [&kept, &dangling] {
+        let dir = repo();
+        let runtime = dir.path().join(".fairbanks");
+        Disk::make_dir(&runtime).unwrap();
+        Disk::link(&runtime.join("claim"), target).unwrap();
+        let err = take_claim(dir.path()).unwrap_err();
+        assert_eq!(err.failure(), Failure::GIT);
+    }
+
+    let content = Disk::read::<PlainText>(&kept)
+        .unwrap()
+        .present()
+        .unwrap()
+        .unwrap();
+    assert_eq!(content.0, "known");
+    assert!(!Disk::exists(&dangling));
 }
 
 #[test]
@@ -327,6 +355,19 @@ fn ref_storage_is_checked_before_object_format_when_both_are_unsupported() {
 }
 
 #[test]
+fn a_form_set_only_in_an_included_config_does_not_refuse_the_repository() {
+    let dir = repo();
+    let included = dir.path().join(".git/included");
+    included
+        .write_whole(&PlainText(
+            "[extensions]\n\trefStorage = reftable\n".to_owned(),
+        ))
+        .unwrap();
+    git(dir.path(), ["config", "include.path", "included"]);
+    assert!(Checkout::found(dir.path()).unwrap().is_some());
+}
+
+#[test]
 fn take_claim_preserves_existing_gitignore_and_refuses_missing_root() {
     let missing = fair_os::Scratch::new().unwrap();
     let absent = missing.path().join("does-not-exist");
@@ -392,6 +433,92 @@ fn dead_process_with_restarting_record_never_counts_as_restarting_and_all_works_
     assert_eq!(all.len(), 2);
     assert_eq!(all[0], *linked.main_root());
     assert_eq!(all[1], *linked.root());
+}
+
+#[test]
+fn a_mark_through_a_claim_whose_file_was_removed_fails_and_changes_no_later_claim() {
+    let dir = fair_os::Scratch::new().unwrap();
+    let old = take_claim(dir.path()).unwrap().expect("claim taken");
+    Disk::remove_dir(&dir.path().join(".fairbanks")).unwrap();
+    assert_eq!(mark_claim(&old, true).unwrap_err().failure(), Failure::GIT);
+    assert_eq!(Claimed::of(dir.path()), None);
+
+    let _new = take_claim(dir.path()).unwrap().expect("claim taken again");
+    let said = Claimed::of(dir.path());
+    assert!(mark_claim(&old, true).is_err());
+    drop(old);
+    assert_eq!(Claimed::of(dir.path()), said);
+    assert!(Claimed::held(dir.path()));
+}
+
+#[test]
+fn calls_on_one_checkout_and_refused_takes_leave_a_claim_as_it_was() {
+    let one = fair_os::Scratch::new().unwrap();
+    let other = fair_os::Scratch::new().unwrap();
+    let kept = take_claim(one.path()).unwrap().expect("claim taken");
+    mark_claim(&kept, true).unwrap();
+    let said = Claimed::of(one.path());
+
+    assert!(take_claim(one.path()).unwrap().is_none());
+    let claim = take_claim(other.path()).unwrap().expect("claim taken");
+    mark_claim(&claim, false).unwrap();
+    drop(claim);
+
+    assert_eq!(Claimed::of(one.path()), said);
+    assert!(Claimed::held(one.path()));
+    assert!(!Claimed::held(other.path()));
+}
+
+#[test]
+fn a_take_of_a_missing_root_says_it_was_not_found() {
+    let scratch = fair_os::Scratch::new().unwrap();
+    let absent = scratch.path().join("absent");
+    let err = take_claim(&absent).unwrap_err();
+    assert!(err.to_string().ends_with(": entity not found"), "{err}");
+    assert!(!Disk::exists(&absent));
+}
+
+#[test]
+fn a_nested_worktree_whose_registration_is_gone_is_not_answered_by_the_outer_checkout() {
+    let main_dir = committed_repo();
+    let nested = main_dir.path().join("nested");
+    git(
+        main_dir.path(),
+        [
+            OsStr::new("worktree"),
+            OsStr::new("add"),
+            OsStr::new("-q"),
+            OsStr::new("-b"),
+            OsStr::new("wt-nested"),
+            nested.as_os_str(),
+        ],
+    );
+    let below = nested.join("below");
+    Disk::make_dir(&below).unwrap();
+    assert!(Checkout::found(&below).unwrap().is_some());
+
+    Disk::remove_dir(&main_dir.path().join(".git/worktrees/nested")).unwrap();
+    for dir in [&nested, &below] {
+        let err = Checkout::found(dir).unwrap_err();
+        assert_eq!(err.failure(), Failure::GIT);
+    }
+}
+
+#[test]
+fn a_nested_git_file_naming_a_missing_directory_is_not_answered_by_the_outer_checkout() {
+    let outer = repo();
+    let nested = outer.path().join("nested");
+    Disk::make_dir(&nested).unwrap();
+    nested
+        .join(".git")
+        .write_whole(&PlainText("gitdir: ../missing\n".to_owned()))
+        .unwrap();
+    let below = nested.join("below");
+    Disk::make_dir(&below).unwrap();
+    for dir in [&nested, &below] {
+        let err = Checkout::found(dir).unwrap_err();
+        assert_eq!(err.failure(), Failure::GIT);
+    }
 }
 
 #[test]

@@ -1,9 +1,3 @@
-//! A source file's items as the one reading gives them: each item read once
-//! with its symbol, kind, visibility, signature, references, members, body,
-//! tokens and fingerprint, and the text the reader cannot read as an item
-//! as a case of its own. Every list a caller asks of a file is a filter
-//! over these items.
-
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
 use std::ops::Range;
@@ -20,29 +14,28 @@ use super::{
     Visibility,
 };
 
-/// A Rust identifier as code reading normalizes it, with any leading `r#` raw
-/// prefix stripped once.
+/// An identifier in code, without any `r#` prefix.
+///
+/// Parsing with `FromStr` accepts only ASCII identifiers.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct CodeIdent(pub(crate) Box<str>);
 
 impl CodeIdent {
-    /// An identifier as Rust resolves its binding, including under a raw spelling.
     pub(crate) fn bare(raw: &str) -> &str {
         raw.strip_prefix("r#").unwrap_or(raw)
     }
 
-    /// Normalizes a Rust identifier read from source, stripping any leading `r#`.
     pub(crate) fn new(raw: &str) -> CodeIdent {
         CodeIdent(Self::bare(raw).into())
     }
 
-    /// As a design [`Name`], when its spelling is already a valid one.
+    /// The identifier as a `Name`, if it is a valid one.
     #[must_use]
     pub fn as_name(&self) -> Option<Name> {
         self.0.parse().ok()
     }
 
-    /// As a design [`Name`], prefixing a leading `_` with `n` so Rust identifiers like `_foo` become valid design names.
+    /// Like [`Self::as_name`], but prefixes `n` to an identifier that starts with `_`.
     #[must_use]
     pub fn to_design_name(&self) -> Option<Name> {
         if self.0.starts_with('_') {
@@ -81,33 +74,32 @@ impl FromStr for CodeIdent {
     }
 }
 
-/// A Rust path of normalized identifiers, joined by `::` when displayed.
+/// A `::`-separated path of identifiers.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
 pub struct CodePath(Box<[CodeIdent]>);
 
 impl CodePath {
-    /// Builds a path from its identifier segments.
     pub(crate) fn new(segments: impl IntoIterator<Item = CodeIdent>) -> CodePath {
         CodePath(segments.into_iter().collect())
     }
 
-    /// Whether this path starts with `prefix`.
+    /// Whether the leading segments of this path are those of `prefix`.
     #[must_use]
     pub fn starts_with(&self, prefix: &CodePath) -> bool {
         self.0.starts_with(&prefix.0)
     }
 
-    /// How many segments it has.
     pub(crate) fn steps(&self) -> usize {
         self.0.len()
     }
 
-    /// Whether this path starts with the first `steps` segments of `other`, or all of them where it has fewer.
     pub(crate) fn starts_with_first(&self, other: &CodePath, steps: usize) -> bool {
         self.0.starts_with(&other.0[..steps.min(other.0.len())])
     }
 
-    /// A `num::NonZero*` integer alias by path. The caller checks the crate.
+    /// The non-zero integer type this path names, such as `num::NonZeroU32`.
+    ///
+    /// The path leaves out the crate, which the caller must check.
     #[must_use]
     pub fn nonzero_integer(&self) -> Option<fair_base::NonZeroInt> {
         let [parent, child] = &*self.0 else {
@@ -116,10 +108,12 @@ impl CodePath {
         if parent.0.as_ref() != "num" {
             return None;
         }
-        child.0.parse().ok()
+        fair_base::NonZeroInt::from_str(&child.0).ok()
     }
 
-    /// A standard map in `krate`, directly in `collections` or through its defining module.
+    /// The kind of standard map this path names in the crate `krate`.
+    ///
+    /// The path leaves out the crate and starts at `collections`. `HashMap` is recognized only in `std`, and `BTreeMap` in `std` and `alloc`.
     #[must_use]
     pub fn map_kind(&self, krate: &CrateName) -> Option<RustMap> {
         let (parent, rest) = self.0.split_first()?;
@@ -127,7 +121,7 @@ impl CodePath {
             return None;
         }
         let (name, via) = rest.split_last()?;
-        let kind = name.0.parse().ok()?;
+        let kind = RustMap::from_str(&name.0).ok()?;
         let module = match (krate.as_str(), kind) {
             ("std" | "alloc", RustMap::BTree) => "btree_map",
             ("std", RustMap::Hash) => "hash_map",
@@ -136,9 +130,9 @@ impl CodePath {
         (via.is_empty() || matches!(via, [m] if m.0.as_ref() == module)).then_some(kind)
     }
 
-    /// The item a standard named iterator in `krate` gives, of its type arguments `args`: a
-    /// borrow of each member of a slice or set, each member a vector or set gives up, a map's
-    /// entries as pairs, borrowed or given up, or its keys or values.
+    /// The item type of the standard iterator this path names, given its type arguments `args`.
+    ///
+    /// It knows the `Iter` and `IntoIter` types of slices, vectors, sets and maps, and the key and value iterators of maps. It returns `None` for any other iterator, or when `krate` is not `std`, `core` or `alloc`.
     #[must_use]
     pub fn iterator_item(&self, krate: &CrateName, args: &[CodeType]) -> Option<CodeType> {
         if !matches!(krate.as_str(), "std" | "core" | "alloc") {
@@ -167,7 +161,7 @@ impl CodePath {
         })
     }
 
-    /// Its segments in order, each converted to snake case and joined by `_` for a flat design stem.
+    /// The segments in snake case joined by `_`, or `None` for an empty path.
     #[must_use]
     pub fn snake_joined(&self) -> Option<CodeIdent> {
         if self.0.is_empty() {
@@ -220,27 +214,27 @@ impl FromStr for CodePath {
     }
 }
 
-/// An opaque ordering key for items within one source file, in source order.
+/// Where an item starts in its file. Values from different files do not compare meaningfully.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
 pub struct SourceOrder(usize);
 
-/// Language-agnostic category of a production-code hygiene site.
+/// A kind of construct in non-test code that a hygiene check reports.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum HygieneKind {
-    /// An `unsafe` block or unsafe item in production code.
+    /// An `unsafe` block, function, trait, impl or extern block.
     Unsafe,
-    /// An `#[allow(...)]` or `#![allow(...)]` suppression in production code.
+    /// An `allow` attribute, or an `expect` that is too broad, gives no reason, or hides dead code.
     Suppression,
-    /// An unguarded panic call (`unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!`) in production code.
+    /// `unwrap`, `expect`, `panic!`, `todo!` or `unimplemented!` with no reasoned `expect` covering it.
     Panic,
-    /// A silently swallowed error (`Err(_) => {}` or `Err(_) => ()`) in production code.
+    /// A result dropped by `let _ =` or a similar binding, or by an empty `Err` arm.
     SilentDrop,
-    /// A public glob re-export (`pub use foo::*;`) in production code.
+    /// A `pub use` of a glob.
     GlobExport,
 }
 
 impl HygieneKind {
-    /// Short lowercase label for diagnostics.
+    /// A short, stable name for the kind.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
@@ -253,150 +247,135 @@ impl HygieneKind {
     }
 }
 
-/// One production-code hygiene finding recorded while reading a source file.
+/// One construct that a hygiene check reports.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[non_exhaustive]
 pub struct HygieneSite {
-    /// Category of the finding.
+    /// What was found.
     pub kind: HygieneKind,
-    /// 1-based line number in the source file.
+    /// The line it starts on.
     pub line: std::num::NonZeroU32,
-    /// Short description of the construct found.
+    /// The source text or a short description of the construct.
     pub detail: Box<str>,
 }
 
-/// One comment line in a source file that cites a path existing in a folder
-/// [`fair_base::KeptFolder`] names.
+/// A comment line that cites an existing path inside a kept folder.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[non_exhaustive]
 pub struct KeptCitation {
-    /// 1-based line number in the file.
+    /// The line of the comment.
     pub line: std::num::NonZeroU32,
-    /// The cited path as written in the comment.
+    /// The citation as the comment writes it.
     pub cited: Box<str>,
 }
 
-/// One orthogonal AST slice of a Rust source file.
+/// A part of a source file, compared and hashed apart from the others.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum SourceSlice {
-    /// Non-test code tokens (items, non-doc attributes, crate lints), excluding comments. The
-    /// outer docs a clap derive prints as help are code.
+    /// The non-test code, including the doc comments that clap prints as help.
     Production,
-    /// Non-test executable code tokens, excluding both regular comments and clap CLI help docs
-    /// or help-only attributes (`about`, `long_about`, `help`, `long_help`, `before_help`,
-    /// `after_help`, `before_long_help`, `after_long_help`, `help_heading`).
+    /// [`SourceSlice::Production`] without clap help text.
     Logic,
-    /// Clap CLI help doc comments and help-only attribute arguments on `Parser`, `Args`,
-    /// `Subcommand`, and `ValueEnum` items.
+    /// The help text that clap prints.
     HelpDocs,
-    /// Test-only code tokens (`#[cfg(test)]`, `#[test]` items), excluding comments.
+    /// The test code.
     Test,
-    /// Comments and literal `#[doc = "..."]` / `#![doc = "..."]` attributes, less the outer docs
-    /// a clap derive prints.
+    /// The comments and literal doc attributes.
     Comments,
 }
 
-/// One clap CLI help entry extracted from a Rust source file (`///` doc or help attribute).
+/// One piece of command-line help that a clap derive prints.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[non_exhaustive]
 pub struct ClapHelpItem {
-    /// 1-based starting line number in the file.
+    /// The line it starts on.
     pub line: std::num::NonZeroU32,
-    /// Nearest enclosing or attached Rust symbol path (for example `Cli::env` or `Command::List`).
+    /// The names of the enclosing items, joined by `::`.
     pub anchor: Box<str>,
-    /// Source kind (`"doc"`, `"about"`, `"long_about"`, `"after_help"`, `"help"`, etc.).
+    /// `doc` for a doc comment, else the attribute key, such as `about`.
     pub kind: Box<str>,
-    /// Help text body.
+    /// The doc text, or the source of the attribute entry.
     pub text: Box<str>,
 }
 
-/// Syntax kind of a Rust comment or literal doc attribute.
+/// The syntax of a comment.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum CommentKind {
-    /// Plain `//` line comment.
+    /// `//`.
     Line,
-    /// Plain `/* ... */` block comment.
+    /// `/* */`.
     Block,
-    /// Outer doc comment (`///`, `/** ... */`, or `#[doc = "..."]`).
+    /// `///`, `/** */` or an outer doc attribute.
     OuterDoc,
-    /// Inner doc comment (`//!`, `/*! ... */`, or `#![doc = "..."]`).
+    /// `//!`, `/*! */` or an inner doc attribute.
     InnerDoc,
 }
 
-/// Which comments [`crate::ReadFile::strip_comments`] targets.
+/// Which comments to act on.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum CommentScope {
-    /// Comments outside `#[cfg(test)]` and `#[test]` items.
+    /// Comments outside test code.
     Production,
-    /// Every comment in the file, including inside test code.
+    /// Every comment.
     All,
 }
 
-/// One comment or literal doc attribute extracted from a Rust source file.
+/// A comment or literal doc attribute.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[non_exhaustive]
 pub struct SourceComment {
-    /// 1-based starting line number in the file.
+    /// The line it starts on.
     pub line: std::num::NonZeroU32,
-    /// Comment form.
+    /// Its syntax.
     pub kind: CommentKind,
-    /// Whether the comment sits inside or attaches to test code.
+    /// Whether it is in test code.
     pub in_test: bool,
-    /// Nearest enclosing or attached item symbol, or `None` for unattached file-level comments.
+    /// The names of the items it belongs to, joined by `::`, or `None` outside any item.
     pub anchor: Option<Box<str>>,
-    /// Comment body with syntax delimiters removed.
+    /// Its text without the comment markers.
     pub text: Box<str>,
 }
 
-/// Result of stripping selected comments from a Rust source file.
+/// The result of removing comments from a source text.
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[non_exhaustive]
 pub struct StrippedComments {
-    /// Comments removed from the source file, in source order.
+    /// The comments removed.
     pub removed: Vec<SourceComment>,
-    /// Source text with every comment in `removed` cleanly stripped.
+    /// The source without them.
     pub text: String,
 }
 
-/// One inherent accessor method generated by `#[facts(of = <Type>)]` on a trait.
+/// A method that a `facts` derive writes for one fact of a trait.
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[non_exhaustive]
 pub struct FactsMethod {
-    /// Generated accessor method name (snake case with a trailing `_` for Rust 2024 keywords on
-    /// associated constants).
+    /// The method's name.
     pub name: Box<str>,
-    /// Normalized single-line accessor signature (`fn name(self, ...) -> Ret`) with comments
-    /// removed.
+    /// The method's signature.
     pub signature: Box<str>,
 }
 
-/// A method `#[facts(of = <target>)]` writes on its target for one item of the trait.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct FactsEntry {
-    /// The target's path as the attribute writes it.
     pub(crate) of: TypePath,
-    /// The symbol of the trait's `const` or `fn` the method is written for.
     pub(crate) fact: Symbol,
     pub(crate) method: FactsMethod,
-    /// The method, read as an item of the target's impl.
     pub(crate) accessor: CodeItem,
 }
 
-/// Proc-macro item metadata recorded from `#[proc_macro]`, `#[proc_macro_attribute]`, or
-/// `#[proc_macro_derive(Name, ...)]` on a non-test function.
+/// A macro that a procedural macro crate exports.
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[non_exhaustive]
 pub struct ProcMacroExport {
-    /// Exported macro or derive name (`Name` for `#[proc_macro_derive(Name, ...)]`, or the
-    /// function's own name).
+    /// The name users invoke, which for a derive is the derive name and not the function name.
     pub name: Box<str>,
-    /// Whether `#[proc_macro_derive(..., attributes(...))]` declares helper attributes.
+    /// Whether a derive declares helper `attributes`.
     pub has_helper_attrs: bool,
-    /// Outer doc comment text attached to the proc-macro function, if any.
+    /// The function's outer docs.
     pub doc: Option<Box<str>>,
 }
 
-/// Values and equality on one owner, kept apart until the revision establishes the derive's origin.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct SelfValues {
     pub(crate) factories: Vec<Factory>,
@@ -405,69 +384,46 @@ pub(crate) struct SelfValues {
     pub(crate) equality: bool,
 }
 
-/// A safe, synchronous inherent function with no inputs returning its owner.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Factory {
     pub(crate) name: CodeIdent,
     pub(crate) reach: Visibility,
-    /// The result names the type relative to the crate root.
     pub(crate) root_only: bool,
 }
 
-/// A file's items as far as they read: each top-level entry in order.
-/// The spans of the entries run on from one another, so each starts where
-/// the one before ended and holds the comments and attributes in between,
-/// past the file's own header.
+/// The items of one source file, with what the reading found about the file as a whole.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodeItems {
     entries: Vec<Entry>,
-    /// Values and constructors of their owner’s type, including constants built by Is.
     pub(crate) self_values: BTreeMap<Symbol, SelfValues>,
-    /// The place of each item with a symbol, by its symbol, two of one
-    /// symbol in the order the file holds them.
     by_symbol: Box<[Address]>,
-    /// Production-code hygiene sites recorded while the parse lived.
     hygiene: Box<[HygieneSite]>,
-    /// Lint names enforced by inner `#![forbid(...)]` attributes on the file.
     crate_forbids: Box<[Box<str>]>,
-    /// Lint names enforced by inner `#![deny(...)]` attributes on the file.
     crate_denies: Box<[Box<str>]>,
-    /// Lint names weakened by inner `#![warn(...)]` attributes on the file.
     crate_warns: Box<[Box<str>]>,
-    /// Inherent accessor methods generated by non-test `#[facts(of = ...)]` traits in this file.
     facts_methods: Box<[FactsEntry]>,
-    /// Non-test proc-macro exports declared in this file.
     proc_macro_exports: Box<[ProcMacroExport]>,
-    /// Whether the parser reported a syntax error anywhere in the file.
     parse_error: bool,
 }
 
-/// Where an item stands among a file's items: its entry, then its place
-/// among the members of each item down to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Address(Box<[u32]>);
 
-/// One top-level stretch of a file: an item the reader reads, or text it
-/// cannot read as one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[expect(
     clippy::large_enum_variant,
     reason = "nearly every entry is an item, and boxing each costs an allocation per item"
 )]
 pub(crate) enum Entry {
-    /// An item.
     Item(CodeItem),
-    /// Text the reader cannot read as an item, whatever it seems to declare.
     Unread(Unread),
 }
 
-/// Text the reader cannot read as an item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Unread {
     span: Range<usize>,
 }
 
-/// Compact boolean metadata flags parsed for a [`CodeItem`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct ItemFlags(u16);
 
@@ -495,28 +451,22 @@ impl ItemFlags {
     }
 }
 
-/// Whether a file can host a private out-of-line test module of a given name.
+/// How a file declares a test module of a given name, as [`CodeItems::test_module`] finds it.
 pub enum TestModule<'a> {
-    /// No such declaration.
+    /// No top-level module has the name.
     Absent,
-    /// Another declaration uses that name, or the file does not parse.
+    /// The name is taken by something else than the expected declaration, or the file does not read whole.
     Conflict,
-    /// The unique declaration, including its attribute in the source range.
+    /// A single private `#[cfg(test)] mod name;`, with its name and the byte range of its text.
     Declared(&'a CodeIdent, Range<usize>),
 }
 
-/// One item of a file, read once. A member's span is its own text, from its
-/// first token to its last. Only the reader makes one.
+/// One item of a source file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodeItem {
-    /// None for an item that declares no name: a use, an extern crate, a
-    /// statement the grammar reads where Rust has none.
     pub(crate) symbol: Option<Symbol>,
     pub(crate) span: Range<usize>,
-    /// Its exact source with its outer attributes, before file spans widen to meet.
     pub(crate) written: Range<usize>,
-    /// The line its own first token is on, which a top-level item's widened
-    /// span does not give; none for a macro item with no head or body token.
     pub(crate) line: Option<std::num::NonZeroU32>,
     pub(crate) flags: ItemFlags,
     pub(crate) kind: ItemKind,
@@ -528,64 +478,43 @@ pub struct CodeItem {
     pub(crate) text: FileText,
     pub(crate) tokens: OwnTokens,
     pub(crate) fingerprint: Fingerprint,
-    /// What it states beside its signature, read while its file's parse
-    /// was alive, for an item that states anything more.
     pub(crate) stated: Option<Box<Stated>>,
-    /// What it states as structure, for a kind that states any.
     pub(crate) shape: Option<Box<ItemShape>>,
-    /// Last-segment names listed in outer `#[derive(...)]` attributes on this item.
     pub(crate) derives: Box<[String]>,
-    /// Outer doc comment text attached directly to this item (`///`, `/** ... */`, or literal
-    /// `#[doc = "..."]`), in source order with syntax delimiters removed.
     pub(crate) doc: Option<Box<str>>,
 }
 
-/// The text of the file an item was read from, which its tokens index.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct FileText(pub(crate) Arc<str>);
 
-/// One token of an item as the reading keeps it, in two words, since an
-/// item keeps every token of its code: text of the file by its byte range,
-/// a local name by the order of its first use in the item, or the item's
-/// own name where its body names it. Only its constructors make one, so a
-/// text's end is never one of the marks the other two end with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Tok {
     at: u32,
     end: u32,
 }
 
-/// The end a local name's token holds.
 const LOCAL: u32 = u32::MAX;
-/// The end the item's own name's token holds.
 const OWN: u32 = u32::MAX - 1;
 
-/// The tokens of an item's own code, outside its members, with the place
-/// among them where each member's stream goes, so each token of a file is
-/// held once, by the innermost item whose code it is. Only
-/// [`FileText::own_tokens`] makes one, and only [`CodeItem::tokens`] reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct OwnTokens {
     tokens: Box<[Tok]>,
-    /// For each member in order, how many of the tokens come before its
-    /// stream, never fewer than the member before it.
+    // For each member, the index in `tokens` before which that member's tokens belong.
     splits: Box<[u32]>,
 }
 
-/// One part of an item's code as its reader walks it: a token of its own,
-/// or the place of the member at that index.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Part {
     Tok(Tok),
     Member(usize),
 }
 
-/// One token of an item as its fingerprint reads it, opaque outside this crate.
+/// One token of an item, as [`CodeItem::tokens`] gives it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct CodeToken<'t>(Token<'t>);
 
 impl<'t> CodeToken<'t> {
-    /// The token's raw source text when it is a word, punctuation mark, or literal (rather than a normalized local or own-name placeholder).
+    /// The source text, or `None` for a placeholder that stands for a local name or the item's own name.
     #[must_use]
     pub fn as_text(&self) -> Option<&'t str> {
         match self.0 {
@@ -595,46 +524,32 @@ impl<'t> CodeToken<'t> {
     }
 }
 
-/// Internal token representation.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Token<'t> {
-    /// A word, a mark or a literal as written.
     Text(&'t str),
-    /// A name local to the innermost item whose code uses it, by the order
-    /// of its first use there.
     Local(u32),
-    /// The innermost item's own name, or the name of an item around it,
-    /// where its body names it.
     Own,
 }
 
-/// The keywords an expression, a pattern or a type may follow, so a `(` after one opens a group or a
-/// tuple and no arguments.
+// Keywords after which `(` opens a group or tuple and not a call.
 const BEFORE_A_GROUP: [&str; 19] = [
     "as", "box", "break", "const", "do", "dyn", "else", "if", "impl", "in", "let", "match", "move",
     "mut", "ref", "return", "static", "while", "yield",
 ];
 
-/// The brackets open at a place in an item's tokens, read one token at a time.
 #[derive(Default)]
 struct Brackets<'t> {
     open: Vec<Bracket>,
-    /// The last two tokens, the nearer last.
     before: [Option<Token<'t>>; 2],
 }
 
-/// An open bracket.
 struct Bracket {
-    /// It is a `(` that opens a group or a tuple, and no arguments, parameters or fields.
     groups: bool,
-    /// The type arguments open in it.
     angles: u32,
-    /// The commas read in it, outside its type arguments.
     commas: u32,
 }
 
 impl<'t> Brackets<'t> {
-    /// Reads `token`. Whether it closes a tuple of one, whose only comma is the token before it.
     fn read(&mut self, token: Token<'t>) -> bool {
         let mut makes_tuple = false;
         match (token, self.open.last_mut()) {
@@ -657,8 +572,6 @@ impl<'t> Brackets<'t> {
         makes_tuple
     }
 
-    /// Whether the last token ends what a `(` after it calls or declares: a name but no lifetime, or
-    /// the end of a bracket or of type arguments.
     fn after_a_callee(&self) -> bool {
         match self.before {
             [Some(Token::Text("'")), _] | [_, None] => false,
@@ -672,44 +585,35 @@ impl<'t> Brackets<'t> {
     }
 }
 
-/// A function's body.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Body {
     pub(crate) span: Range<usize>,
-    /// Its closing brace may be the next item's: a parse error lies under it
-    /// and its brackets do not match, or a string over several lines holds
-    /// an item. A stub leaves such a body as it is.
     pub(crate) broken: bool,
 }
 
-/// An item's two short hashes, from its tokens, so a row can tell whether the
-/// item it names changed. A formatting change, a comment, a local's name, a
-/// qualifying path and the file it stands in change neither.
+/// Hashes of an item's tokens, one for its declaration and one for its body.
+///
+/// `Display` writes them as `shape.body`.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
 pub struct Fingerprint {
-    /// Its signature or type definition, with parameter names dropped.
     pub(crate) shape: ShortHash,
-    /// Its body or value, with its own name and the names of the items
-    /// around it blanked, and locals numbered by first use in the innermost
-    /// item that uses each.
     pub(crate) body: ShortHash,
 }
 
-/// The case the language writes a kind of item's name in.
+/// A naming convention of identifiers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NameCase {
-    /// `snake_case`, as a function's.
+    /// `snake_case`.
     Snake,
-    /// `UpperCamelCase`, as a type's.
+    /// `PascalCase`.
     Pascal,
-    /// `SHOUTY_SNAKE_CASE`, as a constant's.
+    /// `SCREAMING_SNAKE_CASE`.
     Upper,
 }
 
 impl NameCase {
-    /// Internal case conversion over raw text.
     fn format_str(self, name: &str) -> String {
         match self {
             NameCase::Snake => name.to_snake_case(),
@@ -718,19 +622,19 @@ impl NameCase {
         }
     }
 
-    /// `name`, a design name, written in this case as a Rust identifier.
+    /// The identifier that writes `name` in this case.
     #[must_use]
     pub fn of_name(self, name: &Name) -> CodeIdent {
         CodeIdent(self.format_str(name.as_str()).into_boxed_str())
     }
 
-    /// `ident`, written in this case.
+    /// Converts `ident` to this case.
     #[must_use]
     pub fn ident(self, ident: &CodeIdent) -> CodeIdent {
         CodeIdent(self.format_str(&ident.0).into_boxed_str())
     }
 
-    /// `word`, written in this case as a Rust identifier; `None` when empty.
+    /// Like [`Self::ident`] for any word, or `None` if nothing is left after conversion.
     #[must_use]
     pub fn of_word(self, word: &impl Word) -> Option<CodeIdent> {
         let raw = word.word().to_string();
@@ -738,7 +642,7 @@ impl NameCase {
         (!cased.is_empty()).then(|| CodeIdent(cased.into_boxed_str()))
     }
 
-    /// The snake [`Name`] of `ident`, where this case writes that form back as `ident`.
+    /// The snake-case name of `ident`, if converting that name to this case gives `ident` back exactly.
     #[must_use]
     pub fn to_name(self, ident: &CodeIdent) -> Option<Name> {
         let snake = ident.0.to_snake_case();
@@ -748,14 +652,13 @@ impl NameCase {
     }
 }
 
-/// Kinds of item whose names the language writes in one case, which it
-/// holds, so a name of one of them is written in that case. Built at compile
-/// time with [`fair_base::fixed!`]; no kind, a kind whose names have no case,
-/// or kinds of two cases fail to compile.
+/// A non-empty set of item kinds whose names all follow one [`NameCase`].
 ///
 /// ```compile_fail
 /// use fair_code::{CasedKinds, ItemKind};
-/// const _: CasedKinds = fair_base::fixed!(CasedKinds, &[ItemKind::STRUCT, ItemKind::FUNCTION]);
+///
+/// // A function's name and a struct's name follow different cases.
+/// const MIXED: CasedKinds = CasedKinds::__fixed(&[ItemKind::FUNCTION, ItemKind::STRUCT]);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CasedKinds {
@@ -764,21 +667,20 @@ pub struct CasedKinds {
 }
 
 impl CasedKinds {
-    /// The kinds `kinds`, built at compile time through [`fair_base::fixed!`].
     #[doc(hidden)]
     #[must_use]
     pub const fn __fixed(kinds: &'static [ItemKind]) -> CasedKinds {
-        let Some(first) = kinds.first() else {
-            panic!("cased kinds hold a kind");
+        assert!(!kinds.is_empty(), "cased kinds hold a kind");
+        // A first kind with no case fails the loop's first assert, so the fallback is never kept.
+        let case = match kinds[0].case() {
+            Some(case) => case,
+            None => NameCase::Snake,
         };
-        let Some(case) = first.case() else {
-            panic!("each of cased kinds has a case");
-        };
-        let mut at = 1;
+        let mut at = 0;
         while at < kinds.len() {
             assert!(
                 matches!(kinds[at].case(), Some(other) if other as u8 == case as u8),
-                "cased kinds share one case"
+                "each of cased kinds has a case, and they share one"
             );
             at += 1;
         }
@@ -791,81 +693,54 @@ impl CasedKinds {
         self.kinds
     }
 
-    /// The case their names are written in.
+    /// The case they share.
     #[must_use]
     pub fn case(self) -> NameCase {
         self.case
     }
 }
 
-/// One name a `use` item or an `extern crate` rename brings in.
+/// One thing a `use` item or `extern crate` rename brings into scope.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodeImport {
-    /// The path it names, as written. A leading `::` is a segment of its own.
+    /// The segments of the imported path.
     pub path: Vec<String>,
-    /// The name it binds, or `None` for a glob, which binds every name under `path`.
+    /// The name it is bound to, or `None` for a glob.
     pub name: Option<String>,
 }
 
-/// One path or name an item refers to, as written. Only a code root's
-/// index says what it means.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CodeRef {
-    /// The path's segments as written. A leading `::` is a segment of its own,
-    /// and a call on `self` reads as `self` then the method.
     pub(crate) path: Vec<String>,
-    /// Where it stands in the code.
     pub(crate) shape: RefShape,
 }
 
-/// Where a reference stands in the code.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RefShape {
-    /// Names a type, a trait or a module.
     Type,
-    /// Names a function, a constant or another value.
     Value,
-    /// A path where either a type or a value may go.
     Either,
-    /// Names a macro.
     Macro,
-    /// A call on a value, whose type alone says which method it means.
     Method(Receiver),
-    /// Brings in one item under the given name.
     Import(String),
-    /// Brings in everything a module holds.
     Glob,
-    /// The type an impl block is for.
     ImplFor,
-    /// The trait an impl block implements.
     Implements,
-    /// A function serde calls for a field of the item, named by the field's attribute.
     Plumbing,
 }
 
-/// What the code writes of the type of the value a method is called on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Receiver {
-    /// Nothing, or the value is `self`, which the call's path writes.
     Unseen,
-    /// A value of the type: a struct literal's, `self`'s, or a `let`'s or a parameter's written type.
     Of(CodeType),
-    /// What the function the path names gives, for a call of it.
     Given(Vec<String>),
-    /// What the method of the name gives, called on the value.
     Returned(Box<Receiver>, String),
-    /// The value's field.
     Field(Box<Receiver>, Field),
-    /// What `?` gives of the value.
     Tried(Box<Receiver>),
-    /// An item a `for` takes of the value.
     Iterated(Box<Receiver>),
-    /// What a pattern of the struct or variant the path names binds of its field, matched
-    /// against the value, which `Some(..)` and `Ok(..)` read.
     Matched(Box<Receiver>, Vec<String>, Field),
 }
 
-/// A field of a value: one of a struct by its name, or one of a tuple by its index.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Field {
     Named(String),
@@ -873,7 +748,6 @@ pub(crate) enum Field {
 }
 
 impl Receiver {
-    /// What `then` makes of this value, unless the code writes nothing of its type.
     pub(crate) fn then(self, then: impl FnOnce(Box<Receiver>) -> Receiver) -> Receiver {
         match self {
             Receiver::Unseen => Receiver::Unseen,
@@ -883,33 +757,27 @@ impl Receiver {
 }
 
 impl RefShape {
-    /// Whether it is a call on a value.
     pub(crate) fn is_method(&self) -> bool {
         matches!(self, RefShape::Method(_))
     }
 
-    /// Whether it names a type, a trait or a module.
     pub(crate) fn is_type(&self) -> bool {
         matches!(self, RefShape::Type)
     }
 
-    /// Whether it is the type an impl block is for.
     pub(crate) fn is_impl_for(&self) -> bool {
         matches!(self, RefShape::ImplFor)
     }
 
-    /// Whether it is the trait an impl block implements.
     pub(crate) fn is_implements(&self) -> bool {
         matches!(self, RefShape::Implements)
     }
 }
 
-/// Whether a skeleton compares an item's signature.
 #[derive(Clone, Copy)]
 pub(crate) struct Signed(pub(crate) bool);
 
 impl CodeItems {
-    /// The items of `entries`, each with a symbol placed by it.
     pub(crate) fn new(entries: Vec<Entry>) -> CodeItems {
         let mut items = CodeItems {
             entries,
@@ -927,7 +795,7 @@ impl CodeItems {
             .filter(|(_, item)| item.symbol.is_some())
             .map(|(at, _)| at)
             .collect();
-        // A stable sort keeps two items of one symbol in the file's order.
+        // A stable sort keeps items that share a symbol in file order, so a lookup gives the first.
         placed.sort_by(|a, b| {
             (items.at(a).map(CodeItem::symbol)).cmp(&items.at(b).map(CodeItem::symbol))
         });
@@ -935,8 +803,6 @@ impl CodeItems {
         items
     }
 
-    /// Every item at any depth with its address, each before its members,
-    /// in order.
     pub(crate) fn addressed(&self) -> impl Iterator<Item = (Address, &CodeItem)> {
         let mut stack: Vec<(Vec<u32>, &CodeItem)> = Vec::new();
         for (at, entry) in self.entries.iter().enumerate().rev() {
@@ -955,7 +821,6 @@ impl CodeItems {
         })
     }
 
-    /// The item at `at`.
     pub(crate) fn at(&self, at: &Address) -> Option<&CodeItem> {
         let mut steps = at.steps();
         let mut item = self.entries.get(steps.next()?)?.item()?;
@@ -965,7 +830,6 @@ impl CodeItems {
         Some(item)
     }
 
-    /// Gives the item at `at` what it states beside its signature.
     pub(crate) fn state(&mut self, at: &Address, stated: Stated) {
         let mut steps = at.steps();
         let mut item = match steps.next().and_then(|entry| self.entries.get_mut(entry)) {
@@ -981,8 +845,6 @@ impl CodeItems {
         item.stated = Some(Box::new(stated));
     }
 
-    /// The address of the item of `symbol` at any depth, the first of two
-    /// that share it.
     pub(crate) fn address(&self, symbol: &Symbol) -> Option<&Address> {
         let first = (self.by_symbol)
             .partition_point(|at| self.at(at).and_then(CodeItem::symbol) < Some(symbol));
@@ -990,7 +852,7 @@ impl CodeItems {
         (self.at(at)?.symbol() == Some(symbol)).then_some(at)
     }
 
-    /// The type whose impl or trait holds the item of `symbol` directly, or `None` where no type does, whatever modules hold it.
+    /// The type and trait that hold the item of `symbol`, if an impl or a trait holds it.
     #[must_use]
     pub fn holder<'s>(&self, symbol: &'s Symbol) -> Option<Holder<'s>> {
         let owner = self.at(&self.address(symbol)?.owner()?)?;
@@ -999,42 +861,38 @@ impl CodeItems {
             .flatten()
     }
 
-    /// Each top-level entry, in order.
     pub(crate) fn entries(&self) -> &[Entry] {
         &self.entries
     }
 
-    /// Production-code hygiene sites found in this file (empty for test files).
+    /// The hygiene findings in the non-test code of the file.
     #[must_use]
     pub fn hygiene(&self) -> &[HygieneSite] {
         &self.hygiene
     }
 
-    /// Records production-code hygiene sites collected during parsing.
     pub(crate) fn set_hygiene(&mut self, sites: Vec<HygieneSite>) {
         self.hygiene = sites.into_boxed_slice();
     }
 
-    /// Lint names enforced by inner `#![forbid(...)]` attributes on this file.
+    /// The lints that inner `forbid` attributes of the file name.
     #[must_use]
     pub fn crate_forbids(&self) -> &[Box<str>] {
         &self.crate_forbids
     }
 
-    /// Lint names enforced by inner `#![deny(...)]` attributes on this file.
+    /// The lints that inner `deny` attributes of the file name.
     #[must_use]
     pub fn crate_denies(&self) -> &[Box<str>] {
         &self.crate_denies
     }
 
-    /// Lint names weakened by inner `#![warn(...)]` attributes on this file.
+    /// The lints that inner `warn` attributes of the file name.
     #[must_use]
     pub fn crate_warns(&self) -> &[Box<str>] {
         &self.crate_warns
     }
 
-    /// Records inner `#![forbid(...)]`, `#![deny(...)]`, and `#![warn(...)]` lint names collected
-    /// during parsing.
     pub(crate) fn set_crate_lints(
         &mut self,
         forbids: Vec<Box<str>>,
@@ -1046,8 +904,6 @@ impl CodeItems {
         self.crate_warns = warns.into_boxed_slice();
     }
 
-    /// Non-test inherent accessor methods generated by `#[facts(of = ...<type_name>)]` traits in
-    /// this file, in source order.
     pub(crate) fn facts_methods_for<'a>(
         &'a self,
         type_name: &'a str,
@@ -1058,8 +914,6 @@ impl CodeItems {
             .map(|entry| &entry.method)
     }
 
-    /// Each method a non-test `#[facts(of = ...)]` trait writes for its item `fact`, read as an
-    /// item of the impl it stands in, with the path its attribute names that impl's type by.
     pub(crate) fn facts_accessors<'a>(
         &'a self,
         fact: &'a Symbol,
@@ -1069,30 +923,27 @@ impl CodeItems {
             .map(|entry| (&entry.of, &entry.accessor))
     }
 
-    /// Records `#[facts(of = ...)]` methods collected during parsing.
     pub(crate) fn set_facts_methods(&mut self, methods: Vec<FactsEntry>) {
         self.facts_methods = methods.into_boxed_slice();
     }
 
-    /// Non-test proc-macro exports declared in this file, in source order.
     #[must_use]
     pub(crate) fn proc_macro_exports(&self) -> &[ProcMacroExport] {
         &self.proc_macro_exports
     }
 
-    /// Records proc-macro exports collected during parsing.
     pub(crate) fn set_proc_macro_exports(&mut self, exports: Vec<ProcMacroExport>) {
         self.proc_macro_exports = exports.into_boxed_slice();
     }
 
-    /// Every item at any depth, each before its members, in order.
+    /// Every item at any depth, each before its members.
     pub fn every(&self) -> impl Iterator<Item = &CodeItem> {
         (self.entries.iter())
             .filter_map(Entry::item)
             .flat_map(CodeItem::with_members)
     }
 
-    /// Every item a module of the file declares, at any depth of inline modules, each before the items in it, in order: no member of an impl, a trait, an enum, a function's body or a macro.
+    /// The top-level items and the items of inline modules at any depth, but no other members.
     pub fn declared(&self) -> impl Iterator<Item = &CodeItem> {
         let mut todo: Vec<&CodeItem> = (self.entries.iter())
             .filter_map(Entry::item)
@@ -1107,8 +958,7 @@ impl CodeItems {
         })
     }
 
-    /// Like [`CodeItems::declared`], descending only into `pub` inline modules so `pub` items
-    /// inside private inline `mod inner { ... }` blocks are excluded.
+    /// Like [`Self::declared`], but enters only `pub` modules. A private module is still listed itself.
     pub fn reachable_declared(&self) -> impl Iterator<Item = &CodeItem> {
         let mut todo: Vec<&CodeItem> = (self.entries.iter())
             .filter_map(Entry::item)
@@ -1123,7 +973,7 @@ impl CodeItems {
         })
     }
 
-    /// The names of the out-of-line modules (`mod name;`) the file declares at its top, in order: each names a file of its own beside the file, and an inline `mod name { ... }` names none.
+    /// The names of the top-level `mod name;` declarations.
     pub fn modules_declared(&self) -> impl Iterator<Item = &CodeIdent> {
         (self.entries.iter())
             .filter_map(Entry::item)
@@ -1131,7 +981,7 @@ impl CodeItems {
             .filter_map(CodeItem::name)
     }
 
-    /// Find exactly one top-level `#[cfg(test)] mod name;` with no further attributes.
+    /// How the top level of the file declares the test module `name`.
     #[must_use]
     pub fn test_module(&self, name: &str) -> TestModule<'_> {
         if self.has_parse_error() {
@@ -1157,12 +1007,11 @@ impl CodeItems {
         }
     }
 
-    /// Every impl block at any depth, in order, with its shape.
+    /// The impl blocks at any depth, each with its shape.
     pub fn impls(&self) -> impl Iterator<Item = (&CodeItem, &ImplShape)> {
         (self.every()).filter_map(|item| Some((item, item.shape()?.implemented()?)))
     }
 
-    /// The item of `symbol` at any depth, the first of two that share it.
     #[must_use]
     pub(crate) fn item(&self, symbol: &Symbol) -> Option<&CodeItem> {
         self.at(self.address(symbol)?)
@@ -1183,18 +1032,16 @@ impl CodeItems {
         out
     }
 
-    /// Each function with a body, at any depth, in order.
     pub(crate) fn bodies(&self) -> impl Iterator<Item = (&CodeItem, &Body)> {
         self.every()
             .filter_map(|item| Some((item, item.body.as_ref()?)))
     }
 
-    /// Records whether the parser reported a syntax error in this file.
     pub(crate) fn set_parse_error(&mut self, parse_error: bool) {
         self.parse_error = parse_error;
     }
 
-    /// Whether the parser reported a syntax error or left unread text in this file.
+    /// Whether some of the file did not parse, so that items or their spans may be wrong.
     #[must_use]
     pub fn has_parse_error(&self) -> bool {
         self.parse_error
@@ -1204,11 +1051,6 @@ impl CodeItems {
                 .any(|entry| matches!(entry, Entry::Unread(_)))
     }
 
-    /// The item a row's symbol names: the one of that symbol at any depth,
-    /// else the best match (`Fit::Typed` before `Fit::Ends`, earliest in source
-    /// order on ties; macro-generated items also accept compatible trait paths
-    /// via `Fit::TraitPath` and `Fit::EndsTraitPath`). Every fact of a row's
-    /// item is read from the item this finds.
     pub(crate) fn find(&self, written: &Symbol) -> Option<&CodeItem> {
         if let Some(exact) = self.item(written) {
             return Some(exact);
@@ -1226,6 +1068,7 @@ impl CodeItems {
             let Some(fit) = fit else {
                 continue;
             };
+            // Among equal fits, the first item in file order wins.
             if best.is_none_or(|(prev, _)| fit < prev) {
                 best = Some((fit, item));
             }
@@ -1235,19 +1078,16 @@ impl CodeItems {
 }
 
 impl Address {
-    /// Its places, its entry's first.
     pub(crate) fn steps(&self) -> impl Iterator<Item = usize> {
         self.0.iter().map(|&at| u32_index(at))
     }
 
-    /// The address of the item's member at `at` among its members.
     pub(crate) fn member(&self, at: usize) -> Address {
         let mut deeper = self.0.to_vec();
         deeper.push(index(at));
         Address(deeper.into_boxed_slice())
     }
 
-    /// The address of the item it is a member of, or `None` for an entry.
     pub(crate) fn owner(&self) -> Option<Address> {
         let (_, up) = self.0.split_last()?;
         (!up.is_empty()).then(|| Address(up.into()))
@@ -1255,7 +1095,6 @@ impl Address {
 }
 
 impl Entry {
-    /// Its byte range in the file.
     pub(crate) fn span(&self) -> Range<usize> {
         match self {
             Entry::Item(item) => item.span(),
@@ -1263,7 +1102,6 @@ impl Entry {
         }
     }
 
-    /// The item it is, when it is one.
     pub(crate) fn item(&self) -> Option<&CodeItem> {
         match self {
             Entry::Item(item) => Some(item),
@@ -1271,7 +1109,6 @@ impl Entry {
         }
     }
 
-    /// Its span, made to start at `start`.
     pub(crate) fn starting(mut self, start: usize) -> Entry {
         match &mut self {
             Entry::Item(item) => item.span.start = start,
@@ -1280,7 +1117,6 @@ impl Entry {
         self
     }
 
-    /// Its span, made to end at `end`.
     pub(crate) fn ending(&mut self, end: usize) {
         match self {
             Entry::Item(item) => item.span.end = end,
@@ -1290,176 +1126,164 @@ impl Entry {
 }
 
 impl Unread {
-    /// The text over `span`.
     pub(crate) fn new(span: Range<usize>) -> Unread {
         Unread { span }
     }
 
-    /// Its byte range in the file.
     pub(crate) fn span(&self) -> Range<usize> {
         self.span.clone()
     }
 }
 
 impl CodeItem {
-    /// Its symbol, or `None` for an item that declares no name.
+    /// The item's identity within its file, if it has one.
     #[must_use]
     pub fn symbol(&self) -> Option<&Symbol> {
         self.symbol.as_ref()
     }
 
-    /// Its name, when its symbol's own step is a Rust identifier.
+    /// The item's name, if its symbol has one.
     #[must_use]
     pub fn name(&self) -> Option<&CodeIdent> {
         self.symbol.as_ref().and_then(Symbol::name)
     }
 
-    /// Its normalized identifier text, for crate-internal use.
     pub(crate) fn name_str(&self) -> Option<&str> {
         self.name().map(|ident| &*ident.0)
     }
 
-    /// Its source-order position within its file.
+    /// The key that sorts items of one file by where they start.
     #[must_use]
     pub fn source_order(&self) -> SourceOrder {
         SourceOrder(self.span.start)
     }
 
-    /// Its byte range in the file, crate-internal.
     pub(crate) fn span(&self) -> Range<usize> {
         self.span.clone()
     }
 
-    /// Its exact source text including outer attributes, before file spans widen to meet.
+    /// The source text of the item, including its outer attributes and doc comments.
     #[must_use]
     pub fn written(&self) -> &str {
         &self.text.0[self.written.clone()]
     }
 
-    /// Whether it is test code: its file is a test's or a bench's, it is a
-    /// test function, or it or an item around it is built only for tests.
+    /// Whether the item is test code.
     #[must_use]
     pub fn test(&self) -> bool {
         self.flags.has(ItemFlags::TEST)
     }
 
-    /// Whether this item is production code without a configuration attribute
-    /// on the item or file. Enclosing modules and imports are checked separately.
+    /// Whether the item is not test code and carries no `cfg` or `cfg_attr`, on itself or on its file.
+    ///
+    /// Enclosing items are not considered. See [`CodeFiles::unconditional_item`](crate::CodeFiles::unconditional_item) for that.
     #[must_use]
     pub fn unconditional(&self) -> bool {
         !self.test() && !self.flags.has(ItemFlags::CONDITIONAL)
     }
 
-    /// Whether this item declares lifetime, type or const parameters, including defaults.
+    /// Whether the item has a `<...>` parameter list.
     #[must_use]
     pub fn has_generic_parameters(&self) -> bool {
         self.flags.has(ItemFlags::GENERIC)
     }
 
-    /// Whether this declaration is a struct whose layout permits borrowing its fields.
+    /// Whether the item is a struct that no attribute can pack, so its fields can be borrowed.
     #[must_use]
     pub fn can_borrow_fields(&self) -> bool {
         self.flags.has(ItemFlags::BORROW_FIELDS)
     }
 
-    /// What it is.
+    /// What sort of item it is.
     #[must_use]
     pub fn kind(&self) -> ItemKind {
         self.kind
     }
 
-    /// Whether the item carries an outer `#[derive(...Default...)]` attribute.
+    /// Whether a `derive` names `Default`.
     #[must_use]
     pub fn derives_default(&self) -> bool {
         self.flags.has(ItemFlags::DERIVES_DEFAULT)
     }
 
-    /// Whether the item carries an outer `#[should_panic]` (or `#[should_panic(...)]`) attribute.
+    /// Whether it has `#[should_panic]`.
     #[must_use]
     pub fn should_panic(&self) -> bool {
         self.flags.has(ItemFlags::SHOULD_PANIC)
     }
 
-    /// Whether the item carries an outer `#[must_use]` (or `#[must_use = "..."]`) attribute.
+    /// Whether it has `#[must_use]`.
     #[must_use]
     pub fn is_must_use(&self) -> bool {
         self.flags.has(ItemFlags::MUST_USE)
     }
 
-    /// Whether the item carries an outer `#[non_exhaustive]` attribute.
+    /// Whether it has `#[non_exhaustive]`.
     #[must_use]
     pub fn is_non_exhaustive(&self) -> bool {
         self.flags.has(ItemFlags::NON_EXHAUSTIVE)
     }
 
-    /// Whether this item is a `macro_rules!` definition carrying `#[macro_export]`.
+    /// Whether it is a `macro_rules!` with `#[macro_export]`.
     #[must_use]
     pub fn is_macro_export(&self) -> bool {
         self.flags.has(ItemFlags::MACRO_EXPORT)
     }
 
-    /// Whether this item was synthesized from a macro invocation's `macro_rules!` template (such
-    /// as a trait impl generated by `fair_base::words!` or `fair_base::error!`) rather than
-    /// written directly in source.
+    /// Whether the item comes from expanding a macro call.
     #[must_use]
     pub fn macro_generated(&self) -> bool {
         self.flags.has(ItemFlags::MACRO_GENERATED)
     }
 
-    /// Outer doc comment text attached directly to this item (`///`, `/** ... */`, or literal
-    /// `#[doc = "..."]`), in source order with syntax delimiters removed.
+    /// The outer doc comments and doc attributes, without comment markers.
     #[must_use]
     pub fn doc(&self) -> Option<&str> {
         self.doc.as_deref()
     }
 
-    /// Last-segment names listed in outer `#[derive(...)]` attributes on this item.
+    /// The last path segment of each derive it lists.
     #[must_use]
     pub fn derived_names(&self) -> &[String] {
         &self.derives
     }
 
-    /// Whether this item is an out-of-line `mod foo;` declaration (not an inline `mod foo { ... }`).
     pub(crate) fn is_outline_module(&self) -> bool {
         self.kind == ItemKind::MODULE && !self.flags.has(ItemFlags::INLINE_MODULE)
     }
 
-    /// Whether anyone may name it.
+    /// Whether its visibility is an unrestricted `pub`.
     #[must_use]
     pub fn is_public(&self) -> bool {
         self.visibility == Visibility::Public
     }
 
-    /// Who may name it.
+    /// Who may name the item.
     #[must_use]
     pub fn visibility(&self) -> Visibility {
         self.visibility
     }
 
-    /// The items directly in it, in order: a module's, an impl's, a trait's,
-    /// an enum's variants, those a function's body declares, and the
-    /// functions and constants in a macro's input or a macro's definition.
+    /// The items nested directly in this one, in source order.
     #[must_use]
     pub fn members(&self) -> &[CodeItem] {
         &self.members
     }
 
-    /// Its members that are functions, in order, each with its signature: a trait's or an impl's methods.
+    /// The members that are functions, each with its signature.
     pub fn methods(&self) -> impl Iterator<Item = (&CodeItem, &CodeSignature)> {
         (self.members.iter()).filter_map(|member| Some((member, member.shape()?.signature()?)))
     }
 
-    /// Its tokens, the stream its [`Fingerprint`] hashes: its signature or
-    /// type definition, then its body or value, leaving out comments,
-    /// attributes and the paths that qualify a name. A member's tokens are
-    /// its own stream, at its place.
+    /// The code tokens of the item and its members.
+    ///
+    /// Local names and the item's own name are placeholders, so renaming them does not change the tokens.
     pub fn tokens(&self) -> impl Iterator<Item = CodeToken<'_>> {
         Spliced {
             stack: vec![(self, 0, 0)],
         }
     }
 
-    /// One hash of its tokens less each comma that only closes a list, which a reflow of the layout adds and drops. The comma that makes a tuple of one, `(u8,)`, stays. A macro's synthetic item holds no tokens, so it has its fingerprint's hash.
     pub(crate) fn reflow_hash(&self) -> fair_base::ShortHash {
         if self.macro_generated() {
             return self.fingerprint.hash();
@@ -1467,6 +1291,7 @@ impl CodeItem {
         let mut stream = String::new();
         let mut comma = None;
         let mut brackets = Brackets::default();
+        // A trailing comma is formatting and is dropped, unless it makes a one-element tuple.
         for token in self.tokens() {
             let closes = matches!(token.0, Token::Text(")" | "]" | "}" | ">"));
             let makes_tuple = brackets.read(token.0);
@@ -1484,58 +1309,51 @@ impl CodeItem {
         fair_base::ShortHash::wide(&stream)
     }
 
-    /// Its two hashes.
+    /// The hashes of its tokens.
     #[must_use]
     pub fn fingerprint(&self) -> Fingerprint {
         self.fingerprint
     }
 
-    /// What it states as structure: a signature, fields, a type; none for a
-    /// kind that states none, as a module or a macro.
+    /// What the item declares as structure, if it was read.
     #[must_use]
     pub fn shape(&self) -> Option<&ItemShape> {
         self.shape.as_deref()
     }
 
-    /// A constant's value, where the reader works it out.
+    /// The constant value the item states, if it was read.
     #[must_use]
     pub fn value(&self) -> Option<&CodeConst> {
         self.stated.as_deref()?.value.as_ref()
     }
 
-    /// What its signature and body refer to, each path once, in order,
-    /// leaving out comments, attributes, strings and local names. A
-    /// variant's are its enum's.
     pub(crate) fn refs(&self) -> &[CodeRef] {
         &self.refs
     }
 
-    /// Each path its signature and body refer to, as identifier segments, leaving out comments, attributes, strings and local names.
+    /// The paths the item refers to, as their written segments.
     pub fn referenced_paths(&self) -> impl Iterator<Item = &[String]> {
         self.refs.iter().map(|r| r.path.as_slice())
     }
 
-    /// Each path its signature and body name a value by, as written: a function, a constant, a
-    /// constructor or a variant, and a path that may name a type or a value (`Type::new`).
+    /// The referenced paths that name a value, or may name either a value or a type.
     pub fn named_values(&self) -> impl Iterator<Item = &[String]> {
         (self.refs.iter())
             .filter(|r| matches!(r.shape, RefShape::Value | RefShape::Either))
             .map(|r| r.path.as_slice())
     }
 
-    /// Each path its signature and body name a type, a trait or a module by, as written.
+    /// The referenced paths that name a type.
     pub fn named_types(&self) -> impl Iterator<Item = &[String]> {
         (self.refs.iter())
             .filter(|r| r.shape.is_type())
             .map(|r| r.path.as_slice())
     }
 
-    /// Whether a skeleton compares its signature.
     pub(crate) fn signed(&self) -> bool {
         self.kind.facts::<Signed>().0
     }
 
-    /// It and every item in it, each before its members.
     pub(crate) fn with_members(&self) -> impl Iterator<Item = &CodeItem> {
         Every {
             stack: vec![std::slice::from_ref(self).iter()],
@@ -1543,7 +1361,6 @@ impl CodeItem {
     }
 }
 
-/// Every item under a list of items, each before its members.
 struct Every<'i> {
     stack: Vec<std::slice::Iter<'i, CodeItem>>,
 }
@@ -1567,8 +1384,6 @@ impl<'i> Iterator for Every<'i> {
     }
 }
 
-/// An item's stream: each item on the stack with how many of its own
-/// tokens and members are past.
 struct Spliced<'i> {
     stack: Vec<(&'i CodeItem, usize, usize)>,
 }
@@ -1598,8 +1413,6 @@ impl<'i> Iterator for Spliced<'i> {
 }
 
 impl OwnTokens {
-    /// An empty token stream with `member_count` zero-offset splits, for synthetic macro-generated
-    /// items that own no source tokens of their own.
     pub(crate) fn empty(member_count: usize) -> OwnTokens {
         OwnTokens {
             tokens: Box::new([]),
@@ -1609,11 +1422,10 @@ impl OwnTokens {
 }
 
 impl Tok {
-    /// The item's own name.
     pub(crate) const OWN: Tok = Tok { at: 0, end: OWN };
 
-    /// The text over `span`. A file past four gigabytes reads short.
     pub(crate) fn span(span: Range<usize>) -> Tok {
+        // Clamped so that an offset never equals the `LOCAL` or `OWN` marker.
         let at = |n: usize| u32::try_from(n).unwrap_or(u32::MAX).min(OWN - 1);
         Tok {
             at: at(span.start),
@@ -1621,7 +1433,6 @@ impl Tok {
         }
     }
 
-    /// The local name used first in the item `nth`, from zero.
     pub(crate) fn local(nth: usize) -> Tok {
         Tok {
             at: u32::try_from(nth).unwrap_or(u32::MAX),
@@ -1631,7 +1442,6 @@ impl Tok {
 }
 
 impl FileText {
-    /// The token `tok` is in this text.
     fn token(&self, tok: Tok) -> CodeToken<'_> {
         CodeToken(match tok.end {
             LOCAL => Token::Local(tok.at),
@@ -1643,10 +1453,6 @@ impl FileText {
         })
     }
 
-    /// The own tokens of an item whose code is `shape` then `body`, among
-    /// the `members` those parts place, and its fingerprint: each part
-    /// hashed as its stream, each token closed by a mark of its own. A
-    /// member no part places goes before the next one placed.
     pub(crate) fn own_tokens(
         &self,
         shape: &[Part],
@@ -1693,7 +1499,6 @@ impl FileText {
     }
 }
 
-/// Adds `token` to a fingerprint's stream.
 fn push_token(out: &mut String, token: CodeToken<'_>) {
     let _ = match token.0 {
         Token::Text(text) => write!(out, "{text}{TOKEN_END}"),
@@ -1702,26 +1507,20 @@ fn push_token(out: &mut String, token: CodeToken<'_>) {
     };
 }
 
-/// The hash of `text` as a fingerprint's stream of one token, so a change of its last letter reaches it.
 pub(super) fn token_hash(text: impl fmt::Display) -> ShortHash {
     ShortHash::wide(&format!("{text}{TOKEN_END}"))
 }
 
-/// A count an item's tokens keep as a `u32` read back as a place.
 fn u32_index(at: u32) -> usize {
     usize::try_from(at).unwrap_or(usize::MAX)
 }
 
-/// The mark that closes each token of a fingerprint's stream.
 const TOKEN_END: char = '\u{1f}';
 
-/// A place among a file's entries or an item's members as an address holds
-/// it. No file holds more than a `u32` counts.
 fn index(at: usize) -> u32 {
     u32::try_from(at).unwrap_or(u32::MAX)
 }
 
-/// The text is the file's, so it shows as its length.
 impl fmt::Debug for FileText {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "FileText({} bytes)", self.0.len())
@@ -1729,14 +1528,12 @@ impl fmt::Debug for FileText {
 }
 
 impl Body {
-    /// The byte range between its braces.
     pub(crate) fn span(&self) -> Range<usize> {
         self.span.clone()
     }
 }
 
 impl Fingerprint {
-    /// The item's one hash, as an evidence row's stamp holds it.
     #[must_use]
     pub(crate) fn hash(self) -> ShortHash {
         struct StackBuf {

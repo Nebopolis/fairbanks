@@ -1,22 +1,14 @@
-//! Python's items: each class and function, a decorated one among them, each
-//! method under its class, and each name a plain or annotated assignment
-//! binds at the top of a module or class body, `Track.LAYOUT`. A block a
-//! module or class body runs at its top, as `if`, `try` or `with`, adds its
-//! items to that body's. Nothing inside a function is an item.
-
 use tree_sitter::Node;
 
 use super::{Declared, field_name};
 use crate::reader::{children, text};
 
-/// The items of the module whose parse is `root`, in source order.
 pub(super) fn declared<'t>(src: &str, root: Node<'t>) -> Vec<Declared<'t>> {
     let mut out = Vec::new();
     body(src, root, &mut Vec::new(), &mut out);
     out
 }
 
-/// Adds the items of the module or class body, or the block of it, `holder`.
 fn body<'t>(src: &str, holder: Node<'t>, steps: &mut Vec<String>, out: &mut Vec<Declared<'t>>) {
     for node in children(holder) {
         match node.kind() {
@@ -33,8 +25,10 @@ fn body<'t>(src: &str, holder: Node<'t>, steps: &mut Vec<String>, out: &mut Vec<
                     }
                 }
             }
-            "if_statement" | "elif_clause" | "else_clause" | "try_statement" | "except_clause"
-            | "finally_clause" | "with_statement" | "block" | "ERROR" => {
+            // Blocks open no scope in Python, so their items belong to the enclosing module or class.
+            "if_statement" | "elif_clause" | "else_clause" | "for_statement"
+            | "while_statement" | "match_statement" | "case_clause" | "try_statement"
+            | "except_clause" | "finally_clause" | "with_statement" | "block" | "ERROR" => {
                 body(src, node, steps, out);
             }
             _ => {}
@@ -42,8 +36,6 @@ fn body<'t>(src: &str, holder: Node<'t>, steps: &mut Vec<String>, out: &mut Vec<
     }
 }
 
-/// Adds the class or function `definition`, written as `outer`, and a
-/// class's body.
 fn define<'t>(
     src: &str,
     definition: Node<'t>,
@@ -54,7 +46,9 @@ fn define<'t>(
     let Some((name, at)) = field_name(src, definition, "name") else {
         return;
     };
+    // `outer` includes any decorators, so they count toward the item's hash.
     out.push(Declared::new(steps, name, at, outer));
+    // Function bodies are not entered: their locals are not items.
     if definition.kind() == "class_definition"
         && let Some(class_body) = definition.child_by_field_name("body")
     {
@@ -64,7 +58,6 @@ fn define<'t>(
     }
 }
 
-/// Adds each name the `assignment` of the statement `outer` binds.
 fn assigned<'t>(
     src: &str,
     assignment: Node<'t>,
@@ -85,6 +78,7 @@ fn assigned<'t>(
             out.push(Declared::new(steps, text(src, target), target, outer));
         }
     }
+    // A chain such as `a = b = 1` nests the later targets on the right.
     if let Some(right) = assignment.child_by_field_name("right")
         && right.kind() == "assignment"
     {

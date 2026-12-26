@@ -1,8 +1,3 @@
-//! The Rust reader, over tree-sitter's parse tree: a file read once into its
-//! items, each with what it states, every answer about it a filter over
-//! them, and a code root's index of the references between its files'
-//! items.
-
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -11,33 +6,19 @@ use super::{CodeImport, CodeItems, KeptCitation, Parsing, SourceFile, StubText};
 use crate::InPackage;
 use crate::manifest::PackagePlace;
 
-/// An item's attributes, and the names serde and clap give a member.
 mod attrs;
-/// AST-based blanking of `#[cfg(test)]` and `#![cfg(test)]` subtrees.
 mod cfg_test;
-/// Comment citations of paths existing in host-kept folders.
 mod citations;
-/// What a Rust file states of an item.
 mod facts;
-/// Production-code hygiene scan over the parse tree.
 mod hygiene;
-/// A file's items, read once.
 mod items;
-/// Trait impl template extraction and instantiation for `macro_rules!`.
 mod macros;
-/// The names Rust gives every file.
 mod names;
-/// The grammar's node kinds the reader reads as items.
 mod nodes;
-/// An item's references.
 mod refs;
-/// A code root's index and surface.
 mod resolve;
-/// The packages a code root holds, by their manifests.
 mod root;
-/// What an item states as structure.
 mod shape;
-/// Orthogonal `Production`, `Test`, and `Comments` AST slices.
 mod slices;
 
 pub(crate) use macros::{
@@ -47,9 +28,6 @@ pub(crate) use macros::{
 pub(crate) use resolve::{ModuleLevels, index, module_ancestors, surface};
 pub(crate) use slices::FileSlices;
 
-/// Checks whether `src` declares the out-of-line module at the path `module` from it, through its
-/// inline modules, and whether every matching declaration is gated by `#[cfg(test)]` (or inside a
-/// `#![cfg(test)]` file/module). Returns `None` when `src` does not declare it.
 pub(crate) fn outline_mod_is_cfg_test(
     src: &str,
     module: &super::Symbol,
@@ -63,7 +41,6 @@ pub(crate) fn outline_mod_is_cfg_test(
     let tree = parsing.rust(src)?;
     let root = tree.root_node();
     let mut declared: Option<bool> = None;
-    // Each file or inline module on the way, with the steps left in it and whether it is test code.
     let mut open = vec![(root, &steps[..], attrs::inner_cfg_test(src, root))];
     while let Some((holder, steps, tested)) = open.pop() {
         let Some((step, below)) = steps.split_first() else {
@@ -76,6 +53,8 @@ pub(crate) fn outline_mod_is_cfg_test(
             }
             let gated = tested || attrs::Attrs::before(src, child).cfg_test();
             match (child.child_by_field_name("body"), below) {
+                // `cfg` alternatives may declare one module twice. It is test code only if every
+                // declaration is.
                 (None, []) => declared = Some(gated && declared.unwrap_or(true)),
                 (Some(body), [_, ..]) => {
                     open.push((body, below, gated || attrs::inner_cfg_test(src, body)));
@@ -87,8 +66,6 @@ pub(crate) fn outline_mod_is_cfg_test(
     declared
 }
 
-/// What the `use` items and `extern crate` renames of `src` bring in,
-/// wherever they stand in it.
 pub(crate) fn imports(src: &str, parsing: &Parsing) -> Vec<CodeImport> {
     let Some(tree) = parsing.rust(src) else {
         return Vec::new();
@@ -121,9 +98,6 @@ pub(crate) fn imports(src: &str, parsing: &Parsing) -> Vec<CodeImport> {
         .collect()
 }
 
-/// The Rust file at `in_package` under its package, read once from its
-/// text through `parsing`, marked as test code when `in_tests` holds, using
-/// external and sibling `macro_rules!` definitions from `macros`.
 pub(crate) fn read(
     in_package: &InPackage,
     in_tests: bool,
@@ -137,8 +111,6 @@ pub(crate) fn read(
     ))
 }
 
-/// A Rust file read once into its items, each with what it states, for
-/// every question about it. It keeps no parse tree.
 struct RustFile {
     text: Arc<str>,
     items: CodeItems,
@@ -148,9 +120,6 @@ struct RustFile {
 }
 
 impl RustFile {
-    /// Parses `text`, the file at `in_package` under its package, and reads
-    /// its items and what they state while the parse lives. A file that
-    /// does not parse is no error.
     fn new(
         in_package: &InPackage,
         in_tests: bool,
@@ -204,8 +173,6 @@ impl RustFile {
     }
 }
 
-/// Each question is answered from the one reading of the items. A file that
-/// does not parse answers from no items.
 impl SourceFile for RustFile {
     fn text(&self) -> &str {
         &self.text
@@ -231,6 +198,7 @@ impl SourceFile for RustFile {
         let mut copied = 0;
         for (_, body) in self.items.bodies() {
             let span = body.span();
+            // `span.start < copied` is a body nested in one already emptied.
             if body.broken || span.start < copied || macros.iter().any(|r| r.contains(&span.start))
             {
                 continue;
