@@ -1,0 +1,128 @@
+# fair
+use hosting.layers { Batch, DesignWork }
+use language.base { NodeKey, NonNeg }
+use repository.project { stated_lines }
+
+section work_a_person_asks_on_a_design
+
+record DesignRun { work: DesignWork, deliverable: NodeKey, rounds: NonNeg }
+
+const DESIGN_BATCHES: (int where self ≥ 1) = 4
+
+fn round_limit(work: DesignWork) → NonNeg
+  | DesignWork.rework → 1
+  | DesignWork.compare → 6
+
+enum DesignFound = round { batches: list[Batch] } | done | owing
+
+fn finds(run: DesignRun, owes_other_work: bool, due: list[Batch]) → DesignFound = (
+  match (run.rounds < round_limit(run.work), owes_other_work, due)
+  | (false, _, _) → DesignFound.done
+  | (_, true, _) → DesignFound.owing
+  | (_, _, []) → DesignFound.done
+  | _ → DesignFound.round { batches = take(due, DESIGN_BATCHES) }
+)
+
+fn after(run: DesignRun, found: DesignFound) → DesignRun? = (
+  match (found, run.work.followed_by())
+  | (round { etc }, _) → DesignRun { ...run, rounds = run.rounds + 1 }
+  | (DesignFound.done, @work) when work ≠ none → DesignRun { ...run, work, rounds = 0 }
+  | _ → none
+)
+
+fn turns_left(run: DesignRun) → int = (
+  round_limit(run.work)
+  - run.rounds
+  + (match run.work.followed_by() | none → 1 | @work → round_limit(work) + 2)
+)
+
+rule r_work_on_a_design_ends must then (
+  ∀ run ∈ DesignRun
+  · (
+    ∀ owes ∈ bool
+    · (
+      ∀ due ∈ list[Batch]
+      · (
+        run.rounds ≤ round_limit(run.work)
+        ⇒ (
+          match after(run, finds(run, owes, due))
+          | none → true
+          | @next → turns_left(next) < turns_left(run) ∧ next.rounds ≤ round_limit(next.work)
+        )
+      )
+    )
+  )
+)
+
+section what_a_quiet_tip_does
+
+record QuietTip {
+  design_reads: bool,
+  owes_a_carry: bool,
+  departs: bool,
+  stamps_alone: bool,
+  design_asked: bool,
+  settle_stands: bool
+}
+
+enum QuietWork = carry | follow | stamp | design | nothing | checks
+
+fn quiet_work(tip: QuietTip) → QuietWork = (
+  match tip
+  | _ when tip.design_reads ∧ tip.owes_a_carry → QuietWork.carry
+  | _ when tip.design_reads ∧ tip.departs → QuietWork.follow
+  | _ when tip.design_reads ∧ tip.stamps_alone → QuietWork.stamp
+  | _ when tip.design_reads ∧ tip.design_asked → QuietWork.design
+  | _ when tip.settle_stands → QuietWork.nothing
+  | _ → QuietWork.checks
+)
+
+rule r_work_on_a_design_holds_up_the_settle_and_nothing_else must then (
+  ∀ tip ∈ QuietTip
+  · (
+    quiet_work(QuietTip { ...tip, design_asked = true })
+    ≠ quiet_work(QuietTip { ...tip, design_asked = false })
+    ⇒ (
+      quiet_work(QuietTip { ...tip, design_asked = false })
+      ∈ { QuietWork.nothing, QuietWork.checks }
+    )
+  )
+)
+
+section what_work_on_a_design_may_land
+
+record DesignWritten {
+  files_changed: bool,
+  before: list[text],
+  now: list[text],
+  code_with_no_node_now: NonNeg,
+  check_passes: bool
+}
+
+fn may_land(work: DesignWork, written: DesignWritten) → bool = (
+  (
+    work = DesignWork.rework
+    ⇒ stated_lines(written.now) ≤ stated_lines(written.before) ∧ written.code_with_no_node_now = 0
+  )
+  ∧ (written.files_changed ⇒ written.check_passes)
+)
+
+rule r_a_rework_is_held_to_all_that_a_correction_is must then (
+  ∀ written ∈ DesignWritten
+  · may_land(DesignWork.rework, written) ⇒ may_land(DesignWork.compare, written)
+)
+
+enum RowThen = goes | stamped | stays
+
+fn row_then(node_was: bool, node_is: bool, written_or_compared: bool) → RowThen
+  | true, false, _ → RowThen.goes
+  | _, true, true → RowThen.stamped
+  | _, _, _ → RowThen.stays
+
+rule r_a_row_left_alone_has_its_node_and_owes_nothing must then (
+  ∀ node_was, node_is, written ∈ bool
+  · (
+    row_then(node_was, node_is, written) = RowThen.stays
+    ⇒ (node_was ⇒ node_is) ∧ ¬ (node_is ∧ written)
+  )
+)

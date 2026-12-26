@@ -86,7 +86,9 @@ impl StateRead<'_> {
         let at = engine.read(tree.at()?, self.found());
         if look.stale_deliverables().contains(&run.deliverable) {
             let label = at.at().design().label(run.deliverable);
-            return Ok(Designs::Owing(label.and_then(|label| label.path().cloned())));
+            return Ok(Designs::Owing(
+                label.and_then(|label| label.path().cloned()),
+            ));
         }
         let compared = at.at().compared().map_err(trees::unreadable)?;
         let mut due = Vec::new();

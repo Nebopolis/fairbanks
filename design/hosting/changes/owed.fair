@@ -1,6 +1,7 @@
 # fair
 use std.observed { observed }
 use std.sets
+use hosting.layers { Batch }
 use hosting.layers.propagate { LayerUnit }
 use language.base { BlobId, CommitOrigin, ModelName, NonNeg, RepoPath, Speaker }
 use repository.project { ViewCommit }
@@ -62,6 +63,7 @@ enum Ask =
   | run { asks: Rerun }
   | fix { woke: set[LayerUnit] }
   | pass
+  | design { batches: list[Batch] }
   op carries_edit(self) → bool = self = Ask.carry ∨ self is back ∨ self = Ask.fresh
   op lands_accepted(self) → bool = self = Ask.carry ∨ self is run ∨ self is fix
 
@@ -86,9 +88,12 @@ fn comes_before(a: EntryKey, b: EntryKey) = (
   | _ → false
 )
 
-record Owed { entries: map[EntryKey, Entry], last: NonNeg, fixed: set[LayerUnit] } where (
-  ∀ k ∈ sets.keys(entries) · k.id ≤ last
-)
+record Owed {
+  entries: map[EntryKey, Entry],
+  last: NonNeg,
+  fixed: set[LayerUnit],
+  designs: list[DesignRun]
+} where ∀ k ∈ sets.keys(entries) · k.id ≤ last
   op next(self) → EntryKey?
     rule r_the_first_ask_is_planned must then (
       match result

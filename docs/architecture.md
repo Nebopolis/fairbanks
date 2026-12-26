@@ -183,6 +183,14 @@ The diagram shows the usual moves. These rules hold:
 - A `conflicted` change met a person's own edits in the checkout. It waits for that person to rebuild it or set it aside.
 - A change that is set aside leaves its work owed, so the host plans it again on the new tip.
 
+## Work on the design itself
+
+Most layers write an output from the design. Two layers of the crate target write the design instead: `rework`, which writes a crate's design again in fewer lines, and `compare`, which finds where a node and its code disagree. They run only when a person's `run` names them.
+
+This work never holds up an edit. The host keeps the crates a run named in a queue, and takes the first one only when the tip owes nothing else, before the checks that settle the job. Each round is an ordinary change with a few tasks. A rework has one round, and comparisons of the same crate follow it, done by sessions that did not write the new text.
+
+The engine cuts these batches, not the layer, and it judges what they hand back. The design check runs on the result as it would land. The nodes that a worker compared are recorded in `design/meta/confirmed.tsv`, so they are compared again only when their text or their code changes.
+
 ## Plans and tasks
 
 `Plan` in `fair-schedule` cuts the stale work of each stage into tiles. A tile is a piece small enough for one task. The plan then orders the tasks by what each one gives and needs. A plan can grow: when a result changes what another task reads, that task wakes or a new one is added.

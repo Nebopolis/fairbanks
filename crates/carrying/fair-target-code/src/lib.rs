@@ -38,10 +38,10 @@ mod manifest;
 mod module_map;
 /// The target's facts of each kind of design node.
 mod parts;
-/// What a carry over code carried before may change of it.
-mod scope;
 /// The rework, which writes a crate's design again to say the same in less.
 mod rework;
+/// What a carry over code carried before may change of it.
+mod scope;
 /// The skeleton, which keeps a crate's tree of stubbed modules.
 mod skeleton;
 /// The crate's layers by name.

@@ -113,6 +113,7 @@ fn change_cause(ask: Ask, read: list[OnLine]) → ChangeCause = (
   }
   | run { etc } → ChangeCause.reason { why = LandReason.run }
   | fix { etc } → ChangeCause.reason { why = LandReason.run }
+  | design { etc } → ChangeCause.reason { why = LandReason.run }
   | _ → ChangeCause.reason { why = LandReason.start }
 )
 
@@ -251,11 +252,13 @@ enum KeptFolder = design | shared
 enum WrittenBy = stage { part: set[RepoPath] } | engine | taken | moved | person
 
 const engine_files: set[RepoPath] ∈ set[RepoPath]
+const confirmations: RepoPath = RepoPath { steps = "design/meta/confirmed.tsv" }
 
 fn may_write(writer: WrittenBy, path: RepoPath, kept: KeptFolder?) → bool
   | _, _, none → true
   | WrittenBy.moved, _, _ → true
   | WrittenBy.person, _, @folder → folder = KeptFolder.design
+  | WrittenBy.engine, @path, KeptFolder.design → path = confirmations
   | _, _, KeptFolder.design → false
   | stage { @part }, @path, KeptFolder.shared → path ∈ part
   | WrittenBy.engine, @path, KeptFolder.shared → path ∈ engine_files
@@ -267,7 +270,11 @@ rule r_a_stage_writes_only_its_own_record must then (
 )
 
 rule r_the_engine_writes_only_its_files must then (
-  ∀ p ∈ RepoPath · may_write(WrittenBy.engine, p, KeptFolder.shared) ⇔ p ∈ engine_files
+  ∀ p ∈ RepoPath
+  · (
+    (may_write(WrittenBy.engine, p, KeptFolder.shared) ⇔ p ∈ engine_files)
+    ∧ (may_write(WrittenBy.engine, p, KeptFolder.design) ⇔ p = confirmations)
+  )
 )
 
 rule r_no_stage_writes_the_design_as_a_file must then (

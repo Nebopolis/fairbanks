@@ -1120,10 +1120,8 @@ impl StateRead<'_> {
             let record = Written::of(record).map_err(|why| CarryError(Carried::Shared(why)))?;
             let rows = rows.file().map(Written::of).transpose();
             let rows = rows.map_err(|why| CarryError(Carried::Shared(why)))?;
-            let mut writes = Writes::from([
-                (CarryRecord::path(), Some(record)),
-                (Rows::path(), rows),
-            ]);
+            let mut writes =
+                Writes::from([(CarryRecord::path(), Some(record)), (Rows::path(), rows)]);
             if let Some(confirmed) = &confirmed {
                 writes.insert(fair_project::confirmed_path(), Some(confirmed.clone()));
             }
@@ -1253,7 +1251,7 @@ impl StateRead<'_> {
         } else {
             match change.ask().rerun().and_then(|rerun| rerun.applies.clone()) {
                 Some(key) => Cause::reason(LandReason(crate::job::LandReasonKind::Finding(key))),
-                None if matches!(change.ask(), Ask::Run(_) | Ask::Fix(_)) => {
+                None if matches!(change.ask(), Ask::Run(_) | Ask::Fix(_) | Ask::Design(_)) => {
                     Cause::reason(LandReason(crate::job::LandReasonKind::Run))
                 }
                 None => Cause::reason(LandReason(crate::job::LandReasonKind::Start)),

@@ -127,9 +127,9 @@ pub(crate) use change::RunNote;
 pub(crate) use change::Standing;
 pub use change::{NoChange, Phase, Rerun};
 
+pub use designing::DesignRun;
 pub(crate) use engine::Fix;
 pub(crate) use engine::IndexMade;
-pub use designing::DesignRun;
 pub use engine::{Engine, FreshStart, GivenIndex, IndexSource};
 pub use error::CarryError;
 pub use job::{JobCommit, LandAsk, LandRan, LandReason, Unbuilt};

@@ -4,8 +4,9 @@ use std.sets
 use std.strings
 use language { Design, LayerName }
 use language.base { BlobId, CommitId, NodeKey, NonNeg, PartKey, PathChange, Rename, RepoEntry }
-use language.base { RepoPath, SentWords }
+use language.base { RepoPath, SentWords, ShortHash }
 use language.code { ItemKey, ReadFile }
+use repository.project { Due }
 
 section which_way_a_task_moves_content
 
@@ -75,6 +76,7 @@ pub record TaskFacts {
   why: list[TaskWhy] = [],
   edits: (Scoped[HandEdit] where scope = PathScope.of_units) = nothing_of(PathScope.of_units),
   reported: bool = false,
+  compares: set[NodeKey] = {},
   upstream_hints: UpstreamHints = UpstreamHints {}
 }
 
@@ -197,8 +199,17 @@ pub opaque record Batch {
   pub stage: StageKey,
   pub part: UnitKey,
   text: LayerWords,
-  grant: list[RepoEntry] = []
+  grant: list[RepoEntry] = [],
+  asks: BatchAsks = BatchAsks.decision
 }
+  pub op design_work(self) → DesignWork? = (
+    match self.asks
+    | BatchAsks.decision → none
+    | BatchAsks.rework → DesignWork.rework
+    | BatchAsks.compare { etc } → DesignWork.compare
+  )
+
+enum BatchAsks = decision | rework | compare { nodes: list[DueNode] }
 
 pub fn batches_of(
   stage: StageKey,
@@ -218,6 +229,7 @@ pub fn batches_of(
           | (@cut, @batch) when cut ≠ none ∧ batch ≠ none → (
             batch.stage = stage
             ∧ batch.grant = []
+            ∧ batch.asks = BatchAsks.decision
             ∧ batch_named_by_first(batch, cut)
             ∧ (
               ∀ ask ∈ cut
@@ -236,6 +248,88 @@ pub fn batches_of(
 
 fn batch_named_by_first(batch: Batch, cut: list[(NodeKey, language.base.CitedText)]) → bool = (
   match first(cut) | none → false | @lead → batch.part = unit_of_node(lead.0)
+)
+
+section work_on_the_design
+
+const id_table: RepoPath = RepoPath { steps = "design/meta/ids.tsv" }
+
+fn grant_of_a_rework(own: set[RepoPath], of_others: set[RepoPath]) → list[RepoEntry] ∈ list[
+  RepoEntry
+] where (
+  (∀ file ∈ own ∪ { id_table } · covered(self, file))
+  ∧ (∀ other ∈ of_others · ¬ covered(self, other))
+)
+
+fn words_of_a_rework(own: set[RepoPath]) → LayerWords ∈ LayerWords
+const whole_design: UnitKey = "rework"
+
+fn rework(stage: StageKey, own: set[RepoPath], of_others: set[RepoPath]) → Batch? = (
+  match own = {}
+  | true → none
+  | false → Batch {
+    stage,
+    part = whole_design,
+    text = words_of_a_rework(own),
+    grant = grant_of_a_rework(own, of_others),
+    asks = BatchAsks.rework
+  }
+)
+
+record DueNode { node: NodeKey, why: Due, seen: ShortHash }
+
+fn asked_first(due: list[DueNode], room: NonNeg) → list[DueNode] = take(
+  (each one ∈ due where one.why = Due.changed · one)
+  ++ (each one ∈ due where one.why = Due.never · one),
+  max n ∈ { room, 1 } · n
+)
+
+fn words_of_a_comparison(file: RepoPath, nodes: list[DueNode]) → LayerWords ∈ LayerWords
+
+fn comparison(stage: StageKey, file: RepoPath, due: list[DueNode], room: NonNeg) → Batch? = (
+  match asked_first(due, room)
+  | [] → none
+  | [@first, ...@rest] → Batch {
+    stage,
+    part = unit_of_seen(first.node, first.seen),
+    text = words_of_a_comparison(file, [first] ++ rest),
+    grant = [RepoEntry.file { path = file }, RepoEntry.file { path = id_table }],
+    asks = BatchAsks.compare { nodes = [first] ++ rest }
+  }
+)
+
+rule r_what_changed_is_compared_before_what_nobody_compared must then (
+  ∀ due ∈ list[DueNode]
+  · (
+    ∀ room ∈ NonNeg
+    · (
+      (∃ one ∈ due · one.why = Due.changed)
+      ⇒ (match asked_first(due, room) | [] → false | [@first, etc] → first.why = Due.changed)
+    )
+  )
+)
+  via upto { size = 4 }
+
+rule r_work_on_a_design_writes_no_other_design must then (
+  ∀ stage ∈ StageKey
+  · (
+    ∀ file ∈ RepoPath
+    · (
+      ∀ of_others ∈ set[RepoPath]
+      · (
+        ∀ due ∈ list[DueNode]
+        · (
+          ∀ batch ∈ Batch
+          · (
+            file ∉ of_others
+            ∧ id_table ∉ of_others
+            ∧ (rework(stage, { file }, of_others) = batch ∨ comparison(stage, file, due, 1) = batch)
+            ⇒ covered(batch.grant, file) ∧ (∀ other ∈ of_others · ¬ covered(batch.grant, other))
+          )
+        )
+      )
+    )
+  )
 )
 
 section audits_after_a_carry

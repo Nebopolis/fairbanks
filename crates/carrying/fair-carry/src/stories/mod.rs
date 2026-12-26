@@ -42,8 +42,8 @@
 
 mod answered;
 mod comments;
-mod designing;
 mod critic;
+mod designing;
 mod note;
 mod recorded;
 mod results;
