@@ -1973,8 +1973,6 @@
 4vsjqkfd	ymc2c4be:src/words.rs	<ItemPath as FromStr>::Err	carries	worker	8efbe72e.7ff05abc
 4vsjqkfd	ymc2c4be:src/words.rs	<ItemPath as FromStr>::from_str	carries	worker	8efbe72e.f90aabd5
 4wpb73me	069ydpwm:src/reader/index.rs	RootItems::edges_of	carries	worker	1485222c.9773643d
-4wpb73me	069ydpwm:src/reader/rust/mod.rs	tests::a_body_names_values_and_types_apart_from_the_methods_it_calls	tests	worker	1485222c.becd70ce	decision: a method's name is never read as a path
-4wpb73me	069ydpwm:src/reader/rust/mod.rs	tests::references_leave_out_what_binds_locally_and_literals	tests	worker	1485222c.81d475a8	corner_case: locals, generics, strings and comments give no reference
 4ws20e3z	tr36305j:src/part.rs	Part::leaves_under	carries	worker	52d1d599.97c704ce
 4wtstfdm	g2evpbnd:src/probes/scope.rs	Observations::verdicts	carries	worker	c35a48fc.55f650b1
 4x7ww8jp	tnxt17yg:src/layer.rs	Layer::after_land	carries	worker	caebfc72.86c0affb
@@ -6642,8 +6640,6 @@ fqdb1f6r	8dwepmsg:tests/ties/format.rs	file_at_chooses_deepest_deliverable_in_bo
 fqj33kxa	8jcq4knb:src/skeleton.rs	check_skeleton_crate_lints	carries	worker	4e981cc6.057a435e
 fqn60jsj	069ydpwm:src/reader/rust/slices.rs	CommentEntry	carries	worker	09d4707c.0a87d64c
 fqn60jsj	069ydpwm:src/reader/rust/slices.rs	FileSlices::strip_comments	carries	worker	09d4707c.b4bbdf78
-fqn60jsj	069ydpwm:src/reader/rust/slices.rs	remove_comment_spans	carries	worker	09d4707c.38fc30d4
-fqn60jsj	069ydpwm:src/reader/rust/slices.rs	trim_trailing_newlines	carries	worker	09d4707c.f9e3f79f
 fqn60jsj	069ydpwm:src/readers_tests.rs	strip_comments_handles_fresh_incremental_and_inline_block_cases	tests	worker	09d4707c.a68e97f2	decision: a comment that stood before stays and a new one goes
 fqv2rqw0	069ydpwm:src/reader/rustc.rs	CodeBodies::writes_receiver	carries	worker	9b2b752c.58d1537a
 fqvszpw3	2j0w16be:src/host/crew.rs	Crew::holder	carries	worker	a0544b5d.18027f47
@@ -8700,6 +8696,9 @@ n15txv6x	zhes04n6:src/snapshot.rs	Snapshot::tree_with	carries	worker	137d1cb6.08
 n15txv6x	zhes04n6:src/snapshot.rs	Snapshot::with	carries	worker	137d1cb6.167957e5
 n1bbhysh	8gcqzn8f:src/slot.rs	<RefusedReading as From<SavedRefusedReading>>::from	carries	worker	94f4e219.00353111
 n1gb501d	zt6b4zvv:src/words.rs	<FeedItem as Renders>::render	carries	worker	6bab260b.c701cd17
+n1gn8faq	zhes04n6:src/confirming.rs	ProjectAt::stale	carries	worker
+n1gn8faq	zhes04n6:src/confirming.rs	StaleNode	carries	worker
+n1gn8faq	x72v04bd:tests/confirm.rs	a_node_that_changed_since_a_host_stamped_it_is_stale_until_compared	tests	worker
 n1q1b9mq	860n9f0w:src/on.rs	CheckOn::resolve_declared_for_worker	carries	worker	63418b3c.2323fa0b
 n1q1b9mq	860n9f0w:src/on.rs	tests::ask_for_worker_resolves_adapters_code_lint_to_test_clippy	tests	worker	63418b3c.59100d3f	decision: A lint of a crate with open work runs as the verification's compile
 n1q1b9mq	860n9f0w:src/on.rs	tests::ask_for_worker_resolves_skeleton_compile_and_dep_checks	tests	worker	63418b3c.4bf211e6	decision: A task that only shapes its crate only compiles it
@@ -11189,6 +11188,8 @@ v6n8hhjg	069ydpwm:src/reader/rust/refs.rs	Refs::visit_children	carries	worker	ab
 v6n8hhjg	069ydpwm:src/reader/rust/refs.rs	Refs::visit_field	carries	worker	ab2306eb.28988530
 v6n8hhjg	069ydpwm:src/reader/rust/refs.rs	Refs::word	carries	worker	ab2306eb.2645ba00
 v6n8hhjg	069ydpwm:src/reader/rust/refs.rs	Refs::written	carries	worker	ab2306eb.64113e6f
+v6n8hhjg	069ydpwm:src/reader/rust/mod.rs	tests::a_body_names_values_and_types_apart_from_the_methods_it_calls	tests	worker
+v6n8hhjg	069ydpwm:src/reader/rust/mod.rs	tests::references_leave_out_what_binds_locally_and_literals	tests	worker
 v6qrrwvd	mcc138rk:src/seats.rs	Seats::idle_of	carries	worker	a8276184.ea7e9771
 v7et6z4q	8dwepmsg:src/ties/table.rs	TiesEditing::place_pages	carries	worker	e83b662e.af0855ef
 v7et6z4q	8dwepmsg:tests/ties/resolve.rs	place_pages_follows_unique_headings_and_keeps_metadata	tests	worker	e83b662e.2253dc04	decision [rule:language.ties.TiesEditing.place_pages.r_the_rows_of_a_page_are_the_ones_given]: place_pages refuses mismatched or ambiguous updates on existing pages, follows unique renamed headings preserving recorder and reason, and clears all rows when given an empty slice
@@ -12136,6 +12137,8 @@ x3dbzr3d	fyqyefp0:src/socket.rs	<PluginProtocol as Format>::read	carries	worker	
 x3dbzr3d	fyqyefp0:src/socket.rs	PluginProtocol	carries	worker	368663da.5ecb52d8
 x3dbzr3d	fyqyefp0:src/socket.rs	check_plugin_protocol	carries	worker	368663da.1ac38bed
 x3fca6jd	069ydpwm:src/reader/read.rs	ReadFile::strip_comments	carries	worker	262b6493.d45cf272
+x3fca6jd	069ydpwm:src/reader/rust/slices.rs	remove_comment_spans	carries	worker
+x3fca6jd	069ydpwm:src/reader/rust/slices.rs	trim_trailing_newlines	carries	worker
 x3hwk9pc	w79wcdya:src/names.rs	RefName::branch	carries	worker	b6e37299.69397c5b
 x45x9rry	g2evpbnd:src/accepted.rs	crate_stub_state	carries	worker	8991f69f.8f59133b
 x4c1k2bb	hbbf71wb:src/dossier.rs	findings_for_keys	carries	worker	9405247b.374636a6
