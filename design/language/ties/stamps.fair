@@ -173,12 +173,17 @@ fn stamp_moved_along(
     ∧ held.stamp ≠ none
     ∧ was ≠ none
     ∧ now ≠ none
+    ∧ was_tied(rows_were, key.node)
     ∧ ¬ takes_in_a_part(nodes, rows_were, rows, key.node)
   ) → Held {
     tie = held.tie,
     stamp = match moved_along(held.stamp.look, was, now) | none → none | @look → Stamp { look }
   }
   | (@held, _, _) → held
+)
+
+fn was_tied(rows_were: Rows, node: NodeKey?) → bool = (
+  match node | none → false | @one → one ∈ stamped_nodes(rows_were)
 )
 
 fn takes_in_a_part(
@@ -209,7 +214,8 @@ rule r_a_node_stays_looked_at_while_it_takes_in_no_part must then (
       · (
         ∀ key ∈ sets.keys(rows)
         · (
-          ¬ takes_in_a_part(nodes, rows_were, rows, key.node)
+          was_tied(rows_were, key.node)
+          ∧ ¬ takes_in_a_part(nodes, rows_were, rows, key.node)
           ∧ node_looked_at(lookup(rows, key)) ≠ none
           ∧ node_looked_at(lookup(rows, key)) = fold_at(as_before(nodes, same), rows_were, key)
           ∧ fold_at(nodes, rows, key) ≠ none

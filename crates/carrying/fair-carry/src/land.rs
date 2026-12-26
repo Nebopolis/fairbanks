@@ -1004,7 +1004,7 @@ impl StateRead<'_> {
             }
             let base = (&parent, &input);
             landed = match rebuilt_on(base, &landed, &tip, &kept_tip)? {
-                Ok(rebuilt) => rebuilt,
+                Ok(rebuilt) => trees::kept_current(rebuilt, tip.ties()?)?,
                 Err(unbuilt) => return Ok(Build::Unbuilt(unbuilt)),
             };
         }
@@ -1119,9 +1119,7 @@ impl StateRead<'_> {
         if landed.ties()? != tip.ties()? {
             let before = tip.at()?.compared().map_err(trees::unreadable)?;
             let now = landed.at()?.compared().map_err(trees::unreadable)?;
-            for (node, seen) in now.still_compared(&before) {
-                looks.entry(node).or_insert(seen);
-            }
+            looks.extend(now.still_compared(&before, &looks));
         }
         let confirmed = if looks.is_empty() {
             None

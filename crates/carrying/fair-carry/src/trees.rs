@@ -395,6 +395,23 @@ pub(crate) fn unrowed<'r>(
     opened.written(std::iter::empty::<(WrittenBy<'_>, &Writes)>())
 }
 
+/// `tree`, made from one whose table was `before`, with each stamp moved along that was current then, by [`fair_ties::TiesEditing::restamp_same`]: a node stays current where a part of it got its tie since.
+pub(crate) fn kept_current<'r>(
+    tree: Snapshot<'r>,
+    before: &TiesTable,
+) -> Result<Snapshot<'r>, CarryError> {
+    let written = {
+        let (moved, rows) = open(
+            &tree,
+            |rows| Ok(rows.restamp_same(&BTreeMap::new(), before)),
+        )?;
+        moved
+            .then(|| rows.written(std::iter::empty::<(WrittenBy<'_>, &Writes)>()))
+            .transpose()?
+    };
+    Ok(written.unwrap_or(tree))
+}
+
 /// `base` with its rows stamped by the one rule of a stamp ([`fair_ties::TiesEditing::restamp`]), `agreed` giving the fold at which a person agreed each node's code carries it as it stands, `was` the fingerprint each node had that an edit left saying what it said, and `before` the table of the tree it was made from, so a node stays current where a part of it got its tie since; none where no stamp changes.
 pub(crate) fn stamped<'r>(
     base: &Snapshot<'r>,

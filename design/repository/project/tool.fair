@@ -188,8 +188,8 @@ fn settles(chain: list[Part]) → bool
     | _ → true
   )
 
-fn still_compared(was: Part, now: Part, said: map[NodeKey, ShortHash]) → ShortHash? = (
-  match was.recorded ≠ none ∧ seen(was) = was.recorded ∧ only_parts_left(was, now, said)
+fn still_compared(was: Part, now: Part, inside_now: map[NodeKey, ShortHash]) → ShortHash? = (
+  match was.recorded ≠ none ∧ seen(was) = was.recorded ∧ only_parts_left(was, now, inside_now)
   | true → seen(now)
   | false → none
 )
@@ -197,15 +197,15 @@ fn still_compared(was: Part, now: Part, said: map[NodeKey, ShortHash]) → Short
     result ≠ none
     ⇒ (
       now.rows = was.rows
-      ∧ (∀ part ∈ sets.keys(was.texts) · lookup(said, part) = lookup(was.texts, part))
+      ∧ (∀ part ∈ sets.keys(was.texts) · lookup(inside_now, part) = lookup(was.texts, part))
     )
   )
 
-fn only_parts_left(was: Part, now: Part, said: map[NodeKey, ShortHash]) → bool = (
+fn only_parts_left(was: Part, now: Part, inside_now: map[NodeKey, ShortHash]) → bool = (
   now.rows = was.rows
   ∧ sets.keys(now.texts) ⊆ sets.keys(was.texts)
   ∧ sets.keys(now.texts) ≠ sets.keys(was.texts)
-  ∧ (∀ part ∈ sets.keys(was.texts) · lookup(said, part) = lookup(was.texts, part))
+  ∧ (∀ part ∈ sets.keys(was.texts) · lookup(inside_now, part) = lookup(was.texts, part))
 )
 
 enum Look = unchanged | unconfirmed | changed | gone

@@ -4550,6 +4550,7 @@ impl StateRead<'_> {
                         }
                     }
                 }
+                merged = trees::kept_current(merged, accepted.ties()?)?;
                 let rows_moved = trees::rows_since(&merged, &accepted)?;
                 let mut deferred_verify_grows = change.plan.empty_grows();
                 let mut woke_notes: Vec<(TileKey, crate::LayerWords)> = Vec::new();
@@ -7032,6 +7033,7 @@ impl TaskRun {
             )?;
             Ok((wrote.files().clone(), wrote))
         })?;
+        let landing = trees::kept_current(landing, input.ties()?)?;
         let mut refused = wrote.refused().to_vec();
         let Some(work) = self.design_work() else {
             return Ok((landing, refused));

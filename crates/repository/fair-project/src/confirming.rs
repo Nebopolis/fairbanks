@@ -11,7 +11,9 @@ use fair_base::{
 };
 use fair_lang::{Finding, FindingCites, FindingWords, NodeAt, NodeName, PartKind};
 use fair_ties::codes::TiesCode;
-use fair_ties::{CodeRole, ConfirmedTable, FileAt, Tie, TieRole, TiedItem, TiesAt, TiesTable};
+use fair_ties::{
+    CodeRole, ConfirmedTable, FileAt, Tie, TieRole, TiedItem, TiesAt, TiesEdit, TiesTable,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::ties::AskedTies;
@@ -419,15 +421,21 @@ impl Compared<'_> {
         Some(self.shown(node)?.hash())
     }
 
-    /// The hash [`Compared::seen`] gives now of each node someone had compared with its code as both stood in `was`, where all that left what there is to see since is parts of the node that got a tie of their own.
+    /// The hash [`Compared::seen`] gives now of each node someone had compared with its code as both stood in `was`, where all that left what there is to see since is parts of the node that got a tie of their own. `looks` holds the hash of each node somebody compared since, over `was` too.
     #[must_use]
-    pub fn still_compared(&self, was: &Compared<'_>) -> BTreeMap<NodeKey, ShortHash> {
+    pub fn still_compared(
+        &self,
+        was: &Compared<'_>,
+        looks: &BTreeMap<NodeKey, ShortHash>,
+    ) -> BTreeMap<NodeKey, ShortHash> {
         let still = |node: NodeKey| {
-            let looked = was.table.looked(node)?;
+            let looked = (looks.get(&node).copied()).or_else(|| was.table.looked(node))?;
             let before = was.shown(node).filter(|shown| shown.hash() == looked)?;
             let now = self.shown(node)?;
             let stands = |(part, text): (&NodeKey, &ShortHash)| {
-                (self.nodes.get(part)).is_some_and(|node| node.fingerprint == *text)
+                let within = |at: &NodeKey| self.nodes.get(at).and_then(|at| at.within);
+                (self.nodes.get(part)).is_some_and(|held| held.fingerprint == *text)
+                    && std::iter::successors(Some(*part), within).any(|at| at == node)
             };
             let left_alone = before.texts.len() > now.texts.len()
                 && before.rows == now.rows
@@ -695,25 +703,25 @@ impl ProjectAt<'_> {
                     after.record(of.clone(), standing.hash);
                 }
             }
-            for (node, seen) in self.still_compared_over(ties, written)? {
-                after.look(node, seen);
-            }
+        }
+        for (node, seen) in self.still_compared_over(ties)? {
+            after.look(node, seen);
         }
         after.retain_tied(ties);
         after.retain_nodes(self.design().tied_nodes());
         Ok((after != before).then_some(after))
     }
 
-    /// The nodes that stay compared, by [`Compared::still_compared`], once the ties become `ties`, whose rows of `written` are new.
+    /// The nodes that stay compared, by [`Compared::still_compared`], once the ties become `ties`.
     fn still_compared_over(
         &self,
         ties: &TiesTable,
-        written: &BTreeSet<TiedItem>,
     ) -> Result<BTreeMap<NodeKey, ShortHash>, ProjectError> {
         let nodes = self.design().tied_nodes();
         let within = |node: &NodeKey| nodes.get(node).and_then(|node| node.within);
-        let around: BTreeSet<NodeKey> = (written.iter())
-            .flat_map(|of| std::iter::successors(within(&of.node), within))
+        let around: BTreeSet<NodeKey> = (TiesEdit::between(self.ties, ties).written())
+            .filter_map(Tie::node)
+            .flat_map(|node| std::iter::successors(within(&node), within))
             .collect();
         if around.is_empty() {
             return Ok(BTreeMap::new());
@@ -725,7 +733,7 @@ impl ProjectAt<'_> {
             let read = TiesAt::read_where(self.tied_over(ties), asked)?;
             self.compared_by(AskedTies::Alone(Box::new(read)))
         };
-        Ok(over(ties)?.still_compared(&over(self.ties)?))
+        Ok(over(ties)?.still_compared(&over(self.ties)?, &BTreeMap::new()))
     }
 
     /// Records the present hash of each tied item `words` name, and for each node named whole that someone compared it with its code, with the table to write. A list is recorded all or none.
