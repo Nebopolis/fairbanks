@@ -5,12 +5,12 @@ use std::num::NonZeroU32;
 use std::sync::OnceLock;
 
 use fair_base::{
-    Cell, DesignFile, Fails as _, InDeliverable, Located, NodeKey, OwnWords as _, RepoPath,
-    ShortHash, StatedAt, StatedFinding, StatedSubject, TiedNode, Unreadable, Word as _,
+    Cell, DesignFile, Fails as _, FilesAs as _, InDeliverable, Located, NodeKey, OwnWords as _,
+    RepoPath, ShortHash, StatedAt, StatedFinding, StatedSubject, TiedNode, Unreadable, Word as _,
 };
-use fair_code::{CodeFiles, ItemKey, ItemName, ReadFile, ReadItem, Symbol};
+use fair_code::{CodeFiles, ItemKey, ItemName, ReadFile, ReadItem, SourceText, Symbol, markdown};
 
-use crate::at::{CodeAt, CodeDeliverable, DeliverableDirs, FileAt};
+use crate::at::{CodeAt, CodeDeliverable, DeliverableDirs, DocPlace, FileAt};
 use crate::codes::TiesCode;
 use crate::declared::{Absent, CodeFacts, CodeFactsKind, Fallen, TiedParts};
 use crate::role::{CodeRole, TieRole};
@@ -128,7 +128,7 @@ impl<'a> ResolvedRow<'a> {
 
     /// Returns the repository path of the row's file, when its deliverable resolves to one.
     ///
-    /// Missing items and missing verifying files still return their path, as do standing page rows. Missing code files, missing pages, missing deliverables, and unreadable files return `None`.
+    /// Missing items, missing verifying files and missing headings still return their path, as do standing page rows. Missing code files, missing pages, missing deliverables, and unreadable files return `None`.
     #[must_use]
     pub fn path(&self) -> Option<&'a RepoPath> {
         self.entry.path.as_ref()
@@ -592,6 +592,7 @@ pub(crate) struct Resolver<'p> {
     parts: TiedParts<'p>,
     dirs: DeliverableDirs,
     file_hashes: BTreeMap<RepoPath, ShortHash>,
+    headings: BTreeMap<RepoPath, Option<BTreeSet<String>>>,
 }
 
 impl<'p> Resolver<'p> {
@@ -600,6 +601,7 @@ impl<'p> Resolver<'p> {
             parts,
             dirs: DeliverableDirs::of(parts.deliverables()),
             file_hashes: BTreeMap::new(),
+            headings: BTreeMap::new(),
         }
     }
 
@@ -680,18 +682,53 @@ impl<'p> Resolver<'p> {
                     Ok(true) => Resolution::stands(Some(path), None),
                 }
             }
-            LinkShape::Page { page, .. } => {
+            LinkShape::Page { page, heading } => {
                 let Some(path) = self.parts.pages().get(page) else {
                     return Ok(Resolution::fallen(None, self.parts.lacking(*page)));
                 };
-                match self.parts.reading().files().is_file(path) {
+                let gone = Absent::Heading {
+                    page: *page,
+                    heading: heading.clone(),
+                };
+                let folder = self.parts.folder(*page);
+                let Some(place) = DocPlace::parse(heading, folder.is_some()) else {
+                    return Ok(Resolution::fallen(Some(path.clone()), Fallen::new(gone)));
+                };
+                let written_in = match (&place, folder) {
+                    (DocPlace::FileHeading { file, .. }, Some(dir)) => file.under(dir),
+                    _ => path.clone(),
+                };
+                match self.headings_of(&written_in) {
                     Err(err) => return Resolution::unread(err),
-                    Ok(false) => Resolution::fallen(None, Fallen::new(Absent::Page { key: *page })),
-                    Ok(true) => Resolution::stands(Some(path.clone()), None),
+                    Ok(None) if folder.is_none() => {
+                        Resolution::fallen(None, Fallen::new(Absent::Page { key: *page }))
+                    }
+                    Ok(Some(found)) if found.contains(place.heading().as_str()) => {
+                        Resolution::stands(Some(path.clone()), None)
+                    }
+                    Ok(_) => Resolution::fallen(Some(path.clone()), Fallen::new(gone)),
                 }
             }
         };
         Ok(resolution)
+    }
+
+    /// The headings of the page at `path`, or `None` where no file is.
+    fn headings_of(&mut self, path: &RepoPath) -> Result<Option<&BTreeSet<String>>, Unreadable> {
+        if !self.headings.contains_key(path) {
+            let page = (self.parts.reading().files().read_as::<SourceText>(path)?).present();
+            // A page that is no text holds no heading.
+            let found = match page {
+                Ok(page) => page.map(|SourceText(text)| {
+                    (markdown::headings(&text).into_iter())
+                        .map(|heading| heading.text.to_owned())
+                        .collect()
+                }),
+                Err(_) => Some(BTreeSet::new()),
+            };
+            self.headings.insert(path.clone(), found);
+        }
+        Ok(self.headings.get(path).and_then(Option::as_ref))
     }
 
     fn code(&mut self, file: &FileAt, item: Option<&Cell>) -> Result<Resolution, Unreadable> {

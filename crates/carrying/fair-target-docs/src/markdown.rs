@@ -1,12 +1,12 @@
-//! CommonMark / GitHub-Flavored Markdown parsing: heading cuts, GFM anchor slugification,
+//! What the docs layer reads of a GitHub-Flavored Markdown page: heading cuts, GFM anchor slugification,
 //! link extraction, fenced code block extraction, constant fidelity checks, and hygiene checks.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::ops::Range;
 
 use fair_base::Cell;
+use fair_code::markdown::{self, headings};
 use fair_lang::ConstLiteral;
-use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{CodeBlockKind, Event, Tag, TagEnd};
 
 /// A Markdown page cut at its headings, as `CommonMark` reads them: text above the first heading,
 /// then each heading with its own text up to the next heading.
@@ -22,15 +22,6 @@ pub(crate) struct Piece<'t> {
     pub(crate) heading: &'t str,
     /// Body text immediately following this heading up to the next heading.
     text: &'t str,
-}
-
-/// One heading of a page: level, its text as written, the text a reader sees of it, byte range of its text, and full line range.
-struct Heading<'t> {
-    level: usize,
-    text: &'t str,
-    shown: String,
-    at: Range<usize>,
-    lines: Range<usize>,
 }
 
 /// One Markdown link extracted from a page (inline, reference, or autolink).
@@ -216,7 +207,7 @@ pub(crate) fn page_anchors(page: &str) -> BTreeSet<String> {
     let mut anchors: BTreeSet<String> = (heading_anchors(page).into_iter())
         .map(|(_, _, slug)| slug)
         .collect();
-    for event in Parser::new_ext(page, gfm_options()) {
+    for event in markdown::events(page).map(|(event, _)| event) {
         if let Event::Html(html) | Event::InlineHtml(html) = event {
             anchors.extend(html_marks(&html));
         }
@@ -248,7 +239,7 @@ fn html_marks(html: &str) -> Vec<String> {
 pub(crate) fn extract_links(page: &str) -> Vec<DocLink> {
     let mut out = Vec::new();
     let mut active: Option<(String, String, usize)> = None;
-    for (event, range) in Parser::new_ext(page, gfm_options()).into_offset_iter() {
+    for (event, range) in markdown::events(page) {
         match event {
             Event::Start(Tag::Link { dest_url, .. }) => {
                 let line = line_number(page, range.start);
@@ -274,7 +265,7 @@ pub(crate) fn extract_links(page: &str) -> Vec<DocLink> {
 pub(crate) fn extract_fences(page: &str) -> Vec<CodeFence> {
     let mut out = Vec::new();
     let mut active: Option<(String, String, usize)> = None;
-    for (event, range) in Parser::new_ext(page, gfm_options()).into_offset_iter() {
+    for (event, range) in markdown::events(page) {
         match event {
             Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) => {
                 let line = line_number(page, range.start);
@@ -382,77 +373,9 @@ pub(crate) fn renamed(page: &str, renames: &BTreeMap<&str, Cell>) -> Option<Stri
     Some(out)
 }
 
-fn gfm_options() -> Options {
-    Options::ENABLE_TABLES
-        | Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_TASKLISTS
-        | Options::ENABLE_FOOTNOTES
-}
-
 fn line_number(page: &str, byte_offset: usize) -> usize {
     let clamped = byte_offset.min(page.len());
     page[..clamped].bytes().filter(|&b| b == b'\n').count() + 1
-}
-
-/// Parses every heading in `page` using CommonMark/GFM rules, stripping inline markup cleanly
-/// for the heading's visible text when needed.
-fn headings(page: &str) -> Vec<Heading<'_>> {
-    let mut found = Vec::new();
-    let mut open: Option<(usize, Range<usize>, Option<Range<usize>>)> = None;
-    let (mut shown, mut images) = (String::new(), 0_usize);
-    for (event, range) in Parser::new_ext(page, gfm_options()).into_offset_iter() {
-        // A picture shows no text, so its label is none of the heading's.
-        match &event {
-            Event::Start(Tag::Image { .. }) => images += 1,
-            Event::End(TagEnd::Image) => images = images.saturating_sub(1),
-            Event::Text(text) | Event::Code(text) if images == 0 => shown.push_str(text),
-            Event::SoftBreak | Event::HardBreak => shown.push(' '),
-            _ => {}
-        }
-        match event {
-            Event::Start(Tag::Heading { level, .. }) => {
-                shown.clear();
-                open = Some((level as usize, range, None));
-            }
-            Event::End(TagEnd::Heading(_)) => {
-                if let Some((level, block, inner)) = open.take() {
-                    let inner = inner.unwrap_or(block.end..block.end);
-                    let raw = &page[inner.clone()];
-                    let start = inner.start + (raw.len() - raw.trim_start().len());
-                    let text = raw.trim();
-                    found.push(Heading {
-                        level,
-                        text,
-                        shown: std::mem::take(&mut shown),
-                        at: start..start + text.len(),
-                        lines: lines_of(page, block),
-                    });
-                }
-            }
-            _ => {
-                if let Some((_, _, inner)) = &mut open {
-                    let start = inner
-                        .as_ref()
-                        .map_or(range.start, |had| had.start.min(range.start));
-                    let end = inner
-                        .as_ref()
-                        .map_or(range.end, |had| had.end.max(range.end));
-                    *inner = Some(start..end);
-                }
-            }
-        }
-    }
-    found
-}
-
-fn lines_of(page: &str, block: Range<usize>) -> Range<usize> {
-    let start = page[..block.start].rfind('\n').map_or(0, |at| at + 1);
-    let end = if page[..block.end].ends_with('\n') {
-        block.end
-    } else {
-        (page[block.end..].find('\n')).map_or(page.len(), |at| block.end + at + 1)
-    };
-    start..end
 }
 
 /// Whether `text` states the constant's value `literal`. A duration is stated in any units that

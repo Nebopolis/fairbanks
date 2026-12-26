@@ -9,11 +9,12 @@ use std::fmt::Write as _;
 use fair_base::{Cell, Digest, NodeKey, PartKey, RepoEntry, RepoPath};
 use fair_lang::{Covering, DeliverableOf, Design, DocDiagrams, DocItem, HeadedTarget};
 use fair_layer::{LayerError, Over, PartRead, UnitKey, Units};
+use fair_ties::DocPlace;
 
 use crate::dossier::{findings_for_keys, provisional};
 use crate::links::{CatalogPage, DocCatalog};
 use crate::markdown::Cut;
-use crate::page::{DocPlace, DocTarget};
+use crate::page::DocTarget;
 use crate::plan::{DocPlan, PlannedPage, PlannedSection, seed_plan};
 use crate::target::DocsFinding;
 
@@ -432,7 +433,7 @@ impl DocLayout {
         for page in &self.pages {
             for section in &page.sections {
                 let Some(place) =
-                    DocPlace::for_target(&self.target, &page.rel, section.heading.as_str())
+                    DocPlace::new(self.target.is_folder(), &page.rel, section.heading.as_str())
                 else {
                     continue;
                 };

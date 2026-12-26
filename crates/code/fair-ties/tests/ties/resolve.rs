@@ -8,8 +8,8 @@ use std::sync::atomic::Ordering;
 use fair_base::{NodeKey, RepoDir, ShortHash, StatedAt, TiedNode, Word as _};
 use fair_code::{CodeFiles, CodeLanguage, ItemKey, Symbol};
 use fair_ties::{
-    CodeAt, CodeRole, FileAt, Recorder, Tie, TieRole, TieRows as _, TiedParts, TiesAt, TiesEditing,
-    codes::TiesCode,
+    CodeAt, CodeRole, DocPlace, FileAt, Recorder, Tie, TieRole, TieRows as _, TiedParts, TiesAt,
+    TiesEditing, codes::TiesCode,
 };
 
 use crate::common::{
@@ -158,6 +158,83 @@ fn assert_missing_target_paths(held: &[(&str, String)]) -> Check {
         .ok_or("overridden verifies")?;
     assert!(overridden_ver.fallen().is_none());
     assert_eq!(overridden_ver.path(), Some(&path("verify/probe.txt")?));
+    Ok(())
+}
+
+#[test]
+fn a_page_row_stands_only_while_its_heading_does() -> Check {
+    let page = "# Guide\n\n## Handling `retries`\n\ntext\n\n```\n## In a fence\n```\n";
+    let row = |node: &str, place: &str| format!("{node}\tcccccccc:{place}\t\tpage\thost");
+    let gone_in = |world: &World, folders: &BTreeMap<NodeKey, RepoDir>| {
+        let ties = TiesAt::read(world.parts().with_folders(folders))
+            .map_err(|_| "a revision of pages reads")?;
+        let mut gone = Vec::new();
+        for node in nine_nodes() {
+            for row in ties.of_node(key(&node)?) {
+                gone.extend((row.fallen()).map(|why| (row.path().cloned(), why.to_string())));
+            }
+        }
+        assert_eq!(ties.findings().len(), gone.len());
+        Ok::<_, &'static str>(gone)
+    };
+
+    let single = World::new(
+        &[("docs/c.md", page.to_owned())],
+        &[
+            row("aaaaaaa1", "Guide"),
+            row("aaaaaaa2", "Handling `retries`"),
+            row("aaaaaaa3", "In a fence"),
+            row("aaaaaaa4", "Retries"),
+        ],
+        &nine_nodes(),
+    )?;
+    let gone = |heading: &str| {
+        let text = format!("the page of the deliverable `cccccccc` has no heading `{heading}`");
+        Ok::<_, &'static str>((Some(path("docs/c.md")?), text))
+    };
+    assert_eq!(
+        gone_in(&single, &BTreeMap::new())?,
+        vec![gone("In a fence")?, gone("Retries")?]
+    );
+
+    // In a folder of pages, the heading counts in the page that the row names.
+    let folder = World::new(
+        &[
+            ("docs/c.md", "# Index\n".to_owned()),
+            ("docs/life.md", page.to_owned()),
+        ],
+        &[
+            row("aaaaaaa1", "c.md#Index"),
+            row("aaaaaaa2", "life.md#Guide"),
+            row("aaaaaaa3", "life.md#Index"),
+            row("aaaaaaa4", "none.md#Guide"),
+            row("aaaaaaa5", "Guide"),
+        ],
+        &nine_nodes(),
+    )?;
+    let folders = BTreeMap::from([(key("cccccccc")?, dir("docs/")?)]);
+    assert_eq!(
+        gone_in(&folder, &folders)?,
+        vec![
+            gone("life.md#Index")?,
+            gone("none.md#Guide")?,
+            gone("Guide")?
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_place_on_a_page_reads_back_as_it_was_written() -> Check {
+    for (cell_text, is_folder) in [
+        ("Handling retries", false),
+        ("concepts/lifecycle.md#Job states", true),
+    ] {
+        let written = cell(cell_text)?;
+        let place = DocPlace::parse(&written, is_folder).ok_or("a place")?;
+        assert_eq!(place.to_cell(), Some(written));
+    }
+    assert_eq!(DocPlace::parse(&cell("Job states")?, true), None);
     Ok(())
 }
 

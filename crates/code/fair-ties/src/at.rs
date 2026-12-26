@@ -80,3 +80,64 @@ pub struct CodeAt {
     /// The item inside the file, or `None` for the whole file.
     pub item: Option<Cell>,
 }
+
+/// Where on its deliverable's pages a page row's node is written, as the row's cell spells it: `Heading` for a deliverable of one page, and `rel/file.md#Heading` for a folder of pages.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DocPlace {
+    /// A section heading in a single-file deliverable.
+    Heading(Cell),
+    /// A relative Markdown file and section heading in a folder deliverable.
+    FileHeading {
+        /// Relative `.md` file path inside the deliverable folder.
+        file: InDeliverable,
+        /// Heading text inside that file.
+        heading: Cell,
+    },
+}
+
+impl DocPlace {
+    /// Returns the place of `heading` in the page at `rel`, which counts only in a folder of pages.
+    #[must_use]
+    pub fn new(is_folder: bool, rel: &str, heading: &str) -> Option<DocPlace> {
+        let heading = heading.trim().parse::<Cell>().ok()?;
+        if is_folder {
+            let file = rel.trim().parse::<InDeliverable>().ok()?;
+            Some(DocPlace::FileHeading { file, heading })
+        } else {
+            Some(DocPlace::Heading(heading))
+        }
+    }
+
+    /// Reads a page row's cell, by whether its deliverable is a folder of pages.
+    #[must_use]
+    pub fn parse(cell: &Cell, is_folder: bool) -> Option<DocPlace> {
+        let raw = cell.as_str();
+        if is_folder {
+            let (file_raw, heading_raw) = raw.split_once('#')?;
+            let file = file_raw.parse::<InDeliverable>().ok()?;
+            let heading = heading_raw.trim().parse::<Cell>().ok()?;
+            Some(DocPlace::FileHeading { file, heading })
+        } else {
+            Some(DocPlace::Heading(cell.clone()))
+        }
+    }
+
+    /// Returns the cell a page row holds for this place.
+    #[must_use]
+    pub fn to_cell(&self) -> Option<Cell> {
+        match self {
+            DocPlace::Heading(heading) => Some(heading.clone()),
+            DocPlace::FileHeading { file, heading } => {
+                format!("{file}#{heading}").parse::<Cell>().ok()
+            }
+        }
+    }
+
+    /// Returns the heading.
+    #[must_use]
+    pub const fn heading(&self) -> &Cell {
+        match self {
+            DocPlace::Heading(heading) | DocPlace::FileHeading { heading, .. } => heading,
+        }
+    }
+}

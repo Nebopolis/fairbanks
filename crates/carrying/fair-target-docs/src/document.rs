@@ -15,7 +15,7 @@ use fair_layer::{
     RowKind, RunsTasks, Seen, Steps, TaskOver, TaskWhy, Token, UnitKey, Units, Writing,
     WrittenOver,
 };
-use fair_ties::TieRole;
+use fair_ties::{DocPlace, TieRole};
 
 use crate::dossier::{
     render_catalog_appendix, render_code_and_cli_appendix, render_diagrams_appendix,
@@ -1391,10 +1391,9 @@ fn resolve_folder_back_ties(
             }
         }
         for (node, heading) in placed {
-            let cell =
-                crate::page::DocPlace::for_target(&layout.target, &page.rel, heading.as_str())
-                    .and_then(|place| place.to_cell())
-                    .unwrap_or_else(|| heading.clone());
+            let cell = DocPlace::new(layout.target.is_folder(), &page.rel, heading.as_str())
+                .and_then(|place| place.to_cell())
+                .unwrap_or_else(|| heading.clone());
             if seen.insert((node, cell.clone())) {
                 rows.push((node, cell));
             }

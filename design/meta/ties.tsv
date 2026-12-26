@@ -362,8 +362,8 @@
 0z1nt4cb	fyqyefp0:src/who.rs	Among::listed_or	carries	worker	df532394.cdcb8e40
 0z1nt4cb	fyqyefp0:src/who.rs	Among::part	carries	worker	df532394.1be0ca02
 0z1nt4cb	fyqyefp0:src/who.rs	Among::unrecorded	carries	worker	df532394.2a7a4e8e
-0zbvy7ye	hbbf71wb:src/page.rs	DocPlace::parse	carries	worker	24a31918.e937b1e1
-0zbvy7ye	hbbf71wb:src/page.rs	tests::doc_place_round_trips_single_and_folder_cells	tests	worker	24a31918.87152e22	relied_on: a written place reads back
+0zbvy7ye	8dwepmsg:src/at.rs	DocPlace::parse	carries	worker
+0zbvy7ye	8dwepmsg:tests/ties/resolve.rs	a_place_on_a_page_reads_back_as_it_was_written	tests	worker
 0zqr9zmb	2j0w16be:src/host/edge/hostless.rs	Saved	carries	worker	4a76d793.350af249
 0zqr9zmb	2j0w16be:src/host/edge/hostless.rs	Saved::read	carries	worker	4a76d793.014b9fb2
 0zxta8mx	jyb6kyhk:src/rows.rs	JOINED_CAP	carries	worker	367ea5b3.ef9da114
@@ -1836,6 +1836,9 @@
 54aakpgw	fyqyefp0:src/who.rs	tests::a_launched_session_is_found_by_its_id_or_by_its_launch_name_until_its_job_records_one	tests	worker	8436f096.1ad3b980	decision: an id decides where both know one, else the launch name
 555w9w2y	g2evpbnd:src/verdict.rs	uncovered_verdicts	carries	worker
 555w9w2y	g2evpbnd:src/verdict.rs	tests::a_move_a_step_departs_on_and_those_it_leads_to_are_not_uncovered	tests	worker
+55fx6vn8	069ydpwm:src/markdown.rs	events	carries	worker
+55fx6vn8	069ydpwm:src/markdown.rs	headings	carries	worker
+55fx6vn8	069ydpwm:src/markdown.rs	lines_of	carries	worker
 55q9ebk8	ymc2c4be:src/placed.rs	PlacedDiff::changed	carries	worker	54c8c2ac.6b195aa5
 55wdzsq3	jyb6kyhk:src/rows.rs	kinds::ALL	carries	worker	dfc6726a.68f523e6
 56ae1rnc	tnxt17yg:src/doc_lints.rs	relax_crate_doc_lints	carries	worker	fbc6597d.45b5a12f
@@ -5363,10 +5366,6 @@ e5d8s8pn	g2evpbnd:src/oracle.rs	oracle_layer_name	carries	worker	a8f6f7b8.2fbad6
 e5dv3e2p	8dwepmsg:src/follow.rs	Span::is_taken	carries	worker
 e5dv3e2p	8dwepmsg:src/follow.rs	Span::place	carries	worker
 e5jyr2em	hbbf71wb:src/markdown.rs	Cut::of	carries	worker	9febb126.7744c324
-e5jyr2em	hbbf71wb:src/markdown.rs	Heading	carries	worker	9febb126.7701ef25
-e5jyr2em	hbbf71wb:src/markdown.rs	gfm_options	carries	worker	9febb126.0a56c846
-e5jyr2em	hbbf71wb:src/markdown.rs	headings	carries	worker	9febb126.60155173
-e5jyr2em	hbbf71wb:src/markdown.rs	lines_of	carries	worker	9febb126.c64cc309
 e5m76685	zt6b4zvv:src/feed.rs	FeedPrinter	carries	worker	a0b716a7.d8d93b5e
 e5m76685	zt6b4zvv:src/feed.rs	FeedPrinter::print	carries	worker	a0b716a7.00a5790a
 e5m76685	zt6b4zvv:src/feed.rs	lock	carries	worker	a0b716a7.d247f31c
@@ -5420,9 +5419,9 @@ ebe6tjbc	kp9zvjnd:src/lifting.rs	Held::nodes	carries	worker	fab5df46.73d8edc9
 ebe6tjbc	kp9zvjnd:src/lifting.rs	Lifting::tied_ref	carries	worker	fab5df46.ebb3e23c
 ebgmhbd8	tnxt17yg:src/over.rs	stage_part	carries	worker	e1ea0f17.d9559d85
 ebgmhbd8	tnxt17yg:src/stage.rs	LayerInUse::kept_of	carries	worker	e1ea0f17.dc82b385
-ebs5npx3	hbbf71wb:src/page.rs	DocPlace	carries	worker	6655289d.15010b3e
-ebs5npx3	hbbf71wb:src/page.rs	DocPlace::for_target	carries	worker	6655289d.fecf960c
-ebs5npx3	hbbf71wb:src/page.rs	DocPlace::heading	carries	worker	6655289d.f067cb6f
+ebs5npx3	8dwepmsg:src/at.rs	DocPlace	carries	worker
+ebs5npx3	8dwepmsg:src/at.rs	DocPlace::heading	carries	worker
+ebs5npx3	8dwepmsg:src/at.rs	DocPlace::new	carries	worker
 ecgyk1q4	860n9f0w:src/check.rs	CheckResult::left	carries	worker	bec14718.aaaaf1ea
 ecgyk1q4	860n9f0w:src/check.rs	CheckResult::less_mismatches	carries	worker	bec14718.223b6e2a
 ecgyk1q4	860n9f0w:src/check.rs	tests::a_run_less_its_mismatches_fails_by_what_else_failed_it	tests	worker	bec14718.8b6153e1
@@ -6944,6 +6943,7 @@ jcny39av	8dwepmsg:src/tie.rs	<Row as Word>::word	carries	worker
 jcny39av	8dwepmsg:src/tie.rs	row_line_text	carries	worker
 jcv7m4s1	w79wcdya:src/lib.rs	ReflogReason	carries	worker	8b74cc70.560c4d71
 jcv7m4s1	w79wcdya:src/names.rs	ReflogReason::__fixed	carries	worker	8b74cc70.32ecad06
+jd3abwtx	069ydpwm:src/markdown.rs	Heading	carries	worker
 jd3qkdx8	ymc2c4be:src/code.rs	BinTarget	carries	worker	fba3d15e.cfce9c3a
 jd3qkdx8	ymc2c4be:src/code.rs	PackageManifest	carries	worker	fba3d15e.d9b20ec3
 jd3qkdx8	ymc2c4be:src/code.rs	PackageName	carries	worker	fba3d15e.879c2bbe
@@ -7384,7 +7384,7 @@ ks1byfwd	zt6b4zvv:src/tools.rs	TextContent	carries	worker	8b25e5e7.af3f7ed0
 ks1byfwd	zt6b4zvv:src/tools.rs	ToolResult	carries	worker	8b25e5e7.83e162e7
 ks2511d4	8gcqzn8f:src/job.rs	Lands::lands_change	carries	worker	d56278e6.1951ccf7
 kshkk03q	8dwepmsg:src/ties/merge.rs	merge_tables	carries	worker
-ksjd1den	hbbf71wb:src/page.rs	DocPlace::to_cell	carries	worker	612eb584.eca329ff
+ksjd1den	8dwepmsg:src/at.rs	DocPlace::to_cell	carries	worker
 ksvhqmg0	hbbf71wb:src/document.rs	<Document as RunsTasks<DocLayout>>::order	carries	worker	e46fcd92.ca36544b
 kt4h1q46	2j0w16be:src/host/edge/mod.rs	<Host as Service>::submit	carries	worker	08365123.2149576f
 kt4h1q46	2j0w16be:src/host/edge/mod.rs	<Host as Service>::ties	carries	worker	08365123.90670e2e
@@ -7468,6 +7468,7 @@ m1nrm6z8	8gcqzn8f:src/land.rs	unwritten	carries	worker	f9903364.1dae3d48
 m1x71va1	zhes04n6:src/folder.rs	DesignWrites::is_empty	carries	worker	f90ff731.65b946a9
 m2bfre68	8dwepmsg:tests/ties/merge.rs	fast_forward_identical_and_independent_merges	tests	worker	5006b558.2bab09c0	relied_on [rule:language.ties.TiesTable.merged.merged_matches_three_way]: Three-way merge handles idempotent merges, fast-forwards on both sides, independent cross-role edits, dual identical additions and edits without theirs line numbers, dual deletions, and agreed moves
 m2bfre68	8dwepmsg:tests/ties/merge.rs	stamp_only_changes_never_conflict_and_delete_beats_restamp	tests	worker	5006b558.162e78fb	decision [rule:language.ties.TiesTable.merged.merged_matches_three_way]: Divergent stamp-only changes prefer ours without conflicting, theirs restamp applies when ours is at base, deletion beats restamp, and deletion versus human edit conflicts in both directions
+m2eqeenv	8dwepmsg:src/resolve.rs	Resolver::target	carries	worker
 m2n1qy51	tnxt17yg:src/facts.rs	RowRoles::may_write	carries	worker	6ab61a12.252f8a81
 m2tq3k10	g2evpbnd:src/suite.rs	tests::classify_output_distinguishes_all_four_formats	tests	worker	959edcd8.04e41871	decision: each header opens its own kind of answer
 m2x5h5we	fyqyefp0:src/events.rs	Ruling::answer_to	carries	worker	a26c2fdb.4146ca6a
@@ -7536,7 +7537,7 @@ m7szaqa8	hbbf71wb:src/document.rs	<Document as Layer>::check	carries	worker	ed28
 m7szaqa8	hbbf71wb:tests/document.rs	covering_a_part_the_design_lacks_gives_a_refusal_without_failing_units	tests	worker	ed2879f8.c1264738	corner_case: a cover the design lacks is a finding and no work
 m827c8v7	zt6b4zvv:src/server.rs	Server::reclaim	carries	worker	46efa84b.e8e7655d
 m85j65wn	mcc138rk:src/plan.rs	tests::audit_critic_and_consolidator_wait_on_open_upstream_carry_tasks	tests	worker	58cdeeca.336521b0	relied_on: an audit waits for the carries it reads
-m8a9fbps	hbbf71wb:src/page.rs	DocPlace::parse	carries	worker	1cb11676.e937b1e1
+m8a9fbps	hbbf71wb:src/layout.rs	headings_by_node	carries	worker
 m8aq9ksx	8dwepmsg:src/resolve.rs	TiesAt::agreement_input	carries	worker
 m8aq9ksx	8dwepmsg:src/resolve.rs	retains_test_stamp	carries	worker
 m8nas43f	8jcq4knb:src/krate.rs	Crate::unplaced_nodes	carries	worker	8be60983.ecaffe2f
@@ -8997,6 +8998,7 @@ r0eamyq5	069ydpwm:src/reader/read.rs	ReadFiles::prune	carries	worker	95c82d1d.e7
 r0htjeg9	tnxt17yg:src/doc_lints.rs	DEFERRED_DOC_LINTS	carries	worker	87aca0fc.e16a1526
 r0jg5x9q	mcc138rk:src/seats.rs	Seats::inherit	carries	worker	bb0307e3.5bb45e72
 r18hj888	fyqyefp0:src/who.rs	OnDisk::unpark	carries	worker	61d9f2ae.319d022c
+r1922e32	8dwepmsg:tests/ties/resolve.rs	a_page_row_stands_only_while_its_heading_does	tests	worker
 r195ghmn	g2evpbnd:src/accepted.rs	compute_suite_digest	carries	worker	b91e29bb.845a454c
 r195ghmn	g2evpbnd:src/accepted/tests.rs	an_edit_of_a_helper_the_tests_share_reopens_the_review_and_one_beside_them_does_not	tests	worker	b91e29bb.b30da5a3
 r1b2k2f8	zhes04n6:src/edits.rs	TreeEdit::files	carries	worker	0f25bb6b.675feb6b
@@ -9040,6 +9042,8 @@ r5gyx5v3	zhes04n6:src/folder.rs	NoBaseReason	carries	worker	bcd877f0.3cd26ae0
 r5gyx5v3	zhes04n6:src/layouts/mod.rs	Repository::fork_base_in	carries	worker	bcd877f0.9d73573b
 r5gyx5v3	zhes04n6:src/layouts/mod.rs	Repository::fork_before_in	carries	worker	bcd877f0.5b6dcb14
 r5resktr	jyb6kyhk:src/rows.rs	kinds::DROPPED	carries	worker	fd931e5f.303ca1c4
+r5yda2qw	8dwepmsg:src/resolve.rs	Resolver::headings_of	carries	worker
+r5yda2qw	8dwepmsg:src/resolve.rs	Resolver::target	carries	worker
 r69xhk9w	8dwepmsg:src/ties/table.rs	TiesEditing::restamp	carries	worker
 r6c11fdc	069ydpwm:src/reader/surface.rs	CodeSurface::rust_library	carries	worker	fe34e492.ece461f7
 r6c4syr6	zhes04n6:src/writer.rs	Writer::finish_job	carries	worker	1629cca8.fd02d72b
@@ -11696,6 +11700,7 @@ yv8wzwca	mcc138rk:src/tiles.rs	<TileKey as FromStr>::Err	carries	worker	68a2e0f6
 yv8wzwca	mcc138rk:src/tiles.rs	<TileKey as FromStr>::from_str	carries	worker	68a2e0f6.5179baaf
 yv8wzwca	mcc138rk:src/tiles.rs	tests::tile_key_validates_on_deserialize	tests	worker	68a2e0f6.53c82027	corner_case: a saved key that no tile spells
 yvan4g1g	8dwepmsg:src/resolve.rs	retains_test_stamp	carries	worker
+yvcn254w	8dwepmsg:src/resolve.rs	Resolver::headings_of	carries	worker
 yx6x2bhk	8dwepmsg:src/follow.rs	Span::matched_item_target	carries	worker	482a4564.4e5ff9cb
 yxmdm7xh	fyqyefp0:src/service.rs	Service::quiet	carries	worker	deb2d9be.9fab896f
 yy4wgkwm	zhes04n6:src/folder.rs	Folder::lift	carries	worker	3592d9af.3c62d24c
@@ -11925,6 +11930,7 @@ zk947tkp	ymc2c4be:src/patch.rs	Diff	carries	worker	fa705921.c747494a
 zk947tkp	ymc2c4be:src/patch.rs	git	carries	worker	fa705921.31e877bc
 zkd9p4pg	8dwepmsg:src/follow.rs	Span::matched_item_target	carries	worker
 zkd9p4pg	8dwepmsg:tests/ties/follow.rs	a_shared_name_moves_a_row_only_within_its_type	tests	worker
+zkky4pr0	8dwepmsg:tests/ties/resolve.rs	a_place_on_a_page_reads_back_as_it_was_written	tests	worker
 zm6vy3fg	zhes04n6:src/repository.rs	Repository::at	carries	worker	e98dabca.aff69316
 zm6vy3fg	zhes04n6:src/repository.rs	Repository::at_if	carries	worker	e98dabca.8c0aab38
 zm6vy3fg	zhes04n6:src/repository.rs	Repository::at_tree	carries	worker	e98dabca.07708ac0

@@ -600,7 +600,15 @@ fn covering_a_part_the_design_lacks_gives_a_refusal_without_failing_units() {
 fn free_natural_headings_with_stated_page_ties_accept_and_persist_without_fair_names() {
     let opening = opening();
     let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
-    let dir = guide_project(&opening, GUIDE);
+    let prose = concat!(
+        "# List User Guide\n\n",
+        "Track work cleanly with bounded queues.\n\n",
+        "## Capacity and Quotas\n\n",
+        "Each list holds up to 100 items before rejecting new entries.\n\n",
+        "## Advancing the Cursor\n\n",
+        "Calling the step helper increments the index by one.\n",
+    );
+    let dir = guide_project(&opening, prose);
     let read = folder(&dir, &opening);
     let at = read.at().expect("the project reads");
     with_stage(&in_use, at, |stage, at| {
@@ -608,15 +616,6 @@ fn free_natural_headings_with_stated_page_ties_accept_and_persist_without_fair_n
         let stale: Vec<UnitKey> = units.keys().cloned().collect();
         let max_items = node(at, "max_items");
         let next_item = node(at, "next_item");
-
-        let prose = concat!(
-            "# List User Guide\n\n",
-            "Track work cleanly with bounded queues.\n\n",
-            "## Capacity and Quotas\n\n",
-            "Each list holds up to 100 items before rejecting new entries.\n\n",
-            "## Advancing the Cursor\n\n",
-            "Calling the step helper increments the index by one.\n",
-        );
 
         let mut facts = TaskFacts::made((&stale[..], Direction::Carry));
         facts.stale = &stale;
