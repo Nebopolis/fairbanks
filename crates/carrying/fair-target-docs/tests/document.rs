@@ -4,7 +4,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use fair_form::Whole;
@@ -175,45 +174,6 @@ fn a_page_is_its_head_and_a_section_per_covered_part_and_an_edit_stales_one_sect
         .map(|(key, _)| key)
         .collect();
     assert_eq!(stale, [&next]);
-}
-
-/// A page for a reader of internals shows all that is open under its items, which the prover says. What makes a section stale is what the design's text says, the holes its items rest on among it, so stating the units decides no goal.
-#[test]
-fn a_section_goes_stale_with_a_hole_it_rests_on_and_with_no_goal_decided() {
-    static DECIDED: AtomicUsize = AtomicUsize::new(0);
-    let opening = opening().deciding_by(|count, one| {
-        DECIDED.fetch_add(count, Ordering::Relaxed);
-        (0..count).for_each(one);
-    });
-    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
-    let page = PROJECT.replace("about =", "reach = internals, about =");
-    let next = "# fair\nfn next_item(n: int) → int = n + step\n  rule r_later must then result > n\n";
-    let items = |step: &str| format!("{ITEMS}const step: int = {step}\n");
-    let dir = project(
-        &opening,
-        &[
-            ("project.fair", &page),
-            ("items.fair", &items("? ∈ 1 .. 10")),
-            ("next.fair", next),
-        ],
-        GUIDE,
-    );
-    let section = || {
-        let read = folder(&dir, &opening);
-        let at = read.at().expect("the project reads");
-        with_stage(&in_use, at, |stage, at| {
-            let (_, units) = stage.units().expect("the units read");
-            let key = unit_reading(units, node(at, "next_item"));
-            units[&key].also().to_vec()
-        })
-    };
-    DECIDED.store(0, Ordering::Relaxed);
-    let open = section();
-    Path::new(&dir.path().join("design/items.fair"))
-        .write_whole(&Whole(items("4")))
-        .expect("the edit");
-    assert_ne!(section(), open);
-    assert_eq!(DECIDED.load(Ordering::Relaxed), 0);
 }
 
 #[test]

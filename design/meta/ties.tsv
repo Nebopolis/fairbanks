@@ -233,6 +233,7 @@
 0g5dvegd	x72v04bd:src/app/wiring.rs	jobs	carries	worker	6826bfb3.1ece1704
 0g5dvegd	x72v04bd:src/app/wiring.rs	serving_jobs	carries	worker	6826bfb3.8f2f139f
 0g5dvegd	x72v04bd:src/app/wiring.rs	wired	carries	worker	6826bfb3.10d34942
+0g5dvegd	x72v04bd:tests/check.rs	the_check_of_a_large_design_is_kept_and_the_next_finds_the_same	tests	worker
 0gm25ned	2j0w16be:src/host/review.rs	Range	carries	worker	865ac58b.d44513ef
 0hg1r5d0	hbbf71wb:src/markdown.rs	spans	carries	worker	ec8f59c4.95645360
 0hqss7e5	8gcqzn8f:src/look.rs	Carrying::unsettle	carries	worker	55f19369.5b10e317
@@ -3866,7 +3867,11 @@
 9dpqwrkh	8gcqzn8f:src/look.rs	Quiet	carries	worker	8999184b.7f0df91e
 9dpqwrkh	8gcqzn8f:src/look.rs	StateRead::quiet	carries	worker	8999184b.5d343f69
 9dtbqnzp	mcc138rk:src/seats.rs	Seats::free_task	carries	worker	57807533.21530af9
-9dzpyjc0	hbbf71wb:src/layout.rs	DocLayout::body_of	carries	worker
+9dzpyjc0	hbbf71wb:src/layout.rs	DocLayout::say	carries	worker	ffda6a93.2461a4ec
+9dzpyjc0	hbbf71wb:src/layout.rs	DocLayout::says	carries	worker	ffda6a93.10c6571b
+9dzpyjc0	hbbf71wb:src/layout.rs	DocLayout::told	carries	worker	ffda6a93.b57ba98a
+9dzpyjc0	hbbf71wb:src/layout.rs	PageSays	carries	worker	ffda6a93.7facb3aa
+9dzpyjc0	hbbf71wb:src/layout.rs	SectionSays	carries	worker	ffda6a93.da7b9489
 9e1p8nmv	zhes04n6:src/journal.rs	JOBS_REFS	carries	worker	65e466c4.da3adddb
 9e1p8nmv	zhes04n6:src/journal.rs	job_refs	carries	worker	65e466c4.19321059
 9e1p8nmv	zhes04n6:src/layouts/tooled.rs	DESIGN_JOBS	carries	worker	65e466c4.8f98a382
@@ -5393,7 +5398,6 @@ cy62ktdb	tnxt17yg:src/engine.rs	KindInUse::read	carries	worker	aadd33e3.1c7a82e4
 cy62ktdb	tnxt17yg:src/stage.rs	LayerInUse::rank	carries	worker	aadd33e3.661a9b2c
 cy9qcrv9	8gcqzn8f:src/stories/mod.rs	a_land_of_the_ids_rows_git_refuses_waits_until_the_person_puts_their_edit_of_the_table_back	tests	worker	f1f8e4bc.7e8c438c	decision [rule:hosting.changes.slot_moves.r_a_refused_own_land_waits_for_head]: an own land git refused is built again only once the edit in its way is gone
 cz3nznwv	mcc138rk:src/plan.rs	TaskGraph::waits_on	carries	worker	276f9692.e4eb1cd1
-czev7n7g	hbbf71wb:src/layout.rs	DocLayout::body_with	carries	worker
 cztyrkm5	fyqyefp0:src/socket.rs	HostSocket	carries	worker	56f7ebaf.6fc13b49
 cztyrkm5	fyqyefp0:src/socket.rs	HostSocket::mark_restart	carries	worker	56f7ebaf.2d979106
 cztyrkm5	fyqyefp0:src/socket.rs	HostSocket::socket_path	carries	worker	56f7ebaf.f9d929f8
@@ -6010,7 +6014,6 @@ e8dpegtx	fyqyefp0:src/who.rs	UserDir::jobs	carries	worker	276feeee.e661f491
 e8dpegtx	fyqyefp0:src/who.rs	tests::a_job_folder_that_reads_as_no_checkout_is_left_out_and_keeps_its_link_until_it_goes	tests	worker	276feeee.9e9e8b9a	corner_case: a folder that is no checkout now keeps its link
 e8dpegtx	fyqyefp0:src/who.rs	tests::a_job_link_goes_once_a_file_stands_where_a_folder_of_its_path_was	tests	worker	276feeee.802cce5b	corner_case: a file on the path leaves no folder there
 e8dpegtx	fyqyefp0:src/who.rs	tests::a_job_link_stays_while_its_repository_does_not_open_and_goes_with_its_folder	tests	worker	276feeee.2394e17f	corner_case: a repository git cannot read is a job still
-e8sxy88z	hbbf71wb:src/layout.rs	DocLayout::body_with	carries	worker
 e8vet28c	8gcqzn8f:src/land.rs	carried_back	carries	worker	0501bb8b.5b3216b6
 e9ty910k	8gcqzn8f:src/task.rs	UPSTREAM_BLOCKS	carries	worker	59734535.e075d7cf
 ea065fjf	069ydpwm:src/reader/surface.rs	CodeSurface::package_of	carries	worker	9a7c48fb.6ecff022
@@ -6610,11 +6613,6 @@ fjcwxjk0	kp9zvjnd:src/scope.rs	<ModulePath as FromStr>::Err	carries	worker	6f8c7
 fjcwxjk0	kp9zvjnd:src/scope.rs	<ModulePath as FromStr>::from_str	carries	worker	6f8c7901.c515db44
 fjgtd60z	w79wcdya:src/history.rs	Queued	carries	worker	ee0019bd.dc0496ae
 fjm5vm0x	zhes04n6:src/merging.rs	Setup	carries	worker	08c2c318.b17cc9dc
-fjpjbf68	hbbf71wb:src/layout.rs	DocLayout::stated_of	carries	worker
-fjpjbf68	hbbf71wb:src/layout.rs	DocLayout::states	carries	worker
-fjpjbf68	hbbf71wb:src/layout.rs	PageStates	carries	worker
-fjpjbf68	hbbf71wb:src/layout.rs	SectionStates	carries	worker
-fjpjbf68	hbbf71wb:tests/document.rs	a_section_goes_stale_with_a_hole_it_rests_on_and_with_no_goal_decided	tests	worker
 fjqcn8ed	jyb6kyhk:src/work.rs	WorkUnit	carries	worker	a1dfefeb.c77e34dd
 fjqcn8ed	jyb6kyhk:src/work.rs	WorkUnit::stated	carries	worker	a1dfefeb.ea2dcd84
 fjqcn8ed	jyb6kyhk:src/work.rs	record_of	carries	worker	a1dfefeb.dd89c438
@@ -8968,7 +8966,7 @@ np7e71zq	fyqyefp0:src/service.rs	Service::turn_ends	carries	worker	c478ec92.f9bf
 npb8f9xz	8gcqzn8f:src/look.rs	Following	carries	worker	88e91021.9d66fae9
 npekgec3	8gcqzn8f:src/look.rs	Carrying::free_work	carries	worker	b09f37b4.85c313c3
 nq9hzvv6	860n9f0w:src/on.rs	CheckOn::ask	carries	worker	f065d209.470a415f
-nqw1wymk	hbbf71wb:src/layout.rs	DocLayout::stated_of	carries	worker
+nqw1wymk	hbbf71wb:src/layout.rs	DocLayout::say	carries	worker	d403313a.2461a4ec
 nqw1wymk	hbbf71wb:src/layout.rs	DocLayout::units	carries	worker	d403313a.71adf8a4
 nr3v9ans	8dwepmsg:src/ties/merge.rs	Meeting	carries	worker	87d74d02.c2ee4ea1
 nr3v9ans	8dwepmsg:src/ties/merge.rs	TiesMeeting	carries	worker	87d74d02.219b0e69
@@ -10735,8 +10733,6 @@ t0jm0dk5	8dwepmsg:src/tie.rs	Tie::moved	carries	worker	f2c8f986.08a092d0
 t0jm0dk5	8dwepmsg:src/tie.rs		places	worker
 t0q43229	8jcq4knb:tests/crate.rs	submodule_placement_without_lib_rs_synthesizes_lib_rs	tests	worker	15887e7c.73bd738b	corner_case [rule:hosting.layers.code.r_source_below_src_has_a_root]: A placed submodule makes the library root a unit
 t0qj2mmd	w79wcdya:src/land.rs	GitWriter::undo_tracked	carries	worker	73b3c11b.210cc231
-t0v2gxdy	hbbf71wb:src/layout.rs	DocLayout::body_of	carries	worker
-t0v2gxdy	hbbf71wb:src/layout.rs	DocLayout::stated_of	carries	worker
 t19406a1	8gcqzn8f:src/task.rs	StateRead::judge	carries	worker	fedec0d7.9ab8465a
 t1f7bxnw	8gcqzn8f:src/reading.rs	Reading	carries	worker	60928a22.6ee0d957
 t1f7bxnw	8gcqzn8f:src/reading.rs	ReadingCommit	carries	worker	60928a22.89788dc1
@@ -12188,7 +12184,7 @@ x3hwk9pc	w79wcdya:src/names.rs	RefName::branch	carries	worker	b6e37299.69397c5b
 x45x9rry	g2evpbnd:src/accepted.rs	crate_stub_state	carries	worker	8991f69f.8f59133b
 x4c1k2bb	hbbf71wb:src/dossier.rs	findings_for_keys	carries	worker	9405247b.374636a6
 x4c1k2bb	hbbf71wb:src/dossier.rs	tied_code_lines	carries	worker	9405247b.e51ac45a
-x4c1k2bb	hbbf71wb:src/layout.rs	DocLayout::body_with	carries	worker
+x4c1k2bb	hbbf71wb:src/layout.rs	SectionSays	carries	worker	9405247b.da7b9489
 x4c1k2bb	hbbf71wb:src/layout.rs	resolve_page	carries	worker	9405247b.6c9b5682
 x4gz03x8	2j0w16be:src/host/edge/known.rs	Known::session	carries	worker	a23072f9.707fef7c
 x4gz03x8	2j0w16be:src/host/edge/known.rs	Known::worker	carries	worker	a23072f9.c1bfb20a
@@ -12675,7 +12671,6 @@ y6h741dy	w79wcdya:src/objects.rs	already_at_target	carries	worker	c576ee57.c5e0b
 y71f5zdv	069ydpwm:src/reader/symbol.rs	Symbol::fit	carries	worker	73df9889.9028b440
 y71f5zdv	069ydpwm:src/reader/symbol.rs	Symbol::fit_trait_path	carries	worker	73df9889.fb3dd5bc
 y71f5zdv	069ydpwm:src/reader/rust/macros.rs	relaxed_trait_path_lookup_applies_only_to_macro_generated_impls	tests	worker	73df9889.23d61a8e	decision: only an item a macro writes is found by a shorter trait path
-y75ndsnv	hbbf71wb:src/layout.rs	DocLayout::stated_of	carries	worker
 y7he73vp	8jcq4knb:src/scope.rs	ChangeScope::refuse_surface	carries	worker	cbb7402f.eaed9226
 y7he73vp	8jcq4knb:src/scope.rs	face_change	carries	worker	cbb7402f.27e68019
 y7xcsp4w	2j0w16be:src/host/edge/hostless.rs	rulings_on	carries	worker	6123d8e2.65014d74

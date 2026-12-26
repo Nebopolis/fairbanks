@@ -31,7 +31,7 @@ pub struct Jobs {
     pub(crate) engine: Arc<Engine>,
     /// What decides the goals of each design they open.
     each: EachBelow,
-    /// Where the checks of the designs they open are kept, none where each check asks every goal.
+    /// Where the checks of the whole designs they open are kept, none where each check asks every goal.
     kept: Option<Arc<dyn KeepsChecks>>,
 }
 
@@ -59,7 +59,7 @@ impl Jobs {
         Jobs { each, ..self }
     }
 
-    /// The jobs with the check of each design made from the nearest that `kept` holds, and kept there.
+    /// The jobs with the check of each whole design made from the nearest that `kept` holds, and kept there. A check of one part of a design asks its goals again.
     #[must_use]
     pub fn keeping_checks(self, kept: Arc<dyn KeepsChecks>) -> Jobs {
         Jobs {

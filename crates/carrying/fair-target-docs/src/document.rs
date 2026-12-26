@@ -1457,20 +1457,23 @@ fn build_behind_suggestion(layout: &DocLayout, behind: &BTreeSet<UnitKey>) -> St
                 "Update `{}` for its changed items:",
                 page.repo_path
             );
-            for section in &page.sections {
+            for (section, says) in layout.told(page) {
                 let _ = writeln!(
                     suggested,
                     "Under `## {}`:\n{}\n",
                     section.heading,
-                    layout.body_of(section).trim_end()
+                    says.body.trim_end()
                 );
             }
-        } else if let Some((_, section)) = layout.section_by_unit(key) {
+        } else if let Some((section, says)) = (layout.pages.iter())
+            .flat_map(|page| layout.told(page))
+            .find(|(section, _)| section.unit_key == *key)
+        {
             let _ = writeln!(
                 suggested,
                 "Under the heading `{}`, say what the design now says:\n{}\n",
                 section.heading,
-                layout.body_of(section).trim_end()
+                says.body.trim_end()
             );
         }
     }
