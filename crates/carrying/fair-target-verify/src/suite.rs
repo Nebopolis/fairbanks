@@ -111,7 +111,7 @@ pub struct VectorResult {
     pub ok: Option<bool>,
 }
 
-/// Failure from evaluating a [`VectorSpec`] against a [`Design`].
+/// Failure from evaluating a [`VectorSpec`] against a `Design`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VectorFailure {
     /// Identifier of the failing vector.
@@ -176,7 +176,7 @@ pub struct NegativeResult {
 /// One observed verification obligation result emitted in `# fair-obligation-results 1`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ObligationResult {
-    /// Identifier matching [`DerivedObligation::id`].
+    /// Identifier matching `DerivedObligation::id`.
     pub id: String,
     /// Whether the obligation verification passed.
     pub passed: bool,
@@ -1189,7 +1189,7 @@ pub fn format_boundaries(rules: &[BoundaryRule]) -> String {
 /// `negative.jsonl`, `boundaries.tsv`) into `dir` from `design` and optional `ties`.
 ///
 /// # Errors
-/// Returns [`fair_os::OsError`] when creating `dir` or writing any suite file fails.
+/// Returns `fair_os::OsError` when creating `dir` or writing any suite file fails.
 pub fn emit_suite(
     dir: &Path,
     design: &Design,
@@ -1402,7 +1402,7 @@ fn check_dep_boundaries(
 }
 
 /// # Errors
-/// Returns [`Unreadable`] when listing or reading repository files fails.
+/// Returns `Unreadable` when listing or reading repository files fails.
 pub fn check_boundaries(
     files: &dyn Files,
     reading: &CodeFiles,
@@ -1621,7 +1621,7 @@ fn index_surface_nodes<'a>(
 ///   or structs exposing public fields not marked `pub` in `.fair`.
 ///
 /// # Errors
-/// Returns [`Unreadable`] when reading package manifests or source files fails.
+/// Returns `Unreadable` when reading package manifests or source files fails.
 pub fn check_surface_and_opacity(
     design: &Design,
     reading: &CodeFiles,
@@ -1733,7 +1733,7 @@ fn all_package_dirs(
 /// consumer package in `files` that depends by path on any package in `target_dirs`.
 ///
 /// # Errors
-/// Returns [`Unreadable`] when listing or reading repository manifests fails.
+/// Returns `Unreadable` when listing or reading repository manifests fails.
 pub fn consumer_workspaces(
     files: &dyn Files,
     reading: &CodeFiles,
@@ -1772,7 +1772,7 @@ pub fn consumer_workspaces(
 /// and integration `tests/*.rs` files) must be exported by `X`, as an item or as a macro.
 ///
 /// # Errors
-/// Returns [`Unreadable`] when listing or reading package manifests or source files fails.
+/// Returns `Unreadable` when listing or reading package manifests or source files fails.
 pub fn check_consumer_surface(
     files: &dyn Files,
     reading: &CodeFiles,
@@ -1919,7 +1919,7 @@ fn check_consumer_file_refs(
 /// `unsafe`, `#[allow(...)]`, unguarded panics, and silent error drops via `fair-code`.
 ///
 /// # Errors
-/// Returns [`Unreadable`] when reading package manifests or source files fails.
+/// Returns `Unreadable` when reading package manifests or source files fails.
 pub fn check_prod_hygiene(
     reading: &CodeFiles,
     code_dirs: &[RepoDir],

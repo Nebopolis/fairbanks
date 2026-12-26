@@ -22,7 +22,7 @@
 //! its deliverable through [`Over`], and writes rows only through
 //! [`TiesOf`], bound to its deliverable and to the roles its facts give. A
 //! path is from the repository's top but where a row names a file, under
-//! its deliverable's folder ([`fair_base::InDeliverable`]), whether the row
+//! its deliverable's folder (`fair_base::InDeliverable`), whether the row
 //! is read or written. The engine refuses a row a worker states of a role
 //! its layer's facts do not let it state, and takes each other unless the
 //! layer refuses it. It resolves each hold once to the stages it is on, by
@@ -38,7 +38,6 @@ mod brief;
 mod change;
 /// Documentation lint deferral list and ephemeral relaxation helpers.
 mod doc_lints;
-/// The engine's face of the contract: the kinds in use, a revision's stages, and a layer over one deliverable at one revision.
 pub mod engine;
 /// Every error a layer or the contract's edge returns.
 mod error;

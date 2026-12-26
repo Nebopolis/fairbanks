@@ -111,7 +111,7 @@ pub enum Seen {
     AboutNoPlace,
 }
 
-/// The head of a row kind's cause in `.fair/findings`: not empty and holding no ASCII white space, built at compile time through [`fair_base::fixed!`].
+/// The head of a row kind's cause in `.fair/findings`: not empty and holding no ASCII white space, built at compile time through `fair_base::fixed!`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RowHead(pub(crate) &'static str);
 
@@ -129,7 +129,7 @@ const fn is_row_head(text: &str) -> bool {
 }
 
 impl RowHead {
-    /// The head `text`, built at compile time through [`fair_base::fixed!`].
+    /// The head `text`, built at compile time through `fair_base::fixed!`.
     #[doc(hidden)]
     #[must_use]
     pub const fn __fixed(text: &'static str) -> RowHead {
@@ -330,7 +330,7 @@ impl EditsRows for TiesEditing<'_> {
     }
 }
 
-/// The change of the ties table a position writes, bound to its deliverable and to the roles its layer writes or judges: a code row names a file under the deliverable's own folder ([`InDeliverable`]), a page row its own page, and a row of a role the layer may not write is refused. It reads as the table with the change applied, the rows a position sees ([`crate::Over::rows`]). Only the engine's face makes one, over the project the position writes for.
+/// The change of the ties table a position writes, bound to its deliverable and to the roles its layer writes or judges: a code row names a file under the deliverable's own folder (`InDeliverable`), a page row its own page, and a row of a role the layer may not write is refused. It reads as the table with the change applied, the rows a position sees ([`crate::Over::rows`]). Only the engine's face makes one, over the project the position writes for.
 ///
 /// A path from the top is no file a row names:
 ///

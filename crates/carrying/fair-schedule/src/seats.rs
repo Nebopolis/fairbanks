@@ -345,7 +345,7 @@ impl Seats {
         }
     }
 
-    /// The moves that seat `needing` in order, each on the idle seat [`Seats::idle_taking`] finds, else on a new one, which takes no room of background workers while it is idle, and in the person's own session on its tile's idle seat before a new one, within `room` beside the `outside` sessions running that hold no seat, each counted by `clock`; a task with no room waits for the next schedule, and in the person's own session holds up no later task whose tile's idle seat waits.
+    /// The moves that seat `needing` in order, each on the idle seat `Seats::idle_taking` finds, else on a new one, which takes no room of background workers while it is idle, and in the person's own session on its tile's idle seat before a new one, within `room` beside the `outside` sessions running that hold no seat, each counted by `clock`; a task with no room waits for the next schedule, and in the person's own session holds up no later task whose tile's idle seat waits.
     pub fn schedule(
         &mut self,
         needing: &[Needing],

@@ -108,7 +108,7 @@ impl Plugin {
         Ok(self.runtime.answered(answer))
     }
 
-    /// This process's standard input a line at a time: where it is a socket, a wait of [`IDLE_CHECK`] gives the server an idle moment, in which it may restart on a new build.
+    /// This process's standard input a line at a time: where it is a socket, a wait of `IDLE_CHECK` gives the server an idle moment, in which it may restart on a new build.
     #[must_use]
     pub fn stdin() -> WakingLines {
         fair_os::Stdin::lines_waking(IDLE_CHECK)

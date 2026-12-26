@@ -2802,7 +2802,7 @@ impl Carrying {
         matches!(state, Some(crate::TaskState::Handed { .. }))
     }
 
-    /// Whether the engine allows the host to relaunch `holder`'s session: [`Relaunch::Allowed`] when it holds unreturned work under [`HOST_RELAUNCHES`] and its close would not make [`UNSUBMITTED_SESSIONS`] in a row with no submit, [`Relaunch::WaitsOnPerson`] when its task waits on an `Uncarried` decision, and [`Relaunch::Exhausted`] otherwise.
+    /// Whether the engine allows the host to relaunch `holder`'s session: [`Relaunch::Allowed`] when it holds unreturned work under [`HOST_RELAUNCHES`] and its close would not make `UNSUBMITTED_SESSIONS` in a row with no submit, [`Relaunch::WaitsOnPerson`] when its task waits on an `Uncarried` decision, and [`Relaunch::Exhausted`] otherwise.
     #[must_use]
     pub fn relaunch(&self, holder: TaskHolder) -> Relaunch {
         match holder {

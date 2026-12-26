@@ -13,12 +13,12 @@
 //! is a commit of the job branch, and a [`DesignCommit`] one of the job's
 //! design. Natively the three are one commit; in tooled mode a read commit
 //! is a view that lays a design commit over a code commit. The layout is
-//! the one place that turns one kind into another ([`Repository::read_of`],
-//! [`Repository::laid`]). A read of history takes the kind it walks, so a
+//! the one place that turns one kind into another (`Repository::read_of`,
+//! `Repository::laid`). A read of history takes the kind it walks, so a
 //! raw read of a view does not compile.
 //!
 //! A [`Writer`] borrows the repository and the claim on its checkout, and
-//! the writes are its methods. A land is git access's [`fair_git`] land in
+//! the writes are its methods. A land is git access's `fair_git` land in
 //! both layouts: in tooled mode the job's local files move with it as files
 //! git does not track, so one land refuses, moves and undoes for both, and
 //! a [`Refusal`] is always git access's. A land's `landed` mark moves in the
@@ -29,7 +29,7 @@
 //! crate gives git and names nowhere else, a caller's folders among them,
 //! come from the caller's [`Opening`]. A [`Writer`] is made under git
 //! access's [`Claim`] on the checkout, and the runtime folder is
-//! foundation's [`fair_base::RuntimeDir`].
+//! foundation's `fair_base::RuntimeDir`.
 //!
 //! The methods of each type sit in the module of what they do: `repository`
 //! opens and starts a repository and reads its read commits, `layouts`
@@ -261,7 +261,7 @@ pub(crate) enum ProjectFailed {
     },
 }
 
-/// Every error fair-project returns. A caller asks it whose failure it is ([`ProjectError::failure`]), the file at fault ([`ProjectError::file`]), and what a person runs again once they act on it ([`ProjectError::again`]).
+/// Every error fair-project returns. A caller asks it whose failure it is (`Fails::failure`), the file at fault ([`ProjectError::file`]), and what a person runs again once they act on it ([`ProjectError::again`]).
 #[derive(Clone, Debug)]
 pub struct ProjectError(pub(crate) ProjectFailed);
 
@@ -504,7 +504,7 @@ pub struct ProjectCommit<K> {
 /// A commit of the project's whole files, which the host reads, builds on and lands: a view, or a commit built on one.
 pub type ReadCommit = ProjectCommit<kind::Read>;
 
-/// A commit of the project's whole files that a read gave: [`Repository::head`], [`Repository::read_of`], [`MovedLand::landed`], [`Started::first_tip`] or a fork of one. In tooled mode it lays a design commit over a code commit, which [`Repository::laid`] splits; a commit built on a view is no view until it lands, and no read commit narrows to one.
+/// A commit of the project's whole files that a read gave: `Repository::head`, `Repository::read_of`, `MovedLand::landed`, `Started::first_tip` or a fork of one. In tooled mode it lays a design commit over a code commit, which `Repository::laid` splits; a commit built on a view is no view until it lands, and no read commit narrows to one.
 pub type ViewCommit = ProjectCommit<kind::View>;
 
 /// A commit of the job branch.

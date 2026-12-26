@@ -473,7 +473,7 @@ impl Git {
     /// The writer of this repository, made under `claim`, the proof that this process is its checkout's one writer. Once every call in flight on its opening's handles has returned, it moves the objects they made into the store and removes their directory, and every handle writes to the store from then on.
     ///
     /// # Errors
-    /// When the claim is on another checkout, which [`GitError::failure`] answers as a refusal, or the store does not write; nothing then changes where a handle writes.
+    /// When the claim is on another checkout, which `Fails::failure` answers as a refusal, or the store does not write; nothing then changes where a handle writes.
     pub fn writer(&self, claim: &crate::Claim) -> Result<GitWriter, GitError> {
         if claim.root() != self.root() {
             let claimed = claim.root().to_path_buf();

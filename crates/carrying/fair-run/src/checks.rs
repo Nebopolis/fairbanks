@@ -842,8 +842,8 @@ impl Checks {
         let result = self.in_slot(key, serial, ask, builds, |dir, slot, stop, _held| {
             // Those behind it wait on for as long as it may take, however long it usually takes.
             self.step(slot, self.step_bound());
-            if let Some(doc_scan) = &declared.doc_scan
-                && let Err(error) = clear_doc_crate_dirs(self.shared.pool.target(), doc_scan)
+            if declared.doc_scan.is_some()
+                && let Err(error) = clear_docs(self.shared.pool.target())
             {
                 return CheckResult::none_for(ask, NoVerdict::Unrun, Some(error.words()));
             }
@@ -1275,7 +1275,7 @@ impl Checks {
             })
     }
 
-    /// Stops the run that a look of [`Checks::stuck`] found to stand still, wherever it stands by now, without closing the pool. Whoever waits on it hears its end, by the check itself or, where it does not end within [`STOP_WAIT`], by the queue. Returns whether it was still under way.
+    /// Stops the run that a look of [`Checks::stuck`] found to stand still, wherever it stands by now, without closing the pool. Whoever waits on it hears its end, by the check itself or, where it does not end within `STOP_WAIT`, by the queue. Returns whether it was still under way.
     #[must_use]
     pub fn stop(&self, found: &Standstill) -> bool {
         let stopped = {
@@ -1815,11 +1815,13 @@ enum HtmlStep {
     Bracket,
     Pre,
     InheritedDoc,
+    ItemTable,
     Details,
 }
 
 /// Scans rustdoc HTML outside `<pre>...</pre>` blocks, copied trait-definition summaries
-/// (`<div class='docblock'>`), and foreign impl/trait-impl/Deref-method toggles for literal
+/// (`<div class='docblock'>`), a module's table of its items, whose words each item's own page
+/// holds, and foreign impl/trait-impl/Deref-method toggles for literal
 /// `[<code>...</code>]` spans (requiring the closing `]` immediately after `</code>` so
 /// mathematical intervals such as `[<code>begin</code>, <code>end</code>)` do not false-positive).
 fn find_unresolved_tokens(
@@ -1828,8 +1830,10 @@ fn find_unresolved_tokens(
     page_has_local_source: bool,
 ) -> Vec<String> {
     const INHERITED_DOC: &str = "<div class='docblock'>";
+    const ITEM_TABLE: &str = "<dl class=\"item-table\">";
     let mut tokens = Vec::new();
-    let (mut bracket, mut pre, mut inherited, mut details) = (
+    let (mut bracket, mut pre, mut inherited, mut table, mut details) = (
+        Needle::default(),
         Needle::default(),
         Needle::default(),
         Needle::default(),
@@ -1844,6 +1848,9 @@ fn find_unresolved_tokens(
             inherited
                 .at(html, pos, |s| s.find(INHERITED_DOC))
                 .map(|i| (i, HtmlStep::InheritedDoc)),
+            table
+                .at(html, pos, |s| s.find(ITEM_TABLE))
+                .map(|i| (i, HtmlStep::ItemTable)),
             details
                 .at(html, pos, |s| find_open_tag(s, "details"))
                 .map(|i| (i, HtmlStep::Details)),
@@ -1863,6 +1870,9 @@ fn find_unresolved_tokens(
             }
             HtmlStep::InheritedDoc => {
                 pos = skip_balanced_element(html, idx + INHERITED_DOC.len(), "div");
+            }
+            HtmlStep::ItemTable => {
+                pos = skip_balanced_element(html, idx + ITEM_TABLE.len(), "dl");
             }
             HtmlStep::Details => {
                 let Some(gt) = html[idx..].find('>') else {
@@ -1983,22 +1993,15 @@ fn strip_html_tags(raw: &str) -> String {
         .join(" ")
 }
 
-/// Removes stale rustdoc HTML directories for `doc_scan.crates` under `<target>/doc/` and
-/// `<target>/*/doc/`, propagating any real OS removal error.
-fn clear_doc_crate_dirs(target_dir: &Path, doc_scan: &DocScan) -> Result<(), RunError> {
-    let mut triple_doc_dirs = Vec::new();
-    if let Some(entries) = Disk::list(target_dir)? {
-        for entry in entries {
-            let candidate = entry.path().join("doc");
-            if Disk::is_folder(&candidate) {
-                triple_doc_dirs.push(candidate);
-            }
-        }
-    }
-    for doc_crate in &doc_scan.crates {
-        Disk::remove_dir(&target_dir.join("doc").join(doc_crate))?;
-        for doc_dir in &triple_doc_dirs {
-            Disk::remove_dir(&doc_dir.join(doc_crate))?;
+/// Removes every page an earlier docs build left in `<target>/doc/` and `<target>/*/doc/`. Rustdoc
+/// links to another crate only where that crate's pages stand there, so a page left behind would
+/// change the verdict.
+fn clear_docs(target_dir: &Path) -> Result<(), RunError> {
+    Disk::remove_dir(&target_dir.join("doc"))?;
+    for entry in Disk::list(target_dir)?.into_iter().flatten() {
+        let docs = entry.path().join("doc");
+        if Disk::is_folder(&docs) {
+            Disk::remove_dir(&docs)?;
         }
     }
     Ok(())
@@ -3656,7 +3659,11 @@ mod tests {
             };
             let mut set = run.command().get_envs();
             let target = set.find_map(|(key, dir)| (key == "CARGO_TARGET_DIR").then_some(dir)?);
-            let pages = Path::new(target.unwrap()).join("doc/demo_crate");
+            let docs = Path::new(target.unwrap()).join("doc");
+            // The pages of another crate would let a link to it resolve, so none is left from the run before.
+            assert!(!Disk::is_folder(&docs));
+            Disk::make_dir(&docs.join("other_crate")).unwrap();
+            let pages = docs.join("demo_crate");
             Disk::make_dir(&pages).unwrap();
             let page = format!(
                 "<a class=\"src\" href=\"../src/demo_crate/lib.rs.html#2-4\">Source</a>\
@@ -3800,8 +3807,10 @@ mod tests {
         let parsed_pre = UnresolvedDocLinks::scan(pre_html, &crates);
         assert!(parsed_pre.tokens.is_empty(), "{:?}", parsed_pre.tokens);
 
+        // A module's table repeats the first words of each item, an item of another crate among them.
         let broken_html = "<a class=\"src rightside\" href=\"../../src/demo_scan/lib.rs.html#1-5\">source</a>\
-                           <p>See [<code>Foo</code>] and [<code>Bar</code>][Baz].</p>";
+                           <p>See [<code>Foo</code>] and [<code>Bar</code>][Baz].</p>\
+                           <dl class=\"item-table\"><dt>Other</dt><dd>Made by [<code>Its</code>].</dd></dl>";
         let parsed_broken = UnresolvedDocLinks::scan(broken_html, &crates);
         assert_eq!(
             parsed_broken.tokens,

@@ -236,7 +236,7 @@ fn run_design(op: DesignOp) -> Result<bool, Error> {
     })
 }
 
-/// Builds [`fair_lang::ProverLimits`] from optional CLI limit overrides.
+/// Builds `fair_lang::ProverLimits` from optional CLI limit overrides.
 const fn prover_limits(
     work_limit: Option<std::num::NonZeroU64>,
     timeline_limit: Option<std::num::NonZeroUsize>,

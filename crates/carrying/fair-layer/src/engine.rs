@@ -1,4 +1,4 @@
-//! The engine's face of the contract. [`InUse`] is the kinds the targets in use declare, read once at the contract's edge. A layer is held as an [`AnyLayer`], which hides its shape. [`Revision`] owns one project at one revision with each layer of each kind in use over each deliverable of its kind, each by its [`Stage`], made once as the revision is read: the one place a deliverable is paired with a layer, so a position never runs over a deliverable of another kind. Each stage's shape and units are read the first time a position over the revision asks, and kept while the revision lives, and the holds of the design on the stage are resolved from them then, by the one rule of which stage a hold is on. [`StageAt`] is one stage over its revision, and every position the engine calls is a call of it but for what a hold holds of a stage, which only a [`HeldStage`] asks. Only this module makes the values a position reads and writes, and the engine makes the facts it hands a position through [`Made`] alone.
+//! The engine's face of the contract. [`InUse`] is the kinds the targets in use declare, read once at the contract's edge. A layer is held as an [`AnyLayer`], which hides its shape. [`Revision`] owns one project at one revision with each layer of each kind in use over each deliverable of its kind, each by its [`Stage`], made once as the revision is read: the one place a deliverable is paired with a layer, so a position never runs over a deliverable of another kind. Each stage's shape and units are read the first time a position over the revision asks, and kept while the revision lives, and the holds of the design on the stage are resolved from them then, by the one rule of which stage a hold is on. [`StageAt`] is one stage over its revision, and every position the engine calls is a call of it. Only this module makes the values a position reads and writes, and the engine makes the facts it hands a position through [`Made`] alone.
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -529,7 +529,7 @@ pub trait StageAt: sealed::Viewed {
     /// The layer's shape does not read.
     fn programs(&self) -> Result<Vec<StageProgram>, LayerError>;
 
-    /// Whether this layer implements [`RunsPrograms`], even before any program files exist on disk.
+    /// Whether this layer implements [`RunsPrograms`](crate::RunsPrograms), even before any program files exist on disk.
     fn is_program_runner(&self) -> bool;
 
     /// The layer's findings of its programs' `outputs`, in the order [`StageAt::programs`] gives, each stated under a code its target declares.

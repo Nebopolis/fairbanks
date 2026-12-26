@@ -11,7 +11,7 @@ use fair_lang::LayerName;
 use fair_layer::UnitKey;
 use fair_project::ProjectAt;
 
-/// The units whose layer finds their output unrealized ([`Works::unrealized`]), each with the nodes it must newly write ([`fair_layer::Unrealized::to_write`]).
+/// The units whose layer finds their output unrealized ([`Works::unrealized`]), each with the nodes it must newly write (`fair_layer::Unrealized::to_write`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UnrealizedUnits(BTreeMap<LayerUnit, usize>);
 
@@ -109,7 +109,7 @@ impl Works {
         self.stages.insert(stage.key(), (stage, Arc::new(work)));
     }
 
-    /// Reaches each stage's units, beside the nodes they read, by those they read in `was`, the works over the table an edit began from, by [`Work::read_before`].
+    /// Reaches each stage's units, beside the nodes they read, by those they read in `was`, the works over the table an edit began from, by `Work::read_before`.
     pub fn read_before(&mut self, was: &Works) {
         for (stage, work) in self.stages.values_mut() {
             if let Some(before) = was.get(stage) {
@@ -165,7 +165,7 @@ impl Works {
         owed
     }
 
-    /// The units whose layer finds their output unrealized over `revision`, the revision these works were read at ([`fair_layer::Layer::unrealized`]), whatever the record says of them, beside the unshown nodes of `waits`, which wait on a person's agreement, each with the nodes it must newly write.
+    /// The units whose layer finds their output unrealized over `revision`, the revision these works were read at (`fair_layer::Layer::unrealized`), whatever the record says of them, beside the unshown nodes of `waits`, which wait on a person's agreement, each with the nodes it must newly write.
     ///
     /// # Errors
     /// A layer fails.

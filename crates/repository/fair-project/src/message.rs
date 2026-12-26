@@ -259,7 +259,7 @@ impl CommitMessage {
     }
 }
 
-/// The message of a commit the job makes, which only this crate writes and [`CommitMessage`] reads back: a subject line, or a message a person wrote kept whole; the paragraphs below it; and the trailers this crate writes, the cause a land carries, the code commits a design commit goes with and the design commit a view lays. Every commit this crate makes takes one, through [`NewMessage::commit`].
+/// The message of a commit the job makes, which only this crate writes and [`CommitMessage`] reads back: a subject line, or a message a person wrote kept whole; the paragraphs below it; and the trailers this crate writes, the cause a land carries, the code commits a design commit goes with and the design commit a view lays. Every commit this crate makes takes one, through `NewMessage::commit`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewMessage {
     head: MessageHead,

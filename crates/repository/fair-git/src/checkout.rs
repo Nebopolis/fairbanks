@@ -493,7 +493,7 @@ impl Git {
         Ok(edits)
     }
 
-    /// The checkout that has `branch` checked out, if any, its root as [`fair_checkout::Checkout::all`] names it.
+    /// The checkout that has `branch` checked out, if any, its root as `fair_checkout::Checkout::all` names it.
     ///
     /// # Errors
     /// When the worktrees do not read.

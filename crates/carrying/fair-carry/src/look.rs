@@ -119,7 +119,7 @@ pub struct SlotRead {
     reads: ReadAsk,
 }
 
-/// What a read gave, with the version of the copy of the state it read and the parts of it it read. Only [`SlotRead::run`] makes one, and only [`Carrying::took`] takes it.
+/// What a read gave, with the version of the copy of the state it read and the parts of it it read. Only [`SlotRead::run`] makes one, and only `Carrying::took` takes it.
 #[derive(Debug)]
 pub struct SlotReadout {
     at: PartVersion,
@@ -315,7 +315,7 @@ enum Out {
     Under(Box<crate::under::Under>),
 }
 
-/// The commits and blobs a read built, which the host holds from gc until [`Carrying::took`] takes them.
+/// The commits and blobs a read built, which the host holds from gc until `Carrying::took` takes them.
 impl fair_base::Parts<ObjectId> for SlotReadout {
     fn parts(&self, each: &mut dyn FnMut(ObjectId)) {
         match &self.out {
@@ -465,7 +465,7 @@ impl SlotRead {
         }
     }
 
-    /// Runs the read over `carrying`, a copy of the state the answer left: it reads git, the design and the checks, and any statement it takes off the copy, builds the git objects it needs, and moves nothing. Every part read is recorded through [`StateRead`].
+    /// Runs the read over `carrying`, a copy of the state the answer left: it reads git, the design and the checks, and any statement it takes off the copy, builds the git objects it needs, and moves nothing. Every part read is recorded through `StateRead`.
     #[must_use]
     pub fn run(
         self,

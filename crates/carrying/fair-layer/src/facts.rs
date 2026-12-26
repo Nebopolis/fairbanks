@@ -93,7 +93,7 @@ impl RowRoles {
             .find(|role| !self.may_write(*role))
     }
 
-    /// Whether the layer, over the deliverable `deliverable`, judges `tie`: it judges the row's role, and the row is the deliverable's ([`Tie::is_of`]). The one rule that picks a row's judge.
+    /// Whether the layer, over the deliverable `deliverable`, judges `tie`: it judges the row's role, and the row is the deliverable's (`Tie::is_of`). The one rule that picks a row's judge.
     #[must_use]
     pub fn judges_over(&self, deliverable: NodeKey, tie: &Tie) -> bool {
         self.judges.contains(&tie.role()) && tie.is_of(deliverable)
