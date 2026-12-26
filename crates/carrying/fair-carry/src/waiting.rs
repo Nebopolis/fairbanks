@@ -81,11 +81,13 @@ impl Waiting {
         &self.kept
     }
 
-    /// Adds `rows`; a later row of an id in place of an earlier.
+    /// Adds each of `rows` that does not wait already; a later row of an id in place of an earlier.
     pub(crate) fn add(&mut self, rows: impl IntoIterator<Item = Row>) {
         for row in rows {
-            self.rows.retain(|waits| waits.id() != row.id());
-            self.rows.push(row);
+            if !self.rows.contains(&row) {
+                self.rows.retain(|waits| waits.id() != row.id());
+                self.rows.push(row);
+            }
         }
     }
 
