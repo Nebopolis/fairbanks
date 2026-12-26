@@ -5154,7 +5154,7 @@ impl StateRead<'_> {
                         .map_err(CarryError::from_schedule)?;
                     (woken, growth)
                 };
-                let audit = if run.entry().earns_audit()
+                let audit = if run.entry().earns_audit(changed.paths().next().is_some())
                     && layer.layer().has_audits()
                     && layered(layer, layer.audits())?
                 {

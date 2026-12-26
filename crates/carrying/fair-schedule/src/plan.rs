@@ -151,10 +151,10 @@ impl Task {
         self.audit.as_ref()
     }
 
-    /// Whether its accepted result opens its stage's audit: a carry that writes its units fresh and is no audit's task. A carry over code a carry wrote before changes only what its change edited, which a whole-crate audit would widen.
+    /// Whether its accepted result, which `wrote` a file or none, opens its stage's audit: a carry that writes its units fresh and is no audit's task. A carry over code a carry wrote before changes only what its change edited, which a whole-crate audit would widen, and one that wrote nothing found code that stands.
     #[must_use]
-    pub fn earns_audit(&self) -> bool {
-        self.direction == Direction::Carry && self.fresh && self.audit.is_none()
+    pub fn earns_audit(&self, wrote: bool) -> bool {
+        wrote && self.direction == Direction::Carry && self.fresh && self.audit.is_none()
     }
 
     /// Builds the plan-owned fields of [`TaskFacts`] for this task over `units` and `parts`.

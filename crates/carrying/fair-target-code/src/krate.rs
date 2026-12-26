@@ -750,7 +750,7 @@ impl Crate {
         &self,
         file: &InDeliverable,
         at: &RepoPath,
-        items: &CodeItems,
+        (items, stood): (&CodeItems, Option<&CodeItems>),
         emptied: &BTreeSet<InDeliverable>,
         added_children: &BTreeMap<CodeIdent, InDeliverable>,
     ) -> Option<fair_base::CitedText<fair_lang::FindingCites>> {
@@ -777,6 +777,9 @@ impl Crate {
         let owners: Vec<String> = (declared.iter())
             .filter(|name| !children.contains_key(**name))
             .filter(|name| Some(**name) != accepted)
+            .filter(|name| {
+                !stood.is_some_and(|was| was.modules_declared().any(|one| one == **name))
+            })
             .map(|name| format!("`mod {name};`"))
             .collect();
         if owned.is_empty() && owners.is_empty() {
@@ -800,14 +803,16 @@ impl Crate {
         )
     }
 
-    /// The refusal of `file`, read at `at` (its skeleton copy or its code) with the items `items`, whose `mod` lines do not match the crate's modules: each `mod` line that names no child of [`Crate::children_of`], so no tile owns its file, and each child it declares by no `mod` line; none where they match. The skeleton's accept and the bodies' accept refuse with it alike.
+    /// The refusal of `file`, read at `at` (its skeleton copy or its code) with the items `items`, whose `mod` lines do not match the crate's modules: each `mod` line that names no child of [`Crate::children_of`], so no tile owns its file, and each child it declares by no `mod` line; none where they match. A `mod` line that the file held as it `stood` before the task is not refused, such as one of a module that several test targets share. The skeleton's accept and the bodies' accept refuse with it alike.
     pub(crate) fn mod_lines_refused(
         &self,
         file: &InDeliverable,
         at: &RepoPath,
         items: &CodeItems,
+        stood: Option<&CodeItems>,
     ) -> Option<fair_base::CitedText<fair_lang::FindingCites>> {
-        self.mod_lines_refused_with(file, at, items, &BTreeSet::new(), &BTreeMap::new())
+        let emptied = BTreeSet::new();
+        self.mod_lines_refused_with(file, at, (items, stood), &emptied, &BTreeMap::new())
     }
 
     /// Whether the crate lacks a `src/lib.rs` or `src/main.rs` root while submodules under `src/` exist, or while it carries nodes and holds no module at all: the library root is then a module of its own, which the map's placing fills, so the first tile writes the root beside the manifest and no tile is cut before the map.
