@@ -503,6 +503,43 @@ fn a_merge_of_confirmations_drops_only_the_rows_both_sides_changed_apart() -> Ch
 }
 
 #[test]
+fn a_line_of_theirs_that_does_not_read_removes_no_row() -> Check {
+    let (x, y, z) = (
+        host("aaaaaaa1", "carries", "src/a.rs", "x"),
+        host("aaaaaaa2", "carries", "src/b.rs", "y"),
+        host("aaaaaaa3", "carries", "src/c.rs", "z"),
+    );
+    let damaged = y.replace("carries", "carrie");
+    let base = table_of(&[x.clone(), y.clone()])?;
+    let ours = table_of(&[x.clone(), y.clone(), z.clone()])?;
+    // Theirs damaged one row, in its role, its node or its item, and changed nothing else.
+    for line in [
+        damaged.clone(),
+        y.replace("aaaaaaa2", "aaaaaaa"),
+        y.replace("\ty\tcarries", " y carries"),
+    ] {
+        let theirs = table_of(&[x.clone(), line])?;
+        assert_eq!(ours.merged(&base, &theirs), TiesMerged::Same);
+        assert_eq!(base.merged(&base, &theirs), TiesMerged::Same);
+    }
+    // A row that no damaged line may be is removed as theirs says.
+    let theirs = table_of(std::slice::from_ref(&damaged))?;
+    let merged = standing_side(ours.merged(&base, &theirs), MergeSide::Ours)?;
+    assert_eq!(merged, table_of(&[y.clone(), z.clone()])?);
+    // What theirs says in the lines that read still lands.
+    let added = host("aaaaaaa4", "carries", "src/d.rs", "w");
+    let theirs = table_of(&[x.clone(), damaged.clone(), added.clone()])?;
+    let merged = standing_side(ours.merged(&base, &theirs), MergeSide::Theirs)?;
+    assert_eq!(merged, table_of(&[x.clone(), y.clone(), z, added])?);
+    // A line that did not read before the branch hides no removal made on it.
+    let base = table_of(&[x.clone(), y, damaged.clone()])?;
+    let theirs = table_of(&[x.clone(), damaged.clone()])?;
+    let merged = standing_side(base.merged(&base, &theirs), MergeSide::Ours)?;
+    assert_eq!(render(&merged), render(&table_of(&[x, damaged])?));
+    Ok(())
+}
+
+#[test]
 fn merges_preserve_ours_unread_and_ignore_theirs() -> Check {
     let a = host("aaaaaaa1", "carries", "src/a.rs", "x");
     let b = host("aaaaaaa2", "carries", "src/b.rs", "y");

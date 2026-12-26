@@ -205,7 +205,7 @@ pub opaque record TiesTable { entries: Rows, unread: list[UnreadRow] }
   pub op merged(self, base: TiesTable, theirs: TiesTable) → TiesMerged = merge_of(
     base.entries,
     self,
-    theirs.entries
+    rows_told(base, theirs)
   )
     via cost.uses {
       n = (

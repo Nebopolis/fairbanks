@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
@@ -155,6 +156,7 @@ impl TiesMerged {
 }
 
 pub(super) fn merge_tables(ours: &TiesTable, base: &TiesTable, theirs: &TiesTable) -> TiesMerged {
+    let theirs = &*theirs.with_rows_it_may_hold(base);
     let unread = ours.unread.clone();
     // Compare rows only, so unread lines alone never cause a rewrite.
     if theirs.entries == base.entries || ours.entries == theirs.entries {
@@ -236,6 +238,24 @@ pub(super) fn merge_tables(ours: &TiesTable, base: &TiesTable, theirs: &TiesTabl
 }
 
 impl TiesTable {
+    /// This table with each row of `base` that one of its own unread lines may be. Such a row was damaged and not removed.
+    fn with_rows_it_may_hold(&self, base: &TiesTable) -> Cow<'_, TiesTable> {
+        let damaged: Vec<&str> = (self.unread.iter().map(|bad| bad.text.as_str()))
+            .filter(|text| !base.unread.iter().any(|before| before.text == *text))
+            .collect();
+        if damaged.is_empty() {
+            return Cow::Borrowed(self);
+        }
+        let mut rows = self.entries.clone();
+        rows.extend(
+            (base.entries.iter())
+                .filter(|(key, _)| !self.entries.contains_key(*key))
+                .filter(|(key, _)| damaged.iter().any(|line| key.may_be(line)))
+                .map(|(key, row)| (key.clone(), row.clone())),
+        );
+        Cow::Owned(TiesTable::of_rows(rows, self.unread.clone()))
+    }
+
     fn held(&self, key: &TieKey) -> Option<Held<&Tie, &Option<Stamp>>> {
         let row = self.entries.get(key)?;
         Some(Held {

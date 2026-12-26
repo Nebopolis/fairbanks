@@ -54,6 +54,40 @@ fn takes_theirs(pick: MergePick, side: MergeSide) → bool = (
   pick = MergePick.theirs ∨ (pick = MergePick.conflict ∧ side = MergeSide.theirs)
 )
 
+section what_the_other_table_says
+
+fn rows_told(base: TiesTable, theirs: TiesTable) → Rows = laid(
+  theirs.entries,
+  base.entries,
+  each key ∈ sets.keys(base.entries) where is_damaged_in(base, theirs, key) · key
+)
+
+fn is_damaged_in(base: TiesTable, theirs: TiesTable, key: TieKey) → bool = (
+  key ∉ sets.keys(theirs.entries)
+  ∧ (
+    ∃ bad ∈ theirs.unread
+    · may_be(key, bad.line) ∧ ¬ (∃ known ∈ base.unread · known.line = bad.line)
+  )
+)
+
+fn may_be(key: TieKey, line: text) → bool = (
+  (match key.node | none → false | @node → strings.contains(line, node))
+  ∨ (key.item ≠ none ∧ strings.contains(line, code_said(key)))
+)
+
+fn code_said(key: TieKey) → text = line_of([target_word(key.target), cell_word(key.item)])
+
+rule r_a_damaged_line_removes_no_row must then (
+  ∀ base, ours, theirs ∈ TiesTable
+  · (
+    ∀ key ∈ sets.keys(base.entries) ∩ sets.keys(ours.entries)
+    · (
+      is_damaged_in(base, theirs, key)
+      ⇒ key ∈ sets.keys(rows_merged(base.entries, ours, rows_told(base, theirs)).entries)
+    )
+  )
+)
+
 section two_tables
 
 fn pick(base: Rows, ours: Rows, theirs: Rows, key: TieKey) → MergePick = (
@@ -216,8 +250,8 @@ pub rule r_what_one_side_left_alone_is_the_others must then (
     side.merged(base, base) = TiesMerged.same
     ∧ (
       match base.merged(base, side)
-      | TiesMerged.rows { @table } → table.entries = side.entries
-      | @merged → merged = TiesMerged.same ∧ side.entries = base.entries
+      | TiesMerged.rows { @table } → table.entries = rows_told(base, side)
+      | @merged → merged = TiesMerged.same ∧ rows_told(base, side) = base.entries
     )
   )
 )
