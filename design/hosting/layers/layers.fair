@@ -53,7 +53,10 @@ pub interface ReadsEdits
     LayerError
   ]
   op tracks_referrers() → bool
-  op referrers(`over`: Over, shape: Shape, shapes: list[ShapeMoved]) → Result[Referrers, LayerError]
+  op referrers(`over`: Over, shape: Shape, shapes: list[ShapeMoved], index: Index?) → Result[
+    Referrers,
+    LayerError
+  ]
   op departing(`over`: Over, shape: Shape, changed: list[RepoPath]) → Result[
     list[Departing],
     LayerError
