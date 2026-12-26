@@ -309,6 +309,66 @@ fn a_rework_that_says_the_same_in_less_lands_and_another_worker_compares_what_it
     }
 }
 
+/// A story whose project has a settled host go on with work on the design.
+fn tended() -> Story {
+    let mut files = files();
+    files.push((
+        "design/meta/settings.toml".to_owned(),
+        "tend_design = true\n".to_owned(),
+    ));
+    story_of(&files)
+}
+
+#[test]
+fn a_settled_host_works_on_the_design_with_nobody_asking_until_nothing_is_left() {
+    let story = tended();
+    let mut host = settled(&story, &["next"]);
+    let rework = at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+    let verdict = answer(&mut host, &rework, None);
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+
+    // The comparison that follows asks what nobody compared.
+    let (asked, compares) = comparing(&host);
+    assert_eq!(asked, [story.node("twice")]);
+    let _ = answer(&mut host, &compares, None);
+    assert_eq!(host.carrying.slot().settled(), Some(&story.head()));
+    assert!(host.working.is_empty(), "{:?}", host.said);
+
+    // Somebody's change of the code is compared, and the design is not written again.
+    let code = CODE.replace("x + 1", "x + 2");
+    host.edit(&[(LIB, Some(&code))], "Skip one");
+    if host.reader.is_some() {
+        host.read();
+    }
+    let (asked, compares) = comparing(&host);
+    assert_eq!(asked, [story.node("next")]);
+    let _ = answer(&mut host, &compares, None);
+    assert!(host.working.is_empty(), "{:?}", host.said);
+}
+
+#[test]
+fn work_on_the_design_that_nobody_finishes_is_asked_again_once_the_design_changes() {
+    let story = tended();
+    let mut host = settled(&story, &["next", "twice"]);
+    let mut handed = 0;
+    while host.carrying.slot().change().is_some() {
+        let start = at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+        let _ = answer(&mut host, &start, Some(&next_is("of_width + 2")));
+        handed += 1;
+        assert!(handed < 60, "the rework ends: {:?}", host.said);
+    }
+    assert_eq!(handed, crate::TASK_SEND_BACKS);
+    assert!(said_unfinished(&host), "{:?}", host.said);
+    assert_eq!(host.carrying.slot().settled(), Some(&story.head()));
+
+    let more = format!("{DESIGN}const room: int = 4\n");
+    host.edit(&[(SOURCE, Some(&more))], "Say the room");
+    if host.reader.is_some() {
+        host.read();
+    }
+    at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+}
+
 /// The rows by which `next` carries the function `twice` too.
 fn next_carries_twice() -> StatedTies {
     StatedTies {

@@ -185,7 +185,9 @@ The diagram shows the usual moves. These rules hold:
 
 ## Work on the design itself
 
-Most layers write an output from the design. Two layers of the crate target write the design instead: `rework`, which writes a crate's design again in fewer lines, and `compare`, which finds where a node and its code disagree. They run only when a person's `run` names them.
+Most layers write an output from the design. Two layers of the crate target write the design instead: `rework`, which writes a crate's design again in fewer lines, and `compare`, which finds where a node and its code disagree. They run when a person's `run` names them, and by themselves in a project whose settings say `tend_design = true`.
+
+A host that tends the design picks one crate each time the job is settled and owes nothing. A crate whose nodes or code changed since somebody compared them gets a comparison. When there is none, a crate that no worker wrote again gets a rework. The land of a rework records the crate in `design/meta/confirmed.tsv`, so it is asked for once. What no worker finishes is not asked again in the job until the design or its code changes.
 
 This work never holds up an edit. The host keeps the crates a run named in a queue, and takes the first one only when the tip owes nothing else, before the checks that settle the job. Each round is an ordinary change with a few tasks. A commit that changes the design or an output sets the round aside, and a new round is cut once that commit's work is done. A rework has one round, and comparisons of the same crate follow it, done by sessions that did not write the new text. A comparison asks about each node three times at most, so two workers who disagree come to an end.
 

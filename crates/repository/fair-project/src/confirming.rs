@@ -406,6 +406,26 @@ impl Compared<'_> {
         Some(ShortHash::wide(&seen))
     }
 
+    /// The hash of all that someone sees who reads `nodes` with their code, each as [`Compared::seen`] gives it.
+    #[must_use]
+    pub fn seen_together(&self, nodes: impl IntoIterator<Item = NodeKey>) -> ShortHash {
+        let mut seen = String::new();
+        for node in nodes {
+            let _ = write!(seen, "{}", node.word());
+            if let Some(hash) = self.seen(node) {
+                let _ = write!(seen, " {}", hash.word());
+            }
+            seen.push('\n');
+        }
+        ShortHash::wide(&seen)
+    }
+
+    /// Whether a worker wrote the design of `deliverable` again, or found nothing to write.
+    #[must_use]
+    pub fn reworked(&self, deliverable: NodeKey) -> bool {
+        self.table.looked(deliverable).is_some()
+    }
+
     /// Whether someone compared what `node` says now with its code as it stands: it, or the nearest node it is part of that has a tie, or one between.
     #[must_use]
     pub fn settles(&self, node: NodeKey) -> bool {
