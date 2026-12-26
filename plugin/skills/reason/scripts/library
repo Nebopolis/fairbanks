@@ -21,6 +21,7 @@ FINDING = re.compile(r"^(?:error|warning|gap)\[([a-z_.]+)\] \S+ ([\w.`]+): ")
 ERROR = re.compile(r"^error\[([a-z_.]+)\]")
 USE = re.compile(r"^use ([\w.]+)(?: \{([^}]*)\})?", re.MULTILINE)
 GIVEN = re.compile(r"^(?:pub )?(?:const (\w+)[^=\n]*|type (\w+) = [^\n]* where )(.*)$", re.MULTILINE)
+FACT = re.compile(r"^\s+via (?:observed\.)?fact\b", re.MULTILINE)
 UNNAMED = {"via", "section", "transition", "case", "flow", "provision", "provided"}
 
 
@@ -96,13 +97,13 @@ class Library:
 
     def standing(self, name, codes):
         said = design(self.root, "explain", name)
-        if "a fact of the outside world" in said:
-            return "outside"
         if " breaks" in said or any(code.endswith(".breaks") for code in codes):
             return "broken"
         verdicts = [line.split(" ", 1)[-1] for line in said.splitlines() if line]
         if verdicts and not codes and all(verdict == "holds" for verdict in verdicts):
             return "proven"
+        if FACT.search(design(self.root, "show", name)):
+            return "outside"
         if verdicts and not codes and all(verdict in ("holds", "given") for verdict in verdicts):
             return "given"
         return "undecided"
