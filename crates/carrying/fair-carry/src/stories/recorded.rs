@@ -8,9 +8,9 @@ use fair_form::Whole;
 use fair_os::{Env, LineLog as _};
 use fair_project::ViewCommit;
 
-use crate::Carrying;
 use crate::job::BuildOf;
 use crate::slot::{Came, Settling};
+use crate::{Carrying, Head};
 
 /// One line of the trace, as fair-lang reads it.
 #[derive(serde::Serialize)]
@@ -43,6 +43,10 @@ struct Stands {
     evidence: bool,
     /// How many of the settle's outputs and rows wait for a person.
     open: usize,
+    /// Whether the host saw a commit past the tip.
+    passed: bool,
+    /// Whether work on the design is owed.
+    design: bool,
 }
 
 impl Stands {
@@ -70,6 +74,8 @@ impl Stands {
         Stands {
             state,
             fields,
+            passed: matches!(&carrying.live.head, Some(Head::On(head)) if tip.as_ref() != Some(head)),
+            design: carrying.state.owed().design().is_some(),
             tip,
             evidence: (owed.iter()).any(|own| matches!(own, BuildOf::SettleChecks { .. })),
             open: work.followed.len()
@@ -147,13 +153,20 @@ impl Settles {
         self.step(came, now);
     }
 
-    /// The event of a move that named none: the tip moved, or the settle did with it as it was.
+    /// The event of a move that named none, by what moved beside the settle. A move nothing here tells is `unnamed`, which is no event of the design, so the comparison reports it.
     fn moved(&self, now: &Stands) -> Option<Came> {
-        if self.was.tip == now.tip {
-            (!self.was.settles_as(now)).then(|| ("commit_seen_past_tip", Vec::new()))
+        let event = if self.was.tip != now.tip {
+            "tip_moved"
+        } else if self.was.settles_as(now) {
+            return None;
+        } else if now.passed {
+            "commit_seen_past_tip"
+        } else if now.design && !self.was.design {
+            "rewrite_asked"
         } else {
-            Some(("tip_moved", Vec::new()))
-        }
+            "unnamed"
+        };
+        Some((event, Vec::new()))
     }
 
     /// The settle took `came`, if anything, and stands as `now`.

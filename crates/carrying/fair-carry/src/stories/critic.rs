@@ -2267,6 +2267,23 @@ fn a_carry_over_code_a_carry_wrote_before_opens_no_audit() {
     assert_eq!(host.change(), None);
 }
 
+/// A carry that finds its code as it should be writes no file, so no critic reads the crate.
+#[test]
+fn a_fresh_carry_that_writes_nothing_opens_no_audit() {
+    let story = critic_story(
+        "# fair 1.0\nvia deliver.pkg { path = \"../pkg\", adopted = true }\nenum a = x | y\n",
+        false,
+    );
+    let mut host = Host::start(&story);
+    let body = find_working_by_grant(&host, |g| g == ["pkg/src/a.rs"]);
+    assert!(matches!(
+        host.hand(&body, Diff::new(), StatedTies::default()),
+        Verdict::Holds { .. }
+    ));
+    assert!(working_with_why(&host, TaskWhy::Critic).is_none());
+    assert_eq!(host.change(), None);
+}
+
 #[test]
 fn audit_cycle_cap_bounds_repeated_reaudits_and_restores_legacy_accepts() {
     let story = two_pkg_story(

@@ -29,7 +29,7 @@ pub opaque record Plan {
   stages: list[PlanStage],
   units: map[LayerUnit, WorkUnit],
   unrealized: map[LayerUnit, NonNeg] = {},
-  carried: set[LayerUnit] = {},
+  stood: set[LayerUnit] = {},
   tiles: list[PlanTile],
   reads: map[LayerUnit, Reads],
   held: set[LayerUnit] = {},
@@ -376,8 +376,8 @@ pub opaque record Task {
   batch: Batch? = none,
   audit: AuditTask? = none
 }
-  pub op earns_audit(self) → bool = (
-    self.direction = Direction.carry ∧ self.fresh ∧ self.audit = none
+  pub op earns_audit(self, wrote: bool) → bool = (
+    wrote ∧ self.direction = Direction.carry ∧ self.fresh ∧ self.audit = none
   )
 
 pub enum AuditTask =
