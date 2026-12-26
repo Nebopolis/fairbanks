@@ -7648,6 +7648,42 @@ fn a_carry_is_refused_for_an_oracle_word_it_adds_and_not_for_one_the_file_held()
     assert_eq!(refused(&holds, &holds, true), ["SpecHooks"]);
 }
 
+/// Several test targets of a crate may declare one module, whose file only one of them can own.
+#[test]
+fn a_carry_is_refused_for_a_mod_line_it_adds_and_not_for_one_the_file_held() {
+    let opening = opening();
+    let design = "# fair 1.0\n\
+        via deliver.code { path = \"../crates/alpha\", adopted = true, lang = rust }\n\
+        pub fn val(x: int) → int = x\n";
+    let crate_with = |mods: &str| {
+        let lib = format!("{VALID_CRATE_LINTS}pub fn val(x: i64) -> i64 {{ x }}\n");
+        let test = format!("{mods}#[test]\nfn works() {{}}\n");
+        let dir = project(
+            &opening,
+            &[("project.fair", design)],
+            &[
+                ("crates/alpha/Cargo.toml", MANIFEST),
+                ("crates/alpha/src/lib.rs", &lib),
+                ("crates/alpha/tests/one.rs", &test),
+                ("crates/alpha/tests/common/mod.rs", "pub fn shared() {}\n"),
+            ],
+        );
+        place(&dir, &opening, &[("val", "src/lib.rs")]);
+        let tree = part(&folder(&dir, &opening).at().expect("reads"));
+        put(&dir, &format!("{tree}skeleton/tests/one.rs"), &test);
+        dir
+    };
+    let (without, with) = (crate_with(""), crate_with("mod common;\n"));
+    let refused = |before, after, fresh| {
+        let one = ("tests/one.rs", "crates/alpha/tests/one.rs");
+        let refused = module_refusals(&opening, (before, after), fresh, one);
+        refused.iter().any(|said| said.contains("`mod common;`"))
+    };
+    assert!(!refused(&with, &with, false));
+    assert!(refused(&without, &with, false));
+    assert!(refused(&with, &with, true));
+}
+
 #[test]
 fn bp7_ratchet_catches_warn_downgrade_and_dual_roots() {
     let opening = opening();
