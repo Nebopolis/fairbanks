@@ -34,6 +34,7 @@ These make a text short and keep it exact:
 - A record holds what is true of the thing. What a program keeps to be quick is not in it.
 - A state has one entry for each thing in it, with all that is known of that thing. An operation that changes one entry then leaves the others alone by what it is, and the check can show it.
 - A rule says what follows from several definitions together. A rule that gives back a case of one definition goes.
+- What a caller counts on most is a rule beside the operation, also where a body makes it so, such as that nothing is lost and no limit is passed. An example does not say it. Where the check cannot decide a rule that is true, name the bodies that show it with `via holds_by`, or else hold it to a size with `via upto`.
 - Take a type from the design that owns it. Do not copy its fields.
 - State each trust in the outside once, as the contract of the function that the outside gives, and name whose word it is.
 - `pub` is for what another design counts on, and nothing of how it is done. Keep each `pub` name that another design uses, with its meaning.
