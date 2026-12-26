@@ -31,7 +31,7 @@ enum Tells {
     Sent(Sent),
 }
 
-/// Who tells words of a change's carrying: a crate, a layer or a sender. Made by `From` of an [`OwnCrate`] or a [`Sent`]; a layer is a teller only where this crate's face stamps the layer a target writes for, through [`Teller::layer`]; a saved mark of a layer reads back as that layer, the rows file's teller cell. A reader asks it, through [`fair_base::Citation`] and [`fair_base::Word`], its phrase, its kind and its mark's word, and none reads its kind's value.
+/// Who tells words of a change's carrying: a crate, a layer or a sender. Made by `From` of an `OwnCrate` or a `Sent`; a layer is a teller only where this crate's face stamps the layer a target writes for, through `Teller::layer`; a saved mark of a layer reads back as that layer, the rows file's teller cell. A reader asks it, through `fair_base::Citation` and `fair_base::Word`, its phrase, its kind and its mark's word, and none reads its kind's value.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
 pub struct Teller(Tells);

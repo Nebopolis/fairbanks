@@ -7,7 +7,7 @@ use fair_code::{CodeFiles, CodeItem, CodeItems, CodeLanguage, ItemKey, ItemKind,
 use fair_layer::LayerError;
 
 /// Each of `items` that a test of the `tests/` of the crate at `dir` names in `reading`, by
-/// [`named_by`]: those tests reach the crate only through its `pub` paths.
+/// `named_by`: those tests reach the crate only through its `pub` paths.
 ///
 /// # Errors
 /// A folder of the crate does not list.

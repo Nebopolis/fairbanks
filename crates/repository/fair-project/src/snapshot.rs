@@ -430,7 +430,7 @@ impl<'r> Snapshot<'r> {
         Ok(Err((why, git.write_tree(Some(&tree), &tables).git()?)))
     }
 
-    /// The ties table of the three-way merge onto these files of the table `theirs` holds, changed since the table `base` holds, each named by its blob, none where no table was: as these files hold it where `theirs` holds `base`'s; `theirs`'s where these hold `base`'s; and else as [`TiesTable::merged`] gives it, which says where the two meet. [`Unresolved`] where a table the merge takes holds conflict markers. The one rule of the table where two sides changed it since a base, which every merge of two trees and every edit of the table brought onto a table other than its own reaches.
+    /// The ties table of the three-way merge onto these files of the table `theirs` holds, changed since the table `base` holds, each named by its blob, none where no table was: as these files hold it where `theirs` holds `base`'s; `theirs`'s where these hold `base`'s; and else as `TiesTable::merged` gives it, which says where the two meet. `Unresolved` where a table the merge takes holds conflict markers. The one rule of the table where two sides changed it since a base, which every merge of two trees and every edit of the table brought onto a table other than its own reaches.
     ///
     /// # Errors
     /// When git fails, or a table is not UTF-8.
@@ -696,7 +696,7 @@ impl<'r> Snapshot<'r> {
         Ok(Snapshot::of_changed(self.reader, tree, changes))
     }
 
-    /// These files with the ids table [`Design::minted`] writes, a key minted for each node no row keys and edited unnamed nodes keyed as `since` had them, every other file as it stands: the one write of minted rows into a tree. Where the checkout these were read through holds another ids table, it is written over it as [`Design::minted_over`] says, so the rows a formatter minted there keep their keys. None where the table keys every node already, or the design does not read.
+    /// These files with the ids table `Design::minted` writes, a key minted for each node no row keys and edited unnamed nodes keyed as `since` had them, every other file as it stands: the one write of minted rows into a tree. Where the checkout these were read through holds another ids table, it is written over it as `Design::minted_over` says, so the rows a formatter minted there keep their keys. None where the table keys every node already, or the design does not read.
     ///
     /// # Errors
     /// When git or a file of the checkout fails.

@@ -109,7 +109,7 @@ impl Format for KeysNamed {
     }
 }
 
-/// What a write of a design folder writes: the language's change of the design, and beside it the ties table's new text where a lift or [`Folder::normalized`] writes it. The language alone makes a [`DesignChange`], so a design file's text changes on disk only through its edits, fmt and lift.
+/// What a write of a design folder writes: the language's change of the design, and beside it the ties table's new text where a lift or [`Folder::normalized`] writes it. The language alone makes a `DesignChange`, so a design file's text changes on disk only through its edits, fmt and lift.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DesignWrites {
     design: DesignChange,
@@ -148,10 +148,10 @@ impl DesignWrites {
         self.design.is_empty() && self.ties.is_none() && self.confirmed.is_none()
     }
 
-    /// These design writes as [`FileWrites`] on the [`FilesWrite`] pathway.
+    /// These design writes as `FileWrites` on the `FilesWrite` pathway.
     ///
     /// # Errors
-    /// [`Unwritten`] when a design file or the ties table does not print.
+    /// `Unwritten` when a design file or the ties table does not print.
     pub fn file_writes(&self) -> Result<FileWrites, Unwritten> {
         let mut writes = self.design.file_writes()?;
         if let Some(ties) = &self.ties {
@@ -163,7 +163,7 @@ impl DesignWrites {
         Ok(writes)
     }
 
-    /// Writes it under the design folder `dir` through the [`WorkingTree`] pathway: a file with text to a part file beside it, then each part over its file once all are written, then removes each file with none. A part that does not write leaves every file as it was.
+    /// Writes it under the design folder `dir` through the `WorkingTree` pathway: a file with text to a part file beside it, then each part over its file once all are written, then removes each file with none. A part that does not write leaves every file as it was.
     ///
     /// # Errors
     /// When a folder, a part or a move does not write, or a removal fails.
@@ -303,7 +303,7 @@ impl Folder {
         }
     }
 
-    /// Writes `writes` to this folder through the [`FilesWrite`] pathway and returns the updated folder carrying its [`FileChanges`].
+    /// Writes `writes` to this folder through the `FilesWrite` pathway and returns the updated folder carrying its `FileChanges`.
     ///
     /// # Errors
     /// When a file does not print, write or remove.

@@ -30,7 +30,7 @@ pub const PROTOCOL_VERSION: u32 = 13;
 /// Environment variable pointing an externally orchestrated worker directly at a host Unix socket path.
 const HOST_SOCKET_ENV: &str = "FAIRBANKS_HOST_SOCKET";
 
-/// The explicit host Unix socket path from [`HOST_SOCKET_ENV`], when set and non-empty.
+/// The explicit host Unix socket path from `HOST_SOCKET_ENV`, when set and non-empty.
 #[must_use]
 pub fn host_socket_env() -> Option<PathBuf> {
     Env::read::<PathBuf>(HOST_SOCKET_ENV)

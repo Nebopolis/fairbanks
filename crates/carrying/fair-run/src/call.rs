@@ -46,7 +46,7 @@ impl CheckId {
     }
 }
 
-/// The check a caller names: `design`, or else a declared check by its path, as `jobs.gate`, which [`CheckName`] reads and which never takes `design`; or a run as its saved word `run:KEY/layer`.
+/// The check a caller names: `design`, or else a declared check by its path, as `jobs.gate`, which `CheckName` reads and which never takes `design`; or a run as its saved word `run:KEY/layer`.
 impl std::str::FromStr for CheckId {
     type Err = fair_base::Unparsed;
 

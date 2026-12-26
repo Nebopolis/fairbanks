@@ -63,7 +63,7 @@ impl Git {
         Disk::real(self.gix.common_dir())
     }
 
-    /// The main checkout's root of this repository, as [`Checkout::main_root`] finds it from any of its checkouts.
+    /// The main checkout's root of this repository, as `Checkout::main_root` finds it from any of its checkouts.
     #[must_use]
     pub fn main_checkout(&self) -> Resolved {
         self.main.clone()

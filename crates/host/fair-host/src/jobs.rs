@@ -375,7 +375,7 @@ fn check_below(
     result.ok_or_else(refused).map(Some)
 }
 
-/// A host starts in the mode asked, or the one its job ran in, on the runtime [`Jobs::launcher`] gives for that mode.
+/// A host starts in the mode asked, or the one its job ran in, on the runtime `Jobs::launcher` gives for that mode.
 impl Hosts for Jobs {
     fn check_below(
         &self,

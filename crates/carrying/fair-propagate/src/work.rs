@@ -40,7 +40,7 @@ pub struct WorkUnit {
 }
 
 impl WorkUnit {
-    /// The unit its layer stated, read through [`StatedUnit`].
+    /// The unit its layer stated, read through `StatedUnit`.
     #[must_use]
     pub fn stated(&self) -> &Unit {
         &self.stated
@@ -145,12 +145,12 @@ impl WorkUnit {
     }
 }
 
-/// Which of a work's [`RowRoles`] a row reaches its units by.
+/// Which of a work's `RowRoles` a row reaches its units by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowUse {
     /// The rows its units read: what a carry's brief holds.
     Reads,
-    /// The rows it judges over its deliverable ([`RowRoles::judges_over`]): what a person's edit carries back through, and what a back's or a finish's brief holds.
+    /// The rows it judges over its deliverable (`RowRoles::judges_over`): what a person's edit carries back through, and what a back's or a finish's brief holds.
     Judges,
     /// The rows that stale its units and that a result wakes them by: those of a role its units read and its layer neither writes nor judges.
     Wakes,
@@ -488,7 +488,7 @@ impl Work {
         units
     }
 
-    /// The rows of `rows` that reach any of `units` by `by`, as [`Work::reaches`] says.
+    /// The rows of `rows` that reach any of `units` by `by`, as [`RowUse::takes`] says.
     #[must_use]
     pub fn rows_of(&self, units: &[UnitKey], rows: &TiesEdit, by: RowUse) -> RoutedRows {
         if rows.is_empty() || units.is_empty() {

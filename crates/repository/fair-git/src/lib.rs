@@ -19,7 +19,7 @@
 //! removed, a switch, a check checkout written from a tree, and a checkout's
 //! files as they stand.
 //!
-//! A failure is a [`GitError`], whose [`GitError::failure`] says whose
+//! A failure is a [`GitError`], whose `Fails::failure` says whose
 //! failure it is. A ref that did not hold what its move expected fails the
 //! transaction with a refusal error, so no caller reads refs again to learn
 //! why a transaction did not move.
@@ -132,7 +132,7 @@ pub struct GitCaller {
     pub bound: Duration,
 }
 
-/// Who a commit is written by: a validated name and email, built at compile time through [`fair_base::fixed!`] from `"Name <email>"`.
+/// Who a commit is written by: a validated name and email, built at compile time through `fair_base::fixed!` from `"Name <email>"`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Identity {
     /// The name.
@@ -177,7 +177,7 @@ pub struct DiffText(pub(crate) String);
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CheckoutFiles(BTreeMap<RepoPath, TreeFile>);
 
-/// Why a git operation failed, which only this crate makes, so its words are git's as this crate reports them. Another crate reads it through [`GitError::failure`] and [`GitError::file`].
+/// Why a git operation failed, which only this crate makes, so its words are git's as this crate reports them. Another crate reads it through `Fails::failure` and [`GitError::file`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GitError(pub(crate) Cause);
 

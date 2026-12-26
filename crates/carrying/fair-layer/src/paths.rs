@@ -154,7 +154,7 @@ impl<'a, S, T> IntoIterator for &'a Scoped<S, BTreeSet<T>> {
     }
 }
 
-/// What belongs to a set of stated units under scope `S`: each path one of them writes ([`UnitPaths::writes`]), and for [`OfUnits`], each path one of them grants ([`UnitPaths::granted`]) and each design part they read. Entries are held in [`EntrySet`]s so filtering `W` paths against `U` units avoids scanning every file entry.
+/// What belongs to a set of stated units under scope `S`: each path one of them writes ([`UnitPaths::writes`]), and for [`OfUnits`], each path one of them grants ([`UnitPaths::granted`]) and each design part they read. Entries are held in `EntrySet`s so filtering `W` paths against `U` units avoids scanning every file entry.
 pub struct UnitPaths<'w, S> {
     granted: EntrySet,
     landed: EntrySet,
