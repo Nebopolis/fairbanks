@@ -156,6 +156,10 @@ pub opaque record Compared { around: map[NodeKey, list[Part]], lagging: set[Node
     rule r_a_node_somebody_compared_as_it_stands_is_not_listed must then (
       ∀ node ∈ result · ¬ self.settles(node)
     )
+  op starts_work(self) → set[NodeKey] = self.to_compare() ∩ self.lagging
+    rule r_comparing_a_node_with_its_code_keeps_a_host_from_working_on_it must then (
+      ∀ node ∈ self.lagging · self.settles(node) ⇒ node ∉ result
+    )
   pub op reworked(self, deliverable: NodeKey) → bool = (
     match lookup(self.around, deliverable) | [@part, etc] → part.recorded ≠ none | _ → false
   )

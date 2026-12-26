@@ -1588,7 +1588,7 @@
 
 2a73xsvz	tnxt17yg:src/engine.rs	InUse::layers	51b950c7
 
-2a92wqqf	8jcq4knb:src/bodies.rs	<BodiesLayer as Layer>::accept	60568e8b
+2a92wqqf	8jcq4knb:src/bodies.rs	<BodiesLayer as Layer>::accept	f4b89b4d
 
 2a92wqqf	8jcq4knb:src/skeleton.rs	<Extract as Transform<Crate>>::name	8a89891d
 
@@ -3424,7 +3424,7 @@
 
 55wdzsq3	jyb6kyhk:src/rows.rs	kinds::ALL	e4366d6b
 
-563d1dty	x72v04bd:tests/confirm.rs	a_node_that_changed_since_a_host_stamped_it_is_stale_until_compared	770c5a75
+563d1dty	x72v04bd:tests/confirm.rs	a_node_that_changed_since_a_host_stamped_it_is_stale_until_compared	c7277fe5
 
 563d1dty	x72v04bd:tests/confirm.rs	a_node_whose_text_changed_is_stale_until_compared	c0d23cdd
 
@@ -3505,6 +3505,12 @@
 5bwz4byt	8gcqzn8f:src/task.rs	Carrying::discard_token	a99f8321
 
 5bz5csqw	tnxt17yg:src/offered.rs	StatedRow::node	d896ac71
+
+5c5wr57r	8dwepmsg:src/follow.rs	CommitSpan::follow	17991b34
+
+5c5wr57r	8dwepmsg:src/follow.rs	Span::place	e40e0ec5
+
+5c5wr57r	8dwepmsg:tests/ties/follow.rs	follow_skips_untouched_files_and_handles_file_vs_io_errors	2129162c
 
 5c78xc1s	fyqyefp0:src/views.rs	Finished	592c28cb
 
@@ -6474,6 +6480,8 @@
 
 9bf8tekt	8gcqzn8f:src/owed.rs	Queue::design_undone	dc68606c
 
+9bkn6zd9	2j0w16be:src/ids.rs	Who::name	2d646913
+
 9bv69d5p	8jcq4knb:src/dangling.rs	DanglingItem	2c8deeca
 
 9bwgrttn	8gcqzn8f:src/reading.rs	Editing::followed	8de10ccc
@@ -8087,6 +8095,8 @@ bd48sp2s	fyqyefp0:src/views.rs	SlotNotice	ee8023e1
 bdkbbgk9	8gcqzn8f:src/look.rs	Carrying::took	504561b6
 
 bdkbbgk9	8gcqzn8f:src/slot.rs	Move::took	dc6e3381
+
+bdwc6fyy	q5t6hh3c:src/runtime.rs	Backend::remove	3415c1b0
 
 be2fdrjs	waqsy26z:src/lib.rs	CallPaths::is_passed	04454386
 
@@ -10116,6 +10126,22 @@ ed3541fy	zhes04n6:src/layouts/tooled.rs	Local::view	2d149056
 
 ed3541fy	zhes04n6:src/layouts/tooled.rs	view	6d77cec4
 
+ed3tjq0p	w79wcdya:src/lib.rs	FileMode	9a439d8e
+
+ed3tjq0p	w79wcdya:src/mode.rs	FileMode::git	703a3c37
+
+ed3tjq0p	w79wcdya:src/mode.rs	FileMode::is_executable	1eb14891
+
+ed3tjq0p	w79wcdya:src/mode.rs	FileMode::is_symlink	edf18ff1
+
+ed3tjq0p	w79wcdya:src/mode.rs	FileMode::kind	f60f0696
+
+ed3tjq0p	w79wcdya:src/mode.rs	FileMode::of_entry	f4b7a1c6
+
+ed3tjq0p	w79wcdya:src/mode.rs	FileMode::of_facts	91c46b70
+
+ed3tjq0p	w79wcdya:src/mode.rs	FileMode::of_patch	5120337f
+
 ed75w3kb	069ydpwm:src/reader/index.rs	CodeIndex::referring_items	4425f076
 
 ed75w3kb	069ydpwm:src/reader/index.rs	CodeIndex::rows_into	29f9249f
@@ -10692,6 +10718,8 @@ f70g6352	jyb6kyhk:src/rows.rs	tests::diagnostic_closure_requires_the_matching_ch
 
 f76hhwp4	jyb6kyhk:src/record.rs	RETIRED	b8df4aa4
 
+f7efkmxh	tnxt17yg:src/pass.rs	comparisons	79d95732
+
 f7p4gaxp	8gcqzn8f:src/designing.rs	StateRead::tends	ad5eb570
 
 f7xn6a25	fyqyefp0:src/calls.rs	HostCall::answer	6cfa99e1
@@ -10936,7 +10964,7 @@ fcxr1mmc	tnxt17yg:src/layer.rs	RunsPrograms::runs_on	bf6e952b
 
 fcz65jha	069ydpwm:src/reader/rust/macros.rs	MacroTable::lookup_bare	44f52aa4
 
-fd313v9c	w79wcdya:src/error.rs	<GitError as Fails>::failure	d80b4c3b
+fd313v9c	w79wcdya:src/error.rs	<GitError as Fails>::failure	9576176c
 
 fd3pn2x5	zt6b4zvv:src/tools.rs	CallTarget	e420f755
 
@@ -11139,10 +11167,6 @@ fqbe0r2q	kp9zvjnd:src/writer.rs	Writer::carries	b2395336
 fqn60jsj	069ydpwm:src/reader/rust/slices.rs	CommentEntry	bea4bce7
 
 fqn60jsj	069ydpwm:src/reader/rust/slices.rs	FileSlices::strip_comments	b415e9bf
-
-fqn60jsj	069ydpwm:src/reader/rust/slices.rs	remove_comment_spans	edfc4ae6
-
-fqn60jsj	069ydpwm:src/reader/rust/slices.rs	trim_trailing_newlines	9ef77ddf
 
 fqn60jsj	069ydpwm:src/readers_tests.rs	strip_comments_handles_fresh_incremental_and_inline_block_cases	217ea75e
 
@@ -13260,7 +13284,7 @@ k7jhq15z	g2evpbnd:src/accepted/steps.rs	accept_review	0eff611b
 
 k7mb2k3m	zhes04n6:src/merging.rs	merge_by_row	4e3e6ecd
 
-k8frmv6y	w79wcdya:src/lib.rs	Cause	fad94823
+k8frmv6y	w79wcdya:src/lib.rs	Cause	f474fc71
 
 k8fs7t7y	069ydpwm:src/reader/mod.rs	children	ee38d9c7
 
@@ -14371,6 +14395,12 @@ n12q51fe	g2evpbnd:src/accounted.rs	Named::record	eb367f9e
 n1bbhysh	8gcqzn8f:src/slot.rs	<RefusedReading as From<SavedRefusedReading>>::from	ac10a40d
 
 n1gb501d	zt6b4zvv:src/words.rs	<FeedItem as Renders>::render	759a642f
+
+n1gn8faq	x72v04bd:tests/confirm.rs	a_node_that_changed_since_a_host_stamped_it_is_stale_until_compared	c7277fe5
+
+n1gn8faq	zhes04n6:src/confirming.rs	ProjectAt::stale	8e21e60b
+
+n1gn8faq	zhes04n6:src/confirming.rs	StaleNode	9522d35f
 
 n1q1b9mq	860n9f0w:src/on.rs	CheckOn::resolve_declared_for_worker	5246d101
 
@@ -16986,6 +17016,8 @@ rznhr6d7	069ydpwm:src/reader/items.rs	CodeIdent::to_design_name	5f726734
 
 rznhr6d7	069ydpwm:src/reader/items.rs	NameCase::to_name	5432931e
 
+rzrnx03h	tnxt17yg:src/pass.rs	comparisons	79d95732
+
 rzxagshx	hbbf71wb:src/plan.rs	validate_page_sections	33646054
 
 rzxagshx	hbbf71wb:src/plan.rs	validate_plan	8910cf75
@@ -17451,6 +17483,8 @@ ss6a91bz	w79wcdya:src/checkout.rs	FileMove::undone	a18be282
 ssd28t2a	jyb6kyhk:src/work.rs	Work::reread	3858b681
 
 ssd28t2a	jyb6kyhk:src/work.rs	still_reach	c105f4ba
+
+sskdy4cc	860n9f0w:src/pool.rs	Pool::slot	11532c9a
 
 st2f3g97	ymc2c4be:src/evidence.rs	<RemovePath as Drop>::drop	b1a687ff
 
@@ -18362,6 +18396,8 @@ v61gr0f7	860n9f0w:src/call.rs	TARGET_MAX	8aff5285
 
 v62p55np	zhes04n6:src/layouts/tooled.rs	Local::finish	6e7cc12d
 
+v648nwbp	2j0w16be:src/state.rs	Runtime::aside	504a1975
+
 v67aa036	mcc138rk:src/plan.rs	Plan::add_audit_consolidators	e5d77ffe
 
 v684r335	w79wcdya:src/objects.rs	Git::file_at	19976678
@@ -18375,6 +18411,10 @@ v6n8hhjg	069ydpwm:src/reader/items.rs	CodeItem::referenced_paths	249d319a
 v6n8hhjg	069ydpwm:src/reader/items.rs	CodeItem::refs	dada79a7
 
 v6n8hhjg	069ydpwm:src/reader/items.rs	CodeRef	65d8d63d
+
+v6n8hhjg	069ydpwm:src/reader/rust/mod.rs	tests::a_body_names_values_and_types_apart_from_the_methods_it_calls	ddfe2568
+
+v6n8hhjg	069ydpwm:src/reader/rust/mod.rs	tests::references_leave_out_what_binds_locally_and_literals	6b994364
 
 v6n8hhjg	069ydpwm:src/reader/rust/refs.rs	Refs	2c5b80f1
 
@@ -19548,6 +19588,18 @@ wj9fnd4d	jyb6kyhk:src/rows.rs	tests::rows_from_normalizes_tabs_and_line_breaks_s
 
 wjde9865	069ydpwm:src/reader/outline/mod.rs	python_items_are_found_by_name_and_by_last_steps	e5e857b6
 
+wjde9865	069ydpwm:src/reader/outline/mod.rs	tests::cpp_items_are_found_by_name_and_by_last_steps	979abfe6
+
+wjde9865	069ydpwm:src/reader/outline/mod.rs	tests::java_items_are_found_by_name_and_by_last_steps	96cdc4cb
+
+wjde9865	069ydpwm:src/reader/outline/mod.rs	tests::kotlin_items_are_found_by_name_and_by_last_steps	fc99bef3
+
+wjde9865	069ydpwm:src/reader/outline/mod.rs	tests::python_items_are_found_by_name_and_by_last_steps	e5e857b6
+
+wjde9865	069ydpwm:src/reader/outline/mod.rs	tests::python_items_under_a_top_level_block_are_the_modules	fc594992
+
+wjde9865	069ydpwm:src/reader/outline/mod.rs	tests::typescript_items_are_found_by_name_and_by_last_steps	700a57a7
+
 wjde9865	069ydpwm:src/reader/stepped.rs	NamedFile::find	ac6f5cf5
 
 wjspcs49	2j0w16be:src/documents.rs	<WhyLine as fmt::Display>::fmt	33c0af1a
@@ -20032,6 +20084,10 @@ x3dbzr3d	fyqyefp0:src/socket.rs	check_plugin_protocol	7dadbbd1
 
 x3fca6jd	069ydpwm:src/reader/read.rs	ReadFile::strip_comments	bbe758a4
 
+x3fca6jd	069ydpwm:src/reader/rust/slices.rs	remove_comment_spans	edfc4ae6
+
+x3fca6jd	069ydpwm:src/reader/rust/slices.rs	trim_trailing_newlines	9ef77ddf
+
 x3hwk9pc	w79wcdya:src/names.rs	RefName::branch	a4f5f350
 
 x45x9rry	g2evpbnd:src/accepted.rs	crate_stub_state	d8b0e379
@@ -20229,6 +20285,8 @@ xcmn6epv	zhes04n6:src/machine.rs	Written	f802d174
 xcmn6epv	zhes04n6:src/machine.rs	defaults	c584ed22
 
 xcmn6epv	zhes04n6:src/machine.rs	parse	7d920336
+
+xcqr9m6c	q5t6hh3c:src/runtime.rs	Backend::retire	5df0fde6
 
 xczmdhdm	069ydpwm:src/language.rs	<Rust as Has<ReadsSource>>::FACTS	0dc9530a
 
@@ -22582,7 +22640,7 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 1trv36yn	2383aed0
 
-1tt2az7r	f1e3ad70
+1tt2az7r	94bab6da
 
 1vhn89sz	e4d2a6ba
 
@@ -22604,7 +22662,7 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 1ydy5m88	93d5be31
 
-1yykjc17	c0267722
+1yykjc17	8a38ea32
 
 1zd9bhfj	707243ef
 
@@ -22668,7 +22726,7 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 2a6v6sgn	2ebf8b90
 
-2a92wqqf	d597c5bc
+2a92wqqf	017ca0af
 
 2arepcyk	ff17eb27
 
@@ -22705,6 +22763,8 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 2estgrpm	5ddc3b8c
 
 2fe5eb75	c12f61bf
+
+2gep7fms	216352cd
 
 2hck7t03	0bc556fe
 
@@ -22848,7 +22908,7 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 38tj2dps	6bca926a
 
-38ycjnr9	878a1650
+38ycjnr9	e63c79da
 
 391s6h0r	78fb2a42
 
@@ -22960,7 +23020,7 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 3wv1qjh8	01590035
 
-3xc8tem9	5f611ee7
+3xc8tem9	1b3e5828
 
 3xce38y3	66d91e95
 
@@ -23160,7 +23220,7 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 4vczrn6a	c614e21d
 
-4wpb73me	f37c89e3
+4wpb73me	ef85ed9e
 
 4ws20e3z	fe0cd72f
 
@@ -23212,7 +23272,7 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 55wdzsq3	2c4467e3
 
-563d1dty	9e8d0596
+563d1dty	5dc3a7f5
 
 56ae1rnc	b632f207
 
@@ -23235,6 +23295,8 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 5apmq00v	264cfea1
 
 5bx82x33	342a9c07
+
+5c5wr57r	28fd7982
 
 5c78xc1s	053aa79c
 
@@ -23784,7 +23846,7 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 82hmpc30	4e9e9910
 
-82kv4zcd	561c6900
+82kv4zcd	7d45e8a6
 
 82zr1ke1	a4ce7f2d
 
@@ -23928,7 +23990,7 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 8sfhn1zx	41677760
 
-8ssrvdf3	ff808739
+8ssrvdf3	fa2a0312
 
 8sw7rh98	1eea60aa
 
@@ -24021,6 +24083,8 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 9b01zae0	a86e120f
 
 9bf8tekt	f31781ae
+
+9bkn6zd9	651a7346
 
 9bv69d5p	1eb8f719
 
@@ -24220,7 +24284,7 @@ abw3dv6s	cc29dbaa
 
 abx89yr9	55722006
 
-ac6gbe1x	c34f1bc5
+ac6gbe1x	1bf578c2
 
 acfmm7zn	c969014d
 
@@ -24429,6 +24493,8 @@ bcxt7r8n	674a4529
 bd48sp2s	8dea6a2a
 
 bdkbbgk9	ed25252c
+
+bdwc6fyy	255ee2de
 
 be14v5g7	93e7c6d6
 
@@ -24934,7 +25000,7 @@ e4ba94wr	318dc125
 
 e4kw99a8	08809dd2
 
-e4m6ath1	8a75b291
+e4m6ath1	b4a95f2d
 
 e4nsjqrm	b289b0f8
 
@@ -24988,6 +25054,8 @@ ed0t2y5x	6baf9e6e
 
 ed3541fy	b5e3c3ba
 
+ed3tjq0p	0b2adf80
+
 ed75w3kb	d97a79fd
 
 edmfkm4x	41b9d4ee
@@ -25034,7 +25102,7 @@ emgjtzm0	cd852b36
 
 emqs3m2m	5302d79f
 
-emz606nk	bc5669ac
+emz606nk	035a79c8
 
 en04a595	5f0f749b
 
@@ -25050,7 +25118,7 @@ eq64gwsq	2607bdd3
 
 eqbd2n3m	f6613c2a
 
-eqbx150n	e7e1ed96
+eqbx150n	f9c98505
 
 eqwdzsqp	a9e24e3a
 
@@ -25144,6 +25212,8 @@ f6xtj4nq	0b245550
 
 f70g6352	dd7c48b2
 
+f7efkmxh	71558973
+
 f7mdg9cf	befe2746
 
 f7p4gaxp	d9958ff2
@@ -25184,7 +25254,7 @@ fckdvbys	c8edde7a
 
 fcz65jha	c01d2fb2
 
-fd313v9c	0efed00b
+fd313v9c	a7de2ddc
 
 fd3pn2x5	cee4c8fb
 
@@ -25260,7 +25330,7 @@ fqat4we7	fd671222
 
 fqbe0r2q	7d750d69
 
-fqn60jsj	3d5c0bfe
+fqn60jsj	ec1387bf
 
 fr3hq5v3	e93b67f8
 
@@ -25650,7 +25720,7 @@ j1xcnstf	9b6811c1
 
 j1yjjd4e	d19bd486
 
-j2503qe5	3771e22b
+j2503qe5	0de5adfc
 
 j2dmfez6	7249ddd6
 
@@ -25862,7 +25932,7 @@ k7jhq15z	9c8f9b09
 
 k7vm13yk	a4e31373
 
-k8frmv6y	22b35cff
+k8frmv6y	77c7e864
 
 k8fs7t7y	7237ddbd
 
@@ -25914,7 +25984,7 @@ kkzk7xdn	00062335
 
 kkzy6be7	587d7107
 
-km8378by	3765aa9d
+km8378by	74c7f651
 
 kmq7hg5v	828392f1
 
@@ -26080,7 +26150,7 @@ ma6rxrh2	8eb89ff3
 
 ma7x7c50	b05791a4
 
-maapzcf5	67bb4148
+maapzcf5	142d2f56
 
 madwrpmx	34917f14
 
@@ -26199,6 +26269,8 @@ n0vpn5wj	ac9e6126
 n1bbhysh	b0c0dc0a
 
 n1gb501d	417c9dfe
+
+n1gn8faq	38e50af3
 
 n1v5dzwp	d78e4bdd
 
@@ -26664,7 +26736,7 @@ q49eppwy	c3433d0a
 
 q4j6b5k7	0ca5122e
 
-q52xskcz	a90c589a
+q52xskcz	18cb85ac
 
 q56jkra2	8a07688f
 
@@ -27016,6 +27088,8 @@ ryg1kmdk	26805e50
 
 ryxqaz7c	ffdda035
 
+rzrnx03h	75d39c97
+
 rzxagshx	21f96e80
 
 s00qmgkm	4f45c097
@@ -27164,6 +27238,8 @@ ss6a91bz	d008668a
 
 ssd28t2a	49ae2183
 
+sskdy4cc	7b70c7be
+
 st6cefpv	d00eb525
 
 stc5pz5a	2f41f32f
@@ -27272,7 +27348,7 @@ ta9ynp4e	bb740e96
 
 tabx9rqq	9db44936
 
-tad8dbx9	73c90cb1
+tad8dbx9	adbab7da
 
 tavm8k5v	4ff1c124
 
@@ -27348,7 +27424,7 @@ ts6vj69j	c8ac6dba
 
 tsa6j1j2	76251740
 
-tsap4tyk	5b158322
+tsap4tyk	5ea73758
 
 tsh6snsp	0adc8dab
 
@@ -27433,6 +27509,8 @@ v5c1h4je	6b84e360
 v5zcs61v	b20e3d09
 
 v62p55np	b8500a3f
+
+v648nwbp	576170d1
 
 v67aa036	66e436e0
 
@@ -27720,7 +27798,7 @@ wj7ddtdt	dc7087d8
 
 wj9fnd4d	9f995f34
 
-wjde9865	b4b2434f
+wjde9865	461a34ef
 
 wjspcs49	0bcb64bb
 
@@ -27881,6 +27959,8 @@ xcgr3xct	f369efca
 xcjnqfwv	8daa5300
 
 xcmn6epv	79c8a003
+
+xcqr9m6c	a40de6e9
 
 xczmdhdm	65a613fe
 

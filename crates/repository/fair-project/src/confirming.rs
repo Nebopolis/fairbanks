@@ -221,6 +221,8 @@ struct StaleNode {
     node: String,
     /// Nobody compared the whole node with its code since one of the two changed.
     uncompared: bool,
+    /// It changed since a row that ties it to code was stamped, so a host starts work on that code until someone compares the two.
+    starts_work: bool,
     changed: Vec<ChangedItem>,
     gone: Vec<GoneItem>,
     rules: Vec<NodeAt>,
@@ -260,6 +262,7 @@ impl fmt::Display for Stale {
         for StaleNode {
             node,
             uncompared,
+            starts_work,
             changed,
             gone,
             rules,
@@ -273,6 +276,12 @@ impl fmt::Display for Stale {
                     "  nobody compared the whole node with its code since one of them changed"
                 )?;
             }
+            if *starts_work {
+                writeln!(
+                    f,
+                    "  its text changed, so a host starts work on its code until someone compares them"
+                )?;
+            }
             for item in changed {
                 writeln!(f, "  changed {item}")?;
             }
@@ -283,10 +292,14 @@ impl fmt::Display for Stale {
                 writeln!(f, "  {}", rule_names.join(", "))?;
             }
         }
+        let starting = self.nodes.iter().filter(|node| node.starts_work).count();
+        write!(f, "{} to look at again", counted(self.nodes.len(), "node"))?;
+        if starting > 0 {
+            write!(f, ", {starting} of which a host starts work on")?;
+        }
         writeln!(
             f,
-            "{} to look at again; {} confirmed, {} never confirmed, {} gone",
-            counted(self.nodes.len(), "node"),
+            "; {} confirmed, {} never confirmed, {} gone",
             counted(self.confirmed, "tie"),
             self.unconfirmed,
             self.gone
@@ -874,6 +887,7 @@ impl ProjectAt<'_> {
                 StaleNode {
                     node: design.shown(node).to_string(),
                     uncompared: to_compare.contains(&node),
+                    starts_work: to_compare.contains(&node) && compared.lags(node),
                     changed,
                     gone,
                     rule_names: (rules.iter())

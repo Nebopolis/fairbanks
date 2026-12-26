@@ -207,7 +207,10 @@ fn a_node_that_changed_since_a_host_stamped_it_is_stale_until_compared() {
         printed.starts_with("app.double: 2 rules rest on it\n  nobody compared the whole node"),
         "{printed}"
     );
-    assert!(printed.contains("1 node to look at again"), "{printed}");
+    assert!(
+        printed.contains("1 node to look at again, 1 of which a host starts work on"),
+        "{printed}"
+    );
 
     project.passes("confirm", &["app.double"]);
     let printed = project.passes("stale", &[]);
