@@ -281,22 +281,54 @@ fn rework(stage: StageKey, own: set[RepoPath], of_others: set[RepoPath]) → Bat
 
 record DueNode { node: NodeKey, why: Due, seen: ShortHash }
 
-fn asked_first(due: list[DueNode], room: NonNeg) → list[DueNode] = take(
+fn changed_first(due: list[DueNode]) → list[DueNode] = (
   (each one ∈ due where one.why = Due.changed · one)
-  ++ (each one ∈ due where one.why = Due.never · one),
+  ++ (each one ∈ due where one.why = Due.never · one)
+)
+
+fn asked_first(due: list[DueNode], room: NonNeg) → list[DueNode] = take(
+  changed_first(due),
   max n ∈ { room, 1 } · n
 )
 
-fn words_of_a_comparison(file: RepoPath, nodes: list[DueNode]) → LayerWords ∈ LayerWords
+record AskedFile { file: RepoPath, nodes: list[DueNode] }
 
-fn comparison(stage: StageKey, file: RepoPath, due: list[DueNode], room: NonNeg) → Batch? = (
-  match asked_first(due, room)
+fn nodes_of(files: list[AskedFile]) → list[DueNode] = flatten(each one ∈ files · one.nodes)
+
+fn with_next(held: list[AskedFile], next: AskedFile, room: NonNeg) → list[list[AskedFile]] = (
+  match length(nodes_of(held)) + length(next.nodes) ≤ room
+  | true → [held ++ [next]]
+  | false → [held, [next]]
+)
+
+rule r_a_worker_takes_the_next_file_whole_where_it_has_room must then (
+  ∀ held ∈ list[AskedFile]
+  · (
+    ∀ next ∈ AskedFile
+    · (
+      ∀ room ∈ NonNeg
+      · (
+        length(nodes_of(held)) ≤ room ∧ length(next.nodes) ≤ room
+        ⇒ (∀ one ∈ with_next(held, next, room) · length(nodes_of(one)) ≤ room)
+      )
+    )
+  )
+)
+  via upto { size = 2 }
+
+fn words_of_a_comparison(files: list[AskedFile]) → LayerWords ∈ LayerWords
+
+fn comparison(stage: StageKey, files: list[AskedFile]) → Batch? = (
+  match changed_first(nodes_of(files))
   | [] → none
   | [@first, ...@rest] → Batch {
     stage,
     part = unit_of_seen(first.node, first.seen),
-    text = words_of_a_comparison(file, [first] ++ rest),
-    grant = [RepoEntry.file { path = file }, RepoEntry.file { path = id_table }],
+    text = words_of_a_comparison(files),
+    grant = (
+      (each one ∈ files · RepoEntry.file { path = one.file })
+      ++ [RepoEntry.file { path = id_table }]
+    ),
     asks = BatchAsks.compare { nodes = [first] ++ rest }
   }
 )
@@ -326,7 +358,10 @@ rule r_work_on_a_design_writes_no_other_design must then (
           · (
             file ∉ of_others
             ∧ id_table ∉ of_others
-            ∧ (rework(stage, { file }, of_others) = batch ∨ comparison(stage, file, due, 1) = batch)
+            ∧ (
+              rework(stage, { file }, of_others) = batch
+              ∨ comparison(stage, [AskedFile { file, nodes = due }]) = batch
+            )
             ⇒ covered(batch.grant, file) ∧ (∀ other ∈ of_others · ¬ covered(batch.grant, other))
           )
         )

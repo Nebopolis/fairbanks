@@ -100,7 +100,7 @@ impl DesignRun {
 }
 
 impl StateRead<'_> {
-    /// What the quiet tip at `tree` finds of `run`, `look` having read what it owes. A comparison asks about at most [`BATCHES`] design files a round, those with nodes that changed first.
+    /// What the quiet tip at `tree` finds of `run`, `look` having read what it owes. A comparison takes at most [`BATCHES`] batches a round, those with nodes that changed first.
     pub(crate) fn designs(
         &self,
         engine: &Engine,
