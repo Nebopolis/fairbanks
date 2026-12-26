@@ -4,9 +4,12 @@
 //! `fair-run`.
 
 use std::fmt;
+use std::sync::Arc;
 
 use fair_base::{DeclaredCode, NodeKey, RowKey, StatedAt, StatedFinding, StatedSubject, Word};
-use fair_lang::{Declarations, EachBelow, FindingCites, FindingWords, Kinds, LayerName, Std};
+use fair_lang::{
+    Declarations, EachBelow, FindingCites, FindingWords, KeepsChecks, Kinds, LayerName, Std,
+};
 
 use crate::{GitCaller, Opening, ProjectAt, ProjectCode, ProjectError};
 
@@ -31,6 +34,15 @@ impl Opening {
     pub fn deciding_by(self, each: EachBelow) -> Opening {
         Opening {
             std: self.std.deciding_by(each),
+            ..self
+        }
+    }
+
+    /// It with the check of each design made from the nearest that `kept` holds, and kept there.
+    #[must_use]
+    pub fn keeping_checks(self, kept: Arc<dyn KeepsChecks>) -> Opening {
+        Opening {
+            std: self.std.keeping_checks(kept),
             ..self
         }
     }
