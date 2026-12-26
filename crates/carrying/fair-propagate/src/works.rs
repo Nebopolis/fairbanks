@@ -513,7 +513,6 @@ fn groups(
     (top, reached)
 }
 
-/// Whether `files` holds a file `output` covers.
 /// Whether `files` holds one of the outputs `found`, where a unit says its content is found.
 fn lies_found(found: &[RepoEntry], files: &dyn Files) -> Result<bool, PropagateError> {
     for output in found {
@@ -524,6 +523,7 @@ fn lies_found(found: &[RepoEntry], files: &dyn Files) -> Result<bool, PropagateE
     Ok(false)
 }
 
+/// Whether `files` holds a file `output` covers.
 fn holds(files: &dyn Files, output: &RepoEntry) -> Result<bool, PropagateError> {
     Ok(output
         .held_in(files)
