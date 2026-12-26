@@ -36,7 +36,12 @@ pub fn twice(x: i64) -> i64 {
 
 /// A story whose nodes `next` and `twice` the functions of those names carry, `looked` of them compared with their code as both stand, its notes carried and its tip settled.
 fn settled<'s>(story: &'s Story, looked: &[&str]) -> Host<'s> {
-    tie(story, &["next", "twice"]);
+    settled_with(story, &["next", "twice"], looked)
+}
+
+/// As [`settled`], each node of `tied` carried by the function of its name.
+fn settled_with<'s>(story: &'s Story, tied: &[&str], looked: &[&str]) -> Host<'s> {
+    tie(story, tied);
     look(story, looked);
     let mut host = Host::start(story);
     host.work("Two.\n");
@@ -211,6 +216,45 @@ fn a_run_compares_the_nodes_that_nobody_compared_too() {
     let _ = answer(&mut host, &start, None);
     assert_eq!(due(&story, "twice"), None);
     assert!(host.working.is_empty(), "{:?}", host.said);
+}
+
+/// The design files each comparison at work may write, the table of ids aside, where a second file of the source holds the node `past` and the nodes `looked` were compared before.
+fn compared_together(looked: &[&str]) -> Vec<Vec<String>> {
+    const MORE: &str = "design/code/more.fair";
+    let mut files = files();
+    let more = "# fair\nfn past(of_size: int) → int = of_size + 3\n";
+    files.push((MORE.to_owned(), more.to_owned()));
+    let code = format!("{CODE}pub fn past(x: i64) -> i64 {{\n    x + 3\n}}\n");
+    files.retain(|(path, _)| path != LIB);
+    files.push((LIB.to_owned(), code));
+    let story = story_of(&files);
+    let mut host = settled_with(&story, &["next", "twice", "past"], looked);
+    run(&mut host, note::StoryLayer::Link);
+    let mut held: Vec<Vec<String>> = (host.working.values())
+        .map(|start| {
+            let run = host.carrying.state.tasks.get(start.task).unwrap();
+            (run.entry().batch().unwrap().grant().iter())
+                .filter_map(fair_base::RepoEntry::as_file)
+                .map(ToString::to_string)
+                .filter(|path| [SOURCE, MORE].contains(&path.as_str()))
+                .collect()
+        })
+        .collect();
+    held.sort();
+    held
+}
+
+#[test]
+fn one_worker_compares_the_files_it_can_hold_together_and_no_two_write_one() {
+    // The layer has room for two nodes.
+    assert_eq!(
+        compared_together(&["next"]),
+        [["design/code/more.fair", SOURCE]]
+    );
+    assert_eq!(
+        compared_together(&[]),
+        [["design/code/more.fair"], [SOURCE]]
+    );
 }
 
 #[test]

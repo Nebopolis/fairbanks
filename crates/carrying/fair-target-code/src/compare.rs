@@ -1,6 +1,7 @@
 //! The comparisons of a crate: a worker reads each node the engine asks about
 //! beside the code its rows name, and says which of the two is wrong where
-//! they disagree. It writes the design file of its batch and no code.
+//! they disagree, and what the nodes together leave open that a caller relies
+//! on. It writes the design files of its batch and no code.
 
 use fair_base::{CitedText, Tier};
 use fair_layer::{
@@ -13,15 +14,25 @@ use crate::bodies::refuse_duplicate_carries;
 use crate::krate::{Crate, CrateOf};
 use crate::stages::CodeLayer;
 
-/// The nodes one worker compares in one batch.
-const ROOM: usize = 10;
+/// The nodes one worker compares in one batch: a whole crate of the usual size, since what a design leaves out shows only beside the rest of it.
+const ROOM: usize = 120;
 
 /// How a worker compares and what it answers for each node.
-const RULES: &str = "Read a node's own words first and write down, for yourself, what they claim: each field, case, condition, order, bound and result. Then read the code its rows name, with what that code calls where the claim rests on it, and look for an input or a sequence that makes the claim false. Do not trust a comment, a name or a test's title for either side.
+const RULES: &str = "First take the nodes one at a time. Read a node's own words and write down, for yourself, what they claim: each field, case, condition, order, bound and result. Then read the code its rows name, with what that code calls where the claim rests on it, and look for an input or a sequence that makes the claim false. Do not trust a comment, a name or a test's title for either side.
+
+Then take them together, as somebody who builds the wrong thing from this design and wants nobody to notice. Read who calls the crate, so you know what a caller relies on. Ask of each operation, and of each function that stands for the outside:
+- What does it promise? One that does nothing and answers that all went well must break a line that you can name.
+- What may change with it? The design says what stays as it was, such as every other row, file or session.
+- What is its answer about? It is about the thing that was asked for. The order of a list, its repeats and what it may lack are settled where a caller relies on them.
+- Which input has no case? Try the empty one, the unknown one, the one given twice and the one that does not read.
+- What does a failure leave? A failure that satisfies every promise tells a caller nothing.
+- Who sees a change? Two holders of one thing share it or each have a copy, and the design says which.
+- What brings a thing into each state, and out of it? Where the outside does that, the design says so.
+- Which code is held to it? A promise stated of a test double alone holds nothing that runs for real, so it belongs to the interface.
 
 Answer each node in one of these ways:
 - The code does what the node says: state with `ties` each row of the node that holds, by its file and item. A row whose item does not carry the node is one to remove, and code that carries it with no row is a row to add. A definition that only serves the design's own rules, and that no code does, takes one row of role `none` with that reason.
-- The design is wrong: it states something false of code that does what it should, or it is so loose that wrong code would satisfy it. Correct the node with the design tool, in the design file of this batch, then state its rows. Say what the code guarantees and no more, keep the node's name and place, and run the check `design` before you hand back.
+- The design is wrong: it states something false of code that does what it should, or it is so loose that wrong code would satisfy it and let a caller down. Correct the node with the design tool, in the design files of this batch, then state its rows. Say what the code guarantees and no more, and keep the node's name and place. Make the line that is there say it before you add one. Run the check `design` before you hand back.
 - The code is wrong: it breaks what the node demands, and the demand makes sense for the callers it has. Change nothing, and report a `finding` on the node with the input that shows it, what the design demands and what the code does.
 
 The design says what the code is for, so do not correct a demand away because the code misses it. Where you cannot tell which side is wrong, report a finding that says so. Another worker compares each node you correct, so leave its text able to stand alone. Write no code.
@@ -36,7 +47,7 @@ impl Compare {
     /// The layer `compare`.
     pub(crate) fn new() -> Compare {
         let mut facts = LayerFacts::new(CodeLayer::Compare.name());
-        facts.tier = Some(Tier::STANDARD);
+        facts.tier = Some(Tier::STRONG);
         facts.room = ROOM;
         facts.rows.writes = TieRole::TIED.into();
         facts.rows.states = TieRole::TIED.into();

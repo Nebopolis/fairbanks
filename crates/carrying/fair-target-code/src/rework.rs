@@ -21,9 +21,9 @@ use crate::stages::CodeLayer;
 const RULES: &str = "A design is finished when somebody who knows nothing of the code reads it from its first file and learns what the crate assumes, what it is for and how it gets there. Each thing they follow gives more detail, down to the algorithms, maps and state machines that decide what happens. It says this by what it states: it reads as well with every comment, text and name taken away. It says each thing once. Another design can import it as it stands.
 
 Work in this order:
-1. Read what the crate's callers use of it, then write the story, before you read the design files: who takes part, what each knows, what is promised to whom, and what is taken on trust from the outside. It is one small machine or a few functions, on one page. It goes at the top of the first file.
+1. Read what the crate's callers use of it, then write the story, before you read the design files: who takes part, what each knows, what is promised to whom, and what is taken on trust from the outside. It is one small machine or a few functions, on one page. It goes at the top of the first file. It names each state a thing can be in and what moves it from one to the next, or that the outside does.
 2. Read the design files as a list of facts, and the code each is tied to. Write new text under the story. Do not edit the old text line by line.
-3. Go down one layer at a time. Give each operation one function that decides for one thing, with a body wherever the answer can be worked out. A function with no body promises all that somebody could get wrong.
+3. Go down one layer at a time. Give each operation one function that decides for one thing, with a body wherever the answer can be worked out. A function with no body promises all that somebody could get wrong. The interfaces promise the story: each of their operations says what it leaves in the words of the story's own functions, what it leaves alone, and what a failure leaves. So what runs for real is held to the story, and not a test double alone, and an operation that does nothing and answers that all went well breaks a line.
 4. Go through the old facts. Each is in the new text, follows from it, or is dropped because no caller relies on it.
 
 These make a text short and keep it exact:
