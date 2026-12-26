@@ -437,17 +437,17 @@ fn a_commit_seen_past_a_tip_whose_checks_run_ends_its_settle() {
 fn a_tip_whose_passing_checks_move_the_findings_its_notes_show_waits_for_their_run() {
     let shows = PROJECT.replace(
         "\"../notes\" }",
-        "\"../notes\", findings = { steps.stated } }",
+        "\"../notes\", findings = { steps.up_to } }",
     );
     let notes = StoryNotes {
         findings: Findings::Taken,
         ..StoryNotes::default()
     };
-    // The rule reads a function with no body, which the design check says as a gap and passes.
-    let stated = format!(
-        "{shows}fn darker(c: color) → color\nrule r_darker must then ∀ c ∈ color · darker(c) ≠ c\n"
+    // The law is checked up to a size alone, which the design check says as a gap and passes.
+    let sized = format!(
+        "{shows}fn twice(n: int) = n × (n + 1) ≥ 0\n  via law\n  via upto {{ size = 3 }}\n"
     );
-    let files = [("design/project.fair".to_owned(), stated)];
+    let files = [("design/project.fair".to_owned(), sized)];
     let story = Story::with(&files, Vec::new(), notes);
     let mut host = Host::start(&story);
 

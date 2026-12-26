@@ -2,7 +2,7 @@
 //!
 //! Feeds the post-code `comments` layer from five sources without running an LLM:
 //! the `.fair` design and `meta/ties.tsv` ties, the prover ledger (distinguishing
-//! unproved `by assumption` and undecided obligations), the abstract `.fair` cost
+//! facts of the outside world and undecided obligations), the abstract `.fair` cost
 //! analyzer, overlapping `deliver.page` documentation vocabulary, and quarantined
 //! untrusted hints harvested from stripped inline comments.
 
@@ -1800,7 +1800,7 @@ fn classify_item(
 
     if is_public {
         if has_assumption {
-            tier1.insert("by assumption".to_owned());
+            tier1.insert("fact of the outside".to_owned());
             primary_tier1 = true;
         }
         if has_tolerate {
@@ -1824,7 +1824,7 @@ fn classify_item(
         }
     } else {
         if has_assumption {
-            tier2.insert("by assumption".to_owned());
+            tier2.insert("fact of the outside".to_owned());
         }
         if has_tolerate {
             tier2.insert("cost.tolerate".to_owned());
@@ -1945,9 +1945,9 @@ fn render_must_check(
 }
 
 fn render_assumptions_and_undecided(design: &Design, data: &DossierData<'_>, out: &mut String) {
-    out.push_str("### Assumptions and undecided obligations\n");
+    out.push_str("### Facts of the outside and undecided obligations\n");
     out.push_str(
-        "> Unproved `by assumption` preconditions and undecided prover obligations below are NOT proved guarantees. Document caller or maintainer preconditions accurately and never state them as proved.\n",
+        "> The facts of the outside world and the undecided prover obligations below are NOT proved guarantees. Document caller or maintainer preconditions accurately and never state them as proved.\n",
     );
     if data.must_check_ledger.is_empty() {
         out.push_str("- (none)\n\n");
@@ -1957,7 +1957,7 @@ fn render_assumptions_and_undecided(design: &Design, data: &DossierData<'_>, out
         let mut tags = Vec::new();
         match row.outcome() {
             RowOutcome::Assumed => {
-                tags.push("by assumption — unproved contract".to_owned());
+                tags.push("a fact of the outside world, which its source answers for".to_owned());
             }
             RowOutcome::Undecided(blocker) => {
                 tags.push(format!("undecided: {blocker}"));
@@ -1975,7 +1975,10 @@ fn render_assumptions_and_undecided(design: &Design, data: &DossierData<'_>, out
         }
         if !row.assumed().is_empty() {
             let names: Vec<String> = row.assumed().iter().map(ToString::to_string).collect();
-            tags.push(format!("depends on assumption(s): {}", names.join(", ")));
+            tags.push(format!(
+                "rests on facts of the outside: {}",
+                names.join(", ")
+            ));
         }
         let _ = write!(out, "- [{}]", tags.join("; "));
         if let Some(key) = row.node() {
@@ -2258,16 +2261,16 @@ fn compute_file_digests(
     digests
 }
 
-/// Adds to `file_nodes` each assumption the design declares of what they read, and each of `store_nodes` that keeps one of them.
+/// Adds to `file_nodes` each fact of the outside the design declares of what they read, and each of `store_nodes` that keeps one of them.
 fn expand_file_nodes(design: &Design, store_nodes: &[NodeKey], file_nodes: &mut BTreeSet<NodeKey>) {
-    let is_assumption =
-        |rule: &NodeKey| (design.head(*rule)).is_some_and(|head| head.contains(" by assumption "));
+    let is_fact =
+        |rule: &NodeKey| (design.node_via_attributes(*rule).iter()).any(|via| via.name == "fact");
     let mut extra: Vec<NodeKey> = (file_nodes.iter())
         .flat_map(|node| design.reads_and_ancestors(*node))
         .collect::<BTreeSet<NodeKey>>()
         .into_iter()
         .flat_map(|read| design.rules_citing(read))
-        .filter(is_assumption)
+        .filter(is_fact)
         .collect();
     for &store_key in store_nodes {
         if design
@@ -2587,7 +2590,11 @@ mod tests {
                 "# fair\n",
                 "via deliver.code {{ path = \"../crates/demo\" }}\n",
                 "use std.cost\n",
+                "use std.observed {{ fact, outside }}\n",
                 "use std.store\n",
+                "\n",
+                "component clock\n",
+                "  via outside\n",
                 "\n",
                 "pub type Pos = int where self ≥ 1\n",
                 "\n",
@@ -2617,7 +2624,8 @@ mod tests {
                 "fn pick_id(floor: int) → int ∈ int where self ≥ floor\n",
                 "\n",
                 "pub fn assumed_source(x: int) → int\n",
-                "  rule r_assumed_pos must by assumption then {assumed_pred}\n",
+                "  rule r_assumed_pos must then {assumed_pred}\n",
+                "    via fact {{ of = clock, source = \"clock(3)\" }}\n",
                 "\n",
                 "pub fn uses_assumed(x: int) → Pos = assumed_source(x)\n",
                 "\n",
@@ -2891,7 +2899,7 @@ mod tests {
             "{tier2}"
         );
         assert!(
-            tier2.contains("`private_assumed_helper`") && tier2.contains("by assumption"),
+            tier2.contains("`private_assumed_helper`") && tier2.contains("fact of the outside"),
             "{tier2}"
         );
         assert!(
@@ -2920,12 +2928,12 @@ mod tests {
         let reference = section_slice(doc, "## 3. Reference only (do not transcribe)", None);
         let assumptions_sec = section_slice(
             must_check,
-            "### Assumptions and undecided obligations",
+            "### Facts of the outside and undecided obligations",
             Some("### Tolerated cost rationales"),
         );
         assert!(
-            assumptions_sec.contains("by assumption — unproved contract")
-                && assumptions_sec.contains("depends on assumption(s)")
+            assumptions_sec.contains("a fact of the outside world, which its source answers for")
+                && assumptions_sec.contains("rests on facts of the outside")
                 && assumptions_sec.contains("r_assumed_pos")
                 && assumptions_sec.contains("result > 0"),
             "assumptions section must include cited node name and rule text:\n{assumptions_sec}"
@@ -3035,7 +3043,7 @@ mod tests {
             edited_other.file_digests.get(&sub_file)
         );
 
-        // (c) Editing a depended-on `by assumption` rule in another module invalidates `src/sub.rs`.
+        // (c) Editing a depended-on fact of the outside in another module invalidates `src/sub.rs`.
         let edited_assumption = digest_for(&DemoFairParams {
             assumed_pred: "result > 5",
             ..base

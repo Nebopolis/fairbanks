@@ -78,7 +78,7 @@ Do this from the first machine on, and let the answers shape the model and tell 
 - **When every rule holds, you are not done.** Look for the hand-over you left out and the part that has no fields yet, add it, and ask again.
 - **When nothing ever surprises you,** the model holds only what you already thought. Look for what two parts could know differently, and add that.
 
-A rule that breaks for a real reason is the most useful thing in the model. Every rule is `must`. A rule graded down or assumed breaks and tells nobody, so `model-check` refuses it. Someone counts on what it says, and the change you settle has to keep it.
+A rule that breaks for a real reason is the most useful thing in the model. Every rule is `must`. A rule graded down breaks and tells nobody, so `model-check` refuses it, and it refuses `via fact` on a rule: trust in the outside belongs in the contract of the function the outside gives. Someone counts on what it says, and the change you settle has to keep it.
 
 ## A small one
 
@@ -276,7 +276,8 @@ rule lost_counts_as_out may then ∃ s ∈ copy_state · s ∈ copy_state.out �
 - A function with several parameters takes one pattern per parameter in each case: `| adult, _ → ...`. Cases read top to bottom and must cover every value.
 - Under a function, a rule reads its parameters and `result`.
 - Grades: a broken `must` is an error, a broken `should` is a warning, a broken `may` gives nothing.
-- `by` takes only `check` (the default) or `assumption` (assumed, never asked). `then` is always an expression.
+- `then` is always an expression.
+- A rule that speaks directly of a function with no body is part of what that function is, so nothing proves it. Every other rule is a claim, which the check proves.
 - `pub` exports a node to other folders.
 - A function with no body is stated by the set its result is in: `fn fee(days: int) → int ∈ int where self ≥ 0`.
 
@@ -481,7 +482,7 @@ An undecided rule is a warning, so the check fails. `design explain` shows the r
 
 A check that runs for minutes is usually a nested quantifier over thousands of members, or a recursion that calls itself twice. Shrink the input.
 
-`gap[steps.stated]` means the rule reads a function with no body. It passes, but nothing is proved.
+`design explain` answers `given` for a rule that speaks directly of a function with no body. It rests on your word, and the check asks only whether it conflicts with the rest of the model. `error[steps.stated_undecided]` means it did not find out: say less in the rule, or narrow what the function can give.
 
 ## 6. Complete example
 

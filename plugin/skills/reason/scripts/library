@@ -95,17 +95,16 @@ class Library:
             return dict(zip(rules, pool.map(lambda r: self.standing(r, codes.get(r, set())), rules)))
 
     def standing(self, name, codes):
-        # `explain` answers "holds" for a rule the check only found no contradiction in.
-        if codes & {"steps.stated", "steps.stated_undecided"}:
-            return "unproven"
         said = design(self.root, "explain", name)
-        if "by assumption" in said:
-            return "assumed"
+        if "a fact of the outside world" in said:
+            return "outside"
         if " breaks" in said or any(code.endswith(".breaks") for code in codes):
             return "broken"
         verdicts = [line.split(" ", 1)[-1] for line in said.splitlines() if line]
         if verdicts and not codes and all(verdict == "holds" for verdict in verdicts):
             return "proven"
+        if verdicts and not codes and all(verdict in ("holds", "given") for verdict in verdicts):
+            return "given"
         return "undecided"
 
     @cache
