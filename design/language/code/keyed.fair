@@ -111,15 +111,20 @@ fn named_items_of(file: ReadFile) → list[NamedItem] = merged(found_items(file)
 fn ends_with_steps(steps: list[text], last: list[text]) → bool = (
   length(last) ≤ length(steps) ∧ drop(steps, length(steps) - length(last)) = last
 )
+fn items_at(items: list[NamedItem], cell: list[text]) → list[NamedItem] = (
+  each item ∈ items where item.steps = cell · item
+)
+  rule each_has_that_name must then ∀ item ∈ result · item.steps = cell
+  rule one_of_that_name_is_there must when (∃ item ∈ items · item.steps = cell) then result ≠ []
 fn find_named(items: list[NamedItem], cell: list[text], by_last_steps: bool) → NamedItem? = (
-  match first(each item ∈ items where item.steps = cell · item)
+  match first(items_at(items, cell))
   | none → first(each item ∈ items where by_last_steps ∧ ends_with_steps(item.steps, cell) · item)
   | @whole → whole
 )
   rule the_whole_name_wins_over_a_last_step must when (∃ item ∈ items · item.steps = cell) then (
     result ≠ none ∧ result.steps = cell
   )
-    via upto { size = 1 }
+    via holds_by { rules = { items_at.each_has_that_name, items_at.one_of_that_name_is_there } }
 
 fn split_steps(name: text, separator: text) → list[text] ∈ list[text] where (
   self ≠ []
