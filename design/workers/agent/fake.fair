@@ -52,6 +52,7 @@ pub opaque record Fake { pub kept: Record = Record {}, root: path = "", caller_m
         | _ → answer = none ∧ kept' = asked(kept, Ask.park, session)
       )
     op retire writes kept
+      via holds_by { rules = { asked.forgets_at_most_the_session_it_names } }
       rule fake_retire_stops_a_session_it_knows must then (
         answer = none ∧ kept' = asked(kept, Ask.retire, session)
       )
@@ -140,6 +141,13 @@ fn asked(r: Record, ask: Ask, session: SessionId) → Record = Record {
     | (_, _) → r.why
   )
 }
+  rule forgets_at_most_the_session_it_names must then (
+    result.launched = r.launched
+    ∧ (
+      sets.keys(r.states) ∖ sets.keys(result.states)
+      ⊆ (match ask | Ask.remove → { session } | _ → {})
+    )
+  )
 
 fn listing_of(r: Record) → list[Observed] ∈ list[Observed] where (
   (each o ∈ self · o.id) = sets.keys(r.launched) ∩ sets.keys(r.states)

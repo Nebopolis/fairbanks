@@ -18,6 +18,13 @@ use hosting.layers.propagate { CarryRecord, LayerUnit, WorkUnit, Works }
 
 section the_plan_of_a_change
 
+fn tiles_keyed(tiles: list[PlanTile], key: TileKey) → list[PlanTile] = (
+  each tile ∈ tiles where tile.key = key · tile
+)
+  rule each_was_there must then ∀ tile ∈ result · tile ∈ tiles
+  rule each_has_the_key must then ∀ tile ∈ result · tile.key = key
+  rule each_of_the_key_is_there must then ∀ tile ∈ tiles · tile.key = key ⇒ tile ∈ result
+
 pub opaque record Plan {
   stages: list[PlanStage],
   units: map[LayerUnit, WorkUnit],
@@ -56,11 +63,15 @@ pub opaque record Plan {
     rule every_task_waits_to_start must then (
       ∀ made ∈ made_by(result) · ∀ n ∈ made.1.links.nodes · n.slot = TaskSlot.waiting
     )
-  pub op tile_of(self, task: Task) → PlanTile? = first(
-    each tile ∈ self.tiles where tile.key = task.tile · tile
-  )
+  pub op tile_of(self, task: Task) → PlanTile? = first(tiles_keyed(self.tiles, task.tile))
     rule a_key_names_one_tile must then ∀ tile ∈ self.tiles · tile.key = task.tile ⇒ result = tile
-      via upto { size = 3 }
+      via holds_by {
+        rules = {
+          tiles_keyed.each_was_there,
+          tiles_keyed.each_has_the_key,
+          tiles_keyed.each_of_the_key_is_there
+        }
+      }
   pub op units_of(self, id: TaskId, tasks: PlanTasks) → set[LayerUnit] = (
     match (placed(self, id, tasks), tasks.task(id))
     | (@one, _) when one ≠ none → written_units(self, one)
