@@ -176,7 +176,35 @@ fn a_node_whose_text_changed_is_stale_until_compared() {
     project.passes("fmt", &[]);
     let printed = project.passes("stale", &[]);
     assert!(
-        printed.contains("app.double: 2 rules rest on it\n  its text or its ties changed"),
+        printed.contains("app.double: 2 rules rest on it\n  nobody compared the whole node"),
+        "{printed}"
+    );
+    assert!(printed.contains("1 node to look at again"), "{printed}");
+
+    project.passes("confirm", &["app.double"]);
+    let printed = project.passes("stale", &[]);
+    assert!(printed.starts_with("0 nodes to look at again"), "{printed}");
+}
+
+#[test]
+fn a_node_that_changed_since_a_host_stamped_it_is_stale_until_compared() {
+    let project = Project::tied();
+    let ties = project.read("design/meta/ties.tsv");
+    let row = (ties.lines())
+        .find(|row| row.split('\t').nth(2) == Some("double"))
+        .unwrap();
+    let stamped: Vec<&str> = row
+        .split('\t')
+        .take(5)
+        .chain(["00000000.00000000"])
+        .collect();
+    project.write(
+        "design/meta/ties.tsv",
+        &ties.replace(row, &stamped.join("\t")),
+    );
+    let printed = project.passes("stale", &[]);
+    assert!(
+        printed.starts_with("app.double: 2 rules rest on it\n  nobody compared the whole node"),
         "{printed}"
     );
     assert!(printed.contains("1 node to look at again"), "{printed}");

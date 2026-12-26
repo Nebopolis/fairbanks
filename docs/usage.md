@@ -166,7 +166,7 @@ compared queue.capacity with its code
 | `tie DIR NODE FILE [ITEM]` | Adds a tie and records the item as confirmed. `--role` is `carries` (the default), `places` or `tests`. |
 | `tie DIR --from FILE` | Adds a file of rows, all or none. A row is node, file, item and role, split by tabs, and the last two may be left out. `-` reads standard input. |
 | `untie DIR NODE FILE [ITEM]` | Removes a node's ties to a file, or to one item of it. |
-| `stale DIR` | Lists each node whose text changed since its code was tied, or whose tied item changed since its tie was confirmed or is gone. |
+| `stale DIR` | Lists each node that changed since someone compared it with its code or a host carried it, and each whose tied item changed since its tie was confirmed or is gone. |
 | `confirm DIR NODE` | Records that you compared the whole node with its code. Use this one after `stale`. |
 | `confirm DIR NODE FILE [ITEM]` | Records only how the tied items of that file stand now. |
 | `confirm DIR --from FILE` | Does the same for each line of a file, all or none: a node, an optional file and an optional item, split by tabs. `-` reads standard input. |

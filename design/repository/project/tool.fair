@@ -135,7 +135,7 @@ fn hashed(text: ShortHash, rows: set[CodeRow]) → ShortHash ∈ ShortHash
 fn seen(part: Part) → ShortHash? = (
   match (∃ row ∈ part.rows · row.hash = none) | true → none | false → hashed(part.text, part.rows)
 )
-pub opaque record Compared { around: map[NodeKey, list[Part]] }
+pub opaque record Compared { around: map[NodeKey, list[Part]], lagging: set[NodeKey] }
   pub op settles(self, node: NodeKey) → bool = (
     match lookup(self.around, node) | none → false | @chain → settles(chain)
   )
@@ -143,12 +143,12 @@ pub opaque record Compared { around: map[NodeKey, list[Part]] }
     match lookup(self.around, node) | [@part, etc] when part.tied → due_of(part) | _ → none
   )
     rule r_a_node_that_is_due_is_not_settled must then result ≠ none ⇒ ¬ self.settles(node)
-  op to_compare(self, lagging: set[NodeKey]) → set[NodeKey] = (
+  op to_compare(self) → set[NodeKey] = (
     each node ∈ sets.keys(self.around)
     where (
       match self.due(node)
       | (Due.changed, _) → true
-      | (Due.never, _) → node ∈ lagging
+      | (Due.never, _) → node ∈ self.lagging
       | none → false
     )
     · node
