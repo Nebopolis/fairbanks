@@ -294,21 +294,47 @@ component x38
     rule r40 must when (x31.b9 ∨ x31.b5) ∧ k.stand = x50 then k.stand' = x51
   effect j1 writes k.z.z1, k.z.z2, k.z.z3, k.z.z4, k.z.z5, k.z.z6, k.z.z7, k.y17
     rule q30 must then (
-      k.z.z1' = 0 ∧ k.z.z4' = k.z.z4 + 1 ∧ k.z.z3' ∧ ¬ k.z.z6' ∧ ¬ k.z.z7' ∧ k.y17' = 0
+      k.z.z1' = 0
+      ∧ k.z.z4' = k.z.z4 + 1
+      ∧ k.z.z3'
+      ∧ ¬ k.z.z6'
+      ∧ ¬ k.z.z7'
+      ∧ k.y17' = 0
+      ∧ 1 ≤ k.z.z2'
+      ∧ k.z.z2' ≤ k.z.z5'
+      ∧ k.z.z5' ≤ x40
     )
   effect j6 writes k.z.z1, k.z.z2, k.z.z3, k.z.z4, k.z.z5, k.z.z6, k.z.z7, k.y17
     rule q35 must then (
-      k.z.z1' = 0 ∧ k.z.z4' = k.z.z4 + 1 ∧ ¬ k.z.z3' ∧ ¬ k.z.z6' ∧ ¬ k.z.z7' ∧ k.y17' = 0
+      k.z.z1' = 0
+      ∧ k.z.z4' = k.z.z4 + 1
+      ∧ ¬ k.z.z3'
+      ∧ ¬ k.z.z6'
+      ∧ ¬ k.z.z7'
+      ∧ k.y17' = 0
+      ∧ 1 ≤ k.z.z2'
+      ∧ k.z.z2' ≤ k.z.z5'
+      ∧ k.z.z5' ≤ x40
     )
   effect j15 writes k.z.z1, k.z.z4, k.z.z6, k.z.z7, k.y17
     rule q45 must then k.z.z1' = 0 ∧ k.z.z4' = k.z.z4 + 1 ∧ ¬ k.z.z6' ∧ k.z.z7' ∧ k.y17' = 0
   effect j16 writes k.y17
     rule q46 must then k.y17' = k.y17 + 1
   effect j17 writes k.z.z1, k.z.z2, k.z.z4, k.z.z5
-    rule q47 must then k.z.z1' = 0 ∧ k.z.z4' = k.z.z4 + 1
+    rule q47 must then (
+      k.z.z1' = 0 ∧ k.z.z4' = k.z.z4 + 1 ∧ 1 ≤ k.z.z2' ∧ k.z.z2' ≤ k.z.z5' ∧ k.z.z5' ≤ x40
+    )
   effect j2 writes k.z.z1, k.z.z2, k.z.z3, k.z.z4, k.z.z5, k.z.z6, k.z.z7, k.y17
     rule q31 must then (
-      k.z.z1' = 0 ∧ k.z.z4' = k.z.z4 + 1 ∧ k.z.z3' ∧ ¬ k.z.z6' ∧ ¬ k.z.z7' ∧ k.y17' = 0
+      k.z.z1' = 0
+      ∧ k.z.z4' = k.z.z4 + 1
+      ∧ k.z.z3'
+      ∧ ¬ k.z.z6'
+      ∧ ¬ k.z.z7'
+      ∧ k.y17' = 0
+      ∧ 1 ≤ k.z.z2'
+      ∧ k.z.z2' ≤ k.z.z5'
+      ∧ k.z.z5' ≤ x40
     )
   effect j3 writes k.z.z1, k.y5, k.w2.y8
     rule q32 must then k.z.z1' = k.z.z1 + 1 ∧ k.y5' = k.y5 + 1 ∧ k.w2.y8' = k.w2.y8 + 1
@@ -352,7 +378,15 @@ component x38
     rule q37 must then k.w2.y1'
   effect j9 writes k.y4, k.z.z1, k.z.z2, k.z.z3, k.z.z4, k.z.z5, k.z.z6, k.z.z7, k.y17
     rule q38 must then (
-      k.y4' = k.y4 - 1 ∧ k.z.z1' = 0 ∧ k.z.z4' = k.z.z4 + 1 ∧ ¬ k.z.z6' ∧ ¬ k.z.z7' ∧ k.y17' = 0
+      k.y4' = k.y4 - 1
+      ∧ k.z.z1' = 0
+      ∧ k.z.z4' = k.z.z4 + 1
+      ∧ ¬ k.z.z6'
+      ∧ ¬ k.z.z7'
+      ∧ k.y17' = 0
+      ∧ 1 ≤ k.z.z2'
+      ∧ k.z.z2' ≤ k.z.z5'
+      ∧ k.z.z5' ≤ x40
     )
 flow x34 → x38 { x31.b1, x31.b2, x31.b3, x31.b4, x31.b14 }
 flow x36 → x38 { x31.b5 }
