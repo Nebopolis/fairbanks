@@ -2200,6 +2200,12 @@ cycle!(Item);
         }
     }
 
+    impl Blobs for Counted {
+        fn blob(&self, path: &RepoPath) -> Result<Option<BlobId>, Unreadable> {
+            self.0.blob(path)
+        }
+    }
+
     #[test]
     fn a_crate_of_more_modules_opens_its_root_no_more_often() {
         let opened = |modules: usize| {
@@ -2209,7 +2215,7 @@ cycle!(Item);
                 "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n".to_owned(),
             )];
             for at in 0..modules {
-                root.push_str(&format!("mod m{at};\n"));
+                root.extend(["mod m", &at.to_string(), ";\n"]);
                 files.push((format!("crates/app/src/m{at}.rs"), "fn f() {}\n".to_owned()));
             }
             root.push_str("mod made;\n");
@@ -2222,7 +2228,7 @@ cycle!(Item);
                 .collect();
             let files = Arc::new(Counted(MemBlobs::of(&files), std::sync::Mutex::default()));
             let root = fair_base::fixed!(RepoPath, "crates/app/src/lib.rs");
-            let code = CodeFiles::new(files.clone());
+            let code = CodeFiles::shared(files.clone(), &ReadFiles::default());
             let read = code.read(&root).expect("read").expect("exists");
             assert!(read.find(&"<A as First>::one".parse().unwrap()).is_some());
             files.1.lock().expect("count")[&root]
