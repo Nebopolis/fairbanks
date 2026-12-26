@@ -235,34 +235,44 @@ When git has already left a conflict of lines, run `fairbanks merge setup` and t
 > [!NOTE]
 > The merge button and the merge queue of GitHub run no driver. Merge the main branch into yours on your machine first, so that GitHub has no table left to merge.
 
-## Verify traces and probes
+## Compare a design with traces and probes
 
-`fairbanks check design` checks the state machines of a design. Use `fairbanks design verify DIR` to compare the design with the real program and the real world. It holds a recorded trace of the program to the machines, and it runs probes.
+`fairbanks check design` judges the design alone. With `--traces` or a probe option it also compares the design with the real program and the real world. It holds a recorded trace of the program to the state machines, and it runs probes.
 
 ```console
-$ fairbanks design verify design --traces verify/traces/todo.jsonl
-[trace] item_lifecycle: no trace covers the transition `active --(item_event.block)--> blocked`
-...
+$ fairbanks check --traces verify/traces/todo.jsonl design
+design: passed
+Read 4 .fair files.
+0 errors, 0 warnings and 0 gaps. A warning fails this check, as it fails the CI's, and a gap fails nothing.
 [trace] verify/traces/todo.jsonl: no mismatch, but not all is checked (10 events, states 3/5, transitions 4/25)
 [trace] item_lifecycle: not checked at 9 steps: the trace leaves out `blocker`
 ...
 [trace] item_lifecycle: not checked at 9 steps: a trace has no way to record `finished`
   item_lifecycle: states 3/5, transitions 4/25
+[trace] item_lifecycle: no trace covers the transition `active --(item_event.block)--> blocked`
+...
 ```
+
+What departs is no finding of the design, because the code, the trace, the world or the design may be what is wrong. `fairbanks` prints it after the check, and the command exits 1. Find out which one is wrong before you change any of them.
 
 `conformant` in the line of the trace file means that the check judged the whole trace and found no mismatch. `no mismatch, but not all is checked` means that the trace leaves out values that a step reads or writes, and that the design allows the step for some value of them. A `not checked` line names each such value. It does not fail the command, so read these lines before you rely on a trace.
 
 | Option | Meaning |
 |---|---|
 | `--traces <FILE>` | Holds the steps of a JSONL execution trace to the machines. |
-| `--require-coverage` | Fails when a trace or a probe leaves something uncovered. Without it, missing coverage passes. Needs `--traces` or `--probes`. |
-| `--emit <DIR>` | Writes what the design asks of its code: `obligations.jsonl`, `vectors.jsonl`, `negative.jsonl` and `boundaries.tsv`. |
-| `--witnesses <FILE>` | Writes traces that together take each transition. Fails when no run is found to take one, and names it. |
 | `--probes` | Runs the commands that test what the design says of the outside world, from each `deliver.verify` folder. With none declared, it reads `verify/probes` beside the design folder. |
 | `--probes-dir <DIR>` | Runs the `*.toml` probes of this one folder instead. |
 | `--write-probes` | Runs the probes and writes what they observed into the design's `meta/probes.tsv` and `meta/sizes.tsv`. |
+| `--require-coverage` | Fails when a trace or a probe leaves something uncovered. Without it, missing coverage passes. Needs `--traces` or a probe option. |
 
-The command needs at least one of `--traces`, `--witnesses`, `--emit` and the probe options. It fails when it finds no event in the trace file, no probe to run, or no state machine for `--traces` or `--witnesses`.
+These options apply only to the design check, and not together with `--json`. They read the design as its files stand. While the design has an error that hides what it says, such as a line that does not parse, a name that stands for nothing or a type that does not fit, `fairbanks` compares nothing and the command exits 1. It exits 2 when it finds no event in the trace file, no probe to run, or no state machine for `--traces`.
+
+## Write traces and suites from a design
+
+| Op | What it writes |
+|---|---|
+| `design write-traces DIR OUT` | Traces that together take each transition of the state machines, into the file `OUT`. Fails when no run is found to take one, and names it. |
+| `design write-suites DIR OUT` | What the design asks of its code, into the folder `OUT`: `obligations.jsonl`, `vectors.jsonl`, `negative.jsonl` and `boundaries.tsv`. |
 
 ## Lift Rust code into a design
 

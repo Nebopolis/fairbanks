@@ -21,6 +21,42 @@ pub(crate) struct Cli {
     pub(crate) command: Command,
 }
 
+/// What outside the design `check design` compares it with. Write each before NAME.
+#[derive(Args)]
+#[command(group = clap::ArgGroup::new("outside")
+    .args(["traces", "probes", "probes_dir", "write_probes"])
+    .multiple(true))]
+pub(crate) struct OutsideArgs {
+    /// Compare the steps of this `# fair-trace 1` JSONL trace file with the design's state machines.
+    #[arg(long, value_name = "FILE")]
+    pub(crate) traces: Option<PathBuf>,
+    /// Run each deliver.verify folder's probes and require its observed nodes to be grounded.
+    /// Without declarations, read `<design>/../verify/probes`.
+    #[arg(long)]
+    pub(crate) probes: bool,
+    /// Use one directory of `*.toml` probe specs in place of the declared directories (implies `--probes`).
+    #[arg(long, value_name = "DIR")]
+    pub(crate) probes_dir: Option<PathBuf>,
+    /// Carry grounded probe observations back into the design's `meta/probes.tsv` and `meta/sizes.tsv` (implies `--probes`).
+    #[arg(long)]
+    pub(crate) write_probes: bool,
+    /// Fail when `--traces` or `--probes` leaves any covered state, transition, or observed node uncovered. Needs one of them.
+    #[arg(long, requires = "outside")]
+    pub(crate) require_coverage: bool,
+}
+
+impl OutsideArgs {
+    /// Whether the design is compared with nothing.
+    pub(crate) const fn is_empty(&self) -> bool {
+        self.traces.is_none() && !self.runs_probes()
+    }
+
+    /// Whether its probes run.
+    pub(crate) const fn runs_probes(&self) -> bool {
+        self.probes || self.probes_dir.is_some() || self.write_probes
+    }
+}
+
 /// A subcommand of `fairbanks`.
 #[derive(Subcommand)]
 pub(crate) enum Command {
@@ -66,12 +102,18 @@ pub(crate) enum Command {
     /// gives no verdict. It exits 0 when the check passes, 1 when it fails
     /// and 2 with no verdict. The design check fails on an error or a
     /// warning.
+    ///
+    /// With `--traces` or a probe option, `design` is also compared with
+    /// recorded steps or with the world, on the files as they stand. What
+    /// departs is printed after the check and is no finding of the design:
+    /// the code, the world or the design may be what is wrong. It exits 1
+    /// then too, and 2 when there is nothing to compare.
     Check {
         /// Run as if started in DIR.
         #[arg(short = 'C', value_name = "DIR", default_value = ".")]
         dir: PathBuf,
         /// Print the run as JSON.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "outside")]
         json: bool,
         /// Print the run cut to the first and last few KiB of its findings or
         /// output, with a line that counts what it leaves out, as an agent's
@@ -84,6 +126,8 @@ pub(crate) enum Command {
         /// Per-start progress timeline point budget override for `design` (default 2048). Write it before NAME.
         #[arg(long)]
         timeline_limit: Option<NonZeroUsize>,
+        #[command(flatten)]
+        outside: OutsideArgs,
         /// `design`, or a declared check's name.
         name: String,
         /// For `design`, one node or folder whose findings and verdict it
@@ -391,37 +435,21 @@ pub(crate) enum DesignOp {
         #[arg(long = "crate")]
         crate_filter: Option<String>,
     },
-    /// Hold recorded steps and probes to the design. `check` judges its state machines.
+    /// Write example runs of the design's state machines: `# fair-trace 1` traces that together take every transition.
     ///
-    /// Exits non-zero when there is nothing to verify: no option that asks
-    /// for something, a design with no state machine for `--traces` or
-    /// `--witnesses`, a trace file with no event, or no probe in the folders
-    /// `--probes` reads.
-    Verify {
+    /// Fails where no run is found to take a transition, and names it. Writes nothing for a design with an error or no state machine.
+    WriteTraces {
         /// The project's design folder.
         dir: PathBuf,
-        /// Write the suites derived from the design into this directory: `obligations.jsonl`, `vectors.jsonl`, `negative.jsonl` and `boundaries.tsv`.
-        #[arg(long)]
-        emit: Option<PathBuf>,
-        /// Hold the steps of this JSONL trace file to the state machines.
-        #[arg(long)]
-        traces: Option<PathBuf>,
-        /// Write `# fair-trace 1` traces that together take every transition into this file. Fails where no run is found to take one, and names it.
-        #[arg(long)]
-        witnesses: Option<PathBuf>,
-        /// Fail when `--traces` or `--probes` leaves any covered state, transition, or observed node uncovered. Needs one of them.
-        #[arg(long)]
-        require_coverage: bool,
-        /// Run each deliver.verify folder's probes and require its observed nodes to be grounded.
-        /// Without declarations, read `<design>/../verify/probes`.
-        #[arg(long)]
-        probes: bool,
-        /// Use one directory of `*.toml` probe specs in place of the declared directories (implies `--probes`).
-        #[arg(long)]
-        probes_dir: Option<PathBuf>,
-        /// Carry grounded probe observations back into the design's `meta/probes.tsv` and `meta/sizes.tsv` (implies `--probes`).
-        #[arg(long)]
-        write_probes: bool,
+        /// The file to write.
+        out: PathBuf,
+    },
+    /// Write the suites derived from the design: `obligations.jsonl`, `vectors.jsonl`, `negative.jsonl` and `boundaries.tsv`.
+    WriteSuites {
+        /// The project's design folder.
+        dir: PathBuf,
+        /// The folder to write them into.
+        out: PathBuf,
     },
     /// Compare a command's rendered output with the layout of the view at that command, and print each line that departs from it.
     View {

@@ -56,33 +56,20 @@ fn every_example_checks_cleanly_in_canonical_form() {
     let is_finding = |line: &str| line.starts_with("error[") || line.starts_with("warning[");
     assert!(!printed.lines().any(is_finding), "{printed}");
     assert!(verdict.passed(), "{printed}");
-    let design = todo.join("design");
-    let trace = todo.join("verify/traces/todo.jsonl");
-    for (args, said) in [
-        (
-            vec![
-                "verify".as_ref(),
-                design.as_os_str(),
-                "--traces".as_ref(),
-                trace.as_os_str(),
-            ],
-            "not checked at 9 steps: the trace leaves out `title`",
-        ),
-        (
-            vec!["verify".as_ref(), design.as_os_str(), "--probes".as_ref()],
-            "",
-        ),
-    ] {
-        let mut run = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
-        run.arg("design").args(&args);
-        let ran = Processes.wait(Run::new(run, BOUND)).unwrap();
-        assert!(
-            ran.succeeded() && ran.printed().out().to_string().contains(said),
-            "design {args:?}: {}{}",
-            ran.printed().out(),
-            ran.printed().err()
-        );
-    }
+    let mut run = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+    run.args(["check", "-C"]).arg(&todo);
+    run.arg("--traces")
+        .arg(todo.join("verify/traces/todo.jsonl"));
+    run.args(["--probes", "design"]);
+    let ran = Processes.wait(Run::new(run, BOUND)).unwrap();
+    let (out, err) = (ran.printed().out(), ran.printed().err());
+    let printed = out.to_string();
+    assert!(
+        ran.succeeded()
+            && printed.contains("not checked at 9 steps: the trace leaves out `title`")
+            && printed.contains("[verified] cargo_version"),
+        "{out}{err}"
+    );
 }
 
 /// What `check -C DIR design` exits with and prints of a copy of `dir` outside this repository, and what `design fmt --check` prints of its canonical form.

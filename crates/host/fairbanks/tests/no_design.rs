@@ -62,6 +62,8 @@ const WORDS: &[(&str, &[&str])] = &[
     ("unexport", &["m"]),
     ("untie", &["m", "src/lib.rs"]),
     ("view", &["m", "-"]),
+    ("write-suites", &["suites"]),
+    ("write-traces", &["all.jsonl"]),
 ];
 
 fn write(at: &Path, text: &str) {
@@ -280,24 +282,28 @@ fn an_argument_that_matches_nothing_in_the_design_is_refused() {
             "`nope` is no item of the code file",
         ),
         (
-            &["design", "verify", "design", "--probes"],
+            &["check", "--probes", "design"],
             "verify/probes: no .toml file is there",
         ),
         (
-            &["design", "verify", "design", "--traces", "empty.jsonl"],
+            &["check", "--traces", "empty.jsonl", "design"],
             "no trace event in empty.jsonl",
         ),
         (
-            &["design", "verify", "still", "--witnesses", "all.jsonl"],
+            &["design", "write-traces", "still", "all.jsonl"],
             "declares no state machine",
         ),
         (
-            &["design", "verify", "design"],
-            "needs --traces, --witnesses, --probes or --emit",
+            &["check", "--require-coverage", "design"],
+            "the following required arguments were not provided",
         ),
         (
-            &["design", "verify", "design", "--require-coverage"],
-            "--require-coverage",
+            &["check", "--json", "--probes", "design"],
+            "cannot be used with",
+        ),
+        (
+            &["check", "--probes", "tests"],
+            "apply only to `check design`",
         ),
     ] {
         let (passed, printed) = run(args, &real);
@@ -305,16 +311,22 @@ fn an_argument_that_matches_nothing_in_the_design_is_refused() {
     }
     // A file the tree holds with no tie, and a design with a machine, are answers.
     assert!(run(&["design", "code_ties", "design", "src/lib.rs"], &real).0);
-    let witnesses = ["design", "verify", "design", "--witnesses", "all.jsonl"];
-    let (passed, printed) = run(&witnesses, &real);
+    let writes = ["design", "write-traces", "design", "all.jsonl"];
+    let (passed, printed) = run(&writes, &real);
     assert!(
-        passed && printed.contains("covering witness events into all.jsonl"),
+        passed && printed.contains("events into all.jsonl"),
+        "{printed}"
+    );
+    let compares = ["check", "--traces", "all.jsonl", "design"];
+    let (passed, printed) = run(&compares, &real);
+    assert!(
+        passed && printed.contains("design: passed") && printed.contains("[trace] all.jsonl: "),
         "{printed}"
     );
 }
 
 #[test]
-fn a_verify_counts_the_ways_a_trace_departs_apart_from_the_lines_it_cannot_read() {
+fn a_trace_that_departs_fails_a_check_whose_design_passes() {
     let scratch = folders();
     let real = scratch.path().join("real");
     let stays =
@@ -323,11 +335,27 @@ fn a_verify_counts_the_ways_a_trace_departs_apart_from_the_lines_it_cannot_read(
         &real.join("steps.jsonl"),
         &format!("# fair-trace 1\n{stays}\nno step\n"),
     );
-    let (passed, printed) = run(
-        &["design", "verify", "design", "--traces", "steps.jsonl"],
-        &real,
-    );
+    assert!(run(&["design", "fmt", "design"], &real).0);
+    let (passed, printed) = run(&["check", "--traces", "steps.jsonl", "design"], &real);
     let said = "[trace] steps.jsonl: departs from the design in 1 ways, and 1 lines are no step";
+    assert!(
+        !passed && printed.contains("design: passed") && printed.contains(said),
+        "{printed}"
+    );
+}
+
+#[test]
+fn a_design_with_an_error_is_compared_with_nothing_and_no_trace_is_written_of_it() {
+    let scratch = folders();
+    let real = scratch.path().join("real");
+    let writes = ["design", "write-traces", "design", "all.jsonl"];
+    assert!(run(&writes, &real).0);
+    write(&real.join("design/broken.fair"), "# fair\nfn broken(\n");
+    let (passed, printed) = run(&["check", "--traces", "all.jsonl", "design"], &real);
+    let said = "nothing is compared while the design has an error";
+    assert!(!passed && printed.contains(said), "{printed}");
+    let (passed, printed) = run(&writes, &real);
+    let said = "no trace is written while the design has an error";
     assert!(!passed && printed.contains(said), "{printed}");
 }
 

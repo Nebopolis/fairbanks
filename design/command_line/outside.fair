@@ -1,0 +1,98 @@
+# fair
+use language.base { CheckEnd, NonNeg }
+
+section what_a_check_compares_with_the_outside
+
+pub record OutsideArgs {
+  traces: path?,
+  probes: bool,
+  probes_dir: path?,
+  write_probes: bool,
+  require_coverage: bool
+} where require_coverage ⇒ traces ≠ none ∨ probes ∨ probes_dir ≠ none ∨ write_probes
+
+pub record Coverage { observed: bool, complete: bool }
+pub record TraceRead { events: NonNeg, mismatches: NonNeg, machines: list[Coverage] }
+pub record OutsideRead {
+  has_error: bool,
+  machines: NonNeg,
+  trace: TraceRead,
+  probes: Result[bool, Error]
+}
+
+fn runs_probes(asked: OutsideArgs) → bool = (
+  asked.probes ∨ asked.probes_dir ≠ none ∨ asked.write_probes
+)
+fn compares(asked: OutsideArgs) → bool = asked.traces ≠ none ∨ runs_probes(asked)
+
+fn trace_holds(read: TraceRead, require_coverage: bool) → bool = (
+  read.mismatches = 0
+  ∧ (require_coverage ⇒ (∀ seen ∈ read.machines · seen.observed ⇒ seen.complete))
+)
+fn no_trace_to_compare(asked: OutsideArgs, met: OutsideRead) → bool = (
+  asked.traces ≠ none ∧ (met.machines = 0 ∨ (met.trace.events = 0 ∧ met.trace.mismatches = 0))
+)
+
+fn compared(asked: OutsideArgs, met: OutsideRead) → Result[bool, Error]
+  | _, _ when ¬ compares(asked) → Result.ok { value = true }
+  | _, _ when met.has_error → Result.ok { value = false }
+  | _, _ when no_trace_to_compare(asked, met) → Result.err { error = Error.said }
+  | _, _ when runs_probes(asked) → (
+    match met.probes
+    | Result.err { @error } → Result.err { error }
+    | Result.ok { @value } → Result.ok { value = value ∧ trace_agrees(asked, met) }
+  )
+  | _, _ → Result.ok { value = trace_agrees(asked, met) }
+  rule what_agrees_was_compared must when (
+    compares(asked) ∧ result = Result.ok { value = true }
+  ) then (
+    ¬ met.has_error
+    ∧ (asked.traces ≠ none ⇒ met.machines > 0 ∧ met.trace.events > 0)
+    ∧ (runs_probes(asked) ⇒ met.probes = Result.ok { value = true })
+  )
+  rule what_agrees_departs_nowhere must when result = Result.ok { value = true } then (
+    asked.traces ≠ none
+    ⇒ (
+      met.trace.mismatches = 0
+      ∧ (asked.require_coverage ⇒ ¬ (∃ seen ∈ met.trace.machines · seen.observed ∧ ¬ seen.complete))
+    )
+  )
+  rule steps_that_depart_nowhere_agree must when (
+    ¬ met.has_error
+    ∧ met.machines > 0
+    ∧ met.trace = TraceRead { events = 1, mismatches = 0, machines = [] }
+    ∧ met.probes = Result.ok { value = true }
+  ) then result = Result.ok { value = true }
+  rule a_design_with_an_error_is_compared_with_nothing must when met.has_error then (
+    compares(asked) ⇒ result = Result.ok { value = false }
+  )
+  rule a_trace_wants_a_machine must when met.machines = 0 ∧ ¬ met.has_error then (
+    asked.traces ≠ none ⇒ result is err
+  )
+  rule each_probe_option_runs_the_probes must when met.probes = Result.ok { value = false } then (
+    asked.probes ∨ asked.probes_dir ≠ none ∨ asked.write_probes
+    ⇒ result ≠ Result.ok { value = true }
+  )
+
+fn trace_agrees(asked: OutsideArgs, met: OutsideRead) → bool = (
+  asked.traces ≠ none ⇒ trace_holds(met.trace, asked.require_coverage)
+)
+
+fn ended(check: CheckEnd, agrees: bool) → CheckEnd
+  | CheckEnd.passed, false → CheckEnd.failed
+  | @end, _ → end
+  rule what_departs_takes_a_pass_and_no_other_verdict must then (
+    (check ≠ CheckEnd.passed ⇒ result = check) ∧ (result = CheckEnd.passed ⇒ agrees)
+  )
+
+section what_is_written_of_a_design
+
+pub record RunsFound { has_error: bool, machines: NonNeg, untaken: NonNeg }
+
+fn write_traces(found: RunsFound) → Result[bool, Error]
+  | _ when found.has_error ∨ found.machines = 0 → Result.err { error = Error.said }
+  | _ → Result.ok { value = found.untaken = 0 }
+  rule no_trace_is_written_of_a_design_with_an_error must then found.has_error ⇒ result is err
+  rule a_pass_takes_every_transition must then (
+    result = Result.ok { value = true } ⇒ found.machines > 0 ∧ found.untaken = 0
+  )

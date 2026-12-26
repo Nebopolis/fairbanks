@@ -70,7 +70,7 @@ jobs:
           trace="$RUNNER_TEMP/settles.trace"
           { echo '# fair-trace 1'; cat "$RUNNER_TEMP"/settles/*.jsonl; } > "$trace"
           # The command fails on a settle that departs too, so the verdict is read from the line on the trace.
-          ./target/debug/fairbanks design verify design --traces "$trace" > "$trace.said" 2>&1 || true
+          ./target/debug/fairbanks check --traces "$trace" design hosting.changes.settle_moves > "$trace.said" 2>&1 || true
           if grep -E "^\[trace\] $trace: (conformant|no mismatch)" "$trace.said"; then
             exit 0
           fi
@@ -93,9 +93,7 @@ jobs:
           tmp=$(mktemp -d)
           cp -r examples/todo "$tmp/todo"
           ./target/debug/fairbanks design fmt --check "$tmp/todo/design"
-          ./target/debug/fairbanks check -C "$tmp/todo" design
-          ./target/debug/fairbanks design verify "$tmp/todo/design" --traces "$tmp/todo/verify/traces/todo.jsonl"
-          ./target/debug/fairbanks design verify "$tmp/todo/design" --probes
+          ./target/debug/fairbanks check -C "$tmp/todo" --traces "$tmp/todo/verify/traces/todo.jsonl" --probes design
           rm -rf "$tmp"
 
   facts-driver:

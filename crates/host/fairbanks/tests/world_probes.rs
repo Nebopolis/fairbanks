@@ -18,7 +18,7 @@ fn put(root: &Path, path: &str, text: &str) {
 
 fn cli(root: &Path, args: &[&str]) -> (bool, String) {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
-    cmd.current_dir(root).arg("design").args(args);
+    cmd.current_dir(root).args(args);
     let end = Processes
         .wait(Run::new(cmd, Duration::from_secs(60)))
         .unwrap();
@@ -52,7 +52,7 @@ pub fn ready → bool
 ",
         );
     }
-    let (ok, log) = cli(root, &["fmt", "design"]);
+    let (ok, log) = cli(root, &["design", "fmt", "design"]);
     assert!(ok, "{log}");
     put(root, "checks/a/probes/alpha.toml", ALPHA);
     put(root, "checks/a/probes/misplaced.toml", BETA);
@@ -118,7 +118,7 @@ fn through_both(run: impl Fn(&Path) -> (bool, String)) {
 
 #[test]
 fn cli_requires_each_scopes_own_observation() {
-    through_both(|root| cli(root, &["verify", "design", "--probes"]));
+    through_both(|root| cli(root, &["check", "--probes", "design"]));
 }
 
 #[test]
@@ -151,12 +151,12 @@ fn explicit_directory_replaces_the_declared_directories() {
     let (ok, log) = cli(
         root,
         &[
-            "verify",
-            "design",
+            "check",
             "--probes-dir",
             "manual",
             "--require-coverage",
             "--write-probes",
+            "design",
         ],
     );
     assert!(

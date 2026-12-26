@@ -124,10 +124,7 @@ impl Jobs {
         let check_id = call.check();
         let top_design = Folder::design_of(repo.root())?;
         if check_id.is_design() && top_design.is_none() {
-            return Err(Error::from(CallRefused::NoDesign {
-                looked: design_dir_of(repo.root()),
-                given: Disk::real(dir),
-            }));
+            return Err(no_design(repo.root(), dir));
         }
         if limits.is_default()
             && let Some(client) = OnDisk
@@ -189,6 +186,24 @@ impl Jobs {
                 }
             }
         }
+    }
+
+    /// The folder of the design that [`Jobs::check`] from `dir` judges.
+    ///
+    /// # Errors
+    /// When there is none, or the project does not read.
+    pub fn design_dir(&self, dir: &Path) -> Result<PathBuf, Error> {
+        let repo = match crate::opening::open(dir, &self.opening()?) {
+            Ok(repo) => repo,
+            Err(err) if err.kind() == fair_base::Failure::NOT_FOUND => {
+                return Ok(design_dir_of(dir));
+            }
+            Err(err) => return Err(err),
+        };
+        if let Some((_, design_dir)) = project_below(repo.root(), dir)? {
+            return Ok(design_dir);
+        }
+        Folder::design_of(repo.root())?.ok_or_else(|| no_design(repo.root(), dir))
     }
 
     /// Commits the local files of the tooled job of the checkout that holds `dir` on its design branch, with its claim, and gives the commit.
@@ -294,6 +309,32 @@ fn design_dir_of(project: &Path) -> PathBuf {
     project.join(fair_base::RepoDir::from(&fair_base::FolderPath::top()).path_text())
 }
 
+/// The refusal of a design check from `dir` in the checkout whose top is `root`, which holds no design.
+fn no_design(root: &Path, dir: &Path) -> Error {
+    Error::from(CallRefused::NoDesign {
+        looked: design_dir_of(root),
+        given: Disk::real(dir),
+    })
+}
+
+/// The nearest project that holds `dir` below `root`, the top of its checkout, with the folder of its design; `None` where `dir` lies in no project below the top.
+///
+/// # Errors
+/// When a project does not read.
+fn project_below(root: &Path, dir: &Path) -> Result<Option<(PathBuf, PathBuf)>, Error> {
+    let given = Disk::real(dir);
+    let top_design = design_dir_of(root);
+    for project in given
+        .ancestors()
+        .take_while(|at| *at != root && !at.starts_with(&top_design))
+    {
+        if let Some(design_dir) = Folder::design_of(project)? {
+            return Ok(Some((project.to_path_buf(), design_dir)));
+        }
+    }
+    Ok(None)
+}
+
 /// The design check `call` asks of the project that holds `dir` below `root`, the top of its checkout, read in place through `design_check`; `None` where `dir` lies in no project below the top.
 ///
 /// # Errors
@@ -305,25 +346,17 @@ fn check_below(
     design_check: &DesignCheck,
     opening: &Opening,
 ) -> Result<Option<CheckResult>, Error> {
-    let given = Disk::real(dir);
-    let top_design = design_dir_of(root);
-    for project in given
-        .ancestors()
-        .take_while(|at| *at != root && !at.starts_with(&top_design))
-    {
-        let Some(design_dir) = Folder::design_of(project)? else {
-            continue;
-        };
-        let refused = || {
-            Error::from(CallRefused::NestedProject {
-                project: project.to_path_buf(),
-                top: root.to_path_buf(),
-            })
-        };
-        let result = design_check.folder(&design_dir, opening, call)?;
-        return result.ok_or_else(refused).map(Some);
-    }
-    Ok(None)
+    let Some((project, design_dir)) = project_below(root, dir)? else {
+        return Ok(None);
+    };
+    let refused = || {
+        Error::from(CallRefused::NestedProject {
+            project,
+            top: root.to_path_buf(),
+        })
+    };
+    let result = design_check.folder(&design_dir, opening, call)?;
+    result.ok_or_else(refused).map(Some)
 }
 
 /// A host starts in the mode asked, or the one its job ran in, on the runtime [`Jobs::launcher`] gives for that mode.
