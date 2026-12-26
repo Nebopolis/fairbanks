@@ -587,7 +587,7 @@ impl Lifting<'_> {
                 let made = if params.is_empty() {
                     MadeLine::opaque(name)
                 } else {
-                    let open = writer.open(&folder);
+                    let open = writer.open(&file);
                     MadeLine::marked_record(name, params, Vec::new(), true, open)
                 };
                 made.exported()

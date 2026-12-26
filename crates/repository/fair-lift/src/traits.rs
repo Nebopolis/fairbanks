@@ -39,7 +39,7 @@ impl Lifting<'_> {
             .iter()
             .filter_map(|param| param.name.to_design_name())
             .collect();
-        let open = self.writer.open(&home.folder);
+        let open = self.writer.open(&home.node.file);
         let record = MadeLine::marked_record(value.clone(), params, Vec::new(), true, open);
         self.writer.item(&home.node, key.clone(), record);
         let base = TypeAt::of(key, home, &home.name);

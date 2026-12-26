@@ -60,7 +60,6 @@ record Reading {
   tied: map[ItemKey, list[HeldNode]],
   held: map[FolderPath, set[Name]],
   core: set[Name],
-  sees_below: set[FolderPath],
   outside_args: map[OutsideType, int],
   declares_kinds: bool,
   bodies: CodeBodiesKind,

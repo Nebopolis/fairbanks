@@ -1339,6 +1339,34 @@ fn a_lifted_record_that_states_less_than_the_code_says_so_and_passes_the_check()
 }
 
 #[test]
+fn each_file_of_a_lift_that_marks_an_open_record_imports_the_mark() {
+    let app = App::new();
+    let modules = "pub struct Queue { jobs: u32 }\n";
+    write(
+        app.top.path(),
+        &[
+            ("app/src/one.rs", modules),
+            ("app/src/two.rs", "pub fn two(at: u32) -> u32 { at }\n"),
+        ],
+    );
+    app.lift("pub mod one;\npub mod two;\n", None);
+    let marked = "# fair\nuse std.world\npub record queue { etc }\n  via world.below\n";
+    assert_eq!(app.design("app/one.fair"), marked);
+    assert!(!app.design("app/app.fair").contains("use std.world"));
+    write(
+        app.top.path(),
+        &[(
+            "app/src/two.rs",
+            "pub struct Stack { jobs: u32 }\npub fn two(at: u32) -> u32 { at }\n",
+        )],
+    );
+    app.lift("pub mod one;\npub mod two;\n", None);
+    assert_eq!(app.design("app/one.fair"), marked);
+    let two = app.design("app/two.fair");
+    assert_eq!(two.matches("use std.world\n").count(), 1, "{two}");
+}
+
+#[test]
 fn a_later_lift_names_an_outside_type_by_the_node_an_earlier_one_wrote() {
     let app = App::new();
     let mut code = "pub fn a() -> serde_json::Duration { todo!() }\n".to_owned();

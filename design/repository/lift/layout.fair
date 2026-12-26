@@ -191,13 +191,7 @@ fn states_nodes(
     ∀ file ∈ sets.keys(gained)
     · (
       (∃ line ∈ lines_at(gained, file) · is_marked_below(line.form))
-      ⇒ (
-        folder_of(file) ∈ r.sees_below
-        ∨ (
-          ∃ line ∈ lines_at(gained, crate_file(folder_of(file)))
-          · line.form = MadeForm.import { folder = below_folder }
-        )
-      )
+      ⇒ (∃ line ∈ lines_at(gained, file) · line.form = MadeForm.import { folder = below_folder })
     )
   )
 )
@@ -209,7 +203,7 @@ fn is_marked_below(form: MadeForm) → bool = (
 )
 
 fn may_mark(r: Reading, folder: FolderPath) → bool = (
-  folder ∈ r.sees_below ∨ below_module ∉ held_in(r, folder) ∪ held_in(r, FolderPath { steps = [] })
+  below_module ∉ held_in(r, folder) ∪ held_in(r, FolderPath { steps = [] })
 )
 
 fn states_item(
