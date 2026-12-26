@@ -45,7 +45,7 @@ section what_moves_a_fingerprint
 pub record Fingerprint { shape: ShortHash, body: ShortHash }
   op hash(self) → ShortHash = text_hash(self.shape.hex ++ "." ++ self.body.hex)
 
-enum CodeToken = written { text: text } | local { nth: NonNeg } | own_name
+pub enum CodeToken = written { text: text } | local { nth: NonNeg } | own_name
 enum Lexeme = code { token: CodeToken } | comment | layout | attribute | qualifier
 
 fn code_tokens(lexemes: list[Lexeme]) → list[CodeToken]
@@ -90,8 +90,9 @@ fn closes_a_list(token: CodeToken) → bool = (
 pub fn reflow_hash(item: CodeItem) → ShortHash = (
   match item.macro_generated
   | true → item.fingerprint.hash()
-  | false → stream_hash(reflowed([], code_tokens(head_of(item) ++ rest_of(item))))
+  | false → stream_hash(reflowed([], tokens_of(item)))
 )
+pub fn tokens_of(item: CodeItem) → list[CodeToken] = code_tokens(head_of(item) ++ rest_of(item))
 fn head_of(item: CodeItem) → list[Lexeme] ∈ list[Lexeme]
   via observed.observed { of = parser }
 fn rest_of(item: CodeItem) → list[Lexeme] ∈ list[Lexeme] where (

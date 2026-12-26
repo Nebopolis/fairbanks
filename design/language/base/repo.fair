@@ -1,6 +1,6 @@
 # fair
 use std.sets { keys }
-use std.strings { contains, ends_with }
+use std.strings { chars, contains, ends_with }
 section repository_primitives
 
 const oid_digest_bytes: int = 20
@@ -73,14 +73,9 @@ pub record PlainPath { path: RepoPath }
 pub record NamedPath { steps: text }
 pub enum FoundPath = file | dir | absent
 pub record RepoDir { steps: PlainSteps?, depth: (int where self ≥ 0) } where (
-  match steps
-  | none → depth = 0
-  | @s → (
-    match split_once(s, "/")
-    | (_, @rest) → (¬ contains(rest, "/") ⇒ depth = 2) ∧ (contains(rest, "/") ⇒ depth ≥ 3)
-    | none → depth = 1
-  )
+  match steps | none → depth = 0 | @s → depth = 1 + length(slashes_in(s))
 )
+fn slashes_in(steps: text) → list[text] = each c ∈ chars(steps) where c = "/" · c
 pub record InDeliverable { path: RepoPath }
 pub enum RepoEntry = file { path: RepoPath } | dir { dir: RepoDir }
 pub record EntrySet { files: set[RepoPath], dirs: set[RepoDir] }

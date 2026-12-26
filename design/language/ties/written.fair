@@ -1,0 +1,253 @@
+# fair
+use std.sets
+use std.store
+use std.strings
+use language.base { Cell, ConflictMarker, NodeKey, text_lt }
+
+section lines_of_cells
+
+record Line { number: (int where self ≥ 1), text: text }
+
+fn lines_in(raw: text) → list[Line] = (
+  each line ∈ numbered(split_lines(raw), 1) where trim(line.text) ≠ "" · line
+)
+
+fn numbered(lines: list[text], from: (int where self ≥ 1)) → list[Line]
+  | [], _ → []
+  | [@text, ...@rest], _ → [Line { number = from, text }] ++ numbered(rest, from + 1)
+
+fn text_of(header: text, lines: list[text]) → text = (
+  match lines | [] → "" | _ → strings.join([header] ++ lines, "\n") ++ "\n"
+)
+
+fn line_of(cells: list[text]) → text = strings.join(cells, "\t")
+
+fn cells_of(line: text) → list[text] ∈ list[text] where (
+  self ≠ [] ∧ line_of(self) = line ∧ (∀ cell ∈ self · ¬ strings.contains(cell, "\t"))
+)
+
+enum Unread = marked | not_text | version | confirmed | row
+pub opaque record Unresolved { why: Unread }
+
+section a_row_of_the_ties_file
+
+fn role_word(role: TieRole) → text = (
+  match role.inner
+  | RoleKind.code { role = CodeRole.carries } → "carries"
+  | RoleKind.code { role = CodeRole.places } → "places"
+  | RoleKind.code { role = CodeRole.tests } → "tests"
+  | RoleKind.page → "page"
+  | RoleKind.verifies → "verifies"
+  | RoleKind.none → "none"
+)
+
+fn recorder_word(from: Recorder) → text = (
+  match from | Recorder.host → "host" | Recorder.worker → "worker"
+)
+
+fn cell_word(cell: Cell?) → text = match cell | none → "" | @said → said.text
+
+fn stamp_word(stamp: Stamp?) → text = (
+  match stamp | none → "" | @seen → seen.look.node.hex ++ "." ++ seen.look.code.hex
+)
+
+fn target_word(target: (NodeKey, Place?)?) → text = (
+  match target
+  | none → ""
+  | (@owner, none) → owner
+  | (@owner, Place.file { @path }) → owner ++ ":" ++ path.path.steps
+  | (@owner, Place.heading { @text }) → owner ++ ":" ++ text.text
+)
+
+fn link_cells(key: TieKey) → list[text] = [
+  match key.node | none → "." | @node → node,
+  target_word(key.target),
+  cell_word(key.item),
+  role_word(key.role)
+]
+
+fn said_cells(said: Said, stamp: Stamp?) → list[text] = (
+  [recorder_word(said.by)]
+  ++ (
+    match (stamp, said.reason)
+    | (none, none) → []
+    | (_, none) → [stamp_word(stamp)]
+    | _ → [stamp_word(stamp), cell_word(said.reason)]
+  )
+)
+
+fn row_cells(key: TieKey, held: Held[Said, Stamp?]) → list[text] = (
+  link_cells(key) ++ said_cells(held.tie, held.stamp)
+)
+
+record WrittenRow { key: TieKey, held: Held[Said, Stamp?] } where (
+  is_stamped(key) ∨ held.stamp = none
+)
+
+fn row_read(cells: list[text]) → WrittenRow? ∈ WrittenRow? where (
+  ∀ row ∈ WrittenRow · self = row ⇔ says(cells, row)
+)
+
+fn says(cells: list[text], row: WrittenRow) → bool = (
+  match seven_cells(cells)
+  | [@node, @target, @item, @role, @who, @stamp, @reason] → (
+    [node, target, item, role] = link_cells(row.key)
+    ∧ (who = recorder_word(row.held.tie.by) ∨ (who = "" ∧ row.held.tie.by = Recorder.worker))
+    ∧ (
+      stamp = stamp_word(row.held.stamp)
+      ∨ (¬ is_stamped(row.key) ∧ (∃ old ∈ Stamp · stamp = stamp_word(old)))
+    )
+    ∧ reason = cell_word(row.held.tie.reason)
+  )
+  | _ → false
+)
+
+fn seven_cells(cells: list[text]) → list[text]
+  | [_, _, _, _] → cells ++ ["", "", ""]
+  | [_, _, _, _, _] → cells ++ ["", ""]
+  | [_, _, _, _, _, _] → cells ++ [""]
+  | [_, _, _, _, _, _, _] → cells
+  | _ → []
+
+rule r_two_links_are_written_apart must then (
+  ∀ one, other ∈ TieKey · link_cells(one) = link_cells(other) ⇒ one = other
+)
+
+rule r_two_looks_are_written_apart must then (
+  ∀ one, other ∈ Stamp? · stamp_word(one) = stamp_word(other) ⇒ one = other
+)
+
+rule r_a_row_says_itself must then ∀ row ∈ WrittenRow · says(row_cells(row.key, row.held), row)
+
+rule r_a_row_reads_back must then ∀ row ∈ WrittenRow · row_read(row_cells(row.key, row.held)) = row
+
+section the_order_of_the_rows
+
+fn order_cells(key: TieKey) → list[text] = [
+  match key.node | none → "" | @node → node,
+  match key.role.inner
+  | RoleKind.code { role = CodeRole.carries } → "1"
+  | RoleKind.code { role = CodeRole.places } → "2"
+  | RoleKind.code { role = CodeRole.tests } → "3"
+  | RoleKind.page → "4"
+  | RoleKind.verifies → "5"
+  | RoleKind.none → "6",
+  target_word(key.target),
+  cell_word(key.item)
+]
+
+fn cells_lt(left: list[text], right: list[text]) → bool
+  | [@one, ...@ones], [@other, ...@others] → (
+    text_lt(one, other) ∨ (one = other ∧ cells_lt(ones, others))
+  )
+  | [], [_, etc] → true
+  | _, _ → false
+
+rule r_two_keys_have_an_order must then (
+  ∀ one, other ∈ TieKey · order_cells(one) = order_cells(other) ⇒ one = other
+)
+
+fn key_lt(left: TieKey, right: TieKey) → bool = cells_lt(order_cells(left), order_cells(right))
+
+fn in_key_order(keys: set[TieKey]) → list[TieKey] ∈ list[TieKey] where (
+  sets.distinct(self)
+  ∧ sets.set_of(self) = keys
+  ∧ (∀ a, b ∈ keys · sets.precedes(self, a, b) ⇔ key_lt(a, b))
+)
+
+section the_ties_file
+
+const ties_header: text = "# fair-ties 2"
+
+store.file ties_file {
+  path = "meta/ties.tsv",
+  holds = TiesTable,
+  format = rows,
+  tolerant = true,
+  version = 2
+}
+
+rule r_the_header_says_the_version must then (
+  match ties_file.version | none → false | @v → ties_header = "# fair-ties " ++ strings.decimal(v)
+)
+
+record UnreadRow { number: (int where self ≥ 1), line: text, after: TieKey? }
+
+fn table_text(table: TiesTable) → text = text_of(
+  ties_header,
+  (each bad ∈ table.unread where bad.after = none · bad.line)
+  ++ flatten(
+    each key ∈ in_key_order(sets.keys(table.entries))
+    · (
+      (match lookup(table.entries, key) | none → [] | @held → [line_of(row_cells(key, held))])
+      ++ kept_below(table, key)
+    )
+  )
+  ++ kept_below(table, none)
+)
+
+fn kept_below(table: TiesTable, key: TieKey?) → list[text] = flatten(
+  each anchor ∈ in_key_order(anchors(table.unread))
+  where (
+    first(each at ∈ in_key_order(sets.keys(table.entries)) where ¬ key_lt(at, anchor) · at) = key
+  )
+  · each bad ∈ table.unread where bad.after = anchor · bad.line
+)
+
+fn anchors(unread: list[UnreadRow]) → set[TieKey] = sets.union_all(
+  each bad ∈ sets.set_of(unread) · match bad.after | none → {} | @key → { key }
+)
+
+fn table_read(raw: text) → Result[TiesTable, Unresolved] = (
+  match (ConflictMarker.held_in(raw), lines_in(raw))
+  | (true, _) → Result.err { error = Unresolved { why = Unread.marked } }
+  | (_, []) → Result.ok { value = TiesTable { entries = {}, unread = [] } }
+  | (_, [@header, ...@lines]) when header.text ∈ { ties_header, "# fair-ties 1" } → Result.ok {
+    value = lines_read(
+      Reading { table = TiesTable { entries = {}, unread = [] }, last = none },
+      lines
+    ).table
+  }
+  | _ → Result.err { error = Unresolved { why = Unread.version } }
+)
+
+record Reading { table: TiesTable, last: TieKey? }
+
+fn lines_read(so_far: Reading, lines: list[Line]) → Reading
+  | _, [] → so_far
+  | _, [@line, ...@rest] → lines_read(line_read(so_far, line), rest)
+  rule r_an_unread_line_is_kept must then ∀ bad ∈ so_far.table.unread · bad ∈ result.table.unread
+  rule r_a_line_that_says_a_new_row_is_read must then (
+    ∀ bad ∈ result.table.unread
+    · (
+      bad ∈ so_far.table.unread
+      ∨ (match row_said(bad.line) | none → true | @row → row.key ∈ sets.keys(result.table.entries))
+    )
+  )
+  rule r_the_first_row_of_a_key_stays must then (
+    ∀ key ∈ sets.keys(so_far.table.entries)
+    · lookup(result.table.entries, key) = lookup(so_far.table.entries, key)
+  )
+
+fn row_said(line: text) → WrittenRow? = row_read(each cell ∈ cells_of(line) · trim(cell))
+
+fn line_read(so_far: Reading, line: Line) → Reading = (
+  match row_said(line.text)
+  | @row when row ≠ none ∧ row.key ∉ sets.keys(so_far.table.entries) → Reading {
+    table = TiesTable {
+      entries = laid(so_far.table.entries, { row.key: row.held }, { row.key }),
+      unread = so_far.table.unread
+    },
+    last = row.key
+  }
+  | _ → Reading {
+    table = TiesTable {
+      entries = so_far.table.entries,
+      unread = (
+        so_far.table.unread
+        ++ [UnreadRow { number = line.number, line = line.text, after = so_far.last }]
+      )
+    },
+    last = so_far.last
+  }
+)

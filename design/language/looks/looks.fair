@@ -23,8 +23,19 @@ pub fn waits_as_a_changed_test[N, C](is_test: bool, look: Look[N, C]?, code: C) 
   is_test ∧ code_moved_on(look, code)
 )
 
-pub fn merged_look[L](base: L, own: L, other: L, own_reworded: bool, other_reworded: bool) → L = (
-  match ¬ own_reworded ∧ (own = base ∨ other_reworded) | true → other | false → own
+pub fn merged_look[L](
+  base: L,
+  own: L,
+  other: L,
+  own_reworded: bool,
+  other_reworded: bool,
+  other_wins: bool
+) → L = (
+  match (own_reworded, other_reworded)
+  | (true, true) → (match other_wins | true → other | false → own)
+  | (false, true) → other
+  | (false, false) when own = base → other
+  | _ → own
 )
 
 rule r_a_look_is_current_until_a_side_moves_on must then (
@@ -65,7 +76,7 @@ enum event =
   | restamp
   | follow
   | retie
-  | merged { base: Look[Node, Code]?, own_reworded: bool, other_reworded: bool }
+  | merged { base: Look[Node, Code]?, own_reworded: bool, other_reworded: bool, other_wins: bool }
 
 component design
   via outside
@@ -86,7 +97,7 @@ fn found(truth: Truth, was: Place, names_item: bool) → Place? ∈ Place? where
   via observed { of = code }
   via fact {
     of = code,
-    source = "code gone from its place and the one new code of its kind with its name in the same type, or clearly like it, are the same code"
+    source = "code gone from its place is the one new code of its kind with its name in the same type, or the one clearly like it, and where there is neither it is what stands under its name"
   }
 fn told(truth: Truth) → Place ∈ Place where truth.at ≠ none ⇒ self = truth.at
   via observed { of = person }
@@ -127,10 +138,11 @@ component table
       | found(row.truth, row.at, row.names_item) = none → asked do nothing_due
       | else → stay do go
     asked on retie when row.truth.at ≠ none → stands do settle(told(row.truth))
-    stands, asked on merged { @base, @own_reworded, @other_reworded } → stay do merge(
+    stands, asked on merged { @base, @own_reworded, @other_reworded, @other_wins } → stay do merge(
       base,
       own_reworded,
-      other_reworded
+      other_reworded,
+      other_wins
     )
     rule r_looks_were_made must then row.look = none ∨ row.look ∈ row.truth.agreed
     rule r_current_was_looked_at must then (
@@ -176,7 +188,8 @@ component table
     rule r_one_sided_look_is_kept must when event.merged {
       @base,
       own_reworded = false,
-      other_reworded = false
+      other_reworded = false,
+      @other_wins
     } then (
       (row.look = base ⇒ row.look' = other_look(row.truth))
       ∧ (other_look(row.truth) = base ⇒ row.look' = row.look)
@@ -218,9 +231,15 @@ component table
     rule q8 must then (
       row.at' = at ∧ ¬ row.due' ∧ row.look' = (match at = row.at | true → row.look | false → none)
     )
-  effect merge(base: Look[Node, Code]?, own_reworded: bool, other_reworded: bool) writes row.look
+  effect merge(
+    base: Look[Node, Code]?,
+    own_reworded: bool,
+    other_reworded: bool,
+    other_wins: bool
+  ) writes row.look
     rule q9 must then (
-      row.look' = merged_look(base, row.look, other_look(row.truth), own_reworded, other_reworded)
+      row.look'
+      = merged_look(base, row.look, other_look(row.truth), own_reworded, other_reworded, other_wins)
     )
 
 flow design → table { event.rewritten, event.reworded }

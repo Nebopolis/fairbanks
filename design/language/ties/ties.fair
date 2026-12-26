@@ -2,103 +2,98 @@
 via deliver.code { path = "../crates/code/fair-ties", adopted = true, lang = rust }
 use std.cost
 use std.sets
-use std.store
-use std.strings
-use language.base { Cell, Failure, InDeliverable, NodeKey, NonNeg, Rename, RepoDir, RepoPath }
-use language.base { RowKey, ShortHash, StatedFinding, TiedNode, Word, is_plain_steps }
-use language.code { CodeFiles, ItemKey, ItemName, ReadFile, ReadItem, Symbol }
-use language.looks { Look, node_moved_on }
 
-section ties_vocabulary
+use language.base { Cell, InDeliverable, NodeKey, RepoDir, RepoPath, RowKey }
+use language.base { ShortHash, Word, is_plain_steps }
 
-pub const tied_roles: list[TieRole] = [role_carries, role_tests, role_none]
+use language.looks { Look }
 
-pub enum TiesCode = gone | unread | stale | unconfirmed | misnamed
-pub record CodeDeliverable { key: NodeKey, dir: RepoDir }
+section a_tie
 
-pub record FileAt { deliverable: NodeKey, path: InDeliverable }
-  via reject { kind = compile_fail }
-  provides Word
-    op word = this.deliverable ++ ":" ++ this.path.path.steps
-  pub op `of`(code: list[CodeDeliverable], path: RepoPath) → FileAt? = file_at_of(code, path)
-
-pub record CodeAt { file: FileAt, item: Cell? }
 pub enum CodeRole = carries | places | tests
+enum RoleKind = code { role: CodeRole } | page | verifies | `none`
 
 pub opaque record TieRole { inner: RoleKind }
   provides Word
     op word = role_word(this)
   pub op code(role: CodeRole) → TieRole = TieRole { inner = RoleKind.code { role } }
-  pub op verifies(self) → bool = self.inner = RoleKind.verifies
-  pub op tests(self) → bool = self.inner = RoleKind.code { role = CodeRole.tests }
+  pub op verifies(self) → bool = self = role_verifies
+  pub op tests(self) → bool = self = role_tests
 
-pub enum Recorder = host | worker
-pub opaque record UnreadNames { kind: UnreadNamesKind }
+const role_carries: TieRole = TieRole.code(CodeRole.carries)
+const role_places: TieRole = TieRole.code(CodeRole.places)
+const role_tests: TieRole = TieRole.code(CodeRole.tests)
+const role_page: TieRole = TieRole { inner = RoleKind.page }
+const role_verifies: TieRole = TieRole { inner = RoleKind.verifies }
+const role_none: TieRole = TieRole { inner = RoleKind.none }
+pub const tied_roles: list[TieRole] = [role_carries, role_tests, role_none]
 
-pub enum TestReason = corner_case | decision | relied_on
-  pub op as_str(self) → text
-    | TestReason.corner_case → "corner_case"
-    | TestReason.decision → "decision"
-    | TestReason.relied_on → "relied_on"
-  pub op parse(raw: text) → TestReason? = reason_tagged(strings.lower(tag_and_rest(raw).0))
-
-pub record TestTieCounts {
-  total: NonNeg = 0,
-  corner_case: NonNeg = 0,
-  decision: NonNeg = 0,
-  relied_on: NonNeg = 0,
-  unreasoned: NonNeg = 0
-} where corner_case + decision + relied_on + unreasoned = total
+pub record CodeDeliverable { key: NodeKey, dir: RepoDir }
+pub record FileAt { deliverable: NodeKey, path: InDeliverable }
+  via reject { kind = compile_fail }
+  provides Word
+    op word = this.deliverable ++ ":" ++ this.path.path.steps
+  pub op `of`(code: list[CodeDeliverable], path: RepoPath) → FileAt? = file_at(code, path)
+pub record CodeAt { file: FileAt, item: Cell? }
 
 pub enum Place = file { path: InDeliverable } | heading { text: Cell }
   pub op in_role(role: TieRole, raw: Cell) → Place? = (
-    match role.inner
-    | RoleKind.page → Place.heading { text = raw }
-    | _ → (
-      match is_plain_steps(raw.text)
-      | true → Place.file { path = InDeliverable { path = RepoPath { steps = raw.text } } }
-      | false → none
-    )
+    match (role = role_page, is_plain_steps(raw.text))
+    | (true, _) → Place.heading { text = raw }
+    | (_, true) → Place.file { path = InDeliverable { path = RepoPath { steps = raw.text } } }
+    | _ → none
   )
 
-pub opaque record Link { inner: LinkShape }
-  pub op role(self) → TieRole = link_shape_role(self.inner)
-  pub op holds_node(self) → bool = self.role() ∈ { role_carries, role_places }
+record TieKey {
+  node: NodeKey?,
+  role: TieRole,
+  target: (NodeKey, Place?)?,
+  item: Cell?
+} where is_a_tie(node, role, target, item)
 
-pub opaque record Stamp { look: Look[ShortHash, ShortHash] }
+fn is_a_tie(node: NodeKey?, role: TieRole, target: (NodeKey, Place?)?, item: Cell?) → bool = (
+  match (role.inner, target)
+  | (RoleKind.none, (_, Place.file { etc })) → node = none ∧ item ≠ none
+  | (RoleKind.none, (_, Place.heading { etc })) → false
+  | (RoleKind.none, _) → node ≠ none ∧ item = none
+  | (RoleKind.page, (_, Place.heading { etc })) → node ≠ none ∧ item = none
+  | (RoleKind.page, _) → false
+  | (_, (_, Place.file { etc })) → node ≠ none
+  | _ → false
+)
+
+fn code_at(key: TieKey) → CodeAt? = (
+  match key.target
+  | (@deliverable, Place.file { @path }) → CodeAt {
+    file = FileAt { deliverable, path },
+    item = key.item
+  }
+  | _ → none
+)
+
+pub enum Recorder = host | worker
+record Said { by: Recorder, reason: Cell? }
+
+pub opaque record Link { kind: TieRole, target: (NodeKey, Place?)?, item: Cell? }
+  pub op role(self) → TieRole = self.kind
+  pub op holds_node(self) → bool = self.kind ∈ { role_carries, role_places }
+
+fn link_of(key: TieKey) → Link = Link { kind = key.role, target = key.target, item = key.item }
+
+pub opaque record LinkFault { wrong: Misfit }
+enum Misfit = target | shape
+
+fn misfit_of(node: NodeKey?, role: TieRole, target: (NodeKey, Place?)?, item: Cell?) → Misfit = (
+  match (node, role.inner)
+  | (none, RoleKind.none) when item ≠ none → Misfit.target
+  | (none, _) → Misfit.shape
+  | (_, { RoleKind.none, RoleKind.page }) → Misfit.shape
+  | _ → (match target | none → Misfit.shape | _ → Misfit.target)
+)
+
+pub opaque record Tie { key: TieKey, said: Said }
   provides Word
-    op word = this.look.node.hex ++ "." ++ this.look.code.hex
-
-pub opaque record LinkFault { kind: LinkFaultKind }
-
-section ties_rows_and_table
-
-const ties_header: text = "# fair-ties 2"
-
-store.file ties_file {
-  path = "meta/ties.tsv",
-  holds = TiesTable,
-  format = rows,
-  tolerant = true,
-  version = 2
-}
-
-pub opaque record Tie { holder: TieHolder, made_by: Recorder, row_reason: Cell? }
-  provides Word
-    op word = row_text(Held { tie = this, stamp = none })
-  pub op code(
-    node: NodeKey,
-    role: CodeRole,
-    at: CodeAt,
-    recorder: Recorder,
-    reason: Cell?
-  ) → Tie = make_node_tie(node, LinkShape.code { role, at }, recorder, reason)
-  pub op verifies(
-    node: NodeKey,
-    at: CodeAt,
-    recorder: Recorder,
-    reason: Cell?
-  ) → Tie = make_node_tie(node, LinkShape.verifies { at }, recorder, reason)
+    op word = line_of(row_cells(this.key, Held { tie = this.said, stamp = none }))
   pub op `of`(
     node: NodeKey?,
     role: TieRole,
@@ -106,537 +101,173 @@ pub opaque record Tie { holder: TieHolder, made_by: Recorder, row_reason: Cell? 
     item: Cell?,
     recorder: Recorder,
     reason: Cell?
-  ) → Result[Tie, LinkFault] = tie_of_parts(node, role, target, item, recorder, reason)
-  pub op node(self) → NodeKey? = match self.holder | TieHolder.node { @key, etc } → key | _ → none
-  pub op role(self) → TieRole = (
-    match self.holder | TieHolder.node { @link, etc } → link.role() | _ → role_none
+  ) → Result[Tie, LinkFault] = (
+    match is_a_tie(node, role, target, item)
+    | true → Result.ok {
+      value = Tie {
+        key = TieKey { node, role, target, item },
+        said = Said { by = recorder, reason }
+      }
+    }
+    | false → Result.err { error = LinkFault { wrong = misfit_of(node, role, target, item) } }
   )
-  pub op file(self) → FileAt? = (
-    match self.holder
-    | TieHolder.nothing { @file, etc } → file
-    | TieHolder.node { @link, etc } → (
-      match link.inner
-      | LinkShape.code { @at, etc } → at.file
-      | LinkShape.verifies { @at } → at.file
-      | _ → none
-    )
+  pub op code(
+    node: NodeKey,
+    role: CodeRole,
+    at: CodeAt,
+    recorder: Recorder,
+    reason: Cell?
+  ) → Tie = tie_to_code(node, TieRole.code(role), at, Said { by = recorder, reason })
+  pub op verifies(node: NodeKey, at: CodeAt, recorder: Recorder, reason: Cell?) → Tie = tie_to_code(
+    node,
+    role_verifies,
+    at,
+    Said { by = recorder, reason }
   )
-  pub op item(self) → Cell? = (
-    match self.holder
-    | TieHolder.nothing { @item, etc } → item
-    | TieHolder.node { @link, etc } → (
-      match link.inner
-      | LinkShape.code { @at, etc } → at.item
-      | LinkShape.verifies { @at } → at.item
-      | _ → none
-    )
-  )
+  pub op node(self) → NodeKey? = self.key.node
+  pub op role(self) → TieRole = self.key.role
+  pub op file(self) → FileAt? = match code_at(self.key) | none → none | @at → at.file
+  pub op item(self) → Cell? = self.key.item
   pub op node_link(self) → (NodeKey, Link)? = (
-    match self.holder | TieHolder.node { @key, @link } → (key, link) | _ → none
+    match self.key.node | none → none | @node → (node, link_of(self.key))
   )
   pub op node_code_at(self, file: InDeliverable) → (NodeKey, Cell?)? = (
-    match self.holder
-    | TieHolder.node { @key, @link } → (
-      match link.inner
-      | LinkShape.code { @at, etc } when at.file.path = file → (key, at.item)
-      | _ → none
+    match (self.key.node, self.key.role.inner, self.file())
+    | (@node, RoleKind.code { etc }, @at) when node ≠ none ∧ at ≠ none ∧ at.path = file → (
+      node,
+      self.key.item
     )
     | _ → none
   )
-  pub op is_of(self, deliverable: NodeKey) → bool = tie_deliverable(self) = deliverable
-  pub op row_key(self) → RowKey = RowKey { text = link_text(self), has_newline = false }
-  pub op recorder(self) → Recorder = self.made_by
-  pub op reason(self) → Cell? = self.row_reason
+  pub op is_of(self, deliverable: NodeKey) → bool = (
+    match self.key.target | none → false | (@owner, _) → owner = deliverable
+  )
+  pub op row_key(self) → RowKey = RowKey {
+    text = line_of(link_cells(self.key)),
+    has_newline = false
+  }
+  pub op recorder(self) → Recorder = self.said.by
+  pub op reason(self) → Cell? = self.said.reason
   pub op test_reason(self) → TestReason? = (
-    match self.row_reason
-    | @cell when cell ≠ none ∧ self.role().tests() → TestReason.parse(cell.text)
+    match self.said.reason
+    | @cell when cell ≠ none ∧ self.key.role = role_tests → TestReason.parse(cell.text)
     | _ → none
   )
   pub op test_statements(self) → Result[list[text], UnreadNames] = (
-    match self.role().tests()
-    | false → Result.ok { value = [] }
-    | true → (
-      match self.row_reason
-      | none → Result.err { error = UnreadNames { kind = UnreadNamesKind.untagged } }
-      | @cell → parse_statement_names(cell.text)
-    )
+    match (self.key.role = role_tests, self.said.reason)
+    | (false, _) → Result.ok { value = [] }
+    | (_, @cell) when cell ≠ none → statements_named(cell.text)
+    | _ → Result.err { error = UnreadNames { kind = UnreadNamesKind.untagged } }
   )
+
+fn tie_to_code(node: NodeKey, role: TieRole, at: CodeAt, said: Said) → Tie ∈ Tie where (
+  self.key.node = node ∧ self.key.role = role ∧ code_at(self.key) = at ∧ self.said = said
+)
+
+section the_table
+
+pub opaque record Stamp { look: Look[ShortHash, ShortHash] }
+  provides Word
+    op word = stamp_word(this)
+
+type Rows = map[TieKey, Held[Said, Stamp?]]
+
+fn is_stamped(key: TieKey) → bool = key.node ≠ none ∧ key.role ∈ { role_carries, role_tests }
+
+fn ties_in(rows: Rows) → set[Tie] = (
+  each row ∈ sets.entries(rows) · Tie { key = row.0, said = row.1.tie }
+)
+
+fn laid(under: Rows, top: Rows, keys: set[TieKey]) → Rows ∈ Rows where (
+  ∀ key ∈ TieKey
+  · lookup(self, key) = (match key ∈ keys | true → lookup(top, key) | false → lookup(under, key))
+)
 
 pub interface TieRows
   op rows() → set[Tie]
   op of_node(NodeKey) → set[(Tie, Link)]
   op pages_of(NodeKey) → set[(NodeKey, Cell)]
 
+fn links_of(rows: Rows, node: NodeKey) → set[(Tie, Link)] = (
+  each tie ∈ ties_in(rows) where tie.key.node = node · (tie, link_of(tie.key))
+)
+
 pub opaque record TiesTable { entries: Rows, unread: list[UnreadRow] }
   via cost.table
   provides TieRows
-    op rows = each row ∈ rows_of(this.entries) · row.tie
-    op of_node = table_of_node(rows_of(this.entries), input)
-    op pages_of = table_pages_of(rows_of(this.entries), input)
-  pub op read(raw: text) → Result[TiesTable, Unresolved] = parse_ties(raw)
+    op rows = ties_in(this.entries)
+    op of_node = links_of(this.entries, input)
+    op pages_of = pages_in(sets.keys(this.entries), input)
+  pub op read(raw: text) → Result[TiesTable, Unresolved] = table_read(raw)
   pub op print(self) → text = table_text(self)
-  pub op merged(self, base: TiesTable, theirs: TiesTable) → TiesMerged
+  pub op whole(self) → Result[TiesTable, Unresolved] = (
+    match self.unread
+    | [] → Result.ok { value = self }
+    | _ → Result.err { error = Unresolved { why = Unread.row } }
+  )
+  pub op merged(self, base: TiesTable, theirs: TiesTable) → TiesMerged = merge_of(
+    base.entries,
+    self,
+    theirs.entries
+  )
     via cost.uses {
       n = (
-        length(rows_of(self.entries))
-        + length(rows_of(base.entries))
-        + length(rows_of(theirs.entries))
+        length(sets.keys(self.entries))
+        + length(sets.keys(base.entries))
+        + length(sets.keys(theirs.entries))
       )
     }
     via cost.budget { all = true }
-    rule merged_matches_three_way must then merge_tables_matches(self, base, theirs, result)
-  pub op whole(self) → Result[TiesTable, Unresolved] = (
-    match nth(self.unread, 0)
-    | none → Result.ok { value = self }
-    | @first → Result.err {
-      error = Unresolved { reason = Unread.row { line = first.line, why = first.why } }
-    }
-  )
   pub op design_notes(self) → set[(NodeKey, Link)] = sets.union_all(
-    each row ∈ rows_of(self.entries)
-    · (
-      match row.tie.node_link()
-      | (@key, @link) when link.role() ≠ role_page → { (key, link) }
-      | _ → {}
+    each tie ∈ self.rows()
+    · match tie.node_link() | @link when link ≠ none ∧ tie.key.role ≠ role_page → { link } | _ → {}
+  )
+  pub op first_code_in(self, node: NodeKey, roles: list[CodeRole]) → CodeAt? = first(
+    flatten(
+      each role ∈ roles
+      · (
+        each key ∈ in_key_order(sets.keys(self.entries))
+        where key.node = node ∧ key.role = TieRole.code(role)
+        · code_at(key)
+      )
     )
   )
-  pub op first_code_in(self, node: NodeKey, roles: list[CodeRole]) → CodeAt? = first_code_in_rows(
-    rows_in_order(self.entries),
-    node,
-    roles
-  )
-  pub op test_tie_counts(self) → TestTieCounts = table_test_tie_counts(rows_of(self.entries))
+  pub op test_tie_counts(self) → TestTieCounts = tests_counted(self.rows())
 
-pub opaque record TiesEdit { added_rows: Rows, removed_rows: Rows, stamped_rows: Rows } where (
-  sets.disjoint(sets.keys(added_rows), sets.keys(stamped_rows))
-  ∧ sets.disjoint(sets.keys(removed_rows), sets.keys(added_rows) ∪ sets.keys(stamped_rows))
-)
-  via cost.table
-  pub op new() → TiesEdit = TiesEdit { added_rows = {}, removed_rows = {}, stamped_rows = {} }
-  pub op between(prior: TiesTable, after: TiesTable) → TiesEdit = edit_between(prior, after)
-    via cost.budget { within = TiesTable }
-  pub op is_empty(self) → bool = edit_keys(self) = {}
-  pub op removed(self) → set[Tie] = each row ∈ rows_of(self.removed_rows) · row.tie
-  pub op written(self) → set[Tie] = each row ∈ rows_of(self.added_rows) · row.tie
+section an_edit
+
+pub opaque record TiesEdit { was: Rows, now: Rows }
+  pub op new() → TiesEdit = TiesEdit { was = {}, now = {} }
+  pub op between(prior: TiesTable, after: TiesTable) → TiesEdit = only_changed(
+    prior.entries,
+    after.entries
+  )
+  pub op is_empty(self) → bool = self.was = self.now
+  pub op removed(self) → set[Tie] = (
+    each tie ∈ ties_in(self.was) where tie.key ∉ sets.keys(self.now) · tie
+  )
+  pub op written(self) → set[Tie] = ties_in(self.now) ∖ ties_in(self.was)
   pub op rows(self) → set[Tie] = self.removed() ∪ self.written()
   pub op nodes(self) → set[NodeKey] = sets.union_all(
-    each tie ∈ self.rows() · match tie.node() | none → {} | @key → { key }
+    each tie ∈ self.rows() · match tie.key.node | none → {} | @node → { node }
   )
     via restrict { callers = { "hosting.layers.host_layer_model" } }
-  pub op within(self, keep: set[Tie]) → TiesEdit = TiesEdit {
-    added_rows = only(self.added_rows, keys_tied(self.added_rows, keep)),
-    removed_rows = only(self.removed_rows, keys_tied(self.removed_rows, keep)),
-    stamped_rows = only(self.stamped_rows, keys_tied(self.stamped_rows, keep))
-  }
+  pub op within(self, keep: set[Tie]) → TiesEdit = cut_to(
+    self,
+    each tie ∈ keep where tie ∈ ties_in(self.now) ∪ self.removed() · tie.key
+  )
     via restrict { callers = { "hosting.layers.host_layer_model" } }
 
-pub enum MergeSide = ours | theirs
-pub opaque record MarkedTable { text: text }
-  pub op print(self) → text = self.text
+fn cut_to(edit: TiesEdit, keys: set[TieKey]) → TiesEdit = TiesEdit {
+  was = laid({}, edit.was, keys),
+  now = laid({}, edit.now, keys)
+}
 
-pub opaque record TiesMeeting {
-  merged: TiesTable,
-  theirs: TiesEdit,
-  in_conflict: set[TieKey],
-  groups: set[set[TieKey]]
-} where (
-  in_conflict ≠ {}
-  ∧ sets.union_all(groups) = in_conflict
-  ∧ {} ∉ groups
-  ∧ edit_keys(theirs) ⊆ in_conflict
+fn only_changed(was: Rows, now: Rows) → TiesEdit = cut_to(
+  TiesEdit { was, now },
+  each key ∈ sets.keys(was) ∪ sets.keys(now) where lookup(was, key) ≠ lookup(now, key) · key
 )
-  pub op rows(self) → TiesEdit = self.theirs
-  pub op standing(self, side: MergeSide) → TiesTable = meeting_standing(self, side)
-  pub op marked(self, ours_label: Cell?, theirs_label: Cell?) → MarkedTable
-    rule marked_formats_conflicts must then (
-      result.text
-      = file_text(marked_file(self, label(ours_label, "ours"), label(theirs_label, "theirs")))
-    )
 
-pub enum TiesMerged = same | rows { table: TiesTable } | met { meeting: TiesMeeting }
-  via must_use
-  pub op standing(self, side: MergeSide) → TiesTable?
-    | TiesMerged.same, _ → none
-    | TiesMerged.rows { @table }, _ → table
-    | TiesMerged.met { @meeting }, @picked → meeting.standing(picked)
+section what_a_check_says
 
-pub opaque record Unresolved { reason: Unread }
-
-section ties_confirmations
-
-const confirmed_header: text = "# fair-confirmed 1"
-
-store.file confirmed_file {
-  path = "meta/confirmed.tsv",
-  holds = ConfirmedTable,
-  format = rows,
-  version = 1
-}
-
-pub record TiedItem { node: NodeKey, file: FileAt, item: Cell }
-  pub op `of`(tie: Tie) → TiedItem? = tied_item_of(tie)
-
-enum ConfirmedOf = tied_item { tied: TiedItem } | whole_node { node: NodeKey }
-
-pub opaque record ConfirmedTable { rows: map[ConfirmedOf, ShortHash] }
-  pub op read(raw: text) → Result[ConfirmedTable, Unresolved] = parse_confirmed(raw)
-  pub op print(self) → text = confirmed_text(self)
-  pub op get(self, tied: TiedItem) → ShortHash? = lookup(self.rows, ConfirmedOf.tied_item { tied })
-  pub op `record`(self, tied: TiedItem, hash: ShortHash) writes self.rows
-    rule record_keeps_the_newer_hash must then confirmed_as(
-      self.rows,
-      self.rows',
-      ConfirmedOf.tied_item { tied },
-      hash
-    )
-  pub op looked(self, node: NodeKey) → ShortHash? = lookup(
-    self.rows,
-    ConfirmedOf.whole_node { node }
-  )
-  pub op look(self, node: NodeKey, seen: ShortHash) writes self.rows
-    rule look_keeps_the_newer_hash must then confirmed_as(
-      self.rows,
-      self.rows',
-      ConfirmedOf.whole_node { node },
-      seen
-    )
-  pub op merged(self, base: ConfirmedTable, theirs: ConfirmedTable) → (ConfirmedTable, set[NodeKey])
-    rule merged_drops_only_what_both_sides_changed_apart must then (
-      match result
-      | (@table, @dropped) → merge_confirmed_matches(self, base, theirs, table, dropped)
-    )
-  pub op retain_tied(self, ties: TieRows) writes self.rows
-    rule retain_tied_drops_exactly_the_untied must then (
-      (
-        ∀ tied ∈ TiedItem
-        · (
-          match (∃ tie ∈ ties.rows() · TiedItem.of(tie) = tied)
-          | true → stays(self.rows, self.rows', ConfirmedOf.tied_item { tied })
-          | false → lookup(self.rows', ConfirmedOf.tied_item { tied }) = none
-        )
-      )
-      ∧ (∀ node ∈ NodeKey · stays(self.rows, self.rows', ConfirmedOf.whole_node { node }))
-    )
-  pub op retain_nodes(self, nodes: map[NodeKey, TiedNode]) writes self.rows
-    rule retain_nodes_drops_exactly_the_gone must then (
-      (
-        ∀ node ∈ NodeKey
-        · (
-          match node ∈ sets.keys(nodes)
-          | true → stays(self.rows, self.rows', ConfirmedOf.whole_node { node })
-          | false → lookup(self.rows', ConfirmedOf.whole_node { node }) = none
-        )
-      )
-      ∧ (∀ tied ∈ TiedItem · stays(self.rows, self.rows', ConfirmedOf.tied_item { tied }))
-    )
-
-section ties_revision_and_resolution
-
-pub opaque record TiedParts {
-  table: TiesTable,
-  nodes: map[NodeKey, TiedNode],
-  deliverables: list[CodeDeliverable],
-  pages: map[NodeKey, RepoPath],
-  folders: map[NodeKey, RepoDir] = {},
-  unplaced: set[NodeKey],
-  files: map[RepoPath, RevFileState]
-}
-  pub op new(
-    table: TiesTable,
-    code: CodeFiles,
-    nodes: map[NodeKey, TiedNode],
-    deliverables: list[CodeDeliverable],
-    pages: map[NodeKey, RepoPath],
-    unplaced: set[NodeKey]
-  ) → TiedParts = TiedParts { table, nodes, deliverables, pages, unplaced, files = states_of(code) }
-    via restrict { callers = { "repository.project" } }
-  pub op with_folders(self, folders: map[NodeKey, RepoDir]) → TiedParts = TiedParts {
-    ...self,
-    folders = folders
-  }
-
-pub opaque record Fallen { why: Absent }
-pub opaque record CodeFacts { inner: CodeFactsKind }
-
-pub opaque record ResolvedRow {
-  row_tie: Tie,
-  row_path: RepoPath?,
-  row_stamp: Stamp?,
-  outcome: Result[StandingCode?, Fallen],
-  node_fold: ShortHash?,
-  line: Pos?
-}
-  pub op tie(self) → Tie = self.row_tie
-  pub op fallen(self) → Fallen? = match self.outcome | Result.err { @error } → error | _ → none
-  pub op is_gone(self) → bool = is_reportable_fallen(self)
-  pub op stamp(self) → Stamp? = self.row_stamp
-  pub op path(self) → RepoPath? = self.row_path
-  pub op code_path(self) → RepoPath? = (
-    match self.row_tie.role().verifies()
-    | true → none
-    | false → (match self.row_tie.file() | none → none | _ → self.row_path)
-  )
-  pub op lags(self) → bool = (
-    is_stamped_role(self.row_tie)
-    ∧ self.hash() ≠ none
-    ∧ self.node_fold ≠ none
-    ∧ node_moved_on(look_of(self.row_stamp), self.node_fold)
-  )
-  pub op shown_in(self, file: ReadFile?) → bool = resolved_shown_in(self, file)
-  pub op shows_carry_in(self, file: ReadFile?) → bool = (
-    self.row_tie.role() = role_carries ∧ self.shown_in(file)
-  )
-  pub op hash(self) → ShortHash? = (
-    match self.outcome
-    | Result.ok { @value } → (
-      match value | @facts when facts ≠ none → code_facts_hash(facts) | _ → none
-    )
-    | _ → none
-  )
-  pub op item(self) → ReadItem? = (
-    match self.outcome
-    | Result.ok { value = @facts } when facts ≠ none → (
-      match facts | StandingCode.item { @item, etc } → item | _ → none
-    )
-    | _ → none
-  )
-  pub op facts(self) → CodeFacts? = resolved_facts(self)
-
-pub opaque record TiesAt {
-  entries: list[ResolvedRow],
-  deliverables: list[CodeDeliverable],
-  unread: list[UnreadRow],
-  folds: map[NodeKey, ShortHash],
-  files: map[RepoPath, RevFileState]
-}
-  via cost.table
-  pub op read(parts: TiedParts) → Result[TiesAt, Failure] = ties_at(parts)
-    via cost.uses { n = length(rows_of(parts.table.entries)) + length(sets.keys(parts.nodes)) }
-    via cost.budget { all = true }
-  pub op read_where(parts: TiedParts, asked: set[Tie]) → Result[TiesAt, Failure]
-    rule r_a_row_asked_alone_stands_as_it_does_among_all must then (
-      match (result, TiesAt.read(parts))
-      | (Result.ok { value = @some }, Result.ok { value = @all }) → (
-        some.folds = all.folds
-        ∧ (∀ row ∈ some.entries · row ∈ all.entries ∧ row.row_tie ∈ asked)
-        ∧ (∀ row ∈ all.entries · row.row_tie ∈ asked ⇒ row ∈ some.entries)
-      )
-      | _ → true
-    )
-  pub op fold(self, node: NodeKey) → ShortHash? = lookup(self.folds, node)
-  pub op agreement_input(self, node: NodeKey) → ShortHash? = agreement_of(
-    self.fold(node),
-    each row ∈ self.of_node(node) where is_stamped_role(row.row_tie) · row
-  )
-  pub op unshown(self, deliverable: NodeKey, file: InDeliverable) → set[NodeKey] = sets.union_all(
-    each row ∈ sets.set_of(self.of_deliverable(deliverable))
-    where row.lags()
-    · (
-      match row.row_tie.node_code_at(file)
-      | none → {}
-      | (@node, _) → (
-        match (
-          row.row_tie.role().tests()
-          ∧ (
-            ∃ other ∈ self.of_node(node)
-            · other.row_stamp ≠ none ∧ other.hash() ≠ none ∧ ¬ other.lags()
-          )
-        )
-        | true → {}
-        | false → { node }
-      )
-    )
-  )
-  pub op code_shown(self, node: NodeKey) → ShortHash? = code_shown_by(self.of_node(node))
-  pub op of_deliverable(self, deliverable: NodeKey) → list[ResolvedRow] = (
-    each row ∈ self.entries where row.row_tie.is_of(deliverable) · row
-  )
-  pub op pages_of(self, page: NodeKey) → set[(NodeKey, Cell)] = table_pages_of(
-    each row ∈ sets.set_of(self.entries) · Row { tie = row.row_tie, stamp = row.row_stamp },
-    page
-  )
-  pub op verifies_of(self, deliverable: NodeKey) → list[ResolvedRow] = (
-    each row ∈ self.entries
-    where row.row_tie.is_of(deliverable) ∧ row.row_tie.role().verifies()
-    · row
-  )
-  pub op fallen_carries_same_member(
-    self,
-    node: NodeKey,
-    deliverable: NodeKey,
-    symbol: Symbol
-  ) → list[Tie] = (
-    each row ∈ self.entries
-    where (
-      row.fallen() ≠ none
-      ∧ row.row_tie.node() = node
-      ∧ row.row_tie.role() = role_carries
-      ∧ row.row_tie.is_of(deliverable)
-      ∧ names_the_member(row.row_tie.item(), symbol)
-    )
-    · row.row_tie
-  )
-  pub op of_node(self, node: NodeKey) → list[ResolvedRow] = (
-    each row ∈ self.entries where row.row_tie.node() = node · row
-  )
-  pub op code_paths_of(self, node: NodeKey) → list[RepoPath] = code_paths(self.of_node(node))
-  pub op nodes_at(self, path: RepoPath) → set[NodeKey] = sets.union_all(
-    each row ∈ sets.set_of(self.entries)
-    where row.row_tie.file() ≠ none ∧ row.row_path = path
-    · match row.row_tie.node() | none → {} | @key → { key }
-  )
-  pub op of_item(self, key: ItemKey) → list[ResolvedRow] = (
-    each row ∈ self.entries where row_matches_item(row, key) · row
-  )
-  pub op ties_item(self, key: ItemKey) → bool = self.of_item(key) ≠ []
-  pub op of_code(self, target: CodeAt) → list[ResolvedRow] = at_of_code(self, target)
-  pub op findings(self) → list[StatedFinding] = findings_of(self.unread, self.entries)
-
-section ties_editing_and_follow
-
-pub const heading_follow_rule: text = "starts with the old heading, or changes at most a third of it"
-
-pub opaque record TiesEditing { revision: TiedParts, edit: TiesEdit } where (
-  editing_delta_valid(revision.table.entries, edit)
-  ∧ unlined(written_rows(edit)) = written_rows(edit)
-)
-  via cost.table
-  provides TieRows
-    op rows = each row ∈ rows_of(editing_rows(this.revision.table.entries, this.edit)) · row.tie
-    op of_node = table_of_node(rows_of(editing_rows(this.revision.table.entries, this.edit)), input)
-    op pages_of = table_pages_of(
-      rows_of(editing_rows(this.revision.table.entries, this.edit)),
-      input
-    )
-  pub op `over`(revision: TiedParts) → TiesEditing = TiesEditing {
-    revision = revision,
-    edit = TiesEdit.new()
-  }
-    via cost.budget
-  pub op tie(self, tie: Tie) → Result[Fallen?, Failure] writes self.edit
-    rule tie_applies_resolution must then tie_step_matches(
-      tie_stands(self.revision, tie),
-      editing_rows(self.revision.table.entries, self.edit),
-      tie,
-      editing_rows(self.revision.table.entries, self.edit'),
-      result
-    )
-  pub op tie_ahead(self, tie: Tie) → Result[Fallen?, Failure] writes self.edit
-    rule tie_ahead_validates_or_resolves must then tie_step_matches(
-      tie_ahead_stands(self.revision, tie),
-      editing_rows(self.revision.table.entries, self.edit),
-      tie,
-      editing_rows(self.revision.table.entries, self.edit'),
-      result
-    )
-  pub op untie(self, tie: Tie) → bool writes self.edit
-    rule untie_removes_matching_row must then untie_step_matches(
-      editing_rows(self.revision.table.entries, self.edit),
-      tie,
-      editing_rows(self.revision.table.entries, self.edit'),
-      result
-    )
-  pub op move_rows(self, moves: Moves) → Failure? writes self.edit
-    via cost.uses {
-      n = (
-        length(rows_of(self.revision.table.entries))
-        + length(sets.keys(self.edit.added_rows))
-        + length(moves.moved)
-      )
-    }
-    via cost.budget { all = true }
-    rule move_rows_applies_fixpoint must then move_step_matches(
-      self.revision,
-      editing_rows(self.revision.table.entries, self.edit),
-      moves,
-      editing_rows(self.revision.table.entries, self.edit'),
-      result
-    )
-  pub op restamp(self, agreed: map[NodeKey, ShortHash]) → Result[bool, Failure] writes self.edit
-    via cost.uses {
-      n = (
-        length(rows_of(self.revision.table.entries))
-        + length(sets.keys(self.edit.added_rows))
-        + length(sets.keys(self.revision.nodes))
-      )
-    }
-    via cost.budget { all = true }
-    rule restamp_updates_standing_stamps must then restamp_step_matches(
-      self.revision,
-      editing_rows(self.revision.table.entries, self.edit),
-      agreed,
-      editing_rows(self.revision.table.entries, self.edit'),
-      result
-    )
-  pub op restamp_same(self, was: map[NodeKey, ShortHash]) → bool writes self.edit
-    via cost.uses {
-      n = (
-        length(rows_of(self.revision.table.entries))
-        + length(sets.keys(self.edit.added_rows))
-        + length(sets.keys(self.revision.nodes))
-      )
-    }
-    via cost.budget { all = true }
-    rule restamp_same_moves_what_was_current must then restamp_same_matches(
-      self.revision.nodes,
-      editing_rows(self.revision.table.entries, self.edit),
-      was,
-      editing_rows(self.revision.table.entries, self.edit'),
-      result
-    )
-  pub op place_pages(
-    self,
-    page: NodeKey,
-    pages: list[(NodeKey, Cell)],
-    headings: list[Cell]?
-  ) → bool writes self.edit
-    rule place_pages_replaces_and_follows must then place_pages_matches(
-      editing_rows(self.revision.table.entries, self.edit),
-      page,
-      pages,
-      headings,
-      editing_rows(self.revision.table.entries, self.edit'),
-      result
-    )
-  pub op table(self) → TiesTable? = (
-    match self.edit.is_empty()
-    | true → none
-    | false → TiesTable {
-      entries = editing_rows(self.revision.table.entries, self.edit),
-      unread = self.revision.table.unread
-    }
-  )
-
-pub opaque record Moves { moved: list[MovedRow], pub asked: list[Tie] } where (
-  sets.distinct(moved) ∧ (∀ left, right ∈ moved · left.was = right.was ⇒ left.now = right.now)
-)
-  pub op empty() → Moves = Moves { moved = [], asked = [] }
-  pub op has_moved(self) → bool = self.moved ≠ []
-  pub op moved_pairs(self) → list[(Tie, Tie)] = each pair ∈ self.moved · (pair.was, pair.now)
-
-pub opaque record CommitSpan {
-  prior: TiedParts,
-  after: TiedParts,
-  renames: list[Rename],
-  changed: list[RepoPath]
-}
-  pub op new(
-    prior: TiedParts,
-    after: TiedParts,
-    renames: list[Rename],
-    changed: list[RepoPath]
-  ) → CommitSpan = CommitSpan { prior, after, renames, changed }
-  pub op follow(self) → Result[Moves, Failure]
-    via cost.uses {
-      n = (
-        length(rows_of(self.after.table.entries))
-        + length(rows_of(self.prior.table.entries))
-        + length(self.changed)
-        + length(self.renames)
-      )
-    }
-    via cost.budget { all = true }
-    rule follow_tracks_moves must then follow_span_matches(self, result)
-    rule follow_tells_moves_in_the_order_of_the_rows must then (
-      match result | Result.ok { @value } → told_in_row_order(value) | _ → true
-    )
+pub enum TiesCode = gone | unread | stale | unconfirmed | misnamed

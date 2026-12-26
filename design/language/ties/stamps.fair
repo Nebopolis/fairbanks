@@ -1,0 +1,180 @@
+# fair
+use std.graph
+use std.sets
+use std.strings
+use language.base { NodeKey, ShortHash, TiedNode, in_text_order, text_hash }
+use language.looks {
+  Look,
+  code_moved_on,
+  is_current,
+  moved_along,
+  node_moved_on,
+  waits_as_a_changed_test
+}
+
+section what_a_node_says
+
+fn stamped_keys(rows: Rows) → set[TieKey] = each key ∈ sets.keys(rows) where is_stamped(key) · key
+
+fn stamped_nodes(rows: Rows) → set[NodeKey] = sets.union_all(
+  each key ∈ stamped_keys(rows) · match key.node | none → {} | @node → { node }
+)
+
+fn untied_inside(nodes: map[NodeKey, TiedNode], rows: Rows, root: NodeKey) → set[NodeKey] = (
+  graph.reach(
+    sets.union_all(
+      each child ∈ sets.keys(nodes) ∖ stamped_nodes(rows)
+      · (
+        match lookup(nodes, child)
+        | @node when node ≠ none ∧ node.within ≠ none → {
+          graph.edge { from = node.within, to = child }
+        }
+        | _ → {}
+      )
+    ),
+    { root }
+  )
+  ∖ { root }
+)
+
+fn fold_of(nodes: map[NodeKey, TiedNode], rows: Rows, node: NodeKey) → ShortHash? = (
+  match (lookup(nodes, node), in_text_order(untied_inside(nodes, rows, node)))
+  | (@own, []) when own ≠ none → own.fingerprint
+  | (@own, @inside) when own ≠ none → text_hash(
+    strings.join(
+      [own.fingerprint.hex]
+      ++ flatten(
+        each key ∈ inside · match lookup(nodes, key) | none → [] | @child → [child.fingerprint.hex]
+      ),
+      " "
+    )
+  )
+  | _ → none
+)
+
+fn fold_at(nodes: map[NodeKey, TiedNode], rows: Rows, key: TieKey) → ShortHash? = (
+  match key.node | @node when node ≠ none ∧ is_stamped(key) → fold_of(nodes, rows, node) | _ → none
+)
+
+section when_a_look_counts_again
+
+fn look_of(stamp: Stamp?) → Look[ShortHash, ShortHash]? = (
+  match stamp | none → none | @saved → saved.look
+)
+
+fn stamp_now(parts: TiedParts, rows: Rows, key: TieKey) → Stamp? = (
+  match (fold_at(parts.nodes, rows, key), hash_of(stands(parts, key)))
+  | (@node, @code) when node ≠ none ∧ code ≠ none → Stamp { look = Look { node, code } }
+  | _ → none
+)
+
+rule r_what_is_stamped_now_is_current must then (
+  ∀ parts ∈ TiedParts
+  · (
+    ∀ key ∈ sets.keys(parts.table.entries)
+    · (
+      match stamp_now(parts, parts.table.entries, key)
+      | none → true
+      | @now → is_current(
+        look_of(now),
+        fold_at(parts.nodes, parts.table.entries, key),
+        hash_of(stands(parts, key))
+      )
+    )
+  )
+)
+
+fn rows_beside(parts: TiedParts, rows: Rows, node: NodeKey?) → set[(TieKey, Held[Said, Stamp?])] = (
+  each row ∈ sets.entries(rows) where row.0.node = node ∧ stamp_now(parts, rows, row.0) ≠ none · row
+)
+
+fn may_look_again(
+  parts: TiedParts,
+  beside: set[(TieKey, Held[Said, Stamp?])],
+  agreed: ShortHash?,
+  fold: ShortHash
+) → bool = (
+  agreed = fold
+  ∨ (∃ row ∈ beside · its_code_changed(parts, row.0, row.1.stamp))
+  ∨ (
+    ∀ row ∈ beside
+    · (
+      ¬ node_moved_on(look_of(row.1.stamp), fold)
+      ∨ (
+        row.0.role = role_tests
+        ∧ (∃ other ∈ beside · other.1.stamp ≠ none ∧ ¬ node_moved_on(look_of(other.1.stamp), fold))
+      )
+    )
+  )
+)
+  rule r_a_changed_node_waits_for_a_look must then (
+    ∀ row ∈ beside
+    · (
+      row.0.role = role_carries ∧ node_moved_on(look_of(row.1.stamp), fold) ∧ result
+      ⇒ agreed = fold ∨ (∃ other ∈ beside · its_code_changed(parts, other.0, other.1.stamp))
+    )
+  )
+
+fn its_code_changed(parts: TiedParts, key: TieKey, stamp: Stamp?) → bool = (
+  match hash_of(stands(parts, key))
+  | @now when now ≠ none ∧ key.role = role_carries → code_moved_on(look_of(stamp), now)
+  | _ → false
+)
+
+fn rows_stamped(parts: TiedParts, rows: Rows, agreed: map[NodeKey, ShortHash]) → Rows ∈ Rows where (
+  ∀ key ∈ TieKey · lookup(self, key) = stamped_again(parts, rows, agreed, key)
+)
+
+fn stamped_again(parts: TiedParts, rows: Rows, agreed: map[NodeKey, ShortHash], key: TieKey) → Held[
+  Said,
+  Stamp?
+]? = (
+  match (lookup(rows, key), stamp_now(parts, rows, key))
+  | (@held, @now) when (
+    held ≠ none
+    ∧ now ≠ none
+    ∧ ¬ waits_as_a_changed_test(key.role = role_tests, look_of(held.stamp), now.look.code)
+    ∧ may_look_again(
+      parts,
+      rows_beside(parts, rows, key.node),
+      lookup(agreed, key.node),
+      now.look.node
+    )
+  ) → Held { tie = held.tie, stamp = now }
+  | (@held, _) → held
+)
+
+fn stamps_moved_along(
+  nodes: map[NodeKey, TiedNode],
+  same: map[NodeKey, ShortHash],
+  rows: Rows
+) → Rows ∈ Rows where ∀ key ∈ TieKey · lookup(self, key) = stamp_moved_along(nodes, same, rows, key)
+
+fn stamp_moved_along(
+  nodes: map[NodeKey, TiedNode],
+  same: map[NodeKey, ShortHash],
+  rows: Rows,
+  key: TieKey
+) → Held[Said, Stamp?]? = (
+  match (lookup(rows, key), fold_at(as_before(nodes, same), rows, key), fold_at(nodes, rows, key))
+  | (@held, @was, @now) when held ≠ none ∧ held.stamp ≠ none ∧ was ≠ none ∧ now ≠ none → Held {
+    tie = held.tie,
+    stamp = match moved_along(held.stamp.look, was, now) | none → none | @look → Stamp { look }
+  }
+  | (@held, _, _) → held
+)
+
+fn as_before(nodes: map[NodeKey, TiedNode], same: map[NodeKey, ShortHash]) → map[
+  NodeKey,
+  TiedNode
+] ∈ map[NodeKey, TiedNode] where (
+  ∀ key ∈ NodeKey
+  · (
+    lookup(self, key)
+    = (
+      match (lookup(nodes, key), lookup(same, key))
+      | (@node, @was) when node ≠ none ∧ was ≠ none → TiedNode { ...node, fingerprint = was }
+      | (@node, _) → node
+    )
+  )
+)

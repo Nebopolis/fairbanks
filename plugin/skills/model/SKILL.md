@@ -171,24 +171,32 @@ A repository with no design gets one from this: a folder named after the subject
 
 A design can check clean and still say little. Its rules repeat the lines they read, and only somebody who knows the code can follow it. Rework one folder at a time, on a branch that no host works on. The code stays as it is.
 
-Run `fairbanks design poke design FOLDER` before you change anything, and keep its output. It lists the small changes that no rule notices, and it is what you compare with at the end. Give a folder that already reads well to the four readers below first, and rework it from what they find.
+Count the folder's lines and rules before you change anything, and run `fairbanks design poke design FOLDER`, which lists the small changes that no rule notices. Keep both: they are what you compare with at the end. A rework makes a folder smaller. Readers name what is missing, so a rework that only answers them makes it grow. When your text is not clearly shorter than the old one, you are editing the old one.
+
+Write new files. Take the old ones as a list of facts, and go through that list when the new text stands: each fact is in it, follows from it, or is dropped for a reason. Give a folder that already reads well to the readers below first, and change only what they find.
 
 1. **Write the story first**, before you read the folder again: who takes part, what each knows, what is promised, what is taken on trust. It is one small machine with types of its own, and it imports nothing of the folder. What an operation does to one thing is a function there that the folder uses too, so the two cannot drift apart. Where an operation is a step of a machine, state both by one function: what it answered, and what the thing says before and after. `via step_of` alone holds the operation's answer to nothing.
-2. **Go down one layer at a time.** `fairbanks design walk design FOLDER` prints the layers. Give each operation one function that decides for one thing, with a body wherever the answer can be worked out. A function with no body promises all that somebody could get wrong.
+2. **Go down one layer at a time.** `fairbanks design walk design FOLDER` prints the layers. Give each operation one function that decides for one thing, with a body wherever the answer can be worked out. A function with no body promises all that somebody could get wrong. These make a text short and keep it exact:
+   - An operation says what it leaves: `self.rows' = laid(self.rows, new, keys)`. A second function that tests whether a result is right says everything twice.
+   - Two operations that decide the same thing call one function for it.
+   - A reader is the inverse of the writer: `self = row ⇔ says(cells, row)`. Say how a thing is written once.
+   - A law over a whole list is stated of the step that takes one element, under the function that takes them all.
+   - A record holds what is true of the thing. What a program keeps to be quick, such as an index or a line number, is not in it.
 3. **Take the records of the folder that owns them.** A copy of another folder's fields is tied to nothing.
 4. **State each trust once**, as the contract of a function the outside gives, with `via fact` and a source a reader can check. Name whose word it is. Try each on the real thing with a test you throw away, odd cases included: a trust that is false makes every rule on it worth nothing, and the check cannot tell.
-5. **Cut what repeats.** A rule that gives back one case of one definition goes, and its test is tied to the definition. Export the operations and what another folder may count on, and nothing of how it is done.
+5. **Cut what repeats.** A rule says what follows from several definitions together. One that gives back a case of one definition goes, and its test is tied to the definition. Export the operations and what another folder may count on, and nothing of how it is done.
 6. **Keep the ties with each edit.** `fairbanks design same design` names the code that lost its last tie. `ties.misnamed` names the reasons of tests that speak of a statement you renamed. A tie stands where a change of one side means a look at the other.
 7. **When a rule takes minutes**, it unfolds more than it speaks of. State it of the function that decides, with what that function looks up as its parameters.
 
-Then have it read by four fresh agents at the same time. Each gets the paths it may read, the one question, and nothing of what you think:
+Then have it read by fresh agents at the same time. Each gets the paths it may read, the one question, and nothing of what you think:
 
 | Reader | Gets | Is asked |
 |---|---|---|
 | Blind | the copy that `fairbanks design blind design OUT` writes | What is this for, who takes part, what is promised and trusted? What did you have to guess, and in which order did it make sense? |
 | `fairbanks:questioner` | the design, and in three sentences who uses the thing | Who can be let down, by what comes late, twice or never? |
 | Lazy builder | the design | Write the laziest wrong implementation that every contract and rule accepts. Which rule only repeats a line? |
-| Tie | one part of the folder and its tied code | What does the code decide that no node says? Which tie gives no reason to look? |
+| Comparer | the design and its tied code | Which statement is false of the code? For each: the input, what the design says, what the code does. What does the code promise that no node says? |
+| Tie | one part of the folder and its ties | Which tie gives no reason to look? |
 
 Check each finding yourself before you act on it. Then it goes one of four ways, and you write down which:
 
@@ -197,7 +205,9 @@ Check each finding yourself before you act on it. Then it goes one of four ways,
 - The code made a choice that nobody stated: tell the owner.
 - It stays as it is, with the reason.
 
-Findings that repeat have one cause. Look for that. Run `fairbanks design poke design FOLDER` after the round, and give the next round to new readers. The folder is finished when a round changes nothing.
+The comparer matters most after a rewrite. A shorter text that checks clean can still say what the code does not do, and nothing else notices.
+
+Findings that repeat have one cause. Look for that. Run `fairbanks design poke design FOLDER` after the round, and give the next round to new readers. An unnoticed change of a definition is no fault by itself: where the design makes a choice, such as a limit or a word in a file, only the code can contradict it, and its tie and its test hold it. Look at the unnoticed changes in what an algorithm decides. The folder is finished when a round finds no false statement and lets no wrong program in, and what is left is a choice you can give a reason for.
 
 A folder that has been through this stays so when each later edit answers for itself. Before an edit of a design lands, run `fairbanks design poke design --changed`. It tries only what the edit can have left unnoticed since your branch forked, and lists what went noticed before. For each line it lists, add the rule that is missing, or say why nobody counts on it.
 
