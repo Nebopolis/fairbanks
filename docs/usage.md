@@ -241,7 +241,7 @@ When git has already left a conflict of lines, run `fairbanks merge setup` and t
 
 ```console
 $ fairbanks design verify design --traces verify/traces/todo.jsonl
-[trace] item_lifecycle: no trace covers the transition `active --[item_event.block]--> blocked`
+[trace] item_lifecycle: no trace covers the transition `active --(item_event.block)--> blocked`
 ...
 [trace] verify/traces/todo.jsonl: no mismatch, but not all is checked (10 events, states 3/5, transitions 4/25)
 [trace] item_lifecycle: not checked at 9 steps: the trace leaves out `blocker`

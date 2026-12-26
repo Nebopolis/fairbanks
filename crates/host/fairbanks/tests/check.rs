@@ -23,11 +23,6 @@ use fair_carry::Target;
 use fair_form::Whole;
 use fair_os::{By, Disk, End, Exit, Processes, Run, Runner as _, Scratch, WholeFile as _};
 
-/// Each example project folder, by its path from the repository top, and
-/// whether its `check design` passes with zero warnings or leaves only
-/// `steps.undecided` obligations.
-const EXAMPLES: [(&str, bool); 1] = [("examples/todo", true)];
-
 /// The longest a run of the binary over an example takes.
 const BOUND: Duration = Duration::from_secs(120);
 
@@ -53,28 +48,14 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 /// The todo example passes `check design` with zero errors and zero warnings,
-/// its committed trace has no mismatch with its lifecycle model, which says what it left unchecked, and its probe holds; the fair-compact example checks with zero errors and emits only
-/// `steps.undecided` on its per-element machine's work limit.
+/// its committed trace has no mismatch with its lifecycle model, which says what it left unchecked, and its probe holds.
 #[test]
 fn every_example_checks_cleanly_in_canonical_form() {
-    for (path, zero_warnings) in EXAMPLES {
-        let (verdict, printed) = checked(&example(path));
-        let errors: Vec<&str> = (printed.lines())
-            .filter(|line| line.starts_with("error["))
-            .collect();
-        assert!(errors.is_empty(), "{path}:\n{printed}");
-        let unexpected_warnings: Vec<&str> = (printed.lines())
-            .filter(|line| {
-                line.starts_with("warning[")
-                    && (zero_warnings || !line.starts_with("warning[steps.undecided]"))
-            })
-            .collect();
-        assert!(unexpected_warnings.is_empty(), "{path}:\n{printed}");
-        if zero_warnings {
-            assert!(verdict.passed(), "{path}:\n{printed}");
-        }
-    }
     let todo = example("examples/todo");
+    let (verdict, printed) = checked(&todo);
+    let is_finding = |line: &str| line.starts_with("error[") || line.starts_with("warning[");
+    assert!(!printed.lines().any(is_finding), "{printed}");
+    assert!(verdict.passed(), "{printed}");
     let design = todo.join("design");
     let trace = todo.join("verify/traces/todo.jsonl");
     for (args, said) in [
