@@ -4,34 +4,37 @@ use std::sync::Arc;
 
 use fair_base::{
     BySeverity, CheckEnd, CitedText, DeclaredCode, Digest, Fails as _, Failure, NoVerdict,
-    NodePath, OwnWords as _, RepoPath,
+    NodePath, OwnWords as _, RepoPath, Word as _,
 };
-use fair_lang::{Checked, Design, Finding, FindingCites, FindingWords, LayerName, ProverLimits};
+use fair_lang::{Checked, Finding, FindingCites, FindingWords, LayerName, ProverLimits};
 use fair_layer::engine::{InUse, StageKey};
 use fair_layer::{GapClass, LayerError};
-use fair_project::{NoBase, ProjectAt, ProjectError, Repository};
+use fair_project::{ProjectAt, ProjectError, Repository};
 
 use crate::call::Called;
-use crate::check::Shown;
+use crate::check::{Departures, Mismatch, Shown};
 use crate::error::RunFault;
 use crate::{CheckCall, CheckOn, CheckResult, RunError};
 
-/// The whole design check over the kinds of deliverable in use: the language's check of a revision's design, with the project's own findings and each layer's joined in, against the design where the revision forked from the default line. Nothing else joins the three.
+/// The whole design check over the kinds of deliverable in use: the language's check of a revision's design, with the project's own findings and each layer's joined in. Nothing else joins the three.
 #[derive(Clone)]
 pub struct DesignCheck {
     in_use: Arc<InUse>,
     limits: ProverLimits,
+    /// The folder or node its one asker asks about, none where others may hear its run.
+    only: Option<NodePath>,
 }
 
-/// One run of the whole design check of a tree or a folder: its findings whole, or why its design did not read by the tree's fault, and whether it compared a design it forked from. Its result, whole or narrowed to a scope, holds the verdict of the checks' one rule. Copies share the run.
+/// One run of the whole design check of a tree or a folder: its findings whole, or why its design did not read by the tree's fault. Its result, whole or narrowed to a scope, holds the verdict of the checks' one rule. Copies share the run.
 #[derive(Clone, Debug)]
 pub struct DesignRun(Arc<RunOf>);
 
-/// What a run of the design check read: the language's check, or why the design, its settings, its ties table or a file they read did not read, which names the file where the failure names one; and why it compared no base design, if none was compared.
+/// What a run of the design check read: the language's check, or why the design, its settings, its ties table or a file they read did not read, which names the file where the failure names one.
 #[derive(Debug)]
 struct RunOf {
     read: Result<Checked, RunError>,
-    unbased: Option<NoBase>,
+    /// The folder or node it checked alone, none where it checked the whole design.
+    only: Option<NodePath>,
 }
 
 /// Why a revision's design check could not be joined: the project's part, or one stage's.
@@ -72,7 +75,13 @@ impl DesignCheck {
         todo!()
     }
 
-    /// The run of the design check of `at`, read with no design it forked from, for a tree a dry run tries, whose findings it reads; a layer whose reading of its deliverable does not read states that as a finding, and a design or a file the project reads that does not read is the run's.
+    /// Returns a copy of this design check that answers `call` alone, so where it asks about one folder or node only the goals that bear on that are decided. Custom limits decide each goal.
+    #[must_use]
+    pub fn answering(&self, call: &CheckCall) -> DesignCheck {
+        todo!()
+    }
+
+    /// The run of the design check of `at`, for a tree a dry run tries, whose findings it reads; a layer whose reading of its deliverable does not read states that as a finding, and a design or a file the project reads that does not read is the run's.
     ///
     /// # Errors
     /// Git or the disk fails while a layer reads.
@@ -80,7 +89,7 @@ impl DesignCheck {
         todo!()
     }
 
-    /// The result of the design check of the design folder `design_dir`, read in place, against the design where the checkout that holds it forked, when `call` asks the design check (whole or narrowed to its scope); `None` when `call` asks a declared check.
+    /// The result of the design check of the design folder `design_dir`, read in place, when `call` asks the design check (whole or narrowed to its scope); `None` when `call` asks a declared check.
     ///
     /// # Errors
     /// Git fails, or the disk fails while reading the folder or a layer.
@@ -94,11 +103,16 @@ impl DesignCheck {
     }
 
     /// The one join: the project's own findings, each layer's of the design as a whole, each stage's, a stage whose reading does not read as that stage's finding, and the language's check of the design with them.
-    fn join(&self, at: ProjectAt<'_>, base: Option<&Design>) -> Result<Checked, Unjoined> {
+    fn join(&self, at: ProjectAt<'_>) -> Result<Checked, Unjoined> {
         todo!()
     }
 
-    /// The run of the design check on `on`, read through `repository` against the design where it forked, own tree or standing alike: its findings, or why its design or a file the project reads did not read, which the run holds.
+    /// The run of the design check of what `at` reads, which holds why a design or a file the project reads did not read.
+    fn ran(&self, at: Result<ProjectAt<'_>, ProjectError>) -> Result<DesignRun, RunError> {
+        todo!()
+    }
+
+    /// The run of the design check on `on`, read through `repository`, own tree or standing alike: its findings, or why its design or a file the project reads did not read, which the run holds.
     ///
     /// # Errors
     /// Git or the disk failed, so the run gives no verdict.
@@ -159,17 +173,17 @@ impl DesignRun {
         todo!()
     }
 
-    /// Its result for an asker whose tree, commit and ignored files `on` digests, none for a folder no repository holds: the run read the tree alone, so it answers each ask of that tree. It is whole, or narrowed to the folder or node `scope` names, which it resolves against the design it read, with the verdict of the checks' one rule over those findings: failed on an error or a warning, or where the design did not read, and no verdict where the design holds no `.fair` file or `scope` names nothing. Its excerpt notes a run that compared no base. The only maker of a design check's result with a verdict.
+    /// Its result for an asker whose tree, commit and ignored files `on` digests, none for a folder no repository holds: the run read the tree alone, so it answers each ask of that tree. It is whole, or narrowed to the folder or node `scope` names, which it resolves against the design it read, with the verdict of the checks' one rule over those findings: failed on an error or a warning, or where the design did not read, and no verdict where the design holds no `.fair` file or `scope` names nothing. The only maker of a design check's result with a verdict.
     pub(crate) fn result(&self, scope: Option<&NodePath>, on: Option<Digest>) -> CheckResult {
         todo!()
     }
 }
 
-/// The findings that fail a stage run, one code after another in turn, each warning beside the errors since both fail it: those its worker must fix, then those `class` says a later stage owes.
+/// The findings that fail a stage run by what `class` says each asks, each warning beside the errors since both fail it, with those its worker must fix one code after another in turn.
 fn departures(
     findings: &[Finding],
     class: impl Fn(&'static DeclaredCode) -> GapClass,
-) -> (Vec<String>, Vec<String>) {
+) -> Departures {
     todo!()
 }
 
@@ -204,15 +218,14 @@ fn concluded(
 mod tests {
     use super::*;
 
-    use std::process::Command;
     use std::time::Duration;
 
-    use fair_form::{Format as _, Printout, Whole};
+    use fair_form::Whole;
     use fair_lang::{CodeFolder, Covering, DeliverableOf, KindDecl, KindName};
     use fair_layer::{
         BriefText, Direction, Findings, Layer, LayerFacts, Over, Steps, TargetKind, TaskOver, Units,
     };
-    use fair_os::{Disk, Processes, Run, Runner as _, Scratch, WholeFile as _};
+    use fair_os::{Disk, Scratch, WholeFile as _};
     use fair_project::{Folder, GitCaller, Identity, Opening};
 
     fn test_caller() -> GitCaller {
@@ -323,11 +336,6 @@ mod tests {
     /// A warning fails a run, so it stands among what the run departs by, where a run less the errors it inherited still fails for it.
     #[test]
     fn a_warning_that_fails_a_stage_run_is_among_its_departures() {
-        todo!()
-    }
-
-    #[test]
-    fn folder_fork_base_and_design_check_run_share_the_same_result_on_undecodable_fork() {
         todo!()
     }
 }

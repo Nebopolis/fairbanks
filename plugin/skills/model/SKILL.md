@@ -507,7 +507,6 @@ rule every_late_loan_owes must then ∀ r ∈ reader.charged · ∀ d ∈ 1 .. 9
 
 ```
 design: failed
-note: the folder is outside a git repository, so no interface was compared
 error[steps.breaks] desk/desk.fair:32 desk.every_late_loan_owes: desk.every_late_loan_owes computes to false where desk.every_late_loan_owes.r = desk.reader.adult, desk.grace_days = 3, and no step writes what it reads
 Read 2 .fair files.
 1 errors, 0 warnings and 0 gaps. A warning fails this check, as it fails the CI's, and a gap fails nothing.

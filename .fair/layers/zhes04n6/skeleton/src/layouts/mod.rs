@@ -89,15 +89,7 @@ impl Repository {
         todo!()
     }
 
-    /// The design where `read` forked from the default line, or why there is no base design (no default branch, no shared history, or a design file at the fork that does not read by its files' fault).
-    ///
-    /// # Errors
-    /// When git fails.
-    pub fn fork_base(&self, read: &ViewCommit) -> Result<Result<Design, NoBase>, ProjectError> {
-        todo!()
-    }
-
-    /// The design kept in `folder` where `read` forked from the default line, or why there is no base design.
+    /// The design kept in `folder` where `read` forked from the default line, or why there is no base design (no default branch, no shared history, or a design file at the fork that does not read by its files' fault).
     pub(crate) fn fork_base_in(
         &self,
         read: &ViewCommit,

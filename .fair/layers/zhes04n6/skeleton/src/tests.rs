@@ -27,7 +27,7 @@ use fair_base::{
     BlobId, BranchName, CommitId, Fails as _, Failure, Files, FilesAs as _, Plainly, RepoDir,
     RepoPath, RuntimeDir, TextFile,
 };
-use fair_form::{Format as _, Whole};
+use fair_form::{Format as _, Printout, Whole};
 use fair_os::{Disk, Processes, Run as Bounded, Runner as _, WholeFile as _};
 
 /// Runs git in `dir` as a person would, and gives what it printed.
@@ -169,6 +169,12 @@ fn tooled_change(
 
 /// What a repository stores: its refs, its object files and its local exclude file.
 fn stored(dir: &Path) -> (String, Vec<std::path::PathBuf>, String) {
+    todo!()
+}
+
+/// A command that compares with the design at the fork says why it cannot, and does not fail.
+#[test]
+fn a_fork_whose_design_does_not_read_is_no_base() {
     todo!()
 }
 

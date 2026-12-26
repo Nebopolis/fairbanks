@@ -6,17 +6,17 @@ use fair_base::{
     BySeverity, CheckEnd, CitedText, DeclaredCode, Digest, Fails as _, Failure, NoVerdict,
     NodePath, OwnWords as _, RepoPath, Word as _,
 };
-use fair_lang::{Checked, Design, Finding, FindingCites, FindingWords, LayerName, ProverLimits};
+use fair_lang::{Checked, Finding, FindingCites, FindingWords, LayerName, ProverLimits};
 use fair_layer::engine::{InUse, StageKey};
 use fair_layer::{GapClass, LayerError};
-use fair_project::{NoBase, ProjectAt, ProjectError, Repository};
+use fair_project::{ProjectAt, ProjectError, Repository};
 
 use crate::call::Called;
 use crate::check::{Departures, Mismatch, Shown};
 use crate::error::RunFault;
 use crate::{CheckCall, CheckOn, CheckResult, RunError};
 
-/// The whole design check over the kinds of deliverable in use: the language's check of a revision's design, with the project's own findings and each layer's joined in, against the design where the revision forked from the default line. Nothing else joins the three.
+/// The whole design check over the kinds of deliverable in use: the language's check of a revision's design, with the project's own findings and each layer's joined in. Nothing else joins the three.
 #[derive(Clone)]
 pub struct DesignCheck {
     in_use: Arc<InUse>,
@@ -25,15 +25,14 @@ pub struct DesignCheck {
     only: Option<NodePath>,
 }
 
-/// One run of the whole design check of a tree or a folder: its findings whole, or why its design did not read by the tree's fault, and whether it compared a design it forked from. Its result, whole or narrowed to a scope, holds the verdict of the checks' one rule. Copies share the run.
+/// One run of the whole design check of a tree or a folder: its findings whole, or why its design did not read by the tree's fault. Its result, whole or narrowed to a scope, holds the verdict of the checks' one rule. Copies share the run.
 #[derive(Clone, Debug)]
 pub struct DesignRun(Arc<RunOf>);
 
-/// What a run of the design check read: the language's check, or why the design, its settings, its ties table or a file they read did not read, which names the file where the failure names one; and why it compared no base design, if none was compared.
+/// What a run of the design check read: the language's check, or why the design, its settings, its ties table or a file they read did not read, which names the file where the failure names one.
 #[derive(Debug)]
 struct RunOf {
     read: Result<Checked, RunError>,
-    unbased: Option<NoBase>,
     /// The folder or node it checked alone, none where it checked the whole design.
     only: Option<NodePath>,
 }
@@ -103,20 +102,15 @@ impl DesignCheck {
         }
     }
 
-    /// The run of the design check of `at`, read with no design it forked from, for a tree a dry run tries, whose findings it reads; a layer whose reading of its deliverable does not read states that as a finding, and a design or a file the project reads that does not read is the run's.
+    /// The run of the design check of `at`, for a tree a dry run tries, whose findings it reads; a layer whose reading of its deliverable does not read states that as a finding, and a design or a file the project reads that does not read is the run's.
     ///
     /// # Errors
     /// Git or the disk fails while a layer reads.
     pub fn check(&self, at: ProjectAt<'_>) -> Result<DesignRun, RunError> {
-        let read = match self.join(at, None) {
-            Ok(checked) => Ok(checked),
-            Err(error) if error.failure().of_the_files() => Err(RunError::from(error)),
-            Err(error) => return Err(RunError::from(error)),
-        };
-        Ok(self.ran(read, Some(NoBase::OUTSIDE_CHECKOUT)))
+        self.ran(Ok(at))
     }
 
-    /// The result of the design check of the design folder `design_dir`, read in place, against the design where the checkout that holds it forked, when `call` asks the design check (whole or narrowed to its scope); `None` when `call` asks a declared check.
+    /// The result of the design check of the design folder `design_dir`, read in place, when `call` asks the design check (whole or narrowed to its scope); `None` when `call` asks a declared check.
     ///
     /// # Errors
     /// Git fails, or the disk fails while reading the folder or a layer.
@@ -132,29 +126,12 @@ impl DesignCheck {
         let scope = scope.as_ref();
         let check = self.answering(call);
         let folder = fair_project::Folder::read(design_dir, opening)?;
-        let (base, unbased) = match folder.fork_base(opening)? {
-            Ok(base) => (Some(base), None),
-            Err(why) => (None, Some(why)),
-        };
-        let run = match folder.at() {
-            Ok(at) => {
-                let read = match check.join(at, base.as_ref()) {
-                    Ok(checked) => Ok(checked),
-                    Err(error) if error.failure().of_the_files() => Err(RunError::from(error)),
-                    Err(error) => return Err(RunError::from(error)),
-                };
-                check.ran(read, unbased)
-            }
-            Err(error) if error.failure().of_the_files() => {
-                check.ran(Err(RunError::from(error)), unbased)
-            }
-            Err(error) => return Err(error.into()),
-        };
+        let run = check.ran(folder.at())?;
         Ok(Some(run.result(scope, None)))
     }
 
     /// The one join: the project's own findings, each layer's of the design as a whole, each stage's, a stage whose reading does not read as that stage's finding, and the language's check of the design with them.
-    fn join(&self, at: ProjectAt<'_>, base: Option<&Design>) -> Result<Checked, Unjoined> {
+    fn join(&self, at: ProjectAt<'_>) -> Result<Checked, Unjoined> {
         let mut stated = at.findings()?;
         let revision = self.in_use.read(at);
         stated.extend(revision.design_findings());
@@ -171,42 +148,30 @@ impl DesignCheck {
         }
         let design = revision.at().design();
         Ok(match &self.only {
-            Some(path) => design.check_on(path, base, stated),
-            None => design.check_with_limits(base, stated, self.limits),
+            Some(path) => design.check_on(path, None, stated),
+            None => design.check_with_limits(None, stated, self.limits),
         })
     }
 
-    fn ran(&self, read: Result<Checked, RunError>, unbased: Option<NoBase>) -> DesignRun {
-        DesignRun(Arc::new(RunOf {
-            read,
-            unbased,
-            only: self.only.clone(),
-        }))
-    }
-
-    /// The run of the design check on `on`, read through `repository` against the design where it forked, own tree or standing alike: its findings, or why its design or a file the project reads did not read, which the run holds.
-    ///
-    /// # Errors
-    /// Git or the disk failed, so the run gives no verdict.
-    pub(crate) fn run(&self, repository: &Repository, on: &CheckOn) -> Result<DesignRun, RunError> {
-        let (base, unbased) = match repository.fork_base(on.on())? {
-            Ok(base) => (Some(base), None),
-            Err(why) => (None, Some(why)),
-        };
-        let tree = repository.at_tree(on.tree());
-        let at = match tree.at() {
-            Ok(at) => at,
-            Err(error) if error.failure().of_the_files() => {
-                return Ok(self.ran(Err(RunError::from(error)), unbased));
-            }
-            Err(error) => return Err(error.into()),
-        };
-        let read = match self.join(at, base.as_ref()) {
+    /// The run of the design check of what `at` reads, which holds why a design or a file the project reads did not read.
+    fn ran(&self, at: Result<ProjectAt<'_>, ProjectError>) -> Result<DesignRun, RunError> {
+        let read = match at.map_err(Unjoined::from).and_then(|at| self.join(at)) {
             Ok(checked) => Ok(checked),
             Err(error) if error.failure().of_the_files() => Err(RunError::from(error)),
             Err(error) => return Err(RunError::from(error)),
         };
-        Ok(self.ran(read, unbased))
+        Ok(DesignRun(Arc::new(RunOf {
+            read,
+            only: self.only.clone(),
+        })))
+    }
+
+    /// The run of the design check on `on`, read through `repository`, own tree or standing alike: its findings, or why its design or a file the project reads did not read, which the run holds.
+    ///
+    /// # Errors
+    /// Git or the disk failed, so the run gives no verdict.
+    pub(crate) fn run(&self, repository: &Repository, on: &CheckOn) -> Result<DesignRun, RunError> {
+        self.ran(repository.at_tree(on.tree()).at())
     }
 }
 
@@ -397,7 +362,7 @@ impl DesignRun {
         }
     }
 
-    /// Its result for an asker whose tree, commit and ignored files `on` digests, none for a folder no repository holds: the run read the tree alone, so it answers each ask of that tree. It is whole, or narrowed to the folder or node `scope` names, which it resolves against the design it read, with the verdict of the checks' one rule over those findings: failed on an error or a warning, or where the design did not read, and no verdict where the design holds no `.fair` file or `scope` names nothing. Its excerpt notes a run that compared no base. The only maker of a design check's result with a verdict.
+    /// Its result for an asker whose tree, commit and ignored files `on` digests, none for a folder no repository holds: the run read the tree alone, so it answers each ask of that tree. It is whole, or narrowed to the folder or node `scope` names, which it resolves against the design it read, with the verdict of the checks' one rule over those findings: failed on an error or a warning, or where the design did not read, and no verdict where the design holds no `.fair` file or `scope` names nothing. The only maker of a design check's result with a verdict.
     pub(crate) fn result(&self, scope: Option<&NodePath>, on: Option<Digest>) -> CheckResult {
         // A run of one part says that it is of that part, whoever asks.
         let scope = self.0.only.as_ref().or(scope);
@@ -428,9 +393,6 @@ impl DesignRun {
             );
         }
         let mut lines = Vec::new();
-        if let Some(why) = &self.0.unbased {
-            lines.push(format!("note: {why}, so no interface was compared"));
-        }
         let mut found: BTreeMap<RepoPath, Vec<String>> = BTreeMap::new();
         let mut counted = BySeverity::default();
         let failed = match scope {
@@ -562,15 +524,14 @@ fn concluded(
 mod tests {
     use super::*;
 
-    use std::process::Command;
     use std::time::Duration;
 
-    use fair_form::{Format as _, Printout, Whole};
+    use fair_form::Whole;
     use fair_lang::{CodeFolder, Covering, DeliverableOf, KindDecl, KindName};
     use fair_layer::{
         BriefText, Direction, Findings, Layer, LayerFacts, Over, Steps, TargetKind, TaskOver, Units,
     };
-    use fair_os::{Disk, Processes, Run, Runner as _, Scratch, WholeFile as _};
+    use fair_os::{Disk, Scratch, WholeFile as _};
     use fair_project::{Folder, GitCaller, Identity, Opening};
 
     fn test_caller() -> GitCaller {
@@ -834,74 +795,5 @@ mod tests {
             panic!("{found:?}")
         };
         assert!(mismatch.line.contains("only warning"));
-    }
-
-    #[test]
-    fn folder_fork_base_and_design_check_run_share_the_same_result_on_undecodable_fork() {
-        let scratch = Scratch::new().unwrap();
-        let dir = scratch.path();
-        let git = |args: &[&str]| {
-            let mut cmd = Command::new("git");
-            cmd.arg("-C").arg(dir).args(args);
-            for (k, v) in [("NAME", "Ann"), ("EMAIL", "ann@example.com")] {
-                cmd.env(format!("GIT_AUTHOR_{k}"), v);
-                cmd.env(format!("GIT_COMMITTER_{k}"), v);
-            }
-            let end = Processes
-                .wait(Run::new(cmd, Duration::from_secs(30)))
-                .unwrap();
-            assert!(end.succeeded(), "git {args:?}: {}", end.printed().err());
-        };
-        let design_path = dir.join("design/project.fair");
-        Disk::make_dir(design_path.parent().unwrap()).unwrap();
-        // Commit 1 on `main`: design file holds invalid UTF-8 bytes so it does not decode.
-        design_path
-            .write_whole(&Printout::read_bytes(&[0xff, 0xfe]).unwrap())
-            .unwrap();
-        git(&["init", "--quiet", "-b", "main"]);
-        git(&["add", "--all"]);
-        git(&["commit", "--quiet", "-m", "Bad base"]);
-
-        // Branch `topic` from `main` and commit a valid design on top.
-        git(&["checkout", "--quiet", "-b", "topic"]);
-        design_path
-            .write_whole(&Whole("# fair 1.0\n".to_owned()))
-            .unwrap();
-        git(&["add", "--all"]);
-        git(&["commit", "--quiet", "-m", "Valid design"]);
-
-        let in_use = Arc::new(InUse::new(Vec::new(), Vec::new(), &[], &[]).unwrap());
-        let opening = Opening::over(in_use.language().clone(), test_caller()).unwrap();
-        let folder = Folder::read(&dir.join("design"), &opening).unwrap();
-        let folder_base = folder.fork_base(&opening).unwrap();
-        let Err(folder_no_base) = folder_base else {
-            panic!("expected Folder::fork_base to report unread base");
-        };
-
-        let repo = Repository::open(dir, &opening).unwrap();
-        let head = repo.head().unwrap();
-        let repo_base = repo.fork_base(&head).unwrap();
-        let Err(repo_no_base) = repo_base else {
-            panic!("expected Repository::fork_base to report unread base");
-        };
-        assert_eq!(folder_no_base.to_string(), repo_no_base.to_string());
-        assert!(
-            folder_no_base
-                .to_string()
-                .contains("the design at the fork does not read"),
-            "{folder_no_base}"
-        );
-
-        let on = CheckOn::commit(&repo, &head).unwrap();
-        let run = DesignCheck::over(in_use).run(&repo, &on).unwrap();
-        let result = run.result(None, None);
-        assert!(result.outcome().passed());
-        let excerpt = result.excerpt().to_string();
-        assert!(
-            excerpt.contains(&format!(
-                "note: {folder_no_base}, so no interface was compared"
-            )),
-            "{excerpt}"
-        );
     }
 }

@@ -903,7 +903,11 @@ impl TestHost {
         todo!()
     }
 
-    pub(crate) fn finding(&self, caller: &Caller, call: calls::Finding) -> Result<(), Error> {
+    pub(crate) fn finding(
+        &self,
+        caller: &Caller,
+        call: calls::Finding,
+    ) -> Result<Option<fair_protocol::prelude::FindingNumber>, Error> {
         todo!()
     }
 }

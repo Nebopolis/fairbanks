@@ -37,7 +37,7 @@ use crate::{
 /// The folder git keeps a repository in.
 const GIT: DirName = fair_base::fixed!(DirName, ".git");
 
-/// Why a folder or revision has no fork base design to compare interfaces against.
+/// Why a folder or revision has no fork base design to compare with.
 #[derive(Clone, Debug)]
 pub struct NoBase(pub(crate) NoBaseReason);
 
@@ -60,11 +60,6 @@ pub(crate) enum NoBaseReason {
     Unread(ProjectError),
     /// The design at the fork uses a different language or ids table version, so keys cannot be paired across versions.
     VersionMismatch,
-}
-
-impl NoBase {
-    /// The folder is outside any git repository.
-    pub const OUTSIDE_CHECKOUT: NoBase = NoBase(NoBaseReason::OutsideCheckout);
 }
 
 impl fair_base::TypedText for NoBase {
@@ -302,7 +297,7 @@ impl Folder {
     /// The inner `Err` is the language's refusal of a design file that does not parse, as the tool prints it.
     ///
     /// # Errors
-    /// When a design file does not read, or fmt cannot write a file.
+    /// When a design file or a table beside it does not read, or fmt cannot write a file.
     pub fn fmt(&self) -> Result<Result<DesignWrites, ToolRefused>, ProjectError> {
         todo!()
     }

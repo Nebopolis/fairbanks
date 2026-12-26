@@ -99,6 +99,21 @@ fn a_changed_body_is_stale_until_confirmed_and_fails_no_check() {
     todo!()
 }
 
+/// The `ties.misnamed` line of the check once the rule that a test of `app.double` names reads as `rule`, which changes no verdict.
+fn misnamed_once_the_rule_reads(rule: &str) -> String {
+    todo!()
+}
+
+#[test]
+fn a_test_reason_that_names_a_renamed_rule_is_a_gap_on_its_node() {
+    todo!()
+}
+
+#[test]
+fn a_test_reason_that_names_a_rule_stated_by_cases_says_where_they_begin() {
+    todo!()
+}
+
 #[test]
 fn comments_layout_and_place_in_the_file_leave_a_tie_current() {
     todo!()
@@ -121,6 +136,11 @@ fn ties_nobody_confirmed_are_one_line_and_confirm_all_records_them() {
 
 #[test]
 fn a_confirm_that_records_nothing_fails() {
+    todo!()
+}
+
+#[test]
+fn a_list_of_nodes_is_recorded_in_one_run_and_a_bad_line_records_none_of_it() {
     todo!()
 }
 
@@ -166,5 +186,10 @@ fn a_rework_accounts_for_the_code_of_each_node_it_took_away() {
 
 #[test]
 fn a_rework_lists_which_nodes_say_what_they_said() {
+    todo!()
+}
+
+#[test]
+fn an_edit_is_told_the_small_changes_it_left_unnoticed_itself() {
     todo!()
 }

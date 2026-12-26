@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
 use std::num::NonZeroU32;
+use std::path::PathBuf;
 
 use fair_base::{
     Cell, DesignFile, FieldsSchema, FilesAs as _, Located, NodeKey, RepoPath, RowKey, Severity,
@@ -10,9 +11,11 @@ use fair_base::{
 };
 use fair_lang::{Finding, FindingCites, FindingWords, NodeAt, NodeName, PartKind};
 use fair_ties::codes::TiesCode;
-use fair_ties::{CodeRole, ConfirmedTable, FileAt, TieRole, TiedItem, TiesAt, TiesTable};
+use fair_ties::{CodeRole, ConfirmedTable, FileAt, Tie, TieRole, TiedItem, TiesAt, TiesTable};
 use serde::{Deserialize, Serialize};
 
+use crate::ties::AskedTies;
+use crate::tying::{BadRow, rows_text};
 use crate::{NamedCodeFile, ProjectAt, ProjectError, TieRefused};
 
 /// The file of the confirmations, beside the ties table.
@@ -20,11 +23,11 @@ pub(crate) fn confirmed_path() -> RepoPath {
     todo!()
 }
 
-/// The words of a `confirm`: a node, or every tie.
+/// The words of a `confirm`: a node, a file of nodes, or every tie.
 #[derive(Clone, Debug, clap::Args, Serialize, Deserialize, FieldsSchema)]
 pub(crate) struct ConfirmArgs {
     /// The node.
-    #[arg(required_unless_present = "all", conflicts_with = "all")]
+    #[arg(required_unless_present_any = ["all", "from"], conflicts_with_all = ["all", "from"])]
     node: Option<NodeName>,
     /// Only its ties to this code file, as `code_ties` reads it.
     file: Option<NamedCodeFile>,
@@ -34,19 +37,40 @@ pub(crate) struct ConfirmArgs {
     #[arg(long)]
     #[serde(default)]
     all: bool,
+    /// A file of nodes, `-` for standard input: node, optional file and optional item, split by tabs.
+    #[arg(long, value_name = "FILE", conflicts_with = "all")]
+    #[serde(skip)]
+    from: Option<PathBuf>,
+}
+
+/// The ties of a node, or those of them to one file or item.
+#[derive(Clone, Debug)]
+struct NodeTies {
+    node: NodeKey,
+    file: Option<FileAt>,
+    item: Option<Cell>,
+}
+
+impl NodeTies {
+    /// The node, where it names all of its ties.
+    fn whole(&self) -> Option<NodeKey> {
+        todo!()
+    }
+
+    fn holds(&self, of: &TiedItem) -> bool {
+        todo!()
+    }
 }
 
 /// What `confirm` was asked to confirm.
-#[derive(Clone, Debug)]
-pub(crate) enum ConfirmScope {
+#[derive(Debug)]
+enum ConfirmScope {
     /// Every tie.
     All,
-    /// The ties of a node, or those of them to one file or item.
-    Node {
-        node: NodeKey,
-        file: Option<FileAt>,
-        item: Option<Cell>,
-    },
+    /// The ties of one node.
+    Node(NodeTies),
+    /// The ties each line of a file names, by the line's number.
+    Listed(Vec<(usize, Result<NodeTies, BadRow>)>),
     /// Neither a node nor every tie.
     Unsaid,
     /// Words of one node beside every tie.
@@ -84,14 +108,41 @@ impl fmt::Display for NamedItem {
     }
 }
 
+/// Why a `confirm` recorded nothing of what it was asked.
+#[derive(Debug)]
+pub(crate) enum NotRecorded {
+    /// It names neither a node nor every tie.
+    Unsaid,
+    /// It names a node beside every tie.
+    Both,
+    NoTie,
+    Already,
+    /// The code of each tie it could record is gone.
+    Gone(Vec<NamedItem>),
+}
+
+impl fmt::Display for NotRecorded {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        todo!()
+    }
+}
+
 /// What a `confirm` recorded.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 pub(crate) struct Confirmed {
     recorded: Vec<NamedItem>,
-    /// The node someone compared with all of its code.
-    compared: Option<String>,
+    /// Each node someone compared with all of its code.
+    compared: Vec<String>,
+    /// Each node of a list that was recorded before as it stands now.
+    already: Vec<String>,
     /// Ties asked for whose code is gone.
     gone: Vec<NamedItem>,
+}
+
+impl Confirmed {
+    fn add(&mut self, other: Confirmed) {
+        todo!()
+    }
 }
 
 impl fmt::Display for Confirmed {
@@ -167,7 +218,7 @@ impl fmt::Display for Stale {
     }
 }
 
-fn counted(count: usize, of: &str) -> String {
+pub(crate) fn counted(count: usize, of: &str) -> String {
     todo!()
 }
 
@@ -181,7 +232,7 @@ pub struct Compared<'a> {
     nodes: &'a BTreeMap<NodeKey, TiedNode>,
     /// The nodes directly inside each node.
     inside: BTreeMap<NodeKey, Vec<NodeKey>>,
-    ties: &'a TiesAt,
+    ties: AskedTies<'a>,
     table: ConfirmedTable,
 }
 
@@ -191,6 +242,11 @@ impl<'a> ProjectAt<'a> {
     /// # Errors
     /// The confirmations or a file a row names does not read.
     pub fn compared(&self) -> Result<Compared<'a>, Unreadable> {
+        todo!()
+    }
+
+    /// [`ProjectAt::compared`] of the nodes whose rows `ties` holds.
+    fn compared_by(&self, ties: AskedTies<'a>) -> Result<Compared<'a>, Unreadable> {
         todo!()
     }
 }
@@ -249,8 +305,22 @@ impl ProjectAt<'_> {
     /// What the words of a `confirm` name.
     ///
     /// # Errors
-    /// They name no node or code file.
-    pub(crate) fn confirm_scope(&self, words: &ConfirmArgs) -> Result<ConfirmScope, ProjectError> {
+    /// They name no node or code file, or the file of nodes does not read.
+    fn confirm_scope(&self, words: &ConfirmArgs) -> Result<ConfirmScope, ProjectError> {
+        todo!()
+    }
+
+    fn node_ties(
+        &self,
+        node: &NodeName,
+        file: Option<&NamedCodeFile>,
+        item: Option<&Cell>,
+    ) -> Result<NodeTies, ProjectError> {
+        todo!()
+    }
+
+    /// The ties a line of a list names: a node, an optional file and an optional item, split by tabs.
+    fn listed(&self, line: &str) -> Result<NodeTies, BadRow> {
         todo!()
     }
 
@@ -279,14 +349,25 @@ impl ProjectAt<'_> {
         todo!()
     }
 
-    /// Records the present hash of each tied item `scope` names, and for one node named whole that someone compared it with its code, with the table to write.
+    /// Records the present hash of each tied item `words` name, and for each node named whole that someone compared it with its code, with the table to write. A list is recorded all or none.
     ///
     /// # Errors
-    /// The confirmations or a file a row names does not read.
+    /// The words name no node or code file, or the file of nodes, the confirmations or a file a row names does not read.
     pub(crate) fn confirm(
         &self,
-        scope: &ConfirmScope,
+        words: &ConfirmArgs,
     ) -> Result<Result<(Confirmed, ConfirmedTable), TieRefused>, ProjectError> {
+        todo!()
+    }
+
+    /// Records in `table` what `asked` names of `items`, or every one of them where none is given, and gives what it recorded.
+    fn record(
+        &self,
+        items: &BTreeMap<TiedItem, Tied>,
+        compared: &Compared<'_>,
+        asked: Option<&NodeTies>,
+        table: &mut ConfirmedTable,
+    ) -> Result<Confirmed, NotRecorded> {
         todo!()
     }
 
