@@ -59,7 +59,7 @@ impl<F> fmt::Debug for Stored<F> {
     }
 }
 
-/// A write of a tree, typed by what each file is: plain files by their blobs, the language's change of the design, and the ties table and the settings as stored values. [`Snapshot::with`] is the one write of a tree from one.
+/// A write of a tree, typed by what each file is: plain files by their blobs, the language's change of the design, and the ties table and the settings as stored values. [`Snapshot::with`](crate::Snapshot::with) is the one write of a tree from one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TreeEdit {
     plain: BTreeMap<PlainPath, Option<TreeFile>>,
@@ -146,7 +146,7 @@ impl TreeEdit {
     }
 }
 
-/// What a worker's files are read as: plain files by their blobs and the language's change of the design, and no ties table or settings, which a worker never writes. Only [`Snapshot::from_worker`] makes one.
+/// What a worker's files are read as: plain files by their blobs and the language's change of the design, and no ties table or settings, which a worker never writes. Only [`Snapshot::from_worker`](crate::Snapshot::from_worker) makes one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WorkerEdit {
     plain: BTreeMap<PlainPath, Option<TreeFile>>,

@@ -128,7 +128,7 @@ pub struct LiftTie {
     item: ItemKey,
 }
 
-/// Why a lift does not run: [`LiftError::failure`] says whose failure it is, [`LiftError::file`] the file at fault, and its `Display` its words, which are the lift's.
+/// Why a lift does not run: `Fails::failure` says whose failure it is, [`LiftError::file`] the file at fault, and its `Display` its words, which are the lift's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LiftError(Unlifted);
 

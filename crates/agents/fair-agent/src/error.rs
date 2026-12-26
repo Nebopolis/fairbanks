@@ -40,7 +40,7 @@ pub(crate) enum Refusal {
     Runtime(RuntimeReason),
 }
 
-/// Why a runtime refuses, one kind to each failure a caller acts on, which its [`fair_base::Fails`] impl gives. A caller's own failures stay the caller's, and a runtime's own steps travel in the runtime's words.
+/// Why a runtime refuses, one kind to each failure a caller acts on, which its `fair_base::Fails` impl gives. A caller's own failures stay the caller's, and a runtime's own steps travel in the runtime's words.
 #[derive(Debug)]
 pub struct AgentError(pub(crate) Refusal);
 

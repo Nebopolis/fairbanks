@@ -13,7 +13,7 @@
 //! only, so a stop ends it for those who hear it and it ends by itself. Every check starts the same way, returns at
 //! once, and is heard exactly once ([`Hear`]). The pool has one other use,
 //! a command a target names run in a slot ([`Checks::slot_output`]), with
-//! cargo's shared target, in [`rust`]. Each process runs through a `fair-os`
+//! cargo's shared target, in `rust`. Each process runs through a `fair-os`
 //! runner, under its slot's stop.
 
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]

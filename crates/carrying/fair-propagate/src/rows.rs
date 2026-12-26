@@ -758,7 +758,7 @@ impl Rows {
         self.0.values().filter(|row| on_range(row)).collect()
     }
 
-    /// The rows that hold a tip unsettled, in id order: each whose kind is major ([`fair_base::FindingKind::major`]), which only a person closes, and that stands on one of `changed`: a row at a node on that node, a row at a file on the nodes `ties` ties there ([`fair_ties::TiesAt::nodes_at`]), as [`Seen::shown_for`] reads a place.
+    /// The rows that hold a tip unsettled, in id order: each whose kind is major (`fair_base::FindingKind::major`), which only a person closes, and that stands on one of `changed`: a row at a node on that node, a row at a file on the nodes `ties` ties there (`fair_ties::TiesAt::nodes_at`), as `Seen::shown_for` reads a place.
     #[must_use]
     pub fn standing(
         &self,

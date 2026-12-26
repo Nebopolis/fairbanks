@@ -18,7 +18,7 @@ impl Layers {
     /// The kinds of `targets`, in order, with `raised`, the kinds of rows the host raises.
     ///
     /// # Errors
-    /// The contract's edge refuses the kinds ([`InUse::new`]).
+    /// The contract's edge refuses the kinds (`InUse::new`).
     pub fn new(
         targets: &[Box<dyn Target>],
         raised: &[&'static RowKind],

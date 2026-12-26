@@ -25,12 +25,12 @@ pub(crate) const fn is_label(text: &str) -> bool {
     shown
 }
 
-/// An indexer's name, as a status or error names it: one non-empty line, built at compile time through [`fair_base::fixed!`].
+/// An indexer's name, as a status or error names it: one non-empty line, built at compile time through `fair_base::fixed!`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndexerName(&'static str);
 
 impl IndexerName {
-    /// The name `text`, built at compile time through [`fair_base::fixed!`].
+    /// The name `text`, built at compile time through `fair_base::fixed!`.
     #[doc(hidden)]
     #[must_use]
     pub const fn __fixed(text: &'static str) -> IndexerName {
@@ -45,12 +45,12 @@ impl std::fmt::Display for IndexerName {
     }
 }
 
-/// A derive's name, as a stuck event or error names it: one non-empty line, built at compile time through [`fair_base::fixed!`].
+/// A derive's name, as a stuck event or error names it: one non-empty line, built at compile time through `fair_base::fixed!`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DeriveName(&'static str);
 
 impl DeriveName {
-    /// The name `text`, built at compile time through [`fair_base::fixed!`].
+    /// The name `text`, built at compile time through `fair_base::fixed!`.
     #[doc(hidden)]
     #[must_use]
     pub const fn __fixed(text: &'static str) -> DeriveName {

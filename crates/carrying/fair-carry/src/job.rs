@@ -360,7 +360,7 @@ enum Journal {
     End(MovedLand),
 }
 
-/// How the journal's run ended, for the land it ran: its commit and base. Only [`LandAsk::land`] makes one, and only [`crate::Carrying::landed`] takes it.
+/// How the journal's run ended, for the land it ran: its commit and base. Only [`LandAsk::land`] makes one, and only [`crate::Move::landed`] takes it.
 #[must_use]
 #[derive(Debug)]
 pub struct LandRan(pub(crate) Ran);

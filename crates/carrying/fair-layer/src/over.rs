@@ -79,13 +79,13 @@ impl<'a> Over<'a> {
         self.deliverable
     }
 
-    /// The design of the revision. Holds on a stage are resolved by the engine and handed one at a time to [`crate::HoldsItems`].
+    /// The design of the revision. The engine resolves the holds on a stage and hands them out one at a time.
     #[must_use]
     pub fn design(&self) -> &'a Design {
         self.at.design()
     }
 
-    /// The files of the revision, by paths from the repository's top, which [`Files::text`] reads as text.
+    /// The files of the revision, by paths from the repository's top, which `FilesAs::read_as` reads in a form.
     ///
     /// A row's file is no path from the top:
     ///
@@ -135,7 +135,7 @@ impl<'a> Over<'a> {
         Ok(self.at.ties_at()?)
     }
 
-    /// The deliverable's rows of the revision's ties, each resolved once against the design and the revision's one reading of its code: the rows of the deliverable, whatever their role ([`Tie::is_of`]). The one read of the rows; which of them stale the layer's units is the roles its facts read.
+    /// The deliverable's rows of the revision's ties, each resolved once against the design and the revision's one reading of its code: the rows of the deliverable, whatever their role (`Tie::is_of`). The one read of the rows; which of them stale the layer's units is the roles its facts read.
     ///
     /// # Errors
     /// A file a row names does not read.

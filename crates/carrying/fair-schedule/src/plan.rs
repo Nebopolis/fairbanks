@@ -157,7 +157,7 @@ impl Task {
         wrote && self.direction == Direction::Carry && self.fresh && self.audit.is_none()
     }
 
-    /// Builds the plan-owned fields of [`TaskFacts`] for this task over `units` and `parts`.
+    /// Builds the plan-owned fields of `TaskFacts` for this task over `units` and `parts`.
     #[must_use]
     pub fn facts<'a>(&'a self, units: &'a [UnitKey], parts: &'a [UnitKey]) -> TaskFacts<'a> {
         let mut facts = TaskFacts::made((units, self.direction));
@@ -881,7 +881,7 @@ struct PlanRead {
     auditing_stages: BTreeSet<StageKey>,
 }
 
-/// The work a change needs: each stage's work cut into tiles, read once, and the order of its tasks, which only the plan sets, by its one rule ([`Plan::waits`]), as it is made and as it grows. Its tasks are not its own: the engine holds each task's entry with its run, and the plan reads and moves them through the table it is given ([`PlanTasks`]). Its tiles are a versioned part, saved apart as they are held, which only a pass's batches move while the change runs; its works and reads are read again on restore. Every piece is shared, so a copy of it copies nothing.
+/// The work a change needs: each stage's work cut into tiles, read once, and the order of its tasks, which only the plan sets, by its one rule (`Plan::waits`), as it is made and as it grows. Its tasks are not its own: the engine holds each task's entry with its run, and the plan reads and moves them through the table it is given ([`PlanTasks`]). Its tiles are a versioned part, saved apart as they are held, which only a pass's batches move while the change runs; its works and reads are read again on restore. Every piece is shared, so a copy of it copies nothing.
 #[derive(Clone, Debug)]
 pub struct Plan {
     works: Arc<Works>,
@@ -1709,7 +1709,7 @@ impl Plan {
         }
     }
 
-    /// Whether a follower `id` of `tasks` may have work: a task it waits on changed one of its outputs among the files `changed`, or a row of `rows_moved` wakes the follower's own units by the one wake rule, [`RowUse::Wakes`].
+    /// Whether a follower `id` of `tasks` may have work: a task it waits on changed one of its outputs among the files `changed`, or a row of `rows_moved` wakes the follower's own units by the one wake rule, `RowUse::Wakes`.
     #[must_use]
     pub fn upstream_changed(
         &self,
@@ -3820,7 +3820,7 @@ impl Plan {
         (self.works.get(stage)).map_or_else(Vec::new, |work| work.born(now))
     }
 
-    /// Each unit of `stage` that reads in `now`, its work read again over a result whose rows wake the work by [`RowUse::Wakes`], a part the change asks to carry it did not read in the plan, with those parts: the one way a result's rows wake a unit.
+    /// Each unit of `stage` that reads in `now`, its work read again over a result whose rows wake the work by `RowUse::Wakes`, a part the change asks to carry it did not read in the plan, with those parts: the one way a result's rows wake a unit.
     fn gained(&self, stage: &Stage, now: &Work) -> Vec<(UnitKey, Vec<PartKey>)> {
         self.works
             .get(stage)

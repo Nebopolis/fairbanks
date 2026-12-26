@@ -209,7 +209,7 @@ impl Engine {
         }
     }
 
-    /// The engine for a project whose checks this machine gives the environment `env`, which its layers read as [`fair_layer::Over::check_env`].
+    /// The engine for a project whose checks this machine gives the environment `env`, which its layers read as `fair_layer::Over::check_env`.
     #[must_use]
     pub fn with_check_env(self, env: &[(String, String)]) -> Engine {
         Engine {
@@ -218,7 +218,7 @@ impl Engine {
         }
     }
 
-    /// The engine for a project whose checks `runner` runs, which its layers read as [`fair_layer::Over::check_runner`].
+    /// The engine for a project whose checks `runner` runs, which its layers read as `fair_layer::Over::check_runner`.
     #[must_use]
     pub fn with_check_runner(self, runner: Arc<dyn Runner>) -> Engine {
         Engine {

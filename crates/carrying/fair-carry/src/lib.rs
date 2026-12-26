@@ -16,7 +16,7 @@
 //! reader's start, its reading checked and taken, the one follow of its
 //! rows, and what stands of the edit, which the plan and the layers read. A
 //! verdict, a report or a reading that contradicts holds names only holds
-//! with a key ([`KeyedHold`]), whose stops a person answers; a hold with no
+//! with a key, whose stops a person answers; a hold with no
 //! key comes back as an unnamed-node notice, and no task waits on it.
 //!
 //! The engine owns the change slot's machine, and the host keeps none of
@@ -28,7 +28,7 @@
 //! reports and the reader's reading wait in it until a read's readout takes
 //! them. The state comes in parts ([`Carrying::parts`]), each task with its
 //! plan entry and each seat a part of its own, each a
-//! [`fair_base::Versioned`] behind its own `Arc` with the version of its last
+//! `fair_base::Versioned` behind its own `Arc` with the version of its last
 //! move, which only its accessor moves; so a copy for a read shares every
 //! part, and a save writes only the parts that moved. A read
 //! runs itself over a copy and goes back to [`Move::took`], which takes its
@@ -43,7 +43,7 @@
 //! undo. One land runs at a time, begun in the land machine, run through
 //! the one call that reaches the land journal ([`LandAsk::land`]), and ended
 //! or read back after a restart by its own kind's record step in
-//! [`Carrying::landed`]. Every tree the engine builds goes through its one
+//! [`Move::landed`]. Every tree the engine builds goes through its one
 //! writer, which writes a path under the shared folder only for the
 //! stage whose kept folder holds it, or as the engine's own record and rows,
 //! and brings a tree git merged or reversed in through the same checks. A
@@ -56,7 +56,7 @@
 //! it refuses a file. A layer writes rows only of the roles it writes or
 //! judges, and a worker's row of any other role is sent back to it. The
 //! rows an edit moves, a person's and the follow's, route to units by one
-//! rule, [`fair_propagate::Work::rows_of`].
+//! rule, `fair_propagate::Work::rows_of`.
 
 #![forbid(clippy::disallowed_types)]
 #![deny(dead_code, unreachable_pub, unnameable_types)]

@@ -4,14 +4,14 @@
 //! the exec of a new build in place. It speaks `fair-protocol` and performs
 //! the actions, whatever host answers: it reaches a host only through the
 //! protocol's calls, takes who a session is from the protocol's one answer,
-//! [`fair_protocol::UserDir::home`], and where a job stands from
-//! [`fair_protocol::OnDisk::standing`], and starts and parks jobs through
-//! [`fair_protocol::HostSide`], which the binary gives it. A session is who
+//! `fair_protocol::UserDir::home`, and where a job stands from
+//! `fair_protocol::OnDisk::standing`, and starts and parks jobs through
+//! `fair_protocol::HostSide`, which the binary gives it. A session is who
 //! its runtime says: the id and launch name [`Plugin`]'s runtime hands this
 //! process, never its directory, and a session with a launch name is never a
 //! person's. What a runtime says of itself comes in [`Plugin`]: the metadata
 //! it wants on a tool's listing and how a person's session arms its feed.
-//! Every word a session reads is rendered here through [`words`] from the
+//! Every word a session reads is rendered here through `words` from the
 //! owners' typed text.
 
 #![deny(dead_code, unreachable_pub, unnameable_types)]

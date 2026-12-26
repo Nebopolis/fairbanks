@@ -751,7 +751,7 @@ impl CheckOn {
         )
     }
 
-    /// The tree of `built`, a commit the engine built on the view `on`, from the job's checkout. It is not `on`'s own files, so it is not [`CheckOn::own`]: the design check's run of it is keyed apart from the run of `on`'s own tree and is never the memo `design_of` answers for `on`.
+    /// The tree of `built`, a commit the engine built on the view `on`, from the job's checkout. It is not `on`'s own files, so it is not `CheckOn::own`: the design check's run of it is keyed apart from the run of `on`'s own tree and is never the memo `design_of` answers for `on`.
     ///
     /// # Errors
     /// When git or a read of the checkout's ignored files fails, or the tree's design does not read by the machine's fault.
@@ -851,7 +851,7 @@ impl CheckOn {
         Self::of_checkout(repository, dir, local, None)
     }
 
-    /// The files of a worker's checkout at `dir` as [`CheckOn::standing`] reads them, with the ids rows [`fair_project::Snapshot::minted`] writes for its nodes that lack one against the design of its task's `input`, as the land takes them.
+    /// The files of a worker's checkout at `dir` as [`CheckOn::standing`] reads them, with the ids rows `fair_project::Snapshot::minted` writes for its nodes that lack one against the design of its task's `input`, as the land takes them.
     ///
     /// # Errors
     /// As [`CheckOn::standing`], and when git fails reading `input`.

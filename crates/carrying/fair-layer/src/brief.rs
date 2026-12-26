@@ -68,7 +68,7 @@ impl Appendix {
     }
 }
 
-/// A brief in two parts: what the worker must do, read first, and the named appendices it looks things up in, in the order first written. Its text is its teller's: a layer's brief is made by [`crate::TaskOver::new_brief`], stamped with the layer, and the engine's own by [`BriefText::of_crate`]; words another crate adds keep their own teller. It is the brief's words as they travel to the worker's session, which renders them ([`TypedText`]): what it must do, then a line that names the appendices in order, then each under a line `Appendix: <name>`.
+/// A brief in two parts: what the worker must do, read first, and the named appendices it looks things up in, in the order first written. Its text is its teller's: a layer's brief is made by [`crate::TaskOver::new_brief`], stamped with the layer, and the engine's own by [`BriefText::of_crate`]; words another crate adds keep their own teller. It is the brief's words as they travel to the worker's session, which renders them (`TypedText`): what it must do, then a line that names the appendices in order, then each under a line `Appendix: <name>`.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BriefText {
     by: crate::Teller,
