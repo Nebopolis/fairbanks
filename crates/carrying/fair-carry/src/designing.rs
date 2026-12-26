@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{NamedPath, NodeKey, NodePath, RepoPath, ShortHash};
-use fair_lang::LayerName;
+use fair_lang::{Design, LayerName, Part};
 use fair_layer::engine::{Batch, StageAt};
 use fair_layer::{DesignWork, LayerWords};
 use fair_project::{Compared, Due, Repository, Snapshot, ViewCommit};
@@ -152,7 +152,7 @@ impl StateRead<'_> {
         ))
     }
 
-    /// The work on the design that a host does by itself at the settled `tree`, `look` having read what it owes; none where the project does not have it do any, the settle holds on a person, or nothing is left. Somebody's change is compared before a design that no worker wrote again is reworked, and nodes that such work left unfinished are not asked about until what there is to see of them changes.
+    /// The work on the design that a host does by itself at the settled `tree`, `look` having read what it owes; none where the project does not have it do any, the settle holds on a person, or nothing is left. Somebody's change is compared before a design that no worker wrote again is reworked. Of the designs that wait for one of the two, it takes the one that reads the fewest others of them, so a design is worked on after those it stands on. Nodes that such work left unfinished are not asked about until what there is to see of them changes.
     pub(crate) fn tends(
         &self,
         engine: &Engine,
@@ -168,6 +168,7 @@ impl StateRead<'_> {
         let left = self.owed().designs_left();
         let stale = look.stale_deliverables();
         for work in [DesignWork::Compare, DesignWork::Rework] {
+            let mut waiting = Vec::new();
             for layer in engine.designing(work) {
                 for stage_at in at.of_layer(layer) {
                     let deliverable = stage_at.stage().deliverable;
@@ -184,13 +185,34 @@ impl StateRead<'_> {
                         run.asked = (spent.into_iter())
                             .map(|(node, _)| (node, most_asks(work)))
                             .collect();
-                        return Ok(Some(run));
+                        waiting.push(run);
                     }
                 }
+            }
+            let all: Vec<NodeKey> = waiting.iter().map(|run| run.deliverable).collect();
+            let reads = |run: &DesignRun| reads_among(at.at().design(), run.deliverable, &all);
+            if let Some(run) = waiting.into_iter().min_by_key(reads) {
+                return Ok(Some(run));
             }
         }
         Ok(None)
     }
+}
+
+/// How many of the deliverables `waiting` have a node that the design of `deliverable` reads.
+fn reads_among(design: &Design, deliverable: NodeKey, waiting: &[NodeKey]) -> usize {
+    let deliverables = design.deliverables();
+    let Some(own) = deliverables.get(&deliverable) else {
+        return 0;
+    };
+    let read = design.external_uses(own);
+    let read: Vec<&Part> = (design.parts().iter())
+        .filter(|part| part.as_node().is_some_and(|node| read.contains(&node.key)))
+        .collect();
+    (waiting.iter())
+        .filter_map(|other| deliverables.get(other))
+        .filter(|other| read.iter().any(|part| design.holds_part(other, part)))
+        .count()
 }
 
 /// The batches of `stage_at`'s work on its deliverable's design, about no node of `spent`.
