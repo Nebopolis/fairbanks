@@ -19,19 +19,19 @@ A call has the same name and arguments on the socket and as a tool.
 Each connection carries one call. Write one JSON object on one line, and read one line back. The request holds `protocol`, `call` and the call's arguments, side by side. The reply holds `ok` with the value, or `err` with an [error](#errors).
 
 ```text
--> {"protocol":12,"call":"poll","wait_secs":0,"since":"e5"}
+-> {"protocol":13,"call":"poll","wait_secs":0,"since":"e5"}
 <- {"ok":{"stands":{"stands":"working"},"open_slots":[],"active_slots":[{"slot":"s0","worker":"ext-1","kind":"task","working":true,...}],"events":[],"open_events":[],"cursor":"e5","checks_running":0,...}}
--> {"protocol":12,"call":"show","id":"e4"}
+-> {"protocol":13,"call":"show","id":"e4"}
 <- {"ok":{"event":{"event":{"id":"e4","fact":{"engine":{"accepted":"t4"}}},"waits":"nothing"}}}
--> {"protocol":12,"call":"holds"}
+-> {"protocol":13,"call":"holds"}
 <- {"ok":false}
 ```
 
-The protocol version is 12, and it must match exactly. A request with another version, or with none, is refused:
+The protocol version is 13, and it must match exactly. A request with another version, or with none, is refused:
 
 ```text
--> {"protocol":11,"call":"status"}
-<- {"err":{"invalid":{"protocol_version":{"found":11,"expected":12}}}}
+-> {"protocol":12,"call":"status"}
+<- {"err":{"invalid":{"protocol_version":{"found":12,"expected":13}}}}
 ```
 
 An optional `caller` field says whom the call speaks for. Without it, the caller is a person. To act for a worker you bound, such as to read its brief, send `"caller":{"session":"ext-1"}`.
@@ -236,11 +236,11 @@ An error on the socket is `{"err":{KIND:DETAIL}}`. In `refused` and `stopped`, t
 | `failed` | A file, git, a setting, a process or a worker failed. | A `kind`, such as `io` or `git`, and `words`, a [text in parts](#connect-to-the-host-socket) |
 
 ```text
--> {"protocol":12,"call":"answer","id":"e1","text":"yes"}
+-> {"protocol":13,"call":"answer","id":"e1","text":"yes"}
 <- {"err":{"refused":{"not_question":"e1"}}}
--> {"protocol":12,"call":"bind","slot":"s9"}
+-> {"protocol":13,"call":"bind","slot":"s9"}
 <- {"err":{"not_found":{"slot":"s9"}}}
--> {"protocol":12,"call":"dance"}
+-> {"protocol":13,"call":"dance"}
 <- {"err":{"invalid":{"wire":{"kind":"invalid","words":{"by":"fair_protocol","said":[{"text":"its JSON holds no value of the form asked, at line 1 column 30"}]}}}}}
 ```
 
