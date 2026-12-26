@@ -299,6 +299,14 @@ impl Slot {
     }
 }
 
+/// A run of a declared check that passed: the tree and the ignored files it ran on, and what it gave.
+#[derive(Clone)]
+struct Passed {
+    tree: TreeId,
+    included: Option<Digest>,
+    result: CheckResult,
+}
+
 /// The queue's state.
 #[derive(Default)]
 struct Queue {
@@ -309,6 +317,8 @@ struct Queue {
     recent: BTreeMap<KeyCheck, VecDeque<Duration>>,
     /// A memo of the newest run of a commit's own tree, with that tree and commit: a pure computation of them, so a miss runs it again. The follow and the recheck read its findings through `design_of`, and a new ask of that exact tree and commit hears its result at once through its `Hear`.
     design: Option<(TreeId, ViewCommit, DesignRun)>,
+    /// The newest run on a commit's own tree that passed, of each declared check with its target.
+    passed: BTreeMap<(KeyCheck, CheckTarget), Passed>,
     /// The serial the next run takes, which is its place in the line for a slot.
     next: u64,
 }
@@ -406,7 +416,7 @@ struct Shared {
     pool_stop: Stop,
 }
 
-/// A job's checks: its pool of check checkouts and the processes running in them, the design check over the kinds in use, the runs in flight that a second ask joins, and a memo of the newest commit's design run. It keeps no result: each goes to its hearer. Every check starts the same way, returns at once and is heard once. The pool has one other use, a command run in a slot ([`Checks::slot_output`]). Copies share one queue.
+/// A job's checks: its pool of check checkouts and the processes running in them, the design check over the kinds in use, the runs in flight that a second ask joins, a memo of the newest commit's design run, and of each declared check the newest run on a commit's own tree that passed. Each result goes to its hearer. Every check starts the same way, returns at once and is heard once. The pool has one other use, a command run in a slot ([`Checks::slot_output`]). Copies share one queue.
 #[derive(Clone)]
 pub struct Checks {
     shared: Arc<Shared>,
@@ -490,7 +500,7 @@ impl Checks {
         (self.shared.queue.lock()).unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Starts `ask` for `asker` and returns at once: `hear` hears its result once. For the design check, the memo's run of that exact tree and commit answers it at once, narrowed to the ask's scope; any other ask hears on the thread that runs it, and an ask of a run already under way that nobody stopped joins it, a scoped ask of the design check included. The checks keep no result: each goes to its hearer, which gives it to what it is evidence for.
+    /// Starts `ask` for `asker` and returns at once: `hear` hears its result once. For the design check, the memo's run of that exact tree and commit answers it at once, narrowed to the ask's scope; any other ask hears on the thread that runs it, and an ask of a run already under way that nobody stopped joins it, a scoped ask of the design check included. A declared check that passed on a commit's own tree answers for a later commit, and takes no slot, while nothing changed since but what the host keeps in the shared folder. Each result goes to its hearer, which gives it to what it is evidence for.
     pub fn start(&self, ask: &CheckAsk, asker: RunNumber, hear: Hear) {
         let unheard = CheckResult::none_for(ask, NoVerdict::Unheard, None);
         let hear = hear.bound(unheard);
@@ -611,9 +621,10 @@ impl Checks {
     fn run(&self, key: &Key, serial: u64, ask: &CheckAsk) {
         let ran = match &ask.asked {
             Asked::Design { .. } => Ran::Design(self.run_design(&ask.on)),
-            Asked::Declared { declared, .. } => {
-                Ran::Declared(self.run_declared(key, serial, ask, declared))
-            }
+            Asked::Declared { declared, .. } => Ran::Declared(
+                (self.passed_before(key, serial, ask))
+                    .unwrap_or_else(|| self.run_declared(key, serial, ask, declared)),
+            ),
             Asked::Run {
                 stage,
                 compile_only,
@@ -621,6 +632,28 @@ impl Checks {
             } => Ran::Run(self.run_programs(key, serial, ask, stage, (*compile_only, target))),
         };
         self.ended(key, serial, &ran);
+    }
+
+    /// What the declared check `key` gave when it last passed on a commit's own tree, as the answer to `ask`, whose place in the line it gives up: none where `ask` is of no such tree, the pool stops, or the two trees differ in more than the files the host keeps in the shared folder. The commits themselves are not compared.
+    fn passed_before(&self, key: &Key, serial: u64, ask: &CheckAsk) -> Option<CheckResult> {
+        if !ask.on.own() || self.shared.pool_stop.stopped() {
+            return None;
+        }
+        let passed = (self.queue().passed)
+            .get(&(key.check.clone(), key.target.clone()))
+            .filter(|passed| passed.included == key.included)
+            .cloned()?;
+        let repository = &self.shared.repository;
+        let now = repository.at_tree(&key.tree);
+        if !now
+            .is_same_beside_shared(&repository.at_tree(&passed.tree))
+            .ok()?
+        {
+            return None;
+        }
+        self.queue().line.retain(|place| *place != serial);
+        self.shared.freed.notify_all();
+        Some(passed.result.on(ask.on.digest()))
     }
 
     /// The run of the design check of `on`, less what stood before its work where it says so.
@@ -663,6 +696,17 @@ impl Checks {
             && key.check == (KeyCheck::Design { own: true })
         {
             queue.design = Some((key.tree.clone(), key.on.clone(), run.clone()));
+        }
+        if let Ran::Declared(result) = ran
+            && ran.passed()
+            && asked.ask.on.own()
+        {
+            let passed = Passed {
+                tree: key.tree.clone(),
+                included: key.included,
+                result: result.clone(),
+            };
+            (queue.passed).insert((key.check.clone(), key.target.clone()), passed);
         }
         drop(queue);
         tell(asked, ran);
@@ -2192,6 +2236,20 @@ mod tests {
         }
     }
 
+    /// Runs git in `dir` as Ann.
+    fn git_in(dir: &Path, args: &[&str]) {
+        let mut cmd = Command::new("git");
+        cmd.arg("-C").arg(dir).args(args);
+        for (k, v) in [("NAME", "Ann"), ("EMAIL", "ann@example.com")] {
+            cmd.env(format!("GIT_AUTHOR_{k}"), v);
+            cmd.env(format!("GIT_COMMITTER_{k}"), v);
+        }
+        let end = Processes
+            .wait(Run::new(cmd, Duration::from_secs(30)))
+            .unwrap();
+        assert!(end.succeeded(), "git {args:?}: {}", end.printed().err());
+    }
+
     /// Creates a minimal git repository on `main` holding `files` in a single commit.
     fn git_repo(files: &[(&str, &str)]) -> (Scratch, Repository, ViewCommit) {
         let scratch = Scratch::new().unwrap();
@@ -2201,21 +2259,9 @@ mod tests {
             Disk::make_dir(at.parent().unwrap()).unwrap();
             at.write_whole(&Whole((*text).to_owned())).unwrap();
         }
-        let git = |args: &[&str]| {
-            let mut cmd = Command::new("git");
-            cmd.arg("-C").arg(dir).args(args);
-            for (k, v) in [("NAME", "Ann"), ("EMAIL", "ann@example.com")] {
-                cmd.env(format!("GIT_AUTHOR_{k}"), v);
-                cmd.env(format!("GIT_COMMITTER_{k}"), v);
-            }
-            let end = Processes
-                .wait(Run::new(cmd, Duration::from_secs(30)))
-                .unwrap();
-            assert!(end.succeeded(), "git {args:?}: {}", end.printed().err());
-        };
-        git(&["init", "--quiet", "-b", "main"]);
-        git(&["add", "--all"]);
-        git(&["commit", "--quiet", "-m", "Start"]);
+        git_in(dir, &["init", "--quiet", "-b", "main"]);
+        git_in(dir, &["add", "--all"]);
+        git_in(dir, &["commit", "--quiet", "-m", "Start"]);
         let in_use = InUse::new(Vec::new(), Vec::new(), &[], &[]).unwrap();
         let opening = Opening::over(in_use.language().clone(), test_caller()).unwrap();
         let repo = Repository::open(dir, &opening).unwrap();
@@ -2223,7 +2269,7 @@ mod tests {
         (scratch, repo, head)
     }
 
-    /// A runner whose first call succeeds immediately and whose second call blocks until released,
+    /// A runner whose first call fails immediately and whose second call blocks until released,
     /// signaling once entered so a test can observe the in-flight queue deterministically.
     struct GatedRunner {
         calls: AtomicUsize,
@@ -2233,8 +2279,8 @@ mod tests {
 
     impl Runner for GatedRunner {
         fn wait(&self, _run: Run) -> Result<End, OsError> {
-            let n = self.calls.fetch_add(1, Ordering::SeqCst);
-            if n >= 1 {
+            let is_first = self.calls.fetch_add(1, Ordering::SeqCst) == 0;
+            if !is_first {
                 let _ = self.second_entered.send(());
                 let _ = self
                     .release_second
@@ -2243,7 +2289,7 @@ mod tests {
                     .recv();
             }
             Ok(End::fake(
-                By::Exit(Exit::Code(0)),
+                By::Exit(Exit::Code(i32::from(is_first))),
                 Printed::fake(Emitted::whole(&Whole("ok".to_owned())), Emitted::empty()),
             ))
         }
@@ -2297,7 +2343,7 @@ mod tests {
         checks.start(&ask, RunNumber::from(1), hear1);
 
         let first = first_rx.recv_timeout(Duration::from_secs(10)).unwrap();
-        assert!(first.outcome().passed());
+        assert!(first.outcome().failed());
 
         // Wait until run 2 is inside the runner; by then run 1's `Running` guard has dropped or is dropping.
         entered_rx.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -2316,10 +2362,8 @@ mod tests {
                 .map(|s| s.run),
             Some(Some(RunNumber::from(2)))
         );
-        // Run 1 recorded a usual time, and run 2 reports running past it.
         match &active[0].state {
-            CheckState::Running { running, usual, .. } => {
-                assert!(usual.is_some());
+            CheckState::Running { running, .. } => {
                 assert!(*running >= Duration::from_secs(600));
             }
             CheckState::Queued { .. } => panic!("expected run 2 to be running"),
@@ -2366,20 +2410,8 @@ mod tests {
         dir.join(".hang")
             .write_whole(&Whole(String::new()))
             .unwrap();
-        let git = |args: &[&str]| {
-            let mut cmd = Command::new("git");
-            cmd.arg("-C").arg(dir).args(args);
-            for (k, v) in [("NAME", "Ann"), ("EMAIL", "ann@example.com")] {
-                cmd.env(format!("GIT_AUTHOR_{k}"), v);
-                cmd.env(format!("GIT_COMMITTER_{k}"), v);
-            }
-            let end = Processes
-                .wait(Run::new(cmd, Duration::from_secs(30)))
-                .unwrap();
-            assert!(end.succeeded(), "git {args:?}: {}", end.printed().err());
-        };
-        git(&["add", ".hang"]);
-        git(&["commit", "--quiet", "-m", "Hang"]);
+        git_in(scratch.path(), &["add", ".hang"]);
+        git_in(scratch.path(), &["commit", "--quiet", "-m", "Hang"]);
         let head2 = repo.head().unwrap();
         let on_slow = CheckOn::commit(&repo, &head2).unwrap();
         let slow_ask = on_slow
@@ -2396,16 +2428,17 @@ mod tests {
         );
         // Wait until run 2 is actively running in a slot.
         let deadline = Instant::now() + Duration::from_secs(10);
-        while Instant::now() < deadline {
+        loop {
             if matches!(
                 checks.status_of(RunNumber::from(2), Instant::now()),
                 Some(CheckStatus {
-                    state: CheckState::Running { .. },
+                    state: CheckState::Running { usual: Some(_), .. },
                     ..
                 })
             ) {
                 break;
             }
+            assert!(Instant::now() < deadline, "run 2 runs beside a usual time");
             thread::sleep(Duration::from_millis(20));
         }
         assert_eq!(checks.stuck(Instant::now()), []);
@@ -2417,10 +2450,16 @@ mod tests {
         let second = second_rx.recv_timeout(Duration::from_secs(10)).unwrap();
         assert_eq!(second.outcome().no_verdict(), Some(NoVerdict::Stopped));
 
-        // Stopping run 2 leaves the slot reusable for a subsequent passing run.
+        // Stopping run 2 leaves the slot reusable for a subsequent passing run, of a tree no run passed on.
+        git_in(scratch.path(), &["mv", ".hang", ".fast"]);
+        git_in(scratch.path(), &["commit", "--quiet", "-m", "Go on"]);
+        let again = CheckOn::commit(&repo, &repo.head().unwrap()).unwrap();
+        let again = again
+            .ask(CheckCall::read("slow", Vec::new()).unwrap())
+            .unwrap();
         let (third_tx, third_rx) = mpsc::channel();
         checks.start(
-            &fast_ask,
+            &again,
             RunNumber::from(3),
             Hear::new(move |r| {
                 let _ = third_tx.send(r);
@@ -2775,6 +2814,45 @@ mod tests {
         let result = heard.recv_timeout(Duration::from_secs(20)).unwrap();
         assert_eq!(result.outcome().no_verdict(), Some(NoVerdict::PoolStopped));
         assert!(!result.answers(&ask));
+    }
+
+    /// The host writes its rows in a commit of its own after a settle, and each check that passed stands on that commit too.
+    #[test]
+    fn a_check_that_passed_runs_again_only_once_a_file_a_program_may_read_changed() {
+        let (scratch, repo, _) = git_repo(&[("design/project.fair", &held_checks())]);
+        let mut job = Job::of(repo);
+        job.release.remove("x");
+        let commit = |path: &str| {
+            let file = scratch.path().join(path);
+            Disk::make_dir(file.parent().unwrap()).unwrap();
+            file.write_whole(&Whole("written\n".to_owned())).unwrap();
+            git_in(scratch.path(), &["add", "--all"]);
+            git_in(scratch.path(), &["commit", "--quiet", "-m", "Write"]);
+        };
+        job.ask(1, "x");
+        assert_eq!(job.starts(), "x");
+        assert!(job.hears("x").outcome().passed());
+
+        commit(".fair/findings");
+        let ask = job.of_name("x");
+        job.ask(2, "x");
+        assert!(job.hears("x").answers(&ask), "it answers for the new tree");
+        assert!(job.started.try_recv().is_err(), "no program ran");
+        assert_eq!(job.checks.queue().line.len(), 0);
+
+        commit("src/lib.rs");
+        job.ask(3, "x");
+        assert_eq!(job.starts(), "x");
+        assert!(job.hears("x").outcome().passed());
+
+        // A submodule's link is no file of the repository, and a program may read what it names.
+        let link = format!("160000,{},vendor", job.repo.head().unwrap());
+        let staged = ["update-index", "--add", "--cacheinfo", link.as_str()];
+        git_in(scratch.path(), &staged);
+        git_in(scratch.path(), &["commit", "--quiet", "-m", "Link"]);
+        job.ask(4, "x");
+        assert_eq!(job.starts(), "x");
+        assert!(job.hears("x").outcome().passed());
     }
 
     /// A design check reads no ignored file, so its run answers each ask of the same tree, whatever the checkout's ignored files say by then.
