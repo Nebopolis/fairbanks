@@ -900,7 +900,7 @@ impl StateRead<'_> {
                                 let designs = matches!(change.ask(), Ask::Design(_));
                                 let overlap: Vec<RepoPath> = (moved.keys())
                                     .filter(|&path| {
-                                        !fair_base::DesignFile::merges_as_rows(path)
+                                        !fair_project::merges_as_rows(path)
                                             && (written.contains_key(path)
                                                 || designs
                                                     && fair_base::DesignFile::in_repo(path)
@@ -992,7 +992,7 @@ impl StateRead<'_> {
             // An after-land file a person changed on a moved tip keeps their edit rather than overwriting it.
             let after_overlap: Vec<RepoPath> = (written.keys())
                 .filter(|&path| {
-                    moved_on_tip.contains_key(path) && !fair_base::DesignFile::merges_as_rows(path)
+                    moved_on_tip.contains_key(path) && !fair_project::merges_as_rows(path)
                 })
                 .cloned()
                 .collect();

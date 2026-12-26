@@ -12,14 +12,24 @@ use fair_base::{
 use fair_form::Print;
 use fair_git::{Labels, Patch};
 use fair_lang::{Design, DesignChange, DesignText, Taken, WrittenText};
-use fair_ties::{CommitSpan, Moves, TiesMerged, TiesTable, Unresolved};
+use fair_ties::{CommitSpan, ConfirmedTable, Moves, TiesMerged, TiesTable, Unresolved};
 
+use crate::confirming::confirmed_path;
 use crate::edits::{Stored, TreeEdit, UntakenWrite, WorkerEdit};
+use crate::merging::merges_as_rows;
 use crate::read::{DesignRead, design_text};
 use crate::{
     Diff, FileMode, FollowedSpan, PathRule, ProjectAt, ProjectError, Settings, Settled, Snapshot,
     Stat, TreeFile, Unmerged,
 };
+
+/// What a merge does with the file of the confirmations.
+pub(crate) enum ConfirmedMerge {
+    /// The files merged into hold it already.
+    Same,
+    /// It becomes this file, or goes where there is none.
+    Written(Option<TreeFile>),
+}
 
 /// What a read of a write's files does with the ties table and the settings.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -393,9 +403,14 @@ impl<'r> Snapshot<'r> {
         let tree = merged.tree().clone();
         // A table merges as rows, so a clash of git's lines in it is no conflict.
         let mut conflicts: Vec<RepoPath> = (merged.conflicting().iter())
-            .filter(|&path| !settled.files.contains_key(path) && !DesignFile::merges_as_rows(path))
+            .filter(|&path| !settled.files.contains_key(path) && !merges_as_rows(path))
             .cloned()
             .collect();
+        let confirmed = confirmed_path();
+        if !settled.files.contains_key(&confirmed) && self.confirmed_merged(base, theirs)?.is_err()
+        {
+            conflicts.push(confirmed);
+        }
         let ties = RepoPath::from(&DesignFile::Ties);
         let rows = if settled.ties.is_some() {
             Some(None)
@@ -455,6 +470,37 @@ impl<'r> Snapshot<'r> {
         Ok(ours.and_then(|ours| Ok(ours.merged(&*base?, &theirs))))
     }
 
+    /// The file of the confirmations that the three-way merge onto these files of what `theirs` recorded since `base` writes: `theirs`'s where these hold `base`'s; and else the rows [`ConfirmedTable::merged`] gives, no file where it gives none. [`Unresolved`] where a table the merge takes does not read.
+    pub(crate) fn confirmed_merged(
+        &self,
+        base: &Snapshot<'_>,
+        theirs: &Snapshot<'_>,
+    ) -> Result<Result<ConfirmedMerge, Unresolved>, ProjectError> {
+        let path = confirmed_path();
+        let (was, own, other) = (base.blob(&path)?, self.blob(&path)?, theirs.blob(&path)?);
+        if other == was || other == own {
+            return Ok(Ok(ConfirmedMerge::Same));
+        }
+        let read =
+            |side: &Snapshot<'_>| -> Result<Result<ConfirmedTable, Unresolved>, ProjectError> {
+                let held = side.read_as::<ConfirmedTable>(&path)?.present();
+                Ok(held.map(Option::unwrap_or_default))
+            };
+        let table = if own == was {
+            read(theirs)?
+        } else {
+            let (ours, base, theirs) = (read(self)?, read(base)?, read(theirs)?);
+            ours.and_then(|ours| Ok(ours.merged(&base?, &theirs?).0))
+        };
+        let table = match table {
+            Ok(table) => table,
+            Err(why) => return Ok(Err(why)),
+        };
+        let held = Some(&table).filter(|table| **table != ConfirmedTable::default());
+        let file = self.file_as(&path, held.map(|table| table as &dyn Print))?;
+        Ok(Ok(ConfirmedMerge::Written(file)))
+    }
+
     /// The table a merge gave, stored; none where ours already holds it.
     fn rows_written(
         &self,
@@ -509,7 +555,7 @@ impl<'r> Snapshot<'r> {
         design_text(path, self.read_as::<DesignText>(path)?)
     }
 
-    /// Both tables of the three-way merge onto these files of what `theirs` changed since `base` as their rows merge, never git's lines, each that `settled` holds as it holds it: the ids table as the language brings `theirs`'s rows onto these files' ([`fair_lang::DesignFiles::ids_onto`]), so every key either side minted stays, and the ties table by [`Snapshot::ties_merged`], each link both changed otherwise between git's conflict markers, each side named by `labels`; and the tables so marked, or left as `theirs` holds them because a line of one does not read. What the tables hold where a merge does not take every file.
+    /// Both tables of the three-way merge onto these files of what `theirs` changed since `base` as their rows merge, never git's lines, each that `settled` holds as it holds it: the ids table as the language brings `theirs`'s rows onto these files' ([`fair_lang::DesignFiles::ids_onto`]), so every key either side minted stays, the ties table by [`Snapshot::ties_merged`], each link both changed otherwise between git's conflict markers, each side named by `labels`, and the confirmations by [`Snapshot::confirmed_merged`], left out where one does not read; and the tables so marked, or left as `theirs` holds them because a line of one does not read. What the tables hold where a merge does not take every file.
     pub(crate) fn tables_merged(
         &self,
         labels: Labels,
@@ -564,10 +610,16 @@ impl<'r> Snapshot<'r> {
             tables.insert(ties.clone(), theirs.file(&ties)?);
             marked.push(ties.clone());
         }
+        let confirmed = confirmed_path();
+        if let Some(file) = settled.files.get(&confirmed) {
+            tables.insert(confirmed, file.clone());
+        } else if let Ok(ConfirmedMerge::Written(file)) = self.confirmed_merged(base, theirs)? {
+            tables.insert(confirmed, file);
+        }
         Ok((tables, marked))
     }
 
-    /// The three-way merge onto these files of what `theirs` changed since `base`, each file `theirs` changed as it holds it: each `.fair` file taken whole, and the ids table as the rows `theirs` added and removed since `base`'s brought onto this tree's, taken by the language over this design. The ties table stays as these files hold it, for the caller to move its rows. Or why the language takes none of its design text. `settled` holds files the caller gives in place of `theirs`'s, an ids table among them written over these files.
+    /// The three-way merge onto these files of what `theirs` changed since `base`, each file `theirs` changed as it holds it: each `.fair` file taken whole, and the ids table as the rows `theirs` added and removed since `base`'s brought onto this tree's, taken by the language over this design. The ties table stays as these files hold it, for the caller to move its rows, and the confirmations merge by row. Or why the language takes none of its design text. `settled` holds files the caller gives in place of `theirs`'s, an ids table among them written over these files.
     ///
     /// # Errors
     /// When git fails, a design file is not UTF-8, or the language fails otherwise than refusing the text.
@@ -598,6 +650,12 @@ impl<'r> Snapshot<'r> {
         let mut over = base;
         if !settled.files.contains_key(&ids) && theirs.blob(&ids)? != base.blob(&ids)? {
             files.insert(ids.clone(), theirs.file(&ids)?);
+        }
+        let confirmed = confirmed_path();
+        files.remove(&confirmed);
+        // A table that does not read reaches no other tree.
+        if let Ok(ConfirmedMerge::Written(file)) = self.confirmed_merged(base, theirs)? {
+            files.insert(confirmed, file);
         }
         for (path, file) in &settled.files {
             if *path == ids {

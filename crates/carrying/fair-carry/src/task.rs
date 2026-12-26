@@ -6064,7 +6064,7 @@ fn overlaps(
 ) -> Result<Vec<Row>, CarryError> {
     let named = |id: TaskId| task_named(slot.change, slot.tasks, id);
     let mut rows = Vec::new();
-    for path in (changed.paths()).filter(|path| !fair_base::DesignFile::merges_as_rows(path)) {
+    for path in (changed.paths()).filter(|path| !fair_project::merges_as_rows(path)) {
         let Some(earlier) = slot.written_by(path) else {
             continue;
         };

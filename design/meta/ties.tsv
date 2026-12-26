@@ -710,6 +710,9 @@
 1px68r5p	069ydpwm:src/manifest.rs	package_and_workspace_lints_stay_separate_on_root_packages	tests	worker	98ab186f.9676c314	corner_case: a root package's lints and its workspace's stay apart
 1q0sya36	fyqyefp0:src/events.rs	Ruling::waited	carries	worker	2eb3fdb6.e58eb5a4
 1q0sya36	fyqyefp0:src/events.rs	Ruling::waits_on	carries	worker	2eb3fdb6.26ef86ae
+1q19npg2	zhes04n6:src/snapshot.rs	Snapshot::confirmed_merged	carries	worker
+1q19npg2	zhes04n6:src/tests.rs	a_merge_and_a_replay_keep_what_each_side_confirmed_but_a_node_both_confirmed_apart	tests	worker
+1q19npg2	zhes04n6:src/tests.rs	a_table_of_confirmations_that_does_not_read_reaches_no_other_tree_and_its_repair_does	tests	worker
 1q1p0c0t	mcc138rk:src/seats.rs	Seats::closed	carries	worker	1116cf5f.6f040d09
 1q1p0c0t	mcc138rk:src/seats.rs	Seats::free_task	carries	worker	1116cf5f.21530af9
 1q1p0c0t	mcc138rk:src/seats.rs	Seats::give	carries	worker	1116cf5f.2a343100
@@ -732,7 +735,7 @@
 1qwa7a3m	8gcqzn8f:src/land.rs	StateRead::build_of	carries	worker	8678992f.0a6168dc
 1rbde4kp	ymc2c4be:src/cargo.rs	panic_site	carries	worker	484a2dbf.a323c83f
 1rbde4kp	ymc2c4be:tests/run.rs	a_wrong_patch_fails_each_claiming_test_at_its_assertion	tests	worker	484a2dbf.e8a6e253	relied_on: A wrong patch fails each kind of test at the assertion's own file, line and column
-1rgtyx9x	zhes04n6:src/snapshot.rs	Snapshot::merged_as	carries	worker	5e939973.8d4ca693
+1rgtyx9x	zhes04n6:src/merging.rs	merges_as_rows	carries	worker
 1rhcd5fn	8dwepmsg:src/role.rs	CodeRole::CARRIES	carries	worker	af2985ee.2c089a91
 1rnmvqa3	hbbf71wb		none	worker		No item declares the StandingLand record. Items hold its parts: <Document as Layer>::at_land reads its kind, stands, behind, shared and edits facts.
 1s1hhf43	kp9zvjnd:src/writer.rs	Names	carries	worker	335d4fb1.f74671c2
@@ -1516,6 +1519,7 @@
 3cf6wyp6	w79wcdya:src/lib.rs	Rev	carries	worker	aeebff33.c10c1440
 3cf6wyp6	w79wcdya:src/names.rs	<Rev as fair_base::Word>::word	carries	worker	aeebff33.50607ca1
 3cf6wyp6	w79wcdya:src/names.rs	<Rev as std::str::FromStr>::Err	carries	worker	aeebff33.7ff05abc
+3d34na39	zhes04n6:src/snapshot.rs	ConfirmedMerge	carries	worker
 3dd77han	8dwepmsg:src/confirmed.rs	<ConfirmedTable as Print>::print	carries	worker	4e952386.0c9e401a
 3dg2q9xn	860n9f0w:src/rust.rs	link_slot	carries	worker	4b9a573d.1c5c57b0
 3dhbjq4w	w79wcdya:src/lib.rs	CheckoutFiles	carries	worker	20473eae.fef68076
@@ -2452,7 +2456,7 @@
 68b8hwrf	8dwepmsg:src/resolve.rs	Resolver::code	carries	worker	63b8dbd0.d20f535c
 68b8hwrf	8dwepmsg:src/resolve.rs	Resolver::target	carries	worker	63b8dbd0.27adb36f
 68bdc105	zhes04n6:src/layouts/tooled.rs	resolved	carries	worker	f209764c.e2310885
-68bdc105	zhes04n6:src/tests.rs	a_finish_takes_a_resolved_copy_of_the_ties_table_only_once_no_marker_line_is_left	tests	worker	f209764c.158fb62f	relied_on: A copy with a marker line left holds the finish
+68bdc105	zhes04n6:src/tests.rs	a_finish_takes_a_resolved_copy_of_a_table_only_once_it_reads	tests	worker
 68de1n1w	w79wcdya:src/checkout.rs	CheckoutIo	carries	worker	edcb96ff.d1c2c2b9
 68de1n1w	w79wcdya:src/checkout.rs	CheckoutIo::blob	carries	worker	edcb96ff.a4c1303d
 68de1n1w	w79wcdya:src/checkout.rs	CheckoutIo::of	carries	worker	edcb96ff.dfee7cd6
@@ -2475,6 +2479,7 @@
 69sgerp9	tr36305j:tests/cut.rs	hierarchical_branch_with_core_cluster_packs_cohesively_and_preserves_standing_tiles	tests	worker	d1c6d947.228e6c3a	relied_on [rule:hosting.layers.tiles.r_each_leaf_is_in_one_tile_that_fits_its_room]: every tile of a fresh cut of a deep tree keeps to the room
 69wjqgfp	mcc138rk:src/error.rs	<ScheduleError as fair_base::Fails>::failure	carries	worker	19e2b915.477cf7f0
 69zj3sj2	ymc2c4be:src/types.rs	Verdict	carries	worker	87cc7daa.e22525a7
+6apss93h	zhes04n6:src/confirming.rs	confirmed_path	carries	worker
 6axt8745	8gcqzn8f:src/job.rs	Flight::begun	carries	worker	e23b2b9a.245e9842
 6ayqdchy	hbbf71wb:src/page.rs	DocTarget::resolve_page	carries	worker	38322770.2393e25b
 6b3868vg	w79wcdya:src/driver.rs	MergeDriver::is_set	carries	worker	6cc64434.8b473c93
@@ -4097,6 +4102,7 @@
 9nh8smnm	fyqyefp0		none	worker		No item of this crate declares RootFound. The checkout lookup it names is in fair_checkout, which OnDisk::home and Home::root read through Checkout::holding.
 9nnxfb7p	069ydpwm:src/reader/rust/macros.rs	MacroTable::lookup_crate_relative	carries	worker	5b563462.9f3afec9
 9np33186	8gcqzn8f:src/slot.rs	Decision::offers	carries	worker	301c92e0.e42c1376
+9npdafan	zhes04n6:src/snapshot.rs	Snapshot::confirmed_merged	carries	worker
 9nqnptw0	8gcqzn8f:src/change.rs	StateRead::index_of	carries	worker	d054c47d.64ab14be
 9nydyadg	tnxt17yg:src/engine.rs	StageAt::after_land	carries	worker	7559d109.39b3027f
 9pd3vjnz	fyqyefp0:src/events.rs	Event::heed	carries	worker	e7d969b4.71482ddd
@@ -7271,6 +7277,7 @@ gkne85ts	860n9f0w:src/rust.rs	Log::read	carries	worker	aea070e6.13b030ac
 gkpf12n9	q5t6hh3c:src/runtime.rs	Backend::park	carries	worker	9e3de32f.96776797
 gkt83s4v	8dwepmsg:tests/ties/resolve.rs	tie_tie_ahead_and_untie_preserve_stamps_and_refuse_invalid	tests	worker	1c94ac04.75240ecf	relied_on [branch:language.ties.TiesEditing.TieRows.rows]: TiesEditing::tie, tie_ahead, and untie enforce standing and known-node/deliverable checks, preserve stamps on re-tie, treat duplicate ties as no-ops, and keep TieRows views in sync
 gmhs4qbn	8jcq4knb:src/manifest.rs	imported_crates	carries	worker	4ccf6cf8.9ac949bd
+gmhzatef	zhes04n6:src/snapshot.rs	Snapshot::merged_as	carries	worker
 gmskap96	zt6b4zvv:src/restart.rs	Stamp	carries	worker	911eeed2.14ee65f6
 gmskap96	zt6b4zvv:src/restart.rs	Stamp::of	carries	worker	911eeed2.3278970f
 gmskap96	zt6b4zvv:src/tests.rs	mcp_unit_build_watch_symlink_and_probe	tests	worker	911eeed2.9b663808	corner_case: a build behind a link is the file it leads to
@@ -7679,6 +7686,7 @@ hpfqd5qn	tnxt17yg:src/rows.rs	Noted::new	carries	worker	b243e66a.f275a2dc
 hpmdnr0m	069ydpwm:src/reader/facts.rs	CodeItem::facts	carries	worker	07666d25.907641ac
 hpmdnr0m	069ydpwm:src/reader/read.rs	ReadItem::facts	carries	worker	07666d25.3514464c
 hpp90d82	fyqyefp0:src/who.rs	Roles::NONE	carries	worker	06582ce5.3b74ecad
+hpqfd0fk	zhes04n6:src/snapshot.rs	Snapshot::confirmed_merged	carries	worker
 hpvteygp	860n9f0w:src/check.rs	CheckResult::whole	carries	worker	294c4750.6d8408f9
 hqafw3xk	ymc2c4be:src/placed.rs	HEADER	carries	worker	53c5b0ad.c997979c
 hqbc8dkk	q5t6hh3c:src/ids.rs	<SessionId as Borrow<str>>::borrow	carries	worker	551ab490.22c56775
@@ -9917,6 +9925,7 @@ qbb26a8n	2j0w16be:src/host/store.rs	Tolerant	carries	worker	13736036.4bfd641f
 qbs6aqaw	waqsy26z:src/lib.rs	Compile	carries	worker	43f4829c.42860ac0
 qbsy6w4p	q5t6hh3c:src/launch.rs	McpTool::word	carries	worker	7ea9f341.89a7ff6e
 qbvex1rr	069ydpwm:src/reader/rustc.rs	Call	carries	worker	9c73be78.d543e906
+qc6vrrjw	zhes04n6:src/snapshot.rs	Snapshot::file_as	carries	worker
 qcb5smkc	q5t6hh3c:src/env.rs	EnvSessionSide::from_env	carries	worker	3986145a.21871e65
 qcedgrxa	tnxt17yg:src/brief.rs	<BriefText as TypedText>::render	carries	worker	421bff9c.b16352f3
 qcg5dbsd	860n9f0w:src/check.rs	is_warning_block	carries	worker	2b588faf.8787d99e
@@ -11180,6 +11189,7 @@ tmy3a631	8gcqzn8f:src/change.rs	Carrying::blast_of	carries	worker	97cd9404.06c7c
 tn299q52	tnxt17yg:src/shown.rs	Found::lines	carries	worker	fc75c42b.e15d8d47
 tnk9xm4q	hbbf71wb:src/plan.rs	validate_page_sections	carries	worker	5a715e90.fe6b32c6
 tnss35p1	8gcqzn8f:src/slot.rs	Relaunch	carries	worker	60bc2986.d729849c
+tp401q3e	zhes04n6:src/snapshot.rs	Snapshot::three_way	carries	worker
 tpt3q865	zhes04n6:src/merging.rs	keep_merging_by_row	carries	worker	8a9af4fd.1ea00637
 tptxw2ym	8dwepmsg:src/confirmed.rs	<ConfirmedTable as Format>::read	carries	worker	d8dceb9a.8c5597e9
 tptxw2ym	8dwepmsg:src/confirmed.rs	tests::a_line_that_is_not_a_row_as_it_prints_is_refused	tests	worker	d8dceb9a.c19fcc99	decision [where:language.ties.ConfirmedTable.read@0.1]: a row not written as it prints, a repeated row, a second hash for one subject and another version are refused at their line

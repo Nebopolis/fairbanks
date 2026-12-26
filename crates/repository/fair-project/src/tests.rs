@@ -20,7 +20,7 @@ use crate::{
     Cause, Claim, DesignAtFinish, DesignEnded, DesignFinished, DesignOutcome, Diff, EnvMark,
     FileMode, Folder, GitCaller, Identity, JournalEntry, JournalStep, LandKey, LandRun, Landing,
     LiftKinds, LiftReach, LiftScope, Lined as _, Machine, Mode, MovedLand, NewMessage, Opening,
-    ProjectError, ProjectFailed, ProjectRefused, ReadCommit, Repository, TookAs, TreeFile,
+    ProjectError, ProjectFailed, ProjectRefused, ReadCommit, Repository, Settled, TookAs, TreeFile,
     ViewCommit,
 };
 use fair_base::{
@@ -785,6 +785,116 @@ fn a_three_way_merge_keeps_the_keys_both_sides_minted_where_git_conflicts_on_the
 }
 
 #[test]
+fn a_merge_and_a_replay_keep_what_each_side_confirmed_but_a_node_both_confirmed_apart() {
+    let dir = repo(&[("design/project.fair", "# fair 1.0\n")]);
+    let repo = Repository::open(dir.path(), &opening()).unwrap();
+    let table = |rows: &[&str]| format!("# fair-confirmed 1\n\n{}\n", rows.join("\n\n"));
+    let confirmed = crate::confirmed_path();
+    let side = |onto: &ReadCommit, rows: &[&str]| {
+        keyed(&repo, onto, &[(confirmed.as_str(), &table(rows))])
+    };
+    let base = side(
+        &repo.head().unwrap().into(),
+        &["aaaaaaa1\t00000001", "aaaaaaa2\t00000002"],
+    );
+    let ours = side(
+        &base,
+        &[
+            "aaaaaaa1\t0000000a",
+            "aaaaaaa2\t00000002",
+            "aaaaaaa3\t00000003",
+        ],
+    );
+    let theirs = side(
+        &base,
+        &[
+            "aaaaaaa1\t0000000b",
+            "aaaaaaa2\t00000002",
+            "aaaaaaa4\t00000004",
+        ],
+    );
+    let both = [ours.id().to_string(), theirs.id().to_string()];
+    assert!(!git_ok(
+        dir.path(),
+        &["merge-tree", "--write-tree", &both[0], &both[1]]
+    ));
+    let [base, ours, theirs] = [&base, &ours, &theirs].map(|commit| repo.at(commit).unwrap());
+    let merged = ours.merged(&base, &theirs).unwrap().unwrap();
+    let replayed = ours.replayed(&base, &theirs, &Settled::default());
+    for edit in [merged, replayed.unwrap().unwrap()] {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the repository's own test builds a tree as a caller would"
+        )]
+        let brought = ours.with(&edit).unwrap();
+        assert_eq!(
+            text_at(&brought, &confirmed).unwrap(),
+            table(&[
+                "aaaaaaa2\t00000002",
+                "aaaaaaa3\t00000003",
+                "aaaaaaa4\t00000004"
+            ])
+        );
+    }
+}
+
+#[test]
+fn a_table_of_confirmations_that_does_not_read_reaches_no_other_tree_and_its_repair_does() {
+    let dir = repo(&[("design/project.fair", "# fair 1.0\n")]);
+    let repo = Repository::open(dir.path(), &opening()).unwrap();
+    let confirmed = crate::confirmed_path();
+    let one = Some("# fair-confirmed 1\n\naaaaaaa1\t00000001\n");
+    let two = Some("# fair-confirmed 1\n\naaaaaaa1\t00000001\n\naaaaaaa2\t00000002\n");
+    let added = Some("# fair-confirmed 1\n\naaaaaaa2\t00000002\n");
+    let broken = Some("aaaaaaa1\n");
+    let head: ReadCommit = repo.head().unwrap().into();
+    let at = |text: Option<&str>| {
+        let table = text.map(|text| file(repo.put(&Whole(text.to_owned())).unwrap()));
+        repo.at(&built(
+            &repo,
+            &head,
+            &Diff::from([(confirmed.clone(), table)]),
+        ))
+        .unwrap()
+    };
+    // The base, ours, theirs, and what a merge gives: none where it is a conflict.
+    for (sides, merges) in [
+        ([broken, broken, one], Some(one)),
+        ([one, two, broken], None),
+        ([one, broken, two], None),
+        ([one, one, broken], None),
+        ([one, one, None], Some(None)),
+        ([one, two, None], Some(added)),
+        ([None, None, one], Some(one)),
+    ] {
+        let [base, ours, theirs] = sides.map(at);
+        let given = |edit: &crate::TreeEdit| {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the repository's own test builds a tree as a caller would"
+            )]
+            let brought = ours.with(edit).unwrap();
+            text_at(&brought, &confirmed)
+        };
+        let merged = ours.merged(&base, &theirs).unwrap();
+        assert_eq!(
+            merged.as_ref().ok().map(given),
+            merges.map(|text| text.map(str::to_owned)),
+            "{sides:?}"
+        );
+        if let Err(why) = merged {
+            assert_eq!(why.paths(), vec![confirmed.clone()], "{sides:?}");
+        }
+        let replayed = ours.replayed(&base, &theirs, &Settled::default());
+        assert_eq!(
+            given(&replayed.unwrap().unwrap()),
+            merges.unwrap_or(sides[1]).map(str::to_owned),
+            "{sides:?}"
+        );
+    }
+}
+
+#[test]
 fn a_design_is_read_once_whatever_tree_holds_its_files_and_again_once_they_change() {
     let dir = repo(&[("design/project.fair", PROJECT), ("a.txt", "one")]);
     let repo = Repository::open(dir.path(), &opening()).unwrap();
@@ -1314,6 +1424,24 @@ fn a_main_checkout_that_ran_a_code_only_job_keeps_another_jobs_design_when_a_thi
         );
     }
 
+    // Confirmations that do not read stay as the person left them, and once they read, the rows of both sides reach them.
+    let confirmed = "design/meta/confirmed.tsv";
+    let compared = |rows: &[&str]| format!("# fair-confirmed 1\n\n{}\n", rows.join("\n\n"));
+    let (theirs, own) = ("aaaaaaa1\t00000001", "aaaaaaa2\t00000002");
+    write(main, &[(confirmed, "aaaaaaa2\n")]);
+    let (_, finished) = job("compared", &[(confirmed, &compared(&[theirs]))]);
+    let left = (finished.follows.iter()).any(
+        |following| matches!(&following.took.0, TookAs::Laid(laid) if laid.left.contains(&path(confirmed)) && laid.unsettled.is_empty()),
+    );
+    assert!(left, "{finished:?}");
+    assert_eq!(read(&main.join(confirmed)), "aaaaaaa2\n");
+    write(main, &[(confirmed, &compared(&[own]))]);
+    job(
+        "again",
+        &[("design/again.fair", "# fair\nconst e: int = 5\n")],
+    );
+    assert_eq!(read(&main.join(confirmed)), compared(&[theirs, own]));
+
     // A table the person left holding conflict markers stays as they left it, and the next laying lays every other file.
     let marked =
         |rows: &str| format!("<<<<<<< the design laid now\n{rows}=======\n>>>>>>> your edits\n");
@@ -1333,7 +1461,7 @@ fn a_main_checkout_that_ran_a_code_only_job_keeps_another_jobs_design_when_a_thi
 }
 
 #[test]
-fn a_finish_takes_a_resolved_copy_of_the_ties_table_only_once_no_marker_line_is_left() {
+fn a_finish_takes_a_resolved_copy_of_a_table_only_once_it_reads() {
     let dir = repo(&[("a.txt", "a\n")]);
     let main = &Disk::resolved(dir.path()).unwrap().unwrap();
     git(main, &["switch", "-q", "-c", "person"]);
@@ -1353,7 +1481,9 @@ fn a_finish_takes_a_resolved_copy_of_the_ties_table_only_once_no_marker_line_is_
     let row = |recorder: &str| {
         format!("# fair-ties 1\n0000000a\tappcrate:src/a.rs\t\tplaces\t{recorder}\n")
     };
-    // Two jobs from one design each land their own row of one link.
+    let confirmed = "design/meta/confirmed.tsv";
+    let compared = "# fair-confirmed 1\n\naaaaaaa1\t00000001\n";
+    // Two jobs from one design each land their own row of one link, and one of them confirmations that do not read.
     let jobs = ["one", "two"].map(|name| {
         let at = beside.path().join(name);
         let at_path = at.display().to_string();
@@ -1364,10 +1494,15 @@ fn a_finish_takes_a_resolved_copy_of_the_ties_table_only_once_no_marker_line_is_
         let repo = started.unwrap().repository;
         let writer = repo.writer(&claim).unwrap();
         let onto = repo.head().unwrap();
-        let recorder = if name == "one" { "host" } else { "worker" };
+        let (recorder, held) = if name == "one" {
+            ("host", compared)
+        } else {
+            ("worker", "aaaaaaa1\n")
+        };
         let files = [
             ("design/project.fair", "# fair 1.0\n"),
             (ties, &row(recorder)),
+            (confirmed, held),
         ];
         let change = keyed(&repo, &onto, &files);
         let begun = writer.begin(JournalEntry::Land(key("c1")), change, onto.clone());
@@ -1403,9 +1538,16 @@ fn a_finish_takes_a_resolved_copy_of_the_ties_table_only_once_no_marker_line_is_
     copy.write_whole(&Whole(format!("{}=======\n", row("worker"))))
         .unwrap();
     assert!(
-        matches!(refused(finish(two)), ProjectRefused::MarkersLeft { paths, .. } if paths == [path(ties)])
+        matches!(refused(finish(two)), ProjectRefused::MarkersLeft { paths, .. } if paths == [path(confirmed), path(ties)])
     );
     copy.write_whole(&Whole(row("worker"))).unwrap();
+    assert!(
+        matches!(refused(finish(two)), ProjectRefused::MarkersLeft { paths, .. } if paths == [path(confirmed)])
+    );
+    (resolve
+        .join(confirmed)
+        .write_whole(&Whole(compared.to_owned())))
+    .unwrap();
     assert!(matches!(
         finish(two).unwrap().end,
         DesignEnded(DesignOutcome::Merged(_))

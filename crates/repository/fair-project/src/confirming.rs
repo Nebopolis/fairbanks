@@ -11,9 +11,7 @@ use fair_base::{
 };
 use fair_lang::{Finding, FindingCites, FindingWords, NodeAt, NodeName, PartKind};
 use fair_ties::codes::TiesCode;
-use fair_ties::{
-    CodeRole, ConfirmedTable, FileAt, Tie, TieRole, TiedItem, TiesAt, TiesEdit, TiesTable,
-};
+use fair_ties::{ConfirmedTable, FileAt, Tie, TieRole, TiedItem, TiesAt, TiesEdit, TiesTable};
 use serde::{Deserialize, Serialize};
 
 use crate::ties::AskedTies;
@@ -415,7 +413,7 @@ impl Compared<'_> {
         self.ties.fold(node).is_some()
     }
 
-    /// The hash of all that someone sees who compares `node` with its code: its text, that of each node inside it but those tied themselves, and each row that ties it to code, with the hash of that code. None for a node the design lacks, or one with a row whose code is gone.
+    /// The hash of all that someone sees who compares `node` with its code: its text, that of each node inside it but those tied themselves, and each row that ties it to code, with the hash of that code. A row that only places the node says where new code of it goes, so it shows nothing. None for a node the design lacks, or one with a row whose code is gone.
     #[must_use]
     pub fn seen(&self, node: NodeKey) -> Option<ShortHash> {
         Some(self.shown(node)?.hash())
@@ -460,8 +458,7 @@ impl Compared<'_> {
         }
         let mut seen = String::new();
         for row in self.ties.of_node(node) {
-            let role = row.tie().role();
-            if !TieRole::TIED.contains(&role) && role != TieRole::code(CodeRole::PLACES) {
+            if !TieRole::TIED.contains(&row.tie().role()) {
                 continue;
             }
             if row.fallen().is_some() {

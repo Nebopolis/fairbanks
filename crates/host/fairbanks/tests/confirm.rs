@@ -209,6 +209,19 @@ fn a_node_stays_compared_when_a_part_of_it_gets_its_first_tie_until_the_part_los
 }
 
 #[test]
+fn a_node_stays_compared_when_other_code_changes_in_the_file_that_places_it() {
+    let project = Project::tied();
+    project.passes("tie", &["app.double", LIB_RS, "--role", "places"]);
+    project.passes("confirm", &["app.double"]);
+    project.write(
+        LIB_RS,
+        &LIB.replace("double(double(n))", "double(n) * FACTOR"),
+    );
+    let printed = project.passes("stale", &[]);
+    assert!(printed.starts_with("0 nodes to look at again"), "{printed}");
+}
+
+#[test]
 fn a_node_that_changed_since_a_host_stamped_it_is_stale_until_compared() {
     let project = Project::tied();
     let ties = project.read("design/meta/ties.tsv");

@@ -295,7 +295,7 @@ fair_base::words!(ProjectRefused: fair_lang::FindingCites {
     ],
     ProjectRefused::MarkersLeft { paths, resolve } => [
         "the copies of ", each(paths, ", ", |path| [cite(path)]),
-        " under ", text(resolve.display()), " still hold conflict markers. Resolve them",
+        " under ", text(resolve.display()), " still hold conflict markers, or a table there does not read. Resolve them",
     ],
     ProjectRefused::Untaken { paths, resolve } => [
         "the copies of ", each(paths, ", ", |path| [cite(path)]),
