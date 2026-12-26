@@ -1,6 +1,7 @@
 # fair
 use std.sets
 use hosting.layers { TaskWhy }
+use language.base { NodeKey }
 
 section prose_accept
 
@@ -127,6 +128,52 @@ rule r_an_edit_keeps_the_comments_that_stood must then (
   · (
     ∀ standing ∈ set[Comment]
     · ∀ c ∈ stripped(StripMode.incremental { standing }, cs) · c ∉ standing
+  )
+)
+
+section what_makes_comments_stale
+
+record CheckedDesign {
+  says: map[NodeKey, text],
+  assumes_of: map[NodeKey, set[NodeKey]],
+  holds: map[NodeKey, bool]
+}
+
+record ModuleComments { tied: set[NodeKey], read: set[NodeKey] }
+
+fn written_about(d: CheckedDesign, m: ModuleComments) → set[NodeKey] = (
+  m.tied
+  ∪ sets.union_all(
+    each n ∈ m.tied ∪ m.read · match lookup(d.assumes_of, n) | none → {} | @rules → rules
+  )
+)
+
+fn comments_rest_on(d: CheckedDesign, m: ModuleComments) → set[(NodeKey, text?)] = (
+  each n ∈ written_about(d, m) · (n, lookup(d.says, n))
+)
+
+rule r_a_better_proof_rewrites_no_comment must then (
+  ∀ m ∈ ModuleComments
+  · (
+    ∀ was, now ∈ CheckedDesign
+    · (
+      was.says = now.says ∧ was.assumes_of = now.assumes_of
+      ⇒ comments_rest_on(was, m) = comments_rest_on(now, m)
+    )
+  )
+)
+
+rule r_a_node_said_anew_reaches_the_comments_on_its_code must then (
+  ∀ m ∈ ModuleComments
+  · (
+    ∀ was, now ∈ CheckedDesign
+    · (
+      ∀ n ∈ m.tied
+      · (
+        lookup(was.says, n) ≠ lookup(now.says, n)
+        ⇒ comments_rest_on(was, m) ≠ comments_rest_on(now, m)
+      )
+    )
   )
 )
 

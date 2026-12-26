@@ -21,6 +21,8 @@ pub opaque record TaskGraph { next: NonNeg, nodes: set[Node] } where ∀ n ∈ n
     rule set_slot_moves_that_task_alone must then self' = slotted(self, id, slot)
   pub op ready_ids(self) → list[TaskId]
     rule ready_ids_are_the_ready_in_order must then in_id_order(result, ready(self))
+  pub op ready_together(self, among: set[TaskId]) → list[TaskId]
+    rule tasks_taken_together_come_in_order must then in_id_order(result, ready_among(self, among))
   pub op all_closed(self) → bool = self.open_ids() = {}
   pub op open_ids(self) → set[TaskId] = each n ∈ self.nodes where n.slot ≠ TaskSlot.closed · n.id
   pub op waits_on(self, id: TaskId, `on`: TaskId) → bool = `on` ∈ self.upstream(id)
@@ -60,6 +62,20 @@ fn ready(g: TaskGraph) → set[TaskId] = (
     acyclic(edges(g)) ∧ g.open_ids() ≠ {} ∧ (∀ n ∈ g.nodes · n.slot ≠ TaskSlot.active)
   ) then sinks(edges(g), g.open_ids()) ⊆ result ∧ result ≠ {}
     via holds_by { rules = { edges.each_wait_is_an_edge } }
+
+fn ready_among(g: TaskGraph, among: set[TaskId]) → set[TaskId] = (
+  each n ∈ g.nodes
+  where n.slot = TaskSlot.waiting ∧ n.id ∈ among ∧ g.upstream(n.id) ∩ g.open_ids() ⊆ among
+  · n.id
+)
+
+rule r_tasks_taken_together_wait_on_nothing_but_each_other must then (
+  ready_among(fresh, { t(0), t(1), t(2) }) = { t(0), t(1), t(2) }
+  ∧ ready_among(fresh, { t(0), t(1) }) = { t(0), t(1) }
+  ∧ ready_among(fresh, { t(1), t(2) }) = {}
+  ∧ ready_among(running, { t(0), t(1), t(2) }) = { t(1), t(2) }
+  ∧ ready_among(first_closed, { t(1) }) = { t(1) }
+)
 
 fn in_id_order(l: list[TaskId], ids: set[TaskId]) = (
   sets.set_of(l) = ids ∧ (∀ pair ∈ zip(l, drop(l, 1)) · pair.0.no < pair.1.no)

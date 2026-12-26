@@ -242,8 +242,7 @@ impl CommentsShape {
             let Some(read) = &self.dossier else {
                 return BTreeMap::new();
             };
-            let data = dossier_data(over, read);
-            compute_file_digests(over.design(), &data, &[], self.root_module())
+            compute_file_digests(over, read, &[], self.root_module())
         });
         digests
             .get(file)
@@ -1132,7 +1131,7 @@ pub(crate) fn build_dossier(
     let read = read_dossier(over, krate.folder(), &modules)?;
     let data = dossier_data(over, &read);
     let markdown = render_dossier_markdown(over.design(), &data, hints);
-    let file_digests = compute_file_digests(over.design(), &data, hints, root_module.as_ref());
+    let file_digests = compute_file_digests(over, &read, hints, root_module.as_ref());
     Ok(BuiltDossier {
         markdown,
         file_digests,
@@ -1189,7 +1188,6 @@ struct ClassifiedItem {
     file: InDeliverable,
     symbol: String,
     is_public: bool,
-    tied_nodes: BTreeSet<NodeKey>,
     tier1: Vec<String>,
     tier2: Vec<String>,
 }
@@ -1236,14 +1234,14 @@ struct DossierRead {
     scope_nodes_order: Vec<NodeKey>,
     scope_nodes: BTreeSet<NodeKey>,
     pages: OverlappingPages,
+    via_by_node: BTreeMap<NodeKey, Vec<NodeVia>>,
+    rules_by_node: BTreeMap<NodeKey, Vec<NodeKey>>,
 }
 
 /// Precomputed crate-wide facts joined from `.fair`, ties, prover, costs, and pages.
 struct DossierData<'r> {
     read: &'r DossierRead,
     items_by_file: BTreeMap<InDeliverable, Vec<ClassifiedItem>>,
-    via_by_node: BTreeMap<NodeKey, Vec<NodeVia>>,
-    rules_by_node: BTreeMap<NodeKey, Vec<NodeKey>>,
     must_check_ledger: Vec<LedgerRow>,
     scoped_costs: Vec<ScopedCost>,
 }
@@ -1265,6 +1263,12 @@ fn read_dossier(
         }
     }
     let pages = collect_overlapping_pages(design, &scope_nodes, over.files())?;
+    let via_by_node = (scope_nodes.iter())
+        .map(|&key| (key, design.node_via_attributes(key)))
+        .collect();
+    let rules_by_node = (scope_nodes.iter())
+        .map(|&key| (key, design.rules_citing(key)))
+        .collect();
 
     Ok(DossierRead {
         folder: folder.clone(),
@@ -1274,6 +1278,8 @@ fn read_dossier(
         scope_nodes_order,
         scope_nodes,
         pages,
+        via_by_node,
+        rules_by_node,
     })
 }
 
@@ -1283,18 +1289,9 @@ fn dossier_data<'r>(over: &Over<'_>, read: &'r DossierRead) -> DossierData<'r> {
     let deliverable = over.deliverable();
     let scope_nodes = &read.scope_nodes;
 
-    let via_by_node: BTreeMap<NodeKey, Vec<NodeVia>> = scope_nodes
-        .iter()
-        .map(|&key| (key, design.node_via_attributes(key)))
-        .collect();
-    let rules_by_node: BTreeMap<NodeKey, Vec<NodeKey>> = scope_nodes
-        .iter()
-        .map(|&key| (key, design.rules_citing(key)))
-        .collect();
-
     let (must_check_ledger, assumption_nodes) = partition_ledger(design, deliverable, scope_nodes);
     let (scoped_costs, tolerated_nodes) =
-        collect_scoped_costs(design, deliverable, scope_nodes, &via_by_node);
+        collect_scoped_costs(design, deliverable, scope_nodes, &read.via_by_node);
 
     let mut items_by_file: BTreeMap<InDeliverable, Vec<ClassifiedItem>> = BTreeMap::new();
     for file in &read.modules {
@@ -1302,8 +1299,8 @@ fn dossier_data<'r>(over: &Over<'_>, read: &'r DossierRead) -> DossierData<'r> {
     }
     let ctx = ClassifyCtx {
         design,
-        via_by_node: &via_by_node,
-        rules_by_node: &rules_by_node,
+        via_by_node: &read.via_by_node,
+        rules_by_node: &read.rules_by_node,
         assumption_nodes: &assumption_nodes,
         tolerated_nodes: &tolerated_nodes,
         explicit_pages_by_node: &read.pages.explicit_by_node,
@@ -1318,7 +1315,6 @@ fn dossier_data<'r>(over: &Over<'_>, read: &'r DossierRead) -> DossierData<'r> {
                 file,
                 symbol,
                 is_public,
-                tied_nodes,
                 tier1,
                 tier2,
             });
@@ -1327,8 +1323,6 @@ fn dossier_data<'r>(over: &Over<'_>, read: &'r DossierRead) -> DossierData<'r> {
     DossierData {
         read,
         items_by_file,
-        via_by_node,
-        rules_by_node,
         must_check_ledger,
         scoped_costs,
     }
@@ -2014,7 +2008,7 @@ fn render_tolerated_costs(design: &Design, data: &DossierData<'_>, out: &mut Str
         if seen_nodes.contains(&node) {
             continue;
         }
-        if let Some(vias) = data.via_by_node.get(&node) {
+        if let Some(vias) = data.read.via_by_node.get(&node) {
             for via in vias {
                 if via.name == "cost.tolerate" {
                     lines.insert(format!(
@@ -2041,6 +2035,7 @@ fn render_boundary_contracts(design: &Design, data: &DossierData<'_>, out: &mut 
     let mut wrote = false;
     for &node in &data.read.scope_nodes_order {
         let boundary_vias: Vec<&NodeVia> = data
+            .read
             .via_by_node
             .get(&node)
             .into_iter()
@@ -2215,96 +2210,65 @@ fn render_abstract_costs(data: &DossierData<'_>, out: &mut String) {
     }
 }
 
+/// What each module's comments are written from: what the design says, never what its check could show of it, so no plan waits for a proof and no better proof asks for a comment again.
 fn compute_file_digests(
-    design: &Design,
-    data: &DossierData<'_>,
+    over: &Over<'_>,
+    read: &DossierRead,
     hints: &[HarvestedHint],
     root_module: Option<&InDeliverable>,
 ) -> BTreeMap<InDeliverable, Digest> {
-    let store_nodes: Vec<NodeKey> = data
-        .read
-        .scope_nodes_order
-        .iter()
-        .copied()
+    let design = over.design();
+    let (costs, _) = collect_scoped_costs(
+        design,
+        over.deliverable(),
+        &read.scope_nodes,
+        &read.via_by_node,
+    );
+    let facts = (read, costs.as_slice(), hints);
+    let store_nodes: Vec<NodeKey> = (read.scope_nodes_order.iter().copied())
         .filter(|key| {
-            data.via_by_node
-                .get(key)
+            (read.via_by_node.get(key))
                 .is_some_and(|vias| vias.iter().any(|via| via.name == "store.file"))
         })
         .collect();
 
     let mut crate_buf = String::new();
-    for (file, items) in &data.items_by_file {
-        let _ = writeln!(crate_buf, "file:{file}");
-        for item in items {
-            let _ = writeln!(
-                crate_buf,
-                "item:{}|{}|t1:{}|t2:{}",
-                item.symbol,
-                item.is_public,
-                item.tier1.join(","),
-                item.tier2.join(",")
-            );
-        }
-    }
-    let all_nodes: BTreeSet<NodeKey> = data
-        .read
-        .scope_nodes_order
-        .iter()
-        .copied()
-        .chain(data.read.all_tied_nodes.iter().copied())
-        .collect();
-    hash_dossier_nodes_and_facts(design, data, hints, None, &all_nodes, &mut crate_buf);
-    let crate_digest = Digest::of(crate_buf.as_bytes());
-
     let mut digests = BTreeMap::new();
-    for (file, items) in &data.items_by_file {
-        if root_module == Some(file) {
-            digests.insert(file.clone(), crate_digest);
-            continue;
-        }
+    for file in &read.modules {
         let mut buf = String::new();
         let _ = writeln!(buf, "file:{file}");
         let mut file_nodes: BTreeSet<NodeKey> = BTreeSet::new();
-        for item in items {
-            let _ = writeln!(
-                buf,
-                "item:{}|{}|t1:{}|t2:{}",
-                item.symbol,
-                item.is_public,
-                item.tier1.join(","),
-                item.tier2.join(",")
-            );
-            for &node in &item.tied_nodes {
-                file_nodes.insert(node);
-                if let Some(rules) = data.rules_by_node.get(&node) {
-                    file_nodes.extend(rules.iter().copied());
-                }
+        for (_, symbol, is_public, tied) in read.items.iter().filter(|(of, ..)| of == file) {
+            let _ = writeln!(buf, "item:{symbol}|{is_public}");
+            for node in tied {
+                file_nodes.insert(*node);
+                file_nodes.extend(read.rules_by_node.get(node).into_iter().flatten());
             }
         }
-        expand_file_nodes(design, data, &store_nodes, &mut file_nodes);
-        hash_dossier_nodes_and_facts(design, data, hints, Some(file), &file_nodes, &mut buf);
+        crate_buf.push_str(&buf);
+        expand_file_nodes(design, &store_nodes, &mut file_nodes);
+        hash_dossier_nodes_and_facts(design, facts, Some(file), &file_nodes, &mut buf);
         digests.insert(file.clone(), Digest::of(buf.as_bytes()));
+    }
+    if let Some(root) = root_module {
+        let all_nodes = (read.scope_nodes.union(&read.all_tied_nodes).copied()).collect();
+        hash_dossier_nodes_and_facts(design, facts, None, &all_nodes, &mut crate_buf);
+        digests.insert(root.clone(), Digest::of(crate_buf.as_bytes()));
     }
     digests
 }
 
-fn expand_file_nodes(
-    design: &Design,
-    data: &DossierData<'_>,
-    store_nodes: &[NodeKey],
-    file_nodes: &mut BTreeSet<NodeKey>,
-) {
-    let mut extra = Vec::new();
-    for row in &data.must_check_ledger {
-        if row.node().is_some_and(|key| file_nodes.contains(&key)) {
-            for path in row.assumed() {
-                if let Some((key, _)) = design.selected(path) {
-                    extra.push(key);
-                }
-            }
-        }
-    }
+/// Adds to `file_nodes` each assumption the design declares of what they read, and each of `store_nodes` that keeps one of them.
+fn expand_file_nodes(design: &Design, store_nodes: &[NodeKey], file_nodes: &mut BTreeSet<NodeKey>) {
+    let is_assumption =
+        |rule: &NodeKey| (design.head(*rule)).is_some_and(|head| head.contains(" by assumption "));
+    let mut extra: Vec<NodeKey> = (file_nodes.iter())
+        .flat_map(|node| design.reads_and_ancestors(*node))
+        .collect::<BTreeSet<NodeKey>>()
+        .into_iter()
+        .flat_map(|read| design.rules_citing(read))
+        .filter(is_assumption)
+        .collect();
     for &store_key in store_nodes {
         if design
             .reads_and_ancestors(store_key)
@@ -2318,8 +2282,7 @@ fn expand_file_nodes(
 
 fn hash_dossier_nodes_and_facts(
     design: &Design,
-    data: &DossierData<'_>,
-    hints: &[HarvestedHint],
+    (read, costs, hints): (&DossierRead, &[ScopedCost], &[HarvestedHint]),
     file: Option<&InDeliverable>,
     nodes: &BTreeSet<NodeKey>,
     buf: &mut String,
@@ -2327,30 +2290,13 @@ fn hash_dossier_nodes_and_facts(
     for &node in nodes {
         let digest = design.part(&PartKey::Section(node)).map(|part| part.digest);
         let _ = writeln!(buf, "node:{node}|{digest:?}");
-        if let Some(vias) = data.via_by_node.get(&node) {
+        if let Some(vias) = read.via_by_node.get(&node) {
             for via in vias {
                 let _ = writeln!(buf, "via:{}={}", via.name, via.text);
             }
         }
     }
-    for row in &data.must_check_ledger {
-        if file.is_none() || row.node().is_some_and(|key| nodes.contains(&key)) {
-            let step = row.step().map(|s| Plainly(s).to_string());
-            let laws: Vec<String> = row.laws.iter().map(ToString::to_string).collect();
-            let assumed: Vec<String> = row.assumed().iter().map(ToString::to_string).collect();
-            let _ = writeln!(
-                buf,
-                "ledger:{:?}|{:?}|{}|{:?}|{}|{}",
-                row.node(),
-                step,
-                row.became(),
-                row.outcome(),
-                laws.join(","),
-                assumed.join(",")
-            );
-        }
-    }
-    for cost in &data.scoped_costs {
+    for cost in costs {
         if file.is_none() || cost.key.is_some_and(|key| nodes.contains(&key)) {
             let _ = writeln!(
                 buf,
@@ -2365,7 +2311,7 @@ fn hash_dossier_nodes_and_facts(
             );
         }
     }
-    for page in &data.read.pages.pages {
+    for page in &read.pages.pages {
         if file.is_none() || page.nodes.iter().any(|key| nodes.contains(key)) {
             let _ = writeln!(
                 buf,
@@ -2374,7 +2320,7 @@ fn hash_dossier_nodes_and_facts(
             );
         }
     }
-    let filter_path = file.map(|f| f.under(&data.read.folder));
+    let filter_path = file.map(|f| f.under(&read.folder));
     for hint in hints {
         if filter_path.as_ref().is_none_or(|path| hint.file == *path) {
             let _ = writeln!(
@@ -2412,6 +2358,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::fmt::Write as _;
     use std::path::Path;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
@@ -2433,7 +2380,8 @@ mod tests {
     use super::{
         ABSTRACT_COST_DISCLAIMER, BuiltDossier, COMMENTS_ROOM, CommentsLayer, HarvestedHint,
         MAX_STRIPPED_HINTS, StripMode, StrippedCrate, build_dossier, collect_crate_src_modules,
-        dossier_path, module_dossier_path_for, stamp_path_for, strip_modules_comments,
+        compute_file_digests, dossier_path, module_dossier_path_for, pick_root_module,
+        read_dossier, stamp_path_for, strip_modules_comments,
     };
     use crate::bodies::FORBIDDEN_ORACLE_LEAK_TOKENS;
     use crate::krate::Crate;
@@ -3119,6 +3067,33 @@ mod tests {
             edited_store.file_digests.get(&sub_file),
             "editing store.file holding Guarded must invalidate Guarded's module digest"
         );
+    }
+
+    /// Reading what each module's comments are written from asks the prover nothing, since a plan reads it before any other work; the dossier's text says what is not proved, so it asks.
+    #[test]
+    fn a_module_goes_stale_with_no_goal_decided() {
+        static DECIDED: AtomicUsize = AtomicUsize::new(0);
+        let opening = test_opening().deciding_by(|count, one| {
+            DECIDED.fetch_add(count, Ordering::Relaxed);
+            (0..count).for_each(one);
+        });
+        let (dir, _) = setup_synthetic_project(&opening, &DemoFairParams::default());
+        let folder = Folder::read(&dir.path().join("design"), &opening).expect("read");
+        let decided = |of: usize| DECIDED.load(Ordering::Relaxed) - of;
+
+        let before = decided(0);
+        let digests = with_crate_over(&folder, |over, krate| {
+            let modules = collect_crate_src_modules(over, krate)?;
+            let read = read_dossier(over, krate.folder(), &modules)?;
+            let root = pick_root_module(&modules);
+            Ok(compute_file_digests(over, &read, &[], root.as_ref()))
+        })
+        .expect("digests");
+        assert!(!digests.is_empty());
+        assert_eq!(decided(before), 0);
+
+        run_build_dossier(&folder, Vec::new()).expect("build dossier");
+        assert_ne!(decided(before), 0);
     }
 
     fn assert_rewritten_preserves_code(

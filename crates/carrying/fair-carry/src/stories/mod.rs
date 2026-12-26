@@ -582,6 +582,8 @@ struct Host<'s> {
     held_checks: Option<Vec<crate::Checking>>,
     /// Number of check asks executed by this host.
     checks_ran: usize,
+    /// Number of reads this host ran that took several imports at once.
+    imports_read: usize,
     /// The failures the next judge reads give in place of their answers, in order.
     failing: VecDeque<crate::CarryError>,
     /// The trace of its settle.
@@ -609,6 +611,7 @@ impl<'s> Host<'s> {
             steps: None,
             held_checks: None,
             checks_ran: 0,
+            imports_read: 0,
             failing: VecDeque::new(),
         };
         let head = Head::On(story.head());
@@ -669,6 +672,9 @@ impl<'s> Host<'s> {
                 }
                 Action::Read(read) => {
                     pending.remove(&read.key());
+                    if read.kind() == ReadKind::STEP && read.task().is_none() {
+                        self.imports_read += 1;
+                    }
                     let copy = self.carrying.clone();
                     let judge = read.kind() == ReadKind::JUDGE;
                     let mut readout =
@@ -1158,6 +1164,7 @@ fn adopt(count: usize) -> [u64; 4] {
         })
         .unwrap();
     assert_eq!(tasks, 2 * count);
+    assert_eq!(host.imports_read, 1);
 
     // The pass the import owes decides each folder's file with no worker and leaves each folder a batch, which its worker writes; then it ends.
     host.work("batch\n");
@@ -1191,11 +1198,11 @@ fn adopt(count: usize) -> [u64; 4] {
     ]
 }
 
-/// At 2 tasks and at 8, an adoption reads its design once and its one code file once, indexes its code once before it and once more when the pass writes code, and each engine read reads a stage's shape once over each revision it reads.
+/// At 2 tasks and at 8, an adoption takes its imports by one read, reads its design once and no code file, indexes its code once before it and once more when the pass writes code, and each engine read reads a stage's shape once over each revision it reads.
 #[test]
 fn an_adoption_reads_its_design_and_code_and_indexes_as_often_at_any_size_and_its_pass_decides_what_it_left()
  {
-    assert_eq!([adopt(1), adopt(4)], [[1, 1, 2, 1], [1, 1, 2, 1]]);
+    assert_eq!([adopt(1), adopt(4)], [[1, 0, 2, 1], [1, 0, 2, 1]]);
 }
 
 /// When the code indexer fails (for example on a multi-workspace repository with no root manifest), the engine records the failure once and still proceeds to adopt, run the tie pass, and settle.
@@ -4044,6 +4051,7 @@ deliver.check two {{ program = \"check-two\", args = [] }}\n"
         steps: None,
         held_checks: Some(Vec::new()),
         checks_ran: 0,
+        imports_read: 0,
         failing: VecDeque::new(),
     };
     let tip = Head::On(story.head());
@@ -4924,6 +4932,7 @@ fn reopening_a_saved_state_with_a_handed_result_does_not_restart_its_worker() {
         steps: None,
         held_checks: None,
         checks_ran: 0,
+        imports_read: 0,
         failing: VecDeque::new(),
     };
     resumed.go(reopened);
@@ -5026,6 +5035,7 @@ fn start_with_cap(story: &Story, cap: usize) -> Host<'_> {
         steps: None,
         held_checks: None,
         checks_ran: 0,
+        imports_read: 0,
         failing: VecDeque::new(),
     };
     let tip = Head::On(story.head());

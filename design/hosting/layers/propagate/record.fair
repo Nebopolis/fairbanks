@@ -91,11 +91,12 @@ pub fn still_agreed(r: CarryRecord, inputs: map[NodeKey, ShortHash]) → set[Nod
   each n ∈ keys(r.agreed) where lookup(r.agreed, n) = lookup(inputs, n) · n
 )
 
-pub fn waits_or_agreed(
+pub fn no_code_job_answers(
   r: CarryRecord,
   inputs: map[NodeKey, ShortHash],
-  waiting: set[NodeKey]
-) → set[NodeKey] = waiting ∪ still_agreed(r, inputs)
+  waiting: set[NodeKey],
+  compared: set[NodeKey]
+) → set[NodeKey] = waiting ∪ compared ∪ still_agreed(r, inputs)
 
 pub fn prune_agreements(r: CarryRecord, inputs: map[NodeKey, ShortHash]) → CarryRecord
   rule what_a_land_changed_is_asked_again must then (

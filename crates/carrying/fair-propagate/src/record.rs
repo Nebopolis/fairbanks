@@ -286,10 +286,10 @@ impl CarryRecord {
         changed
     }
 
-    /// The nodes waiting on a person or already agreed at these exact inputs.
+    /// The nodes no code job answers: those waiting on a person, already agreed at these exact inputs, or that someone compared with their code as both are now.
     ///
     /// # Errors
-    /// A file a row names does not read.
+    /// The confirmations or a file a row names does not read.
     pub fn unchanged(
         &self,
         open: &crate::Rows,
@@ -302,6 +302,8 @@ impl CarryRecord {
                 (ties.agreement_input(node) == Some(input)).then_some(node)
             }));
         }
+        let compared = at.at().compared().map_err(ProjectError::from)?;
+        nodes.extend(compared.unstamped().into_keys());
         Ok(nodes)
     }
 

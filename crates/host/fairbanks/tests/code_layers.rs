@@ -3628,6 +3628,11 @@ fn a_fresh_start_starts_no_worker_for_a_changed_node_someone_compared() {
             (None, Vec::new()),
             "{name}: {subjects}"
         );
+        // Code whose node someone compared is taken over with the rest, not in an import of its own.
+        let adoptions = (subjects.lines())
+            .filter(|subject| subject.starts_with("Adopt existing outputs"))
+            .count();
+        assert_eq!(adoptions, usize::from(!recorded), "{name}: {subjects}");
         for layer in ["module_map", "skeleton", "bodies"] {
             let workers = common::workers_of(&host, &backend, layer).len();
             assert_eq!(workers, 0, "{name}, {layer}: {subjects}");
