@@ -14,8 +14,9 @@ use fair_base::{CrateName, Name, RustMap, ShortHash, Unparsed, Word};
 use heck::{ToShoutySnakeCase as _, ToSnakeCase as _, ToUpperCamelCase as _};
 
 use super::facts::Stated;
+use super::kinds::Kind;
 use super::{
-    CodeConst, CodeSignature, CodeType, ImplShape, ItemKind, ItemShape, Symbol, TypePath,
+    CodeConst, CodeSignature, CodeType, Holder, ImplShape, ItemKind, ItemShape, Symbol, TypePath,
     Visibility,
 };
 
@@ -987,6 +988,15 @@ impl CodeItems {
             .partition_point(|at| self.at(at).and_then(CodeItem::symbol) < Some(symbol));
         let at = self.by_symbol.get(first)?;
         (self.at(at)?.symbol() == Some(symbol)).then_some(at)
+    }
+
+    /// The type whose impl or trait holds the item of `symbol` directly, or `None` where no type does, whatever modules hold it.
+    #[must_use]
+    pub fn holder<'s>(&self, symbol: &'s Symbol) -> Option<Holder<'s>> {
+        let owner = self.at(&self.address(symbol)?.owner()?)?;
+        (matches!(owner.kind().0, Kind::Impl | Kind::Trait))
+            .then(|| symbol.holder())
+            .flatten()
     }
 
     /// Each top-level entry, in order.

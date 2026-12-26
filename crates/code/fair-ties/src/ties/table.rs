@@ -264,7 +264,7 @@ impl<'a> TiesEditing<'a> {
 
     /// Applies `moves`, so each moved row stands on its new code.
     ///
-    /// A move applies only when its old row still stands with the same tie (ignoring stamp) and its new place resolves. A moved row keeps its stamp if its role takes one. Where a row that does not move already holds the destination, that row stays as it is and the moved one goes, since its node is tied to that code already. Of two rows that move to one destination, the first stands there.
+    /// A move applies only when its old row still stands with the same tie (ignoring stamp) and its new place resolves. A moved row keeps its stamp if its role takes one. Where a row that does not move already holds the destination, that row stays as it is and the moved one goes, since its node is tied to that code already. A move is left out when a row at the destination gives another reason than the moved one gives. Of two rows that move to one destination, the first stands there.
     ///
     /// # Errors
     ///
@@ -281,7 +281,9 @@ impl<'a> TiesEditing<'a> {
                 stamp: effective_stamp(&pair.now, row.stamp),
                 line: None,
             };
-            if self.resolver.resolve_stands(&pair.now)?.is_ok() {
+            let is_told = (self.current(&pair.now.key()))
+                .is_none_or(|held| !pair.now.says_more_than(&held.tie));
+            if is_told && self.resolver.resolve_stands(&pair.now)?.is_ok() {
                 moving.push((was, row));
             }
         }

@@ -68,6 +68,16 @@ fn still_there(was: Rows, move: MovedRow) → bool = (
   match held_at(was, key_of(move.was)) | none → false | @held → held.tie = move.was
 )
 
+fn is_unsaid_at(rows: Rows, tie: Tie) → bool = (
+  match held_at(rows, key_of(tie))
+  | none → false
+  | @held → tie.reason() ≠ none ∧ tie.reason() ≠ held.tie.reason()
+)
+
+fn may_move(was: Rows, move: MovedRow) → bool = (
+  still_there(was, move) ∧ ¬ is_unsaid_at(was, move.now)
+)
+
 fn move_step_matches(
   revision: TiedParts,
   was: Rows,
@@ -77,7 +87,7 @@ fn move_step_matches(
 ) → bool = (
   match err
   | none → (
-    (∀ move ∈ moves.moved · still_there(was, move) ⇒ tie_stands(revision, move.now) is ok)
+    (∀ move ∈ moves.moved · may_move(was, move) ⇒ tie_stands(revision, move.now) is ok)
     ∧ moves_applied(
       was,
       each move ∈ moves.moved where move ∈ moves_that_stand(revision, was, moves) · move,
@@ -88,14 +98,14 @@ fn move_step_matches(
     same_entries(was, now)
     ∧ (
       ∃ move ∈ moves.moved
-      · still_there(was, move) ∧ tie_stands(revision, move.now) = Result.err { error = failure }
+      · may_move(was, move) ∧ tie_stands(revision, move.now) = Result.err { error = failure }
     )
   )
 )
 
 fn moves_that_stand(revision: TiedParts, was: Rows, moves: Moves) → set[MovedRow] = (
   each move ∈ sets.set_of(moves.moved)
-  where still_there(was, move) ∧ tie_stands(revision, move.now) = Result.ok { value = none }
+  where may_move(was, move) ∧ tie_stands(revision, move.now) = Result.ok { value = none }
   · move
 )
 

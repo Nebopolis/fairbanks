@@ -99,30 +99,46 @@ fn owner_steps(symbol: Symbol) → list[SymbolStep] = (
   match symbol_steps(symbol.text) | @steps → take(steps, length(steps) - 1)
 )
 fn last_step(steps: list[SymbolStep]) → SymbolStep? = nth(steps, length(steps) - 1)
-
-pub record Member { name: text, of: text, through: text? }
-pub fn member_of(symbol: Symbol) → Member? = (
-  match (last_step(symbol_steps(symbol.text)), last_step(owner_steps(symbol)))
-  | (@own, SymbolStep.as_trait { @ty, @tr }) when own ≠ none → Member {
-    name = step_text(own),
-    of = ty.word(),
-    through = tr
-  }
-  | (@own, SymbolStep.named { @name }) when own ≠ none → Member {
-    name = step_text(own),
-    of = name.word(),
-    through = none
-  }
+fn owner_type(symbol: Symbol) → StepName? = (
+  match last_step(owner_steps(symbol))
+  | SymbolStep.as_trait { @ty, etc } → ty
+  | SymbolStep.named { @name } → name
   | _ → none
 )
-pub fn is_one_member(a: Member, b: Member) → bool = (
-  a.name = b.name
-  ∧ a.of = b.of
-  ∧ (
-    match (a.through, b.through)
-    | (@tr, @tr2) when tr ≠ none ∧ tr2 ≠ none → same_trait(tr, tr2)
-    | _ → true
+
+section the_type_that_holds_an_item
+
+pub record Holder { ty: text, tr: text? }
+  pub op is_one(self, other: Holder) → bool = (
+    self.ty = other.ty ∧ (self.tr = none ∨ other.tr = none ∨ self.tr = other.tr)
   )
+fn holder_named(symbol: Symbol) → Holder? = (
+  match last_step(owner_steps(symbol))
+  | SymbolStep.as_trait { @ty, @tr } → Holder { ty = ty.word(), tr = trait_name(tr) }
+  | SymbolStep.named { @name } → Holder { ty = name.word(), tr = none }
+  | _ → none
+)
+fn trait_name(path: text) → text
+  rule it_is_the_last_name_of_the_path must then (
+    trait_name("std::fmt::Display") = "Display"
+    ∧ trait_name("Display") = "Display"
+    ∧ trait_name("convert::From<a::B>") = "From<a::B>"
+  )
+pub fn item_holder(code: CodeFiles, key: ItemKey) → Holder? = (
+  match (
+    ∃ owner ∈ ItemKey
+    · (
+      match code.item(owner)
+      | none → false
+      | @holds → (
+        owner.path = key.path
+        ∧ holds.kind ∈ { ItemKind.impl_, ItemKind.trait }
+        ∧ (∃ held ∈ holds.members · held.symbol = Symbol { text = key.symbol })
+      )
+    )
+  )
+  | true → holder_named(Symbol { text = key.symbol })
+  | false → none
 )
 
 section finding_an_item_by_a_written_name
@@ -208,5 +224,5 @@ fn best_fit(items: list[CodeItem], written: Symbol, order: list[Fit]) → CodeIt
 
 pub rule a_top_level_item_is_no_ones_member must then (
   ∀ a, b ∈ Symbol
-  · (a.same_member(b) ⇔ b.same_member(a)) ∧ (owner_steps(a) = [] ⇒ ¬ a.same_member(b))
+  · (a.same_member(b) ⇔ b.same_member(a)) ∧ (owner_type(a) = none ⇒ ¬ a.same_member(b))
 )

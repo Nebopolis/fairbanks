@@ -93,9 +93,9 @@ pub record Symbol { text: SymbolText }
     match last_step(owner_steps(self)) | SymbolStep.as_trait { etc } → true | _ → false
   )
   pub op same_member(self, other: Symbol) → bool = (
-    match (member_of(self), member_of(other))
-    | (@one, @two) when one ≠ none ∧ two ≠ none → is_one_member(one, two)
-    | _ → false
+    last_step(symbol_steps(self.text)) = last_step(symbol_steps(other.text))
+    ∧ owner_type(self) ≠ none
+    ∧ owner_type(self) = owner_type(other)
   )
 
 pub record ItemName { text: text }

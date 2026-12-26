@@ -2,7 +2,7 @@
 use std.sets
 use std.strings
 use language.base { Cell, Failure, NonNeg, Rename, RepoPath, distance, failure_of_the_files }
-use language.code { ItemKind, is_one_member }
+use language.code { ItemKind }
 
 section ties_follow
 
@@ -77,6 +77,7 @@ fn moved_to(span: CommitSpan, tie: Tie, now: Spot) → FollowStep = (
     match tie_moved(tie, file, now.item)
     | none → FollowStep.asks
     | @to when to = tie → FollowStep.stays
+    | @to when is_unsaid_at(span.after.table.entries, to) → FollowStep.asks
     | @to → FollowStep.moves { to }
   )
 )
@@ -232,12 +233,11 @@ fn has_its_name(span: CommitSpan, old: RevisionItem, at: Winner) → bool = (
 
 fn is_one_item(old: RevisionItem, new: RevisionItem) → bool = (
   old.unqualified_name ≠ none
+  ∧ new.unqualified_name = old.unqualified_name
   ∧ (
-    new.read.name.text = old.read.name.text
-    ∨ (
-      match (old.member, new.member)
-      | (@was, @now) → was ≠ none ∧ now ≠ none ∧ is_one_member(was, now)
-    )
+    match (old.holder, new.holder)
+    | (@was, @now) when was ≠ none ∧ now ≠ none → was.is_one(now)
+    | (@was, @now) → was = none ∧ now = none
   )
 )
 
@@ -541,7 +541,14 @@ rule r_a_row_goes_where_its_code_is must then (
               now.item = tie.item() ∧ (now.path = at.held ∨ tie.file() = file)
             )
             | (FollowStep.asks, @file) → (
-              file = none ∨ ¬ is_followed_tie(tie) ∨ (tie.node() = none ∧ now.item = none)
+              file = none
+              ∨ ¬ is_followed_tie(tie)
+              ∨ (tie.node() = none ∧ now.item = none)
+              ∨ (
+                match tie_moved(tie, file, now.item)
+                | none → false
+                | @to → is_unsaid_at(span.after.table.entries, to)
+              )
             )
           )
         )
@@ -722,6 +729,18 @@ rule r_a_name_that_stands_keeps_its_row_unless_other_code_took_it must then (
           ⇒ followed_step(span, tie) = FollowStep.stays
         )
       )
+    )
+  )
+)
+
+rule r_a_move_loses_no_reason must then (
+  ∀ span ∈ CommitSpan
+  · (
+    ∀ tie ∈ Tie
+    · (
+      match followed_step(span, tie)
+      | FollowStep.moves { @to } → ¬ is_unsaid_at(span.after.table.entries, to)
+      | _ → true
     )
   )
 )

@@ -1,11 +1,12 @@
 use std::cell::{OnceCell, RefCell};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
+use std::hash::{BuildHasher as _, BuildHasherDefault, DefaultHasher};
 
 use fair_base::{Cell, Fails as _, Has, NodeKey, Rename, RepoPath, Unreadable, distance};
 use fair_code::{
-    CodeIdent, CodeItem, CodeToken, ItemKey, ItemKind, ItemName, ReadFile, ReadItem, Symbol,
-    item_kind,
+    CodeIdent, CodeItem, CodeToken, Holder, ItemKey, ItemKind, ItemName, ReadFile, ReadItem,
+    Symbol, item_kind,
 };
 
 use crate::at::{DeliverableDirs, FileAt};
@@ -91,9 +92,11 @@ impl<'a> CommitSpan<'a> {
     ///
     /// A whole-file row that was not renamed to a standing file also follows when every followed sibling item row of its node in that file agrees on one new destination file. Rows whose destination falls outside every deliverable in `after`, or cannot form a valid moved tie, are returned in [`Moves::asked`].
     ///
-    /// Missing items are matched against the `.rs` items of the same kind in changed or renamed-to files whose name held nothing or other code at the file's prior path, excluding variants, `impl` blocks, modules, `extern` blocks, `use` items, and other unclassified items. Shadowed symbols are skipped. Non-test items never match test items. A single candidate under a new name wins regardless of token count when it has the item's symbol, or is the same member of the same type. Otherwise, matching requires more than 20 tokens and a single candidate scoring at least 4/5 by normalized edit distance and leading the next candidate by at least 1/20.
+    /// Missing items are matched against the `.rs` items of the same kind in changed or renamed-to files whose name held nothing or other code at the file's prior path, excluding variants, `impl` blocks, modules, `extern` blocks, `use` items, and other unclassified items. Shadowed symbols are skipped. Non-test items never match test items. A single candidate under a new name wins regardless of token count when it has the item's own name and the same type holds both, or none does; modules do not count. Otherwise, matching requires more than 20 tokens and a single candidate scoring at least 4/5 by normalized edit distance and leading the next candidate by at least 1/20.
     ///
-    /// An item whose name still stands counts as missing when the code there now is another item's, matched the same way, and its own code is found elsewhere. So two items that swap names swap their rows, and an item that was only rewritten keeps its own.
+    /// An item whose name still stands counts as missing when the code there now is another item's, matched the same way, and its own code is found elsewhere. So two items that swap names swap their rows, where both are long enough and different enough to tell, and an item that was only rewritten keeps its own.
+    ///
+    /// A row whose node already has another row at its destination is asked about when it gives a reason that the other does not.
     ///
     /// # Errors
     ///
@@ -246,15 +249,16 @@ struct FollowCandidate<'f> {
     path: &'f RepoPath,
     item: &'f CodeItem,
     symbol: &'f Symbol,
+    holder: Option<Holder<'f>>,
     /// Whether its name held nothing on the other side of the commit.
     alone_named: bool,
     token_len: usize,
-    tokens: OnceCell<Vec<CodeToken<'f>>>,
+    tokens: OnceCell<Tokens<'f>>,
 }
 
 impl<'f> FollowCandidate<'f> {
-    fn tokens(&self) -> &[CodeToken<'f>] {
-        self.tokens.get_or_init(|| self.item.tokens().collect())
+    fn tokens(&self) -> &Tokens<'f> {
+        self.tokens.get_or_init(|| Tokens::of(self.item))
     }
 
     fn winner(&self) -> Option<Winner<'f>> {
@@ -264,6 +268,34 @@ impl<'f> FollowCandidate<'f> {
             code: self.item,
             item,
         })
+    }
+}
+
+/// An item's tokens, with the hash of each in the order of the hashes, which bounds how alike two items can be at little cost.
+struct Tokens<'f> {
+    all: Vec<CodeToken<'f>>,
+    sorted: Vec<u64>,
+}
+
+impl<'f> Tokens<'f> {
+    fn of(item: &'f CodeItem) -> Tokens<'f> {
+        let all: Vec<CodeToken<'f>> = item.tokens().collect();
+        let mut sorted: Vec<u64> = (all.iter())
+            .map(|token| BuildHasherDefault::<DefaultHasher>::default().hash_one(token))
+            .collect();
+        sorted.sort_unstable();
+        Tokens { all, sorted }
+    }
+
+    /// How many tokens both hold, wherever they stand.
+    fn shared(&self, other: &Tokens<'_>) -> usize {
+        let mut theirs = other.sorted.iter().peekable();
+        (self.sorted.iter())
+            .filter(|mine| {
+                while theirs.next_if(|other| other < mine).is_some() {}
+                theirs.next_if_eq(mine).is_some()
+            })
+            .count()
     }
 }
 
@@ -416,7 +448,9 @@ impl<'a> Span<'a> {
         let named = now.stands(item);
         let winner = match item.and_then(|cell| Some((cell, was.source_item(cell)?))) {
             Some((cell, old)) if !named || self.is_taken(old, now.source_item(cell))? => {
-                self.matched_once(old)?
+                let holder = (was.file().and_then(ReadFile::items))
+                    .and_then(|items| items.holder(old.symbol()?));
+                self.matched_once(old, holder)?
             }
             _ => None,
         };
@@ -464,6 +498,12 @@ impl<'a> Span<'a> {
         match tie.moved(dest, item) {
             None => FollowStep::Asks,
             Some(target) if target == *tie => FollowStep::Stays,
+            Some(target)
+                if (self.after.table().entries().get(&target.key()))
+                    .is_some_and(|held| target.says_more_than(&held.tie)) =>
+            {
+                FollowStep::Asks
+            }
             Some(target) => FollowStep::Moves { to: target },
         }
     }
@@ -477,12 +517,13 @@ impl<'a> Span<'a> {
         if let Some(taken) = self.taken.borrow().get(&key) {
             return Ok(*taken);
         }
-        let tokens: Vec<CodeToken<'a>> = now.tokens().collect();
+        let tokens = Tokens::of(now);
         let lost = self.lost()?;
         let mut taken = false;
-        for item in lost.at(lost.within_floor(now.kind(), tokens.len())) {
+        for item in lost.at(lost.within_floor(now.kind(), tokens.all.len())) {
             if is_alike(item.tokens(), &tokens)
-                && (self.matched_once(item.item)?).is_some_and(|won| std::ptr::eq(won.code, now))
+                && (self.matched_once(item.item, item.holder)?)
+                    .is_some_and(|won| std::ptr::eq(won.code, now))
             {
                 taken = true;
                 break;
@@ -492,35 +533,45 @@ impl<'a> Span<'a> {
         Ok(taken)
     }
 
-    fn matched_once(&self, old: &'a CodeItem) -> Result<Option<Winner<'a>>, Unreadable> {
+    fn matched_once(
+        &self,
+        old: &'a CodeItem,
+        holder: Option<Holder<'_>>,
+    ) -> Result<Option<Winner<'a>>, Unreadable> {
         // Rows that tie one item share this scan, so each item scores candidates once.
         let key = std::ptr::from_ref(old);
         if let Some(found) = self.matched.borrow().get(&key) {
             return Ok(found.clone());
         }
-        let found = self.matched_item_target(old)?;
+        let found = self.matched_item_target(old, holder)?;
         self.matched.borrow_mut().insert(key, found.clone());
         Ok(found)
     }
 
-    fn matched_item_target(&self, old: &'a CodeItem) -> Result<Option<Winner<'a>>, Unreadable> {
+    fn matched_item_target(
+        &self,
+        old: &'a CodeItem,
+        holder: Option<Holder<'_>>,
+    ) -> Result<Option<Winner<'a>>, Unreadable> {
         let fresh = self.fresh()?;
         let fits = |candidate: &&FollowCandidate<'a>| candidate_fits(old, candidate);
-        if let (Some(symbol), Some(name)) = (old.symbol(), old.name()) {
+        if let Some(name) = old.name() {
             let mut same_named = fresh
                 .at(fresh.by_name.get(name).map_or(&[], Vec::as_slice))
                 .filter(fits)
-                .filter(|candidate| candidate.alone_named && is_one_item(symbol, candidate.symbol));
+                .filter(|candidate| {
+                    candidate.alone_named && is_held_alike(holder, candidate.holder)
+                });
             if let (Some(only), None) = (same_named.next(), same_named.next()) {
                 // A single item of the same name in the same type wins regardless of token count or similarity.
                 return Ok(only.winner());
             }
         }
-        let old_tokens: Vec<CodeToken<'a>> = old.tokens().collect();
-        if old_tokens.len() <= LEAST_TOKENS {
+        let old_tokens = Tokens::of(old);
+        if old_tokens.all.len() <= LEAST_TOKENS {
             return Ok(None);
         }
-        let window = fresh.within_floor(old.kind(), old_tokens.len());
+        let window = fresh.within_floor(old.kind(), old_tokens.all.len());
         let among = fresh.at(window).filter(fits);
         Ok(one_match(&old_tokens, among).and_then(FollowCandidate::winner))
     }
@@ -584,6 +635,7 @@ fn unpaired_items<'f>(
                 path,
                 item,
                 symbol,
+                holder: items.holder(symbol),
                 alone_named: other.is_none(),
                 token_len: item.tokens().count(),
                 tokens: OnceCell::new(),
@@ -594,19 +646,20 @@ fn unpaired_items<'f>(
 
 /// Whether one item's code is the other's, as it was or edited.
 fn is_same_code(one: &CodeItem, other: &CodeItem) -> bool {
-    one.fingerprint() == other.fingerprint() || {
-        let (one, other): (Vec<_>, Vec<_>) = (one.tokens().collect(), other.tokens().collect());
-        is_alike(&one, &other)
-    }
+    one.fingerprint() == other.fingerprint() || is_alike(&Tokens::of(one), &Tokens::of(other))
 }
 
-fn is_alike(one: &[CodeToken<'_>], other: &[CodeToken<'_>]) -> bool {
+fn is_alike(one: &Tokens<'_>, other: &Tokens<'_>) -> bool {
     kept_share(one, other, Ratio::STRONG).is_some_and(|share| share >= Ratio::STRONG)
 }
 
-/// Whether two symbols are one item's in two places: alike, or the same member of the same type.
-fn is_one_item(one: &Symbol, other: &Symbol) -> bool {
-    one == other || one.same_member(other)
+/// Whether one type holds both, or none does.
+fn is_held_alike(one: Option<Holder<'_>>, other: Option<Holder<'_>>) -> bool {
+    match (one, other) {
+        (Some(one), Some(other)) => one.is_one(&other),
+        (None, None) => true,
+        _ => false,
+    }
 }
 
 fn whole_file_sibling_dest<'r>(siblings: &[&'r Reached<'_>]) -> Option<&'r RepoPath> {
@@ -639,7 +692,7 @@ fn candidate_fits(old: &CodeItem, candidate: &FollowCandidate<'_>) -> bool {
 }
 
 fn one_match<'a, 'b>(
-    old_tokens: &[CodeToken<'_>],
+    old_tokens: &Tokens<'_>,
     among: impl Iterator<Item = &'b FollowCandidate<'a>>,
 ) -> Option<&'b FollowCandidate<'a>> {
     let (mut best, mut next): (Option<(&FollowCandidate<'a>, Ratio)>, Ratio) = (None, Ratio::ZERO);
@@ -661,12 +714,15 @@ fn one_match<'a, 'b>(
     (top >= Ratio::STRONG && top.clear_above(next)).then_some(winner)
 }
 
-// Returns None when length difference alone rules out `least`, skipping edit distance.
-fn kept_share(left: &[CodeToken<'_>], right: &[CodeToken<'_>], least: Ratio) -> Option<Ratio> {
-    let longer = left.len().max(right.len());
-    if Ratio::new(left.len().min(right.len()), longer) < least {
+// Returns None when the tokens both hold cannot reach `least`, skipping edit distance.
+fn kept_share(left: &Tokens<'_>, right: &Tokens<'_>, least: Ratio) -> Option<Ratio> {
+    let longer = left.all.len().max(right.all.len());
+    if Ratio::new(left.all.len().min(right.all.len()), longer) < least
+        || Ratio::new(left.shared(right), longer) < least
+    {
         return None;
     }
+    let (left, right) = (left.all.as_slice(), right.all.as_slice());
     // The tokens both begin and end with change no distance, and most edits leave most of them.
     let same = |pairs: &mut dyn Iterator<Item = bool>| pairs.take_while(|same| *same).count();
     let begun = same(&mut left.iter().zip(right).map(|(l, r)| l == r));

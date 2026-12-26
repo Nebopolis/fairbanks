@@ -443,6 +443,76 @@ fn a_shared_name_moves_a_row_only_within_its_type() -> Check {
 }
 
 #[test]
+fn a_short_item_goes_along_between_modules() -> Check {
+    // A module written in the file moves to a file of its own.
+    let extracted = follow(
+        &with_manifest(&[(
+            "crates/x/src/lib.rs",
+            "pub mod config { pub fn port() -> u16 { 8080 } }\n",
+        )]),
+        &with_manifest(&[
+            ("crates/x/src/lib.rs", "pub mod config;\n"),
+            ("crates/x/src/config.rs", "pub fn port() -> u16 { 8080 }\n"),
+        ]),
+        &[host("aaaaaaa1", "carries", "src/lib.rs", "config::port")],
+        &[],
+        &["crates/x/src/lib.rs", "crates/x/src/config.rs"],
+    )?;
+    assert_eq!(
+        extracted.moved,
+        vec![(
+            carries("aaaaaaa1", "src/lib.rs", Some("config::port"))?,
+            carries("aaaaaaa1", "src/config.rs", Some("port"))?,
+        )]
+    );
+
+    // A constant of the file goes into a module of it, and no type's constant takes its row.
+    let inward = follow_lib(
+        "pub const PORT: u16 = 1;\n",
+        "pub mod net { pub const PORT: u16 = 2; }\n",
+        &["PORT"],
+    )?;
+    assert!(!inward.has_moved && inward.asked.is_empty());
+    let into_type = follow_lib(
+        "pub const PORT: u16 = 1;\npub struct A;\n",
+        "pub struct A;\nimpl A { pub const PORT: u16 = 2; }\n",
+        &["PORT"],
+    )?;
+    assert!(!into_type.has_moved);
+    Ok(())
+}
+
+#[test]
+fn a_row_gives_way_only_where_nothing_it_says_is_lost() -> Check {
+    // One node is tied to both functions, the second goes and the first takes its name.
+    let (one, two) = (
+        long_fn("run_one", 7),
+        "pub fn run_two(text: &str) -> usize {\n    let mut found = 0;\n    for word in text.split(' ') {\n        if word.starts_with('a') { found += word.len(); }\n    }\n    found\n}\n",
+    );
+    let prior = with_manifest(&[("crates/x/src/lib.rs", &format!("{one}\n{two}"))]);
+    let after = with_manifest(&[("crates/x/src/lib.rs", &long_fn("run_two", 7))]);
+    let held = host("aaaaaaa1", "carries", "src/lib.rs", "run_two");
+    for (tail, moves) in [("worker", true), ("worker\t\tthe reason", false)] {
+        let lines = [
+            line("aaaaaaa1", "carries", "src/lib.rs", "run_one", tail),
+            held.clone(),
+        ];
+        let before = World::new(&prior, &lines, &nine_nodes())?;
+        let later = World::new(&after, &lines, &nine_nodes())?;
+        let found = moves_between(&before, &later, &[], &["crates/x/src/lib.rs"])?;
+        assert_eq!(
+            (found.has_moved(), found.asked.len()),
+            (moves, usize::from(!moves))
+        );
+        let mut editing = TiesEditing::over(later.parts());
+        editing.move_rows(&found).map_err(|_| "moves that read")?;
+        let kept = if moves { &lines[1..] } else { &lines[..] };
+        assert_eq!(rows_now(&editing), sorted_rows(kept)?);
+    }
+    Ok(())
+}
+
+#[test]
 fn rows_go_with_code_whose_name_another_item_takes() -> Check {
     let (one, two) = (
         |name: &str| long_fn(name, 7),
