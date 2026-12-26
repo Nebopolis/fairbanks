@@ -6,7 +6,7 @@
 //! that resumes the land under way, which the journal reads back unmoved, so
 //! it is built again; a deliverable the design drops removed at a land, but
 //! for what a person edited; a project adopted as it stands, its design and
-//! code read and its code indexed as often whatever its size, and its pass
+//! code read as often whatever its size, and its pass
 //! deciding what the import left; a pass over more nodes than one batch
 //! holds, which asks about them across batches and asks again about a node a
 //! round left open; a failed settle written again once; a
@@ -1207,40 +1207,10 @@ fn adopt(count: usize) -> [u64; 4] {
     ]
 }
 
-/// At 2 tasks and at 8, an adoption takes its imports by one read, reads its design once and no code file, indexes its code once before it and once more when the pass writes code, and each engine read reads a stage's shape once over each revision it reads.
+/// At 2 tasks and at 8, an adoption takes its imports by one read, reads its design once and no code file, never indexes its code, and each engine read reads a stage's shape once over each revision it reads.
 #[test]
-fn an_adoption_reads_its_design_and_code_and_indexes_as_often_at_any_size_and_its_pass_decides_what_it_left()
- {
-    assert_eq!([adopt(1), adopt(4)], [[1, 0, 2, 1], [1, 0, 2, 1]]);
-}
-
-/// When the code indexer fails (for example on a multi-workspace repository with no root manifest), the engine records the failure once and still proceeds to adopt, run the tie pass, and settle.
-#[test]
-fn an_index_failure_does_not_block_adoption_or_settle() {
-    let mut files = notes(1, Some(("color\n", "Some colors.\n")));
-    files.push((LIB.to_string(), "pub fn shade() {}\n".to_owned()));
-    let story = Story::new(&files, Vec::new());
-    story.index.fail(fair_base::said!("no projects"));
-
-    let mut host = Host::start(&story);
-    let index_failures = (host.said.iter())
-        .filter(|said| matches!(said, Said::Failed { read, .. } if *read == ReadKind::INDEX))
-        .count();
-    assert_eq!(index_failures, 1, "{:?}", host.said);
-
-    host.work("batch\n");
-    assert_eq!(host.landed_kinds(), [JobCommit::Change, JobCommit::Change]);
-    assert!(
-        host.said
-            .iter()
-            .any(|said| matches!(said, Said::PassEnded(0))),
-        "{:?}",
-        host.said
-    );
-    assert!(
-        host.carrying.slot().settled().is_some(),
-        "expected tip to settle after index failure"
-    );
+fn an_adoption_reads_its_design_once_and_no_code_at_any_size_and_its_pass_decides_what_it_left() {
+    assert_eq!([adopt(1), adopt(4)], [[1, 0, 0, 1], [1, 0, 0, 1]]);
 }
 
 /// Deleting the carry record resets a repository for fresh adoption: `first_tip` stays at `head` even when later commits sit above the deletion commit.
@@ -5559,7 +5529,6 @@ fn a_waiting_tasks_reads_after_a_wake_equal_a_fresh_plan_over_the_wakes_revision
         behind: None,
         quiet_behind: false,
         upstream: false,
-        indexes: &BTreeMap::new(),
         reworks: &[],
         waits: &BTreeSet::new(),
     };

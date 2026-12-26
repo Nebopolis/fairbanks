@@ -146,34 +146,6 @@ impl PartialEq for IndexRead {
 
 impl Eq for IndexRead {}
 
-/// The code index the state keeps, each kind's decoded once, as plans, tasks and passes give it to a layer.
-#[derive(Clone, Copy)]
-pub(crate) struct Indexes<'c>(Option<&'c BTreeMap<KindName, Index>>);
-
-impl<'c> Indexes<'c> {
-    /// No index.
-    pub(crate) const NONE: Indexes<'static> = Indexes(None);
-
-    /// The index `read`.
-    pub(crate) fn of_read(read: &'c BTreeMap<KindName, Index>) -> Indexes<'c> {
-        Indexes(Some(read))
-    }
-
-    /// The index of the kind whose layers hold `layer`, when the state keeps one.
-    pub(crate) fn of(self, layer: &LayerInUse) -> Option<&'c Index> {
-        self.0?.get(layer.kind())
-    }
-
-    /// Each kind's index as a borrowed map for a plan's order calls.
-    pub(crate) fn as_map(self) -> BTreeMap<KindName, &'c Index> {
-        self.0.map_or_else(BTreeMap::new, |read| {
-            read.iter()
-                .map(|(kind, index)| (kind.clone(), index))
-                .collect()
-        })
-    }
-}
-
 /// The tip and the index blobs.
 impl fair_base::Parts<ObjectId> for IndexMade {
     fn parts(&self, each: &mut dyn FnMut(ObjectId)) {
@@ -694,7 +666,7 @@ impl Engine {
         }
     }
 
-    /// Each target's code index of `tip`'s own tree, made by its indexer in a slot of `checks`' pool or as the engine's index source gives it, kept as blobs and keyed by `code`, the tree of the code `tip` holds. An indexer whose code the tip's design does not hold makes none.
+    /// Each target's code index of `tip`'s own tree, made by its indexer in a slot of `checks`' pool or as the engine's index source gives it, kept as blobs and keyed by `code`, the tree of the code `tip` holds. An indexer that cannot index the tip's files makes none.
     pub(crate) fn index(
         &self,
         repository: &Repository,
@@ -704,10 +676,9 @@ impl Engine {
     ) -> Result<IndexMade, CarryError> {
         let source = &self.index;
         let tree = repository.at(tip)?;
-        let at = tree.at()?;
         let mut blobs = BTreeMap::new();
         let indexers = self.layers.in_use().indexers();
-        for (name, indexer) in indexers.filter(|(_, indexer)| indexer.indexes(at.design(), &tree)) {
+        for (name, indexer) in indexers.filter(|(_, indexer)| indexer.indexes(&tree)) {
             let blob = match source {
                 IndexSource::Given(given) => match given.failure() {
                     Some(why) => {

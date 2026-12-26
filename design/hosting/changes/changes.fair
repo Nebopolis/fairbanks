@@ -333,7 +333,7 @@ fn parts_read(kind: ReadKind) → set[StateKey]
   | ReadKind.plan → { StateKey.tip, StateKey.slot, StateKey.owed }
   | ReadKind.build → { StateKey.tip, StateKey.lands }
   | ReadKind.pass → { StateKey.tip }
-  | ReadKind.index → { StateKey.tip, StateKey.work }
+  | ReadKind.index → { StateKey.index }
   | ReadKind.settle → { StateKey.tip, StateKey.slot, StateKey.owed, StateKey.lands }
   | ReadKind.under → { StateKey.tip, StateKey.slot, StateKey.work, StateKey.lands }
   | _ → { StateKey.slot }
@@ -443,7 +443,7 @@ rule r_a_job_that_ended_takes_no_read must then (
   ∀ c ∈ Carrying · ∀ r ∈ SlotReadout · c.ended ⇒ ¬ took(c, r)
 )
 
-rule r_only_reads_of_the_slot_are_taken_over_a_moved_tip must then (
+rule r_only_an_index_or_a_read_of_the_slot_is_taken_over_a_moved_tip must then (
   ∀ c ∈ Carrying
   · (
     ∀ r ∈ SlotReadout
@@ -451,7 +451,14 @@ rule r_only_reads_of_the_slot_are_taken_over_a_moved_tip must then (
       took(c, r) ∧ part_at(c.parts, StateKey.tip) > r.at
       ⇒ (
         r.key.kind
-        ∈ { ReadKind.reader, ReadKind.reading, ReadKind.step, ReadKind.judge, ReadKind.report }
+        ∈ {
+          ReadKind.index,
+          ReadKind.reader,
+          ReadKind.reading,
+          ReadKind.step,
+          ReadKind.judge,
+          ReadKind.report
+        }
       )
     )
   )
@@ -497,12 +504,12 @@ rule r_a_read_is_asked_again_once_what_it_read_or_head_moves must then (
 
 section what_is_read_next
 
-enum FreeWork = follow | look | index | carry_waits | plan | pass | settle | nothing
+enum FreeWork = own_commit_lands | follow | look | carry_waits | plan | pass | settle | nothing
 
 record FreeSlot {
+  builds_own_commit: bool,
   unfollowed: bool,
   commits_past_tip: bool,
-  tip_indexed: bool,
   owed_next: Entry?,
   blast_asked: bool,
   settle_stands: bool
@@ -510,14 +517,14 @@ record FreeSlot {
 
 fn due(slot_free: FreeSlot) → FreeWork = (
   match (
+    slot_free.builds_own_commit,
     slot_free.unfollowed,
     slot_free.commits_past_tip,
-    slot_free.tip_indexed,
     slot_free.owed_next
   )
-  | (true, _, _, _) → FreeWork.follow
-  | (_, true, _, _) → FreeWork.look
-  | (_, _, false, _) → FreeWork.index
+  | (true, _, _, _) → FreeWork.own_commit_lands
+  | (_, true, _, _) → FreeWork.follow
+  | (_, _, true, _) → FreeWork.look
   | (_, _, _, plan { ask = Ask.carry }) when slot_free.blast_asked → FreeWork.carry_waits
   | (_, _, _, plan { etc }) → FreeWork.plan
   | (_, _, _, Entry.read_pass) → FreeWork.pass
@@ -527,7 +534,12 @@ fn due(slot_free: FreeSlot) → FreeWork = (
 )
 
 rule r_a_persons_commits_are_read_before_new_work must then (
-  ∀ at ∈ FreeSlot · at.commits_past_tip ⇒ due(at) ∈ { FreeWork.follow, FreeWork.look }
+  ∀ at ∈ FreeSlot
+  · at.commits_past_tip ⇒ due(at) ∈ { FreeWork.own_commit_lands, FreeWork.follow, FreeWork.look }
+)
+
+rule r_nothing_is_planned_over_a_tip_an_own_commit_moves must then (
+  ∀ at ∈ FreeSlot · due(at) ∈ { FreeWork.plan, FreeWork.settle } ⇒ ¬ at.builds_own_commit
 )
 
 rule r_a_tip_settles_only_with_nothing_owed must then (
@@ -593,7 +605,7 @@ rule r_a_blast_holds_the_cascade must then (
   · (
     ¬ at.unfollowed
     ∧ ¬ at.commits_past_tip
-    ∧ at.tip_indexed
+    ∧ ¬ at.builds_own_commit
     ∧ at.owed_next = Entry.plan { ask = Ask.carry }
     ⇒ due(at) = FreeWork.carry_waits
     ⇔ at.blast_asked

@@ -13,7 +13,9 @@ use fair_base::{NodeKey, ObjectId, PartVersion, ReadKind, RepoPath, ShortHash};
 use fair_project::{Repository, Snapshot, ViewCommit};
 use fair_propagate::{CarryRecord, Rows, kinds};
 use fair_run::{CheckOn, CheckResult, Checks};
+use fair_schedule::Plan;
 
+use crate::change::Change;
 use crate::job::{Build, BuildOf, Built};
 use crate::trees;
 
@@ -272,6 +274,13 @@ enum Looked {
     Span(Box<UnreadSpan>),
 }
 
+/// Why a read made no index of a tip's code: the indexer failed over the code tree `code`, or the tree did not read.
+#[derive(Debug)]
+struct NoIndexMade {
+    code: Option<fair_base::TreeId>,
+    error: CarryError,
+}
+
 /// What a read gave.
 #[derive(Debug)]
 enum Out {
@@ -301,10 +310,7 @@ enum Out {
         review: Option<Box<ReviewAsk>>,
     },
     Pass(Box<PassRead>),
-    Index(
-        ViewCommit,
-        Result<Option<Box<IndexMade>>, (fair_base::TreeId, CarryError)>,
-    ),
+    Index(ViewCommit, Result<Option<Box<IndexMade>>, NoIndexMade>),
     Settle(ViewCommit, Quiet),
     Under(Box<crate::under::Under>),
 }
@@ -533,13 +539,13 @@ fn run(
             Out::Pass(Box::new(read.read_pass(engine, repository, &tip)?))
         }
         ReadAsk::Index(tip) => {
-            let _ = (read.tip(), read.work());
-            let made = match read.index_due(repository, &tip)? {
-                Some(code) => match engine.index(repository, checks, &tip, code.clone()) {
-                    Ok(made) => Ok(Some(Box::new(made))),
-                    Err(error) => Err((code, error)),
-                },
-                None => Ok(None),
+            let failed = |code| move |error| NoIndexMade { code, error };
+            let made = match read.index_due(repository, &tip).map_err(failed(None)) {
+                Ok(Some(code)) => (engine.index(repository, checks, &tip, code.clone()))
+                    .map(|made| Some(Box::new(made)))
+                    .map_err(failed(Some(code))),
+                Ok(None) => Ok(None),
+                Err(none) => Err(none),
             };
             Out::Index(tip, made)
         }
@@ -796,7 +802,9 @@ impl Carrying {
         let mut reads = Vec::new();
         let state = &self.state;
         let read = SlotRead::of;
-        let head = match &self.live.head {
+        let at = self.live.head.as_ref();
+        let is_due = |read: &SlotRead| !self.live.spent.holds(&read.key(), state, at);
+        let head = match at {
             Some(Head::On(head)) => Some(head),
             Some(Head::Off) | None => None,
         };
@@ -804,17 +812,14 @@ impl Carrying {
         if let Some(head) = head
             && state.lands.builds_at(head)
         {
-            if let Some(own) = state.lands.owed.first() {
-                reads.push(read(ReadAsk::Build {
-                    of: own.clone(),
+            let rows = (!state.waiting.is_empty()).then_some(BuildOf::Rows);
+            let build = (state.lands.owed.first().cloned().or(rows)).map(|of| {
+                read(ReadAsk::Build {
+                    of,
                     head: head.clone(),
-                }));
-            } else if !state.waiting.is_empty() {
-                reads.push(read(ReadAsk::Build {
-                    of: BuildOf::Rows,
-                    head: head.clone(),
-                }));
-            }
+                })
+            });
+            reads.extend(build.filter(is_due));
         }
         match &*state.slot {
             Slot::Reading(reading) if reading.given.is_some() => {
@@ -834,18 +839,21 @@ impl Carrying {
         if !self.live.paused {
             self.work_due(head, land_free, &mut reads);
         }
-        let head = self.live.head.as_ref();
-        reads.retain(|read| !self.live.spent.holds(&read.key(), &self.state, head));
+        reads.retain(is_due);
         reads
     }
 
-    /// Reads that move the job's work, pushed only while work is not paused: a free slot's next work, the reader's start, a running change's branch-move check, judges, steps and land, or a dropped change's land.
+    /// Reads that move the job's work, pushed only while work is not paused: a free slot's next work, the reader's start, a running change's branch-move check, code index, judges, steps and land, or a dropped change's land.
     fn work_due(&self, head: Option<&ViewCommit>, land_free: bool, reads: &mut Vec<SlotRead>) {
         let state = &self.state;
         let read = SlotRead::of;
         match &*state.slot {
             Slot::Free => {
-                if let (Some(head), Some(tip), true) = (head, state.tip(), land_free) {
+                // A commit of the job's own moves the tip, and the stamps it holds may leave nothing to carry.
+                let builds_own = !reads.is_empty();
+                if let (Some(head), Some(tip), true) = (head, state.tip(), land_free)
+                    && !builds_own
+                {
                     reads.extend(self.free_work(head, tip).map(read));
                 }
             }
@@ -872,9 +880,14 @@ impl Carrying {
                             head: head.clone(),
                         }));
                     }
+                    let unindexed = self.unindexed(change);
+                    if let Some(tip) = unindexed {
+                        reads.push(read(ReadAsk::Index(tip.clone())));
+                    }
                     let judgeable = state.tasks.judging_ids().into_iter().filter(|task| {
                         !self.live.checks_asked.contains_key(task)
                             && state.tasks.get(*task).is_some_and(|r| r.report().is_none())
+                            && (unindexed.is_none() || !self.moves_shapes(change, *task))
                     });
                     reads.extend(judgeable.map(|task| read(ReadAsk::Judge(task))));
                     let (imports, steps) = self.ready_by_import();
@@ -907,7 +920,23 @@ impl Carrying {
         }
     }
 
-    /// The next work of a free slot at `head` over the tip `tip`, in order: the follow of the edit's commits, the commits past the tip, the tip's index, the head of the owed work ([`Owed::next`](crate::owed::Owed::next)), then the settle. A cascade that waits on its blast decision holds the slot free.
+    /// The commit `change` is over, while the look has yet to index its code and an open task of the change may move a shape that other code refers to. The index is made beside the workers, and their results wait for it.
+    fn unindexed<'c>(&self, change: &'c Change<Plan>) -> Option<&'c ViewCommit> {
+        let state = &self.state;
+        (state.work.indexed.as_ref() != Some(&change.parent)
+            && (state.tasks.open()).any(|(task, _)| self.moves_shapes(change, task)))
+        .then_some(&change.parent)
+    }
+
+    /// Whether the result of `task` may move a shape that other code refers to: a layer that says so writes it, and it is no import, which writes no code.
+    fn moves_shapes(&self, change: &Change<Plan>, task: TaskId) -> bool {
+        let tasks = &self.state.tasks;
+        let writes =
+            (tasks.get(task)).is_some_and(|run| run.entry().direction() != Direction::Import);
+        writes && (change.stage_of(task, tasks)).is_some_and(|stage| stage.layer.tracks_referrers())
+    }
+
+    /// The next work of a free slot at `head` over the tip `tip`, in order: the follow of the edit's commits, the commits past the tip, the head of the owed work ([`Owed::next`](crate::owed::Owed::next)), then the settle. A cascade that waits on its blast decision holds the slot free.
     fn free_work(&self, head: &ViewCommit, tip: &ViewCommit) -> Option<ReadAsk> {
         let state = &self.state;
         let work = &state.work;
@@ -927,9 +956,6 @@ impl Carrying {
                 head: head.clone(),
                 onto: head.clone(),
             });
-        }
-        if work.indexed.as_ref() != Some(tip) {
-            return Some(ReadAsk::Index(tip.clone()));
         }
         if let Some(due) = state.owed().next() {
             return match due {
@@ -1325,18 +1351,18 @@ impl Carrying {
         self.live.settling_asked = None;
     }
 
-    /// Takes the index a read made of `tip`, if any, and marks the tip indexed. A failing indexer emits its failure once, records an empty index for its code tree so unchanged code is not re-indexed, and still marks the tip indexed so adoption, planning, and settling proceed on syntax edges.
+    /// Takes the index a read made of `tip`, if any, and marks the tip indexed. A read that made none says why once, and still marks the tip indexed, so the results that wait are judged by the references their own crate's text shows. An indexer that failed leaves an empty index of its code tree, so the same code is not indexed again.
     fn index_taken(
         &mut self,
         next: &mut Next,
         tip: ViewCommit,
-        made: Result<Option<Box<IndexMade>>, (fair_base::TreeId, CarryError)>,
+        made: Result<Option<Box<IndexMade>>, NoIndexMade>,
     ) {
         match made {
-            Ok(Some(made)) => self.index_made(*made),
+            Ok(Some(made)) => self.index_made(Some(*made)),
             Ok(None) => {}
-            Err((code, error)) => {
-                self.index_made(IndexMade::empty(code, tip.clone()));
+            Err(NoIndexMade { code, error }) => {
+                self.index_made(code.map(|code| IndexMade::empty(code, tip.clone())));
                 next.say(Said::Failed {
                     read: ReadKind::INDEX,
                     error: fair_base::SaidFailure::of(&error),
@@ -1678,12 +1704,14 @@ fn tell(next: &mut Next, seat: Option<SeatId>, tell: Tell) {
 
 #[cfg(test)]
 mod tests {
-    use super::{ReadAsk, SlotRead};
+    use super::{NoIndexMade, ReadAsk, SlotRead};
+    use crate::error::Carried;
     use crate::job::BuildOf;
     use crate::owed::Due;
     use crate::state::StateKey;
     use crate::stories::ReadFixture;
-    use crate::{Ask, ChangeId, TaskId};
+    use crate::{Ask, CarryError, ChangeId, Next, Said, TaskId};
+    use fair_base::ReadKind;
     use fair_layer::engine::Made;
 
     fn run_ask(fixture: &ReadFixture, ask: ReadAsk) -> Vec<StateKey> {
@@ -1751,7 +1779,6 @@ mod tests {
                 StateKey::Tip,
                 StateKey::Edit,
                 StateKey::Slot,
-                StateKey::Index,
                 StateKey::Owed,
                 StateKey::Job,
             ],
@@ -1768,13 +1795,13 @@ mod tests {
             fixture,
             "Pass",
             ReadAsk::Pass(head.clone()),
-            &[StateKey::Tip, StateKey::Index, StateKey::Owed],
+            &[StateKey::Tip, StateKey::Owed],
         );
         assert_reads(
             fixture,
             "Index",
             ReadAsk::Index(head.clone()),
-            &[StateKey::Tip, StateKey::Index, StateKey::Work],
+            &[StateKey::Index],
         );
         assert_reads(
             fixture,
@@ -1832,6 +1859,22 @@ mod tests {
         }
     }
 
+    /// A tip whose code tree does not read gets no index and is not asked for again, so no result waits on it for good.
+    #[test]
+    fn code_that_does_not_read_leaves_no_index_to_wait_for() {
+        let (mut running, _) = crate::stories::running_read_fixture();
+        let head = running.head.clone();
+        let mut next = Next::default();
+        let none = NoIndexMade {
+            code: None,
+            error: CarryError(Carried::Kept(Vec::new())),
+        };
+        (running.carrying).index_taken(&mut next, head.clone(), Err(none));
+        assert!(matches!(next.said(), [Said::Failed { read, .. }] if *read == ReadKind::INDEX));
+        assert!(running.carrying.state.index.is_none());
+        assert_eq!(running.carrying.state.work.indexed, Some(head));
+    }
+
     fn check_running_asks() {
         let (running, task) = crate::stories::running_read_fixture();
         let head = running.head.clone();
@@ -1844,7 +1887,6 @@ mod tests {
                 StateKey::Accepts,
                 StateKey::Task(task),
                 StateKey::Edit,
-                StateKey::Index,
             ],
         );
         assert_reads(
@@ -1854,12 +1896,7 @@ mod tests {
             &[StateKey::Slot, StateKey::Accepts, StateKey::Task(task)],
         );
         let report_r = run_ask(&running, ReadAsk::Report(task));
-        for key in [
-            StateKey::Slot,
-            StateKey::Task(task),
-            StateKey::Edit,
-            StateKey::Index,
-        ] {
+        for key in [StateKey::Slot, StateKey::Task(task), StateKey::Edit] {
             assert!(
                 report_r.contains(&key),
                 "running Report missing {key:?}: {report_r:?}"

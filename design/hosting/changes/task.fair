@@ -1,5 +1,6 @@
 # fair
 use std.observed { observed }
+use hosting.layers { Direction, Index }
 use repository.project { ReadCommit }
 use language.base {
   CheckEnd,
@@ -347,6 +348,46 @@ rule r_an_import_asks_nobody must then (
 rule r_kept_edits_never_settle_without_a_worker must then (
   ∀ at ∈ Stepping
   · at.kept ⇒ steps_come_to(at) ∈ { StepOutcome.needs_worker { edits = true }, StepOutcome.broke }
+)
+
+section what_the_code_index_is_made_for
+
+record OpenTask { tracks_referrers: bool, direction: Direction }
+  op may_move_a_shape(self) → bool = self.tracks_referrers ∧ self.direction ≠ Direction.import
+
+enum TipIndex = unasked | made { index: Index } | none_could_be_made
+
+fn index_is_due(open: list[OpenTask], tip: TipIndex) → bool = (
+  tip = TipIndex.unasked ∧ (∃ t ∈ open · t.may_move_a_shape())
+)
+
+fn may_be_judged(t: OpenTask, tip: TipIndex) → bool = (
+  tip ≠ TipIndex.unasked ∨ ¬ t.may_move_a_shape()
+)
+
+fn judged_with(t: OpenTask, tip: TipIndex) → Index? = (
+  match (t.tracks_referrers, tip) | (true, TipIndex.made { @index }) → index | _ → none
+)
+
+rule r_a_takeover_indexes_nothing must then (
+  ∀ open ∈ list[OpenTask]
+  · ∀ tip ∈ TipIndex · (∀ t ∈ open · t.direction = Direction.import) ⇒ ¬ index_is_due(open, tip)
+)
+
+rule r_a_result_waits_only_while_its_index_is_made must then (
+  ∀ open ∈ list[OpenTask]
+  · ∀ t ∈ open · ∀ tip ∈ TipIndex · ¬ may_be_judged(t, tip) ⇒ index_is_due(open, tip)
+)
+
+rule r_a_moved_shape_is_judged_without_an_index_only_where_none_could_be_made must then (
+  ∀ t ∈ OpenTask
+  · (
+    ∀ tip ∈ TipIndex
+    · (
+      t.may_move_a_shape() ∧ may_be_judged(t, tip) ∧ judged_with(t, tip) = none
+      ⇒ tip = TipIndex.none_could_be_made
+    )
+  )
 )
 
 section judging_a_result

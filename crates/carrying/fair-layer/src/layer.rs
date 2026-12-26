@@ -282,7 +282,7 @@ pub trait ReadsEdits<S>: Send + Sync {
         Ok(Vec::new())
     }
 
-    /// Whether this layer implements [`ReadsEdits::referrers`] to report units referring to moved shapes.
+    /// Whether this layer says which shapes a result moved, by [`ReadsEdits::shapes`], and which units refer to them, by [`ReadsEdits::referrers`]. Neither is asked of a layer that does not, and no code index is made for its tasks.
     fn tracks_referrers(&self) -> bool {
         false
     }
@@ -322,7 +322,7 @@ pub trait Decides<S>: Send + Sync {
     /// What a pass over `over` decides with no worker, written into `out`, the batches it leaves and the nodes it asks batches about.
     ///
     /// # Errors
-    /// A file, the index or the history does not read.
+    /// A file or the history does not read.
     fn pass(
         &self,
         over: &Over<'_>,
@@ -407,7 +407,7 @@ pub trait RunsTasks<S>: Send + Sync {
     /// What each unit of `facts.units` needs from the change's other tasks, and gives them beyond the content of its outputs, which the engine gives for every unit: tasks that write one output already run in turn.
     ///
     /// # Errors
-    /// A file or the index does not read.
+    /// A file does not read.
     fn order(
         &self,
         over: &Over<'_>,

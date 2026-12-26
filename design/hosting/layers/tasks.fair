@@ -117,8 +117,7 @@ pub record OrderFacts {
   units: list[UnitKey],
   changed: (Scoped[PartKey] where scope = PathScope.of_units) = nothing_of(PathScope.of_units),
   added: (Scoped[PartKey] where scope = PathScope.of_units) = nothing_of(PathScope.of_units),
-  shapes: map[UnitKey, list[ShapeMoved]] = {},
-  index: Index? = none
+  shapes: map[UnitKey, list[ShapeMoved]] = {}
 }
 
 pub opaque record Index { shapes: map[ItemKey, text] }
@@ -191,7 +190,7 @@ pub opaque record History { commits: list[Commit] }
   pub op read_before(self, commit: Commit, path: RepoPath) → text? ∈ text?
     via observed.observed
 
-pub record PassFacts { index: Index?, history: History }
+pub record PassFacts { history: History }
 
 pub record Asked { wrote: Decided, asks: list[(NodeKey, language.base.CitedText)] }
 

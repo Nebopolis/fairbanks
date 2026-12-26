@@ -499,7 +499,7 @@ pub trait Store {
         let store_key = node(at, "store");
         let mut rows = at.editing();
         let wrote = stage
-            .pass(None, (&repo, &head), &mut rows)
+            .pass((&repo, &head), &mut rows)
             .expect("ties pass runs");
         let carried: BTreeSet<(Option<NodeKey>, TieRole, Option<&str>)> = rows
             .rows()
@@ -560,7 +560,7 @@ rule r_next_is_one_more must then ∀ n ∈ int · next_item(n) = n + 1
         let one_more = node(at, "r_next_is_one_more");
         let mut rows = at.editing();
         let wrote = stage
-            .pass(None, (&repo, &head), &mut rows)
+            .pass((&repo, &head), &mut rows)
             .expect("ties pass runs");
         let tested: Vec<(Option<NodeKey>, Option<&str>)> = (rows.rows())
             .filter(|tie| tie.role().tests())
@@ -692,7 +692,7 @@ pub fn render(x: i64) -> i64 { x + 1 }
         let words_key = node(at, "words");
         let mut rows = at.editing();
         let _ = stage
-            .pass(None, (&repo, &head), &mut rows)
+            .pass((&repo, &head), &mut rows)
             .expect("ties pass runs");
         let carried: Vec<(Option<NodeKey>, Option<&str>)> = rows
             .rows()
@@ -904,7 +904,7 @@ fn a_none_row_one_crates_ties_pass_states_answers_for_that_crate_and_another_cra
             .expect("the crate's ties");
         let mut rows = at.editing();
         let wrote = stage
-            .pass(None, (&repo, &head), &mut rows)
+            .pass((&repo, &head), &mut rows)
             .expect("ties pass runs");
         let carried: Vec<(TieRole, Option<&str>)> = (rows.rows())
             .filter(|tie| tie.node() == Some(claim) && tie.role() != TieRole::NONE)
@@ -1619,9 +1619,7 @@ pub enum Color = red | blue
     let read = folder(&dir, &opening);
     with_stage(&in_use, read.at().expect("reads"), "ties", |stage, at| {
         let mut rows = at.editing();
-        let passed = stage
-            .pass(None, (&repo, &head), &mut rows)
-            .expect("ties pass");
+        let passed = stage.pass((&repo, &head), &mut rows).expect("ties pass");
         assert!(
             passed.batches().is_empty(),
             "ties pass must not ask workers before src/ exists: {:?}",
@@ -1652,9 +1650,7 @@ pub enum Color = red | blue
         &[("project.fair", sub_design)],
         &[("crates/sub/Cargo.toml", MANIFEST)],
     );
-    let read_no_root = folder(&no_root, &opening);
-    let at_no_root = read_no_root.at().expect("reads");
-    assert!(!indexer.indexes(at_no_root.design(), &read_no_root));
+    assert!(!indexer.indexes(&folder(&no_root, &opening)));
 
     // Single-workspace layout with root Cargo.toml: indexer runs.
     let with_root = project(
@@ -1662,9 +1658,7 @@ pub enum Color = red | blue
         &[("project.fair", CRATE)],
         &[("Cargo.toml", MANIFEST)],
     );
-    let read_root = folder(&with_root, &opening);
-    let at_root = read_root.at().expect("reads");
-    assert!(indexer.indexes(at_root.design(), &read_root));
+    assert!(indexer.indexes(&folder(&with_root, &opening)));
 }
 
 #[test]
@@ -2762,7 +2756,7 @@ fn a_check_in_a_crate_folder_is_no_node_the_crate_carries() {
     with_stage(&in_use, read.at().expect("reads"), "ties", |stage, at| {
         let mut rows = at.editing();
         let wrote = stage
-            .pass(None, (&repo, &head), &mut rows)
+            .pass((&repo, &head), &mut rows)
             .expect("ties pass runs");
         assert_eq!(wrote.asked().collect::<Vec<_>>(), []);
     });
@@ -2915,7 +2909,7 @@ fn a_none_row_of_a_check_checks_clean_and_plans_nothing() {
         assert_eq!(stage.open_count().expect("open count"), 0);
         let mut rows = at.editing();
         let wrote = stage
-            .pass(None, (&repo, &head), &mut rows)
+            .pass((&repo, &head), &mut rows)
             .expect("ties pass runs");
         assert_eq!(wrote.asked().collect::<Vec<_>>(), []);
         let stays = rows
@@ -5684,7 +5678,7 @@ fn inherent_op_not_placed_in_module_map_and_auto_ties_to_method() {
     with_stage(&in_use, read.at().expect("reads"), "ties", |stage, at| {
         let mut rows = at.editing();
         let wrote = stage
-            .pass(None, (&repo, &head), &mut rows)
+            .pass((&repo, &head), &mut rows)
             .expect("ties pass runs");
         let role = TieRole::code(CodeRole::CARRIES);
         let carried: BTreeSet<(Option<NodeKey>, TieRole, Option<&str>)> = rows
@@ -5820,7 +5814,7 @@ fn inherent_op_auto_ties_when_impl_lives_in_submodule() {
     with_stage(&in_use, read.at().expect("reads"), "ties", |stage, at| {
         let mut rows = at.editing();
         let wrote = stage
-            .pass(None, (&repo, &head), &mut rows)
+            .pass((&repo, &head), &mut rows)
             .expect("ties pass runs");
         let role = TieRole::code(CodeRole::CARRIES);
         let carried: BTreeSet<_> = rows

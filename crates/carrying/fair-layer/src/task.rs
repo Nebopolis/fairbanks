@@ -529,14 +529,12 @@ pub struct OrderFacts<'a> {
     pub added: &'a Scoped<OfUnits, BTreeSet<PartKey>>,
     /// The items whose change of shape woke each unit's task.
     pub shapes: &'a BTreeMap<UnitKey, Vec<ShapeMoved>>,
-    /// The code index of the change's tip, when its target has one and a plan reads it.
-    pub index: Option<&'a Index>,
 }
 
 static NO_PARTS: Scoped<OfUnits, BTreeSet<PartKey>> = Scoped::empty_set();
 static NO_SHAPES: BTreeMap<UnitKey, Vec<ShapeMoved>> = BTreeMap::new();
 
-/// The order of the units it is made of, with no part changed, nothing woken by a shape and no index.
+/// The order of the units it is made of, with no part changed and nothing woken by a shape.
 impl<'a> Made for OrderFacts<'a> {
     type Of = &'a [UnitKey];
 
@@ -546,7 +544,6 @@ impl<'a> Made for OrderFacts<'a> {
             changed: &NO_PARTS,
             added: &NO_PARTS,
             shapes: &NO_SHAPES,
-            index: None,
         }
     }
 }

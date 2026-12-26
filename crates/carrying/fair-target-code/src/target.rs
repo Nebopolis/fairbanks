@@ -5,7 +5,7 @@ use fair_os::Emitted;
 
 use fair_base::{Codes, Files, Name, RepoPath};
 use fair_lang::{
-    CodeFolder, Covering, Design, FieldType, Grouping, KindDecl, KindField, KindName, PlainFolder,
+    CodeFolder, Covering, FieldType, Grouping, KindDecl, KindField, KindName, PlainFolder,
 };
 use fair_layer::{AnyDerives, AnyKind, Indexer, IndexerName, Target, TargetKind};
 
@@ -119,15 +119,13 @@ impl Indexer for RustAnalyzer {
         fair_base::fixed!(IndexerName, "rust-analyzer")
     }
 
-    fn indexes(&self, design: &Design, files: &dyn Files) -> bool {
-        let has_root_project = files
-            .is_file(&fair_base::fixed!(RepoPath, "Cargo.toml"))
-            .unwrap_or(false)
-            || files
-                .is_file(&fair_base::fixed!(RepoPath, "rust-project.json"))
-                .unwrap_or(false);
-        has_root_project
-            && (design.deliverables().of(&CRATE)).any(|one| !one.deliverable().truth(&TIES_ONLY))
+    fn indexes(&self, files: &dyn Files) -> bool {
+        [
+            fair_base::fixed!(RepoPath, "Cargo.toml"),
+            fair_base::fixed!(RepoPath, "rust-project.json"),
+        ]
+        .iter()
+        .any(|manifest| files.is_file(manifest).unwrap_or(false))
     }
 
     fn command(&self, dir: &Path, output: &Path) -> Command {
