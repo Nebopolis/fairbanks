@@ -3,8 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{ObjectId, ReadKind, RepoPath};
+use fair_layer::engine::Revision;
 use fair_layer::{Direction, Writes};
-use fair_project::{NewMessage, ReadCommit, Repository};
+use fair_project::{NewMessage, ReadCommit, Repository, Snapshot};
 use fair_propagate::Work;
 use fair_schedule::PlanTasks as _;
 
@@ -66,6 +67,44 @@ impl InSlot<'_> {
         let unblocked = (self.change.plan).unblocked_ready(waiting, &pending, self.tasks);
         (self.tasks.graph()).ready_together(&BTreeSet::from_iter(unblocked))
     }
+
+    /// The files each transform of the import `task` writes over `read`, its rows written into `rows`; or what it came to where one is refused or fails.
+    fn import_writes(
+        &self,
+        engine: &Engine,
+        context: &Context<'_>,
+        read: (&Snapshot<'_>, &Revision<'_>),
+        task: TaskId,
+        rows: &mut fair_ties::TiesEditing<'_>,
+    ) -> Result<Vec<Writes>, Took> {
+        let (plan, tasks) = (&self.change.plan, self.tasks);
+        let (Some(run), Some(stage)) = (tasks.get(task), self.change.stage_of(task, tasks)) else {
+            return Ok(Vec::new());
+        };
+        let ran = with_read(
+            engine,
+            (plan, tasks),
+            context,
+            read,
+            task,
+            |layer, seen, _| {
+                let grant = effective_grant(seen, run);
+                let (transforms, _) = layer.steps(Direction::Import);
+                let mut wrote = Vec::new();
+                for step in &transforms {
+                    match step_writes(layer, stage, step.as_ref(), &seen.facts, &grant, rows)? {
+                        Ok(files) => wrote.push(files),
+                        Err(found) => {
+                            let step = step.name().clone();
+                            return Ok(Err(Took::Broke { step, found }));
+                        }
+                    }
+                }
+                Ok(Ok(wrote))
+            },
+        );
+        ran.unwrap_or_else(|failed| Err(Took::Failed(failed)))
+    }
 }
 
 impl StateRead<'_> {
@@ -87,42 +126,12 @@ impl StateRead<'_> {
             let mut broke = BTreeMap::new();
             let ((), rows) = trees::open(&accepted, |rows| {
                 for &task in &imports {
-                    let (Some(run), Some(stage)) =
-                        (tasks.get(task), slot.change.stage_of(task, tasks))
-                    else {
-                        continue;
-                    };
                     let read = (&accepted, &at);
-                    let ran = with_read(
-                        engine,
-                        (plan, tasks),
-                        &context,
-                        read,
-                        task,
-                        |layer, seen, _| {
-                            let grant = effective_grant(seen, run);
-                            let (transforms, _) = layer.steps(Direction::Import);
-                            for step in &transforms {
-                                match step_writes(
-                                    layer,
-                                    stage,
-                                    step.as_ref(),
-                                    &seen.facts,
-                                    &grant,
-                                    rows,
-                                )? {
-                                    Ok(files) => wrote.push((task, files)),
-                                    Err(found) => {
-                                        let step = step.name().clone();
-                                        broke.insert(task, Took::Broke { step, found });
-                                    }
-                                }
-                            }
-                            Ok(())
-                        },
-                    );
-                    if let Err(failed) = ran {
-                        broke.insert(task, Took::Failed(failed));
+                    match slot.import_writes(engine, &context, read, task, rows) {
+                        Ok(files) => wrote.extend(files.into_iter().map(|files| (task, files))),
+                        Err(came_to) => {
+                            broke.insert(task, came_to);
+                        }
                     }
                 }
                 Ok(())
