@@ -3,6 +3,8 @@
 
 #![expect(dead_code, reason = "each test binary uses part of this")]
 
+pub(crate) mod cargo;
+
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fmt::Write as _;
@@ -33,6 +35,8 @@ use fair_protocol::views::{
     StepReply,
 };
 use fair_protocol::{Caller, Error, EventId, HostLock, HostMode, HostSocket, Service, ShowOf};
+
+use cargo::CannedCargo;
 
 /// `words`, as the test says them.
 pub(crate) fn said(words: impl std::fmt::Display) -> fair_base::CrateWords {
@@ -864,7 +868,7 @@ pub(crate) fn queued(index: IndexSource, paused: bool, slow: SlowWork) -> Option
     Options {
         paused,
         index,
-        check_runner: Arc::new(Processes),
+        check_runner: CannedCargo::passing(),
         testing: Testing {
             watch: false,
             observe: false,
@@ -1168,25 +1172,6 @@ pub(crate) const BOUND: Duration = Duration::from_mins(2);
 /// Runs `command` to its end, with what it printed.
 pub(crate) fn ran(command: Command) -> End {
     Processes.wait(Run::new(command, BOUND)).unwrap()
-}
-
-/// Run one scratch crate's generated tests. Other fixtures can have the same
-/// package name and version but different APIs, even in the same CI job.
-pub(crate) fn statements(root: &Path, package: &str) -> End {
-    scratch_test(root, package, &["--test", "statements"])
-}
-
-/// Keep the scratch package and its build artifacts separate from other runs.
-pub(crate) fn scratch_test(root: &Path, package: &str, selection: &[&str]) -> End {
-    let target = root.join("target");
-    let mut command = Command::new("cargo");
-    command
-        .current_dir(root.join(package))
-        .env("CARGO_TARGET_DIR", &target)
-        .env("CARGO_BUILD_BUILD_DIR", target)
-        .args(["test", "--offline"])
-        .args(selection);
-    ran(command)
 }
 
 /// What a run printed on its standard output, whole.

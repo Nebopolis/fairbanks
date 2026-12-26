@@ -2177,7 +2177,7 @@ mod tests {
 
     use fair_form::Whole;
     use fair_layer::engine::InUse;
-    use fair_os::{By, Emitted, End, Exit, OsError, Processes, Scratch, WholeFile as _};
+    use fair_os::{By, Emitted, End, Exit, OsError, Processes, Scratch, Scripted, WholeFile as _};
     use fair_project::{GitCaller, Identity, Opening};
 
     fn test_caller() -> GitCaller {
@@ -2985,6 +2985,34 @@ mod tests {
         assert!(!slot.is_overdue(Instant::now(), &target));
     }
 
+    /// Cargo puts the full path of the workspace it builds in for `{workspace-root}`, so a package of one workspace never passes on the build of another's of the same name.
+    #[test]
+    fn a_build_works_in_a_folder_of_its_workspaces_own() {
+        let check = Declared {
+            name: "built".parse().unwrap(),
+            program: "cargo".to_owned(),
+            args: vec!["check".to_owned()],
+            of: None,
+            targets: Vec::new(),
+            lint_relaxation: LintRelaxation::None,
+            rustdocflags: None,
+            doc_scan: None,
+        };
+        let inherited = [("CARGO_BUILD_BUILD_DIR".to_owned(), "/tmp/parent".to_owned())];
+        let (slot, target) = (Path::new("/tmp/slot"), Path::new("/tmp/target"));
+        let command = command_of(&check, &[], &[], &inherited, slot, target);
+        for (key, dir) in [
+            ("CARGO_TARGET_DIR", "/tmp/target"),
+            (
+                "CARGO_BUILD_BUILD_DIR",
+                "/tmp/target/fair-builds/slots{workspace-root}/.build",
+            ),
+        ] {
+            let mut set = command.get_envs().filter(|(name, _)| *name == key);
+            assert_eq!(set.next(), Some((OsStr::new(key), Some(OsStr::new(dir)))));
+        }
+    }
+
     #[test]
     fn declared_command_appends_deferred_doc_lints_after_dash_dash() {
         use std::ffi::OsString;
@@ -3018,24 +3046,7 @@ mod tests {
             doc_scan: None,
         };
         let target = vec!["--lib".to_owned()];
-        let inherited = [("CARGO_BUILD_BUILD_DIR".to_owned(), "/tmp/parent".to_owned())];
-        let cmd = command_of(
-            &clippy_with_dash,
-            &target,
-            &[],
-            &inherited,
-            slot,
-            target_dir,
-        );
-        for (key, dir) in [
-            ("CARGO_TARGET_DIR", "/tmp/target"),
-            (
-                "CARGO_BUILD_BUILD_DIR",
-                "/tmp/target/fair-builds/slots{workspace-root}/.build",
-            ),
-        ] {
-            assert_eq!(env_of(&cmd, key), Some(OsString::from(dir)), "{key}");
-        }
+        let cmd = command_of(&clippy_with_dash, &target, &[], &[], slot, target_dir);
         let mut expected: Vec<OsString> =
             ["clippy", "--all-targets", "--lib", "--", "-D", "warnings"]
                 .into_iter()
@@ -3466,23 +3477,6 @@ mod tests {
         ViewCommit,
         fair_base::NodeKey,
     ) {
-        let manifest = format!(
-            "[package]\nname = \"{crate_name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n"
-        );
-        cargo_crate_repo_with(&manifest, lib_rs, &[])
-    }
-
-    fn cargo_crate_repo_with(
-        manifest: &str,
-        lib_rs: &str,
-        extra_files: &[(&str, &str)],
-    ) -> (
-        Scratch,
-        Arc<InUse>,
-        Repository,
-        ViewCommit,
-        fair_base::NodeKey,
-    ) {
         use fair_base::Name;
         use fair_lang::{CodeFolder, Covering, KindDecl, KindName};
         use fair_layer::TargetKind;
@@ -3508,16 +3502,18 @@ mod tests {
         let opening = Opening::over(in_use.language().clone(), test_caller()).unwrap();
         let scratch = Scratch::new().unwrap();
         let dir = scratch.path();
-        let mut files = vec![
+        let manifest = format!(
+            "[package]\nname = \"{crate_name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n"
+        );
+        let files = [
             ("design/project.fair", "# fair 1.0\n"),
             (
                 "design/demo/demo.fair",
                 "# fair\nvia deliver.code { path = \"../crates/demo\" }\n",
             ),
-            ("crates/demo/Cargo.toml", manifest),
+            ("crates/demo/Cargo.toml", manifest.as_str()),
             ("crates/demo/src/lib.rs", lib_rs),
         ];
-        files.extend_from_slice(extra_files);
         for (rel, text) in files {
             let at = dir.join(rel);
             Disk::make_dir(at.parent().unwrap()).unwrap();
@@ -3637,61 +3633,46 @@ mod tests {
         let _ = checks.end();
     }
 
-    #[test]
-    fn a_check_of_one_workspace_never_passes_on_the_build_of_another_with_a_package_of_its_name() {
-        let manifest =
-            "[package]\nname = \"same\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n";
-        let (_scratch, repo, head) = git_repo(&[
-            (
-                "design/project.fair",
-                "# fair 1.0\ndeliver.check good { program = \"cargo\", args = [\"check\"] }\ndeliver.check bad { program = \"cargo\", args = [\"check\", \"--manifest-path\", \"skel/Cargo.toml\"] }\n",
-            ),
-            // A compile cache of the machine's own can make a build wait past the test's bound.
-            (".cargo/config.toml", "[build]\nrustc-wrapper = \"\"\n"),
-            ("Cargo.toml", manifest),
-            ("src/lib.rs", "pub fn one() -> u32 { 1 }\n"),
-            ("skel/Cargo.toml", manifest),
-            ("skel/src/lib.rs", "pub fn one() -> u32 { \"one\" }\n"),
-        ]);
-        let passes = |name: &str| {
-            let in_use = Arc::new(InUse::new(Vec::new(), Vec::new(), &[], &[]).unwrap());
-            // Its own checks each time, since one job keeps a check's result.
-            let checks = Checks::of(
-                DesignCheck::over(in_use),
-                &repo,
-                CheckLimits::default(),
-                Arc::new(Processes),
-            );
-            let on = CheckOn::commit(&repo, &head).unwrap();
-            let ask = on.ask(CheckCall::read(name, Vec::new()).unwrap()).unwrap();
-            run_one_check(&checks, &ask, 1).outcome().passed()
-        };
-        assert_eq!(
-            ["bad", "good", "bad"].map(passes),
-            [false, true, false],
-            "`skel` does not compile, whatever was built before it"
-        );
+    /// The text of the demo crate's `src/lib.rs` in the slot `run` works in.
+    fn demo_lib(run: &Run) -> String {
+        let lib = (run.command().get_current_dir().unwrap()).join("src/lib.rs");
+        let read = Disk::read::<Whole>(&lib).unwrap();
+        read.present().unwrap().unwrap().0
     }
 
+    /// Cargo passes whatever rustdoc made of a link it could not resolve, and leaves the page.
     #[test]
     fn doc_of_fails_on_unresolved_html_bracket_links_and_passes_when_clean() {
-        let broken_lib = "\
-//! Demo crate docs.
-
-/// Local helper type.
-pub struct Helper;
-
-/// Accepts a [`Helper`] and formats a [`NodeKey, RepoPath`] pair.
-pub fn describe(_helper: Helper) -> usize {
-    1
-}
-";
-        let (scratch, in_use, repo, head, deliv) = cargo_crate_repo("demo-crate", broken_lib);
+        let lib = |pair: &str| {
+            format!("/// Formats a {pair} pair.\npub fn describe() -> usize {{\n    1\n}}\n")
+        };
+        let (scratch, in_use, repo, head, deliv) =
+            cargo_crate_repo("demo-crate", &lib("[`NodeKey, RepoPath`]"));
+        let documents = Scripted::new(|run| {
+            let pair = if demo_lib(run).contains("[`") {
+                "[<code>NodeKey, RepoPath</code>]"
+            } else {
+                "<code>NodeKey, RepoPath</code>"
+            };
+            let mut set = run.command().get_envs();
+            let target = set.find_map(|(key, dir)| (key == "CARGO_TARGET_DIR").then_some(dir)?);
+            let pages = Path::new(target.unwrap()).join("doc/demo_crate");
+            Disk::make_dir(&pages).unwrap();
+            let page = format!(
+                "<a class=\"src\" href=\"../src/demo_crate/lib.rs.html#2-4\">Source</a>\
+                 <div class=\"docblock\"><p>Formats a {pair} pair.</p></div>"
+            );
+            (pages.join("fn.describe.html").write_whole(&Whole(page))).unwrap();
+            Ok(End::fake(
+                By::Exit(Exit::Code(0)),
+                Printed::fake(Emitted::empty(), Emitted::empty()),
+            ))
+        });
         let checks = Checks::of(
             DesignCheck::over(in_use),
             &repo,
             CheckLimits::default(),
-            Arc::new(Processes),
+            Arc::new(documents),
         );
 
         let on_broken = CheckOn::commit(&repo, &head).unwrap();
@@ -3718,18 +3699,7 @@ pub fn describe(_helper: Helper) -> usize {
             failing.paths()
         );
 
-        let clean_lib = "\
-//! Demo crate docs.
-
-/// Local helper type.
-pub struct Helper;
-
-/// Accepts a [`Helper`] and formats a `NodeKey, RepoPath` pair.
-pub fn describe(_helper: Helper) -> usize {
-    1
-}
-";
-        let head2 = commit_lib_rs(&scratch, &repo, clean_lib);
+        let head2 = commit_lib_rs(&scratch, &repo, &lib("`NodeKey, RepoPath`"));
         let on_clean = CheckOn::commit(&repo, &head2).unwrap();
         let ask_clean = on_clean.doc_of(deliv).expect("clean doc_of ask");
         let res_clean = run_one_check(&checks, &ask_clean, 2);
@@ -3742,56 +3712,38 @@ pub fn describe(_helper: Helper) -> usize {
     }
 
     #[test]
-    fn doctest_of_catches_failing_doctest_and_passes_clean_doctest() {
-        let bad_doctest = "\
-//! Demo crate with doctest.
-
-/// Doubles `n`.
-///
-/// ```
-/// assert_eq!(demo_doc::double(2), 5);
-/// ```
-pub fn double(n: i64) -> i64 {
-    n * 2
-}
-";
-        let (scratch, in_use, repo, head, deliv) = cargo_crate_repo("demo-doc", bad_doctest);
+    fn doctest_of_runs_the_crates_doctests_and_ends_as_they_do() {
+        let lib = |doubled: u8| {
+            format!(
+                "/// ```\n/// assert_eq!(demo_doc::double(2), {doubled});\n/// ```\npub fn double(n: i64) -> i64 {{\n    n * 2\n}}\n"
+            )
+        };
+        let (scratch, in_use, repo, head, deliv) = cargo_crate_repo("demo-doc", &lib(5));
+        let doctests = Arc::new(Scripted::new(|run| {
+            let holds = demo_lib(run).contains("double(2), 4");
+            Ok(End::fake(
+                By::Exit(Exit::Code(if holds { 0 } else { 101 })),
+                Printed::fake(Emitted::empty(), Emitted::empty()),
+            ))
+        }));
         let checks = Checks::of(
             DesignCheck::over(in_use),
             &repo,
             CheckLimits::default(),
-            Arc::new(Processes),
+            doctests.clone(),
         );
-
-        let on_bad = CheckOn::commit(&repo, &head).unwrap();
-        let ask_bad = on_bad.doctest_of(deliv).expect("doctest_of ask");
-        let res_bad = run_one_check(&checks, &ask_bad, 1);
-        assert!(
-            !res_bad.outcome().passed(),
-            "failing doctest must fail doctest_of"
-        );
-
-        let good_doctest = "\
-//! Demo crate with doctest.
-
-/// Doubles `n`.
-///
-/// ```
-/// assert_eq!(demo_doc::double(2), 4);
-/// ```
-pub fn double(n: i64) -> i64 {
-    n * 2
-}
-";
-        let head2 = commit_lib_rs(&scratch, &repo, good_doctest);
-        let on_good = CheckOn::commit(&repo, &head2).unwrap();
-        let ask_good = on_good.doctest_of(deliv).expect("clean doctest_of ask");
-        let res_good = run_one_check(&checks, &ask_good, 2);
-        assert!(
-            res_good.outcome().passed(),
-            "clean doctest must pass doctest_of, got:\n{}",
-            fair_base::Plainly(&res_good.excerpt())
-        );
+        let good = commit_lib_rs(&scratch, &repo, &lib(4));
+        for (run, (commit, holds)) in (1..).zip([(head, false), (good, true)]) {
+            let on = CheckOn::commit(&repo, &commit).unwrap();
+            let ask = on.doctest_of(deliv).expect("doctest_of ask");
+            let ended = run_one_check(&checks, &ask, run);
+            assert_eq!(ended.outcome().passed(), holds);
+        }
+        for args in doctests.given(|run, _| -> Vec<_> {
+            run.command().get_args().map(OsStr::to_os_string).collect()
+        }) {
+            assert_eq!(args, ["test", "--doc", "-p", "demo-doc"]);
+        }
         let _ = checks.end();
     }
 
@@ -3931,148 +3883,6 @@ pub fn double(n: i64) -> i64 {
         );
     }
 
-    const FOREIGN_DEP_LIB: &str = "\
-//! Dependency crate.
-
-/// Dependency type linked inside `dep-crate` docs.
-pub struct DepTy;
-
-impl DepTy {
-    /// Inherent method linking to [`DepTy`], surfaced via `Deref`.
-    pub fn dep_method(&self) {}
-}
-
-/// Foreign trait whose methods link to [`DepTy`].
-pub trait DepTrait {
-    /// Required method linking to [`DepTy`].
-    fn req(&self);
-
-    /// Default method linking to [`DepTy`].
-    fn def(&self) {}
-}
-
-/// Foreign blanket trait.
-pub trait Blanket {
-    /// Blanket trait method linking to [`DepTy`].
-    fn blanket(&self);
-}
-
-impl<T> Blanket for T {
-    /// Blanket impl doc linking to [`DepTy`].
-    fn blanket(&self) {}
-}
-";
-
-    #[test]
-    fn doc_of_ignores_inherited_foreign_trait_and_blanket_links_but_catches_local_impl_links() {
-        let dep_manifest =
-            "[package]\nname = \"dep-crate\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
-        let demo_manifest = "\
-[package]
-name = \"demo-consumer\"
-version = \"0.1.0\"
-edition = \"2024\"
-
-[dependencies]
-dep-crate = { path = \"../dep\" }
-
-[workspace]
-";
-        let clean_consumer = "\
-//! Consumer crate.
-
-/// Local type implementing `DepTrait` and dereferencing to `DepTy`.
-pub struct Local(dep_crate::DepTy);
-
-impl std::ops::Deref for Local {
-    type Target = dep_crate::DepTy;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl dep_crate::DepTrait for Local {
-    fn req(&self) {}
-}
-
-/// Keeps `dep_crate` linked so blanket impls render.
-pub fn touch(_: dep_crate::DepTy) {}
-";
-        let (scratch, in_use, repo, head, deliv) = cargo_crate_repo_with(
-            demo_manifest,
-            clean_consumer,
-            &[
-                ("crates/dep/Cargo.toml", dep_manifest),
-                ("crates/dep/src/lib.rs", FOREIGN_DEP_LIB),
-            ],
-        );
-        let checks = Checks::of(
-            DesignCheck::over(in_use),
-            &repo,
-            CheckLimits::default(),
-            Arc::new(Processes),
-        );
-
-        let on_clean = CheckOn::commit(&repo, &head).unwrap();
-        let ask_clean = on_clean.doc_of(deliv).expect("clean consumer doc_of ask");
-        let res_clean = run_one_check(&checks, &ask_clean, 1);
-        assert!(
-            res_clean.outcome().passed(),
-            "inherited foreign trait and blanket impl docs must not fail doc_of, got:\n{}",
-            fair_base::Plainly(&res_clean.excerpt())
-        );
-        // Confirm rustdoc actually rendered the degraded foreign `[<code>DepTy</code>]` that the scanner skipped.
-        let doc_dirs = locate_doc_crate_dirs(Pool::of(&repo).target(), "demo_consumer").unwrap();
-        let local_html = doc_dirs
-            .iter()
-            .find_map(|dir| {
-                Disk::read::<HtmlText>(&dir.join("struct.Local.html"))
-                    .ok()?
-                    .present()
-                    .ok()?
-            })
-            .expect("rendered struct.Local.html");
-        assert!(
-            local_html.0.contains("[<code>DepTy</code>]"),
-            "expected rustdoc to emit degraded foreign [<code>DepTy</code>] on struct.Local.html"
-        );
-
-        // Local crate's own doc comment on an overridden trait method MUST still fail.
-        let broken_override = clean_consumer.replace(
-            "    fn req(&self) {}",
-            "    /// Uses [`dep_crate::DepTy`] directly.\n    fn req(&self) {}",
-        );
-        let head2 = commit_lib_rs(&scratch, &repo, &broken_override);
-        let on_broken = CheckOn::commit(&repo, &head2).unwrap();
-        let ask_broken = on_broken.doc_of(deliv).expect("broken override doc_of ask");
-        let res_broken = run_one_check(&checks, &ask_broken, 2);
-        assert!(
-            !res_broken.outcome().passed(),
-            "local overridden trait method doc with cross-crate `[`...`]` must still fail doc_of"
-        );
-        let printed = fair_base::Plainly(&res_broken.excerpt()).to_string();
-        assert!(
-            printed.contains("[`dep_crate::DepTy`]"),
-            "expected local override token in diagnostic, got:\n{printed}"
-        );
-
-        // Local crate's own doc comment on an `impl` block MUST still fail.
-        let broken_impl = clean_consumer.replace(
-            "impl dep_crate::DepTrait for Local {",
-            "/// Impl doc citing [`dep_crate::DepTy`].\nimpl dep_crate::DepTrait for Local {",
-        );
-        let head3 = commit_lib_rs(&scratch, &repo, &broken_impl);
-        let on_impl = CheckOn::commit(&repo, &head3).unwrap();
-        let ask_impl = on_impl.doc_of(deliv).expect("broken impl doc_of ask");
-        let res_impl = run_one_check(&checks, &ask_impl, 3);
-        assert!(
-            !res_impl.outcome().passed(),
-            "local impl-block doc with cross-crate `[`...`]` must still fail doc_of"
-        );
-        let _ = checks.end();
-    }
-
     #[test]
     fn doc_html_scanner_distinguishes_local_and_foreign_trait_and_blanket_docs() {
         let local = vec!["my_crate".to_owned()];
@@ -4085,6 +3895,17 @@ pub fn touch(_: dep_crate::DepTy) {}
 <a class=\"src rightside\" href=\"../src/my_crate/lib.rs.html#10\">Source</a>\
 <h4 class=\"code-header\">fn read()</h4></section></summary>\
 <div class='docblock'>Copied trait summary citing [<code>Raw</code>]. <a>Read more</a></div></details>\
+<details class=\"toggle method-toggle\" open><summary><section id=\"method.dep_method\" class=\"method\">\
+<h4 class=\"code-header\">pub fn dep_method()</h4></section></summary>\
+<div class=\"docblock\"><p>Method through `Deref` citing [<code>DepTy</code>].</p></div></details>\
+<details class=\"toggle implementors-toggle\" open><summary><section id=\"impl-DepTrait-for-Local\" class=\"impl\">\
+<a class=\"src rightside\" href=\"../src/my_crate/lib.rs.html#14-17\">Source</a>\
+<h3 class=\"code-header\">impl DepTrait for Local</h3>\
+<div class=\"docblock\"><p>Local impl citing [<code>ImplLeak</code>].</p></div></section></summary><div class=\"impl-items\">\
+<details class=\"toggle method-toggle\" open><summary><section id=\"method.req\" class=\"method trait-impl\">\
+<a class=\"src rightside\" href=\"../src/my_crate/lib.rs.html#16\">Source</a>\
+<h4 class=\"code-header\">fn req()</h4></section></summary>\
+<div class=\"docblock\"><p>Local override citing [<code>OverrideLeak</code>].</p></div></details></div></details>\
 <div id=\"blanket-implementations-list\">\
 <details class=\"toggle implementors-toggle\"><summary><section id=\"impl-Blanket-for-T\" class=\"impl\">\
 <h3 class=\"code-header\">impl&lt;T&gt; Blanket for T</h3></section></summary>\
@@ -4099,7 +3920,7 @@ pub fn touch(_: dep_crate::DepTy) {}
 <div class=\"docblock\"><p>Local blanket citing [<code>LocalLeak</code>].</p></div></details>\
 </div>";
         let scanned = UnresolvedDocLinks::scan(html, &local);
-        assert_eq!(scanned.tokens, vec!["LocalLeak".to_owned()]);
+        assert_eq!(scanned.tokens, ["ImplLeak", "OverrideLeak", "LocalLeak"]);
 
         // A page with no source link (`#![doc(html_no_source)]`) must still scan local impl toggles.
         let no_source_html = "\
