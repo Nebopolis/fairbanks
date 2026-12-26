@@ -4048,6 +4048,7 @@ impl StateRead<'_> {
             .ok_or(CarryError(Carried::Nothing(StateFound(
                 StateFoundKind::NoTask,
             ))))?;
+        let index = self.index_of(repository, &stage.layer)?;
         let input_tree = repository.at(current)?;
         let accepted = repository.at(slot.accepted)?;
         // The result is what the task's steps wrote over their base, with what its workers wrote over that: kept edits, then the workspace's changes.
@@ -4923,7 +4924,7 @@ impl StateRead<'_> {
                             own_units: seen.facts.units,
                             before: input_at,
                             after: &merged_at,
-                            index: seen.index,
+                            index,
                         };
                         let woken_by_shape = !is_consolidate
                             && probe.shapes_wake_all(
@@ -5109,7 +5110,7 @@ impl StateRead<'_> {
                         own_units: seen.facts.units,
                         before: input_at,
                         after: &merged_at,
-                        index: seen.index,
+                        index,
                     };
                     let standing = seen.facts.stands.whole;
                     let (woken, mut grows) = match reach.woken(&shapes, &rows_moved, standing) {

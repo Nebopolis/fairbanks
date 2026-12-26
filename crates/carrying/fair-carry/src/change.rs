@@ -5,7 +5,7 @@ use fair_base::{
     BlobId, CommitOrigin, ModelName, NamedPath, NodeKey, ObjectId, PartKey, RepoPath, Speaker,
     Versioned,
 };
-use fair_lang::{KindName, LayerName, NodeLabel};
+use fair_lang::{LayerName, NodeLabel};
 use fair_layer::engine::{Batch, Made as _, Revision, Stage, StatedUnit as _};
 use fair_layer::{Direction, Found, HandEdit, ShapeMoved, Stands, UnitKey};
 use fair_project::{Compared, NewMessage, ProjectAt, ReadCommit, Repository, TreeFile, ViewCommit};
@@ -15,7 +15,6 @@ use fair_ties::TiesEdit;
 use serde::{Deserialize, Serialize};
 
 use crate::designing::DesignRound;
-use crate::engine::Indexes;
 use crate::error::Carried;
 use crate::mismatch::Rewritten;
 use crate::owed::DueAsk;
@@ -461,7 +460,6 @@ impl PlanFrom {
             behind: self.behind.as_ref(),
             quiet_behind: self.quiet_behind,
             upstream: self.upstream,
-            indexes: parts.indexes,
             reworks: &self.reworks,
             waits: &parts.waits,
         }
@@ -474,7 +472,6 @@ pub(crate) struct PlanParts<'a> {
     pub(crate) changes: &'a [fair_lang::Described],
     pub(crate) record: &'a CarryRecord,
     pub(crate) settled: &'a [fair_schedule::SettledTile],
-    pub(crate) indexes: &'a BTreeMap<KindName, &'a fair_layer::Index>,
     pub(crate) rows: &'a TiesEdit,
     pub(crate) was: Option<&'a Works>,
     pub(crate) edited: Edited,
@@ -484,13 +481,12 @@ pub(crate) struct PlanParts<'a> {
 }
 
 impl<'a> PlanParts<'a> {
-    /// The parts of `from` over `at`, with `indexes` each kind's code index, `rows` the rows of the ties table the edit under way moved that the change carries, and `was` the works over the table the edit began from when it moved some.
+    /// The parts of `from` over `at`, with `rows` the rows of the ties table the edit under way moved that the change carries, and `was` the works over the table the edit began from when it moved some.
     pub(crate) fn of(
         from: &PlanFrom,
         at: &'a Revision<'a>,
         (changes, record): (&'a [fair_lang::Described], &'a CarryRecord),
         settled: &'a [fair_schedule::SettledTile],
-        indexes: &'a BTreeMap<KindName, &'a fair_layer::Index>,
         (rows, was): (&'a TiesEdit, Option<&'a Works>),
         waits: BTreeSet<NodeKey>,
     ) -> PlanParts<'a> {
@@ -499,7 +495,6 @@ impl<'a> PlanParts<'a> {
             changes,
             record,
             settled,
-            indexes,
             rows,
             was,
             waits,
@@ -693,14 +688,13 @@ impl<P> Change<P> {
 }
 
 impl Change<SavedPlan> {
-    /// The change with its plan read again over its input, its `tasks` and `indexes` (each kind's saved code index), with `editing` the edit under way, and moved to what the works its accepts' rows wake read over `accepted`, what it accepted, as its accepts moved it.
+    /// The change with its plan read again over its input, its `tasks`, with `editing` the edit under way, and moved to what the works its accepts' rows wake read over `accepted`, what it accepted, as its accepts moved it.
     pub(crate) fn restore(
         self,
         engine: &Engine,
         repository: &Repository,
         (editing, accepted): (&crate::reading::Editing, Option<&ReadCommit>),
         tasks: &Tasks,
-        indexes: &BTreeMap<KindName, &fair_layer::Index>,
         found: &Found,
     ) -> Result<Change<Plan>, CarryError> {
         let Self {
@@ -733,7 +727,6 @@ impl Change<SavedPlan> {
                 &at,
                 (&changes, &record),
                 &[],
-                indexes,
                 (rows, was.as_ref()),
                 waits,
             );
@@ -1145,7 +1138,7 @@ fn edited_of(
 
 /// Planning a change through a tracked state read.
 impl<'c> StateRead<'c> {
-    /// Plans `ask` on `parent` from this state: the edit under way, what its backs left its forward carry, the settled tiles, the pass, the tip's index, and the open stops, whose holds' units it leaves out. Read off the owner. The change's input it builds holds each kind's derived files over the parent, and for every change of the edit under way, the rows of the ties table the follow moved, written where their code went until they land.
+    /// Plans `ask` on `parent` from this state: the edit under way, what its backs left its forward carry, the settled tiles, the pass, and the open stops, whose holds' units it leaves out. Read off the owner. The change's input it builds holds each kind's derived files over the parent, and for every change of the edit under way, the rows of the ties table the follow moved, written where their code went until they land.
     #[expect(
         clippy::too_many_lines,
         reason = "each kind of ask states what its plan reads in one match"
@@ -1329,15 +1322,12 @@ impl<'c> StateRead<'c> {
             from.edited_units.extend(edited.units);
         }
         let settled = &self.job().settled;
-        let indexes = self.indexes(repository)?;
-        let index_of = indexes.as_map();
         let waits = record.unchanged(&Rows::at(&input_tree)?.rows, &at)?;
         let parts = PlanParts::of(
             &from,
             &at,
             (&changes, &record),
             settled,
-            &index_of,
             (&ties, was.as_ref()),
             waits,
         );
@@ -1422,12 +1412,19 @@ impl<'c> StateRead<'c> {
         })))
     }
 
-    /// The code index the state keeps, each kind's read once for every copy of the state.
-    pub(crate) fn indexes(&self, repository: &Repository) -> Result<Indexes<'c>, CarryError> {
-        match self.index() {
-            Some(index) => Ok(Indexes::of_read(index.indexes(repository)?)),
-            None => Ok(Indexes::NONE),
+    /// The code index a result of `layer` is judged with, read once for every copy of the state; none where the state keeps none, or where `layer` says nothing of who refers to what.
+    pub(crate) fn index_of(
+        &self,
+        repository: &Repository,
+        layer: &fair_layer::engine::LayerInUse,
+    ) -> Result<Option<&'c fair_layer::Index>, CarryError> {
+        if !layer.tracks_referrers() {
+            return Ok(None);
         }
+        Ok(match self.index() {
+            Some(index) => index.indexes(repository)?.get(layer.kind()),
+            None => None,
+        })
     }
 
     /// What stands of the edit `ask` carries: the edit under way's, and for its forward carry after landed backs, the paths those backs left standing too, the whole only when both stand whole.

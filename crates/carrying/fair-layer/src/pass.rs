@@ -10,7 +10,7 @@ use fair_ties::TieRole;
 
 use crate::error::Laid;
 use crate::stage::StageKey;
-use crate::{DesignWork, Index, LayerError, LayerWords, Over, Teller, UnitKey};
+use crate::{DesignWork, LayerError, LayerWords, Over, Teller, UnitKey};
 
 /// One commit of the job branch, as a pass reads the history: the paths it changed.
 #[derive(Clone, Debug)]
@@ -68,12 +68,10 @@ impl<'r> History<'r> {
     }
 }
 
-/// What a pass reads beside its deliverable and its layer's shape: the code index and the history. Only the engine's face makes one.
+/// What a pass reads beside its deliverable and its layer's shape. Only the engine's face makes one.
 #[derive(Clone, Copy)]
 #[non_exhaustive]
 pub struct PassFacts<'a> {
-    /// The code index of the tip.
-    pub index: Option<&'a Index>,
     /// The history.
     pub history: &'a History<'a>,
 }

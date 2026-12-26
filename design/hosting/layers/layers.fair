@@ -53,7 +53,10 @@ pub interface ReadsEdits
     LayerError
   ]
   op tracks_referrers() → bool
-  op referrers(`over`: Over, shape: Shape, shapes: list[ShapeMoved]) → Result[Referrers, LayerError]
+  op referrers(`over`: Over, shape: Shape, shapes: list[ShapeMoved], index: Index?) → Result[
+    Referrers,
+    LayerError
+  ]
   op departing(`over`: Over, shape: Shape, changed: list[RepoPath]) → Result[
     list[Departing],
     LayerError
@@ -158,7 +161,7 @@ fn is_label(raw: text) → bool = trim(raw) ≠ "" ∧ length(split_lines(raw)) 
 
 pub interface Indexer
   op name() → Label
-  op indexes(design: Design) → bool
+  op indexes(files: set[RepoPath]) → bool
   op command(dir: path, output: path) → list[text]
   op failure(out: text, err: text) → CitedText
 

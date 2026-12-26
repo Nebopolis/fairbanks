@@ -629,13 +629,12 @@ pub trait StageAt: sealed::Viewed {
         changed: &Scoped<OfDeliverable, Vec<RepoPath>>,
     ) -> Result<Vec<Departing>, LayerError>;
 
-    /// What the layer, a pass, decides over the deliverable with the code index `index` and the history of `repository` up to its code commit `head`, its rows written into `rows`; nothing for a layer that decides nothing. The nodes it asks about and those it says have no id are kept only where they lie in the deliverable's scope.
+    /// What the layer, a pass, decides over the deliverable with the history of `repository` up to its code commit `head`, its rows written into `rows`; nothing for a layer that decides nothing. The nodes it asks about and those it says have no id are kept only where they lie in the deliverable's scope.
     ///
     /// # Errors
     /// The layer fails.
     fn pass(
         &self,
-        index: Option<&Index>,
         history: (&Repository, &CodeCommit),
         rows: &mut TiesEditing<'_>,
     ) -> Result<Wrote<Deciding>, LayerError>;
@@ -1260,7 +1259,7 @@ impl<L: Layer> StageAt for Shaped<'_, '_, L> {
     }
 
     fn shapes(&self, changed: ChangedFiles<'_>) -> Result<Vec<ShapeMoved>, LayerError> {
-        let Some(edits) = self.typed().edits() else {
+        let Some(edits) = self.typed().edits().filter(|e| e.tracks_referrers()) else {
             return Ok(Vec::new());
         };
         edits.shapes(&self.over, self.shape()?, changed)
@@ -1289,7 +1288,6 @@ impl<L: Layer> StageAt for Shaped<'_, '_, L> {
 
     fn pass(
         &self,
-        index: Option<&Index>,
         (repository, head): (&Repository, &CodeCommit),
         rows: &mut TiesEditing<'_>,
     ) -> Result<Wrote<Deciding>, LayerError> {
@@ -1298,10 +1296,7 @@ impl<L: Layer> StageAt for Shaped<'_, '_, L> {
         };
         let shape = self.shape()?;
         let history = History::of(repository, head);
-        let facts = PassFacts {
-            index,
-            history: &history,
-        };
+        let facts = PassFacts { history: &history };
         let mut out = Writing::new(self.rows(rows), self.layer());
         decides.pass(&self.over, shape, &facts, &mut out)?;
         let mut wrote = out.wrote();
@@ -2117,9 +2112,7 @@ mod tests {
         let rev = in_use.read(at);
         let stage = rev.stages().next().expect("stage");
         let mut rows = rev.at().editing();
-        let wrote = stage
-            .pass(None, (&repo, &code_head), &mut rows)
-            .expect("pass");
+        let wrote = stage.pass((&repo, &code_head), &mut rows).expect("pass");
         assert_eq!(wrote.unnamed(), &[in_scope]);
     }
 

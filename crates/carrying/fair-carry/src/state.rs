@@ -969,19 +969,7 @@ impl SavedCarrying {
         let accepted = state.accepts.accepted.clone();
         let reading = matches!(slot, Slot::Reading(_));
         let from = (&state.edit.editing, accepted.as_ref());
-        let indexes = match &*state.index {
-            Some(index) => crate::engine::Indexes::of_read(index.indexes(repository)?),
-            None => crate::engine::Indexes::NONE,
-        };
-        let index_of = indexes.as_map();
-        let (slot, dropped) = slot.restore(
-            engine,
-            repository,
-            from,
-            &state.tasks,
-            &index_of,
-            &state.found,
-        )?;
+        let (slot, dropped) = slot.restore(engine, repository, from, &state.tasks, &state.found)?;
         // A slot or a part the restore moved off what was saved is a move, which a save writes.
         state.slot = if reading || dropped.is_some() {
             Versioned::new(slot, &mut state.clock)
