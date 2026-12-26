@@ -589,7 +589,7 @@ fn push_check(reply: &CheckReply, feed: bool, into: &mut String) {
             if let Some(run) = run {
                 let _ = write!(into, "run {run} ");
             }
-            let _ = write!(into, "{}: {}", result.check(), result.outcome());
+            let _ = write!(into, "{}: {}", result.check(), result.what_happened());
             let body = if feed || (!result.outcome().passed() && result.is_excerpt_cut()) {
                 result.summary()
             } else {

@@ -3579,10 +3579,52 @@ fn stopped() -> End {
     End::fake(By::Stop, Printed::fake(Emitted::empty(), Emitted::empty()))
 }
 
+/// A run killed at its time limit.
+fn timed_out() -> End {
+    End::fake(
+        By::Bound {
+            running: Vec::new(),
+        },
+        Printed::fake(Emitted::empty(), Emitted::empty()),
+    )
+}
+
 #[test]
-fn a_workers_stopped_run_is_run_anew_for_the_files_it_hands_in() {
-    // The worker's stopped run, the engine's own, and the one its settle asks for.
-    let story = one_check(vec![stopped(), ended(0, "fine"), ended(0, "fine")]);
+fn a_workers_run_that_never_answered_is_run_anew_for_the_files_it_hands_in() {
+    for unanswered in [stopped, timed_out] {
+        run_anew_for_the_files_handed_in(unanswered());
+    }
+}
+
+#[test]
+fn a_check_that_times_out_for_the_worker_and_at_each_run_of_the_hand_in_says_what_happened() {
+    let mut runs = vec![timed_out()];
+    runs.extend((0..=crate::CHECK_RETRIES).map(|_| timed_out()));
+    let story = one_check(runs);
+    let mut host = Host::start(&story);
+    let start = host.working("summary");
+    let written = story.writing(Story::notes(&SUMMARY), "Two colors.\n");
+    let handed = story.handed(&host.carrying, &start, written.clone(), "");
+    let result = story.check(&handed.on.checks()[1]);
+    let next = (host.carrying.mover()).checked(CheckedFor::task(start.task), result);
+    host.go(next);
+
+    let verdict = host.hand(&start, written, StatedTies::default());
+    let Verdict::Stuck { refused } = &verdict else {
+        panic!("{verdict:?}");
+    };
+    let said: String = (refused.iter())
+        .map(|words| fair_base::Plainly(words).to_string())
+        .collect();
+    assert!(said.contains("ran out of time and was killed"), "{said}");
+    assert!(!said.contains("no verdict"), "{said}");
+    assert_eq!(host.checks_ran, 1 + crate::CHECK_RETRIES as usize);
+}
+
+/// The worker's own run ends as `unanswered`, and the engine's run of the same check passes the files handed in.
+fn run_anew_for_the_files_handed_in(unanswered: End) {
+    // The worker's run, the engine's own, and the one its settle asks for.
+    let story = one_check(vec![unanswered, ended(0, "fine"), ended(0, "fine")]);
     let mut host = Host::start(&story);
     let start = host.working("summary");
     let written = story.writing(Story::notes(&SUMMARY), "Two colors.\n");

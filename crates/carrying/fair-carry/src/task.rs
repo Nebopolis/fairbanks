@@ -503,7 +503,7 @@ impl TaskRun {
                 .map(|check| StoredVerifyOutcome::Structured {
                     check: check.check().to_string(),
                     passed: check.outcome().passed(),
-                    summary: check.outcome().to_string(),
+                    summary: check.what_happened().to_owned(),
                 })
                 .collect();
         }
@@ -734,10 +734,9 @@ impl TaskRun {
             if !handed.submitted.departures.is_empty() {
                 self.departures.merge(&handed.submitted.departures);
             }
-            self.checks.retain(|result| {
-                result.outcome().no_verdict() != Some(fair_base::NoVerdict::Stopped)
-                    && handed.keeps(result)
-            });
+            // A check that never answered is no result to reuse, so it runs again.
+            self.checks
+                .retain(|result| result.outcome().no_verdict().is_none() && handed.keeps(result));
             self.handed = Some(Box::new(handed));
         }
         of

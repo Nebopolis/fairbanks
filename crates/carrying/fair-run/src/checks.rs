@@ -848,6 +848,7 @@ impl Checks {
                         Some(dir),
                         &declared.args,
                     )
+                    .at_limit(self.shared.limits.timeout())
                     .with_relaxed(ask.relaxed());
                     if result.outcome().passed()
                         && let Some(doc_scan) = &declared.doc_scan
@@ -992,7 +993,9 @@ impl Checks {
             Ok(())
         } else {
             Err(Box::new(
-                CheckResult::unran(ask.call(), ask.on.digest(), &end).with_relaxed(compile_only),
+                CheckResult::unran(ask.call(), ask.on.digest(), &end)
+                    .at_limit(limits.timeout())
+                    .with_relaxed(compile_only),
             ))
         }
     }

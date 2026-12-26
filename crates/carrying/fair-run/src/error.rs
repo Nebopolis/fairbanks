@@ -130,7 +130,9 @@ macro_rules! define_run_error {
                 "the tree's design does not read, so it declares no check. Its design check says why",
             ],
             RunFault::NoSuchRun(stage) => ["the tree's design declares no stage ", text(stage)],
-            RunFault::NoVerdict(why) => ["the design check gave no verdict: ", text(why)],
+            RunFault::NoVerdict(why) => [
+                "the design check ", text(crate::what_happened(fair_base::CheckEnd::NoVerdict(*why))),
+            ],
             RunFault::Stuck {
                 check,
                 running_secs,

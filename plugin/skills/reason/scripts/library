@@ -74,9 +74,9 @@ class Library:
     def standings(self):
         """Where each rule stands, by its name."""
         checked = run("check", "-C", self.root, "design")
-        # Exit 0 is a pass and 1 is findings. Anything else gave no verdict on any claim.
+        # Exit 0 is a pass and 1 is findings. Anything else judged no claim.
         if checked.returncode not in (0, 1):
-            fail(f"the design check gave no verdict: {checked.stderr.strip()}")
+            fail(f"the design check could not finish: {(checked.stderr.strip() or checked.stdout.strip())}")
         # An error that is no broken claim can leave other claims unasked.
         unread = [
             line

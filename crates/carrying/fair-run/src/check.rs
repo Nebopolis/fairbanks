@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
 use std::path::Path;
+use std::time::Duration;
 
 use fair_base::{CheckEnd, CitedText, Digest, NoVerdict, RepoPath};
 use fair_lang::{FindingCites, FindingWords, NodeName};
@@ -156,7 +157,48 @@ impl From<Saved> for CheckResult {
     }
 }
 
+/// What happened to a check that ended as `end`, as it reads after the check's name.
+#[must_use]
+pub const fn what_happened(end: CheckEnd) -> &'static str {
+    match end {
+        CheckEnd::Passed => "passed",
+        CheckEnd::Failed => "failed",
+        CheckEnd::NoVerdict(why) => match why {
+            NoVerdict::Stopped => "was stopped by a person",
+            NoVerdict::TimedOut => "ran out of time and was killed",
+            NoVerdict::Unrun => "could not start",
+            NoVerdict::PoolStopped => "was cut off because the job was stopping",
+            NoVerdict::Machine => {
+                "broke off because git or the disk failed while it read the files"
+            }
+            NoVerdict::Unheard => "crashed before it could report a result",
+            NoVerdict::NoDesign => "found no design to check",
+            NoVerdict::NoScope => "was asked about a folder or node that the design does not have",
+        },
+    }
+}
+
 impl CheckResult {
+    /// What happened to its check, as it reads after the check's name.
+    #[must_use]
+    pub const fn what_happened(&self) -> &'static str {
+        what_happened(self.outcome)
+    }
+
+    /// It with the time `limit` its run was killed at, where it ran out of time.
+    pub(crate) fn at_limit(mut self, limit: Duration) -> CheckResult {
+        if self.outcome.no_verdict() == Some(NoVerdict::TimedOut)
+            && let Shown::Printed(text) = &mut self.excerpt
+        {
+            let _ = write!(
+                text,
+                "\nIts limit is {}s, which `check_timeout_secs` sets.",
+                limit.as_secs()
+            );
+        }
+        self
+    }
+
     /// The result of the declared `call` on the tree `on` digests, whose program ended as `end` says, with the paths a failure's output names (stripping `slot_dir` from absolute paths and resolving crate-relative paths under `--manifest-path`).
     pub(crate) fn ran(
         call: Called,
@@ -617,6 +659,7 @@ impl CheckResult {
         } else if !deferred {
             unran.push(UnranCheck {
                 check,
+                ended: self.outcome.no_verdict(),
                 excerpt: self.excerpt().to_string(),
             });
         }
@@ -702,7 +745,7 @@ impl CheckResult {
                         check,
                         paths: outside,
                         excerpt,
-                        no_verdict: result.outcome.no_verdict().is_some(),
+                        ended: result.outcome.no_verdict(),
                     });
                 }
             }
@@ -745,6 +788,9 @@ pub struct Failing {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct UnranCheck {
     check: CheckId,
+    /// What kept it from a result, none where it failed.
+    #[serde(default)]
+    ended: Option<NoVerdict>,
     excerpt: String,
 }
 
@@ -754,7 +800,9 @@ struct UnownedCheck {
     check: CheckId,
     paths: Vec<RepoPath>,
     excerpt: String,
-    no_verdict: bool,
+    /// What kept it from a result, none where it failed.
+    #[serde(default)]
+    ended: Option<NoVerdict>,
 }
 
 /// One failed check's blocks the budget kept, on each path it names, none where an earlier check said them all or the budget left them out, and the files outside `owns` that declare the private items its errors on those paths read.
@@ -790,8 +838,9 @@ impl Failing {
             let mut text = CitedText::<FindingCites>::new()
                 .text("Check ")
                 .cite(name.clone());
-            if failed.no_verdict {
-                text = text.text(" gave no verdict, so your code could not be verified:");
+            if let Some(why) = failed.ended {
+                text = (text.text(" ").text(what_happened(CheckEnd::NoVerdict(why))))
+                    .text(", so your code could not be verified:");
             } else if failed.paths.is_empty() {
                 text = text.text(" failed without naming a file you write:");
             } else {
@@ -865,8 +914,9 @@ impl Failing {
         }
         for failed in &self.unran {
             let mut text = CitedText::<FindingCites>::new().text(&format!(
-                "Verification run `{}` did not complete:",
-                failed.check
+                "Verification run `{}` {}:",
+                failed.check,
+                what_happened(failed.ended.map_or(CheckEnd::Failed, CheckEnd::NoVerdict))
             ));
             if !failed.excerpt.trim().is_empty() {
                 text = text.text("\n").text(&failed.excerpt);
@@ -2305,7 +2355,13 @@ error: could not compile `fair-ties` (lib) due to 2 previous errors
         let failing = CheckResult::failing(&[timed_out], |_| true, |_| false);
         assert_eq!(failing.refusals().len(), 0);
         assert_eq!(failing.other_paths(), []);
-        assert_eq!(failing.unowned_refusals().len(), 1);
+        let [refusal] = &failing.unowned_refusals()[..] else {
+            panic!("one refusal");
+        };
+        assert_eq!(
+            fair_base::Plainly(refusal).to_string(),
+            "Check `sessions_test` ran out of time and was killed, so your code could not be verified:\nstill running at bound"
+        );
 
         // 3. Verification run crashed or wrote nothing (`CheckResult::unran`).
         let stage = fair_layer::engine::StageKey {
