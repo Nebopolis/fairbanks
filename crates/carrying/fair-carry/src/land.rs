@@ -825,9 +825,12 @@ impl StateRead<'_> {
                             };
                             landing.step(&parts, layer, step, (&landed, &at), works)?
                         }
-                        BuildStep::Stamps => {
-                            trees::stamped(&landed, &BTreeMap::new(), &BTreeMap::new())?
-                        }
+                        BuildStep::Stamps => trees::stamped(
+                            &landed,
+                            &BTreeMap::new(),
+                            &BTreeMap::new(),
+                            tip.ties()?,
+                        )?,
                         BuildStep::Works => {
                             landed_works = Engine::works(&at)?;
                             landing.record.prune_agreements(&at)?;
@@ -1001,7 +1004,7 @@ impl StateRead<'_> {
             }
             let base = (&parent, &input);
             landed = match rebuilt_on(base, &landed, &tip, &kept_tip)? {
-                Ok(rebuilt) => rebuilt,
+                Ok(rebuilt) => trees::kept_current(rebuilt, tip.ties()?)?,
                 Err(unbuilt) => return Ok(Build::Unbuilt(unbuilt)),
             };
         }
@@ -1107,12 +1110,17 @@ impl StateRead<'_> {
         closed.extend(rows.close(&worker_closes));
         let opened = rows.opened_since(open);
         // Each node a worker compared is confirmed as it read it, so one it corrected is due again, and a deliverable whose design it wrote again is recorded beside them.
-        let looks: BTreeMap<NodeKey, ShortHash> = (slot.tasks.iter())
+        let mut looks: BTreeMap<NodeKey, ShortHash> = (slot.tasks.iter())
             .filter(|(id, _)| landing_tasks.contains(id))
             .filter_map(|(_, run)| run.entry().batch()?.about())
             .flatten()
             .map(|(node, seen)| (*node, *seen))
             .collect();
+        if landed.ties()? != tip.ties()? {
+            let before = tip.at()?.compared().map_err(trees::unreadable)?;
+            let now = landed.at()?.compared().map_err(trees::unreadable)?;
+            looks.extend(now.still_compared(&before, &looks));
+        }
         let confirmed = if looks.is_empty() {
             None
         } else {

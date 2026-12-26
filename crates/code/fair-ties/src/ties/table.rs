@@ -298,30 +298,38 @@ impl<'a> TiesEditing<'a> {
         Ok(())
     }
 
-    /// Carries stamps over a change to nodes that left their meaning the same.
+    /// Carries stamps over a change that left what their nodes say the same.
     ///
-    /// `was` maps each such node to its fingerprint before the change. A stamp that was current with the old fingerprints takes the new node hash and keeps its code hash. Returns whether any row changed.
-    pub fn restamp_same(&mut self, was: &BTreeMap<NodeKey, ShortHash>) -> bool {
-        if was.is_empty() {
-            return false;
-        }
+    /// `was` maps each node whose text changed and says the same to its fingerprint before the change, and `before` is the table then. A stamp that was current then takes the new node hash and keeps its code hash. So a node stays current when a part of it gets its first tie and leaves its [`fold`](crate::TiesAt::fold). A node that takes in a part whose last tie went is left as it is, since nobody compared the part as its text. Returns whether any row changed.
+    pub fn restamp_same(&mut self, was: &BTreeMap<NodeKey, ShortHash>, before: &TiesTable) -> bool {
         let rows: Vec<(NodeKey, TieKey, Row)> = (self.editing_entries())
-            .filter_map(|(key, row)| {
-                let node = row.tie.node().filter(|_| row.tie.is_stamped())?;
-                Some((node, key.clone(), row.clone()))
-            })
+            .filter_map(|(key, row)| Some((stamped_node(row)?, key.clone(), row.clone())))
             .collect();
         let tied: BTreeSet<NodeKey> = rows.iter().map(|(node, ..)| *node).collect();
+        let tied_before: BTreeSet<NodeKey> =
+            before.entries.values().filter_map(stamped_node).collect();
+        if was.is_empty() && tied == tied_before {
+            return false;
+        }
         let mut nodes = self.revision.nodes().clone();
         for (node, fingerprint) in was {
             if let Some(node) = nodes.get_mut(node) {
                 node.fingerprint = *fingerprint;
             }
         }
-        let (before, now) = (
-            folds_of(&nodes, &tied),
+        let (before, mut now) = (
+            folds_of(&nodes, &tied_before),
             folds_of(self.revision.nodes(), &tied),
         );
+        for part in tied_before.difference(&tied) {
+            let mut around = nodes.get(part).and_then(|part| part.within);
+            while let Some(node) = around.filter(|node| !tied.contains(node)) {
+                around = nodes.get(&node).and_then(|node| node.within);
+            }
+            if let Some(node) = around {
+                now.remove(&node);
+            }
+        }
         let mut moved = false;
         for (node, key, row) in rows {
             let (Some(before), Some(now), Some(stamp)) =
@@ -360,10 +368,7 @@ impl<'a> TiesEditing<'a> {
     /// Returns `Unreadable` when reading the files fails for a reason other than the files themselves.
     pub fn restamp(&mut self, agreed: &BTreeMap<NodeKey, ShortHash>) -> Result<bool, Unreadable> {
         let stamped_rows: Vec<(NodeKey, TieKey, Row)> = (self.editing_entries())
-            .filter_map(|(key, row)| {
-                let node = row.tie.node().filter(|_| row.tie.is_stamped())?;
-                Some((node, key.clone(), row.clone()))
-            })
+            .filter_map(|(key, row)| Some((stamped_node(row)?, key.clone(), row.clone())))
             .collect();
         let mut by_node: BTreeMap<NodeKey, Vec<(TieKey, Row, ShortHash)>> = BTreeMap::new();
         // A node whose rows are all fallen still gets an entry, so it is left out of its ancestors' folds.
@@ -545,6 +550,11 @@ impl<'a> TiesEditing<'a> {
             .filter_map(move |key| Some((key, edit.written_row(key)?)));
         MergeByKey::new(standing, written)
     }
+}
+
+/// The node of `row`, where the row has a stamp to keep.
+fn stamped_node(row: &Row) -> Option<NodeKey> {
+    row.tie.node().filter(|_| row.tie.is_stamped())
 }
 
 struct MergeByKey<A, B>

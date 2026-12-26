@@ -1,6 +1,6 @@
 //! The design tool's writes of the ties table: code rows named by node, file and item, added all or none, or removed, and what the tool prints of each.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -350,6 +350,7 @@ impl ProjectAt<'_> {
                 });
             }
         }
+        editing.restamp_same(&BTreeMap::new(), self.ties);
         let table = editing.table();
         let confirmed = self.reconfirmed(table.as_ref().unwrap_or(self.ties), &new_items)?;
         Ok(Ok((changed, DesignWrites::of_tables(table, confirmed))))

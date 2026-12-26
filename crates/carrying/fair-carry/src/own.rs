@@ -195,7 +195,7 @@ impl StateRead<'_> {
         if !waiting.same().is_empty() {
             fingerprints = waiting.same().fingerprints(tree.design()?);
         }
-        let stamped = trees::stamped(tree, waiting.agreed(), &fingerprints)?
+        let stamped = trees::stamped(tree, waiting.agreed(), &fingerprints, tree.ties()?)?
             .map_or_else(|| repository.at(head), Ok)?;
         let was = CarryRecord::at(tree, engine.layers())?;
         if waiting.kept().is_empty() && waiting.agreed().is_empty() && waiting.same().is_empty() {

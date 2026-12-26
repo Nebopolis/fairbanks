@@ -6022,6 +6022,59 @@ fn a_restore_dropping_an_unresolved_tile_preserves_remaining_task_tiles() {
     );
 }
 
+/// A pass whose worker ties a part of a node that had no tie lands rows alone. The node around the part stays current with its code, so nothing is owed for it.
+#[test]
+fn a_part_that_gets_its_first_tie_leaves_the_node_around_it_current() {
+    let design = "# fair 1.0\nvia deliver.note { path = \"../notes\" }\nfn color(n: int) → int = n + 1\n  rule grows must then result > n\n";
+    let files = [
+        ("design/project.fair".to_owned(), design.to_owned()),
+        (format!("notes/{LIST}"), "color\n".to_owned()),
+        (format!("notes/{SUMMARY}"), "One color.\n".to_owned()),
+    ];
+    let notes = note::StoryNotes {
+        asks: Some(2),
+        ..note::StoryNotes::default()
+    };
+    let story = Story::with(&files, Vec::new(), notes);
+    let both = [story.node("color"), story.node("color.grows")];
+    let table = format!(
+        "# fair-ties 1\n{}\t{}:{LIST}\t\tcarries\tworker\n",
+        both[0],
+        story.holder(both[0])
+    );
+    let ties = RepoPath::from(&DesignFile::Ties);
+    story.edit(&[(ties.as_str(), Some(&table))], "Tie color");
+    answered::look(&story, &["color"]);
+    let lags = |node| -> Vec<bool> {
+        let tip = story.repo.at(&story.head()).unwrap();
+        let at = tip.at().unwrap();
+        let rows = at.ties_at().unwrap().of_node(node);
+        rows.map(|row| row.stamp().is_none() || row.lags())
+            .collect()
+    };
+
+    let mut host = Host::start(&story);
+    assert_eq!(lags(both[0]), [false]);
+    let start = host.working.values().next().cloned().unwrap();
+    let part = StatedTies {
+        add: vec![StatedTie {
+            node: "color.grows".parse().unwrap(),
+            place: Some("list.txt".parse().unwrap()),
+            item: None,
+            role: TieRole::code(CodeRole::CARRIES),
+            reason: None,
+        }],
+        remove: Vec::new(),
+    };
+    let verdict = host.hand(&start, Diff::new(), part);
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+    assert_eq!(both.map(lags), [[false], [false]]);
+    let tip = story.repo.at(&story.head()).unwrap();
+    let compared = tip.at().unwrap().compared().unwrap();
+    assert_eq!(compared.due(both[0]), None);
+    assert!(host.change().is_none(), "nothing is owed: {:?}", host.said);
+}
+
 /// A pass holds no carry behind its batches over other deliverables: a tip that owes the carry of an output no carry wrote carries it before the pass's batch over the imported note, and the pass reads the tip again and goes on once the carry lands.
 #[test]
 fn a_pass_yields_to_the_carry_a_tip_owes_and_goes_on_after_it() {
