@@ -151,7 +151,7 @@ impl Task {
         self.audit.as_ref()
     }
 
-    /// Whether its accepted result, which `wrote` a file or none, opens its stage's audit: a carry that writes its units fresh and is no audit's task. A carry over code a carry wrote before changes only what its change edited, which a whole-crate audit would widen, and one that wrote nothing found code that stands.
+    /// Whether its accepted result, which `wrote` a file or none, opens its stage's audit: a carry that writes its units fresh and is no audit's task. A carry over code that stood changes only what its change edited, which a whole-crate audit would widen.
     #[must_use]
     pub fn earns_audit(&self, wrote: bool) -> bool {
         wrote && self.direction == Direction::Carry && self.fresh && self.audit.is_none()
@@ -863,7 +863,8 @@ struct PlanRead {
     added: BTreeSet<PartKey>,
     quiet: BTreeMap<LayerUnit, fair_base::Digest>,
     held: BTreeSet<LayerUnit>,
-    carried: BTreeSet<LayerUnit>,
+    /// The units whose content stood before the change, by [`Works::stood`].
+    stood: BTreeSet<LayerUnit>,
     behind: BTreeSet<LayerUnit>,
     unrealized: UnrealizedUnits,
     waits: BTreeSet<NodeKey>,
@@ -988,21 +989,22 @@ fn read_plan(
         .filter(|(_, work, unit)| blocked(work, unit, ask.blocked))
         .map(|(stage, _, unit)| LayerUnit::of(stage, unit.clone()))
         .collect();
-    let carried = (works.iter())
-        .flat_map(|(stage, work)| {
-            work.units()
-                .keys()
-                .map(move |unit| LayerUnit::of(stage, unit.clone()))
-        })
-        .filter(|at| ask.record.part(at).is_some())
-        .collect();
+    let mut stood = BTreeSet::new();
+    for (stage, work) in works.iter() {
+        for unit in work.units().keys() {
+            let at = LayerUnit::of(stage, unit.clone());
+            if works.stood(&at, ask.record, ask.at.at().files())? {
+                stood.insert(at);
+            }
+        }
+    }
     let auditing_stages = auditing_stages_of(ask.at, works)?;
     let read = PlanRead {
         changed,
         added,
         quiet,
         held,
-        carried,
+        stood,
         behind: ask.behind.cloned().unwrap_or_default(),
         unrealized,
         waits: ask.waits.clone(),
@@ -1139,6 +1141,7 @@ struct Planning<'p> {
     record: &'p CarryRecord,
     presence: &'p BTreeMap<PartKey, Presence>,
     unrealized: &'p UnrealizedUnits,
+    stood: &'p BTreeSet<LayerUnit>,
 }
 
 impl Planning<'_> {
@@ -1322,10 +1325,8 @@ impl Planning<'_> {
             } else {
                 &stale[..]
             };
-            let fresh = !check_units.is_empty()
-                && check_units
-                    .iter()
-                    .all(|k| self.record.part(&at(k)).is_none());
+            let fresh =
+                !check_units.is_empty() && !check_units.iter().any(|k| self.stood.contains(&at(k)));
             let changed = self.changed_parts(work, &stale);
             let forced = stale
                 .iter()
@@ -1511,6 +1512,7 @@ impl Plan {
             record: &record,
             presence: &presence,
             unrealized: &read.unrealized,
+            stood: &read.stood,
         };
         let mut wanted = ask.scope.map(|scope| scope.units.clone());
         let tasks = loop {
@@ -3001,12 +3003,12 @@ impl Plan {
                     task.follows = false;
                     task.why.retain(|w| *w != TaskWhy::Follows);
                 }
-                // A task stays fresh while no unit it holds was carried before: its files are written whole, so no part of them changed since a carry.
+                // A task stays fresh while nothing it holds stood before: its files are written whole, so no part of them changed.
                 if task.fresh
                     && let Some(stage) = self.tile(&wake.tile).map(PlanTile::stage)
                     && wake.units.iter().any(|unit| {
                         self.read
-                            .carried
+                            .stood
                             .contains(&LayerUnit::of(stage, unit.clone()))
                     })
                 {
@@ -4052,7 +4054,8 @@ mod tests {
                 let path: RepoPath = format!("{}{rel}", shape.folder).parse().unwrap();
                 units
                     .unit(UnitKey::of_file(&rel))
-                    .write(RepoEntry::File(path))
+                    .write(RepoEntry::File(path.clone()))
+                    .find(RepoEntry::File(path))
                     .read(PartKey::Section(*key), PartRead::Content);
             }
         }
@@ -4578,6 +4581,25 @@ mod tests {
             "# fair\nvia deliver.pkg { path = \"../beta\", adopted = false }\nenum b1 = m | n\n",
         ),
     ];
+
+    /// Neither unit has a carry record, and only the one whose file is missing is written fresh.
+    #[test]
+    fn a_task_over_a_file_that_stood_is_not_fresh() {
+        let mut files = TWO_PKG_FILES.to_vec();
+        files.push(("alpha/src/a1.rs", "pub enum A1 {}\n"));
+        let fixture = PlanFixture::build(&files, false);
+        let fresh: BTreeMap<String, bool> = (fixture.tasks_in("alpha", "bodies").iter())
+            .filter_map(|&id| fixture.tasks.task(id))
+            .map(|task| (task.stale[0].to_string(), task.fresh))
+            .collect();
+        assert_eq!(
+            fresh,
+            BTreeMap::from([
+                ("src/a1.rs".to_owned(), false),
+                ("src/a2.rs".to_owned(), true)
+            ])
+        );
+    }
 
     #[test]
     fn stage_audit_queries_scope_closure_and_downstream_gating_per_stage() {

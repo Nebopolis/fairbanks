@@ -353,7 +353,7 @@ rule r_a_plan_reads_each_unit_from_its_ask must then (
   ∧ (
     read_as(
       Reach { reached_anew = a_only, rows_read = { code_stage.key() } },
-      Answers { adopted = a_only },
+      Answers { adopted = a_only, standing = a_only },
       none,
       false
     )

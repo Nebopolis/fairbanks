@@ -71,6 +71,11 @@ pub fn adopted(f: Found, group_reached: bool, is_unrealized: bool) = (
   ¬ is_unrealized ∧ (f.is_new ∨ f.lists_gone ∨ (¬ group_reached ∧ f.file_found))
 )
 
+pub fn stood(carried: Inputs?, f: Found) → bool = carried ≠ none ∨ f.file_found
+  rule r_what_an_import_takes_over_by_its_file_stood must when (
+    adopted(f, false, false) ∧ ¬ f.is_new ∧ ¬ f.lists_gone
+  ) then result
+
 section what_a_named_run_covers
 
 pub record Scope { units: set[LayerUnit], forced: set[LayerUnit] } where forced ⊆ units

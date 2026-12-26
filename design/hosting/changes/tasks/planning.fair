@@ -31,8 +31,9 @@ record UnitNow {
   watches: bool,
   was_behind: bool,
   adopted: bool,
+  stands: bool,
   blocked: bool
-}
+} where carried ≠ none ⇒ stands
 
 fn why_stale(u: UnitNow) → set[TaskWhy] = (
   match u.was_behind ∧ ¬ u.forced ∧ ¬ u.edited ∧ ¬ u.reached
@@ -161,7 +162,7 @@ fn tile_tasks(
       ∧ sets.set_of(t.why) = reasons(now, t)
     )
   )
-  ∧ (∀ t ∈ out where t.stale ≠ [] · t.fresh = (∀ u ∈ now where u.key ∈ t.stale · u.carried = none))
+  ∧ (∀ t ∈ out where t.stale ≠ [] · t.fresh = (∀ u ∈ now where u.key ∈ t.stale · ¬ u.stands))
 )
 
 fn reasons(now: list[UnitNow], t: Task) → set[TaskWhy] = (
@@ -378,6 +379,7 @@ const current: UnitNow = UnitNow {
   watches = false,
   was_behind = false,
   adopted = false,
+  stands = true,
   blocked = false
 }
 const lagging: UnitNow = UnitNow { ...current, carried = inputs_2 }
@@ -387,9 +389,11 @@ section what_a_plan_owes_its_ask
 fn layer_fails(ask: PlanAsk, works: Works) → bool ∈ bool
   via observed
 
-record Answers { unrealized: map[LayerUnit, NonNeg] = {}, adopted: set[LayerUnit] = {} } where (
-  ∀ u ∈ adopted · u ∉ sets.keys(unrealized)
-)
+record Answers {
+  unrealized: map[LayerUnit, NonNeg] = {},
+  adopted: set[LayerUnit] = {},
+  standing: set[LayerUnit] = {}
+} where ∀ u ∈ adopted · u ∉ sets.keys(unrealized)
 fn answers(ask: PlanAsk, works: Works) → Answers ∈ Answers
   via observed
 
@@ -414,6 +418,7 @@ fn unit_now(
     watches,
     was_behind = ask.behind ≠ none ∧ u ∈ ask.behind,
     adopted = u ∈ told.adopted,
+    stands = carried ≠ none ∨ u ∈ told.standing,
     blocked = u ∈ ask.blocked
   },
   ask.quiet_behind ∧ ask.behind ≠ none
@@ -457,7 +462,14 @@ fn reads_works(ask: PlanAsk, works: Works, p: Plan) = (
   ∧ p.unrealized = answers(ask, works).unrealized
   ∧ p.held = ask.blocked
   ∧ p.behind = (match ask.behind | none → {} | @units → units)
-  ∧ p.carried = (each u ∈ units_of(works) where ask.record.part(u) ≠ none · u)
+  ∧ (
+    p.stood
+    = (
+      each u ∈ units_of(works)
+      where ask.record.part(u) ≠ none ∨ u ∈ answers(ask, works).standing
+      · u
+    )
+  )
   ∧ p.rows_read = ask.rows_read
   ∧ p.reworks = ask.reworks
 )
