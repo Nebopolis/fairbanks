@@ -308,12 +308,22 @@ fn leaves_of<'k, K: Ord + 'k>(
         .collect()
 }
 
-/// Whether the parts of settled `tile` that remain are over `room` and hold more than one leaf.
+/// Whether the leaves that settled `tile` holds are over `room` and more than one.
 fn over<K: Ord>(spans: &Spans<'_, K>, room: usize, tile: &Tile<K>) -> bool {
-    let held: Vec<&Part<K>> = (tile.parts().iter())
-        .filter_map(|key| spans.get(key).map(|&(part, _, _)| part))
+    let mut held: Vec<_> = (tile.parts().iter())
+        .filter_map(|key| spans.get(key).copied())
         .collect();
-    size_of(&held) > room && leaves_of(spans, tile.parts()).len() > 1
+    held.sort_by_key(|&(_, start, end)| (start, std::cmp::Reverse(end)));
+    let (mut size, mut leaves, mut past) = (0_usize, 0, 0);
+    for (part, start, end) in held {
+        // A part below another that the tile names adds nothing.
+        if end > past {
+            size = size.saturating_add(part.size);
+            leaves += end - start;
+            past = end;
+        }
+    }
+    size > room && leaves > 1
 }
 
 /// A settled tile as it stands: its parts that remain, their size, the leaves it spans and its place in the standing tiles.

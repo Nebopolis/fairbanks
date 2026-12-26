@@ -233,6 +233,23 @@ fn empty_tree_yields_no_tiles_and_single_root_leaf_binds_to_itself() {
 }
 
 #[test]
+fn a_settled_tile_that_names_a_part_and_one_above_it_weighs_its_leaves_once() {
+    let whole = Part::node(
+        "u",
+        vec![
+            Part::node("g", leaves(&[("a", 2), ("b", 2)])),
+            Part::leaf("c", 1),
+            Part::leaf("d", 2),
+        ],
+    );
+    // Cut again, the tile would take `c` and leave `d` alone.
+    assert_eq!(
+        cut(&whole, 5, &[settled(&whole, &["b", "g"])]),
+        [(vec!["g"], Some(0)), (vec!["c", "d"], None)]
+    );
+}
+
+#[test]
 fn gap_join_prefers_preceding_tile_and_recut_ties_go_to_earliest_run() {
     // Gap `n` fits in either `[a]` or `[b]`; the tile before the gap takes it.
     let whole = Part::node("u", leaves(&[("a", 2), ("n", 2), ("b", 2)]));
