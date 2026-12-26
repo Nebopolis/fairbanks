@@ -3,9 +3,11 @@ use std::collections::BTreeSet;
 use fair_base::{Cell, Files, NodeKey, PartKey, RepoDir, RepoPath};
 use fair_code::{CodeFiles, ItemKey};
 use fair_lang::{CheckCode, Deliverable, Design, LayerName, Part};
+use fair_os::Runner;
 use fair_project::ProjectAt;
 use fair_ties::{ResolvedRow, TieRole, TieRows as _};
 
+use crate::engine::sealed::CheckRuns;
 use crate::{Found, LayerError};
 
 /// One deliverable of a layer's kind at one revision: what every position of the layer reads. Only the engine's face makes one, for a deliverable of the layer's own kind, so a layer reads no deliverable it was not handed and holds no project of its own. What the deliverable ships and its scope the layer is handed once, typed by its kind's declaration ([`crate::Layer::shape`]).
@@ -18,7 +20,7 @@ use crate::{Found, LayerError};
 ///     deliverable: &'a fair_lang::Deliverable,
 ///     kept: &'a fair_base::RepoDir,
 /// ) -> fair_layer::Over<'a> {
-///     fair_layer::Over { at, deliverable, part: kept, kept, found: fair_layer::Found::none(), check_env: &[] }
+///     fair_layer::Over { at, deliverable, part: kept, kept, found: fair_layer::Found::none(), runs: todo!() }
 /// }
 /// ```
 pub struct Over<'a> {
@@ -27,18 +29,18 @@ pub struct Over<'a> {
     part: &'a RepoDir,
     kept: &'a RepoDir,
     found: &'a Found,
-    check_env: &'a [(String, String)],
+    runs: CheckRuns<'a>,
 }
 
 impl<'a> Over<'a> {
-    /// `deliverable` at `at`, with its part of its kind's kept folder, `part`, the part of that its reader writes, `kept`, the findings `found` of the settle's check, and `check_env`, the environment this machine gives a check.
+    /// `deliverable` at `at`, with its part of its kind's kept folder, `part`, the part of that its reader writes, `kept`, the findings `found` of the settle's check, and `runs`, how this machine runs a check.
     pub(crate) fn new(
         at: &'a ProjectAt<'a>,
         deliverable: &'a Deliverable,
         part: &'a RepoDir,
         kept: &'a RepoDir,
         found: &'a Found,
-        check_env: &'a [(String, String)],
+        runs: CheckRuns<'a>,
     ) -> Over<'a> {
         Over {
             at,
@@ -46,7 +48,7 @@ impl<'a> Over<'a> {
             part,
             kept,
             found,
-            check_env,
+            runs,
         }
     }
 
@@ -62,7 +64,13 @@ impl<'a> Over<'a> {
     /// The environment this machine gives each check of the project, which a program a layer runs itself gets too.
     #[must_use]
     pub fn check_env(&self) -> &'a [(String, String)] {
-        self.check_env
+        self.runs.env
+    }
+
+    /// What runs each check of the project, which runs a program a layer runs itself too.
+    #[must_use]
+    pub fn check_runner(&self) -> &'a dyn Runner {
+        self.runs.runner
     }
 
     /// The deliverable.

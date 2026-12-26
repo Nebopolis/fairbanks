@@ -38,13 +38,13 @@ const COMPILE_FAIL: &str = "fair_compile_fail";
 
 /// Cargo over one scratch workspace, which knows whether each crate's `src` built.
 pub(crate) struct Cargo<'w> {
-    workspace: &'w ScratchWorkspace,
+    workspace: &'w ScratchWorkspace<'w>,
     cap_lints: bool,
     src_built: BTreeMap<PathBuf, bool>,
 }
 
 impl<'w> Cargo<'w> {
-    pub(crate) fn new(workspace: &'w ScratchWorkspace, cap_lints: bool) -> Cargo<'w> {
+    pub(crate) fn new(workspace: &'w ScratchWorkspace<'w>, cap_lints: bool) -> Cargo<'w> {
         Cargo {
             workspace,
             cap_lints,
@@ -281,7 +281,7 @@ impl<'w> Cargo<'w> {
 
 /// Appends `--cap-lints=allow` to Cargo's effective rustflags without dropping inherited
 /// `CARGO_ENCODED_RUSTFLAGS` or `RUSTFLAGS` values.
-fn apply_cap_lints(command: &mut Command, workspace: &ScratchWorkspace) {
+fn apply_cap_lints(command: &mut Command, workspace: &ScratchWorkspace<'_>) {
     let encoded = env_of(workspace, "CARGO_ENCODED_RUSTFLAGS");
     if let Some(existing) = encoded.filter(|s| !s.is_empty()) {
         command.env(
@@ -301,7 +301,7 @@ fn apply_cap_lints(command: &mut Command, workspace: &ScratchWorkspace) {
 
 /// The value of `key` that a cargo command of `workspace` runs with: the workspace's own where it
 /// is given one, else this process's.
-fn env_of(workspace: &ScratchWorkspace, key: &str) -> Option<String> {
+fn env_of(workspace: &ScratchWorkspace<'_>, key: &str) -> Option<String> {
     match workspace.env(key) {
         Some(value) => Some(value.to_owned()),
         None => (Env::read::<Source>(key).present().ok().flatten()).map(|text| text.0),

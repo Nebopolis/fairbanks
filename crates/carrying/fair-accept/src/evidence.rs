@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use fair_code::SourceText;
 use fair_form::{Json, Toml};
-use fair_os::{By, Disk, End, Exit, Processes, Run, Runner};
+use fair_os::{By, Disk, End, Exit, Run, Runner};
 use serde::Deserialize;
 
 use crate::cargo::root_cause;
@@ -131,25 +131,12 @@ impl fmt::Display for MutationReport {
     }
 }
 
-/// Checks whether `cargo-llvm-cov` is available to a cargo command given `env`, without copying any workspace files.
+/// Checks whether `cargo-llvm-cov` is available to a cargo command `runner` runs, given `env`, without copying any workspace files.
 ///
 /// # Errors
 /// Returns [`Unmeasured::Absent`] if `cargo-llvm-cov` is missing or [`Unmeasured::Failed`] if the
 /// version probe fails.
-pub fn probe_coverage(env: &[(String, String)]) -> Result<(), Unmeasured> {
-    probe_coverage_with(&Processes, env)
-}
-
-/// Checks whether `cargo-mutants` is available to a cargo command given `env`, without copying any workspace files.
-///
-/// # Errors
-/// Returns [`Unmeasured::Absent`] if `cargo-mutants` is missing or [`Unmeasured::Failed`] if the
-/// version probe fails.
-pub fn probe_mutants(env: &[(String, String)]) -> Result<(), Unmeasured> {
-    probe_mutants_with(&Processes, env)
-}
-
-fn probe_coverage_with(runner: &dyn Runner, env: &[(String, String)]) -> Result<(), Unmeasured> {
+pub fn probe_coverage(runner: &dyn Runner, env: &[(String, String)]) -> Result<(), Unmeasured> {
     probe_tool(
         (runner, env),
         "cargo-llvm-cov",
@@ -158,7 +145,12 @@ fn probe_coverage_with(runner: &dyn Runner, env: &[(String, String)]) -> Result<
     )
 }
 
-fn probe_mutants_with(runner: &dyn Runner, env: &[(String, String)]) -> Result<(), Unmeasured> {
+/// Checks whether `cargo-mutants` is available to a cargo command `runner` runs, given `env`, without copying any workspace files.
+///
+/// # Errors
+/// Returns [`Unmeasured::Absent`] if `cargo-mutants` is missing or [`Unmeasured::Failed`] if the
+/// version probe fails.
+pub fn probe_mutants(runner: &dyn Runner, env: &[(String, String)]) -> Result<(), Unmeasured> {
     probe_tool(
         (runner, env),
         "cargo-mutants",
@@ -178,31 +170,8 @@ pub fn uncovered(
     krate: &Path,
     bound: Duration,
 ) -> Result<Vec<Unrun>, Unmeasured> {
-    uncovered_with(&Processes, workspace, krate, bound)
-}
-
-/// Runs `cargo-mutants` over the crate at `krate` inside a scratch copy of `workspace`, limited by
-/// `limit` and `bound`, and returns surviving mutants alongside caught, unviable, and timeout counts.
-///
-/// # Errors
-/// Returns [`Unmeasured::Absent`] if `cargo-mutants` is missing, or [`Unmeasured::Failed`] if
-/// execution, timeout, baseline failure, or outcome decoding fails.
-pub fn survivors(
-    workspace: Workspace<'_>,
-    krate: &Path,
-    limit: &MutantLimit,
-    bound: Duration,
-) -> Result<MutationReport, Unmeasured> {
-    survivors_with(&Processes, workspace, krate, limit, bound)
-}
-
-fn uncovered_with(
-    runner: &dyn Runner,
-    workspace: Workspace<'_>,
-    krate: &Path,
-    bound: Duration,
-) -> Result<Vec<Unrun>, Unmeasured> {
-    probe_coverage_with(runner, workspace.env())?;
+    let runner = workspace.runner();
+    probe_coverage(runner, workspace.env())?;
     let crates = BTreeSet::from([krate.to_path_buf()]);
     let copy = ScratchWorkspace::new(workspace, &crates).map_err(Unmeasured::Failed)?;
     let crate_dir = copy.root().join(krate);
@@ -258,14 +227,20 @@ fn uncovered_with(
     Ok(summarize_llvm_cov(export, &crate_dir))
 }
 
-fn survivors_with(
-    runner: &dyn Runner,
+/// Runs `cargo-mutants` over the crate at `krate` inside a scratch copy of `workspace`, limited by
+/// `limit` and `bound`, and returns surviving mutants alongside caught, unviable, and timeout counts.
+///
+/// # Errors
+/// Returns [`Unmeasured::Absent`] if `cargo-mutants` is missing, or [`Unmeasured::Failed`] if
+/// execution, timeout, baseline failure, or outcome decoding fails.
+pub fn survivors(
     workspace: Workspace<'_>,
     krate: &Path,
     limit: &MutantLimit,
     bound: Duration,
 ) -> Result<MutationReport, Unmeasured> {
-    probe_mutants_with(runner, workspace.env())?;
+    let runner = workspace.runner();
+    probe_mutants(runner, workspace.env())?;
     let crates = BTreeSet::from([krate.to_path_buf()]);
     let copy = ScratchWorkspace::new(workspace, &crates).map_err(Unmeasured::Failed)?;
     let crate_dir = copy.root().join(krate);
@@ -759,7 +734,7 @@ mod tests {
 
     use super::{
         LlvmCovExport, MutantLimit, MutantsOutcomes, Unmeasured, compact_ranges, probe_tool,
-        summarize_llvm_cov, summarize_mutants, survivors_with, uncovered_with,
+        summarize_llvm_cov, summarize_mutants, survivors, uncovered,
     };
 
     type Handler = Box<dyn FnOnce(&Run) -> Result<End, OsError> + Send>;
@@ -1083,9 +1058,8 @@ mod tests {
             }),
         ]);
 
-        let unrun = uncovered_with(
-            &runner,
-            Workspace::at(ws.path()),
+        let unrun = uncovered(
+            Workspace::at(ws.path()).run_by(&runner),
             &rel_pkg,
             Duration::from_secs(30),
         )
@@ -1131,9 +1105,8 @@ mod tests {
                     ))
                 }),
             ]);
-            let err = uncovered_with(
-                &err_runner,
-                Workspace::at(ws.path()),
+            let err = uncovered(
+                Workspace::at(ws.path()).run_by(&err_runner),
                 &rel_pkg,
                 Duration::from_secs(30),
             )
@@ -1145,9 +1118,8 @@ mod tests {
             Box::new(|_| Ok(end_code(0, "cargo-llvm-cov 0.6.0", ""))),
             Box::new(|_| Ok(end_code(1, "", "error: failed to find llvm-tools-preview"))),
         ]);
-        let err = uncovered_with(
-            &missing_tools,
-            Workspace::at(ws.path()),
+        let err = uncovered(
+            Workspace::at(ws.path()).run_by(&missing_tools),
             &rel_pkg,
             Duration::from_secs(30),
         )
@@ -1208,9 +1180,8 @@ mod tests {
             files: vec![PathBuf::from("src/lib.rs")],
             items: vec![],
         };
-        let report = survivors_with(
-            &runner,
-            Workspace::at(ws.path()),
+        let report = survivors(
+            Workspace::at(ws.path()).run_by(&runner),
             &rel_pkg,
             &limit,
             Duration::from_secs(30),
@@ -1240,9 +1211,8 @@ mod tests {
             Box::new(|_| Ok(end_code(0, "cargo-mutants 25.0.0", ""))),
             Box::new(|_| Ok(end_code(0, "", ""))),
         ]);
-        let empty = survivors_with(
-            &empty_runner,
-            Workspace::at(ws.path()),
+        let empty = survivors(
+            Workspace::at(ws.path()).run_by(&empty_runner),
             &rel_pkg,
             &MutantLimit::default(),
             Duration::from_secs(30),
@@ -1270,9 +1240,8 @@ mod tests {
                     ))
                 }),
             ]);
-            let err = survivors_with(
-                &bad_runner,
-                Workspace::at(ws.path()),
+            let err = survivors(
+                Workspace::at(ws.path()).run_by(&bad_runner),
                 &rel_pkg,
                 &MutantLimit::default(),
                 Duration::from_secs(30),

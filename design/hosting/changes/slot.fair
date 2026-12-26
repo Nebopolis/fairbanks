@@ -152,6 +152,7 @@ fn builds(kind: JobCommitKind, at: PhaseKind, done: bool, held: bool) → bool
   | _, _, _, _ → true
 
 machine slot_moves over slot.phase on SlotEvent initial free otherwise stay
+  via rests { at = { PhaseKind.free } }
   free on span_read { @overridden }
     | ¬ overridden ∧ begun(flight) = none → reading do read_span(ReadingSpan {})
     | else → stay

@@ -37,7 +37,7 @@ pub(crate) enum Refused {
 /// Applies `patch` to `workspace` once one of `scopes` allows each file it changes, a file it
 /// renames among them, and refuses it when it changed a source file's test code.
 pub(crate) fn apply(
-    workspace: &ScratchWorkspace,
+    workspace: &ScratchWorkspace<'_>,
     patch: &Patch,
     scopes: &[Scope],
 ) -> Result<(), Refused> {
@@ -83,7 +83,7 @@ pub(crate) fn apply(
 
 /// Runs git with `args` on `diff` in the workspace's copy, which git reads as a folder of no
 /// repository; what git printed when it succeeds.
-fn git(workspace: &ScratchWorkspace, args: &[&str], diff: &str) -> Result<String, Refused> {
+fn git(workspace: &ScratchWorkspace<'_>, args: &[&str], diff: &str) -> Result<String, Refused> {
     let mut command = Command::new("git");
     command
         .args(args)

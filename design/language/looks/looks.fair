@@ -119,6 +119,7 @@ fn other_look(truth: Truth) → Look[Node, Code]? ∈ Look[Node, Code]? where (
 component table
   var row: Row
   machine m1 over row.state on event initial stands otherwise stay
+    via rests { at = { Standing.stands } }
     stands, asked on rewritten { @node } → stay do set_node(node)
     stands, asked on reworded { @node } → stay do reword(node)
     stands, asked on edited { @code } → stay do set_code(code)

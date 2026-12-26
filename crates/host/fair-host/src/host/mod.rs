@@ -124,12 +124,14 @@ const CHECK_WAIT: Duration = Duration::from_secs(10);
 
 testing_pub! {
     /// How a host starts.
-    #[derive(Clone, Debug, Default)]
+    #[derive(Clone)]
     pub_fields struct Options {
         /// Open paused, so the host starts nothing and wakes no parked worker until `resume`.
         paused: bool,
         /// Where the code index comes from.
         index: IndexSource,
+        /// What runs the job's checks.
+        check_runner: Arc<dyn fair_os::Runner>,
         /// What the test build turns off or runs in place.
         #[cfg(feature = "testing")]
         testing: Testing,
@@ -156,6 +158,7 @@ impl Options {
         Self {
             paused,
             index: IndexSource::default(),
+            check_runner: Arc::new(fair_os::Processes),
             #[cfg(feature = "testing")]
             testing: Testing {
                 watch: true,
@@ -526,6 +529,21 @@ impl Shared {
     }
 }
 
+/// `engine` and the checks of `repo`'s job, each check run by `runner` as `machine` sets it.
+fn checked(
+    engine: Engine,
+    repo: &Repository,
+    machine: &Machine,
+    runner: Arc<dyn fair_os::Runner>,
+) -> (Arc<Engine>, Checks) {
+    let engine = engine
+        .with_check_env(machine.checks.env())
+        .with_check_runner(Arc::clone(&runner));
+    let design = engine.design_check();
+    let checks = Checks::of(design, repo, machine.checks.clone(), runner);
+    (Arc::new(engine), checks)
+}
+
 testing_pub! {
     /// A running host for one project. It implements [`fair_protocol::Service`].
     struct Host {
@@ -565,6 +583,7 @@ impl Host {
         let mode = mode_of(asked, read.host.mode, read.ran())?;
         read.host.mode = mode;
         let backend = jobs.launcher(claim.root(), mode)?;
+        let check_runner = Arc::clone(&options.check_runner);
         let (paused, index, runner, check_wait, watch, observe) = options.unpack(mode);
         let opening = jobs.opening_for(backend.as_ref())?;
         let started = crate::opening::start(&claim, &opening)?;
@@ -574,17 +593,8 @@ impl Host {
         // A host serves the job again, so the job is parked no more.
         fair_protocol::OnDisk.unpark(&claim)?;
         let machine = Machine::read(claim.root(), &repo.main_checkout())?;
-        let engine = Arc::new(
-            Engine::clone(&jobs.engine)
-                .indexed_by(index)
-                .with_check_env(machine.checks.env()),
-        );
-        let checks = Checks::of(
-            engine.design_check(),
-            &repo,
-            machine.checks.clone(),
-            Arc::new(fair_os::Processes),
-        );
+        let engine = Engine::clone(&jobs.engine).indexed_by(index);
+        let (engine, checks) = checked(engine, &repo, &machine, check_runner);
         let job = Arc::new(Job {
             root: claim.root().clone(),
             hash: repo.job(),

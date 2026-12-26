@@ -178,6 +178,7 @@ component relaxed_doc_lints
   effect put_back writes file.held
     rule put_back_writes_what_was_found must then file.held' = file.found
   machine relaxing over file.state on GuardEvent initial as_found terminal left_relaxed
+    via rests { at = { GuardState.as_found } }
     as_found on relax { @written, @landed }
       | (written ∨ landed) ∧ file.eased ≠ file.found → relaxed_copy do hold_eased
       | else → stay

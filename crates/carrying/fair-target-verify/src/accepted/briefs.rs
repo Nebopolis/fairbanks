@@ -17,6 +17,7 @@ use super::review::MAX_PLAN_SEND_BACKS;
 use super::{
     CrateSuite, JUDGE, JUDGE_COST, PLAN_REVIEWER, PLANNER, PLANNER_COST, Phase, REVIEWER,
     REVIEWER_COST, SOURCE, Shape, TESTS, WRITER, WRITER_COST, suites_of, test_source_in_files,
+    workspace_at,
 };
 
 /// Upper bound on `cargo-llvm-cov` execution when building a post-body `Review` brief.
@@ -446,8 +447,8 @@ fn collect_mechanical_evidence(
     changed_tests: &BTreeSet<TestId>,
 ) -> Result<MechanicalEvidence, LayerError> {
     let (cov_probe, mut_probe) = (
-        fair_accept::probe_coverage(over.check_env()),
-        fair_accept::probe_mutants(over.check_env()),
+        fair_accept::probe_coverage(over.check_runner(), over.check_env()),
+        fair_accept::probe_mutants(over.check_runner(), over.check_env()),
     );
     let (cov_ok, mut_ok) = match (cov_probe, mut_probe) {
         (Err(coverage), Err(mutation)) => {
@@ -459,7 +460,7 @@ fn collect_mechanical_evidence(
         pair => pair,
     };
     let copy = super::steps::materialized(over, shape, over.files())?;
-    let workspace = fair_accept::Workspace::at(copy.path()).with_env(over.check_env());
+    let workspace = workspace_at(over, copy.path());
     let krate = suite.krate_path();
     let coverage = match cov_ok {
         Ok(()) => fair_accept::uncovered(workspace, &krate, COVERAGE_BOUND),

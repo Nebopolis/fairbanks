@@ -4,11 +4,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 
 use fair_form::{Fault, Format, Print, Printer, Raw, Toml};
-use fair_os::{Disk, End, Processes, Run, Runner as _, WholeFile as _};
+use fair_os::{Disk, WholeFile as _};
 use serde::Deserialize;
 
 use crate::copy::{ScratchWorkspace, Workspace};
@@ -145,7 +144,7 @@ pub(crate) fn lint_tests_on_stubs(workspace: Workspace<'_>, tests: &[TestId]) ->
 /// Whether `workspace`'s cargo has clippy, absent or, where the probe gave no answer, not known.
 fn probe_clippy(workspace: Workspace<'_>) -> Result<(), Unmeasured> {
     probe_tool(
-        (&Processes, workspace.env()),
+        (workspace.runner(), workspace.env()),
         "cargo-clippy",
         &["clippy", "--version"],
         "rustup component add clippy",
@@ -265,7 +264,7 @@ fn resolve_under(workspace: &Path, base: &Path, rel: &str) -> Option<PathBuf> {
 /// `[workspace.lints.*]` of scratch manifests so integration tests still fail them under
 /// `-D warnings` while stubbed `src/` roots can `#![allow(...)]` them without hitting `E0453`.
 fn relax_scratch_manifests(
-    workspace: &ScratchWorkspace,
+    workspace: &ScratchWorkspace<'_>,
     crates: &BTreeSet<PathBuf>,
 ) -> Result<(), String> {
     let mut manifests = BTreeSet::new();
@@ -339,7 +338,7 @@ fn downgrade_manifest_forbids(text: &str) -> String {
 /// attributes (preserving `unsafe_code`) inside the disposable scratch copy's `src/` and build
 /// script, and inserts `STUB_SRC_ALLOW` at each crate root (`lib`, `main`, `src/bin/*`, explicit
 /// `[[bin]]`, and `build.rs`) so clippy reaches integration test targets while bodies are stubs.
-fn suppress_stub_src_lints(workspace: &ScratchWorkspace, krate: &Path) -> Result<(), String> {
+fn suppress_stub_src_lints(workspace: &ScratchWorkspace<'_>, krate: &Path) -> Result<(), String> {
     let crate_dir = workspace.root().join(krate);
     let mut roots = BTreeSet::from([PathBuf::from("src/lib.rs"), PathBuf::from("src/main.rs")]);
     let mut build_disabled = false;
@@ -672,7 +671,7 @@ fn skip_raw_string(bytes: &[u8], i: &mut usize) -> bool {
 }
 
 fn lint_test_target(
-    workspace: &ScratchWorkspace,
+    workspace: &ScratchWorkspace<'_>,
     krate: &Path,
     test_file: &str,
 ) -> Result<(), String> {
@@ -685,7 +684,7 @@ fn lint_test_target(
         .current_dir(&crate_dir)
         .env("CARGO_TARGET_DIR", &cache)
         .env("CARGO_BUILD_BUILD_DIR", &cache);
-    let end = wait(cmd, CLIPPY_BOUND)?;
+    let end = workspace.wait(cmd, CLIPPY_BOUND)?;
     if end.succeeded() {
         return Ok(());
     }
@@ -711,12 +710,6 @@ fn lint_test_target(
         "`{}` (`test:{test_file}`) failed clippy:\n{detail}",
         krate.display()
     ))
-}
-
-fn wait(command: Command, bound: Duration) -> Result<End, String> {
-    Processes
-        .wait(Run::new(command, bound))
-        .map_err(|err| format!("cargo did not start: {err}"))
 }
 
 #[cfg(test)]

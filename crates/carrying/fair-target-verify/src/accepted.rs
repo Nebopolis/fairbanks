@@ -798,9 +798,7 @@ impl RunsPrograms<Shape> for Accepted {
             copy = steps::materialized(over, shape, over.files())?;
             copy.path().to_path_buf()
         };
-        let workspace = fair_accept::Workspace::at(&workspace)
-            .with_env(over.check_env())
-            .stopped_by(stop);
+        let workspace = workspace_at(over, &workspace).stopped_by(stop);
         for suite in active {
             if suite.cold_start {
                 continue;
@@ -883,6 +881,13 @@ fn runnable_guards_now(over: &Over<'_>, suite: &CrateSuite) -> Result<Vec<TestId
         }
     }
     Ok(runnable)
+}
+
+/// The workspace at `top`, whose cargo commands run as this machine runs each check of the project.
+fn workspace_at<'a>(over: &Over<'a>, top: &'a std::path::Path) -> fair_accept::Workspace<'a> {
+    fair_accept::Workspace::at(top)
+        .with_env(over.check_env())
+        .run_by(over.check_runner())
 }
 
 /// Whether `outcome` failed inside a file still carrying `// fair-skeleton-stub` (for example a
