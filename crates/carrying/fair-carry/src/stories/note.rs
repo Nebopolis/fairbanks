@@ -310,7 +310,7 @@ pub(super) enum Findings {
 /// The target, whose summary carries a person's edit of its rows back when `back` says so and tests holds by item when `items` says so, whose list reads the tied nodes when `tied` says so and refuses what its steps wrote as `refusals` says, and whose pass asks about nodes when `asks` says so; its layers count their shape reads in `shapes` and tell `heard` what a change told them of its paths.
 #[derive(Default)]
 pub(super) struct StoryNotes {
-    /// The nodes one batch of the note kind's pass asks about, where it asks about each of its own nodes no row ties, whose workers state rows of no code, and decides no file.
+    /// The nodes one batch of the note kind's pass asks about, where it asks about each of its own nodes no row ties, whose workers state rows of the code that carries a node or of no code, and decides no file.
     pub asks: Option<usize>,
     /// The units one tile of the sheet layer holds; defaults to 100 when unset.
     pub sheet_room: Option<usize>,
@@ -491,8 +491,9 @@ impl StoryNotes {
         if let Some(room) = self.asks {
             pass.of = PassOf::Asks;
             pass.facts.room = room;
-            pass.facts.rows.states = BTreeSet::from([TieRole::NONE]);
-            pass.facts.rows.writes = BTreeSet::from([TieRole::NONE]);
+            let roles = BTreeSet::from([TieRole::NONE, TieRole::code(CodeRole::CARRIES)]);
+            pass.facts.rows.states.clone_from(&roles);
+            pass.facts.rows.writes = roles;
         }
         let mut draft = layer(StoryLayer::Draft, Vec::new(), true, &[], self);
         draft.reads = NodesRead::Own;

@@ -130,10 +130,16 @@ pub fn callers_shown(own: set[RepoPath], found: list[CallerLines]) → list[Call
 section what_someone_compared
 
 record CodeRow { hash: ShortHash? }
-record Part { key: NodeKey, tied: bool, recorded: ShortHash?, rows: set[CodeRow], text: ShortHash }
-fn hashed(text: ShortHash, rows: set[CodeRow]) → ShortHash ∈ ShortHash
+record Part {
+  key: NodeKey,
+  tied: bool,
+  recorded: ShortHash?,
+  rows: set[CodeRow],
+  texts: map[NodeKey, ShortHash]
+}
+fn hashed(texts: map[NodeKey, ShortHash], rows: set[CodeRow]) → ShortHash ∈ ShortHash
 fn seen(part: Part) → ShortHash? = (
-  match (∃ row ∈ part.rows · row.hash = none) | true → none | false → hashed(part.text, part.rows)
+  match (∃ row ∈ part.rows · row.hash = none) | true → none | false → hashed(part.texts, part.rows)
 )
 pub opaque record Compared { around: map[NodeKey, list[Part]], lagging: set[NodeKey] }
   pub op settles(self, node: NodeKey) → bool = (
@@ -181,6 +187,26 @@ fn settles(chain: list[Part]) → bool
     | [@part, etc] when part.tied → result ⇒ (∀ row ∈ part.rows · row.hash ≠ none)
     | _ → true
   )
+
+fn still_compared(was: Part, now: Part, inside_now: map[NodeKey, ShortHash]) → ShortHash? = (
+  match was.recorded ≠ none ∧ seen(was) = was.recorded ∧ only_parts_left(was, now, inside_now)
+  | true → seen(now)
+  | false → none
+)
+  rule r_a_comparison_goes_on_only_where_the_code_and_each_text_stand must then (
+    result ≠ none
+    ⇒ (
+      now.rows = was.rows
+      ∧ (∀ part ∈ sets.keys(was.texts) · lookup(inside_now, part) = lookup(was.texts, part))
+    )
+  )
+
+fn only_parts_left(was: Part, now: Part, inside_now: map[NodeKey, ShortHash]) → bool = (
+  now.rows = was.rows
+  ∧ sets.keys(now.texts) ⊆ sets.keys(was.texts)
+  ∧ sets.keys(now.texts) ≠ sets.keys(was.texts)
+  ∧ (∀ part ∈ sets.keys(was.texts) · lookup(inside_now, part) = lookup(was.texts, part))
+)
 
 enum Look = unchanged | unconfirmed | changed | gone
 fn look_at(recorded: ShortHash?, now: ShortHash?) → Look

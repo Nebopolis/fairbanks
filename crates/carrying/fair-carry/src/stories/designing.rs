@@ -473,6 +473,43 @@ fn the_code_of_a_node_carries_a_part_of_it_that_a_rework_wrote_again() {
     assert_eq!(rows, [false]);
 }
 
+/// A rule that moves to another node with its key leaves its old node less to see too, but nobody compared that node without it.
+#[test]
+fn a_comparison_ends_where_a_part_moves_to_another_node() {
+    const GROWS: &str = "\n  rule grows must then result > of_size";
+    let under = |node: &str| DESIGN.replace(node, &format!("{node}{GROWS}"));
+    let mut files = files();
+    files.retain(|(path, _)| path != SOURCE);
+    files.push((SOURCE.to_owned(), under("of_size + 1")));
+    let story = story_of(&files);
+    tie(&story, &["next", "twice"]);
+    look(&story, &["next"]);
+    let (next, part, before) = (
+        story.node("next"),
+        story.node("code.next.grows"),
+        story.head(),
+    );
+    story.edit(
+        &[(SOURCE, Some(under("of_size + of_size").as_str()))],
+        "Move the rule",
+    );
+    assert_eq!(
+        story.node("code.twice.grows"),
+        part,
+        "the rule keeps its key"
+    );
+
+    let (was, now) = (
+        story.repo.at(&before).unwrap(),
+        story.repo.at(&story.head()).unwrap(),
+    );
+    let (was, now) = (was.at().unwrap(), now.at().unwrap());
+    let (was, now) = (was.compared().unwrap(), now.compared().unwrap());
+    assert!(was.settles(next));
+    let kept = now.still_compared(&was, &std::collections::BTreeMap::new());
+    assert!(!kept.contains_key(&next), "{kept:?}");
+}
+
 #[test]
 fn a_rework_of_a_design_that_fails_its_check_elsewhere_answers_for_what_it_adds() {
     let broken = "# fair\nrule r_three must then 1 + 1 = 3\n";

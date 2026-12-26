@@ -187,6 +187,28 @@ fn a_node_whose_text_changed_is_stale_until_compared() {
 }
 
 #[test]
+fn a_node_stays_compared_when_a_part_of_it_gets_its_first_tie_until_the_part_loses_it() {
+    let project = Project::tied();
+    project.passes("confirm", &["app.double"]);
+    for part in [
+        &["app.double.r_double", LIB_RS, "double"][..],
+        &["app.double.r_double", LIB_RS],
+    ] {
+        project.passes("tie", part);
+        let printed = project.passes("stale", &[]);
+        assert!(printed.starts_with("0 nodes to look at again"), "{printed}");
+
+        project.passes("untie", part);
+        let printed = project.passes("stale", &[]);
+        assert!(
+            printed.contains("app.double: 2 rules rest on it\n  nobody compared the whole node"),
+            "{printed}"
+        );
+        project.passes("confirm", &["app.double"]);
+    }
+}
+
+#[test]
 fn a_node_that_changed_since_a_host_stamped_it_is_stale_until_compared() {
     let project = Project::tied();
     let ties = project.read("design/meta/ties.tsv");

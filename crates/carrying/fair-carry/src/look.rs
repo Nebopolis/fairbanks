@@ -672,7 +672,8 @@ impl StateRead<'_> {
                 return Ok(Quiet::Departs(departed));
             }
             if stale.is_empty()
-                && trees::stamped(&tree, &BTreeMap::new(), &BTreeMap::new())?.is_some()
+                && trees::stamped(&tree, &BTreeMap::new(), &BTreeMap::new(), tree.ties()?)?
+                    .is_some()
             {
                 return Ok(Quiet::Stamps);
             }
@@ -740,7 +741,9 @@ impl StateRead<'_> {
             return Ok(Some(OwedCarry::Import));
         }
         let compared = (tree.at()?.compared().map_err(trees::unreadable)?).unstamped();
-        if !compared.is_empty() && trees::stamped(tree, &compared, &BTreeMap::new())?.is_some() {
+        if !compared.is_empty()
+            && trees::stamped(tree, &compared, &BTreeMap::new(), tree.ties()?)?.is_some()
+        {
             return Ok(Some(OwedCarry::Compared(compared)));
         }
         let outputs = look.stale();
