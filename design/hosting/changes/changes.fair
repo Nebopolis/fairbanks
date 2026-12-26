@@ -428,6 +428,13 @@ effect recheck_reading(c: Carrying, waits: bool) writes c.parts, c.now
     | false → c.parts' = c.parts
   )
 
+effect wait(c: Carrying, waits: Waiting, with_added: Waiting) writes c.parts, c.now
+  rule r_what_waits_already_moves_nothing must then (
+    match with_added = waits
+    | true → c.parts' = c.parts
+    | false → part_at(c.parts', StateKey.waiting) > part_at(c.parts, StateKey.waiting)
+  )
+
 rule r_a_stale_readout_moves_nothing must then (
   ∀ c ∈ Carrying · ∀ r ∈ SlotReadout · ∀ k ∈ r.read · part_at(c.parts, k) > r.at ⇒ ¬ took(c, r)
 )
