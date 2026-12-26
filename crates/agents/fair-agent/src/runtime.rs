@@ -124,10 +124,10 @@ pub trait SessionSide: Send + Sync {
     /// `answer`, or no answer, to a hook of the runtime's, in the form the runtime reads.
     fn answered(&self, answer: Option<HookAnswer>) -> Answered;
 
-    /// Delivers one rendered feed line to this process's session.
+    /// Delivers one rendered feed line to this process's session, which has it once this returns.
     ///
     /// # Errors
-    /// The runtime's delivery channel failed or closed.
+    /// The runtime's delivery channel failed or closed, or the session has none.
     fn deliver(&self, line: &str) -> Result<(), AgentError>;
 
     /// Keeps the feed process alive after its feed loop returns, for a runtime whose feed exits only when the session ends.
