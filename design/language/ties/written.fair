@@ -1,0 +1,222 @@
+# fair
+use std.observed
+use std.sets
+use std.store
+use std.strings
+use language.base { Cell, NodeKey, ShortHash, TiedNode, is_conflict_marker_line, text_lt }
+
+section rows_of_cells
+
+component text_file
+  via observed.outside
+
+fn cells_in(raw: text) → list[list[text]] ∈ list[list[text]]
+  via observed.observed { of = text_file }
+
+fn text_of_cells(header: text, rows: list[list[text]]) → text ∈ text where (
+  (rows = [] ⇒ self = "" ∧ cells_in(self) = []) ∧ (rows ≠ [] ⇒ cells_in(self) = [[header]] ++ rows)
+)
+  via observed.observed { of = text_file }
+  via observed.fact {
+    of = text_file,
+    source = "cells joined by tabs and rows joined by line ends come apart as they were, since no cell holds either"
+  }
+
+enum Unread = marked | not_text | version | confirmed | row
+pub opaque record Unresolved { why: Unread }
+
+section a_row_of_the_ties_file
+
+fn role_word(role: TieRole) → text = (
+  match role.inner
+  | RoleKind.code { role = CodeRole.carries } → "carries"
+  | RoleKind.code { role = CodeRole.places } → "places"
+  | RoleKind.code { role = CodeRole.tests } → "tests"
+  | RoleKind.page → "page"
+  | RoleKind.verifies → "verifies"
+  | RoleKind.none → "none"
+)
+
+fn cell_word(cell: Cell?) → text = match cell | none → "" | @said → said.text
+
+fn target_word(target: (NodeKey, Place?)?) → text = (
+  match target
+  | none → ""
+  | (@owner, none) → owner
+  | (@owner, Place.file { @path }) → owner ++ ":" ++ path.path.steps
+  | (@owner, Place.heading { @text }) → owner ++ ":" ++ text.text
+)
+
+fn link_cells(key: TieKey) → list[text] = [
+  match key.node | none → "." | @node → node,
+  target_word(key.target),
+  cell_word(key.item),
+  role_word(key.role)
+]
+
+fn link_word(key: TieKey) → text = strings.join(link_cells(key), "\t")
+
+fn said_cells(said: Said, stamp: Stamp?) → list[text] = (
+  [match said.by | Recorder.host → "host" | Recorder.worker → "worker"]
+  ++ (
+    match (stamp, said.reason)
+    | (none, none) → []
+    | (@seen, none) → [stamp_word(seen)]
+    | (_, @reason) when reason ≠ none → [stamp_word(stamp), reason.text]
+    | _ → []
+  )
+)
+
+fn stamp_word(stamp: Stamp?) → text = (
+  match stamp | none → "" | @seen → seen.look.node.hex ++ "." ++ seen.look.code.hex
+)
+
+fn row_cells(key: TieKey, held: Held[Said, Stamp?]) → list[text] = (
+  link_cells(key) ++ said_cells(held.tie, held.stamp)
+)
+
+fn row_word(tie: Tie, stamp: Stamp?) → text = strings.join(
+  row_cells(tie.key, Held { tie = tie.said, stamp }),
+  "\t"
+)
+
+record WrittenRow { key: TieKey, held: Held[Said, Stamp?] } where (
+  is_stamped(key) ∨ held.stamp = none
+)
+
+fn row_read(cells: list[text]) → WrittenRow? ∈ WrittenRow? where (
+  match self
+  | none → (∀ row ∈ WrittenRow · ¬ says(cells, row))
+  | @row → says(cells, row) ∧ (∀ other ∈ WrittenRow · says(cells, other) ⇒ other = row)
+)
+
+fn says(cells: list[text], row: WrittenRow) → bool = (
+  cells = row_cells(row.key, row.held)
+  ∨ (
+    cells = link_cells(row.key)
+    ∧ row.held = Held { tie = Said { by = Recorder.worker, reason = none }, stamp = none }
+  )
+)
+
+rule r_two_links_are_written_apart must then (
+  ∀ one, other ∈ TieKey · link_cells(one) = link_cells(other) ⇒ one = other
+)
+
+rule r_two_looks_are_written_apart must then (
+  ∀ one, other ∈ Said
+  · (
+    ∀ this, that ∈ Stamp?
+    · said_cells(one, this) = said_cells(other, that) ⇒ one = other ∧ this = that
+  )
+)
+
+rule r_a_row_reads_back must then ∀ row ∈ WrittenRow · row_read(row_cells(row.key, row.held)) = row
+
+section the_ties_file
+
+const ties_header: text = "# fair-ties 2"
+
+store.file ties_file {
+  path = "meta/ties.tsv",
+  holds = TiesTable,
+  format = rows,
+  tolerant = true,
+  version = 2
+}
+
+record UnreadRow { cells: list[text], after: TieKey? }
+
+fn key_lt(left: TieKey, right: TieKey) → bool ∈ bool where (
+  (self ⇒ left ≠ right ∧ ¬ key_lt(right, left))
+  ∧ (left ≠ right ⇒ self ∨ key_lt(right, left))
+  ∧ (∀ last ∈ TieKey · self ∧ key_lt(right, last) ⇒ key_lt(left, last))
+  ∧ (
+    match (left.node, right.node)
+    | (none, @node) when node ≠ none → self
+    | (@one, @other) when one ≠ none ∧ other ≠ none ∧ one ≠ other → self = text_lt(one, other)
+    | _ → true
+  )
+)
+
+fn in_key_order(keys: set[TieKey]) → list[TieKey] ∈ list[TieKey] where (
+  sets.distinct(self)
+  ∧ sets.set_of(self) = keys
+  ∧ (∀ a, b ∈ keys · sets.precedes(self, a, b) ⇔ key_lt(a, b))
+)
+
+fn table_text(table: TiesTable) → text = text_of_cells(
+  ties_header,
+  (each bad ∈ table.unread where bad.after = none · bad.cells)
+  ++ flatten(
+    each key ∈ in_key_order(sets.keys(table.entries))
+    · (
+      (match lookup(table.entries, key) | none → [] | @held → [row_cells(key, held)])
+      ++ kept_below(table, key)
+    )
+  )
+  ++ kept_below(table, none)
+)
+
+fn kept_below(table: TiesTable, key: TieKey?) → list[list[text]] = flatten(
+  each anchor ∈ in_key_order(anchors(table.unread))
+  where (
+    first(each at ∈ in_key_order(sets.keys(table.entries)) where ¬ key_lt(at, anchor) · at) = key
+  )
+  · each bad ∈ table.unread where bad.after = anchor · bad.cells
+)
+
+fn anchors(unread: list[UnreadRow]) → set[TieKey] = sets.union_all(
+  each bad ∈ sets.set_of(unread) · match bad.after | none → {} | @key → { key }
+)
+
+fn table_read(raw: text) → Result[TiesTable, Unresolved] = (
+  match (∃ line ∈ split_lines(raw) · is_conflict_marker_line(line), cells_in(raw))
+  | (true, _) → Result.err { error = Unresolved { why = Unread.marked } }
+  | (_, []) → Result.ok { value = TiesTable { entries = {}, unread = [] } }
+  | (_, [[@header], ...@rows]) when header ∈ { ties_header, "# fair-ties 1" } → Result.ok {
+    value = rows_read(
+      Reading { table = TiesTable { entries = {}, unread = [] }, last = none },
+      rows
+    ).table
+  }
+  | _ → Result.err { error = Unresolved { why = Unread.version } }
+)
+
+record Reading { table: TiesTable, last: TieKey? }
+
+fn rows_read(so_far: Reading, rows: list[list[text]]) → Reading
+  | _, [] → so_far
+  | _, [@cells, ...@rest] → rows_read(line_read(so_far, cells), rest)
+  rule r_an_unread_line_is_kept must then ∀ bad ∈ so_far.table.unread · bad ∈ result.table.unread
+  rule r_the_first_row_of_a_key_stays must then (
+    ∀ key ∈ sets.keys(so_far.table.entries)
+    · lookup(result.table.entries, key) = lookup(so_far.table.entries, key)
+  )
+
+fn line_read(so_far: Reading, cells: list[text]) → Reading = (
+  match row_read(cells)
+  | @row when row ≠ none ∧ row.key ∉ sets.keys(so_far.table.entries) → Reading {
+    table = TiesTable {
+      entries = laid(so_far.table.entries, { row.key: row.held }, { row.key }),
+      unread = so_far.table.unread
+    },
+    last = row.key
+  }
+  | _ → Reading {
+    table = TiesTable {
+      entries = so_far.table.entries,
+      unread = so_far.table.unread ++ [UnreadRow { cells, after = so_far.last }]
+    },
+    last = so_far.last
+  }
+)
+  rule r_a_line_is_a_new_row_or_is_kept must then (
+    UnreadRow { cells, after = so_far.last } ∈ result.table.unread
+    ∨ (
+      match row_read(cells)
+      | none → false
+      | @row → (
+        row.key ∉ sets.keys(so_far.table.entries) ∧ lookup(result.table.entries, row.key) = row.held
+      )
+    )
+  )

@@ -1,236 +1,157 @@
 # fair
 use std.sets
-use std.strings
-use language.base { Cell, NodeKey, ShortHash, is_node_key, is_short_hex, is_valid_cell, text_lt }
+use std.store
+use language.base { Cell, NodeKey, ShortHash, TiedNode, text_lt }
 
-section ties_confirmed_rows
+section what_someone_confirmed
 
-fn tied_item_of(tie: Tie) → TiedItem? = (
-  match tie.holder
-  | TieHolder.node { @key, @link } → (
-    match link.inner
-    | LinkShape.code { @at, etc } → (
-      match at.item | none → none | @item → TiedItem { node = key, file = at.file, item = item }
-    )
+pub record TiedItem { node: NodeKey, file: FileAt, item: Cell }
+  pub op `of`(tie: Tie) → TiedItem? = (
+    match (tie.node_link(), code_at(tie.key), tie.key.item)
+    | ((@node, @link), @at, @item) when (
+      at ≠ none ∧ item ≠ none ∧ link.key.role ≠ role_verifies
+    ) → TiedItem { node, file = at.file, item }
     | _ → none
   )
-  | _ → none
+
+enum ConfirmedOf = tied_item { tied: TiedItem } | whole_node { node: NodeKey }
+
+fn node_confirmed(subject: ConfirmedOf) → NodeKey
+  | ConfirmedOf.tied_item { @tied } → tied.node
+  | ConfirmedOf.whole_node { @node } → node
+
+pub opaque record ConfirmedTable { rows: Confirmed }
+  pub op read(raw: text) → Result[ConfirmedTable, Unresolved] ∈ Result[
+    ConfirmedTable,
+    Unresolved
+  ] where (
+    match self
+    | Result.ok { @value } → reads_as(raw, value)
+    | Result.err { @error } → (
+      error.why ≠ Unread.row ∧ (∀ table ∈ ConfirmedTable · ¬ reads_as(raw, table))
+    )
+  )
+  pub op print(self) → text = text_of_cells(confirmed_header, confirmed_lines(self))
+  pub op get(self, tied: TiedItem) → ShortHash? = lookup(self.rows, ConfirmedOf.tied_item { tied })
+  pub op looked(self, node: NodeKey) → ShortHash? = lookup(
+    self.rows,
+    ConfirmedOf.whole_node { node }
+  )
+  pub op `record`(self, tied: TiedItem, hash: ShortHash) writes self.rows
+    rule r_an_item_is_confirmed_as_it_is_now must then (
+      self.rows' = confirmed_with(self.rows, ConfirmedOf.tied_item { tied }, hash)
+    )
+  pub op look(self, node: NodeKey, seen: ShortHash) writes self.rows
+    rule r_a_node_is_confirmed_as_it_is_now must then (
+      self.rows' = confirmed_with(self.rows, ConfirmedOf.whole_node { node }, seen)
+    )
+  pub op retain_tied(self, ties: TieRows) writes self.rows
+    rule r_an_item_that_no_tie_names_is_forgotten must then (
+      self.rows'
+      = confirmed_less(
+        self.rows,
+        each subject ∈ sets.keys(self.rows)
+        where (
+          match subject
+          | ConfirmedOf.tied_item { @tied } → ¬ (∃ tie ∈ ties.rows() · TiedItem.of(tie) = tied)
+          | _ → false
+        )
+        · subject
+      )
+    )
+  pub op retain_nodes(self, nodes: map[NodeKey, TiedNode]) writes self.rows
+    rule r_a_node_that_is_gone_is_forgotten must then (
+      self.rows'
+      = confirmed_less(
+        self.rows,
+        each subject ∈ sets.keys(self.rows)
+        where subject is whole_node ∧ node_confirmed(subject) ∉ sets.keys(nodes)
+        · subject
+      )
+    )
+  pub op merged(self, base: ConfirmedTable, theirs: ConfirmedTable) → (
+    ConfirmedTable,
+    set[NodeKey]
+  ) = (
+    ConfirmedTable { rows = confirmed_merged(base.rows, self.rows, theirs.rows) },
+    each subject ∈ confirmed_apart(base.rows, self.rows, theirs.rows) · node_confirmed(subject)
+  )
+
+type Confirmed = map[ConfirmedOf, ShortHash]
+
+fn confirmed_with(rows: Confirmed, at: ConfirmedOf, hash: ShortHash) → Confirmed ∈ Confirmed where (
+  ∀ subject ∈ ConfirmedOf
+  · lookup(self, subject) = (match subject = at | true → hash | false → lookup(rows, subject))
 )
 
-pub rule r_confirmed_item_is_a_code_tie must then (
-  ∀ tie ∈ Tie
-  · TiedItem.of(tie) ≠ none ⇔ tie.node() ≠ none ∧ tie.item() ≠ none ∧ ¬ tie.role().verifies()
+fn confirmed_less(rows: Confirmed, gone: set[ConfirmedOf]) → Confirmed ∈ Confirmed where (
+  ∀ subject ∈ ConfirmedOf
+  · lookup(self, subject) = (match subject ∈ gone | true → none | false → lookup(rows, subject))
 )
 
-fn stays(
-  was: map[ConfirmedOf, ShortHash],
-  now: map[ConfirmedOf, ShortHash],
-  subject: ConfirmedOf
-) → bool = lookup(now, subject) = lookup(was, subject)
-
-fn confirmed_as(
-  was: map[ConfirmedOf, ShortHash],
-  now: map[ConfirmedOf, ShortHash],
-  subject: ConfirmedOf,
-  hash: ShortHash
-) → bool = (
-  lookup(now, subject) = hash ∧ (∀ other ∈ ConfirmedOf · other ≠ subject ⇒ stays(was, now, other))
+fn confirmed_apart(base: Confirmed, ours: Confirmed, theirs: Confirmed) → set[ConfirmedOf] = (
+  each subject ∈ sets.keys(base) ∪ sets.keys(ours) ∪ sets.keys(theirs)
+  where (
+    lookup(ours, subject) ≠ lookup(theirs, subject)
+    ∧ lookup(ours, subject) ≠ lookup(base, subject)
+    ∧ lookup(theirs, subject) ≠ lookup(base, subject)
+  )
+  · subject
 )
 
-section ties_confirmed_words
+fn confirmed_merged(
+  base: Confirmed,
+  ours: Confirmed,
+  theirs: Confirmed
+) → Confirmed ∈ Confirmed where (
+  ∀ subject ∈ ConfirmedOf
+  · (
+    lookup(self, subject)
+    = (
+      match (
+        subject ∈ confirmed_apart(base, ours, theirs),
+        lookup(ours, subject) = lookup(base, subject)
+      )
+      | (true, _) → none
+      | (_, true) → lookup(theirs, subject)
+      | _ → lookup(ours, subject)
+    )
+  )
+)
 
-record Confirmed { of: ConfirmedOf, hash: ShortHash }
+section the_confirmed_file
 
-fn confirmed_words(row: Confirmed) → list[text] = (
-  match row.of
-  | ConfirmedOf.whole_node { @node } → [node, row.hash.hex]
+const confirmed_header: text = "# fair-confirmed 1"
+
+store.file confirmed_file {
+  path = "meta/confirmed.tsv",
+  holds = ConfirmedTable,
+  format = rows,
+  version = 1
+}
+
+fn confirmed_cells(subject: ConfirmedOf, hash: ShortHash) → list[text] = (
+  match subject
+  | ConfirmedOf.whole_node { @node } → [node, hash.hex]
   | ConfirmedOf.tied_item { @tied } → [
     tied.node,
     tied.file.deliverable ++ ":" ++ tied.file.path.path.steps,
     tied.item.text,
-    row.hash.hex
+    hash.hex
   ]
 )
 
-fn confirmed_of(words: list[text]) → Confirmed?
-  | [@node, @hash] when is_node_key(node) ∧ is_short_hex(hash) → Confirmed {
-    of = ConfirmedOf.whole_node { node },
-    hash = ShortHash { hex = hash }
-  }
-  | [@node, @file, @item, @hash] when (
-    is_node_key(node) ∧ is_valid_cell(item) ∧ is_short_hex(hash)
-  ) → (
-    match file_read(file)
-    | none → none
-    | @at → Confirmed {
-      of = ConfirmedOf.tied_item {
-        tied = TiedItem { node, file = at, item = Cell { text = item } }
-      },
-      hash = ShortHash { hex = hash }
-    }
-  )
-  | _ → none
-
-rule r_a_confirmed_node_reads_as_written must then (
-  ∀ node ∈ NodeKey
-  · (
-    ∀ hash ∈ ShortHash
-    · (
-      match Confirmed { of = ConfirmedOf.whole_node { node }, hash }
-      | @row → confirmed_of(confirmed_words(row)) = row
-    )
-  )
-)
-
-rule r_a_confirmed_item_reads_as_written must then (
-  ∀ tied ∈ TiedItem
-  · (
-    ∀ hash ∈ ShortHash
-    · (
-      match Confirmed { of = ConfirmedOf.tied_item { tied }, hash }
-      | @row → confirmed_of(confirmed_words(row)) = row
-    )
-  )
-)
-
-fn confirmed_line(row: Confirmed) → text = strings.join(confirmed_words(row), "\t")
-
-fn confirmed_read(line: text) → Confirmed? = confirmed_of(split_at(line, "\t"))
-
-rule r_words_with_no_tab_split_as_joined must then (
-  ∀ words ∈ list[text]
-  · (
-    words ≠ [] ∧ (∀ word ∈ words · ¬ strings.contains(word, "\t"))
-    ⇒ split_at(strings.join(words, "\t"), "\t") = words
-  )
-)
-
-section ties_confirmed_file
-
-rule r_confirmed_file_header must then (
-  match confirmed_file.version
-  | none → false
-  | @v → confirmed_header = "# fair-confirmed " ++ strings.decimal(v)
-)
-
-fn parse_confirmed(raw: text) → Result[ConfirmedTable, Unresolved] = confirmed_lines_read(
-  written_lines(raw)
-)
-
-fn confirmed_lines_read(lines: list[Line]) → Result[ConfirmedTable, Unresolved] = (
-  match lines
-  | [] → Result.ok { value = ConfirmedTable { rows = {} } }
-  | [@first, ...@rest] → (
-    match first.text = confirmed_header | false → refused_at(first) | true → confirm_on({}, rest)
-  )
-)
-
-fn refused_at(line: Line) → Result[ConfirmedTable, Unresolved] = Result.err {
-  error = Unresolved { reason = Unread.confirmed { line = line.at } }
-}
-
-fn confirm_on(was: map[ConfirmedOf, ShortHash], lines: list[Line]) → Result[
-  ConfirmedTable,
-  Unresolved
-]
-  | _, [] → Result.ok { value = ConfirmedTable { rows = was } }
-  | _, [@line, ...@rest] → (
-    match confirmed_read(line.text)
-    | none → refused_at(line)
-    | @row → (
-      match row.of ∈ sets.keys(was)
-      | true → refused_at(line)
-      | false → confirm_on(with_confirmed(was, row), rest)
-    )
-  )
-  rule r_what_was_read_before_stays must then (
-    match result
-    | Result.err { etc } → true
-    | Result.ok { value = @now } → (
-      ∀ subject ∈ sets.keys(was) · lookup(now.rows, subject) = lookup(was, subject)
-    )
-  )
-  rule r_what_reads_holds_each_line must then (
-    match result
-    | Result.err { etc } → true
-    | Result.ok { value = @now } → (
-      ∀ line ∈ lines
-      · match confirmed_read(line.text) | none → false | @row → lookup(now.rows, row.of) = row.hash
-    )
-  )
-
-fn with_confirmed(was: map[ConfirmedOf, ShortHash], row: Confirmed) → map[
-  ConfirmedOf,
-  ShortHash
-] ∈ map[ConfirmedOf, ShortHash] where (
-  confirmed_as(was, self, row.of, row.hash) ∧ sets.keys(self) = sets.keys(was) ∪ { row.of }
-)
-
-rule r_parse_confirmed_empty_and_bad_header must then (
-  confirmed_lines_read([]) = Result.ok { value = ConfirmedTable { rows = {} } }
-  ∧ (
-    confirmed_lines_read([Line { at = 1, text = confirmed_header }])
-    = Result.ok { value = ConfirmedTable { rows = {} } }
-  )
-  ∧ confirmed_lines_read([Line { at = 1, text = "# fair-confirmed 2" }]) is err
-)
-
-fn confirmed_text(table: ConfirmedTable) → text = (
-  match confirmed_lines(table)
-  | [] → ""
-  | @lines → strings.join(
-    [confirmed_header] ++ flatten(each line ∈ lines · ["", line]) ++ [""],
-    "\n"
-  )
-)
-
-fn confirmed_lines(table: ConfirmedTable) → list[text] = flatten(
-  each subject ∈ in_written_order(sets.keys(table.rows))
-  · (
-    match lookup(table.rows, subject)
-    | none → []
-    | @hash → [confirmed_line(Confirmed { of = subject, hash })]
-  )
-)
-
-fn in_written_order(subjects: set[ConfirmedOf]) → list[ConfirmedOf] ∈ list[ConfirmedOf] where (
+fn confirmed_lines(table: ConfirmedTable) → list[list[text]] ∈ list[list[text]] where (
   sets.distinct(self)
-  ∧ sets.set_of(self) = subjects
-  ∧ (∀ a, b ∈ subjects · sets.precedes(self, a, b) ⇔ confirmed_lt(a, b))
+  ∧ sets.set_of(self) = (each row ∈ sets.entries(table.rows) · confirmed_cells(row.0, row.1))
 )
 
-fn confirmed_lt(left: ConfirmedOf, right: ConfirmedOf) → bool
-  | ConfirmedOf.tied_item { tied = @a }, ConfirmedOf.tied_item { tied = @b } → tied_item_lt(a, b)
-  | ConfirmedOf.tied_item { etc }, ConfirmedOf.whole_node { etc } → true
-  | ConfirmedOf.whole_node { etc }, ConfirmedOf.tied_item { etc } → false
-  | ConfirmedOf.whole_node { node = @a }, ConfirmedOf.whole_node { node = @b } → text_lt(a, b)
-
-fn tied_item_lt(left: TiedItem, right: TiedItem) → bool = (
-  match left.node = right.node
-  | true → code_at_lt(
-    CodeAt { file = left.file, item = left.item },
-    CodeAt { file = right.file, item = right.item }
-  )
-  | false → text_lt(left.node, right.node)
-)
-
-rule r_two_confirmed_rows_are_in_one_order must then (
-  ∀ a, b ∈ ConfirmedOf
-  · ¬ (confirmed_lt(a, b) ∧ confirmed_lt(b, a)) ∧ (a = b ∨ confirmed_lt(a, b) ∨ confirmed_lt(b, a))
-)
-
-rule r_confirmed_rows_follow_on must then (
-  ∀ a, b, c ∈ ConfirmedOf · confirmed_lt(a, b) ∧ confirmed_lt(b, c) ⇒ confirmed_lt(a, c)
-)
-
-rule r_each_confirmed_row_is_written must then (
-  ∀ table ∈ ConfirmedTable
-  · (
-    ∀ subject ∈ sets.keys(table.rows)
-    · (
-      match lookup(table.rows, subject)
-      | none → false
-      | @hash → confirmed_line(Confirmed { of = subject, hash }) ∈ confirmed_lines(table)
-    )
+fn reads_as(raw: text, table: ConfirmedTable) → bool = (
+  match cells_in(raw)
+  | [] → table.rows = {}
+  | [@header, ...@rows] → (
+    header = [confirmed_header]
+    ∧ sets.distinct(rows)
+    ∧ sets.set_of(rows) = sets.set_of(confirmed_lines(table))
   )
 )

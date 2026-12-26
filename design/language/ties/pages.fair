@@ -1,0 +1,112 @@
+# fair
+use std.sets
+use std.strings
+use language.base { Cell, InDeliverable, NodeKey, NonNeg, RepoPath, closest, is_plain_steps }
+use language.base { is_valid_cell }
+
+section a_place_on_a_page
+
+pub enum DocPlace = heading { heading: Cell } | file_heading { file: InDeliverable, heading: Cell }
+  pub op parse(cell: Cell, is_folder: bool) → DocPlace? = (
+    match (is_folder, split_once(cell.text, "#"))
+    | (false, _) → DocPlace.heading { heading = cell }
+    | (_, (@file, @heading)) when (
+      is_plain_steps(file) ∧ is_valid_cell(trim(heading))
+    ) → DocPlace.file_heading {
+      file = InDeliverable { path = RepoPath { steps = file } },
+      heading = Cell { text = trim(heading) }
+    }
+    | _ → none
+  )
+  pub op cell_text(self) → text = (
+    match self
+    | DocPlace.heading { @heading } → heading.text
+    | DocPlace.file_heading { @file, @heading } → file.path.steps ++ "#" ++ heading.text
+  )
+
+section the_rows_of_a_page
+
+fn page_key(node: NodeKey, page: NodeKey, heading: Cell) → TieKey = TieKey {
+  node,
+  role = role_page,
+  target = (page, Place.heading { text = heading }),
+  item = none
+}
+
+fn heading_at(key: TieKey, page: NodeKey) → (NodeKey, Cell)? = (
+  match (key.node, key.target)
+  | (@node, (@owner, Place.heading { @text })) when node ≠ none ∧ owner = page → (node, text)
+  | _ → none
+)
+
+fn pages_in(keys: set[TieKey], page: NodeKey) → set[(NodeKey, Cell)] = sets.union_all(
+  each key ∈ keys · match heading_at(key, page) | none → {} | @at → { at }
+)
+
+fn pages_placed(
+  rows: Rows,
+  page: NodeKey,
+  pages: set[(NodeKey, Cell)],
+  headings: list[Cell]?
+) → Rows ∈ Rows where (
+  (∀ key ∈ TieKey · heading_at(key, page) = none ⇒ lookup(self, key) = lookup(rows, key))
+  ∧ (
+    pages_in(sets.keys(self), page)
+    = (each was ∈ pages · (was.0, heading_now(pages, headings, was.1)))
+  )
+  ∧ (
+    ∀ key ∈ sets.keys(self)
+    · (
+      match heading_at(key, page)
+      | none → true
+      | (@node, @heading) → (
+        ∃ was ∈ pages
+        · (
+          was.0 = node
+          ∧ heading_now(pages, headings, was.1) = heading
+          ∧ lookup(self, key) = page_row(lookup(rows, page_key(node, page, was.1)))
+        )
+      )
+    )
+  )
+)
+
+fn page_row(was: Held[Said, Stamp?]?) → Held[Said, Stamp?] = Held {
+  tie = match was | none → Said { by = Recorder.host, reason = none } | @old → old.tie,
+  stamp = none
+}
+
+section a_heading_that_was_reworded
+
+pub const heading_follow_rule: text = "starts with the old heading, or changes at most a third of it"
+
+fn heading_now(pages: set[(NodeKey, Cell)], headings: list[Cell]?, was: Cell) → Cell ∈ Cell where (
+  match headings
+  | none → self = was
+  | @written → (
+    is_heir(pages, written, was, self)
+    ∨ (self = was ∧ (∀ heir ∈ written · ¬ is_heir(pages, written, was, heir)))
+  )
+)
+
+fn is_heir(pages: set[(NodeKey, Cell)], written: list[Cell], was: Cell, heir: Cell) → bool = (
+  was ∉ written
+  ∧ heir ∈ new_headings(pages, written)
+  ∧ (
+    ∀ head ∈ new_headings(pages, written)
+    · is_near(was, new_headings(pages, written), head) ⇔ head = heir
+  )
+  ∧ (
+    ∀ at ∈ pages · at.1 = was ∨ at.1 ∈ written ∨ ¬ is_near(at.1, new_headings(pages, written), heir)
+  )
+)
+
+fn new_headings(pages: set[(NodeKey, Cell)], written: list[Cell]) → list[Cell] = flatten(
+  each head ∈ written · match (∃ at ∈ pages · at.1 = head) | true → [] | false → [head]
+)
+
+fn is_near(was: Cell, free: list[Cell], head: Cell) → bool = (
+  match closest(strings.chars(was.text), each other ∈ free · strings.chars(other.text))
+  | [] → starts_with(head.text, was.text)
+  | @near → (∃ at ∈ near · nth(free, at) = head)
+)

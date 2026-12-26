@@ -1,0 +1,77 @@
+# fair
+use std.strings
+use language.base { NonNeg }
+
+section why_a_test_is_tied
+
+pub enum TestReason = corner_case | decision | relied_on
+  pub op as_str(self) → text
+    | TestReason.corner_case → "corner_case"
+    | TestReason.decision → "decision"
+    | TestReason.relied_on → "relied_on"
+  pub op parse(raw: text) → TestReason? = (
+    match strings.lower(tag_and_rest(raw).0)
+    | { "corner_case", "corner-case" } → TestReason.corner_case
+    | "decision" → TestReason.decision
+    | { "relied_on", "relied-on" } → TestReason.relied_on
+    | _ → none
+  )
+
+fn tag_and_rest(raw: text) → (text, text) = (
+  match (split_once(trim(raw), ":"), split_once(trim(raw), " "))
+  | ((@tag, @rest), (@word, _)) when length(tag) < length(word) → (tag, rest)
+  | (_, (@word, @rest)) → (word, rest)
+  | ((@tag, @rest), none) → (tag, rest)
+  | (none, none) → (trim(raw), "")
+)
+
+section the_statements_a_test_names
+
+enum UnreadNamesKind = untagged | bracket
+pub opaque record UnreadNames { kind: UnreadNamesKind }
+
+fn statements_named(raw: text) → Result[list[text], UnreadNames] = (
+  match (TestReason.parse(raw), split_once(after_marks(strings.chars(tag_and_rest(raw).1)), "["))
+  | (none, _) → Result.err { error = UnreadNames { kind = UnreadNamesKind.untagged } }
+  | (_, ("", @open)) → (
+    match split_once(open, "]")
+    | (@inside, _) when strings.words(inside) ≠ [] → Result.ok { value = strings.words(inside) }
+    | _ → Result.err { error = UnreadNames { kind = UnreadNamesKind.bracket } }
+  )
+  | _ → Result.ok { value = [] }
+)
+
+fn after_marks(rest: list[text]) → text
+  | [@mark, ...@more] when mark = ":" ∨ trim(mark) = "" → after_marks(more)
+  | @said → strings.join(said, "")
+
+rule r_names_stand_in_a_bracket_after_the_tag must then (
+  ∀ reason ∈ TestReason
+  · (
+    TestReason.parse(reason.as_str()) = reason
+    ∧ statements_named(reason.as_str() ++ " [a b]: why") = Result.ok { value = ["a", "b"] }
+    ∧ statements_named(reason.as_str() ++ ": see [later]") = Result.ok { value = [] }
+    ∧ statements_named(reason.as_str() ++ " []: why") is err
+  )
+)
+
+section how_many_tests_say_why
+
+pub record TestTieCounts {
+  total: NonNeg = 0,
+  corner_case: NonNeg = 0,
+  decision: NonNeg = 0,
+  relied_on: NonNeg = 0,
+  unreasoned: NonNeg = 0
+} where corner_case + decision + relied_on + unreasoned = total
+
+fn tests_counted(ties: set[Tie]) → TestTieCounts ∈ TestTieCounts where (
+  self.corner_case = tests_with(ties, TestReason.corner_case)
+  ∧ self.decision = tests_with(ties, TestReason.decision)
+  ∧ self.relied_on = tests_with(ties, TestReason.relied_on)
+  ∧ self.unreasoned = tests_with(ties, none)
+)
+
+fn tests_with(ties: set[Tie], reason: TestReason?) → NonNeg = length(
+  each tie ∈ ties where tie.key.role = role_tests ∧ tie.test_reason() = reason · tie
+)
