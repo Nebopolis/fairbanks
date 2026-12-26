@@ -1,5 +1,6 @@
 # fair
 use hosting.changes { DesignAccess }
+use repository.project { ToolCall }
 use std.clock
 use std.observed { observed, reporter }
 
@@ -118,6 +119,14 @@ pub fn design_access(c: ToolCaller) → DesignAccess? = (
   )
   rule r_a_session_with_no_work_has_no_design_tool must when result ≠ none then (
     c.reads_or_reviews ∨ c.holds_task
+  )
+
+fn worker_may_write(call: ToolCall, granted: DesignAccess) → bool = (
+  granted = DesignAccess.edits ∧ ¬ call.left_to_the_host()
+)
+  rule r_no_grant_lets_a_worker_say_a_node_was_compared must when call.left_to_the_host() then ¬ result
+  rule r_a_grant_to_edit_covers_every_other_call must when ¬ call.left_to_the_host() then (
+    result ⇔ granted = DesignAccess.edits
   )
 
 section what_the_watcher_wakes_the_owner_for

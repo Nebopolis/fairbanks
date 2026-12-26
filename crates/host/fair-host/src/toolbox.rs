@@ -148,7 +148,7 @@ fn answer(
     Ok(folder.answer(&opening, call, may_write, engine.outlines())?)
 }
 
-/// A worker's call of the design tool, `call`, over its workspace's design folder `dir`, with the access its task gives.
+/// A worker's call of the design tool, `call`, over its workspace's design folder `dir`, with the access its task gives. No task lets a worker confirm a node.
 ///
 /// # Errors
 /// When a file under `dir` cannot be read or written.
@@ -158,7 +158,10 @@ pub(crate) fn worker_call(
     call: &ToolCall,
     access: DesignAccess,
 ) -> Result<ToolSaid, Error> {
-    answer(engine, dir, call, access)
+    match call.left_to_the_host() {
+        Some(refused) => Ok(refused),
+        None => answer(engine, dir, call, access),
+    }
 }
 
 #[cfg(test)]

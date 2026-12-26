@@ -1370,6 +1370,14 @@ pub struct ToolCall {
     pub(crate) op: ToolOp,
 }
 
+impl ToolCall {
+    /// The refusal of a worker's call that records a comparison, which only the host does; none for any other call.
+    #[must_use]
+    pub fn left_to_the_host(&self) -> Option<ToolSaid> {
+        matches!(self.op, ToolOp::Confirm { .. }).then(|| ToolRefused::HOST_CONFIRMS.into())
+    }
+}
+
 /// A place a worker or a reviewer names in words, read once where they give them: the node they spell by the language's one reader and the repository path they spell, either or both, which a reader resolves against a design and its files. Words that are empty do not read. It travels as its words and is read again where it arrives.
 #[derive(Clone, Debug, PartialEq, Eq, fair_base::SavedWord)]
 pub struct NamedPlace {
