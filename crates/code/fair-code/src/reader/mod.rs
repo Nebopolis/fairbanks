@@ -77,7 +77,7 @@ pub use visible::{Limit, Visibility};
 
 pub(crate) use surface::PackageFacts;
 pub use surface::{CodeSurface, Export, ExternalName, Named, Package};
-pub use symbol::{ItemKey, Symbol};
+pub use symbol::{Holder, ItemKey, Symbol};
 
 #[cfg(test)]
 pub(crate) use read::testing;

@@ -458,6 +458,11 @@ impl Tie {
         self.reason.as_ref()
     }
 
+    /// Whether this tie gives a reason that `held` does not.
+    pub(crate) fn says_more_than(&self, held: &Tie) -> bool {
+        self.reason.is_some() && self.reason != held.reason
+    }
+
     /// Returns the tag of a test row's reason, or `None` for a row that does not test or has no known tag.
     #[must_use]
     pub fn test_reason(&self) -> Option<TestReason> {

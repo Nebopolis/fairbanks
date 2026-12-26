@@ -1,7 +1,7 @@
 # fair
 use std.sets
 use language.base { Cell, Failure, NodeKey, RepoPath, ShortHash, failure_of_the_files }
-use language.code { CodeFiles, CodeItem, ItemFacts, ItemName, ReadItem }
+use language.code { CodeFiles, CodeItem, Holder, ItemFacts, ItemName, ReadItem, item_holder }
 
 section ties_resolution
 
@@ -191,6 +191,7 @@ record RevisionItem {
   source: CodeItem?,
   facts: ItemFacts,
   unqualified_name: Cell?,
+  holder: Holder?,
   tokens: list[text]
 }
 
@@ -213,6 +214,7 @@ fn is_seen_as(code: CodeFiles, read: ReadItem?, seen: RevisionItem?) → bool = 
   | (@item, @held) when item ≠ none ∧ held ≠ none → (
     held.read = item
     ∧ held.source = (match item.key | none → none | @key → code.item(key))
+    ∧ held.holder = (match item.key | none → none | @key → item_holder(code, key))
     ∧ (match held.source | none → true | @source → held.facts = source.facts())
   )
   | (@item, @held) → item = none ∧ held = none
