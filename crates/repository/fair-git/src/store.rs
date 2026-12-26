@@ -10,10 +10,9 @@ use std::fmt;
 use std::ops::Deref;
 use std::path::Path;
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
-use std::time::Duration;
 
 use fair_form::{Format, Spells, Spelt};
-use fair_os::{Disk, FileLock, HeldPath, WholeFile as _};
+use fair_os::{Disk, HeldPath, WholeFile as _};
 use gix::actor::Signature;
 use gix::bstr::{BStr, ByteSlice as _};
 use gix::objs::Write as _;
@@ -234,38 +233,6 @@ pub(crate) fn authors(repo: &gix::Repository) -> Result<(Signature, Signature), 
 /// directories of its openings, each held while its opening's process lives.
 const OPENINGS: &str = "fair-openings";
 
-/// The earlier folder of a repository's common git directory whose ended openings held an inner `lock` file.
-const LEGACY_OPENINGS: &str = "fair-objects";
-
-/// Removes ended openings left in `fair-objects`, and removes that folder once none remain.
-fn sweep_legacy(common_dir: &Path) {
-    let legacy = common_dir.join(LEGACY_OPENINGS);
-    if !Disk::is_folder(&legacy) {
-        return;
-    }
-    let Ok(Some(_folder)) = FileLock::take(&legacy.join("lock"), Duration::ZERO) else {
-        return;
-    };
-    let Ok(Some(entries)) = Disk::list(&legacy) else {
-        return;
-    };
-    let mut kept = false;
-    for entry in entries {
-        let path = entry.path();
-        if !Disk::is_folder(path) {
-            continue;
-        }
-        if let Ok(Some(_ended)) = FileLock::take(&path.join("lock"), Duration::ZERO) {
-            let _ = Disk::remove_dir(path);
-        } else {
-            kept = true;
-        }
-    }
-    if !kept {
-        let _ = Disk::remove_dir(&legacy);
-    }
-}
-
 /// Where the objects an opening's reads make are.
 #[derive(Debug)]
 enum Objects {
@@ -301,7 +268,6 @@ impl OwnObjects {
     /// A new, empty object directory for an opening of `repo`, made once each directory a process left there has been removed.
     fn open(repo: &gix::Repository) -> Result<OwnObjects, GitError> {
         let common = Disk::real(repo.common_dir());
-        sweep_legacy(&common);
         let folder = common.join(OPENINGS);
         HeldPath::sweep(&folder);
         let dir = HeldPath::make_dir(&folder, &fair_base::fixed!(fair_os::DirPrefix, "open-"))?;
@@ -356,7 +322,6 @@ pub(crate) struct Gix {
 impl Gix {
     /// A new opening of `repo`, opening its own object directory lazily on the first write so read-only calls never write to `.git`.
     pub(crate) fn open(repo: gix::Repository) -> Gix {
-        sweep_legacy(&Disk::real(repo.common_dir()));
         Gix {
             repo: Arc::new(repo.into_sync()),
             objects: Arc::new(RwLock::new(Objects::Clean)),
@@ -628,18 +593,6 @@ mod tests {
             drop(folder_lock);
             assert!(done_rx.recv_timeout(Duration::from_secs(2)).is_ok());
         });
-    }
-
-    #[test]
-    fn opening_sweeps_ended_legacy_fair_objects_folder() {
-        let dir = init_repo();
-        let legacy = dir.path().join(".git").join(LEGACY_OPENINGS);
-        let ended = legacy.join("open-ended");
-        Disk::make_dir(&ended).unwrap();
-        ended.join("lock").mark().unwrap();
-
-        let _git = Git::open(dir.path(), caller()).unwrap();
-        assert!(!Disk::exists(&legacy));
     }
 
     #[test]
