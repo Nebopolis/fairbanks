@@ -113,8 +113,9 @@ fn comparing(host: &Host<'_>) -> (Vec<fair_base::NodeKey>, TaskStart) {
 fn looks_for_what_is_open(host: &Host<'_>, start: &TaskStart) -> (bool, bool) {
     let brief = (host.carrying)
         .brief(&host.story.engine, &host.story.repo, start.task)
-        .unwrap();
-    let says = |asked: &str| brief.as_str().contains(asked);
+        .unwrap()
+        .to_string();
+    let says = |asked: &str| brief.contains(asked);
     (
         says("Compare each of these nodes with its code"),
         says("Say of each only whether what it states now is true of its code"),
@@ -272,6 +273,32 @@ fn a_node_whose_rows_another_worker_changed_is_compared_again() {
         let (asked, _) = comparing(&host);
         assert_eq!(asked, [past]);
     }
+}
+
+#[test]
+fn a_node_whose_worker_did_not_finish_is_looked_at_in_full_again() {
+    let story = story_in_two_files();
+    let mut host = settled_with(&story, &["next", "twice", "past"], &[]);
+    run(&mut host, note::StoryLayer::Link);
+    let past = story.node("past");
+    let round = host.change();
+    let starts: Vec<TaskStart> = host.working.values().cloned().collect();
+    assert_eq!(starts.len(), 2, "one worker compares each file");
+    for start in starts {
+        let run = host.carrying.state.tasks.get(start.task).unwrap();
+        let asked = run.entry().batch().unwrap().compares().unwrap();
+        if asked.contains_key(&past) {
+            let verdict = answer(&mut host, &start, None);
+            assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+        }
+    }
+    while host.change() == round {
+        let (_, start) = comparing(&host);
+        let _ = answer(&mut host, &start, Some(&next_is("of_width + 2")));
+    }
+
+    let (_, start) = comparing(&host);
+    assert_eq!(looks_for_what_is_open(&host, &start), (true, false));
 }
 
 #[test]

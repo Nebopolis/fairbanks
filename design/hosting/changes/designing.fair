@@ -1,5 +1,4 @@
 # fair
-use std.sets
 use hosting.layers { Batch, CompareQuestion, DesignWork, DueNode, questions_about }
 use hosting.project.checks { DesignRead, design_end, less_what_stood }
 use language.base { CheckEnd, NodeKey, NonNeg, ShortHash }
@@ -7,7 +6,12 @@ use repository.project { stated_lines }
 
 section work_a_person_asks_on_a_design
 
-record DesignRun { work: DesignWork, deliverable: NodeKey, asked: map[NodeKey, NonNeg] }
+record DesignRun {
+  work: DesignWork,
+  deliverable: NodeKey,
+  asked: map[NodeKey, NonNeg],
+  compared: set[NodeKey] = {}
+}
 
 const DESIGN_BATCHES: (int where self ≥ 1) = 4
 
@@ -17,21 +21,6 @@ fn most_asks(work: DesignWork) → NonNeg
 
 fn asks_left(run: DesignRun, node: NodeKey) → int = (
   most_asks(run.work) - (match lookup(run.asked, node) | none → 0 | @times → times)
-)
-
-fn compared_before(run: DesignRun) → set[NodeKey] = (
-  each node ∈ sets.keys(run.asked) where asks_left(run, node) < most_asks(run.work) · node
-)
-
-rule r_a_run_looks_once_for_what_a_node_leaves_open must then (
-  ∀ run ∈ DesignRun
-  · (
-    ∀ node ∈ NodeKey
-    · (
-      CompareQuestion.what_does_it_leave_open ∈ questions_about(node, compared_before(run))
-      ⇔ asks_left(run, node) = most_asks(run.work)
-    )
-  )
 )
 
 enum DesignFound = round { batches: list[Batch] } | done { left: list[DueNode] } | owing
@@ -59,6 +48,28 @@ enum RoundEnd = accepted_some | accepted_none | dropped | branch_moved
 
 fn asked_after(times: NonNeg, end: RoundEnd) → NonNeg = (
   match end | RoundEnd.branch_moved → times | _ → times + 1
+)
+
+fn compared_after(run: DesignRun, by_accepted: set[NodeKey], end: RoundEnd) → set[NodeKey] = (
+  match end | RoundEnd.accepted_some → run.compared ∪ by_accepted | _ → run.compared
+)
+
+rule r_a_run_looks_for_what_a_node_leaves_open_until_a_worker_compared_it must then (
+  ∀ run ∈ DesignRun
+  · (
+    ∀ by_accepted ∈ set[NodeKey]
+    · (
+      ∀ end ∈ RoundEnd
+      · (
+        ∀ node ∈ NodeKey
+        · (
+          CompareQuestion.what_does_it_leave_open
+          ∈ questions_about(node, compared_after(run, by_accepted, end))
+          ⇔ node ∉ run.compared ∧ (end ≠ RoundEnd.accepted_some ∨ node ∉ by_accepted)
+        )
+      )
+    )
+  )
 )
 
 enum RunThen = goes_on | goes_on_as { work: DesignWork } | ends

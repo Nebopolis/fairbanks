@@ -1365,11 +1365,16 @@ impl Carrying {
         let ask = (self.in_slot()).map(|slot| slot.change.ask());
         let cascade = ask.is_some_and(|ask| matches!(ask, Ask::Carry));
         let forward = matches!(ask, Some(Ask::Discovery(_))) && leaves.cascade.is_some();
-        let accepted = !leaves.dropped
-            && (self.state.tasks.iter())
-                .any(|(_, run)| matches!(run.state(), crate::TaskState::Accepted));
+        let accepted: Vec<_> = (self.state.tasks.iter())
+            .filter(|(_, run)| !leaves.dropped && matches!(run.state(), crate::TaskState::Accepted))
+            .map(|(_, run)| run.entry().batch())
+            .collect();
+        let compared: BTreeSet<NodeKey> = (accepted.iter())
+            .filter_map(|batch| batch.and_then(Batch::compares))
+            .flat_map(|nodes| nodes.keys().copied())
+            .collect();
         let unfinished = match ask {
-            Some(Ask::Design(round)) if !accepted => Some(round.about()),
+            Some(Ask::Design(round)) if accepted.is_empty() => Some(round.about()),
             _ => None,
         };
         let ends_edit =
@@ -1389,6 +1394,9 @@ impl Carrying {
         });
         self.clear_slot();
         let state = &mut self.state;
+        if !compared.is_empty() {
+            state.edit_owed().design_compared(compared);
+        }
         // A round nobody finished, or that a person dropped, ends the run, so no work is asked over and over.
         if let Some(left) = unfinished {
             state.edit_owed().design_dropped(left);

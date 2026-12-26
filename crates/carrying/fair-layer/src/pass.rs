@@ -157,12 +157,12 @@ pub(crate) fn rework(
     Some((due, batch))
 }
 
-/// The nodes a run of work on a design asked about in its earlier rounds.
+/// What the earlier rounds of a run of work on a design did.
 #[derive(Clone, Debug, Default)]
 pub struct AskedBefore {
-    /// Those it may ask about again.
-    pub again: BTreeSet<NodeKey>,
-    /// Those it asks about no more.
+    /// The nodes a worker compared.
+    pub compared: BTreeSet<NodeKey>,
+    /// The nodes the run asks about no more.
     pub spent: BTreeSet<NodeKey>,
 }
 
@@ -175,7 +175,7 @@ const SECOND_LOOK: &str = "An earlier worker compared these nodes, and what ther
 /// A node a comparison asks about: why it is due, and the hash of what there is to see of it.
 type Asked = (Due, NodeKey, ShortHash);
 
-/// The batches that compare the nodes of `over` due it by `compared` with their code, asked by the layer `by`. Each takes design files whole, as many as ask about at most `room` nodes together, so one worker reads what belongs together and no two write one file. A file asks about at most `room` nodes, those that changed first and none of `before.spent`. A batch is due as its first node, and its text asks less of a node of `before.again`.
+/// The batches that compare the nodes of `over` due it by `compared` with their code, asked by the layer `by`. Each takes design files whole, as many as ask about at most `room` nodes together, so one worker reads what belongs together and no two write one file. A file asks about at most `room` nodes, those that changed first and none of `before.spent`. A batch is due as its first node, and its text asks less of a node of `before.compared`.
 ///
 /// # Errors
 /// A file a row names does not read.
@@ -223,7 +223,7 @@ pub(crate) fn comparisons(
             for (file, nodes) in &files {
                 let mut nodes = (nodes.iter())
                     .map(|(_, node, _)| *node)
-                    .filter(|node| before.again.contains(node) == again)
+                    .filter(|node| before.compared.contains(node) == again)
                     .peekable();
                 if nodes.peek().is_none() {
                     continue;

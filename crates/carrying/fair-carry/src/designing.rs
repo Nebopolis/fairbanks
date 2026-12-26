@@ -29,6 +29,9 @@ pub struct DesignRun {
     work: DesignWork,
     deliverable: NodeKey,
     asked: BTreeMap<NodeKey, u32>,
+    /// The nodes its workers compared.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    compared: BTreeSet<NodeKey>,
 }
 
 /// One round of a design run: its batches, and the tip they were cut from, the only one they are asked on.
@@ -71,6 +74,7 @@ impl DesignRun {
             work,
             deliverable,
             asked: BTreeMap::new(),
+            compared: BTreeSet::new(),
         }
     }
 
@@ -90,21 +94,22 @@ impl DesignRun {
         }
     }
 
+    /// Records that workers of a round compared `nodes`.
+    pub(crate) fn compared(&mut self, nodes: BTreeSet<NodeKey>) {
+        self.compared.extend(nodes);
+    }
+
     /// The run that follows it once it is done.
     pub(crate) fn then(&self) -> Option<DesignRun> {
         (self.work.then()).map(|work| DesignRun::first(work, self.deliverable))
     }
 
-    /// The nodes its rounds asked about. It asks about one no more once a rework wrote it, or two workers disagree on it.
+    /// What its earlier rounds did. It asks about a node no more once a rework wrote it, or two workers disagree on it.
     fn before(&self) -> AskedBefore {
-        let asked = (self.asked.iter()).filter(|(_, times)| **times > 0);
-        let (spent, again): (Vec<_>, Vec<_>) =
-            asked.partition(|(_, times)| **times >= most_asks(self.work));
-        let nodes =
-            |asked: Vec<(&NodeKey, &u32)>| asked.into_iter().map(|(node, _)| *node).collect();
+        let spent = (self.asked.iter()).filter(|(_, times)| **times >= most_asks(self.work));
         AskedBefore {
-            again: nodes(again),
-            spent: nodes(spent),
+            compared: self.compared.clone(),
+            spent: spent.map(|(node, _)| *node).collect(),
         }
     }
 }

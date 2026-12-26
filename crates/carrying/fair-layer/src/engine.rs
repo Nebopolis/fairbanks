@@ -651,7 +651,7 @@ pub trait StageAt: sealed::Viewed {
     /// The layer fails.
     fn open_count(&self) -> Result<usize, LayerError>;
 
-    /// The batches of the layer's work on the deliverable's design, where it does any and the deliverable takes it: one that writes the design again, or those that compare the nodes due it by `compared` with their code, those that changed first. None asks about a node of `before.spent`, a comparison asks less of a node of `before.again`, and a rework asks about the deliverable.
+    /// The batches of the layer's work on the deliverable's design, where it does any and the deliverable takes it: one that writes the design again, or those that compare the nodes due it by `compared` with their code, those that changed first. None asks about a node of `before.spent`, a comparison asks less of a node of `before.compared`, and a rework asks about the deliverable.
     ///
     /// # Errors
     /// The layer's shape, a design file or a file a row names does not read.

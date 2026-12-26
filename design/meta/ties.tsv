@@ -1989,6 +1989,7 @@
 4pk24jnk	gca7t70w:src/checkout.rs	Checkout::holding	carries	worker	8047ba92.861dde9f
 4pr49rmr	8gcqzn8f:src/designing.rs	Carrying::design_runs	carries	worker	6560e6c5.3feaefcc
 4pr49rmr	8gcqzn8f:src/designing.rs	DesignRun	carries	worker	6560e6c5.7e76bde5
+4pr49rmr	8gcqzn8f:src/designing.rs	DesignRun::before	carries	worker
 4pr49rmr	8gcqzn8f:src/designing.rs	DesignRun::first	carries	worker	6560e6c5.04f8f056
 4pr49rmr	8gcqzn8f:src/slot.rs	Move::run_design	carries	worker	6560e6c5.90e1c108
 4pyvr045	fyqyefp0:src/who.rs	Role::of_speaker	carries	worker	6f54b389.fdbe21ff
@@ -3224,6 +3225,9 @@
 7qnrp19c	069ydpwm:src/reader/symbol.rs	trait_paths_compatible	carries	worker	38a88910.cd332fab
 7qnrp19c	069ydpwm:src/reader/symbol.rs	symbol_fit_matches_compatible_trait_paths_without_conflicting_qualifiers_or_inverting_ends	tests	worker	38a88910.1cb7ab9f	decision: a shorter trait path fits and two different qualifiers never do
 7qts423q	8gcqzn8f:src/designing.rs	DesignRun::before	carries	worker
+7qts423q	8gcqzn8f:src/designing.rs	DesignRun::compared	carries	worker
+7qts423q	8gcqzn8f:src/land.rs	Carrying::change_landed	carries	worker
+7qts423q	8gcqzn8f:src/owed.rs	OwedEdit::design_compared	carries	worker
 7qzqqtgq	8jcq4knb:src/kinds.rs	SkeletonClass	carries	worker	f3c6f8aa.8ccdcb40
 7r5xkan7	hbbf71wb:src/mermaid.rs	validate_one_block	carries	worker	cfc9811f.3140bde8
 7r6sppyy	069ydpwm:src/reader/read.rs	ReadItem::rust_path	carries	worker	77a8d8e2.03e26083
@@ -10502,6 +10506,9 @@ rphnxh57	ymc2c4be:src/copy.rs	tests::a_run_that_waits_for_a_slot_ends_when_it_is
 rpz110m1	860n9f0w:src/check.rs	Failing::refusals	carries	worker	c5ea91a4.bc359c08
 rpz110m1	860n9f0w:src/check.rs	Failing::unowned_refusals	carries	worker	c5ea91a4.f22542d2
 rq60shzw	hbbf71wb		none	worker		No item of this crate declares this rule. The code it checks is DocConfig::of in src/page.rs, which reads index_name and index_refused.
+rqrwn583	8gcqzn8f:src/designing.rs	DesignRun::before	carries	worker
+rqrwn583	8gcqzn8f:src/stories/designing.rs	a_node_whose_code_changed_is_compared_and_corrected_and_another_worker_compares_the_correction	tests	worker
+rqrwn583	8gcqzn8f:src/stories/designing.rs	a_node_whose_worker_did_not_finish_is_looked_at_in_full_again	tests	worker
 rqwvanz2	g2evpbnd:src/oracle.rs	<OracleLayer as Layer>::accept	carries	worker	cd9d3b92.825f522f
 rqwvanz2	g2evpbnd:src/verdict.rs	back_disagreement_verdict	carries	worker	cd9d3b92.8f0b5505
 rqx2wrq8	tnxt17yg:src/units.rs	Unit::sized	carries	worker	4cd73f30.0fe9b7d9
