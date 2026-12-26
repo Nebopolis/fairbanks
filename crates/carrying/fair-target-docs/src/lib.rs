@@ -20,7 +20,7 @@ mod links;
 mod markdown;
 /// Deterministic Mermaid diagram scaffolds and pure-Rust structural validator.
 mod mermaid;
-/// Unified deliverable configuration, opaque `DocPlace` ties, and Markdown I/O.
+/// Unified deliverable configuration and Markdown I/O.
 mod page;
 /// Structured documentation plan (`DocPlan`) seeding and validation.
 mod plan;

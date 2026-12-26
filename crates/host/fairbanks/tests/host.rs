@@ -104,7 +104,7 @@ impl Repo {
     /// tooled job writes the page on its branch rather than as a generated doc.
     fn shared(name: &str) -> Self {
         let repo = Self::with(name, "main", "README.md", "Shared.\n");
-        repo.write(PAGE, "# Notes\n");
+        repo.write(PAGE, "# Notes\n\n## notes\n");
         repo.git(&["add", "--all"]);
         repo.git(&["commit", "--quiet", "--amend", "--no-edit"]);
         repo
@@ -5751,7 +5751,7 @@ fn tooled_job_at_an_amended_squash(name: &str) -> (Repo, TestHost, String) {
     repo.git(&["rm", "--quiet", PAGE]);
     repo.git(&["commit", "--quiet", "--amend", "--no-edit"]);
     repo.git(&["switch", "--quiet", "-c", "job1"]);
-    repo.write(PAGE, "# Notes\n");
+    repo.write(PAGE, "# Notes\n\n## notes\n");
     repo.git(&["add", PAGE]);
     repo.git(&["commit", "--quiet", "-m", "Track the page"]);
     repo.write_tooled(TOOLED_ROOT);

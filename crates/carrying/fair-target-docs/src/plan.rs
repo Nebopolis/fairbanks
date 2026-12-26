@@ -7,10 +7,11 @@ use fair_base::{Cell, NodeKey, PartKey, RepoPath};
 use fair_form::Json;
 use fair_lang::{DocDiagrams, DocItem};
 use fair_layer::{LayerError, Over};
+use fair_ties::DocPlace;
 use serde::{Deserialize, Serialize};
 
 use crate::links::DocCatalog;
-use crate::page::{DocCoverage, DocPlace, DocTarget};
+use crate::page::{DocCoverage, DocTarget};
 
 /// Kind of planned Mermaid diagram attached to a section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

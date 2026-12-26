@@ -4,18 +4,20 @@ use std.sets { keys }
 use std.strings { contains, decimal, head, lower }
 use language { ConstLiteral }
 use language.base { Cell, is_valid_cell }
+use language.code { Heading, headings, pulldown_cmark }
 
 section markdown_cut
-
-component pulldown_cmark
-  via observed.outside
 
 record Piece { level: (int where self ∈ 0 .. 6), heading: text, text: text }
 record Cut { pieces: list[Piece] }
   op `of`(page: text) → Cut ∈ Cut where (
     match self.pieces
     | [] → false
-    | [@top, ...@rest] → top.level = 0 ∧ top.heading = "" ∧ (∀ p ∈ rest · p.level ≥ 1)
+    | [@top, ...@rest] → (
+      top.level = 0
+      ∧ top.heading = ""
+      ∧ (∀ p ∈ rest · p.level ≥ 1 ∧ Heading { level = p.level, text = p.heading } ∈ headings(page))
+    )
   )
     via observed.fact { of = pulldown_cmark, source = "CommonMark 0.31, section 4.2 and 4.3" }
   op titles(self) → int = count p ∈ self.pieces · p.level = 1

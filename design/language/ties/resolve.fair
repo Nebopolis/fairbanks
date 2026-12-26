@@ -1,7 +1,7 @@
 # fair
 use std.sets
 use language.base { Cell, Failure, NodeKey, RepoPath, ShortHash, failure_of_the_files }
-use language.code { CodeFiles, CodeItem, ItemFacts, ItemName, ReadItem }
+use language.code { CodeFiles, CodeItem, ItemFacts, ItemName, ReadItem, headings_of }
 
 section ties_resolution
 
@@ -16,6 +16,7 @@ enum Absent =
   | file { at: FileAt }
   | item { at: FileAt, item: Cell }
   | page { key: NodeKey }
+  | heading { page: NodeKey, heading: Cell }
   | unread { path: RepoPath?, message: text }
 
 fn resolve_row(parts: TiedParts, tie: Tie) → Result[Resolution, Failure] = (
@@ -51,12 +52,7 @@ fn resolve_target(parts: TiedParts, tie: Tie) → Result[Resolution, Failure] = 
       verified_path(parts, at.file),
       Absent.file { at = at.file }
     )
-    | LinkShape.page { @page, etc } → resolve_file(
-      parts,
-      page,
-      lookup(parts.pages, page),
-      Absent.page { key = page }
-    )
+    | LinkShape.page { @page, @heading } → resolve_page(parts, page, heading)
     | LinkShape.no_code { @deliverable } → resolve_no_code(parts, deliverable)
   )
 )
@@ -83,11 +79,47 @@ fn resolve_file(parts: TiedParts, deliverable: NodeKey, place: RepoPath?, missin
       failure,
       message
     )
-    | RevFileState.missing → fallen_at(
-      match missing | Absent.page { etc } → none | _ → path,
-      missing
-    )
+    | RevFileState.missing → fallen_at(path, missing)
     | _ → standing_at(path, none)
+  )
+)
+
+fn resolve_page(parts: TiedParts, page: NodeKey, heading: Cell) → Result[Resolution, Failure] = (
+  match (lookup(parts.pages, page), written_on(parts, page, heading))
+  | (none, _) → fallen_at(none, lacking_deliverable(parts, page))
+  | (@path, none) → fallen_at(path, Absent.heading { page, heading })
+  | (@path, (@at, @own)) → (
+    match file_state_at(parts.files, at)
+    | RevFileState.unreadable { @failure, @message, etc } → unread_at(at, failure, message)
+    | RevFileState.missing when lookup(parts.folders, page) = none → fallen_at(
+      none,
+      Absent.page { key = page }
+    )
+    | RevFileState.code_file { @file } when own.text ∈ file.headings → standing_at(path, none)
+    | _ → fallen_at(path, Absent.heading { page, heading })
+  )
+)
+  rule r_a_page_tie_stands_only_by_its_heading must then (
+    match result
+    | Result.ok { value = Resolution { stands = Result.ok { etc }, etc } } → (
+      match written_on(parts, page, heading)
+      | none → false
+      | (@at, @own) → (
+        match file_state_at(parts.files, at)
+        | RevFileState.code_file { @file } → own.text ∈ file.headings
+        | _ → false
+      )
+    )
+    | _ → true
+  )
+
+fn written_on(parts: TiedParts, page: NodeKey, heading: Cell) → (RepoPath, Cell)? = (
+  match lookup(parts.folders, page)
+  | none → (match lookup(parts.pages, page) | none → none | @path → (path, heading))
+  | @dir → (
+    match DocPlace.parse(heading, true)
+    | DocPlace.file_heading { @file, heading = @own } → (join_repo_path(dir, file), own)
+    | _ → none
   )
 )
 
@@ -184,7 +216,12 @@ enum RevFileState =
   | unreadable { failure: Failure, message: text, is_there: bool }
   | code_file { file: RevisionFile }
 
-record RevisionFile { hash: ShortHash, is_source: bool, items: map[Cell, RevisionItem] }
+record RevisionFile {
+  hash: ShortHash,
+  is_source: bool,
+  items: map[Cell, RevisionItem],
+  headings: set[text]
+}
 
 record RevisionItem {
   read: ReadItem,
@@ -201,6 +238,7 @@ fn states_of(code: CodeFiles) → map[RepoPath, RevFileState] ∈ map[RepoPath, 
     | (@read, RevFileState.code_file { @file }) when read ≠ none → (
       file.hash = read.hash
       ∧ file.is_source = read.is_source
+      ∧ file.headings = headings_of(read)
       ∧ (∀ cell ∈ Cell · is_seen_as(code, read.find(cell), lookup(file.items, cell)))
     )
     | (none, RevFileState.code_file { etc }) → ¬ code.was_asked(path)

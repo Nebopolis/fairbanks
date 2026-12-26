@@ -21,7 +21,7 @@ mod role;
 mod tie;
 mod ties;
 
-pub use at::{CodeAt, CodeDeliverable, FileAt};
+pub use at::{CodeAt, CodeDeliverable, DocPlace, FileAt};
 pub use confirmed::{ConfirmedTable, TiedItem};
 pub use declared::{CodeFacts, Fallen, TiedParts, Unresolved};
 pub use follow::{CommitSpan, Moves};

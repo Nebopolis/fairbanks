@@ -28,6 +28,7 @@ mod error;
 mod language;
 /// A Cargo manifest read through its typed schema, and where a file stands in its package.
 mod manifest;
+pub mod markdown;
 /// The readers, one per language and format, and what they read.
 mod reader;
 #[cfg(test)]
