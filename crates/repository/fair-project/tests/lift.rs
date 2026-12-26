@@ -559,7 +559,7 @@ fn a_lift_with_the_rustc_index_states_a_call_after_a_question_mark_in_its_rule_o
         "a call made only at times leaves no `do`: {app}"
     );
     assert!(
-        app.contains("rule load_calls_when_ok must by assumption then result is ok ⇒ base.save"),
+        app.contains("rule load_calls_when_ok must then result is ok ⇒ base.save"),
         "the call a `?` may return before: {app}"
     );
     assert!(!app.contains("load_may_call"), "{app}");
