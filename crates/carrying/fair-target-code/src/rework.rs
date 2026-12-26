@@ -32,6 +32,7 @@ These make a text short and keep it exact:
 - A reader is the inverse of the writer. Say how a thing is written once.
 - A law over a list is stated of the step that takes one element.
 - A record holds what is true of the thing. What a program keeps to be quick is not in it.
+- A state has one entry for each thing in it, with all that is known of that thing. An operation that changes one entry then leaves the others alone by what it is, and the check can show it.
 - A rule says what follows from several definitions together. A rule that gives back a case of one definition goes.
 - Take a type from the design that owns it. Do not copy its fields.
 - State each trust in the outside once, as the contract of the function that the outside gives, and name whose word it is.
