@@ -10,11 +10,9 @@
 
 #[path = "code_layers/accepted.rs"]
 mod accepted;
-#[path = "code_layers/cargo.rs"]
-mod cargo;
 mod common;
 
-use cargo::{CannedCargo, CargoCall};
+use common::cargo::{CannedCargo, CargoCall};
 use common::{
     Began as _, FakeBackend, Given, Plain as _, Shows as _, Spelled, Taken, TestHost, check_call,
 };
