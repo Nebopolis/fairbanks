@@ -161,7 +161,7 @@ section identifiers_and_enums
 pub record Name { text: text }
 pub record CrateName { written: text, rust: text }
 pub record ModelName { text: text }
-pub enum Tier = light | standard
+pub enum Tier = light | standard | strong
 pub record BranchName { name: text }
 pub record NameWord { word: text }
 pub fn is_valid_cell(raw: text) → bool = (

@@ -148,7 +148,7 @@ fn access_git_read_and_launch_invariants() -> TestResult {
             ("log", true),
             ("show", true),
             ("diff", true),
-            ("blame", false),
+            ("blame", true),
             ("ls-tree", false),
             ("merge-base", false),
         ]
