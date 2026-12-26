@@ -925,6 +925,51 @@ fn a_none_row_one_crates_ties_pass_states_answers_for_that_crate_and_another_cra
     );
 }
 
+#[test]
+fn a_comparison_may_answer_that_no_code_does_what_a_node_says() {
+    let opening = opening();
+    let in_use = InUse::new(Code.kinds(), Code.derived(), &[], &[]).expect("the kinds read");
+    let design = "\
+# fair 1.0
+via deliver.code { path = \"..\" }
+pub enum Carried = a | b
+fn law_alone(c: Carried) → bool = c = Carried.a
+";
+    let dir = project(
+        &opening,
+        &[("project.fair", design)],
+        &[("Cargo.toml", MANIFEST)],
+    );
+    let read = folder(&dir, &opening);
+    with_stage(
+        &in_use,
+        read.at().expect("reads"),
+        "compare",
+        |stage, at| {
+            let asked = BTreeSet::from([node(at, "law_alone")]);
+            let mut facts = TaskFacts::made((&[], Direction::Carry));
+            facts.compares = &asked;
+            let submitted = stated_none(node(at, "law_alone"), "Only the design's rules read it.");
+            let mut rows = at.editing();
+            let wrote = stage
+                .accept(
+                    &facts,
+                    at.design(),
+                    at.files(),
+                    ChangedFiles::new(at.files(), &BTreeSet::new()),
+                    &submitted,
+                    &mut rows,
+                )
+                .expect("accept runs");
+            assert!(wrote.refused().is_empty(), "{:?}", wrote.refused());
+            let stated: Vec<TieRole> = (rows.of_node(node(at, "law_alone")))
+                .map(|(tie, _)| tie.role())
+                .collect();
+            assert_eq!(stated, [TieRole::NONE]);
+        },
+    );
+}
+
 /// The key of the node `name` in `at`'s design.
 fn node(at: &ProjectAt<'_>, name: &str) -> NodeKey {
     (at.design().parts().iter())
@@ -1686,6 +1731,61 @@ pub enum Skipped = e | f
             );
         },
     );
+}
+
+#[test]
+fn a_rework_owes_a_row_for_each_definition_it_leaves_with_no_code() {
+    let opening = opening();
+    let in_use = InUse::new(Code.kinds(), Code.derived(), &[], &[]).expect("the kinds read");
+    let design = "\
+# fair 1.0
+via deliver.code { path = \"..\" }
+pub enum Carried = a | b
+fn story(c: Carried) → Carried = c
+pub enum Skipped = e | f
+";
+    let dir = project(
+        &opening,
+        &[("project.fair", design)],
+        &[
+            ("Cargo.toml", MANIFEST),
+            ("src/lib.rs", "pub enum Carried {\n    A,\n    B,\n}\n"),
+        ],
+    );
+    let read = folder(&dir, &opening);
+    let at = read.at().expect("reads");
+    let krate = (at.design().deliverables().iter().next())
+        .expect("deliverable")
+        .key;
+    let (carried, story, skipped) = (
+        node(&at, "Carried"),
+        node(&at, "story"),
+        node(&at, "Skipped"),
+    );
+    let owed = |rows: &str| {
+        let ties = format!(
+            "# fair-ties 2\n\
+             {carried}\t{krate}:src/lib.rs\tCarried\tcarries\tworker\t\t\n\
+             {rows}\
+             {skipped}\t{krate}\t\tnone\tworker\t\tspec only\n"
+        );
+        (dir.path().join("design/meta/ties.tsv"))
+            .write_whole(&fair_form::Whole(ties))
+            .expect("writes ties");
+        let read = folder(&dir, &opening);
+        with_stage(&in_use, read.at().expect("reads"), "rework", |stage, _| {
+            let facts = TaskFacts::made((&[], Direction::Carry));
+            (stage.owes(&facts).expect("owes").iter())
+                .map(|why| fair_base::Plainly(why).to_string())
+                .collect::<Vec<_>>()
+        })
+    };
+    let said = owed("");
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("story"), "{said:?}");
+    assert!(!said[0].contains("Carried") && !said[0].contains("Skipped"));
+    let row = format!("{story}\t{krate}:src/lib.rs\tCarried\tcarries\tworker\t\t\n");
+    assert_eq!(owed(&row), Vec::<String>::new());
 }
 
 /// A manifest beside no Rust source is no code to adopt, so the crate owes its carry: no unit of a code layer stands as found, and the skeleton holds the library root as a module of its own beside the manifest, both waiting on the placing of every node, so no tile of theirs runs before the map. Beside the crate's source, the manifest stands as found, and waits on the placing of each node still unplaced.

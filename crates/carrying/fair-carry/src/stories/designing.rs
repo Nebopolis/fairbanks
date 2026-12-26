@@ -1,0 +1,470 @@
+//! The work on a design that a person's run asks for. A comparison asks a
+//! worker whether each node and its code agree: the worker may correct the
+//! design, a corrected node is compared by another worker, and a fault of the
+//! code opens a row. A rework writes the design again, and the comparison
+//! follows it. Work that no worker finishes leaves the design as it was and
+//! asks nobody.
+
+use super::answered::{look, tie};
+use super::results::disagreement_on;
+use super::{Host, RepoPath, Said, StatedTies, Story, Verdict, note};
+use crate::TaskStart;
+use crate::task::NoticeKind;
+use fair_layer::DesignWork;
+use fair_os::WholeFile as _;
+use fair_project::{Diff, Due};
+
+const LIB: &str = "src/lib.rs";
+const SOURCE: &str = "design/code/source.fair";
+
+const DESIGN: &str = "\
+# fair
+via deliver.source { path = \"../src\" }
+const spare: int = 3
+fn next(of_size: int) → int = of_size + 1
+fn twice(of_size: int) → int = of_size + of_size
+";
+
+const CODE: &str = "\
+pub fn next(x: i64) -> i64 {
+    x + 1
+}
+pub fn twice(x: i64) -> i64 {
+    x * 2
+}
+";
+
+/// A story whose nodes `next` and `twice` the functions of those names carry, `looked` of them compared with their code as both stand, its notes carried and its tip settled.
+fn settled<'s>(story: &'s Story, looked: &[&str]) -> Host<'s> {
+    tie(story, &["next", "twice"]);
+    look(story, looked);
+    let mut host = Host::start(story);
+    host.work("Two.\n");
+    assert_eq!(host.carrying.slot().settled(), Some(&story.head()));
+    host
+}
+
+fn files() -> Vec<(String, String)> {
+    let mut files = super::sourced();
+    files.retain(|(path, _)| path != SOURCE && path != LIB);
+    files.push((SOURCE.to_owned(), DESIGN.to_owned()));
+    files.push((LIB.to_owned(), CODE.to_owned()));
+    files
+}
+
+fn story() -> Story {
+    story_of(&files())
+}
+
+fn story_of(files: &[(String, String)]) -> Story {
+    let notes = note::StoryNotes {
+        back: true,
+        ..note::StoryNotes::default()
+    };
+    let (shapes, heard) = (notes.shapes.clone(), notes.heard.clone());
+    let target = Box::new(note::DesignedSource(notes));
+    Story::with_target(files, Vec::new(), target, shapes, heard)
+}
+
+/// A person runs the source kind's layer `layer`, which works on the design in the source's folder.
+fn run(host: &mut Host<'_>, layer: note::StoryLayer) {
+    let story = host.story;
+    let paths = ["design/code".parse().unwrap()];
+    let runs = (host.carrying)
+        .design_runs(&story.engine, &story.repo, &layer.name(), &paths)
+        .unwrap();
+    assert_eq!(runs.len(), 1, "one deliverable lies there");
+    let next = host.carrying.mover().run_design(runs);
+    host.go(next);
+}
+
+/// Why `node` is due a comparison at the head.
+fn due(story: &Story, node: &str) -> Option<Due> {
+    let tree = story.repo.at(&story.head()).unwrap();
+    let compared = tree.at().unwrap().compared().unwrap();
+    compared.due(story.node(node)).map(|(why, _)| why)
+}
+
+/// The start of the task of `layer` at work, which does `work` and may write the design.
+fn at_work(host: &Host<'_>, layer: note::StoryLayer, work: DesignWork) -> TaskStart {
+    let start = host.working(&layer.name().to_string());
+    assert_eq!(start.design, Some(crate::DesignAccess::Edits));
+    let run = host.carrying.state.tasks.get(start.task).unwrap();
+    assert_eq!(run.design_work(), Some(work));
+    start
+}
+
+/// The nodes the one comparison at work asks about, with its start.
+fn comparing(host: &Host<'_>) -> (Vec<fair_base::NodeKey>, TaskStart) {
+    let start = at_work(host, note::StoryLayer::Link, DesignWork::Compare);
+    let run = host.carrying.state.tasks.get(start.task).unwrap();
+    let asked = run.entry().batch().unwrap().compares().unwrap();
+    (asked.keys().copied().collect(), start)
+}
+
+/// `start`'s worker hands back the source's design saying `design`, or nothing written.
+fn answer(host: &mut Host<'_>, start: &TaskStart, design: Option<&str>) -> Verdict {
+    let diff = design.map_or_else(Diff::new, |text| {
+        let path: RepoPath = SOURCE.parse().unwrap();
+        host.story.writing(path, text)
+    });
+    host.hand(start, diff, StatedTies::default())
+}
+
+/// The design with `next` saying `says`.
+fn next_is(says: &str) -> String {
+    DESIGN.replace("of_size + 1", says)
+}
+
+/// A person changes what the function `next` does, as an override reads it, and the job settles with nobody asked to compare it.
+fn skip_one(host: &mut Host<'_>) {
+    let code = CODE.replace("x + 1", "x + 2");
+    host.edit(&[(LIB, Some(&code))], "Skip one");
+    if host.reader.is_some() {
+        host.read();
+    }
+    assert!(host.working.is_empty(), "{:?}", host.said);
+    assert_eq!(due(host.story, "next"), Some(Due::Changed));
+}
+
+/// Whether the host said that no worker finished work on a design.
+fn said_unfinished(host: &Host<'_>) -> bool {
+    (host.said.iter()).any(|said| {
+        matches!(
+            said,
+            Said::Notice(crate::Notice(NoticeKind::DesignUnfinished { .. }))
+        )
+    })
+}
+
+/// Nothing of the design moved since `before`, a person heard why and was asked nothing, and the job settled with no run left.
+fn left_as_it_was(host: &Host<'_>, before: &fair_project::ViewCommit) {
+    let story = host.story;
+    let source: RepoPath = SOURCE.parse().unwrap();
+    assert_eq!(
+        story.text(&story.head(), &source),
+        story.text(before, &source)
+    );
+    let stuck = (host.said.iter()).any(|said| matches!(said, Said::Stuck { .. }));
+    assert!(!stuck, "{:?}", host.said);
+    assert!(said_unfinished(host), "{:?}", host.said);
+    assert!(host.asked.is_empty(), "{:?}", host.asked);
+    assert!(host.carrying.state.owed().design().is_none());
+    assert_eq!(host.carrying.slot().settled(), Some(&story.head()));
+}
+
+#[test]
+fn a_node_whose_code_changed_is_compared_and_corrected_and_another_worker_compares_the_correction()
+{
+    let story = story();
+    let mut host = settled(&story, &["next", "twice"]);
+    skip_one(&mut host);
+    run(&mut host, note::StoryLayer::Link);
+    let (asked, start) = comparing(&host);
+    assert!(asked.contains(&story.node("next")), "{asked:?}");
+    let verdict = answer(&mut host, &start, Some(&next_is("of_size + 2")));
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+
+    // The notes read the design, so they are carried on before anyone looks at the correction.
+    assert_eq!(due(&story, "next"), Some(Due::Changed));
+    host.work("Two still.\n");
+    let (asked, again) = comparing(&host);
+    assert_eq!(asked, [story.node("next")]);
+    assert_ne!(again.seat, start.seat);
+    let verdict = answer(&mut host, &again, None);
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+    assert_eq!(due(&story, "next"), None);
+    assert!(host.working.is_empty(), "{:?}", host.said);
+    assert_eq!(host.carrying.slot().settled(), Some(&story.head()));
+}
+
+#[test]
+fn a_fault_of_the_code_opens_a_row_and_the_node_is_not_asked_again() {
+    let story = story();
+    let mut host = settled(&story, &["next", "twice"]);
+    skip_one(&mut host);
+    run(&mut host, note::StoryLayer::Link);
+    let (_, start) = comparing(&host);
+    let report = disagreement_on("next", "1 is followed by 3");
+    let (next, _) = host.carrying.mover().reported(start.task, report).unwrap();
+    host.go(next);
+    let verdict = answer(&mut host, &start, None);
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+    let next_node = fair_layer::RowAt::Node(story.node("next"));
+    assert!(
+        (host.opened().iter()).any(|row| *row.at() == next_node),
+        "{:?}",
+        host.said
+    );
+    assert_eq!(due(&story, "next"), None);
+    assert!(host.working.is_empty(), "{:?}", host.said);
+}
+
+#[test]
+fn a_run_compares_the_nodes_that_nobody_compared_too() {
+    let story = story();
+    let mut host = settled(&story, &["next"]);
+    run(&mut host, note::StoryLayer::Link);
+    let (asked, start) = comparing(&host);
+    assert!(asked.contains(&story.node("twice")), "{asked:?}");
+    assert!(!asked.contains(&story.node("next")), "{asked:?}");
+    let _ = answer(&mut host, &start, None);
+    assert_eq!(due(&story, "twice"), None);
+    assert!(host.working.is_empty(), "{:?}", host.said);
+}
+
+#[test]
+fn a_correction_that_breaks_the_design_goes_back_and_a_comparison_nobody_finishes_asks_no_person() {
+    let story = story();
+    let mut host = settled(&story, &["next", "twice"]);
+    skip_one(&mut host);
+    let before = story.head();
+    run(&mut host, note::StoryLayer::Link);
+    let mut handed = 0;
+    while host.carrying.slot().change().is_some() {
+        let (_, start) = comparing(&host);
+        let _ = answer(&mut host, &start, Some(&next_is("of_width + 2")));
+        handed += 1;
+        assert!(handed < 60, "the comparisons end: {:?}", host.said);
+    }
+    // The one round nobody finishes ends the run.
+    assert_eq!(handed, crate::TASK_SEND_BACKS);
+    left_as_it_was(&host, &before);
+    assert_eq!(due(&story, "next"), Some(Due::Changed));
+}
+
+#[test]
+fn a_rework_that_says_the_same_in_less_lands_and_another_worker_compares_what_it_wrote() {
+    let story = story();
+    let mut host = settled(&story, &["next", "twice", "spare"]);
+    run(&mut host, note::StoryLayer::Rework);
+    let start = at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+    let shorter = next_is("1 + of_size").replace("const spare: int = 3\n", "");
+    let verdict = answer(&mut host, &start, Some(&shorter));
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+
+    host.work("Two still.\n");
+    let (asked, compares) = comparing(&host);
+    assert_eq!(asked, [story.node("next")]);
+    assert_ne!(compares.seat, start.seat);
+    let verdict = answer(&mut host, &compares, None);
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+    assert_eq!(due(&story, "next"), None);
+    assert_eq!(host.carrying.slot().settled(), Some(&story.head()));
+
+    // A person's next edit of what a worker wrote is an edit of the design.
+    host.edit(
+        &[(SOURCE, Some(&shorter.replace("1 +", "2 +")))],
+        "Skip one",
+    );
+    if host.reader.is_some() {
+        host.read();
+    }
+    for start in host.working.values() {
+        assert_eq!(start.design, None, "{start:?}");
+    }
+}
+
+/// The rows by which `next` carries the function `twice` too.
+fn next_carries_twice() -> StatedTies {
+    StatedTies {
+        add: vec![fair_project::StatedTie {
+            node: "next".parse().unwrap(),
+            place: Some("lib.rs".parse().unwrap()),
+            item: Some("twice".parse().unwrap()),
+            role: fair_ties::TieRole::code(fair_ties::CodeRole::CARRIES),
+            reason: None,
+        }],
+        remove: Vec::new(),
+    }
+}
+
+#[test]
+fn the_check_of_a_rework_reads_the_design_with_the_ties_that_would_land() {
+    let story = story();
+    let mut host = settled(&story, &["next", "twice", "spare"]);
+    run(&mut host, note::StoryLayer::Rework);
+    let start = at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+    let (kept, _) = DESIGN.split_once("fn twice").unwrap();
+    let dir = story.workspace(&start);
+    let whole = fair_form::Whole(kept.to_owned());
+    dir.join(SOURCE).write_whole(&whole).unwrap();
+    let ties = next_carries_twice();
+    let next = (host.carrying.mover()).stage_ties(start.task, ties.clone());
+    host.go(next);
+    let local = fair_project::LocalFiles::default();
+    let checked = (host.carrying)
+        .worker_check_plan(
+            &story.engine,
+            &story.repo,
+            start.task,
+            &dir,
+            &local,
+            &start.input,
+        )
+        .unwrap()
+        .on;
+
+    let result = story.check(&checked.design_check());
+    assert!(result.outcome().passed(), "{result:?}");
+    assert!(result.excerpt().to_string().contains("0 warnings"));
+
+    let source: RepoPath = SOURCE.parse().unwrap();
+    let verdict = host.hand(&start, story.writing(source, kept), ties);
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+}
+
+#[test]
+fn the_code_of_a_node_carries_a_part_of_it_that_a_rework_wrote_again() {
+    let ruled = "of_size + 1\n  rule grows must then result > of_size";
+    let design = next_is(ruled);
+    let mut files = files();
+    files.retain(|(path, _)| path != SOURCE);
+    files.push((SOURCE.to_owned(), design.clone()));
+    let story = story_of(&files);
+    let mut host = settled(&story, &["next", "twice", "spare"]);
+    run(&mut host, note::StoryLayer::Rework);
+    let start = at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+    let again = design.replace("result > of_size", "of_size < result");
+    let verdict = answer(&mut host, &start, Some(&again));
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+
+    let landed = story.repo.at(&story.head()).unwrap();
+    let at = landed.at().unwrap();
+    let ties = at.ties_at().unwrap();
+    let rows: Vec<bool> = (ties.of_node(story.node("next")))
+        .map(|row| row.lags())
+        .collect();
+    assert_eq!(rows, [false]);
+}
+
+#[test]
+fn a_rework_of_a_design_that_fails_its_check_elsewhere_answers_for_what_it_adds() {
+    let broken = "# fair\nrule r_three must then 1 + 1 = 3\n";
+    let mut files = files();
+    files.push(("design/other.fair".to_owned(), broken.to_owned()));
+    let story = story_of(&files);
+    let mut host = settled(&story, &["next", "twice", "spare"]);
+    run(&mut host, note::StoryLayer::Rework);
+    let start = at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+    let worse = DESIGN.replace("const spare: int = 3", "rule r_four must then 1 + 1 = 4");
+    let verdict = answer(&mut host, &start, Some(&worse));
+    let Verdict::SentBack { refused } = &verdict else {
+        panic!("{verdict:?}");
+    };
+    let said = format!("{refused:?}");
+    assert!(
+        said.contains("r_four") && !said.contains("r_three"),
+        "{said}"
+    );
+    let shorter = DESIGN.replace("const spare: int = 3\n", "");
+    let verdict = answer(&mut host, &start, Some(&shorter));
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+}
+
+#[test]
+fn a_rework_that_grows_or_leaves_code_with_no_node_goes_back_and_ends_with_the_design_as_it_was() {
+    let grown = DESIGN.replace("const spare", "const other: int = 4\nconst spare");
+    let (kept, _) = DESIGN.split_once("fn twice").unwrap();
+    for (design, why) in [
+        (grown.as_str(), "lines that state something"),
+        (kept, "No node holds this code"),
+    ] {
+        let story = story();
+        let mut host = settled(&story, &["next", "twice", "spare"]);
+        let before = story.head();
+        run(&mut host, note::StoryLayer::Rework);
+        let mut handed = 0;
+        while host.carrying.slot().change().is_some() {
+            let start = at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+            let verdict = answer(&mut host, &start, Some(design));
+            let Verdict::SentBack { refused } = &verdict else {
+                panic!("{why}: {verdict:?}");
+            };
+            assert!(format!("{refused:?}").contains(why), "{refused:?}");
+            handed += 1;
+            assert!(handed < 20, "the rework ends: {:?}", host.said);
+        }
+        left_as_it_was(&host, &before);
+    }
+}
+
+#[test]
+fn an_edit_of_the_design_sets_a_rework_aside_which_starts_again_on_top_of_it() {
+    let story = story();
+    let mut host = settled(&story, &["next", "twice", "spare"]);
+    run(&mut host, note::StoryLayer::Rework);
+    let before = at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+    let edited = DESIGN.replace("spare: int = 3", "spare: int = 4");
+    host.edit(&[(SOURCE, Some(&edited))], "Keep one more");
+    assert!(
+        (host.said.iter()).any(|said| matches!(said, Said::SetAside(_))),
+        "{:?}",
+        host.said
+    );
+    if host.reader.is_some() {
+        host.read();
+    }
+    while host.working.values().any(|start| start.design.is_none()) {
+        host.work("Two still.\n");
+    }
+    let again = at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+    assert_ne!(again.input, before.input);
+    let source: RepoPath = SOURCE.parse().unwrap();
+    assert_eq!(
+        story.text(&story.head(), &source).as_deref(),
+        Some(edited.as_str())
+    );
+}
+
+#[test]
+fn a_rework_a_person_drops_ends_its_run_and_nothing_compares_the_design() {
+    let story = story();
+    let mut host = settled(&story, &["next"]);
+    let before = story.head();
+    run(&mut host, note::StoryLayer::Rework);
+    let _ = at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+    let change = host.change().unwrap();
+    let drop = crate::Decided::Drop { change };
+    let next = (host.carrying.mover())
+        .decided(drop, fair_base::Speaker::Person)
+        .unwrap();
+    host.go(next);
+    assert!(host.working.is_empty(), "{:?}", host.said);
+    assert!(host.carrying.state.owed().design().is_none());
+    let source: RepoPath = SOURCE.parse().unwrap();
+    assert_eq!(
+        story.text(&story.head(), &source),
+        story.text(&before, &source)
+    );
+}
+
+#[test]
+fn a_rework_goes_on_after_a_restart_and_is_asked_once() {
+    let story = story();
+    let mut host = settled(&story, &["next", "twice", "spare"]);
+    run(&mut host, note::StoryLayer::Rework);
+    let _ = at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+    let mut host = host.restarted();
+    let start = at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+    let verdict = answer(&mut host, &start, None);
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+    assert!(host.working.is_empty(), "{:?}", host.said);
+    assert!(host.carrying.state.owed().design().is_none());
+}
+
+#[test]
+fn a_rework_asked_while_the_settle_checks_run_does_not_wait_for_them() {
+    let story = story();
+    tie(&story, &["next", "twice"]);
+    let mut host = Host::start(&story);
+    host.held_checks = Some(Vec::new());
+    host.work("Two.\n");
+    assert!(
+        (host.held_checks.as_ref()).is_some_and(|held| !held.is_empty()),
+        "the tip's checks run: {:?}",
+        host.said
+    );
+    run(&mut host, note::StoryLayer::Rework);
+    let _ = at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
+}

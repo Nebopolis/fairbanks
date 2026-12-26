@@ -292,6 +292,8 @@ pub enum Said =
   | owed
   | gaps
   | unnamed_nodes
+  | design_left
+  | design_unfinished
   | tells
   pub op heed(self) → Heed
     | stuck { @on_why, etc } → (
@@ -333,6 +335,8 @@ rule r_what_waits_on_a_person_reaches_a_person must then (
     ∨ said is Said.mismatched
     ∨ said is Said.refused
     ∨ said is Said.unrestored
+    ∨ said = Said.design_left
+    ∨ said = Said.design_unfinished
     ⇒ said.heed() = Heed.person
   )
 )

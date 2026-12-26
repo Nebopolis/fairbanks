@@ -15,6 +15,27 @@ pub enum Runs {
     Pass,
 }
 
+/// Work on a deliverable's own design that a layer's worker does, with no output written: a person's run asks for it, and a quiet tip starts it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DesignWork {
+    /// The design is written again to say the same in less, and what it came to is compared with the code after it.
+    Rework,
+    /// Its nodes are compared with their code, and the one that is wrong corrected or reported.
+    Compare,
+}
+
+impl DesignWork {
+    /// The work that follows it over the same design: a rework is compared with the code by workers who did not write it.
+    #[must_use]
+    pub const fn then(self) -> Option<DesignWork> {
+        match self {
+            DesignWork::Rework => Some(DesignWork::Compare),
+            DesignWork::Compare => None,
+        }
+    }
+}
+
 /// What a carry task's accepted result wakes of other units.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResultWakes {
@@ -133,10 +154,12 @@ pub struct LayerFacts {
     pub reads_covered_inputs: bool,
     /// The kinds of rows whose suggested edit a run of it applies, each a kind its own kind declares; at most one layer in use applies a kind.
     pub applies: Vec<&'static RowKind>,
+    /// The work on the design its batches do, which the engine cuts for each deliverable that takes it ([`crate::Decides::takes_design_work`]); none for a pass that decides rows.
+    pub design_work: Option<DesignWork>,
 }
 
 impl LayerFacts {
-    /// The facts of the layer `name`, with no tier or critic tier of its own, project-level instructions enabled, and no upstream layer, which reads, writes and judges no row, whose one tile holds its whole work in one carry task, and which takes no unnamed hold or finding, wakes nothing, stands with no edit, lands with its change, takes each unit's work in one step a change, runs no check on its own deliverable or the files it writes, does not defer doc lints, states rows of its deliverable's files and applies no row; set a field to say otherwise.
+    /// The facts of the layer `name`, with no tier or critic tier of its own, project-level instructions enabled, and no upstream layer, which reads, writes and judges no row, whose one tile holds its whole work in one carry task, and which takes no unnamed hold or finding, wakes nothing, stands with no edit, lands with its change, takes each unit's work in one step a change, runs no check on its own deliverable or the files it writes, does not defer doc lints, states rows of its deliverable's files, applies no row and does no work on the design; set a field to say otherwise.
     #[must_use]
     pub fn new(name: LayerName) -> LayerFacts {
         LayerFacts {
@@ -163,6 +186,7 @@ impl LayerFacts {
             states_in_kept: false,
             reads_covered_inputs: false,
             applies: Vec::new(),
+            design_work: None,
         }
     }
 }

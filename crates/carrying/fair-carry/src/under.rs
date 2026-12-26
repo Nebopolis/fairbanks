@@ -3,18 +3,19 @@
 //! the change aside at once, and the edit is carried again on top of them;
 //! commits that change none of it stand, and a person may put them in the
 //! change's later briefs. Either way the change lands on top of them, and
-//! the look reads them once it has.
+//! the look reads them once it has. Work on a design gives way to any commit
+//! that gives the job work, and is asked again once that is done.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use fair_base::RepoPath;
+use fair_base::{DesignFile, RepoPath};
 use fair_project::{OnLine, Repository, ViewCommit};
 
 use crate::error::Carried;
 use crate::slot::{Next, Said, TaskEnded, UnderSeen, told};
 use crate::state::{StateFoundKind, StateRead};
-use crate::{CarryError, Carrying, ChangeId, Engine, StateFound};
+use crate::{Ask, CarryError, Carrying, ChangeId, Engine, StateFound};
 
 /// What the look read under a running change: the commits from where it reads up to HEAD, and what they change of what the change writes.
 #[derive(Debug)]
@@ -71,7 +72,7 @@ impl StateRead<'_> {
         Ok(writes)
     }
 
-    /// Reads the commits from `from` up to `head` under the running change, off the owner: what they change of what the change writes, the outputs of its tasks' units at its parent and what its accepted results wrote.
+    /// Reads the commits from `from` up to `head` under the running change, off the owner: what they change of what the change writes, the outputs of its tasks' units at its parent and what its accepted results wrote; under work on a design, each design file and each unit's output they change.
     pub(crate) fn under(
         &self,
         engine: &Engine,
@@ -82,18 +83,28 @@ impl StateRead<'_> {
         let change = self
             .in_slot_all()
             .map_err(|why| CarryError(Carried::Nothing(why)))?
-            .change
-            .id;
+            .change;
         let commits = (repository.unread_since(from, head)?.commits.into_iter())
             .map(|logged| logged.commit)
             .collect();
         let moved = repository.at(head)?.since(&repository.at(from)?)?;
         let writes = self.writes(engine, repository)?;
+        let works = if matches!(change.ask(), Ask::Design(_)) {
+            let head = repository.at(head)?;
+            Some(Engine::works(&engine.read(head.at()?, self.found()))?)
+        } else {
+            None
+        };
+        let gives_work = |path: &RepoPath| {
+            works.as_ref().is_some_and(|works| {
+                DesignFile::in_repo(path).is_some() || !works.writers(path).is_empty()
+            })
+        };
         let touched = (moved.into_keys())
-            .filter(|path| writes.contains(path))
+            .filter(|path| writes.contains(path) || gives_work(path))
             .collect();
         Ok(Under {
-            change,
+            change: change.id,
             from: from.clone(),
             head: head.clone(),
             commits,

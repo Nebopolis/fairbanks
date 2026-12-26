@@ -1,0 +1,133 @@
+//! The comparisons of a crate: a worker reads each node the engine asks about
+//! beside the code its rows name, and says which of the two is wrong where
+//! they disagree. It writes the design file of its batch and no code.
+
+use fair_base::{CitedText, Tier};
+use fair_layer::{
+    Accepting, BriefText, Decides, Deciding, DesignWork, Direction, Layer, LayerError, LayerFacts,
+    Offered, Over, PassFacts, Steps, TaskOver, Units, Writing,
+};
+use fair_ties::TieRole;
+
+use crate::bodies::refuse_duplicate_carries;
+use crate::krate::{Crate, CrateOf};
+use crate::stages::CodeLayer;
+
+/// The nodes one worker compares in one batch.
+const ROOM: usize = 10;
+
+/// How a worker compares and what it answers for each node.
+const RULES: &str = "Read a node's own words first and write down, for yourself, what they claim: each field, case, condition, order, bound and result. Then read the code its rows name, with what that code calls where the claim rests on it, and look for an input or a sequence that makes the claim false. Do not trust a comment, a name or a test's title for either side.
+
+Answer each node in one of these ways:
+- The code does what the node says: state with `ties` each row of the node that holds, by its file and item. A row whose item does not carry the node is one to remove, and code that carries it with no row is a row to add. A definition that only serves the design's own rules, and that no code does, takes one row of role `none` with that reason.
+- The design is wrong: it states something false of code that does what it should, or it is so loose that wrong code would satisfy it. Correct the node with the design tool, in the design file of this batch, then state its rows. Say what the code guarantees and no more, keep the node's name and place, and run the check `design` before you hand back.
+- The code is wrong: it breaks what the node demands, and the demand makes sense for the callers it has. Change nothing, and report a `finding` on the node with the input that shows it, what the design demands and what the code does.
+
+The design says what the code is for, so do not correct a demand away because the code misses it. Where you cannot tell which side is wrong, report a finding that says so. Another worker compares each node you correct, so leave its text able to stand alone. Write no code.
+";
+
+/// The comparisons of a crate, a pass whose batches the engine cuts.
+pub(crate) struct Compare {
+    facts: LayerFacts,
+}
+
+impl Compare {
+    /// The layer `compare`.
+    pub(crate) fn new() -> Compare {
+        let mut facts = LayerFacts::new(CodeLayer::Compare.name());
+        facts.tier = Some(Tier::STANDARD);
+        facts.room = ROOM;
+        facts.rows.writes = TieRole::TIED.into();
+        facts.rows.states = TieRole::TIED.into();
+        facts.design_work = Some(DesignWork::Compare);
+        Compare { facts }
+    }
+}
+
+impl Layer for Compare {
+    type Shape = Crate;
+    type Form = fair_lang::CodeFolder;
+    type Rule = fair_lang::Covering;
+
+    fn facts(&self) -> &LayerFacts {
+        &self.facts
+    }
+
+    fn shape(&self, over: &Over<'_>, own: CrateOf<'_>) -> Result<Crate, LayerError> {
+        Crate::of(over, own)
+    }
+
+    /// None: its batches are the engine's.
+    fn units(&self, _: &Over<'_>, _: &Crate, _: &mut Units) {}
+
+    /// A worker's judgement per batch.
+    fn steps(&self, direction: Direction) -> Steps<'_, Crate> {
+        match direction {
+            Direction::Carry => Steps::judgement(),
+            Direction::Import | Direction::Back | Direction::Finish => Steps::none(),
+        }
+    }
+
+    /// How to compare and answer; the batch's own text names its nodes and their code.
+    fn brief(&self, task: &TaskOver<'_, Crate>) -> Result<BriefText, LayerError> {
+        let mut brief = task.new_brief();
+        brief.push(CitedText::from(&format!(
+            "You compare design nodes of {} with its code, and find where one of the two is wrong. You did not write either.\n\n{RULES}",
+            task.shape().shown()
+        )));
+        Ok(brief)
+    }
+
+    /// Refuses a result that leaves a node without an answer, a stated row or a finding, and a `carries` row of a node another package carries. A stated row the table holds stays as it is.
+    fn accept(
+        &self,
+        task: &TaskOver<'_, Crate>,
+        offered: &Offered<'_>,
+        out: &mut Writing<'_, Accepting>,
+    ) -> Result<(), LayerError> {
+        let over = task.over();
+        for node in task.facts().compares {
+            let answered =
+                (offered.stated().iter()).any(|row| row.node() == Some(*node) && !row.removes());
+            if !answered {
+                out.refuse(
+                    CitedText::new()
+                        .cite(over.design().shown(*node).cited())
+                        .text(" has no answer: state with `ties` the row of the code you compared it with, or report a finding on it"),
+                );
+            }
+        }
+        refuse_duplicate_carries(task, offered, out)?;
+        for row in offered.stated().iter().filter(|row| !row.removes()) {
+            let Some(node) = row.node() else { continue };
+            let key = row.tie().row_key();
+            if (over.node_rows(node)?).any(|held| held.tie().row_key() == key) {
+                out.leave_row(row);
+            }
+        }
+        Ok(())
+    }
+
+    fn decides(&self) -> Option<&dyn Decides<Crate>> {
+        Some(self)
+    }
+}
+
+impl Decides<Crate> for Compare {
+    /// Nothing: a pass a person calls ties the crate and compares none of it.
+    fn pass(
+        &self,
+        _: &Over<'_>,
+        _: &Crate,
+        _: &PassFacts<'_>,
+        _: &mut Writing<'_, Deciding>,
+    ) -> Result<(), LayerError> {
+        Ok(())
+    }
+
+    /// The nodes of a crate the layers write: a person keeps the rows of a `ties_only` one.
+    fn takes_design_work(&self, krate: &Crate) -> bool {
+        krate.carried()
+    }
+}

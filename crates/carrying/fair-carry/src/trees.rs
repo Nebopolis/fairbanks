@@ -160,7 +160,7 @@ fn ties_path() -> RepoPath {
 pub(crate) enum WrittenBy<'a> {
     /// A stage of a deliverable: under the shared folder, only its own part of its kind's kept folder; nothing under the design folder.
     Stage(&'a Stage),
-    /// The engine's record and rows, and nothing else under the shared folder or the design folder.
+    /// The engine's record and rows, and the confirmations of what its workers compared: nothing else under the shared folder or the design folder.
     Engine,
     /// A kind's derived files, a pass's files or a keep's restored outputs: nothing under the shared folder or the design folder.
     Taken,
@@ -171,12 +171,15 @@ pub(crate) enum WrittenBy<'a> {
 }
 
 impl WrittenBy<'_> {
-    /// Whether this writer may write the plain file `path`: under the design folder only a person's reversed edit or a moved tree.
+    /// Whether this writer may write the plain file `path`: under the design folder only a person's reversed edit, a moved tree or the engine's confirmations.
     fn may(&self, path: &PlainPath) -> bool {
         let path = path.path();
         match (self, KeptFolder::of(path)) {
             (WrittenBy::Moved, _) | (_, None) => true,
             (WrittenBy::Person, Some(kept)) => kept == KeptFolder::Design,
+            (WrittenBy::Engine, Some(KeptFolder::Design)) => {
+                *path == fair_project::confirmed_path()
+            }
             (_, Some(KeptFolder::Design)) | (WrittenBy::Taken, Some(KeptFolder::Shared)) => false,
             (WrittenBy::Stage(stage), Some(KeptFolder::Shared)) => {
                 stage.kept().holds(path).is_some()
@@ -373,6 +376,23 @@ pub(crate) fn open<'b, 'r, T>(
     write: impl FnOnce(&mut TiesEditing<'_>) -> Result<T, CarryError>,
 ) -> Result<(T, Opened<'b, 'r>), CarryError> {
     open_at(base, |_, rows| write(rows))
+}
+
+/// `base` with `rows` gone from its ties table.
+pub(crate) fn unrowed<'r>(
+    base: Snapshot<'r>,
+    rows: &[fair_ties::Tie],
+) -> Result<Snapshot<'r>, CarryError> {
+    if rows.is_empty() {
+        return Ok(base);
+    }
+    let ((), opened) = open(&base, |table| {
+        for row in rows {
+            table.untie(row);
+        }
+        Ok(())
+    })?;
+    opened.written(std::iter::empty::<(WrittenBy<'_>, &Writes)>())
 }
 
 /// `base` with its rows stamped by the one rule of a stamp ([`fair_ties::TiesEditing::restamp`]), `agreed` giving the fold at which a person agreed each node's code carries it as it stands, and `was` the fingerprint each node had that an edit left saying what it said; none where no stamp changes.

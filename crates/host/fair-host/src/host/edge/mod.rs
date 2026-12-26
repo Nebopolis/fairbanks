@@ -81,6 +81,30 @@ impl Host {
     fn settles(&self) -> bool {
         self.calls.settles
     }
+
+    /// Owes the work that `layer` does on the design under `paths`, which starts once nothing else is owed.
+    fn run_design(
+        &self,
+        layer: &fair_lang::LayerName,
+        paths: &[fair_base::NamedPath],
+    ) -> Result<Ran, Error> {
+        let job = &self.shared.job;
+        let runs = (self.shared.now().carrying)
+            .design_runs(&job.engine, &job.repo, layer, paths)
+            .map_err(crate::Error::from)?;
+        if runs.is_empty() {
+            let why = fair_carry::Unscoped::NoUnit {
+                layers: vec![layer.clone()],
+                by_paths: !paths.is_empty(),
+            };
+            return Err(Error::from(CallRefused::Unscoped(why)));
+        }
+        self.on_owner(move |owner, promise| {
+            let next = owner.state.carrying.mover().run_design(runs);
+            let _ = owner.go(next);
+            promise.keep(Ok(Ran::Waits));
+        })
+    }
 }
 
 /// The serving session takes a task its seat opens, or the reading, itself: the crew holds it once, by the id its runtime gives it.
@@ -206,6 +230,19 @@ impl Service for Host {
 
     fn run(&self, caller: &Caller, call: calls::RunCarry) -> Result<Ran, Error> {
         let by = self.member_of(caller).speaker()?;
+        if let fair_protocol::statements::RunScope::Units(units) = &call.ask.scope
+            && let Some(layer) = (units.layers().iter())
+                .find(|layer| self.shared.job.engine.design_work(layer).is_some())
+        {
+            let alone = units.layers().len() == 1
+                && call.ask.at.is_none()
+                && call.ask.note.is_none()
+                && call.ask.model.is_none();
+            if !alone {
+                return Err(Error::from(CallRefused::DesignAlone(layer.clone())));
+            }
+            return self.run_design(layer, units.paths());
+        }
         let is_pass = call.ask.at.is_none()
             && matches!(
                 &call.ask.scope,

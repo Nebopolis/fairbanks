@@ -133,6 +133,13 @@ An engine choice depends on the decision that `show` gives:
 | `note` | none | A direction for the workers. |
 | `model` | the project's settings | The model for every task of this run. |
 
+The layers `rework` and `compare` work on the design itself and write no code. Name one of them, with the folders of the design in `paths` and no other argument. The answer is `"waits"`, since the work starts once the job owes nothing else.
+
+- `rework` writes the design of each crate under `paths` again, so that it says the same in fewer lines. Comparisons of the new text with the code follow it.
+- `compare` checks nodes against the code tied to them. It corrects the design where the design is wrong, and reports a finding where the code is.
+
+A result changes the design only when it adds no error and no warning to the check `design`. A reworked design must also have no more lines than before. Each code item that had a node must still have one, and each node must name the code that does what it says, or say why none does. Otherwise the design stays as it was, an event says why, and nobody is asked. A round in which no worker finishes ends the run. A crate that owes other work is left out, and an event names it.
+
 ### Drive work slots
 
 A slot is one place for a worker. Its id says what the worker does: `s0` is a task, `reader1` reads commits, and `review1` reviews a range. A task that opens again gets a new slot id, so take the id from the latest `poll`.

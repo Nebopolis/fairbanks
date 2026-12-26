@@ -1,10 +1,10 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fair_base::{
     BySeverity, CheckEnd, CitedText, DeclaredCode, Digest, Fails as _, Failure, NoVerdict,
-    NodePath, OwnWords as _, RepoPath, Word as _,
+    NodePath, OwnWords as _, RepoPath, TreeId, Word as _,
 };
 use fair_lang::{Checked, Finding, FindingCites, FindingWords, LayerName, ProverLimits};
 use fair_layer::engine::{InUse, StageKey};
@@ -27,7 +27,11 @@ pub struct DesignCheck {
 
 /// One run of the whole design check of a tree or a folder: its findings whole, or why its design did not read by the tree's fault. Its result, whole or narrowed to a scope, holds the verdict of the checks' one rule. Copies share the run.
 #[derive(Clone, Debug)]
-pub struct DesignRun(Arc<RunOf>);
+pub struct DesignRun {
+    of: Arc<RunOf>,
+    /// The run of the tree its asker's work started from, whose failing findings fail nothing here.
+    before: Option<Arc<RunOf>>,
+}
 
 /// What a run of the design check read: the language's check, or why the design, its settings, its ties table or a file they read did not read, which names the file where the failure names one.
 #[derive(Debug)]
@@ -160,18 +164,25 @@ impl DesignCheck {
             Err(error) if error.failure().of_the_files() => Err(RunError::from(error)),
             Err(error) => return Err(RunError::from(error)),
         };
-        Ok(DesignRun(Arc::new(RunOf {
-            read,
-            only: self.only.clone(),
-        })))
+        Ok(DesignRun {
+            of: Arc::new(RunOf {
+                read,
+                only: self.only.clone(),
+            }),
+            before: None,
+        })
     }
 
-    /// The run of the design check on `on`, read through `repository`, own tree or standing alike: its findings, or why its design or a file the project reads did not read, which the run holds.
+    /// The run of the design check on `tree`, read through `repository`: its findings, or why its design or a file the project reads did not read, which the run holds.
     ///
     /// # Errors
     /// Git or the disk failed, so the run gives no verdict.
-    pub(crate) fn run(&self, repository: &Repository, on: &CheckOn) -> Result<DesignRun, RunError> {
-        self.ran(repository.at_tree(on.tree()).at())
+    pub(crate) fn run(
+        &self,
+        repository: &Repository,
+        tree: &TreeId,
+    ) -> Result<DesignRun, RunError> {
+        self.ran(repository.at_tree(tree).at())
     }
 }
 
@@ -350,24 +361,53 @@ impl DesignCheck {
     }
 }
 
+impl RunOf {
+    /// Its findings whole, or why nothing read.
+    fn findings(&self) -> Result<&[Finding], RunError> {
+        match &self.read {
+            Ok(checked) => Ok(checked.findings()),
+            Err(why) => Err(why.clone()),
+        }
+    }
+}
+
 impl DesignRun {
     /// Its findings whole, for a reader that makes rows of them and decides nothing.
     ///
     /// # Errors
     /// The design, its settings, its ties table or a file they read did not read, which states nothing of the design.
     pub fn findings(&self) -> Result<&[Finding], RunError> {
-        match &self.0.read {
-            Ok(checked) => Ok(checked.findings()),
-            Err(why) => Err(why.clone()),
+        self.of.findings()
+    }
+
+    /// This run for work that started from the tree `before` ran on, which answers for what it adds alone.
+    pub(crate) fn since(self, before: DesignRun) -> DesignRun {
+        DesignRun {
+            before: Some(before.of),
+            ..self
         }
+    }
+
+    /// Takes out of `findings` each that fails and that the tree this work started from has too, wherever its line stands now, and counts them.
+    fn less_stood(&self, findings: &mut Vec<Finding>) -> usize {
+        let stood: BTreeSet<String> = (self.before.iter())
+            .flat_map(|before| before.findings().unwrap_or_default())
+            .filter(|finding| finding.severity().fails())
+            .map(|finding| finding.key().word().to_string())
+            .collect();
+        let all = findings.len();
+        findings.retain(|finding| {
+            !finding.severity().fails() || !stood.contains(&finding.key().word().to_string())
+        });
+        all - findings.len()
     }
 
     /// Its result for an asker whose tree, commit and ignored files `on` digests, none for a folder no repository holds: the run read the tree alone, so it answers each ask of that tree. It is whole, or narrowed to the folder or node `scope` names, which it resolves against the design it read, with the verdict of the checks' one rule over those findings: failed on an error or a warning, or where the design did not read, and no verdict where the design holds no `.fair` file or `scope` names nothing. The only maker of a design check's result with a verdict.
     pub(crate) fn result(&self, scope: Option<&NodePath>, on: Option<Digest>) -> CheckResult {
         // A run of one part says that it is of that part, whoever asks.
-        let scope = self.0.only.as_ref().or(scope);
+        let scope = self.of.only.as_ref().or(scope);
         let call: Called = CheckCall::design(scope.cloned()).into();
-        let checked = match &self.0.read {
+        let checked = match &self.of.read {
             Ok(checked) => checked,
             Err(why) => {
                 let said: FindingWords = fair_base::said!(
@@ -395,9 +435,11 @@ impl DesignRun {
         let mut lines = Vec::new();
         let mut found: BTreeMap<RepoPath, Vec<String>> = BTreeMap::new();
         let mut counted = BySeverity::default();
+        let stood;
         let failed = match scope {
             None => {
                 let mut findings = checked.findings().to_vec();
+                stood = self.less_stood(&mut findings);
                 listed(&mut findings, Some(&mut lines), &mut found, &mut counted)
             }
             Some(path) => {
@@ -420,6 +462,7 @@ impl DesignRun {
                         scoped.findings.push(finding.clone());
                     }
                 }
+                stood = self.less_stood(&mut scoped.findings);
                 let failed = listed(&mut scoped.findings, None, &mut found, &mut counted);
                 let shown = scoped.to_string();
                 let trimmed = shown.trim_end();
@@ -430,6 +473,11 @@ impl DesignRun {
             }
         };
         lines.push(format!("Read {files} .fair files."));
+        if stood > 0 {
+            lines.push(format!(
+                "{stood} more errors and warnings were there before this work, so they fail nothing here."
+            ));
+        }
         concluded((call, on), lines, &counted, failed, found)
     }
 }
@@ -728,6 +776,32 @@ mod tests {
     }
 
     #[test]
+    fn work_answers_for_the_findings_it_adds_alone() {
+        let run = |mode| {
+            let (in_use, opening) = design_check_with(mode);
+            let (_scratch, folder) = formatted_crate_folder(&opening);
+            DesignCheck::over(in_use)
+                .check(folder.at().unwrap())
+                .unwrap()
+        };
+        let scope = NodePath::scope("pkg").unwrap().expect("pkg scope");
+        for scope in [None, Some(&scope)] {
+            let same = run(CheckMode::MixedSeverities).since(run(CheckMode::MixedSeverities));
+            let same = same.result(scope, None);
+            assert!(same.outcome().passed(), "{same:?}");
+            let shown = same.excerpt().to_string();
+            assert!(shown.contains("3 more errors and warnings"), "{shown}");
+            assert!(shown.contains("first gap"), "{shown}");
+            assert!(!shown.contains("first error"), "{shown}");
+
+            let more = run(CheckMode::MixedSeverities).since(run(CheckMode::UndeclaredCode));
+            let more = more.result(scope, None);
+            assert!(more.outcome().failed(), "{more:?}");
+            assert!(more.excerpt().to_string().contains("first error"));
+        }
+    }
+
+    #[test]
     fn result_orders_failing_severities_before_gaps_preserving_relative_order() {
         let (in_use, opening) = design_check_with(CheckMode::MixedSeverities);
         let (_scratch, folder) = formatted_crate_folder(&opening);
@@ -768,7 +842,7 @@ mod tests {
         let run = DesignCheck::over(in_use)
             .check(folder.at().unwrap())
             .unwrap();
-        let findings = run.0.read.as_ref().unwrap().findings();
+        let findings = run.findings().unwrap();
         let holds = |lines: &[String], what: &str| lines.iter().any(|line| line.contains(what));
 
         let Departures {

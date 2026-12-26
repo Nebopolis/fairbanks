@@ -83,7 +83,7 @@ pub use doc_lints::{
     DEFERRED_DOC_LINTS, RelaxedDocLints, relax_crate_doc_lints, relax_toml_doc_forbids,
 };
 pub use error::LayerError;
-pub use facts::{LayerFacts, ResultWakes, RowRoles, Runs};
+pub use facts::{DesignWork, LayerFacts, ResultWakes, RowRoles, Runs};
 pub use found::{Departing, Unrealized};
 pub use land::{Gone, LandFacts, LandKind, LandOver};
 pub use layer::{

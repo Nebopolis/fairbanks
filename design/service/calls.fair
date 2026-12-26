@@ -180,6 +180,14 @@ pub fn run_scope(layers: list[text], paths: list[NamedPath], apply: RowId?) → 
     )
   )
 
+pub fn design_alone(run: ScopedRun, design_layers: set[text]) → bool = (
+  match run.scope
+  | RunScope.units { @units } when (∃ layer ∈ units.layers · layer ∈ design_layers) → (
+    length(units.layers) = 1 ∧ run.at = none ∧ run.note = none ∧ run.model = none
+  )
+  | _ → true
+)
+
 pub enum ReviewRange = next | between { from: Rev? = none, to: Rev? = none }
   via wire { case = snake }
 

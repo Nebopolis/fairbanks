@@ -1,0 +1,262 @@
+//! The work on a design itself that a person's run asks for: a rework, which
+//! writes the design of one deliverable again, and after it the comparisons,
+//! which find where the new text and the code disagree. A quiet tip does it, so
+//! no edit waits on it and none of it runs while an output owes work.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use fair_base::{NamedPath, NodeKey, NodePath, RepoPath, ShortHash};
+use fair_lang::LayerName;
+use fair_layer::engine::{Batch, StageAt};
+use fair_layer::{DesignWork, LayerWords};
+use fair_project::{Compared, Due, Repository, Snapshot, ViewCommit};
+use fair_ties::{Tie, TieRows as _, TiesAt};
+use serde::{Deserialize, Serialize};
+
+use crate::engine::Look;
+use crate::error::Carried;
+use crate::state::StateRead;
+use crate::{CarryError, Carrying, Engine, trees};
+
+/// The batches one round asks at most.
+const BATCHES: usize = 4;
+
+/// Work on the design of one deliverable that a person's run asked for, with how often its rounds asked about each node; a rework asks about the deliverable itself.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesignRun {
+    work: DesignWork,
+    deliverable: NodeKey,
+    asked: BTreeMap<NodeKey, u32>,
+}
+
+/// One round of a design run: its batches, and the tip they were cut from, the only one they are asked on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct DesignRound {
+    pub(crate) batches: Vec<Batch>,
+    pub(crate) tip: ViewCommit,
+}
+
+/// What a quiet tip finds of the first design run it owes.
+#[derive(Clone, Debug)]
+pub(crate) enum Designs {
+    /// Its next round.
+    Round(Vec<Batch>),
+    /// It has nothing left to ask.
+    Done,
+    /// The deliverable owes other work, so its code does not follow its design yet and nobody can say which of the two is right.
+    Owing(Option<NodePath>),
+}
+
+impl DesignRun {
+    fn first(work: DesignWork, deliverable: NodeKey) -> DesignRun {
+        DesignRun {
+            work,
+            deliverable,
+            asked: BTreeMap::new(),
+        }
+    }
+
+    /// The nodes `batches` ask about.
+    fn about(&self, batches: &[Batch]) -> Vec<NodeKey> {
+        let nodes = |batch: &Batch| match batch.compares() {
+            Some(nodes) => nodes.keys().copied().collect(),
+            None => vec![self.deliverable],
+        };
+        batches.iter().flat_map(nodes).collect()
+    }
+
+    /// Counts a round of `batches`.
+    pub(crate) fn ask(&mut self, batches: &[Batch]) {
+        for node in self.about(batches) {
+            *self.asked.entry(node).or_default() += 1;
+        }
+    }
+
+    /// Takes back the count of a round of `batches`, which nobody finished since the branch moved.
+    pub(crate) fn unask(&mut self, batches: &[Batch]) {
+        for node in self.about(batches) {
+            if let Some(times) = self.asked.get_mut(&node) {
+                *times = times.saturating_sub(1);
+            }
+        }
+    }
+
+    /// The run that follows it once it is done.
+    pub(crate) fn then(&self) -> Option<DesignRun> {
+        (self.work.then()).map(|work| DesignRun::first(work, self.deliverable))
+    }
+
+    /// The nodes it asks about no more: a rework is written once, and two workers who disagree on a node end.
+    fn spent(&self) -> BTreeSet<NodeKey> {
+        let most = match self.work {
+            DesignWork::Rework => 1,
+            DesignWork::Compare => 3,
+        };
+        (self.asked.iter())
+            .filter(|(_, times)| **times >= most)
+            .map(|(node, _)| *node)
+            .collect()
+    }
+}
+
+impl StateRead<'_> {
+    /// What the quiet tip at `tree` finds of `run`, `look` having read what it owes. A comparison asks about at most [`BATCHES`] design files a round, those with nodes that changed first.
+    pub(crate) fn designs(
+        &self,
+        engine: &Engine,
+        tree: &Snapshot<'_>,
+        look: &Look,
+        run: &DesignRun,
+    ) -> Result<Designs, CarryError> {
+        let at = engine.read(tree.at()?, self.found());
+        if look.stale_deliverables().contains(&run.deliverable) {
+            let label = at.at().design().label(run.deliverable);
+            return Ok(Designs::Owing(
+                label.and_then(|label| label.path().cloned()),
+            ));
+        }
+        let compared = at.at().compared().map_err(trees::unreadable)?;
+        let spent = run.spent();
+        let mut due = Vec::new();
+        for layer in engine.designing(run.work) {
+            for stage_at in at.of_layer(layer) {
+                if stage_at.stage().deliverable == run.deliverable {
+                    due.extend(batches(stage_at.as_ref(), &compared, &spent)?);
+                }
+            }
+        }
+        due.sort_by_key(|(why, _)| *why);
+        due.truncate(BATCHES);
+        Ok(if due.is_empty() {
+            Designs::Done
+        } else {
+            Designs::Round(due.into_iter().map(|(_, batch)| batch).collect())
+        })
+    }
+}
+
+/// The batches of `stage_at`'s work on its deliverable's design, about no node of `spent`.
+fn batches(
+    stage_at: &dyn StageAt,
+    compared: &Compared<'_>,
+    spent: &BTreeSet<NodeKey>,
+) -> Result<Vec<(Due, Batch)>, CarryError> {
+    (stage_at.design_batches(compared, spent))
+        .map_err(|e| CarryError(Carried::Layer(stage_at.stage().layer.name().clone(), e)))
+}
+
+/// The subject of the land of a round of `batches`.
+pub(crate) fn subject(batches: &[Batch]) -> &'static str {
+    let reworks = (batches.iter()).any(|batch| batch.design_work() == Some(DesignWork::Rework));
+    if reworks {
+        "Write the design again in"
+    } else {
+        "Compare the design with its code in"
+    }
+}
+
+/// `after`, a design a worker wrote over that of `before` as `work` asks, with the ties it leaves, and why it is no such work: the rows of a node it took away go, and the code of each node it wrote, wrote a part of or `compared` carries what the node says now, since the design was written to the code, so none of it starts work.
+pub(crate) fn written<'r>(
+    work: DesignWork,
+    before: &Snapshot<'_>,
+    after: Snapshot<'r>,
+    compared: &BTreeSet<NodeKey>,
+) -> Result<(Snapshot<'r>, Vec<LayerWords>), CarryError> {
+    let was = before.design()?;
+    let gone: Vec<Tie> = {
+        let now = after.design()?;
+        let left = |node: &NodeKey| {
+            was.tied_nodes().contains_key(node) && !now.tied_nodes().contains_key(node)
+        };
+        (after.ties()?.rows())
+            .filter(|row| row.node().as_ref().is_some_and(left))
+            .cloned()
+            .collect()
+    };
+    let after = trees::unrowed(after, &gone)?;
+    let now = after.design()?;
+    let (at_was, at_now) = (before.at()?, after.at()?);
+    let old_ties = at_was.ties_at().map_err(trees::unreadable)?;
+    let ties = at_now.ties_at().map_err(trees::unreadable)?;
+    let lags = |ties: &TiesAt, node: NodeKey| ties.of_node(node).any(|row| row.lags());
+    let parts_written =
+        (now.tied_nodes().keys()).filter(|node| lags(ties, **node) && !lags(old_ties, **node));
+    let holds: BTreeMap<NodeKey, ShortHash> = (now.changed_nodes(was).iter())
+        .chain(parts_written)
+        .chain(compared)
+        .filter_map(|node| Some((*node, ties.fold(*node)?)))
+        .collect();
+    let after = trees::stamped(&after, &holds, &BTreeMap::new())?.unwrap_or(after);
+    let refused = match work {
+        DesignWork::Rework => refused(before, &after)?,
+        DesignWork::Compare => Vec::new(),
+    };
+    Ok((after, refused))
+}
+
+/// Why `after` is no rework of the design of `before`: it takes more to say it, or code that a node carried or tested has no row since. Empty where it is one.
+fn refused(before: &Snapshot<'_>, after: &Snapshot<'_>) -> Result<Vec<LayerWords>, CarryError> {
+    let mut refused = Vec::new();
+    let (was, now) = (before.at()?, after.at()?);
+    let lines = |at: &fair_project::ProjectAt<'_>| at.stated_lines().map_err(trees::unreadable);
+    let (took, takes) = (lines(&was)?, lines(&now)?);
+    if takes > took {
+        refused.push(fair_base::said!(&format!(
+            "The design has {takes} lines that state something, and it had {took}. A rework says the same in less: find what is said twice, what follows from a line beside it, and what no caller relies on."
+        )));
+    }
+    let lost = now.untied_since(&was).map_err(trees::unreadable)?;
+    if !lost.is_empty() {
+        refused.push(fair_base::said!(&format!(
+            "No node holds this code any more. State with `ties` the node that carries or tests each now, or that none does and why:\n{}",
+            lost.join("\n")
+        )));
+    }
+    Ok(refused)
+}
+
+/// Asking what a run of design work reaches before it is owed.
+impl Carrying {
+    /// The runs that do the design work of `layer` over HEAD, one for each deliverable whose design lies in `paths`, or for each with none named, and has such work to do; none where nothing lies there, or `layer` does no such work.
+    ///
+    /// # Errors
+    /// The repository or a layer fails.
+    pub fn design_runs(
+        &self,
+        engine: &Engine,
+        repository: &Repository,
+        layer: &LayerName,
+        paths: &[NamedPath],
+    ) -> Result<Vec<DesignRun>, CarryError> {
+        let Some(work) = engine.design_work(layer) else {
+            return Ok(Vec::new());
+        };
+        let head = repository.head()?;
+        let tree = repository.at(&head)?;
+        let at = engine.read(tree.at()?, StateRead::new(&self.state).found());
+        let compared = at.at().compared().map_err(trees::unreadable)?;
+        let mut found = BTreeSet::new();
+        for layer in engine.designing(work) {
+            for stage_at in at.of_layer(layer) {
+                let deliverable = stage_at.stage().deliverable;
+                let design = at.at().design();
+                let Some(of) = design.deliverables().get(&deliverable) else {
+                    continue;
+                };
+                let lies = paths.is_empty()
+                    || (design.parts().iter())
+                        .filter(|part| design.holds_part(of, part))
+                        .any(|part| {
+                            let file = RepoPath::from(&part.file);
+                            paths.iter().any(|path| path.covers(&file))
+                        });
+                if lies && !batches(stage_at.as_ref(), &compared, &BTreeSet::new())?.is_empty() {
+                    found.insert(deliverable);
+                }
+            }
+        }
+        Ok((found.into_iter())
+            .map(|deliverable| DesignRun::first(work, deliverable))
+            .collect())
+    }
+}

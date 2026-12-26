@@ -2,12 +2,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fair_base::{Cell, NodeKey, Unreadable};
+use fair_base::{Cell, FileOf, FilesAs as _, NodeKey, RepoPath, Unreadable};
 use fair_lang::{Design, SameNode, Sameness};
 use fair_ties::{FileAt, Tie, TieRows as _, TiedItem, TiesTable};
 use serde::Serialize;
 
 use crate::said::SameSaid;
+use crate::surface::SourceText;
 use crate::{Compared, ProjectAt};
 
 /// A design before a change, with its ties table.
@@ -59,6 +60,37 @@ fn node_said(node: &SameNode, compared: &Compared<'_>) -> String {
 }
 
 impl ProjectAt<'_> {
+    /// Each code item that a node carried or tested in `before` and that no row of this revision holds, though it still stands, in the words `same` lists it.
+    ///
+    /// # Errors
+    /// A file a row names does not read.
+    pub fn untied_since(&self, before: &ProjectAt<'_>) -> Result<Vec<String>, Unreadable> {
+        let before = Before {
+            design: before.design().clone(),
+            ties: before.ties().clone(),
+        };
+        Ok(self.items_moved(&before)?.lost)
+    }
+
+    /// The lines of the design's files that are neither blank nor a comment: how much it takes to say what it says.
+    ///
+    /// # Errors
+    /// A design file does not read.
+    pub fn stated_lines(&self) -> Result<usize, Unreadable> {
+        let files: BTreeSet<RepoPath> = (self.design().parts().iter())
+            .map(|part| RepoPath::from(&part.file))
+            .collect();
+        let mut lines = 0;
+        for file in files {
+            if let FileOf::Read(SourceText(text)) = self.files().read_as(&file)? {
+                lines += (text.lines().map(str::trim))
+                    .filter(|line| !line.is_empty() && !line.starts_with('#'))
+                    .count();
+            }
+        }
+        Ok(lines)
+    }
+
     /// What the change from `before` to this revision did to the item of each row that ties code to a node: moved, where a node that held it does so no more and another does, or lost, where it still stands and no row holds it.
     ///
     /// # Errors

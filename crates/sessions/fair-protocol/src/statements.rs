@@ -30,7 +30,8 @@ pub struct ReviewEnd {
 #[derive(Deserialize, FieldsSchema)]
 pub(crate) struct RunRead {
     /// Layer names, as status lists them. Without paths, every unit of each runs again, with
-    /// the stale tiles they wait on and the tiles that follow what they change.
+    /// the stale tiles they wait on and the tiles that follow what they change. `rework` and
+    /// `compare` work on the design itself: name one alone, with design folders in paths.
     #[serde(default)]
     layers: Vec<fair_lang::LayerName>,
     /// Outputs to write again, as repository paths of files or directories, such as src/list.rs

@@ -71,6 +71,9 @@ struct CheckOnData {
     consumers: BTreeMap<NodeKey, Vec<NodeKey>>,
     /// The entries its design declares ephemeral, which every stage copies in from the job's checkout.
     ephemeral: Vec<RepoEntry>,
+    /// The tree its work started from, whose failing findings the design check of this one does not fail on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    since: Option<TreeId>,
 }
 
 impl Serialize for CheckOn {
@@ -727,6 +730,9 @@ pub fn cargo_consumer_checks(
 impl fair_base::Parts<ObjectId> for CheckOn {
     fn parts(&self, each: &mut dyn FnMut(ObjectId)) {
         each(self.0.tree.object());
+        if let Some(since) = &self.0.since {
+            each(since.object());
+        }
         self.0.commit.parts(each);
         self.0.on.parts(each);
     }
@@ -784,6 +790,7 @@ impl CheckOn {
             on: on.clone(),
             included: Included::of(&checkout, &checkout, &ephemeral)?.digest,
             ephemeral,
+            since: None,
             dir: checkout.dir().to_path_buf(),
             own,
         })))
@@ -818,7 +825,18 @@ impl CheckOn {
             doctests,
             consumers,
             ephemeral,
+            since: self.0.since.clone(),
         })))
+    }
+
+    /// This tree as the result of work on the design that started from `before`, so its design check fails only on what the work adds.
+    #[must_use]
+    pub fn since(&self, before: &Snapshot<'_>) -> CheckOn {
+        CheckOn(Arc::new(CheckOnData {
+            since: Some(before.tree().clone()),
+            own: false,
+            ..(*self.0).clone()
+        }))
     }
 
     /// The files of the checkout at `dir` as they stand, committed or not, with the job's `local` files, on the read commit its HEAD is at.
@@ -886,6 +904,7 @@ impl CheckOn {
             on,
             included: Included::of(&worktree, &repository.checkout(), &ephemeral)?.digest,
             ephemeral,
+            since: None,
             dir: worktree.dir().to_path_buf(),
             own: false,
         })))
@@ -1410,10 +1429,13 @@ impl CheckOn {
 
     /// The digest of the tree, the read commit and the ignored files it stands on, which a result holds to say what it ran on.
     pub(crate) fn digest(&self) -> Digest {
-        let key = format!(
+        let mut key = format!(
             "{}\0{}\0{}\0{}",
             self.0.tree, self.0.commit, self.0.on, self.0.included
         );
+        if let Some(since) = &self.0.since {
+            key = format!("{key}\0{since}");
+        }
         Digest::of(key.as_bytes())
     }
 
@@ -1430,6 +1452,11 @@ impl CheckOn {
     /// The tree.
     pub(crate) fn tree(&self) -> &TreeId {
         &self.0.tree
+    }
+
+    /// The tree its work started from, where its design check answers for what the work adds alone.
+    pub(crate) fn before(&self) -> Option<&TreeId> {
+        self.0.since.as_ref()
     }
 
     /// The view it stands on, which the fork base reads.

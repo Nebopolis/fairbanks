@@ -1437,7 +1437,11 @@ impl Said {
             | Said::Refused { .. }
             | Said::Unrestored { .. }
             | Said::RowsWait(_)
-            | Said::Notice(Notice(NoticeKind::Unnamed(_))) => Heed::Person,
+            | Said::Notice(Notice(
+                NoticeKind::Unnamed(_)
+                | NoticeKind::DesignLeft(_)
+                | NoticeKind::DesignUnfinished { .. },
+            )) => Heed::Person,
             Said::Opened(rows) => {
                 if rows.iter().any(|row| row.kind().major()) {
                     Heed::Person
@@ -2503,6 +2507,14 @@ impl Move<'_> {
         let carrying = self.carrying;
         let id = carrying.owe_pass();
         (id, carrying.answer(Next::default()))
+    }
+
+    /// A call owes work on the design, `runs` as [`Carrying::design_runs`] found them, which a quiet tip does behind any asked before it and ahead of the settle's checks.
+    pub fn run_design(self, runs: Vec<crate::DesignRun>) -> Next {
+        let carrying = self.carrying;
+        carrying.state.edit_owed().call_designs(runs);
+        carrying.unsettle();
+        carrying.answer(Next::default())
     }
 
     /// A call owes the job work, which waits in the state from this move on. An override's outcome is said in the same answer.

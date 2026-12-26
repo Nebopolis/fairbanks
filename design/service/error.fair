@@ -1,4 +1,5 @@
 # fair
+use language { LayerName }
 use language.base { CallAgain, Failure, Fails, JobHash, SaidFailure }
 use hosting.changes { ChangeId }
 use hosting.layers.propagate { RowId }
@@ -90,6 +91,7 @@ pub enum CallRefused =
   | claim_held
   | `stream`
   | apply_alone
+  | design_alone { layer: LayerName }
   | run_unscoped
   | unscoped { etc }
   | review_of

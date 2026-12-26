@@ -15,6 +15,7 @@ enum KeyCheck =
 
 record RunKey {
   tree: TreeId,
+  since: TreeId?,
   commit: ReadCommit,
   on: ViewCommit,
   check: KeyCheck,
@@ -24,6 +25,7 @@ record RunKey {
 
 fn key_of(ask: CheckAsk) → RunKey = RunKey {
   tree = ask.on.tree,
+  since = ask.on.since,
   commit = ask.on.commit,
   on = ask.on.on,
   check = (
@@ -58,7 +60,9 @@ record DesignMemo { tree: TreeId, on: ViewCommit }
 fn memo_answers(memo: DesignMemo?, ask: CheckAsk) → bool = (
   match memo
   | none → false
-  | @kept → ask.asked is design ∧ kept.tree = ask.on.tree ∧ kept.on = ask.on.on
+  | @kept → (
+    ask.asked is design ∧ ask.on.since = none ∧ kept.tree = ask.on.tree ∧ kept.on = ask.on.on
+  )
 )
 
 rule r_a_run_answers_whoever_joined_it must then (

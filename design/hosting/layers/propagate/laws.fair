@@ -95,6 +95,16 @@ rule r_what_a_change_moved_off_was_carried_and_is_owed must then (
     )
   )
 )
+rule r_a_change_that_carries_all_it_put_off_the_record_leaves_what_was_stale must then (
+  ∀ w ∈ Works
+  · (
+    ∀ r ∈ CarryRecord
+    · (
+      ∀ was ∈ set[LayerUnit]
+      · ∀ at ∈ units_of(w) · w.is_stale(r, at) ⇒ at ∈ was ∪ off_record(w, r, was)
+    )
+  )
+)
 rule r_a_move_is_forgiven_only_where_it_explains_the_record must then (
   ∀ carried, now ∈ Inputs?
   · (

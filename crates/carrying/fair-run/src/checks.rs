@@ -57,10 +57,11 @@ enum KeyCheck {
     Run(StageKey, bool),
 }
 
-/// What a run in flight is joined by: the tree, the read commit, the check, any declared check or stage run target, and for a declared check or stage run the digest of the ignored files a stage copies in, as they stood when its tree was taken. The design check's scope is no part of it, so every ask of one tree's design check joins one run, until a person stops it.
+/// What a run in flight is joined by: the tree, the tree its work started from, the read commit, the check, any declared check or stage run target, and for a declared check or stage run the digest of the ignored files a stage copies in, as they stood when its tree was taken. The design check's scope is no part of it, so every ask of one tree's design check joins one run, until a person stops it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Key {
     tree: TreeId,
+    since: Option<TreeId>,
     commit: ReadCommit,
     on: ViewCommit,
     check: KeyCheck,
@@ -94,6 +95,7 @@ impl Key {
         };
         Key {
             tree: ask.on.tree().clone(),
+            since: ask.on.before().cloned(),
             commit: ask.on.head().clone(),
             on: ask.on.on().clone(),
             check,
@@ -496,6 +498,7 @@ impl Checks {
         let queue = self.queue();
         if matches!(ask.asked, Asked::Design { .. })
             && let Some((tree, commit, run)) = &queue.design
+            && ask.on.before().is_none()
             && tree == ask.on.tree()
             && commit == ask.on.on()
         {
@@ -607,9 +610,7 @@ impl Checks {
     /// Runs the asked check `key` of `serial`, and tells each who waits.
     fn run(&self, key: &Key, serial: u64, ask: &CheckAsk) {
         let ran = match &ask.asked {
-            Asked::Design { .. } => {
-                Ran::Design((self.shared.design).run(&self.shared.repository, &ask.on))
-            }
+            Asked::Design { .. } => Ran::Design(self.run_design(&ask.on)),
             Asked::Declared { declared, .. } => {
                 Ran::Declared(self.run_declared(key, serial, ask, declared))
             }
@@ -620,6 +621,26 @@ impl Checks {
             } => Ran::Run(self.run_programs(key, serial, ask, stage, (*compile_only, target))),
         };
         self.ended(key, serial, &ran);
+    }
+
+    /// The run of the design check of `on`, less what stood before its work where it says so.
+    fn run_design(&self, on: &CheckOn) -> Result<DesignRun, RunError> {
+        let of = |tree| (self.shared.design).run(&self.shared.repository, tree);
+        let run = of(on.tree())?;
+        let Some(before) = on.before() else {
+            return Ok(run);
+        };
+        if run.result(None, None).outcome().passed() {
+            return Ok(run);
+        }
+        let held = (self.queue().design.as_ref())
+            .filter(|(tree, _, _)| tree == before)
+            .map(|(_, _, run)| run.clone());
+        let stood = match held {
+            Some(stood) => stood,
+            None => of(before)?,
+        };
+        Ok(run.since(stood))
     }
 
     /// Takes the run of `key` and `serial` out of the queue with what it gave, a commit's own design run memoized, and tells each who waited.

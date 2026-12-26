@@ -1,6 +1,6 @@
 //! What one task of a change sees, built once for each read of it: its layer over its deliverable at its input, the plan's facts of the task, and what the change gives it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{NodeKey, Rename, RepoEntry, RepoPath};
 use fair_layer::engine::{OfUnits, Revision, Stage, StageAt, StatedUnit as _, UnitPaths};
@@ -154,8 +154,20 @@ pub(crate) fn with_input<T>(
             .flat_map(|run| &run.rows)
             .filter_map(|row| Some(row.unchanged()?.0)),
     );
+    let design = tree.at()?.design();
+    let reported: Vec<NodeKey> = (tasks.get(id).into_iter())
+        .flat_map(|run| &run.rows)
+        .filter_map(|row| row.at().node())
+        .collect();
+    let compares: BTreeSet<NodeKey> = (task.batch().into_iter())
+        .filter_map(fair_layer::engine::Batch::compares)
+        .flat_map(BTreeMap::keys)
+        .filter(|node| !(reported.iter()).any(|at| at == *node || design.declared_in(*at, **node)))
+        .copied()
+        .collect();
     let mut facts = task.facts(&units, &parts);
     facts.unchanged = &unchanged;
+    facts.compares = &compares;
     facts.removed = &removed;
     facts.reworks = &reworks;
     facts.stands = &context.stands;

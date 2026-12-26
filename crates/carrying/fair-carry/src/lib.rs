@@ -69,6 +69,8 @@ mod aside;
 mod audit;
 /// A change: what to plan, the plan read off the owner, its begin, and how it stands.
 mod change;
+/// The work on a design itself that a person's run asks for, which a quiet tip does.
+mod designing;
 /// The engine of the targets in use, and what a revision owes.
 mod engine;
 /// Every error fair-carry returns.
@@ -125,6 +127,7 @@ pub(crate) use change::RunNote;
 pub(crate) use change::Standing;
 pub use change::{NoChange, Phase, Rerun};
 
+pub use designing::DesignRun;
 pub(crate) use engine::Fix;
 pub(crate) use engine::IndexMade;
 pub use engine::{Engine, FreshStart, GivenIndex, IndexSource};
