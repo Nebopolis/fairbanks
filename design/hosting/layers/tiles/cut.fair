@@ -24,12 +24,8 @@ fn all_bound(tree: Part, out: list[Cut]) = ∀ c ∈ out · bound_by_first(tree,
 
 section what_stands_from_the_last_cut
 
-fn parts_weight(tree: Part, parts: list[Key]) → NonNeg = (
-  sum k ∈ parts · weight(tree, tree.leaves([k]))
-)
-
 fn overfull(tree: Part, room: NonNeg, t: Tile) = (
-  parts_weight(tree, t.held) > room ∧ length(tree.leaves(t.held)) > 1
+  weight(tree, tree.leaves(t.held)) > room ∧ length(tree.leaves(t.held)) > 1
 )
 
 fn standing(tree: Part, room: NonNeg, settled: list[Tile]) → list[Tile] = (
