@@ -69,7 +69,11 @@ fn member_names(taken: set[Name], wanted: list[list[text]], fallback: Name) → 
 const below_module: Name = Name { text = "world" }
 
 fn taken_in(r: Reading, folder: FolderPath) → set[Name] = (
-  held_in(r, folder) ∪ held_in(r, FolderPath { steps = [] }) ∪ r.core ∪ { below_module }
+  held_in(r, folder)
+  ∪ held_in(r, FolderPath { steps = [] })
+  ∪ r.core
+  ∪ { below_module }
+  ∪ (each w ∈ reserved_words · Name { text = w })
 )
 
 fn held_in(r: Reading, folder: FolderPath) → set[Name] = (

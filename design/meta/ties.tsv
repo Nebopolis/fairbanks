@@ -292,8 +292,8 @@
 0qrw3fax	069ydpwm:src/reader/surface.rs	Export	carries	worker	cdd33be8.35787dd6
 0qrw3fax	069ydpwm:src/reader/surface.rs	Export::new	carries	worker	cdd33be8.41bc2c9f
 0qspmhg7	kp9zvjnd:src/heads.rs	Heads::params	carries	worker	e9e6352a.14454625
-0qspmhg7	kp9zvjnd:src/heads.rs	THIS	carries	worker	e9e6352a.6e21bc56
-0qspmhg7	kp9zvjnd:src/heads.rs	tests::params_avoids_this_input_fallback_and_provider_bare_names	tests	worker	e9e6352a.8fcdb751	decision [rule:repository.lift.written_names.r_no_parameter_hides_a_call]: A receiver, a parameter and a fallback name each step past the first name of a call, and past each other
+0qspmhg7	kp9zvjnd:src/heads.rs	OWN	carries	worker
+0qspmhg7	kp9zvjnd:src/heads.rs	tests::params_avoid_call_heads_words_and_provider_bare_names	tests	worker	e9e6352a.8fcdb751	decision [rule:repository.lift.written_names.r_no_parameter_hides_a_call]: A receiver, a parameter and a fallback name each step past the first name of a call, and past each other
 0qt2s1d0	q5t6hh3c:src/launch.rs	<Blame as GitReadFacts>::WRITES_OUTPUT	carries	worker	a82cad14.66e1c798
 0qt2s1d0	q5t6hh3c:src/launch.rs	<Diff as GitReadFacts>::WRITES_OUTPUT	carries	worker	a82cad14.20bc1396
 0qt2s1d0	q5t6hh3c:src/launch.rs	<Log as GitReadFacts>::WRITES_OUTPUT	carries	worker	a82cad14.20bc1396
@@ -2897,6 +2897,7 @@
 7zx6wz04	8dwepmsg:tests/ties/format.rs	tie_of_builds_valid_shapes_and_separates_target_from_shape_faults	tests	worker	555992b7.89a018c1	corner_case [branch:language.ties.tie_of_parts@0.0 branch:language.ties.tie_of_parts@0.1 branch:language.ties.tie_of_parts@0.10 branch:language.ties.tie_of_parts@0.11 branch:language.ties.tie_of_parts@0.2 branch:language.ties.tie_of_parts@0.3 branch:language.ties.tie_of_parts@0.4 branch:language.ties.tie_of_parts@0.5 branch:language.ties.tie_of_parts@0.6 branch:language.ties.tie_of_parts@0.7 branch:language.ties.tie_of_parts@0.8 branch:language.ties.tie_of_parts@0.9]: Tie::of builds valid orphan, page, and no-code shapes, separates shape faults from target faults for missing places and invalid combinations, and renders distinct Link display strings with holds_node matching carries and places
 800tszny	8dwepmsg:src/ties/merge.rs	merge_tables	carries	worker	8aa8cf27.0e63f4dc
 80dhqcw5	ymc2c4be:src/copy.rs	Workspace::at	carries	worker	d9ece377.86abb3c2
+80k8gt6r	kp9zvjnd:src/heads.rs	ARG	carries	worker
 80nfe469	8dwepmsg:src/declared.rs	TiedParts::new	carries	host	58e760bf.727f03d3
 80nfe469	8dwepmsg:tests/ties/resolve.rs	file_faults_fall_rows_while_hard_io_fails_read_and_move	tests	worker	58e760bf.a388f5a2	corner_case [branch:language.ties.TiedParts.new]: File-level faults fall rows during TiesAt::read and leave TiesEditing::move_rows unchanged while hard I/O faults fail both operations
 80w3f3xx	waqsy26z:src/lib.rs	tests::lift_index_requires_exact_format_version_header	tests	worker	079700d3.d4be6e97	decision: a file without the header, or of another version, is refused
@@ -10840,6 +10841,7 @@ wsy2v473	069ydpwm:src/reader/items.rs	FileText	carries	worker	1e75a406.feb55588
 wsy2v473	069ydpwm:src/reader/items.rs	FileText::own_tokens	carries	worker	1e75a406.799e9fa1
 wsy2v473	069ydpwm:src/reader/items.rs	FileText::token	carries	worker	1e75a406.e5eb7ad7
 wsy2v473	069ydpwm:src/reader/items.rs	token_hash	carries	worker
+wsymytrz	kp9zvjnd:src/writer.rs	WORDS	carries	worker
 wt0sx84a	860n9f0w:src/checks.rs	Checks::ask	carries	worker	2d7dd100.3df4ef96
 wtp29ay1	zt6b4zvv:src/words.rs	push_call_refused	carries	worker
 wtr18zmm	8gcqzn8f:src/slot.rs	Said::is_settle	carries	worker	656e185d.6d8cd85f
