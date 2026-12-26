@@ -1,6 +1,8 @@
 # fair
 use std.sets
-use language.base { Cell }
+use language.looks { merged_look }
+use std.strings
+use language.base { Cell, ConflictMarker }
 
 section one_row_of_two_branches
 
@@ -26,6 +28,31 @@ fn merge_row[T, S](base: Held[T, S]?, ours: Held[T, S]?, theirs: Held[T, S]?) �
     | MergePick.theirs → same_tie(ours, base)
     | MergePick.conflict → ¬ same_tie(ours, base) ∧ ¬ same_tie(theirs, base)
   )
+
+rule r_a_merge_takes_the_look_of_the_side_it_takes must then (
+  ∀ base, ours, theirs ∈ Held[Said, Stamp?]
+  · (
+    ∀ side ∈ MergeSide
+    · (
+      match merge_row(base, ours, theirs)
+      | @pick → (
+        merged_look(
+          base.stamp,
+          ours.stamp,
+          theirs.stamp,
+          ¬ same_tie(ours, base),
+          ¬ same_tie(theirs, base),
+          pick = MergePick.conflict ∧ side = MergeSide.theirs
+        )
+        = (match takes_theirs(pick, side) | true → theirs.stamp | false → ours.stamp)
+      )
+    )
+  )
+)
+
+fn takes_theirs(pick: MergePick, side: MergeSide) → bool = (
+  pick = MergePick.theirs ∨ (pick = MergePick.conflict ∧ side = MergeSide.theirs)
+)
 
 section two_tables
 
@@ -61,6 +88,17 @@ fn keys_picked(base: Rows, ours: Rows, theirs: Rows, side: MergePick) → set[Ti
   · key
 )
 
+rule r_a_conflict_is_one_from_either_side must then (
+  ∀ base, ours, theirs ∈ Rows
+  · (
+    ∀ key ∈ TieKey
+    · (
+      pick(base, ours, theirs, key) = MergePick.conflict
+      ⇔ pick(base, theirs, ours, key) = MergePick.conflict
+    )
+  )
+)
+
 pub enum MergeSide = ours | theirs
 
 pub opaque record TiesMeeting { base: Rows, ours: TiesTable, theirs: Rows } where (
@@ -72,10 +110,7 @@ pub opaque record TiesMeeting { base: Rows, ours: TiesTable, theirs: Rows } wher
     self.theirs,
     MergePick.conflict
   )
-  pub op rows(self) → TiesEdit = TiesEdit {
-    was = self.base,
-    now = laid(self.base, self.theirs, self.in_conflict())
-  }
+  pub op rows(self) → TiesEdit = cut_to(only_changed(self.base, self.theirs), self.in_conflict())
   pub op standing(self, side: MergeSide) → TiesTable = (
     match side
     | MergeSide.ours → rows_merged(self.base, self.ours, self.theirs)
@@ -89,20 +124,58 @@ pub opaque record TiesMeeting { base: Rows, ours: TiesTable, theirs: Rows } wher
     }
   )
   pub op marked(self, ours_label: Cell?, theirs_label: Cell?) → MarkedTable
-    rule r_a_marked_table_shows_both_sides_and_does_not_read must then (
+    rule r_a_marked_table_does_not_read_until_someone_picks must then (
       TiesTable.read(result.text) is err
       ∧ "<<<<<<< " ++ label(ours_label, "ours") ∈ split_lines(result.text)
       ∧ ">>>>>>> " ++ label(theirs_label, "theirs") ∈ split_lines(result.text)
-      ∧ shows(result, self.standing(MergeSide.ours))
-      ∧ shows(result, self.standing(MergeSide.theirs))
+    )
+    rule r_what_a_side_keeps_is_the_table_where_it_wins must then (
+      ∀ side ∈ MergeSide
+      · says_table(lines_of_side(split_lines(result.text), none, side), self.standing(side))
+    )
+    rule r_what_both_agree_on_stands_outside_the_markers must then says_table(
+      lines_of_side(split_lines(result.text), none, none),
+      TiesTable {
+        entries = laid(self.standing(MergeSide.ours).entries, {}, self.in_conflict()),
+        unread = self.ours.unread
+      }
     )
 
 pub opaque record MarkedTable { text: text }
   pub op print(self) → text = self.text
 
-fn shows(marked: MarkedTable, table: TiesTable) → bool = (
-  ∀ row ∈ sets.entries(table.entries)
-  · row_word(Tie { key = row.0, said = row.1.tie }, row.1.stamp) ∈ split_lines(marked.text)
+fn lines_of_side(lines: list[text], within: MergeSide?, side: MergeSide?) → list[text]
+  | [], _, _ → []
+  | [@line, ...@rest], _, _ when ConflictMarker.of(line) = ConflictMarker.ours → lines_of_side(
+    rest,
+    MergeSide.ours,
+    side
+  )
+  | [@line, ...@rest], _, _ when ConflictMarker.of(line) = ConflictMarker.theirs → lines_of_side(
+    rest,
+    MergeSide.theirs,
+    side
+  )
+  | [@line, ...@rest], _, _ when ConflictMarker.of(line) = ConflictMarker.end → lines_of_side(
+    rest,
+    none,
+    side
+  )
+  | [@line, ...@rest], _, _ when within = none ∨ within = side → (
+    [line] ++ lines_of_side(rest, within, side)
+  )
+  | [_, ...@rest], _, _ → lines_of_side(rest, within, side)
+
+fn says_table(lines: list[text], table: TiesTable) → bool = (
+  match TiesTable.read(strings.join(lines, "\n"))
+  | Result.ok { @value } → (
+    value.entries = table.entries
+    ∧ (
+      sets.set_of(each bad ∈ value.unread · bad.line)
+      = sets.set_of(each bad ∈ table.unread · bad.line)
+    )
+  )
+  | _ → false
 )
 
 fn label(given_one: Cell?, else_one: text) → text = (

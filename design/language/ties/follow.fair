@@ -68,17 +68,6 @@ fn step(span: CommitSpan, tie: Tie) → FollowStep = (
   rule r_only_code_that_a_change_touched_goes must when result ≠ FollowStep.stays then (
     match looks_in(span.prior, tie.key) | none → false | @path → is_touched(span, path)
   )
-  rule r_a_move_keeps_all_but_the_place must then (
-    match result
-    | FollowStep.moves { @to } → (
-      to ≠ tie
-      ∧ to.said = tie.said
-      ∧ to.key.node = tie.key.node
-      ∧ to.key.role = tie.key.role
-      ∧ ¬ says_other(span.after.table.entries, to)
-    )
-    | _ → true
-  )
 
 fn spot_before(span: CommitSpan, key: TieKey) → Spot? = (
   match looks_in(span.prior, key)
@@ -163,18 +152,20 @@ fn keeps_its_name(span: CommitSpan, old: RevItem?, here: Spot) → bool = (
   ∧ (
     match (old, source_at(span.after, here))
     | (@was, @now) when was ≠ none ∧ now ≠ none → (
-      is_same_code(was, now) ∨ ¬ is_of_another(span, here, now)
+      is_same_code(was, now) ∨ ¬ is_of_another(span, here.path, now)
     )
     | _ → true
   )
 )
 
-fn is_of_another(span: CommitSpan, here: Spot, now: RevItem) → bool = (
+fn is_of_another(span: CommitSpan, path: RepoPath, now: RevItem) → bool = (
   ∃ from ∈ Spot
   · (
-    match left_at(span, from)
-    | none → false
-    | @lost → is_same_code(lost, now) ∧ match_of(span, lost) = here
+    match (left_at(span, from), match_of(span, left_at(span, from)))
+    | (@lost, @to) when lost ≠ none ∧ to ≠ none ∧ to.item ≠ none → (
+      is_same_code(lost, now) ∧ to.path = path ∧ to.item.text = now.read.name.text
+    )
+    | _ → false
   )
 )
 

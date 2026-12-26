@@ -1,7 +1,8 @@
 # fair
 use std.sets
 use std.store
-use language.base { Cell, NodeKey, ShortHash, TiedNode, text_lt }
+use std.strings
+use language.base { Cell, NodeKey, ShortHash, TiedNode, in_text_order }
 
 section what_someone_confirmed
 
@@ -9,7 +10,7 @@ pub record TiedItem { node: NodeKey, file: FileAt, item: Cell }
   pub op `of`(tie: Tie) → TiedItem? = (
     match (tie.node_link(), code_at(tie.key), tie.key.item)
     | ((@node, @link), @at, @item) when (
-      at ≠ none ∧ item ≠ none ∧ link.key.role ≠ role_verifies
+      at ≠ none ∧ item ≠ none ∧ link.kind ≠ role_verifies
     ) → TiedItem { node, file = at.file, item }
     | _ → none
   )
@@ -28,10 +29,13 @@ pub opaque record ConfirmedTable { rows: Confirmed }
     match self
     | Result.ok { @value } → reads_as(raw, value)
     | Result.err { @error } → (
-      error.why ≠ Unread.row ∧ (∀ table ∈ ConfirmedTable · ¬ reads_as(raw, table))
+      error.why = Unread.confirmed ∧ (∀ table ∈ ConfirmedTable · ¬ reads_as(raw, table))
     )
   )
-  pub op print(self) → text = text_of_cells(confirmed_header, confirmed_lines(self))
+  pub op print(self) → text = text_of(
+    confirmed_header,
+    flatten(each line ∈ confirmed_lines(self) · ["", line])
+  )
   pub op get(self, tied: TiedItem) → ShortHash? = lookup(self.rows, ConfirmedOf.tied_item { tied })
   pub op looked(self, node: NodeKey) → ShortHash? = lookup(
     self.rows,
@@ -119,6 +123,17 @@ fn confirmed_merged(
   )
 )
 
+rule r_what_is_kept_is_the_same_from_either_side must then (
+  ∀ base, ours, theirs ∈ Confirmed
+  · (
+    ∀ subject ∈ ConfirmedOf
+    · (
+      lookup(confirmed_merged(base, ours, theirs), subject)
+      = lookup(confirmed_merged(base, theirs, ours), subject)
+    )
+  )
+)
+
 section the_confirmed_file
 
 const confirmed_header: text = "# fair-confirmed 1"
@@ -129,6 +144,12 @@ store.file confirmed_file {
   format = rows,
   version = 1
 }
+
+rule r_the_confirmed_header_says_the_version must then (
+  match confirmed_file.version
+  | none → false
+  | @v → confirmed_header = "# fair-confirmed " ++ strings.decimal(v)
+)
 
 fn confirmed_cells(subject: ConfirmedOf, hash: ShortHash) → list[text] = (
   match subject
@@ -141,17 +162,22 @@ fn confirmed_cells(subject: ConfirmedOf, hash: ShortHash) → list[text] = (
   ]
 )
 
-fn confirmed_lines(table: ConfirmedTable) → list[list[text]] ∈ list[list[text]] where (
-  sets.distinct(self)
-  ∧ sets.set_of(self) = (each row ∈ sets.entries(table.rows) · confirmed_cells(row.0, row.1))
+fn confirmed_lines(table: ConfirmedTable) → list[text] = (
+  in_text_order(lines_where(table.rows, true)) ++ in_text_order(lines_where(table.rows, false))
+)
+
+fn lines_where(rows: Confirmed, of_items: bool) → set[text] = (
+  each row ∈ sets.entries(rows)
+  where (row.0 is tied_item) = of_items
+  · line_of(confirmed_cells(row.0, row.1))
 )
 
 fn reads_as(raw: text, table: ConfirmedTable) → bool = (
-  match cells_in(raw)
+  match lines_in(raw)
   | [] → table.rows = {}
-  | [@header, ...@rows] → (
-    header = [confirmed_header]
-    ∧ sets.distinct(rows)
-    ∧ sets.set_of(rows) = sets.set_of(confirmed_lines(table))
+  | [@header, ...@lines] → (
+    header = confirmed_header
+    ∧ sets.distinct(lines)
+    ∧ sets.set_of(lines) = sets.set_of(confirmed_lines(table))
   )
 )

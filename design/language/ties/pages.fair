@@ -1,7 +1,7 @@
 # fair
 use std.sets
 use std.strings
-use language.base { Cell, InDeliverable, NodeKey, NonNeg, RepoPath, closest, is_plain_steps }
+use language.base { Cell, InDeliverable, NodeKey, RepoPath, closest, is_plain_steps }
 use language.base { is_valid_cell }
 
 section a_place_on_a_page
@@ -14,6 +14,15 @@ pub enum DocPlace = heading { heading: Cell } | file_heading { file: InDeliverab
       is_plain_steps(file) ∧ is_valid_cell(trim(heading))
     ) → DocPlace.file_heading {
       file = InDeliverable { path = RepoPath { steps = file } },
+      heading = Cell { text = trim(heading) }
+    }
+    | _ → none
+  )
+  pub op new(is_folder: bool, file: text, heading: text) → DocPlace? = (
+    match (is_valid_cell(trim(heading)), is_folder, is_plain_steps(trim(file)))
+    | (true, false, _) → DocPlace.heading { heading = Cell { text = trim(heading) } }
+    | (true, true, true) → DocPlace.file_heading {
+      file = InDeliverable { path = RepoPath { steps = trim(file) } },
       heading = Cell { text = trim(heading) }
     }
     | _ → none
@@ -80,24 +89,16 @@ section a_heading_that_was_reworded
 
 pub const heading_follow_rule: text = "starts with the old heading, or changes at most a third of it"
 
-fn heading_now(pages: set[(NodeKey, Cell)], headings: list[Cell]?, was: Cell) → Cell ∈ Cell where (
+fn heading_now(pages: set[(NodeKey, Cell)], headings: list[Cell]?, was: Cell) → Cell = (
   match headings
-  | none → self = was
+  | none → was
   | @written → (
-    is_heir(pages, written, was, self)
-    ∨ (self = was ∧ (∀ heir ∈ written · ¬ is_heir(pages, written, was, heir)))
-  )
-)
-
-fn is_heir(pages: set[(NodeKey, Cell)], written: list[Cell], was: Cell, heir: Cell) → bool = (
-  was ∉ written
-  ∧ heir ∈ new_headings(pages, written)
-  ∧ (
-    ∀ head ∈ new_headings(pages, written)
-    · is_near(was, new_headings(pages, written), head) ⇔ head = heir
-  )
-  ∧ (
-    ∀ at ∈ pages · at.1 = was ∨ at.1 ∈ written ∨ ¬ is_near(at.1, new_headings(pages, written), heir)
+    match (was ∈ written, near_ones(was, new_headings(pages, written)))
+    | (false, [@heir]) when (
+      ∀ at ∈ pages
+      · at.1 = was ∨ at.1 ∈ written ∨ heir ∉ near_ones(at.1, new_headings(pages, written))
+    ) → heir
+    | _ → was
   )
 )
 
@@ -105,8 +106,8 @@ fn new_headings(pages: set[(NodeKey, Cell)], written: list[Cell]) → list[Cell]
   each head ∈ written · match (∃ at ∈ pages · at.1 = head) | true → [] | false → [head]
 )
 
-fn is_near(was: Cell, free: list[Cell], head: Cell) → bool = (
+fn near_ones(was: Cell, free: list[Cell]) → list[Cell] = (
   match closest(strings.chars(was.text), each other ∈ free · strings.chars(other.text))
-  | [] → starts_with(head.text, was.text)
-  | @near → (∃ at ∈ near · nth(free, at) = head)
+  | [] → (each head ∈ free where starts_with(head.text, was.text) · head)
+  | @near → flatten(each at ∈ near · match nth(free, at) | none → [] | @head → [head])
 )

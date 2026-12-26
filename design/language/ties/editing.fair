@@ -1,0 +1,142 @@
+# fair
+use std.cost
+use std.sets
+use language.base { Cell, Failure, NodeKey, ShortHash }
+
+section an_edit_at_a_revision
+
+pub opaque record TiesEditing { revision: TiedParts, now: Rows }
+  via cost.table
+  provides TieRows
+    op rows = ties_in(this.now)
+    op of_node = links_of(this.now, input)
+    op pages_of = pages_in(sets.keys(this.now), input)
+  pub op `over`(revision: TiedParts) → TiesEditing = TiesEditing {
+    revision,
+    now = revision.table.entries
+  }
+  pub op tie(self, tie: Tie) → Result[Fallen?, Failure] writes self.now
+    rule r_a_tie_that_stands_is_put must then (
+      result = tie_stands(self.revision, tie.key) ∧ self.now' = put_if(result, self.now, tie)
+    )
+  pub op tie_ahead(self, tie: Tie) → Result[Fallen?, Failure] writes self.now
+    rule r_a_tie_ahead_of_its_code_is_put must then (
+      result = stands_ahead(self.revision, tie.key) ∧ self.now' = put_if(result, self.now, tie)
+    )
+  pub op untie(self, tie: Tie) → bool writes self.now
+    rule r_the_row_of_the_key_goes must then (
+      result = (tie.key ∈ sets.keys(self.now)) ∧ self.now' = laid(self.now, {}, { tie.key })
+    )
+  pub op move_rows(self, moves: Moves) → Failure? writes self.now
+    via cost.uses { n = length(sets.keys(self.now)) + length(moves.moved) }
+    via cost.budget { all = true }
+    rule r_every_move_that_may_is_made must then (
+      match result
+      | none → (
+        failures_of(self.revision, moves_open(self.now, moves.moved)) = {}
+        ∧ self.now' = rows_moved(self.revision, self.now, moves.moved)
+      )
+      | @failure → (
+        self.now' = self.now
+        ∧ failure ∈ failures_of(self.revision, moves_open(self.now, moves.moved))
+      )
+    )
+  pub op restamp(self, agreed: map[NodeKey, ShortHash]) → Result[bool, Failure] writes self.now
+    via cost.uses { n = length(sets.keys(self.now)) + length(sets.keys(self.revision.nodes)) }
+    via cost.budget { all = true }
+    rule r_a_look_counts_again_where_it_was_made_again must then (
+      match result
+      | Result.err { @error } → (
+        self.now' = self.now ∧ error ∈ failures_of(self.revision, stamped_keys(self.now))
+      )
+      | Result.ok { value = @moved } → (
+        failures_of(self.revision, stamped_keys(self.now)) = {}
+        ∧ moved = (self.now' ≠ self.now)
+        ∧ self.now' = rows_stamped(self.revision, self.now, agreed)
+      )
+    )
+  pub op restamp_same(self, was: map[NodeKey, ShortHash]) → bool writes self.now
+    via cost.uses { n = length(sets.keys(self.now)) + length(sets.keys(self.revision.nodes)) }
+    via cost.budget { all = true }
+    rule r_a_look_goes_along_with_its_node must then (
+      result = (self.now' ≠ self.now)
+      ∧ self.now' = stamps_moved_along(self.revision.nodes, was, self.now)
+    )
+  pub op place_pages(
+    self,
+    page: NodeKey,
+    pages: list[(NodeKey, Cell)],
+    headings: list[Cell]?
+  ) → bool writes self.now
+    rule r_the_rows_of_a_page_are_the_ones_given must then (
+      result = (self.now' ≠ self.now)
+      ∧ self.now' = pages_placed(self.now, page, sets.set_of(pages), headings)
+    )
+  pub op table(self) → TiesTable? = (
+    match self.now = self.revision.table.entries
+    | true → none
+    | false → TiesTable { entries = self.now, unread = self.revision.table.unread }
+  )
+
+fn put_if(stands: Result[Fallen?, Failure], rows: Rows, tie: Tie) → Rows = (
+  match stands
+  | Result.ok { value = none } → laid(
+    rows,
+    { tie.key: said_at(tie.key, tie.said, lookup(rows, tie.key)) },
+    { tie.key }
+  )
+  | _ → rows
+)
+
+fn said_at(key: TieKey, said: Said, from: Held[Said, Stamp?]?) → Held[Said, Stamp?] = Held {
+  tie = said,
+  stamp = match from | @held when held ≠ none ∧ is_stamped(key) → held.stamp | _ → none
+}
+
+section a_move
+
+record MovedRow { was: Tie, now: Tie }
+
+pub opaque record Moves { moved: list[MovedRow], pub asked: list[Tie] }
+  pub op empty() → Moves = Moves { moved = [], asked = [] }
+  pub op has_moved(self) → bool = self.moved ≠ []
+  pub op moved_pairs(self) → list[(Tie, Tie)] = each move ∈ self.moved · (move.was, move.now)
+
+fn says_other(rows: Rows, tie: Tie) → bool = (
+  match lookup(rows, tie.key)
+  | none → false
+  | @held → tie.said.reason ≠ none ∧ tie.said.reason ≠ held.tie.reason
+)
+
+fn is_open(rows: Rows, move: MovedRow) → bool = (
+  move.was ∈ ties_in(rows) ∧ ¬ says_other(rows, move.now)
+)
+
+fn moves_open(rows: Rows, moves: list[MovedRow]) → set[TieKey] = (
+  each move ∈ sets.set_of(moves) where is_open(rows, move) · move.now.key
+)
+
+fn rows_moved(parts: TiedParts, rows: Rows, moves: list[MovedRow]) → Rows ∈ Rows where (
+  ∀ key ∈ TieKey
+  · (
+    lookup(self, key)
+    = row_after(
+      rows,
+      each move ∈ moves
+      where is_open(rows, move) ∧ ¬ (stands(parts, move.now.key) is fallen)
+      · move,
+      key
+    )
+  )
+)
+
+fn row_after(rows: Rows, moves: list[MovedRow], key: TieKey) → Held[Said, Stamp?]? = (
+  match (lookup(rows, key), ∃ move ∈ moves · move.was.key = key, moves_to(moves, key))
+  | (@held, false, _) when held ≠ none → held
+  | (_, _, [@move, etc]) → said_at(key, move.now.said, lookup(rows, move.was.key))
+  | _ → none
+)
+
+fn moves_to(moves: list[MovedRow], key: TieKey) → list[MovedRow] = (
+  each move ∈ moves where move.now.key = key · move
+)

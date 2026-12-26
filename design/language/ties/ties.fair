@@ -2,11 +2,11 @@
 via deliver.code { path = "../crates/code/fair-ties", adopted = true, lang = rust }
 use std.cost
 use std.sets
-use std.store
-use language.base { Cell, Failure, InDeliverable, NodeKey, Rename, RepoDir, RepoPath, RowKey }
-use language.base { ShortHash, StatedFinding, TiedNode, Word, is_plain_steps }
-use language.code { CodeFiles, ItemKey, ReadFile, ReadItem, Symbol }
-use language.looks { Look, node_moved_on }
+
+use language.base { Cell, InDeliverable, NodeKey, RepoDir, RepoPath, RowKey }
+use language.base { ShortHash, Word, is_plain_steps }
+
+use language.looks { Look }
 
 section a_tie
 
@@ -74,15 +74,17 @@ fn code_at(key: TieKey) → CodeAt? = (
 pub enum Recorder = host | worker
 record Said { by: Recorder, reason: Cell? }
 
-pub opaque record Link { key: TieKey }
-  pub op role(self) → TieRole = self.key.role
-  pub op holds_node(self) → bool = self.key.role ∈ { role_carries, role_places }
+pub opaque record Link { kind: TieRole, target: (NodeKey, Place?)?, item: Cell? }
+  pub op role(self) → TieRole = self.kind
+  pub op holds_node(self) → bool = self.kind ∈ { role_carries, role_places }
+
+fn link_of(key: TieKey) → Link = Link { kind = key.role, target = key.target, item = key.item }
 
 pub opaque record LinkFault {}
 
 pub opaque record Tie { key: TieKey, said: Said }
   provides Word
-    op word = row_word(this, none)
+    op word = line_of(row_cells(this.key, Held { tie = this.said, stamp = none }))
   pub op `of`(
     node: NodeKey?,
     role: TieRole,
@@ -118,7 +120,7 @@ pub opaque record Tie { key: TieKey, said: Said }
   pub op file(self) → FileAt? = match code_at(self.key) | none → none | @at → at.file
   pub op item(self) → Cell? = self.key.item
   pub op node_link(self) → (NodeKey, Link)? = (
-    match self.key.node | none → none | @node → (node, Link { key = self.key })
+    match self.key.node | none → none | @node → (node, link_of(self.key))
   )
   pub op node_code_at(self, file: InDeliverable) → (NodeKey, Cell?)? = (
     match (self.key.node, self.key.role.inner, self.file())
@@ -131,7 +133,10 @@ pub opaque record Tie { key: TieKey, said: Said }
   pub op is_of(self, deliverable: NodeKey) → bool = (
     match self.key.target | none → false | (@owner, _) → owner = deliverable
   )
-  pub op row_key(self) → RowKey = RowKey { text = link_word(self.key), has_newline = false }
+  pub op row_key(self) → RowKey = RowKey {
+    text = line_of(link_cells(self.key)),
+    has_newline = false
+  }
   pub op recorder(self) → Recorder = self.said.by
   pub op reason(self) → Cell? = self.said.reason
   pub op test_reason(self) → TestReason? = (
@@ -154,7 +159,7 @@ section the_table
 
 pub opaque record Stamp { look: Look[ShortHash, ShortHash] }
   provides Word
-    op word = this.look.node.hex ++ "." ++ this.look.code.hex
+    op word = stamp_word(this)
 
 type Rows = map[TieKey, Held[Said, Stamp?]]
 
@@ -175,7 +180,7 @@ pub interface TieRows
   op pages_of(NodeKey) → set[(NodeKey, Cell)]
 
 fn links_of(rows: Rows, node: NodeKey) → set[(Tie, Link)] = (
-  each tie ∈ ties_in(rows) where tie.key.node = node · (tie, Link { key = tie.key })
+  each tie ∈ ties_in(rows) where tie.key.node = node · (tie, link_of(tie.key))
 )
 
 pub opaque record TiesTable { entries: Rows, unread: list[UnreadRow] }
@@ -224,10 +229,10 @@ section an_edit
 
 pub opaque record TiesEdit { was: Rows, now: Rows }
   pub op new() → TiesEdit = TiesEdit { was = {}, now = {} }
-  pub op between(prior: TiesTable, after: TiesTable) → TiesEdit = TiesEdit {
-    was = prior.entries,
-    now = after.entries
-  }
+  pub op between(prior: TiesTable, after: TiesTable) → TiesEdit = only_changed(
+    prior.entries,
+    after.entries
+  )
   pub op is_empty(self) → bool = self.was = self.now
   pub op removed(self) → set[Tie] = (
     each tie ∈ ties_in(self.was) where tie.key ∉ sets.keys(self.now) · tie
@@ -238,154 +243,20 @@ pub opaque record TiesEdit { was: Rows, now: Rows }
     each tie ∈ self.rows() · match tie.key.node | none → {} | @node → { node }
   )
     via restrict { callers = { "hosting.layers.host_layer_model" } }
-  pub op within(self, keep: set[Tie]) → TiesEdit = TiesEdit {
-    was = self.was,
-    now = laid(
-      self.was,
-      self.now,
-      each tie ∈ keep where tie ∈ ties_in(self.now) ∪ self.removed() · tie.key
-    )
-  }
+  pub op within(self, keep: set[Tie]) → TiesEdit = cut_to(
+    self,
+    each tie ∈ keep where tie ∈ ties_in(self.now) ∪ self.removed() · tie.key
+  )
     via restrict { callers = { "hosting.layers.host_layer_model" } }
 
-pub opaque record TiesEditing { revision: TiedParts, now: Rows }
-  via cost.table
-  provides TieRows
-    op rows = ties_in(this.now)
-    op of_node = links_of(this.now, input)
-    op pages_of = pages_in(sets.keys(this.now), input)
-  pub op `over`(revision: TiedParts) → TiesEditing = TiesEditing {
-    revision,
-    now = revision.table.entries
-  }
-  pub op tie(self, tie: Tie) → Result[Fallen?, Failure] writes self.now
-    rule r_a_tie_that_stands_is_put must then (
-      result = tie_stands(self.revision, tie.key) ∧ self.now' = put_if(result, self.now, tie)
-    )
-  pub op tie_ahead(self, tie: Tie) → Result[Fallen?, Failure] writes self.now
-    rule r_a_tie_ahead_of_its_code_is_put must then (
-      result = stands_ahead(self.revision, tie.key) ∧ self.now' = put_if(result, self.now, tie)
-    )
-  pub op untie(self, tie: Tie) → bool writes self.now
-    rule r_the_row_of_the_key_goes must then (
-      result = (tie.key ∈ sets.keys(self.now)) ∧ self.now' = laid(self.now, {}, { tie.key })
-    )
-  pub op move_rows(self, moves: Moves) → Failure? writes self.now
-    via cost.uses { n = length(sets.keys(self.now)) + length(moves.moved) }
-    via cost.budget { all = true }
-    rule r_every_move_that_may_is_made must then (
-      match result
-      | none → (
-        failures_of(self.revision, moves_open(self.now, moves.moved)) = {}
-        ∧ self.now' = rows_moved(self.revision, self.now, moves.moved)
-      )
-      | @failure → (
-        self.now' = self.now
-        ∧ failure ∈ failures_of(self.revision, moves_open(self.now, moves.moved))
-      )
-    )
-  pub op restamp(self, agreed: map[NodeKey, ShortHash]) → Result[bool, Failure] writes self.now
-    via cost.uses { n = length(sets.keys(self.now)) + length(sets.keys(self.revision.nodes)) }
-    via cost.budget { all = true }
-    rule r_a_look_counts_again_where_it_was_made_again must then (
-      match result
-      | Result.err { @error } → (
-        self.now' = self.now ∧ error ∈ failures_of(self.revision, stamped_keys(self.now))
-      )
-      | Result.ok { value = @moved } → (
-        failures_of(self.revision, stamped_keys(self.now)) = {}
-        ∧ moved = (self.now' ≠ self.now)
-        ∧ self.now' = rows_stamped(self.revision, self.now, agreed)
-      )
-    )
-  pub op restamp_same(self, was: map[NodeKey, ShortHash]) → bool writes self.now
-    via cost.uses { n = length(sets.keys(self.now)) + length(sets.keys(self.revision.nodes)) }
-    via cost.budget { all = true }
-    rule r_a_look_goes_along_with_its_node must then (
-      result = (self.now' ≠ self.now)
-      ∧ self.now' = stamps_moved_along(self.revision.nodes, was, self.now)
-    )
-  pub op place_pages(
-    self,
-    page: NodeKey,
-    pages: list[(NodeKey, Cell)],
-    headings: list[Cell]?
-  ) → bool writes self.now
-    rule r_the_rows_of_a_page_are_the_ones_given must then (
-      result = (self.now' ≠ self.now)
-      ∧ self.now' = pages_placed(self.now, page, sets.set_of(pages), headings)
-    )
-  pub op table(self) → TiesTable? = (
-    match self.now = self.revision.table.entries
-    | true → none
-    | false → TiesTable { entries = self.now, unread = self.revision.table.unread }
-  )
-
-fn put_if(stands: Result[Fallen?, Failure], rows: Rows, tie: Tie) → Rows = (
-  match stands
-  | Result.ok { value = none } → laid(
-    rows,
-    { tie.key: said_at(tie.key, tie.said, lookup(rows, tie.key)) },
-    { tie.key }
-  )
-  | _ → rows
-)
-
-fn said_at(key: TieKey, said: Said, from: Held[Said, Stamp?]?) → Held[Said, Stamp?] = Held {
-  tie = said,
-  stamp = match from | @held when held ≠ none ∧ is_stamped(key) → held.stamp | _ → none
+fn cut_to(edit: TiesEdit, keys: set[TieKey]) → TiesEdit = TiesEdit {
+  was = laid({}, edit.was, keys),
+  now = laid({}, edit.now, keys)
 }
-  rule r_a_tie_makes_no_look must then (
-    result.stamp = none ∨ (from ≠ none ∧ result.stamp = from.stamp)
-  )
 
-section a_move
-
-record MovedRow { was: Tie, now: Tie }
-
-pub opaque record Moves { moved: list[MovedRow], pub asked: list[Tie] }
-  pub op empty() → Moves = Moves { moved = [], asked = [] }
-  pub op has_moved(self) → bool = self.moved ≠ []
-  pub op moved_pairs(self) → list[(Tie, Tie)] = each move ∈ self.moved · (move.was, move.now)
-
-fn says_other(rows: Rows, tie: Tie) → bool = (
-  match lookup(rows, tie.key)
-  | none → false
-  | @held → tie.said.reason ≠ none ∧ tie.said.reason ≠ held.tie.reason
-)
-
-fn is_open(rows: Rows, move: MovedRow) → bool = (
-  move.was ∈ ties_in(rows) ∧ ¬ says_other(rows, move.now)
-)
-
-fn moves_open(rows: Rows, moves: list[MovedRow]) → set[TieKey] = (
-  each move ∈ sets.set_of(moves) where is_open(rows, move) · move.now.key
-)
-
-fn rows_moved(parts: TiedParts, rows: Rows, moves: list[MovedRow]) → Rows ∈ Rows where (
-  ∀ key ∈ TieKey
-  · (
-    lookup(self, key)
-    = row_after(
-      rows,
-      each move ∈ moves
-      where is_open(rows, move) ∧ ¬ (stands(parts, move.now.key) is fallen)
-      · move,
-      key
-    )
-  )
-)
-
-fn row_after(rows: Rows, moves: list[MovedRow], key: TieKey) → Held[Said, Stamp?]? = (
-  match (lookup(rows, key), ∃ move ∈ moves · move.was.key = key, moves_to(moves, key))
-  | (@held, false, _) when held ≠ none → held
-  | (_, _, [@move, etc]) → said_at(key, move.now.said, lookup(rows, move.was.key))
-  | _ → none
-)
-  rule r_a_move_arrives must then (∃ move ∈ moves · move.now.key = key) ⇒ result ≠ none
-
-fn moves_to(moves: list[MovedRow], key: TieKey) → list[MovedRow] = (
-  each move ∈ moves where move.now.key = key · move
+fn only_changed(was: Rows, now: Rows) → TiesEdit = cut_to(
+  TiesEdit { was, now },
+  each key ∈ sets.keys(was) ∪ sets.keys(now) where lookup(was, key) ≠ lookup(now, key) · key
 )
 
 section what_a_check_says

@@ -3,7 +3,14 @@ use std.graph
 use std.sets
 use std.strings
 use language.base { NodeKey, ShortHash, TiedNode, in_text_order, text_hash }
-use language.looks { Look, code_moved_on, moved_along, node_moved_on, waits_as_a_changed_test }
+use language.looks {
+  Look,
+  code_moved_on,
+  is_current,
+  moved_along,
+  node_moved_on,
+  waits_as_a_changed_test
+}
 
 section what_a_node_says
 
@@ -59,6 +66,22 @@ fn stamp_now(parts: TiedParts, rows: Rows, key: TieKey) → Stamp? = (
   match (fold_at(parts.nodes, rows, key), hash_of(stands(parts, key)))
   | (@node, @code) when node ≠ none ∧ code ≠ none → Stamp { look = Look { node, code } }
   | _ → none
+)
+
+rule r_what_is_stamped_now_is_current must then (
+  ∀ parts ∈ TiedParts
+  · (
+    ∀ key ∈ sets.keys(parts.table.entries)
+    · (
+      match stamp_now(parts, parts.table.entries, key)
+      | none → true
+      | @now → is_current(
+        look_of(now),
+        fold_at(parts.nodes, parts.table.entries, key),
+        hash_of(stands(parts, key))
+      )
+    )
+  )
 )
 
 fn rows_beside(parts: TiedParts, rows: Rows, node: NodeKey?) → set[(TieKey, Held[Said, Stamp?])] = (
@@ -120,13 +143,6 @@ fn stamped_again(parts: TiedParts, rows: Rows, agreed: map[NodeKey, ShortHash], 
   ) → Held { tie = held.tie, stamp = now }
   | (@held, _) → held
 )
-  rule r_a_restamp_is_the_look_of_now_or_none_new must then (
-    match (result, lookup(rows, key))
-    | (@now, @was) when now ≠ none ∧ was ≠ none → (
-      now.tie = was.tie ∧ now.stamp ∈ { was.stamp, stamp_now(parts, rows, key) }
-    )
-    | (@now, @was) → now = none ∧ was = none
-  )
 
 fn stamps_moved_along(
   nodes: map[NodeKey, TiedNode],
