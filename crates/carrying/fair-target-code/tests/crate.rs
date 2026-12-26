@@ -7192,43 +7192,56 @@ fn bp7_ratchet_enforces_prod_allows_and_reasoned_expects() {
     );
 }
 
-#[test]
-fn bp7_ratchet_enforces_scattered_inherent_impls_across_module_tree() {
-    let opening = opening();
+// What the bodies refuse of a module that a task changes from `before` to `after`, either written
+// fresh or kept to what its change edited.
+fn module_refusals(
+    opening: &Opening,
+    (before, after): (&fair_os::Scratch, &fair_os::Scratch),
+    fresh: bool,
+    (unit, path): (&str, &str),
+) -> Vec<String> {
     let in_use = InUse::new(Code.kinds(), Code.derived(), &[], &[]).expect("kinds");
-    let dir = scattered_impls_fixture(&opening);
-    let bodies_layer = in_use
+    let bodies = in_use
         .layers()
         .find(|one| one.name().name().as_str() == "bodies")
         .expect("bodies");
-    let check_module = |dir: &fair_os::Scratch, unit_str: &str, changed_path: &str| {
-        let read = folder(dir, &opening);
-        let revision = in_use.read(read.at().expect("reads"));
-        let stage = revision.of_layer(bodies_layer).next().expect("bodies");
-        let at = revision.at();
-        let u: UnitKey = unit_str.parse().expect("unit");
-        let owned = [u];
-        let why = [fair_layer::TaskWhy::Found];
-        let mut facts = TaskFacts::made((&owned[..], Direction::Carry));
-        facts.stale = &owned[..];
-        facts.why = &why;
-        let cset = BTreeSet::from([changed_path.parse::<RepoPath>().expect("path")]);
-        let mut rows = at.editing();
-        stage
-            .accept(
-                &facts,
-                at.design(),
-                at.files(),
-                ChangedFiles::new(at.files(), &cset),
-                &Submitted::default(),
-                &mut rows,
-            )
-            .expect("accept")
-            .refused()
-            .iter()
-            .map(|w| fair_base::Plainly(w).to_string())
-            .collect::<Vec<_>>()
+    let (read, offered) = (folder(before, opening), folder(after, opening));
+    let revision = in_use.read(read.at().expect("reads"));
+    let stage = revision.of_layer(bodies).next().expect("bodies");
+    let at = revision.at();
+    let offered = offered.at().expect("reads").files();
+    let owned = [unit.parse::<UnitKey>().expect("unit")];
+    let why = [fair_layer::TaskWhy::Found];
+    let mut facts = TaskFacts::made((&owned[..], Direction::Carry));
+    facts.stale = &owned[..];
+    facts.why = &why;
+    facts.fresh = fresh;
+    let changed = BTreeSet::from([path.parse::<RepoPath>().expect("path")]);
+    let mut rows = at.editing();
+    stage
+        .accept(
+            &facts,
+            at.design(),
+            offered,
+            ChangedFiles::new(offered, &changed),
+            &Submitted::default(),
+            &mut rows,
+        )
+        .expect("accept")
+        .refused()
+        .iter()
+        .map(|w| fair_base::Plainly(w).to_string())
+        .collect()
+}
+
+#[test]
+fn bp7_ratchet_enforces_scattered_inherent_impls_across_module_tree() {
+    let opening = opening();
+    let dir = scattered_impls_fixture(&opening);
+    let judged = |dirs: (&fair_os::Scratch, &fair_os::Scratch), fresh, unit, path| {
+        module_refusals(&opening, dirs, fresh, (unit, path))
     };
+    let check_module = |dir, unit, path| judged((dir, dir), true, unit, path);
 
     let bar_refused = check_module(&dir, "src/bar.rs", "crates/alpha/src/bar.rs");
     assert!(
@@ -7265,9 +7278,17 @@ fn bp7_ratchet_enforces_scattered_inherent_impls_across_module_tree() {
         );
     }
 
+    let bar = ("src/bar.rs", "crates/alpha/src/bar.rs");
+    let stood = judged((&dir, &dir), false, bar.0, bar.1);
+    assert!(
+        !stood.iter().any(|s| s.contains("scattered inherent")),
+        "a change kept to its nodes may not move an impl that stood: {stood:?}"
+    );
+
     // Clean sibling (only trait impl + #[cfg(test)] inherent impl) passes.
+    let clean = scattered_impls_fixture(&opening);
     put(
-        &dir,
+        &clean,
         "crates/alpha/src/bar.rs",
         "pub struct Bar { pub v: i64 }\n\
          impl std::fmt::Display for Bar {\n\
@@ -7279,10 +7300,15 @@ fn bp7_ratchet_enforces_scattered_inherent_impls_across_module_tree() {
              impl<'a, T> Foo<'a, T> { fn test_only(&self) {} }\n\
          }\n",
     );
-    let bar_clean = check_module(&dir, "src/bar.rs", "crates/alpha/src/bar.rs");
+    let bar_clean = check_module(&clean, bar.0, bar.1);
     assert!(
         !bar_clean.iter().any(|s| s.contains("scattered inherent")),
         "trait impl + #[cfg(test)] inherent impl must be accepted: {bar_clean:?}"
+    );
+    let added = judged((&clean, &dir), false, bar.0, bar.1);
+    assert!(
+        (added.iter()).any(|s| s.contains("scattered inherent `impl Foo`")),
+        "an impl that a kept change adds away from its type must be refused: {added:?}"
     );
 }
 
