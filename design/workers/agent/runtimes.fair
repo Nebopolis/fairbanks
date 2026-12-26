@@ -1,82 +1,61 @@
 # fair
 use std.observed
-use language.base { NonNeg }
+use language.base { NonNeg, Unparsed }
 
 section runtimes_that_start_no_process
 
-fn known(session: SessionId, own: bool) → AgentError? = (
-  match own | true → none | false → unknown_session(session)
+enum Processless = serving | external
+  provides Backend
+    op sessions = Sessions.own(none)
+    op model = none
+    op wake writes this
+      rule wakes_only_a_session_it_named must then answer = known(session, this.names(session))
+    op park writes this
+      rule parks_only_a_session_it_named must then answer = known(session, this.names(session))
+    op retire writes this
+      rule retires_nothing must then answer = none
+    op remove writes this
+      rule removes_nothing must then answer = none
+    op forget writes this
+      rule forgets_nothing must then answer = none
+    op observe = Result.ok { value = [] }
+    op usage = none
+    op why_ended = Result.ok { value = none }
+    op longest_quiet = none
+    op fullest_context = none
+  provides Launcher
+    op launch writes this
+      rule only_the_serving_session_takes_a_launch must then (
+        answer
+        = (
+          match this
+          | serving → Result.ok { value = serving_session() }
+          | external → Result.err {
+            error = AgentError.runtime {
+              why = "external backend does not launch sessions; bind slots through the host protocol"
+            }
+          }
+        )
+      )
+  op names(self, session: SessionId) → bool = (
+    match (self, split_once(session.text, "-"))
+    | (serving, _) → session = serving_session()
+    | (external, ("ext", @n)) → is_hex(n) ∧ length(n) ≤ 16
+    | _ → false
+  )
+
+pub fn serving_session → SessionId ∈ SessionId where self.text = "serving-0"
+
+pub fn external_session(seq: NonNeg) → SessionId ∈ SessionId where (
+  self.text = "ext-" ++ hex_digits(seq)
 )
-
-pub record ServingBackend {}
-  provides Backend
-    op sessions = Sessions.own(none)
-    op model = none
-    op wake writes this
-      rule serving_wakes_its_own_session_alone must then (
-        answer = known(session, session = ServingBackend.session())
-      )
-    op park writes this
-      rule serving_parks_its_own_session_alone must then (
-        answer = known(session, session = ServingBackend.session())
-      )
-    op observe = Result.ok { value = [] }
-    op longest_quiet = none
-    op fullest_context = none
-    op too_full = false
-    op retire writes this
-      rule serving_retires_nothing must then answer = none
-    op remove writes this
-      rule serving_removes_nothing must then answer = none
-    op forget writes this
-      rule serving_forgets_nothing must then answer = none
-    op usage = none
-    op why_ended = Result.ok { value = none }
-  provides Launcher
-    op launch writes this
-      rule serving_launch_is_the_serving_session must then (
-        answer = Result.ok { value = ServingBackend.session() }
-      )
-  pub op session() → SessionId ∈ SessionId where self.text = "serving-0"
-
-pub record ExternalBackend {}
-  provides Backend
-    op sessions = Sessions.own(none)
-    op model = none
-    op wake writes this
-      rule external_wakes_only_a_session_it_named must then (
-        answer = known(session, ExternalBackend.names(session))
-      )
-    op park writes this
-      rule external_parks_only_a_session_it_named must then (
-        answer = known(session, ExternalBackend.names(session))
-      )
-    op observe = Result.ok { value = [] }
-    op longest_quiet = none
-    op fullest_context = none
-    op too_full = false
-    op retire writes this
-      rule external_retires_nothing must then answer = none
-    op remove writes this
-      rule external_removes_nothing must then answer = none
-    op forget writes this
-      rule external_forgets_nothing must then answer = none
-    op usage = none
-    op why_ended = Result.ok { value = none }
-  provides Launcher
-    op launch writes this
-      rule external_never_launches must then (
-        match answer | Result.err { @error } → error.refusal is runtime | _ → false
-      )
-  op names(session: SessionId) → bool ∈ bool where self ⇒ starts_with(session.text, "ext-")
-  pub op session(seq: NonNeg) → SessionId ∈ SessionId where self.text = "ext-" ++ hex_digits(seq)
 
 section a_worker_named_by_its_environment
 
 component process_environment
   via observed.outside
 
-fn env_var(name: text) → text? ∈ text?
+fn env_var(name: text) → Result[text?, Unparsed] ∈ Result[text?, Unparsed]
   via observed.observed { of = process_environment }
 
 pub const SESSION_ID_ENV: text = "FAIR_AGENT_SESSION_ID"
@@ -92,18 +71,12 @@ pub opaque record EnvSessionSide {
     op name = this.launched_as
     op is_worker_only = true
     op report = Result.err {
-      error = AgentError {
-        refusal = Refusal.invalid {
-          given = Invalid.hook { why = "env-bound sessions do not handle runtime hooks" }
-        }
-      }
+      error = AgentError.invalid { why = "env-bound sessions do not handle runtime hooks" }
     }
     op answered = Answered {}
     op deliver writes printed
       rule env_delivers_on_standard_output must then (
-        match answer
-        | none → printed' = printed ++ [line ++ "\n"]
-        | @error → error.refusal is runtime
+        match answer | none → printed' = printed ++ [line ++ "\n"] | @error → error is runtime
       )
     op hold_feed = none
   pub op from_env() → Result[EnvSessionSide?, AgentError] = env_side(
@@ -115,24 +88,26 @@ pub opaque record EnvSessionSide {
     launched_as = name
   }
 
-fn env_side(id: text?, name: text?) → Result[EnvSessionSide?, AgentError]
-  | none, _ → Result.ok { value = none }
-  | @i ∈ text, _ when ¬ reads_as_id(i) → Result.err { error = unread_variable(SESSION_ID_ENV) }
-  | _, @n ∈ text when ¬ reads_as_name(n) → Result.err { error = unread_variable(SESSION_NAME_ENV) }
-  | @i ∈ text, none → Result.ok {
-    value = EnvSessionSide { bound = SessionId { text = i }, launched_as = none }
+fn env_side(id: Result[text?, Unparsed], name: Result[text?, Unparsed]) → Result[
+  EnvSessionSide?,
+  AgentError
+]
+  | Result.ok { value = none }, _ → Result.ok { value = none }
+  | Result.err { etc }, _ → Result.err { error = unread_variable(SESSION_ID_ENV) }
+  | Result.ok { value = @i ∈ text }, _ when ¬ reads_as_id(i) → Result.err {
+    error = unread_variable(SESSION_ID_ENV)
   }
-  | @i ∈ text, @n ∈ text → Result.ok {
-    value = EnvSessionSide {
-      bound = SessionId { text = i },
-      launched_as = SessionName { text = n }
-    }
+  | _, Result.err { etc } → Result.err { error = unread_variable(SESSION_NAME_ENV) }
+  | _, Result.ok { value = @n ∈ text } when ¬ is_name_text(n) → Result.err {
+    error = unread_variable(SESSION_NAME_ENV)
   }
-  rule no_id_is_no_worker must then result = Result.ok { value = none } ⇔ id = none
-  rule a_misspelled_worker_is_refused must then (
-    result is err ⇔ id ≠ none ∧ (¬ reads_as_id(id) ∨ (name ≠ none ∧ ¬ reads_as_name(name)))
-  )
+  | Result.ok { value = @i ∈ text }, Result.ok { value = none } → Result.ok {
+    value = EnvSessionSide.new(SessionId { text = i }, none)
+  }
+  | Result.ok { value = @i ∈ text }, Result.ok { value = @n ∈ text } → Result.ok {
+    value = EnvSessionSide.new(SessionId { text = i }, SessionName { text = n })
+  }
 
 fn unread_variable(name: text) → AgentError ∈ AgentError where (
-  match self.refusal | Refusal.setup { @why } → starts_with(why, name ++ ": ") | _ → false
+  match self | AgentError.setup { @why } → starts_with(why, name ++ ": ") | _ → false
 )
