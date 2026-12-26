@@ -7,6 +7,8 @@
 mod design;
 /// What a command fails with.
 mod error;
+/// Where the checks of the designs it reads are kept.
+mod kept;
 /// The lift of Rust code into a design folder.
 mod lift;
 /// Each command run on the jobs and the plugin.

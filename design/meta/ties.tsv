@@ -224,9 +224,16 @@
 0f5wvemk	x72v04bd:src/app/run.rs	prover_limits	carries	worker	ccbff4af.f9357d9b
 0f7jy4nv	w79wcdya:src/error.rs	<GitError as From<fair_os::OsError>>::from	carries	worker	4a55021b.04985713
 0g5djdmc	mcc138rk:src/plan.rs	Plan::add_downstream_sibling_wakes	carries	worker	38d80756.54594107
+0g5dvegd	x72v04bd:src/app/kept.rs	<LargeDesigns as KeepsChecks>::keep	carries	worker
+0g5dvegd	x72v04bd:src/app/kept.rs	<LargeDesigns as KeepsChecks>::nearest	carries	worker
+0g5dvegd	x72v04bd:src/app/kept.rs	FEWEST_FILES	carries	worker
+0g5dvegd	x72v04bd:src/app/kept.rs	LargeDesigns	carries	worker
+0g5dvegd	x72v04bd:src/app/kept.rs	checks	carries	worker
+0g5dvegd	x72v04bd:src/app/kept.rs	is_large	carries	worker
 0g5dvegd	x72v04bd:src/app/wiring.rs	jobs	carries	worker	6826bfb3.1ece1704
 0g5dvegd	x72v04bd:src/app/wiring.rs	serving_jobs	carries	worker	6826bfb3.8f2f139f
 0g5dvegd	x72v04bd:src/app/wiring.rs	wired	carries	worker	6826bfb3.10d34942
+0g5dvegd	x72v04bd:tests/check.rs	the_check_of_a_large_design_is_kept_and_the_next_finds_the_same	tests	worker
 0gm25ned	2j0w16be:src/host/review.rs	Range	carries	worker	865ac58b.d44513ef
 0hg1r5d0	hbbf71wb:src/markdown.rs	spans	carries	worker	ec8f59c4.95645360
 0hqss7e5	8gcqzn8f:src/look.rs	Carrying::unsettle	carries	worker	55f19369.5b10e317
@@ -4704,6 +4711,7 @@ b640rnm1	2j0w16be:src/host/mod.rs	Testing	carries	worker	a2facb69.12e0003c
 b640rnm1	2j0w16be:src/host/mod.rs	checked	carries	worker	a2facb69.d551b455
 b640rnm1	2j0w16be:src/jobs.rs	Jobs	carries	worker	a2facb69.72260ae5
 b640rnm1	2j0w16be:src/jobs.rs	Jobs::deciding_by	carries	worker	a2facb69.8913b60a
+b640rnm1	2j0w16be:src/jobs.rs	Jobs::keeping_checks	carries	worker
 b640rnm1	2j0w16be:src/jobs.rs	Jobs::new	carries	worker	a2facb69.df15092d
 b640rnm1	2j0w16be:src/jobs.rs	Jobs::opening	carries	worker	a2facb69.a93487cc
 b640rnm1	2j0w16be:src/jobs.rs	Jobs::opening_for	carries	worker	a2facb69.37e41aaa
@@ -10831,6 +10839,7 @@ tad8dbx9	fyqyefp0:src/events.rs	Event::id	carries	worker	4bc7422a.43ecc3c1
 tad8dbx9	fyqyefp0:src/events.rs	Event::new	carries	worker	4bc7422a.3e9c42b5
 taedqs2b	zhes04n6:src/check.rs	Opening::caller	carries	worker	dada53df.11404b2b
 taedqs2b	zhes04n6:src/check.rs	Opening::deciding_by	carries	worker	dada53df.a03fbfa5
+taedqs2b	zhes04n6:src/check.rs	Opening::keeping_checks	carries	worker
 taedqs2b	zhes04n6:src/check.rs	Opening::over	carries	worker	dada53df.88359519
 taedqs2b	zhes04n6:src/check.rs	Opening::std	carries	worker	dada53df.33c7a461
 taedqs2b	zhes04n6:src/lib.rs	Opening	carries	worker	dada53df.a78ff1d7

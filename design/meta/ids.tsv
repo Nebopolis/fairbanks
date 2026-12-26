@@ -243,6 +243,7 @@
 0n21bgvc	section	hosting/layers		work_on_the_design	a2facb69
 0n39czec	record	repository/project		GitMerge	fbe65f16
 0n6jz16r	fn	hosting/layers/code		emptied_files	73a7ec7b
+0nn6f7y4	rule	hosting/changes/tasks		r_a_change_with_nothing_running_has_a_task_to_start	164eadd7
 0nr70jy8	case	hosting/layers/verify/accepted	3h2asehj		cce01e50
 0nw3rk17	record	language/ties		Line	bf81134a
 0nxr2ryy	op	language	zbcp2hba	resolve	80d267ec
@@ -1361,7 +1362,6 @@
 3xee9xvv	fn	hosting/layers/docs		scanned	f088e578
 3xjzgn9v	record	language/base		ShortHash	b67a30b2
 3xmhndmc	enum	service		JobPart	8f0aa646
-3xmw0qm9	rule	hosting/changes/tasks	82kv4zcd	a_change_with_nothing_running_has_a_task_to_start	66a89b8e
 3xr0rzc7	rule	hosting/changes		r_a_link_that_does_not_read_saves_nothing	70ecf762
 3xrpqmza	case	hosting/host	8hxkryap		c0375eed
 3xsn0a22	component	hosting/changes		carrying	47f556ad
@@ -5621,7 +5621,7 @@ g5sbapea	section	hosting/layers		laws_of_words_and_rows	a2facb69
 g5xqnczd	case	hosting/changes	53ckyrz0		42929d40
 g61hkmzv	case	hosting/layers/code	ycbb4amd		42bb6fe7
 g63wqpg2	machine	hosting/host		owner_turn	67ff3a30
-g65856v7	rule	hosting/changes/tasks	md8t5gzy	one_more_wait_closes_no_cycle	0da50eed
+g65856v7	rule	hosting/changes/tasks	md8t5gzy	one_more_wait_closes_no_cycle	6d008b67
 g697dx2t	const			fair_target_docs_test	00c3feeb
 g6aza4p8	transition	command_line	d8xyzjkz		4ec3591a
 g6bgjjwx	op	repository/project	w251vr6z	left_out	bbb04dc8
@@ -6839,6 +6839,7 @@ kqh4eegr	rule	hosting/layers/docs	3vh4zz7t	a_page_that_leaks_or_never_closes_is_
 kqt4mxq2	case	hosting/changes	ez8776nk		88ff8b4a
 kr0qcxpx	const	hosting/changes/tasks		running_a	29aa8ff7
 kr117xzh	machine	surface		session_server	6b811f0e
+kr2bcype	rule	hosting/changes/tasks	82kv4zcd	what_waits_on_nothing_open_is_ready	15d95f25
 kr70b00d	provision	language/ties	yz3sjjj4		f924cfd2
 kr9ekjk8	transition	hosting/changes	v4g3dkk9		061459ca
 kr9sjnj9	section	hosting/changes		task_state	a2facb69
@@ -8558,6 +8559,7 @@ rm3r61bz	case	hosting/changes	ez8776nk		0c676674
 rm492sfy	rule	language/code	t6vxsyrd	a_call_in_the_first_block_is_always_made	da303d79
 rm6jdd2n	rule	surface	06ptjqsn	a_joined_job_that_may_go_on_is_kept	af07fd3e
 rmfaapmq	rule	hosting/changes/tasks	pv633r07	each_was_there	e5148297
+rmn0mkwr	rule	hosting/changes/tasks	82kv4zcd	some_open_task_waits_on_no_other	058fcdb5
 rmqkea55	rule	repository/git	f61kn9jt	a_worktree_another_claim_holds_is_not_removed	ec624916
 rms9b6ts	rule	hosting/project/checks	emnjgzz0	a_program_ends_at_its_own_bound_first	05c0d696
 rmsmg6fa	rule	repository/project	q2sxx242	r_code_that_lost_its_tie_is_lost_until_a_row_answers_it	4ff0468c

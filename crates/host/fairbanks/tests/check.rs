@@ -278,6 +278,46 @@ fn a_design_check_compares_with_no_other_version_of_the_design() {
     assert!(!out.contains("interface"), "{out}");
 }
 
+/// The check of a design of 20 files is kept in the user's cache folder, and the next one, over a changed design too, finds what a check from nothing does. That of 19 files is not kept.
+#[test]
+fn the_check_of_a_large_design_is_kept_and_the_next_finds_the_same() {
+    let design = |files: usize| {
+        let dir = Scratch::new().unwrap();
+        for n in 0..files {
+            let text = format!("# fair\nrule r_{n} must then ∀ a ∈ int · a + {n} ≥ a\n");
+            write(dir.path(), &format!("design/f{n}/f{n}.fair"), &text);
+        }
+        write(dir.path(), "design/project.fair", "# fair 1.0\n");
+        dir
+    };
+    let found = |dir: &Scratch, cache: &Scratch| {
+        let mut run = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+        run.args(["check", "design"]).current_dir(dir.path());
+        run.env("XDG_CACHE_HOME", cache.path());
+        let ran = Processes.wait(Run::new(run, BOUND)).unwrap();
+        (ran.by().verdict(), out_of(&ran))
+    };
+    let kept = |cache: &Scratch| {
+        let checks = cache.path().join("fairbanks/checks");
+        Disk::files_under(&checks, |_| false).is_ok_and(|files| !files.is_empty())
+    };
+
+    let cache = Scratch::new().unwrap();
+    let small = design(18);
+    found(&small, &cache);
+    assert!(!kept(&cache));
+
+    let large = design(19);
+    let first = found(&large, &cache);
+    assert!(kept(&cache), "{first:?}");
+    assert_eq!(found(&large, &cache), first);
+    let broken = "# fair\nrule r_3 must then ∀ a ∈ int · a > 3\n";
+    write(large.path(), "design/f3/f3.fair", broken);
+    let after = found(&large, &cache);
+    assert!(after.1.contains("r_3"), "{after:?}");
+    assert_eq!(after, found(&large, &Scratch::new().unwrap()));
+}
+
 #[test]
 fn check_design_runs_in_a_tooled_worktree_before_start() {
     let dir = Scratch::new().unwrap();

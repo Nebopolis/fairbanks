@@ -58,10 +58,25 @@ fn edges(g: TaskGraph) → set[edge[TaskId]] = sets.union_all(
 fn ready(g: TaskGraph) → set[TaskId] = (
   each n ∈ g.nodes where n.slot = TaskSlot.waiting ∧ n.deps ∩ g.open_ids() = {} · n.id
 )
-  rule a_change_with_nothing_running_has_a_task_to_start must when (
-    acyclic(edges(g)) ∧ g.open_ids() ≠ {} ∧ (∀ n ∈ g.nodes · n.slot ≠ TaskSlot.active)
-  ) then sinks(edges(g), g.open_ids()) ⊆ result ∧ result ≠ {}
+  rule what_waits_on_nothing_open_is_ready must when (
+    ∀ n ∈ g.nodes · n.slot ≠ TaskSlot.active
+  ) then sinks(edges(g), g.open_ids()) ⊆ result
     via holds_by { rules = { edges.each_wait_is_an_edge } }
+  rule some_open_task_waits_on_no_other must when acyclic(edges(g)) ∧ g.open_ids() ≠ {} then (
+    sinks(edges(g), g.open_ids()) ≠ {}
+  )
+    via holds_by { rules = { sinks.has_one } }
+
+rule r_a_change_with_nothing_running_has_a_task_to_start must then (
+  ∀ g ∈ TaskGraph
+  · (
+    acyclic(edges(g)) ∧ g.open_ids() ≠ {} ∧ (∀ n ∈ g.nodes · n.slot ≠ TaskSlot.active)
+    ⇒ ready(g) ≠ {}
+  )
+)
+  via holds_by {
+    rules = { ready.what_waits_on_nothing_open_is_ready, ready.some_open_task_waits_on_no_other }
+  }
 
 fn ready_among(g: TaskGraph, among: set[TaskId]) → set[TaskId] = (
   each n ∈ g.nodes
@@ -117,6 +132,7 @@ fn one_more[T](waits: set[edge[T]], task: T, `on`: T) → set[edge[T]] = (
   | false → with_edge(waits, edge { from = task, to = `on` })
 )
   rule one_more_wait_closes_no_cycle must when acyclic(waits) then acyclic(result)
+    via holds_by { rules = { with_edge.closes_no_cycle } }
 
 fn may_wait(g: TaskGraph, task: TaskId, `on`: TaskId) = (
   ¬ closes_a_cycle(edges(g), task, `on`)
