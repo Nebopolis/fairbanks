@@ -9,8 +9,8 @@ A minimal runnable project for [fairbanks](../../README.md). The design states a
 - `design/items.fair` declares the limits, effects, `item_lifecycle` machine, graded rules, and `next_item` query.
 - `design/world.fair` declares the observed `toolchain` component.
 - `design/meta/ids.tsv` holds each node's key minted by `fairbanks design fmt design`.
-- `verify/traces/todo.jsonl` holds a `# fair-trace 1` trace checked by `fairbanks design verify design --traces verify/traces/todo.jsonl`.
-- `verify/probes/01_cargo_version.toml` probes `cargo --version` (`fairbanks design verify design --probes`).
+- `verify/traces/todo.jsonl` holds a `# fair-trace 1` trace, which `fairbanks check --traces verify/traces/todo.jsonl design` compares with the design.
+- `verify/probes/01_cargo_version.toml` probes `cargo --version` (`fairbanks check --probes design`).
 - `local.toml.example` holds optional machine limits you can copy to `.fairbanks/local.toml`.
 
 ## Walkthrough
@@ -29,13 +29,11 @@ git commit -m "Initial todo design"
 
 ### 2. Run the baseline checks
 
-Before starting a carry job, run the design check, trace verifier, probe runner, and starter crate test check:
+Before starting a carry job, check the design, compare it with the trace and the probe, and run the starter crate's tests:
 
 ```sh
 fairbanks design fmt --check design
-fairbanks check design
-fairbanks design verify design --traces verify/traces/todo.jsonl
-fairbanks design verify design --probes
+fairbanks check --traces verify/traces/todo.jsonl --probes design
 fairbanks check test
 ```
 

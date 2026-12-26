@@ -13,11 +13,11 @@ use fair_mcp::{Carry, Plugin};
 use fair_os::{Disk, Places};
 use fair_project::TableMerge;
 
-use super::design;
+use super::design::{self, Compared};
 use super::error::Error;
 use super::trials;
 use super::wiring::{LocalSessionSide, jobs, plugin, serving_jobs};
-use crate::cli::{Cli, Command, DesignArgs, DesignOp, MergeArgs, MergeOp, VERSION};
+use crate::cli::{Cli, Command, DesignArgs, DesignOp, MergeArgs, MergeOp, OutsideArgs, VERSION};
 
 /// Runs the command the command line names, and gives its exit code.
 pub(crate) fn main() -> ExitCode {
@@ -112,11 +112,12 @@ fn run(command: Command) -> Result<ExitCode, Error> {
             cut,
             work_limit,
             timeline_limit,
+            outside,
             name,
             words,
         } => {
             let limits = prover_limits(work_limit, timeline_limit);
-            match run_check(&dir, json, cut, limits, &name, words) {
+            match run_check(&dir, json, cut, limits, &outside, &name, words) {
                 Ok(code) => return Ok(code),
                 Err(err) => {
                     fair_mcp::warn(err);
@@ -219,32 +220,12 @@ fn run_design(op: DesignOp) -> Result<bool, Error> {
             dangling,
             crate_filter,
         } => design::audit(&dir, dangling, crate_filter.as_deref(), &mut out, &mut err)?,
-        DesignOp::Verify {
-            dir,
-            emit,
-            traces,
-            witnesses,
-            require_coverage,
-            probes,
-            probes_dir,
-            write_probes,
-        } => design::verify(
-            &dir,
-            &design::VerifyOptions {
-                emit: emit.as_deref(),
-                traces: traces.as_deref(),
-                witnesses: witnesses.as_deref(),
-                require_coverage,
-                probes: (probes || probes_dir.is_some() || write_probes).then_some(
-                    design::ProbeOptions {
-                        dir: probes_dir.as_deref(),
-                        write: write_probes,
-                    },
-                ),
-            },
-            &mut out,
-            &mut err,
-        )?,
+        DesignOp::WriteTraces { dir, out: to } => {
+            design::write_traces(&dir, &to, &mut out, &mut err)?
+        }
+        DesignOp::WriteSuites { dir, out: to } => {
+            design::write_suites(&dir, &to, &mut out, &mut err)?
+        }
         DesignOp::View { dir, view, output } => {
             design::view(&dir, &view, &output, &mut out, &mut err)?
         }
@@ -271,24 +252,32 @@ const fn prover_limits(
     }
 }
 
-/// Runs `check NAME [WORDS]` from `dir`, reading the call once by `fair_run::CheckCall::read`, printing the run as text or as `json`, whole or `cut` as an agent's context keeps it, and exits as its verdict says: 0 passed, 1 failed, 2 no verdict, by `CheckEnd::exit_code`.
+/// Runs `check NAME [WORDS]` from `dir`, reading the call once by `fair_run::CheckCall::read`, printing the run as text or as `json`, whole or `cut` as an agent's context keeps it, and exits as its verdict says: 0 passed, 1 failed, 2 no verdict, by `CheckEnd::exit_code`. The design is also compared with what `outside` names, before the check, so a call with nothing to compare is refused at once. What departs is printed after the check, and a check that passed then exits 1.
 fn run_check(
     dir: &Path,
     json: bool,
     cut: bool,
     limits: fair_lang::ProverLimits,
+    outside: &OutsideArgs,
     name: &str,
     words: Vec<String>,
 ) -> Result<ExitCode, Error> {
     let call = fair_run::CheckCall::read(name, words)?;
-    if !limits.is_default() && !call.check().is_design() {
+    let of_any_check = limits.is_default() && outside.is_empty();
+    if !(of_any_check || call.check().is_design()) {
         return Err(Error::from(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "--work-limit and --timeline-limit apply only to `check design`",
+            "--work-limit, --timeline-limit, --traces and the probe options apply only to `check design`",
         )));
     }
+    let jobs = jobs()?;
+    let compared = if outside.is_empty() {
+        None
+    } else {
+        Some(Compared::of(&jobs.design_dir(dir)?, outside)?)
+    };
     let (mut out, mut err) = (io::stdout().lock(), io::stderr());
-    let result = jobs()?.check(dir, call, limits, &mut |check| {
+    let result = jobs.check(dir, call, limits, &mut |check| {
         let _ = writeln!(err, "still waiting on {check}...");
     })?;
     let result = if cut { result.cut() } else { result };
@@ -302,7 +291,18 @@ fn run_check(
             writeln!(out, "{excerpt}")?;
         }
     }
-    Ok(ExitCode::from(result.outcome().exit_code()))
+    let code = result.outcome().exit_code();
+    let Some(compared) = compared else {
+        return Ok(ExitCode::from(code));
+    };
+    out.write_all(&compared.out)?;
+    out.flush()?;
+    err.write_all(&compared.err)?;
+    Ok(if code == 0 {
+        exit(Ok(compared.agrees))
+    } else {
+        ExitCode::from(code)
+    })
 }
 
 /// Lists the current repository's orphaned jobs, or removes one.

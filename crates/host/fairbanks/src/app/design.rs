@@ -8,6 +8,7 @@ use fair_project::{Folder, ToolSaid};
 
 use super::error::Error;
 use super::wiring::jobs;
+use crate::cli::OutsideArgs;
 
 /// `design fmt`: writes each file of the design in `dir` in its stored spelling, and the ids table with a row for every node; writes nothing while a file does not parse. With `check` it writes nothing, names each file it would change, and says whether none. While a changed node could take any of several rows that something names, it says so and does not pass. A pass says how many files it read.
 ///
@@ -381,132 +382,138 @@ fn report_trace_file(
     Ok(ok)
 }
 
-/// Writes traces that together take each transition a run is found to take, and names each other
-/// one: whether there is none.
-fn write_witnesses(
-    judge: &fair_lang::Judge<'_>,
-    path: &Path,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> Result<bool, Error> {
-    let mut events = Vec::new();
-    let mut takes_all = true;
-    for (nth, machine) in judge.machines().enumerate() {
-        let traces = fair_target_verify::covering_traces(judge, nth);
-        events.extend(traces.runs.into_iter().flatten());
-        for left in &traces.untaken {
-            takes_all = false;
-            writeln!(
-                err,
-                "[witness] {}: no run is found to take `{left}`",
-                machine.name
-            )?;
+/// How a design stands to what is outside it.
+pub(crate) struct Compared {
+    /// Whether nothing departs from the design, and each thing that was asked was compared.
+    pub(crate) agrees: bool,
+    /// What it prints on standard output, after the check.
+    pub(crate) out: Vec<u8>,
+    /// What it prints on standard error, then.
+    pub(crate) err: Vec<u8>,
+}
+
+impl Compared {
+    /// The design in the folder `dir`, as its files stand, with what `asked` names. A design with an error is compared with nothing, and does not agree.
+    ///
+    /// # Errors
+    /// When the design, trace file, or probes cannot be read, executed, or carried back, or there is nothing to compare: no state machine for a trace, no trace event, or no probe.
+    pub(crate) fn of(dir: &Path, asked: &OutsideArgs) -> Result<Compared, Error> {
+        let mut compared = Compared {
+            agrees: true,
+            out: Vec::new(),
+            err: Vec::new(),
+        };
+        let (out, err) = (&mut compared.out, &mut compared.err);
+        let opening = jobs()?.opening()?;
+        let folder = Folder::read(dir, &opening)?;
+        let design = folder.at()?.design();
+        // An error hides what it breaks, so nobody can tell which machines are read whole.
+        if !design.errors().is_empty() {
+            writeln!(err, "nothing is compared while the design has an error")?;
+            compared.agrees = false;
+            return Ok(compared);
         }
+        if let Some(traces) = &asked.traces {
+            let judge = judge_of_machines(design, dir)?;
+            compared.agrees &=
+                report_trace_file(design, &judge, traces, asked.require_coverage, out, err)?;
+        }
+        if asked.runs_probes() {
+            compared.agrees &= run_design_probes((dir, folder.top()), design, asked, out, err)?;
+        }
+        Ok(compared)
     }
-    fair_target_verify::write_jsonl_trace_file(path, &events).map_err(std::io::Error::other)?;
-    writeln!(
-        out,
-        "wrote {} covering witness events into {}",
-        events.len(),
-        path.display()
-    )?;
-    Ok(takes_all)
 }
 
-/// Probe-execution options for `design verify`.
-pub(crate) struct ProbeOptions<'a> {
-    pub(crate) dir: Option<&'a Path>,
-    pub(crate) write: bool,
-}
-
-/// Options for `design verify`.
-pub(crate) struct VerifyOptions<'a> {
-    pub(crate) emit: Option<&'a Path>,
-    pub(crate) traces: Option<&'a Path>,
-    pub(crate) witnesses: Option<&'a Path>,
-    pub(crate) require_coverage: bool,
-    pub(crate) probes: Option<ProbeOptions<'a>>,
-}
-
-/// `design verify`: holds recorded steps to the state machines of the design, writes traces of them, writes the derived suites, and runs world probes. The design's own check judges the machines.
+/// What judges the state machines of `design`, read from the folder `dir`.
 ///
 /// # Errors
-/// When the design, trace file, or probes cannot be read, executed, or carried back, or there is nothing to verify: `opts` asks for nothing, no state machine for what it asks of one, no trace event, no probe, or coverage required of neither traces nor probes.
-pub(crate) fn verify(
+/// When the design declares no state machine.
+fn judge_of_machines<'d>(
+    design: &'d fair_lang::Design,
     dir: &Path,
-    opts: &VerifyOptions<'_>,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> Result<bool, Error> {
-    if opts.require_coverage && opts.traces.is_none() && opts.probes.is_none() {
-        return Err(nothing(
-            "--require-coverage needs --traces or --probes, whose coverage it requires".to_owned(),
-        ));
-    }
-    let jobs = jobs()?;
-    let opening = jobs.opening()?;
-    let folder = Folder::read(dir, &opening)?;
-    let at = folder.at()?;
-    let mut ok = all_read(&folder, err)?;
-    if opts.emit.is_none()
-        && opts.traces.is_none()
-        && opts.witnesses.is_none()
-        && opts.probes.is_none()
-    {
-        return Err(nothing(
-            "`design verify` needs --traces, --witnesses, --probes or --emit. `fairbanks check` judges the state machines".to_owned(),
-        ));
-    }
-    let judge = at.design().judge(|_| true);
-    let reads_a_machine = opts.traces.is_some() || opts.witnesses.is_some();
-    if judge.machines().len() == 0 && reads_a_machine {
+) -> Result<fair_lang::Judge<'d>, Error> {
+    let judge = design.judge(|_| true);
+    if judge.machines().len() == 0 {
         return Err(nothing(format!(
-            "the design in {} declares no state machine, so there is nothing to verify",
+            "the design in {} declares no state machine",
             dir.display()
         )));
     }
-
-    if let Some(emit_dir) = opts.emit {
-        let counts = fair_target_verify::emit_suite(emit_dir, at.design(), Some(at.ties()))
-            .map_err(|why| std::io::Error::other(why.to_string()))?;
-        writeln!(
-            out,
-            "emitted 4 files ({} obligations, {} vectors, {} negatives, {} boundaries) into {}",
-            counts.obligations,
-            counts.vectors,
-            counts.negatives,
-            counts.boundaries,
-            emit_dir.display()
-        )?;
-    }
-    if let Some(path) = opts.witnesses {
-        ok &= write_witnesses(&judge, path, out, err)?;
-    }
-    if let Some(path) = opts.traces {
-        ok &= report_trace_file(at.design(), &judge, path, opts.require_coverage, out, err)?;
-    }
-
-    if let Some(probes) = &opts.probes {
-        ok &= run_design_probes(
-            (dir, folder.top()),
-            at.design(),
-            probes.dir,
-            probes.write,
-            opts.require_coverage,
-            out,
-            err,
-        )?;
-    }
-
-    Ok(ok)
+    Ok(judge)
 }
 
+/// `design write-traces`: writes into `to` traces that together take each transition of the design in `dir` that a run is found to take, and names each other one; passes where there is none.
+///
+/// # Errors
+/// When the design has an error, declares no state machine, or cannot be read, or `to` cannot be written.
+pub(crate) fn write_traces(
+    dir: &Path,
+    to: &Path,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<bool, Error> {
+    let opening = jobs()?.opening()?;
+    let folder = Folder::read(dir, &opening)?;
+    let is_whole = all_read(&folder, err)?;
+    let design = folder.at()?.design();
+    if !is_whole || !design.errors().is_empty() {
+        return Err(nothing(
+            "no trace is written while the design has an error".to_owned(),
+        ));
+    }
+    let judge = judge_of_machines(design, dir)?;
+    let mut events = Vec::new();
+    let mut takes_all = true;
+    for (nth, machine) in judge.machines().enumerate() {
+        let traces = fair_target_verify::covering_traces(&judge, nth);
+        events.extend(traces.runs.into_iter().flatten());
+        for left in &traces.untaken {
+            takes_all = false;
+            writeln!(err, "{}: no run is found to take `{left}`", machine.name)?;
+        }
+    }
+    fair_target_verify::write_jsonl_trace_file(to, &events).map_err(std::io::Error::other)?;
+    writeln!(out, "wrote {} events into {}", events.len(), to.display())?;
+    Ok(takes_all)
+}
+
+/// `design write-suites`: writes the suites derived from the design in `dir` into the folder `to`; passes where each of its files was read.
+///
+/// # Errors
+/// When the design cannot be read, or a suite cannot be derived or written.
+pub(crate) fn write_suites(
+    dir: &Path,
+    to: &Path,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<bool, Error> {
+    let opening = jobs()?.opening()?;
+    let folder = Folder::read(dir, &opening)?;
+    let is_whole = all_read(&folder, err)?;
+    let at = folder.at()?;
+    let counts = fair_target_verify::emit_suite(to, at.design(), Some(at.ties()))
+        .map_err(|why| std::io::Error::other(why.to_string()))?;
+    writeln!(
+        out,
+        "wrote 4 files ({} obligations, {} vectors, {} negatives, {} boundaries) into {}",
+        counts.obligations,
+        counts.vectors,
+        counts.negatives,
+        counts.boundaries,
+        to.display()
+    )?;
+    Ok(is_whole)
+}
+
+/// Runs the probes that `asked` names of `design`, read from `dir` of the checkout `top`, carries what they saw back into it where asked, and says whether each holds.
+///
+/// # Errors
+/// There is no probe, or one cannot be read, run or carried back.
 fn run_design_probes(
     (dir, top): (&Path, Option<&Path>),
     design: &fair_lang::Design,
-    probes_dir: Option<&Path>,
-    write: bool,
-    require_coverage: bool,
+    asked: &OutsideArgs,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<bool, Error> {
@@ -515,10 +522,16 @@ fn run_design_probes(
     let abs_dir = fair_os::Disk::real(dir);
     let project = abs_dir.parent().unwrap_or(&abs_dir);
     let roots = (top.unwrap_or(project), project);
-    let (ok, observations) =
-        Verify::run_probes(design, roots, probes_dir, require_coverage, out, err)?;
+    let (ok, observations) = Verify::run_probes(
+        design,
+        roots,
+        asked.probes_dir.as_deref(),
+        asked.require_coverage,
+        out,
+        err,
+    )?;
 
-    if write {
+    if asked.write_probes {
         let (p_rows, s_rows) = carry_back_observations(dir, &observations)
             .map_err(|why| std::io::Error::other(why.to_string()))?;
         writeln!(
