@@ -205,38 +205,50 @@ fn still_compared(was: Part, now: Part, inside_now: map[NodeKey, ShortHash]) →
 fn only_parts_left(was: Part, now: Part, inside_now: map[NodeKey, ShortHash]) → bool = (
   now.rows = was.rows
   ∧ sets.keys(now.texts) ≠ sets.keys(was.texts)
-  ∧ says_as_before(was, now, inside_now)
+  ∧ says_as_before(was, was.texts, now, inside_now)
 )
 
-fn says_as_before(was: Part, now: Part, inside_now: map[NodeKey, ShortHash]) → bool = (
-  sets.keys(now.texts) ⊆ sets.keys(was.texts)
+fn says_as_before(
+  was: Part,
+  read: map[NodeKey, ShortHash],
+  now: Part,
+  inside_now: map[NodeKey, ShortHash]
+) → bool = (
+  (∀ part ∈ sets.keys(now.texts) · lookup(read, part) = lookup(now.texts, part))
   ∧ (∀ part ∈ sets.keys(was.texts) · lookup(inside_now, part) = lookup(was.texts, part))
 )
 
-fn is_judged(asked: ShortHash, was: Part, now: Part, inside_now: map[NodeKey, ShortHash]) → bool = (
+fn is_judged(
+  asked: ShortHash,
+  was: Part,
+  read: map[NodeKey, ShortHash],
+  now: Part,
+  inside_now: map[NodeKey, ShortHash]
+) → bool = (
   seen(was) = asked
   ∧ seen(now) ≠ none
-  ∧ says_as_before(was, now, inside_now)
+  ∧ says_as_before(was, read, now, inside_now)
   ∧ (now.key = was.key ∨ (now.tied ∧ now.key ∈ sets.keys(was.texts)))
 )
 
 fn left_by_its_worker(
   asked: ShortHash,
   was: Part,
+  read: map[NodeKey, ShortHash],
   now: Part,
   inside_now: map[NodeKey, ShortHash]
 ) → ShortHash? = (
-  match (is_judged(asked, was, now, inside_now), now.key = was.key)
+  match (is_judged(asked, was, read, now, inside_now), now.key = was.key)
   | (true, _) → seen(now)
   | (_, true) → asked
   | _ → none
 )
   rule r_a_worker_who_leaves_the_text_judges_which_code_carries_it must then (
-    is_judged(asked, was, now, inside_now) ⇒ due_of(Part { ...now, recorded = result }) = none
+    is_judged(asked, was, read, now, inside_now) ⇒ due_of(Part { ...now, recorded = result }) = none
   )
   rule r_a_text_a_worker_changed_is_looked_at_by_another must then (
     now.key = was.key
-    ∧ ¬ says_as_before(was, now, inside_now)
+    ∧ ¬ says_as_before(was, read, now, inside_now)
     ∧ seen(now) ≠ none
     ∧ seen(now) ≠ asked
     ⇒ due_of(Part { ...now, recorded = result }) is (Due.changed, _)

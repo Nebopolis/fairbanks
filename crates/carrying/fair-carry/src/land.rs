@@ -578,6 +578,25 @@ fn looked(
     Ok(looks)
 }
 
+/// The nodes that the comparisons among the tasks `landing` asked about, and those they added to the design on its way from `tip` to `landed`; none where they hold no comparison.
+fn compared_by(
+    slot: InSlot<'_>,
+    landing: &BTreeSet<crate::TaskId>,
+    (tip, landed): (&Snapshot<'_>, &Snapshot<'_>),
+) -> Result<BTreeSet<NodeKey>, CarryError> {
+    let mut compared: BTreeSet<NodeKey> = (slot.tasks.iter())
+        .filter(|(id, _)| landing.contains(id))
+        .filter_map(|(_, run)| run.entry().batch()?.compares())
+        .flat_map(|nodes| nodes.keys().copied())
+        .collect();
+    if !compared.is_empty() {
+        let (was, now) = (tip.design()?, landed.design()?);
+        let is_new = |node: &NodeKey| !was.tied_nodes().contains_key(node);
+        compared.extend(now.tied_nodes().keys().copied().filter(is_new));
+    }
+    Ok(compared)
+}
+
 /// Of the outputs `stage` wrote that no unit of `works` writes any more, those whose file in `input` still holds its carried blob.
 fn leftover_of(
     record: &CarryRecord,
@@ -1210,6 +1229,7 @@ impl StateRead<'_> {
             accepted_discovery,
         );
         leaves.ties_held = landing.held;
+        leaves.compared = compared_by(slot, &landing_tasks, (&tip, &landed))?;
         let leaves = Box::new(leaves);
         let leaving = if dropped {
             Leaving::Drop {
@@ -1355,6 +1375,7 @@ impl StateRead<'_> {
             dropped,
             ties_held: None,
             by: change.ask().rerun().and_then(crate::Rerun::by),
+            compared: BTreeSet::new(),
         }
     }
 }
@@ -1365,16 +1386,11 @@ impl Carrying {
         let ask = (self.in_slot()).map(|slot| slot.change.ask());
         let cascade = ask.is_some_and(|ask| matches!(ask, Ask::Carry));
         let forward = matches!(ask, Some(Ask::Discovery(_))) && leaves.cascade.is_some();
-        let accepted: Vec<_> = (self.state.tasks.iter())
-            .filter(|(_, run)| !leaves.dropped && matches!(run.state(), crate::TaskState::Accepted))
-            .map(|(_, run)| run.entry().batch())
-            .collect();
-        let compared: BTreeSet<NodeKey> = (accepted.iter())
-            .filter_map(|batch| batch.and_then(Batch::compares))
-            .flat_map(|nodes| nodes.keys().copied())
-            .collect();
+        let accepted = !leaves.dropped
+            && (self.state.tasks.iter())
+                .any(|(_, run)| matches!(run.state(), crate::TaskState::Accepted));
         let unfinished = match ask {
-            Some(Ask::Design(round)) if accepted.is_empty() => Some(round.about()),
+            Some(Ask::Design(round)) if !accepted => Some(round.about()),
             _ => None,
         };
         let ends_edit =
@@ -1394,8 +1410,8 @@ impl Carrying {
         });
         self.clear_slot();
         let state = &mut self.state;
-        if !compared.is_empty() {
-            state.edit_owed().design_compared(compared);
+        if !leaves.compared.is_empty() {
+            state.edit_owed().design_compared(leaves.compared);
         }
         // A round nobody finished, or that a person dropped, ends the run, so no work is asked over and over.
         if let Some(left) = unfinished {

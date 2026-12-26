@@ -328,7 +328,7 @@ fn with_next(held: list[AskedFile], next: AskedFile, room: NonNeg) → list[list
       rules = { how_many_in.one_more_file_adds_its_own, how_many_in.one_file_has_its_own }
     }
 
-enum CompareQuestion = is_it_true | what_does_it_leave_open
+pub enum CompareQuestion = is_it_true | what_does_it_leave_open
 
 pub fn questions_about(node: NodeKey, compared_before: set[NodeKey]) → set[CompareQuestion] = (
   match node ∈ compared_before

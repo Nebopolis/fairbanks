@@ -160,17 +160,17 @@ pub(crate) fn rework(
 /// What the earlier rounds of a run of work on a design did.
 #[derive(Clone, Debug, Default)]
 pub struct AskedBefore {
-    /// The nodes a worker compared.
+    /// The nodes a worker compared, and those it added as it did.
     pub compared: BTreeSet<NodeKey>,
     /// The nodes the run asks about no more.
     pub spent: BTreeSet<NodeKey>,
 }
 
-/// What a comparison asks of the nodes its run asks about for the first time.
+/// What a comparison asks of the nodes no worker of its run compared.
 const FIRST_LOOK: &str = "Compare each of these nodes with its code:\n";
 
 /// What a comparison asks of the nodes an earlier worker of its run compared. That worker looked for what they leave open, and were each one after it to look again, the run would end only once somebody finds nothing to add.
-const SECOND_LOOK: &str = "An earlier worker compared these nodes, and what there is to see of them changed since, most often by a correction. Say of each only whether what it states now is true of its code, and correct one only where it states something false. Do not look again for what they leave open, and change no node that is not in this batch:\n";
+const SECOND_LOOK: &str = "An earlier worker compared these nodes or added them, and what there is to see of them changed as it did or since. Say of each only whether what it states now is true of its code, and correct one only where it states something false. Do not look again for what they leave open, and change no node that is not in this batch:\n";
 
 /// A node a comparison asks about: why it is due, and the hash of what there is to see of it.
 type Asked = (Due, NodeKey, ShortHash);

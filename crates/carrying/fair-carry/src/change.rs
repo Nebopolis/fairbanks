@@ -523,6 +523,9 @@ pub(crate) struct Leaves {
     /// Who asked the run it carries, when one did.
     #[serde(default)]
     pub(crate) by: Option<Speaker>,
+    /// The nodes its workers compared with their code, and those they added as they did.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) compared: BTreeSet<NodeKey>,
 }
 
 /// What a task's steps were built on, and the commit they left, which its result is judged against.

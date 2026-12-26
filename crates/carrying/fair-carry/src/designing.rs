@@ -29,7 +29,7 @@ pub struct DesignRun {
     work: DesignWork,
     deliverable: NodeKey,
     asked: BTreeMap<NodeKey, u32>,
-    /// The nodes its workers compared.
+    /// The nodes its workers compared, and those they added as they did.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     compared: BTreeSet<NodeKey>,
 }
@@ -94,7 +94,7 @@ impl DesignRun {
         }
     }
 
-    /// Records that workers of a round compared `nodes`.
+    /// Records that workers of a round compared `nodes`, or added them.
     pub(crate) fn compared(&mut self, nodes: BTreeSet<NodeKey>) {
         self.compared.extend(nodes);
     }

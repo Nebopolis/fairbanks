@@ -244,6 +244,41 @@ fn a_part_that_a_comparing_worker_ties_is_compared_with_its_node() {
 }
 
 #[test]
+fn a_node_stays_compared_where_its_worker_unties_a_part_of_it() {
+    let ruled = next_is("of_size + 1\n  rule grows must then result > of_size");
+    let mut files = files();
+    files.retain(|(path, _)| path != SOURCE);
+    files.push((SOURCE.to_owned(), ruled));
+    let story = story_of(&files);
+    let mut host = settled(&story, &["next", "twice"]);
+    skip_one(&mut host);
+    run(&mut host, note::StoryLayer::Link);
+    let (_, start) = comparing(&host);
+    let verdict = host.hand(&start, Diff::new(), carries_twice("code.next.grows"));
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+
+    let code = CODE.replace("x + 1", "x + 3").replace("x * 2", "x + x");
+    host.edit(&[(LIB, Some(&code))], "Change both");
+    if host.reader.is_some() {
+        host.read();
+    }
+    run(&mut host, note::StoryLayer::Link);
+    let (asked, start) = comparing(&host);
+    for node in ["next", "code.next.grows"] {
+        assert!(asked.contains(&story.node(node)), "{asked:?}");
+    }
+    let unties = StatedTies {
+        add: Vec::new(),
+        remove: carries_twice("code.next.grows").add,
+    };
+    let verdict = host.hand(&start, Diff::new(), unties);
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+    // The next round asks about the node this one had no room for.
+    let (asked, _) = comparing(&host);
+    assert_eq!(asked, [story.node("twice")]);
+}
+
+#[test]
 fn a_node_whose_rows_another_worker_changed_is_compared_again() {
     for its_own_first in [false, true] {
         let story = story_in_two_files();
@@ -273,6 +308,24 @@ fn a_node_whose_rows_another_worker_changed_is_compared_again() {
         let (asked, _) = comparing(&host);
         assert_eq!(asked, [past]);
     }
+}
+
+#[test]
+fn a_node_that_a_comparing_worker_adds_is_only_asked_to_be_true() {
+    let story = story();
+    let mut host = settled(&story, &["next", "twice"]);
+    skip_one(&mut host);
+    run(&mut host, note::StoryLayer::Link);
+    let (_, start) = comparing(&host);
+    let more = format!("{DESIGN}fn doubled(of_size: int) → int = of_size + of_size\n");
+    let diff = host.story.writing(SOURCE.parse().unwrap(), &more);
+    let verdict = host.hand(&start, diff, carries_twice("code.doubled"));
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+
+    host.work("Three.\n");
+    let (asked, start) = comparing(&host);
+    assert_eq!(asked, [story.node("doubled")]);
+    assert_eq!(looks_for_what_is_open(&host, &start), (false, true));
 }
 
 #[test]
