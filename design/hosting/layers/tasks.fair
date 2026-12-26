@@ -203,16 +203,13 @@ pub opaque record Batch {
   asks: BatchAsks = BatchAsks.decision
 }
   pub op design_work(self) → DesignWork? = (
-    match self.asks
-    | BatchAsks.decision → none
-    | BatchAsks.rework → DesignWork.rework
-    | BatchAsks.compare { etc } → DesignWork.compare
+    match self.asks | BatchAsks.decision → none | BatchAsks.design { @work, etc } → work
   )
-  pub op compares(self) → list[NodeKey] = (
-    match self.asks | BatchAsks.compare { @nodes } → (each one ∈ nodes · one.node) | _ → []
+  pub op about(self) → list[DueNode] = (
+    match self.asks | BatchAsks.decision → [] | BatchAsks.design { @about, etc } → about
   )
 
-enum BatchAsks = decision | rework | compare { nodes: list[DueNode] }
+enum BatchAsks = decision | design { work: DesignWork, about: list[DueNode] }
 
 pub fn batches_of(
   stage: StageKey,
@@ -267,7 +264,7 @@ fn grant_of_a_rework(own: set[RepoPath], of_others: set[RepoPath]) → list[Repo
 fn words_of_a_rework(own: set[RepoPath]) → LayerWords ∈ LayerWords
 const whole_design: UnitKey = "rework"
 
-fn rework(stage: StageKey, own: set[RepoPath], of_others: set[RepoPath]) → Batch? = (
+fn rework(stage: StageKey, own: set[RepoPath], of_others: set[RepoPath], due: DueNode) → Batch? = (
   match own = {}
   | true → none
   | false → Batch {
@@ -275,11 +272,11 @@ fn rework(stage: StageKey, own: set[RepoPath], of_others: set[RepoPath]) → Bat
     part = whole_design,
     text = words_of_a_rework(own),
     grant = grant_of_a_rework(own, of_others),
-    asks = BatchAsks.rework
+    asks = BatchAsks.design { work = DesignWork.rework, about = [due] }
   }
 )
 
-record DueNode { node: NodeKey, why: Due, seen: ShortHash }
+pub record DueNode { node: NodeKey, why: Due, seen: ShortHash }
 
 fn changed_first(due: list[DueNode]) → list[DueNode] = (
   (each one ∈ due where one.why = Due.changed · one)
@@ -329,7 +326,7 @@ fn comparison(stage: StageKey, files: list[AskedFile]) → Batch? = (
       (each one ∈ files · RepoEntry.file { path = one.file })
       ++ [RepoEntry.file { path = id_table }]
     ),
-    asks = BatchAsks.compare { nodes = [first] ++ rest }
+    asks = BatchAsks.design { work = DesignWork.compare, about = [first] ++ rest }
   }
 )
 
@@ -359,7 +356,7 @@ rule r_work_on_a_design_writes_no_other_design must then (
             file ∉ of_others
             ∧ id_table ∉ of_others
             ∧ (
-              rework(stage, { file }, of_others) = batch
+              (∃ one ∈ due · rework(stage, { file }, of_others, one) = batch)
               ∨ comparison(stage, [AskedFile { file, nodes = due }]) = batch
             )
             ⇒ covered(batch.grant, file) ∧ (∀ other ∈ of_others · ¬ covered(batch.grant, other))

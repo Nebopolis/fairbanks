@@ -1,4 +1,5 @@
-//! The work on a design itself that a person's run asks for: a rework, which
+//! The work on a design itself, that a person's run asks for or a settled
+//! host goes on with where its project has it do so: a rework, which
 //! writes the design of one deliverable again, and after it the comparisons,
 //! which find where the new text and the code disagree. A quiet tip does it, so
 //! no edit waits on it and none of it runs while an output owes work.
@@ -15,13 +16,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::Look;
 use crate::error::Carried;
+use crate::slot::Settling;
 use crate::state::StateRead;
 use crate::{CarryError, Carrying, Engine, trees};
 
 /// The batches one round asks at most.
 const BATCHES: usize = 4;
 
-/// Work on the design of one deliverable that a person's run asked for, with how often its rounds asked about each node; a rework asks about the deliverable itself.
+/// Work on the design of one deliverable, with how often its rounds asked about each node; a rework asks about the deliverable itself.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DesignRun {
     work: DesignWork,
@@ -36,13 +38,29 @@ pub(crate) struct DesignRound {
     pub(crate) tip: ViewCommit,
 }
 
+impl DesignRound {
+    /// The nodes its batches are about, each with the hash of what there was to see of it.
+    pub(crate) fn about(&self) -> BTreeMap<NodeKey, ShortHash> {
+        about(&self.batches)
+    }
+}
+
+/// The nodes `batches` are about, each with the hash of what there was to see of it.
+fn about(batches: &[Batch]) -> BTreeMap<NodeKey, ShortHash> {
+    (batches.iter())
+        .filter_map(Batch::about)
+        .flatten()
+        .map(|(node, seen)| (*node, *seen))
+        .collect()
+}
+
 /// What a quiet tip finds of the first design run it owes.
 #[derive(Clone, Debug)]
 pub(crate) enum Designs {
     /// Its next round.
     Round(Vec<Batch>),
-    /// It has nothing left to ask.
-    Done,
+    /// It has nothing left to ask. Its workers did not settle these nodes, each with the hash of what there is to see of it.
+    Done(BTreeMap<NodeKey, ShortHash>),
     /// The deliverable owes other work, so its code does not follow its design yet and nobody can say which of the two is right.
     Owing(Option<NodePath>),
 }
@@ -56,25 +74,16 @@ impl DesignRun {
         }
     }
 
-    /// The nodes `batches` ask about.
-    fn about(&self, batches: &[Batch]) -> Vec<NodeKey> {
-        let nodes = |batch: &Batch| match batch.compares() {
-            Some(nodes) => nodes.keys().copied().collect(),
-            None => vec![self.deliverable],
-        };
-        batches.iter().flat_map(nodes).collect()
-    }
-
     /// Counts a round of `batches`.
     pub(crate) fn ask(&mut self, batches: &[Batch]) {
-        for node in self.about(batches) {
+        for node in about(batches).into_keys() {
             *self.asked.entry(node).or_default() += 1;
         }
     }
 
     /// Takes back the count of a round of `batches`, which nobody finished since the branch moved.
     pub(crate) fn unask(&mut self, batches: &[Batch]) {
-        for node in self.about(batches) {
+        for node in about(batches).into_keys() {
             if let Some(times) = self.asked.get_mut(&node) {
                 *times = times.saturating_sub(1);
             }
@@ -88,14 +97,18 @@ impl DesignRun {
 
     /// The nodes it asks about no more: a rework is written once, and two workers who disagree on a node end.
     fn spent(&self) -> BTreeSet<NodeKey> {
-        let most = match self.work {
-            DesignWork::Rework => 1,
-            DesignWork::Compare => 3,
-        };
         (self.asked.iter())
-            .filter(|(_, times)| **times >= most)
+            .filter(|(_, times)| **times >= most_asks(self.work))
             .map(|(node, _)| *node)
             .collect()
+    }
+}
+
+/// How often a run of `work` asks about one node.
+const fn most_asks(work: DesignWork) -> u32 {
+    match work {
+        DesignWork::Rework => 1,
+        DesignWork::Compare => 3,
     }
 }
 
@@ -116,22 +129,67 @@ impl StateRead<'_> {
             ));
         }
         let compared = at.at().compared().map_err(trees::unreadable)?;
-        let spent = run.spent();
-        let mut due = Vec::new();
-        for layer in engine.designing(run.work) {
-            for stage_at in at.of_layer(layer) {
-                if stage_at.stage().deliverable == run.deliverable {
-                    due.extend(batches(stage_at.as_ref(), &compared, &spent)?);
+        let due = |spent: &BTreeSet<NodeKey>| -> Result<Vec<(Due, Batch)>, CarryError> {
+            let mut due = Vec::new();
+            for layer in engine.designing(run.work) {
+                for stage_at in at.of_layer(layer) {
+                    if stage_at.stage().deliverable == run.deliverable {
+                        due.extend(batches(stage_at.as_ref(), &compared, spent)?);
+                    }
+                }
+            }
+            Ok(due)
+        };
+        let mut asks = due(&run.spent())?;
+        if asks.is_empty() {
+            let left = due(&BTreeSet::new())?.into_iter().map(|(_, batch)| batch);
+            return Ok(Designs::Done(about(&left.collect::<Vec<_>>())));
+        }
+        asks.sort_by_key(|(why, _)| *why);
+        asks.truncate(BATCHES);
+        Ok(Designs::Round(
+            asks.into_iter().map(|(_, batch)| batch).collect(),
+        ))
+    }
+
+    /// The work on the design that a host does by itself at the settled `tree`, `look` having read what it owes; none where the project does not have it do any, the settle holds on a person, or nothing is left. Somebody's change is compared before a design that no worker wrote again is reworked, and nodes that such work left unfinished are not asked about until what there is to see of them changes.
+    pub(crate) fn tends(
+        &self,
+        engine: &Engine,
+        tree: &Snapshot<'_>,
+        look: &Look,
+    ) -> Result<Option<DesignRun>, CarryError> {
+        let settled = matches!(self.work().settle, Settling::Settled { owing: false, .. });
+        if !settled || !tree.settings()?.tends_design {
+            return Ok(None);
+        }
+        let at = engine.read(tree.at()?, self.found());
+        let compared = at.at().compared().map_err(trees::unreadable)?;
+        let left = self.owed().designs_left();
+        let stale = look.stale_deliverables();
+        for work in [DesignWork::Compare, DesignWork::Rework] {
+            for layer in engine.designing(work) {
+                for stage_at in at.of_layer(layer) {
+                    let deliverable = stage_at.stage().deliverable;
+                    let reworked = compared.reworked(deliverable);
+                    if stale.contains(&deliverable) || reworked != (work == DesignWork::Compare) {
+                        continue;
+                    }
+                    let asks = batches(stage_at.as_ref(), &compared, &BTreeSet::new())?;
+                    let asks: Vec<Batch> = asks.into_iter().map(|(_, batch)| batch).collect();
+                    let (spent, fresh): (Vec<_>, Vec<_>) = (about(&asks).into_iter())
+                        .partition(|(node, seen)| left.get(node) == Some(seen));
+                    if !fresh.is_empty() {
+                        let mut run = DesignRun::first(work, deliverable);
+                        run.asked = (spent.into_iter())
+                            .map(|(node, _)| (node, most_asks(work)))
+                            .collect();
+                        return Ok(Some(run));
+                    }
                 }
             }
         }
-        due.sort_by_key(|(why, _)| *why);
-        due.truncate(BATCHES);
-        Ok(if due.is_empty() {
-            Designs::Done
-        } else {
-            Designs::Round(due.into_iter().map(|(_, batch)| batch).collect())
-        })
+        Ok(None)
     }
 }
 

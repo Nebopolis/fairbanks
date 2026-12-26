@@ -142,6 +142,9 @@ pub opaque record Compared { around: map[NodeKey, list[Part]] }
     match lookup(self.around, node) | [@part, etc] when part.tied → due_of(part) | _ → none
   )
     rule r_a_node_that_is_due_is_not_settled must then result ≠ none ⇒ ¬ self.settles(node)
+  pub op reworked(self, deliverable: NodeKey) → bool = (
+    match lookup(self.around, deliverable) | [@part, etc] → part.recorded ≠ none | _ → false
+  )
 fn settles(chain: list[Part]) → bool
   | [] → false
   | [@part, ...@around] → (

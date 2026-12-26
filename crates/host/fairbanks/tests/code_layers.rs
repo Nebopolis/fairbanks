@@ -1965,6 +1965,38 @@ fn a_rework_leaves_the_code_it_was_written_to_nothing_to_carry() {
     assert_eq!(layers, ["compare"], "{shown:?}");
 }
 
+/// A project whose host tends its design gets a rework with nobody asking, once, and its job is settled and ends while the comparison runs.
+#[test]
+fn a_host_that_tends_the_design_works_on_it_by_itself_and_holds_up_no_finish() {
+    let backend = FakeBackend::new();
+    let (repo, host, _) = carried("tended", &backend);
+    host.arc().drained();
+    assert!(host.status(calls::Status {}).slot.change.is_none());
+    repo.write(SETTINGS, "tend_design = true\n");
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "--quiet", "-m", "Have the host tend the design"]);
+    host.poke();
+    let layers = || -> Vec<String> {
+        host.arc().drained();
+        let change = host.status(calls::Status {}).slot.change;
+        let shown = change.map(|change| host.change_shown(&change.id.spelled()).unwrap().0);
+        (shown.iter().flat_map(|shown| &shown.tasks))
+            .map(|task| task.stage.layer.to_string())
+            .collect()
+    };
+    assert_eq!(layers(), ["rework"]);
+    let running = host.status(calls::Status {}).slot.change.unwrap().id;
+    let worker = task_worker(&host, running, "rework");
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    let taken = host.done_stating(&worker, "it says it already", "");
+    assert_eq!(taken.unwrap(), Taken::default());
+
+    assert_eq!(layers(), ["compare"]);
+    assert_eq!(repo.read("design/items.fair"), DESIGN);
+    host.finish(common::MERGE).unwrap();
+}
+
 /// A carried project whose person's edit of `src/lib.rs` the worker that carries it back finds breaks a must rule: the repository, the host, the worker and the decision it asks the person.
 fn uncarried(name: &str, backend: &FakeBackend) -> (Repo, TestHost, SessionId, Decision) {
     let (repo, host, _) = carried(name, backend);

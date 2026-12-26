@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use fair_base::{Clock, NodeKey, PartVersion, Versioned};
+use fair_base::{Clock, NodeKey, PartVersion, ShortHash, Versioned};
 use fair_layer::engine::Batch;
 use fair_propagate::LayerUnit;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -129,7 +129,7 @@ pub(crate) enum Due {
     ReadPass,
 }
 
-/// The inner state of [`Owed`], private to this module: every queued entry in order, the last minted id, the units fixes woke since the last other change, what the pass read left, and the work on the design that a quiet tip does, in order.
+/// The inner state of [`Owed`], private to this module: every queued entry in order, the last minted id, the units fixes woke since the last other change, what the pass read left, the work on the design that a quiet tip does, in order, and what such work was about that nobody finished, each with the hash of what there was to see.
 #[derive(Clone, Debug, Default)]
 struct Queue {
     entries: BTreeMap<EntryKey, Entry>,
@@ -137,9 +137,10 @@ struct Queue {
     fixed: BTreeSet<LayerUnit>,
     pass: PassLeft,
     designs: VecDeque<DesignRun>,
+    designs_left: BTreeMap<NodeKey, ShortHash>,
 }
 
-/// Serialized form of [`Queue`]: entries as a list of `(key, entry)` pairs in order, the last minted id, the fixed units, the pass state, and the work on the design.
+/// Serialized form of [`Queue`]: entries as a list of `(key, entry)` pairs in order, the last minted id, the fixed units, the pass state, the work on the design, and what of it nobody finished.
 #[derive(Serialize)]
 struct WireOwed<'a> {
     entries: Vec<(EntryKey, &'a Entry)>,
@@ -147,6 +148,7 @@ struct WireOwed<'a> {
     fixed: &'a BTreeSet<LayerUnit>,
     pass: &'a PassLeft,
     designs: &'a VecDeque<DesignRun>,
+    designs_left: &'a BTreeMap<NodeKey, ShortHash>,
 }
 
 /// Saved form of [`Owed`], deserialized by the state reader and converted only through [`Owed::restored`].
@@ -164,6 +166,8 @@ impl<'de> Deserialize<'de> for SavedOwed {
             pass: PassLeft,
             #[serde(default)]
             designs: VecDeque<DesignRun>,
+            #[serde(default)]
+            designs_left: BTreeMap<NodeKey, ShortHash>,
         }
         let raw = RawOwed::deserialize(deserializer)?;
         Ok(SavedOwed(Queue {
@@ -176,6 +180,7 @@ impl<'de> Deserialize<'de> for SavedOwed {
             fixed: raw.fixed,
             pass: raw.pass,
             designs: raw.designs,
+            designs_left: raw.designs_left,
         }))
     }
 }
@@ -193,6 +198,7 @@ impl Serialize for Owed {
             fixed: &queue.fixed,
             pass: &queue.pass,
             designs: &queue.designs,
+            designs_left: &queue.designs_left,
         }
         .serialize(serializer)
     }
@@ -254,9 +260,14 @@ impl Owed {
         self.0.pass.decided.as_ref()
     }
 
-    /// The work on the design a quiet tip does next, none where nobody asked for any that is left.
+    /// The work on the design a quiet tip does next, none where the job owes none.
     pub(crate) fn design(&self) -> Option<&DesignRun> {
         self.0.designs.front()
+    }
+
+    /// The nodes that work on the design was about and nobody finished, each with the hash of what there was to see of it then.
+    pub(crate) fn designs_left(&self) -> &BTreeMap<NodeKey, ShortHash> {
+        &self.0.designs_left
     }
 }
 
@@ -293,7 +304,7 @@ impl OwedEdit<'_> {
         self.queue_mut().owe(origin, Entry::plan(ask));
     }
 
-    /// Owes the work on the design a person's run asked for, behind any asked before it.
+    /// Owes work on the design, behind any asked before it.
     pub(crate) fn call_designs(&mut self, runs: Vec<DesignRun>) {
         self.queue_mut().designs.extend(runs);
     }
@@ -307,18 +318,21 @@ impl OwedEdit<'_> {
         q.owe(Origin::Look, Entry::plan(Ask::Design(round)));
     }
 
-    /// The first work on the design is done, and what follows it takes its place.
-    pub(crate) fn design_done(&mut self) {
+    /// The first work on the design has nothing more to ask, and what follows it takes its place; its workers did not settle `left`.
+    pub(crate) fn design_done(&mut self, left: BTreeMap<NodeKey, ShortHash>) {
         let q = self.queue_mut();
+        q.designs_left.extend(left);
         let then = q.designs.pop_front().and_then(|run| run.then());
         if let Some(then) = then {
             q.designs.push_front(then);
         }
     }
 
-    /// The first work on the design is not done, so it goes with what follows it.
-    pub(crate) fn design_dropped(&mut self) {
-        self.queue_mut().designs.pop_front();
+    /// The first work on the design is not done, so it goes with what follows it; nobody finished `left`.
+    pub(crate) fn design_dropped(&mut self, left: BTreeMap<NodeKey, ShortHash>) {
+        let q = self.queue_mut();
+        q.designs_left.extend(left);
+        q.designs.pop_front();
     }
 
     /// A retry can supply a missing caller or distinction before the review begins.

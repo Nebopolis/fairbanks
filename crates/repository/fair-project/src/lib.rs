@@ -559,13 +559,15 @@ pub struct ProjectImport {
     pub version: fair_lang::LanguageVersion,
 }
 
-/// The tool's own settings, read typed from the design's `meta/settings.toml`, which every clone shares and the design carries in both layouts: where the design lives, the scratch branch, each layer's model, the reader's model, and the projects it imports. The file's keys are `mode`, `scratch_branch`, `model_reader`, `models`, and `imports`.
+/// The tool's own settings, read typed from the design's `meta/settings.toml`, which every clone shares and the design carries in both layouts: where the design lives, the scratch branch, whether a settled host works on the design, each layer's model, the reader's model, and the projects it imports. The file's keys are `mode`, `scratch_branch`, `tend_design`, `model_reader`, `models`, and `imports`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     /// Where the design lives.
     pub(crate) mode: Mode,
     /// The branch a host commits on when HEAD is on a default branch.
     pub(crate) scratch_branch: BranchName,
+    /// Whether a host whose tip is settled works on the design by itself.
+    pub tends_design: bool,
     /// The model each layer runs on, where the settings name one, by a layer of the kinds in use.
     pub models: BTreeMap<LayerName, ModelName>,
     /// The model the reader of an edit runs on, where the settings name one; the reader is the engine's own role, no layer of a kind.

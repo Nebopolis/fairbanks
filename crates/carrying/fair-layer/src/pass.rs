@@ -96,10 +96,11 @@ enum Asks {
     /// A decision of the pass, as its text says.
     #[default]
     Decision,
-    /// The design of the deliverable, written again.
-    Rework,
-    /// These nodes compared with their code, each with the hash of what there was to see.
-    Compare(BTreeMap<NodeKey, ShortHash>),
+    /// Work on the design about these nodes, each with the hash of what there was to see of it as the batch was cut. A rework is about its deliverable.
+    Design {
+        work: DesignWork,
+        about: BTreeMap<NodeKey, ShortHash>,
+    },
 }
 
 impl Asks {
@@ -110,7 +111,11 @@ impl Asks {
 
 /// The batch that writes the design of `over`'s deliverable again, asked by the layer `by`: its worker may write each design file that holds one of the deliverable's nodes, and any file of a folder that holds no other design.
 /// None for a deliverable with no node.
-pub(crate) fn rework(over: &Over<'_>, by: &LayerName) -> Option<Batch> {
+pub(crate) fn rework(
+    over: &Over<'_>,
+    by: &LayerName,
+    compared: &Compared<'_>,
+) -> Option<(Due, Batch)> {
     let own: BTreeSet<RepoPath> = (over.nodes())
         .map(|part| RepoPath::from(&part.file))
         .collect();
@@ -139,8 +144,19 @@ pub(crate) fn rework(over: &Over<'_>, by: &LayerName) -> Option<Batch> {
     };
     let part = fair_base::fixed!(UnitKey, "rework");
     let said = LayerWords::new(Teller::layer(by.clone()), text);
+    let nodes = over.nodes().filter_map(|part| Some(part.as_node()?.key));
+    let deliverable = over.deliverable().key;
+    let due = if compared.reworked(deliverable) {
+        Due::Changed
+    } else {
+        Due::Never
+    };
     let batch = Batch::new(stage, part, said, grant.into_iter().collect());
-    Some(batch.asking(Asks::Rework))
+    let batch = batch.asking(Asks::Design {
+        work: DesignWork::Rework,
+        about: BTreeMap::from([(deliverable, compared.seen_together(nodes))]),
+    });
+    Some((due, batch))
 }
 
 /// A node a comparison asks about: why it is due, and the hash of what there is to see of it.
@@ -218,11 +234,14 @@ pub(crate) fn comparisons(
         let said = LayerWords::new(Teller::layer(by.clone()), text);
         // A correction that adds a part mints its id, and the rows of two workers' ids meet nowhere.
         let ids = RepoPath::from(&DesignFile::IDS);
-        let seen = nodes().map(|(_, node, seen)| (node, seen)).collect();
+        let about = nodes().map(|(_, node, seen)| (node, seen)).collect();
         let grant = (files.into_keys().chain([ids]))
             .map(RepoEntry::File)
             .collect();
-        let batch = Batch::new(stage, part, said, grant).asking(Asks::Compare(seen));
+        let batch = Batch::new(stage, part, said, grant).asking(Asks::Design {
+            work: DesignWork::Compare,
+            about,
+        });
         batches.push((due, batch));
     }
     Ok(batches)
@@ -255,8 +274,16 @@ impl Batch {
     pub fn design_work(&self) -> Option<DesignWork> {
         match &self.asks {
             Asks::Decision => None,
-            Asks::Rework => Some(DesignWork::Rework),
-            Asks::Compare(_) => Some(DesignWork::Compare),
+            Asks::Design { work, .. } => Some(*work),
+        }
+    }
+
+    /// The nodes its work on the design is about, each with the hash of what there was to see of it as the batch was cut; none for a decision of a pass.
+    #[must_use]
+    pub fn about(&self) -> Option<&BTreeMap<NodeKey, ShortHash>> {
+        match &self.asks {
+            Asks::Decision => None,
+            Asks::Design { about, .. } => Some(about),
         }
     }
 
@@ -284,12 +311,9 @@ impl Batch {
         &self.grant
     }
 
-    /// The nodes its worker compares with their code, each with the hash of what there was to see as the batch was cut; none for a batch that compares nothing.
+    /// The nodes its worker compares with their code, as [`Batch::about`] gives them; none for a batch that compares nothing.
     #[must_use]
     pub fn compares(&self) -> Option<&BTreeMap<NodeKey, ShortHash>> {
-        match &self.asks {
-            Asks::Compare(nodes) => Some(nodes),
-            Asks::Decision | Asks::Rework => None,
-        }
+        (self.about()).filter(|_| self.design_work() == Some(DesignWork::Compare))
     }
 }

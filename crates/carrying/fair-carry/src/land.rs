@@ -1106,10 +1106,10 @@ impl StateRead<'_> {
             .collect();
         closed.extend(rows.close(&worker_closes));
         let opened = rows.opened_since(open);
-        // Each node a worker compared is confirmed as it read it, so one it corrected is due again.
+        // Each node a worker compared is confirmed as it read it, so one it corrected is due again, and a deliverable whose design it wrote again is recorded beside them.
         let looks: BTreeMap<NodeKey, ShortHash> = (slot.tasks.iter())
             .filter(|(id, _)| landing_tasks.contains(id))
-            .filter_map(|(_, run)| run.entry().batch()?.compares())
+            .filter_map(|(_, run)| run.entry().batch()?.about())
             .flatten()
             .map(|(node, seen)| (*node, *seen))
             .collect();
@@ -1331,10 +1331,13 @@ impl Carrying {
         let ask = (self.in_slot()).map(|slot| slot.change.ask());
         let cascade = ask.is_some_and(|ask| matches!(ask, Ask::Carry));
         let forward = matches!(ask, Some(Ask::Discovery(_))) && leaves.cascade.is_some();
-        let unfinished = matches!(ask, Some(Ask::Design(_)))
-            && (leaves.dropped
-                || !(self.state.tasks.iter())
-                    .any(|(_, run)| matches!(run.state(), crate::TaskState::Accepted)));
+        let accepted = !leaves.dropped
+            && (self.state.tasks.iter())
+                .any(|(_, run)| matches!(run.state(), crate::TaskState::Accepted));
+        let unfinished = match ask {
+            Some(Ask::Design(round)) if !accepted => Some(round.about()),
+            _ => None,
+        };
         let ends_edit =
             ask.is_some_and(Ask::carries_edit) && !leaves.dropped && !self.state.owed().owes_edit();
         // Follow just the decision's own carry into its possible recheck.
@@ -1353,8 +1356,8 @@ impl Carrying {
         self.clear_slot();
         let state = &mut self.state;
         // A round nobody finished, or that a person dropped, ends the run, so no work is asked over and over.
-        if unfinished {
-            state.edit_owed().design_dropped();
+        if let Some(left) = unfinished {
+            state.edit_owed().design_dropped(left);
         }
         if let Some(index) = successor {
             let tip = state.tip().cloned();

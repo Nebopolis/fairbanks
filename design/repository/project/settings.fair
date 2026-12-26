@@ -14,6 +14,7 @@ store.file settings_file {
 pub record Settings {
   mode: Mode = native,
   scratch_branch: BranchName = scratch,
+  tends_design: bool = false via wire_name { name = "tend_design" },
   models: map[Name, ModelName] = {},
   reader_model: ModelName? = none via wire_name { name = "model_reader" },
   imports: map[Name, ProjectImport] = {}
