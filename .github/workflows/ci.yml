@@ -69,7 +69,7 @@ jobs:
         run: |
           trace="$RUNNER_TEMP/settles.trace"
           { echo '# fair-trace 1'; cat "$RUNNER_TEMP"/settles/*.jsonl; } > "$trace"
-          # The exit code also speaks of the design's machines, so the verdict is read from the line on the trace.
+          # The command fails on a settle that departs too, so the verdict is read from the line on the trace.
           ./target/debug/fairbanks design verify design --traces "$trace" > "$trace.said" 2>&1 || true
           if grep -E "^\[trace\] $trace: (conformant|no mismatch)" "$trace.said"; then
             exit 0
