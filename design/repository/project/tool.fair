@@ -2,6 +2,7 @@
 use std.observed { observed }
 use std.sets
 use language.base { DesignFile, NodeKey, NonNeg, RepoPath, ShortHash }
+use language.ties { TieRole, tied_roles }
 
 section one_call_of_the_design_tool
 
@@ -129,7 +130,7 @@ pub fn callers_shown(own: set[RepoPath], found: list[CallerLines]) → list[Call
 
 section what_someone_compared
 
-record CodeRow { hash: ShortHash? }
+record CodeRow { role: TieRole, hash: ShortHash? } where role ∈ tied_roles
 record Part {
   key: NodeKey,
   tied: bool,
