@@ -53,7 +53,7 @@ The repository's `design/` holds what is known of the system: what its parts do 
 2. **Look for the promise.** Write down what the one who was let down counted on, and look for a rule of the design that says it.
    - A rule says it, though the trouble happened: the code departs from the design there, or the design leaves out how it comes to that. Settle which first.
    - No rule says it: that is what the design will have to learn from your model.
-3. **Look first where the code moved on.** `fairbanks design stale design` lists the nodes whose code has changed since someone last looked, with the rules that rest on each. These are guesses to settle first.
+3. **Look first where the code moved on.** `fairbanks design stale design` lists the nodes whose text or code has changed since someone last looked, with the rules that rest on each. These are guesses to settle first.
 4. **Keep its rules.** Each one that speaks of your parts is a rule of your model too, in the model's own terms. An earlier trouble taught it. When your change breaks one, your change lets down somebody else: find one that keeps both. Drop a rule only when nobody counts on it any more, and never because it is in the way.
 
 With no design in the repository, start from the question alone.
@@ -379,7 +379,7 @@ fairbanks design tie design desk.fee_per_day jobs:src/fees.rs FEE_PER_DAY carrie
 fairbanks design ties design desk.fee_per_day         # a node's rows
 fairbanks design code_ties design jobs:src/fees.rs    # the nodes tied to a file
 fairbanks design untie design desk.fee_per_day jobs:src/fees.rs FEE_PER_DAY
-fairbanks design stale design                         # nodes whose code changed since they were confirmed
+fairbanks design stale design                         # nodes whose text or code changed since they were compared
 fairbanks design confirm design desk.fee_per_day      # you looked, and it still holds
 ```
 

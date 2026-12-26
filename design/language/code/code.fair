@@ -224,8 +224,12 @@ pub record CodeItem {
 )
   pub op unconditional(self) → bool = ¬ self.test ∧ ¬ self.conditional
   pub op value(self) → CodeConst?
-    rule only_a_constant_has_a_value must when result ≠ none then (
+    rule only_a_constant_or_a_call_that_holds_one_has_a_value must when result ≠ none then (
       self.kind ∈ { ItemKind.const_, ItemKind.static_ }
+      ∨ (
+        self.kind = ItemKind.macro_call
+        ∧ (∃ m ∈ self.members · m.kind = ItemKind.const_ ∧ m.value() = result)
+      )
     )
   pub op facts(self) → ItemFacts = facts_of(self)
 

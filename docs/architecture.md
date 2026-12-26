@@ -373,4 +373,4 @@ fairbanks check design
 fairbanks design stale design
 ```
 
-`stale` lists each node whose tied code changed. Compare the node with the code, correct the design if it no longer holds, and then run `fairbanks design confirm design NODE`. CI checks the format and runs `fairbanks check design`, where a warning fails as an error does.
+`stale` lists each node whose text or tied code changed since someone compared them. Compare the node with the code, correct the design if it no longer holds, and then run `fairbanks design confirm design NODE`. CI checks the format and runs `fairbanks check design`, where a warning fails as an error does.
