@@ -16,10 +16,10 @@ use crate::tie::{Link, LinkShape, Row, TestReason, Tie, TieKey, TieRows, UnreadR
 pub use merge::{MergeSide, TiesMeeting, TiesMerged};
 pub use table::{TiesEdit, TiesEditing};
 
-/// The count of test rows, in total and by reason.
+/// Counts of `tests` rows by the tag of their reason.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TestTieCounts {
-    /// Every test row.
+    /// All `tests` rows.
     pub total: usize,
     /// Rows tagged `corner_case`.
     pub corner_case: usize,
@@ -27,13 +27,15 @@ pub struct TestTieCounts {
     pub decision: usize,
     /// Rows tagged `relied_on`.
     pub relied_on: usize,
-    /// Rows with no reason or an unknown tag.
+    /// Rows whose reason has no tag, or that have no reason.
     pub unreasoned: usize,
 }
 
-/// The rows of a ties file.
+/// The parsed ties table.
 ///
-/// Parsing text with conflict markers, a missing or unknown version header, or non-UTF-8 bytes fails with [`Unresolved`]. Empty or whitespace-only text parses to an empty table without a header. Blank lines are ignored. Unparseable lines and duplicate links stay in the table as unread lines reported by [`crate::TiesAt::findings`]. An empty table prints as an empty string with no header.
+/// Its file is a version header followed by one tab-separated row per line. An empty file is an empty table. A line that does not parse, or that repeats an earlier link, is kept and printed back after the row it followed. Use [`whole`](TiesTable::whole) to refuse such a table. Printing sorts the rows and writes the current version header. Equality ignores line numbers.
+///
+/// Reading fails with [`Unresolved`](crate::Unresolved) when the file is not UTF-8, holds conflict markers or has an unknown header.
 #[derive(Clone, Debug, Default)]
 pub struct TiesTable {
     entries: BTreeMap<TieKey, Row>,
@@ -50,17 +52,38 @@ impl PartialEq for TiesTable {
 impl Eq for TiesTable {}
 
 impl TiesTable {
-    /// Merges `theirs` into `self` (ours) over their common `base`.
+    /// Merges `theirs` into this table, where `base` is their common ancestor.
     ///
-    /// Keeps the unread lines of ours and drops those of theirs. Adding the same tie (identical link, recorder, and reason, differing at most in stamp) on both sides keeps ours, while adding the same link with a different recorder or reason conflicts. When both sides change only a row's stamp, ours wins. A tie edit from theirs beats a stamp-only edit from ours.
+    /// Rows merge one link at a time, and a change on one side only is taken. A removal, or a change of recorder or reason, beats a change of the stamp alone. When both sides changed only the stamp, or gave the row the same recorder and reason, this table's row wins. Other differing changes conflict. Rows also conflict when both sides dropped the same row and added different rows for that node and role. Unread lines of the result are this table's.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use fair_form::Format as _;
+    /// use fair_ties::{MergeSide, TieRows as _, TiesTable};
+    ///
+    /// let table = |items: &[&str]| {
+    ///     let mut text = String::from("# fair-ties 2\n");
+    ///     for item in items {
+    ///         text += &format!("aaaaaaa1\tbbbbbbb1:src/lib.rs\t{item}\tcarries\thost\n");
+    ///     }
+    ///     TiesTable::read_bytes(text.as_bytes())
+    /// };
+    /// let merged = table(&["a", "b"])?.merged(&table(&["a"])?, &table(&["a", "c"])?);
+    ///
+    /// let rows = merged.standing(MergeSide::Ours).map(|table| table.rows().count());
+    /// assert_eq!(rows, Some(3));
+    /// # Ok::<(), fair_ties::Unresolved>(())
+    /// ```
     pub fn merged(&self, base: &TiesTable, theirs: &TiesTable) -> TiesMerged {
         merge::merge_tables(self, base, theirs)
     }
 
-    /// Returns the table when each of its lines reads, as a merge that may lose no line of either side needs it.
+    /// Returns the table if every line of its file parsed.
     ///
     /// # Errors
-    /// The first line that does not read, with why.
+    ///
+    /// Returns [`Unresolved`](crate::Unresolved) naming the first unread line.
     pub fn whole(self) -> Result<TiesTable, Unresolved> {
         match self.unread.first() {
             None => Ok(self),
@@ -71,16 +94,16 @@ impl TiesTable {
         }
     }
 
-    /// Returns each node row that is not a page row, with its link.
+    /// Returns the node and link of every row that has a node, except page rows.
     pub fn design_notes(&self) -> impl Iterator<Item = (NodeKey, &Link)> {
         (self.entries.values())
             .filter_map(|row| row.tie.node_link())
             .filter(|(_, link)| link.role() != TieRole::PAGE)
     }
 
-    /// Returns the first code place of `node` in the earliest of `roles` that has one.
+    /// Returns the first code of `node` in the first of `roles` that it has a row for.
     ///
-    /// The roles are tried in order, and within a role the first row in table order wins.
+    /// The order of `roles` is their priority. Verifying rows do not count.
     #[must_use]
     pub fn first_code_in(&self, node: NodeKey, roles: &[CodeRole]) -> Option<&CodeAt> {
         roles.iter().find_map(|role| {
@@ -93,7 +116,7 @@ impl TiesTable {
         })
     }
 
-    /// Counts the test rows by their reason.
+    /// Counts the `tests` rows by tag.
     #[must_use]
     pub fn test_tie_counts(&self) -> TestTieCounts {
         let mut counts = TestTieCounts::default();
@@ -178,9 +201,9 @@ impl Print for TiesTable {
     }
 }
 
-/// The text of a table with conflict markers around the rows that conflict.
+/// The text of a table with conflict markers around the rows a merge could not settle.
 ///
-/// It prints as a ties file that the reader refuses until the markers are resolved.
+/// It does not read as a [`TiesTable`] until the markers are removed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MarkedTable {
     text: String,

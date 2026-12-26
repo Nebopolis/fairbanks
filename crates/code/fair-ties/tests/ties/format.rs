@@ -85,6 +85,8 @@ fn table_round_trip_canonical_key_order_and_code_at_order() -> Check {
         format!(".\t{DELIVERABLE}:src/a.rs\t9\tnone\thost"),
         host("aaaaaaa1", "carries", "src/a.rs", "ab"),
         host("aaaaaaa1", "carries", "src/a.rs", "b"),
+        // Targets order as whole texts, so `a.rs` comes before the folder `a/`.
+        host("aaaaaaa1", "carries", "src/a/b.rs", "a"),
         host("aaaaaaa1", "carries", "src/ab.rs", "z"),
         host("aaaaaaa1", "carries", "src/b.rs", "a"),
         host("aaaaaaa1", "places", "src/a.rs", "p"),

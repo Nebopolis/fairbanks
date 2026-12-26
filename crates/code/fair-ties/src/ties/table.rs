@@ -10,9 +10,9 @@ use crate::resolve::{Resolver, folds_of, is_settled_by_sibling, retains_test_sta
 use crate::tie::{Link, Row, Stamp, Tie, TieKey, TieRows};
 use crate::ties::{TiesTable, node_range};
 
-/// The delta from one ties table to another: the rows added, removed, and restamped.
+/// The rows that a change to a table writes and removes.
 ///
-/// Its `Display` text lists each removed row after `-`, then each added or restamped row after `+`.
+/// Its text form is a diff, with a `-` line for each removed row and a `+` line for each written or restamped row.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TiesEdit {
     added: BTreeMap<TieKey, Row>,
@@ -22,7 +22,7 @@ pub struct TiesEdit {
 }
 
 impl TiesEdit {
-    /// Returns an edit that changes nothing.
+    /// Returns an empty edit.
     #[must_use]
     pub const fn new() -> TiesEdit {
         TiesEdit {
@@ -33,9 +33,7 @@ impl TiesEdit {
         }
     }
 
-    /// Returns the edit that turns `prior` into `after`.
-    ///
-    /// A new key, or a key whose tie changed recorder or reason, is added. A key with an identical tie and a different stamp is restamped.
+    /// Returns the edit that turns the rows of `prior` into those of `after`. Unread lines are ignored.
     #[must_use]
     pub fn between(prior: &TiesTable, after: &TiesTable) -> TiesEdit {
         let mut edit = TiesEdit::new();
@@ -57,28 +55,28 @@ impl TiesEdit {
         edit
     }
 
-    /// Returns whether the edit adds, removes, and restamps no row.
+    /// Returns whether the edit changes no row, stamp changes included.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.added.is_empty() && self.removed.is_empty() && self.stamped.is_empty()
     }
 
-    /// Returns the ties the edit removes.
+    /// Returns the removed rows.
     pub fn removed(&self) -> impl Iterator<Item = &Tie> {
         self.removed.values().map(|row| &row.tie)
     }
 
-    /// Returns the ties the edit adds. Excludes restamped rows.
+    /// Returns the added and replaced rows. A row whose stamp alone changed is not one.
     pub fn written(&self) -> impl Iterator<Item = &Tie> {
         self.added.values().map(|row| &row.tie)
     }
 
-    /// Returns removed ties, then added ties. Excludes restamped rows.
+    /// Returns the [`removed`](TiesEdit::removed) rows, then the [`written`](TiesEdit::written) ones.
     pub fn rows(&self) -> impl Iterator<Item = &Tie> {
         self.removed().chain(self.written())
     }
 
-    /// Returns the nodes of added and removed rows. Excludes restamped rows.
+    /// Returns the nodes of [`rows`](TiesEdit::rows).
     #[must_use]
     pub fn nodes(&self) -> BTreeSet<NodeKey> {
         (self.added.values().chain(self.removed.values()))
@@ -86,7 +84,7 @@ impl TiesEdit {
             .collect()
     }
 
-    /// Returns the subset of added, removed, and restamped rows whose ties satisfy `keep`.
+    /// Returns the part of the edit whose rows `keep` accepts, including removals and stamp changes.
     #[must_use]
     pub fn within(&self, keep: impl Fn(&Tie) -> bool) -> TiesEdit {
         self.kept(|_, row| keep(&row.tie))
@@ -151,8 +149,8 @@ impl TiesEdit {
         self.added.get(key).or_else(|| self.stamped.get(key))
     }
 
-    // A key lands in exactly one of `added`, `stamped` and `removed`, or in none when the base row stands.
     fn settle(&mut self, base: &TiesTable, key: TieKey, next: Option<Row>) {
+        // A key ends in at most one of `added`, `stamped` and `removed`, and in none when the base row stands.
         if let Some(row) = (self.added.remove(&key)).or_else(|| self.stamped.remove(&key)) {
             self.unindex_page(&key, &row.tie);
         }
@@ -185,9 +183,9 @@ impl fmt::Display for TiesEdit {
     }
 }
 
-/// An edit of the ties table of one revision, built one change at a time.
+/// Changes to the ties table of one revision.
 ///
-/// [`TiesEditing::table`] returns the result.
+/// The table itself stays as it was. Reads through [`TieRows`] see the changes made so far.
 pub struct TiesEditing<'a> {
     revision: TiedParts<'a>,
     edit: TiesEdit,
@@ -195,10 +193,10 @@ pub struct TiesEditing<'a> {
 }
 
 impl<'a> TiesEditing<'a> {
-    /// The rule by which a page row follows a changed heading, worded for messages.
+    /// Which new heading [`place_pages`](TiesEditing::place_pages) takes a renamed one for, in words.
     pub const HEADING_FOLLOW_RULE: &'static str = crate::follow::HEADING_FOLLOW_RULE;
 
-    /// Starts an edit over the table of `revision`.
+    /// Starts an edit of the table in `revision`.
     #[must_use]
     pub fn over(revision: TiedParts<'a>) -> TiesEditing<'a> {
         TiesEditing {
@@ -208,13 +206,13 @@ impl<'a> TiesEditing<'a> {
         }
     }
 
-    /// Adds `tie` when its target resolves in the revision.
+    /// Adds `tie`, or replaces the row of the same link, if its target resolves.
     ///
-    /// The inner `Err` reports why the node or target is missing or unreadable, leaving the table unchanged. Replacing a row with the same link keeps its stamp when its role is stamped.
+    /// A replaced row keeps its stamp. The inner [`Fallen`] says why the target does not resolve, and then nothing changes.
     ///
     /// # Errors
     ///
-    /// Returns `Unreadable` when reading fails for a cause beyond a single file.
+    /// Returns `Unreadable` when reading the files fails for a reason other than the files themselves.
     pub fn tie(&mut self, tie: Tie) -> Result<Result<(), Fallen>, Unreadable> {
         if let Err(why) = self.resolver.resolve_stands(&tie)? {
             return Ok(Err(why));
@@ -223,13 +221,13 @@ impl<'a> TiesEditing<'a> {
         Ok(Ok(()))
     }
 
-    /// Adds `tie` as [`TiesEditing::tie`] does, except that a code or verifying row need not resolve to code yet.
+    /// Like [`tie`](TiesEditing::tie), but accepts code that is not written yet.
     ///
-    /// Such a row needs only a node in the design and a deliverable with a place. Any other tie behaves like [`TiesEditing::tie`].
+    /// A code or verifying row needs only its node and its deliverable, not its file or item. Other rows are checked as `tie` checks them.
     ///
     /// # Errors
     ///
-    /// Returns `Unreadable` when reading fails for a cause beyond a single file. The inner `Err` reports why the node or deliverable is missing, or for other roles why the target is missing or unreadable.
+    /// Fails as [`tie`](TiesEditing::tie) does.
     pub fn tie_ahead(&mut self, tie: Tie) -> Result<Result<(), Fallen>, Unreadable> {
         let role = tie.role();
         let ahead = role.code_role().is_some() || role.verifies();
@@ -250,7 +248,7 @@ impl<'a> TiesEditing<'a> {
         Ok(Ok(()))
     }
 
-    /// Removes the row that holds the same code or place as `tie`, whatever recorded it and why, and returns whether a row was removed.
+    /// Removes the row with the same link as `tie`, whatever its recorder and reason. Returns whether there was one.
     pub fn untie(&mut self, tie: &Tie) -> bool {
         let key = tie.key();
         let held = self
@@ -262,13 +260,13 @@ impl<'a> TiesEditing<'a> {
         held
     }
 
-    /// Applies `moves`, so each moved row stands on its new code.
+    /// Applies the moved rows of `moves`. Each keeps its stamp.
     ///
-    /// A move applies only when its old row still stands with the same tie (ignoring stamp) and its new place resolves. A moved row keeps its stamp if its role takes one. Where a row that does not move already holds the destination, that row stays as it is and the moved one goes, since its node is tied to that code already. A move is left out when a row at the destination gives another reason than the moved one gives. Of two rows that move to one destination, the first stands there.
+    /// A move is skipped if its row has changed since the move was found, or if the destination does not resolve. If the destination already has a row, that row stays and the old one is removed. The move is skipped instead when it has a reason that the destination row does not.
     ///
     /// # Errors
     ///
-    /// Returns `Unreadable` when reading fails for a cause beyond a single file.
+    /// Returns `Unreadable` when reading the files fails for a reason other than the files themselves.
     pub fn move_rows(&mut self, moves: &Moves) -> Result<(), Unreadable> {
         let mut moving: Vec<(TieKey, Row)> = Vec::new();
         for pair in moves.moved() {
@@ -300,9 +298,9 @@ impl<'a> TiesEditing<'a> {
         Ok(())
     }
 
-    /// Moves the node half of each stamp that is current but for nodes that say what they said, and returns whether any moved.
+    /// Carries stamps over a change to nodes that left their meaning the same.
     ///
-    /// `was` gives the fingerprint each such node had. A stamp moves when it holds the fold its node has with those fingerprints in place of the present ones. Its code half stays, so code that changed still shows. A stamp that lagged before, and one whose fold takes in any other change, stay as they are.
+    /// `was` maps each such node to its fingerprint before the change. A stamp that was current with the old fingerprints takes the new node hash and keeps its code hash. Returns whether any row changed.
     pub fn restamp_same(&mut self, was: &BTreeMap<NodeKey, ShortHash>) -> bool {
         if was.is_empty() {
             return false;
@@ -347,13 +345,19 @@ impl<'a> TiesEditing<'a> {
         moved
     }
 
-    /// Brings the stamps of carrying and testing rows up to date, and returns whether any changed.
+    /// Stamps `carries` and `tests` rows with the current node and code hashes. Returns whether any row changed.
     ///
-    /// A node's rows restamp when every standing row is unstamped, matches the node's fold, or is a test row settled by a current sibling. They also restamp when `agreed` holds that fold, or when carrying code changed since it was stamped. A previously stamped test row whose code changed keeps its stamp.
+    /// A node's rows are stamped only if one of these holds:
+    ///
+    /// - No row's stamp has an outdated node hash. An outdated `tests` row does not count when another row of the node is current.
+    /// - `agreed` maps the node to its current [`fold`](crate::TiesAt::fold).
+    /// - The code of one of its `carries` rows changed since that row was stamped.
+    ///
+    /// A `tests` row whose own code changed keeps its old stamp. Rows whose code does not resolve are left alone.
     ///
     /// # Errors
     ///
-    /// Returns `Unreadable` when reading fails for a cause beyond a single file.
+    /// Returns `Unreadable` when reading the files fails for a reason other than the files themselves.
     pub fn restamp(&mut self, agreed: &BTreeMap<NodeKey, ShortHash>) -> Result<bool, Unreadable> {
         let stamped_rows: Vec<(NodeKey, TieKey, Row)> = (self.editing_entries())
             .filter_map(|(key, row)| {
@@ -362,9 +366,9 @@ impl<'a> TiesEditing<'a> {
             })
             .collect();
         let mut by_node: BTreeMap<NodeKey, Vec<(TieKey, Row, ShortHash)>> = BTreeMap::new();
+        // A node whose rows are all fallen still gets an entry, so it is left out of its ancestors' folds.
         for (node, key, row) in stamped_rows {
             let hashed = by_node.entry(node).or_default();
-            // Record `node` in `by_node` even for fallen rows so `tied` stops ancestor folds; only standing rows enter `hashed`.
             if let Some(hash) = self.resolver.code_hash(&row.tie)? {
                 hashed.push((key, row, hash));
             }
@@ -411,9 +415,9 @@ impl<'a> TiesEditing<'a> {
         Ok(changed)
     }
 
-    /// Sets the page rows of `page` to exactly `pages`, and returns whether any row changed.
+    /// Sets the rows of `page` to exactly the node and heading pairs in `pages`. Returns whether any row changed.
     ///
-    /// Rows not in `pages` are removed and missing rows are added. When `headings` lists the headings currently written, any resulting row whose heading is absent moves to a free heading that matches it by closest edit distance within one third of the longer heading, or by prefix when no close match exists. A move applies only when both the absent heading and the target free heading match each other uniquely.
+    /// `headings`, when given, lists the headings the page now has. A row whose heading is not among them then moves to a heading that no row holds, chosen by [`HEADING_FOLLOW_RULE`](TiesEditing::HEADING_FOLLOW_RULE). It moves only if exactly one heading fits and no other missing heading fits that one. Otherwise it stays.
     pub fn place_pages(
         &mut self,
         page: NodeKey,
@@ -468,7 +472,7 @@ impl<'a> TiesEditing<'a> {
         changed
     }
 
-    /// Returns the edited table, or `None` when the edit changes nothing.
+    /// Returns the edited table, or `None` when nothing changed. Unread lines are kept.
     #[must_use]
     pub fn table(&self) -> Option<TiesTable> {
         if self.edit.is_empty() {
@@ -573,7 +577,7 @@ where
     type Item = (&'a TieKey, &'a Row);
 
     fn next(&mut self) -> Option<Self::Item> {
-        // Callers pass disjoint sorted iterators, so each key is yielded once in order.
+        // Both sides are sorted by key and share none.
         match (self.left.peek(), self.right.peek()) {
             (Some((l, _)), Some((r, _))) if l <= r => self.left.next(),
             (_, Some(_)) => self.right.next(),

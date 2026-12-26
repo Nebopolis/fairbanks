@@ -7,21 +7,19 @@ use crate::tie::{Row, Stamp, Tie, TieKey, write_interleaved, write_with_header};
 use crate::ties::merge_key::{Held, MergePick, MovePart, merge_key, move_part};
 use crate::ties::{MarkedTable, TiesEdit, TiesTable};
 
-/// A side of a merge.
+/// The side whose rows stand where a merge conflicts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MergeSide {
-    /// The table [`TiesTable::merged`] is called on.
+    /// The table that [`TiesTable::merged`] was called on.
     Ours,
-    /// The table merged in, as `theirs`.
+    /// The table passed to it as `theirs`.
     Theirs,
 }
 
-/// A merge of two tables whose rows conflict.
-///
-/// Both [`TiesMeeting::standing`] and [`TiesMeeting::marked`] keep ours' unread lines and drop theirs'. When both sides remove a base row for the same node and role and either side adds a row for it that the other did not identically add, those removed and added rows conflict together as one group.
+/// A merge with conflicts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TiesMeeting {
-    // Boxed so a `TiesMerged` with no conflict stays small.
+    // Boxed so that a `TiesMerged` with no conflict stays small.
     parts: Box<Meeting>,
 }
 
@@ -40,7 +38,7 @@ enum Piece<'m> {
 }
 
 impl TiesMeeting {
-    // Callers pass non-empty contiguous groups partitioning `in_conflict`, with `merged` holding ours' unread lines and `theirs` restricted to `in_conflict`.
+    // `groups` are non-empty and partition `in_conflict`. `merged` holds our rows there and our unread lines, and `theirs` covers only `in_conflict`.
     pub(crate) fn new(
         merged: TiesTable,
         theirs: TiesEdit,
@@ -57,15 +55,13 @@ impl TiesMeeting {
         }
     }
 
-    /// Returns the edit from the base to theirs, restricted to the conflicting rows.
+    /// Returns the changes that `theirs` made to the conflicting rows since the base.
     #[must_use]
     pub fn rows(&self) -> &TiesEdit {
         &self.parts.theirs
     }
 
-    /// Returns the table that results when `side` wins every conflict.
-    ///
-    /// Rows outside the conflicts merge cleanly in both results. Both results keep ours' unread lines.
+    /// Returns the merged table with every conflict settled for `side`.
     #[must_use]
     pub fn standing(&self, side: MergeSide) -> TiesTable {
         let meeting = &*self.parts;
@@ -82,9 +78,9 @@ impl TiesMeeting {
         }
     }
 
-    /// Returns the merged table with each conflict written between markers.
+    /// Writes the merged table with each conflict between git-style markers.
     ///
-    /// The markers carry the given labels, or `ours` and `theirs` when a label is `None`. Move conflicts for the same node and role share one conflict block. Unread lines from ours stay interleaved. Unread lines anchored inside a grouped conflict appear after that block.
+    /// The labels default to `ours` and `theirs`.
     #[must_use]
     pub fn marked(&self, ours_label: Option<&Cell>, theirs_label: Option<&Cell>) -> MarkedTable {
         let meeting = &*self.parts;
@@ -94,10 +90,10 @@ impl TiesMeeting {
             .filter(|(key, _)| !meeting.in_conflict.contains(*key))
             .map(|(key, row)| (key, Piece::Row(row)))
             .collect();
+        // The first key of a group prints the whole block. The other keys print nothing but still place the unread lines that follow them.
         for group in &meeting.groups {
             let mut keys = group.iter();
             if let Some(first) = keys.next() {
-                // Anchor each group at its first key so the block prints once. `Inside` placeholders advance the unread-line anchor past the rest of the group.
                 pieces.insert(first, Piece::Group(group));
                 for rest in keys {
                     pieces.insert(rest, Piece::Inside);
@@ -134,24 +130,20 @@ impl TiesMeeting {
     }
 }
 
-/// The result of merging two ties tables with [`TiesTable::merged`].
-///
-/// The merge compares row entries only, ignoring unread lines and line numbers.
+/// The result of [`TiesTable::merged`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[must_use]
 pub enum TiesMerged {
-    /// The merge leaves ours' rows unchanged.
+    /// Our table already is the result.
     Same,
-    /// The sides do not conflict, and these are the merged rows.
+    /// A merged table with no conflicts.
     Rows(TiesTable),
-    /// The sides conflict.
+    /// A merge with conflicts.
     Met(TiesMeeting),
 }
 
 impl TiesMerged {
-    /// Returns the table to keep when `side` wins any conflict.
-    ///
-    /// Returns `None` for [`TiesMerged::Same`], where ours stands as it is.
+    /// Returns the table to write with every conflict settled for `side`, or `None` for [`TiesMerged::Same`].
     #[must_use]
     pub fn standing(self, side: MergeSide) -> Option<TiesTable> {
         match self {
@@ -164,12 +156,11 @@ impl TiesMerged {
 
 pub(super) fn merge_tables(ours: &TiesTable, base: &TiesTable, theirs: &TiesTable) -> TiesMerged {
     let unread = ours.unread.clone();
-    // Ignore `unread` so a side with matching entries never triggers a rewrite.
+    // Compare rows only, so unread lines alone never cause a rewrite.
     if theirs.entries == base.entries || ours.entries == theirs.entries {
         return TiesMerged::Same;
     }
     if ours.entries == base.entries {
-        // Theirs' line numbers point into their file, so a row taken from theirs drops its line.
         let rows = (theirs.entries.iter())
             .map(|(key, row)| (key.clone(), row.unlined()))
             .collect();
@@ -207,6 +198,7 @@ pub(super) fn merge_tables(ours: &TiesTable, base: &TiesTable, theirs: &TiesTabl
         let group_moves = group.is_some_and(|g| left.contains(&g) && added_apart.contains(&g));
         let [b, o, t] = held(key);
         let pick = merge_key(b.as_ref(), o.as_ref(), t.as_ref(), group_moves);
+        // Their line numbers point into their file, so a row taken from them drops its line.
         let row = match pick {
             MergePick::Theirs => theirs.entries.get(key).map(Row::unlined),
             MergePick::Ours | MergePick::Conflict | MergePick::MoveConflict => {

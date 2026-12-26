@@ -1,12 +1,29 @@
-//! A ties table that links a `.fair` design to its code and pages.
+//! Reads, resolves, merges and edits the ties table, which links design nodes to code, tests, page headings and verifying files.
 //!
-//! A [`TiesTable`] holds the rows of one ties file. Each row is a [`Tie`] that links a design node to a code file or item, a page heading, a verifying file, or no code. A row with no node records an untied code item. Tables parse from and print to text form. [`TiesTable::merged`] performs a three-way merge over a common base and returns a [`TiesMerged`] result, wrapping conflicts in a [`TiesMeeting`].
+//! A [`TiesTable`] is the parsed file, and each of its rows holds a [`Tie`]. The crate does no I/O of its own: the caller supplies the file's bytes and, through [`TiedParts`], the code and design of one revision.
 //!
-//! [`TiedParts`] gathers one revision's table, design, and code. [`TiesEditing`] edits a table over one revision by adding and removing rows, moving rows to new code, restamping rows, and updating page headings. [`TiesAt`] resolves a table against one revision and reports findings for unread lines and missing or unreadable targets.
+//! [`TiesAt`] resolves a table against those parts and reports which targets are gone or lag behind their node. [`TiesEditing`] changes rows and yields a [`TiesEdit`].
 //!
-//! A [`ConfirmedTable`] holds, beside the ties table, the hash each tied item had when someone last confirmed its tie.
+//! [`CommitSpan`] finds where tied code went between two revisions, and [`TiesEditing::move_rows`] applies the result. [`TiesTable::merged`] merges two versions of a table. A [`ConfirmedTable`] records the nodes and items that someone compared.
 //!
-//! [`CommitSpan`] pairs two revisions of a commit with its renames and changed files. [`CommitSpan::follow`] returns [`Moves`], listing rows that moved and rows with no clear destination. Callers apply those moves through [`TiesEditing`]. The crate performs no I/O. [`codes`] declares its finding codes.
+//! ```text
+//! file bytes ──> TiesTable ──┬──> TiesAt       (resolve at a revision)
+//!                            ├──> TiesEditing  (change rows)
+//!                            └──> merged       (merge with another version)
+//! ```
+//!
+//! # Examples
+//!
+//! ```
+//! use fair_form::Format as _;
+//! use fair_ties::{TieRows as _, TiesTable};
+//!
+//! let text = "# fair-ties 2\naaaaaaa1\tbbbbbbb1:src/lib.rs\trun\tcarries\thost\n";
+//! let table = TiesTable::read_bytes(text.as_bytes())?.whole()?;
+//!
+//! assert_eq!(table.rows().count(), 1);
+//! # Ok::<(), fair_ties::Unresolved>(())
+//! ```
 
 #![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
 #![deny(dead_code, unreachable_pub, unnameable_types)]

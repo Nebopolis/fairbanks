@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use fair_base::RepoPath;
+use fair_base::{Rename, RepoPath};
 use fair_code::CodeFiles;
 use fair_ties::{
     CodeDeliverable, CodeRole, CommitSpan, Moves, Place, Recorder, Tie, TieRole, TiedParts,
@@ -439,6 +439,39 @@ fn a_shared_name_moves_a_row_only_within_its_type() -> Check {
             carries("aaaaaaa1", "src/other.rs", Some("<A as Named>::id"))?,
         )]
     );
+    Ok(())
+}
+
+#[test]
+fn two_spellings_of_one_method_are_each_followed_on_their_own() -> Check {
+    let body = "(&self, text: &str) -> usize {\n        let mut found = 0;\n        for word in text.split(' ') {\n            if word.starts_with('a') { found += word.len(); }\n        }\n        found\n    }";
+    let prior = format!(
+        "pub struct Thing;\nimpl Thing {{\n    pub fn run{body}\n}}\n{}",
+        long_fn("helper", 7)
+    );
+    // The method's body goes to `walk`, and `helper` takes the name `run` outside the type.
+    let after = format!(
+        "pub struct Thing;\nimpl Thing {{\n    pub fn walk{body}\n    pub fn run(&self) -> u8 {{ 0 }}\n}}\n{}",
+        long_fn("run", 7)
+    );
+    let walked = |node| -> Result<(Tie, Tie), &'static str> {
+        Ok((
+            carries(node, "src/lib.rs", Some("run"))?,
+            carries(node, "src/lib.rs", Some("Thing::walk"))?,
+        ))
+    };
+    for (items, mover) in [
+        (["run", "Thing::run"], "aaaaaaa1"),
+        (["Thing::run", "run"], "aaaaaaa2"),
+    ] {
+        let together = follow_lib(&prior, &after, &items)?;
+        assert_eq!(together.moved, vec![walked(mover)?]);
+        assert_eq!(together.asked, Vec::new());
+    }
+    let free = follow_lib(&prior, &after, &["run"])?;
+    assert_eq!(free.moved, vec![walked("aaaaaaa1")?]);
+    let method = follow_lib(&prior, &after, &["Thing::run"])?;
+    assert!(!method.has_moved && method.asked.is_empty());
     Ok(())
 }
 
@@ -883,6 +916,61 @@ fn moved_deliverable_and_person_repointed_rows_are_not_followed() -> Check {
         &["crates/x/src/b.rs"],
     )?;
     assert!(!repointed.has_moved() && repointed.asked.is_empty());
+    Ok(())
+}
+
+#[test]
+fn follow_reads_every_candidate_once_code_left_its_name() -> Check {
+    let prior_lib = long_fn("alpha", 7);
+    let prior_files = with_manifest(&[
+        ("crates/x/src/lib.rs", prior_lib.as_str()),
+        ("crates/x/notes.txt", "notes\n"),
+    ]);
+    let after_files = with_manifest(&[
+        (
+            "crates/x/src/lib.rs",
+            "pub fn alpha(text: &str) -> usize { text.split(' ').filter(|w| w.len() > 3).count() }\n",
+        ),
+        ("crates/x/src/notes.rs", "pub fn noted() {}\n"),
+    ]);
+    let lines = [host("aaaaaaa1", "carries", "src/lib.rs", "alpha")];
+    let before = World::new(&prior_files, &lines, &nine_nodes())?;
+    let later = World::new(&after_files, &lines, &nine_nodes())?;
+    let mut prior_map = BTreeMap::new();
+    for (name, body) in &prior_files {
+        prior_map.insert(path(name)?, body.clone());
+    }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test owns the revision it reads"
+    )]
+    let reading = CodeFiles::new(Arc::new(FailOnPath {
+        files: prior_map,
+        broken: path("crates/x/notes.txt")?,
+        of_the_files: false,
+    }));
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test owns the revision it reads"
+    )]
+    let parts = TiedParts::new(
+        &before.table,
+        &reading,
+        &before.nodes,
+        &before.deliverables,
+        &before.pages,
+        &before.unplaced,
+    );
+    let renames = [Rename {
+        from: path("crates/x/notes.txt")?,
+        to: path("crates/x/src/notes.rs")?,
+    }];
+    let changed = [path("crates/x/src/lib.rs")?];
+    assert!(
+        CommitSpan::new(parts, later.parts(), &renames, &changed)
+            .follow()
+            .is_err()
+    );
     Ok(())
 }
 
