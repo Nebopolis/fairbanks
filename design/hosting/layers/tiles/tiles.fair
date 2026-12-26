@@ -1,55 +1,70 @@
 # fair
 via deliver.code { path = "../crates/carrying/fair-tiles", adopted = true, lang = rust }
 use std.sets
-use std.sets { set_of }
 use language.base { NonNeg }
+
+section settled_tiles_stay_and_new_work_fills_in
+
+record Run { parts: list[Key], was: Tile? }
+
+fn cut_of(tree: Part, room: NonNeg, settled: list[Tile]) → list[Cut] = (
+  each r ∈ handed_on(
+    tree,
+    filled_in(
+      tree,
+      room,
+      standing(tree, room, each t ∈ settled where ¬ overfull(tree, room, t) · t)
+    ),
+    each t ∈ settled where overfull(tree, room, t) · t
+  )
+  · Cut { tile = tile_of(tree, r.parts), goes_on = r.was }
+)
+
+fn standing(tree: Part, room: NonNeg, stand: list[Tile]) → list[Run] = kept(
+  Asked { tree, room, stand },
+  [],
+  stand
+)
+
+fn filled_in(tree: Part, room: NonNeg, stand: list[Run]) → list[Run] = flatten(
+  each r ∈ joined(tree, room, gap([]), laid(tree, stand, [], all_leaves(tree)))
+  · (
+    match r.was
+    | none → (each parts ∈ packed(tree, room, pieces(tree, room, r.parts)) · gap(parts))
+    | _ → [r]
+  )
+)
+
+fn overfull(tree: Part, room: NonNeg, t: Tile) = (
+  weight(tree, t.held) > room ∧ length(tree.leaves(t.held)) > 1
+)
 
 section tiles_surface
 
 pub type Key = text
 
-pub opaque record Part { key: Key, below: Below }
-  pub op leaf(key: Key, size: NonNeg) → Part = Part { key, below = Below.leaf { size } }
-  pub op node(key: Key, parts: list[Part]) → Part = Part { key, below = Below.parts { parts } }
+pub opaque record Part { key: Key, below: Below, parts: list[Part] }
+  pub op leaf(key: Key, size: NonNeg) → Part = Part { key, below = Below.leaf { size }, parts = [] }
+  pub op node(key: Key, parts: list[Part]) → Part = Part { key, below = Below.parts, parts }
   pub op group(fallback: Key, parts: list[Part]) → Part = Part {
     key = fallback,
-    below = Below.group { parts }
+    below = Below.group,
+    parts
   }
   pub op root(self) → Root = Root { key = self.key }
   pub op batch(self, part: Key) → Tile = Tile.under(self.root(), [part])
   pub op sized(self, size: map[Key, NonNeg]) → Part = resized(self, size)
-  pub op tops(self) → list[(Key, Key)] = tops_below(self)
-  pub op leaves(self, parts: list[Key]) → list[Key] = leaves_under(self, set_of(parts), false)
+  pub op tops(self) → list[(Key, Key)] = flatten(
+    each c ∈ flatten(each b ∈ self.parts · outermost(b))
+    · each p ∈ parts_in(c) · (p.key, match c.below | Below.leaf { etc } → self.key | _ → c.key)
+  )
+  pub op leaves(self, parts: list[Key]) → list[Key] = leaves_under(self, parts)
   pub op cut(self, room: NonNeg, settled: list[Tile]) → list[Cut]
-    rule cut_holds_each_leaf_once_in_order must when keyed(self) then holds_all(self, result)
-    rule cut_fits_the_room must when keyed(self) then all_fit(self, room, result)
-    rule cut_binds_each_tile_by_its_first_part must when keyed(self) then all_bound(self, result)
-    rule cut_packs_what_it_cuts_afresh must when keyed(self) then packed(self, room, result)
-    rule cut_splits_no_part_that_fits must when keyed(self) then splits_no_part_that_fits(
-      self,
-      room,
-      result
+    rule cut_keeps_what_stands_and_fills_in must when keyed(self) then (
+      result = cut_of(self, room, settled)
     )
-    rule cut_names_whole_parts must when keyed(self) then names_whole(self, room, result)
-    rule cut_keeps_what_stands must when keyed(self) then keeps(self, room, settled, result)
-    rule cut_takes_in_only_within_the_bound must when keyed(self) then joins_in_bound(
-      self,
-      room,
-      settled,
-      result
-    )
-    rule cut_takes_in_what_fits_beside must when keyed(self) then joins_beside(
-      self,
-      room,
-      settled,
-      result
-    )
-    rule cut_names_a_whole_new_part_that_joins must when keyed(self) then names_joined(self, result)
-    rule cut_names_an_heir_of_what_it_cut_again must when (
-      keyed(self) ∧ sets.distinct(settled)
-    ) then heirs(self, room, settled, result)
   pub op born(self, room: NonNeg, keys: list[Key]) → list[Tile]
-    rule born_packs_the_named_leaves must when keyed(self) then born_of(self, room, keys, result)
+    rule born_packs_the_named_leaves must when keyed(self) then result = born_of(self, room, keys)
 
 pub opaque record Root { key: Key }
 

@@ -1,56 +1,114 @@
 # fair
 via deliver.code { path = "../crates/agents/fair-agent", adopted = true, lang = rust }
 use std.strings
-use foundation.os { OsError }
-use language.base { BranchName, Fails, ModelName, NameWord, NonNeg, RepoDir, Tier }
-use language.base { Unparsed, Word }
+use language.base { BranchName, ModelName, NonNeg, RepoDir, Tier, Unparsed, Word }
 
-section sessions_and_their_states
+section a_session_lives_as_its_caller_asks
 
-pub opaque record SessionId { text: text } where is_id_text(text)
-  provides Word
-    op word = this.text
-  pub op as_str(self) → text = self.text
-    rule an_id_reads_back must when ¬ holds_control(result) then (
-      SessionId.parse(result) = Result.ok { value = self }
-    )
-  pub op parse(raw: text) → Result[SessionId, Unparsed] = (
-    match reads_as_id(raw)
-    | true → Result.ok { value = SessionId { text = raw } }
-    | false → Result.err { error = Unparsed { what = "session id", text = raw } }
-  )
+enum Ask = launch | wake | park | retire | remove
 
-pub opaque record SessionName { text: text } where is_name_text(text)
-  provides Word
-    op word = this.text
-  pub op as_str(self) → text = self.text
-    rule a_name_reads_back must when reads_as_name(result) then (
-      SessionName.parse(result) = Result.ok { value = self }
-    )
-  pub op parse(raw: text) → Result[SessionName, Unparsed] = (
-    match reads_as_name(raw)
-    | true → Result.ok { value = SessionName { text = raw } }
-    | false → Result.err { error = Unparsed { what = "session name", text = raw } }
-  )
-  pub op from_word(word: NameWord) → SessionName ∈ SessionName where (
-    reads_as_name(word.word) ⇒ self.text = word.word
-  )
-  pub op as_branch(self) → BranchName = BranchName { name = self.text }
+fn leaves(ask: Ask, was: SessionState?) → SessionState?
+  | Ask.launch, _ → SessionState.working
+  | Ask.remove, _ → none
+  | _, none → none
+  | Ask.wake, { SessionState.failed, SessionState.stopped } → SessionState.idle
+  | Ask.wake, @state → state
+  | _, _ → SessionState.stopped
 
 pub enum SessionState = working | idle | blocked | failed | stopped
   via wire { case = snake }
   pub op ended(self) → bool = self ∈ { failed, stopped }
   pub op waiting(self) → bool = self ∈ { idle, blocked }
 
-pub record Usage { input: NonNeg = 0, output: NonNeg = 0, context: NonNeg = 0 }
+section a_runtime_runs_the_sessions
 
-pub record Limit { login: path, said: RuntimeReason, resets: time }
-  pub op holds(self, at: time) → bool = at < self.resets
-  pub op message(self) → text = (
-    "the usage limit of login " ++ path_text(self.login) ++ ": " ++ self.said
+pub interface Backends
+  op backend(main: path) → Backend
+  op launcher(main: path) → Result[Launcher, AgentError]
+
+pub interface Launcher
+  ...Backend
+  op launch(placed: PlacedLaunch) → Result[SessionId, AgentError] writes this
+
+pub interface Backend
+  op sessions() → Sessions
+  op model(tier: Tier) → ModelName?
+  op wake(session: SessionId) → AgentError? writes this
+  op park(session: SessionId) → AgentError? writes this
+  op retire(session: SessionId) → AgentError? writes this
+  op remove(session: SessionId) → AgentError? writes this
+  op forget(dir: path) → AgentError? writes this
+  op observe() → Result[list[Observed], AgentError]
+  op usage(session: SessionId) → Usage?
+  op why_ended(session: SessionId) → Result[RuntimeReason?, AgentError]
+  op longest_quiet() → duration?
+  op fullest_context() → NonNeg?
+
+section what_its_caller_counts_on
+
+pub rule r_no_launcher_is_a_setup_refusal must when Backends.launcher then (
+  match answer | Result.err { @error } → error is setup | _ → true
+)
+
+pub rule r_a_launched_session_goes_by_its_launch_name must when Launcher.launch then (
+  match answer
+  | Result.ok { @value } → (
+    ∀ o ∈ seen(this'.observe()) · o.id = value ⇒ o.location.launch_name() = placed.launch.name
   )
+  | Result.err { error = AgentError.unrecorded { @name, etc } } → name = placed.launch.name
+  | _ → (∀ o ∈ seen(this'.observe()) · ∃ p ∈ seen(this.observe()) · p.id = o.id)
+)
 
-pub enum Location = inside { name: SessionName } | outside { name: SessionName? }
+pub rule r_woken_session_runs must when Backend.wake then (
+  answer = none ⇒ (∀ o ∈ seen(this'.observe()) · o.id = session ⇒ ¬ o.state.ended())
+)
+
+pub rule r_a_parked_session_stays_listed must when Backend.park then (
+  this'.observe() is ok ⇒ listed(this.observe()) ⊆ listed(this'.observe())
+)
+  via holds_by { bodies = { listed, seen, asked, leaves } }
+
+pub rule r_retired_session_has_stopped must when Backend.retire then (
+  answer = none ⇒ (∀ o ∈ seen(this'.observe()) · o.id = session ⇒ o.state.ended())
+)
+
+pub rule r_an_unlisted_session_has_retired must when Backend.retire then (
+  this.observe() is ok ∧ (∀ o ∈ seen(this.observe()) · o.id ≠ session) ⇒ answer = none
+)
+
+pub rule r_removed_session_is_unlisted must when Backend.remove then (
+  answer = none ⇒ (∀ o ∈ seen(this'.observe()) · o.id ≠ session)
+)
+
+pub rule r_a_retire_keeps_every_other_session must when Backend.retire then (
+  this'.observe() is ok ⇒ listed(this.observe()) ∖ { session } ⊆ listed(this'.observe())
+)
+  via holds_by { bodies = { listed, seen, asked, leaves } }
+
+pub rule r_a_retire_stops_no_other_session must when Backend.retire then (
+  ∀ o ∈ seen(this.observe())
+  · ∀ p ∈ seen(this'.observe()) · o.id ≠ session ∧ p.id = o.id ⇒ p.state = o.state
+)
+
+pub rule r_a_remove_keeps_every_other_session must when Backend.remove then (
+  this'.observe() is ok ⇒ listed(this.observe()) ∖ { session } ⊆ listed(this'.observe())
+)
+  via holds_by { bodies = { listed, seen, asked, leaves } }
+
+pub rule r_a_remove_stops_no_other_session must when Backend.remove then (
+  ∀ o ∈ seen(this.observe())
+  · ∀ p ∈ seen(this'.observe()) · o.id ≠ session ∧ p.id = o.id ⇒ p.state = o.state
+)
+
+fn listed(listing: Result[list[Observed], AgentError]) → set[SessionId] = (
+  each o ∈ seen(listing) · o.id
+)
+
+fn seen(listing: Result[list[Observed], AgentError]) → list[Observed] = (
+  match listing | Result.ok { @value } → value | _ → []
+)
+
+section what_a_runtime_sees_of_a_session
 
 pub record Observed {
   id: SessionId,
@@ -60,7 +118,37 @@ pub record Observed {
   limit: Limit?
 }
 
-section what_a_session_may_do
+pub enum Location = inside { name: SessionName } | outside { name: SessionName? }
+  op launch_name(self) → SessionName?
+    | inside { @name } → name
+    | outside { @name } → name
+
+pub record Usage { input: NonNeg = 0, output: NonNeg = 0, context: NonNeg = 0 }
+
+pub fn too_full(runtime: Backend, usage: Usage) → bool = (
+  match runtime.fullest_context() | none → false | @fullest → usage.context > fullest
+)
+
+pub record Limit { login: path, said: RuntimeReason, resets: time }
+  pub op holds(self, at: time) → bool = at < self.resets
+  pub op message(self) → text = (
+    "the usage limit of login " ++ path_text(self.login) ++ ": " ++ self.said
+  )
+
+section what_a_caller_launches
+
+pub record Launch {
+  name: SessionName,
+  access: Access,
+  tools: list[McpTool],
+  reads: path?,
+  model: ModelName?,
+  project_instructions: bool = true
+}
+  pub op prompt() → text = "Follow your session start instructions."
+
+pub interface McpTool
+  op word() → text
 
 pub enum Access = edits_worktree | reads_worktree | edits_checkout | reads_checkout
   via wire { case = snake }
@@ -83,20 +171,33 @@ pub record GitAllowed {}
       ++ "."
     )
 
-pub interface McpTool
-  op word() → text
+section where_a_launch_works
 
-pub record Launch {
-  name: SessionName,
-  access: Access,
-  tools: list[McpTool],
-  reads: path?,
-  model: ModelName?,
-  project_instructions: bool = true
-}
-  pub op prompt() → text = "Follow your session start instructions."
+pub opaque record PlacedLaunch { pub launch: Launch, pub makes_worktree: bool, pub start: path }
+  pub op at(launcher: Launcher, launch: Launch, start: path) → PlacedLaunch = PlacedLaunch {
+    launch,
+    makes_worktree = launcher.sessions().place(launch.name, launch.access) is made,
+    start
+  }
 
-section where_a_session_works
+pub opaque record Sessions { worktrees: Worktrees? }
+  pub op own(worktrees: Worktrees?) → Sessions = Sessions { worktrees }
+  pub op place(self, name: SessionName, access: Access) → Workplace = (
+    match (access.worktree(), self.worktrees)
+    | (false, _) → Workplace.checkout
+    | (true, none) → Workplace.unmade
+    | (true, @w ∈ Worktrees) → Workplace.made {
+      dir = join_path(w.folder(), step_path(name)),
+      branch = w.branch(name)
+    }
+  )
+  pub op ignore(self) → RepoDir? = match self.worktrees | none → none | @w ∈ Worktrees → w.ignore()
+
+pub enum Workplace = made { dir: path, branch: BranchName } | unmade | checkout
+  pub op resolve_worktree(self, own_checkout: bool) → Workplace?
+    | checkout, true → unmade
+    | checkout, false → none
+    | @place, _ → place
 
 pub interface Worktrees
   op folder() → path
@@ -107,159 +208,7 @@ pub rule r_no_two_sessions_share_a_branch must when Worktrees.branch then (
   ∀ other ∈ SessionName · this.branch(other) = answer ⇒ other = name
 )
 
-pub opaque record RuntimeWorktree { pub dir: path, pub branch: BranchName }
-
-pub enum Workplace = made { worktree: RuntimeWorktree } | unmade | checkout
-  pub op resolve_worktree(self, own_checkout: bool) → WorktreeMaker?
-    | made { @worktree }, _ → WorktreeMaker.runtime { worktree }
-    | unmade, _ → WorktreeMaker.caller
-    | checkout, true → WorktreeMaker.caller
-    | checkout, false → none
-    rule only_a_made_worktree_is_the_runtimes must then result is runtime ⇔ self is made
-    rule a_caller_that_wants_a_checkout_gets_one must then own_checkout ⇒ result ≠ none
-
-pub enum WorktreeMaker = runtime { worktree: RuntimeWorktree } | caller
-
-pub opaque record Sessions { worktrees: Worktrees? }
-  pub op own(worktrees: Worktrees?) → Sessions = Sessions { worktrees }
-  pub op place(self, name: SessionName, access: Access) → Workplace = (
-    match (access.worktree(), self.worktrees)
-    | (false, _) → Workplace.checkout
-    | (true, none) → Workplace.unmade
-    | (true, @w ∈ Worktrees) → Workplace.made {
-      worktree = RuntimeWorktree {
-        dir = join_path(w.folder(), step_path(name)),
-        branch = w.branch(name)
-      }
-    }
-  )
-    rule only_a_worktree_access_gets_a_worktree must then (
-      result.resolve_worktree(false) = none ⇔ ¬ access.worktree()
-    )
-    rule with_no_worktrees_of_its_own_the_caller_makes_them must then (
-      ∀ own ∈ bool
-      · (
-        self.worktrees = none ∨ ¬ access.worktree()
-        ⇒ result.resolve_worktree(own) ∈ { none, WorktreeMaker.caller }
-      )
-    )
-  pub op ignore(self) → RepoDir? = match self.worktrees | none → none | @w ∈ Worktrees → w.ignore()
-
-pub opaque record Workdir { pub makes_worktree: bool, pub start: path }
-
-pub opaque record PlacedLaunch { pub launch: Launch, pub workdir: Workdir }
-
-pub opaque record Placing { launcher: Launcher, launch: Launch, pub place: Workplace }
-  pub op start(self, start: path) → Result[SessionId, AgentError] writes self.launcher
-    rule start_launches_at_the_launchers_own_place must then (
-      self.launcher.launch(
-        PlacedLaunch {
-          launch = self.launch,
-          workdir = Workdir { makes_worktree = self.place is made, start }
-        }
-      )
-      ∧ (
-        result
-        = self.launcher.launch(
-          PlacedLaunch {
-            launch = self.launch,
-            workdir = Workdir { makes_worktree = self.place is made, start }
-          }
-        ).answer
-      )
-    )
-
-pub fn placing(launcher: Launcher, launch: Launch) → Placing = Placing {
-  launcher,
-  launch,
-  place = launcher.sessions().place(launch.name, launch.access)
-}
-
-section what_a_runtime_does
-
-pub interface Backend
-  op sessions() → Sessions
-  op model(tier: Tier) → ModelName?
-  op wake(session: SessionId) → AgentError? writes this
-  op park(session: SessionId) → AgentError? writes this
-  op observe() → Result[list[Observed], AgentError]
-  op longest_quiet() → duration?
-  op fullest_context() → NonNeg?
-  op too_full(usage: Usage) → bool
-  op retire(session: SessionId) → AgentError? writes this
-  op remove(session: SessionId) → AgentError? writes this
-  op forget(dir: path) → AgentError? writes this
-  op usage(session: SessionId) → Usage?
-  op why_ended(session: SessionId) → Result[RuntimeReason?, AgentError]
-
-pub rule r_woken_session_runs must when Backend.wake then (
-  answer = none ⇒ (∀ o ∈ seen(this'.observe()) · o.id = session ⇒ ¬ o.state.ended())
-)
-
-pub rule r_retired_session_has_stopped must when Backend.retire then (
-  answer = none ⇒ (∀ o ∈ seen(this'.observe()) · o.id = session ⇒ o.state.ended())
-)
-
-pub rule r_removed_session_is_unlisted must when Backend.remove then (
-  answer = none ⇒ (∀ o ∈ seen(this'.observe()) · o.id ≠ session)
-)
-
-pub rule r_an_unlisted_session_has_retired must when Backend.retire then (
-  this.observe() is ok ∧ (∀ o ∈ seen(this.observe()) · o.id ≠ session) ⇒ answer = none
-)
-
-pub rule r_a_parked_session_stays_listed must when Backend.park then (
-  this'.observe() is ok ∧ (∃ o ∈ seen(this.observe()) · o.id = session)
-  ⇒ (∃ o ∈ seen(this'.observe()) · o.id = session)
-)
-
-pub rule r_too_full_is_past_the_fullest must when Backend.too_full then (
-  answer ⇔ (match this.fullest_context() | none → false | @fullest → usage.context > fullest)
-)
-
-fn seen(listing: Result[list[Observed], AgentError]) → list[Observed] = (
-  match listing | Result.ok { @value } → value | _ → []
-)
-
-pub interface Launcher
-  ...Backend
-  op launch(placed: PlacedLaunch) → Result[SessionId, AgentError] writes this
-
-pub rule r_unrecorded_launch_names_its_session must when Launcher.launch then (
-  match answer
-  | Result.ok { etc } → true
-  | Result.err { @error } → names_unrecorded(error, placed.launch.name)
-)
-
-pub rule r_a_refused_launch_started_nothing must when Launcher.launch then (
-  match answer
-  | Result.ok { etc } → true
-  | Result.err { @error } → (
-    error.is_unrecorded() ∨ (∀ o ∈ seen(this'.observe()) · ∃ p ∈ seen(this.observe()) · p.id = o.id)
-  )
-)
-
-pub rule r_a_launched_session_goes_by_its_launch_name must when Launcher.launch then (
-  match answer
-  | Result.err { etc } → true
-  | Result.ok { @value } → (
-    ∀ o ∈ seen(this'.observe()) · o.id = value ⇒ launch_name_at(o.location) = placed.launch.name
-  )
-)
-
-fn launch_name_at(at: Location) → SessionName? = (
-  match at | Location.inside { @name } → name | Location.outside { @name } → name
-)
-
-pub interface Backends
-  op backend(main: path) → Backend
-  op launcher(main: path) → Result[Launcher, AgentError]
-
-pub rule r_no_launcher_is_a_setup_refusal must when Backends.launcher then (
-  match answer | Result.ok { etc } → true | Result.err { @error } → error.refusal is setup
-)
-
-section what_a_session_reports
+section a_process_of_a_session_speaks_for_it
 
 pub interface SessionSide
   op session() → SessionId?
@@ -276,20 +225,21 @@ pub rule r_a_worker_knows_its_session must when SessionSide.is_worker_only then 
 
 pub rule r_a_report_is_of_the_hook_it_was_asked must when SessionSide.report then (
   match answer
-  | Result.ok { @value } → value.hook ∈ { hook.reports(false), hook.reports(true) }
-  | Result.err { @error } → error.refusal is invalid
+  | Result.ok { @value } → (
+    value.session = this.session() ∧ value.hook ∈ { hook.reports(false), hook.reports(true) }
+  )
+  | Result.err { @error } → error is invalid
 )
 
 pub enum PluginHook = stop | session_start | resume | session_end
   via wire { case = kebab }
   provides Word
     op word = name_of(this)
-  pub op parse(raw: text) → Result[PluginHook, Unparsed]
-    | "stop" → Result.ok { value = stop }
-    | "session-start" → Result.ok { value = session_start }
-    | "resume" → Result.ok { value = resume }
-    | "session-end" → Result.ok { value = session_end }
-    | _ → Result.err { error = Unparsed { what = "hook", text = raw } }
+  pub op parse(raw: text) → Result[PluginHook, Unparsed] = (
+    match first(each p ∈ [stop, session_start, resume, session_end] where p.word() = raw · p)
+    | none → Result.err { error = Unparsed { what = "hook", text = raw } }
+    | @p → Result.ok { value = p }
+  )
   pub op reports(self, replaced: bool) → Hook
     | stop, _ → Hook.turn_ends
     | session_start, _ → Hook.started

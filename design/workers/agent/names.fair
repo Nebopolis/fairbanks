@@ -2,9 +2,33 @@
 use std.git
 use std.observed
 use std.strings
-use language.base { NonNeg }
+use language.base { BranchName, NameWord, NonNeg, Unparsed, Word }
 
-section how_an_id_and_a_name_are_spelled
+section a_session_has_an_id_from_its_runtime_and_a_name_from_its_caller
+
+pub opaque record SessionId { text: text } where is_id_text(text)
+  provides Word
+    op word = this.text
+  pub op parse(raw: text) → Result[SessionId, Unparsed] = (
+    match reads_as_id(raw)
+    | true → Result.ok { value = SessionId { text = raw } }
+    | false → Result.err { error = Unparsed { what = "session id", text = raw } }
+  )
+
+pub opaque record SessionName { text: text } where is_id_text(text) ∧ git_takes_branch(text)
+  provides Word
+    op word = this.text
+  pub op parse(raw: text) → Result[SessionName, Unparsed] = (
+    match is_name_text(raw)
+    | true → Result.ok { value = SessionName { text = raw } }
+    | false → Result.err { error = Unparsed { what = "session name", text = raw } }
+  )
+  pub op from_word(word: NameWord) → SessionName ∈ SessionName where (
+    is_name_text(word.word) ⇒ self.text = word.word
+  )
+  pub op as_branch(self) → BranchName = BranchName { name = self.text }
+
+section how_each_is_spelled
 
 fn is_id_text(raw: text) → bool = (
   raw ∉ { ".", ".." }
@@ -15,13 +39,12 @@ fn is_id_text(raw: text) → bool = (
 
 fn reads_as_id(raw: text) → bool = is_id_text(raw) ∧ ¬ holds_control(raw)
 
-fn reads_as_name(raw: text) → bool = reads_as_id(raw) ∧ git_takes_branch(raw)
+fn is_name_text(raw: text) → bool = reads_as_id(raw) ∧ git_takes_branch(raw)
 
-fn is_name_text(raw: text) → bool = is_id_text(raw) ∧ git_takes_branch(raw)
-
-const word_chars: text = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
-
-fn of_word_chars(raw: text) → bool = ∀ c ∈ strings.chars(raw) · strings.contains(word_chars, c)
+fn of_word_chars(raw: text) → bool = (
+  ∀ c ∈ strings.chars(raw)
+  · strings.contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_", c)
+)
 
 fn holds_control(raw: text) → bool ∈ bool where of_word_chars(raw) ⇒ ¬ self
 
@@ -42,8 +65,14 @@ fn git_takes_branch(raw: text) → bool ∈ bool where (
 fn step_path(name: SessionName) → path ∈ path where path_text(self) = name.text ∧ plain(self)
 
 fn hex_digits(n: NonNeg) → text ∈ text where (
-  self ≠ ""
-  ∧ (∀ other ∈ NonNeg · other ≠ n ⇒ hex_digits(other) ≠ self)
-  ∧ (∀ c ∈ strings.chars(self) · strings.contains("0123456789abcdef", c))
-  ∧ (n < 10 ⇒ self = strings.decimal(n))
+  is_hex(self) ∧ (∀ other ∈ NonNeg · other ≠ n ⇒ hex_digits(other) ≠ self)
+)
+
+fn is_hex(raw: text) → bool = (
+  raw = "0"
+  ∨ (
+    raw ≠ ""
+    ∧ ¬ starts_with(raw, "0")
+    ∧ (∀ c ∈ strings.chars(raw) · strings.contains("0123456789abcdef", c))
+  )
 )
