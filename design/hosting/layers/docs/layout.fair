@@ -2,7 +2,7 @@
 use std.observed
 use std.sets { distinct, keys, set_of, union_all }
 use std.strings { contains, trim_end }
-use hosting.layers { UnitKey }
+use hosting.layers { UnitKey, unit_key_of }
 use language { DocDiagrams, DocItem }
 use language.base { Cell, NodeKey, RepoPath, is_valid_cell }
 
@@ -144,7 +144,11 @@ section page_units
 const plan_key: UnitKey = "plan"
 const head_key: UnitKey = "head"
 fn section_unit_key(items: set[NodeKey], id: text) → UnitKey ∈ UnitKey where (
-  (items = {} ⇒ self = "sec-" ++ id) ∧ (items ≠ {} ⇒ (∃ k ∈ items · self = "sec-" ++ k))
+  (∃ k ∈ items · self = "sec-" ++ k)
+  ∨ (
+    (∀ k ∈ items · unit_key_of("sec-" ++ k) = none)
+    ∧ self = (match unit_key_of("sec-" ++ id) | none → "section" | @key → key)
+  )
 )
 fn page_unit_key(rel: text) → UnitKey ∈ UnitKey where starts_with(self, "page-")
 fn page_keys(pages: list[PlannedPage]) → map[text, UnitKey] ∈ map[text, UnitKey] where (
