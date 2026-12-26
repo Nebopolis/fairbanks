@@ -51,8 +51,8 @@ const WRITE: &str = "\nRules for implementing bodies:\n\
 /// What a carry's brief says of the code's surface, after [`WRITE`], where its files are written fresh.
 const WRITE_FRESH: &str = "- Design, consumers, and checks override incomplete stubs: adjust fields, constructors, trait impls, signatures, and visibility (`pub`, `pub(crate)`, private). In `.fair`, `pub` is design visibility, not a Rust export.\n";
 
-/// What a carry's brief says of the code's surface, after [`WRITE`], where a carry wrote its files before.
-const WRITE_KEPT: &str = "- A carry wrote this code before: change only the code that carries the nodes this change added or changed. Leave every other item's signature, visibility, derives, behaviour and tests as they are, whatever else you would improve; the host refuses a result that changes them.\n";
+/// What a carry's brief says of the code's surface, after [`WRITE`], where its files stood before.
+const WRITE_KEPT: &str = "- This code stood before the task: change only the code that carries the nodes this change added or changed. Leave every other item's signature, visibility, derives, behaviour and tests as they are, whatever else you would improve; the host refuses a result that changes them.\n";
 
 /// What a carry's brief says of the rows, after [`WRITE`], for a crate no `deliver.verify` covers.
 const WRITE_TIES: &str = "- Ties: state `carries` rows with crate-relative paths and qualified names (`Type::method`, `<Type as Trait>::method`) for specific `.fair` nodes (including child `rule`/`op`/`transition`/`effect`/`case` keys), plus `tests` rows for rule tests. Omit `reason` on `carries`. Tie every placed node, never `none`.\n";

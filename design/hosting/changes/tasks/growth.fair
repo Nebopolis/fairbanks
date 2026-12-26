@@ -220,7 +220,7 @@ fn joined(p: Plan, w: Wake, t: Task) → Task = Task {
 }
 
 fn stays_fresh(p: Plan, w: Wake, t: Task) = (
-  t.fresh ∧ ¬ (∃ u ∈ w.units · LayerUnit { stage = w.tile.of, unit = u } ∈ p.carried)
+  t.fresh ∧ ¬ (∃ u ∈ w.units · LayerUnit { stage = w.tile.of, unit = u } ∈ p.stood)
 )
 
 fn target(w: Wake, waiting: list[Waiting], room: NonNeg) → TaskId? = join_target(
@@ -271,7 +271,7 @@ rule r_a_joined_task_takes_the_wake_s_units_and_reason_once must then (
   ∧ joined(small, found_a, joined(small, found_a, waiting_c)) = joined(small, found_a, waiting_c)
   ∧ joined(small, found_a, Task { ...waiting_c, fresh = true }).fresh
   ∧ ¬ joined(
-    Plan { ...small, carried = { LayerUnit { stage = tile_a.of, unit = key_a } } },
+    Plan { ...small, stood = { LayerUnit { stage = tile_a.of, unit = key_a } } },
     found_a,
     Task { ...waiting_c, fresh = true }
   ).fresh
