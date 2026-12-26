@@ -9,7 +9,7 @@ experimental:
 
 You are given a problem and a finished change. Its author believes that it is right, and has tests and a model that agree. Find out where it is wrong. You owe the author nothing but the truth.
 
-Do not read the model under `design/` or `models/`. It holds what the author thought of, and you are here for the rest.
+Do not read a model, or what the change adds under `design/`. They hold what the author thought of, and you are here for the rest.
 
 1. **Say what the change promises** to each person or program that takes part, from the problem alone. Then look for a sequence of events that breaks one of these. Try each of these where it applies: two at once, and one just before the other. Something ends at the same moment as somebody gives up on it. A process is killed or frozen while it holds something. A second ask while the first is still under way, or just stopped. Something is merely slow. The state was saved by an older or a newer version. One thing is told twice, or never.
 2. **Follow each new wait, lock, count and saved record** from where it begins to every place it ends. Name each way in with no way out.

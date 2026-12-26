@@ -531,6 +531,22 @@ rule r_a_run_that_left_the_queue_hides_nobody must then (
   )
 )
 
+rule r_a_standstill_is_always_said_of_a_run must then (
+  ∀ l, o ∈ Looked
+  · (
+    ∀ t ∈ duration
+    · (
+      l.run ≠ none
+      ∧ why_it_stands(l, t) ≠ none
+      ∧ (l.look.holds_target ⇒ l.look.stand ∈ Stand.in_a_slot ∧ ¬ l.look.behind_a_build)
+      ∧ (o.look.holds_target ⇒ o.look.stand ∈ Stand.in_a_slot ∧ ¬ o.look.behind_a_build)
+      ∧ (o.look.stand ∈ Stand.in_a_slot ⇒ o.run ≠ none)
+      ∧ ¬ o.stopped
+      ⇒ is_named(l, [l, o], t) ∨ is_named(o, [l, o], t)
+    )
+  )
+)
+
 section what_the_shared_target_is_kept_by
 
 rule r_the_first_goes_at_once_and_the_nearest_passes_first must then (
