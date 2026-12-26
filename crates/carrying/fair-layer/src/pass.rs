@@ -146,9 +146,10 @@ pub(crate) fn rework(
     let said = LayerWords::new(Teller::layer(by.clone()), text);
     let nodes = over.nodes().filter_map(|part| Some(part.as_node()?.key));
     let deliverable = over.deliverable().key;
-    let due = match compared.reworked(deliverable) {
-        true => Due::Changed,
-        false => Due::Never,
+    let due = if compared.reworked(deliverable) {
+        Due::Changed
+    } else {
+        Due::Never
     };
     let batch = Batch::new(stage, part, said, grant.into_iter().collect());
     let batch = batch.asking(Asks::Design {
