@@ -25,7 +25,7 @@ use fair_layer::{
 };
 use fair_ties::{CodeRole, TieRole};
 
-use crate::bodies::FORBIDDEN_ORACLE_LEAK_TOKENS;
+use crate::bodies::oracle_words;
 use crate::dangling::is_crate_source;
 use crate::kinds::RequiresTie;
 use crate::krate::{Crate, CrateOf, read_module, refuse_kept_citations_for_files};
@@ -577,30 +577,26 @@ impl Layer for CommentsLayer {
             }
         }
 
-        // Check forbidden verification oracle leak tokens across every stale/changed module in scope.
+        // Check forbidden verification oracle leak tokens in the comments of every stale/changed module in scope; its code is not this layer's to change.
         for file in &citation_files {
             let path = krate.path(file);
             if unreadable.contains(&path) {
                 continue;
             }
-            let Some(SourceText(text)) = offered
-                .files()
-                .read_as::<SourceText>(&path)?
-                .present()
-                .map_err(|fault| LayerError::malformed(path.clone(), fault))?
-            else {
-                continue;
-            };
-            for &tok in FORBIDDEN_ORACLE_LEAK_TOKENS {
-                if text.contains(tok) {
-                    out.refuse(
-                        fair_base::CitedText::new()
-                            .cite(fair_base::Cited::from(path.clone()))
-                            .text(&format!(
-                                " leaks verification oracle token `{tok}` in comments; remove it and describe the code directly"
-                            )),
-                    );
-                }
+            let comments = (over.reading().read_in(&path, offered.files())?)
+                .and_then(|read| read.strip_comments(CommentScope::All, None));
+            let said: BTreeSet<&str> = (comments.iter())
+                .flat_map(|comments| &comments.removed)
+                .flat_map(|comment| oracle_words(&comment.text))
+                .collect();
+            for tok in said {
+                out.refuse(
+                    fair_base::CitedText::new()
+                        .cite(fair_base::Cited::from(path.clone()))
+                        .text(&format!(
+                            " leaks verification oracle token `{tok}` in comments; remove it and describe the code directly"
+                        )),
+                );
             }
         }
 
@@ -2435,11 +2431,11 @@ mod tests {
     use fair_project::{Folder, GitCaller, Identity, Opening, ProjectAt};
 
     use super::{
-        ABSTRACT_COST_DISCLAIMER, BuiltDossier, COMMENTS_ROOM, CommentsLayer,
-        FORBIDDEN_ORACLE_LEAK_TOKENS, HarvestedHint, MAX_STRIPPED_HINTS, StripMode, StrippedCrate,
-        build_dossier, collect_crate_src_modules, dossier_path, module_dossier_path_for,
-        stamp_path_for, strip_modules_comments,
+        ABSTRACT_COST_DISCLAIMER, BuiltDossier, COMMENTS_ROOM, CommentsLayer, HarvestedHint,
+        MAX_STRIPPED_HINTS, StripMode, StrippedCrate, build_dossier, collect_crate_src_modules,
+        dossier_path, module_dossier_path_for, stamp_path_for, strip_modules_comments,
     };
+    use crate::bodies::FORBIDDEN_ORACLE_LEAK_TOKENS;
     use crate::krate::Crate;
     use crate::target::{CRATE, CRATE_KEPT, Code};
 
@@ -4193,23 +4189,21 @@ mod tests {
                 .collect()
         };
 
-        // 1. Unchanged stale file with oracle leak token must be refused even when changed is empty.
-        let leaked_alpha = format!(
-            "/// Pre-existing `{leak_tok}` leak.\npub fn alpha_val(x: i64) -> i64 {{\n    x + 1\n}}\n"
-        );
-        write_text(&root.join(alpha_path.as_str()), &leaked_alpha);
+        // 1. An oracle word in a comment of an unchanged stale file is refused, and one in its code is not the comments' to remove.
         write_text(&root.join(dossier_repo.as_str()), "# Original dossier\n");
-        let mut offered_files: BTreeMap<RepoPath, String> = [
-            (alpha_path.clone(), leaked_alpha),
-            (dossier_repo.clone(), "# Original dossier\n".to_owned()),
-        ]
-        .into();
+        let mut offered_files: BTreeMap<RepoPath, String> =
+            [(dossier_repo.clone(), "# Original dossier\n".to_owned())].into();
         let empty_changed = std::collections::BTreeSet::new();
-        let refused = run_accept(&offered_files, &empty_changed);
-        assert!(
-            refused.iter().any(|r| r.contains(leak_tok)),
-            "unchanged stale file with oracle leak must be refused: {refused:?}"
-        );
+        for (text, leaks) in [
+            (format!("/// A `{leak_tok}` leak.\npub fn a() {{}}\n"), true),
+            (format!("pub const A: &str = \"{leak_tok}\";\n"), false),
+        ] {
+            write_text(&root.join(alpha_path.as_str()), &text);
+            offered_files.insert(alpha_path.clone(), text);
+            let refused = run_accept(&offered_files, &empty_changed);
+            let found = refused.iter().any(|r| r.contains(leak_tok));
+            assert_eq!(found, leaks, "{refused:?}");
+        }
 
         // A comment edit beside clap's help text is accepted, and an edit of the help is refused.
         let command = "#[derive(clap::Args)]\nstruct List {\n    /// The most.\n    limit: u32,\n}\n// A note.\n";

@@ -7611,6 +7611,44 @@ fn a_carry_is_refused_for_a_lint_it_drops_and_not_for_one_the_crate_lacked() {
 }
 
 #[test]
+fn a_carry_is_refused_for_an_oracle_word_it_adds_and_not_for_one_the_file_held() {
+    let opening = opening();
+    let design = "# fair 1.0\n\
+        via deliver.code { path = \"../crates/alpha\", adopted = true, lang = rust }\n\
+        pub fn val(x: int) → int = x\n";
+    let crate_with = |words: &str| {
+        let lib = format!("{VALID_CRATE_LINTS}{words}pub fn val(x: i64) -> i64 {{ x }}\n");
+        let dir = project(
+            &opening,
+            &[("project.fair", design)],
+            &[
+                ("crates/alpha/Cargo.toml", MANIFEST),
+                ("crates/alpha/src/lib.rs", &lib),
+            ],
+        );
+        place(&dir, &opening, &[("val", "src/lib.rs")]);
+        dir
+    };
+    let held = "const HELD: &str = \"SpecHooks\";\n";
+    let (clean, holds, adds) = (
+        crate_with(""),
+        crate_with(held),
+        crate_with(&format!("{held}const ADDED: &str = \"UnboundHooks\";\n")),
+    );
+    let lib = ("src/lib.rs", "crates/alpha/src/lib.rs");
+    let refused = |before, after, fresh| -> Vec<&str> {
+        let refused = module_refusals(&opening, (before, after), fresh, lib);
+        (["SpecHooks", "UnboundHooks"].into_iter())
+            .filter(|word| refused.iter().any(|said| said.contains(word)))
+            .collect()
+    };
+    assert_eq!(refused(&holds, &holds, false), Vec::<&str>::new());
+    assert_eq!(refused(&holds, &adds, false), ["UnboundHooks"]);
+    assert_eq!(refused(&clean, &holds, false), ["SpecHooks"]);
+    assert_eq!(refused(&holds, &holds, true), ["SpecHooks"]);
+}
+
+#[test]
 fn bp7_ratchet_catches_warn_downgrade_and_dual_roots() {
     let opening = opening();
     let design = "# fair 1.0\n\
