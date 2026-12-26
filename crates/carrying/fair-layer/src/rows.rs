@@ -111,7 +111,7 @@ pub enum Seen {
     AboutNoPlace,
 }
 
-/// The head of a row kind's cause in `.fair/findings`: not empty and holding no ASCII white space, built at compile time through `fair_base::fixed!`.
+/// The head of a row kind's cause in the file of open rows: not empty and holding no ASCII white space, built at compile time through `fair_base::fixed!`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RowHead(pub(crate) &'static str);
 

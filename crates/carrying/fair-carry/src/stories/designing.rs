@@ -186,6 +186,81 @@ fn a_node_whose_code_changed_is_compared_and_corrected_and_another_worker_compar
 }
 
 #[test]
+fn a_worker_that_corrects_only_which_code_carries_a_node_leaves_it_compared() {
+    let story = story();
+    let mut host = settled(&story, &["next", "twice"]);
+    skip_one(&mut host);
+    run(&mut host, note::StoryLayer::Link);
+    let (_, start) = comparing(&host);
+    let verdict = host.hand(&start, Diff::new(), carries_twice("next"));
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+
+    let landed = story.repo.at(&story.head()).unwrap();
+    let rows = (landed.at().unwrap().ties_at().unwrap())
+        .of_node(story.node("next"))
+        .count();
+    assert_eq!(rows, 2, "the row the worker added landed");
+    assert_eq!(due(&story, "next"), None);
+    assert!(host.working.is_empty(), "{:?}", host.said);
+    assert_eq!(host.carrying.slot().settled(), Some(&story.head()));
+}
+
+#[test]
+fn a_part_that_a_comparing_worker_ties_is_compared_with_its_node() {
+    let ruled = next_is("of_size + 1\n  rule grows must then result > of_size");
+    let mut files = files();
+    files.retain(|(path, _)| path != SOURCE);
+    files.push((SOURCE.to_owned(), ruled));
+    let story = story_of(&files);
+    let mut host = settled(&story, &["next", "twice"]);
+    skip_one(&mut host);
+    run(&mut host, note::StoryLayer::Link);
+    let (_, start) = comparing(&host);
+    let verdict = host.hand(&start, Diff::new(), carries_twice("code.next.grows"));
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+
+    let grows = story.node("code.next.grows");
+    let landed = story.repo.at(&story.head()).unwrap();
+    let compared = landed.at().unwrap().compared().unwrap();
+    assert!(compared.seen(grows).is_some());
+    assert_eq!(compared.due(grows), None);
+    assert_eq!(compared.due(story.node("next")), None);
+    assert!(host.working.is_empty(), "{:?}", host.said);
+}
+
+#[test]
+fn a_node_whose_rows_another_worker_changed_is_compared_again() {
+    for its_own_first in [false, true] {
+        let story = story_in_two_files();
+        let mut host = settled_with(&story, &["next", "twice", "past"], &[]);
+        run(&mut host, note::StoryLayer::Link);
+        let past = story.node("past");
+        let mut starts: Vec<(bool, TaskStart)> = (host.working.values().cloned())
+            .map(|start| {
+                let run = host.carrying.state.tasks.get(start.task).unwrap();
+                let asked = run.entry().batch().unwrap().compares().unwrap();
+                (asked.contains_key(&past), start)
+            })
+            .collect();
+        assert_eq!(starts.len(), 2, "one worker compares each file");
+        starts.sort_by_key(|(its_own, _)| *its_own != its_own_first);
+        for (its_own, start) in starts {
+            let rows = if its_own {
+                StatedTies::default()
+            } else {
+                carries_twice("past")
+            };
+            let verdict = host.hand(&start, Diff::new(), rows);
+            assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+        }
+
+        assert_eq!(due(&story, "next"), None);
+        let (asked, _) = comparing(&host);
+        assert_eq!(asked, [past]);
+    }
+}
+
+#[test]
 fn a_fault_of_the_code_opens_a_row_and_the_node_is_not_asked_again() {
     let story = story();
     let mut host = settled(&story, &["next", "twice"]);
@@ -220,16 +295,22 @@ fn a_run_compares_the_nodes_that_nobody_compared_too() {
     assert!(host.working.is_empty(), "{:?}", host.said);
 }
 
-/// The design files each comparison at work may write, the table of ids aside, where a second file of the source holds the node `past` and the nodes `looked` were compared before.
-fn compared_together(looked: &[&str]) -> Vec<Vec<String>> {
-    const MORE: &str = "design/code/more.fair";
+const MORE: &str = "design/code/more.fair";
+
+/// A story where a second file of the source, [`MORE`], holds the node `past`.
+fn story_in_two_files() -> Story {
     let mut files = files();
     let more = "# fair\nfn past(of_size: int) → int = of_size + 3\n";
     files.push((MORE.to_owned(), more.to_owned()));
     let code = format!("{CODE}pub fn past(x: i64) -> i64 {{\n    x + 3\n}}\n");
     files.retain(|(path, _)| path != LIB);
     files.push((LIB.to_owned(), code));
-    let story = story_of(&files);
+    story_of(&files)
+}
+
+/// The design files each comparison at work may write, the table of ids aside, where the nodes `looked` were compared before.
+fn compared_together(looked: &[&str]) -> Vec<Vec<String>> {
+    let story = story_in_two_files();
     let mut host = settled_with(&story, &["next", "twice", "past"], looked);
     run(&mut host, note::StoryLayer::Link);
     let mut held: Vec<Vec<String>> = (host.working.values())
@@ -400,11 +481,11 @@ fn work_on_the_design_that_nobody_finishes_is_asked_again_once_the_design_change
     at_work(&host, note::StoryLayer::Rework, DesignWork::Rework);
 }
 
-/// The rows by which `next` carries the function `twice` too.
-fn next_carries_twice() -> StatedTies {
+/// The rows by which `node` carries the function `twice` too.
+fn carries_twice(node: &str) -> StatedTies {
     StatedTies {
         add: vec![fair_project::StatedTie {
-            node: "next".parse().unwrap(),
+            node: node.parse().unwrap(),
             place: Some("lib.rs".parse().unwrap()),
             item: Some("twice".parse().unwrap()),
             role: fair_ties::TieRole::code(fair_ties::CodeRole::CARRIES),
@@ -424,7 +505,7 @@ fn the_check_of_a_rework_reads_the_design_with_the_ties_that_would_land() {
     let dir = story.workspace(&start);
     let whole = fair_form::Whole(kept.to_owned());
     dir.join(SOURCE).write_whole(&whole).unwrap();
-    let ties = next_carries_twice();
+    let ties = carries_twice("next");
     let next = (host.carrying.mover()).stage_ties(start.task, ties.clone());
     host.go(next);
     let local = fair_project::LocalFiles::default();

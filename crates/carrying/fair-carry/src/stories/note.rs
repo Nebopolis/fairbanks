@@ -438,6 +438,8 @@ impl StoryNotes {
         if designs {
             link.facts.room = 2;
             link.facts.design_work = Some(DesignWork::Compare);
+            link.facts.rows.states = BTreeSet::from([TieRole::code(CodeRole::CARRIES)]);
+            link.facts.rows.writes = BTreeSet::from([TieRole::code(CodeRole::CARRIES)]);
             let mut rework = pass(StoryLayer::Rework);
             rework.facts.design_work = Some(DesignWork::Rework);
             rework.facts.rows.states = BTreeSet::from([TieRole::code(CodeRole::CARRIES)]);

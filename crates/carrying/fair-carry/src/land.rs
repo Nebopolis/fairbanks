@@ -2,7 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{BlobId, Files, NodeKey, RepoPath, ShortHash};
 use fair_lang::Design;
-use fair_layer::engine::{EditBlobs, LayerInUse, Made as _, Revision, Stage, StatedUnit as _};
+use fair_layer::engine::{
+    Batch, EditBlobs, LayerInUse, Made as _, Revision, Stage, StatedUnit as _,
+};
 use fair_layer::{
     Direction, Found, HandEdit, LandFacts, LandKind, Noted, RowAt, Stands, UnitKey, Writes, Written,
 };
@@ -544,6 +546,36 @@ fn unwritten<'r>(
     (record.outputs().iter()).filter(move |(path, carried)| {
         carried.by() == Some(stage) && kept.holds(path).is_none() && works.writers(path).is_empty()
     })
+}
+
+/// What the tasks `landing` of the change in `slot` looked at, each with the hash of what there was to see: each node a worker compared as that worker left it, so one whose text it corrected is due again, and a deliverable whose design a worker wrote again.
+fn looked(
+    repository: &Repository,
+    slot: InSlot<'_>,
+    landing: &BTreeSet<crate::TaskId>,
+) -> Result<BTreeMap<NodeKey, ShortHash>, CarryError> {
+    let mut tasks: Vec<_> = (slot.tasks.iter())
+        .filter(|(id, _)| landing.contains(id))
+        .collect();
+    tasks.sort_by_key(|(id, run)| (run.accepted_at, *id));
+    let mut looks: BTreeMap<NodeKey, ShortHash> = BTreeMap::new();
+    let mut before = &slot.change.input;
+    for (_, run) in tasks {
+        let after = run.left.as_ref().unwrap_or(before);
+        let batch = run.entry().batch();
+        if let Some(compares) = batch.and_then(Batch::compares) {
+            let (was, now) = (repository.at(before)?, repository.at(after)?);
+            let was = was.at()?.compared().map_err(trees::unreadable)?;
+            let now = now.at()?.compared().map_err(trees::unreadable)?;
+            // A part of a node that another worker looked at may get its first row here.
+            looks.extend(now.still_compared(&was, &looks));
+            looks.extend(now.left_by(&was, compares));
+        } else if let Some(about) = batch.and_then(Batch::about) {
+            looks.extend(about);
+        }
+        before = after;
+    }
+    Ok(looks)
 }
 
 /// Of the outputs `stage` wrote that no unit of `works` writes any more, those whose file in `input` still holds its carried blob.
@@ -1109,13 +1141,7 @@ impl StateRead<'_> {
             .collect();
         closed.extend(rows.close(&worker_closes));
         let opened = rows.opened_since(open);
-        // Each node a worker compared is confirmed as it read it, so one it corrected is due again, and a deliverable whose design it wrote again is recorded beside them.
-        let mut looks: BTreeMap<NodeKey, ShortHash> = (slot.tasks.iter())
-            .filter(|(id, _)| landing_tasks.contains(id))
-            .filter_map(|(_, run)| run.entry().batch()?.about())
-            .flatten()
-            .map(|(node, seen)| (*node, *seen))
-            .collect();
+        let mut looks = looked(repository, slot, &landing_tasks)?;
         if landed.ties()? != tip.ties()? {
             let before = tip.at()?.compared().map_err(trees::unreadable)?;
             let now = landed.at()?.compared().map_err(trees::unreadable)?;
