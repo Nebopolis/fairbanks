@@ -194,6 +194,12 @@ impl ToolSaid {
         todo!()
     }
 
+    /// Whether it wrote the design folder or a table beside it.
+    #[must_use]
+    pub fn is_write(&self) -> bool {
+        todo!()
+    }
+
     /// Whether it answered of the whole design, for an edit made or tried, whether its check lets it be written, and for a `same`, whether the change lost no code item.
     #[must_use]
     pub fn ok(&self) -> bool {

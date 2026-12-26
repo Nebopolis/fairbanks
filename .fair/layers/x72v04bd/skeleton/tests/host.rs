@@ -40,7 +40,7 @@ use fair_protocol::events::{
 };
 use fair_protocol::statements::{ReviewEnd, ReviewOf, ReviewRange};
 use fair_protocol::views::{
-    Brief, CheckReply, EventWaits, NextStep, ReviewBrief, ReviewReply, Reviewing,
+    Brief, CheckReply, Details, EventWaits, NextStep, ReviewBrief, ReviewReply, Reviewing,
 };
 use fair_protocol::{
     CallRefused, Caller, Error, EventId, Home, HostLock, HostMode, Hosts as _, OnDisk, Returns,
@@ -1922,5 +1922,138 @@ fn work_that_panics_ends_the_host_and_a_start_goes_on() {
 
 #[test]
 fn a_launch_the_crew_does_not_list_works_no_task_of_the_serving_session() {
+    todo!()
+}
+
+/// A host that holds each slow read of `held` for the test, once its one reader read its brief.
+fn reader_held(
+    repo: &Repo,
+    backend: &FakeBackend,
+    held: &[SlowKind],
+) -> (TestHost, SlowWork, SessionId) {
+    todo!()
+}
+
+/// The session of `reader` lists its tools, so its turns are answered.
+fn listens(host: &TestHost, reader: &SessionId) {
+    todo!()
+}
+
+/// The check of a reading, as slow work a test holds.
+const CHECKS_READING: SlowKind = SlowKind::Read(fair_base::ReadKind::READING);
+
+/// Sets the state `observe` reports for `worker` and runs `n` observe passes, each with no reading handed in by the test host.
+fn passes(
+    host: &TestHost,
+    backend: &FakeBackend,
+    worker: &SessionId,
+    state: SessionState,
+    n: usize,
+) {
+    todo!()
+}
+
+/// Hands in a reading that gives no kinds, which its check refuses, and gives its number.
+fn hand_no_kinds(host: &TestHost, reader: &SessionId) -> String {
+    todo!()
+}
+
+/// The line that refuses reading `of` for giving no kinds.
+fn no_kinds_refused(of: u32) -> String {
+    todo!()
+}
+
+/// The line the end of the turn of `worker` answers with.
+fn turn_end(host: &TestHost, worker: &SessionId) -> Option<String> {
+    todo!()
+}
+
+#[test]
+fn a_reader_hears_each_refusal_by_number_and_is_left_alone_while_one_is_judged() {
+    todo!()
+}
+
+#[test]
+fn a_reader_opened_after_a_refusal_no_reader_heard_is_not_told_it() {
+    todo!()
+}
+
+/// Hands in a reading whose check then fails, as git's objects are gone while it runs.
+fn hand_to_a_failing_check(repo: &Repo, host: &TestHost, slow: &SlowWork, reader: &SessionId) {
+    todo!()
+}
+
+#[test]
+fn a_reader_whose_check_failed_is_let_go_and_the_check_asked_again() {
+    todo!()
+}
+
+#[test]
+fn a_lifted_limit_asks_a_failed_check_again_and_tells_its_reader_nothing() {
+    todo!()
+}
+
+/// Ends the usage limit `worker` waits on, which the next pass finds lifted.
+fn lift_a_limit(host: &TestHost, backend: &FakeBackend, worker: &SessionId) {
+    todo!()
+}
+
+#[test]
+fn a_lifted_limit_repeats_a_readers_refusal() {
+    todo!()
+}
+
+#[test]
+fn a_line_that_says_nothing_was_returned_goes_as_the_reading_arrives() {
+    todo!()
+}
+
+#[test]
+fn a_reading_refused_in_the_call_is_repeated_unless_an_earlier_one_is_being_judged() {
+    todo!()
+}
+
+#[test]
+fn a_reviewer_whose_end_was_refused_in_the_call_hears_why() {
+    todo!()
+}
+
+#[test]
+fn a_worker_woken_or_let_off_a_limit_hears_the_newest_refusal_of_its_result() {
+    todo!()
+}
+
+#[test]
+fn a_persons_wake_of_a_worker_being_judged_tells_it_nothing() {
+    todo!()
+}
+
+#[test]
+fn a_finding_is_refused_by_its_number_after_a_second_was_reported() {
+    todo!()
+}
+
+#[test]
+fn a_serving_sessions_refused_reading_is_told_by_its_number_at_its_next_step() {
+    todo!()
+}
+
+#[test]
+fn a_call_refused_while_a_result_is_judged_leaves_that_result_to_its_verdict() {
+    todo!()
+}
+
+#[test]
+fn a_reading_whose_arguments_do_not_read_is_what_the_end_of_the_turn_says() {
+    todo!()
+}
+
+/// Returns once `slow` holds `count` pieces.
+fn holds_pieces(slow: &SlowWork, count: usize) {
+    todo!()
+}
+
+#[test]
+fn a_call_refused_after_a_parallel_one_was_taken_leaves_that_one_to_its_verdict() {
     todo!()
 }

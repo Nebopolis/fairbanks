@@ -2,20 +2,26 @@
 //! and `design blind`.
 
 use std::io::Write;
-use std::num::NonZeroUsize;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use fair_base::{FilesWrite as _, FolderPath, RepoDir};
-use fair_lang::{Design, Region};
+use fair_lang::{Design, Poked, Poking, Region};
 use fair_os::{Disk, Places, WorkingTree};
 use fair_project::Folder;
 
 use super::design::nothing;
 use super::error::Error;
+use super::told::Told;
 use super::wiring::jobs;
 
 /// The design in `dir`, with a key for each node, refused while a file of it does not parse.
 fn whole(dir: &Path) -> Result<Design, Error> {
+    todo!()
+}
+
+/// `design` with a key for each node, a node of `since` under the key it has there.
+fn keyed(design: &Design, since: Option<&Design>) -> Result<Design, Error> {
     todo!()
 }
 
@@ -32,6 +38,26 @@ fn region(design: &Design, scope: Option<&str>) -> Result<Option<Region>, Error>
 /// # Errors
 /// When the design does not read, `scope` names nothing, or nothing in it can change.
 pub(crate) fn poke(dir: &Path, scope: Option<&str>, out: &mut dyn Write) -> Result<bool, Error> {
+    todo!()
+}
+
+/// `design poke --changed`: makes each small change that the edit from the design in `base`, or from where the branch forked, can have left unnoticed, and leaves out those that went unnoticed before it too.
+///
+/// # Errors
+/// When a design does not read, or there is none before this one.
+pub(crate) fn poke_changed(
+    dir: &Path,
+    base: Option<&Path>,
+    out: &mut dyn Write,
+) -> Result<bool, Error> {
+    todo!()
+}
+
+/// What the check says of each small change of `poking` that `is_told` holds of.
+fn met_where(
+    poking: &Poking<'_>,
+    is_told: impl Fn(&Poked) -> Result<bool, Error> + Sync,
+) -> Result<Vec<Poked>, Error> {
     todo!()
 }
 

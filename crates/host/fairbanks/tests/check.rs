@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use fair_base::{CheckEnd, Plainly};
 use fair_carry::Target;
-use fair_form::{Format as _, Printout, Whole};
+use fair_form::Whole;
 use fair_os::{By, Disk, End, Exit, Processes, Run, Runner as _, Scratch, WholeFile as _};
 
 /// Each example project folder, by its path from the repository top, and
@@ -284,53 +284,30 @@ fn ties_into_a_submodule_resolve_as_the_repositorys_own_and_one_not_here_is_a_fi
     );
 }
 
+/// Work on a branch may delete and change what the design at the default branch exports.
 #[test]
-fn check_design_prints_distinct_no_base_notes_for_no_default_branch_and_unread_base() {
-    // 1. A checkout with no default branch (`main`/`master` absent).
-    let no_default = Scratch::new().unwrap();
-    write(no_default.path(), "design/project.fair", "# fair 1.0\n");
-    git(no_default.path(), &["init", "--quiet", "-b", "topic"]);
-    git(no_default.path(), &["add", "--all"]);
-    git(no_default.path(), &["commit", "--quiet", "-m", "Start"]);
-    let ran_no_default = binary(&["design"], no_default.path());
-    let out_no_default = out_of(&ran_no_default);
-    assert!(ran_no_default.by().verdict().passed(), "{out_no_default}");
-    assert!(
-        out_no_default
-            .contains("note: the repository has no default branch, so no interface was compared"),
-        "{out_no_default}"
-    );
+fn a_design_check_compares_with_no_other_version_of_the_design() {
+    let dir = Scratch::new().unwrap();
+    let export = "# fair\npub fn kept(n: int) → int = n\npub fn gone(n: int) → int = n\n";
+    write(dir.path(), "design/project.fair", "# fair 1.0\n");
+    write(dir.path(), "design/a/a.fair", export);
+    let mut fmt = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+    fmt.args(["design", "fmt"]).arg(dir.path().join("design"));
+    assert!(Processes.wait(Run::new(fmt, BOUND)).unwrap().succeeded());
+    git(dir.path(), &["init", "--quiet", "-b", "main"]);
+    git(dir.path(), &["add", "--all"]);
+    git(dir.path(), &["commit", "--quiet", "-m", "Start"]);
+    git(dir.path(), &["checkout", "--quiet", "-b", "topic"]);
+    let narrowed = "# fair\npub fn kept(n: (int where self > 0)) → int = n\n";
+    write(dir.path(), "design/a/a.fair", narrowed);
+    let mut fmt = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+    fmt.args(["design", "fmt"]).arg(dir.path().join("design"));
+    assert!(Processes.wait(Run::new(fmt, BOUND)).unwrap().succeeded());
 
-    // 2. A checkout whose fork commit on `main` holds an undecodable design file.
-    let bad_base = Scratch::new().unwrap();
-    let bad_file = bad_base.path().join("design/project.fair");
-    Disk::make_dir(bad_file.parent().unwrap()).unwrap();
-    bad_file
-        .write_whole(&Printout::read_bytes(&[0xff, 0xfe]).unwrap())
-        .unwrap();
-    git(bad_base.path(), &["init", "--quiet", "-b", "main"]);
-    git(bad_base.path(), &["add", "--all"]);
-    git(bad_base.path(), &["commit", "--quiet", "-m", "Bad base"]);
-    git(bad_base.path(), &["checkout", "--quiet", "-b", "topic"]);
-    write(bad_base.path(), "design/project.fair", "# fair 1.0\n");
-    git(bad_base.path(), &["add", "--all"]);
-    git(
-        bad_base.path(),
-        &["commit", "--quiet", "-m", "Valid design"],
-    );
-    let ran_bad_base = binary(&["design"], bad_base.path());
-    let out_bad_base = out_of(&ran_bad_base);
-    assert!(ran_bad_base.by().verdict().passed(), "{out_bad_base}");
-    assert!(
-        out_bad_base.contains("note: the design at the fork does not read:")
-            && out_bad_base.contains("so no interface was compared"),
-        "{out_bad_base}"
-    );
-    assert!(
-        !out_bad_base.contains("no default branch")
-            && !out_bad_base.contains("HEAD shares no history"),
-        "{out_bad_base}"
-    );
+    let ran = binary(&["design"], dir.path());
+    let out = out_of(&ran);
+    assert!(ran.by().verdict().passed(), "{out}");
+    assert!(!out.contains("interface"), "{out}");
 }
 
 #[test]
@@ -352,12 +329,6 @@ fn check_design_runs_in_a_tooled_worktree_before_start() {
     let ran = binary(&["design"], dir.path());
     let out = out_of(&ran);
     assert!(ran.by().verdict().passed(), "{out}");
-    assert!(
-        out.contains(
-            "note: no tooled job has started in this checkout, so no interface was compared"
-        ),
-        "{out}"
-    );
 }
 
 /// A project below a repository's top is checked on its own design, and a check that finds no design gives no verdict.
@@ -380,7 +351,6 @@ fn a_project_below_the_top_is_checked_on_its_own_design() {
         let out = out_of(&ran);
         assert!(ran.by().verdict().failed(), "{}: {out}", dir.display());
         assert!(out.contains("error[steps.breaks]"), "{out}");
-        assert!(!out.contains("no interface was compared"), "{out}");
     }
     for (args, dir, said) in [
         (["design"], top.path(), "no design in "),

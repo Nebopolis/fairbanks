@@ -11,12 +11,13 @@ use fair_agent::{EnvSessionSide, SessionSide};
 use fair_base::JobHash;
 use fair_mcp::{Carry, Plugin};
 use fair_os::{Disk, Places};
+use fair_project::TableMerge;
 
 use super::design;
 use super::error::Error;
 use super::trials;
-use super::wiring::{LocalSessionSide, jobs, plugin};
-use crate::cli::{Cli, Command, DesignArgs, DesignOp, VERSION};
+use super::wiring::{LocalSessionSide, jobs, plugin, serving_jobs};
+use crate::cli::{Cli, Command, DesignArgs, DesignOp, MergeArgs, MergeOp, VERSION};
 
 /// Runs the command the command line names, and gives its exit code.
 pub(crate) fn main() -> ExitCode {
@@ -39,6 +40,11 @@ fn print_version() -> io::Result<()> {
 
 /// Runs `command`, and gives its exit code.
 fn run(command: Command) -> Result<ExitCode, Error> {
+    todo!()
+}
+
+/// Merges one table, says on stderr what a person has to know of it, and exits as git's config reads it: 0 settled, 1 with rows left between conflict markers, 2 with the file as it was.
+fn run_merge_driver(of: fair_project::MergeOf<'_>) -> ExitCode {
     todo!()
 }
 

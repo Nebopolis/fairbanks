@@ -10,13 +10,17 @@
     reason = "test helpers fail loudly"
 )]
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use fair_base::CheckEnd;
-use fair_form::{Format as _, Printout, Whole};
+use fair_base::{CheckEnd, Plainly};
+use fair_carry::Target;
+use fair_form::Whole;
 use fair_os::{By, Disk, End, Exit, Processes, Run, Runner as _, Scratch, WholeFile as _};
 
 /// Each example project folder, by its path from the repository top, and
@@ -89,8 +93,9 @@ fn ties_into_a_submodule_resolve_as_the_repositorys_own_and_one_not_here_is_a_fi
     todo!()
 }
 
+/// Work on a branch may delete and change what the design at the default branch exports.
 #[test]
-fn check_design_prints_distinct_no_base_notes_for_no_default_branch_and_unread_base() {
+fn a_design_check_compares_with_no_other_version_of_the_design() {
     todo!()
 }
 
@@ -112,6 +117,17 @@ fn a_scoped_check_fails_where_the_ids_table_does_not_read() {
 
 #[test]
 fn a_scoped_check_fails_where_a_file_of_another_folder_does_not_read() {
+    todo!()
+}
+
+static DECIDED: AtomicUsize = AtomicUsize::new(0);
+
+fn counted(count: usize, one: &(dyn Fn(usize) + Sync)) {
+    todo!()
+}
+
+#[test]
+fn a_check_of_one_place_finds_what_the_whole_one_does_there_and_decides_no_goal_elsewhere() {
     todo!()
 }
 
