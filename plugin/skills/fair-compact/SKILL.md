@@ -166,7 +166,7 @@ SCOPE is the folder or node you changed, such as `jobs` or `jobs.job`, and the c
 
 When a step may break a rule and the counterexample does not show why, run `fairbanks design explain DIR RULE`, and read the clauses and the model. A finding and the explain rows name the rule, not the step. The counterexample's values give the state before the step. To find the step, check a copy of the design with the rule scoped to one state at a time, `when state = S`.
 
-A rule left undecided at the solver's work limit can move with an edit the step does not read, such as a new field on its record. Record it as a finding about the checker. Do not reshape the design to chase the verdict. When the machine runs per element, `for c ∈ queue.commands`, check a copy that runs it over one var, `over cur.state` with `var cur: command`. A verdict the copy decides, where the per-element machine runs out of work, is the checker's limit, not the design's.
+An edit can leave a rule or a function undecided at the solver's work limit, such as a stricter text type or a new field on a record it reads. Read first whether the edit makes it false, and change the design where it does. Where it is true, name by `via holds_by { bodies = { f, g } }` under it the functions and ops whose bodies show it, each on the way from the rule to what it turns on, and leave out the rest. Do not reshape the design to chase the verdict. When the machine runs per element, `for c ∈ queue.commands`, check a copy that runs it over one var, `over cur.state` with `var cur: command`. A verdict the copy decides, where the per-element machine runs out of work, is the checker's limit, not the design's.
 
 Answer every finding by changing the design.
 
