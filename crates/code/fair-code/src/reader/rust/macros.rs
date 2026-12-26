@@ -179,7 +179,7 @@ impl MacroEnv {
         tree: &Tree,
         own_crate: Option<&str>,
     ) -> MacroTable {
-        let local_defs = extract_defs_from_tree(src, tree, true);
+        let local_defs = extract_defs_from_tree(src, tree);
         if self.under.is_empty() && self.defs.is_empty() && local_defs.is_empty() {
             return MacroTable::default();
         }
@@ -409,14 +409,10 @@ pub(crate) fn extract_defs_from_text(src: &str, parsing: &Parsing) -> Arc<[Arc<R
     let Some(tree) = parsing.rust(src) else {
         return Arc::from([]);
     };
-    extract_defs_from_tree(src, &tree, false).into()
+    extract_defs_from_tree(src, &tree).into()
 }
 
-pub(crate) fn extract_defs_from_tree(
-    src: &str,
-    tree: &Tree,
-    keep_empty: bool,
-) -> Vec<Arc<RawMacroDef>> {
+pub(crate) fn extract_defs_from_tree(src: &str, tree: &Tree) -> Vec<Arc<RawMacroDef>> {
     if !src.contains("macro_rules!") {
         return Vec::new();
     }
@@ -425,23 +421,17 @@ pub(crate) fn extract_defs_from_tree(
         return Vec::new();
     }
     let mut out = Vec::new();
-    collect_macro_defs(src, root, keep_empty, &mut out);
+    collect_macro_defs(src, root, &mut out);
     out
 }
 
-fn collect_macro_defs(
-    src: &str,
-    node: Node<'_>,
-    keep_empty: bool,
-    out: &mut Vec<Arc<RawMacroDef>>,
-) {
+fn collect_macro_defs(src: &str, node: Node<'_>, out: &mut Vec<Arc<RawMacroDef>>) {
     let attrs = Attrs::before(src, node);
     if attrs.cfg_test() {
         return;
     }
     if node.kind() == "macro_definition" {
-        if let Some(def) = parse_macro_definition(src, node, attrs.has("macro_export"), keep_empty)
-        {
+        if let Some(def) = parse_macro_definition(src, node, attrs.has("macro_export")) {
             out.push(Arc::new(def));
         }
         return;
@@ -454,23 +444,18 @@ fn collect_macro_defs(
                     && !Attrs::before(src, child).cfg_test()
                     && !inner_cfg_test(src, body)
                 {
-                    collect_macro_defs(src, body, keep_empty, out);
+                    collect_macro_defs(src, body, out);
                 }
             }
             "macro_definition" | "declaration_list" => {
-                collect_macro_defs(src, child, keep_empty, out);
+                collect_macro_defs(src, child, out);
             }
             _ => {}
         }
     }
 }
 
-fn parse_macro_definition(
-    src: &str,
-    node: Node<'_>,
-    exported: bool,
-    keep_empty: bool,
-) -> Option<RawMacroDef> {
+fn parse_macro_definition(src: &str, node: Node<'_>, exported: bool) -> Option<RawMacroDef> {
     let name = text(src, node.child_by_field_name("name")?);
     if name.is_empty() {
         return None;
@@ -484,13 +469,12 @@ fn parse_macro_definition(
         }
     }
     let digest = Digest::of(format!("{name:?} {exported} {arms:?}").as_bytes());
-    let def = RawMacroDef {
+    Some(RawMacroDef {
         name: name.into(),
         exported,
         arms: arms.into_boxed_slice(),
         digest,
-    };
-    (keep_empty || def.has_signal()).then_some(def)
+    })
 }
 
 fn parse_macro_rule(src: &str, rule: Node<'_>) -> Option<RawArm> {
@@ -1348,7 +1332,8 @@ fn build_macro_table(
                 });
             }
         }
-        if resolved.is_empty() {
+        // One that writes no impl is left out, but for one the crate exports, which shadows a dependency's of its name.
+        if resolved.is_empty() && scoped.scope != MacroScope::CrateExported {
             continue;
         }
         resolved.sort();
@@ -2008,6 +1993,38 @@ cycle!(Item);
             read.find(&"<Foo as Secret>::s".parse().unwrap()).is_none(),
             "#![cfg(test)] macro file must not leak into production files"
         );
+    }
+
+    #[test]
+    fn a_macro_of_a_sibling_file_that_writes_no_impl_shadows_a_dependencys() {
+        let files = MemBlobs::of(&[
+            (
+                "crates/dep/Cargo.toml",
+                "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            (
+                "crates/dep/src/lib.rs",
+                "#[macro_export]\nmacro_rules! mark { ($t:ty) => { impl Marker for $t { fn m(&self) {} } }; }\n",
+            ),
+            (
+                "crates/app/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[dependencies]\ndep = { path = \"../dep\" }\n",
+            ),
+            (
+                "crates/app/src/m.rs",
+                "#[macro_export]\nmacro_rules! mark { ($t:ty) => {}; }\n",
+            ),
+            (
+                "crates/app/src/lib.rs",
+                "mod m;\npub struct Foo;\nmark!(Foo);\n",
+            ),
+        ]);
+        let code = CodeFiles::shared(files, &ReadFiles::default());
+        let read = code
+            .read(&fair_base::fixed!(RepoPath, "crates/app/src/lib.rs"))
+            .expect("read")
+            .expect("exists");
+        assert!(read.find(&"<Foo as Marker>::m".parse().unwrap()).is_none());
     }
 
     #[test]

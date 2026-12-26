@@ -127,10 +127,9 @@ fn calls_acting_method(code: CodeFiles, key: ItemKey) → bool = (
   )
 )
 
-fn edges_read(index: CodeIndex, key: ItemKey) → set[IndexEdge] = (
-  match index.code.item(key)
-  | none → {}
-  | @item → sets.union_all(
+fn edges_read(index: CodeIndex, key: ItemKey) → set[IndexEdge] = sets.union_all(
+  each item ∈ sets.set_of(items_named(index.code, key))
+  · sets.union_all(
     each ref ∈ sets.set_of(references_of(item))
     · (
       match meaning(index.code, index.items, key, ref)

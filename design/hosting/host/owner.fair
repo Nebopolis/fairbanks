@@ -35,8 +35,8 @@ record Owner {
 machine owner_turn over Owner.state on OwnerEvent initial serving terminal stopped
   serving on OwnerEvent.input → serving do apply, save, publish, append_log, carry_events, start_work, reply
   serving on finished → stopped do apply, publish, reply
-  serving on work_panicked → stopped do apply, save, publish, append_log, reply
-  serving on dropped → stopped
+  serving on work_panicked → stopped do apply, save, publish, append_log, carry_events, start_work, reply
+  serving on dropped → stopped do save, publish, append_log, carry_events, start_work
   rule r_work_starts_after_the_save_of_the_move_that_asked_for_it must then started ≤ saved
   rule r_a_crash_leaves_no_unknown_work must when process_event.crashed then started' ≤ saved'
   rule r_work_whose_save_failed_starts_with_the_next_that_holds must when OwnerEvent.input then (

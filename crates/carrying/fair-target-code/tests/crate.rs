@@ -7578,6 +7578,27 @@ fn accept_bodies_unit_changed(
 }
 
 #[test]
+fn a_carry_is_refused_for_written_code_it_marks_as_a_stub_and_not_for_a_neighbours_stub() {
+    let opening = opening();
+    let (written, marked) = (
+        scattered_impls_fixture(&opening),
+        scattered_impls_fixture(&opening),
+    );
+    let bar = "crates/alpha/src/bar.rs";
+    put(
+        &marked,
+        bar,
+        "// fair-skeleton-stub\npub struct Bar { pub v: i64 }\n",
+    );
+    let refused = |before, after| {
+        let refused = module_refusals(&opening, (before, after), false, ("src/foo.rs", bar));
+        refused.iter().any(|s| s.contains("fair-skeleton-stub"))
+    };
+    assert!(refused(&written, &marked));
+    assert!(!refused(&marked, &marked));
+}
+
+#[test]
 fn a_carry_is_refused_for_a_lint_it_drops_and_not_for_one_the_crate_lacked() {
     let opening = opening();
     let design = "# fair 1.0\n\

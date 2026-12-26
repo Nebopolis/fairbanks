@@ -248,12 +248,12 @@ pub opaque record TiesEdit { was: Rows, now: Rows }
   pub op nodes(self) → set[NodeKey] = sets.union_all(
     each tie ∈ self.rows() · match tie.key.node | none → {} | @node → { node }
   )
-    via restrict { callers = { "hosting.layers.host_layer_model" } }
+    via restrict { callers = { "hosting.layers.propagate" } }
   pub op within(self, keep: set[Tie]) → TiesEdit = cut_to(
     self,
     each tie ∈ keep where tie ∈ ties_in(self.now) ∪ self.removed() · tie.key
   )
-    via restrict { callers = { "hosting.layers.host_layer_model" } }
+    via restrict { callers = { "hosting.layers.propagate" } }
 
 fn cut_to(edit: TiesEdit, keys: set[TieKey]) → TiesEdit = TiesEdit {
   was = laid({}, edit.was, keys),

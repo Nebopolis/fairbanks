@@ -738,6 +738,8 @@ fn the_log_reads_each_commit_its_paths_and_its_renames_as_paths() {
         "Move a\n\nWith a body.",
     );
     let git_at = open(dir.path());
+    let none = git_at.log::<Whole, Whole>(Some(&moved), &moved).unwrap();
+    assert_eq!(none.len(), 0);
     let logged = git_at.log::<Whole, Whole>(Some(&start), &moved).unwrap();
     let read: Vec<(&str, &str, bool)> = (logged.iter())
         .map(|one| (one.message.0.as_str(), one.author.0.as_str(), one.merge))
@@ -1116,6 +1118,51 @@ fn a_worktree_another_claim_holds_is_neither_reset_nor_removed() {
     drop(claim);
     writer.remove_worktree(&worktree, &job).unwrap();
     assert!(!Disk::exists(&worktree));
+}
+
+#[test]
+fn a_worktree_that_holds_another_is_not_removed() {
+    let dir = repo(&[("a.txt", "a\n")]);
+    let writer = writer(dir.path());
+    let (head, outer, inner) = (at(&writer, "HEAD"), branch("outer"), branch("inner"));
+    let beside = fair_os::Scratch::new().unwrap();
+    let around = beside.path().join("outer");
+    let inside = around.join("inner");
+    writer.reset_worktree(&around, &outer, &head, &[]).unwrap();
+    writer.reset_worktree(&inside, &inner, &head, &[]).unwrap();
+    let mine = inside.join("mine.txt");
+    fair_os::WholeFile::write_whole(Path::new(&mine), &Whole("mine\n".to_owned())).unwrap();
+    let refused = writer.remove_worktree(&around, &outer).unwrap_err();
+    assert_eq!(refused.failure(), Failure::REFUSED);
+    assert_eq!(text(&mine), "mine\n");
+    assert_eq!(text(&around.join("a.txt")), "a\n");
+
+    writer.remove_worktree(&inside, &inner).unwrap();
+    writer.remove_worktree(&around, &outer).unwrap();
+    assert!(!Disk::exists(&around));
+}
+
+#[test]
+fn a_worktree_and_a_check_checkout_hold_the_files_a_sparse_checkout_leaves_out() {
+    let dir = repo(&[("a.txt", "a\n"), ("d/b.txt", "b\n")]);
+    git(
+        dir.path(),
+        &["sparse-checkout", "set", "--no-cone", "/a.txt"],
+    );
+    assert!(!Disk::exists(&dir.path().join("d/b.txt")));
+    let writer = writer(dir.path());
+    let (head, job) = (at(&writer, "HEAD"), branch("job"));
+    let beside = fair_os::Scratch::new().unwrap();
+    let (made, check) = (beside.path().join("made"), beside.path().join("check"));
+    let tree = writer.tree_of(&head).unwrap();
+    writer.write_checkout(&check, &tree, &head).unwrap();
+    // Made, then reset.
+    for _ in 0..2 {
+        writer.reset_worktree(&made, &job, &head, &[]).unwrap();
+        for held in [&made, &check] {
+            assert_eq!(text(&held.join("d/b.txt")), "b\n", "{}", held.display());
+        }
+    }
 }
 
 #[test]

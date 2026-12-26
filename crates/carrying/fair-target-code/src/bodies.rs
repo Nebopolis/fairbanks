@@ -524,7 +524,17 @@ impl Layer for BodiesLayer {
                 .reading()
                 .read_in(path, offered.changed().files())
             {
-                Ok(_) => {}
+                Ok(read) => {
+                    let is_stub =
+                        |read: Option<&ReadFile>| read.is_some_and(ReadFile::is_skeleton_stub);
+                    if is_stub(read.as_ref()) && !is_stub(read_module(task.over(), path)?) {
+                        out.refuse(
+                            fair_base::CitedText::new()
+                                .cite(fair_base::Cited::from(path.clone()))
+                                .text(" was no stub before this task; remove its `// fair-skeleton-stub` line"),
+                        );
+                    }
+                }
                 Err(why) if why.file().is_some() => {
                     unreadable.insert(path.clone());
                     out.refuse(fair_base::CitedText::from(&why));

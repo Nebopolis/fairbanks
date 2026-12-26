@@ -535,6 +535,9 @@ fn worktree_removed(
   ∧ (¬ is_own(prior, dir) ∧ Claimed.held(dir) ⇒ gave is err ∧ later = prior)
   ∧ (
     match gave
+    | Result.err { error = GitError { cause = Cause.worktree_inside { @inside } } } → (
+      later = prior ∧ inside ≠ dir
+    )
     | Result.err { etc } → later.repo.refs = prior.repo.refs
     | Result.ok { etc } → (
       dir ∉ sets.keys(later.repo.linked) ∧ lookup(later.repo.refs, RefName.branch(branch)) = none

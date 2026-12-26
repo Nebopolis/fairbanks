@@ -197,7 +197,9 @@ fn gate_refuses(gate: BodiesGate, offer: BodyOffer, at: SourceModule) → bool
     ∃ i ∈ o.impls ∖ excused(o).impls · ¬ is_allowed_impl_location(i.declared, i.written, o.parents)
   )
   | keyed_tables, @o, _ → (∃ t ∈ o.tables · ¬ keyed(t))
-  | stub_replaced, @o, @m → o.marked_stub ∧ ¬ is_neighbour_s_stub(o, m)
+  | stub_replaced, @o, @m → (
+    o.marked_stub ∧ (m.state ≠ stub ∨ (o.direction = Direction.carry ∧ (o.stale ∨ o.root)))
+  )
   | copy_kept, @o, _ → (
     (o.present ∨ o.root ∨ o.places_a_node)
     ∧ missing_from_code(o.copy, o.crate_items, o.derived) ≠ {}
@@ -452,7 +454,7 @@ machine module_life over SourceModule.state on ModuleEvent initial absent otherw
     state = stub ∧ offer.direction = Direction.carry ⇒ held.tests ⊆ held'.tests
   )
   rule r_a_module_a_carry_owes_is_no_stub_after_it must when body_offered { @offer } then (
-    offer.stale ∧ held' ≠ held ⇒ state' ≠ stub
+    offer.direction = Direction.carry ∧ offer.stale ∧ held' ≠ held ⇒ state' ≠ stub
   )
   rule r_a_help_pass_changes_help_alone must when help_offered then (
     held'.logic = held.logic ∧ held'.tests = held.tests

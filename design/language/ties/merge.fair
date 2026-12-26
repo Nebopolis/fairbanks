@@ -130,7 +130,10 @@ pub opaque record TiesMeeting { base: Rows, ours: TiesTable, theirs: Rows } wher
       ∧ ">>>>>>> " ++ label(theirs_label, "theirs") ∈ split_lines(result.text)
     )
     rule r_what_a_side_keeps_is_the_table_where_it_wins must then (
-      (∀ bad ∈ self.ours.unread · row_said(bad.line) = none)
+      (
+        ∀ bad ∈ self.ours.unread
+        · row_said(bad.line) = none ∧ split_lines(bad.line ++ "\n") = [bad.line]
+      )
       ⇒ (
         ∀ side ∈ MergeSide
         · says_table(lines_of_side(split_lines(result.text), none, side), self.standing(side))
