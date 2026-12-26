@@ -424,6 +424,35 @@ impl StoryNotes {
         kind.into_any()
     }
 
+    /// The source kind: its link pass, and with `designs` a rework before it and the comparisons in its place.
+    fn source_kind(&self, designs: bool) -> AnyKind {
+        let pass = |layer: StoryLayer| PassLayer {
+            facts: LayerFacts::new(layer.name()),
+            of: PassOf::Source,
+            shapes: self.shapes.clone(),
+        };
+        let mut link = pass(StoryLayer::Link);
+        link.facts.rows.judges = BTreeSet::from([TieRole::code(CodeRole::CARRIES)]);
+        let mut layers: Vec<Box<dyn fair_layer::engine::LayerOf<CodeFolder, Covering>>> =
+            Vec::new();
+        if designs {
+            link.facts.room = 2;
+            link.facts.design_work = Some(DesignWork::Compare);
+            let mut rework = pass(StoryLayer::Rework);
+            rework.facts.design_work = Some(DesignWork::Rework);
+            layers.push(Box::new(rework));
+        }
+        layers.push(Box::new(link));
+        TargetKind {
+            decl: &SOURCE,
+            layers,
+            rows: Vec::new(),
+            indexer: None,
+            kept: fair_base::fixed!(Name, "sources"),
+        }
+        .into_any()
+    }
+
     fn kinds_with(&self, variant: StoryVariant) -> Vec<AnyKind> {
         let none = BTreeSet::from([TieRole::NONE]);
         let places = BTreeSet::from([TieRole::code(CodeRole::PLACES)]);
@@ -463,26 +492,6 @@ impl StoryNotes {
             pass.facts.rows.states = BTreeSet::from([TieRole::NONE]);
             pass.facts.rows.writes = BTreeSet::from([TieRole::NONE]);
         }
-        let mut link = PassLayer {
-            facts: LayerFacts::new(StoryLayer::Link.name()),
-            of: PassOf::Source,
-            shapes: self.shapes.clone(),
-        };
-        link.facts.rows.judges = BTreeSet::from([TieRole::code(CodeRole::CARRIES)]);
-        let mut source: Vec<Box<dyn fair_layer::engine::LayerOf<CodeFolder, Covering>>> =
-            Vec::new();
-        if variant == StoryVariant::Designs {
-            link.facts.room = 2;
-            link.facts.design_work = Some(DesignWork::Compare);
-            let mut rework = PassLayer {
-                facts: LayerFacts::new(StoryLayer::Rework.name()),
-                of: PassOf::Source,
-                shapes: self.shapes.clone(),
-            };
-            rework.facts.design_work = Some(DesignWork::Rework);
-            source.push(Box::new(rework));
-        }
-        source.push(Box::new(link));
         let mut draft = layer(StoryLayer::Draft, Vec::new(), true, &[], self);
         draft.reads = NodesRead::Own;
         draft.grant_dir = variant == StoryVariant::DirDrafts;
@@ -508,14 +517,7 @@ impl StoryNotes {
         }
         vec![
             note_kind.into_any(),
-            TargetKind {
-                decl: &SOURCE,
-                layers: source,
-                rows: Vec::new(),
-                indexer: None,
-                kept: fair_base::fixed!(Name, "sources"),
-            }
-            .into_any(),
+            self.source_kind(variant == StoryVariant::Designs),
             TargetKind {
                 decl: &DRAFT,
                 layers: vec![Box::new(draft)],

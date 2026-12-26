@@ -159,8 +159,8 @@ pub(crate) fn with_input<T>(
         .flat_map(|run| &run.rows)
         .filter_map(|row| row.at().node())
         .collect();
-    let compared = task.batch().and_then(fair_layer::engine::Batch::compares);
-    let compares: BTreeSet<NodeKey> = (compared.into_iter())
+    let compares: BTreeSet<NodeKey> = (task.batch().into_iter())
+        .filter_map(fair_layer::engine::Batch::compares)
         .flat_map(BTreeMap::keys)
         .filter(|node| !(reported.iter()).any(|at| at == *node || design.declared_in(*at, **node)))
         .copied()
