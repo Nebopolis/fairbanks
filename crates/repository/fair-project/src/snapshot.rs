@@ -12,9 +12,11 @@ use fair_base::{
 use fair_form::Print;
 use fair_git::{Labels, Patch};
 use fair_lang::{Design, DesignChange, DesignText, Taken, WrittenText};
-use fair_ties::{CommitSpan, Moves, TiesMerged, TiesTable, Unresolved};
+use fair_ties::{CommitSpan, ConfirmedTable, Moves, TiesMerged, TiesTable, Unresolved};
 
+use crate::confirming::confirmed_path;
 use crate::edits::{Stored, TreeEdit, UntakenWrite, WorkerEdit};
+use crate::merging::merges_as_rows;
 use crate::read::{DesignRead, design_text};
 use crate::{
     Diff, FileMode, FollowedSpan, PathRule, ProjectAt, ProjectError, Settings, Settled, Snapshot,
@@ -393,9 +395,14 @@ impl<'r> Snapshot<'r> {
         let tree = merged.tree().clone();
         // A table merges as rows, so a clash of git's lines in it is no conflict.
         let mut conflicts: Vec<RepoPath> = (merged.conflicting().iter())
-            .filter(|&path| !settled.files.contains_key(path) && !DesignFile::merges_as_rows(path))
+            .filter(|&path| !settled.files.contains_key(path) && !merges_as_rows(path))
             .cloned()
             .collect();
+        let confirmed = confirmed_path();
+        if !settled.files.contains_key(&confirmed) && self.confirmed_merged(base, theirs)?.is_err()
+        {
+            conflicts.push(confirmed);
+        }
         let ties = RepoPath::from(&DesignFile::Ties);
         let rows = if settled.ties.is_some() {
             Some(None)
@@ -453,6 +460,25 @@ impl<'r> Snapshot<'r> {
         }
         let (ours, base) = (reader.ties_of(ours.as_ref())?, reader.ties_of(base)?);
         Ok(ours.and_then(|ours| Ok(ours.merged(&*base?, &theirs))))
+    }
+
+    /// The confirmations of the three-way merge onto these files of what `theirs` recorded since `base`, as [`ConfirmedTable::merged`] gives them; none where these files hold them already. [`Unresolved`] where a table the merge takes does not read.
+    fn confirmed_merged(
+        &self,
+        base: &Snapshot<'_>,
+        theirs: &Snapshot<'_>,
+    ) -> Result<Result<Option<ConfirmedTable>, Unresolved>, ProjectError> {
+        let path = confirmed_path();
+        let theirs_at = theirs.blob(&path)?;
+        if theirs_at == base.blob(&path)? || theirs_at == self.blob(&path)? {
+            return Ok(Ok(None));
+        }
+        let read = |side: &Snapshot<'_>| -> Result<Result<ConfirmedTable, Unresolved>, ProjectError> {
+            let held = side.read_as::<ConfirmedTable>(&path)?.present();
+            Ok(held.map(Option::unwrap_or_default))
+        };
+        let (ours, base, theirs) = (read(self)?, read(base)?, read(theirs)?);
+        Ok(ours.and_then(|ours| Ok(Some(ours.merged(&base?, &theirs?).0))))
     }
 
     /// The table a merge gave, stored; none where ours already holds it.
@@ -564,6 +590,22 @@ impl<'r> Snapshot<'r> {
             tables.insert(ties.clone(), theirs.file(&ties)?);
             marked.push(ties.clone());
         }
+        let confirmed = confirmed_path();
+        if let Some(file) = settled.files.get(&confirmed) {
+            tables.insert(confirmed, file.clone());
+        } else {
+            match self.confirmed_merged(base, theirs)? {
+                Ok(None) => {}
+                Ok(Some(table)) => {
+                    let file = self.file_as(&confirmed, Some(&table))?;
+                    tables.insert(confirmed, file);
+                }
+                Err(_) => {
+                    tables.insert(confirmed.clone(), theirs.file(&confirmed)?);
+                    marked.push(confirmed);
+                }
+            }
+        }
         Ok((tables, marked))
     }
 
@@ -598,6 +640,15 @@ impl<'r> Snapshot<'r> {
         let mut over = base;
         if !settled.files.contains_key(&ids) && theirs.blob(&ids)? != base.blob(&ids)? {
             files.insert(ids.clone(), theirs.file(&ids)?);
+        }
+        let confirmed = confirmed_path();
+        // A table that does not read stays as the writer of `files` left it.
+        if let Ok(merged) = self.confirmed_merged(base, theirs)? {
+            files.remove(&confirmed);
+            if let Some(table) = merged {
+                let file = self.file_as(&confirmed, Some(&table))?;
+                files.insert(confirmed, file);
+            }
         }
         for (path, file) in &settled.files {
             if *path == ids {

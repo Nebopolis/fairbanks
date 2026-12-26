@@ -20,8 +20,8 @@ use crate::{
     Cause, Claim, DesignAtFinish, DesignEnded, DesignFinished, DesignOutcome, Diff, EnvMark,
     FileMode, Folder, GitCaller, Identity, JournalEntry, JournalStep, LandKey, LandRun, Landing,
     LiftKinds, LiftReach, LiftScope, Lined as _, Machine, Mode, MovedLand, NewMessage, Opening,
-    ProjectError, ProjectFailed, ProjectRefused, ReadCommit, Repository, TookAs, TreeFile,
-    ViewCommit,
+    ProjectError, ProjectFailed, ProjectRefused, ReadCommit, Repository, Settled, TookAs,
+    TreeFile, ViewCommit,
 };
 use fair_base::{
     BlobId, BranchName, CommitId, Fails as _, Failure, Files, FilesAs as _, Plainly, RepoDir,
@@ -782,6 +782,60 @@ fn a_three_way_merge_keeps_the_keys_both_sides_minted_where_git_conflicts_on_the
     assert!(!minted[0].is_empty() && !minted[1].is_empty());
     let merged = keys(&table);
     assert!(minted.iter().all(|side| side.is_subset(&merged)), "{table}");
+}
+
+#[test]
+fn a_merge_and_a_replay_keep_what_each_side_confirmed_but_a_node_both_confirmed_apart() {
+    let dir = repo(&[("design/project.fair", "# fair 1.0\n")]);
+    let repo = Repository::open(dir.path(), &opening()).unwrap();
+    let table = |rows: &[&str]| format!("# fair-confirmed 1\n\n{}\n", rows.join("\n\n"));
+    let confirmed = crate::confirmed_path();
+    let side = |onto: &ReadCommit, rows: &[&str]| {
+        keyed(&repo, onto, &[(confirmed.as_str(), &table(rows))])
+    };
+    let base = side(
+        &repo.head().unwrap().into(),
+        &["aaaaaaa1\t00000001", "aaaaaaa2\t00000002"],
+    );
+    let ours = side(
+        &base,
+        &[
+            "aaaaaaa1\t0000000a",
+            "aaaaaaa2\t00000002",
+            "aaaaaaa3\t00000003",
+        ],
+    );
+    let theirs = side(
+        &base,
+        &[
+            "aaaaaaa1\t0000000b",
+            "aaaaaaa2\t00000002",
+            "aaaaaaa4\t00000004",
+        ],
+    );
+    let both = [ours.id().to_string(), theirs.id().to_string()];
+    assert!(!git_ok(
+        dir.path(),
+        &["merge-tree", "--write-tree", &both[0], &both[1]]
+    ));
+    let [base, ours, theirs] = [&base, &ours, &theirs].map(|commit| repo.at(commit).unwrap());
+    let merged = ours.merged(&base, &theirs).unwrap().unwrap();
+    let replayed = ours.replayed(&base, &theirs, &Settled::default());
+    for edit in [merged, replayed.unwrap().unwrap()] {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the repository's own test builds a tree as a caller would"
+        )]
+        let brought = ours.with(&edit).unwrap();
+        assert_eq!(
+            text_at(&brought, &confirmed).unwrap(),
+            table(&[
+                "aaaaaaa2\t00000002",
+                "aaaaaaa3\t00000003",
+                "aaaaaaa4\t00000004"
+            ])
+        );
+    }
 }
 
 #[test]

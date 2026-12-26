@@ -134,6 +134,7 @@ pub use folder::{DesignWrites, FolderLift, IndexFile, NoBase};
 pub use machine::OrchestratorCommand;
 pub use merging::{
     MergeOf, MergeSetup, MergedTable, TableMerge, keep_merging_by_row, merge_by_row, merge_table,
+    merges_as_rows,
 };
 pub use message::CommitText;
 pub use message::{AnswerTrailer, NewMessage};

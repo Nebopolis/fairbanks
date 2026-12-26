@@ -33,6 +33,7 @@ use fair_lang::{Design, DesignFiles, DesignText};
 use fair_os::{Disk, FileStream, WholeFile as _};
 
 use crate::journal::Refs;
+use crate::merging::merges_as_rows;
 use crate::read::{Reader, TreeFiles, add_design, design_file, design_text};
 use crate::repository::Earlier;
 use crate::{
@@ -1293,13 +1294,13 @@ impl Laying {
             if edited.is_empty() {
                 left.extend(taken.into_keys());
             } else {
-                let tables = (edited.iter()).filter(|path| DesignFile::merges_as_rows(path));
+                let tables = (edited.iter()).filter(|path| merges_as_rows(path));
                 unsettled.extend(tables.cloned());
                 left.extend(edited);
             }
         };
         // A table is never left: where the merge did not take every edit, each table the person changed is written as its rows merge.
-        left.retain(|path| !DesignFile::merges_as_rows(path));
+        left.retain(|path| !merges_as_rows(path));
         let mut merged = merged;
         if !(unsettled.is_empty() && left.is_empty()) {
             let person = Snapshot::of(reader, git.write_tree(Some(&base), &edits).git()?);

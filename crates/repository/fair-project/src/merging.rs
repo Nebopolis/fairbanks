@@ -24,6 +24,12 @@ const DRIVER: MergeDriver = MergeDriver {
     command: "fairbanks merge driver %O %A %B %P; s=$?; [ $s -le 1 ] && exit $s; git merge-file -L ours -L base -L theirs %A %O %B; exit 1",
 };
 
+/// Whether the file at `path` is a table of the design that two sides' changes merge into row by row: the ids table, the ties table or the confirmations.
+#[must_use]
+pub fn merges_as_rows(path: &RepoPath) -> bool {
+    DesignFile::merges_as_rows(path) || *path == confirmed_path()
+}
+
 /// What a merge of one table came to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TableMerge {
