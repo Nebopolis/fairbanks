@@ -297,28 +297,37 @@ fn asked_first(due: list[DueNode], room: NonNeg) → list[DueNode] = take(
 
 record AskedFile { file: RepoPath, nodes: list[DueNode] }
 
-fn nodes_of(files: list[AskedFile]) → list[DueNode] = flatten(each one ∈ files · one.nodes)
+fn lists_of(files: list[AskedFile]) → list[list[DueNode]] = each one ∈ files · one.nodes
+  rule one_more_file_adds_its_list must then (
+    ∀ next ∈ AskedFile · lists_of(files ++ [next]) = result ++ [next.nodes]
+  )
+
+fn nodes_of(files: list[AskedFile]) → list[DueNode] = flatten(lists_of(files))
+  rule one_more_file_adds_its_nodes must then (
+    ∀ next ∈ AskedFile · nodes_of(files ++ [next]) = result ++ next.nodes
+  )
+    via holds_by { rules = { lists_of.one_more_file_adds_its_list } }
+  rule one_file_gives_its_own must then ∀ one ∈ AskedFile · files = [one] ⇒ result = one.nodes
+
+fn how_many_in(files: list[AskedFile]) → int = length(nodes_of(files))
+  rule one_more_file_adds_its_own must then (
+    ∀ next ∈ AskedFile · how_many_in(files ++ [next]) = result + length(next.nodes)
+  )
+    via holds_by { rules = { nodes_of.one_more_file_adds_its_nodes } }
+  rule one_file_has_its_own must then ∀ one ∈ AskedFile · files = [one] ⇒ result = length(one.nodes)
+    via holds_by { rules = { nodes_of.one_file_gives_its_own } }
 
 fn with_next(held: list[AskedFile], next: AskedFile, room: NonNeg) → list[list[AskedFile]] = (
-  match length(nodes_of(held)) + length(next.nodes) ≤ room
+  match how_many_in(held) + length(next.nodes) ≤ room
   | true → [held ++ [next]]
   | false → [held, [next]]
 )
-
-rule r_a_worker_takes_the_next_file_whole_where_it_has_room must then (
-  ∀ held ∈ list[AskedFile]
-  · (
-    ∀ next ∈ AskedFile
-    · (
-      ∀ room ∈ NonNeg
-      · (
-        length(nodes_of(held)) ≤ room ∧ length(next.nodes) ≤ room
-        ⇒ (∀ one ∈ with_next(held, next, room) · length(nodes_of(one)) ≤ room)
-      )
-    )
-  )
-)
-  via upto { size = 2 }
+  rule a_worker_takes_the_next_file_whole_where_it_has_room must when (
+    how_many_in(held) ≤ room ∧ length(next.nodes) ≤ room
+  ) then ∀ one ∈ result · how_many_in(one) ≤ room
+    via holds_by {
+      rules = { how_many_in.one_more_file_adds_its_own, how_many_in.one_file_has_its_own }
+    }
 
 fn words_of_a_comparison(files: list[AskedFile]) → LayerWords ∈ LayerWords
 
