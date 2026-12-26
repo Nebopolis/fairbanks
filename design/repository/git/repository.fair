@@ -47,6 +47,7 @@ record Repo {
   skipped: set[RepoPath] = {},
   worktree: TreeFiles,
   ignored: set[RepoPath] = {},
+  merge_attributes: map[RepoPath, text] = {},
   exclude: list[text] = [],
   excluded: set[RepoPath] = {},
   shown_again: set[RepoPath] = {},

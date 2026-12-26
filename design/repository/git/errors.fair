@@ -32,7 +32,6 @@ enum PatchFaultKind =
   | unread { said: Foreign }
   | no_path { why: Unparsed }
   | binary { path: RepoPath }
-  | undecodable { path: RepoPath }
   | unapplied { path: RepoPath, said: Foreign }
 
 enum Refuser = in_the_way | edited | checkout { printed: Printed }

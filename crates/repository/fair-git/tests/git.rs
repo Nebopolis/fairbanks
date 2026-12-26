@@ -807,6 +807,34 @@ fn a_persons_patch_and_a_patch_this_writes_apply_to_the_tree_they_were_made_from
     assert_eq!(git_at.apply_patch(&trees.0, &ours).unwrap(), trees.1);
 }
 
+/// A file with a byte that is no UTF-8 takes a patch this writes of lines away from that byte, and of its mode alone.
+#[test]
+fn a_patch_this_writes_applies_to_a_file_that_is_not_all_text() {
+    let dir = repo(&[("b.txt", "b\n")]);
+    let lines = |last: &str| [b"caf\xe9\n1\n2\n3\n4\n5\n".as_slice(), last.as_bytes()].concat();
+    let made = |body: &[u8], mode: &str| {
+        let file = dir.path().join("a.txt");
+        fair_os::WholeFile::copy_whole(file.as_path(), &mut &body[..]).unwrap();
+        git(dir.path(), &["add", "a.txt"]);
+        git(dir.path(), &["update-index", mode, "a.txt"]);
+        git(dir.path(), &["commit", "-q", "-m", "Edit"]);
+        let git_at = open(dir.path());
+        git_at.tree_of(&at(&git_at, "HEAD")).unwrap()
+    };
+    let trees = [
+        made(&lines("six\n"), "--chmod=-x"),
+        made(&lines("6\n"), "--chmod=-x"),
+        made(&lines("6\n"), "--chmod=+x"),
+    ];
+    let git_at = open(dir.path());
+    for pair in trees.windows(2) {
+        let written = git_at.patch_trees(&pair[0], &pair[1]).unwrap().to_string();
+        let patch = Patch::read_bytes(written.as_bytes()).unwrap();
+        let applied = git_at.apply_patch(&pair[0], &patch).unwrap();
+        assert_eq!(applied, pair[1], "{written}");
+    }
+}
+
 /// Applies a person's patch of what `edit` commits over `base`, made with each kind of prefix, and compares the tree it makes with the edit's.
 fn repatched(base: &[(&str, &str)], edit: impl Fn(&Path)) {
     let dir = repo(base);

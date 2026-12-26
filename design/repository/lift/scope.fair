@@ -21,7 +21,8 @@ record PackageRead {
   proc_macro: bool,
   by_path: set[RepoDir],
   modules: map[RepoPath, CodePath],
-  declared: DeclaredCrate?
+  declared: DeclaredCrate?,
+  outside: set[FolderPath] = {}
 }
 
 record DeclaredCrate { folder: FolderPath, ties_only: bool, imports: set[FolderPath] }

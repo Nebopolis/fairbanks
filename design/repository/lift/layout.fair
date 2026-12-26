@@ -204,6 +204,29 @@ fn is_marked_below(form: MadeForm) → bool = (
 
 fn may_mark(r: Reading, folder: FolderPath) → bool = (
   below_module ∉ held_in(r, folder) ∪ held_in(r, FolderPath { steps = [] })
+  ∧ (
+    ∀ dir ∈ sets.keys(r.packages)
+    · (
+      package_folder(r, dir) = folder
+      ⇒ (
+        ∀ used ∈ package_imports(r, dir) ∖ { below_folder }
+        · nth(used.steps, length(used.steps) - 1) ≠ below_module.text
+      )
+    )
+  )
+)
+
+fn package_imports(r: Reading, dir: RepoDir) → set[FolderPath] = (
+  match lookup(r.packages, dir)
+  | none → {}
+  | @p → (
+    p.outside
+    ∪ (
+      match p.declared
+      | none → (each dep ∈ p.by_path ∩ sets.keys(r.packages) · package_folder(r, dep))
+      | @made → made.imports
+    )
+  )
 )
 
 fn states_item(
