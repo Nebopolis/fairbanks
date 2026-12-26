@@ -2172,21 +2172,14 @@ impl Move<'_> {
         self.carrying.answer(next)
     }
 
-    /// A check's result was heard, evidence for `evidence`, which records it, cut to kilobytes, in the saved state. A task keeps its worker's newest whole result of each check while it works, and while its handed result waits a result that answers one of that result's asks, but for a run of its worker's own that a person stopped; once none of its asks runs, its judge is due again. A settle keeps the first of each check while it checks that tip, and the last of its asks heard owes the tip's evidence holding every result; a commit seen past the tip makes the settle moot. A result that says nothing of its tree leaves its ask waiting: the judge owes it again, and the settle asks it again at once. A result for what no longer stands is dropped.
+    /// A check's result was heard, evidence for `evidence`, which records it, cut to kilobytes, in the saved state. A task keeps its worker's newest whole result of each check while it works, and while its handed result waits a result that answers one of that result's asks, and never a run of its worker's own that ended without passing or failing; once none of its asks runs, its judge is due again. A settle keeps the first of each check while it checks that tip, and the last of its asks heard owes the tip's evidence holding every result; a commit seen past the tip makes the settle moot. A result that says nothing of its tree leaves its ask waiting: the judge owes it again, and the settle asks it again at once. A result for what no longer stands is dropped.
     pub fn checked(self, evidence: CheckedFor, result: CheckResult) -> Next {
         let result = result.cut();
         let carrying = self.carrying;
         let mut next = Next::default();
         match evidence.0 {
-            // A worker's own run without a verdict says nothing of the engine's where the engine asked for that check since, or where a person stopped it and the work is handed.
-            Evidence::Worker(task)
-                if result.outcome().no_verdict().is_some_and(|why| {
-                    carrying.awaits_check(task, &result.check())
-                        || (why == fair_base::NoVerdict::Stopped
-                            && carrying.state.tasks.get(task).is_some_and(|run| {
-                                matches!(run.state(), crate::TaskState::Handed { .. })
-                            }))
-                }) => {}
+            // A worker's own run that neither passed nor failed is no result: its worker reads why, and the engine runs the check itself.
+            Evidence::Worker(_) if result.outcome().no_verdict().is_some() => {}
             Evidence::Worker(task) | Evidence::Task(task) => {
                 carrying.task_checked(task, result, &mut next);
             }
@@ -2846,12 +2839,6 @@ impl Carrying {
         state.tasks = crate::task::Tasks::default();
     }
 
-    /// Whether the engine asked for the check `check` of `task` and has yet to hear of it.
-    fn awaits_check(&self, task: TaskId, check: &fair_run::CheckId) -> bool {
-        (self.live.checks_asked.get(&task))
-            .is_some_and(|asks| asks.iter().any(|ask| ask.check() == *check))
-    }
-
     /// Applies a check result heard for `task`: records it when it answers the task's work or waiting result, retries a transient no-verdict up to [`crate::CHECK_RETRIES`] times, or sticks the task once retries are exhausted so it does not loop.
     fn task_checked(&mut self, task: TaskId, result: CheckResult, next: &mut Next) {
         let mut empty = false;
@@ -2895,8 +2882,10 @@ impl Carrying {
                     &fair_base::CitedText::<fair_lang::FindingCites>::new()
                         .text("Check ")
                         .text(&result.check().to_string())
-                        .text(" gave ")
-                        .text(&result.outcome().to_string())
+                        .text(" ")
+                        .text(result.what_happened())
+                        .text(". This was its last retry.\n")
+                        .text(&result.excerpt().to_string())
                 );
                 self.stick(
                     task,

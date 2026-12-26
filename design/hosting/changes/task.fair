@@ -359,29 +359,27 @@ rule r_a_check_of_another_tree_proves_nothing must then (
 )
 
 fn hand_in_takes_over(ran: CheckRun, ended: CheckEnd, handed: ReadCommit) = (
-  is_evidence(ran, handed)
-  ∧ check_of_tree(ended)
-  ∧ ended ≠ CheckEnd.no_verdict { why = NoVerdict.stopped }
+  is_evidence(ran, handed) ∧ ended ∈ { CheckEnd.passed, CheckEnd.failed }
 )
 
-rule r_a_hand_in_never_takes_over_a_stopped_run must then (
+rule r_a_hand_in_never_takes_over_a_run_that_did_not_answer must then (
   ∀ ran ∈ CheckRun
   · (
-    ∀ handed ∈ ReadCommit
-    · ¬ hand_in_takes_over(ran, CheckEnd.no_verdict { why = NoVerdict.stopped }, handed)
+    ∀ why ∈ NoVerdict
+    · ∀ handed ∈ ReadCommit · ¬ hand_in_takes_over(ran, CheckEnd.no_verdict { why }, handed)
   )
 )
 
-rule r_a_hand_in_takes_over_other_evidence_of_the_tree must then (
+rule r_a_hand_in_takes_over_each_pass_or_failure_on_its_tree must then (
   ∀ ran ∈ CheckRun
   · (
     ∀ ended ∈ CheckEnd
     · (
       ∀ handed ∈ ReadCommit
       · (
-        ended ≠ CheckEnd.no_verdict { why = NoVerdict.stopped }
+        ended ∈ { CheckEnd.passed, CheckEnd.failed }
         ⇒ hand_in_takes_over(ran, ended, handed)
-        ⇔ check_of_tree(ended) ∧ is_evidence(ran, handed)
+        ⇔ is_evidence(ran, handed)
       )
     )
   )
