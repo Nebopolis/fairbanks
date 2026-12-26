@@ -14,21 +14,23 @@ record ScopedMacroDef { scope: MacroScope, def: MacroDef }
 
 fn from_dependency(krate: CrateName, defs: list[MacroDef]) → list[ScopedMacroDef] = (
   each def ∈ defs
-  where def.exported ∧ ¬ def.test
+  where def.exported ∧ ¬ def.test ∧ def.traits ≠ []
   · ScopedMacroDef { scope = MacroScope.crate_ { krate }, def }
 )
 fn from_siblings(reading: RepoPath, own: CrateName?, stem: text, defs: list[MacroDef]) → list[
   ScopedMacroDef
 ] = flatten(
   each def ∈ defs
-  where def.file ≠ reading ∧ ¬ def.test
+  where def.file ≠ reading ∧ ¬ def.test ∧ (def.exported ∨ def.traits ≠ [])
   · (
     match def.exported
     | true → (
       (
         match own
-        | none → []
-        | @krate → [ScopedMacroDef { scope = MacroScope.crate_ { krate }, def }]
+        | @krate when krate ≠ none ∧ def.traits ≠ [] → [
+          ScopedMacroDef { scope = MacroScope.crate_ { krate }, def }
+        ]
+        | _ → []
       )
       ++ [ScopedMacroDef { scope = MacroScope.crate_exported, def }]
     )

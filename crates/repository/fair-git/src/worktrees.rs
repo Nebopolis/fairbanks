@@ -12,8 +12,9 @@ use crate::objects::ref_commit;
 use crate::run::GitRun;
 use crate::store::{Repo, failed};
 use crate::walk::Walk;
-use crate::{Git, GitError, GitWriter, PathRule, RefName};
+use crate::{Cause, Git, GitError, GitWriter, PathRule, RefName};
 use fair_base::{BranchName, CommitId, RepoPath, TreeId};
+use fair_checkout::Checkout;
 
 /// Makes a directory unless it is there.
 fn create_dir(dir: &Path) -> Result<(), GitError> {
@@ -56,11 +57,14 @@ fn line(head: &str, path: &Path) -> Result<Vec<u8>, GitError> {
     Ok(text)
 }
 
+/// The setting under which git writes each file of a tree, also where the repository's own checkout leaves some out.
+const EVERY_FILE: [&str; 2] = ["-c", "core.sparseCheckout=false"];
+
 impl GitWriter {
-    /// Makes `dir` a worktree on `branch` at `commit`, adding or resetting it; ignored files stay but for those `local` names.
+    /// Makes `dir` a worktree on `branch` at `commit` with each of its files, adding or resetting it; ignored files stay but for those `local` names.
     ///
     /// # Errors
-    /// When git or a removal fails.
+    /// When another claim is held on the worktree, or git or a removal fails.
     pub fn reset_worktree(
         &self,
         dir: &Path,
@@ -68,13 +72,18 @@ impl GitWriter {
         commit: &CommitId,
         local: &[PathRule],
     ) -> Result<(), GitError> {
+        self.reaches(dir)?;
         let commit = commit.to_string();
+        let [set, every_file] = EVERY_FILE;
         if Disk::exists(&dir.join(".git")) {
             let tree = self.checkout(dir)?;
             let repo = tree.local();
             repo.run(&["clean", "--quiet", "-fd"])?;
-            repo.run(&["checkout", "--quiet", "-f", "-B", branch.as_str(), &commit])?;
-            repo.run(&["reset", "--quiet", "--hard", &commit])?;
+            let branch = branch.as_str();
+            repo.run(&[
+                set, every_file, "checkout", "--quiet", "-f", "-B", branch, &commit,
+            ])?;
+            repo.run(&[set, every_file, "reset", "--quiet", "--hard", &commit])?;
             repo.run(&["clean", "--quiet", "-fd"])?;
             // Clean leaves the ignored files, and the local exclude file hides local ones.
             for path in tree.walk(&repo, Walk::Untracked(local))? {
@@ -86,7 +95,9 @@ impl GitWriter {
             // The entry of a worktree whose folder went still holds the branch, and there may be none.
             let _ = self.local().run(&remove_args(dir));
         }
-        let args: [&OsStr; 7] = [
+        let args: [&OsStr; 9] = [
+            set.as_ref(),
+            every_file.as_ref(),
             "worktree".as_ref(),
             "add".as_ref(),
             "--quiet".as_ref(),
@@ -102,9 +113,17 @@ impl GitWriter {
     /// Removes a worktree and its branch.
     ///
     /// # Errors
-    /// When another claim is held on the worktree, which then stays, or git fails and the directory or the branch is still there.
+    /// When another claim is held on the worktree or another worktree stands inside it, and both then stay, or git fails and the directory or the branch is still there.
     pub fn remove_worktree(&self, dir: &Path, branch: &BranchName) -> Result<(), GitError> {
         self.reaches(dir)?;
+        let real = Disk::real(dir);
+        let inside = (Checkout::holding(self.root())?.all()?.into_iter())
+            .find(|root| **root != *real && root.starts_with(&real));
+        if let Some(inside) = inside {
+            return Err(GitError(Cause::WorktreeInside {
+                inside: inside.to_path_buf(),
+            }));
+        }
         let path = dir.as_os_str();
         let repo = self.local();
         let _ = repo.run(&["worktree".as_ref(), "unlock".as_ref(), path]);
@@ -145,7 +164,10 @@ impl Git {
         work_tree.push(dir);
         let tree = tree.to_string();
         // A reset overwrites a file a check wrote where the tree now has one of its own.
-        let read: [&OsStr; 5] = [
+        let [set, every_file] = EVERY_FILE;
+        let read: [&OsStr; 7] = [
+            set.as_ref(),
+            every_file.as_ref(),
             &work_tree,
             "read-tree".as_ref(),
             "--reset".as_ref(),

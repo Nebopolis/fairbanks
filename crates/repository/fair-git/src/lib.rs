@@ -276,6 +276,11 @@ pub(crate) enum Cause {
         /// The checkout the claim is on.
         claimed: PathBuf,
     },
+    /// Another worktree stands inside the one to remove, and would go with it.
+    WorktreeInside {
+        /// The worktree inside.
+        inside: PathBuf,
+    },
     /// A path runs through the link of the submodule at `submodule`, which pins `commit`, and no repository here holds that commit, as when the submodule is not initialized: the checkout's state.
     Unheld {
         /// The submodule's directory.

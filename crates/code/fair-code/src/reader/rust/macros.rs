@@ -1332,9 +1332,12 @@ fn build_macro_table(
                 });
             }
         }
+        // One that writes no impl is left out, but for one the crate exports, which shadows a dependency's of its name.
+        if resolved.is_empty() && scoped.scope != MacroScope::CrateExported {
+            continue;
+        }
         resolved.sort();
         resolved.dedup();
-        // A macro that writes no impl stands too, since it shadows one further out of its name.
         insert_resolved_macro(&mut table, scoped, resolved);
     }
     table

@@ -27,6 +27,7 @@ impl GitError {
             | Cause::PartMoved { .. }
             | Cause::StagedInTheWay { .. }
             | Cause::ClaimElsewhere { .. }
+            | Cause::WorktreeInside { .. }
             | Cause::Unheld { .. } => None,
         }
     }
@@ -58,7 +59,8 @@ impl GitError {
             | Cause::RefMoved { .. }
             | Cause::PartMoved { .. }
             | Cause::StagedInTheWay { .. }
-            | Cause::ClaimElsewhere { .. } => {
+            | Cause::ClaimElsewhere { .. }
+            | Cause::WorktreeInside { .. } => {
                 Unreadable::unread(path, self.failure(), self.words())
             }
         }
@@ -86,7 +88,8 @@ impl GitError {
             | Cause::RefMoved { .. }
             | Cause::PartMoved { .. }
             | Cause::StagedInTheWay { .. }
-            | Cause::ClaimElsewhere { .. } => {
+            | Cause::ClaimElsewhere { .. }
+            | Cause::WorktreeInside { .. } => {
                 Unreadable::listing(dir, self.failure(), self.words())
             }
         }
@@ -100,6 +103,7 @@ impl Fails for GitError {
             Cause::Unreadable(why) => why.failure(),
             Cause::Checkout(why) => why.failure(),
             Cause::ClaimElsewhere { .. }
+            | Cause::WorktreeInside { .. }
             | Cause::RefMoved { .. }
             | Cause::StagedInTheWay { .. } => Failure::REFUSED,
             Cause::Unheld { .. } => Failure::INVALID,
@@ -161,6 +165,9 @@ fair_base::error!(GitError(Cause): Cited {
     ],
     Cause::ClaimElsewhere { claimed } => [
         "the claim given is on the checkout ", text(claimed.display()), ", not this one",
+    ],
+    Cause::WorktreeInside { inside } => [
+        "the worktree ", text(inside.display()), " stands inside it and would be removed with it",
     ],
     Cause::Unheld { submodule, commit } => [
         "the submodule ", cite(submodule), " is not here: its link pins the commit ", cite(commit),

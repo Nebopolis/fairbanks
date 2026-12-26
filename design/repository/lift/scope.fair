@@ -67,9 +67,7 @@ record Reading {
   names: set[graph.edge[ItemKey]],
   hidden_names: set[graph.edge[ItemKey]],
   workspaces: map[RepoDir, FolderPath]
-} where (
-  (∀ key ∈ sets.keys(tied) · lookup(tied, key) ≠ []) ∧ (bodies = CodeBodiesKind.unread ⇒ uses = {})
-)
+} where bodies = CodeBodiesKind.unread ⇒ uses = {}
 
 fn reading_of(
   code: CodeFiles,

@@ -25,6 +25,7 @@ enum Cause =
   | part_moved { refs: list[RefName], said: Foreign }
   | staged_in_the_way { paths: list[RepoPath] }
   | claim_elsewhere { claimed: path }
+  | worktree_inside { inside: path }
   | unheld { submodule: RepoDir, commit: CommitId }
 
 enum PatchFaultKind =
@@ -39,6 +40,7 @@ enum Refuser = in_the_way | edited | checkout { printed: Printed }
 fn cause_failure(cause: Cause) → Failure
   | {
     Cause.claim_elsewhere { etc },
+    Cause.worktree_inside { etc },
     Cause.ref_moved { etc },
     Cause.staged_in_the_way { etc }
   } → Failure.refused

@@ -36,6 +36,10 @@ pub(crate) fn range(
     to: &CommitId,
 ) -> Result<Vec<CommitId>, GitError> {
     use gix::traverse::commit::topo;
+    // The walk gives a tip that is also an end.
+    if from == Some(to) {
+        return Ok(Vec::new());
+    }
     let ends = from.map(gix_id).map(|end| [end]);
     let walk = topo::Builder::from_iters(&repo.objects, [gix_id(to)], ends)
         .sorting(topo::Sorting::TopoOrder)
