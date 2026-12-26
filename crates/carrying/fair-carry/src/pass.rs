@@ -98,9 +98,9 @@ impl StateRead<'_> {
     ) -> Result<PassRead, CarryError> {
         let tree = repository.at(head)?;
         let carry = self.owed_before_pass(engine, &tree)?;
-        // Imported outputs change the code the pass ties, so the import goes first and the pass reads again.
-        if let Some(OwedCarry::Import) = carry {
-            return Ok(PassRead::yields(head, OwedCarry::Import));
+        // Imported outputs change the code the pass ties, and a compared node's stamps leave its code owing no carry, so either goes first and the pass reads again.
+        if let Some(first @ (OwedCarry::Import | OwedCarry::Compared(_))) = carry {
+            return Ok(PassRead::yields(head, first));
         }
         // A carry reads the rows the pass decides and its batches state for the same deliverable, so while the tip owes one, only the batches over its deliverables run before it: a pass holds no carry behind its batches over other deliverables.
         let stale: Option<BTreeSet<NodeKey>> = match &carry {
@@ -209,7 +209,7 @@ impl StateRead<'_> {
         if !tree.at()?.design().unread().is_empty() {
             return Ok(None);
         }
-        Ok(self.carry_owed(&engine.look(tree, self.found())?))
+        self.carry_owed(tree, &engine.look(tree, self.found())?)
     }
 
     /// The commit over `input` with what the pass decided with no worker written over it, its rows applied to the input's table by the one rule an older edit reaches a newer table by, so a row of a link someone changed since the pass read the tip keeps that later word; which a pass change holds as accepted.
