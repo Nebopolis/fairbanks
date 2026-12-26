@@ -57,6 +57,7 @@ pub opaque record Fake { pub kept: Record = Record {}, root: path = "", caller_m
         answer = none ∧ kept' = asked(kept, Ask.retire, session)
       )
     op remove writes kept
+      via holds_by { rules = { asked.forgets_at_most_the_session_it_names } }
       rule fake_remove_drops_the_session must then (
         answer = none
         ∧ (
