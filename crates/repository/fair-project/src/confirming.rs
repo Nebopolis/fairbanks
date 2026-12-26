@@ -391,6 +391,22 @@ impl<'a> ProjectAt<'a> {
     }
 }
 
+/// What there is to see of one node and its code.
+struct ShownWithCode {
+    /// The fingerprint of the node and of each node inside it but those tied themselves.
+    texts: BTreeMap<NodeKey, ShortHash>,
+    /// The same as lines, in the order the node holds them.
+    written: String,
+    /// Each row that ties the node to code, with the hash of that code.
+    rows: String,
+}
+
+impl ShownWithCode {
+    fn hash(&self) -> ShortHash {
+        ShortHash::wide(&format!("{}{}", self.written, self.rows))
+    }
+}
+
 impl Compared<'_> {
     /// Whether a row ties `node` itself to the code that carries or tests it.
     fn is_tied(&self, node: NodeKey) -> bool {
@@ -400,18 +416,41 @@ impl Compared<'_> {
     /// The hash of all that someone sees who compares `node` with its code: its text, that of each node inside it but those tied themselves, and each row that ties it to code, with the hash of that code. None for a node the design lacks, or one with a row whose code is gone.
     #[must_use]
     pub fn seen(&self, node: NodeKey) -> Option<ShortHash> {
-        let mut seen = String::new();
+        Some(self.shown(node)?.hash())
+    }
+
+    /// The hash [`Compared::seen`] gives now of each node someone had compared with its code as both stood in `was`, where all that left what there is to see since is parts of the node that got a tie of their own.
+    #[must_use]
+    pub fn still_compared(&self, was: &Compared<'_>) -> BTreeMap<NodeKey, ShortHash> {
+        let still = |node: NodeKey| {
+            let looked = was.table.looked(node)?;
+            let before = was.shown(node).filter(|shown| shown.hash() == looked)?;
+            let now = self.shown(node)?;
+            let stands = |(part, text): (&NodeKey, &ShortHash)| {
+                (self.nodes.get(part)).is_some_and(|node| node.fingerprint == *text)
+            };
+            let left_alone = before.texts.len() > now.texts.len()
+                && before.rows == now.rows
+                && (now.texts.keys()).all(|part| before.texts.contains_key(part))
+                && before.texts.iter().all(stands);
+            left_alone.then(|| (node, now.hash()))
+        };
+        (was.nodes.keys().copied()).filter_map(still).collect()
+    }
+
+    /// What someone sees who compares `node` with its code, as [`Compared::seen`] says.
+    fn shown(&self, node: NodeKey) -> Option<ShownWithCode> {
+        let mut texts = BTreeMap::new();
+        let mut written = String::new();
         let mut todo = vec![node];
         while let Some(at) = todo.pop() {
-            let _ = writeln!(
-                seen,
-                "{} {}",
-                at.word(),
-                self.nodes.get(&at)?.fingerprint.word()
-            );
+            let text = self.nodes.get(&at)?.fingerprint;
+            let _ = writeln!(written, "{} {}", at.word(), text.word());
+            texts.insert(at, text);
             let inside = self.inside.get(&at).into_iter().flatten();
             todo.extend(inside.filter(|node| !self.is_tied(**node)));
         }
+        let mut seen = String::new();
         for row in self.ties.of_node(node) {
             let role = row.tie().role();
             if !TieRole::TIED.contains(&role) && role != TieRole::code(CodeRole::PLACES) {
@@ -425,7 +464,11 @@ impl Compared<'_> {
                 let _ = writeln!(seen, "{}", code.word());
             }
         }
-        Some(ShortHash::wide(&seen))
+        Some(ShownWithCode {
+            texts,
+            written,
+            rows: seen,
+        })
     }
 
     /// The hash of all that someone sees who reads `nodes` with their code, each as [`Compared::seen`] gives it.
@@ -652,10 +695,37 @@ impl ProjectAt<'_> {
                     after.record(of.clone(), standing.hash);
                 }
             }
+            for (node, seen) in self.still_compared_over(ties, written)? {
+                after.look(node, seen);
+            }
         }
         after.retain_tied(ties);
         after.retain_nodes(self.design().tied_nodes());
         Ok((after != before).then_some(after))
+    }
+
+    /// The nodes that stay compared, by [`Compared::still_compared`], once the ties become `ties`, whose rows of `written` are new.
+    fn still_compared_over(
+        &self,
+        ties: &TiesTable,
+        written: &BTreeSet<TiedItem>,
+    ) -> Result<BTreeMap<NodeKey, ShortHash>, ProjectError> {
+        let nodes = self.design().tied_nodes();
+        let within = |node: &NodeKey| nodes.get(node).and_then(|node| node.within);
+        let around: BTreeSet<NodeKey> = (written.iter())
+            .flat_map(|of| std::iter::successors(within(&of.node), within))
+            .collect();
+        if around.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let over = |ties: &TiesTable| {
+            let asked = |tie: &Tie, _: Option<&RepoPath>| {
+                tie.node().is_some_and(|node| around.contains(&node))
+            };
+            let read = TiesAt::read_where(self.tied_over(ties), asked)?;
+            self.compared_by(AskedTies::Alone(Box::new(read)))
+        };
+        Ok(over(ties)?.still_compared(&over(self.ties)?))
     }
 
     /// Records the present hash of each tied item `words` name, and for each node named whole that someone compared it with its code, with the table to write. A list is recorded all or none.

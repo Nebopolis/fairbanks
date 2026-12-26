@@ -1,5 +1,6 @@
 # fair
 use std.graph
+use std.graph { reach }
 use std.sets
 use std.strings
 use language.base { NodeKey, ShortHash, TiedNode, in_text_order, text_hash }
@@ -36,6 +37,8 @@ fn untied_inside(nodes: map[NodeKey, TiedNode], rows: Rows, root: NodeKey) → s
   )
   ∖ { root }
 )
+  rule holds_no_tied_node must then result ∩ stamped_nodes(rows) = {}
+    via holds_by { rules = { reach.is_what_its_edges_lead_to } }
 
 fn fold_of(nodes: map[NodeKey, TiedNode], rows: Rows, node: NodeKey) → ShortHash? = (
   match (lookup(nodes, node), in_text_order(untied_inside(nodes, rows, node)))
@@ -147,21 +150,94 @@ fn stamped_again(parts: TiedParts, rows: Rows, agreed: map[NodeKey, ShortHash], 
 fn stamps_moved_along(
   nodes: map[NodeKey, TiedNode],
   same: map[NodeKey, ShortHash],
+  rows_were: Rows,
   rows: Rows
-) → Rows ∈ Rows where ∀ key ∈ TieKey · lookup(self, key) = stamp_moved_along(nodes, same, rows, key)
+) → Rows ∈ Rows where (
+  ∀ key ∈ TieKey · lookup(self, key) = stamp_moved_along(nodes, same, rows_were, rows, key)
+)
 
 fn stamp_moved_along(
   nodes: map[NodeKey, TiedNode],
   same: map[NodeKey, ShortHash],
+  rows_were: Rows,
   rows: Rows,
   key: TieKey
 ) → Held[Said, Stamp?]? = (
-  match (lookup(rows, key), fold_at(as_before(nodes, same), rows, key), fold_at(nodes, rows, key))
-  | (@held, @was, @now) when held ≠ none ∧ held.stamp ≠ none ∧ was ≠ none ∧ now ≠ none → Held {
+  match (
+    lookup(rows, key),
+    fold_at(as_before(nodes, same), rows_were, key),
+    fold_at(nodes, rows, key)
+  )
+  | (@held, @was, @now) when (
+    held ≠ none
+    ∧ held.stamp ≠ none
+    ∧ was ≠ none
+    ∧ now ≠ none
+    ∧ ¬ takes_in_a_part(nodes, rows_were, rows, key.node)
+  ) → Held {
     tie = held.tie,
     stamp = match moved_along(held.stamp.look, was, now) | none → none | @look → Stamp { look }
   }
   | (@held, _, _) → held
+)
+
+fn takes_in_a_part(
+  nodes: map[NodeKey, TiedNode],
+  rows_were: Rows,
+  rows: Rows,
+  node: NodeKey?
+) → bool = (
+  match node
+  | none → false
+  | @around → untied_inside(nodes, rows, around) ∩ stamped_nodes(rows_were) ≠ {}
+)
+  rule a_first_tie_takes_in_no_part must when (
+    stamped_nodes(rows_were) ⊆ stamped_nodes(rows)
+  ) then ¬ result
+    via holds_by { rules = { untied_inside.holds_no_tied_node } }
+
+fn node_looked_at(held: Held[Said, Stamp?]?) → ShortHash? = (
+  match held | none → none | @row → (match row.stamp | none → none | @saved → saved.look.node)
+)
+
+rule r_a_node_stays_looked_at_while_it_takes_in_no_part must then (
+  ∀ nodes ∈ map[NodeKey, TiedNode]
+  · (
+    ∀ same ∈ map[NodeKey, ShortHash]
+    · (
+      ∀ rows_were, rows ∈ Rows
+      · (
+        ∀ key ∈ sets.keys(rows)
+        · (
+          ¬ takes_in_a_part(nodes, rows_were, rows, key.node)
+          ∧ node_looked_at(lookup(rows, key)) ≠ none
+          ∧ node_looked_at(lookup(rows, key)) = fold_at(as_before(nodes, same), rows_were, key)
+          ∧ fold_at(nodes, rows, key) ≠ none
+          ⇒ (
+            node_looked_at(stamp_moved_along(nodes, same, rows_were, rows, key))
+            = fold_at(nodes, rows, key)
+          )
+        )
+      )
+    )
+  )
+)
+
+rule r_a_node_that_takes_in_a_part_keeps_its_old_look must then (
+  ∀ nodes ∈ map[NodeKey, TiedNode]
+  · (
+    ∀ same ∈ map[NodeKey, ShortHash]
+    · (
+      ∀ rows_were, rows ∈ Rows
+      · (
+        ∀ key ∈ TieKey
+        · (
+          takes_in_a_part(nodes, rows_were, rows, key.node)
+          ⇒ stamp_moved_along(nodes, same, rows_were, rows, key) = lookup(rows, key)
+        )
+      )
+    )
+  )
 )
 
 fn as_before(nodes: map[NodeKey, TiedNode], same: map[NodeKey, ShortHash]) → map[

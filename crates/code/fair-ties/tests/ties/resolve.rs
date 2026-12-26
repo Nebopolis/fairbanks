@@ -1089,7 +1089,7 @@ fn a_stamp_moves_with_nodes_that_say_the_same_and_with_no_other() -> Check {
     )?;
     assert!(lags(&both)?);
     let mut edit = TiesEditing::over(both.parts());
-    assert!(edit.restamp_same(&was(&[(rule, "rule"), (below, "below")])));
+    assert!(edit.restamp_same(&was(&[(rule, "rule"), (below, "below")]), &stamped));
     let moved = edit.table().ok_or("a moved table")?;
     both.table = moved;
     assert!(!lags(&both)?);
@@ -1107,11 +1107,36 @@ fn a_stamp_moves_with_nodes_that_say_the_same_and_with_no_other() -> Check {
 
     // One of the two says something else.
     let one = world(code, Some(&stamped), ["rule v2", "below v2"])?;
-    assert!(!TiesEditing::over(one.parts()).restamp_same(&was(&[(rule, "rule")])));
+    assert!(!TiesEditing::over(one.parts()).restamp_same(&was(&[(rule, "rule")]), &stamped));
     // It lagged before, at a text the stamp never showed.
     let lagged = world(code, Some(&stamped), ["rule v3", "below"])?;
-    assert!(!TiesEditing::over(lagged.parts()).restamp_same(&was(&[(rule, "rule v2")])));
-    assert!(!TiesEditing::over(lagged.parts()).restamp_same(&BTreeMap::new()));
+    assert!(!TiesEditing::over(lagged.parts()).restamp_same(&was(&[(rule, "rule v2")]), &stamped));
+    assert!(!TiesEditing::over(lagged.parts()).restamp_same(&BTreeMap::new(), &stamped));
+
+    // The part gets its first tie, and the node around it stays current, but not where the part's text changed too.
+    let part = carries("aaaaaaa2", "src/lib.rs", Some("cap"))?;
+    let tied = |nodes: [&str; 2]| -> Result<(World, bool), &'static str> {
+        let mut now = world(code, Some(&stamped), nodes)?;
+        let mut edit = TiesEditing::over(now.parts());
+        assert_eq!(edit.tie(part.clone()), Ok(Ok(())));
+        let moved = edit.restamp_same(&BTreeMap::new(), &stamped);
+        now.table = edit.table().ok_or("a table with the part's row")?;
+        Ok((now, moved))
+    };
+    let (mut with_part, moved) = tied(["rule", "below"])?;
+    assert!(moved);
+    assert!(!lags(&with_part)?);
+    let (changed, moved) = tied(["rule", "below v2"])?;
+    assert!(!moved);
+    assert!(lags(&changed)?);
+
+    // The part loses its tie, and the node around it takes in a text nobody compared as its own.
+    let held = with_part.table.clone();
+    let mut edit = TiesEditing::over(with_part.parts());
+    assert!(edit.untie(&part));
+    assert!(!edit.restamp_same(&BTreeMap::new(), &held));
+    with_part.table = edit.table().ok_or("a table without the part's row")?;
+    assert!(lags(&with_part)?);
     Ok(())
 }
 

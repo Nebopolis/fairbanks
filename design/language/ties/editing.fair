@@ -55,12 +55,16 @@ pub opaque record TiesEditing { revision: TiedParts, now: Rows }
         ∧ self.now' = rows_stamped(self.revision, self.now, agreed)
       )
     )
-  pub op restamp_same(self, was: map[NodeKey, ShortHash]) → bool writes self.now
+  pub op restamp_same(
+    self,
+    was: map[NodeKey, ShortHash],
+    table_was: TiesTable
+  ) → bool writes self.now
     via cost.uses { n = length(sets.keys(self.now)) + length(sets.keys(self.revision.nodes)) }
     via cost.budget { all = true }
     rule r_a_look_goes_along_with_its_node must then (
       result = (self.now' ≠ self.now)
-      ∧ self.now' = stamps_moved_along(self.revision.nodes, was, self.now)
+      ∧ self.now' = stamps_moved_along(self.revision.nodes, was, table_was.entries, self.now)
     )
   pub op place_pages(
     self,

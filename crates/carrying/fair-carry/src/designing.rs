@@ -266,7 +266,7 @@ pub(crate) fn written<'r>(
         .chain(compared)
         .filter_map(|node| Some((*node, ties.fold(*node)?)))
         .collect();
-    let after = trees::stamped(&after, &holds, &BTreeMap::new())?.unwrap_or(after);
+    let after = trees::stamped(&after, &holds, &BTreeMap::new(), after.ties()?)?.unwrap_or(after);
     let refused = match work {
         DesignWork::Rework => refused(before, &after)?,
         DesignWork::Compare => Vec::new(),
