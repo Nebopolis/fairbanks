@@ -130,7 +130,7 @@ pub fn callers_shown(own: set[RepoPath], found: list[CallerLines]) → list[Call
 
 section what_someone_compared
 
-record CodeRow { role: TieRole, hash: ShortHash? } where role ∈ tied_roles
+record CodeRow { role: TieRole, hash: ShortHash?, is_gone: bool } where role ∈ tied_roles
 record Part {
   key: NodeKey,
   tied: bool,
@@ -140,7 +140,7 @@ record Part {
 }
 fn hashed(texts: map[NodeKey, ShortHash], rows: set[CodeRow]) → ShortHash ∈ ShortHash
 fn seen(part: Part) → ShortHash? = (
-  match (∃ row ∈ part.rows · row.hash = none) | true → none | false → hashed(part.texts, part.rows)
+  match (∃ row ∈ part.rows · row.is_gone) | true → none | false → hashed(part.texts, part.rows)
 )
 pub opaque record Compared { around: map[NodeKey, list[Part]], lagging: set[NodeKey] }
   pub op settles(self, node: NodeKey) → bool = (
@@ -185,7 +185,7 @@ fn settles(chain: list[Part]) → bool
   )
   rule r_a_node_whose_code_is_gone_needs_a_look must then (
     match chain
-    | [@part, etc] when part.tied → result ⇒ (∀ row ∈ part.rows · row.hash ≠ none)
+    | [@part, etc] when part.tied → result ⇒ (∀ row ∈ part.rows · ¬ row.is_gone)
     | _ → true
   )
 

@@ -11,9 +11,7 @@ use fair_base::{
 };
 use fair_lang::{Finding, FindingCites, FindingWords, NodeAt, NodeName, PartKind};
 use fair_ties::codes::TiesCode;
-use fair_ties::{
-    ConfirmedTable, FileAt, Tie, TieRole, TiedItem, TiesAt, TiesEdit, TiesTable,
-};
+use fair_ties::{ConfirmedTable, FileAt, Tie, TieRole, TiedItem, TiesAt, TiesEdit, TiesTable};
 use serde::{Deserialize, Serialize};
 
 use crate::ties::AskedTies;

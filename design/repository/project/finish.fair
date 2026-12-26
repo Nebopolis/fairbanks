@@ -315,7 +315,13 @@ fn to_drop(held: JobRefs, checkout_stands: bool) → set[JobRef]
 
 section laying_a_design_in_a_checkout
 
-record LocalFile { is_table: bool, base: BlobId?, now: BlobId?, held: BlobId? }
+record LocalFile {
+  is_table: bool,
+  takes_marks: bool,
+  base: BlobId?,
+  now: BlobId?,
+  held: BlobId?
+} where takes_marks ⇒ is_table
 enum Merge = clean { blob: BlobId? } | rows { both: BlobId } | clash
 fn holds_edit(text: BlobId?, base: BlobId?, edited: BlobId?) → bool ∈ bool where (
   (edited = base ∨ text = edited ⇒ self)
@@ -360,15 +366,7 @@ fn lay(file: LocalFile) → LaidFile = (
   )
 rule r_a_second_laying_of_one_design_changes_nothing must then (
   ∀ file ∈ LocalFile
-  · (
-    match lay(file)
-    | @laid → (
-      lay(
-        LocalFile { is_table = file.is_table, base = laid.base, now = file.now, held = laid.holds }
-      )
-      = laid
-    )
-  )
+  · match lay(file) | @laid → lay(LocalFile { ...file, base = laid.base, held = laid.holds }) = laid
 )
 pub enum Took =
   | laid { kept: set[RepoPath], left: set[RepoPath], unsettled: set[RepoPath] }
@@ -400,12 +398,12 @@ fn told(
     )
     | _ → ¬ laid_before
   )
-fn clashing(files: map[RepoPath, LocalFile], table: bool) → set[RepoPath] = (
+fn clashing(files: map[RepoPath, LocalFile], marked: bool) → set[RepoPath] = (
   each path ∈ sets.keys(files)
   where (
     match lookup(files, path)
     | none → false
-    | @file → merge_of(file) = Merge.clash ∧ file.is_table = table
+    | @file → merge_of(file) = Merge.clash ∧ file.takes_marks = marked
   )
   · path
 )

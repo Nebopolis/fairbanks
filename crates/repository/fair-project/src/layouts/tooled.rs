@@ -32,6 +32,7 @@ use fair_git::{
 use fair_lang::{Design, DesignFiles, DesignText};
 use fair_os::{Disk, FileStream, WholeFile as _};
 
+use crate::confirming::confirmed_path;
 use crate::journal::Refs;
 use crate::merging::merges_as_rows;
 use crate::read::{Reader, TreeFiles, add_design, design_file, design_text};
@@ -43,7 +44,7 @@ use crate::{
     ReadCommit, RefName, RefStep, Refusal, Repository, Settled, SharedDir, Snapshot, Took,
     TreeFile, ViewCommit,
 };
-use fair_ties::TiesTable;
+use fair_ties::{ConfirmedTable, TiesTable};
 
 /// What a reflog says of a move of the design branches.
 const WHY: ReflogReason = fair_base::fixed!(ReflogReason, "fair: the local design");
@@ -1100,7 +1101,7 @@ struct Merging {
 /// there a copy of each such file as the merge wrote it, with git's conflict
 /// markers, and names the merge. A later finish of the same merge takes
 /// each copy as the person left it, and a copy they removed removes its
-/// file; the ties table's copy only as a table it reads as. A copy that still holds markers holds the finish. The copies of a
+/// file; a copy of the ties table or the confirmations only as a table it reads as. A copy that still holds markers, or a table that does not read, holds the finish. The copies of a
 /// merge that moved on stay beside the new ones, for the person to take
 /// resolutions from.
 fn resolved(
@@ -1161,6 +1162,13 @@ fn resolved(
             blob,
         });
         match settled.file(path.clone(), file) {
+            Ok(()) if *path == confirmed_path() => {
+                if let Some(blob) = &blob
+                    && git.read::<ConfirmedTable>(blob).git()?.present().is_err()
+                {
+                    marked.push(path.clone());
+                }
+            }
             Ok(()) => {
                 if let Some(blob) = &blob
                     && git
@@ -1294,16 +1302,20 @@ impl Laying {
             if edited.is_empty() {
                 left.extend(taken.into_keys());
             } else {
-                let tables = (edited.iter()).filter(|path| merges_as_rows(path));
+                let tables = (edited.iter()).filter(|path| DesignFile::merges_as_rows(path));
                 unsettled.extend(tables.cloned());
                 left.extend(edited);
             }
         };
-        // A table is never left: where the merge did not take every edit, each table the person changed is written as its rows merge.
+        let every_edit = left.is_empty();
+        // A table is left only where it does not read and can hold no marks: where the merge did not take every edit, each other table the person changed is written as its rows merge.
         left.retain(|path| !merges_as_rows(path));
         let mut merged = merged;
-        if !(unsettled.is_empty() && left.is_empty()) {
+        if !every_edit {
             let person = Snapshot::of(reader, git.write_tree(Some(&base), &edits).git()?);
+            if ours.confirmed_merged(&laid, &person)?.is_err() {
+                left.insert(confirmed_path());
+            }
             let (rows, marked) = ours.tables_merged(LAYING, &laid, &person, &Settled::default())?;
             for (path, file) in (rows.into_iter()).filter(|(path, _)| edits.contains_key(path)) {
                 match file {

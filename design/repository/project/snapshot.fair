@@ -92,16 +92,10 @@ pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where 
     )
     rule replayed_keeps_what_each_side_confirmed must then (
       match (result, self.confirmations_merged(base, theirs))
-      | (@edit ∈ TreeEdit, ConfirmedMerge.rows { @table }) → (
-        lookup(edit.puts, confirmed_path) = stored(table)
+      | (@edit ∈ TreeEdit, ConfirmedMerge.written { @file }) → (
+        lookup(edit.puts, confirmed_path) = file
       )
-      | _ → true
-    )
-    rule replayed_leaves_a_table_only_these_files_changed must then (
-      match (result, self.confirmations_merged(base, theirs))
-      | (@edit ∈ TreeEdit, ConfirmedMerge.same) → (
-        confirmed_path ∉ sets.keys(edit.puts) ∪ edit.removes
-      )
+      | (@edit ∈ TreeEdit, _) → confirmed_path ∉ sets.keys(edit.puts) ∪ edit.removes
       | _ → true
     )
 fn put_back(held: map[RepoPath, BlobId], at: Snapshot, paths: set[RepoPath]) → map[
@@ -302,29 +296,35 @@ fn ties_merged(ours: BlobId?, base: BlobId?, theirs: BlobId?) → TiesMerge = (
     ∧ (match result | TiesMerge.newer { @table } → table = as_printed(theirs) | _ → true)
   )
 
-enum ConfirmedMerge = same | rows { table: ConfirmedTable } | unread
+enum ConfirmedMerge = same | written { file: BlobId? } | unread
 fn confirmations(blob: BlobId?) → ConfirmedTable? ∈ ConfirmedTable?
-fn stored(table: ConfirmedTable) → BlobId ∈ BlobId
+fn stored(table: ConfirmedTable) → BlobId? ∈ BlobId?
 fn confirmed_rows(ours: BlobId?, base: BlobId?, theirs: BlobId?) → ConfirmedMerge = (
-  match (theirs ∈ { base, ours }, confirmations(ours), confirmations(base), confirmations(theirs))
-  | (true, _, _, _) → ConfirmedMerge.same
-  | (_, @own, @was, @other) when own ≠ none ∧ was ≠ none ∧ other ≠ none → (
-    match own.merged(was, other) | (@table, _) → ConfirmedMerge.rows { table }
+  match (theirs ∈ { base, ours }, ours = base, confirmations(theirs))
+  | (true, _, _) → ConfirmedMerge.same
+  | (_, true, @other ∈ ConfirmedTable) → ConfirmedMerge.written { file = stored(other) }
+  | (_, _, @other ∈ ConfirmedTable) → (
+    match (confirmations(ours), confirmations(base))
+    | (@own ∈ ConfirmedTable, @was ∈ ConfirmedTable) → (
+      match own.merged(was, other) | (@table, _) → ConfirmedMerge.written { file = stored(table) }
+    )
+    | _ → ConfirmedMerge.unread
   )
   | _ → ConfirmedMerge.unread
 )
   rule r_a_side_that_recorded_a_comparison_is_never_dropped_unread must then (
     result = ConfirmedMerge.same ⇔ theirs ∈ { base, ours }
   )
+  rule r_a_repair_of_a_table_that_does_not_read_is_taken must then (
+    ours = base ∧ theirs ≠ base ∧ confirmations(theirs) ≠ none ⇒ result ≠ ConfirmedMerge.unread
+  )
 fn with_confirmations(edit: TreeEdit, merged: ConfirmedMerge) → TreeEdit ∈ TreeEdit where (
   (
     match merged
-    | ConfirmedMerge.rows { @table } → lookup(self.puts, confirmed_path) = stored(table)
-    | ConfirmedMerge.same → confirmed_path ∉ sets.keys(self.puts) ∪ self.removes
-    | ConfirmedMerge.unread → (
-      lookup(self.puts, confirmed_path) = lookup(edit.puts, confirmed_path)
-      ∧ (confirmed_path ∈ self.removes ⇔ confirmed_path ∈ edit.removes)
+    | ConfirmedMerge.written { @file } → (
+      lookup(self.puts, confirmed_path) = file ∧ (confirmed_path ∈ self.removes ⇔ file = none)
     )
+    | _ → confirmed_path ∉ sets.keys(self.puts) ∪ self.removes
   )
   ∧ (
     ∀ path ∈ RepoPath
@@ -425,8 +425,8 @@ fn merge_trees(
   )
   rule r_what_either_side_confirmed_reaches_the_tree must then (
     match (result, confirmed)
-    | (@edit ∈ TreeEdit, ConfirmedMerge.rows { @table }) → (
-      lookup(edit.puts, confirmed_path) = stored(table)
+    | (@edit ∈ TreeEdit, ConfirmedMerge.written { @file }) → (
+      lookup(edit.puts, confirmed_path) = file
     )
     | (@edit ∈ TreeEdit, _) → confirmed_path ∉ sets.keys(edit.puts) ∪ edit.removes
     | _ → true
