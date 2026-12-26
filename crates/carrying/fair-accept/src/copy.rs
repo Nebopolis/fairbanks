@@ -8,7 +8,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use fair_os::{
-    Disk, End, FileLock, FileStream, Places, Processes, Run, Runner as _, Stop, WholeFile as _,
+    Disk, End, FileLock, FileStream, Places, Processes, Run, Runner, Stop, WholeFile as _,
 };
 
 /// The slots one set of crates keeps: no more runs of it build at once.
@@ -17,11 +17,12 @@ const SLOTS: usize = 8;
 /// How long a run waits on one slot before it tries the others again.
 const SLOT_WAIT: Duration = Duration::from_secs(1);
 
-/// The workspace a run copies: its top, the environment each of the run's cargo commands gets, and what stops the run.
-#[derive(Clone, Copy, Debug)]
+/// The workspace a run copies: its top, the environment each of the run's cargo commands gets, what runs them, and what stops the run.
+#[derive(Clone, Copy)]
 pub struct Workspace<'a> {
     top: &'a Path,
     env: &'a [(String, String)],
+    runner: &'a dyn Runner,
     stop: Option<&'a Stop>,
 }
 
@@ -32,6 +33,7 @@ impl<'a> Workspace<'a> {
         Workspace {
             top,
             env: &[],
+            runner: &Processes,
             stop: None,
         }
     }
@@ -41,6 +43,12 @@ impl<'a> Workspace<'a> {
     #[must_use]
     pub fn with_env(self, env: &'a [(String, String)]) -> Workspace<'a> {
         Workspace { env, ..self }
+    }
+
+    /// The workspace whose cargo commands `runner` runs.
+    #[must_use]
+    pub fn run_by(self, runner: &'a dyn Runner) -> Workspace<'a> {
+        Workspace { runner, ..self }
     }
 
     /// The workspace whose runs end when `stop` stops, while they wait for a slot or build in one.
@@ -57,6 +65,11 @@ impl<'a> Workspace<'a> {
         self.env
     }
 
+    /// What runs each of its cargo commands.
+    pub(crate) fn runner(self) -> &'a dyn Runner {
+        self.runner
+    }
+
     pub(crate) fn top(self) -> &'a Path {
         self.top
     }
@@ -66,24 +79,25 @@ impl<'a> Workspace<'a> {
 /// slot keeps its build, `target` beside the copy, for the next run from the same workspace: the
 /// copy sits at the same path every run, so cargo rebuilds only what changed. A run from another
 /// workspace starts the build over.
-pub(crate) struct ScratchWorkspace {
+pub(crate) struct ScratchWorkspace<'a> {
     slot: PathBuf,
     root: PathBuf,
-    env: Vec<(String, String)>,
+    env: &'a [(String, String)],
+    runner: &'a dyn Runner,
     stop: Stop,
     _held: FileLock,
 }
 
-impl ScratchWorkspace {
+impl<'a> ScratchWorkspace<'a> {
     /// Mirrors `workspace` in a slot of `crates`, folders relative to it, under the temp folder,
     /// so what a run writes beside its crates stays in the slot. Each of `crates` is copied anew,
     /// and the rest is written only where the slot's last copy differs. A crate at the
     /// workspace's top copies the whole workspace anew.
     pub(crate) fn new(
-        workspace: Workspace<'_>,
+        workspace: Workspace<'a>,
         crates: &BTreeSet<PathBuf>,
-    ) -> Result<ScratchWorkspace, String> {
-        let env = workspace.env.to_vec();
+    ) -> Result<ScratchWorkspace<'a>, String> {
+        let (env, runner) = (workspace.env, workspace.runner);
         let crates = (crates.iter())
             .map(|krate| {
                 below(krate).ok_or_else(|| {
@@ -125,6 +139,7 @@ impl ScratchWorkspace {
             slot,
             root,
             env,
+            runner,
             stop,
             _held: held,
         })
@@ -137,12 +152,12 @@ impl ScratchWorkspace {
 
     /// A cargo command with the workspace's environment.
     pub(crate) fn cargo(&self) -> Command {
-        cargo_with(&self.env)
+        cargo_with(self.env)
     }
 
     /// Runs `command` to `bound`, or until the run is stopped; why it did not start, if it did not.
     pub(crate) fn wait(&self, command: Command, bound: Duration) -> Result<End, String> {
-        Processes
+        self.runner
             .wait(Run::new(command, bound).stopped_by(&self.stop))
             .map_err(|err| format!("cargo did not start: {err}"))
     }

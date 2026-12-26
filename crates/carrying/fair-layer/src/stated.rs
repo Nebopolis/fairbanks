@@ -340,6 +340,7 @@ mod tests {
     use fair_ties::{CodeRole, TieRole};
 
     use super::{RowRefused, read};
+    use crate::engine::sealed::CheckRuns;
     use crate::engine::{InUse, LayerOf};
     use crate::{
         BriefText, Direction, Layer, LayerError, LayerFacts, Over, RowRoles, Steps, TargetKind,
@@ -353,6 +354,12 @@ mod tests {
         scope: Covering,
         form: CodeFolder,
         codes: &[],
+    };
+
+    /// Checks run in this process's own environment, each as a process of this machine.
+    const PLAIN: CheckRuns<'static> = CheckRuns {
+        env: &[],
+        runner: &fair_os::Processes,
     };
 
     struct StubLayer(LayerFacts);
@@ -474,7 +481,7 @@ mod tests {
         let at = folder.at().expect("at");
         let deliverable = at.design().deliverables().iter().next().expect("crate");
         let kept = RepoDir::named(".fair/code/pkg").expect("dir");
-        let over = Over::new(&at, deliverable, &kept, &kept, crate::Found::none(), &[]);
+        let over = Over::new(&at, deliverable, &kept, &kept, crate::Found::none(), PLAIN);
         let crate_dir = RepoDir::named("crates/pkg").expect("crate dir");
         let allowed: std::collections::BTreeSet<TieRole> = [
             TieRole::code(CodeRole::CARRIES),
@@ -526,7 +533,7 @@ mod tests {
         let at = folder.at().expect("at");
         let deliverable = at.design().deliverables().iter().next().expect("crate");
         let kept = RepoDir::named(".fair/code/pkg").expect("dir");
-        let over = Over::new(&at, deliverable, &kept, &kept, crate::Found::none(), &[]);
+        let over = Over::new(&at, deliverable, &kept, &kept, crate::Found::none(), PLAIN);
         let crate_dir = RepoDir::named("crates/pkg").expect("crate dir");
         let allowed: std::collections::BTreeSet<TieRole> = [
             TieRole::code(CodeRole::CARRIES),
@@ -574,7 +581,7 @@ mod tests {
         let at = folder.at().expect("at");
         let deliverable = at.design().deliverables().iter().next().expect("crate");
         let kept = RepoDir::named(".fair/code/pkg").expect("dir");
-        let over = Over::new(&at, deliverable, &kept, &kept, crate::Found::none(), &[]);
+        let over = Over::new(&at, deliverable, &kept, &kept, crate::Found::none(), PLAIN);
         let crate_dir = RepoDir::named("crates/pkg").expect("crate dir");
         let allowed: std::collections::BTreeSet<TieRole> = [
             TieRole::code(CodeRole::CARRIES),
@@ -677,7 +684,7 @@ mod tests {
         let at = folder.at().expect("at");
         let deliverable = at.design().deliverables().iter().next().expect("crate");
         let kept = RepoDir::named(".fair/code/pkg").expect("dir");
-        let over = Over::new(&at, deliverable, &kept, &kept, crate::Found::none(), &[]);
+        let over = Over::new(&at, deliverable, &kept, &kept, crate::Found::none(), PLAIN);
         let crate_dir = RepoDir::named("crates/pkg").expect("crate dir");
         let roles = RowRoles {
             writes: TieRole::TIED.into(),
@@ -757,7 +764,7 @@ mod tests {
             &kept,
             &kept,
             crate::Found::none(),
-            &[],
+            PLAIN,
         );
         let crate_dir = RepoDir::named("crates/pkg").expect("crate dir");
         let allowed: std::collections::BTreeSet<TieRole> = [
@@ -853,7 +860,7 @@ mod tests {
         let at = folder.at().expect("at");
         let deliverable = at.design().deliverables().iter().next().expect("crate");
         let kept = RepoDir::named(".fair/code/pkg").expect("dir");
-        let over = Over::new(&at, deliverable, &kept, &kept, crate::Found::none(), &[]);
+        let over = Over::new(&at, deliverable, &kept, &kept, crate::Found::none(), PLAIN);
         let crate_dir = RepoDir::named("crates/pkg").expect("crate dir");
         let allowed: std::collections::BTreeSet<TieRole> = [
             TieRole::code(CodeRole::CARRIES),

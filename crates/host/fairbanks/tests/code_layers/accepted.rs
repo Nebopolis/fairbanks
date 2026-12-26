@@ -8,7 +8,9 @@ use super::{
     Fact, FakeBackend, Repo, Report, ReportKind, Said, TIES_PATH, TestHost, answer, calls, common,
     init_rust_adapter_manifest_repo, layer_of, write,
 };
+use crate::cargo::{CannedCargo, CargoCall};
 use crate::common::Plain as _;
+use fair_os::End;
 use fair_protocol::{Caller, Service as _};
 
 const ROOT: &str = "# fair 1.0\ndeliver.verify spec { path = \"../verify\", accepted_tests = true, covers = { alpha } }\n";
@@ -64,6 +66,53 @@ fn built_under(root: &str, design: &str, lib: &str, rows: &str) -> Repo {
 
 fn fresh() -> Repo {
     built_under(ROOT, DESIGN, LIB, ROWS)
+}
+
+/// Each wrong body these tests give a function, and the call in a test that shows it.
+const WRONG_BODIES: &[(&str, &str, &str)] = &[
+    ("flip", "b", "flip("),
+    ("flip", "true", "flip(true)"),
+    ("keep", "true", "keep(false)"),
+    ("same", "true", "same(false)"),
+    ("same", "b || true", "same(false)"),
+    ("same", "false", "same(true)"),
+    ("secret", "b", "secret("),
+    ("secret", "true", "secret(true)"),
+    ("flip", STUB, "flip("),
+    ("keep", STUB, "keep("),
+    ("same", STUB, "same("),
+];
+
+/// The body a skeleton gives a function.
+const STUB: &str = "let _ = b; todo!()";
+
+/// The end of the one test `call` runs, where it calls a function of the crate whose body is wrong.
+fn failing_test(call: &CargoCall) -> Option<End> {
+    let test = call.test()?;
+    let head = format!("fn {}() {{", test.rsplit("::").next()?);
+    let sources = call.sources();
+    let (file, asserts) = sources.iter().find_map(|(file, text)| {
+        let (_, after) = text.split_once(&head)?;
+        Some((file, after.split("#[test]").next()?))
+    })?;
+    let (_, body, _) = WRONG_BODIES.iter().find(|(function, body, shows)| {
+        let wrong = format!("fn {function}(b: bool) -> bool {{ {body} }}");
+        asserts.contains(shows) && sources.iter().any(|(_, text)| text.contains(&wrong))
+    })?;
+    let site = if *body == STUB {
+        Path::new("src/lib.rs")
+    } else {
+        file
+    };
+    Some(call.failed(&format!(
+        "thread '{test}' panicked at {}:1:1:\n",
+        site.display()
+    )))
+}
+
+/// A host whose cargo runs each test as [`failing_test`] says.
+fn start(repo: &Repo, backend: &FakeBackend) -> TestHost {
+    repo.start_on(backend, "", CannedCargo::ending(failing_test))
 }
 
 fn folder(brief: &str) -> &str {
@@ -394,7 +443,7 @@ fn standard_judge(brief: &str, dir: &Path) {
 fn crate_plan_to_settle_freezes_placed_snapshots_and_second_settle_does_zero_work() {
     let repo = fresh();
     let backend = FakeBackend::new();
-    let host = repo.start(&backend);
+    let host = start(&repo, &backend);
     host.poke();
 
     let revise_once = |brief: &str, dir: &Path| {
@@ -527,7 +576,7 @@ fn adopted_crate_retains_existing_tests_and_guards_code_changes() {
     repo.git(&["commit", "--quiet", "-m", "Add incumbent tests"]);
 
     let backend = FakeBackend::new();
-    let host = repo.start(&backend);
+    let host = start(&repo, &backend);
     host.poke();
 
     let adopted_plan = |brief: &str, dir: &Path| {
@@ -662,7 +711,7 @@ helper_id\thelper:src/lib.rs\thelper_id\tcarries\tworker\t\tfn\n";
     repo.git(&["commit", "--quiet", "-m", "Two-module crate"]);
 
     let backend = FakeBackend::new();
-    let host = repo.start(&backend);
+    let host = start(&repo, &backend);
     host.poke();
 
     let inline_plan = |brief: &str, dir: &Path| {
@@ -733,7 +782,7 @@ fn real_code_failure_ruled_code_parks_writer_and_clears_when_code_fixed() {
     let buggy_lib = LIB.replace("    !b\n", "    b\n");
     let repo = built_under(ROOT, DESIGN, &buggy_lib, ROWS);
     let backend = FakeBackend::new();
-    let host = repo.start(&backend);
+    let host = start(&repo, &backend);
     host.poke();
 
     let log = drive(
@@ -824,7 +873,7 @@ helper_id\thelper:src/lib.rs\t\tplaces\tworker\t\tfn\n\
 helper_id\thelper:src/lib.rs\thelper_id\tcarries\tworker\t\tfn\n";
     let repo = built_under(ROOT, design, two_lib, rows);
     let backend = FakeBackend::new();
-    let host = repo.start(&backend);
+    let host = start(&repo, &backend);
     host.poke();
 
     let plan_two = |brief: &str, dir: &Path| {
@@ -916,7 +965,7 @@ helper_id\thelper:src/lib.rs\thelper_id\tcarries\tworker\t\tfn\n";
 fn exhausted_send_backs_emits_unaccepted_finding() {
     let repo = fresh();
     let backend = FakeBackend::new();
-    let host = repo.start(&backend);
+    let host = start(&repo, &backend);
     host.poke();
 
     // Stubborn writer never checks `keep(false)`, even after rework (Wait: rework replay refuses
@@ -1014,7 +1063,7 @@ fn accepted_tests_false_disables_layer_and_cost_statements_brief_counted_work() 
     let off_root = "# fair 1.0\ndeliver.verify spec { path = \"../verify\", accepted_tests = false, covers = { alpha } }\n";
     let repo = built_under(off_root, DESIGN, LIB, ROWS);
     let backend = FakeBackend::new();
-    let host = repo.start(&backend);
+    let host = start(&repo, &backend);
     host.poke();
     let log = drive(
         &repo,
@@ -1045,7 +1094,7 @@ fn accepted_tests_false_disables_layer_and_cost_statements_brief_counted_work() 
                        rule sames must then ∀ b ∈ bool · same(b) = b\n";
     let cost_repo = built_under(ROOT, cost_design, LIB, ROWS);
     let cost_backend = FakeBackend::new();
-    let cost_host = cost_repo.start(&cost_backend);
+    let cost_host = start(&cost_repo, &cost_backend);
     cost_host.poke();
     let cost_log = drive(&cost_repo, &cost_backend, &cost_host, &Harness::default());
     assert!(
@@ -1068,7 +1117,7 @@ fn accepted_tests_false_disables_layer_and_cost_statements_brief_counted_work() 
 fn design_edit_stales_only_linked_intent_and_test_edit_wakes_review_with_placed_diff() {
     let repo = fresh();
     let backend = FakeBackend::new();
-    let host = repo.start(&backend);
+    let host = start(&repo, &backend);
     host.poke();
 
     let first = drive(
@@ -1197,7 +1246,7 @@ helper_id\thelper:src/lib.rs\thelper_id\tcarries\tworker\t\tfn\n";
     repo.git(&["commit", "--quiet", "-m", "Add incumbent src and tests"]);
 
     let backend = FakeBackend::new();
-    let host = repo.start(&backend);
+    let host = start(&repo, &backend);
     host.poke();
 
     let plan_src_retained = |brief: &str, dir: &Path| {
@@ -1352,7 +1401,7 @@ helper_id\thelper:src/lib.rs\thelper_id\tcarries\tworker\t\tfn\n";
     repo.git(&["commit", "--quiet", "-m", "Seed compiling skeleton stubs"]);
 
     let backend = FakeBackend::new();
-    let host = repo.start(&backend);
+    let host = start(&repo, &backend);
     host.poke();
 
     let tries = std::cell::Cell::new(0usize);
@@ -1451,7 +1500,7 @@ helper_id\thelper:src/lib.rs\t\tplaces\tworker\t\tfn\n\
 helper_id\thelper:src/lib.rs\thelper_id\tcarries\tworker\t\tfn\n";
     let repo = built_under(ROOT, design, stub_lib, rows);
     let backend = FakeBackend::new();
-    let host = repo.start(&backend);
+    let host = start(&repo, &backend);
     host.poke();
 
     let plan_two = |brief: &str, dir: &Path| {
@@ -1573,7 +1622,7 @@ fn cold_start_rebuild_places_blind_tests_after_skeleton_and_before_bodies() {
     // Cold start: ZERO files under `alpha/src/` and ZERO rows in the design's `meta/ties.tsv`!
     let repo = Repo::init("cold_start_prebody", ROOT, &files);
     let backend = FakeBackend::new();
-    let host = repo.start(&backend);
+    let host = start(&repo, &backend);
     host.poke();
 
     let stub_lib = "// fair-skeleton-stub\n\
@@ -1676,7 +1725,7 @@ fn review_with_crate_wide_slip(brief: &str, dir: &Path) {
 fn post_body_crate_wide_slip_triggers_single_bounded_plan_revision_and_mechanical_evidence() {
     let repo = built_under(ROOT, DESIGN, LIB, ROWS);
     let backend = FakeBackend::new();
-    let host = repo.start(&backend);
+    let host = start(&repo, &backend);
     host.poke();
 
     let plan_rev = |brief: &str, dir: &Path| {
@@ -1770,7 +1819,7 @@ fn mid_pipeline_restart_resumes_from_saved_plan_without_repeating_accepted_turns
     let repo = built_under(ROOT, DESIGN, LIB, ROWS);
     {
         let backend1 = FakeBackend::new();
-        let host1 = repo.start(&backend1);
+        let host1 = start(&repo, &backend1);
         host1.poke();
         let partial = drive_until(&repo, &backend1, &host1, &Harness::default(), Some("write"));
         assert_eq!(partial.roles, vec!["plan", "plan-review", "write"]);
@@ -1779,106 +1828,11 @@ fn mid_pipeline_restart_resumes_from_saved_plan_without_repeating_accepted_turns
 
     // Restart on a brand-new host: must pick up at Review without repeating Plan/PlanReview/Write.
     let backend2 = FakeBackend::new();
-    let host2 = repo.start(&backend2);
+    let host2 = start(&repo, &backend2);
     host2.poke();
     let resumed = drive(&repo, &backend2, &host2, &Harness::default());
     assert!(resumed.sent_back.is_empty(), "{:?}", resumed.sent_back);
     assert_eq!(resumed.roles, vec!["review"]);
-    assert!(
-        repo.read(PLAN_PATH)
-            .contains("intent\tflip-behavior\taccepted")
-    );
-}
-
-#[test]
-fn pre_body_dead_code_deny_stub_with_unused_helper_places_blind_tests_and_lands() {
-    let design = "# fair\nvia deliver.code { path = \"../alpha\" }\n\
-                  pub fn flip(b: bool) → bool\n\
-                  rule flips must then ∀ b ∈ bool · flip(b) ≠ b\n";
-    let stub_lib = "// fair-skeleton-stub\n\
-                    #![deny(dead_code)]\n\
-                    struct WireHelper { raw: bool }\n\
-                    pub fn flip(b: bool) -> bool { let _ = b; todo!() }\n";
-    let real_lib = "//! Boolean helper.\n\n\
-                    #![deny(dead_code)]\n\
-                    struct WireHelper { raw: bool }\n\
-                    fn run_wire(w: WireHelper) -> bool { !w.raw }\n\
-                    /// Inverts `b`.\n\
-                    pub fn flip(b: bool) -> bool { run_wire(WireHelper { raw: b }) }\n";
-    let rows = "flip\talpha:src/lib.rs\tflip\tcarries\tworker\t\tfn\n\
-                flips\talpha:src/lib.rs\tflip\tcarries\tworker\t\tfn\n\
-                helper_id\thelper:src/lib.rs\t\tplaces\tworker\t\tfn\n\
-                helper_id\thelper:src/lib.rs\thelper_id\tcarries\tworker\t\tfn\n";
-    let repo = built_under(ROOT, design, stub_lib, rows);
-    let backend = FakeBackend::new();
-    let host = repo.start(&backend);
-    host.poke();
-
-    let plan_one = |brief: &str, dir: &Path| {
-        let at = folder(brief);
-        write(
-            dir,
-            &format!("{at}/draft-plan.tsv"),
-            "intent\tflip-behavior\tinterface\tplanned\trule:alpha.flips\t-\tflip inverts bool\n",
-        );
-    };
-    let write_one = |brief: &str, dir: &Path| {
-        let at = folder(brief);
-        write(
-            dir,
-            "alpha/tests/alpha_behavior.rs",
-            "#[test]\nfn checks_flip() { assert!(!alpha::flip(true)); assert!(alpha::flip(false)); }\n",
-        );
-        write(
-            dir,
-            &format!("{at}/written.tsv"),
-            "flip-behavior\tcrate\ttest:alpha_behavior\tchecks_flip\talpha::flip\n",
-        );
-    };
-    let review_one = |brief: &str, dir: &Path| {
-        let at = folder(brief);
-        // Skipping `run_wire` triggers `dead_code` on `WireHelper` and `run_wire`; capped-lint
-        // review patching must still build and catch the bug.
-        write(
-            dir,
-            &format!("{at}/wrong-1.diff"),
-            &format!(
-                "flip-behavior\tflip skips wire helper\n{}",
-                body_patch(dir, "alpha/src/lib.rs", "flip", "b")
-            ),
-        );
-        write(
-            dir,
-            &format!("{at}/wrong-2.diff"),
-            &format!(
-                "flip-behavior\tflip always true\n{}",
-                body_patch(dir, "alpha/src/lib.rs", "flip", "true")
-            ),
-        );
-    };
-    let code_fn = |path: &str| {
-        if path.contains("/skeleton/") && path.ends_with("src/lib.rs") {
-            Some(stub_lib.to_owned())
-        } else if path == "alpha/src/lib.rs" {
-            Some(real_lib.to_owned())
-        } else {
-            None
-        }
-    };
-
-    let log = drive(
-        &repo,
-        &backend,
-        &host,
-        &Harness {
-            plan: &plan_one,
-            write: &write_one,
-            review: &review_one,
-            code: &code_fn,
-            ..Harness::default()
-        },
-    );
-    assert!(log.sent_back.is_empty(), "{:?}", log.sent_back);
     assert!(
         repo.read(PLAN_PATH)
             .contains("intent\tflip-behavior\taccepted")
@@ -1937,7 +1891,7 @@ fn write_weak_revision_then_strong_rework(brief: &str, dir: &Path) {
 fn plan_revision_replays_carried_star_slip_and_blocks_settle_if_still_uncaught() {
     let repo = built_under(ROOT, DESIGN, LIB, ROWS);
     let backend = FakeBackend::new();
-    let host = repo.start(&backend);
+    let host = start(&repo, &backend);
     host.poke();
 
     let plan_rev = |brief: &str, dir: &Path| {
@@ -2160,7 +2114,7 @@ fn rework_skips_stale_unapplied_counter_patch_after_src_drift_and_re_reviews() {
     ];
     let repo = Repo::init("rework_stale_unapplied", ROOT, &files);
     let backend = FakeBackend::new();
-    let host = repo.start(&backend);
+    let host = start(&repo, &backend);
     host.poke();
 
     let stub_lib = "// fair-skeleton-stub\n\

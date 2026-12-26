@@ -115,7 +115,7 @@ fn run_in(
     tests: &[TestId],
     scopes: &[Scope],
     cap_lints: bool,
-    prepare: impl FnOnce(&ScratchWorkspace) -> Result<(), Refused>,
+    prepare: impl FnOnce(&ScratchWorkspace<'_>) -> Result<(), Refused>,
 ) -> Vec<(TestId, RunOutcome)> {
     let every = |outcome: RunOutcome| {
         tests
