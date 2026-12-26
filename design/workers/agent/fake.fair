@@ -2,16 +2,24 @@
 use std.sets
 use language.base { BranchName, ModelName, NonNeg, RepoDir }
 
-section a_runtime_for_tests
+section a_runtime_for_tests_does_what_it_is_asked_and_records_it
 
-pub opaque record Fake {
-  pub record: Record = Record {},
-  root: path = "",
-  caller_made: bool = false
-}
+pub opaque record Fake { pub kept: Record = Record {}, root: path = "", caller_made: bool = false }
   provides Backends
     op backend = this.at(main)
     op launcher = Result.ok { value = this.at(main) }
+  provides Launcher
+    op launch writes kept
+      rule fake_launch_records_a_working_session must then (
+        match next_id(kept)
+        | @id → (
+          answer = Result.ok { value = id }
+          ∧ (
+            kept'
+            = Record { ...asked(kept, Ask.launch, id), launched = put(kept.launched, id, placed) }
+          )
+        )
+      )
   provides Backend
     op sessions = (
       match this.caller_made
@@ -19,124 +27,94 @@ pub opaque record Fake {
       | false → Sessions.own(FakeWorktrees { under = join_path(this.root, ".fake/worktrees") })
     )
     op model = ModelName { text = name_of(tier) }
-    op wake writes `record`
+    op wake writes kept
       rule fake_wake_resumes_only_an_ended_session must then (
-        match lookup(`record`.states, session)
-        | none → answer = unknown_session(session) ∧ `record`' = `record`
-        | @state → (
-          answer = none
-          ∧ (state.ended() ⇒ `record`' = after_resume(`record`, session))
-          ∧ (
-            ¬ state.ended()
-            ⇒ `record`' = Record { ...`record`, woken = `record`.woken ++ [session] }
-          )
-        )
-      )
-    op park writes `record`
-      rule fake_park_stops_a_session_it_knows must then (
-        match lookup(`record`.states, session)
-        | none → answer = unknown_session(session) ∧ `record`' = `record`
-        | _ → answer = none ∧ `record`' = after_stop(`record`, session)
-      )
-    op observe = Result.ok { value = listing_of(this.record) }
-    op longest_quiet = this.record.quiet
-    op fullest_context = this.record.fullest
-    op too_full = match this.record.fullest | none → false | @most → usage.context > most
-    op retire writes `record`
-      rule fake_retire_stops_a_session_it_knows must then (
-        answer = none
-        ∧ (session ∈ sets.keys(`record`.states) ⇒ `record`' = after_stop(`record`, session))
-        ∧ (session ∉ sets.keys(`record`.states) ⇒ `record`' = `record`)
-      )
-    op remove writes `record`
-      rule fake_remove_drops_the_session must then (
-        answer = none
+        answer = known(session, session ∈ sets.keys(kept.states))
         ∧ (
-          `record`'
-          = Record { ...after_loss(`record`, session), removed = `record`.removed ++ [session] }
-        )
-      )
-    op forget writes `record`
-      rule fake_forget_records_the_folder must then (
-        answer = none ∧ `record`' = Record { ...`record`, forgotten = `record`.forgotten ++ [dir] }
-      )
-    op usage = lookup(this.record.usage, session)
-    op why_ended = Result.ok { value = lookup(this.record.why, session) }
-  provides Launcher
-    op launch writes `record`
-      rule fake_launch_records_a_working_session must then (
-        match next_id(`record`)
-        | @id → (
-          answer = Result.ok { value = id }
-          ∧ (
-            `record`'
-            = Record {
-              ...`record`,
-              launched = put(`record`.launched, id, placed),
-              states = put(`record`.states, id, SessionState.working)
+          kept'
+          = (
+            match lookup(kept.states, session)
+            | none → kept
+            | @state → Record {
+              ...asked(kept, Ask.wake, session),
+              woken = kept.woken ++ [session],
+              resumed = (
+                match state.ended() | true → kept.resumed ++ [session] | false → kept.resumed
+              )
             }
           )
         )
       )
+    op park writes kept
+      rule fake_park_stops_a_session_it_knows must then (
+        match lookup(kept.states, session)
+        | none → answer = known(session, false) ∧ kept' = kept
+        | _ → answer = none ∧ kept' = asked(kept, Ask.park, session)
+      )
+    op retire writes kept
+      rule fake_retire_stops_a_session_it_knows must then (
+        answer = none ∧ kept' = asked(kept, Ask.retire, session)
+      )
+    op remove writes kept
+      rule fake_remove_drops_the_session must then (
+        answer = none
+        ∧ (
+          kept'
+          = Record { ...asked(kept, Ask.remove, session), removed = kept.removed ++ [session] }
+        )
+      )
+    op forget writes kept
+      rule fake_forget_records_the_folder must then (
+        answer = none ∧ kept' = Record { ...kept, forgotten = kept.forgotten ++ [dir] }
+      )
+    op observe = Result.ok { value = listing_of(this.kept) }
+    op usage = lookup(this.kept.usage, session)
+    op why_ended = Result.ok { value = lookup(this.kept.why, session) }
+    op longest_quiet = this.kept.quiet
+    op fullest_context = this.kept.fullest
   pub op new() → Fake = Fake {}
   pub op at(self, main: path) → Fake = Fake { ...self, root = main }
   pub op in_caller_worktrees(self) → Fake = Fake { ...self, caller_made = true }
-  pub op set_state(self, session: SessionId, state: SessionState) writes self.record
+  pub op set_state(self, session: SessionId, state: SessionState) writes self.kept
     rule a_running_session_has_no_reason_it_ended must then (
-      self.record'
+      self.kept'
       = Record {
-        ...self.record,
-        states = put(self.record.states, session, state),
-        why = (
-          match state.ended() | true → self.record.why | false → without(self.record.why, session)
-        )
+        ...self.kept,
+        states = put(self.kept.states, session, state),
+        why = match state.ended() | true → self.kept.why | false → put(self.kept.why, session, none)
       }
     )
-  pub op fail(self, session: SessionId, why: RuntimeReason) writes self.record
+  pub op fail(self, session: SessionId, why: RuntimeReason) writes self.kept
     rule a_failed_session_keeps_the_reason_given must then (
-      self.record'
+      self.kept'
       = Record {
-        ...self.record,
-        states = put(self.record.states, session, SessionState.failed),
-        why = put(self.record.why, session, why)
+        ...self.kept,
+        states = put(self.kept.states, session, SessionState.failed),
+        why = put(self.kept.why, session, why)
       }
     )
-  pub op measure_progress(self, quiet: duration) writes self.record
-    rule a_quiet_limit_is_what_was_set must then (
-      self.record' = Record { ...self.record, quiet = quiet }
-    )
-  pub op progress(self, session: SessionId) writes self.record
-    rule progress_adds_to_the_output must then (
-      self.record'
-      = with_usage(
-        self.record,
-        session,
-        1 + used(self.record, session).output,
-        used(self.record, session).context
-      )
-    )
-  pub op bound_context(self, tokens: NonNeg) writes self.record
+  pub op lose(self, session: SessionId) writes self.kept
+    rule a_lost_session_is_unknown must then self.kept' = asked(self.kept, Ask.remove, session)
+  pub op measure_progress(self, quiet: duration) writes self.kept
+    rule a_quiet_limit_is_what_was_set must then self.kept' = Record { ...self.kept, quiet = quiet }
+  pub op bound_context(self, tokens: NonNeg) writes self.kept
     rule a_context_bound_is_what_was_set must then (
-      self.record' = Record { ...self.record, fullest = tokens }
+      self.kept' = Record { ...self.kept, fullest = tokens }
     )
-  pub op fill(self, session: SessionId, tokens: NonNeg) writes self.record
+  pub op progress(self, session: SessionId) writes self.kept
+    rule progress_adds_to_the_output must then (
+      match used(self.kept, session)
+      | @u → self.kept' = with_usage(self.kept, session, Usage { ...u, output = u.output + 1 })
+    )
+  pub op fill(self, session: SessionId, tokens: NonNeg) writes self.kept
     rule fill_sets_the_context must then (
-      self.record' = with_usage(self.record, session, used(self.record, session).output, tokens)
+      self.kept'
+      = with_usage(self.kept, session, Usage { ...used(self.kept, session), context = tokens })
     )
-  pub op limit(self, session: SessionId, limit: Limit?) writes self.record
+  pub op limit(self, session: SessionId, limit: Limit?) writes self.kept
     rule a_limit_is_the_latest_turns must then (
-      self.record'
-      = Record {
-        ...self.record,
-        limits = (
-          match limit
-          | none → without(self.record.limits, session)
-          | @l → put(self.record.limits, session, l)
-        )
-      }
+      self.kept' = Record { ...self.kept, limits = put(self.kept.limits, session, limit) }
     )
-  pub op lose(self, session: SessionId) writes self.record
-    rule a_lost_session_is_unknown must then self.record' = after_loss(self.record, session)
 
 pub record Record {
   launched: map[SessionId, PlacedLaunch] = {},
@@ -152,15 +130,20 @@ pub record Record {
   forgotten: list[path] = []
 }
 
-fn next_id(r: Record) → SessionId ∈ SessionId where (
-  starts_with(self.text, "fake-")
-  ∧ (r.launched = {} ⇒ self.text = "fake-1")
-  ∧ self ∉ sets.keys(r.launched)
-)
+fn asked(r: Record, ask: Ask, session: SessionId) → Record = Record {
+  ...r,
+  states = put(r.states, session, leaves(ask, lookup(r.states, session))),
+  why = (
+    match (leaves(ask, lookup(r.states, session)), lookup(r.states, session))
+    | (none, _) → put(r.why, session, none)
+    | (SessionState.idle, { SessionState.failed, SessionState.stopped }) → put(r.why, session, none)
+    | (_, _) → r.why
+  )
+}
 
 fn listing_of(r: Record) → list[Observed] ∈ list[Observed] where (
-  (∀ o ∈ self · lists_truly(r, o))
-  ∧ (∀ id ∈ sets.keys(r.launched) where id ∈ sets.keys(r.states) · ∃ o ∈ self · o.id = id)
+  (each o ∈ self · o.id) = sets.keys(r.launched) ∩ sets.keys(r.states)
+  ∧ (∀ o ∈ self · lists_truly(r, o))
 )
 
 fn lists_truly(r: Record, o: Observed) → bool = (
@@ -175,58 +158,39 @@ fn lists_truly(r: Record, o: Observed) → bool = (
 )
 
 fn place_seen(placed: PlacedLaunch, state: SessionState) → Location = (
-  match placed.workdir.makes_worktree ∧ ¬ state.ended()
+  match placed.makes_worktree ∧ ¬ state.ended()
   | true → Location.inside { name = placed.launch.name }
   | false → Location.outside { name = placed.launch.name }
+)
+
+fn next_id(r: Record) → SessionId ∈ SessionId where (
+  starts_with(self.text, "fake-")
+  ∧ self ∉ sets.keys(r.launched)
+  ∧ (sets.keys(r.launched) = {} ⇒ self.text = "fake-1")
 )
 
 fn used(r: Record, session: SessionId) → Usage = (
   match lookup(r.usage, session) | none → Usage {} | @u → u
 )
 
-fn with_usage(r: Record, session: SessionId, output: NonNeg, context: NonNeg) → Record = Record {
+fn with_usage(r: Record, session: SessionId, usage: Usage) → Record = Record {
   ...r,
-  usage = put(r.usage, session, Usage { ...used(r, session), output, context })
+  usage = put(r.usage, session, usage)
 }
 
-fn after_resume(r: Record, session: SessionId) → Record = Record {
-  ...r,
-  states = put(r.states, session, SessionState.idle),
-  why = without(r.why, session),
-  resumed = r.resumed ++ [session],
-  woken = r.woken ++ [session]
-}
-
-fn after_stop(r: Record, session: SessionId) → Record = Record {
-  ...r,
-  states = put(r.states, session, SessionState.stopped)
-}
-
-fn after_loss(r: Record, session: SessionId) → Record = Record {
-  ...r,
-  states = without(r.states, session),
-  why = without(r.why, session)
-}
-
-fn put[K, V](m: map[K, V], k: K, v: V) → map[K, V] ∈ map[K, V] where (
+fn put[K, V](m: map[K, V], k: K, v: V?) → map[K, V] ∈ map[K, V] where (
   lookup(self, k) = v
-  ∧ sets.keys(self) = sets.keys(m) ∪ { k }
+  ∧ sets.keys(self) = (match v | none → sets.keys(m) ∖ { k } | _ → sets.keys(m) ∪ { k })
   ∧ (∀ o ∈ sets.keys(m) where o ≠ k · lookup(self, o) = lookup(m, o))
 )
-
-fn without[K, V](m: map[K, V], k: K) → map[K, V] ∈ map[K, V] where (
-  sets.keys(self) = sets.keys(m) ∖ { k } ∧ (∀ o ∈ sets.keys(self) · lookup(self, o) = lookup(m, o))
-)
-
-fn unknown_session(session: SessionId) → AgentError = AgentError {
-  refusal = Refusal.not_found { id = session }
-}
 
 record FakeWorktrees { under: path }
   provides Worktrees
     op folder = this.under
     op branch = BranchName { name = "fake-" ++ name.text }
     op ignore = RepoDir { steps = ".fake", depth = 1 }
+
+section a_session_side_for_tests
 
 pub opaque record FakeSession {
   given_id: SessionId?,
@@ -240,13 +204,7 @@ pub opaque record FakeSession {
     op is_worker_only = false
     op report = (
       match this.given_id
-      | none → Result.err {
-        error = AgentError {
-          refusal = Refusal.invalid {
-            given = Invalid.hook { why = "fake session has no session id" }
-          }
-        }
-      }
+      | none → Result.err { error = AgentError.invalid { why = "fake session has no session id" } }
       | @id → Result.ok { value = Hooked { session = id, hook = hook.reports(this.replaces) } }
     )
     op answered = Answered { out = shown_answer(reply) }
