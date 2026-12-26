@@ -1346,9 +1346,9 @@ impl<L: Layer> StageAt for Shaped<'_, '_, L> {
         match work {
             DesignWork::Rework => {
                 let batch = (!spent.contains(&self.over.deliverable().key))
-                    .then(|| crate::pass::rework(&self.over, &self.layer()))
+                    .then(|| crate::pass::rework(&self.over, &self.layer(), compared))
                     .flatten();
-                Ok(batch.map(|batch| (Due::Never, batch)).into_iter().collect())
+                Ok(batch.into_iter().collect())
             }
             DesignWork::Compare => {
                 crate::pass::comparisons(&self.over, &self.layer(), facts.room, compared, spent)

@@ -3,7 +3,8 @@ use std.observed { observed }
 use std.sets
 use hosting.layers { Batch }
 use hosting.layers.propagate { LayerUnit }
-use language.base { BlobId, CommitOrigin, ModelName, NonNeg, RepoPath, Speaker }
+use language.base { BlobId, CommitOrigin, ModelName, NodeKey, NonNeg, RepoPath, ShortHash }
+use language.base { Speaker }
 use repository.project { ViewCommit }
 
 section work_the_job_owes
@@ -92,7 +93,8 @@ record Owed {
   entries: map[EntryKey, Entry],
   last: NonNeg,
   fixed: set[LayerUnit],
-  designs: list[DesignRun]
+  designs: list[DesignRun],
+  designs_left: map[NodeKey, ShortHash]
 } where ∀ k ∈ sets.keys(entries) · k.id ≤ last
   op next(self) → EntryKey?
     rule r_the_first_ask_is_planned must then (

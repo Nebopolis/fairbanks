@@ -205,8 +205,10 @@ enum Quiet {
     Stamps,
     /// The tip's settle stands, and it owes nothing before its checks, which ran.
     Stands,
-    /// What it finds of the first work on the design a person's run asked for.
+    /// What it finds of the first work on the design that the job owes.
     Designs(crate::designing::Designs),
+    /// The tip's settle stands, and the project has the host go on with this work on the design.
+    Tends(crate::DesignRun),
     /// The settle's checks, with what the tip owes and the rows a person decides; none where the tip's design does not read, which says nothing of either.
     Checks(
         CheckOn,
@@ -228,6 +230,8 @@ struct TipOwes {
     answered: Vec<Row>,
     /// The open rows whose place changed since they were reported, which one decision of a person's closes.
     outdated: Vec<Row>,
+    /// Whether the project has the host work on the design once the tip is settled, so the look reads the tip again then.
+    tends: bool,
 }
 
 /// An output that departs from the design, and what its follow does, by who moved it last and whether the look followed it since the last settle.
@@ -627,7 +631,7 @@ impl StateRead<'_> {
         })
     }
 
-    /// What a quiet tip owes, in order: an import of outputs no carry reached, the carry of outputs that owe work, once for each set of them, one follow of an output the job changed since its last settle that departs from the design, the stamps of rows no unit's work stamps, a round of the work on the design a person's run asked for, nothing where its settle already stands, else its settle's checks, with what a carry left stale and the open `unchanged:` and outdated rows, as the rows that wait leave them. A tip whose design does not read owes its settle's checks alone, unless they ran.
+    /// What a quiet tip owes, in order: an import of outputs no carry reached, the carry of outputs that owe work, once for each set of them, one follow of an output the job changed since its last settle that departs from the design, the stamps of rows no unit's work stamps, a round of the work on the design that the job owes, the next such work or nothing where its settle already stands, else its settle's checks, with what a carry left stale and the open `unchanged:` and outdated rows, as the rows that wait leave them. A tip whose design does not read owes its settle's checks alone, unless they ran.
     fn quiet(
         &self,
         engine: &Engine,
@@ -658,7 +662,8 @@ impl StateRead<'_> {
                 return Ok(Quiet::Designs(self.designs(engine, &tree, &look, run)?));
             }
             if self.stands_at(tip) {
-                return Ok(Quiet::Stands);
+                let tends = self.tends(engine, &tree, &look)?;
+                return Ok(tends.map_or(Quiet::Stands, Quiet::Tends));
             }
             let mut open = Rows::at(&tree)?.rows;
             self.waiting().leave(&mut open, &engine.row_kinds());
@@ -678,6 +683,7 @@ impl StateRead<'_> {
                     unchanged,
                     answered,
                     outdated,
+                    tends: tree.settings()?.tends_design,
                 }),
                 docs,
             )
@@ -1419,24 +1425,27 @@ impl Carrying {
             }
             Quiet::Stamps => state.waiting.edit(&mut state.clock).stamp(),
             Quiet::Stands => self.live.looked = Some(tip),
+            Quiet::Tends(run) => state.edit_owed().call_designs(vec![run]),
             Quiet::Designs(found) => match found {
                 Designs::Round(batches) => {
                     state.edit_owed().design_round(DesignRound { batches, tip });
                 }
-                Designs::Done => state.edit_owed().design_done(),
+                Designs::Done(left) => state.edit_owed().design_done(left),
                 Designs::Owing(of) => {
-                    state.edit_owed().design_dropped();
+                    state.edit_owed().design_dropped(BTreeMap::new());
                     let left = NoticeKind::DesignLeft(of.into_iter().collect());
                     next.say(Said::Notice(crate::Notice(left)));
                 }
             },
             Quiet::Checks(on, runs, docs, asked, owes) => {
+                let tends = owes.as_ref().is_some_and(|owes| owes.tends);
                 // A tip whose design does not read says nothing of what is owed, so what the look holds of it stands.
                 if let Some(TipOwes {
                     stale: outputs,
                     unchanged,
                     answered,
                     outdated,
+                    tends: _,
                 }) = owes
                 {
                     if !outputs.is_empty() && outputs != state.work.stale_named {
@@ -1465,7 +1474,7 @@ impl Carrying {
                     docs,
                     heard: Vec::new(),
                 };
-                self.live.looked = Some(tip.clone());
+                self.live.looked = (!tends).then(|| tip.clone());
                 self.live.settling_asked = Some(tip);
                 next.act(Action::Check(asked));
             }

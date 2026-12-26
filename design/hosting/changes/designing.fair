@@ -1,7 +1,7 @@
 # fair
-use hosting.layers { Batch, DesignWork }
+use hosting.layers { Batch, DesignWork, DueNode }
 use hosting.project.checks { DesignRead, design_end, less_what_stood }
-use language.base { CheckEnd, NodeKey, NonNeg }
+use language.base { CheckEnd, NodeKey, NonNeg, ShortHash }
 use repository.project { stated_lines }
 
 section work_a_person_asks_on_a_design
@@ -14,10 +14,6 @@ fn most_asks(work: DesignWork) → NonNeg
   | DesignWork.rework → 1
   | DesignWork.compare → 3
 
-fn about(run: DesignRun, batch: Batch) → list[NodeKey] = (
-  match run.work | DesignWork.rework → [run.deliverable] | DesignWork.compare → batch.compares()
-)
-
 fn asks_left(run: DesignRun, node: NodeKey) → int = (
   most_asks(run.work) - (match lookup(run.asked, node) | none → 0 | @times → times)
 )
@@ -25,7 +21,7 @@ fn asks_left(run: DesignRun, node: NodeKey) → int = (
 enum DesignFound = round { batches: list[Batch] } | done | owing
 
 fn still_asks(run: DesignRun, due: list[Batch]) → list[Batch] = (
-  each batch ∈ due where (∃ node ∈ about(run, batch) · asks_left(run, node) > 0) · batch
+  each batch ∈ due where (∃ one ∈ batch.about() · asks_left(run, one.node) > 0) · batch
 )
 
 fn finds(run: DesignRun, owes_other_work: bool, due: list[Batch]) → DesignFound = (
@@ -93,6 +89,56 @@ rule r_what_follows_a_run_is_followed_by_nothing must then (
   )
 )
 
+section what_a_settled_host_goes_on_with
+
+record DesignAt {
+  deliverable: NodeKey,
+  reworked: bool,
+  owes_other_work: bool,
+  whole: DueNode,
+  due: list[DueNode]
+}
+
+fn asks_of(at: DesignAt) → list[DueNode] = (
+  match (at.owes_other_work, at.reworked)
+  | (true, _) → []
+  | (_, false) → [at.whole]
+  | (_, true) → at.due
+)
+
+fn unfinished_after(left: map[NodeKey, ShortHash], asks: list[DueNode]) → map[
+  NodeKey,
+  ShortHash
+] ∈ map[NodeKey, ShortHash] where (
+  ∀ node ∈ NodeKey
+  · (
+    match first(each one ∈ asks where one.node = node · one)
+    | none → lookup(self, node) = lookup(left, node)
+    | @one → lookup(self, node) = one.seen
+  )
+)
+
+fn goes_on_with(at: DesignAt, left: map[NodeKey, ShortHash]) → DesignWork? = (
+  match (∃ one ∈ asks_of(at) · lookup(left, one.node) ≠ one.seen, at.reworked)
+  | (false, _) → none
+  | (_, false) → DesignWork.rework
+  | (_, true) → DesignWork.compare
+)
+
+rule r_work_nobody_finishes_waits_for_a_change must then (
+  ∀ at ∈ DesignAt
+  · (
+    ∀ left ∈ map[NodeKey, ShortHash]
+    · ¬ at.reworked ⇒ goes_on_with(at, unfinished_after(left, asks_of(at))) = none
+  )
+)
+
+fn next_of_all(all: list[DesignAt], left: map[NodeKey, ShortHash]) → DesignAt? = (
+  match first(each at ∈ all where goes_on_with(at, left) = DesignWork.compare · at)
+  | @at ∈ DesignAt → at
+  | none → first(each at ∈ all where goes_on_with(at, left) = DesignWork.rework · at)
+)
+
 section what_a_quiet_tip_does
 
 record QuietTip {
@@ -101,10 +147,13 @@ record QuietTip {
   departs: bool,
   stamps_alone: bool,
   design_asked: bool,
-  settle_stands: bool
+  settle_stands: bool,
+  tends_design: bool,
+  designs: list[DesignAt],
+  left: map[NodeKey, ShortHash]
 }
 
-enum QuietWork = carry | follow | stamp | design | nothing | checks
+enum QuietWork = carry | follow | stamp | design | tend { at: DesignAt } | nothing | checks
 
 fn quiet_work(tip: QuietTip) → QuietWork = (
   match tip
@@ -112,8 +161,20 @@ fn quiet_work(tip: QuietTip) → QuietWork = (
   | _ when tip.design_reads ∧ tip.departs → QuietWork.follow
   | _ when tip.design_reads ∧ tip.stamps_alone → QuietWork.stamp
   | _ when tip.design_reads ∧ tip.design_asked → QuietWork.design
-  | _ when tip.settle_stands → QuietWork.nothing
+  | _ when tip.settle_stands → (
+    match (tip.design_reads ∧ tip.tends_design, next_of_all(tip.designs, tip.left))
+    | (true, @at ∈ DesignAt) → QuietWork.tend { at }
+    | _ → QuietWork.nothing
+  )
   | _ → QuietWork.checks
+)
+
+rule r_a_host_tends_a_design_only_on_a_settled_tip_that_owes_nothing must then (
+  ∀ tip ∈ QuietTip
+  · (
+    quiet_work(tip) is tend
+    ⇒ tip.tends_design ∧ quiet_work(QuietTip { ...tip, tends_design = false }) = QuietWork.nothing
+  )
 )
 
 rule r_work_on_a_design_holds_up_the_settle_and_nothing_else must then (
@@ -122,8 +183,9 @@ rule r_work_on_a_design_holds_up_the_settle_and_nothing_else must then (
     quiet_work(QuietTip { ...tip, design_asked = true })
     ≠ quiet_work(QuietTip { ...tip, design_asked = false })
     ⇒ (
-      quiet_work(QuietTip { ...tip, design_asked = false })
-      ∈ { QuietWork.nothing, QuietWork.checks }
+      match quiet_work(QuietTip { ...tip, design_asked = false })
+      | { QuietWork.nothing, QuietWork.checks, tend { etc } } → true
+      | _ → false
     )
   )
 )

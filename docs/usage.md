@@ -391,6 +391,7 @@ Settings that every clone shares live in `design/meta/settings.toml`. Every key 
 |---|---|---|
 | `mode` | `"native"` | `"native"` commits the design with the code. `"tooled"` keeps the design out of the code branch, on a local design branch. Git must ignore the design files, and `check design` refuses a design committed on the job branch. |
 | `scratch_branch` | `"fair/scratch"` | The branch a host commits on when the checkout is on a default branch. |
+| `tend_design` | `false` | Whether a settled host goes on to work on the design, one crate at a time. It writes each crate's design again once, compares it with the code, and compares each part again after a change. This uses the login of your workers with nobody asking. |
 | `models` | empty | The model for each layer, by the layer's name. |
 | `model_reader` | unset | The model that reads a person's edit. |
 | `imports` | empty | Other projects this design reads, each under a name you choose. |

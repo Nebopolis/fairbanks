@@ -33,6 +33,7 @@ struct ImportEntry {
 pub(crate) struct File {
     mode: Option<Mode>,
     scratch_branch: Option<Spanned<String>>,
+    tend_design: Option<bool>,
     model_reader: Option<Spanned<String>>,
     #[serde(default)]
     models: BTreeMap<Spanned<String>, Spanned<String>>,
@@ -212,6 +213,7 @@ impl Settings {
             mode: file.mode.unwrap_or_default(),
             scratch_branch,
             models,
+            tends_design: file.tend_design.unwrap_or_default(),
             reader_model: model(file.model_reader)?,
             imports,
         })
