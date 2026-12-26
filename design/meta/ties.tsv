@@ -1375,7 +1375,6 @@
 3h1mkhyc	tnxt17yg:src/land.rs	NO_UNITS	carries	worker	b9b8e442.d411ca31
 3h2asehj	g2evpbnd:src/accepted.rs	phase_of	carries	worker	8df22393.3a0e6476
 3hb0ahjr	ymc2c4be:src/plan.rs	Intent	carries	worker	b43b4cc1.9b3ba6d7
-3j0gd4j3	g2evpbnd:src/verdict.rs	outcome_verdicts	carries	worker	f9355d0b.70f3f814
 3j3wr8jc	fyqyefp0:src/hosts.rs	Hosts	carries	worker	5ab04a8f.17fdd49f
 3j3wr8jc	fyqyefp0:src/hosts.rs	Hosts::check_below	carries	worker	5ab04a8f.0f25280a
 3j3wr8jc	fyqyefp0:src/hosts.rs	Hosts::start	carries	worker	5ab04a8f.a0a205c0
@@ -2496,7 +2495,7 @@
 70dsc0cf	x72v04bd:src/app/design.rs	ProbeOptions	carries	worker	bc087ac9.cc0ff3eb
 70dsc0cf	x72v04bd:src/app/design.rs	VerifyOptions	carries	worker	bc087ac9.e83147ce
 70dsc0cf	x72v04bd:tests/world_probes.rs	explicit_directory_replaces_the_declared_directories	tests	worker	bc087ac9.8b0a2319	relied_on: A probe folder given on the command line runs its probes alone
-70dsc0cf	0w69yk7s:Verify machines, traces and probes		page	worker
+70dsc0cf	0w69yk7s:Verify traces and probes		page	worker
 70f3etat	x72v04bd:src/app/told.rs	Told	carries	worker	6e3ae34c.5f490c1b
 70f3etat	x72v04bd:src/app/told.rs	Told::done	carries	worker	6e3ae34c.d581e889
 70f3etat	x72v04bd:src/app/told.rs	Told::over	carries	worker	6e3ae34c.47a2f282
@@ -3124,6 +3123,8 @@
 8kzb5t8t	8dwepmsg:src/resolve.rs	TiesAt::read_where	carries	worker
 8kzb5t8t	8dwepmsg:src/resolve.rs	folds_of	carries	worker
 8kzb5t8t	8dwepmsg:src/ties/table.rs	TiesEditing::restamp_same	carries	worker
+8n6fyw0e	g2evpbnd:src/oracle.rs	breaks_at	carries	worker
+8n6fyw0e	g2evpbnd:src/oracle.rs	failing_at	carries	worker
 8nh947s8	g2evpbnd:src/suite.rs	check_prod_hygiene	carries	worker	d01c4824.d5b44a06
 8nh947s8	g2evpbnd:src/verdict.rs	hygiene_verdict	carries	worker	d01c4824.87930945
 8nh947s8	g2evpbnd:tests/verification_leg.rs	check_prod_hygiene_flags_unsafe_allow_and_unguarded_panics_but_skips_tests_and_expect	tests	worker	d01c4824.a977cfe7	decision: tests and expect are allowed
@@ -3619,6 +3620,8 @@
 9vd8p4jc	tnxt17yg:src/doc_lints.rs	relax_crate_doc_lints	carries	worker	ddcbc601.45b5a12f
 9vedd2m9	g2evpbnd:src/verdict.rs	DESIGN_DIGITS	carries	worker
 9vedd2m9	g2evpbnd:src/verdict.rs	departure	carries	worker
+9vedd2m9	g2evpbnd:src/verdict.rs	form_of	carries	worker
+9vedd2m9	g2evpbnd:src/verdict.rs	named_by	carries	worker
 9vedd2m9	g2evpbnd:src/verdict.rs	trace_verdicts	carries	worker
 9vedd2m9	g2evpbnd:src/verdict.rs	tests::a_mismatch_is_the_same_wherever_its_step_stands_and_however_often_it_comes	tests	worker
 9vk1646t	tnxt17yg:src/pass.rs	History::recent	carries	worker	30181c52.53a00b2d
@@ -3968,6 +3971,7 @@ amwk8nme	tnxt17yg:src/engine.rs	InUse::layers_showing	carries	worker	14a9296e.66
 an1a0c4t	mcc138rk:src/plan.rs	Plan::holder	carries	worker	9fca7452.6af0185d
 an7m6fcb	waqsy26z:src/lib.rs	CallPaths::followed	carries	worker	64f29b1c.64fe26d8
 an7yw8cm	tnxt17yg:src/engine.rs	StageAt::gap_class	carries	worker	f5fc211e.377364a7
+an9bz4yg	g2evpbnd:src/oracle.rs	tests::a_change_that_leaves_a_machine_no_way_on_is_refused_with_what_the_check_finds	tests	worker
 ana0bme1	860n9f0w:src/on.rs	CheckAsk::check	carries	worker	5dbdfef5.83125a18
 anjarbf6	q5t6hh3c:src/ids.rs	<SessionName as FromStr>::Err	carries	worker	7956dc12.7ff05abc
 anjarbf6	q5t6hh3c:src/ids.rs	<SessionName as FromStr>::from_str	carries	worker	7956dc12.ac317139
@@ -4212,8 +4216,6 @@ b94h3vg6	tnxt17yg:src/task.rs	Steps::transform	carries	worker	74ac2488.4545e61e
 b9bk5kzh	zhes04n6:src/snapshot.rs	Snapshot::taken	carries	worker	88471c5e.8af277b3
 b9dsyy1r	g2evpbnd:src/target.rs	CoveredMachine	carries	worker	8375d1ec.34d296b6
 b9dsyy1r	g2evpbnd:src/target.rs	CoveredMachine::state	carries	worker	8375d1ec.62774798
-b9dsyy1r	g2evpbnd:src/target.rs	CoveredMachine::unit_key	carries	worker	8375d1ec.12f233ac
-b9dsyy1r	g2evpbnd:src/target.rs	CoveredMachineSpec	carries	worker	8375d1ec.cb4db3ec
 b9dsyy1r	g2evpbnd:src/target.rs	covered_machines	carries	worker	8375d1ec.5f41bd90
 b9z6yydd	tnxt17yg:src/pass.rs	PassFacts	carries	worker	f64ef2c5.be223b80
 ba4j7805	q5t6hh3c:tests/agent_invariants.rs	fake_backend_behavior	tests	worker	5bf669a2.9985df4c	relied_on: the test runs the case the node states
@@ -4264,9 +4266,6 @@ bce69j4z	zhes04n6:src/machine.rs	validate_orchestrator	carries	worker	0cfe33ff.6
 bcrrwb1w	jyb6kyhk:src/record.rs	CarryRecord::at	carries	worker	54def11e.ac953d8e
 bcrrwb1w	jyb6kyhk:src/record.rs	RecordRead::checked	carries	worker	54def11e.efe7f9ed
 bd48sp2s	fyqyefp0:src/views.rs	SlotNotice	carries	worker	c176ab45.1b122703
-bddq7yh3	x72v04bd:src/app/design.rs	report_product_clusters	carries	worker	c8962384.6b1c4bd3
-bddq7yh3	x72v04bd:src/app/design.rs	report_product_clusters::JOINT_STATES	carries	worker	c8962384.8018ff21
-bddq7yh3	x72v04bd:tests/no_design.rs	a_joint_search_stopped_at_its_limit_does_not_pass	tests	worker	c8962384.f8887841
 bdkbbgk9	8gcqzn8f:src/look.rs	Carrying::took	carries	worker	d9d645bd.1a5eb77c
 bdkbbgk9	8gcqzn8f:src/slot.rs	Move::took	carries	worker	d9d645bd.6c225cba
 be2fdrjs	waqsy26z:src/lib.rs	CallPaths::is_passed	carries	worker	c7656c2f.2db8812a
@@ -5665,13 +5664,6 @@ f48ybkdb	069ydpwm:src/reader/scip.rs	Scip::decode	carries	worker	6fe7593a.893b52
 f4bc76t0	tnxt17yg:src/engine.rs	<Shaped as StageAt>::order	carries	worker	57470b78.83ab14cd
 f4bc76t0	tnxt17yg:src/engine.rs	StageAt::order	carries	worker	57470b78.67f4b572
 f4bc76t0	tnxt17yg:src/layer.rs	RunsTasks::order	carries	worker	57470b78.3c031ec0
-f4edqgj5	g2evpbnd:src/oracle.rs	<OracleLayer as Layer>::check	carries	worker	6fde2571.e3bedd8b
-f4edqgj5	g2evpbnd:src/verdict.rs	outcome_verdicts	carries	worker	6fde2571.70f3f814
-f4edqgj5	g2evpbnd:src/verdict.rs	via	carries	worker
-f4edqgj5	g2evpbnd:src/verdict.rs	tests::a_door_that_can_lock_for_good_without_an_end_state_deadlocks	tests	worker	6fde2571.783b8445	relied_on: a deadlock is a finding
-f4edqgj5	g2evpbnd:src/verdict.rs	tests::a_door_that_may_lock_behind_a_guard_the_model_does_not_read_is_a_gap	tests	worker
-f4edqgj5	g2evpbnd:src/verdict.rs	tests::a_machine_whose_checker_could_not_run_is_a_gap	tests	worker	6fde2571.24d73220	decision: a check that never ran is a gap and no pass
-f4edqgj5	g2evpbnd:tests/verification_leg.rs	a_machine_whose_search_the_bound_cuts_is_a_gap_the_design_check_states	tests	worker	6fde2571.238f5934	decision: a cut search is a gap and no pass
 f4vnytt3	mcc138rk:src/seats.rs	Seats::unplaced	carries	worker	040c24e8.3cc66d96
 f4whrkw2	zt6b4zvv:src/server.rs	Server::jobs	carries	worker	14ff54d9.ce7d9af8
 f4whrkw2	zt6b4zvv:src/words.rs	<ServerTold as Renders>::render	carries	worker	14ff54d9.8522bd8e
@@ -6107,6 +6099,8 @@ g28zh9b3	8dwepmsg:src/follow.rs	is_followed_tie	carries	worker
 g28zh9b3	8dwepmsg:tests/ties/follow.rs	moved_deliverable_and_person_repointed_rows_are_not_followed	tests	worker		corner_case [branch:language.ties.followed]: Rows already repointed in the after table are excluded from kept_since_rows and not followed again
 g28zh9b3	8dwepmsg:tests/ties/follow.rs	vanished_and_moved_items_keep_metadata_and_refuse_cross_kind	tests	worker		relied_on [branch:language.ties.followed branch:language.ties.followed@0.1 side:language.ties.followed:language.ties.role_verifies:holds]: Both code-role rows and unassigned none-holder rows are followed across commits
 g293zdfe	2j0w16be:src/host/oversee.rs	Kept	carries	worker	527bce07.dd5c8d7e
+g2nx803w	x72v04bd:src/app/design.rs	report_trace_file	carries	worker
+g2nx803w	x72v04bd:src/app/design.rs	write_witnesses	carries	worker
 g2vx1kd2	jyb6kyhk:src/record.rs	CarryRecord::pruned	carries	worker	36b0eef0.606b9f34
 g3dr2x8g	tnxt17yg:src/task.rs	Steps::none	carries	worker	11b959e6.55af4d1a
 g3e9ajw4	q5t6hh3c:src/env.rs	EnvSessionSide::from_env	carries	worker	99f39aa5.21871e65
@@ -6565,7 +6559,6 @@ h4z4wzkm	kp9zvjnd:src/lifting.rs	Lifting::fields	carries	worker	cbe33c31.18b1d04
 h4z4wzkm	kp9zvjnd:src/lifting.rs	Marked	carries	worker	cbe33c31.55581745
 h4z4wzkm	kp9zvjnd:src/lifting.rs	WrittenFields	carries	worker	cbe33c31.8399aeea
 h4z4wzkm	kp9zvjnd:src/lifting.rs	marked	carries	worker	cbe33c31.ab1cd613
-h5b5a1rz	g2evpbnd:src/oracle.rs	check_checked_in_spec	carries	worker	75e17578.7009c37a
 h5b5a1rz	g2evpbnd:src/oracle.rs	check_generated_suite_freshness	carries	worker	75e17578.decb31a4
 h5sp2cc9	zhes04n6:src/history.rs	Repository::commits	carries	worker	8dc13b95.952c2c38
 h5sp2cc9	zhes04n6:src/history.rs	Repository::path_commits	carries	worker	8dc13b95.019e0a3b
@@ -7002,6 +6995,7 @@ jshhfgby	8jcq4knb:src/context.rs	CallerCandidate	carries	worker	2ec3bd2a.d2e850a
 jsqdtqmc	8dwepmsg:src/resolve.rs	TiesAt::findings	carries	worker
 jsqdtqmc	8dwepmsg:tests/ties/format.rs	unread_and_repeated_rows_stay_anchored_and_report_exact_lines	tests	worker		corner_case [where:language.ties.ties_finding where:language.ties.ties_finding@0.0 where:language.ties.ties_finding@1.0]: Leading, trailing, and unsorted malformed lines stay anchored, repeated rows stay out of entries without stealing unread anchors, and malformed rows report TiesCode::Unread at exact 1-based line numbers
 jsqdtqmc	8dwepmsg:tests/ties/resolve.rs	folders_unplaced_deliverables_and_no_code_resolution	tests	worker		relied_on [where:language.ties.ties_finding where:language.ties.ties_finding@0.1]: TiedParts::with_folders resolves standing code and plain verifies rows without code_path, silently falls unplaced deliverables, checks no_code deliverables, and reports TiesCode::Gone with exact line numbers
+jt2jkd6c	g2evpbnd:src/oracle.rs	<OracleLayer as Layer>::check	carries	worker
 jt2jkd6c	g2evpbnd:src/oracle.rs	check_verifies_ties	carries	worker	c6769736.c3de741e
 jt2jkd6c	g2evpbnd:src/verdict.rs	verify_dangling_verdict	carries	worker	c6769736.2a0e9d7e
 jt2jkd6c	g2evpbnd:src/verdict.rs	verify_uncovered_verdict	carries	worker	c6769736.bc6f6217
@@ -7577,6 +7571,7 @@ mct10kn6	mcc138rk:src/tiles.rs	Measures	carries	worker	be065818.066aec3e
 mct10kn6	mcc138rk:src/tiles.rs	Measures::get	carries	worker	be065818.5d9dadb0
 md6v12qf	zt6b4zvv:src/server.rs	PROGRESS_EVERY	carries	worker	4f0881f7.9f5576ef
 md9gwmnn	8dwepmsg:src/follow.rs	Span::step	carries	worker
+mdqvenas	x72v04bd:src/app/design.rs	verify	carries	worker
 memdzrk0	860n9f0w:src/checks.rs	AskedRun	carries	worker	732444be.63752c60
 memdzrk0	860n9f0w:src/checks.rs	AskedRun::slot	carries	worker	732444be.62c7caef
 memdzrk0	860n9f0w:src/checks.rs	Queue	carries	worker	732444be.308e0c7d
@@ -8152,7 +8147,6 @@ p3a7ay3v	zt6b4zvv:src/server.rs	Server::resume	carries	worker	4619e289.f5dc8d93
 p3a7ay3v	zt6b4zvv:src/tests.rs	a_restarted_server_takes_back_its_host_in_its_mode_and_says_its_tools_changed	tests	worker	4619e289.0890fc0f	relied_on: a restart takes back each host in its mode and owes the client a new list
 p3c90d8p	zt6b4zvv:src/tools.rs	hands_back	carries	worker
 p3ferp2f	069ydpwm:src/reader/symbol.rs	symbol_and_step_reject_invalid_text_with_unparsed	tests	worker	b6cd6ac2.23c25b96	corner_case: an empty step, trait or type makes no symbol
-p3n9tjsc	x72v04bd:src/app/design.rs	report_outcome	carries	worker	429d47e2.9529ba65
 p3tyhcjh	tnxt17yg:src/engine.rs	<Shaped as StageAt>::tie_folder	carries	worker	ff27822b.b9358d4f
 p3tyhcjh	tnxt17yg:src/engine.rs	StageAt::tie_folder	carries	worker	ff27822b.a27af4b4
 p3tyhcjh	tnxt17yg:src/stated.rs	read	carries	worker	ff27822b.9d4642c9
@@ -9205,9 +9199,7 @@ rx1de26b	g2evpbnd:src/suite.rs	derived_vectors_for	carries	worker	f079cb3e.36833
 rx1de26b	g2evpbnd:src/suite.rs	emit_suite	carries	worker	f079cb3e.ee1cc9fd
 rx1de26b	g2evpbnd:src/target.rs	DerivedSuites	carries	worker	f079cb3e.1d17e2db
 rx1de26b	g2evpbnd:src/target.rs	DerivedSuites::of	carries	worker	f079cb3e.d1e725d4
-rx1de26b	g2evpbnd:src/target.rs	VerifyShape::cfg_path	carries	worker	f079cb3e.9fe7fe11
 rx1de26b	g2evpbnd:src/target.rs	VerifyShape::file_path	carries	worker	f079cb3e.db931d92
-rx1de26b	g2evpbnd:src/target.rs	VerifyShape::tla_path	carries	worker	f079cb3e.bf697243
 rx1de26b	g2evpbnd:src/target.rs	transitive_folder_nodes	carries	worker	f079cb3e.31061837
 rx3kct36	tnxt17yg:src/engine.rs	Revision::of_layer	carries	worker	11def6dc.b508aaf3
 rx49r0qg	860n9f0w:src/checks.rs	JUDGE_BOUND	carries	worker	dce9b894.7cfa1807

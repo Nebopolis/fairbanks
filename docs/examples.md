@@ -414,14 +414,12 @@ Carry design change c1
 
 ...
  src/lib.rs                                         | 353 ++++++++++++++++++++-
- verify/item_lifecycle.cfg                          |   3 +
- verify/item_lifecycle.tla                          | 189 +++++++++++
  verify/obligations.jsonl                           |  32 ++
  verify/vectors.jsonl                               |   3 +
- 11 files changed, 961 insertions(+), 1 deletion(-)
+ 9 files changed, 769 insertions(+), 1 deletion(-)
 ```
 
-`src/lib.rs` holds the types, the lifecycle and the unit tests. The files in `verify/` hold the lifecycle in a form that other tools can check. The guard from the first example is now Rust:
+`src/lib.rs` holds the types, the lifecycle and the unit tests. In `verify/`, `obligations.jsonl` lists what the design asks of the crate, and `vectors.jsonl` holds values that the crate must give. The guard from the first example is now Rust:
 
 ```rust
 fn may_reopen(item: &Item) -> bool {

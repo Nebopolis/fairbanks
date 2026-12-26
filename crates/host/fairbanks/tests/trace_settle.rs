@@ -22,9 +22,7 @@ use fair_protocol::events::Fact;
 use fair_protocol::statements::{ReviewEnd, ReviewOf, ReviewRange};
 use fair_protocol::views::Brief;
 use fair_protocol::{Caller, Error, EventId, Service, calls};
-use fair_target_verify::{
-    BuiltinChecker, CheckOutcome, TraceEvent, check_design, format_jsonl_trace,
-};
+use fair_target_verify::{TraceEvent, format_jsonl_trace};
 
 const PROJECT: &str = r#"# fair 1.0
 deliver.verify spec {
@@ -101,14 +99,9 @@ fn handed_in(
     let backend = FakeBackend::new();
     let repo = Repository::open(root, &common::jobs(&backend).opening().unwrap()).unwrap();
     let tree = repo.at(&repo.head().unwrap()).unwrap();
-    let checked = check_design(tree.design().unwrap(), &BuiltinChecker);
-    assert!(
-        matches!(
-            checked.as_slice(),
-            [(_, CheckOutcome::Passed { cut: None, .. })]
-        ),
-        "{checked:?}"
-    );
+    let checked = tree.design().unwrap().check(Vec::new());
+    let mut fails = checked.findings().iter().filter(|f| f.severity().fails());
+    assert!(fails.next().is_none(), "{:?}", checked.findings());
 
     let options = common::options(backend.index(), false);
     let host = TestHost::new(common::background(root, &backend, options).unwrap(), root);
