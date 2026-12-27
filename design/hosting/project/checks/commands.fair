@@ -176,13 +176,13 @@ rule r_a_lockfile_that_is_there_is_never_replaced must then ∀ w ∈ bool · ¬
 
 section links_a_built_page_failed_to_resolve
 
-record HtmlPage { file: text, unresolved: set[text], is_local: bool }
+record HtmlPage { file: text, unresolved_in: map[RepoPath, set[text]], is_local: bool }
 
 fn doc_end(crates: list[text], pages: map[text, list[HtmlPage]]) → CheckEnd = (
   match (
     ∃ c ∈ crates · lookup(pages, c) = none ∨ lookup(pages, c) = [],
     ∃ c ∈ crates
-    · match lookup(pages, c) | none → false | @ps → (∃ p ∈ ps · p.is_local ∧ p.unresolved ≠ {})
+    · match lookup(pages, c) | none → false | @ps → (∃ p ∈ ps · p.is_local ∧ p.unresolved_in ≠ {})
   )
   | (true, _) → CheckEnd.no_verdict { why = NoVerdict.unrun }
   | (_, true) → CheckEnd.failed
