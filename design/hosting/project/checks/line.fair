@@ -1,5 +1,5 @@
 # fair
-use language.base { TreeId }
+use language.base { Digest, TreeId }
 use std.clock
 use std.lock
 use std.observed { observed }
@@ -107,6 +107,33 @@ fn stamped(l: Log, last: int?, tree: TreeId, trees_kept: bool) → Stamped = (
   match (match trees_kept | true → built_since(l, last) | false → none)
   | none → Stamped.every_file
   | @built → Stamped.files_that_differ_from { trees = set_of(built) ∖ { tree } }
+)
+
+record LockBuilds { lock: Digest, bytes: (int where self ≥ 0) }
+
+fn left_after(longest_unused_first: list[LockBuilds], bytes: int, cap: int) → int
+  | [@first, ...@rest], _, _ when bytes > cap → left_after(rest, bytes - first.bytes, cap)
+  | _, _, _ → bytes
+
+fn dropped(longest_unused_first: list[LockBuilds], bytes: int, cap: int) → list[LockBuilds]
+  | [@first, ...@rest], _, _ when bytes > cap → [first] ++ dropped(rest, bytes - first.bytes, cap)
+  | _, _, _ → []
+  rule the_builds_in_use_go_only_when_no_others_are_left must then (
+    left_after(longest_unused_first, bytes, cap) > cap ⇒ result = longest_unused_first
+  )
+
+rule r_a_target_within_its_bound_loses_nothing must then (
+  ∀ l ∈ Log
+  · (
+    ∀ others ∈ list[LockBuilds]
+    · ∀ b, c ∈ int · b ≤ c ⇒ dropped(others, b, c) = [] ∧ trimmed(l, others, b, c).builds = l.builds
+  )
+)
+
+fn trimmed(l: Log, longest_unused_first: list[LockBuilds], bytes: int, cap: int) → Log = measured(
+  l,
+  left_after(longest_unused_first, bytes, cap),
+  cap
 )
 
 fn measured(l: Log, bytes: int, cap: int) → Log = (

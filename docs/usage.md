@@ -438,7 +438,7 @@ Settings for one machine live in `.fairbanks/local.toml` in the checkout. Every 
 | `worker_cap` | 4 | The most agents a host gives a task at once. |
 | `check_concurrency` | 2 | The most checks that run at once. |
 | `check_timeout_secs` | 1200 | How many seconds one check may run. |
-| `target_cap_gib` | 20 | How many GiB the shared build folder may hold before it is emptied. |
+| `target_cap_gib` | 20 | How many GiB the shared build folder may hold. Past that, the builds of older lockfiles go first, the longest unused before the rest. |
 | `check_wrapper` | `[]` | The command each declared check runs under, as a list of words. The design check does not use it. |
 | `cache_env` | empty | Environment variables for the declared checks. |
 | `orchestrator` | unset | The command that starts a host through your external orchestrator, as a list of words. |
