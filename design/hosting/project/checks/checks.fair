@@ -52,6 +52,10 @@ pub opaque record CheckOn {
   pub op checks(self) → list[CheckAsk] = (
     [self.design_check()] ++ (each d ∈ declared_of(self) · whole_ask(self, d))
   )
+  pub op names(self, name: CheckName) → bool = check_asked(self, name) ≠ none
+    rule a_name_it_gives_can_be_asked must then (
+      ∀ w ∈ CheckTarget · result ⇔ self.ask(CheckCall.declared { name, target = w }) is ok
+    )
   pub op checks_of(self, deliverable: NodeKey) → list[CheckAsk] = (
     each d ∈ declared_of(self) where belongs(d, deliverable) · whole_ask(self, d)
   )

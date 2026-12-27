@@ -89,7 +89,7 @@ pub(crate) enum Command {
         #[arg(value_parser = named_file)]
         paths: Vec<NamedPath>,
     },
-    /// Run the design check, or a declared check, on this checkout as it stands.
+    /// Run the design check, or another check in the list `checks` gives, on this checkout as it stands.
     ///
     /// Inside a checkout it runs on the checkout's files, committed or not,
     /// with the job's local files, in a check checkout of the job's pool
@@ -128,7 +128,7 @@ pub(crate) enum Command {
         timeline_limit: Option<NonZeroUsize>,
         #[command(flatten)]
         outside: OutsideArgs,
-        /// `design`, or a declared check's name.
+        /// `design`, or the name of another check in the list `checks` gives.
         name: String,
         /// For `design`, one node or folder whose findings and verdict it
         /// gives, `.` for the design folder itself; for a declared check, words added
@@ -136,6 +136,18 @@ pub(crate) enum Command {
         /// `check test --test host`.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         words: Vec<String>,
+    },
+    /// List the checks that `check` runs by name.
+    ///
+    /// They are the design check, those the project declares, and a docs
+    /// and a doctest check of each Cargo package the design ships. A host
+    /// runs all of them before its job settles. Each line gives a name,
+    /// then a tab and the command the check runs. Exits 1 outside a
+    /// repository, and in a project below its top.
+    Checks {
+        /// Run as if started in DIR.
+        #[arg(short = 'C', long, value_name = "DIR", default_value = ".")]
+        dir: PathBuf,
     },
     /// List what waits on you in this checkout's job, with no host.
     ///

@@ -928,6 +928,23 @@ impl CheckOn {
             .collect()
     }
 
+    /// Each check a call can name on this tree: those of [`CheckOn::checks`], then the docs and doctest checks of each Cargo package, which a settle runs too.
+    #[must_use]
+    pub fn named(&self) -> Vec<CheckAsk> {
+        let packages = self.package_checks().map(|check| {
+            self.asking(Asked::Declared {
+                declared: check.clone(),
+                target: CheckTarget::default(),
+            })
+        });
+        self.checks().into_iter().chain(packages).collect()
+    }
+
+    /// The docs and doctest checks of the tree's Cargo packages.
+    fn package_checks(&self) -> impl Iterator<Item = &Declared> {
+        self.0.docs.values().chain(self.0.doctests.values())
+    }
+
     /// The whole design check (`check design`) on this tree.
     #[must_use]
     pub fn design_check(&self) -> CheckAsk {
@@ -1391,17 +1408,18 @@ impl CheckOn {
         names
     }
 
-    /// The ask of `call` on this tree: the design check with its scope, which its run resolves against the design it reads, or a declared check as this tree declares it, with the call's target added to its arguments.
+    /// The ask of `call` on this tree: the design check with its scope, which its run resolves against the design it reads, or the check of [`CheckOn::named`] it names, with the call's target added to its arguments. A check the tree declares wins over one of a package.
     ///
     /// # Errors
-    /// The tree declares no such check, or its design does not read.
+    /// The tree has no such check, or its design does not read.
     pub fn ask(&self, call: CheckCall) -> Result<CheckAsk, RunError> {
         let (name, target) = match call.0 {
             CallKind::Design { scope } => return Ok(self.asking(Asked::Design { scope })),
             CallKind::Declared { name, target } => (name, target),
         };
         let declared = self.declared()?;
-        let Some(found) = declared.iter().find(|one| one.name == name) else {
+        let mut checks = declared.iter().chain(self.package_checks());
+        let Some(found) = checks.find(|one| one.name == name) else {
             let names = declared.iter().map(|one| one.name.clone()).collect();
             return Err(RunError(RunFault::NoSuchCheck(name, names)));
         };
@@ -1739,6 +1757,19 @@ impl CheckAsk {
             Asked::Design { .. } => CheckId::DESIGN,
             Asked::Declared { declared, .. } => CheckId::declared(declared.name.clone()),
             Asked::Run { stage, .. } => CheckId::run(stage.clone()),
+        }
+    }
+
+    /// The command of a declared check or of one of a package, with its own words.
+    #[must_use]
+    pub fn command(&self) -> Option<String> {
+        match &self.asked {
+            Asked::Declared { declared, .. } => {
+                let program = std::iter::once(declared.program.as_str());
+                let words = program.chain(declared.args.iter().map(String::as_str));
+                Some(words.collect::<Vec<_>>().join(" "))
+            }
+            Asked::Design { .. } | Asked::Run { .. } => None,
         }
     }
 
@@ -2599,6 +2630,32 @@ path = "../../foundation/fair-os"
             )
             .unwrap();
         assert_eq!(by_id.check().to_string(), format!("cargo_doc_{ties}"));
+    }
+
+    #[test]
+    fn a_call_names_each_check_a_settle_runs() {
+        let (_scratch, on, ties, consumer) = worker_check_fixture();
+        let mut settled = on.checks();
+        for deliverable in [ties, consumer] {
+            settled.extend(on.doc_of(deliverable));
+            settled.extend(on.doctest_of(deliverable));
+        }
+        assert_eq!(settled.len(), 1 + 4 + 2 * 2);
+        let named = on.named();
+        assert_eq!(named.len(), settled.len());
+        for ask in &settled {
+            assert!(named.iter().any(|one| one.call() == ask.call()));
+            let call = CheckCall::read(&ask.check().to_string(), Vec::new()).unwrap();
+            assert_eq!(on.ask(call).unwrap().command(), ask.command());
+        }
+        let doc = on.doc_of(ties).unwrap();
+        assert_eq!(
+            doc.command().as_deref(),
+            Some(
+                "cargo doc --manifest-path crates/code/fair-ties/Cargo.toml --no-deps -p fair-ties"
+            )
+        );
+        assert_eq!(on.design_check().command(), None);
     }
 
     #[test]
