@@ -12,6 +12,7 @@ pub enum Command =
   | merge { op: MergeOp via cli.positional }
   | commit { message: text?, paths: list[NamedPath] via cli.positional }
   | check { ...CheckArgs }
+  | checks { dir: path = "." }
   | attention
   | why { at: FileLine via cli.positional }
   | orphans { remove: JobHash? }
@@ -23,7 +24,7 @@ pub enum Command =
 pub fn reads_design(command: Command) → bool
   | Command.design { op = DesignOp.reference { etc } } → false
   | Command.design { etc } → true
-  | Command.check { etc } → true
+  | { Command.check { etc }, Command.checks { etc } } → true
   | Command.lift { @what, etc } → what = LiftWhat.normalize
   | _ → false
 
@@ -112,6 +113,7 @@ fn run(command: Command, found: Found) → ExitCode
   )
   | Command.mcp { @check, etc }, _ when mcp(found.carried, check) = McpDoes.fail → 1
   | Command.serve { etc }, _ when found.served ≠ ServeState.finished → 1
+  | Command.checks { etc }, _ when found.design = none → 1
   | { Command.attention, Command.why { etc } }, _ when ¬ found.job_read → 1
   | _, _ → (match found.failed | none → 0 | _ → 1)
 

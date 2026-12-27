@@ -371,6 +371,59 @@ fn a_project_below_the_top_is_checked_on_its_own_design() {
     }
 }
 
+/// The list holds the design check, the declared ones and those of each package, and `check` runs each by its name.
+#[test]
+fn checks_lists_what_check_runs_by_name() {
+    let top = Scratch::new().unwrap();
+    let list = |dir: &Path| {
+        let mut run = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+        run.args(["checks", "-C"]).arg(dir);
+        Processes.wait(Run::new(run, BOUND)).unwrap()
+    };
+    assert!(!list(top.path()).succeeded(), "no repository, no list");
+    let write = |path, text| write(top.path(), path, text);
+    write(
+        "design/project.fair",
+        "# fair 1.0\ndeliver.check held { program = \"true\", args = [] }\n",
+    );
+    write(
+        "design/app/app.fair",
+        "# fair\nvia deliver.code { path = \"../crates/app\" }\nconst most: int = 3\n",
+    );
+    write(
+        "crates/app/Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
+    write(
+        "crates/app/src/lib.rs",
+        "//! Leads [nowhere].\npub const MOST: i64 = 3;\n",
+    );
+    let mut fmt = Command::new(env!("CARGO_BIN_EXE_fairbanks"));
+    fmt.args(["design", "fmt"]).arg(top.path().join("design"));
+    assert!(Processes.wait(Run::new(fmt, BOUND)).unwrap().succeeded());
+    git(top.path(), &["init", "--quiet", "-b", "main"]);
+    git(top.path(), &["add", "--all"]);
+    git(top.path(), &["commit", "--quiet", "-m", "Start"]);
+
+    let listed = list(top.path());
+    let out = out_of(&listed);
+    assert!(listed.succeeded(), "{out}");
+    let names: Vec<&str> = (out.lines())
+        .map(|line| line.split('\t').next().unwrap())
+        .collect();
+    let [design, held, docs, doctest] = names[..] else {
+        panic!("{out}");
+    };
+    assert_eq!([design, held], ["design", "held"]);
+    assert!(docs.starts_with("cargo_doc_"), "{out}");
+    assert!(doctest.starts_with("cargo_doctest_"), "{out}");
+    assert!(out.contains("held\ttrue\n"), "{out}");
+    assert!(binary(&[held], top.path()).succeeded());
+    let ran = binary(&[docs], top.path());
+    assert!(ran.by().verdict().failed(), "{}", out_of(&ran));
+    assert!(out_of(&ran).contains("nowhere"), "{}", out_of(&ran));
+}
+
 #[test]
 fn a_scoped_check_fails_where_the_ids_table_does_not_read() {
     let dir = Scratch::new().unwrap();

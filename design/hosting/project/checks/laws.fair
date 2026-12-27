@@ -235,7 +235,7 @@ rule r_a_page_link_that_leads_nowhere_fails_the_docs must then (
       ∧ doc_end([], {}) = CheckEnd.passed
       ∧ (
         ∀ m ∈ map[text, list[HtmlPage]]
-        · lookup(m, c) = [p] ⇒ doc_end([c], m) = CheckEnd.failed ⇔ p.is_local ∧ p.unresolved ≠ {}
+        · lookup(m, c) = [p] ⇒ doc_end([c], m) = CheckEnd.failed ⇔ p.is_local ∧ p.unresolved_in ≠ {}
       )
     )
   )
