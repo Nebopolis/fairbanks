@@ -101,3 +101,33 @@ pub fn check_text(check: text, outcome: text, excerpt: text) → text = (
   | _ → check_line { check, outcome } ++ excerpt ++ "\n"
 )
   rule the_verdict_comes_first must then starts_with(result, check_line { check, outcome })
+
+section kept_proofs
+
+enum Prover = released { commit: text } | own_file { program: path }
+
+const fewest_files: int = 20
+
+fn prover(commit: text?, program: path) → Prover = (
+  match commit | none → Prover.own_file { program } | @known → Prover.released { commit = known }
+)
+
+fn starts_from(kept_by: Prover, now: Prover, files: int) → bool = (
+  files ≥ fewest_files ∧ kept_by = now
+)
+
+rule r_an_upgrade_with_the_same_prover_starts_from_its_proofs must then (
+  ∀ commit ∈ text
+  · (
+    ∀ old, new ∈ path
+    · (
+      ∀ files ∈ int
+      · files ≥ fewest_files ⇒ starts_from(prover(commit, old), prover(commit, new), files)
+    )
+  )
+)
+
+rule r_a_prover_with_no_commit_trusts_the_proofs_of_its_own_file_alone must then (
+  ∀ old, new ∈ path
+  · ∀ files ∈ int · starts_from(prover(none, old), prover(none, new), files) ⇒ old = new
+)

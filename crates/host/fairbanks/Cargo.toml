@@ -44,8 +44,11 @@ mimalloc.workspace = true
 serde_json.workspace = true
 
 [build-dependencies]
+# The read of the lockfile, which names the fair-lang this is built with.
+fair-form = { workspace = true }
 # The run of git that names the commit a release is built from.
 fair-os = { workspace = true }
+serde = { workspace = true, features = ["std", "derive"] }
 
 [dev-dependencies]
 # A runtime that starts nothing, for the hosts the whole-host tests drive.
