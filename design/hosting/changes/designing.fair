@@ -51,7 +51,12 @@ fn asked_after(times: NonNeg, end: RoundEnd) → NonNeg = (
   match end | RoundEnd.branch_moved → times | _ → times + 1
 )
 
-record RoundCompared { by_accepted: set[NodeKey], added: set[NodeKey], changed: set[NodeKey] }
+record RoundCompared {
+  by_accepted: set[NodeKey],
+  added: set[NodeKey],
+  changed: set[NodeKey],
+  says_what_it_said: set[NodeKey]
+}
 
 fn compared_after(run: DesignRun, round: RoundCompared, end: RoundEnd) → set[NodeKey] = (
   match end
@@ -67,7 +72,7 @@ fn wrote_after(run: DesignRun, round: RoundCompared, end: RoundEnd) → set[Node
 
 fn before_next(run: DesignRun, round: RoundCompared, end: RoundEnd) → AskedBefore = AskedBefore {
   compared = compared_after(run, round, end),
-  wrote = wrote_after(run, round, end)
+  wrote = wrote_after(run, round, end) ∖ round.says_what_it_said
 }
 
 rule r_what_a_worker_wrote_is_judged_by_the_next_and_once must then (
@@ -79,7 +84,10 @@ rule r_what_a_worker_wrote_is_judged_by_the_next_and_once must then (
       · (
         CompareQuestion.does_it_earn_its_place
         ∈ questions_about(node, before_next(run, round, RoundEnd.accepted_some))
-        ⇔ node ∉ round.by_accepted ∨ node ∈ round.added ∪ round.changed
+        ⇔ (
+          node ∉ round.says_what_it_said
+          ∧ (node ∉ round.by_accepted ∨ node ∈ round.added ∪ round.changed)
+        )
       )
     )
   )
@@ -96,7 +104,10 @@ rule r_a_run_looks_for_what_a_node_leaves_open_until_a_worker_compared_it must t
         · (
           CompareQuestion.what_does_it_leave_open
           ∈ questions_about(node, before_next(run, round, end))
-          ⇔ node ∉ compared_after(run, round, end) ∪ wrote_after(run, round, end)
+          ⇔ (
+            node ∉ compared_after(run, round, end)
+            ∧ (node ∉ wrote_after(run, round, end) ∨ node ∈ round.says_what_it_said)
+          )
         )
       )
     )
