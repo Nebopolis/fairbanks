@@ -114,8 +114,8 @@ pub(crate) struct Included {
     pub(crate) digest: Digest,
 }
 
-/// The digest of the included file at `path`, as it stands.
-fn included_file(path: &Path) -> Result<Digest, RunError> {
+/// The digest of the file at `path`, as it stands.
+pub(crate) fn file_digest(path: &Path) -> Result<Digest, RunError> {
     let read = Disk::read::<Digest>(path).map_err(io(path))?;
     Ok(read
         .present()
@@ -191,7 +191,7 @@ impl Included {
         for (path, from) in &files {
             all.extend_from_slice(path.as_str().as_bytes());
             all.push(0);
-            all.extend(included_file(from)?.bits().to_be_bytes());
+            all.extend(file_digest(from)?.bits().to_be_bytes());
             all.push(0);
         }
         Ok(Included {

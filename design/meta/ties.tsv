@@ -705,6 +705,7 @@
 1nkpk4r6	860n9f0w:src/on.rs	DeclaredChecks::of	carries	worker	4a744c72.6ae10c55
 1nkpk4r6	860n9f0w:src/on.rs	ReadChecks	carries	worker	4a744c72.af88e113
 1nsrf04b	tnxt17yg:src/paths.rs	UnitPaths::writes	carries	worker	6ccc1e09.1a1230c1
+1p9h6kef	860n9f0w:src/rust.rs	trim	carries	worker
 1pagyrzd	x72v04bd		none	worker		Declared nowhere in this crate; the check command's work and timeline limits are read in src/cli.rs Command::Check and set by run.rs prover_limits.
 1pcd8tf5	8gcqzn8f:src/slot.rs	Action	carries	worker	25873ce5.e170ee5e
 1phr3jj7	8jcq4knb:tests/crate.rs	skeleton_refuses_emptying_parent_with_surviving_child_or_ties_and_accepts_emptying_subtree	tests	worker	94c8c456.83f63fd4	corner_case [rule:hosting.layers.code.r_no_module_is_emptied_over_a_child_that_stays]: A parent keeps its file while a child or a tie stays
@@ -1198,6 +1199,7 @@
 2rwmbcy7	8dwepmsg:tests/ties/follow.rs	follow_skips_untouched_files_and_handles_file_vs_io_errors	tests	worker	575faef2.cf5fdbba	corner_case [rule:language.ties.CommitSpan.follow.r_every_row_is_answered_or_the_outside_failed@0.0 rule:language.ties.CommitSpan.follow.r_every_row_is_answered_or_the_outside_failed@0.1]: Hard I/O failures on touched files fail follow while untouched files are never opened and file-local errors do not fail follow
 2rwmbcy7	8dwepmsg:tests/ties/follow.rs	vanished_and_moved_items_keep_metadata_and_refuse_cross_kind	tests	worker	575faef2.53df979a	relied_on [rule:language.ties.CommitSpan.follow.r_every_row_is_answered_or_the_outside_failed@0.0]: CommitSpan::follow asks on vanished or cross-kind items and preserves node, role, recorder, reason, and orphan holder on moved items
 2sa7znke	kp9zvjnd:src/traits.rs	Lifting::tie_impl	carries	worker	b82d5f6e.9f4fdb83
+2sn61nf5	860n9f0w:src/rust.rs	tests::a_target_past_its_bound_keeps_the_builds_in_use	tests	worker
 2snaxnre	069ydpwm:src/reader/read.rs	CodeFiles::file	carries	worker	f4c84c4e.4248097f
 2szwkbbf	gca7t70w:src/claim.rs	Claim	carries	worker	32306375.1853ce86
 2t0y6w9v	8dwepmsg:src/ties/mod.rs	TiesTable::first_code_in	carries	worker	d4bd16dd.6aef7108
@@ -1798,6 +1800,7 @@
 48ea0hv5	0w69yk7s:Follow a job from the shell		page	worker
 48ea0hv5	54fb13nk:Give an existing crate a design		page	worker
 48ea0hv5	c8qh297t:From a design to code		page	worker
+48gcp0yv	860n9f0w:src/rust.rs	USED	carries	worker
 491basah	jyb6kyhk		none	worker		No item of this crate declares Work::of_one_stage or checks that two works share a deliverable and roles; Work::reread takes its same-stage work by its caller's contract.
 495rrb76	zhes04n6:src/message.rs	ANSWER	carries	worker	993ed7c3.55c008cf
 495rrb76	zhes04n6:src/message.rs	CAUSE	carries	worker	993ed7c3.08befdcf
@@ -2821,6 +2824,7 @@
 6xvn2a16	g2evpbnd:src/suite.rs	path_matches_target	carries	worker	a2da3587.e8775f2a
 6xvn2a16	g2evpbnd:src/suite.rs	split_symbol_segments	carries	worker	a2da3587.9ef98bd6
 6xvn2a16	g2evpbnd:src/suite.rs	tests::parses_boundaries_and_matches_segments	tests	worker	a2da3587.5b5d5895	corner_case: a longer path matches a target by its last steps
+6xxt5gf8	860n9f0w:src/rust.rs	trim	carries	worker
 6y1jjn8y	tnxt17yg:src/facts.rs	LayerFacts::new	carries	worker	dfafa363.dd18f4b9
 6y1w4e0f	tnxt17yg:src/engine.rs	KindInUse::above	carries	worker	d7257e57.a38fff81
 6y3phx5t	zt6b4zvv:src/server.rs	send	carries	worker	0f3d16de.592bc689
@@ -3110,6 +3114,7 @@
 7cyx8kp7	w79wcdya:src/objects.rs	already_at_target	carries	worker	5be9f4f2.c5e0b9d6
 7cyx8kp7	w79wcdya:src/objects.rs	move_refs	carries	worker	5be9f4f2.2c7bee5e
 7d1nxsfc	860n9f0w:src/rust.rs	WORKSPACES	carries	worker	c3cdb27f.9a7b3ba5
+7d1nxsfc	860n9f0w:src/rust.rs	builds_of	carries	worker
 7d31803y	tnxt17yg:src/layer.rs	Layer::units	carries	worker	ed91ac8f.32d43aa6
 7d64b15y	2j0w16be:src/host/owner.rs	Owner::save	carries	worker	1c6c6382.0b28279b
 7d64b15y	2j0w16be:src/host/owner.rs	Save	carries	worker	1c6c6382.0d622fae
@@ -3814,7 +3819,7 @@
 916qvqeq	860n9f0w:src/on.rs	CheckOn::digest	carries	worker	b48e820a.63e085c8
 916qvqeq	860n9f0w:src/pool.rs	Included	carries	worker	b48e820a.cc0b2684
 916qvqeq	860n9f0w:src/pool.rs	Included::of	carries	worker	b48e820a.9354749a
-916qvqeq	860n9f0w:src/pool.rs	included_file	carries	worker	b48e820a.d2a1356f
+916qvqeq	860n9f0w:src/pool.rs	file_digest	carries	worker
 91et72r1	tnxt17yg:src/doc_lints.rs	RelaxedDocLints	carries	worker	13f01799.43130f49
 91qbrmxd	tnxt17yg:src/over.rs	Over::kept_of	carries	worker	1593773d.9cd277bf
 91tr20q5	zhes04n6:src/snapshot.rs	Snapshot::is_same_beside_shared	carries	worker
@@ -9039,7 +9044,7 @@ n4zm1876	8gcqzn8f:src/slot.rs	ReportedFinding	carries	worker	86bbbef5.3af073ef
 n5fx8x4j	8gcqzn8f:src/mismatch.rs	Held::ask	carries	worker	76795ec4.6515f402
 n5j16vd1	gca7t70w:src/checkout.rs	Checkout::holding	carries	worker	1dcd9db1.861dde9f
 n5myqxre	ymc2c4be:src/placed.rs	PlacedSnapshots::diff	carries	worker	9ee5ecff.e64eb7dd
-n5ymkjp0	860n9f0w:src/rust.rs	tests::slots_share_a_workspaces_build_folder_and_an_emptied_target_is_linked_again	tests	worker	b2748101.cba7a8a8
+n5ymkjp0	860n9f0w:src/rust.rs	tests::slots_of_one_lockfile_share_its_build_folder_and_an_emptied_target_is_linked_again	tests	worker
 n608q2d0	g2evpbnd:src/accounted.rs	<Misnamed as fmt::Display>::fmt	carries	worker	ded69371.bd0d9216
 n608q2d0	g2evpbnd:src/accounted.rs	MAX_SHOWN_VALID_IDS	carries	worker	ded69371.a94f6908
 n608q2d0	g2evpbnd:src/accounted.rs	Misnamed	carries	worker	ded69371.70da3c37
@@ -12708,6 +12713,8 @@ xhj3w52r	860n9f0w:src/checks.rs	tests::a_command_that_did_not_finish_well_wrote_
 xhn7hejy	w79wcdya:src/run.rs	Repo::run_as	carries	worker	52620ce2.2d2f0a6c
 xhw3w4x3	zhes04n6:src/writer.rs	Writer::job_branch	carries	worker	0186db02.7dbd35b4
 xj6xymfa	tr36305j:src/part.rs	Part::cut	carries	worker	340277b2.568ab564
+xj78dtf3	860n9f0w:src/rust.rs	take	carries	worker
+xj78dtf3	860n9f0w:src/rust.rs	trim	carries	worker
 xjaff656	zhes04n6:src/layouts/tooled.rs	CODE_MAIN	carries	worker	a0b4bd65.e99f8b26
 xjaff656	zhes04n6:src/layouts/tooled.rs	DESIGN_MAIN	carries	worker	a0b4bd65.986d2b37
 xjaff656	zhes04n6:src/layouts/tooled.rs	DESIGN_MAIN_REF	carries	worker	a0b4bd65.de247fbc
