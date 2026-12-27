@@ -438,12 +438,15 @@ pub fn write_targets(plan: TestPlan, review: SuiteReview, stubs: bool) → set[t
     · ∀ i ∈ plan.intents · c.outcome is survived ∧ c.intent = i.id ⇒ i.id ∈ result
   )
   rule tests_nobody_faults_are_left_alone must when review.upheld_problems() = {} then (
-    ∀ i ∈ plan.intents
+    ∀ id ∈ result
     · (
-      i.id ∈ result
-      ⇒ (
-        i.status = IntentStatus.planned
-        ∨ (∃ f ∈ review.unfounded_failures() · f.intent = i.id ∨ f.test ∈ i.tests)
+      ∃ i ∈ plan.intents
+      · (
+        i.id = id
+        ∧ (
+          i.status = IntentStatus.planned
+          ∨ (∃ f ∈ review.unfounded_failures() · f.intent = id ∨ f.test ∈ i.tests)
+        )
       )
     )
   )
