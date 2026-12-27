@@ -10,6 +10,8 @@ const pool_dir: path = "fair-check-pool"
 
 const target_dir: path = "fair-target"
 
+const passes_dir: path = "fair-passes"
+
 const workspaces_dir: path = "fair-builds/workspaces"
 
 const slots_dir: path = "fair-builds/slots"
@@ -20,6 +22,7 @@ record Pool { git_dir: path, common_dir: path }
   op dir(self) → path = join_path(self.git_dir, pool_dir)
   op slot(self, n: NonNeg) → text = path_text(self.dir()) ++ "/" ++ decimal(n)
   op target(self) → path = join_path(self.common_dir, target_dir)
+  op passes(self) → path = join_path(self.common_dir, passes_dir)
   op shared_builds(self) → text = path_text(join_path(self.target(), workspaces_dir))
   op build_folder(self, workspace: text) → text = (
     self.shared_builds() ++ "/" ++ workspace ++ "/.build"
@@ -30,6 +33,10 @@ record Pool { git_dir: path, common_dir: path }
   }
 
 rule r_a_removed_pool_leaves_the_shared_target must then ∀ p ∈ Pool · p.target() ≠ p.dir()
+
+rule r_the_hosts_of_a_clone_share_its_passes must then (
+  ∀ p, q ∈ Pool · p.common_dir = q.common_dir ⇒ p.passes() = q.passes()
+)
 
 rule r_two_slots_are_two_checkouts must then (
   ∀ p ∈ Pool · ∀ m, n ∈ NonNeg · m ≠ n ⇒ p.slot(m) ≠ p.slot(n)

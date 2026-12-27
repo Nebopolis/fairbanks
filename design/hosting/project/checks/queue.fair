@@ -67,33 +67,60 @@ fn memo_answers(memo: DesignMemo?, ask: CheckAsk) → bool = (
 
 fn read_by_programs(tree: TreeId) → TreeId ∈ TreeId
 
+const a_pass_stands_for: duration = 24h
+
+record Moment { toolchain: text, now: duration }
+
 record Passed {
   check: KeyCheck,
   target: CheckTarget,
   included: map[RepoPath, Digest]?,
-  reads: TreeId
+  reads: TreeId,
+  ended: Moment
 }
 
-fn passed_as(ask: CheckAsk) → Passed = Passed {
+fn passed_as(ask: CheckAsk, ended: Moment) → Passed = Passed {
   check = key_of(ask).check,
   target = key_of(ask).target,
   included = key_of(ask).included,
-  reads = read_by_programs(ask.on.tree)
+  reads = read_by_programs(ask.on.tree),
+  ended
 }
 
-fn passed_before(passed: set[Passed], ask: CheckAsk) → bool = (
-  ask.asked is declared ∧ ask.on.own ∧ passed_as(ask) ∈ passed
+fn stands(ended: Moment, here: Moment) → bool = (
+  ended.toolchain = here.toolchain ∧ ended.now ≤ here.now ∧ here.now - ended.now < a_pass_stands_for
+)
+
+fn passed_before(passed: set[Passed], ask: CheckAsk, here: Moment) → bool = (
+  ask.asked is declared
+  ∧ ask.on.own
+  ∧ (∃ p ∈ passed · stands(p.ended, here) ∧ p = passed_as(ask, p.ended))
 )
 
 rule r_a_check_that_passed_stands_while_no_program_reads_a_change must then (
   ∀ first, ask ∈ CheckAsk
   · (
-    first.asked is declared
-    ∧ first.asked = ask.asked
-    ∧ ask.on.own
-    ∧ first.on.included = ask.on.included
-    ∧ read_by_programs(first.on.tree) = read_by_programs(ask.on.tree)
-    ⇒ passed_before({ passed_as(first) }, ask)
+    ∀ ended, here ∈ Moment
+    · (
+      first.asked is declared
+      ∧ first.asked = ask.asked
+      ∧ ask.on.own
+      ∧ first.on.included = ask.on.included
+      ∧ read_by_programs(first.on.tree) = read_by_programs(ask.on.tree)
+      ∧ stands(ended, here)
+      ⇒ passed_before({ passed_as(first, ended) }, ask, here)
+    )
+  )
+)
+
+rule r_no_pass_answers_a_day_later_or_for_another_toolchain must then (
+  ∀ first, ask ∈ CheckAsk
+  · (
+    ∀ ended, here ∈ Moment
+    · (
+      ended.toolchain ≠ here.toolchain ∨ here.now ≥ ended.now + a_pass_stands_for
+      ⇒ ¬ passed_before({ passed_as(first, ended) }, ask, here)
+    )
   )
 )
 

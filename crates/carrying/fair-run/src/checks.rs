@@ -18,6 +18,7 @@ use crate::call::CheckTarget;
 use crate::error::{Behind, RunFault};
 use crate::line::{Ahead, Asks, Held, Word};
 use crate::on::{Asked, Declared, DocScan, LintRelaxation};
+use crate::passes::Passes;
 use crate::pool::Pool;
 use crate::status::CheckState;
 use crate::{
@@ -299,14 +300,6 @@ impl Slot {
     }
 }
 
-/// A run of a declared check that passed: the tree and the ignored files it ran on, and what it gave.
-#[derive(Clone)]
-struct Passed {
-    tree: TreeId,
-    included: Option<Digest>,
-    result: CheckResult,
-}
-
 /// The queue's state.
 #[derive(Default)]
 struct Queue {
@@ -317,8 +310,6 @@ struct Queue {
     recent: BTreeMap<KeyCheck, VecDeque<Duration>>,
     /// A memo of the newest run of a commit's own tree, with that tree and commit: a pure computation of them, so a miss runs it again. The follow and the recheck read its findings through `design_of`, and a new ask of that exact tree and commit hears its result at once through its `Hear`.
     design: Option<(TreeId, ViewCommit, DesignRun)>,
-    /// The newest run on a commit's own tree that passed, of each declared check with its target.
-    passed: BTreeMap<(KeyCheck, CheckTarget), Passed>,
     /// The serial the next run takes, which is its place in the line for a slot.
     next: u64,
 }
@@ -410,13 +401,14 @@ struct Shared {
     design: DesignCheck,
     limits: CheckLimits,
     pool: Pool,
+    passes: Passes,
     runner: Arc<dyn Runner>,
     queue: Mutex<Queue>,
     freed: Condvar,
     pool_stop: Stop,
 }
 
-/// A job's checks: its pool of check checkouts and the processes running in them, the design check over the kinds in use, the runs in flight that a second ask joins, a memo of the newest commit's design run, and of each declared check the newest run on a commit's own tree that passed. Each result goes to its hearer. Every check starts the same way, returns at once and is heard once. The pool has one other use, a command run in a slot ([`Checks::slot_output`]). Copies share one queue.
+/// A job's checks: its pool of check checkouts and the processes running in them, the design check over the kinds in use, the runs in flight that a second ask joins, a memo of the newest commit's design run, and the passes of declared checks on commits' own trees, which every host of the clone reads. Each result goes to its hearer. Every check starts the same way, returns at once and is heard once. The pool has one other use, a command run in a slot ([`Checks::slot_output`]). Copies share one queue.
 #[derive(Clone)]
 pub struct Checks {
     shared: Arc<Shared>,
@@ -485,6 +477,7 @@ impl Checks {
         Checks {
             shared: Arc::new(Shared {
                 pool: Pool::of(repository),
+                passes: Passes::of(repository),
                 repository: repository.clone(),
                 design,
                 limits,
@@ -622,8 +615,15 @@ impl Checks {
         let ran = match &ask.asked {
             Asked::Design { .. } => Ran::Design(self.run_design(&ask.on)),
             Asked::Declared { declared, .. } => Ran::Declared(
-                (self.passed_before(key, serial, ask))
-                    .unwrap_or_else(|| self.run_declared(key, serial, ask, declared)),
+                (self.passed_before(key, serial, ask, declared)).unwrap_or_else(|| {
+                    let result = self.run_declared(key, serial, ask, declared);
+                    if result.outcome().passed() && ask.on.own() {
+                        let on = (&key.tree, key.included);
+                        // A pass that is not kept costs its next asker a run.
+                        let _ = (self.shared.passes).add((declared, &key.target), on, &result);
+                    }
+                    result
+                }),
             ),
             Asked::Run {
                 stage,
@@ -634,20 +634,25 @@ impl Checks {
         self.ended(key, serial, &ran);
     }
 
-    /// What the declared check `key` gave when it last passed on a commit's own tree, as the answer to `ask`, whose place in the line it gives up: none where `ask` is of no such tree, the pool stops, or what a check finds of the two trees differs in more than the files the host keeps in the shared folder. The commits themselves are not compared.
-    fn passed_before(&self, key: &Key, serial: u64, ask: &CheckAsk) -> Option<CheckResult> {
+    /// What `check`, asked as `key`, gave when it last passed on a commit's own tree under any host of the clone, as the answer to `ask`, whose place in the line it gives up: none where no such pass stands, where `ask` is of no such tree, the pool stops, or what a check finds of the two trees differs in more than the files the host keeps in the shared folder. The commits themselves are not compared.
+    fn passed_before(
+        &self,
+        key: &Key,
+        serial: u64,
+        ask: &CheckAsk,
+        check: &Declared,
+    ) -> Option<CheckResult> {
         if !ask.on.own() || self.shared.pool_stop.stopped() {
             return None;
         }
-        let passed = (self.queue().passed)
-            .get(&(key.check.clone(), key.target.clone()))
+        let repository = &self.shared.repository;
+        let now = repository.at_tree(&key.tree).for_checks().ok()?;
+        let is_same = |tree: &TreeId| -> Result<bool, fair_project::ProjectError> {
+            now.is_same_beside_shared(&repository.at_tree(tree).for_checks()?)
+        };
+        let passed = (self.shared.passes.standing(check, &key.target).into_iter())
             .filter(|passed| passed.included == key.included)
-            .cloned()?;
-        let found = |tree| self.shared.repository.at_tree(tree).for_checks();
-        let (now, then) = (found(&key.tree).ok()?, found(&passed.tree).ok()?);
-        if !now.is_same_beside_shared(&then).ok()? {
-            return None;
-        }
+            .find(|passed| is_same(&passed.tree).unwrap_or(false))?;
         self.queue().line.retain(|place| *place != serial);
         self.shared.freed.notify_all();
         Some(passed.result.on(ask.on.digest()))
@@ -693,17 +698,6 @@ impl Checks {
             && key.check == (KeyCheck::Design { own: true })
         {
             queue.design = Some((key.tree.clone(), key.on.clone(), run.clone()));
-        }
-        if let Ran::Declared(result) = ran
-            && ran.passed()
-            && asked.ask.on.own()
-        {
-            let passed = Passed {
-                tree: key.tree.clone(),
-                included: key.included,
-                result: result.clone(),
-            };
-            (queue.passed).insert((key.check.clone(), key.target.clone()), passed);
         }
         drop(queue);
         tell(asked, ran);
@@ -2878,6 +2872,44 @@ mod tests {
         job.ask(4, "x");
         assert_eq!(job.starts(), "x");
         assert!(job.hears("x").outcome().passed());
+    }
+
+    /// A second host of the clone takes the passes of the first, but none that is a day old, of another toolchain, or on other files.
+    #[test]
+    fn a_pass_stands_for_the_next_host_of_the_clone() {
+        let (scratch, repo, _) = git_repo(&[("design/project.fair", &held_checks())]);
+        let again = || {
+            let mut job = Job::of(repo.clone());
+            job.release.remove("x");
+            let ask = job.of_name("x");
+            job.ask(1, "x");
+            assert!(job.hears("x").answers(&ask));
+            job.started.try_recv().is_ok()
+        };
+        assert!(again(), "nothing passed yet");
+        assert!(!again(), "it passed under the first host");
+
+        let kept = repo.common_dir().join("fair-passes");
+        let [file] = &Disk::files_under(&kept, |_| false).unwrap()[..] else {
+            panic!("one check passed");
+        };
+        let edited = |from: &str, to: &str| {
+            let text = Disk::read::<Whole>(file).unwrap().present().unwrap();
+            let text = text.unwrap().0;
+            assert!(text.contains(from), "{text}");
+            file.write_whole(&Whole(text.replace(from, to))).unwrap();
+        };
+        edited("rustc ", "rustc of another day ");
+        assert!(again(), "another toolchain passed it");
+        edited("\"secs_since_epoch\":1", "\"secs_since_epoch\":");
+        assert!(again(), "it passed long ago");
+        assert!(!again());
+
+        let code = scratch.path().join("lib.rs");
+        code.write_whole(&Whole("changed\n".to_owned())).unwrap();
+        git_in(scratch.path(), &["add", "--all"]);
+        git_in(scratch.path(), &["commit", "--quiet", "-m", "Change"]);
+        assert!(again(), "the code changed");
     }
 
     /// A project whose settings say that no check reads the design: a check finds no design folder, and what passed stands after a change of the design.
