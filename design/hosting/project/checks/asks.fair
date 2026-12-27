@@ -117,6 +117,20 @@ fn check_named(here: CheckOn, name: CheckName) → Declared? = first(
   each d ∈ declared_of(here) where d.name = name · d
 )
 
+fn package_check(here: CheckOn, name: CheckName) → Declared? = (
+  match named(here, name)
+  | (@b, @owner) when b ∈ { BuiltIn.docs, BuiltIn.doctest } → (
+    match lookup(here.packages, owner)
+    | @p when p ≠ none ∧ offers(b, p) → built_in(b, owner, p, LintRelaxation.strict)
+    | _ → none
+  )
+  | _ → none
+)
+
+fn check_asked(here: CheckOn, name: CheckName) → Declared? = (
+  match check_named(here, name) | none → package_check(here, name) | @found → found
+)
+
 fn no_check(here: CheckOn, name: CheckName) → RunFault = (
   match here.declared = none | true → RunFault.unread | false → RunFault.no_such_check { name }
 )
@@ -127,7 +141,7 @@ fn ask_of(here: CheckOn, call: CheckCall) → Result[CheckAsk, RunFault] = (
     value = CheckAsk { on = here, asked = Asked.design { scope } }
   }
   | CheckCall.declared { @name, @target } → (
-    match check_named(here, name)
+    match check_asked(here, name)
     | none → Result.err { error = no_check(here, name) }
     | @found → Result.ok {
       value = CheckAsk { on = here, asked = Asked.declared { declared = found, target } }

@@ -204,6 +204,22 @@ impl Jobs {
         }
     }
 
+    /// Each check that [`Jobs::check`] from `dir` runs by its name.
+    ///
+    /// # Errors
+    /// When `dir` is in no repository or in a project below the top of one, where only the design check runs, the project has no design, or it does not read.
+    pub fn checks(&self, dir: &Path) -> Result<Vec<fair_run::CheckAsk>, Error> {
+        let repo = crate::opening::open(dir, &self.opening()?)?;
+        if let Some((project, _)) = project_below(repo.root(), dir)? {
+            let top = repo.root().to_path_buf();
+            return Err(CallRefused::NestedProject { project, top }.into());
+        }
+        if Folder::design_of(repo.root())?.is_none() {
+            return Err(no_design(repo.root(), dir));
+        }
+        Ok(CheckOn::standing(&repo, dir, &repo.local_files()?)?.named())
+    }
+
     /// The folder of the design that [`Jobs::check`] from `dir` judges.
     ///
     /// # Errors
