@@ -228,6 +228,26 @@ fn a_row_the_branches_changed_apart_is_a_conflict_that_names_it() {
 }
 
 #[test]
+fn a_tie_the_branches_changed_apart_is_a_conflict_that_says_what_the_other_side_did() {
+    let repo = Repo::set_up();
+    repo.write(TIES, &ties(&[ONE]));
+    repo.commit();
+    let ours = format!("{ONE}\t\tour reason");
+    let theirs = format!("{ONE}\t\ttheir reason");
+    repo.branch("ours", &[(TIES, &ties(&[&ours]))]);
+    repo.branch("wrote", &[(TIES, &ties(&[&theirs]))]);
+    repo.branch("removed", &[(TIES, &ties(&[]))]);
+    for (side, did) in [
+        ("wrote", format!("theirs wrote {theirs}")),
+        ("removed", format!("theirs removed {ONE}")),
+    ] {
+        let (ok, said) = repo.merge("ours", side);
+        assert!(!ok && said.contains(&did), "{did}: {said}");
+        repo.git(&["merge", "--abort"]);
+    }
+}
+
+#[test]
 fn a_table_that_no_driver_merged_is_a_conflict_of_its_lines_and_never_one_side_alone() {
     let repo = Repo::set_up();
     repo.branch("one", &[(TIES, &ties(&[ONE]))]);
