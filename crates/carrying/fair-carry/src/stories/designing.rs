@@ -357,13 +357,11 @@ fn another_worker_judges_what_a_comparing_worker_adds_and_may_take_it_out() {
     let landed = story.repo.at(&story.head()).unwrap();
     assert!(landed.design().unwrap().node(added).is_none());
 
-    // Nobody judges a node that says again what it said before the run.
+    // Somebody had compared the words that `twice` has again.
     host.work("Two again.\n");
-    if !host.working.is_empty() {
-        let (asked, start) = comparing(&host);
-        assert_eq!(asked, [story.node("twice")]);
-        assert_eq!(looks_asked(&host, &start), [Looks::TruthAlone]);
-    }
+    assert!(host.working.is_empty(), "{:?}", host.said);
+    assert_eq!(due(&story, "twice"), None);
+    assert_eq!(host.carrying.slot().settled(), Some(&story.head()));
 }
 
 /// A row of no code says that an addition only serves the design, which nobody but its writer would have said.

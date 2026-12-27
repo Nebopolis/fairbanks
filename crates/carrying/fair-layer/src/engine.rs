@@ -1137,7 +1137,7 @@ impl<L: Layer> StageAt for Shaped<'_, '_, L> {
                 return Ok(out.wrote());
             }
         };
-        let offered = Offered::new(files, changed, stated);
+        let offered = Offered::new((files, design), changed, stated);
         self.typed().accept(&task, &offered, &mut out)?;
         out.take_stated(&offered)?;
         Ok(out.wrote())

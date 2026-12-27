@@ -119,6 +119,11 @@ impl DesignRun {
         self.wrote.extend(round.wrote);
     }
 
+    /// The tip its first round was cut from, none before that round.
+    pub(crate) fn began(&self) -> Option<&ViewCommit> {
+        self.began.as_ref()
+    }
+
     /// The run that follows it once it is done.
     pub(crate) fn then(&self) -> Option<DesignRun> {
         (self.work.then()).map(|work| DesignRun::first(work, self.deliverable))
@@ -322,7 +327,7 @@ pub(crate) fn written<'r>(
     Ok((after, refused))
 }
 
-/// Why `now` is no comparison's correction of the design `was`: it adds definitions that nothing `was` held uses, which say something about nothing the design is about. Empty where it adds none.
+/// Why `now` is no comparison's correction of the design `was`: it adds definitions that nothing `was` held uses, so they say nothing of what the design is about. Empty where it adds none.
 ///
 /// A rule uses what it names and needs nobody to use it, and so does a part of a node that was there.
 fn unused_additions(was: &Design, now: &Design) -> Vec<LayerWords> {

@@ -1,4 +1,5 @@
 use fair_base::{Files, NodeKey};
+use fair_lang::Design;
 use fair_ties::Tie;
 
 use crate::ChangedFiles;
@@ -64,22 +65,24 @@ impl StatedRow {
     }
 }
 
-/// A task's result as its layer judges it: the files it changed over the task's input, merged over the results accepted since and with each kind's derived files in place, the files of that merged tree, and the rows its worker stated with it. Only the engine's face makes one.
+/// A task's result as its layer judges it: the files it changed over the task's input, merged over the results accepted since and with each kind's derived files in place, the files of that merged tree and its design, and the rows its worker stated with it. Only the engine's face makes one.
 pub struct Offered<'a> {
     files: &'a dyn Files,
+    design: &'a Design,
     changed: ChangedFiles<'a>,
     stated: Vec<StatedRow>,
 }
 
 impl<'a> Offered<'a> {
-    /// The result `changed` over `files`, with the worker's rows.
+    /// The result `changed` over `files`, whose design is `design`, with the worker's rows.
     pub(crate) fn new(
-        files: &'a dyn Files,
+        (files, design): (&'a dyn Files, &'a Design),
         changed: ChangedFiles<'a>,
         stated: Vec<StatedRow>,
     ) -> Offered<'a> {
         Offered {
             files,
+            design,
             changed,
             stated,
         }
@@ -89,6 +92,12 @@ impl<'a> Offered<'a> {
     #[must_use]
     pub fn files(&self) -> &'a dyn Files {
         self.files
+    }
+
+    /// The design of the merged result, which lacks a node its worker took out.
+    #[must_use]
+    pub fn design(&self) -> &'a Design {
+        self.design
     }
 
     /// What the result changed, each file whole, `None` for a removal.

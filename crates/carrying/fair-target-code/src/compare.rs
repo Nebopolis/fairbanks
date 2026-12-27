@@ -100,7 +100,7 @@ impl Layer for Compare {
         let over = task.over();
         for node in task.facts().compares {
             // A node its worker took out has its answer, and a part with no row of its own is answered with the node it is part of.
-            let Some(part) = over.design().node(*node) else {
+            let Some(part) = offered.design().node(*node) else {
                 continue;
             };
             if part.parent.is_some() && over.node_rows(*node)?.next().is_none() {
@@ -111,7 +111,7 @@ impl Layer for Compare {
             if !answered {
                 out.refuse(
                     CitedText::new()
-                        .cite(over.design().shown(*node).cited())
+                        .cite(offered.design().shown(*node).cited())
                         .text(" has no answer: state with `ties` the row of the code you compared it with, or report a finding on it"),
                 );
             }

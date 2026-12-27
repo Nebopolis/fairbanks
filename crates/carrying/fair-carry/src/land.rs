@@ -17,7 +17,7 @@ use fair_propagate::{CarryRecord, LayerUnit, Row, Rows, Works, kinds};
 use fair_schedule::Plan;
 
 use crate::change::{Change, InSlot, Leaves};
-use crate::designing::RoundCompared;
+use crate::designing::{DesignRun, RoundCompared};
 use crate::error::Carried;
 use crate::job::{Build, Built, LandReason, Leaving, Unbuilt};
 use crate::slot::Slot;
@@ -1170,6 +1170,14 @@ impl StateRead<'_> {
         closed.extend(rows.close(&worker_closes));
         let opened = rows.opened_since(open);
         let mut looks = looked(repository, slot, &landing_tasks)?;
+        if let Some(began) = self.owed().design().and_then(DesignRun::began)
+            && !looks.is_empty()
+        {
+            let was = repository.at(began)?;
+            let was = was.at()?.compared().map_err(trees::unreadable)?;
+            let now = landed.at()?.compared().map_err(trees::unreadable)?;
+            looks.extend(now.compared_again(&was, &looks));
+        }
         if landed.ties()? != tip.ties()? {
             let before = tip.at()?.compared().map_err(trees::unreadable)?;
             let now = landed.at()?.compared().map_err(trees::unreadable)?;
