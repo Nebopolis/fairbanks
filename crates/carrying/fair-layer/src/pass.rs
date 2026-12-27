@@ -217,6 +217,7 @@ const JUDGING_LOOK: &str = "An earlier worker of this run added or changed these
 - Where you can name both, it stays, with both in your summary. A true promise that a caller counts on stays, also where it is long or where the code would be hard to get wrong. Where a line that was there before can say it, say it there.
 - Where what the design said before was false of the code, the correction stays, in the fewest words that are true.
 - Where you cannot name both, take it out: give the node its earlier words again, and remove what nothing else uses then. It forbids nothing new where a definition or another line already settles what it says. How a value prints, how a message reads and when two values compare equal let nobody down, unless what is written is kept and read again later. An item of the code that loses its last node takes the node that carried it before, or a row of role `none` with the reason.
+- Where the check `design` cannot decide the shorter words, keep the words that it decided, and do not look for others.
 Do not look for what else these nodes leave open, add nothing of your own, and change no node that is not in this batch:\n";
 
 /// A node a comparison asks about: why it is due, and the hash of what there is to see of it.
