@@ -328,15 +328,30 @@ fn with_next(held: list[AskedFile], next: AskedFile, room: NonNeg) → list[list
       rules = { how_many_in.one_more_file_adds_its_own, how_many_in.one_file_has_its_own }
     }
 
-fn words_of_a_comparison(files: list[AskedFile]) → LayerWords ∈ LayerWords
+pub enum CompareQuestion = is_it_true | what_does_it_leave_open
 
-fn comparison(stage: StageKey, files: list[AskedFile]) → Batch? = (
+pub fn questions_about(node: NodeKey, compared_before: set[NodeKey]) → set[CompareQuestion] = (
+  match node ∈ compared_before
+  | true → { CompareQuestion.is_it_true }
+  | false → { CompareQuestion.is_it_true, CompareQuestion.what_does_it_leave_open }
+)
+
+fn asked_in(words: LayerWords, node: NodeKey) → set[CompareQuestion] ∈ set[CompareQuestion]
+
+fn words_of_a_comparison(
+  files: list[AskedFile],
+  compared_before: set[NodeKey]
+) → LayerWords ∈ LayerWords where (
+  ∀ one ∈ nodes_of(files) · asked_in(self, one.node) = questions_about(one.node, compared_before)
+)
+
+fn comparison(stage: StageKey, files: list[AskedFile], compared_before: set[NodeKey]) → Batch? = (
   match changed_first(nodes_of(files))
   | [] → none
   | [@first, ...@rest] → Batch {
     stage,
     part = unit_of_seen(first.node, first.seen),
-    text = words_of_a_comparison(files),
+    text = words_of_a_comparison(files, compared_before),
     grant = (
       (each one ∈ files · RepoEntry.file { path = one.file })
       ++ [RepoEntry.file { path = id_table }]
@@ -372,7 +387,10 @@ rule r_work_on_a_design_writes_no_other_design must then (
             ∧ id_table ∉ of_others
             ∧ (
               (∃ one ∈ due · rework(stage, { file }, of_others, one) = batch)
-              ∨ comparison(stage, [AskedFile { file, nodes = due }]) = batch
+              ∨ (
+                ∃ asked ∈ set[NodeKey]
+                · comparison(stage, [AskedFile { file, nodes = due }], asked) = batch
+              )
             )
             ⇒ covered(batch.grant, file) ∧ (∀ other ∈ of_others · ¬ covered(batch.grant, other))
           )

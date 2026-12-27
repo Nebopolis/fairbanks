@@ -766,7 +766,7 @@ pub store.dir rt_dir {{ path = \".demo\" }}\n\
 pub store.file lock_file {{ path = \"claim\", under = rt_dir, holds = text, format = store.format.text }}\n\
 fn greet_impl(x: bool) → bool = x\n\
 record DemoEnv {{ tag: int }}\n  provides DemoApi\n    op greet = greet_impl(input)\n\
-rule r_world must by assumption then ∀ x ∈ bool · greet_impl(x) = x\n"
+rule r_world must then ∀ x ∈ bool · greet_impl(x) = x\n"
             )
         } else {
             format!(

@@ -2,11 +2,9 @@
 //! design. It reads what each crate of a scope exports, the types of those
 //! items, their signatures, the crates each depends on and, where a SCIP
 //! index or the rustc driver's index joins the code's, the calls between
-//! the effects it writes. It writes each as one of three
-//! things: a declaration it extracted, stated as settled; a fact the code
-//! holds and the tool cannot state in a form of its own, written `by
-//! assumption` with its source; or a place the caller fills in, which the
-//! design's `open` read lists.
+//! the effects it writes. It writes each as one of two
+//! things: a declaration or a rule it extracted, stated as settled; or a
+//! place the caller fills in, which the design's `open` read lists.
 //!
 //! It adds to a design and rewrites nothing: an item a row of the ties
 //! table already ties is the design's, and the lift names it where it is.

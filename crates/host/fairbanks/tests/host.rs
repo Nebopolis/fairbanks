@@ -6381,8 +6381,7 @@ fn a_workers_design_check_reads_the_design_and_code_in_its_workspace() {
         "design/root.fair",
         &format!("{ROOT}via deliver.code {{ path = \"../app\" }}\n"),
     );
-    let rule =
-        "# fair\nconst kept_limit: int = 1\nrule kept must by assumption then kept_limit > 0\n";
+    let rule = "# fair\nconst kept_limit: int = 1\nrule kept must then kept_limit > 0\n";
     common::write_design(&dir, "design/kept.fair", rule);
     let id = common::id_of(&dir, "kept");
     let app = common::deliverable_id(&dir);

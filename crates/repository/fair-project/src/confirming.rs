@@ -429,7 +429,7 @@ impl Compared<'_> {
         let still = |node: NodeKey| {
             let looked = (looks.get(&node).copied()).or_else(|| was.table.looked(node))?;
             let before = was.shown(node).filter(|shown| shown.hash() == looked)?;
-            let now = self.shown_as_before((node, &before), node)?;
+            let now = self.shown_as_before((node, &before), &before.texts, node)?;
             let has_let_go = before.texts.len() > now.texts.len() && before.rows == now.rows;
             has_let_go.then(|| (node, now.hash()))
         };
@@ -443,33 +443,49 @@ impl Compared<'_> {
         was: &Compared<'_>,
         looks: &BTreeMap<NodeKey, ShortHash>,
     ) -> BTreeMap<NodeKey, ShortHash> {
+        let shown: Vec<(NodeKey, ShownWithCode)> = (looks.iter())
+            .filter_map(|(node, looked)| Some((*node, was.shown(*node)?, looked)))
+            .filter(|(_, shown, looked)| shown.hash() == **looked)
+            .map(|(node, shown, _)| (node, shown))
+            .collect();
+        let read: BTreeMap<NodeKey, ShortHash> = (shown.iter())
+            .flat_map(|(_, shown)| shown.texts.iter().map(|(at, text)| (*at, *text)))
+            .collect();
         let mut left = looks.clone();
-        for (node, looked) in looks {
-            let Some(before) = was.shown(*node).filter(|shown| shown.hash() == *looked) else {
-                continue;
-            };
+        for (node, before) in &shown {
+            // A part that came from another node says something of this one that nobody read.
+            let read: BTreeMap<NodeKey, ShortHash> = (read.iter())
+                .filter(|(at, _)| was.is_within(**at, *node))
+                .map(|(at, text)| (*at, *text))
+                .collect();
             let judged = (before.texts.keys()).filter(|part| *part == node || self.is_tied(**part));
             left.extend(judged.filter_map(|part| {
-                let now = self.shown_as_before((*node, &before), *part)?;
+                let now = self.shown_as_before((*node, before), &read, *part)?;
                 Some((*part, now.hash()))
             }));
         }
         left
     }
 
-    /// What someone sees who compares `part`, which is `node` or a part of it, with its code, where each text `before` shows of `node` stands in it as it did, and `part` says nothing beside them.
+    /// Whether `at` is `node` or a part of it.
+    fn is_within(&self, at: NodeKey, node: NodeKey) -> bool {
+        let within = |at: &NodeKey| self.nodes.get(at).and_then(|at| at.within);
+        std::iter::successors(Some(at), within).any(|at| at == node)
+    }
+
+    /// What someone sees who compares `part`, which is `node` or a part of it, with its code, where each text `before` shows of `node` stands in it as it did, and `part` says nothing that `read` does not hold.
     fn shown_as_before(
         &self,
         (node, before): (NodeKey, &ShownWithCode),
+        read: &BTreeMap<NodeKey, ShortHash>,
         part: NodeKey,
     ) -> Option<ShownWithCode> {
-        let within = |at: &NodeKey| self.nodes.get(at).and_then(|at| at.within);
         let stands = |(at, text): (&NodeKey, &ShortHash)| {
             (self.nodes.get(at)).is_some_and(|held| held.fingerprint == *text)
-                && std::iter::successors(Some(*at), within).any(|at| at == node)
+                && self.is_within(*at, node)
         };
         let now = self.shown(part)?;
-        let is_known = (now.texts.keys()).all(|at| before.texts.contains_key(at));
+        let is_known = (now.texts.iter()).all(|(at, text)| read.get(at) == Some(text));
         (is_known && before.texts.iter().all(stands)).then_some(now)
     }
 

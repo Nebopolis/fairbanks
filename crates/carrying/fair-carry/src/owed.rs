@@ -318,6 +318,13 @@ impl OwedEdit<'_> {
         q.owe(Origin::Look, Entry::plan(Ask::Design(round)));
     }
 
+    /// Workers of the first work on the design compared `nodes`, or added them.
+    pub(crate) fn design_compared(&mut self, nodes: BTreeSet<NodeKey>) {
+        if let Some(run) = self.queue_mut().designs.front_mut() {
+            run.compared(nodes);
+        }
+    }
+
     /// The first work on the design has nothing more to ask, and what follows it takes its place; its workers did not settle `left`.
     pub(crate) fn design_done(&mut self, left: BTreeMap<NodeKey, ShortHash>) {
         let q = self.queue_mut();

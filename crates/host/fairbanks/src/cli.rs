@@ -424,7 +424,7 @@ pub(crate) enum DesignOp {
         /// The folder to write the copy into, a new or an empty one.
         out: PathBuf,
     },
-    /// Audit formality across a design folder: prose rules, assumptions, open obligations, `tests` tie reasons, and dangling Rust items.
+    /// Audit formality across a design folder: prose rules, facts of the outside, open obligations, `tests` tie reasons, and dangling Rust items.
     Audit {
         /// The project's design folder.
         dir: PathBuf,
