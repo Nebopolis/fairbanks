@@ -294,7 +294,7 @@ fn changed_at(here: TiedParts, at: Spot, there: TiedParts, twin: Spot) → RevIt
     item ≠ none
     ∧ item.source ≠ none
     ∧ is_followable(item.source.kind)
-    ∧ strings.ends_with(at.path.steps, ".rs")
+    ∧ is_rust_source(at.path)
     ∧ (other = none ∨ ¬ is_same_code(item, other))
   ) → item
   | _ → none
@@ -379,14 +379,20 @@ fn failures_in(parts: TiedParts, paths: set[RepoPath]) → set[Failure] = sets.u
 
 fn sources_changed(span: CommitSpan) → set[RepoPath] = (
   each path ∈ sets.set_of(span.changed) ∪ (each rename ∈ sets.set_of(span.renames) · rename.to)
-  where strings.ends_with(path.steps, ".rs")
+  where is_rust_source(path)
   · path
 )
 
 fn sources_touched(span: CommitSpan) → set[RepoPath] = (
   each path ∈ sets.set_of(span.changed) ∪ (each rename ∈ sets.set_of(span.renames) · rename.from)
-  where strings.ends_with(path.steps, ".rs")
+  where is_rust_source(path)
   · path
+)
+
+fn is_rust_source(path: RepoPath) → bool = (
+  strings.ends_with(path.steps, ".rs")
+  ∧ path.steps ≠ ".rs"
+  ∧ ¬ strings.ends_with(path.steps, "/.rs")
 )
 
 section paths_of_a_change
