@@ -125,6 +125,7 @@ fn run(command: Command) -> Result<ExitCode, Error> {
                 }
             }
         }
+        Command::Checks { dir } => list_checks(&dir),
         Command::Attention => {
             let attention = jobs()?.attention(here)?;
             write!(io::stdout().lock(), "{attention}")?;
@@ -303,6 +304,18 @@ fn run_check(
     } else {
         ExitCode::from(code)
     })
+}
+
+/// Prints each check that `check` runs from `dir` by its name, with the command it runs after a tab.
+fn list_checks(dir: &Path) -> Result<bool, Error> {
+    let mut out = io::stdout().lock();
+    for ask in jobs()?.checks(dir)? {
+        match ask.command() {
+            Some(command) => writeln!(out, "{}\t{command}", ask.check())?,
+            None => writeln!(out, "{}", ask.check())?,
+        }
+    }
+    Ok(true)
 }
 
 /// Lists the current repository's orphaned jobs, or removes one.

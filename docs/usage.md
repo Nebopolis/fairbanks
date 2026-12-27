@@ -6,7 +6,8 @@
 
 | Command | What it does | What it changes |
 |---|---|---|
-| `fairbanks check [OPTIONS] <NAME> [WORDS]...` | Runs the design check, or a check the project declares. | Nothing in your files |
+| `fairbanks check [OPTIONS] <NAME> [WORDS]...` | Runs the design check, or another check in the list `fairbanks checks` gives. | Nothing in your files |
+| `fairbanks checks [-C DIR]` | Lists the checks that `fairbanks check` runs by name. | Nothing |
 | `fairbanks design <OP> <DIR> ...` | Formats, reads, checks or edits a design folder. | Design files, for `fmt`, the tie ops and the edits |
 | `fairbanks lift [OPTIONS] <DESIGN> <WHAT>` | Lifts Rust code into a design folder. | Design files |
 | `fairbanks merge setup [DIR]` | Has git [merge a design's tables by row](#merge-two-branches). | The repository's git config |
@@ -68,6 +69,12 @@ deliver.check test { program = "cargo", args = ["test"] }
 ```
 
 Run it with `fairbanks check test`. Words after the name are added to its command, before any `--`. Use them to run less of it, as in `fairbanks check test --test host`.
+
+### List the checks
+
+`fairbanks checks` lists the name of each check, then a tab and the command it runs. Besides `design` and the checks a project declares, the list holds a docs check and a doctest check of each Cargo package the design ships, such as `cargo_doc_zhes04n6`. The docs check builds the pages of that package alone. It fails on a warning, and on a link in the docs that leads nowhere.
+
+A host runs every check in the list before its job settles. Run them in your CI too, so that a host never starts work on a fault that `main` already has.
 
 ### Check options
 
