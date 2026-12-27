@@ -11,7 +11,7 @@ use fair_form::{Format, Print};
 use fair_git::MergeDriver;
 use fair_lang::{IdsMerged, IdsTable};
 use fair_os::{Disk, WholeFile as _};
-use fair_ties::{ConfirmedTable, TiesMerged, TiesTable};
+use fair_ties::{ConfirmedTable, Tie, TiesMerged, TiesTable};
 
 use crate::confirming::{confirmed_path, counted};
 use crate::error::GitResult as _;
@@ -162,15 +162,12 @@ fn merged_ties(
         TiesMerged::Same => of.write(ours, TableMerge::Settled, &[]),
         TiesMerged::Rows(table) => of.write(&table, TableMerge::Settled, &[]),
         TiesMerged::Met(meeting) => {
-            let rows = meeting.rows().to_string();
-            // An edit prints each row it writes behind a `+` and each it removes behind a `-`.
-            let met = rows.lines().map(|row| match row.strip_prefix('-') {
-                Some(row) => format!("the sides changed a tie apart: theirs removed {row}"),
-                None => format!(
-                    "the sides changed a tie apart: theirs wrote {}",
-                    row.trim_start_matches('+')
-                ),
-            });
+            let rows = meeting.rows();
+            let said = |did: &str, tie: &Tie| {
+                format!("the sides changed a tie apart: theirs {did} {}", tie.word())
+            };
+            let removed = rows.removed().map(|tie| said("removed", tie));
+            let met = removed.chain(rows.written().map(|tie| said("wrote", tie)));
             let marked = meeting.marked(None, None);
             of.write(&marked, TableMerge::Met, &shown(met.collect()))
         }
