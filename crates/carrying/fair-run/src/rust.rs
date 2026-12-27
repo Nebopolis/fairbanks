@@ -1,16 +1,17 @@
 //! Rust's tools for declared checks: cargo's target directory every cargo check of a repository shares, and which checks build in it.
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use fair_os::{Disk, FileLock, WholeFile as _};
 use serde::{Deserialize, Serialize};
 
 use crate::RunError;
+use crate::checks::find_workspace_cargo_lock;
 use crate::line::{Ahead, Asks, Held};
-use crate::pool::Staged;
-use fair_base::TreeId;
+use crate::pool::{Staged, file_digest};
+use fair_base::{Digest, TreeId};
 use fair_project::Worktree;
 
 /// Extracts the first Cargo subcommand.
@@ -62,9 +63,11 @@ pub(crate) fn deferred_doc_rustflags() -> String {
         .join(" ")
 }
 
-/// The folder of the shared target that holds a build folder for each workspace of the repository, at the workspace's path in the checkout.
+/// The folder of the shared target that holds a folder for each lockfile, with a build folder for each workspace of the repository, at the workspace's path in the checkout. Cargo keeps what it built of an older dependency beside the new and never removes it, so the builds of each lockfile stand apart.
 const WORKSPACES: &str = "fair-builds/workspaces";
-/// The folder of the shared target that holds, at each slot checkout's own full path, a link to [`WORKSPACES`].
+/// The file of a lockfile's folder whose time says when a build last used it.
+const USED: &str = "used";
+/// The folder of the shared target that holds, at each slot checkout's own full path, a link to its lockfile's folder of [`WORKSPACES`].
 const SLOTS: &str = "fair-builds/slots";
 /// The shared target's log of the builds made in it, which is also its lock.
 const LOG: &str = "fair-built";
@@ -131,19 +134,29 @@ pub(crate) fn build_in(command: &mut Command, target: &Path) {
         .env("CARGO_BUILD_BUILD_DIR", build_dir);
 }
 
-/// Links the slot checkout `checkout` to the build folders that every slot shares in `target`.
-fn link_slot(target: &Path, checkout: &Path) -> Result<(), RunError> {
+/// The folder of `target` that holds the builds of the lockfile of `checkout`.
+fn builds_of(target: &Path, checkout: &Path) -> Result<PathBuf, RunError> {
+    let lock = find_workspace_cargo_lock(checkout).map(|lock| file_digest(&lock));
+    let lock = lock.transpose()?.unwrap_or_else(|| Digest::of(&[]));
+    Ok(target.join(WORKSPACES).join(lock.to_string()))
+}
+
+/// Links the slot checkout `checkout` to `builds`, the folder of its lockfile in `target`, which every slot of that lockfile shares, and notes that a build uses it now.
+fn link_slot(target: &Path, checkout: &Path, builds: &Path) -> Result<(), RunError> {
+    Disk::make_dir(builds)?;
+    (builds.join(USED).as_path()).copy_whole(&mut std::io::empty())?;
     let real = Disk::real(checkout);
     let link = (target.join(SLOTS)).join(real.strip_prefix("/").unwrap_or(&real));
-    if Disk::facts(&link)?.is_some() {
-        return Ok(());
+    if let Some(facts) = Disk::facts(&link)? {
+        if facts.target() == Some(builds) {
+            return Ok(());
+        }
+        Disk::remove_file(&link)?;
     }
-    let workspaces = target.join(WORKSPACES);
-    Disk::make_dir(&workspaces)?;
     if let Some(parent) = link.parent() {
         Disk::make_dir(parent)?;
     }
-    Ok(Disk::link(&link, &workspaces)?)
+    Ok(Disk::link(&link, builds)?)
 }
 
 /// What a build finds ahead of it in the shared target at `target`.
@@ -151,7 +164,7 @@ pub(crate) fn ahead(target: &Path) -> Ahead {
     Ahead::read(target, &target.join(LOG))
 }
 
-/// Takes the shared target at `target` for a build of the slot checkout `checkout`, staged as `staged` from a checkout of `worktree`'s repository: waits in its line as `asks` says, empties a target grown past `cap` every few builds, and stamps as just written each file of the checkout that differs from a tree built since the checkout's own last build, every file when the log does not reach back to that build, so cargo never takes another checkout's build of a path package for this one's. The checkout is linked to the build folders the slots share.
+/// Takes the shared target at `target` for a build of the slot checkout `checkout`, staged as `staged` from a checkout of `worktree`'s repository: waits in its line as `asks` says, trims a target grown past `cap` every few builds, and stamps as just written each file of the checkout that differs from a tree built since the checkout's own last build, every file when the log does not reach back to that build, so cargo never takes another checkout's build of a path package for this one's. The checkout is linked to the build folders the slots of its lockfile share.
 pub(crate) fn take(
     target: &Path,
     checkout: &Path,
@@ -164,10 +177,10 @@ pub(crate) fn take(
     let held = Held::wait(target, &target.join(LOG), asks)?;
     let mut log = Log::read(held.lock());
     held.builds(log.next);
+    let builds = builds_of(target, checkout)?;
     if log.unmeasured >= MEASURED_EVERY {
         log.unmeasured = 0;
-        if size(target)? > cap {
-            empty(target)?;
+        if trim(target, &builds, cap)? {
             log.builds.clear();
         }
     }
@@ -175,7 +188,7 @@ pub(crate) fn take(
     if Disk::facts(&tag)?.is_none() {
         tag.as_path().copy_whole(&mut CACHE_TAG_TEXT.as_bytes())?;
     }
-    link_slot(target, checkout)?;
+    link_slot(target, checkout, &builds)?;
     let record = checkout.with_extension("built");
     let last = record.as_path().read_record::<u64>().ok().flatten();
     match log.since(last) {
@@ -217,6 +230,30 @@ fn size(dir: &Path) -> Result<u64, RunError> {
     Ok(total)
 }
 
+/// Where `target` holds more than `cap` bytes, removes the folders of other lockfiles than that of `builds`, the longest unused first, until it holds no more, and all it holds where that is not enough. Whether it removed all.
+fn trim(target: &Path, builds: &Path, cap: u64) -> Result<bool, RunError> {
+    let mut left = size(target)?;
+    let mut others = Vec::new();
+    for entry in Disk::list(&target.join(WORKSPACES))?.unwrap_or_default() {
+        if entry.path() != builds {
+            let used = Disk::facts(&entry.path().join(USED))?.map(|facts| facts.modified());
+            others.push((used, entry.path().to_path_buf()));
+        }
+    }
+    others.sort();
+    for (_, folder) in others {
+        if left <= cap {
+            break;
+        }
+        left = left.saturating_sub(size(&folder)?);
+        Disk::remove_dir(&folder)?;
+    }
+    if left > cap {
+        empty(target)?;
+    }
+    Ok(left > cap)
+}
+
 /// Empties the target `dir`, keeping its log.
 fn empty(dir: &Path) -> Result<(), RunError> {
     for entry in Disk::list(dir)?.unwrap_or_default() {
@@ -247,9 +284,12 @@ fn stamp(dir: &Path) -> Result<(), RunError> {
 
 #[cfg(test)]
 mod tests {
-    use fair_os::{Disk, Scratch};
+    use std::path::PathBuf;
 
-    use super::{SLOTS, WORKSPACES, builds, empty, is_clippy, link_slot};
+    use fair_form::Whole;
+    use fair_os::{Disk, Scratch, WholeFile as _};
+
+    use super::{SLOTS, WORKSPACES, builds, builds_of, empty, is_clippy, link_slot, size, trim};
 
     fn args(words: &[&str]) -> Vec<String> {
         words.iter().map(|word| (*word).to_owned()).collect()
@@ -273,21 +313,60 @@ mod tests {
         assert!(!is_clippy("sh", &args(&["clippy"])));
     }
 
+    /// The folder the checkout `slot` of `scratch` builds in once its lockfile holds `lock`.
+    fn linked(scratch: &Scratch, slot: &str, lock: &str) -> PathBuf {
+        let (target, checkout) = (scratch.path().join("target"), scratch.path().join(slot));
+        Disk::make_dir(&checkout).unwrap();
+        let lockfile = checkout.join("Cargo.lock");
+        lockfile.write_whole(&Whole(lock.to_owned())).unwrap();
+        let builds = builds_of(&target, &checkout).unwrap();
+        link_slot(&target, &checkout, &builds).unwrap();
+        let at = Disk::real(&checkout);
+        let linked = Disk::real(&target.join(SLOTS).join(at.strip_prefix("/").unwrap()));
+        assert_eq!(linked, Disk::real(&builds));
+        assert_eq!(builds.parent(), Some(&*target.join(WORKSPACES)));
+        builds
+    }
+
     #[test]
-    fn slots_share_a_workspaces_build_folder_and_an_emptied_target_is_linked_again() {
+    fn slots_of_one_lockfile_share_its_build_folder_and_an_emptied_target_is_linked_again() {
+        let scratch = Scratch::new().unwrap();
+        let first = linked(&scratch, "0", "a 1");
+        assert_eq!(linked(&scratch, "1", "a 1"), first);
+        assert_ne!(linked(&scratch, "1", "a 2"), first);
+        assert_eq!(linked(&scratch, "1", "a 1"), first);
+        empty(&scratch.path().join("target")).unwrap();
+        assert_eq!(linked(&scratch, "0", "a 1"), first);
+    }
+
+    /// A target past its bound loses the builds of the lockfile longest unused, and those in use only when nothing else is left.
+    #[test]
+    fn a_target_past_its_bound_keeps_the_builds_in_use() {
         let scratch = Scratch::new().unwrap();
         let target = scratch.path().join("target");
-        let real = |slot: &str| {
-            let checkout = scratch.path().join(slot);
-            Disk::make_dir(&checkout).unwrap();
-            link_slot(&target, &checkout).unwrap();
-            let at = Disk::real(&checkout);
-            Disk::real(&target.join(SLOTS).join(at.strip_prefix("/").unwrap()))
+        let built = |lock: &str| {
+            let folder = linked(&scratch, "0", lock);
+            let of = folder.join("built");
+            of.write_whole(&Whole("x".repeat(1000))).unwrap();
+            // A later use has a later time.
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            folder
         };
-        let shared = || Disk::real(&target).join(WORKSPACES);
-        assert_eq!(real("0"), shared());
-        assert_eq!(real("1"), shared());
-        empty(&target).unwrap();
-        assert_eq!(real("0"), shared());
+        let [old, older, now] = [built("a 1"), built("a 2"), built("a 3")];
+        linked(&scratch, "0", "a 1");
+        assert!(
+            !trim(&target, &now, 3500).unwrap(),
+            "it is within its bound"
+        );
+        assert_eq!(size(&target).unwrap(), 3000);
+        assert!(!trim(&target, &now, 2500).unwrap());
+        assert_eq!(
+            [&old, &older, &now].map(|at| Disk::is_folder(at)),
+            [true, false, true]
+        );
+        assert!(!trim(&target, &now, 1500).unwrap());
+        assert_eq!([&old, &now].map(|at| Disk::is_folder(at)), [false, true]);
+        assert!(trim(&target, &now, 500).unwrap(), "nothing else is left");
+        assert_eq!(size(&target).unwrap(), 0);
     }
 }

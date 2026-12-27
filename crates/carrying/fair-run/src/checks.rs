@@ -1650,7 +1650,7 @@ pub(crate) fn seed_cargo_lock(
 
 /// Finds a workspace `Cargo.lock` in `dir`, preferring the root lockfile and otherwise picking
 /// the largest `Cargo.lock` within two directory levels under `dir`.
-fn find_workspace_cargo_lock(dir: &Path) -> Option<PathBuf> {
+pub(crate) fn find_workspace_cargo_lock(dir: &Path) -> Option<PathBuf> {
     let root = dir.join("Cargo.lock");
     if Disk::is_file(&root) {
         return Some(root);
