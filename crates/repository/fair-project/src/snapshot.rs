@@ -313,7 +313,7 @@ impl<'r> Snapshot<'r> {
         Ok(Snapshot::of(self.reader, tree.git()?))
     }
 
-    /// Whether this tree is `was` but for the files the host keeps in the shared folder. Nothing else that git holds in the two differs, a submodule's link or a path no [`RepoPath`] spells included.
+    /// Whether this tree is `was` but for the files the host keeps in the shared folder. Nothing else that git holds in the two differs, a submodule's link or a path no `RepoPath` spells included.
     ///
     /// # Errors
     /// When git fails.
