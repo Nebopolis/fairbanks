@@ -299,6 +299,20 @@ impl<'r> Snapshot<'r> {
         self.reader.git.diff(from.tree(), self.tree()).git()
     }
 
+    /// These files as a check of the project finds them: without the design folder where the settings say that no check reads it.
+    ///
+    /// # Errors
+    /// When git fails, or the settings do not read.
+    pub fn for_checks(&self) -> Result<Snapshot<'r>, ProjectError> {
+        let mut removed = Diff::new();
+        if !self.settings()?.checks_read_design {
+            let design = self.paths(&fair_base::KeptFolder::Design.dir())?;
+            removed.extend(design.into_iter().map(|path| (path, None)));
+        }
+        let tree = self.reader.git.write_tree(Some(self.tree()), &removed);
+        Ok(Snapshot::of(self.reader, tree.git()?))
+    }
+
     /// Whether this tree is `was` but for the files the host keeps in the shared folder. Nothing else that git holds in the two differs, a submodule's link or a path no [`RepoPath`] spells included.
     ///
     /// # Errors

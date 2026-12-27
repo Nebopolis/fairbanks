@@ -500,7 +500,7 @@ impl Checks {
         (self.shared.queue.lock()).unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Starts `ask` for `asker` and returns at once: `hear` hears its result once. For the design check, the memo's run of that exact tree and commit answers it at once, narrowed to the ask's scope; any other ask hears on the thread that runs it, and an ask of a run already under way that nobody stopped joins it, a scoped ask of the design check included. A declared check that passed on a commit's own tree answers for a later commit, and takes no slot, while nothing changed since but what the host keeps in the shared folder. Each result goes to its hearer, which gives it to what it is evidence for.
+    /// Starts `ask` for `asker` and returns at once: `hear` hears its result once. For the design check, the memo's run of that exact tree and commit answers it at once, narrowed to the ask's scope; any other ask hears on the thread that runs it, and an ask of a run already under way that nobody stopped joins it, a scoped ask of the design check included. A declared check that passed on a commit's own tree answers for a later commit, and takes no slot, while nothing it finds changed since but what the host keeps in the shared folder. Each result goes to its hearer, which gives it to what it is evidence for.
     pub fn start(&self, ask: &CheckAsk, asker: RunNumber, hear: Hear) {
         let unheard = CheckResult::none_for(ask, NoVerdict::Unheard, None);
         let hear = hear.bound(unheard);
@@ -634,7 +634,7 @@ impl Checks {
         self.ended(key, serial, &ran);
     }
 
-    /// What the declared check `key` gave when it last passed on a commit's own tree, as the answer to `ask`, whose place in the line it gives up: none where `ask` is of no such tree, the pool stops, or the two trees differ in more than the files the host keeps in the shared folder. The commits themselves are not compared.
+    /// What the declared check `key` gave when it last passed on a commit's own tree, as the answer to `ask`, whose place in the line it gives up: none where `ask` is of no such tree, the pool stops, or what a check finds of the two trees differs in more than the files the host keeps in the shared folder. The commits themselves are not compared.
     fn passed_before(&self, key: &Key, serial: u64, ask: &CheckAsk) -> Option<CheckResult> {
         if !ask.on.own() || self.shared.pool_stop.stopped() {
             return None;
@@ -643,12 +643,9 @@ impl Checks {
             .get(&(key.check.clone(), key.target.clone()))
             .filter(|passed| passed.included == key.included)
             .cloned()?;
-        let repository = &self.shared.repository;
-        let now = repository.at_tree(&key.tree);
-        if !now
-            .is_same_beside_shared(&repository.at_tree(&passed.tree))
-            .ok()?
-        {
+        let found = |tree| self.shared.repository.at_tree(tree).for_checks();
+        let (now, then) = (found(&key.tree).ok()?, found(&passed.tree).ok()?);
+        if !now.is_same_beside_shared(&then).ok()? {
             return None;
         }
         self.queue().line.retain(|place| *place != serial);
@@ -1065,7 +1062,7 @@ impl Checks {
         }
     }
 
-    /// Runs `then` in a free slot staged to the tree of `ask`, with the slot's directory, its number, this run's stop, and the shared target when `builds`; the result `then` gives, or that the check was stopped or its slot did not set up.
+    /// Runs `then` in a free slot staged to the tree of `ask`, for a declared check as [`Snapshot::for_checks`](fair_project::Snapshot::for_checks) gives it, with the slot's directory, its number, this run's stop, and the shared target when `builds`; the result `then` gives, or that the check was stopped or its slot did not set up.
     fn in_slot(
         &self,
         key: &Key,
@@ -1104,11 +1101,16 @@ impl Checks {
         let set_up = || {
             let worktree = shared.repository.worktree(ask.on.dir())?;
             let job = shared.repository.checkout();
+            let whole = shared.repository.at_tree(ask.on.tree());
+            let found = match &ask.asked {
+                Asked::Declared { .. } => whole.for_checks()?,
+                Asked::Design { .. } | Asked::Run { .. } => whole,
+            };
             let staged = shared.pool.stage(
                 &dir,
                 &worktree,
                 (&job, ask.on.ephemeral()),
-                &shared.repository.at_tree(ask.on.tree()),
+                &found,
                 ask.on.head(),
             )?;
             builds
@@ -2850,6 +2852,62 @@ mod tests {
         let staged = ["update-index", "--add", "--cacheinfo", link.as_str()];
         git_in(scratch.path(), &staged);
         git_in(scratch.path(), &["commit", "--quiet", "-m", "Link"]);
+        job.ask(4, "x");
+        assert_eq!(job.starts(), "x");
+        assert!(job.hears("x").outcome().passed());
+    }
+
+    /// A project whose settings say that no check reads the design: a check finds no design folder, and what passed stands after a change of the design.
+    #[test]
+    fn a_change_of_the_design_runs_no_check_again_where_none_reads_it() {
+        let checks = "# fair 1.0\ndeliver.check x { program = \"plain\", args = [\"x\"] }\ndeliver.check bare { program = \"sh\", args = [\"-c\", \"test -e src/lib.rs && test ! -e design\"] }\n";
+        let (scratch, repo, _) =
+            git_repo(&[("design/project.fair", checks), ("src/lib.rs", "written\n")]);
+        let commit = |path: &str, text: &str| {
+            let file = scratch.path().join(path);
+            Disk::make_dir(file.parent().unwrap()).unwrap();
+            file.write_whole(&Whole(text.to_owned())).unwrap();
+            git_in(scratch.path(), &["add", "--all"]);
+            git_in(scratch.path(), &["commit", "--quiet", "-m", "Write"]);
+        };
+        let bare = |repo: &Repository| {
+            let in_use = Arc::new(InUse::new(Vec::new(), Vec::new(), &[], &[]).unwrap());
+            let checks = Checks::of(
+                DesignCheck::over(in_use),
+                repo,
+                CheckLimits::default(),
+                Arc::new(Processes),
+            );
+            let on = CheckOn::commit(repo, &repo.head().unwrap()).unwrap();
+            let ask = on.ask(CheckCall::read("bare", Vec::new()).unwrap());
+            let (tell, heard) = mpsc::channel();
+            let hear = Hear::new(move |result| {
+                let _ = tell.send(result);
+            });
+            checks.start(&ask.unwrap(), RunNumber::from(1), hear);
+            heard.recv_timeout(Duration::from_secs(20)).unwrap()
+        };
+        let mut job = Job::of(repo);
+        job.release.remove("x");
+        job.ask(1, "x");
+        assert_eq!(job.starts(), "x");
+        assert!(job.hears("x").outcome().passed());
+        assert!(bare(&job.repo).outcome().failed(), "it finds the design");
+
+        // The checks that passed while they could read the design answer for nothing now.
+        commit("design/meta/settings.toml", "checks_read_design = false\n");
+        job.ask(2, "x");
+        assert_eq!(job.starts(), "x");
+        assert!(job.hears("x").outcome().passed());
+        assert!(bare(&job.repo).outcome().passed(), "it finds no design");
+
+        commit("design/more.fair", "# fair\nconst a: int = 1\n");
+        let ask = job.of_name("x");
+        job.ask(3, "x");
+        assert!(job.hears("x").answers(&ask), "it answers for the new tree");
+        assert!(job.started.try_recv().is_err(), "no program ran");
+
+        commit("src/lib.rs", "changed\n");
         job.ask(4, "x");
         assert_eq!(job.starts(), "x");
         assert!(job.hears("x").outcome().passed());

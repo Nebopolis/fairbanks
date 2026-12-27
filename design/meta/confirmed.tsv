@@ -214,7 +214,9 @@
 
 09cerqnt	mcc138rk:src/plan.rs	ConsolidatorCluster	d37a0a72
 
-09hfbttz	860n9f0w:src/checks.rs	tests::a_check_that_passed_runs_again_only_once_a_file_a_program_may_read_changed	3f96ac13
+09hfbttz	860n9f0w:src/checks.rs	tests::a_change_of_the_design_runs_no_check_again_where_none_reads_it	b7366521
+
+09hfbttz	860n9f0w:src/checks.rs	tests::a_check_that_passed_runs_again_only_once_a_file_a_program_may_read_changed	469acacb
 
 09vwkjhr	zhes04n6:src/read.rs	Facts::own_settings	f85d3dca
 
@@ -6822,7 +6824,7 @@
 
 9jpd7khf	860n9f0w:src/checks.rs	Checks::free_slot	9e648284
 
-9jpd7khf	860n9f0w:src/checks.rs	Checks::in_slot	62cfc3e2
+9jpd7khf	860n9f0w:src/checks.rs	Checks::in_slot	ffb02e51
 
 9jpd7khf	860n9f0w:src/checks.rs	Checks::run	0a99bcb5
 
@@ -11118,6 +11120,8 @@ fc6vn9xx	jyb6kyhk:src/rows.rs	Rows::recheck	2c93f286
 
 fc8sm8kp	mcc138rk:src/plan.rs	Plan::by_holder	f4f8e478
 
+fc9bwj67	zhes04n6:src/snapshot.rs	Snapshot::for_checks	39f599e8
+
 fckdvbys	069ydpwm:src/reader/items.rs	Fingerprint::hash	6b67a430
 
 fckdvbys	069ydpwm:src/reader/items.rs	Fingerprint::hash::<StackBuf as fmt::Write>::write_str	755e81fb
@@ -11758,7 +11762,7 @@ gdvad3jk	kp9zvjnd:src/writer.rs	Writer::refuse	99a19819
 
 gex43jf1	waqsy26z:src/lib.rs	ArgPlace::exact	b6f9d20f
 
-gex4wkdq	860n9f0w:src/checks.rs	Checks::passed_before	092cbb07
+gex4wkdq	860n9f0w:src/checks.rs	Checks::passed_before	95ef52d2
 
 gf36r3d2	069ydpwm:src/manifest.rs	Manifest::replaces	4204d395
 
@@ -13052,7 +13056,7 @@ jk7axekp	2j0w16be:src/host/mod.rs	room_of	43177c8d
 
 jkweqefz	860n9f0w:src/check.rs	CheckResult::on	43c4ead0
 
-jkweqefz	860n9f0w:src/checks.rs	Checks::passed_before	092cbb07
+jkweqefz	860n9f0w:src/checks.rs	Checks::passed_before	95ef52d2
 
 jm1vy1rx	tnxt17yg:src/layer.rs	Layer::decides	54091d64
 
@@ -15882,11 +15886,11 @@ q33k4z7f	tr36305j:src/tile.rs	Cut::into_parts	48ac6a7d
 
 q3bp514s	8jcq4knb:src/context.rs	CandidateTier	a2691433
 
-q3prwrsb	zhes04n6:src/lib.rs	Settings	e3c81b6b
+q3prwrsb	zhes04n6:src/lib.rs	Settings	b4a2c461
 
-q3prwrsb	zhes04n6:src/settings.rs	File	d72b0566
+q3prwrsb	zhes04n6:src/settings.rs	File	c5e7c330
 
-q3prwrsb	zhes04n6:src/settings.rs	Settings::read	4229bbc3
+q3prwrsb	zhes04n6:src/settings.rs	Settings::read	f46f7273
 
 q3tt6z4j	zhes04n6:src/journal.rs	Writer::run_land	3747afb9
 
@@ -17614,6 +17618,8 @@ sfz8yn6y	8jcq4knb:src/hygiene.rs	missing_lints	6020b81b
 
 sfz9hn7h	tnxt17yg:src/writing.rs	AfterLanding	9ddbfb94
 
+sg0avdq4	zhes04n6:src/snapshot.rs	Snapshot::for_checks	39f599e8
+
 sg45bsyg	860n9f0w:src/rust.rs	cargo_subcommand	718d203c
 
 sg45bsyg	860n9f0w:src/rust.rs	tests::cargo_subcommand_skips_value_taking_global_flags_and_toolchains	08f69b29
@@ -18369,6 +18375,8 @@ tvmhsjk7	fyqyefp0:src/error.rs	<Error as From<fair_carry::ReportRefused>>::from	
 tvmhsjk7	fyqyefp0:src/error.rs	<Error as From<fair_carry::StateFound>>::from	e53844cd
 
 tvmhsjk7	fyqyefp0:src/error.rs	CallRefused	2bdb249b
+
+tw01qkce	zhes04n6:src/snapshot.rs	Snapshot::for_checks	39f599e8
 
 tw70s5p9	2j0w16be:src/ids.rs	Who::returns	321e2915
 
@@ -22612,6 +22620,8 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 09cerqnt	1b465208
 
+09hfbttz	71e783a4
+
 09vwkjhr	72732ce5
 
 09w7b274	c30cb52e
@@ -24506,7 +24516,7 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 9jjjxes6	8334a6cb
 
-9jpd7khf	3ef3dcd7
+9jpd7khf	b62b6647
 
 9m3h9q2c	f6caf0d4
 
@@ -25666,6 +25676,8 @@ fc6vn9xx	42ecb876
 
 fc8sm8kp	5196c357
 
+fc9bwj67	e512a255
+
 fckdvbys	c8edde7a
 
 fcz65jha	c01d2fb2
@@ -25862,7 +25874,7 @@ gema6acz	8d174e8f
 
 gex43jf1	1361cb77
 
-gex4wkdq	c6088018
+gex4wkdq	4c180718
 
 gf36r3d2	141e6767
 
@@ -26258,7 +26270,7 @@ jjkhbbcv	3193a891
 
 jk33vazx	7c99b04a
 
-jkweqefz	8ea17006
+jkweqefz	f5d6a7be
 
 jmzy5zp1	03dd1051
 
@@ -27184,7 +27196,7 @@ q3bp514s	d8d72301
 
 q3f3gjvk	f65a055a
 
-q3prwrsb	39dbd865
+q3prwrsb	43530bbf
 
 q3tt6z4j	710a34a6
 
@@ -27664,6 +27676,8 @@ sfyzfp5b	37e0acf1
 
 sfz8yn6y	cc3d08aa
 
+sg0avdq4	7fe82dae
+
 sg536dmt	10d1de57
 
 sgcs97xw	a07af2d7
@@ -27913,6 +27927,8 @@ ttgybbz0	a5aec1d0
 ttq0wxde	2f7ae32a
 
 ttwnd0p4	49903f30
+
+tw01qkce	426726a9
 
 twkqwvcv	9ad954b3
 
