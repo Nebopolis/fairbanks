@@ -683,6 +683,13 @@ fn a_comparison_ends_where_a_part_moves_to_another_node() {
     assert!(was.settles(next));
     let kept = now.still_compared(&was, &std::collections::BTreeMap::new());
     assert!(!kept.contains_key(&next), "{kept:?}");
+
+    // Nor does it stand where one worker compared both nodes and moved the rule.
+    let looks = [next, story.node("twice")].map(|node| (node, was.seen(node).unwrap()));
+    let left = now.left_by(&was, &looks.into());
+    for (node, _) in looks {
+        assert_ne!(left.get(&node).copied(), now.seen(node));
+    }
 }
 
 #[test]

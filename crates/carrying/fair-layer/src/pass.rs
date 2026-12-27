@@ -166,10 +166,11 @@ pub struct AskedBefore {
     pub spent: BTreeSet<NodeKey>,
 }
 
-/// What a comparison asks of the nodes no worker of its run compared.
-const FIRST_LOOK: &str = "Compare each of these nodes with its code:\n";
+/// What a comparison asks of the nodes no worker of its run compared or added.
+const FIRST_LOOK: &str =
+    "Compare each of these nodes with its code, and look for what it leaves open:\n";
 
-/// What a comparison asks of the nodes an earlier worker of its run compared. That worker looked for what they leave open, and were each one after it to look again, the run would end only once somebody finds nothing to add.
+/// What a comparison asks of the nodes an earlier worker of its run compared or added. That worker looked for what they leave open, and were each one after it to look again, the run would end only once somebody finds nothing to add.
 const SECOND_LOOK: &str = "An earlier worker compared these nodes or added them, and what there is to see of them changed as it did or since. Say of each only whether what it states now is true of its code, and correct one only where it states something false. Do not look again for what they leave open, and change no node that is not in this batch:\n";
 
 /// A node a comparison asks about: why it is due, and the hash of what there is to see of it.

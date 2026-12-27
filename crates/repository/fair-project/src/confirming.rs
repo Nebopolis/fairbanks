@@ -453,6 +453,11 @@ impl Compared<'_> {
             .collect();
         let mut left = looks.clone();
         for (node, before) in &shown {
+            // A part that came from another node says something of this one that nobody read.
+            let read: BTreeMap<NodeKey, ShortHash> = (read.iter())
+                .filter(|(at, _)| was.is_within(**at, *node))
+                .map(|(at, text)| (*at, *text))
+                .collect();
             let judged = (before.texts.keys()).filter(|part| *part == node || self.is_tied(**part));
             left.extend(judged.filter_map(|part| {
                 let now = self.shown_as_before((*node, before), &read, *part)?;
@@ -462,6 +467,12 @@ impl Compared<'_> {
         left
     }
 
+    /// Whether `at` is `node` or a part of it.
+    fn is_within(&self, at: NodeKey, node: NodeKey) -> bool {
+        let within = |at: &NodeKey| self.nodes.get(at).and_then(|at| at.within);
+        std::iter::successors(Some(at), within).any(|at| at == node)
+    }
+
     /// What someone sees who compares `part`, which is `node` or a part of it, with its code, where each text `before` shows of `node` stands in it as it did, and `part` says nothing that `read` does not hold.
     fn shown_as_before(
         &self,
@@ -469,10 +480,9 @@ impl Compared<'_> {
         read: &BTreeMap<NodeKey, ShortHash>,
         part: NodeKey,
     ) -> Option<ShownWithCode> {
-        let within = |at: &NodeKey| self.nodes.get(at).and_then(|at| at.within);
         let stands = |(at, text): (&NodeKey, &ShortHash)| {
             (self.nodes.get(at)).is_some_and(|held| held.fingerprint == *text)
-                && std::iter::successors(Some(*at), within).any(|at| at == node)
+                && self.is_within(*at, node)
         };
         let now = self.shown(part)?;
         let is_known = (now.texts.iter()).all(|(at, text)| read.get(at) == Some(text));

@@ -50,10 +50,12 @@ fn asked_after(times: NonNeg, end: RoundEnd) → NonNeg = (
   match end | RoundEnd.branch_moved → times | _ → times + 1
 )
 
-record RoundCompared { asked: set[NodeKey], added: set[NodeKey] }
+record RoundCompared { by_accepted: set[NodeKey], added: set[NodeKey] }
 
 fn compared_after(run: DesignRun, round: RoundCompared, end: RoundEnd) → set[NodeKey] = (
-  match end | RoundEnd.accepted_some → run.compared ∪ round.asked ∪ round.added | _ → run.compared
+  match end
+  | RoundEnd.accepted_some → run.compared ∪ round.by_accepted ∪ round.added
+  | _ → run.compared
 )
 
 rule r_a_run_looks_for_what_a_node_leaves_open_until_a_worker_compared_it must then (
@@ -67,7 +69,10 @@ rule r_a_run_looks_for_what_a_node_leaves_open_until_a_worker_compared_it must t
         · (
           CompareQuestion.what_does_it_leave_open
           ∈ questions_about(node, compared_after(run, round, end))
-          ⇔ node ∉ run.compared ∧ (end ≠ RoundEnd.accepted_some ∨ node ∉ round.asked ∪ round.added)
+          ⇔ (
+            node ∉ run.compared
+            ∧ (end ≠ RoundEnd.accepted_some ∨ node ∉ round.by_accepted ∪ round.added)
+          )
         )
       )
     )
