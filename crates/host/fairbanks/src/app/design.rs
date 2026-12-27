@@ -285,16 +285,21 @@ pub(crate) fn audit(
             }
         }
     }
-    if !summary.open_rules.is_empty() {
-        writeln!(out, "\nrules not shown:")?;
-        for rule in &summary.open_rules {
-            writeln!(out, "  - {rule}")?;
-        }
-    }
-    if !summary.assumptions.is_empty() {
-        writeln!(out, "\nfacts of the outside:")?;
-        for r in &summary.assumptions {
-            writeln!(out, "  - {r}")?;
+    let open_rules = summary.open_rules.iter().map(ToString::to_string);
+    let functions = design.ledger().unanswered().map(ToString::to_string);
+    let facts = summary.assumptions.iter().map(ToString::to_string);
+    let lists: [(&str, Vec<String>); 3] = [
+        ("rules not shown", open_rules.collect()),
+        (
+            "functions with no body, where no answer is shown to meet all that is stated",
+            functions.collect(),
+        ),
+        ("facts of the outside", facts.collect()),
+    ];
+    for (title, rows) in lists.iter().filter(|(_, rows)| !rows.is_empty()) {
+        writeln!(out, "\n{title}:")?;
+        for row in rows {
+            writeln!(out, "  - {row}")?;
         }
     }
     Ok(is_whole && summary.failed_rules.is_empty() && adopted_dangling == 0)
