@@ -4,7 +4,7 @@ use fair_base::{
     Cited, CitedText, DesignFile, FileOf, NodeKey, RepoEntry, RepoPath, ShortHash, Word as _,
 };
 use fair_form::Format;
-use fair_lang::LayerName;
+use fair_lang::{FindingCites, LayerName};
 use fair_project::{CodeCommit, Compared, Due, Repository};
 use fair_ties::TieRole;
 
@@ -157,10 +157,26 @@ pub(crate) fn rework(
     Some((due, batch))
 }
 
+/// What the earlier rounds of a run of work on a design did.
+#[derive(Clone, Debug, Default)]
+pub struct AskedBefore {
+    /// The nodes a worker compared, and those it added as it did.
+    pub compared: BTreeSet<NodeKey>,
+    /// The nodes the run asks about no more.
+    pub spent: BTreeSet<NodeKey>,
+}
+
+/// What a comparison asks of the nodes no worker of its run compared or added.
+const FIRST_LOOK: &str =
+    "Compare each of these nodes with its code, and look for what it leaves open:\n";
+
+/// What a comparison asks of the nodes an earlier worker of its run compared or added. That worker looked for what they leave open, and were each one after it to look again, the run would end only once somebody finds nothing to add.
+const SECOND_LOOK: &str = "An earlier worker compared these nodes or added them, and what there is to see of them changed as it did or since. Say of each only whether what it states now is true of its code, and correct one only where it states something false. Do not look again for what they leave open, and change no node that is not in this batch:\n";
+
 /// A node a comparison asks about: why it is due, and the hash of what there is to see of it.
 type Asked = (Due, NodeKey, ShortHash);
 
-/// The batches that compare the nodes of `over` due it by `compared` with their code, asked by the layer `by`. Each takes design files whole, as many as ask about at most `room` nodes together, so one worker reads what belongs together and no two write one file. A file asks about at most `room` nodes, those that changed first and none of `spent`. A batch is due as its first node.
+/// The batches that compare the nodes of `over` due it by `compared` with their code, asked by the layer `by`. Each takes design files whole, as many as ask about at most `room` nodes together, so one worker reads what belongs together and no two write one file. A file asks about at most `room` nodes, those that changed first and none of `before.spent`. A batch is due as its first node, and its text asks less of a node of `before.compared`.
 ///
 /// # Errors
 /// A file a row names does not read.
@@ -169,14 +185,14 @@ pub(crate) fn comparisons(
     by: &LayerName,
     room: usize,
     compared: &Compared<'_>,
-    spent: &BTreeSet<NodeKey>,
+    before: &AskedBefore,
 ) -> Result<Vec<(Due, Batch)>, LayerError> {
     let mut files: BTreeMap<RepoPath, Vec<Asked>> = BTreeMap::new();
     for part in over.nodes() {
         let Some(node) = part.as_node().map(|node| node.key) else {
             continue;
         };
-        if let Some((due, seen)) = compared.due(node).filter(|_| !spent.contains(&node)) {
+        if let Some((due, seen)) = compared.due(node).filter(|_| !before.spent.contains(&node)) {
             (files.entry(RepoPath::from(&part.file)).or_default()).push((due, node, seen));
         }
     }
@@ -202,26 +218,22 @@ pub(crate) fn comparisons(
         let Some((due, first, seen)) = nodes().min_by_key(|(due, _, _)| *due) else {
             continue;
         };
-        let mut text = CitedText::new().text("Compare each of these nodes with its code:\n");
-        for (file, nodes) in &files {
-            text = (text.text("\nOf ").cite(Cited::from(file.clone()))).text(":\n");
-            for (_, node, _) in nodes {
-                text = text
-                    .text("- ")
-                    .cite(over.design().shown(*node).cited())
-                    .text(":");
-                let rows = (over.node_rows(*node)?)
-                    .filter(|row| TieRole::TIED.contains(&row.tie().role()))
-                    .filter_map(|row| Some((row, row.code_path()?)));
-                for (at, (row, path)) in rows.enumerate() {
-                    text = text.text(if at == 0 { " " } else { ", " });
-                    if let Some(item) = row.item() {
-                        text = text.text(&format!("`{}` in ", item.name()));
-                    }
-                    text = (text.cite(Cited::from(path.clone())))
-                        .text(&format!(" ({})", row.tie().role().word()));
+        let mut text = CitedText::new();
+        for (again, asked) in [(false, FIRST_LOOK), (true, SECOND_LOOK)] {
+            let mut asked = Some(asked);
+            for (file, nodes) in &files {
+                let mut nodes = (nodes.iter())
+                    .map(|(_, node, _)| *node)
+                    .filter(|node| before.compared.contains(node) == again)
+                    .peekable();
+                if nodes.peek().is_none() {
+                    continue;
                 }
-                text = text.text("\n");
+                text = text.text(asked.take().unwrap_or_default());
+                text = (text.text("\nOf ").cite(Cited::from(file.clone()))).text(":\n");
+                for node in nodes {
+                    text = with_code(text, over, node)?;
+                }
             }
         }
         let stage = StageKey {
@@ -243,6 +255,33 @@ pub(crate) fn comparisons(
         batches.push((due, batch));
     }
     Ok(batches)
+}
+
+/// `text` and a line of `node` with the code its rows name.
+///
+/// # Errors
+/// A file a row names does not read.
+fn with_code(
+    mut text: CitedText<FindingCites>,
+    over: &Over<'_>,
+    node: NodeKey,
+) -> Result<CitedText<FindingCites>, LayerError> {
+    text = text
+        .text("- ")
+        .cite(over.design().shown(node).cited())
+        .text(":");
+    let rows = (over.node_rows(node)?)
+        .filter(|row| TieRole::TIED.contains(&row.tie().role()))
+        .filter_map(|row| Some((row, row.code_path()?)));
+    for (at, (row, path)) in rows.enumerate() {
+        text = text.text(if at == 0 { " " } else { ", " });
+        if let Some(item) = row.item() {
+            text = text.text(&format!("`{}` in ", item.name()));
+        }
+        text =
+            (text.cite(Cited::from(path.clone()))).text(&format!(" ({})", row.tie().role().word()));
+    }
+    Ok(text.text("\n"))
 }
 
 impl Batch {

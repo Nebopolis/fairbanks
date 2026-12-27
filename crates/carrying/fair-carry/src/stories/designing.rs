@@ -109,6 +109,19 @@ fn comparing(host: &Host<'_>) -> (Vec<fair_base::NodeKey>, TaskStart) {
     (asked.keys().copied().collect(), start)
 }
 
+/// Whether the brief of `start` has nodes to compare in full, and nodes of which it asks only whether they are true.
+fn looks_for_what_is_open(host: &Host<'_>, start: &TaskStart) -> (bool, bool) {
+    let brief = (host.carrying)
+        .brief(&host.story.engine, &host.story.repo, start.task)
+        .unwrap()
+        .to_string();
+    let says = |asked: &str| brief.contains(asked);
+    (
+        says("Compare each of these nodes with its code"),
+        says("Say of each only whether what it states now is true of its code"),
+    )
+}
+
 /// `start`'s worker hands back the source's design saying `design`, or nothing written.
 fn answer(host: &mut Host<'_>, start: &TaskStart, design: Option<&str>) -> Verdict {
     let diff = design.map_or_else(Diff::new, |text| {
@@ -169,6 +182,7 @@ fn a_node_whose_code_changed_is_compared_and_corrected_and_another_worker_compar
     run(&mut host, note::StoryLayer::Link);
     let (asked, start) = comparing(&host);
     assert!(asked.contains(&story.node("next")), "{asked:?}");
+    assert_eq!(looks_for_what_is_open(&host, &start), (true, false));
     let verdict = answer(&mut host, &start, Some(&next_is("of_size + 2")));
     assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
 
@@ -178,6 +192,7 @@ fn a_node_whose_code_changed_is_compared_and_corrected_and_another_worker_compar
     let (asked, again) = comparing(&host);
     assert_eq!(asked, [story.node("next")]);
     assert_ne!(again.seat, start.seat);
+    assert_eq!(looks_for_what_is_open(&host, &again), (false, true));
     let verdict = answer(&mut host, &again, None);
     assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
     assert_eq!(due(&story, "next"), None);
@@ -229,6 +244,41 @@ fn a_part_that_a_comparing_worker_ties_is_compared_with_its_node() {
 }
 
 #[test]
+fn a_node_stays_compared_where_its_worker_unties_a_part_of_it() {
+    let ruled = next_is("of_size + 1\n  rule grows must then result > of_size");
+    let mut files = files();
+    files.retain(|(path, _)| path != SOURCE);
+    files.push((SOURCE.to_owned(), ruled));
+    let story = story_of(&files);
+    let mut host = settled(&story, &["next", "twice"]);
+    skip_one(&mut host);
+    run(&mut host, note::StoryLayer::Link);
+    let (_, start) = comparing(&host);
+    let verdict = host.hand(&start, Diff::new(), carries_twice("code.next.grows"));
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+
+    let code = CODE.replace("x + 1", "x + 3").replace("x * 2", "x + x");
+    host.edit(&[(LIB, Some(&code))], "Change both");
+    if host.reader.is_some() {
+        host.read();
+    }
+    run(&mut host, note::StoryLayer::Link);
+    let (asked, start) = comparing(&host);
+    for node in ["next", "code.next.grows"] {
+        assert!(asked.contains(&story.node(node)), "{asked:?}");
+    }
+    let unties = StatedTies {
+        add: Vec::new(),
+        remove: carries_twice("code.next.grows").add,
+    };
+    let verdict = host.hand(&start, Diff::new(), unties);
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+    // The next round asks about the node this one had no room for.
+    let (asked, _) = comparing(&host);
+    assert_eq!(asked, [story.node("twice")]);
+}
+
+#[test]
 fn a_node_whose_rows_another_worker_changed_is_compared_again() {
     for its_own_first in [false, true] {
         let story = story_in_two_files();
@@ -258,6 +308,50 @@ fn a_node_whose_rows_another_worker_changed_is_compared_again() {
         let (asked, _) = comparing(&host);
         assert_eq!(asked, [past]);
     }
+}
+
+#[test]
+fn a_node_that_a_comparing_worker_adds_is_only_asked_to_be_true() {
+    let story = story();
+    let mut host = settled(&story, &["next", "twice"]);
+    skip_one(&mut host);
+    run(&mut host, note::StoryLayer::Link);
+    let (_, start) = comparing(&host);
+    let more = format!("{DESIGN}fn doubled(of_size: int) → int = of_size + of_size\n");
+    let diff = host.story.writing(SOURCE.parse().unwrap(), &more);
+    let verdict = host.hand(&start, diff, carries_twice("code.doubled"));
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+
+    host.work("Three.\n");
+    let (asked, start) = comparing(&host);
+    assert_eq!(asked, [story.node("doubled")]);
+    assert_eq!(looks_for_what_is_open(&host, &start), (false, true));
+}
+
+#[test]
+fn a_node_whose_worker_did_not_finish_is_looked_at_in_full_again() {
+    let story = story_in_two_files();
+    let mut host = settled_with(&story, &["next", "twice", "past"], &[]);
+    run(&mut host, note::StoryLayer::Link);
+    let past = story.node("past");
+    let round = host.change();
+    let starts: Vec<TaskStart> = host.working.values().cloned().collect();
+    assert_eq!(starts.len(), 2, "one worker compares each file");
+    for start in starts {
+        let run = host.carrying.state.tasks.get(start.task).unwrap();
+        let asked = run.entry().batch().unwrap().compares().unwrap();
+        if asked.contains_key(&past) {
+            let verdict = answer(&mut host, &start, None);
+            assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+        }
+    }
+    while host.change() == round {
+        let (_, start) = comparing(&host);
+        let _ = answer(&mut host, &start, Some(&next_is("of_width + 2")));
+    }
+
+    let (_, start) = comparing(&host);
+    assert_eq!(looks_for_what_is_open(&host, &start), (true, false));
 }
 
 #[test]
@@ -589,6 +683,13 @@ fn a_comparison_ends_where_a_part_moves_to_another_node() {
     assert!(was.settles(next));
     let kept = now.still_compared(&was, &std::collections::BTreeMap::new());
     assert!(!kept.contains_key(&next), "{kept:?}");
+
+    // Nor does it stand where one worker compared both nodes and moved the rule.
+    let looks = [next, story.node("twice")].map(|node| (node, was.seen(node).unwrap()));
+    let left = now.left_by(&was, &looks.into());
+    for (node, _) in looks {
+        assert_ne!(left.get(&node).copied(), now.seen(node));
+    }
 }
 
 #[test]

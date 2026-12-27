@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{NamedPath, NodeKey, NodePath, RepoPath, ShortHash};
 use fair_lang::{Design, LayerName, Part};
-use fair_layer::engine::{Batch, StageAt};
+use fair_layer::engine::{AskedBefore, Batch, StageAt};
 use fair_layer::{DesignWork, LayerWords};
 use fair_project::{Compared, Due, Repository, Snapshot, ViewCommit};
 use fair_ties::{Tie, TieRows as _, TiesAt};
@@ -29,6 +29,9 @@ pub struct DesignRun {
     work: DesignWork,
     deliverable: NodeKey,
     asked: BTreeMap<NodeKey, u32>,
+    /// The nodes its workers compared, and those they added as they did.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    compared: BTreeSet<NodeKey>,
 }
 
 /// One round of a design run: its batches, and the tip they were cut from, the only one they are asked on.
@@ -71,6 +74,7 @@ impl DesignRun {
             work,
             deliverable,
             asked: BTreeMap::new(),
+            compared: BTreeSet::new(),
         }
     }
 
@@ -90,17 +94,23 @@ impl DesignRun {
         }
     }
 
+    /// Records that workers of a round compared `nodes`, or added them.
+    pub(crate) fn compared(&mut self, nodes: BTreeSet<NodeKey>) {
+        self.compared.extend(nodes);
+    }
+
     /// The run that follows it once it is done.
     pub(crate) fn then(&self) -> Option<DesignRun> {
         (self.work.then()).map(|work| DesignRun::first(work, self.deliverable))
     }
 
-    /// The nodes it asks about no more: a rework is written once, and two workers who disagree on a node end.
-    fn spent(&self) -> BTreeSet<NodeKey> {
-        (self.asked.iter())
-            .filter(|(_, times)| **times >= most_asks(self.work))
-            .map(|(node, _)| *node)
-            .collect()
+    /// What its earlier rounds did. It asks about a node no more once a rework wrote it, or two workers disagree on it.
+    fn before(&self) -> AskedBefore {
+        let spent = (self.asked.iter()).filter(|(_, times)| **times >= most_asks(self.work));
+        AskedBefore {
+            compared: self.compared.clone(),
+            spent: spent.map(|(node, _)| *node).collect(),
+        }
     }
 }
 
@@ -129,20 +139,22 @@ impl StateRead<'_> {
             ));
         }
         let compared = at.at().compared().map_err(trees::unreadable)?;
-        let due = |spent: &BTreeSet<NodeKey>| -> Result<Vec<(Due, Batch)>, CarryError> {
+        let due = |before: &AskedBefore| -> Result<Vec<(Due, Batch)>, CarryError> {
             let mut due = Vec::new();
             for layer in engine.designing(run.work) {
                 for stage_at in at.of_layer(layer) {
                     if stage_at.stage().deliverable == run.deliverable {
-                        due.extend(batches(stage_at.as_ref(), &compared, spent)?);
+                        due.extend(batches(stage_at.as_ref(), &compared, before)?);
                     }
                 }
             }
             Ok(due)
         };
-        let mut asks = due(&run.spent())?;
+        let mut asks = due(&run.before())?;
         if asks.is_empty() {
-            let left = due(&BTreeSet::new())?.into_iter().map(|(_, batch)| batch);
+            let left = due(&AskedBefore::default())?
+                .into_iter()
+                .map(|(_, batch)| batch);
             return Ok(Designs::Done(about(&left.collect::<Vec<_>>())));
         }
         asks.sort_by_key(|(why, _)| *why);
@@ -176,7 +188,7 @@ impl StateRead<'_> {
                     if stale.contains(&deliverable) || reworked != (work == DesignWork::Compare) {
                         continue;
                     }
-                    let asks = batches(stage_at.as_ref(), &compared, &BTreeSet::new())?;
+                    let asks = batches(stage_at.as_ref(), &compared, &AskedBefore::default())?;
                     let asks: Vec<Batch> = asks.into_iter().map(|(_, batch)| batch).collect();
                     let (spent, fresh): (Vec<_>, Vec<_>) = (about(&asks).into_iter())
                         .partition(|(node, seen)| left.get(node) == Some(seen));
@@ -215,13 +227,13 @@ fn reads_among(design: &Design, deliverable: NodeKey, waiting: &[NodeKey]) -> us
         .count()
 }
 
-/// The batches of `stage_at`'s work on its deliverable's design, about no node of `spent`.
+/// The batches of `stage_at`'s work on its deliverable's design, for a run that asked `before`.
 fn batches(
     stage_at: &dyn StageAt,
     compared: &Compared<'_>,
-    spent: &BTreeSet<NodeKey>,
+    before: &AskedBefore,
 ) -> Result<Vec<(Due, Batch)>, CarryError> {
-    (stage_at.design_batches(compared, spent))
+    (stage_at.design_batches(compared, before))
         .map_err(|e| CarryError(Carried::Layer(stage_at.stage().layer.name().clone(), e)))
 }
 
@@ -330,7 +342,9 @@ impl Carrying {
                             let file = RepoPath::from(&part.file);
                             paths.iter().any(|path| path.covers(&file))
                         });
-                if lies && !batches(stage_at.as_ref(), &compared, &BTreeSet::new())?.is_empty() {
+                if lies
+                    && !batches(stage_at.as_ref(), &compared, &AskedBefore::default())?.is_empty()
+                {
                     found.insert(deliverable);
                 }
             }
