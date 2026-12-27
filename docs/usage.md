@@ -54,6 +54,8 @@ A finding gives its severity and code, then the file and the line. Most findings
 | `note` | The design leaves a question open. | Answer it when you can. |
 | `gap` | Something is not confirmed or not checked. | Look at it. For a stale tie, see [A normal day](#a-normal-day). |
 
+A function with no body states what its answer has to meet. The check asks whether some answer meets all of it for every input. Where it finds an input for which none does, that is an error. Where it cannot tell, it counts the function on a line before the totals, and that fails nothing. Either the design leaves something out, or the check cannot find the answer. `fairbanks design audit` lists each with the reason.
+
 For a rule that fails, run `fairbanks design explain DIR RULE`. For the meaning of each code, run `fairbanks design reference kinds`.
 
 To check one part, add a scope, as in `fairbanks check design item`. Use `.` for the design folder itself. The check of one part gives the findings the whole check gives there, in less time. It also fails while a design file anywhere else does not read.
