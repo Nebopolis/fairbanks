@@ -157,7 +157,12 @@ pub opaque record Tie { key: TieKey, said: Said }
     | _ → Result.err { error = UnreadNames { kind = UnreadNamesKind.untagged } }
   )
 
-fn tie_to_code(node: NodeKey, role: TieRole, at: CodeAt, said: Said) → Tie ∈ Tie where (
+fn tie_to_code(
+  node: NodeKey,
+  role: (TieRole where self = role_verifies ∨ self.inner is RoleKind.code),
+  at: CodeAt,
+  said: Said
+) → Tie ∈ Tie where (
   self.key.node = node ∧ self.key.role = role ∧ code_at(self.key) = at ∧ self.said = said
 )
 

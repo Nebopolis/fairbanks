@@ -6,10 +6,12 @@ section what_a_thing_goes_by
 
 pub type NonNeg = int where self ≥ 0
 
-pub type NodeKey = text where length(self) = 8 ∧ ¬ contains(self, "\t")
+pub type NodeKey = text where length(self) = 8 ∧ ¬ contains(self, "\t") ∧ ¬ contains(self, "\n")
 pub const node_key_mark: text = "^"
 
-pub record ShortHash { hex: (text where length(self) = 8 ∧ ¬ contains(self, "\t")) }
+pub record ShortHash {
+  hex: (text where length(self) = 8 ∧ ¬ contains(self, "\t") ∧ ¬ contains(self, "\n"))
+}
 pub fn text_hash(raw: text) → ShortHash ∈ ShortHash
 pub record Digest { hex: (text where length(self) = 16) }
 pub record JobHash { hash: ShortHash }
