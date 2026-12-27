@@ -119,8 +119,7 @@ pub opaque record Checks {
   pool: Pool,
   runs: map[RunKey, AskedRun],
   timeout: duration,
-  memo: DesignMemo? = none,
-  passed: set[Passed] = {}
+  memo: DesignMemo? = none
 }
 
 pub fn starts_a_run(checks: Checks, ask: CheckAsk) → bool = (

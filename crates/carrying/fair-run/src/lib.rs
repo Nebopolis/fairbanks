@@ -35,6 +35,8 @@ mod hear;
 mod line;
 /// What a check runs on, and a check asked of a tree.
 mod on;
+/// The passes of declared checks that every host of a clone reads.
+mod passes;
 /// The checkouts a job's checks run in, and how a slot is staged.
 mod pool;
 /// Rust's tools for declared checks.

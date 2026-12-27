@@ -1179,6 +1179,7 @@
 2mnaf8e9	8gcqzn8f:src/kept.rs	KeptOver::of	carries	worker	8180f2de.1e134434
 2mvddmnk	hbbf71wb:src/layout.rs	reconcile_folder_plan_with_ties	carries	worker	a0d9024b.31e658f0
 2n0tyn8t	w79wcdya:src/checkout.rs	Git::store_untracked	carries	worker	79cc8ea5.7e8f7a0d
+2n2ekm9q	860n9f0w:src/passes.rs	STANDS_FOR	carries	worker
 2n9hzsgf	w79wcdya:src/store.rs	gix_id	carries	worker	328b3f25.52a5477f
 2n9hzsgf	w79wcdya:src/store.rs	our_id	carries	worker	328b3f25.82570544
 2p7rejwa	x72v04bd:src/app/told.rs	Told::done	carries	worker	30fdac49.d581e889
@@ -1292,6 +1293,7 @@
 32mrfx9t	8gcqzn8f:src/waiting.rs	Waiting::says_same	carries	worker	390e9cd4.19bf4e36
 32mrfx9t	8gcqzn8f:src/waiting.rs	Waiting::stamp	carries	worker	390e9cd4.3ec409dc
 32mrfx9t	8gcqzn8f:src/waiting.rs	Waiting::unkeep	carries	worker	390e9cd4.80b8d7ab
+32v4e348	860n9f0w:src/passes.rs	Passes::standing	carries	worker
 33074gmd	zhes04n6:src/layouts/mod.rs	Repository::laid	carries	worker	ed30463a.57df05ea
 330rf50w	jyb6kyhk:src/rows.rs	Rows::passed_check	carries	worker	c477bdc1.40932bcd
 330rf50w	jyb6kyhk:src/rows.rs	kinds::DIAGNOSTIC	carries	worker	c477bdc1.a03b1b6f
@@ -8439,6 +8441,8 @@ kphtj6m3	8dwepmsg:src/ties/table.rs	TiesEdit::nodes	carries	host	5d19cada.31777b
 kphtj6m3	8dwepmsg:tests/ties/merge.rs	edit_between_written_removed_nodes_within_and_restamp	tests	worker	5d19cada.9c472c62	decision [branch:language.ties.TiesEdit.nodes branch:language.ties.TiesEdit.nodes@0.0 branch:language.ties.TiesEdit.nodes@0.1 refinement:language.ties.TiesEdit.nodes]: TiesEdit::between separates written and removed rows, excludes nodeless rows from nodes, preserves subsets under within, and keeps restamp-only diffs non-empty while empty in membership iterators
 kprnczr3	2j0w16be:src/host/mod.rs	restored_events	carries	worker	7e28d15f.dbc84a5d
 kpyhjk7v	x72v04bd:src/app/wiring.rs	plugin	carries	worker	2c55cc76.b0674a52
+kq14c67c	860n9f0w:src/passes.rs	NAMED_WITHIN	carries	worker
+kq14c67c	860n9f0w:src/passes.rs	Passes::toolchain	carries	worker
 kq7kd7c3	fyqyefp0:src/service.rs	Service::run	carries	worker	39d80122.9bc98a0b
 kqesgwpb	zhes04n6:src/merging.rs	merge_table	carries	worker	f2e51583.053f673b
 kqesgwpb	x72v04bd:tests/merge_tables.rs	branches_that_each_add_rows_merge_in_either_order_to_tables_that_read	tests	worker	f2e51583.91f3f3a6	relied_on: a landing merges main into a branch and must give tables that read
@@ -9713,7 +9717,11 @@ pxfsw8a1	zt6b4zvv:src/feed.rs	FeedPrinter::print	carries	worker	f604bd2d.00a5790
 pxjmf20r	mcc138rk:src/plan.rs	Plan::woken	carries	worker	c3a77bd8.0ccbc166
 pxjmf20r	mcc138rk:src/plan.rs	merge	carries	worker	c3a77bd8.d9764c7e
 pxmgqgtw	tnxt17yg:src/rows.rs	TiesOf::code	carries	worker	6cb6d88e.30d46393
-pxqmf1ht	860n9f0w:src/checks.rs	Passed	carries	worker
+pxqmf1ht	860n9f0w:src/passes.rs	KEPT	carries	worker
+pxqmf1ht	860n9f0w:src/passes.rs	Kept	carries	worker
+pxqmf1ht	860n9f0w:src/passes.rs	Passed	carries	worker
+pxqmf1ht	860n9f0w:src/passes.rs	Passes::file	carries	worker
+pxqmf1ht	860n9f0w:src/passes.rs	Passes::kept	carries	worker
 pxzrde6g	x72v04bd:src/cli.rs	OutsideArgs::runs_probes	carries	worker	5385023f.9a9cc9bb
 py51kkwc	069ydpwm		none	worker		A type alias of the design language's non-negative integer. No item of this crate declares it; counts use Rust integer types.
 pyd30s55	8dwepmsg:src/resolve.rs	Entry::item_name	carries	worker	89050fe1.7a84f74d
@@ -9756,7 +9764,8 @@ q17h7q4z	fyqyefp0:src/service.rs	Service::roles	carries	worker	b8468126.32d2b5ac
 q1gz6qbp	8dwepmsg:src/tie.rs	Tie::of_node	carries	worker	19886ce4.9270154a
 q1gz6qbp	8dwepmsg:src/tie.rs	Tie::page	carries	worker	19886ce4.0578c91c
 q1hm7kzr	fyqyefp0:src/views.rs	Brief	carries	worker	16bcb494.9504600e
-q1hqjsgc	860n9f0w:src/checks.rs	Checks::ended	carries	worker
+q1hqjsgc	860n9f0w:src/checks.rs	Checks::run	carries	worker
+q1hqjsgc	860n9f0w:src/passes.rs	Passes::add	carries	worker
 q1kekzn5	kp9zvjnd:src/calls.rs	CallForm::of	carries	worker	ecc4e1f9.fb372e7b
 q1p0mhpx	860n9f0w:src/checks.rs	STUCK_FLOOR	carries	worker	f14f4aa3.a3778814
 q1srsddj	860n9f0w		none	worker		No item of this crate declares the enum. Its parts are read by CheckResult::ran, CheckResult::unran, CheckResult::printed in src/check.rs and Checks::ended in src/checks.rs.
@@ -10053,6 +10062,7 @@ qhem0ma6	8jcq4knb:src/krate.rs	Crate::of	carries	worker	1fa851ae.51c97dc1
 qhhgjxwp	zt6b4zvv:src/words.rs	push_tell	carries	worker	1ab90148.cb76758a
 qhhgjxwp	zt6b4zvv:src/tests.rs	feed_refusals_preserve_trailing_guidance_and_omit_brief_pointer_when_unavailable	tests	worker	1ab90148.d7006b6b	corner_case: no pointer to a brief its reader cannot call
 qhxvbg0e	860n9f0w:src/on.rs	CheckOn::digest	carries	worker	0d421ae8.63e085c8
+qhyzdcrz	860n9f0w:src/checks.rs	tests::a_pass_stands_for_the_next_host_of_the_clone	tests	worker
 qj4gvhqj	860n9f0w:src/on.rs	CheckAsk::lost	carries	worker	8e83058f.2990fb06
 qj4xxsn5	kp9zvjnd:src/lifting.rs	literal	carries	worker	1417963c.6eedc94a
 qjarcyq8	jyb6kyhk:src/work.rs	Work::born	carries	worker	aad3d372.b5d96abc
@@ -11373,6 +11383,9 @@ tzeevjsn	2j0w16be:src/state.rs	Runtime::entry	carries	worker	70986c7f.79b345e9
 tzeevjsn	2j0w16be:src/state.rs	Runtime::open	carries	worker	70986c7f.227e4113
 tzeevjsn	2j0w16be:src/state.rs	RuntimeEntry	carries	worker	70986c7f.c32448b1
 tzeevjsn	2j0w16be:src/state.rs	RuntimeEntry::name	carries	worker	70986c7f.5255697a
+tzngjnmd	860n9f0w:src/passes.rs	PASSES	carries	worker
+tzngjnmd	860n9f0w:src/passes.rs	Passes	carries	worker
+tzngjnmd	860n9f0w:src/passes.rs	Passes::of	carries	worker
 tzwfp8vn	2j0w16be:src/host/edge/mod.rs	model_of	carries	worker	cbb934c1.19d2a256
 v0egryjj	8dwepmsg:src/resolve.rs	TiesAt::verifies_of	carries	host	a0f0ab5c.42d78366
 v0egryjj	8dwepmsg:tests/ties/resolve.rs	folders_unplaced_deliverables_and_no_code_resolution	tests	worker	a0f0ab5c.2d003506	relied_on [branch:language.ties.TiesAt.verifies_of]: TiedParts::with_folders resolves standing code and plain verifies rows without code_path, silently falls unplaced deliverables, checks no_code deliverables, and reports TiesCode::Gone with exact line numbers
