@@ -1790,6 +1790,7 @@
 486zxa08	8gcqzn8f:src/stories/mod.rs	a_failed_settle_is_written_again_once_and_a_pass_after_it_keeps_the_settled_seats	tests	worker	df8d4202.36fffac6	decision: a failed settle writes its outputs again once
 48bavp5h	g2evpbnd:src/accepted.rs	phase_of	carries	worker	010a0ef9.3a0e6476
 48e2m2q1	x72v04bd:tests/no_design.rs	a_design_check_outside_a_repository_gives_no_verdict_where_there_is_no_design	tests	worker	067731f8.395cd31b	relied_on: A design check that finds no design does not pass
+48ea0hv5	x72v04bd:src/app/run.rs	list_checks	carries	worker
 48ea0hv5	x72v04bd:src/app/values.rs	job_hash	carries	worker	1b1d6d24.64bb8b24
 48ea0hv5	x72v04bd:src/app/values.rs	named_file	carries	worker	1b1d6d24.93569ac7
 48ea0hv5	x72v04bd:src/cli.rs	Cli	carries	worker	1b1d6d24.9e230333
@@ -4591,6 +4592,7 @@ an7m6fcb	waqsy26z:src/lib.rs	CallPaths::followed	carries	worker	64f29b1c.64fe26d
 an7yw8cm	tnxt17yg:src/engine.rs	StageAt::gap_class	carries	worker	f5fc211e.377364a7
 an9bz4yg	g2evpbnd:src/oracle.rs	tests::a_change_that_leaves_a_machine_no_way_on_is_refused_with_what_the_check_finds	tests	worker	dd42a653.4602d659
 ana0bme1	860n9f0w:src/on.rs	CheckAsk::check	carries	worker	5dbdfef5.83125a18
+ana0bme1	860n9f0w:src/on.rs	CheckAsk::command	carries	worker
 anjarbf6	q5t6hh3c:src/ids.rs	<SessionName as FromStr>::Err	carries	worker	6a02b8e6.7ff05abc
 anjarbf6	q5t6hh3c:src/ids.rs	<SessionName as FromStr>::from_str	carries	worker	6a02b8e6.ac317139
 anqa50wh	kp9zvjnd:src/heads.rs	Heads::of	carries	worker	1736c860.6d9f3240
@@ -9417,6 +9419,8 @@ p44rey43	069ydpwm:src/readers_tests.rs	imports_are_each_name_a_texts_use_items_b
 p472m42y	8gcqzn8f:src/look.rs	Carrying::took	carries	worker	2166e968.78bb3421
 p51smy1f	w79wcdya:src/lib.rs	Head	carries	worker	781e5918.4fd77469
 p575sw5j	zhes04n6:src/message.rs	tests::a_cause_reads_back_as_written_and_names_the_ids_among_its_words	tests	worker	654a4a3e.0e202af4	relied_on: A cause reads back as written and a worker line shaped as one goes
+p5cpjc1c	860n9f0w:src/on.rs	CheckOn::named	carries	worker
+p5cpjc1c	860n9f0w:src/on.rs	tests::a_call_names_each_check_a_settle_runs	tests	worker
 p5gm7bzr	zhes04n6:src/merging.rs	DRIVER	carries	worker	90c472b3.13e837a6
 p65m0h2z	mcc138rk:src/plan.rs	Plan::by_holder	carries	worker	1688d04b.f497ae03
 p6baza31	8jcq4knb:src/comments.rs	HarvestedHint	carries	worker	1d81a983.5b04fde6
@@ -9607,6 +9611,7 @@ pqweqd0e	8jcq4knb:src/krate.rs	Crate::propagate_private_helpers	carries	worker	8
 pqyhy8d9	w79wcdya:src/store.rs	writer_takes_no_write_lock_once_objects_are_stored	tests	worker	395fdde9.d58a95c6	corner_case: a second writer waits for no open read
 pr6bpcjm	x72v04bd:src/app/run.rs	run_check	carries	worker	66287d17.7af6ba64
 pr85r9y7	tr36305j:src/part.rs	Part::cut	carries	worker	380cc239.568ab564
+prgh4skz	860n9f0w:src/on.rs	CheckOn::ask	carries	worker
 prhf6jjs	zhes04n6:src/repository.rs	Repository::laid_reaches	carries	worker	bea23b10.f3ccf041
 prhf6jjs	zhes04n6:src/repository.rs	Repository::on_line	carries	worker	bea23b10.26dbf6b1
 prhsk3b6	069ydpwm:src/reader/read.rs	CodeFiles::self_factories	carries	worker	ac14947c.a5dee8e9
@@ -10329,6 +10334,7 @@ r4ezwmc3	tnxt17yg:src/task.rs	TaskOver::facts	carries	worker	708db4e7.eeb1f298
 r4ezwmc3	tnxt17yg:src/task.rs	TaskOver::new	carries	worker	708db4e7.0ec9b06b
 r4ezwmc3	tnxt17yg:src/task.rs	TaskOver::over	carries	worker	708db4e7.bc02ba63
 r4ezwmc3	tnxt17yg:src/task.rs	TaskOver::shape	carries	worker	708db4e7.79619516
+r4ktpdz5	860n9f0w:src/on.rs	CheckOn::package_checks	carries	worker
 r4n5p8f2	8gcqzn8f:src/designing.rs	reads_among	carries	worker	36df1a91.c14b7019
 r4w0d7yn	mcc138rk:src/plan.rs	Plan::upstream_growth	carries	worker	f58cef8d.1808ffe3
 r505xn43	ymc2c4be:src/copy.rs	ScratchWorkspace::root	carries	worker	3960cc73.3634ee0e
@@ -11020,6 +11026,7 @@ szea1twm	8dwepmsg:tests/ties/follow.rs	long_item_similarity_token_threshold_marg
 szt13xfj	2j0w16be:src/jobs.rs	<Jobs as Hosts>::check_below	carries	worker	9fcf32be.cbaa2b0f
 szt13xfj	2j0w16be:src/jobs.rs	CHECK_PROGRESS	carries	worker	9fcf32be.f7cc692d
 szt13xfj	2j0w16be:src/jobs.rs	Jobs::check	carries	worker	9fcf32be.aa6e365f
+szt13xfj	2j0w16be:src/jobs.rs	Jobs::checks	carries	worker
 szt13xfj	2j0w16be:src/jobs.rs	Jobs::design_dir	carries	worker	9fcf32be.7fb544ea
 szt13xfj	2j0w16be:src/jobs.rs	check_below	carries	worker	9fcf32be.eafc0f29
 szt13xfj	2j0w16be:src/jobs.rs	design_dir_of	carries	worker	9fcf32be.1b3a3cec

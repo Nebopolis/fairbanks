@@ -22,7 +22,7 @@ jobs:
   # Merging needs `check`. GitHub counts a skipped check as passed, so this job always runs.
   check:
     if: always()
-    needs: [lints, tests, design]
+    needs: [lints, docs, tests, design]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed
@@ -45,13 +45,25 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Docs
-        # A host builds the docs of each crate so, and starts work on a crate whose docs fail.
-        run: cargo doc --workspace --no-deps
-        env:
-          RUSTDOCFLAGS: -D warnings
       - name: Cargo deny
         run: cargo deny check
+
+  # A host checks the docs of each crate by itself, and starts work on a crate whose docs fail.
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo build -p fairbanks
+      - name: Docs of each crate
+        run: |
+          checks=$(./target/debug/fairbanks checks | grep -o '^cargo_doc_[a-z0-9]*')
+          failed=0
+          for check in $checks; do
+            ./target/debug/fairbanks check "$check" || failed=1
+          done
+          exit $failed
 
   tests:
     runs-on: ubuntu-latest
