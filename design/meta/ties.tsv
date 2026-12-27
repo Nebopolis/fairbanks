@@ -229,12 +229,6 @@
 0f5wvemk	x72v04bd:src/app/run.rs	prover_limits	carries	worker	ccbff4af.f9357d9b
 0f7jy4nv	w79wcdya:src/error.rs	<GitError as From<fair_os::OsError>>::from	carries	worker	4a55021b.04985713
 0g5djdmc	mcc138rk:src/plan.rs	Plan::add_downstream_sibling_wakes	carries	worker	38d80756.54594107
-0g5dvegd	x72v04bd:src/app/kept.rs	<LargeDesigns as KeepsChecks>::keep	carries	worker	6826bfb3.25259201
-0g5dvegd	x72v04bd:src/app/kept.rs	<LargeDesigns as KeepsChecks>::nearest	carries	worker	6826bfb3.19d0139a
-0g5dvegd	x72v04bd:src/app/kept.rs	FEWEST_FILES	carries	worker	6826bfb3.9a10e002
-0g5dvegd	x72v04bd:src/app/kept.rs	LargeDesigns	carries	worker	6826bfb3.ce3e5e25
-0g5dvegd	x72v04bd:src/app/kept.rs	checks	carries	worker	6826bfb3.728055f9
-0g5dvegd	x72v04bd:src/app/kept.rs	is_large	carries	worker	6826bfb3.f937c02b
 0g5dvegd	x72v04bd:src/app/wiring.rs	jobs	carries	worker	6826bfb3.1ece1704
 0g5dvegd	x72v04bd:src/app/wiring.rs	serving_jobs	carries	worker	6826bfb3.8f2f139f
 0g5dvegd	x72v04bd:src/app/wiring.rs	wired	carries	worker	6826bfb3.96aa4517
@@ -1181,6 +1175,10 @@
 2n2ekm9q	860n9f0w:src/passes.rs	STANDS_FOR	carries	worker
 2n9hzsgf	w79wcdya:src/store.rs	gix_id	carries	worker	328b3f25.52a5477f
 2n9hzsgf	w79wcdya:src/store.rs	our_id	carries	worker	328b3f25.82570544
+2nap7f5z	x72v04bd:src/app/kept.rs	<LargeDesigns as KeepsChecks>::keep	carries	worker
+2nap7f5z	x72v04bd:src/app/kept.rs	<LargeDesigns as KeepsChecks>::nearest	carries	worker
+2nap7f5z	x72v04bd:src/app/kept.rs	LargeDesigns	carries	worker
+2nap7f5z	x72v04bd:src/app/kept.rs	is_large	carries	worker
 2p7rejwa	x72v04bd:src/app/told.rs	Told::done	carries	worker	30fdac49.d581e889
 2p9j0w4k	2j0w16be:src/events.rs	Events::compact	carries	worker	ea58881f.3ad3cce8
 2pb7zsvr	fyqyefp0:src/who.rs	Parked::write	carries	worker	d06ab75c.f5407d9b
@@ -7248,6 +7246,11 @@ gdvad3jk	kp9zvjnd:src/writer.rs	Writer::carry	carries	worker	d4793a58.64662d3a
 gdvad3jk	kp9zvjnd:src/writer.rs	Writer::refuse	carries	worker	d4793a58.220c15d4
 gefvmzey	8dwepmsg:src/at.rs	FileAt	carries	worker	ca38d173.6861fe4c
 gefvmzey	8dwepmsg:tests/ties/format.rs	file_at_chooses_deepest_deliverable_in_both_orders	tests	worker	ca38d173.9cbddda9	decision [branch:language.ties.FileAt.Word.word]: FileAt::of chooses the deepest matching deliverable regardless of input order, handles RepoDir::TOP with FileAt word round-trip, returns None outside deliverables, and breaks equal-depth ties deterministically
+gery216h	x72v04bd:build.rs	Locked	carries	worker
+gery216h	x72v04bd:build.rs	LockedPackage	carries	worker
+gery216h	x72v04bd:build.rs	fair_lang_commit	carries	worker
+gery216h	x72v04bd:src/app/kept.rs	FAIR_LANG	carries	worker
+gery216h	x72v04bd:src/app/kept.rs	checks	carries	worker
 gex43jf1	waqsy26z:src/lib.rs	ArgPlace::exact	carries	worker	db02218d.374f5e72
 gex4wkdq	860n9f0w:src/checks.rs	Checks::passed_before	carries	worker	831f03be.5c230e60
 gf0v4yek	x72v04bd		none	worker		Declared nowhere in this crate; src/app/run.rs run_serve waits on the host's state without naming its values.
@@ -13804,6 +13807,7 @@ zwdntjsy	jyb6kyhk:src/error.rs	<PropagateError as From<ProjectError>>::from	carr
 zwdntjsy	jyb6kyhk:src/error.rs	<PropagateError as fair_base::Fails>::failure	carries	worker	c1595403.1fb1c157
 zwdntjsy	jyb6kyhk:src/error.rs	PropagateError	carries	worker	c1595403.2df171e5
 zwdntjsy	jyb6kyhk:src/error.rs	PropagateFailed	carries	worker	c1595403.149ac326
+zwj7t9av	x72v04bd:src/app/kept.rs	FEWEST_FILES	carries	worker
 zwmdh99s	tnxt17yg:src/writing.rs	Writing<Accepting>::take_stated	carries	worker	d75b9107.213ce978
 zx7gy0qs	069ydpwm:src/language.rs	CodeLanguage::unconditional_surface	carries	worker	83f29f5c.988aeb87
 zxd838ac	8jcq4knb:src/skeleton.rs	refuse_unconstructible_struct_in_skeleton	carries	worker	05ea9feb.c382be0a
