@@ -678,7 +678,9 @@ impl StateRead<'_> {
                 return Ok(Quiet::Stamps);
             }
             if let Some(run) = self.owed().design() {
-                return Ok(Quiet::Designs(self.designs(engine, &tree, &look, run)?));
+                return Ok(Quiet::Designs(
+                    self.designs(engine, repository, &tree, &look, run)?,
+                ));
             }
             if self.stands_at(tip) {
                 let tends = self.tends(engine, &tree, &look)?;

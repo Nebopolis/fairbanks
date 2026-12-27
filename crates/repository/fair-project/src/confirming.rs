@@ -541,6 +541,21 @@ impl Compared<'_> {
         self.table.looked(deliverable).is_some()
     }
 
+    /// The nodes of `looks` that somebody had compared as they stood in `was` and that show the same again, each with the hash of it: a worker gave them back their earlier words, which nobody need compare twice.
+    #[must_use]
+    pub fn compared_again(
+        &self,
+        was: &Compared<'_>,
+        looks: &BTreeMap<NodeKey, ShortHash>,
+    ) -> BTreeMap<NodeKey, ShortHash> {
+        let again = |node: NodeKey| {
+            let seen = was.seen(node)?;
+            let stands = was.table.looked(node) == Some(seen) && self.seen(node) == Some(seen);
+            stands.then_some((node, seen))
+        };
+        (looks.keys().copied()).filter_map(again).collect()
+    }
+
     /// Whether someone compared what `node` says now with its code as it stands: it, or the nearest node it is part of that has a tie, or one between.
     #[must_use]
     pub fn settles(&self, node: NodeKey) -> bool {

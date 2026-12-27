@@ -90,7 +90,7 @@ impl Layer for Compare {
         Ok(brief)
     }
 
-    /// Refuses a result that leaves a node without an answer, a stated row or a finding, and a `carries` row of a node another package carries. A stated row the table holds stays as it is.
+    /// Refuses a result that leaves a node of the design without an answer, a stated row or a finding, and a `carries` row of a node another package carries. A stated row the table holds stays as it is.
     fn accept(
         &self,
         task: &TaskOver<'_, Crate>,
@@ -99,12 +99,19 @@ impl Layer for Compare {
     ) -> Result<(), LayerError> {
         let over = task.over();
         for node in task.facts().compares {
+            // A node its worker took out has its answer, and a part with no row of its own is answered with the node it is part of.
+            let Some(part) = offered.design().node(*node) else {
+                continue;
+            };
+            if part.parent.is_some() && over.node_rows(*node)?.next().is_none() {
+                continue;
+            }
             let answered =
                 (offered.stated().iter()).any(|row| row.node() == Some(*node) && !row.removes());
             if !answered {
                 out.refuse(
                     CitedText::new()
-                        .cite(over.design().shown(*node).cited())
+                        .cite(offered.design().shown(*node).cited())
                         .text(" has no answer: state with `ties` the row of the code you compared it with, or report a finding on it"),
                 );
             }

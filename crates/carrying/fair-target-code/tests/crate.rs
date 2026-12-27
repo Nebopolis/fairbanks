@@ -9,7 +9,8 @@ use std::process::Command;
 use std::time::Duration;
 
 use fair_base::{
-    Cell, DesignFile, DesignPath, InDeliverable, NodeKey, RepoEntry, RepoPath, SentWords,
+    Cell, DesignFile, DesignPath, FilesAs as _, InDeliverable, NodeKey, RepoEntry, RepoPath,
+    SentWords,
 };
 use fair_form::Whole;
 use fair_lang::{Design, DesignFiles, LayerName};
@@ -934,19 +935,35 @@ fn a_comparison_may_answer_that_no_code_does_what_a_node_says() {
 via deliver.code { path = \"..\" }
 pub enum Carried = a | b
 fn law_alone(c: Carried) → bool = c = Carried.a
+  rule r_part must when result then c ≠ Carried.b
 ";
-    let dir = project(
-        &opening,
-        &[("project.fair", design)],
-        &[("Cargo.toml", MANIFEST)],
-    );
+    let with_more = format!("{design}fn taken_out(c: Carried) → bool = law_alone(c)\n");
+    let manifest = [("Cargo.toml", MANIFEST)];
+    let dir = project(&opening, &[("project.fair", &with_more)], &manifest);
     let read = folder(&dir, &opening);
+    // The worker's design keeps the ids of the nodes it left.
+    let edited = project(&opening, &[("project.fair", design)], &manifest);
+    let ids = path("design/meta/ids.tsv");
+    let at = read.at().expect("reads");
+    let fair_base::FileOf::Read(Whole(minted)) = at.files().read_as(&ids).expect("ids") else {
+        panic!("the ids read");
+    };
+    let is_left = |line: &&str| !line.contains("taken_out");
+    let left: String = (minted.split_inclusive('\n').filter(is_left)).collect();
+    let kept_ids = edited.path().join("design/meta/ids.tsv");
+    (kept_ids.write_whole(&Whole(left))).expect("the ids");
+    let handed_back = folder(&edited, &opening);
+    let handed_back = handed_back.at().expect("reads");
     with_stage(
         &in_use,
         read.at().expect("reads"),
         "compare",
         |stage, at| {
-            let asked = BTreeSet::from([node(at, "law_alone")]);
+            // A part with no row of its own is answered with its node, and a node that the worker took out with itself.
+            let asked = ["law_alone", "law_alone.r_part", "taken_out"].map(|name| node(at, name));
+            assert!(handed_back.design().node(asked[0]).is_some(), "it stands");
+            assert!(handed_back.design().node(asked[2]).is_none(), "it is gone");
+            let asked = BTreeSet::from(asked);
             let mut facts = TaskFacts::made((&[], Direction::Carry));
             facts.compares = &asked;
             let submitted = stated_none(node(at, "law_alone"), "Only the design's rules read it.");
@@ -954,7 +971,7 @@ fn law_alone(c: Carried) → bool = c = Carried.a
             let wrote = stage
                 .accept(
                     &facts,
-                    at.design(),
+                    handed_back.design(),
                     at.files(),
                     ChangedFiles::new(at.files(), &BTreeSet::new()),
                     &submitted,

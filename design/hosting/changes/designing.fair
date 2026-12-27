@@ -1,5 +1,5 @@
 # fair
-use hosting.layers { Batch, CompareQuestion, DesignWork, DueNode, questions_about }
+use hosting.layers { AskedBefore, Batch, CompareQuestion, DesignWork, DueNode, questions_about }
 use hosting.project.checks { DesignRead, design_end, less_what_stood }
 use language.base { CheckEnd, NodeKey, NonNeg, ShortHash }
 use repository.project { stated_lines }
@@ -10,7 +10,8 @@ record DesignRun {
   work: DesignWork,
   deliverable: NodeKey,
   asked: map[NodeKey, NonNeg],
-  compared: set[NodeKey] = {}
+  compared: set[NodeKey] = {},
+  wrote: set[NodeKey] = {}
 }
 
 const DESIGN_BATCHES: (int where self ≥ 1) = 4
@@ -50,12 +51,46 @@ fn asked_after(times: NonNeg, end: RoundEnd) → NonNeg = (
   match end | RoundEnd.branch_moved → times | _ → times + 1
 )
 
-record RoundCompared { by_accepted: set[NodeKey], added: set[NodeKey] }
+record RoundCompared {
+  by_accepted: set[NodeKey],
+  added: set[NodeKey],
+  changed: set[NodeKey],
+  says_what_it_said: set[NodeKey]
+}
 
 fn compared_after(run: DesignRun, round: RoundCompared, end: RoundEnd) → set[NodeKey] = (
   match end
   | RoundEnd.accepted_some → run.compared ∪ round.by_accepted ∪ round.added
   | _ → run.compared
+)
+
+fn wrote_after(run: DesignRun, round: RoundCompared, end: RoundEnd) → set[NodeKey] = (
+  match end
+  | RoundEnd.accepted_some → run.wrote ∖ round.by_accepted ∪ round.added ∪ round.changed
+  | _ → run.wrote
+)
+
+fn before_next(run: DesignRun, round: RoundCompared, end: RoundEnd) → AskedBefore = AskedBefore {
+  compared = compared_after(run, round, end),
+  wrote = wrote_after(run, round, end) ∖ round.says_what_it_said
+}
+
+rule r_what_a_worker_wrote_is_judged_by_the_next_and_once must then (
+  ∀ run ∈ DesignRun
+  · (
+    ∀ round ∈ RoundCompared
+    · (
+      ∀ node ∈ run.wrote ∪ round.added ∪ round.changed
+      · (
+        CompareQuestion.does_it_earn_its_place
+        ∈ questions_about(node, before_next(run, round, RoundEnd.accepted_some))
+        ⇔ (
+          node ∉ round.says_what_it_said
+          ∧ (node ∉ round.by_accepted ∨ node ∈ round.added ∪ round.changed)
+        )
+      )
+    )
+  )
 )
 
 rule r_a_run_looks_for_what_a_node_leaves_open_until_a_worker_compared_it must then (
@@ -68,10 +103,10 @@ rule r_a_run_looks_for_what_a_node_leaves_open_until_a_worker_compared_it must t
         ∀ node ∈ NodeKey
         · (
           CompareQuestion.what_does_it_leave_open
-          ∈ questions_about(node, compared_after(run, round, end))
+          ∈ questions_about(node, before_next(run, round, end))
           ⇔ (
-            node ∉ run.compared
-            ∧ (end ≠ RoundEnd.accepted_some ∨ node ∉ round.by_accepted ∪ round.added)
+            node ∉ compared_after(run, round, end)
+            ∧ (node ∉ wrote_after(run, round, end) ∨ node ∈ round.says_what_it_said)
           )
         )
       )
@@ -258,10 +293,27 @@ rule r_work_on_a_design_holds_up_the_settle_and_nothing_else must then (
 
 section what_work_on_a_design_may_land
 
+record Uses { by: NodeKey, of: NodeKey }
+
+fn used_by_these_alone(nodes: set[NodeKey], uses: set[Uses]) → set[NodeKey] = (
+  each node ∈ nodes where (∀ one ∈ uses · one.of = node ⇒ one.by ∈ nodes) · node
+)
+
+fn unused_additions(added: set[NodeKey], uses: set[Uses]) → set[NodeKey] ∈ set[NodeKey] where (
+  self ⊆ added
+  ∧ used_by_these_alone(self, uses) = self
+  ∧ (
+    ∀ others ∈ set[NodeKey]
+    · others ⊆ added ∧ used_by_these_alone(others, uses) = others ⇒ others ⊆ self
+  )
+)
+
 record DesignWritten {
   files_changed: bool,
   before: list[text],
   now: list[text],
+  added_definitions: set[NodeKey],
+  uses_now: set[Uses],
   code_with_no_node_now: NonNeg,
   definitions_with_no_code_named: NonNeg,
   checked_before: DesignRead,
@@ -281,12 +333,17 @@ fn may_land(work: DesignWork, written: DesignWritten) → bool = (
       ∧ written.definitions_with_no_code_named = 0
     )
   )
+  ∧ (work = DesignWork.compare ⇒ unused_additions(written.added_definitions, written.uses_now) = {})
   ∧ (written.files_changed ⇒ adds_no_failure(written))
 )
 
 rule r_a_rework_is_held_to_all_that_a_correction_is must then (
   ∀ written ∈ DesignWritten
-  · may_land(DesignWork.rework, written) ⇒ may_land(DesignWork.compare, written)
+  · (
+    may_land(DesignWork.rework, written)
+    ∧ unused_additions(written.added_definitions, written.uses_now) = {}
+    ⇒ may_land(DesignWork.compare, written)
+  )
 )
 
 enum RowThen = goes | stamped | stays
