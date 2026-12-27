@@ -13,10 +13,16 @@ const FEWEST_FILES: usize = 20;
 /// The kept checks of designs large enough to be worth it.
 struct LargeDesigns(KeptChecks);
 
-/// Where the checks are kept; none where the system names no cache folder or this program's own file does not read.
+/// The commit of fair-lang this program is built with. A build that takes fair-lang from a folder has none.
+const FAIR_LANG: Option<&str> = option_env!("FAIR_LANG_COMMIT");
+
+/// Where the checks are kept, for each program built with the same fair-lang, or for this program alone where its fair-lang has no commit; none where the system names no cache folder or this program's own file does not read.
 pub(crate) fn checks() -> Option<Arc<dyn KeepsChecks>> {
     let dir = Places::cache_dir()?.join("fairbanks/checks");
-    let kept = KeptChecks::in_dir(dir).ok().flatten()?;
+    let kept = match FAIR_LANG {
+        Some(commit) => KeptChecks::of_source(dir, commit),
+        None => KeptChecks::in_dir(dir).ok().flatten()?,
+    };
     Some(Arc::new(LargeDesigns(kept)))
 }
 
