@@ -1110,6 +1110,78 @@ fn an_external_workers_call_on_a_check_that_stands_still_ends_and_its_result_rea
     });
 }
 
+/// A runner whose indexer says that it began and then runs until the test drops the other end of `until`.
+struct HeldIndexer {
+    began: std::sync::mpsc::Sender<()>,
+    until: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl fair_os::Runner for HeldIndexer {
+    fn wait(&self, run: fair_os::Run) -> Result<fair_os::End, fair_os::OsError> {
+        if run.command().get_program() != "rust-analyzer" {
+            return common::cargo::CannedCargo::passing().wait(run);
+        }
+        self.began.send(()).unwrap();
+        let _ = self.until.lock().unwrap().recv();
+        let indexed = fair_os::Run::new(Command::new("true"), Duration::from_secs(20));
+        fair_os::Processes.wait(indexed)
+    }
+
+    fn detach(&self, run: fair_os::Run) -> Result<(), fair_os::OsError> {
+        fair_os::Processes.detach(run)
+    }
+}
+
+#[test]
+fn an_unbind_answers_while_the_host_still_indexes_the_code() {
+    let repo = Repo::new("unbind-in-index");
+    repo.write("design/project.fair", CODE_PROJECT);
+    repo.write("design/items.fair", CODE_DESIGN);
+    common::write(repo.0.join("Cargo.toml"), MANIFEST);
+    repo.commit("A crate whose design has no code yet");
+    let (began, begins) = std::sync::mpsc::channel();
+    let (go_on, until) = std::sync::mpsc::channel();
+    let mut options = common::options(fair_carry::IndexSource::Indexers, false);
+    options.check_runner = std::sync::Arc::new(HeldIndexer {
+        began,
+        until: until.into(),
+    });
+    options.testing.slow = None;
+    let host = common::external(&repo.0, options).unwrap();
+    host.poke();
+
+    let mut cursor = None;
+    let worker = loop {
+        let poll = poll_until(host.as_ref(), cursor, |poll| !poll.open_slots.is_empty());
+        cursor = poll.cursor;
+        let (worker, worktree) = take_task_slot(host.as_ref(), &poll);
+        let caller = Caller::worker(&worker);
+        let brief = host.brief(&caller, calls::Brief {}).unwrap().as_str();
+        if !brief.contains("placed nowhere yet") {
+            break worker;
+        }
+        complete_code_task(host.as_ref(), &caller, &worktree, &brief);
+    };
+    begins.recv_timeout(Duration::from_secs(20)).unwrap();
+
+    let (answer, answered) = std::sync::mpsc::channel();
+    let calls = std::sync::Arc::clone(&host);
+    let call = std::thread::spawn(move || {
+        let unbound = calls.unbind(calls::Unbind {
+            worker,
+            keep_edits: true,
+            reason: None,
+        });
+        answer.send(unbound).unwrap();
+    });
+    let unbound = answered.recv_timeout(Duration::from_secs(10));
+    drop(go_on);
+    call.join().unwrap();
+    unbound
+        .expect("the unbind waited for the index")
+        .expect("the worker is let go");
+}
+
 #[test]
 fn a_poll_names_a_worker_let_go_with_edits_that_do_not_read() {
     let repo = Repo::new("retired-unread");

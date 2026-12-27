@@ -495,7 +495,7 @@ fn unbind_seat(
                     let holder = TaskHolder::Seat(seat);
                     let end = end_for_relaunch(owner, &worker_id, holder, kept, why, ran);
                     owner.moved(|mover| mover.session_ended(TaskHolder::Seat(seat), end));
-                    owner.when_drained(Box::new(move |_| promise.keep(Ok(()))));
+                    promise.keep(Ok(()));
                 }
                 Err(err) => promise.keep(Err(err)),
             })
@@ -511,7 +511,7 @@ fn unbind_seat(
         SessionEnd::Ended { kept: None, why }
     };
     owner.moved(|mover| mover.session_ended(TaskHolder::Seat(seat), end));
-    owner.when_drained(Box::new(move |_| promise.keep(Ok(()))));
+    promise.keep(Ok(()));
 }
 
 /// Unbinds an externally bound worker, optionally preserving uncommitted worktree edits for the next worker.
@@ -546,12 +546,12 @@ pub(super) fn unbind(host: &Host, call: calls::Unbind) -> Result<(), Error> {
                     let end = end_for_relaunch(owner, &worker_id, holder, None, why, has_reason);
                     owner.moved(|mover| mover.session_ended(TaskHolder::Reader, end));
                 }
-                owner.when_drained(Box::new(move |_| promise.keep(Ok(()))));
+                promise.keep(Ok(()));
             }
             Who::Reviewer(review_id) => {
                 detach_unbound(owner, &worker_id, who);
                 let _ = owner.review_ended(review_id, None);
-                owner.when_drained(Box::new(move |_| promise.keep(Ok(()))));
+                promise.keep(Ok(()));
             }
             Who::Supervisor | Who::Serving => {
                 owner.unstall(&worker_id);
