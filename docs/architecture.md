@@ -153,6 +153,8 @@ The layer of accepted tests in `fair-target-verify` turns two steps round. Its c
 
 Checks run before a land to guard one result, and again at the end to judge the whole tip. A failed check on the tip can start another change that writes the outputs named in the failure again. If there is nothing new to try, the job settles as failed.
 
+A check that passed on a commit does not run again while nothing it can read changes. The host keeps each pass in the `fair-passes` folder of the clone's git directory, so it also stands for the next job in any worktree of that clone. A pass stands for 24 hours, and only for the same check, command and Rust toolchain.
+
 A hand edit of an output takes the same road. A task first brings the edit up to the design's standard, and another carries it back to the design. A later change then updates the other outputs that the new design reaches.
 
 ## One change at a time
