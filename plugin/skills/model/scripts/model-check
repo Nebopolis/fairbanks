@@ -88,10 +88,15 @@ def names(root, code):
             elif OPAQUE.match(name): pass
             elif known and snake(name) not in known: bad.append(f"{at}:{n} {kind} `{name}`: no identifier of the code. Use the code's own name for it, or an opaque one, such as x1")
             elif len(snake(name).split("_")) > MOST_WORDS: bad.append(f"{at}:{n} {kind} `{name}`: over {MOST_WORDS} words. Use an opaque name")
+        rule = None
         for n, line in enumerate(text.split("\n"), 1):
             m = re.match(r"\s*(?:pub )?rule (\w+)(.*)", line)
-            if m and re.search(r"\b(may|should)\b|\bby assumption\b", m[2].split(" then ")[0]):
-                bad.append(f"{at}:{n} rule `{m[1]}` is graded down or assumed, so nobody hears when it breaks. Somebody counts on it: make it `must`, and find the change after which it holds")
+            if re.match(r"\s*(?:pub )?(?:opaque )?(section|enum|record|type|const|fn|effect|machine|component|var|rule|unit|interface|op)\b", line):
+                rule = m[1] if m else None
+            if rule and re.search(r"\bvia (observed\.)?fact\b", line):
+                bad.append(f"{at}:{n} rule `{rule}` takes the outside's word, and no one hears when it is false. State it as the contract of the function the outside gives")
+            if m and re.search(r"\b(may|should)\b", m[2].split(" then ")[0]):
+                bad.append(f"{at}:{n} rule `{m[1]}` is graded down, so nobody hears when it breaks. Somebody counts on it: make it `must`, and find the change after which it holds")
         for name, n in tables(text):
             if OPAQUE.match(name): bad.append(f"{at}:{n} fn `{name}` only looks up answers you wrote down, and the code has no such function. Remove it, or have it work its answer out")
     if not machines: bad.append("no machine: the model does nothing")

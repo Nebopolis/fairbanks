@@ -1284,7 +1284,7 @@ via deliver.code { path = \"..\" }
 const max_items: int = 100
 var `count`: int
 rule r_probe must then `count` ≤ max_items
-rule r_standalone must by assumption then true
+rule r_standalone must then true
 ";
     let dir = project(
         &opening,
@@ -5968,7 +5968,7 @@ pub fn entry(n: int) → int = helper_b(n)
 fn helper_b(n: int) → int = helper_a(n) + 1
 fn helper_a(n: int) → int = n + n
 fn rule_helper(w: Widget) → bool = w.x ≥ 0
-rule widget_ok must by assumption then ∀ w ∈ Widget · rule_helper(w)
+rule widget_ok must then ∀ w ∈ Widget · rule_helper(w)
 fn orphan_solo(n: int) → int = n + 7
 fn orphan_a(n: int) → int = orphan_b(n) + 1
 fn orphan_b(n: int) → int = orphan_a(n) + 1

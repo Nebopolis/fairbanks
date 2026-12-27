@@ -194,7 +194,7 @@ pub(crate) fn sorted_of(
     Ok(is_whole)
 }
 
-/// `design audit`: prints formality, prose rules, external assumptions, `tests` tie classification, and dangling Rust item counts.
+/// `design audit`: prints formality, prose rules, facts of the outside, `tests` tie classification, and dangling Rust item counts.
 ///
 /// # Errors
 /// When the design in `dir` cannot be read, `crate_filter` matches no crate, or stdout fails.
@@ -228,7 +228,7 @@ pub(crate) fn audit(
 
     writeln!(
         out,
-        "rules: {} total ({} proved, {} not shown, {} assumptions, {} failed)",
+        "rules: {} total ({} proved, {} not shown, {} facts of the outside, {} failed)",
         summary.total_rules,
         summary.proved_rules,
         summary.open_rules.len(),
@@ -292,7 +292,7 @@ pub(crate) fn audit(
         }
     }
     if !summary.assumptions.is_empty() {
-        writeln!(out, "\nassumptions:")?;
+        writeln!(out, "\nfacts of the outside:")?;
         for r in &summary.assumptions {
             writeln!(out, "  - {r}")?;
         }

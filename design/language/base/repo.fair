@@ -9,6 +9,7 @@ pub fn is_plain_steps(raw: text) → bool = (
   ∧ ¬ ends_with(raw, "/")
   ∧ ¬ contains(raw, "//")
   ∧ ¬ contains(raw, "\n")
+  ∧ ¬ contains(raw, "\t")
   ∧ raw ≠ "."
   ∧ raw ≠ ".."
   ∧ ¬ starts_with(raw, "./")
