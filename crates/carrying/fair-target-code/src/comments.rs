@@ -1975,7 +1975,10 @@ fn render_assumptions_and_undecided(design: &Design, data: &DossierData<'_>, out
             tags.push("a fact of the outside world, which its source answers for".to_owned());
         }
         match row.outcome() {
-            RowOutcome::Holds(EvidenceKind::Stated) => {}
+            RowOutcome::Holds(EvidenceKind::Stated)
+            | RowOutcome::Assumed
+            | RowOutcome::OfCall
+            | RowOutcome::NotAsked => {}
             RowOutcome::Undecided(blocker) => {
                 tags.push(format!("undecided: {blocker}"));
             }
@@ -1988,7 +1991,6 @@ fn render_assumptions_and_undecided(design: &Design, data: &DossierData<'_>, out
             RowOutcome::Holds(evidence) => {
                 tags.push(format!("evidence: {evidence}"));
             }
-            RowOutcome::Assumed | RowOutcome::OfCall | RowOutcome::NotAsked => {}
         }
         if !row.assumed().is_empty() {
             let names: Vec<String> = row.assumed().iter().map(ToString::to_string).collect();
