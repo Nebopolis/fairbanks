@@ -164,6 +164,45 @@ pub struct AskedBefore {
     pub compared: BTreeSet<NodeKey>,
     /// The nodes the run asks about no more.
     pub spent: BTreeSet<NodeKey>,
+    /// How each node that a worker wrote differs now from what it said before the run, in the lines of the design's change; none for one that says again what it said.
+    pub wrote: BTreeMap<NodeKey, Vec<String>>,
+}
+
+impl AskedBefore {
+    /// What a comparison asks of `node`.
+    fn look_at(&self, node: NodeKey) -> Look {
+        if self.wrote.contains_key(&node) {
+            Look::Judges
+        } else if self.compared.contains(&node) {
+            Look::Second
+        } else {
+            Look::First
+        }
+    }
+}
+
+/// What a comparison asks of a node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Look {
+    /// Whether it is true, and what it leaves open.
+    First,
+    /// Whether it is true.
+    Second,
+    /// Whether it is true, and whether what an earlier worker of the run wrote there earns its place.
+    Judges,
+}
+
+impl Look {
+    const ALL: [Look; 3] = [Look::First, Look::Judges, Look::Second];
+
+    /// The words that ask it.
+    const fn asks(self) -> &'static str {
+        match self {
+            Look::First => FIRST_LOOK,
+            Look::Second => SECOND_LOOK,
+            Look::Judges => JUDGING_LOOK,
+        }
+    }
 }
 
 /// What a comparison asks of the nodes no worker of its run compared or added.
@@ -173,10 +212,17 @@ const FIRST_LOOK: &str =
 /// What a comparison asks of the nodes an earlier worker of its run compared or added. That worker looked for what they leave open, and were each one after it to look again, the run would end only once somebody finds nothing to add.
 const SECOND_LOOK: &str = "An earlier worker compared these nodes or added them, and what there is to see of them changed as it did or since. Say of each only whether what it states now is true of its code, and correct one only where it states something false. Do not look again for what they leave open, and change no node that is not in this batch:\n";
 
+/// What a comparison asks of the nodes an earlier worker of its run added or changed. That worker was asked what is missing, so another one is asked what is too much, and adds nothing.
+const JUDGING_LOOK: &str = "An earlier worker of this run added or changed these nodes, and you judge what it wrote. Each is given with its code and with how it differs from what the design said before. Say first whether what it states now is true of its code, and correct it where it is not. Then say whether it earns its place. Name a wrong program that the design allowed before and forbids now, and the code outside the tests that would then let somebody down.
+- Where you can name both, it stays, with both in your summary. A true promise that a caller counts on stays, also where it is long or where the code would be hard to get wrong. Where a line that was there before can say it, say it there.
+- Where what the design said before was false of the code, the correction stays, in the fewest words that are true.
+- Where you cannot name both, take it out: give the node its earlier words again, and remove what nothing else uses then. It forbids nothing new where a definition or another line already settles what it says. How a value prints, how a message reads and when two values compare equal let nobody down, unless what is written is kept and read again later. An item of the code that loses its last node takes the node that carried it before, or a row of role `none` with the reason.
+Do not look for what else these nodes leave open, add nothing of your own, and change no node that is not in this batch:\n";
+
 /// A node a comparison asks about: why it is due, and the hash of what there is to see of it.
 type Asked = (Due, NodeKey, ShortHash);
 
-/// The batches that compare the nodes of `over` due it by `compared` with their code, asked by the layer `by`. Each takes design files whole, as many as ask about at most `room` nodes together, so one worker reads what belongs together and no two write one file. A file asks about at most `room` nodes, those that changed first and none of `before.spent`. A batch is due as its first node, and its text asks less of a node of `before.compared`.
+/// The batches that compare the nodes of `over` due it by `compared` with their code, and those that `before.wrote` holds, asked by the layer `by`. Each takes design files whole, as many as ask about at most `room` nodes together, so one worker reads what belongs together and no two write one file. A file asks about at most `room` nodes, those that changed first and none of `before.spent`. A batch is due as its first node, and its text asks of each node what [`AskedBefore::look_at`] says.
 ///
 /// # Errors
 /// A file a row names does not read.
@@ -192,7 +238,13 @@ pub(crate) fn comparisons(
         let Some(node) = part.as_node().map(|node| node.key) else {
             continue;
         };
-        if let Some((due, seen)) = compared.due(node).filter(|_| !before.spent.contains(&node)) {
+        if before.spent.contains(&node) {
+            continue;
+        }
+        // Nobody would look again at an addition that no row ties to code, so it is asked about for what it says.
+        let written = || Some((Due::Changed, compared.seen(node)?));
+        let judged = before.look_at(node) == Look::Judges;
+        if let Some((due, seen)) = (compared.due(node)).or_else(|| written().filter(|_| judged)) {
             (files.entry(RepoPath::from(&part.file)).or_default()).push((due, node, seen));
         }
     }
@@ -219,12 +271,12 @@ pub(crate) fn comparisons(
             continue;
         };
         let mut text = CitedText::new();
-        for (again, asked) in [(false, FIRST_LOOK), (true, SECOND_LOOK)] {
-            let mut asked = Some(asked);
+        for look in Look::ALL {
+            let mut asked = Some(look.asks());
             for (file, nodes) in &files {
                 let mut nodes = (nodes.iter())
                     .map(|(_, node, _)| *node)
-                    .filter(|node| before.compared.contains(node) == again)
+                    .filter(|node| before.look_at(*node) == look)
                     .peekable();
                 if nodes.peek().is_none() {
                     continue;
@@ -233,6 +285,9 @@ pub(crate) fn comparisons(
                 text = (text.text("\nOf ").cite(Cited::from(file.clone()))).text(":\n");
                 for node in nodes {
                     text = with_code(text, over, node)?;
+                    for line in before.wrote.get(&node).into_iter().flatten() {
+                        text = text.text("  - ").text(line).text("\n");
+                    }
                 }
             }
         }

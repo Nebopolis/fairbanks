@@ -12,7 +12,7 @@ use fair_layer::engine::Batch;
 use fair_propagate::LayerUnit;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::designing::DesignRound;
+use crate::designing::{DesignRound, RoundCompared};
 use crate::pass::{PassDecided, PassLeft};
 use crate::state::EditOwes;
 use crate::{Ask, DesignRun, Fix, Rerun};
@@ -313,15 +313,15 @@ impl OwedEdit<'_> {
     pub(crate) fn design_round(&mut self, round: DesignRound) {
         let q = self.queue_mut();
         if let Some(run) = q.designs.front_mut() {
-            run.ask(&round.batches);
+            run.ask(&round);
         }
         q.owe(Origin::Look, Entry::plan(Ask::Design(round)));
     }
 
-    /// Workers of the first work on the design compared `nodes`, or added them.
-    pub(crate) fn design_compared(&mut self, nodes: BTreeSet<NodeKey>) {
+    /// Workers of the first work on the design did `round`.
+    pub(crate) fn design_compared(&mut self, round: RoundCompared) {
         if let Some(run) = self.queue_mut().designs.front_mut() {
-            run.compared(nodes);
+            run.compared(round);
         }
     }
 

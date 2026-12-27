@@ -32,7 +32,7 @@ Then take together the nodes that your batch asks you to look at for what they l
 
 Answer each node in one of these ways:
 - The code does what the node says: state with `ties` each row of the node that holds, by its file and item. A row whose item does not carry the node is one to remove, and code that carries it with no row is a row to add. A definition that only serves the design's own rules, and that no code does, takes one row of role `none` with that reason.
-- The design is wrong: it states something false of code that does what it should, or, where you look for what the node leaves open, it is so loose that wrong code would satisfy it and let a caller down. Name that caller and what it would get wrong, and where you find none, the node holds as it is. How a message or an error reads is no promise, unless code reads it back: the design says what it tells apart. Correct the node with the design tool, in the design files of this batch, then state its rows. Say what the code guarantees and no more, and keep the node's name and place. Make the line that is there say it before you add one, and where a promise takes several steps to say, give each step a named definition beside the node, so that the node still reads as one sentence. Run the check `design` before you hand back. Where it cannot decide a promise that is true, do not weaken the promise: give what it reads a body that can be worked out, state it of one step, or hold it to a size with `via upto`. Report a `finding` for what you still cannot state.
+- The design is wrong: it states something false of code that does what it should, or, where you look for what the node leaves open, it is so loose that wrong code would satisfy it and let a caller down. Name that caller and what it would get wrong, and where you find none, the node holds as it is. A caller is code that runs for somebody, and a test is none. How a value prints, how a message or an error reads and when two values compare equal are no promises, unless what is written is kept and read again later: the design says what a message tells apart. Code that prints a value only to take its own text apart is at fault, which is a `finding`. Correct the node with the design tool, in the design files of this batch, then state its rows. Say what the code guarantees and no more, and keep the node's name and place. Make the line that is there say it before you add one, and where a promise takes several steps to say, give each step a named definition beside the node, so that the node still reads as one sentence. Your result is sent back where it adds a definition that nothing uses which was there before, and another worker takes out what no caller would miss. Run the check `design` before you hand back. Where it cannot decide a promise that is true, do not weaken the promise: give what it reads a body that can be worked out, state it of one step, or hold it to a size with `via upto`. Report a `finding` for what you still cannot state.
 - The code is wrong: it breaks what the node demands, and the demand makes sense for the callers it has. Change nothing, and report a `finding` on the node with the input that shows it, what the design demands and what the code does.
 
 The design says what the code is for, so do not correct a demand away because the code misses it. Where you cannot tell which side is wrong, report a finding that says so. Another worker compares each node you correct, so leave its text able to stand alone. Write no code.
@@ -90,7 +90,7 @@ impl Layer for Compare {
         Ok(brief)
     }
 
-    /// Refuses a result that leaves a node without an answer, a stated row or a finding, and a `carries` row of a node another package carries. A stated row the table holds stays as it is.
+    /// Refuses a result that leaves a node of the design without an answer, a stated row or a finding, and a `carries` row of a node another package carries. A stated row the table holds stays as it is.
     fn accept(
         &self,
         task: &TaskOver<'_, Crate>,
@@ -99,6 +99,13 @@ impl Layer for Compare {
     ) -> Result<(), LayerError> {
         let over = task.over();
         for node in task.facts().compares {
+            // A node its worker took out has its answer, and a part with no row of its own is answered with the node it is part of.
+            let Some(part) = over.design().node(*node) else {
+                continue;
+            };
+            if part.parent.is_some() && over.node_rows(*node)?.next().is_none() {
+                continue;
+            }
             let answered =
                 (offered.stated().iter()).any(|row| row.node() == Some(*node) && !row.removes());
             if !answered {

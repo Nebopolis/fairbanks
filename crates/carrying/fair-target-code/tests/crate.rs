@@ -934,6 +934,7 @@ fn a_comparison_may_answer_that_no_code_does_what_a_node_says() {
 via deliver.code { path = \"..\" }
 pub enum Carried = a | b
 fn law_alone(c: Carried) → bool = c = Carried.a
+  rule r_part must when result then c ≠ Carried.b
 ";
     let dir = project(
         &opening,
@@ -946,7 +947,10 @@ fn law_alone(c: Carried) → bool = c = Carried.a
         read.at().expect("reads"),
         "compare",
         |stage, at| {
-            let asked = BTreeSet::from([node(at, "law_alone")]);
+            // A part with no row of its own is answered with its node, and a node the design lacks was taken out.
+            let part = node(at, "law_alone.r_part");
+            let taken_out = "zzzzzzzz".parse().expect("a key");
+            let asked = BTreeSet::from([node(at, "law_alone"), part, taken_out]);
             let mut facts = TaskFacts::made((&[], Direction::Carry));
             facts.compares = &asked;
             let submitted = stated_none(node(at, "law_alone"), "Only the design's rules read it.");

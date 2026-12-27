@@ -328,30 +328,45 @@ fn with_next(held: list[AskedFile], next: AskedFile, room: NonNeg) → list[list
       rules = { how_many_in.one_more_file_adds_its_own, how_many_in.one_file_has_its_own }
     }
 
-pub enum CompareQuestion = is_it_true | what_does_it_leave_open
+pub enum CompareQuestion = is_it_true | what_does_it_leave_open | does_it_earn_its_place
 
-pub fn questions_about(node: NodeKey, compared_before: set[NodeKey]) → set[CompareQuestion] = (
-  match node ∈ compared_before
-  | true → { CompareQuestion.is_it_true }
-  | false → { CompareQuestion.is_it_true, CompareQuestion.what_does_it_leave_open }
+pub record AskedBefore { compared: set[NodeKey], wrote: set[NodeKey] }
+
+pub fn questions_about(node: NodeKey, so_far: AskedBefore) → set[CompareQuestion] = (
+  match (node ∈ so_far.wrote, node ∈ so_far.compared)
+  | (true, _) → { CompareQuestion.is_it_true, CompareQuestion.does_it_earn_its_place }
+  | (_, true) → { CompareQuestion.is_it_true }
+  | _ → { CompareQuestion.is_it_true, CompareQuestion.what_does_it_leave_open }
+)
+
+fn why_asked(due: Due?, node: NodeKey, so_far: AskedBefore) → Due? = (
+  match (due, node ∈ so_far.wrote) | (none, true) → Due.changed | _ → due
+)
+
+rule r_what_a_worker_wrote_is_asked_about_also_where_no_row_ties_it must then (
+  ∀ node ∈ NodeKey
+  · (
+    ∀ so_far ∈ AskedBefore
+    · ∀ due ∈ Due? · node ∈ so_far.wrote ⇒ why_asked(due, node, so_far) ≠ none
+  )
 )
 
 fn asked_in(words: LayerWords, node: NodeKey) → set[CompareQuestion] ∈ set[CompareQuestion]
 
 fn words_of_a_comparison(
   files: list[AskedFile],
-  compared_before: set[NodeKey]
+  so_far: AskedBefore
 ) → LayerWords ∈ LayerWords where (
-  ∀ one ∈ nodes_of(files) · asked_in(self, one.node) = questions_about(one.node, compared_before)
+  ∀ one ∈ nodes_of(files) · asked_in(self, one.node) = questions_about(one.node, so_far)
 )
 
-fn comparison(stage: StageKey, files: list[AskedFile], compared_before: set[NodeKey]) → Batch? = (
+fn comparison(stage: StageKey, files: list[AskedFile], so_far: AskedBefore) → Batch? = (
   match changed_first(nodes_of(files))
   | [] → none
   | [@first, ...@rest] → Batch {
     stage,
     part = unit_of_seen(first.node, first.seen),
-    text = words_of_a_comparison(files, compared_before),
+    text = words_of_a_comparison(files, so_far),
     grant = (
       (each one ∈ files · RepoEntry.file { path = one.file })
       ++ [RepoEntry.file { path = id_table }]
@@ -388,8 +403,8 @@ rule r_work_on_a_design_writes_no_other_design must then (
             ∧ (
               (∃ one ∈ due · rework(stage, { file }, of_others, one) = batch)
               ∨ (
-                ∃ asked ∈ set[NodeKey]
-                · comparison(stage, [AskedFile { file, nodes = due }], asked) = batch
+                ∃ so_far ∈ AskedBefore
+                · comparison(stage, [AskedFile { file, nodes = due }], so_far) = batch
               )
             )
             ⇒ covered(batch.grant, file) ∧ (∀ other ∈ of_others · ¬ covered(batch.grant, other))

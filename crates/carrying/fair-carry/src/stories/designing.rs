@@ -109,17 +109,31 @@ fn comparing(host: &Host<'_>) -> (Vec<fair_base::NodeKey>, TaskStart) {
     (asked.keys().copied().collect(), start)
 }
 
-/// Whether the brief of `start` has nodes to compare in full, and nodes of which it asks only whether they are true.
-fn looks_for_what_is_open(host: &Host<'_>, start: &TaskStart) -> (bool, bool) {
+/// What a comparison asks of a node besides whether it is true.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Looks {
+    Open,
+    TruthAlone,
+    TooMuch,
+}
+
+/// The looks that the brief of `start` asks for, each of some node.
+fn looks_asked(host: &Host<'_>, start: &TaskStart) -> Vec<Looks> {
     let brief = (host.carrying)
         .brief(&host.story.engine, &host.story.repo, start.task)
         .unwrap()
         .to_string();
-    let says = |asked: &str| brief.contains(asked);
-    (
-        says("Compare each of these nodes with its code"),
-        says("Say of each only whether what it states now is true of its code"),
-    )
+    [
+        (Looks::Open, "Compare each of these nodes with its code"),
+        (
+            Looks::TruthAlone,
+            "Say of each only whether what it states now is true of its code",
+        ),
+        (Looks::TooMuch, "say whether it earns its place"),
+    ]
+    .into_iter()
+    .filter_map(|(looks, asked)| brief.contains(asked).then_some(looks))
+    .collect()
 }
 
 /// `start`'s worker hands back the source's design saying `design`, or nothing written.
@@ -182,7 +196,7 @@ fn a_node_whose_code_changed_is_compared_and_corrected_and_another_worker_compar
     run(&mut host, note::StoryLayer::Link);
     let (asked, start) = comparing(&host);
     assert!(asked.contains(&story.node("next")), "{asked:?}");
-    assert_eq!(looks_for_what_is_open(&host, &start), (true, false));
+    assert_eq!(looks_asked(&host, &start), [Looks::Open]);
     let verdict = answer(&mut host, &start, Some(&next_is("of_size + 2")));
     assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
 
@@ -192,7 +206,15 @@ fn a_node_whose_code_changed_is_compared_and_corrected_and_another_worker_compar
     let (asked, again) = comparing(&host);
     assert_eq!(asked, [story.node("next")]);
     assert_ne!(again.seat, start.seat);
-    assert_eq!(looks_for_what_is_open(&host, &again), (false, true));
+    assert_eq!(looks_asked(&host, &again), [Looks::TooMuch]);
+    let brief = (host.carrying)
+        .brief(&story.engine, &story.repo, again.task)
+        .unwrap()
+        .to_string();
+    assert!(
+        brief.contains("of_size + 1") && brief.contains("of_size + 2"),
+        "it reads what the design said before beside what it says now: {brief}"
+    );
     let verdict = answer(&mut host, &again, None);
     assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
     assert_eq!(due(&story, "next"), None);
@@ -311,21 +333,100 @@ fn a_node_whose_rows_another_worker_changed_is_compared_again() {
 }
 
 #[test]
-fn a_node_that_a_comparing_worker_adds_is_only_asked_to_be_true() {
+fn another_worker_judges_what_a_comparing_worker_adds_and_may_take_it_out() {
     let story = story();
     let mut host = settled(&story, &["next", "twice"]);
     skip_one(&mut host);
     run(&mut host, note::StoryLayer::Link);
     let (_, start) = comparing(&host);
-    let more = format!("{DESIGN}fn doubled(of_size: int) → int = of_size + of_size\n");
+    let more = DESIGN.replace(
+        "= of_size + of_size\n",
+        "= doubled(of_size)\nfn doubled(of_size: int) → int = of_size + of_size\n",
+    );
     let diff = host.story.writing(SOURCE.parse().unwrap(), &more);
     let verdict = host.hand(&start, diff, carries_twice("code.doubled"));
     assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
 
     host.work("Three.\n");
     let (asked, start) = comparing(&host);
-    assert_eq!(asked, [story.node("doubled")]);
-    assert_eq!(looks_for_what_is_open(&host, &start), (false, true));
+    let added = story.node("doubled");
+    assert!(asked.contains(&added), "{asked:?}");
+    assert_eq!(looks_asked(&host, &start), [Looks::TooMuch]);
+    let verdict = answer(&mut host, &start, Some(DESIGN));
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+    let landed = story.repo.at(&story.head()).unwrap();
+    assert!(landed.design().unwrap().node(added).is_none());
+
+    // Nobody judges a node that says again what it said before the run.
+    host.work("Two again.\n");
+    if !host.working.is_empty() {
+        let (asked, start) = comparing(&host);
+        assert_eq!(asked, [story.node("twice")]);
+        assert_eq!(looks_asked(&host, &start), [Looks::TruthAlone]);
+    }
+}
+
+/// A row of no code says that an addition only serves the design, which nobody but its writer would have said.
+#[test]
+fn another_worker_judges_an_addition_that_no_row_ties_to_code_and_judges_it_once() {
+    let story = story();
+    let mut host = settled(&story, &["next", "twice"]);
+    skip_one(&mut host);
+    run(&mut host, note::StoryLayer::Link);
+    let (_, start) = comparing(&host);
+    let more = format!("{DESIGN}rule r_twice must then ∀ n ∈ int · twice(n) = n + n\n");
+    let verdict = answer(&mut host, &start, Some(&more));
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+
+    host.work("Three.\n");
+    let (asked, start) = comparing(&host);
+    let added = story.node("r_twice");
+    assert_eq!(asked, [added]);
+    assert_eq!(looks_asked(&host, &start), [Looks::TooMuch]);
+    let verdict = answer(&mut host, &start, None);
+    assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+    assert!(host.working.is_empty(), "{:?}", host.said);
+    assert_eq!(host.carrying.slot().settled(), Some(&story.head()));
+    let landed = story.repo.at(&story.head()).unwrap();
+    let confirmed = landed.at().unwrap().compared().unwrap();
+    assert!(
+        !confirmed.settles(added),
+        "nobody compared it with any code"
+    );
+}
+
+#[test]
+fn a_comparison_that_adds_a_definition_nothing_uses_goes_back() {
+    let alone = "fn doubled(of_size: int) → int = more(of_size)\nfn more(of_size: int) → int = of_size + of_size\n  rule grows must when of_size > 0 then result > of_size\n";
+    for (added, unused) in [
+        (alone.to_owned(), true),
+        // A rule needs nobody to use it, and it uses what it names.
+        (
+            format!("{alone}rule r_twice must then ∀ n ∈ int · doubled(n) = twice(n)\n"),
+            false,
+        ),
+    ] {
+        let story = story();
+        let mut host = settled(&story, &["next", "twice"]);
+        skip_one(&mut host);
+        run(&mut host, note::StoryLayer::Link);
+        let (_, start) = comparing(&host);
+        let diff = (host.story).writing(SOURCE.parse().unwrap(), &format!("{DESIGN}{added}"));
+        let verdict = host.hand(&start, diff, carries_twice("code.doubled"));
+        if unused {
+            let Verdict::SentBack { refused } = &verdict else {
+                panic!("{verdict:?}");
+            };
+            let said = format!("{refused:?}");
+            assert!(
+                said.contains("code.doubled") && said.contains("code.more"),
+                "{said}"
+            );
+            assert!(!said.contains("code.spare"), "{said}");
+        } else {
+            assert!(matches!(verdict, Verdict::Holds { .. }), "{verdict:?}");
+        }
+    }
 }
 
 #[test]
@@ -351,7 +452,7 @@ fn a_node_whose_worker_did_not_finish_is_looked_at_in_full_again() {
     }
 
     let (_, start) = comparing(&host);
-    assert_eq!(looks_for_what_is_open(&host, &start), (true, false));
+    assert_eq!(looks_asked(&host, &start), [Looks::Open]);
 }
 
 #[test]

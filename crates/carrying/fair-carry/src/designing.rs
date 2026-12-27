@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fair_base::{NamedPath, NodeKey, NodePath, RepoPath, ShortHash};
-use fair_lang::{Design, LayerName, Part};
+use fair_lang::{Design, LayerName, Part, PartKind};
 use fair_layer::engine::{AskedBefore, Batch, StageAt};
 use fair_layer::{DesignWork, LayerWords};
 use fair_project::{Compared, Due, Repository, Snapshot, ViewCommit};
@@ -32,6 +32,21 @@ pub struct DesignRun {
     /// The nodes its workers compared, and those they added as they did.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     compared: BTreeSet<NodeKey>,
+    /// The nodes its workers added or changed as they compared, and no other worker judged since.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    wrote: BTreeSet<NodeKey>,
+    /// The tip its first round was cut from, which holds what the design said before the run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    began: Option<ViewCommit>,
+}
+
+/// The nodes that the comparisons of one round settled.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct RoundCompared {
+    /// Those its workers compared, and those they added as they did.
+    pub(crate) compared: BTreeSet<NodeKey>,
+    /// Those they added or changed.
+    pub(crate) wrote: BTreeSet<NodeKey>,
 }
 
 /// One round of a design run: its batches, and the tip they were cut from, the only one they are asked on.
@@ -75,14 +90,17 @@ impl DesignRun {
             deliverable,
             asked: BTreeMap::new(),
             compared: BTreeSet::new(),
+            wrote: BTreeSet::new(),
+            began: None,
         }
     }
 
-    /// Counts a round of `batches`.
-    pub(crate) fn ask(&mut self, batches: &[Batch]) {
-        for node in about(batches).into_keys() {
+    /// Counts `round`.
+    pub(crate) fn ask(&mut self, round: &DesignRound) {
+        for node in round.about().into_keys() {
             *self.asked.entry(node).or_default() += 1;
         }
+        self.began.get_or_insert_with(|| round.tip.clone());
     }
 
     /// Takes back the count of a round of `batches`, which nobody finished since the branch moved.
@@ -94,9 +112,11 @@ impl DesignRun {
         }
     }
 
-    /// Records that workers of a round compared `nodes`, or added them.
-    pub(crate) fn compared(&mut self, nodes: BTreeSet<NodeKey>) {
-        self.compared.extend(nodes);
+    /// Records what the workers of a round compared and wrote. What a worker compared, another one wrote before is judged with it.
+    pub(crate) fn compared(&mut self, round: RoundCompared) {
+        self.wrote.retain(|node| !round.compared.contains(node));
+        self.compared.extend(round.compared);
+        self.wrote.extend(round.wrote);
     }
 
     /// The run that follows it once it is done.
@@ -104,13 +124,28 @@ impl DesignRun {
         (self.work.then()).map(|work| DesignRun::first(work, self.deliverable))
     }
 
-    /// What its earlier rounds did. It asks about a node no more once a rework wrote it, or two workers disagree on it.
-    fn before(&self) -> AskedBefore {
+    /// What its earlier rounds did, at a tip whose design is `now`. It asks about a node no more once a rework wrote it, or two workers disagree on it.
+    fn before(&self, repository: &Repository, now: &Design) -> Result<AskedBefore, CarryError> {
         let spent = (self.asked.iter()).filter(|(_, times)| **times >= most_asks(self.work));
-        AskedBefore {
+        let wrote = match &self.began {
+            Some(began) if !self.wrote.is_empty() => {
+                let was = repository.at(began)?;
+                (now.changes(was.design()?).iter())
+                    .filter_map(|change| Some((change.node_key()?, change)))
+                    .filter(|(node, _)| self.wrote.contains(node) && now.node(*node).is_some())
+                    .map(|(node, change)| {
+                        (node, change.lines().map(|line| line.to_string()).collect())
+                    })
+                    .filter(|(_, lines): &(_, Vec<String>)| !lines.is_empty())
+                    .collect()
+            }
+            _ => BTreeMap::new(),
+        };
+        Ok(AskedBefore {
             compared: self.compared.clone(),
             spent: spent.map(|(node, _)| *node).collect(),
-        }
+            wrote,
+        })
     }
 }
 
@@ -127,6 +162,7 @@ impl StateRead<'_> {
     pub(crate) fn designs(
         &self,
         engine: &Engine,
+        repository: &Repository,
         tree: &Snapshot<'_>,
         look: &Look,
         run: &DesignRun,
@@ -150,7 +186,7 @@ impl StateRead<'_> {
             }
             Ok(due)
         };
-        let mut asks = due(&run.before())?;
+        let mut asks = due(&run.before(repository, at.at().design())?)?;
         if asks.is_empty() {
             let left = due(&AskedBefore::default())?
                 .into_iter()
@@ -281,9 +317,71 @@ pub(crate) fn written<'r>(
     let after = trees::stamped(&after, &holds, &BTreeMap::new(), after.ties()?)?.unwrap_or(after);
     let refused = match work {
         DesignWork::Rework => refused(before, &after)?,
-        DesignWork::Compare => Vec::new(),
+        DesignWork::Compare => unused_additions(was, after.design()?),
     };
     Ok((after, refused))
+}
+
+/// Why `now` is no comparison's correction of the design `was`: it adds definitions that nothing `was` held uses, which say something about nothing the design is about. Empty where it adds none.
+///
+/// A rule uses what it names and needs nobody to use it, and so does a part of a node that was there.
+fn unused_additions(was: &Design, now: &Design) -> Vec<LayerWords> {
+    // The added definition at the top of a file that `node` is or lies in; none for any other node.
+    let added = |node: NodeKey| -> Option<NodeKey> {
+        let mut part = now.node(node)?;
+        while was.node(part.key).is_none() {
+            let Some(parent) = part.parent else {
+                return defines(part.kind).then_some(part.key);
+            };
+            part = now.node(parent)?;
+        }
+        None
+    };
+    let mut users: BTreeMap<NodeKey, BTreeSet<Option<NodeKey>>> = BTreeMap::new();
+    for part in now.parts() {
+        let Some(node) = part.as_node() else { continue };
+        if let Some(of) = added(node.key) {
+            let using = now.readers(node.key).map(&added);
+            (users.entry(of).or_default()).extend(using.filter(|by| *by != Some(of)));
+        }
+    }
+    let mut unused: BTreeSet<NodeKey> = users.keys().copied().collect();
+    loop {
+        let left = unused.len();
+        // A definition is used once a node that is not an unused addition reads it.
+        let kept = |by: &Option<NodeKey>| by.is_none_or(|by| !unused.contains(&by));
+        let still: BTreeSet<NodeKey> = (unused.iter())
+            .filter(|node| !users[*node].iter().any(kept))
+            .copied()
+            .collect();
+        unused = still;
+        if unused.len() == left {
+            break;
+        }
+    }
+    if unused.is_empty() {
+        return Vec::new();
+    }
+    let names: Vec<String> = (unused.iter())
+        .filter_map(|node| Some(format!("`{}`", now.node(*node)?.name())))
+        .collect();
+    vec![fair_base::said!(&format!(
+        "Nothing that the design held before uses what you added: {}. Take it out. Where a caller of the code counts on what it says, say that in the node whose promise it is, or report a `finding` on that node.",
+        names.join(", ")
+    ))]
+}
+
+/// Whether a node of `kind` only gives a name to something, which says nothing by itself until another node uses it.
+const fn defines(kind: PartKind) -> bool {
+    matches!(
+        kind,
+        PartKind::Record
+            | PartKind::Enum
+            | PartKind::Type
+            | PartKind::Unit
+            | PartKind::Const
+            | PartKind::Fn
+    )
 }
 
 /// Why `after` is no rework of the design of `before`: it takes more to say it, or code that a node carried or tested has no row since. Empty where it is one.
