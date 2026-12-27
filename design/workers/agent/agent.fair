@@ -85,7 +85,13 @@ pub rule r_a_retire_keeps_every_other_session must when Backend.retire then (
 
 pub rule r_a_retire_stops_no_other_session must when Backend.retire then (
   ∀ o ∈ seen(this.observe())
-  · ∀ p ∈ seen(this'.observe()) · o.id ≠ session ∧ p.id = o.id ⇒ p.state = o.state
+  · (
+    ∀ p ∈ seen(this'.observe())
+    · (
+      o.id ≠ session ∧ p.id = o.id
+      ⇒ p.state = o.state ∧ p.location = o.location ∧ p.usage = o.usage ∧ p.limit = o.limit
+    )
+  )
 )
 
 pub rule r_a_remove_keeps_every_other_session must when Backend.remove then (
@@ -94,7 +100,13 @@ pub rule r_a_remove_keeps_every_other_session must when Backend.remove then (
 
 pub rule r_a_remove_stops_no_other_session must when Backend.remove then (
   ∀ o ∈ seen(this.observe())
-  · ∀ p ∈ seen(this'.observe()) · o.id ≠ session ∧ p.id = o.id ⇒ p.state = o.state
+  · (
+    ∀ p ∈ seen(this'.observe())
+    · (
+      o.id ≠ session ∧ p.id = o.id
+      ⇒ p.state = o.state ∧ p.location = o.location ∧ p.usage = o.usage ∧ p.limit = o.limit
+    )
+  )
 )
 
 fn listed(listing: Result[list[Observed], AgentError]) → set[SessionId] = (
