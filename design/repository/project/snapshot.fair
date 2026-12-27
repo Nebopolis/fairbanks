@@ -3,7 +3,7 @@ use std.git { git }
 use std.observed { fact, observed }
 use std.sets
 use std.strings { ends_with }
-use language.base { BlobId, DesignFile, Failure, NodeKey, RepoPath, TextFile, TreeId }
+use language.base { BlobId, DesignFile, Failure, NodeKey, RepoDir, RepoPath, TextFile, TreeId }
 use language.ties { ConfirmedTable }
 
 section files_at_a_revision
@@ -24,6 +24,27 @@ pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where 
           | false → (match lookup(edit.puts, path) | none → lookup(self.files, path) | @blob → blob)
         )
       )
+    )
+  pub op for_checks(self) → Result[Snapshot, ProjectError] = (
+    match self.settings()
+    | Result.err { @error } → Result.err { error }
+    | Result.ok { @value } when value.checks_read_design → Result.ok { value = self }
+    | _ → Result.ok { value = self.with(TreeEdit { puts = {}, removes = design_files_of(self) }) }
+  )
+    rule a_check_finds_the_design_only_where_the_settings_let_it must then (
+      match (self.settings(), result)
+      | (Result.ok { value = @settings }, Result.ok { value = @found }) → (
+        ∀ path ∈ RepoPath
+        · (
+          lookup(found.files, path)
+          = (
+            match in_dir(design_top, path) ∧ ¬ settings.checks_read_design
+            | true → none
+            | false → lookup(self.files, path)
+          )
+        )
+      )
+      | _ → true
     )
   pub op is_same_beside_shared(self, was: Snapshot) → bool = (
     was.with(shared_files_of(was, self)).tree = self.tree
@@ -288,6 +309,10 @@ fn changed_whole(base: Snapshot, theirs: Snapshot) → TreeEdit ∈ TreeEdit whe
       ∧ (path ∈ self.removes ⇔ lookup(theirs.files, path) = none)
     )
   )
+)
+const design_top: RepoDir = RepoDir { steps = "design", depth = 1 }
+fn design_files_of(at: Snapshot) → set[RepoPath] = (
+  each path ∈ sets.keys(at.files) where in_dir(design_top, path) · path
 )
 fn shared_files_of(was: Snapshot, now: Snapshot) → TreeEdit ∈ TreeEdit where (
   ∀ path ∈ RepoPath
