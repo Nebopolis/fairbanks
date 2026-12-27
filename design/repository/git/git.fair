@@ -20,7 +20,9 @@ pub opaque record Identity {
   email: (text where is_actor_part(self))
 }
   via reject { kind = compile_fail }
-  pub op fixed(text: text) → Identity ∈ Identity where text = self.name ++ " <" ++ self.email ++ ">"
+  pub op fixed(
+    text: (text where ∃ one ∈ Identity · self = one.name ++ " <" ++ one.email ++ ">")
+  ) → Identity ∈ Identity where text = self.name ++ " <" ++ self.email ++ ">"
 
 pub record GitCaller {
   mark: EnvMark,

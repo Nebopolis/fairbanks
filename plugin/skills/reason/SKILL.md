@@ -57,10 +57,11 @@ pub fn headcount → rota ∈ rota
   via fact { of = team, source = "sources/oncall/team-size.md" }
 fn swaps_cluster → bool
   via observed { of = team }
-rule swaps_are_spread must by assumption then ¬ swaps_cluster
+rule swaps_are_spread must then ¬ swaps_cluster
+  via fact { of = team, source = "a simplification: nobody counted the swaps" }
 ```
 
-- There is no prose in a `.fair` file, and a sentence in a `text` value is prose. No check reads it, and nobody can rely on it. A function that gives a sentence for each case is a page of notes: say what it says as a type, a function or a rule. Put reasoning in a name or a source file. State each simplification your formulas make as an assumption like `swaps_are_spread`, so the map lists it.
+- There is no prose in a `.fair` file, and a sentence in a `text` value is prose. No check reads it, and nobody can rely on it. A function that gives a sentence for each case is a page of notes: say what it says as a type, a function or a rule. Put reasoning in a name or a source file. State each simplification your formulas make as a fact like `swaps_are_spread`, so the map lists it.
 - A hole that no function or rule reads fails the check. Add it with what reads it.
 - Take each range and number from a source or a hole. A range you chose can make any claim pass.
 - Derive a value where you can. A table you worked out by hand is one more thing nobody checked. `library map` does not list a function's cases among the numbers with no source, so tie each function whose cases state facts.
@@ -68,9 +69,9 @@ rule swaps_are_spread must by assumption then ¬ swaps_cluster
 
 ### State a conclusion so the prover tests it
 
-The checker prints `passed`, and `design explain` prints `holds`, for claims it did not prove. Three forms do this:
+The checker prints `passed` for claims that say nothing. Three forms do this:
 
-- **A rule that reads an observed value or a function with no body.** The check only finds no contradiction, and prints a `steps.stated` gap. Take the value as a parameter of a refined type, so the rule is asked of every value the evidence allows:
+- **A rule that speaks of an observed value or a function with no body.** It is part of what that function is, so the check only asks whether it conflicts with the rest, and `design explain` prints `given`. Take the value as a parameter of a refined type, so the rule is asked of every value the evidence allows:
 
   ```
   fn rest(people: rota, on_duty: roles) → duration = shift × (people - on_duty) - swap_cost
@@ -80,7 +81,7 @@ The checker prints `passed`, and `design explain` prints `holds`, for claims it 
 - **A rule whose condition no value meets.** `n > 9 ⇒ ...` holds of every `n` in `4 .. 6`. Beside each rule with a condition, write one that says the condition can happen: `rule can_overload must then ∃ n ∈ 4 .. 6 · n > 5`.
 - **A rule that restates its own definition.** Ask what change to the facts would break it. Try that change with `design reach DIR/design set NODE VALUE`, which writes nothing. It opens with `refused` when the change breaks a claim, and that is the answer you want. If nothing breaks it, it says nothing. `set` changes a constant, so try a change to a function's case in a copy.
 
-`library map` sorts claims into proven, unproven, assumed, broken and undecided. Use its words with the user. "Proven" means that it follows from the model. It does not mean that the facts are right. `proven X, while open: Y` means that X holds for every value the hole Y may take. A broken claim beside an open hole breaks for at least one.
+`library map` sorts claims into proven, given, outside, broken and undecided. Use its words with the user. "Proven" means that it follows from the model. It does not mean that the facts are right. "Given" means that you defined it so, and "outside" that its source says so. `proven X, while open: Y` means that X holds for every value the hole Y may take. A broken claim beside an open hole breaks for at least one.
 
 ## 3. Tie each fact to evidence
 
@@ -255,7 +256,7 @@ Each round, run `design fmt`, `fairbanks check -C DIR --cut design TOPIC` and `l
 - what changed in the answer
 - each broken claim with the values that break it, as a concrete case: "with four people and two on duty, nobody gets the second week"
 - the one or two open questions that matter most, and who can answer them
-- each value you picked and each assumption the answer leans on
+- each value you picked and each given rule and fact the answer leans on
 
 When a claim breaks on a hole's value, the finding does not name the value. `design compare` over the hole's values does.
 

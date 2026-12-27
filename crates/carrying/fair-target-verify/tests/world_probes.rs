@@ -46,7 +46,7 @@ component ext
   via outside
 fn ready → bool
   via observed { of = ext }
-rule r_ready must by assumption then ready
+rule r_ready must then ready
   via fact { of = ext, source = "local" }
 const other: int = 4
 deliver.verify alpha_checks { path = "../one", covers = { ready } }
