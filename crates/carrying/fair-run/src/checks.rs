@@ -1062,7 +1062,7 @@ impl Checks {
         }
     }
 
-    /// Runs `then` in a free slot staged to the tree of `ask`, for a declared check as [`Snapshot::for_checks`](fair_project::Snapshot::for_checks) gives it, with the slot's directory, its number, this run's stop, and the shared target when `builds`; the result `then` gives, or that the check was stopped or its slot did not set up.
+    /// Runs `then` in a free slot staged to the tree of `ask`, for a declared check as `Snapshot::for_checks` gives it, with the slot's directory, its number, this run's stop, and the shared target when `builds`; the result `then` gives, or that the check was stopped or its slot did not set up.
     fn in_slot(
         &self,
         key: &Key,
@@ -1690,33 +1690,37 @@ impl Format for HtmlText {
     }
 }
 
-/// Unresolved intra-doc links (`[<code>...</code>]`) and source link parsed from one rustdoc HTML file.
+/// Unresolved intra-doc links (`[<code>...</code>]`) that one rustdoc HTML file shows from one source file.
+#[derive(Debug, PartialEq, Eq)]
 struct UnresolvedDocLinks {
     tokens: Vec<String>,
+    /// The source page of the nearest item above the links. `None` when the page links no source.
     source_href: Option<String>,
 }
 
 impl UnresolvedDocLinks {
-    fn scan(html: &str, local_crates: &[String]) -> Self {
+    /// The unresolved links of a page, by the source file each is written in.
+    fn scan(html: &str, local_crates: &[String]) -> Vec<Self> {
         if !html.contains("[<code>") {
-            return UnresolvedDocLinks {
-                tokens: Vec::new(),
-                source_href: None,
-            };
+            return Vec::new();
         }
-        let source_href = extract_rustdoc_source_href(html);
-        let page_local = href_is_local(source_href.as_deref(), local_crates);
+        let page_local = href_is_local(extract_rustdoc_source_href(html).as_deref(), local_crates);
         // Skip inlined foreign cross-crate re-export pages whose source lives outside this deliverable's crates.
         if page_local == Some(false) {
-            return UnresolvedDocLinks {
-                tokens: Vec::new(),
-                source_href: None,
-            };
+            return Vec::new();
         }
-        let tokens = find_unresolved_tokens(html, local_crates, page_local == Some(true));
-        UnresolvedDocLinks {
-            source_href: if tokens.is_empty() { None } else { source_href },
-            tokens,
+        find_unresolved_tokens(html, local_crates, page_local == Some(true))
+    }
+
+    /// Adds `token` to the links of `source_href` in `found`, once.
+    fn add(found: &mut Vec<Self>, source_href: Option<String>, token: String) {
+        match found.iter_mut().find(|of| of.source_href == source_href) {
+            Some(of) if of.tokens.contains(&token) => {}
+            Some(of) => of.tokens.push(token),
+            None => found.push(UnresolvedDocLinks {
+                tokens: vec![token],
+                source_href,
+            }),
         }
     }
 }
@@ -1874,10 +1878,10 @@ fn find_unresolved_tokens(
     html: &str,
     local_crates: &[String],
     page_has_local_source: bool,
-) -> Vec<String> {
+) -> Vec<UnresolvedDocLinks> {
     const INHERITED_DOC: &str = "<div class='docblock'>";
     const ITEM_TABLE: &str = "<dl class=\"item-table\">";
-    let mut tokens = Vec::new();
+    let mut found = Vec::new();
     let (mut bracket, mut pre, mut inherited, mut table, mut details) = (
         Needle::default(),
         Needle::default(),
@@ -1952,9 +1956,8 @@ fn find_unresolved_tokens(
                     } else {
                         cleaned
                     };
-                    if !tokens.contains(&token) {
-                        tokens.push(token);
-                    }
+                    let source_href = last_local_source_page(&html[..idx], local_crates);
+                    UnresolvedDocLinks::add(&mut found, source_href, token);
                     pos = after_close + 1;
                 } else {
                     pos = after_close;
@@ -1962,7 +1965,7 @@ fn find_unresolved_tokens(
             }
         }
     }
-    tokens
+    found
 }
 
 /// Reads the double-quoted value of HTML attribute `name` within a tag's attribute slice.
@@ -1995,6 +1998,20 @@ fn extract_rustdoc_source_href(html: &str) -> Option<String> {
             .flatten()
             .map(str::to_owned)
     })
+}
+
+/// The page of the last rustdoc source link to one of `local_crates` in `html`. Rustdoc writes an
+/// item's link right above its docs. A field or a variant has no link, so its type's is the last.
+fn last_local_source_page(html: &str, local_crates: &[String]) -> Option<String> {
+    let mut above = html;
+    while let Some(open) = above.rfind("<a ") {
+        let link = extract_rustdoc_source_href(&above[open..]);
+        if href_is_local(link.as_deref(), local_crates) == Some(true) {
+            return link.map(|href| href.split('#').next().unwrap_or_default().to_owned());
+        }
+        above = &above[..open];
+    }
+    None
 }
 
 /// Extracts the rustdoc source crate directory name from a `src/<crate>/...` link `href`.
@@ -2114,12 +2131,13 @@ fn resolve_doc_source_path(
     None
 }
 
-/// Formats one crate HTML file's unresolved `[<code>...</code>]` tokens as a concise diagnostic line.
+/// Formats the unresolved `[<code>...</code>]` tokens that one crate HTML file shows from `source` as a concise diagnostic line.
 fn format_unresolved_doc_line(
     crate_doc_dir: &Path,
     doc_crate: &str,
     path: &Path,
     tokens: &[String],
+    source: Option<&RepoPath>,
 ) -> String {
     let rel = path
         .strip_prefix(crate_doc_dir)
@@ -2136,7 +2154,8 @@ fn format_unresolved_doc_line(
     } else {
         formatted.join(", ")
     };
-    format!("- `{html_path}`: unresolved intra-doc link(s) {token_list}")
+    let written = source.map_or_else(String::new, |file| format!(", written in `{file}`"));
+    format!("- `{html_path}`: unresolved intra-doc link(s) {token_list}{written}")
 }
 
 /// Scans each expected rustdoc HTML directory in `doc_scan.crates` after `cargo doc --no-deps`
@@ -2181,21 +2200,25 @@ fn check_doc_html_brackets(
                         )));
                     }
                 };
-                let parsed = UnresolvedDocLinks::scan(&page.0, &doc_scan.crates);
-                if parsed.tokens.is_empty() {
-                    continue;
+                for links in UnresolvedDocLinks::scan(&page.0, &doc_scan.crates) {
+                    let source = resolve_doc_source_path(
+                        slot_dir,
+                        &doc_scan.manifest_dir,
+                        doc_crate,
+                        links.source_href.as_deref(),
+                    );
+                    let detail = format_unresolved_doc_line(
+                        crate_doc_dir,
+                        doc_crate,
+                        &path,
+                        &links.tokens,
+                        source.as_ref(),
+                    );
+                    if let Some(file) = source {
+                        named.entry(file).or_default().push(detail.clone());
+                    }
+                    lines.push(detail);
                 }
-                let detail =
-                    format_unresolved_doc_line(crate_doc_dir, doc_crate, &path, &parsed.tokens);
-                if let Some(repo_path) = resolve_doc_source_path(
-                    slot_dir,
-                    &doc_scan.manifest_dir,
-                    doc_crate,
-                    parsed.source_href.as_deref(),
-                ) {
-                    named.entry(repo_path).or_default().push(detail.clone());
-                }
-                lines.push(detail);
             }
         }
         if html_count == 0 {
@@ -3930,31 +3953,22 @@ mod tests {
         let crates = vec!["demo_scan".to_owned()];
         let interval_html =
             "<p>Half-open range [<code>begin</code>, <code>end</code>) is valid.</p>";
-        let parsed_interval = UnresolvedDocLinks::scan(interval_html, &crates);
-        assert!(
-            parsed_interval.tokens.is_empty(),
-            "{:?}",
-            parsed_interval.tokens
-        );
-        assert!(parsed_interval.source_href.is_none());
+        assert_eq!(UnresolvedDocLinks::scan(interval_html, &crates), []);
 
         let pre_html =
             "<pre class=\"rust\"><code>// example [<code>Foo</code>]</code></pre><p>clean</p>";
-        let parsed_pre = UnresolvedDocLinks::scan(pre_html, &crates);
-        assert!(parsed_pre.tokens.is_empty(), "{:?}", parsed_pre.tokens);
+        assert_eq!(UnresolvedDocLinks::scan(pre_html, &crates), []);
 
         // A module's table repeats the first words of each item, an item of another crate among them.
         let broken_html = "<a class=\"src rightside\" href=\"../../src/demo_scan/lib.rs.html#1-5\">source</a>\
                            <p>See [<code>Foo</code>] and [<code>Bar</code>][Baz].</p>\
                            <dl class=\"item-table\"><dt>Other</dt><dd>Made by [<code>Its</code>].</dd></dl>";
-        let parsed_broken = UnresolvedDocLinks::scan(broken_html, &crates);
         assert_eq!(
-            parsed_broken.tokens,
-            vec!["Foo".to_owned(), "Bar".to_owned()]
-        );
-        assert_eq!(
-            parsed_broken.source_href.as_deref(),
-            Some("../../src/demo_scan/lib.rs.html#1-5")
+            UnresolvedDocLinks::scan(broken_html, &crates),
+            [links(
+                Some("../../src/demo_scan/lib.rs.html"),
+                &["Foo", "Bar"]
+            )]
         );
     }
 
@@ -4064,8 +4078,13 @@ mod tests {
 <h3 class=\"code-header\">impl&lt;T&gt; LocalBlanket for T</h3></section></summary>\
 <div class=\"docblock\"><p>Local blanket citing [<code>LocalLeak</code>].</p></div></details>\
 </div>";
-        let scanned = UnresolvedDocLinks::scan(html, &local);
-        assert_eq!(scanned.tokens, ["ImplLeak", "OverrideLeak", "LocalLeak"]);
+        assert_eq!(
+            UnresolvedDocLinks::scan(html, &local),
+            [links(
+                Some("../src/my_crate/lib.rs.html"),
+                &["ImplLeak", "OverrideLeak", "LocalLeak"]
+            )]
+        );
 
         // A page with no source link (`#![doc(html_no_source)]`) must still scan local impl toggles.
         let no_source_html = "\
@@ -4073,17 +4092,84 @@ mod tests {
 <h3 class=\"code-header\">impl Local</h3></section></summary>\
 <div class=\"docblock\"><p>No-source local impl citing [<code>NoSourceLeak</code>].</p></div></details>";
         assert_eq!(
-            UnresolvedDocLinks::scan(no_source_html, &local).tokens,
-            vec!["NoSourceLeak".to_owned()]
+            UnresolvedDocLinks::scan(no_source_html, &local),
+            [links(None, &["NoSourceLeak"])]
         );
 
         // An inlined foreign re-export page is skipped as a whole.
         let foreign_page = "\
 <a class=\"src rightside\" href=\"../src/other_crate/lib.rs.html#1\">Source</a>\
 <p>Foreign page citing [<code>ForeignPageLeak</code>].</p>";
-        assert_eq!(
-            UnresolvedDocLinks::scan(foreign_page, &local).tokens,
-            Vec::<String>::new()
-        );
+        assert_eq!(UnresolvedDocLinks::scan(foreign_page, &local), []);
+    }
+
+    #[test]
+    fn a_dead_doc_link_is_named_in_the_file_that_holds_it() {
+        let (_scratch, _in_use, repo, head, deliv) =
+            cargo_crate_repo("demo-scan", "pub fn ok() {}\n");
+        let on = CheckOn::commit(&repo, &head).unwrap();
+        let ask = on.doc_of(deliv).expect("doc_of ask");
+        let (target, slot) = (Scratch::new().unwrap(), Scratch::new().unwrap());
+        for file in ["lib.rs", "methods.rs"] {
+            let file = slot.path().join("crates/demo/src").join(file);
+            Disk::make_dir(file.parent().unwrap()).unwrap();
+            file.write_whole(&Whole("pub fn ok() {}\n".to_owned()))
+                .unwrap();
+        }
+        // A type of `lib.rs` whose methods are written in `methods.rs`, and a foreign impl between.
+        let page = "\
+<a class=\"src rightside\" href=\"../src/demo_scan/lib.rs.html#1-9\">Source</a>\
+<div class=\"docblock\"><p>Its own [<code>OfType</code>].</p></div>\
+<span id=\"structfield.a\" class=\"structfield section-header\"><code>a: u8</code></span>\
+<div class=\"docblock\"><p>A field's [<code>OfField</code>].</p></div>\
+<details class=\"toggle method-toggle\" open><summary><section id=\"method.one\" class=\"method\">\
+<a class=\"src rightside\" href=\"../src/demo_scan/methods.rs.html#3-5\">Source</a>\
+<h4 class=\"code-header\">pub fn one()</h4></section></summary>\
+<div class=\"docblock\"><p>A method's [<code>OfMethod</code>].</p></div></details>\
+<details class=\"toggle method-toggle\" open><summary><section id=\"method.two\" class=\"method\">\
+<a class=\"src rightside\" href=\"../src/demo_scan/methods.rs.html#7-9\">Source</a>\
+<h4 class=\"code-header\">pub fn two()</h4></section></summary>\
+<div class=\"docblock\"><p>By <a href=\"https://doc.rust-lang.org/core\">core</a>, [<code>OfSecond</code>] and \
+[<code>OfMethod</code>].</p></div></details>";
+        let crate_doc = target.path().join("doc/demo_scan");
+        Disk::make_dir(&crate_doc).unwrap();
+        (crate_doc
+            .join("struct.Demo.html")
+            .write_whole(&Whole(page.to_owned())))
+        .unwrap();
+        let scan = DocScan {
+            manifest_dir: "crates/demo".to_owned(),
+            crates: vec!["demo_scan".to_owned()],
+        };
+        let failed = check_doc_html_brackets(target.path(), &scan, slot.path(), &ask, false)
+            .unwrap()
+            .expect("dead links fail the check");
+        let said = failed.excerpt().to_string();
+        for line in [
+            "link(s) [`OfType`], [`OfField`], written in `crates/demo/src/lib.rs`",
+            "link(s) [`OfMethod`], [`OfSecond`], written in `crates/demo/src/methods.rs`",
+        ] {
+            assert!(said.contains(line), "{line}: {said}");
+        }
+        // Where the type stands in another file than the bad docs, only the file of the docs is at fault.
+        let page = page
+            .replace("OfType", "")
+            .replace("[<code>OfField</code>]", "u8");
+        let page = page.replace("[<code></code>]", "nothing");
+        (crate_doc.join("struct.Demo.html").write_whole(&Whole(page))).unwrap();
+        let failed = check_doc_html_brackets(target.path(), &scan, slot.path(), &ask, false)
+            .unwrap()
+            .expect("a dead link fails the check");
+        let failing = CheckResult::failing(&[failed], |_: &RepoPath| true, |_| false);
+        let at_fault: RepoPath = "crates/demo/src/methods.rs".parse().unwrap();
+        assert_eq!(failing.paths().iter().collect::<Vec<_>>(), [&at_fault]);
+    }
+
+    /// The dead links `tokens` written in the source page `href`.
+    fn links(href: Option<&str>, tokens: &[&str]) -> UnresolvedDocLinks {
+        UnresolvedDocLinks {
+            tokens: tokens.iter().map(|&token| token.to_owned()).collect(),
+            source_href: href.map(str::to_owned),
+        }
     }
 }
