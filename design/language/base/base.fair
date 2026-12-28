@@ -148,6 +148,14 @@ pub enum ReadKind =
 pub enum ReportKind = disagreement | major | unsatisfiable | kept_statement | concrete_edit_needed
 pub enum FindingKind = reported { kind: ReportKind } | not_carried
 
+pub fn after_last(raw: text, mark: (text where self ≠ "")) → text = last_part(
+  strings.split(raw, mark)
+)
+fn last_part(parts: list[text]) → text
+  | [] → ""
+  | [@one] → one
+  | [_, ...@rest] → last_part(rest)
+
 section the_nearest_of_several_texts
 
 pub fn distance[T](a: list[T], b: list[T]) → NonNeg ∈ NonNeg where (

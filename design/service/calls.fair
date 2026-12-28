@@ -67,18 +67,7 @@ section ids
 pub record EventId { seq: (int where self ≥ 1) }
   pub op next(self) → EventId = EventId { seq = self.seq + 1 }
   pub op word(self) → text = "e" ++ strings.decimal(self.seq)
-  pub op parse(raw: text) → EventId? ∈ EventId? where ∀ e ∈ EventId · self = e ⇔ raw = e.word()
-    via met_by {
-      answer = (
-        match split_once(raw, "e")
-        | ("", @digits) → (
-          match strings.parse_decimal(digits)
-          | @n ∈ int when n ≥ 1 ∧ "e" ++ strings.decimal(n) = raw → EventId { seq = n }
-          | _ → none
-        )
-        | _ → none
-      )
-    }
+  pub op parse(raw: text) → EventId? = the e ∈ EventId where e.word() = raw
 
 pub enum ShowOf = rows | event { id: EventId } | change { id: ChangeId } | worker { id: SessionId }
   pub op word(self) → text
@@ -103,7 +92,7 @@ pub enum SlotId = seat { id: SeatId } | reader { number: NonNeg } | reviewer { i
     | SlotId.seat { @id } → "s" ++ strings.decimal(id.number)
     | SlotId.reader { @number } → "reader" ++ strings.decimal(number)
     | SlotId.reviewer { @id } → "review" ++ strings.decimal(id.number)
-  pub op parse(raw: text) → SlotId? ∈ SlotId? where ∀ s ∈ SlotId · self = s ⇔ raw = s.word()
+  pub op parse(raw: text) → SlotId? = the s ∈ SlotId where s.word() = raw
   pub op kind(self) → SlotKind
     | SlotId.seat { etc } → SlotKind.task
     | SlotId.reader { etc } → SlotKind.reader

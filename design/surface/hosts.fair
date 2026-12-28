@@ -203,14 +203,8 @@ rule r_a_named_job_is_never_swapped_for_another must then (
   · ∀ a, b ∈ Resolved · host_of(held, a) = Reached.host { root = b } ⇒ a = b ∧ b ∈ sets.keys(held)
 )
 
-fn job_at(at: path, checkouts: set[Resolved]) → Resolved? ∈ Resolved? where (
-  match self
-  | none → ¬ (∃ c ∈ checkouts · under(at, c.path))
-  | @job → (
-    job ∈ checkouts
-    ∧ under(at, job.path)
-    ∧ (∀ c ∈ checkouts · under(at, c.path) ⇒ under(job.path, c.path))
-  )
+fn job_at(at: path, checkouts: set[Resolved]) → Resolved? = (
+  max c ∈ checkouts where under(at, c.path) by length(path_text(c.path))
 )
 rule r_a_path_names_only_a_checkout_there_is must then (
   ∀ at ∈ path

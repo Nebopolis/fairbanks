@@ -345,13 +345,13 @@ fn gains(gained: map[DesignPath, list[MadeLine]], home: Home, form: MadeForm) �
 
 fn crate_file(folder: FolderPath) → DesignPath = module_file(folder, CodePath { segments = [] })
 
-fn folder_of(file: DesignPath) → FolderPath ∈ FolderPath where (
-  ∃ last_step ∈ text
-  · (
-    ¬ strings.contains(last_step, "/")
-    ∧ file.path.steps = strings.join(self.steps ++ [last_step], "/")
-  )
-)
+fn folder_of(file: DesignPath) → FolderPath = FolderPath {
+  steps = all_but_last(strings.split(file.path.steps, "/"))
+}
+fn all_but_last(steps: list[text]) → list[text]
+  | [] → []
+  | [_] → []
+  | [@one, ...@rest] → [one] ++ all_but_last(rest)
 
 section a_crate_folder
 
