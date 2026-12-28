@@ -2,19 +2,24 @@
 use std.git { git }
 use std.observed { fact, observed }
 use std.sets
-use language.base { BlobId, CommitId, CommitOrigin, RepoPath }
+use language.base { BlobId, CommitId, CommitOrigin, RepoPath, TreeId }
 use repository.git { Side, Tip }
 
 section what_a_commit_holds_for_good
 
-fn files_of(commit: CommitId) → map[RepoPath, BlobId] ∈ map[RepoPath, BlobId]
+fn tree_at(commit: CommitId) → TreeId ∈ TreeId
   via fact { of = git, source = "gitdatamodel(7)" }
+fn files_of(commit: CommitId) → map[RepoPath, BlobId] = files_in(tree_at(commit))
 fn parent_of(commit: CommitId) → CommitId? ∈ CommitId?
   via fact { of = git, source = "gitdatamodel(7)" }
 fn message_of(commit: CommitId) → CommitMessage ∈ CommitMessage where (
   self.host_made() ⇔ host_wrote(commit)
 )
   via fact { of = git, source = "a person types no Fair-Cause trailer" }
+fn commit_with(tree: TreeId, parent: CommitId, message: CommitMessage) → CommitId ∈ CommitId where (
+  tree_at(self) = tree ∧ parent_of(self) = parent ∧ message_of(self) = message
+)
+  via fact { of = git, source = "git-commit-tree(1)" }
 fn host_wrote(commit: CommitId) → bool ∈ bool
 fn reaches(tip: CommitId, commit: CommitId) → bool ∈ bool where tip = commit ⇒ self
   via fact { of = git, source = "git-merge-base(1)" }
@@ -371,7 +376,7 @@ pub enum Reversed =
   | clean { files: Snapshot }
   | conflicts { commit: OnLine, paths: set[RepoPath] }
   | gone { commit: OnLine }
-fn snapshot_of(commit: CommitId) → Snapshot ∈ Snapshot where self.files = files_of(commit)
+fn snapshot_of(commit: CommitId) → Snapshot = snapshot_at(tree_at(commit))
 fn newest_first(commits: list[OnLine]) → list[OnLine] ∈ list[OnLine] where (
   sets.set_of(self) = sets.set_of(commits)
   ∧ (
