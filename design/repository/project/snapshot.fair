@@ -133,6 +133,13 @@ fn put_back(held: map[RepoPath, BlobId], at: Snapshot, paths: set[RepoPath]) →
   each path ∈ sets.keys(held) ∪ paths
   · (path, match path ∈ paths | true → lookup(at.files, path) | false → lookup(held, path))
 )
+  rule r_what_is_put_back_is_the_snapshots_and_all_else_stays must then (
+    ∀ path ∈ RepoPath
+    · (
+      (path ∈ paths ⇒ lookup(result, path) = lookup(at.files, path))
+      ∧ (path ∉ paths ⇒ lookup(result, path) = lookup(held, path))
+    )
+  )
 
 section the_join_a_check_reads
 

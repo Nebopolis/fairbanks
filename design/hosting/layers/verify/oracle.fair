@@ -13,6 +13,11 @@ pub fn emit_suite(disk: map[text, text], derived: map[text, text]) → map[text,
   · (f, match lookup(derived, f) | none → lookup(disk, f) | @new → new)
 )
   rule nothing_is_stale_after_an_emit must then stale_files(result, derived) = {}
+  rule each_derived_file_is_written_and_no_other_changes must then (
+    (∀ f ∈ keys(derived) · lookup(result, f) = lookup(derived, f))
+    ∧ keys(result) ⊆ keys(disk) ∪ keys(derived)
+    ∧ (∀ f ∈ keys(disk) ∖ keys(derived) · lookup(result, f) = lookup(disk, f))
+  )
 
 pub fn oracle_carry(disk: map[text, text], derived: map[text, text], asks_nothing: set[text]) → map[
   text,
