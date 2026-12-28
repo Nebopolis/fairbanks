@@ -162,9 +162,16 @@ fn tie_to_code(
   role: (TieRole where self = role_verifies ∨ self.inner is RoleKind.code),
   at: CodeAt,
   said: Said
-) → Tie ∈ Tie where (
-  self.key.node = node ∧ self.key.role = role ∧ code_at(self.key) = at ∧ self.said = said
-)
+) → Tie = Tie {
+  key = TieKey {
+    node,
+    role,
+    target = (at.file.deliverable, Place.file { path = at.file.path }),
+    item = at.item
+  },
+  said
+}
+  rule it_looks_where_it_was_said must then code_at(result.key) = at
 
 section the_table
 
@@ -180,9 +187,9 @@ fn ties_in(rows: Rows) → set[Tie] = (
   each row ∈ sets.entries(rows) · Tie { key = row.0, said = row.1.tie }
 )
 
-fn laid(under: Rows, top: Rows, keys: set[TieKey]) → Rows ∈ Rows where (
-  ∀ key ∈ TieKey
-  · lookup(self, key) = (match key ∈ keys | true → lookup(top, key) | false → lookup(under, key))
+fn laid(under: Rows, top: Rows, keys: set[TieKey]) → Rows = (
+  each key ∈ sets.keys(under) ∪ keys
+  · (key, match key ∈ keys | true → lookup(top, key) | false → lookup(under, key))
 )
 
 pub interface TieRows

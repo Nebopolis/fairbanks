@@ -120,11 +120,11 @@ fn moves_open(rows: Rows, moves: list[MovedRow]) → set[TieKey] = (
   each move ∈ sets.set_of(moves) where is_open(rows, move) · move.now.key
 )
 
-fn rows_moved(parts: TiedParts, rows: Rows, moves: list[MovedRow]) → Rows ∈ Rows where (
-  ∀ key ∈ TieKey
+fn rows_moved(parts: TiedParts, rows: Rows, moves: list[MovedRow]) → Rows = (
+  each key ∈ sets.keys(rows) ∪ (each move ∈ sets.set_of(moves) · move.now.key)
   · (
-    lookup(self, key)
-    = row_after(
+    key,
+    row_after(
       rows,
       each move ∈ moves
       where is_open(rows, move) ∧ ¬ (stands(parts, move.now.key) is fallen)

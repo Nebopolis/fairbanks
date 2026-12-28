@@ -65,12 +65,18 @@ pub record TestTieCounts {
   unreasoned: NonNeg = 0
 } where corner_case + decision + relied_on + unreasoned = total
 
-fn tests_counted(ties: set[Tie]) → TestTieCounts ∈ TestTieCounts where (
-  self.corner_case = tests_with(ties, TestReason.corner_case)
-  ∧ self.decision = tests_with(ties, TestReason.decision)
-  ∧ self.relied_on = tests_with(ties, TestReason.relied_on)
-  ∧ self.unreasoned = tests_with(ties, none)
-)
+fn tests_counted(ties: set[Tie]) → TestTieCounts = TestTieCounts {
+  total = (
+    tests_with(ties, TestReason.corner_case)
+    + tests_with(ties, TestReason.decision)
+    + tests_with(ties, TestReason.relied_on)
+    + tests_with(ties, none)
+  ),
+  corner_case = tests_with(ties, TestReason.corner_case),
+  decision = tests_with(ties, TestReason.decision),
+  relied_on = tests_with(ties, TestReason.relied_on),
+  unreasoned = tests_with(ties, none)
+}
 
 fn tests_with(ties: set[Tie], reason: TestReason?) → NonNeg = length(
   each tie ∈ ties where tie.key.role = role_tests ∧ tie.test_reason() = reason · tie
