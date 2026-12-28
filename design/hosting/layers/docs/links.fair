@@ -1,6 +1,6 @@
 # fair
 use std.sets { set_of }
-use std.strings { contains, join, lower }
+use std.strings { contains, join, lower, split }
 use language.base { NodeKey, RepoPath, is_plain_steps }
 
 section page_links
@@ -88,7 +88,7 @@ fn resolve_relative_link(from: RepoPath, path: text) → LinkPlace? = (
 )
 fn percent_decoded(path: text) → text ∈ text where ¬ contains(path, "%") ⇒ self = path
 fn unqueried(path: text) → text = match split_once(path, "?") | none → path | (@p, _) → p
-fn split_steps(path: text) → list[text] ∈ list[text] where self ≠ [] ∧ join(self, "/") = path
+fn split_steps(path: text) → list[text] = split(path, "/")
 fn folder_steps(file: text) → list[text] = take(split_steps(file), length(split_steps(file)) - 1)
 fn relative_md_path(from: RepoPath, to: RepoPath) → text ∈ text where (
   match from = to

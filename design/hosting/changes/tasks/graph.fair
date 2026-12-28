@@ -19,9 +19,11 @@ pub opaque record TaskGraph { next: NonNeg, nodes: set[Node] } where ∀ n ∈ n
   pub op from_tasks(entries: list[(TaskId, Task, TaskSlot)]) → TaskGraph = graph_of(entries)
   pub op set_slot(self, id: TaskId, slot: TaskSlot) writes self
     rule set_slot_moves_that_task_alone must then self' = slotted(self, id, slot)
-  pub op ready_ids(self) → list[TaskId]
+  pub op ready_ids(self) → list[TaskId] = each id ∈ ready(self) by id.no · id
     rule ready_ids_are_the_ready_in_order must then in_id_order(result, ready(self))
-  pub op ready_together(self, among: set[TaskId]) → list[TaskId]
+  pub op ready_together(self, among: set[TaskId]) → list[TaskId] = (
+    each id ∈ ready_among(self, among) by id.no · id
+  )
     rule tasks_taken_together_come_in_order must then in_id_order(result, ready_among(self, among))
   pub op all_closed(self) → bool = self.open_ids() = {}
   pub op open_ids(self) → set[TaskId] = each n ∈ self.nodes where n.slot ≠ TaskSlot.closed · n.id
@@ -29,12 +31,14 @@ pub opaque record TaskGraph { next: NonNeg, nodes: set[Node] } where ∀ n ∈ n
   pub op upstream(self, id: TaskId) → set[TaskId] = reach(edges(self), next_of(edges(self), id))
   pub op cycle_path(self, from: TaskId, to: TaskId) → list[TaskId]?
     rule cycle_path_is_the_shortest_there_is must then closes_shortest(self, from, to, result)
-  pub op waiting_on_tile(self, tile: TileKey) → list[TaskId]
-    rule waiting_on_tile_lists_in_order must then in_id_order(
-      result,
-      each n ∈ self.nodes where n.slot = TaskSlot.waiting ∧ n.tile = tile · n.id
-    )
+  pub op waiting_on_tile(self, tile: TileKey) → list[TaskId] = (
+    each id ∈ waiting_at(self, tile) by id.no · id
+  )
+    rule waiting_on_tile_lists_in_order must then in_id_order(result, waiting_at(self, tile))
 
+fn waiting_at(g: TaskGraph, tile: TileKey) → set[TaskId] = (
+  each n ∈ g.nodes where n.slot = TaskSlot.waiting ∧ n.tile = tile · n.id
+)
 fn is_waiting_on(g: TaskGraph, id: TaskId, tile: TileKey) = (
   ∃ n ∈ g.nodes · n.id = id ∧ n.tile = tile ∧ n.slot = TaskSlot.waiting
 )
