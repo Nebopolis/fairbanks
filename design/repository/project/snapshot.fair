@@ -10,6 +10,9 @@ section files_at_a_revision
 
 fn files_in(tree: TreeId) → map[RepoPath, BlobId] ∈ map[RepoPath, BlobId]
   via fact { of = git, source = "gitdatamodel(7)" }
+fn empty_tree → TreeId ∈ TreeId where files_in(self) = {}
+  via fact { of = git, source = "git-mktree(1)" }
+fn snapshot_at(tree: TreeId) → Snapshot = Snapshot { tree, files = files_in(tree) }
 pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where (
   files = files_in(tree)
 )

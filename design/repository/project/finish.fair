@@ -244,7 +244,7 @@ fn both_started_from(main: DesignCommit?, job: DesignCommit) → Snapshot = (
   | none → no_files
   | @held → (match merge_base(held.id, job.id) | none → no_files | @base → snapshot_of(base))
 )
-fn no_files → Snapshot ∈ Snapshot where self.files = {}
+fn no_files → Snapshot = snapshot_at(empty_tree)
 fn settled_files(
   main: DesignCommit?,
   job: DesignCommit,
