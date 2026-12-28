@@ -126,10 +126,9 @@ fn find_named(items: list[NamedItem], cell: list[text], by_last_steps: bool) →
   )
     via holds_by { rules = { items_at.each_has_that_name, items_at.one_of_that_name_is_there } }
 
-fn split_steps(name: text, separator: (text where self ≠ "")) → list[text] ∈ list[text] where (
-  self ≠ []
-  ∧ strings.join(self, separator) = name
-  ∧ (∀ step ∈ self · ¬ strings.contains(step, separator))
+fn split_steps(name: text, separator: (text where self ≠ "")) → list[text] = strings.split(
+  name,
+  separator
 )
 fn token_hash(tokens: list[text]) → ShortHash ∈ ShortHash
 fn named_item(file: ReadFile, item: NamedItem) → ReadItem = ReadItem {

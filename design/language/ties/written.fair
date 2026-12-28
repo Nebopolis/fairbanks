@@ -22,9 +22,8 @@ fn text_of(header: text, lines: list[text]) → text = (
 
 fn line_of(cells: list[text]) → text = strings.join(cells, "\t")
 
-fn cells_of(line: text) → list[text] ∈ list[text] where (
-  self ≠ [] ∧ line_of(self) = line ∧ (∀ cell ∈ self · ¬ strings.contains(cell, "\t"))
-)
+fn cells_of(line: text) → list[text] = strings.split(line, "\t")
+  rule a_line_is_its_cells_joined must then line_of(result) = line
 
 enum Unread = marked | not_text | version | confirmed | row
 pub opaque record Unresolved { why: Unread }

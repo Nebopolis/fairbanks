@@ -2,7 +2,7 @@
 via deliver.code { path = "../crates/carrying/fair-rust-tests", adopted = true, lang = rust }
 use std.observed { observed }
 use std.sets
-use std.strings { chars, contains, ends_with, join }
+use std.strings { chars, contains, ends_with, split }
 use language { Deliverable, Design, KindField }
 use language.base { RepoDir, RepoPath, Unreadable }
 use language.code { CodeFiles, ItemKey }
@@ -60,16 +60,11 @@ pub rule a_listing_and_the_files_beside_it_are_accepted must then (
   )
 )
 
-fn below(krate: RepoDir, file: RepoPath) → list[text] ∈ list[text] where (
-  (∀ step ∈ self · ¬ contains(step, "/"))
-  ∧ (
-    match krate.steps
-    | none → join(self, "/") = file.steps
-    | @folder → (
-      match starts_with(file.steps, folder ++ "/")
-      | true → folder ++ "/" ++ join(self, "/") = file.steps
-      | false → self = []
-    )
+fn below(krate: RepoDir, file: RepoPath) → list[text] = (
+  match krate.steps
+  | none → split(file.steps, "/")
+  | @folder → (
+    match split_once(file.steps, folder ++ "/") | ("", @rest) → split(rest, "/") | _ → []
   )
 )
 
