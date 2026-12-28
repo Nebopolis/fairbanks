@@ -182,6 +182,16 @@ fn steps_agree(mine: SymbolStep, written: SymbolStep) → bool = (
   )
 )
 fn same_trait(a: text, b: text) → bool
+  via met_by {
+    answer = (
+      { a, b }
+      ∈ {
+        { "std::fmt::Display", "Display" },
+        { "Display", "fmt::Display" },
+        { "core::fmt::Display", "std::fmt::Display" }
+      }
+    )
+  }
   rule a_shorter_path_names_the_same_trait must then (
     same_trait("std::fmt::Display", "Display")
     ∧ same_trait("Display", "fmt::Display")

@@ -68,6 +68,17 @@ pub record EventId { seq: (int where self ≥ 1) }
   pub op next(self) → EventId = EventId { seq = self.seq + 1 }
   pub op word(self) → text = "e" ++ strings.decimal(self.seq)
   pub op parse(raw: text) → EventId? ∈ EventId? where ∀ e ∈ EventId · self = e ⇔ raw = e.word()
+    via met_by {
+      answer = (
+        match split_once(raw, "e")
+        | ("", @digits) → (
+          match strings.parse_decimal(digits)
+          | @n ∈ int when n ≥ 1 ∧ "e" ++ strings.decimal(n) = raw → EventId { seq = n }
+          | _ → none
+        )
+        | _ → none
+      )
+    }
 
 pub enum ShowOf = rows | event { id: EventId } | change { id: ChangeId } | worker { id: SessionId }
   pub op word(self) → text

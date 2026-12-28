@@ -155,6 +155,18 @@ fn cased(case: NameCase, name: text) → text ∈ text where (
     ⇒ self = name
   )
 )
+  via met_by {
+    answer = (
+      match (
+        case = NameCase.snake
+        ∧ is_word(name)
+        ∧ strings.lower(name) = name
+        ∧ ¬ strings.contains(name, "_")
+      )
+      | true → name
+      | false → ""
+    )
+  }
 
 pub opaque record CasedKinds { kinds: list[ItemKind], case: NameCase } where (
   kinds ≠ [] ∧ (∀ kind ∈ kinds · kind.case() = case)

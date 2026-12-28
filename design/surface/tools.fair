@@ -18,6 +18,15 @@ fn admitting(call: Call, held: list[Role]) → Role? ∈ Role? where (
     )
   )
 )
+  via met_by {
+    answer = (
+      match call ∈ Call.for_a_worker ∧ Role.orchestrates ∈ held
+      | true → Role.orchestrates
+      | false → (
+        min role ∈ held where role ∈ call.roles() by (match index(held, role) | none → 0 | @at → at)
+      )
+    )
+  }
 
 rule r_an_orchestrator_makes_a_workers_calls_as_one must then (
   ∀ call ∈ Call.for_a_worker
