@@ -380,7 +380,10 @@ fn newest_first(commits: list[OnLine]) → list[OnLine] ∈ list[OnLine] where (
       ∀ early ∈ 0 .. late - 1
       · (
         match (nth(self, early), nth(self, late))
-        | (@new, @old) when new ≠ none ∧ old ≠ none ∧ new ≠ old → ¬ reaches(id_of(old), id_of(new))
+        | (@new, @old) when new ≠ none ∧ old ≠ none ∧ id_of(new) ≠ id_of(old) → ¬ reaches(
+          id_of(old),
+          id_of(new)
+        )
         | _ → true
       )
     )

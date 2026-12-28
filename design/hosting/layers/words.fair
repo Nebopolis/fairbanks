@@ -25,7 +25,7 @@ pub opaque record BriefText {
   by: Teller,
   body: list[LayerWords] = [],
   appendices: list[(Appendix, list[LayerWords])] = []
-} where sets.distinct(each one ∈ appendices · one.0) ∧ (∀ one ∈ appendices · one.1 ≠ [])
+} where sets.distinct(appendix_names(appendices)) ∧ (∀ one ∈ appendices · one.1 ≠ [])
   pub op push(self, text: CitedText) → BriefText = BriefText {
     ...self,
     body = self.body ++ [LayerWords { by = self.by, text }]
@@ -34,16 +34,15 @@ pub opaque record BriefText {
     ...self,
     body = self.body ++ [words]
   }
-  pub op add_to(self, name: Appendix, text: CitedText) → BriefText
-    rule add_to_keeps_what_was_said must then (
-      result.body = self.body
-      ∧ result.by = self.by
-      ∧ (
-        match cited_text_empty(text)
-        | true → result.appendices = self.appendices
-        | false → added_last(self, result, name, LayerWords { by = self.by, text })
-      )
+  pub op add_to(self, name: Appendix, text: CitedText) → BriefText = BriefText {
+    ...self,
+    appendices = (
+      match cited_text_empty(text)
+      | true → self.appendices
+      | false → added_last(self.appendices, name, LayerWords { by = self.by, text })
     )
+  }
+    via holds_by { rules = { added_last.each_name_stays_in_place, added_last.none_is_empty } }
   pub op rendered(self) → text = (
     strings.join(each words ∈ self.body · said(words), "")
     ++ (
@@ -51,24 +50,35 @@ pub opaque record BriefText {
       | [] → ""
       | @held → (
         "\nThe appendices follow, in this order: "
-        ++ strings.join(each one ∈ held · one.0, ", ")
+        ++ strings.join(appendix_names(held), ", ")
         ++ ". Each starts with a line `Appendix: <name>`.\n"
         ++ strings.join(each one ∈ held · appendix_text(one.0, one.1), "")
       )
     )
   )
 
-fn added_last(prior: BriefText, after: BriefText, name: Appendix, words: LayerWords) → bool = (
-  (∀ one ∈ prior.appendices · one.0 ≠ name ⇒ one ∈ after.appendices)
-  ∧ (
-    match first(each one ∈ prior.appendices where one.0 = name · one)
-    | none → after.appendices = prior.appendices ++ [(name, [words])]
-    | @held → (
-      (each one ∈ after.appendices · one.0) = (each one ∈ prior.appendices · one.0)
-      ∧ (name, held.1 ++ [words]) ∈ after.appendices
+fn appendix_names(held: list[(Appendix, list[LayerWords])]) → list[Appendix] = (
+  each one ∈ held · one.0
+)
+
+fn added_last(held: list[(Appendix, list[LayerWords])], name: Appendix, words: LayerWords) → list[
+  (Appendix, list[LayerWords])
+] = (
+  match name ∈ appendix_names(held)
+  | false → held ++ [(name, [words])]
+  | true → (each one ∈ held · match one.0 = name | true → (name, one.1 ++ [words]) | false → one)
+)
+  rule each_name_stays_in_place must then (
+    appendix_names(result)
+    = (
+      match name ∈ appendix_names(held)
+      | true → appendix_names(held)
+      | false → appendix_names(held) ++ [name]
     )
   )
-)
+  rule none_is_empty must when (∀ one ∈ held · one.1 ≠ []) then ∀ one ∈ result · one.1 ≠ []
+  rule the_name_is_there must then name ∈ appendix_names(result)
+  rule the_others_stay must then ∀ one ∈ held · one.0 ≠ name ⇒ one ∈ result
 
 fn appendix_text(name: Appendix, held: list[LayerWords]) → text = (
   match strings.join(each words ∈ held · said(words), "")
