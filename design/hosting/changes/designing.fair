@@ -1,4 +1,6 @@
 # fair
+use std.graph { edge, reach }
+use std.sets
 use hosting.layers { AskedBefore, Batch, CompareQuestion, DesignWork, DueNode, questions_about }
 use hosting.project.checks { DesignRead, design_end, less_what_stood }
 use language.base { CheckEnd, NodeKey, NonNeg, ShortHash }
@@ -179,12 +181,13 @@ fn asks_of(at: DesignAt) → list[DueNode] = (
 fn unfinished_after(left: map[NodeKey, ShortHash], asks: list[DueNode]) → map[
   NodeKey,
   ShortHash
-] ∈ map[NodeKey, ShortHash] where (
-  ∀ node ∈ NodeKey
+] = (
+  each node ∈ sets.keys(left) ∪ (each one ∈ sets.set_of(asks) · one.node)
   · (
+    node,
     match first(each one ∈ asks where one.node = node · one)
-    | none → lookup(self, node) = lookup(left, node)
-    | @one → lookup(self, node) = one.seen
+    | none → lookup(left, node)
+    | @one → one.seen
   )
 )
 
@@ -295,18 +298,14 @@ section what_work_on_a_design_may_land
 
 record Uses { by: NodeKey, of: NodeKey }
 
-fn used_by_these_alone(nodes: set[NodeKey], uses: set[Uses]) → set[NodeKey] = (
-  each node ∈ nodes where (∀ one ∈ uses · one.of = node ⇒ one.by ∈ nodes) · node
-)
-
-fn unused_additions(added: set[NodeKey], uses: set[Uses]) → set[NodeKey] ∈ set[NodeKey] where (
-  self ⊆ added
-  ∧ used_by_these_alone(self, uses) = self
-  ∧ (
-    ∀ others ∈ set[NodeKey]
-    · others ⊆ added ∧ used_by_these_alone(others, uses) = others ⇒ others ⊆ self
+fn unused_additions(added: set[NodeKey], uses: set[Uses]) → set[NodeKey] = (
+  added
+  ∖ reach(
+    each one ∈ uses · edge { from = one.by, to = one.of },
+    each one ∈ uses where one.by ∉ added · one.of
   )
 )
+  rule only_an_unused_addition_uses_one must then ∀ one ∈ uses · one.of ∈ result ⇒ one.by ∈ result
 
 record DesignWritten {
   files_changed: bool,

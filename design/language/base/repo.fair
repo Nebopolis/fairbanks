@@ -24,6 +24,9 @@ pub record RepoPath { steps: PlainSteps }
 pub record RepoDir { steps: PlainSteps?, depth: NonNeg } where (
   match steps | none → depth = 0 | @s → depth = 1 + length(slashes_in(s))
 )
+  pub op join(self, path: RepoPath) → RepoPath = (
+    match self.steps | none → path | @steps → RepoPath { steps = steps ++ "/" ++ path.steps }
+  )
 fn slashes_in(steps: text) → list[text] = each c ∈ chars(steps) where c = "/" · c
 pub enum RepoEntry = file { path: RepoPath } | dir { dir: RepoDir }
 pub record DirName { name: text }

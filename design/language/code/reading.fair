@@ -203,11 +203,9 @@ pub opaque record CodeFiles { held: map[RepoPath, Answer] } where (
     )
     | _ → none
   )
-fn library_root(package: RepoDir) → RepoPath ∈ RepoPath where (
-  match package.steps
-  | none → self.steps = "src/lib.rs"
-  | @steps → self.steps = steps ++ "/src/lib.rs"
-)
+fn library_root(package: RepoDir) → RepoPath = RepoPath {
+  steps = match package.steps | none → "src/lib.rs" | @steps → steps ++ "/src/lib.rs"
+}
 fn unconditional_within(items: list[CodeItem]) → list[CodeItem] = flatten(
   each item ∈ items where item.unconditional() · [item] ++ unconditional_within(item.members)
 )

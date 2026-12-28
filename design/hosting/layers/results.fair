@@ -394,17 +394,12 @@ fn is_folder(files: language.base.Files, path: RepoPath) → bool = (
   ∃ dir ∈ RepoDir · dir.steps = path.steps ∧ files.is_dir(dir)
 )
 
-fn refusals(ties: StatedTies, task: RowsRead) → list[RowRefused]
-  rule refusals_names_each_row_that_does_not_read must then (
-    ∀ why ∈ RowRefused
-    · (
-      why ∈ result
-      ⇔ (
-        (∃ tie ∈ ties.add · row_refused(tie, true, task) = why)
-        ∨ (∃ tie ∈ ties.remove · row_refused(tie, false, task) = why)
-      )
-    )
-  )
+fn refusals(ties: StatedTies, task: RowsRead) → list[RowRefused] = (
+  refused_among(ties.add, true, task) ++ refused_among(ties.remove, false, task)
+)
+fn refused_among(ties: list[StatedTie], adding: bool, task: RowsRead) → list[RowRefused] = flatten(
+  each tie ∈ ties · match row_refused(tie, adding, task) | none → [] | @why → [why]
+)
 
 fn read_rows(ties: StatedTies, task: RowsRead) → list[StatedRow]
   rule read_rows_reads_each_once_in_place must when refusals(ties, task) = [] then (

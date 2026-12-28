@@ -84,9 +84,7 @@ record WrittenRow { key: TieKey, held: Held[Said, Stamp?] } where (
   is_stamped(key) ∨ held.stamp = none
 )
 
-fn row_read(cells: list[text]) → WrittenRow? ∈ WrittenRow? where (
-  ∀ row ∈ WrittenRow · self = row ⇔ says(cells, row)
-)
+fn row_read(cells: list[text]) → WrittenRow? = the row ∈ WrittenRow where says(cells, row)
 
 fn says(cells: list[text], row: WrittenRow) → bool = (
   match seven_cells(cells)

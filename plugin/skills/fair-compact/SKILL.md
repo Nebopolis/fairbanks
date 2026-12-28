@@ -116,6 +116,7 @@ Define a function over the declared state when its condition matters to correctn
 - If one answer is right, define it, `= EXPR` or by cases. A definition says what the answer is, not how to compute it, so the code may still compute it any other way. Conditions that only describe the one answer often say less than you mean. `fn widest(rows: list[list[text]], column: int) → int ∈ int where (self ≥ 0 ∧ (∀ row ∈ rows · match nth(row, column) | none → true | @cell → length(cell) ≤ self))` lets the code answer 1000. `max width ∈ { 0 } ∪ (each row ∈ rows · (match nth(row, column) | none → 0 | @cell → length(cell))) · width` is the width of the widest cell.
 - If several answers are right, write a contract, `∈ T where P` or `∈ SET`, and say in it only what others rely on.
 - State what else has to be so of the answer as a rule under the definition. The check then proves it, where a contract would only assume it.
+- Write what reads back the text of another function, or looks one thing up, as `the s ∈ slot_id where word(s) = raw`. The check then asks what matters, whether two can be so.
 - Write a map as the map it is, `each k ∈ S · (k, V)`, and not as a condition on `lookup` at each key.
 - A function whose answer the outside world gives is `via observed`. Do not describe the world's algorithm.
 

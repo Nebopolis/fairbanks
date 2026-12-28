@@ -170,58 +170,40 @@ fn land_changes(repo: Repo, land: Land) → Diff = files_diff(
   held_files(repo, tree_of_commit(repo, land.change))
 )
 
-fn in_the_way(repo: Repo, changes: Diff) → list[RepoPath] ∈ list[RepoPath] where (
-  sorted_paths(self)
-  ∧ (
-    sets.set_of(self)
-    = (
-      each p ∈ sets.keys(repo.worktree)
-      where (
-        p ∉ sets.keys(repo.index)
-        ∧ (
-          ∃ w ∈ sets.keys(changes)
-          · (
-            lookup(changes, w) ≠ none
-            ∧ w ∉ sets.keys(repo.index)
-            ∧ (path_covers(w, p) ∨ path_covers(p, w))
-          )
-        )
-        ∧ ¬ (lookup(changes, p) ≠ none ∧ lookup(repo.worktree, p) = lookup(changes, p))
+fn in_the_way(repo: Repo, changes: Diff) → list[RepoPath] = in_path_order(
+  each p ∈ sets.keys(repo.worktree)
+  where (
+    p ∉ sets.keys(repo.index)
+    ∧ (
+      ∃ w ∈ sets.keys(changes)
+      · (
+        lookup(changes, w) ≠ none
+        ∧ w ∉ sets.keys(repo.index)
+        ∧ (path_covers(w, p) ∨ path_covers(p, w))
       )
-      · p
     )
+    ∧ ¬ (lookup(changes, p) ≠ none ∧ lookup(repo.worktree, p) = lookup(changes, p))
   )
+  · p
 )
 
-fn staged_in_the_way(repo: Repo, changes: Diff) → list[RepoPath] ∈ list[RepoPath] where (
-  sorted_paths(self)
-  ∧ (
-    sets.set_of(self)
-    = (each p ∈ sets.keys(repo.index) where p ∉ sets.keys(changes) ∧ gives_way(changes, p) · p)
-  )
+fn staged_in_the_way(repo: Repo, changes: Diff) → list[RepoPath] = in_path_order(
+  each p ∈ sets.keys(repo.index) where p ∉ sets.keys(changes) ∧ gives_way(changes, p) · p
 )
 
 fn edited_moves(repo: Repo, files: list[FileMove]) → list[RepoPath] = (
   each m ∈ files where held(m, worktree_blob(repo, m.path)) = Held.edited · m.path
 )
 
-fn deleted_files(repo: Repo, was: TreeFiles, changes: Diff) → list[RepoPath] ∈ list[
-  RepoPath
-] where (
-  sorted_paths(self)
-  ∧ (
-    sets.set_of(self)
-    = (
-      each p ∈ sets.keys(changes)
-      where (
-        lookup(changes, p) ≠ none
-        ∧ p ∈ sets.keys(repo.index)
-        ∧ is_written_over(repo, was, p)
-        ∧ p ∉ repo.skipped
-      )
-      · p
-    )
+fn deleted_files(repo: Repo, was: TreeFiles, changes: Diff) → list[RepoPath] = in_path_order(
+  each p ∈ sets.keys(changes)
+  where (
+    lookup(changes, p) ≠ none
+    ∧ p ∈ sets.keys(repo.index)
+    ∧ is_written_over(repo, was, p)
+    ∧ p ∉ repo.skipped
   )
+  · p
 )
 
 fn land_checked(repo: Repo, land: Land) → Landing[none] = (

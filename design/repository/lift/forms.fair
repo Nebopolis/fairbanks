@@ -218,36 +218,20 @@ fn head_from(from: FolderPath, home: Home) → text = (
   match first(home.folder.steps) | @top ∈ text when home.folder ≠ from → top | _ → home.name.text
 )
 
-fn type_refs(r: Reading, homes: map[ItemKey, Home], from: FolderPath) → map[
-  ItemKey,
-  TypeNode
-] ∈ map[ItemKey, TypeNode] where (
-  ∀ key ∈ sets.keys(r.items)
-  · (
-    match lookup(homes, key)
-    | @home ∈ Home → (
-      match (lookup(self, key), home.value)
-      | (none, _) → false
-      | (@at ∈ TypeNode, none) → (
-        at
-        = TypeNode {
-          node = qualified(from, home.folder, home.name),
-          arity = length(params_of(r, key))
-        }
-      )
-      | (@at ∈ TypeNode, @value ∈ Name) → (
-        at
-        = TypeNode { node = qualified(from, home.folder, value), arity = length(params_of(r, key)) }
-      )
-    )
-    | none → (
-      match (lookup(self, key), held_node(r, key, HeldKind.type_node))
-      | (none, none) → true
-      | (@at ∈ TypeNode, @held ∈ NodePath) → (
-        at = TypeNode { node = seen_from(from, held), arity = 0 }
-      )
-      | _ → false
-    )
+fn type_refs(r: Reading, homes: map[ItemKey, Home], from: FolderPath) → map[ItemKey, TypeNode] = (
+  each key ∈ sets.keys(r.items) · (key, type_ref(r, homes, from, key))
+)
+
+fn type_ref(r: Reading, homes: map[ItemKey, Home], from: FolderPath, key: ItemKey) → TypeNode? = (
+  match lookup(homes, key)
+  | @home ∈ Home → TypeNode {
+    node = qualified(from, home.folder, match home.value | none → home.name | @value → value),
+    arity = length(params_of(r, key))
+  }
+  | none → (
+    match held_node(r, key, HeldKind.type_node)
+    | none → none
+    | @held → TypeNode { node = seen_from(from, held), arity = 0 }
   )
 )
 

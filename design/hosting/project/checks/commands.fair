@@ -78,12 +78,11 @@ rule r_a_check_of_a_crate_outside_its_tree_fails must then (
   )
 )
 
-fn dash_at(args: list[text]) → int ∈ int where (
-  0 ≤ self
-  ∧ self ≤ length(args)
-  ∧ (self < length(args) ⇒ nth(args, self) = "--")
-  ∧ "--" ∉ take(args, self)
+fn first_dash(args: list[text]) → int? = (
+  min at ∈ 0 .. length(args) - 1 where nth(args, at) = "--" by at
 )
+
+fn dash_at(args: list[text]) → int = match first_dash(args) | none → length(args) | @at → at
 
 fn deferred_lints(d: Declared, words: list[text], lints: list[text]) → list[text] = (
   match d.lint_relaxation = LintRelaxation.defer_docs ∧ is_clippy(d)

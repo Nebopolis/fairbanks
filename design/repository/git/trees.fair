@@ -180,9 +180,11 @@ fn sorted_paths(paths: list[RepoPath]) → bool = (
   sets.distinct(paths) ∧ (∀ a, b ∈ paths · sets.precedes(paths, a, b) ⇒ path_before(a, b))
 )
 
-fn sorted_keys[V](m: map[RepoPath, V]) → list[RepoPath] ∈ list[RepoPath] where (
-  sets.set_of(self) = sets.keys(m) ∧ sorted_paths(self)
+fn in_path_order(paths: set[RepoPath]) → list[RepoPath] ∈ list[RepoPath] where (
+  sets.set_of(self) = paths ∧ sorted_paths(self)
 )
+
+fn sorted_keys[V](m: map[RepoPath, V]) → list[RepoPath] = in_path_order(sets.keys(m))
 
 fn path_changes(from: TreeFiles, to: TreeFiles) → FileChanges ∈ FileChanges where (
   sets.keys(self.changes) = sets.keys(files_diff(from, to))

@@ -18,11 +18,27 @@ pub opaque record CarryRecord {
   agreed: map[NodeKey, ShortHash] = {}
 }
   pub op part(self, at: LayerUnit) → Inputs? = lookup(self.parts, at)
-  pub op carried(self, land: Land) → CarryRecord
+  pub op carried(self, land: Land) → CarryRecord = CarryRecord {
+    ...self,
+    parts = (
+      each at ∈ keys(self.parts) ∪ keys(land.units)
+      · (at, match lookup(land.units, at) | none → self.part(at) | @digest → digest)
+    ),
+    outputs = (
+      each path ∈ keys(self.outputs) ∪ keys(land.written) · (path, output_after(self, land, path))
+    )
+  }
     rule a_land_moves_what_it_carried_and_nothing_else must then lands(self, land, result)
-  pub op without(self, stage: StageKey) → CarryRecord
+  pub op without(self, stage: StageKey) → CarryRecord = CarryRecord {
+    ...self,
+    parts = each at ∈ keys(self.parts) where at.stage ≠ stage · (at, self.part(at)),
+    outputs = each path ∈ keys(self.outputs) · (path, output_without(self, stage, path))
+  }
     rule a_lost_stage_leaves_nothing_and_takes_nothing_else must then leaves(self, stage, result)
-  pub op pruned(self, works: Works) → CarryRecord
+  pub op pruned(self, works: Works) → CarryRecord = CarryRecord {
+    ...self,
+    parts = each at ∈ keys(self.parts) where ¬ proves_gone(works, at) · (at, self.part(at))
+  }
     rule only_a_unit_proved_gone_is_dropped must then prunes(self, works, result)
 
 section what_each_unit_derives_from
@@ -54,7 +70,12 @@ pub opaque record Work {
     )
     · k
   )
-  pub op reread(self, now: Work) → Work
+  pub op reread(self, now: Work) → Work = Work {
+    ...now,
+    before = (
+      each k ∈ keys(now.units) · (k, before_of(self, k) ∪ (nodes_of(self, k) ∖ nodes_of(now, k)))
+    )
+  }
     rule a_reread_forgets_no_node_a_unit_lost must when self.of_one_stage(now) then rereads(
       self,
       now,

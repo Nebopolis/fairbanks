@@ -26,9 +26,7 @@ pub fn check_word(id: CheckId) → text
 
 fn stage_word(s: StageKey) → text = s.deliverable ++ "/" ++ s.layer.name.text
 
-fn stage_read(raw: text) → StageKey? ∈ StageKey? where (
-  match self | none → ¬ (∃ s ∈ StageKey · stage_word(s) = raw) | @read → stage_word(read) = raw
-)
+fn stage_read(raw: text) → StageKey? = the s ∈ StageKey where stage_word(s) = raw
 
 pub fn check_read(raw: text) → CheckId?
   | _ when trim(raw) = design_check_name → CheckId.design
