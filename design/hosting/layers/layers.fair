@@ -237,7 +237,7 @@ record Revision { in_use: InUse, at: ProjectAt, found: Found }
     each stage ∈ self.stages() where stage.key() = key · stage
   )
   op runs(self, nodes: set[NodeKey]?, direction: Direction) → Result[
-    list[StageKey],
+    set[StageKey],
     (LayerName, LayerError)
   ]
     rule runs_names_each_stage_that_owes_one must then (
@@ -245,12 +245,11 @@ record Revision { in_use: InUse, at: ProjectAt, found: Found }
       | Result.ok { value = @owing } → (
         ¬ (∃ stage ∈ self.stages() · stage.layer.layer.runs() ≠ none ∧ shape_of(self, stage) is err)
         ∧ (
-          ∀ key ∈ StageKey
-          · (
-            key ∈ owing
-            ⇔ (
-              ∃ stage ∈ self.stages() · stage.key() = key ∧ owes_run(self, stage, nodes, direction)
-            )
+          owing
+          = (
+            each stage ∈ sets.set_of(self.stages())
+            where owes_run(self, stage, nodes, direction)
+            · stage.key()
           )
         )
       )

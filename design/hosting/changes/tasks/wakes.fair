@@ -6,8 +6,8 @@ use hosting.layers.propagate { LayerUnit, WorkUnit }
 
 section what_a_wake_names
 
-fn woken_pairs(wakes: list[Wake]) → set[(TileKey, UnitKey)] = sets.union_all(
-  each w ∈ sets.set_of(wakes) · each u ∈ sets.set_of(w.units) · (w.tile, u)
+fn woken_pairs(wakes: set[Wake]) → set[(TileKey, UnitKey)] = sets.union_all(
+  each w ∈ wakes · each u ∈ sets.set_of(w.units) · (w.tile, u)
 )
 
 fn on_tiles(p: Plan, units: set[LayerUnit], but: TileKey?) → set[
@@ -18,7 +18,7 @@ fn on_tiles(p: Plan, units: set[LayerUnit], but: TileKey?) → set[
   · each u ∈ units ∩ tile_units(tile) · (tile.key, u.unit)
 )
 
-fn wakes_after(out: list[Wake], pairs: set[(TileKey, UnitKey)], why: TaskWhy, after: TaskId) = (
+fn wakes_after(out: set[Wake], pairs: set[(TileKey, UnitKey)], why: TaskWhy, after: TaskId) = (
   woken_pairs(out) = pairs
   ∧ (∀ w ∈ out · w.units ≠ [] ∧ w.why = why ∧ w.after = [after] ∧ w.ahead = none)
 )
@@ -30,7 +30,7 @@ fn wakes_alone(g: Growth) = (
 fn rereads_what_waits(p: Plan, g: Growth, tasks: PlanTasks) = (
   g.rereads = {}
   ∧ sets.keys(g.reads) ⊆ g.evaluated
-  ∧ (∀ u ∈ g.evaluated · g.wakes ≠ [] ∧ waits_or_wakes(p, g, tasks, u))
+  ∧ (∀ u ∈ g.evaluated · g.wakes ≠ {} ∧ waits_or_wakes(p, g, tasks, u))
 )
 
 fn waits_or_wakes(p: Plan, g: Growth, tasks: PlanTasks, u: LayerUnit) = (
@@ -94,7 +94,7 @@ fn finding_wakes(
   paths: list[RepoPath],
   after: TaskId,
   queued: set[(TileKey, UnitKey)],
-  out: list[Wake]
+  out: set[Wake]
 ) = (
   woken_pairs(out) = on_tiles(p, written_by(p, own, paths), own.key)
   ∧ (
@@ -106,7 +106,7 @@ fn finding_wakes(
       ∧ (
         w.after
         = (
-          match w.tile.of.deliverable = own.key.of.deliverable ∧ woken_pairs([w]) ∩ queued = {}
+          match w.tile.of.deliverable = own.key.of.deliverable ∧ woken_pairs({ w }) ∩ queued = {}
           | true → [after]
           | false → []
         )
@@ -116,35 +116,35 @@ fn finding_wakes(
 )
 
 rule r_a_finding_wakes_the_writer_after_the_task_that_told_it must then (
-  finding_wakes(small, b2.tile, [file("src/a.rs")], b2.id, {}, [wake_on(a1, [b2.id])])
-  ∧ ¬ finding_wakes(small, b2.tile, [file("src/a.rs")], b2.id, {}, [wake_on(a1, [])])
-  ∧ ¬ finding_wakes(small, b2.tile, [file("src/a.rs")], b2.id, {}, [])
+  finding_wakes(small, b2.tile, [file("src/a.rs")], b2.id, {}, { wake_on(a1, [b2.id]) })
+  ∧ ¬ finding_wakes(small, b2.tile, [file("src/a.rs")], b2.id, {}, { wake_on(a1, []) })
+  ∧ ¬ finding_wakes(small, b2.tile, [file("src/a.rs")], b2.id, {}, {})
   ∧ finding_wakes(
     small,
     b2.tile,
     [file("src/a.rs")],
     b2.id,
     { (a1.tile.key, key_a) },
-    [wake_on(a1, [])]
+    { wake_on(a1, []) }
   )
-  ∧ finding_wakes(small, a1.tile, [file("src/a.rs")], a1.id, {}, [])
+  ∧ finding_wakes(small, a1.tile, [file("src/a.rs")], a1.id, {}, {})
   ∧ ¬ finding_wakes(
     small,
     b2.tile,
     [file("src/a.rs")],
     b2.id,
     {},
-    [wake_on(a1, [b2.id]), wake_on(c3, [b2.id])]
+    { wake_on(a1, [b2.id]), wake_on(c3, [b2.id]) }
   )
-  ∧ finding_wakes(small, a1.tile, [file("tests/t.rs")], a1.id, {}, [wake_on(test5, [])])
-  ∧ ¬ finding_wakes(small, a1.tile, [file("tests/t.rs")], a1.id, {}, [wake_on(test5, [a1.id])])
+  ∧ finding_wakes(small, a1.tile, [file("tests/t.rs")], a1.id, {}, { wake_on(test5, []) })
+  ∧ ¬ finding_wakes(small, a1.tile, [file("tests/t.rs")], a1.id, {}, { wake_on(test5, [a1.id]) })
   ∧ ¬ finding_wakes(
     small,
     b2.tile,
     [file("src/a.rs")],
     b2.id,
     {},
-    [Wake { ...wake_on(a1, [b2.id]), why = TaskWhy.shape }]
+    { Wake { ...wake_on(a1, [b2.id]), why = TaskWhy.shape } }
   )
 )
 
@@ -291,10 +291,10 @@ rule r_a_result_wakes_gained_and_owing_units_for_their_own_reason must then (
   ∧ ¬ rereads_right(small, both_woken, { n_unit }, { a_unit }, { c_unit }, TaskWhy.decided, a1.id)
 )
 const both_woken: Growth = Growth {
-  wakes = [
+  wakes = {
     Wake { ...wake_on(a1, [b2.id]), why = TaskWhy.decided },
     Wake { ...wake_on(c3, [b2.id]), why = TaskWhy.unrealized }
-  ],
+  },
   born = { n_unit },
   born_after = [b2.id]
 }
@@ -326,14 +326,14 @@ const a_moved: map[LayerUnit, WorkUnit] = {
 }
 
 rule r_a_moved_unit_wakes_once_after_the_result must then (
-  wakes_after([moved_wake], { (a1.tile.key, key_a) }, TaskWhy.inputs_changed, b2.id)
-  ∧ ¬ wakes_after([], { (a1.tile.key, key_a) }, TaskWhy.inputs_changed, b2.id)
-  ∧ ¬ wakes_after([moved_wake], { (a1.tile.key, key_a) }, TaskWhy.inputs_changed, c3.id)
-  ∧ ¬ wakes_after([moved_wake], { (a1.tile.key, key_a) }, TaskWhy.shape, b2.id)
-  ∧ ¬ wakes_after([moved_wake], {}, TaskWhy.inputs_changed, b2.id)
-  ∧ ¬ wakes_after([Wake { ...moved_wake, units = [] }], {}, TaskWhy.inputs_changed, b2.id)
+  wakes_after({ moved_wake }, { (a1.tile.key, key_a) }, TaskWhy.inputs_changed, b2.id)
+  ∧ ¬ wakes_after({}, { (a1.tile.key, key_a) }, TaskWhy.inputs_changed, b2.id)
+  ∧ ¬ wakes_after({ moved_wake }, { (a1.tile.key, key_a) }, TaskWhy.inputs_changed, c3.id)
+  ∧ ¬ wakes_after({ moved_wake }, { (a1.tile.key, key_a) }, TaskWhy.shape, b2.id)
+  ∧ ¬ wakes_after({ moved_wake }, {}, TaskWhy.inputs_changed, b2.id)
+  ∧ ¬ wakes_after({ Wake { ...moved_wake, units = [] } }, {}, TaskWhy.inputs_changed, b2.id)
   ∧ ¬ wakes_after(
-    [Wake { ...moved_wake, ahead = t(0) }],
+    { Wake { ...moved_wake, ahead = t(0) } },
     { (a1.tile.key, key_a) },
     TaskWhy.inputs_changed,
     b2.id

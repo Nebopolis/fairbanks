@@ -46,24 +46,29 @@ rule r_the_graph_holds_every_task_and_nothing_else must then (
 )
 
 rule r_a_growing_plan_keeps_the_tasks_it_had must then (
-  keeps_tasks(four, four, [], {})
+  keeps_tasks(four, four, {}, {})
   ∧ ¬ keeps_tasks(
     four,
     NewTasks { ...four, links = TaskGraph { ...four.links, nodes = {} } },
-    [],
+    {},
     {}
   )
   ∧ ¬ keeps_tasks(
     four,
     NewTasks { ...four, links = slotted(four.links, a1.id, TaskSlot.active) },
-    [],
+    {},
     {}
   )
-  ∧ ¬ keeps_tasks(four, a_emptied, [], {})
-  ∧ ¬ keeps_tasks(four, one_more_task, [], {})
-  ∧ keeps_tasks(four, one_more_task, [], { test5.id })
-  ∧ ¬ keeps_tasks(four, a_emptied, [a1.tile.key], {})
-  ∧ ¬ keeps_tasks(running_a, NewTasks { ...a_emptied, links = running_a.links }, [a1.tile.key], {})
+  ∧ ¬ keeps_tasks(four, a_emptied, {}, {})
+  ∧ ¬ keeps_tasks(four, one_more_task, {}, {})
+  ∧ keeps_tasks(four, one_more_task, {}, { test5.id })
+  ∧ ¬ keeps_tasks(four, a_emptied, { a1.tile.key }, {})
+  ∧ ¬ keeps_tasks(
+    running_a,
+    NewTasks { ...a_emptied, links = running_a.links },
+    { a1.tile.key },
+    {}
+  )
 )
 const one_more_task: NewTasks = NewTasks {
   entries = {
@@ -91,21 +96,21 @@ const running_a: NewTasks = NewTasks {
 
 rule r_a_woken_unit_waits_in_a_task_after_what_woke_it must then (
   grown(small, small, no_growth, four, four)
-  ∧ grown(small, small, Growth { wakes = [wake_on(a1, [c3.id])] }, four, a_found)
-  ∧ ¬ grown(small, small, Growth { wakes = [wake_on(a1, [c3.id])] }, four, four)
+  ∧ grown(small, small, Growth { wakes = { wake_on(a1, [c3.id]) } }, four, a_found)
+  ∧ ¬ grown(small, small, Growth { wakes = { wake_on(a1, [c3.id]) } }, four, four)
   ∧ ¬ grown(small, small, no_growth, four, a_found)
-  ∧ ¬ grown(small, small, Growth { wakes = [wake_on(c3, [test5.id])] }, four, four)
+  ∧ ¬ grown(small, small, Growth { wakes = { wake_on(c3, [test5.id]) } }, four, four)
   ∧ ¬ grown(
     small,
     small,
-    Growth { wakes = [Wake { ...wake_on(a1, []), units = [key_b] }] },
+    Growth { wakes = { Wake { ...wake_on(a1, []), units = [key_b] } } },
     four,
     four
   )
   ∧ ¬ grown(
     small,
     small,
-    Growth { wakes = [Wake { ...wake_on(a1, []), ahead = c3.id }] },
+    Growth { wakes = { Wake { ...wake_on(a1, []), ahead = c3.id } } },
     four,
     four
   )
@@ -131,7 +136,7 @@ fn a1_found(changed: list[PartKey]) → Waiting = Waiting {
   id = a1.id,
   task = Task { ...a1.task, changed, why = [TaskWhy.not_carried, TaskWhy.found] }
 }
-const no_growth: Growth = Growth { wakes = [] }
+const no_growth: Growth = Growth { wakes = {} }
 const a_found: NewTasks = a_told([c3.id], [], [a1.id], Direction.carry)
 fn a_told(
   for_a: list[TaskId],
@@ -154,20 +159,20 @@ rule r_an_owner_woken_ahead_gives_up_its_wait_on_the_blocked_task must then (
   ∧ ¬ grown(
     small,
     small,
-    Growth { wakes = [Wake { ...wake_on(a1, []), ahead = doc4.id }] },
+    Growth { wakes = { Wake { ...wake_on(a1, []), ahead = doc4.id } } },
     four,
     a_told([], [], [a1.id], Direction.carry)
   )
   ∧ ¬ grown(small, small, a_ahead_of_c, four, a_told([], [], [], Direction.carry))
   ∧ ¬ grown(small, small, a_ahead_of_c, four, a_told([], [b2.id], [a1.id], Direction.carry))
 )
-const a_ahead_of_c: Growth = Growth { wakes = [Wake { ...wake_on(a1, []), ahead = c3.id }] }
+const a_ahead_of_c: Growth = Growth { wakes = { Wake { ...wake_on(a1, []), ahead = c3.id } } }
 
 rule r_a_wake_leaves_a_task_of_another_kind_as_it_was must then (
   ¬ grown(
     small,
     small,
-    Growth { wakes = [wake_on(a1, [c3.id])] },
+    Growth { wakes = { wake_on(a1, [c3.id]) } },
     four,
     a_told([c3.id], [], [a1.id], Direction.import)
   )
@@ -189,7 +194,9 @@ rule r_two_wakes_give_each_unit_its_reason_and_no_task_more must then (
     both_told([TaskWhy.not_carried, TaskWhy.found], [key_b, key_a])
   )
 )
-const a_and_c_woken: Growth = Growth { wakes = [wake_on(a1, []), wake_on(c3, []), wake_on(b2, [])] }
+const a_and_c_woken: Growth = Growth {
+  wakes = { wake_on(a1, []), wake_on(c3, []), wake_on(b2, []) }
+}
 fn both_told(c_why: list[TaskWhy], b_stale: list[UnitKey]) → NewTasks = NewTasks {
   ...a_found,
   entries = {

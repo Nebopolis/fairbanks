@@ -110,33 +110,27 @@ pub enum PartitionConflict =
   | touches_code_src { target: PathClaim, code: PathClaim }
   | overlapping_targets { first: PathClaim, second: PathClaim }
 
-pub fn check_path_partition(claims: list[PathClaim]) → list[PartitionConflict]
-  rule check_path_partition_names_every_overlap must then (
-    ∀ conflict ∈ PartitionConflict
-    · (
-      conflict ∈ result
-      ⇔ (
-        match conflict
-        | PartitionConflict.touches_code_src { @target, @code } → (
-          target ∈ claims
-          ∧ code ∈ claims
-          ∧ ¬ target.is_code
-          ∧ code.is_code
-          ∧ enters_src(target, code)
-        )
-        | PartitionConflict.overlapping_targets { @first, @second } → (
-          ∃ i, j ∈ 0 .. length(claims) - 1
-          where i < j
-          · (
-            nth(claims, i) = first
-            ∧ nth(claims, j) = second
-            ∧ ¬ first.is_code
-            ∧ ¬ second.is_code
-            ∧ overlap(dir_text(first.dir), dir_text(second.dir))
-          )
-        )
-      )
+pub fn check_path_partition(claims: list[PathClaim]) → set[PartitionConflict] = (
+  into_src(claims) ∪ overlaps(claims)
+)
+fn into_src(claims: list[PathClaim]) → set[PartitionConflict] = sets.union_all(
+  each code ∈ sets.set_of(claims)
+  where code.is_code
+  · (
+    each target ∈ sets.set_of(claims)
+    where ¬ target.is_code ∧ enters_src(target, code)
+    · PartitionConflict.touches_code_src { target, code }
+  )
+)
+fn overlaps(claims: list[PathClaim]) → set[PartitionConflict]
+  | [] → {}
+  | [@one, ...@rest] → (
+    (
+      each second ∈ sets.set_of(rest)
+      where ¬ one.is_code ∧ ¬ second.is_code ∧ overlap(dir_text(one.dir), dir_text(second.dir))
+      · PartitionConflict.overlapping_targets { first = one, second }
     )
+    ∪ overlaps(rest)
   )
 
 fn overlap(a: text, b: text) → bool = lies_in(a, b) ∨ lies_in(b, a)

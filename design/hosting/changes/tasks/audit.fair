@@ -132,7 +132,7 @@ fn adds_tasks(
   ∧ take(now.stages, length(p.stages)) = p.stages
   ∧ (∀ u ∈ sets.keys(p.units) · lookup(now.units, u) = lookup(p.units, u))
   ∧ take(now.tiles, length(p.tiles)) = p.tiles
-  ∧ keeps_tasks(was, tasks, [], sets.set_of(ids))
+  ∧ keeps_tasks(was, tasks, {}, sets.set_of(ids))
   ∧ sets.keys(tasks.entries) = sets.keys(was.entries) ∪ sets.set_of(ids)
   ∧ (∀ pair ∈ zip(ids, added) · is_task(lookup(tasks.entries, pair.0), pair.1))
   ∧ linked_in(now, was, tasks, sets.set_of(ids), {}, {})

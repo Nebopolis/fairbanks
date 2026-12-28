@@ -243,7 +243,7 @@ fn answered(own: Placed, path: RepoPath, grant: list[RepoEntry], g: TaskGraph) =
 fn followed(own: Placed, path: RepoPath, growth: Growth, g: TaskGraph) = (
   small.intra_change_followup_paths([path], own, [], growth, g) = [path]
 )
-fn born_only(u: LayerUnit) → Growth = Growth { wakes = [], born = { u } }
+fn born_only(u: LayerUnit) → Growth = Growth { wakes = {}, born = { u } }
 fn waiting_on_tile(tile: TileKey, slot: TaskSlot) → TaskGraph = TaskGraph {
   next = 9,
   nodes = { Node { id = t(8), tile, slot, deps = { t(1) } } }
@@ -278,7 +278,7 @@ rule r_docs_never_answer_for_code must then (
 rule r_a_finding_is_left_to_a_tile_still_to_run must then (
   followed(c3, file("src/a.rs"), born_only(unit_of(code_stage, "a")), idle)
   ∧ ¬ followed(c3, file("src/a.rs"), born_only(unit_of(code_stage, "b")), idle)
-  ∧ followed(c3, file("src/a.rs"), Growth { wakes = [wake_on(a1, [])] }, idle)
+  ∧ followed(c3, file("src/a.rs"), Growth { wakes = { wake_on(a1, []) } }, idle)
   ∧ followed(a1, file("tests/t.rs"), born_only(unit_of(test_stage, "t")), idle)
   ∧ followed(c3, file("src/a.rs"), quiet_growth, waiting_on_tile(a1.tile.key, TaskSlot.waiting))
   ∧ ¬ followed(c3, file("src/a.rs"), quiet_growth, waiting_on_tile(a1.tile.key, TaskSlot.active))
@@ -294,7 +294,7 @@ rule r_a_finding_is_left_to_a_tile_still_to_run must then (
     = []
   )
 )
-const quiet_growth: Growth = Growth { wakes = [] }
+const quiet_growth: Growth = Growth { wakes = {} }
 
 rule r_a_held_unit_or_a_layer_that_takes_none_hears_nothing must then (
   hears(Plan { ...small, held = { unit_of(code_stage, "a") } }, b2.tile, file("src/a.rs")) = {}

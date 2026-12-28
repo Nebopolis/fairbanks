@@ -38,7 +38,7 @@ pub interface Backend
   op retire(session: SessionId) → AgentError? writes this
   op remove(session: SessionId) → AgentError? writes this
   op forget(dir: path) → AgentError? writes this
-  op observe() → Result[list[Observed], AgentError]
+  op observe() → Result[set[Observed], AgentError]
   op usage(session: SessionId) → Usage?
   op why_ended(session: SessionId) → Result[RuntimeReason?, AgentError]
   op longest_quiet() → duration?
@@ -109,12 +109,12 @@ pub rule r_a_remove_stops_no_other_session must when Backend.remove then (
   )
 )
 
-fn listed(listing: Result[list[Observed], AgentError]) → set[SessionId] = (
+fn listed(listing: Result[set[Observed], AgentError]) → set[SessionId] = (
   each o ∈ seen(listing) · o.id
 )
 
-fn seen(listing: Result[list[Observed], AgentError]) → list[Observed] = (
-  match listing | Result.ok { @value } → value | _ → []
+fn seen(listing: Result[set[Observed], AgentError]) → set[Observed] = (
+  match listing | Result.ok { @value } → value | _ → {}
 )
 
 section what_a_runtime_sees_of_a_session

@@ -5431,7 +5431,7 @@ cnn5mw24	zhes04n6:src/repository.rs	NoFiles	carries	worker	3a95ba97.bc43bd65
 cnnz62tp	zhes04n6:src/machine.rs	Machine::orchestrator	carries	worker	d955fe90.648d5450
 cnnz62tp	zhes04n6:src/machine.rs	tests::orchestrator_falls_back_from_checkout_to_main_to_user_config_and_honors_empty_opt_out	tests	worker	d955fe90.5b7d069e	relied_on: An empty command ends the search before wider files
 cnr53rz9	tnxt17yg:src/paths.rs	check_path_partition	carries	worker	9b49f85d.2ba497a3
-cnr53rz9	tnxt17yg:src/paths.rs	partition_tests::allows_model_and_probes_beside_src_and_blocks_src_overlap	tests	worker	9b49f85d.65ce845f	relied_on [rule:hosting.layers.check_path_partition.check_path_partition_names_every_overlap]: a target beside the source folder is allowed, and one inside it or inside another target is not
+cnr53rz9	tnxt17yg:src/paths.rs	partition_tests::allows_model_and_probes_beside_src_and_blocks_src_overlap	tests	worker	9b49f85d.65ce845f	relied_on [branch:hosting.layers.overlaps@0.1]: a target beside the source folder is allowed, and one inside it or inside another target is not
 cp1xsmd0	8gcqzn8f:src/audit.rs	AuditProgress	carries	worker	72b561b3.040b1f4d
 cp1xsmd0	8gcqzn8f:src/change.rs	Accepts	carries	worker	72b561b3.63a1be17
 cp1xsmd0	8gcqzn8f:src/change.rs	Accepts::audit_cycle	carries	worker	72b561b3.bbaad7ce
