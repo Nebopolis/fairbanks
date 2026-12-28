@@ -42,15 +42,13 @@ fn files_diff(from: TreeFiles, to: TreeFiles) → Diff ∈ Diff where (
   ∧ (∀ p ∈ sets.keys(self) · lookup(self, p) = lookup(to, p))
 )
 
-fn changed_files(base: TreeFiles, changes: Diff) → TreeFiles ∈ TreeFiles where (
-  ∀ p ∈ sets.keys(base) ∪ sets.keys(changes) ∪ sets.keys(self)
+fn changed_files(base: TreeFiles, changes: Diff) → TreeFiles = (
+  each p ∈ sets.keys(base) ∪ sets.keys(changes)
   · (
-    lookup(self, p)
-    = (
-      match p ∈ sets.keys(changes)
-      | true → lookup(changes, p)
-      | false → (match gives_way(changes, p) | true → none | false → lookup(base, p))
-    )
+    p,
+    match p ∈ sets.keys(changes)
+    | true → lookup(changes, p)
+    | false → (match gives_way(changes, p) | true → none | false → lookup(base, p))
   )
 )
 
@@ -186,20 +184,17 @@ fn in_path_order(paths: set[RepoPath]) → list[RepoPath] ∈ list[RepoPath] whe
 
 fn sorted_keys[V](m: map[RepoPath, V]) → list[RepoPath] = in_path_order(sets.keys(m))
 
-fn path_changes(from: TreeFiles, to: TreeFiles) → FileChanges ∈ FileChanges where (
-  sets.keys(self.changes) = sets.keys(files_diff(from, to))
-  ∧ (
-    ∀ p ∈ sets.keys(self.changes)
+fn path_changes(from: TreeFiles, to: TreeFiles) → FileChanges = FileChanges {
+  changes = (
+    each p ∈ sets.keys(files_diff(from, to))
     · (
-      lookup(self.changes, p)
-      = (
-        match lookup(from, p)
-        | none → PathChange.added
-        | _ → (match lookup(to, p) | none → PathChange.removed | _ → PathChange.changed)
-      )
+      p,
+      match lookup(from, p)
+      | none → PathChange.added
+      | _ → (match lookup(to, p) | none → PathChange.removed | _ → PathChange.changed)
     )
   )
-)
+}
 
 section what_a_change_says_line_by_line
 

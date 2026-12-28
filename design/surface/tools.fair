@@ -35,8 +35,8 @@ rule r_an_orchestrator_makes_a_workers_calls_as_one must then (
 
 fn tool_list(held: list[Role]) → set[Call] = each c ∈ Call where admitting(c, held) ≠ none · c
 
-fn call_named(name: text, held: list[Role]) → Call? ∈ Call? where (
-  ∀ c ∈ Call · self = c ⇔ name_of(c) = name ∧ c ∈ tool_list(held)
+fn call_named(name: text, held: list[Role]) → Call? = (
+  the c ∈ tool_list(held) where name_of(c) = name
 )
 
 rule r_no_session_lists_plumbing must then (

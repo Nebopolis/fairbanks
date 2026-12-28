@@ -105,13 +105,13 @@ pub fn no_code_job_answers(
   compared_since_stamped: set[NodeKey]
 ) → set[NodeKey] = waiting ∪ compared_since_stamped ∪ still_agreed(r, inputs)
 
-pub fn prune_agreements(r: CarryRecord, inputs: map[NodeKey, ShortHash]) → CarryRecord
-  rule what_a_land_changed_is_asked_again must then (
-    keys(result.agreed) = still_agreed(r, inputs)
-    ∧ (∀ n ∈ keys(result.agreed) · lookup(result.agreed, n) = lookup(r.agreed, n))
-    ∧ result.parts = r.parts
-    ∧ result.outputs = r.outputs
-  )
+pub fn prune_agreements(
+  r: CarryRecord,
+  inputs: map[NodeKey, ShortHash]
+) → CarryRecord = CarryRecord {
+  ...r,
+  agreed = each n ∈ still_agreed(r, inputs) · (n, lookup(r.agreed, n))
+}
 
 section how_it_is_kept
 

@@ -242,25 +242,20 @@ fn files_in(repo: Repo, tree: TreeId, dir: RepoDir) → Result[TreeFiles, GitErr
   )
 )
 
-fn files_within(files: TreeFiles, dir: RepoDir) → TreeFiles ∈ TreeFiles where (
-  sets.keys(self) = (each p ∈ sets.keys(files) where dir_holds(dir, p) · p)
-  ∧ (∀ p ∈ sets.keys(self) · lookup(self, p) = lookup(files, p))
+fn files_within(files: TreeFiles, dir: RepoDir) → TreeFiles = (
+  each p ∈ sets.keys(files) where dir_holds(dir, p) · (p, lookup(files, p))
 )
 
-fn linked_within(repo: Repo, tree: TreeId, dir: RepoDir) → TreeFiles ∈ TreeFiles where (
+fn linked_within(repo: Repo, tree: TreeId, dir: RepoDir) → TreeFiles = (
   match lookup(repo.linked_files, tree)
-  | none → self = {}
+  | none → {}
   | @files → (
-    sets.keys(self)
-    = (
-      each p ∈ sets.keys(files)
-      where (
-        dir_holds(dir, p)
-        ∧ ¬ (∃ link ∈ all_links(repo, tree) · ¬ dir_within(link.0, dir) ∧ dir_holds(link.0, p))
-      )
-      · p
+    each p ∈ sets.keys(files)
+    where (
+      dir_holds(dir, p)
+      ∧ ¬ (∃ link ∈ all_links(repo, tree) · ¬ dir_within(link.0, dir) ∧ dir_holds(link.0, p))
     )
-    ∧ (∀ p ∈ sets.keys(self) · lookup(self, p) = lookup(files, p))
+    · (p, lookup(files, p))
   )
 )
 

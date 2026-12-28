@@ -268,16 +268,16 @@ fn joined_at_start(home: Home, held: Held, answers: bool) → Hold? = (
 )
   rule only_a_supervisor_joins_unasked must then result ≠ none ⇒ home.speaker() = Speaker.supervisor
 
-fn resumed(carry: Carry, retaken: Held, owns: bool, build: Build) → Server ∈ Server where (
-  self.phase = serving
-  ∧ self.initialized = carry.initialized
-  ∧ self.owed = carry.initialized
-  ∧ self.flying = {}
-  ∧ self.held = retaken
-  ∧ self.recorded = recorded_of(self.held, owns, {})
-  ∧ ¬ self.claims_marked
-  ∧ self.build = build
-)
+fn resumed(carry: Carry, retaken: Held, owns: bool, build: Build) → Server = Server {
+  phase = serving,
+  initialized = carry.initialized,
+  owed = carry.initialized,
+  flying = {},
+  held = retaken,
+  recorded = recorded_of(retaken, owns, {}),
+  claims_marked = false,
+  build
+}
 rule r_a_new_builds_feed_hears_each_host_taken_back must then (
   ∀ carry ∈ Carry
   · (

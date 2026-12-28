@@ -290,14 +290,9 @@ fn applied(
   saved: map[StateKey, PartVersion],
   later: map[StateKey, PartVersion],
   gone: set[StateKey]
-) → map[StateKey, PartVersion] ∈ map[StateKey, PartVersion] where (
-  ∀ k ∈ StateKey
-  · (
-    match (lookup(later, k), k ∈ gone)
-    | (none, true) → lookup(self, k) = none
-    | (none, false) → lookup(self, k) = lookup(saved, k)
-    | (@part, _) → lookup(self, k) = part
-  )
+) → map[StateKey, PartVersion] = (
+  each k ∈ sets.keys(saved) ∖ gone ∪ sets.keys(later)
+  · (k, match lookup(later, k) | none → lookup(saved, k) | @part → part)
 )
 
 rule r_a_save_replays_to_the_newest_parts must then (

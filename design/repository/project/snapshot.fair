@@ -129,20 +129,10 @@ pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where 
 fn put_back(held: map[RepoPath, BlobId], at: Snapshot, paths: set[RepoPath]) → map[
   RepoPath,
   BlobId
-] ∈ map[RepoPath, BlobId] where (
-  ∀ path ∈ RepoPath
-  · (
-    lookup(self, path)
-    = (match path ∈ paths | true → lookup(at.files, path) | false → lookup(held, path))
-  )
+] = (
+  each path ∈ sets.keys(held) ∪ paths
+  · (path, match path ∈ paths | true → lookup(at.files, path) | false → lookup(held, path))
 )
-  rule r_what_is_put_back_is_the_snapshots_and_all_else_stays must then (
-    ∀ path ∈ RepoPath
-    · (
-      (path ∈ paths ⇒ lookup(result, path) = lookup(at.files, path))
-      ∧ (path ∉ paths ⇒ lookup(result, path) = lookup(held, path))
-    )
-  )
 
 section the_join_a_check_reads
 
@@ -299,32 +289,29 @@ fn ids_merged(ours: BlobId?, base: BlobId?, theirs: BlobId?) → BlobId? ∈ Blo
   ⊆ keys_in(match self | none → ours | @table → table)
 )
 fn keys_in(table: BlobId?) → set[NodeKey] ∈ set[NodeKey] where table = none ⇒ self = {}
-fn changed_whole(base: Snapshot, theirs: Snapshot) → TreeEdit ∈ TreeEdit where (
-  ∀ path ∈ RepoPath
-  · (
-    match path = ties_path ∨ lookup(theirs.files, path) = lookup(base.files, path)
-    | true → path ∉ sets.keys(self.puts) ∪ self.removes
-    | false → (
-      lookup(self.puts, path) = lookup(theirs.files, path)
-      ∧ (path ∈ self.removes ⇔ lookup(theirs.files, path) = none)
-    )
-  )
+fn moved_files(base: Snapshot, theirs: Snapshot) → set[RepoPath] = (
+  each path ∈ sets.keys(base.files) ∪ sets.keys(theirs.files)
+  where path ≠ ties_path ∧ lookup(theirs.files, path) ≠ lookup(base.files, path)
+  · path
 )
+fn changed_whole(base: Snapshot, theirs: Snapshot) → TreeEdit = TreeEdit {
+  puts = each path ∈ moved_files(base, theirs) · (path, lookup(theirs.files, path)),
+  removes = moved_files(base, theirs) ∖ sets.keys(theirs.files)
+}
 const design_top: RepoDir = RepoDir { steps = "design", depth = 1 }
 fn design_files_of(at: Snapshot) → set[RepoPath] = (
   each path ∈ sets.keys(at.files) where in_dir(design_top, path) · path
 )
-fn shared_files_of(was: Snapshot, now: Snapshot) → TreeEdit ∈ TreeEdit where (
-  ∀ path ∈ RepoPath
-  · (
-    match in_dir(shared_folder, path)
-    | false → path ∉ sets.keys(self.puts) ∪ self.removes
-    | true → (
-      lookup(self.puts, path) = lookup(now.files, path)
-      ∧ (path ∈ self.removes ⇔ lookup(now.files, path) = none ∧ lookup(was.files, path) ≠ none)
-    )
+fn shared_files_of(was: Snapshot, now: Snapshot) → TreeEdit = TreeEdit {
+  puts = (
+    each path ∈ sets.keys(now.files)
+    where in_dir(shared_folder, path)
+    · (path, lookup(now.files, path))
+  ),
+  removes = (
+    each path ∈ sets.keys(was.files) ∖ sets.keys(now.files) where in_dir(shared_folder, path) · path
   )
-)
+}
 fn holds_markers(table: BlobId?) → bool ∈ bool where table = none ⇒ ¬ self
 fn ties_merged(ours: BlobId?, base: BlobId?, theirs: BlobId?) → TiesMerge = (
   match (theirs = base, holds_markers(theirs), ours = base)

@@ -199,16 +199,8 @@ pub fn default_budget(statements: NonNeg, existing_tests: NonNeg) → NonNeg = (
 
 section what_goes_stale
 
-pub fn stamp_statements(ids: list[text], statements: list[Statement]) → map[text, text] ∈ map[
-  text,
-  text
-] where (
-  ∀ id ∈ text
-  · (
-    match id ∈ ids
-    | true → lookup(self, id) = current(statements, id)
-    | false → lookup(self, id) = none
-  )
+pub fn stamp_statements(ids: list[text], statements: list[Statement]) → map[text, text] = (
+  each id ∈ sets.set_of(ids) · (id, current(statements, id))
 )
 
 fn current(statements: list[Statement], id: text) → text? ∈ text? where (

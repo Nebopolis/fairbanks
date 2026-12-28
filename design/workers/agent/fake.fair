@@ -187,10 +187,8 @@ fn with_usage(r: Record, session: SessionId, usage: Usage) → Record = Record {
   usage = put(r.usage, session, usage)
 }
 
-fn put[K, V](m: map[K, V], k: K, v: V?) → map[K, V] ∈ map[K, V] where (
-  lookup(self, k) = v
-  ∧ sets.keys(self) = (match v | none → sets.keys(m) ∖ { k } | _ → sets.keys(m) ∪ { k })
-  ∧ (∀ o ∈ sets.keys(m) where o ≠ k · lookup(self, o) = lookup(m, o))
+fn put[K, V](m: map[K, V], k: K, v: V?) → map[K, V] = (
+  each at ∈ sets.keys(m) ∪ { k } · (at, match at = k | true → v | false → lookup(m, at))
 )
 
 record FakeWorktrees { under: path }
