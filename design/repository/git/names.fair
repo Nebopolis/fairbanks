@@ -23,15 +23,11 @@ fn git_takes_ref(t: text) → bool = (
   ∧ ¬ strings.contains(t, "..")
   ∧ ¬ strings.contains(t, "@{{")
   ∧ ¬ strings.ends_with(t, ".")
-  ∧ (∀ step ∈ ref_steps(t) · is_ref_step(step))
+  ∧ (∀ step ∈ strings.split(t, "/") · is_ref_step(step))
 )
 
 fn is_ref_step(step: text) → bool = (
   step ≠ "" ∧ ¬ starts_with(step, ".") ∧ ¬ strings.ends_with(step, ".lock")
-)
-
-fn ref_steps(t: text) → list[text] ∈ list[text] where (
-  strings.join(self, "/") = t ∧ self ≠ [] ∧ (∀ step ∈ self · ¬ strings.contains(step, "/"))
 )
 
 fn git_takes_step(step: text) → bool = (

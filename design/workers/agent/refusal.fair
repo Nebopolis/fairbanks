@@ -30,7 +30,7 @@ pub enum AgentError =
     | not_found { @id } → "no session has the id " ++ id.text
     | setup { @why } → "the runtime is not set up: " ++ why
     | os { @err } → os_text(err)
-    | unrecorded { @name, @why } → name.text ++ " may run, and its id is unknown: " ++ why
+    | unrecorded { @name, @why } → name.word() ++ " may run, and its id is unknown: " ++ why
     | invalid { @why } → why
     | ran { @why } → why
     | runtime { @why } → why

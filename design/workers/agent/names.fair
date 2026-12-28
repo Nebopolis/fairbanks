@@ -1,8 +1,6 @@
 # fair
-use std.git
-use std.observed
 use std.strings
-use language.base { BranchName, NameWord, NonNeg, Unparsed, Word }
+use language.base { BranchName, NameWord, NonNeg, Unparsed, Word, git_takes_branch, of_word_chars }
 
 section a_session_has_an_id_from_its_runtime_and_a_name_from_its_caller
 
@@ -15,18 +13,18 @@ pub opaque record SessionId { text: text } where is_id_text(text)
     | false → Result.err { error = Unparsed { what = "session id", text = raw } }
   )
 
-pub opaque record SessionName { text: text } where is_id_text(text) ∧ git_takes_branch(text)
+pub opaque record SessionName { branch: BranchName } where is_id_text(branch.name)
   provides Word
-    op word = this.text
+    op word = this.branch.name
   pub op parse(raw: text) → Result[SessionName, Unparsed] = (
     match is_name_text(raw)
-    | true → Result.ok { value = SessionName { text = raw } }
+    | true → Result.ok { value = SessionName { branch = BranchName { name = raw } } }
     | false → Result.err { error = Unparsed { what = "session name", text = raw } }
   )
   pub op from_word(word: NameWord) → SessionName ∈ SessionName where (
-    is_name_text(word.word) ⇒ self.text = word.word
+    is_name_text(word.word) ⇒ self.branch.name = word.word
   )
-  pub op as_branch(self) → BranchName = BranchName { name = self.text }
+  pub op as_branch(self) → BranchName = self.branch
 
 section how_each_is_spelled
 
@@ -41,28 +39,9 @@ fn reads_as_id(raw: text) → bool = is_id_text(raw) ∧ ¬ holds_control(raw)
 
 fn is_name_text(raw: text) → bool = reads_as_id(raw) ∧ git_takes_branch(raw)
 
-fn of_word_chars(raw: text) → bool = (
-  ∀ c ∈ strings.chars(raw)
-  · strings.contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_", c)
-)
-
 fn holds_control(raw: text) → bool ∈ bool where of_word_chars(raw) ⇒ ¬ self
 
-fn git_takes_branch(raw: text) → bool ∈ bool where (
-  (
-    self
-    ⇒ (
-      ¬ starts_with(raw, "-")
-      ∧ raw ≠ "HEAD"
-      ∧ ¬ strings.ends_with(raw, ".lock")
-      ∧ (∀ c ∈ ["~", "^", ":", "?", "*", "[", "..", "@{{"] · ¬ strings.contains(raw, c))
-    )
-  )
-  ∧ (raw ∉ { "", "HEAD" } ∧ of_word_chars(raw) ∧ ¬ starts_with(raw, "-") ⇒ self)
-)
-  via observed.fact { of = git.git, source = "git-check-ref-format(1)" }
-
-fn step_path(name: SessionName) → path ∈ path where path_text(self) = name.text ∧ plain(self)
+fn step_path(name: SessionName) → path ∈ path where path_text(self) = name.word() ∧ plain(self)
 
 fn hex_digits(n: NonNeg) → text ∈ text where (
   is_hex(self) ∧ (∀ other ∈ NonNeg · other ≠ n ⇒ hex_digits(other) ≠ self)

@@ -1,6 +1,6 @@
 # fair
 use std.observed
-use language.base { NonNeg, Unparsed }
+use language.base { BranchName, NonNeg, Unparsed }
 
 section runtimes_that_start_no_process
 
@@ -105,7 +105,10 @@ fn env_side(id: Result[text?, Unparsed], name: Result[text?, Unparsed]) → Resu
     value = EnvSessionSide.new(SessionId { text = i }, none)
   }
   | Result.ok { value = @i ∈ text }, Result.ok { value = @n ∈ text } → Result.ok {
-    value = EnvSessionSide.new(SessionId { text = i }, SessionName { text = n })
+    value = EnvSessionSide.new(
+      SessionId { text = i },
+      SessionName { branch = BranchName { name = n } }
+    )
   }
 
 fn unread_variable(name: text) → AgentError ∈ AgentError where (
