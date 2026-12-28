@@ -83,14 +83,13 @@ pub opaque record ConfirmedTable { rows: Confirmed }
 
 type Confirmed = map[ConfirmedOf, ShortHash]
 
-fn confirmed_with(rows: Confirmed, at: ConfirmedOf, hash: ShortHash) → Confirmed ∈ Confirmed where (
-  ∀ subject ∈ ConfirmedOf
-  · lookup(self, subject) = (match subject = at | true → hash | false → lookup(rows, subject))
+fn confirmed_with(rows: Confirmed, at: ConfirmedOf, hash: ShortHash) → Confirmed = (
+  each subject ∈ sets.keys(rows) ∪ { at }
+  · (subject, match subject = at | true → hash | false → lookup(rows, subject))
 )
 
-fn confirmed_less(rows: Confirmed, gone: set[ConfirmedOf]) → Confirmed ∈ Confirmed where (
-  ∀ subject ∈ ConfirmedOf
-  · lookup(self, subject) = (match subject ∈ gone | true → none | false → lookup(rows, subject))
+fn confirmed_less(rows: Confirmed, gone: set[ConfirmedOf]) → Confirmed = (
+  each subject ∈ sets.keys(rows) ∖ gone · (subject, lookup(rows, subject))
 )
 
 fn confirmed_apart(base: Confirmed, ours: Confirmed, theirs: Confirmed) → set[ConfirmedOf] = (
@@ -103,23 +102,13 @@ fn confirmed_apart(base: Confirmed, ours: Confirmed, theirs: Confirmed) → set[
   · subject
 )
 
-fn confirmed_merged(
-  base: Confirmed,
-  ours: Confirmed,
-  theirs: Confirmed
-) → Confirmed ∈ Confirmed where (
-  ∀ subject ∈ ConfirmedOf
+fn confirmed_merged(base: Confirmed, ours: Confirmed, theirs: Confirmed) → Confirmed = (
+  each subject ∈ sets.keys(ours) ∪ sets.keys(theirs) ∖ confirmed_apart(base, ours, theirs)
   · (
-    lookup(self, subject)
-    = (
-      match (
-        subject ∈ confirmed_apart(base, ours, theirs),
-        lookup(ours, subject) = lookup(base, subject)
-      )
-      | (true, _) → none
-      | (_, true) → lookup(theirs, subject)
-      | _ → lookup(ours, subject)
-    )
+    subject,
+    match lookup(ours, subject) = lookup(base, subject)
+    | true → lookup(theirs, subject)
+    | false → lookup(ours, subject)
   )
 )
 

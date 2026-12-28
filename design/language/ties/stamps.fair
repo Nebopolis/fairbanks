@@ -124,8 +124,8 @@ fn its_code_changed(parts: TiedParts, key: TieKey, stamp: Stamp?) → bool = (
   | _ → false
 )
 
-fn rows_stamped(parts: TiedParts, rows: Rows, agreed: map[NodeKey, ShortHash]) → Rows ∈ Rows where (
-  ∀ key ∈ TieKey · lookup(self, key) = stamped_again(parts, rows, agreed, key)
+fn rows_stamped(parts: TiedParts, rows: Rows, agreed: map[NodeKey, ShortHash]) → Rows = (
+  each key ∈ sets.keys(rows) · (key, stamped_again(parts, rows, agreed, key))
 )
 
 fn stamped_again(parts: TiedParts, rows: Rows, agreed: map[NodeKey, ShortHash], key: TieKey) → Held[
@@ -152,9 +152,7 @@ fn stamps_moved_along(
   same: map[NodeKey, ShortHash],
   rows_were: Rows,
   rows: Rows
-) → Rows ∈ Rows where (
-  ∀ key ∈ TieKey · lookup(self, key) = stamp_moved_along(nodes, same, rows_were, rows, key)
-)
+) → Rows = each key ∈ sets.keys(rows) · (key, stamp_moved_along(nodes, same, rows_were, rows, key))
 
 fn stamp_moved_along(
   nodes: map[NodeKey, TiedNode],
@@ -249,14 +247,12 @@ rule r_a_node_that_takes_in_a_part_keeps_its_old_look must then (
 fn as_before(nodes: map[NodeKey, TiedNode], same: map[NodeKey, ShortHash]) → map[
   NodeKey,
   TiedNode
-] ∈ map[NodeKey, TiedNode] where (
-  ∀ key ∈ NodeKey
+] = (
+  each key ∈ sets.keys(nodes)
   · (
-    lookup(self, key)
-    = (
-      match (lookup(nodes, key), lookup(same, key))
-      | (@node, @was) when node ≠ none ∧ was ≠ none → TiedNode { ...node, fingerprint = was }
-      | (@node, _) → node
-    )
+    key,
+    match (lookup(nodes, key), lookup(same, key))
+    | (@node, @was) when node ≠ none ∧ was ≠ none → TiedNode { ...node, fingerprint = was }
+    | (@node, _) → node
   )
 )
