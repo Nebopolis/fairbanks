@@ -210,16 +210,16 @@ pub opaque record Plan {
         ∧ wakes_after(growth.wakes, covering(self, stage, cited, near), TaskWhy.found, after)
       )
     )
-  pub op add_shape_wake(self, moved: LayerUnit, after: TaskId) → Growth?
-    rule a_moved_shape_wakes_its_reader_unless_a_person_holds_it must then (
-      match result
-      | none → moved ∈ self.held
-      | @growth → (
-        moved ∉ self.held
-        ∧ wakes_alone(growth)
-        ∧ wakes_after(growth.wakes, on_tiles(self, { moved }, none), TaskWhy.shape, after)
+  pub op add_shape_wake(self, moved: LayerUnit, after: TaskId) → Growth? = (
+    match moved ∈ self.held
+    | true → none
+    | false → Growth {
+      wakes = (
+        each pair ∈ on_tiles(self, { moved }, none)
+        · Wake { tile = pair.0, units = [pair.1], why = TaskWhy.shape, after = [after] }
       )
-    )
+    }
+  )
   pub op add_step_wakes(
     self,
     now: map[LayerUnit, WorkUnit],
@@ -236,7 +236,7 @@ pub opaque record Plan {
         after
       )
       ∧ result.born = {}
-      ∧ (result.wakes ≠ [] ⇒ result.rereads = now)
+      ∧ (result.wakes ≠ {} ⇒ result.rereads = now)
     )
   pub op add_input_change_wakes(
     self,
@@ -253,7 +253,7 @@ pub opaque record Plan {
       )
       ∧ result.born = born_units(self, now)
       ∧ (result.born ≠ {} ⇒ result.born_after = [after])
-      ∧ (result.wakes ≠ [] ∨ result.born ≠ {} ⇒ result.rereads = now)
+      ∧ (result.wakes ≠ {} ∨ result.born ≠ {} ⇒ result.rereads = now)
     )
   pub op add_rereads(
     self,
@@ -396,7 +396,7 @@ pub opaque record NewTasks { entries: map[TaskId, Task], links: TaskGraph }
 section how_a_running_plan_grows
 
 pub opaque record Growth {
-  wakes: list[Wake],
+  wakes: set[Wake],
   born: set[LayerUnit] = {},
   born_after: list[TaskId] = [],
   rereads: map[LayerUnit, WorkUnit] = {},
@@ -415,7 +415,7 @@ pub component schedule
         result = none
         ∧ tasks'.links = waiting_on_all(tasks.links, task, deps)
         ∧ agree(tasks')
-        ∧ keeps_tasks(tasks, tasks', [], {})
+        ∧ keeps_tasks(tasks, tasks', {}, {})
       )
       | @d → closes_shortest(tasks.links, task, d, result) ∧ tasks' = tasks
     )
@@ -464,7 +464,7 @@ pub component schedule
       ∧ length(result) = length(clusters)
       ∧ (∀ id ∈ result · id.no ≥ tasks.links.next)
       ∧ sets.distinct(result)
-      ∧ keeps_tasks(tasks, tasks', [], sets.set_of(result))
+      ∧ keeps_tasks(tasks, tasks', {}, sets.set_of(result))
       ∧ linked_in(plan', tasks, tasks', sets.set_of(result), waits_among(result, clusters), {})
       ∧ readers_wait(plan', tasks', sets.set_of(result))
       ∧ (

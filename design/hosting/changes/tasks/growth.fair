@@ -379,7 +379,7 @@ fn new_tasks(was: NewTasks, tasks: NewTasks) → set[TaskId] = (
 )
 
 fn woken_ahead(growth: Growth, tasks: NewTasks) → set[edge[TaskId]] = sets.union_all(
-  each w ∈ sets.set_of(growth.wakes)
+  each w ∈ growth.wakes
   · (
     match w.ahead
     | none → {}
@@ -393,7 +393,7 @@ fn woken_ahead(growth: Growth, tasks: NewTasks) → set[edge[TaskId]] = sets.uni
 
 fn asked_waits(growth: Growth, was: NewTasks, tasks: NewTasks) → set[edge[TaskId]] = (
   sets.union_all(
-    each w ∈ sets.set_of(growth.wakes)
+    each w ∈ growth.wakes
     · sets.union_all(
       each one ∈ waiting_tasks(tasks, w.tile)
       where (∃ u ∈ w.units · u ∈ one.1.stale)
@@ -435,15 +435,15 @@ fn adds_what_was_asked(p: Plan, now: Plan, growth: Growth, was: NewTasks, tasks:
 )
 
 fn a_lone_wake_joins(now: Plan, growth: Growth, was: NewTasks, tasks: NewTasks) = (
-  match (growth.wakes, growth.born = {})
-  | ([@w], true) → joins_by_the_one_rule(
+  ∀ w ∈ growth.wakes
+  where growth.wakes = { w } ∧ growth.born = {}
+  · joins_by_the_one_rule(
     now,
     was.links,
     w,
     waiting_in_order(was, w.tile),
     waiting_in_order(tasks, w.tile)
   )
-  | (_, _) → true
 )
 
 fn joins_by_the_one_rule(p: Plan, g: TaskGraph, w: Wake, was: list[Waiting], now: list[Waiting]) = (
@@ -476,7 +476,7 @@ fn carries_narrowly(t: Task) = (
 
 fn either_way(g: TaskGraph, a: TaskId, b: TaskId) = a = b ∨ g.waits_on(a, b) ∨ g.waits_on(b, a)
 
-fn tells_why(wakes: list[Wake], tile: TileKey, `unit`: UnitKey, t: Task) = (
+fn tells_why(wakes: set[Wake], tile: TileKey, `unit`: UnitKey, t: Task) = (
   ∃ w ∈ wakes · w.tile = tile ∧ `unit` ∈ w.units ∧ w.why ∈ t.why
 )
 
@@ -546,7 +546,7 @@ fn same_work(a: Task?, b: Task?) = (
   | (_, _) → false
 )
 
-fn keeps_tasks(was: NewTasks, tasks: NewTasks, woken_tiles: list[TileKey], added: set[TaskId]) = (
+fn keeps_tasks(was: NewTasks, tasks: NewTasks, woken_tiles: set[TileKey], added: set[TaskId]) = (
   tasks.links.next ≥ was.links.next
   ∧ (
     ∀ n ∈ was.links.nodes
@@ -681,14 +681,14 @@ rule r_a_blocked_task_waits_on_the_open_owner_alone must then (
   ∧ ¬ asks_owners(fresh, t(1), OwnerTurn.after, { on_a }, waits_for([t(0), t(2), t(1)]))
   ∧ ¬ asks_owners(fresh, t(0), OwnerTurn.ahead, { on_a }, waits_for([t(1)]))
   ∧ ¬ asks_owners(fresh, t(1), OwnerTurn.after, {}, waits_for([]))
-  ∧ ¬ asks_owners(fresh, t(1), OwnerTurn.after, { on_a }, wakes_with([t(0), t(2)], [found_a]))
+  ∧ ¬ asks_owners(fresh, t(1), OwnerTurn.after, { on_a }, wakes_with([t(0), t(2)], { found_a }))
 )
 
 rule r_an_owner_behind_the_blocked_task_is_woken_ahead_or_left must then (
-  asks_owners(fresh, t(0), OwnerTurn.ahead, { on_a }, wakes_with([], [ahead_a]))
-  ∧ ¬ asks_owners(fresh, t(0), OwnerTurn.ahead, { on_a }, wakes_with([], [found_a]))
-  ∧ ¬ asks_owners(fresh, t(0), OwnerTurn.ahead, { on_a }, wakes_with([], []))
-  ∧ ¬ asks_owners(fresh, t(0), OwnerTurn.after, { on_a }, wakes_with([], [ahead_a]))
+  asks_owners(fresh, t(0), OwnerTurn.ahead, { on_a }, wakes_with([], { ahead_a }))
+  ∧ ¬ asks_owners(fresh, t(0), OwnerTurn.ahead, { on_a }, wakes_with([], { found_a }))
+  ∧ ¬ asks_owners(fresh, t(0), OwnerTurn.ahead, { on_a }, wakes_with([], {}))
+  ∧ ¬ asks_owners(fresh, t(0), OwnerTurn.after, { on_a }, wakes_with([], { ahead_a }))
   ∧ asks_owners(fresh, t(0), OwnerTurn.after, { on_a }, nothing_asked)
   ∧ asks_owners(fresh, t(0), OwnerTurn.after, { (tile_b, key_b) }, only_b_woken)
   ∧ ¬ asks_owners(fresh, t(1), OwnerTurn.after, { on_a }, told_cycle([t(1), t(2), t(1)]))
@@ -699,22 +699,22 @@ rule r_an_owner_behind_the_blocked_task_is_woken_ahead_or_left must then (
 const on_a: (TileKey, UnitKey) = (tile_a, key_a)
 const ahead_a: Wake = Wake { ...found_a, ahead = t(0) }
 const nothing_asked: UpstreamPlan = UpstreamPlan.ready {
-  growth = Growth { wakes = [] },
+  growth = Growth { wakes = {} },
   grew_tiles = [],
   existing_deps = []
 }
 const only_b_woken: UpstreamPlan = UpstreamPlan.ready {
-  growth = Growth { wakes = [Wake { ...found_b, tile = tile_b }] },
+  growth = Growth { wakes = { Wake { ...found_b, tile = tile_b } } },
   grew_tiles = [tile_b],
   existing_deps = []
 }
 fn told_cycle(path: list[TaskId]) → UpstreamPlan = UpstreamPlan.cycle { path }
-fn wakes_with(tasks: list[TaskId], wakes: list[Wake]) → UpstreamPlan = UpstreamPlan.ready {
+fn wakes_with(tasks: list[TaskId], wakes: set[Wake]) → UpstreamPlan = UpstreamPlan.ready {
   growth = Growth { wakes },
   grew_tiles = [tile_a],
   existing_deps = tasks
 }
-fn waits_for(tasks: list[TaskId]) → UpstreamPlan = wakes_with(tasks, [])
+fn waits_for(tasks: list[TaskId]) → UpstreamPlan = wakes_with(tasks, {})
 
 fn not_behind(g: TaskGraph, blocked: TaskId, open: set[TaskId]) → set[TaskId] = (
   each id ∈ open where ¬ g.waits_on(id, blocked) · id

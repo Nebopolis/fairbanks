@@ -157,7 +157,7 @@ fn asked(r: Record, ask: Ask, session: SessionId) → Record = Record {
     ask ≠ Ask.remove ∧ lookup(r.states, session) ≠ none ⇒ lookup(result.states, session) ≠ none
   )
 
-fn listing_of(r: Record) → list[Observed] ∈ list[Observed] where (
+fn listing_of(r: Record) → set[Observed] ∈ set[Observed] where (
   (each o ∈ self · o.id) = sets.keys(r.launched) ∩ sets.keys(r.states)
   ∧ (∀ o ∈ self · lists_truly(r, o))
 )
