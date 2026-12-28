@@ -46,18 +46,21 @@ pub opaque record Fake { pub kept: Record = Record {}, root: path = "", caller_m
         )
       )
     op park writes kept
+      via holds_by {
+        rules = { asked.leaves_every_other_session_as_it_was, asked.keeps_what_it_does_not_remove }
+      }
       rule fake_park_stops_a_session_it_knows must then (
         match lookup(kept.states, session)
         | none → answer = known(session, false) ∧ kept' = kept
         | _ → answer = none ∧ kept' = asked(kept, Ask.park, session)
       )
     op retire writes kept
-      via holds_by { rules = { asked.forgets_at_most_the_session_it_names } }
+      via holds_by { rules = { asked.leaves_every_other_session_as_it_was } }
       rule fake_retire_stops_a_session_it_knows must then (
         answer = none ∧ kept' = asked(kept, Ask.retire, session)
       )
     op remove writes kept
-      via holds_by { rules = { asked.forgets_at_most_the_session_it_names } }
+      via holds_by { rules = { asked.leaves_every_other_session_as_it_was } }
       rule fake_remove_drops_the_session must then (
         answer = none
         ∧ (
@@ -142,12 +145,16 @@ fn asked(r: Record, ask: Ask, session: SessionId) → Record = Record {
     | (_, _) → r.why
   )
 }
-  rule forgets_at_most_the_session_it_names must then (
+  rule leaves_every_other_session_as_it_was must then (
     result.launched = r.launched
+    ∧ result.usage = r.usage
+    ∧ result.limits = r.limits
     ∧ (
-      sets.keys(r.states) ∖ sets.keys(result.states)
-      ⊆ (match ask | Ask.remove → { session } | _ → {})
+      ∀ other ∈ SessionId · other ≠ session ⇒ lookup(result.states, other) = lookup(r.states, other)
     )
+  )
+  rule keeps_what_it_does_not_remove must then (
+    ask ≠ Ask.remove ∧ lookup(r.states, session) ≠ none ⇒ lookup(result.states, session) ≠ none
   )
 
 fn listing_of(r: Record) → list[Observed] ∈ list[Observed] where (
@@ -194,7 +201,8 @@ fn put[K, V](m: map[K, V], k: K, v: V?) → map[K, V] = (
 record FakeWorktrees { under: path }
   provides Worktrees
     op folder = this.under
-    op branch = BranchName { name = "fake-" ++ name.text }
+    op branch = BranchName { name = "fake" }.dashed(name.as_branch())
+      via holds_by { rules = { BranchName.dashed.a_dash_parts_the_two } }
     op ignore = RepoDir { steps = ".fake", depth = 1 }
 
 section a_session_side_for_tests
