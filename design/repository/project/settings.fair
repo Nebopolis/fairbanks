@@ -193,7 +193,7 @@ fn admit(within: list[path], held: map[Name, path], alias: Name, dir: path) → 
     | _ → true
   )
   rule r_no_project_imports_itself must then dir ∈ within ⇔ result = Admitted.cycle
-fn naming(held: map[Name, path], alias: Name, dir: path) → map[Name, path] ∈ map[Name, path] where (
-  ∀ name ∈ Name
-  · lookup(self, name) = (match name = alias | true → dir | false → lookup(held, name))
+fn naming(held: map[Name, path], alias: Name, dir: path) → map[Name, path] = (
+  each name ∈ sets.keys(held) ∪ { alias }
+  · (name, match name = alias | true → dir | false → lookup(held, name))
 )

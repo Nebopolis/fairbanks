@@ -37,19 +37,16 @@ fn in_rust_library(krate: CrateName, package: Package) → bool = (
 fn filled(
   read: map[(ItemKey, list[text]), Named],
   outside: map[(ItemKey, list[text]), Named]
-) → map[(ItemKey, list[text]), Named]
-  rule only_what_the_reader_left_unread_is_filled must then (
-    ∀ at ∈ (ItemKey, list[text])
-    · (
-      lookup(result, at)
-      = (
-        match lookup(read, at)
-        | none → lookup(outside, at)
-        | Named.unread when lookup(outside, at) ≠ none → lookup(outside, at)
-        | @kept → kept
-      )
-    )
+) → map[(ItemKey, list[text]), Named] = (
+  each at ∈ sets.keys(read) ∪ sets.keys(outside)
+  · (
+    at,
+    match lookup(read, at)
+    | none → lookup(outside, at)
+    | Named.unread when lookup(outside, at) ≠ none → lookup(outside, at)
+    | @kept → kept
   )
+)
 
 rule a_name_once_read_is_kept must then (
   ∀ read, outside ∈ map[(ItemKey, list[text]), Named]

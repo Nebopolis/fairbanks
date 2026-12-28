@@ -217,19 +217,16 @@ section what_an_undo_brings_back
 pub fn undone(open: map[RowId, Row], landed: map[RowId, Row], onto: map[RowId, Row]) → map[
   RowId,
   Row
-]
-  rule what_the_land_opened_goes_and_what_it_closed_returns must then (
-    ∀ id ∈ RowId
-    · (
-      lookup(result, id)
-      = (
-        match (id ∈ keys(landed), id ∈ keys(onto))
-        | (true, false) → none
-        | (false, true) → (match lookup(open, id) | none → lookup(onto, id) | @row → row)
-        | _ → lookup(open, id)
-      )
-    )
+] = (
+  each id ∈ keys(open) ∪ keys(onto)
+  · (
+    id,
+    match (id ∈ keys(landed), id ∈ keys(onto))
+    | (true, false) → none
+    | (false, true) → (match lookup(open, id) | none → lookup(onto, id) | @row → row)
+    | _ → lookup(open, id)
   )
+)
 
 section a_page_of_them
 

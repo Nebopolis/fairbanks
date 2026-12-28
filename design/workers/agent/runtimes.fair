@@ -44,7 +44,7 @@ enum Processless = serving | external
     | _ → false
   )
 
-pub fn serving_session → SessionId ∈ SessionId where self.text = "serving-0"
+pub fn serving_session → SessionId = SessionId { text = "serving-0" }
 
 pub fn external_session(seq: NonNeg) → SessionId ∈ SessionId where (
   self.text = "ext-" ++ hex_digits(seq)

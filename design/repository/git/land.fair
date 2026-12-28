@@ -522,9 +522,9 @@ fn beside_the_half(repo: Repo, change: TreeFiles, back: TreeFiles) → set[RepoP
   · p
 )
 
-fn put_back(half: set[RepoPath], back: TreeFiles, files: TreeFiles) → TreeFiles ∈ TreeFiles where (
-  ∀ p ∈ half ∪ sets.keys(files) ∪ sets.keys(self)
-  · lookup(self, p) = (match p ∈ half | true → lookup(back, p) | false → lookup(files, p))
+fn put_back(half: set[RepoPath], back: TreeFiles, files: TreeFiles) → TreeFiles = (
+  each p ∈ half ∪ sets.keys(files)
+  · (p, match p ∈ half | true → lookup(back, p) | false → lookup(files, p))
 )
 
 fn undone_worktree(

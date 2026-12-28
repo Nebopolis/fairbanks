@@ -49,19 +49,23 @@ section what_an_output_lacks
 
 pub opaque record UnrealizedUnits { to_write: map[LayerUnit, NonNeg] = {} }
   pub op holds(self, at: LayerUnit) → bool = at ∈ keys(self.to_write)
-  pub op read(self, at: LayerUnit, lacks: Unrealized, waits: set[NodeKey]) → UnrealizedUnits
-    rule a_unit_owes_only_what_waits_on_nobody must then (
-      ∀ one ∈ LayerUnit
+  pub op read(
+    self,
+    at: LayerUnit,
+    lacks: Unrealized,
+    waits: set[NodeKey]
+  ) → UnrealizedUnits = UnrealizedUnits {
+    to_write = (
+      each one ∈ keys(self.to_write) ∪ { at }
       · (
-        lookup(result.to_write, one)
-        = (
-          match (one = at, lacks.owes_beside(waits))
-          | (false, _) → lookup(self.to_write, one)
-          | (_, true) → lacks.to_write(waits)
-          | _ → none
-        )
+        one,
+        match (one = at, lacks.owes_beside(waits))
+        | (false, _) → lookup(self.to_write, one)
+        | (_, true) → lacks.to_write(waits)
+        | _ → none
       )
     )
+  }
 
 section which_units_an_import_adopts
 

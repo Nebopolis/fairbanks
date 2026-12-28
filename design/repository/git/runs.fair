@@ -23,14 +23,14 @@ record GitRun { dir: path, args: list[text], index: path?, stdin: text? }
 fn run_environment(inherited: map[text, text], mark: EnvMark, run: GitRun, own_dir: path?) → map[
   text,
   text
-] ∈ map[text, text] where (
-  lookup(self, mark.text) = "1"
-  ∧ (
-    ∀ name ∈ taken_variables · name ≠ mark.text ⇒ lookup(self, name) = run_value(name, run, own_dir)
-  )
-  ∧ (
-    ∀ name ∈ sets.keys(inherited) ∪ sets.keys(self)
-    · name ∉ taken_variables ∧ name ≠ mark.text ⇒ lookup(self, name) = lookup(inherited, name)
+] = (
+  each name ∈ sets.keys(inherited) ∪ taken_variables ∪ { mark.text }
+  · (
+    name,
+    match (name = mark.text, name ∈ taken_variables)
+    | (true, _) → "1"
+    | (_, true) → run_value(name, run, own_dir)
+    | _ → lookup(inherited, name)
   )
 )
 

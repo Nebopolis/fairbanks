@@ -218,9 +218,7 @@ enum RowRefused =
   subset of_an_added_row = unexpected_reason | test_reason | folder | no_file | no_item
 
 fn may_state(role: text, roles: RowRoles) → bool = ∃ one ∈ roles.states · one.word() = role
-fn role_of(role: text) → TieRole? ∈ TieRole? where (
-  match self | none → ¬ (∃ one ∈ TieRole · one.word() = role) | @read → read.word() = role
-)
+fn role_of(role: text) → TieRole? = the one ∈ TieRole where one.word() = role
 
 fn stated_node(name: Cell, adding: bool, task: RowsRead) → NodeKey? = (
   match (task.design.resolve(name), adding)

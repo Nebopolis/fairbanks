@@ -8,7 +8,10 @@ pub fn stale_files(disk: map[text, text], derived: map[text, text]) → set[text
   each f ∈ keys(disk) ∩ keys(derived) where lookup(disk, f) ≠ lookup(derived, f) · f
 )
 
-pub fn emit_suite(disk: map[text, text], derived: map[text, text]) → map[text, text]
+pub fn emit_suite(disk: map[text, text], derived: map[text, text]) → map[text, text] = (
+  each f ∈ keys(disk) ∪ keys(derived)
+  · (f, match lookup(derived, f) | none → lookup(disk, f) | @new → new)
+)
   rule nothing_is_stale_after_an_emit must then stale_files(result, derived) = {}
   rule each_derived_file_is_written_and_no_other_changes must then (
     (∀ f ∈ keys(derived) · lookup(result, f) = lookup(derived, f))
