@@ -1,6 +1,7 @@
 # fair
 use language.base { Speaker }
 use service { EventChoice, HostMode }
+use std.sets
 use std.strings { contains, decimal }
 use std.store
 
@@ -68,6 +69,12 @@ fn dotted(first: text, rest: text) → text = first ++ "." ++ rest
 fn free_pair(version: (int where self ≥ 0), taken: set[Aside]) → Aside ∈ Aside where (
   self.version = version ∧ self ∉ taken
 )
+  via met_by {
+    answer = Aside {
+      version,
+      k = sets.least_free(each a ∈ taken where a.version = version ∧ a.k ≠ none · a.k, 1)
+    }
+  }
   rule r_nothing_set_aside_is_written_over must then result ∉ taken
 
 rule r_no_pair_set_aside_hides_another must then (

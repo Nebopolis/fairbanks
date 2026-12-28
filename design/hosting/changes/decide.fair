@@ -22,6 +22,21 @@ pub enum Decision =
   | outdated { rows: (list[RowId] where self ≠ []) }
   | mismatch { id: MismatchId, asked_why: AskedWhy }
   pub op offers(self) → list[Decided]
+    via met_by {
+      answer = (
+        match self
+        | conflict { @change, etc } → [Decided.rebuild { change }, Decided.set_aside { change }]
+        | stuck { @change, @task, etc } → [Decided.retry { change, task, model = none }]
+        | uncarried { @change, @task, etc } → [Decided.go_on { change, task }]
+        | blast { @commits } → (
+          match first(commits) | none → [] | @commit → [Decided.continue { commit }]
+        )
+        | departs { @path, etc } → [Decided.follow_again { path }]
+        | unchanged { @row } → [Decided.agree { row, why = SentWords { text = "" } }]
+        | outdated { @rows } → [Decided.close_outdated { rows, why = SentWords { text = "" } }]
+        | Decision.mismatch { @id, etc } → [Decided.investigate { id }, Decided.let_stand { id }]
+      )
+    }
     rule r_each_decision_can_be_answered must then (
       match self
       | conflict { @change, etc } → (

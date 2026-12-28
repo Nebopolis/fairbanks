@@ -2,11 +2,11 @@
 via deliver.code { path = "../crates/repository/fair-git", adopted = true, lang = rust }
 use std.sets
 use std.strings
-use language.base { BlobId, BranchName, Cell, CommitId, Failure, Fails, FileChanges, NamedPath }
-use language.base { NonNeg, Numbered, ObjectId, Oid, Parts, Rename, RepoDir, RepoEntry, RepoPath }
-use language.base { Resolved, ShortHash, TreeId, Unparsed, Unreadable, Word }
+use language.base { BlobId, BranchName, Cell, CommitId, Failure, Fails, FileChanges, Foreign }
+use language.base { NamedPath, NonNeg, Numbered, ObjectId, Oid, Parts, Rename, RepoDir, RepoEntry }
+use language.base { RepoPath, Resolved, ShortHash, TreeId, Unparsed, Unreadable, Word }
 use foundation.form { FileOf, Print, Sink, Spells }
-use repository.checkout { Claim }
+use repository.checkout { Checkout, Claim }
 
 section what_a_caller_gives
 
@@ -234,6 +234,13 @@ pub opaque record Git {
       caller
     )
   pub op checkout(self, dir: path) → Result[Git, GitError]
+    via met_by {
+      answer = (
+        match Checkout.holding_of(self.main, dir)
+        | Result.err { error = @why } → git_error(Cause.checkout { why })
+        | _ → git_error(Cause.store { what = "", said = Foreign { message = "" } })
+      )
+    }
     rule another_checkout_shares_the_opening must then beside(self, dir, result)
   pub op git_dir(self) → path ∈ path where absolute(self)
   pub op common_dir(self) → path ∈ path where absolute(self)

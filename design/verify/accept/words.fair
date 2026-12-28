@@ -17,6 +17,19 @@ fn target_of(raw: text) → Result[TestTarget, Unparsed] ∈ Result[TestTarget, 
   )
   ∧ (∀ target ∈ TestTarget · target_word(target) = raw ⇒ self = Result.ok { value = target })
 )
+  via met_by {
+    answer = (
+      match raw
+      | "lib" → Result.ok { value = TestTarget.lib }
+      | "compile-fail" → Result.ok { value = TestTarget.compile_fail }
+      | _ → (
+        match split_once(raw, ":")
+        | ("test", @file) → Result.ok { value = TestTarget.test { file } }
+        | ("bin", @name) → Result.ok { value = TestTarget.bin { name } }
+        | _ → Result.err { error = Unparsed { what = "test target", text = raw } }
+      )
+    )
+  }
 
 fn item_of(raw: text) → Result[ItemPath, Unparsed] = (
   match split_once(raw, "::")
