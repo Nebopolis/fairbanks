@@ -4,7 +4,7 @@ use std.observed { fact, observed }
 use std.sets
 use std.strings { ends_with }
 use language.base { BlobId, DesignFile, Failure, NodeKey, RepoDir, RepoPath, TextFile, TreeId }
-use language.ties { ConfirmedTable }
+use language.ties { ConfirmedTable, TiesMerged, TiesTable, Unresolved }
 
 section files_at_a_revision
 
@@ -12,6 +12,10 @@ fn files_in(tree: TreeId) → map[RepoPath, BlobId] ∈ map[RepoPath, BlobId]
   via fact { of = git, source = "gitdatamodel(7)" }
 fn empty_tree → TreeId ∈ TreeId where files_in(self) = {}
   via fact { of = git, source = "git-mktree(1)" }
+fn blob_text(blob: BlobId) → text ∈ text
+  via fact { of = git, source = "gitdatamodel(7)" }
+fn blob_of(words: text) → BlobId ∈ BlobId where blob_text(self) = words
+  via fact { of = git, source = "git-hash-object(1)" }
 fn snapshot_at(tree: TreeId) → Snapshot = Snapshot { tree, files = files_in(tree) }
 pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where (
   files = files_in(tree)
@@ -289,11 +293,18 @@ fn barred(diff: TreeEdit, tables_are: Tables) → set[RepoPath]
 section three_way_merges
 
 enum TiesMerge = same | newer { table: BlobId } | rows { table: BlobId } | met | unresolved
-fn rows_merged(ours: BlobId?, base: BlobId?, theirs: BlobId?) → TiesMerge ∈ TiesMerge where (
-  ¬ (self is newer)
-  ∧ (ours = theirs ∧ ¬ holds_markers(ours) ∧ ¬ holds_markers(base) ⇒ self = TiesMerge.same)
+fn file_text(file: BlobId?) → text = match file | none → "" | @blob → blob_text(blob)
+fn ties_held(table: BlobId?) → Result[TiesTable, Unresolved] = TiesTable.read(file_text(table))
+fn rows_merged(ours: BlobId?, base: BlobId?, theirs: BlobId?) → TiesMerge = (
+  match (ties_held(ours), ties_held(base), ties_held(theirs))
+  | (Result.ok { value = @own }, Result.ok { value = @was }, Result.ok { value = @other }) → (
+    match own.merged(was, other)
+    | TiesMerged.same → TiesMerge.same
+    | TiesMerged.rows { @table } → TiesMerge.rows { table = blob_of(table.print()) }
+    | TiesMerged.met { etc } → TiesMerge.met
+  )
+  | _ → TiesMerge.unresolved
 )
-fn as_printed(table: BlobId?) → BlobId ∈ BlobId
 fn ids_merged(ours: BlobId?, base: BlobId?, theirs: BlobId?) → BlobId? ∈ BlobId? where (
   keys_in(ours) ∖ keys_in(base) ∪ (keys_in(theirs) ∖ keys_in(base))
   ⊆ keys_in(match self | none → ours | @table → table)
@@ -322,23 +333,30 @@ fn shared_files_of(was: Snapshot, now: Snapshot) → TreeEdit = TreeEdit {
     each path ∈ sets.keys(was.files) ∖ sets.keys(now.files) where in_dir(shared_folder, path) · path
   )
 }
-fn holds_markers(table: BlobId?) → bool ∈ bool where table = none ⇒ ¬ self
 fn ties_merged(ours: BlobId?, base: BlobId?, theirs: BlobId?) → TiesMerge = (
-  match (theirs = base, holds_markers(theirs), ours = base)
+  match (theirs = base, ties_held(theirs), ours = base)
   | (true, _, _) → TiesMerge.same
-  | (_, true, _) → TiesMerge.unresolved
-  | (_, _, true) → TiesMerge.newer { table = as_printed(theirs) }
+  | (_, Result.err { etc }, _) → TiesMerge.unresolved
+  | (_, Result.ok { value = @table }, true) → TiesMerge.newer { table = blob_of(table.print()) }
   | _ → rows_merged(ours, base, theirs)
 )
   rule r_a_side_that_changed_the_table_is_never_dropped must then (
     (theirs = base ⇒ result = TiesMerge.same)
-    ∧ (result is newer ⇔ ours = base ∧ theirs ≠ base ∧ ¬ holds_markers(theirs))
-    ∧ (match result | TiesMerge.newer { @table } → table = as_printed(theirs) | _ → true)
+    ∧ (result is newer ⇔ ours = base ∧ theirs ≠ base ∧ ties_held(theirs) is ok)
+    ∧ (
+      match (result, ties_held(theirs))
+      | (TiesMerge.newer { @table }, Result.ok { @value }) → table = blob_of(value.print())
+      | _ → true
+    )
   )
 
 enum ConfirmedMerge = same | written { file: BlobId? } | unread
-fn confirmations(blob: BlobId?) → ConfirmedTable? ∈ ConfirmedTable?
-fn stored(table: ConfirmedTable) → BlobId? ∈ BlobId?
+fn confirmations(blob: BlobId?) → ConfirmedTable? = (
+  match ConfirmedTable.read(file_text(blob)) | Result.ok { @value } → value | _ → none
+)
+fn stored(table: ConfirmedTable) → BlobId? = (
+  match table = confirmations(none) | true → none | false → blob_of(table.print())
+)
 fn confirmed_rows(ours: BlobId?, base: BlobId?, theirs: BlobId?) → ConfirmedMerge = (
   match (theirs ∈ { base, ours }, ours = base, confirmations(theirs))
   | (true, _, _) → ConfirmedMerge.same
