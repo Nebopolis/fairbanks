@@ -2,9 +2,9 @@
 via deliver.code { path = "../crates/carrying/fair-rust-tests", adopted = true, lang = rust }
 use std.observed { observed }
 use std.sets
-use std.strings { chars, contains, ends_with, split }
+use std.strings { chars, contains, join, split }
 use language { Deliverable, Design, KindField }
-use language.base { RepoDir, RepoPath, Unreadable }
+use language.base { RepoDir, RepoPath, Unreadable, after_last }
 use language.code { CodeFiles, ItemKey }
 
 section who_writes_a_crates_tests
@@ -68,23 +68,17 @@ fn below(krate: RepoDir, file: RepoPath) → list[text] = (
   )
 )
 
-pub fn slug_of_dir(dir: RepoDir) → text ∈ text where (
-  length(self) = length(folder_name(dir))
-  ∧ (
-    ∀ at ∈ 0 .. length(self) - 1
-    · nth(chars(self), at) = slug_letter(nth(chars(folder_name(dir)), at))
-  )
+pub fn slug_of_dir(dir: RepoDir) → text = join(
+  each letter ∈ chars(folder_name(dir)) · slug_letter(letter),
+  ""
 )
 
-fn folder_name(dir: RepoDir) → text ∈ text where (
-  ¬ contains(self, "/")
-  ∧ (match dir.steps | none → self = "" | @steps → self = steps ∨ ends_with(steps, "/" ++ self))
-)
+fn folder_name(dir: RepoDir) → text = match dir.steps | none → "" | @steps → after_last(steps, "/")
 
 const slug_letters: text = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
-fn slug_letter(letter: text?) → text? = (
-  match letter | none → none | @one → (match contains(slug_letters, one) | true → one | false → "_")
+fn slug_letter(letter: text) → text = (
+  match contains(slug_letters, letter) | true → letter | false → "_"
 )
 
 section what_the_outside_tests_name

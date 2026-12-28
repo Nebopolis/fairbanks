@@ -1,7 +1,7 @@
 # fair
 use std.sets
 use std.strings
-use language.base { BranchName, NamedPath, RepoDir, RepoPath }
+use language.base { BranchName, NamedPath, RepoDir, RepoPath, after_last }
 
 section what_git_takes_as_a_name
 
@@ -73,12 +73,8 @@ fn remote_ref(remote: text, branch: BranchName) → RefName? = (
   | _ → none
 )
 
-fn remote_branch_of(name: RefName, remote: text) → BranchName? ∈ BranchName? where (
-  match self
-  | none → true
-  | @branch → (
-    git_takes_step(remote) ∧ name.text = remotes_dir ++ "/" ++ remote ++ "/" ++ branch.name
-  )
+fn remote_branch_of(name: RefName, remote: text) → BranchName? = (
+  the branch ∈ BranchName where remote_ref(remote, branch) = name
 )
 
 rule a_remote_named_with_a_slash_has_no_copies must then (
@@ -98,9 +94,7 @@ fn dir_holds(dir: RepoDir, path: RepoPath) → bool = (
   match dir.steps | none → true | @top → starts_with(path.steps, top ++ "/")
 )
 
-fn file_name(path: RepoPath) → text ∈ text where (
-  ¬ strings.contains(self, "/") ∧ (self = path.steps ∨ strings.ends_with(path.steps, "/" ++ self))
-)
+fn file_name(path: RepoPath) → text = after_last(path.steps, "/")
 
 fn rule_holds(r: Rule, path: RepoPath) → bool
   | Rule.file { path = @file }, @p → p = file

@@ -1,8 +1,8 @@
 # fair
 use std.observed { observed }
 use std.sets
-use std.strings { contains, ends_with }
-use language.base { RepoDir, RepoPath, Unreadable, is_plain_steps }
+use std.strings { contains }
+use language.base { RepoDir, RepoPath, Unreadable, after_last, is_plain_steps }
 use language.code { CodeFiles, CodeSurface, ReadItem }
 
 section where_an_item_stands
@@ -123,9 +123,7 @@ fn source_stands_in(files: map[RepoPath, text], test: TestId, source: Result[tex
   | _ → true
 )
 
-fn last_name(name: text) → text ∈ text where (
-  ¬ contains(self, "::") ∧ (self = name ∨ ends_with(name, "::" ++ self))
-)
+fn last_name(name: text) → text = after_last(name, "::")
 
 fn has_root(files: map[RepoPath, text], test: TestId) = (
   test.target = TestTarget.compile_fail
