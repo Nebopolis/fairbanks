@@ -108,7 +108,10 @@ fn rereads(was: Work, now: Work, after: Work) = (
   )
 )
 
-pub fn read_before(w: Work, was: Work) → Work
+pub fn read_before(w: Work, was: Work) → Work = Work {
+  ...w,
+  before = each k ∈ keys(w.units) · (k, before_of(w, k) ∪ (nodes_of(was, k) ∖ nodes_of(w, k)))
+}
   rule a_unit_that_lost_a_node_still_hears_of_it must when w.before = {} then (
     result.units = w.units
     ∧ result.deliverable = w.deliverable

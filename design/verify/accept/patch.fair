@@ -42,33 +42,26 @@ fn renamed_from(diff: text) → set[RepoPath] ∈ set[RepoPath]
 fn as_written(diff: text, path: RepoPath, old: text?) → text? ∈ text?
   via observed { of = git }
 
-fn defining_file(tree: Tree, item: ItemPath) → RepoPath? ∈ RepoPath? where (
-  match self
-  | none → (∀ other ∈ sets.keys(tree) · ¬ may_define(tree, item, other))
-  | @file → (
-    may_define(tree, item, file)
+fn defining_file(tree: Tree, item: ItemPath) → RepoPath? ∈ max file ∈ may_define(
+  tree,
+  item
+) by length(module_of(tree, file))
+
+fn library_path(path: text) → text = (
+  match split_once(path, "::") | ("crate", @rest) → rest | _ → path
+)
+
+fn may_define(tree: Tree, item: ItemPath) → set[RepoPath] = (
+  each file ∈ sets.keys(tree)
+  where (
+    in_sources(item.krate, file)
+    ∧ ¬ starts_with(file.steps, steps_under(item.krate, "src/bin/"))
     ∧ (
-      ∀ other ∈ sets.keys(tree)
-      · (
-        may_define(tree, item, other)
-        ⇒ length(module_of(tree, other)) ≤ length(module_of(tree, file))
-      )
+      module_of(tree, file) = ""
+      ∨ starts_with(library_path(item.path) ++ "::", module_of(tree, file) ++ "::")
     )
   )
-)
-
-fn library_path(path: text) → text ∈ text where (
-  match starts_with(path, "crate::") | true → path = "crate::" ++ self | false → self = path
-)
-
-fn may_define(tree: Tree, item: ItemPath, file: RepoPath) = (
-  file ∈ sets.keys(tree)
-  ∧ in_sources(item.krate, file)
-  ∧ ¬ starts_with(file.steps, steps_under(item.krate, "src/bin/"))
-  ∧ (
-    module_of(tree, file) = ""
-    ∨ starts_with(library_path(item.path) ++ "::", module_of(tree, file) ++ "::")
-  )
+  · file
 )
 
 fn module_of(tree: Tree, file: RepoPath) → text ∈ text

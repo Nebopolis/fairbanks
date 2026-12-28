@@ -39,15 +39,14 @@ fn dangling(items: set[SourceItem], rows: set[Row]) → set[SourceItem] = (
   · i
 )
 
-pub fn audit_dangling(krate: CrateDecl, tree: SourceTree) → CrateDangling ∈ CrateDangling where (
-  self.folder = krate.path
-  ∧ self.adopted = krate.adopted
-  ∧ self.checked = (count i ∈ tree.items · owes_a_tie(i))
-  ∧ (
-    self.dangling
-    = (each i ∈ dangling(tree.items, tree.rows) · DanglingItem { path = i.file, symbol = i.symbol })
+pub fn audit_dangling(krate: CrateDecl, tree: SourceTree) → CrateDangling = CrateDangling {
+  folder = krate.path,
+  adopted = krate.adopted,
+  checked = count i ∈ tree.items · owes_a_tie(i),
+  dangling = (
+    each i ∈ dangling(tree.items, tree.rows) · DanglingItem { path = i.file, symbol = i.symbol }
   )
-)
+}
 
 pub opaque record SourceTree { items: set[SourceItem], rows: set[Row] }
 

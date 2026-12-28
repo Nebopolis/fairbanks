@@ -62,9 +62,8 @@ fn verdict_of(direction: Direction, call: text, why: text) → Result[Verdict, U
     error = Unparsed { what = "verdict on a permitted patch", text = call }
   }
 
-fn typed_by(call: text) → text? ∈ text? where (
-  (self ≠ none ⇒ self ≠ "" ∧ (∃ rest ∈ text · call = "typed:" ++ rest ∧ trim(rest) = self))
-  ∧ (∀ named ∈ text · call = "typed:" ++ named ∧ named ≠ "" ∧ trim(named) = named ⇒ self = named)
+fn typed_by(call: text) → text? = (
+  match split_once(call, ":") | ("typed", @named) when trim(named) ≠ "" → trim(named) | _ → none
 )
 
 pub rule a_target_reads_back must then (

@@ -160,7 +160,17 @@ fn joins_of(kinds: list[RowKind], row: Row) → Joins = (
   match kind_of(kinds, row.cause) | none → Joins.never | @k → k.joins
 )
 
-pub fn add(rows: Rows, new: Row, kinds: list[RowKind]) → Rows
+pub fn add(rows: Rows, new: Row, kinds: list[RowKind]) → Rows = Rows {
+  open = (
+    each id ∈ keys(rows.open) ∪ { new.id() }
+    · (
+      id,
+      match id = new.id()
+      | true → added(lookup(rows.open, id), new, joins_of(kinds, new))
+      | false → lookup(rows.open, id)
+    )
+  )
+}
   rule only_the_row_of_its_id_changes must then (
     ∀ id ∈ RowId
     · (

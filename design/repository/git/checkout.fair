@@ -28,18 +28,17 @@ fn move_undone(move: FileMove) → FileMove = FileMove {
   now = move.was
 }
 
-fn moved_worktree(worktree: TreeFiles, moves: list[FileMove]) → TreeFiles ∈ TreeFiles where (
-  ∀ p ∈ sets.keys(worktree) ∪ sets.keys(self) ∪ (each m ∈ sets.set_of(moves) · m.path)
+fn moved_worktree(worktree: TreeFiles, moves: list[FileMove]) → TreeFiles
+  | _, [] → worktree
+  | _, [@move, ...@rest] → moved_worktree(file_moved(worktree, move), rest)
+
+fn file_moved(worktree: TreeFiles, move: FileMove) → TreeFiles = (
+  each path ∈ sets.keys(worktree) ∪ { move.path }
   · (
-    lookup(self, p)
-    = (
-      match first(
-        each m ∈ moves where m.path = p ∧ held(m, blob_of(lookup(worktree, p))) = Held.was · m
-      )
-      | none → lookup(worktree, p)
-      | @m → m.now
-    )
-    ∨ length(each m ∈ moves where m.path = p · m) > 1
+    path,
+    match path = move.path ∧ held(move, blob_of(lookup(worktree, path))) = Held.was
+    | true → move.now
+    | false → lookup(worktree, path)
   )
 )
 

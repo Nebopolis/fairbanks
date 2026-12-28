@@ -169,9 +169,7 @@ fn is_of_another(span: CommitSpan, path: RepoPath, now: RevItem) → bool = (
   )
 )
 
-fn match_of(span: CommitSpan, old: RevItem?) → Spot? ∈ Spot? where (
-  match self | none → (∀ at ∈ Spot · ¬ is_match(span, old, at)) | @at → is_match(span, old, at)
-)
+fn match_of(span: CommitSpan, old: RevItem?) → Spot? = the at ∈ Spot where is_match(span, old, at)
 
 fn is_match(span: CommitSpan, old: RevItem?, at: Spot) → bool = (
   is_the_one_of_its_name(span, old, at)

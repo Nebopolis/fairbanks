@@ -107,19 +107,14 @@ fn file_state(parts: TiedParts, path: RepoPath) → RevFile = read_at(parts.code
 
 section where_a_tie_looks
 
-fn path_in(dir: RepoDir, inside: InDeliverable) → RepoPath ∈ RepoPath where (
-  self.steps
-  = (match dir.steps | none → inside.path.steps | @steps → steps ++ "/" ++ inside.path.steps)
-)
+fn path_in(dir: RepoDir, inside: InDeliverable) → RepoPath = dir.join(inside.path)
 
 fn dir_of(code: list[CodeDeliverable], key: NodeKey) → RepoDir? = first(
   each one ∈ code where one.key = key · one.dir
 )
 
-fn within(dir: RepoDir, path: RepoPath) → InDeliverable? ∈ InDeliverable? where (
-  match self
-  | none → (∀ inside ∈ InDeliverable · path_in(dir, inside) ≠ path)
-  | @inside → path_in(dir, inside) = path
+fn within(dir: RepoDir, path: RepoPath) → InDeliverable? = (
+  the inside ∈ InDeliverable where path_in(dir, inside) = path
 )
 
 fn file_at(code: list[CodeDeliverable], path: RepoPath) → FileAt? = first(

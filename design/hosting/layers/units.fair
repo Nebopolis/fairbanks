@@ -103,9 +103,7 @@ pub fn entry_covers(entry: RepoEntry, path: RepoPath) → bool
   | RepoEntry.dir { @dir }, _ → lies_in(dir_text(dir), path.steps) ∧ dir_text(dir) ≠ path.steps
 
 fn dir_text(dir: RepoDir) → text = match dir.steps | none → "" | @steps → steps
-fn path_under(dir: RepoDir, file: InDeliverable) → RepoPath ∈ RepoPath where (
-  self.steps = placed(dir_text(dir), file.path.steps)
-)
+fn path_under(dir: RepoDir, file: InDeliverable) → RepoPath = dir.join(file.path)
 
 section claimed_folders
 
