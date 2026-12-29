@@ -28,6 +28,16 @@ fn commit_with(
   ∧ (∀ parent ∈ parents · reaches(self, parent))
 )
   via fact { of = git, source = "git-commit-tree(1)" }
+fn committed(
+  files: Snapshot,
+  parents: list[CommitId],
+  message: NewMessage
+) → CommitId = commit_with(files.tree, parents, parse(written(message)))
+  rule holds_the_files must then files_of(result) = files.files
+  rule goes_on_from_its_parents must then (
+    parent_of(result) = first(parents) ∧ (∀ parent ∈ parents · reaches(result, parent))
+  )
+  rule has_the_message must then message_of(result) = parse(written(message))
 fn host_wrote(commit: CommitId) → bool ∈ bool
 fn reaches(tip: CommitId, commit: CommitId) → bool = ancestor(commit, tip)
 fn log_between(from: CommitId?, to: OnLine) → list[Logged] = (
@@ -70,17 +80,26 @@ fn laid_view(laid: Laid) → ViewCommit ∈ ViewCommit where (
     )
   )
 )
-  via met_by {
-    answer = ProjectCommit {
-      id = commit_with(
-        tree_of(files_laid(laid)),
-        [laid.code.id],
-        parse(
-          written(NewMessage { head = MessageHead.subject { line = "View" }, design = laid.design })
-        )
-      )
+  via met_by { answer = ProjectCommit { id = commit_laid(laid) } }
+  via holds_by {
+    rules = {
+      commit_laid.goes_on_from_the_code,
+      commit_laid.names_the_design,
+      commit_laid.holds_what_was_laid,
+      files_laid.are_the_designs_over_the_codes
     }
   }
+fn commit_laid(laid: Laid) → CommitId = committed(
+  snapshot_with(files_laid(laid)),
+  [laid.code.id],
+  NewMessage { head = MessageHead.subject { line = "View" }, design = laid.design }
+)
+  rule goes_on_from_the_code must then parent_of(result) = laid.code.id
+    via holds_by { rules = { committed.goes_on_from_its_parents } }
+  rule names_the_design must then message_of(result).design = laid.design
+    via holds_by { rules = { committed.has_the_message } }
+  rule holds_what_was_laid must then files_of(result) = files_laid(laid)
+    via holds_by { rules = { committed.holds_the_files, snapshot_with.holds_these_files } }
 fn files_laid(laid: Laid) → map[RepoPath, BlobId] = (
   each path ∈ sets.keys(files_of(laid.design.id)) ∪ sets.keys(files_of(laid.code.id))
   · (
@@ -90,6 +109,17 @@ fn files_laid(laid: Laid) → map[RepoPath, BlobId] = (
     | @blob → blob
   )
 )
+  rule are_the_designs_over_the_codes must then (
+    ∀ path ∈ RepoPath
+    · (
+      lookup(result, path)
+      = (
+        match lookup(files_of(laid.design.id), path)
+        | none → lookup(files_of(laid.code.id), path)
+        | @blob → blob
+      )
+    )
+  )
 
 fn viewed(layout: Layout, code: CodeCommit) → ViewCommit?
   | Layout.native, @c → ProjectCommit { id = c.id }

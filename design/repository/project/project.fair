@@ -131,7 +131,7 @@ pub opaque record Repository {
     files: Snapshot,
     onto: ViewCommit,
     message: NewMessage
-  ) → ReadCommit = ReadCommit { id = commit_with(files.tree, [onto.id], parse(written(message))) }
+  ) → ReadCommit = ReadCommit { id = committed(files, [onto.id], message) }
     rule commit_of_builds_the_files_on_the_view must then (
       files_of(result.id) = files.files
       ∧ parent_of(result.id) = onto.id

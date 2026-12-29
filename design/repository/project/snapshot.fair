@@ -1,27 +1,36 @@
 # fair
-use std.git { git }
+use std.git { git, object_id_of }
 use std.observed { fact, observed }
 use std.sets
 use std.strings { ends_with }
-use language.base { BlobId, DesignFile, Failure, NodeKey, RepoDir, RepoPath, TextFile, TreeId }
+use language.base { BlobId, DesignFile, Failure, NodeKey, Oid, RepoDir, RepoPath, TextFile, TreeId }
 use language.ties { ConfirmedTable, TiesMerged, TiesTable, Unresolved }
 
 section files_at_a_revision
 
-fn files_in(tree: TreeId) → map[RepoPath, BlobId] ∈ map[RepoPath, BlobId]
-  via fact { of = git, source = "gitdatamodel(7)" }
-fn tree_of(files: map[RepoPath, BlobId]) → TreeId ∈ TreeId where files_in(self) = files
-  via fact { of = git, source = "git-mktree(1)" }
+fn files_in(tree: TreeId) → map[RepoPath, BlobId] = (
+  match (the files ∈ map[RepoPath, BlobId] where object_id_of(files) = tree.id)
+  | none → {}
+  | @files → files
+)
+fn tree_of(files: map[RepoPath, BlobId]) → TreeId = Oid { id = object_id_of(files) }
+  rule holds_the_files must then files_in(result) = files
+    via holds_by { rules = { object_id_of.each_content_has_its_own } }
 fn empty_tree → TreeId = tree_of({})
-fn blob_text(blob: BlobId) → text ∈ text
-  via fact { of = git, source = "gitdatamodel(7)" }
-fn blob_of(words: text) → BlobId ∈ BlobId where blob_text(self) = words
-  via fact { of = git, source = "git-hash-object(1)" }
+fn snapshot_with(files: map[RepoPath, BlobId]) → Snapshot = snapshot_at(tree_of(files))
+  rule holds_these_files must then result.files = files
+    via holds_by { rules = { tree_of.holds_the_files } }
+fn blob_text(blob: BlobId) → text = (
+  match (the words ∈ text where object_id_of(words) = blob.id) | none → "" | @words → words
+)
+fn blob_of(words: text) → BlobId = Oid { id = object_id_of(words) }
+  rule holds_the_words must then blob_text(result) = words
+    via holds_by { rules = { object_id_of.each_content_has_its_own } }
 fn snapshot_at(tree: TreeId) → Snapshot = Snapshot { tree, files = files_in(tree) }
 pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where (
   files = files_in(tree)
 )
-  pub op with(self, edit: TreeEdit) → Snapshot = snapshot_at(tree_of(edited(self.files, edit)))
+  pub op with(self, edit: TreeEdit) → Snapshot = snapshot_with(edited(self.files, edit))
     rule with_writes_the_edit_and_nothing_else must then (
       ∀ path ∈ RepoPath
       · (

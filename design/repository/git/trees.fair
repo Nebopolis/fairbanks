@@ -1,11 +1,21 @@
 # fair
-use std.git { git }
+use std.git { git, object_id_of }
 use std.observed { fact, observed }
 use std.sets
 use std.store
 use std.strings
 use foundation.form { Print }
-use language.base { BlobId, CommitId, FileChanges, NonNeg, PathChange, Rename, RepoPath, TreeId }
+use language.base {
+  BlobId,
+  CommitId,
+  FileChanges,
+  NonNeg,
+  Oid,
+  PathChange,
+  Rename,
+  RepoPath,
+  TreeId
+}
 
 section objects_a_read_makes
 
@@ -82,11 +92,9 @@ fn tree_written(
   )
 )
 
-fn commit_id(commit: Facts) → CommitId ∈ CommitId where (
-  ∀ other ∈ Facts · commit_id(other) = self ⇒ other = commit
-)
-  via observed { of = git }
-  via fact { of = git, source = "gitformat-commit(5)" }
+fn commit_id(commit: Facts) → CommitId = Oid { id = object_id_of(commit) }
+  rule is_no_other_s must then ∀ other ∈ Facts · commit_id(other) = result ⇒ other = commit
+    via holds_by { rules = { object_id_of.each_content_has_its_own } }
 
 fn printed(value: Print) → text ∈ text
   via observed

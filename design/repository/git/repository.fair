@@ -75,9 +75,9 @@ fn parent_edges_of(commits: map[CommitId, Facts]) → set[graph.edge[CommitId]] 
 
 section objects_by_their_kind
 
-fn commit_named(id: ObjectId) → CommitId = Oid { hex = id.hex }
-fn tree_named(id: ObjectId) → TreeId = Oid { hex = id.hex }
-fn blob_named(id: ObjectId) → BlobId = Oid { hex = id.hex }
+fn commit_named(id: ObjectId) → CommitId = Oid { id = id.id }
+fn tree_named(id: ObjectId) → TreeId = Oid { id = id.id }
+fn blob_named(id: ObjectId) → BlobId = Oid { id = id.id }
 
 fn commit_in(refs: map[RefName, ObjectId], name: RefName) → CommitId? = (
   match lookup(refs, name) | none → none | @id → commit_named(id)
@@ -131,17 +131,21 @@ fn tree_of_ref(repo: Repo, name: RefName) → Result[TreeId?, GitError] ∈ Resu
   )
 )
 
-fn rev_commit(repo: Repo, rev: text) → CommitId? ∈ CommitId? where (
-  (self ≠ none ⇒ self ∈ sets.keys(repo.commits))
-  ∧ (rev = head_rev ⇒ self = repo.head.commit)
-  ∧ (∀ id ∈ sets.keys(repo.commits) · rev = id.hex ⇒ self = id)
-  ∧ (
-    ∀ name ∈ sets.keys(repo.refs)
-    · (
-      rev = name.text ∧ commit_in(repo.refs, name) ∈ sets.keys(repo.commits)
-      ⇒ self = commit_in(repo.refs, name)
-    )
+fn rev_commit(repo: Repo, rev: text) → CommitId? = (
+  match (
+    rev = head_rev,
+    the id ∈ sets.keys(repo.commits) where id.hex() = rev,
+    the name ∈ sets.keys(repo.refs) where name.text = rev
   )
+  | (true, _, _) → repo.head.commit
+  | (_, @id, _) when id ≠ none → id
+  | (_, _, @name) when (
+    name ≠ none ∧ commit_in(repo.refs, name) ∈ sets.keys(repo.commits)
+  ) → commit_in(repo.refs, name)
+  | _ → commit_spelled_otherwise(repo, rev)
+)
+fn commit_spelled_otherwise(repo: Repo, rev: text) → CommitId? ∈ CommitId? where (
+  self = none ∨ self ∈ sets.keys(repo.commits)
 )
   via observed { of = git }
   via fact { of = git, source = "gitrevisions(7)" }

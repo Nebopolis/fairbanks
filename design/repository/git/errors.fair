@@ -56,6 +56,8 @@ fn os_cause(kind: OsErrorKind, path: path) → Cause = (
 
 fn git_error[T](cause: Cause) → Result[T, GitError] = Result.err { error = GitError { cause } }
 
+const store_fault: Cause = Cause.store { what = "", said = Foreign { message = "" } }
+
 fn missing_object[T](object: ObjectId) → Result[T, GitError] = git_error(Cause.missing { object })
 
 pub rule a_lost_race_or_another_claim_is_a_refusal must then (

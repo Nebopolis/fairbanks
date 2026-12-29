@@ -6,7 +6,7 @@ use std.strings
 use language.base { BlobId, BranchName, Cell, CommitId, Failure, Fails, FileChanges, Foreign }
 use language.base { NamedPath, NonNeg, Numbered, ObjectId, Oid, Parts, Rename, RepoDir, RepoEntry }
 use language.base { RepoPath, Resolved, ShortHash, TreeId, Unparsed, Unreadable, Word, id_word }
-use language.base { is_hex, is_plain_word }
+use language.base { is_plain_word }
 use foundation.form { FileOf, Print, Sink, Spells }
 use repository.checkout { Checkout, Claim }
 
@@ -71,8 +71,8 @@ pub opaque record RefStep { text: (text where takes_ref_step(self)) }
   )
   pub op numbered(id: Numbered) → RefStep = RefStep { text = id_word(id.prefix(), id.number()) }
     via holds_by { rules = { id_word.is_letters_and_digits, is_plain_word.git_takes_it_as_a_step } }
-  pub op of_oid[K](oid: Oid[K]) → RefStep = RefStep { text = oid.hex }
-    via holds_by { rules = { is_hex.is_a_plain_word, is_plain_word.git_takes_it_as_a_step } }
+  pub op of_oid[K](oid: Oid[K]) → RefStep = RefStep { text = oid.hex() }
+    via holds_by { rules = { Oid.hex.is_a_plain_word, is_plain_word.git_takes_it_as_a_step } }
   pub op of_short_hash(hash: ShortHash) → RefStep ∈ RefStep where self.text = hash.hex
   pub op of_number(number: NonNeg) → RefStep = RefStep { text = strings.decimal(number) }
 
@@ -223,6 +223,13 @@ pub opaque record Git {
   objects: Objects
 }
   pub op open(dir: path, caller: GitCaller) → Result[Git, GitError]
+    via met_by {
+      answer = (
+        match Checkout.holding(dir)
+        | Result.err { error = @why } → git_error(Cause.checkout { why })
+        | _ → git_error(store_fault)
+      )
+    }
     rule a_repository_opens_at_the_checkout_that_holds_the_folder must then opened_at(
       result,
       dir,
@@ -233,7 +240,7 @@ pub opaque record Git {
       answer = (
         match Checkout.holding_of(self.main, dir)
         | Result.err { error = @why } → git_error(Cause.checkout { why })
-        | _ → git_error(Cause.store { what = "", said = Foreign { message = "" } })
+        | _ → git_error(store_fault)
       )
     }
     rule another_checkout_shares_the_opening must then beside(self, dir, result)
