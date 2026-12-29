@@ -93,25 +93,97 @@ record CallerLine {
   names: set[text]
 }
 
+fn of_file(lines: set[CallerLine], file: path) → set[CallerLine] = (
+  each d ∈ lines where d.file = file · d
+)
+  rule hold_no_other must then result ⊆ lines
+  rule are_more_of_more must then (
+    ∀ more ∈ set[CallerLine] · lines ⊆ more ⇒ result ⊆ of_file(more, file)
+  )
+  rule gain_one_of_the_same_file must then (
+    ∀ c ∈ CallerLine
+    · c.file = file ⇒ of_file(sets.with_one(lines, c), file) = sets.with_one(result, c)
+  )
+  rule gain_none_of_another_file must then (
+    ∀ c ∈ CallerLine · c.file ≠ file ⇒ of_file(sets.with_one(lines, c), file) = result
+  )
+fn how_many(lines: set[CallerLine], file: path) → int = length(of_file(lines, file))
+  rule is_no_less_of_more must then (
+    ∀ more ∈ set[CallerLine] · lines ⊆ more ⇒ result ≤ how_many(more, file)
+  )
+    via holds_by { rules = { of_file.are_more_of_more } }
+  rule grows_by_one_at_most must then (
+    ∀ c ∈ CallerLine · c.file = file ⇒ how_many(sets.with_one(lines, c), file) ≤ result + 1
+  )
+    via holds_by {
+      rules = {
+        sets.with_one.is_one_longer_at_most,
+        of_file.hold_no_other,
+        of_file.gain_one_of_the_same_file
+      }
+    }
+  rule stays_with_one_of_another_file must then (
+    ∀ c ∈ CallerLine · c.file ≠ file ⇒ how_many(sets.with_one(lines, c), file) = result
+  )
+    via holds_by { rules = { of_file.gain_none_of_another_file } }
+fn has_room(lines: set[CallerLine], file: path) → bool = (
+  length(lines) < max_lines_per_crate ∧ how_many(lines, file) < max_lines_per_file
+)
+fn is_within_limits(lines: set[CallerLine]) → bool = (
+  length(lines) ≤ max_lines_per_crate ∧ (∀ c ∈ lines · how_many(lines, c.file) ≤ max_lines_per_file)
+)
+fn says_nothing_new(lines: set[CallerLine], c: CallerLine) → bool = (
+  (∃ d ∈ lines · d.text = c.text) ∨ (∀ n ∈ c.names · ∃ d ∈ lines · n ∈ d.names)
+)
+  rule stays_so_beside_more must when result then (
+    ∀ more ∈ set[CallerLine] · lines ⊆ more ⇒ says_nothing_new(more, c)
+  )
+fn may_leave_out(lines: set[CallerLine], c: CallerLine) → bool = (
+  c.tier = CandidateTier.call ⇒ ¬ has_room(lines, c.file) ∨ says_nothing_new(lines, c)
+)
+  rule stays_so_beside_more must when result then (
+    ∀ more ∈ set[CallerLine] · lines ⊆ more ⇒ may_leave_out(more, c)
+  )
+    via holds_by { rules = { how_many.is_no_less_of_more, says_nothing_new.stays_so_beside_more } }
+fn shown_with(lines: set[CallerLine], c: CallerLine) → set[CallerLine] = sets.with_one(lines, c)
+  rule are_within_limits_where_there_is_room must when (
+    is_within_limits(lines) ∧ has_room(lines, c.file)
+  ) then is_within_limits(result)
+    via holds_by {
+      rules = {
+        sets.with_one.is_one_longer_at_most,
+        sets.with_one.holds_no_other,
+        how_many.grows_by_one_at_most,
+        how_many.stays_with_one_of_another_file
+      }
+    }
+fn shown_in_turn(left: list[CallerLine], shown: set[CallerLine]) → set[CallerLine]
+  | [], _ → shown
+  | [@c, ...@rest], _ when may_leave_out(shown, c) → shown_in_turn(rest, shown)
+  | [@c, ...@rest], _ → shown_in_turn(rest, shown_with(shown, c))
+  rule keeps_what_was_shown must then shown ⊆ result
+  rule shows_no_other must then ∀ c ∈ result · c ∈ shown ∨ c ∈ left
+  rule stays_within_limits must when is_within_limits(shown) then is_within_limits(result)
+    via holds_by { rules = { shown_with.are_within_limits_where_there_is_room } }
+  rule leaves_out_only_what_it_may must then ∀ c ∈ left · c ∈ result ∨ may_leave_out(result, c)
+    via holds_by {
+      rules = { may_leave_out.stays_so_beside_more, shown_in_turn.keeps_what_was_shown }
+    }
 fn select_prioritized_examples(candidates: set[CallerLine]) → set[CallerLine] ∈ set[
   CallerLine
 ] where (
-  self ⊆ candidates
-  ∧ length(self) ≤ max_lines_per_crate
-  ∧ (∀ c ∈ self · (count d ∈ self · d.file = c.file) ≤ max_lines_per_file)
-  ∧ (
-    ∀ c ∈ candidates ∖ self
-    · (
-      c.tier = CandidateTier.call
-      ⇒ (
-        length(self) = max_lines_per_crate
-        ∨ (count d ∈ self · d.file = c.file) = max_lines_per_file
-        ∨ (∃ d ∈ self · d.text = c.text)
-        ∨ (∀ n ∈ c.names · ∃ d ∈ self · n ∈ d.names)
-      )
-    )
-  )
+  self ⊆ candidates ∧ is_within_limits(self) ∧ (∀ c ∈ candidates ∖ self · may_leave_out(self, c))
 )
+  via met_by { answer = shown_in_turn(sets.listed(candidates), {}) }
+  via holds_by {
+    rules = {
+      sets.listed.holds_each_of_them,
+      sets.listed.holds_no_other,
+      shown_in_turn.shows_no_other,
+      shown_in_turn.stays_within_limits,
+      shown_in_turn.leaves_out_only_what_it_may
+    }
+  }
 
 fn caller_sources(consumers: set[path], own: path, sources: map[path, bool]) → set[path] = (
   each f ∈ sets.keys(sources)
