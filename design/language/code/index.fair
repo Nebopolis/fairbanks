@@ -590,6 +590,7 @@ fn outside_names(index: CodeIndex, outside: Outside) → map[(ItemKey, list[text
   (outside is scip ⇒ sets.keys(self) = {})
   ∧ (∀ entry ∈ sets.entries(self) · entry.0.0 ∈ index.items ∧ entry.1 ≠ Named.unread)
 )
+  via met_by { answer = {} }
 pub rule a_second_compiler_reading_forgets_no_body_of_the_first must then (
   ∀ earlier, later ∈ CompiledBodies
   · (

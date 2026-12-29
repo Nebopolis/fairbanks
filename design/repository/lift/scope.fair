@@ -85,6 +85,7 @@ fn reading_of(
     ∧ (outside = none ⇒ r.bodies = CodeBodiesKind.unread)
   )
 )
+  via met_by { answer = Result.err { error = Unreadable { path = none } } }
 
 section which_packages_a_scope_names
 

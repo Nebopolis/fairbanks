@@ -15,6 +15,7 @@ pub enum CodeLanguage = rust
   op build_dirs(self) → set[DirName]
     | CodeLanguage.rust → { DirName { name = "target" } }
   pub op index(self, code: CodeFiles, root: list[RepoPath]) → Result[CodeIndex, Unreadable]
+    via met_by { answer = Result.err { error = Unreadable { path = none } } }
     rule an_index_holds_every_item_of_its_root_and_no_other must then (
       match result
       | Result.err { etc } → true

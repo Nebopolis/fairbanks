@@ -119,6 +119,7 @@ const joined_cut: text = " [cut at 2 KB]"
 fn sentences(said: text) → list[text] ∈ list[text] where (
   (∀ s ∈ self · contains(said, s)) ∧ words(join(self, " ")) = words(said)
 )
+  via met_by { answer = [said] }
 
 fn joined(was: text, new: text) → text = (
   match (contains(new, was), sentences_added(was, new))

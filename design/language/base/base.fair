@@ -11,6 +11,23 @@ pub type NonNeg = int where self ≥ 0
 pub type NodeKey = text where length(self) = 8 ∧ ¬ contains(self, "\t") ∧ ¬ contains(self, "\n")
 pub const node_key_mark: text = "^"
 
+const lower_letters: text = "abcdefghijklmnopqrstuvwxyz"
+const decimal_digits: text = "0123456789"
+const lower_hex: text = "0123456789abcdef"
+
+pub fn is_plain_word(raw: text) → bool = (
+  raw ≠ "" ∧ strings.made_of(raw, lower_letters ++ decimal_digits)
+)
+  rule git_takes_it_as_a_step must when result then git.takes_ref_step(raw)
+    via holds_by {
+      rules = { strings.made_of.more_letters_allow_it, git.takes_ref_step.a_plain_step_is_taken }
+    }
+pub fn is_hex(raw: text, digits: int) → bool = (
+  length(raw) = digits ∧ strings.made_of(raw, lower_hex)
+)
+  rule is_a_plain_word must when result ∧ digits > 0 then is_plain_word(raw)
+    via holds_by { rules = { strings.made_of.more_letters_allow_it } }
+
 pub record ShortHash {
   hex: (text where length(self) = 8 ∧ ¬ contains(self, "\t") ∧ ¬ contains(self, "\n"))
 }
@@ -41,7 +58,22 @@ pub record Decimal { digits: NonNeg, places: NonNeg, exponent: int? }
 pub interface Word
   op word() → text
 pub interface Numbered
-  op number() → int
+  op prefix() → text
+  op number() → NonNeg
+pub rule an_id_s_prefix_is_lower_case_letters must when Numbered.prefix then strings.made_of(
+  answer,
+  lower_letters
+)
+pub fn id_word(prefix: text, number: NonNeg) → text = strings.numbered(prefix, "", number)
+  rule is_letters_and_digits must when strings.made_of(prefix, lower_letters) then is_plain_word(
+    result
+  )
+    via holds_by {
+      rules = {
+        strings.numbered.holds_the_letters_of_its_parts,
+        strings.made_of.more_letters_allow_it
+      }
+    }
 pub interface Parts
   op walk_parts() → bool
 

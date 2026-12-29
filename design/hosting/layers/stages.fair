@@ -5,6 +5,10 @@ use std.strings
 use language { Deliverable, Design, KindName, LayerName }
 use language.base {
   Unreadable,
+  CitedText,
+  CrateName,
+  OwnCrate,
+  Piece,
   DeclaredCode,
   FolderPath,
   Name,
@@ -409,8 +413,28 @@ fn checks_told(design: Design, deliverable: NodeKey) → list[Name] = (
   each check ∈ design.checks where check.of = none ∨ check.of = deliverable · check.name
 )
 
-fn checks_line(checks: list[Name]) → LayerWords ∈ LayerWords where (
-  self.by is Teller.crate ∧ (∀ check ∈ checks · strings.contains(said(self), check.text))
+fn checks_line(checks: list[Name]) → LayerWords = LayerWords {
+  by = Teller.crate {
+    by = OwnCrate { crate_name = CrateName { written = "fair-layer", rust = "fair_layer" } }
+  },
+  text = CitedText {
+    pieces = (
+      [Piece.literal { text = "\nThe checks your tree declares for this deliverable: " }]
+      ++ checks_named(checks)
+      ++ [Piece.literal { text = checks_end }]
+    )
+  }
+}
+
+const checks_end: text = ". Run each with the `check` tool by that name. It runs them with this machine's check settings, which your own commands do not get.\n"
+
+fn checks_named(checks: list[Name]) → list[Piece]
+  | [] → []
+  | [@one, ...@rest] → [Piece.literal { text = one.text }] ++ after_a_comma(checks_named(rest))
+  rule each_check_is_named must then ∀ check ∈ checks · Piece.literal { text = check.text } ∈ result
+
+fn after_a_comma(pieces: list[Piece]) → list[Piece] = (
+  match pieces | [] → [] | _ → [Piece.literal { text = ", " }] ++ pieces
 )
 
 fn in_scope(`over`: Over, asked: list[NodeKey]) → list[NodeKey] = (

@@ -1,4 +1,5 @@
 # fair
+use std.git { takes_ref_step }
 use std.sets
 use std.strings
 use language.base { CommitId, RepoPath, TreeId, is_valid_cell }
@@ -139,7 +140,7 @@ section what_a_name_may_hold
 rule a_ref_is_under_refs_and_a_step_holds_no_slash must then (
   ∀ t ∈ text
   · (
-    (git_takes_step(t) ⇒ ¬ strings.contains(t, "/"))
+    (takes_ref_step(t) ⇒ ¬ strings.contains(t, "/"))
     ∧ (git_takes_ref(t) ⇒ starts_with(t, refs_prefix) ∧ ¬ strings.contains(t, ".."))
   )
 )

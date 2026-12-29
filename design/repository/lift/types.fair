@@ -149,6 +149,7 @@ fn unread_type(place: TypeAt) → MadeType = MadeType.named {
 fn unread_node(place_slot: text) → NodePath ∈ NodePath where (
   length(self.steps) = 1 ∧ (∀ other ∈ text · other ≠ place_slot ⇒ self ≠ unread_node(other))
 )
+  via met_by { answer = NodePath { steps = [place_slot] } }
 
 fn slot(place: TypeAt, at: text) → TypeAt = TypeAt { ...place, slot = place.slot ++ "_" ++ at }
 

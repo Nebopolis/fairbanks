@@ -56,6 +56,13 @@ fn package_dir(krate: text) → RepoDir? ∈ RepoDir? where (
   ∧ (is_plain_steps(krate) ⇒ self ≠ none ∧ self.steps = krate)
   ∧ (starts_with(krate, "/") ∨ contains("/" ++ krate ++ "/", "/../") ⇒ self = none)
 )
+  via met_by {
+    answer = (
+      match krate ∈ { "", "." }
+      | true → RepoDir { steps = none, depth = 0 }
+      | false → RepoDir.named(krate)
+    )
+  }
 
 pub fn public_items(code: CodeFiles, surface: CodeSurface, krate: text) → Result[
   set[ItemPath],

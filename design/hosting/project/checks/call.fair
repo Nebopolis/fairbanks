@@ -114,6 +114,7 @@ fn one_line(word: text) → text ∈ text where (
   ∧ one_line(self) = self
   ∧ (is_valid_cell(word) ⇒ self = trim(word))
 )
+  via met_by { answer = match is_valid_cell(word) | true → word | false → "" }
 
 fn cleaned(words: list[text]) → list[text] = each w ∈ words where one_line(w) ≠ "" · one_line(w)
   rule what_is_left_is_one_line_with_words must then ∀ w ∈ result · w ≠ "" ∧ one_line(w) = w
