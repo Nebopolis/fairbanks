@@ -6,7 +6,7 @@ use std.strings
 use language.base { BlobId, BranchName, Cell, CommitId, Failure, Fails, FileChanges, Foreign }
 use language.base { NamedPath, NonNeg, Numbered, ObjectId, Oid, Parts, Rename, RepoDir, RepoEntry }
 use language.base { RepoPath, Resolved, ShortHash, TreeId, Unparsed, Unreadable, Word, id_word }
-use language.base { is_plain_word }
+use language.base { is_hex, is_plain_word }
 use foundation.form { FileOf, Print, Sink, Spells }
 use repository.checkout { Checkout, Claim }
 
@@ -73,7 +73,8 @@ pub opaque record RefStep { text: (text where takes_ref_step(self)) }
     via holds_by { rules = { id_word.is_letters_and_digits, is_plain_word.git_takes_it_as_a_step } }
   pub op of_oid[K](oid: Oid[K]) → RefStep = RefStep { text = oid.hex() }
     via holds_by { rules = { Oid.hex.is_a_plain_word, is_plain_word.git_takes_it_as_a_step } }
-  pub op of_short_hash(hash: ShortHash) → RefStep ∈ RefStep where self.text = hash.hex
+  pub op of_short_hash(hash: ShortHash) → RefStep = RefStep { text = hash.hex }
+    via holds_by { rules = { is_hex.is_a_plain_word, is_plain_word.git_takes_it_as_a_step } }
   pub op of_number(number: NonNeg) → RefStep = RefStep { text = strings.decimal(number) }
 
 pub opaque record Rev { text: (text where takes_rev(self)) }

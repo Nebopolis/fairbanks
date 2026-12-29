@@ -1,6 +1,7 @@
 # fair
 use std.git
-use std.strings { chars, contains, ends_with, made_of }
+use std.strings { carriage_return, chars, contains, ends_with, made_of }
+use std.tables
 
 section where_a_file_is
 
@@ -11,6 +12,7 @@ pub fn is_plain_steps(raw: text) → bool = (
   ∧ ¬ contains(raw, "//")
   ∧ ¬ contains(raw, "\n")
   ∧ ¬ contains(raw, "\t")
+  ∧ ¬ contains(raw, carriage_return)
   ∧ raw ≠ "."
   ∧ raw ≠ ".."
   ∧ ¬ starts_with(raw, "./")
@@ -20,6 +22,7 @@ pub fn is_plain_steps(raw: text) → bool = (
   ∧ ¬ contains(raw, "/./")
   ∧ ¬ contains(raw, "/../")
 )
+  rule is_a_cell must when result then tables.is_cell(raw)
 pub type PlainSteps = text where is_plain_steps(self)
 pub record RepoPath { steps: PlainSteps }
 pub record RepoDir { steps: PlainSteps?, depth: NonNeg } where (

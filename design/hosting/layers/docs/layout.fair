@@ -1,7 +1,7 @@
 # fair
 use std.observed
-use std.sets { distinct, keys, set_of, union_all }
-use std.strings { contains, told_apart, trim_end }
+use std.sets { distinct, keys, listed, set_of, union_all }
+use std.strings { contains, strung, told_apart, trim_end }
 use hosting.layers { UnitKey, is_unit_key, unit_key_of }
 use language { DocDiagrams, DocItem }
 use language.base { Cell, NodeKey, RepoPath, is_valid_cell }
@@ -123,13 +123,15 @@ fn said_in(l: DocLayout, s: ResolvedSection) → text = section_body(
   l.target.config.findings
 )
 fn section_body(items: list[DocItem], shows: set[text]) → text ∈ text where (
-  ∀ i ∈ items
-  · (
-    contains(self, trim_end(i.written))
-    ∧ (∀ p ∈ provisional(i.key) · contains(self, p))
-    ∧ (∀ n ∈ i.notes · contains(self, n))
-    ∧ (∀ k ∈ i.member_keys · ∀ line ∈ found(k, shows) · contains(self, line))
-  )
+  ∀ i ∈ items · ∀ part ∈ item_parts(i, shows) · contains(self, part)
+)
+  via met_by { answer = strung(flatten(each i ∈ items · item_parts(i, shows)), "\n\n") }
+  via holds_by { rules = { strung.holds_each_part } }
+fn item_parts(item: DocItem, shows: set[text]) → list[text] = (
+  [trim_end(item.written)]
+  ++ provisional(item.key)
+  ++ item.notes
+  ++ flatten(each k ∈ listed(item.member_keys) · found(k, shows))
 )
 
 fn tied_code(key: NodeKey) → set[RepoPath] ∈ set[RepoPath]

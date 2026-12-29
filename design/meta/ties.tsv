@@ -826,7 +826,6 @@ fjt18r8x	069ydpwm:src/reader/rust/mod.rs	tests::reads_rust_consts	tests	worker	e
 1yykjc17	q5t6hh3c:src/fake.rs	<Fake as Backend>::wake	carries	worker	9ab9885e.8751f1c7
 1yykjc17	q5t6hh3c:src/fake.rs	<Fake as Launcher>::launch	carries	worker	9ab9885e.e653693a
 1yykjc17	q5t6hh3c:src/fake.rs	Fake::lose	carries	worker	9ab9885e.6c6f9fa5
-1z1kmztt	ymc2c4be:src/table.rs	unescape	carries	worker	2a728ec5.2f77a442
 1z20r084	069ydpwm:src/reader/items.rs	CodeItem::name	carries	worker	bbfc6086.f0d5c908
 1z20r084	069ydpwm:src/reader/symbol.rs	Symbol::name	carries	worker	bbfc6086.1cf84173
 1z84bt50	hbbf71wb		none	worker		No item of this crate declares this rule. The code it checks is DocLayout::owner in src/layout.rs.
@@ -2849,8 +2848,6 @@ zpw2jezf	069ydpwm:src/reader/rust/slices.rs	next_non_comment_sibling	carries	wor
 6za0f0mt	w79wcdya:src/names.rs	RefName::remote_branch	carries	worker	0466dfd4.7a9eb8ff
 6zcvbmdr	tnxt17yg:src/facts.rs	RowRoles::judges_over	carries	worker	74ea6ce5.e10ac1ba
 6zdj56vs	waqsy26z:src/lib.rs	ParamPath	carries	worker	abac96cd.a49c6d4d
-6zfpfvq2	ymc2c4be:src/table.rs	escape	carries	worker	156b2583.52841ca3
-6zfpfvq2	ymc2c4be:src/table.rs	tests::escape_and_unescape_round_trip_delimiters_and_reject_dangling_backslash	tests	worker	156b2583.5542f9b2	relied_on: Every mark comes back, and a backslash that escapes nothing is refused
 6zhjgj1z	zhes04n6:src/journal.rs	Repository::mark_of	carries	worker	5860318b.b335c3b3
 6zn8xy2c	2j0w16be:src/host/edge/mod.rs	<Host as Service>::cancel	carries	worker	a2facb69.16f1344f
 6zn8xy2c	2j0w16be:src/host/edge/mod.rs	<Host as Service>::extend	carries	worker	a2facb69.1b234590
@@ -3862,7 +3859,6 @@ pzp51830	069ydpwm:src/readers_tests.rs	an_items_serde_names_follow_rename_and_re
 952wkccw	kp9zvjnd:src/lifting.rs	Lifting::op_of	carries	worker	6a980b58.f1055899
 952wkccw	kp9zvjnd:src/traits.rs	Lifting::tie_impl	carries	worker	6a980b58.9f4fdb83
 953cfzhy	gca7t70w:src/checkout.rs	Checkout::all	carries	worker	065f461e.9d4ef4d8
-956prnvn	ymc2c4be:src/table.rs	fields	carries	worker	5d56df4b.19af870d
 9578kxcw	860n9f0w		none	worker		A behavior rule stated by tests, not declared or carried by an item of this crate.
 957v1feq	8jcq4knb:src/dangling.rs	dangling_in_crate	carries	worker	e454dbcd.41014f76
 957v1feq	8jcq4knb:src/dangling.rs	dangling_in_file	carries	worker	e454dbcd.3e50b209
@@ -11829,6 +11825,9 @@ vn7tbkah	8gcqzn8f:src/designing.rs	DesignRun::before	carries	worker
 vn7tbkah	8gcqzn8f:src/designing.rs	DesignRun::began	carries	worker
 vnkfms0z	ymc2c4be:src/table.rs	entries	carries	worker	b9d13a1d.864aeb14
 vnkfms0z	ymc2c4be:src/table.rs	tests::entries_and_fields_respect_escaped_separators	tests	worker	b9d13a1d.daf44841	relied_on: An escaped mark parts no entry
+2e34ea7f	ymc2c4be:src/table.rs	unescape	carries	worker
+vnkfms0z	ymc2c4be:src/table.rs	fields	carries	worker
+wrj57yq5	ymc2c4be:src/table.rs	escape	carries	worker
 vp8gz3a3	tnxt17yg:src/paths.rs	check_path_partition	carries	worker	c2e7d0bd.2ba497a3
 vp9e95xv	tr36305j:src/part.rs	Part::node	carries	worker	c1594c93.1f321ecf
 vpay9w8x	w79wcdya:src/checkout.rs	CheckoutIo::is_skipped	carries	worker	de2b133f.ef2d3c55

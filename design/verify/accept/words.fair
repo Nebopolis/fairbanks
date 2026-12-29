@@ -8,6 +8,9 @@ fn target_word(target: TestTarget) → text
   | TestTarget.test { @file } → "test:" ++ file
   | TestTarget.bin { @name } → "bin:" ++ name
   | TestTarget.compile_fail → "compile-fail"
+  rule each_target_has_its_own must then (
+    ∀ other ∈ TestTarget · target_word(other) = result ⇒ other = target
+  )
 
 fn target_of(raw: text) → Result[TestTarget, Unparsed] ∈ Result[TestTarget, Unparsed] where (
   (

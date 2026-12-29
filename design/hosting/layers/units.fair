@@ -1,19 +1,27 @@
 # fair
 use std.sets
 use std.strings
+use std.tables
 use language { LayerName }
 use language.base { InDeliverable, NodeKey, NonNeg, PartKey, Rename, RepoDir, RepoEntry, RepoPath }
-use language.base { Cell, ShortHash }
+use language.base { Cell, is_hex, ShortHash }
 
 section units_a_layer_states
 
 pub type UnitKey = text where is_unit_key(self)
 pub fn unit_key_of(raw: text) → UnitKey? = match is_unit_key(raw) | true → raw | false → none
 fn unit_of_node(node: NodeKey) → UnitKey ∈ UnitKey where strings.ends_with(self, node)
-fn unit_of_seen(node: NodeKey, seen: ShortHash) → UnitKey = unit_of_node(node) ++ " " ++ seen.hex
-pub fn is_unit_key(raw: text) → bool = (
-  raw ≠ "" ∧ ¬ strings.contains(raw, "\t") ∧ ¬ strings.contains(raw, "\n")
-)
+fn unit_of_seen(node: NodeKey, seen: ShortHash) → UnitKey = key_of_two(unit_of_node(node), seen.hex)
+  via holds_by { rules = { is_hex.is_a_cell, key_of_two.is_a_unit_key } }
+fn key_of_two(key: text, more: text) → text = strings.joined(key, " ", more)
+  rule is_a_unit_key must when is_unit_key(key) ∧ tables.is_cell(more) then is_unit_key(result)
+    via holds_by {
+      rules = {
+        strings.joined.holds_no_letter_its_parts_do_not,
+        strings.joined.is_its_parts_in_a_row
+      }
+    }
+pub fn is_unit_key(raw: text) → bool = raw ≠ "" ∧ tables.is_cell(raw)
 
 pub enum PartRead = content | presence | stamped
 
