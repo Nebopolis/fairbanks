@@ -23,7 +23,9 @@ pub fn unit_at(w: Works, at: LayerUnit) → WorkUnit? = (
 
 pub fn stage_keys(w: Works) → set[StageKey] = keys(w.stages)
 
-pub fn tree_at(w: Works, stage: StageKey) → Part? ∈ Part? where self = none ⇔ stage ∉ stage_keys(w)
+pub fn tree_at(w: Works, stage: StageKey) → Part? = (
+  match lookup(w.stages, stage) | none → none | @work → work.tree
+)
 
 section what_a_change_moved
 

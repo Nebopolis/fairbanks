@@ -3,6 +3,7 @@ via deliver.code { path = "../crates/carrying/fair-propagate", adopted = true, l
 use language.base { NamedPath, NodeKey, RepoPath, ShortHash, Oid, Blob }
 use language { LayerName }
 use hosting.layers { RowAt, RowRoles, StageKey, UnitKey }
+use hosting.layers.tiles { Part }
 use language.ties { Tie }
 use std.sets { keys }
 
@@ -47,6 +48,7 @@ pub opaque record Work {
   deliverable: NodeKey,
   roles: RowRoles,
   units: map[UnitKey, WorkUnit],
+  tree: Part,
   before: map[UnitKey, set[NodeKey]] = {}
 } where (
   ∀ key ∈ keys(units)

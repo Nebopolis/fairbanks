@@ -86,14 +86,7 @@ pub fn is_valid_cell(raw: text) → bool = (
 )
 pub record Cell { text: (text where is_valid_cell(self)) }
 
-pub fn text_lt(left: text, right: text) → bool ∈ bool where (
-  (self ⇒ left ≠ right ∧ ¬ text_lt(right, left))
-  ∧ (left ≠ right ⇒ self ∨ text_lt(right, left))
-  ∧ (∀ last ∈ text · self ∧ text_lt(right, last) ⇒ text_lt(left, last))
-)
-pub fn in_text_order(texts: set[text]) → list[text] ∈ list[text] where (
-  distinct(self) ∧ set_of(self) = texts ∧ (∀ a, b ∈ texts · precedes(self, a, b) ⇔ text_lt(a, b))
-)
+pub fn in_text_order(texts: set[text]) → list[text] = each t ∈ texts by t · t
 
 section how_an_act_ends
 

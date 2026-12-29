@@ -167,20 +167,9 @@ fn between[T](repo: Repo, from: TreeId, to: TreeId, read: T) → Result[T, GitEr
   )
 )
 
-fn path_before(a: RepoPath, b: RepoPath) → bool ∈ bool where (
-  (self ⇒ a ≠ b ∧ ¬ path_before(b, a))
-  ∧ (a ≠ b ⇒ self ∨ path_before(b, a))
-  ∧ (∀ c ∈ RepoPath · self ∧ path_before(b, c) ⇒ path_before(a, c))
-)
-  via fact { of = git, source = "git-ls-tree(1)" }
+fn in_path_order(paths: set[RepoPath]) → list[RepoPath] = each path ∈ paths by path.steps · path
 
-fn sorted_paths(paths: list[RepoPath]) → bool = (
-  sets.distinct(paths) ∧ (∀ a, b ∈ paths · sets.precedes(paths, a, b) ⇒ path_before(a, b))
-)
-
-fn in_path_order(paths: set[RepoPath]) → list[RepoPath] ∈ list[RepoPath] where (
-  sets.set_of(self) = paths ∧ sorted_paths(self)
-)
+fn sorted_paths(paths: list[RepoPath]) → bool = paths = in_path_order(sets.set_of(paths))
 
 fn sorted_keys[V](m: map[RepoPath, V]) → list[RepoPath] = in_path_order(sets.keys(m))
 
