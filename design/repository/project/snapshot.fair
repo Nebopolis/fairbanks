@@ -475,6 +475,74 @@ fn git_merge(ours: TreeId, base: TreeId, theirs: TreeId) → GitMerge ∈ GitMer
   )
 )
   via fact { of = git, source = "gix merge_trees, which follows renames" }
+  via met_by {
+    answer = GitMerge {
+      edit = TreeEdit {
+        puts = files_taken(files_in(ours), files_in(base), files_in(theirs)),
+        removes = files_dropped(files_in(ours), files_in(base), files_in(theirs))
+      },
+      clashes = {}
+    }
+  }
+  via holds_by {
+    rules = {
+      files_taken.holds_no_table,
+      files_taken.are_those_they_changed_alone,
+      files_dropped.holds_no_table,
+      files_dropped.are_those_they_dropped_alone
+    }
+  }
+fn files_taken(
+  ours: map[RepoPath, BlobId],
+  base: map[RepoPath, BlobId],
+  theirs: map[RepoPath, BlobId]
+) → map[RepoPath, BlobId] = (
+  each path ∈ sets.keys(theirs)
+  where (
+    ¬ merges_as_rows(path)
+    ∧ lookup(base, path) ≠ lookup(theirs, path)
+    ∧ lookup(ours, path) = lookup(base, path)
+  )
+  · (path, lookup(theirs, path))
+)
+  rule holds_no_table must then ties_path ∉ sets.keys(result)
+  rule are_those_they_changed_alone must then (
+    ∀ path ∈ RepoPath
+    · (
+      lookup(result, path)
+      = (
+        match (
+          ¬ merges_as_rows(path)
+          ∧ lookup(base, path) ≠ lookup(theirs, path)
+          ∧ lookup(ours, path) = lookup(base, path)
+        )
+        | true → lookup(theirs, path)
+        | false → none
+      )
+    )
+  )
+fn files_dropped(
+  ours: map[RepoPath, BlobId],
+  base: map[RepoPath, BlobId],
+  theirs: map[RepoPath, BlobId]
+) → set[RepoPath] = (
+  each path ∈ sets.keys(base) ∖ sets.keys(theirs)
+  where ¬ merges_as_rows(path) ∧ lookup(ours, path) = lookup(base, path)
+  · path
+)
+  rule holds_no_table must then ties_path ∉ result
+  rule are_those_they_dropped_alone must then (
+    ∀ path ∈ RepoPath
+    · (
+      path ∈ result
+      ⇔ (
+        ¬ merges_as_rows(path)
+        ∧ lookup(base, path) ≠ none
+        ∧ lookup(theirs, path) = none
+        ∧ lookup(ours, path) = lookup(base, path)
+      )
+    )
+  )
 fn renamed(ours: TreeId, base: TreeId, theirs: TreeId) → set[RepoPath] ∈ set[RepoPath] where (
   ∀ path ∈ self
   · (

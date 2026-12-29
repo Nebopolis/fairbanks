@@ -1,4 +1,5 @@
 # fair
+use std.formats { read_stored, stored }
 use std.observed
 use std.strings
 
@@ -15,6 +16,7 @@ pub enum Unread = no_header | torn_version | other_version { found: int } | payl
 
 pub fn index_bytes(index: LiftIndex) → Bytes = framed(payload(index))
   rule a_printed_index_reads_back must then index_read(result) = Result.ok { value = index }
+    via holds_by { rules = { framed.a_frame_opens_to_what_it_holds, payload.reads_back } }
 
 pub fn index_read(raw: Bytes) → Result[LiftIndex, Unread] = (
   match unframed(raw)
@@ -93,13 +95,17 @@ section payload_form
 component postcard
   via observed.outside { version = "1.2" }
 
-fn payload(index: LiftIndex) → Bytes ∈ Bytes where payload_index(self) = Result.ok { value = index }
-  via observed.observed { of = postcard }
-  via observed.fact {
-    of = postcard,
-    source = "postcard::from_bytes over the derived serde form that to_allocvec writes",
-    since = "1"
-  }
+fn payload(index: LiftIndex) → Bytes = stored(index)
+  rule reads_back must then payload_index(result) = Result.ok { value = index }
+    via holds_by { rules = { stored.reads_back } }
 
-fn payload_index(bytes: Bytes) → Result[LiftIndex, text] ∈ Result[LiftIndex, text]
+fn payload_index(bytes: Bytes) → Result[LiftIndex, text] = (
+  match index_stored(bytes)
+  | none → Result.err { error = why_no_index(bytes) }
+  | @index → Result.ok { value = index }
+)
+
+fn index_stored(bytes: Bytes) → LiftIndex? = read_stored(bytes)
+
+fn why_no_index(bytes: Bytes) → text ∈ text
   via observed.observed { of = postcard }

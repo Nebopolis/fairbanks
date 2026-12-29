@@ -46,8 +46,36 @@ fn newest_common(repo: Repo, a: CommitId, b: CommitId) → CommitId? ∈ CommitI
     )
   )
 )
-  via observed { of = git }
-  via fact { of = git, source = "git-merge-base(1)" }
+  via met_by { answer = sets.one_of(newest_of_both(repo, a, b)) }
+  via holds_by {
+    rules = {
+      sets.one_of.is_a_member_where_there_is_one,
+      newest_of_both.are_reached_by_both,
+      newest_of_both.none_is_newer,
+      newest_of_both.there_is_one_where_any_is_shared,
+      newest_of_both.is_the_one_the_other_reaches
+    }
+  }
+
+fn newest_of_both(repo: Repo, a: CommitId, b: CommitId) → set[CommitId] = graph.heads(
+  parent_edges_of(repo.commits),
+  each c ∈ sets.keys(repo.commits) where both_reach(repo, a, b, c) · c
+)
+  rule are_reached_by_both must then ∀ c ∈ result · both_reach(repo, a, b, c)
+    via holds_by { rules = { graph.heads.no_other_reaches_one } }
+  rule none_is_newer must then (
+    ∀ base ∈ result
+    · ∀ c ∈ sets.keys(repo.commits) · both_reach(repo, a, b, c) ∧ reaches(repo, c, base) ⇒ c = base
+  )
+    via holds_by { rules = { graph.heads.no_other_reaches_one } }
+  rule there_is_one_where_any_is_shared must when result = {} then ¬ (
+    ∃ c ∈ sets.keys(repo.commits) · both_reach(repo, a, b, c)
+  )
+    via holds_by { rules = { graph.heads.has_one } }
+  rule is_the_one_the_other_reaches must then (
+    ∀ base ∈ result · (reaches(repo, b, a) ⇒ base = a) ∧ (reaches(repo, a, b) ⇒ base = b)
+  )
+    via holds_by { rules = { graph.heads.no_other_reaches_one, graph.reach.goes_no_further } }
 
 fn range(repo: Repo, from: CommitId?, to: CommitId) → list[CommitId] = graph.topo_order(
   parent_edges_of(repo.commits),

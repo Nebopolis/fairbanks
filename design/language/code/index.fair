@@ -97,7 +97,6 @@ record JoinedBody {
 
 pub opaque record CompiledBodies { bodies: map[ItemKey, JoinedBody], unread: set[ItemKey] } where (
   unread ∩ sets.keys(bodies) = {}
-  ∧ (∀ body ∈ sets.values(bodies) · writes_what_it_lends(bodies, body))
 )
   op writes_of(self, item: ItemKey) → set[ParamPlace]? = (
     match lookup(self.bodies, item) | none → none | @body → body.written
@@ -533,6 +532,7 @@ fn callee_writes(bodies: map[ItemKey, JoinedBody], lent: Lent) → bool = (
 )
 fn compiled_bodies(index: CodeIndex, lift: LiftIndex) → CompiledBodies ∈ CompiledBodies where (
   sets.keys(self.bodies) ∪ self.unread ⊆ index.items
+  ∧ (∀ body ∈ sets.values(self.bodies) · writes_what_it_lends(self.bodies, body))
   ∧ (
     ∀ item ∈ index.items
     · (
@@ -552,21 +552,13 @@ fn compiled_bodies(index: CodeIndex, lift: LiftIndex) → CompiledBodies ∈ Com
     )
   )
 )
-fn both_read(
-  earlier: CompiledBodies,
-  later: CompiledBodies
-) → CompiledBodies ∈ CompiledBodies where (
-  self.unread = earlier.unread ∩ later.unread
-  ∧ sets.keys(self.bodies) = sets.keys(earlier.bodies) ∪ sets.keys(later.bodies)
-  ∧ (
-    ∀ item ∈ sets.keys(self.bodies)
-    · (
-      match lookup(earlier.bodies, item)
-      | none → lookup(self.bodies, item) = lookup(later.bodies, item)
-      | @held → lookup(self.bodies, item) = held
-    )
-  )
-)
+fn both_read(earlier: CompiledBodies, later: CompiledBodies) → CompiledBodies = CompiledBodies {
+  bodies = (
+    each item ∈ sets.keys(earlier.bodies) ∪ sets.keys(later.bodies)
+    · (item, match lookup(earlier.bodies, item) | none → lookup(later.bodies, item) | @held → held)
+  ),
+  unread = earlier.unread ∩ later.unread
+}
 fn bodies_joined(index: CodeIndex, outside: Outside) → CodeBodies = (
   match (outside, index.bodies)
   | (Outside.rustc { index = @lift }, CodeBodies.compiled { @bodies }) → CodeBodies.compiled {

@@ -10,14 +10,9 @@ section module_order
 
 fn intra_crate_dag(imports: set[graph.edge[path]], declares: set[graph.edge[path]]) → set[
   graph.edge[path]
-] ∈ set[graph.edge[path]] where (
-  self ⊆ imports ∖ declares
-  ∧ (∀ e ∈ self · ¬ is_crate_root(e.to))
-  ∧ (graph.acyclic(declares) ⇒ graph.acyclic(self ∪ declares))
-  ∧ (
-    ∀ e ∈ imports ∖ (self ∪ declares)
-    · is_crate_root(e.to) ∨ is_crate_root(e.from) ∨ e.from ∈ graph.reach(self ∪ declares, { e.to })
-  )
+] = graph.most_without_a_cycle(
+  declares,
+  each e ∈ imports ∖ declares where ¬ is_crate_root(e.from) ∧ ¬ is_crate_root(e.to) · e
 )
 
 fn waits_in_the_crate(

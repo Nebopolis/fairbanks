@@ -1,6 +1,6 @@
 # fair
 use std.graph
-use std.graph { acyclic, edge, next_of, reach, sinks, with_edge }
+use std.graph { acyclic, edge, is_a_path, next_of, reach, shortest_path, sinks, with_edge, within }
 use std.sets
 use std.strings
 use language { LayerName }
@@ -29,8 +29,19 @@ pub opaque record TaskGraph { next: NonNeg, nodes: set[Node] } where ∀ n ∈ n
   pub op open_ids(self) → set[TaskId] = each n ∈ self.nodes where n.slot ≠ TaskSlot.closed · n.id
   pub op waits_on(self, id: TaskId, `on`: TaskId) → bool = `on` ∈ self.upstream(id)
   pub op upstream(self, id: TaskId) → set[TaskId] = reach(edges(self), next_of(edges(self), id))
-  pub op cycle_path(self, from: TaskId, to: TaskId) → list[TaskId]?
+  pub op cycle_path(self, from: TaskId, to: TaskId) → list[TaskId]? = (
+    match from = to
+    | true → [from, to]
+    | false → (match shortest_path(edges(self), to, from) | none → none | @back → [from] ++ back)
+  )
     rule cycle_path_is_the_shortest_there_is must then closes_shortest(self, from, to, result)
+      via holds_by {
+        rules = {
+          shortest_path.is_none_only_where_none_leads,
+          shortest_path.leads_there,
+          shortest_path.fewer_steps_do_not_lead_there
+        }
+      }
   pub op waiting_on_tile(self, tile: TileKey) → list[TaskId] = (
     each id ∈ waiting_at(self, tile) by id.no · id
   )
@@ -171,9 +182,7 @@ fn with_task(g: TaskGraph, tile: TileKey, deps: set[TaskId]) → TaskGraph = Tas
 }
 
 fn closes(g: TaskGraph, from: TaskId, to: TaskId, path: list[TaskId]) = (
-  take(path, 2) = [from, to]
-  ∧ (from = to ∨ drop(path, length(path) - 1) = [from])
-  ∧ (∀ pair ∈ zip(drop(path, 1), drop(path, 2)) · pair.1 ∈ next_of(edges(g), pair.0))
+  first(path) = from ∧ is_a_path(edges(g), to, from, drop(path, 1))
 )
 
 fn closes_shortest(g: TaskGraph, from: TaskId, to: TaskId, out: list[TaskId]?) = (
@@ -184,18 +193,10 @@ fn closes_shortest(g: TaskGraph, from: TaskId, to: TaskId, out: list[TaskId]?) =
     ∧ (
       match from = to
       | true → path = [from, to]
-      | false → from ∉ within(edges(g), { to }, drop(path, 3))
+      | false → from ∉ within(edges(g), { to }, length(path) - 3)
     )
   )
 )
-
-fn within(waits: set[edge[TaskId]], seen: set[TaskId], steps: list[TaskId]) → set[TaskId]
-  | _, @now, [] → now
-  | @all, @now, [_, ...@rest] → within(
-    all,
-    now ∪ sets.union_all(each id ∈ now · next_of(all, id)),
-    rest
-  )
 
 rule r_a_wait_is_refused_where_it_would_close_a_cycle must then (
   with_wait(fresh, t(0), t(1)) = fresh

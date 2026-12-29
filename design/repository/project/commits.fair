@@ -1,5 +1,5 @@
 # fair
-use std.git { ancestor, commits_past, git, merge_base }
+use std.git { ancestor, commit_on, commits_past, git, heads_of, merge_base }
 use std.graph
 use std.observed { fact, observed }
 use std.sets
@@ -8,37 +8,57 @@ use repository.git { Side, Tip }
 
 section what_a_commit_holds_for_good
 
-fn tree_at(commit: CommitId) → TreeId ∈ TreeId
-  via fact { of = git, source = "gitdatamodel(7)" }
-fn files_of(commit: CommitId) → map[RepoPath, BlobId] = files_in(tree_at(commit))
-fn parent_of(commit: CommitId) → CommitId? ∈ CommitId?
-  via fact { of = git, source = "gitdatamodel(7)" }
-fn message_of(commit: CommitId) → CommitMessage ∈ CommitMessage where (
-  self.host_made() ⇔ host_wrote(commit)
+record Made { parents: list[CommitId], tree: TreeId, message: CommitMessage }
+fn id_of_made(made: Made) → CommitId = commit_on(made.parents, (made.tree, made.message))
+  rule each_has_its_own must then ∀ other ∈ Made · id_of_made(other) = result ⇒ other = made
+    via holds_by { rules = { commit_on.each_has_its_own } }
+  rule comes_from_its_parents must then ∀ parent ∈ made.parents · reaches(result, parent)
+    via holds_by { rules = { commit_on.comes_from_each_parent } }
+fn made_of(commit: CommitId) → Made? = the made ∈ Made where id_of_made(made) = commit
+  via holds_by { rules = { id_of_made.each_has_its_own } }
+fn tree_at(commit: CommitId) → TreeId = (
+  match made_of(commit) | none → empty_tree | @made → made.tree
 )
-  via fact { of = git, source = "a person types no Fair-Cause trailer" }
+fn files_of(commit: CommitId) → map[RepoPath, BlobId] = files_in(tree_at(commit))
+fn parent_of(commit: CommitId) → CommitId? = (
+  match made_of(commit) | none → none | @made → first(made.parents)
+)
+fn message_of(commit: CommitId) → CommitMessage = (
+  match made_of(commit) | none → parse("") | @made → made.message
+)
+  rule says_who_wrote_it must then result.host_made() ⇔ host_wrote(commit)
+    via holds_by { rules = { host_wrote.is_told_by_the_cause } }
 fn commit_with(
   tree: TreeId,
   parents: list[CommitId],
   message: CommitMessage
-) → CommitId ∈ CommitId where (
-  tree_at(self) = tree
-  ∧ parent_of(self) = first(parents)
-  ∧ message_of(self) = message
-  ∧ (∀ parent ∈ parents · reaches(self, parent))
-)
-  via fact { of = git, source = "git-commit-tree(1)" }
+) → CommitId = id_of_made(Made { parents, tree, message })
+  rule holds_the_tree must then tree_at(result) = tree
+    via holds_by { rules = { id_of_made.each_has_its_own } }
+  rule goes_on_from_the_first must then parent_of(result) = first(parents)
+    via holds_by { rules = { id_of_made.each_has_its_own } }
+  rule has_the_message must then message_of(result) = message
+    via holds_by { rules = { id_of_made.each_has_its_own } }
+  rule comes_from_its_parents must then ∀ parent ∈ parents · reaches(result, parent)
+    via holds_by { rules = { id_of_made.comes_from_its_parents } }
 fn committed(
   files: Snapshot,
   parents: list[CommitId],
   message: NewMessage
 ) → CommitId = commit_with(files.tree, parents, parse(written(message)))
   rule holds_the_files must then files_of(result) = files.files
+    via holds_by { rules = { commit_with.holds_the_tree } }
   rule goes_on_from_its_parents must then (
     parent_of(result) = first(parents) ∧ (∀ parent ∈ parents · reaches(result, parent))
   )
+    via holds_by {
+      rules = { commit_with.goes_on_from_the_first, commit_with.comes_from_its_parents }
+    }
   rule has_the_message must then message_of(result) = parse(written(message))
-fn host_wrote(commit: CommitId) → bool ∈ bool
+    via holds_by { rules = { commit_with.has_the_message } }
+fn host_wrote(commit: CommitId) → bool
+  rule is_told_by_the_cause must then result ⇔ message_of(commit).host_made()
+    via fact { of = git, source = "a person types no Fair-Cause trailer" }
 fn reaches(tip: CommitId, commit: CommitId) → bool = ancestor(commit, tip)
 fn log_between(from: CommitId?, to: OnLine) → list[Logged] = (
   each commit ∈ commits_past(from, id_of(to))
@@ -312,10 +332,14 @@ fn unread_between(layout: Layout, from: Laid, to: Laid) → list[Logged]
     )
   )
     via holds_by {
-      rules = { log_between.none_past_from_is_left_out, log_between.each_has_its_message }
+      rules = {
+        log_between.none_past_from_is_left_out,
+        log_between.each_has_its_message,
+        message_of.says_who_wrote_it
+      }
     }
   rule r_no_commit_the_host_wrote_is_read must then ∀ one ∈ result · ¬ host_wrote(id_of(one.commit))
-    via holds_by { rules = { log_between.each_tells_who_wrote_it } }
+    via holds_by { rules = { log_between.each_tells_who_wrote_it, message_of.says_who_wrote_it } }
   rule r_only_commits_past_the_tip_are_read must then (
     ∀ one ∈ result
     · (
@@ -372,6 +396,44 @@ fn landed_below(repo: Repository, at: CommitId) → Laid? ∈ Laid? where (
     )
   )
 )
+  via met_by {
+    answer = match sets.one_of(newest_landed_at(repo, at)) | none → none | @id → landed_at(repo, id)
+  }
+  via holds_by {
+    rules = {
+      sets.one_of.is_a_member_where_there_is_one,
+      newest_landed_at.are_landed_below,
+      newest_landed_at.none_is_nearer,
+      newest_landed_at.there_is_one_where_any_is
+    }
+  }
+fn newest_landed_at(repo: Repository, at: CommitId) → set[CommitId] = heads_of(landed_ids(repo, at))
+  rule are_landed_below must then ∀ id ∈ result · reaches(at, id) ∧ landed_at(repo, id) ≠ none
+    via holds_by { rules = { landed_ids.are_landed_below } }
+  rule none_is_nearer must then (
+    ∀ id ∈ result
+    · (
+      ∀ nearer ∈ CommitId
+      · reaches(at, nearer) ∧ reaches(nearer, id) ∧ landed_at(repo, nearer) ≠ none ⇒ nearer = id
+    )
+  )
+    via holds_by { rules = { landed_ids.are_all_of_them } }
+  rule there_is_one_where_any_is must when result = {} then (
+    ∀ below ∈ CommitId · reaches(at, below) ⇒ landed_at(repo, below) = none
+  )
+    via holds_by { rules = { heads_of.has_one, landed_ids.are_all_of_them } }
+fn landed_ids(repo: Repository, at: CommitId) → set[CommitId] = (
+  each id ∈ sets.union_all(
+    each view ∈ sets.set_of(sets.values(repo.marks().landed))
+    · match split(repo.layout, view) | none → {} | @laid → { laid.design.id }
+  )
+  where reaches(at, id)
+  · id
+)
+  rule are_landed_below must then ∀ id ∈ result · reaches(at, id) ∧ landed_at(repo, id) ≠ none
+  rule are_all_of_them must then (
+    ∀ id ∈ CommitId · reaches(at, id) ∧ landed_at(repo, id) ≠ none ⇒ id ∈ result
+  )
 fn landed_at(repo: Repository, at: CommitId) → Laid? ∈ Laid? where (
   match self
   | none → (
