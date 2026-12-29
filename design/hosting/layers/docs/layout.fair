@@ -456,20 +456,19 @@ fn heading_now(s: ResolvedSection, tied: set[Cell], planned: set[Cell]) → Cell
   match s.heading ∈ tied ∨ tied ⊆ planned | true → self = s.heading | false → self ∈ tied ∖ planned
 )
   rule a_section_takes_no_heading_of_another must then result = s.heading ∨ result ∉ planned
-fn renames(p: ResolvedPage, ties: set[PageTie]) → map[text, text] ∈ map[text, text] where (
-  (
-    ∀ s ∈ p.sections
-    · (
-      match heading_now(
-        s,
-        headings_tied(false, p.rel, s, ties),
-        set_of(each q ∈ p.sections · q.heading)
-      )
-      | @now when now ≠ s.heading → lookup(self, s.heading.text) = now.text
-      | _ → true
-    )
+fn renames(p: ResolvedPage, ties: set[PageTie]) → map[text, text] = (
+  each was ∈ set_of(each s ∈ p.sections · s.heading.text)
+  · (
+    was,
+    match first(each s ∈ p.sections where s.heading.text = was · heading_shown(p, s, ties))
+    | @now when now ≠ none ∧ now.text ≠ was → now.text
+    | _ → none
   )
-  ∧ (∀ was ∈ keys(self) · ∃ s ∈ p.sections · s.heading.text = was)
+)
+fn heading_shown(p: ResolvedPage, s: ResolvedSection, ties: set[PageTie]) → Cell = heading_now(
+  s,
+  headings_tied(false, p.rel, s, ties),
+  set_of(each q ∈ p.sections · q.heading)
 )
 rule r_an_outline_shows_each_section_where_its_items_are_tied must then (
   ∀ s ∈ ResolvedSection

@@ -2,7 +2,7 @@
 use std.sets
 use std.store
 use std.strings
-use language.base { Cell, ConflictMarker, NodeKey, text_lt }
+use language.base { Cell, ConflictMarker, NodeKey }
 
 section lines_of_cells
 
@@ -120,36 +120,39 @@ rule r_a_row_reads_back must then ∀ row ∈ WrittenRow · row_read(row_cells(r
 
 section the_order_of_the_rows
 
-fn order_cells(key: TieKey) → list[text] = [
-  match key.node | none → "" | @node → node,
-  match key.role.inner
-  | RoleKind.code { role = CodeRole.carries } → "1"
-  | RoleKind.code { role = CodeRole.places } → "2"
-  | RoleKind.code { role = CodeRole.tests } → "3"
-  | RoleKind.page → "4"
-  | RoleKind.verifies → "5"
-  | RoleKind.none → "6",
-  target_word(key.target),
-  cell_word(key.item)
-]
-
-fn cells_lt(left: list[text], right: list[text]) → bool
-  | [@one, ...@ones], [@other, ...@others] → (
-    text_lt(one, other) ∨ (one = other ∧ cells_lt(ones, others))
-  )
-  | [], [_, etc] → true
-  | _, _ → false
-
-rule r_two_keys_have_an_order must then (
-  ∀ one, other ∈ TieKey · order_cells(one) = order_cells(other) ⇒ one = other
+fn node_word(key: TieKey) → text = match key.node | none → "" | @node → node
+fn role_place(role: TieRole) → int = (
+  match role.inner
+  | RoleKind.code { role = CodeRole.carries } → 1
+  | RoleKind.code { role = CodeRole.places } → 2
+  | RoleKind.code { role = CodeRole.tests } → 3
+  | RoleKind.page → 4
+  | RoleKind.verifies → 5
+  | RoleKind.none → 6
 )
 
-fn key_lt(left: TieKey, right: TieKey) → bool = cells_lt(order_cells(left), order_cells(right))
+fn in_key_order(keys: set[TieKey]) → list[TieKey] = (
+  each key ∈ keys
+  by node_word(key)
+  by role_place(key.role)
+  by target_word(key.target)
+  by cell_word(key.item)
+  · key
+)
 
-fn in_key_order(keys: set[TieKey]) → list[TieKey] ∈ list[TieKey] where (
-  sets.distinct(self)
-  ∧ sets.set_of(self) = keys
-  ∧ (∀ a, b ∈ keys · sets.precedes(self, a, b) ⇔ key_lt(a, b))
+rule r_two_keys_have_an_order must then (
+  ∀ one, other ∈ TieKey
+  · (
+    node_word(one) = node_word(other)
+    ∧ role_place(one.role) = role_place(other.role)
+    ∧ target_word(one.target) = target_word(other.target)
+    ∧ cell_word(one.item) = cell_word(other.item)
+    ⇒ one = other
+  )
+)
+
+fn key_lt(left: TieKey, right: TieKey) → bool = (
+  left ≠ right ∧ first(in_key_order({ left, right })) = left
 )
 
 section the_ties_file
