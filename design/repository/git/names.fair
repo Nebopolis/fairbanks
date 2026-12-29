@@ -2,6 +2,7 @@
 use std.git { ref_in, takes_ref, takes_ref_step }
 use std.sets
 use std.strings
+use std.tables
 use language.base { BranchName, NamedPath, RepoDir, RepoPath, after_last }
 
 section what_git_takes_as_a_name
@@ -25,7 +26,7 @@ fn is_one_line(t: text) → bool = t ≠ "" ∧ ¬ strings.contains(t, "\n")
 
 fn is_env_mark(t: text) → bool = t ≠ "" ∧ ¬ holds_any(t, env_refused_marks)
 
-fn is_marker_label(t: text) → bool = is_one_line(t) ∧ trim(t) = t ∧ ¬ strings.contains(t, "\t")
+fn is_marker_label(t: text) → bool = is_one_line(t) ∧ trim(t) = t ∧ tables.is_cell(t)
 
 fn is_actor_part(t: text) → bool = (
   is_one_line(t)

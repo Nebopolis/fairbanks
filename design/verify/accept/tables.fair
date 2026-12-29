@@ -1,47 +1,24 @@
 # fair
 use std.digest
 use std.sets
-use std.strings { contains, first_line, join }
-use language.base { Digest }
+use std.strings { decimal, first_line, joined }
+use std.tables
+use language.base { Digest, is_hex, NonNeg }
 
 section how_a_table_keeps_any_text
 
 pub record Unrecorded { file: text, line: (int where self ≥ 0), why: text }
 
-type Mark = text where length(self) = 1
-
-fn escape(raw: text) → text ∈ text where (
-  unescape(self) = Result.ok { value = raw }
-  ∧ ¬ contains(self, "\n")
-  ∧ ¬ starts_with(self, "#")
-  ∧ fields_of(self, "\t") = [self]
-  ∧ fields_of(self, ";") = [self]
-  ∧ fields_of(self, ",") = [self]
-  ∧ fields_of(self, "=") = [self]
-)
-
-fn unescape(cell: text) → Result[text, text] ∈ Result[text, text] where (
-  ¬ contains(cell, "\\") ⇒ self = Result.ok { value = cell }
-)
-
-fn fields_of(cell: text, mark: Mark) → list[text] ∈ list[text] where (
-  join(self, mark) = cell ∧ self ≠ []
-)
-
-fn all_whole(parts: list[text], mark: Mark) = (
-  parts ≠ [] ∧ (∀ part ∈ parts · fields_of(part, mark) = [part] ∧ unescape(part) is ok)
-)
-
-fn joined(parts: list[text], mark: Mark) → text ∈ text where (
-  self = join(parts, mark) ∧ (all_whole(parts, mark) ⇒ fields_of(self, mark) = parts)
-)
-
 pub rule a_list_cell_keeps_its_entries_apart must then (
   ∀ one, other ∈ text
-  · entries(joined([escape(one), escape(other)], ";")) = [escape(one), escape(other)]
+  · (
+    entries(tables.cells([tables.escaped(one), tables.escaped(other)], ";"))
+    = [tables.escaped(one), tables.escaped(other)]
+  )
 )
+  via holds_by { rules = { tables.cells.cut_back, tables.escaped.is_one_cell } }
 
-fn entries(cell: text) → list[text] = match cell | "" → [] | _ → fields_of(cell, ";")
+fn entries(cell: text) → list[text] = match cell | "" → [] | _ → tables.cells_in(cell, ";")
 
 section what_a_placed_test_was
 
@@ -51,6 +28,7 @@ const plan_header: text = "# fair-plan 1"
 pub opaque record PlacedEntry { digest: Digest, source: text } where digest = digest_of(source)
 
 fn digest_of(source: text) → Digest = Digest { hex = digest.hex_text(digest.short(source)) }
+  via holds_by { rules = { digest.hex_text.is_of_hex_letters } }
 
 pub opaque record PlacedSnapshots { entries: map[TestId, PlacedEntry] }
   pub op freeze(self, test: TestId, source: text) → Digest writes self.entries
@@ -87,19 +65,17 @@ pub fn diff_placed(test: TestId, placed: text, current: text) → PlacedDiff ∈
 
 section how_the_tables_read_back
 
-fn rows_of(body: text) → list[text] = (
-  each line ∈ drop(split_lines(body), 1) where line ≠ "" ∧ ¬ starts_with(line, "#") · line
-)
-
 fn placed_row(line: text) → Result[(TestId, PlacedEntry), text] = (
-  match fields_of(line, "\t")
+  match tables.cells_in(line, "\t")
   | [@krate, @target, @name, @print, @source] → (
-    match (unescape(krate), unescape(target), unescape(name), unescape(source))
-    | (
-      Result.ok { value = @folder },
-      Result.ok { value = @word },
-      Result.ok { value = @case },
-      Result.ok { value = @frozen }
+    match (
+      tables.unescaped(krate),
+      tables.unescaped(target),
+      tables.unescaped(name),
+      tables.unescaped(source)
+    )
+    | (@folder, @word, @case, @frozen) when (
+      folder ≠ none ∧ word ≠ none ∧ case ≠ none ∧ frozen ≠ none
     ) → (
       match TestTarget.parse(word)
       | Result.ok { value = @held } when print = digest_of(frozen).hex → Result.ok {
@@ -114,44 +90,380 @@ fn placed_row(line: text) → Result[(TestId, PlacedEntry), text] = (
   )
   | _ → Result.err { error = line }
 )
+  rule reads_what_was_written must then (
+    ∀ held ∈ (TestId, PlacedEntry)
+    · placed_line(held.0, held.1) = line ⇒ result = Result.ok { value = held }
+  )
+    via holds_by { rules = { placed_line.reads_back } }
 
 pub fn read_placed(body: text) → Result[PlacedSnapshots, Unrecorded] ∈ Result[
   PlacedSnapshots,
   Unrecorded
 ] where (
-  match self
-  | Result.ok { @value } → (
-    first_line(body) = placed_header
-    ∧ length(rows_of(body)) = length(sets.keys(value.entries))
-    ∧ (
-      ∀ line ∈ rows_of(body)
-      · (
-        match placed_row(line)
-        | Result.ok { value = (@test, @entry) } → lookup(value.entries, test) = entry
-        | _ → false
+  (
+    match self
+    | Result.ok { @value } → (
+      first_line(body) = placed_header
+      ∧ length(tables.rows_of(body)) = length(value.iter())
+      ∧ (
+        ∀ line ∈ tables.rows_of(body)
+        · ∃ held ∈ value.iter() · placed_row(line) = Result.ok { value = held }
       )
     )
+    | Result.err { @error } → error.file = "placed.tsv"
   )
-  | Result.err { @error } → error.file = "placed.tsv"
+  ∧ (∀ placed ∈ PlacedSnapshots · print_placed(placed) = body ⇒ self = Result.ok { value = placed })
 )
+  via met_by {
+    answer = (
+      match (the placed ∈ PlacedSnapshots where print_placed(placed) = body)
+      | none → Result.err { error = Unrecorded { file = "placed.tsv", line = 0, why = "" } }
+      | @placed → Result.ok { value = placed }
+    )
+  }
+  via holds_by {
+    rules = {
+      print_placed.each_table_has_its_own,
+      print_placed.opens_with_its_header,
+      print_placed.its_rows_are_its_entries,
+      placed_lines.are_one_for_each,
+      placed_lines.say_each_entry
+    }
+  }
 
-pub fn print_placed(placed: PlacedSnapshots) → text ∈ text where (
-  read_placed(self) = Result.ok { value = placed }
+const placed_columns: text = "# crate\ttarget\ttest\tdigest\tsource"
+
+pub fn print_placed(placed: PlacedSnapshots) → text = tables.table(
+  placed_header,
+  lines_below(placed)
 )
+  rule its_rows_are_its_entries must then tables.rows_of(result) = placed_lines(placed)
+    via holds_by {
+      rules = { tables.table.reads_back, lines_below.are_lines, lines_below.hold_the_entries_alone }
+    }
+  rule each_table_has_its_own must then (
+    ∀ other ∈ PlacedSnapshots · print_placed(other) = result ⇒ other = placed
+  )
+    via holds_by {
+      rules = {
+        tables.table.reads_back,
+        lines_below.are_lines,
+        lines_below.hold_the_entries_alone,
+        placed_lines.are_the_entries,
+        are_lines_of.is_so_of_one_table,
+        sets.same_entries.are_of_one_map
+      }
+    }
+  rule opens_with_its_header must then first_line(result) = placed_header
+    via holds_by { rules = { tables.table.opens_with_its_header } }
+
+fn lines_below(placed: PlacedSnapshots) → list[text] = [placed_columns] ++ placed_lines(placed)
+  rule are_lines must then ∀ line ∈ result · tables.is_line(line)
+    via holds_by { rules = { placed_lines.are_lines_of_data } }
+  rule hold_the_entries_alone must then tables.data_in(result) = placed_lines(placed)
+    via holds_by { rules = { placed_lines.are_all_data } }
+
+fn placed_lines(placed: PlacedSnapshots) → list[text] = (
+  each held ∈ placed.iter()
+  by held.0.krate
+  by held.0.target.word()
+  by held.0.name
+  · placed_line(held.0, held.1)
+)
+  rule are_lines_of_data must then ∀ line ∈ result · tables.is_line(line) ∧ tables.is_data(line)
+    via holds_by { rules = { placed_line.is_a_line_of_data } }
+  rule are_all_data must then tables.data_in(result) = result
+    via holds_by {
+      rules = { tables.data_in.keeps_every_line_where_all_are_data, placed_line.is_a_line_of_data }
+    }
+  rule are_one_for_each must then length(result) = length(placed.iter())
+  rule are_the_entries must then are_lines_of(result, placed.entries)
+  rule say_each_entry must then (
+    ∀ line ∈ result · ∃ held ∈ placed.iter() · placed_row(line) = Result.ok { value = held }
+  )
+    via holds_by { rules = { placed_row.reads_what_was_written } }
+
+fn are_lines_of(lines: list[text], entries: map[TestId, PlacedEntry]) → bool = (
+  (∀ line ∈ lines · ∃ held ∈ sets.entries(entries) · placed_line(held.0, held.1) = line)
+  ∧ (∀ held ∈ sets.entries(entries) · placed_line(held.0, held.1) ∈ lines)
+)
+  rule is_so_of_one_table must when result then (
+    ∀ other ∈ map[TestId, PlacedEntry]
+    · are_lines_of(lines, other) ⇒ sets.same_entries(other, entries)
+  )
+    via holds_by { rules = { placed_line.each_entry_has_its_own } }
+
+fn placed_line(test: TestId, entry: PlacedEntry) → text = tables.row(placed_cells(test, entry))
+  rule is_a_line_of_data must then tables.is_line(result) ∧ tables.is_data(result)
+    via holds_by { rules = { tables.row.is_a_line_of_data } }
+  rule reads_back must then placed_row(result) = Result.ok { value = (test, entry) }
+    via holds_by {
+      rules = {
+        tables.row.cuts_into_its_cells,
+        tables.escaped.reads_back,
+        tables.escaped.is_itself_where_it_is_plain,
+        is_hex.is_a_plain_cell
+      }
+    }
+  rule each_entry_has_its_own must then (
+    ∀ other ∈ TestId
+    · ∀ more ∈ PlacedEntry · placed_line(other, more) = result ⇒ other = test ∧ more = entry
+  )
+    via holds_by {
+      rules = { tables.row.each_list_has_its_own, target_word.each_target_has_its_own }
+    }
+fn placed_cells(test: TestId, entry: PlacedEntry) → list[text] = [
+  test.krate,
+  test.target.word(),
+  test.name,
+  entry.digest.hex,
+  entry.source
+]
 
 pub fn read_plan(body: text) → Result[TestPlan, Unrecorded] ∈ Result[TestPlan, Unrecorded] where (
-  match self
-  | Result.ok { @value } → (
-    first_line(body) = plan_header
-    ∧ plan_reads_back(value)
-    ∧ length(rows_of(body)) = length(value.intents) + length(value.deferrals)
+  (
+    match self
+    | Result.ok { @value } → (
+      first_line(body) = plan_header
+      ∧ plan_reads_back(value)
+      ∧ length(tables.rows_of(body)) = length(value.intents) + length(value.deferrals)
+    )
+    | Result.err { @error } → error.file = "plan.tsv"
   )
-  | Result.err { @error } → error.file = "plan.tsv"
+  ∧ (
+    ∀ plan ∈ TestPlan
+    · plan_reads_back(plan) ∧ print_plan(plan) = body ⇒ self = Result.ok { value = plan }
+  )
 )
+  via met_by {
+    answer = (
+      match (the plan ∈ TestPlan where plan_reads_back(plan) ∧ print_plan(plan) = body)
+      | none → Result.err { error = Unrecorded { file = "plan.tsv", line = 0, why = "" } }
+      | @plan → Result.ok { value = plan }
+    )
+  }
+  via holds_by {
+    rules = {
+      print_plan.each_plan_has_its_own,
+      print_plan.opens_with_its_header,
+      print_plan.its_rows_are_the_plan_s,
+      plan_rows.are_one_for_each
+    }
+  }
 
-pub fn print_plan(plan: TestPlan) → text ∈ text where (
-  plan_reads_back(plan) ⇒ read_plan(self) = Result.ok { value = plan }
+section how_a_plan_is_written
+
+pub fn print_plan(plan: TestPlan) → text = tables.table(plan_header, plan_lines(plan))
+  rule its_rows_are_the_plan_s must then tables.rows_of(result) = plan_rows(plan)
+    via holds_by {
+      rules = { tables.table.reads_back, plan_lines.are_lines, plan_lines.hold_the_rows_alone }
+    }
+  rule opens_with_its_header must then first_line(result) = plan_header
+    via holds_by { rules = { tables.table.opens_with_its_header } }
+  rule each_plan_has_its_own must then (
+    ∀ other ∈ TestPlan · print_plan(other) = result ⇒ other = plan
+  )
+    via holds_by {
+      rules = { tables.table.is_its_lines, plan_lines.are_lines, plan_lines.each_plan_has_its_own }
+    }
+
+const plan_columns: text = "# kind\tid\tstatus\tplacement\tstatements\titems\ttests\tsummary"
+
+fn plan_lines(plan: TestPlan) → list[text] = [meta_line(plan), plan_columns] ++ plan_rows(plan)
+  rule are_lines must then ∀ line ∈ result · tables.is_line(line)
+    via holds_by { rules = { meta_line.is_one_line, plan_rows.are_lines_of_data } }
+  rule hold_the_rows_alone must then tables.data_in(result) = plan_rows(plan)
+    via holds_by { rules = { meta_line.is_no_row, plan_rows.are_all_data } }
+  rule each_plan_has_its_own must then (
+    ∀ other ∈ TestPlan · plan_lines(other) = result ⇒ other = plan
+  )
+    via holds_by {
+      rules = {
+        meta_line.says_all_but_the_rows,
+        plan_rows.hold_the_intents,
+        plan_rows.hold_the_deferrals,
+        intent_lines.each_list_has_its_own,
+        deferral_lines.each_list_has_its_own
+      }
+    }
+
+fn meta_line(plan: TestPlan) → text = tables.line_of(meta_cells(plan))
+  rule is_one_line must then tables.is_line(result)
+    via holds_by { rules = { tables.line_of.is_one_line, meta_cells.are_cells } }
+  rule is_no_row must then ¬ tables.is_data(result)
+  rule says_all_but_the_rows must then (
+    ∀ other ∈ TestPlan
+    · (
+      meta_line(other) = result
+      ⇒ other.budget = plan.budget ∧ other.revision = plan.revision ∧ other.reviewed = plan.reviewed
+    )
+  )
+    via holds_by {
+      rules = {
+        tables.line_of.cuts_back_into_its_cells,
+        meta_cells.are_cells,
+        meta_cells.say_all_but_the_rows
+      }
+    }
+fn meta_cells(plan: TestPlan) → list[text] = [
+  "# meta",
+  count_field("budget", plan.budget),
+  count_field("revision", plan.revision),
+  "reviewed=" ++ (match plan.reviewed | true → "true" | false → "false")
+]
+  rule are_cells must then result ≠ [] ∧ (∀ cell ∈ result · tables.is_cell(cell))
+    via holds_by { rules = { count_field.is_a_cell } }
+  rule say_all_but_the_rows must then (
+    ∀ other ∈ TestPlan
+    · (
+      meta_cells(other) = result
+      ⇒ other.budget = plan.budget ∧ other.revision = plan.revision ∧ other.reviewed = plan.reviewed
+    )
+  )
+
+fn count_field(name: text, count_held: NonNeg) → text = joined(name, "=", count_word(count_held))
+  rule is_a_cell must when tables.is_cell(name) then tables.is_cell(result)
+    via holds_by { rules = { joined.holds_no_letter_its_parts_do_not, count_word.is_a_cell } }
+fn count_word(count_held: NonNeg) → text = decimal(count_held)
+  rule is_a_cell must then tables.is_cell(result)
+
+fn plan_rows(plan: TestPlan) → list[text] = (
+  intent_lines(plan.intents) ++ deferral_lines(plan.deferrals)
 )
+  rule are_lines_of_data must then ∀ line ∈ result · tables.is_line(line) ∧ tables.is_data(line)
+    via holds_by {
+      rules = {
+        intent_line.is_one_line,
+        intent_line.is_a_row_of_an_intent,
+        deferral_line.is_one_line,
+        deferral_line.is_a_row_of_a_deferral
+      }
+    }
+  rule are_all_data must then tables.data_in(result) = result
+    via holds_by {
+      rules = {
+        tables.data_in.keeps_every_line_where_all_are_data,
+        intent_line.is_a_row_of_an_intent,
+        deferral_line.is_a_row_of_a_deferral
+      }
+    }
+  rule are_one_for_each must then length(result) = length(plan.intents) + length(plan.deferrals)
+  rule hold_the_intents must then tables.of_kind(result, "intent") = intent_lines(plan.intents)
+    via holds_by {
+      rules = {
+        tables.of_kind.of_more_lines_adds_theirs,
+        intent_lines.are_all_of_intents,
+        deferral_lines.are_all_of_deferrals
+      }
+    }
+  rule hold_the_deferrals must then tables.of_kind(result, "defer") = deferral_lines(plan.deferrals)
+    via holds_by {
+      rules = {
+        tables.of_kind.of_more_lines_adds_theirs,
+        intent_lines.are_all_of_intents,
+        deferral_lines.are_all_of_deferrals
+      }
+    }
+
+fn intent_lines(intents: list[Intent]) → list[text] = each intent ∈ intents · intent_line(intent)
+  rule each_list_has_its_own must then (
+    ∀ other ∈ list[Intent] · intent_lines(other) = result ⇒ other = intents
+  )
+    via holds_by { rules = { intent_line.each_intent_has_its_own } }
+  rule are_all_of_intents must then (
+    tables.of_kind(result, "intent") = result ∧ tables.of_kind(result, "defer") = []
+  )
+    via holds_by {
+      rules = {
+        intent_line.is_a_row_of_an_intent,
+        tables.of_kind.keeps_every_line_where_all_are_of_it,
+        tables.of_kind.keeps_no_line_where_none_is_of_it
+      }
+    }
+
+fn intent_line(intent: Intent) → text = tables.line_of(intent_cells(intent))
+  rule is_a_row_of_an_intent must then (
+    tables.is_data(result) ∧ starts_with(result, "intent\t") ∧ ¬ starts_with(result, "defer\t")
+  )
+  rule is_one_line must then tables.is_line(result)
+    via holds_by { rules = { tables.line_of.is_one_line, intent_cells.are_cells } }
+  rule each_intent_has_its_own must then (
+    ∀ other ∈ Intent · intent_line(other) = result ⇒ other = intent
+  )
+    via holds_by {
+      rules = {
+        tables.line_of.cuts_back_into_its_cells,
+        intent_cells.are_cells,
+        intent_cells.each_intent_has_its_own
+      }
+    }
+fn intent_cells(intent: Intent) → list[text] = [
+  "intent",
+  tables.cell_of(intent.id),
+  intent.status.word(),
+  tables.cell_of(intent.placement),
+  tables.cell_of(intent.statements),
+  tables.cell_of(intent.items),
+  tables.cell_of(intent.tests),
+  tables.cell_of(intent.summary)
+]
+  rule are_cells must then result ≠ [] ∧ (∀ cell ∈ result · tables.is_cell(cell))
+    via holds_by { rules = { tables.cell_of.is_a_cell } }
+  rule each_intent_has_its_own must then (
+    ∀ other ∈ Intent · intent_cells(other) = result ⇒ other = intent
+  )
+    via holds_by { rules = { tables.cell_of.each_value_has_its_own } }
+
+fn deferral_lines(deferrals: list[Deferral]) → list[text] = (
+  each deferral ∈ deferrals · deferral_line(deferral)
+)
+  rule each_list_has_its_own must then (
+    ∀ other ∈ list[Deferral] · deferral_lines(other) = result ⇒ other = deferrals
+  )
+    via holds_by { rules = { deferral_line.each_deferral_has_its_own } }
+  rule are_all_of_deferrals must then (
+    tables.of_kind(result, "defer") = result ∧ tables.of_kind(result, "intent") = []
+  )
+    via holds_by {
+      rules = {
+        deferral_line.is_a_row_of_a_deferral,
+        tables.of_kind.keeps_every_line_where_all_are_of_it,
+        tables.of_kind.keeps_no_line_where_none_is_of_it
+      }
+    }
+
+fn deferral_line(deferral: Deferral) → text = tables.line_of(deferral_cells(deferral))
+  rule is_a_row_of_a_deferral must then (
+    tables.is_data(result) ∧ starts_with(result, "defer\t") ∧ ¬ starts_with(result, "intent\t")
+  )
+  rule is_one_line must then tables.is_line(result)
+    via holds_by { rules = { tables.line_of.is_one_line, deferral_cells.are_cells } }
+  rule each_deferral_has_its_own must then (
+    ∀ other ∈ Deferral · deferral_line(other) = result ⇒ other = deferral
+  )
+    via holds_by {
+      rules = {
+        tables.line_of.cuts_back_into_its_cells,
+        deferral_cells.are_cells,
+        deferral_cells.each_deferral_has_its_own
+      }
+    }
+fn deferral_cells(deferral: Deferral) → list[text] = [
+  "defer",
+  tables.cell_of(deferral.id),
+  tables.cell_of(deferral.kind),
+  "-",
+  tables.cell_of(deferral.statements),
+  tables.cell_of(deferral.items),
+  "-",
+  tables.cell_of(deferral.why)
+]
+  rule are_cells must then result ≠ [] ∧ (∀ cell ∈ result · tables.is_cell(cell))
+    via holds_by { rules = { tables.cell_of.is_a_cell } }
+  rule each_deferral_has_its_own must then (
+    ∀ other ∈ Deferral · deferral_cells(other) = result ⇒ other = deferral
+  )
+    via holds_by { rules = { tables.cell_of.each_value_has_its_own } }
 
 fn plan_reads_back(plan: TestPlan) = (
   plan_is_sound(plan)

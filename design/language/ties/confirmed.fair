@@ -2,7 +2,9 @@
 use std.sets
 use std.store
 use std.strings
+use std.tables
 use language.base { Cell, NodeKey, ShortHash, TiedNode, in_text_order }
+use language.base { is_hex, is_node_key, is_plain_steps, is_valid_cell }
 
 section what_someone_confirmed
 
@@ -32,6 +34,14 @@ pub opaque record ConfirmedTable { rows: Confirmed }
       error.why = Unread.confirmed ∧ (∀ table ∈ ConfirmedTable · ¬ reads_as(raw, table))
     )
   )
+    via met_by {
+      answer = (
+        match (the table ∈ ConfirmedTable where reads_as(raw, table))
+        | none → Result.err { error = Unresolved { why = Unread.confirmed } }
+        | @table → Result.ok { value = table }
+      )
+    }
+    via holds_by { rules = { reads_as.is_so_of_one_table } }
   pub op print(self) → text = text_of(
     confirmed_header,
     flatten(each line ∈ confirmed_lines(self) · ["", line])
@@ -140,26 +150,78 @@ rule r_the_confirmed_header_says_the_version must then (
   | @v → confirmed_header = "# fair-confirmed " ++ strings.decimal(v)
 )
 
+fn confirmed_line(subject: ConfirmedOf, hash: ShortHash) → text = tables.line_of(
+  confirmed_cells(subject, hash)
+)
+  rule each_row_has_its_own must then (
+    ∀ other ∈ ConfirmedOf
+    · ∀ more ∈ ShortHash · confirmed_line(other, more) = result ⇒ other = subject ∧ more = hash
+  )
+    via holds_by {
+      rules = {
+        tables.line_of.cuts_back_into_its_cells,
+        confirmed_cells.are_cells,
+        confirmed_cells.each_row_has_its_own
+      }
+    }
+
 fn confirmed_cells(subject: ConfirmedOf, hash: ShortHash) → list[text] = (
   match subject
   | ConfirmedOf.whole_node { @node } → [node, hash.hex]
-  | ConfirmedOf.tied_item { @tied } → [
-    tied.node,
-    tied.file.deliverable ++ ":" ++ tied.file.path.path.steps,
-    tied.item.text,
-    hash.hex
-  ]
+  | ConfirmedOf.tied_item { @tied } → [tied.node, file_cell(tied.file), tied.item.text, hash.hex]
 )
+  rule are_cells must then result ≠ [] ∧ (∀ cell ∈ result · tables.is_cell(cell))
+    via holds_by {
+      rules = {
+        is_node_key.is_a_cell,
+        file_cell.is_a_cell,
+        is_valid_cell.is_a_cell,
+        is_hex.is_a_cell
+      }
+    }
+  rule each_row_has_its_own must then (
+    ∀ other ∈ ConfirmedOf
+    · ∀ more ∈ ShortHash · confirmed_cells(other, more) = result ⇒ other = subject ∧ more = hash
+  )
+    via holds_by { rules = { file_cell.each_file_has_its_own } }
+
+fn file_cell(file: FileAt) → text = strings.joined(file.deliverable, ":", file.path.path.steps)
+  rule is_a_cell must then tables.is_cell(result)
+    via holds_by {
+      rules = {
+        strings.joined.holds_no_letter_its_parts_do_not,
+        is_node_key.is_a_cell,
+        is_plain_steps.is_a_cell
+      }
+    }
+  rule each_file_has_its_own must then ∀ other ∈ FileAt · file_cell(other) = result ⇒ other = file
+    via holds_by { rules = { strings.joined.is_its_parts_in_a_row, is_node_key.has_eight_letters } }
 
 fn confirmed_lines(table: ConfirmedTable) → list[text] = (
   in_text_order(lines_where(table.rows, true)) ++ in_text_order(lines_where(table.rows, false))
 )
+  rule are_its_rows must then are_rows_of(sets.set_of(result), table.rows)
+    via holds_by { rules = { in_text_order.lists_these_texts, lines_where.are_those_rows } }
+
+fn are_rows_of(lines: set[text], rows: Confirmed) → bool = (
+  (∀ line ∈ lines · ∃ row ∈ sets.entries(rows) · confirmed_line(row.0, row.1) = line)
+  ∧ (∀ row ∈ sets.entries(rows) · confirmed_line(row.0, row.1) ∈ lines)
+)
+  rule is_so_of_one_table must when result then (
+    ∀ other ∈ Confirmed · are_rows_of(lines, other) ⇒ sets.same_entries(other, rows)
+  )
+    via holds_by { rules = { confirmed_line.each_row_has_its_own } }
 
 fn lines_where(rows: Confirmed, of_items: bool) → set[text] = (
-  each row ∈ sets.entries(rows)
-  where (row.0 is tied_item) = of_items
-  · line_of(confirmed_cells(row.0, row.1))
+  each row ∈ sets.entries(rows) where (row.0 is tied_item) = of_items · confirmed_line(row.0, row.1)
 )
+  rule are_those_rows must then (
+    (∀ line ∈ result · ∃ row ∈ sets.entries(rows) · confirmed_line(row.0, row.1) = line)
+    ∧ (
+      ∀ row ∈ sets.entries(rows)
+      · (row.0 is tied_item) = of_items ⇒ confirmed_line(row.0, row.1) ∈ result
+    )
+  )
 
 fn texts_of(lines: list[Line]) → list[text] = each line ∈ lines · line.text
 
@@ -172,3 +234,13 @@ fn reads_as(raw: text, table: ConfirmedTable) → bool = (
     ∧ sets.set_of(lines) = sets.set_of(confirmed_lines(table))
   )
 )
+  rule is_so_of_one_table must when result then (
+    ∀ other ∈ ConfirmedTable · reads_as(raw, other) ⇒ other = table
+  )
+    via holds_by {
+      rules = {
+        confirmed_lines.are_its_rows,
+        are_rows_of.is_so_of_one_table,
+        sets.same_entries.are_of_one_map
+      }
+    }
