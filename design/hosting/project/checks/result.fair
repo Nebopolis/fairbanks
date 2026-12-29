@@ -3,7 +3,7 @@ use language.base { CheckEnd, Failure, NodePath, NoVerdict, RepoPath, Severity }
 use language.base { check_of_tree, severity_fails }
 use hosting.layers { GapClass, StageKey }
 use std.sets { keys }
-use std.strings { contains, ends_with, head, tail }
+use std.strings { decimal, head, tail }
 
 section how_a_program_that_ended_is_judged
 
@@ -287,12 +287,17 @@ fn bounded(named: map[RepoPath, list[text]]) → map[RepoPath, list[text]] ∈ m
 
 const left_out_mark: text = " bytes left out]"
 
-pub fn excerpt(printed: text) → text ∈ text where (
-  (length(printed) ≤ 2 × excerpt_end + 64 ⇒ self = printed)
-  ∧ starts_with(self, head(printed, excerpt_end))
-  ∧ ends_with(self, tail(printed, excerpt_end))
-  ∧ length(self) ≤ 2 × excerpt_end + 64
-  ∧ (self ≠ printed ⇒ contains(self, left_out_mark))
+pub fn excerpt(printed: text) → text = (
+  match length(printed) ≤ 2 × excerpt_end + 64
+  | true → printed
+  | false → (
+    head(printed, excerpt_end)
+    ++ "\n["
+    ++ decimal(length(printed) - 2 × excerpt_end)
+    ++ left_out_mark
+    ++ "\n"
+    ++ tail(printed, excerpt_end)
+  )
 )
 
 section what_a_submit_is_refused_for

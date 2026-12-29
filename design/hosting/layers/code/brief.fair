@@ -135,11 +135,11 @@ const max_core_types: int = 120
 enum ExportKind = macro_or_derive | shared_trait | free_function | core_type
 record UpstreamExport { name: text, kind: ExportKind }
 
-fn shown_exports(exports: set[UpstreamExport]) → set[UpstreamExport] ∈ set[UpstreamExport] where (
-  self ⊆ exports
-  ∧ (∀ e ∈ exports · e.kind ≠ ExportKind.core_type ⇒ e ∈ self)
-  ∧ (count e ∈ self · e.kind = ExportKind.core_type) ≤ max_core_types
-  ∧ (exports ⊆ self ∨ (count e ∈ self · e.kind = ExportKind.core_type) = max_core_types)
+fn shown_exports(exports: set[UpstreamExport]) → set[UpstreamExport] = (
+  (each e ∈ exports where e.kind ≠ ExportKind.core_type · e)
+  ∪ sets.set_of(
+    take(each e ∈ exports where e.kind = ExportKind.core_type by e.name · e, max_core_types)
+  )
 )
 
 rule r_a_macro_a_trait_and_a_function_are_never_cut must then (
