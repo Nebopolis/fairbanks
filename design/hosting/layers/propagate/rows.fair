@@ -2,7 +2,7 @@
 use language.base { NodeKey, RepoPath, ShortHash }
 use hosting.layers { Joins, RowAt, RowKind, Seen, WrittenOver }
 use std.sets { keys }
-use std.strings { contains, ends_with, join, words }
+use std.strings { contains, head, join, words }
 
 section the_kinds_of_rows
 
@@ -120,16 +120,21 @@ fn sentences(said: text) → list[text] ∈ list[text] where (
   (∀ s ∈ self · contains(said, s)) ∧ words(join(self, " ")) = words(said)
 )
 
-fn joined(was: text, new: text) → text ∈ text where (
-  (length(self) ≤ joined_cap ∨ self ∈ { was, new })
-  ∧ (contains(new, was) ⇒ self = new)
-  ∧ ((∀ s ∈ sentences(new) · s ∈ sentences(was)) ⇒ self ∈ { was, new })
-  ∧ (
-    (∀ s ∈ sentences(new) · contains(self, s))
-    ∨ (ends_with(self, joined_cut) ∧ length(was) + 1 + length(new) > joined_cap)
-  )
-  ∧ (¬ contains(new, was) ∧ length(was) ≤ joined_cap - length(joined_cut) ⇒ starts_with(self, was))
+fn joined(was: text, new: text) → text = (
+  match (contains(new, was), sentences_added(was, new))
+  | (true, _) → new
+  | (_, []) → was
+  | (_, @more) → cut_to_cap(was ++ " " ++ join(more, " "))
 )
+fn sentences_added(was: text, new: text) → list[text] = (
+  each s ∈ sentences(new) where s ∉ sentences(was) · s
+)
+fn cut_to_cap(said: text) → text = (
+  match length(said) ≤ joined_cap
+  | true → said
+  | false → head(said, joined_cap - length(joined_cut)) ++ joined_cut
+)
+  rule it_fits_the_cap must then length(result) ≤ joined_cap
 
 fn targets_of(row: Row) → set[RepoPath] = match row.targets | none → {} | @ts → ts
 

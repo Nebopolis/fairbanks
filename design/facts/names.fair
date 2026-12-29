@@ -6,15 +6,6 @@ section name_texts
 
 const path_separator: text = "::"
 
-fn splits_path(path: text, segments: list[Segment]) → bool = (
-  match path
-  | "" → segments = []
-  | _ → (
-    strings.join(each s ∈ segments · segment_text(s), path_separator) = path
-    ∧ (∀ s ∈ segments · ¬ strings.contains(segment_text(s), path_separator))
-  )
-)
-
 pub fn segment_text(s: Segment) → text = s.name
 
 pub fn def_path_text(p: DefPath) → text = strings.join(
@@ -44,7 +35,6 @@ rule r_an_item_shows_as_a_path_from_its_crate must then (
 )
 
 rule r_a_path_splits_at_each_separator must then (
-  splits_path("a::b::c", [Segment.from("a"), Segment.from("b"), Segment.from("c")])
-  ∧ ¬ splits_path("a::b::c", [Segment.from("a::b"), Segment.from("c")])
-  ∧ ¬ splits_path("", [Segment.from("")])
+  DefPath.from("a::b::c").segments = [Segment.from("a"), Segment.from("b"), Segment.from("c")]
+  ∧ DefPath.from("").segments = []
 )

@@ -91,14 +91,14 @@ section open_rows
 pub enum RowAt = node { key: NodeKey } | path { path: RepoPath } | nothing
   provides language.base.Word
     op word = row_at_word(this)
-  pub op parse(raw: text) → RowAt? ∈ RowAt? where (
-    (
-      match self
-      | none → true
-      | RowAt.path { @path } when starts_with(trim(raw), "./") → strings.ends_with(raw, path.steps)
-      | @at → row_at_word(at) = trim(raw)
+  pub op parse(raw: text) → RowAt? = (
+    match (the at ∈ RowAt where ¬ spelled_as_a_node(at) ∧ row_at_word(at) = trim(raw))
+    | none → (
+      match (the path ∈ RepoPath where "./" ++ path.steps = trim(raw))
+      | none → none
+      | @path → RowAt.path { path }
     )
-    ∧ (∀ at ∈ RowAt · trim(raw) = row_at_word(at) ∧ ¬ spelled_as_a_node(at) ⇒ self = at)
+    | @at → at
   )
 
 fn row_at_word(at: RowAt) → text

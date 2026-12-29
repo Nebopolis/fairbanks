@@ -23,17 +23,15 @@ fn word(raw: text) → Name? = (
   | _ → none
 )
 
-fn numbered(taken: set[Name], last: Name) → Name ∈ Name where (
-  self ∉ taken
-  ∧ (
-    ∃ n ∈ int
-    · (
-      n ≥ 2
-      ∧ self.text = last.text ++ "_" ++ strings.decimal(n)
-      ∧ (∀ m ∈ 2 .. n - 1 · Name { text = last.text ++ "_" ++ strings.decimal(m) } ∈ taken)
-    )
+fn numbered(taken: set[Name], last: Name) → Name = Name {
+  text = strings.numbered(
+    last.text,
+    "_",
+    sets.least_free(strings.numbers_in(last.text, "_", each n ∈ taken · n.text), 2)
   )
-)
+}
+  rule it_is_free must then result ∉ taken
+    via holds_by { rules = { sets.least_free.is_free, strings.numbers_in.holds_each_number_taken } }
 
 fn words(wanted: list[text]) → list[Name] = flatten(
   each raw ∈ wanted · match word(raw) | none → [] | @n → [n]
@@ -47,6 +45,7 @@ fn free_of(names: list[Name], taken: set[Name], last: Name) → Name
   | [], @held, @tried → numbered(held, tried)
   | [@n, ...@rest], @held, _ → (match n ∉ held | true → n | false → free_of(rest, held, n))
   rule r_a_name_given_is_free must then result ∉ taken
+    via holds_by { rules = { numbered.it_is_free } }
 
 fn unused(taken: set[Name], wanted: list[text], fallback: Name) → Name = free_of(
   names_or(words(wanted), fallback),
@@ -172,6 +171,17 @@ fn param_names(own: list[text], taken: set[text]) → list[text] ∈ list[text] 
   ∧ (∀ at ∈ 0 .. length(own) - 1 · lengthens(nth(own, at), nth(self, at)))
   ∧ (sets.distinct(own) ∧ (∀ n ∈ own · n ∉ taken) ⇒ self = own)
 )
+  via met_by { answer = strings.free_names(own, "_", taken) }
+  via holds_by {
+    rules = {
+      sets.distinct.holds_each_value_at_one_place,
+      strings.free_names.are_free,
+      strings.free_names.are_all_different,
+      strings.free_names.are_one_for_each_base,
+      strings.free_names.are_their_bases_or_go_on_from_them,
+      strings.free_names.are_their_bases_where_those_are_free
+    }
+  }
 
 fn lengthens(own: text?, given_name: text?) → bool = (
   match (own, given_name) | (@a ∈ text, @b ∈ text) → a = b ∨ starts_with(b, a ++ "_") | _ → false

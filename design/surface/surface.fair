@@ -35,6 +35,15 @@ pub fn read_carry(raw: text) → Result[Carry, Error] ∈ Result[Carry, Error] w
   (∀ e ∈ Error · self = Result.err { error = e } ⇒ e is carried)
   ∧ (∀ carry ∈ Carry · raw = carry_text(carry) ⇒ self = Result.ok { value = carry })
 )
+  via met_by {
+    answer = (
+      match (the carry ∈ Carry where carry_text(carry) = raw)
+      | none → Result.err {
+        error = Error.carried { why = Unparsed { what = "carry", text = raw } }
+      }
+      | @value → Result.ok { value }
+    )
+  }
 
 pub opaque record FeedMarks { by_job: map[Resolved, EventId] = {} }
 pub fn marks_text(marks: FeedMarks) → text ∈ text where (
@@ -45,6 +54,13 @@ pub fn read_marks(raw: text) → Result[FeedMarks, Error] ∈ Result[FeedMarks, 
   (∀ e ∈ Error · self = Result.err { error = e } ⇒ e is marks)
   ∧ (∀ marks ∈ FeedMarks · raw = marks_text(marks) ⇒ self = Result.ok { value = marks })
 )
+  via met_by {
+    answer = (
+      match (the marks ∈ FeedMarks where marks_text(marks) = raw)
+      | none → Result.err { error = Error.marks { why = Unparsed { what = "marks", text = raw } } }
+      | @value → Result.ok { value }
+    )
+  }
 
 pub fn plugin_serve(plugin: Plugin, carry: Carry?) → Error? ∈ Error? where (
   self = none ∨ self = Error.client

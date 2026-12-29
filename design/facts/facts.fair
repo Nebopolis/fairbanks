@@ -1,5 +1,6 @@
 # fair
 via deliver.code { path = "../crates/facts/fair-facts", adopted = true, lang = rust }
+use std.strings
 use foundation.form { Format, Print }
 use language.base { CrateName, RepoPath }
 
@@ -26,7 +27,13 @@ pub opaque record Segment { name: text }
 
 pub opaque record DefPath { segments: list[Segment] }
   pub op from_iter(segments: list[Segment]) → DefPath = DefPath { segments }
-  pub op from(path: text) → DefPath ∈ DefPath where splits_path(path, self.segments)
+  pub op from(path: text) → DefPath = DefPath {
+    segments = (
+      match path
+      | "" → []
+      | _ → (each part ∈ strings.split(path, path_separator) · Segment { name = part })
+    )
+  }
 
 pub record Pos { file: RepoPath, line: Counted, col: Counted }
 
