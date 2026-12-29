@@ -1,7 +1,7 @@
 # fair
 use std.observed { observed }
 use std.sets
-use std.strings { contains }
+use std.strings { contains, cut_at }
 use language.base { RepoDir, RepoPath, Unreadable, after_last, is_plain_steps }
 use language.code { CodeFiles, CodeSurface, ReadItem }
 
@@ -54,7 +54,7 @@ fn held(code: CodeFiles, item: ItemPath) → Result[ReadItem?, Unreadable] = (
 fn package_dir(krate: text) → RepoDir? ∈ RepoDir? where (
   (krate ∈ { "", "." } ⇒ self ≠ none ∧ self.steps = none)
   ∧ (is_plain_steps(krate) ⇒ self ≠ none ∧ self.steps = krate)
-  ∧ (starts_with(krate, "/") ∨ contains("/" ++ krate ++ "/", "/../") ⇒ self = none)
+  ∧ (starts_with(krate, "/") ∨ ".." ∈ cut_at(krate, "/") ⇒ self = none)
 )
   via met_by {
     answer = (

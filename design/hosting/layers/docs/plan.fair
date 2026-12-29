@@ -240,6 +240,18 @@ fn heading_in_use(
     | @free → (∃ now ∈ free · self = now.text)
   )
 )
+  via met_by {
+    answer = (
+      match lookup(s.live, file)
+      | none → w.heading
+      | @live when (∃ c ∈ live · c.text = trim(w.heading)) → w.heading
+      | @live → (
+        match (min now ∈ headings_of(file, w, s) ∩ live ∖ taken by length(now.text))
+        | none → w.heading
+        | @now → now.text
+      )
+    )
+  }
 fn headings_of(file: text, w: PlannedSection, s: PlanStart) → set[Cell] = (
   each h ∈ (each t ∈ s.ties where t.node ∈ w.items · heading_at(t, true, file)) where h ≠ none · h
 )

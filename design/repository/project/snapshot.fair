@@ -4,6 +4,7 @@ use std.observed { fact, observed }
 use std.sets
 use std.strings { ends_with }
 use language.base { BlobId, DesignFile, Failure, NodeKey, Oid, RepoDir, RepoPath, TextFile, TreeId }
+use language.base { steps_below }
 use language.ties { ConfirmedTable, TiesMerged, TiesTable, Unresolved }
 
 section files_at_a_revision
@@ -247,10 +248,12 @@ pub opaque record TreeEdit {
   removes: set[RepoPath]
 } where sets.disjoint(sets.keys(puts), removes)
 fn table_path(table: DesignFile) → RepoPath
-  | DesignFile.ties → RepoPath { steps = "design/meta/ties.tsv" }
+  | DesignFile.ties → ties_path
   | DesignFile.settings → RepoPath { steps = "design/meta/settings.toml" }
-  | DesignFile.text_file { file = TextFile.ids } → RepoPath { steps = "design/meta/ids.tsv" }
-  | DesignFile.text_file { file = TextFile.fair { @path } } → path.path
+  | DesignFile.text_file { file = TextFile.ids } → ids_path
+  | DesignFile.text_file { file = TextFile.fair { @path } } → RepoPath {
+    steps = steps_below("design", path.path().steps)
+  }
 const tables: set[RepoPath] = { table_path(DesignFile.ties), table_path(DesignFile.settings) }
 
 fn reads_as_table(diff: TreeEdit, table: RepoPath) → bool ∈ bool
@@ -450,8 +453,8 @@ fn unmerged_paths(why: Unmerged) → set[RepoPath]
   | Unmerged.conflicts { @paths } → paths
   | Unmerged.untaken { why = UntakenWrite.design { @paths } } → paths
   | Unmerged.untaken { why = UntakenWrite.table { @path } } → { path }
-const ties_path: RepoPath = table_path(DesignFile.ties)
-const ids_path: RepoPath = table_path(DesignFile.text_file { file = TextFile.ids })
+const ties_path: RepoPath = RepoPath { steps = "design/meta/ties.tsv" }
+const ids_path: RepoPath = RepoPath { steps = "design/meta/ids.tsv" }
 const confirmed_path: RepoPath = RepoPath { steps = "design/meta/confirmed.tsv" }
 record GitMerge { edit: TreeEdit, clashes: set[RepoPath] } where (
   ties_path ∉ sets.keys(edit.puts) ∪ edit.removes

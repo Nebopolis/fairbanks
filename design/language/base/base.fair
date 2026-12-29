@@ -10,12 +10,16 @@ section what_a_thing_goes_by
 pub type NonNeg = int where self ≥ 0
 
 pub type NodeKey = text where is_node_key(self)
-pub fn is_node_key(raw: text) → bool = length(raw) = 8 ∧ tables.is_cell(raw)
+pub fn is_node_key(raw: text) → bool = length(raw) = 8 ∧ strings.made_of(raw, node_key_letters)
   rule is_a_cell must when result then tables.is_cell(raw)
+    via holds_by { rules = { tables.is_cell.is_so_of_letters_of_a_cell } }
   rule has_eight_letters must when result then length(raw) = 8
+  rule is_of_the_letters_of_a_key must when result then strings.made_of(raw, node_key_letters)
 pub const node_key_mark: text = "^"
+pub const node_key_letters: text = "0123456789abcdefghjkmnpqrstvwxyz"
 
 const lower_letters: text = "abcdefghijklmnopqrstuvwxyz"
+const upper_letters: text = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 const decimal_digits: text = "0123456789"
 const lower_hex: text = "0123456789abcdef"
 
@@ -47,7 +51,21 @@ pub fn wide_hash(raw: text) → ShortHash ∈ ShortHash where (
 pub record Digest { hex: (text where is_hex(self, 16)) }
 pub record JobHash { hash: ShortHash }
 
-pub record Name { text: text }
+pub const name_letters: text = lower_letters ++ upper_letters
+pub const name_chars: text = name_letters ++ decimal_digits ++ "_"
+pub fn is_name(raw: text) → bool = (
+  strings.made_of(raw, name_chars)
+  ∧ (match strings.head(raw, 1) | "" → false | @c → contains(name_letters, c))
+)
+  rule is_a_cell must when result then tables.is_cell(raw)
+    via holds_by { rules = { tables.is_cell.is_so_of_letters_of_a_cell } }
+  rule holds_no_slash must when result then ¬ contains(raw, "/")
+    via holds_by { rules = { strings.made_of.a_mark_of_none_is_not_in_it } }
+  rule holds_no_dot must when result then ¬ contains(raw, ".")
+    via holds_by { rules = { strings.made_of.a_mark_of_none_is_not_in_it } }
+  rule holds_something must when result then raw ≠ ""
+pub type NameText = text where is_name(self)
+pub record Name { text: NameText }
 pub record NameWord { word: text }
 pub record CrateName { written: text, rust: text }
 pub record BranchName { name: (text where git.takes_branch(self)) }
@@ -92,6 +110,22 @@ section lines_of_a_table
 
 pub fn is_valid_cell(raw: text) → bool = length(raw) > 0 ∧ trim(raw) = raw ∧ tables.is_cell(raw)
   rule is_a_cell must when result then tables.is_cell(raw)
+  rule is_so_of_letters_of_one_word must then (
+    ∀ letters ∈ text
+    · (
+      raw ≠ ""
+      ∧ strings.made_of(raw, letters)
+      ∧ tables.is_cell(letters)
+      ∧ strings.words(letters) = [letters]
+      ⇒ result
+    )
+  )
+    via holds_by {
+      rules = {
+        strings.made_of.needs_no_trimming_where_the_letters_are_one_word,
+        tables.is_cell.is_so_of_letters_of_a_cell
+      }
+    }
 pub record Cell { text: (text where is_valid_cell(self)) }
 
 pub fn in_text_order(texts: set[text]) → list[text] = each t ∈ texts by t · t

@@ -1,7 +1,17 @@
 # fair
 use std.sets
 use language { KindName, LayerName }
-use language.base { ModelName, Name, NodeKey, NonNeg, RepoEntry, RepoPath, ShortHash, Tier }
+use language.base {
+  ModelName,
+  Name,
+  NameText,
+  NodeKey,
+  NonNeg,
+  RepoEntry,
+  RepoPath,
+  ShortHash,
+  Tier
+}
 use hosting.layers { Direction, LayerFacts, Reads, TaskWhy, Token, UnitKey }
 use hosting.layers.propagate { Inputs, LayerUnit, TreeKey, WorkUnit }
 
@@ -9,7 +19,7 @@ section a_small_plan
 
 fn stage_of(
   deliverable: NodeKey,
-  layer: text,
+  layer: NameText,
   kind: KindName,
   rank: NonNeg
 ) → PlanStage = PlanStage {

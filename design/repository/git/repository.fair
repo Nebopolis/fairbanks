@@ -267,12 +267,8 @@ fn all_links(repo: Repo, tree: TreeId) → set[(RepoDir, CommitId)] = (
   match lookup(repo.links, tree) | none → {} | @links → sets.entries(links)
 )
 
-fn path_dir(path: RepoPath) → RepoDir ∈ RepoDir where (
-  dir_holds(self, path) ∧ (self.steps = none ⇔ ¬ strings.contains(path.steps, "/"))
-)
-
 fn file_in(repo: Repo, tree: TreeId, path: RepoPath) → Result[TreeFile?, GitError] = (
-  match files_in(repo, tree, path_dir(path))
+  match files_in(repo, tree, path.dir())
   | Result.ok { value = @files } → Result.ok { value = lookup(files, path) }
   | Result.err { @error } → Result.err { error }
 )

@@ -23,6 +23,18 @@ fn workspace_folder(r: Reading, dir: RepoDir?) → FolderPath ∈ FolderPath whe
     | none → length(self.steps) ≤ 1 ∧ (self.steps = [] ⇔ at.steps = none)
   )
 )
+  via met_by {
+    answer = (
+      match dir
+      | none → FolderPath { steps = [] }
+      | @at → (
+        match (lookup(r.workspaces, at), at.steps)
+        | (@made ∈ FolderPath, _) → made
+        | (none, none) → FolderPath { steps = [] }
+        | _ → FolderPath { steps = ["workspace"] }
+      )
+    )
+  }
 
 fn package_folder(r: Reading, dir: RepoDir) → FolderPath ∈ FolderPath where (
   match lookup(r.packages, dir)
@@ -62,9 +74,14 @@ fn wanted_names(homes: map[ItemKey, Home], item: ItemRead, reach: LiftReach) →
   )
 )
 
-fn module_file(folder: FolderPath, module: CodePath) → DesignPath ∈ DesignPath where (
-  folder_of(self) = folder
-)
+fn module_file(folder: FolderPath, module_name: text?) → DesignPath = DesignPath {
+  folder,
+  stem = (
+    match module_name
+    | none → folder.name()
+    | @raw → (match word(raw) | none → folder.name() | @name → name)
+  )
+}
 
 fn homes(r: Reading, scope: Scope, reach: LiftReach) → map[ItemKey, Home] ∈ map[
   ItemKey,
@@ -77,7 +94,7 @@ fn homes(r: Reading, scope: Scope, reach: LiftReach) → map[ItemKey, Home] ∈ 
       match (lookup(self, key), lookup(r.items, key))
       | (@home, @item) when home ≠ none ∧ item ≠ none → (
         home.folder = package_folder(r, item.package)
-        ∧ home.file = module_file(home.folder, item.module)
+        ∧ home.file = module_file(home.folder, item.module_name)
         ∧ home.reach = node_reach(r, scope, key)
         ∧ (
           ∃ taken ∈ set[Name]
@@ -291,7 +308,7 @@ fn may_gain(r: Reading, homes: map[ItemKey, Home], file: DesignPath, line: MadeL
   )
   | @form → (
     line.name ≠ none
-    ∧ line.name ∉ held_in(r, folder_of(file))
+    ∧ line.name ∉ held_in(r, file.folder)
     ∧ (
       form is MadeForm.opaque_type
       ∨ form is MadeForm.record_
@@ -354,15 +371,7 @@ fn gains(gained: map[DesignPath, list[MadeLine]], home: Home, form: MadeForm) �
   ∃ line ∈ lines_at(gained, crate_file(home.folder)) · line.form = form
 )
 
-fn crate_file(folder: FolderPath) → DesignPath = module_file(folder, CodePath { segments = [] })
-
-fn folder_of(file: DesignPath) → FolderPath = FolderPath {
-  steps = all_but_last(strings.split(file.path.steps, "/"))
-}
-fn all_but_last(steps: list[text]) → list[text]
-  | [] → []
-  | [_] → []
-  | [@one, ...@rest] → [one] ++ all_but_last(rest)
+fn crate_file(folder: FolderPath) → DesignPath = module_file(folder, none)
 
 section a_crate_folder
 

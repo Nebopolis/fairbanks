@@ -2,7 +2,7 @@
 use std.sets
 use std.strings
 use language { MadeForm, MadeOp, MadeSlot, MadeType, MadeValue }
-use language.base { Decimal, FolderPath, Name, NodePath }
+use language.base { Decimal, FolderPath, Name, NodePath, name_letters }
 use language.code { CodeConst, CodeIdent, ItemKey }
 
 section what_an_item_shows
@@ -139,7 +139,7 @@ fn literal(value: CodeConst?, ty: MadeType) → MadeValue? = (
 fn printable(raw: text) → bool = ∀ c ∈ strings.chars(raw) · ¬ is_control(c) ∨ c = "\n"
 
 fn is_control(c: text) → bool ∈ bool where (
-  (c ∈ { "\n", "\t" } ⇒ self) ∧ (strings.contains(letters, c) ⇒ ¬ self)
+  (c ∈ { "\n", "\t" } ⇒ self) ∧ (strings.contains(name_letters, c) ⇒ ¬ self)
 )
 
 fn op_input(inputs: list[MadeType], ask: NodePath) → MadeType?
@@ -215,7 +215,9 @@ fn heads(r: Reading, homes: map[ItemKey, Home], from: FolderPath) → set[text] 
 )
 
 fn head_from(from: FolderPath, home: Home) → text = (
-  match first(home.folder.steps) | @top ∈ text when home.folder ≠ from → top | _ → home.name.text
+  match (home.folder = from, first(home.folder.steps))
+  | (false, @top) when top ≠ none → top
+  | _ → home.name.text
 )
 
 fn type_refs(r: Reading, homes: map[ItemKey, Home], from: FolderPath) → map[ItemKey, TypeNode] = (

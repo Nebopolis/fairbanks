@@ -61,6 +61,13 @@ fn is_a_tie(node: NodeKey?, role: TieRole, target: (NodeKey, Place?)?, item: Cel
   | (_, (_, Place.file { etc })) → node ≠ none
   | _ → false
 )
+  rule a_heading_is_a_pages_alone must when result then (
+    match (role.inner, target)
+    | (RoleKind.page, (_, Place.heading { etc })) → true
+    | (RoleKind.page, _) → false
+    | (_, (_, Place.heading { etc })) → false
+    | _ → true
+  )
 
 fn code_at(key: TieKey) → CodeAt? = (
   match key.target

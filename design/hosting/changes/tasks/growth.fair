@@ -660,24 +660,43 @@ fn asks_owners(
     ∧ (∃ pair ∈ asked · answer_of(g, blocked, turn, pair.0) is OwnerAnswer.woken)
   )
   | UpstreamPlan.ready { @growth, @grew_tiles, @existing_deps } → (
-    (∀ d ∈ existing_deps · ∃ pair ∈ asked · d ∈ not_behind(g, blocked, open_on(g, blocked, pair.0)))
-    ∧ (∀ tile ∈ grew_tiles · ∃ pair ∈ asked · pair.0 = tile)
-    ∧ growth.born = {}
-    ∧ (∀ pair ∈ woken_pairs(growth.wakes) · pair ∈ asked)
-    ∧ (
-      ∀ pair ∈ asked
-      · (
-        match answer_of(g, blocked, turn, pair.0)
-        | OwnerAnswer.left → pair.0 ∉ grew_tiles ∧ pair ∉ woken_pairs(growth.wakes)
-        | OwnerAnswer.woken { @ahead } → (
-          pair.0 ∈ grew_tiles ∧ (∃ w ∈ growth.wakes · asks_one(w, pair, blocked, ahead))
-        )
-        | OwnerAnswer.waits_on { tasks = @others } → (
-          pair.0 ∈ grew_tiles
-          ∧ pair ∉ woken_pairs(growth.wakes)
-          ∧ (∀ d ∈ others · d ∈ existing_deps)
-        )
-      )
+    asks_no_one_else(g, blocked, asked, growth, grew_tiles, existing_deps)
+    ∧ answers_each_pair(g, blocked, turn, asked, growth, grew_tiles, existing_deps)
+  )
+)
+
+fn asks_no_one_else(
+  g: TaskGraph,
+  blocked: TaskId,
+  asked: set[(TileKey, UnitKey)],
+  growth: Growth,
+  grew_tiles: list[TileKey],
+  existing_deps: list[TaskId]
+) = (
+  (∀ d ∈ existing_deps · ∃ pair ∈ asked · d ∈ not_behind(g, blocked, open_on(g, blocked, pair.0)))
+  ∧ (∀ tile ∈ grew_tiles · ∃ pair ∈ asked · pair.0 = tile)
+  ∧ growth.born = {}
+  ∧ (∀ pair ∈ woken_pairs(growth.wakes) · pair ∈ asked)
+)
+
+fn answers_each_pair(
+  g: TaskGraph,
+  blocked: TaskId,
+  turn: OwnerTurn,
+  asked: set[(TileKey, UnitKey)],
+  growth: Growth,
+  grew_tiles: list[TileKey],
+  existing_deps: list[TaskId]
+) = (
+  ∀ pair ∈ asked
+  · (
+    match answer_of(g, blocked, turn, pair.0)
+    | OwnerAnswer.left → pair.0 ∉ grew_tiles ∧ pair ∉ woken_pairs(growth.wakes)
+    | OwnerAnswer.woken { @ahead } → (
+      pair.0 ∈ grew_tiles ∧ (∃ w ∈ growth.wakes · asks_one(w, pair, blocked, ahead))
+    )
+    | OwnerAnswer.waits_on { tasks = @others } → (
+      pair.0 ∈ grew_tiles ∧ pair ∉ woken_pairs(growth.wakes) ∧ (∀ d ∈ others · d ∈ existing_deps)
     )
   )
 )
@@ -732,7 +751,40 @@ fn owners_asked(
   grew_tiles = sets.listed(owners_grown(g, blocked, turn, asked)),
   existing_deps = sets.listed(owners_open(g, blocked, asked))
 }
-  rule asks_each_owner must then asks_owners(g, blocked, turn, asked, result)
+  rule asks_each_owner must then (
+    match result
+    | UpstreamPlan.cycle { etc } → false
+    | UpstreamPlan.ready { @growth, @grew_tiles, @existing_deps } → answers_each_pair(
+      g,
+      blocked,
+      turn,
+      asked,
+      growth,
+      grew_tiles,
+      existing_deps
+    )
+  )
+    via holds_by {
+      rules = {
+        sets.listed.holds_each_of_them,
+        sets.listed.holds_no_other,
+        answer_of.waits_on_all_that_are_not_behind,
+        wakes_of_owners.wakes_only_whom_it_asks,
+        wakes_of_owners.wakes_each_owner_that_may_go
+      }
+    }
+  rule asks_none_but_them must then (
+    match result
+    | UpstreamPlan.cycle { etc } → false
+    | UpstreamPlan.ready { @growth, @grew_tiles, @existing_deps } → asks_no_one_else(
+      g,
+      blocked,
+      asked,
+      growth,
+      grew_tiles,
+      existing_deps
+    )
+  )
     via holds_by {
       rules = {
         sets.listed.holds_each_of_them,

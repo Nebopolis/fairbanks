@@ -4,7 +4,7 @@ use std.strings
 use language { CheckCode, Design, Finding, LayerName }
 use language.base { Cited, CitedText, FindingKind, NodeKey, OwnCrate, PartKey, Piece, RepoPath }
 use language.base { SavedText }
-use language.base { cited_text_empty, node_key_mark }
+use language.base { cited_text_empty, is_plain_steps, node_key_mark }
 
 section who_tells_words
 
@@ -110,6 +110,7 @@ rule r_a_row_s_place_reads_back must then (
   ∀ a, b ∈ RowAt
   · row_at_word(a) = row_at_word(b) ∧ ¬ spelled_as_a_node(a) ∧ ¬ spelled_as_a_node(b) ⇒ a = b
 )
+  via holds_by { rules = { is_plain_steps.is_not_the_top } }
 fn spelled_as_a_node(at: RowAt) → bool = (
   at is RowAt.path { @path } ∧ starts_with(path.steps, node_key_mark)
 )

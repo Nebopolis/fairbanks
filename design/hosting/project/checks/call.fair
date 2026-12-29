@@ -1,23 +1,34 @@
 # fair
-use language.base { NodeKey, NodePath, design_check_name, is_valid_cell }
+use language.base { NodeKey, NodePath, design_check_name, is_name, is_valid_cell, name_chars }
 use hosting.layers { StageKey }
-use std.strings { chars, contains, ends_with, join, made_of }
+use std.strings { chars, contains, cut_at, join, made_of }
 
 section names
 
 const run_word: text = "run:"
 
-const never_first: text = "0123456789_."
-const name_chars: text = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ" ++ never_first
+const path_chars: text = name_chars ++ "."
 
-pub type CheckName = text where (
-  is_valid_cell(self)
-  ∧ self ≠ design_check_name
-  ∧ ¬ contains(self, ":")
-  ∧ ¬ ends_with(self, ".")
-  ∧ made_of(self, name_chars)
-  ∧ (∀ c ∈ chars(never_first) · ¬ starts_with(self, c) ∧ ¬ contains(self, "." ++ c))
+fn names_in(raw: text) → list[text] = cut_at(raw, ".")
+  rule is_the_name_where_it_is_one must when is_name(raw) then result = [raw]
+    via holds_by { rules = { cut_at.is_all_of_it_where_there_is_no_mark, is_name.holds_no_dot } }
+fn has_path_letters(raw: text) → bool = made_of(raw, path_chars)
+  rule is_so_of_a_name must when is_name(raw) then result
+    via holds_by { rules = { made_of.more_letters_allow_it } }
+fn is_check_name(raw: text) → bool = (
+  raw ≠ design_check_name ∧ has_path_letters(raw) ∧ (∀ name ∈ names_in(raw) · is_name(name))
 )
+  rule holds_no_colon must when result then ¬ contains(raw, ":")
+    via holds_by { rules = { made_of.a_mark_of_none_is_not_in_it } }
+  rule is_trimmed must when result then trim(raw) = raw
+    via holds_by { rules = { made_of.needs_no_trimming_where_the_letters_are_one_word } }
+  rule is_a_cell must when result then is_valid_cell(raw)
+    via holds_by { rules = { is_valid_cell.is_so_of_letters_of_one_word } }
+  rule is_so_of_one_name must when is_name(raw) ∧ raw ≠ design_check_name then result
+    via holds_by {
+      rules = { names_in.is_the_name_where_it_is_one, has_path_letters.is_so_of_a_name }
+    }
+pub type CheckName = text where is_check_name(self)
 
 pub fn check_word(id: CheckId) → text
   | CheckId.design → design_check_name
@@ -42,6 +53,7 @@ fn drop_word(raw: text) → text = match split_once(raw, run_word) | ("", @rest)
 rule r_a_read_name_is_spelled_as_it_was_written must then (
   ∀ raw ∈ text · match check_read(raw) | none → true | @id → check_word(id) = trim(raw)
 )
+  via holds_by { rules = { is_check_name.is_trimmed } }
 
 section calls
 
