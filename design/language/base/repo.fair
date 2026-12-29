@@ -27,6 +27,11 @@ pub record RepoDir { steps: PlainSteps?, depth: NonNeg } where (
   pub op join(self, path: RepoPath) → RepoPath = (
     match self.steps | none → path | @steps → RepoPath { steps = steps ++ "/" ++ path.steps }
   )
+  pub op named(raw: text) → RepoDir? = (
+    match is_plain_steps(raw)
+    | true → RepoDir { steps = raw, depth = 1 + length(slashes_in(raw)) }
+    | false → none
+  )
 fn slashes_in(steps: text) → list[text] = each c ∈ chars(steps) where c = "/" · c
 pub enum RepoEntry = file { path: RepoPath } | dir { dir: RepoDir }
 pub record DirName { name: text }
@@ -49,7 +54,7 @@ pub record Rename { from: RepoPath, to: RepoPath }
 section what_git_keeps
 
 const oid_digest_bytes: int = 20
-pub record Oid[K] { hex: (text where length(self) = oid_digest_bytes × 2) }
+pub record Oid[K] { hex: (text where is_hex(self, oid_digest_bytes × 2)) }
   pub op object(self) → ObjectId = Oid { hex = self.hex }
 pub enum GitObject = commit | tree | blob
 pub record Object {}

@@ -117,11 +117,16 @@ fn holder_named(symbol: Symbol) → Holder? = (
   | _ → none
 )
 fn trait_name(path: text) → text
+  via met_by { answer = past_the_modules(strings.split(path, "::")) }
   rule it_is_the_last_name_of_the_path must then (
     trait_name("std::fmt::Display") = "Display"
     ∧ trait_name("Display") = "Display"
     ∧ trait_name("convert::From<a::B>") = "From<a::B>"
   )
+fn past_the_modules(steps: list[text]) → text
+  | [] → ""
+  | [@one, ...@rest] when rest ≠ [] ∧ ¬ strings.contains(one, "<") → past_the_modules(rest)
+  | @left → strings.join(left, "::")
 pub fn item_holder(code: CodeFiles, key: ItemKey) → Holder? = (
   match (
     ∃ owner ∈ ItemKey

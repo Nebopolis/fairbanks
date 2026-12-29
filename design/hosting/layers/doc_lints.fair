@@ -44,6 +44,7 @@ fn source_pieces(src: text) → list[SourcePiece] ∈ list[SourcePiece] where (
     · match piece | SourcePiece.attribute { @one, @spelled } → spells(spelled, one) | _ → true
   )
 )
+  via met_by { answer = [SourcePiece.code { text = src }] }
 fn spells(spelled: text, one: LintAttribute) → bool = (
   starts_with(spelled, "#![")
   ∧ strings.ends_with(spelled, "]")
@@ -117,6 +118,7 @@ fn manifest_lines(toml: text) → list[ManifestLine] ∈ list[ManifestLine] wher
     )
   )
 )
+  via met_by { answer = [ManifestLine { text = one_line_end(toml), entry = none }] }
 fn relaxed_line(line: ManifestLine) → text = (
   match line.entry
   | none → line.text

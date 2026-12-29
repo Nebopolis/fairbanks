@@ -1,4 +1,5 @@
 # fair
+use std.git { ref_in, takes_ref, takes_ref_step }
 use std.sets
 use std.strings
 use language.base { BranchName, NamedPath, RepoDir, RepoPath, after_last }
@@ -10,29 +11,13 @@ const heads_dir: text = "refs/heads"
 const remotes_dir: text = "refs/remotes"
 const origin_remote: text = "origin"
 const head_rev: text = "HEAD"
-const ref_refused_marks: set[text] = { " ", "~", "^", ":", "?", "*", "[", "\\", "\n", "\t" }
 const glob_marks: set[text] = { "/", "*", "?", "[", "]", "\\", "!" }
 const exclude_escaped: set[text] = { "*", "?", "[", "\\" }
 const env_refused_marks: set[text] = { "=", " ", "\t", "\n" }
 
 fn holds_any(t: text, marks: set[text]) → bool = ∃ c ∈ strings.chars(t) · c ∈ marks
 
-fn git_takes_ref(t: text) → bool = (
-  starts_with(t, refs_prefix)
-  ∧ ¬ holds_any(t, ref_refused_marks)
-  ∧ ¬ strings.contains(t, "..")
-  ∧ ¬ strings.contains(t, "@{{")
-  ∧ ¬ strings.ends_with(t, ".")
-  ∧ (∀ step ∈ strings.split(t, "/") · is_ref_step(step))
-)
-
-fn is_ref_step(step: text) → bool = (
-  step ≠ "" ∧ ¬ starts_with(step, ".") ∧ ¬ strings.ends_with(step, ".lock")
-)
-
-fn git_takes_step(step: text) → bool = (
-  ¬ strings.contains(step, "/") ∧ git_takes_ref(refs_prefix ++ step)
-)
+fn git_takes_ref(t: text) → bool = starts_with(t, refs_prefix) ∧ takes_ref(t)
 
 fn takes_rev(t: text) → bool = is_one_line(t) ∧ ¬ starts_with(t, "-")
 
@@ -61,16 +46,26 @@ section a_refs_place_under_a_folder
 
 fn ref_steps_under(name: RefName, dir: RefName) → list[RefStep]? = steps_below(name, dir.text)
 
-fn steps_below(name: RefName, dir: text) → list[RefStep]? ∈ list[RefStep]? where (
-  match self
-  | none → ¬ starts_with(name.text, dir ++ "/") ∨ strings.contains(name.text, "./")
-  | @steps → name.text = dir ++ "/" ++ strings.join(each s ∈ steps · s.text, "/")
+fn steps_below(name: RefName, dir: text) → list[RefStep]? = (
+  match starts_with(name.text, dir ++ "/")
+  | false → none
+  | true → steps_read(
+    strings.split(strings.tail(name.text, length(name.text) - length(dir) - 1), "/")
+  )
 )
 
+fn steps_read(raw: list[text]) → list[RefStep]?
+  | [] → []
+  | [@one, ...@rest] → (
+    match (RefStep.parse(one), steps_read(rest))
+    | (Result.ok { value = @step }, @below) when below ≠ none → [step] ++ below
+    | _ → none
+  )
+
 fn remote_ref(remote: text, branch: BranchName) → RefName? = (
-  match RefName.parse(remotes_dir ++ "/" ++ remote ++ "/" ++ branch.name)
-  | Result.ok { @value } when git_takes_step(remote) → value
-  | _ → none
+  match takes_ref_step(remote)
+  | true → RefName { text = ref_in(ref_in(remotes_dir, remote), branch.name) }
+  | false → none
 )
 
 fn remote_branch_of(name: RefName, remote: text) → BranchName? = (

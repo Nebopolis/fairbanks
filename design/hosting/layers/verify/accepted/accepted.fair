@@ -422,7 +422,60 @@ section what_the_files_say
 
 fn may_write(intent: Intent, stubs: bool) → bool = ¬ stubs ∨ intent.placement = Placement.interface
 
-pub fn write_targets(plan: TestPlan, review: SuiteReview, stubs: bool) → set[text]
+fn names_an_intent(plan: TestPlan, id: text?) → bool = ∃ i ∈ plan.intents · i.id = id
+
+fn holds_one_of(plan: TestPlan, tests: set[TestId]) → bool = (
+  ∃ i ∈ plan.intents · i.tests ∩ tests ≠ {}
+)
+
+fn tests_that_refused(outcome: PatchOutcome) → set[TestId] = (
+  match outcome | PatchOutcome.false_reject { @tests } → tests | _ → {}
+)
+
+fn blamed_by_failure(plan: TestPlan, failure: RealFailure, intent: Intent) → bool = (
+  match names_an_intent(plan, failure.intent)
+  | true → intent.id = failure.intent
+  | false → failure.test ∈ intent.tests
+)
+
+fn blamed_by_slip(plan: TestPlan, slip: SuiteCounter, intent: Intent) → bool = (
+  match (holds_one_of(plan, tests_that_refused(slip.outcome)), names_an_intent(plan, slip.intent))
+  | (true, _) → intent.tests ∩ tests_that_refused(slip.outcome) ≠ {}
+  | (_, true) → intent.id = slip.intent
+  | _ → intent ∈ open_to_rework(plan)
+)
+
+fn placed_intents(plan: TestPlan) → list[Intent] = (
+  each i ∈ plan.intents where i.status = IntentStatus.placed · i
+)
+
+fn open_to_rework(plan: TestPlan) → list[Intent] = (
+  match placed_intents(plan)
+  | [] → take(
+    (
+      each i ∈ plan.intents
+      where i.placement = Placement.interface ∧ i.status ≠ IntentStatus.retained
+      · i
+    )
+    ++ plan.intents,
+    1
+  )
+  | @placed → placed
+)
+  rule is_somebody_of_the_plan must when plan.intents ≠ [] then ∃ i ∈ plan.intents · i ∈ result
+
+pub fn write_targets(plan: TestPlan, review: SuiteReview, stubs: bool) → set[text] = set_of(
+  each i ∈ plan.intents
+  where (
+    may_write(i, stubs)
+    ∧ (
+      i.status = IntentStatus.planned
+      ∨ (∃ f ∈ review.unfounded_failures() · blamed_by_failure(plan, f, i))
+      ∨ (¬ stubs ∧ (∃ c ∈ review.upheld_problems() · blamed_by_slip(plan, c, i)))
+    )
+  )
+  · i.id
+)
   rule each_planned_intent_is_written must then (
     ∀ i ∈ plan.intents · i.status = IntentStatus.planned ∧ may_write(i, stubs) ⇒ i.id ∈ result
   )
@@ -433,6 +486,7 @@ pub fn write_targets(plan: TestPlan, review: SuiteReview, stubs: bool) → set[t
   rule each_problem_the_judge_upheld_reaches_somebody must when (
     ¬ stubs ∧ plan.intents ≠ [] ∧ review.upheld_problems() ≠ {}
   ) then result ≠ {}
+    via holds_by { rules = { open_to_rework.is_somebody_of_the_plan } }
   rule each_intent_a_wrong_patch_got_past_is_reworked must when ¬ stubs then (
     ∀ c ∈ review.upheld_problems()
     · ∀ i ∈ plan.intents · c.outcome is survived ∧ c.intent = i.id ⇒ i.id ∈ result

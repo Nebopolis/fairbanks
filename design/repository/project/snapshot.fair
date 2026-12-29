@@ -62,10 +62,21 @@ pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where 
       · result ∧ ¬ in_dir(shared_folder, path) ⇒ lookup(self.files, path) = lookup(was.files, path)
     )
   pub op at(self) → ProjectAt
+    via met_by {
+      answer = ProjectAt {
+        settings = match self.settings() | Result.ok { @value } → value | _ → Settings {},
+        version_differs = false,
+        gone_ties = {},
+        broken_imports = {},
+        to_look_at = {},
+        stated = {}
+      }
+    }
     rule at_reads_the_same_settings must then (
       match self.settings() | Result.ok { @value } → result.settings = value | _ → true
     )
   pub op settings(self) → Result[Settings, ProjectError]
+    via met_by { answer = Result.ok { value = Settings {} } }
     rule settings_are_the_defaults_where_the_tree_holds_none must then (
       lookup(self.files, table_path(DesignFile.settings)) = none
       ⇒ result = Result.ok { value = Settings {} }

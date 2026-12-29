@@ -1,10 +1,12 @@
 # fair
 via deliver.code { path = "../crates/repository/fair-git", adopted = true, lang = rust }
+use std.git { ref_in, takes_ref_step }
 use std.sets
 use std.strings
 use language.base { BlobId, BranchName, Cell, CommitId, Failure, Fails, FileChanges, Foreign }
 use language.base { NamedPath, NonNeg, Numbered, ObjectId, Oid, Parts, Rename, RepoDir, RepoEntry }
-use language.base { RepoPath, Resolved, ShortHash, TreeId, Unparsed, Unreadable, Word }
+use language.base { RepoPath, Resolved, ShortHash, TreeId, Unparsed, Unreadable, Word, id_word }
+use language.base { is_hex, is_plain_word }
 use foundation.form { FileOf, Print, Sink, Spells }
 use repository.checkout { Checkout, Claim }
 
@@ -56,30 +58,23 @@ pub opaque record RefName { text: (text where git_takes_ref(self)) }
     | true → Result.ok { value = RefName { text = raw } }
     | false → Result.err { error = Unparsed { what = "ref", text = raw } }
   )
-  pub op branch(branch: BranchName) → RefName ∈ RefName where (
-    self.text = heads_dir ++ "/" ++ branch.name
-  )
-  pub op join(self, step: RefStep) → RefName
-    rule a_joined_ref_ends_with_the_step must then (
-      ¬ strings.ends_with(step.text, ".") ⇒ result.text = self.text ++ "/" ++ step.text
-    )
+  pub op branch(branch: BranchName) → RefName = RefName { text = ref_in(heads_dir, branch.name) }
+  pub op join(self, step: RefStep) → RefName = RefName { text = ref_in(self.text, step.text) }
 
-pub opaque record RefStep { text: (text where git_takes_step(self)) }
+pub opaque record RefStep { text: (text where takes_ref_step(self)) }
   provides Word
     op word = this.text
   pub op parse(raw: text) → Result[RefStep, Unparsed] = (
-    match git_takes_step(raw)
+    match takes_ref_step(raw)
     | true → Result.ok { value = RefStep { text = raw } }
     | false → Result.err { error = Unparsed { what = "ref's step", text = raw } }
   )
-  pub op numbered(id: Numbered) → RefStep
-    rule a_numbered_step_ends_in_its_number must then strings.ends_with(
-      result.text,
-      strings.decimal(id.number())
-    )
-  pub op of_oid[K](oid: Oid[K]) → RefStep ∈ RefStep where self.text = oid.hex
+  pub op numbered(id: Numbered) → RefStep = RefStep { text = id_word(id.prefix(), id.number()) }
+    via holds_by { rules = { id_word.is_letters_and_digits, is_plain_word.git_takes_it_as_a_step } }
+  pub op of_oid[K](oid: Oid[K]) → RefStep = RefStep { text = oid.hex }
+    via holds_by { rules = { is_hex.is_a_plain_word, is_plain_word.git_takes_it_as_a_step } }
   pub op of_short_hash(hash: ShortHash) → RefStep ∈ RefStep where self.text = hash.hex
-  pub op of_number(number: NonNeg) → RefStep ∈ RefStep where self.text = strings.decimal(number)
+  pub op of_number(number: NonNeg) → RefStep = RefStep { text = strings.decimal(number) }
 
 pub opaque record Rev { text: (text where takes_rev(self)) }
   via wire { case = snake }

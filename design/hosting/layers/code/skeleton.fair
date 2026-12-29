@@ -23,13 +23,10 @@ record EmptiedModules {
   children: set[graph.edge[path]]
 }
 
-fn emptied_files(m: EmptiedModules) → set[path] ∈ set[path] where (
-  self ⊆ m.dropped ∖ (m.roots ∪ m.found ∪ m.tied ∪ m.copied)
-  ∧ (∀ e ∈ m.children · e.from ∈ self ⇒ e.to ∈ self)
-  ∧ (
-    ∀ f ∈ m.dropped ∖ (m.roots ∪ m.found ∪ m.tied ∪ m.copied ∪ self)
-    · ∃ e ∈ m.children · e.from = f ∧ e.to ∉ self
-  )
+fn may_go(m: EmptiedModules) → set[path] = m.dropped ∖ (m.roots ∪ m.found ∪ m.tied ∪ m.copied)
+
+fn emptied_files(m: EmptiedModules) → set[path] = (
+  each f ∈ may_go(m) where graph.reach(m.children, { f }) ⊆ may_go(m) · f
 )
 
 rule r_no_module_is_emptied_over_a_child_that_stays must then (

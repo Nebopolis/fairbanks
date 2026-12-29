@@ -65,6 +65,7 @@ fn git_dirs_above(dir: path) → GitDirs? ∈ GitDirs? where (
 )
   via observed { of = git }
   via fact { of = git, source = "gitrepository-layout(5)" }
+  via met_by { answer = none }
 
 fn leads_back(dirs: GitDirs) → bool = (
   match dirs.workdir
