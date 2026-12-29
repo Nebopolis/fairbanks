@@ -49,13 +49,13 @@ fn newest_common(repo: Repo, a: CommitId, b: CommitId) → CommitId? ∈ CommitI
   via observed { of = git }
   via fact { of = git, source = "git-merge-base(1)" }
 
-fn range(repo: Repo, from: CommitId?, to: CommitId) → list[CommitId] ∈ list[CommitId] where (
-  sets.distinct(self)
-  ∧ (
-    ∀ c ∈ sets.keys(repo.commits) ∪ sets.set_of(self)
-    · c ∈ self ⇔ reaches(repo, to, c) ∧ (match from | none → true | @f → ¬ reaches(repo, f, c))
+fn range(repo: Repo, from: CommitId?, to: CommitId) → list[CommitId] = graph.topo_order(
+  parent_edges_of(repo.commits),
+  sets.listed(
+    each c ∈ sets.keys(repo.commits)
+    where reaches(repo, to, c) ∧ (match from | none → true | @f → ¬ reaches(repo, f, c))
+    · c
   )
-  ∧ (∀ c ∈ self · ∀ p ∈ parents_of(repo, c) · p ∈ self ⇒ sets.precedes(self, p, c))
 )
 
 section what_a_commit_changed

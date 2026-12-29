@@ -539,15 +539,13 @@ fn cut_as(tree: Part, settled: list[SettledTile], cuts: list[Cut], tiles: list[P
 fn unit_words(tile: PlanTile) → list[text] = each u ∈ tile.units · TreeKey.leaf { key = u }.word()
 fn words_of(tile: PlanTile) → list[text] = each part ∈ tile.parts · part.word()
 
-fn sizes(ask: PlanAsk, works: Works, stage: PlanStage) → map[text, NonNeg] ∈ map[
-  text,
-  NonNeg
-] where (
-  ∀ u ∈ units_of(works)
-  where u.stage = stage.key()
+fn sizes(ask: PlanAsk, works: Works, stage: PlanStage) → map[text, NonNeg] = (
+  each word ∈ (each u ∈ units_of(works) where u.stage = stage.key() · leaf_word(u))
   · (
-    lookup(self, TreeKey.leaf { key = u.unit }.word())
-    = measured_size(
+    word,
+    match (the u ∈ units_of(works) where u.stage = stage.key() ∧ leaf_word(u) = word)
+    | none → none
+    | @u → measured_size(
       flatten(each t ∈ settled_on(ask, stage) · t.measured),
       u.unit,
       works.inputs(u),
@@ -555,6 +553,7 @@ fn sizes(ask: PlanAsk, works: Works, stage: PlanStage) → map[text, NonNeg] ∈
     )
   )
 )
+fn leaf_word(u: LayerUnit) → text = TreeKey.leaf { key = u.unit }.word()
 fn layer_measure(u: LayerUnit) → NonNeg? ∈ NonNeg?
   via observed
 

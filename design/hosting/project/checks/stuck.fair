@@ -11,14 +11,8 @@ const stuck_floor: duration = 60s
 
 const step_slack: duration = 60s
 
-fn usual_time(passed: list[duration]) → duration? ∈ duration? where (
-  match self
-  | none → passed = []
-  | @u → (
-    u ∈ passed
-    ∧ 2 × (count t ∈ passed · t ≤ u) ≥ length(passed)
-    ∧ 2 × (count t ∈ passed · t ≥ u) ≥ length(passed)
-  )
+fn usual_time(passed: list[duration]) → duration? = (
+  min one ∈ passed where 2 × (count t ∈ passed · t ≤ one) ≥ length(passed) by one
 )
 
 fn passing_times(had: list[duration], took: duration, end: CheckEnd) → list[duration] = (

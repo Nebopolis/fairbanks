@@ -28,25 +28,17 @@ fn take_readings(
   head: ViewCommit,
   read: Reading,
   owes: bool
-) → Editing ∈ Editing where (
-  self.unfollowed()
-  ∧ read.commits ⊆ self.commits()
-  ∧ (
-    match self
-    | clean → false
-    | taken { @edit } → (
-      edit.head = head
-      ∧ read ∈ edit.readings
-      ∧ (
-        match was
-        | taken { edit = @held } when held.from = from ∨ owes → (
-          edit.from = held.from
-          ∧ (∀ r ∈ held.readings · r.commits ∩ read.commits = {} ⇒ r ∈ edit.readings)
-        )
-        | _ → edit.from = from ∧ edit.readings = { read }
-      )
-    )
-  )
+) → Editing = (
+  match was
+  | taken { edit = @held } when held.from = from ∨ owes → Editing.taken {
+    edit = Taken {
+      from = held.from,
+      head,
+      readings = (each r ∈ held.readings where r.commits ∩ read.commits = {} · r) ∪ { read },
+      followed = none
+    }
+  }
+  | _ → Editing.taken { edit = Taken { from, head, readings = { read }, followed = none } }
 )
 
 rule r_every_new_reading_is_followed must then (

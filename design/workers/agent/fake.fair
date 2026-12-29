@@ -157,10 +157,23 @@ fn asked(r: Record, ask: Ask, session: SessionId) → Record = Record {
     ask ≠ Ask.remove ∧ lookup(r.states, session) ≠ none ⇒ lookup(result.states, session) ≠ none
   )
 
-fn listing_of(r: Record) → set[Observed] ∈ set[Observed] where (
-  (each o ∈ self · o.id) = sets.keys(r.launched) ∩ sets.keys(r.states)
-  ∧ (∀ o ∈ self · lists_truly(r, o))
+fn listing_of(r: Record) → set[Observed] = sets.union_all(
+  each id ∈ sets.keys(r.launched)
+  · (
+    match (lookup(r.launched, id), lookup(r.states, id))
+    | (@placed, @state) when placed ≠ none ∧ state ≠ none → {
+      Observed {
+        id,
+        location = place_seen(placed, state),
+        state,
+        usage = lookup(r.usage, id),
+        limit = lookup(r.limits, id)
+      }
+    }
+    | _ → {}
+  )
 )
+  rule each_is_listed_truly must then ∀ o ∈ result · lists_truly(r, o)
 
 fn lists_truly(r: Record, o: Observed) → bool = (
   lookup(r.states, o.id) = o.state

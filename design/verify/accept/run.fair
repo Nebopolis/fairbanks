@@ -28,19 +28,18 @@ fn cargo_for(copy: Copy, lints: Lints, target: TestTarget) → Cargo = Cargo {
   )
 }
 
-fn rustflags(lints: Lints, env: list[(text, text)]) → text ∈ text where (
+fn rustflags(lints: Lints, env: list[(text, text)]) → text = (
   match (lints, inherited_flags(env))
-  | (Lints.as_written, @flags) → self = flags
-  | (Lints.capped, "") → self = "--cap-lints=allow"
-  | (Lints.capped, @flags) → (
-    ∃ gap ∈ text
-    · (
-      length(gap) = 1
-      ∧ (gap = " " ⇔ flags ≠ setting(env, "CARGO_ENCODED_RUSTFLAGS"))
-      ∧ self = flags ++ gap ++ "--cap-lints=allow"
-    )
-  )
+  | (Lints.as_written, @flags) → flags
+  | (Lints.capped, "") → "--cap-lints=allow"
+  | (Lints.capped, @flags) → flags ++ gap_after(flags, env) ++ "--cap-lints=allow"
 )
+
+fn gap_after(flags: text, env: list[(text, text)]) → text = (
+  match flags = setting(env, "CARGO_ENCODED_RUSTFLAGS") | true → unit_separator | false → " "
+)
+
+const unit_separator: text = ""
 
 fn inherited_flags(env: list[(text, text)]) → text = (
   match (setting(env, "CARGO_ENCODED_RUSTFLAGS"), setting(env, "RUSTFLAGS"))

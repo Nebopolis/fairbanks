@@ -205,6 +205,7 @@ fn padded(args: list[MadeType], arity: int) → list[MadeType] ∈ list[MadeType
   (arity ≤ length(args) ⇒ self = args)
   ∧ (arity > length(args) ⇒ length(self) = arity ∧ take(self, length(args)) = args)
 )
+  via met_by { answer = args ++ (each i ∈ length(args) + 1 .. arity by i · MadeType.nothing) }
 
 fn made_args(args: list[RustType], place: TypeAt) → list[MadeType]
   | [], _ → []

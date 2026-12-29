@@ -57,26 +57,21 @@ fn pages_placed(
   page: NodeKey,
   pages: set[(NodeKey, Cell)],
   headings: list[Cell]?
-) → Rows ∈ Rows where (
-  (∀ key ∈ TieKey · heading_at(key, page) = none ⇒ lookup(self, key) = lookup(rows, key))
-  ∧ (
-    pages_in(sets.keys(self), page)
-    = (each was ∈ pages · (was.0, heading_now(pages, headings, was.1)))
+) → Rows = (
+  each key ∈ (
+    (each key ∈ sets.keys(rows) where heading_at(key, page) = none · key)
+    ∪ (each was ∈ pages · page_key(was.0, page, heading_now(pages, headings, was.1)))
   )
-  ∧ (
-    ∀ key ∈ sets.keys(self)
-    · (
-      match heading_at(key, page)
-      | none → true
-      | (@node, @heading) → (
-        ∃ was ∈ pages
-        · (
-          was.0 = node
-          ∧ heading_now(pages, headings, was.1) = heading
-          ∧ lookup(self, key) = page_row(lookup(rows, page_key(node, page, was.1)))
-        )
-      )
+  · (
+    key,
+    match first(
+      each was ∈ pages
+      where page_key(was.0, page, heading_now(pages, headings, was.1)) = key
+      by was.1.text
+      · was
     )
+    | none → lookup(rows, key)
+    | (@node, @old) → page_row(lookup(rows, page_key(node, page, old)))
   )
 )
 

@@ -30,16 +30,12 @@ const extensions_read: set[text] = {
   "cts",
   "tsx"
 }
-fn extension_of(path: RepoPath) → text? ∈ text? where (
-  (self ≠ none ⇒ strings.ends_with(path.steps, "." ++ self))
-  ∧ (
-    ∀ ext ∈ extensions_read
-    · (
-      strings.ends_with(path.steps, "." ++ ext)
-      ∧ ¬ strings.ends_with(path.steps, "/." ++ ext)
-      ∧ path.steps ≠ "." ++ ext
-      ⇒ self = ext
-    )
+fn extension_of(path: RepoPath) → text? = (
+  the ext ∈ extensions_read
+  where (
+    strings.ends_with(path.steps, "." ++ ext)
+    ∧ ¬ strings.ends_with(path.steps, "/." ++ ext)
+    ∧ path.steps ≠ "." ++ ext
   )
 )
 fn format_of(path: RepoPath) → FileFormat = (
