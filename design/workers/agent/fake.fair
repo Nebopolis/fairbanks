@@ -1,5 +1,6 @@
 # fair
 use std.sets
+use std.strings
 use language.base { BranchName, ModelName, NonNeg, RepoDir }
 
 section a_runtime_for_tests_does_what_it_is_asked_and_records_it
@@ -198,6 +199,38 @@ fn next_id(r: Record) → SessionId ∈ SessionId where (
   ∧ self ∉ sets.keys(r.launched)
   ∧ (sets.keys(r.launched) = {} ⇒ self.text = "fake-1")
 )
+  via met_by { answer = SessionId { text = free_id("fake-1", ids_launched(r)) } }
+  via holds_by {
+    rules = {
+      free_id.is_an_id_where_its_base_is_a_word,
+      free_id.is_free,
+      free_id.goes_on_from_its_base,
+      free_id.is_its_base_where_none_is_taken,
+      is_made_word.is_an_id,
+      ids_launched.are_the_texts_of_the_launched
+    }
+  }
+fn ids_launched(r: Record) → set[text] = each id ∈ sets.keys(r.launched) · id.text
+  rule are_the_texts_of_the_launched must then (
+    (∀ id ∈ sets.keys(r.launched) · id.text ∈ result) ∧ (sets.keys(r.launched) = {} ⇒ result = {})
+  )
+fn free_id(base: text, taken: set[text]) → text = strings.free_name(base, "-", taken)
+  rule is_free must then result ∉ taken
+    via holds_by { rules = { strings.free_name.is_free } }
+  rule goes_on_from_its_base must then starts_with(result, base)
+    via holds_by { rules = { strings.free_name.is_its_base_or_goes_on_from_it } }
+  rule is_its_base_where_none_is_taken must when taken = {} then result = base
+    via holds_by { rules = { strings.free_name.is_its_base_where_that_is_free } }
+  rule is_an_id_where_its_base_is_a_word must when (
+    base ≠ "" ∧ strings.made_of(base, id_letters)
+  ) then is_made_word(result)
+    via holds_by {
+      rules = {
+        strings.free_name.holds_the_letters_of_its_parts,
+        strings.free_name.is_its_base_or_goes_on_from_it,
+        strings.made_of.more_letters_allow_it
+      }
+    }
 
 fn used(r: Record, session: SessionId) → Usage = (
   match lookup(r.usage, session) | none → Usage {} | @u → u

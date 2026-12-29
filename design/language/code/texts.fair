@@ -35,7 +35,14 @@ pub fn seeded(raw: text) → text = (
 section a_file_without_its_tests
 
 record ShippedPiece { text: text, in_test: bool }
-fn blanked(raw: text) → text ∈ text where strings.words(self) = [] ∧ lines(self) = lines(raw)
+fn blanked(raw: text) → text ∈ text where (
+  self = line_breaks_of(raw) ∨ (line_breaks_of(raw) = "" ∧ self = " ")
+)
+  via met_by { answer = line_breaks_of(raw) }
+fn line_breaks_of(raw: text) → text = strings.join(
+  each c ∈ strings.chars(raw) where c = "\n" · c,
+  ""
+)
 pub fn shipped_text(file: ReadFile) → text? = (
   match file.read
   | none → none

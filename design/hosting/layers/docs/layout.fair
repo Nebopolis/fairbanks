@@ -1,8 +1,8 @@
 # fair
 use std.observed
 use std.sets { distinct, keys, set_of, union_all }
-use std.strings { contains, trim_end }
-use hosting.layers { UnitKey, unit_key_of }
+use std.strings { contains, told_apart, trim_end }
+use hosting.layers { UnitKey, is_unit_key, unit_key_of }
 use language { DocDiagrams, DocItem }
 use language.base { Cell, NodeKey, RepoPath, is_valid_cell }
 
@@ -158,17 +158,72 @@ fn page_keys(pages: list[PlannedPage]) → map[text, UnitKey] ∈ map[text, Unit
   )
   ∧ (∀ p, q ∈ pages · p.file ≠ q.file ⇒ lookup(self, p.file) ≠ lookup(self, q.file))
 )
+  via met_by { answer = keys_of_their_own(pages) }
+  via holds_by { rules = { key_of_its_own.goes_on_from_the_key, key_of_its_own.is_no_other_s } }
+fn keys_of_their_own(pages: list[PlannedPage]) → map[text, UnitKey] = (
+  each file ∈ (each p ∈ set_of(pages) · p.file) · (file, key_of_its_own(page_unit_key(file), file))
+)
+  via holds_by { rules = { key_of_its_own.is_a_key_where_that_is } }
+fn key_of_its_own(key: text, name: text) → text = told_apart(key, "-", name)
+  rule is_a_key_where_that_is must when is_unit_key(key) then is_unit_key(result)
+    via holds_by {
+      rules = { told_apart.holds_no_letter_its_parts_do_not, told_apart.goes_on_from_its_base }
+    }
+  rule goes_on_from_the_key must then starts_with(result, key)
+    via holds_by { rules = { told_apart.goes_on_from_its_base } }
+  rule is_no_other_s must then (
+    ∀ other, named ∈ text · key_of_its_own(other, named) = result ⇒ named = name
+  )
+    via holds_by { rules = { told_apart.each_text_gives_its_own } }
 fn section_keys(sections: list[PlannedSection]) → map[text, UnitKey] ∈ map[text, UnitKey] where (
   (
     ∀ s ∈ sections
     · (
       match lookup(self, s.id)
       | none → false
-      | @key → starts_with(key, section_unit_key(set_of(s.items), s.id))
+      | @key → (
+        ∃ t ∈ sections · t.id = s.id ∧ starts_with(key, section_unit_key(set_of(t.items), t.id))
+      )
     )
   )
   ∧ (∀ s, t ∈ sections · s.id ≠ t.id ⇒ lookup(self, s.id) ≠ lookup(self, t.id))
 )
+  via met_by { answer = section_keys_of_their_own(sections) }
+  via holds_by {
+    rules = { key_among.goes_on_from_the_key_of_one_with_the_id, key_among.is_no_other_s }
+  }
+fn section_keys_of_their_own(sections: list[PlannedSection]) → map[text, UnitKey] = (
+  each id ∈ (each s ∈ set_of(sections) · s.id) · (id, key_among(sections, id))
+)
+fn key_among(sections: list[PlannedSection], id: text) → UnitKey = key_of_its_own(
+  key_of_section_with(sections, id),
+  id
+)
+  via holds_by {
+    rules = {
+      key_of_its_own.is_a_key_where_that_is,
+      key_of_its_own.goes_on_from_the_key,
+      key_of_its_own.is_no_other_s,
+      section_with.is_there_for_each_id
+    }
+  }
+  rule goes_on_from_the_key_of_one_with_the_id must when (∃ s ∈ sections · s.id = id) then (
+    ∃ t ∈ sections · t.id = id ∧ starts_with(result, section_unit_key(set_of(t.items), t.id))
+  )
+    via holds_by {
+      rules = { key_of_its_own.goes_on_from_the_key, section_with.is_there_for_each_id }
+    }
+  rule is_no_other_s must then ∀ other ∈ text · key_among(sections, other) = result ⇒ other = id
+    via holds_by { rules = { key_of_its_own.is_no_other_s } }
+fn key_of_section_with(sections: list[PlannedSection], id: text) → UnitKey = (
+  match section_with(sections, id) | none → "section" | @s → section_unit_key(set_of(s.items), s.id)
+)
+fn section_with(sections: list[PlannedSection], id: text) → PlannedSection? = first(
+  each s ∈ sections where s.id = id · s
+)
+  rule is_there_for_each_id must when (∃ s ∈ sections · s.id = id) then (
+    match result | none → false | @s → s ∈ sections ∧ s.id = id
+  )
 rule r_an_item_under_two_headings_gives_two_units must then (
   ∀ s, t ∈ PlannedSection
   · (
