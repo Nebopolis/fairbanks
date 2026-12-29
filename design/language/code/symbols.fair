@@ -75,9 +75,7 @@ fn symbol_steps(raw: text) → list[SymbolStep] ∈ list[SymbolStep] where (
 
 const word_chars: text = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
 
-fn is_plain_word(raw: text) → bool = (
-  raw ≠ "" ∧ (∀ c ∈ strings.chars(raw) · strings.contains(word_chars, c))
-)
+fn is_plain_word(raw: text) → bool = raw ≠ "" ∧ strings.made_of(raw, word_chars)
 fn is_plain_impl(raw: text) → bool = (
   match (starts_with(raw, "<"), split_once(strings.tail(raw, length(raw) - 1), " as "))
   | (true, (@ty, @tr)) → (

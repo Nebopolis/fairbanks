@@ -73,7 +73,7 @@ pub fn git_takes_branch(raw: text) → bool ∈ bool where (
   ∧ ((∃ sign ∈ no_branch_holds · contains(raw, sign)) ⇒ ¬ self)
   ∧ (
     raw ∉ { "", "HEAD" }
-    ∧ (∀ c ∈ strings.chars(raw) · contains(word_chars ++ "/", c))
+    ∧ strings.made_of(raw, word_chars ++ "/")
     ∧ ¬ (∃ start ∈ ["-", "/"] · starts_with(raw, start))
     ∧ ¬ strings.ends_with(raw, "/")
     ∧ ¬ contains(raw, "//")
@@ -82,7 +82,7 @@ pub fn git_takes_branch(raw: text) → bool ∈ bool where (
 )
   via fact { of = git, source = "git-check-ref-format(1)" }
 
-pub fn of_word_chars(raw: text) → bool = ∀ c ∈ strings.chars(raw) · contains(word_chars, c)
+pub fn of_word_chars(raw: text) → bool = strings.made_of(raw, word_chars)
 
 section lines_of_a_table
 

@@ -1,7 +1,7 @@
 # fair
 use language.base { NodeKey, NodePath, design_check_name, is_valid_cell }
 use hosting.layers { StageKey }
-use std.strings { chars, contains, ends_with, join }
+use std.strings { chars, contains, ends_with, join, made_of }
 
 section names
 
@@ -15,7 +15,7 @@ pub type CheckName = text where (
   ∧ self ≠ design_check_name
   ∧ ¬ contains(self, ":")
   ∧ ¬ ends_with(self, ".")
-  ∧ (∀ c ∈ chars(self) · contains(name_chars, c))
+  ∧ made_of(self, name_chars)
   ∧ (∀ c ∈ chars(never_first) · ¬ starts_with(self, c) ∧ ¬ contains(self, "." ++ c))
 )
 
@@ -36,7 +36,8 @@ pub fn check_read(raw: text) → CheckId?
   | @name when name ∈ CheckName → CheckId.declared { name }
   | _ → none
 
-fn drop_word(raw: text) → text ∈ text where starts_with(raw, run_word) ⇒ raw = run_word ++ self
+fn drop_word(raw: text) → text = match split_once(raw, run_word) | ("", @rest) → rest | _ → raw
+  rule what_follows_the_word_is_left must then starts_with(raw, run_word) ⇒ raw = run_word ++ result
 
 rule r_a_read_name_is_spelled_as_it_was_written must then (
   ∀ raw ∈ text · match check_read(raw) | none → true | @id → check_word(id) = trim(raw)

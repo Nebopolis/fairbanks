@@ -461,6 +461,14 @@ fn read_of(parts: TiedParts, asked: set[Tie]?) → Result[TiesAt, Failure] ∈ R
   )
 )
   via cost.uses { n = length(sets.keys(parts.table.entries)) + length(sets.keys(parts.nodes)) }
+  via met_by {
+    answer = (
+      match first(sets.listed(failures_of(parts, keys_asked(TiesAt { parts, asked }))))
+      | none → Result.ok { value = TiesAt { parts, asked } }
+      | @error → Result.err { error }
+    )
+  }
+  via holds_by { rules = { sets.listed.lists_each_of_them } }
 
 fn keys_asked(ties: TiesAt) → set[TieKey] = each row ∈ sets.set_of(rows_at(ties)) · row.row_tie.key
 

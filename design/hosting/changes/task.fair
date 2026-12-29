@@ -1,5 +1,6 @@
 # fair
 use std.observed { observed }
+use std.sets
 use hosting.layers { Direction, Index }
 use repository.project { ReadCommit }
 use language.base {
@@ -601,6 +602,34 @@ fn kept_over(
     )
   )
 )
+  via met_by {
+    answer = KeptOver {
+      tree = Tree {
+        ...landing,
+        files = (
+          each p ∈ sets.keys(landing.files) ∪ sets.keys(kept.files)
+          · (
+            p,
+            match (
+              p ∈ grant
+              ∧ lookup(kept.files, p) ≠ lookup(from.files, p)
+              ∧ lookup(landing.files, p) = lookup(from.files, p)
+            )
+            | true → lookup(kept.files, p)
+            | false → lookup(landing.files, p)
+          )
+        )
+      },
+      met = (
+        each p ∈ grant
+        where (
+          lookup(kept.files, p) ≠ lookup(from.files, p)
+          ∧ lookup(landing.files, p) ≠ lookup(from.files, p)
+        )
+        · p
+      )
+    }
+  }
 
 rule r_a_landed_file_outlives_a_workers_edit must then (
   ∀ from, kept, landing ∈ Tree

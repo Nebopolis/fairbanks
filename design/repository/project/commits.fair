@@ -337,6 +337,17 @@ fn landed_at(repo: Repository, at: CommitId) → Laid? ∈ Laid? where (
     ∧ (∃ view ∈ sets.values(repo.marks().landed) · split(repo.layout, view) = mark)
   )
 )
+  via met_by {
+    answer = (
+      match first(
+        each view ∈ sets.values(repo.marks().landed)
+        where (match split(repo.layout, view) | none → false | @laid → laid.design.id = at)
+        · view
+      )
+      | none → none
+      | @view → split(repo.layout, view)
+    )
+  }
 fn line_past(repo: Repository, laid: Laid) → list[Logged] = (
   match repo.layout
   | Layout.native → log_between(laid.code.id, repo.head.id)

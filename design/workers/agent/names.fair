@@ -48,10 +48,5 @@ fn hex_digits(n: NonNeg) → text ∈ text where (
 )
 
 fn is_hex(raw: text) → bool = (
-  raw = "0"
-  ∨ (
-    raw ≠ ""
-    ∧ ¬ starts_with(raw, "0")
-    ∧ (∀ c ∈ strings.chars(raw) · strings.contains("0123456789abcdef", c))
-  )
+  raw = "0" ∨ (raw ≠ "" ∧ ¬ starts_with(raw, "0") ∧ strings.made_of(raw, "0123456789abcdef"))
 )

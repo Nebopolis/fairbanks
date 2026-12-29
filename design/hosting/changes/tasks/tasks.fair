@@ -143,6 +143,19 @@ pub opaque record Plan {
       ∧ result.born = {}
       ∧ rereads_what_waits(self, result, tasks)
     )
+    via met_by {
+      answer = Growth {
+        wakes = one_for_each_writer(
+          on_tiles(self, written_by(self, own, paths), own.key),
+          own,
+          after,
+          queued(tasks)
+        )
+      }
+    }
+    via holds_by {
+      rules = { one_for_each_writer.wakes_each_pair, one_for_each_writer.tells_each_writer }
+    }
   pub op add_all_downstream_sibling_wakes(
     self,
     paths: list[RepoPath],
@@ -164,6 +177,20 @@ pub opaque record Plan {
         )
       )
     )
+    via met_by {
+      answer = (
+        match all_heard(self, own, paths, allowed)
+        | false → none
+        | true → Growth {
+          wakes = one_for_each(
+            each pair ∈ heard_on(self, own, paths) where pair.0 ∈ allowed · pair,
+            TaskWhy.found,
+            after
+          )
+        }
+      )
+    }
+    via holds_by { rules = { one_for_each.wakes_each_pair_after_the_task } }
   pub op add_downstream_sibling_wakes(
     self,
     paths: list[RepoPath],
@@ -174,6 +201,10 @@ pub opaque record Plan {
       wakes_alone(result)
       ∧ wakes_after(result.wakes, heard_on(self, own, paths), TaskWhy.found, after)
     )
+    via met_by {
+      answer = Growth { wakes = one_for_each(heard_on(self, own, paths), TaskWhy.found, after) }
+    }
+    via holds_by { rules = { one_for_each.wakes_each_pair_after_the_task } }
   pub op add_cross_kind_finding_wakes(
     self,
     paths: list[RepoPath],
@@ -194,6 +225,20 @@ pub opaque record Plan {
         )
       )
     )
+    via met_by {
+      answer = (
+        match all_of_another_kind(self, own, paths)
+        | false → none
+        | true → Growth {
+          wakes = one_for_each(
+            on_tiles(self, writers_of_another_kind(self, own, paths), none),
+            TaskWhy.found,
+            after
+          )
+        }
+      )
+    }
+    via holds_by { rules = { one_for_each.wakes_each_pair_after_the_task } }
   pub op add_stage_missing_coverage_wakes(
     self,
     stage: StageKey,
@@ -210,6 +255,16 @@ pub opaque record Plan {
         ∧ wakes_after(growth.wakes, covering(self, stage, cited, near), TaskWhy.found, after)
       )
     )
+    via met_by {
+      answer = (
+        match covering(self, stage, cited, near) = {}
+        | true → none
+        | false → Growth {
+          wakes = one_for_each(covering(self, stage, cited, near), TaskWhy.found, after)
+        }
+      )
+    }
+    via holds_by { rules = { one_for_each.wakes_each_pair_after_the_task } }
   pub op add_shape_wake(self, moved: LayerUnit, after: TaskId) → Growth? = (
     match moved ∈ self.held
     | true → none
@@ -238,6 +293,17 @@ pub opaque record Plan {
       ∧ result.born = {}
       ∧ (result.wakes ≠ {} ⇒ result.rereads = now)
     )
+    via met_by {
+      answer = Growth {
+        wakes = one_for_each(
+          on_tiles(self, moved_units(self, now) ∩ carried ∩ owing, none) ∖ queued(tasks),
+          TaskWhy.inputs_changed,
+          after
+        ),
+        rereads = now
+      }
+    }
+    via holds_by { rules = { one_for_each.wakes_each_pair_after_the_task } }
   pub op add_input_change_wakes(
     self,
     now: map[LayerUnit, WorkUnit],
@@ -255,6 +321,19 @@ pub opaque record Plan {
       ∧ (result.born ≠ {} ⇒ result.born_after = [after])
       ∧ (result.wakes ≠ {} ∨ result.born ≠ {} ⇒ result.rereads = now)
     )
+    via met_by {
+      answer = Growth {
+        wakes = one_for_each(
+          on_tiles(self, moved_units(self, now), none) ∖ queued_behind(tasks, after),
+          TaskWhy.inputs_changed,
+          after
+        ),
+        born = born_units(self, now),
+        born_after = [after],
+        rereads = now
+      }
+    }
+    via holds_by { rules = { one_for_each.wakes_each_pair_after_the_task } }
   pub op add_rereads(
     self,
     now: map[LayerUnit, WorkUnit],

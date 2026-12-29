@@ -23,6 +23,11 @@ fn wakes_after(out: set[Wake], pairs: set[(TileKey, UnitKey)], why: TaskWhy, aft
   ∧ (∀ w ∈ out · w.units ≠ [] ∧ w.why = why ∧ w.after = [after] ∧ w.ahead = none)
 )
 
+fn one_for_each(pairs: set[(TileKey, UnitKey)], why: TaskWhy, after: TaskId) → set[Wake] = (
+  each pair ∈ pairs · Wake { tile = pair.0, units = [pair.1], why, after = [after] }
+)
+  rule wakes_each_pair_after_the_task must then wakes_after(result, pairs, why, after)
+
 fn wakes_alone(g: Growth) = (
   g.born = {} ∧ g.rereads = {} ∧ g.evaluated = {} ∧ sets.keys(g.reads) = {}
 )
@@ -88,6 +93,41 @@ fn heard_on(p: Plan, own: PlanTile, paths: list[RepoPath]) → set[(TileKey, Uni
   own.key
 )
 
+fn one_for_each_writer(
+  pairs: set[(TileKey, UnitKey)],
+  own: PlanTile,
+  after: TaskId,
+  queued: set[(TileKey, UnitKey)]
+) → set[Wake] = (
+  each pair ∈ pairs
+  · Wake {
+    tile = pair.0,
+    units = [pair.1],
+    why = TaskWhy.found,
+    after = (
+      match pair.0.of.deliverable = own.key.of.deliverable ∧ pair ∉ queued
+      | true → [after]
+      | false → []
+    )
+  }
+)
+  rule wakes_each_pair must then woken_pairs(result) = pairs
+  rule tells_each_writer must then ∀ w ∈ result · tells_a_writer(w, own, after, queued)
+
+fn tells_a_writer(w: Wake, own: PlanTile, after: TaskId, queued: set[(TileKey, UnitKey)]) = (
+  length(w.units) = 1
+  ∧ w.why = TaskWhy.found
+  ∧ w.ahead = none
+  ∧ (
+    w.after
+    = (
+      match w.tile.of.deliverable = own.key.of.deliverable ∧ (∀ u ∈ w.units · (w.tile, u) ∉ queued)
+      | true → [after]
+      | false → []
+    )
+  )
+)
+
 fn finding_wakes(
   p: Plan,
   own: PlanTile,
@@ -97,22 +137,7 @@ fn finding_wakes(
   out: set[Wake]
 ) = (
   woken_pairs(out) = on_tiles(p, written_by(p, own, paths), own.key)
-  ∧ (
-    ∀ w ∈ out
-    · (
-      length(w.units) = 1
-      ∧ w.why = TaskWhy.found
-      ∧ w.ahead = none
-      ∧ (
-        w.after
-        = (
-          match w.tile.of.deliverable = own.key.of.deliverable ∧ woken_pairs({ w }) ∩ queued = {}
-          | true → [after]
-          | false → []
-        )
-      )
-    )
-  )
+  ∧ (∀ w ∈ out · tells_a_writer(w, own, after, queued))
 )
 
 rule r_a_finding_wakes_the_writer_after_the_task_that_told_it must then (
