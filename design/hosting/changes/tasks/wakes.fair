@@ -10,6 +10,10 @@ fn woken_pairs(wakes: set[Wake]) → set[(TileKey, UnitKey)] = sets.union_all(
   each w ∈ wakes · each u ∈ sets.set_of(w.units) · (w.tile, u)
 )
 
+fn on_other_tiles(pairs: set[(TileKey, UnitKey)], but: set[TileKey]) → set[(TileKey, UnitKey)] = (
+  each pair ∈ pairs where pair.0 ∉ but · pair
+)
+
 fn on_tiles(p: Plan, units: set[LayerUnit], but: TileKey?) → set[
   (TileKey, UnitKey)
 ] = sets.union_all(
@@ -264,6 +268,10 @@ fn reads_otherwise(was: WorkUnit?, now: WorkUnit?) = (
   match (was, now) | (@a, @b) when a ≠ none ∧ b ≠ none → a.also ≠ b.also | (_, _) → false
 )
 
+fn on_stages(units: set[LayerUnit], stages: set[StageKey]) → set[LayerUnit] = (
+  each u ∈ units where u.stage ∈ stages · u
+)
+
 fn born_units(p: Plan, now: map[LayerUnit, WorkUnit]) → set[LayerUnit] = (
   each u ∈ sets.keys(now) where u ∉ sets.keys(p.units) ∧ u ∉ p.held · u
 )
@@ -287,26 +295,53 @@ fn rereads_right(
   out.born = born
   ∧ (born ≠ {} ⇒ out.born_after = [after])
   ∧ woken_pairs(out.wakes) = on_tiles(p, gained ∪ owing, none)
-  ∧ (
-    ∀ w ∈ out.wakes
-    · (
-      w.units ≠ []
-      ∧ w.after = [after]
-      ∧ w.ahead = none
-      ∧ (
-        ∀ `unit` ∈ w.units
-        · (
-          w.why
-          = (
-            match LayerUnit { stage = w.tile.of, `unit` } ∈ gained
-            | true → why
-            | false → TaskWhy.unrealized
-          )
-        )
-      )
-    )
-  )
+  ∧ (∀ w ∈ out.wakes · says_its_reason(w, gained, why, after))
 )
+
+fn says_its_reason(w: Wake, gained: set[LayerUnit], why: TaskWhy, after: TaskId) = (
+  w.units ≠ []
+  ∧ w.after = [after]
+  ∧ w.ahead = none
+  ∧ (∀ `unit` ∈ w.units · w.why = reason_of(LayerUnit { stage = w.tile.of, `unit` }, gained, why))
+)
+
+fn reason_of(u: LayerUnit, gained: set[LayerUnit], why: TaskWhy) → TaskWhy = (
+  match u ∈ gained | true → why | false → TaskWhy.unrealized
+)
+
+fn one_for_each_reason(
+  pairs: set[(TileKey, UnitKey)],
+  gained: set[LayerUnit],
+  why: TaskWhy,
+  after: TaskId
+) → set[Wake] = (
+  each pair ∈ pairs
+  · Wake {
+    tile = pair.0,
+    units = [pair.1],
+    why = reason_of(LayerUnit { stage = pair.0.of, unit = pair.1 }, gained, why),
+    after = [after]
+  }
+)
+  rule wakes_each_pair must then woken_pairs(result) = pairs
+  rule gives_each_its_reason must then ∀ w ∈ result · says_its_reason(w, gained, why, after)
+
+fn rereads_asked(
+  p: Plan,
+  born: set[LayerUnit],
+  gained: set[LayerUnit],
+  owing: set[LayerUnit],
+  why: TaskWhy,
+  after: TaskId
+) → Growth = Growth {
+  wakes = one_for_each_reason(on_tiles(p, gained ∪ owing, none), gained, why, after),
+  born,
+  born_after = [after]
+}
+  rule wakes_each_for_its_reason must then rereads_right(p, result, born, gained, owing, why, after)
+    via holds_by {
+      rules = { one_for_each_reason.wakes_each_pair, one_for_each_reason.gives_each_its_reason }
+    }
 
 rule r_a_result_wakes_gained_and_owing_units_for_their_own_reason must then (
   rereads_right(small, both_woken, { n_unit }, { a_unit }, { c_unit }, TaskWhy.decided, b2.id)

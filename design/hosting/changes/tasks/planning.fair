@@ -14,7 +14,7 @@ use hosting.layers.propagate {
   units_of,
   upstream
 }
-use hosting.layers.tiles { Cut, Part }
+use hosting.layers.tiles { Cut, Part, Tile }
 
 section why_a_unit_is_stale
 
@@ -700,6 +700,21 @@ rule r_a_kept_size_was_measured_and_never_made_up must then (
     measured_at("a", 1)
   )
 )
+
+fn settled_tiles(p: Plan, last: list[SettledTile]) → list[SettledTile] = (
+  outliving(p, last) ++ (each tile ∈ p.tiles where tile.units ≠ [] · settled_now(tile))
+)
+  rule are_what_the_plan_settles must then settles(p, last, result)
+    via holds_by { rules = { settled_now.is_settled_from_its_tile } }
+fn settled_now(tile: PlanTile) → SettledTile = SettledTile {
+  key = tile.key,
+  stage = tile.stage.key(),
+  tile = Tile.under(Part.leaf(tile.key.word(), 0).root(), words_of(tile)),
+  measured = []
+}
+  rule is_settled_from_its_tile must then (
+    ∀ last ∈ list[SettledTile] · settled_from(tile, last, result)
+  )
 
 fn outliving(p: Plan, last: list[SettledTile]) → list[SettledTile] = (
   each t ∈ last
