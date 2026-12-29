@@ -79,6 +79,15 @@ pub enum ShowOf = rows | event { id: EventId } | change { id: ChangeId } | worke
     (∀ s ∈ ShowOf · self = Result.ok { value = s } ⇔ raw = s.word())
     ∧ (∀ e ∈ Error · self = Result.err { error = e } ⇒ e.failure() = Failure.invalid)
   )
+    via met_by {
+      answer = (
+        match (the s ∈ ShowOf where s.word() = raw)
+        | none → Result.err {
+          error = Error.invalid { unread = Unread.protocol_version { found = none, expected = 1 } }
+        }
+        | @value → Result.ok { value }
+      )
+    }
 
 pub enum SlotKind = task | reader | reviewer
   via wire { case = snake }

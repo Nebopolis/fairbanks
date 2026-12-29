@@ -263,25 +263,23 @@ fn given_a_path(d: Dependency, depends: list[Dependency], deps: map[CrateName, R
 )
 fn missing_dependencies(depends: list[Dependency], deps: map[CrateName, RepoDir]) → list[
   Dependency
-] ∈ list[Dependency] where (
-  (
-    ∀ d ∈ self
-    · (
-      d.table = DependencyTable.dependencies
-      ∧ d.target = none
-      ∧ d.path = lookup(deps, d.package)
-      ∧ d.path ≠ none
-      ∧ ¬ taken_from_a_path(depends, d.package)
-    )
-  )
-  ∧ (
-    ∀ krate ∈ sets.keys(deps) · taken_from_a_path(depends, krate) ∨ (∃ d ∈ self · d.package = krate)
-  )
-  ∧ sets.distinct(each d ∈ self · d.package)
-  ∧ (
-    ∀ d ∈ self
-    · ∀ old ∈ depends · given_a_path(old, depends, deps) ∧ old.package = d.package ⇒ d.key = old.key
-  )
+] = (
+  each krate ∈ sets.keys(deps)
+  where ¬ taken_from_a_path(depends, krate)
+  by krate.rust
+  · Dependency {
+    table = DependencyTable.dependencies,
+    target = none,
+    key = (
+      match first(
+        each old ∈ depends where old.package = krate ∧ given_a_path(old, depends, deps) · old.key
+      )
+      | none → krate.rust
+      | @key → key
+    ),
+    package = krate,
+    path = lookup(deps, krate)
+  }
 )
 fn taken_from_a_path(depends: list[Dependency], krate: CrateName) → bool = (
   ∃ d ∈ depends · d.package = krate ∧ d.path ≠ none

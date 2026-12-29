@@ -83,10 +83,12 @@ record EntryKey { origin: Origin, id: OwedId }
 
 enum Entry = plan { ask: Ask } | read_pass
 
+fn place_of(origin: Origin) → NonNeg = (
+  match index(planned_first, origin) | none → length(planned_first) | @i → i
+)
+
 fn comes_before(a: EntryKey, b: EntryKey) = (
-  match (index(planned_first, a.origin), index(planned_first, b.origin))
-  | (@i, @j) when i ≠ none ∧ j ≠ none → i < j ∨ (i = j ∧ a.id < b.id)
-  | _ → false
+  place_of(a.origin) < place_of(b.origin) ∨ (place_of(a.origin) = place_of(b.origin) ∧ a.id < b.id)
 )
 
 record Owed {
@@ -96,7 +98,7 @@ record Owed {
   designs: list[DesignRun],
   designs_left: map[NodeKey, ShortHash]
 } where ∀ k ∈ sets.keys(entries) · k.id ≤ last
-  op next(self) → EntryKey?
+  op next(self) → EntryKey? = min k ∈ sets.keys(self.entries) by place_of(k.origin) by k.id
     rule r_the_first_ask_is_planned must then (
       match result
       | none → sets.keys(self.entries) = {}

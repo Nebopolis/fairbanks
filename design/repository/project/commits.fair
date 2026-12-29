@@ -1,5 +1,6 @@
 # fair
 use std.git { git }
+use std.graph
 use std.observed { fact, observed }
 use std.sets
 use language.base { BlobId, CommitId, CommitOrigin, RepoPath, TreeId }
@@ -388,21 +389,16 @@ pub enum Reversed =
   | conflicts { commit: OnLine, paths: set[RepoPath] }
   | gone { commit: OnLine }
 fn snapshot_of(commit: CommitId) → Snapshot = snapshot_at(tree_at(commit))
-fn newest_first(commits: list[OnLine]) → list[OnLine] ∈ list[OnLine] where (
-  sets.set_of(self) = sets.set_of(commits)
-  ∧ (
-    ∀ late ∈ 0 .. length(self) - 1
-    · (
-      ∀ early ∈ 0 .. late - 1
-      · (
-        match (nth(self, early), nth(self, late))
-        | (@new, @old) when new ≠ none ∧ old ≠ none ∧ id_of(new) ≠ id_of(old) → ¬ reaches(
-          id_of(old),
-          id_of(new)
-        )
-        | _ → true
-      )
-    )
+fn newest_first(commits: list[OnLine]) → list[OnLine] = graph.topo_order(
+  newer_ones(commits),
+  commits
+)
+fn newer_ones(commits: list[OnLine]) → set[graph.edge[OnLine]] = sets.union_all(
+  each old ∈ sets.set_of(commits)
+  · (
+    each new ∈ sets.set_of(commits)
+    where id_of(new) ≠ id_of(old) ∧ reaches(id_of(new), id_of(old))
+    · graph.edge { from = old, to = new }
   )
 )
 fn taken_back(commits: list[OnLine], files: Snapshot) → Reversed

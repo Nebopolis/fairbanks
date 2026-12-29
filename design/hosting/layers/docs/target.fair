@@ -78,6 +78,7 @@ record DocTarget { key: NodeKey, output: DocOutput, config: DocConfig } where (
     )
   )
     rule a_planned_file_is_the_deliverables_own must then result ≠ none ⇒ self.owns_markdown(result)
+      via holds_by { rules = { joined.what_it_holds_is_the_rest } }
   op owns_markdown(self, path: RepoPath) → bool = (
     match self.output
     | DocOutput.file { path = @own } → path = own
@@ -95,13 +96,10 @@ fn is_markdown(p: text) → bool = (
   ∧ ¬ ends_with(lower(p), "/." ++ markdown_extension)
 )
 
-fn joined(dir: RepoDir, rel: RepoPath) → RepoPath ∈ RepoPath where (
-  self = dir.join(rel) ∧ held(dir, self) = rel
-)
-fn held(dir: RepoDir, path: RepoPath) → RepoPath? ∈ RepoPath? where (
-  match self | none → dir.steps ≠ none | @rel → path = dir.join(rel)
-)
-  via observed.observed
+fn joined(dir: RepoDir, rel: RepoPath) → RepoPath = dir.join(rel)
+  rule what_it_holds_is_the_rest must then held(dir, result) = rel
+fn held(dir: RepoDir, path: RepoPath) → RepoPath? = the rel ∈ RepoPath where dir.join(rel) = path
+  rule what_is_held_joins_back must when result ≠ none then dir.join(result) = path
 
 record kept_at { key: text }
 const plan_path: template[kept_at] = ".fair/docs/{key}/doc_map/plan.json"

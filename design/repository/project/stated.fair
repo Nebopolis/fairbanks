@@ -38,25 +38,26 @@ pub record Departures { list: list[Departure] = [], unfinished: bool = false }
       ∧ (result.is_empty() ⇔ self.is_empty() ∧ other.is_empty())
     )
 
-pub fn bound[C, W](reading: Given[C], commits: map[C, W]) → Given[W]? ∈ Given[W]? where (
-  match self
-  | none → ¬ (sets.keys(reading.origins) ⊆ sets.keys(commits))
-  | @as_bound → (
-    as_bound.intent = reading.intent
-    ∧ as_bound.kinds = reading.kinds
-    ∧ as_bound.polish = reading.polish
-    ∧ as_bound.parts = reading.parts
-    ∧ (
-      ∀ commit ∈ sets.keys(reading.origins)
+pub fn bound[C, W](reading: Given[C], commits: map[C, W]) → Given[W]? = (
+  match sets.keys(reading.origins) ⊆ sets.keys(commits)
+  | false → none
+  | true → Given {
+    intent = reading.intent,
+    kinds = reading.kinds,
+    polish = reading.polish,
+    parts = reading.parts,
+    origins = (
+      each to ∈ sets.set_of(sets.values(commits))
       · (
-        ∃ same ∈ sets.keys(reading.origins)
-        · (
-          lookup(commits, same) = lookup(commits, commit)
-          ∧ lookup(as_bound.origins, lookup(commits, commit)) = lookup(reading.origins, same)
+        to,
+        match first(
+          each c ∈ sets.listed(sets.keys(reading.origins)) where lookup(commits, c) = to · c
         )
+        | none → none
+        | @c → lookup(reading.origins, c)
       )
     )
-  )
+  }
 )
 
 section a_finding_a_worker_reports

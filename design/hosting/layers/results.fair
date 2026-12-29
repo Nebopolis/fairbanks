@@ -399,26 +399,18 @@ fn refused_among(ties: list[StatedTie], adding: bool, task: RowsRead) → list[R
   each tie ∈ ties · match row_refused(tie, adding, task) | none → [] | @why → [why]
 )
 
-fn read_rows(ties: StatedTies, task: RowsRead) → list[StatedRow]
-  rule read_rows_reads_each_once_in_place must when refusals(ties, task) = [] then (
-    length(result) = length(ties.add) + length(ties.remove)
-    ∧ (
-      ∀ i ∈ 0 .. length(result) - 1
-      · (
-        match nth(result, i)
-        | none → false
-        | @row → (
-          row.at = i
-          ∧ row.removes = (i ≥ length(ties.add))
-          ∧ (
-            match nth(ties.add ++ ties.remove, i)
-            | none → false
-            | @tie → stated_tie(tie, ¬ row.removes, task) = row.tie
-          )
-        )
-      )
-    )
+fn read_rows(ties: StatedTies, task: RowsRead) → list[StatedRow] = flatten(
+  each at ∈ 0 .. length(ties.add) + length(ties.remove) - 1 by at · row_at(ties, at, task)
+)
+fn row_at(ties: StatedTies, at: NonNeg, task: RowsRead) → list[StatedRow] = (
+  match nth(ties.add ++ ties.remove, at)
+  | none → []
+  | @tie → (
+    match stated_tie(tie, at < length(ties.add), task)
+    | none → []
+    | @read → [StatedRow { tie = read, removes = at ≥ length(ties.add), at }]
   )
+)
 
 section a_result_judged
 
@@ -430,14 +422,15 @@ pub opaque record Offered {
 
 pub record Accepted { wrote: Judged, asked: list[StatedRow], judged: bool }
 
-fn rows_left(ties: StatedTies, refused: set[NonNeg]) → StatedTies ∈ StatedTies where (
-  self.remove = ties.remove
-  ∧ length(self.add) = (count i ∈ 0 .. length(ties.add) - 1 · i ∉ refused)
-  ∧ (
-    ∀ i ∈ 0 .. length(ties.add) - 1
-    · match nth(ties.add, i) | none → false | @tie → i ∈ refused ∨ tie ∈ self.add
+fn rows_left(ties: StatedTies, refused: set[NonNeg]) → StatedTies = StatedTies {
+  remove = ties.remove,
+  add = flatten(
+    each i ∈ 0 .. length(ties.add) - 1
+    where i ∉ refused
+    by i
+    · match nth(ties.add, i) | none → [] | @tie → [tie]
   )
-)
+}
 
 fn after_taking(wrote: Judged, asked: list[StatedRow]) → Judged ∈ Judged where (
   take(self.refused, length(wrote.refused)) = wrote.refused

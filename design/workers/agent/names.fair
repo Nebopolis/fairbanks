@@ -24,6 +24,13 @@ pub opaque record SessionName { branch: BranchName } where is_id_text(branch.nam
   pub op from_word(word: NameWord) → SessionName ∈ SessionName where (
     is_name_text(word.word) ⇒ self.branch.name = word.word
   )
+    via met_by {
+      answer = SessionName {
+        branch = BranchName {
+          name = match is_name_text(word.word) | true → word.word | false → "s"
+        }
+      }
+    }
   pub op as_branch(self) → BranchName = self.branch
 
 section how_each_is_spelled

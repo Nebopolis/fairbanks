@@ -257,7 +257,7 @@ fn grant_of_a_rework(own: set[RepoPath], of_others: set[RepoPath]) → list[Repo
   RepoEntry
 ] where (
   (∀ file ∈ own ∪ { id_table } · covered(self, file))
-  ∧ (∀ other ∈ of_others · ¬ covered(self, other))
+  ∧ (∀ other ∈ of_others ∖ (own ∪ { id_table }) · ¬ covered(self, other))
 )
 
 fn words_of_a_rework(own: set[RepoPath]) → LayerWords ∈ LayerWords
