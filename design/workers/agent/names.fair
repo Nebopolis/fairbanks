@@ -49,11 +49,51 @@ fn is_name_text(raw: text) → bool = reads_as_id(raw) ∧ git.takes_branch(raw)
 
 fn holds_control(raw: text) → bool ∈ bool where of_word_chars(raw) ⇒ ¬ self
 
-fn step_path(name: SessionName) → path ∈ path where path_text(self) = name.word() ∧ plain(self)
+fn step_path(name: SessionName) → path = one_step(folder_name(name))
+  rule is_the_name_as_one_step must then plain(result)
+    via holds_by {
+      rules = {
+        one_step.is_plain_for_a_branch_with_no_slash,
+        folder_name.is_a_branch_with_no_slash
+      }
+    }
+  rule reads_as_the_name must then path_text(result) = name.word()
 
-fn hex_digits(n: NonNeg) → text ∈ text where (
-  is_hex(self) ∧ (∀ other ∈ NonNeg · other ≠ n ⇒ hex_digits(other) ≠ self)
-)
+fn folder_name(name: SessionName) → text = name.word()
+  rule is_a_branch_with_no_slash must then (
+    git.takes_branch(result) ∧ ¬ strings.contains(result, "/")
+  )
+
+fn one_step(name: text) → path = strings.path_of(name)
+  rule is_plain_for_a_branch_with_no_slash must when (
+    git.takes_branch(name) ∧ ¬ strings.contains(name, "/")
+  ) then plain(result)
+    via holds_by {
+      rules = { strings.path_of.is_plain_where_it_is_one_step, git.takes_branch.a_name_it_refuses }
+    }
+
+const id_letters: text = "abcdefghijklmnopqrstuvwxyz0123456789-"
+fn is_made_word(raw: text) → bool = raw ≠ "" ∧ strings.made_of(raw, id_letters)
+  rule is_an_id must when result then is_id_text(raw)
+    via holds_by {
+      rules = {
+        strings.made_of.a_mark_of_none_is_not_in_it,
+        strings.made_of.is_one_word_where_the_letters_are
+      }
+    }
+
+fn numbered_id(kind: text, n: NonNeg) → text = strings.hex_numbered(kind, "-", n)
+  rule is_an_id_where_its_kind_is_a_word must when strings.made_of(
+    kind,
+    id_letters
+  ) then is_made_word(result)
+    via holds_by {
+      rules = {
+        strings.hex_numbered.holds_the_letters_of_its_parts,
+        strings.hex_numbered.is_never_empty,
+        strings.made_of.more_letters_allow_it
+      }
+    }
 
 fn is_hex(raw: text) → bool = (
   raw = "0" ∨ (raw ≠ "" ∧ ¬ starts_with(raw, "0") ∧ strings.made_of(raw, "0123456789abcdef"))

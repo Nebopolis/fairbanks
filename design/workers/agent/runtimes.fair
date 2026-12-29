@@ -46,9 +46,8 @@ enum Processless = serving | external
 
 pub fn serving_session → SessionId = SessionId { text = "serving-0" }
 
-pub fn external_session(seq: NonNeg) → SessionId ∈ SessionId where (
-  self.text = "ext-" ++ hex_digits(seq)
-)
+pub fn external_session(seq: NonNeg) → SessionId = SessionId { text = numbered_id("ext", seq) }
+  via holds_by { rules = { numbered_id.is_an_id_where_its_kind_is_a_word, is_made_word.is_an_id } }
 
 section a_worker_named_by_its_environment
 

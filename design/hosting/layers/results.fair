@@ -247,7 +247,15 @@ fn stated_target(tie: StatedTie, task: RowsRead) → (NodeKey, Place?)? = (
   )
 )
 
-fn test_in_another_crate(role: text, place: Cell, task: RowsRead) → FileAt?
+fn test_in_another_crate(role: text, place: Cell, task: RowsRead) → FileAt? = (
+  match (role, deepest_folder_with(place, task))
+  | ("tests", @d) when d ≠ none → (
+    match path_below(folder_text(d), place.text)
+    | none → none
+    | @inside → FileAt { deliverable = d.key, path = InDeliverable { path = inside } }
+  )
+  | _ → none
+)
   rule test_in_another_crate_is_the_deepest_code_folder must then (
     match result
     | none → role ≠ "tests" ∨ ¬ (∃ d ∈ task.design.deliverables · holds_place(d, place, task))
@@ -267,15 +275,49 @@ fn test_in_another_crate(role: text, place: Cell, task: RowsRead) → FileAt?
       )
     )
   )
+    via holds_by {
+      rules = {
+        deepest_folder_with.is_none_only_where_no_folder_holds_it,
+        deepest_folder_with.is_the_deepest_that_holds_it,
+        path_below.is_what_follows_the_folder
+      }
+    }
+
+fn deepest_folder_with(place: Cell, task: RowsRead) → language.Deliverable? = (
+  max d ∈ task.design.deliverables where holds_place(d, place, task) by length(folder_text(d))
+)
+  rule is_none_only_where_no_folder_holds_it must then (
+    result = none ⇔ ¬ (∃ d ∈ task.design.deliverables · holds_place(d, place, task))
+  )
+  rule is_the_deepest_that_holds_it must then (
+    match result
+    | none → true
+    | @d → (
+      d ∈ task.design.deliverables
+      ∧ holds_place(d, place, task)
+      ∧ (
+        ∀ other ∈ task.design.deliverables
+        · holds_place(other, place, task) ⇒ length(folder_text(other)) ≤ length(folder_text(d))
+      )
+    )
+  )
 
 fn holds_place(d: language.Deliverable, place: Cell, task: RowsRead) → bool = (
   d.kind = "code"
   ∧ d.key ≠ task.deliverable
   ∧ d.entry is dir
-  ∧ is_plain_steps(place.text)
-  ∧ lies_in(folder_text(d), place.text)
-  ∧ folder_text(d) ≠ place.text
+  ∧ path_below(folder_text(d), place.text) ≠ none
 )
+fn path_below(folder: text, at: text) → RepoPath? = (
+  match strings.after_start(at, placed(folder, ""))
+  | none → none
+  | @rest when is_plain_steps(rest) → RepoPath { steps = rest }
+  | _ → none
+)
+  rule is_what_follows_the_folder must then (
+    match result | none → true | @inside → at = placed(folder, inside.steps)
+  )
+    via holds_by { rules = { strings.after_start.is_what_follows_it } }
 fn folder_text(d: language.Deliverable) → text = (
   match d.entry | language.base.RepoEntry.dir { @dir } → dir_text(dir) | _ → ""
 )

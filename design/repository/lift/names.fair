@@ -9,11 +9,8 @@ section names_a_folder_leaves_free
 const letters: text = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 fn is_word(raw: text) → bool = (
-  match strings.chars(raw)
-  | [] → false
-  | [@head, ...@rest] → (
-    strings.contains(letters, head) ∧ (∀ c ∈ rest · strings.contains(letters ++ "0123456789_", c))
-  )
+  strings.made_of(raw, letters ++ "0123456789_")
+  ∧ (∃ head ∈ strings.chars(letters) · starts_with(raw, head))
 )
 
 fn word(raw: text) → Name? = (
