@@ -2,7 +2,7 @@
 use std.sets
 use std.store
 use std.strings
-use language.base { Cell, ConflictMarker, is_hex, NodeKey }
+use language.base { Cell, ConflictMarker, is_hex, is_node_key, NodeKey }
 
 section lines_of_cells
 
@@ -71,6 +71,13 @@ fn link_cells(key: TieKey) → list[text] = [
   role_word(key.role)
 ]
   rule each_link_has_its_own must then ∀ other ∈ TieKey · link_cells(other) = result ⇒ other = key
+    via holds_by {
+      rules = {
+        is_node_key.has_eight_letters,
+        is_a_tie.a_heading_is_a_pages_alone,
+        cell_word.each_cell_has_its_own
+      }
+    }
 
 fn said_cells(said: Said, stamp: Stamp?) → list[text] = (
   [recorder_word(said.by)]
@@ -127,6 +134,7 @@ fn seven_cells(cells: list[text]) → list[text]
 rule r_two_links_are_written_apart must then (
   ∀ one, other ∈ TieKey · link_cells(one) = link_cells(other) ⇒ one = other
 )
+  via holds_by { rules = { link_cells.each_link_has_its_own } }
 
 rule r_two_looks_are_written_apart must then (
   ∀ one, other ∈ Stamp? · stamp_word(one) = stamp_word(other) ⇒ one = other
@@ -170,6 +178,13 @@ rule r_two_keys_have_an_order must then (
     ⇒ one = other
   )
 )
+  via holds_by {
+    rules = {
+      is_node_key.has_eight_letters,
+      is_a_tie.a_heading_is_a_pages_alone,
+      cell_word.each_cell_has_its_own
+    }
+  }
 
 fn key_lt(left: TieKey, right: TieKey) → bool = (
   left ≠ right ∧ first(in_key_order({ left, right })) = left

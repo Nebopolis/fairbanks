@@ -250,7 +250,7 @@ fn moved_by(repo: Repo, base: TreeId, side: TreeId, path: RepoPath) → bool = (
   · (
     match rename_of(c)
     | none → false
-    | @rename → path ∈ change_paths(c) ∨ dir_holds(path_dir(rename.from), path)
+    | @rename → path ∈ change_paths(c) ∨ dir_holds(rename.from.dir(), path)
   )
 )
 

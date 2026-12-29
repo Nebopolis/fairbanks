@@ -1,41 +1,65 @@
 # fair
 use std.git
-use std.strings { carriage_return, chars, contains, ends_with, made_of }
+use std.strings { carriage_return, chars, contains, cut_at, joined, listing, made_of, split_last }
 use std.tables
 
 section where_a_file_is
 
-pub fn is_plain_steps(raw: text) → bool = (
-  length(raw) > 0
-  ∧ ¬ starts_with(raw, "/")
-  ∧ ¬ ends_with(raw, "/")
-  ∧ ¬ contains(raw, "//")
-  ∧ ¬ contains(raw, "\n")
-  ∧ ¬ contains(raw, "\t")
-  ∧ ¬ contains(raw, carriage_return)
-  ∧ raw ≠ "."
-  ∧ raw ≠ ".."
-  ∧ ¬ starts_with(raw, "./")
-  ∧ ¬ starts_with(raw, "../")
-  ∧ ¬ ends_with(raw, "/.")
-  ∧ ¬ ends_with(raw, "/..")
-  ∧ ¬ contains(raw, "/./")
-  ∧ ¬ contains(raw, "/../")
-)
+pub fn is_plain_step(step: text) → bool = step ∉ { "", ".", ".." } ∧ tables.is_cell(step)
+pub fn is_plain_steps(raw: text) → bool = ∀ step ∈ cut_at(raw, "/") · is_plain_step(step)
   rule is_a_cell must when result then tables.is_cell(raw)
+    via holds_by { rules = { cut_at.keeps_each_other_letter } }
+  rule is_not_the_top must when result then raw ≠ "."
+    via holds_by { rules = { cut_at.is_all_of_it_where_there_is_no_mark } }
 pub type PlainSteps = text where is_plain_steps(self)
+
+fn one_below_another(dir: text, path: text) → text = joined(dir, "/", path)
+  rule is_plain_where_both_are must when (
+    is_plain_steps(dir) ∧ is_plain_steps(path)
+  ) then is_plain_steps(result)
+    via holds_by { rules = { joined.cuts_as_its_parts_do, cut_at.leaves_the_mark_in_no_part } }
+pub fn steps_below(dir: PlainSteps, path: PlainSteps) → PlainSteps = one_below_another(dir, path)
+  via holds_by { rules = { one_below_another.is_plain_where_both_are } }
+fn steps_above(path: text) → text? = match split_last(path, "/") | none → none | (@dir, _) → dir
+  rule are_plain_where_the_path_is must when is_plain_steps(path) then (
+    match result | none → true | @dir → is_plain_steps(dir)
+  )
+    via holds_by {
+      rules = {
+        split_last.parts_the_whole_text,
+        joined.cuts_as_its_parts_do,
+        cut_at.leaves_the_mark_in_no_part
+      }
+    }
+fn is_one_step(raw: text) → bool = is_plain_step(raw) ∧ ¬ contains(raw, "/")
+  rule is_so_of_a_name must when is_name(raw) then result
+    via holds_by {
+      rules = {
+        is_name.is_a_cell,
+        is_name.holds_no_slash,
+        is_name.holds_no_dot,
+        is_name.holds_something
+      }
+    }
+fn steps_listed(steps: list[text]) → text = listing(steps, "/")
+  rule are_plain_where_each_is must when (
+    steps ≠ [] ∧ (∀ step ∈ steps · is_one_step(step))
+  ) then is_plain_steps(result)
+    via holds_by { rules = { listing.cuts_back_into_its_parts } }
+
 pub record RepoPath { steps: PlainSteps }
+  pub op dir(self) → RepoDir = (
+    match steps_above(self.steps) | none → RepoDir { steps = none, depth = 0 } | @dir → dir_at(dir)
+  )
+    via holds_by { rules = { steps_above.are_plain_where_the_path_is } }
 pub record RepoDir { steps: PlainSteps?, depth: NonNeg } where (
   match steps | none → depth = 0 | @s → depth = 1 + length(slashes_in(s))
 )
   pub op join(self, path: RepoPath) → RepoPath = (
-    match self.steps | none → path | @steps → RepoPath { steps = steps ++ "/" ++ path.steps }
+    match self.steps | none → path | @steps → RepoPath { steps = steps_below(steps, path.steps) }
   )
-  pub op named(raw: text) → RepoDir? = (
-    match is_plain_steps(raw)
-    | true → RepoDir { steps = raw, depth = 1 + length(slashes_in(raw)) }
-    | false → none
-  )
+  pub op named(raw: text) → RepoDir? = match is_plain_steps(raw) | true → dir_at(raw) | false → none
+fn dir_at(steps: PlainSteps) → RepoDir = RepoDir { steps, depth = 1 + length(slashes_in(steps)) }
 fn slashes_in(steps: text) → list[text] = each c ∈ chars(steps) where c = "/" · c
 pub enum RepoEntry = file { path: RepoPath } | dir { dir: RepoDir }
 pub record DirName { name: text }
@@ -91,8 +115,35 @@ pub enum ConflictMarker = ours | base | theirs | end
 
 section what_a_design_file_holds
 
-pub record DesignPath { path: RepoPath }
-pub record FolderPath { steps: list[text] }
+pub record DesignPath { folder: FolderPath, stem: Name }
+  pub op path(self) → RepoPath = RepoPath {
+    steps = steps_listed(self.folder.steps ++ [design_file_name(self.stem.text)])
+  }
+    via holds_by {
+      rules = {
+        steps_listed.are_plain_where_each_is,
+        is_one_step.is_so_of_a_name,
+        design_file_name.is_one_step_of_a_path
+      }
+    }
+fn design_file_name(stem: NameText) → text = joined(stem, ".", "fair")
+  rule is_one_step_of_a_path must then is_one_step(result)
+    via holds_by {
+      rules = {
+        joined.holds_no_letter_its_parts_do_not,
+        joined.is_its_parts_in_a_row,
+        is_name.is_a_cell,
+        is_name.holds_no_slash,
+        is_name.holds_no_dot,
+        is_name.holds_something
+      }
+    }
+pub record FolderPath { steps: list[NameText] }
+  pub op name(self) → Name = (
+    match nth(self.steps, length(self.steps) - 1)
+    | none → Name { text = "design" }
+    | @own → Name { text = own }
+  )
 pub record NodePath { steps: list[text] }
 pub enum TextFile = fair { path: DesignPath } | ids
 pub enum DesignFile = text_file { file: TextFile } | ties | settings

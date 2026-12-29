@@ -1,32 +1,38 @@
 # fair
 use std.sets
 use std.strings
-use language.base { FolderPath, Name, NodePath }
+use language.base { FolderPath, Name, NodePath, is_name, name_chars }
 use language.code { CodeIdent, CodePath }
 
 section names_a_folder_leaves_free
 
-const letters: text = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-
-fn is_word(raw: text) → bool = (
-  strings.made_of(raw, letters ++ "0123456789_")
-  ∧ (∃ head ∈ strings.chars(letters) · starts_with(raw, head))
-)
-
 fn word(raw: text) → Name? = (
-  match (starts_with(raw, "_"), is_word(raw), is_word("n" ++ raw))
+  match (starts_with(raw, "_"), is_name(raw), is_name("n" ++ raw))
   | (true, _, true) → Name { text = "n" ++ raw }
   | (false, true, _) → Name { text = raw }
   | _ → none
 )
 
-fn numbered(taken: set[Name], last: Name) → Name = Name {
-  text = strings.numbered(
-    last.text,
-    "_",
-    sets.least_free(strings.numbers_in(last.text, "_", each n ∈ taken · n.text), 2)
+fn numbered_text(base: text, n: int) → text = strings.numbered(base, "_", n)
+  rule is_of_the_letters_of_a_name must when is_name(base) ∧ n ≥ 0 then strings.made_of(
+    result,
+    name_chars
   )
+    via holds_by { rules = { strings.numbered.holds_the_letters_of_its_parts } }
+  rule opens_as_its_base must when is_name(base) then (
+    strings.head(result, 1) = strings.head(base, 1)
+  )
+    via holds_by { rules = { strings.numbered.goes_on_from_its_base, is_name.holds_something } }
+fn numbered_name(base: Name, n: (int where self ≥ 0)) → Name = Name {
+  text = numbered_text(base.text, n)
 }
+  via holds_by {
+    rules = { numbered_text.is_of_the_letters_of_a_name, numbered_text.opens_as_its_base }
+  }
+fn numbered(taken: set[Name], last: Name) → Name = numbered_name(
+  last,
+  sets.least_free(strings.numbers_in(last.text, "_", each n ∈ taken · n.text), 2)
+)
   rule it_is_free must then result ∉ taken
     via holds_by { rules = { sets.least_free.is_free, strings.numbers_in.holds_each_number_taken } }
 

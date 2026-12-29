@@ -2,7 +2,7 @@
 use std.graph
 use std.sets
 use language { MadeSlot }
-use language.base { DesignPath, FolderPath, Name, NodePath, RepoDir, RepoPath }
+use language.base { DesignPath, FolderPath, Name, NameText, NodePath, RepoDir, RepoPath }
 use language.code { CodeBodiesKind, CodeIdent, CodePath, ItemKey, ItemKind }
 
 section a_sample_workspace
@@ -263,9 +263,9 @@ rule r_a_lift_is_refused_for_its_scope_then_its_kinds_then_a_carried_crate must 
 
 section the_sample_written
 
-fn sample_home(folder: text, n: text) → Home = Home {
+fn sample_home(folder: NameText, n: NameText) → Home = Home {
   folder = FolderPath { steps = [folder] },
-  file = DesignPath { path = RepoPath { steps = "app/app.fair" } },
+  file = DesignPath { folder = FolderPath { steps = ["app"] }, stem = Name { text = "app" } },
   reach = LiftReach.surface,
   name = Name { text = n },
   value = none

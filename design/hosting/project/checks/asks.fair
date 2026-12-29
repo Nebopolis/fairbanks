@@ -1,9 +1,18 @@
 # fair
-use language.base { Digest, NodeKey, NodePath, RepoPath, TreeId }
+use language.base {
+  Digest,
+  NodeKey,
+  NodePath,
+  RepoPath,
+  TreeId,
+  design_check_name,
+  is_name,
+  is_node_key
+}
 use hosting.layers { StageKey }
 use std.sets { keys }
 use std.graph { edge, reach }
-use std.strings { ends_with }
+use std.strings
 use repository.project { ReadCommit, ViewCommit }
 
 section what_a_tree_declares
@@ -173,9 +182,22 @@ fn built_in_word(b: BuiltIn) → text
   | BuiltIn.docs → "doc"
   | BuiltIn.doctest → "doctest"
 
-fn built_in_name(b: BuiltIn, owner: NodeKey) → CheckName ∈ CheckName where (
-  starts_with(self, "cargo_" ++ built_in_word(b) ++ "_") ∧ ends_with(self, owner)
+fn built_in_name(b: BuiltIn, owner: NodeKey) → CheckName = built_in_text(b, owner)
+  via holds_by { rules = { built_in_text.is_a_name, is_check_name.is_so_of_one_name } }
+fn built_in_text(b: BuiltIn, owner: NodeKey) → text = strings.joined(
+  "cargo_" ++ built_in_word(b),
+  "_",
+  owner
 )
+  rule is_a_name must then is_name(result) ∧ result ≠ design_check_name
+    via holds_by {
+      rules = {
+        is_node_key.is_of_the_letters_of_a_key,
+        strings.joined.holds_only_the_letters_of_its_parts,
+        strings.joined.is_its_parts_in_a_row,
+        strings.made_of.more_letters_allow_it
+      }
+    }
 
 fn package_flag(p: CargoPackage) → list[text] = match p.pkg_name | none → [] | @name → ["-p", name]
 

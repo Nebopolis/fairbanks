@@ -2,7 +2,7 @@
 use std.sets
 use std.strings
 use language { MadeType }
-use language.base { FolderPath, Name, NodePath }
+use language.base { FolderPath, Name, NodePath, is_name }
 use language.code { ItemKey }
 
 section what_a_rust_type_reads_as
@@ -162,13 +162,13 @@ fn outside_node(krate: Name, path: text) → NodePath = node_in(
 )
 
 fn outside_name(path: text) → Name ∈ Name where (
-  is_word(self.text) ∧ (∀ other ∈ text · other ≠ path ⇒ self ≠ outside_name(other))
+  is_name(self.text) ∧ (∀ other ∈ text · other ≠ path ⇒ self ≠ outside_name(other))
 )
   via met_by { answer = Name { text = outside_text(path) } }
   via holds_by { rules = { outside_text.is_a_word, outside_text.is_no_other_s } }
 
 fn outside_text(path: text) → text = strings.told_apart("n", "_", path)
-  rule is_a_word must then is_word(result)
+  rule is_a_word must then is_name(result)
     via holds_by {
       rules = {
         strings.told_apart.goes_on_from_its_base,

@@ -1,10 +1,11 @@
 # fair
 use std.observed
 use std.sets { distinct, keys, listed, set_of, union_all }
+use std.strings
 use std.strings { contains, strung, told_apart, trim_end }
 use hosting.layers { UnitKey, is_unit_key, unit_key_of }
 use language { DocDiagrams, DocItem }
-use language.base { Cell, NodeKey, RepoPath, is_valid_cell }
+use language.base { Cell, NodeKey, RepoPath, is_node_key, is_valid_cell }
 
 section resolved_page
 
@@ -146,12 +147,27 @@ section page_units
 const plan_key: UnitKey = "plan"
 const head_key: UnitKey = "head"
 fn section_unit_key(items: set[NodeKey], id: text) → UnitKey ∈ UnitKey where (
-  (∃ k ∈ items · self = "sec-" ++ k)
-  ∨ (
-    (∀ k ∈ items · unit_key_of("sec-" ++ k) = none)
-    ∧ self = (match unit_key_of("sec-" ++ id) | none → "section" | @key → key)
-  )
+  match items = {}
+  | true → self = unit_of_an_id(id)
+  | false → (∃ k ∈ items · self = unit_of_a_section(k))
 )
+  via met_by {
+    answer = (
+      match (min k ∈ items by length(k)) | none → unit_of_an_id(id) | @k → unit_of_a_section(k)
+    )
+  }
+fn unit_of_an_id(id: text) → UnitKey = (
+  match unit_key_of("sec-" ++ id) | none → "section" | @key → key
+)
+fn unit_of_a_section(first: NodeKey) → UnitKey = strings.joined("sec", "-", first)
+  via holds_by {
+    rules = {
+      strings.joined.holds_no_letter_its_parts_do_not,
+      strings.joined.is_its_parts_in_a_row,
+      is_node_key.is_a_cell,
+      is_unit_key.is_so_of_a_cell
+    }
+  }
 fn page_unit_key(rel: text) → UnitKey ∈ UnitKey where starts_with(self, "page-")
 fn page_keys(pages: list[PlannedPage]) → map[text, UnitKey] ∈ map[text, UnitKey] where (
   (

@@ -402,7 +402,13 @@ pub opaque record Plan {
         on_other_tiles(heard_on(self, own, paths), already_grew)
       )
     }
-    via holds_by { rules = { owners_asked.asks_each_owner, owners_asked.reads_nothing_again } }
+    via holds_by {
+      rules = {
+        owners_asked.asks_each_owner,
+        owners_asked.asks_none_but_them,
+        owners_asked.reads_nothing_again
+      }
+    }
   pub op stage_ready_for_audit(self, stage: PlanStage, tasks: PlanTasks) → bool = (
     ∀ id ∈ tasks.graph().open_ids()
     · match placed(self, id, tasks) | none → true | @one → ¬ blocks_audit(one, stage)

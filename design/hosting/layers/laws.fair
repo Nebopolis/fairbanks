@@ -9,7 +9,8 @@ use language.base {
   RepoDir,
   RepoEntry,
   RepoPath,
-  cited_text_empty
+  cited_text_empty,
+  is_node_key
 }
 
 section laws_of_the_edge
@@ -71,6 +72,7 @@ section laws_of_paths
 rule r_two_stages_keep_nothing_in_one_place must then (
   ∀ folder ∈ text · ∀ a, b ∈ StageKey · stage_part(folder, a) = stage_part(folder, b) ⇒ a = b
 )
+  via holds_by { rules = { is_node_key.has_eight_letters } }
 
 rule r_a_folder_covers_each_file_placed_in_it must then (
   ∀ dir ∈ RepoDir
