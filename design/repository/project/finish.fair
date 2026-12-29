@@ -1,4 +1,5 @@
 # fair
+use std.git { merge_base }
 use std.observed { observed }
 use std.sets
 use language.base { BlobId, CallAgain, RepoPath }
@@ -130,6 +131,15 @@ fn merge_commit(
   ∧ reaches(self.id, job.id)
   ∧ (match main | none → true | @held → reaches(self.id, held.id))
 )
+  via met_by {
+    answer = ProjectCommit {
+      id = commit_with(
+        files.tree,
+        match main | none → [job.id] | @held → [held.id, job.id],
+        parse(written(NewMessage { head = MessageHead.subject { line = "Merge" }, code }))
+      )
+    }
+  }
   rule r_the_code_a_design_was_merged_for_is_never_read_as_a_persons must then (
     design_main = result.id ⇒ code.id ∈ described
   )
@@ -253,6 +263,7 @@ fn settled_files(
 ) → Snapshot ∈ Snapshot where (
   ∀ path ∈ paths · path ≠ ties_path ⇒ lookup(self.files, path) = lookup(copies.kept, path)
 )
+  via met_by { answer = snapshot_at(tree_of(copies.kept)) }
 
 section applying_a_finish
 

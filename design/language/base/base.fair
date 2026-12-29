@@ -1,6 +1,5 @@
 # fair
-use std.git { git }
-use std.observed { fact }
+use std.git
 use std.sets { distinct, precedes, set_of }
 use std.strings
 use std.strings { contains }
@@ -27,10 +26,10 @@ pub record JobHash { hash: ShortHash }
 pub record Name { text: text }
 pub record NameWord { word: text }
 pub record CrateName { written: text, rust: text }
-pub record BranchName { name: (text where git_takes_branch(self)) }
-  pub op dashed(self, next: BranchName) → BranchName
-    rule a_dash_parts_the_two must then result.name = self.name ++ "-" ++ next.name
-      via fact { of = git, source = "git-check-ref-format(1)" }
+pub record BranchName { name: (text where git.takes_branch(self)) }
+  pub op dashed(self, next: BranchName) → BranchName = BranchName {
+    name = git.dashed(self.name, next.name)
+  }
 pub record ModelName { text: text }
 pub enum Tier = light | standard | strong
 
@@ -46,41 +45,7 @@ pub interface Numbered
 pub interface Parts
   op walk_parts() → bool
 
-section what_git_takes_as_a_branch
-
-const no_branch_holds: list[text] = [
-  "..",
-  "//",
-  "/.",
-  ".lock/",
-  "@{{",
-  " ",
-  "\t",
-  "\n",
-  "~",
-  "^",
-  ":",
-  "?",
-  "*",
-  "[",
-  "\\"
-]
 const word_chars: text = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
-
-pub fn git_takes_branch(raw: text) → bool ∈ bool where (
-  (raw ∈ { "", "HEAD" } ∨ (∃ start ∈ ["-", ".", "/"] · starts_with(raw, start)) ⇒ ¬ self)
-  ∧ ((∃ end ∈ [".lock", ".", "/"] · strings.ends_with(raw, end)) ⇒ ¬ self)
-  ∧ ((∃ sign ∈ no_branch_holds · contains(raw, sign)) ⇒ ¬ self)
-  ∧ (
-    raw ∉ { "", "HEAD" }
-    ∧ strings.made_of(raw, word_chars ++ "/")
-    ∧ ¬ (∃ start ∈ ["-", "/"] · starts_with(raw, start))
-    ∧ ¬ strings.ends_with(raw, "/")
-    ∧ ¬ contains(raw, "//")
-    ⇒ self
-  )
-)
-  via fact { of = git, source = "git-check-ref-format(1)" }
 
 pub fn of_word_chars(raw: text) → bool = strings.made_of(raw, word_chars)
 

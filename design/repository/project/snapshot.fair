@@ -10,8 +10,9 @@ section files_at_a_revision
 
 fn files_in(tree: TreeId) → map[RepoPath, BlobId] ∈ map[RepoPath, BlobId]
   via fact { of = git, source = "gitdatamodel(7)" }
-fn empty_tree → TreeId ∈ TreeId where files_in(self) = {}
+fn tree_of(files: map[RepoPath, BlobId]) → TreeId ∈ TreeId where files_in(self) = files
   via fact { of = git, source = "git-mktree(1)" }
+fn empty_tree → TreeId = tree_of({})
 fn blob_text(blob: BlobId) → text ∈ text
   via fact { of = git, source = "gitdatamodel(7)" }
 fn blob_of(words: text) → BlobId ∈ BlobId where blob_text(self) = words
@@ -20,7 +21,7 @@ fn snapshot_at(tree: TreeId) → Snapshot = Snapshot { tree, files = files_in(tr
 pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where (
   files = files_in(tree)
 )
-  pub op with(self, edit: TreeEdit) → Snapshot
+  pub op with(self, edit: TreeEdit) → Snapshot = snapshot_at(tree_of(edited(self.files, edit)))
     rule with_writes_the_edit_and_nothing_else must then (
       ∀ path ∈ RepoPath
       · (
@@ -120,7 +121,10 @@ pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where 
           ¬ is_design_text(path)
           ∧ path ∉ { ties_path, confirmed_path }
           ∧ lookup(theirs.files, path) ≠ lookup(base.files, path)
-          ⇒ lookup(self.with(edit).files, path) = lookup(theirs.files, path)
+          ⇒ (
+            lookup(edit.puts, path) = lookup(theirs.files, path)
+            ∧ (path ∈ edit.removes ⇔ lookup(theirs.files, path) = none)
+          )
         )
       )
       | _ → true
@@ -133,6 +137,11 @@ pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where 
       | (@edit ∈ TreeEdit, _) → confirmed_path ∉ sets.keys(edit.puts) ∪ edit.removes
       | _ → true
     )
+fn edited(files: map[RepoPath, BlobId], edit: TreeEdit) → map[RepoPath, BlobId] = (
+  each path ∈ sets.keys(files) ∪ sets.keys(edit.puts)
+  where path ∉ edit.removes
+  · (path, match lookup(edit.puts, path) | none → lookup(files, path) | @blob → blob)
+)
 fn put_back(held: map[RepoPath, BlobId], at: Snapshot, paths: set[RepoPath]) → map[
   RepoPath,
   BlobId
