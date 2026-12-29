@@ -156,13 +156,13 @@ fn last_part(parts: list[text]) → text
 
 section the_nearest_of_several_texts
 
-pub fn distance[T](a: list[T], b: list[T]) → NonNeg ∈ NonNeg where (
+pub fn distance[T](a: list[T], b: list[T]) → NonNeg = (
   match (a, b)
-  | ([], _) → self = length(b)
-  | (_, []) → self = length(a)
-  | ([@x, ...@xs], [@y, ...@ys]) when x = y → self = distance(xs, ys)
+  | ([], _) → length(b)
+  | (_, []) → length(a)
+  | ([@x, ...@xs], [@y, ...@ys]) when x = y → distance(xs, ys)
   | ([_, ...@xs], [_, ...@ys]) → (
-    self = 1 + (min n ∈ { distance(xs, ys), distance(xs, b), distance(a, ys) } · n)
+    1 + (min n ∈ { distance(xs, ys), distance(xs, b), distance(a, ys) } · n)
   )
 )
 fn is_near(name: list[text], other: list[text]) → bool = (

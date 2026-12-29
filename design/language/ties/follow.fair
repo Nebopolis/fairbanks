@@ -146,6 +146,7 @@ fn item_went(span: CommitSpan, was: Spot) → Spot? = (
   )
 )
   rule r_an_item_goes_where_there_is_code must when result ≠ none then has_code(span.after, result)
+    via holds_by { rules = { match_of.r_a_match_has_code } }
 
 fn keeps_its_name(span: CommitSpan, old: RevItem?, here: Spot) → bool = (
   has_code(span.after, here)
@@ -170,6 +171,7 @@ fn is_of_another(span: CommitSpan, path: RepoPath, now: RevItem) → bool = (
 )
 
 fn match_of(span: CommitSpan, old: RevItem?) → Spot? = the at ∈ Spot where is_match(span, old, at)
+  rule r_a_match_has_code must when result ≠ none then has_code(span.after, result)
 
 fn is_match(span: CommitSpan, old: RevItem?, at: Spot) → bool = (
   is_the_one_of_its_name(span, old, at)

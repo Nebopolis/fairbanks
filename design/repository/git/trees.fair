@@ -88,7 +88,8 @@ fn commit_id(commit: Facts) → CommitId ∈ CommitId where (
   via observed { of = git }
   via fact { of = git, source = "gitformat-commit(5)" }
 
-fn printed(value: Print) → text ∈ text where self = printed(value)
+fn printed(value: Print) → text ∈ text
+  via observed
 
 fn file_text(file: path) → text? ∈ text? where (
   store.kind(file) = store.entry_kind.missing ⇒ self = none

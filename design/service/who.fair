@@ -67,18 +67,17 @@ fn is_session(calling: Calling, listed: JobSession) → bool
 pub opaque record Among { lookup: Lookup, gives: SessionId? = none } where (
   `gives` ≠ none ⇒ lookup is held { @listed } ∧ listed.id = none
 )
-  pub op speaker(self) → Speaker?
-    rule r_a_worker_speaks_for_no_one must then (
-      result
-      = (
-        match self.lookup
-        | Lookup.held { @listed } → (
-          match listed.kind.part() | JobPart.person { @speaker } → speaker | _ → none
-        )
-        | Lookup.unrecorded → none
-        | Lookup.unlaunched → Speaker.person
-      )
+  pub op speaker(self) → Speaker? = (
+    match self.lookup
+    | Lookup.held { @listed } → (
+      match listed.kind.part() | JobPart.person { @speaker } → speaker | _ → none
     )
+    | Lookup.unrecorded → none
+    | Lookup.unlaunched → Speaker.person
+  )
+    rule r_a_worker_speaks_for_no_one must when (
+      self.lookup is held { @listed } ∧ ¬ (listed.kind.part() is JobPart.person)
+    ) then result = none
   pub op seated(self) → Returns? = (
     match self.lookup | Lookup.held { @listed } → listed.kind.returns() | _ → none
   )
@@ -89,12 +88,20 @@ pub opaque record Among { lookup: Lookup, gives: SessionId? = none } where (
 
 enum Lookup = held { listed: JobSession } | unrecorded | unlaunched
 
-fn among_of(calling: Calling, sessions: list[JobSession]) → Among
-  rule r_a_listed_caller_is_the_first_session_it_names must then (
-    match result.lookup
-    | Lookup.held { @listed } → listed = first(each s ∈ sessions where is_session(calling, s) · s)
-    | _ → (∀ s ∈ sessions · ¬ is_session(calling, s))
-  )
+fn among_of(calling: Calling, sessions: list[JobSession]) → Among = (
+  match first(each s ∈ sessions where is_session(calling, s) · s)
+  | none → Among {
+    lookup = (
+      match calling is launched ∨ calling is bound
+      | true → Lookup.unrecorded
+      | false → Lookup.unlaunched
+    )
+  }
+  | @listed → Among {
+    lookup = Lookup.held { listed },
+    gives = match calling | Calling.launched { @id, etc } when listed.id = none → id | _ → none
+  }
+)
   rule r_an_unlisted_launch_is_no_person must then (
     result.lookup is held
     ∨ (result.lookup = Lookup.unrecorded ⇔ calling is launched ∨ calling is bound)

@@ -85,14 +85,11 @@ fn changed_path(repo: Repo, commit: CommitId, path: RepoPath) → bool = (
   | @parents → (∀ p ∈ parents · path_file(repo, p, path) ≠ path_file(repo, commit, path))
 )
 
-fn first_parent_line(repo: Repo, commit: CommitId, limit: NonNeg) → list[CommitId] ∈ list[
-  CommitId
-] where (
-  length(self) ≤ limit
-  ∧ (limit > 0 ⇒ first(self) = commit)
-  ∧ (∀ i ∈ 1 .. length(self) - 1 · nth(self, i) = parent_at(repo, nth(self, i - 1)))
-  ∧ (length(self) < limit ⇒ parent_at(repo, nth(self, length(self) - 1)) = none)
-)
+fn first_parent_line(repo: Repo, commit: CommitId, limit: NonNeg) → list[CommitId]
+  | _, _, 0 → []
+  | @r, @c, @n → (
+    [c] ++ (match parent_at(r, c) | none → [] | @parent → first_parent_line(r, parent, n - 1))
+  )
 
 fn parent_at(repo: Repo, commit: CommitId?) → CommitId? = (
   match commit | none → none | @c → first(parents_of(repo, c))
