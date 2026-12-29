@@ -25,6 +25,8 @@ fn tiles_keyed(tiles: list[PlanTile], key: TileKey) → list[PlanTile] = (
   rule each_has_the_key must then ∀ tile ∈ result · tile.key = key
   rule each_of_the_key_is_there must then ∀ tile ∈ tiles · tile.key = key ⇒ tile ∈ result
 
+pub type PlanTiles = list[PlanTile] where ∀ a, b ∈ self · a.key = b.key ⇒ a = b
+
 pub opaque record Plan {
   stages: list[PlanStage],
   units: map[LayerUnit, WorkUnit],
@@ -424,7 +426,7 @@ pub opaque record Plan {
     waits_asked(self, ready, pending, tasks)
   )
 
-pub opaque record SavedPlan { tiles: list[PlanTile] }
+pub opaque record SavedPlan { tiles: PlanTiles }
   pub op restore(self, ask: PlanAsk, works: Works, tasks: NewTasks) → Result[Plan, ScheduleError]
     rule restore_fails_only_where_a_layer_does must then (
       result is Result.err ⇔ layer_fails(ask, works)
@@ -435,12 +437,25 @@ pub opaque record SavedPlan { tiles: list[PlanTile] }
       | Result.ok { @value } → (
         reads_works(ask, works, value)
         ∧ reads_orders(works, value, tasks)
-        ∧ (
-          value.tiles
-          = (each tile ∈ self.tiles where (∃ l ∈ ask.layers · l.name() = tile.stage.layer) · tile)
-        )
+        ∧ value.tiles = tiles_in_use(self.tiles, ask.layers)
       )
     )
+    via met_by {
+      answer = (
+        match layer_fails(ask, works)
+        | true → Result.err {
+          error = ScheduleError { fault = ScheduleFault.propagate { failure = Failure.broken } }
+        }
+        | false → Result.ok { value = read_again(self.tiles, ask, works, tasks) }
+      )
+    }
+    via holds_by {
+      rules = {
+        read_again.keeps_the_tiles_in_use,
+        read_again.reads_its_works,
+        read_again.reads_the_orders_its_tasks_need
+      }
+    }
 
 pub record ScheduleError { fault: ScheduleFault }
 pub enum ScheduleFault =

@@ -179,7 +179,9 @@ pub opaque record CodeFiles { held: map[RepoPath, Answer] } where (
   pub op file(self, path: RepoPath) → ReadFile? = (
     match lookup(self.held, path) | Answer.present { @file } → file | _ → none
   )
-  pub op item(self, key: ItemKey) → CodeItem? = first(items_named(self, key))
+  pub op item(self, key: ItemKey) → CodeItem? = (
+    match self.file(RepoPath { steps = key.path }) | none → none | @file → file.item(key.symbol)
+  )
   pub op item_at(self, package: RepoDir, path: text) → Result[ReadItem?, Unreadable]
     rule an_item_found_has_the_definition_path_asked must then (
       match result

@@ -44,7 +44,7 @@ fn rereads_what_waits(p: Plan, g: Growth, tasks: PlanTasks) = (
 
 fn waits_or_wakes(p: Plan, g: Growth, tasks: PlanTasks, u: LayerUnit) = (
   (∃ w ∈ g.wakes · w.tile.of = u.stage ∧ u.unit ∈ w.units)
-  ∨ (∃ n ∈ tasks.graph().nodes · n.slot = TaskSlot.waiting ∧ u ∈ read_units(p, n.id, tasks))
+  ∨ (∃ n ∈ tasks.graph().nodes · n.slot = TaskSlot.waiting ∧ u ∈ read_units(p.tiles, n.id, tasks))
 )
 
 fn queued(tasks: PlanTasks) → set[(TileKey, UnitKey)] = sets.union_all(

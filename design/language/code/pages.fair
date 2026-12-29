@@ -1,4 +1,5 @@
 # fair
+use std.markdown { pieces }
 use std.observed
 
 section the_headings_of_a_page
@@ -8,7 +9,8 @@ pub component pulldown_cmark
 
 pub record Heading { level: (int where self ∈ 1 .. 6), text: text }
 
-pub fn headings(page: text) → list[Heading] ∈ list[Heading]
-  via observed.fact { of = pulldown_cmark, source = "CommonMark 0.31, section 4.2 and 4.3" }
+pub fn headings(page: text) → list[Heading] = (
+  each one ∈ pieces(page) where one.level ≥ 1 · Heading { level = one.level, text = one.heading }
+)
 
 pub fn headings_of(file: ReadFile) → set[text] = each h ∈ headings(file.text) · h.text

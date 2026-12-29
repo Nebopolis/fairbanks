@@ -192,18 +192,29 @@ record InUse {
   row_kinds: list[RowKind],
   check_env: list[(text, text)] = []
 }
+  op as_declared(
+    declared: list[TargetKind],
+    derived: list[Derives],
+    own: list[RowKind]
+  ) → InUse = InUse {
+    kinds = kinds_read(declared),
+    derived,
+    row_kinds = own ++ flatten(each kind ∈ declared · kind.rows)
+  }
+    rule as_declared_has_no_check_env must then result ∈ InUse ∧ result.check_env = []
+      via holds_by { rules = { kinds_read.are_kinds_in_use } }
   op new(
     declared: list[TargetKind],
     derived: list[Derives],
     own: list[RowKind],
     shared: list[NamedPath]
   ) → Result[InUse, LayerError]
+    via met_by { answer = read_at_edge(InUse.as_declared(declared, derived, own), shared) }
+    via holds_by {
+      rules = { InUse.as_declared.as_declared_has_no_check_env, read_at_edge.holds_every_edge_rule }
+    }
     rule new_holds_every_edge_rule must then edge_read(
-      InUse {
-        kinds = kinds_read(declared),
-        derived,
-        row_kinds = own ++ flatten(each kind ∈ declared · kind.rows)
-      },
+      InUse.as_declared(declared, derived, own),
       shared,
       result
     )

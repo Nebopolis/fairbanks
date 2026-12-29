@@ -1,6 +1,7 @@
 # fair
 use std.graph
 use std.sets
+use std.strings
 use language.base { NodeKey }
 use language.code { ItemKind }
 use language.ties { CodeRole }
@@ -347,36 +348,62 @@ rule r_a_crate_no_layer_writes_owes_no_item must then (
 
 section crate_module_tree
 
-fn declared_by(file: path) → list[path] ∈ list[path] where (
-  (is_crate_root(file) ⇒ self = [])
-  ∧ (
-    is_named_module(file) ∧ ¬ is_crate_root(file) ∧ parent(file) = "src" ⇒ self = [lib_rs, main_rs]
-  )
-  ∧ (
-    base_name(file) = "mod.rs" ∧ parent(parent(file)) = "src" ∧ parent(file) ∉ { "src/bin" }
-    ⇒ self = [lib_rs, main_rs]
-  )
-  ∧ (
-    is_named_module(file)
-    ∧ parent(file) ≠ "src"
-    ∧ under(parent(file), "src")
-    ∧ ¬ under(parent(file), "src/bin")
-    ⇒ (
-      match self
-      | [@flat, @nested] → (
-        is_module_file_of(flat, parent(file)) ∧ nested = join_path(parent(file), "mod.rs")
-      )
-      | _ → false
-    )
-  )
-  ∧ (∀ p ∈ self · p ≠ file)
+fn declared_by(file: path) → list[path] = (
+  match extension(file) = "rs" ∧ ¬ is_target_root(file)
+  | true → module_files(enclosing_folder(file))
+  | false → []
 )
+  rule a_file_does_not_declare_itself must when plain(file) then ∀ p ∈ result · p ≠ file
+    via holds_by {
+      rules = {
+        enclosing_folder.is_plain_too,
+        enclosing_folder.is_the_folder_of_a_named_module,
+        enclosing_folder.lies_above_the_folder_of_a_mod_file,
+        file_beside.lies_above_what_is_in_the_folder,
+        strings.in_folder.lies_right_in_it
+      }
+    }
+
+const target_folders: set[path] = { "src/bin", "examples" }
+
+fn is_target_root(file: path) → bool = (
+  is_crate_root(file)
+  ∨ parent(file) ∈ target_folders
+  ∨ (base_name(file) = "main.rs" ∧ parent(parent(file)) ∈ target_folders)
+)
+
+fn enclosing_folder(file: path) → path = (
+  match base_name(file)
+  | "mod.rs" → strings.folder_of(strings.folder_of(file))
+  | _ → strings.folder_of(file)
+)
+  rule is_the_folder_of_a_named_module must when base_name(file) ≠ "mod.rs" then (
+    result = parent(file)
+  )
+  rule lies_above_the_folder_of_a_mod_file must when base_name(file) = "mod.rs" ∧ result ≠ "" then (
+    length(path_text(result)) < length(path_text(parent(file)))
+  )
+  rule is_plain_too must when plain(file) ∧ strings.folder_of(file) ≠ "" ∧ result ≠ "" then plain(
+    result
+  )
+    via holds_by { rules = { strings.folder_of.is_plain_too } }
+
+fn module_files(folder: path) → list[path]
+  | "src" → [lib_rs, main_rs]
+  | @at when at ∈ target_folders → []
+  | @at when parent(at) ∈ target_folders → [strings.in_folder(at, "main.rs")]
+  | @at when under(at, "src") ∨ under(at, "examples") → [
+    file_beside(at),
+    strings.in_folder(at, "mod.rs")
+  ]
+  | _ → []
+
+fn file_beside(folder: path) → path = strings.lengthened(folder, ".rs")
+  rule lies_above_what_is_in_the_folder must when folder ∉ { "", "/" } then (
+    length(path_text(parent(result))) < length(path_text(folder))
+  )
 
 fn is_named_module(file: path) → bool = extension(file) = "rs" ∧ base_name(file) ≠ "mod.rs"
-
-fn is_module_file_of(file: path, folder: path) → bool = (
-  is_named_module(file) ∧ parent(file) = parent(folder) ∧ stem(file) = base_name(folder)
-)
 
 rule r_a_nested_file_waits_for_a_module_of_its_folder must then (
   ∀ f ∈ path
@@ -386,19 +413,29 @@ rule r_a_nested_file_waits_for_a_module_of_its_folder must then (
       is_named_module(f)
       ∧ under(parent(f), "src")
       ∧ parent(f) ≠ "src"
-      ∧ ¬ under(parent(f), "src/bin")
+      ∧ parent(f) ∉ target_folders
+      ∧ parent(parent(f)) ∉ target_folders
       ∧ join_path(parent(f), "mod.rs") ∉ modules ∪ placing
-      ∧ (∀ p ∈ modules ∪ placing ∪ { lib_rs } · ¬ is_module_file_of(p, parent(f)))
+      ∧ file_beside(parent(f)) ∉ modules ∪ placing ∪ { lib_rs }
       ⇒ orphaned(f, modules, placing)
     )
   )
 )
 
-fn parent_of(file: path, modules: set[path], declaring: set[path]) → path? ∈ path? where (
-  (self = none ⇔ (∀ p ∈ declared_by(file) · p ∉ modules))
-  ∧ (self ≠ none ⇒ self ∈ declared_by(file) ∧ self ∈ modules)
-  ∧ ((∃ p ∈ declared_by(file) · p ∈ modules ∧ p ∈ declaring) ⇒ self ∈ declaring)
+fn parent_of(file: path, modules: set[path], declaring: set[path]) → path? = (
+  match first(each p ∈ declared_by(file) where p ∈ modules ∧ p ∈ declaring · p)
+  | none → first(each p ∈ declared_by(file) where p ∈ modules · p)
+  | @declarer → declarer
 )
+  rule is_none_only_where_none_is_held must then (
+    result = none ⇔ (∀ p ∈ declared_by(file) · p ∉ modules)
+  )
+  rule is_a_held_file_that_may_declare_it must then (
+    result ≠ none ⇒ result ∈ declared_by(file) ∧ result ∈ modules
+  )
+  rule declares_it_where_a_held_one_does must then (
+    (∃ p ∈ declared_by(file) · p ∈ modules ∧ p ∈ declaring) ⇒ result ∈ declaring
+  )
 
 fn orphaned(file: path, modules: set[path], placing: set[path]) → bool = (
   declared_by(file) ≠ [] ∧ (∀ p ∈ declared_by(file) · p ≠ lib_rs ∧ p ∉ modules ∧ p ∉ placing)
@@ -437,10 +474,16 @@ rule r_a_module_with_a_parent_is_no_orphan must then (
     ∀ modules, declaring ∈ set[path]
     · (
       parent_of(f, modules, declaring) ≠ none
-      ⇒ ¬ orphaned(f, modules, {}) ∧ parent_of(f, modules, declaring) ≠ f
+      ⇒ ¬ orphaned(f, modules, {}) ∧ (plain(f) ⇒ parent_of(f, modules, declaring) ≠ f)
     )
   )
 )
+  via holds_by {
+    rules = {
+      parent_of.is_a_held_file_that_may_declare_it,
+      declared_by.a_file_does_not_declare_itself
+    }
+  }
 
 rule r_a_file_placed_with_its_parent_is_no_orphan must then (
   ∀ f ∈ path

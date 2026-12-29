@@ -122,6 +122,29 @@ fn named_item(file: ReadFile, item: NamedItem) → ReadItem = ReadItem {
   hash = text_hash(strings.join(item.tokens, " ")),
   line = item.line
 }
+fn facts_by_name(path: RepoPath, item: ReadItem) → ItemFacts ∈ ItemFacts where (
+  match (format_of(path), item.line)
+  | (FileFormat.proto, _) → starts_with(self.text, "message ") ∨ starts_with(self.text, "enum ")
+  | (FileFormat.json, _) → self.text = "value at " ++ pointer_shown(item.name.text)
+  | (FileFormat.outline { etc }, @line) when line ≠ none → (
+    self.text = "item " ++ item.name.text ++ " at line " ++ strings.decimal(line)
+  )
+  | _ → true
+)
+  via met_by {
+    answer = ItemFacts {
+      text = (
+        match (format_of(path), item.line)
+        | (FileFormat.proto, _) → "message " ++ item.name.text
+        | (FileFormat.json, _) → "value at " ++ pointer_shown(item.name.text)
+        | (_, @line) when line ≠ none → (
+          "item " ++ item.name.text ++ " at line " ++ strings.decimal(line)
+        )
+        | _ → "item " ++ item.name.text
+      )
+    }
+  }
+fn pointer_shown(pointer: text) → text = match pointer | "" → "the top" | _ → pointer
 
 rule items_of_one_name_share_one_hash must then (
   ∀ a, b ∈ FoundItem

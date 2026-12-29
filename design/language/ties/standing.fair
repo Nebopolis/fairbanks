@@ -17,7 +17,7 @@ use language.code {
   ReadItem,
   Symbol
 }
-use language.code { headings_of, is_symbol_text, item_holder, read_file_item, tokens_of }
+use language.code { headings_of, is_symbol_text, read_file_item, tokens_of }
 use language.looks { code_moved_on, node_moved_on }
 
 section a_revision
@@ -45,10 +45,7 @@ pub opaque record TiedParts {
     folders
   }
 
-enum RevFile =
-  | missing
-  | unreadable { failure: Failure, is_there: bool }
-  | read { file: ReadFile, items: map[Cell, RevItem] }
+enum RevFile = missing | unreadable { failure: Failure, is_there: bool } | read { file: ReadFile }
 
 record RevItem {
   read: ReadItem,
@@ -63,17 +60,7 @@ component tree
 
 fn read_at(code: CodeFiles, path: RepoPath) → RevFile ∈ RevFile where (
   match (self, code.file(path))
-  | (RevFile.read { @file, @items }, @held) → (
-    file.path = path
-    ∧ (held = file ∨ ¬ code.was_asked(path))
-    ∧ (
-      ∀ read ∈ CodeFiles
-      · (
-        read.file(path) = file
-        ⇒ (∀ name ∈ Cell · is_item_of(read, file.find(name), lookup(items, name)))
-      )
-    )
-  )
+  | (RevFile.read { @file }, @held) → file.path = path ∧ (held = file ∨ ¬ code.was_asked(path))
   | (RevFile.unreadable { etc }, _) → ¬ code.was_asked(path)
   | (_, @held) → held = none
 )
@@ -82,26 +69,24 @@ fn read_at(code: CodeFiles, path: RepoPath) → RevFile ∈ RevFile where (
     of = tree,
     source = "a read that fails says so, and only a file that is not there is missing"
   }
+  via met_by {
+    answer = match code.file(path) | none → RevFile.missing | @file → RevFile.read { file }
+  }
 
-fn is_item_of(code: CodeFiles, found: ReadItem?, held: RevItem?) → bool = (
-  match (found, held)
-  | (@item, @seen) when item ≠ none ∧ seen ≠ none → (
-    seen.read = item
-    ∧ (
-      match item.key
-      | none → seen.source = none ∧ seen.holder = none
-      | @key → (
-        seen.source = code.item(key)
-        ∧ seen.holder = item_holder(code, key)
-        ∧ (
-          seen.source = none
-          ∨ (seen.facts = seen.source.facts() ∧ seen.tokens = tokens_of(seen.source))
-        )
-      )
-    )
-  )
-  | (@item, @seen) → item = none ∧ seen = none
+fn item_in(file: ReadFile, name: Cell) → RevItem? = (
+  match file.find(name)
+  | none → none
+  | @found → RevItem {
+    read = found,
+    facts = file.facts(found),
+    source = file.source_of(found),
+    holder = match found.key | none → none | @key → file.holder(key.symbol),
+    tokens = match file.source_of(found) | none → [] | @source → tokens_of(source)
+  }
 )
+  rule only_an_item_with_a_key_is_code must when result ≠ none ∧ result.read.key = none then (
+    result.source = none ∧ result.holder = none ∧ result.tokens = []
+  )
 
 fn file_state(parts: TiedParts, path: RepoPath) → RevFile = read_at(parts.code, path)
 
@@ -195,11 +180,11 @@ fn file_stands(state: RevFile, key: TieKey) → Standing = (
   | (RevFile.unreadable { is_there = false, etc }, _) → Standing.fallen { why = Absent.unread }
   | (_, true) → Standing.told
   | (RevFile.unreadable { etc }, _) → Standing.fallen { why = Absent.unread }
-  | (RevFile.read { @file, @items }, _) → (
+  | (RevFile.read { @file }, _) → (
     match key.item
     | none → Standing.file { hash = file.hash }
     | @name → (
-      match lookup(items, name)
+      match item_in(file, name)
       | none → Standing.fallen { why = Absent.item }
       | @found → Standing.item { item = found.read, facts = found.facts }
     )
@@ -212,7 +197,7 @@ fn page_stands(parts: TiedParts, page: NodeKey, heading: Cell, path: RepoPath?) 
   | (_, @at) when at ≠ none → (
     match (file_state(parts, at), written_on(parts, page, heading))
     | (RevFile.unreadable { is_there = false, etc }, _) → Standing.fallen { why = Absent.unread }
-    | (RevFile.read { @file, etc }, (_, @own)) when own.text ∈ headings_of(file) → Standing.told
+    | (RevFile.read { @file }, (_, @own)) when own.text ∈ headings_of(file) → Standing.told
     | (RevFile.missing, _) when lookup(parts.folders, page) = none → Standing.fallen {
       why = Absent.page
     }
@@ -504,8 +489,8 @@ fn names_one_item(parts: TiedParts, row: ResolvedRow, name: Cell) → bool = (
   match (row.row_path, row.item())
   | (@path, @item) when path ≠ none ∧ item ≠ none → (
     match file_state(parts, path)
-    | RevFile.read { @items, etc } → (
-      match lookup(items, name) | none → false | @other → other.read.name = item.name
+    | RevFile.read { @file } → (
+      match item_in(file, name) | none → false | @other → other.read.name = item.name
     )
     | _ → false
   )

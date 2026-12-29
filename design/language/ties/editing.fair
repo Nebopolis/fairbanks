@@ -15,6 +15,10 @@ pub opaque record TiesEditing { revision: TiedParts, now: Rows }
     revision,
     now = revision.table.entries
   }
+  pub op holding(self, ties: OneForEachLink) → TiesEditing = TiesEditing {
+    ...self,
+    now = rows_of(ties, self.now)
+  }
   pub op tie(self, tie: Tie) → Result[Fallen?, Failure] writes self.now
     rule r_a_tie_that_stands_is_put must then (
       result = tie_stands(self.revision, tie.key) ∧ self.now' = put_if(result, self.now, tie)

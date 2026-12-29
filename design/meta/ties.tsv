@@ -108,6 +108,9 @@
 06wqzdjb	wpbyxfje:Connect an agent runtime		page	worker
 06x9zmnw	tnxt17yg:src/engine.rs	<Shaped as StageAt>::preview_ties	carries	worker	f966fc95.018f1367
 076x955w	hbbf71wb:src/layout.rs	DocLayout::rows	carries	worker	390eed4f.e50f253d
+5w4r69sz	8dwepmsg:src/follow.rs	FileState::source_item	carries	worker
+5w4r69sz	8dwepmsg:src/resolve.rs	Resolver::code	carries	worker
+mq55s1jn	hbbf71wb:src/markdown.rs	Piece	carries	worker
 qbjcsm5v	069ydpwm:src/reader/items.rs	CodeItems::has_parse_error	carries	worker	0471d0b8.a82e8794
 qbjcsm5v	069ydpwm:src/reader/items.rs	CodeItems::set_parse_error	carries	worker	0471d0b8.bbec260c
 083w8gby	tnxt17yg:src/units.rs	Unit::edit	carries	worker	5f088ba1.a8125f87
@@ -2214,6 +2217,8 @@ e1tpk4db	069ydpwm:src/reader/rust/mod.rs	<RustFile as SourceFile>::text	carries	
 5hhsxehp	jyb6kyhk:src/work.rs	tests::inputs_keep_their_bytes	tests	worker	36f92d43.f26f91ae	relied_on: The digest is of the same bytes as those of a saved record
 5hjy4xt0	mcc138rk:src/plan.rs	Plan::units_of	carries	worker	6d854150.2bd28df2
 5hn5mpnk	jyb6kyhk:src/works.rs	Works::moved_since	carries	worker	c5e80470.908c768f
+s1kz4zgt	069ydpwm:src/reader/items.rs	CodeItems::holder	carries	worker
+yp78x885	hbbf71wb:src/markdown.rs	renamed	carries	worker
 zpw2jezf	069ydpwm:src/reader/rust/attrs.rs	doc_attr_literal	carries	worker	22f9f26c.7616ff5e
 zpw2jezf	069ydpwm:src/reader/rust/slices.rs	Collector::is_outer_doc	carries	worker	22f9f26c.56338bb5
 zpw2jezf	069ydpwm:src/reader/rust/slices.rs	Collector::record_comment	carries	worker	22f9f26c.7fb27dec
@@ -2703,7 +2708,6 @@ zpw2jezf	069ydpwm:src/reader/rust/slices.rs	next_non_comment_sibling	carries	wor
 6r87evnt	gca7t70w:src/checkout.rs	unopened	carries	worker	d0b45ce9.0e75df1f
 6r87evnt	gca7t70w:tests/checkout.rs	a_form_set_only_in_an_included_config_does_not_refuse_the_repository	tests	worker	d0b45ce9.085f2964	decision: A form key set outside the common directory's own config file does not refuse the repository.
 6r87evnt	gca7t70w:tests/checkout.rs	a_repository_whose_refs_gix_cannot_read_is_refused_when_it_is_found	tests	worker	d0b45ce9.4b362bd7	relied_on: a reftable repository is refused as a git failure that names the ref store
-6rjrwmtc	069ydpwm:src/reader/items.rs	CodeItems::holder	carries	worker	61dc153d.057b45f6
 6s12c6gv	860n9f0w:src/rust.rs	MEASURED_EVERY	carries	worker	e8563a16.75f82ee4
 6sam7wkk	8jcq4knb:src/ties.rs	Answers::tie_recording	carries	worker	63b8de95.cff652b6
 6scfn6fs	8jcq4knb:src/krate.rs	Crate::opaque_fields	carries	worker	73cbf716.f142eb81
@@ -5727,7 +5731,6 @@ d88vm1vz	8dwepmsg:src/tie.rs	Tie::page	carries	worker	d830132f.0578c91c
 d89dx4gs	hbbf71wb		none	worker		No item declares this record. DocLayout::outline and outline_stating in src/layout.rs write its file, heading and body as outline sections.
 d8ab49vm	8gcqzn8f:src/reading.rs	Underway::take	carries	worker	f7b31fa6.3034f4a4
 d8jnaywk	hbbf71wb:src/document.rs	resolve_single_file_land_ties	carries	worker	90882c50.13a37a81
-d8k2s7yx	hbbf71wb:src/markdown.rs	renamed	carries	worker	6f566313.d94b4c5b
 d8xyzjkz	x72v04bd:src/app/run.rs	run_serve	carries	worker	252e0abb.c0c6066f
 d8xyzjkz	j6mqtctt:Serve a host to your orchestrator		page	worker
 d92tq638	tnxt17yg:src/rows.rs	TiesOf::code	carries	worker	67f18fdb.30d46393
@@ -9209,8 +9212,6 @@ nfez074t	860n9f0w:src/checks.rs	declared_command	carries	worker	0766e3b1.89930e8
 nfez074t	860n9f0w:src/checks.rs	tests::declared_command_appends_deferred_doc_lints_after_dash_dash	tests	worker	0766e3b1.d2dcabf1	corner_case: Deferred lints stand after one pair of dashes
 nfvnr95y	zhes04n6:src/merging.rs	merge_table	carries	worker	1810e837.053f673b
 nfvsrq1k	q5t6hh3c:src/fake.rs	Fake::new	carries	worker	64569b80.c62e3784
-nfytj5q6	8dwepmsg:src/follow.rs	FileState::source_item	carries	worker	73df4dba.8ec04b4c
-nfytj5q6	8dwepmsg:src/resolve.rs	Resolver::code	carries	worker	73df4dba.d20f535c
 nga9nk92	mcc138rk:src/seats.rs	SeatState	carries	worker	c14157fb.c1262760
 ngpsz3cp	zhes04n6:src/message.rs	NewMessage	carries	worker	a54ad31b.3a68d2a4
 ngpsz3cp	zhes04n6:src/message.rs	NewMessage::cause	carries	worker	a54ad31b.c2dfa585
@@ -12908,7 +12909,6 @@ xx5zhd77	gca7t70w:src/checkout.rs	unsupported_form	carries	worker	3132bb7b.2ae1d
 xx5zhd77	gca7t70w:tests/checkout.rs	ref_storage_is_checked_before_object_format_when_both_are_unsupported	tests	worker	3132bb7b.f58139dd	decision: the ref store is refused before the object ids, in either letter case
 xx8ktte0	8dwepmsg:src/ties/table.rs	TiesEditing::move_rows	carries	worker	994b2068.92d5bc6c
 xx8qmpjg	zhes04n6:src/layouts/mod.rs	Repository::landed_point	carries	worker	d6cea964.7d9f32a5
-xxtf32nn	hbbf71wb:src/markdown.rs	Piece	carries	worker	3d6232b9.fb1ad469
 xxyvq4yv	q5t6hh3c:src/serving.rs	impl_noop_backend::retire	carries	worker	ea53a126.e4808dc7
 xxzfefy5	zhes04n6:src/layouts/tooled.rs	Local::finish	carries	worker	31e67555.a764f168
 xy0d18p0	8gcqzn8f:src/same.rs	is_said	carries	worker	901ccded.afc14a04

@@ -529,12 +529,12 @@ fn heading_now(s: ResolvedSection, tied: set[Cell], planned: set[Cell]) → Cell
   match s.heading ∈ tied ∨ tied ⊆ planned | true → self = s.heading | false → self ∈ tied ∖ planned
 )
   rule a_section_takes_no_heading_of_another must then result = s.heading ∨ result ∉ planned
-fn renames(p: ResolvedPage, ties: set[PageTie]) → map[text, text] = (
+fn renames(p: ResolvedPage, ties: set[PageTie]) → map[text, Cell] = (
   each was ∈ set_of(each s ∈ p.sections · s.heading.text)
   · (
     was,
     match first(each s ∈ p.sections where s.heading.text = was · heading_shown(p, s, ties))
-    | @now when now ≠ none ∧ now.text ≠ was → now.text
+    | @now when now ≠ none ∧ now.text ≠ was → now
     | _ → none
   )
 )
