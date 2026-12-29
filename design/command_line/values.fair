@@ -6,8 +6,20 @@ section values
 
 pub record FileLine { path: RepoPath, line: (int where self ≥ 1) }
 pub fn file_line(target: text) → Result[FileLine, text]
+  via met_by {
+    answer = (
+      match (the at ∈ FileLine where line_text(at) = target)
+      | none → Result.err { error = "give the line as FILE:LINE" }
+      | @at → Result.ok { value = at }
+    )
+  }
+  via holds_by { rules = { line_text.holds_a_colon, line_text.each_line_has_its_own } }
   rule reads_what_is_after_the_last_colon must then (
-    ∀ at ∈ FileLine
-    · target = at.path.steps ++ ":" ++ strings.decimal(at.line) ⇒ result = Result.ok { value = at }
+    ∀ at ∈ FileLine · target = line_text(at) ⇒ result = Result.ok { value = at }
   )
   rule a_line_with_no_colon_is_refused must then ¬ strings.contains(target, ":") ⇒ result is err
+
+fn line_text(at: FileLine) → text = strings.numbered(at.path.steps, ":", at.line)
+  rule holds_a_colon must then strings.contains(result, ":")
+  rule each_line_has_its_own must then ∀ other ∈ FileLine · line_text(other) = result ⇒ other = at
+    via holds_by { rules = { strings.numbered.each_base_and_number_gives_its_own } }

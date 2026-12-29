@@ -60,6 +60,13 @@ fn reached_calls(r: Reading, homes: map[ItemKey, Home], from: ItemKey) → list[
   sets.distinct(each call ∈ self · call.0)
   ∧ sets.set_of(each call ∈ self · call.0) = reached(r, homes, from)
 )
+  via met_by {
+    answer = (
+      each to ∈ sets.listed(reached(r, homes, from))
+      · (to, CallMade { always = false, unless_returned = false })
+    )
+  }
+  via holds_by { rules = { sets.listed.lists_each_of_them, sets.listed.lists_each_once } }
 
 fn ok_result(r: Reading, from: ItemKey) → bool = (
   match shape_of(r, from) | ShapeRead.fn_ { result = @gave, etc } → is_result(gave) | _ → false

@@ -71,6 +71,12 @@ fn owes_run(revision: Revision, stage: Stage, nodes: set[NodeKey]?, direction: D
   | _ → false
 )
 
+fn unshaped(revision: Revision, stage: Stage) → list[(LayerName, LayerError)] = (
+  match (stage.layer.layer.runs(), shape_of(revision, stage))
+  | (@runs, Result.err { @error }) when runs ≠ none → [(stage.layer.name(), error)]
+  | _ → []
+)
+
 section one_read_of_a_stage
 
 record StageRead { shape: Shape, units: Units }

@@ -1,5 +1,7 @@
 # fair
+use std.formats
 use std.sets { set_of }
+use std.strings
 use verify.accept { Direction, Failure, RunOutcome, TestId, Verdict }
 
 section what_a_patch_shows
@@ -128,8 +130,35 @@ pub record SuiteReview {
 const review_header: text = "# fair-review 1"
 
 pub fn review_text(review: SuiteReview) → text
+  via met_by { answer = strings.listing([review_header, formats.json_text(review)], "\n") }
+  via holds_by {
+    rules = {
+      strings.listing.cuts_back_into_its_parts,
+      formats.json_text.is_one_line,
+      formats.json_text.each_value_has_its_own
+    }
+  }
   rule a_review_opens_with_its_header must then starts_with(result, review_header)
+  rule each_review_has_its_own must then (
+    ∀ other ∈ SuiteReview · review_text(other) = result ⇒ other = review
+  )
+fn review_written(raw: text) → SuiteReview? = (
+  the review ∈ SuiteReview where review_text(review) = raw
+)
+  via holds_by { rules = { review_text.each_review_has_its_own } }
+  rule is_the_one_whose_text_it_is must then (
+    (∀ review ∈ SuiteReview · review_text(review) = raw ⇒ result = review)
+    ∧ (match result | none → true | @review → review_text(review) = raw)
+  )
+    via holds_by { rules = { review_text.each_review_has_its_own } }
 pub fn read_review(raw: text) → SuiteReview?
+  via met_by { answer = review_written(raw) }
+  via holds_by {
+    rules = {
+      review_written.is_the_one_whose_text_it_is,
+      review_text.a_review_opens_with_its_header
+    }
+  }
   rule a_file_with_another_header_is_no_review must then (
     result ≠ none ⇒ starts_with(raw, review_header)
   )

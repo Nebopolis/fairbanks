@@ -40,6 +40,17 @@ fn package_folder(r: Reading, dir: RepoDir) → FolderPath ∈ FolderPath where 
     )
   )
 )
+  via met_by {
+    answer = (
+      match lookup(r.packages, dir)
+      | none → FolderPath { steps = [] }
+      | @p → (
+        match (p.declared, workspace_folder(r, p.workspace))
+        | (@made ∈ DeclaredCrate, _) → made.folder
+        | (none, @above) → FolderPath { steps = above.steps ++ [claim({}, [p.snake_name]).text] }
+      )
+    )
+  }
 
 fn wanted_names(homes: map[ItemKey, Home], item: ItemRead, reach: LiftReach) → list[text] = (
   match item.owner

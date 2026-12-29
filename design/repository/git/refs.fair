@@ -39,16 +39,28 @@ fn all_done(refs: map[RefName, ObjectId], symbolic: set[RefName], moves: list[Re
   ∀ m ∈ moves · move_name(m) ∉ symbolic ∧ move_done(refs, m)
 )
 
-fn applied(refs: map[RefName, ObjectId], moves: list[RefMove]) → map[RefName, ObjectId] ∈ map[
-  RefName,
-  ObjectId
-] where (
-  (∀ m ∈ moves · ∃ last ∈ moves · move_name(last) = move_name(m) ∧ move_done(self, last))
-  ∧ (
-    ∀ name ∈ sets.keys(refs) ∪ sets.keys(self)
-    · ¬ (∃ m ∈ moves · move_name(m) = name) ⇒ lookup(self, name) = lookup(refs, name)
-  )
+fn applied(refs: map[RefName, ObjectId], moves: list[RefMove]) → map[RefName, ObjectId] = (
+  each name ∈ sets.keys(refs) ∪ (each m ∈ sets.set_of(moves) · move_name(m))
+  where left_at(refs, moves, name) ≠ none
+  · (name, left_at(refs, moves, name))
 )
+
+fn left_at(refs: map[RefName, ObjectId], moves: list[RefMove], name: RefName) → ObjectId? = (
+  match last_move(moves, name) | none → lookup(refs, name) | @one → move_target(one)
+)
+
+fn last_move(moves: list[RefMove], name: RefName) → RefMove?
+  | [], _ → none
+  | [@one, ...@rest], _ → (
+    match last_move(rest, name)
+    | none → (match move_name(one) = name | true → one | false → none)
+    | @later → later
+  )
+  rule is_a_move_of_the_name must then (
+    match result
+    | none → ¬ (∃ m ∈ moves · move_name(m) = name)
+    | @one → one ∈ moves ∧ move_name(one) = name
+  )
 
 fn refs_moved(
   refs: map[RefName, ObjectId],

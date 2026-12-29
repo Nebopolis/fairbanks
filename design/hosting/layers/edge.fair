@@ -205,38 +205,35 @@ fn touches_derived(changed: text, files: list[InDeliverable]) → bool = (
     ".fair/"
   ) then ¬ result
 
-fn derived_matches(
-  derived: list[Derives],
-  at: ProjectAt,
-  out: Result[Writes, (Label, LayerError)]
-) → bool = (
-  match out
-  | Result.err { error = (@name, @why) } → (
-    ∃ one ∈ derived · one.name() = name ∧ one.derive(at) = Result.err { error = why }
-  )
-  | Result.ok { value = @every } → (
-    (
-      ∀ one ∈ derived
-      · (
-        match one.derive(at)
-        | Result.err { etc } → false
-        | Result.ok { value = @folders } → (
-          ∀ folder ∈ sets.keys(folders) · path_under(folder, one.file()) ∈ sets.keys(every)
-        )
-      )
+fn underived(one: Derives, at: ProjectAt) → list[(Label, LayerError)] = (
+  match one.derive(at) | Result.err { @error } → [(one.name(), error)] | _ → []
+)
+
+fn derived_writes(derived: list[Derives], at: ProjectAt) → Writes = (
+  each path ∈ sets.set_of(each put ∈ derived_puts(derived, at) · put.0)
+  · (path, last_put(derived_puts(derived, at), path))
+)
+
+fn derived_puts(derived: list[Derives], at: ProjectAt) → list[(RepoPath, text?)] = flatten(
+  each one ∈ derived
+  · (
+    match one.derive(at)
+    | Result.err { etc } → []
+    | Result.ok { value = @folders } → (
+      each folder ∈ sets.listed(sets.keys(folders))
+      · (path_under(folder, one.file()), lookup(folders, folder))
     )
-    ∧ (∀ path ∈ sets.keys(every) · ∃ one ∈ derived · derives_at(one, at, path, lookup(every, path)))
   )
 )
 
-fn derives_at(one: Derives, at: ProjectAt, path: RepoPath, written: text?) → bool = (
-  match one.derive(at)
-  | Result.err { etc } → false
-  | Result.ok { value = @folders } → (
-    ∃ folder ∈ sets.keys(folders)
-    · path_under(folder, one.file()) = path ∧ lookup(folders, folder) = written
+fn last_put(puts: list[(RepoPath, text?)], path: RepoPath) → text?
+  | [], _ → none
+  | [(@at, @written), ...@rest], _ → (
+    match (∃ later ∈ rest · later.0 = path, at = path)
+    | (true, _) → last_put(rest, path)
+    | (_, true) → written
+    | _ → none
   )
-)
 
 section failures
 

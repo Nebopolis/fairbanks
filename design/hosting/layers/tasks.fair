@@ -214,40 +214,54 @@ pub fn batches_of(
   stage: StageKey,
   asks: list[(NodeKey, language.base.CitedText)],
   room: NonNeg?
-) → list[Batch]
-  rule batches_of_ask_each_node_once_in_order must then (
-    ∃ cuts ∈ list[list[(NodeKey, language.base.CitedText)]]
-    · (
-      flatten(cuts) = asks
-      ∧ length(result) = length(cuts)
-      ∧ (∀ cut ∈ cuts · cut ≠ [] ∧ (room = none ∨ length(cut) ≤ room ∨ length(cut) = 1))
-      ∧ (
-        ∀ i ∈ 0 .. length(cuts) - 1
-        · (
-          match (nth(cuts, i), nth(result, i))
-          | (@cut, @batch) when cut ≠ none ∧ batch ≠ none → (
-            batch.stage = stage
-            ∧ batch.grant = []
-            ∧ batch.asks = BatchAsks.decision
-            ∧ batch_named_by_first(batch, cut)
-            ∧ (
-              ∀ ask ∈ cut
-              · strings.contains(
-                said(batch.text),
-                said(LayerWords { by = batch.text.by, text = ask.1 })
-              )
+) → list[Batch] = flatten(
+  each cut ∈ cuts_of([], asks, room)
+  · (
+    match cut
+    | [] → []
+    | [(@first_node, _), etc] → [
+      Batch {
+        stage,
+        part = unit_of_node(first_node),
+        text = LayerWords {
+          by = Teller.layer { name = stage.layer },
+          text = language.base.CitedText {
+            pieces = (
+              [language.base.Piece.literal { text = "This batch asks about these nodes:\n" }]
+              ++ flatten(each ask ∈ cut · line_of_an_ask(ask.1))
             )
-            ∧ (i < length(cuts) - 1 ⇒ room ≠ none ∧ length(cut) ≥ room)
-          )
-          | _ → false
-        )
-      )
-    )
+          }
+        }
+      }
+    ]
   )
-
-fn batch_named_by_first(batch: Batch, cut: list[(NodeKey, language.base.CitedText)]) → bool = (
-  match first(cut) | none → false | @lead → batch.part = unit_of_node(lead.0)
 )
+
+fn line_of_an_ask(line: language.base.CitedText) → list[language.base.Piece] = (
+  [language.base.Piece.literal { text = "- " }]
+  ++ line.pieces
+  ++ [language.base.Piece.literal { text = "\n" }]
+)
+
+fn cuts_of(
+  held: list[(NodeKey, language.base.CitedText)],
+  asks: list[(NodeKey, language.base.CitedText)],
+  room: NonNeg?
+) → list[list[(NodeKey, language.base.CitedText)]]
+  | [], [], _ → []
+  | _, [], _ → [held]
+  | _, [@one, ...@rest], _ → (
+    match held ≠ [] ∧ room ≠ none ∧ length(held) ≥ room
+    | true → [held] ++ cuts_of([one], rest, room)
+    | false → cuts_of(held ++ [one], rest, room)
+  )
+  rule ask_about_each_node_once_in_order must then flatten(result) = held ++ asks
+  rule are_no_larger_than_the_room must when (
+    room ≠ none ∧ (length(held) ≤ room ∨ length(held) = 1)
+  ) then ∀ cut ∈ result · cut ≠ [] ∧ (length(cut) ≤ room ∨ length(cut) = 1)
+  rule are_full_but_for_the_last must when room ≠ none then (
+    ∀ cut ∈ take(result, length(result) - 1) · length(cut) ≥ room
+  )
 
 section work_on_the_design
 
