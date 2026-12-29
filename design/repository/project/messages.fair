@@ -43,17 +43,34 @@ pub opaque record NewMessage {
   design: DesignCommit? = none
 } where (landed ≠ none ⇒ code ≠ none) ∧ (head is kept ⇒ paragraphs = [] ∧ cause = none)
 
-type Paragraph = text where ∀ line ∈ split_lines(self) · ¬ starts_with(trim(line), reserved)
+type Paragraph = text where ∀ line ∈ strings.split(self, "\n") · ¬ starts_with(trim(line), reserved)
 fn as_paragraph(raw: text) → Paragraph ∈ Paragraph where (
-  (∀ line ∈ split_lines(self) · ∃ was ∈ split_lines(raw) · trim(was) = trim(line))
+  (
+    ∀ line ∈ strings.split(self, "\n")
+    · trim(line) = "" ∨ (∃ was ∈ strings.split(raw, "\n") · trim(was) = trim(line))
+  )
   ∧ (
-    ∀ was ∈ split_lines(raw)
-    · (
-      ¬ starts_with(trim(was), reserved) ∧ trim(was) ≠ ""
-      ⇒ (∃ line ∈ split_lines(self) · trim(line) = trim(was))
-    )
+    ∀ was ∈ strings.split(raw, "\n")
+    · is_the_workers(was) ⇒ (∃ line ∈ strings.split(self, "\n") · trim(line) = trim(was))
   )
 )
+  via met_by { answer = match workers_lines(raw) | [] → "" | @lines → strings.listing(lines, "\n") }
+  via holds_by {
+    rules = { strings.listing.cuts_back_into_its_parts, workers_lines.are_lines_of_the_worker }
+  }
+
+fn workers_lines(raw: text) → list[text] = (
+  each line ∈ strings.split(raw, "\n") where is_the_workers(line) · line
+)
+  rule are_lines_of_the_worker must then (
+    (
+      ∀ line ∈ result
+      · is_the_workers(line) ∧ ¬ strings.contains(line, "\n") ∧ line ∈ strings.split(raw, "\n")
+    )
+    ∧ (∀ was ∈ strings.split(raw, "\n") · is_the_workers(was) ⇒ was ∈ result)
+  )
+
+fn is_the_workers(line: text) → bool = trim(line) ≠ "" ∧ ¬ starts_with(trim(line), reserved)
 
 fn parse(raw: text) → CommitMessage ∈ CommitMessage where self.text = raw
 

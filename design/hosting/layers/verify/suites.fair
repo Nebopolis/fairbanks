@@ -1,5 +1,7 @@
 # fair
 use language.base { NonNeg }
+use std.formats
+use std.strings
 use std.strings { decimal }
 
 section suite_files
@@ -31,29 +33,132 @@ pub record SuiteFileFault { line: (int where self ≥ 1) }
 
 pub type Suite = set[SuiteEntry] where ∀ a, b ∈ self · a.id = b.id ⇒ a = b
 
-fn first_row(raw: text) → text? ∈ text? where self ≠ none ⇒ self ≠ "" ∧ trim(self) = self
+fn is_data(line: text) → bool = trim(line) ≠ "" ∧ ¬ starts_with(trim(line), "#")
 
-fn data_rows(raw: text) → list[text] = (
-  each l ∈ split_lines(raw) where trim(l) ≠ "" ∧ ¬ starts_with(trim(l), "#") · l
+fn data_lines(lines: list[text]) → list[text]
+  | [] → []
+  | [@one, ...@rest] when is_data(one) → [one] ++ data_lines(rest)
+  | [_, ...@rest] → data_lines(rest)
+  rule lines_that_are_all_data_stay must when (∀ line ∈ lines · is_data(line)) then result = lines
+
+fn opening_line(lines: list[text]) → text?
+  | [] → none
+  | [@one, ...@rest] when trim(one) = "" → opening_line(rest)
+  | [@one, etc] → trim(one)
+
+fn header_of(kind: SuiteKind) → text = header(kind.tag())
+  rule is_one_line_of_no_data must then (
+    trim(result) = result ∧ result ≠ "" ∧ ¬ is_data(result) ∧ ¬ strings.contains(result, "\n")
+  )
+
+fn say(rows: list[text], entries: Suite) → bool = (
+  (∀ row ∈ rows · ∃ e ∈ entries · row = formats.json_text(e))
+  ∧ (∀ e ∈ entries · formats.json_text(e) ∈ rows)
 )
+  rule is_of_one_suite must when result then ∀ other ∈ Suite · say(rows, other) ⇒ other = entries
+    via holds_by { rules = { formats.json_text.each_value_has_its_own } }
 
 pub fn suite_text(kind: SuiteKind, entries: Suite) → text
-  rule a_suite_opens_with_its_header must then first_row(result) = header(kind.tag())
+  via met_by { answer = strings.listing(suite_rows(kind, entries), "\n") }
+  via holds_by {
+    rules = {
+      strings.listing.cuts_back_into_its_parts,
+      suite_rows.are_lines,
+      suite_rows.open_with_the_header,
+      suite_rows.hold_the_entries
+    }
+  }
+  rule a_suite_opens_with_its_header must then (
+    opening_line(strings.split(result, "\n")) = header_of(kind)
+  )
+  rule its_data_say_its_entries must when kind ≠ SuiteKind.boundaries then (
+    say(data_lines(strings.split(result, "\n")), entries)
+    ∧ length(data_lines(strings.split(result, "\n"))) = length(entries)
+  )
+
+fn suite_rows(kind: SuiteKind, entries: Suite) → list[text] = (
+  [header_of(kind)] ++ entry_rows(entries)
+)
+  rule are_lines must then result ≠ [] ∧ (∀ row ∈ result · ¬ strings.contains(row, "\n"))
+    via holds_by { rules = { entry_rows.are_lines, header_of.is_one_line_of_no_data } }
+  rule open_with_the_header must then opening_line(result) = header_of(kind)
+    via holds_by { rules = { header_of.is_one_line_of_no_data } }
+  rule hold_the_entries must then (
+    say(data_lines(result), entries) ∧ length(data_lines(result)) = length(entries)
+  )
+    via holds_by {
+      rules = {
+        entry_rows.are_all_data,
+        entry_rows.say_the_entries,
+        entry_rows.are_one_for_each,
+        header_of.is_one_line_of_no_data
+      }
+    }
+
+fn entry_rows(entries: Suite) → list[text] = each e ∈ entries by e.id · formats.json_text(e)
+  rule are_lines must then ∀ row ∈ result · ¬ strings.contains(row, "\n")
+    via holds_by { rules = { formats.json_text.is_one_line } }
+  rule are_all_data must then data_lines(result) = result
+    via holds_by {
+      rules = { formats.json_text.is_one_line, data_lines.lines_that_are_all_data_stay }
+    }
+  rule say_the_entries must then say(result, entries)
+  rule are_one_for_each must then length(result) = length(entries)
 
 pub fn parse_suite(kind: SuiteKind, raw: text) → Suite ∪ SuiteFileFault
+  via met_by { answer = suite_in(kind, strings.split(raw, "\n")) }
+  via holds_by {
+    rules = {
+      suite_said.is_the_one_of_these_rows,
+      suite_text.a_suite_opens_with_its_header,
+      suite_text.its_data_say_its_entries
+    }
+  }
   rule a_file_with_another_header_is_refused must then (
-    first_row(raw) ≠ header(kind.tag()) ⇒ result ∈ SuiteFileFault
+    opening_line(strings.split(raw, "\n")) ≠ header_of(kind) ⇒ result ∈ SuiteFileFault
   )
   rule no_row_is_dropped must then (
-    match result | @suite ∈ Suite → length(suite) = length(data_rows(raw)) | _ → true
+    match result
+    | @suite ∈ Suite → length(suite) = length(data_lines(strings.split(raw, "\n")))
+    | _ → true
   )
-  rule what_was_written_reads_back must then (
-    ∀ entries ∈ Suite
-    · kind ≠ SuiteKind.boundaries ∧ raw = suite_text(kind, entries) ⇒ result = entries
+  rule what_was_written_reads_back must when kind ≠ SuiteKind.boundaries then (
+    ∀ entries ∈ Suite · may_hold(kind, entries) ∧ raw = suite_text(kind, entries) ⇒ result = entries
   )
   rule only_an_obligation_may_have_a_blank_id must when kind ≠ SuiteKind.obligations then (
     match result | @suite ∈ Suite → (∀ e ∈ suite · trim(e.id) ≠ "") | _ → true
   )
+
+fn may_hold(kind: SuiteKind, entries: Suite) → bool = (
+  kind = SuiteKind.obligations ∨ (∀ e ∈ entries · trim(e.id) ≠ "")
+)
+
+fn suite_in(kind: SuiteKind, lines: list[text]) → Suite ∪ SuiteFileFault = (
+  match (opening_line(lines) = header_of(kind), suite_said(kind, data_lines(lines)))
+  | (true, @entries) when entries ≠ none → entries
+  | _ → SuiteFileFault { line = 1 }
+)
+
+fn suite_said(kind: SuiteKind, rows: list[text]) → Suite? = (
+  the entries ∈ Suite
+  where may_hold(kind, entries) ∧ length(entries) = length(rows) ∧ say(rows, entries)
+)
+  via holds_by { rules = { say.is_of_one_suite } }
+  rule is_the_one_of_these_rows must then (
+    (
+      ∀ entries ∈ Suite
+      · (
+        may_hold(kind, entries) ∧ length(entries) = length(rows) ∧ say(rows, entries)
+        ⇒ result = entries
+      )
+    )
+    ∧ (
+      match result
+      | none → true
+      | @entries → may_hold(kind, entries) ∧ length(entries) = length(rows)
+    )
+  )
+    via holds_by { rules = { say.is_of_one_suite } }
 
 pub rule r_each_suite_has_its_own_file_and_header must then (
   ∀ a, b ∈ SuiteKind · a.file() = b.file() ∨ a.tag() = b.tag() ⇒ a = b
@@ -71,25 +176,47 @@ pub enum OutputKind = trace | vector_results | negative_results | obligation_res
     trim(line) = "# " ++ self.tag() ∨ starts_with(trim(line), "# " ++ self.tag() ++ " ")
   )
 
-fn opens_a_section(line: text) → bool = ∃ kind ∈ OutputKind · kind.opens(line)
+pub fn split_output_sections(raw: text) → list[(OutputKind, list[text])] = sections_in(
+  split_lines(raw)
+).found
 
-pub fn split_output_sections(raw: text) → list[(OutputKind, list[text])]
-  rule each_section_starts_at_its_header must then (
-    ∀ part ∈ result · match part.1 | [@head, etc] → part.0.opens(head) | [] → false
-  )
-  rule each_header_starts_a_section must then (
-    length(result) = length(each l ∈ split_lines(raw) where opens_a_section(l) · l)
-  )
-  rule a_section_ends_at_the_next_header must then (
-    ∀ part ∈ result · ∀ l ∈ drop(part.1, 1) · ¬ opens_a_section(l)
-  )
-  rule no_answer_is_lost must then (
-    match split_lines(raw)
-    | [@head, etc] when opens_a_section(head) → (
-      flatten(each part ∈ result · part.1) = split_lines(raw)
+record Sections { before: list[text], found: list[(OutputKind, list[text])] }
+
+fn sections_in(lines: list[text]) → Sections
+  | [] → Sections { before = [], found = [] }
+  | [@one, ...@rest] → with_line_above(one, sections_in(rest))
+  rule each_starts_at_its_header_and_ends_at_the_next must then (
+    (∀ line ∈ result.before · opened_by(line) = none)
+    ∧ (
+      ∀ part ∈ result.found
+      · (
+        match part.1
+        | [@head, ...@below] → opened_by(head) = part.0 ∧ (∀ line ∈ below · opened_by(line) = none)
+        | [] → false
+      )
     )
-    | _ → true
   )
+  rule no_answer_is_lost must then result.before ++ lines_of(result.found) = lines
+    via holds_by { rules = { with_line_above.adds_that_line_alone } }
+
+fn with_line_above(line: text, below: Sections) → Sections = (
+  match opened_by(line)
+  | none → Sections { before = [line] ++ below.before, found = below.found }
+  | @kind → Sections { before = [], found = [(kind, [line] ++ below.before)] ++ below.found }
+)
+  rule adds_that_line_alone must then (
+    result.before ++ lines_of(result.found) = [line] ++ below.before ++ lines_of(below.found)
+  )
+    via holds_by { rules = { lines_of.one_more_section_adds_its_lines } }
+
+fn lines_of(found: list[(OutputKind, list[text])]) → list[text]
+  | [] → []
+  | [@one, ...@rest] → one.1 ++ lines_of(rest)
+  rule one_more_section_adds_its_lines must then (
+    ∀ next ∈ (OutputKind, list[text]) · lines_of([next] ++ found) = next.1 ++ result
+  )
+
+fn opened_by(line: text) → OutputKind? = the kind ∈ OutputKind where kind.opens(line)
 
 rule r_each_kind_of_answer_has_its_own_header must then (
   ∀ a, b ∈ OutputKind · a.tag() = b.tag() ⇒ a = b

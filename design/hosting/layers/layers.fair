@@ -239,39 +239,39 @@ record Revision { in_use: InUse, at: ProjectAt, found: Found }
   op runs(self, nodes: set[NodeKey]?, direction: Direction) → Result[
     set[StageKey],
     (LayerName, LayerError)
-  ]
-    rule runs_names_each_stage_that_owes_one must then (
-      match result
-      | Result.ok { value = @owing } → (
-        ¬ (∃ stage ∈ self.stages() · stage.layer.layer.runs() ≠ none ∧ shape_of(self, stage) is err)
-        ∧ (
-          owing
-          = (
-            each stage ∈ sets.set_of(self.stages())
-            where owes_run(self, stage, nodes, direction)
-            · stage.key()
-          )
-        )
+  ] = (
+    match first(flatten(each stage ∈ self.stages() · unshaped(self, stage)))
+    | none → Result.ok {
+      value = (
+        each stage ∈ sets.set_of(self.stages())
+        where owes_run(self, stage, nodes, direction)
+        · stage.key()
       )
-      | Result.err { error = (@name, @why) } → (
-        ∃ stage ∈ self.stages()
-        · (
-          stage.layer.name() = name
-          ∧ stage.layer.layer.runs() ≠ none
-          ∧ shape_of(self, stage) = Result.err { error = why }
-        )
-      )
-    )
+    }
+    | @error → Result.err { error }
+  )
   op design_findings(self) → list[StatedFinding] = flatten(
     each layer ∈ self.in_use.layers() · layer.layer.check_design(design_of(self.at))
   )
-  op derived_files(self) → Result[Writes, (Label, LayerError)]
-    rule derived_files_prints_each_derive must then derived_matches(
-      self.in_use.derived,
-      self.at,
-      result
-    )
+  op derived_files(self) → Result[Writes, (Label, LayerError)] = (
+    match first(flatten(each one ∈ self.in_use.derived · underived(one, self.at)))
+    | none → Result.ok { value = derived_writes(self.in_use.derived, self.at) }
+    | @error → Result.err { error }
+  )
   op derive(self, held: map[RepoPath, text]) → Result[Writes, (Label, LayerError)]
+    via met_by {
+      answer = (
+        match self.derived_files()
+        | Result.err { @error } → Result.err { error }
+        | Result.ok { value = @every } → Result.ok {
+          value = (
+            each p ∈ sets.keys(every)
+            where lookup(every, p) ≠ none ∧ lookup(every, p) ≠ lookup(held, p)
+            · (p, lookup(every, p))
+          )
+        }
+      )
+    }
     rule derive_leaves_out_what_the_tree_holds must then (
       match (self.derived_files(), result)
       | (Result.ok { value = @every }, Result.ok { value = @out }) → (

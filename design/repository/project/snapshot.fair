@@ -474,26 +474,47 @@ fn renamed(ours: TreeId, base: TreeId, theirs: TreeId) → set[RepoPath] ∈ set
   )
 )
 pub fn merges_as_rows(path: RepoPath) → bool = path ∈ { ties_path, ids_path, confirmed_path }
-fn with_tables(edit: TreeEdit, ties: TiesMerge, ids: BlobId?) → TreeEdit ∈ TreeEdit where (
-  (
-    match ties
-    | TiesMerge.rows { @table } → lookup(self.puts, ties_path) = table
-    | TiesMerge.newer { @table } → lookup(self.puts, ties_path) = table
-    | _ → ties_path ∉ sets.keys(self.puts) ∪ self.removes
-  )
-  ∧ lookup(self.puts, ids_path) = ids
-  ∧ ids_path ∉ self.removes
-  ∧ (
-    ∀ path ∈ RepoPath
-    · (
-      path ∉ { ties_path, ids_path }
-      ⇒ (
-        lookup(self.puts, path) = lookup(edit.puts, path)
-        ∧ (path ∈ self.removes ⇔ path ∈ edit.removes)
+fn with_tables(edit: TreeEdit, ties: TiesMerge, ids: BlobId?) → TreeEdit = TreeEdit {
+  puts = (
+    each path ∈ sets.keys(edit.puts) ∪ { ties_path, ids_path }
+    where put_at(edit, ties, ids, path) ≠ none
+    · (path, put_at(edit, ties, ids, path))
+  ),
+  removes = edit.removes ∖ { ties_path, ids_path }
+}
+  rule writes_the_two_tables_and_no_other_file must then (
+    (
+      match ties
+      | TiesMerge.rows { @table } → lookup(result.puts, ties_path) = table
+      | TiesMerge.newer { @table } → lookup(result.puts, ties_path) = table
+      | _ → ties_path ∉ sets.keys(result.puts) ∪ result.removes
+    )
+    ∧ lookup(result.puts, ids_path) = ids
+    ∧ ids_path ∉ result.removes
+    ∧ (
+      ∀ path ∈ RepoPath
+      · (
+        path ∉ { ties_path, ids_path }
+        ⇒ (
+          lookup(result.puts, path) = lookup(edit.puts, path)
+          ∧ (path ∈ result.removes ⇔ path ∈ edit.removes)
+        )
       )
     )
   )
+
+fn put_at(edit: TreeEdit, ties: TiesMerge, ids: BlobId?, path: RepoPath) → BlobId? = (
+  match (path = ties_path, path = ids_path)
+  | (true, _) → table_written(ties)
+  | (_, true) → ids
+  | _ → lookup(edit.puts, path)
 )
+
+fn table_written(ties: TiesMerge) → BlobId?
+  | TiesMerge.rows { @table } → table
+  | TiesMerge.newer { @table } → table
+  | _ → none
+
 fn merge_trees(
   ours: Snapshot,
   ties: TiesMerge,
@@ -536,6 +557,7 @@ fn merge_trees(
     )
     | _ → true
   )
+    via holds_by { rules = { with_tables.writes_the_two_tables_and_no_other_file } }
   rule r_a_merge_changes_no_other_file_than_git_did must then (
     match result
     | @edit ∈ TreeEdit → (
@@ -550,11 +572,13 @@ fn merge_trees(
     )
     | _ → true
   )
+    via holds_by { rules = { with_tables.writes_the_two_tables_and_no_other_file } }
   rule r_a_key_either_side_minted_reaches_the_tree must then (
     match result
     | @edit ∈ TreeEdit → lookup(edit.puts, ids_path) = ids ∧ ids_path ∉ edit.removes
     | _ → true
   )
+    via holds_by { rules = { with_tables.writes_the_two_tables_and_no_other_file } }
   rule r_a_newer_table_of_one_side_reaches_the_tree must then (
     match result
     | @edit ∈ TreeEdit → (
@@ -565,6 +589,7 @@ fn merge_trees(
     )
     | _ → true
   )
+    via holds_by { rules = { with_tables.writes_the_two_tables_and_no_other_file } }
   rule r_a_clash_of_a_tables_lines_alone_is_no_conflict must then (
     git.clashes ⊆ { ties_path, ids_path, confirmed_path }
     ∧ ties ∉ { TiesMerge.met, TiesMerge.unresolved }
