@@ -1,5 +1,4 @@
 # fair
-use std.observed
 use std.sets
 use language.base { CrateName, RepoPath }
 
@@ -23,8 +22,6 @@ enum RefTarget =
   | external { krate: CrateName, path: list[text] }
   | unresolved
 
-fn references_of(item: CodeItem) → list[CodeRef] ∈ list[CodeRef]
-  via observed.observed { of = parser }
 fn meaning(
   code: CodeFiles,
   items: set[ItemKey],
@@ -119,7 +116,7 @@ fn calls_acting_method(code: CodeFiles, key: ItemKey) → bool = (
   match code.item(key)
   | none → false
   | @item → (
-    ∃ ref ∈ references_of(item)
+    ∃ ref ∈ item.refs
     · (
       ref.shape = RefShape.method
       ∧ (∃ name ∈ acting_methods · nth(ref.path, length(ref.path) - 1) = name)
@@ -130,7 +127,7 @@ fn calls_acting_method(code: CodeFiles, key: ItemKey) → bool = (
 fn edges_read(index: CodeIndex, key: ItemKey) → set[IndexEdge] = sets.union_all(
   each item ∈ sets.set_of(items_named(index.code, key))
   · sets.union_all(
-    each ref ∈ sets.set_of(references_of(item))
+    each ref ∈ sets.set_of(item.refs)
     · (
       match meaning(index.code, index.items, key, ref)
       | @target → sets.union_all(
@@ -148,7 +145,7 @@ fn unresolved_calls(index: CodeIndex, key: ItemKey) → set[text] = (
   match index.code.item(key)
   | none → {}
   | @item → sets.union_all(
-    each ref ∈ sets.set_of(references_of(item))
+    each ref ∈ sets.set_of(item.refs)
     where (
       ref.shape = RefShape.method
       ∧ meaning(index.code, index.items, key, ref) = RefTarget.unresolved
