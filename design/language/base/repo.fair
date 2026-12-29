@@ -1,5 +1,6 @@
 # fair
-use std.strings { chars, contains, ends_with }
+use std.git
+use std.strings { chars, contains, ends_with, made_of }
 
 section where_a_file_is
 
@@ -53,9 +54,13 @@ pub record Rename { from: RepoPath, to: RepoPath }
 
 section what_git_keeps
 
-const oid_digest_bytes: int = 20
-pub record Oid[K] { hex: (text where is_hex(self, oid_digest_bytes × 2)) }
-  pub op object(self) → ObjectId = Oid { hex = self.hex }
+pub record Oid[K] { id: git.object_id }
+  pub op object(self) → ObjectId = Oid { id = self.id }
+  pub op hex(self) → text = git.object_id_text(self.id)
+    rule is_a_plain_word must then is_plain_word(result)
+      via holds_by {
+        rules = { git.object_id_text.is_written_in_hex, made_of.more_letters_allow_it }
+      }
 pub enum GitObject = commit | tree | blob
 pub record Object {}
 pub record Commit {}

@@ -133,10 +133,10 @@ fn merge_commit(
 )
   via met_by {
     answer = ProjectCommit {
-      id = commit_with(
-        files.tree,
+      id = committed(
+        files,
         match main | none → [job.id] | @held → [held.id, job.id],
-        parse(written(NewMessage { head = MessageHead.subject { line = "Merge" }, code }))
+        NewMessage { head = MessageHead.subject { line = "Merge" }, code }
       )
     }
   }
@@ -263,7 +263,8 @@ fn settled_files(
 ) → Snapshot ∈ Snapshot where (
   ∀ path ∈ paths · path ≠ ties_path ⇒ lookup(self.files, path) = lookup(copies.kept, path)
 )
-  via met_by { answer = snapshot_at(tree_of(copies.kept)) }
+  via met_by { answer = snapshot_with(copies.kept) }
+  via holds_by { rules = { snapshot_with.holds_these_files } }
 
 section applying_a_finish
 

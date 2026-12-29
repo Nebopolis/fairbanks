@@ -3,7 +3,7 @@ use std.git { git }
 use std.graph
 use std.observed { fact, observed }
 use std.sets
-use language.base { CommitId, Digest, NonNeg, RepoPath, TreeId }
+use language.base { CommitId, NonNeg, RepoPath, TreeId }
 
 section what_a_commit_reaches
 
@@ -172,27 +172,11 @@ fn changed_lines(from: TreeFile?, to: TreeFile?) → list[text] ∈ list[text] w
   via observed { of = git }
   via fact { of = git, source = "git-patch-id(1)" }
 
-fn same_change(
-  from: TreeFiles,
-  to: TreeFiles,
-  other_from: TreeFiles,
-  other_to: TreeFiles
-) → bool = (
-  sets.keys(files_diff(from, to)) = sets.keys(files_diff(other_from, other_to))
-  ∧ (
-    ∀ p ∈ sets.keys(files_diff(from, to))
-    · (
-      changed_lines(lookup(from, p), lookup(to, p))
-      = changed_lines(lookup(other_from, p), lookup(other_to, p))
-    )
-  )
+fn change_identity(from: TreeFiles, to: TreeFiles) → map[RepoPath, list[text]] = (
+  each p ∈ sets.keys(files_diff(from, to)) · (p, changed_lines(lookup(from, p), lookup(to, p)))
 )
 
-fn change_identity(from: TreeFiles, to: TreeFiles) → Digest ∈ Digest where (
-  ∀ a, b ∈ TreeFiles · change_identity(a, b) = self ⇔ same_change(from, to, a, b)
-)
-
-record Landed { commit: CommitId, identity: Digest }
+record Landed { commit: CommitId, identity: map[RepoPath, list[text]] }
 
 fn identities(repo: Repo, from: CommitId, to: CommitId) → list[Landed] = (
   each c ∈ range(repo, from, to)
