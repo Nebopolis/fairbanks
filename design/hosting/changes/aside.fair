@@ -1,5 +1,6 @@
 # fair
 use std.observed { observed }
+use std.sets
 use language.base { NonNeg, RepoPath }
 use repository.project { ReadCommit, ViewCommit }
 
@@ -185,6 +186,46 @@ record Cluster { files: set[RepoPath], rows: set[RowId], waits_on: set[int] } wh
   length(files) ≤ MAX_CLUSTER_FILES
 )
 
+fn files_named(findings: list[CriticFinding]) → set[RepoPath] = sets.union_all(
+  each f ∈ sets.set_of(findings) · f.files
+)
+  rule hold_each_that_is_named must then ∀ f ∈ findings · ∀ p ∈ f.files · p ∈ result
+  rule hold_no_other must then ∀ p ∈ result · ∃ f ∈ findings · p ∈ f.files
+fn cluster_of_a_file(findings: list[CriticFinding], file: RepoPath) → Cluster = Cluster {
+  files = { file },
+  rows = each f ∈ sets.set_of(findings) where file ∈ f.files · f.row,
+  waits_on = {}
+}
+  rule holds_the_row_of_each_that_names_it must then (
+    ∀ f ∈ findings · file ∈ f.files ⇒ f.row ∈ result.rows
+  )
+  rule is_of_that_file_and_waits_on_none must then result.files = { file } ∧ result.waits_on = {}
+fn clusters_by_file(findings: list[CriticFinding], files: set[RepoPath]) → list[Cluster] = (
+  each file ∈ sets.listed(files) · cluster_of_a_file(findings, file)
+)
+  rule are_each_of_one_file must then (
+    ∀ c ∈ result · ∃ file ∈ files · c = cluster_of_a_file(findings, file)
+  )
+    via holds_by { rules = { sets.listed.holds_no_other } }
+  rule hold_one_for_each_file must then ∀ file ∈ files · cluster_of_a_file(findings, file) ∈ result
+    via holds_by { rules = { sets.listed.holds_each_of_them } }
+  rule share_no_file must then (
+    ∀ i, j ∈ 0 .. length(result) - 1
+    where i < j
+    · (
+      match (nth(result, i), nth(result, j))
+      | (@a, @b) when a ≠ none ∧ b ≠ none → a.files ∩ b.files = {}
+      | _ → true
+    )
+  )
+    via holds_by {
+      rules = {
+        sets.listed.lists_each_once,
+        sets.distinct.holds_unlike_values_at_two_places,
+        cluster_of_a_file.is_of_that_file_and_waits_on_none
+      }
+    }
+
 fn cluster_findings(findings: list[CriticFinding]) → list[Cluster] ∈ list[Cluster] where (
   (∀ f ∈ findings · ∀ p ∈ f.files · ∃ c ∈ self · p ∈ c.files ∧ f.row ∈ c.rows)
   ∧ (∀ c ∈ self · ∀ p ∈ c.files · ∃ f ∈ findings · p ∈ f.files ∧ f.row ∈ c.rows)
@@ -202,6 +243,18 @@ fn cluster_findings(findings: list[CriticFinding]) → list[Cluster] ∈ list[Cl
     )
   )
 )
+  via met_by { answer = clusters_by_file(findings, files_named(findings)) }
+  via holds_by {
+    rules = {
+      clusters_by_file.share_no_file,
+      clusters_by_file.are_each_of_one_file,
+      clusters_by_file.hold_one_for_each_file,
+      files_named.hold_each_that_is_named,
+      files_named.hold_no_other,
+      cluster_of_a_file.holds_the_row_of_each_that_names_it,
+      cluster_of_a_file.is_of_that_file_and_waits_on_none
+    }
+  }
 
 enum AuditProgress =
   | not_begun
