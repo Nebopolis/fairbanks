@@ -36,7 +36,7 @@ pub opaque record CommitSpan {
     )
     via met_by {
       answer = (
-        match first(sets.listed(failures_met(self)))
+        match sets.one_of(failures_met(self))
         | none → Result.ok { value = moves_of(self) }
         | @error → Result.err { error }
       )

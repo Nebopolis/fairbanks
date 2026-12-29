@@ -98,6 +98,8 @@ pub opaque record Plan {
       last,
       result
     )
+    via met_by { answer = settled_tiles(self, last) }
+    via holds_by { rules = { settled_tiles.are_what_the_plan_settles } }
   pub op saved(self) → SavedPlan = SavedPlan { tiles = self.tiles }
   pub op candidate_tiles_for_paths(self, paths: list[RepoPath], own: PlanTile) → set[TileKey] = (
     each pair ∈ heard_on(self, own, paths) · pair.0
@@ -347,9 +349,9 @@ pub opaque record Plan {
     rule add_rereads_wakes_what_gained_a_part_or_owes_work must then rereads_right(
       self,
       Growth { ...result, rereads = {} },
-      each u ∈ born_units(self, now) where u.stage ∈ changed · u,
-      each u ∈ gained where u.stage ∈ changed ∧ u ∉ self.held · u,
-      each u ∈ owing_units(self, owing, gained, tasked) where u.stage ∈ changed · u,
+      on_stages(born_units(self, now), changed),
+      on_stages(gained ∖ self.held, changed),
+      on_stages(owing_units(self, owing, gained, tasked), changed),
       why,
       after
     )
@@ -357,6 +359,20 @@ pub opaque record Plan {
       ∀ u ∈ sets.keys(now) ∪ sets.keys(result.rereads)
       · lookup(result.rereads, u) = (match u.stage ∈ changed | true → lookup(now, u) | false → none)
     )
+    via met_by {
+      answer = Growth {
+        ...rereads_asked(
+          self,
+          on_stages(born_units(self, now), changed),
+          on_stages(gained ∖ self.held, changed),
+          on_stages(owing_units(self, owing, gained, tasked), changed),
+          why,
+          after
+        ),
+        rereads = each u ∈ sets.keys(now) where u.stage ∈ changed · (u, lookup(now, u))
+      }
+    }
+    via holds_by { rules = { rereads_asked.wakes_each_for_its_reason } }
   pub op upstream_growth(
     self,
     paths: list[RepoPath],
@@ -370,7 +386,7 @@ pub opaque record Plan {
       tasks.graph(),
       blocked,
       turn,
-      each pair ∈ heard_on(self, own, paths) where pair.0 ∉ already_grew · pair,
+      on_other_tiles(heard_on(self, own, paths), already_grew),
       result
     )
     rule an_ask_reads_again_only_what_waits must then (
@@ -378,6 +394,15 @@ pub opaque record Plan {
       | UpstreamPlan.cycle { etc } → true
       | UpstreamPlan.ready { @growth, etc } → rereads_what_waits(self, growth, tasks)
     )
+    via met_by {
+      answer = owners_asked(
+        tasks.graph(),
+        blocked,
+        turn,
+        on_other_tiles(heard_on(self, own, paths), already_grew)
+      )
+    }
+    via holds_by { rules = { owners_asked.asks_each_owner, owners_asked.reads_nothing_again } }
   pub op stage_ready_for_audit(self, stage: PlanStage, tasks: PlanTasks) → bool = (
     ∀ id ∈ tasks.graph().open_ids()
     · match placed(self, id, tasks) | none → true | @one → ¬ blocks_audit(one, stage)

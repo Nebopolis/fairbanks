@@ -463,7 +463,7 @@ fn read_of(parts: TiedParts, asked: set[Tie]?) → Result[TiesAt, Failure] ∈ R
   via cost.uses { n = length(sets.keys(parts.table.entries)) + length(sets.keys(parts.nodes)) }
   via met_by {
     answer = (
-      match first(sets.listed(failures_of(parts, keys_asked(TiesAt { parts, asked }))))
+      match sets.one_of(failures_of(parts, keys_asked(TiesAt { parts, asked })))
       | none → Result.ok { value = TiesAt { parts, asked } }
       | @error → Result.err { error }
     )

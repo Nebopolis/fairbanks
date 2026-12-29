@@ -27,6 +27,16 @@ fn parsed(path: RepoPath, blob: BlobId, placement: Placement) → ReadFile ∈ R
     of = git_blobs,
     source = "a blob id is the hash of its bytes, so one id is one content"
   }
+  via met_by { answer = empty_file(path, placement) }
+
+fn empty_file(path: RepoPath, placement: Placement) → ReadFile = ReadFile {
+  path,
+  hash = text_hash(""),
+  is_source = placement is source,
+  placement,
+  text = "",
+  read = match placement is source | true → nothing_read | false → none
+}
 
 section files_shared_between_revisions
 

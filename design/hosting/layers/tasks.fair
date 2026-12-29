@@ -267,12 +267,22 @@ section work_on_the_design
 
 const id_table: RepoPath = RepoPath { steps = "design/meta/ids.tsv" }
 
+fn files_a_rework_writes(own: set[RepoPath]) → set[RepoPath] = own ∪ { id_table }
+
 fn grant_of_a_rework(own: set[RepoPath], of_others: set[RepoPath]) → list[RepoEntry] ∈ list[
   RepoEntry
 ] where (
-  (∀ file ∈ own ∪ { id_table } · covered(self, file))
-  ∧ (∀ other ∈ of_others ∖ (own ∪ { id_table }) · ¬ covered(self, other))
+  (∀ file ∈ files_a_rework_writes(own) · covered(self, file))
+  ∧ (∀ other ∈ of_others ∖ files_a_rework_writes(own) · ¬ covered(self, other))
 )
+  via met_by { answer = files_alone(files_a_rework_writes(own)) }
+  via holds_by { rules = { files_alone.cover_those_files, files_alone.cover_no_other } }
+
+fn files_alone(files: set[RepoPath]) → list[RepoEntry] = (
+  each file ∈ files by file.steps · RepoEntry.file { path = file }
+)
+  rule cover_those_files must then ∀ file ∈ files · covered(result, file)
+  rule cover_no_other must then ∀ other ∈ RepoPath · covered(result, other) ⇒ other ∈ files
 
 fn words_of_a_rework(own: set[RepoPath]) → LayerWords ∈ LayerWords
 const whole_design: UnitKey = "rework"

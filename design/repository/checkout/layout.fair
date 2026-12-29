@@ -17,6 +17,7 @@ fn on_disk(p: path) → OnDisk ∈ OnDisk where (
   | OnDisk.unread { etc } → true
 )
   via observed { by = filesystem }
+  via met_by { answer = OnDisk.unread { kind = "" } }
 
 fn real(p: path) → path = match on_disk(p) | OnDisk.at { @resolved } → resolved.path | _ → p
 

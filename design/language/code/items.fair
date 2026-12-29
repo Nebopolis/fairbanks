@@ -31,6 +31,34 @@ record SourceRead {
   self_values: map[SymbolText, SelfValues],
   derived: list[DerivedMethod]
 }
+const nothing_read: SourceRead = SourceRead {
+  entries = [],
+  is_broken = false,
+  slices = FileSlices {
+    production = empty_slice,
+    logic = empty_slice,
+    help_docs = empty_slice,
+    test = empty_slice,
+    comments_hash = empty_slice,
+    comments = [],
+    clap_help = []
+  },
+  modules = [],
+  pieces = [],
+  shipped = [],
+  cited = [],
+  hygiene = [],
+  forbids = [],
+  denies = [],
+  warns = [],
+  proc_macro_exports = [],
+  self_values = {},
+  derived = []
+}
+const empty_slice: SliceHash = SliceHash {
+  digest = Digest { hex = "0000000000000000" },
+  broken = false
+}
 fn entries_of(file: ReadFile) → list[CodeItem] = match file.read | none → [] | @read → read.entries
 fn item_and_within(item: CodeItem) → list[CodeItem] = (
   [item] ++ flatten(each member ∈ item.members · item_and_within(member))

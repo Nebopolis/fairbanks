@@ -104,6 +104,20 @@ pub opaque record Repository {
     | @commit → Reversed.gone { commit }
   )
   pub op marks(self) → Marks
+    via met_by {
+      answer = Marks {
+        landed = (
+          each key ∈ LandKey
+          where held_refs(self.job, JournalEntry.land { key }).at_landed ≠ none
+          · (key, held_refs(self.job, JournalEntry.land { key }).at_landed)
+        ),
+        undone = (
+          each key ∈ LandKey
+          where held_refs(self.job, JournalEntry.revert { key }).at_landed ≠ none
+          · key
+        )
+      }
+    }
     rule marks_are_the_refs_of_each_change must then (
       ∀ key ∈ LandKey
       · (
