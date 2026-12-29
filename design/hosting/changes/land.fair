@@ -324,6 +324,32 @@ fn replayed(tip: Tree, was: Tree, built: Tree, merges: set[RepoPath], after_land
     )
   )
 )
+  via met_by {
+    answer = (
+      match both_moved(tip, was, built, merges ∪ after_land)
+      | [] → Tree { files = moved_over(tip, was, built) }
+      | @paths → Unbuilt.moved { paths, links = [] }
+    )
+  }
+fn both_moved(tip: Tree, was: Tree, built: Tree, let_go: set[RepoPath]) → list[RepoPath] = (
+  each p ∈ sets.keys(tip.files) ∪ sets.keys(was.files) ∪ sets.keys(built.files)
+  where (
+    p ∉ let_go
+    ∧ lookup(tip.files, p) ≠ lookup(was.files, p)
+    ∧ lookup(built.files, p) ≠ lookup(was.files, p)
+  )
+  by p.steps
+  · p
+)
+fn moved_over(tip: Tree, was: Tree, built: Tree) → map[RepoPath, text] = (
+  each p ∈ sets.keys(tip.files) ∪ sets.keys(built.files)
+  · (
+    p,
+    match lookup(tip.files, p) = lookup(was.files, p)
+    | true → lookup(built.files, p)
+    | false → lookup(tip.files, p)
+  )
+)
 
 fn removals(
   gone: bool,

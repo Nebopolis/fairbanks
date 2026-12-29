@@ -3,7 +3,7 @@ use std.sets
 use std.strings
 use language { Design, LayerName }
 use language.base { Cell, CitedText, InDeliverable, NodeKey, NodePath, NonNeg, RepoDir, RepoPath }
-use language.base { is_plain_steps, node_key_mark }
+use language.base { CrateName, OwnCrate, Piece, is_plain_steps, node_key_mark }
 use language.code { ItemName, ReadFile, read_file_item }
 use language.ties { CodeAt, CodeRole, Fallen, FileAt, Place, Recorder, Tie, TieRole, TiesEditing }
 use language.ties { tied_roles }
@@ -529,6 +529,14 @@ fn told_refusals(refused: list[RowRefused]) → list[LayerWords] = (
 fn refusal_words(one: RowRefused) → LayerWords ∈ LayerWords where (
   self.by is crate ∧ strings.contains(said(self), one.node.text)
 )
+  via met_by {
+    answer = LayerWords {
+      by = Teller.crate {
+        by = OwnCrate { crate_name = CrateName { written = "fair-layers", rust = "fair_layers" } }
+      },
+      text = CitedText { pieces = [Piece.literal { text = "a row names " ++ one.node.text }] }
+    }
+  }
 
 fn previewed(layer: Layer, task: TaskOver, ties: StatedTies, rows: RowsRead) → list[text] = (
   match layer.refuses_first(task, ties.add)

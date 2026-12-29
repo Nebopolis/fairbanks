@@ -48,6 +48,23 @@ pub fn unread_text(unread: Unread) → text ∈ text where (
   )
   | _ → strings.contains(self, strings.decimal(FORMAT_VERSION))
 )
+  via met_by {
+    answer = (
+      match unread
+      | Unread.payload { @why } → why
+      | Unread.other_version { @found } → (
+        "lift index format version "
+        ++ strings.decimal(found)
+        ++ " does not match expected version "
+        ++ strings.decimal(FORMAT_VERSION)
+      )
+      | _ → (
+        "lift index missing version header (expected format version "
+        ++ strings.decimal(FORMAT_VERSION)
+        ++ ")"
+      )
+    )
+  }
 
 fn le_u32(b0: Byte, b1: Byte, b2: Byte, b3: Byte) → int = (
   b0 + 256 × b1 + 65_536 × b2 + 16_777_216 × b3

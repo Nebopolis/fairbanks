@@ -17,8 +17,15 @@ fn message_of(commit: CommitId) → CommitMessage ∈ CommitMessage where (
   self.host_made() ⇔ host_wrote(commit)
 )
   via fact { of = git, source = "a person types no Fair-Cause trailer" }
-fn commit_with(tree: TreeId, parent: CommitId, message: CommitMessage) → CommitId ∈ CommitId where (
-  tree_at(self) = tree ∧ parent_of(self) = parent ∧ message_of(self) = message
+fn commit_with(
+  tree: TreeId,
+  parents: list[CommitId],
+  message: CommitMessage
+) → CommitId ∈ CommitId where (
+  tree_at(self) = tree
+  ∧ parent_of(self) = first(parents)
+  ∧ message_of(self) = message
+  ∧ (∀ parent ∈ parents · reaches(self, parent))
 )
   via fact { of = git, source = "git-commit-tree(1)" }
 fn host_wrote(commit: CommitId) → bool ∈ bool
@@ -86,6 +93,26 @@ fn laid_view(laid: Laid) → ViewCommit ∈ ViewCommit where (
         | @blob → blob
       )
     )
+  )
+)
+  via met_by {
+    answer = ProjectCommit {
+      id = commit_with(
+        tree_of(files_laid(laid)),
+        [laid.code.id],
+        parse(
+          written(NewMessage { head = MessageHead.subject { line = "View" }, design = laid.design })
+        )
+      )
+    }
+  }
+fn files_laid(laid: Laid) → map[RepoPath, BlobId] = (
+  each path ∈ sets.keys(files_of(laid.design.id)) ∪ sets.keys(files_of(laid.code.id))
+  · (
+    path,
+    match lookup(files_of(laid.design.id), path)
+    | none → lookup(files_of(laid.code.id), path)
+    | @blob → blob
   )
 )
 
