@@ -105,7 +105,9 @@ record Owed {
         ∧ (∀ k ∈ sets.keys(self.entries) · k = head ∨ comes_before(head, k))
       )
     )
-  op pass_owed(self) → EntryKey?
+  op pass_owed(self) → EntryKey? = first(
+    each k ∈ sets.keys(self.entries) where k.origin = Origin.pass by k.id · k
+  )
     rule r_the_owed_pass_is_found must then (
       match result
       | none → (∀ k ∈ sets.keys(self.entries) · k.origin ≠ Origin.pass)

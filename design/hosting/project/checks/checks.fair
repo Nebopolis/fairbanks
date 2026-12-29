@@ -76,8 +76,7 @@ pub opaque record CheckOn {
   pub op compile_run_of(self, stage: StageKey) → CheckAsk = stage_ask(self, stage, true)
 
 pub opaque record CheckAsk { on: CheckOn, asked: Asked }
-  pub op check(self) → CheckId
-    rule names_the_check_asked must then result = called_check(call_of(self))
+  pub op check(self) → CheckId = called_check(call_of(self))
   pub op lost(self) → CheckResult = none_for(self, NoVerdict.unheard)
   pub op deferring_docs(self) → CheckAsk = CheckAsk { ...self, asked = deferring(self.asked) }
 
