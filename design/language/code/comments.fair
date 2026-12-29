@@ -10,10 +10,21 @@ section slices_of_a_source_file
 pub enum SourceSlice = production | logic | help_docs | test | comments
 
 record SliceHash { digest: Digest, broken: bool }
-fn slice_of(file: ReadFile, slice: SourceSlice) → SliceHash ∈ SliceHash
-  via observed.observed { of = parser }
-fn text_of(file: ReadFile) → text ∈ text
-  via observed.observed { of = git_blobs }
+record FileSlices {
+  production: SliceHash,
+  logic: SliceHash,
+  help_docs: SliceHash,
+  test: SliceHash,
+  comments_hash: SliceHash,
+  comments: list[SourceComment],
+  clap_help: list[ClapHelpItem]
+}
+fn slice_of(slices: FileSlices, slice: SourceSlice) → SliceHash
+  | _, SourceSlice.production → slices.production
+  | _, SourceSlice.logic → slices.logic
+  | _, SourceSlice.help_docs → slices.help_docs
+  | _, SourceSlice.test → slices.test
+  | _, SourceSlice.comments → slices.comments_hash
 
 fn slices_agree(mine_text: text, mine: SliceHash, other_text: text, other: SliceHash) → bool = (
   mine = other ∧ (¬ mine.broken ∨ mine_text = other_text)
@@ -33,8 +44,6 @@ pub record SourceComment {
   anchor: text?,
   text: text
 }
-fn comments_of(file: ReadFile) → list[SourceComment] ∈ list[SourceComment]
-  via observed.observed { of = parser }
 
 record CommentKey { anchor: text?, kind: CommentKind, in_test: bool, words: list[text] }
 fn comment_key(comment: SourceComment) → CommentKey = CommentKey {
@@ -97,8 +106,10 @@ pub enum HygieneKind = unsafe_ | suppression | panic | silent_drop | glob_export
     | HygieneKind.silent_drop → "silent_drop"
     | HygieneKind.glob_export → "glob_export"
 pub record HygieneSite { kind: HygieneKind, line: (int where self ≥ 1), detail: text }
-pub fn hygiene(file: ReadFile) → list[HygieneSite] ∈ list[HygieneSite] where (
-  match file.placement | Placement.source { @place } when ¬ place.in_test_mod → true | _ → self = []
+pub fn hygiene(file: ReadFile) → list[HygieneSite] = (
+  match (file.read, file.placement)
+  | (@read, Placement.source { @place }) when read ≠ none ∧ ¬ place.in_test_mod → read.hygiene
+  | _ → []
 )
 pub record KeptCitation { line: (int where self ≥ 1), cited: text }
 

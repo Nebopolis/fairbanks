@@ -15,7 +15,12 @@ pub const node_key_mark: text = "^"
 pub record ShortHash {
   hex: (text where length(self) = 8 ∧ ¬ contains(self, "\t") ∧ ¬ contains(self, "\n"))
 }
-pub fn text_hash(raw: text) → ShortHash ∈ ShortHash
+pub fn text_hash(raw: text) → ShortHash ∈ ShortHash where (
+  (raw = "" ⇒ self.hex = "811c9dc5") ∧ (raw = "hello" ⇒ self.hex = "4f9f2cab")
+)
+pub fn wide_hash(raw: text) → ShortHash ∈ ShortHash where (
+  (raw = "" ⇒ self.hex = "6c62272e") ∧ (raw = "hello" ⇒ self.hex = "e3e1efd5")
+)
 pub record Digest { hex: (text where length(self) = 16) }
 pub record JobHash { hash: ShortHash }
 

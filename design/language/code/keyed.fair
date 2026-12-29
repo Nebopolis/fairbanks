@@ -1,8 +1,7 @@
 # fair
-use std.observed
 use std.sets
 use std.strings
-use language.base { RepoPath, ShortHash }
+use language.base { RepoPath, ShortHash, text_hash }
 
 section files_read_for_their_names
 
@@ -82,14 +81,6 @@ record NamedItem {
   tokens: list[text]
 }
 
-fn found_items(file: ReadFile) → list[FoundItem] ∈ list[FoundItem] where (
-  (file.is_source ∨ format_of(file.path) = FileFormat.plain ⇒ self = [])
-  ∧ (
-    format_of(file.path) = FileFormat.json
-    ⇒ sets.distinct(each item ∈ self · item.steps) ∧ (∀ item ∈ self · item.line = none)
-  )
-)
-  via observed.observed { of = parser }
 fn tokens_named(found: list[FoundItem], steps: list[text]) → list[text] = flatten(
   each item ∈ found where item.steps = steps · item.tokens
 )
@@ -106,7 +97,6 @@ fn merged(found: list[FoundItem], seen: list[list[text]]) → list[NamedItem]
     ]
     ++ merged(rest, seen ++ [item.steps])
   )
-fn named_items_of(file: ReadFile) → list[NamedItem] = merged(found_items(file), [])
 
 fn ends_with_steps(steps: list[text], last: list[text]) → bool = (
   length(last) ≤ length(steps) ∧ drop(steps, length(steps) - length(last)) = last
@@ -130,11 +120,10 @@ fn split_steps(name: text, separator: (text where self ≠ "")) → list[text] =
   name,
   separator
 )
-fn token_hash(tokens: list[text]) → ShortHash ∈ ShortHash
 fn named_item(file: ReadFile, item: NamedItem) → ReadItem = ReadItem {
   name = ItemName { text = strings.join(item.steps, separator_of(file.path)) },
   key = none,
-  hash = token_hash(item.tokens),
+  hash = text_hash(strings.join(item.tokens, " ")),
   line = item.line
 }
 

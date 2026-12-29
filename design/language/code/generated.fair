@@ -1,5 +1,4 @@
 # fair
-use std.observed
 use std.sets
 use std.strings
 use language.base { CrateName, RepoPath }
@@ -212,12 +211,8 @@ fn facts_text(signature: text, members: list[CodeMember], value: CodeConst?) →
   ++ (match value | none → "" | @known → "; value " ++ const_text(known))
 )
 fn facts_of(item: CodeItem) → ItemFacts = ItemFacts {
-  text = facts_text(signature_text(item), members_stated(item), item.value())
+  text = facts_text(item.signature_text, item.states, item.value)
 }
-fn signature_text(item: CodeItem) → text ∈ text
-  via observed.observed { of = parser }
-fn members_stated(item: CodeItem) → list[CodeMember] ∈ list[CodeMember]
-  via observed.observed { of = parser }
 
 section the_test_module_a_file_declares
 
@@ -227,13 +222,15 @@ fn lines_named(modules: list[ModuleLine], name: text) → list[ModuleLine] = (
   each line ∈ modules where line.name = name · line
 )
 pub fn test_module(file: ReadFile, name: text) → TestModule = (
-  match lines_named(module_lines(file), name)
-  | _ when parse_failed(file) → TestModule.conflict
-  | [] → TestModule.absent
-  | [@line] when line.out_of_line ∧ line.private ∧ line.only_cfg_test → TestModule.declared { name }
-  | _ → TestModule.conflict
+  match file.read
+  | none → TestModule.absent
+  | @read → (
+    match lines_named(read.modules, name)
+    | _ when read.is_broken → TestModule.conflict
+    | [] → TestModule.absent
+    | [@line] when line.out_of_line ∧ line.private ∧ line.only_cfg_test → TestModule.declared {
+      name
+    }
+    | _ → TestModule.conflict
+  )
 )
-fn module_lines(file: ReadFile) → list[ModuleLine] ∈ list[ModuleLine]
-  via observed.observed { of = parser }
-fn parse_failed(file: ReadFile) → bool ∈ bool
-  via observed.observed { of = parser }

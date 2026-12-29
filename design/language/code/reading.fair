@@ -1,7 +1,7 @@
 # fair
 use std.sets
 use std.observed
-use language.base { BlobId, CrateName, Digest, Files, RepoDir, RepoPath, Unreadable }
+use language.base { BlobId, CrateName, Digest, Files, RepoDir, RepoPath, Unreadable, text_hash }
 
 section where_a_file_stands
 
@@ -21,7 +21,7 @@ pub component parser
 fn parsed(path: RepoPath, blob: BlobId, placement: Placement) → ReadFile ∈ ReadFile where (
   self.path = path
   ∧ self.placement = placement
-  ∧ (placement is source ⇒ self.hash = text_hash(text_of(self)))
+  ∧ (placement is source ⇒ self.hash = text_hash(self.text))
 )
   via observed.fact {
     of = git_blobs,

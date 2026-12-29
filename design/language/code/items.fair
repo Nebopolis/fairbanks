@@ -1,13 +1,37 @@
 # fair
-use std.observed
 use std.sets
 use std.strings
-use language.base { CrateName, Decimal, Digest, Name, NameWord, RepoPath, ShortHash }
+use language.base {
+  CrateName,
+  Decimal,
+  Digest,
+  Name,
+  NameWord,
+  RepoPath,
+  ShortHash,
+  text_hash,
+  wide_hash
+}
 
 section the_items_of_a_file
 
-fn entries_of(file: ReadFile) → list[CodeItem] ∈ list[CodeItem] where ¬ file.is_source ⇒ self = []
-  via observed.observed { of = parser }
+record SourceRead {
+  entries: list[CodeItem],
+  is_broken: bool,
+  slices: FileSlices,
+  modules: list[ModuleLine],
+  pieces: list[SourcePiece],
+  shipped: list[ShippedPiece],
+  cited: list[Candidate],
+  hygiene: list[HygieneSite],
+  forbids: (list[text] where sets.distinct(self)),
+  denies: (list[text] where sets.distinct(self)),
+  warns: (list[text] where sets.distinct(self)),
+  proc_macro_exports: list[ProcMacroExport],
+  self_values: map[SymbolText, SelfValues],
+  derived: list[DerivedMethod]
+}
+fn entries_of(file: ReadFile) → list[CodeItem] = match file.read | none → [] | @read → read.entries
 fn item_and_within(item: CodeItem) → list[CodeItem] = (
   [item] ++ flatten(each member ∈ item.members · item_and_within(member))
 )
@@ -57,8 +81,6 @@ fn code_tokens(lexemes: list[Lexeme]) → list[CodeToken]
   | [] → []
   | [Lexeme.code { @token }, ...@rest] → [token] ++ code_tokens(rest)
   | [_, ...@rest] → code_tokens(rest)
-fn text_hash(raw: text) → ShortHash ∈ ShortHash
-fn wide_hash(raw: text) → ShortHash ∈ ShortHash
 const token_end: (text where length(self) = 1) ∈ text
 fn stream_text(tokens: list[CodeToken]) → text
   | [] → ""
@@ -97,13 +119,7 @@ pub fn reflow_hash(item: CodeItem) → ShortHash = (
   | true → item.fingerprint.hash()
   | false → stream_hash(reflowed([], tokens_of(item)))
 )
-pub fn tokens_of(item: CodeItem) → list[CodeToken] = code_tokens(head_of(item) ++ rest_of(item))
-fn head_of(item: CodeItem) → list[Lexeme] ∈ list[Lexeme]
-  via observed.observed { of = parser }
-fn rest_of(item: CodeItem) → list[Lexeme] ∈ list[Lexeme] where (
-  item.macro_generated ∨ item.fingerprint = fingerprint_of(head_of(item), self)
-)
-  via observed.observed { of = parser }
+pub fn tokens_of(item: CodeItem) → list[CodeToken] = code_tokens(item.head ++ item.rest)
 
 section who_may_name_an_item
 
