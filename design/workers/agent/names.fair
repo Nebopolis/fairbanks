@@ -1,6 +1,7 @@
 # fair
+use std.git
 use std.strings
-use language.base { BranchName, NameWord, NonNeg, Unparsed, Word, git_takes_branch, of_word_chars }
+use language.base { BranchName, NameWord, NonNeg, Unparsed, Word, of_word_chars }
 
 section a_session_has_an_id_from_its_runtime_and_a_name_from_its_caller
 
@@ -44,7 +45,7 @@ fn is_id_text(raw: text) → bool = (
 
 fn reads_as_id(raw: text) → bool = is_id_text(raw) ∧ ¬ holds_control(raw)
 
-fn is_name_text(raw: text) → bool = reads_as_id(raw) ∧ git_takes_branch(raw)
+fn is_name_text(raw: text) → bool = reads_as_id(raw) ∧ git.takes_branch(raw)
 
 fn holds_control(raw: text) → bool ∈ bool where of_word_chars(raw) ⇒ ¬ self
 

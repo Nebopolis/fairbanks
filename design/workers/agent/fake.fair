@@ -46,9 +46,7 @@ pub opaque record Fake { pub kept: Record = Record {}, root: path = "", caller_m
         )
       )
     op park writes kept
-      via holds_by {
-        rules = { asked.leaves_every_other_session_as_it_was, asked.keeps_what_it_does_not_remove }
-      }
+      via holds_by { rules = { asked.lists_each_session_it_did } }
       rule fake_park_stops_a_session_it_knows must then (
         match lookup(kept.states, session)
         | none → answer = known(session, false) ∧ kept' = kept
@@ -156,6 +154,9 @@ fn asked(r: Record, ask: Ask, session: SessionId) → Record = Record {
   rule keeps_what_it_does_not_remove must then (
     ask ≠ Ask.remove ∧ lookup(r.states, session) ≠ none ⇒ lookup(result.states, session) ≠ none
   )
+  rule lists_each_session_it_did must when ask ≠ Ask.remove then (
+    listed(Result.ok { value = listing_of(r) }) ⊆ listed(Result.ok { value = listing_of(result) })
+  )
 
 fn listing_of(r: Record) → set[Observed] = sets.union_all(
   each id ∈ sets.keys(r.launched)
@@ -215,7 +216,6 @@ record FakeWorktrees { under: path }
   provides Worktrees
     op folder = this.under
     op branch = BranchName { name = "fake" }.dashed(name.as_branch())
-      via holds_by { rules = { BranchName.dashed.a_dash_parts_the_two } }
     op ignore = RepoDir { steps = ".fake", depth = 1 }
 
 section a_session_side_for_tests

@@ -1,5 +1,5 @@
 # fair
-use std.git { git }
+use std.git { ancestor, commits_past, git, merge_base }
 use std.graph
 use std.observed { fact, observed }
 use std.sets
@@ -29,54 +29,29 @@ fn commit_with(
 )
   via fact { of = git, source = "git-commit-tree(1)" }
 fn host_wrote(commit: CommitId) → bool ∈ bool
-fn reaches(tip: CommitId, commit: CommitId) → bool ∈ bool where tip = commit ⇒ self
-  via fact { of = git, source = "git-merge-base(1)" }
-fn log_between(from: CommitId, to: CommitId) → list[Logged] ∈ list[Logged] where (
-  (
-    ∀ one ∈ self
-    · (
-      reaches(to, id_of(one.commit))
-      ∧ ¬ reaches(from, id_of(one.commit))
-      ∧ one.message = message_of(id_of(one.commit))
-    )
+fn reaches(tip: CommitId, commit: CommitId) → bool = ancestor(commit, tip)
+fn log_between(from: CommitId?, to: OnLine) → list[Logged] = (
+  each commit ∈ commits_past(from, id_of(to))
+  · Logged { commit = on_the_line_of(to, commit), message = message_of(commit) }
+)
+  rule each_is_past_from must then (
+    ∀ one ∈ result
+    · reaches(id_of(to), id_of(one.commit)) ∧ (from ≠ none ⇒ ¬ reaches(from, id_of(one.commit)))
   )
-  ∧ (
+  rule none_past_from_is_left_out must then (
     ∀ commit ∈ CommitId
-    · reaches(to, commit) ∧ ¬ reaches(from, commit) ⇒ (∃ one ∈ self · id_of(one.commit) = commit)
-  )
-  ∧ oldest_first(self)
-)
-  via fact { of = git, source = "git-rev-list(1)" }
-fn whole_line(tip: CommitId) → list[Logged] ∈ list[Logged] where (
-  (∀ one ∈ self · reaches(tip, id_of(one.commit)) ∧ one.message = message_of(id_of(one.commit)))
-  ∧ (∀ commit ∈ CommitId · reaches(tip, commit) ⇒ (∃ one ∈ self · id_of(one.commit) = commit))
-  ∧ oldest_first(self)
-)
-  via fact { of = git, source = "git-rev-list(1)" }
-fn oldest_first(line: list[Logged]) → bool = (
-  ∀ late ∈ 0 .. length(line) - 1
-  · (
-    ∀ early ∈ 0 .. late - 1
     · (
-      match (nth(line, early), nth(line, late))
-      | (@old, @new) when old ≠ none ∧ new ≠ none → ¬ reaches(id_of(old.commit), id_of(new.commit))
-      | _ → true
+      reaches(id_of(to), commit) ∧ (from = none ∨ ¬ reaches(from, commit))
+      ⇒ (∃ one ∈ result · id_of(one.commit) = commit)
     )
   )
-)
-fn merge_base(a: CommitId, b: CommitId) → CommitId? ∈ CommitId? where (
-  match self
-  | none → ¬ (∃ commit ∈ CommitId · reaches(a, commit) ∧ reaches(b, commit))
-  | @base → (
-    reaches(a, base)
-    ∧ reaches(b, base)
-    ∧ (
-      ∀ commit ∈ CommitId
-      · reaches(a, commit) ∧ reaches(b, commit) ∧ reaches(commit, base) ⇒ commit = base
-    )
+  rule each_has_its_message must then ∀ one ∈ result · one.message = message_of(id_of(one.commit))
+  rule each_tells_who_wrote_it must then (
+    ∀ one ∈ result · one.message.host_made() ⇔ host_wrote(id_of(one.commit))
   )
-)
-  via fact { of = git, source = "git-merge-base(1)" }
+fn on_the_line_of(tip: OnLine, commit: CommitId) → OnLine
+  | OnLine.code { etc }, @c → OnLine.code { commit = ProjectCommit { id = c } }
+  | OnLine.design { etc }, @c → OnLine.design { commit = ProjectCommit { id = c } }
 
 section views
 
@@ -266,23 +241,28 @@ fn code_fork(defaults: list[Tip], code: CodeCommit) → CommitId?
 fn left_behind(from: CodeCommit, to: CodeCommit) → list[Logged] = (
   match reaches(to.id, from.id) ∨ reaches(from.id, to.id) ∨ merge_base(from.id, to.id) = none
   | true → []
-  | false → log_between(to.id, from.id)
+  | false → log_between(to.id, OnLine.code { commit = from })
 )
 fn described → set[CommitId] = (
   match design_main
   | none → {}
   | @main → sets.union_all(
-    each one ∈ sets.set_of(whole_line(main))
+    each one ∈ sets.set_of(
+      log_between(none, OnLine.design { commit = ProjectCommit { id = main } })
+    )
     · match one.message.code | none → {} | @code → { code.id }
   )
 )
 fn unread_between(layout: Layout, from: Laid, to: Laid) → list[Logged]
-  | Layout.native, @f, @t → unread_of(log_between(f.code.id, t.code.id), {})
+  | Layout.native, @f, @t → unread_of(log_between(f.code.id, OnLine.code { commit = t.code }), {})
   | Layout.tooled { etc }, @f, @t → (
-    match log_between(f.design.id, t.design.id)
+    match log_between(f.design.id, OnLine.design { commit = t.design })
     | @designs → (
       unread_of(designs, {})
-      ++ unread_of(log_between(f.code.id, t.code.id), landed_by(designs) ∪ described)
+      ++ unread_of(
+        log_between(f.code.id, OnLine.code { commit = t.code }),
+        landed_by(designs) ∪ described
+      )
     )
   )
   rule r_every_commit_a_person_made_is_read must then (
@@ -293,12 +273,19 @@ fn unread_between(layout: Layout, from: Laid, to: Laid) → list[Logged]
         (∃ one ∈ result · id_of(one.commit) = commit)
         ∨ (
           layout is tooled
-          ∧ (commit ∈ described ∨ commit ∈ landed_by(log_between(from.design.id, to.design.id)))
+          ∧ (
+            commit ∈ described
+            ∨ commit ∈ landed_by(log_between(from.design.id, OnLine.design { commit = to.design }))
+          )
         )
       )
     )
   )
+    via holds_by {
+      rules = { log_between.none_past_from_is_left_out, log_between.each_has_its_message }
+    }
   rule r_no_commit_the_host_wrote_is_read must then ∀ one ∈ result · ¬ host_wrote(id_of(one.commit))
+    via holds_by { rules = { log_between.each_tells_who_wrote_it } }
   rule r_only_commits_past_the_tip_are_read must then (
     ∀ one ∈ result
     · (
@@ -306,6 +293,7 @@ fn unread_between(layout: Layout, from: Laid, to: Laid) → list[Logged]
       ∨ (reaches(to.design.id, id_of(one.commit)) ∧ ¬ reaches(from.design.id, id_of(one.commit)))
     )
   )
+    via holds_by { rules = { log_between.each_is_past_from } }
 
 fn is_host_step(one: Logged) → bool = (
   one.message.host_made() ∧ (one.commit is code ∨ one.message.code ≠ none)
@@ -378,9 +366,9 @@ fn landed_at(repo: Repository, at: CommitId) → Laid? ∈ Laid? where (
   }
 fn line_past(repo: Repository, laid: Laid) → list[Logged] = (
   match repo.layout
-  | Layout.native → log_between(laid.code.id, repo.head.id)
+  | Layout.native → log_between(laid.code.id, OnLine.code { commit = repo.head })
   | Layout.tooled { @design } → (
-    match design | none → [] | @tip → log_between(laid.design.id, tip.id)
+    match design | none → [] | @tip → log_between(laid.design.id, OnLine.design { commit = tip })
   )
 )
 
@@ -393,7 +381,9 @@ fn is_design_commit(commit: CommitId) → bool = (
 )
 pub record Blamed { commit: OnLine, landed: OnLine }
 fn design_line(repo: Repository) → list[Logged] = (
-  match design_tip(repo.layout) | none → [] | @tip → whole_line(tip.id)
+  match design_tip(repo.layout)
+  | none → []
+  | @tip → log_between(none, OnLine.design { commit = tip })
 )
 fn land_of(commit: OnLine, designs: list[Logged]) → OnLine = (
   match message_of(id_of(commit)).host_made() ∨ commit is design
