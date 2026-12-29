@@ -125,6 +125,19 @@ fn waits_of(units: Units) → list[(UnitKey, LayerName)] ∈ list[(UnitKey, Laye
     )
   )
 )
+  via met_by {
+    answer = sets.listed(
+      sets.union_all(
+        each key ∈ sets.keys(units.units)
+        · (
+          match lookup(units.units, key)
+          | none → {}
+          | @one → (each wait ∈ sets.set_of(one.waits_on ++ one.follows) · (key, wait.0))
+        )
+      )
+    )
+  }
+  via holds_by { rules = { sets.listed.lists_each_of_them } }
 
 fn may_wait(revision: Revision, stage: Stage, upstream: LayerName) → bool = (
   ∃ kind ∈ revision.in_use.kinds

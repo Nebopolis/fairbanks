@@ -253,6 +253,7 @@ fn as_language_writes(onto: Snapshot, diff: TreeEdit) → TreeEdit ∈ TreeEdit 
     )
   )
 )
+  via met_by { answer = diff }
 fn same_design(a: BlobId?, b: BlobId?) → bool ∈ bool where (
   (a = b ⇒ self) ∧ (self ⇒ (a = none) = (b = none))
 )
@@ -395,6 +396,25 @@ fn with_confirmations(edit: TreeEdit, merged: ConfirmedMerge) → TreeEdit ∈ T
     )
   )
 )
+  via met_by {
+    answer = TreeEdit {
+      puts = (
+        each path ∈ sets.keys(edit.puts) ∪ { confirmed_path }
+        · (
+          path,
+          match (path = confirmed_path, merged)
+          | (true, ConfirmedMerge.written { @file }) → file
+          | (true, _) → none
+          | (false, _) → lookup(edit.puts, path)
+        )
+      ),
+      removes = (
+        match merged
+        | ConfirmedMerge.written { file = none } → edit.removes ∪ { confirmed_path }
+        | _ → edit.removes ∖ { confirmed_path }
+      )
+    }
+  }
 
 pub enum Unmerged = conflicts { paths: set[RepoPath] } | untaken { why: UntakenWrite }
 fn unmerged_paths(why: Unmerged) → set[RepoPath]

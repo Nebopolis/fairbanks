@@ -31,6 +31,12 @@ pub fn oracle_carry(disk: map[text, text], derived: map[text, text], asks_nothin
   rule a_suite_with_no_question_is_never_started must then (
     ∀ f ∈ asks_nothing ∖ keys(disk) · f ∉ keys(result)
   )
+  via met_by {
+    answer = (
+      each f ∈ keys(disk) ∪ (keys(derived) ∖ asks_nothing)
+      · (f, match lookup(derived, f) | none → lookup(disk, f) | @now → now)
+    )
+  }
 
 pub fn vector_failures(suite: Suite, evaluated: map[text, text], trivial: set[text]) → set[text] = (
   each v ∈ suite

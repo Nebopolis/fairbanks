@@ -34,6 +34,14 @@ pub opaque record CommitSpan {
       | Result.ok { @value } → value = moves_of(self) ∧ failures_met(self) = {}
       | Result.err { @error } → error ∈ failures_met(self)
     )
+    via met_by {
+      answer = (
+        match first(sets.listed(failures_met(self)))
+        | none → Result.ok { value = moves_of(self) }
+        | @error → Result.err { error }
+      )
+    }
+    via holds_by { rules = { sets.listed.lists_each_of_them } }
 
 enum FollowStep = stays | moves { to: Tie } | asks
 
@@ -140,13 +148,20 @@ section an_item
 fn item_went(span: CommitSpan, was: Spot) → Spot? = (
   match (source_at(span.prior, was), Spot { path = now_at(span, was.path), item = was.item })
   | (@old, @here) → (
-    match (match keeps_its_name(span, old, here) | true → none | false → match_of(span, old))
-    | none → (match has_code(span.after, here) | true → here | false → none)
-    | @to → to
+    match keeps_its_name(span, old, here)
+    | true → where_there_is_code(span.after, here)
+    | false → (match match_of(span, old) | none → where_there_is_code(span.after, here) | @to → to)
   )
 )
   rule r_an_item_goes_where_there_is_code must when result ≠ none then has_code(span.after, result)
-    via holds_by { rules = { match_of.r_a_match_has_code } }
+    via holds_by {
+      rules = { match_of.r_a_match_has_code, where_there_is_code.r_code_is_at_what_it_gives }
+    }
+
+fn where_there_is_code(parts: TiedParts, at: Spot) → Spot? = (
+  match has_code(parts, at) | true → at | false → none
+)
+  rule r_code_is_at_what_it_gives must when result ≠ none then has_code(parts, result)
 
 fn keeps_its_name(span: CommitSpan, old: RevItem?, here: Spot) → bool = (
   has_code(span.after, here)

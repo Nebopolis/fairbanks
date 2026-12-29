@@ -53,6 +53,15 @@ fn graph_of(entries: list[(TaskId, Task, TaskSlot)]) → TaskGraph ∈ TaskGraph
     each e ∈ entries · Node { id = e.0, tile = e.1.tile, slot = e.2, deps = sets.set_of(e.1.deps) }
   )
 )
+  via met_by {
+    answer = TaskGraph {
+      next = max n ∈ { 0 } ∪ (each e ∈ sets.set_of(entries) · e.0.no + 1) · n,
+      nodes = sets.set_of(
+        each e ∈ entries
+        · Node { id = e.0, tile = e.1.tile, slot = e.2, deps = sets.set_of(e.1.deps) }
+      )
+    }
+  }
 
 fn edges(g: TaskGraph) → set[edge[TaskId]] = sets.union_all(
   each n ∈ g.nodes · each d ∈ n.deps · edge { from = n.id, to = d }
