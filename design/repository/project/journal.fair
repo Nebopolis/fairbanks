@@ -244,6 +244,57 @@ fn made_by_land(layout: Layout, commit: ReadCommit, onto: Laid) → Laid ∈ Lai
     )
   )
 )
+  via met_by {
+    answer = (
+      match layout
+      | Layout.native → Laid {
+        code = ProjectCommit { id = commit.id },
+        design = ProjectCommit { id = commit.id }
+      }
+      | Layout.tooled { etc } → Laid {
+        code = code_of_a_land(commit, onto),
+        design = design_of_a_land(commit, onto)
+      }
+    )
+  }
+  via holds_by {
+    rules = {
+      code_of_a_land.goes_on_from_the_code,
+      code_of_a_land.is_no_hosts_own,
+      code_of_a_land.holds_the_files,
+      design_of_a_land.goes_on_from_the_design,
+      design_of_a_land.says_what_landed,
+      design_of_a_land.holds_the_files
+    }
+  }
+fn code_of_a_land(commit: ReadCommit, onto: Laid) → CodeCommit = ProjectCommit {
+  id = commit_with(tree_at(commit.id), [onto.code.id], CommitMessage { ...parse(""), cause = none })
+}
+  rule goes_on_from_the_code must then parent_of(result.id) = onto.code.id
+    via holds_by { rules = { commit_with.goes_on_from_the_first } }
+  rule is_no_hosts_own must then ¬ message_of(result.id).host_made()
+    via holds_by { rules = { commit_with.has_the_message } }
+  rule holds_the_files must then files_of(result.id) = files_of(commit.id)
+    via holds_by { rules = { commit_with.holds_the_tree } }
+fn design_of_a_land(commit: ReadCommit, onto: Laid) → DesignCommit = ProjectCommit {
+  id = commit_with(tree_at(commit.id), [onto.design.id], said_of_a_land(commit, onto))
+}
+  rule goes_on_from_the_design must then parent_of(result.id) = onto.design.id
+    via holds_by { rules = { commit_with.goes_on_from_the_first } }
+  rule says_what_landed must then message_of(result.id) = said_of_a_land(commit, onto)
+    via holds_by { rules = { commit_with.has_the_message } }
+  rule holds_the_files must then files_of(result.id) = files_of(commit.id)
+    via holds_by { rules = { commit_with.holds_the_tree } }
+fn said_of_a_land(commit: ReadCommit, onto: Laid) → CommitMessage = CommitMessage {
+  ...parse(""),
+  cause = message_of(commit.id).cause,
+  code = code_of_a_land(commit, onto),
+  landed = (
+    match code_of_a_land(commit, onto) = onto.code
+    | true → []
+    | false → [code_of_a_land(commit, onto).id]
+  )
+}
 rule r_a_restart_with_no_record_stands_where_a_tooled_land_ended must then (
   ∀ layout ∈ Layout
   · (

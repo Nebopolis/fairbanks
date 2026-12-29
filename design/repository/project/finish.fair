@@ -140,6 +140,13 @@ fn merge_commit(
       )
     }
   }
+  via holds_by {
+    rules = {
+      committed.holds_the_files,
+      committed.goes_on_from_its_parents,
+      committed.has_the_message
+    }
+  }
   rule r_the_code_a_design_was_merged_for_is_never_read_as_a_persons must then (
     design_main = result.id ⇒ code.id ∈ described
   )

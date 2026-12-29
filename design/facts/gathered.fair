@@ -24,6 +24,7 @@ pub fn lifted(checkout: path) → Result[LiftIndex, Unread]? = (
       ∧ (∀ compile ∈ index.compiles · ∀ body ∈ compile.bodies · is_whole(body))
     )
   )
+    via holds_by { rules = { index_bytes.a_printed_index_reads_back } }
 
 fn bodies_are_whole(index: LiftIndex) → bool = (
   ∀ compile ∈ index.compiles · ∀ body ∈ compile.bodies · is_whole(body)

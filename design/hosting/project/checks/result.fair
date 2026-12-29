@@ -2,7 +2,7 @@
 use language.base { CheckEnd, Failure, NodePath, NoVerdict, RepoPath, Severity }
 use language.base { check_of_tree, severity_fails }
 use hosting.layers { GapClass, StageKey }
-use std.sets { keys }
+use std.sets { keys, one_of }
 use std.strings { decimal, head, tail }
 
 section how_a_program_that_ended_is_judged
@@ -256,9 +256,21 @@ fn blocks_at(named: map[RepoPath, list[text]], p: RepoPath) → list[text] = (
   match lookup(named, p) | none → [] | @bs → bs
 )
 
+fn blocks_held(named: map[RepoPath, list[text]]) → map[RepoPath, list[text]] = (
+  each p ∈ keys(named) where blocks_at(named, p) ≠ [] · (p, blocks_at(named, p))
+)
+  rule are_as_named must then (
+    ∀ p ∈ keys(result)
+    · p ∈ keys(named) ∧ blocks_at(result, p) = blocks_at(named, p) ∧ blocks_at(result, p) ≠ []
+  )
+  rule leaves_out_only_the_empty must then (
+    ∀ p ∈ keys(named)
+    · blocks_at(named, p) ≠ [] ⇒ p ∈ keys(result) ∧ lookup(result, p) = lookup(named, p)
+  )
+
 fn is_small(named: map[RepoPath, list[text]]) = (
-  length(keys(named)) ≤ named_paths
-  ∧ bytes_of(named) ≤ named_all
+  length(keys(blocks_held(named))) ≤ named_paths
+  ∧ bytes_of(blocks_held(named)) ≤ named_all
   ∧ (∀ p ∈ keys(named) · ∀ b ∈ blocks_at(named, p) · length(b) ≤ named_block)
 )
 
@@ -284,6 +296,96 @@ fn bounded(named: map[RepoPath, list[text]]) → map[RepoPath, list[text]] ∈ m
   )
   ∧ (∀ p ∈ keys(self) · ∀ b ∈ blocks_at(self, p) · length(b) ≤ named_block + 64)
 )
+  via met_by { answer = kept_of(named) }
+  via holds_by {
+    rules = {
+      kept_of.names_no_other,
+      kept_of.is_within_the_bounds,
+      kept_of.is_whole_where_it_is_small,
+      kept_of.is_empty_only_where_all_are,
+      kept_of.cuts_what_was_named
+    }
+  }
+
+fn kept_of(named: map[RepoPath, list[text]]) → map[RepoPath, list[text]] = (
+  match is_small(named) | true → blocks_held(named) | false → one_block_of(named)
+)
+  rule names_no_other must then (
+    keys(result) ⊆ keys(named) ∧ (∀ p ∈ keys(result) · blocks_at(result, p) ≠ [])
+  )
+    via holds_by { rules = { blocks_held.are_as_named, one_block_of.is_cut_from_what_was_named } }
+  rule is_within_the_bounds must then (
+    length(keys(result)) ≤ named_paths ∧ bytes_of(result) ≤ named_all
+  )
+    via holds_by { rules = { one_block_of.is_of_one_path, one_block_of.holds_few_bytes } }
+  rule is_whole_where_it_is_small must when is_small(named) then (
+    ∀ p ∈ keys(named) · blocks_at(named, p) ≠ [] ⇒ lookup(result, p) = lookup(named, p)
+  )
+    via holds_by { rules = { blocks_held.leaves_out_only_the_empty } }
+  rule is_empty_only_where_all_are must when result = {} then (
+    ∀ p ∈ keys(named) · blocks_at(named, p) = []
+  )
+    via holds_by {
+      rules = { blocks_held.leaves_out_only_the_empty, one_block_of.is_empty_only_where_all_are }
+    }
+  rule cuts_what_was_named must then (
+    ∀ p ∈ keys(result)
+    · (
+      ∀ b ∈ blocks_at(result, p)
+      · (
+        length(b) ≤ named_block + 64
+        ∧ (∃ was ∈ blocks_at(named, p) · b = was ∨ starts_with(b, head(was, named_block - 3)))
+      )
+    )
+  )
+    via holds_by { rules = { blocks_held.are_as_named, one_block_of.is_cut_from_what_was_named } }
+
+fn one_block_of(named: map[RepoPath, list[text]]) → map[RepoPath, list[text]] = (
+  match one_of(keys(blocks_held(named)))
+  | none → {}
+  | @path → (each p ∈ { path } · (p, cut_first(blocks_at(named, p))))
+)
+  rule is_of_one_path must then length(keys(result)) ≤ 1
+  rule holds_few_bytes must then bytes_of(result) ≤ named_block
+    via holds_by { rules = { cut_short.is_short } }
+  rule is_cut_from_what_was_named must then (
+    ∀ p ∈ keys(result)
+    · (
+      p ∈ keys(named)
+      ∧ blocks_at(result, p) ≠ []
+      ∧ (
+        ∀ b ∈ blocks_at(result, p)
+        · (
+          length(b) ≤ named_block
+          ∧ (∃ was ∈ blocks_at(named, p) · b = was ∨ starts_with(b, head(was, named_block - 3)))
+        )
+      )
+    )
+  )
+    via holds_by {
+      rules = {
+        one_of.is_a_member_where_there_is_one,
+        blocks_held.are_as_named,
+        cut_short.is_short,
+        cut_short.begins_as_it_did
+      }
+    }
+  rule is_empty_only_where_all_are must when result = {} then (
+    ∀ p ∈ keys(named) · blocks_at(named, p) = []
+  )
+    via holds_by {
+      rules = { one_of.is_a_member_where_there_is_one, blocks_held.leaves_out_only_the_empty }
+    }
+
+fn cut_first(blocks: list[text]) → list[text] = (
+  match first(blocks) | none → [] | @block → [cut_short(block)]
+)
+
+fn cut_short(block: text) → text = (
+  match length(block) ≤ named_block | true → block | false → head(block, named_block - 3) ++ "..."
+)
+  rule is_short must then length(result) ≤ named_block
+  rule begins_as_it_did must then result = block ∨ starts_with(result, head(block, named_block - 3))
 
 const left_out_mark: text = " bytes left out]"
 

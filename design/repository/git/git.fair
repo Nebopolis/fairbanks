@@ -25,6 +25,20 @@ pub opaque record Identity {
   pub op fixed(
     text: (text where ∃ one ∈ Identity · self = one.name ++ " <" ++ one.email ++ ">")
   ) → Identity ∈ Identity where text = self.name ++ " <" ++ self.email ++ ">"
+    via met_by {
+      answer = (
+        match (the one ∈ Identity where said_of(one) = text)
+        | none → Identity { name = "none", email = "none" }
+        | @one → one
+      )
+    }
+    via holds_by { rules = { said_of.each_has_its_own, said_of.is_the_name_and_the_address } }
+
+fn said_of(one: Identity) → text = strings.joined(one.name ++ " ", "<", one.email ++ ">")
+  rule is_the_name_and_the_address must then result = one.name ++ " <" ++ one.email ++ ">"
+    via holds_by { rules = { strings.joined.is_its_parts_in_a_row } }
+  rule each_has_its_own must then ∀ other ∈ Identity · said_of(other) = result ⇒ other = one
+    via holds_by { rules = { strings.joined.cuts_back } }
 
 pub record GitCaller {
   mark: EnvMark,

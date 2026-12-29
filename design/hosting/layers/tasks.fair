@@ -375,14 +375,10 @@ rule r_what_a_worker_wrote_is_asked_about_also_where_no_row_ties_it must then (
   )
 )
 
-fn asked_in(words: LayerWords, node: NodeKey) → set[CompareQuestion] ∈ set[CompareQuestion]
-
-fn words_of_a_comparison(
-  files: list[AskedFile],
-  so_far: AskedBefore
-) → LayerWords ∈ LayerWords where (
-  ∀ one ∈ nodes_of(files) · asked_in(self, one.node) = questions_about(one.node, so_far)
+fn words_of_a_comparison(files: list[AskedFile], so_far: AskedBefore) → LayerWords = asking(
+  each one ∈ nodes_of(files) · (one.node, questions_about(one.node, so_far))
 )
+fn asking(questions: list[(NodeKey, set[CompareQuestion])]) → LayerWords ∈ LayerWords
 
 fn comparison(stage: StageKey, files: list[AskedFile], so_far: AskedBefore) → Batch? = (
   match changed_first(nodes_of(files))

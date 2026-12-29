@@ -44,11 +44,10 @@ pub opaque record Seats { seats: list[(SeatId, Seat)], next: SeatId } where (
   pub op `of`(
     seats: (list[(SeatId, Seat)] where sets.distinct(each s ∈ self · s.0)),
     next: SeatId
-  ) → Seats ∈ Seats where (
-    sets.set_of(self.seats) = sets.set_of(seats)
-    ∧ (∀ pair ∈ zip(self.seats, drop(self.seats, 1)) · pair.0.0.no < pair.1.0.no)
-    ∧ self.next.no ≥ next.no
-  )
+  ) → Seats = Seats {
+    seats = each s ∈ sets.set_of(seats) by s.0.no · s,
+    next = SeatId { no = max n ∈ { next.no } ∪ (each s ∈ sets.set_of(seats) · s.0.no + 1) · n }
+  }
   pub op of_task(self, task: TaskId) → SeatId? = first(
     each s ∈ self.seats where s.1.task() = task · s.0
   )
