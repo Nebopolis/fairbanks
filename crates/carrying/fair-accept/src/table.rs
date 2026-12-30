@@ -1,11 +1,14 @@
-//! Internal TSV cell escaping and splitting helpers for `placed.tsv` and `plan.tsv`, plus the
-//! shared [`Unrecorded`] parse-error type for verification tables. A cell that holds a list
+//! The cells of the verification tables `placed.tsv`, `plan.tsv` and `review.tsv`, and the
+//! [`Unrecorded`] error of a table that does not parse. A cell that holds a list
 //! separates entries with `;` and fields with `,`, escaping `\`, tabs, line ends, `;`, `,`, `=`,
 //! and `#` with a backslash so no row starts as a comment.
 
 use std::fmt;
+use std::path::PathBuf;
 
 use fair_form::Fault;
+
+use crate::{TestId, TestTarget};
 
 /// Why a verification table (`placed.tsv`, `plan.tsv`, or `review.tsv`) did not parse: the file,
 /// the line, and what is wrong with it.
@@ -45,7 +48,8 @@ impl From<Fault> for Unrecorded {
 }
 
 /// `text` with each character a cell, list, or field separates by escaped.
-pub(crate) fn escape(text: &str) -> String {
+#[must_use]
+pub fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
@@ -63,7 +67,11 @@ pub(crate) fn escape(text: &str) -> String {
     out
 }
 
-pub(crate) fn unescape(text: &str) -> Result<String, String> {
+/// The text that [`escape`] wrote as `text`.
+///
+/// # Errors
+/// `text` holds a backslash that escapes nothing.
+pub fn unescape(text: &str) -> Result<String, String> {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
@@ -93,7 +101,8 @@ pub(crate) fn entries(cell: &str) -> Vec<&str> {
 }
 
 /// `text` split at each `sep` no backslash escapes.
-pub(crate) fn fields(text: &str, sep: char) -> Vec<&str> {
+#[must_use]
+pub fn fields(text: &str, sep: char) -> Vec<&str> {
     let mut parts = Vec::new();
     let (mut start, mut escaped) = (0, false);
     for (at, c) in text.char_indices() {
@@ -108,6 +117,60 @@ pub(crate) fn fields(text: &str, sep: char) -> Vec<&str> {
     }
     parts.push(&text[start..]);
     parts
+}
+
+impl TestId {
+    /// Its crate, target and name, each escaped.
+    pub(crate) fn cells(&self) -> [String; 3] {
+        [
+            escape(&self.krate.display().to_string()),
+            escape(&self.target.to_string()),
+            escape(&self.name),
+        ]
+    }
+
+    /// The test whose [`TestId::cells`] are `krate`, `target` and `name`.
+    pub(crate) fn of_cells([krate, target, name]: [&str; 3]) -> Result<TestId, String> {
+        Ok(TestId {
+            krate: PathBuf::from(unescape(krate)?),
+            target: unescape(target)?
+                .parse::<TestTarget>()
+                .map_err(|err| err.to_string())?,
+            name: unescape(name)?,
+        })
+    }
+
+    /// Its text in a cell: `crate,target,name`.
+    #[must_use]
+    pub fn cell(&self) -> String {
+        self.cells().join(",")
+    }
+
+    /// The test whose [`TestId::cell`] is `cell`.
+    ///
+    /// # Errors
+    /// `cell` is not `crate,target,name`, or a part of it does not read.
+    pub fn of_cell(cell: &str) -> Result<TestId, String> {
+        let [krate, target, name] = fields(cell, ',')[..] else {
+            return Err(format!("test `{cell}` is not `crate,target,name`"));
+        };
+        TestId::of_cells([krate, target, name])
+    }
+}
+
+/// The cell that lists `tests`.
+#[must_use]
+pub fn tests_cell<'t>(tests: impl IntoIterator<Item = &'t TestId>) -> String {
+    let cells: Vec<String> = tests.into_iter().map(TestId::cell).collect();
+    cells.join(";")
+}
+
+/// The tests that `cell` lists.
+///
+/// # Errors
+/// One of them does not read.
+pub fn tests_in<C: FromIterator<TestId>>(cell: &str) -> Result<C, String> {
+    entries(cell).into_iter().map(TestId::of_cell).collect()
 }
 
 #[cfg(test)]

@@ -3,9 +3,11 @@
 
 use std::collections::BTreeSet;
 use std::fmt::{self, Write as _};
-use std::path::PathBuf;
 
-use fair_accept::{Direction, Failure, RunOutcome, TestId, TestTarget, Unrecorded, Verdict};
+use fair_accept::{
+    Direction, Failure, RunOutcome, TestId, Unrecorded, Verdict, escape, fields, tests_cell,
+    tests_in, unescape,
+};
 use fair_form::{Format, Print, Printer, Raw};
 
 /// Version header of `review.tsv`.
@@ -263,7 +265,7 @@ impl Print for SuiteReview {
                 buf,
                 "failure\t{}\t{}\t{}\t{ruling}",
                 escape(&failure.intent),
-                format_test_id(&failure.test),
+                failure.test.cell(),
                 escape(&format_run_outcome(&failure.outcome)),
             );
         }
@@ -298,7 +300,7 @@ impl Print for SuiteReview {
             );
         }
         for (test, why) in &self.upheld_guards {
-            let _ = writeln!(buf, "guard\t{}\t{}", format_test_id(test), escape(why));
+            let _ = writeln!(buf, "guard\t{}\t{}", test.cell(), escape(why));
         }
         out.text(&buf);
         Ok(())
@@ -311,7 +313,7 @@ fn parse_review_row(line: &str, review: &mut SuiteReview) -> Result<(), String> 
         ["failure", intent, test, outcome, ruling] => {
             review.failures.push(RealFailure {
                 intent: unescape(intent)?,
-                test: parse_test_id(test)?,
+                test: TestId::of_cell(test)?,
                 outcome: parse_run_outcome(outcome)?,
                 ruling: parse_failure_ruling(ruling)?,
             });
@@ -361,7 +363,7 @@ fn parse_review_row(line: &str, review: &mut SuiteReview) -> Result<(), String> 
         ["guard", test, why] => {
             review
                 .upheld_guards
-                .push((parse_test_id(test)?, unescape(why)?));
+                .push((TestId::of_cell(test)?, unescape(why)?));
         }
         _ => return Err(format!("unrecognized review row `{line}`")),
     }
@@ -414,53 +416,12 @@ fn parse_meta(meta: &str, review: &mut SuiteReview) -> Result<(), String> {
     Ok(())
 }
 
-fn format_test_id(test: &TestId) -> String {
-    format!(
-        "{},{},{}",
-        escape(&test.krate.display().to_string()),
-        escape(&test.target.to_string()),
-        escape(&test.name),
-    )
-}
-
-fn parse_test_id(cell: &str) -> Result<TestId, String> {
-    let parts = split_unescaped(cell, ',');
-    let [krate, target, name] = parts.as_slice() else {
-        return Err(format!("test id `{cell}` is not `crate,target,name`"));
-    };
-    Ok(TestId {
-        krate: PathBuf::from(unescape(krate)?),
-        target: unescape(target)?
-            .parse::<TestTarget>()
-            .map_err(|err| err.to_string())?,
-        name: unescape(name)?,
-    })
-}
-
-fn format_test_list(tests: &[TestId]) -> String {
-    tests
-        .iter()
-        .map(format_test_id)
-        .collect::<Vec<_>>()
-        .join(";")
-}
-
-fn parse_test_list(cell: &str) -> Result<Vec<TestId>, String> {
-    if cell.is_empty() {
-        return Ok(Vec::new());
-    }
-    split_unescaped(cell, ';')
-        .into_iter()
-        .map(parse_test_id)
-        .collect()
-}
-
 fn format_patch_outcome(outcome: &PatchOutcome) -> String {
     match outcome {
-        PatchOutcome::Caught(tests) => format!("caught:{}", format_test_list(tests)),
+        PatchOutcome::Caught(tests) => format!("caught:{}", tests_cell(tests)),
         PatchOutcome::Survived => "survived".to_owned(),
         PatchOutcome::Clean => "clean".to_owned(),
-        PatchOutcome::FalseReject(tests) => format!("false-reject:{}", format_test_list(tests)),
+        PatchOutcome::FalseReject(tests) => format!("false-reject:{}", tests_cell(tests)),
         PatchOutcome::Unbuilt { src: false, reason } => format!("unbuilt:src:{}", escape(reason)),
         PatchOutcome::Unbuilt { src: true, reason } => format!("unbuilt:tests:{}", escape(reason)),
         PatchOutcome::OutOfScope(why) => format!("out-of-scope:{}", escape(why)),
@@ -479,8 +440,8 @@ fn parse_patch_outcome(cell: &str) -> Result<PatchOutcome, String> {
         return Err(format!("invalid patch outcome `{cell}`"));
     };
     match head {
-        "caught" => Ok(PatchOutcome::Caught(parse_test_list(rest)?)),
-        "false-reject" => Ok(PatchOutcome::FalseReject(parse_test_list(rest)?)),
+        "caught" => Ok(PatchOutcome::Caught(tests_in(rest)?)),
+        "false-reject" => Ok(PatchOutcome::FalseReject(tests_in(rest)?)),
         "unbuilt" => match rest.split_once(':') {
             Some(("src", reason)) => Ok(PatchOutcome::Unbuilt {
                 src: false,
@@ -545,7 +506,7 @@ fn parse_failure_ruling(raw_cell: &str) -> Result<Option<Failure>, String> {
     if raw_cell.is_empty() {
         return Ok(None);
     }
-    let parts = split_unescaped(raw_cell, ',');
+    let parts = fields(raw_cell, ',');
     let [call, why] = parts.as_slice() else {
         return Err(format!("invalid failure ruling `{raw_cell}`"));
     };
@@ -558,68 +519,13 @@ fn parse_counter_verdict(direction: Direction, raw_cell: &str) -> Result<Option<
     if raw_cell.is_empty() {
         return Ok(None);
     }
-    let parts = split_unescaped(raw_cell, ',');
+    let parts = fields(raw_cell, ',');
     let [call, why] = parts.as_slice() else {
         return Err(format!("invalid counter verdict `{raw_cell}`"));
     };
     Verdict::read(direction, &unescape(call)?, unescape(why)?)
         .map(Some)
         .map_err(|err| err.to_string())
-}
-
-fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\t' => out.push_str("\\t"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            ';' | ',' | '=' | '#' => {
-                out.push('\\');
-                out.push(c);
-            }
-            c => out.push(c),
-        }
-    }
-    out
-}
-
-fn unescape(text: &str) -> Result<String, String> {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        if c != '\\' {
-            out.push(c);
-            continue;
-        }
-        out.push(match chars.next() {
-            Some('\\') => '\\',
-            Some('t') => '\t',
-            Some('n') => '\n',
-            Some('r') => '\r',
-            Some(c @ (';' | ',' | '=' | '#')) => c,
-            _ => return Err(format!("`{text}` holds an invalid backslash escape")),
-        });
-    }
-    Ok(out)
-}
-
-fn split_unescaped(text: &str, sep: char) -> Vec<&str> {
-    let mut parts = Vec::new();
-    let (mut start, mut escaped) = (0, false);
-    for (at, c) in text.char_indices() {
-        if escaped {
-            escaped = false;
-        } else if c == '\\' {
-            escaped = true;
-        } else if c == sep {
-            parts.push(&text[start..at]);
-            start = at + c.len_utf8();
-        }
-    }
-    parts.push(&text[start..]);
-    parts
 }
 
 impl fmt::Display for PatchOutcome {
