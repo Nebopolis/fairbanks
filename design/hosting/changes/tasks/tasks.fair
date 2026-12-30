@@ -25,7 +25,7 @@ fn tiles_keyed(tiles: list[PlanTile], key: TileKey) → list[PlanTile] = (
   rule each_has_the_key must then ∀ tile ∈ result · tile.key = key
   rule each_of_the_key_is_there must then ∀ tile ∈ tiles · tile.key = key ⇒ tile ∈ result
 
-pub type PlanTiles = list[PlanTile] where ∀ a, b ∈ self · a.key = b.key ⇒ a = b
+type PlanTiles = list[PlanTile] where ∀ a, b ∈ self · a.key = b.key ⇒ a = b
 
 pub opaque record Plan {
   stages: list[PlanStage],
