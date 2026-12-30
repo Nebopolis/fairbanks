@@ -442,6 +442,12 @@ rule r_work_on_a_design_writes_no_other_design must then (
     )
   )
 )
+  via holds_by {
+    rules = {
+      grant_of_a_rework.covers_each_file_of_its_own,
+      grant_of_a_rework.covers_no_design_of_others
+    }
+  }
 
 section audits_after_a_carry
 

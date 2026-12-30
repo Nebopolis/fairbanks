@@ -1,7 +1,17 @@
 # fair
 use std.git
 use std.strings
-use language.base { BranchName, NameWord, NonNeg, Unparsed, Word, is_name_word, of_word_chars }
+use language.base {
+  BranchName,
+  NameWord,
+  NonNeg,
+  Unparsed,
+  Word,
+  id_letters,
+  is_made_word,
+  is_name_word,
+  of_word_chars
+}
 
 section a_session_has_an_id_from_its_runtime_and_a_name_from_its_caller
 
@@ -26,7 +36,11 @@ pub opaque record SessionName { branch: BranchName } where is_id_text(branch.nam
     branch = BranchName { name = word.word }
   }
     via holds_by {
-      rules = { is_name_word.git_takes_it_as_a_branch, is_name_word.is_one_word_and_one_step }
+      rules = {
+        is_name_word.git_takes_it_as_a_branch,
+        is_name_word.is_a_made_word,
+        is_id_text.is_so_of_a_made_word
+      }
     }
   pub op as_branch(self) → BranchName = self.branch
 
@@ -38,6 +52,13 @@ fn is_id_text(raw: text) → bool = (
   ∧ ¬ strings.contains(raw, "\\")
   ∧ strings.words(raw) = [raw]
 )
+  rule is_so_of_a_made_word must when is_made_word(raw) then result
+    via holds_by {
+      rules = {
+        strings.made_of.a_mark_of_none_is_not_in_it,
+        strings.made_of.is_one_word_where_the_letters_are
+      }
+    }
 
 fn reads_as_id(raw: text) → bool = is_id_text(raw) ∧ ¬ holds_control(raw)
 
@@ -66,16 +87,6 @@ fn one_step(name: text) → path = strings.path_of(name)
   ) then plain(result)
     via holds_by {
       rules = { strings.path_of.is_plain_where_it_is_one_step, git.takes_branch.a_name_it_refuses }
-    }
-
-const id_letters: text = "abcdefghijklmnopqrstuvwxyz0123456789-"
-fn is_made_word(raw: text) → bool = raw ≠ "" ∧ strings.made_of(raw, id_letters)
-  rule is_an_id must when result then is_id_text(raw)
-    via holds_by {
-      rules = {
-        strings.made_of.a_mark_of_none_is_not_in_it,
-        strings.made_of.is_one_word_where_the_letters_are
-      }
     }
 
 fn numbered_id(kind: text, n: NonNeg) → text = strings.hex_numbered(kind, "-", n)
