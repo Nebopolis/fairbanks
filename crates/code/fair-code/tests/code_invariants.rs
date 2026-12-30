@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use fair_base::{BlobId, CrateName, DirName, Files, RepoDir, RepoPath, Sink, Unreadable};
 use fair_code::{
-    Blobs, CodeBodies, CodeFiles, CodeLanguage, CodeType, InPackage, ItemKey, ItemShape, Manifest,
-    ManifestText, Outside, ReadFiles, Scip, every_build_dir,
+    Blobs, CodeBodies, CodeFiles, CodeIndex, CodeLanguage, CodeSignature, CodeType, InPackage,
+    ItemKey, ItemShape, Manifest, ManifestText, Outside, ReadFiles, Scip, every_build_dir,
 };
 use fair_facts::{
     ArgFrom, ArgPlace, CallBlock, CallFact, CallPaths, Compile, DefPath, FieldStep, FnBody,
@@ -350,8 +350,12 @@ fn type_arguments_alone_cannot_prove_a_const_or_lifetime_specialization() {
     assert_eq!(entry.known_arguments().unwrap(), []);
 }
 
-#[test]
-fn compiled_bodies_writes_unbodied_trait_method_and_closed_mut_propagation() {
+/// The file of a crate whose `Bag::bump` alone writes, its index, and each function's key and signature by its name.
+fn bag() -> (
+    RepoPath,
+    CodeIndex,
+    impl Fn(&str) -> (ItemKey, CodeSignature),
+) {
     let src = r"pub trait Store {
     fn push(&mut self, value: u32);
 }
@@ -389,37 +393,29 @@ impl Bag {
     let index = CodeLanguage::RUST
         .index(&code, std::slice::from_ref(&lib))
         .unwrap();
-
-    let read = code.file(&lib).unwrap();
-    let items = read.items().unwrap();
-
-    let find_key = |sym: &str| -> ItemKey {
-        let item = items
-            .every()
-            .find(|it| it.symbol().is_some_and(|s| s.to_string() == sym))
-            .unwrap();
-        ItemKey::new(lib.clone(), item.symbol().unwrap().clone())
-    };
-    let find_sig = |sym: &str| {
-        let item = items
-            .every()
+    let at = lib.clone();
+    let named = move |sym: &str| {
+        let items = code.file(&at).unwrap().items().unwrap();
+        let item = (items.every())
             .find(|it| it.symbol().is_some_and(|s| s.to_string() == sym))
             .unwrap();
         let ItemShape::Fn(sig) = item.shape().unwrap() else {
             panic!("expected fn shape for {sym}");
         };
-        sig.clone()
+        let key = ItemKey::new(at.clone(), item.symbol().unwrap().clone());
+        (key, sig.clone())
     };
+    (lib, index, named)
+}
 
-    let push_key = find_key("Store::push");
-    let push_sig = find_sig("Store::push");
-    let touch_key = find_key("Bag::touch");
-    let touch_sig = find_sig("Bag::touch");
-    let bump_key = find_key("Bag::bump");
-    let bump_sig = find_sig("Bag::bump");
-    let noop_key = find_key("Bag::noop");
-    let noop_sig = find_sig("Bag::noop");
-    let caller_key = find_key("Bag::caller");
+#[test]
+fn compiled_bodies_writes_unbodied_trait_method_and_closed_mut_propagation() {
+    let (lib, index, named) = bag();
+    let (push_key, push_sig) = named("Store::push");
+    let (touch_key, touch_sig) = named("Bag::touch");
+    let (bump_key, bump_sig) = named("Bag::bump");
+    let (noop_key, noop_sig) = named("Bag::noop");
+    let (caller_key, _) = named("Bag::caller");
 
     let lift = sample_lift(&lib);
     let joined = index.joined(Outside::Rustc(&lift));
@@ -450,25 +446,27 @@ impl Bag {
         assert!(twice.bodies().writes_receiver(&bump_key, &bump_sig));
     }
 
-    // The first build read `bump` alone, which writes; in the second it does not, so `touch` does not either.
-    let (mut writing, mut idle) = (sample_lift(&lib), sample_lift(&lib));
-    writing.compiles[0].bodies.truncate(1);
-    idle.compiles[0].bodies[0].writes.clear();
-    let second_alone = index.joined(Outside::Rustc(&idle));
-    assert!(
-        !second_alone
-            .bodies()
-            .writes_receiver(&touch_key, &touch_sig)
-    );
-    let both = (index.joined(Outside::Rustc(&writing))).joined(Outside::Rustc(&idle));
-    assert!(both.bodies().writes_receiver(&touch_key, &touch_sig));
-    assert!(!both.bodies().writes_receiver(&noop_key, &noop_sig));
-
     let empty_scip = Scip::read_bytes(&[]).unwrap();
     let chained = joined.joined(Outside::Scip(&empty_scip));
     assert!(matches!(chained.bodies(), CodeBodies::Compiled(_)));
     assert!(!chained.bodies().writes_receiver(&noop_key, &noop_sig));
     assert!(chained.bodies().writes_receiver(&push_key, &push_sig));
+}
+
+#[test]
+fn a_write_the_first_reading_found_is_one_of_a_caller_only_the_second_read() {
+    let (lib, index, named) = bag();
+    let (touch_key, touch_sig) = named("Bag::touch");
+    let (noop_key, noop_sig) = named("Bag::noop");
+    let (mut writing, mut idle) = (sample_lift(&lib), sample_lift(&lib));
+    writing.compiles[0].bodies.truncate(1);
+    idle.compiles[0].bodies[0].writes.clear();
+
+    let second = index.joined(Outside::Rustc(&idle));
+    assert!(!second.bodies().writes_receiver(&touch_key, &touch_sig));
+    let both = (index.joined(Outside::Rustc(&writing))).joined(Outside::Rustc(&idle));
+    assert!(both.bodies().writes_receiver(&touch_key, &touch_sig));
+    assert!(!both.bodies().writes_receiver(&noop_key, &noop_sig));
 }
 
 #[test]
