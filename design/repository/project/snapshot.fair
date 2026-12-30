@@ -7,6 +7,7 @@ use std.tables { is_line, table }
 use language.base { BlobId, DesignFile, Failure, NodeKey, Oid, RepoDir, RepoPath, TextFile, TreeId }
 use language.base { in_text_order, is_node_key, steps_below }
 use language.ties { ConfirmedTable, TiesMerged, TiesTable, Unresolved }
+use repository.git { gives_way_to }
 
 section files_at_a_revision
 
@@ -38,7 +39,7 @@ pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where 
       · (
         lookup(result.files, path)
         = (
-          match path ∈ edit.removes
+          match path ∈ edit.removes ∨ gives_way_in(edit, path)
           | true → none
           | false → (match lookup(edit.puts, path) | none → lookup(self.files, path) | @blob → blob)
         )
@@ -57,7 +58,7 @@ pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where 
         · (
           lookup(found.files, path)
           = (
-            match in_dir(design_top, path) ∧ ¬ settings.checks_read_design
+            match design_top.holds(path) ∧ ¬ settings.checks_read_design
             | true → none
             | false → lookup(self.files, path)
           )
@@ -65,12 +66,19 @@ pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where 
       )
       | _ → true
     )
+      via holds_by {
+        rules = {
+          Snapshot.with.with_writes_the_edit_and_nothing_else,
+          RepoPath.lies_under.starts_as_what_it_lies_under_does
+        }
+      }
   pub op is_same_beside_shared(self, was: Snapshot) → bool = (
-    was.with(shared_files_of(was, self)).tree = self.tree
+    (∀ path ∈ differing(was, self) · shared_folder.holds(path))
+    ∧ was.with(shared_files_of(was, self)).tree = self.tree
   )
     rule no_file_differs_beside_the_shared_folder must then (
       ∀ path ∈ RepoPath
-      · result ∧ ¬ in_dir(shared_folder, path) ⇒ lookup(self.files, path) = lookup(was.files, path)
+      · result ∧ ¬ shared_folder.holds(path) ⇒ lookup(self.files, path) = lookup(was.files, path)
     )
   pub op at(self) → ProjectAt
     via met_by {
@@ -161,8 +169,13 @@ pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where 
     )
 fn edited(files: map[RepoPath, BlobId], edit: TreeEdit) → map[RepoPath, BlobId] = (
   each path ∈ sets.keys(files) ∪ sets.keys(edit.puts)
-  where path ∉ edit.removes
+  where path ∉ edit.removes ∧ ¬ gives_way_in(edit, path)
   · (path, match lookup(edit.puts, path) | none → lookup(files, path) | @blob → blob)
+)
+fn gives_way_in(edit: TreeEdit, path: RepoPath) → bool = gives_way_to(
+  sets.keys(edit.puts),
+  sets.keys(edit.puts) ∪ edit.removes,
+  path
 )
 fn put_back(held: map[RepoPath, BlobId], at: Snapshot, paths: set[RepoPath]) → map[
   RepoPath,
@@ -388,10 +401,13 @@ fn ids_rows_merged(ours: set[IdsRow], base: set[IdsRow], theirs: set[IdsRow]) �
 fn keys_changed(base: set[IdsRow], theirs: set[IdsRow]) → set[NodeKey] = (
   keys_of(theirs ∖ base) ∪ (keys_of(base) ∖ keys_of(theirs))
 )
-fn moved_files(base: Snapshot, theirs: Snapshot) → set[RepoPath] = (
-  each path ∈ sets.keys(base.files) ∪ sets.keys(theirs.files)
-  where path ≠ ties_path ∧ lookup(theirs.files, path) ≠ lookup(base.files, path)
+fn differing(was: Snapshot, now: Snapshot) → set[RepoPath] = (
+  each path ∈ sets.keys(was.files) ∪ sets.keys(now.files)
+  where lookup(now.files, path) ≠ lookup(was.files, path)
   · path
+)
+fn moved_files(base: Snapshot, theirs: Snapshot) → set[RepoPath] = (
+  differing(base, theirs) ∖ { ties_path }
 )
 fn changed_whole(base: Snapshot, theirs: Snapshot) → TreeEdit = TreeEdit {
   puts = each path ∈ moved_files(base, theirs) · (path, lookup(theirs.files, path)),
@@ -399,16 +415,16 @@ fn changed_whole(base: Snapshot, theirs: Snapshot) → TreeEdit = TreeEdit {
 }
 const design_top: RepoDir = RepoDir { steps = "design", depth = 1 }
 fn design_files_of(at: Snapshot) → set[RepoPath] = (
-  each path ∈ sets.keys(at.files) where in_dir(design_top, path) · path
+  each path ∈ sets.keys(at.files) where design_top.holds(path) · path
 )
 fn shared_files_of(was: Snapshot, now: Snapshot) → TreeEdit = TreeEdit {
   puts = (
     each path ∈ sets.keys(now.files)
-    where in_dir(shared_folder, path)
+    where shared_folder.holds(path)
     · (path, lookup(now.files, path))
   ),
   removes = (
-    each path ∈ sets.keys(was.files) ∖ sets.keys(now.files) where in_dir(shared_folder, path) · path
+    each path ∈ sets.keys(was.files) ∖ sets.keys(now.files) where shared_folder.holds(path) · path
   )
 }
 fn ties_merged(ours: BlobId?, base: BlobId?, theirs: BlobId?) → TiesMerge = (
