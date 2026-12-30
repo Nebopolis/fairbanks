@@ -957,6 +957,7 @@
 2de927ya	tnxt17yg:src/engine.rs	sealed::Typed::slot	carries	worker	2dc400cb.5af4d023
 2dj9jd73	8gcqzn8f:src/change.rs	Carrying::blast_holds	carries	worker	b91e03cc.755c5690
 2dj9jd73	8gcqzn8f:src/look.rs	Carrying::free_work	carries	worker	b91e03cc.1c31058f
+2e34ea7f	ymc2c4be:src/table.rs	TestId::of_cells	carries	worker
 2e34ea7f	ymc2c4be:src/table.rs	unescape	carries	worker
 2e66hf6e	q5t6hh3c:src/error.rs	RuntimeReason	carries	worker	ec4a47bb.2a4773b2
 2e9yhbxe	8dwepmsg:src/tie.rs	Row	carries	worker	4cbf7474.0c5e86fc
@@ -2112,7 +2113,8 @@
 50006s2j	mcc138rk:src/plan.rs	Plan::joinable	carries	worker	19c741e3.e2416cc4
 50bd8g6x	zhes04n6:src/message.rs	NewMessage::kept	carries	worker	74b48af6.7ffd820f
 50yfhpfs	ymc2c4be:src/plan.rs	TestPlan::reads_back	carries	worker	7b1d112f.a491e7a1
-50yfhpfs	ymc2c4be:src/plan.rs	parse_tests	carries	worker	7b1d112f.97ef66af
+50yfhpfs	ymc2c4be:src/table.rs	TestId::of_cell	carries	worker
+50yfhpfs	ymc2c4be:src/table.rs	tests_in	carries	worker
 510gfyk5	zhes04n6:src/confirming.rs	Compared::still_compared	carries	worker	ecd1ebbb.437a39ca
 516z8gq8	tnxt17yg:src/paths.rs	UnitPaths::edits	carries	worker	4d98abbe.93e5e25e
 524vmqa7	zhes04n6:src/layouts/mod.rs	Repository::fork	carries	worker	7caf84b1.0ee48a82
@@ -2227,7 +2229,8 @@
 5d68wa12	ymc2c4be:src/plan.rs	META_PREFIX	carries	worker	0673055a.bbceb122
 5d68wa12	ymc2c4be:src/plan.rs	format_items	carries	worker	0673055a.43a34bf2
 5d68wa12	ymc2c4be:src/plan.rs	format_statements	carries	worker	0673055a.e5e5d4b8
-5d68wa12	ymc2c4be:src/plan.rs	format_tests	carries	worker	0673055a.bab7041a
+5d68wa12	ymc2c4be:src/table.rs	TestId::cell	carries	worker
+5d68wa12	ymc2c4be:src/table.rs	tests_cell	carries	worker
 5d68wa12	ymc2c4be:src/plan.rs	tests::plan_round_trips_through_tsv_and_enforces_structural_invariants	tests	worker	0673055a.7149e7b1	relied_on: A plan with a retained intent, a planned one and a deferral reads back
 5e6xxxgh	fyqyefp0:src/calls.rs	Call::WORKER_SCOPED	carries	worker	f898748a.e7df2e10
 5ejsk7cg	8dwepmsg:src/tie.rs	parse_ties	carries	worker
@@ -10430,9 +10433,6 @@ r732d195	g2evpbnd:src/accepted/review.rs	parse_meta	carries	worker	dfce86d9.185f
 r732d195	g2evpbnd:src/accepted/review.rs	parse_patch_outcome	carries	worker	dfce86d9.2be25b5d
 r732d195	g2evpbnd:src/accepted/review.rs	parse_review_row	carries	worker	dfce86d9.e7670437
 r732d195	g2evpbnd:src/accepted/review.rs	parse_run_outcome	carries	worker	dfce86d9.a0bce20c
-r732d195	g2evpbnd:src/accepted/review.rs	parse_test_id	carries	worker	dfce86d9.629b1109
-r732d195	g2evpbnd:src/accepted/review.rs	parse_test_list	carries	worker	dfce86d9.4178be49
-r732d195	g2evpbnd:src/accepted/review.rs	split_unescaped	carries	worker	dfce86d9.8546cf82
 r732d195	g2evpbnd:src/accepted/tests.rs	suite_review_round_trips_through_tsv	tests	worker	dfce86d9.58ebfa40	relied_on: a stored review reads back
 r75svqbn	j1tpgcw1:agents/fair-driver.md		carries	worker	a1e176b6.0dbc4f2f
 r75svqbn	j6mqtctt:Run a job with subagents		page	worker
@@ -11771,6 +11771,7 @@ vfrz0hej	2j0w16be:src/host/owner.rs	Then	carries	worker	f2f83680.687fda6e
 vft7n7kb	069ydpwm:src/reader/items.rs	ProcMacroExport	carries	worker	f69ef210.0b968fc1
 vfv6csvp	8jcq4knb:src/stages.rs	CodeLayer::ALL	carries	worker	b913a946.4fc053af
 vg1c0jrj	w79wcdya:src/land.rs	GitWriter::moving	carries	worker	4ccd6a2d.83042f07
+vg3w7azm	ymc2c4be:src/table.rs	TestId::cells	carries	worker
 vgrra7kz	fyqyefp0:src/events.rs	Event::reaches	carries	worker	a5bced98.f2c935cf
 vgxrvjb9	tnxt17yg:src/layer.rs	StageProgram::cargo_manifest	carries	worker	34e4d7a5.034d0123
 vh1zhcv2	tnxt17yg:src/engine.rs	InUse::new	carries	worker	0aa81a82.326dc633
@@ -12828,12 +12829,8 @@ xp83kwh8	8dwepmsg:tests/ties/resolve.rs	place_pages_follows_unique_headings_and_
 xp8xfng4	g2evpbnd:src/accepted/review.rs	<SuiteReview as Print>::print	carries	worker	3368c25d.dcef6ce9
 xp8xfng4	g2evpbnd:src/accepted/review.rs	HEADER	carries	worker	3368c25d.c385f7b6
 xp8xfng4	g2evpbnd:src/accepted/review.rs	META_PREFIX	carries	worker	3368c25d.bbceb122
-xp8xfng4	g2evpbnd:src/accepted/review.rs	escape	carries	worker	3368c25d.92d066bc
 xp8xfng4	g2evpbnd:src/accepted/review.rs	format_patch_outcome	carries	worker	3368c25d.f17bbdb1
 xp8xfng4	g2evpbnd:src/accepted/review.rs	format_run_outcome	carries	worker	3368c25d.4a74a161
-xp8xfng4	g2evpbnd:src/accepted/review.rs	format_test_id	carries	worker	3368c25d.c5e06bcf
-xp8xfng4	g2evpbnd:src/accepted/review.rs	format_test_list	carries	worker	3368c25d.200368f9
-xp8xfng4	g2evpbnd:src/accepted/review.rs	unescape	carries	worker	3368c25d.4465f4f6
 xpcvqwax	8jcq4knb:src/bodies.rs	accept_carry_module	carries	worker	33b0f095.791d0401
 xpcvqwax	8jcq4knb:src/krate.rs	Crate::mod_lines_refused_with	carries	worker	33b0f095.fd20444f
 xpcvqwax	8jcq4knb:tests/crate.rs	a_carry_is_refused_for_a_mod_line_it_adds_and_not_for_one_the_file_held	tests	worker	33b0f095.5f2993d3
