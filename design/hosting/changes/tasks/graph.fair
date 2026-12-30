@@ -1,6 +1,17 @@
 # fair
 use std.graph
-use std.graph { acyclic, edge, is_a_path, next_of, reach, shortest_path, sinks, with_edge, within }
+use std.graph {
+  acyclic,
+  edge,
+  is_a_path,
+  most_without_a_cycle,
+  next_of,
+  reach,
+  shortest_path,
+  sinks,
+  with_edge,
+  within
+}
 use std.sets
 use std.strings
 use language { LayerName }
@@ -30,7 +41,7 @@ pub opaque record TaskGraph { next: NonNeg, nodes: set[Node] } where ∀ n ∈ n
   pub op all_closed(self) → bool = self.open_ids() = {}
   pub op open_ids(self) → set[TaskId] = each n ∈ self.nodes where n.slot ≠ TaskSlot.closed · n.id
   pub op waits_on(self, id: TaskId, `on`: TaskId) → bool = `on` ∈ self.upstream(id)
-  pub op upstream(self, id: TaskId) → set[TaskId] = reach(edges(self), next_of(edges(self), id))
+  pub op upstream(self, id: TaskId) → set[TaskId] = led_to(edges(self), id)
   pub op cycle_path(self, from: TaskId, to: TaskId) → list[TaskId]? = (
     match from = to
     | true → [from, to]
@@ -153,6 +164,10 @@ fn with_wait(g: TaskGraph, task: TaskId, `on`: TaskId) → TaskGraph = (
 
 fn closes_a_cycle[T](waits: set[edge[T]], task: T, `on`: T) = task ∈ reach(waits, { `on` })
 
+fn led_to[T](waits: set[edge[T]], task: T) → set[T] = reach(waits, next_of(waits, task))
+  rule holds_each_it_waits_on must then next_of(waits, task) ⊆ result
+  rule is_all_it_leads_to_but_itself must then reach(waits, { task }) = { task } ∪ result
+
 fn one_more[T](waits: set[edge[T]], task: T, `on`: T) → set[edge[T]] = (
   match closes_a_cycle(waits, task, `on`)
   | true → waits
@@ -160,6 +175,28 @@ fn one_more[T](waits: set[edge[T]], task: T, `on`: T) → set[edge[T]] = (
 )
   rule one_more_wait_closes_no_cycle must when acyclic(waits) then acyclic(result)
     via holds_by { rules = { with_edge.closes_no_cycle } }
+
+fn are_tied[T](waits: set[edge[T]], one: T, other: T) = (
+  other ∈ led_to(waits, one) ∨ one ∈ led_to(waits, other)
+)
+
+fn waits_that_fit[T](first: set[edge[T]], waits: set[edge[T]]) → set[edge[T]] = (
+  most_without_a_cycle({}, first) ∪ most_without_a_cycle(most_without_a_cycle({}, first), waits)
+)
+  rule are_all_asked_for must when first ⊆ waits then result ⊆ waits
+    via holds_by { rules = { most_without_a_cycle.takes_none_but_these } }
+  rule close_no_cycle must then acyclic(result)
+    via holds_by { rules = { most_without_a_cycle.closes_no_cycle } }
+  rule leave_none_out_that_closes_none must then (
+    ∀ e ∈ waits · e.from = e.to ∨ are_tied(result, e.from, e.to)
+  )
+    via holds_by {
+      rules = {
+        most_without_a_cycle.leaves_out_what_would_close_one,
+        led_to.holds_each_it_waits_on,
+        led_to.is_all_it_leads_to_but_itself
+      }
+    }
 
 fn may_wait(g: TaskGraph, task: TaskId, `on`: TaskId) = (
   ¬ closes_a_cycle(edges(g), task, `on`)

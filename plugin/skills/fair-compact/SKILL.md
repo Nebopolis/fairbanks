@@ -183,6 +183,16 @@ When a step may break a rule and the counterexample does not show why, run `fair
 
 An edit can leave a rule or a function undecided at the solver's work limit, such as a stricter text type or a new field on a record it reads. Read first whether the edit makes it false, and change the design where it does. Where it is true, state under each function it turns on a `must` rule of what that function gives, in terms of its own arguments and `result`, and name those rules by `via holds_by { rules = { f.keeps_each, g.is_short } }` under the one left undecided. The check then reads each named rule in place of its function's body, and checks each on its own. A named rule says what its function is for, such as `sets.set_of(result) = sets.set_of(xs)`, and would belong there with no hint. For what a provider's definition has to keep, write the hint under that definition and never under the interface's rule, which says nothing of how one provider works. Do not reshape the design to chase the verdict. When the machine runs per element, `for c ∈ queue.commands`, check a copy that runs it over one var, `over cur.state` with `var cur: command`. A verdict the copy decides, where the per-element machine runs out of work, is the checker's limit, not the design's.
 
+State the named rules so that each follows from the one before it:
+
+- Name a rule for each function whose body says more than the goal needs, and no other. Each named rule is read at every call of its function, so one that the goal does not need, above all one over every row of a table, costs work and shows nothing.
+- Start from a member that the answer already has, `∀ one ∈ result · next(one) ∈ result`, and not from parts that the rule puts together again.
+- Where one function builds on another, say under each what it holds in the same words, so the rule of the outer one is the rule of the inner one a step further.
+- Where a third function compares two, give each of the two a rule with the same right side, `result = {} ⇔ P` under one and `result ⇔ P` under the other, and name both.
+- Where a later rule turns on what the function has already been shown to give, name that earlier rule of the same function. In a function that calls itself, a rule that does so is not taken at the shorter value, so there state both in one rule.
+- Take the members of one form by asking for it, `each one ∈ S where one is at · one.place`, and not as the union of a set for each member.
+- Give the edges of a graph a function of their own, with a rule that says from what to what each one goes, and name that rule beside those of `graph.reach`.
+
 A function with no body is right only where some value meets all that is stated of it. `fairbanks design audit DIR` lists each one for which the check finds none. Read it first as a question about the design: whether its contract and rules can hold together at every input. Where they can, state a value that meets them by `via met_by { answer = min p ∈ prices by p }` under the function, over its parameters. The value may be the plainest one that does, since the code may give another. The check then shows it for every input, or says that it does not meet the contract.
 
 Answer every finding by changing the design.
