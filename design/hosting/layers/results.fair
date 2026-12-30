@@ -433,8 +433,8 @@ fn code_refused(
   files: language.base.Files
 ) → Result[RowRefused?, Unreadable] = (
   match (is_folder(files, path), read.role() ∈ tied_roles)
-  | (@error ∈ Unreadable, _) → Result.err { error }
   | (true, _) → Result.ok { value = RowRefused.folder { node, dir = file } }
+  | (@error ∈ Unreadable, _) → Result.err { error }
   | (_, false) → Result.ok { value = none }
   | _ → (
     match code_in(files, path)
