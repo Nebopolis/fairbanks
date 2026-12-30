@@ -1,7 +1,8 @@
 # fair
 use std.sets { set_of }
-use std.strings { contains, join, lower, split }
-use language.base { NodeKey, RepoPath, is_plain_steps }
+use std.strings { contains, join, listing, lower, split }
+use std.uris { percent_decoded, percent_encoded }
+use language.base { NodeKey, RepoPath, is_plain_step, is_plain_steps }
 
 section page_links
 
@@ -71,13 +72,24 @@ fn walked(stack: list[text], steps: list[text]) → list[text]?
   | [], ["..", etc] → none
   | @s, ["..", ...@rest] → walked(take(s, length(s) - 1), rest)
   | @s, [@step, ...@rest] → walked(s ++ [step], rest)
+  rule plain_steps_lead_down_from_there must when (∀ step ∈ steps · is_plain_step(step)) then (
+    result = stack ++ steps
+  )
+  rule a_step_up_leaves_the_last_one must when stack ≠ [] then (
+    match steps
+    | ["..", ...@rest] → result = walked(take(stack, length(stack) - 1), rest)
+    | _ → true
+  )
+  rule a_dot_stays_there must then (
+    match steps | [".", ...@rest] → result = walked(stack, rest) | _ → true
+  )
 
 enum LinkPlace = top | at { path: RepoPath }
 fn resolve_relative_link(from: RepoPath, path: text) → LinkPlace? = (
-  match starts_with(path, "/") ∨ unqueried(path) = ""
+  match path_told(path) = "" ∨ starts_with(path_told(path), "/")
   | true → none
   | false → (
-    match walked(folder_steps(from.steps), split_steps(percent_decoded(unqueried(path))))
+    match walked(folder_steps(from.steps), split_steps(path_told(path)))
     | none → none
     | [] → LinkPlace.top
     | @steps when is_plain_steps(join(steps, "/")) → LinkPlace.at {
@@ -86,8 +98,8 @@ fn resolve_relative_link(from: RepoPath, path: text) → LinkPlace? = (
     | _ → none
   )
 )
-fn percent_decoded(path: text) → text ∈ text where ¬ contains(path, "%") ⇒ self = path
 fn unqueried(path: text) → text = match split_once(path, "?") | none → path | (@p, _) → p
+fn path_told(link: text) → text = percent_decoded(unqueried(link))
 fn split_steps(path: text) → list[text] = split(path, "/")
 fn folder_steps(file: text) → list[text] = take(split_steps(file), length(split_steps(file)) - 1)
 fn relative_md_path(from: RepoPath, to: RepoPath) → text ∈ text where (
@@ -95,6 +107,11 @@ fn relative_md_path(from: RepoPath, to: RepoPath) → text ∈ text where (
   | true → self = ""
   | false → resolve_relative_link(from, self) = LinkPlace.at { path = to }
 )
+  via met_by { answer = match from = to | true → "" | false → link_between(from.steps, to.steps) }
+  via holds_by {
+    rules = { link_between.leads_to_the_file, link_between.is_neither_absolute_nor_empty }
+  }
+
 rule r_a_link_climbs_and_descends must then (
   (
     ∀ stack ∈ list[text]
@@ -102,6 +119,87 @@ rule r_a_link_climbs_and_descends must then (
   )
   ∧ (∀ rest ∈ list[text] · walked([], [".."] ++ rest) = none)
 )
+
+section the_way_from_page_to_page
+
+fn link_between(from: text, to: text) → text = written_link(
+  written_path(parted(folder_steps(from), split_steps(to)).steps())
+)
+  rule leads_to_the_file must when is_plain_steps(to) then (
+    walked(folder_steps(from), split_steps(path_told(result))) = split_steps(to)
+  )
+    via holds_by {
+      rules = {
+        written_link.tells_the_path,
+        written_path.leads_where_its_steps_do,
+        Parting.steps.lead_from_one_to_the_other,
+        Parting.steps.go_up_or_down,
+        parted.holds_both
+      }
+    }
+  rule is_neither_absolute_nor_empty must then (
+    path_told(result) ≠ "" ∧ ¬ starts_with(path_told(result), "/")
+  )
+    via holds_by { rules = { written_link.tells_the_path, written_path.starts_with_a_dot } }
+
+record Parting { shared: list[text], up: list[text], down: list[text] }
+  op steps(self) → list[text] = climb(self.shared ++ self.up, length(self.up), self.down)
+    rule lead_from_one_to_the_other must when (∀ step ∈ self.down · is_plain_step(step)) then (
+      walked(self.shared ++ self.up, result) = self.shared ++ self.down
+    )
+      via holds_by {
+        rules = { climb.leaves_that_many_steps, walked.plain_steps_lead_down_from_there }
+      }
+    rule go_up_or_down must then ∀ step ∈ result · step = ".." ∨ step ∈ self.down
+      via holds_by { rules = { climb.goes_up_or_onward } }
+
+fn parted(from: list[text], to: list[text]) → Parting
+  | [@a, ...@froms], [@b, ...@tos] when a = b → (
+    match parted(froms, tos)
+    | Parting { @shared, @up, @down } → Parting { shared = [a] ++ shared, up, down }
+  )
+  | _, _ → Parting { shared = [], up = from, down = to }
+  rule holds_both must then from = result.shared ++ result.up ∧ to = result.shared ++ result.down
+
+fn climb(at: list[text], levels: (int where self ≥ 0), onward: list[text]) → list[text] = (
+  match (at, levels)
+  | ([], _) → onward
+  | (_, 0) → onward
+  | _ → [".."] ++ climb(take(at, length(at) - 1), levels - 1, onward)
+)
+  rule leaves_that_many_steps must then (
+    walked(at, result) = walked(take(at, length(at) - levels), onward)
+  )
+    via holds_by { rules = { walked.a_step_up_leaves_the_last_one } }
+  rule goes_up_or_onward must then ∀ step ∈ result · step = ".." ∨ step ∈ onward
+
+fn dotted(steps: list[text]) → list[text] = match steps | ["..", etc] → steps | _ → ["."] ++ steps
+  rule leads_to_the_same_place must then (
+    ∀ stack ∈ list[text] · walked(stack, result) = walked(stack, steps)
+  )
+    via holds_by { rules = { walked.a_dot_stays_there } }
+  rule starts_with_a_dot must then match result | [{ ".", ".." }, etc] → true | _ → false
+  rule adds_at_most_a_dot must then ∀ step ∈ result · step = "." ∨ step ∈ steps
+
+fn written_path(steps: list[text]) → text = listing(dotted(steps), "/")
+  rule leads_where_its_steps_do must when (∀ step ∈ steps · ¬ contains(step, "/")) then (
+    ∀ stack ∈ list[text] · walked(stack, split_steps(result)) = walked(stack, steps)
+  )
+    via holds_by {
+      rules = {
+        listing.cuts_back_into_its_parts,
+        dotted.leads_to_the_same_place,
+        dotted.starts_with_a_dot,
+        dotted.adds_at_most_a_dot
+      }
+    }
+  rule starts_with_a_dot must then starts_with(result, ".")
+    via holds_by { rules = { dotted.starts_with_a_dot } }
+
+const link_marks: set[text] = { " ", "#", "?", "(", ")" }
+fn written_link(path: text) → text = percent_encoded(path, link_marks)
+  rule tells_the_path must then path_told(result) = path
+    via holds_by { rules = { percent_encoded.reads_back, percent_encoded.holds_no_mark } }
 
 section page_catalog
 
