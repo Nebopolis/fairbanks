@@ -97,18 +97,25 @@ fn is_left_unread(read: Result[list[PatchedFile], PatchFault]) → bool = (
   | Result.err { @error } → error.kind is PatchFaultKind.unread
 )
 
-fn with_hunks(old: text, hunks: text) → text? ∈ text? where hunks = "" ⇒ self = old
+fn text_hunks(old: text, new: text) → text ∈ text where (
+  (self = "" ⇔ old = new) ∧ (∀ other ∈ text · text_hunks(old, other) = self ⇒ other = new)
+)
+  via observed { of = git }
+  via fact { of = git, source = "git-diff(1)" }
+  via met_by { answer = match old = new | true → "" | false → "+" ++ new }
+fn with_hunks(old: text, hunks: text) → text? ∈ text? where (
+  ∀ new ∈ text · text_hunks(old, new) = hunks ⇒ self = new
+)
   via observed { of = git }
   via fact { of = git, source = "git-apply(1)" }
+  via met_by { answer = the new ∈ text where text_hunks(old, new) = hunks }
 fn hunks_between(old: BlobId?, new: BlobId?) → text? ∈ text? where (
   match (words_of_a_side(old), words_of_a_side(new))
-  | (@was, @now) when was ≠ none ∧ now ≠ none → (
-    match self | none → false | @hunks → with_hunks(was, hunks) = now ∧ (was = now ⇒ hunks = "")
-  )
+  | (@was, @now) when was ≠ none ∧ now ≠ none → self = text_hunks(was, now)
   | _ → self = "" ⇔ old = new
 )
   via observed { of = git }
-  via fact { of = git, source = "git-diff(1), read by git-apply(1)" }
+  via fact { of = git, source = "git-diff(1)" }
 
 fn text_before(repo: Repo, base: TreeFiles, file: PatchedFile) → text = (
   match file.read
