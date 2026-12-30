@@ -3,9 +3,10 @@ use std.git { git, object_id_of }
 use std.observed { fact, observed }
 use std.sets
 use std.strings { ends_with }
-use std.tables { is_line, table }
+use std.language { node_kind }
+use std.tables { cells_in, is_line, table }
 use language.base { BlobId, DesignFile, Failure, NodeKey, Oid, RepoDir, RepoPath, TextFile, TreeId }
-use language.base { in_text_order, is_node_key, steps_below }
+use language.base { in_text_order, is_hex, is_name, is_node_key, is_plain_steps, steps_below }
 use language.ties { ConfirmedTable, TiesMerged, TiesTable, Unresolved }
 use repository.git { gives_way_to }
 
@@ -363,22 +364,37 @@ fn barred(diff: TreeEdit, tables_are: Tables) → set[RepoPath]
 section rows_of_the_ids_table
 
 const ids_header: text = "# fair-ids 1"
-type IdsRow = text where is_line(self) ∧ is_node_key(first_cell(self))
-fn first_cell(line: text) → text = match split_once(line, "\t") | none → line | (@cell, _) → cell
-fn ids_rows(table: BlobId?) → set[IdsRow] = (
-  match split_lines(file_text(table))
-  | [@header, ...@lines] when header = ids_header → (
-    each line ∈ sets.set_of(lines) where line ∈ IdsRow · line
+type IdsRow = text where is_line(self) ∧ is_ids_row(self)
+fn is_ids_row(line: text) → bool = (
+  match cells_in(line, "\t")
+  | [@key, @kind, @folder, @parent, @name, @print] → (
+    is_node_key(key)
+    ∧ (∃ one ∈ node_kind · name_of(one) = kind)
+    ∧ (folder = "" ∨ is_plain_steps(folder))
+    ∧ (parent = "" ∨ is_node_key(parent))
+    ∧ (name = "" ∨ is_name(name))
+    ∧ is_hex(print, 8)
   )
-  | _ → {}
+  | _ → false
+)
+fn key_of(row: text) → text = match nth(cells_in(row, "\t"), 0) | none → "" | @key → key
+fn ids_rows(table: BlobId?) → set[IdsRow]? = (
+  match split_lines(file_text(table))
+  | @lines when (∀ line ∈ lines · trim(line) = "") → {}
+  | [@header, ...@lines] when (
+    header = ids_header ∧ (∀ line ∈ lines · trim(line) = "" ∨ line ∈ IdsRow)
+  ) → (each line ∈ sets.set_of(lines) where line ∈ IdsRow · line)
+  | _ → none
 )
 fn ids_table(rows: set[IdsRow]) → BlobId = blob_of(table(ids_header, in_text_order(rows)))
   rule reads_back must then ids_rows(result) = rows
     via holds_by {
       rules = { blob_of.holds_the_words, table.is_its_lines, in_text_order.lists_these_texts }
     }
-fn keys_of(rows: set[IdsRow]) → set[NodeKey] = each row ∈ rows · first_cell(row)
-fn keys_in(table: BlobId?) → set[NodeKey] = keys_of(ids_rows(table))
+fn keys_of(rows: set[IdsRow]) → set[NodeKey] = each row ∈ rows · key_of(row)
+fn keys_in(table: BlobId?) → set[NodeKey] = (
+  match ids_rows(table) | none → {} | @rows → keys_of(rows)
+)
   rule holds_none_where_there_is_no_table must when table = none then result = {}
 
 section three_way_merges
@@ -396,26 +412,42 @@ fn rows_merged(ours: BlobId?, base: BlobId?, theirs: BlobId?) → TiesMerge = (
   )
   | _ → TiesMerge.unresolved
 )
-fn ids_merged(ours: BlobId?, base: BlobId?, theirs: BlobId?) → BlobId? ∈ BlobId? where (
-  keys_in(ours) ∖ keys_in(base) ∪ (keys_in(theirs) ∖ keys_in(base))
-  ⊆ keys_in(match self | none → ours | @table → table)
+enum IdsMerge = same | rows { rows: set[IdsRow] } | unread
+fn ids_merged(ours: BlobId?, base: BlobId?, theirs: BlobId?) → IdsMerge = (
+  match (theirs = base, ids_rows(ours), ids_rows(base), ids_rows(theirs))
+  | (true, _, _, _) → IdsMerge.same
+  | (_, @own ∈ set[IdsRow], @was ∈ set[IdsRow], @other ∈ set[IdsRow]) → IdsMerge.rows {
+    rows = ids_rows_merged(own, was, other)
+  }
+  | _ → IdsMerge.unread
 )
-  via met_by {
-    answer = (
-      match theirs = base
-      | true → none
-      | false → ids_table(ids_rows_merged(ids_rows(ours), ids_rows(base), ids_rows(theirs)))
-    )
-  }
-  via holds_by {
-    rules = {
-      ids_table.reads_back,
-      ids_rows_merged.keeps_each_key_added,
-      ids_rows_merged.holds_rows_of_the_two_sides_alone
-    }
-  }
+enum IdsWritten = left | table { table: BlobId } | removed
+fn ids_as_language_writes(
+  ours: Snapshot,
+  merged: IdsMerge,
+  edit: TreeEdit
+) → IdsWritten ∈ IdsWritten where (
+  ids_rows(ids_table_after(ours, self)) ≠ none
+  ∧ (
+    keys_of(rows_that_still_name_a_node(rows_brought(ours, merged), ours, edit))
+    ⊆ keys_in(ids_table_after(ours, self))
+  )
+)
+  via met_by { answer = IdsWritten.table { table = ids_table(rows_brought(ours, merged)) } }
+  via holds_by { rules = { ids_table.reads_back } }
+fn ids_table_after(ours: Snapshot, ids: IdsWritten) → BlobId?
+  | _, IdsWritten.left → lookup(ours.files, ids_path)
+  | _, IdsWritten.table { @table } → table
+  | _, IdsWritten.removed → none
+fn rows_brought(ours: Snapshot, merged: IdsMerge) → set[IdsRow]
+  | _, IdsMerge.rows { @rows } → rows
+  | _, IdsMerge.same → (match ids_rows(lookup(ours.files, ids_path)) | none → {} | @rows → rows)
+  | _, IdsMerge.unread → {}
+fn rows_that_still_name_a_node(rows: set[IdsRow], ours: Snapshot, edit: TreeEdit) → set[
+  IdsRow
+] ∈ set[IdsRow] where self ⊆ rows
 fn ids_rows_merged(ours: set[IdsRow], base: set[IdsRow], theirs: set[IdsRow]) → set[IdsRow] = (
-  theirs ∖ base ∪ (each row ∈ ours where first_cell(row) ∉ keys_changed(base, theirs) · row)
+  theirs ∖ base ∪ (each row ∈ ours where key_of(row) ∉ keys_changed(base, theirs) · row)
 )
   rule keeps_each_key_added must then (
     keys_of(ours) ∖ keys_of(base) ∪ (keys_of(theirs) ∖ keys_of(base)) ⊆ keys_of(result)
@@ -638,13 +670,17 @@ fn renamed(ours: TreeId, base: TreeId, theirs: TreeId) → set[RepoPath] ∈ set
   )
 )
 pub fn merges_as_rows(path: RepoPath) → bool = path ∈ { ties_path, ids_path, confirmed_path }
-fn with_tables(edit: TreeEdit, ties: TiesMerge, ids: BlobId?) → TreeEdit = TreeEdit {
+fn with_tables(edit: TreeEdit, ties: TiesMerge, ids: IdsWritten) → TreeEdit = TreeEdit {
   puts = (
     each path ∈ sets.keys(edit.puts) ∪ { ties_path, ids_path }
     where put_at(edit, ties, ids, path) ≠ none
     · (path, put_at(edit, ties, ids, path))
   ),
-  removes = edit.removes ∖ { ties_path, ids_path }
+  removes = (
+    edit.removes
+    ∖ { ties_path, ids_path }
+    ∪ (match ids | IdsWritten.removed → { ids_path } | _ → {})
+  )
 }
   rule writes_the_two_tables_and_no_other_file must then (
     (
@@ -653,8 +689,8 @@ fn with_tables(edit: TreeEdit, ties: TiesMerge, ids: BlobId?) → TreeEdit = Tre
       | TiesMerge.newer { @table } → lookup(result.puts, ties_path) = table
       | _ → ties_path ∉ sets.keys(result.puts) ∪ result.removes
     )
-    ∧ lookup(result.puts, ids_path) = ids
-    ∧ ids_path ∉ result.removes
+    ∧ lookup(result.puts, ids_path) = ids_put(ids)
+    ∧ (ids_path ∈ result.removes ⇔ ids = IdsWritten.removed)
     ∧ (
       ∀ path ∈ RepoPath
       · (
@@ -667,10 +703,10 @@ fn with_tables(edit: TreeEdit, ties: TiesMerge, ids: BlobId?) → TreeEdit = Tre
     )
   )
 
-fn put_at(edit: TreeEdit, ties: TiesMerge, ids: BlobId?, path: RepoPath) → BlobId? = (
+fn put_at(edit: TreeEdit, ties: TiesMerge, ids: IdsWritten, path: RepoPath) → BlobId? = (
   match (path = ties_path, path = ids_path)
   | (true, _) → table_written(ties)
-  | (_, true) → ids
+  | (_, true) → ids_put(ids)
   | _ → lookup(edit.puts, path)
 )
 
@@ -679,10 +715,12 @@ fn table_written(ties: TiesMerge) → BlobId?
   | TiesMerge.newer { @table } → table
   | _ → none
 
+fn ids_put(ids: IdsWritten) → BlobId? = match ids | IdsWritten.table { @table } → table | _ → none
+
 fn merge_trees(
   ours: Snapshot,
   ties: TiesMerge,
-  ids: BlobId?,
+  ids: IdsMerge,
   confirmed: ConfirmedMerge,
   git: GitMerge
 ) → TreeEdit ∪ Unmerged = (
@@ -692,9 +730,14 @@ fn merge_trees(
     ∪ confirmed_conflict(confirmed)
   )
   | @paths when paths = {} → (
-    match taken(ours, git.edit, Tables.read)
-    | @why ∈ UntakenWrite → Unmerged.untaken { why }
-    | @edit ∈ TreeEdit → with_confirmations(with_tables(edit, ties, ids), confirmed)
+    match (taken(ours, git.edit, Tables.read), ids)
+    | (UntakenWrite.table { @path }, _) → Unmerged.untaken { why = UntakenWrite.table { path } }
+    | (_, IdsMerge.unread) → Unmerged.untaken { why = UntakenWrite.design { paths = { ids_path } } }
+    | (@why ∈ UntakenWrite, _) → Unmerged.untaken { why }
+    | (@edit ∈ TreeEdit, _) → with_confirmations(
+      with_tables(edit, ties, ids_as_language_writes(ours, ids, edit)),
+      confirmed
+    )
   )
   | @paths → Unmerged.conflicts { paths }
 )
@@ -737,12 +780,33 @@ fn merge_trees(
     | _ → true
   )
     via holds_by { rules = { with_tables.writes_the_two_tables_and_no_other_file } }
-  rule r_a_key_either_side_minted_reaches_the_tree must then (
-    match result
-    | @edit ∈ TreeEdit → lookup(edit.puts, ids_path) = ids ∧ ids_path ∉ edit.removes
+  rule r_the_ids_table_is_as_the_language_writes_it must then (
+    match (result, taken(ours, git.edit, Tables.read))
+    | (@edit ∈ TreeEdit, @from ∈ TreeEdit) → (
+      lookup(edit.puts, ids_path) = ids_put(ids_as_language_writes(ours, ids, from))
+      ∧ (ids_path ∈ edit.removes ⇔ ids_as_language_writes(ours, ids, from) = IdsWritten.removed)
+    )
     | _ → true
   )
     via holds_by { rules = { with_tables.writes_the_two_tables_and_no_other_file } }
+  rule r_a_key_either_side_minted_reaches_the_tree must then (
+    match (result, taken(ours, git.edit, Tables.read))
+    | (@edit ∈ TreeEdit, @from ∈ TreeEdit) when ¬ gives_way_in(edit, ids_path) → (
+      keys_of(rows_that_still_name_a_node(rows_brought(ours, ids), ours, from))
+      ⊆ keys_in(lookup(ours.with(edit).files, ids_path))
+    )
+    | _ → true
+  )
+    via holds_by {
+      rules = {
+        keys_in.holds_none_where_there_is_no_table,
+        with_tables.writes_the_two_tables_and_no_other_file,
+        Snapshot.with.with_writes_the_edit_and_nothing_else
+      }
+    }
+  rule r_an_ids_table_that_does_not_read_is_not_merged must then (
+    result ∈ TreeEdit ⇒ ids ≠ IdsMerge.unread
+  )
   rule r_a_newer_table_of_one_side_reaches_the_tree must then (
     match result
     | @edit ∈ TreeEdit → (
@@ -757,6 +821,7 @@ fn merge_trees(
   rule r_a_clash_of_a_tables_lines_alone_is_no_conflict must then (
     git.clashes ⊆ { ties_path, ids_path, confirmed_path }
     ∧ ties ∉ { TiesMerge.met, TiesMerge.unresolved }
+    ∧ ids ≠ IdsMerge.unread
     ∧ confirmed ≠ ConfirmedMerge.unread
     ∧ taken(ours, git.edit, Tables.read) ∈ TreeEdit
     ⇒ result ∈ TreeEdit
