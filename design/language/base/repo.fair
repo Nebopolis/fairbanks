@@ -52,9 +52,16 @@ pub record RepoPath { steps: PlainSteps }
     match steps_above(self.steps) | none → RepoDir { steps = none, depth = 0 } | @dir → dir_at(dir)
   )
     via holds_by { rules = { steps_above.are_plain_where_the_path_is } }
+  pub op lies_under(self, above: RepoPath) → bool = starts_with(self.steps, above.steps ++ "/")
 pub record RepoDir { steps: PlainSteps?, depth: NonNeg } where (
   match steps | none → depth = 0 | @s → depth = 1 + length(slashes_in(s))
 )
+  pub op holds(self, path: RepoPath) → bool = (
+    match self.steps | none → true | @top → starts_with(path.steps, top ++ "/")
+  )
+    rule holds_what_lies_under_what_it_holds must when result then (
+      ∀ below ∈ RepoPath · below.lies_under(path) ⇒ self.holds(below)
+    )
   pub op join(self, path: RepoPath) → RepoPath = (
     match self.steps | none → path | @steps → RepoPath { steps = steps_below(steps, path.steps) }
   )
