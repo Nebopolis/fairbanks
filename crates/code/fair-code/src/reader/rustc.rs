@@ -65,6 +65,8 @@ struct ParamPlace {
 #[derive(Clone)]
 pub struct CompiledBodies {
     bodies: BTreeMap<ItemKey, JoinedBody>,
+    /// The writes of each body, closed over `bodies`.
+    closed: BTreeMap<ItemKey, Vec<ParamPlace>>,
     unread: BTreeSet<ItemKey>,
 }
 
@@ -74,7 +76,8 @@ struct JoinedBody {
     calls: Box<[Call]>,
     blocks: Box<[JoinedBlock]>,
     lent: Box<[Lent]>,
-    writes: Vec<ParamPlace>,
+    /// The places under its parameters it writes itself.
+    writes: Box<[ParamPlace]>,
 }
 
 /// One block of a joined body's control-flow graph.
@@ -175,7 +178,7 @@ impl CompiledBodies {
         for (item, body) in later.bodies {
             self.bodies.entry(item).or_insert(body);
         }
-        self.closed()
+        CompiledBodies::closed(self.bodies, self.unread)
     }
 
     /// The places under `item`'s parameters it writes, itself or through a call that is
@@ -185,7 +188,7 @@ impl CompiledBodies {
         if self.unread.contains(item) {
             return None;
         }
-        self.bodies.get(item).map(|body| &*body.writes)
+        self.closed.get(item).map(Vec::as_slice)
     }
 }
 
@@ -654,7 +657,7 @@ pub(crate) fn read(index: &LiftIndex, places: &RootPlaces<'_>, items: &RootItems
         .collect();
     Joined {
         edges,
-        bodies: CompiledBodies { bodies, unread }.closed(),
+        bodies: CompiledBodies::closed(bodies, unread),
         named,
     }
 }
@@ -747,39 +750,49 @@ impl Lent {
 }
 
 impl CompiledBodies {
-    /// These bodies, the writes of each closed over the places it lends `&mut`: one is
-    /// written where the callee writes under the parameter it is lent to, and where no
-    /// body of the callee is held.
-    fn closed(mut self) -> CompiledBodies {
+    /// `bodies`, and the writes of each closed over the places it lends `&mut`: one is
+    /// written where the callee writes under the parameter it is lent to, and where
+    /// `bodies` holds no body of the callee. `unread` holds the items whose body the source
+    /// holds and the compiler did not read.
+    fn closed(bodies: BTreeMap<ItemKey, JoinedBody>, unread: BTreeSet<ItemKey>) -> CompiledBodies {
+        let mut closed: BTreeMap<ItemKey, Vec<ParamPlace>> = (bodies.iter())
+            .map(|(key, body)| (key.clone(), body.writes.to_vec()))
+            .collect();
         loop {
-            let mut gained: Vec<(ItemKey, ParamPlace)> = Vec::new();
-            for (key, body) in &self.bodies {
-                let mut gain = |place: ParamPlace| {
-                    if !body.writes.iter().any(|kept| kept.holds(&place)) {
-                        gained.push((key.clone(), place));
-                    }
-                };
+            let mut gained: Vec<(&ItemKey, ParamPlace)> = Vec::new();
+            for (key, body) in &bodies {
                 for lend in &body.lent {
-                    let callee = lend.callee.as_ref().and_then(|to| self.bodies.get(to));
+                    let callee = lend.callee.as_ref().and_then(|callee| closed.get(callee));
                     match callee {
-                        Some(callee) => (callee.writes.iter())
-                            .filter(|place| place.param == lend.param)
-                            .for_each(|place| gain(lend.written(&place.fields))),
-                        None => gain(lend.written(&[])),
+                        Some(written) => gained.extend(
+                            (written.iter())
+                                .filter(|place| place.param == lend.param)
+                                .map(|place| (key, lend.written(&place.fields))),
+                        ),
+                        None => gained.push((key, lend.written(&[]))),
                     }
                 }
             }
-            if gained.is_empty() {
-                return self;
-            }
+            let mut grew = false;
             for (key, place) in gained {
-                if let Some(body) = self.bodies.get_mut(&key)
-                    && !body.writes.iter().any(|kept| kept.holds(&place))
-                {
-                    body.writes.retain(|kept| !place.holds(kept));
-                    body.writes.push(place);
+                let Some(held) = closed.get_mut(key) else {
+                    continue;
+                };
+                if held.iter().any(|kept| kept.holds(&place)) {
+                    continue;
                 }
+                held.retain(|kept| !place.holds(kept));
+                held.push(place);
+                grew = true;
             }
+            if !grew {
+                break;
+            }
+        }
+        CompiledBodies {
+            bodies,
+            closed,
+            unread,
         }
     }
 }

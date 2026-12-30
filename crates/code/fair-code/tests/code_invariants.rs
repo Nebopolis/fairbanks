@@ -470,6 +470,20 @@ fn a_write_the_first_reading_found_is_one_of_a_caller_only_the_second_read() {
 }
 
 #[test]
+fn a_caller_counts_as_writing_only_until_a_reading_brings_the_body_of_its_callee() {
+    let (lib, index, named) = bag();
+    let (touch_key, touch_sig) = named("Bag::touch");
+    let (mut callers, mut idle) = (sample_lift(&lib), sample_lift(&lib));
+    callers.compiles[0].bodies.remove(0);
+    idle.compiles[0].bodies[0].writes.clear();
+
+    let first = index.joined(Outside::Rustc(&callers));
+    assert!(first.bodies().writes_receiver(&touch_key, &touch_sig));
+    let both = first.joined(Outside::Rustc(&idle));
+    assert!(!both.bodies().writes_receiver(&touch_key, &touch_sig));
+}
+
+#[test]
 fn conflicting_inherent_methods_have_no_owner() {
     let store = ReadFiles::default();
     let files = MemBlobs::from_texts(&[
