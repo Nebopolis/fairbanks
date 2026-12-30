@@ -315,20 +315,18 @@ fn keeps_its_blob(change: FileChange) → bool = (
 fn hunks_of(change: FileChange) → text? = (
   match lines_of(change)
   | Lines.binary → (match keeps_its_blob(change) | true → "" | false → none)
-  | _ → hunks_between(side_text(side_before(change)), side_text(side_after(change)))
+  | _ → hunks_between(blob_before(change), blob_after(change))
 )
-fn side_before(change: FileChange) → FileSide?
+fn blob_before(change: FileChange) → BlobId?
   | FileChange.added { etc } → none
-  | FileChange.removed { @from } → from
-  | FileChange.changed { @from, etc } → from
-fn side_after(change: FileChange) → FileSide?
-  | FileChange.added { @to } → to
+  | FileChange.removed { @from } → from.file.blob
+  | FileChange.changed { @from, etc } → from.file.blob
+fn blob_after(change: FileChange) → BlobId?
+  | FileChange.added { @to } → to.file.blob
   | FileChange.removed { etc } → none
-  | FileChange.changed { @to, etc } → to
-fn side_text(side: FileSide?) → text = match side | none → "" | @held → blob_text(held.file.blob)
-pub fn blob_text(blob: BlobId) → text = (
-  match (the words ∈ text where object_id_of(words) = blob.id) | none → "" | @words → words
-)
+  | FileChange.changed { @to, etc } → to.file.blob
+fn words_of_a_side(blob: BlobId?) → text? = match blob | none → "" | @held → blob_words(held)
+pub fn blob_words(blob: BlobId) → text? = the words ∈ text where object_id_of(words) = blob.id
 
 fn patched_file(change: FileChange, hunks: text) → PatchedFile = (
   match change
@@ -368,9 +366,9 @@ fn file_patch(change: FileChange) → FilePatch = (
     match result | FilePatch.lines { @file } → file.hunks = "" | _ → false
   )
   rule leads_from_the_old_text_to_the_new must then (
-    match result
-    | FilePatch.lines { @file } → (
-      with_hunks(side_text(side_before(change)), file.hunks) = side_text(side_after(change))
+    match (result, words_of_a_side(blob_before(change)), words_of_a_side(blob_after(change)))
+    | (FilePatch.lines { @file }, @was, @now) when was ≠ none ∧ now ≠ none → (
+      with_hunks(was, file.hunks) = now
     )
     | _ → true
   )

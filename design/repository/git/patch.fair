@@ -2,7 +2,7 @@
 use std.git { git, is_patch_of }
 use std.observed { fact, observed }
 use std.sets
-use language.base { Foreign, RepoPath, TreeId }
+use language.base { BlobId, Foreign, RepoPath, TreeId }
 
 section a_patch_file_by_file
 
@@ -100,8 +100,12 @@ fn is_left_unread(read: Result[list[PatchedFile], PatchFault]) → bool = (
 fn with_hunks(old: text, hunks: text) → text? ∈ text? where hunks = "" ⇒ self = old
   via observed { of = git }
   via fact { of = git, source = "git-apply(1)" }
-fn hunks_between(old: text, new: text) → text ∈ text where (
-  with_hunks(old, self) = new ∧ (old = new ⇒ self = "")
+fn hunks_between(old: BlobId?, new: BlobId?) → text? ∈ text? where (
+  match (words_of_a_side(old), words_of_a_side(new))
+  | (@was, @now) when was ≠ none ∧ now ≠ none → (
+    match self | none → false | @hunks → with_hunks(was, hunks) = now ∧ (was = now ⇒ hunks = "")
+  )
+  | _ → self = "" ⇔ old = new
 )
   via observed { of = git }
   via fact { of = git, source = "git-diff(1), read by git-apply(1)" }
