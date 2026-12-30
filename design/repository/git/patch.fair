@@ -100,6 +100,11 @@ fn is_left_unread(read: Result[list[PatchedFile], PatchFault]) → bool = (
 fn with_hunks(old: text, hunks: text) → text? ∈ text? where hunks = "" ⇒ self = old
   via observed { of = git }
   via fact { of = git, source = "git-apply(1)" }
+fn hunks_between(old: text, new: text) → text ∈ text where (
+  with_hunks(old, self) = new ∧ (old = new ⇒ self = "")
+)
+  via observed { of = git }
+  via fact { of = git, source = "git-diff(1), read by git-apply(1)" }
 
 fn text_before(repo: Repo, base: TreeFiles, file: PatchedFile) → text = (
   match file.read

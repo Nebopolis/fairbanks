@@ -312,22 +312,23 @@ fn keeps_its_blob(change: FileChange) → bool = (
   match change | FileChange.changed { @from, @to, etc } → from.file.blob = to.file.blob | _ → false
 )
 
-fn hunks_of(change: FileChange) → text? ∈ text? where (
+fn hunks_of(change: FileChange) → text? = (
   match lines_of(change)
-  | Lines.binary → self = none ∨ (self = "" ∧ keeps_its_blob(change))
-  | Lines.text { added = 0, removed = 0 } → self = ""
-  | Lines.text { etc } → self ≠ ""
+  | Lines.binary → (match keeps_its_blob(change) | true → "" | false → none)
+  | _ → hunks_between(side_text(side_before(change)), side_text(side_after(change)))
 )
-  via met_by {
-    answer = (
-      match lines_of(change)
-      | Lines.binary → none
-      | Lines.text { added = 0, removed = 0 } → ""
-      | Lines.text { @added, @removed } → (
-        "@@ -1," ++ strings.decimal(removed) ++ " +1," ++ strings.decimal(added) ++ " @@"
-      )
-    )
-  }
+fn side_before(change: FileChange) → FileSide?
+  | FileChange.added { etc } → none
+  | FileChange.removed { @from } → from
+  | FileChange.changed { @from, etc } → from
+fn side_after(change: FileChange) → FileSide?
+  | FileChange.added { @to } → to
+  | FileChange.removed { etc } → none
+  | FileChange.changed { @to, etc } → to
+fn side_text(side: FileSide?) → text = match side | none → "" | @held → blob_text(held.file.blob)
+pub fn blob_text(blob: BlobId) → text = (
+  match (the words ∈ text where object_id_of(words) = blob.id) | none → "" | @words → words
+)
 
 fn patched_file(change: FileChange, hunks: text) → PatchedFile = (
   match change
@@ -364,9 +365,14 @@ fn file_patch(change: FileChange) → FilePatch = (
 )
   rule is_of_the_path_of_the_change must then path_of(result) = change_path(change)
   rule changes_no_line_of_a_blob_it_keeps must when keeps_its_blob(change) then (
+    match result | FilePatch.lines { @file } → file.hunks = "" | _ → false
+  )
+  rule leads_from_the_old_text_to_the_new must then (
     match result
-    | FilePatch.lines { @file } → file.hunks = ""
-    | FilePatch.binary { etc } → lines_of(change) = Lines.binary
+    | FilePatch.lines { @file } → (
+      with_hunks(side_text(side_before(change)), file.hunks) = side_text(side_after(change))
+    )
+    | _ → true
   )
   rule has_no_lines_of_a_new_binary_blob must when (
     lines_of(change) = Lines.binary ∧ ¬ keeps_its_blob(change)
