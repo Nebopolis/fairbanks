@@ -264,10 +264,15 @@ section what_a_writer_does_to_a_checkout
 fn excluded(lines: list[text], add: list[text]) → list[text] = (
   lines ++ sets.dedupe(each line ∈ add where line ∉ lines · line)
 )
+  rule holds_each_line_added must then ∀ line ∈ add · line ∈ result
+  rule gains_nothing_where_each_is_there must when (∀ line ∈ add · line ∈ lines) then result = lines
 
 pub rule the_exclude_file_gains_each_line_once must then (
   ∀ lines, add ∈ list[text] · excluded(excluded(lines, add), add) = excluded(lines, add)
 )
+  via holds_by {
+    rules = { excluded.holds_each_line_added, excluded.gains_nothing_where_each_is_there }
+  }
 
 fn hidden_by(
   prior: Repo,
@@ -427,17 +432,19 @@ fn writer_made(prior: Git, later: Git, claim: Claim, gave: Result[GitWriter, Git
 )
 
 fn writer_beside(writer: GitWriter, dir: path, gave: Result[GitWriter, GitError]) → bool = (
-  match Checkout.holding_of(writer.git.main, dir)
-  | Result.err { error = @why } → gave = git_error(Cause.checkout { why })
-  | Result.ok { value = @found } → (
-    match found.root() ≠ writer.git.at ∧ Claimed.held(found.root().path)
-    | true → gave = git_error(Cause.claim_elsewhere { claimed = writer.git.at.path })
-    | false → (
-      match gave
-      | Result.err { @error } → error.cause is Cause.store
-      | Result.ok { value = @other } → beside(writer.git, dir, Result.ok { value = other.git })
-    )
+  match is_claimed_by_another(writer.git, dir)
+  | true → gave = git_error(Cause.claim_elsewhere { claimed = writer.git.at.path })
+  | false → (
+    match gave
+    | Result.err { @error } → beside(writer.git, dir, Result.err { error })
+    | Result.ok { value = @other } → beside(writer.git, dir, Result.ok { value = other.git })
   )
+)
+
+fn is_claimed_by_another(git: Git, dir: path) → bool = (
+  match Checkout.holding_of(git.main, dir)
+  | Result.ok { value = @found } → found.root() ≠ git.at ∧ Claimed.held(found.root().path)
+  | _ → false
 )
 
 section worktrees_and_check_checkouts

@@ -2,11 +2,12 @@
 use std.observed { observed }
 use std.sets
 use language.base { NonNeg, RepoEntry }
-use hosting.layers { Direction, Reads, Stage, TaskWhy, Token, UnitKey }
+use hosting.layers { Direction, LayerInUse, Reads, Stage, StageKey, TaskWhy, Token, UnitKey }
 use hosting.layers.propagate {
   Inputs,
   LayerUnit,
   TreeKey,
+  WorkUnit,
   Works,
   stage_keys,
   tree_at,
@@ -386,8 +387,13 @@ const lagging: UnitNow = UnitNow { ...current, carried = inputs_2 }
 
 section what_a_plan_owes_its_ask
 
-fn layer_fails(ask: PlanAsk, works: Works) → bool ∈ bool
+fn layer_fails(ask: PlanAsk, works: Works) → bool ∈ bool where (
+  ¬ are_of_layers_in_use(works, ask) ⇒ self
+)
   via observed
+fn are_of_layers_in_use(works: Works, ask: PlanAsk) → bool = (
+  ∀ key ∈ stage_keys(works) · ∃ layer ∈ ask.layers · layer.name() = key.layer
+)
 
 record Answers {
   unrealized: map[LayerUnit, NonNeg] = {},
@@ -476,16 +482,19 @@ fn reads_works(ask: PlanAsk, works: Works, p: Plan) = (
 
 fn reads_orders(works: Works, p: Plan, tasks: NewTasks) = (
   ∀ id ∈ sets.keys(tasks.entries)
-  · ∀ u ∈ read_units(p, id, tasks) · lookup(p.reads, u) = layer_order(works, u)
+  · ∀ u ∈ read_units(p.tiles, id, tasks) · lookup(p.reads, u) = layer_order(works, u)
 )
 
-fn read_units(p: Plan, id: TaskId, tasks: PlanTasks) → set[LayerUnit] = (
-  match placed(p, id, tasks)
+fn read_units(tiles: list[PlanTile], id: TaskId, tasks: PlanTasks) → set[LayerUnit] = (
+  match tasks.task(id)
   | none → {}
-  | @one → (
-    match one.task.follows
-    | true → stale_units(one) ∪ tile_units(one.tile)
-    | false → stale_units(one)
+  | @task → (
+    match first(tiles_keyed(tiles, task.tile))
+    | none → {}
+    | @tile → (
+      (each u ∈ sets.set_of(task.stale) · of_stage(tile.stage, u))
+      ∪ (match task.follows | true → tile_units(tile) | false → {})
+    )
   )
 )
 
@@ -661,6 +670,101 @@ fn plans_its_edits(ask: PlanAsk, works: Works, p: Plan, tasks: NewTasks) = (
 fn made_by(gave: Result[(Plan, NewTasks), ScheduleError]) → list[(Plan, NewTasks)] = (
   match gave | Result.err { etc } → [] | Result.ok { @value } → [value]
 )
+
+section what_a_plan_reads_again
+
+fn stage_in_use(layers: list[LayerInUse], key: StageKey) → PlanStage? = (
+  match first(each l ∈ layers where l.name() = key.layer · l)
+  | none → none
+  | @layer → PlanStage.of(Stage { deliverable = key.deliverable, layer })
+)
+  rule has_this_key must then match result | none → true | @s → s.key() = key
+  rule is_there_where_its_layer_is_in_use must when (∃ l ∈ layers · l.name() = key.layer) then (
+    result ≠ none
+  )
+  rule is_what_a_layer_in_use_says_of_it must then (
+    match result
+    | none → true
+    | @s → (∃ l ∈ layers · s = PlanStage.of(Stage { deliverable = s.deliverable, layer = l }))
+  )
+
+fn stages_in_use(ask: PlanAsk, works: Works) → list[PlanStage] = flatten(
+  each key ∈ sets.listed(stage_keys(works))
+  · match stage_in_use(ask.layers, key) | none → [] | @stage → [stage]
+)
+  rule are_the_stages_of_the_works must when are_of_layers_in_use(works, ask) then (
+    (each s ∈ sets.set_of(result) · s.key()) = stage_keys(works)
+  )
+    via holds_by {
+      rules = {
+        sets.listed.lists_each_of_them,
+        stage_in_use.has_this_key,
+        stage_in_use.is_there_where_its_layer_is_in_use
+      }
+    }
+  rule are_each_of_a_layer_in_use must then (
+    ∀ s ∈ result
+    · ∃ l ∈ ask.layers · s = PlanStage.of(Stage { deliverable = s.deliverable, layer = l })
+  )
+    via holds_by { rules = { stage_in_use.is_what_a_layer_in_use_says_of_it } }
+
+fn units_read(works: Works) → map[LayerUnit, WorkUnit] = (
+  each u ∈ units_of(works) · (u, unit_at(works, u))
+)
+  rule are_the_units_of_the_works must then sets.keys(result) = units_of(works)
+  rule are_each_as_the_works_have_it must then (
+    ∀ u ∈ units_of(works) · lookup(result, u) = unit_at(works, u)
+  )
+
+fn orders_read(works: Works, tiles: list[PlanTile], tasks: NewTasks) → map[LayerUnit, Reads] = (
+  each u ∈ sets.union_all(each id ∈ sets.keys(tasks.entries) · read_units(tiles, id, tasks))
+  · (u, layer_order(works, u))
+)
+  rule tell_the_order_of_each_unit_a_task_reads must then (
+    ∀ id ∈ sets.keys(tasks.entries)
+    · ∀ u ∈ read_units(tiles, id, tasks) · lookup(result, u) = layer_order(works, u)
+  )
+
+fn plan_of_works(ask: PlanAsk, works: Works, tiles: PlanTiles, tasks: NewTasks) → Plan = Plan {
+  stages = stages_in_use(ask, works),
+  units = units_read(works),
+  unrealized = answers(ask, works).unrealized,
+  stood = (
+    each u ∈ units_of(works) where ask.record.part(u) ≠ none ∨ u ∈ answers(ask, works).standing · u
+  ),
+  tiles,
+  reads = orders_read(works, tiles, tasks),
+  held = ask.blocked,
+  behind = match ask.behind | none → {} | @units → units,
+  rows_read = ask.rows_read,
+  reworks = ask.reworks
+}
+
+fn tiles_in_use(tiles: PlanTiles, layers: list[LayerInUse]) → PlanTiles = (
+  each tile ∈ tiles where (∃ l ∈ layers · l.name() = tile.stage.layer) · tile
+)
+
+fn read_again(saved: PlanTiles, ask: PlanAsk, works: Works, tasks: NewTasks) → Plan = plan_of_works(
+  ask,
+  works,
+  tiles_in_use(saved, ask.layers),
+  tasks
+)
+  rule keeps_the_tiles_in_use must then result.tiles = tiles_in_use(saved, ask.layers)
+  rule reads_its_works must when are_of_layers_in_use(works, ask) then reads_works(
+    ask,
+    works,
+    result
+  )
+    via holds_by {
+      rules = {
+        stages_in_use.are_the_stages_of_the_works,
+        stages_in_use.are_each_of_a_layer_in_use,
+        units_read.are_the_units_of_the_works,
+        units_read.are_each_as_the_works_have_it
+      }
+    }
+  rule reads_the_orders_its_tasks_need must then reads_orders(works, result, tasks)
 
 section the_tiles_a_plan_settles
 

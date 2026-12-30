@@ -26,6 +26,8 @@ fn kinds_read(declared: list[TargetKind]) → list[KindInUse] = (
     indexer = kind.indexer
   }
 )
+  rule are_kinds_in_use must then ∀ kind ∈ result · kind ∈ KindInUse
+    via holds_by { rules = { in_order.are_layers_in_use } }
 
 fn in_order(layers: list[Layer], kind: TargetKind, place: NonNeg) → list[LayerInUse]
   | [], _, _ → []
@@ -33,6 +35,7 @@ fn in_order(layers: list[Layer], kind: TargetKind, place: NonNeg) → list[Layer
     [LayerInUse { layer, kind = whole.decl, kept = kept_folder(whole.kept), place = at }]
     ++ in_order(rest, whole, at + 1)
   )
+  rule are_layers_in_use must then ∀ layer ∈ result · layer ∈ LayerInUse
 
 fn kept_folder(name: Name) → text = ".fair/" ++ name.text
 
@@ -173,6 +176,26 @@ rule r_a_stated_row_is_one_its_layer_may_write must then (
     )
   )
 )
+
+section what_the_edge_answers
+
+fn read_at_edge(asked: InUse, shared: list[NamedPath]) → Result[InUse, LayerError] = (
+  match fault_found(asked, shared)
+  | none → Result.ok { value = asked }
+  | @laid → Result.err { error = LayerError { laid } }
+)
+  rule holds_every_edge_rule must when asked.check_env = [] then edge_read(asked, shared, result)
+    via holds_by { rules = { fault_found.breaks_a_rule_where_any_is_broken } }
+
+fn fault_found(in_use: InUse, shared: list[NamedPath]) → Laid? = sets.one_of(
+  each laid ∈ Laid where breaks_edge(in_use, shared, laid) · laid
+)
+  rule breaks_a_rule_where_any_is_broken must then (
+    match result
+    | none → ¬ (∃ laid ∈ Laid · breaks_edge(in_use, shared, laid))
+    | @laid → breaks_edge(in_use, shared, laid)
+  )
+    via holds_by { rules = { sets.one_of.is_a_member_where_there_is_one } }
 
 section upstream_layers
 

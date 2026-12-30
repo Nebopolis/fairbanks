@@ -190,9 +190,34 @@ type Rows = map[TieKey, Held[Said, Stamp?]]
 
 fn is_stamped(key: TieKey) → bool = key.node ≠ none ∧ key.role ∈ { role_carries, role_tests }
 
+pub type OneForEachLink = set[Tie] where ∀ a, b ∈ self · a.key = b.key ⇒ a = b
+
 fn ties_in(rows: Rows) → set[Tie] = (
   each row ∈ sets.entries(rows) · Tie { key = row.0, said = row.1.tie }
 )
+  rule are_one_for_each_link must then result ∈ OneForEachLink
+
+fn rows_of(ties: OneForEachLink, was: Rows) → Rows = map_of(
+  each tie ∈ ties · (tie.key, said_at(tie.key, tie.said, lookup(was, tie.key)))
+)
+  rule hold_those_ties must then ties_in(result) = ties
+    via holds_by { rules = { map_of.holds_those_entries } }
+
+type OneForEachKey[K, V] = set[(K, V)] where ∀ a, b ∈ self · a.0 = b.0 ⇒ a = b
+
+fn map_of[K, V](pairs: OneForEachKey[K, V]) → map[K, V] = (
+  each key ∈ (each pair ∈ pairs · pair.0)
+  · (key, match pair_at(pairs, key) | none → none | @pair → pair.1)
+)
+  rule holds_those_entries must when (∀ pair ∈ pairs · pair.1 ≠ none) then (
+    sets.entries(result) = pairs
+  )
+    via holds_by { rules = { pair_at.is_the_one_of_that_key } }
+
+fn pair_at[K, V](pairs: OneForEachKey[K, V], key: K) → (K, V)? = the pair ∈ pairs where pair.0 = key
+  rule is_the_one_of_that_key must then (
+    match result | none → ¬ (∃ pair ∈ pairs · pair.0 = key) | @pair → pair ∈ pairs ∧ pair.0 = key
+  )
 
 fn laid(under: Rows, top: Rows, keys: set[TieKey]) → Rows = (
   each key ∈ sets.keys(under) ∪ keys

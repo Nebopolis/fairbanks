@@ -1,5 +1,5 @@
 # fair
-use std.git { git, object_id_of }
+use std.git { git, is_patch_of, object_id_of, patch_of }
 use std.observed { fact, observed }
 use std.sets
 use std.store
@@ -129,6 +129,9 @@ fn change_path(change: FileChange) → RepoPath
   | FileChange.changed { @to, etc } → to.path
 
 fn changed_paths(changes: list[FileChange]) → list[RepoPath] = each c ∈ changes · change_path(c)
+  rule are_all_they_touch_where_each_is_of_one_path must when (
+    ∀ c ∈ changes · change_paths(c) = { change_path(c) }
+  ) then sets.union_all(each c ∈ sets.set_of(changes) · change_paths(c)) = sets.set_of(result)
 
 fn change_paths(change: FileChange) → set[RepoPath]
   | FileChange.added { @to } → { to.path }
@@ -165,6 +168,91 @@ fn changes_between(from: TreeFiles, to: TreeFiles, renames: bool) → list[FileC
 )
   via observed { of = git }
   via fact { of = git, source = "git-diff(1) --find-renames" }
+  via met_by { answer = changes_in_place(from, to) }
+  via holds_by {
+    rules = {
+      changes_in_place.are_of_each_path_that_differs_in_order,
+      changes_in_place.touch_no_other_path,
+      changes_in_place.are_what_the_trees_hold_and_rename_nothing,
+      in_path_order.lists_each_of_them
+    }
+  }
+
+fn change_at(from: TreeFiles, to: TreeFiles, path: RepoPath) → FileChange? = (
+  match lookup(from, path)
+  | none → (
+    match lookup(to, path)
+    | none → none
+    | @new → FileChange.added { to = FileSide { path, file = new } }
+  )
+  | @old → (
+    match lookup(to, path)
+    | none → FileChange.removed { from = FileSide { path, file = old } }
+    | @new → FileChange.changed {
+      from = FileSide { path, file = old },
+      to = FileSide { path, file = new },
+      renamed = none
+    }
+  )
+)
+  rule is_what_the_trees_hold_there must then (
+    match result
+    | none → lookup(from, path) = none ∧ lookup(to, path) = none
+    | @change → (
+      change_path(change) = path
+      ∧ change_paths(change) = { path }
+      ∧ rename_of(change) = none
+      ∧ sides_hold(from, to, change)
+    )
+  )
+
+fn changes_at(from: TreeFiles, to: TreeFiles, paths: list[RepoPath]) → list[FileChange]
+  | _, _, [] → []
+  | _, _, [@path, ...@rest] → (
+    match change_at(from, to, path)
+    | none → changes_at(from, to, rest)
+    | @change → [change] ++ changes_at(from, to, rest)
+  )
+  rule is_one_for_each_path_in_turn must when (
+    ∀ path ∈ paths · lookup(from, path) ≠ lookup(to, path)
+  ) then changed_paths(result) = paths
+    via holds_by { rules = { change_at.is_what_the_trees_hold_there } }
+  rule are_what_the_trees_hold_and_rename_nothing must then (
+    ∀ change ∈ result
+    · (
+      change_paths(change) = { change_path(change) }
+      ∧ rename_of(change) = none
+      ∧ sides_hold(from, to, change)
+    )
+  )
+    via holds_by { rules = { change_at.is_what_the_trees_hold_there } }
+
+fn changes_in_place(from: TreeFiles, to: TreeFiles) → list[FileChange] = changes_at(
+  from,
+  to,
+  sorted_keys(files_diff(from, to))
+)
+  rule are_of_each_path_that_differs_in_order must then (
+    changed_paths(result) = sorted_keys(files_diff(from, to))
+  )
+    via holds_by {
+      rules = { changes_at.is_one_for_each_path_in_turn, in_path_order.lists_each_of_them }
+    }
+  rule touch_no_other_path must then (
+    sets.union_all(each c ∈ sets.set_of(result) · change_paths(c)) = sets.keys(files_diff(from, to))
+  )
+    via holds_by {
+      rules = {
+        changed_paths.are_all_they_touch_where_each_is_of_one_path,
+        changes_at.is_one_for_each_path_in_turn,
+        changes_at.are_what_the_trees_hold_and_rename_nothing,
+        in_path_order.lists_each_of_them
+      }
+    }
+  rule are_what_the_trees_hold_and_rename_nothing must then (
+    ∀ c ∈ result · sides_hold(from, to, c) ∧ rename_of(c) = none
+  )
+    via holds_by { rules = { changes_at.are_what_the_trees_hold_and_rename_nothing } }
 
 fn between[T](repo: Repo, from: TreeId, to: TreeId, read: T) → Result[T, GitError] = (
   match tree_files(repo, from)
@@ -177,6 +265,7 @@ fn between[T](repo: Repo, from: TreeId, to: TreeId, read: T) → Result[T, GitEr
 )
 
 fn in_path_order(paths: set[RepoPath]) → list[RepoPath] = each path ∈ paths by path.steps · path
+  rule lists_each_of_them must then sets.set_of(result) = paths
 
 fn sorted_paths(paths: list[RepoPath]) → bool = paths = in_path_order(sets.set_of(paths))
 
@@ -221,19 +310,118 @@ fn keeps_its_blob(change: FileChange) → bool = (
   match change | FileChange.changed { @from, @to, etc } → from.file.blob = to.file.blob | _ → false
 )
 
-fn patch_text(changes: list[FileChange]) → text ∈ text where (
-  (changes = [] ⇔ self = "")
-  ∧ (
-    match patch_files(self)
-    | Result.ok { value = @files } → (
-      (∀ c ∈ changes · lines_of(c) = Lines.binary ⇒ keeps_its_blob(c))
-      ∧ patched_paths(files) = changed_paths(changes)
+fn hunks_of(change: FileChange) → text? ∈ text? where (
+  match lines_of(change)
+  | Lines.binary → self = none ∨ (self = "" ∧ keeps_its_blob(change))
+  | Lines.text { added = 0, removed = 0 } → self = ""
+  | Lines.text { etc } → self ≠ ""
+)
+  via met_by {
+    answer = (
+      match lines_of(change)
+      | Lines.binary → none
+      | Lines.text { added = 0, removed = 0 } → ""
+      | Lines.text { @added, @removed } → (
+        "@@ -1," ++ strings.decimal(removed) ++ " +1," ++ strings.decimal(added) ++ " @@"
+      )
     )
+  }
+
+fn patched_file(change: FileChange, hunks: text) → PatchedFile = (
+  match change
+  | FileChange.added { @to } → PatchedFile {
+    path = to.path,
+    read = none,
+    write = to.path,
+    gone = false,
+    mode = to.file.mode,
+    hunks
+  }
+  | FileChange.removed { @from } → PatchedFile {
+    path = from.path,
+    read = from.path,
+    write = none,
+    gone = true,
+    mode = none,
+    hunks
+  }
+  | FileChange.changed { @from, @to, etc } → PatchedFile {
+    path = to.path,
+    read = from.path,
+    write = to.path,
+    gone = true,
+    mode = match from.file.mode = to.file.mode | true → none | false → to.file.mode,
+    hunks
+  }
+)
+
+fn file_patch(change: FileChange) → FilePatch = (
+  match hunks_of(change)
+  | none → FilePatch.binary { path = change_path(change) }
+  | @hunks → FilePatch.lines { file = patched_file(change, hunks) }
+)
+  rule is_of_the_path_of_the_change must then path_of(result) = change_path(change)
+  rule changes_no_line_of_a_blob_it_keeps must when keeps_its_blob(change) then (
+    match result
+    | FilePatch.lines { @file } → file.hunks = ""
+    | FilePatch.binary { etc } → lines_of(change) = Lines.binary
+  )
+  rule has_no_lines_of_a_new_binary_blob must when (
+    lines_of(change) = Lines.binary ∧ ¬ keeps_its_blob(change)
+  ) then result is FilePatch.binary
+
+fn files_of(changes: list[FileChange]) → list[FilePatch] = each c ∈ changes · file_patch(c)
+  rule are_each_a_file_a_patch_can_name must then ∀ f ∈ result · f ∈ FilePatch
+  rule are_none_only_of_no_change must then result = [] ⇔ changes = []
+  rule are_of_the_changed_paths must then paths_of(result) = changed_paths(changes)
+    via holds_by { rules = { file_patch.is_of_the_path_of_the_change } }
+  rule hold_a_new_binary_blob_as_binary must when (
+    ∃ c ∈ changes · lines_of(c) = Lines.binary ∧ ¬ keeps_its_blob(c)
+  ) then ∃ f ∈ result · f is FilePatch.binary
+    via holds_by { rules = { file_patch.has_no_lines_of_a_new_binary_blob } }
+
+fn patch_text(changes: list[FileChange]) → text ∈ text where is_patch_of(self, files_of(changes))
+  via met_by { answer = patch_of(files_of(changes)) }
+  rule is_empty_only_for_no_change must then changes = [] ⇔ result = ""
+  rule reads_back_as_the_files_of_the_changes must when changes ≠ [] then (
+    patch_files(result) = files_with_lines(files_of(changes))
+  )
+    via holds_by {
+      rules = {
+        patch_files.reads_what_it_is_a_patch_of,
+        files_of.are_each_a_file_a_patch_can_name,
+        files_of.are_none_only_of_no_change
+      }
+    }
+  rule names_each_changed_path must then (
+    match patch_files(result)
+    | Result.ok { value = @files } → patched_paths(files) = changed_paths(changes)
     | Result.err { @error } → (
       error.kind is PatchFaultKind.binary ∨ error.kind is PatchFaultKind.unread
     )
   )
-)
+    via holds_by {
+      rules = {
+        patch_files.reads_what_it_is_a_patch_of,
+        patch_files.leaves_an_empty_text_unread,
+        files_with_lines.gives_each_in_turn_where_none_is_binary,
+        files_of.are_each_a_file_a_patch_can_name,
+        files_of.are_none_only_of_no_change,
+        files_of.are_of_the_changed_paths
+      }
+    }
+  rule is_no_patch_where_a_new_binary_blob_is_in_it must when (
+    ∃ c ∈ changes · lines_of(c) = Lines.binary ∧ ¬ keeps_its_blob(c)
+  ) then patch_files(result) is err
+    via holds_by {
+      rules = {
+        patch_files.reads_what_it_is_a_patch_of,
+        files_with_lines.gives_each_in_turn_where_none_is_binary,
+        files_of.are_each_a_file_a_patch_can_name,
+        files_of.are_none_only_of_no_change,
+        files_of.hold_a_new_binary_blob_as_binary
+      }
+    }
 
 section a_three_way_merge
 

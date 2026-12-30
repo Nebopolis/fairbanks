@@ -255,6 +255,7 @@ pub opaque record Git {
       answer = (
         match Checkout.holding_of(self.main, dir)
         | Result.err { error = @why } → git_error(Cause.checkout { why })
+        | Result.ok { value = @found } when found.root() = self.at → Result.ok { value = self }
         | _ → git_error(store_fault)
       )
     }
@@ -621,8 +622,17 @@ section git_written
 
 pub opaque record GitWriter { git: Git } where git.objects = Objects.stored
   pub op deref(self) → Git = self.git
-  pub op checkout(self, dir: path) → Result[GitWriter, GitError]
+  pub op checkout(self, dir: path) → Result[GitWriter, GitError] = (
+    match is_claimed_by_another(self.git, dir)
+    | true → git_error(Cause.claim_elsewhere { claimed = self.git.at.path })
+    | false → (
+      match self.git.checkout(dir)
+      | Result.ok { value = @git } → Result.ok { value = GitWriter { git } }
+      | Result.err { @error } → Result.err { error }
+    )
+  )
     rule a_writer_reaches_no_checkout_another_claim_holds must then writer_beside(self, dir, result)
+      via holds_by { rules = { Git.checkout.another_checkout_shares_the_opening } }
   pub op move_refs(self, moves: list[RefMove], why: ReflogReason) → Result[
     none,
     GitError

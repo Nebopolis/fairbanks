@@ -127,22 +127,6 @@ fn past_the_modules(steps: list[text]) → text
   | [] → ""
   | [@one, ...@rest] when rest ≠ [] ∧ ¬ strings.contains(one, "<") → past_the_modules(rest)
   | @left → strings.join(left, "::")
-pub fn item_holder(code: CodeFiles, key: ItemKey) → Holder? = (
-  match (
-    ∃ owner ∈ ItemKey
-    · (
-      match code.item(owner)
-      | none → false
-      | @holds → (
-        owner.path = key.path
-        ∧ holds.kind ∈ { ItemKind.impl_, ItemKind.trait }
-        ∧ (∃ held ∈ holds.members · held.symbol = Symbol { text = key.symbol })
-      )
-    )
-  )
-  | true → holder_named(Symbol { text = key.symbol })
-  | false → none
-)
 
 section finding_an_item_by_a_written_name
 

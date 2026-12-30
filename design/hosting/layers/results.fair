@@ -6,7 +6,7 @@ use language.base { Cell, CitedText, InDeliverable, NodeKey, NodePath, NonNeg, R
 use language.base { CrateName, OwnCrate, Piece, is_plain_steps, node_key_mark }
 use language.code { ItemName, ReadFile, read_file_item }
 use language.ties { CodeAt, CodeRole, Fallen, FileAt, Place, Recorder, Tie, TieRole, TiesEditing }
-use language.ties { tied_roles }
+use language.ties { OneForEachLink, tied_roles }
 use repository.project { StatedTie, StatedTies }
 
 section what_each_moment_may_write
@@ -203,6 +203,7 @@ pub record RowsRead {
 
 pub opaque record StatedRow { tie: Tie, removes: bool, at: NonNeg }
   pub op node(self) → NodeKey? = self.tie.node()
+pub type StatedRows = list[StatedRow] where ∀ a, b ∈ self · a.at = b.at ⇒ a = b
 
 enum RowRefused =
   | role { node: Cell, role: text }
@@ -441,28 +442,26 @@ fn refused_among(ties: list[StatedTie], adding: bool, task: RowsRead) → list[R
   each tie ∈ ties · match row_refused(tie, adding, task) | none → [] | @why → [why]
 )
 
-fn read_rows(ties: StatedTies, task: RowsRead) → list[StatedRow] = flatten(
-  each at ∈ 0 .. length(ties.add) + length(ties.remove) - 1 by at · row_at(ties, at, task)
+fn read_rows(ties: StatedTies, task: RowsRead) → StatedRows = rows_of(
+  each at ∈ 0 .. length(ties.add) + length(ties.remove) - 1 · (at, tie_read(ties, at, task)),
+  length(ties.add)
 )
-fn row_at(ties: StatedTies, at: NonNeg, task: RowsRead) → list[StatedRow] = (
+fn tie_read(ties: StatedTies, at: NonNeg, task: RowsRead) → Tie? = (
   match nth(ties.add ++ ties.remove, at)
-  | none → []
-  | @tie → (
-    match stated_tie(tie, at < length(ties.add), task)
-    | none → []
-    | @read → [StatedRow { tie = read, removes = at ≥ length(ties.add), at }]
-  )
+  | none → none
+  | @tie → stated_tie(tie, at < length(ties.add), task)
+)
+fn rows_of(read: map[NonNeg, Tie], added: NonNeg) → StatedRows = (
+  each one ∈ sets.entries(read)
+  by one.0
+  · StatedRow { tie = one.1, removes = one.0 ≥ added, at = one.0 }
 )
 
 section a_result_judged
 
-pub opaque record Offered {
-  files: language.base.Files,
-  changed: ChangedFiles,
-  stated: list[StatedRow]
-}
+pub opaque record Offered { files: language.base.Files, changed: ChangedFiles, stated: StatedRows }
 
-pub record Accepted { wrote: Judged, asked: list[StatedRow], judged: bool }
+pub record Accepted { wrote: Judged, asked: StatedRows, judged: bool }
 
 fn rows_left(ties: StatedTies, refused: set[NonNeg]) → StatedTies = StatedTies {
   remove = ties.remove,
@@ -474,7 +473,7 @@ fn rows_left(ties: StatedTies, refused: set[NonNeg]) → StatedTies = StatedTies
   )
 }
 
-fn after_taking(wrote: Judged, asked: list[StatedRow]) → Judged ∈ Judged where (
+fn after_taking(wrote: Judged, asked: StatedRows) → Judged ∈ Judged where (
   take(self.refused, length(wrote.refused)) = wrote.refused
   ∧ self.files = wrote.files
   ∧ self.advice = wrote.advice
@@ -492,6 +491,36 @@ fn after_taking(wrote: Judged, asked: list[StatedRow]) → Judged ∈ Judged whe
     · ∃ row ∈ asked · one_link(row.tie, tie)
   )
 )
+  via met_by {
+    answer = Wrote {
+      ...wrote,
+      rows = TiesOf {
+        ...wrote.rows,
+        editing = wrote.rows.editing.holding(ties_taken(wrote.rows.editing.rows(), asked))
+      }
+    }
+  }
+  via holds_by {
+    rules = {
+      language.ties.ties_in.are_one_for_each_link,
+      language.ties.rows_of.hold_those_ties,
+      ties_taken.stay_one_for_each_link,
+      ties_taken.each_row_that_is_not_undone_stands,
+      ties_taken.no_tie_moves_that_no_row_asks_about
+    }
+  }
+
+fn ties_taken(held: OneForEachLink, asked: StatedRows) → set[Tie] = (
+  (each tie ∈ held where ¬ (∃ row ∈ asked · one_link(row.tie, tie)) · tie)
+  ∪ (each row ∈ sets.set_of(asked) where ¬ row.removes ∧ ¬ undone(row, asked) · row.tie)
+)
+  rule stay_one_for_each_link must then result ∈ OneForEachLink
+  rule each_row_that_is_not_undone_stands must then (
+    ∀ row ∈ asked · undone(row, asked) ∨ stands(row, result)
+  )
+  rule no_tie_moves_that_no_row_asks_about must then (
+    ∀ tie ∈ moved_rows(held, result) · ∃ row ∈ asked · one_link(row.tie, tie)
+  )
 
 fn stands(row: StatedRow, held: set[Tie]) → bool = (
   match row.removes | true → ¬ (∃ tie ∈ held · one_link(tie, row.tie)) | false → row.tie ∈ held
@@ -531,8 +560,8 @@ fn accept_result(
       | Result.err { @error } → Result.err { error }
       | Result.ok { value = @wrote } → Result.ok {
         value = Accepted {
-          wrote = after_taking(wrote, unturned(ties, rows, wrote.turned)),
-          asked = unturned(ties, rows, wrote.turned),
+          wrote = after_taking(wrote, unturned(read_rows(ties, rows), wrote.turned)),
+          asked = unturned(read_rows(ties, rows), wrote.turned),
           judged = true
         }
       }
@@ -555,8 +584,8 @@ fn accept_result(
     | _ → true
   )
 
-fn unturned(ties: StatedTies, rows: RowsRead, turned: set[NonNeg]) → list[StatedRow] = (
-  each row ∈ read_rows(ties, rows) where row.at ∉ turned · row
+fn unturned(asked: StatedRows, turned: set[NonNeg]) → StatedRows = (
+  each row ∈ asked where row.at ∉ turned · row
 )
 
 fn refused_unjudged(rows: TiesOf, refused: list[LayerWords]) → Judged = Wrote {

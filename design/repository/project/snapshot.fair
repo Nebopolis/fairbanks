@@ -3,8 +3,9 @@ use std.git { git, object_id_of }
 use std.observed { fact, observed }
 use std.sets
 use std.strings { ends_with }
+use std.tables { is_line, table }
 use language.base { BlobId, DesignFile, Failure, NodeKey, Oid, RepoDir, RepoPath, TextFile, TreeId }
-use language.base { steps_below }
+use language.base { in_text_order, is_node_key, steps_below }
 use language.ties { ConfirmedTable, TiesMerged, TiesTable, Unresolved }
 
 section files_at_a_revision
@@ -323,6 +324,27 @@ fn barred(diff: TreeEdit, tables_are: Tables) → set[RepoPath]
   | @d, Tables.refused → tables ∩ (sets.keys(d.puts) ∪ d.removes)
   | @d, Tables.read → tables ∩ d.removes
 
+section rows_of_the_ids_table
+
+const ids_header: text = "# fair-ids 1"
+type IdsRow = text where is_line(self) ∧ is_node_key(first_cell(self))
+fn first_cell(line: text) → text = match split_once(line, "\t") | none → line | (@cell, _) → cell
+fn ids_rows(table: BlobId?) → set[IdsRow] = (
+  match split_lines(file_text(table))
+  | [@header, ...@lines] when header = ids_header → (
+    each line ∈ sets.set_of(lines) where line ∈ IdsRow · line
+  )
+  | _ → {}
+)
+fn ids_table(rows: set[IdsRow]) → BlobId = blob_of(table(ids_header, in_text_order(rows)))
+  rule reads_back must then ids_rows(result) = rows
+    via holds_by {
+      rules = { blob_of.holds_the_words, table.is_its_lines, in_text_order.lists_these_texts }
+    }
+fn keys_of(rows: set[IdsRow]) → set[NodeKey] = each row ∈ rows · first_cell(row)
+fn keys_in(table: BlobId?) → set[NodeKey] = keys_of(ids_rows(table))
+  rule holds_none_where_there_is_no_table must when table = none then result = {}
+
 section three_way_merges
 
 enum TiesMerge = same | newer { table: BlobId } | rows { table: BlobId } | met | unresolved
@@ -342,7 +364,30 @@ fn ids_merged(ours: BlobId?, base: BlobId?, theirs: BlobId?) → BlobId? ∈ Blo
   keys_in(ours) ∖ keys_in(base) ∪ (keys_in(theirs) ∖ keys_in(base))
   ⊆ keys_in(match self | none → ours | @table → table)
 )
-fn keys_in(table: BlobId?) → set[NodeKey] ∈ set[NodeKey] where table = none ⇒ self = {}
+  via met_by {
+    answer = (
+      match theirs = base
+      | true → none
+      | false → ids_table(ids_rows_merged(ids_rows(ours), ids_rows(base), ids_rows(theirs)))
+    )
+  }
+  via holds_by {
+    rules = {
+      ids_table.reads_back,
+      ids_rows_merged.keeps_each_key_added,
+      ids_rows_merged.holds_rows_of_the_two_sides_alone
+    }
+  }
+fn ids_rows_merged(ours: set[IdsRow], base: set[IdsRow], theirs: set[IdsRow]) → set[IdsRow] = (
+  theirs ∖ base ∪ (each row ∈ ours where first_cell(row) ∉ keys_changed(base, theirs) · row)
+)
+  rule keeps_each_key_added must then (
+    keys_of(ours) ∖ keys_of(base) ∪ (keys_of(theirs) ∖ keys_of(base)) ⊆ keys_of(result)
+  )
+  rule holds_rows_of_the_two_sides_alone must then result ⊆ ours ∪ theirs
+fn keys_changed(base: set[IdsRow], theirs: set[IdsRow]) → set[NodeKey] = (
+  keys_of(theirs ∖ base) ∪ (keys_of(base) ∖ keys_of(theirs))
+)
 fn moved_files(base: Snapshot, theirs: Snapshot) → set[RepoPath] = (
   each path ∈ sets.keys(base.files) ∪ sets.keys(theirs.files)
   where path ≠ ties_path ∧ lookup(theirs.files, path) ≠ lookup(base.files, path)

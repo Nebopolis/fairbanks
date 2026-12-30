@@ -145,18 +145,22 @@ fn paths_of_items(span: CommitSpan, node: NodeKey?, was: RepoPath) → list[Repo
 
 section an_item
 
-fn item_went(span: CommitSpan, was: Spot) → Spot? = (
-  match (source_at(span.prior, was), Spot { path = now_at(span, was.path), item = was.item })
-  | (@old, @here) → (
-    match keeps_its_name(span, old, here)
-    | true → where_there_is_code(span.after, here)
-    | false → (match match_of(span, old) | none → where_there_is_code(span.after, here) | @to → to)
+fn item_went(span: CommitSpan, was: Spot) → Spot? = where_there_is_code(
+  span.after,
+  spot_after(
+    span,
+    source_at(span.prior, was),
+    Spot { path = now_at(span, was.path), item = was.item }
   )
 )
   rule r_an_item_goes_where_there_is_code must when result ≠ none then has_code(span.after, result)
-    via holds_by {
-      rules = { match_of.r_a_match_has_code, where_there_is_code.r_code_is_at_what_it_gives }
-    }
+    via holds_by { rules = { where_there_is_code.r_code_is_at_what_it_gives } }
+
+fn spot_after(span: CommitSpan, old: RevItem?, here: Spot) → Spot = (
+  match (keeps_its_name(span, old, here), match_of(span, old))
+  | (false, @to) when to ≠ none → to
+  | _ → here
+)
 
 fn where_there_is_code(parts: TiedParts, at: Spot) → Spot? = (
   match has_code(parts, at) | true → at | false → none
@@ -187,6 +191,7 @@ fn is_of_another(span: CommitSpan, path: RepoPath, now: RevItem) → bool = (
 
 fn match_of(span: CommitSpan, old: RevItem?) → Spot? = the at ∈ Spot where is_match(span, old, at)
   rule r_a_match_has_code must when result ≠ none then has_code(span.after, result)
+    via holds_by { rules = { item_in.only_an_item_with_a_key_is_code } }
 
 fn is_match(span: CommitSpan, old: RevItem?, at: Spot) → bool = (
   is_the_one_of_its_name(span, old, at)
@@ -329,13 +334,13 @@ fn is_followable(kind: ItemKind) → bool = (
 
 fn has_code(parts: TiedParts, at: Spot) → bool = (
   match file_state(parts, at.path)
-  | RevFile.read { @items, etc } → at.item = none ∨ at.item ∈ sets.keys(items)
+  | RevFile.read { @file } → (match at.item | none → true | @name → item_in(file, name) ≠ none)
   | _ → false
 )
 
 fn source_at(parts: TiedParts, at: Spot) → RevItem? = (
   match (file_state(parts, at.path), at.item)
-  | (RevFile.read { @file, @items }, @name) when file.is_source ∧ name ≠ none → lookup(items, name)
+  | (RevFile.read { @file }, @name) when file.is_source ∧ name ≠ none → item_in(file, name)
   | _ → none
 )
 

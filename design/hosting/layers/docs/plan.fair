@@ -1,5 +1,5 @@
 # fair
-use std.sets { distinct, set_of }
+use std.sets { distinct, set_of, union_all }
 use language { DocItem }
 use language.base { Cell, NodeKey, RepoPath, is_valid_cell }
 use language.ties { DocPlace }
@@ -152,14 +152,26 @@ fn seed_plan(
   items: list[DocItem],
   ties: set[PageTie]
 ) → DocPlan ∈ DocPlan where (
-  self.pages ≠ []
-  ∧ distinct(each p ∈ self.pages · p.file)
-  ∧ distinct(flatten(each p ∈ self.pages · p.ids()))
-  ∧ (∀ i ∈ items · ∃ p ∈ self.pages · ∃ s ∈ p.sections · i.key ∈ s.items)
-  ∧ (∀ p ∈ self.pages · distinct(each s ∈ p.sections · s.heading))
-  ∧ (items ≠ [] ⇒ (∀ p ∈ self.pages · ∀ s ∈ p.sections · s.items ≠ []))
+  are_well_formed(self.pages, items) ∧ cover_the_target(self.pages, target, items, ties)
+)
+  via met_by { answer = DocPlan { pages = [lead_page(target, items, ties)] } }
+  via holds_by { rules = { lead_page.is_well_formed, lead_page.covers_the_target } }
+fn are_well_formed(pages: list[PlannedPage], items: list[DocItem]) → bool = (
+  pages ≠ []
+  ∧ distinct(each p ∈ pages · p.file)
+  ∧ distinct(flatten(each p ∈ pages · p.ids()))
+  ∧ (∀ p ∈ pages · distinct(each s ∈ p.sections · s.heading))
+  ∧ (items ≠ [] ⇒ (∀ p ∈ pages · ∀ s ∈ p.sections · s.items ≠ []))
+)
+fn cover_the_target(
+  pages: list[PlannedPage],
+  target: DocTarget,
+  items: list[DocItem],
+  ties: set[PageTie]
+) → bool = (
+  (∀ i ∈ items · ∃ p ∈ pages · ∃ s ∈ p.sections · i.key ∈ s.items)
   ∧ (
-    match (first(self.pages), target.output)
+    match (first(pages), target.output)
     | (none, _) → false
     | (@lead ∈ PlannedPage, DocOutput.file { @path }) → lead.file = path.steps
     | (@lead ∈ PlannedPage, DocOutput.folder { etc }) → (
@@ -174,8 +186,7 @@ fn seed_plan(
         match DocPlace.parse(t.heading, target.is_folder())
         | none → true
         | @place → (
-          ∃ p ∈ self.pages
-          · ∃ s ∈ p.sections · t.node ∈ s.items ∧ s.heading = place_heading(place).text
+          ∃ p ∈ pages · ∃ s ∈ p.sections · t.node ∈ s.items ∧ s.heading = place_heading(place).text
         )
       )
     )
@@ -185,6 +196,88 @@ fn seed_plan(
 fn place_heading(p: DocPlace) → Cell
   | DocPlace.heading { @heading } → heading
   | DocPlace.file_heading { @heading, etc } → heading
+
+fn ties_on_one_page(items: list[DocItem], ties: set[PageTie], is_folder: bool) → set[PageTie] = (
+  match union_all(
+    each t ∈ ties
+    where (∃ i ∈ items · i.key = t.node)
+    · (
+      match DocPlace.parse(t.heading, is_folder)
+      | none → {}
+      | @place → { PageTie { node = t.node, heading = place_heading(place) } }
+    )
+  )
+  | @tied → (
+    tied
+    ∪ (
+      each i ∈ set_of(items)
+      where ¬ (∃ t ∈ tied · t.node = i.key)
+      · PageTie { node = i.key, heading = Cell { text = "Items" } }
+    )
+  )
+)
+  rule tie_only_these_items_to_valid_headings must then (
+    ∀ t ∈ result · (∃ i ∈ items · i.key = t.node) ∧ is_valid_cell(t.heading.text)
+  )
+  rule tie_each_item must then ∀ i ∈ items · ∃ t ∈ result · t.node = i.key
+  rule keep_each_tied_heading must then (
+    ∀ t ∈ ties
+    · (
+      (∃ i ∈ items · i.key = t.node)
+      ⇒ (
+        match DocPlace.parse(t.heading, is_folder)
+        | none → true
+        | @place → PageTie { node = t.node, heading = place_heading(place) } ∈ result
+      )
+    )
+  )
+fn sections_of(ties: set[PageTie]) → list[PlannedSection] = (
+  each heading ∈ (each t ∈ ties · t.heading.text)
+  by heading
+  · PlannedSection {
+    id = heading,
+    heading,
+    items = each t ∈ ties where t.heading.text = heading by t.node · t.node
+  }
+)
+  rule have_each_id_and_heading_once must then (
+    distinct(each s ∈ result · s.id) ∧ distinct(each s ∈ result · s.heading)
+  )
+  rule have_each_an_id_and_an_item must then ∀ s ∈ result · trim(s.id) ≠ "" ∧ s.items ≠ []
+  rule hold_each_item_under_its_heading must then (
+    ∀ t ∈ ties · ∃ s ∈ result · t.node ∈ s.items ∧ s.heading = t.heading.text
+  )
+fn lead_page(
+  target: DocTarget,
+  items: list[DocItem],
+  ties: set[PageTie]
+) → PlannedPage = PlannedPage {
+  file = (
+    match target.output
+    | DocOutput.file { @path } → path.steps
+    | DocOutput.folder { etc } → target.config.index_name.steps
+  ),
+  title = "Guide",
+  is_index = target.is_folder(),
+  sections = sections_of(ties_on_one_page(items, ties, target.is_folder()))
+}
+  rule is_well_formed must then are_well_formed([result], items)
+    via holds_by {
+      rules = {
+        ties_on_one_page.tie_only_these_items_to_valid_headings,
+        sections_of.have_each_id_and_heading_once,
+        sections_of.have_each_an_id_and_an_item
+      }
+    }
+  rule covers_the_target must then cover_the_target([result], target, items, ties)
+    via holds_by {
+      rules = {
+        ties_on_one_page.tie_only_these_items_to_valid_headings,
+        ties_on_one_page.tie_each_item,
+        ties_on_one_page.keep_each_tied_heading,
+        sections_of.hold_each_item_under_its_heading
+      }
+    }
 
 record PlanStart {
   target: DocTarget,

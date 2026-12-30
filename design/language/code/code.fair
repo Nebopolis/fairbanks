@@ -153,6 +153,24 @@ pub opaque record ReadFile {
       | @item → named_item(self, item)
     )
   )
+  op item(self, symbol: SymbolText) → CodeItem? = first(items_under(self, symbol))
+  pub op holder(self, symbol: SymbolText) → Holder? = (
+    match (
+      ∃ owner ∈ items_of(self)
+      · (
+        owner.kind ∈ { ItemKind.impl_, ItemKind.trait }
+        ∧ (∃ held ∈ owner.members · held.symbol = Symbol { text = symbol })
+      )
+    )
+    | true → holder_named(Symbol { text = symbol })
+    | false → none
+  )
+  pub op source_of(self, item: ReadItem) → CodeItem? = (
+    match item.key | none → none | @key → self.item(key.symbol)
+  )
+  pub op facts(self, item: ReadItem) → ItemFacts = (
+    match self.source_of(item) | none → facts_by_name(self.path, item) | @code → code.facts()
+  )
   pub op same_slice(self, other: ReadFile, slice: SourceSlice) → bool = (
     match (self.read, other.read)
     | (@mine, @theirs) when mine ≠ none ∧ theirs ≠ none → slices_agree(

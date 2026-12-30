@@ -1,10 +1,10 @@
 # fair
-use std.git { git }
+use std.git { git, is_patch_of }
 use std.observed { fact, observed }
 use std.sets
-use language.base { RepoPath, TreeId }
+use language.base { Foreign, RepoPath, TreeId }
 
-section a_persons_patch
+section a_patch_file_by_file
 
 record PatchedFile {
   path: RepoPath,
@@ -15,19 +15,87 @@ record PatchedFile {
   hunks: text
 } where path = (match write | none → read | @w → w) ∧ (write = none ⇒ gone)
 
+enum FilePatch = lines { file: PatchedFile } | binary { path: RepoPath }
+
+fn path_of(file: FilePatch) → RepoPath
+  | FilePatch.lines { @file } → file.path
+  | FilePatch.binary { @path } → path
+
+fn paths_of(files: list[FilePatch]) → list[RepoPath] = each f ∈ files · path_of(f)
+
+fn files_said_by(raw: text) → list[FilePatch]? = (
+  the files ∈ list[FilePatch] where is_patch_of(raw, files)
+)
+  rule are_the_ones_it_is_a_patch_of must then (
+    ∀ files ∈ list[FilePatch] · is_patch_of(raw, files) ⇒ result = files
+  )
+  rule are_none_of_an_empty_text must when raw = "" then result = []
+    via holds_by { rules = { is_patch_of.only_no_file_writes_nothing } }
+
+fn files_with_lines(files: list[FilePatch]) → Result[list[PatchedFile], PatchFault]
+  | [] → Result.ok { value = [] }
+  | [FilePatch.binary { @path }, etc] → Result.err {
+    error = PatchFault { kind = PatchFaultKind.binary { path } }
+  }
+  | [FilePatch.lines { @file }, ...@rest] → (
+    match files_with_lines(rest)
+    | Result.err { @error } → Result.err { error }
+    | Result.ok { value = @below } → Result.ok { value = [file] ++ below }
+  )
+  rule gives_each_in_turn_where_none_is_binary must then (
+    match result
+    | Result.ok { value = @read } → (
+      (∀ f ∈ files · f is FilePatch.lines) ∧ patched_paths(read) = paths_of(files)
+    )
+    | Result.err { @error } → (
+      error.kind is PatchFaultKind.binary ∧ (∃ f ∈ files · f is FilePatch.binary)
+    )
+  )
+
 fn patch_files(raw: text) → Result[list[PatchedFile], PatchFault] ∈ Result[
   list[PatchedFile],
   PatchFault
 ] where (
-  match self
-  | Result.ok { value = @files } → raw ≠ "" ∧ files ≠ []
-  | Result.err { @error } → (
-    error.kind is PatchFaultKind.unread
-    ∨ error.kind is PatchFaultKind.no_path
-    ∨ error.kind is PatchFaultKind.binary
+  match files_said_by(raw)
+  | none → (
+    match self | Result.ok { etc } → false | Result.err { @error } → is_fault_of_a_text(error.kind)
   )
+  | [] → is_left_unread(self)
+  | @files → self = files_with_lines(files)
 )
-  via fact { of = git, source = "git-diff(1)" }
+  via met_by {
+    answer = (
+      match files_said_by(raw)
+      | [@first, ...@rest] → files_with_lines([first] ++ rest)
+      | _ → Result.err {
+        error = PatchFault { kind = PatchFaultKind.unread { said = Foreign { message = "" } } }
+      }
+    )
+  }
+  rule reads_what_it_is_a_patch_of must then (
+    ∀ files ∈ list[FilePatch]
+    · is_patch_of(raw, files) ∧ files ≠ [] ⇒ result = files_with_lines(files)
+  )
+    via holds_by { rules = { files_said_by.are_the_ones_it_is_a_patch_of } }
+  rule leaves_an_empty_text_unread must when raw = "" then is_left_unread(result)
+    via holds_by { rules = { files_said_by.are_none_of_an_empty_text } }
+  rule reads_only_a_text_that_names_a_file must then (
+    match result | Result.ok { value = @files } → raw ≠ "" ∧ files ≠ [] | Result.err { etc } → true
+  )
+  rule has_only_faults_of_a_text must then (
+    match result | Result.ok { etc } → true | Result.err { @error } → is_fault_of_a_text(error.kind)
+  )
+    via holds_by { rules = { files_with_lines.gives_each_in_turn_where_none_is_binary } }
+
+fn is_fault_of_a_text(kind: PatchFaultKind) → bool = (
+  kind is PatchFaultKind.unread ∨ kind is PatchFaultKind.no_path ∨ kind is PatchFaultKind.binary
+)
+
+fn is_left_unread(read: Result[list[PatchedFile], PatchFault]) → bool = (
+  match read
+  | Result.ok { etc } → false
+  | Result.err { @error } → error.kind is PatchFaultKind.unread
+)
 
 fn with_hunks(old: text, hunks: text) → text? ∈ text? where hunks = "" ⇒ self = old
   via observed { of = git }

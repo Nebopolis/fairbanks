@@ -1,25 +1,17 @@
 # fair
+use std.markdown { is_headed_anew, piece, pieces, with_headings }
 use std.observed
 use std.sets { keys }
 use std.strings { contains, decimal, head, lower }
 use language { ConstLiteral }
 use language.base { Cell, is_valid_cell }
-use language.code { Heading, headings, pulldown_cmark }
+use language.code { pulldown_cmark }
 
 section markdown_cut
 
-record Piece { level: (int where self ∈ 0 .. 6), heading: text, text: text }
+type Piece = piece
 record Cut { pieces: list[Piece] }
-  op `of`(page: text) → Cut ∈ Cut where (
-    match self.pieces
-    | [] → false
-    | [@top, ...@rest] → (
-      top.level = 0
-      ∧ top.heading = ""
-      ∧ (∀ p ∈ rest · p.level ≥ 1 ∧ Heading { level = p.level, text = p.heading } ∈ headings(page))
-    )
-  )
-    via observed.fact { of = pulldown_cmark, source = "CommonMark 0.31, section 4.2 and 4.3" }
+  op `of`(page: text) → Cut = Cut { pieces = pieces(page) }
   op titles(self) → int = count p ∈ self.pieces · p.level = 1
   op headings(self) → list[Cell] = (
     each p ∈ self.pieces where p.level > 1 ∧ is_valid_cell(p.heading) · Cell { text = p.heading }
@@ -63,36 +55,29 @@ rule r_a_section_holds_its_subsections must then (
   )
 )
 
-fn renamed(page: text, renames: map[text, text]) → text? ∈ text? where (
+fn renamed(page: text, renames: map[text, Cell]) → text? ∈ text? where (
   (self ≠ none ⇔ retitles_any(page, renames))
-  ∧ (
-    self ≠ none
-    ⇒ (
-      match (Cut.of(page).pieces, Cut.of(self).pieces)
-      | (@was, @now) → (
-        length(now) = length(was)
-        ∧ (
-          ∀ i ∈ 0 .. length(was) - 1
-          · (
-            ∃ w ∈ was
-            · ∃ n ∈ now · nth(was, i) = w ∧ nth(now, i) = n ∧ retitled_piece(w, n, renames)
-          )
-        )
-      )
+  ∧ (self ≠ none ⇒ Cut.of(self) = cut_renamed(Cut.of(page), renames))
+)
+  via met_by {
+    answer = (
+      match retitles_any(page, renames)
+      | true → with_headings(page, cut_renamed(Cut.of(page), renames).pieces)
+      | false → none
     )
-  )
+  }
+  via holds_by { rules = { with_headings.cuts_into_them, cut_renamed.changes_headings_alone } }
+fn cut_renamed(cut: Cut, renames: map[text, Cell]) → Cut = Cut {
+  pieces = each p ∈ cut.pieces · piece_renamed(p, renames)
+}
+  rule changes_headings_alone must then is_headed_anew(cut.pieces, result.pieces)
+fn piece_renamed(p: Piece, renames: map[text, Cell]) → Piece = (
+  match lookup(renames, p.heading)
+  | @to ∈ Cell when p.level > 1 → piece { level = p.level, heading = to.text, text = p.text }
+  | _ → p
 )
-fn retitles_any(page: text, renames: map[text, text]) → bool = (
+fn retitles_any(page: text, renames: map[text, Cell]) → bool = (
   ∃ p ∈ Cut.of(page).pieces · p.level > 1 ∧ p.heading ∈ keys(renames)
-)
-fn retitled_piece(was: Piece, now: Piece, renames: map[text, text]) → bool = (
-  now.level = was.level
-  ∧ now.text = was.text
-  ∧ (
-    match lookup(renames, was.heading)
-    | @to ∈ text when was.level > 1 → now.heading = to
-    | _ → now.heading = was.heading
-  )
 )
 
 section anchors
