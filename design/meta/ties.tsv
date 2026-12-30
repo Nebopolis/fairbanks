@@ -2643,9 +2643,8 @@
 6j9d1de8	8dwepmsg:src/role.rs	impl Place	carries	worker	cf7d80ed.32740f2a
 6j9d1de8	8dwepmsg:src/role.rs		places	worker
 6jtp8dxd	ymc2c4be:src/plan.rs	TestPlan::guarding_tests	carries	worker	2680eae1.56759424
-6kmvk1rs	tnxt17yg:src/facts.rs	RowRoles::may_state	carries	worker	cba4cef5.7879431e
-6kmvk1rs	tnxt17yg:src/stated.rs	read_tie	carries	worker	cba4cef5.4f690899
-6kmvk1rs	tnxt17yg:src/stated.rs	tests::refuses_freeform_reason_on_carries_and_places_rows	tests	worker	cba4cef5.76791412	relied_on [branch:hosting.layers.row_refused@0.1]: a reason on a carries or places row is refused, and one on a tests row needs its tag
+6kmvk1rs	tnxt17yg:src/stated.rs	read	carries	worker
+papva77a	tnxt17yg:src/stated.rs	tests::refuses_freeform_reason_on_carries_and_places_rows	tests	worker	cba4cef5.76791412	relied_on [branch:hosting.layers.row_unread@0.1]: a reason on a carries or places row is refused, and one on a tests row needs its tag
 6ktm16mk	jyb6kyhk:src/record.rs	CarryRecord::without	carries	worker	305a6110.73fa5301
 6kyekr1t	tnxt17yg:src/units.rs	is_key	carries	worker	4d3a8005.615ca724
 6m23ky7j	8dwepmsg:src/ties/mod.rs	TestTieCounts	carries	worker	ea17e25f.38dceff9
@@ -3248,6 +3247,7 @@
 7mp92pm5	zhes04n6:src/snapshot.rs	Snapshot::three_way	carries	worker	f5487a74.2c2780c7
 7mw0r4pz	fyqyefp0:src/who.rs	Role::is_worker	carries	worker	98476e1c.c579c6fe
 7mzjpnyg	jyb6kyhk:src/work.rs	inputs	carries	worker	26ae4baa.ff6db917
+7n1jhnc1	tnxt17yg:src/error.rs	<LayerError as From<Unreadable>>::from	carries	worker
 7n4phvd8	8gcqzn8f:src/owed.rs	EntryKey	carries	worker	a3d3d99d.e8209641
 7nk8wcfn	jyb6kyhk:src/rows.rs	Rows::outdated	carries	worker	b967983a.34dbad32
 7nwehyfc	fyqyefp0:src/who.rs	OnDisk::parked_worker	carries	worker	37e039a9.81aef4d9
@@ -5773,6 +5773,7 @@ dapr2w0p	jyb6kyhk:src/work.rs	Work::changed_design_parts	carries	worker	de4bcdc3
 dase4nzs	ymc2c4be:src/cargo.rs	Cargo::cargo	carries	worker	27cf0b3e.c3c2c0bd
 dase4nzs	ymc2c4be:src/cargo.rs	Cargo::new	carries	worker	27cf0b3e.13e6d4a9
 dase4nzs	ymc2c4be:tests/run.rs	stubs_and_patches_cap_every_lint_but_those_of_a_compile_fail_checks_own_code	tests	worker	27cf0b3e.83edfd50	corner_case: A compile-fail check keeps its lints while the sources it builds against are capped
+dawcbge1	tnxt17yg:src/engine.rs	<Shaped as StageAt>::accept	carries	worker
 db8jrq2a	zhes04n6:src/merging.rs	merge_table	carries	worker	a0032c8d.053f673b
 db8jrq2a	x72v04bd:tests/merge_tables.rs	a_row_the_branches_changed_apart_is_a_conflict_that_names_it	tests	worker	a0032c8d.778fd06c	relied_on: a person settles the row, and git commits no table that holds markers
 dbpd6krb	waqsy26z:src/lib.rs	FORMAT_VERSION	carries	worker	ca48290e.bb4b4ed8
@@ -8830,7 +8831,7 @@ mhfhv6pd	w79wcdya:src/trees.rs	Git::diff	carries	worker	37197094.86282afe
 mhhtgpqc	tnxt17yg:src/land.rs	LandKind	carries	worker	da44aa95.0a70db3a
 mhpn8h3a	tnxt17yg:src/stated.rs	read	carries	worker	f1bceff7.9d4642c9
 mhpn8h3a	tnxt17yg:src/stated.rs	tests::folder_refusal_names_in_deliverable_path_not_repo_top	tests	worker	f1bceff7.50e33c21	relied_on [branch:hosting.layers.code_refused@0.0]: a row that names a folder is refused by the path under the deliverable
-mhpn8h3a	tnxt17yg:src/stated.rs	tests::tied_row_validates_file_and_item_existence	tests	worker	f1bceff7.c1c9de5a	relied_on [branch:hosting.layers.code_refused@0.2/0.0 branch:hosting.layers.code_refused@0.2/0.1/0.1 branch:hosting.layers.code_refused@0.2/0.1/0.2]: a row is refused for a file or an item that is not there, and read where both are
+p3gz1p26	tnxt17yg:src/stated.rs	tests::tied_row_validates_file_and_item_existence	tests	worker	f1bceff7.c1c9de5a	relied_on [branch:hosting.layers.item_refused@0.0 branch:hosting.layers.item_refused@0.1 branch:hosting.layers.item_refused@0.2]: a row is refused for a file or an item that is not there, and read where both are
 mhwfc828	2j0w16be:src/host/oversee.rs	Owner::seat_observed	carries	worker	ba24b644.120b5132
 mhwfc828	2j0w16be:src/host/oversee.rs	Owner::unseated_observed	carries	worker	ba24b644.65751220
 mjatb0nx	j6mqtctt:Install the Claude Code plugin		page	worker
@@ -9442,6 +9443,7 @@ p3a7ay3v	zt6b4zvv:src/server.rs	Server::carry	carries	worker	4619e289.67b8d699
 p3a7ay3v	zt6b4zvv:src/server.rs	Server::resume	carries	worker	4619e289.f5dc8d93
 p3a7ay3v	zt6b4zvv:src/tests.rs	a_restarted_server_takes_back_its_host_in_its_mode_and_says_its_tools_changed	tests	worker	4619e289.0890fc0f	relied_on: a restart takes back each host in its mode and owes the client a new list
 p3c90d8p	zt6b4zvv:src/tools.rs	hands_back	carries	worker	3881871c.2b51a0a9
+p3gz1p26	tnxt17yg:src/stated.rs	read	carries	worker
 p3tyhcjh	tnxt17yg:src/engine.rs	<Shaped as StageAt>::tie_folder	carries	worker	ff27822b.b9358d4f
 p3tyhcjh	tnxt17yg:src/engine.rs	StageAt::tie_folder	carries	worker	ff27822b.a27af4b4
 p3tyhcjh	tnxt17yg:src/stated.rs	read	carries	worker	ff27822b.9d4642c9
@@ -9498,6 +9500,8 @@ pa9zwagd	fyqyefp0:src/events.rs	FeedItem	carries	worker	01743d9c.89a63e8a
 pa9zwagd	fyqyefp0:src/events.rs	FeedItem::event_id	carries	worker	01743d9c.50e1c11d
 pa9zwagd	fyqyefp0:src/events.rs	FeedItem::into_worker	carries	worker	01743d9c.b23aa182
 panxb0pg	zhes04n6:src/error.rs	ProjectError::again	carries	worker	c965c5a5.db895d01
+papva77a	tnxt17yg:src/facts.rs	RowRoles::may_state	carries	worker
+papva77a	tnxt17yg:src/stated.rs	read_tie	carries	worker
 paxwr3yd	zhes04n6:src/account.rs	ProjectAt::stated_lines	carries	worker	e8d6c349.1538e1e2
 pazfy51g	ymc2c4be:src/placed.rs	<PlacedSnapshots as Format>::Fault	carries	worker	f3b3a17a.51007087
 pazfy51g	ymc2c4be:src/placed.rs	<PlacedSnapshots as Format>::read	carries	worker	f3b3a17a.abfe5e0f

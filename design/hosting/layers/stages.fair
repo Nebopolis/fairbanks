@@ -198,9 +198,7 @@ pub opaque record Over { at: ProjectAt, stage: Stage, shown: Found, env: list[(t
     LayerError
   ] = (
     match ties_of(self.at)
-    | Result.err { error = @unread } → Result.err {
-      error = LayerError { laid = Laid.unreadable { why = why_unread(unread), path = unread.path } }
-    }
+    | Result.err { @error } → Result.err { error = files_unread(error) }
     | Result.ok { value = @ties } → Result.ok {
       value = own_rows(ties, self.stage.deliverable, role, node)
     }
@@ -222,6 +220,9 @@ fn ties_of(at: ProjectAt) → Result[TiesAt, Unreadable] ∈ Result[TiesAt, Unre
   )
 )
 
+fn files_unread(unread: Unreadable) → LayerError = LayerError {
+  laid = Laid.unreadable { why = why_unread(unread), path = unread.path }
+}
 fn why_unread(unread: Unreadable) → language.base.Failure ∈ language.base.Failure where (
   unread.path ≠ none ⇒ language.base.failure_of_the_files(self)
 )
@@ -311,7 +312,7 @@ record Shaped { revision: Revision, stage: Stage }
     op preview_ties = (
       match task_of(this, facts)
       | Result.err { @error } → Result.err { error }
-      | Result.ok { @value } → Result.ok { value = previewed(layer_of(this), value, ties, rows) }
+      | Result.ok { @value } → previewed(layer_of(this), value, ties, rows)
     )
     op accept = (
       match task_of(this, facts)
