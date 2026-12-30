@@ -35,7 +35,7 @@ pub use plan::{
     DeferKind, Deferral, Intent, IntentStatus, MAX_PLAN_REVISIONS, Placement, TestPlan,
     default_budget, stamp_statements,
 };
-pub use table::Unrecorded;
+pub use table::{Unrecorded, escape, fields, tests_cell, tests_in, unescape};
 pub use types::{
     Direction, Failure, ItemHashes, ItemPath, Patch, RunOutcome, Scope, Statement, TestId,
     TestKind, TestTarget, Verdict,

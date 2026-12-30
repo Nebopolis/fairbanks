@@ -51,7 +51,11 @@ pub fn headings(page: &str) -> Vec<Heading<'_>> {
             }
             Event::End(TagEnd::Heading(_)) => {
                 if let Some((level, block, inner)) = open.take() {
-                    let inner = inner.unwrap_or(block.end..block.end);
+                    let mut inner = inner.unwrap_or(block.end..block.end);
+                    // The text of an escaped mark starts behind its backslash.
+                    if page[block.start..inner.start].ends_with('\\') {
+                        inner.start -= 1;
+                    }
                     let raw = &page[inner.clone()];
                     let start = inner.start + (raw.len() - raw.trim_start().len());
                     let text = raw.trim();
