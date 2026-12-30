@@ -45,27 +45,11 @@ pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where 
         )
       )
     )
-  op without(self, dir: RepoDir) → Snapshot = self.with(
-    TreeEdit { puts = {}, removes = each path ∈ sets.keys(self.files) where dir.holds(path) · path }
-  )
-    rule without_leaves_out_what_the_folder_holds_and_nothing_else must then (
-      ∀ path ∈ RepoPath
-      · (
-        lookup(result.files, path)
-        = (match dir.holds(path) | true → none | false → lookup(self.files, path))
-      )
-    )
-      via holds_by {
-        rules = {
-          Snapshot.with.with_writes_the_edit_and_nothing_else,
-          gives_way_in.is_in_the_folder_that_holds_each_removed_file
-        }
-      }
   pub op for_checks(self) → Result[Snapshot, ProjectError] = (
     match self.settings()
     | Result.err { @error } → Result.err { error }
     | Result.ok { @value } when value.checks_read_design → Result.ok { value = self }
-    | _ → Result.ok { value = self.without(design_top) }
+    | _ → Result.ok { value = self.with(TreeEdit { puts = {}, removes = design_files_of(self) }) }
   )
     rule a_check_finds_the_design_only_where_the_settings_let_it must then (
       match (self.settings(), result)
@@ -82,6 +66,12 @@ pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where 
       )
       | _ → true
     )
+      via holds_by {
+        rules = {
+          Snapshot.with.with_writes_the_edit_and_nothing_else,
+          RepoPath.lies_under.starts_as_what_it_lies_under_does
+        }
+      }
   pub op is_same_beside_shared(self, was: Snapshot) → bool = (
     (∀ path ∈ differing(was, self) · shared_folder.holds(path))
     ∧ was.with(shared_files_of(was, self)).tree = self.tree
@@ -187,10 +177,6 @@ fn gives_way_in(edit: TreeEdit, path: RepoPath) → bool = gives_way_to(
   sets.keys(edit.puts) ∪ edit.removes,
   path
 )
-  rule is_in_the_folder_that_holds_each_removed_file must when edit.puts = {} then (
-    ∀ dir ∈ RepoDir · (∀ removed ∈ edit.removes · dir.holds(removed)) ∧ result ⇒ dir.holds(path)
-  )
-    via holds_by { rules = { RepoDir.holds.holds_what_lies_under_what_it_holds } }
 fn put_back(held: map[RepoPath, BlobId], at: Snapshot, paths: set[RepoPath]) → map[
   RepoPath,
   BlobId
@@ -428,6 +414,9 @@ fn changed_whole(base: Snapshot, theirs: Snapshot) → TreeEdit = TreeEdit {
   removes = moved_files(base, theirs) ∖ sets.keys(theirs.files)
 }
 const design_top: RepoDir = RepoDir { steps = "design", depth = 1 }
+fn design_files_of(at: Snapshot) → set[RepoPath] = (
+  each path ∈ sets.keys(at.files) where design_top.holds(path) · path
+)
 fn shared_files_of(was: Snapshot, now: Snapshot) → TreeEdit = TreeEdit {
   puts = (
     each path ∈ sets.keys(now.files)
