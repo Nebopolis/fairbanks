@@ -111,7 +111,7 @@ pub enum CommitOrigin = upstream | here
 pub enum EditKind = instructions | technical_change | rewording
 
 pub enum ConflictMarker = ours | base | theirs | end
-  op mark(self) → text
+  pub op mark(self) → text
     | ours → "<<<<<<<"
     | base → "|||||||"
     | theirs → "======="

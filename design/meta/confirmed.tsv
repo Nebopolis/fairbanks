@@ -2284,8 +2284,6 @@
 
 3705996a	hbbf71wb:src/layout.rs	ResolvedPage	bf7c8a1d
 
-37eaxr2z	tr36305j:src/part.rs	Part::sized	1af51056
-
 37fskzra	8dwepmsg:src/resolve.rs	ResolvedRow::lags	a4f8f26a
 
 37p7tsps	tnxt17yg:src/engine.rs	InUse::derives_touch	8700d09f
@@ -3494,8 +3492,6 @@
 
 4ze495qk	fyqyefp0:src/who.rs	HostedModes	20e57537
 
-50bd8g6x	zhes04n6:src/message.rs	NewMessage::kept	77e032db
-
 50yfhpfs	ymc2c4be:src/plan.rs	TestPlan::reads_back	bfe38a25
 
 50yfhpfs	ymc2c4be:src/table.rs	TestId::of_cell	b72c1af9
@@ -3849,14 +3845,6 @@
 5rd3pdf3	zhes04n6:src/folder.rs	Folder::read_or_new	74c9ed69
 
 5rd3pdf3	zhes04n6:src/folder.rs	nearest_folder	2ca20a48
-
-5rf0hzej	tr36305j:src/part.rs	Cutting::group_piece::push_durable	e7e4c5a5
-
-5rf0hzej	tr36305j:src/part.rs	cover	92a2cc17
-
-5rf0hzej	tr36305j:src/part.rs	cover::walk	f16aebfa
-
-5rf0hzej	tr36305j:tests/cut.rs	joining_a_gap_with_an_empty_part_leaves_the_empty_part_out	cf0b2336
 
 5rhjpqmx	8jcq4knb:tests/crate.rs	a_module_map_places_a_node_in_a_top_level_module_of_a_crate_with_no_root_yet	3f3c0571
 
@@ -4907,6 +4895,8 @@
 70cn4rgs	kp9zvjnd:src/types.rs	Lifting::ty	ba8d564a
 
 70cnn4j8	tr36305j:src/part.rs	joined	08451854
+
+70cnn4j8	tr36305j:tests/cut.rs	joining_a_gap_with_an_empty_part_leaves_the_empty_part_out	cf0b2336
 
 70f3etat	x72v04bd:src/app/told.rs	Told	8324d80c
 
@@ -7922,10 +7912,6 @@ apgdmwr5	860n9f0w:src/checks.rs	tests::a_check_whose_processes_change_gets_on_an
 
 aprvkb0h	mcc138rk:src/plan.rs	tiles_of	4552e56e
 
-aqaaw03k	mcc138rk:src/tiles.rs	PlanTile::cut	21e04270
-
-aqaaw03k	mcc138rk:src/tiles.rs	cut	d64c44e8
-
 aqfatyyh	w79wcdya:src/trees.rs	Git::merge_base	16b23746
 
 aqnfy849	q5t6hh3c:src/ids.rs	<SessionName as FromStr>::from_str	73d4ea3e
@@ -8095,6 +8081,8 @@ azw0vd3j	w79wcdya:src/store.rs	Parents	9683322f
 azw0vd3j	w79wcdya:src/store.rs	Parents::all	fde01ccf
 
 b011vf4e	ymc2c4be:src/evidence.rs	accumulate_segments	1e2a0ac6
+
+b0dsdm62	tr36305j:src/part.rs	Part::cut	c12fd96b
 
 b0j959bf	fyqyefp0:src/who.rs	<OnRecord as ListedSession>::kind	3c8dbb2c
 
@@ -8720,8 +8708,6 @@ bvjf9st1	ymc2c4be:src/copy.rs	cargo_with	98cee2c1
 
 bvxeavd6	tnxt17yg:src/doc_lints.rs	RelaxedDocLints::in_dir	b43d9824
 
-bw43k0ac	tr36305j:src/part.rs	Part::cut	c12fd96b
-
 bw4qnjyd	ymc2c4be:src/plan.rs	TestPlan::stale_intents	ccbacc27
 
 bwr4vbv2	tr36305j:src/part.rs	joined	08451854
@@ -8741,6 +8727,8 @@ bwxhvy9k	hbbf71wb:src/doc_map.rs	SeedPlan	0efc20b8
 bx8p5dn1	ymc2c4be:src/plan.rs	TestPlan::projected_size	c9a0ec7e
 
 bxcb7gjw	fyqyefp0:src/ids.rs	EventId::next	d03ddeb7
+
+bxjc84bz	mcc138rk:src/tiles.rs	cut	d64c44e8
 
 bxkz0sty	tnxt17yg:src/engine.rs	InUse::with_check_env	957bec2c
 
@@ -9467,6 +9455,12 @@ d12zbcy6	mcc138rk:src/plan.rs	TaskGraph::ready_ids	6e795fbf
 d1g2qbd8	tnxt17yg:src/engine.rs	InUse::check	0ade25ba
 
 d1k409xa	fyqyefp0:src/who.rs	OnDisk::jobs	2fadc63e
+
+d1pdbh0t	tr36305j:src/part.rs	Cutting::group_piece::push_durable	e7e4c5a5
+
+d1pdbh0t	tr36305j:src/part.rs	cover	92a2cc17
+
+d1pdbh0t	tr36305j:src/part.rs	cover::walk	f16aebfa
 
 d1zkwqrf	mcc138rk:src/plan.rs	Planning	85e4bf6a
 
@@ -12192,6 +12186,8 @@ ghga69d2	jyb6kyhk:src/stage.rs	TreeKey::spell	0503c1e1
 
 ghmd4tb9	8dwepmsg:src/tie.rs	<Row as Word>::word	de92ccd4
 
+ghmd4tb9	8dwepmsg:src/tie.rs	Row	97f0e583
+
 ghmd4tb9	8dwepmsg:src/tie.rs	row_line_text	7a1a93c7
 
 ghmd4tb9	8dwepmsg:src/tie.rs	write_tie_key	f4b9cb5e
@@ -13475,6 +13471,22 @@ jrcbt9cc	hbbf71wb:src/markdown.rs	CodeFence	06f4da28
 jrcbt9cc	hbbf71wb:src/markdown.rs	extract_fences	9edf0ba8
 
 jrzvz6kb	2j0w16be:src/error.rs	Error::kind	852ba15d
+
+js8gj990	zhes04n6:src/message.rs	MessageHead	2ef9efa6
+
+js8gj990	zhes04n6:src/message.rs	NewMessage	d21992be
+
+js8gj990	zhes04n6:src/message.rs	NewMessage::cause	e1029cf4
+
+js8gj990	zhes04n6:src/message.rs	NewMessage::kept	77e032db
+
+js8gj990	zhes04n6:src/message.rs	NewMessage::new	5f5da92e
+
+js8gj990	zhes04n6:src/message.rs	NewMessage::of	6655ab1e
+
+js8gj990	zhes04n6:src/message.rs	NewMessage::of_view	c063a80c
+
+js8gj990	zhes04n6:src/message.rs	NewMessage::with_code	ec30e6d9
 
 jshhfgby	8jcq4knb:src/context.rs	CallerCandidate	90c224dc
 
@@ -14901,10 +14913,6 @@ mttcd424	8dwepmsg:src/follow.rs	is_same_code	2d20b099
 mva8t28x	w79wcdya:src/open.rs	Git::checkout	9f46a512
 
 mvabbcys	zt6b4zvv:src/tests.rs	a_persons_feed_prints_each_event_once_and_names_its_job	85023986
-
-mvg09x0j	8dwepmsg:src/tie.rs	Row	97f0e583
-
-mvg09x0j	8dwepmsg:src/tie.rs	row_line_text	7a1a93c7
 
 mvsgxzrr	tnxt17yg:src/error.rs	<LayerError as From<Unreadable>>::from	d4164197
 
@@ -16756,6 +16764,10 @@ qgts5x2d	8dwepmsg:src/ties/table.rs	TiesEdit::written_row	b6f62945
 
 qgts5x2d	8dwepmsg:tests/ties/merge.rs	edit_between_written_removed_nodes_within_and_restamp	c89977d3
 
+qhdskb0w	zhes04n6:src/message.rs	only_trailers	374d9521
+
+qhdskb0w	zhes04n6:src/message.rs	trailer_block	4417af58
+
 qhhgjxwp	zt6b4zvv:src/tests.rs	feed_refusals_preserve_trailing_guidance_and_omit_brief_pointer_when_unavailable	4ed873a3
 
 qhhgjxwp	zt6b4zvv:src/words.rs	push_tell	ba185b17
@@ -18350,6 +18362,18 @@ svvcjdwx	8gcqzn8f:src/job.rs	LandAsk::find	8fb4e730
 
 svvcjdwx	8gcqzn8f:src/job.rs	LandAsk::land	ac3013ed
 
+svxe936a	zhes04n6:src/message.rs	<CommitMessage as Format>::Fault	94d07830
+
+svxe936a	zhes04n6:src/message.rs	<CommitMessage as Format>::read	d1de8a71
+
+svxe936a	zhes04n6:src/message.rs	<CommitMessage as FromStr>::Err	1d2c09c2
+
+svxe936a	zhes04n6:src/message.rs	<CommitMessage as FromStr>::from_str	4c2c0f7f
+
+svxe936a	zhes04n6:src/message.rs	CommitMessage::parse	78dc82d8
+
+svxe936a	zhes04n6:src/message.rs	tests::only_the_trailing_paragraphs_hold_trailers	595afd86
+
 svyw5xnc	8gcqzn8f:src/owed.rs	Origin	bd7b9684
 
 sw2cxz25	fyqyefp0:src/views.rs	ReviewBrief	f98a3a1b
@@ -18901,6 +18925,8 @@ tsh6snsp	2j0w16be:src/host/edge/mod.rs	<Host as Service>::reviewed	d6e48e74
 tsh6snsp	2j0w16be:src/host/review.rs	Owner::open_reviewer	901d0739
 
 tsh6snsp	2j0w16be:src/host/review.rs	Owner::review	52749c31
+
+tsxk8n8y	mcc138rk:src/tiles.rs	PlanTile::cut	21e04270
 
 tt7f84j8	8gcqzn8f:src/stories/mod.rs	move_started_after_finish_resumes_cleanly_by_the_one_ended_flag	fe38f946
 
@@ -20951,6 +20977,8 @@ x3fca6jd	069ydpwm:src/reader/rust/slices.rs	remove_comment_spans	edfc4ae6
 x3fca6jd	069ydpwm:src/reader/rust/slices.rs	trim_trailing_newlines	9ef77ddf
 
 x3hwk9pc	w79wcdya:src/names.rs	RefName::branch	a4f5f350
+
+x44frnx5	zhes04n6:src/message.rs	values	121b6845
 
 x45x9rry	g2evpbnd:src/accepted.rs	crate_stub_state	d8b0e379
 
@@ -23904,8 +23932,6 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 3705996a	ea684010
 
-37eaxr2z	8adab190
-
 37fskzra	e1986b00
 
 37p7tsps	37096710
@@ -24296,8 +24322,6 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 
 4zsy06dg	e3ebb4de
 
-50bd8g6x	832465cd
-
 510gfyk5	8aa46250
 
 524vmqa7	74669e96
@@ -24439,8 +24463,6 @@ zzy1xdp0	mcc138rk:src/plan.rs	Plan::wake_moved	c1ad4f02
 5r4ej77a	2d81f2f9
 
 5rd3pdf3	bcbc831f
-
-5rf0hzej	274a9967
 
 5rpe70f3	56b9f0ce
 
@@ -25514,8 +25536,6 @@ apbwwkx1	91b57bb4
 
 aprvkb0h	28d3d156
 
-aqaaw03k	1d27df9e
-
 aqfatyyh	d435ad0f
 
 aqnfy849	6758c154
@@ -25793,8 +25813,6 @@ bvdezbvh	f5375b4a
 bvjf9st1	8a674687
 
 bvxeavd6	8a039781
-
-bw43k0ac	2d9060fa
 
 bwr4vbv2	d39ad339
 
@@ -27549,8 +27567,6 @@ mteh4xxz	4693f1b0
 mttcd424	85c6373c
 
 mva8t28x	9082f72e
-
-mvg09x0j	a0773daf
 
 mvsgxzrr	8b131661
 

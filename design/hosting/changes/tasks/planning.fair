@@ -1,8 +1,19 @@
 # fair
 use std.observed { observed }
 use std.sets
+use std.strings
 use language.base { NonNeg, RepoEntry }
-use hosting.layers { Direction, LayerInUse, Reads, Stage, StageKey, TaskWhy, Token, UnitKey }
+use hosting.layers {
+  Direction,
+  LayerInUse,
+  Reads,
+  Stage,
+  StageKey,
+  TaskWhy,
+  Token,
+  UnitKey,
+  unit_key_of
+}
 use hosting.layers.propagate {
   Inputs,
   LayerUnit,
@@ -15,7 +26,18 @@ use hosting.layers.propagate {
   units_of,
   upstream
 }
-use hosting.layers.tiles { Cut, Part, Tile }
+use hosting.layers.tiles {
+  Cut,
+  Part,
+  Shape,
+  Tile,
+  all_leaves,
+  each_leaf_has_a_tile,
+  keyed,
+  leaves_under,
+  no_leaf_has_two,
+  shape_of
+}
 
 section why_a_unit_is_stale
 
@@ -119,6 +141,10 @@ fn takes(now: list[UnitNow], d: Direction) → list[UnitKey]
   )
   | _, _ → []
 
+fn to_take(now: list[UnitNow], only: Direction?, d: Direction) → list[UnitKey] = (
+  match asks(only, d) | true → takes(now, d) | false → []
+)
+
 fn tile_tasks(
   p: Plan,
   tile: PlanTile,
@@ -127,61 +153,78 @@ fn tile_tasks(
   earlier_read: bool,
   out: list[Task]
 ) = (
-  stales(out, Direction.import)
-  = (
-    match asks(only, Direction.import) ∧ takes(now, Direction.import) ≠ []
-    | true → [takes(now, Direction.import)]
+  shares_taken(out) = shares_owed(p, tile.stage, now, only, earlier_read)
+  ∧ (∀ t ∈ out · fits_its_tile(t, tile, now))
+)
+fn shares_taken(tasks: list[Task]) → list[Share] = each t ∈ tasks · t.share()
+fn shares_owed(
+  p: Plan,
+  stage: PlanStage,
+  now: list[UnitNow],
+  only: Direction?,
+  earlier_read: bool
+) → list[Share] = (
+  (
+    match to_take(now, only, Direction.import)
+    | [] → []
+    | @units → [Share { direction = Direction.import, units }]
+  )
+  ++ (
+    each units ∈ shares_of(p, stage, to_take(now, only, Direction.carry), stage.facts.task_room, {})
+    · Share { direction = Direction.carry, units }
+  )
+  ++ (
+    match (
+      takes(now, Direction.import) ++ takes(now, Direction.carry) = []
+      ∧ earlier_read
+      ∧ asks(only, Direction.carry)
+    )
+    | true → [Share { direction = Direction.carry, units = [], follows = true }]
     | false → []
   )
-  ∧ carries_right(
-    p,
-    tile.stage,
-    match asks(only, Direction.carry) | true → takes(now, Direction.carry) | false → [],
-    stales(out, Direction.carry)
-  )
-  ∧ (
-    followers(out)
-    = (
-      match (
-        takes(now, Direction.import) ++ takes(now, Direction.carry) = []
-        ∧ earlier_read
-        ∧ asks(only, Direction.carry)
-      )
-      | true → [[]]
-      | false → []
-    )
-  )
-  ∧ (
-    ∀ t ∈ out
-    · (
-      t.tile = tile.key
-      ∧ (t.direction = Direction.carry ∨ (t.direction = Direction.import ∧ ¬ t.follows))
-      ∧ ¬ t.wide
-      ∧ t.batch = none
-      ∧ t.audit = none
-      ∧ t.forced = (each u ∈ now where u.forced ∧ u.key ∈ t.stale · u.key)
-      ∧ sets.set_of(t.why) = reasons(now, t)
-    )
-  )
-  ∧ (∀ t ∈ out where t.stale ≠ [] · t.fresh = (∀ u ∈ now where u.key ∈ t.stale · ¬ u.stands))
+)
+fn fits_its_tile(t: Task, tile: PlanTile, now: list[UnitNow]) = (
+  t.tile = tile.key
+  ∧ ¬ t.wide
+  ∧ t.batch = none
+  ∧ t.audit = none
+  ∧ t.forced = (each u ∈ now where u.forced ∧ u.key ∈ t.stale · u.key)
+  ∧ sets.set_of(t.why) = reasons(now, t.share())
+  ∧ (t.stale ≠ [] ⇒ t.fresh = (∀ u ∈ now where u.key ∈ t.stale · ¬ u.stands))
 )
 
-fn reasons(now: list[UnitNow], t: Task) → set[TaskWhy] = (
-  match (t.follows, t.direction)
+fn tasks_of_tile(
+  p: Plan,
+  tile: PlanTile,
+  now: list[UnitNow],
+  only: Direction?,
+  earlier_read: bool
+) → list[Task] = tasks_for(tile, now, shares_owed(p, tile.stage, now, only, earlier_read))
+  rule are_those_the_tile_owes must then tile_tasks(p, tile, now, only, earlier_read, result)
+    via holds_by { rules = { tasks_for.take_those_shares, tasks_for.are_right_for_their_tile } }
+fn tasks_for(tile: PlanTile, now: list[UnitNow], shares: list[Share]) → list[Task] = (
+  each share ∈ shares · task_for(tile, now, share)
+)
+  rule take_those_shares must then shares_taken(result) = shares
+  rule are_right_for_their_tile must then ∀ t ∈ result · fits_its_tile(t, tile, now)
+    via holds_by { rules = { task_for.is_right_for_its_tile } }
+fn task_for(tile: PlanTile, now: list[UnitNow], share: Share) → Task = Task {
+  tile = tile.key,
+  stale = share.units,
+  follows = share.follows,
+  direction = share.direction,
+  fresh = ∀ u ∈ now where share.units = [] ∨ u.key ∈ share.units · ¬ u.stands,
+  forced = each u ∈ now where u.forced ∧ u.key ∈ share.units · u.key,
+  why = sets.listed(reasons(now, share))
+}
+  rule is_right_for_its_tile must then fits_its_tile(result, tile, now)
+    via holds_by { rules = { sets.listed.lists_each_of_them } }
+
+fn reasons(now: list[UnitNow], share: Share) → set[TaskWhy] = (
+  match (share.follows, share.direction)
   | (true, _) → { TaskWhy.follows }
   | (false, Direction.import) → { TaskWhy.import }
-  | (false, _) → sets.union_all(each u ∈ sets.set_of(now) where u.key ∈ t.stale · why_stale(u))
-)
-
-fn stales(tasks: list[Task], d: Direction) → list[list[UnitKey]] = (
-  each t ∈ tasks where t.direction = d ∧ ¬ t.follows · t.stale
-)
-fn followers(tasks: list[Task]) → list[list[UnitKey]] = each t ∈ tasks where t.follows · t.stale
-
-fn carries_right(p: Plan, stage: PlanStage, units: list[UnitKey], out: list[list[UnitKey]]) = (
-  match units = []
-  | true → out = []
-  | false → shared_out(p, stage, units, stage.facts.task_room, {}, out)
+  | (false, _) → sets.union_all(each u ∈ sets.set_of(now) where u.key ∈ share.units · why_stale(u))
 )
 
 fn earlier_read(p: Plan, tile: PlanTile, earlier: list[Task]) = (
@@ -295,22 +338,70 @@ fn shared_out(
   out: list[list[UnitKey]]
 ) = (
   flatten(out) = units
-  ∧ (
-    ∀ share ∈ out
-    · (
-      share ≠ []
-      ∧ (has_room_for(room, load(p, stage, share)) ∨ length(share) = 1)
-      ∧ (length(share) = 1 ∨ ¬ (∃ u ∈ share · u ∈ alone))
-    )
-  )
-  ∧ (
-    ∀ pair ∈ zip(out, drop(out, 1))
-    · (
-      (∃ u ∈ pair.0 ++ take(pair.1, 1) · u ∈ alone)
-      ∨ ¬ has_room_for(room, load(p, stage, pair.0) + load(p, stage, take(pair.1, 1)))
-    )
-  )
+  ∧ (∀ share ∈ out · share ≠ [] ∧ fits_one_task(p, stage, room, alone, share))
+  ∧ each_is_full(p, stage, room, alone, out)
 )
+fn fits_one_task(
+  p: Plan,
+  stage: PlanStage,
+  room: NonNeg?,
+  alone: set[UnitKey],
+  share: list[UnitKey]
+) → bool = (
+  length(share) = 1 ∨ (has_room_for(room, load(p, stage, share)) ∧ ¬ (∃ u ∈ share · u ∈ alone))
+)
+fn each_is_full(
+  p: Plan,
+  stage: PlanStage,
+  room: NonNeg?,
+  alone: set[UnitKey],
+  shares: list[list[UnitKey]]
+) → bool
+  | _, _, _, _, [] → true
+  | _, _, _, _, [@share, ...@rest] → (
+    (∀ next ∈ take(rest, 1) · ¬ fits_one_task(p, stage, room, alone, share ++ take(next, 1)))
+    ∧ each_is_full(p, stage, room, alone, rest)
+  )
+
+fn shares_of(
+  p: Plan,
+  stage: PlanStage,
+  units: list[UnitKey],
+  room: NonNeg?,
+  alone: set[UnitKey]
+) → list[list[UnitKey]]
+  | _, _, [], _, _ → []
+  | _, _, [@one, ...@rest], _, _ → shares_from(p, stage, room, alone, [one], rest)
+  rule are_the_units_shared_out must then shared_out(p, stage, units, room, alone, result)
+    via holds_by {
+      rules = {
+        shares_from.hold_the_units_in_turn,
+        shares_from.fit_one_task_each,
+        shares_from.are_each_full
+      }
+    }
+fn shares_from(
+  p: Plan,
+  stage: PlanStage,
+  room: NonNeg?,
+  alone: set[UnitKey],
+  share: list[UnitKey],
+  left: list[UnitKey]
+) → list[list[UnitKey]]
+  | _, _, _, _, _, [] → [share]
+  | _, _, _, _, _, [@next, ...@rest] → (
+    match fits_one_task(p, stage, room, alone, share ++ [next])
+    | true → shares_from(p, stage, room, alone, share ++ [next], rest)
+    | false → [share] ++ shares_from(p, stage, room, alone, [next], rest)
+  )
+  rule hold_the_units_in_turn must then flatten(result) = share ++ left
+  rule fit_one_task_each must when share ≠ [] ∧ fits_one_task(p, stage, room, alone, share) then (
+    ∀ one ∈ result · one ≠ [] ∧ fits_one_task(p, stage, room, alone, one)
+  )
+  rule start_with_the_share_begun must when share ≠ [] then (
+    ∀ one ∈ take(result, 1) · take(one, 1) = take(share, 1)
+  )
+  rule are_each_full must when share ≠ [] then each_is_full(p, stage, room, alone, result)
 
 fn stands_alone(p: Plan, stage: PlanStage, tile_units: list[UnitKey], u: UnitKey) = (
   ∃ r ∈ read_of(p, { of_stage(stage, u) })
@@ -500,53 +591,270 @@ fn read_units(tiles: list[PlanTile], id: TaskId, tasks: PlanTasks) → set[Layer
 
 fn tiles_hold_the_work(works: Works, p: Plan) = (
   (∀ u ∈ units_of(works) · ∃ tile ∈ p.tiles · u ∈ tile_units(tile))
-  ∧ (∀ a, b ∈ p.tiles · tile_units(a) ∩ tile_units(b) ≠ {} ⇒ a = b)
-  ∧ (
-    ∀ a, b ∈ p.tiles
-    where a.stage.deliverable = b.stage.deliverable ∧ a.stage.rank < b.stage.rank
-    · sets.precedes(p.tiles, a, b)
-  )
+  ∧ (∀ u ∈ LayerUnit · ∀ a, b ∈ p.tiles · u ∈ tile_units(a) ∧ u ∈ tile_units(b) ⇒ a = b)
+  ∧ stand_in_layer_order(p.stages)
+)
+fn stand_in_layer_order(stages: list[PlanStage]) = (
+  ∀ a, b ∈ stages
+  where a.deliverable = b.deliverable ∧ a.rank < b.rank
+  · sets.precedes(stages, a, b)
 )
 
 fn tiles_are_cut(ask: PlanAsk, works: Works, p: Plan) = (
-  ∀ stage ∈ p.stages
-  · (
-    match tree_at(works, stage.key())
-    | none → true
-    | @tree → cut_as(
-      tree,
-      settled_on(ask, stage),
-      tree.sized(sizes(ask, works, stage)).cut(
-        match stage.facts.room | none → unbounded | @room → room,
-        each t ∈ settled_on(ask, stage) · t.tile
-      ),
-      each tile ∈ p.tiles where tile.stage = stage · tile
+  p.tiles = stage_after_stage(ask, works, each stage ∈ p.stages · stage.key())
+)
+
+fn tiles_cut(ask: PlanAsk, works: Works, order: list[StageKey]) → Result[
+  list[PlanTile],
+  ScheduleError
+] = (
+  match taken_key(ask, works)
+  | none → Result.ok { value = stage_after_stage(ask, works, order) }
+  | @key → Result.err { error = ScheduleError { fault = ScheduleFault.key_taken { key } } }
+)
+  rule fail_only_where_two_tiles_take_a_key must then (
+    match result
+    | Result.ok { etc } → (∀ key ∈ TileKey · ¬ two_tiles_take(ask, works, key))
+    | Result.err { @error } → (
+      match error.fault
+      | ScheduleFault.key_taken { @key } → two_tiles_take(ask, works, key)
+      | _ → false
     )
   )
+    via holds_by { rules = { taken_key.is_one_that_two_tiles_take } }
+  rule share_no_unit must then (
+    match result
+    | Result.ok { @value } → (
+      ∀ u ∈ LayerUnit
+      · (
+        ∀ a, b ∈ PlanTile
+        where a ∈ value ∧ b ∈ value
+        · u ∈ tile_units(a) ∧ u ∈ tile_units(b) ⇒ a = b
+      )
+    )
+    | Result.err { etc } → true
+  )
+    via holds_by { rules = { stage_after_stage.hold_a_unit_in_its_own_tile_alone } }
+  rule have_each_a_key_of_its_own must then (
+    match result
+    | Result.ok { @value } → (∀ a, b ∈ PlanTile where a ∈ value ∧ b ∈ value · a.key = b.key ⇒ a = b)
+    | Result.err { etc } → true
+  )
+    via holds_by {
+      rules = {
+        taken_key.is_one_that_two_tiles_take,
+        stage_after_stage.are_each_of_the_stage_their_key_names,
+        stage_tiles.have_a_key_that_names_the_stage
+      }
+    }
+
+fn taken_key(ask: PlanAsk, works: Works) → TileKey? = sets.one_of(
+  each key ∈ TileKey where two_tiles_take(ask, works, key) · key
 )
+  rule is_one_that_two_tiles_take must then (
+    match result
+    | none → (∀ key ∈ TileKey · ¬ two_tiles_take(ask, works, key))
+    | @key → two_tiles_take(ask, works, key)
+  )
+    via holds_by { rules = { sets.one_of.is_a_member_where_there_is_one } }
+
+fn stage_after_stage(ask: PlanAsk, works: Works, order: list[StageKey]) → list[PlanTile]
+  | _, _, [] → []
+  | _, _, [@key, ...@rest] → stage_tiles(ask, works, key) ++ stage_after_stage(ask, works, rest)
+  rule hold_each_unit_of_those_stages must when are_of_layers_in_use(works, ask) then (
+    ∀ u ∈ LayerUnit
+    where u ∈ units_of(works) ∧ u.stage ∈ order
+    · ∃ tile ∈ result · u ∈ tile_units(tile)
+  )
+    via holds_by { rules = { stage_tiles.hold_each_unit_of_the_stage } }
+  rule hold_a_unit_in_its_own_tile_alone must then (
+    ∀ u ∈ LayerUnit
+    · (
+      ∀ tile ∈ PlanTile
+      where tile ∈ result ∧ u ∈ tile_units(tile)
+      · tile_of_unit(ask, works, u) = tile
+    )
+  )
+    via holds_by { rules = { stage_tiles.hold_a_unit_in_its_own_tile_alone } }
+  rule are_each_of_the_stage_their_key_names must then (
+    ∀ tile ∈ result · tile ∈ stage_tiles(ask, works, tile.key.of)
+  )
+    via holds_by { rules = { stage_tiles.have_a_key_that_names_the_stage } }
+
+fn tile_of_unit(ask: PlanAsk, works: Works, u: LayerUnit) → PlanTile? = first(
+  each tile ∈ stage_tiles(ask, works, u.stage) where u ∈ tile_units(tile) · tile
+)
+  rule is_the_tile_of_its_stage_that_holds_it must then (
+    ∀ tile ∈ stage_tiles(ask, works, u.stage) where u ∈ tile_units(tile) · result = tile
+  )
+    via holds_by { rules = { stage_tiles.share_no_unit } }
+
+fn two_tiles_take(ask: PlanAsk, works: Works, key: TileKey) = (
+  ∃ a, b ∈ stage_tiles(ask, works, key.of) · a.key = key ∧ b.key = key ∧ a ≠ b
+)
+
+fn stage_tiles(ask: PlanAsk, works: Works, key: StageKey) → list[PlanTile] = (
+  match stage_in_use(ask.layers, key)
+  | @stage ∈ PlanStage → tiles_of_stage(ask, works, stage)
+  | _ → []
+)
+  rule have_a_key_that_names_the_stage must then ∀ tile ∈ result · tile.key.of = key
+    via holds_by {
+      rules = { stage_in_use.has_this_key, tiles_of_stage.have_a_key_that_names_the_stage }
+    }
+  rule hold_each_unit_of_the_stage must when (∃ l ∈ ask.layers · l.name() = key.layer) then (
+    ∀ u ∈ units_of(works) where u.stage = key · ∃ tile ∈ result · u ∈ tile_units(tile)
+  )
+    via holds_by {
+      rules = {
+        stage_in_use.has_this_key,
+        stage_in_use.is_there_where_its_layer_is_in_use,
+        stage_in_use.is_what_a_layer_in_use_says_of_it,
+        tiles_of_stage.hold_each_unit_of_the_stage
+      }
+    }
+  rule share_no_unit must then (
+    ∀ u ∈ LayerUnit · ∀ a, b ∈ result · u ∈ tile_units(a) ∧ u ∈ tile_units(b) ⇒ a = b
+  )
+    via holds_by { rules = { tiles_of_stage.share_no_unit } }
+  rule hold_a_unit_in_its_own_tile_alone must then (
+    ∀ u ∈ LayerUnit
+    · (
+      ∀ tile ∈ PlanTile
+      where tile ∈ result ∧ u ∈ tile_units(tile)
+      · tile_of_unit(ask, works, u) = tile
+    )
+  )
+    via holds_by {
+      rules = {
+        stage_in_use.has_this_key,
+        tiles_of_stage.hold_no_unit_of_another_stage,
+        tile_of_unit.is_the_tile_of_its_stage_that_holds_it
+      }
+    }
+
+fn tiles_of_stage(ask: PlanAsk, works: Works, stage: PlanStage) → list[PlanTile] = (
+  match tree_at(works, stage.key())
+  | none → []
+  | @tree → tiles_of_cuts(ask, stage, shape_of(tree), cut_now(ask, works, stage, tree))
+)
+  rule have_a_key_that_names_the_stage must then ∀ tile ∈ result · tile.key.of = stage.key()
+    via holds_by { rules = { tiles_of_cuts.have_a_key_that_names_the_stage } }
+  rule hold_no_unit_of_another_stage must then (
+    ∀ tile ∈ result · ∀ u ∈ tile_units(tile) · u.stage = stage.key()
+  )
+    via holds_by { rules = { tiles_of_cuts.hold_no_unit_of_another_stage } }
+  rule hold_each_unit_of_the_stage must then (
+    ∀ u ∈ units_of(works) where u.stage = stage.key() · ∃ tile ∈ result · u ∈ tile_units(tile)
+  )
+    via holds_by {
+      rules = {
+        hosting.layers.propagate.tree_at.gives_each_part_a_key_of_its_own,
+        hosting.layers.propagate.tree_at.has_each_unit_of_the_stage_at_a_leaf,
+        cut_now.gives_each_leaf_a_tile,
+        tiles_of_cuts.hold_the_unit_of_each_leaf
+      }
+    }
+  rule share_no_unit must then (
+    ∀ u ∈ LayerUnit · ∀ a, b ∈ result · u ∈ tile_units(a) ∧ u ∈ tile_units(b) ⇒ a = b
+  )
+    via holds_by {
+      rules = {
+        hosting.layers.propagate.tree_at.gives_each_part_a_key_of_its_own,
+        cut_now.gives_no_leaf_two,
+        tiles_of_cuts.share_no_unit
+      }
+    }
+
+fn cut_now(ask: PlanAsk, works: Works, stage: PlanStage, tree: Part) → list[Cut] = tree.sized(
+  sizes(ask, works, stage)
+).cut(
+  match stage.facts.room | none → unbounded | @room → room,
+  each t ∈ settled_on(ask, stage) · t.tile
+)
+  rule gives_each_leaf_a_tile must when keyed(shape_of(tree)) then each_leaf_has_a_tile(
+    shape_of(tree),
+    result
+  )
+    via holds_by { rules = { hosting.layers.tiles.Part.cut.each_leaf_has_a_tile_of_it } }
+  rule gives_no_leaf_two must when keyed(shape_of(tree)) then no_leaf_has_two(
+    shape_of(tree),
+    result
+  )
+    via holds_by { rules = { hosting.layers.tiles.Part.cut.no_leaf_has_two_of_them } }
 const unbounded: NonNeg = 18_446_744_073_709_551_615
 fn settled_on(ask: PlanAsk, stage: PlanStage) → list[SettledTile] = (
   each t ∈ ask.settled where t.stage = stage.key() · t
 )
 
-fn cut_as(tree: Part, settled: list[SettledTile], cuts: list[Cut], tiles: list[PlanTile]) = (
-  length(cuts) = length(tiles)
-  ∧ (
-    ∀ pair ∈ zip(cuts, tiles)
+fn tile_of_cut(ask: PlanAsk, stage: PlanStage, tree: Shape, cut: Cut) → PlanTile = PlanTile {
+  key = tile_key(stage.key(), keys_spelled(cut.into_parts().0.parts())),
+  stage,
+  parts = keys_spelled(cut.into_parts().0.parts()),
+  units = units_spelled(leaves_under(tree, cut.into_parts().0.parts())),
+  inherits = (
+    match cut.into_parts().1
+    | none → none
+    | @was → first(each t ∈ settled_on(ask, stage) where t.tile = was · t.key)
+  )
+}
+  rule holds_the_units_below_what_the_cut_names must then (
+    ∀ u ∈ LayerUnit
     · (
-      pair.0.into_parts().0.parts() = words_of(pair.1)
-      ∧ unit_words(pair.1) = tree.leaves(words_of(pair.1))
-      ∧ pair.1.key = tile_key(pair.1.stage.key(), pair.1.parts)
-      ∧ (
-        match pair.0.into_parts().1
-        | none → pair.1.inherits = none
-        | @was → (∃ t ∈ settled · t.tile = was ∧ pair.1.inherits = t.key)
+      u ∈ tile_units(result)
+      ⇔ (
+        u.stage = stage.key()
+        ∧ TreeKey.leaf { key = u.unit }.word() ∈ leaves_under(tree, cut.into_parts().0.parts())
       )
     )
   )
+    via holds_by { rules = { units_spelled.are_the_units_of_those_words } }
+
+fn tiles_of_cuts(ask: PlanAsk, stage: PlanStage, tree: Shape, cuts: list[Cut]) → list[PlanTile] = (
+  each cut ∈ cuts · tile_of_cut(ask, stage, tree, cut)
 )
-fn unit_words(tile: PlanTile) → list[text] = each u ∈ tile.units · TreeKey.leaf { key = u }.word()
-fn words_of(tile: PlanTile) → list[text] = each part ∈ tile.parts · part.word()
+  rule have_a_key_that_names_the_stage must then ∀ tile ∈ result · tile.key.of = stage.key()
+  rule hold_no_unit_of_another_stage must then (
+    ∀ tile ∈ result · ∀ u ∈ tile_units(tile) · u.stage = stage.key()
+  )
+  rule hold_the_unit_of_each_leaf must when each_leaf_has_a_tile(tree, cuts) then (
+    ∀ u ∈ LayerUnit
+    where u.stage = stage.key() ∧ TreeKey.leaf { key = u.unit }.word() ∈ all_leaves(tree)
+    · ∃ tile ∈ result · u ∈ tile_units(tile)
+  )
+    via holds_by { rules = { tile_of_cut.holds_the_units_below_what_the_cut_names } }
+  rule share_no_unit must when no_leaf_has_two(tree, cuts) then (
+    ∀ u ∈ LayerUnit · ∀ a, b ∈ result · u ∈ tile_units(a) ∧ u ∈ tile_units(b) ⇒ a = b
+  )
+    via holds_by { rules = { tile_of_cut.holds_the_units_below_what_the_cut_names } }
+
+fn words_of(parts: list[TreeKey]) → list[text] = each part ∈ parts · part.word()
+fn keys_spelled(words: list[text]) → list[TreeKey]
+  | [] → []
+  | [@word, ...@rest] → (
+    match key_spelled(word) | none → keys_spelled(rest) | @at → [at] ++ keys_spelled(rest)
+  )
+  rule are_the_keys_of_those_words must when (∀ word ∈ words · key_spelled(word) ≠ none) then (
+    words_of(result) = words
+  )
+    via holds_by { rules = { key_spelled.has_that_word } }
+fn key_spelled(word: text) → TreeKey? = sets.one_of(each at ∈ TreeKey where at.word() = word · at)
+  rule has_that_word must then (
+    match result | none → ¬ (∃ at ∈ TreeKey · at.word() = word) | @at → at.word() = word
+  )
+    via holds_by { rules = { sets.one_of.is_a_member_where_there_is_one } }
+
+fn units_spelled(words: list[text]) → list[UnitKey]
+  | [] → []
+  | [@word, ...@rest] → (
+    match unit_spelled(word) | none → units_spelled(rest) | @u → [u] ++ units_spelled(rest)
+  )
+  rule are_the_units_of_those_words must then (
+    ∀ u ∈ UnitKey · u ∈ result ⇔ TreeKey.leaf { key = u }.word() ∈ words
+  )
+fn unit_spelled(word: text) → UnitKey? = (
+  match strings.after_start(word, "unit ") | none → none | @raw → unit_key_of(raw)
+)
 
 fn sizes(ask: PlanAsk, works: Works, stage: PlanStage) → map[text, NonNeg] = (
   each word ∈ (each u ∈ units_of(works) where u.stage = stage.key() · leaf_word(u))
@@ -635,9 +943,13 @@ fn tile_planned(
   match wanted
   | true → tile_tasks(p, tile, now, only, after_read, out) ∧ (by_others ∨ after_read ∨ out = [])
   | false → (
-    tile_tasks(p, tile, [], only, after_read, out)
-    ∧ (out = [] ∨ takes(now, Direction.import) ++ takes(now, Direction.carry) = [])
+    match takes(now, Direction.import) ++ takes(now, Direction.carry) = []
+    | true → tile_tasks(p, tile, [], only, after_read, out)
+    | false → out = [] ∧ ¬ (after_read ∧ takes_what_is_asked(now, only))
   )
+)
+fn takes_what_is_asked(now: list[UnitNow], only: Direction?) = (
+  to_take(now, only, Direction.import) ++ to_take(now, only, Direction.carry) ≠ []
 )
 
 rule r_a_scoped_plan_takes_a_whole_tile_once_something_wants_it must then (
@@ -649,6 +961,9 @@ rule r_a_scoped_plan_takes_a_whole_tile_once_something_wants_it must then (
   ∧ tile_planned(small, a1.tile, false, false, [lagging], none, false, [])
   ∧ ¬ tile_planned(small, a1.tile, false, false, [lagging], none, true, [follower_a])
   ∧ tile_planned(small, a1.tile, false, false, [current], none, true, [follower_a])
+  ∧ ¬ tile_planned(small, a1.tile, false, false, [adopted_a], none, true, [])
+  ∧ tile_planned(small, a1.tile, false, false, [adopted_a], Direction.carry, true, [])
+  ∧ ¬ tile_planned(small, a1.tile, false, false, [adopted_a], Direction.carry, true, [follower_a])
 )
 
 fn plans_its_edits(ask: PlanAsk, works: Works, p: Plan, tasks: NewTasks) = (
@@ -688,25 +1003,24 @@ fn stage_in_use(layers: list[LayerInUse], key: StageKey) → PlanStage? = (
     | @s → (∃ l ∈ layers · s = PlanStage.of(Stage { deliverable = s.deliverable, layer = l }))
   )
 
-fn stages_in_use(ask: PlanAsk, works: Works) → list[PlanStage] = flatten(
-  each key ∈ sets.listed(stage_keys(works))
-  · match stage_in_use(ask.layers, key) | none → [] | @stage → [stage]
+fn stages_in_use(ask: PlanAsk, works: Works) → list[PlanStage] = (
+  each stage ∈ (each key ∈ stage_keys(works) · stage_in_use(ask.layers, key))
+  where stage ≠ none
+  by stage.rank
+  · stage
 )
   rule are_the_stages_of_the_works must when are_of_layers_in_use(works, ask) then (
     (each s ∈ sets.set_of(result) · s.key()) = stage_keys(works)
   )
     via holds_by {
-      rules = {
-        sets.listed.lists_each_of_them,
-        stage_in_use.has_this_key,
-        stage_in_use.is_there_where_its_layer_is_in_use
-      }
+      rules = { stage_in_use.has_this_key, stage_in_use.is_there_where_its_layer_is_in_use }
     }
   rule are_each_of_a_layer_in_use must then (
     ∀ s ∈ result
     · ∃ l ∈ ask.layers · s = PlanStage.of(Stage { deliverable = s.deliverable, layer = l })
   )
     via holds_by { rules = { stage_in_use.is_what_a_layer_in_use_says_of_it } }
+  rule are_in_layer_order must then stand_in_layer_order(result)
 
 fn units_read(works: Works) → map[LayerUnit, WorkUnit] = (
   each u ∈ units_of(works) · (u, unit_at(works, u))
@@ -784,7 +1098,7 @@ fn settles(p: Plan, last: list[SettledTile], out: list[SettledTile]) = (
 fn settled_from(tile: PlanTile, last: list[SettledTile], t: SettledTile) = (
   t.key = tile.key
   ∧ t.stage = tile.stage.key()
-  ∧ t.tile.parts() = words_of(tile)
+  ∧ t.tile.parts() = words_of(tile.parts)
   ∧ (∀ m ∈ t.measured · m.unit ∈ tile.units ∧ (kept_measure(last, m) ∨ measured_now(tile.stage, m)))
 )
 
@@ -813,7 +1127,7 @@ fn settled_tiles(p: Plan, last: list[SettledTile]) → list[SettledTile] = (
 fn settled_now(tile: PlanTile) → SettledTile = SettledTile {
   key = tile.key,
   stage = tile.stage.key(),
-  tile = Tile.under(Part.leaf(tile.key.word(), 0).root(), words_of(tile)),
+  tile = Tile.under(Part.leaf(tile.key.word(), 0).root(), words_of(tile.parts)),
   measured = []
 }
   rule is_settled_from_its_tile must then (

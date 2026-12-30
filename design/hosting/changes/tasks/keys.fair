@@ -58,6 +58,10 @@ fn batch_tile(stage: PlanStage, part: UnitKey) → PlanTile = PlanTile {
   inherits = none
 }
 
+fn key_is_free(tiles: list[PlanTile], tile: PlanTile) = (
+  ∀ had ∈ tiles · had.key = tile.key ⇒ had = tile
+)
+
 section what_a_plan_leaves_the_next
 
 pub opaque record SettledTile {

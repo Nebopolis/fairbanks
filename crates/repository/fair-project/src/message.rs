@@ -149,18 +149,26 @@ impl CommitMessage {
     /// The message `text` holds, as a commit of the job branch carries it.
     pub(crate) fn parse(text: impl Into<String>) -> CommitMessage {
         let text = text.into();
-        let split = text.rsplit_once("\n\n");
-        let block = trailer_block(&text);
-        let carried = match split {
-            Some((above, last)) if values(last, CODE).next().is_some() => above,
-            _ => text.as_str(),
-        };
-        let cause = values(trailer_block(carried), CAUSE)
-            .next()
-            .map(str::to_owned);
-        let ids = |key| values(block, key).filter_map(|id| id.parse::<CommitId>().ok());
+        // A paragraph that names a code was added below a message that a land carried. The last one added is this commit's own.
+        let (mut carried, mut blocks) = (text.as_str(), Vec::new());
+        while let Some((above, last)) = carried.rsplit_once("\n\n")
+            && values(last, CODE).next().is_some()
+        {
+            carried = above;
+            blocks.push(last);
+        }
+        blocks.push(trailer_block(carried));
+        let of = |key| blocks.iter().flat_map(move |block| values(block, key));
+        let ids = |key| of(key).filter_map(|id| id.parse::<CommitId>().ok());
+        let cause = of(CAUSE).next().map(str::to_owned);
         // A message of one paragraph answers too, as a one-line commit message can.
-        let answers = values(split.map_or(text.as_str(), |_| block), ANSWER)
+        let alone = if carried.contains("\n\n") {
+            ""
+        } else {
+            carried
+        };
+        let answers = values(alone, ANSWER)
+            .chain(of(ANSWER))
             .map(|value| value.trim().to_owned())
             .collect();
         let (code, landed, design) = (
@@ -243,7 +251,7 @@ impl CommitMessage {
         !self.answers.is_empty()
     }
 
-    /// The code commits its `Fair-Code` trailers name.
+    /// The code commits its `Fair-Code` trailers name, its own before those of a message it carries.
     pub(crate) fn code(&self) -> &[CodeCommit] {
         &self.code
     }
@@ -435,12 +443,13 @@ impl<R> Cause<R> {
 /// A commit message's trailers, as git holds them and this crate reads them.
 #[cfg(test)]
 mod tests {
+    use std::slice;
     use std::str::FromStr;
 
     use fair_base::{CommitId, Separated};
 
     use super::{CommitText, NewMessage};
-    use crate::{Cause, CommitMessage, EventAnswer};
+    use crate::{Cause, CodeCommit, CommitMessage, EventAnswer};
 
     fn ids(values: &[&str]) -> Separated<CommitId, ' '> {
         values
@@ -508,17 +517,31 @@ mod tests {
         );
         assert_eq!(answered.answers::<Event>(), [lift()]);
 
-        // A design commit holds its cause above the paragraph that names its code.
-        let carried = NewMessage::new("Carry c1")
-            .cause(&Cause::reason(Why::Run))
-            .text();
-        let code = "c".repeat(40);
-        let landed = "d".repeat(40);
-        let design = CommitMessage::parse(format!(
-            "{carried}\n\nFair-Code: {code}\nFair-Landed: {landed}"
-        ));
-        assert_eq!(design.cause::<Why>(), Some(Cause::reason(Why::Run)));
-        assert_eq!(design.subject().as_str(), "Carry c1");
+        // A design commit tells what the message it carries did, and names its code.
+        let code: CodeCommit = "c".repeat(40).parse().unwrap();
+        let landed: CodeCommit = "d".repeat(40).parse().unwrap();
+        for carried in [
+            NewMessage::new("Carry c1")
+                .cause(&Cause::reason(Why::Run))
+                .text(),
+            "Subject\n\nProse.\nFair-Cause: why\nFair-Answer: e1 lift it".to_owned(),
+            "Fair-Answer: e1 lift it".to_owned(),
+        ] {
+            let carried = CommitMessage::parse(carried);
+            let written = NewMessage::kept(&carried).with_code(&code, Some(&landed));
+            let design = CommitMessage::parse(written.text());
+            assert_eq!(design.subject(), carried.subject());
+            assert_eq!(design.cause::<Why>(), carried.cause::<Why>());
+            assert_eq!(design.answers::<Event>(), carried.answers::<Event>());
+            assert_eq!(design.code(), slice::from_ref(&code));
+            assert_eq!(design.landed(), slice::from_ref(&landed));
+
+            // Carried again, it stands at the later code.
+            let again = NewMessage::kept(&design).with_code(&landed, None);
+            let again = CommitMessage::parse(again.text());
+            assert_eq!(again.code(), [landed.clone(), code.clone()]);
+            assert_eq!(again.cause::<Why>(), carried.cause::<Why>());
+        }
 
         // A subject is no trailer paragraph, though it alone can answer; a word that names no event gives no answer.
         assert_eq!(

@@ -66,6 +66,24 @@ fn holds_leaf(tree: UnitTree, key: UnitKey) → bool
   | UnitTree.part { @within, etc }, _ → (∃ one ∈ within · holds_leaf(one, key))
   | UnitTree.group { @within }, _ → (∃ one ∈ within · holds_leaf(one, key))
 
+fn units_stated(tree: UnitTree) → list[UnitKey]
+  | UnitTree.unit { @key } → [key]
+  | UnitTree.part { @within, etc } → flatten(each one ∈ within · units_stated(one))
+  | UnitTree.group { @within } → flatten(each one ∈ within · units_stated(one))
+fn parts_stated(tree: UnitTree) → list[UnitKey]
+  | UnitTree.unit { etc } → []
+  | UnitTree.part { @key, @within } → [key] ++ flatten(each one ∈ within · parts_stated(one))
+  | UnitTree.group { @within } → flatten(each one ∈ within · parts_stated(one))
+
+fn stated_twice(units: Units) → UnitKey? = (
+  match repeated(flatten(each top ∈ units.tree · units_stated(top)))
+  | none → repeated(flatten(each top ∈ units.tree · parts_stated(top)))
+  | @key → key
+)
+fn repeated(keys: list[UnitKey]) → UnitKey? = first(
+  each key ∈ keys where (count other ∈ keys · other = key) > 1 · key
+)
+
 section one_path_rule
 
 pub enum PathScope = of_deliverable | of_units | of_granted

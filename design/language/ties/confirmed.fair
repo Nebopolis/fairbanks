@@ -150,9 +150,17 @@ rule r_the_confirmed_header_says_the_version must then (
   | @v → confirmed_header = "# fair-confirmed " ++ strings.decimal(v)
 )
 
-fn confirmed_line(subject: ConfirmedOf, hash: ShortHash) → text = tables.line_of(
+fn confirmed_line(subject: ConfirmedOf, hash: ShortHash) → OneLine = tables.line_of(
   confirmed_cells(subject, hash)
 )
+  via holds_by {
+    rules = {
+      tables.line_of.is_one_line,
+      tables.line_of.cuts_back_into_its_cells,
+      confirmed_cells.are_cells,
+      confirmed_cells.each_row_has_its_own
+    }
+  }
   rule each_row_has_its_own must then (
     ∀ other ∈ ConfirmedOf
     · ∀ more ∈ ShortHash · confirmed_line(other, more) = result ⇒ other = subject ∧ more = hash
@@ -197,7 +205,7 @@ fn file_cell(file: FileAt) → text = strings.joined(file.deliverable, ":", file
   rule each_file_has_its_own must then ∀ other ∈ FileAt · file_cell(other) = result ⇒ other = file
     via holds_by { rules = { strings.joined.is_its_parts_in_a_row, is_node_key.has_eight_letters } }
 
-fn confirmed_lines(table: ConfirmedTable) → list[text] = (
+fn confirmed_lines(table: ConfirmedTable) → list[OneLine] = (
   in_text_order(lines_where(table.rows, true)) ++ in_text_order(lines_where(table.rows, false))
 )
   rule are_its_rows must then are_rows_of(sets.set_of(result), table.rows)
@@ -212,7 +220,7 @@ fn are_rows_of(lines: set[text], rows: Confirmed) → bool = (
   )
     via holds_by { rules = { confirmed_line.each_row_has_its_own } }
 
-fn lines_where(rows: Confirmed, of_items: bool) → set[text] = (
+fn lines_where(rows: Confirmed, of_items: bool) → set[OneLine] = (
   each row ∈ sets.entries(rows) where (row.0 is tied_item) = of_items · confirmed_line(row.0, row.1)
 )
   rule are_those_rows must then (

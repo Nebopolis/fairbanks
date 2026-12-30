@@ -230,15 +230,18 @@ fn made_by_land(layout: Layout, commit: ReadCommit, onto: Laid) → Laid ∈ Lai
   | Layout.native → self.code.id = commit.id ∧ self.design.id = commit.id
   | Layout.tooled { etc } → (
     parent_of(self.design.id) = onto.design.id
-    ∧ message_of(self.design.id).cause = message_of(commit.id).cause
-    ∧ message_of(self.design.id).code = self.code
+    ∧ message_of(self.design.id).told().cause = message_of(commit.id).told().cause
+    ∧ message_of(self.design.id).told().code = self.code
     ∧ files_of(laid_view(self).id) = files_of(commit.id)
     ∧ (
       match self.code = onto.code
-      | true → message_of(self.design.id).landed = []
+      | true → message_of(self.design.id).told().landed = message_of(commit.id).told().landed
       | false → (
         parent_of(self.code.id) = onto.code.id
-        ∧ message_of(self.design.id).landed = [self.code.id]
+        ∧ (
+          message_of(self.design.id).told().landed
+          = [self.code.id] ++ message_of(commit.id).told().landed
+        )
         ∧ ¬ message_of(self.code.id).host_made()
       )
     )
@@ -264,11 +267,16 @@ fn made_by_land(layout: Layout, commit: ReadCommit, onto: Laid) → Laid ∈ Lai
       code_of_a_land.holds_the_files,
       design_of_a_land.goes_on_from_the_design,
       design_of_a_land.says_what_landed,
-      design_of_a_land.holds_the_files
+      design_of_a_land.holds_the_files,
+      written.a_carried_one_tells_what_its_message_did_and_its_code
     }
   }
 fn code_of_a_land(commit: ReadCommit, onto: Laid) → CodeCommit = ProjectCommit {
-  id = commit_with(tree_at(commit.id), [onto.code.id], CommitMessage { ...parse(""), cause = none })
+  id = commit_with(
+    tree_at(commit.id),
+    [onto.code.id],
+    written(NewMessage.worded { subject = "Update" })
+  )
 }
   rule goes_on_from_the_code must then parent_of(result.id) = onto.code.id
     via holds_by { rules = { commit_with.goes_on_from_the_first } }
@@ -285,16 +293,17 @@ fn design_of_a_land(commit: ReadCommit, onto: Laid) → DesignCommit = ProjectCo
     via holds_by { rules = { commit_with.has_the_message } }
   rule holds_the_files must then files_of(result.id) = files_of(commit.id)
     via holds_by { rules = { commit_with.holds_the_tree } }
-fn said_of_a_land(commit: ReadCommit, onto: Laid) → CommitMessage = CommitMessage {
-  ...parse(""),
-  cause = message_of(commit.id).cause,
-  code = code_of_a_land(commit, onto),
-  landed = (
-    match code_of_a_land(commit, onto) = onto.code
-    | true → []
-    | false → [code_of_a_land(commit, onto).id]
-  )
-}
+fn said_of_a_land(commit: ReadCommit, onto: Laid) → CommitMessage = written(
+  NewMessage.carried {
+    message = message_of(commit.id),
+    code = NamedCode {
+      code = code_of_a_land(commit, onto),
+      landed = (
+        match code_of_a_land(commit, onto) | @code when code = onto.code → none | @code → code
+      )
+    }
+  }
+)
 rule r_a_restart_with_no_record_stands_where_a_tooled_land_ended must then (
   ∀ layout ∈ Layout
   · (

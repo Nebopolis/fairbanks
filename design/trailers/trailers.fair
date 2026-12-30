@@ -1,0 +1,166 @@
+# fair
+use std.observed { outside }
+use std.strings
+
+section what_a_trailer_is
+
+const key_letters: text = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-"
+fn is_key(t: text) → bool = t ≠ "" ∧ strings.made_of(t, key_letters)
+  rule holds_no_colon must when result then ¬ strings.contains(t, ":")
+    via holds_by { rules = { strings.made_of.a_mark_of_none_is_not_in_it } }
+  rule is_of_one_line must when result then ¬ strings.contains(t, "\n")
+    via holds_by { rules = { strings.made_of.a_mark_of_none_is_not_in_it } }
+pub record trailer { key: text, value: text }
+pub type spelled = trailer where is_key(self.key) ∧ ¬ strings.contains(self.value, "\n")
+fn written(one: spelled) → text = strings.joined(one.key, ":", " " ++ one.value)
+  rule reads_back must then trailer_in(result) = one
+    via holds_by { rules = { strings.joined.cuts_back, is_key.holds_no_colon } }
+  rule is_one_line must then result ≠ "" ∧ ¬ strings.contains(result, "\n")
+    via holds_by {
+      rules = {
+        strings.joined.holds_no_letter_its_parts_do_not,
+        strings.joined.is_its_parts_in_a_row,
+        is_key.is_of_one_line
+      }
+    }
+fn trailer_in(line: text) → trailer? = (
+  match split_once(line, ":")
+  | (@key, @rest) when (
+    is_key(key) ∧ starts_with(rest, " ") ∧ ¬ strings.contains(rest, "\n")
+  ) → trailer { key, value = strings.tail(rest, length(rest) - 1) }
+  | _ → none
+)
+  rule is_none_of_a_blank_line must when line = "" then result = none
+  rule starts_the_line_with_its_key must when result ≠ none then (
+    ∀ start ∈ text · starts_with(result.key, start) ⇒ starts_with(line, start)
+  )
+
+section paragraphs_from_the_last_one_up
+
+pub fn lines_of(t: text) → list[text] = strings.cut_at(t, "\n")
+pub fn paragraphs_up(t: text) → list[list[text]] = read_up(lines_of(t), "", [], [])
+  rule has_one_at_least must then result ≠ []
+    via holds_by { rules = { read_up.has_one_at_least } }
+  rule holds_only_its_lines must then ∀ paragraph ∈ result · ∀ line ∈ paragraph · line ∈ lines_of(t)
+    via holds_by { rules = { read_up.holds_only_what_is_read } }
+fn read_up[T](all: list[T], mark: T, open: list[T], read: list[list[T]]) → list[list[T]]
+  | [], _, _, _ → [open] ++ read
+  | [@one, ...@rest], _, _, _ when one = mark → read_up(rest, mark, [], [open] ++ read)
+  | [@one, ...@rest], _, _, _ → read_up(rest, mark, open ++ [one], read)
+  rule has_one_at_least must then result ≠ []
+  rule goes_on_below_a_mark must then (
+    ∀ below ∈ list[T]
+    · read_up(all ++ [mark] ++ below, mark, open, read) = read_up(below, mark, [], result)
+  )
+  rule is_one_more_where_no_mark_is must when mark ∉ all then result = [open ++ all] ++ read
+  rule holds_only_what_is_read must then (
+    ∀ part ∈ result · part ∈ read ∨ (∀ one ∈ part · one ∈ open ∨ one ∈ all)
+  )
+
+section trailers_at_the_end_of_a_text
+
+pub fn trailers_in(paragraph: list[text]) → list[trailer]
+  | [] → []
+  | [@line, ...@rest] → (
+    match trailer_in(line) | none → trailers_in(rest) | @one → [one] ++ trailers_in(rest)
+  )
+  rule stand_each_in_a_line must then ∀ one ∈ result · ∃ line ∈ paragraph · trailer_in(line) = one
+    via holds_by { rules = { trailer_in.is_none_of_a_blank_line } }
+fn is_all_trailers(paragraph: list[text]) → bool = ∀ line ∈ paragraph · trailer_in(line) ≠ none
+pub fn trailers_alone(last_first: list[list[text]]) → list[trailer]
+  | [@last, ...@above] when above ≠ [] ∧ is_all_trailers(last) → (
+    trailers_alone(above) ++ trailers_in(last)
+  )
+  | _ → []
+  rule stand_each_in_a_paragraph must then (
+    ∀ one ∈ result · ∃ paragraph ∈ last_first · one ∈ trailers_in(paragraph)
+  )
+pub fn read_trailers(last_first: list[list[text]]) → list[trailer]
+  | [@last, ...@above] when above ≠ [] ∧ ¬ is_all_trailers(last) → trailers_in(last)
+  | _ → trailers_alone(last_first)
+  rule stand_each_in_a_paragraph must then (
+    ∀ one ∈ result · ∃ paragraph ∈ last_first · one ∈ trailers_in(paragraph)
+  )
+    via holds_by { rules = { trailers_alone.stand_each_in_a_paragraph } }
+
+section trailers_set_below_a_text
+
+fn lines_for(each_one: list[spelled]) → list[text]
+  | [] → []
+  | [@one, ...@rest] → [written(one)] ++ lines_for(rest)
+  rule read_back must then trailers_in(result) = each_one
+    via holds_by { rules = { written.reads_back } }
+  rule are_a_paragraph_of_trailers must then (
+    ∀ line ∈ result · line ≠ "" ∧ ¬ strings.contains(line, "\n") ∧ trailer_in(line) ≠ none
+  )
+    via holds_by { rules = { written.reads_back, written.is_one_line } }
+pub fn with_trailers(t: text, below: list[spelled]) → text = (
+  match below | [] → t | _ → with_below(t, paragraph_of(lines_for(below)))
+)
+  rule adds_nothing_where_there_are_none must when below = [] then result = t
+  rule adds_a_paragraph_of_them_below must when below ≠ [] then (
+    paragraphs_up(result) = [lines_for(below)] ++ paragraphs_up(t)
+    ∧ trailers_in(lines_for(below)) = below
+  )
+    via holds_by {
+      rules = {
+        with_below.has_a_paragraph_below_read_first,
+        paragraph_of.is_made_of_these_lines,
+        lines_for.read_back,
+        lines_for.are_a_paragraph_of_trailers
+      }
+    }
+  rule reads_back_below_those_the_text_ends_in must when below ≠ [] then (
+    read_trailers(paragraphs_up(result)) = trailers_alone(paragraphs_up(t)) ++ below
+  )
+    via holds_by {
+      rules = {
+        with_below.has_a_paragraph_below_read_first,
+        paragraph_of.is_made_of_these_lines,
+        lines_for.read_back,
+        lines_for.are_a_paragraph_of_trailers,
+        paragraphs_up.has_one_at_least
+      }
+    }
+fn paragraph_of(lines: list[text]) → text = strings.listing(lines, "\n")
+  rule is_made_of_these_lines must when (
+    lines ≠ [] ∧ (∀ line ∈ lines · ¬ strings.contains(line, "\n"))
+  ) then lines_of(result) = lines
+    via holds_by { rules = { strings.listing.cuts_back_into_its_parts } }
+fn with_below(t: text, more: text) → text = strings.joined(strings.joined(t, "\n", ""), "\n", more)
+  rule is_all_its_lines_with_a_blank_one_between must then (
+    lines_of(result) = lines_of(t) ++ [""] ++ lines_of(more)
+  )
+    via holds_by {
+      rules = {
+        strings.joined.cuts_as_its_parts_do,
+        strings.cut_at.is_all_of_it_where_there_is_no_mark
+      }
+    }
+  rule goes_on_below_a_blank_line must then (
+    paragraphs_up(result) = read_up(lines_of(more), "", [], paragraphs_up(t))
+  )
+    via holds_by {
+      rules = {
+        strings.joined.cuts_as_its_parts_do,
+        strings.cut_at.is_all_of_it_where_there_is_no_mark,
+        read_up.goes_on_below_a_mark
+      }
+    }
+  rule has_a_paragraph_below_read_first must when "" ∉ lines_of(more) then (
+    paragraphs_up(with_below(t, more)) = [lines_of(more)] ++ paragraphs_up(t)
+  )
+    via holds_by {
+      rules = { with_below.goes_on_below_a_blank_line, read_up.is_one_more_where_no_mark_is }
+    }
+
+section words_above_the_trailers
+
+pub fn words(subject: text, paragraphs: list[text]) → text
+  | @subject, [] → subject
+  | @subject, [@one, ...@rest] → words(with_below(subject, one), rest)
+  rule holds_the_lines_of_its_parts must then (
+    ∀ line ∈ lines_of(result)
+    · line = "" ∨ line ∈ lines_of(subject) ∨ (∃ one ∈ paragraphs · line ∈ lines_of(one))
+  )
+    via holds_by { rules = { with_below.is_all_its_lines_with_a_blank_one_between } }

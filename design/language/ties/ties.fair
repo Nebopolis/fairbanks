@@ -3,7 +3,7 @@ via deliver.code { path = "../crates/code/fair-ties", adopted = true, lang = rus
 use std.cost
 use std.sets
 
-use language.base { Cell, InDeliverable, NodeKey, RepoDir, RepoPath, RowKey }
+use language.base { Cell, InDeliverable, NodeKey, RepoDir, RepoPath, RowKey, ConflictMarker }
 use language.base { ShortHash, Word, is_plain_steps }
 
 use language.looks { Look }
@@ -219,10 +219,14 @@ fn pair_at[K, V](pairs: OneForEachKey[K, V], key: K) → (K, V)? = the pair ∈ 
     match result | none → ¬ (∃ pair ∈ pairs · pair.0 = key) | @pair → pair ∈ pairs ∧ pair.0 = key
   )
 
-fn laid(under: Rows, top: Rows, keys: set[TieKey]) → Rows = (
+fn laid[K, V](under: map[K, V], top: map[K, V], keys: set[K]) → map[K, V] = (
   each key ∈ sets.keys(under) ∪ keys
   · (key, match key ∈ keys | true → lookup(top, key) | false → lookup(under, key))
 )
+  rule leaves_the_rows_of_other_keys_as_they_lie must then (
+    (each row ∈ sets.entries(result) where row.0 ∉ keys · row)
+    = (each row ∈ sets.entries(under) where row.0 ∉ keys · row)
+  )
   rule is_what_lies_under_where_the_two_agree_on_the_keys must when (
     ∀ key ∈ keys · lookup(under, key) = lookup(top, key)
   ) then result = under
@@ -246,6 +250,8 @@ pub opaque record TiesTable { entries: Rows, unread: list[UnreadRow] }
     op of_node = links_of(this.entries, input)
     op pages_of = pages_in(sets.keys(this.entries), input)
   pub op read(raw: text) → Result[TiesTable, Unresolved] = table_read(raw)
+    rule refuses_a_text_between_markers must when ConflictMarker.held_in(raw) then result is err
+      via holds_by { rules = { table_read.refuses_a_text_between_markers } }
   pub op print(self) → text = table_text(self)
   pub op whole(self) → Result[TiesTable, Unresolved] = (
     match self.unread

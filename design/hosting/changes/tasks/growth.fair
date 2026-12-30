@@ -410,11 +410,7 @@ fn adds_what_was_asked(p: Plan, now: Plan, growth: Growth, was: NewTasks, tasks:
   (
     ∀ tile ∈ drop(now.tiles, length(p.tiles))
     · (
-      tile.units ≠ []
-      ∧ tile_units(tile) ⊆ growth.born
-      ∧ tile.parts = (each u ∈ tile.units · TreeKey.leaf { key = u })
-      ∧ tile.key = tile_key(tile.stage.key(), tile.parts)
-      ∧ tile.inherits = none
+      is_cut_for_the_born(growth, tile)
       ∧ (∀ other ∈ now.tiles · tile_units(other) ∩ tile_units(tile) ≠ {} ⇒ other = tile)
     )
   )
@@ -432,6 +428,14 @@ fn adds_what_was_asked(p: Plan, now: Plan, growth: Growth, was: NewTasks, tasks:
     where n.slot = TaskSlot.waiting
     · ∀ u ∈ stale_of(tasks, n.id) · u ∈ stale_of(was, n.id) ∨ asked_for(p, now, growth, n.tile, u)
   )
+)
+
+fn is_cut_for_the_born(growth: Growth, tile: PlanTile) = (
+  tile.units ≠ []
+  ∧ tile_units(tile) ⊆ growth.born
+  ∧ tile.parts = (each u ∈ tile.units · TreeKey.leaf { key = u })
+  ∧ tile.key = tile_key(tile.stage.key(), tile.parts)
+  ∧ tile.inherits = none
 )
 
 fn a_lone_wake_joins(now: Plan, growth: Growth, was: NewTasks, tasks: NewTasks) = (

@@ -25,7 +25,7 @@ fn tiles(cuts: list[Cut]) → list[Tile] = each c ∈ cuts · c.tile
 fn shape(cuts: list[Cut]) → list[(list[Key], Tile?)] = each c ∈ cuts · (c.tile.held, c.goes_on)
 
 fn holds_all(tree: Part, room: NonNeg, out: list[Tile]) = (
-  flatten(each t ∈ out · tree.leaves(t.held)) = all_leaves(tree)
+  flatten(each t ∈ out · tree.leaves(t.held)) = all_leaves(tree.shape)
   ∧ (∀ t ∈ out · weight(tree, t.held) ≤ room ∨ length(tree.leaves(t.held)) = 1)
 )
 
