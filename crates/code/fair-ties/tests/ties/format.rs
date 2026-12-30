@@ -139,6 +139,31 @@ fn table_round_trip_canonical_key_order_and_code_at_order() -> Check {
 }
 
 #[test]
+fn a_table_reads_back_as_it_was_whatever_order_and_names_its_lines_have() -> Check {
+    let above = host("aaaaaaa1", "carries", "src/a.rs", "x");
+    let stated = host("aaaaaaa2", "carries", "src/b.rs", "y");
+    let repeated = line("aaaaaaa2", "carries", "src/b.rs", "y", "worker");
+    let spaced = host("aaaaaaa3", "carries", "src/c.rs ", "z");
+    let lines = [
+        stated.clone(),
+        above.clone(),
+        repeated.clone(),
+        spaced.clone(),
+    ];
+
+    let read = table_of(&lines)?;
+    assert_eq!(
+        render(&read),
+        table_text_of(&[above, stated, repeated, spaced])
+    );
+    assert_eq!(
+        TiesTable::read_bytes(render(&read).as_bytes()).ok(),
+        Some(read)
+    );
+    Ok(())
+}
+
+#[test]
 fn unread_and_repeated_rows_stay_anchored_and_report_exact_lines() -> Check {
     let first = host("aaaaaaa1", "carries", "src/a.rs", "x");
     let second = host("aaaaaaa2", "carries", "src/b.rs", "y");

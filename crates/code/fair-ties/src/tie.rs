@@ -840,8 +840,14 @@ fn row_target(role: TieRole, text: &str) -> Result<Option<(NodeKey, Option<Place
 }
 
 fn parse_row(text: &str, line: NonZeroU32) -> Result<Row, RowFault> {
-    let cells: Vec<&str> = text.split('\t').map(str::trim).collect();
-    let &[node, target, item, role, ref rest @ ..] = cells.as_slice() else {
+    let cells: Vec<&str> = text.split('\t').collect();
+    // A file's name may end in a space, so the target is read as it stands.
+    let &[node, target, ref rest @ ..] = cells.as_slice() else {
+        return Err(RowFault::Cells);
+    };
+    let node = node.trim();
+    let rest: Vec<&str> = rest.iter().map(|cell| cell.trim()).collect();
+    let &[item, role, ref rest @ ..] = rest.as_slice() else {
         return Err(RowFault::Cells);
     };
     if rest.len() > 3 {
@@ -903,8 +909,10 @@ pub(crate) fn parse_ties(raw: &str) -> Result<TiesTable, Unresolved> {
         };
         match parse_row(text, line) {
             Ok(row) => match entries.entry(row.tie.key()) {
-                btree_map::Entry::Occupied(_) => {
-                    unread.push(unread_row(RowFault::Repeated, last.clone()));
+                btree_map::Entry::Occupied(held) => {
+                    // Printed above the row it repeats, it would be the one that reads.
+                    let below = last.clone().max(Some(held.key().clone()));
+                    unread.push(unread_row(RowFault::Repeated, below));
                 }
                 btree_map::Entry::Vacant(free) => {
                     last = Some(free.key().clone());
