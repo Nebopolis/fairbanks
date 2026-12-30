@@ -107,7 +107,16 @@ fn covered(r: Reading, scope: Scope, reach: LiftReach) → set[ItemKey] = (
 )
 
 fn plan(r: Reading, scope: Scope, reach: LiftReach) → set[ItemKey] = (
-  covered(r, scope, reach) ∖ sets.keys(r.tied)
+  each key ∈ covered(r, scope, reach) ∖ sets.keys(r.tied) where is_of_a_read_package(r, key) · key
+)
+  rule holds_only_items_of_packages_that_are_read must then (
+    ∀ key ∈ result · is_of_a_read_package(r, key)
+  )
+  rule holds_only_items_with_a_shape must then ∀ key ∈ result · shape_of(r, key) ≠ none
+    via holds_by { rules = { graph.reach.is_what_its_edges_lead_to } }
+
+fn is_of_a_read_package(r: Reading, key: ItemKey) → bool = (
+  match lookup(r.items, key) | none → false | @item → item.package ∈ sets.keys(r.packages)
 )
 
 fn carried_folders(r: Reading, planned: set[ItemKey]) → set[FolderPath] = (
@@ -118,8 +127,21 @@ fn planned_packages(r: Reading, planned: set[ItemKey]) → set[RepoDir] = sets.u
   each key ∈ planned · match lookup(r.items, key) | none → {} | @item → { item.package }
 )
 
-fn line_visits(r: Reading) → set[graph.edge[RepoDir]] = sets.union_all(
+fn packages_written(r: Reading, planned: set[ItemKey]) → set[RepoDir] = (
+  each dir ∈ graph.reach(line_visits(r, planned), planned_packages(r, planned))
+  where gets_head_lines(r, planned, dir)
+  · dir
+)
+
+fn gets_head_lines(r: Reading, planned: set[ItemKey], dir: RepoDir) → bool = (
+  match lookup(r.packages, dir)
+  | none → false
+  | @p → p.declared = none ∨ dir ∈ planned_packages(r, planned)
+)
+
+fn line_visits(r: Reading, planned: set[ItemKey]) → set[graph.edge[RepoDir]] = sets.union_all(
   each dir ∈ sets.keys(r.packages)
+  where gets_head_lines(r, planned, dir)
   · (
     match lookup(r.packages, dir)
     | none → {}
@@ -140,13 +162,13 @@ fn new_workspace_members(r: Reading, p: PackageRead) → set[RepoDir] = (
 
 fn carried_under_a_new_workspace(r: Reading, planned: set[ItemKey]) → set[FolderPath] = (
   match (
-    ∃ dir ∈ graph.reach(line_visits(r), planned_packages(r, planned))
+    ∃ dir ∈ graph.reach(line_visits(r, planned), planned_packages(r, planned))
     · match lookup(r.packages, dir) | none → false | @p → makes_top_workspace(r, p)
   )
   | false → {}
   | true → (
     match (
-      ∃ dir ∈ graph.reach(line_visits(r), planned_packages(r, planned))
+      ∃ dir ∈ graph.reach(line_visits(r, planned), planned_packages(r, planned))
       · (
         match lookup(r.packages, dir)
         | @p when p ≠ none ∧ p.declared ≠ none → (
