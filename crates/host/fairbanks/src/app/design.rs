@@ -106,6 +106,30 @@ pub(crate) fn surface(
     Ok(is_whole)
 }
 
+/// `design map`: prints the design in `dir` as one JSON value, with where each rule stands unless `unproved`. A node with no row has a key of its own there, where every file reads.
+///
+/// # Errors
+/// When the design in `dir` cannot be read or stdout fails.
+pub(crate) fn map(
+    dir: &Path,
+    unproved: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<bool, Error> {
+    let jobs = jobs()?;
+    let opening = jobs.opening()?;
+    let folder = Folder::read(dir, &opening)?;
+    let is_whole = all_read(&folder, err)?;
+    let at = folder.at()?;
+    let keyed = at.design().keyed_whole(None).ok().flatten();
+    let design = keyed.as_ref().unwrap_or_else(|| at.design());
+    let checked = (!unproved).then(|| design.check(Vec::new()));
+    let map = design.map(checked.as_ref());
+    serde_json::to_writer(&mut *out, &map).map_err(std::io::Error::other)?;
+    writeln!(out)?;
+    Ok(is_whole)
+}
+
 /// `design obligations`: prints the statement set of every node in `dir`, one row each, and its
 /// count by kind.
 ///
