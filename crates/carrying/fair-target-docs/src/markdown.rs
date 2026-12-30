@@ -356,7 +356,7 @@ fn unclosed_fence_line(page: &str) -> Option<usize> {
     open.map(|(_, _, line)| line)
 }
 
-/// Rewrites each section heading (`level > 1`) in `page` whose text appears in `renames`.
+/// Rewrites each section heading (`level > 1`) in `page` whose text appears in `renames`, so that the page reads back with the new text. A heading with an underline becomes one with `#` marks, since over an underline a text such as `1. Setup` is a list.
 pub(crate) fn renamed(page: &str, renames: &BTreeMap<&str, Cell>) -> Option<String> {
     let mut out = String::new();
     let mut from = None;
@@ -364,9 +364,22 @@ pub(crate) fn renamed(page: &str, renames: &BTreeMap<&str, Cell>) -> Option<Stri
         let Some(to) = renames.get(heading.text) else {
             continue;
         };
+        let marks = "#".repeat(heading.level);
+        let before = page[heading.lines.start..heading.at.start].trim_end();
+        let after = page[heading.at.end..heading.lines.end].trim_end();
+        let underlined = !before.ends_with('#');
         out.push_str(&page[from.unwrap_or(0)..heading.at.start]);
+        if underlined {
+            out.push_str(&marks);
+            out.push(' ');
+        }
         out.push_str(to.as_str());
-        from = Some(heading.at.end);
+        // A `#` that ends the line is no part of the text.
+        if to.as_str().ends_with('#') && (underlined || after.is_empty()) {
+            out.push(' ');
+            out.push_str(&marks);
+        }
+        from = Some(heading.at.end + if underlined { after.len() } else { 0 });
     }
     let from = from?;
     out.push_str(&page[from..]);
@@ -627,5 +640,37 @@ mod tests {
                 "now--then"
             ]
         );
+    }
+
+    #[test]
+    fn a_page_reads_back_with_each_new_name_of_a_heading() {
+        let names = [
+            "New",
+            "C #",
+            "#",
+            "1. Setup",
+            "- One",
+            "> Two",
+            "\\# Three",
+            "---",
+        ];
+        for heading in [
+            "## Old",
+            "## Old ##",
+            "### \\# Old",
+            "Old\n---",
+            "> Old\n> ---",
+        ] {
+            let page = format!("# Guide\n\nOne.\n\n{heading}\n\nTwo.\n");
+            let was = headings(&page);
+            for name in names {
+                let to = name.parse::<Cell>().expect(name);
+                let now = renamed(&page, &[(was[1].text, to)].into()).expect(heading);
+                let read: Vec<(usize, &str)> =
+                    (headings(&now).iter()).map(|h| (h.level, h.text)).collect();
+                assert_eq!(read, [(1, "Guide"), (was[1].level, name)], "{now}");
+                assert!(now.ends_with("\n\nTwo.\n"), "{now}");
+            }
+        }
     }
 }

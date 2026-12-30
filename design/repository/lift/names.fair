@@ -35,32 +35,33 @@ fn numbered(taken: set[Name], last: Name) → Name = numbered_name(
 )
   rule it_is_free must then result ∉ taken
     via holds_by { rules = { sets.least_free.is_free, strings.numbers_in.holds_each_number_taken } }
+  rule it_is_a_name must then is_name(result.text)
+    via holds_by {
+      rules = { numbered_text.is_of_the_letters_of_a_name, numbered_text.opens_as_its_base }
+    }
 
 fn words(wanted: list[text]) → list[Name] = flatten(
   each raw ∈ wanted · match word(raw) | none → [] | @n → [n]
 )
 
-fn names_or(names: list[Name], fallback: Name) → list[Name] = (
-  match names | [] → [fallback] | _ → names
+fn free_or_numbered(taken: set[Name], last: Name) → Name = (
+  match last ∉ taken | true → last | false → numbered(taken, last)
 )
 
-fn free_of(names: list[Name], taken: set[Name], last: Name) → Name
-  | [], @held, @tried → numbered(held, tried)
-  | [@n, ...@rest], @held, _ → (match n ∉ held | true → n | false → free_of(rest, held, n))
-  rule r_a_name_given_is_free must then result ∉ taken
-    via holds_by { rules = { numbered.it_is_free } }
+fn unused(taken: set[Name], wanted: list[text], last: Name?) → Name
+  | _, [@raw, ...@rest], _ → (
+    match word(raw)
+    | none → unused(taken, rest, last)
+    | @n → (match n ∉ taken | true → n | false → unused(taken, rest, n))
+  )
+  | _, [], none → free_or_numbered(taken, Name { text = "unnamed" })
+  | _, [], @one ∈ Name → free_or_numbered(taken, one)
+  rule is_a_free_name must then is_name(result.text) ∧ result ∉ taken
+    via holds_by { rules = { numbered.it_is_free, numbered.it_is_a_name } }
 
-fn unused(taken: set[Name], wanted: list[text], fallback: Name) → Name = free_of(
-  names_or(words(wanted), fallback),
-  taken,
-  fallback
-)
-
-fn claim(taken: set[Name], wanted: list[text]) → Name = unused(
-  taken,
-  wanted,
-  Name { text = "unnamed" }
-)
+fn claim(taken: set[Name], wanted: list[text]) → Name = unused(taken, wanted, none)
+  rule is_a_free_name must then is_name(result.text) ∧ result ∉ taken
+    via holds_by { rules = { unused.is_a_free_name } }
 
 fn member_names(taken: set[Name], wanted: list[list[text]], fallback: Name) → list[Name]
   | _, [], _ → []
