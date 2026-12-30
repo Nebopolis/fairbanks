@@ -154,6 +154,7 @@ compared queue.capacity with its code
 | `render_interface DIR FOLDER...` | Prints the exports of folders as one view. |
 | `grants DIR COMPONENT` | Lists the operations a component may call. |
 | `surface DIR` | Prints a short outline of the whole design. |
+| `map DIR [--unproved]` | Prints the whole design as JSON for a program that shows it. The [`fair` usage page](https://github.com/Nebopolis/fair-lang/blob/main/docs/usage.md#fair-map-dir) has its fields. `--unproved` asks the prover nothing. |
 | `open DIR` | Lists every open value, debt and question, the most reached first. |
 | `untyped DIR` | Counts the expressions that have no type. |
 | `shape DIR` | Counts how connected the design is and how much of it is prose. |
@@ -213,7 +214,7 @@ fairbanks design compare design set queue.capacity 5 --or set queue.capacity 200
 
 Each prints `checked` for an edit that can stand and `refused` for one that adds an error. The command exits with code 1 when it refuses any of them.
 
-The ops in the last three tables take `--json`, except `walk`, `surface` and `reference`. For `reach` and `compare`, write it before `DIR`.
+The ops in the last three tables take `--json`, except `walk`, `surface`, `map` and `reference`. For `reach` and `compare`, write it before `DIR`.
 
 ### Merge two branches
 

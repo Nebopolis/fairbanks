@@ -11,6 +11,7 @@ pub enum DesignOp =
   | obligations { dir: path via cli.positional, ...ObligationsAsked }
   | poke { dir: path via cli.positional, ...PokeAsked }
   | walk { dir: path via cli.positional, scope: text? via cli.positional }
+  | map { dir: path via cli.positional, unproved: bool }
   | blind { dir: path via cli.positional, out: path via cli.positional }
   | audit { dir: path via cli.positional, dangling: bool, crate: text? }
   | write_traces { dir: path via cli.positional, out: path via cli.positional }
@@ -72,6 +73,7 @@ fn run_on_design(design_op: DesignOp, read: DesignRead) → Result[bool, Error] 
   | DesignOp.audit { crate = @filter, etc } → audit(filter, read)
   | DesignOp.write_traces { etc } → write_traces(read.runs)
   | DesignOp.write_suites { etc } → Result.ok { value = all_read(read.left_out) }
+  | DesignOp.map { etc } → Result.ok { value = all_read(read.left_out) }
   | DesignOp.view { etc } → (
     match read.misfits
     | Result.ok { @value } → Result.ok { value = all_read(read.left_out) ∧ value = 0 }
@@ -136,6 +138,7 @@ fn run_on_design(design_op: DesignOp, read: DesignRead) → Result[bool, Error] 
     | DesignOp.audit { crate = none, etc } → result = Result.ok { value = true }
     | DesignOp.view { etc } → result = Result.ok { value = true }
     | DesignOp.write_suites { etc } → result = Result.ok { value = true }
+    | DesignOp.map { etc } → result = Result.ok { value = true }
     | DesignOp.poke { changed = true, etc } → (
       read.trials.base_found ∧ read.left_out_before = {} ⇒ result = Result.ok { value = true }
     )

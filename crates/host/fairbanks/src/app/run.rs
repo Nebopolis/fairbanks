@@ -215,6 +215,7 @@ fn run_design(op: DesignOp) -> Result<bool, Error> {
         } => trials::poke_changed(&dir, base.as_deref(), &mut out)?,
         DesignOp::Poke { dir, scope, .. } => trials::poke(&dir, scope.as_deref(), &mut out)?,
         DesignOp::Walk { dir, scope } => trials::walk(&dir, scope.as_deref(), &mut out)?,
+        DesignOp::Map { dir, unproved } => design::map(&dir, unproved, &mut out, &mut err)?,
         DesignOp::Blind { dir, out: to } => trials::blind(&dir, &to, &mut out)?,
         DesignOp::Audit {
             dir,
