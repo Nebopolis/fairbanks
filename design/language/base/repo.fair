@@ -66,7 +66,10 @@ pub record RepoDir { steps: PlainSteps?, depth: NonNeg } where (
     match self.steps | none → path | @steps → RepoPath { steps = steps_below(steps, path.steps) }
   )
   pub op named(raw: text) → RepoDir? = match is_plain_steps(raw) | true → dir_at(raw) | false → none
-fn dir_at(steps: PlainSteps) → RepoDir = RepoDir { steps, depth = 1 + length(slashes_in(steps)) }
+pub fn dir_at(steps: PlainSteps) → RepoDir = RepoDir {
+  steps,
+  depth = 1 + length(slashes_in(steps))
+}
 fn slashes_in(steps: text) → list[text] = each c ∈ chars(steps) where c = "/" · c
 pub enum RepoEntry = file { path: RepoPath } | dir { dir: RepoDir }
 pub record DirName { name: text }
@@ -79,8 +82,8 @@ pub record Unreadable { path: RepoPath? }
 pub interface Files
   op open(RepoPath) → bool ∪ Unreadable
   op paths(RepoDir) → list[RepoPath] ∪ Unreadable
-  op is_file(RepoPath) → bool
-  op is_dir(RepoDir) → bool
+  op is_file(RepoPath) → bool ∪ Unreadable
+  op is_dir(RepoDir) → bool ∪ Unreadable
   op changes() → FileChanges?
 pub enum PathChange = added | changed | removed
 pub record FileChanges { changes: map[RepoPath, PathChange] }

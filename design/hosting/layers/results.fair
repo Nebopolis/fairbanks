@@ -3,7 +3,7 @@ use std.sets
 use std.strings
 use language { Design, LayerName }
 use language.base { Cell, CitedText, InDeliverable, NodeKey, NodePath, NonNeg, RepoDir, RepoPath }
-use language.base { CrateName, OwnCrate, Piece, Unreadable, is_plain_steps, node_key_mark }
+use language.base { CrateName, OwnCrate, Piece, Unreadable, dir_at, is_plain_steps, node_key_mark }
 use language.code { ItemName, ReadFile, read_file_item }
 use language.ties { CodeAt, CodeRole, Fallen, FileAt, Place, Recorder, Tie, TieRole, TiesEditing }
 use language.ties { OneForEachLink, tied_roles }
@@ -365,7 +365,7 @@ fn code_in(files: language.base.Files, path: RepoPath) → Result[ReadFile?, Unr
   match self
   | Result.err { @error } → error.path = none
   | Result.ok { value = @read } → (
-    match read | none → true | @code → files.is_file(path) ∧ code.path = path
+    match read | none → true | @code → files.is_file(path) = true ∧ code.path = path
   )
 )
 
@@ -433,6 +433,7 @@ fn code_refused(
   files: language.base.Files
 ) → Result[RowRefused?, Unreadable] = (
   match (is_folder(files, path), read.role() ∈ tied_roles)
+  | (@error ∈ Unreadable, _) → Result.err { error }
   | (true, _) → Result.ok { value = RowRefused.folder { node, dir = file } }
   | (_, false) → Result.ok { value = none }
   | _ → (
@@ -451,8 +452,11 @@ fn item_refused(node: Cell, read: Tie, file: InDeliverable, code: ReadFile?) →
   | _ → none
 )
 
-fn is_folder(files: language.base.Files, path: RepoPath) → bool = (
-  ∃ dir ∈ RepoDir · dir.steps = path.steps ∧ files.is_dir(dir)
+fn is_folder(files: language.base.Files, path: RepoPath) → bool ∪ Unreadable = (
+  match files.is_file(path)
+  | @error ∈ Unreadable → error
+  | true → false
+  | false → files.is_dir(dir_at(path.steps))
 )
 
 fn refusals(ties: StatedTies, task: RowsRead) → Result[list[RowRefused], Unreadable] = (
