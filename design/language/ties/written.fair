@@ -2,23 +2,39 @@
 use std.sets
 use std.store
 use std.strings
-use language.base { Cell, ConflictMarker, is_hex, is_node_key, NodeKey }
+use std.tables
+use language.base {
+  Cell,
+  ConflictMarker,
+  NodeKey,
+  is_hex,
+  is_node_key,
+  is_plain_steps,
+  is_valid_cell
+}
 
 section lines_of_cells
 
-record Line { number: (int where self ≥ 1), text: text }
+type OneLine = text where tables.is_line(self)
+record Line { number: (int where self ≥ 1), text: OneLine }
 
 fn lines_in(raw: text) → list[Line] = (
-  each line ∈ numbered(split_lines(raw), 1) where trim(line.text) ≠ "" · line
+  each line ∈ numbered(lines_cut(raw), 1) where trim(line.text) ≠ "" · line
 )
 
-fn numbered(lines: list[text], from: (int where self ≥ 1)) → list[Line]
+fn lines_cut(raw: text) → list[OneLine] = (
+  each line ∈ strings.split(raw, "\n") · strings.without_end(line, strings.carriage_return)
+)
+
+fn numbered(lines: list[OneLine], from: (int where self ≥ 1)) → list[Line]
   | [], _ → []
   | [@text, ...@rest], _ → [Line { number = from, text }] ++ numbered(rest, from + 1)
 
-fn text_of(header: text, lines: list[text]) → text = (
-  match lines | [] → "" | _ → strings.join([header] ++ lines, "\n") ++ "\n"
+fn text_of(header: OneLine, lines: list[OneLine]) → text = (
+  match lines | [] → "" | _ → tables.table(header, lines)
 )
+  rule stands_line_by_line must when lines ≠ [] then split_lines(result) = [header] ++ lines
+    via holds_by { rules = { tables.table.is_its_lines } }
 
 fn line_of(cells: list[text]) → text = strings.join(cells, "\t")
 
@@ -30,7 +46,9 @@ pub opaque record Unresolved { why: Unread }
 
 section a_row_of_the_ties_file
 
-fn role_word(role: TieRole) → text = (
+type CellText = text where tables.is_cell(self)
+
+fn role_word(role: TieRole) → CellText = (
   match role.inner
   | RoleKind.code { role = CodeRole.carries } → "carries"
   | RoleKind.code { role = CodeRole.places } → "places"
@@ -40,32 +58,52 @@ fn role_word(role: TieRole) → text = (
   | RoleKind.none → "none"
 )
 
-fn recorder_word(from: Recorder) → text = (
+fn recorder_word(from: Recorder) → CellText = (
   match from | Recorder.host → "host" | Recorder.worker → "worker"
 )
 
-fn cell_word(cell: Cell?) → text = match cell | none → "" | @said → said.text
+fn cell_word(cell: Cell?) → CellText = match cell | none → "" | @said → said.text
+  via holds_by { rules = { is_valid_cell.is_a_cell } }
   rule each_cell_has_its_own must then ∀ other ∈ Cell? · cell_word(other) = result ⇒ other = cell
 
-fn stamp_word(stamp: Stamp?) → text = (
-  match stamp | none → "" | @seen → seen.look.node.hex ++ "." ++ seen.look.code.hex
+fn stamp_word(stamp: Stamp?) → CellText = (
+  match stamp | none → "" | @seen → strings.joined(seen.look.node.hex, ".", seen.look.code.hex)
 )
+  via holds_by {
+    rules = {
+      strings.joined.holds_no_letter_its_parts_do_not,
+      strings.joined.is_its_parts_in_a_row,
+      is_hex.is_a_cell,
+      is_hex.is_of_that_length
+    }
+  }
   rule each_stamp_has_its_own must then (
     ∀ other ∈ Stamp? · stamp_word(other) = result ⇒ other = stamp
   )
-    via holds_by { rules = { is_hex.is_of_that_length } }
+    via holds_by { rules = { is_hex.is_of_that_length, strings.joined.is_its_parts_in_a_row } }
   rule is_blank_for_none_alone must then result = "" ⇔ stamp = none
 
-fn target_word(target: (NodeKey, Place?)?) → text = (
+fn target_word(target: (NodeKey, Place?)?) → CellText = (
   match target
   | none → ""
   | (@owner, none) → owner
-  | (@owner, Place.file { @path }) → owner ++ ":" ++ path.path.steps
-  | (@owner, Place.heading { @text }) → owner ++ ":" ++ text.text
+  | (@owner, Place.file { @path }) → strings.joined(owner, ":", path.path.steps)
+  | (@owner, Place.heading { @text }) → strings.joined(owner, ":", text.text)
 )
+  via holds_by {
+    rules = {
+      strings.joined.holds_no_letter_its_parts_do_not,
+      is_node_key.is_a_cell,
+      is_plain_steps.is_a_cell,
+      is_valid_cell.is_a_cell
+    }
+  }
 
-fn link_cells(key: TieKey) → list[text] = [
-  match key.node | none → "." | @node → node,
+fn node_cell(node: NodeKey?) → CellText = match node | none → "." | @key → key
+  via holds_by { rules = { is_node_key.is_a_cell } }
+
+fn link_cells(key: TieKey) → list[CellText] = [
+  node_cell(key.node),
   target_word(key.target),
   cell_word(key.item),
   role_word(key.role)
@@ -79,7 +117,7 @@ fn link_cells(key: TieKey) → list[text] = [
       }
     }
 
-fn said_cells(said: Said, stamp: Stamp?) → list[text] = (
+fn said_cells(said: Said, stamp: Stamp?) → list[CellText] = (
   [recorder_word(said.by)]
   ++ (
     match (stamp, said.reason)
@@ -89,9 +127,15 @@ fn said_cells(said: Said, stamp: Stamp?) → list[text] = (
   )
 )
 
-fn row_cells(key: TieKey, held: Held[Said, Stamp?]) → list[text] = (
+fn row_cells(key: TieKey, held: Held[Said, Stamp?]) → list[CellText] = (
   link_cells(key) ++ said_cells(held.tie, held.stamp)
 )
+  rule say_the_row_they_are_of must then (
+    ∀ row ∈ WrittenRow · row.key = key ∧ row.held = held ⇒ says(result, row)
+  )
+
+fn row_line(key: TieKey, held: Held[Said, Stamp?]) → OneLine = tables.line_of(row_cells(key, held))
+  via holds_by { rules = { tables.line_of.is_one_line } }
 
 record WrittenRow { key: TieKey, held: Held[Said, Stamp?] } where (
   is_stamped(key) ∨ held.stamp = none
@@ -141,10 +185,10 @@ rule r_two_looks_are_written_apart must then (
 )
   via holds_by { rules = { is_hex.is_of_that_length } }
 
-rule r_a_row_says_itself must then ∀ row ∈ WrittenRow · says(row_cells(row.key, row.held), row)
-
 rule r_a_row_reads_back must then ∀ row ∈ WrittenRow · row_read(row_cells(row.key, row.held)) = row
-  via holds_by { rules = { row_read.reads_the_row_that_is_said } }
+  via holds_by {
+    rules = { row_read.reads_the_row_that_is_said, row_cells.say_the_row_they_are_of }
+  }
 
 section the_order_of_the_rows
 
@@ -206,22 +250,23 @@ rule r_the_header_says_the_version must then (
   match ties_file.version | none → false | @v → ties_header = "# fair-ties " ++ strings.decimal(v)
 )
 
-record UnreadRow { number: (int where self ≥ 1), line: text, after: TieKey? }
+record UnreadRow { number: (int where self ≥ 1), line: OneLine, after: TieKey? }
 
-fn table_text(table: TiesTable) → text = text_of(
-  ties_header,
+fn table_text(table: TiesTable) → text = text_of(ties_header, table_lines(table))
+
+fn table_lines(table: TiesTable) → list[OneLine] = (
   (each bad ∈ table.unread where bad.after = none · bad.line)
   ++ flatten(
     each key ∈ in_key_order(sets.keys(table.entries))
     · (
-      (match lookup(table.entries, key) | none → [] | @held → [line_of(row_cells(key, held))])
+      (match lookup(table.entries, key) | none → [] | @held → [row_line(key, held)])
       ++ kept_below(table, key)
     )
   )
   ++ kept_below(table, none)
 )
 
-fn kept_below(table: TiesTable, key: TieKey?) → list[text] = flatten(
+fn kept_below(table: TiesTable, key: TieKey?) → list[OneLine] = flatten(
   each anchor ∈ in_key_order(anchors(table.unread))
   where (
     first(each at ∈ in_key_order(sets.keys(table.entries)) where ¬ key_lt(at, anchor) · at) = key
@@ -245,6 +290,7 @@ fn table_read(raw: text) → Result[TiesTable, Unresolved] = (
   }
   | _ → Result.err { error = Unresolved { why = Unread.version } }
 )
+  rule refuses_a_text_between_markers must when ConflictMarker.held_in(raw) then result is err
 
 record Reading { table: TiesTable, last: TieKey? }
 

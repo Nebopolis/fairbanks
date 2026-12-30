@@ -287,8 +287,9 @@ enum Laid =
   | unwritable { role: TieRole }
   | unprinted
   | downstream { unit: UnitKey, layer: LayerName }
+  | stated_twice { key: UnitKey }
   subset of_the_edge = kind | two_row_heads | two_derives | two_judges | two_apply | applies_undeclared | states_unwritable | kept_taken | upstream | runs_docs_invalid
-  subset of_a_position = unwritable | unprinted | downstream
+  subset of_a_position = unwritable | unprinted | downstream | stated_twice
 
 fn laid_failure(laid: Laid) → Failure
   | Laid.project { @why, etc } → why

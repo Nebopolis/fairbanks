@@ -2,7 +2,8 @@
 use std.sets
 use language.looks { merged_look }
 use std.strings
-use language.base { Cell, ConflictMarker }
+use std.tables
+use language.base { Cell, ConflictMarker, is_valid_cell }
 
 section one_row_of_two_branches
 
@@ -179,70 +180,191 @@ pub opaque record TiesMeeting { base: Rows, ours: TiesTable, theirs: Rows } wher
       unread = self.ours.unread
     }
   )
+    rule differs_by_side_only_in_what_is_in_conflict must then (
+      (each row ∈ sets.entries(result.entries) where row.0 ∉ self.in_conflict() · row)
+      = (
+        each row ∈ sets.entries(self.standing(MergeSide.ours).entries)
+        where row.0 ∉ self.in_conflict()
+        · row
+      )
+    )
+      via holds_by { rules = { laid.leaves_the_rows_of_other_keys_as_they_lie } }
   pub op marked(self, ours_label: Cell?, theirs_label: Cell?) → MarkedTable
-    rule r_a_marked_table_does_not_read_until_someone_picks must then (
-      TiesTable.read(result.text) is err
-      ∧ "<<<<<<< " ++ label(ours_label, "ours") ∈ split_lines(result.text)
-      ∧ ">>>>>>> " ++ label(theirs_label, "theirs") ∈ split_lines(result.text)
+    rule r_the_markers_name_the_sides_as_the_caller_does must then (
+      result.ours_label = ours_label ∧ result.theirs_label = theirs_label
     )
     rule r_what_a_side_keeps_is_the_table_where_it_wins must then (
-      (
-        ∀ bad ∈ self.ours.unread
-        · row_said(bad.line) = none ∧ split_lines(bad.line ++ "\n") = [bad.line]
-      )
-      ⇒ (
-        ∀ side ∈ MergeSide
-        · says_table(lines_of_side(split_lines(result.text), none, side), self.standing(side))
-      )
+      ∀ side ∈ MergeSide
+      · result.kept(side) = lines_of(self.standing(side).entries, self.ours.unread)
     )
+      via holds_by {
+        rules = {
+          set_apart.keeps_our_table_for_us,
+          set_apart.keeps_their_table_for_them,
+          TiesMeeting.standing.differs_by_side_only_in_what_is_in_conflict
+        }
+      }
     rule r_what_is_in_no_conflict_stands_outside_the_markers must then (
       ∀ row ∈ sets.entries(self.standing(MergeSide.ours).entries)
-      · (
-        row.0 ∈ self.in_conflict()
-        ∨ line_of(row_cells(row.0, row.1)) ∈ lines_of_side(split_lines(result.text), none, none)
-      )
+      · row.0 ∈ self.in_conflict() ∨ TableLine.row { row } ∈ result.kept(none)
     )
+      via holds_by { rules = { set_apart.leaves_each_other_row_outside } }
+    via met_by {
+      answer = MarkedTable {
+        ours_label,
+        theirs_label,
+        lines = set_apart(
+          self.standing(MergeSide.ours).entries,
+          self.ours.unread,
+          self.standing(MergeSide.theirs).entries,
+          self.in_conflict()
+        )
+      }
+    }
 
-pub opaque record MarkedTable { text: text }
-  pub op print(self) → text = self.text
+section a_table_between_markers
 
-fn lines_of_side(lines: list[text], within: MergeSide?, side: MergeSide?) → list[text]
-  | [], _, _ → []
-  | [@line, ...@rest], _, _ when ConflictMarker.of(line) = ConflictMarker.ours → lines_of_side(
-    rest,
-    MergeSide.ours,
-    side
-  )
-  | [@line, ...@rest], _, _ when ConflictMarker.of(line) = ConflictMarker.theirs → lines_of_side(
-    rest,
-    MergeSide.theirs,
-    side
-  )
-  | [@line, ...@rest], _, _ when ConflictMarker.of(line) = ConflictMarker.end → lines_of_side(
-    rest,
-    none,
-    side
-  )
-  | [@line, ...@rest], _, _ when within = none ∨ within = side → (
-    [line] ++ lines_of_side(rest, within, side)
-  )
-  | [_, ...@rest], _, _ → lines_of_side(rest, within, side)
+enum TableLine[K, V] = row { row: (K, V) } | unread { line: OneLine }
 
-fn says_table(lines: list[text], table: TiesTable) → bool = (
-  match TiesTable.read(strings.join(lines, "\n"))
-  | Result.ok { @value } → (
-    value.entries = table.entries
-    ∧ (
-      sets.set_of(each bad ∈ value.unread · bad.line)
-      = sets.set_of(each bad ∈ table.unread · bad.line)
-    )
+record Conflict[K, V] {
+  above: list[TableLine[K, V]],
+  ours: list[TableLine[K, V]],
+  theirs: list[TableLine[K, V]]
+}
+  op kept(self, side: MergeSide?) → list[TableLine[K, V]] = (
+    self.above
+    ++ (match side | none → [] | MergeSide.ours → self.ours | MergeSide.theirs → self.theirs)
   )
-  | _ → false
+
+record MarkedLines[K, V] {
+  conflicts: (list[Conflict[K, V]] where self ≠ []),
+  below: list[TableLine[K, V]]
+}
+  op kept(self, side: MergeSide?) → list[TableLine[K, V]] = (
+    flatten(each conflict ∈ self.conflicts · conflict.kept(side)) ++ self.below
+  )
+
+fn set_apart[K, V](
+  rows: map[K, V],
+  unread: list[UnreadRow],
+  theirs: map[K, V],
+  keys: set[K]
+) → MarkedLines[K, V] = MarkedLines {
+  conflicts = [
+    Conflict {
+      above = (
+        (each bad ∈ unread · TableLine.unread { line = bad.line })
+        ++ sets.listed(row_lines(each row ∈ sets.entries(rows) where row.0 ∉ keys · row))
+      ),
+      ours = sets.listed(row_lines(each row ∈ sets.entries(rows) where row.0 ∈ keys · row)),
+      theirs = sets.listed(row_lines(each row ∈ sets.entries(theirs) where row.0 ∈ keys · row))
+    }
+  ],
+  below = []
+}
+  rule keeps_our_table_for_us must then (
+    sets.set_of(result.kept(MergeSide.ours)) = lines_of(rows, unread)
+  )
+    via holds_by { rules = { sets.listed.lists_each_of_them } }
+  rule keeps_their_table_for_them must when (
+    (each row ∈ sets.entries(rows) where row.0 ∉ keys · row)
+    = (each row ∈ sets.entries(theirs) where row.0 ∉ keys · row)
+  ) then sets.set_of(result.kept(MergeSide.theirs)) = lines_of(theirs, unread)
+    via holds_by { rules = { sets.listed.lists_each_of_them } }
+  rule leaves_each_other_row_outside must then (
+    ∀ row ∈ sets.entries(rows) · row.0 ∈ keys ∨ TableLine.row { row } ∈ result.kept(none)
+  )
+    via holds_by { rules = { sets.listed.lists_each_of_them } }
+
+fn row_lines[K, V](rows: set[(K, V)]) → set[TableLine[K, V]] = (
+  each row ∈ rows · TableLine.row { row }
 )
 
-fn label(given_one: Cell?, else_one: text) → text = (
+fn lines_of[K, V](rows: map[K, V], unread: list[UnreadRow]) → set[TableLine[K, V]] = (
+  row_lines(sets.entries(rows))
+  ∪ sets.set_of(each bad ∈ unread · TableLine.unread { line = bad.line })
+)
+
+fn printed(
+  conflict: Conflict[TieKey, Held[Said, Stamp?]],
+  ours_label: CellText,
+  theirs_label: CellText
+) → list[OneLine] = (
+  lines_printed(conflict.above)
+  ++ [marker_line(ConflictMarker.ours, ours_label)]
+  ++ lines_printed(conflict.ours)
+  ++ [marker_line(ConflictMarker.theirs, none)]
+  ++ lines_printed(conflict.theirs)
+  ++ [marker_line(ConflictMarker.end, theirs_label)]
+)
+  rule stands_between_its_markers must then (
+    marker_line(ConflictMarker.ours, ours_label) ∈ result
+    ∧ marker_line(ConflictMarker.end, theirs_label) ∈ result
+  )
+
+fn lines_printed(lines: list[TableLine[TieKey, Held[Said, Stamp?]]]) → list[OneLine] = (
+  each line ∈ lines
+  · (
+    match line
+    | TableLine.row { @row } → row_line(row.0, row.1)
+    | TableLine.unread { line = @said } → said
+  )
+)
+
+pub opaque record MarkedTable {
+  ours_label: Cell?,
+  theirs_label: Cell?,
+  lines: MarkedLines[TieKey, Held[Said, Stamp?]]
+}
+  op kept(self, side: MergeSide?) → set[TableLine[TieKey, Held[Said, Stamp?]]] = sets.set_of(
+    self.lines.kept(side)
+  )
+  op printed(self) → list[OneLine] = (
+    flatten(
+      each conflict ∈ self.lines.conflicts
+      · printed(conflict, label(self.ours_label, "ours"), label(self.theirs_label, "theirs"))
+    )
+    ++ lines_printed(self.lines.below)
+  )
+    rule holds_the_markers must then (
+      marker_line(ConflictMarker.ours, label(self.ours_label, "ours")) ∈ result
+      ∧ marker_line(ConflictMarker.end, label(self.theirs_label, "theirs")) ∈ result
+    )
+      via holds_by { rules = { printed.stands_between_its_markers } }
+  pub op print(self) → text = text_of(ties_header, self.printed())
+    rule shows_both_ends_of_a_conflict must then (
+      marker_line(ConflictMarker.ours, label(self.ours_label, "ours")) ∈ split_lines(result)
+      ∧ marker_line(ConflictMarker.end, label(self.theirs_label, "theirs")) ∈ split_lines(result)
+    )
+      via holds_by {
+        rules = { text_of.stands_line_by_line, MarkedTable.printed.holds_the_markers }
+      }
+    rule r_a_marked_table_does_not_read_until_someone_picks must then TiesTable.read(result) is err
+      via holds_by {
+        rules = {
+          text_of.stands_line_by_line,
+          MarkedTable.printed.holds_the_markers,
+          marker_line.is_a_marker,
+          TiesTable.read.refuses_a_text_between_markers
+        }
+      }
+
+fn marker_line(marker: ConflictMarker, name: CellText?) → OneLine = (
+  match name | none → marker.mark() | @said → strings.joined(marker.mark(), " ", said)
+)
+  via holds_by {
+    rules = {
+      strings.joined.holds_no_letter_its_parts_do_not,
+      strings.joined.is_its_parts_in_a_row
+    }
+  }
+  rule is_a_marker must then ConflictMarker.of(result) = marker
+    via holds_by { rules = { strings.joined.is_its_parts_in_a_row } }
+
+fn label(given_one: Cell?, else_one: CellText) → CellText = (
   match given_one | none → else_one | @cell → cell.text
 )
+  via holds_by { rules = { is_valid_cell.is_a_cell } }
 
 pub enum TiesMerged = same | rows { table: TiesTable } | met { meeting: TiesMeeting }
   via must_use

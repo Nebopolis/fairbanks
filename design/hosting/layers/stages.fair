@@ -88,10 +88,19 @@ fn shape_of(revision: Revision, stage: Stage) → Result[Shape, LayerError] = st
 fn read_stage(revision: Revision, stage: Stage) → Result[StageRead, LayerError] = (
   match shape_of(revision, stage)
   | Result.err { @error } → Result.err { error }
-  | Result.ok { value = @shape } → held_to_its_upstream(
+  | Result.ok { value = @shape } → held_to_one_place(
     StageRead { shape, units = stage.layer.layer.units(over_of(revision, stage), shape) },
     waits_past(revision, stage, stage.layer.layer.units(over_of(revision, stage), shape))
   )
+)
+
+fn held_to_one_place(read: StageRead, past: list[(UnitKey, LayerName)]) → Result[
+  StageRead,
+  LayerError
+] = (
+  match stated_twice(read.units)
+  | none → held_to_its_upstream(read, past)
+  | @key → Result.err { error = LayerError { laid = Laid.stated_twice { key } } }
 )
 
 fn held_to_its_upstream(read: StageRead, past: list[(UnitKey, LayerName)]) → Result[
@@ -112,6 +121,18 @@ rule r_a_stage_s_units_are_laid_over_its_shape must then (
     · (
       match read_stage(revision, stage)
       | Result.ok { @value } → shape_of(revision, stage) = Result.ok { value = value.shape }
+      | _ → true
+    )
+  )
+)
+
+rule r_a_stage_states_each_unit_and_part_in_one_place must then (
+  ∀ revision ∈ Revision
+  · (
+    ∀ stage ∈ Stage
+    · (
+      match read_stage(revision, stage)
+      | Result.ok { @value } → stated_twice(value.units) = none
       | _ → true
     )
   )

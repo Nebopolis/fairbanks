@@ -24,7 +24,7 @@ fn parent_of(commit: CommitId) → CommitId? = (
   match made_of(commit) | none → none | @made → first(made.parents)
 )
 fn message_of(commit: CommitId) → CommitMessage = (
-  match made_of(commit) | none → parse("") | @made → made.message
+  match made_of(commit) | none → CommitMessage { text = "" } | @made → made.message
 )
   rule says_who_wrote_it must then result.host_made() ⇔ host_wrote(commit)
     via holds_by { rules = { host_wrote.is_told_by_the_cause } }
@@ -42,7 +42,7 @@ fn commit_with(tree: TreeId, parents: Parents, message: CommitMessage) → Commi
 fn committed(files: Snapshot, parents: Parents, message: NewMessage) → CommitId = commit_with(
   files.tree,
   parents,
-  parse(written(message))
+  written(message)
 )
   rule holds_the_files must then files_of(result) = files.files
     via holds_by { rules = { commit_with.holds_the_tree } }
@@ -52,7 +52,7 @@ fn committed(files: Snapshot, parents: Parents, message: NewMessage) → CommitI
     via holds_by {
       rules = { commit_with.goes_on_from_the_first, commit_with.comes_from_its_parents }
     }
-  rule has_the_message must then message_of(result) = parse(written(message))
+  rule has_the_message must then message_of(result) = written(message)
     via holds_by { rules = { commit_with.has_the_message } }
 fn host_wrote(commit: CommitId) → bool
   rule is_told_by_the_cause must then result ⇔ message_of(commit).host_made()
@@ -85,7 +85,7 @@ section views
 
 fn laid_view(laid: Laid) → ViewCommit ∈ ViewCommit where (
   parent_of(self.id) = laid.code.id
-  ∧ message_of(self.id).design = laid.design
+  ∧ message_of(self.id).told().design = laid.design
   ∧ (
     ∀ path ∈ RepoPath
     · (
@@ -110,12 +110,14 @@ fn laid_view(laid: Laid) → ViewCommit ∈ ViewCommit where (
 fn commit_laid(laid: Laid) → CommitId = committed(
   snapshot_with(files_laid(laid)),
   [laid.code.id],
-  NewMessage { head = MessageHead.subject { line = "View" }, design = laid.design }
+  NewMessage.worded { subject = "View", below = Below.design { design = laid.design } }
 )
   rule goes_on_from_the_code must then parent_of(result) = laid.code.id
     via holds_by { rules = { committed.goes_on_from_its_parents } }
-  rule names_the_design must then message_of(result).design = laid.design
-    via holds_by { rules = { committed.has_the_message } }
+  rule names_the_design must then message_of(result).told().design = laid.design
+    via holds_by {
+      rules = { committed.has_the_message, written.a_worded_one_tells_what_stands_below_it }
+    }
   rule holds_what_was_laid must then files_of(result) = files_laid(laid)
     via holds_by { rules = { committed.holds_the_files, snapshot_with.holds_these_files } }
 fn files_laid(laid: Laid) → map[RepoPath, BlobId] = (
@@ -171,7 +173,7 @@ fn split(layout: Layout, read: ViewCommit) → Laid?
     design = ProjectCommit { id = r.id }
   }
   | Layout.tooled { etc }, @r → (
-    match message_of(r.id).design
+    match message_of(r.id).told().design
     | none → none
     | @design → (
       match parent_of(r.id)
@@ -246,7 +248,7 @@ fn unread_of(line: list[Logged], own: set[CommitId]) → list[Logged] = (
   each one ∈ line where ¬ one.message.host_made() ∧ id_of(one.commit) ∉ own · one
 )
 fn landed_by(line: list[Logged]) → set[CommitId] = sets.union_all(
-  each one ∈ sets.set_of(line) · sets.set_of(one.message.landed)
+  each one ∈ sets.set_of(line) · sets.set_of(one.message.told().landed)
 )
 fn design_main → CommitId? ∈ CommitId?
   via observed { of = git }
@@ -298,7 +300,7 @@ fn described → set[CommitId] = (
     each one ∈ sets.set_of(
       log_between(none, OnLine.design { commit = ProjectCommit { id = main } })
     )
-    · match one.message.code | none → {} | @code → { code.id }
+    · match one.message.told().code | none → {} | @code → { code.id }
   )
 )
 fn unread_between(layout: Layout, from: Laid, to: Laid) → list[Logged]
@@ -333,11 +335,18 @@ fn unread_between(layout: Layout, from: Laid, to: Laid) → list[Logged]
       rules = {
         log_between.none_past_from_is_left_out,
         log_between.each_has_its_message,
-        message_of.says_who_wrote_it
+        message_of.says_who_wrote_it,
+        CommitMessage.told.is_nothing_where_no_line_is_reserved
       }
     }
   rule r_no_commit_the_host_wrote_is_read must then ∀ one ∈ result · ¬ host_wrote(id_of(one.commit))
-    via holds_by { rules = { log_between.each_tells_who_wrote_it, message_of.says_who_wrote_it } }
+    via holds_by {
+      rules = {
+        log_between.each_tells_who_wrote_it,
+        message_of.says_who_wrote_it,
+        CommitMessage.told.is_nothing_where_no_line_is_reserved
+      }
+    }
   rule r_only_commits_past_the_tip_are_read must then (
     ∀ one ∈ result
     · (
@@ -345,10 +354,15 @@ fn unread_between(layout: Layout, from: Laid, to: Laid) → list[Logged]
       ∨ (reaches(to.design.id, id_of(one.commit)) ∧ ¬ reaches(from.design.id, id_of(one.commit)))
     )
   )
-    via holds_by { rules = { log_between.each_is_past_from } }
+    via holds_by {
+      rules = {
+        log_between.each_is_past_from,
+        CommitMessage.told.is_nothing_where_no_line_is_reserved
+      }
+    }
 
 fn is_host_step(one: Logged) → bool = (
-  one.message.host_made() ∧ (one.commit is code ∨ one.message.code ≠ none)
+  one.message.host_made() ∧ (one.commit is code ∨ one.message.told().code ≠ none)
 )
 fn host_run(line: list[Logged]) → list[Logged]
   | [] → []
@@ -364,7 +378,7 @@ fn past_host_run(repo: Repository, mark: Laid) → Laid = (
   match last_of(host_run(line_past(repo, mark))) | none → mark | @last → laid_by(last, mark)
 )
 fn laid_by(last: Logged, first: Laid) → Laid = (
-  match (last.commit, last.message.code)
+  match (last.commit, last.message.told().code)
   | (OnLine.code { commit = @c }, _) → Laid { code = c, design = ProjectCommit { id = c.id } }
   | (OnLine.design { commit = @d }, @code) when code ≠ none → Laid { code, design = d }
   | (OnLine.design { commit = @d }, _) → first
@@ -373,7 +387,8 @@ fn laid_by(last: Logged, first: Laid) → Laid = (
     match last.commit
     | OnLine.code { @commit } → result.code = commit
     | OnLine.design { @commit } → (
-      last.message.code ≠ none ⇒ result.design = commit ∧ result.code = last.message.code
+      last.message.told().code ≠ none
+      ⇒ result.design = commit ∧ result.code = last.message.told().code
     )
   )
 fn newest_landed(repo: Repository) → Laid? = (
@@ -467,7 +482,7 @@ section reading_a_line_back
 fn design_tips → set[CommitId] ∈ set[CommitId]
   via observed { of = git }
 fn is_design_commit(commit: CommitId) → bool = (
-  message_of(commit).design ≠ none ∨ (∃ tip ∈ design_tips · reaches(tip, commit))
+  message_of(commit).told().design ≠ none ∨ (∃ tip ∈ design_tips · reaches(tip, commit))
 )
 pub record Blamed { commit: OnLine, landed: OnLine }
 fn design_line(repo: Repository) → list[Logged] = (
@@ -479,7 +494,7 @@ fn land_of(commit: OnLine, designs: list[Logged]) → OnLine = (
   match message_of(id_of(commit)).host_made() ∨ commit is design
   | true → commit
   | false → (
-    match last_of(each land ∈ designs where id_of(commit) ∈ land.message.landed · land)
+    match last_of(each land ∈ designs where id_of(commit) ∈ land.message.told().landed · land)
     | none → commit
     | @land → land.commit
   )
@@ -487,7 +502,7 @@ fn land_of(commit: OnLine, designs: list[Logged]) → OnLine = (
   rule r_a_change_is_told_by_the_land_that_names_it must then (
     (
       result ≠ commit
-      ⇒ (∃ land ∈ designs · land.commit = result ∧ id_of(commit) ∈ land.message.landed)
+      ⇒ (∃ land ∈ designs · land.commit = result ∧ id_of(commit) ∈ land.message.told().landed)
     )
     ∧ (message_of(id_of(commit)).host_made() ∨ commit is design ⇒ result = commit)
   )

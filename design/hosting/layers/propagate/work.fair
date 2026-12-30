@@ -3,7 +3,8 @@ use language.base { Digest, NodeKey, PartKey, PathChange, RepoPath }
 use language { LayerName }
 use hosting.layers { RowRoles, StageKey, UnitKey }
 use language.ties { Tie, TieRole }
-use std.sets { keys, union_all }
+use hosting.layers.tiles { Shape, all_leaves, keyed, keys_in }
+use std.sets { keys, set_of, union_all }
 
 section what_a_unit_reads
 
@@ -75,6 +76,12 @@ pub enum TreeKey = top { stage: StageKey } | part { key: UnitKey } | leaf { key:
       | TreeKey.part { @key } → "part " ++ key
       | TreeKey.leaf { @key } → "unit " ++ key
     )
+
+fn is_the_tree_of(tree: Shape, units: set[UnitKey]) = (
+  keyed(tree)
+  ∧ (∀ key ∈ keys_in(tree) · ∃ at ∈ TreeKey · at.word() = key)
+  ∧ set_of(all_leaves(tree)) = (each u ∈ units · TreeKey.leaf { key = u }.word())
+)
 
 pub fn group_of(way_down: list[TreeKey]) → TreeKey? = nth(way_down, 1)
 

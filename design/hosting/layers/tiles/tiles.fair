@@ -5,66 +5,104 @@ use language.base { NonNeg }
 
 section settled_tiles_stay_and_new_work_fills_in
 
-record Run { parts: list[Key], was: Tile? }
-
-fn cut_of(tree: Part, room: NonNeg, settled: list[Tile]) → list[Cut] = (
-  each r ∈ handed_on(
-    tree,
-    filled_in(
-      tree,
-      room,
-      standing(tree, room, each t ∈ settled where ¬ overfull(tree, room, t) · t)
-    ),
-    each t ∈ settled where overfull(tree, room, t) · t
+fn cut_of(tree: Part, room: NonNeg, settled: list[Tile]) → list[Cut] = cut_beside(
+  Asked { tree, room, stand = each t ∈ settled where ¬ overfull(tree, room, t) · t },
+  each t ∈ settled where overfull(tree, room, t) · t
+)
+  rule gives_each_leaf_a_tile must when keyed(tree.shape) then each_leaf_has_a_tile(
+    tree.shape,
+    result
   )
-  · Cut { tile = tile_of(tree, r.parts), goes_on = r.was }
-)
-
-fn standing(tree: Part, room: NonNeg, stand: list[Tile]) → list[Run] = kept(
-  Asked { tree, room, stand },
-  [],
-  stand
-)
-
-fn filled_in(tree: Part, room: NonNeg, stand: list[Run]) → list[Run] = flatten(
-  each r ∈ joined(tree, room, gap([]), laid(tree, stand, [], all_leaves(tree)))
-  · (
-    match r.was
-    | none → (each parts ∈ packed(tree, room, pieces(tree, room, r.parts)) · gap(parts))
-    | _ → [r]
+    via holds_by {
+      rules = {
+        handed_on.changes_no_tile,
+        leaves_under.are_those_below_a_wanted_part,
+        cuts_from.give_each_leaf_a_tile,
+        runs_of.hold_the_leaves_of_the_tree_and_no_other
+      }
+    }
+  rule gives_no_leaf_two must when keyed(tree.shape) then no_leaf_has_two(tree.shape, result)
+    via holds_by {
+      rules = {
+        handed_on.keeps_like_tiles_alike,
+        cuts_from.give_no_leaf_two,
+        runs_of.hold_the_leaves_of_the_tree_and_no_other,
+        runs_of.stand_apart_where_each_key_is_its_own,
+        stand_apart.share_no_leaf
+      }
+    }
+  rule names_parts_of_the_tree must then names_its_parts(tree.shape, result)
+    via holds_by {
+      rules = {
+        handed_on.changes_no_tile,
+        cuts_from.name_parts_of_the_tree,
+        runs_of.hold_the_leaves_of_the_tree_and_no_other
+      }
+    }
+  rule goes_on_from_a_settled_tile_or_none must then (
+    ∀ c ∈ result · match c.goes_on | none → true | @was → was ∈ settled
   )
+    via holds_by { rules = { cut_beside.goes_on_from_one_that_stands_or_is_over_its_room } }
+
+fn cut_beside(a: Asked, left: list[Tile]) → list[Cut] = handed_on(
+  a.tree.shape,
+  cuts_from(a, runs_of(a)),
+  left
 )
+  rule goes_on_from_one_that_stands_or_is_over_its_room must then (
+    ∀ c ∈ result · match c.goes_on | none → true | @was → was ∈ a.stand ∨ was ∈ left
+  )
+    via holds_by {
+      rules = {
+        handed_on.goes_on_from_those_tiles_or_as_before,
+        cuts_from.go_on_from_a_standing_tile_or_none
+      }
+    }
 
 fn overfull(tree: Part, room: NonNeg, t: Tile) = (
-  weight(tree, t.held) > room ∧ length(tree.leaves(t.held)) > 1
+  weight(tree, t.held) > room ∧ length(leaves_under(tree.shape, t.held)) > 1
 )
 
 section tiles_surface
 
 pub type Key = text
 
-pub opaque record Part { key: Key, below: Below, parts: list[Part] }
-  pub op leaf(key: Key, size: NonNeg) → Part = Part { key, below = Below.leaf { size }, parts = [] }
-  pub op node(key: Key, parts: list[Part]) → Part = Part { key, below = Below.parts, parts }
-  pub op group(fallback: Key, parts: list[Part]) → Part = Part {
-    key = fallback,
-    below = Below.group,
-    parts
+pub opaque record Part { shape: Shape, sizes: map[Key, NonNeg] }
+  pub op leaf(key: Key, size: NonNeg) → Part = Part {
+    shape = Shape { key, below = Below.leaf, parts = [] },
+    sizes = { key: size }
   }
-  pub op root(self) → Root = Root { key = self.key }
+  pub op node(key: Key, parts: list[Part]) → Part = part_over(key, Below.parts, parts)
+  pub op group(fallback: Key, parts: list[Part]) → Part = part_over(fallback, Below.group, parts)
+  pub op root(self) → Root = Root { key = self.shape.key }
   pub op batch(self, part: Key) → Tile = Tile.under(self.root(), [part])
-  pub op sized(self, size: map[Key, NonNeg]) → Part = resized(self, size)
-  pub op tops(self) → list[(Key, Key)] = flatten(
-    each c ∈ flatten(each b ∈ self.parts · outermost(b))
-    · each p ∈ parts_in(c) · (p.key, match c.below | Below.leaf { etc } → self.key | _ → c.key)
-  )
-  pub op leaves(self, parts: list[Key]) → list[Key] = leaves_under(self, parts)
+  pub op sized(self, size: map[Key, NonNeg]) → Part = Part {
+    ...self,
+    sizes = (
+      each leaf ∈ sets.keys(self.sizes)
+      · (leaf, match lookup(size, leaf) | none → size_of(self, leaf) | @now → now)
+    )
+  }
+  pub op tops(self) → list[(Key, Key)] = tops_of(self.shape)
+  pub op leaves(self, parts: list[Key]) → list[Key] = leaves_under(self.shape, parts)
   pub op cut(self, room: NonNeg, settled: list[Tile]) → list[Cut]
-    rule cut_keeps_what_stands_and_fills_in must when keyed(self) then (
+    rule cut_keeps_what_stands_and_fills_in must when keyed(self.shape) then (
       result = cut_of(self, room, settled)
     )
+    rule each_leaf_has_a_tile_of_it must when keyed(self.shape) then each_leaf_has_a_tile(
+      self.shape,
+      result
+    )
+    rule no_leaf_has_two_of_them must when keyed(self.shape) then no_leaf_has_two(
+      self.shape,
+      result
+    )
+    via met_by { answer = cut_of(self, room, settled) }
+    via holds_by { rules = { cut_of.gives_each_leaf_a_tile, cut_of.gives_no_leaf_two } }
   pub op born(self, room: NonNeg, keys: list[Key]) → list[Tile]
-    rule born_packs_the_named_leaves must when keyed(self) then result = born_of(self, room, keys)
+    rule born_packs_the_named_leaves must when keyed(self.shape) then (
+      result = born_of(self, room, keys)
+    )
 
 pub opaque record Root { key: Key }
 

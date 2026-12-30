@@ -4,49 +4,81 @@ use language.base { NonNeg }
 
 section parts_and_their_leaves
 
-enum Below = leaf { size: NonNeg } | parts | group
+pub opaque record Shape { key: Key, below: Below, parts: list[Shape] }
+enum Below = leaf | parts | group
 
-fn outermost(p: Part) → list[Part] = (
+fn outermost(p: Shape) → list[Shape] = (
   match p.below | Below.group → flatten(each c ∈ p.parts · outermost(c)) | _ → [p]
 )
 
-fn parts_in(p: Part) → list[Part] = (
-  (match p.below | Below.group → [] | _ → [p]) ++ flatten(each c ∈ p.parts · parts_in(c))
+fn blocks(p: Shape) → list[Shape] = [p] ++ flatten(each c ∈ p.parts · blocks(c))
+
+fn parts_in(p: Shape) → list[Shape] = (
+  match p.below
+  | Below.leaf → [p]
+  | Below.parts → [p] ++ flatten(each c ∈ p.parts · parts_in(c))
+  | Below.group → flatten(each c ∈ p.parts · parts_in(c))
+)
+  rule holds_no_group must then ∀ q ∈ result · q.below ≠ Below.group
+
+pub fn keys_in(tree: Shape) → list[Key] = each p ∈ parts_in(tree) · p.key
+
+pub fn keyed(tree: Shape) → bool = sets.distinct(keys_in(tree))
+  rule gives_each_part_a_key_of_its_own must when result then (
+    ∀ p, q ∈ parts_in(tree) · p.key = q.key ⇒ p = q
+  )
+    via holds_by { rules = { sets.distinct.holds_unlike_values_at_two_places } }
+  rule gives_each_leaf_a_key_of_its_own must when result then sets.distinct(
+    each p ∈ parts_in(tree) where p.below = Below.leaf · p.key
+  )
+    via holds_by {
+      rules = {
+        parts_in.holds_no_group,
+        sets.distinct.holds_unlike_values_at_two_places,
+        sets.distinct.is_so_where_no_two_places_are_alike
+      }
+    }
+
+pub fn all_leaves(p: Shape) → list[Key] = (
+  match p.below
+  | Below.leaf → [p.key]
+  | _ → (each q ∈ parts_in(p) where q.below = Below.leaf · q.key)
+)
+  rule are_each_a_part_of_its_own must then (
+    ∀ l ∈ result · ∃ q ∈ parts_in(p) · q.key = l ∧ all_leaves(q) = [l]
+  )
+
+pub fn leaves_under(tree: Shape, wanted: list[Key]) → list[Key] = (
+  each l ∈ all_leaves(tree) where is_under(tree, wanted, l) · l
+)
+  rule are_those_below_a_wanted_part must then (
+    ∀ l ∈ Key · l ∈ result ⇔ l ∈ all_leaves(tree) ∧ is_under(tree, wanted, l)
+  )
+fn is_under(tree: Shape, wanted: list[Key], leaf: Key) → bool = (
+  ∃ p ∈ parts_in(tree) · p.key ∈ wanted ∧ leaf ∈ all_leaves(p)
 )
 
-fn keyed(tree: Part) = sets.distinct(each p ∈ parts_in(tree) · p.key)
+fn tops_of(tree: Shape) → list[(Key, Key)] = flatten(
+  each c ∈ flatten(each b ∈ tree.parts · outermost(b))
+  · each p ∈ parts_in(c) · (p.key, match c.below | Below.leaf → tree.key | _ → c.key)
+)
 
-fn all_leaves(p: Part) → list[Key] = each l ∈ parts_in(p) where l.below is Below.leaf · l.key
+section sizes_beside_the_parts
 
-fn leaves_under(p: Part, wanted: list[Key]) → list[Key] = (
-  match p.key ∈ wanted ∧ p.below ≠ Below.group
-  | true → all_leaves(p)
-  | false → flatten(each c ∈ p.parts · leaves_under(c, wanted))
+pub fn shape_of(tree: Part) → Shape = tree.shape
+
+fn part_over(key: Key, below: Below, parts: list[Part]) → Part = Part {
+  shape = Shape { key, below, parts = each p ∈ parts · p.shape },
+  sizes = (
+    each leaf ∈ sets.union_all(each p ∈ parts · sets.keys(p.sizes))
+    · (leaf, first(each p ∈ parts where leaf ∈ sets.keys(p.sizes) · size_of(p, leaf)))
+  )
+}
+
+fn size_of(tree: Part, leaf: Key) → NonNeg = (
+  match lookup(tree.sizes, leaf) | none → 0 | @size → size
 )
 
 fn weight(tree: Part, parts: list[Key]) → NonNeg = (
-  sum p ∈ parts_in(tree)
-  where p.key ∈ tree.leaves(parts)
-  · match p.below | Below.leaf { @size } → size | _ → 0
+  sum l ∈ leaves_under(tree.shape, parts) · size_of(tree, l)
 )
-
-fn resized(p: Part, size: map[Key, NonNeg]) → Part = Part {
-  ...p,
-  below = (
-    match p.below
-    | Below.leaf { size = @was } → Below.leaf {
-      size = match lookup(size, p.key) | none → was | @now → now
-    }
-    | @same → same
-  ),
-  parts = each c ∈ p.parts · resized(c, size)
-}
-
-fn tile_of(tree: Part, parts: list[Key]) → Tile = Tile {
-  held = parts,
-  within = (
-    match first(each top ∈ tree.tops() where take(parts, 1) = [top.0] · top.1)
-    | none → tree.key
-    | @top → top
-  )
-}

@@ -3,7 +3,7 @@ via deliver.code { path = "../crates/carrying/fair-propagate", adopted = true, l
 use language.base { NamedPath, NodeKey, RepoPath, ShortHash, Oid, Blob }
 use language { LayerName }
 use hosting.layers { RowAt, RowRoles, StageKey, UnitKey }
-use hosting.layers.tiles { Part }
+use hosting.layers.tiles { Part, shape_of }
 use language.ties { Tie }
 use std.sets { keys }
 
@@ -51,11 +51,14 @@ pub opaque record Work {
   tree: Part,
   before: map[UnitKey, set[NodeKey]] = {}
 } where (
-  ∀ key ∈ keys(units)
-  · (
-    match lookup(units, key)
-    | none → false
-    | @one → (∀ tie ∈ one.wakers · takes(RowUse.wakes, roles, tie.role()))
+  is_the_tree_of(shape_of(tree), keys(units))
+  ∧ (
+    ∀ key ∈ keys(units)
+    · (
+      match lookup(units, key)
+      | none → false
+      | @one → (∀ tie ∈ one.wakers · takes(RowUse.wakes, roles, tie.role()))
+    )
   )
 )
   pub op of_one_stage(self, other: Work) → bool = (

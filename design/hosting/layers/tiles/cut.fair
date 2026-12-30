@@ -1,165 +1,438 @@
 # fair
-use std.sets { precedes }
+use std.sets
 use language.base { NonNeg }
+
+section rows_of_leaves
+
+record Run { leaves: list[Key], was: int? }
+
+fn gap(leaves: list[Key]) → Run = Run { leaves, was = none }
+
+fn in_one_row(runs: list[Run]) → list[Key]
+  | [] → []
+  | [@r, ...@rest] → r.leaves ++ in_one_row(rest)
+  rule are_what_the_runs_hold must then ∀ l ∈ Key · l ∈ result ⇔ (∃ r ∈ runs · l ∈ r.leaves)
+
+fn stand_apart(runs: list[Run]) → bool
+  | [] → true
+  | [@r, ...@rest] → are_distinct_together(r.leaves, in_one_row(rest)) ∧ stand_apart(rest)
+  rule do_where_each_leaf_is_in_their_row_once must when sets.distinct(in_one_row(runs)) then result
+    via holds_by { rules = { are_distinct_together.leave_the_second_distinct } }
+  rule share_no_leaf must when result then (
+    ∀ l ∈ Key · ∀ a, b ∈ runs · l ∈ a.leaves ∧ l ∈ b.leaves ⇒ a = b
+  )
+    via holds_by {
+      rules = { are_distinct_together.share_no_value, in_one_row.are_what_the_runs_hold }
+    }
+
+fn runs_of(a: Asked) → list[Run] = cut_afresh(
+  a,
+  joined(a, gap([]), laid(kept(a, [], a.stand), all_leaves(a.tree.shape)))
+)
+  rule holds_each_leaf_once_and_in_order must then in_one_row(result) = all_leaves(a.tree.shape)
+    via holds_by {
+      rules = {
+        cut_afresh.holds_each_leaf_in_turn,
+        joined.holds_each_leaf_in_turn,
+        laid.holds_each_leaf_in_turn
+      }
+    }
+  rule hold_the_leaves_of_the_tree_and_no_other must then (
+    ∀ l ∈ Key · l ∈ all_leaves(a.tree.shape) ⇔ (∃ r ∈ result · l ∈ r.leaves)
+  )
+    via holds_by {
+      rules = {
+        in_one_row.are_what_the_runs_hold,
+        cut_afresh.holds_each_leaf_in_turn,
+        joined.holds_each_leaf_in_turn,
+        laid.holds_each_leaf_in_turn
+      }
+    }
+  rule stand_apart_where_each_key_is_its_own must when keyed(a.tree.shape) then stand_apart(result)
+    via holds_by {
+      rules = {
+        stand_apart.do_where_each_leaf_is_in_their_row_once,
+        cut_afresh.holds_each_leaf_in_turn,
+        joined.holds_each_leaf_in_turn,
+        laid.holds_each_leaf_in_turn,
+        keyed.gives_each_leaf_a_key_of_its_own
+      }
+    }
 
 section what_stands_from_the_last_cut
 
 record Asked { tree: Part, room: NonNeg, stand: list[Tile] }
+
+fn standing(a: Asked, r: Run) → Tile? = match r.was | none → none | @at → nth(a.stand, at)
 
 fn kept(a: Asked, had: list[Run], left: list[Tile]) → list[Run] = (
   match left
   | [] → had
   | [@t, ...@rest] → kept(
     a,
-    had ++ [Run { parts = grown(a, t, [], unclaimed(a.tree, had, t)), was = t }],
+    had ++ [Run { leaves = grown(a, t, [], unclaimed(a.tree.shape, had, t)), was = length(had) }],
     rest
   )
 )
 
-fn unclaimed(tree: Part, had: list[Run], t: Tile) → list[Key] = flatten(
+fn unclaimed(tree: Shape, had: list[Run], t: Tile) → list[list[Key]] = (
   each p ∈ parts_in(tree)
-  where (
-    p.key ∈ t.held
-    ∧ all_leaves(p) ≠ []
-    ∧ (∀ k ∈ all_leaves(p) · ∀ r ∈ had · k ∉ tree.leaves(r.parts))
-  )
-  · take(each k ∈ t.held where tree.leaves([k]) = all_leaves(p) · k, 1)
+  where p.key ∈ t.held ∧ (∀ l ∈ all_leaves(p) · ∀ r ∈ had · l ∉ r.leaves)
+  · all_leaves(p)
 )
 
-fn grown(a: Asked, t: Tile, run: list[Key], left: list[Key]) → list[Key] = (
+fn grown(a: Asked, t: Tile, run: list[Key], left: list[list[Key]]) → list[Key] = (
   match left
   | [] → run
-  | [@k, ...@rest] when (∃ l ∈ a.tree.leaves([k]) · l ∈ a.tree.leaves(run)) → grown(a, t, run, rest)
-  | [@k, ...@rest] when run = [] ∨ bridges(a, t, run ++ [k]) → grown(
+  | [@part, ...@rest] when (∃ l ∈ part · l ∈ run) → grown(a, t, run, rest)
+  | [@part, ...@rest] when run = [] ∨ bridges(a, t, run ++ part) → grown(
     a,
     t,
-    run ++ cover(a.tree, hole(a.tree, run ++ [k])) ++ [k],
+    run ++ hole(a.tree.shape, run ++ part) ++ part,
     rest
   )
   | _ → run
 )
 
-fn bridges(a: Asked, t: Tile, parts: list[Key]) = (
+fn bridges(a: Asked, t: Tile, run: list[Key]) = (
   (
-    ∀ l ∈ hole(a.tree, parts)
-    · l ∈ a.tree.leaves([t.within]) ∧ (∀ s ∈ a.stand · l ∉ a.tree.leaves(s.held))
+    ∀ l ∈ hole(a.tree.shape, run)
+    · (
+      l ∈ leaves_under(a.tree.shape, [t.within])
+      ∧ (∀ s ∈ a.stand · l ∉ leaves_under(a.tree.shape, s.held))
+    )
   )
-  ∧ weight(a.tree, parts ++ hole(a.tree, parts)) ≤ a.room
+  ∧ weight(a.tree, run ++ hole(a.tree.shape, run)) ≤ a.room
 )
 
-fn hole(tree: Part, parts: list[Key]) → list[Key] = (
+fn hole(tree: Shape, run: list[Key]) → list[Key] = (
   each l ∈ all_leaves(tree)
   where (
-    l ∉ tree.leaves(parts)
-    ∧ (∃ a ∈ tree.leaves(parts) · precedes(all_leaves(tree), a, l))
-    ∧ (∃ b ∈ tree.leaves(parts) · precedes(all_leaves(tree), l, b))
+    l ∉ run
+    ∧ (∃ a ∈ run · sets.precedes(all_leaves(tree), a, l))
+    ∧ (∃ b ∈ run · sets.precedes(all_leaves(tree), l, b))
   )
   · l
 )
 
-fn cover(p: Part, run: list[Key]) → list[Key] = (
-  match all_leaves(p) ≠ [] ∧ p.below ≠ Below.group ∧ (∀ l ∈ all_leaves(p) · l ∈ run)
-  | true → [p.key]
-  | false → flatten(each c ∈ p.parts · cover(c, run))
-)
-
 section new_parts_beside_a_tile
 
-fn gap(leaves: list[Key]) → Run = Run { parts = leaves, was = none }
+fn laid(stand: list[Run], left: list[Key]) → list[Run]
+  | _, [] → []
+  | _, [@l, ...@rest] → (
+    match first(each r ∈ stand where l ∈ r.leaves · r)
+    | none → with_leaf(l, none, laid(stand, rest))
+    | @r → with_leaf(l, r.was, laid(stand, rest))
+  )
+  rule holds_each_leaf_in_turn must then in_one_row(result) = left
+    via holds_by { rules = { with_leaf.puts_the_leaf_first } }
 
-fn laid(tree: Part, stand: list[Run], open: list[Key], left: list[Key]) → list[Run] = (
-  match left
-  | [] → [gap(open)]
-  | [@l, ...@rest] → (
-    match first(each r ∈ stand where l ∈ tree.leaves(r.parts) · r)
-    | none → laid(tree, stand, open ++ [l], rest)
-    | @r → (
-      (match take(tree.leaves(r.parts), 1) = [l] | true → [gap(open), r] | false → [])
-      ++ laid(tree, stand, [], rest)
+fn with_leaf(l: Key, was: int?, runs: list[Run]) → list[Run]
+  | _, _, [@r, ...@rest] when r.was = was → [Run { ...r, leaves = [l] ++ r.leaves }] ++ rest
+  | _, _, _ → [Run { leaves = [l], was }] ++ runs
+  rule puts_the_leaf_first must then in_one_row(result) = [l] ++ in_one_row(runs)
+
+fn joined(a: Asked, ahead: Run, left: list[Run]) → list[Run]
+  | _, _, [] → [ahead]
+  | _, _, [@next, ...@rest] → (
+    match met(a, ahead, next) | (@one, @open) → [one] ++ joined(a, open, rest)
+  )
+  rule holds_each_leaf_in_turn must then in_one_row(result) = ahead.leaves ++ in_one_row(left)
+    via holds_by { rules = { met.moves_leaves_between_the_two_alone } }
+
+fn met(a: Asked, one: Run, next: Run) → (Run, Run) = (
+  match (in_bound(a, one, next.leaves), in_bound(a, next, one.leaves))
+  | (@new, _) when (
+    next.was = none
+    ∧ take(next.leaves, length(new)) = new
+    ∧ weight(a.tree, one.leaves ++ new) ≤ a.room
+  ) → (Run { ...one, leaves = one.leaves ++ new }, gap(drop(next.leaves, length(new))))
+  | (_, @new) when (
+    one.was = none
+    ∧ drop(one.leaves, length(one.leaves) - length(new)) = new
+    ∧ weight(a.tree, new ++ next.leaves) ≤ a.room
+  ) → (
+    gap(take(one.leaves, length(one.leaves) - length(new))),
+    Run { ...next, leaves = new ++ next.leaves }
+  )
+  | _ → (one, next)
+)
+  rule moves_leaves_between_the_two_alone must then (
+    result.0.leaves ++ result.1.leaves = one.leaves ++ next.leaves
+  )
+
+fn in_bound(a: Asked, r: Run, leaves: list[Key]) → list[Key] = (
+  match standing(a, r)
+  | none → []
+  | @t → (each l ∈ leaves where l ∈ leaves_under(a.tree.shape, [t.within]) · l)
+)
+
+section pieces_along_a_row
+
+record Piece { name: Key, leaves: list[Key] }
+
+fn piece_of(p: Shape) → Piece = Piece { name = p.key, leaves = all_leaves(p) }
+fn lone(leaf: Key) → Piece = Piece { name = leaf, leaves = [leaf] }
+
+fn are_of(tree: Shape, pieces: list[Piece]) → bool = (
+  ∀ piece ∈ pieces · ∃ p ∈ parts_in(tree) · piece = piece_of(p)
+)
+  rule have_names_that_stand_for_each_leaf_they_hold must when result then (
+    ∀ piece ∈ pieces · ∀ l ∈ piece.leaves · is_under(tree, names_of(pieces), l)
+  )
+    via holds_by { rules = { all_leaves.are_each_a_part_of_its_own, parts_in.holds_no_group } }
+  rule have_names_that_stand_for_no_other must when result ∧ keyed(tree) then (
+    ∀ l ∈ Key · is_under(tree, names_of(pieces), l) ⇒ (∃ piece ∈ pieces · l ∈ piece.leaves)
+  )
+    via holds_by {
+      rules = {
+        keyed.gives_each_part_a_key_of_its_own,
+        all_leaves.are_each_a_part_of_its_own,
+        parts_in.holds_no_group
+      }
+    }
+  rule have_names_of_its_parts must when result then (
+    ∀ name ∈ names_of(pieces) · name ∈ keys_in(tree)
+  )
+
+fn leaves_of(pieces: list[Piece]) → list[Key]
+  | [] → []
+  | [@p, ...@rest] → p.leaves ++ leaves_of(rest)
+  rule are_what_the_pieces_hold must then ∀ l ∈ Key · l ∈ result ⇔ (∃ p ∈ pieces · l ∈ p.leaves)
+
+fn along(known: list[Piece], taken: NonNeg, row: list[Key]) → list[Piece]
+  | _, _, [] → []
+  | _, _, [@l, ...@rest] when taken > 0 → along(known, taken - 1, rest)
+  | _, _, [@l, ...@rest] → (
+    [next_of(known, l, row)] ++ along(known, length(next_of(known, l, row).leaves) - 1, rest)
+  )
+  rule holds_each_leaf_in_turn must then leaves_of(result) = drop(row, taken)
+    via holds_by { rules = { next_of.begins_the_row } }
+  rule takes_known_pieces_or_lone_leaves_of_the_row must then (
+    ∀ p ∈ result · p ∈ known ∨ (∃ l ∈ row · p = lone(l))
+  )
+
+fn next_of(known: list[Piece], l: Key, row: list[Key]) → Piece = (
+  match first(each p ∈ known where begins(row, p.leaves) · p) | none → lone(l) | @p → p
+)
+  rule begins_the_row must when take(row, 1) = [l] then begins(row, result.leaves)
+
+fn begins(row: list[Key], some: list[Key]) = some ≠ [] ∧ take(row, length(some)) = some
+
+section what_is_cut_afresh
+
+fn cut_afresh(a: Asked, runs: list[Run]) → list[Run]
+  | _, [] → []
+  | _, [@r, ...@rest] when r.was ≠ none → [r] ++ cut_afresh(a, rest)
+  | _, [@r, ...@rest] → packed(
+    a.tree,
+    a.room,
+    pieces(a.tree, a.room, r.leaves),
+    cut_afresh(a, rest)
+  )
+  rule holds_each_leaf_in_turn must then in_one_row(result) = in_one_row(runs)
+    via holds_by { rules = { packed.holds_each_leaf_in_turn, pieces.holds_each_leaf_in_turn } }
+
+fn pieces(tree: Part, room: NonNeg, row: list[Key]) → list[Piece] = along(
+  each p ∈ blocks(tree.shape) where is_one_piece(tree, room, p) · piece_of(p),
+  0,
+  row
+)
+  rule holds_each_leaf_in_turn must then leaves_of(result) = row
+    via holds_by { rules = { along.holds_each_leaf_in_turn } }
+
+fn is_one_piece(tree: Part, room: NonNeg, p: Shape) = (
+  p.below = Below.leaf ∨ weight(tree, all_leaves(p)) ≤ room
+)
+
+fn packed(tree: Part, room: NonNeg, pieces: list[Piece], after: list[Run]) → list[Run]
+  | _, _, [], _ → after
+  | _, _, [@p, ...@rest], _ → packed_on(tree, room, p.leaves, rest, after)
+  rule holds_each_leaf_in_turn must then in_one_row(result) = leaves_of(pieces) ++ in_one_row(after)
+    via holds_by { rules = { packed_on.holds_each_leaf_in_turn } }
+fn packed_on(tree: Part, room: NonNeg, open: list[Key], left: list[Piece], after: list[Run]) → list[
+  Run
+]
+  | _, _, _, [], _ → [gap(open)] ++ after
+  | _, _, _, [@p, ...@rest], _ when weight(tree, open ++ p.leaves) ≤ room → packed_on(
+    tree,
+    room,
+    open ++ p.leaves,
+    rest,
+    after
+  )
+  | _, _, _, [@p, ...@rest], _ → [gap(open)] ++ packed_on(tree, room, p.leaves, rest, after)
+  rule holds_each_leaf_in_turn must then (
+    in_one_row(result) = open ++ leaves_of(left) ++ in_one_row(after)
+  )
+
+section names_of_a_tile
+
+fn cuts_from(a: Asked, runs: list[Run]) → list[Cut] = (
+  each r ∈ runs · Cut { tile = tile_from(a, r), goes_on = standing(a, r) }
+)
+  rule go_on_from_a_standing_tile_or_none must then (
+    ∀ c ∈ result · c.goes_on = none ∨ c.goes_on ∈ a.stand
+  )
+  rule give_each_leaf_a_tile must when (
+    keyed(a.tree.shape) ∧ (∀ l ∈ Key · l ∈ all_leaves(a.tree.shape) ⇔ (∃ r ∈ runs · l ∈ r.leaves))
+  ) then each_leaf_has_a_tile(a.tree.shape, result)
+    via holds_by { rules = { tile_from.holds_the_leaves_of_its_run_and_no_other } }
+  rule give_no_leaf_two must when (
+    keyed(a.tree.shape)
+    ∧ (∀ r ∈ runs · ∀ l ∈ r.leaves · l ∈ all_leaves(a.tree.shape))
+    ∧ (∀ l ∈ Key · ∀ r, s ∈ runs · l ∈ r.leaves ∧ l ∈ s.leaves ⇒ r = s)
+  ) then no_leaf_has_two(a.tree.shape, result)
+    via holds_by {
+      rules = {
+        tile_from.holds_the_leaves_of_its_run_and_no_other,
+        leaves_under.are_those_below_a_wanted_part
+      }
+    }
+  rule name_parts_of_the_tree must when (
+    ∀ r ∈ runs · ∀ l ∈ r.leaves · l ∈ all_leaves(a.tree.shape)
+  ) then names_its_parts(a.tree.shape, result)
+    via holds_by { rules = { tile_from.names_parts_of_the_tree } }
+
+fn names_its_parts(tree: Shape, cuts: list[Cut]) → bool = (
+  ∀ c ∈ cuts · ∀ name ∈ c.tile.held · name ∈ keys_in(tree)
+)
+pub fn each_leaf_has_a_tile(tree: Shape, cuts: list[Cut]) → bool = (
+  ∀ l ∈ all_leaves(tree) · ∃ c ∈ cuts · l ∈ leaves_under(tree, c.into_parts().0.parts())
+)
+pub fn no_leaf_has_two(tree: Shape, cuts: list[Cut]) → bool = (
+  ∀ l ∈ Key
+  · (
+    ∀ c, d ∈ cuts
+    · (
+      l ∈ leaves_under(tree, c.into_parts().0.parts())
+      ∧ l ∈ leaves_under(tree, d.into_parts().0.parts())
+      ⇒ c = d
     )
   )
 )
 
-fn joined(tree: Part, room: NonNeg, ahead: Run, left: list[Run]) → list[Run] = (
-  match left
-  | [] → [ahead]
-  | [@next, ...@rest] → (
-    match met(tree, room, ahead, next) | (@a, @b) → [a] ++ joined(tree, room, b, rest)
+fn tile_from(a: Asked, r: Run) → Tile = tile_of(a.tree.shape, parted(a, standing(a, r), r.leaves))
+  rule holds_the_leaves_of_its_run_and_no_other must when (
+    keyed(a.tree.shape) ∧ (∀ l ∈ r.leaves · l ∈ all_leaves(a.tree.shape))
+  ) then ∀ l ∈ Key · is_under(a.tree.shape, result.held, l) ⇔ l ∈ r.leaves
+    via holds_by {
+      rules = {
+        are_of.have_names_that_stand_for_each_leaf_they_hold,
+        are_of.have_names_that_stand_for_no_other,
+        leaves_of.are_what_the_pieces_hold,
+        parted.are_of_the_tree,
+        parted.hold_each_leaf_in_turn
+      }
+    }
+  rule names_parts_of_the_tree must when (∀ l ∈ r.leaves · l ∈ all_leaves(a.tree.shape)) then (
+    ∀ name ∈ result.held · name ∈ keys_in(a.tree.shape)
+  )
+    via holds_by { rules = { parted.are_of_the_tree, are_of.have_names_of_its_parts } }
+
+fn tile_of(tree: Shape, pieces: list[Piece]) → Tile = Tile {
+  held = names_of(pieces),
+  within = match first(pieces) | none → tree.key | @piece → bound_of(tree, piece.name)
+}
+
+fn names_of(pieces: list[Piece]) → list[Key] = each piece ∈ pieces · piece.name
+
+fn bound_of(tree: Shape, name: Key) → Key = (
+  match first(each top ∈ tops_of(tree) where top.0 = name · top.1) | none → tree.key | @top → top
+)
+
+fn parted(a: Asked, was: Tile?, row: list[Key]) → list[Piece] = along(nameable(a, was), 0, row)
+  rule hold_each_leaf_in_turn must then leaves_of(result) = row
+    via holds_by { rules = { along.holds_each_leaf_in_turn } }
+  rule are_of_the_tree must when (∀ l ∈ row · l ∈ all_leaves(a.tree.shape)) then are_of(
+    a.tree.shape,
+    result
+  )
+    via holds_by {
+      rules = {
+        along.takes_known_pieces_or_lone_leaves_of_the_row,
+        nameable.are_of_the_tree,
+        all_leaves.are_each_a_part_of_its_own,
+        parts_in.holds_no_group
+      }
+    }
+
+fn nameable(a: Asked, was: Tile?) → list[Piece] = (
+  each p ∈ parts_in(a.tree.shape) where may_name(a, was, p) · piece_of(p)
+)
+  rule are_of_the_tree must then are_of(a.tree.shape, result)
+
+fn may_name(a: Asked, was: Tile?, p: Shape) = (
+  match was
+  | none → is_one_piece(a.tree, a.room, p)
+  | @t → (
+    p.key ∈ t.held
+    ∨ (is_one_piece(a.tree, a.room, p) ∧ (∀ q ∈ parts_in(p) · q.key ∈ t.held ⇒ all_leaves(q) = []))
   )
 )
 
-fn met(tree: Part, room: NonNeg, a: Run, b: Run) → (Run, Run) = (
-  match (in_bound(tree, a, b.parts), in_bound(tree, b, a.parts))
-  | (@new, _) when (
-    b.was = none ∧ take(b.parts, length(new)) = new ∧ weight(tree, a.parts ++ new) ≤ room
-  ) → (Run { ...a, parts = a.parts ++ cover(tree, new) }, gap(drop(b.parts, length(new))))
-  | (_, @new) when (
-    a.was = none
-    ∧ drop(a.parts, length(a.parts) - length(new)) = new
-    ∧ weight(tree, new ++ b.parts) ≤ room
-  ) → (
-    gap(take(a.parts, length(a.parts) - length(new))),
-    Run { ...b, parts = cover(tree, new) ++ b.parts }
-  )
-  | _ → (a, b)
-)
-
-fn in_bound(tree: Part, r: Run, leaves: list[Key]) → list[Key] = (
-  match r.was | none → [] | @t → (each l ∈ leaves where l ∈ tree.leaves([t.within]) · l)
-)
-
-section what_is_cut_afresh
-
-fn pieces(p: Part, room: NonNeg, leaves: list[Key]) → list[list[Key]] = (
-  match (
-    all_leaves(p) ≠ []
-    ∧ (∀ l ∈ all_leaves(p) · l ∈ leaves)
-    ∧ (p.below is Below.leaf ∨ weight(p, all_leaves(p)) ≤ room)
-  )
-  | true → [cover(p, leaves)]
-  | false → flatten(each c ∈ p.parts · pieces(c, room, leaves))
-)
-
-fn packed(tree: Part, room: NonNeg, left: list[list[Key]]) → list[list[Key]] = (
-  match left | [] → [] | [@piece, ...@rest] → packed_on(tree, room, piece, rest)
-)
-fn packed_on(tree: Part, room: NonNeg, open: list[Key], left: list[list[Key]]) → list[list[Key]] = (
-  match left
-  | [] → [open]
-  | [@piece, ...@rest] when weight(tree, open ++ piece) ≤ room → packed_on(
-    tree,
-    room,
-    open ++ piece,
-    rest
-  )
-  | [@piece, ...@rest] → [open] ++ packed_on(tree, room, piece, rest)
-)
+section heirs
 
 fn born_of(tree: Part, room: NonNeg, keys: list[Key]) → list[Tile] = (
-  each parts ∈ packed(tree, room, each l ∈ all_leaves(tree) where l ∈ keys · [l])
-  · tile_of(tree, parts)
-)
-
-fn handed_on(tree: Part, runs: list[Run], left: list[Tile]) → list[Run] = (
-  match left
-  | [] → runs
-  | [@t, ...@rest] → handed_on(
+  each r ∈ packed(
     tree,
-    each r ∈ runs · match r = heir(tree, runs, t) | true → Run { ...r, was = t } | false → r,
-    rest
+    room,
+    each p ∈ parts_in(tree.shape) where p.below = Below.leaf ∧ p.key ∈ keys · piece_of(p),
+    []
   )
+  · tile_of(tree.shape, each l ∈ r.leaves · lone(l))
 )
 
-fn heir(tree: Part, runs: list[Run], t: Tile) → Run? = first(
-  each r ∈ runs
+fn handed_on(tree: Shape, cuts: list[Cut], left: list[Tile]) → list[Cut]
+  | _, _, [] → cuts
+  | _, _, [@t, ...@rest] → handed_on(tree, handed_to(heir(tree, cuts, t), t, cuts), rest)
+  rule changes_no_tile must then (each c ∈ result · c.tile) = (each c ∈ cuts · c.tile)
+    via holds_by { rules = { handed_to.changes_no_tile } }
+  rule keeps_like_tiles_alike must when no_leaf_has_two(tree, cuts) then no_leaf_has_two(
+    tree,
+    result
+  )
+    via holds_by { rules = { handed_to.keeps_like_tiles_alike } }
+  rule goes_on_from_those_tiles_or_as_before must then (
+    ∀ c ∈ result · c.goes_on ∈ left ∨ (∃ had ∈ cuts · had.goes_on = c.goes_on)
+  )
+    via holds_by { rules = { handed_to.goes_on_from_that_tile_or_as_before } }
+
+fn handed_to(one: Cut?, t: Tile, cuts: list[Cut]) → list[Cut] = (
+  each c ∈ cuts · match c = one | true → Cut { ...c, goes_on = t } | false → c
+)
+  rule changes_no_tile must then (each c ∈ result · c.tile) = (each c ∈ cuts · c.tile)
+  rule keeps_like_tiles_alike must then (
+    ∀ tree ∈ Shape · no_leaf_has_two(tree, cuts) ⇒ no_leaf_has_two(tree, result)
+  )
+    via holds_by { rules = { leaves_under.are_those_below_a_wanted_part } }
+  rule goes_on_from_that_tile_or_as_before must then (
+    ∀ c ∈ result · c.goes_on = t ∨ (∃ had ∈ cuts · had.goes_on = c.goes_on)
+  )
+
+fn heir(tree: Shape, cuts: list[Cut], t: Tile) → Cut? = first(
+  each c ∈ cuts
   where (
-    r.was = none
-    ∧ shared(tree, r, t) > 0
-    ∧ (∀ o ∈ runs where o.was = none · shared(tree, o, t) ≤ shared(tree, r, t))
+    c.goes_on = none
+    ∧ shared(tree, c, t) > 0
+    ∧ (∀ o ∈ cuts where o.goes_on = none · shared(tree, o, t) ≤ shared(tree, c, t))
   )
-  · r
+  · c
 )
 
-fn shared(tree: Part, r: Run, t: Tile) → NonNeg = (
-  count l ∈ tree.leaves(r.parts) · l ∈ tree.leaves(t.held)
+fn shared(tree: Shape, c: Cut, t: Tile) → NonNeg = (
+  count l ∈ leaves_under(tree, c.tile.held) · l ∈ leaves_under(tree, t.held)
 )
+
+section to_move_to_the_library
+
+fn are_distinct_together[T](some: list[T], more: list[T]) → bool = sets.distinct(some ++ more)
+  rule share_no_value must when result then ∀ x ∈ T · x ∈ some ⇒ x ∉ more
+    via holds_by { rules = { sets.distinct.holds_unlike_values_at_two_places } }
+  rule leave_the_second_distinct must when result then sets.distinct(more)
+    via holds_by {
+      rules = {
+        sets.distinct.holds_unlike_values_at_two_places,
+        sets.distinct.is_so_where_no_two_places_are_alike
+      }
+    }

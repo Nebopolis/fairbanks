@@ -25,7 +25,7 @@ fn tiles_keyed(tiles: list[PlanTile], key: TileKey) → list[PlanTile] = (
   rule each_has_the_key must then ∀ tile ∈ result · tile.key = key
   rule each_of_the_key_is_there must then ∀ tile ∈ tiles · tile.key = key ⇒ tile ∈ result
 
-type PlanTiles = list[PlanTile] where ∀ a, b ∈ self · a.key = b.key ⇒ a = b
+type PlanTiles = list[PlanTile] where ∀ tile ∈ self · key_is_free(self, tile)
 
 pub opaque record Plan {
   stages: list[PlanStage],
@@ -38,10 +38,18 @@ pub opaque record Plan {
   behind: set[LayerUnit] = {},
   rows_read: set[StageKey],
   reworks: list[RepoPath]
-} where ∀ a, b ∈ tiles · a.key = b.key ⇒ a = b
+} where ∀ tile ∈ tiles · key_is_free(tiles, tile)
   pub op `of`(ask: PlanAsk, works: Works) → Result[(Plan, NewTasks), ScheduleError]
-    rule a_plan_fails_only_where_a_layer_does must then (
-      result is Result.err ⇔ layer_fails(ask, works)
+    rule a_plan_fails_only_where_a_layer_does_or_a_tile_s_key_is_taken must then (
+      match result
+      | Result.ok { etc } → (
+        ¬ layer_fails(ask, works) ∧ ¬ (∃ key ∈ TileKey · two_tiles_take(ask, works, key))
+      )
+      | Result.err { @error } → (
+        match error.fault
+        | ScheduleFault.key_taken { @key } → two_tiles_take(ask, works, key)
+        | _ → layer_fails(ask, works)
+      )
     )
     rule a_plan_reads_its_works must then (
       ∀ made ∈ made_by(result)
@@ -461,9 +469,16 @@ pub record ScheduleError { fault: ScheduleFault }
 pub enum ScheduleFault =
   | propagate { failure: Failure }
   | layer { name: LayerName, failure: Failure }
+  | key_taken { key: TileKey }
   pub op failure(self) → Failure
     | ScheduleFault.propagate { @failure } → failure
     | ScheduleFault.layer { @failure, etc } → failure
+    | ScheduleFault.key_taken { etc } → Failure.broken
+
+fn refuses_a_taken_key(error: ScheduleError, had: list[PlanTile], added: list[PlanTile]) = (
+  ∃ tile ∈ added
+  · error.fault = ScheduleFault.key_taken { key = tile.key } ∧ ¬ key_is_free(had ++ added, tile)
+)
 
 pub record Reach {
   force: set[LayerUnit] = {},
@@ -504,6 +519,13 @@ pub opaque record Task {
   pub op earns_audit(self, wrote: bool) → bool = (
     wrote ∧ self.direction = Direction.carry ∧ self.fresh ∧ self.audit = none
   )
+  op share(self) → Share = Share {
+    direction = self.direction,
+    units = self.stale,
+    follows = self.follows
+  }
+
+record Share { direction: Direction, units: list[UnitKey], follows: bool = false }
 
 pub enum AuditTask =
   | critic { pass: (int where self ≥ 1), consolidator_passes: NonNeg }
@@ -544,13 +566,21 @@ pub component schedule
       )
       | @d → closes_shortest(tasks.links, task, d, result) ∧ tasks' = tasks
     )
-  pub effect grow(growth: Growth) writes plan, tasks
-    rule grow_gives_every_woken_and_born_unit_a_waiting_task must then grown(
-      plan,
-      plan',
-      growth,
-      tasks,
-      tasks'
+  pub effect grow(growth: Growth) → ScheduleError? writes plan, tasks
+    rule grow_gives_every_woken_and_born_unit_a_waiting_task must then (
+      match result
+      | none → grown(plan, plan', growth, tasks, tasks')
+      | @error → (
+        plan' = plan
+        ∧ tasks' = tasks
+        ∧ (
+          ∃ added ∈ list[PlanTile]
+          · (
+            (∀ tile ∈ added · is_cut_for_the_born(growth, tile))
+            ∧ refuses_a_taken_key(error, plan.tiles, added)
+          )
+        )
+      )
     )
     rule grow_leaves_a_woken_unit_in_one_task must then (
       ∀ w ∈ growth.wakes
@@ -562,45 +592,71 @@ pub component schedule
       tasks,
       tasks'
     )
-  pub effect add_pass(stage: PlanStage, batch: Batch) → TaskId writes plan, tasks
+  pub effect add_pass(stage: PlanStage, batch: Batch) → Result[
+    TaskId,
+    ScheduleError
+  ] writes plan, tasks
     rule add_pass_adds_one_task_that_row_readers_wait_on must then (
-      plan'.tiles = plan.tiles ++ [batch_tile(stage, batch.part)]
-      ∧ adds_tasks(plan, plan', tasks, tasks', [pass_task(stage, batch)], [result])
+      match result
+      | Result.err { @error } → (
+        plan' = plan
+        ∧ tasks' = tasks
+        ∧ refuses_a_taken_key(error, plan.tiles, [batch_tile(stage, batch.part)])
+      )
+      | Result.ok { value = @id } → (
+        plan'.tiles = plan.tiles ++ [batch_tile(stage, batch.part)]
+        ∧ adds_tasks(plan, plan', tasks, tasks', [pass_task(stage, batch)], [id])
+      )
     )
-  pub effect add_audit(
-    stage: PlanStage,
-    part: UnitKey,
-    audit: AuditTask
-  ) → TaskId writes plan, tasks
+  pub effect add_audit(stage: PlanStage, part: UnitKey, audit: AuditTask) → Result[
+    TaskId,
+    ScheduleError
+  ] writes plan, tasks
     rule add_audit_adds_one_task_the_stage_s_readers_wait_on must then (
-      plan'.tiles = plan.tiles ++ [batch_tile(stage, part)]
-      ∧ adds_tasks(plan, plan', tasks, tasks', [audit_task(stage, part, audit, [])], [result])
+      match result
+      | Result.err { @error } → (
+        plan' = plan
+        ∧ tasks' = tasks
+        ∧ refuses_a_taken_key(error, plan.tiles, [batch_tile(stage, part)])
+      )
+      | Result.ok { value = @id } → (
+        plan'.tiles = plan.tiles ++ [batch_tile(stage, part)]
+        ∧ adds_tasks(plan, plan', tasks, tasks', [audit_task(stage, part, audit, [])], [id])
+      )
     )
   pub effect add_audit_consolidators(
     stage: PlanStage,
     parts: list[UnitKey],
     clusters: list[ConsolidatorCluster]
-  ) → list[TaskId] writes plan, tasks
+  ) → Result[list[TaskId], ScheduleError] writes plan, tasks
     rule each_cluster_has_a_task_that_waits_on_the_clusters_it_names must when (
       length(parts) = length(clusters)
     ) then (
-      plan'.tiles = plan.tiles ++ (each part ∈ parts · batch_tile(stage, part))
-      ∧ adds_tiles_alone(plan, plan')
-      ∧ length(result) = length(clusters)
-      ∧ (∀ id ∈ result · id.no ≥ tasks.links.next)
-      ∧ sets.distinct(result)
-      ∧ keeps_tasks(tasks, tasks', {}, sets.set_of(result))
-      ∧ linked_in(plan', tasks, tasks', sets.set_of(result), waits_among(result, clusters), {})
-      ∧ readers_wait(plan', tasks', sets.set_of(result))
-      ∧ (
-        ∀ at ∈ 0 .. length(clusters) - 1
-        · (
-          match (nth(result, at), nth(clusters, at))
-          | (@id, @cluster) when id ≠ none ∧ cluster ≠ none → (
-            consolidates(plan, stage, lookup(tasks'.entries, id), cluster)
-            ∧ (∀ `on` ∈ cluster_waits(result, cluster, at) · tasks'.links.waits_on(id, `on`))
+      match result
+      | Result.err { @error } → (
+        plan' = plan
+        ∧ tasks' = tasks
+        ∧ refuses_a_taken_key(error, plan.tiles, each part ∈ parts · batch_tile(stage, part))
+      )
+      | Result.ok { value = @ids } → (
+        plan'.tiles = plan.tiles ++ (each part ∈ parts · batch_tile(stage, part))
+        ∧ adds_tiles_alone(plan, plan')
+        ∧ length(ids) = length(clusters)
+        ∧ (∀ id ∈ ids · id.no ≥ tasks.links.next)
+        ∧ sets.distinct(ids)
+        ∧ keeps_tasks(tasks, tasks', {}, sets.set_of(ids))
+        ∧ linked_in(plan', tasks, tasks', sets.set_of(ids), waits_among(ids, clusters), {})
+        ∧ readers_wait(plan', tasks', sets.set_of(ids))
+        ∧ (
+          ∀ at ∈ 0 .. length(clusters) - 1
+          · (
+            match (nth(ids, at), nth(clusters, at))
+            | (@id, @cluster) when id ≠ none ∧ cluster ≠ none → (
+              consolidates(plan, stage, lookup(tasks'.entries, id), cluster)
+              ∧ (∀ `on` ∈ cluster_waits(ids, cluster, at) · tasks'.links.waits_on(id, `on`))
+            )
+            | (_, _) → false
           )
-          | (_, _) → false
         )
       )
     )

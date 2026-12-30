@@ -2,7 +2,7 @@
 use language.base { NamedPath, NodeKey, NonNeg, RepoPath }
 use language { LayerName }
 use hosting.layers { StageKey, UnitKey, Unrealized, lies_in }
-use hosting.layers.tiles { Part }
+use hosting.layers.tiles { Part, all_leaves, keyed, shape_of }
 use std.graph { edge, reach }
 use std.sets { keys, union_all }
 
@@ -26,6 +26,18 @@ pub fn stage_keys(w: Works) → set[StageKey] = keys(w.stages)
 pub fn tree_at(w: Works, stage: StageKey) → Part? = (
   match lookup(w.stages, stage) | none → none | @work → work.tree
 )
+  rule gives_each_part_a_key_of_its_own must then (
+    match result | none → true | @tree → keyed(shape_of(tree))
+  )
+  rule has_each_unit_of_the_stage_at_a_leaf must then (
+    ∀ u ∈ units_of(w)
+    where u.stage = stage
+    · (
+      match result
+      | none → false
+      | @tree → TreeKey.leaf { key = u.unit }.word() ∈ all_leaves(shape_of(tree))
+    )
+  )
 
 section what_a_change_moved
 

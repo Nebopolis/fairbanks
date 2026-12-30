@@ -91,7 +91,7 @@ pub opaque record Repository {
       result is ok
       ⇔ (
         self.layout = Layout.native
-        ∨ (message_of(commit).design = none ∧ ¬ (∃ tip ∈ design_tips · reaches(tip, commit)))
+        ∨ (message_of(commit).told().design = none ∧ ¬ (∃ tip ∈ design_tips · reaches(tip, commit)))
       )
     )
   pub op blame(self, path: RepoPath, line: int) → Blamed
@@ -135,7 +135,7 @@ pub opaque record Repository {
     rule commit_of_builds_the_files_on_the_view must then (
       files_of(result.id) = files.files
       ∧ parent_of(result.id) = onto.id
-      ∧ message_of(result.id) = parse(written(message))
+      ∧ message_of(result.id) = written(message)
     )
   pub op decide_finish(self, facts: FinishFacts) → Result[DesignFinish?, ProjectError] = (
     match self.layout

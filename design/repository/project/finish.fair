@@ -127,7 +127,7 @@ fn merge_commit(
   files: Snapshot
 ) → DesignCommit ∈ DesignCommit where (
   files_of(self.id) = files.files
-  ∧ message_of(self.id).code = code
+  ∧ message_of(self.id).told().code = code
   ∧ reaches(self.id, job.id)
   ∧ (match main | none → true | @held → reaches(self.id, held.id))
 )
@@ -139,7 +139,7 @@ fn merge_commit(
         | none → [job.id]
         | @held when held.id = job.id → [job.id]
         | @held → [held.id, job.id],
-        NewMessage { head = MessageHead.subject { line = "Merge" }, code }
+        NewMessage.worded { subject = "Merge", below = Below.code { code = NamedCode { code } } }
       )
     }
   }
@@ -147,7 +147,8 @@ fn merge_commit(
     rules = {
       committed.holds_the_files,
       committed.goes_on_from_its_parents,
-      committed.has_the_message
+      committed.has_the_message,
+      written.a_worded_one_tells_what_stands_below_it
     }
   }
   rule r_the_code_a_design_was_merged_for_is_never_read_as_a_persons must then (
