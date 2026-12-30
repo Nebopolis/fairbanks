@@ -296,8 +296,20 @@ fn lines_of(change: FileChange) → Lines ∈ Lines where (
     | true → self ∈ { Lines.binary, Lines.text { added = 0, removed = 0 } }
     | false → self ≠ Lines.text { added = 0, removed = 0 }
   )
-  | FileChange.added { etc } → (match self | Lines.text { @removed, etc } → removed = 0 | _ → true)
-  | FileChange.removed { etc } → (match self | Lines.text { @added, etc } → added = 0 | _ → true)
+  | FileChange.added { @to } → (
+    match self
+    | Lines.text { @added, @removed } → (
+      removed = 0 ∧ (added = 0 ⇔ words_of_a_side(to.file.blob) = "")
+    )
+    | _ → true
+  )
+  | FileChange.removed { @from } → (
+    match self
+    | Lines.text { @added, @removed } → (
+      added = 0 ∧ (removed = 0 ⇔ words_of_a_side(from.file.blob) = "")
+    )
+    | _ → true
+  )
 )
   via observed { of = git }
   via fact { of = git, source = "git-diff(1) --diff-algorithm=myers" }
@@ -317,6 +329,11 @@ fn hunks_of(change: FileChange) → text? = (
   | Lines.binary → (match keeps_its_blob(change) | true → "" | false → none)
   | _ → hunks_between(blob_before(change), blob_after(change))
 )
+  rule are_empty_only_where_no_line_changes must then (
+    match lines_of(change)
+    | Lines.text { @added, @removed } → result = "" ⇔ added = 0 ∧ removed = 0
+    | _ → true
+  )
 fn blob_before(change: FileChange) → BlobId?
   | FileChange.added { etc } → none
   | FileChange.removed { @from } → from.file.blob
