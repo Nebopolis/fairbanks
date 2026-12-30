@@ -158,6 +158,7 @@ fn asked(r: Record, ask: Ask, session: SessionId) → Record = Record {
   rule lists_each_session_it_did must when ask ≠ Ask.remove then (
     listed(Result.ok { value = listing_of(r) }) ⊆ listed(Result.ok { value = listing_of(result) })
   )
+    via holds_by { rules = { listing_of.names_each_launched_session_with_a_state } }
 
 fn listing_of(r: Record) → set[Observed] = sets.union_all(
   each id ∈ sets.keys(r.launched)
@@ -175,6 +176,10 @@ fn listing_of(r: Record) → set[Observed] = sets.union_all(
     | _ → {}
   )
 )
+  rule names_each_launched_session_with_a_state must then (
+    listed(Result.ok { value = result })
+    = (each id ∈ sets.keys(r.launched) where lookup(r.states, id) ≠ none · id)
+  )
   rule each_is_listed_truly must then ∀ o ∈ result · lists_truly(r, o)
 
 fn lists_truly(r: Record, o: Observed) → bool = (

@@ -37,8 +37,12 @@ pub opaque record Identity {
 fn said_of(one: Identity) → text = strings.joined(one.name ++ " ", "<", one.email ++ ">")
   rule is_the_name_and_the_address must then result = one.name ++ " <" ++ one.email ++ ">"
     via holds_by { rules = { strings.joined.is_its_parts_in_a_row } }
+  rule cuts_back_into_the_two must then (
+    split_once(result, "<") = (one.name ++ " ", one.email ++ ">")
+  )
+    via holds_by { rules = { strings.joined.cuts_back, is_actor_part.holds_no_angle_bracket } }
   rule each_has_its_own must then ∀ other ∈ Identity · said_of(other) = result ⇒ other = one
-    via holds_by { rules = { strings.joined.cuts_back } }
+    via holds_by { rules = { said_of.cuts_back_into_the_two } }
 
 pub record GitCaller {
   mark: EnvMark,
@@ -340,7 +344,7 @@ pub opaque record Git {
     | none → missing_object(commit.object())
     | @c → Result.ok { value = first(c.parents) }
   )
-  pub op parents(self, commit: CommitId) → Result[list[CommitId], GitError] = (
+  pub op parents(self, commit: CommitId) → Result[Parents, GitError] = (
     match lookup(self.repo.commits, commit)
     | none → missing_object(commit.object())
     | @c → Result.ok { value = c.parents }
@@ -457,7 +461,7 @@ pub opaque record Git {
       changes,
       result
     )
-  pub op commit_tree(self, tree: TreeId, parents: list[CommitId], message: Print) → Result[
+  pub op commit_tree(self, tree: TreeId, parents: Parents, message: Print) → Result[
     CommitId,
     GitError
   ] writes self
@@ -479,7 +483,7 @@ pub opaque record Git {
       )
       | _ → result = git_error(Cause.no_identity) ∧ self.repo' = self.repo
     )
-  pub op commit_tree_fixed(self, tree: TreeId, parents: list[CommitId], message: Print) → Result[
+  pub op commit_tree_fixed(self, tree: TreeId, parents: Parents, message: Print) → Result[
     CommitId,
     GitError
   ] writes self

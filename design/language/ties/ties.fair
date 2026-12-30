@@ -223,6 +223,12 @@ fn laid(under: Rows, top: Rows, keys: set[TieKey]) → Rows = (
   each key ∈ sets.keys(under) ∪ keys
   · (key, match key ∈ keys | true → lookup(top, key) | false → lookup(under, key))
 )
+  rule is_what_lies_under_where_the_two_agree_on_the_keys must when (
+    ∀ key ∈ keys · lookup(under, key) = lookup(top, key)
+  ) then result = under
+  rule is_the_top_where_the_two_agree_on_the_rest must when (
+    ∀ key ∈ sets.keys(under) ∪ sets.keys(top) ∖ keys · lookup(under, key) = lookup(top, key)
+  ) then result = top
 
 pub interface TieRows
   op rows() → set[Tie]

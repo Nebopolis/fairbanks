@@ -14,9 +14,11 @@ type TreeFiles = map[RepoPath, TreeFile]
 const main_branch: BranchName = BranchName { name = "main" }
 const master_branch: BranchName = BranchName { name = "master" }
 
+pub type Parents = list[CommitId] where sets.distinct(self)
+
 record Facts {
   tree: TreeId,
-  parents: list[CommitId],
+  parents: Parents,
   time: int,
   author: Identity,
   committer: Identity,
@@ -72,6 +74,19 @@ fn parent_edges_of(commits: map[CommitId, Facts]) → set[graph.edge[CommitId]] 
     | @made → (each p ∈ sets.set_of(made.parents) · graph.edge { from = c, to = p })
   )
 )
+  rule are_between_held_commits must when (
+    ∀ c ∈ sets.values(commits) · ∀ p ∈ c.parents · p ∈ sets.keys(commits)
+  ) then ∀ e ∈ result · { e.from, e.to } ⊆ sets.keys(commits)
+  rule lead_to_held_commits_alone must when (
+    ∀ c ∈ sets.values(commits) · ∀ p ∈ c.parents · p ∈ sets.keys(commits)
+  ) then (
+    ∀ from ∈ CommitId
+    · (
+      graph.reach(parent_edges_of(commits), { from }) ⊆ { from } ∪ sets.keys(commits)
+      ∧ (from ∉ sets.keys(commits) ⇒ graph.reach(parent_edges_of(commits), { from }) ⊆ { from })
+    )
+  )
+    via holds_by { rules = { parent_edges_of.are_between_held_commits } }
 
 section objects_by_their_kind
 

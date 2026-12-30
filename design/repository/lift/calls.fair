@@ -89,11 +89,15 @@ fn edges(calls: set[StatedCall]) → set[graph.edge[ItemKey]] = (
   each c ∈ calls · graph.edge { from = c.from, to = c.to }
 )
 
-fn acyclic(calls: set[StatedCall]) → set[StatedCall] ∈ set[StatedCall] where (
-  self ⊆ calls
-  ∧ graph.acyclic(edges(self))
-  ∧ (∀ left ∈ calls ∖ self · left.from ∈ graph.reach(edges(self), { left.to }))
+fn acyclic(calls: set[StatedCall]) → set[StatedCall] = (
+  each call ∈ calls
+  where graph.edge { from = call.from, to = call.to } ∈ graph.most_without_a_cycle({}, edges(calls))
+  · call
 )
+  rule keeps_the_edges_that_close_no_cycle must then (
+    edges(result) = graph.most_without_a_cycle({}, edges(calls))
+  )
+    via holds_by { rules = { graph.most_without_a_cycle.takes_none_but_these } }
 
 fn all_calls(r: Reading, homes: map[ItemKey, Home]) → set[StatedCall] = sets.union_all(
   each from ∈ effects(r, homes) · sets.set_of(read_calls(r, homes, from))

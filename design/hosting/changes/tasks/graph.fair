@@ -19,12 +19,14 @@ pub opaque record TaskGraph { next: NonNeg, nodes: set[Node] } where ∀ n ∈ n
   pub op from_tasks(entries: list[(TaskId, Task, TaskSlot)]) → TaskGraph = graph_of(entries)
   pub op set_slot(self, id: TaskId, slot: TaskSlot) writes self
     rule set_slot_moves_that_task_alone must then self' = slotted(self, id, slot)
-  pub op ready_ids(self) → list[TaskId] = each id ∈ ready(self) by id.no · id
+  pub op ready_ids(self) → list[TaskId] = in_order(ready(self))
     rule ready_ids_are_the_ready_in_order must then in_id_order(result, ready(self))
-  pub op ready_together(self, among: set[TaskId]) → list[TaskId] = (
-    each id ∈ ready_among(self, among) by id.no · id
+      via holds_by { rules = { in_order.lists_each_by_its_number } }
+  pub op ready_together(self, among: set[TaskId]) → list[TaskId] = in_order(
+    ready_among(self, among)
   )
     rule tasks_taken_together_come_in_order must then in_id_order(result, ready_among(self, among))
+      via holds_by { rules = { in_order.lists_each_by_its_number } }
   pub op all_closed(self) → bool = self.open_ids() = {}
   pub op open_ids(self) → set[TaskId] = each n ∈ self.nodes where n.slot ≠ TaskSlot.closed · n.id
   pub op waits_on(self, id: TaskId, `on`: TaskId) → bool = `on` ∈ self.upstream(id)
@@ -42,10 +44,9 @@ pub opaque record TaskGraph { next: NonNeg, nodes: set[Node] } where ∀ n ∈ n
           shortest_path.fewer_steps_do_not_lead_there
         }
       }
-  pub op waiting_on_tile(self, tile: TileKey) → list[TaskId] = (
-    each id ∈ waiting_at(self, tile) by id.no · id
-  )
+  pub op waiting_on_tile(self, tile: TileKey) → list[TaskId] = in_order(waiting_at(self, tile))
     rule waiting_on_tile_lists_in_order must then in_id_order(result, waiting_at(self, tile))
+      via holds_by { rules = { in_order.lists_each_by_its_number } }
 
 fn waiting_at(g: TaskGraph, tile: TileKey) → set[TaskId] = (
   each n ∈ g.nodes where n.slot = TaskSlot.waiting ∧ n.tile = tile · n.id
@@ -116,6 +117,8 @@ rule r_tasks_taken_together_wait_on_nothing_but_each_other must then (
   ∧ ready_among(first_closed, { t(1) }) = { t(1) }
 )
 
+fn in_order(ids: set[TaskId]) → list[TaskId] = each id ∈ ids by id.no · id
+  rule lists_each_by_its_number must then in_id_order(result, ids)
 fn in_id_order(l: list[TaskId], ids: set[TaskId]) = (
   sets.set_of(l) = ids ∧ (∀ pair ∈ zip(l, drop(l, 1)) · pair.0.no < pair.1.no)
 )

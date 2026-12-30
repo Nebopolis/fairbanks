@@ -44,6 +44,7 @@ pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where 
         )
       )
     )
+      via holds_by { rules = { snapshot_with.holds_these_files } }
   pub op for_checks(self) → Result[Snapshot, ProjectError] = (
     match self.settings()
     | Result.err { @error } → Result.err { error }

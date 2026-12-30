@@ -61,6 +61,11 @@ fn rows_told(base: TiesTable, theirs: TiesTable) → Rows = laid(
   base.entries,
   each key ∈ sets.keys(base.entries) where is_damaged_in(base, theirs, key) · key
 )
+  rule are_the_rows_of_a_table_against_itself must then rows_told(base, base) = base.entries
+    via holds_by { rules = { laid.is_what_lies_under_where_the_two_agree_on_the_keys } }
+  rule keep_each_row_that_a_damaged_line_may_be must then (
+    ∀ key ∈ sets.keys(base.entries) · is_damaged_in(base, theirs, key) ⇒ key ∈ sets.keys(result)
+  )
 
 fn is_damaged_in(base: TiesTable, theirs: TiesTable, key: TieKey) → bool = (
   key ∉ sets.keys(theirs.entries)
@@ -87,6 +92,12 @@ rule r_a_damaged_line_removes_no_row must then (
     )
   )
 )
+  via holds_by {
+    rules = {
+      rows_told.keep_each_row_that_a_damaged_line_may_be,
+      rows_merged.keeps_each_row_that_both_sides_have
+    }
+  }
 
 section two_tables
 
@@ -95,6 +106,17 @@ fn pick(base: Rows, ours: Rows, theirs: Rows, key: TieKey) → MergePick = (
   | true → MergePick.conflict
   | false → merge_row(lookup(base, key), lookup(ours, key), lookup(theirs, key))
 )
+  rule takes_the_side_that_did_something must then (
+    pick(base, ours, base, key) = MergePick.ours
+    ∧ (
+      pick(base, base, theirs, key)
+      = (
+        match lookup(theirs, key) = lookup(base, key)
+        | true → MergePick.ours
+        | false → MergePick.theirs
+      )
+    )
+  )
 
 fn is_moved_apart(base: Rows, ours: Rows, theirs: Rows, key: TieKey) → bool = (
   key.node ≠ none
@@ -233,6 +255,9 @@ fn rows_merged(base: Rows, ours: TiesTable, theirs: Rows) → TiesTable = TiesTa
   entries = laid(ours.entries, theirs, keys_picked(base, ours.entries, theirs, MergePick.theirs)),
   unread = ours.unread
 }
+  rule keeps_each_row_that_both_sides_have must then (
+    sets.keys(ours.entries) ∩ sets.keys(theirs) ⊆ sets.keys(result.entries)
+  )
 
 fn merge_of(base: Rows, ours: TiesTable, theirs: Rows) → TiesMerged = (
   match (
@@ -243,6 +268,21 @@ fn merge_of(base: Rows, ours: TiesTable, theirs: Rows) → TiesMerged = (
   | (_, true) → TiesMerged.same
   | _ → TiesMerged.rows { table = rows_merged(base, ours, theirs) }
 )
+  rule is_the_other_side_where_one_did_nothing must then (
+    merge_of(base, ours, base) = TiesMerged.same
+    ∧ (
+      match merge_of(ours.entries, ours, theirs)
+      | TiesMerged.rows { @table } → table.entries = theirs
+      | @merged → merged = TiesMerged.same ∧ theirs = ours.entries
+    )
+  )
+    via holds_by {
+      rules = {
+        pick.takes_the_side_that_did_something,
+        laid.is_what_lies_under_where_the_two_agree_on_the_keys,
+        laid.is_the_top_where_the_two_agree_on_the_rest
+      }
+    }
 
 pub rule r_what_one_side_left_alone_is_the_others must then (
   ∀ base, side ∈ TiesTable
@@ -255,3 +295,9 @@ pub rule r_what_one_side_left_alone_is_the_others must then (
     )
   )
 )
+  via holds_by {
+    rules = {
+      rows_told.are_the_rows_of_a_table_against_itself,
+      merge_of.is_the_other_side_where_one_did_nothing
+    }
+  }

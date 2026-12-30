@@ -34,6 +34,9 @@ fn is_actor_part(t: text) → bool = (
   ∧ ¬ strings.ends_with(t, " ")
   ∧ ¬ holds_any(t, { "<", ">" })
 )
+  rule holds_no_angle_bracket must when result then (
+    ¬ strings.contains(t, "<") ∧ ¬ strings.contains(t, ">")
+  )
 
 fn is_ending(t: text) → bool = t ≠ "" ∧ ¬ holds_any(t, glob_marks)
 
