@@ -365,7 +365,7 @@ fn code_in(files: language.base.Files, path: RepoPath) → Result[ReadFile?, Unr
   match self
   | Result.err { @error } → error.path = none
   | Result.ok { value = @read } → (
-    match read | none → true | @code → files.is_file(path) = true ∧ code.path = path
+    match read | none → true | @code → files.open(path) = true ∧ code.path = path
   )
 )
 
