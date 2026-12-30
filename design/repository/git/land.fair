@@ -161,9 +161,7 @@ rule only_an_undo_settles_a_land_left_begun for land_steps must when (
 
 section what_a_land_refuses
 
-fn path_covers(above: RepoPath, path: RepoPath) → bool = (
-  path = above ∨ starts_with(path.steps, above.steps ++ "/")
-)
+fn path_covers(above: RepoPath, path: RepoPath) → bool = path = above ∨ path.lies_under(above)
 
 fn land_changes(repo: Repo, land: Land) → Diff = files_diff(
   held_files(repo, tree_of_commit(repo, land.onto)),

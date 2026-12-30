@@ -30,66 +30,169 @@ fn step_text(step: SymbolStep) → text
   | SymbolStep.named { @name } → name.word()
   | SymbolStep.as_trait { @ty, @tr } → "<" ++ ty.word() ++ " as " ++ tr ++ ">"
   | SymbolStep.impl_block { @ty, @tr, @nth } → (
-    "impl "
-    ++ (match tr | none → "" | @name → name ++ " for ")
-    ++ ty.word()
-    ++ (match nth | 0 → "" | _ → "#" ++ strings.decimal(nth))
+    "impl " ++ (match tr | none → "" | @name → name ++ " for ") ++ ty.word() ++ count_mark(nth)
   )
   | SymbolStep.macro_step { @name } → name ++ "!"
+fn count_mark(nth: NonNeg) → text = match nth | 0 → "" | _ → "#" ++ strings.decimal(nth)
+fn spelled(steps: list[SymbolStep]) → text = strings.join(each step ∈ steps · step_text(step), "::")
 
-fn is_one_step(step: SymbolStep) → bool ∈ bool where (
-  match step
-  | SymbolStep.named { @name } → (
-    (is_word(name.head) ∧ name.args = none ⇒ self)
-    ∧ (
-      self
-      ⇒ (
-        name.head ≠ ""
-        ∧ ¬ starts_with(name.head, "impl ")
-        ∧ ¬ (
-          starts_with(name.head, "<")
-          ∧ strings.ends_with(name.word(), ">")
-          ∧ strings.contains(name.word(), " as ")
-        )
-        ∧ (name.word() = "!" ∨ ¬ strings.ends_with(name.word(), "!"))
-      )
+section cuts_outside_brackets
+
+fn depth_after(depth: int, so_far: text, letter: text) → int = (
+  match letter
+  | _ when letter ∈ { "<", "(", "[", "{{" } → depth + 1
+  | ">" when strings.ends_with(so_far, "-") → depth
+  | _ when letter ∈ { ">", ")", "]", "}}" } → depth - 1
+  | _ → depth
+)
+fn cut_at_colons(left: list[text], depth: int, so_far: text) → list[text]
+  | @left, _, "impl " → ["impl " ++ strings.join(left, "")]
+  | [], _, @so_far → [so_far]
+  | [":", ...@rest], 0, @so_far when strings.ends_with(so_far, ":") → (
+    [strings.head(so_far, length(so_far) - 1)] ++ cut_at_colons(rest, 0, "")
+  )
+  | [@c, ...@rest], @depth, @so_far → cut_at_colons(
+    rest,
+    depth_after(depth, so_far, c),
+    so_far ++ c
+  )
+  rule joins_back must then (
+    result ≠ [] ∧ strings.join(result, "::") = so_far ++ strings.join(left, "")
+  )
+  rule is_one_where_no_colon_is_left must when ":" ∉ left then (
+    result = [so_far ++ strings.join(left, "")]
+  )
+fn last_cut(left: list[text], mark: text, depth: int, so_far: text) → (text, text)?
+  | [], _, _, _ → none
+  | [@c, ...@rest], @mark, @depth, @so_far → (
+    match (
+      last_cut(rest, mark, depth_after(depth, so_far, c), so_far ++ c),
+      strings.after_start(c ++ strings.join(rest, ""), mark)
     )
+    | (none, @after) when depth = 0 ∧ after ≠ none → (so_far, after)
+    | (@later, _) → later
   )
-  | SymbolStep.as_trait { @ty, @tr } → self ⇒ ty.head ≠ "" ∧ tr ≠ ""
-  | SymbolStep.impl_block { @ty, @tr, etc } → self ⇒ ty.head ≠ "" ∧ tr ≠ ""
-  | SymbolStep.macro_step { @name } → self ⇒ name ≠ ""
-)
-fn are_steps(steps: list[SymbolStep]) → bool
-  | [] → false
-  | [@last] → is_one_step(last)
-  | [@owner, ...@owned] → is_one_step(owner) ∧ ¬ (owner is impl_block) ∧ are_steps(owned)
-fn spelled(steps: list[SymbolStep]) → text
-  | [] → ""
-  | [@last] → step_text(last)
-  | [@owner, ...@rest] → step_text(owner) ++ "::" ++ spelled(rest)
-fn symbol_steps(raw: text) → list[SymbolStep] ∈ list[SymbolStep] where (
-  (self ≠ [] ⇒ are_steps(self) ∧ spelled(self) = raw)
-  ∧ (∀ steps ∈ list[SymbolStep] · are_steps(steps) ∧ spelled(steps) = raw ⇒ self = steps)
-  ∧ (is_plain_symbol(raw) ⇒ self ≠ [])
-)
-
-const word_chars: text = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
-
-fn is_plain_word(raw: text) → bool = raw ≠ "" ∧ strings.made_of(raw, word_chars)
-fn is_plain_impl(raw: text) → bool = (
-  match (starts_with(raw, "<"), split_once(strings.tail(raw, length(raw) - 1), " as "))
-  | (true, (@ty, @tr)) → (
-    is_plain_word(ty) ∧ strings.ends_with(tr, ">") ∧ is_plain_word(strings.head(tr, length(tr) - 1))
+  rule joins_back must then (
+    match result
+    | none → true
+    | (@start, @after) → start ++ mark ++ after = so_far ++ strings.join(left, "")
   )
-  | _ → false
+
+section reading_a_symbol
+
+fn name_in(raw: text) → StepName = (
+  match split_once(raw, "<")
+  | (@head, @rest) when is_word(without_raw_mark(head)) ∧ strings.ends_with(rest, ">") → StepName {
+    head,
+    args = strings.head(rest, length(rest) - 1)
+  }
+  | _ → StepName { head = raw, args = none }
 )
-fn is_plain_symbol(raw: text) → bool = (
-  match split_once(raw, "::")
-  | none → is_plain_word(raw)
-  | (@owner, @own) → (is_plain_word(owner) ∨ is_plain_impl(owner)) ∧ is_plain_word(own)
+  rule spells_it must then result.word() = raw
+fn count_in(left: list[text], so_far: text) → (text, NonNeg)
+  | [], @so_far → (so_far, 0)
+  | [@c, ...@rest], @so_far → (
+    match strings.parse_decimal(strings.join(rest, ""))
+    | @nth when nth ≠ none ∧ nth ∈ NonNeg ∧ count_mark(nth) = c ++ strings.join(rest, "") → (
+      so_far,
+      nth
+    )
+    | _ → count_in(rest, so_far ++ c)
+  )
+  rule joins_back must then result.0 ++ count_mark(result.1) = so_far ++ strings.join(left, "")
+fn impl_in(block: text) → SymbolStep? = (
+  match count_in(strings.chars(block), "")
+  | (@named, @nth) → (
+    match last_cut(strings.chars(named), " for ", 0, "")
+    | none when named ≠ "" → SymbolStep.impl_block { ty = name_in(named), tr = none, nth }
+    | (@tr, @ty) when tr ≠ "" ∧ ty ≠ "" → SymbolStep.impl_block { ty = name_in(ty), tr, nth }
+    | _ → none
+  )
 )
-pub fn is_symbol_text(raw: text) → bool = is_plain_symbol(raw) ∨ symbol_steps(raw) ≠ []
-  rule it_is_a_text_that_reads_as_steps must then result ⇔ symbol_steps(raw) ≠ []
+  rule spells_it must when result ≠ none then step_text(result) = "impl " ++ block
+    via holds_by { rules = { count_in.joins_back, last_cut.joins_back, name_in.spells_it } }
+fn type_and_trait_in(raw: text) → (text, text)? = (
+  match starts_with(raw, "<") ∧ strings.ends_with(raw, ">")
+  | true → last_cut(
+    strings.chars(strings.head(strings.tail(raw, length(raw) - 1), length(raw) - 2)),
+    " as ",
+    0,
+    ""
+  )
+  | false → none
+)
+  rule spell_it must then (
+    match result | none → true | (@ty, @tr) → "<" ++ ty ++ " as " ++ tr ++ ">" = raw
+  )
+    via holds_by { rules = { last_cut.joins_back } }
+fn step_in(raw: text) → SymbolStep? = (
+  match (strings.after_start(raw, "impl "), type_and_trait_in(raw))
+  | _ when raw = "" → none
+  | (@block, _) when block ≠ none → impl_in(block)
+  | (_, (@ty, @tr)) → (
+    match ty ≠ "" ∧ tr ≠ "" | true → SymbolStep.as_trait { ty = name_in(ty), tr } | false → none
+  )
+  | _ when strings.ends_with(raw, "!") ∧ raw ≠ "!" → SymbolStep.macro_step {
+    name = strings.head(raw, length(raw) - 1)
+  }
+  | _ → SymbolStep.named { name = name_in(raw) }
+)
+  rule spells_it must when result ≠ none then step_text(result) = raw
+    via holds_by { rules = { impl_in.spells_it, type_and_trait_in.spell_it, name_in.spells_it } }
+fn steps_in(parts: list[text]) → list[SymbolStep]
+  | [] → []
+  | [@part] → (match step_in(part) | none → [] | @step → [step])
+  | [@part, ...@rest] → (
+    match (step_in(part), steps_in(rest))
+    | (@owner, @owned) when owner ≠ none ∧ owned ≠ [] → [owner] ++ owned
+    | _ → []
+  )
+  rule spell_the_parts must when result ≠ [] then spelled(result) = strings.join(parts, "::")
+    via holds_by { rules = { step_in.spells_it } }
+fn symbol_steps(raw: text) → list[SymbolStep] = steps_in(cut_at_colons(strings.chars(raw), 0, ""))
+  rule spell_the_text must when result ≠ [] then spelled(result) = raw
+    via holds_by { rules = { steps_in.spell_the_parts, cut_at_colons.joins_back } }
+  rule are_one_name_of_a_word must when is_word(raw) then result = [bare_name(raw)]
+    via holds_by { rules = { cut_at_colons.is_one_where_no_colon_is_left } }
+  rule are_those_of_each_form must then (
+    symbol_steps("Parser::next") = [bare_name("Parser"), bare_name("next")]
+    ∧ (
+      symbol_steps("<Name as Display>::fmt")
+      = [
+        SymbolStep.as_trait { ty = StepName { head = "Name", args = none }, tr = "Display" },
+        bare_name("fmt")
+      ]
+    )
+    ∧ (
+      symbol_steps("impl a::Display for Name#1")
+      = [
+        SymbolStep.impl_block {
+          ty = StepName { head = "Name", args = none },
+          tr = "a::Display",
+          nth = 1
+        }
+      ]
+    )
+    ∧ symbol_steps("vec!") = [SymbolStep.macro_step { name = "vec" }]
+  )
+  rule are_none_where_a_part_is_empty must then (
+    ∀ raw ∈ {
+      "",
+      "a::",
+      "::a",
+      "a::::b",
+      "impl ",
+      "impl  for T",
+      "impl Tr for ",
+      "< as Tr>",
+      "<T as >"
+    }
+    · symbol_steps(raw) = []
+  )
+fn bare_name(word: text) → SymbolStep = SymbolStep.named {
+  name = StepName { head = word, args = none }
+}
+pub fn is_symbol_text(raw: text) → bool = symbol_steps(raw) ≠ []
 
 section symbols_in_a_file
 

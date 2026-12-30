@@ -90,7 +90,7 @@ rule an_edit_is_named_by_every_set_of_rules must then (
 
 rule a_folder_left_out_lists_nothing must then (
   ∀ git ∈ Git
-  · ∀ dir ∈ git.caller.leaves_out · ∀ p ∈ RepoPath · dir_holds(dir, p) ⇒ ¬ is_untracked(git, p)
+  · ∀ dir ∈ git.caller.leaves_out · ∀ p ∈ RepoPath · dir.holds(p) ⇒ ¬ is_untracked(git, p)
 )
 
 section who_may_write
