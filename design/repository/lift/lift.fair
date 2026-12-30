@@ -47,11 +47,13 @@ pub opaque record LiftKinds {
 section what_a_lift_gives
 
 pub opaque record Lifted {
-  gained: map[DesignPath, list[MadeLine]] = {},
+  gained: map[DesignPath, FileGain] = {},
   rows: set[LiftTie] = {},
   unadded: set[LeftOut] = {}
 }
-  pub op files(self) → map[DesignPath, list[MadeLine]] = self.gained
+  pub op files(self) → map[DesignPath, list[MadeLine]] = (
+    each file ∈ sets.keys(self.gained) · (file, lines_of(gain_at(self.gained, file)))
+  )
   pub op ties(self) → set[LiftTie] = self.rows
   pub op left_out(self) → set[LeftOut] = self.unadded
   pub op is_empty(self) → bool = self.gained = {} ∧ self.rows = {}
@@ -119,22 +121,33 @@ fn refusal(r: Reading, scope: Scope, reach: LiftReach) → Unlifted? = (
   )
 )
 
-fn lifted(r: Reading, scope: Scope, reach: LiftReach) → Lifted ∈ Lifted where (
-  self.rows = rows_of(r, homes(r, scope, reach))
-  ∧ self.unadded = left_out_of(r, scope, reach)
-  ∧ states_nodes(r, homes(r, scope, reach), self.gained)
+fn lifted(r: Reading, scope: Scope, reach: LiftReach) → Lifted = (
+  match homes(r, scope, reach)
+  | @homes → Lifted {
+    gained = gained(r, homes),
+    rows = rows_of(r, homes),
+    unadded = left_out_of(r, scope, reach)
+  }
 )
+  via holds_by { rules = { homes.share_no_name } }
 
 rule r_a_lift_of_code_the_design_ties_adds_nothing must then (
   ∀ r ∈ Reading
   · (
-    ∀ gained ∈ map[DesignPath, list[MadeLine]]
+    ∀ scope ∈ Scope
     · (
-      sets.keys(r.items) ⊆ sets.keys(r.tied) ∧ states_nodes(r, {}, gained)
-      ⇒ Lifted { gained, rows = rows_of(r, {}) }.is_empty()
+      ∀ reach ∈ LiftReach
+      · sets.keys(r.items) ⊆ sets.keys(r.tied) ⇒ lifted(r, scope, reach).is_empty()
     )
   )
 )
+  via holds_by {
+    rules = {
+      homes.each_planned_item_has_one,
+      homes.share_no_name,
+      gained.is_empty_where_there_are_no_homes
+    }
+  }
 
 section why_a_lift_does_not_run
 

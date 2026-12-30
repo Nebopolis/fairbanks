@@ -8,7 +8,15 @@ use language.code { CodeIdent, CodePath, ItemKey }
 
 section where_a_node_goes
 
-record Home { folder: FolderPath, file: DesignPath, reach: LiftReach, name: Name, value: Name? }
+record Home {
+  folder: FolderPath,
+  file: DesignPath,
+  reach: LiftReach,
+  name: Name,
+  value: Name?
+} where file.folder = folder
+
+type Homes = map[ItemKey, Home] where are_of_unlike_names(self)
 
 fn node_in(folder: FolderPath, names: list[Name]) → NodePath = NodePath {
   steps = folder.steps ++ (each n ∈ names · n.text)
@@ -36,6 +44,11 @@ fn workspace_folder(r: Reading, dir: RepoDir?) → FolderPath ∈ FolderPath whe
     )
   }
 
+fn is_directly_below(folder: FolderPath, above: FolderPath) → bool = (
+  length(folder.steps) = length(above.steps) + 1
+  ∧ take(folder.steps, length(above.steps)) = above.steps
+)
+
 fn package_folder(r: Reading, dir: RepoDir) → FolderPath ∈ FolderPath where (
   match lookup(r.packages, dir)
   | none → true
@@ -43,8 +56,7 @@ fn package_folder(r: Reading, dir: RepoDir) → FolderPath ∈ FolderPath where 
     match (p.declared, workspace_folder(r, p.workspace))
     | (@made ∈ DeclaredCrate, _) → self = made.folder
     | (none, @above) → (
-      length(self.steps) = length(above.steps) + 1
-      ∧ take(self.steps, length(above.steps)) = above.steps
+      is_directly_below(self, above)
       ∧ (
         ∃ taken ∈ set[Name]
         · nth(self.steps, length(above.steps)) = claim(taken, [p.snake_name]).text
@@ -64,16 +76,6 @@ fn package_folder(r: Reading, dir: RepoDir) → FolderPath ∈ FolderPath where 
     )
   }
 
-fn wanted_names(homes: map[ItemKey, Home], item: ItemRead, reach: LiftReach) → list[text] = (
-  match item.owner
-  | none → candidates(item.snake, item.name, item.module_name, reach)
-  | @ty → (
-    match lookup(homes, ty)
-    | none → [item.owner_snake ++ "_" ++ item.snake_ident]
-    | @home → [home.name.text ++ "_" ++ item.snake_ident]
-  )
-)
-
 fn module_file(folder: FolderPath, module_name: text?) → DesignPath = DesignPath {
   folder,
   stem = (
@@ -83,55 +85,187 @@ fn module_file(folder: FolderPath, module_name: text?) → DesignPath = DesignPa
   )
 }
 
-fn homes(r: Reading, scope: Scope, reach: LiftReach) → map[ItemKey, Home] ∈ map[
+fn homes(r: Reading, scope: Scope, reach: LiftReach) → map[ItemKey, Home] = homes_in_turn(
+  names_in_use(r),
+  in_placing_order(places(r, scope, plan(r, scope, reach))),
+  {}
+)
+  rule each_planned_item_has_one must then sets.keys(result) = plan(r, scope, reach)
+    via holds_by {
+      rules = {
+        plan.holds_only_items_of_packages_that_are_read,
+        places.are_of_each_item_read,
+        homes_in_turn.are_of_each_item_left
+      }
+    }
+  rule take_no_name_their_folder_has must then (
+    ∀ dir ∈ sets.keys(r.packages)
+    · names_given(result, package_folder(r, dir)) ∩ taken_in(r, package_folder(r, dir)) = {}
+  )
+    via holds_by { rules = { homes_in_turn.take_no_name_in_use } }
+  rule share_no_name must then are_of_unlike_names(result)
+    via holds_by { rules = { homes_in_turn.share_no_name } }
+
+fn names_in_use(r: Reading) → map[FolderPath, set[Name]] ∈ map[FolderPath, set[Name]] where (
+  ∀ dir ∈ sets.keys(r.packages)
+  · taken_in(r, package_folder(r, dir)) ⊆ in_use_at(self, package_folder(r, dir))
+)
+  via met_by {
+    answer = (
+      each folder ∈ (each dir ∈ sets.keys(r.packages) · package_folder(r, dir))
+      · (folder, taken_in(r, folder))
+    )
+  }
+
+fn in_use_at(names: map[FolderPath, set[Name]], folder: FolderPath) → set[Name] = (
+  match lookup(names, folder) | none → {} | @some → some
+)
+
+record Place {
+  key: ItemKey,
+  folder: FolderPath,
+  file: DesignPath,
+  reach: LiftReach,
+  has_value: bool,
+  owner: ItemKey?,
+  own_word: text,
+  wanted: list[text]
+} where file.folder = folder
+
+fn places(r: Reading, scope: Scope, planned: set[ItemKey]) → set[Place] = sets.union_all(
+  each key ∈ planned
+  · (
+    match lookup(r.items, key)
+    | none → {}
+    | @item → {
+      Place {
+        key,
+        folder = package_folder(r, item.package),
+        file = module_file(package_folder(r, item.package), item.module_name),
+        reach = node_reach(r, scope, key),
+        has_value = lifts(item.kind).value,
+        owner = item.owner,
+        own_word = item.snake_ident,
+        wanted = (
+          match item.owner
+          | none → candidates(item.snake, item.name, item.module_name, node_reach(r, scope, key))
+          | _ → [item.owner_snake ++ "_" ++ item.snake_ident]
+        )
+      }
+    }
+  )
+)
+  rule are_of_each_item_read must when planned ⊆ sets.keys(r.items) then (
+    (each place ∈ result · place.key) = planned
+  )
+
+fn in_placing_order(places: set[Place]) → list[Place] ∈ list[Place] where (
+  sets.set_of(self) = places
+  ∧ sets.distinct(self)
+  ∧ (∀ a, b ∈ places · turn_of(a) < turn_of(b) ⇒ sets.precedes(self, a, b))
+)
+  via met_by { answer = each place ∈ places by turn_of(place) · place }
+
+fn turn_of(place: Place) → int = (
+  match (place.reach, place.owner)
+  | (LiftReach.surface, none) → 1
+  | (LiftReach.surface, _) → 2
+  | (LiftReach.inside, none) → 3
+  | (LiftReach.inside, _) → 4
+)
+
+fn homes_in_turn(
+  held: map[FolderPath, set[Name]],
+  left: list[Place],
+  homes: map[ItemKey, Home]
+) → map[ItemKey, Home]
+  | _, [], _ → homes
+  | _, [@place, ...@rest], _ → homes_in_turn(held, rest, with_next_home(held, homes, place))
+  rule are_of_each_item_left must then (
+    sets.keys(result) = sets.keys(homes) ∪ (each place ∈ sets.set_of(left) · place.key)
+  )
+    via holds_by { rules = { with_next_home.is_of_one_item_more } }
+  rule take_no_name_in_use must when take_none_of(homes, held) then take_none_of(result, held)
+    via holds_by { rules = { with_next_home.takes_no_name_in_use } }
+  rule share_no_name must when are_of_unlike_names(homes) then are_of_unlike_names(result)
+    via holds_by { rules = { with_next_home.shares_no_name } }
+
+fn take_none_of(homes: map[ItemKey, Home], held: map[FolderPath, set[Name]]) → bool = (
+  ∀ key ∈ sets.keys(homes)
+  · (
+    match lookup(homes, key)
+    | none → true
+    | @home → names_of(home) ∩ in_use_at(held, home.folder) = {}
+  )
+)
+
+fn with_next_home(held: map[FolderPath, set[Name]], homes: map[ItemKey, Home], place: Place) → map[
   ItemKey,
   Home
-] where (
-  sets.keys(self) = plan(r, scope, reach)
-  ∧ (
-    ∀ key ∈ sets.keys(self)
-    · (
-      match (lookup(self, key), lookup(r.items, key))
-      | (@home, @item) when home ≠ none ∧ item ≠ none → (
-        home.folder = package_folder(r, item.package)
-        ∧ home.file = module_file(home.folder, item.module_name)
-        ∧ home.reach = node_reach(r, scope, key)
-        ∧ (
-          ∃ taken ∈ set[Name]
-          · (
-            taken_in(r, home.folder) ⊆ taken
-            ∧ (
-              match home.value
-              | none → home.name = claim(taken, wanted_names(self, item, home.reach))
-              | @first_name → (
-                first_name = claim(taken, wanted_names(self, item, home.reach))
-                ∧ home.name = claim(taken ∪ { first_name }, wanted_names(self, item, home.reach))
-              )
-            )
-          )
-        )
-        ∧ names_of(home) ∩ taken_in(r, home.folder) = {}
-        ∧ (home.value ≠ none ⇔ lifts(item.kind).value)
-      )
-      | _ → false
-    )
+] = with_entry(homes, place.key, next_home(held, homes, place))
+  rule is_of_one_item_more must then sets.keys(result) = sets.keys(homes) ∪ { place.key }
+  rule takes_no_name_in_use must when take_none_of(homes, held) then take_none_of(result, held)
+    via holds_by { rules = { next_home.takes_no_name_that_is_taken } }
+  rule shares_no_name must when are_of_unlike_names(homes) then are_of_unlike_names(result)
+    via holds_by { rules = { next_home.takes_no_name_that_is_taken } }
+
+fn next_home(held: map[FolderPath, set[Name]], homes: map[ItemKey, Home], place: Place) → Home = (
+  match (
+    in_use_at(held, place.folder)
+    ∪ names_given(homes, place.folder)
+    ∪ names_given(homes, FolderPath { steps = [] }),
+    wanted_names(homes, place)
   )
-  ∧ (
-    ∀ a, b ∈ sets.keys(self)
-    · (
-      match (lookup(self, a), lookup(self, b))
-      | (@x, @y) when a ≠ b ∧ x ≠ none ∧ y ≠ none ∧ x.folder = y.folder → (
-        names_of(x) ∩ names_of(y) = {}
-      )
-      | _ → true
+  | (@taken, @wanted) → (
+    match (place.has_value, claim(taken, wanted))
+    | (false, @name) → home_at(place, name, none)
+    | (true, @first_name) → home_at(place, claim(taken ∪ { first_name }, wanted), first_name)
+  )
+)
+  rule takes_no_name_that_is_taken must then (
+    names_of(result) ∩ (in_use_at(held, result.folder) ∪ names_given(homes, result.folder)) = {}
+  )
+    via holds_by { rules = { claim.is_a_free_name } }
+
+fn home_at(place: Place, name: Name, value: Name?) → Home = Home {
+  folder = place.folder,
+  file = place.file,
+  reach = place.reach,
+  name,
+  value
+}
+
+fn wanted_names(homes: map[ItemKey, Home], place: Place) → list[text] = (
+  match place.owner
+  | none → place.wanted
+  | @ty → (
+    match lookup(homes, ty)
+    | none → place.wanted
+    | @home → [home.name.text ++ "_" ++ place.own_word]
+  )
+)
+
+fn are_of_unlike_names(homes: map[ItemKey, Home]) → bool = (
+  ∀ a, b ∈ sets.keys(homes)
+  · (
+    match (lookup(homes, a), lookup(homes, b))
+    | (@x, @y) when a ≠ b ∧ x ≠ none ∧ y ≠ none ∧ x.folder = y.folder → (
+      names_of(x) ∩ names_of(y) = {}
     )
+    | _ → true
   )
 )
 
 fn names_beside(r: Reading, homes: map[ItemKey, Home], folder: FolderPath) → set[Name] = (
-  held_in(r, folder)
-  ∪ sets.union_all(
-    each home ∈ sets.set_of(sets.values(homes)) where home.folder = folder · names_of(home)
+  held_in(r, folder) ∪ names_given(homes, folder)
+)
+
+fn names_given(homes: map[ItemKey, Home], folder: FolderPath) → set[Name] = sets.union_all(
+  each key ∈ sets.keys(homes)
+  · (
+    match lookup(homes, key)
+    | @home when home ≠ none ∧ home.folder = folder → names_of(home)
+    | _ → {}
   )
 )
 
@@ -192,36 +326,205 @@ fn rows_of(r: Reading, homes: map[ItemKey, Home]) → set[LiftTie] = sets.union_
 
 section what_each_file_gains
 
-fn lines_at(gained: map[DesignPath, list[MadeLine]], file: DesignPath) → list[MadeLine] = (
-  match lookup(gained, file) | none → [] | @lines → lines
+record FileGain { heads: set[Head] = {}, nodes: map[Name, MadeNode] = {} }
+
+enum Head =
+  | crate_line { ships: RepoDir }
+  | workspace_line { ships: RepoDir, public: set[Name] }
+  | import { folder: FolderPath }
+
+record MadeNode { params: list[Name], exported: bool, form: MadeForm }
+
+fn gained(r: Reading, homes: Homes) → map[DesignPath, FileGain] = (
+  match (folder_heads(r, sets.keys(homes)), brought_along(r, homes))
+  | (@heads, @brought) → (
+    each file ∈ (each head ∈ heads · head.0) ∪ files_of(homes) ∪ sets.keys(brought)
+    · (
+      file,
+      file_gain(
+        (each head ∈ heads where head.0 = file · head.1) ∪ gain_at(brought, file).heads,
+        beside(item_nodes(r, homes, file), gain_at(brought, file).nodes)
+      )
+    )
+  )
+)
+  rule is_empty_where_there_are_no_homes must when homes = {} then result = {}
+    via holds_by { rules = { folder_heads.is_empty_where_nothing_is_planned } }
+
+fn file_gain(heads: set[Head], nodes: map[Name, MadeNode]) → FileGain = FileGain {
+  heads = heads ∪ below_import(nodes),
+  nodes
+}
+
+fn gain_at(gains: map[DesignPath, FileGain], file: DesignPath) → FileGain = (
+  match lookup(gains, file) | none → FileGain {} | @gain → gain
 )
 
-fn states_nodes(
-  r: Reading,
-  homes: map[ItemKey, Home],
-  gained: map[DesignPath, list[MadeLine]]
-) → bool = (
-  (homes = {} ⇒ gained = {})
+fn files_of(homes: map[ItemKey, Home]) → set[DesignPath] = sets.union_all(
+  each key ∈ sets.keys(homes) · match lookup(homes, key) | none → {} | @home → { home.file }
+)
+
+section the_nodes_of_the_items
+
+fn item_nodes(r: Reading, homes: Homes, file: DesignPath) → map[Name, MadeNode] = (
+  each n ∈ names_given(homes, file.folder)
+  · (
+    n,
+    match item_named(homes, file, n)
+    | none → none
+    | @key → (match lookup(homes, key) | none → none | @home → node_of(r, homes, key, home, n))
+  )
+)
+
+fn item_named(homes: Homes, file: DesignPath, n: Name) → ItemKey? = (
+  the key ∈ sets.keys(homes)
+  where (match lookup(homes, key) | none → false | @home → home.file = file ∧ n ∈ names_of(home))
+)
+
+fn node_of(r: Reading, homes: map[ItemKey, Home], key: ItemKey, home: Home, n: Name) → MadeNode? = (
+  match (n = home.value, form_of(r, homes, key, home))
+  | (true, _) → MadeNode {
+    params = params_of(r, key),
+    exported = home.reach = LiftReach.surface,
+    form = MadeForm.record_ {
+      fields = [],
+      more = true,
+      below = may_mark(r, home.folder),
+      spelt = []
+    }
+  }
+  | (false, @form) when form ≠ none → MadeNode {
+    params = line_params(r, key),
+    exported = home.reach = LiftReach.surface,
+    form
+  }
+  | _ → none
+)
+  rule is_there_for_each_item_with_a_shape must when shape_of(r, key) ≠ none then result ≠ none
+
+fn line_params(r: Reading, key: ItemKey) → list[Name] = (
+  match shape_of(r, key) | ShapeRead.trait_ { etc } → [] | _ → params_of(r, key)
+)
+
+section what_the_forms_bring_along
+
+fn brought_along(r: Reading, homes: map[ItemKey, Home]) → map[DesignPath, FileGain] ∈ map[
+  DesignPath,
+  FileGain
+] where (
+  (homes = {} ⇒ self = {})
   ∧ (
-    ∀ key ∈ sets.keys(homes)
+    ∀ file ∈ sets.keys(self)
     · (
-      match lookup(homes, key)
-      | none → true
-      | @home → states_item(r, homes, key, home, gained) ∧ states_crate(r, key, home, gained)
+      match gain_at(self, file)
+      | FileGain { @heads, @nodes } → (
+        (∀ head ∈ heads · is_outside_import(head))
+        ∧ sets.keys(nodes) ∩ names_beside(r, homes, file.folder) = {}
+        ∧ (
+          ∀ n ∈ sets.keys(nodes)
+          · match lookup(nodes, n) | none → true | @node → may_be_brought(node.form)
+        )
+      )
     )
   )
-  ∧ (∀ file ∈ sets.keys(gained) · ∀ line ∈ lines_at(gained, file) · may_gain(r, homes, file, line))
-  ∧ (
-    ∀ file ∈ sets.keys(gained)
-    · sets.distinct(each line ∈ lines_at(gained, file) where line.name ≠ none · line.name)
-  )
-  ∧ (
-    ∀ file ∈ sets.keys(gained)
-    · (
-      (∃ line ∈ lines_at(gained, file) · is_marked_below(line.form))
-      ⇒ (∃ line ∈ lines_at(gained, file) · line.form = MadeForm.import { folder = below_folder })
+)
+  via met_by { answer = {} }
+
+fn is_outside_import(head: Head) → bool = (
+  match head | Head.import { @folder } → first(folder.steps) = "outside" | _ → false
+)
+
+fn may_be_brought(form: MadeForm) → bool = (
+  form is MadeForm.opaque_type
+  ∨ form is MadeForm.record_
+  ∨ form is MadeForm.bool_hole
+  ∨ form = result_form
+)
+
+fn result_form → MadeForm = MadeForm.enumeration {
+  variants = [
+    (
+      Name { text = "ok" },
+      [MadeSlot.field { name = Name { text = "value" }, ty = core_type("T", []) }]
+    ),
+    (
+      Name { text = "err" },
+      [MadeSlot.field { name = Name { text = "error" }, ty = core_type("E", []) }]
     )
+  ],
+  spelt = [none, none]
+}
+
+section the_head_lines_of_a_folder
+
+fn folder_heads(r: Reading, planned: set[ItemKey]) → set[(DesignPath, Head)] = (
+  match packages_written(r, planned)
+  | @dirs → (
+    sets.union_all(
+      each dir ∈ dirs · each head ∈ crate_heads(r, dir) · (crate_file(package_folder(r, dir)), head)
+    )
+    ∪ (each at ∈ new_workspaces(r, dirs) · (workspace_file(r, at), workspace_head(r, at)))
   )
+)
+  rule is_empty_where_nothing_is_planned must when planned = {} then result = {}
+
+fn crate_heads(r: Reading, dir: RepoDir) → set[Head] = (
+  match lookup(r.packages, dir)
+  | none → {}
+  | @p → (
+    match p.declared
+    | none → (
+      { Head.crate_line { ships = dir } }
+      ∪ (each folder ∈ folders_of(r, p.by_path) · Head.import { folder })
+    )
+    | @made → (each folder ∈ folders_of(r, p.by_path) ∖ made.imports · Head.import { folder })
+  )
+)
+
+fn folders_of(r: Reading, dirs: set[RepoDir]) → set[FolderPath] = (
+  each dir ∈ dirs ∩ sets.keys(r.packages) · package_folder(r, dir)
+)
+
+fn new_workspaces(r: Reading, dirs: set[RepoDir]) → set[RepoDir] = sets.union_all(
+  each dir ∈ dirs
+  · (
+    match lookup(r.packages, dir)
+    | @p when (
+      p ≠ none ∧ p.declared = none ∧ p.workspace ≠ none ∧ lookup(r.workspaces, p.workspace) = none
+    ) → { p.workspace }
+    | _ → {}
+  )
+)
+
+fn workspace_head(r: Reading, at: RepoDir) → Head = Head.workspace_line {
+  ships = at,
+  public = (
+    each folder ∈ folders_of(
+      r,
+      match lookup(r.members, at) | none → {} | @members → sets.set_of(members)
+    )
+    where is_directly_below(folder, workspace_folder(r, at))
+    · folder.name()
+  )
+}
+
+fn workspace_file(r: Reading, at: RepoDir) → DesignPath = (
+  match at.steps
+  | none → DesignPath { folder = workspace_folder(r, at), stem = Name { text = "workspace" } }
+  | _ → crate_file(workspace_folder(r, at))
+)
+
+fn crate_file(folder: FolderPath) → DesignPath = module_file(folder, none)
+
+section the_mark_of_an_open_record
+
+fn below_import(nodes: map[Name, MadeNode]) → set[Head] = (
+  match (
+    ∃ n ∈ sets.keys(nodes)
+    · match lookup(nodes, n) | none → false | @node → is_marked_below(node.form)
+  )
+  | true → { Head.import { folder = below_folder } }
+  | false → {}
 )
 
 const below_folder: FolderPath = FolderPath { steps = ["std", "world"] }
@@ -257,121 +560,34 @@ fn package_imports(r: Reading, dir: RepoDir) → set[FolderPath] = (
   )
 )
 
-fn states_item(
-  r: Reading,
-  homes: map[ItemKey, Home],
-  key: ItemKey,
-  home: Home,
-  gained: map[DesignPath, list[MadeLine]]
-) → bool = (
-  states_node(gained, home, home.name, line_params(r, key), form_of(r, homes, key, home))
-  ∧ (
-    home.value = none
-    ∨ states_node(
-      gained,
-      home,
-      home.value,
-      params_of(r, key),
-      MadeForm.record_ { fields = [], more = true, below = may_mark(r, home.folder), spelt = [] }
-    )
+section the_lines_written
+
+fn lines_of(gain: FileGain) → list[MadeLine] = (
+  (each head ∈ gain.heads by (head is Head.import) · head_line(head))
+  ++ flatten(
+    each n ∈ sets.listed(sets.keys(gain.nodes))
+    · match lookup(gain.nodes, n) | none → [] | @node → [node_line(n, node)]
   )
 )
 
-fn line_params(r: Reading, key: ItemKey) → list[Name] = (
-  match shape_of(r, key) | ShapeRead.trait_ { etc } → [] | _ → params_of(r, key)
-)
-
-fn states_node(
-  gained: map[DesignPath, list[MadeLine]],
-  home: Home,
-  n: Name?,
-  params: list[Name],
-  form: MadeForm?
-) → bool = (
-  ∃ line ∈ lines_at(gained, home.file)
-  · (
-    line.name = n
-    ∧ line.params = params
-    ∧ (line.exported ⇔ home.reach = LiftReach.surface)
-    ∧ line.form = form
+fn head_line(head: Head) → MadeLine = MadeLine {
+  name = none,
+  params = [],
+  exported = false,
+  form = (
+    match head
+    | Head.crate_line { @ships } → MadeForm.crate_line { ships, ties_only = true }
+    | Head.workspace_line { @ships, @public } → MadeForm.workspace_line { ships, public }
+    | Head.import { @folder } → MadeForm.import { folder }
   )
-)
-
-fn may_gain(r: Reading, homes: map[ItemKey, Home], file: DesignPath, line: MadeLine) → bool = (
-  match line.form
-  | MadeForm.crate_line { @ships, @ties_only } → ties_only ∧ is_new_crate(r, ships)
-  | MadeForm.workspace_line { @ships, etc } → lookup(r.workspaces, ships) = none
-  | MadeForm.import { @folder } → (
-    first(folder.steps) = "outside"
-    ∨ folder = below_folder
-    ∨ (∃ dir ∈ sets.keys(r.packages) · folder = package_folder(r, dir))
-  )
-  | @form → (
-    line.name ≠ none
-    ∧ line.name ∉ held_in(r, file.folder)
-    ∧ (
-      form is MadeForm.opaque_type
-      ∨ form is MadeForm.record_
-      ∨ form is MadeForm.bool_hole
-      ∨ form = result_form
-      ∨ (
-        ∃ key ∈ sets.keys(homes)
-        · match lookup(homes, key) | none → false | @home → home.name = line.name ∧ home.file = file
-      )
-    )
-  )
-)
-
-fn result_form → MadeForm = MadeForm.enumeration {
-  variants = [
-    (
-      Name { text = "ok" },
-      [MadeSlot.field { name = Name { text = "value" }, ty = core_type("T", []) }]
-    ),
-    (
-      Name { text = "err" },
-      [MadeSlot.field { name = Name { text = "error" }, ty = core_type("E", []) }]
-    )
-  ],
-  spelt = [none, none]
 }
 
-fn is_new_crate(r: Reading, dir: RepoDir) → bool = (
-  match lookup(r.packages, dir) | none → false | @p → p.declared = none
-)
-
-fn states_crate(
-  r: Reading,
-  key: ItemKey,
-  home: Home,
-  gained: map[DesignPath, list[MadeLine]]
-) → bool = (
-  match lookup(r.items, key)
-  | none → false
-  | @item → (
-    match lookup(r.packages, item.package)
-    | none → false
-    | @p → (
-      (
-        gains(gained, home, MadeForm.crate_line { ships = item.package, ties_only = true })
-        ⇔ p.declared = none
-      )
-      ∧ (
-        ∀ dep ∈ p.by_path ∩ sets.keys(r.packages)
-        · (
-          gains(gained, home, MadeForm.import { folder = package_folder(r, dep) })
-          ∨ (match p.declared | none → false | @made → package_folder(r, dep) ∈ made.imports)
-        )
-      )
-    )
-  )
-)
-
-fn gains(gained: map[DesignPath, list[MadeLine]], home: Home, form: MadeForm) → bool = (
-  ∃ line ∈ lines_at(gained, crate_file(home.folder)) · line.form = form
-)
-
-fn crate_file(folder: FolderPath) → DesignPath = module_file(folder, none)
+fn node_line(n: Name, node: MadeNode) → MadeLine = MadeLine {
+  name = n,
+  params = node.params,
+  exported = node.exported,
+  form = node.form
+}
 
 section a_crate_folder
 
@@ -441,3 +657,20 @@ effect write_outside_import(krate: Name) writes outside_imports
 
 effect refuse_carried writes refused
   rule r_refused_where_carried must then refused' = (¬ ties_only)
+
+section to_move_to_the_library
+
+fn with_entry[K, V](held: map[K, V], key: K, value: V) → map[K, V] = (
+  each one ∈ sets.keys(held) ∪ { key }
+  · (one, match one = key | true → value | false → lookup(held, one))
+)
+  rule holds_it_beside_the_others must then (
+    sets.keys(result) = sets.keys(held) ∪ { key }
+    ∧ lookup(result, key) = value
+    ∧ (∀ one ∈ K · one ≠ key ⇒ lookup(result, one) = lookup(held, one))
+  )
+
+fn beside[K, V](held: map[K, V], more: map[K, V]) → map[K, V] = (
+  each key ∈ sets.keys(held) ∪ sets.keys(more)
+  · (key, match lookup(held, key) | none → lookup(more, key) | @value → value)
+)
