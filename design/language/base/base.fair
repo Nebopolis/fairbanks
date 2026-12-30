@@ -66,7 +66,32 @@ pub fn is_name(raw: text) → bool = (
   rule holds_something must when result then raw ≠ ""
 pub type NameText = text where is_name(self)
 pub record Name { text: NameText }
-pub record NameWord { word: text }
+pub record NameWord { word: (text where is_name_word(self)) }
+pub fn is_name_word(raw: text) → bool = (
+  is_made_word(raw)
+  ∧ ¬ starts_with(raw, "-")
+  ∧ ¬ strings.ends_with(raw, "-")
+  ∧ ¬ contains(raw, "--")
+)
+  rule git_takes_it_as_a_branch must when result then git.takes_branch(raw)
+    via holds_by {
+      rules = {
+        is_made_word.is_one_step_that_git_takes,
+        is_made_word.is_not_the_head,
+        git.takes_branch.a_plain_name_is_taken
+      }
+    }
+  rule is_a_made_word must when result then is_made_word(raw)
+pub const id_letters: text = lower_letters ++ decimal_digits ++ "-"
+pub fn is_made_word(raw: text) → bool = raw ≠ "" ∧ strings.made_of(raw, id_letters)
+  rule is_one_step_that_git_takes must when result then (
+    ∀ step ∈ strings.split(raw, "/") · step ≠ "" ∧ strings.made_of(step, word_chars)
+  )
+    via holds_by {
+      rules = { strings.made_of.a_mark_of_none_is_not_in_it, strings.made_of.more_letters_allow_it }
+    }
+  rule is_not_the_head must when result then raw ≠ "HEAD"
+    via holds_by { rules = { strings.made_of.a_mark_of_none_is_not_in_it } }
 pub record CrateName { written: text, rust: text }
 pub record BranchName { name: (text where git.takes_branch(self)) }
   pub op dashed(self, next: BranchName) → BranchName = BranchName {

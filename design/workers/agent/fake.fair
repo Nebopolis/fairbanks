@@ -1,7 +1,7 @@
 # fair
 use std.sets
 use std.strings
-use language.base { BranchName, ModelName, NonNeg, RepoDir }
+use language.base { BranchName, ModelName, NonNeg, RepoDir, id_letters, is_made_word }
 
 section a_runtime_for_tests_does_what_it_is_asked_and_records_it
 
@@ -206,7 +206,7 @@ fn next_id(r: Record) → SessionId ∈ SessionId where (
       free_id.is_free,
       free_id.goes_on_from_its_base,
       free_id.is_its_base_where_none_is_taken,
-      is_made_word.is_an_id,
+      is_id_text.is_so_of_a_made_word,
       ids_launched.are_the_texts_of_the_launched
     }
   }

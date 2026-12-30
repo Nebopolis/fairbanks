@@ -411,8 +411,18 @@ fn beside(git: Git, dir: path, at: Result[Git, GitError]) → bool = (
       ∧ other.main = git.main
       ∧ other.caller = git.caller
       ∧ other.objects = git.objects
+      ∧ share_a_store(git.repo, other.repo)
     )
   )
+)
+
+fn share_a_store(one: Repo, other: Repo) → bool = (
+  other.commits = one.commits
+  ∧ other.trees = one.trees
+  ∧ other.blobs = one.blobs
+  ∧ other.refs = one.refs
+  ∧ other.symbolic = one.symbolic
+  ∧ other.config = one.config
 )
 
 fn writer_made(prior: Git, later: Git, claim: Claim, gave: Result[GitWriter, GitError]) → bool = (

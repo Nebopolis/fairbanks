@@ -1508,7 +1508,7 @@ impl InUse {
     /// The kinds `declared`, in order, with the targets' derives `derived`, beside `own`, the kinds of rows the engine and the host open, and `shared`, the engine's files in the shared folder: each kind read once as the language takes it, and every rule of the kinds and their layers checked here alone.
     ///
     /// # Errors
-    /// A kind does not read as the language takes it, or two share a name, a layer's name or a code; two kinds of row take one head, or one starts another; two layers take holds that name none, or apply one kind of row; a layer applies a kind of row its kind does not declare, sets `runs_docs` without `runs_checks` or while deferring doc lints, or lets its worker state a role it may not write; two layers of one kind judge one role; a layer names upstream one its kind runs after it; or a kind keeps its state where another kind or a shared file does.
+    /// A kind does not read as the language takes it, or two share a name, a layer's name or a code; two kinds of row take one head, or one starts another; two layers apply one kind of row; a layer applies a kind of row its kind does not declare, sets `runs_docs` without `runs_checks` or while deferring doc lints, or lets its worker state a role it may not write; two layers of one kind judge one role; a layer names upstream one its kind runs after it; or a kind keeps its state where another kind or a shared file does.
     pub fn new(
         declared: Vec<AnyKind>,
         derived: Vec<AnyDerives>,
@@ -1552,7 +1552,7 @@ impl InUse {
         Ok(in_use)
     }
 
-    /// Refuses a fact of a kind, a layer or a derive that breaks a rule across the kinds in use: two layers take holds that name none, two apply one kind of row, two derives claim one file, a kind's layers break a rule of one kind ([`KindInUse::check`]), or a kind keeps its state where another kind or one of `shared` does.
+    /// Refuses a fact of a kind, a layer or a derive that breaks a rule across the kinds in use: two layers apply one kind of row, two derives claim one file, a kind's layers break a rule of one kind ([`KindInUse::check`]), or a kind keeps its state where another kind or one of `shared` does.
     fn check(&self, shared: &[NamedPath]) -> Result<(), LayerError> {
         let mut applied: BTreeSet<RowHead> = BTreeSet::new();
         for facts in self.layers().map(LayerInUse::facts) {

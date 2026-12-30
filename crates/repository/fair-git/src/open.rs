@@ -41,8 +41,12 @@ impl Git {
     /// # Errors
     /// When no checkout of this repository holds `dir`.
     pub fn checkout(&self, dir: &Path) -> Result<Git, GitError> {
-        let at = Checkout::holding_of(&self.main, dir)?;
-        let repo = opened(&at)?;
+        self.beside(&Checkout::holding_of(&self.main, dir)?)
+    }
+
+    /// The checkout `at` of this same repository, opened as [`Git::checkout`] opens it.
+    fn beside(&self, at: &Checkout) -> Result<Git, GitError> {
+        let repo = opened(at)?;
         Ok(Git {
             root: at.root().clone(),
             main: at.main_root().clone(),
@@ -110,8 +114,9 @@ impl GitWriter {
     /// # Errors
     /// When no checkout of this repository holds `dir`, or when another claim is held on that checkout.
     pub fn checkout(&self, dir: &Path) -> Result<GitWriter, GitError> {
-        let git = self.git.checkout(dir)?;
-        self.reaches(git.root())?;
+        let at = Checkout::holding_of(&self.git.main, dir)?;
+        self.reaches(at.root())?;
+        let git = self.git.beside(&at)?;
         Ok(GitWriter { git })
     }
 

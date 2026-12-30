@@ -835,6 +835,27 @@ fn a_patch_this_writes_applies_to_a_file_that_is_not_all_text() {
     }
 }
 
+#[test]
+fn a_patch_this_writes_reads_back_for_a_name_with_a_quote_and_for_a_binary_file_that_only_moves() {
+    let dir = repo(&[("say \"a\\b\".txt", "one\n"), ("gone\u{1b}.txt", "gone\n")]);
+    let image = dir.path().join("a.bin");
+    fair_os::WholeFile::copy_whole(image.as_path(), &mut &b"\0\x01\x02"[..]).unwrap();
+    commit(dir.path(), &[], "Add the image");
+    let base = at(&open(dir.path()), "HEAD");
+    git(dir.path(), &["rm", "-q", "gone\u{1b}.txt"]);
+    git(dir.path(), &["mv", "a.bin", "b \"c\".bin"]);
+    let to = commit(dir.path(), &[("say \"a\\b\".txt", "two\n")], "Edit");
+    let git_at = open(dir.path());
+    let trees = [&base, &to].map(|commit| git_at.tree_of(commit).unwrap());
+    let written = git_at
+        .patch_trees(&trees[0], &trees[1])
+        .unwrap()
+        .to_string();
+    let patch = Patch::read_bytes(written.as_bytes()).expect(&written);
+    let applied = git_at.apply_patch(&trees[0], &patch).expect(&written);
+    assert_eq!(applied, trees[1], "{written}");
+}
+
 /// Applies a person's patch of what `edit` commits over `base`, made with each kind of prefix, and compares the tree it makes with the edit's.
 fn repatched(base: &[(&str, &str)], edit: impl Fn(&Path)) {
     let dir = repo(base);
