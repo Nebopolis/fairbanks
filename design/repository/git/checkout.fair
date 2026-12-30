@@ -104,7 +104,7 @@ fn is_untracked(git: Git, path: RepoPath) → bool = (
   path ∈ sets.keys(git.repo.worktree)
   ∧ path ∉ sets.keys(git.repo.index)
   ∧ path ∉ git.repo.ignored
-  ∧ ¬ (∃ d ∈ git.caller.leaves_out · dir_holds(d, path))
+  ∧ ¬ (∃ d ∈ git.caller.leaves_out · d.holds(path))
 )
 
 fn untracked(git: Git, rules: list[PathRule]) → set[RepoPath] = (
@@ -532,7 +532,7 @@ fn holds_commit_at(git: Git, dir: path, commit: CommitId, local: list[PathRule])
         p ∈ git.repo.ignored
         ∨ (
           p ∈ git.repo.excluded
-          ∧ (¬ is_listed_by(local, p) ∨ (∃ d ∈ git.caller.leaves_out · dir_holds(d, p)))
+          ∧ (¬ is_listed_by(local, p) ∨ (∃ d ∈ git.caller.leaves_out · d.holds(p)))
         )
       )
       | @file → lookup(files, p) = file

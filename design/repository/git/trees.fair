@@ -54,17 +54,19 @@ fn files_diff(from: TreeFiles, to: TreeFiles) → Diff ∈ Diff where (
 
 fn changed_files(base: TreeFiles, changes: Diff) → TreeFiles = (
   each p ∈ sets.keys(base) ∪ sets.keys(changes)
-  · (
-    p,
-    match p ∈ sets.keys(changes)
-    | true → lookup(changes, p)
-    | false → (match gives_way(changes, p) | true → none | false → lookup(base, p))
-  )
+  where ¬ gives_way(changes, p)
+  · (p, match p ∈ sets.keys(changes) | true → lookup(changes, p) | false → lookup(base, p))
 )
 
-fn gives_way(changes: Diff, path: RepoPath) → bool = (
-  ∃ w ∈ sets.keys(changes)
-  · path_covers(w, path) ∨ (lookup(changes, w) ≠ none ∧ path_covers(path, w))
+fn gives_way(changes: Diff, path: RepoPath) → bool = gives_way_to(
+  each w ∈ sets.keys(changes) where lookup(changes, w) ≠ none · w,
+  sets.keys(changes),
+  path
+)
+
+pub fn gives_way_to(written: set[RepoPath], changed: set[RepoPath], path: RepoPath) → bool = (
+  (∃ below ∈ written · below.lies_under(path))
+  ∨ (path ∉ written ∧ (∃ above ∈ changed · path.lies_under(above)))
 )
 
 fn tree_written(
@@ -438,7 +440,7 @@ fn moved_by(repo: Repo, base: TreeId, side: TreeId, path: RepoPath) → bool = (
   · (
     match rename_of(c)
     | none → false
-    | @rename → path ∈ change_paths(c) ∨ dir_holds(rename.from.dir(), path)
+    | @rename → path ∈ change_paths(c) ∨ rename.from.dir().holds(path)
   )
 )
 

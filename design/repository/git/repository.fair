@@ -247,7 +247,7 @@ fn files_in(repo: Repo, tree: TreeId, dir: RepoDir) → Result[TreeFiles, GitErr
 )
 
 fn files_within(files: TreeFiles, dir: RepoDir) → TreeFiles = (
-  each p ∈ sets.keys(files) where dir_holds(dir, p) · (p, lookup(files, p))
+  each p ∈ sets.keys(files) where dir.holds(p) · (p, lookup(files, p))
 )
 
 fn linked_within(repo: Repo, tree: TreeId, dir: RepoDir) → TreeFiles = (
@@ -256,8 +256,8 @@ fn linked_within(repo: Repo, tree: TreeId, dir: RepoDir) → TreeFiles = (
   | @files → (
     each p ∈ sets.keys(files)
     where (
-      dir_holds(dir, p)
-      ∧ ¬ (∃ link ∈ all_links(repo, tree) · ¬ dir_within(link.0, dir) ∧ dir_holds(link.0, p))
+      dir.holds(p)
+      ∧ ¬ (∃ link ∈ all_links(repo, tree) · ¬ dir_within(link.0, dir) ∧ link.0.holds(p))
     )
     · (p, lookup(files, p))
   )

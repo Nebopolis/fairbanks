@@ -117,27 +117,24 @@ const design_folder: RepoDir = RepoDir { steps = "design/meta", depth = 2 }
 const shared_folder: RepoDir = RepoDir { steps = ".fair", depth = 1 }
 fn covers(place: RepoEntry, path: RepoPath) → bool
   | RepoEntry.file { path = @file }, @p → file = p
-  | RepoEntry.dir { @dir }, @p → in_dir(dir, p)
-fn in_dir(dir: RepoDir, path: RepoPath) → bool = (
-  match dir.steps | none → true | @steps → starts_with(path.steps, steps ++ "/")
-)
+  | RepoEntry.dir { @dir }, @p → dir.holds(p)
 
 fn is_local(tracked: set[RepoPath], places: set[RepoEntry], path: RepoPath) → bool = (
   ends_with(path.steps, ".fair")
-  ∨ in_dir(design_folder, path)
-  ∨ in_dir(shared_folder, path)
+  ∨ design_folder.holds(path)
+  ∨ shared_folder.holds(path)
   ∨ (∃ place ∈ places · covers(place, path) ∧ ¬ (∃ held ∈ tracked · covers(place, held)))
 )
   rule r_what_a_job_writes_of_its_design_stays_local must then (
     ends_with(path.steps, ".fair")
-    ∨ in_dir(design_folder, path)
-    ∨ in_dir(shared_folder, path)
+    ∨ design_folder.holds(path)
+    ∨ shared_folder.holds(path)
     ∨ (tracked = {} ∧ (∃ place ∈ places · covers(place, path)))
     ⇒ result
   )
   rule r_a_place_the_job_branch_holds_a_file_of_stays_with_the_code must then (
     path ∈ tracked ∧ result
-    ⇒ ends_with(path.steps, ".fair") ∨ in_dir(design_folder, path) ∨ in_dir(shared_folder, path)
+    ⇒ ends_with(path.steps, ".fair") ∨ design_folder.holds(path) ∨ shared_folder.holds(path)
   )
 
 pub opaque record LocalFiles { paths: set[RepoPath] }

@@ -86,15 +86,11 @@ enum Rule =
   | named { at: NamedPath }
   | ending { ending: FileEnding }
 
-fn dir_holds(dir: RepoDir, path: RepoPath) → bool = (
-  match dir.steps | none → true | @top → starts_with(path.steps, top ++ "/")
-)
-
 fn file_name(path: RepoPath) → text = after_last(path.steps, "/")
 
 fn rule_holds(r: Rule, path: RepoPath) → bool
   | Rule.file { path = @file }, @p → p = file
-  | Rule.dir { @dir }, @p → dir_holds(dir, p)
+  | Rule.dir { @dir }, @p → dir.holds(p)
   | Rule.named { @at }, @p → p.steps = at.steps ∨ starts_with(p.steps, at.steps ++ "/")
   | Rule.ending { @ending }, @p → strings.ends_with(file_name(p), ending.text)
 
@@ -116,7 +112,7 @@ fn exclude_line(r: Rule) → text = (
 )
 
 pub rule a_folders_rule_names_what_lies_in_it_alone must then (
-  ∀ dir ∈ RepoDir · ∀ path ∈ RepoPath · PathRule.dir(dir).holds(path) ⇔ dir_holds(dir, path)
+  ∀ dir ∈ RepoDir · ∀ path ∈ RepoPath · PathRule.dir(dir).holds(path) ⇔ dir.holds(path)
 )
 
 pub rule a_files_rule_names_no_other_file must then (
