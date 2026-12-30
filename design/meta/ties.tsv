@@ -157,6 +157,7 @@
 0bk561j9	g2evpbnd:src/accounted/difference.rs	SortedScope::by_id	carries	worker	be330bad.e9331c1a
 0bk561j9	g2evpbnd:src/accounted/difference.rs	SortedScopes::compare_with	carries	worker	be330bad.9a8c2b7e
 0by6vqg8	jyb6kyhk:src/record.rs	HEADER	carries	worker	50031d1e.40b594e1
+0c6k8k1e	mcc138rk:src/plan.rs	Plan::of	carries	worker
 0c985vgy	tnxt17yg:src/layer.rs	ReadsEdits::forced	carries	worker	b174d969.d3657e1d
 0cgfw9ar	tnxt17yg:src/land.rs	Gone	carries	worker	5f913b1a.341419ca
 0cgfw9ar	tnxt17yg:src/land.rs	Gone::change	carries	worker	5f913b1a.d7670f72
@@ -579,7 +580,6 @@
 1hk91ysc	860n9f0w:src/checks.rs	Checks::step	carries	worker	15363d48.d8d1edcc
 1hk91ysc	860n9f0w:src/checks.rs	tests::a_check_behind_one_that_is_only_slower_than_usual_is_left_alone	tests	worker	15363d48.1c7c042a	decision: What waits behind a run that still has its time is not named
 1hk91ysc	860n9f0w:src/checks.rs	tests::stuck_detects_slow_check_and_stop_kills_only_that_run	tests	worker	15363d48.3c8380b9	relied_on: A run far past its usual time is named, and a stop ends that run alone
-1hqj55d3	mcc138rk:src/plan.rs	NewTasks::of	carries	worker	6650eb03.548d3ecf
 1hvdhq5w	8dwepmsg:src/ties/merge.rs	merge_tables	carries	worker	daa70ab1.a2e123fe
 1hvdhq5w	8dwepmsg:tests/ties/merge.rs	fast_forward_identical_and_independent_merges	tests	worker	daa70ab1.2bab09c0	relied_on [branch:language.ties.merge_of@0.1 branch:language.ties.merge_of@0.2]: Three-way merge handles idempotent merges, fast-forwards on both sides, independent cross-role edits, dual identical additions and edits without theirs line numbers, dual deletions, and agreed moves
 1hvdhq5w	8dwepmsg:tests/ties/merge.rs	stamp_only_changes_never_conflict_and_delete_beats_restamp	tests	worker	daa70ab1.162e78fb	decision [branch:language.ties.merge_of@0.0 branch:language.ties.merge_of@0.1 branch:language.ties.merge_of@0.2]: Divergent stamp-only changes prefer ours without conflicting, theirs restamp applies when ours is at base, deletion beats restamp, and deletion versus human edit conflicts in both directions
@@ -1859,6 +1859,7 @@
 49pp864p	8jcq4knb:src/module_map.rs	StatedPlacement::refuse_placed_none	carries	worker	be002c65.b2f52766
 49pp864p	8jcq4knb:src/module_map.rs	StatedPlacement::refuse_unplaced	carries	worker	be002c65.6a6dc8d2
 49r0dngv	tr36305j:src/part.rs	Part::cut	carries	worker	7ed539b1.568ab564
+49szz8yd	mcc138rk:src/plan.rs	NewTasks::of	carries	worker
 49w56df8	g2evpbnd:src/adapters.rs	<AdaptersLayer as Layer>::accept	carries	worker	cc1f4554.94bfbfba
 49w56df8	g2evpbnd:src/adapters.rs	<AdaptersLayer as ReadsEdits<VerifyShape>>::units_of_edit	carries	worker	cc1f4554.85b917e2
 49w56df8	g2evpbnd:src/adapters.rs	edit_owner	carries	worker	cc1f4554.bc24edb3
@@ -2237,6 +2238,7 @@
 5epx7baj	8dwepmsg:src/tie.rs		places	worker
 5f762zc9	tnxt17yg:src/doc_lints.rs	is_deferred_doc_lint	carries	worker	4df812e7.d0243483
 5f779g90	hbbf71wb:src/document.rs	<Document as Layer>::brief	carries	worker	4f3b67d9.5b7eb7f6
+5fkt9shq	mcc138rk:src/plan.rs	Planning::work	carries	worker
 5fyg4djk	8jcq4knb:src/compare.rs	<Compare as Decides<Crate>>::takes_design_work	carries	worker	e4ad7fab.629648ec
 5fyg4djk	8jcq4knb:src/rework.rs	<Rework as Decides<Crate>>::takes_design_work	carries	worker	e4ad7fab.629648ec
 5fzjwntc	g2evpbnd:src/accepted/steps.rs	accept_review	carries	worker	615e9068.001637cb
@@ -2321,7 +2323,6 @@
 5qpek22m	zt6b4zvv:src/plugin.rs	Plugin::stdin	carries	worker	1c339733.181e3b85
 5qpek22m	zt6b4zvv:src/server.rs	IDLE_CHECK	carries	worker	1c339733.83040bc6
 5qsdd4n7	w79wcdya:src/lib.rs	Stat	carries	worker	39b72aff.8af511dc
-5r4ej77a	mcc138rk:src/plan.rs	Planning::back_units	carries	worker	343f8229.b718472c
 5rd3pdf3	zhes04n6:src/folder.rs	Folder::read_or_new	carries	worker	5124d801.8db08d57
 5rd3pdf3	zhes04n6:src/folder.rs	nearest_folder	carries	worker	5124d801.d546c591
 5rhjpqmx	8jcq4knb:tests/crate.rs	a_module_map_places_a_node_in_a_top_level_module_of_a_crate_with_no_root_yet	tests	worker	e18a57fd.e9d9d2b0	corner_case [rule:hosting.layers.code.r_a_new_crate_starts_with_its_library_root]: A crate with no code yet is given its library root
@@ -3817,6 +3818,7 @@
 8y91avwh	ymc2c4be:src/plan.rs	TestPlan::is_settled	carries	worker	bc6385ec.270fe92d
 8yp4g9jw	gca7t70w:src/claim.rs	Claim	carries	worker	f25bf380.1853ce86
 8yqm6bxd	waqsy26z:tests/facts_invariants.rs	arg_place_and_call_fact_receiver_and_inputs	tests	worker	4871340b.4ee561ff	corner_case: a call taking self with no arguments has no receiver and no inputs
+8z2frgm0	mcc138rk:src/plan.rs	Planning::tile_tasks	carries	worker
 8zggjnkj	w79wcdya:src/names.rs	RefName::branch_name	carries	worker	6e75fbd0.c3749279
 8zggjnkj	w79wcdya:src/objects.rs	Git::head	carries	worker	6e75fbd0.48916b3e
 8zggjnkj	w79wcdya:src/objects.rs	head	carries	worker	6e75fbd0.bd39f32f
@@ -4944,7 +4946,6 @@ bap50eyc	860n9f0w		none	worker		No item of this crate declares FindingAt. The cr
 bapkwnvr	mcc138rk:src/plan.rs	can_reach	carries	worker	b67187aa.234cf641
 bapkwnvr	mcc138rk:src/plan.rs	tests::unblocked_ready_skips_task_that_open_stage_task_waits_on	tests	worker	b67187aa.81b99203	corner_case: an open task of the stage waits on the ready one
 bav44aa9	zhes04n6:src/stated.rs	Departures::is_empty	carries	worker	9a40c845.f3b52e40
-bazz21hg	mcc138rk:src/plan.rs	Planning::tile_tasks	carries	worker	e492b3a5.aba92b5e
 bb21rpgf	860n9f0w:src/checks.rs	declared_command	carries	worker	60c8f87c.89930e88
 bb21rpgf	860n9f0w:src/rust.rs	deferred_doc_rustflags	carries	worker	60c8f87c.15c5ef9e
 bb6cy22b	gca7t70w:src/claim.rs	take_claim	carries	worker	bb0d1b0f.8b8fb97f
@@ -5620,9 +5621,6 @@ d1k409xa	fyqyefp0:src/who.rs	OnDisk::jobs	carries	worker	b7934966.f2fc31af
 d1pdbh0t	tr36305j:src/part.rs	Cutting::group_piece::push_durable	carries	worker
 d1pdbh0t	tr36305j:src/part.rs	cover	carries	worker
 d1pdbh0t	tr36305j:src/part.rs	cover::walk	carries	worker
-d1zkwqrf	mcc138rk:src/plan.rs	Planning	carries	worker	3313babf.cea7e417
-d1zkwqrf	mcc138rk:src/plan.rs	Planning::tasks	carries	worker	3313babf.e3cfcdae
-d1zkwqrf	mcc138rk:src/plan.rs	Planning::work	carries	worker	3313babf.4216e475
 d24yn7k6	hbbf71wb:src/doc_map.rs	<DocMap as Layer>::units	carries	worker	18f16aaf.94500961
 d2bc76c3	g2evpbnd:src/suite.rs	ReconciledSuite	carries	worker	8190b109.1e25354a
 d2bc76c3	g2evpbnd:src/suite.rs	ReconciledSuite::active	carries	worker	8190b109.26913d4d
@@ -5763,6 +5761,7 @@ d9qs6wb9	hbbf71wb:src/document.rs	check_folder_submission	carries	worker	32236f6
 d9qs6wb9	hbbf71wb:src/document.rs	check_single_section_content	carries	worker	32236f66.4eefd7d8
 d9v4q0bt	8dwepmsg:src/resolve.rs	Resolver::code_hash	carries	worker	afdc4652.35f03781
 d9v4q0bt	8dwepmsg:src/ties/table.rs	TiesEditing::restamp	carries	worker	afdc4652.da5a819b
+da7vyk5t	mcc138rk:src/plan.rs	Planning::tasks	carries	worker
 da92r918	8gcqzn8f:src/designing.rs	defines	carries	worker
 daamr5q3	860n9f0w:src/checks.rs	STUCK_FACTOR	carries	worker	840afeab.dad71bbb
 dab3b3dc	8dwepmsg:src/ties/table.rs	TiesEditing::restamp	carries	worker	0c55a10d.da5a819b
@@ -7458,6 +7457,7 @@ grkwdgwp	8jcq4knb:src/tiling.rs	tarjan_scc	carries	worker	8a2052a1.35909985
 grkwdgwp	8jcq4knb:src/tiling.rs	tarjan_scc::State	carries	worker	8a2052a1.16b8e7a0
 grkwdgwp	8jcq4knb:src/tiling.rs	tarjan_scc::strongconnect	carries	worker	8a2052a1.2c1df9b0
 grkwdgwp	8jcq4knb:src/tiling.rs	topo_order_sccs	carries	worker	8a2052a1.34366e73
+grn29c46	mcc138rk:src/plan.rs	Planning::back_units	carries	worker
 grnm9dhn	2j0w16be:src/host/owner.rs	Owner::lane_of	carries	worker	e17f1e0e.8b49291f
 grtht0qz	fyqyefp0:src/service.rs	Service::commit	carries	worker	a4bad341.500af913
 grtven8m	q5t6hh3c:src/runtime.rs	Backends::backend	carries	worker	46802676.27e124ee
@@ -9180,6 +9180,8 @@ nbhrvdg1	w79wcdya:src/patch.rs	FileChange::rename	carries	worker	5e274b4d.ea18c3
 nbpaaa5y	tnxt17yg:src/pass.rs	comparisons	carries	worker
 nbpaaa5y	8gcqzn8f:src/stories/designing.rs	another_worker_judges_an_addition_that_no_row_ties_to_code_and_judges_it_once	tests	worker
 nbykatdj	kp9zvjnd:src/plan.rs	Alone	carries	worker	79cf52a6.060afc36
+ncfqbz73	mcc138rk:src/plan.rs	Planning	carries	worker
+ncfqbz73	mcc138rk:src/plan.rs	Planning::tasks	carries	worker
 ncraesw1	mcc138rk:src/plan.rs	Plan::holder	carries	worker	461806e5.6af0185d
 ncraesw1	mcc138rk:src/plan.rs	Plan::join_target	carries	worker	461806e5.3b3959e4
 ncsg82r1	jyb6kyhk:src/rows.rs	Rows::recheck	carries	worker	9b5c9132.41cd33c5
@@ -11794,7 +11796,6 @@ vhdcbbyb	jyb6kyhk:src/rows.rs	Row::spoken_at	carries	worker	7c535d06.8857d147
 vhdcbbyb	jyb6kyhk:src/rows.rs	SpokeOf	carries	worker	7c535d06.3a0cb050
 vhdcbbyb	jyb6kyhk:src/rows.rs	SpokeOf::at	carries	worker	7c535d06.c1b2ca27
 vhf3vs63	waqsy26z		none	worker		a program outside this crate
-vhrc5gcn	mcc138rk:src/plan.rs	Plan::of	carries	worker	93c8bd62.7e3445b2
 vhye97n3	mcc138rk:src/plan.rs	Plan::finding_growth	carries	worker	6ad4d5b3.236230bc
 vj0ce0m8	tnxt17yg:src/stated.rs	RowRefused	carries	worker	4059f5d8.b086c13b
 vj1grey0	zhes04n6:src/machine.rs	Written	carries	worker	55b74507.34f28de2
@@ -12101,7 +12102,6 @@ w69yksvv	zhes04n6:src/stated.rs	Report	carries	worker	9b6cf18d.2fb5f18b
 w6bt39v7	ymc2c4be:src/evidence.rs	<MutationReport as fmt::Display>::fmt	carries	worker	5041dcab.9234cede
 w6bt39v7	ymc2c4be:src/evidence.rs	MutationReport	carries	worker	5041dcab.17dfecc1
 w6h9q1fn	w79wcdya:src/store.rs	read_only_open_does_not_create_openings_dir_until_first_write	tests	worker	37c034ad.5443f015	decision: an opening that only reads writes nothing into the repository
-w6jja2ca	mcc138rk:src/plan.rs	Planning::tasks	carries	worker	0c584958.e3cfcdae
 w6ms5fyp	q5t6hh3c:src/runtime.rs	SessionSide::is_worker_only	carries	worker	0fdbf886.e5f37911
 w6nt0by7	w79wcdya:src/history.rs	Git::path_commits	carries	worker	7374e937.63444381
 w6wfc4xj	069ydpwm:src/banned.rs	BanEntry::banned	carries	worker	68f34662.64512a9a

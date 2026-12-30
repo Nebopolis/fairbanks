@@ -56,10 +56,10 @@ rule r_a_wake_of_units_two_tasks_hold_comes_to_each_with_its_own must then (
 const a_b_and_c: Wake = Wake { ...found_a, units = [key_a, key_b, key_c] }
 
 fn has_room(p: Plan, w: Wake, stage: PlanStage, one: Waiting) = (
-  load(p, stage, w.units) = 0
+  load(p.unrealized, stage, w.units) = 0
   ∨ has_room_for(
     stage.facts.task_room,
-    load(p, stage, (each u ∈ one.task.stale where u ∉ w.units · u) ++ w.units)
+    load(p.unrealized, stage, (each u ∈ one.task.stale where u ∉ w.units · u) ++ w.units)
   )
 )
 
@@ -356,7 +356,10 @@ fn grown(p: Plan, now: Plan, growth: Growth, was: NewTasks, tasks: NewTasks) = (
           · (
             u.unit ∈ one.1.stale
             ∧ (
-              has_room_for(tile.stage.facts.task_room, load(now, tile.stage, one.1.stale))
+              has_room_for(
+                tile.stage.facts.task_room,
+                load(now.unrealized, tile.stage, one.1.stale)
+              )
               ∨ length(one.1.stale) = 1
             )
             ∧ (length(one.1.stale) = 1 ∨ ¬ stands_alone(now, tile.stage, tile.units, u.unit))
@@ -458,6 +461,9 @@ fn joins_by_the_one_rule(p: Plan, g: TaskGraph, w: Wake, was: list[Waiting], now
 
 fn but_for_waits(tasks: list[Task]) → list[Task] = each t ∈ tasks · Task { ...t, deps = [] }
 
+fn ids_on(tasks: NewTasks, key: TileKey) → list[TaskId] = in_order(
+  each n ∈ tasks.links.nodes where n.tile = key · n.id
+)
 fn waiting_in_order(tasks: NewTasks, key: TileKey) → list[Waiting] = flatten(
   each id ∈ ids_on(tasks, key) where is_waiting_on(tasks.links, id, key) · waiting_as(tasks, id)
 )

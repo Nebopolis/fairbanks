@@ -1,8 +1,8 @@
 # fair
-use std.graph { acyclic, edge }
+use std.graph { acyclic, edge, next_of }
 use std.sets
-use language.base { RepoEntry, RepoPath }
-use hosting.layers { Direction, Reads, StageKey, Token }
+use language.base { NonNeg, RepoEntry, RepoPath }
+use hosting.layers { Direction, Reads, StageKey, TaskWhy, Token }
 use hosting.layers.propagate { LayerUnit, WorkUnit }
 
 section what_a_plan_reads_of_a_task
@@ -85,12 +85,17 @@ fn needs_given(p: Plan, a: Placed, b: Placed) = needs_met(
   match b.task.stale = [] | true → tile_units(b.tile) | false → stale_units(b)
 )
 
-fn follows_units(p: Plan, units: set[LayerUnit], stage: PlanStage, theirs: set[LayerUnit]) = (
+fn follows_units(
+  known: map[LayerUnit, WorkUnit],
+  units: set[LayerUnit],
+  stage: PlanStage,
+  theirs: set[LayerUnit]
+) = (
   ∃ u ∈ units
   · (
     u.stage.deliverable = stage.deliverable
     ∧ (
-      match lookup(p.units, u)
+      match lookup(known, u)
       | none → false
       | @mine → (
         ∃ up ∈ mine.waits_on ∪ mine.follows
@@ -101,7 +106,7 @@ fn follows_units(p: Plan, units: set[LayerUnit], stage: PlanStage, theirs: set[L
 )
 
 fn reads_from(p: Plan, a: Placed, b: Placed) = follows_units(
-  p,
+  p.units,
   tile_units(a.tile),
   b.tile.stage,
   tile_units(b.tile)
@@ -131,7 +136,7 @@ fn built_on_stage(p: Plan, a: Placed, stage: PlanStage) = (
   a.tile.stage ≠ stage
   ∧ a.task.direction ≠ Direction.back
   ∧ (
-    follows_units(p, acting_units(p, a), stage, stage_units(p, stage.key()))
+    follows_units(p.units, acting_units(p, a), stage, stage_units(p, stage.key()))
     ∨ (
       hears_needs(a, stage)
       ∧ needs_met(p, acting_units(p, a), stage_units(p, stage.key()), stage_units(p, stage.key()))
@@ -150,6 +155,14 @@ fn waits(p: Plan, a: Placed, b: Placed) → bool = (
   waits_by_work(p, a, b)
   ∨ (waits_by_turn(a, b) ∧ ¬ (b.task.direction = Direction.carry ∧ needs_given(p, b, a)))
 )
+  rule turn_on_the_work_of_ordinary_tasks_alone must when ordinary(a) ∧ ordinary(b) then (
+    result = waits(p, waiting_on_nothing(a), waiting_on_nothing(b))
+  )
+fn waiting_on_nothing(a: Placed) → Placed = Placed {
+  ...a,
+  task = Task { ...a.task, deps = [] },
+  behind = {}
+}
 
 fn waits_by_turn(a: Placed, b: Placed) = (
   ordinary(a) ∧ ordinary(b) ∧ a.task.tile = b.task.tile ∧ b.id.no < a.id.no
@@ -255,21 +268,37 @@ fn agree(tasks: NewTasks) = (
 )
 
 fn ordered(p: Plan, tasks: NewTasks) = (
-  agree(tasks)
-  ∧ acyclic(edges(tasks.links))
-  ∧ (
-    ∀ m, n ∈ tasks.links.nodes
-    where m.id ≠ n.id ∧ m.slot = TaskSlot.waiting
-    · (
-      waits_between(p, m.id, n.id, tasks) ∧ n.slot ≠ TaskSlot.closed
-      ⇒ tasks.links.waits_on(m.id, n.id) ∨ tasks.links.waits_on(n.id, m.id)
-    )
+  agree(tasks) ∧ acyclic(edges(tasks.links)) ∧ wait_where_they_can(p, tasks)
+)
+fn wait_where_they_can(p: Plan, tasks: NewTasks) = (
+  ∀ m, n ∈ tasks.links.nodes
+  where m.id ≠ n.id ∧ m.slot = TaskSlot.waiting
+  · (
+    waits_between(p, m.id, n.id, tasks) ∧ n.slot ≠ TaskSlot.closed
+    ⇒ tasks.links.waits_on(m.id, n.id) ∨ tasks.links.waits_on(n.id, m.id)
   )
 )
 
 fn waits_between(p: Plan, a: TaskId, b: TaskId, tasks: NewTasks) = (
   match (placed(p, a, tasks), placed(p, b, tasks))
   | (@one, @other) when one ≠ none ∧ other ≠ none → waits(p, one, other)
+  | (_, _) → false
+)
+  rule turn_on_the_work_of_ordinary_tasks_alone must then (
+    ∀ others ∈ NewTasks
+    · do_the_same_ordinary_work(a, b, tasks, others) ⇒ waits_between(p, a, b, others) = result
+  )
+    via holds_by { rules = { waits.turn_on_the_work_of_ordinary_tasks_alone } }
+fn do_the_same_ordinary_work(a: TaskId, b: TaskId, tasks: NewTasks, others: NewTasks) = (
+  same_ordinary_work(lookup(tasks.entries, a), lookup(others.entries, a))
+  ∧ same_ordinary_work(lookup(tasks.entries, b), lookup(others.entries, b))
+)
+fn same_ordinary_work(one: Task?, other: Task?) = (
+  match (one, other)
+  | (none, none) → true
+  | (@had, @has) when had ≠ none ∧ has ≠ none → (
+    had.batch = none ∧ had.audit = none ∧ Task { ...had, deps = [] } = Task { ...has, deps = [] }
+  )
   | (_, _) → false
 )
 
@@ -329,6 +358,195 @@ fn given_way(g: TaskGraph, ahead: set[edge[TaskId]], id: TaskId, d: TaskId) = (
   ∃ e ∈ ahead · e.from = id ∧ (d = e.to ∨ g.waits_on(d, e.to))
 )
 
-fn linked(p: Plan, tasks: NewTasks) = (
-  ordered(p, tasks) ∧ (∀ n ∈ tasks.links.nodes · ∀ d ∈ n.deps · waits_between(p, n.id, d, tasks))
+fn linked(p: Plan, tasks: NewTasks) = ordered(p, tasks) ∧ wait_for_a_reason(p, tasks)
+fn wait_for_a_reason(p: Plan, tasks: NewTasks) = (
+  ∀ e ∈ edges(tasks.links) · waits_between(p, e.from, e.to, tasks)
 )
+
+section tasks_by_number
+
+fn by_number[V](held: map[TaskId, V], no: NonNeg) → list[V] = (
+  match no = 0
+  | true → []
+  | false → (
+    by_number(held, no - 1)
+    ++ (match lookup(held, TaskId { no = no - 1 }) | none → [] | @one → [one])
+  )
+)
+  rule read_a_numbered_list_back must then (
+    ∀ rows ∈ list[V] · held = numbered(rows) ∧ no ≤ length(rows) ⇒ result = take(rows, no)
+  )
+fn numbered[V](rows: list[V]) → map[TaskId, V] = (
+  each id ∈ TaskId where id.no < length(rows) · (id, nth(rows, id.no))
+)
+
+fn in_turn(tasks: NewTasks) → list[Task] = by_number(tasks.entries, tasks.links.next)
+
+fn waiting_in_turn(tasks: list[Task]) → NewTasks = NewTasks {
+  entries = numbered(tasks),
+  links = TaskGraph {
+    next = length(tasks),
+    nodes = sets.union_all(
+      each id ∈ TaskId
+      where id.no < length(tasks)
+      · match nth(tasks, id.no) | none → {} | @task → { waiting_node(id, task) }
+    )
+  }
+}
+  rule all_wait must then ∀ n ∈ result.links.nodes · n.slot = TaskSlot.waiting
+  rule agree_with_their_graph must then agree(result)
+  rule are_those_tasks_in_turn must then in_turn(result) = tasks
+    via holds_by { rules = { by_number.read_a_numbered_list_back } }
+fn waiting_node(id: TaskId, task: Task) → Node = Node {
+  id,
+  tile = task.tile,
+  slot = TaskSlot.waiting,
+  deps = sets.set_of(task.deps)
+}
+
+fn but_for_waits_and_changes(tasks: list[Task]) → list[(Task, set[TaskWhy])] = (
+  each t ∈ tasks · (Task { ...t, deps = [], changed = [], why = [] }, sets.set_of(t.why))
+)
+
+section the_links_among_the_tasks_of_a_plan
+
+fn all_waits(p: Plan, tasks: NewTasks) → set[edge[TaskId]] = sets.union_all(
+  each a ∈ sets.keys(tasks.entries)
+  · (
+    each b ∈ sets.keys(tasks.entries)
+    where a ≠ b ∧ waits_between(p, a, b, tasks)
+    · edge { from = a, to = b }
+  )
+)
+  rule hold_each_two_of_which_one_waits must then (
+    ∀ a, b ∈ sets.keys(tasks.entries)
+    · a ≠ b ∧ waits_between(p, a, b, tasks) ⇒ edge { from = a, to = b } ∈ result
+  )
+  rule are_of_the_tasks_there_are must then ∀ e ∈ result · e.from ∈ sets.keys(tasks.entries)
+fn waits_for_work(p: Plan, tasks: NewTasks) → set[edge[TaskId]] = (
+  each e ∈ all_waits(p, tasks)
+  where (
+    match (placed(p, e.from, tasks), placed(p, e.to, tasks))
+    | (@one, @other) when one ≠ none ∧ other ≠ none → waits_by_work(p, one, other)
+    | (_, _) → false
+  )
+  · e
+)
+
+fn links_among(p: Plan, tasks: list[Task]) → set[edge[TaskId]] = waits_that_fit(
+  waits_for_work(p, waiting_in_turn(tasks)),
+  all_waits(p, waiting_in_turn(tasks))
+)
+  rule are_all_asked_for must then (
+    ∀ e ∈ result · waits_between(p, e.from, e.to, waiting_in_turn(tasks))
+  )
+    via holds_by { rules = { waits_that_fit.are_all_asked_for } }
+  rule are_of_the_tasks_there_are must then ∀ e ∈ result · e.from.no < length(tasks)
+    via holds_by {
+      rules = { waits_that_fit.are_all_asked_for, all_waits.are_of_the_tasks_there_are }
+    }
+  rule close_no_cycle must then acyclic(result)
+    via holds_by { rules = { waits_that_fit.close_no_cycle } }
+  rule tie_every_two_of_which_one_waits must then (
+    ∀ e ∈ all_waits(p, waiting_in_turn(tasks)) · e.from = e.to ∨ are_tied(result, e.from, e.to)
+  )
+    via holds_by { rules = { waits_that_fit.leave_none_out_that_closes_none } }
+
+fn linked_in_order(p: Plan, tasks: list[Task]) → NewTasks = linked_by(tasks, links_among(p, tasks))
+  rule agree_with_their_graph must then agree(result)
+    via holds_by { rules = { waiting_in_turn.agree_with_their_graph } }
+  rule wait_as_the_links_say must then edges(result.links) = links_among(p, tasks)
+    via holds_by { rules = { linked_by.wait_as_told, links_among.are_of_the_tasks_there_are } }
+  rule keep_the_order_they_had must when are_ordinary(tasks) then (
+    ∀ a, b ∈ TaskId
+    · waits_between(p, a, b, result) = waits_between(p, a, b, waiting_in_turn(tasks))
+  )
+    via holds_by {
+      rules = { linked_by.keep_their_work, waits_between.turn_on_the_work_of_ordinary_tasks_alone }
+    }
+  rule close_no_cycle must then acyclic(edges(linked_in_order(p, tasks).links))
+    via holds_by { rules = { linked_in_order.wait_as_the_links_say, links_among.close_no_cycle } }
+  rule wait_each_for_a_reason must when are_ordinary(tasks) then wait_for_a_reason(
+    p,
+    linked_in_order(p, tasks)
+  )
+    via holds_by {
+      rules = {
+        linked_in_order.wait_as_the_links_say,
+        linked_in_order.keep_the_order_they_had,
+        links_among.are_all_asked_for
+      }
+    }
+  rule wait_wherever_no_cycle_closes must when are_ordinary(tasks) then wait_where_they_can(
+    p,
+    linked_in_order(p, tasks)
+  )
+    via holds_by {
+      rules = {
+        linked_in_order.wait_as_the_links_say,
+        linked_in_order.keep_the_order_they_had,
+        links_among.tie_every_two_of_which_one_waits,
+        all_waits.hold_each_two_of_which_one_waits
+      }
+    }
+  rule are_the_same_tasks must then (
+    sets.keys(result.entries) = sets.keys(waiting_in_turn(tasks).entries)
+  )
+    via holds_by { rules = { linked_by.are_the_same_tasks } }
+  rule read_what_they_read_before must when are_ordinary(tasks) then (
+    ∀ tiles ∈ list[PlanTile]
+    · ∀ id ∈ TaskId · read_units(tiles, id, result) = read_units(tiles, id, waiting_in_turn(tasks))
+  )
+    via holds_by {
+      rules = { linked_by.keep_their_work, units_it_reads.are_the_same_whatever_it_waits_on }
+    }
+
+fn linked_by(tasks: list[Task], links: set[edge[TaskId]]) → NewTasks = waiting_in_turn(
+  with_waits(tasks, links, 0)
+)
+  rule wait_as_told must then (
+    edges(result.links) = (each e ∈ links where e.from.no < length(tasks) · e)
+  )
+    via holds_by {
+      rules = {
+        with_waits.wait_each_as_told,
+        with_waits.are_as_many,
+        in_order.lists_each_by_its_number
+      }
+    }
+  rule are_those_tasks_in_turn must then (
+    but_for_waits_and_changes(in_turn(result)) = but_for_waits_and_changes(tasks)
+  )
+    via holds_by {
+      rules = { waiting_in_turn.are_those_tasks_in_turn, with_waits.change_the_waits_alone }
+    }
+  rule are_the_same_tasks must then (
+    sets.keys(result.entries) = sets.keys(waiting_in_turn(tasks).entries)
+  )
+    via holds_by { rules = { with_waits.are_as_many } }
+  rule keep_their_work must when are_ordinary(tasks) then (
+    ∀ a, b ∈ TaskId · do_the_same_ordinary_work(a, b, waiting_in_turn(tasks), result)
+  )
+    via holds_by { rules = { with_waits.wait_each_as_told, with_waits.are_as_many } }
+fn are_ordinary(tasks: list[Task]) = ∀ t ∈ tasks · t.batch = none ∧ t.audit = none
+
+fn with_waits(tasks: list[Task], links: set[edge[TaskId]], first: NonNeg) → list[Task]
+  | [], _, _ → []
+  | [@task, ...@rest], _, _ → (
+    [Task { ...task, deps = in_order(next_of(links, TaskId { no = first })) }]
+    ++ with_waits(rest, links, first + 1)
+  )
+  rule are_as_many must then length(result) = length(tasks)
+  rule change_the_waits_alone must then (
+    but_for_waits_and_changes(result) = but_for_waits_and_changes(tasks)
+  )
+  rule wait_each_as_told must then (
+    ∀ at ∈ 0 .. length(tasks) - 1
+    · (
+      match (nth(result, at), nth(tasks, at))
+      | (@now, @had) when now ≠ none ∧ had ≠ none → (
+        now = Task { ...had, deps = in_order(next_of(links, TaskId { no = first + at })) }
+      )
+      | (_, _) → false
+    )
+  )
