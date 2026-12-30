@@ -173,7 +173,9 @@ fn cover_the_target(
   ∧ (
     match (first(pages), target.output)
     | (none, _) → false
-    | (@lead ∈ PlannedPage, DocOutput.file { @path }) → lead.file = path.steps
+    | (@lead ∈ PlannedPage, DocOutput.file { @path }) → (
+      lead.file = path.steps ∧ lead.is_index = (target.config.kind ∈ DocKind.hub)
+    )
     | (@lead ∈ PlannedPage, DocOutput.folder { etc }) → (
       lead.file = target.config.index_name.steps ∧ lead.is_index
     )
@@ -258,7 +260,7 @@ fn lead_page(
     | DocOutput.folder { etc } → target.config.index_name.steps
   ),
   title = "Guide",
-  is_index = target.is_folder(),
+  is_index = target.is_folder() ∨ target.config.kind ∈ DocKind.hub,
   sections = sections_of(ties_on_one_page(items, ties, target.is_folder()))
 }
   rule is_well_formed must then are_well_formed([result], items)

@@ -254,6 +254,32 @@ impl ConsumeHunk for Hunks {
     }
 }
 
+/// Writes the first line of the patch of the file that is `from` before and `to` after.
+fn header(from: &RepoPath, to: &RepoPath, out: &mut String) {
+    let (from, to) = (written_name("a/", from), written_name("b/", to));
+    let _ = writeln!(out, "diff --git {from} {to}");
+}
+
+/// `path` below `prefix` as git's patch names it: in quotes where it holds a quote, a backslash or a control character, each of them escaped.
+fn written_name(prefix: &str, path: &RepoPath) -> String {
+    let is_escaped = |c: char| matches!(c, '"' | '\\') || c.is_ascii_control();
+    if !path.as_str().contains(is_escaped) {
+        return format!("{prefix}{path}");
+    }
+    let mut out = format!("\"{prefix}");
+    for c in path.as_str().chars() {
+        match c {
+            '"' | '\\' => out.extend(['\\', c]),
+            c if c.is_ascii_control() => {
+                let _ = write!(out, "\\{:03o}", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 /// Writes `hunk` in git's unified format, its lines as their bytes.
 fn write_hunk(hunk: &Hunk, out: &mut Vec<u8>) {
     // Git leaves out a range's length when it is one line.
@@ -345,19 +371,18 @@ impl<'r> Differ<'r> {
 
     /// Writes the patch of one file's change.
     fn write(&mut self, change: &FileChange, out: &mut String) -> Result<(), GitError> {
-        let lines = self.lines(change)?;
         let mut same = None;
         match change {
             FileChange::Added(to) => {
-                let _ = writeln!(out, "diff --git a/{} b/{}", to.path, to.path);
+                header(&to.path, &to.path, out);
                 let _ = writeln!(out, "new file mode {}", to.mode.git());
             }
             FileChange::Removed(from) => {
-                let _ = writeln!(out, "diff --git a/{} b/{}", from.path, from.path);
+                header(&from.path, &from.path, out);
                 let _ = writeln!(out, "deleted file mode {}", from.mode.git());
             }
             FileChange::Changed { from, to, renamed } => {
-                let _ = writeln!(out, "diff --git a/{} b/{}", from.path, to.path);
+                header(&from.path, &to.path, out);
                 if from.mode == to.mode {
                     same = Some(to.mode);
                 } else {
@@ -372,7 +397,8 @@ impl<'r> Differ<'r> {
                     let _ = writeln!(
                         out,
                         "similarity index {similarity}%\nrename from {}\nrename to {}",
-                        from.path, to.path
+                        written_name("", &from.path),
+                        written_name("", &to.path)
                     );
                 }
             }
@@ -383,26 +409,27 @@ impl<'r> Differ<'r> {
                 |side| side.id.to_hex_with_len(7).to_string(),
             )
         };
-        if change.from().map(|s| s.id) != change.to().map(|s| s.id) {
-            let same = same.map_or_else(String::new, |mode| format!(" {}", mode.git()));
-            let _ = writeln!(
-                out,
-                "index {}..{}{same}",
-                short(change.from()),
-                short(change.to())
-            );
+        if change.from().map(|s| s.id) == change.to().map(|s| s.id) {
+            return Ok(());
         }
+        let same = same.map_or_else(String::new, |mode| format!(" {}", mode.git()));
+        let _ = writeln!(
+            out,
+            "index {}..{}{same}",
+            short(change.from()),
+            short(change.to())
+        );
         let name = |side: Option<&FileSide>, prefix: &str| {
             side.map_or_else(
                 || "/dev/null".to_owned(),
-                |side| format!("{prefix}{}", side.path),
+                |side| written_name(prefix, &side.path),
             )
         };
         let (from, to) = (name(change.from(), "a/"), name(change.to(), "b/"));
         let binary = |out: &mut String| {
             let _ = writeln!(out, "Binary files {from} and {to} differ");
         };
-        match lines {
+        match self.lines(change)? {
             Lines::Binary => binary(out),
             Lines::Text { hunks, .. } if !hunks.is_empty() => {
                 let mut written = Vec::new();

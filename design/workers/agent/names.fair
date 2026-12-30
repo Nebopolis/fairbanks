@@ -1,7 +1,7 @@
 # fair
 use std.git
 use std.strings
-use language.base { BranchName, NameWord, NonNeg, Unparsed, Word, of_word_chars }
+use language.base { BranchName, NameWord, NonNeg, Unparsed, Word, is_name_word, of_word_chars }
 
 section a_session_has_an_id_from_its_runtime_and_a_name_from_its_caller
 
@@ -22,15 +22,11 @@ pub opaque record SessionName { branch: BranchName } where is_id_text(branch.nam
     | true → Result.ok { value = SessionName { branch = BranchName { name = raw } } }
     | false → Result.err { error = Unparsed { what = "session name", text = raw } }
   )
-  pub op from_word(word: NameWord) → SessionName ∈ SessionName where (
-    is_name_text(word.word) ⇒ self.branch.name = word.word
-  )
-    via met_by {
-      answer = SessionName {
-        branch = BranchName {
-          name = match is_name_text(word.word) | true → word.word | false → "s"
-        }
-      }
+  pub op from_word(word: NameWord) → SessionName = SessionName {
+    branch = BranchName { name = word.word }
+  }
+    via holds_by {
+      rules = { is_name_word.git_takes_it_as_a_branch, is_name_word.is_one_word_and_one_step }
     }
   pub op as_branch(self) → BranchName = self.branch
 

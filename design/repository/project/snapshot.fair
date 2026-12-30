@@ -278,18 +278,40 @@ fn as_language_writes(onto: Snapshot, diff: TreeEdit) → TreeEdit ∈ TreeEdit 
       )
     )
     ∧ (
-      ∀ path ∈ RepoPath
-      · (
-        ends_with(path.steps, ".fair")
-        ⇒ same_design(lookup(onto.with(self).files, path), lookup(onto.with(diff).files, path))
+      ends_with(path.steps, ".fair")
+      ⇒ (
+        file_once_written(onto, self, path)
+        = (
+          match lookup(diff.puts, path)
+          | none → file_once_written(onto, diff, path)
+          | @file → file_as_written(path, file)
+        )
       )
     )
   )
 )
-  via met_by { answer = diff }
-fn same_design(a: BlobId?, b: BlobId?) → bool ∈ bool where (
-  (a = b ⇒ self) ∧ (self ⇒ (a = none) = (b = none))
+  via met_by {
+    answer = TreeEdit {
+      puts = (
+        each path ∈ sets.keys(diff.puts) · (path, file_as_written(path, lookup(diff.puts, path)))
+      ),
+      removes = diff.removes
+    }
+  }
+fn file_once_written(onto: Snapshot, edit: TreeEdit, path: RepoPath) → BlobId? = (
+  match path ∈ edit.removes
+  | true → none
+  | false → (match lookup(edit.puts, path) | none → lookup(onto.files, path) | @file → file)
 )
+fn file_as_written(path: RepoPath, file: BlobId?) → BlobId? = (
+  match file
+  | none → none
+  | @held when ends_with(path.steps, ".fair") → blob_of(in_its_one_spelling(blob_text(held)))
+  | @held → held
+)
+fn in_its_one_spelling(design: text) → text
+  via met_by { answer = design }
+  rule is_written_as_it_is_once_spelled must then in_its_one_spelling(result) = result
 
 fn taken(onto: Snapshot, diff: TreeEdit, tables_are: Tables) → TreeEdit ∪ UntakenWrite = (
   match (first_table(diff, tables_are), refused_text(onto, diff))

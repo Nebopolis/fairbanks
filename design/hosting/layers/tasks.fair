@@ -267,22 +267,30 @@ section work_on_the_design
 
 const id_table: RepoPath = RepoPath { steps = "design/meta/ids.tsv" }
 
-fn files_a_rework_writes(own: set[RepoPath]) → set[RepoPath] = own ∪ { id_table }
-
-fn grant_of_a_rework(own: set[RepoPath], of_others: set[RepoPath]) → list[RepoEntry] ∈ list[
-  RepoEntry
-] where (
-  (∀ file ∈ files_a_rework_writes(own) · covered(self, file))
-  ∧ (∀ other ∈ of_others ∖ files_a_rework_writes(own) · ¬ covered(self, other))
+fn grant_of_a_rework(own: set[RepoPath], of_others: set[RepoPath]) → list[RepoEntry] = (
+  each place ∈ places_a_rework_writes(own, of_others ∖ own) by place · place
 )
-  via met_by { answer = files_alone(files_a_rework_writes(own)) }
-  via holds_by { rules = { files_alone.cover_those_files, files_alone.cover_no_other } }
+  rule covers_each_file_of_its_own must then ∀ file ∈ own ∪ { id_table } · covered(result, file)
+    via holds_by { rules = { place_a_rework_writes.covers_the_file } }
+  rule covers_no_design_of_others must then (
+    ∀ other ∈ of_others ∖ (own ∪ { id_table }) · ¬ covered(result, other)
+  )
+    via holds_by { rules = { place_a_rework_writes.covers_no_design_of_others } }
 
-fn files_alone(files: set[RepoPath]) → list[RepoEntry] = (
-  each file ∈ files by file.steps · RepoEntry.file { path = file }
+fn places_a_rework_writes(own: set[RepoPath], of_others: set[RepoPath]) → set[RepoEntry] = (
+  (each file ∈ own · place_a_rework_writes(file, of_others))
+  ∪ { RepoEntry.file { path = id_table } }
 )
-  rule cover_those_files must then ∀ file ∈ files · covered(result, file)
-  rule cover_no_other must then ∀ other ∈ RepoPath · covered(result, other) ⇒ other ∈ files
+
+fn place_a_rework_writes(file: RepoPath, of_others: set[RepoPath]) → RepoEntry = (
+  match (∃ other ∈ of_others · entry_covers(RepoEntry.dir { dir = file.dir() }, other))
+  | true → RepoEntry.file { path = file }
+  | false → RepoEntry.dir { dir = file.dir() }
+)
+  rule covers_the_file must then entry_covers(result, file)
+  rule covers_no_design_of_others must when file ∉ of_others then (
+    ∀ other ∈ of_others · ¬ entry_covers(result, other)
+  )
 
 fn words_of_a_rework(own: set[RepoPath]) → LayerWords ∈ LayerWords
 const whole_design: UnitKey = "rework"
