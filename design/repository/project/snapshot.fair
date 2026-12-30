@@ -4,9 +4,9 @@ use std.observed { fact, observed }
 use std.sets
 use std.strings { ends_with }
 use std.language { node_kind }
-use std.tables { cells_in, is_line, table }
+use std.tables { cells_in, is_line }
 use language.base { BlobId, DesignFile, Failure, NodeKey, Oid, RepoDir, RepoPath, TextFile, TreeId }
-use language.base { in_text_order, is_hex, is_name, is_node_key, is_plain_steps, steps_below }
+use language.base { is_hex, is_name, is_node_key, is_plain_steps, steps_below }
 use language.ties { ConfirmedTable, TiesMerged, TiesTable, Unresolved }
 use repository.git { gives_way_to }
 
@@ -386,11 +386,6 @@ fn ids_rows(table: BlobId?) → set[IdsRow]? = (
   ) → (each line ∈ sets.set_of(lines) where line ∈ IdsRow · line)
   | _ → none
 )
-fn ids_table(rows: set[IdsRow]) → BlobId = blob_of(table(ids_header, in_text_order(rows)))
-  rule reads_back must then ids_rows(result) = rows
-    via holds_by {
-      rules = { blob_of.holds_the_words, table.is_its_lines, in_text_order.lists_these_texts }
-    }
 fn keys_of(rows: set[IdsRow]) → set[NodeKey] = each row ∈ rows · key_of(row)
 
 section three_way_merges
@@ -408,18 +403,20 @@ fn rows_merged(ours: BlobId?, base: BlobId?, theirs: BlobId?) → TiesMerge = (
   )
   | _ → TiesMerge.unresolved
 )
-enum IdsMerge = same | rows { table: BlobId } | emptied | unread
+enum IdsMerge = same | rows { rows: set[IdsRow] } | unread
 fn ids_merged(ours: BlobId?, base: BlobId?, theirs: BlobId?) → IdsMerge = (
   match (theirs = base, ids_rows(ours), ids_rows(base), ids_rows(theirs))
   | (true, _, _, _) → IdsMerge.same
-  | (_, @own ∈ set[IdsRow], @was ∈ set[IdsRow], @other ∈ set[IdsRow]) → ids_written(
-    ids_rows_merged(own, was, other)
-  )
+  | (_, @own ∈ set[IdsRow], @was ∈ set[IdsRow], @other ∈ set[IdsRow]) → IdsMerge.rows {
+    rows = ids_rows_merged(own, was, other)
+  }
   | _ → IdsMerge.unread
 )
-fn ids_written(rows: set[IdsRow]) → IdsMerge = (
-  match rows = {} | true → IdsMerge.emptied | false → IdsMerge.rows { table = ids_table(rows) }
+enum IdsWritten = left | table { table: BlobId } | removed
+fn ids_as_language_writes(merged: IdsMerge, edit: TreeEdit) → IdsWritten ∈ IdsWritten where (
+  match self | IdsWritten.table { @table } → ids_rows(table) ∉ { none, {} } | _ → true
 )
+  via met_by { answer = IdsWritten.left }
 fn ids_rows_merged(ours: set[IdsRow], base: set[IdsRow], theirs: set[IdsRow]) → set[IdsRow] = (
   theirs ∖ base ∪ (each row ∈ ours where key_of(row) ∉ keys_changed(base, theirs) · row)
 )
@@ -644,14 +641,16 @@ fn renamed(ours: TreeId, base: TreeId, theirs: TreeId) → set[RepoPath] ∈ set
   )
 )
 pub fn merges_as_rows(path: RepoPath) → bool = path ∈ { ties_path, ids_path, confirmed_path }
-fn with_tables(edit: TreeEdit, ties: TiesMerge, ids: IdsMerge) → TreeEdit = TreeEdit {
+fn with_tables(edit: TreeEdit, ties: TiesMerge, ids: IdsWritten) → TreeEdit = TreeEdit {
   puts = (
     each path ∈ sets.keys(edit.puts) ∪ { ties_path, ids_path }
     where put_at(edit, ties, ids, path) ≠ none
     · (path, put_at(edit, ties, ids, path))
   ),
   removes = (
-    edit.removes ∖ { ties_path, ids_path } ∪ (match ids | IdsMerge.emptied → { ids_path } | _ → {})
+    edit.removes
+    ∖ { ties_path, ids_path }
+    ∪ (match ids | IdsWritten.removed → { ids_path } | _ → {})
   )
 }
   rule writes_the_two_tables_and_no_other_file must then (
@@ -662,7 +661,7 @@ fn with_tables(edit: TreeEdit, ties: TiesMerge, ids: IdsMerge) → TreeEdit = Tr
       | _ → ties_path ∉ sets.keys(result.puts) ∪ result.removes
     )
     ∧ lookup(result.puts, ids_path) = ids_put(ids)
-    ∧ (ids_path ∈ result.removes ⇔ ids = IdsMerge.emptied)
+    ∧ (ids_path ∈ result.removes ⇔ ids = IdsWritten.removed)
     ∧ (
       ∀ path ∈ RepoPath
       · (
@@ -675,7 +674,7 @@ fn with_tables(edit: TreeEdit, ties: TiesMerge, ids: IdsMerge) → TreeEdit = Tr
     )
   )
 
-fn put_at(edit: TreeEdit, ties: TiesMerge, ids: IdsMerge, path: RepoPath) → BlobId? = (
+fn put_at(edit: TreeEdit, ties: TiesMerge, ids: IdsWritten, path: RepoPath) → BlobId? = (
   match (path = ties_path, path = ids_path)
   | (true, _) → table_written(ties)
   | (_, true) → ids_put(ids)
@@ -687,7 +686,7 @@ fn table_written(ties: TiesMerge) → BlobId?
   | TiesMerge.newer { @table } → table
   | _ → none
 
-fn ids_put(ids: IdsMerge) → BlobId? = match ids | IdsMerge.rows { @table } → table | _ → none
+fn ids_put(ids: IdsWritten) → BlobId? = match ids | IdsWritten.table { @table } → table | _ → none
 
 fn merge_trees(
   ours: Snapshot,
@@ -703,9 +702,13 @@ fn merge_trees(
   )
   | @paths when paths = {} → (
     match (taken(ours, git.edit, Tables.read), ids)
-    | (@why ∈ UntakenWrite, _) → Unmerged.untaken { why }
+    | (UntakenWrite.table { @path }, _) → Unmerged.untaken { why = UntakenWrite.table { path } }
     | (_, IdsMerge.unread) → Unmerged.untaken { why = UntakenWrite.design { paths = { ids_path } } }
-    | (@edit ∈ TreeEdit, _) → with_confirmations(with_tables(edit, ties, ids), confirmed)
+    | (@why ∈ UntakenWrite, _) → Unmerged.untaken { why }
+    | (@edit ∈ TreeEdit, _) → with_confirmations(
+      with_tables(edit, ties, ids_as_language_writes(ids, edit)),
+      confirmed
+    )
   )
   | @paths → Unmerged.conflicts { paths }
 )
@@ -748,11 +751,11 @@ fn merge_trees(
     | _ → true
   )
     via holds_by { rules = { with_tables.writes_the_two_tables_and_no_other_file } }
-  rule r_a_key_either_side_minted_reaches_the_tree must then (
-    match result
-    | @edit ∈ TreeEdit → (
-      lookup(edit.puts, ids_path) = ids_put(ids)
-      ∧ (ids_path ∈ edit.removes ⇔ ids = IdsMerge.emptied)
+  rule r_the_ids_table_is_as_the_language_writes_it must then (
+    match (result, taken(ours, git.edit, Tables.read))
+    | (@edit ∈ TreeEdit, @from ∈ TreeEdit) → (
+      lookup(edit.puts, ids_path) = ids_put(ids_as_language_writes(ids, from))
+      ∧ (ids_path ∈ edit.removes ⇔ ids_as_language_writes(ids, from) = IdsWritten.removed)
     )
     | _ → true
   )
