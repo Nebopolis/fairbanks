@@ -4,11 +4,11 @@ use std.graph
 use std.observed { fact, observed }
 use std.sets
 use language.base { BlobId, CommitId, CommitOrigin, RepoPath, TreeId }
-use repository.git { Side, Tip }
+use repository.git { Parents, Side, Tip }
 
 section what_a_commit_holds_for_good
 
-record Made { parents: list[CommitId], tree: TreeId, message: CommitMessage }
+record Made { parents: Parents, tree: TreeId, message: CommitMessage }
 fn id_of_made(made: Made) → CommitId = commit_on(made.parents, (made.tree, made.message))
   rule each_has_its_own must then ∀ other ∈ Made · id_of_made(other) = result ⇒ other = made
     via holds_by { rules = { commit_on.each_has_its_own } }
@@ -28,11 +28,9 @@ fn message_of(commit: CommitId) → CommitMessage = (
 )
   rule says_who_wrote_it must then result.host_made() ⇔ host_wrote(commit)
     via holds_by { rules = { host_wrote.is_told_by_the_cause } }
-fn commit_with(
-  tree: TreeId,
-  parents: list[CommitId],
-  message: CommitMessage
-) → CommitId = id_of_made(Made { parents, tree, message })
+fn commit_with(tree: TreeId, parents: Parents, message: CommitMessage) → CommitId = id_of_made(
+  Made { parents, tree, message }
+)
   rule holds_the_tree must then tree_at(result) = tree
     via holds_by { rules = { id_of_made.each_has_its_own } }
   rule goes_on_from_the_first must then parent_of(result) = first(parents)
@@ -41,11 +39,11 @@ fn commit_with(
     via holds_by { rules = { id_of_made.each_has_its_own } }
   rule comes_from_its_parents must then ∀ parent ∈ parents · reaches(result, parent)
     via holds_by { rules = { id_of_made.comes_from_its_parents } }
-fn committed(
-  files: Snapshot,
-  parents: list[CommitId],
-  message: NewMessage
-) → CommitId = commit_with(files.tree, parents, parse(written(message)))
+fn committed(files: Snapshot, parents: Parents, message: NewMessage) → CommitId = commit_with(
+  files.tree,
+  parents,
+  parse(written(message))
+)
   rule holds_the_files must then files_of(result) = files.files
     via holds_by { rules = { commit_with.holds_the_tree } }
   rule goes_on_from_its_parents must then (

@@ -341,6 +341,14 @@ pub opaque record CodeSurface {
     | _ → none
   )
   pub op carried_type(self, item: ItemKey) → ItemKey?
+    via met_by {
+      answer = (
+        match lookup(self.owners, item)
+        | _ when carries(self.index.code, item) → item
+        | Owner.receiver { @type_of, etc } when carries(self.index.code, type_of) → type_of
+        | _ → none
+      )
+    }
     rule a_carried_type_is_declared_whatever_the_build must when result ≠ none then carries(
       self.index.code,
       result

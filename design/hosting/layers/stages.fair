@@ -319,6 +319,12 @@ record Shaped { revision: Revision, stage: Stage }
       | Result.err { @error } → Result.err { error }
       | Result.ok { @value } → accept_result(layer_of(this), value, ties, rows, changed, editing)
     )
+      via holds_by {
+        rules = {
+          accept_result.accept_result_judges_only_rows_that_read,
+          previewed.is_empty_where_every_row_reads
+        }
+      }
     op at_land = (
       match shape_of(this.revision, this.stage)
       | Result.err { @error } → Result.err { error }

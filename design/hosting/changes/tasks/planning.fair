@@ -585,8 +585,8 @@ fn is_wanted(ask: PlanAsk, works: Works, tasks: NewTasks, tile: PlanTile) = (
   tile_units(tile) ∩ widened(ask, works, taken_on(tasks, none)) ≠ {}
 )
 
-fn ids_on(tasks: NewTasks, key: TileKey) → list[TaskId] = (
-  each id ∈ (each n ∈ tasks.links.nodes where n.tile = key · n.id) by id.no · id
+fn ids_on(tasks: NewTasks, key: TileKey) → list[TaskId] = in_order(
+  each n ∈ tasks.links.nodes where n.tile = key · n.id
 )
 fn tasks_on(tasks: NewTasks, key: TileKey) → list[Task] = flatten(
   each id ∈ ids_on(tasks, key) · match lookup(tasks.entries, id) | none → [] | @task → [task]

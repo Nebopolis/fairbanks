@@ -135,7 +135,10 @@ fn merge_commit(
     answer = ProjectCommit {
       id = committed(
         files,
-        match main | none → [job.id] | @held → [held.id, job.id],
+        match main
+        | none → [job.id]
+        | @held when held.id = job.id → [job.id]
+        | @held → [held.id, job.id],
         NewMessage { head = MessageHead.subject { line = "Merge" }, code }
       )
     }

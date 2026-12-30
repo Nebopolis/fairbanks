@@ -684,3 +684,11 @@ fn previewed(layer: Layer, task: TaskOver, ties: StatedTies, rows: RowsRead) →
     }
   )
 )
+  rule is_empty_where_every_row_reads must then (
+    match result
+    | Result.ok { @value } → (
+      value = []
+      ⇔ layer.refuses_first(task, ties.add) = none ∧ refusals(ties, rows) = Result.ok { value = [] }
+    )
+    | _ → true
+  )

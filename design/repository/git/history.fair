@@ -7,7 +7,7 @@ use language.base { CommitId, NonNeg, RepoPath, TreeId }
 
 section what_a_commit_reaches
 
-fn parents_of(repo: Repo, commit: CommitId) → list[CommitId] = (
+fn parents_of(repo: Repo, commit: CommitId) → Parents = (
   match lookup(repo.commits, commit) | none → [] | @c → c.parents
 )
 
@@ -75,7 +75,9 @@ fn newest_of_both(repo: Repo, a: CommitId, b: CommitId) → set[CommitId] = grap
   rule is_the_one_the_other_reaches must then (
     ∀ base ∈ result · (reaches(repo, b, a) ⇒ base = a) ∧ (reaches(repo, a, b) ⇒ base = b)
   )
-    via holds_by { rules = { graph.heads.no_other_reaches_one, graph.reach.goes_no_further } }
+    via holds_by {
+      rules = { graph.heads.no_other_reaches_one, parent_edges_of.lead_to_held_commits_alone }
+    }
 
 fn range(repo: Repo, from: CommitId?, to: CommitId) → list[CommitId] = graph.topo_order(
   parent_edges_of(repo.commits),
