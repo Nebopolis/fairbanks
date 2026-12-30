@@ -296,8 +296,20 @@ fn lines_of(change: FileChange) → Lines ∈ Lines where (
     | true → self ∈ { Lines.binary, Lines.text { added = 0, removed = 0 } }
     | false → self ≠ Lines.text { added = 0, removed = 0 }
   )
-  | FileChange.added { etc } → (match self | Lines.text { @removed, etc } → removed = 0 | _ → true)
-  | FileChange.removed { etc } → (match self | Lines.text { @added, etc } → added = 0 | _ → true)
+  | FileChange.added { @to } → (
+    match self
+    | Lines.text { @added, @removed } → (
+      removed = 0 ∧ (added = 0 ⇔ words_of_a_side(to.file.blob) = "")
+    )
+    | _ → true
+  )
+  | FileChange.removed { @from } → (
+    match self
+    | Lines.text { @added, @removed } → (
+      added = 0 ∧ (removed = 0 ⇔ words_of_a_side(from.file.blob) = "")
+    )
+    | _ → true
+  )
 )
   via observed { of = git }
   via fact { of = git, source = "git-diff(1) --diff-algorithm=myers" }
@@ -312,22 +324,26 @@ fn keeps_its_blob(change: FileChange) → bool = (
   match change | FileChange.changed { @from, @to, etc } → from.file.blob = to.file.blob | _ → false
 )
 
-fn hunks_of(change: FileChange) → text? ∈ text? where (
+fn hunks_of(change: FileChange) → text? = (
   match lines_of(change)
-  | Lines.binary → self = none ∨ (self = "" ∧ keeps_its_blob(change))
-  | Lines.text { added = 0, removed = 0 } → self = ""
-  | Lines.text { etc } → self ≠ ""
+  | Lines.binary → (match keeps_its_blob(change) | true → "" | false → none)
+  | _ → hunks_between(blob_before(change), blob_after(change))
 )
-  via met_by {
-    answer = (
-      match lines_of(change)
-      | Lines.binary → none
-      | Lines.text { added = 0, removed = 0 } → ""
-      | Lines.text { @added, @removed } → (
-        "@@ -1," ++ strings.decimal(removed) ++ " +1," ++ strings.decimal(added) ++ " @@"
-      )
-    )
-  }
+  rule are_empty_only_where_no_line_changes must then (
+    match lines_of(change)
+    | Lines.text { @added, @removed } → result = "" ⇔ added = 0 ∧ removed = 0
+    | _ → true
+  )
+fn blob_before(change: FileChange) → BlobId?
+  | FileChange.added { etc } → none
+  | FileChange.removed { @from } → from.file.blob
+  | FileChange.changed { @from, etc } → from.file.blob
+fn blob_after(change: FileChange) → BlobId?
+  | FileChange.added { @to } → to.file.blob
+  | FileChange.removed { etc } → none
+  | FileChange.changed { @to, etc } → to.file.blob
+fn words_of_a_side(blob: BlobId?) → text? = match blob | none → "" | @held → blob_words(held)
+pub fn blob_words(blob: BlobId) → text? = the words ∈ text where object_id_of(words) = blob.id
 
 fn patched_file(change: FileChange, hunks: text) → PatchedFile = (
   match change
@@ -364,9 +380,14 @@ fn file_patch(change: FileChange) → FilePatch = (
 )
   rule is_of_the_path_of_the_change must then path_of(result) = change_path(change)
   rule changes_no_line_of_a_blob_it_keeps must when keeps_its_blob(change) then (
-    match result
-    | FilePatch.lines { @file } → file.hunks = ""
-    | FilePatch.binary { etc } → lines_of(change) = Lines.binary
+    match result | FilePatch.lines { @file } → file.hunks = "" | _ → false
+  )
+  rule leads_from_the_old_text_to_the_new must then (
+    match (result, words_of_a_side(blob_before(change)), words_of_a_side(blob_after(change)))
+    | (FilePatch.lines { @file }, @was, @now) when was ≠ none ∧ now ≠ none → (
+      with_hunks(was, file.hunks) = now
+    )
+    | _ → true
   )
   rule has_no_lines_of_a_new_binary_blob must when (
     lines_of(change) = Lines.binary ∧ ¬ keeps_its_blob(change)

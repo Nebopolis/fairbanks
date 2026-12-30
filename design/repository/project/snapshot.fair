@@ -8,7 +8,7 @@ use std.tables { cells_in, is_line, table }
 use language.base { BlobId, DesignFile, Failure, NodeKey, Oid, RepoDir, RepoPath, TextFile, TreeId }
 use language.base { in_text_order, is_hex, is_name, is_node_key, is_plain_steps, steps_below }
 use language.ties { ConfirmedTable, TiesMerged, TiesTable, Unresolved }
-use repository.git { gives_way_to }
+use repository.git { blob_words, gives_way_to }
 
 section files_at_a_revision
 
@@ -24,9 +24,7 @@ fn empty_tree → TreeId = tree_of({})
 fn snapshot_with(files: map[RepoPath, BlobId]) → Snapshot = snapshot_at(tree_of(files))
   rule holds_these_files must then result.files = files
     via holds_by { rules = { tree_of.holds_the_files } }
-fn blob_text(blob: BlobId) → text = (
-  match (the words ∈ text where object_id_of(words) = blob.id) | none → "" | @words → words
-)
+fn blob_text(blob: BlobId) → text = match blob_words(blob) | none → "" | @words → words
 fn blob_of(words: text) → BlobId = Oid { id = object_id_of(words) }
   rule holds_the_words must then blob_text(result) = words
     via holds_by { rules = { object_id_of.each_content_has_its_own } }
