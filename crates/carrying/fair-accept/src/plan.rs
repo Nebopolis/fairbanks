@@ -4,14 +4,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
-use std::path::PathBuf;
 use std::str::FromStr;
 
 use fair_base::Unparsed;
 use fair_form::{Format, Print, Printer, Printout, Raw};
 
-use crate::table::{entries, escape, fields, unescape};
-use crate::{ItemPath, Statement, TestId, TestTarget, Unrecorded};
+use crate::table::{entries, escape, fields, tests_cell, tests_in, unescape};
+use crate::{ItemPath, Statement, TestId, Unrecorded};
 
 /// The version header of `plan.tsv`.
 const HEADER: &str = "# fair-plan 1";
@@ -646,7 +645,7 @@ impl Print for TestPlan {
                 escape(&intent.placement.to_string()),
                 format_statements(&intent.statements),
                 format_items(&intent.items),
-                format_tests(&intent.tests),
+                tests_cell(&intent.tests),
                 escape(&intent.summary),
             );
         }
@@ -728,7 +727,7 @@ fn parse_intent(
             .map_err(|err| err.to_string())?,
         statements: parse_statements(statements)?,
         items: parse_items(items)?,
-        tests: parse_tests(tests)?,
+        tests: tests_in(tests)?,
     })
 }
 
@@ -787,39 +786,6 @@ fn parse_items(cell: &str) -> Result<BTreeSet<ItemPath>, String> {
             .parse::<ItemPath>()
             .map_err(|err| err.to_string())?;
         out.insert(item);
-    }
-    Ok(out)
-}
-
-fn format_tests(tests: &BTreeSet<TestId>) -> String {
-    tests
-        .iter()
-        .map(|test| {
-            format!(
-                "{},{},{}",
-                escape(&test.krate.display().to_string()),
-                escape(&test.target.to_string()),
-                escape(&test.name),
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(";")
-}
-
-fn parse_tests(cell: &str) -> Result<BTreeSet<TestId>, String> {
-    let mut out = BTreeSet::new();
-    for entry in entries(cell) {
-        let [krate, target, name] = fields(entry, ',')[..] else {
-            return Err(format!("test entry `{entry}` is not `crate,target,name`"));
-        };
-        let test = TestId {
-            krate: PathBuf::from(unescape(krate)?),
-            target: unescape(target)?
-                .parse::<TestTarget>()
-                .map_err(|err| err.to_string())?,
-            name: unescape(name)?,
-        };
-        out.insert(test);
     }
     Ok(out)
 }

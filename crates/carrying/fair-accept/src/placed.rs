@@ -3,13 +3,12 @@
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
-use std::path::PathBuf;
 
 use fair_base::Digest;
 use fair_form::{Format, Print, Printer, Raw};
 
 use crate::table::{escape, unescape};
-use crate::{TestId, TestTarget, Unrecorded};
+use crate::{TestId, Unrecorded};
 
 /// The version header of `placed.tsv`.
 const HEADER: &str = "# fair-placed 1";
@@ -183,14 +182,7 @@ impl Format for PlacedSnapshots {
             let [krate, target, name, digest, source] = cells[..] else {
                 return Err(fault(format!("{} cells, not 5", cells.len())));
             };
-            let test = TestId {
-                krate: PathBuf::from(unescape(krate).map_err(fault)?),
-                target: unescape(target)
-                    .map_err(fault)?
-                    .parse::<TestTarget>()
-                    .map_err(|err| fault(err.to_string()))?,
-                name: unescape(name).map_err(fault)?,
-            };
+            let test = TestId::of_cells([krate, target, name]).map_err(fault)?;
             let expected = digest
                 .parse::<Digest>()
                 .map_err(|err| fault(err.to_string()))?;
@@ -227,10 +219,8 @@ impl Print for PlacedSnapshots {
         for (test, entry) in &self.entries {
             let _ = writeln!(
                 text,
-                "{}\t{}\t{}\t{}\t{}",
-                escape(&test.krate.display().to_string()),
-                escape(&test.target.to_string()),
-                escape(&test.name),
+                "{}\t{}\t{}",
+                test.cells().join("\t"),
                 entry.digest,
                 escape(&entry.source),
             );
