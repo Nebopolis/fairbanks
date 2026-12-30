@@ -241,7 +241,7 @@ deliver.page oncall_page {
 }
 ```
 
-`about` sets the reader. A runbook, an explanation and a reference are pages over the same nodes with another `about`. Add `findings = { steps.breaks }` when the page should show broken claims.
+`about` sets the reader. A runbook, an explanation and a reference are pages over the same nodes with another `about`. `kind = summary` asks for one page of at most 250 words on the whole, for a reader with a minute. Add `findings = { steps.breaks }` when the page should show broken claims.
 
 Commit, then start the host on the checkout with the `work-subagents` skill (in a feature branch worktree). The host commits on the current branch, or on a scratch branch when the checkout is on its default branch. It runs its layers on each commit, so start it once the shape settles and not in the first rounds. Call `finish` once the user is done with the job.
 

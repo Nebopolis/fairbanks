@@ -483,10 +483,25 @@ You can add sections of your own to a page, and pages of your own to a folder th
 | `reach` | `public` | `public` covers only what the page's folder sees. `internals` also covers private nodes. |
 | `exclude` | empty | Parts of `covers` to leave out. |
 | `about` | empty | Whom the page is for and what it covers. |
-| `kind` | `guide` | The genre: `guide`, `reference`, `architecture`, `tutorial`, `overview` or `index`. For `index`, write `doc_kind.index` and add the line `use std.deliver { doc_kind }` to the file, because the language also has a function named `index`. |
+| `kind` | `guide` | The genre: `guide`, `reference`, `architecture`, `tutorial`, `overview`, `index` or [`summary`](#a-summary-of-the-project). For `index`, write `doc_kind.index` and add the line `use std.deliver { doc_kind }` to the file, because the language also has a function named `index`. |
 | `coverage` | `complete` | `complete` needs every covered node on the page. `selective` documents a chosen subset. |
 | `index` | `README.md` | The index file, when `path` is a folder. Name a `.md` file inside that folder. Any other name fails `check design` with `docs.index`. |
 | `indexes` | empty | Other `deliver.page` declarations this one indexes. They are written first. |
 | `diagrams` | `auto` | `auto` offers Mermaid diagrams drawn from the design. `none` leaves them out. Write it in backticks, as in ``diagrams = `none` ``, because `none` alone is an empty value. |
 | `polish` | `true` | Runs an editorial review of the finished pages. |
 | `findings` | empty | The check kinds and codes whose findings the page shows. |
+
+### A summary of the project
+
+A page with `kind = summary` says what the project is, for a person who has a minute or for a program that shows it, such as a dashboard:
+
+```fair
+deliver.page about_the_queue {
+  path = "../docs/summary.md",
+  kind = summary,
+  about = "Somebody who has to decide whether to use the queue.",
+  covers = { queue, has_room }
+}
+```
+
+The page says what the project does and for whom, how its main parts work together, and what it depends on. It has at most 250 words, and the job refuses a longer one. It picks what matters from `covers`, need not state each value and has no diagrams, whatever `coverage` and `diagrams` say. A program finds the file in [`design map`](#read-a-design), where the `choices` of the page have `kind` as `summary`.

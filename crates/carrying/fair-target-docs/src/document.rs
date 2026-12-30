@@ -25,7 +25,7 @@ use crate::layout::{DocLayout, ResolvedPage};
 use crate::links::validate_links;
 use crate::markdown::{Cut, hygiene_problems, renamed, states_value};
 use crate::mermaid::validate_mermaid_blocks;
-use crate::page::{DocCoverage, PageText, existing_markdown_files, page_text};
+use crate::page::{DocCoverage, DocKind, PageText, existing_markdown_files, page_text};
 use crate::target::{DocsFinding, DocsLayer};
 
 /// Row opened when a standing cascade leaves a tracked doc behind the design.
@@ -1094,7 +1094,8 @@ fn check_single_file_submission(
         }
     }
 
-    // Whole-file hygiene, Mermaid validation, and GFM link/anchor validation.
+    // Whole-file length and hygiene, Mermaid validation, and GFM link/anchor validation.
+    problems.extend(length_problem(layout, file, &after));
     problems.extend(hygiene_problems(file.as_str(), &after));
     problems.extend(validate_mermaid_blocks(file.as_str(), &after));
     let overrides = BTreeMap::from([(file.clone(), after)]);
@@ -1106,6 +1107,15 @@ fn check_single_file_submission(
     )?);
 
     Ok(problems)
+}
+
+/// Why `text` is too long for the page `file` of its kind, if it is.
+fn length_problem(layout: &DocLayout, file: &RepoPath, text: &str) -> Option<String> {
+    let most = layout.target.config().kind.most_words()?;
+    let count = text.split_whitespace().count();
+    (count > most).then(|| {
+        format!("{file} has {count} words, and a summary holds at most {most}; shorten it")
+    })
 }
 
 #[expect(
@@ -1157,6 +1167,10 @@ fn check_single_section_content(
         combined_text.push('\n');
     }
 
+    // A summary leaves the values to the longer pages.
+    if layout.target.config().kind == DocKind::Summary {
+        return true;
+    }
     // Check every constant owned by the items tied to this section.
     for &item_key in &section.planned.items {
         let Some(item) = layout.item(item_key) else {
@@ -1313,7 +1327,7 @@ fn check_folder_submission(
                 ));
                 continue;
             }
-            if !page.planned.is_index {
+            if !page.planned.is_index && layout.target.config().kind != DocKind::Summary {
                 for &item_key in &section.planned.items {
                     let Some(item) = layout.item(item_key) else {
                         continue;
@@ -1334,6 +1348,7 @@ fn check_folder_submission(
                 }
             }
         }
+        problems.extend(length_problem(layout, path, &text));
         problems.extend(hygiene_problems(path.as_str(), &text));
         problems.extend(validate_mermaid_blocks(path.as_str(), &text));
         problems.extend(validate_links(path, &text, offered.files(), &overrides)?);
