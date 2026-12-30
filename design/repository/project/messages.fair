@@ -1,6 +1,7 @@
 # fair
 use std.git { object_id_text, parse_object_id }
 use std.strings
+use std.tables { cell_of }
 use trailers
 use trailers { lines_of, paragraphs_up, read_trailers, spelled, trailer }
 use trailers { trailers_alone, trailers_in, with_trailers, words }
@@ -103,7 +104,12 @@ pub enum Cause[R] = read { commits: list[CommitId] } | reason { reason: R } | un
     match self | Cause.read { @commits } → commit ∈ commits | _ → false
   )
 
-fn reason_in[R](value: text) → R?
+fn wording[R](reason: R) → OneLine
+  via met_by { answer = cell_of(reason) }
+  via holds_by { rules = { cell_of.is_a_cell, cell_of.each_value_has_its_own } }
+  rule each_reason_has_its_own must then ∀ other ∈ R · wording(other) = result ⇒ other = reason
+fn reason_in[R](value: text) → R? = the reason ∈ R where wording(reason) = value
+  rule reads_back_each must then ∀ reason ∈ R · value = wording(reason) ⇒ result = reason
 fn commits_in(words: list[text]) → list[CommitId]?
   | [] → []
   | [@word, ...@rest] → (
@@ -162,7 +168,7 @@ pub enum NewMessage =
   | worded { subject: Subject, paragraphs: list[Paragraph] = [], below: Below? = none }
   | carried { message: CommitMessage, code: NamedCode }
 
-fn as_paragraph(raw: text) → Paragraph ∈ Paragraph where (
+pub fn as_paragraph(raw: text) → Paragraph ∈ Paragraph where (
   (
     ∀ line ∈ strings.split(self, "\n")
     · trim(line) = "" ∨ (∃ was ∈ strings.split(raw, "\n") · trim(was) = trim(line))
