@@ -82,9 +82,6 @@ pub rule a_const_function_never_acts must then (
 section what_the_compiler_read_of_bodies
 
 record ParamPlace { param: NonNeg, fields: list[FieldStep] }
-  op holds(self, other: ParamPlace) → bool = (
-    self.param = other.param ∧ take(other.fields, length(self.fields)) = self.fields
-  )
 record CallBlock { call: int?, returns: bool, residual: bool, next: set[int] }
 record Call { to: EdgeTarget, paths: CallPaths, tried: bool }
 record Lent { callee: ItemKey?, param: NonNeg, place: ParamPlace, exact: bool }
@@ -101,49 +98,23 @@ pub opaque record CompiledBodies { bodies: map[ItemKey, JoinedBody], unread: set
   op writes_of(self, item: ItemKey) → set[ParamPlace]? = (
     match lookup(self.bodies, item) | none → none | @body → body.written
   )
-  op made(self, body: ItemKey, target: ItemKey, through: set[ItemKey]) → CallPaths?
-    rule a_call_is_as_sure_as_the_paths_that_make_it must then (
-      match lookup(self.bodies, body)
-      | none → result = none
-      | @joined → (
-        joined.blocks ≠ []
-        ⇒ (
-          result
-          = strength_of(
-            joined.blocks,
-            blocks_making(self, joined, target, through, { CallPaths.always }),
-            blocks_making(
-              self,
-              joined,
-              target,
-              through,
-              { CallPaths.always, CallPaths.unless_returned }
-            ),
-            weakest_made(self, joined, target, through)
-          )
-        )
-      )
+  op made(self, body: ItemKey, target: ItemKey, through: set[ItemKey]) → CallPaths? = (
+    match lookup(self.bodies, body)
+    | none → none
+    | @joined → how_surely(joined, target, helpers_make(self, target, through, length(through)))
+  )
+    rule only_a_target_some_call_reaches_is_made must when result ≠ none then reaches_by_calls(
+      self,
+      body,
+      target
     )
-    rule a_body_with_no_blocks_makes_what_its_strongest_call_makes must then (
-      match lookup(self.bodies, body)
-      | @joined when joined ≠ none ∧ joined.blocks = [] → (
-        (
-          ∀ call ∈ joined.calls
-          · (
-            match call_step(self, call, target, through)
-            | none → true
-            | @step → result ≠ none ∧ at_most(step, result)
-          )
-        )
-        ∧ (
-          result = none ∨ (∃ call ∈ joined.calls · call_step(self, call, target, through) = result)
-        )
-      )
-      | _ → true
-    )
-    rule only_a_target_some_call_reaches_is_made must when result ≠ none then (
-      target ∈ graph.reach(call_edges(CodeBodies.compiled { bodies = self }), { body })
-    )
+      via holds_by {
+        rules = {
+          helpers_make.each_makes_only_what_its_calls_lead_to,
+          how_surely.it_calls_the_target_or_a_helper_that_makes_it,
+          reaches_by_calls.a_caller_reaches_what_its_callee_does
+        }
+      }
   pub op reached_calls(self, body: ItemKey, targets: set[ItemKey], through: set[ItemKey]) → map[
     ItemKey,
     CallMade
@@ -210,35 +181,100 @@ fn written_through(lent: Lent, below: list[FieldStep]) → ParamPlace = (
   rule a_part_the_driver_does_not_name_counts_as_the_whole_place must when ¬ lent.exact then (
     result = lent.place
   )
-fn covered(written: set[ParamPlace], place: ParamPlace) → bool = (
-  ∃ held ∈ written · held.holds(place)
+record PlaceWrite { body: ItemKey, place: ParamPlace }
+
+fn callee_is_read(bodies: map[ItemKey, JoinedBody], lent: Lent) → bool = (
+  match lent.callee | none → false | @callee → callee ∈ sets.keys(bodies)
 )
-fn writes_what_it_lends(bodies: map[ItemKey, JoinedBody], body: JoinedBody) → bool = (
-  ∀ lent ∈ body.lent
-  · (
-    match (match lent.callee | none → none | @callee → lookup(bodies, callee))
-    | none → covered(body.written, lent.place)
-    | @callee → (
-      ∀ place ∈ callee.written
-      · place.param = lent.param ⇒ covered(body.written, written_through(lent, place.fields))
+fn writes_by_itself(bodies: map[ItemKey, JoinedBody], item: ItemKey, body: JoinedBody) → set[
+  PlaceWrite
+] = (
+  (each place ∈ body.written · PlaceWrite { body = item, place })
+  ∪ (
+    each lent ∈ body.lent
+    where ¬ callee_is_read(bodies, lent)
+    · PlaceWrite { body = item, place = lent.place }
+  )
+)
+fn lent_writes(lender: ItemKey, lent: Lent) → set[graph.edge[PlaceWrite]] = (
+  each write ∈ PlaceWrite
+  where write.body = lent.callee ∧ write.place.param = lent.param
+  · graph.edge {
+    from = write,
+    to = PlaceWrite { body = lender, place = written_through(lent, write.place.fields) }
+  }
+)
+fn writes_through_calls(bodies: map[ItemKey, JoinedBody]) → set[
+  graph.edge[PlaceWrite]
+] = sets.union_all(
+  each entry ∈ sets.entries(bodies)
+  · sets.union_all(each lent ∈ entry.1.lent · lent_writes(entry.0, lent))
+)
+fn all_writes(bodies: map[ItemKey, JoinedBody]) → set[PlaceWrite] = graph.reach(
+  writes_through_calls(bodies),
+  sets.union_all(each entry ∈ sets.entries(bodies) · writes_by_itself(bodies, entry.0, entry.1))
+)
+  rule a_body_writes_what_its_callee_writes_of_a_lent_place must then (
+    ∀ entry ∈ sets.entries(bodies)
+    · (
+      ∀ lent ∈ entry.1.lent
+      · ∀ step ∈ lent_writes(entry.0, lent) · step.from ∈ result ⇒ step.to ∈ result
     )
+  )
+    via holds_by { rules = { graph.reach.follows_each_edge } }
+  rule a_place_lent_to_a_body_nobody_read_counts_as_written must then (
+    ∀ entry ∈ sets.entries(bodies)
+    · (
+      ∀ lent ∈ entry.1.lent
+      · ¬ callee_is_read(bodies, lent) ⇒ PlaceWrite { body = entry.0, place = lent.place } ∈ result
+    )
+  )
+fn with_all_writes(bodies: map[ItemKey, JoinedBody]) → map[ItemKey, JoinedBody] = (
+  each item ∈ sets.keys(bodies)
+  · (
+    item,
+    match lookup(bodies, item)
+    | none → none
+    | @body → JoinedBody {
+      ...body,
+      written = each write ∈ all_writes(bodies) where write.body = item · write.place
+    }
   )
 )
 
-fn call_edges(bodies: CodeBodies) → set[graph.edge[ItemKey]] = (
-  each pair ∈ calls_read(bodies) · graph.edge { from = pair.0, to = pair.1 }
+fn items_called(body: JoinedBody) → set[ItemKey] = sets.union_all(
+  each call ∈ sets.set_of(body.calls) · match call.to | EdgeTarget.item { @key } → { key } | _ → {}
 )
+  rule each_call_to_an_item_is_counted must then (
+    ∀ call ∈ body.calls · match call.to | EdgeTarget.item { @key } → key ∈ result | _ → true
+  )
 fn calls_read(bodies: CodeBodies) → set[(ItemKey, ItemKey)] = (
   match bodies
   | CodeBodies.compiled { @bodies } → sets.union_all(
-    each entry ∈ sets.entries(bodies.bodies)
-    · sets.union_all(
-      each call ∈ sets.set_of(entry.1.calls)
-      · match call.to | EdgeTarget.item { @key } → { (entry.0, key) } | _ → {}
+    each item ∈ sets.keys(bodies.bodies)
+    · (
+      match lookup(bodies.bodies, item)
+      | none → {}
+      | @body → (each callee ∈ items_called(body) · (item, callee))
     )
   )
   | _ → {}
 )
+fn call_edges(bodies: CodeBodies) → set[graph.edge[ItemKey]] = (
+  each pair ∈ calls_read(bodies) · graph.edge { from = pair.0, to = pair.1 }
+)
+  rule each_call_of_a_body_is_one must then (
+    match bodies
+    | CodeBodies.compiled { @bodies } → (
+      ∀ item ∈ ItemKey
+      · (
+        match lookup(bodies.bodies, item)
+        | none → true
+        | @body → (∀ callee ∈ items_called(body) · graph.edge { from = item, to = callee } ∈ result)
+      )
+    )
+    | _ → true
+  )
 
 section how_surely_a_body_makes_a_call
 
@@ -258,32 +294,88 @@ pub rule a_function_handed_on_is_never_surely_called must then (
     ⇔ paths ∈ { CallPaths.passed, CallPaths.sometimes }
   )
 )
-fn callee_makes(
+fn helpers_make(
   bodies: CompiledBodies,
-  call: Call,
   target: ItemKey,
-  through: set[ItemKey]
-) → CallPaths? = (
+  through: set[ItemKey],
+  rounds: NonNeg
+) → map[ItemKey, CallPaths] = (
+  match rounds
+  | 0 → {}
+  | _ → (
+    each helper ∈ through
+    · (
+      helper,
+      match lookup(bodies.bodies, helper)
+      | none → none
+      | @joined → how_surely(joined, target, helpers_make(bodies, target, through, rounds - 1))
+    )
+  )
+)
+  rule each_makes_only_what_its_calls_lead_to must then (
+    ∀ helper ∈ sets.keys(result) · helper ∈ through ∧ reaches_by_calls(bodies, helper, target)
+  )
+    via holds_by {
+      rules = {
+        how_surely.it_calls_the_target_or_a_helper_that_makes_it,
+        reaches_by_calls.a_caller_reaches_what_its_callee_does
+      }
+    }
+fn reaches_by_calls(bodies: CompiledBodies, body: ItemKey, target: ItemKey) → bool = (
+  target ∈ graph.reach(call_edges(CodeBodies.compiled { bodies }), { body })
+)
+  rule a_caller_reaches_what_its_callee_does must then (
+    match lookup(bodies.bodies, body)
+    | none → true
+    | @joined → (
+      ∀ callee ∈ items_called(joined)
+      · callee = target ∨ reaches_by_calls(bodies, callee, target) ⇒ result
+    )
+  )
+    via holds_by {
+      rules = {
+        graph.reach.is_what_its_edges_lead_to,
+        graph.reach.goes_no_further,
+        call_edges.each_call_of_a_body_is_one
+      }
+    }
+fn how_surely(body: JoinedBody, target: ItemKey, helpers: map[ItemKey, CallPaths]) → CallPaths? = (
+  match body.blocks
+  | [] → strongest(each call ∈ sets.set_of(body.calls) · call_step(call, target, helpers))
+  | @blocks → strength_of(
+    blocks,
+    blocks_making(body, target, helpers, { CallPaths.always }),
+    blocks_making(body, target, helpers, { CallPaths.always, CallPaths.unless_returned }),
+    weakest_made(body, target, helpers)
+  )
+)
+  rule it_calls_the_target_or_a_helper_that_makes_it must when result ≠ none then (
+    ∃ callee ∈ items_called(body) · callee = target ∨ callee ∈ sets.keys(helpers)
+  )
+    via holds_by {
+      rules = {
+        items_called.each_call_to_an_item_is_counted,
+        strength_of.what_no_block_makes_is_as_weak_as_it_was
+      }
+    }
+fn strongest(steps: set[CallPaths?]) → CallPaths? = (
+  the step ∈ CallPaths where step ∈ steps ∧ (∀ other ∈ steps · other = none ∨ at_most(other, step))
+)
+fn callee_makes(call: Call, target: ItemKey, helpers: map[ItemKey, CallPaths]) → CallPaths? = (
   match call.to
   | EdgeTarget.item { @key } when key = target → CallPaths.always
-  | EdgeTarget.item { @key } when key ∈ through → bodies.made(key, target, through)
+  | EdgeTarget.item { @key } → lookup(helpers, key)
   | _ → none
 )
-fn call_step(
-  bodies: CompiledBodies,
-  call: Call,
-  target: ItemKey,
-  through: set[ItemKey]
-) → CallPaths? = (
-  match callee_makes(bodies, call, target, through)
+fn call_step(call: Call, target: ItemKey, helpers: map[ItemKey, CallPaths]) → CallPaths? = (
+  match callee_makes(call, target, helpers)
   | none → none
   | @inner → call.paths.followed(call.tried, inner)
 )
 fn blocks_making(
-  bodies: CompiledBodies,
   body: JoinedBody,
   target: ItemKey,
-  through: set[ItemKey],
+  helpers: map[ItemKey, CallPaths],
   sure: set[CallPaths]
 ) → set[int] = (
   each at ∈ 0 .. length(body.blocks) - 1
@@ -291,7 +383,7 @@ fn blocks_making(
     match call_in(body, at)
     | none → false
     | @call → (
-      match callee_makes(bodies, call, target, through)
+      match callee_makes(call, target, helpers)
       | none → false
       | CallPaths.unless_returned → call.tried ∧ CallPaths.unless_returned ∈ sure
       | @made → made ∈ sure
@@ -312,25 +404,19 @@ fn call_in(body: JoinedBody, at: int) → Call? = (
     )
   )
 )
-fn calls_reaching(
-  bodies: CompiledBodies,
-  body: JoinedBody,
-  target: ItemKey,
-  through: set[ItemKey]
-) → list[Call] = (
-  each call ∈ body.calls where callee_makes(bodies, call, target, through) ≠ none · call
-)
+fn calls_reaching(body: JoinedBody, target: ItemKey, helpers: map[ItemKey, CallPaths]) → list[
+  Call
+] = each call ∈ body.calls where callee_makes(call, target, helpers) ≠ none · call
 fn weakest_made(
-  bodies: CompiledBodies,
   body: JoinedBody,
   target: ItemKey,
-  through: set[ItemKey]
+  helpers: map[ItemKey, CallPaths]
 ) → CallPaths? = (
-  match calls_reaching(bodies, body, target, through)
+  match calls_reaching(body, target, helpers)
   | [] → none
   | @calls when (
     ∀ call ∈ calls
-    · call.paths = CallPaths.passed ∨ callee_makes(bodies, call, target, through) = CallPaths.passed
+    · call.paths = CallPaths.passed ∨ callee_makes(call, target, helpers) = CallPaths.passed
   ) → CallPaths.passed
   | _ → CallPaths.sometimes
 )
@@ -445,6 +531,9 @@ fn item_meant(index: CodeIndex, item: ItemRef) → EdgeTarget? ∈ EdgeTarget? w
 fn holds_a_body(code: CodeFiles, key: ItemKey) → bool = (
   match code.item(key) | none → false | @item → item.kind ∈ ItemKind.bodied
 )
+fn source_holds_body(code: CodeFiles, key: ItemKey) → bool = (
+  match code.item(key) | none → false | @item → item.has_body
+)
 fn call_read(index: CodeIndex, call: CallFact) → Call? = (
   match item_meant(index, call.to)
   | none → none
@@ -511,47 +600,17 @@ fn body_read(index: CodeIndex, lift: LiftIndex, item: ItemKey) → JoinedBody? =
   | none → none
   | @body → joined_body(index, body)
 )
-fn writes_only_its_own_and_what_it_lends(
-  bodies: map[ItemKey, JoinedBody],
-  body: JoinedBody,
-  own: set[ParamPlace]
-) → bool = (
-  (∀ place ∈ own · covered(body.written, place))
-  ∧ (
-    ∀ place ∈ body.written
-    · (
-      covered(own, place)
-      ∨ (∃ lent ∈ body.lent · lent.place.param = place.param ∧ callee_writes(bodies, lent))
-    )
+fn bodies_read(index: CodeIndex, lift: LiftIndex) → map[ItemKey, JoinedBody] = (
+  each item ∈ index.items · (item, body_read(index, lift, item))
+)
+fn compiled_bodies(index: CodeIndex, lift: LiftIndex) → CompiledBodies = CompiledBodies {
+  bodies = with_all_writes(bodies_read(index, lift)),
+  unread = (
+    each item ∈ index.items
+    where source_holds_body(index.code, item) ∧ body_read(index, lift, item) = none
+    · item
   )
-)
-fn callee_writes(bodies: map[ItemKey, JoinedBody], lent: Lent) → bool = (
-  match (match lent.callee | none → none | @callee → lookup(bodies, callee))
-  | none → true
-  | @callee → (∃ place ∈ callee.written · place.param = lent.param)
-)
-fn compiled_bodies(index: CodeIndex, lift: LiftIndex) → CompiledBodies ∈ CompiledBodies where (
-  sets.keys(self.bodies) ∪ self.unread ⊆ index.items
-  ∧ (∀ body ∈ sets.values(self.bodies) · writes_what_it_lends(self.bodies, body))
-  ∧ (
-    ∀ item ∈ index.items
-    · (
-      match (body_read(index, lift, item), lookup(self.bodies, item))
-      | (none, @held) → (
-        held = none
-        ∧ (match index.code.item(item) | none → true | @found → found.has_body ⇔ item ∈ self.unread)
-      )
-      | (_, none) → false
-      | (@read, @held) when read ≠ none ∧ held ≠ none → (
-        held.calls = read.calls
-        ∧ held.blocks = read.blocks
-        ∧ held.lent = read.lent
-        ∧ writes_only_its_own_and_what_it_lends(self.bodies, held, read.written)
-      )
-      | _ → true
-    )
-  )
-)
+}
 fn both_read(earlier: CompiledBodies, later: CompiledBodies) → CompiledBodies = CompiledBodies {
   bodies = (
     each item ∈ sets.keys(earlier.bodies) ∪ sets.keys(later.bodies)

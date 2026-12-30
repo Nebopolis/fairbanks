@@ -264,7 +264,11 @@ fn lines_read(so_far: Reading, lines: list[Line]) → Reading
     · lookup(result.table.entries, key) = lookup(so_far.table.entries, key)
   )
 
-fn row_said(line: text) → WrittenRow? = row_read(each cell ∈ cells_of(line) · trim(cell))
+fn row_said(line: text) → WrittenRow? = (
+  match cells_of(line)
+  | [@node, @target, ...@rest] → row_read([trim(node), target] ++ (each cell ∈ rest · trim(cell)))
+  | _ → none
+)
 
 fn line_read(so_far: Reading, line: Line) → Reading = (
   match row_said(line.text)
@@ -280,9 +284,25 @@ fn line_read(so_far: Reading, line: Line) → Reading = (
       entries = so_far.table.entries,
       unread = (
         so_far.table.unread
-        ++ [UnreadRow { number = line.number, line = line.text, after = so_far.last }]
+        ++ [
+          UnreadRow {
+            number = line.number,
+            line = line.text,
+            after = place_below(so_far.last, row_said(line.text))
+          }
+        ]
       )
     },
     last = so_far.last
   }
 )
+
+fn place_below(last: TieKey?, repeats: WrittenRow?) → TieKey? = (
+  match (last, repeats)
+  | (_, none) → last
+  | (_, @row) when row ≠ none ∧ (last = none ∨ key_lt(last, row.key)) → row.key
+  | _ → last
+)
+  rule is_never_above_the_row_it_repeats must when repeats ≠ none then (
+    result ≠ none ∧ ¬ key_lt(result, repeats.key)
+  )
