@@ -73,7 +73,8 @@ pub struct CompiledBodies {
 struct JoinedBody {
     calls: Box<[Call]>,
     blocks: Box<[JoinedBlock]>,
-    writes: Box<[ParamPlace]>,
+    lent: Box<[Lent]>,
+    writes: Vec<ParamPlace>,
 }
 
 /// One block of a joined body's control-flow graph.
@@ -168,13 +169,13 @@ impl CompiledBodies {
         (ordered, graph.unread)
     }
 
-    /// These and the bodies only the reading `later` holds, such as another crate's of the root: a body is unread where neither read it.
+    /// These and the bodies only the reading `later` holds, such as another crate's of the root: a body is unread where neither read it, and the writes are closed over the bodies of both.
     pub(crate) fn with(mut self, later: CompiledBodies) -> CompiledBodies {
         self.unread.retain(|item| later.unread.contains(item));
         for (item, body) in later.bodies {
             self.bodies.entry(item).or_insert(body);
         }
-        self
+        self.closed()
     }
 
     /// The places under `item`'s parameters it writes, itself or through a call that is
@@ -579,7 +580,7 @@ pub(crate) fn read(index: &LiftIndex, places: &RootPlaces<'_>, items: &RootItems
     let compiles = shipped.into_iter().chain(tests);
     let mut edges = Vec::new();
     let mut named = Resolved::new();
-    let mut bodies: BTreeMap<ItemKey, (JoinedBody, Vec<Lent>)> = BTreeMap::new();
+    let mut bodies: BTreeMap<ItemKey, JoinedBody> = BTreeMap::new();
     for compile in compiles {
         for name in compile.names.iter().filter(|name| name.origin.is_written()) {
             let to = name.trait_item.as_ref().unwrap_or(&name.to);
@@ -637,14 +638,12 @@ pub(crate) fn read(index: &LiftIndex, places: &RootPlaces<'_>, items: &RootItems
             let writes = body.writes.iter().map(ParamPlace::of).collect();
             bodies.insert(
                 owner.clone(),
-                (
-                    JoinedBody {
-                        calls: calls.into(),
-                        blocks,
-                        writes,
-                    },
-                    lent,
-                ),
+                JoinedBody {
+                    calls: calls.into(),
+                    blocks,
+                    lent: lent.into(),
+                    writes,
+                },
             );
         }
     }
@@ -655,7 +654,7 @@ pub(crate) fn read(index: &LiftIndex, places: &RootPlaces<'_>, items: &RootItems
         .collect();
     Joined {
         edges,
-        bodies: CompiledBodies::closed(bodies, unread),
+        bodies: CompiledBodies { bodies, unread }.closed(),
         named,
     }
 }
@@ -720,6 +719,7 @@ fn join_block(block: &CallBlock, remap: &[Option<usize>], block_count: usize) ->
 }
 
 /// A place a body lends `&mut` to a callee's parameter.
+#[derive(Clone)]
 struct Lent {
     /// The callee, none where the root holds no body of it.
     callee: Option<ItemKey>,
@@ -729,6 +729,7 @@ struct Lent {
     place: LentPlace,
 }
 
+#[derive(Clone)]
 enum LentPlace {
     Exact(ParamPlace),
     Within(ParamPlace),
@@ -746,60 +747,40 @@ impl Lent {
 }
 
 impl CompiledBodies {
-    /// `bodies`, each with the places under its parameters it writes itself, closed over
-    /// the places it lends `&mut`: one is written where the callee writes under the
-    /// parameter it is lent to, and where the root holds no body of the callee. `unread`
-    /// holds the items whose body the source holds and the compiler did not read.
-    fn closed(
-        bodies: BTreeMap<ItemKey, (JoinedBody, Vec<Lent>)>,
-        unread: BTreeSet<ItemKey>,
-    ) -> CompiledBodies {
-        let mut writes: BTreeMap<ItemKey, Vec<ParamPlace>> = (bodies.iter())
-            .map(|(key, (body, _))| (key.clone(), body.writes.to_vec()))
-            .collect();
+    /// These bodies, the writes of each closed over the places it lends `&mut`: one is
+    /// written where the callee writes under the parameter it is lent to, and where no
+    /// body of the callee is held.
+    fn closed(mut self) -> CompiledBodies {
         loop {
-            let mut gained: Vec<(&ItemKey, ParamPlace)> = Vec::new();
-            for (key, (_, lent)) in &bodies {
-                for lend in lent {
-                    let callee = lend.callee.as_ref().and_then(|callee| writes.get(callee));
+            let mut gained: Vec<(ItemKey, ParamPlace)> = Vec::new();
+            for (key, body) in &self.bodies {
+                let mut gain = |place: ParamPlace| {
+                    if !body.writes.iter().any(|kept| kept.holds(&place)) {
+                        gained.push((key.clone(), place));
+                    }
+                };
+                for lend in &body.lent {
+                    let callee = lend.callee.as_ref().and_then(|to| self.bodies.get(to));
                     match callee {
-                        Some(written) => gained.extend(
-                            (written.iter())
-                                .filter(|place| place.param == lend.param)
-                                .map(|place| (key, lend.written(&place.fields))),
-                        ),
-                        None => gained.push((key, lend.written(&[]))),
+                        Some(callee) => (callee.writes.iter())
+                            .filter(|place| place.param == lend.param)
+                            .for_each(|place| gain(lend.written(&place.fields))),
+                        None => gain(lend.written(&[])),
                     }
                 }
             }
-            let mut grew = false;
-            for (key, place) in gained {
-                let Some(held) = writes.get_mut(key) else {
-                    continue;
-                };
-                if held.iter().any(|kept| kept.holds(&place)) {
-                    continue;
-                }
-                held.retain(|kept| !place.holds(kept));
-                held.push(place);
-                grew = true;
+            if gained.is_empty() {
+                return self;
             }
-            if !grew {
-                break;
+            for (key, place) in gained {
+                if let Some(body) = self.bodies.get_mut(&key)
+                    && !body.writes.iter().any(|kept| kept.holds(&place))
+                {
+                    body.writes.retain(|kept| !place.holds(kept));
+                    body.writes.push(place);
+                }
             }
         }
-        let bodies = (bodies.into_iter())
-            .map(|(key, (body, _))| {
-                let written = writes.remove(&key).unwrap_or_default();
-                let body = JoinedBody {
-                    calls: body.calls,
-                    blocks: body.blocks,
-                    writes: written.into(),
-                };
-                (key, body)
-            })
-            .collect();
-        CompiledBodies { bodies, unread }
     }
 }
 

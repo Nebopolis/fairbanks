@@ -450,6 +450,20 @@ impl Bag {
         assert!(twice.bodies().writes_receiver(&bump_key, &bump_sig));
     }
 
+    // The first build read `bump` alone, which writes; in the second it does not, so `touch` does not either.
+    let (mut writing, mut idle) = (sample_lift(&lib), sample_lift(&lib));
+    writing.compiles[0].bodies.truncate(1);
+    idle.compiles[0].bodies[0].writes.clear();
+    let second_alone = index.joined(Outside::Rustc(&idle));
+    assert!(
+        !second_alone
+            .bodies()
+            .writes_receiver(&touch_key, &touch_sig)
+    );
+    let both = (index.joined(Outside::Rustc(&writing))).joined(Outside::Rustc(&idle));
+    assert!(both.bodies().writes_receiver(&touch_key, &touch_sig));
+    assert!(!both.bodies().writes_receiver(&noop_key, &noop_sig));
+
     let empty_scip = Scip::read_bytes(&[]).unwrap();
     let chained = joined.joined(Outside::Scip(&empty_scip));
     assert!(matches!(chained.bodies(), CodeBodies::Compiled(_)));
