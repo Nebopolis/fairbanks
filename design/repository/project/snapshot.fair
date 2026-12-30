@@ -277,8 +277,9 @@ fn refused_text(onto: Snapshot, diff: TreeEdit) → set[RepoPath] ∈ set[RepoPa
   self ⊆ sets.keys(diff.puts) ∪ diff.removes
 )
 
+fn is_design_file(path: RepoPath) → bool = design_top.holds(path) ∧ ends_with(path.steps, ".fair")
 fn is_design_text(path: RepoPath) → bool = (
-  ends_with(path.steps, ".fair") ∨ path = table_path(DesignFile.text_file { file = TextFile.ids })
+  is_design_file(path) ∨ path = table_path(DesignFile.text_file { file = TextFile.ids })
 )
 fn as_language_writes(onto: Snapshot, diff: TreeEdit) → TreeEdit ∈ TreeEdit where (
   ∀ path ∈ RepoPath
@@ -291,7 +292,7 @@ fn as_language_writes(onto: Snapshot, diff: TreeEdit) → TreeEdit ∈ TreeEdit 
       )
     )
     ∧ (
-      ends_with(path.steps, ".fair")
+      is_design_file(path)
       ⇒ (
         file_once_written(onto, self, path)
         = (
@@ -319,7 +320,7 @@ fn file_once_written(onto: Snapshot, edit: TreeEdit, path: RepoPath) → BlobId?
 fn file_as_written(path: RepoPath, file: BlobId?) → BlobId? = (
   match file
   | none → none
-  | @held when ends_with(path.steps, ".fair") → blob_of(in_its_one_spelling(blob_text(held)))
+  | @held when is_design_file(path) → blob_of(in_its_one_spelling(blob_text(held)))
   | @held → held
 )
 fn in_its_one_spelling(design: text) → text
