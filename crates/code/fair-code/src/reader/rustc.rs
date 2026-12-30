@@ -65,6 +65,8 @@ struct ParamPlace {
 #[derive(Clone)]
 pub struct CompiledBodies {
     bodies: BTreeMap<ItemKey, JoinedBody>,
+    /// The writes of each body, closed over `bodies`.
+    closed: BTreeMap<ItemKey, Vec<ParamPlace>>,
     unread: BTreeSet<ItemKey>,
 }
 
@@ -73,6 +75,8 @@ pub struct CompiledBodies {
 struct JoinedBody {
     calls: Box<[Call]>,
     blocks: Box<[JoinedBlock]>,
+    lent: Box<[Lent]>,
+    /// The places under its parameters it writes itself.
     writes: Box<[ParamPlace]>,
 }
 
@@ -168,13 +172,13 @@ impl CompiledBodies {
         (ordered, graph.unread)
     }
 
-    /// These and the bodies only the reading `later` holds, such as another crate's of the root: a body is unread where neither read it.
+    /// These and the bodies only the reading `later` holds, such as another crate's of the root: a body is unread where neither read it, and the writes are closed over the bodies of both.
     pub(crate) fn with(mut self, later: CompiledBodies) -> CompiledBodies {
         self.unread.retain(|item| later.unread.contains(item));
         for (item, body) in later.bodies {
             self.bodies.entry(item).or_insert(body);
         }
-        self
+        CompiledBodies::closed(self.bodies, self.unread)
     }
 
     /// The places under `item`'s parameters it writes, itself or through a call that is
@@ -184,7 +188,7 @@ impl CompiledBodies {
         if self.unread.contains(item) {
             return None;
         }
-        self.bodies.get(item).map(|body| &*body.writes)
+        self.closed.get(item).map(Vec::as_slice)
     }
 }
 
@@ -579,7 +583,7 @@ pub(crate) fn read(index: &LiftIndex, places: &RootPlaces<'_>, items: &RootItems
     let compiles = shipped.into_iter().chain(tests);
     let mut edges = Vec::new();
     let mut named = Resolved::new();
-    let mut bodies: BTreeMap<ItemKey, (JoinedBody, Vec<Lent>)> = BTreeMap::new();
+    let mut bodies: BTreeMap<ItemKey, JoinedBody> = BTreeMap::new();
     for compile in compiles {
         for name in compile.names.iter().filter(|name| name.origin.is_written()) {
             let to = name.trait_item.as_ref().unwrap_or(&name.to);
@@ -637,14 +641,12 @@ pub(crate) fn read(index: &LiftIndex, places: &RootPlaces<'_>, items: &RootItems
             let writes = body.writes.iter().map(ParamPlace::of).collect();
             bodies.insert(
                 owner.clone(),
-                (
-                    JoinedBody {
-                        calls: calls.into(),
-                        blocks,
-                        writes,
-                    },
-                    lent,
-                ),
+                JoinedBody {
+                    calls: calls.into(),
+                    blocks,
+                    lent: lent.into(),
+                    writes,
+                },
             );
         }
     }
@@ -720,6 +722,7 @@ fn join_block(block: &CallBlock, remap: &[Option<usize>], block_count: usize) ->
 }
 
 /// A place a body lends `&mut` to a callee's parameter.
+#[derive(Clone)]
 struct Lent {
     /// The callee, none where the root holds no body of it.
     callee: Option<ItemKey>,
@@ -729,6 +732,7 @@ struct Lent {
     place: LentPlace,
 }
 
+#[derive(Clone)]
 enum LentPlace {
     Exact(ParamPlace),
     Within(ParamPlace),
@@ -746,22 +750,19 @@ impl Lent {
 }
 
 impl CompiledBodies {
-    /// `bodies`, each with the places under its parameters it writes itself, closed over
-    /// the places it lends `&mut`: one is written where the callee writes under the
-    /// parameter it is lent to, and where the root holds no body of the callee. `unread`
-    /// holds the items whose body the source holds and the compiler did not read.
-    fn closed(
-        bodies: BTreeMap<ItemKey, (JoinedBody, Vec<Lent>)>,
-        unread: BTreeSet<ItemKey>,
-    ) -> CompiledBodies {
-        let mut writes: BTreeMap<ItemKey, Vec<ParamPlace>> = (bodies.iter())
-            .map(|(key, (body, _))| (key.clone(), body.writes.to_vec()))
+    /// `bodies`, and the writes of each closed over the places it lends `&mut`: one is
+    /// written where the callee writes under the parameter it is lent to, and where
+    /// `bodies` holds no body of the callee. `unread` holds the items whose body the source
+    /// holds and the compiler did not read.
+    fn closed(bodies: BTreeMap<ItemKey, JoinedBody>, unread: BTreeSet<ItemKey>) -> CompiledBodies {
+        let mut closed: BTreeMap<ItemKey, Vec<ParamPlace>> = (bodies.iter())
+            .map(|(key, body)| (key.clone(), body.writes.to_vec()))
             .collect();
         loop {
             let mut gained: Vec<(&ItemKey, ParamPlace)> = Vec::new();
-            for (key, (_, lent)) in &bodies {
-                for lend in lent {
-                    let callee = lend.callee.as_ref().and_then(|callee| writes.get(callee));
+            for (key, body) in &bodies {
+                for lend in &body.lent {
+                    let callee = lend.callee.as_ref().and_then(|callee| closed.get(callee));
                     match callee {
                         Some(written) => gained.extend(
                             (written.iter())
@@ -774,7 +775,7 @@ impl CompiledBodies {
             }
             let mut grew = false;
             for (key, place) in gained {
-                let Some(held) = writes.get_mut(key) else {
+                let Some(held) = closed.get_mut(key) else {
                     continue;
                 };
                 if held.iter().any(|kept| kept.holds(&place)) {
@@ -788,18 +789,11 @@ impl CompiledBodies {
                 break;
             }
         }
-        let bodies = (bodies.into_iter())
-            .map(|(key, (body, _))| {
-                let written = writes.remove(&key).unwrap_or_default();
-                let body = JoinedBody {
-                    calls: body.calls,
-                    blocks: body.blocks,
-                    writes: written.into(),
-                };
-                (key, body)
-            })
-            .collect();
-        CompiledBodies { bodies, unread }
+        CompiledBodies {
+            bodies,
+            closed,
+            unread,
+        }
     }
 }
 
