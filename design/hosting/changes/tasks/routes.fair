@@ -122,7 +122,7 @@ fn waits_for_teller(p: Plan, o: Owner, tile: PlanTile, own: Placed, g: TaskGraph
     ∃ n ∈ g.nodes
     · n.tile = tile.key ∧ n.slot ≠ TaskSlot.closed ∧ n.id ≠ own.id ∧ g.waits_on(n.id, own.id)
   )
-  ∨ follows_units(p, tile_units(tile), own.tile.stage, tile_units(own.tile))
+  ∨ follows_units(p.units, tile_units(tile), own.tile.stage, tile_units(own.tile))
   ∨ needs_met(
     p,
     { o.at },

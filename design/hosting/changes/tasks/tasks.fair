@@ -25,7 +25,7 @@ fn tiles_keyed(tiles: list[PlanTile], key: TileKey) → list[PlanTile] = (
   rule each_has_the_key must then ∀ tile ∈ result · tile.key = key
   rule each_of_the_key_is_there must then ∀ tile ∈ tiles · tile.key = key ⇒ tile ∈ result
 
-type PlanTiles = list[PlanTile] where ∀ tile ∈ self · key_is_free(self, tile)
+type PlanTiles = list[PlanTile] where ∀ a, b ∈ self · a.key = b.key ⇒ a = b
 
 pub opaque record Plan {
   stages: list[PlanStage],
@@ -51,28 +51,71 @@ pub opaque record Plan {
         | _ → layer_fails(ask, works)
       )
     )
+      via holds_by { rules = { tiles_cut.fail_only_where_two_tiles_take_a_key } }
     rule a_plan_reads_its_works must then (
       ∀ made ∈ made_by(result)
       · reads_works(ask, works, made.0) ∧ reads_orders(works, made.0, made.1)
     )
+      via holds_by {
+        rules = { plan_of_works.reads_its_works, tasks_over.need_no_order_the_plan_lacks }
+      }
     rule a_plan_s_tiles_are_cut_by_the_one_rule must then (
       ∀ made ∈ made_by(result) · tiles_are_cut(ask, works, made.0)
     )
+      via holds_by {
+        rules = { plan_of_works.has_those_tiles, plan_of_works.has_the_stages_in_use }
+      }
     rule every_unit_is_in_one_tile_and_earlier_layers_come_first must then (
       ∀ made ∈ made_by(result) · tiles_hold_the_work(works, made.0)
     )
-    rule each_tile_has_the_tasks_its_units_owe must then (
-      ∀ made ∈ made_by(result) · plans_its_tiles(ask, works, made.0, made.1)
+      via holds_by {
+        rules = {
+          plan_of_works.has_those_tiles,
+          plan_of_works.has_the_stages_in_use,
+          tiles_cut.hold_each_unit,
+          tiles_cut.are_apart,
+          stages_in_use.are_in_layer_order
+        }
+      }
+    rule each_tile_gives_its_tasks_in_turn must then (
+      ∀ made ∈ made_by(result)
+      · (
+        but_for_waits_and_changes(in_turn(made.1))
+        = but_for_waits_and_changes(tasks_in_turn(ask, works, made.0.tiles))
+      )
     )
-    rule each_stage_carries_its_hand_edits_back_once must then (
-      ∀ made ∈ made_by(result) · plans_its_edits(ask, works, made.0, made.1)
-    )
+      via holds_by { rules = { linked_by.are_those_tasks_in_turn, plan_of_works.has_those_tiles } }
     rule tasks_are_linked_by_the_one_order must then (
       ∀ made ∈ made_by(result) · linked(made.0, made.1)
     )
+      via holds_by {
+        rules = {
+          tasks_in_turn.are_ordinary_each,
+          linked_in_order.agree_with_their_graph,
+          linked_in_order.close_no_cycle,
+          linked_in_order.wait_each_for_a_reason,
+          linked_in_order.wait_wherever_no_cycle_closes
+        }
+      }
     rule every_task_waits_to_start must then (
       ∀ made ∈ made_by(result) · ∀ n ∈ made.1.links.nodes · n.slot = TaskSlot.waiting
     )
+      via holds_by { rules = { waiting_in_turn.all_wait } }
+    via met_by {
+      answer = (
+        match layer_fails(ask, works)
+        | true → Result.err {
+          error = ScheduleError { fault = ScheduleFault.propagate { failure = Failure.broken } }
+        }
+        | false → (
+          match tiles_cut(ask, works)
+          | Result.err { @error } → Result.err { error }
+          | Result.ok { value = @tiles } → Result.ok {
+            value = (plan_over(ask, works, tiles), tasks_over(ask, works, tiles))
+          }
+        )
+      )
+    }
   pub op tile_of(self, task: Task) → PlanTile? = first(tiles_keyed(self.tiles, task.tile))
     rule a_key_names_one_tile must then ∀ tile ∈ self.tiles · tile.key = task.tile ⇒ result = tile
       via holds_by {
@@ -497,6 +540,7 @@ pub record PlanAsk {
   settled: list[SettledTile] = [],
   only: Direction? = none,
   scope: set[LayerUnit]? = none,
+  upstream: bool = false,
   reworks: list[RepoPath] = []
 }
 
