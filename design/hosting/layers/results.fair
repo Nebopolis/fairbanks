@@ -3,7 +3,7 @@ use std.sets
 use std.strings
 use language { Design, LayerName }
 use language.base { Cell, CitedText, InDeliverable, NodeKey, NodePath, NonNeg, RepoDir, RepoPath }
-use language.base { CrateName, OwnCrate, Piece, is_plain_steps, node_key_mark }
+use language.base { CrateName, OwnCrate, Piece, Unreadable, is_plain_steps, node_key_mark }
 use language.code { ItemName, ReadFile, read_file_item }
 use language.ties { CodeAt, CodeRole, Fallen, FileAt, Place, Recorder, Tie, TieRole, TiesEditing }
 use language.ties { OneForEachLink, tied_roles }
@@ -358,11 +358,33 @@ fn file_read_at(file: FileAt, folder: RepoDir, task: RowsRead) → RepoPath = (
   | _ → path_under(folder, file.path)
 )
 
-fn code_in(files: language.base.Files, path: RepoPath) → ReadFile? ∈ ReadFile? where (
-  match self | none → true | @read → files.is_file(path) ∧ read.path = path
+fn code_in(files: language.base.Files, path: RepoPath) → Result[ReadFile?, Unreadable] ∈ Result[
+  ReadFile?,
+  Unreadable
+] where (
+  match self
+  | Result.err { @error } → error.path = none
+  | Result.ok { value = @read } → (
+    match read | none → true | @code → files.is_file(path) ∧ code.path = path
+  )
 )
 
-fn row_refused(tie: StatedTie, adding: bool, task: RowsRead) → RowRefused?
+fn row_refused(tie: StatedTie, adding: bool, task: RowsRead) → Result[RowRefused?, Unreadable] = (
+  match (row_unread(tie, adding, task), stated_tie(tie, adding, task))
+  | (none, @read) when read ≠ none → (
+    match read.file()
+    | none → Result.ok { value = none }
+    | @file → file_refused(tie.node, read, file, adding, task)
+  )
+  | (@why, _) → Result.ok { value = why }
+)
+  rule row_refused_asks_no_file_of_a_removal must when ¬ adding then (
+    match result
+    | Result.err { etc } → false
+    | Result.ok { value = @why } → why = none ∨ why ∉ RowRefused.of_an_added_row
+  )
+
+fn row_unread(tie: StatedTie, adding: bool, task: RowsRead) → RowRefused?
   | _, _, _ when ¬ may_state(tie.role, task.roles) → RowRefused.role {
     node = tie.node,
     role = tie.role
@@ -389,19 +411,17 @@ fn row_refused(tie: StatedTie, adding: bool, task: RowsRead) → RowRefused?
           | @item → item
         )
       }
-      | _ → (
-        match read.file() | none → none | @file → file_refused(tie.node, read, file, adding, task)
-      )
+      | _ → none
     )
   )
-  rule row_refused_asks_no_file_of_a_removal must when ¬ adding then (
-    result = none ∨ result ∉ RowRefused.of_an_added_row
-  )
 
-fn file_refused(node: Cell, read: Tie, file: FileAt, adding: bool, task: RowsRead) → RowRefused? = (
+fn file_refused(node: Cell, read: Tie, file: FileAt, adding: bool, task: RowsRead) → Result[
+  RowRefused?,
+  Unreadable
+] = (
   match file_folder(file, task)
-  | none → RowRefused.one_file { node, file = file.path }
-  | _ when ¬ adding → none
+  | none → Result.ok { value = RowRefused.one_file { node, file = file.path } }
+  | _ when ¬ adding → Result.ok { value = none }
   | @folder → code_refused(node, read, file.path, file_read_at(file, folder, task), task.files)
 )
 
@@ -411,35 +431,47 @@ fn code_refused(
   file: InDeliverable,
   path: RepoPath,
   files: language.base.Files
-) → RowRefused? = (
+) → Result[RowRefused?, Unreadable] = (
   match (is_folder(files, path), read.role() ∈ tied_roles)
-  | (true, _) → RowRefused.folder { node, dir = file }
-  | (_, false) → none
+  | (true, _) → Result.ok { value = RowRefused.folder { node, dir = file } }
+  | (_, false) → Result.ok { value = none }
   | _ → (
     match code_in(files, path)
-    | none → RowRefused.no_file { node, file }
-    | @code → (
-      match read.item()
-      | none → none
-      | @item when read_file_item(code, ItemName { text = item.text }) = none → RowRefused.no_item {
-        node,
-        file,
-        item
-      }
-      | _ → none
-    )
+    | Result.err { @error } → Result.err { error }
+    | Result.ok { value = @code } → Result.ok { value = item_refused(node, read, file, code) }
   )
+)
+
+fn item_refused(node: Cell, read: Tie, file: InDeliverable, code: ReadFile?) → RowRefused? = (
+  match (code, read.item())
+  | (none, _) → RowRefused.no_file { node, file }
+  | (@held, @item) when (
+    held ≠ none ∧ item ≠ none ∧ read_file_item(held, ItemName { text = item.text }) = none
+  ) → RowRefused.no_item { node, file, item }
+  | _ → none
 )
 
 fn is_folder(files: language.base.Files, path: RepoPath) → bool = (
   ∃ dir ∈ RepoDir · dir.steps = path.steps ∧ files.is_dir(dir)
 )
 
-fn refusals(ties: StatedTies, task: RowsRead) → list[RowRefused] = (
-  refused_among(ties.add, true, task) ++ refused_among(ties.remove, false, task)
+fn refusals(ties: StatedTies, task: RowsRead) → Result[list[RowRefused], Unreadable] = (
+  match first(
+    flatten(
+      each row ∈ each_refused(ties, task) · match row | Result.err { @error } → [error] | _ → []
+    )
+  )
+  | none → Result.ok {
+    value = flatten(
+      each row ∈ each_refused(ties, task)
+      · match row | Result.ok { value = @why } when why ≠ none → [why] | _ → []
+    )
+  }
+  | @error → Result.err { error }
 )
-fn refused_among(ties: list[StatedTie], adding: bool, task: RowsRead) → list[RowRefused] = flatten(
-  each tie ∈ ties · match row_refused(tie, adding, task) | none → [] | @why → [why]
+fn each_refused(ties: StatedTies, task: RowsRead) → list[Result[RowRefused?, Unreadable]] = (
+  (each tie ∈ ties.add · row_refused(tie, true, task))
+  ++ (each tie ∈ ties.remove · row_refused(tie, false, task))
 )
 
 fn read_rows(ties: StatedTies, task: RowsRead) → StatedRows = rows_of(
@@ -473,30 +505,39 @@ fn rows_left(ties: StatedTies, refused: set[NonNeg]) → StatedTies = StatedTies
   )
 }
 
-fn after_taking(wrote: Judged, asked: StatedRows) → Judged ∈ Judged where (
-  take(self.refused, length(wrote.refused)) = wrote.refused
-  ∧ self.files = wrote.files
-  ∧ self.advice = wrote.advice
-  ∧ self.discoveries = wrote.discoveries
-  ∧ self.turned = wrote.turned
-  ∧ self.rows.deliverable = wrote.rows.deliverable
-  ∧ self.rows.roles = wrote.rows.roles
-  ∧ (
-    match self.refused = wrote.refused
-    | true → (∀ row ∈ asked · undone(row, asked) ∨ stands(row, self.rows.editing.rows()))
-    | false → (∃ row ∈ asked · ¬ row.removes)
-  )
-  ∧ (
-    ∀ tie ∈ moved_rows(wrote.rows.editing.rows(), self.rows.editing.rows())
-    · ∃ row ∈ asked · one_link(row.tie, tie)
+fn after_taking(wrote: Judged, asked: StatedRows) → Result[Judged, Unreadable] ∈ Result[
+  Judged,
+  Unreadable
+] where (
+  match self
+  | Result.err { @error } → error.path = none ∧ (∃ row ∈ asked · ¬ row.removes)
+  | Result.ok { @value } → (
+    take(value.refused, length(wrote.refused)) = wrote.refused
+    ∧ value.files = wrote.files
+    ∧ value.advice = wrote.advice
+    ∧ value.discoveries = wrote.discoveries
+    ∧ value.turned = wrote.turned
+    ∧ value.rows.deliverable = wrote.rows.deliverable
+    ∧ value.rows.roles = wrote.rows.roles
+    ∧ (
+      match value.refused = wrote.refused
+      | true → (∀ row ∈ asked · undone(row, asked) ∨ stands(row, value.rows.editing.rows()))
+      | false → (∃ row ∈ asked · ¬ row.removes)
+    )
+    ∧ (
+      ∀ tie ∈ moved_rows(wrote.rows.editing.rows(), value.rows.editing.rows())
+      · ∃ row ∈ asked · one_link(row.tie, tie)
+    )
   )
 )
   via met_by {
-    answer = Wrote {
-      ...wrote,
-      rows = TiesOf {
-        ...wrote.rows,
-        editing = wrote.rows.editing.holding(ties_taken(wrote.rows.editing.rows(), asked))
+    answer = Result.ok {
+      value = Wrote {
+        ...wrote,
+        rows = TiesOf {
+          ...wrote.rows,
+          editing = wrote.rows.editing.holding(ties_taken(wrote.rows.editing.rows(), asked))
+        }
       }
     }
   }
@@ -539,34 +580,36 @@ fn accept_result(
   editing: TiesOf
 ) → Result[Accepted, LayerError] = (
   match layer.refuses_first(task, ties.add)
-  | (@places, @why) → Result.ok {
-    value = Accepted {
-      wrote = refused_unjudged(
-        editing,
-        [LayerWords { by = Teller.layer { name = task.layer }, text = why }]
-        ++ told_refusals(refusals(rows_left(ties, places), rows))
-      ),
-      asked = [],
-      judged = false
+  | (@places, @why) → (
+    match refusals(rows_left(ties, places), rows)
+    | Result.err { @error } → Result.err { error = files_unread(error) }
+    | Result.ok { value = @refused } → Result.ok {
+      value = Accepted {
+        wrote = refused_unjudged(
+          editing,
+          [LayerWords { by = Teller.layer { name = task.layer }, text = why }]
+          ++ told_refusals(refused)
+        ),
+        asked = [],
+        judged = false
+      }
     }
-  }
+  )
   | none → (
     match refusals(ties, rows)
-    | [] → (
+    | Result.err { @error } → Result.err { error = files_unread(error) }
+    | Result.ok { value = [] } → (
       match layer.accept(
         task,
         Offered { files = rows.files, changed, stated = read_rows(ties, rows) }
       )
       | Result.err { @error } → Result.err { error }
-      | Result.ok { value = @wrote } → Result.ok {
-        value = Accepted {
-          wrote = after_taking(wrote, unturned(read_rows(ties, rows), wrote.turned)),
-          asked = unturned(read_rows(ties, rows), wrote.turned),
-          judged = true
-        }
-      }
+      | Result.ok { value = @wrote } → with_its_rows(
+        wrote,
+        unturned(read_rows(ties, rows), wrote.turned)
+      )
     )
-    | @refused → Result.ok {
+    | Result.ok { value = @refused } → Result.ok {
       value = Accepted {
         wrote = refused_unjudged(editing, told_refusals(refused)),
         asked = [],
@@ -578,11 +621,23 @@ fn accept_result(
   rule accept_result_judges_only_rows_that_read must then (
     match result
     | Result.ok { @value } → (
-      (value.judged ⇔ layer.refuses_first(task, ties.add) = none ∧ refusals(ties, rows) = [])
+      (
+        value.judged
+        ⇔ (
+          layer.refuses_first(task, ties.add) = none
+          ∧ refusals(ties, rows) = Result.ok { value = [] }
+        )
+      )
       ∧ (¬ value.judged ⇒ value.wrote.refused ≠ [] ∧ value.asked = [])
     )
     | _ → true
   )
+
+fn with_its_rows(wrote: Judged, asked: StatedRows) → Result[Accepted, LayerError] = (
+  match after_taking(wrote, asked)
+  | Result.err { @error } → Result.err { error = files_unread(error) }
+  | Result.ok { @value } → Result.ok { value = Accepted { wrote = value, asked, judged = true } }
+)
 
 fn unturned(asked: StatedRows, turned: set[NonNeg]) → StatedRows = (
   each row ∈ asked where row.at ∉ turned · row
@@ -609,8 +664,19 @@ fn refusal_words(one: RowRefused) → LayerWords ∈ LayerWords where (
     }
   }
 
-fn previewed(layer: Layer, task: TaskOver, ties: StatedTies, rows: RowsRead) → list[text] = (
+fn previewed(layer: Layer, task: TaskOver, ties: StatedTies, rows: RowsRead) → Result[
+  list[text],
+  LayerError
+] = (
   match layer.refuses_first(task, ties.add)
-  | (_, @why) → [said(LayerWords { by = Teller.layer { name = task.layer }, text = why })]
-  | none → (each one ∈ told_refusals(refusals(ties, rows)) · said(one))
+  | (_, @why) → Result.ok {
+    value = [said(LayerWords { by = Teller.layer { name = task.layer }, text = why })]
+  }
+  | none → (
+    match refusals(ties, rows)
+    | Result.err { @error } → Result.err { error = files_unread(error) }
+    | Result.ok { value = @refused } → Result.ok {
+      value = each one ∈ told_refusals(refused) · said(one)
+    }
+  )
 )
