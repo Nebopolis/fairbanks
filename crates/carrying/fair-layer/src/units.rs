@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
 
 use fair_base::{
@@ -289,6 +289,30 @@ pub enum UnitTree {
     Group(Vec<UnitTree>),
 }
 
+impl UnitTree {
+    /// Adds the key of each unit and of each part the tree states to `units` and `parts`, in source order.
+    fn list<'t>(&'t self, units: &mut Vec<&'t UnitKey>, parts: &mut Vec<&'t UnitKey>) {
+        let within = match self {
+            UnitTree::Unit(key) => return units.push(key),
+            UnitTree::Part(key, within) => {
+                parts.push(key);
+                within
+            }
+            UnitTree::Group(within) => within,
+        };
+        for tree in within {
+            tree.list(units, parts);
+        }
+    }
+}
+
+/// The first of `keys` that stands there more than once.
+fn repeated<'k>(keys: &[&'k UnitKey]) -> Option<&'k UnitKey> {
+    let mut once = BTreeSet::new();
+    let again: BTreeSet<_> = keys.iter().filter(|key| !once.insert(**key)).collect();
+    keys.iter().find(|key| again.contains(key)).copied()
+}
+
 /// A layer's units over one deliverable, as it states them in source order. The engine makes the stage's work from it: the tree's top, each unit's inputs and the tiles.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Units {
@@ -302,9 +326,10 @@ impl Units {
         Units::default()
     }
 
-    /// The unit `key`, a leaf after those stated so far; stated again, the same unit.
+    /// The unit `key`, a leaf after those stated so far; stated again on one level, the same leaf.
     pub fn unit(&mut self, key: UnitKey) -> &mut Unit {
-        if !self.units.contains_key(&key) {
+        let is_leaf = |tree: &UnitTree| matches!(tree, UnitTree::Unit(own) if *own == key);
+        if !self.units.contains_key(&key) || !self.tree.iter().rev().any(is_leaf) {
             self.tree.push(UnitTree::Unit(key.clone()));
         }
         self.units.entry(key).or_insert_with(Unit::new)
@@ -326,6 +351,15 @@ impl Units {
         within(&mut inner);
         self.units.append(&mut inner.units);
         self.tree.push(UnitTree::Group(inner.tree));
+    }
+
+    /// The unit that is a leaf of the tree in two places, else the part that stands in two.
+    pub(crate) fn stated_twice(&self) -> Option<&UnitKey> {
+        let (mut units, mut parts) = (Vec::new(), Vec::new());
+        for tree in &self.tree {
+            tree.list(&mut units, &mut parts);
+        }
+        repeated(&units).or_else(|| repeated(&parts))
     }
 
     /// The tree and each unit by key, which the engine's face hands its work.
