@@ -12,10 +12,15 @@ pub record CheckArgs {
   cut: bool,
   work_limit: Limit?,
   timeline_limit: Limit?,
+  part: CheckPart?,
   outside: OutsideArgs via cli.group,
   name: text via cli.positional,
   words: list[text] via cli.positional
 } where json ⇒ ¬ compares(outside)
+
+pub record CheckPart { nth: Limit, parts: Limit } where nth ≤ parts
+record Asking { limits: ProverLimits, part: CheckPart? }
+const default_asking: Asking = Asking { limits = default_limits, part = none }
 
 record ProverLimits { work: Limit, points: Limit }
 const default_limits: ProverLimits = ProverLimits { work = 20_000_000, points = 2048 }
@@ -37,7 +42,7 @@ fn call_reads(name: text, words: list[text]) → bool ∈ bool where (
   trim(name) = design_check_name ∧ length(words) > 1 ⇒ ¬ self
 )
   via observed.fact { of = jobs, source = "fair-run, CheckCall::read" }
-fn checked(name: text, words: list[text], limits: ProverLimits, checks: set[text]?) → Result[
+fn checked(name: text, words: list[text], asking: Asking, checks: set[text]?) → Result[
   CheckEnd,
   Error
 ] ∈ Result[CheckEnd, Error] where (
@@ -45,26 +50,27 @@ fn checked(name: text, words: list[text], limits: ProverLimits, checks: set[text
 )
   via observed.fact { of = jobs, source = "fair-host, Jobs::check" }
 
-fn of_design_only(limits: ProverLimits, outside: OutsideArgs) → bool = (
-  limits ≠ default_limits ∨ compares(outside)
+fn of_design_only(asking: Asking, outside: OutsideArgs) → bool = (
+  asking ≠ default_asking ∨ compares(outside)
 )
 fn run_check(
   name: text,
   words: list[text],
-  limits: ProverLimits,
+  asking: Asking,
   outside: OutsideArgs,
   met: OutsideRead,
   checks: set[text]?
 ) → Result[CheckEnd, Error]
   | _, _, _, _, _, _ when ¬ call_reads(name, words) → Result.err { error = Error.call }
   | _, _, _, _, _, _ when (
-    of_design_only(limits, outside) ∧ trim(name) ≠ design_check_name
+    of_design_only(asking, outside) ∧ trim(name) ≠ design_check_name
   ) → Result.err { error = Error.said }
+  | _, _, _, _, _, _ when asking.part ≠ none ∧ words ≠ [] → Result.err { error = Error.said }
   | _, _, _, _, _, _ → (
     match compared(outside, met)
     | Result.err { @error } → Result.err { error }
     | Result.ok { value = @agrees } → (
-      match checked(name, words, limits, checks)
+      match checked(name, words, asking, checks)
       | Result.err { @error } → Result.err { error }
       | Result.ok { value = @end } → Result.ok { value = ended(end, agrees) }
     )
@@ -72,15 +78,16 @@ fn run_check(
   rule the_design_check_takes_one_scope must then (
     trim(name) = design_check_name ∧ length(words) > 1 ⇒ result is err
   )
+  rule a_part_is_of_the_whole_design must then asking.part ≠ none ∧ words ≠ [] ⇒ result is err
   rule a_call_that_reads_is_run_with_the_default_limits must then (
-    call_reads(name, words) ∧ ¬ of_design_only(limits, outside)
-    ⇒ result = checked(name, words, limits, checks)
+    call_reads(name, words) ∧ ¬ of_design_only(asking, outside)
+    ⇒ result = checked(name, words, asking, checks)
   )
   rule a_name_that_is_no_check_never_passes must then (
     ¬ names_a_check(name, checks) ⇒ result ≠ Result.ok { value = CheckEnd.passed }
   )
   rule limits_and_the_outside_go_only_with_the_design_check must then (
-    result is ok ∧ (limits ≠ default_limits ∨ compares(outside)) ⇒ trim(name) = design_check_name
+    result is ok ∧ of_design_only(asking, outside) ⇒ trim(name) = design_check_name
   )
   rule what_departs_never_passes must then (
     result = Result.ok { value = CheckEnd.passed }
@@ -88,7 +95,7 @@ fn run_check(
   )
   rule what_agrees_changes_no_verdict must then (
     result is ok ∧ compared(outside, met) = Result.ok { value = true }
-    ⇒ result = checked(name, words, limits, checks)
+    ⇒ result = checked(name, words, asking, checks)
   )
 
 section printed_check

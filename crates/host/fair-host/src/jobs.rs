@@ -111,7 +111,7 @@ impl Jobs {
         })
     }
 
-    /// Runs `call` from `dir` until its run ends, or on a running host comes to stand still, with custom prover `limits` for the design check, and gives the check result with the verdict the checks decide; `progress` hears about once a minute while it waits. Inside a checkout it runs on the checkout's standing snapshot, its files as they stand with the job's local files: when `limits` is default, a running host's queue takes it in one call that the host answers when the run ends; otherwise, or with no host, this process runs it in a check checkout of the job's pool. Where `dir` lies in a project below the checkout's top, which holds its own design, and outside any repository, only the design check runs, on that project's own design through `DesignCheck::folder`.
+    /// Runs `call` from `dir` until its run ends, or on a running host comes to stand still, its design check asking the goals as `asking` says, and gives the check result with the verdict the checks decide; `progress` hears about once a minute while it waits. Inside a checkout it runs on the checkout's standing snapshot, its files as they stand with the job's local files: when `asking` is the default, a running host's queue takes it in one call that the host answers when the run ends; otherwise, or with no host, this process runs it in a check checkout of the job's pool. Where `dir` lies in a project below the checkout's top, which holds its own design, and outside any repository, only the design check runs, on that project's own design through `DesignCheck::folder`.
     ///
     /// # Errors
     /// When `call` asks a declared check outside a repository or of a project below its top, the design check finds no design, the project does not read, the tree declares no such check, or a running host refuses the call.
@@ -119,11 +119,11 @@ impl Jobs {
         &self,
         dir: &Path,
         call: CheckCall,
-        limits: fair_lang::ProverLimits,
+        asking: fair_run::Asking,
         progress: &mut dyn FnMut(&CheckId),
     ) -> Result<CheckResult, Error> {
         let opening = self.opening()?;
-        let design_check = self.engine.design_check().with_limits(limits);
+        let design_check = self.engine.design_check().asking(asking);
         let repo = match crate::opening::open(dir, &opening) {
             Ok(repo) => repo,
             Err(err) if err.kind() == fair_base::Failure::NOT_FOUND => {
@@ -142,7 +142,7 @@ impl Jobs {
         if check_id.is_design() && top_design.is_none() {
             return Err(no_design(repo.root(), dir));
         }
-        if limits.is_default()
+        if asking.is_default()
             && let Some(client) = OnDisk
                 .standing(repo.root(), fair_protocol::Caller::default())
                 .client()?

@@ -87,8 +87,9 @@ A host runs every check in the list before its job settles. Run them in your CI 
 | `--cut` | off | Prints only the first and last few KiB, with a line that counts what is left out. |
 | `--work-limit <N>` | 20000000 | Sets the prover's work budget for each goal. |
 | `--timeline-limit <N>` | 2048 | Sets the prover's budget of timeline points for each start. |
+| `--part <NTH/COUNT>` | off | Asks one part of the design's goals, such as `1/4` for the first of four. The design passes its check where each of the four passes, so four machines can share one check. It takes no node or folder. |
 
-The two limits apply only to the design check. Raising them helps only when a rule is reported undecided.
+The two limits and `--part` apply only to the design check. Raising the limits helps only when a rule is reported undecided.
 
 > [!NOTE]
 > Write every option before the name of the check. After the name, `fairbanks` still takes the options of this table as its own. To pass such a word to the check, write `--` in front of it, as in `fairbanks check NAME -- --json`.
