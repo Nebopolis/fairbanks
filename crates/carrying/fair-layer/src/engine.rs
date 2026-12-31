@@ -413,7 +413,7 @@ pub trait StageAt: sealed::Viewed {
     /// The layer's units over the deliverable, as the revision keeps them: its tree in source order, and each unit by key behind a shared `Arc`.
     ///
     /// # Errors
-    /// The layer's shape does not read.
+    /// The layer's shape does not read, it states a unit or a part in two places, or a unit waits on a layer not upstream.
     fn units(&self) -> Result<StageUnits<'_>, LayerError>;
 
     /// The size of each of `units` the layer measures.
@@ -806,6 +806,9 @@ impl<'a, L: Layer> Lazy<'a, L> {
         let units = self.units.get_or_init(|| {
             let mut units = Units::new();
             self.layer.units(over, self.shape(over)?, &mut units);
+            if let Some(key) = units.stated_twice() {
+                return Err(LayerError(Laid::StatedTwice(key.clone())));
+            }
             let (tree, units) = units.into_parts();
             let name = &Layer::facts(self.layer).name;
             for (key, unit) in &units {
@@ -1959,7 +1962,31 @@ mod tests {
 
     struct PassLayer {
         facts: crate::LayerFacts,
+        states: fn(&mut crate::Units),
         emit: Vec<fair_base::NodePath>,
+    }
+
+    /// The kind `code` with `layer` alone.
+    fn code_kind(layer: PassLayer) -> crate::AnyKind {
+        crate::TargetKind {
+            decl: &TEST_CRATE,
+            layers: vec![Box::new(layer)],
+            rows: Vec::new(),
+            indexer: None,
+            kept: fair_base::fixed!(fair_base::Name, "code"),
+        }
+        .into_any()
+    }
+
+    /// How a test opens a project over the kinds of `in_use`.
+    fn opening_over(in_use: &InUse) -> fair_project::Opening {
+        let caller = fair_project::GitCaller {
+            mark: fair_base::fixed!(fair_project::EnvMark, "FAIR_LAYER_TEST"),
+            identity: fair_base::fixed!(fair_project::Identity, "Fixed <fixed@example.com>"),
+            leaves_out: Vec::new(),
+            bound: std::time::Duration::from_mins(1),
+        };
+        fair_project::Opening::over(in_use.language().clone(), caller).expect("std loads")
     }
 
     impl crate::Layer for PassLayer {
@@ -1979,7 +2006,9 @@ mod tests {
             Ok(())
         }
 
-        fn units(&self, _: &crate::Over<'_>, (): &(), _: &mut crate::Units) {}
+        fn units(&self, _: &crate::Over<'_>, (): &(), units: &mut crate::Units) {
+            (self.states)(units);
+        }
 
         fn steps(&self, _: crate::Direction) -> crate::Steps<'_, ()> {
             crate::Steps::none()
@@ -2029,40 +2058,22 @@ mod tests {
     #[test]
     fn pass_keep_scope_keeps_keyless_node_in_deliverable_scope() {
         use std::path::Path;
-        use std::time::Duration;
 
-        use fair_base::{DesignFile, DesignPath, Name, NodePath};
+        use fair_base::{DesignFile, DesignPath, NodePath};
         use fair_form::Whole;
-        use fair_lang::{CodeFolder, Covering, DesignFiles, LayerName};
+        use fair_lang::{DesignFiles, LayerName};
         use fair_os::WholeFile as _;
-        use fair_project::{Folder, GitCaller, Identity, Opening, Repository};
-
-        use crate::engine::LayerOf;
-        use crate::{LayerFacts, TargetKind};
+        use fair_project::{Folder, Repository};
 
         let in_scope: NodePath = "alpha.keyless_fn".parse().expect("path");
         let out_of_scope: NodePath = "beta.other_fn".parse().expect("path");
-        let facts = LayerFacts::new(fair_base::fixed!(LayerName, "ties"));
-        let layer: Box<dyn LayerOf<CodeFolder, Covering>> = Box::new(PassLayer {
-            facts,
+        let kind = code_kind(PassLayer {
+            facts: crate::LayerFacts::new(fair_base::fixed!(LayerName, "ties")),
+            states: |_| {},
             emit: vec![in_scope.clone(), out_of_scope],
         });
-        let kind = TargetKind {
-            decl: &TEST_CRATE,
-            layers: vec![layer],
-            rows: Vec::new(),
-            indexer: None,
-            kept: fair_base::fixed!(Name, "code"),
-        }
-        .into_any();
         let in_use = InUse::new(vec![kind], Vec::new(), &[], &[]).expect("kinds read");
-        let caller = GitCaller {
-            mark: fair_base::fixed!(fair_project::EnvMark, "FAIR_LAYER_TEST"),
-            identity: fair_base::fixed!(Identity, "Fixed <fixed@example.com>"),
-            leaves_out: Vec::new(),
-            bound: Duration::from_mins(1),
-        };
-        let opening = Opening::over(in_use.language().clone(), caller).expect("std loads");
+        let opening = opening_over(&in_use);
 
         let dir = fair_os::Scratch::new().expect("scratch");
         let design_dir = dir.path().join("design");
@@ -2117,30 +2128,91 @@ mod tests {
     }
 
     #[test]
-    fn runs_docs_requires_runs_checks_and_no_deferred_doc_lints() {
-        use fair_base::Name;
-        use fair_lang::{CodeFolder, Covering, LayerName};
+    fn a_unit_or_a_part_stated_in_two_places_is_refused() {
+        use crate::{UnitKey, Units};
+        use fair_lang::LayerName;
+        use fair_os::WholeFile as _;
 
-        use crate::engine::LayerOf;
-        use crate::{LayerFacts, TargetKind};
+        const A: UnitKey = fair_base::fixed!(UnitKey, "a");
+        const B: UnitKey = fair_base::fixed!(UnitKey, "b");
+        const PART: UnitKey = fair_base::fixed!(UnitKey, "part");
+        let units_of = |states: fn(&mut Units)| {
+            let kind = code_kind(PassLayer {
+                facts: crate::LayerFacts::new(fair_base::fixed!(LayerName, "bodies")),
+                states,
+                emit: Vec::new(),
+            });
+            let in_use = InUse::new(vec![kind], Vec::new(), &[], &[]).expect("kinds read");
+            let dir = fair_os::Scratch::new().expect("scratch");
+            let alpha = dir.path().join("alpha");
+            fair_os::Disk::make_dir(&alpha).expect("alpha");
+            let text = "# fair\nvia deliver.code { path = \"../crates/alpha\" }\n";
+            (alpha
+                .join("pub.fair")
+                .write_whole(&fair_form::Whole(text.to_owned())))
+            .expect("write alpha");
+            let folder =
+                fair_project::Folder::read(dir.path(), &opening_over(&in_use)).expect("folder");
+            let folder = folder
+                .write(&folder.normalized().expect("ids"))
+                .expect("write ids");
+            let revision = in_use.read(folder.at().expect("at"));
+            let stage = revision.stages().next().expect("stage");
+            stage.units().map(|(tree, _)| tree.to_vec())
+        };
+
+        let unit_twice = units_of(|units| {
+            units.part(PART, |within| {
+                within.unit(A);
+            });
+            units.part(PART, |within| {
+                let downstream = fair_base::fixed!(LayerName, "comments");
+                within.unit(A).wait_on(downstream, B);
+            });
+        });
+        assert_eq!(unit_twice, Err(LayerError(Laid::StatedTwice(A))));
+
+        let in_a_part_and_outside = units_of(|units| {
+            units.part(PART, |within| {
+                within.unit(A);
+            });
+            units.unit(A);
+        });
+        assert_eq!(in_a_part_and_outside, Err(LayerError(Laid::StatedTwice(A))));
+
+        let part_twice = units_of(|units| {
+            units.part(PART, |within| {
+                within.unit(A);
+            });
+            units.group(|within| {
+                within.part(PART, |within| {
+                    within.unit(B);
+                });
+            });
+        });
+        assert_eq!(part_twice, Err(LayerError(Laid::StatedTwice(PART))));
+
+        let stated_again = units_of(|units| {
+            units.unit(A);
+            units.unit(A).sized(2);
+        });
+        assert_eq!(stated_again, Ok(vec![super::UnitTree::Unit(A)]));
+    }
+
+    #[test]
+    fn runs_docs_requires_runs_checks_and_no_deferred_doc_lints() {
+        use fair_lang::LayerName;
 
         let make_kind = |runs_checks: bool, runs_docs: bool, defers_doc_lints: bool| {
-            let mut facts = LayerFacts::new(fair_base::fixed!(LayerName, "comments"));
+            let mut facts = crate::LayerFacts::new(fair_base::fixed!(LayerName, "comments"));
             facts.runs_checks = runs_checks;
             facts.runs_docs = runs_docs;
             facts.defers_doc_lints = defers_doc_lints;
-            let layer: Box<dyn LayerOf<CodeFolder, Covering>> = Box::new(PassLayer {
+            code_kind(PassLayer {
                 facts,
+                states: |_| {},
                 emit: Vec::new(),
-            });
-            TargetKind {
-                decl: &TEST_CRATE,
-                layers: vec![layer],
-                rows: Vec::new(),
-                indexer: None,
-                kept: fair_base::fixed!(Name, "code"),
-            }
-            .into_any()
+            })
         };
 
         let Err(no_checks) = InUse::new(vec![make_kind(false, true, false)], Vec::new(), &[], &[])
