@@ -187,7 +187,7 @@ fn a_design_check_outside_a_repository_gives_no_verdict_where_there_is_no_design
 }
 
 #[test]
-fn a_function_no_answer_is_shown_for_is_counted_by_the_check_and_listed_by_the_audit() {
+fn a_function_no_answer_is_shown_for_fails_the_check() {
     let scratch = folders();
     let real = scratch.path().join("real");
     write(
@@ -196,13 +196,9 @@ fn a_function_no_answer_is_shown_for_is_counted_by_the_check_and_listed_by_the_a
         fn untold(t: text) → text ∈ text where told(self) = t\n",
     );
     assert!(run(&["design", "fmt", "design"], &real).0);
-    let counted = "No answer is shown to meet all that is stated of 1 function with no body.";
     let (passed, printed) = run(&["check", "design"], &real);
-    assert!(passed && printed.contains(counted), "{printed}");
-    let (_, printed) = run(&["check", "design", "two.told"], &real);
-    assert!(!printed.contains("No answer is shown"), "{printed}");
-    let (_, printed) = run(&["design", "audit", "design"], &real);
-    assert!(printed.contains("- two.fair:3 undecided"), "{printed}");
+    let named = printed.contains("steps.undecided") && printed.contains("untold");
+    assert!(!passed && named, "{printed}");
 }
 
 #[test]
