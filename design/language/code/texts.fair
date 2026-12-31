@@ -128,7 +128,9 @@ fn self_values(code: CodeFiles, type_of: ItemKey) → SelfValues = (
   )
   | _ → SelfValues {}
 )
-fn takes_foundation(code: CodeFiles, type_of: ItemKey) → bool ∈ bool
+fn takes_foundation(code: CodeFiles, type_of: ItemKey) → bool ∈ bool where (
+  self ⇒ read_at(code, type_of) ≠ none
+)
 pub fn self_constants(code: CodeFiles, type_of: ItemKey) → set[text] = (
   match takes_foundation(code, type_of)
   | true → self_values(code, type_of).declared ∪ self_values(code, type_of).built

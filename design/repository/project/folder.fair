@@ -74,8 +74,11 @@ pub opaque record FolderLift { changes: DesignWrites, unadded: set[LeftOut] }
 fn is_fair_file(file: DesignFile) → bool = (
   match file | DesignFile.text_file { file = TextFile.fair { etc } } → true | _ → false
 )
-fn worked(folder: Folder, call: ToolCall) → Worked ∈ Worked
+fn worked(folder: Folder, call: ToolCall) → Worked ∈ Worked where (
+  self.files = {} ∨ call.asked ∈ ToolOp.of_rows ∪ { ToolOp.edit }
+)
 fn parses(words: text?) → bool ∈ bool
+  via observed
 fn rewritten(folder: Folder) → map[DesignFile, text] ∈ map[DesignFile, text] where (
   ∀ file ∈ sets.keys(self) · lookup(self, file) ≠ lookup(folder.files, file)
 )

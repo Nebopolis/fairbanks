@@ -1,5 +1,6 @@
 # fair
 use std.digest
+use std.formats
 use std.observed { observed }
 use std.sets { set_of }
 use language.base { RepoPath }
@@ -601,7 +602,12 @@ record SuiteView {
   helpers: map[RepoPath, text]
 }
 
-fn view_text(view: SuiteView) → text ∈ text
+fn view_text(view: SuiteView) → text
+  via met_by { answer = formats.json_text(view) }
+  rule tells_two_views_apart must then (
+    ∀ other ∈ SuiteView · view_text(other) = result ⇒ other = view
+  )
+    via holds_by { rules = { formats.json_text.each_value_has_its_own } }
 
 pub record TestFiles { sources: map[TestId, text], helpers: map[RepoPath, text] = {} }
 
