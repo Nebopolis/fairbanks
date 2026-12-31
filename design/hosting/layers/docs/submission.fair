@@ -1,5 +1,6 @@
 # fair
 use std.sets { set_of, union_all }
+use std.strings { words }
 use hosting.layers { UnitKey }
 use language { ConstLiteral }
 use language.base { Cell, NodeKey, RepoPath }
@@ -27,6 +28,7 @@ fn job_of(l: DocLayout, p: ResolvedPage, t: PageTask) → PageJob = PageJob {
   stated_ties = ∃ s ∈ t.stated · s.heading ∈ live_headings(t),
   dead_ties = ¬ l.target.is_folder() ∧ (∃ s ∈ t.stated · s.heading ∉ live_headings(t)),
   edits_only_due = ¬ l.target.is_folder() ∧ ¬ t.whole,
+  most_words = l.target.config.most_words(),
   due_units = t.stale,
   changed_units = changed_units(l, t),
   persons_sections_stand = (
@@ -54,7 +56,7 @@ fn due_section(
       · each n ∈ c.literals · DueConst { literal = n, elsewhere = also_under(l, p, i.key) }
     )
   ),
-  states_consts = ¬ (l.target.is_folder() ∧ p.is_index)
+  states_consts = ¬ (l.target.is_folder() ∧ p.is_index) ∧ l.target.config.kind ≠ DocKind.summary
 }
 fn also_under(l: DocLayout, p: ResolvedPage, item: NodeKey) → set[Cell] = (
   match l.target.is_folder()
@@ -133,6 +135,7 @@ record PageJob {
   stated_ties: bool,
   dead_ties: bool,
   edits_only_due: bool,
+  most_words: int?,
   due_units: set[UnitKey],
   changed_units: set[UnitKey],
   persons_sections_stand: bool
@@ -160,6 +163,7 @@ enum PageProblem =
   | empty_section
   | unstated
   | nothing_covered
+  | too_long
   | unhygienic
   | bad_link
   | bad_diagram
@@ -171,6 +175,11 @@ fn check_submission(job: PageJob) → set[PageProblem] = (
 )
   rule an_accepted_page_has_its_title must then (
     match job.page | none → true | @page → result = {} ∧ job.title_due ⇒ page.cut().titles() = 1
+  )
+  rule an_accepted_summary_is_short must then (
+    match (job.page, job.most_words)
+    | (@page, @most) when page ≠ none ∧ most ≠ none → result = {} ⇒ length(words(page.text)) ≤ most
+    | _ → true
   )
   rule an_accepted_page_leads_nowhere_broken must then (
     match job.page
@@ -207,9 +216,14 @@ fn page_has(job: PageJob, page: ReadPage, p: PageProblem) → bool
   | _, _, PageProblem.nothing_covered → (
     job.selective ∧ job.due ≠ [] ∧ ¬ job.stated_ties ∧ (∀ d ∈ job.due · d.places = {})
   )
+  | _, _, PageProblem.too_long → is_too_long(page.text, job.most_words)
   | _, _, PageProblem.unhygienic → hygiene_problems(page.text, page.open_fence) ≠ {}
   | _, _, PageProblem.bad_link → page.has_bad_link()
   | _, _, PageProblem.bad_diagram → page.has_bad_diagram()
+
+fn is_too_long(text: text, most: int?) → bool = (
+  match most | none → false | @most → length(words(text)) > most
+)
 
 fn states_every_const(page: Cut, d: DueSection) → bool = (
   ∀ c ∈ d.consts
@@ -263,6 +277,7 @@ rule r_a_page_with_no_fault_passes must then (
       ∧ (¬ job.title_due ∨ page.cut().titles() = 1)
       ∧ job.changed_units ⊆ job.due_units
       ∧ job.persons_sections_stand
+      ∧ ¬ is_too_long(page.text, job.most_words)
       ∧ hygiene_problems(page.text, page.open_fence) = {}
       ∧ ¬ page.has_bad_link()
       ∧ ¬ page.has_bad_diagram()

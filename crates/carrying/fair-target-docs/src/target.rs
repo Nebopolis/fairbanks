@@ -66,6 +66,7 @@ const DOC_KINDS: &[Name] = &[
     fair_base::fixed!(Name, "tutorial"),
     fair_base::fixed!(Name, "overview"),
     fair_base::fixed!(Name, "index"),
+    fair_base::fixed!(Name, "summary"),
 ];
 
 /// Supported coverage modes exposed by the synthesized `deliver.doc_coverage` enum.
@@ -87,7 +88,7 @@ pub(crate) static ABOUT: KindField = KindField {
     about: "a short statement of whom the documentation is for and what it covers",
 };
 
-/// Reader-facing genre (`guide`, `reference`, `architecture`, `tutorial`, `overview`, `index`).
+/// Reader-facing genre (`guide`, `reference`, `architecture`, `tutorial`, `overview`, `index`, `summary`).
 pub(crate) static KIND: KindField = KindField {
     name: fair_base::fixed!(Name, "kind"),
     ty: FieldType::choice(

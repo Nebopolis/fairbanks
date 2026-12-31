@@ -42,6 +42,9 @@ rule r_the_kind_declares_every_code_and_row must then (
   (∀ c ∈ DocsFinding · c ∈ page_kind.codes) ∧ (∀ r ∈ DocRow · r ∈ page_kind.rows)
 )
 
+rule r_only_a_summary_has_a_limit must then (
+  ∀ c ∈ DocConfig · c.most_words() ≠ none ⇔ c.kind = DocKind.summary
+)
 rule r_only_a_folder_is_planned must then (
   ∀ t ∈ DocTarget
   · DocsLayer.asks_worker(DocsLayer.doc_map, Direction.carry, t) ⇔ plan_unit(t, [], [], none) ≠ none

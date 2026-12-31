@@ -1276,6 +1276,45 @@ fn a_section_no_item_owns_stays_as_the_person_wrote_it() {
 }
 
 #[test]
+fn a_summary_is_held_to_its_length_and_not_to_the_values_of_the_design() {
+    let opening = opening();
+    let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");
+    let project_of = |kind: &str| PROJECT.replace("path = ", &format!("{kind}path = "));
+    let said = "It keeps the names of people who wait. ";
+    let page = |sentences: usize| {
+        let long = said.repeat(sentences);
+        format!("# The list\n\n{long}\n\n## limits\n\nIt is never full for long.\n")
+    };
+    let refused = |kind: &str, sentences: usize| {
+        let files = [
+            ("project.fair", &*project_of(kind)),
+            ("items.fair", ITEMS),
+            ("next.fair", NEXT),
+        ];
+        let dir = project(&opening, &files, GUIDE);
+        let read = folder(&dir, &opening);
+        let at = read.at().expect("the project reads");
+        with_stage(&in_use, at, |stage, at| {
+            let (_, units) = stage.units().expect("the units read");
+            let every: Vec<UnitKey> = units.keys().cloned().collect();
+            refusals(stage, at, &every, &page(sentences))
+        })
+    };
+    // Eight words a sentence, and eleven beside them.
+    assert_eq!(refused("kind = summary, ", 29), Vec::<String>::new());
+    let long = refused("kind = summary, ", 30);
+    assert!(
+        matches!(&long[..], [one] if one.contains("251 words") && one.contains("at most 250")),
+        "{long:?}"
+    );
+    // Another page owes each part that it covers and each of its values, and has no limit.
+    let owed = refused("", 30);
+    assert!(owed.iter().any(|one| one.contains("max_items")), "{owed:?}");
+    assert!(owed.iter().any(|one| one.contains("next_item")), "{owed:?}");
+    assert!(!owed.iter().any(|one| one.contains("words")), "{owed:?}");
+}
+
+#[test]
 fn an_item_under_two_headings_gives_each_section_its_own_unit() {
     let opening = opening();
     let in_use = InUse::new(Docs.kinds(), Docs.derived(), &[], &[]).expect("the kinds read");

@@ -32,7 +32,12 @@ pub(crate) enum DocKind {
     Overview,
     /// Navigation hub indexing sibling or child pages.
     Index,
+    /// One short page on the whole project.
+    Summary,
 }
+
+/// The most words a summary holds.
+const SUMMARY_WORDS: usize = 250;
 
 impl DocKind {
     /// Reads the configured kind from `deliverable`, defaulting to [`DocKind::Guide`].
@@ -47,6 +52,7 @@ impl DocKind {
             Some("tutorial") => DocKind::Tutorial,
             Some("overview") => DocKind::Overview,
             Some("index") => DocKind::Index,
+            Some("summary") => DocKind::Summary,
             _ => DocKind::Guide,
         }
     }
@@ -60,6 +66,20 @@ impl DocKind {
             DocKind::Tutorial => "tutorial",
             DocKind::Overview => "overview",
             DocKind::Index => "index",
+            DocKind::Summary => "summary",
+        }
+    }
+
+    /// The most words a page of this kind holds, if it has a limit.
+    pub(crate) const fn most_words(self) -> Option<usize> {
+        match self {
+            DocKind::Summary => Some(SUMMARY_WORDS),
+            DocKind::Guide
+            | DocKind::Reference
+            | DocKind::Architecture
+            | DocKind::Tutorial
+            | DocKind::Overview
+            | DocKind::Index => None,
         }
     }
 
@@ -89,6 +109,9 @@ impl DocKind {
             DocKind::Index => {
                 "Write a concise documentation index: group linked pages by reader goal with a one-sentence description of each page and its key topics, avoiding duplicating prose that lives on the linked pages."
             }
+            DocKind::Summary => {
+                "Write a summary that a busy person reads in a minute, at most 250 words in the whole file: what the project does and for whom, how its few main parts work together, and what it depends on or cannot do yet. Use plain words, two to four short sections, and no code, commands, tables or names that need the design."
+            }
         }
     }
 }
@@ -103,8 +126,11 @@ pub(crate) enum DocCoverage {
 }
 
 impl DocCoverage {
-    /// Reads coverage mode from `deliverable`, defaulting to [`DocCoverage::Complete`].
+    /// Reads coverage mode from `deliverable`, defaulting to [`DocCoverage::Complete`]. A summary has no room for every item.
     pub(crate) fn of(deliverable: &Deliverable) -> DocCoverage {
+        if DocKind::of(deliverable) == DocKind::Summary {
+            return DocCoverage::Selective;
+        }
         match deliverable
             .choice(&COVERAGE)
             .as_ref()
@@ -134,8 +160,11 @@ pub(crate) enum DocDiagramsMode {
 }
 
 impl DocDiagramsMode {
-    /// Reads diagram mode from `deliverable`.
+    /// Reads diagram mode from `deliverable`. A summary has none.
     pub(crate) fn of(deliverable: &Deliverable) -> DocDiagramsMode {
+        if DocKind::of(deliverable) == DocKind::Summary {
+            return DocDiagramsMode::None;
+        }
         match deliverable
             .choice(&DIAGRAMS)
             .as_ref()
