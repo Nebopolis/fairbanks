@@ -2,6 +2,7 @@
 use std.observed { observed }
 use std.sets
 use hosting.layers { Direction, Index }
+use hosting.project.checks { WorkerCheckContext }
 use repository.project { ReadCommit }
 use language.base {
   CheckEnd,
@@ -507,7 +508,7 @@ enum ReportRefusedKind =
   | unclosable { row: RowId }
   | placed { path: RepoPath }
 
-record WorkerCheckPlan { runs_on: ReadCommit, deferred: set[RepoPath] }
+record WorkerCheckPlan { runs_on: ReadCommit, context: WorkerCheckContext }
 
 enum CheckHeard = recorded | asked_again | sticks | says_nothing
 

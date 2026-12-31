@@ -68,7 +68,7 @@ effect append_log writes logged, log_failed
   )
 effect carry_events writes heard
   rule r_only_what_the_log_holds must then heard' = logged
-effect start_work writes started
+effect start_work writes started do send(LaneEvent.sent)
   rule r_all_that_is_saved_is_started must then (
     started' = (match save_failed | true → started | false → moved)
   )

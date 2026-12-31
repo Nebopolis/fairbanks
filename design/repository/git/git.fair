@@ -708,6 +708,16 @@ pub opaque record GitWriter { git: Git } where git.objects = Objects.stored
       files,
       result
     )
+    rule an_undo_is_of_a_land_that_waits_for_it must then send(
+      LandEvent.undo_asked {
+        end = (
+          match result
+          | Result.ok { value = none } → StepEnd.done
+          | Result.ok { etc } → StepEnd.refused
+          | Result.err { etc } → StepEnd.stopped
+        )
+      }
+    )
   pub op reset_worktree(
     self,
     dir: path,
