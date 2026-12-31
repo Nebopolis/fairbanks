@@ -722,6 +722,13 @@ impl Grows {
             && self.reorder.is_empty()
     }
 
+    /// Whether `unit` of `stage`, which `tiles` hold, is born in it or wakes on one of them.
+    fn has_appeared(&self, stage: &Stage, tiles: &[TileKey], unit: &UnitKey) -> bool {
+        (self.born.iter()).any(|born| born.stage == *stage && born.units.contains(unit))
+            || (self.wakes.iter())
+                .any(|wake| tiles.contains(&wake.tile) && wake.units.contains(unit))
+    }
+
     /// Appends every entry from `other` into `self`.
     pub fn extend_from(&mut self, other: Grows) {
         self.rereads.extend(other.rereads);
@@ -732,50 +739,38 @@ impl Grows {
     }
 }
 
-/// What [`Grows`] adds to a plan with what each unit it adds and each waiting task's units give and need, read over the revision it was found over: the one value [`Plan::grow`] applies. Only [`Plan::grown`] makes one that adds anything.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What [`Grows`] adds to a plan, its new units cut into tiles whose keys are free there, with what each unit it adds and each waiting task's units give and need, read over the revision it was found over: the one value [`Plan::grow`] applies. Only [`Plan::grown`] makes one that adds anything.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Growth {
-    grows: Grows,
+    rereads: Vec<(Stage, Work)>,
+    born: Vec<BornTile>,
+    wakes: Vec<Wake>,
+    lacks: Vec<(LayerUnit, Unrealized)>,
+    reorder: Vec<NodeKey>,
     reads: BTreeMap<LayerUnit, Reads>,
     /// Units whose reads were recomputed over the wake's revision, so any absent from `reads` clear stale plan-time reads.
     evaluated: BTreeSet<LayerUnit>,
-}
-
-impl Default for Growth {
-    fn default() -> Self {
-        Self {
-            grows: Grows::empty(),
-            reads: BTreeMap::new(),
-            evaluated: BTreeSet::new(),
-        }
-    }
 }
 
 impl Growth {
     /// Whether it adds nothing to a plan.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        let Grows {
-            rereads,
-            born,
-            wakes,
-            lacks: _,
-            reorder,
-        } = &self.grows;
-        rereads.is_empty() && born.is_empty() && wakes.is_empty() && reorder.is_empty()
+        self.rereads.is_empty()
+            && self.born.is_empty()
+            && self.wakes.is_empty()
+            && self.reorder.is_empty()
     }
 
     /// Tile keys that this growth wakes as new or re-opened tasks.
     fn woken_tiles(&self) -> impl Iterator<Item = &TileKey> {
-        self.grows.wakes.iter().map(|wake| &wake.tile)
+        self.wakes.iter().map(|wake| &wake.tile)
     }
 
     /// `(stage, unit)` pairs that this growth births as new tiles.
     fn born_units(&self) -> impl Iterator<Item = (&Stage, &UnitKey)> {
-        self.grows
-            .born
-            .iter()
-            .flat_map(|born| born.units.iter().map(move |unit| (&born.stage, unit)))
+        (self.born.iter().map(|born| &born.tile))
+            .flat_map(|tile| tile.units().iter().map(|unit| (tile.stage(), unit)))
     }
 }
 
@@ -796,6 +791,14 @@ struct Wake {
 struct Born {
     stage: Stage,
     units: Vec<UnitKey>,
+    why: TaskWhy,
+    after: Vec<TaskId>,
+}
+
+/// One tile cut of the units of a [`Born`], with why they are carried and what each task of it waits on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct BornTile {
+    tile: PlanTile,
     why: TaskWhy,
     after: Vec<TaskId>,
 }
@@ -895,6 +898,21 @@ pub struct Plan {
     read: Arc<PlanRead>,
     reads: Arc<BTreeMap<LayerUnit, Reads>>,
     reworks: Arc<Vec<RepoPath>>,
+}
+
+/// Refuses `added` where one of them has the key of a tile that differs from it, one `had` gives or one before it in `added`.
+fn keys_free<'t>(
+    had: impl Fn(&TileKey) -> Option<&'t PlanTile>,
+    added: impl IntoIterator<Item = &'t PlanTile>,
+) -> Result<(), ScheduleError> {
+    let mut before: BTreeMap<&TileKey, &PlanTile> = BTreeMap::new();
+    for tile in added {
+        let other = had(tile.key()).or_else(|| before.insert(tile.key(), tile));
+        if other.is_some_and(|other| other != tile) {
+            return Err(ScheduleError(ScheduleFault::KeyTaken(tile.key().clone())));
+        }
+    }
+    Ok(())
 }
 
 /// Builds the key-to-position and unit-to-tile-key indices over `tiles`.
@@ -1499,7 +1517,7 @@ impl Plan {
     /// The plan `ask` gives over `works`, with its tasks in their order.
     ///
     /// # Errors
-    /// A layer fails.
+    /// A layer fails, or two tiles that differ have one key.
     pub fn of(ask: &PlanAsk<'_>, works: Works) -> Result<(Plan, NewTasks), ScheduleError> {
         let (read, presence) = read_plan(ask, &works)?;
         let quiet: Vec<((Stage, UnitKey), fair_base::Digest)> = (read.quiet.iter())
@@ -1512,6 +1530,7 @@ impl Plan {
             .record
             .carried(&quiet, &BTreeMap::new(), &BTreeMap::new());
         let tiles = tiles_of(&works, &read.measures, ask.settled);
+        keys_free(|_| None, &tiles.tiles)?;
         let adopted = works.adopted(&record, ask.at.at().files(), &read.unrealized)?;
         let planning = Planning {
             ask,
@@ -2559,21 +2578,10 @@ impl Plan {
                 read.push((LayerUnit::of(other, unit.clone()), lacks.clone()));
                 Ok(Some(lacks))
             };
-            let born: Vec<UnitKey> = (self.born(other, work).into_iter())
-                .filter(|unit| !self.read.held.contains(&LayerUnit::of(other, unit.clone())))
-                .collect();
-            for unit in &born {
+            let mut woken = self.add_appeared(grows, (other, work), (why, after));
+            for unit in &woken {
                 lacks_of(unit)?;
             }
-            if !born.is_empty() {
-                grows.born.push(Born {
-                    stage: other.clone(),
-                    units: born,
-                    why,
-                    after: vec![after],
-                });
-            }
-            let mut woken = BTreeSet::new();
             for (unit, parts) in self.gained(other, work) {
                 let at = LayerUnit::of(other, unit.clone());
                 if self.read.held.contains(&at) {
@@ -2642,28 +2650,51 @@ impl Plan {
         after: TaskId,
         tasks: &impl PlanTasks,
     ) {
-        let born: Vec<UnitKey> = (self.born(stage, &now).into_iter())
-            .filter(|unit| {
-                !self.read.held.contains(&LayerUnit::of(stage, unit.clone()))
-                    && !grows
-                        .born
-                        .iter()
-                        .any(|b| b.stage == *stage && b.units.contains(unit))
-            })
-            .collect();
-        let mut woke_any = !born.is_empty();
+        let appeared = self.add_appeared(grows, (stage, &now), (TaskWhy::InputsChanged, after));
+        let woke = self.wake_moved(grows, (stage, &now), after, tasks, |_| true);
+        if woke || !appeared.is_empty() || self.rereads(stage, &now) {
+            reread_in(grows, stage, now);
+        }
+    }
+
+    /// Adds to `grows` the units `now`, `stage`'s work over newer files, states that the plan's work lacks, but for those a person holds and those `grows` has: a unit a tile of the plan holds, which an earlier result took out of the work, wakes there, and the others are born. Gives the units added.
+    fn add_appeared(
+        &self,
+        grows: &mut Grows,
+        (stage, now): (&Stage, &Work),
+        (why, after): (TaskWhy, TaskId),
+    ) -> BTreeSet<UnitKey> {
+        let mut appeared = BTreeSet::new();
+        let mut born = Vec::new();
+        for unit in self.born(stage, now) {
+            let tiles = self.tiles_of(stage, &unit);
+            let held = self.read.held.contains(&LayerUnit::of(stage, unit.clone()));
+            if held || grows.has_appeared(stage, &tiles, &unit) {
+                continue;
+            }
+            if tiles.is_empty() {
+                born.push(unit.clone());
+            }
+            grows.wakes.extend(tiles.into_iter().map(|tile| Wake {
+                tile,
+                units: vec![unit.clone()],
+                changed: Vec::new(),
+                shapes: Vec::new(),
+                why,
+                after: vec![after],
+                ahead: None,
+            }));
+            appeared.insert(unit);
+        }
         if !born.is_empty() {
             grows.born.push(Born {
                 stage: stage.clone(),
                 units: born,
-                why: TaskWhy::InputsChanged,
+                why,
                 after: vec![after],
             });
         }
-        woke_any |= self.wake_moved(grows, (stage, &now), after, tasks, |_| true);
-        if woke_any || self.rereads(stage, &now) {
-            reread_in(grows, stage, now);
-        }
+        appeared
     }
 
     /// Wakes each of `units`, the units the task `after` of `stage` carried, whose inputs its result moved, as `stage` reads `now` over `result`, by the rule [`Plan::add_input_change_wakes`] also reads, while its layer still finds it unrealized there and no waiting task of the change holds it already: the unit's next step joins the change after `after`.
@@ -2772,7 +2803,7 @@ impl Plan {
     /// `grows` read over `at`, the revision it was found over, with what each unit it reads anew, wakes or brings into being and each unit of a task of `tasks` that has not started gives and needs: the growth [`Plan::grow`] applies.
     ///
     /// # Errors
-    /// A layer fails.
+    /// A layer fails, or a tile of the units brought into being has the key of a tile that differs from it.
     pub fn grown(
         &self,
         at: &Revision<'_>,
@@ -2837,24 +2868,51 @@ impl Plan {
             let waiting: Vec<TaskId> = tasks.graph().waiting.iter().copied().collect();
             self.reads_of(at, &overlay, tasks, waiting)?
         };
+        let Grows {
+            rereads,
+            born,
+            wakes,
+            lacks,
+            reorder,
+        } = grows;
+        let mut tiles = Vec::new();
+        for born in born {
+            let work = self.work_over(&rereads, &born.stage);
+            let cut = PlanTile::born(&born.stage, work, &self.read.measures, &born.units);
+            tiles.extend(cut.into_iter().map(|tile| BornTile {
+                tile,
+                why: born.why,
+                after: born.after.clone(),
+            }));
+        }
+        keys_free(|key| self.tile(key), tiles.iter().map(|born| &born.tile))?;
         Ok(Growth {
-            grows,
+            rereads,
+            born: tiles,
+            wakes,
+            lacks,
+            reorder,
             reads,
             evaluated,
         })
     }
 
+    /// The work of `stage` as `rereads`, a growth's, leave it.
+    fn work_over<'w>(&'w self, rereads: &'w [(Stage, Work)], stage: &Stage) -> Option<&'w Work> {
+        (rereads.iter().rev())
+            .find(|(reread, _)| reread == stage)
+            .map(|(_, work)| work)
+            .or_else(|| self.works.get(stage))
+    }
+
     /// Applies `growth` to the plan of `tasks`: each stage moved to what it reads anew, a tile and a waiting task for each share of the units brought into being within their layer's task room, each wake joined to a task of its tile that has not started and holds its units or has room for them, or added as a task that waits, and each task the growth touched ordered by the plan's one rule, but for a task woken ahead of another, which keeps no wait on that one or on a task that waits on it. Gives the tasks woken.
     pub fn grow(&mut self, growth: Growth, tasks: &mut impl PlanTasksMut) -> Vec<TaskId> {
         let Growth {
-            grows:
-                Grows {
-                    rereads,
-                    born,
-                    wakes,
-                    lacks,
-                    reorder: _,
-                },
+            rereads,
+            born,
+            wakes,
+            lacks,
+            reorder: _,
             reads,
             evaluated,
         } = growth;
@@ -2873,20 +2931,19 @@ impl Plan {
         }
         held_reads.extend(reads);
         let mut touched: BTreeSet<TaskId> = BTreeSet::new();
-        for born in born {
-            let room = born.stage.layer.facts().task_room;
-            for (tile, units) in self.born_tiles(&born, tasks.clock()) {
-                let to_write = |unit: &UnitKey| {
-                    (self.read.unrealized).to_write(&LayerUnit::of(&born.stage, unit.clone()))
-                };
-                let stage_work = self.works.get(&born.stage);
-                let tile_units = units.clone();
-                let isolate = |unit: &UnitKey| {
-                    self.unit_isolates_in_tile(&born.stage, stage_work, &tile_units, unit)
-                };
-                for share in shares_isolating(units, room, to_write, isolate) {
-                    touched.insert(born_task(tile.clone(), share, born.why, &born.after, tasks));
-                }
+        for BornTile { tile, why, after } in born {
+            let stage = tile.stage().clone();
+            let units = tile.units().to_vec();
+            let key = self.add_tile(tile, tasks.clock());
+            let to_write = |unit: &UnitKey| {
+                (self.read.unrealized).to_write(&LayerUnit::of(&stage, unit.clone()))
+            };
+            let stage_work = self.works.get(&stage);
+            let isolate =
+                |unit: &UnitKey| self.unit_isolates_in_tile(&stage, stage_work, &units, unit);
+            let room = stage.layer.facts().task_room;
+            for share in shares_isolating(units.clone(), room, to_write, isolate) {
+                touched.insert(born_task(key.clone(), share, why, &after, tasks));
             }
         }
         let mut woken: Vec<(TaskId, Option<TaskId>)> = Vec::new();
@@ -3138,34 +3195,19 @@ impl Plan {
         gave
     }
 
-    /// Adds tiles holding `born`'s units, cut by the one tiling rule, counted by `clock`, each returned with its key and units.
-    fn born_tiles(&mut self, born: &Born, clock: &mut Clock) -> Vec<(TileKey, Vec<UnitKey>)> {
-        let added = PlanTile::born(
-            &born.stage,
-            self.works.get(&born.stage),
-            &self.read.measures,
-            &born.units,
-        );
-        let tiles = &mut self.tiles.edit(clock).tiles;
-        let tiles_by_key = Arc::make_mut(&mut self.tiles_by_key);
+    /// Adds `tile`, whose key [`keys_free`] found free in this plan, counted by `clock`: the one way a tile joins a plan that stands. Gives its key.
+    fn add_tile(&mut self, tile: PlanTile, clock: &mut Clock) -> TileKey {
+        let key = tile.key().clone();
+        Arc::make_mut(&mut self.tiles_by_key).insert(key.clone(), self.tiles.tiles.len());
         let tile_index = Arc::make_mut(&mut self.tile_index);
-        added
-            .into_iter()
-            .map(|tile| {
-                let units = tile.units().to_vec();
-                let key = tile.key().clone();
-                let at = tiles.len();
-                tiles_by_key.insert(key.clone(), at);
-                for unit in &units {
-                    tile_index
-                        .entry(LayerUnit::of(&born.stage, unit.clone()))
-                        .or_default()
-                        .push(key.clone());
-                }
-                tiles.push(tile);
-                (key, units)
-            })
-            .collect()
+        for unit in tile.units() {
+            tile_index
+                .entry(LayerUnit::of(tile.stage(), unit.clone()))
+                .or_default()
+                .push(key.clone());
+        }
+        self.tiles.edit(clock).tiles.push(tile);
+        key
     }
 
     /// Orders task `id` among `tasks` using only structural dependencies (`needs_given`, batches, reworks, and cross-tile reads) without same-tile id tiebreakers, so dependency edges take precedence over creation order.
@@ -3340,27 +3382,32 @@ impl Plan {
     }
 
     /// Adds one task per batch to `tasks`, each staged under its batch's own stage, with `works`, each pass stage's work, and makes every open task of a work whose units read rows wait on them: the tasks added, which wait and run apart like any other.
+    ///
+    /// # Errors
+    /// A batch's tile has the key of a tile that differs from it, and nothing is added.
     pub fn add_pass(
         &mut self,
         batches: Vec<Batch>,
         works: BTreeMap<Stage, Work>,
         tasks: &mut impl PlanTasksMut,
-    ) -> Vec<TaskId> {
-        let held = Arc::make_mut(&mut self.works);
+    ) -> Result<Vec<TaskId>, ScheduleError> {
+        let mut held = Arc::clone(&self.works);
         for (stage, work) in works {
-            held.insert(stage, work);
+            Arc::make_mut(&mut held).insert(stage, work);
         }
+        let batches: Vec<(Batch, PlanTile)> = (batches.into_iter())
+            .filter_map(|batch| {
+                let stage = held.stage_of(batch.stage())?.clone();
+                let work = held.get(&stage);
+                let tile = PlanTile::batch(stage.clone(), work, batch.part().clone());
+                Some((batch, tile))
+            })
+            .collect();
+        keys_free(|key| self.tile(key), batches.iter().map(|(_, tile)| tile))?;
+        self.works = held;
         let mut added = Vec::new();
-        for batch in batches {
-            let Some(stage) = self.works.stage_of(batch.stage()).cloned() else {
-                continue;
-            };
-            let tile = PlanTile::batch(stage.clone(), self.works.get(&stage), batch.part().clone());
-            let key = tile.key().clone();
-            let tiles = &mut self.tiles.edit(tasks.clock()).tiles;
-            let at = tiles.len();
-            tiles.push(tile);
-            Arc::make_mut(&mut self.tiles_by_key).insert(key.clone(), at);
+        for (batch, tile) in batches {
+            let key = self.add_tile(tile, tasks.clock());
             let task = Task {
                 batch: Some(batch),
                 ..Task::on(key, Vec::new(), Direction::Carry, TaskWhy::Pass)
@@ -3370,7 +3417,7 @@ impl Plan {
         for &batch in &added {
             self.link(batch, tasks);
         }
-        added
+        Ok(added)
     }
 
     /// Whether task `id` blocks `stage` from starting or finishing its audit cycle: any non-back
@@ -3676,7 +3723,10 @@ impl Plan {
     /// Adds a read-only adversarial critic task for `stage` on a fresh synthetic tile (scoped by
     /// `tag`, `round`, and `pass`) so it always launches in a brand-new worker session isolated
     /// from prior tasks and prior audit rounds, wiring it ahead of waiting same-stage carry tasks
-    /// and downstream tasks that depend on `stage`.
+    /// and downstream tasks that depend on `stage`. Adds none for a stage the plan has no work of.
+    ///
+    /// # Errors
+    /// The critic's tile has the key of a tile that differs from it, and nothing is added.
     pub fn add_audit_critic(
         &mut self,
         stage: &StageKey,
@@ -3685,17 +3735,16 @@ impl Plan {
         pass: u32,
         consolidator_passes: u32,
         tasks: &mut impl PlanTasksMut,
-    ) -> Option<TaskId> {
-        let stage = self.works.stage_of(stage)?.clone();
+    ) -> Result<Option<TaskId>, ScheduleError> {
+        let Some(stage) = self.works.stage_of(stage).cloned() else {
+            return Ok(None);
+        };
         let part: UnitKey = format!("__critic_{tag}_r{round}_p{pass}")
             .parse()
             .unwrap_or(fair_base::fixed!(UnitKey, "__critic"));
         let tile = PlanTile::batch(stage.clone(), self.works.get(&stage), part);
-        let key = tile.key().clone();
-        let tiles = &mut self.tiles.edit(tasks.clock()).tiles;
-        let at = tiles.len();
-        tiles.push(tile);
-        Arc::make_mut(&mut self.tiles_by_key).insert(key.clone(), at);
+        keys_free(|key| self.tile(key), [&tile])?;
+        let key = self.add_tile(tile, tasks.clock());
         let task = Task {
             audit: Some(AuditTask::Critic {
                 pass,
@@ -3706,7 +3755,7 @@ impl Plan {
         let id = add_task(tasks, task);
         self.link(id, tasks);
         self.wire_downstream_after_audit(&stage, &[id], tasks);
-        Some(id)
+        Ok(Some(id))
     }
 
     /// Adds one finding-scoped cross-tile consolidator task per cluster in `clusters` for `stage`,
@@ -3714,20 +3763,32 @@ impl Plan {
     /// `stale` set to the stage's module units covering its cluster files and sequential `deps`
     /// for any `wait_on` edges, wiring each added consolidator ahead of waiting same-stage carry
     /// tasks and downstream tasks that depend on `stage`.
+    ///
+    /// # Errors
+    /// A consolidator's tile has the key of a tile that differs from it, and nothing is added.
     pub fn add_audit_consolidators(
         &mut self,
         stage: &StageKey,
         tag: &str,
         round: u32,
         pass: u32,
-        clusters: Vec<ConsolidatorCluster>,
+        clusters: &[ConsolidatorCluster],
         tasks: &mut impl PlanTasksMut,
-    ) -> Vec<TaskId> {
+    ) -> Result<Vec<TaskId>, ScheduleError> {
         let Some(stage) = self.works.stage_of(stage).cloned() else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
+        let tiles: Vec<PlanTile> = (0..clusters.len())
+            .map(|idx| {
+                let part: UnitKey = format!("__consolidate_{tag}_r{round}_p{pass}_c{idx}")
+                    .parse()
+                    .unwrap_or(fair_base::fixed!(UnitKey, "__consolidate"));
+                PlanTile::batch(stage.clone(), self.works.get(&stage), part)
+            })
+            .collect();
+        keys_free(|key| self.tile(key), &tiles)?;
         let mut added = Vec::new();
-        for (idx, cluster) in clusters.into_iter().enumerate() {
+        for (cluster, tile) in clusters.iter().zip(tiles) {
             let covered_units: Vec<UnitKey> = self.works.get(&stage).map_or_default(|work| {
                 let mut units = BTreeSet::new();
                 for path in &cluster.files {
@@ -3745,15 +3806,7 @@ impl Plan {
                 }
                 units.into_iter().collect()
             });
-            let part: UnitKey = format!("__consolidate_{tag}_r{round}_p{pass}_c{idx}")
-                .parse()
-                .unwrap_or(fair_base::fixed!(UnitKey, "__consolidate"));
-            let tile = PlanTile::batch(stage.clone(), self.works.get(&stage), part);
-            let key = tile.key().clone();
-            let tiles = &mut self.tiles.edit(tasks.clock()).tiles;
-            let at = tiles.len();
-            tiles.push(tile);
-            Arc::make_mut(&mut self.tiles_by_key).insert(key.clone(), at);
+            let key = self.add_tile(tile, tasks.clock());
             let mut deps: Vec<TaskId> = cluster
                 .wait_on
                 .iter()
@@ -3765,8 +3818,8 @@ impl Plan {
                 deps,
                 audit: Some(AuditTask::Consolidate {
                     pass,
-                    files: cluster.files,
-                    findings: cluster.findings,
+                    files: cluster.files.clone(),
+                    findings: cluster.findings.clone(),
                 }),
                 ..Task::on(key, covered_units, Direction::Carry, TaskWhy::Consolidate)
             };
@@ -3775,7 +3828,7 @@ impl Plan {
             added.push(id);
         }
         self.wire_downstream_after_audit(&stage, &added, tasks);
-        added
+        Ok(added)
     }
 
     /// Whether tasks `a` and `b` of `tasks` both hold in their grants an output the plan's cascade reworks: the writers of a reworked output across stages, where [`write_together`] orders the writers of one output within a stage.
@@ -3925,13 +3978,7 @@ impl Plan {
         for (stage, keys) in units {
             let failed =
                 |error| ScheduleError(ScheduleFault::Layer(stage.layer.name().clone(), error));
-            let work = overlay
-                .rereads
-                .iter()
-                .rev()
-                .find(|(s, _)| s == &stage)
-                .map(|(_, work)| work)
-                .or_else(|| self.works.get(&stage));
+            let work = self.work_over(overlay.rereads, &stage);
             let (Some(stage_at), Some(work)) = (at.stage(&stage), work) else {
                 continue;
             };
@@ -3984,8 +4031,8 @@ mod tests {
     use fair_ties::TiesEdit;
 
     use super::{
-        ConsolidatorCluster, Grows, NewTasks, Plan, PlanAsk, PlanTasks, PlanTasksMut, TaskId,
-        TaskSlot, Wake,
+        ConsolidatorCluster, Grows, NewTasks, Plan, PlanAsk, PlanTasks, PlanTasksMut,
+        ScheduleError, ScheduleFault, TaskId, TaskSlot, Wake,
     };
     use fair_layer::TaskWhy;
     use fair_layer::engine::StageKey;
@@ -4225,6 +4272,7 @@ mod tests {
         codes: &[],
     };
 
+    #[derive(Clone, Copy, Default)]
     struct TestTarget {
         with_skeleton: bool,
         with_downstream: bool,
@@ -4298,7 +4346,7 @@ mod tests {
     }
 
     struct PlanFixture {
-        _scratch: Scratch,
+        scratch: Scratch,
         layers: Layers,
         folder: Folder,
         plan: Plan,
@@ -4334,7 +4382,11 @@ mod tests {
         }
 
         fn of(files: &[(&str, &str)], target: TestTarget) -> Self {
-            let scratch = Scratch::new().unwrap();
+            Self::planned(files, target).unwrap()
+        }
+
+        /// The project of `files`, written over what `scratch` holds.
+        fn folder(scratch: &Scratch, files: &[(&str, &str)], layers: &Layers) -> Folder {
             let design_dir = scratch.path().join("design");
             Disk::make_dir(&design_dir).unwrap();
             for (rel, body) in files {
@@ -4342,7 +4394,6 @@ mod tests {
                 Disk::make_dir(full.parent().unwrap()).unwrap();
                 full.write_whole(&Whole((*body).to_owned())).unwrap();
             }
-            let layers = Layers::new(&[Box::new(target)], &[]).unwrap();
             let caller = GitCaller {
                 mark: fair_base::fixed!(fair_project::EnvMark, "FAIR_SCHEDULE_TEST"),
                 identity: fair_base::fixed!(Identity, "Fixed <fixed@example.com>"),
@@ -4352,11 +4403,18 @@ mod tests {
             let opening = Opening::over(layers.kinds().clone(), caller).unwrap();
             let folder = Folder::read(&design_dir, &opening).unwrap();
             let normalized = folder.normalized().unwrap();
-            let folder = if normalized.is_empty() {
+            if normalized.is_empty() {
                 folder
             } else {
                 folder.write(&normalized).unwrap()
-            };
+            }
+        }
+
+        /// The plan of `files`, or why it is refused.
+        fn planned(files: &[(&str, &str)], target: TestTarget) -> Result<Self, ScheduleError> {
+            let scratch = Scratch::new().unwrap();
+            let layers = Layers::new(&[Box::new(target)], &[]).unwrap();
+            let folder = Self::folder(&scratch, files, &layers);
             let (plan, tasks) = {
                 let project_at = folder.at().unwrap();
                 let revision = layers.in_use().read(project_at);
@@ -4391,15 +4449,38 @@ mod tests {
                     reworks: &[],
                     waits: &waits,
                 };
-                Plan::of(&ask, works).unwrap()
+                Plan::of(&ask, works)?
             };
-            Self {
-                _scratch: scratch,
+            Ok(Self {
+                scratch,
                 layers,
                 folder,
                 plan,
                 tasks,
-            }
+            })
+        }
+
+        /// Grows the plan by what `files`, the result of the task `after`, change of the works.
+        fn accept(&mut self, after: TaskId, files: &[(&str, &str)]) -> Result<(), ScheduleError> {
+            self.folder = Self::folder(&self.scratch, files, &self.layers);
+            let growth = {
+                let revision = self.layers.in_use().read(self.folder.at().unwrap());
+                let works = Works::of(&revision, &|layer| {
+                    layer.runs() == fair_layer::Runs::Planned
+                })
+                .unwrap();
+                let mut grows = Grows::empty();
+                self.plan.add_rereads(
+                    &mut grows,
+                    (&works, &revision),
+                    None,
+                    (TaskWhy::Unrealized, after),
+                    &self.tasks,
+                )?;
+                self.plan.grown(&revision, grows, &self.tasks)?
+            };
+            self.plan.grow(growth, &mut self.tasks);
+            Ok(())
         }
 
         fn tasks_in(&self, deliv_dir: &str, layer_name: &str) -> Vec<TaskId> {
@@ -4491,6 +4572,84 @@ mod tests {
         }
     }
 
+    /// The files of a design whose package `alpha` has the enums `names`, a unit each.
+    fn alpha_of(names: &[&str]) -> String {
+        let enums = names.iter().map(|name| format!("enum {name} = x | y\n"));
+        "# fair\nvia deliver.pkg { path = \"../alpha\" }\n".to_owned() + &enums.collect::<String>()
+    }
+
+    #[test]
+    fn a_unit_whose_tile_takes_the_key_of_another_is_refused() {
+        // `unit src/e53867.rs` and `unit src/e92417.rs` have one short hash, 66bd5208.
+        let (both, one) = (
+            alpha_of(&["a1", "e53867", "e92417"]),
+            alpha_of(&["a1", "e53867"]),
+        );
+        let project = ("design/project.fair", "# fair 1.0\n");
+        let both = [project, ("design/alpha/alpha.fair", both.as_str())];
+        let one = [project, ("design/alpha/alpha.fair", one.as_str())];
+        let target = TestTarget {
+            room: 1,
+            ..TestTarget::default()
+        };
+        let taken = |refused: Result<(), ScheduleError>| {
+            matches!(refused, Err(ScheduleError(ScheduleFault::KeyTaken(_))))
+        };
+        assert!(taken(PlanFixture::planned(&both, target).map(|_| ())));
+        let mut fixture = PlanFixture::of(&one, target);
+        let after = fixture.tasks_in("alpha", "bodies")[0];
+        assert!(taken(fixture.accept(after, &both)));
+    }
+
+    #[test]
+    fn a_unit_that_comes_back_wakes_on_the_tile_that_held_it() {
+        let (both, one) = (alpha_of(&["a1", "a2"]), alpha_of(&["a1"]));
+        let mut fixture = PlanFixture::build(
+            &[
+                ("design/project.fair", "# fair 1.0\n"),
+                ("design/alpha/alpha.fair", &both),
+            ],
+            false,
+        );
+        let held = fixture.holding("src/a2.rs");
+        let tiles = fixture.plan.tiles().to_vec();
+        for &task in &fixture.tasks_in("alpha", "bodies") {
+            fixture.close(task);
+        }
+        fixture
+            .accept(held[0], &[("design/alpha/alpha.fair", &one)])
+            .unwrap();
+        fixture
+            .accept(held[0], &[("design/alpha/alpha.fair", &both)])
+            .unwrap();
+        assert_eq!(fixture.plan.tiles(), tiles);
+        let woke = fixture.holding("src/a2.rs");
+        let tile_of = |id: TaskId| fixture.tasks.task(id).unwrap().tile.clone();
+        assert_eq!(woke.len(), 1);
+        assert_eq!(tile_of(woke[0]), tile_of(held[0]));
+    }
+
+    #[test]
+    fn an_audit_task_whose_tile_takes_the_key_of_another_adds_nothing() {
+        let mut fixture = PlanFixture::build(TWO_PKG_FILES, false);
+        let stage = fixture.stage_key("alpha", "bodies");
+        let clusters = [0, 1].map(|_| dummy_cluster(&["alpha/src/a1.rs"], Vec::new()));
+        // The first consolidators of these two tags have one short hash, f10bbf97.
+        let mut added = |tag| {
+            let added = (fixture.plan)
+                .add_audit_consolidators(&stage, tag, 1, 1, &clusters, &mut fixture.tasks)
+                .map(|added| added.len());
+            let stand = (fixture.plan.tiles().len(), fixture.tasks.iter().count());
+            (added, stand)
+        };
+        let (first, stand) = added("c108781");
+        assert_eq!(first.unwrap(), 2);
+        let (refused, after) = added("c268851");
+        assert!(refused.is_err());
+        assert_eq!(after, stand);
+        assert_eq!(added("c108781").0.unwrap(), 2, "an equal tile is taken");
+    }
+
     #[test]
     fn a_finding_on_two_files_of_one_tile_wakes_the_unit_of_each() {
         let files = [
@@ -4552,6 +4711,7 @@ mod tests {
         assert_eq!(fixture.plan.settled(&before), before);
         (fixture.plan)
             .add_audit_critic(&alpha_bodies, "c1", 1, 1, 0, &mut fixture.tasks)
+            .unwrap()
             .unwrap();
         assert_eq!(fixture.plan.settled(&before), before);
     }
@@ -4676,6 +4836,7 @@ mod tests {
         let critic1 = fixture
             .plan
             .add_audit_critic(&alpha_bodies, "c1", 1, 1, 0, &mut fixture.tasks)
+            .unwrap()
             .expect("critic1 added");
         assert!(fixture.tasks.graph().ready_ids().contains(&critic1));
         for &down in a_comments.iter().chain(&a_summary) {
@@ -4687,17 +4848,20 @@ mod tests {
         assert!(!fixture.tasks.graph().waits_on(b_comments[0], critic1));
 
         fixture.close(critic1);
-        let cons = fixture.plan.add_audit_consolidators(
-            &alpha_bodies,
-            "c1",
-            1,
-            1,
-            vec![
-                dummy_cluster(&["alpha/src/a1.rs"], Vec::new()),
-                dummy_cluster(&["alpha/src/a2.rs"], vec![0]),
-            ],
-            &mut fixture.tasks,
-        );
+        let cons = fixture
+            .plan
+            .add_audit_consolidators(
+                &alpha_bodies,
+                "c1",
+                1,
+                1,
+                &[
+                    dummy_cluster(&["alpha/src/a1.rs"], Vec::new()),
+                    dummy_cluster(&["alpha/src/a2.rs"], vec![0]),
+                ],
+                &mut fixture.tasks,
+            )
+            .unwrap();
         assert_eq!(cons.len(), 2);
         assert!(fixture.tasks.graph().waits_on(cons[1], cons[0]));
         assert!(fixture.tasks.graph().ready_ids().contains(&cons[0]));
@@ -4716,6 +4880,7 @@ mod tests {
         let critic2 = fixture
             .plan
             .add_audit_critic(&alpha_bodies, "c1", 1, 2, 1, &mut fixture.tasks)
+            .unwrap()
             .expect("critic2 added");
         for &down in a_comments.iter().chain(&a_summary) {
             assert!(fixture.tasks.graph().waits_on(down, critic2));
@@ -4845,6 +5010,7 @@ mod tests {
         let critic_first = fixture
             .plan
             .add_audit_critic(&first_stage, "c1", 1, 1, 0, &mut fixture.tasks)
+            .unwrap()
             .unwrap();
         fixture.close(critic_first);
         pending.remove(&first_stage);
@@ -4864,6 +5030,7 @@ mod tests {
         let critic_second = fixture
             .plan
             .add_audit_critic(&second_stage, "c1", 1, 1, 0, &mut fixture.tasks)
+            .unwrap()
             .unwrap();
         fixture.close(critic_second);
         assert!(fixture.tasks.graph().all_closed());
@@ -4923,6 +5090,7 @@ mod tests {
                     let critic = fixture
                         .plan
                         .add_audit_critic(&stage, "c1", 1, 1, 0, &mut fixture.tasks)
+                        .unwrap()
                         .unwrap();
                     fixture.close(critic);
                     pending.remove(&stage);
@@ -4964,6 +5132,7 @@ mod tests {
         let critic = fixture
             .plan
             .add_audit_critic(&bodies_stage, "c1", 1, 1, 0, &mut fixture.tasks)
+            .unwrap()
             .expect("critic added");
         assert_eq!(fixture.tasks.graph().ready_ids(), vec![critic]);
         assert!(
@@ -4973,14 +5142,17 @@ mod tests {
         );
 
         fixture.close(critic);
-        let cons = fixture.plan.add_audit_consolidators(
-            &bodies_stage,
-            "c1",
-            1,
-            1,
-            vec![dummy_cluster(&["alpha/src/a1.rs"], Vec::new())],
-            &mut fixture.tasks,
-        );
+        let cons = fixture
+            .plan
+            .add_audit_consolidators(
+                &bodies_stage,
+                "c1",
+                1,
+                1,
+                &[dummy_cluster(&["alpha/src/a1.rs"], Vec::new())],
+                &mut fixture.tasks,
+            )
+            .unwrap();
         assert_eq!(cons.len(), 1);
         assert_eq!(fixture.tasks.graph().ready_ids(), cons);
         fixture.close(cons[0]);
@@ -5009,6 +5181,7 @@ mod tests {
         let critic1 = fixture
             .plan
             .add_audit_critic(&bodies_stage, "c1", 1, 1, 0, &mut fixture.tasks)
+            .unwrap()
             .expect("critic1 added");
 
         // Wake a brand-new downstream comments task via Plan::grow while critic1 is open.
@@ -5035,6 +5208,7 @@ mod tests {
         let critic_r1 = fixture
             .plan
             .add_audit_critic(&alpha_bodies, "c1", 1, 1, 0, &mut fixture.tasks)
+            .unwrap()
             .expect("round 1 critic");
         let woken_a1 = fixture.wake_unit(a_bodies[0], "src/a1.rs")[0];
         assert!(
@@ -5043,17 +5217,20 @@ mod tests {
         );
 
         fixture.close(critic_r1);
-        let cons = fixture.plan.add_audit_consolidators(
-            &alpha_bodies,
-            "c1",
-            1,
-            1,
-            vec![dummy_cluster(
-                &["alpha/src/a1.rs", "alpha/src/a2.rs"],
-                Vec::new(),
-            )],
-            &mut fixture.tasks,
-        );
+        let cons = fixture
+            .plan
+            .add_audit_consolidators(
+                &alpha_bodies,
+                "c1",
+                1,
+                1,
+                &[dummy_cluster(
+                    &["alpha/src/a1.rs", "alpha/src/a2.rs"],
+                    Vec::new(),
+                )],
+                &mut fixture.tasks,
+            )
+            .unwrap();
         assert!(
             fixture.tasks.graph().waits_on(woken_a1, cons[0]),
             "waiting same-stage carry task must serialize behind newly spawned consolidator"
@@ -5112,6 +5289,7 @@ mod tests {
         let critic_r2 = fixture
             .plan
             .add_audit_critic(&alpha_bodies, "c1", 2, 1, 0, &mut fixture.tasks)
+            .unwrap()
             .expect("round 2 critic");
         assert_ne!(
             fixture
@@ -5204,14 +5382,17 @@ mod tests {
         for &id in a_bodies.iter().chain(&a_comments) {
             fixture.close(id);
         }
-        let comments_cons = fixture.plan.add_audit_consolidators(
-            &alpha_comments,
-            "c1",
-            1,
-            1,
-            vec![dummy_cluster(&["alpha/docs/a1.md"], Vec::new())],
-            &mut fixture.tasks,
-        )[0];
+        let comments_cons = fixture
+            .plan
+            .add_audit_consolidators(
+                &alpha_comments,
+                "c1",
+                1,
+                1,
+                &[dummy_cluster(&["alpha/docs/a1.md"], Vec::new())],
+                &mut fixture.tasks,
+            )
+            .unwrap()[0];
         assert_eq!(
             fixture
                 .plan
@@ -5231,6 +5412,7 @@ mod tests {
         let bodies_critic = fixture
             .plan
             .add_audit_critic(&alpha_bodies, "c1", 1, 1, 0, &mut fixture.tasks)
+            .unwrap()
             .unwrap();
         assert!(
             fixture.tasks.graph().waits_on(comments_cons, bodies_critic),
@@ -5253,6 +5435,7 @@ mod tests {
         let comments_critic = fixture
             .plan
             .add_audit_critic(&alpha_comments, "c1", 1, 1, 0, &mut fixture.tasks)
+            .unwrap()
             .unwrap();
         assert!(
             a_bodies
@@ -5261,14 +5444,17 @@ mod tests {
             "downstream audit critic must wait on open upstream carry tasks"
         );
 
-        let comments_cons = fixture.plan.add_audit_consolidators(
-            &alpha_comments,
-            "c1",
-            1,
-            1,
-            vec![dummy_cluster(&["alpha/docs/a1.md"], Vec::new())],
-            &mut fixture.tasks,
-        )[0];
+        let comments_cons = fixture
+            .plan
+            .add_audit_consolidators(
+                &alpha_comments,
+                "c1",
+                1,
+                1,
+                &[dummy_cluster(&["alpha/docs/a1.md"], Vec::new())],
+                &mut fixture.tasks,
+            )
+            .unwrap()[0];
         assert!(
             a_bodies
                 .iter()

@@ -3348,6 +3348,7 @@
 7yxednvx	8gcqzn8f:src/owed.rs	Owed::designs_left	carries	worker	9eac2bcf.d1c13254
 7yxednvx	8gcqzn8f:src/owed.rs	OwedEdit::design_done	carries	worker	9eac2bcf.6fd530a0
 7yxednvx	8gcqzn8f:src/owed.rs	OwedEdit::design_dropped	carries	worker	9eac2bcf.d361ef8e
+7yxj22dv	mcc138rk:src/plan.rs	keys_free	carries	worker
 7yy1qsh8	mcc138rk:src/seats.rs	Seats::fits_one	carries	worker	a99c3749.52a9d7c5
 7yzy6nvp	069ydpwm:src/reader/read.rs	<Recent as Default>::default	carries	worker	2b6007af.e16dda48
 7yzy6nvp	069ydpwm:src/reader/read.rs	MAX_HASHED_MACRO_DEFS	carries	worker	2b6007af.6791db41
@@ -4316,6 +4317,7 @@ a44pp653	zhes04n6:src/ties.rs	ProjectAt::tied_files	carries	worker	a96676ed.29b1
 a44pp653	zhes04n6:src/ties.rs	ProjectAt::ties_in	carries	worker	a96676ed.72093c02
 a44pp653	zhes04n6:src/ties.rs	ProjectAt::ties_of	carries	worker	a96676ed.966bbdeb
 a44pp653	zhes04n6:src/ties.rs	ProjectAt::ties_where	carries	worker	a96676ed.ff9d502a
+a48904jm	mcc138rk:src/plan.rs	keys_free	carries	worker
 a4qavjjv	hbbf71wb:src/plan.rs	PlannedDiagramKind	carries	worker	6b26083f.5f427195
 a5972zkh	fyqyefp0:src/who.rs	Caller::among	carries	worker	fb1620fb.f9bf70ec
 a5cxvcn4	waqsy26z:tests/facts_invariants.rs	def_path_and_item_ref_display_and_accessors	tests	worker	178466d0.77a81fcd	decision: an item shows as its crate, then its path after `::` when the path has segments
@@ -5098,10 +5100,10 @@ brvcegt7	ymc2c4be:src/copy.rs	ScratchWorkspace::new	carries	worker	e650352f.9d26
 brvcegt7	ymc2c4be:src/copy.rs	tests::a_run_from_another_workspace_starts_its_slots_build_over	tests	worker	e650352f.eed2795b	corner_case: Another workspace's build and caches are gone before the slot builds this one
 brzydmxk	mcc138rk:src/seats.rs	Model::of	carries	worker	9dfcdddd.9986eb93
 bs873eax	mcc138rk:src/plan.rs	TaskGraph	carries	worker	cf224080.ea548fba
-bsbxz4p1	mcc138rk:src/plan.rs	<Growth as Default>::default	carries	worker	53d13c8c.27ba63a5
 bsbxz4p1	mcc138rk:src/plan.rs	Grows	carries	worker	53d13c8c.44f7c3a3
 bsbxz4p1	mcc138rk:src/plan.rs	Grows::empty	carries	worker	53d13c8c.b87a89b5
 bsbxz4p1	mcc138rk:src/plan.rs	Grows::extend_from	carries	worker	53d13c8c.d57ad43e
+bsbxz4p1	mcc138rk:src/plan.rs	Grows::has_appeared	carries	worker
 bsbxz4p1	mcc138rk:src/plan.rs	Grows::is_empty	carries	worker	53d13c8c.33a1d97a
 bsbxz4p1	mcc138rk:src/plan.rs	Growth	carries	worker	53d13c8c.ff026201
 bsbxz4p1	mcc138rk:src/plan.rs	Growth::born_units	carries	worker	53d13c8c.7eb314dc
@@ -5596,6 +5598,7 @@ cvv6rnvz	mcc138rk:src/plan.rs	reread_in	carries	worker	f7ed3035.c79c0ef8
 cvx3t0d4	069ydpwm:src/reader/items.rs	CodeItems::test_module	carries	worker	e0ae0aed.43eef9c9
 cvx3t0d4	069ydpwm:src/reader/items.rs	TestModule	carries	worker	e0ae0aed.fa35e46d
 cvzgwm8d	kp9zvjnd:src/plan.rs	Plan::inside	carries	worker	c392f202.9a30abd4
+cw036hdg	mcc138rk:src/plan.rs	Plan::add_appeared	carries	worker
 cw036hdg	mcc138rk:src/plan.rs	Plan::born	carries	worker	f1dabaa1.0695c022
 cw70vmjb	8jcq4knb:src/hygiene.rs	MissingLints	carries	worker	30e1d8c5.2bee2a84
 cw8bztw0	hbbf71wb:src/doc_map.rs	PLAN_UNIT	carries	worker	a5f61d28.7195ab93
@@ -5983,6 +5986,7 @@ dq6b46kk	8gcqzn8f:src/slot.rs	Move	carries	worker	30b94b00.da093644
 dqma4gh8	w79wcdya:src/checkout.rs	ExcludeFile::add	carries	worker	5213fff9.83001690
 dqp5c14a	8gcqzn8f:src/task.rs	Carrying::advance_audit	carries	worker	2ec0b7b4.386ba66a
 dqp5c14a	8gcqzn8f:src/task.rs	Carrying::consolidations_finished_without_verify	carries	worker	2ec0b7b4.8b28a5f5
+dqp5c14a	8gcqzn8f:src/task.rs	in_free_cycle	carries	worker
 dqyshy5y	8dwepmsg:src/ties/table.rs	TiesEditing::move_rows	carries	worker	d065c007.92d5bc6c
 dr449gdq	069ydpwm:src/reader/surface.rs	CodeSurface::item_of	carries	worker	1940af38.673fcd4b
 dr449gdq	069ydpwm:src/reader/surface.rs	CodeSurface::item_of_type	carries	worker	1940af38.d048d465
@@ -6921,6 +6925,8 @@ fnfxmy9f	860n9f0w:src/rust.rs	build_in	carries	worker	d70f14db.111a16bd
 fnqdxh4h	kp9zvjnd:src/writer.rs	Writer::open	carries	worker	049b64e3.504c5286
 fny996yc	g2evpbnd:src/accepted.rs	beside_tests	carries	worker	841a01e8.1f9ba7d0
 fny996yc	g2evpbnd:src/accepted.rs	test_helpers	carries	worker	841a01e8.5a580d7c
+fp1w2hky	mcc138rk:src/plan.rs	BornTile	carries	worker
+fp1w2hky	mcc138rk:src/plan.rs	Plan::grown	carries	worker
 fp2xxg4d	gca7t70w:src/checkout.rs	Checkout::found	carries	worker	afccae18.065fde69
 fp2xxg4d	gca7t70w:src/error.rs	CheckoutError::is_outside	carries	worker	afccae18.e98a770f
 fp375mej	860n9f0w:src/call.rs	<CheckCall as TryFrom<CallWords>>::try_from	carries	worker	66da336e.810c16dc
@@ -7771,6 +7777,7 @@ hqqhw51n	fyqyefp0		none	worker		A rule over EventId.word. No item of this crate 
 hqzes5s7	2j0w16be:src/host/lanes.rs	Lane::of_read	carries	worker	175a7106.f251bb80
 hr7j7hr3	860n9f0w:src/rust.rs	stamp	carries	worker	8c6e2f36.e9bb002c
 hr7j7hr3	860n9f0w:src/rust.rs	take	carries	worker	8c6e2f36.c76a274d
+hrf8thhg	mcc138rk:src/plan.rs	keys_free	carries	worker
 hrwaw80q	hbbf71wb:src/layout.rs	reconcile_folder_plan_with_ties	carries	worker	829c34c3.31e658f0
 hs8t6pcr	069ydpwm:src/reader/rustc.rs	CompiledBodies::with	carries	worker	59bb2bb7.dcfab26a
 hsvn073g	8dwepmsg:src/ties/table.rs	TiesEditing::restamp_same	carries	worker	beb1cab1.e1ca9193
@@ -7895,6 +7902,8 @@ j2ffzdmt	8jcq4knb:src/ties.rs	read_module_files	carries	worker	850eb6da.92a57530
 j2gntxk5	g2evpbnd:src/suite.rs	all_package_dirs	carries	worker	27969726.8d798704
 j2gntxk5	g2evpbnd:src/suite.rs	consumer_workspaces	carries	worker	27969726.0c4585ed
 j2yp1mks	zhes04n6:src/writer.rs	Writer::remove_worktree	carries	worker	158303d0.3da165e9
+j367gwdb	mcc138rk:src/plan.rs	Plan::of	carries	worker
+j367gwdb	mcc138rk:src/plan.rs	tiles_of	carries	worker
 j3kqzmjh	860n9f0w:src/on.rs	CheckOn::resolve_declared_for_worker	carries	worker	1c854578.2323fa0b
 j3m91vn3	zt6b4zvv:src/words.rs	push_saved	carries	worker	a49d2f26.b5f96ae6
 j3q4ts5b	tnxt17yg:src/layer.rs	Layer::edits	carries	worker	24c46271.a621d1ef
@@ -8367,7 +8376,8 @@ kcy1mgf0	hbbf71wb:src/target.rs	PAGE	carries	worker	61308ff3.7c97065a
 kd1pxxbk	8dwepmsg:src/resolve.rs	ResolvedRow::lags	carries	host	49a14e6a.e51c6cfa
 kd1pxxbk	8dwepmsg:tests/ties/resolve.rs	stamps_lag_only_while_standing_and_tests_never_hide_lagging_carries	tests	worker	49a14e6a.58d8d711	corner_case [branch:language.ties.ResolvedRow.lags]: Only standing rows lag, a current test row does not hide a lagging carries row from unshown, and code_shown hashes all standing stamped rows in order
 kd210k2r	zhes04n6:src/layouts/mod.rs	Repository::landed_point	carries	worker	45429031.7d9f32a5
-kd4dns7s	mcc138rk:src/plan.rs	Plan::born_tiles	carries	worker	347fa40b.57213988
+kd4dns7s	mcc138rk:src/plan.rs	Plan::add_appeared	carries	worker
+kd4dns7s	mcc138rk:src/plan.rs	Plan::add_tile	carries	worker
 kd4dns7s	mcc138rk:src/tiles.rs	PlanTile::born	carries	worker	347fa40b.efb787b4
 kdanemma	zhes04n6:src/layouts/mod.rs	Repository::unread_since	carries	worker	2c73be2e.f2f3a1ef
 kdj1rq58	g2evpbnd:src/adapters.rs	AdapterSlice	carries	worker	a9939348.f558e08f
@@ -8390,6 +8400,7 @@ ke9y2jz1	g2evpbnd:src/accounted.rs	tests::check_of_matches_obligation_kind_is_te
 keh5qtr7	w79wcdya:src/patch.rs	Differ::write	carries	worker
 kfkxd58h	8gcqzn8f:src/audit.rs	AuditOutcome	carries	worker	bfb96f63.072ac746
 kfkxd58h	8gcqzn8f:src/task.rs	Carrying::apply_audit_outcome	carries	worker	bfb96f63.21074320
+kfkxd58h	8gcqzn8f:src/task.rs	in_free_cycle	carries	worker
 kfnabs79	tnxt17yg:src/rows.rs	Seen::shown_for	carries	worker	57f224cb.73f0b247
 kfpdtdv7	8dwepmsg:src/follow.rs	Moves::empty	carries	worker	5f2f1095.82aaf14b
 kfpdtdv7	8dwepmsg:tests/ties/format.rs	roles_places_stamps_and_verifies_shape	tests	worker	5f2f1095.51c8dcef	relied_on [branch:language.ties.Moves.empty]: TieRole::TIED matches carries/tests/none, every role and Stamp round-trips its word, Place::in_role separates headings from deliverable paths, and verifies ties return no node_code_at and do not hold the node while carries matches only its own file
@@ -11184,6 +11195,7 @@ t7rg6r8e	860n9f0w		none	worker		A behavior rule stated by tests, not declared or
 t88q0dzt	mcc138rk:src/plan.rs	Plan::reread	carries	worker	040b2730.10f10660
 t88q0dzt	mcc138rk:src/plan.rs	Plan::reread_all	carries	worker	040b2730.ed813d54
 t88q0dzt	mcc138rk:src/plan.rs	Plan::rereads	carries	worker	040b2730.84917e73
+t88q0dzt	mcc138rk:src/plan.rs	Plan::work_over	carries	worker
 t8f2txb5	mcc138rk:src/seats.rs	Seats::close_all	carries	worker	6d230c4b.54e5a963
 t8trab1h	2j0w16be:src/host/crew.rs	Member::requeue_undelivered	carries	worker	6438a3e0.d731b8a1
 t8trab1h	2j0w16be:src/host/edge/mod.rs	<Host as Service>::feed_closed	carries	worker	6438a3e0.c02a858f
@@ -11409,6 +11421,7 @@ tx0mdy31	tnxt17yg:src/engine.rs	<L as AnyLayer>::carries_back	carries	worker	5ef
 tx0mdy31	tnxt17yg:src/engine.rs	AnyLayer::carries_back	carries	worker	5efcd9e6.336c1c85
 tx0mdy31	tnxt17yg:src/stage.rs	LayerInUse::carries_back	carries	worker	5efcd9e6.9f42111a
 tx0mdy31	tnxt17yg:src/task.rs	Steps::is_empty	carries	worker	5efcd9e6.aed9d1ac
+tx5vrj9w	mcc138rk:src/plan.rs	keys_free	carries	worker
 tx6rhzhq	hbbf71wb		none	worker		No item of this crate declares this rule. The code it checks is check_submission and check_single_file_submission in src/document.rs.
 tx8swwgd	tnxt17yg:src/engine.rs	StageAt::forced	carries	worker	78736b99.8f90ad7e
 txdpv0e8	kp9zvjnd:src/scope.rs	LiftScope::workspace	carries	worker	05e160d9.524b6862

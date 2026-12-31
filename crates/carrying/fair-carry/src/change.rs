@@ -1361,7 +1361,8 @@ impl<'c> StateRead<'c> {
                         pass_works.insert(live, work);
                     }
                 }
-                plan.add_pass(batches, pass_works, &mut tasks);
+                (plan.add_pass(batches, pass_works, &mut tasks))
+                    .map_err(CarryError::from_schedule)?;
                 (plan, tasks)
             }
             _ => Plan::of(&from.ask(engine, &parts), works).map_err(CarryError::from_schedule)?,

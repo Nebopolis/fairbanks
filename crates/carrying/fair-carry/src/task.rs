@@ -11,7 +11,7 @@ use fair_project::{Diff, NewMessage, ProjectError, ReadCommit, Report, Repositor
 use fair_propagate::{LayerUnit, RowUse, Work, Works, kinds};
 use fair_schedule::{
     Assignment, AuditTask, Grows, Growth, Needing, NewTasks, Plan, PlanTasks, PlanTasksMut,
-    RoomMade, Task, TaskGraph, TaskSlot,
+    RoomMade, ScheduleError, Task, TaskGraph, TaskSlot,
 };
 use serde::{Deserialize, Serialize};
 
@@ -5519,35 +5519,35 @@ impl Carrying {
                 consumed_rows,
             } => {
                 let state = &mut self.state;
-                let cycle = {
-                    let accepts = state.accepts.edit(&mut state.clock);
-                    let cycle = accepts.audit_cycle(&stage).max(1);
-                    accepts.audit_cycles.insert(stage.clone(), cycle);
-                    accepts.audited.insert(
-                        stage.clone(),
-                        AuditProgress::Consolidating { pass: next_pass },
-                    );
-                    cycle
-                };
-                if !consumed_rows.is_empty() {
-                    state.tasks.update(task, &mut state.clock, |run| {
-                        run.rows.retain(|row| !consumed_rows.contains(&row.id()));
-                    });
-                }
+                let mut cycle = state.accepts.audit_cycle(&stage).max(1);
                 let mut empty_added = false;
                 if let crate::slot::Slot::Running(running_change) =
                     state.slot.edit(&mut state.clock)
                 {
                     let tag = format!("c{}", running_change.id);
-                    let added = running_change.plan.add_audit_consolidators(
-                        &stage,
-                        &tag,
-                        cycle,
-                        next_pass,
-                        clusters,
-                        &mut state.tasks.moving(&mut state.clock),
-                    );
+                    let (free, added) = in_free_cycle(cycle, |cycle| {
+                        running_change.plan.add_audit_consolidators(
+                            &stage,
+                            &tag,
+                            cycle,
+                            next_pass,
+                            &clusters,
+                            &mut state.tasks.moving(&mut state.clock),
+                        )
+                    });
+                    cycle = free;
                     empty_added = added.is_empty();
+                }
+                let accepts = state.accepts.edit(&mut state.clock);
+                accepts.audit_cycles.insert(stage.clone(), cycle);
+                accepts.audited.insert(
+                    stage.clone(),
+                    AuditProgress::Consolidating { pass: next_pass },
+                );
+                if !consumed_rows.is_empty() {
+                    state.tasks.update(task, &mut state.clock, |run| {
+                        run.rows.retain(|row| !consumed_rows.contains(&row.id()));
+                    });
                 }
                 if empty_added {
                     self.finish_or_reopen_stage_audit(stage);
@@ -5655,14 +5655,16 @@ impl Carrying {
         let tag = format!("c{}", change.id);
         let mut updates = Vec::with_capacity(to_spawn.len());
         for (stage, cycle, pass, consolidator_passes) in to_spawn {
-            let added = change.plan.add_audit_critic(
-                &stage,
-                &tag,
-                cycle,
-                pass,
-                consolidator_passes,
-                &mut state.tasks.moving(&mut state.clock),
-            );
+            let (cycle, added) = in_free_cycle(cycle, |cycle| {
+                change.plan.add_audit_critic(
+                    &stage,
+                    &tag,
+                    cycle,
+                    pass,
+                    consolidator_passes,
+                    &mut state.tasks.moving(&mut state.clock),
+                )
+            });
             let progress = if added.is_some() {
                 AuditProgress::Critic {
                     pass,
@@ -6027,6 +6029,19 @@ impl Carrying {
             }
             said_stuck(change, task, run, said);
         });
+    }
+}
+
+/// The first audit cycle from `cycle` on whose tasks `add` adds to the plan, with what it added. `add` refuses only a cycle whose tiles' keys other tiles have, and each cycle names its tiles anew.
+fn in_free_cycle<T>(
+    mut cycle: u32,
+    mut add: impl FnMut(u32) -> Result<T, ScheduleError>,
+) -> (u32, T) {
+    loop {
+        match add(cycle) {
+            Ok(added) => return (cycle, added),
+            Err(_taken) => cycle = cycle.saturating_add(1),
+        }
     }
 }
 
