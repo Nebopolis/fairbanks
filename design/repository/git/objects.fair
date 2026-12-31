@@ -1,9 +1,22 @@
 # fair
 use std.lock { kernel }
-use std.observed { observed }
+use std.observed { observed, outside }
 use language.base { ObjectId }
 
 section where_an_openings_objects_are
+
+component holder
+  via outside
+
+component opening
+
+flow holder → opening {
+  ObjectsEvent.call_begun,
+  ObjectsEvent.object_made,
+  ObjectsEvent.call_returned,
+  ObjectsEvent.writer_asked,
+  ObjectsEvent.last_handle_dropped
+}
 
 enum Objects = clean | reading | stored
 
@@ -38,7 +51,7 @@ effect move_some writes store
 effect remove_own writes own_dir, own
   rule an_ended_opening_leaves_nothing must then ¬ own_dir' ∧ own' = {}
 
-machine opening_objects over Opening.phase on ObjectsEvent initial clean otherwise stay
+machine opening_objects of opening over Opening.phase on ObjectsEvent initial clean otherwise stay
   clean, reading, stored on call_begun → stay do begin_call
   clean, reading, stored on call_returned when calls > 0 → stay do end_call
   clean, reading on object_made { @id, @hashing_a_filtered_file } when calls > 0

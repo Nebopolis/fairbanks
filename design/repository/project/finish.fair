@@ -1,5 +1,5 @@
 # fair
-use std.git { merge_base }
+use std.git { git, merge_base }
 use std.observed { observed }
 use std.sets
 use language.base { BlobId, CallAgain, RepoPath }
@@ -299,6 +299,16 @@ machine finishing_a_job over Finishing.state on FinishEvent initial decided term
   decided on apply { @mains_at_decided, @design_was_read }
     | (finish is merge ∧ ¬ in_main ∧ ¬ mains_at_decided) ∨ (design_ref ∧ ¬ design_was_read) → stay
     | else → ended do move_mains, drop_design_ref, follow_design_main, drop_job_refs, drop_copies
+  rule r_a_decided_finish_is_applied_to_the_refs_as_they_stand must when Writer.finish_job then (
+    match design
+    | none → true
+    | @decided → send(
+      FinishEvent.apply {
+        mains_at_decided = mains_stand(decided.finish),
+        design_was_read = design_stands(decided.finish)
+      }
+    )
+  )
   rule r_a_merged_design_leaves_its_branch_only_once_the_main_holds_it must when process_event.crashed then design_ref ∧ ¬ design_ref' ∧ finish is merge ⇒ in_main'
   rule r_a_finish_cut_short_finds_what_it_needs_again must when process_event.crashed then (
     ¬ job_refs' ∧ job_refs ⇒ ¬ design_ref' ∧ followed'
@@ -315,6 +325,10 @@ machine finishing_a_job over Finishing.state on FinishEvent initial decided term
     state = ended ⇒ ¬ design_ref ∧ ¬ job_refs ∧ (finish is merge ⇒ in_main)
   )
 
+fn mains_stand(decided: Finish) → bool ∈ bool
+  via observed { of = git }
+fn design_stands(decided: Finish) → bool ∈ bool
+  via observed { of = git }
 effect move_mains writes in_main
   rule r_a_merge_moves_the_design_main_once must then in_main' = (finish is merge)
 effect follow_design_main writes followed

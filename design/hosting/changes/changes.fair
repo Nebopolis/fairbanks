@@ -2,7 +2,9 @@
 via deliver.code { path = "../crates/carrying/fair-carry", adopted = true, lang = rust }
 use std.observed
 use std.sets
-use language.base { Failure, Fails, ModelName, NonNeg, PartVersion, ReadKind, RepoPath, Speaker }
+use language.base { CheckEnd, Failure, Fails, ModelName, NonNeg, PartVersion, ReadKind, RepoPath }
+use language.base { Speaker, check_of_tree }
+use hosting.project.checks { WorkerCheckContext }
 use repository.project { ReadCommit, ViewCommit }
 
 section engine
@@ -218,8 +220,8 @@ section what_the_host_calls
 record Restoring { engine: Engine, saved: SavedCarrying }
 record Started { head: Head, tip: ViewCommit?, room: (int where self ≥ 1), paused: bool }
 record HandedBack { task: TaskId, on_tree: ReadCommit }
-record SessionOver { holder: TaskHolder, how: SeatClose }
-record Checked { task: TaskId?, tip: ViewCommit?, ran: CheckRun }
+record SessionOver { holder: TaskHolder, how: SeatClose, kept: ReadCommit? }
+record Checked { task: TaskId?, tip: ViewCommit?, ran: CheckRun, ended: CheckEnd }
 record Chosen { choice: Decided, chooser: Speaker }
 
 record ReadingTaken { next: Next, of: HandBack }
@@ -243,7 +245,152 @@ interface Moves
   op relaunch(TaskHolder) → Relaunch
   op worker_check_plan(TaskId) → WorkerCheckPlan ∪ CarryError
 
+fn opens_again(next: Next, run: TaskRun) → bool = (
+  ∃ act ∈ next.actions
+  · act is seat { does = SeatMove.open { start = Start.task { @start } } } ∧ start.seat = run.seat
+)
+
 component carrying
+  var job: Carrying
+  rule r_a_restored_state_asks_every_read_again must when Moves.restored then (
+    match answer | @state ∈ Carrying → state.spent = {} | _ → true
+  )
+  rule r_a_restored_change_goes_on_unless_git_lost_its_input must when (
+    Moves.restored ∧ slot.phase ∈ PhaseKind.holding
+  ) then slot.phase' = slot.phase ∨ send(SlotEvent.input_lost)
+  rule r_a_start_goes_on_from_where_the_job_stood must when Moves.started then send(
+    SlotEvent.restarted
+  )
+  rule r_a_start_holds_work_when_told_to must when Moves.started then send(
+    SlotEvent.held_work { held = input.paused }
+  )
+  rule r_a_start_reads_back_the_land_it_finds must when (
+    Moves.started ∧ begun(slot.flight) ≠ none
+  ) then (
+    ∃ act ∈ answer.actions
+    · (
+      act is land { ask = LandAsk { run = Journal.find { begun = @of_land } } }
+      ∧ of_land.leaving.kind = begun(slot.flight)
+    )
+  )
+  rule r_a_start_opens_the_seat_of_a_task_that_works must when (
+    Moves.started ∧ ¬ input.paused ∧ task_run.state = TaskState.working
+  ) then opens_again(answer, task_run)
+  rule r_a_look_at_head_ends_a_refusal must when Moves.seen then send(SlotEvent.head_seen)
+  rule r_a_look_at_head_reads_back_a_land_that_did_not_come_back must when (
+    Moves.seen ∧ slot.flight is Flight.unrestored
+  ) then (
+    ∃ act ∈ answer.actions
+    · (
+      act is land { ask = LandAsk { run = Journal.find { begun = @of_land } } }
+      ∧ of_land.leaving.kind = begun(slot.flight)
+    )
+  )
+  rule r_a_readout_that_is_not_taken_is_not_spent must when Moves.took ∧ ¬ took(job, input) then (
+    job.spent' = job.spent
+  )
+  rule r_a_read_that_moved_nothing_is_not_asked_again must when (
+    Moves.took ∧ took(job, input) ∧ spends(input.at, job.now, job.now')
+  ) then Action.read { asks = SlotRead { key = input.key } } ∉ answer.actions
+  rule r_the_slot_hears_how_each_land_ended must when Moves.landed then (
+    send(SlotEvent.land_ran { end = input.ended, in_flight = true })
+    ∨ send(SlotEvent.land_ran { end = input.ended, in_flight = false })
+  )
+  rule r_a_land_that_moved_the_branch_is_ended_in_the_journal must when (
+    Moves.landed
+    ∧ input.ended = LandEnd.landed
+    ∧ begun(slot.flight) ≠ none
+    ∧ begun(slot.flight') = none
+  ) then ∃ act ∈ answer.actions · act is land { ask = LandAsk { run = Journal.end { etc } } }
+  rule r_a_stale_land_has_head_read_again must when (
+    Moves.landed
+    ∧ input.ended = LandEnd.stale
+    ∧ begun(slot.flight) ≠ none
+    ∧ begun(slot.flight') = none
+  ) then Action.head ∈ answer.actions
+  rule r_a_settle_hears_only_a_result_that_tells_of_its_tree must when Moves.checked then (
+    work.heard' = work.heard
+    ∨ (
+      work.heard' = work.heard + 1
+      ∧ input.task = none
+      ∧ work.settle = Settling.checking
+      ∧ check_of_tree(input.ended)
+    )
+  )
+  rule r_the_last_result_settles_nothing_until_its_evidence_lands must when Moves.checked then (
+    work.settle' = Settling.settled ⇒ work.settle = Settling.settled
+  )
+  rule r_only_a_silent_check_of_a_task_is_asked_again must when (
+    Moves.checked ∧ input.task ≠ none
+  ) then (
+    (∃ act ∈ answer.actions · act is check { @task, etc } ∧ task = input.task)
+    ⇒ (
+      match input.ended
+      | CheckEnd.no_verdict { @why } → check_heard(why, 0) = CheckHeard.asked_again
+      | _ → false
+    )
+  )
+  rule r_a_recheck_moves_only_a_reading_that_waits must when Moves.recheck_reading then recheck_reading(job, reading_waits(slot))
+  rule r_a_reading_that_waits_is_checked_again must when (
+    Moves.recheck_reading ∧ reading_waits(slot)
+  ) then (
+    Action.read {
+      asks = SlotRead {
+        key = ReadKey { kind = ReadKind.reading, build = none, task = none, commit = none }
+      }
+    }
+    ∈ answer.actions
+  )
+  rule r_the_span_hears_that_its_reader_ended must when Moves.session_ended then (
+    match (input.holder, input.how)
+    | (TaskHolder.reader, SeatClose.relaunch { @by_person, etc }) → send(
+      SlotEvent.reader_closed { relaunched = true, by_person }
+    )
+    | (TaskHolder.reader, _) → send(
+      SlotEvent.reader_closed { relaunched = false, by_person = false }
+    )
+    | _ → true
+  )
+  rule r_a_task_hears_that_its_session_ended must when Moves.session_ended then (
+    match input.holder
+    | TaskHolder.seat { @seat } when task_run.seat = seat → (
+      send(TaskEvent.seat_closed { how = input.how, edits = input.kept ≠ none, submitted = true })
+      ∨ send(
+        TaskEvent.seat_closed { how = input.how, edits = input.kept ≠ none, submitted = false }
+      )
+    )
+    | _ → true
+  )
+  rule r_a_pause_holds_work_until_it_is_let_go must when Moves.pause then send(
+    SlotEvent.held_work { held = input }
+  )
+  rule r_work_let_go_reads_a_dropped_reading_again must when Moves.pause ∧ ¬ input then resume(job)
+  rule r_work_let_go_opens_the_seat_of_a_task_that_works must when (
+    Moves.pause ∧ ¬ input ∧ slot.paused ∧ task_run.state = TaskState.working
+  ) then opens_again(answer, task_run)
+  rule r_a_reader_is_relaunched_as_its_span_allows must when (
+    Moves.relaunch ∧ input = TaskHolder.reader
+  ) then (
+    answer
+    = (
+      match slot.phase = PhaseKind.reading
+      | true → relaunch_reader(slot.span)
+      | false → Relaunch.exhausted
+    )
+  )
+  rule r_a_worker_is_relaunched_as_its_run_allows must when Moves.relaunch then (
+    match input
+    | TaskHolder.seat { @seat } when task_run.seat = seat → (
+      ∃ uncarried ∈ bool · answer = relaunch(task_run, uncarried)
+    )
+    | _ → true
+  )
+  rule r_a_worker_with_no_change_has_its_checks_run_as_declared must when (
+    Moves.worker_check_plan ∧ slot.phase ∉ PhaseKind.holding
+  ) then match answer | @plan ∈ WorkerCheckPlan → plan.context = WorkerCheckContext {} | _ → true
+  rule r_a_question_of_the_state_moves_nothing must when (
+    Moves.status ∨ Moves.relaunch ∨ Moves.worker_check_plan
+  ) then job' = job ∧ slot' = slot ∧ task_run' = task_run ∧ work' = work
   rule r_a_reading_is_taken_only_of_a_span must when (
     Moves.reading ∧ slot.phase ≠ PhaseKind.reading
   ) then answer is refused { found = StateFoundKind.edit_clean }
