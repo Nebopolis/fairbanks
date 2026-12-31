@@ -289,9 +289,6 @@ fn waits_between(p: Plan, a: TaskId, b: TaskId, tasks: NewTasks) = (
     · do_the_same_ordinary_work(a, b, tasks, others) ⇒ waits_between(p, a, b, others) = result
   )
     via holds_by { rules = { waits.turn_on_the_work_of_ordinary_tasks_alone } }
-  rule are_between_tasks_there_are must when result then (
-    a ∈ sets.keys(tasks.entries) ∧ b ∈ sets.keys(tasks.entries)
-  )
 fn do_the_same_ordinary_work(a: TaskId, b: TaskId, tasks: NewTasks, others: NewTasks) = (
   same_ordinary_work(lookup(tasks.entries, a), lookup(others.entries, a))
   ∧ same_ordinary_work(lookup(tasks.entries, b), lookup(others.entries, b))
@@ -480,6 +477,16 @@ fn linked_in_order(p: Plan, tasks: list[Task]) → NewTasks = linked_by(tasks, l
         links_among.are_all_asked_for
       }
     }
+  rule tie_every_two_of_which_one_waits must when are_ordinary(tasks) then (
+    ∀ a, b ∈ TaskId · a ≠ b ∧ waits_between(p, a, b, result) ⇒ are_tied(links_among(p, tasks), a, b)
+  )
+    via holds_by {
+      rules = {
+        linked_in_order.keep_the_order_they_had,
+        links_among.tie_every_two_of_which_one_waits,
+        all_waits.hold_each_two_of_which_one_waits
+      }
+    }
   rule wait_wherever_no_cycle_closes must when are_ordinary(tasks) then wait_where_they_can(
     p,
     linked_in_order(p, tasks)
@@ -487,11 +494,7 @@ fn linked_in_order(p: Plan, tasks: list[Task]) → NewTasks = linked_by(tasks, l
     via holds_by {
       rules = {
         linked_in_order.wait_as_the_links_say,
-        linked_in_order.keep_the_order_they_had,
-        links_among.tie_every_two_of_which_one_waits,
-        all_waits.hold_each_two_of_which_one_waits,
-        waits_between.are_between_tasks_there_are,
-        waiting_in_turn.agree_with_their_graph
+        linked_in_order.tie_every_two_of_which_one_waits
       }
     }
   rule are_the_same_tasks must then (

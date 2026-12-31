@@ -9,7 +9,7 @@ section page_configuration
 const markdown_extension: text = "md"
 const default_index: RepoPath = RepoPath { steps = "README.md" }
 
-enum DocKind = guide | reference | architecture | tutorial | overview | index
+enum DocKind = guide | reference | architecture | tutorial | overview | index | summary
   subset hub = overview | index
 
 enum DocCoverage = complete | selective
@@ -27,7 +27,10 @@ record DocConfig {
   diagrams: DocDiagramsMode = auto,
   polish: bool = true,
   findings: set[text] = {}
-}
+} where kind = DocKind.summary ⇒ coverage = DocCoverage.selective ∧ diagrams = DocDiagramsMode.off
+  op most_words(self) → int? = match self.kind | DocKind.summary → summary_words | _ → none
+
+const summary_words: int = 250
 
 fn is_markdown_inside(rel: text) → bool = is_plain_steps(rel) ∧ is_markdown(rel)
 
