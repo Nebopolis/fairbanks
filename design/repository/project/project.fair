@@ -158,7 +158,7 @@ pub interface Writer
     error: ProjectError
   }
   op delete_job_refs(job: JobHash, held: JobRefs)
-  op finish_job(finish: DesignFinish?) → DesignFinished | refused { error: ProjectError }
+  op finish_job(design: DesignFinish?) → DesignFinished | refused { error: ProjectError }
 
 section promises
 
