@@ -1163,10 +1163,8 @@ impl Planning<'_> {
             let at = |unit: &UnitKey| LayerUnit::of(tile.stage(), unit.clone());
             let wanted_here =
                 wanted.is_none_or(|w| tile.units().iter().any(|u| w.contains(&at(u))));
-            let (planned, held) = self.tile_tasks(index, wanted_here, &tasks, &mut backed);
-            if !planned.is_empty() {
-                reached.extend(held.iter().map(at));
-            }
+            let (planned, wants) = self.tile_tasks(index, wanted_here, &tasks, &mut backed);
+            reached.extend(wants.iter().map(at));
             for task in planned {
                 reached.extend(task.stale.iter().map(at));
                 tasks.push(task);
@@ -1281,7 +1279,7 @@ impl Planning<'_> {
             .collect()
     }
 
-    /// The tasks of tile `index` after `tasks`, and the units a tile no unit of the scope is in holds back.
+    /// The tasks of tile `index` after `tasks`, and the units of it to want from now on. A tile that nothing wants yet and that has units to import or to carry has no task: once it follows a carry, it is to be wanted for those of them that the plan is asked to import or to carry.
     fn tile_tasks(
         &self,
         index: usize,
@@ -1306,19 +1304,9 @@ impl Planning<'_> {
             .filter(|key| !blocked(work, key, self.ask.blocked))
             .filter(|key| !self.why_stale(tile.stage(), key).is_empty())
             .collect();
-        let (imports, stale, held) = if wanted_here {
-            (imports, stale, Vec::new())
-        } else {
-            (
-                Vec::new(),
-                Vec::new(),
-                imports.into_iter().chain(stale).collect(),
-            )
-        };
         let unblocked = |key: &UnitKey| !blocked(work, key, self.ask.blocked);
-        let follows = stale.is_empty()
-            && imports.is_empty()
-            && tasks.iter().any(|t| {
+        let follows_a_carry = || {
+            tasks.iter().any(|t| {
                 // An import writes from outputs that stand, so nothing changes under a follower.
                 !matches!(t.direction, Direction::Back | Direction::Import)
                     && self
@@ -1326,7 +1314,22 @@ impl Planning<'_> {
                         .iter()
                         .find(|other| *other.key() == t.tile)
                         .is_some_and(|other| reads(self.works, (tile, &unblocked), other))
-            });
+            })
+        };
+        let takes_nothing = imports.is_empty() && stale.is_empty();
+        if !wanted_here && !takes_nothing {
+            let mut wants = Vec::new();
+            if follows_a_carry() {
+                if planned_direction(Direction::Import) {
+                    wants.extend(imports);
+                }
+                if planned_direction(Direction::Carry) {
+                    wants.extend(stale);
+                }
+            }
+            return (Vec::new(), wants);
+        }
+        let follows = takes_nothing && follows_a_carry();
         let mut planned: Vec<Task> = Vec::new();
         let mut push = |stale: Vec<UnitKey>, follows: bool, direction: Direction| {
             let check_units = if stale.is_empty() {
@@ -1364,7 +1367,7 @@ impl Planning<'_> {
         if !back.is_empty() && planned_direction(Direction::Back) {
             push(back, false, Direction::Back);
         }
-        (planned, held)
+        (planned, Vec::new())
     }
 }
 
@@ -3980,7 +3983,7 @@ mod tests {
     };
     use fair_os::{Disk, Scratch, WholeFile as _};
     use fair_project::{Folder, GitCaller, Identity, Opening};
-    use fair_propagate::{CarryRecord, Edited, LayerUnit, Layers, Works};
+    use fair_propagate::{CarryRecord, Edited, LayerUnit, Layers, Scope, Works};
     use fair_ties::TiesEdit;
 
     use super::{
@@ -4150,7 +4153,8 @@ mod tests {
                         .unwrap();
                 units
                     .unit(UnitKey::of_file(&rel))
-                    .write(RepoEntry::File(path))
+                    .write(RepoEntry::File(path.clone()))
+                    .find(RepoEntry::File(path))
                     .read(PartKey::Section(*key), PartRead::Content)
                     .wait_on(self.waits_layer.clone(), UnitKey::of_file(&up_rel));
             }
@@ -4225,11 +4229,16 @@ mod tests {
         codes: &[],
     };
 
+    #[derive(Clone, Copy, Default)]
     struct TestTarget {
         with_skeleton: bool,
         with_downstream: bool,
         /// The size of a bodies tile, whose tasks hold one unit each.
         room: usize,
+        /// Whether one comments tile holds every unit of its stage.
+        whole_comments: bool,
+        /// The one unit a scoped plan is asked for, with the one direction it plans.
+        scoped: Option<(&'static str, Option<Direction>)>,
     }
 
     impl Target for TestTarget {
@@ -4252,7 +4261,7 @@ mod tests {
             if self.with_downstream {
                 let mut comments = LayerFacts::new(fair_base::fixed!(LayerName, "comments"));
                 comments.upstream = vec![fair_base::fixed!(LayerName, "bodies")];
-                comments.room = 1;
+                comments.room = if self.whole_comments { 1000 } else { 1 };
                 comments.task_room = 1;
                 comments.takes_findings = true;
                 layers.push(Box::new(DownstreamLayer {
@@ -4317,6 +4326,7 @@ mod tests {
                     with_skeleton,
                     with_downstream,
                     room: 1,
+                    ..TestTarget::default()
                 },
             )
         }
@@ -4326,9 +4336,8 @@ mod tests {
             Self::of(
                 files,
                 TestTarget {
-                    with_skeleton: false,
-                    with_downstream: false,
                     room: 1000,
+                    ..TestTarget::default()
                 },
             )
         }
@@ -4371,6 +4380,15 @@ mod tests {
                 let carried_back = BTreeSet::new();
                 let rows = TiesEdit::new();
                 let waits = BTreeSet::new();
+                let scope = target.scoped.map(|(named, _)| Scope {
+                    units: (works.iter())
+                        .flat_map(|(stage, work)| {
+                            (work.units().keys()).map(|unit| LayerUnit::of(stage, unit.clone()))
+                        })
+                        .filter(|at| at.unit.to_string() == named)
+                        .collect(),
+                    forced: BTreeSet::new(),
+                });
                 let ask = PlanAsk {
                     layers: &layers,
                     at: &revision,
@@ -4378,10 +4396,10 @@ mod tests {
                     record: &record,
                     settled: &[],
                     force: &force,
-                    only: None,
+                    only: target.scoped.and_then(|(_, only)| only),
                     edited: &edited,
                     blocked: &blocked,
-                    scope: None,
+                    scope: scope.as_ref(),
                     carried_back: &carried_back,
                     rows: &rows,
                     was: None,
@@ -4514,6 +4532,49 @@ mod tests {
             panic!("one tile, one wake: {:?}", grows.wakes);
         };
         assert_eq!(wake.units.len(), 2, "{wake:?}");
+    }
+
+    /// The stage and the direction of each task of the plan of `alpha`'s `a1` and `a2`, whose comments stand and no carry reached, asked for `src/a1.rs` alone in the direction `only`.
+    fn scoped_to_a1(only: Option<Direction>, whole_comments: bool) -> Vec<(String, Direction)> {
+        let mut files = TWO_PKG_FILES.to_vec();
+        files.extend([("alpha/docs/a1.md", "a1\n"), ("alpha/docs/a2.md", "a2\n")]);
+        let fixture = PlanFixture::of(
+            &files,
+            TestTarget {
+                with_downstream: true,
+                room: 1,
+                whole_comments,
+                scoped: Some(("src/a1.rs", only)),
+                ..TestTarget::default()
+            },
+        );
+        (fixture.tasks.iter())
+            .map(|(id, task)| {
+                let tile = fixture.plan.tile_of(id, &fixture.tasks).unwrap();
+                (tile.stage().layer.name().to_string(), task.direction)
+            })
+            .collect()
+    }
+
+    /// The comments that follow the carry of `a1` are imported, which changes nothing under the summary that reads them.
+    #[test]
+    fn a_scoped_plan_leaves_out_what_only_reads_an_import() {
+        assert_eq!(
+            scoped_to_a1(None, false),
+            [
+                ("bodies".to_owned(), Direction::Carry),
+                ("comments".to_owned(), Direction::Import)
+            ]
+        );
+    }
+
+    /// The tile of both comments has only imports, which the plan does not ask for, so nothing wants `a2`, which it reads.
+    #[test]
+    fn a_scoped_plan_of_carries_leaves_out_what_only_an_import_reads() {
+        assert_eq!(
+            scoped_to_a1(Some(Direction::Carry), true),
+            [("bodies".to_owned(), Direction::Carry)]
+        );
     }
 
     #[test]

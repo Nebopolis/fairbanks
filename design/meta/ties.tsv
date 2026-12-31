@@ -703,6 +703,7 @@
 1rgtyx9x	zhes04n6:src/merging.rs	merges_as_rows	carries	worker	fe4c1830.76716c3e
 1rhcd5fn	8dwepmsg:src/role.rs	CodeRole::CARRIES	carries	worker	af2985ee.2c089a91
 1rnmvqa3	hbbf71wb		none	worker		No item declares the StandingLand record. Items hold its parts: <Document as Layer>::at_land reads its kind, stands, behind, shared and edits facts.
+1rt0a0bp	mcc138rk:src/plan.rs	Planning::tile_tasks	carries	worker
 1s1hhf43	kp9zvjnd:src/writer.rs	Names	carries	worker	335d4fb1.f74671c2
 1s1hhf43	kp9zvjnd:src/writer.rs	Names::free	carries	worker	335d4fb1.91d0c218
 1s1hhf43	kp9zvjnd:src/writer.rs	Names::hold_folder	carries	worker	335d4fb1.c61e5049
@@ -1386,6 +1387,7 @@
 36cg9yy2	069ydpwm:src/reader/kinds.rs	item_facts::EVERY	carries	worker	1b12bd50.fa6f7606
 36cg9yy2	069ydpwm:src/reader/kinds.rs	item_facts::FACTS	carries	worker	1b12bd50.fcdab33c
 36jjwpb2	mcc138rk:src/plan.rs	Plan::add_rereads	carries	worker	cbd8b680.bc93ef19
+36m305jt	tnxt17yg:src/units.rs	Units::stated_twice	carries	worker
 36tj7rc0	8gcqzn8f:src/slot.rs	LookWork	carries	worker	c2f54ecb.99a30456
 3705996a	hbbf71wb:src/layout.rs	ResolvedPage	carries	worker	963e3184.02d2bfbc
 37fskzra	8dwepmsg:src/resolve.rs	ResolvedRow::lags	carries	worker	effe8f27.e51c6cfa
@@ -1599,6 +1601,7 @@
 3kmd6a9b	tnxt17yg:src/layer.rs	Audits::consolidator_brief	carries	worker	c0d99cf4.e4810895
 3m2g99zp	mcc138rk:src/plan.rs	Plan::wire_downstream_after_audit	carries	worker	52b01622.e7081caa
 3mkff98n	hbbf71wb:src/markdown.rs	Cut::sections_beside	carries	worker	ec04ccc2.92587d2b
+3mvw27wj	mcc138rk:src/plan.rs	Planning::tile_tasks	carries	worker
 3n46vt9h	hbbf71wb:src/links.rs	resolve_relative_link	carries	worker	ba7e499e.058a602c
 3n4n4h20	mcc138rk:src/plan.rs	Plan::of	carries	worker	8b71131c.7e3445b2
 3ng1vmgz	zhes04n6:src/layouts/mod.rs	Repository::landed_point	carries	worker	800e3939.7d9f32a5
@@ -3610,6 +3613,7 @@
 8dryz56c	g2evpbnd:src/target.rs	VerifyShape::runnable_adapters	carries	worker	0b44ecf3.8cf0e3c2
 8ecmj0n5	fyqyefp0:src/who.rs	UserDir::link	carries	worker	9478f2f4.2858f12c
 8ecmj0n5	fyqyefp0:src/who.rs	UserDir::note	carries	worker	9478f2f4.9ed1f460
+8enysd4m	tnxt17yg:src/engine.rs	Lazy::units	carries	worker
 8es5srs5	069ydpwm:src/reader/surface.rs	CodeSurface::constructor_of	carries	worker	d042fc8e.bf4774cf
 8es5srs5	069ydpwm:tests/code_invariants.rs	conflicting_inherent_methods_have_no_owner	tests	worker	d042fc8e.fefa919c	corner_case: two methods of one symbol have no owner
 8f546p9y	8jcq4knb:src/scope.rs	ChangeScope::of	carries	worker	61565c35.42c01911
@@ -5093,6 +5097,7 @@ bq6sd71y	w79wcdya:src/names.rs	FileEnding::__fixed	carries	worker	52519344.62901
 bqasbxe1	g2evpbnd:src/suite.rs	reconcile_suite	carries	worker	d07fd29e.ef165c55
 bqasbxe1	g2evpbnd:src/suite.rs	tests::reconcile_suite_updates_expected_retires_stale_and_preserves_ephemeral	tests	worker	d07fd29e.e1f668e3	decision: a stored question takes the derived answer or is retired
 bqq5nk9k	tr36305j		none	worker		writes a tile in a worked cut
+bqz07t6f	mcc138rk:src/plan.rs	Planning::tasks	carries	worker
 brbq6kdt	860n9f0w:src/checks.rs	Waiter	carries	worker	1e3a254c.75314bcd
 brbq6kdt	860n9f0w:src/checks.rs	tell	carries	worker	1e3a254c.8dca785b
 brbq6kdt	860n9f0w:src/hear.rs	<Hear as Drop>::drop	carries	worker	1e3a254c.3d285651
@@ -5773,6 +5778,7 @@ d9qs6wb9	hbbf71wb:src/document.rs	check_single_section_content	carries	worker	32
 d9v4q0bt	8dwepmsg:src/resolve.rs	Resolver::code_hash	carries	worker	afdc4652.35f03781
 d9v4q0bt	8dwepmsg:src/ties/table.rs	TiesEditing::restamp	carries	worker	afdc4652.da5a819b
 da7vyk5t	mcc138rk:src/plan.rs	Planning::tasks	carries	worker
+da7vyk5t	mcc138rk:src/plan.rs	Planning::tile_tasks	carries	worker
 da92r918	8gcqzn8f:src/designing.rs	defines	carries	worker
 daamr5q3	860n9f0w:src/checks.rs	STUCK_FACTOR	carries	worker	840afeab.dad71bbb
 dab3b3dc	8dwepmsg:src/ties/table.rs	TiesEditing::restamp	carries	worker	0c55a10d.da5a819b
@@ -6256,6 +6262,7 @@ e8dpegtx	fyqyefp0:src/who.rs	tests::a_job_link_goes_once_a_file_stands_where_a_f
 e8dpegtx	fyqyefp0:src/who.rs	tests::a_job_link_stays_while_its_repository_does_not_open_and_goes_with_its_folder	tests	worker	276feeee.2394e17f	corner_case: a repository git cannot read is a job still
 e8vet28c	8gcqzn8f:src/land.rs	carried_back	carries	worker	0501bb8b.5b3216b6
 e9ty910k	8gcqzn8f:src/task.rs	UPSTREAM_BLOCKS	carries	worker	59734535.e075d7cf
+e9vda2fb	mcc138rk:src/plan.rs	Planning::tile_tasks	carries	worker
 ea065fjf	069ydpwm:src/reader/surface.rs	CodeSurface::package_of	carries	worker	9a7c48fb.6ecff022
 ea2rqzgm	2j0w16be:src/host/lanes.rs	Threads::run	carries	worker	0fccf877.364dac6f
 ea49kcwe	w79wcdya:src/history.rs	Git::log	carries	worker	be8bebe8.fcd362b9
@@ -6393,6 +6400,7 @@ env6xvec	hbbf71wb:src/layout.rs	DocLayout::outline	carries	worker	e6ef7ba3.c1a89
 env6xvec	hbbf71wb:src/layout.rs	DocLayout::outline_head	carries	worker	e6ef7ba3.346d5446
 env6xvec	hbbf71wb:src/layout.rs	DocLayout::outline_stating	carries	worker	e6ef7ba3.48b76753
 env6xvec	hbbf71wb:src/layout.rs	DocLayout::with_ties	carries	worker	e6ef7ba3.6c1860b1
+epmeec9a	tnxt17yg:src/units.rs	UnitTree::list	carries	worker
 epss16dm	8dwepmsg:src/tie.rs	Recorder	carries	worker	8c232e0f.1829d45d
 epyh1krs	tnxt17yg:src/rows.rs	TiesOf::tie_verifies	carries	worker	411a3dc3.497e084b
 eq2yjrc9	fyqyefp0:src/who.rs	Home::roles	carries	worker	a3fef876.5f442a73
@@ -7762,6 +7770,7 @@ hp5f42zm	mcc138rk:src/plan.rs	Plan::woken	carries	worker	f418b6ee.0ccbc166
 hpfqd5qn	tnxt17yg:src/rows.rs	Noted::new	carries	worker	b243e66a.f275a2dc
 hpmdnr0m	069ydpwm:src/reader/facts.rs	CodeItem::facts	carries	worker	07666d25.907641ac
 hpmdnr0m	069ydpwm:src/reader/read.rs	ReadItem::facts	carries	worker	07666d25.3514464c
+hpngh997	tnxt17yg:src/engine.rs	Lazy::units	carries	worker
 hpp90d82	fyqyefp0:src/who.rs	Roles::NONE	carries	worker	06582ce5.3b74ecad
 hpqfd0fk	zhes04n6:src/snapshot.rs	Snapshot::confirmed_merged	carries	worker	bec0ad4f.0009de43
 hpvteygp	860n9f0w:src/check.rs	CheckResult::whole	carries	worker	294c4750.6d8408f9
@@ -8806,6 +8815,7 @@ mb18egsv	g2evpbnd:src/accepted/review.rs	SuiteReview::guard_ruling	carries	worke
 mb18egsv	g2evpbnd:src/accepted/review.rs	SuiteReview::record_guard_ruling	carries	worker	43871380.d4806b70
 mb7wr7bw	gca7t70w:src/claim.rs	<Claim as Drop>::drop	carries	worker	e65bb77f.fcac38c3
 mbd5w9ay	g2evpbnd:src/suite.rs	BoundaryRule	carries	worker	3ad4bcd7.49f8abb8
+mcmt5zay	tnxt17yg:src/units.rs	repeated	carries	worker
 mct10kn6	mcc138rk:src/tiles.rs	Measured::size_in	carries	worker	be065818.09720fc5
 mct10kn6	mcc138rk:src/tiles.rs	Measures	carries	worker	be065818.066aec3e
 mct10kn6	mcc138rk:src/tiles.rs	Measures::get	carries	worker	be065818.5d9dadb0
@@ -9245,6 +9255,7 @@ nj8xka4v	tnxt17yg:src/paths.rs	PathClaim	carries	worker	315f29f0.2a50bb24
 njeskxvj	q5t6hh3c:src/serving.rs	impl_noop_backend::fullest_context	carries	worker	d30a59ce.e27ed077
 njhj5gad	mcc138rk:src/plan.rs	TaskGraph::waiting_on_tile	carries	worker	0cc182b1.0351ae76
 njm534jx	tr36305j		none	worker		a settled tile of the worked cuts
+njwbzjvb	tnxt17yg:src/units.rs	UnitTree::list	carries	worker
 nk4v15xp	2j0w16be:src/events.rs	Events::end	carries	worker	903ab821.83ce3aa4
 nkb60k0f	069ydpwm:src/reader/symbol.rs	Symbol::holder	carries	worker	c6c7481c.1db86fc3
 nkb60k0f	069ydpwm:src/reader/symbol.rs	split_trait_segments	carries	worker	c6c7481c.44d22405
@@ -10986,6 +10997,8 @@ sqxkx0sk	0w69yk7s:A normal day		page	worker
 sqxkx0sk	0w69yk7s:Work on a design folder		page	worker
 sqxkx0sk	0w69yk7s:Write traces and suites from a design		page	worker
 sr0fpws5	hbbf71wb:src/markdown.rs	page_anchors	carries	worker	59db8dcd.31070b23
+sr5a8jcx	mcc138rk:src/plan.rs	Planning::tasks	carries	worker
+sr5a8jcx	mcc138rk:src/plan.rs	Planning::tile_tasks	carries	worker
 srbqh5ex	zt6b4zvv:src/tools.rs	Called::target	carries	worker	24c06219.79e71dfd
 srjcms5s	8dwepmsg:src/role.rs	TieRole::TIED	carries	worker	46a790ca.8b076d6e
 srjcms5s	8dwepmsg:src/role.rs		places	worker
