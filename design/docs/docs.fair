@@ -11,6 +11,13 @@ deliver.page readme {
   indexes = { getting_started, usage, api, integration, examples, architecture_page },
   covers = { FirstSteps, first_steps, Install, command_line.Command }
 }
+deliver.page project_summary {
+  path = "../docs/summary.md",
+  reach = internals,
+  kind = summary,
+  about = "Somebody who has a minute: what fairbanks does and for whom, how its parts work together, and what it depends on.",
+  covers = { FirstSteps, service.HostMode, hosting.changes.slot_moves, language.ties.TiesTable }
+}
 deliver.page getting_started {
   path = "../docs/getting-started.md",
   reach = internals,
