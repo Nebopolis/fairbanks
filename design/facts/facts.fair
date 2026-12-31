@@ -1,5 +1,6 @@
 # fair
 via deliver.code { path = "../crates/facts/fair-facts", adopted = true, lang = rust }
+use std.observed { observed }
 use std.strings
 use foundation.form { Format, Print }
 use language.base { CrateName, RepoPath }
@@ -8,7 +9,13 @@ section lift_index
 
 pub record LiftIndex { compiles: list[LiftCompile] }
   provides Format
+    op read
+      via observed
+    op read_by
+      via observed
   provides Print
+    op print
+      via observed
 
 pub record LiftCompile {
   compile: Compile,

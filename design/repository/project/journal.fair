@@ -227,6 +227,7 @@ fn view_at_head → ViewCommit ∈ ViewCommit
 fn git_moved(commit: ReadCommit, onto: ViewCommit) → Moved ∈ Moved
   via observed { of = git }
 fn landed_as(commit: ReadCommit) → ViewCommit ∈ ViewCommit
+  via observed { of = git }
 effect point_refs(commit: ReadCommit, onto: ViewCommit) writes at_commit, at_onto, at_landed
   rule r_a_begin_drops_the_mark_of_the_land_before must then (
     at_commit' = commit ∧ at_onto' = onto ∧ at_landed' = none

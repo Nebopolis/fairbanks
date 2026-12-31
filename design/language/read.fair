@@ -49,9 +49,11 @@ pub record Deliverable {
   pub op truth(self, field: KindField) → bool = (
     match lookup(self.truths, field.name) | none → field.default | @set → set
   )
+  op holds_folder(self, folder: FolderPath) → bool = PartKey.folder { path = folder } ∈ self.parts
+pub record NodePlace { folder: FolderPath, inside: list[NodeKey] }
 pub record Design {
   deliverables: list[Deliverable],
-  nodes: set[NodeKey],
+  nodes: map[NodeKey, NodePlace],
   checks: list[DesignCheck],
   names: map[text, NodeKey],
   folders: list[FolderPath]
@@ -59,9 +61,18 @@ pub record Design {
   pub op holds(self, deliverable: NodeKey, node: NodeKey) → bool = (
     ∃ d ∈ self.deliverables · d.key = deliverable ∧ self.holds_part(d, node)
   )
-  pub op holds_folder(self, deliverable: NodeKey, folder: FolderPath) → bool ∈ bool
+  pub op holds_folder(self, deliverable: NodeKey, folder: FolderPath) → bool = (
+    ∃ d ∈ self.deliverables · d.key = deliverable ∧ d.holds_folder(folder)
+  )
   pub op resolve(self, name: Cell) → NodeKey? = lookup(self.names, name.text)
-  pub op holds_part(self, deliverable: Deliverable, node: NodeKey) → bool ∈ bool
+  pub op holds_part(self, deliverable: Deliverable, node: NodeKey) → bool = (
+    match lookup(self.nodes, node)
+    | none → false
+    | @place → (
+      deliverable.holds_folder(place.folder)
+      ∨ (∃ named ∈ [node] ++ place.inside · PartKey.section { node = named } ∈ deliverable.parts)
+    )
+  )
 section read_by_the_layer_contract
 pub type KindName = text
 pub record LayerName { name: Name }

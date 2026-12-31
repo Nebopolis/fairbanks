@@ -1,5 +1,7 @@
 # fair
-use language.base { JobHash, NonNeg, RepoPath, SentWords }
+use std.digest
+use std.strings
+use language.base { JobHash, NonNeg, RepoPath, SentWords, ShortHash }
 use hosting.changes { ChangeId, Decision, Recovery, TaskId }
 use hosting.layers.propagate { Row, RowsPage }
 use hosting.project.checks { CheckResult, CheckStatus }
@@ -142,7 +144,12 @@ pub fn listed(root: path, host: JobHost) → ListedJob = ListedJob {
   root,
   host
 }
-fn job_hash(root: path) → JobHash ∈ JobHash
+fn job_hash(root: path) → JobHash = JobHash {
+  hash = ShortHash {
+    hex = strings.head(digest.hex_text(digest.spread(digest.short(path_text(root)))), 8)
+  }
+}
+  via holds_by { rules = { digest.hex_text.is_of_hex_letters } }
 
 rule r_a_listing_says_what_a_call_would_find must then (
   ∀ s ∈ JobStanding

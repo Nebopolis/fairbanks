@@ -1,5 +1,6 @@
 # fair
 use std.strings
+use language.base { after_last }
 use repository.git { MergeDriver }
 
 section tables_git_merges
@@ -11,7 +12,12 @@ pub record MergedTable { merge: TableMerge }
 enum RowsMerged = settled | met
 enum SidesRead = no_table | a_line_does_not_read | read { rows: RowsMerged }
 
-fn sides_read(files: MergeOf) → Result[SidesRead, ProjectError] ∈ Result[SidesRead, ProjectError]
+const merged_tables: set[text] = { "ids.tsv", "ties.tsv", "confirmed.tsv" }
+fn is_merged(at: path) → bool = after_last(path_text(at), "/") ∈ merged_tables
+fn sides_read(files: MergeOf) → Result[SidesRead, ProjectError] ∈ Result[
+  SidesRead,
+  ProjectError
+] where self = Result.ok { value = SidesRead.no_table } ⇔ ¬ is_merged(files.at)
 
 fn table_merge(sides: SidesRead) → TableMerge
   | SidesRead.read { rows = RowsMerged.settled } → TableMerge.settled
