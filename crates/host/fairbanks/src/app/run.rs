@@ -112,12 +112,14 @@ fn run(command: Command) -> Result<ExitCode, Error> {
             cut,
             work_limit,
             timeline_limit,
+            part,
             outside,
             name,
             words,
         } => {
             let limits = prover_limits(work_limit, timeline_limit);
-            match run_check(&dir, json, cut, limits, &outside, &name, words) {
+            let asking = fair_run::Asking { limits, part };
+            match run_check(&dir, json, cut, asking, &outside, &name, words) {
                 Ok(code) => return Ok(code),
                 Err(err) => {
                     fair_mcp::warn(err);
@@ -259,18 +261,24 @@ fn run_check(
     dir: &Path,
     json: bool,
     cut: bool,
-    limits: fair_lang::ProverLimits,
+    asking: fair_run::Asking,
     outside: &OutsideArgs,
     name: &str,
     words: Vec<String>,
 ) -> Result<ExitCode, Error> {
+    let refused = |why| Error::from(io::Error::new(io::ErrorKind::InvalidInput, why));
+    let has_words = !words.is_empty();
     let call = fair_run::CheckCall::read(name, words)?;
-    let of_any_check = limits.is_default() && outside.is_empty();
+    let of_any_check = asking.is_default() && outside.is_empty();
     if !(of_any_check || call.check().is_design()) {
-        return Err(Error::from(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "--work-limit, --timeline-limit, --traces and the probe options apply only to `check design`",
-        )));
+        return Err(refused(
+            "--work-limit, --timeline-limit, --part, --traces and the probe options apply only to `check design`",
+        ));
+    }
+    if asking.part.is_some() && has_words {
+        return Err(refused(
+            "--part asks one part of the whole design's goals, so it takes no node or folder",
+        ));
     }
     let jobs = jobs()?;
     let compared = if outside.is_empty() {
@@ -279,7 +287,7 @@ fn run_check(
         Some(Compared::of(&jobs.design_dir(dir)?, outside)?)
     };
     let (mut out, mut err) = (io::stdout().lock(), io::stderr());
-    let result = jobs.check(dir, call, limits, &mut |check| {
+    let result = jobs.check(dir, call, asking, &mut |check| {
         let _ = writeln!(err, "still waiting on {check}...");
     })?;
     let result = if cut { result.cut() } else { result };

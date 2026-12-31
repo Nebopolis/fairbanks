@@ -166,9 +166,15 @@ jobs:
           departs=$(grep -E "^\[trace\] $trace: departs .* and 0 lines are no step" "$trace.said") || exit 1
           echo "::warning title=A recorded settle departs from hosting.changes.settle_moves::${departs#*: }. The log lists each way."
 
+  # Each job asks its part of the goals. The number of parts is the number of jobs, so a job more or less leaves no goal out.
   design:
     needs: tested
     if: ${{ !cancelled() && needs.tested.outputs.already != 'true' }}
+    strategy:
+      # One run shows what every part finds.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -180,15 +186,21 @@ jobs:
       - name: Build the program without the test features
         run: cargo build -p fairbanks
       - name: Keep the build
-        if: github.ref == 'refs/heads/main' && steps.build.outputs.is-new == 'true'
+        if: github.ref == 'refs/heads/main' && steps.build.outputs.is-new == 'true' && strategy.job-index == 0
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ steps.build.outputs.path }}
           key: ${{ steps.build.outputs.key }}
-      - name: Check repository and example designs
+      - name: Check the design of the repository
+        env:
+          AT: ${{ strategy.job-index }}
+          OF: ${{ strategy.job-total }}
         run: |
           ./target/debug/fairbanks design fmt --check design
-          ./target/debug/fairbanks check design
+          ./target/debug/fairbanks check --part "$((AT + 1))/$OF" design
+      - name: Check the example design
+        if: strategy.job-index == 0
+        run: |
           tmp=$(mktemp -d)
           cp -r examples/todo "$tmp/todo"
           ./target/debug/fairbanks design fmt --check "$tmp/todo/design"
