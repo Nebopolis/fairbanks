@@ -1,7 +1,8 @@
 # fair
+use std.formats
 use std.observed { observed }
 use std.sets
-use language.base { DesignFile, NodeKey, NonNeg, RepoPath, ShortHash }
+use language.base { DesignFile, NodeKey, NonNeg, RepoPath, ShortHash, wide_hash }
 use language.ties { TieRole, tied_roles }
 
 section one_call_of_the_design_tool
@@ -138,7 +139,19 @@ record Part {
   rows: set[CodeRow],
   texts: map[NodeKey, ShortHash]
 }
-fn hashed(texts: map[NodeKey, ShortHash], rows: set[CodeRow]) → ShortHash ∈ ShortHash
+fn hashed(texts: map[NodeKey, ShortHash], rows: set[CodeRow]) → ShortHash = wide_hash(
+  text_seen(texts, rows)
+)
+fn text_seen(texts: map[NodeKey, ShortHash], rows: set[CodeRow]) → text
+  via met_by { answer = formats.json_text((texts, rows)) }
+  rule tells_what_is_seen_apart must then (
+    ∀ others ∈ map[NodeKey, ShortHash]
+    · (
+      ∀ other_rows ∈ set[CodeRow]
+      · text_seen(others, other_rows) = result ⇒ others = texts ∧ other_rows = rows
+    )
+  )
+    via holds_by { rules = { formats.json_text.each_value_has_its_own } }
 fn seen(part: Part) → ShortHash? = (
   match (∃ row ∈ part.rows · row.is_gone) | true → none | false → hashed(part.texts, part.rows)
 )

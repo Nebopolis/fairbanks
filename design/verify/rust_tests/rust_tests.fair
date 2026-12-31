@@ -22,10 +22,14 @@ pub fn accepts(design: Design, code: Deliverable) → bool = (
 
 pub fn covers(design: Design, verify: Deliverable, code: Deliverable) → bool = (
   is_rust(code)
-  ∧ (∃ node ∈ design.nodes · design.holds_part(code, node) ∧ design.holds_part(verify, node))
+  ∧ (
+    ∃ node ∈ sets.keys(design.nodes)
+    · design.holds_part(code, node) ∧ design.holds_part(verify, node)
+  )
 )
   rule both_must_hold_the_node must when (
-    ∀ node ∈ design.nodes · ¬ (design.holds_part(code, node) ∧ design.holds_part(verify, node))
+    ∀ node ∈ sets.keys(design.nodes)
+    · ¬ (design.holds_part(code, node) ∧ design.holds_part(verify, node))
   ) then ¬ result
   rule a_crate_of_another_language_is_never_covered must when (
     code.choice_of("lang") ∉ { none, "rust" }

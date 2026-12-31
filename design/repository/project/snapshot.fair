@@ -270,7 +270,11 @@ fn table_path(table: DesignFile) → RepoPath
   }
 const tables: set[RepoPath] = { table_path(DesignFile.ties), table_path(DesignFile.settings) }
 
-fn reads_as_table(diff: TreeEdit, table: RepoPath) → bool ∈ bool
+fn reads_as_table(diff: TreeEdit, table: RepoPath) → bool = (
+  match table = ties_path
+  | true → ties_held(lookup(diff.puts, table)) is ok
+  | false → snapshot_with(diff.puts).settings() is ok
+)
 enum Tables = refused | read
 pub enum UntakenWrite = design { paths: set[RepoPath] } | table { path: RepoPath }
 fn refused_text(onto: Snapshot, diff: TreeEdit) → set[RepoPath] ∈ set[RepoPath] where (

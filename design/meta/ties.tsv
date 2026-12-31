@@ -112,6 +112,7 @@
 083w8gby	tnxt17yg:src/units.rs	Unit::edit	carries	worker	5f088ba1.a8125f87
 085ar950	8dwepmsg:src/confirmed.rs	ConfirmedTable::merged	carries	worker	e451181e.c6eff739
 085ar950	8dwepmsg:tests/ties/merge.rs	a_merge_of_confirmations_drops_only_the_rows_both_sides_changed_apart	tests	worker	e451181e.d10db310	corner_case: one side confirmed an item again and the other removed its row
+088tqq9z	zhes04n6:src/merging.rs	merge_table	carries	worker
 089ke36m	zhes04n6:src/tool.rs	Folder::answer	carries	worker	f1eb7c5e.d8ee0edf
 089ke36m	zhes04n6:src/tool.rs	Folder::said_of_read	carries	worker	f1eb7c5e.38644b87
 09a38rw6	mcc138rk:src/plan.rs	TaskGraph::refresh_ready	carries	worker	7cde42db.49e39e65
@@ -2986,6 +2987,7 @@
 736p5p6q	069ydpwm:src/reader/rust/items.rs	child_factories	carries	worker	f78cd2f0.803cb4b0
 736p5p6q	069ydpwm:src/reader/rust/items.rs	factories	carries	worker	f78cd2f0.c1b73ec7
 736p5p6q	069ydpwm:src/reader/rust/items.rs	self_values	carries	worker	f78cd2f0.dc70f2d7
+736z0n4d	tnxt17yg:src/pass.rs	rework	carries	worker
 737rdhjb	zhes04n6:src/folder.rs	<KeysNamed as Format>::Fault	carries	worker	251ddc20.3470d7e7
 737rdhjb	zhes04n6:src/folder.rs	<KeysNamed as Format>::read	carries	worker	251ddc20.b01dae70
 737rdhjb	zhes04n6:src/folder.rs	Folder::doubts_after	carries	worker	251ddc20.a854d44d
@@ -4035,6 +4037,7 @@
 9c63qgnv	zhes04n6:src/confirming.rs	Compared::up_to_tied	carries	worker	d88c9370.0c66b23b
 9caj9n7n	q5t6hh3c:src/error.rs	AgentError	carries	worker	ee41dd2b.6f4eb503
 9cfm111h	8jcq4knb:tests/crate.rs	a_new_top_level_state_rule_wakes_its_targets_module_and_unreached_rules_are_noted	tests	worker	779c1b22.0d97ad8b	decision [rule:hosting.layers.code.r_a_rule_governs_the_files_of_what_it_reads]: A rule wakes the modules of the nodes it reads
+9chb4sdc	zhes04n6:src/confirming.rs	ShownWithCode::hash	carries	worker
 9cjq7sv0	w79wcdya:src/form.rs	<Written as Print>::print	carries	worker	71963bf0.7b4193c6
 9cjq7sv0	w79wcdya:src/form.rs	Written	carries	worker	71963bf0.0c2c609e
 9cjq7sv0	w79wcdya:src/objects.rs	Git::write_out	carries	worker	71963bf0.1c752aaf
@@ -4347,6 +4350,7 @@ a44pp653	zhes04n6:src/ties.rs	ProjectAt::ties_in	carries	worker	a96676ed.72093c0
 a44pp653	zhes04n6:src/ties.rs	ProjectAt::ties_of	carries	worker	a96676ed.966bbdeb
 a44pp653	zhes04n6:src/ties.rs	ProjectAt::ties_where	carries	worker	a96676ed.ff9d502a
 a48904jm	mcc138rk:src/plan.rs	keys_free	carries	worker
+a4nxtb7g	tnxt17yg:src/pass.rs	comparisons	carries	worker
 a4qavjjv	hbbf71wb:src/plan.rs	PlannedDiagramKind	carries	worker	6b26083f.5f427195
 a5972zkh	fyqyefp0:src/who.rs	Caller::among	carries	worker	fb1620fb.f9bf70ec
 a5cxvcn4	waqsy26z:tests/facts_invariants.rs	def_path_and_item_ref_display_and_accessors	tests	worker	178466d0.77a81fcd	decision: an item shows as its crate, then its path after `::` when the path has segments
@@ -9596,6 +9600,7 @@ pcktv7vf	zhes04n6:src/ties.rs	AskedTies	carries	worker	eae0f14b.5bb91d6a
 pczxcer0	tnxt17yg:src/target.rs	<D as ErasedDerives>::derived	carries	worker	baff7dd6.daa995a2
 pczxcer0	tnxt17yg:src/target.rs	ErasedDerives::derived	carries	worker	baff7dd6.446a53ed
 pd557yng	jyb6kyhk:src/work.rs	Work::nodes_of	carries	worker	262a18d0.f9eeb637
+pd6yb5jd	tnxt17yg:src/pass.rs	rework	carries	worker
 pddctaa4	tnxt17yg:src/pass.rs	Batch::about	carries	worker	04257f30.b8569ff3
 pddctaa4	tnxt17yg:src/pass.rs	Batch::compares	carries	worker	04257f30.7d18f375
 pddw64rx	ymc2c4be:src/plan.rs	TestPlan::stale_deferrals	carries	worker	6102c039.966f82b4
@@ -13906,6 +13911,7 @@ zvfpbp0r	069ydpwm:src/banned.rs	BanEntry	carries	worker	924b45a7.38839ee8
 zvg3w4qp	8dwepmsg:src/resolve.rs	ResolvedRow::shows_carry_in	carries	worker	5e9961d6.d9b15314
 zvg3w4qp	8dwepmsg:tests/ties/resolve.rs	restamp_and_changed_test_retains_stamp_when_carry_advances	tests	worker	5e9961d6.8f5acc89	corner_case [branch:language.ties.ResolvedRow.shows_carry_in side:language.ties.ResolvedRow.shows_carry_in:language.ties.role_carries:fails side:language.ties.ResolvedRow.shows_carry_in:language.ties.role_carries:holds]: restamp updates standing rows, retains a changed test's prior stamp when carry advances, computes content-sensitive agreement_input only for lagging changed tests, and does not overwrite lagging unchanged carry stamps when adding a sibling
 zvg7zef2	069ydpwm:src/reader/index.rs	CodeIndex::acting_functions	carries	worker	54113441.2834e5d7
+zw177t37	zhes04n6:src/merging.rs	merge_table	carries	worker
 zw47wtt0	w79wcdya:src/patch.rs	FileChange::paths	carries	worker	78848c2e.a26465b5
 zwb83mvq	x72v04bd:tests/no_design.rs	a_command_that_leaves_a_file_out_names_it_and_does_not_pass	tests	worker	d9ead0c9.dd5a5eb0	relied_on: Each op of design that reads one names the file it left out and does not pass
 zwbjpzq1	860n9f0w:src/design.rs	DesignCheck::run_all_programs	carries	worker	36c79eb0.cc3a2dc3

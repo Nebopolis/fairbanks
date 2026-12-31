@@ -1,4 +1,5 @@
 # fair
+use std.formats
 use std.observed
 use std.sets
 use std.strings
@@ -292,7 +293,20 @@ fn place_a_rework_writes(file: RepoPath, of_others: set[RepoPath]) → RepoEntry
     ∀ other ∈ of_others · ¬ entry_covers(result, other)
   )
 
-fn words_of_a_rework(own: set[RepoPath]) → LayerWords ∈ LayerWords
+fn words_of_a_rework(layer: LayerName, own: set[RepoPath]) → LayerWords = LayerWords {
+  by = Teller.layer { name = layer },
+  text = language.base.CitedText {
+    pieces = (
+      [language.base.Piece.literal { text = "Write this design again:\n" }]
+      ++ flatten(each file ∈ own by file.steps · line_of_a_file(file))
+    )
+  }
+}
+fn line_of_a_file(file: RepoPath) → list[language.base.Piece] = line_of_an_ask(
+  language.base.CitedText {
+    pieces = [language.base.Piece.cited { ref = language.base.Cited.file { path = file } }]
+  }
+)
 const whole_design: UnitKey = "rework"
 
 fn rework(stage: StageKey, own: set[RepoPath], of_others: set[RepoPath], due: DueNode) → Batch? = (
@@ -301,7 +315,7 @@ fn rework(stage: StageKey, own: set[RepoPath], of_others: set[RepoPath], due: Du
   | false → Batch {
     stage,
     part = whole_design,
-    text = words_of_a_rework(own),
+    text = words_of_a_rework(stage.layer, own),
     grant = grant_of_a_rework(own, of_others),
     asks = BatchAsks.design { work = DesignWork.rework, about = [due] }
   }
@@ -383,10 +397,32 @@ rule r_what_a_worker_wrote_is_asked_about_also_where_no_row_ties_it must then (
   )
 )
 
-fn words_of_a_comparison(files: list[AskedFile], so_far: AskedBefore) → LayerWords = asking(
-  each one ∈ nodes_of(files) · (one.node, questions_about(one.node, so_far))
-)
-fn asking(questions: list[(NodeKey, set[CompareQuestion])]) → LayerWords ∈ LayerWords
+fn words_of_a_comparison(
+  layer: LayerName,
+  files: list[AskedFile],
+  so_far: AskedBefore
+) → LayerWords = LayerWords {
+  by = Teller.layer { name = layer },
+  text = asking(each one ∈ nodes_of(files) · (one.node, questions_about(one.node, so_far)))
+}
+fn asking(questions: list[(NodeKey, set[CompareQuestion])]) → language.base.CitedText
+  via met_by {
+    answer = language.base.CitedText {
+      pieces = (
+        [language.base.Piece.literal { text = formats.json_text(questions) }]
+        ++ (each one ∈ questions · cited_node(one.0))
+      )
+    }
+  }
+  rule cites_each_node must then ∀ one ∈ questions · cited_node(one.0) ∈ result.pieces
+  rule tells_what_is_asked_of_each must then (
+    ∀ others ∈ list[(NodeKey, set[CompareQuestion])]
+    · asking(others) = result ⇒ sets.set_of(others) = sets.set_of(questions)
+  )
+    via holds_by { rules = { formats.json_text.each_value_has_its_own } }
+fn cited_node(node: NodeKey) → language.base.Piece = language.base.Piece.cited {
+  ref = language.base.Cited.key { key = node }
+}
 
 fn comparison(stage: StageKey, files: list[AskedFile], so_far: AskedBefore) → Batch? = (
   match changed_first(nodes_of(files))
@@ -394,7 +430,7 @@ fn comparison(stage: StageKey, files: list[AskedFile], so_far: AskedBefore) → 
   | [@first, ...@rest] → Batch {
     stage,
     part = unit_of_seen(first.node, first.seen),
-    text = words_of_a_comparison(files, so_far),
+    text = words_of_a_comparison(stage.layer, files, so_far),
     grant = (
       (each one ∈ files · RepoEntry.file { path = one.file })
       ++ [RepoEntry.file { path = id_table }]
