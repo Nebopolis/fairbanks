@@ -310,14 +310,9 @@ pub(crate) fn audit(
         }
     }
     let open_rules = summary.open_rules.iter().map(ToString::to_string);
-    let functions = design.ledger().unanswered().map(ToString::to_string);
     let facts = summary.assumptions.iter().map(ToString::to_string);
-    let lists: [(&str, Vec<String>); 3] = [
+    let lists: [(&str, Vec<String>); 2] = [
         ("rules not shown", open_rules.collect()),
-        (
-            "functions with no body, where no answer is shown to meet all that is stated",
-            functions.collect(),
-        ),
         ("facts of the outside", facts.collect()),
     ];
     for (title, rows) in lists.iter().filter(|(_, rows)| !rows.is_empty()) {

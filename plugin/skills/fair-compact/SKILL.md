@@ -193,7 +193,7 @@ State the named rules so that each follows from the one before it:
 - Take the members of one form by asking for it, `each one ∈ S where one is at · one.place`, and not as the union of a set for each member.
 - Give the edges of a graph a function of their own, with a rule that says from what to what each one goes, and name that rule beside those of `graph.reach`.
 
-A function with no body is right only where some value meets all that is stated of it. `fairbanks design audit DIR` lists each one for which the check finds none. Read it first as a question about the design: whether its contract and rules can hold together at every input. Where they can, state a value that meets them by `via met_by { answer = min p ∈ prices by p }` under the function, over its parameters. The value may be the plainest one that does, since the code may give another. The check then shows it for every input, or says that it does not meet the contract.
+A function with no body is right only where some value meets all that is stated of it. Where the check finds none, it reports the function as `steps.undecided`. Read it first as a question about the design: whether its contract and rules can hold together at every input. Where they can, state a value that meets them by `via met_by { answer = min p ∈ prices by p }` under the function, over its parameters. The value may be the plainest one that does, since the code may give another. The check then shows it for every input, or says that it does not meet the contract.
 
 Answer every finding by changing the design.
 

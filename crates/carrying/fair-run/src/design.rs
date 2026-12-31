@@ -62,8 +62,6 @@ struct RunOf {
     read: Result<Checked, RunError>,
     /// The folder or node it checked alone, none where it checked the whole design.
     only: Option<NodePath>,
-    /// How many functions with no body no answer is shown for, where it checked the whole design.
-    unanswered: usize,
 }
 
 /// Why a revision's design check could not be joined: the project's part, or one stage's.
@@ -160,8 +158,7 @@ impl DesignCheck {
     }
 
     /// The one join: the project's own findings, each layer's of the design as a whole, each stage's, a stage whose reading does not read as that stage's finding, and the language's check of the design with them.
-    /// Beside it, how many functions with no body no answer is shown for, where the whole design is checked.
-    fn join(&self, at: ProjectAt<'_>) -> Result<(Checked, usize), Unjoined> {
+    fn join(&self, at: ProjectAt<'_>) -> Result<Checked, Unjoined> {
         let mut stated = at.findings()?;
         let revision = self.in_use.read(at);
         stated.extend(revision.design_findings());
@@ -179,28 +176,24 @@ impl DesignCheck {
         let design = revision.at().design();
         let Asking { limits, part } = self.asking;
         Ok(match (&self.only, part) {
-            (Some(path), _) => (design.check_on(path, stated), 0),
-            (None, Some(part)) => (design.check_part(stated, limits, part), 0),
-            (None, None) if limits.is_default() => {
-                let checked = design.check(stated);
-                (checked, design.ledger().unanswered().count())
-            }
-            (None, None) => (design.check_with_limits(stated, limits), 0),
+            (Some(path), _) => design.check_on(path, stated),
+            (None, Some(part)) => design.check_part(stated, limits, part),
+            (None, None) if limits.is_default() => design.check(stated),
+            (None, None) => design.check_with_limits(stated, limits),
         })
     }
 
     /// The run of the design check of what `at` reads, which holds why a design or a file the project reads did not read.
     fn ran(&self, at: Result<ProjectAt<'_>, ProjectError>) -> Result<DesignRun, RunError> {
-        let (read, unanswered) = match at.map_err(Unjoined::from).and_then(|at| self.join(at)) {
-            Ok((checked, unanswered)) => (Ok(checked), unanswered),
-            Err(error) if error.failure().of_the_files() => (Err(RunError::from(error)), 0),
+        let read = match at.map_err(Unjoined::from).and_then(|at| self.join(at)) {
+            Ok(checked) => Ok(checked),
+            Err(error) if error.failure().of_the_files() => Err(RunError::from(error)),
             Err(error) => return Err(RunError::from(error)),
         };
         Ok(DesignRun {
             of: Arc::new(RunOf {
                 read,
                 only: self.only.clone(),
-                unanswered,
             }),
             before: None,
         })
@@ -509,15 +502,6 @@ impl DesignRun {
         if stood > 0 {
             lines.push(format!(
                 "{stood} more errors and warnings were there before this work, so they fail nothing here."
-            ));
-        }
-        if scope.is_none() && self.of.unanswered > 0 {
-            let functions = match self.of.unanswered {
-                1 => "1 function".to_owned(),
-                count => format!("{count} functions"),
-            };
-            lines.push(format!(
-                "No answer is shown to meet all that is stated of {functions} with no body. That fails nothing. `fairbanks design audit` lists them."
             ));
         }
         concluded((call, on), lines, &counted, failed, found)
