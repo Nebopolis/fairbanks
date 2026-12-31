@@ -58,6 +58,8 @@ pub(crate) enum Laid {
         /// The layer it names.
         layer: LayerName,
     },
+    /// A unit or a part stands in two places of what the layer stated.
+    StatedTwice(crate::UnitKey),
 }
 
 /// An input that does not read as a form a layer reads it into is the input's fault.
@@ -113,6 +115,9 @@ fair_base::error!(LayerError(Laid): fair_lang::FindingCites {
         "the unit ", text(unit.as_str()), " waits on the layer ", cite(layer),
         ", which is not upstream of its own",
     ],
+    Laid::StatedTwice(key) => [
+        "the layer states ", text(key.as_str()), " in two places",
+    ],
 });
 
 /// The project's, the file's or the language's own answer, the files' for a malformed file, a process failure for a broken code index, and the tool's own rule for every layer contract fault.
@@ -136,7 +141,8 @@ impl fair_base::Fails for LayerError {
             | Laid::RunsDocsInvalid(_)
             | Laid::Unprinted(_)
             | Laid::Unwritable(_)
-            | Laid::Downstream { .. } => fair_base::Failure::BROKEN,
+            | Laid::Downstream { .. }
+            | Laid::StatedTwice(_) => fair_base::Failure::BROKEN,
         }
     }
 }
@@ -179,7 +185,8 @@ impl LayerError {
             | Laid::Unwritable(_)
             | Laid::Index(_)
             | Laid::Unanswered(_)
-            | Laid::Downstream { .. } => None,
+            | Laid::Downstream { .. }
+            | Laid::StatedTwice(_) => None,
         }
     }
 }

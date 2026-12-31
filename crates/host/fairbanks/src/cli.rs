@@ -126,6 +126,10 @@ pub(crate) enum Command {
         /// Per-start progress timeline point budget override for `design` (default 2048). Write it before NAME.
         #[arg(long)]
         timeline_limit: Option<NonZeroUsize>,
+        /// Ask one part of the goals of `design`, such as `1/4` for the first of four. The design
+        /// passes its check where each of the four passes. Write it before NAME.
+        #[arg(long, value_name = "NTH/COUNT")]
+        part: Option<fair_lang::CheckPart>,
         #[command(flatten)]
         outside: OutsideArgs,
         /// `design`, or the name of another check in the list `checks` gives.

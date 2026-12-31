@@ -522,11 +522,10 @@ fn a_check_of_one_place_finds_what_the_whole_one_does_there_and_decides_no_goal_
     ];
     let jobs = fair_host::Jobs::new(Arc::new(fair_agent::Fake::new()), &targets).unwrap();
     let jobs = jobs.deciding_by(counted);
-    let checked = |scope: &str| {
+    let asked = |scope: &str, asking: fair_run::Asking| {
         let call = fair_run::CheckCall::read("design", vec![scope.to_owned()]).unwrap();
-        let limits = fair_lang::ProverLimits::defaults();
         DECIDED.store(0, Ordering::Relaxed);
-        let result = jobs.check(dir.path(), call, limits, &mut |_| {}).unwrap();
+        let result = jobs.check(dir.path(), call, asking, &mut |_| {}).unwrap();
         let printed = Plainly(&result.excerpt()).to_string();
         let said: BTreeSet<String> = (printed.lines())
             .filter(|line| line.contains(".fair:") && !line.starts_with("scope "))
@@ -534,6 +533,7 @@ fn a_check_of_one_place_finds_what_the_whole_one_does_there_and_decides_no_goal_
             .collect();
         (said, DECIDED.load(Ordering::Relaxed))
     };
+    let checked = |scope: &str| asked(scope, fair_run::Asking::EVERY);
     // First a folder alone, then the checkout of a repository.
     for in_checkout in [false, true] {
         if in_checkout {
@@ -561,6 +561,20 @@ fn a_check_of_one_place_finds_what_the_whole_one_does_there_and_decides_no_goal_
             assert!(said.is_subset(&whole), "{scope}: {said:?} of {whole:?}");
             assert!(some < every, "{scope}: {some} of {every} goals");
         }
+        let (mut found, mut goals) = (BTreeSet::new(), 0);
+        for part in ["1/3", "2/3", "3/3"] {
+            let part = Some(part.parse().unwrap());
+            let (said, some) = asked(
+                ".",
+                fair_run::Asking {
+                    part,
+                    ..fair_run::Asking::EVERY
+                },
+            );
+            found.extend(said);
+            goals += some;
+        }
+        assert_eq!((found, goals), (whole, every));
     }
 }
 

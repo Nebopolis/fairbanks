@@ -108,8 +108,22 @@ fn run(command: Command, found: Found) → ExitCode
   | Command.lift { @what, @scip, @rustc, @inside, etc }, _ → `exit`(
     lift(what, inside ∨ scip ≠ none ∨ rustc ≠ none, found.design ≠ none, found.lifted)
   )
-  | Command.check { @name, @words, @work_limit, @timeline_limit, @outside, etc }, _ → exit_of_check(
-    checked_outside(name, words, prover_limits(work_limit, timeline_limit), outside, found.design)
+  | Command.check {
+    @name,
+    @words,
+    @work_limit,
+    @timeline_limit,
+    @part,
+    @outside,
+    etc
+  }, _ → exit_of_check(
+    checked_outside(
+      name,
+      words,
+      Asking { limits = prover_limits(work_limit, timeline_limit), part },
+      outside,
+      found.design
+    )
   )
   | Command.mcp { @check, etc }, _ when mcp(found.carried, check) = McpDoes.fail → 1
   | Command.serve { etc }, _ when found.served ≠ ServeState.finished → 1
@@ -120,13 +134,13 @@ fn run(command: Command, found: Found) → ExitCode
 fn checked_outside(
   name: text,
   words: list[text],
-  limits: ProverLimits,
+  asking: Asking,
   outside: OutsideArgs,
   design: DesignRead?
 ) → Result[CheckEnd, Error] = (
   match design
   | none → Result.err { error = Error.host }
-  | @read → run_check(name, words, limits, outside, read.outside, read.checks)
+  | @read → run_check(name, words, asking, outside, read.outside, read.checks)
 )
 
 fn `exit`(ended: Result[bool, Error]) → ExitCode

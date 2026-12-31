@@ -51,7 +51,7 @@ pub record CheckAt {
   in_project_below: bool,
   asks_design: bool,
   design_here: bool,
-  default_limits: bool,
+  default_asking: bool,
   host_answers: bool,
   design_branch: bool
 }
@@ -64,7 +64,7 @@ pub fn check_place(at: CheckAt) → CheckPlace ∪ CheckRefused = (
   | (true, true, false, _) → CheckRefused.nested_project
   | (true, false, true, false) → CheckRefused.no_design
   | (true, false, _, _) → (
-    match (at.default_limits ∧ at.host_answers, at.asks_design ∧ ¬ at.design_branch)
+    match (at.default_asking ∧ at.host_answers, at.asks_design ∧ ¬ at.design_branch)
     | (true, _) → CheckPlace.host_queue
     | (false, true) → CheckPlace.in_place
     | (false, false) → CheckPlace.check_checkout
@@ -73,12 +73,12 @@ pub fn check_place(at: CheckAt) → CheckPlace ∪ CheckRefused = (
   rule r_a_declared_check_runs_on_a_snapshot must when ¬ at.asks_design ∧ result ∈ CheckPlace then (
     result ∈ { CheckPlace.host_queue, CheckPlace.check_checkout }
   )
-  rule r_a_limit_of_ones_own_is_never_dropped must when ¬ at.default_limits then (
+  rule r_a_limit_of_ones_own_is_never_dropped must when ¬ at.default_asking then (
     result ≠ CheckPlace.host_queue
   )
   rule r_a_running_host_takes_what_it_can must when (
     result ∈ { CheckPlace.in_place, CheckPlace.check_checkout } ∧ at.in_repository
-  ) then ¬ (at.default_limits ∧ at.host_answers)
+  ) then ¬ (at.default_asking ∧ at.host_answers)
   rule r_a_job_with_its_own_design_branch_is_checked_with_it must when (
     at.in_repository ∧ at.design_branch
   ) then result ≠ CheckPlace.in_place

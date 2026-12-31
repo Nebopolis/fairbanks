@@ -6,7 +6,7 @@ use fair_base::{
     BySeverity, CheckEnd, CitedText, DeclaredCode, Digest, Fails as _, Failure, NoVerdict,
     NodePath, OwnWords as _, RepoPath, Word as _,
 };
-use fair_lang::{Checked, Finding, FindingCites, FindingWords, LayerName, ProverLimits};
+use fair_lang::{CheckPart, Checked, Finding, FindingCites, FindingWords, LayerName, ProverLimits};
 use fair_layer::engine::{InUse, StageKey};
 use fair_layer::{GapClass, LayerError};
 use fair_project::{ProjectAt, ProjectError, Repository};
@@ -20,9 +20,32 @@ use crate::{CheckCall, CheckOn, CheckResult, RunError};
 #[derive(Clone)]
 pub struct DesignCheck {
     in_use: Arc<InUse>,
-    limits: ProverLimits,
+    asking: Asking,
     /// The folder or node its one asker asks about, none where others may hear its run.
     only: Option<NodePath>,
+}
+
+/// How a design check asks its goals.
+#[derive(Clone, Copy, Debug)]
+pub struct Asking {
+    /// What the prover may spend on each.
+    pub limits: ProverLimits,
+    /// The part of them it asks, none where it asks them all.
+    pub part: Option<CheckPart>,
+}
+
+impl Asking {
+    /// Every goal, within the default limits.
+    pub const EVERY: Asking = Asking {
+        limits: ProverLimits::defaults(),
+        part: None,
+    };
+
+    /// Whether it asks every goal within the default limits, as a check with no options does.
+    #[must_use]
+    pub fn is_default(self) -> bool {
+        todo!()
+    }
 }
 
 /// One run of the whole design check of a tree or a folder: its findings whole, or why its design did not read by the tree's fault. Its result, whole or narrowed to a scope, holds the verdict of the checks' one rule. Copies share the run.
@@ -69,9 +92,9 @@ impl DesignCheck {
         todo!()
     }
 
-    /// Returns a copy of this design check with custom prover limits.
+    /// Returns a copy of this design check that asks its goals as `asking` says.
     #[must_use]
-    pub fn with_limits(&self, limits: ProverLimits) -> DesignCheck {
+    pub fn asking(&self, asking: Asking) -> DesignCheck {
         todo!()
     }
 

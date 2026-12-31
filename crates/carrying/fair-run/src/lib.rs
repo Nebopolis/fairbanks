@@ -48,7 +48,7 @@ pub use call::{CallUnread, CheckCall, CheckId};
 pub use check::Excerpt;
 pub use check::{CheckResult, Failing, what_happened};
 pub use checks::{Checks, SlotOutput, Standstill};
-pub use design::{DesignCheck, DesignRun, gap_lines};
+pub use design::{Asking, DesignCheck, DesignRun, gap_lines};
 pub use error::RunError;
 pub use hear::{Hear, RunNumber};
 pub use on::{
