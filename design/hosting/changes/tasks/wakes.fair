@@ -272,8 +272,15 @@ fn on_stages(units: set[LayerUnit], stages: set[StageKey]) → set[LayerUnit] = 
   each u ∈ units where u.stage ∈ stages · u
 )
 
-fn born_units(p: Plan, now: map[LayerUnit, WorkUnit]) → set[LayerUnit] = (
+fn appeared_units(p: Plan, now: map[LayerUnit, WorkUnit]) → set[LayerUnit] = (
   each u ∈ sets.keys(now) where u ∉ sets.keys(p.units) ∧ u ∉ p.held · u
+)
+fn units_on_tiles(p: Plan) → set[LayerUnit] = sets.union_all(each tile ∈ p.tiles · tile_units(tile))
+fn born_units(p: Plan, now: map[LayerUnit, WorkUnit]) → set[LayerUnit] = (
+  appeared_units(p, now) ∖ units_on_tiles(p)
+)
+fn returned_units(p: Plan, now: map[LayerUnit, WorkUnit]) → set[LayerUnit] = (
+  appeared_units(p, now) ∩ units_on_tiles(p)
 )
 
 fn owing_units(
@@ -364,6 +371,9 @@ rule r_a_result_wakes_only_what_reads_otherwise_and_nobody_holds must then (
   ∧ moved_units(Plan { ...small, held = { a_unit } }, a_moved) = {}
   ∧ born_units(small, a_moved) = { n_unit }
   ∧ born_units(Plan { ...small, held = { n_unit } }, a_moved) = {}
+  ∧ returned_units(small, a_moved) = {}
+  ∧ born_units(taken_out, a_moved) = { n_unit }
+  ∧ returned_units(taken_out, a_moved) = { a_unit }
   ∧ (
     owing_units(
       Plan { ...small, held = { a_unit }, behind = { n_unit } },
@@ -374,6 +384,7 @@ rule r_a_result_wakes_only_what_reads_otherwise_and_nobody_holds must then (
     = { c_unit }
   )
 )
+const taken_out: Plan = Plan { ...small, units = { b_unit: writing({ file("src/b.rs") }) } }
 const a_unit: LayerUnit = unit_of(code_stage, "a")
 const b_unit: LayerUnit = unit_of(code_stage, "b")
 const c_unit: LayerUnit = unit_of(code_stage, "c")

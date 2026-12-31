@@ -368,7 +368,8 @@ pub opaque record Plan {
     rule add_input_change_wakes_wakes_what_reads_otherwise must then (
       wakes_after(
         result.wakes,
-        on_tiles(self, moved_units(self, now), none) ∖ queued_behind(tasks, after),
+        on_tiles(self, returned_units(self, now), none)
+        ∪ (on_tiles(self, moved_units(self, now), none) ∖ queued_behind(tasks, after)),
         TaskWhy.inputs_changed,
         after
       )
@@ -379,7 +380,8 @@ pub opaque record Plan {
     via met_by {
       answer = Growth {
         wakes = one_for_each(
-          on_tiles(self, moved_units(self, now), none) ∖ queued_behind(tasks, after),
+          on_tiles(self, returned_units(self, now), none)
+          ∪ (on_tiles(self, moved_units(self, now), none) ∖ queued_behind(tasks, after)),
           TaskWhy.inputs_changed,
           after
         ),
@@ -403,7 +405,7 @@ pub opaque record Plan {
       self,
       Growth { ...result, rereads = {} },
       on_stages(born_units(self, now), changed),
-      on_stages(gained ∖ self.held, changed),
+      on_stages(returned_units(self, now) ∪ (gained ∖ self.held), changed),
       on_stages(owing_units(self, owing, gained, tasked), changed),
       why,
       after
@@ -417,7 +419,7 @@ pub opaque record Plan {
         ...rereads_asked(
           self,
           on_stages(born_units(self, now), changed),
-          on_stages(gained ∖ self.held, changed),
+          on_stages(returned_units(self, now) ∪ (gained ∖ self.held), changed),
           on_stages(owing_units(self, owing, gained, tasked), changed),
           why,
           after
