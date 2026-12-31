@@ -1,0 +1,46 @@
+name: Kept build
+description: Restores what was last compiled with these dependencies, so that cargo compiles only what changed since.
+inputs:
+  name:
+    description: The build to restore. Jobs that run the same cargo commands share a name.
+    required: true
+  also:
+    description: Another folder that belongs to the build.
+    default: ""
+outputs:
+  key:
+    description: The key to keep this build under.
+    value: ${{ steps.key.outputs.key }}
+  path:
+    description: The folders of a kept build.
+    value: ${{ steps.key.outputs.path }}
+  is-new:
+    description: Whether no build with these dependencies is kept yet.
+    value: ${{ steps.restore.outputs.cache-hit != 'true' }}
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+        ALSO: ${{ inputs.also }}
+        MANIFESTS: ${{ hashFiles('Cargo.lock', 'Cargo.toml') }}
+      run: |
+        toolchain="build-$NAME-$(rustc -vV | sha256sum | cut -c 1-12)-"
+        {
+          echo "toolchain=$toolchain"
+          echo "key=$toolchain${MANIFESTS:0:12}"
+          echo "path<<END"
+          printf '%s\n' target ~/.cargo/registry/index ~/.cargo/registry/cache ~/.cargo/git/db ${ALSO:+"$ALSO"}
+          echo "END"
+        } >> "$GITHUB_OUTPUT"
+    # Main starts afresh when the dependencies change, so that what they leave behind does not pile up.
+    - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      id: restore
+      with:
+        path: ${{ steps.key.outputs.path }}
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ github.event_name == 'pull_request' && steps.key.outputs.toolchain || '' }}
+    - shell: bash
+      run: ${{ github.action_path }}/date-files.sh
