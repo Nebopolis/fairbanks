@@ -78,7 +78,7 @@ jobs:
           done
           exit $failed
       - name: Keep the build
-        if: steps.build.outputs.is-new == 'true'
+        if: github.ref == 'refs/heads/main' && steps.build.outputs.is-new == 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ steps.build.outputs.path }}
@@ -102,7 +102,7 @@ jobs:
       - name: Compile the tests
         run: cargo nextest run --workspace --no-run
       - name: Keep the build
-        if: steps.build.outputs.is-new == 'true' && strategy.job-index == 0
+        if: github.ref == 'refs/heads/main' && steps.build.outputs.is-new == 'true' && strategy.job-index == 0
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ steps.build.outputs.path }}
@@ -144,7 +144,7 @@ jobs:
       - name: Build the program without the test features
         run: cargo build -p fairbanks
       - name: Keep the build
-        if: steps.build.outputs.is-new == 'true'
+        if: github.ref == 'refs/heads/main' && steps.build.outputs.is-new == 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ steps.build.outputs.path }}
