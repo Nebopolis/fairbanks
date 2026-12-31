@@ -23,15 +23,45 @@ jobs:
   # Merging needs `check`. GitHub counts a skipped check as passed, so this job always runs.
   check:
     if: always()
-    needs: [lints, docs, tests, design]
+    needs: [tested, lints, docs, tests, design]
     runs-on: ubuntu-latest
     steps:
-      - name: Every job passed
+      - name: Every job passed, or was skipped for files that CI has tested
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: jq -e 'all(.[]; .result == "success")' <<< "$NEEDS"
+        run: |
+          jq -e '(if .tested.outputs.already == "true" then "skipped" else "success" end) as $right
+            | del(.tested) | all(.[]; .result == $right)' <<< "$NEEDS"
+
+  # The landing queue merges main into a batch it tested, with no file changed. The jobs then have nothing new to test.
+  tested:
+    if: startsWith(github.head_ref, 'headhouse/batch-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      already: ${{ steps.compare.outputs.already }}
+    steps:
+      - id: compare
+        name: Compare the files with those of the commit before
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          ask() { gh api "repos/$GITHUB_REPOSITORY/$1" --jq "$2"; }
+          before=$(ask "git/commits/$HEAD" '.parents[0].sha')
+          files=$(ask "git/commits/$GITHUB_SHA" .tree.sha)
+          files_before=$(ask "git/commits/$before" .tree.sha)
+          passed=$(ask "actions/workflows/ci.yml/runs?head_sha=$before&status=success" .total_count)
+          echo "files $files, before $files_before, runs that passed before: $passed"
+          if [ "$files" = "$files_before" ] && [ "$passed" -gt 0 ]; then
+            echo already=true >> "$GITHUB_OUTPUT"
+          fi
 
   lints:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.already != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -52,6 +82,8 @@ jobs:
   # A host checks the docs of each crate by itself, and starts work on a crate whose docs fail.
   # The jobs of `docs` and of `tests` each take one slice of the work. The number of slices is the number of jobs, so a job more or less leaves nothing out.
   docs:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.already != 'true' }}
     strategy:
       matrix:
         slice: [1, 2]
@@ -85,6 +117,8 @@ jobs:
           key: ${{ steps.build.outputs.key }}
 
   tests:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.already != 'true' }}
     strategy:
       matrix:
         slice: [1, 2]
@@ -133,6 +167,8 @@ jobs:
           echo "::warning title=A recorded settle departs from hosting.changes.settle_moves::${departs#*: }. The log lists each way."
 
   design:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.already != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -160,6 +196,8 @@ jobs:
           rm -rf "$tmp"
 
   facts-driver:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.already != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
