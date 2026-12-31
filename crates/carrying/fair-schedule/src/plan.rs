@@ -953,7 +953,7 @@ impl SavedPlan {
     /// The plan as it ran: these tiles, with each stage resolved against the layers in use, each stage's work (a pass batch's stage's among them), the parts the change asks to carry, the quiet units, the units no task may take and what each unit of `tasks` gives and needs read again from `ask`.
     ///
     /// # Errors
-    /// A layer fails.
+    /// A layer fails, or two saved tiles that differ have one key.
     pub fn restore(self, ask: &PlanAsk<'_>, tasks: &impl PlanTasks) -> Result<Plan, ScheduleError> {
         let mut works = Works::of(ask.at, &|layer| layer.runs() == Runs::Planned)?;
         if let Some(was) = ask.was {
@@ -972,6 +972,7 @@ impl SavedPlan {
                 tiles.push(tile);
             }
         }
+        keys_free(|_| None, &tiles)?;
         let (tiles_by_key, tile_index) = build_tile_indices(&tiles);
         let mut plan = Plan {
             works: Arc::new(works),
@@ -3195,9 +3196,12 @@ impl Plan {
         gave
     }
 
-    /// Adds `tile`, whose key [`keys_free`] found free in this plan, counted by `clock`: the one way a tile joins a plan that stands. Gives its key.
+    /// Adds `tile`, whose key [`keys_free`] found free in this plan, counted by `clock`, unless the plan holds it already: the one way a tile joins a plan that stands. Gives its key.
     fn add_tile(&mut self, tile: PlanTile, clock: &mut Clock) -> TileKey {
         let key = tile.key().clone();
+        if self.tiles_by_key.contains_key(&key) {
+            return key;
+        }
         Arc::make_mut(&mut self.tiles_by_key).insert(key.clone(), self.tiles.tiles.len());
         let tile_index = Arc::make_mut(&mut self.tile_index);
         for unit in tile.units() {
@@ -4017,7 +4021,7 @@ mod tests {
     use std::time::Duration;
 
     use fair_base::{InDeliverable, Name, PartKey, RepoDir, RepoEntry, RepoPath};
-    use fair_form::Whole;
+    use fair_form::{Format as _, Json, Whole};
     use fair_lang::{
         CodeFolder, Covering, DeliverableOf, FieldType, KindDecl, KindField, KindName, LayerName,
     };
@@ -4031,7 +4035,7 @@ mod tests {
     use fair_ties::TiesEdit;
 
     use super::{
-        ConsolidatorCluster, Grows, NewTasks, Plan, PlanAsk, PlanTasks, PlanTasksMut,
+        ConsolidatorCluster, Grows, NewTasks, Plan, PlanAsk, PlanTasks, PlanTasksMut, SavedPlan,
         ScheduleError, ScheduleFault, TaskId, TaskSlot, Wake,
     };
     use fair_layer::TaskWhy;
@@ -4415,42 +4419,7 @@ mod tests {
             let scratch = Scratch::new().unwrap();
             let layers = Layers::new(&[Box::new(target)], &[]).unwrap();
             let folder = Self::folder(&scratch, files, &layers);
-            let (plan, tasks) = {
-                let project_at = folder.at().unwrap();
-                let revision = layers.in_use().read(project_at);
-                let works = Works::of(&revision, &|layer| {
-                    layer.runs() == fair_layer::Runs::Planned
-                })
-                .unwrap();
-                let record = CarryRecord::default();
-                let force = BTreeSet::new();
-                let edited = Edited::default();
-                let blocked = BTreeSet::new();
-                let carried_back = BTreeSet::new();
-                let rows = TiesEdit::new();
-                let waits = BTreeSet::new();
-                let ask = PlanAsk {
-                    layers: &layers,
-                    at: &revision,
-                    changes: &[],
-                    record: &record,
-                    settled: &[],
-                    force: &force,
-                    only: None,
-                    edited: &edited,
-                    blocked: &blocked,
-                    scope: None,
-                    carried_back: &carried_back,
-                    rows: &rows,
-                    was: None,
-                    behind: None,
-                    quiet_behind: false,
-                    upstream: false,
-                    reworks: &[],
-                    waits: &waits,
-                };
-                Plan::of(&ask, works)?
-            };
+            let (plan, tasks) = Self::asked(&layers, &folder, |ask, works| Plan::of(ask, works))?;
             Ok(Self {
                 scratch,
                 layers,
@@ -4458,6 +4427,48 @@ mod tests {
                 plan,
                 tasks,
             })
+        }
+
+        /// What `answer` gives for a plan asked over `folder`, whose record is empty, and its works.
+        fn asked<T>(
+            layers: &Layers,
+            folder: &Folder,
+            answer: impl FnOnce(&PlanAsk<'_>, Works) -> T,
+        ) -> T {
+            let project_at = folder.at().unwrap();
+            let revision = layers.in_use().read(project_at);
+            let works = Works::of(&revision, &|layer| {
+                layer.runs() == fair_layer::Runs::Planned
+            })
+            .unwrap();
+            let record = CarryRecord::default();
+            let force = BTreeSet::new();
+            let edited = Edited::default();
+            let blocked = BTreeSet::new();
+            let carried_back = BTreeSet::new();
+            let rows = TiesEdit::new();
+            let waits = BTreeSet::new();
+            let ask = PlanAsk {
+                layers,
+                at: &revision,
+                changes: &[],
+                record: &record,
+                settled: &[],
+                force: &force,
+                only: None,
+                edited: &edited,
+                blocked: &blocked,
+                scope: None,
+                carried_back: &carried_back,
+                rows: &rows,
+                was: None,
+                behind: None,
+                quiet_behind: false,
+                upstream: false,
+                reworks: &[],
+                waits: &waits,
+            };
+            answer(&ask, works)
         }
 
         /// Grows the plan by what `files`, the result of the task `after`, change of the works.
@@ -4647,7 +4658,32 @@ mod tests {
         let (refused, after) = added("c268851");
         assert!(refused.is_err());
         assert_eq!(after, stand);
-        assert_eq!(added("c108781").0.unwrap(), 2, "an equal tile is taken");
+        let (again, after) = added("c108781");
+        assert_eq!(again.unwrap(), 2, "an equal tile is taken");
+        assert_eq!(after, (stand.0, stand.1 + 2), "and held once");
+    }
+
+    #[test]
+    fn a_saved_plan_with_one_key_on_two_tiles_is_refused() {
+        let fixture = PlanFixture::build(TWO_PKG_FILES, false);
+        let [first, second, ..] = fixture.plan.tiles() else {
+            panic!("a tile for each unit: {:?}", fixture.plan.tiles());
+        };
+        let mut saved = Vec::new();
+        (Json(fixture.plan.saved()).write_line(&mut saved)).unwrap();
+        let saved = String::from_utf8(saved).unwrap();
+        let restored = |text: &str| {
+            let Json(saved) = Json::<SavedPlan>::read_bytes(text.as_bytes()).unwrap();
+            PlanFixture::asked(&fixture.layers, &fixture.folder, |ask, _| {
+                saved.restore(ask, &fixture.tasks).map(|_| ())
+            })
+        };
+        restored(&saved).unwrap();
+        let taken = saved.replace(&second.key().to_string(), &first.key().to_string());
+        assert!(matches!(
+            restored(&taken),
+            Err(ScheduleError(ScheduleFault::KeyTaken(_)))
+        ));
     }
 
     #[test]
