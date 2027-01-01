@@ -199,7 +199,7 @@ effect open_fence(
   n: int,
   at: int
 ) writes FenceScan.mark, FenceScan.len, FenceScan.opened_at
-  rule r_a_fence_keeps_where_it_opened must then mark' = m ∧ len' = n ∧ opened_at' = at
+  rule r_a_fence_keeps_where_it_opened must then mark' := m ∧ len' := n ∧ opened_at' := at
 
 section page_hygiene
 

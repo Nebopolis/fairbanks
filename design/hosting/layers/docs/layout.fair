@@ -44,6 +44,19 @@ record DocLayout {
   ∧ distinct(each p ∈ pages · p.unit_key)
   ∧ (∀ p ∈ pages · distinct(each s ∈ p.sections · s.unit_key))
 )
+  via met_by {
+    answer = DocLayout {
+      target = DocTarget {
+        key = "00000000",
+        output = DocOutput.file { path = RepoPath { steps = "README.md" } },
+        config = DocConfig {}
+      },
+      items = [],
+      catalog = DocCatalog { pages = [] },
+      pages = [],
+      refusal = none
+    }
+  }
   op rows(self) → set[PageTie] = union_all(
     each p ∈ self.pages
     · union_all(
