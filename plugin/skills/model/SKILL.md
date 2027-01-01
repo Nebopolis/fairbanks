@@ -43,7 +43,7 @@ The agents named below, such as `fairbanks:expert`, are files in `../../agents`,
 
 The model is where the thinking happens, so it comes before the answer. Start it from the question alone, before you read any code: who takes part, what each knows, what passes between them, and what the one who was let down counted on. Guess what you do not know. Then make the trouble happen in the model.
 
-Leave reading the code to somebody else. The `fairbanks:expert` agent reads it for you, and you keep your mind on the model. Start it as soon as the first version of the model stands, with the problem, the path of the model and your guesses. Go on with the model while it reads. Continue the same agent each time, so that it keeps what it knows, and send it all the guesses of the moment in one message. When nothing is left to do until it answers, end your turn: its answer wakes you, and no reminder is needed. Name each as a move or a field: this part, on this event, does this.
+Leave reading the code to somebody else. The `fairbanks:expert` agent reads it for you, and you keep your mind on the model. Start it as soon as the first version of the model stands, with the problem, the path of the model and your guesses. Go on with the model while it reads. Continue the same agent each time, so that it keeps what it knows, and send it all the guesses of the moment in one message. When nothing is left to do until it answers, end your turn: its answer wakes you, and no reminder is needed. Where another agent started you, the end of your turn hands your work back, so wait with short sleeps instead. Name each as a move or a field: this part, on this event, does this.
 
 It answers with the lines that decide the guess and with every place in the code that changes the same thing. Go through that list each time. Each place is a move of the model. Where the model has none, add it, and ask what breaks. A place you leave out needs a reason you can say.
 
@@ -165,8 +165,8 @@ What you have then is a plan: each move that changes, the lines that the expert 
 A passing check says that the model does not contradict itself. It does not say that the model is any good. Do these three before you settle a change with it, and again after you change it:
 
 1. `scripts/model-check DIR REPOSITORY`, in this skill's folder, where `DIR/design` holds the model: names that explain, tables that only give back an answer, rules that keep quiet when they break, parts that learn a thing at the moment someone else sends it, moves that decide on what only another part knows, parts that take one thing in, or stop waiting for it, on two events, promises that read what a part knows after the step, promises with the code's own exceptions in them, and whatever the prover still finds. When it fails, neither the model nor the change is settled.
-2. `fairbanks design poke DIR/design` makes each small change in turn and lists those that no rule or type notices. Name a node after it to ask about that node alone. Each is one of two things. Either somebody counts on that move and the model does not say so, and you add the rule. Or nobody does, and the line goes. Very often the missing rule is the other side of the one you have: you said who must be left alone, and not who must be caught.
-3. **Have it questioned.** Give the `fairbanks:questioner` agent the question you started from and the path of the model, and nothing else. It asks what the model cannot answer. Put each of its questions to the model. Where the model has no answer, it is missing a part, a hand-over or a field: add it.
+2. Once the check passes, `fairbanks design poke DIR/design` makes each small change in turn and lists those that no rule or type notices. Name a node after it to ask about that node alone. Each is one of two things. Either somebody counts on that move and the model does not say so, and you add the rule. Or nobody does, and the line goes. Very often the missing rule is the other side of the one you have: you said who must be left alone, and not who must be caught.
+3. **Have it questioned.** Give the `fairbanks:questioner` agent the question you started from and the path of the model, and nothing else. It asks what the model cannot answer. Put each of its questions to the model. Where the model has no answer, it is missing a part, a hand-over or a field: add it. A questioner always has one more question. Stop when the answers of a round change no move and no promise.
 
 The model you settle the change with is seldom the one you had questioned first. Once you have read the code and the change holds, have that model questioned by a new `fairbanks:questioner`, and only then give it to the design. Tell it in one line each which parts of the code take over from which, so that it can see which of them the model leaves out.
 
@@ -191,7 +191,7 @@ A fairbanks host has workers of its own question a design, change it for what th
 5. **Ask for the work.** Call `run` with `job` and one of these in `layers`:
    - `critique`: two workers question the design and change nothing. What they find stays open.
    - `build_on`: a worker changes the design for what is open, and new workers question what came of it. It ends when they find nothing, or after two changes.
-6. **See what came of it.** A round takes some minutes, so do something else in between. `status` says where the host stands: nothing runs any more when it is `settled` or `owing`. Each round is a commit, and `show` with the id `rows` gives what is open. Read each change as you would read a colleague's. Where it is wrong, correct the design and commit: the host goes on from your commit.
+6. **See what came of it.** A round takes some minutes. Where headhouse runs the host, end your turn after `run`: it sends your session a message once the host has nothing more to do without you. An agent that another one started gets no such message, and asks `status` from time to time. `status` says where the host stands: nothing runs any more when it is `settled` or `owing`. Each round is a commit, and `show` with the id `rows` gives what is open. Read each change as you would read a colleague's. Where it is wrong, correct the design and commit: the host goes on from your commit.
 7. **Settle the choices it leaves.** A finding of kind `major` is a choice that the workers left to you, and a question of the host is for you too, with `answer`. Take the answer from what you were asked to do, the sources and what the one who was let down counts on. When two answers fit equally well, take the one that is easiest to change later. Write it into the design where the hole `?` is, and commit. The host then offers to close the finding, with `decide`, which takes your reason. Ask for `build_on` again when the answer changes much. Leave a choice open only when a person kept it for themselves, or when it cannot be undone once it is built.
 8. **End it** with `finish`. The commits stay on the branch. Say in your report what you chose and why, so that somebody who sees it differently can say so.
 
@@ -216,7 +216,7 @@ The next one who has a question here starts from the design, so what the model t
 1. **Take each promise of the model** and find what the design says of it. Where a rule says it already, nothing is to be done. A design that says a thing twice has to be changed twice.
 2. **State what is missing where it belongs:** in the folder that owns the parts, on the function or machine that is there, under names that a reader of the code knows. Add a machine only where the design has none for what the model showed over several steps.
 3. **Correct what your change makes untrue.** The rules and moves of the design say what should hold from now on, also where the code does not do it yet.
-4. **Tie each node** to the code it is about with `fairbanks design tie`, where that code exists. Confirm by name each node that you compared with its code and that says what it does.
+4. **Tie each node** to the code it is about with `fairbanks design tie`, where that code exists. Confirm by name each node that you compared with its code and that says what it does. Leave a node unconfirmed where the code has to change first: `fairbanks design stale` lists it until then, so the next reader sees that the design is ahead of the code there.
 5. **Check it** with `fairbanks check design`, and run `fairbanks design poke design --changed`: each line it lists needs a rule, or goes.
 6. **Commit it** on a branch of its own. Your part ends here. The repository's own fairbanks host carries the design to the code, with the tests, and lands it: see the `work-subagents` skill. Each way to the trouble that the model found is a rule by now, so its test follows from the design. Where the design says `ties_only` of that code, no host writes it: your report then lists the plan, each move that changes with its lines, for whoever does.
 7. **Say what changed.** Name in your report what the design says now that it did not say before, and where the code does not do it yet. Remove the scratch space when the design has all it taught. Keep one that speaks of several codebases when others will ask it again.
@@ -231,7 +231,7 @@ A model holds the promises you thought of. A promise that is wrong, or that nobo
 
 A design can check clean and still say little. Its rules repeat the lines they read, and only somebody who knows the code can follow it. Rework one folder at a time, on a branch that no host works on. The code stays as it is.
 
-Count the folder's lines and rules before you change anything, and run `fairbanks design poke design FOLDER`, which lists the small changes that no rule notices. Keep both: they are what you compare with at the end. A rework makes a folder smaller. Readers name what is missing, so a rework that only answers them makes it grow. When your text is not clearly shorter than the old one, you are editing the old one.
+Count the folder's lines and rules before you change anything, and run `fairbanks design poke design FOLDER`, which lists the small changes that no rule notices. Keep both: they are what you compare with at the end. A rework makes a folder smaller. Readers name what is missing, so a rework that only answers them makes it grow. When your text is not clearly shorter than the old one, you are editing the old one, or the old one said nothing of a whole part of the thing.
 
 Write new files. Take the old ones as a list of facts, and go through that list when the new text stands: each fact is in it, follows from it, or is dropped for a reason. Give a folder that already reads well to the readers below first, and change only what they find.
 
@@ -262,12 +262,12 @@ Check each finding yourself before you act on it. Then it goes one of four ways,
 
 - The design is wrong or lets something wrong through: change it.
 - The code is wrong: show it with a test you throw away, and file it. Do not make the design fit.
-- The code made a choice that nobody stated: tell the owner.
+- The code made a choice that nobody stated: settle what it should be, state that, and name it in your report.
 - It stays as it is, with the reason.
 
-The comparer matters most after a rewrite. A shorter text that checks clean can still say what the code does not do, and nothing else notices.
+The comparer matters most after a rewrite. A shorter text that checks clean can still say what the code does not do, and nothing else notices. Where the design says on purpose what the code does not do yet, give the comparer those statements, so that it looks for the others.
 
-Findings that repeat have one cause. Look for that. Run `fairbanks design poke design FOLDER` after the round, and give the next round to new readers. An unnoticed change of a definition is no fault by itself: where the design makes a choice, such as a limit or a word in a file, only the code can contradict it, and its tie and its test hold it. Look at the unnoticed changes in what an algorithm decides. The folder is finished when a round finds no false statement and lets no wrong program in, and what is left is a choice you can give a reason for.
+Findings that repeat have one cause. Look for that. Run `fairbanks design poke design FOLDER` after the round, and give the next round to new readers. An unnoticed change of a definition is no fault by itself: where the design makes a choice, such as a limit or a word in a file, only the code can contradict it, and its tie and its test hold it. Look at the unnoticed changes in what an algorithm decides. The folder is finished when a round finds no false statement but those you mean the code to meet, and lets no wrong program in, and what is left is a choice you can give a reason for.
 
 A folder that has been through this stays so when each later edit answers for itself. Before an edit of a design lands, run `fairbanks design poke design --changed`. It tries only what the edit can have left unnoticed since your branch forked, and lists what went noticed before. For each line it lists, add the rule that is missing, or say why nobody counts on it.
 
@@ -439,7 +439,7 @@ via deliver.code { path = "..", ties_only = true }
 fairbanks design tie design desk.fee_per_day jobs:src/fees.rs FEE_PER_DAY --role carries
 fairbanks design ties design desk.fee_per_day         # a node's rows
 fairbanks design code_ties design jobs:src/fees.rs    # the nodes tied to a file
-fairbanks design untie design desk.fee_per_day jobs:src/fees.rs FEE_PER_DAY
+fairbanks design untie design desk.fee_per_day jobs:src/fees.rs FEE_PER_DAY   # by its id, where the node is gone
 fairbanks design stale design                         # nodes whose text or code changed since they were compared
 fairbanks design confirm design desk.fee_per_day      # you looked, and it still holds
 ```
@@ -473,6 +473,9 @@ flow driver → meter { bay_event.coin, bay_event.timeout, bay_event.leave }
 - An effect's rules apply where a step calls it (`do`). Its `when` narrows the rule.
 - Without the flow from an outside component, each transition is `composition.unreached`.
 - A `var` may not share its record's name.
+- An event is no bool, so `¬ event.leave` is refused. Name the others: `must when bay_event.coin ∨ bay_event.timeout then ...`.
+- A rule on an op, `must when Desk.Return`, is not asked of a step that refuses the op. Promise what must not be refused on the function that the guard calls.
+- A state that nothing leaves is `terminal`. `via rests` is for one that may stay though something can still leave it.
 - Drop `do take_coin` from the first transition and the check answers:
 
 ```
@@ -501,12 +504,14 @@ Spell a clashing name between backticks everywhere you use it: ``const `before`:
 | `parse.syntax` "the line ends before it reads whole" (then often "where `given` or `via` reads" on the next line) | a line broken with no open bracket | see below |
 | `parse.syntax` "where `}` reads" at `\|` | `{ a \| b }` | a set takes commas: `{ a, b }` |
 | `parse.syntax` "a line with case lines under it ends here" | `=` before `\|` case lines, or `= match x` with cases below | `fn f(x: k) → int` then cases; or `(match x` … `)` |
-| `parse.syntax` at `∀`, `∃` | binder after `∧`, `⇒`, `¬` or a case `→` | parenthesize: `p ⇒ (∀ x ∈ S · q)`, `¬ (∃ ...)` |
+| `parse.syntax` at `∀`, `∃` | binder after `∧`, `⇒`, `¬`, `when` or a case `→` | parenthesize: `p ⇒ (∀ x ∈ S · q)`, `¬ (∃ ...)` |
 | `parse.syntax` at `match` | `match` as a case value | `→ (match a \| up → 1 \| down → 2)` |
 | `parse.syntax` "these two operators do not mix" | `∧` and `∨` in one row | parenthesize |
 | `types.arity` "a case matches 2 values here, and this one has 1 patterns" | one pattern for two parameters | `\| _, _ when ...` |
 | `types.recursion` | recursion on `n - 1` or `drop(xs, 1)` | recurse on a part taken by a pattern or field: `[@h, ...@t]` then `f(t)`; `link { @next }` then `f(next)`; `sum t ∈ s.inner · f(t)`. For int ranges use `sum`, `count` or `each` over `0 .. n` |
 | `types.mismatch` "this is a ratio" | `/` where int is asked | `floor`, `round` or `ceil` from `std.num` |
+| `types.mismatch` "a bool is asked here" in a `when` | `¬` before an event | name the other events, joined with `∨` |
+| `parse.syntax` "a unit that is a keyword's word" | `15min`, since `min` is a keyword | `900s` |
 | `types.template` | `{` or `${x}` in a text | write `{{` and `}}`; a lone `$` is fine |
 | `matches.uncovered` / `matches.shadowed` | a value with no case / a case nothing reaches | add or remove the case |
 | `shapes.prose_comment` | any `#` line or tail except the header | delete it |
