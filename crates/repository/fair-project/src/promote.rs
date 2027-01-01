@@ -68,6 +68,10 @@ impl fmt::Display for Promoted {
         }
         writeln!(f, "{}", self.diff.trim_end())?;
         writeln!(f, "{}", self.said)?;
+        writeln!(
+            f,
+            "these findings are the design's; `check design` there also checks its ties and its code"
+        )?;
         for tie in &self.ties {
             writeln!(f, "brings tie {tie}")?;
         }

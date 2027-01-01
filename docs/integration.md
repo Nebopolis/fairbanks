@@ -264,6 +264,14 @@ The host commits on that branch. It keeps refs under `refs/fair/jobs/` and its s
 
 A host never works on a default branch. These count as default: the branch `origin/HEAD` names, git's `init.defaultBranch`, `main` and `master`. A host started on one of them switches the checkout to `fair/scratch`, or to the `scratch_branch` in your [project settings](usage.md#project-settings). It refuses to start when another worktree has that branch checked out.
 
+## Reason beside a project that fairbanks carries
+
+In a project that fairbanks carries in full, an edit of its design becomes code and documents by itself. Put thinking that should ship nothing in a [scratch space](usage.md#scratch-spaces) beside it. `fairbanks scratch new idea ~/code/app` makes a design project of its own that imports the project's design and holds its code at `code/app`.
+
+The check gives it feedback as it gives any design, and a host runs on it as on any project. No layer writes code from it.
+
+Nothing moves into the project by itself. `fairbanks scratch promote` says what taking named nodes would do, and takes them with `--write`.
+
 ## Check the design in CI
 
 Run two commands on every change:

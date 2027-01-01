@@ -1,0 +1,64 @@
+# fair
+use std.sets
+use std.git { git }
+use std.observed { observed }
+
+section promoting
+
+pub record Promoting { space: path, nodes: list[text], into: path, file: text, write: bool }
+pub record Promoted {
+  stands: bool,
+  written: bool,
+  diff: text,
+  ties: list[text],
+  left_out: list[text],
+  outputs: list[text]
+}
+pub record SpaceReference { from: text, to: text }
+pub fn unnamed_of(named: set[text], refs: set[SpaceReference]) → set[text] = (
+  each one ∈ refs where one.from ∈ named ∧ one.to ∉ named · one.to
+)
+  rule only_a_node_that_stays_and_that_a_named_one_names_is_unnamed must then (
+    ∀ named ∈ set[text]
+    · (
+      ∀ refs ∈ set[SpaceReference]
+      · (
+        ∀ name ∈ unnamed_of(named, refs)
+        · name ∉ named ∧ (∃ one ∈ refs · one.to = name ∧ one.from ∈ named)
+      )
+    )
+  )
+pub fn taken_in(named: set[text], refs: set[SpaceReference]) → set[text] = (
+  match unnamed_of(named, refs) = {} | true → named | false → {}
+)
+  rule a_promote_takes_in_no_node_that_was_not_named must then (
+    ∀ named ∈ set[text] · ∀ refs ∈ set[SpaceReference] · taken_in(named, refs) ⊆ named
+  )
+  rule a_promote_leaves_no_reference_to_a_node_that_stays must then (
+    ∀ named ∈ set[text]
+    · (
+      ∀ refs ∈ set[SpaceReference]
+      · ∀ one ∈ refs · one.from ∈ taken_in(named, refs) ⇒ one.to ∈ taken_in(named, refs)
+    )
+  )
+
+pub enum promoted_file = design_files | ids_table | ties_table | confirmations
+pub fn promoted_writes(write: bool, stands: bool) → set[promoted_file] = (
+  match write ∧ stands
+  | true → {
+    promoted_file.design_files,
+    promoted_file.ids_table,
+    promoted_file.ties_table,
+    promoted_file.confirmations
+  }
+  | false → {}
+)
+  rule a_preview_writes_nothing must then ∀ stands ∈ bool · promoted_writes(false, stands) = {}
+  rule a_promote_that_adds_an_error_writes_nothing must then (
+    ∀ asked ∈ bool · promoted_writes(asked, false) = {}
+  )
+pub fn promote(asked: Promoting) → Result[Promoted, ScratchRefused] ∈ Result[
+  Promoted,
+  ScratchRefused
+]
+  via observed { of = git }

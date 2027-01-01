@@ -10,6 +10,7 @@
 | `fairbanks checks [-C DIR]` | Lists the checks that `fairbanks check` runs by name. | Nothing |
 | `fairbanks design <OP> <DIR> ...` | Formats, reads, checks or edits a design folder. | Design files, for `fmt`, the tie ops and the edits |
 | `fairbanks lift [OPTIONS] <DESIGN> <WHAT>` | Lifts Rust code into a design folder. | Design files |
+| `fairbanks scratch <OP>` | Makes, lists and promotes from [scratch spaces](#scratch-spaces). | A new folder, or another project's design with `promote --write` |
 | `fairbanks merge setup [DIR]` | Has git [merge a design's tables by row](#merge-two-branches). | The repository's git config |
 | `fairbanks commit [-m MESSAGE] [PATHS]...` | Commits the design files a tooled project keeps out of the code branch. | The job's design branch |
 | `fairbanks attention` | Lists what waits on you in this checkout's job. | Nothing |
@@ -338,6 +339,52 @@ left out, since a lift adds nodes and changes none: state these in the design
 ```
 
 State each one in the design by hand. A lift adds nodes only to a crate whose `via deliver.code` line in the design says `ties_only = true`, as a lift writes it. For any other crate it fails when there is an item to add.
+
+## Scratch spaces
+
+A scratch space is a design project that ships nothing. It is a folder and a git repository of its own, on the branch `scratch`. Use one to reason once, try something, or keep a design that ships nothing, beside the projects it is about.
+
+It holds each codebase as a submodule at `code/NAME`. Its design declares `deliver.design` for itself, and `deliver.code` with `ties_only = true` for each codebase, so no layer writes code. It imports the design of each codebase that has one, so your design reads it with `use extra.NAME.FOLDER { … }` and ties to its code as `code/NAME/...`.
+
+### Make one
+
+```sh
+fairbanks scratch new idea ~/code/app ~/code/lib --about "Can the queue drop a lock?"
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `CHECKOUT...` | The checkout around the current directory | A folder in a git checkout of each codebase |
+| `--about <TEXT>` | A line that says the question is still to be written | The question the space is for |
+| `--in <DIR>` | `fairbanks/scratch` in your data folder, `XDG_DATA_HOME` or `~/.local/share` | The folder to make the space in |
+
+The name of a codebase is the last step of its origin's address without `.git`, or else the name of its main checkout's folder. A character that a design name cannot hold is written `_` in the design. The submodule is at the commit `origin/HEAD` names, or else the tip of the default branch. This needs no network. A design that does not read is left out of the imports, and the command says why. The imports name absolute paths, so a worker's worktree reads them.
+
+Then check it with `fairbanks check -C <DIR> design`, and run a host on it with `fairbanks serve` or `start`, as on any project.
+
+### List them
+
+`fairbanks scratch list` shows each space in your data folder: its question, the commit of each codebase and how many commits the landed one is ahead as this machine knows, how many nodes it has, and whether a host runs. A folder that does not read is listed with the reason. `--json` prints the same.
+
+### Promote nodes into a project
+
+```sh
+cd ~/.local/share/fairbanks/scratch/idea
+fairbanks scratch promote ideas.queue ideas.drop --into ~/code/app --file queue.fair
+```
+
+Name each node at the top of a file that you take. `--into` is a folder of the project, and `--file` is a file under its `design/`. `-C` names a folder of the space, and is the current directory without it.
+
+Without `--write` nothing changes. The command prints the text it would add, the findings of the design check it adds and clears, the ties it brings or leaves out, and what a host working on all deliverables would then write. These findings are the design's. The ties and the code are checked by `fairbanks check design` in the project, such as a node that nothing reaches in an adopted crate.
+
+With `--write` it writes the same into the project's working tree. It commits nothing and starts nothing. The nodes stay in the space, and they get new ids in the project.
+
+- A name of `extra.NAME.` for the project's own codebase becomes the project's own.
+- A name of another import stays only where the project has an import of that name.
+- A node that names another node of the space is refused unless you name that one too. The message lists each.
+- A tie into `code/NAME` becomes a tie of the project's deliverable that holds the file. A tie with no such deliverable, or whose item the project no longer holds, is left out and said.
+
+A promote is also refused when a name is taken in the target folder, when a design does not parse, or when the project is no codebase of the space. `--write` writes nothing when the change adds an error, and the command exits 1.
 
 ## Follow a job from the shell
 
