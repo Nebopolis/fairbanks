@@ -258,13 +258,12 @@ record Underway { editing: Editing, owed: Cascade?, overrides: map[OnLine, Given
 
 effect edit_ends(edit: Underway) writes edit.editing, edit.overrides
   rule r_an_ended_edit_takes_its_overrides_with_it must then (
-    edit.editing' = Editing.clean
+    edit.editing' := Editing.clean
     ∧ (
-      ∀ commit ∈ OnLine
-      · (
-        match commit ∈ edit.editing.commits()
-        | true → lookup(edit.overrides', commit) = none
-        | false → lookup(edit.overrides', commit) = lookup(edit.overrides, commit)
+      edit.overrides'
+      := (
+        each commit ∈ sets.keys(edit.overrides) ∖ edit.editing.commits()
+        · (commit, lookup(edit.overrides, commit))
       )
     )
   )

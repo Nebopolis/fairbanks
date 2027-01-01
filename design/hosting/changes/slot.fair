@@ -104,44 +104,44 @@ fn refuses(choice: SlotChoice, at: PhaseKind, flight: Flight) → StateFoundKind
 section slot_effects
 
 effect read_span(next: ReadingSpan) writes span
-  rule r_span_moves must then span' = next
+  rule r_span_moves must then span' := next
 
 effect move_flight(next: Flight) writes flight
-  rule r_flight_moves must then flight' = next
+  rule r_flight_moves must then flight' := next
 
 effect keep_begun writes flight
   rule r_begun_kept must then (
     match begun(flight)
-    | none → flight' = flight
-    | @kind → flight' = Flight.unrestored { begun = kind }
+    | none → flight' := flight
+    | @kind → flight' := Flight.unrestored { begun = kind }
   )
 
 effect begin(ask: Ask) writes was_dropped, carries_edit, lands_part, tasks_done, ask_owed
   rule r_a_change_begins_whole must then (
-    ¬ was_dropped'
-    ∧ carries_edit' = ask.carries_edit()
-    ∧ lands_part' = ask.lands_accepted()
-    ∧ ¬ tasks_done'
-    ∧ ¬ ask_owed'
+    was_dropped' := false
+    ∧ carries_edit' := ask.carries_edit()
+    ∧ lands_part' := ask.lands_accepted()
+    ∧ tasks_done' := false
+    ∧ ask_owed' := false
   )
 
 effect owe_again writes ask_owed
-  rule r_the_ask_is_owed_again must then ask_owed'
+  rule r_the_ask_is_owed_again must then ask_owed' := true
 
 effect note_dropped(dropped: bool) writes was_dropped
-  rule r_dropped_noted must then was_dropped' = dropped
+  rule r_dropped_noted must then was_dropped' := dropped
 
 effect note_tasks(done: bool) writes tasks_done
-  rule r_tasks_noted must then tasks_done' = done
+  rule r_tasks_noted must then tasks_done' := done
 
 effect hold_work(held: bool) writes paused
-  rule r_work_held must then paused' = held
+  rule r_work_held must then paused' := held
 
 effect start_again writes ended
-  rule r_a_start_goes_on must then ¬ ended'
+  rule r_a_start_goes_on must then ended' := false
 
 effect end_job writes ended
-  rule r_job_ends must then ended'
+  rule r_job_ends must then ended' := true
 
 section slot_machine
 

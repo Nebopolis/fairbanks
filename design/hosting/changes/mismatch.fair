@@ -56,16 +56,16 @@ enum MismatchEvent =
   | person_lets_stand via observed
 
 effect ask_person(asked_why: AskedWhy) writes why
-  rule r_the_question_says_why must then why' = asked_why
+  rule r_the_question_says_why must then why' := asked_why
 
 effect ask_nobody writes why
-  rule r_no_question_is_open must then why' = none
+  rule r_no_question_is_open must then why' := none
 
 effect start_fix writes fixes, why
-  rule r_one_more_fix must then fixes' = fixes + 1 ∧ why' = none
+  rule r_one_more_fix must then fixes' := fixes + 1 ∧ why' := none
 
 effect begin_round writes fixes, why
-  rule r_a_new_round_has_no_fix must then fixes' = 0 ∧ why' = none
+  rule r_a_new_round_has_no_fix must then fixes' := 0 ∧ why' := none
 
 machine mismatch_life over investigated_mismatch.state on MismatchEvent initial asked terminal stood otherwise stay
   asked on judged { @rewrites, @told }

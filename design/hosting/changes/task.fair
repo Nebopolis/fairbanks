@@ -36,6 +36,7 @@ pub enum StuckOn = broke | judged | repeats | failed | ended | unlaunched | unsu
 
 record TaskRun {
   state: TaskState,
+  input: ReadCommit,
   seat: SeatId?,
   kept: bool,
   left: bool,
@@ -79,69 +80,82 @@ enum RetryFrom = saved_edits | steps
 section task_effects
 
 effect take_seat(taken: SeatId?) writes seat
-  rule r_seat_taken must then seat' = taken
+  rule r_seat_taken must then seat' := taken
 
 effect leave_with(edits: bool) writes seat, kept, left, read_failed
-  rule r_edits_go_with_the_task must then seat' = none ∧ kept' = edits ∧ ¬ left' ∧ ¬ read_failed'
+  rule r_edits_go_with_the_task must then (
+    seat' := none ∧ kept' := edits ∧ left' := false ∧ read_failed' := false
+  )
 
 effect stick_on(why_stuck: StuckOn, edits: bool) writes seat, kept, left, on_why, read_failed
   rule r_a_stuck_task_keeps_its_edits must then (
-    seat' = none ∧ on_why' = why_stuck ∧ (kept' ⇔ kept ∨ left ∨ edits) ∧ ¬ left' ∧ ¬ read_failed'
+    seat' := none
+    ∧ on_why' := why_stuck
+    ∧ kept' := (kept ∨ left ∨ edits)
+    ∧ left' := false
+    ∧ read_failed' := false
   )
 
 effect count_send_back writes send_backs
-  rule r_send_back_counted must then send_backs' = send_backs + 1
+  rule r_send_back_counted must then send_backs' := send_backs + 1
 
 effect escalate writes escalations, send_backs
-  rule r_a_stronger_model_starts_afresh must then escalations' = escalations + 1 ∧ send_backs' = 0
+  rule r_a_stronger_model_starts_afresh must then escalations' := escalations + 1 ∧ send_backs' := 0
 
 effect count_reblock writes reblocks
-  rule r_reblock_counted must then reblocks' = reblocks + 1
+  rule r_reblock_counted must then reblocks' := reblocks + 1
 
 effect count_relaunch(by_person: bool) writes relaunches
   rule r_a_person_resets_relaunches must then (
-    match by_person | true → relaunches' = 0 | false → relaunches' = relaunches + 1
+    match by_person | true → relaunches' := 0 | false → relaunches' := relaunches + 1
   )
 
 effect count_session(submitted: bool) writes unsubmitted
   rule r_only_idle_sessions_count must then (
-    match submitted | true → unsubmitted' = unsubmitted | false → unsubmitted' = unsubmitted + 1
+    match submitted | true → unsubmitted' := unsubmitted | false → unsubmitted' := unsubmitted + 1
   )
 
 effect submit(edits: bool) writes unsubmitted, left, read_failed
-  rule r_a_submit_ends_the_streak must then unsubmitted' = 0 ∧ left' = edits ∧ ¬ read_failed'
+  rule r_a_submit_ends_the_streak must then (
+    unsubmitted' := 0 ∧ left' := edits ∧ read_failed' := false
+  )
 
 effect work_on writes left, read_failed
-  rule r_a_worker_works_on_in_its_worktree must then ¬ left' ∧ ¬ read_failed'
+  rule r_a_worker_works_on_in_its_worktree must then left' := false ∧ read_failed' := false
 
 effect note_read(failed: bool) writes read_failed
-  rule r_read_failure_noted must then read_failed' = failed
+  rule r_read_failure_noted must then read_failed' := failed
 
 effect pin_model(named: bool) writes pinned_model
-  rule r_a_named_model_is_pinned must then pinned_model' ⇔ pinned_model ∨ named
+  rule r_a_named_model_is_pinned must then pinned_model' := (pinned_model ∨ named)
 
 effect start_afresh(
   from: RetryFrom,
   moved: bool
 ) writes seat, kept, on_why, read_failed, send_backs, reblocks, relaunches, unsubmitted
   rule r_a_retry_counts_afresh must then (
-    seat' = none
-    ∧ on_why' = none
-    ∧ ¬ read_failed'
-    ∧ send_backs' = 0
-    ∧ reblocks' = 0
-    ∧ relaunches' = 0
-    ∧ (kept' ⇔ kept ∧ from = RetryFrom.saved_edits)
+    seat' := none
+    ∧ on_why' := none
+    ∧ read_failed' := false
+    ∧ send_backs' := 0
+    ∧ reblocks' := 0
+    ∧ relaunches' := 0
+    ∧ kept' := (kept ∧ from = RetryFrom.saved_edits)
     ∧ (
       match from = RetryFrom.steps ∨ moved
-      | true → unsubmitted' = 0
-      | false → unsubmitted' = unsubmitted
+      | true → unsubmitted' := 0
+      | false → unsubmitted' := unsubmitted
     )
   )
 
 effect close_task writes seat, kept, left, on_why, send_backs, read_failed
   rule r_a_closed_task_holds_nothing must then (
-    ¬ read_failed' ∧ seat' = none ∧ ¬ kept' ∧ ¬ left' ∧ on_why' = none ∧ send_backs' = 0
+    read_failed' := false
+    ∧ seat' := none
+    ∧ kept' := false
+    ∧ left' := false
+    ∧ on_why' := none
+    ∧ send_backs' := 0
   )
 
 section task_machine

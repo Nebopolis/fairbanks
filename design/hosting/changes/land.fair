@@ -181,19 +181,19 @@ rule r_rows_wait_behind_every_owed_commit must then (
 
 effect owe_own(lands: Lands, own: OwnCommit) writes lands.owed
   rule r_an_own_commit_is_owed_once must then (
-    lands.owed' = (match own ∈ lands.owed | true → lands.owed | false → lands.owed ++ [own])
+    lands.owed' := (match own ∈ lands.owed | true → lands.owed | false → lands.owed ++ [own])
   )
 
 effect own_ran(lands: Lands, own: OwnCommit, end: LandEnd) writes lands.owed
   rule r_an_own_commit_is_owed_until_it_lands must then (
     match end
-    | LandEnd.landed → own ∉ lands.owed' ∧ (∀ o ∈ lands.owed · o ≠ own ⇒ o ∈ lands.owed')
-    | _ → lands.owed' = lands.owed
+    | LandEnd.landed → lands.owed' := sets.dedupe(each o ∈ lands.owed where o ≠ own · o)
+    | _ → lands.owed' := lands.owed
   )
 
 effect tip_unsettled(lands: Lands) writes lands.owed
   rule r_an_unsettled_tip_owes_no_evidence must then (
-    lands.owed' = (each o ∈ lands.owed where o.kind() ≠ JobCommitKind.settle_checks · o)
+    lands.owed' := sets.dedupe(each o ∈ lands.owed where o.kind() ≠ JobCommitKind.settle_checks · o)
   )
 
 section what_a_lands_build_does
@@ -415,47 +415,41 @@ effect rows_landed(
   carried: Waiting
 ) writes waiting.rows, waiting.closes, waiting.kept, waiting.agreed, waiting.same, waiting.stamps
   rule r_landed_stamps_stop_waiting must then (
-    (waiting.stamps' ⇔ waiting.stamps ∧ ¬ carried.stamps)
+    waiting.stamps' := (waiting.stamps ∧ ¬ carried.stamps)
     ∧ (
-      ∀ node ∈ NodeKey
-      · (
-        match node ∈ sets.keys(carried.agreed)
-        | true → lookup(waiting.agreed', node) = none
-        | false → lookup(waiting.agreed', node) = lookup(waiting.agreed, node)
+      waiting.agreed'
+      := (
+        each node ∈ sets.keys(waiting.agreed) ∖ sets.keys(carried.agreed)
+        · (node, lookup(waiting.agreed, node))
       )
     )
   )
   rule r_what_says_the_same_waits_only_if_it_changed_since must then (
-    ∀ node ∈ NodeKey
-    · (
-      match lookup(waiting.same.nodes, node) = lookup(carried.same.nodes, node)
-      | true → lookup(waiting.same.nodes', node) = none
-      | false → lookup(waiting.same.nodes', node) = lookup(waiting.same.nodes, node)
+    waiting.same.nodes'
+    := (
+      each node ∈ sets.keys(waiting.same.nodes)
+      where lookup(waiting.same.nodes, node) ≠ lookup(carried.same.nodes, node)
+      · (node, lookup(waiting.same.nodes, node))
     )
   )
   rule r_a_row_changed_since_still_waits must then (
-    ∀ id ∈ RowId
-    · (
-      match lookup(waiting.rows, id) = lookup(carried.rows, id)
-      | true → lookup(waiting.rows', id) = none
-      | false → lookup(waiting.rows', id) = lookup(waiting.rows, id)
+    waiting.rows'
+    := (
+      each id ∈ sets.keys(waiting.rows)
+      where lookup(waiting.rows, id) ≠ lookup(carried.rows, id)
+      · (id, lookup(waiting.rows, id))
     )
   )
   rule r_a_landed_close_stops_waiting must then (
-    ∀ id ∈ RowId
-    · (
-      match id ∈ sets.keys(carried.closes)
-      | true → lookup(waiting.closes', id) = none
-      | false → lookup(waiting.closes', id) = lookup(waiting.closes, id)
+    waiting.closes'
+    := (
+      each id ∈ sets.keys(waiting.closes) ∖ sets.keys(carried.closes)
+      · (id, lookup(waiting.closes, id))
     )
   )
   rule r_a_landed_edit_stops_waiting must then (
-    ∀ p ∈ RepoPath
-    · (
-      match p ∈ sets.keys(carried.kept)
-      | true → p ∉ sets.keys(waiting.kept')
-      | false → lookup(waiting.kept', p) = lookup(waiting.kept, p)
-    )
+    waiting.kept'
+    := (each p ∈ sets.keys(waiting.kept) ∖ sets.keys(carried.kept) · (p, lookup(waiting.kept, p)))
   )
 
 section commits_under_a_running_change
