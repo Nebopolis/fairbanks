@@ -37,19 +37,20 @@ record Opening {
 }
 
 effect begin_call writes calls
-  rule a_call_holds_the_objects_where_they_are must then calls' = calls + 1
+  rule a_call_holds_the_objects_where_they_are must then calls' := calls + 1
 effect end_call writes calls
-  rule a_returned_call_holds_nothing must then calls' = calls - 1
+  rule a_returned_call_holds_nothing must then calls' := calls - 1
 effect make_in_own(id: ObjectId) writes own_dir, own
-  rule a_read_makes_its_object_beside_the_store must then own_dir' ∧ own' = own ∪ { id }
+  rule a_read_makes_its_object_beside_the_store must then own_dir' := true ∧ own' := own ∪ { id }
 effect make_in_store(id: ObjectId) writes store
-  rule a_writers_object_is_the_stores must then store' = store ∪ { id }
+  rule a_writers_object_is_the_stores must then store' := store ∪ { id }
 effect move_into_store writes own_dir, own, store
-  rule every_object_moves must then ¬ own_dir' ∧ own' = {} ∧ store' = store ∪ own
+  rule every_object_moves must then own_dir' := false ∧ own' := {} ∧ store' := store ∪ own
 effect move_some writes store
   rule a_move_cut_short_loses_nothing must then store ⊆ store' ∧ store' ⊆ store ∪ own
+  rule a_move_cut_short_may_leave_the_store_as_it_was may then store' := store
 effect remove_own writes own_dir, own
-  rule an_ended_opening_leaves_nothing must then ¬ own_dir' ∧ own' = {}
+  rule an_ended_opening_leaves_nothing must then own_dir' := false ∧ own' := {}
 
 machine opening_objects of opening over Opening.phase on ObjectsEvent initial clean otherwise stay
   clean, reading, stored on call_begun → stay do begin_call
