@@ -543,3 +543,66 @@ fn a_promote_takes_an_import_only_where_the_project_has_one_of_its_name() {
     assert!(read(&colors.join("design/keep.fair")).contains("use extra.people { role }"));
     machine.passes(&colors, &["check", "design"]);
 }
+
+#[test]
+fn a_codebase_with_an_origin_is_named_by_it_and_held_at_the_commit_its_head_names() {
+    let machine = Machine::new();
+    let plain = machine.plain();
+    let landed = machine.git(&plain, &["rev-parse", "HEAD"]);
+    let address = "git@example.com:team/widget.git";
+    machine.git(&plain, &["remote", "add", "origin", address]);
+    machine.git(&plain, &["update-ref", "refs/remotes/origin/main", &landed]);
+    machine.git(
+        &plain,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ],
+    );
+    // A commit on the local default branch that origin does not hold.
+    machine.commit(&plain, &[("more", "a\n")]);
+
+    let (space, printed) = machine.space(&[&plain]);
+
+    assert_eq!(
+        machine.git(&space, &["rev-parse", "HEAD:code/widget"]),
+        landed
+    );
+    assert_eq!(
+        machine.git(&space.join("code/widget"), &["remote", "get-url", "origin"]),
+        address
+    );
+    let modules = read(&space.join(".gitmodules"));
+    assert!(modules.contains(&format!("url = {address}")), "{modules}");
+    assert!(printed.contains(&landed), "{printed}");
+}
+
+#[test]
+fn a_tie_that_no_deliverable_of_the_project_holds_is_left_out_and_said() {
+    let machine = Machine::new();
+    let (space, colors) = machine.ideas();
+    machine.passes(
+        &space,
+        &[
+            "design",
+            "tie",
+            "design",
+            "ideas.pick",
+            "code/colors/Cargo.toml",
+        ],
+    );
+    let narrowed = read(&colors.join("design/project.fair")).replace("\"..\"", "\"../src\"");
+    write(&colors.join("design/project.fair"), &narrowed);
+
+    let (_, printed) = machine.promote(&space, &ALL, &colors, "moods.fair", false);
+
+    assert!(
+        printed.contains("no deliverable of the project holds Cargo.toml"),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("brings tie pick carries src/lib.rs Color"),
+        "{printed}"
+    );
+}
