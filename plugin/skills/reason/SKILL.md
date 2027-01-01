@@ -22,7 +22,7 @@ Often nobody is there to answer: another agent gave you the task, or you reached
 
 - Take the direction from the task, and the frame from what its result has to settle.
 - Settle a matter of judgment yourself. Record it as a value you picked, `? ∈ { VALUE } interim VALUE`, so it stays on the open list.
-- Apply a proposed change when the task covers it. Leave one that it does not cover, or that cannot be undone, as a proposal.
+- Leave each change of the world as a proposal. This skill plans and checks. It changes nothing but the model.
 - End with the answer, each value you picked and why, and what would change the answer.
 
 ## 1. Place the work
@@ -35,7 +35,7 @@ A library is one git repository that holds many topics. A scratch folder is a li
 
 Then make a branch named for the topic, in a git worktree when the library has other work under way. Two topics written on two branches merge cleanly, since the template has git merge the ids, ties and confirmed tables row by row through `fairbanks`. In a clone where `design fmt` has not run, run `fairbanks merge setup` before you merge. Run `design fmt` and the design check after a merge.
 
-The problem may be about a codebase. Keep the library outside it, and capture what you read as sources. When the user wants to change a repository that has its own `design/`, use the `work-subagents` skill there instead.
+The problem may be about a codebase. Keep the library outside it, and capture what you read as sources. Nothing here writes code. What a repository has to change goes into its own `design/`, as "Give the design what you learned" in the `model` skill says, and a fairbanks host carries it from there.
 
 A library can hold private material. Never push one, or add a remote, unless the user asks.
 
@@ -231,8 +231,8 @@ rule only_mail_stays must then ∀ s ∈ service · changes(s) ⇔ s ≠ mail
 1. **Find it.** The user points at a sentence of a page, or says what is wrong. Find the nodes that state it, with `library map DIR TOPIC`, and show what they rest on. When a fact is wrong, capture the right one and stop. The world needs no change.
 2. **Settle it in plain English.** Agree what should be true, and write it as rules on the wanted function. A choice the user has not made is a hole. Show each as a case: "photos on the desktop breaks your rule that no copy lives there".
 3. **Update the model.** Never edit the function of how things are to make the difference go away. It changes when the world does.
-4. **Propose the change.** For each case that differs, say where the thing lives, from its source, and write the exact change there: the edit to a file, the pull request, the command, the step of a runbook. Say in what order they go when a rule must hold in between. A repository with its own `design/` takes the change there, through the `work-subagents` skill.
-5. **Wait for approval.** Show each proposal whole and apply only what the user approves.
+4. **Plan the change.** For each case that differs, say where the thing lives, from its source, and what has to be true there. Write out a step that is no code: the command, the setting, the line of a runbook. Say in what order they go when a rule must hold in between.
+5. **Hand it on.** Code changes through the design of its repository, which gets the rules of the wanted function that are about it. Show every other step whole, for whoever takes it. Apply none of them from here.
 6. **Look again.** Run the probe or make a new capture after the change, and update the function of how things are from it. Remove the wanted function and the difference once they agree, and keep its rules on what is left.
 
 Done when a fresh observation shows no difference, or the user has the proposals and has said which to leave.
