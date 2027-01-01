@@ -124,11 +124,18 @@ impl Machine {
     /// A new space `trial` over `checkouts`, and what making it printed.
     fn space(&self, checkouts: &[&Path]) -> (PathBuf, String) {
         let into = self.path("spaces");
-        let mut args = vec!["scratch", "new", "trial", "--in", into.to_str().unwrap()];
-        args.extend(checkouts.iter().map(|at| at.to_str().unwrap()));
+        let named: Vec<String> = checkouts.iter().map(|at| text(at)).collect();
+        let at = text(&into);
+        let mut args = vec!["scratch", "new", "trial", "--in", &at];
+        args.extend(named.iter().map(String::as_str));
         let printed = self.passes(&self.path(""), &args);
         (into.join("trial"), printed)
     }
+}
+
+/// `path` as an argument.
+fn text(path: &Path) -> String {
+    path.display().to_string()
 }
 
 fn write(path: &Path, text: &str) {
@@ -138,7 +145,7 @@ fn write(path: &Path, text: &str) {
 
 fn read(path: &Path) -> String {
     let read = Disk::read::<Whole>(path).unwrap().present().unwrap();
-    read.map(|text| text.0).unwrap_or_default()
+    read.map_or_default(|text| text.0)
 }
 
 #[test]
@@ -203,7 +210,7 @@ fn a_design_that_does_not_read_is_left_out_of_the_imports_and_said() {
         "{printed}"
     );
     assert!(
-        !space.join("design/meta/settings.toml").exists(),
+        !Disk::exists(&space.join("design/meta/settings.toml")),
         "{printed}"
     );
     machine.passes(&space, &["check", "design"]);
@@ -215,12 +222,9 @@ fn a_space_takes_the_checkout_around_the_working_folder() {
     let plain = machine.plain();
     let into = machine.path("spaces");
 
-    machine.passes(
-        &plain,
-        &["scratch", "new", "here", "--in", into.to_str().unwrap()],
-    );
+    machine.passes(&plain, &["scratch", "new", "here", "--in", &text(&into)]);
 
-    assert!(into.join("here/code/plain/README.md").exists());
+    assert!(Disk::exists(&into.join("here/code/plain/README.md")));
 }
 
 #[test]
@@ -229,32 +233,30 @@ fn a_space_is_not_made_over_a_folder_that_is_there_or_two_codebases_of_one_name(
     let plain = machine.plain();
     let into = machine.path("spaces");
     let refused = |args: &[&str], why: &str| {
+        let at = text(&into);
         let mut all = vec!["scratch", "new"];
         all.extend(args);
-        all.extend(["--in", into.to_str().unwrap()]);
+        all.extend(["--in", &at]);
         let (ok, printed) = machine.fairbanks(&machine.path(""), &all);
         assert!(!ok && printed.contains(why), "{printed}");
     };
     let clone = machine.path("other");
     Disk::make_dir(&clone).unwrap();
-    machine.git(
-        &clone,
-        &["clone", "--quiet", plain.to_str().unwrap(), "plain"],
-    );
+    machine.git(&clone, &["clone", "--quiet", &text(&plain), "plain"]);
     let clone = clone.join("plain");
     // Both name the one origin, so both are named `plain`.
     refused(
-        &["two", plain.to_str().unwrap(), clone.to_str().unwrap()],
+        &["two", &text(&plain), &text(&clone)],
         "two codebases are named `plain`",
     );
-    assert!(!into.join("two").exists());
-    refused(&["a/b", plain.to_str().unwrap()], "is no name of a folder");
+    assert!(!Disk::exists(&into.join("two")));
+    refused(&["a/b", &text(&plain)], "is no name of a folder");
     Disk::make_dir(&into.join("taken")).unwrap();
-    refused(&["taken", plain.to_str().unwrap()], "is there already");
+    refused(&["taken", &text(&plain)], "is there already");
     let unborn = machine.path("unborn");
     Disk::make_dir(&unborn).unwrap();
     machine.git(&unborn, &["init", "--quiet"]);
-    refused(&["unborn-space", unborn.to_str().unwrap()], "has no commit");
+    refused(&["unborn-space", &text(&unborn)], "has no commit");
 }
 
 #[test]
@@ -267,13 +269,11 @@ fn a_space_that_cannot_be_committed_is_left_unmade() {
     );
     let into = machine.path("spaces");
 
-    let (ok, printed) = machine.fairbanks(
-        &plain,
-        &["scratch", "new", "here", "--in", into.to_str().unwrap()],
-    );
+    let (ok, printed) =
+        machine.fairbanks(&plain, &["scratch", "new", "here", "--in", &text(&into)]);
 
     assert!(!ok, "{printed}");
-    assert!(!into.join("here").exists(), "{printed}");
+    assert!(!Disk::exists(&into.join("here")), "{printed}");
 }
 
 #[test]
@@ -305,7 +305,7 @@ fn the_list_shows_each_space_of_the_data_folder_and_why_one_does_not_read() {
             "scratch",
             "new",
             "trial",
-            colors.to_str().unwrap(),
+            &text(&colors),
             "--about",
             "Which colors?",
         ],
@@ -379,9 +379,10 @@ impl Machine {
         file: &str,
         write: bool,
     ) -> (bool, String) {
+        let checkout = text(checkout);
         let mut args = vec!["scratch", "promote"];
         args.extend(nodes);
-        args.extend(["--into", checkout.to_str().unwrap(), "--file", file]);
+        args.extend(["--into", &checkout, "--file", file]);
         if write {
             args.push("--write");
         }
@@ -443,7 +444,7 @@ fn a_promote_is_refused_and_writes_nothing() {
     let refused = |nodes: &[&str], into: &Path, why: &str| {
         let (ok, printed) = machine.promote(&space, nodes, into, "moods.fair", true);
         assert!(!ok && printed.contains(why), "{why}: {printed}");
-        assert!(!into.join("design/moods.fair").exists(), "{printed}");
+        assert!(!Disk::exists(&into.join("design/moods.fair")), "{printed}");
     };
 
     // Both nodes that `pick` and `other` name and that stay are listed.
@@ -483,7 +484,10 @@ fn a_promote_that_adds_an_error_says_so_and_does_not_write() {
 
     assert!(!ok && printed.contains("would not write "), "{printed}");
     assert!(printed.contains("adds error[names."), "{printed}");
-    assert!(!colors.join("design/moods.fair").exists(), "{printed}");
+    assert!(
+        !Disk::exists(&colors.join("design/moods.fair")),
+        "{printed}"
+    );
 }
 
 #[test]

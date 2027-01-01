@@ -215,7 +215,7 @@ pub(crate) fn alias_of(name: &str) -> Name {
     alias
         .parse::<Name>()
         .or_else(|_| format!("code_{alias}").parse())
-        .unwrap_or_else(|_| fair_base::fixed!(Name, "code"))
+        .unwrap_or(fair_base::fixed!(Name, "code"))
 }
 
 /// `text` as a `.fair` text literal.
@@ -264,7 +264,9 @@ fn folders_of(design: &Path) -> Result<Vec<String>, ProjectError> {
         let Some(folder) = within.parent() else {
             continue;
         };
-        let steps: Vec<_> = folder.iter().map(|step| step.to_string_lossy()).collect();
+        let steps: Vec<_> = (folder.iter())
+            .map(|step| Path::new(step).display().to_string())
+            .collect();
         if !steps.is_empty() {
             folders.insert(steps.join("."));
         }
@@ -394,7 +396,7 @@ impl Opening {
                 continue;
             }
             let mut space = ListedScratch {
-                name: entry.name().to_string_lossy().into_owned(),
+                name: Path::new(entry.name()).display().to_string(),
                 host: HostStands::of(&folder),
                 folder,
                 about: None,
@@ -601,12 +603,11 @@ impl Opening {
                         Ok(()) => {
                             imports = with;
                             let quoted = |text: String| toml::Value::String(text).to_string();
-                            settings.push_str(&format!(
-                                "[imports.{}]\npath = {}\nversion = {}\n",
-                                code.alias,
-                                quoted(theirs.display().to_string()),
-                                quoted(version.to_string())
-                            ));
+                            settings.extend([
+                                format!("[imports.{}]\n", code.alias),
+                                format!("path = {}\n", quoted(theirs.display().to_string())),
+                                format!("version = {}\n", quoted(version.to_string())),
+                            ]);
                             Ok(folders_of(&theirs)?)
                         }
                         Err(why) => Err(why),
