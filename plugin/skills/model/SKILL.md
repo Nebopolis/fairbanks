@@ -26,7 +26,7 @@ It is much simpler than the code. It leaves out everything that changes no answe
 
 It is not a description. A table of which kind of thing gets which treatment only gives back what you wrote into it, so nobody can ask it anything.
 
-Nothing here writes code. You investigate, link what you state to the code it is about, and settle what should hold. What you settled goes into the design of that code, and a fairbanks host carries the design to the code.
+Nothing here writes code. You investigate, link what you state to the code it is about, and settle what should hold. All of it happens in a scratch space, which ships nothing. To take what you settled into the design of a project is a step of its own, which you take on purpose: where fairbanks carries the project, an edit of its design becomes code and documents by itself.
 
 ## What says something
 
@@ -53,26 +53,19 @@ You can open a few short pieces yourself. Beyond that the code stays closed to y
 
 ## Start from the design
 
-The repository's `design/` holds what is known of the system: what its parts do and what somebody counts on, under real names, tied to the code and checked with each change. The model is scratch work beside it. It gets a folder of its own outside the repository and goes once the design has what it taught.
-
-Give it each codebase that it speaks of as a submodule. That records the address and the commit, so whoever opens the model finds the code that you read:
+The repository's `design/` holds what is known of the system: what its parts do and what somebody counts on, under real names, tied to the code and checked with each change. The model is beside it, in a scratch space of its own:
 
 ```
-DIR=$(mktemp -d); cd "$DIR"; git init -q -b think; echo '/.fairbanks' > .gitignore
-git submodule add --reference STORE ADDRESS code/NAME
+fairbanks scratch new lost-books ~/code/library --about "Readers complain that their book is gone. The model shows why, and what the desk has to be told."
 ```
 
-Both come from where the repository already lies on this machine, `CHECKOUT`. `ADDRESS` is what `git remote get-url origin` says there, and `STORE` is what `git rev-parse --path-format=absolute --git-common-dir` says, which saves the download. For a commit that only the checkout has, run `git fetch CHECKOUT HEAD` in `code/NAME`, then `git checkout FETCH_HEAD`.
+The command says where the space lies, which is `DIR` below. `fairbanks scratch list` lists those that are there already, so look whether one is about your question. A space is a design project and a git repository:
 
-The model has deliverables of its own, in `DIR/design/project.fair`:
+- `design/project.fair` has the deliverable of the model itself, `deliver.design`, which a host can question. Add a `deliver.page` when somebody wants to read the model as prose.
+- `code/library` is the codebase at its landed commit, as a submodule, so whoever opens the model finds the code that you read. `design/library/library.fair` names it as a code deliverable with `ties_only = true`. That lets you tie to the code, and lets nobody write there. For a commit that has not landed, run `git fetch CHECKOUT HEAD` in `code/library`, then `git checkout FETCH_HEAD`.
+- Where the codebase has a design, you can import it as it landed: `use extra.library.lending { loan, may_renew }` reads two `pub` nodes of its folder `lending`. A rule of yours over them is then proven of what the system really says. Import what your question rests on, and write anew what you want to change.
 
-```
-# fair 1.0
-via deliver.design { path = "..", about = "Readers complain that their book is gone. The model shows why, and what the desk has to be told." }
-via deliver.code { path = "../code/NAME", ties_only = true }
-```
-
-`deliver.design` is the model itself, which a host can question. `ties_only` lets you tie to the code, and lets nobody write there. Every code deliverable of a model has it. Add a `deliver.page` when somebody wants to read the model as prose. Check the model with `fairbanks check -C DIR design`.
+Check the model with `fairbanks check -C DIR design`.
 
 1. **Read what the design says of your question**, before any code. `fairbanks design code_ties design FILE` names the nodes of a file.
 2. **Look for the promise.** Write down what the one who was let down counted on, and look for a rule of the design that says it.
@@ -85,9 +78,9 @@ With no design in the repository, start from the question alone.
 
 ### Over several codebases
 
-A fault or a plan often lies between two codebases: one sends what the other does not expect. Put both into one model:
+A fault or a plan often lies between two codebases: one sends what the other does not expect. Put both into one model, with both checkouts named to `fairbanks scratch new`:
 
-- Each codebase is a folder of the model, `design/NAME/NAME.fair`, with its parts and its own line `via deliver.code { path = "../code/NAME", ties_only = true }`. A file takes one such line, so `project.fair` then has none.
+- Each codebase is a folder of the model, `design/NAME/NAME.fair`, with its parts.
 - What passes between them is in a folder that imports both. Each side knows only what reached it.
 - Each codebase has a `fairbanks:expert` of its own, which gets the path of its checkout.
 - A promise that one side makes and the other counts on is one rule of the model. In the end the design of each codebase gets its half: the one that makes it as a rule, the one that counts on it as the contract of a function the outside gives, with `via fact` and the other side's rule as its source.
@@ -181,7 +174,7 @@ The model you settle the change with is seldom the one you had questioned first.
 
 A fairbanks host has workers of its own question a design, change it for what they find, and question it again. Any agent can start one, and the agent that starts it takes it to its end: nobody has to be asked first or be there. Use it for a design that is the result itself, such as that of something not built yet, where you have no `fairbanks:questioner`, or when somebody asks for it. The workers do not know what you think. They see the design, what you say it is for, and the files beside it.
 
-1. **Give it what the workers need to see.** The host works on `DIR`, the model's own folder from "Start from the design", and runs the deliverables of the model alone, so nothing it does reaches the code. A worker sees nothing outside `DIR`. Of a tied item it sees the file, the name and the signature, and not the text. Put what says how things really are into `DIR/sources`, such as the code files that matter, a log or a page of notes.
+1. **Give it what the workers need to see.** The host works on `DIR`, your scratch space, and no deliverable there ships anything, so nothing it does reaches the code. A worker sees nothing outside `DIR`. Of a tied item it sees the file, the name and the signature, and not the text. Put what says how things really are into `DIR/sources`, such as the code files that matter, a log or a page of notes.
 2. **Say what it is for**, in `DIR/design/project.fair`:
 
    ```
@@ -190,7 +183,6 @@ A fairbanks host has workers of its own question a design, change it for what th
      path = "..",
      about = "A library keeps a book for a reader for three nights. Readers complain that their book is gone. The model shows why, and what the desk has to be told. How the desk works now is in sources/desk.py. Names such as x1 are opaque on purpose."
    }
-   via deliver.code { path = "../code/library", ties_only = true }
    ```
 
    Name whom it is for, what it leaves out on purpose, how large it may be, and the sources. The workers judge by this what matters and what the design can do without.
@@ -203,9 +195,13 @@ A fairbanks host has workers of its own question a design, change it for what th
 7. **Settle the choices it leaves.** A finding of kind `major` is a choice that the workers left to you, and a question of the host is for you too, with `answer`. Take the answer from what you were asked to do, the sources and what the one who was let down counts on. When two answers fit equally well, take the one that is easiest to change later. Write it into the design where the hole `?` is, and commit. The host then offers to close the finding, with `decide`, which takes your reason. Ask for `build_on` again when the answer changes much. Leave a choice open only when a person kept it for themselves, or when it cannot be undone once it is built.
 8. **End it** with `finish`. The commits stay on the branch. Say in your report what you chose and why, so that somebody who sees it differently can say so.
 
-Start no host on a repository for this, and none on a model that lies inside one: it takes the repository's own design and writes its code. That is how a settled design reaches the code, and no part of thinking. A design that a repository already has is questioned by the readers of "Rework a design that exists".
-
 What the host finds is no proof. Run the three checks above on what it leaves.
+
+### A host on the project's own design
+
+A host on a project that fairbanks carries works on all its deliverables: it takes each edit of the design to the code, the tests and the documents. That is how such a project is worked on, and a model beside it helps you see what is going on and what an edit should say. Starting that host is no part of thinking, though, so start it for the work and not for a question.
+
+`start` takes `deliverables`, which limits a host to those you name. Use it to have a project's own design questioned or extended while its code waits, on a branch of that project: `deliverables = ["design"]`. What it leaves out is still there and still owed, so a host without the limit takes it up from the same branch. Use it also in a project whose code no host should write yet.
 
 ## Finished
 
@@ -213,7 +209,9 @@ A model is finished when it shows the trouble, every other way to the same troub
 
 ## Give the design what you learned
 
-The next one who has a question here starts from the design, so what the model taught goes there, and the model goes. This is also how the change reaches the code.
+The next one who has a question here starts from the design, so what the model taught belongs there. This is also how a change reaches the code: where fairbanks carries the project, its host writes what follows from your edit. So take this step on purpose, when your work is to change the system or to record how it is. When you were asked a question, answer it, say where the scratch space lies and what would go into the design, and stop there.
+
+`fairbanks scratch promote NODE… --into CHECKOUT --file FILE` takes nodes of the space into the project's design as they stand, with their ties. It first says what it would add, what the check would find and which outputs would follow, and changes nothing until you add `--write`. Use it for what you wrote under real names and in the design's own terms. What you wrote to think with, such as `x1` and `f2`, you state anew:
 
 1. **Take each promise of the model** and find what the design says of it. Where a rule says it already, nothing is to be done. A design that says a thing twice has to be changed twice.
 2. **State what is missing where it belongs:** in the folder that owns the parts, on the function or machine that is there, under names that a reader of the code knows. Add a machine only where the design has none for what the model showed over several steps.
@@ -221,7 +219,7 @@ The next one who has a question here starts from the design, so what the model t
 4. **Tie each node** to the code it is about with `fairbanks design tie`, where that code exists. Confirm by name each node that you compared with its code and that says what it does.
 5. **Check it** with `fairbanks check design`, and run `fairbanks design poke design --changed`: each line it lists needs a rule, or goes.
 6. **Commit it** on a branch of its own. Your part ends here. The repository's own fairbanks host carries the design to the code, with the tests, and lands it: see the `work-subagents` skill. Each way to the trouble that the model found is a rule by now, so its test follows from the design. Where the design says `ties_only` of that code, no host writes it: your report then lists the plan, each move that changes with its lines, for whoever does.
-7. **Remove the model**, and name in your report what the design says now that it did not say before, and where the code does not do it yet. Keep a model that speaks of several codebases when others will ask it again: it moves into a library of the `reason` skill as it stands.
+7. **Say what changed.** Name in your report what the design says now that it did not say before, and where the code does not do it yet. Remove the scratch space when the design has all it taught. Keep one that speaks of several codebases when others will ask it again.
 
 A repository with no design gets one from this: a folder named after the subject, with only what you learned, and `ties_only` on its code until its owner wants a host to write there.
 
