@@ -195,6 +195,9 @@ record SpanSeen {
   start_is_gone: bool,
   commits: set[OnLine],
   only_design_text: bool,
+  limited: bool,
+  touches_design_text: bool,
+  a_unit_reaches_it: bool,
   both_ends_read: bool,
   only_deliverables_change: bool,
   says_what_it_said: bool
@@ -203,10 +206,13 @@ record SpanSeen {
 fn needs_no_reader(span: SpanSeen) = (
   ¬ span.start_is_gone
   ∧ span.commits ≠ {}
-  ∧ span.only_design_text
+  ∧ (span.only_design_text ∨ (span.limited ∧ ¬ span.a_unit_reaches_it))
   ∧ span.both_ends_read
-  ∧ (span.only_deliverables_change ∨ span.says_what_it_said)
+  ∧ (¬ span.touches_design_text ∨ span.only_deliverables_change ∨ span.says_what_it_said)
 )
+  rule a_full_host_reads_a_span_of_design_text_alone must then (
+    result ∧ ¬ span.limited ⇒ span.only_design_text
+  )
 
 section what_a_follow_does_with_a_hand_edit
 

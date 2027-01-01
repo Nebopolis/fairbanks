@@ -351,6 +351,11 @@ fn moved_over(tip: Tree, was: Tree, built: Tree) → map[RepoPath, text] = (
   )
 )
 
+fn gone_stages(recorded: set[NodeKey], declared: set[NodeKey]) → set[NodeKey] = recorded ∖ declared
+  rule r_a_declared_deliverable_is_never_gone must then (
+    ∀ key ∈ NodeKey · key ∈ declared ⇒ key ∉ result
+  )
+
 fn removals(
   gone: bool,
   wrote: map[RepoPath, text],

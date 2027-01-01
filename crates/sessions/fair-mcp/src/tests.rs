@@ -3342,7 +3342,7 @@ fn an_empty_list_of_deliverables_starts_nothing() {
         "{}",
         text(&replies[0])
     );
-    assert!(machine.side.starts().is_empty());
+    assert_eq!(machine.side.starts().len(), 0);
 }
 
 #[test]
@@ -3373,7 +3373,7 @@ fn start_on_a_project_below_the_top_of_a_checkout_is_refused_and_starts_nothing(
         &[call(1, "start", "{}")],
     );
     assert!(failed(&from_within[0]), "{:?}", from_within[0]);
-    assert!(machine.side.starts().is_empty());
+    assert_eq!(machine.side.starts().len(), 0);
 
     let started = run(
         machine.plugin("plain", None),

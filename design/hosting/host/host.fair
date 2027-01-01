@@ -2,6 +2,7 @@
 via deliver.code { path = "../crates/host/fair-host", adopted = true, lang = rust }
 use foundation.os { OsErrorKind, os_error_failure }
 use language.base { Failure, Fails }
+use hosting.layers { Active }
 use service { HostMode }
 
 section host_jobs
@@ -21,6 +22,22 @@ pub fn mode_of(asked: HostMode?, saved: HostMode, ran: bool) → HostMode?
   rule r_a_fresh_job_takes_the_mode_asked must when ¬ ran ∧ asked ≠ none then result = asked
   rule r_no_other_mode_than_asked must when asked ≠ none ∧ result ≠ none then result = asked
   rule r_a_start_that_asks_none_is_never_refused must when asked = none then result ≠ none
+
+pub enum Chosen = works { active: Active? } | refused
+
+pub fn deliverables_of(asked: Active?, saved: Active?, ran: bool) → Chosen
+  | none, _, _ → Chosen.works { active = saved }
+  | @a, @s, true when a ≠ s → Chosen.refused
+  | @a, _, _ → Chosen.works { active = a }
+  rule r_a_job_keeps_its_deliverables_until_it_finishes must when (
+    ran ∧ result is works { @active }
+  ) then active = saved
+  rule r_the_deliverables_asked_are_worked_on must when (
+    asked ≠ none ∧ result is works { @active }
+  ) then active = asked
+  rule r_a_start_that_names_no_deliverables_is_never_refused must when asked = none then (
+    result ≠ Chosen.refused
+  )
 
 pub fn backend_of(mode: HostMode) → Backend
   | HostMode.background → Backend.runtime

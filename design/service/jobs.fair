@@ -3,6 +3,7 @@ use std.observed { observed }
 use std.sets
 use std.store
 use std.strings
+use hosting.layers { Active }
 use hosting.project.checks { CheckCall }
 use workers.agent { SessionId }
 
@@ -185,16 +186,18 @@ pub fn jobs(checkouts: list[path], sessions: list[JobSession]) → list[path] = 
 
 section starting_a_host
 
+pub record StartAsk { mode: HostMode?, deliverables: Active? }
 pub record StartedHost {
   service: Service,
   mode: HostMode,
+  deliverables: Active?,
   socket: HostSocket,
   after: EventId? = none
 }
 pub enum HostlessTurn = parked | noted
 
 pub interface Hosts
-  op start(lock: HostLock, mode: HostMode?, paused: bool) → Result[StartedHost, Error] writes this
+  op start(lock: HostLock, ask: StartAsk, paused: bool) → Result[StartedHost, Error] writes this
   op check_below(root: path, dir: path, call: CheckCall) → Result[CheckReply?, Error] reads this
 
 pub interface Hostless

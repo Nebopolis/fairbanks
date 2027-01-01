@@ -1,5 +1,6 @@
 # fair
 use language.base { Speaker }
+use hosting.layers { Active }
 use service { EventChoice, HostMode }
 use std.sets
 use std.strings { contains, decimal }
@@ -30,6 +31,7 @@ record SavedState { parts: HostParts, outbox: list[Line] }
 
 record HostParts {
   mode: HostMode,
+  deliverables: Active?,
   members: list[Member],
   stage: LifeStage,
   awaited: list[Awaited],

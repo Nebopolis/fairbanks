@@ -372,6 +372,13 @@ machine slot_moves over slot.phase on SlotEvent initial free otherwise stay
   rule r_the_host_reads_only_what_no_reader_has must when (
     host_reads { @seen } ∧ phase = PhaseKind.reading
   ) then (
-    (phase' = PhaseKind.free ⇒ ¬ span.opened ∧ seen.only_design_text ∧ seen.both_ends_read)
+    (
+      phase' = PhaseKind.free
+      ⇒ (
+        ¬ span.opened
+        ∧ (seen.only_design_text ∨ (seen.limited ∧ ¬ seen.a_unit_reaches_it))
+        ∧ seen.both_ends_read
+      )
+    )
     ∧ (needs_no_reader(seen) ∧ ¬ span.opened ⇒ phase' = PhaseKind.free)
   )

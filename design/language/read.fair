@@ -39,6 +39,7 @@ pub record Deliverable {
   key: NodeKey,
   kind: KindName,
   entry: RepoEntry,
+  own_name: text?,
   shown_checks: set[CheckCode],
   states: set[NodeKey],
   parts: set[PartKey],

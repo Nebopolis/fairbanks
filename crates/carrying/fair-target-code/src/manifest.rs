@@ -189,7 +189,7 @@ mod tests {
         let written = |in_use: &InUse| -> Vec<RepoPath> {
             let revision = in_use.read(folder.at().expect("at"));
             let files = revision.derived_files().expect("derives");
-            files.into_iter().map(|(path, _)| path).collect()
+            files.into_keys().collect()
         };
         let one = fair_base::fixed!(RepoPath, "one/Cargo.toml");
         let two = fair_base::fixed!(RepoPath, "two/Cargo.toml");

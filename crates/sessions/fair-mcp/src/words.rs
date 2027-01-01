@@ -1235,26 +1235,8 @@ impl Renders for ServerTold {
                 other_deliverables,
                 deliverables,
             } => {
-                let how = if asked_mismatch.is_some() {
-                    " The host runs its tasks as that session started it, whatever mode this call asks."
-                } else {
-                    ""
-                };
-                write!(
-                    into,
-                    "Another session already serves the host of job {job} at {}. This session joined it as a client.{how}",
-                    root.display()
-                )
-                .and_then(|()| {
-                    if !*other_deliverables {
-                        return push_limited(deliverables.as_ref(), into);
-                    }
-                    let works = Active::said(deliverables.as_ref());
-                    write!(
-                        into,
-                        " The host works on {works}, whatever deliverables this call names."
-                    )
-                })
+                let warns = (asked_mismatch.is_some(), *other_deliverables);
+                push_joined((*job, root), warns, deliverables.as_ref(), into)
             }
             ServerTold::StartBusy => write!(
                 into,
@@ -1297,6 +1279,33 @@ fn push_orchestrator_ran(end: &fair_os::End, into: &mut String) -> std::fmt::Res
             end.by()
         )
     }
+}
+
+/// Renders [`ServerTold::Joined`] into `into`, warning where the host runs another way, or works on other deliverables, than the call asks.
+fn push_joined(
+    (job, root): (JobHash, &std::path::Path),
+    (other_mode, other_deliverables): (bool, bool),
+    deliverables: Option<&Active>,
+    into: &mut String,
+) -> std::fmt::Result {
+    let how = if other_mode {
+        " The host runs its tasks as that session started it, whatever mode this call asks."
+    } else {
+        ""
+    };
+    write!(
+        into,
+        "Another session already serves the host of job {job} at {}. This session joined it as a client.{how}",
+        root.display()
+    )?;
+    if !other_deliverables {
+        return push_limited(deliverables, into);
+    }
+    let works = Active::said(deliverables);
+    write!(
+        into,
+        " The host works on {works}, whatever deliverables this call names."
+    )
 }
 
 /// Names into `into` the deliverables a host works on, where it works on some alone.

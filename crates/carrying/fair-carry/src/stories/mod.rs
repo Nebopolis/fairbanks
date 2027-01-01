@@ -11304,12 +11304,7 @@ fn a_limited_hosts_recheck_keeps_the_rows_of_what_it_leaves_out() {
     let run = limited.design_check().check(tree.at().unwrap()).unwrap();
     assert_eq!(run.findings().unwrap().iter().count(), 1);
     let now = limited
-        .recheck(
-            &story.repo,
-            (&head, &run),
-            &open,
-            &fair_layer::Found::none(),
-        )
+        .recheck(&story.repo, (&head, &run), &open, fair_layer::Found::none())
         .unwrap();
     assert!(
         open.iter().all(|row| now.get(&row.id()).is_some()),

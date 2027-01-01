@@ -367,8 +367,27 @@ To answer an event with `fairbanks commit`, put the trailer `Fair-Answer: <event
 | `-C`, `--dir <DIR>` | `.` | The checkout to serve |
 | `--socket <PATH>` | `.fairbanks/host.sock` in the checkout | The socket to bind |
 | `--paused` | off | Starts the host paused until it is resumed |
+| `--deliverables <WORD>…` | all | The [deliverables](#choose-what-a-host-works-on) the host works on, separated by commas |
 
 The [README](../README.md#what-it-does) introduces external orchestrators and the Claude Code plugin.
+
+### Choose what a host works on
+
+A host works on every deliverable your design declares. Name some when you start it, and it plans, carries, reads and settles for those alone. Each word is one of these:
+
+| Word | Names |
+|---|---|
+| `code`, `workspace`, `page`, `design`, `verify` | Every deliverable of that kind |
+| A design folder, such as `hosting/layers/code` | The deliverables that the folder's `via` lines declare |
+| The path of a named value, such as `docs.oncall_page` | That deliverable |
+
+For example, `--deliverables design,page` works on the design and the documents and leaves the code alone.
+
+- A word that names nothing is refused at the start.
+- The job keeps its choice until it finishes. A later start that names none takes it. A start that names another set is refused.
+- What the host leaves out keeps its outputs and its record. The next host that has it still owes the work.
+- The host settles on the design check and on the declared checks of its deliverables. Its design check reads the findings of those alone and says so.
+- An edit of a file that none of its deliverables writes or watches needs no reader, unless it changes what the design says.
 
 ## Exit codes
 
@@ -457,7 +476,7 @@ CARGO_TERM_COLOR = "never"
 
 `fairbanks` reads one file whole: the checkout's, else the main checkout's, else the defaults. Two files are never merged. A key your worktree's file leaves out takes its default, not the main checkout's value.
 
-The plugin runs `orchestrator` when a session starts a job without naming a mode and no host serves that job. It adds the checkout's path as the last argument. The command must start a host on the checkout's `.fairbanks/host.sock` and exit with code 0 within 30 seconds, while the host keeps running.
+The plugin runs `orchestrator` when a session starts a job without naming a mode and no host serves that job. It adds the checkout's path as the last argument. When `start` names deliverables, it adds `--deliverables` and the words, separated by commas, after the path. The command must start a host on the checkout's `.fairbanks/host.sock` and exit with code 0 within 30 seconds, while the host keeps running.
 
 `orchestrator` is looked up on its own. The first file that sets it decides: the checkout's, the main checkout's, then your own `~/.config/fairbanks/local.toml`, which accepts no other key. An empty list in a checkout stops the search. A list whose first word is blank, such as `[""]`, is an error, and no wider file is tried. The environment variable `FAIRBANKS_ORCHESTRATOR` overrides all three. Write it as words split by spaces. A blank value turns the orchestrator off.
 

@@ -34,6 +34,7 @@ pub opaque record CheckOn {
   included: map[RepoPath, Digest],
   own: bool,
   since: TreeId? = none,
+  settles: set[NodeKey]? = none,
   declared: list[Declared]?,
   packages: map[NodeKey, CargoPackage],
   consumers: map[NodeKey, list[NodeKey]]
@@ -49,8 +50,10 @@ pub opaque record CheckOn {
     on = self,
     asked = Asked.design { scope = none }
   }
+  pub op settling(self, keys: set[NodeKey]) → CheckOn = CheckOn { ...self, settles = keys }
   pub op checks(self) → list[CheckAsk] = (
-    [self.design_check()] ++ (each d ∈ declared_of(self) · whole_ask(self, d))
+    [self.design_check()]
+    ++ (each d ∈ declared_of(self) where settled(self.settles, d) · whole_ask(self, d))
   )
   pub op names(self, name: CheckName) → bool = check_asked(self, name) ≠ none
     rule a_name_it_gives_can_be_asked must then (
@@ -74,6 +77,10 @@ pub opaque record CheckOn {
   ] = worker_ask_of(self, call, ctx)
   pub op run_of(self, stage: StageKey) → CheckAsk = stage_ask(self, stage, false)
   pub op compile_run_of(self, stage: StageKey) → CheckAsk = stage_ask(self, stage, true)
+
+fn settled(settles: set[NodeKey]?, d: Declared) → bool = (
+  match settles | none → true | @keys → (∃ key ∈ keys · belongs(d, key))
+)
 
 pub opaque record CheckAsk { on: CheckOn, asked: Asked }
   pub op check(self) → CheckId = called_check(call_of(self))
