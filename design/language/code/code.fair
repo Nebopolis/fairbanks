@@ -132,6 +132,7 @@ pub opaque record ReadFile {
     )
   )
 )
+  via met_by { answer = empty_file(RepoPath { steps = "a" }, Placement.keyed) }
   pub op find(self, name: Cell) → ReadItem? = (
     match self.is_source
     | true → (
@@ -284,6 +285,16 @@ pub opaque record CodeItem {
     )
   )
 )
+  via met_by {
+    answer = CodeItem {
+      symbol = none,
+      kind = ItemKind.other,
+      test = false,
+      visibility = Visibility.private,
+      line = none,
+      fingerprint = fingerprint_of([], [])
+    }
+  }
   pub op unconditional(self) → bool = ¬ self.test ∧ ¬ self.conditional
   pub op facts(self) → ItemFacts = facts_of(self)
 
@@ -298,6 +309,14 @@ pub opaque record CodeIndex {
   ∀ e ∈ edges
   · e.from ∈ items ∧ (match e.to | EdgeTarget.item { @key } → key ∈ items ∧ key ≠ e.from | _ → true)
 )
+  via met_by {
+    answer = CodeIndex {
+      items = {},
+      code = CodeFiles { held = {} },
+      edges = {},
+      bodies = CodeBodies.unread
+    }
+  }
   pub op joined(self, outside: Outside) → CodeIndex = joined_index(self, outside)
     rule a_join_keeps_the_calls_it_could_not_resolve must then (
       ∀ item ∈ ItemKey · result.unresolved_calls(item) = self.unresolved_calls(item)
