@@ -71,14 +71,12 @@ effect stage(
   head: ReadCommit,
   included: map[RepoPath, Digest]
 ) writes s.head, s.tree, s.copied, s.left_over
-  rule a_check_sees_the_tree_on_its_commit must then s.tree' = tree ∧ s.head' = head
-  rule each_named_ignored_file_is_the_checkouts must then (
-    ∀ p ∈ keys(included) · lookup(s.copied', p) = lookup(included, p)
-  )
+  rule a_check_sees_the_tree_on_its_commit must then s.tree' := tree ∧ s.head' := head
+  rule each_named_ignored_file_is_the_checkouts must then s.copied' := included
   rule an_ignored_file_that_is_no_longer_named_is_gone must then (
     ∀ p ∈ RepoPath · p ∉ keys(included) ⇒ lookup(s.copied', p) = none
   )
-  rule an_ephemeral_file_that_went_is_gone must then s.left_over' = {}
+  rule an_ephemeral_file_that_went_is_gone must then s.left_over' := {}
 
 section what_a_slots_command_leaves
 

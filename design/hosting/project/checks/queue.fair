@@ -181,21 +181,21 @@ fn stopped_end(in_process: bool, pool_stopped: bool) → CheckEnd = CheckEnd.no_
 }
 
 effect tell(end: CheckEnd) writes told, heard
-  rule each_asker_is_told_once must then told = 0 ∧ told' = 1 ∧ heard' = end
+  rule each_asker_is_told_once must then told = 0 ∧ told' := 1 ∧ heard' := end
 
 effect leave_slot writes slots.held, holds_target do leave_target, slot.free(slots)
 
 effect hold_target writes holds_target
-  rule the_target_is_this_runs must then holds_target'
+  rule the_target_is_this_runs must then holds_target' := true
 
 effect leave_target writes holds_target
-  rule the_next_build_may_go must then ¬ holds_target'
+  rule the_next_build_may_go must then holds_target' := false
 
 effect one_more_asks writes askers
-  rule one_more_waits must then askers' = askers + 1
+  rule one_more_waits must then askers' := askers + 1
 
 effect stop_pool writes pool_stopped
-  rule the_pool_stays_stopped must then pool_stopped'
+  rule the_pool_stays_stopped must then pool_stopped' := true
 
 machine asked_run over AskedRun.stand on RunEvent initial queued terminal done
   queued on begins
