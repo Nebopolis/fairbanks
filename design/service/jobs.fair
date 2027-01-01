@@ -1,9 +1,11 @@
 # fair
 use std.observed { observed }
+use std.process
 use std.sets
 use std.store
 use std.strings
 use hosting.project.checks { CheckCall }
+use repository.checkout { runtime_dir }
 use workers.agent { SessionId }
 
 section where_a_job_stands
@@ -61,7 +63,6 @@ pub fn standing_at(connect: Result[HostClient?, Error]) → JobStanding = standi
 
 section the_records_a_job_keeps
 
-store.dir runtime_dir { path = ".fairbanks" }
 store.file sessions_file {
   path = "sessions.json",
   under = runtime_dir,
@@ -93,16 +94,17 @@ enum end_event =
   | unpark { removed: bool } via observed
 
 pub component OnDisk
+  via process.runs
   var held: Parked?
   var listed: list[JobSession]
   effect record_sessions(sessions: list[JobSession]) writes listed, sessions_file
-    rule r_the_list_is_written_whole must then listed' = sessions ∧ store.write(sessions_file)
+    rule r_the_list_is_written_whole must then listed' := sessions ∧ store.write(sessions_file)
   effect write_parked(workers: list[SessionId], state: ParkState) writes held, parked_file
     rule r_a_record_is_written_whole must then (
-      held' = Parked { workers, state } ∧ store.write(parked_file)
+      held' := Parked { workers, state } ∧ store.write(parked_file)
     )
   effect remove_parked writes held
-    rule r_no_record_is_no_park must then held' = none
+    rule r_no_record_is_no_park must then held' := none
   machine job_park over job_end.stage on end_event initial running
     running, parking, parked on park { @workers, @wrote }
       | wrote → parking do write_parked(workers, ParkState.parking)
