@@ -158,6 +158,6 @@ machine watcher over Watcher.state on WatcherEvent initial watching terminal sto
   rule r_each_look_compares_with_the_last must when tick then was' = now
 
 effect poke writes pokes
-  rule r_poked must then pokes' = pokes + 1
+  rule r_poked must then pokes' := pokes + 1
 effect remember writes was
-  rule r_remembered must then was' = now
+  rule r_remembered must then was' := now
