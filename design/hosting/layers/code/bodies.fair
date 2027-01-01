@@ -427,7 +427,7 @@ record SourceModule { state: ModuleState, held: SourceText }
 const no_text: SourceText = SourceText { logic = "", help = "", tests = {} }
 
 effect write_module(source: SourceText) writes held
-  rule r_a_write_sets_what_the_file_reads_as must then held' = source
+  rule r_a_write_sets_what_the_file_reads_as must then held' := source
 
 machine module_life over SourceModule.state on ModuleEvent initial absent otherwise stay
   absent, stub on copy_accepted { @seed } → stub do write_module(seed)
