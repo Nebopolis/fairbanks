@@ -89,6 +89,8 @@ mod machine;
 mod merging;
 /// Commit messages as a stored format, with their trailers read once.
 mod message;
+/// Named nodes of a scratch space taken into a project's design.
+mod promote;
 /// What a project's files are read over, and the facts read of one set of files once each.
 mod read;
 /// A repository opened or started, and its reads of read commits and of a checkout.
@@ -140,6 +142,7 @@ pub use merging::{
 };
 pub use message::CommitText;
 pub use message::{AnswerTrailer, NewMessage};
+pub use promote::{Promoted, Promoting};
 pub(crate) use said::Overlay;
 pub use said::{ToolRefused, ToolSaid};
 pub use scratch::{

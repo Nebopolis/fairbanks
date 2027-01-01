@@ -258,6 +258,25 @@ fn a_space_is_not_made_over_a_folder_that_is_there_or_two_codebases_of_one_name(
 }
 
 #[test]
+fn a_space_that_cannot_be_committed_is_left_unmade() {
+    let machine = Machine::new();
+    let plain = machine.plain();
+    write(
+        &machine.path("gitconfig"),
+        "[user]\n\tuseConfigOnly = true\n",
+    );
+    let into = machine.path("spaces");
+
+    let (ok, printed) = machine.fairbanks(
+        &plain,
+        &["scratch", "new", "here", "--in", into.to_str().unwrap()],
+    );
+
+    assert!(!ok, "{printed}");
+    assert!(!into.join("here").exists(), "{printed}");
+}
+
+#[test]
 fn a_host_of_the_design_deliverable_starts_on_a_space() {
     let machine = Machine::new();
     let (space, _) = machine.space(&[&machine.colors()]);
@@ -319,4 +338,204 @@ fn the_list_shows_each_space_of_the_data_folder_and_why_one_does_not_read() {
 
     assert!(json.contains("\"host\":\"running\""), "{json}");
     assert!(json.contains("\"behind\":2"), "{json}");
+}
+
+const PAINT: &str = "# fair\npub enum shade =\n  | dark\n  | light\n";
+
+/// Ideas that name the landed design of `colors`, one another and, in `other`, a node by its folder.
+const IDEAS: &str = "# fair\nuse extra.colors { color }\nuse extra.colors.paint { shade }\n\nenum mood =\n  | calm\n  | loud\n\nfn pick(m: mood, x: color, s: shade) → color = (match (m, s) | (mood.calm, shade.dark) → x | _ → color.red)\n\nfn other(m: ideas.mood) → ideas.mood = m\n  rule other_keeps must then result = m\n";
+
+impl Machine {
+    /// The repository of [`Machine::colors`] with a folder `paint` of its design, and a space over it that holds [`IDEAS`], the function `pick` tied to `Color`.
+    fn ideas(&self) -> (PathBuf, PathBuf) {
+        let colors = self.colors();
+        self.commit(&colors, &[("design/paint/paint.fair", PAINT)]);
+        self.passes(&colors, &["design", "fmt", "design"]);
+        self.commit(&colors, &[]);
+        let (space, _) = self.space(&[&colors]);
+        write(&space.join("design/ideas/ideas.fair"), IDEAS);
+        self.passes(&space, &["design", "fmt", "design"]);
+        self.passes(
+            &space,
+            &[
+                "design",
+                "tie",
+                "design",
+                "ideas.pick",
+                "code/colors/src/lib.rs",
+                "Color",
+            ],
+        );
+        self.passes(&space, &["check", "design"]);
+        (space, colors)
+    }
+
+    /// Whether promoting `nodes` from `space` into `checkout`'s file `file`, written where `write`, passed, and what it printed.
+    fn promote(
+        &self,
+        space: &Path,
+        nodes: &[&str],
+        checkout: &Path,
+        file: &str,
+        write: bool,
+    ) -> (bool, String) {
+        let mut args = vec!["scratch", "promote"];
+        args.extend(nodes);
+        args.extend(["--into", checkout.to_str().unwrap(), "--file", file]);
+        if write {
+            args.push("--write");
+        }
+        self.fairbanks(space, &args)
+    }
+}
+
+const ALL: [&str; 3] = ["ideas.pick", "ideas.mood", "ideas.other"];
+
+#[test]
+fn a_promote_says_what_it_would_do_and_writes_nothing_until_asked() {
+    let machine = Machine::new();
+    let (space, colors) = machine.ideas();
+    let head = machine.git(&colors, &["rev-parse", "HEAD"]);
+
+    let (ok, preview) = machine.promote(&space, &ALL, &colors, "moods.fair", false);
+
+    assert!(ok, "{preview}");
+    assert!(preview.contains("would write "), "{preview}");
+    assert!(preview.contains("+use paint { shade }"), "{preview}");
+    assert!(
+        preview.contains("+fn other(m: mood) → mood = m"),
+        "{preview}"
+    );
+    assert!(
+        preview.contains("brings tie pick carries src/lib.rs Color"),
+        "{preview}"
+    );
+    assert!(preview.contains("  code ."), "{preview}");
+    assert!(preview.contains("  the code in src/lib.rs"), "{preview}");
+    assert_eq!(machine.git(&colors, &["status", "--porcelain"]), "");
+
+    let (ok, wrote) = machine.promote(&space, &ALL, &colors, "moods.fair", true);
+
+    assert!(ok, "{wrote}");
+    let moved = read(&colors.join("design/moods.fair"));
+    assert!(!moved.contains("extra."), "{moved}");
+    assert!(!moved.contains("ideas."), "{moved}");
+    assert!(moved.contains("use paint { shade }"), "{moved}");
+    machine.passes(&colors, &["check", "design"]);
+    let ties = read(&colors.join("design/meta/ties.tsv"));
+    assert_eq!(
+        ties.matches("src/lib.rs\tColor\tcarries").count(),
+        2,
+        "{ties}"
+    );
+    assert_eq!(machine.git(&colors, &["rev-parse", "HEAD"]), head);
+    assert!(read(&space.join("design/ideas/ideas.fair")).contains("fn pick"));
+    assert_eq!(
+        machine.git(&space, &["status", "--porcelain", "design/ideas"]),
+        "?? design/ideas/"
+    );
+}
+
+#[test]
+fn a_promote_is_refused_and_writes_nothing() {
+    let machine = Machine::new();
+    let (space, colors) = machine.ideas();
+    let refused = |nodes: &[&str], into: &Path, why: &str| {
+        let (ok, printed) = machine.promote(&space, nodes, into, "moods.fair", true);
+        assert!(!ok && printed.contains(why), "{why}: {printed}");
+        assert!(!into.join("design/moods.fair").exists(), "{printed}");
+    };
+
+    // Both nodes that `pick` and `other` name and that stay are listed.
+    refused(
+        &["ideas.pick", "ideas.other"],
+        &colors,
+        "name those too or state them otherwise: ideas.mood",
+    );
+    refused(&["ideas.none"], &colors, "is no node of the space");
+    refused(
+        &["ideas.other.other_keeps"],
+        &colors,
+        "is no node at the top",
+    );
+    let elsewhere = machine.repo("elsewhere", &[("design/project.fair", COLORS)]);
+    refused(&ALL, &elsewhere, "no codebase of this space is");
+
+    write(
+        &colors.join("design/taken.fair"),
+        "# fair\nenum mood =\n  | sad\n",
+    );
+    machine.passes(&colors, &["design", "fmt", "design"]);
+    refused(&ALL, &colors, "holds `mood` already");
+
+    write(&colors.join("design/taken.fair"), "# fair\nfn ( = =\n");
+    refused(&ALL, &colors, "does not parse");
+}
+
+#[test]
+fn a_promote_that_adds_an_error_says_so_and_does_not_write() {
+    let machine = Machine::new();
+    let (space, colors) = machine.ideas();
+    // The landed design lost the folder the ideas read since the space was made.
+    Disk::remove_dir(&colors.join("design/paint")).unwrap();
+
+    let (ok, printed) = machine.promote(&space, &ALL, &colors, "moods.fair", true);
+
+    assert!(!ok && printed.contains("would not write "), "{printed}");
+    assert!(printed.contains("adds error[names."), "{printed}");
+    assert!(!colors.join("design/moods.fair").exists(), "{printed}");
+}
+
+#[test]
+fn a_tie_whose_item_the_project_no_longer_holds_is_left_out_and_said() {
+    let machine = Machine::new();
+    let (space, colors) = machine.ideas();
+    write(&colors.join("src/lib.rs"), "pub enum Shade { Dark }\n");
+
+    let (_, printed) = machine.promote(&space, &ALL, &colors, "moods.fair", false);
+
+    assert!(
+        printed.contains("leaves out tie pick carries src/lib.rs Color"),
+        "{printed}"
+    );
+    assert!(!printed.contains("brings tie"), "{printed}");
+}
+
+#[test]
+fn a_promote_takes_an_import_only_where_the_project_has_one_of_its_name() {
+    let machine = Machine::new();
+    let colors = machine.colors();
+    let people = machine.repo(
+        "people",
+        &[(
+            "design/project.fair",
+            "# fair 1.0\npub enum role =\n  | lead\n",
+        )],
+    );
+    machine.passes(&people, &["design", "fmt", "design"]);
+    machine.commit(&people, &[]);
+    let (space, _) = machine.space(&[&colors, &people]);
+    write(
+        &space.join("design/idea.fair"),
+        "# fair\nuse extra.people { role }\n\nfn keep(r: role) → role = r\n",
+    );
+    machine.passes(&space, &["design", "fmt", "design"]);
+
+    let (ok, printed) = machine.promote(&space, &["keep"], &colors, "keep.fair", true);
+    assert!(
+        !ok && printed.contains("has no import named people"),
+        "{printed}"
+    );
+
+    write(
+        &colors.join("design/meta/settings.toml"),
+        &format!(
+            "[imports.people]\npath = \"{}\"\nversion = \"1.0\"\n",
+            people.join("design").display()
+        ),
+    );
+    let (ok, printed) = machine.promote(&space, &["keep"], &colors, "keep.fair", true);
+    assert!(ok, "{printed}");
+    assert!(read(&colors.join("design/keep.fair")).contains("use extra.people { role }"));
+    machine.passes(&colors, &["check", "design"]);
 }

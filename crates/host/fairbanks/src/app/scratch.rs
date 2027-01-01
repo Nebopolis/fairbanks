@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use fair_os::{Env, Places};
-use fair_project::NewScratch;
+use fair_project::{NewScratch, Promoting};
 
 use super::design::nothing;
 use super::error::Error;
@@ -64,6 +64,25 @@ pub(crate) fn run(op: ScratchOp, out: &mut dyn Write) -> Result<bool, Error> {
                     writeln!(out, "{space}")?;
                 }
             }
+        }
+        ScratchOp::Promote {
+            nodes,
+            into,
+            file,
+            dir,
+            write,
+        } => {
+            let promoted = opening
+                .promote(Promoting {
+                    space: &dir,
+                    nodes: &nodes,
+                    into: &into,
+                    file: &file,
+                    write,
+                })?
+                .map_err(|why| nothing(why.to_string()))?;
+            write!(out, "{promoted}")?;
+            return Ok(promoted.stands);
         }
     }
     Ok(true)

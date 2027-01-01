@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand};
 use fair_base::{JobHash, NamedPath, RepoDir, RepoPath};
 use fair_host::DesignTool;
+use fair_lang::NodeName;
 
 use crate::app::values::{file_line, job_hash, named_file, repo_dir, repo_file};
 
@@ -266,6 +267,32 @@ pub(crate) enum ScratchOp {
         /// Print the list as JSON.
         #[arg(long)]
         json: bool,
+    },
+    /// Take named nodes of a scratch space into a project's design, and
+    /// without --write only say what that would do.
+    ///
+    /// It prints the text it adds, the findings of the project's check it
+    /// adds and clears, the ties it brings, and what a host working on all
+    /// deliverables would then write. A name of the space's import of that
+    /// project becomes the project's own. It is refused where a node names
+    /// another of the space that is not named here, and --write where it
+    /// adds an error. The nodes stay in the space.
+    Promote {
+        /// Each node at the top of a file, by its name in the space's design.
+        #[arg(required = true, value_name = "NODE")]
+        nodes: Vec<NodeName>,
+        /// A folder of the project, whose design is `design` in it.
+        #[arg(long, value_name = "CHECKOUT")]
+        into: PathBuf,
+        /// The file that takes them, under the project's design folder.
+        #[arg(long, value_name = "FILE")]
+        file: String,
+        /// A folder of the scratch space. Default: the current directory.
+        #[arg(short = 'C', long, value_name = "DIR", default_value = ".")]
+        dir: PathBuf,
+        /// Write it into the project's working tree. Nothing is committed.
+        #[arg(long)]
+        write: bool,
     },
 }
 

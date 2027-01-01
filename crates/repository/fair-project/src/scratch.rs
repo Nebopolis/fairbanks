@@ -22,7 +22,7 @@ use crate::{Folder, Opening, ProjectError, ProjectImport};
 const BRANCH: &str = "scratch";
 
 /// The folder of a scratch space that holds its codebases.
-const CODE: &str = "code";
+pub(crate) const CODE: &str = "code";
 
 /// What a new scratch space ignores: what a host keeps in its checkout.
 const IGNORED: &str = "/.fairbanks\n";
@@ -31,7 +31,7 @@ const IGNORED: &str = "/.fairbanks\n";
 const NO_QUESTION: &str = "The question of this scratch space is still to be written.";
 
 /// A text this crate writes to a file, or reads whole from one.
-struct Text(String);
+pub(crate) struct Text(pub(crate) String);
 
 impl Print for Text {
     fn print(&self, out: &mut Printer<'_>) -> std::io::Result<()> {
@@ -59,6 +59,28 @@ pub enum ScratchRefused {
     Unborn(PathBuf),
     /// Two codebases of one name.
     TwoNamed(String),
+    /// A folder that lies in no scratch space's checkout.
+    NoSpace(PathBuf),
+    /// A file of a design that does not parse.
+    Unread(PathBuf),
+    /// A project whose repository no codebase of the space is.
+    AnotherRepository(String),
+    /// A word that is no path of a design file.
+    NoFile(String),
+    /// A promote that names no node.
+    NoNodes,
+    /// A name of no node of the space.
+    NoNode(String),
+    /// A node under another, a section or a `via` line.
+    NotTopLevel(String),
+    /// A name the target's folder holds already.
+    NameTaken(String),
+    /// The nodes of the space that the named ones name and that are not named.
+    Unnamed(Vec<String>),
+    /// The imports the named nodes use that the target lacks.
+    NoImport(Vec<String>),
+    /// The target's text as the language would not take it.
+    Untaken(String),
 }
 
 impl fmt::Display for ScratchRefused {
@@ -72,6 +94,37 @@ impl fmt::Display for ScratchRefused {
                 write!(f, "{}: its default branch has no commit", dir.display())
             }
             ScratchRefused::TwoNamed(name) => write!(f, "two codebases are named `{name}`"),
+            ScratchRefused::NoSpace(dir) => {
+                write!(f, "{} lies in no git checkout", dir.display())
+            }
+            ScratchRefused::Unread(file) => write!(f, "{} does not parse", file.display()),
+            ScratchRefused::AnotherRepository(address) => {
+                write!(f, "no codebase of this space is {address}")
+            }
+            ScratchRefused::NoFile(file) => {
+                write!(f, "`{file}` is no `.fair` file under the design folder")
+            }
+            ScratchRefused::NoNodes => f.write_str("name a node to promote"),
+            ScratchRefused::NoNode(name) => write!(f, "`{name}` is no node of the space"),
+            ScratchRefused::NotTopLevel(name) => {
+                write!(f, "`{name}` is no node at the top of a file")
+            }
+            ScratchRefused::NameTaken(name) => {
+                write!(f, "the project's design holds `{name}` already")
+            }
+            ScratchRefused::Unnamed(names) => write!(
+                f,
+                "these name nodes of the space that are not promoted with them, so name those too or state them otherwise: {}",
+                names.join(" ")
+            ),
+            ScratchRefused::NoImport(aliases) => write!(
+                f,
+                "the project's design has no import named {}",
+                aliases.join(", ")
+            ),
+            ScratchRefused::Untaken(text) => {
+                write!(f, "the project's file would not read:\n{text}")
+            }
         }
     }
 }
@@ -152,7 +205,7 @@ impl fmt::Display for MadeScratch {
 }
 
 /// The name in the design of the codebase `name`: a folder and an import's alias take no other character.
-fn alias_of(name: &str) -> Name {
+pub(crate) fn alias_of(name: &str) -> Name {
     let word = |c: char| if c.is_ascii_alphanumeric() { c } else { '_' };
     let mut alias: String = name.chars().map(word).collect();
     // `meta` is the tables' folder, and `std` and `extra` are the language's.
@@ -191,9 +244,12 @@ fn invalid() -> std::io::Error {
 }
 
 /// The text of the file at `path`, where it is there.
-fn text_of(path: &Path) -> Result<Option<String>, ProjectError> {
+pub(crate) fn text_of(path: &Path) -> Result<Option<String>, ProjectError> {
     let read = Disk::read::<Text>(path).map_err(|err| crate::error::io(path, &err))?;
-    Ok((read.present().ok().flatten()).map(|Text(text)| text))
+    let read = read
+        .present()
+        .map_err(|_| crate::error::io(path, &std::io::ErrorKind::InvalidData.into()))?;
+    Ok(read.map(|Text(text)| text))
 }
 
 /// Each folder of the design folder `design` that holds a design file, by its name in a `use` line, the top left out.
@@ -424,28 +480,47 @@ impl Opening {
         if Disk::facts(&dir)?.is_some() {
             return Ok(Err(ScratchRefused::Taken(dir)));
         }
-        let mut codebases = match self.codebases(checkouts)? {
+        let codebases = match self.codebases(checkouts)? {
             Ok(codebases) => codebases,
             Err(why) => return Ok(Err(why)),
         };
         Disk::make_dir(&dir)?;
         let dir = Disk::resolved(&dir)?.map_or(dir, |there| there.to_path_buf());
+        let made = self.make_space(&dir, name, about.unwrap_or(NO_QUESTION), codebases);
+        // A space made in part would refuse the next try, and holds nothing of anyone's.
+        if made.is_err() {
+            Disk::remove_dir(&dir)?;
+        }
+        Ok(Ok(made?))
+    }
+
+    /// Makes the space `name` in its new folder `dir`.
+    fn make_space(
+        &self,
+        dir: &Path,
+        name: &str,
+        about: &str,
+        mut codebases: Vec<Codebase>,
+    ) -> Result<MadeScratch, ProjectError> {
         let branch = fair_base::fixed!(fair_base::BranchName, BRANCH);
-        fair_git::start_repository(&dir, &branch, self.caller()).git()?;
-        write_under(&dir, &[(".gitignore".to_owned(), IGNORED.to_owned())])?;
+        fair_git::start_repository(dir, &branch, self.caller()).git()?;
+        write_under(dir, &[(".gitignore".to_owned(), IGNORED.to_owned())])?;
         for code in &codebases {
             let at = format!("{CODE}/{}", code.name);
-            let at: RepoPath = at.parse().map_err(|_| crate::error::io(&dir, &invalid()))?;
-            fair_git::add_submodule(&dir, &at, &code.landed, self.caller()).git()?;
+            let at: RepoPath = at.parse().map_err(|_| crate::error::io(dir, &invalid()))?;
+            fair_git::add_submodule(dir, &at, &code.landed, self.caller()).git()?;
         }
-        self.write_design(&dir, about.unwrap_or(NO_QUESTION), &mut codebases)?;
+        self.write_design(dir, about, &mut codebases)?;
         fair_git::commit_everything(
-            &dir,
+            dir,
             &format!("Start the scratch space {name}"),
             self.caller(),
         )
         .git()?;
-        Ok(Ok(MadeScratch { dir, codebases }))
+        Ok(MadeScratch {
+            dir: dir.to_path_buf(),
+            codebases,
+        })
     }
 
     /// The codebase each of `checkouts` is of, or with none that of the checkout around the working folder, where there is one.
