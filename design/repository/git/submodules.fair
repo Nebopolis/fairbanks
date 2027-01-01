@@ -6,23 +6,30 @@ use language.base { BranchName, CommitId, RepoPath }
 section what_a_repository_offers
 
 pub record Offered { store: path, address: text, commit: CommitId, date: text }
-pub record Submodule { path: RepoPath, address: text }
+pub record Module { path: RepoPath, address: text }
 
-pub fn address_of(origin: text, main: text) → text = (
-  match origin = "" | true → main | false → origin
+pub fn address_of(origin: text, relative: bool, main: text) → text = (
+  match (origin = "", relative)
+  | (true, _) → main
+  | (false, true) → main ++ "/" ++ origin
+  | (false, false) → origin
 )
-  rule an_origin_is_the_address must then (
-    ∀ origin ∈ text · ∀ main ∈ text · origin ≠ "" ⇒ address_of(origin, main) = origin
+  rule an_origin_that_is_no_relative_path_is_the_address must then (
+    ∀ origin ∈ text · ∀ main ∈ text · origin ≠ "" ⇒ address_of(origin, false, main) = origin
+  )
+  rule a_relative_origin_is_read_from_the_repository must then (
+    ∀ origin ∈ text
+    · ∀ main ∈ text · origin ≠ "" ⇒ address_of(origin, true, main) = main ++ "/" ++ origin
   )
   rule a_repository_with_no_origin_is_named_by_its_path must then (
-    ∀ main ∈ text · address_of("", main) = main
+    ∀ relative ∈ bool · ∀ main ∈ text · address_of("", relative, main) = main
   )
 
 pub fn offered(repo: Git) → Result[Offered?, GitError] ∈ Result[Offered?, GitError]
   via observed { of = git }
 pub fn past_head(repo: Git, to: CommitId) → Result[int?, GitError] ∈ Result[int?, GitError]
   via observed { of = git }
-pub fn lender(repo: Git) → path? ∈ path?
+pub fn borrows_from(repo: Git) → path? ∈ path?
   via observed { of = git }
 
 section a_repository_that_holds_others
@@ -42,8 +49,5 @@ pub fn commit_everything(dir: path, message: text, caller: GitCaller) → Result
   GitError
 ] ∈ Result[none, GitError]
   via observed { of = git }
-pub fn submodules(dir: path, caller: GitCaller) → Result[list[Submodule], GitError] ∈ Result[
-  list[Submodule],
-  GitError
-]
+pub fn modules(dir: path) → Result[list[Module], GitError] ∈ Result[list[Module], GitError]
   via observed { of = git }

@@ -271,12 +271,12 @@ pub(crate) enum ScratchOp {
     /// Take named nodes of a scratch space into a project's design, and
     /// without --write only say what that would do.
     ///
-    /// It prints the text it adds, the findings of the project's check it
+    /// It prints the text it adds, the findings of the design check it
     /// adds and clears, the ties it brings, and what a host working on all
     /// deliverables would then write. A name of the space's import of that
     /// project becomes the project's own. It is refused where a node names
-    /// another of the space that is not named here, and --write where it
-    /// adds an error. The nodes stay in the space.
+    /// another of the space that is not named here. Where it adds an error it
+    /// exits 1, and --write writes nothing. The nodes stay in the space.
     Promote {
         /// Each node at the top of a file, by its name in the space's design.
         #[arg(required = true, value_name = "NODE")]

@@ -10,21 +10,28 @@ use fair_base::{
     CitedText, DesignFile, FilesAs as _, FolderPath, Located, Name, NodePath, RepoDir, RepoPath,
     RowKey, StatedAt, StatedFinding, StatedSubject, Word,
 };
-use fair_form::{Fault, Format, Raw};
+use fair_form::{Fault, Format, Print, Printer, Raw};
 use fair_lang::{Design, DesignFiles, FindingCites, FindingWords, LanguageVersion, Std};
 use fair_os::{Disk, WorkingTree};
 
 use crate::settings::SettingsFile;
 use crate::{ProjectCode, ProjectError, ProjectFailed, ProjectImport, SettingFault, Settings};
 
-/// Plain UTF-8 text format for reading an imported `project.fair` through `fair_os::Disk`.
-struct PlainText(String);
+/// Plain UTF-8 text, as this crate reads a file whole, such as an imported `project.fair`, and writes one.
+pub(crate) struct PlainText(pub(crate) String);
 
 impl Format for PlainText {
     type Fault = Fault;
 
     fn read(raw: Raw<'_>) -> Result<PlainText, Fault> {
         Ok(PlainText(raw.text()?.to_owned()))
+    }
+}
+
+impl Print for PlainText {
+    fn print(&self, out: &mut Printer<'_>) -> std::io::Result<()> {
+        out.text(&self.0);
+        Ok(())
     }
 }
 
@@ -50,7 +57,7 @@ fn settings_err(why: SettingFault) -> ProjectError {
     })
 }
 
-fn read_plain(path: &Path) -> Result<Option<String>, ProjectError> {
+pub(crate) fn read_plain(path: &Path) -> Result<Option<String>, ProjectError> {
     let text = Disk::read::<PlainText>(path)
         .map_err(|err| crate::error::io(path, &err))?
         .present()

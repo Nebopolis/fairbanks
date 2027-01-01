@@ -42,6 +42,10 @@ pub fn taken_in(named: set[text], refs: set[SpaceReference]) → set[text] = (
     )
   )
 
+pub fn means_the_same(meant: set[text], means: set[text]) → bool = meant = means
+  rule a_promote_is_written_only_where_each_name_means_what_it_meant must then (
+    ∀ meant ∈ set[text] · ∀ means ∈ set[text] · means_the_same(meant, means) ⇔ meant = means
+  )
 pub enum promoted_file = design_files | ids_table | ties_table | confirmations
 pub fn promoted_writes(write: bool, stands: bool) → set[promoted_file] = (
   match write ∧ stands

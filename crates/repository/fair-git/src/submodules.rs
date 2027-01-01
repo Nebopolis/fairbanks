@@ -8,7 +8,8 @@ use fair_base::{BranchName, CommitId, RepoPath};
 use fair_form::{Fault, Format, Raw};
 
 use crate::run::run_in;
-use crate::{Git, GitCaller, GitError, RefName};
+use crate::store::{failed, gix_id};
+use crate::{Cause, Git, GitCaller, GitError, RefName};
 
 /// What a repository offers to be another's submodule: its store, its address, and the commit that landed on it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,6 +35,22 @@ impl Landed {
     }
 }
 
+/// A value of git's config as text, such as an address or a path.
+struct Value(String);
+
+impl Format for Value {
+    type Fault = Fault;
+
+    fn read(raw: Raw<'_>) -> Result<Value, Fault> {
+        Ok(Value(raw.text()?.to_owned()))
+    }
+}
+
+/// The text `bytes` spell, where they are text.
+fn text_of(bytes: &[u8]) -> Option<String> {
+    Value::read_bytes(bytes).ok().map(|Value(text)| text)
+}
+
 /// The first object directory a repository's alternates file names.
 struct Alternates(PathBuf);
 
@@ -48,20 +65,25 @@ impl Format for Alternates {
 
 /// A submodule as `.gitmodules` states it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Submodule {
+pub struct Module {
     /// Where it lies in the repository.
     pub path: RepoPath,
     /// Its address.
     pub address: String,
 }
 
-/// What git printed, trimmed.
-fn said<A: AsRef<OsStr> + ?Sized>(
-    dir: &Path,
-    caller: &GitCaller,
-    args: &[&A],
-) -> Result<String, GitError> {
-    Ok(run_in(dir, caller, args)?.to_string().trim().to_owned())
+/// A `.gitmodules` file.
+struct Modules(gix::submodule::File);
+
+impl Format for Modules {
+    type Fault = Fault;
+
+    fn read(raw: Raw<'_>) -> Result<Modules, Fault> {
+        let config = gix::config::File::default();
+        gix::submodule::File::from_bytes(raw.bytes(), None, &config)
+            .map(Modules)
+            .map_err(|_| Fault::misspelled("it is no .gitmodules file"))
+    }
 }
 
 impl Git {
@@ -86,8 +108,11 @@ impl Git {
         let Some(commit) = landed else {
             return Ok(None);
         };
-        let url = ["config", "--get", "--default", "", "remote.origin.url"];
-        let origin = said(&root, &self.caller, &url)?;
+        let repo = self.local();
+        let config = repo.config_snapshot();
+        let origin = (config.string("remote.origin.url"))
+            .and_then(|url| text_of(url.as_ref()))
+            .unwrap_or_default();
         // A relative path is one from the repository, which leads nowhere from another.
         let relative = !origin.contains(':') && !Path::new(&origin).is_absolute();
         let address = if origin.is_empty() {
@@ -97,8 +122,13 @@ impl Git {
         } else {
             origin
         };
-        let on = commit.to_string();
-        let date = said(&root, &self.caller, &["log", "-1", "--format=%cs", &on])?;
+        let made = (repo.find_commit(gix_id(&commit)))
+            .map_err(failed("read the landed commit"))?
+            .time()
+            .map_err(failed("read the landed commit"))?;
+        let date = made
+            .format(gix::date::time::format::SHORT)
+            .map_err(failed("date the landed commit"))?;
         Ok(Some(Landed {
             store: self.common_dir(),
             address,
@@ -107,27 +137,37 @@ impl Git {
         }))
     }
 
-    /// The main checkout of the repository on this machine whose objects this one borrows, as the clone [`add_submodule`] makes does.
+    /// The git directory this repository borrows its objects from, as the clone [`add_submodule`] makes does from its source; `None` where it borrows from none.
     #[must_use]
-    pub fn lender(&self) -> Option<PathBuf> {
+    pub fn borrows_from(&self) -> Option<PathBuf> {
         let alternates = self.common_dir().join("objects/info/alternates");
         let read = fair_os::Disk::read::<Alternates>(&alternates).ok()?;
         let Alternates(objects) = read.present().ok()??;
-        // Its objects are `<checkout>/.git/objects`.
-        Some(objects.parent()?.parent()?.to_path_buf())
+        objects.parent().map(Path::to_path_buf)
     }
 
-    /// How many commits `to` holds that HEAD does not; `None` where this checkout's repository holds no `to`.
+    /// How many commits `to` holds that HEAD does not; `None` before the first commit, or where this repository holds no `to`.
     ///
     /// # Errors
     /// When git fails.
     pub fn past_head(&self, to: &CommitId) -> Result<Option<usize>, GitError> {
+        let Some(head) = self.head()?.commit else {
+            return Ok(None);
+        };
         if !self.has(to) {
             return Ok(None);
         }
-        let range = format!("HEAD..{to}");
-        let count = said(&self.root, &self.caller, &["rev-list", "--count", &range])?;
-        Ok(count.parse().ok())
+        let repo = self.local();
+        let walk = (repo.rev_walk([gix_id(to)]))
+            .with_hidden([gix_id(&head)])
+            .all()
+            .map_err(failed("walk to the landed commit"))?;
+        let mut count = 0;
+        for step in walk {
+            step.map_err(failed("walk to the landed commit"))?;
+            count += 1;
+        }
+        Ok(Some(count))
     }
 }
 
@@ -194,47 +234,36 @@ pub fn commit_everything(dir: &Path, message: &str, caller: &GitCaller) -> Resul
     Ok(())
 }
 
-/// Each submodule `.gitmodules` of the checkout at `dir` states, by its path.
+/// Each submodule `.gitmodules` of the checkout at `dir` states, by its path; none where it has no such file.
 ///
 /// # Errors
-/// When git fails.
-pub fn submodules(dir: &Path, caller: &GitCaller) -> Result<Vec<Submodule>, GitError> {
-    if !fair_os::Disk::is_file(&dir.join(".gitmodules")) {
+/// When the file does not read.
+pub fn modules(dir: &Path) -> Result<Vec<Module>, GitError> {
+    let file = dir.join(".gitmodules");
+    let unread = |kind| {
+        GitError(Cause::Io {
+            path: file.clone(),
+            kind,
+        })
+    };
+    let read = fair_os::Disk::read::<Modules>(&file).map_err(|err| unread(err.kind()))?;
+    let read = read
+        .present()
+        .map_err(|_| unread(std::io::ErrorKind::InvalidData))?;
+    let Some(Modules(modules)) = read else {
         return Ok(Vec::new());
+    };
+    let mut found = Vec::new();
+    for name in modules.names() {
+        let path = (modules.path(name)).map_err(failed("read .gitmodules"))?;
+        let path = text_of(path.as_ref()).and_then(|path| path.parse::<RepoPath>().ok());
+        let url = (modules.config()).string_by("submodule", Some(name), "url");
+        let address = url.and_then(|url| text_of(url.as_ref()));
+        match (path, address) {
+            (Some(path), Some(address)) => found.push(Module { path, address }),
+            _ => return Err(unread(std::io::ErrorKind::InvalidData)),
+        }
     }
-    let mut paths = Vec::new();
-    let listed = [
-        "config",
-        "--file",
-        ".gitmodules",
-        "--get-regexp",
-        r"^submodule\..*\.path$",
-    ];
-    for line in said(dir, caller, &listed)?.lines() {
-        let Some((key, path)) = line.split_once(' ') else {
-            continue;
-        };
-        let Some(module) = key.strip_suffix(".path") else {
-            continue;
-        };
-        let Ok(path) = path.parse::<RepoPath>() else {
-            continue;
-        };
-        let url = format!("{module}.url");
-        let asked = [
-            "config",
-            "--file",
-            ".gitmodules",
-            "--get",
-            "--default",
-            "",
-            &url,
-        ];
-        paths.push(Submodule {
-            path,
-            address: said(dir, caller, &asked)?,
-        });
-    }
-    paths.sort_by(|a, b| a.path.cmp(&b.path));
-    Ok(paths)
+    found.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(found)
 }

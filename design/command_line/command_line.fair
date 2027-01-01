@@ -47,6 +47,7 @@ pub record Found {
   carried: Carried,
   served: ServeState,
   job_read: bool,
+  promote_stands: bool,
   failed: Error?
 }
 
@@ -97,6 +98,7 @@ pub fn main(line: Line, found: Found) → ExitCode
     ∧ found.carried ≠ Carried.unread
     ∧ found.served = ServeState.finished
     ∧ found.job_read
+    ∧ found.promote_stands
   ) then (
     line is asks { @command } ∧ ¬ reads_design(command) ∧ found.lifted is ok { @value } ∧ value ≠ {}
     ⇒ result = 0
@@ -128,6 +130,10 @@ fn run(command: Command, found: Found) → ExitCode
   )
   | Command.mcp { @check, etc }, _ when mcp(found.carried, check) = McpDoes.fail → 1
   | Command.serve { etc }, _ when found.served ≠ ServeState.finished → 1
+  | Command.scratch { op = @scratch_op }, _ when ¬ scratch_passes(
+    scratch_op,
+    found.promote_stands
+  ) → 1
   | Command.checks { etc }, _ when found.design = none → 1
   | { Command.attention, Command.why { etc } }, _ when ¬ found.job_read → 1
   | _, _ → (match found.failed | none → 0 | _ → 1)

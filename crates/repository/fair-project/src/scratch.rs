@@ -8,15 +8,14 @@ use std::path::{Path, PathBuf};
 
 use fair_base::{FileWrites, FilesWrite as _, Name, RepoPath};
 use fair_checkout::Claimed;
-use fair_form::{Fault, Format, Print, Printer, Raw};
 use fair_git::{Git, Landed};
 use fair_lang::{Design, LanguageVersion};
 use fair_os::{Disk, Places, WorkingTree};
 use serde::Serialize;
 
 use crate::error::GitResult as _;
-use crate::imports::{Imports, project_version};
-use crate::{Folder, Opening, ProjectError, ProjectImport};
+use crate::imports::{Imports, PlainText, project_version, read_plain};
+use crate::{Folder, Opening, ProjectError, ProjectImport, ToolSaid};
 
 /// The branch a scratch space is on, since a host commits on no default branch.
 const BRANCH: &str = "scratch";
@@ -29,24 +28,6 @@ const IGNORED: &str = "/.fairbanks\n";
 
 /// What a new scratch space says of itself where nobody said.
 const NO_QUESTION: &str = "The question of this scratch space is still to be written.";
-
-/// A text this crate writes to a file, or reads whole from one.
-pub(crate) struct Text(pub(crate) String);
-
-impl Print for Text {
-    fn print(&self, out: &mut Printer<'_>) -> std::io::Result<()> {
-        out.text(&self.0);
-        Ok(())
-    }
-}
-
-impl Format for Text {
-    type Fault = Fault;
-
-    fn read(raw: Raw<'_>) -> Result<Text, Fault> {
-        Ok(Text(raw.text()?.to_owned()))
-    }
-}
 
 /// Why a scratch space is not made, or nothing is promoted from one.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -81,6 +62,10 @@ pub enum ScratchRefused {
     NoImport(Vec<String>),
     /// The target's text as the language would not take it.
     Untaken(String),
+    /// The names that would mean something else in the target, each with its node.
+    Rebound(Vec<String>),
+    /// A new space's design that fmt refuses, in its words.
+    Unformatted(String),
 }
 
 impl fmt::Display for ScratchRefused {
@@ -122,6 +107,14 @@ impl fmt::Display for ScratchRefused {
                 "the project's design has no import named {}",
                 aliases.join(", ")
             ),
+            ScratchRefused::Rebound(names) => write!(
+                f,
+                "in the project, names of these would mean something else, so rename the node that takes the name or promote into another folder: {}",
+                names.join("; ")
+            ),
+            ScratchRefused::Unformatted(why) => {
+                write!(f, "the new design does not format: {why}")
+            }
             ScratchRefused::Untaken(text) => {
                 write!(f, "the project's file would not read:\n{text}")
             }
@@ -221,7 +214,9 @@ pub(crate) fn alias_of(name: &str) -> Name {
 /// `text` as a `.fair` text literal.
 fn literal(text: &str) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    format!("\"{}\"", line.replace('\\', "\\\\").replace('"', "\\\""))
+    let line = line.replace('\\', "\\\\").replace('"', "\\\"");
+    // A brace opens a hole in a text, and a doubled one is the brace.
+    format!("\"{}\"", line.replace('{', "{{").replace('}', "}}"))
 }
 
 /// Writes each file of `files` under the folder `dir`.
@@ -230,7 +225,7 @@ fn write_under(dir: &Path, files: &[(String, String)]) -> Result<(), ProjectErro
     for (path, text) in files {
         let path: RepoPath = (path.parse()).map_err(|_| crate::error::io(dir, &invalid()))?;
         writes
-            .write(path, &Text(text.clone()))
+            .write(path, &PlainText(text.clone()))
             .map_err(ProjectError::from)?;
     }
     let tree = WorkingTree::at(dir.to_path_buf());
@@ -241,15 +236,6 @@ fn write_under(dir: &Path, files: &[(String, String)]) -> Result<(), ProjectErro
 /// A path that is no path of a repository.
 fn invalid() -> std::io::Error {
     std::io::ErrorKind::InvalidFilename.into()
-}
-
-/// The text of the file at `path`, where it is there.
-pub(crate) fn text_of(path: &Path) -> Result<Option<String>, ProjectError> {
-    let read = Disk::read::<Text>(path).map_err(|err| crate::error::io(path, &err))?;
-    let read = read
-        .present()
-        .map_err(|_| crate::error::io(path, &std::io::ErrorKind::InvalidData.into()))?;
-    Ok(read.map(|Text(text)| text))
 }
 
 /// Each folder of the design folder `design` that holds a design file, by its name in a `use` line, the top left out.
@@ -300,7 +286,9 @@ pub struct HeldCodebase {
     pub name: String,
     /// The commit its submodule is at, where it is checked out.
     pub commit: Option<String>,
-    /// How many commits the landed one is ahead, as far as this machine knows.
+    /// The landed commit, as far as this machine knows.
+    pub landed: Option<String>,
+    /// How many commits the landed one holds that the submodule's does not.
     pub behind: Option<usize>,
 }
 
@@ -318,12 +306,13 @@ pub enum HostStands {
 
 impl HostStands {
     fn of(checkout: &Path) -> HostStands {
-        if !Claimed::held(checkout) {
-            HostStands::None
-        } else if Claimed::of(checkout).is_some_and(|claimed| claimed.restarts()) {
+        // A restarting host holds no claim while its process is replaced, so its record is asked first.
+        if Claimed::of(checkout).is_some_and(|claimed| claimed.restarts()) {
             HostStands::Restarting
-        } else {
+        } else if Claimed::held(checkout) {
             HostStands::Running
+        } else {
+            HostStands::None
         }
     }
 }
@@ -337,6 +326,7 @@ impl fmt::Display for ListedScratch {
         for HeldCodebase {
             name,
             commit,
+            landed,
             behind,
         } in &self.codebases
         {
@@ -345,7 +335,8 @@ impl fmt::Display for ListedScratch {
                 None => write!(f, "\n  {CODE}/{name} is not checked out")?,
             }
             match behind {
-                Some(0) => write!(f, ", the landed commit")?,
+                Some(0) if commit == landed => write!(f, ", the landed commit")?,
+                Some(0) => write!(f, ", ahead of what landed")?,
                 Some(1) => write!(f, ", 1 commit behind what landed")?,
                 Some(behind) => write!(f, ", {behind} commits behind what landed")?,
                 None => {}
@@ -429,7 +420,7 @@ impl Opening {
         if let Some(file) = left_out.first() {
             space.unread = Some(format!("{} does not parse", file.display()));
         }
-        for module in fair_git::submodules(&space.folder, self.caller()).git()? {
+        for module in fair_git::modules(&space.folder).git()? {
             let Some(name) = module.path.as_str().strip_prefix("code/") else {
                 continue;
             };
@@ -445,6 +436,7 @@ impl Opening {
         let mut held = HeldCodebase {
             name: name.to_owned(),
             commit: None,
+            landed: None,
             behind: None,
         };
         // An empty folder lies in the space's own checkout.
@@ -453,9 +445,21 @@ impl Opening {
         }
         let git = Git::open(dir, self.caller().clone()).git()?;
         held.commit = git.head().git()?.commit.map(|commit| commit.to_string());
-        // The repository it was cloned from knows what landed since; its own refs are as they were cloned.
-        let lender = (git.lender()).and_then(|dir| Git::open(&dir, self.caller().clone()).ok());
-        if let Some(landed) = lender.as_ref().unwrap_or(&git).landed().git()? {
+        // The repository it borrows from knows what landed since; its own refs are as they were cloned, which only a space that borrows from none can go by.
+        let landed = match git.borrows_from() {
+            None => git.landed().git()?,
+            Some(store) => (store.ends_with(".git"))
+                .then(|| store.parent())
+                .flatten()
+                .and_then(|checkout| Git::open(checkout, self.caller().clone()).ok())
+                .filter(|source| source.common_dir() == store)
+                .map(|source| source.landed())
+                .transpose()
+                .git()?
+                .flatten(),
+        };
+        if let Some(landed) = landed {
+            held.landed = Some(landed.commit.to_string());
             held.behind = git.past_head(&landed.commit).git()?;
         }
         Ok(held)
@@ -490,10 +494,13 @@ impl Opening {
         let dir = Disk::resolved(&dir)?.map_or(dir, |there| there.to_path_buf());
         let made = self.make_space(&dir, name, about.unwrap_or(NO_QUESTION), codebases);
         // A space made in part would refuse the next try, and holds nothing of anyone's.
-        if made.is_err() {
-            Disk::remove_dir(&dir)?;
+        if !matches!(made, Ok(Ok(_))) {
+            let removed = Disk::remove_dir(&dir);
+            if made.is_ok() {
+                removed?;
+            }
         }
-        Ok(Ok(made?))
+        made
     }
 
     /// Makes the space `name` in its new folder `dir`.
@@ -503,7 +510,7 @@ impl Opening {
         name: &str,
         about: &str,
         mut codebases: Vec<Codebase>,
-    ) -> Result<MadeScratch, ProjectError> {
+    ) -> Result<Result<MadeScratch, ScratchRefused>, ProjectError> {
         let branch = fair_base::fixed!(fair_base::BranchName, BRANCH);
         fair_git::start_repository(dir, &branch, self.caller()).git()?;
         write_under(dir, &[(".gitignore".to_owned(), IGNORED.to_owned())])?;
@@ -512,17 +519,19 @@ impl Opening {
             let at: RepoPath = at.parse().map_err(|_| crate::error::io(dir, &invalid()))?;
             fair_git::add_submodule(dir, &at, &code.landed, self.caller()).git()?;
         }
-        self.write_design(dir, about, &mut codebases)?;
+        if let Err(why) = self.write_design(dir, about, &mut codebases)? {
+            return Ok(Err(why));
+        }
         fair_git::commit_everything(
             dir,
             &format!("Start the scratch space {name}"),
             self.caller(),
         )
         .git()?;
-        Ok(MadeScratch {
+        Ok(Ok(MadeScratch {
             dir: dir.to_path_buf(),
             codebases,
-        })
+        }))
     }
 
     /// The codebase each of `checkouts` is of, or with none that of the checkout around the working folder, where there is one.
@@ -563,7 +572,7 @@ impl Opening {
         dir: &Path,
         about: &str,
         codebases: &mut [Codebase],
-    ) -> Result<(), ProjectError> {
+    ) -> Result<Result<(), ScratchRefused>, ProjectError> {
         let design = dir.join("design");
         let version = LanguageVersion::CURRENT;
         let mut files = vec![(
@@ -585,8 +594,13 @@ impl Opening {
         let mut settings = String::new();
         for code in codebases {
             let theirs = dir.join(CODE).join(&code.name).join("design");
-            let Some(project) = text_of(&theirs.join("project.fair"))? else {
-                continue;
+            let project = match read_plain(&theirs.join("project.fair")) {
+                Ok(Some(project)) => project,
+                Ok(None) => continue,
+                Err(why) => {
+                    code.design = Some(Err(why.to_string()));
+                    continue;
+                }
             };
             code.design = Some(match project_version(&project) {
                 Err(found) => Err(format!("its first line reads {found}")),
@@ -619,10 +633,15 @@ impl Opening {
             write_under(dir, &[("design/meta/settings.toml".to_owned(), settings)])?;
         }
         let folder = Folder::read(&design, self)?;
-        if let Ok(writes) = folder.fmt()? {
-            folder.write(&writes)?;
+        match folder.fmt()? {
+            Ok(writes) => {
+                folder.write(&writes)?;
+                Ok(Ok(()))
+            }
+            Err(refused) => Ok(Err(ScratchRefused::Unformatted(
+                ToolSaid::from(refused).to_string(),
+            ))),
         }
-        Ok(())
     }
 
     /// Whether this build reads the projects `imports` names for the design at `design`, or why not, in its words.

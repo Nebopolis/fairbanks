@@ -344,7 +344,7 @@ State each one in the design by hand. A lift adds nodes only to a crate whose `v
 
 A scratch space is a design project that ships nothing. It is a folder and a git repository of its own, on the branch `scratch`. Use one to reason once, try something, or keep a design that ships nothing, beside the projects it is about.
 
-It holds each codebase as a submodule at `code/NAME`. Its design declares `deliver.design` for itself, and `deliver.code` with `ties_only = true` for each codebase, so no layer writes code. It imports the design of each codebase that has one, so your design reads it with `use extra.NAME.FOLDER { … }` and ties to its code as `code/NAME/...`.
+It holds each codebase as a submodule at `code/NAME`. Its design declares `deliver.design` for itself, and `deliver.code` with `ties_only = true` for each codebase, so no layer writes code. It imports the design of each codebase that has one, so your design reads it with `use extra.NAME.FOLDER { … }` and ties to its code as `code/NAME/...`. A `use extra.NAME` with no braces clashes with the space's own folder `NAME`, so name the members or a folder under it.
 
 ### Make one
 
@@ -356,9 +356,11 @@ fairbanks scratch new idea ~/code/app ~/code/lib --about "Can the queue drop a l
 |---|---|---|
 | `CHECKOUT...` | The checkout around the current directory | A folder in a git checkout of each codebase |
 | `--about <TEXT>` | A line that says the question is still to be written | The question the space is for |
-| `--in <DIR>` | `fairbanks/scratch` in your data folder, `XDG_DATA_HOME` or `~/.local/share` | The folder to make the space in |
+| `--in <DIR>` | `fairbanks/scratch` in your data folder, `XDG_DATA_HOME` when it is an absolute path, else `~/.local/share` | The folder to make the space in |
 
 The name of a codebase is the last step of its origin's address without `.git`, or else the name of its main checkout's folder. A character that a design name cannot hold is written `_` in the design. The submodule is at the commit `origin/HEAD` names, or else the tip of the default branch. This needs no network. A design that does not read is left out of the imports, and the command says why. The imports name absolute paths, so a worker's worktree reads them.
+
+Two limits follow from the submodules. A worker's worktree holds `code/NAME` as an empty folder, so a worker reads the design of a codebase and not its files. Each submodule borrows its objects from the repository it was cloned from, so moving or deleting that repository breaks it.
 
 Then check it with `fairbanks check -C <DIR> design`, and run a host on it with `fairbanks serve` or `start`, as on any project.
 
@@ -382,9 +384,10 @@ With `--write` it writes the same into the project's working tree. It commits no
 - A name of `extra.NAME.` for the project's own codebase becomes the project's own.
 - A name of another import stays only where the project has an import of that name.
 - A node that names another node of the space is refused unless you name that one too. The message lists each.
-- A tie into `code/NAME` becomes a tie of the project's deliverable that holds the file. A tie with no such deliverable, or whose item the project no longer holds, is left out and said.
+- A tie into `code/NAME` becomes a tie of the project's deliverable that holds the file. A tie with no such deliverable, whose item the project no longer holds, or that names no file, is left out and said.
+- A promote is refused where a name would mean something else in the project, such as a bare name that the target folder has for another node.
 
-A promote is also refused when a name is taken in the target folder, when a design does not parse, or when the project is no codebase of the space. `--write` writes nothing when the change adds an error, and the command exits 1.
+A promote is also refused when a name is taken in the target folder, when a design does not parse, or when the project is no codebase of the space. Where the change adds an error, `--write` writes nothing, and the command exits 1 with or without `--write`.
 
 ## Follow a job from the shell
 
@@ -433,6 +436,7 @@ Some commands print what they have and still exit 1, because the answer is not w
 | `fairbanks design fmt` | It cannot tell which id a node has. It names the node and the ids. Run `fairbanks design settle DIR NODE ROW` for that node. |
 | `fairbanks design surface`, `fairbanks design audit` | A design file does not read. |
 | `fairbanks design reach`, `fairbanks design compare` | An edit you gave is refused. |
+| `fairbanks scratch promote` | The change adds an error. The output says what it would write. |
 
 A check that could not finish says what happened. You do not know yet whether the tree is good:
 

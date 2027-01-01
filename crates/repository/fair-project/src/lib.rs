@@ -35,7 +35,8 @@
 //! opens and starts a repository and reads its read commits, `layouts`
 //! converts between the kinds, `history` walks a line, `writer` and `journal`
 //! write, `snapshot`, `worktree` and `folder` read files, and `ask`
-//! and `check` read the join.
+//! and `check` read the join. `scratch` makes and lists scratch spaces, and
+//! `promote` takes their nodes into a project's design.
 
 #![deny(
     dead_code,

@@ -19,15 +19,15 @@ pub enum ScratchOp =
     write: bool
   }
 
-pub fn kept_in(data_home: path?, home: path?) → path? = (
-  match data_home
-  | none → (
+pub fn kept_in(data_home: path?, absolute: bool, home: path?) → path? = (
+  match (data_home, absolute)
+  | (@at, true) when at ≠ none → join_path(at, "fairbanks/scratch")
+  | _ → (
     match home | none → none | @at → join_path(join_path(at, ".local/share"), "fairbanks/scratch")
   )
-  | @at → join_path(at, "fairbanks/scratch")
 )
-  rule the_data_folder_is_taken_before_the_home_folder must then (
-    ∀ data ∈ path · ∀ home ∈ path? · kept_in(data, home) = kept_in(data, none)
+  rule a_data_folder_that_is_no_absolute_path_is_passed_over must then (
+    ∀ data ∈ path? · ∀ home ∈ path? · kept_in(data, false, home) = kept_in(none, false, home)
   )
 
 pub fn scratch_passes(asked: ScratchOp, stands: bool) → bool = (

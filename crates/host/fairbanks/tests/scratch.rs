@@ -606,3 +606,254 @@ fn a_tie_that_no_deliverable_of_the_project_holds_is_left_out_and_said() {
         "{printed}"
     );
 }
+
+/// Ideas that name the landed design through a whole module, whole paths under it and a built-in module.
+const SPELLINGS: &str = "# fair\nuse extra.colors { color }\nuse extra.colors.paint\nuse extra.linux { peer_cred }\n\nfn light(x: color, s: paint.shade) → color = (match s | paint.shade.dark → x | _ → color.red)\n\nfn owner(c: peer_cred) → int = c.uid\n";
+
+impl Machine {
+    /// The colors and their paint, a space over them, and `text` as the space's file `ideas/more.fair`.
+    fn written(&self, text: &str) -> (PathBuf, PathBuf) {
+        let (space, colors) = self.ideas();
+        write(&space.join("design/ideas/more.fair"), text);
+        self.passes(&space, &["design", "fmt", "design"]);
+        self.passes(&space, &["check", "design"]);
+        (space, colors)
+    }
+}
+
+#[test]
+fn a_promote_rewrites_each_way_of_writing_a_landed_name() {
+    let machine = Machine::new();
+    let (space, colors) = machine.written(SPELLINGS);
+    let nodes = ["ideas.light", "ideas.owner"];
+
+    let (ok, printed) = machine.promote(&space, &nodes, &colors, "moods.fair", true);
+
+    assert!(ok, "{printed}");
+    let moved = read(&colors.join("design/moods.fair"));
+    assert!(!moved.contains("colors."), "{moved}");
+    assert!(!moved.contains("use extra.colors"), "{moved}");
+    assert!(moved.contains("use paint { shade }"), "{moved}");
+    assert!(moved.contains("use extra.linux { peer_cred }"), "{moved}");
+    machine.passes(&colors, &["check", "design"]);
+}
+
+#[test]
+fn a_promote_into_a_folder_and_into_a_file_that_is_there_keeps_what_it_holds() {
+    let machine = Machine::new();
+    let (space, colors) = machine.written(SPELLINGS);
+    let (ok, printed) = machine.promote(&space, &["ideas.owner"], &colors, "paint/use.fair", true);
+    assert!(ok, "{printed}");
+
+    let (ok, printed) = machine.promote(&space, &["ideas.light"], &colors, "paint/use.fair", true);
+
+    assert!(ok, "{printed}");
+    let moved = read(&colors.join("design/paint/use.fair"));
+    // Both nodes, one line for the module's `use`, and none for the folder they are in.
+    assert!(moved.contains("fn owner"), "{moved}");
+    assert!(moved.contains("fn light"), "{moved}");
+    assert_eq!(moved.matches("use extra.linux").count(), 1, "{moved}");
+    assert!(!moved.contains("use paint"), "{moved}");
+    assert!(!moved.contains("paint."), "{moved}");
+    machine.passes(&colors, &["check", "design"]);
+}
+
+#[test]
+fn a_name_that_another_folder_holds_is_free_at_the_top() {
+    let machine = Machine::new();
+    let (space, colors) = machine.ideas();
+    write(
+        &colors.join("design/paint/mood.fair"),
+        "# fair\nenum mood =\n  | sad\n",
+    );
+    machine.passes(&colors, &["design", "fmt", "design"]);
+
+    let (ok, printed) = machine.promote(&space, &ALL, &colors, "moods.fair", false);
+
+    assert!(ok, "{printed}");
+}
+
+#[test]
+fn a_promote_that_would_change_what_a_name_means_is_refused() {
+    let machine = Machine::new();
+    let (space, colors) = machine.written(SPELLINGS);
+    // A folder of the project with a `color` of its own, which the moved bare name would take.
+    write(
+        &colors.join("design/paint/color.fair"),
+        "# fair\nenum color =\n  | red\n  | green\n",
+    );
+    machine.passes(&colors, &["design", "fmt", "design"]);
+
+    let (ok, printed) = machine.promote(&space, &["ideas.light"], &colors, "paint/use.fair", true);
+
+    assert!(
+        !ok && printed.contains("would mean something else"),
+        "{printed}"
+    );
+    assert!(
+        !Disk::exists(&colors.join("design/paint/use.fair")),
+        "{printed}"
+    );
+}
+
+#[test]
+fn a_promote_says_the_ties_that_name_no_file_and_names_no_code_no_layer_writes() {
+    let machine = Machine::new();
+    let (space, colors) = machine.ideas();
+    write(
+        &space.join("design/meta/rows.tsv"),
+        "ideas.mood\t../code/colors\t\tnone\n",
+    );
+    let ties = read(&space.join("design/meta/ties.tsv"));
+    let mood = read(&space.join("design/meta/ids.tsv"))
+        .lines()
+        .find(|row| row.ends_with('\t') || row.contains("\tmood\t"))
+        .and_then(|row| row.split('\t').next())
+        .unwrap()
+        .to_owned();
+    let deliverable = ties
+        .lines()
+        .nth(1)
+        .and_then(|row| row.split('\t').nth(1))
+        .and_then(|file| file.split(':').next())
+        .unwrap()
+        .to_owned();
+    write(
+        &space.join("design/meta/ties.tsv"),
+        &format!("{ties}{mood}\t{deliverable}\t\tnone\tworker\n"),
+    );
+    let ties_only = read(&colors.join("design/project.fair"))
+        .replace("path = \"..\"", "path = \"..\", ties_only = true");
+    write(&colors.join("design/project.fair"), &ties_only);
+
+    let (_, printed) = machine.promote(&space, &ALL, &colors, "moods.fair", false);
+
+    assert!(printed.contains("it names no file"), "{printed}");
+    assert!(printed.contains("brings tie pick"), "{printed}");
+    assert!(
+        printed.contains("a host working on all deliverables would then write nothing"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn a_promote_lists_a_page_that_names_a_moved_node_s_section() {
+    let machine = Machine::new();
+    let (space, colors) = machine.ideas();
+    let page = "deliver.page guide { path = \"../docs/guide.md\", covers = { shades } }\n\nsection shades\n\nenum tone =\n  | high\n";
+    write(
+        &colors.join("design/guide.fair"),
+        &format!("# fair\n{page}"),
+    );
+    machine.passes(&colors, &["design", "fmt", "design"]);
+
+    let (_, printed) = machine.promote(&space, &ALL, &colors, "guide.fair", false);
+
+    assert!(printed.contains("page docs/guide.md"), "{printed}");
+}
+
+#[test]
+fn a_promote_finds_its_space_from_inside_a_codebase_and_refuses_what_is_no_file_or_space() {
+    let machine = Machine::new();
+    let (space, colors) = machine.ideas();
+
+    let (ok, printed) = machine.promote(
+        &space.join("code/colors"),
+        &ALL,
+        &colors,
+        "moods.fair",
+        false,
+    );
+    assert!(ok, "{printed}");
+
+    let (ok, printed) = machine.promote(&space, &ALL, &colors, "moods.txt", false);
+    assert!(!ok && printed.contains("is no `.fair` file"), "{printed}");
+
+    let (ok, printed) = machine.promote(&machine.path(""), &ALL, &colors, "moods.fair", false);
+    assert!(
+        !ok && printed.contains("lies in no git checkout"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn a_question_with_braces_and_a_codebase_with_a_hyphen_make_a_space_that_checks() {
+    let machine = Machine::new();
+    let named = machine.repo(
+        "my-app",
+        &[(
+            "design/project.fair",
+            "# fair 1.0\npub enum role =\n  | lead\n",
+        )],
+    );
+    machine.passes(&named, &["design", "fmt", "design"]);
+    machine.commit(&named, &[]);
+    let into = machine.path("spaces");
+
+    machine.passes(
+        &named,
+        &[
+            "scratch",
+            "new",
+            "braces",
+            "--about",
+            "Can {} be {empty}?",
+            "--in",
+            &text(&into),
+        ],
+    );
+
+    let space = into.join("braces");
+    let settings = read(&space.join("design/meta/settings.toml"));
+    assert!(settings.contains("[imports.my_app]"), "{settings}");
+    write(
+        &space.join("design/idea.fair"),
+        "# fair\nuse extra.my_app { role }\n\nfn keep(r: role) → role = r\n",
+    );
+    machine.passes(&space, &["design", "fmt", "design"]);
+    machine.passes(&space, &["check", "design"]);
+    let (ok, printed) = machine.promote(&space, &["keep"], &named, "keep.fair", true);
+    assert!(ok, "{printed}");
+}
+
+#[test]
+fn the_list_reads_a_codebase_with_a_space_in_its_name_and_a_source_that_is_a_bare_repository() {
+    let machine = Machine::new();
+    let spaced = machine.repo("my app", &[("README.md", "a\n")]);
+    let origin = machine.plain();
+    machine.git(
+        &machine.path(""),
+        &["clone", "--quiet", "--bare", &text(&origin), "bare.git"],
+    );
+    machine.git(
+        &machine.path("bare.git"),
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            &text(&machine.path("tree")),
+            "main",
+        ],
+    );
+    machine.git(&machine.path("bare.git"), &["remote", "remove", "origin"]);
+    let tree = machine.path("tree");
+    machine.passes(
+        &machine.path(""),
+        &["scratch", "new", "two", &text(&spaced), &text(&tree)],
+    );
+    let space = machine.path("data/fairbanks/scratch/two");
+    // A commit in the space's copy, which landed nowhere.
+    let copy = space.join("code/my app");
+    machine.commit(&copy, &[("README.md", "b\n")]);
+
+    let printed = machine.passes(&machine.path(""), &["scratch", "list"]);
+
+    assert!(printed.contains("code/my app holds "), "{printed}");
+    assert!(printed.contains(", ahead of what landed"), "{printed}");
+    // What landed on a bare repository is not known, so nothing is claimed of it.
+    let bare = printed
+        .lines()
+        .find(|line| line.contains("code/bare"))
+        .unwrap_or_default();
+    assert!(!bare.is_empty() && !bare.contains("landed"), "{printed}");
+}

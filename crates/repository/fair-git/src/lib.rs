@@ -41,13 +41,17 @@
 //! moves them into the store, once no call is in flight, and removes the
 //! directory. An opening removes each such directory a process that ended
 //! left. Every write of a ref, a checkout's file, the local exclude file or
-//! a worktree is a [`GitWriter`]'s, which only [`Git::writer`] makes.
+//! a worktree of a repository somebody works in is a [`GitWriter`]'s, which
+//! only [`Git::writer`] makes. [`start_repository`], [`add_submodule`] and
+//! [`commit_everything`] take no claim: they fill a folder their caller has
+//! just made, which nobody else holds yet, with the git binary.
 //!
 //! The methods of [`Git`] and [`GitWriter`] sit in the module of what they touch: `open` for
 //! a repository, its git directories and its checkouts, `objects` for
 //! objects and refs, `trees` for trees, commits and merges, `history` for a
 //! line's commits, `checkout` for a checkout's files, `land` for a branch
 //! moved onto a commit, and `worktrees` for worktrees and check checkouts.
+//! `submodules` what a repository that holds others is made of,
 //! `patch` writes and applies patches, `walk` lists a checkout's files under
 //! the rules each read names, and `store` turns this crate's values into
 //! gix's and holds the objects an opening's reads make.
@@ -104,9 +108,7 @@ mod walk;
 mod worktrees;
 
 pub use driver::MergeDriver;
-pub use submodules::{
-    Landed, Submodule, add_submodule, commit_everything, start_repository, submodules,
-};
+pub use submodules::{Landed, Module, add_submodule, commit_everything, modules, start_repository};
 
 /// The environment variable name a caller stamps on every git run: non-empty ASCII, holding no `=`, NUL, or whitespace.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

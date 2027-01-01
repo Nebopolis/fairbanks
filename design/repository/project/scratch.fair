@@ -2,8 +2,8 @@
 use std.sets
 use std.git { git }
 use std.observed { observed }
-use repository.git { Offered, Submodule, add_submodule, address_of, commit_everything, offered }
-use repository.git { lender, past_head, start_repository, submodules }
+use repository.git { Offered, Module, add_submodule, address_of, commit_everything, offered }
+use repository.git { borrows_from, modules, past_head, start_repository }
 
 section a_scratch_space
 
@@ -31,6 +31,8 @@ pub enum ScratchRefused =
   | unnamed { names: list[text] }
   | no_import { aliases: list[text] }
   | untaken { text: text }
+  | rebound { names: list[text] }
+  | unformatted { why: text }
 
 section what_a_new_space_declares
 
@@ -63,7 +65,7 @@ fn about_of(about: text?) → text = match about | none → unasked_question | @
   rule a_question_somebody_gave_is_kept must then ∀ words ∈ text · about_of(words) = words
 pub record MadeScratch { dir: path, codebases: list[Offered] }
 pub enum HostStands = none_runs | running | restarting
-pub record HeldCodebase { name: text, commit: text?, behind: int? }
+pub record HeldCodebase { name: text, commit: text?, landed: text?, behind: int? }
 pub record ListedScratch {
   name: text,
   folder: path,
@@ -75,15 +77,15 @@ pub record ListedScratch {
 }
 pub fn host_stands(held: bool, restarts: bool) → HostStands = (
   match (held, restarts)
-  | (false, _) → HostStands.none_runs
-  | (true, true) → HostStands.restarting
+  | (_, true) → HostStands.restarting
   | (true, false) → HostStands.running
+  | (false, false) → HostStands.none_runs
 )
-  rule a_host_that_holds_no_claim_does_not_run must then (
-    ∀ restarts ∈ bool · host_stands(false, restarts) = HostStands.none_runs
+  rule a_record_that_says_restarting_is_read_before_the_claim must then (
+    ∀ held ∈ bool · host_stands(held, true) = HostStands.restarting
   )
   rule a_claim_held_is_a_host_that_runs_or_restarts must then (
-    host_stands(true, true) = HostStands.restarting ∧ host_stands(true, false) = HostStands.running
+    host_stands(true, false) = HostStands.running ∧ host_stands(false, false) = HostStands.none_runs
   )
 pub fn new_scratch(asked: NewScratch) → Result[MadeScratch, ScratchRefused] ∈ Result[
   MadeScratch,

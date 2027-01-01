@@ -1,5 +1,9 @@
 //! `scratch promote`: named nodes of a scratch space taken into a project's
 //! design, as text of the target's own, previewed or written.
+//!
+//! The text is rewritten at the spans the design's map gives each name, and
+//! the design it makes is then held to mean by each name what the space meant
+//! by it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -8,8 +12,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fair_base::{
-    DesignPath, FileWrites, FilesAs as _, FilesWrite as _, MemoryFiles, Name, NodeKey, RepoDir,
-    RepoPath, Word as _,
+    DesignPath, FileWrites, FilesAs as _, FilesWrite as _, FolderPath, MemoryFiles, Name, NodeKey,
+    PartKey, RepoDir, RepoPath, Word as _,
 };
 use fair_form::{Format, Json};
 use fair_git::Git;
@@ -21,10 +25,11 @@ use serde::Deserialize;
 
 use crate::error::GitResult as _;
 use crate::folder::DesignWrites;
+use crate::imports::{PlainText, read_plain};
 use crate::read::{DesignRead, Facts, Revision};
 use crate::said::Overlay;
-use crate::scratch::{CODE, ScratchRefused, Text, alias_of, text_of};
-use crate::{Folder, Opening, ProjectAt, ProjectError, ProjectReach};
+use crate::scratch::{CODE, ScratchRefused, alias_of};
+use crate::{Folder, Opening, ProjectAt, ProjectError, ProjectImport, ProjectReach};
 
 /// What to promote.
 #[derive(Clone, Copy, Debug)]
@@ -47,7 +52,7 @@ pub struct Promoting<'a> {
     reason = "what an edit found prints, and has no other form"
 )]
 pub struct Promoted {
-    /// Whether the project's check lets it be written, which an error it adds does not.
+    /// Whether the design check lets it be written, which an error it adds does not.
     pub stands: bool,
     written: bool,
     file: PathBuf,
@@ -99,7 +104,7 @@ fn read_text<F: Format>(text: String) -> Result<F, ProjectError> {
     let unread = || crate::error::io(Path::new("read"), &std::io::ErrorKind::InvalidData.into());
     let mut writes = FileWrites::new();
     writes
-        .write(path.clone(), &Text(text))
+        .write(path.clone(), &PlainText(text))
         .map_err(ProjectError::from)?;
     let files = MemoryFiles::new()
         .write_files(&writes)
@@ -109,6 +114,11 @@ fn read_text<F: Format>(text: String) -> Result<F, ProjectError> {
         Ok(Some(read)) => Ok(read),
         Ok(None) | Err(_) => Err(unread()),
     }
+}
+
+/// `design` with a key for each node that has no row yet, where it takes them.
+fn keyed(design: &Design) -> Option<Design> {
+    design.keyed_whole(None).ok().flatten()
 }
 
 /// A design's map, as far as a promote reads it.
@@ -125,11 +135,13 @@ struct MapFile {
     names: Vec<MapName>,
 }
 
+/// A name written in a file: the node it names, or the path of what the language or an import declares.
 #[derive(Deserialize)]
 struct MapName {
     start: usize,
     end: usize,
     node: Option<String>,
+    std: Option<String>,
     #[serde(default)]
     declares: bool,
 }
@@ -143,11 +155,14 @@ struct MapNode {
     start: usize,
     end: usize,
     parent: Option<String>,
+    section: Option<String>,
 }
 
 impl Map {
     /// The map of `design`, read back from the form it is written in.
     fn of(design: &Design) -> Result<Map, ProjectError> {
+        let keyed = keyed(design);
+        let design = keyed.as_ref().unwrap_or(design);
         let json = Json(design.map(None)).pretty().map_err(|_| {
             crate::error::io(Path::new("map"), &std::io::ErrorKind::InvalidData.into())
         })?;
@@ -169,6 +184,49 @@ impl Map {
         }
         node
     }
+
+    /// The node at the top of a file named `name`.
+    fn top_named(&self, name: &str) -> Option<&MapNode> {
+        (self.nodes.iter()).find(|node| node.name == name && self.top(node).key == node.key)
+    }
+
+    /// The node that the longest part of the dotted path `path` names.
+    fn longest(&self, path: &str) -> Option<&MapNode> {
+        (self.nodes.iter())
+            .filter(|node| {
+                (path.strip_prefix(node.name.as_str()))
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+            })
+            .max_by_key(|node| node.name.len())
+    }
+
+    /// The nodes of the top node `top`, itself among them, as the file orders them.
+    fn under(&self, top: &str) -> Vec<&MapNode> {
+        let mut under: Vec<&MapNode> = (self.nodes.iter())
+            .filter(|node| self.top(node).key == top)
+            .collect();
+        under.sort_by_key(|node| (node.start, node.end));
+        under
+    }
+
+    /// The names written in the text of `node`, its declarations left out.
+    fn names_in(&self, node: &MapNode) -> impl Iterator<Item = &MapName> {
+        let (start, end) = (node.start, node.end);
+        (self.files.iter())
+            .filter(move |file| file.path == node.file)
+            .flat_map(|file| &file.names)
+            .filter(move |name| !name.declares && name.start >= start && name.end <= end)
+    }
+
+    /// What each name in `node` means: a node by the name of its top node, else the path the language gives.
+    fn meant(&self, node: &MapNode) -> BTreeSet<String> {
+        (self.names_in(node))
+            .filter_map(|name| match (&name.node, &name.std) {
+                (Some(key), _) => Some(self.top(self.node(key)?).name.clone()),
+                (None, std) => std.clone(),
+            })
+            .collect()
+    }
 }
 
 /// The folder of the design file `file` as a name states it, such as `jobs.runners`.
@@ -177,51 +235,23 @@ fn folder_of(file: &str) -> String {
         .map_or_default(|(folder, _)| folder.replace('/', "."))
 }
 
-/// Which bytes of `text` lie in a text literal.
-fn in_literals(text: &str) -> Vec<bool> {
-    let (mut inside, mut escaped) = (false, false);
-    (text.bytes())
-        .map(|byte| {
-            let was = inside;
-            match byte {
-                _ if escaped => escaped = false,
-                b'\\' if inside => escaped = true,
-                b'"' => inside = !inside,
-                _ => {}
-            }
-            was || inside
-        })
-        .collect()
-}
-
-/// Whether `byte` is part of a word.
-fn of_word(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || byte == b'_'
-}
-
-/// Where `text` writes `sought` outside a literal, no word or dot before it.
-fn written_at(text: &str, sought: &str) -> Vec<usize> {
-    let literal = in_literals(text);
+/// Where the dotted words written right before the byte `at` of `text` start, such as the `ideas.` before a name.
+fn chain_start(text: &str, mut at: usize) -> usize {
+    let of_word = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
     let bytes = text.as_bytes();
-    (text.match_indices(sought))
-        .map(|(at, _)| at)
-        .filter(|at| !literal.get(*at).copied().unwrap_or_default())
-        .filter(|at| {
-            let before = at.checked_sub(1).and_then(|before| bytes.get(before));
-            before.is_none_or(|byte| !of_word(*byte) && *byte != b'.')
-        })
-        .collect()
+    while at >= 2 && bytes.get(at - 1) == Some(&b'.') {
+        let word = (bytes.get(..at - 1)).map_or(0, |before| {
+            before.iter().rev().take_while(|byte| of_word(byte)).count()
+        });
+        if word == 0 {
+            break;
+        }
+        at -= word + 1;
+    }
+    at
 }
 
-/// Whether `text` uses the word `word` as the head of a name.
-fn names_word(text: &str, word: &str) -> bool {
-    (written_at(text, word).into_iter()).any(|at| {
-        let after = text.as_bytes().get(at + word.len());
-        after.is_none_or(|byte| !of_word(*byte))
-    })
-}
-
-/// One `use` statement: its path, what it brings in braces, and the lines it covers.
+/// One `use` statement: its path and what it brings in braces.
 #[derive(Clone, Debug)]
 struct Use {
     path: String,
@@ -230,24 +260,26 @@ struct Use {
 }
 
 impl Use {
-    /// Each `use` statement of `text`.
+    /// Each `use` statement of `text`, its comments left out.
     fn all(text: &str) -> Vec<Use> {
+        let code = |line: &str| line.split('#').next().unwrap_or_default().trim().to_owned();
         let mut uses = Vec::new();
         let mut lines = text.lines().enumerate();
         while let Some((first, line)) = lines.next() {
-            let Some(rest) = line.strip_prefix("use ") else {
+            if !line.starts_with("use ") {
                 continue;
-            };
-            let mut whole = rest.to_owned();
+            }
+            let mut whole = code(line);
             let mut last = first;
             while whole.contains('{') && !whole.contains('}') {
                 let Some((at, more)) = lines.next() else {
                     break;
                 };
                 whole.push(' ');
-                whole.push_str(more.trim());
+                whole.push_str(&code(more));
                 last = at;
             }
+            let whole = whole.strip_prefix("use ").unwrap_or_default();
             let (path, items) = match whole.split_once('{') {
                 Some((path, items)) => {
                     let items = items.split('}').next().unwrap_or_default();
@@ -257,7 +289,7 @@ impl Use {
                         .collect();
                     (path, Some(items))
                 }
-                None => (whole.as_str(), None),
+                None => (whole, None),
             };
             uses.push(Use {
                 path: path.trim().to_owned(),
@@ -306,78 +338,96 @@ fn with_use(text: &str, path: &str, items: Option<&BTreeSet<String>>) -> String 
     out
 }
 
-/// What the moved nodes are as text of the target's own: their texts, the `use` lines they need, and what keeps them from moving.
+/// Where the moved nodes go: the space's alias for the target's own design and the other imports it states, and the folder they move into.
+struct Going<'a> {
+    own: &'a str,
+    others: BTreeSet<&'a str>,
+    folder: &'a str,
+    moved: &'a BTreeSet<&'a str>,
+}
+
+/// What the moved nodes are as text of the target's own: their texts, the `use` lines they need, what their names mean, and what keeps them from moving.
 #[derive(Default)]
 struct Moving {
     texts: Vec<String>,
     /// Each path a `use` line brings from, whether in braces, and what.
     uses: BTreeMap<(String, bool), BTreeSet<String>>,
+    /// What each moved node's names mean, by the key of the node in the space.
+    meant: BTreeMap<String, BTreeSet<String>>,
     /// Each node of the space they name that is not moved.
     unnamed: BTreeSet<String>,
-    /// Each import they use.
+    /// Each import of the space they use that is not the target's own design.
     imports: BTreeSet<String>,
 }
 
 impl Moving {
-    /// The target's file, which holds `held`, with the `use` lines and the moved nodes added.
-    fn into_file(self, held: Option<String>) -> String {
-        let mut text = held.unwrap_or_else(|| "# fair\n".to_owned());
-        for ((path, braced), items) in &self.uses {
-            text = with_use(&text, path, braced.then_some(items));
-        }
-        format!("{}\n\n{}\n", text.trim_end(), self.texts.join("\n\n"))
-    }
-
-    /// Takes the node `node` of `map`, which moves with `moved` into the folder `folder` of the project whose import in the space is `own`.
-    fn take(&mut self, map: &Map, node: &MapNode, moved: &BTreeSet<&str>, own: &str, folder: &str) {
+    /// Takes the node `node` of `map`, which goes where `going` says, into `target`.
+    fn take(&mut self, map: &Map, node: &MapNode, going: &Going<'_>, target: &Map) {
         let Some(file) = map.files.iter().find(|file| file.path == node.file) else {
             return;
         };
         let Some(original) = file.text.get(node.start..node.end) else {
             return;
         };
+        let written: Vec<&MapName> = (file.names.iter())
+            .filter(|name| name.start >= node.start && name.end <= node.end)
+            .collect();
+        let own = format!("std.extra.{}.", going.own);
         let mut cut: Vec<Range<usize>> = Vec::new();
-        for name in &file.names {
-            if name.declares || name.start < node.start || name.end > node.end {
+        // The first word of each name that stays as it is written.
+        let mut heads: BTreeSet<&str> = BTreeSet::new();
+        let mut meant = BTreeSet::new();
+        for name in written.iter().filter(|name| !name.declares) {
+            let (start, end) = (name.start - node.start, name.end - node.start);
+            let from = chain_start(original, start);
+            // A member of a name already read, such as `color.red`.
+            let is_head = !written
+                .iter()
+                .any(|other| other.start >= node.start + from && other.start < name.start);
+            let qualifier = (is_head && from < start).then_some(from..start);
+            let first = original
+                .get(from..end)
+                .and_then(|chain| chain.split('.').next());
+            if let Some(key) = &name.node {
+                let Some(named) = map.node(key) else { continue };
+                let top = map.top(named);
+                if going.moved.contains(top.key.as_str()) {
+                    meant.insert(top.key.clone());
+                    cut.extend(qualifier);
+                } else {
+                    self.unnamed.insert(top.name.clone());
+                }
                 continue;
             }
-            let Some(named) = name.node.as_deref().and_then(|key| map.node(key)) else {
-                continue;
-            };
-            let top = map.top(named);
-            if !moved.contains(top.key.as_str()) {
-                self.unnamed.insert(top.name.clone());
+            let Some(path) = &name.std else { continue };
+            if let Some(rest) = path.strip_prefix(&own) {
+                cut.extend(qualifier);
+                let Some(found) = target.longest(rest) else {
+                    meant.insert(rest.to_owned());
+                    continue;
+                };
+                let top = target.top(found);
+                meant.insert(top.name.clone());
+                let folder = folder_of(&top.file);
+                // The top folder has no `use` line, and the design made says whether the bare name still means it.
+                if is_head && rest == top.name && !folder.is_empty() && folder != going.folder {
+                    let bare = rest.rsplit('.').next().unwrap_or(rest);
+                    (self.uses.entry((folder, true)).or_default()).insert(bare.to_owned());
+                }
                 continue;
             }
-            // A name written with its folder in the space is bare where it goes.
-            let theirs = folder_of(&top.file);
-            let qualifier = format!("{theirs}.");
-            let at = name.start - node.start;
-            let before = original.get(..at).unwrap_or_default();
-            if !theirs.is_empty() && before.ends_with(&qualifier) {
-                cut.push(at - qualifier.len()..at);
-            }
-        }
-        let prefix = format!("extra.{own}.");
-        let within = format!("{folder}.");
-        for at in written_at(original, &prefix) {
-            let mut end = at + prefix.len();
-            if !folder.is_empty()
-                && original
-                    .get(end..)
-                    .is_some_and(|rest| rest.starts_with(&within))
+            meant.insert(path.clone());
+            if let Some(alias) = (path.strip_prefix("std.extra."))
+                .and_then(|rest| rest.split('.').next())
+                .filter(|alias| going.others.contains(alias))
             {
-                end += within.len();
+                self.imports.insert(alias.to_owned());
             }
-            cut.push(at..end);
-        }
-        for at in written_at(original, "extra.") {
-            let rest = original.get(at + "extra.".len()..).unwrap_or_default();
-            let other: String = rest.chars().take_while(|c| of_word(*c as u8)).collect();
-            if other != own {
-                self.imports.insert(other);
+            if is_head {
+                heads.extend(first);
             }
         }
+        self.meant.insert(node.key.clone(), meant);
         cut.sort_by_key(|range| range.start);
         let mut text = String::new();
         let mut from = 0;
@@ -390,51 +440,58 @@ impl Moving {
         text.push_str(original.get(from..).unwrap_or_default());
         self.texts.push(text.trim_end().to_owned());
         for one in Use::all(&file.text) {
-            self.bring(&one, original, own, folder);
+            self.bring(&one, &heads, going);
         }
     }
 
-    /// The `use` line of the target that the line `one` of the space becomes for a node whose text is `text`, where it names something `one` brings.
-    fn bring(&mut self, one: &Use, text: &str, own: &str, folder: &str) {
-        let used: Option<BTreeSet<String>> = if let Some(items) = &one.items {
-            let bound =
-                |item: &&String| names_word(text, item.split_whitespace().last().unwrap_or(item));
-            let used: BTreeSet<String> = items.iter().filter(bound).cloned().collect();
-            if used.is_empty() {
-                return;
-            }
-            Some(used)
-        } else {
-            let bound = one.path.rsplit('.').next().unwrap_or(&one.path);
-            if !names_word(text, bound) {
-                return;
-            }
-            None
-        };
+    /// Keeps of the space's line `one`, of the language or another import, what brings one of the words `heads`.
+    fn bring(&mut self, one: &Use, heads: &BTreeSet<&str>, going: &Going<'_>) {
         let mut steps = one.path.split('.');
-        let path = match (steps.next(), steps.next()) {
-            (Some("std"), _) => one.path.clone(),
-            (Some("extra"), Some(alias)) if alias == own => {
-                let theirs = steps.collect::<Vec<_>>().join(".");
-                // The target's top folder has no `use` line, so the check says what this leaves unnamed below it.
-                if theirs == folder || theirs.is_empty() {
-                    return;
-                }
-                theirs
-            }
-            (Some("extra"), Some(alias)) => {
-                self.imports.insert(alias.to_owned());
-                one.path.clone()
-            }
-            // A folder of the space: what it brings is moved too, or is refused by its name.
-            _ => return,
+        let kept = match (steps.next(), steps.next()) {
+            (Some("std"), _) => true,
+            (Some("extra"), Some(alias)) => alias != going.own,
+            _ => false,
         };
-        match used {
-            Some(used) => self.uses.entry((path, true)).or_default().extend(used),
-            None => {
-                self.uses.entry((path, false)).or_default();
-            }
+        if !kept {
+            return;
         }
+        let Some(items) = &one.items else {
+            let bound = one.path.rsplit('.').next().unwrap_or(&one.path);
+            if heads.contains(bound) {
+                self.uses.entry((one.path.clone(), false)).or_default();
+            }
+            return;
+        };
+        let used: Vec<String> = (items.iter())
+            .filter(|item| heads.contains(item.split_whitespace().last().unwrap_or(item)))
+            .cloned()
+            .collect();
+        if !used.is_empty() {
+            (self.uses.entry((one.path.clone(), true)).or_default()).extend(used);
+        }
+    }
+
+    /// Why the nodes cannot leave the space for a project with the imports `held`: a node of the space they name that stays, or an import it lacks.
+    fn left_behind(&self, held: &BTreeSet<&str>) -> Option<ScratchRefused> {
+        if !self.unnamed.is_empty() {
+            return Some(ScratchRefused::Unnamed(
+                self.unnamed.iter().cloned().collect(),
+            ));
+        }
+        let missing: Vec<String> = (self.imports.iter())
+            .filter(|alias| !held.contains(alias.as_str()))
+            .cloned()
+            .collect();
+        (!missing.is_empty()).then_some(ScratchRefused::NoImport(missing))
+    }
+
+    /// The target's file, which holds `held`, with the `use` lines and the moved nodes added.
+    fn file_text(&self, held: Option<String>) -> String {
+        let mut text = held.unwrap_or_else(|| "# fair\n".to_owned());
+        for ((path, braced), items) in &self.uses {
+            text = with_use(&text, path, braced.then_some(items));
+        }
+        format!("{}\n\n{}\n", text.trim_end(), self.texts.join("\n\n"))
     }
 }
 
@@ -460,13 +517,14 @@ fn named<'m>(
     Ok(named)
 }
 
-/// Each moved node's name in the space, with its name in the folder `folder` of `target`, which holds none of them yet.
+/// Each moved node's key in the space, with its name in the folder `folder` of `target`, which holds none of them yet.
 fn renamed(
     named: &[&MapNode],
     folder: &str,
-    target: &Design,
-) -> Result<Vec<(String, String)>, ScratchRefused> {
-    let mut renamed: Vec<(String, String)> = Vec::new();
+    target: &Map,
+) -> Result<BTreeMap<String, String>, ScratchRefused> {
+    let mut renamed = BTreeMap::new();
+    let mut taken = BTreeSet::new();
     for node in named {
         let theirs = folder_of(&node.file);
         let bare = (node.name.strip_prefix(&format!("{theirs}."))).unwrap_or(&node.name);
@@ -474,29 +532,45 @@ fn renamed(
             "" => bare.to_owned(),
             folder => format!("{folder}.{bare}"),
         };
-        let taken = renamed.iter().any(|(_, held)| *held == new)
-            || new
-                .parse::<NodeName>()
-                .is_ok_and(|name| target.resolve(&name).is_ok());
-        if taken {
+        if target.top_named(&new).is_some() || !taken.insert(new.clone()) {
             return Err(ScratchRefused::NameTaken(new));
         }
-        renamed.push((node.name.clone(), new));
+        renamed.insert(node.key.clone(), new);
     }
     Ok(renamed)
 }
 
-/// Each node that moves, with what is under it, by its key in the space and its name in the target.
-fn under(map: &Map, design: &Design, renamed: &[(String, String)]) -> Vec<(NodeKey, String)> {
-    (map.nodes.iter())
-        .filter_map(|node| {
-            let top = map.top(node);
-            let (old, new) = renamed.iter().find(|(old, _)| *old == top.name)?;
-            let rest = node.name.strip_prefix(old.as_str())?;
-            let key = design.resolve(&node.name.parse::<NodeName>().ok()?).ok()?;
-            Some((key, format!("{new}{rest}")))
-        })
-        .collect()
+/// Each name that does not mean in the design `after` what it should: a moved node's what it meant in the space, and a node the target held what it meant before.
+fn rebound(
+    moving: &Moving,
+    renamed: &BTreeMap<String, String>,
+    before: &Map,
+    after: &Map,
+) -> Vec<String> {
+    let mut found = Vec::new();
+    for (key, new) in renamed {
+        let Some(node) = after.top_named(new) else {
+            continue;
+        };
+        let meant: BTreeSet<String> = (moving.meant.get(key).into_iter().flatten())
+            .map(|one| renamed.get(one).unwrap_or(one).clone())
+            .collect();
+        let now = after.meant(node);
+        if now != meant {
+            let other: Vec<&String> = now.symmetric_difference(&meant).collect();
+            found.push(format!(
+                "{new} ({})",
+                other.into_iter().cloned().collect::<Vec<_>>().join(", ")
+            ));
+        }
+    }
+    for node in &before.nodes {
+        let kept = after.node(&node.key);
+        if kept.is_some_and(|kept| !before.meant(node).is_subset(&after.meant(kept))) {
+            found.push(node.name.clone());
+        }
+    }
+    found
 }
 
 /// The ties a promote brings, those it leaves out, the code files they name, and the tables they change.
@@ -508,12 +582,45 @@ struct Brought {
     confirmed: Option<ConfirmedTable>,
 }
 
-/// Each tie of the space's nodes `under` into the codebase `codebase`, as a tie of the deliverable of `at` that holds its file, on the node's new name in `after`.
+/// A node that moves, or is under one: its key in the space, its key in the target and how it is shown.
+struct Moved {
+    was: NodeKey,
+    is: NodeKey,
+    shown: String,
+}
+
+/// Each node that moves, with what is under it, paired in the order the one text writes them.
+fn moved(map: &Map, renamed: &BTreeMap<String, String>, after: &Map) -> Vec<Moved> {
+    let mut moved = Vec::new();
+    for (key, new) in renamed {
+        let Some(top) = after.top_named(new) else {
+            continue;
+        };
+        for (was, is) in map.under(key).into_iter().zip(after.under(&top.key)) {
+            let (Ok(was), Ok(key)) = (was.key.parse::<NodeKey>(), is.key.parse::<NodeKey>()) else {
+                continue;
+            };
+            // A node with no name of its own is shown by its top node and its kind.
+            let shown = if is.name == is.key {
+                format!("{new} ({})", is.kind)
+            } else {
+                is.name.clone()
+            };
+            moved.push(Moved {
+                was,
+                is: key,
+                shown,
+            });
+        }
+    }
+    moved
+}
+
+/// Each tie of the space's nodes `moved` into the codebase `codebase`, as a tie of the deliverable of `at` that holds its file.
 fn bring_ties(
     scratch: &ProjectAt<'_>,
     at: &ProjectAt<'_>,
-    under: &[(NodeKey, String)],
-    after: &Design,
+    moved: &[Moved],
     codebase: &str,
 ) -> Result<Brought, ProjectError> {
     let mut editing = at.editing();
@@ -521,22 +628,24 @@ fn bring_ties(
     let mut items = BTreeSet::new();
     let mut files = BTreeSet::new();
     let within = RepoDir::named(&format!("{CODE}/{codebase}"));
-    for (key, new) in under {
-        let node = (new.parse::<NodeName>().ok()).and_then(|name| after.resolve(&name).ok());
-        for (tie, link) in scratch.ties().of_node(*key) {
-            let Some(theirs) = tie.file() else { continue };
+    for Moved { was, is, shown } in moved {
+        for (tie, link) in scratch.ties().of_node(*was) {
+            let Some(theirs) = tie.file() else {
+                left_out.push(format!("{shown} {link}: it names no file"));
+                continue;
+            };
             let path = (scratch.file_path(theirs))
                 .zip(within.as_ref())
                 .and_then(|(path, dir)| dir.holds(&path)?.as_str().parse::<RepoPath>().ok());
             let Some(path) = path else {
                 left_out.push(format!(
-                    "{new} {link}: its file lies outside {CODE}/{codebase}"
+                    "{shown} {link}: its file lies outside {CODE}/{codebase}"
                 ));
                 continue;
             };
-            let (Some(node), Some(file)) = (node, FileAt::of(at.code, &path)) else {
+            let Some(file) = FileAt::of(at.code, &path) else {
                 left_out.push(format!(
-                    "{new} {link}: no deliverable of the project holds {path}"
+                    "{shown} {link}: no deliverable of the project holds {path}"
                 ));
                 continue;
             };
@@ -544,23 +653,23 @@ fn bring_ties(
             let code = [CodeRole::CARRIES, CodeRole::PLACES, CodeRole::TESTS];
             let code = code.into_iter().find(|code| TieRole::code(*code) == role);
             let item = tie.item().cloned();
-            let shown = match &item {
-                Some(item) => format!("{new} {} {path} {}", role.word(), item.as_str()),
-                None => format!("{new} {} {path}", role.word()),
+            let line = match &item {
+                Some(item) => format!("{shown} {} {path} {}", role.word(), item.as_str()),
+                None => format!("{shown} {} {path}", role.word()),
             };
             let (place, recorder) = (CodeAt { file, item }, tie.recorder());
             let row = match code {
-                Some(code) => Tie::code(node, code, place, recorder, tie.reason().cloned()),
-                None => Tie::verifies(node, place, recorder, tie.reason().cloned()),
+                Some(code) => Tie::code(*is, code, place, recorder, tie.reason().cloned()),
+                None => Tie::verifies(*is, place, recorder, tie.reason().cloned()),
             };
             let item = TiedItem::of(&row);
             match editing.tie(row)? {
                 Ok(()) => {
-                    ties.push(shown);
+                    ties.push(line);
                     items.extend(item);
                     files.insert(path);
                 }
-                Err(why) => left_out.push(format!("{shown}: {why}")),
+                Err(why) => left_out.push(format!("{line}: {why}")),
             }
         }
     }
@@ -591,20 +700,20 @@ struct Carried {
     outputs: Vec<String>,
 }
 
-/// The ties `edit` of the project `target` brings from `scratch` for its nodes `under`, what it reaches, and what a host would then write.
+/// The ties `edit` of the project `target` brings from `scratch` for its nodes `moved`, what it reaches, and what a host would then write.
 fn carried(
     target: &Folder,
     scratch: &ProjectAt<'_>,
-    under: &[(NodeKey, String)],
+    moved: &[Moved],
     edit: &Edit,
     codebase: &str,
-    folder: &str,
+    after_map: &Map,
 ) -> Result<Carried, ProjectError> {
     let held = target.at()?;
     let read = DesignRead::of(&target.language, edit.files().clone());
     let facts = Facts::new(Arc::clone(&target.files) as Revision);
     let after = facts.at((&target.language, &read), held.settings, held.ties());
-    let brought = bring_ties(scratch, &after, under, edit.after(), codebase)?;
+    let brought = bring_ties(scratch, &after, moved, codebase)?;
     // A fresh reading: one keeps what it found of the ties it read.
     let facts = Facts::new(Arc::clone(&target.files) as Revision);
     let ties = brought.table.as_ref().unwrap_or(held.ties());
@@ -612,13 +721,77 @@ fn carried(
     let reach = after.reach(held.design(), edit.after());
     let mut files = brought.files.clone();
     files.extend((reach.files.iter()).filter_map(|file| after.file_path(file)));
-    let mut outputs = outputs(edit.after(), &reach, folder);
-    outputs.extend(files.iter().map(|path| format!("the code in {path}")));
+    let mut outputs = outputs(edit.after(), &reach, after_map);
+    let ties_only = fair_base::fixed!(Name, "ties_only");
+    let deliverables = edit.after().deliverables();
+    let written = files.iter().filter(|path| {
+        FileAt::of(after.code, path)
+            .and_then(|file| deliverables.get(&file.deliverable))
+            .is_some_and(|one| !one.truth_of(&ties_only))
+    });
+    outputs.extend(written.map(|path| format!("the code in {path}")));
     Ok(Carried {
         brought,
         reach,
         outputs,
     })
+}
+
+/// Each deliverable of `design` that a layer writes and that holds or covers a node `reach` found.
+fn outputs(design: &Design, reach: &ProjectReach, map: &Map) -> Vec<String> {
+    let found: BTreeSet<NodeKey> = (reach.design.nodes.iter()).map(|node| node.key).collect();
+    let folders: BTreeSet<FolderPath> = (design.parts().iter())
+        .filter(|part| part.as_node().is_some_and(|node| found.contains(&node.key)))
+        .map(|part| part.file.folder().clone())
+        .collect();
+    // A page may name a node, or the section that holds it.
+    let mut covered = BTreeSet::new();
+    for key in &found {
+        let mut node = map.node(&key.to_string());
+        while let Some(one) = node {
+            let keys = [Some(&one.key), one.section.as_ref()].into_iter().flatten();
+            covered.extend(keys.filter_map(|key| key.parse().ok().map(PartKey::Section)));
+            node = one.parent.as_deref().and_then(|key| map.node(key));
+        }
+    }
+    let ties_only = fair_base::fixed!(Name, "ties_only");
+    (design.deliverables().iter())
+        // A workspace has no layer, and the design is what the promote writes.
+        .filter(|one| !matches!(one.kind.to_string().as_str(), "design" | "workspace"))
+        .filter(|one| !one.truth_of(&ties_only))
+        .filter(|one| {
+            folders.iter().any(|folder| one.holds(folder))
+                || (one.covered()).is_some_and(|held| !held.parts().is_disjoint(&covered))
+        })
+        .map(|one| {
+            let entry = one.entry().to_string();
+            let entry = if entry.is_empty() {
+                ".".to_owned()
+            } else {
+                entry
+            };
+            format!("{} {entry}", one.kind)
+        })
+        .collect()
+}
+
+/// The folder of the space that holds `dir`: its checkout, or where that is a codebase of it, the checkout around that.
+fn space_of(dir: &Path) -> Result<Option<PathBuf>, ProjectError> {
+    let found = |dir: &Path| {
+        fair_checkout::Checkout::found(dir).map_err(|why| ProjectError::from_git(why.into()))
+    };
+    let Some(inner) = found(dir)? else {
+        return Ok(None);
+    };
+    let inner = inner.root().to_path_buf();
+    let code = inner.parent().filter(|code| code.ends_with(CODE));
+    let around = code.and_then(Path::parent);
+    match around {
+        Some(around) if fair_os::Disk::is_file(&around.join("design/project.fair")) => {
+            Ok(Some(around.to_path_buf()))
+        }
+        _ => Ok(Some(inner)),
+    }
 }
 
 impl Opening {
@@ -632,7 +805,7 @@ impl Opening {
         let Some(theirs) = git.landed().git()? else {
             return Ok(Err(ScratchRefused::Unborn(into.to_path_buf())));
         };
-        let modules = fair_git::submodules(root, self.caller()).git()?;
+        let modules = fair_git::modules(root).git()?;
         let found = (modules.into_iter())
             .filter(|module| module.address == theirs.address)
             .find_map(|module| Some(module.path.as_str().strip_prefix("code/")?.to_owned()));
@@ -645,12 +818,9 @@ impl Opening {
         space: &Path,
         into: &Path,
     ) -> Result<Result<Between, ScratchRefused>, ProjectError> {
-        let found = fair_checkout::Checkout::found(space)
-            .map_err(|why| ProjectError::from_git(why.into()))?;
-        let Some(found) = found else {
+        let Some(root) = space_of(space)? else {
             return Ok(Err(ScratchRefused::NoSpace(space.to_path_buf())));
         };
-        let root = found.root().to_path_buf();
         let codebase = match self.codebase_of(&root, into)? {
             Ok(codebase) => codebase,
             Err(why) => return Ok(Err(why)),
@@ -701,80 +871,91 @@ impl Opening {
             Err(why) => return Ok(Err(why)),
         };
         let scratch_at = scratch.at()?;
-        let design = scratch_at.design();
-        let keyed = design.keyed_whole(None).ok().flatten();
-        let design = keyed.as_ref().unwrap_or(design);
+        let keyed = keyed(scratch_at.design());
+        let design = keyed.as_ref().unwrap_or_else(|| scratch_at.design());
         let map = Map::of(design)?;
         let named = match named(&map, design, nodes) {
             Ok(named) => named,
             Err(why) => return Ok(Err(why)),
         };
+        let imports = &scratch_at.settings.imports;
+        let own = own_alias(imports, &root, &codebase);
         let folder = folder_of(&file.to_string());
-        let code = root.join(CODE).join(&codebase).join("design");
-        let own = (scratch_at.settings.imports.iter())
-            .find(|(_, import)| import.path == code)
-            .map_or_else(|| alias_of(&codebase), |(alias, _)| alias.clone());
-        let moved: BTreeSet<&str> = named.iter().map(|node| node.key.as_str()).collect();
+        let on_disk = into.join("design").join(file.to_string());
+        let moved_keys: BTreeSet<&str> = named.iter().map(|node| node.key.as_str()).collect();
+        let going = Going {
+            own: own.as_str(),
+            others: (imports.keys())
+                .map(Name::as_str)
+                .filter(|alias| *alias != own.as_str())
+                .collect(),
+            folder: &folder,
+            moved: &moved_keys,
+        };
+        let target_at = target.at()?;
+        let before = Map::of(target_at.design())?;
         let mut moving = Moving::default();
         for node in &named {
-            moving.take(&map, node, &moved, own.as_str(), &folder);
+            moving.take(&map, node, &going, &before);
         }
-        if !moving.unnamed.is_empty() {
-            return Ok(Err(ScratchRefused::Unnamed(
-                moving.unnamed.into_iter().collect(),
-            )));
-        }
-        let target_at = target.at()?;
-        let missing: Vec<String> = (moving.imports.iter())
-            .filter(|alias| {
-                !(target_at.settings.imports.keys()).any(|held| held.as_str() == *alias)
-            })
-            .cloned()
+        let imports = target_at
+            .settings
+            .imports
+            .keys()
+            .map(Name::as_str)
             .collect();
-        if !missing.is_empty() {
-            return Ok(Err(ScratchRefused::NoImport(missing)));
+        if let Some(why) = moving.left_behind(&imports) {
+            return Ok(Err(why));
         }
-        let renamed = match renamed(&named, &folder, target_at.design()) {
+        let renamed = match renamed(&named, &folder, &before) {
             Ok(renamed) => renamed,
             Err(why) => return Ok(Err(why)),
         };
-        let on_disk = into.join("design").join(file.to_string());
-        let text = moving.into_file(text_of(&on_disk)?);
+        let text = moving.file_text(read_plain(&on_disk)?);
         let edit = match taken(target_at.design(), &file, text)? {
             Ok(edit) => edit,
             Err(why) => return Ok(Err(ScratchRefused::Untaken(why))),
         };
-
-        let under = under(&map, design, &renamed);
+        let after = Map::of(edit.after())?;
+        let stands = edit.checked();
+        let written = write && stands;
+        // A design with an error says so itself, and names that do not read mean nothing.
+        if stands {
+            let rebound = rebound(&moving, &renamed, &before, &after);
+            if !rebound.is_empty() {
+                return Ok(Err(ScratchRefused::Rebound(rebound)));
+            }
+        }
+        let moved = moved(&map, &renamed, &after);
         let Carried {
             brought,
             reach,
             outputs,
-        } = carried(&target, &scratch_at, &under, &edit, &codebase, &folder)?;
-        let Brought {
-            ties,
-            left_out,
-            table,
-            confirmed,
-            files: _,
-        } = brought;
+        } = carried(&target, &scratch_at, &moved, &edit, &codebase, &after)?;
         let said = Overlay::of_edit(&edit, reach);
-        let stands = edit.checked();
-        if write && stands {
-            target.write(&DesignWrites::from(edit.change().clone()))?;
-            target.write(&DesignWrites::of_tables(table, confirmed))?;
+        if written {
+            let writes = DesignWrites::of(edit.change().clone(), brought.table, brought.confirmed);
+            target.write(&writes)?;
         }
         Ok(Ok(Promoted {
             stands,
-            written: write && stands,
+            written,
             file: on_disk,
             diff: edit.diff().to_owned(),
             said,
-            ties,
-            left_out,
+            ties: brought.ties,
+            left_out: brought.left_out,
             outputs,
         }))
     }
+}
+
+/// The alias the space at `root` imports the design of its codebase `codebase` by, among `imports`.
+fn own_alias(imports: &BTreeMap<Name, ProjectImport>, root: &Path, codebase: &str) -> Name {
+    let design = root.join(CODE).join(codebase).join("design");
+    (imports.iter())
+        .find(|(_, import)| import.path == design)
+        .map_or_else(|| alias_of(codebase), |(alias, _)| alias.clone())
 }
 
 /// The edit of `design` that writes `text` as its file `file`, or why the language does not take it.
@@ -790,30 +971,4 @@ fn taken(
         Taken::Edit(edit) => Ok(edit),
         Taken::Refused(_) => Err(text),
     })
-}
-
-/// Each deliverable of `design` that a layer writes and that holds the folder `folder` or a node `reach` found.
-fn outputs(design: &Design, reach: &ProjectReach, folder: &str) -> Vec<String> {
-    let found: BTreeSet<NodeKey> = (reach.design.nodes.iter()).map(|node| node.key).collect();
-    let mut folders: BTreeSet<fair_base::FolderPath> = (design.parts().iter())
-        .filter(|part| part.as_node().is_some_and(|node| found.contains(&node.key)))
-        .map(|part| part.file.folder().clone())
-        .collect();
-    if let Ok(path) = folder.replace('.', "/").parse::<fair_base::FolderPath>() {
-        folders.insert(path);
-    }
-    let ties_only = fair_base::fixed!(Name, "ties_only");
-    (design.deliverables().iter())
-        .filter(|one| one.kind.to_string() != "design" && !one.truth_of(&ties_only))
-        .filter(|one| folders.iter().any(|folder| one.holds(folder)))
-        .map(|one| {
-            let entry = one.entry().to_string();
-            let entry = if entry.is_empty() {
-                ".".to_owned()
-            } else {
-                entry
-            };
-            format!("{} {entry}", one.kind)
-        })
-        .collect()
 }
