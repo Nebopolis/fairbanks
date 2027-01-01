@@ -30,7 +30,7 @@ pub(crate) struct Waiting {
     /// The nodes a person's edits changed that say what they said.
     #[serde(default)]
     same: SaysSame,
-    /// A settle found rows to stamp.
+    /// A rows commit is due though no row waits: a settle found rows to stamp, or somebody built on the design, so what its check found is read again.
     #[serde(default)]
     stamps: bool,
 }
@@ -66,7 +66,7 @@ impl Waiting {
         self.same.then(same);
     }
 
-    /// A settle found rows to stamp.
+    /// A rows commit is due, which stamps rows and reads those of a recheck again.
     pub(crate) fn stamp(&mut self) {
         self.stamps = true;
     }

@@ -582,6 +582,7 @@ pub(crate) fn targets() -> Vec<Box<dyn Target>> {
     vec![
         Box::new(fair_target_code::Code),
         Box::new(fair_target_docs::Docs),
+        Box::new(fair_target_design::Design),
         Box::new(fair_target_verify::Verify),
     ]
 }

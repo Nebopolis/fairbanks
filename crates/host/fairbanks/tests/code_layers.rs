@@ -1976,6 +1976,103 @@ fn a_rework_leaves_the_code_it_was_written_to_nothing_to_carry() {
     assert_eq!(layers, ["compare"], "{shown:?}");
 }
 
+/// A design that ships nothing owes no work, and a person's run has two workers question it, each told what it is for. What one of them writes is refused.
+#[test]
+fn a_design_that_ships_nothing_is_questioned_by_two_who_may_not_write_it() {
+    let backend = FakeBackend::new();
+    let root = "# fair 1.0\nvia deliver.design { path = \"..\", about = \"Somebody keeps a list for others.\" }\n";
+    let repo = Repo::init("questioned", root, &[("design/items.fair", DESIGN)]);
+    let host = repo.start(&backend);
+    host.poke();
+    host.arc().drained();
+    assert!(host.status(calls::Status {}).slot.change.is_none());
+
+    host.run(&["critique".to_owned()], &[], None).unwrap();
+    host.arc().drained();
+    let running = host.status(calls::Status {}).slot.change.unwrap().id;
+    let readers = tasks_of(&host, running, "critique");
+    assert_eq!(readers.len(), 2);
+    for (_, reader) in readers {
+        let reader = reader.expect("a worker holds the task");
+        let brief = host.brief(&Caller::worker(&reader), calls::Brief {});
+        let fair_protocol::views::Brief::Task(brief) = brief.unwrap() else {
+            panic!("a reader has a task");
+        };
+        let brief = brief.task.to_string();
+        assert!(
+            brief.contains("Somebody keeps a list for others."),
+            "{brief}"
+        );
+        let (_, launch, _) = (backend.launched().into_iter())
+            .find(|(id, _, _)| *id == reader)
+            .unwrap();
+        let dir = backend.worktree(&repo.0, launch.name());
+        write(&dir, "design/items.fair", &DESIGN.replace("100", "50"));
+        assert!(host.done(&reader, "fewer items").is_err());
+        write(&dir, "design/items.fair", DESIGN);
+        assert_eq!(host.done(&reader, "read it").unwrap(), Taken::default());
+    }
+    host.arc().drained();
+    assert!(host.status(calls::Status {}).slot.change.is_none());
+    assert_eq!(repo.read("design/items.fair"), DESIGN);
+}
+
+/// A design that makes a crate is questioned and built on like one that makes nothing, and what the worker changes is carried to the code before anybody questions it again.
+#[test]
+fn the_code_of_a_design_that_was_built_on_is_carried_before_the_next_critique() {
+    let backend = FakeBackend::new();
+    let root = format!("{ROOT}via deliver.design {{ path = \"..\" }}\n");
+    let repo = Repo::init("built-on", &root, &[("design/items.fair", DESIGN)]);
+    let (repo, host, _) = carried_in(repo, &backend);
+    let layers = || -> Vec<String> {
+        host.arc().drained();
+        let change = host.status(calls::Status {}).slot.change;
+        let shown = change.map(|change| host.change_shown(&change.id.spelled()).unwrap().0);
+        (shown.iter().flat_map(|shown| &shown.tasks))
+            .map(|task| task.stage.layer.to_string())
+            .collect()
+    };
+    host.run(&["build_on".to_owned()], &["design".to_owned()], None)
+        .unwrap();
+    assert_eq!(layers(), ["critique", "critique"]);
+    let asked = host.status(calls::Status {}).slot.change.unwrap().id;
+    for (_, reader) in tasks_of(&host, asked, "critique") {
+        let reader = reader.expect("a worker holds the task");
+        host.brief(&Caller::worker(&reader), calls::Brief {})
+            .unwrap();
+        let text = common::sent("Nobody says why a list holds so many.");
+        let report = Report::Open {
+            targets: Vec::new(),
+            at: format!("^{}", repo.id("max_items")).parse().unwrap(),
+            kind: ReportKind::DISAGREEMENT,
+            text: fair_project::NonBlankWords::try_from(text).unwrap(),
+            suggested: fair_base::SentWords::default(),
+        };
+        host.arc()
+            .finding(&Caller::worker(&reader), calls::Finding { report })
+            .unwrap();
+        host.done(&reader, "read it").unwrap();
+    }
+    assert_eq!(layers(), ["build_on"]);
+    let building = host.status(calls::Status {}).slot.change.unwrap().id;
+    let worker = task_worker(&host, building, "build_on");
+    host.brief(&Caller::worker(&worker), calls::Brief {})
+        .unwrap();
+    let (_, launch, _) = (backend.launched().into_iter())
+        .find(|(id, _, _)| *id == worker)
+        .unwrap();
+    let dir = backend.worktree(&repo.0, launch.name());
+    write(&dir, "design/items.fair", &DESIGN.replace("100", "50"));
+    host.done(&worker, "fewer items").unwrap();
+
+    let next = layers();
+    assert!(repo.read("design/items.fair").contains("50"));
+    assert!(
+        next.contains(&"bodies".to_owned()) && !next.contains(&"critique".to_owned()),
+        "{next:?}"
+    );
+}
+
 /// A project whose host tends its design gets a rework with nobody asking, once, and its job is settled and ends while the comparison runs.
 #[test]
 fn a_host_that_tends_the_design_works_on_it_by_itself_and_holds_up_no_finish() {

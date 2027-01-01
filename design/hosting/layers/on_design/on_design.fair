@@ -1,0 +1,25 @@
+# fair
+via deliver.code { path = "../crates/carrying/fair-target-design", adopted = true, lang = rust }
+use hosting.layers { DesignWork }
+
+section design_target
+
+record DesignKind { name: text, layers: list[OnDesign], kept: text }
+const design_kind: DesignKind = DesignKind {
+  name = "design",
+  layers = [OnDesign.critique, OnDesign.build_on],
+  kept = "designs"
+}
+
+enum OnDesign = critique | build_on
+  op design_work(self) → DesignWork
+    | OnDesign.critique → DesignWork.critique
+    | OnDesign.build_on → DesignWork.build_on
+
+pub fn purpose(about: text) → text? = match trim(about) | "" → none | @said → said
+
+rule r_the_kind_has_every_layer must then ∀ layer ∈ OnDesign · layer ∈ design_kind.layers
+
+rule r_a_design_with_no_code_is_worked_on_by_itself must then (
+  ∀ layer ∈ OnDesign · ¬ layer.design_work().follows_code()
+)

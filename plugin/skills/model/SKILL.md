@@ -1,6 +1,6 @@
 ---
 name: model
-description: Think a problem through in a small .fair model that shows how the parts of a system act on each other, and settle the change there before touching the code. Use for a fault, a design question or a change whose effects are not obvious, and to rework a design folder that checks clean and still says little.
+description: Think a problem through in a small .fair model that shows how the parts of a system act on each other, and settle the change there before touching the code. Use for a fault, a design question or a change whose effects are not obvious, to rework a design folder that checks clean and still says little, and to start a fairbanks host whose workers question a model and build on it.
 hooks:
   PreToolUse:
     - matcher: "Read|Bash|Grep|Edit|Write|Agent"
@@ -34,6 +34,8 @@ A model speaks by what it does and by how its parts connect. A name says nothing
 - Anything else has an opaque name: `x1`, `e4`, `f2`. Every rule and section has one: `r1`, `s1`.
 
 When you want to explain something in a name, the model does not show it yet. Change the parts until it does.
+
+The agents named below, such as `fairbanks:expert`, are files in `../../agents`, seen from this skill's folder. Where your program does not start them by name, give a plain subagent the text of the file.
 
 ## Start with it
 
@@ -103,6 +105,7 @@ component desk
       | d.nights < 3 → stay do f2
       | else → free
     kept on pickup when d.reader.x1 → free
+    via rests { at = { kept } }
     rule r1 must then d.shelf = kept ∧ d.shelf' = free ⇒ d.reader.x1
   effect f1 writes d.reader.x1
     rule q1 must then d.reader.x1'
@@ -112,7 +115,7 @@ flow clock → desk { event.night }
 flow reader → desk { event.letter, event.pickup }
 ```
 
-The desk knows `shelf` and `nights`. The reader knows one thing, whether the letter came, and keeps it in a record of their own, `Reader`. It changes only on an event that the reader sends, `letter`, and any number of nights can pass before that. `r1` is what the reader counts on: the book goes only once they know of it. The check answers with the way it goes wrong: a fourth `night` with `x1` false frees the shelf.
+The desk knows `shelf` and `nights`. The reader knows one thing, whether the letter came, and keeps it in a record of their own, `Reader`. It changes only on an event that the reader sends, `letter`, and any number of nights can pass before that. `r1` is what the reader counts on: the book goes only once they know of it. The check answers with the way it goes wrong: a fourth `night` with `x1` false frees the shelf. `via rests` says that a book may stay `kept` for good. Without it the check also asks how each run comes to an end.
 
 `x1` cannot go into the desk's guard, since the desk does not know it. So the change is in what the desk gets told. The reader signs for the letter and the slip goes back: on `letter` the desk remembers it in a field `x2`, and on `night` it first asks `¬ d.x2 → stay`. A rule `d.x2 ⇔ d.reader.x1` says that what the desk remembers is true of the reader. The check then passes. The other side needs its rule too: once the reader knows and three nights have passed, the shelf is freed, or the desk could keep every book for ever.
 
@@ -143,6 +146,43 @@ A passing check says that the model does not contradict itself. It does not say 
 3. **Have it questioned.** Give the `fairbanks:questioner` agent the question you started from and the path of the model, and nothing else. It asks what the model cannot answer. Put each of its questions to the model. Where the model has no answer, it is missing a part, a hand-over or a field: add it.
 
 The model you settle the change with is seldom the one you had questioned first. Once you have read the code and the change holds, have that model questioned by a new `fairbanks:questioner`, and only then write the code. Tell it in one line each which parts of the code take over from which, so that it can see which of them the model leaves out.
+
+## Have a host question it and build on it
+
+A fairbanks host has workers of its own question a design, change it for what they find, and question it again. Any agent can start one. Use it when the person asks for it, for a design that is the result itself, such as that of something not built yet, or where you have no `fairbanks:questioner`. The workers do not know what you think. They see the design, what you say it is for, and the files beside it.
+
+1. **Give it a repository.** A host works on commits, so the folder is a git repository, on a branch that is not its default one:
+
+   ```
+   cd DIR
+   git init -b think
+   echo '/.fairbanks' > .gitignore
+   ```
+
+   Put what says how things really are into `DIR/sources`, such as the code files that matter, a log or a page of notes. A worker sees nothing outside `DIR`.
+2. **Say what it is for**, in `DIR/design/project.fair`:
+
+   ```
+   # fair 1.0
+   via deliver.design {
+     path = "..",
+     about = "A library keeps a book for a reader for three nights. Readers complain that their book is gone. The model shows why, and what the desk has to be told. How the desk works now is in sources/desk.py. Names such as x1 are opaque on purpose."
+   }
+   ```
+
+   Name whom it is for, what it leaves out on purpose, and the sources.
+3. **Commit it.** Run `fairbanks design fmt design`, then `git add -A && git commit -m "The first model"`. The check may still find something. The host takes that up too.
+4. **Start the host.** Call the fairbanks tool `start` with `job` as the path of `DIR` and no `mode`. Without the tools, run `headhouse fairbanks ensure DIR`.
+5. **Ask for the work.** Call `run` with `job` and one of these in `layers`:
+   - `critique`: two workers question the design and change nothing. What they find stays open.
+   - `build_on`: a worker changes the design for what is open, and new workers question what came of it. It ends when they find nothing, or after two changes.
+6. **See what came of it.** A round takes some minutes, so do something else in between. `status` says where the host stands: nothing runs any more when it is `settled` or `owing`. Each round is a commit, and `show` with the id `rows` gives what is open. Read each change as you would read a colleague's. Where it is wrong, correct the design and commit: the host goes on from your commit.
+7. **Put the choices to the person.** A finding of kind `major` is a choice that the workers left to them. Ask, write the answer into the design where the hole `?` is, and commit. The host then offers to close the finding, with `decide`. Ask for `build_on` again when the answer changes much.
+8. **End it** with `finish`. The commits stay on the branch.
+
+A design in a repository that has code is questioned in the same way: put the `via deliver.design` line in the folder of the design that it is for. It may cover a folder that a `deliver.code` names too. What `build_on` changes there is carried to the code after it lands, so use a worktree on a branch of its own.
+
+What the host finds is no proof. Run the three checks above on what it leaves.
 
 ## Have the change broken
 

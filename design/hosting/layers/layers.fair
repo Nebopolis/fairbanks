@@ -105,10 +105,9 @@ section layer_facts
 
 pub enum Runs = planned | pass
 
-pub enum DesignWork = rework | compare
-  pub op followed_by(self) → DesignWork?
-    | DesignWork.rework → DesignWork.compare
-    | DesignWork.compare → none
+pub enum DesignWork = rework | compare | critique | build_on
+  pub op may_write(self) → bool = self ≠ DesignWork.critique
+  pub op follows_code(self) → bool = self ∈ { DesignWork.rework, DesignWork.compare }
 
 pub enum ResultWakes = nothing | unless_standing | always
   pub op wakes(self, standing: bool) → bool

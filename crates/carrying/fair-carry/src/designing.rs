@@ -1,7 +1,9 @@
 //! The work on a design itself, that a person's run asks for or a settled
 //! host goes on with where its project has it do so: a rework, which
 //! writes the design of one deliverable again, and after it the comparisons,
-//! which find where the new text and the code disagree. A quiet tip does it, so
+//! which find where the new text and the code disagree. A person's run alone
+//! asks for a critique, which leaves findings on the design, and for building
+//! on it, which takes up what critiques find. A quiet tip does it, so
 //! no edit waits on it and none of it runs while an output owes work.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,6 +13,7 @@ use fair_lang::{Design, LayerName, Part, PartKind};
 use fair_layer::engine::{AskedBefore, Batch, StageAt};
 use fair_layer::{DesignWork, LayerWords};
 use fair_project::{Compared, Due, Repository, Snapshot, ViewCommit};
+use fair_propagate::{Row, Rows};
 use fair_ties::{Tie, TieRows as _, TiesAt};
 use serde::{Deserialize, Serialize};
 
@@ -23,7 +26,10 @@ use crate::{CarryError, Carrying, Engine, trees};
 /// The batches one round asks at most.
 const BATCHES: usize = 4;
 
-/// Work on the design of one deliverable, with how often its rounds asked about each node; a rework asks about the deliverable itself.
+/// How often one run builds on a design. Readers find something in any design, so the run ends by this count where they never find nothing, and what they found last stays open.
+const BUILDS: u32 = 2;
+
+/// Work on the design of one deliverable, with how often its rounds asked about each node; work on the whole design asks about the deliverable itself.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DesignRun {
     work: DesignWork,
@@ -38,6 +44,17 @@ pub struct DesignRun {
     /// The tip its first round was cut from, which holds what the design said before the run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     began: Option<ViewCommit>,
+    /// How often it may still build on the design, this time with it; zero for any run but one that a person asked to build on it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    builds: u32,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde hands a field to this by reference"
+)]
+const fn is_zero(builds: &u32) -> bool {
+    *builds == 0
 }
 
 /// The nodes that the comparisons of one round settled.
@@ -60,6 +77,11 @@ impl DesignRound {
     /// The nodes its batches are about, each with the hash of what there was to see of it.
     pub(crate) fn about(&self) -> BTreeMap<NodeKey, ShortHash> {
         about(&self.batches)
+    }
+
+    /// Whether it builds on the design, so the code behind it is to be carried on.
+    pub(crate) fn builds(&self) -> bool {
+        (self.batches.iter()).any(|batch| batch.design_work() == Some(DesignWork::BuildOn))
     }
 }
 
@@ -92,7 +114,13 @@ impl DesignRun {
             compared: BTreeSet::new(),
             wrote: BTreeSet::new(),
             began: None,
+            builds: 0,
         }
+    }
+
+    /// Whether a settled host goes on with such work by itself, so what nobody finished of it is kept from being asked again.
+    pub(crate) fn tended(&self) -> bool {
+        self.work.follows_code()
     }
 
     /// Counts `round`.
@@ -124,13 +152,32 @@ impl DesignRun {
         self.began.as_ref()
     }
 
-    /// The run that follows it once it is done.
+    /// The run that follows it once it is done. Workers who did not write a design look at it next: a rework is compared with the code, and a design that somebody built on is questioned again. What a critique found is built on where the run may still do so.
     pub(crate) fn then(&self) -> Option<DesignRun> {
-        (self.work.then()).map(|work| DesignRun::first(work, self.deliverable))
+        let next = |work, builds| {
+            Some(DesignRun {
+                builds,
+                ..DesignRun::first(work, self.deliverable)
+            })
+        };
+        match self.work {
+            DesignWork::Rework => next(DesignWork::Compare, 0),
+            DesignWork::Critique if self.builds > 0 => next(DesignWork::BuildOn, self.builds),
+            // Nobody built on a design that no finding is open on, so there is nothing new to question.
+            DesignWork::BuildOn if !self.asked.is_empty() => {
+                next(DesignWork::Critique, self.builds.saturating_sub(1))
+            }
+            DesignWork::Compare | DesignWork::Critique | DesignWork::BuildOn => None,
+        }
     }
 
-    /// What its earlier rounds did, at a tip whose design is `now`. It asks about a node no more once a rework wrote it, or two workers disagree on it.
-    fn before(&self, repository: &Repository, now: &Design) -> Result<AskedBefore, CarryError> {
+    /// What its earlier rounds did, at a tip whose design is `now` and holds something to take up where it `finds` a finding. It asks about a node no more once a worker wrote the whole design or questioned it, or two workers disagree on it.
+    fn before(
+        &self,
+        repository: &Repository,
+        now: &Design,
+        finds: bool,
+    ) -> Result<AskedBefore, CarryError> {
         let spent = (self.asked.iter()).filter(|(_, times)| **times >= most_asks(self.work));
         let wrote = match &self.began {
             Some(began) if !self.wrote.is_empty() => {
@@ -149,6 +196,7 @@ impl DesignRun {
         Ok(AskedBefore {
             compared: self.compared.clone(),
             spent: spent.map(|(node, _)| *node).collect(),
+            finds,
             wrote,
         })
     }
@@ -157,8 +205,37 @@ impl DesignRun {
 /// How often a run of `work` asks about one node.
 const fn most_asks(work: DesignWork) -> u32 {
     match work {
-        DesignWork::Rework => 1,
+        DesignWork::Rework | DesignWork::Critique | DesignWork::BuildOn => 1,
         DesignWork::Compare => 3,
+    }
+}
+
+/// The design of one deliverable, as a finding sits on it.
+pub(crate) struct OwnDesign {
+    nodes: BTreeSet<NodeKey>,
+    files: BTreeSet<RepoPath>,
+}
+
+impl OwnDesign {
+    /// That of `deliverable` in `design`; empty for a deliverable it lacks.
+    pub(crate) fn of(design: &Design, deliverable: NodeKey) -> OwnDesign {
+        let of = design.deliverables().get(&deliverable);
+        let parts = || {
+            (design.parts().iter()).filter(|part| of.is_some_and(|of| design.holds_part(of, part)))
+        };
+        OwnDesign {
+            nodes: (parts().filter_map(|part| Some(part.as_node()?.key)))
+                .chain([deliverable])
+                .collect(),
+            files: parts().map(|part| RepoPath::from(&part.file)).collect(),
+        }
+    }
+
+    /// Whether `row` sits on it: on a node, or on a file that holds one.
+    pub(crate) fn holds(&self, row: &Row) -> bool {
+        let at = row.at();
+        at.node().is_some_and(|node| self.nodes.contains(&node))
+            || at.path().is_some_and(|path| self.files.contains(path))
     }
 }
 
@@ -191,7 +268,10 @@ impl StateRead<'_> {
             }
             Ok(due)
         };
-        let mut asks = due(&run.before(repository, at.at().design())?)?;
+        let design = at.at().design();
+        let own = OwnDesign::of(design, run.deliverable);
+        let finds = self.finds(engine, tree, &own)?;
+        let mut asks = due(&run.before(repository, design, finds)?)?;
         if asks.is_empty() {
             let left = due(&AskedBefore::default())?
                 .into_iter()
@@ -203,6 +283,23 @@ impl StateRead<'_> {
         Ok(Designs::Round(
             asks.into_iter().map(|(_, batch)| batch).collect(),
         ))
+    }
+
+    /// Whether a finding is open on `own` at `tree` that a worker can take up: one that it may close, or one that a recheck closes once the design no longer holds it.
+    fn finds(
+        &self,
+        engine: &Engine,
+        tree: &Snapshot<'_>,
+        own: &OwnDesign,
+    ) -> Result<bool, CarryError> {
+        let kinds = engine.row_kinds();
+        let mut open = Rows::at(tree)?.rows;
+        self.waiting().leave(&mut open, &kinds);
+        let closes = |row: &Row| {
+            open.worker_judges(&row.id(), &kinds)
+                || kinds.kind_of(row).is_some_and(|kind| kind.rechecked)
+        };
+        Ok((open.iter()).any(|row| own.holds(row) && closes(row)))
     }
 
     /// The work on the design that a host does by itself at the settled `tree`, `look` having read what it owes; none where the project does not have it do any, the settle holds on a person, or nothing is left. Somebody's change is compared before a design that no worker wrote again is reworked. Of the designs that wait for one of the two, it takes the one that reads the fewest others of them, so a design is worked on after those it stands on. Nodes that such work left unfinished are not asked about until what there is to see of them changes.
@@ -280,15 +377,15 @@ fn batches(
 
 /// The subject of the land of a round of `batches`.
 pub(crate) fn subject(batches: &[Batch]) -> &'static str {
-    let reworks = (batches.iter()).any(|batch| batch.design_work() == Some(DesignWork::Rework));
-    if reworks {
-        "Write the design again in"
-    } else {
-        "Compare the design with its code in"
+    match batches.iter().find_map(Batch::design_work) {
+        Some(DesignWork::Rework) => "Write the design again in",
+        Some(DesignWork::Critique) => "Question the design in",
+        Some(DesignWork::BuildOn) => "Build on the design in",
+        Some(DesignWork::Compare) | None => "Compare the design with its code in",
     }
 }
 
-/// `after`, a design a worker wrote over that of `before` as `work` asks, with the ties it leaves, and why it is no such work: the rows of a node it took away go, and the code of each node it wrote, wrote a part of or `compared` carries what the node says now, since the design was written to the code, so none of it starts work.
+/// `after`, a design a worker wrote over that of `before` as `work` asks, with the ties it leaves, and why it is no such work: the rows of a node it took away go, and where the work follows the code, the code of each node it wrote, wrote a part of or `compared` carries what the node says now, so none of it starts work. Code behind a design that somebody built on is carried on, as after a person's edit.
 pub(crate) fn written<'r>(
     work: DesignWork,
     before: &Snapshot<'_>,
@@ -307,6 +404,9 @@ pub(crate) fn written<'r>(
             .collect()
     };
     let after = trees::unrowed(after, &gone)?;
+    if !work.follows_code() {
+        return Ok((after, Vec::new()));
+    }
     let now = after.design()?;
     let (at_was, at_now) = (before.at()?, after.at()?);
     let old_ties = at_was.ties_at().map_err(trees::unreadable)?;
@@ -323,6 +423,7 @@ pub(crate) fn written<'r>(
     let refused = match work {
         DesignWork::Rework => refused(before, &after)?,
         DesignWork::Compare => unused_additions(was, after.design()?),
+        DesignWork::Critique | DesignWork::BuildOn => Vec::new(),
     };
     Ok((after, refused))
 }
@@ -412,7 +513,7 @@ fn refused(before: &Snapshot<'_>, after: &Snapshot<'_>) -> Result<Vec<LayerWords
 
 /// Asking what a run of design work reaches before it is owed.
 impl Carrying {
-    /// The runs that do the design work of `layer` over HEAD, one for each deliverable whose design lies in `paths`, or for each with none named, and has such work to do; none where nothing lies there, or `layer` does no such work.
+    /// The runs that do the design work of `layer` over HEAD, one for each deliverable whose design lies in `paths`, or for each with none named, and has such work to do; none where nothing lies there, or `layer` does no such work. A run that builds on a design with no finding to take up starts with a critique.
     ///
     /// # Errors
     /// The repository or a layer fails.
@@ -428,8 +529,13 @@ impl Carrying {
         };
         let head = repository.head()?;
         let tree = repository.at(&head)?;
-        let at = engine.read(tree.at()?, StateRead::new(&self.state).found());
+        let read = StateRead::new(&self.state);
+        let at = engine.read(tree.at()?, read.found());
         let compared = at.at().compared().map_err(trees::unreadable)?;
+        let whole = AskedBefore {
+            finds: true,
+            ..AskedBefore::default()
+        };
         let mut found = BTreeSet::new();
         for layer in engine.designing(work) {
             for stage_at in at.of_layer(layer) {
@@ -445,15 +551,22 @@ impl Carrying {
                             let file = RepoPath::from(&part.file);
                             paths.iter().any(|path| path.covers(&file))
                         });
-                if lies
-                    && !batches(stage_at.as_ref(), &compared, &AskedBefore::default())?.is_empty()
-                {
+                if lies && !batches(stage_at.as_ref(), &compared, &whole)?.is_empty() {
                     found.insert(deliverable);
                 }
             }
         }
-        Ok((found.into_iter())
-            .map(|deliverable| DesignRun::first(work, deliverable))
-            .collect())
+        let run = |deliverable| {
+            let mut run = DesignRun::first(work, deliverable);
+            if work == DesignWork::BuildOn {
+                run.builds = BUILDS;
+                let own = OwnDesign::of(at.at().design(), deliverable);
+                if !read.finds(engine, &tree, &own)? {
+                    run.work = DesignWork::Critique;
+                }
+            }
+            Ok(run)
+        };
+        found.into_iter().map(run).collect()
     }
 }

@@ -575,7 +575,7 @@ fn looked(
             // A node that no row ties to code was judged for what it says, and compared with nothing.
             let left = now.left_by(&was, compares).into_iter();
             looks.extend(left.filter(|(node, _)| ties.fold(*node).is_some()));
-        } else if let Some(about) = batch.and_then(Batch::about) {
+        } else if let Some(about) = batch.and_then(Batch::reworks) {
             looks.extend(about);
         }
         before = after;
@@ -1410,6 +1410,7 @@ impl Carrying {
             Some(Ask::Design(round)) if !accepted => Some(round.about()),
             _ => None,
         };
+        let built_on = matches!(ask, Some(Ask::Design(round)) if accepted && round.builds());
         let ends_edit =
             ask.is_some_and(Ask::carries_edit) && !leaves.dropped && !self.state.owed().owes_edit();
         // Follow just the decision's own carry into its possible recheck.
@@ -1429,6 +1430,11 @@ impl Carrying {
         let state = &mut self.state;
         if let Some(round) = leaves.round {
             state.edit_owed().design_compared(round);
+        }
+        // The design moved on, so outputs that an earlier carry left owing may owe other work now, and its check may no longer find what it found.
+        if built_on {
+            state.work.edit(&mut state.clock).owed_carried.clear();
+            state.wait(crate::waiting::Waiting::stamp);
         }
         // A round nobody finished, or that a person dropped, ends the run, so no work is asked over and over.
         if let Some(left) = unfinished {

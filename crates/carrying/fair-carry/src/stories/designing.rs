@@ -17,9 +17,9 @@ use fair_os::WholeFile as _;
 use fair_project::{Diff, Due};
 
 const LIB: &str = "src/lib.rs";
-const SOURCE: &str = "design/code/source.fair";
+pub(super) const SOURCE: &str = "design/code/source.fair";
 
-const DESIGN: &str = "\
+pub(super) const DESIGN: &str = "\
 # fair
 via deliver.source { path = \"../src\" }
 const spare: int = 3
@@ -37,7 +37,7 @@ pub fn twice(x: i64) -> i64 {
 ";
 
 /// A story whose nodes `next` and `twice` the functions of those names carry, `looked` of them compared with their code as both stand, its notes carried and its tip settled.
-fn settled<'s>(story: &'s Story, looked: &[&str]) -> Host<'s> {
+pub(super) fn settled<'s>(story: &'s Story, looked: &[&str]) -> Host<'s> {
     settled_with(story, &["next", "twice"], looked)
 }
 
@@ -51,7 +51,7 @@ fn settled_with<'s>(story: &'s Story, tied: &[&str], looked: &[&str]) -> Host<'s
     host
 }
 
-fn files() -> Vec<(String, String)> {
+pub(super) fn files() -> Vec<(String, String)> {
     let mut files = super::sourced();
     files.retain(|(path, _)| path != SOURCE && path != LIB);
     files.push((SOURCE.to_owned(), DESIGN.to_owned()));
@@ -59,11 +59,11 @@ fn files() -> Vec<(String, String)> {
     files
 }
 
-fn story() -> Story {
+pub(super) fn story() -> Story {
     story_of(&files())
 }
 
-fn story_of(files: &[(String, String)]) -> Story {
+pub(super) fn story_of(files: &[(String, String)]) -> Story {
     let notes = note::StoryNotes {
         back: true,
         ..note::StoryNotes::default()
@@ -74,7 +74,7 @@ fn story_of(files: &[(String, String)]) -> Story {
 }
 
 /// A person runs the source kind's layer `layer`, which works on the design in the source's folder.
-fn run(host: &mut Host<'_>, layer: note::StoryLayer) {
+pub(super) fn run(host: &mut Host<'_>, layer: note::StoryLayer) {
     let story = host.story;
     let paths = ["design/code".parse().unwrap()];
     let runs = (host.carrying)
@@ -86,7 +86,7 @@ fn run(host: &mut Host<'_>, layer: note::StoryLayer) {
 }
 
 /// Why `node` is due a comparison at the head.
-fn due(story: &Story, node: &str) -> Option<Due> {
+pub(super) fn due(story: &Story, node: &str) -> Option<Due> {
     let tree = story.repo.at(&story.head()).unwrap();
     let compared = tree.at().unwrap().compared().unwrap();
     compared.due(story.node(node)).map(|(why, _)| why)
@@ -137,7 +137,7 @@ fn looks_asked(host: &Host<'_>, start: &TaskStart) -> Vec<Looks> {
 }
 
 /// `start`'s worker hands back the source's design saying `design`, or nothing written.
-fn answer(host: &mut Host<'_>, start: &TaskStart, design: Option<&str>) -> Verdict {
+pub(super) fn answer(host: &mut Host<'_>, start: &TaskStart, design: Option<&str>) -> Verdict {
     let diff = design.map_or_else(Diff::new, |text| {
         let path: RepoPath = SOURCE.parse().unwrap();
         host.story.writing(path, text)
@@ -146,7 +146,7 @@ fn answer(host: &mut Host<'_>, start: &TaskStart, design: Option<&str>) -> Verdi
 }
 
 /// The design with `next` saying `says`.
-fn next_is(says: &str) -> String {
+pub(super) fn next_is(says: &str) -> String {
     DESIGN.replace("of_size + 1", says)
 }
 

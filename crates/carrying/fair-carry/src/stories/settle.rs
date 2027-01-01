@@ -25,7 +25,10 @@ fn hand_in(host: &mut Host<'_>, story: &Story, start: &crate::TaskStart, text: &
 }
 
 /// A report of a major disagreement at `at`, in `text`, which only a person closes.
-fn major_at(at: fair_project::FindingAt, text: &str) -> fair_project::Report<crate::RowId> {
+pub(super) fn major_at(
+    at: fair_project::FindingAt,
+    text: &str,
+) -> fair_project::Report<crate::RowId> {
     fair_project::Report::Open {
         targets: Vec::new(),
         at,

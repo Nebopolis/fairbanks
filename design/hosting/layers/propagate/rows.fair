@@ -199,7 +199,10 @@ rule r_a_joined_row_keeps_each_file_it_asked_an_edit_of must then (
 
 section when_what_a_row_speaks_of_moved_on
 
-pub enum SpokeOf = code { shown: ShortHash? } | file { blob: ShortHash? }
+pub enum SpokeOf =
+  | code { shown: ShortHash }
+  | design { seen: ShortHash? }
+  | file { blob: ShortHash? }
 
 pub fn is_outdated(row: Row, holds: SpokeOf?) = row.spoke_of ≠ none ∧ row.spoke_of ≠ holds
 

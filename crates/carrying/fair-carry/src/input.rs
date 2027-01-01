@@ -188,6 +188,12 @@ pub(crate) fn with_read<T>(
     let ties = project.ties_at().map_err(crate::trees::unreadable)?;
     let (_, at_input) = (stage_at.units())
         .map_err(|error| CarryError(Carried::Layer(stage.layer.name().clone(), error)))?;
+    // Who questions a whole design or builds on it acts on each finding open on it, whatever its node's code.
+    let whole = (task
+        .batch()
+        .and_then(fair_layer::engine::Batch::design_work))
+    .filter(|work| !work.follows_code())
+    .map(|_| crate::designing::OwnDesign::of(project.design(), stage.deliverable));
     let seen = TaskSeen {
         facts,
         work,
@@ -211,7 +217,7 @@ pub(crate) fn with_read<T>(
             project.design(),
             work,
             &units,
-            &own,
+            (&own, whole.as_ref()),
             ties,
         ),
         ties_edited: work.rows_of(&units, context.ties_edited, by),
@@ -601,15 +607,19 @@ fn resolve_row_paths_with(
 /// in place of an earlier: deduplicated by id and targets first so a newer row superseding an older one never
 /// leaves the superseded row behind, then filtered to those on an output they write (including
 /// kept-copy mappings for `states_in_kept` stages and additional targeted paths on `concrete-edit-needed`
-/// rows, resolved against the reporting task's deliverable), and those on a node whose code they
-/// write, or a node that cites no code and they read.
+/// rows, resolved against the reporting task's deliverable), those on a node whose code they
+/// write, or a node that cites no code and they read, and those on `whole`, the design a task
+/// reads and answers for whole.
 fn rows_of<'r>(
     open: impl Iterator<Item = (Option<&'r Stage>, &'r Row)>,
     stage: &Stage,
     design: &fair_lang::Design,
     work: &Work,
     units: &[UnitKey],
-    own: &UnitPaths<'_, OfUnits>,
+    (own, whole): (
+        &UnitPaths<'_, OfUnits>,
+        Option<&crate::designing::OwnDesign>,
+    ),
     ties: &TiesAt,
 ) -> Vec<&'r Row> {
     // A new report at the same place can address different owners. Keep their
@@ -642,7 +652,8 @@ fn rows_of<'r>(
             row.kind().concrete_edit(),
         );
         let acts = cited.iter().any(|path| own.writes(path))
-            || (!at_has_paths && at.node().is_some_and(|key| nodes.contains(&key)));
+            || (!at_has_paths && at.node().is_some_and(|key| nodes.contains(&key)))
+            || whole.is_some_and(|whole| whole.holds(row));
         if acts {
             listed.push(row);
         }

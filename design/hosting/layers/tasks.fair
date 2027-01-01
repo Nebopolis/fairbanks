@@ -293,11 +293,11 @@ fn place_a_rework_writes(file: RepoPath, of_others: set[RepoPath]) → RepoEntry
     ∀ other ∈ of_others · ¬ entry_covers(result, other)
   )
 
-fn words_of_a_rework(layer: LayerName, own: set[RepoPath]) → LayerWords = LayerWords {
+fn words_on_the_whole(layer: LayerName, says: text, own: set[RepoPath]) → LayerWords = LayerWords {
   by = Teller.layer { name = layer },
   text = language.base.CitedText {
     pieces = (
-      [language.base.Piece.literal { text = "Write this design again:\n" }]
+      [language.base.Piece.literal { text = says }]
       ++ flatten(each file ∈ own by file.steps · line_of_a_file(file))
     )
   }
@@ -308,6 +308,7 @@ fn line_of_a_file(file: RepoPath) → list[language.base.Piece] = line_of_an_ask
   }
 )
 const whole_design: UnitKey = "rework"
+const building_on: UnitKey = "build_on"
 
 fn rework(stage: StageKey, own: set[RepoPath], of_others: set[RepoPath], due: DueNode) → Batch? = (
   match own = {}
@@ -315,10 +316,69 @@ fn rework(stage: StageKey, own: set[RepoPath], of_others: set[RepoPath], due: Du
   | false → Batch {
     stage,
     part = whole_design,
-    text = words_of_a_rework(stage.layer, own),
+    text = words_on_the_whole(stage.layer, "Write this design again:\n", own),
     grant = grant_of_a_rework(own, of_others),
     asks = BatchAsks.design { work = DesignWork.rework, about = [due] }
   }
+)
+
+fn build_on(
+  stage: StageKey,
+  own: set[RepoPath],
+  of_others: set[RepoPath],
+  due: DueNode
+) → Batch? = (
+  match own = {}
+  | true → none
+  | false → Batch {
+    stage,
+    part = building_on,
+    text = words_on_the_whole(stage.layer, "Build on this design:\n", own),
+    grant = grant_of_a_rework(own, of_others),
+    asks = BatchAsks.design { work = DesignWork.build_on, about = [due] }
+  }
+)
+
+enum Reader = questions | loopholes
+  op part(self) → UnitKey
+    | Reader.questions → "questions"
+    | Reader.loopholes → "loopholes"
+
+fn asked_of(reader: Reader) → text
+  via met_by { answer = reader.part() }
+  rule each_reader_looks_for_something_else must then (
+    ∀ other ∈ Reader · asked_of(other) = result ⇒ other = reader
+  )
+
+fn critiques(stage: StageKey, own: set[RepoPath], due: DueNode) → list[Batch] = (
+  match own = {}
+  | true → []
+  | false → (
+    each reader ∈ [Reader.questions, Reader.loopholes]
+    · Batch {
+      stage,
+      part = reader.part(),
+      text = words_on_the_whole(stage.layer, asked_of(reader), own),
+      asks = BatchAsks.design { work = DesignWork.critique, about = [due] }
+    }
+  )
+)
+  rule whoever_questions_a_design_writes_none_of_it must then ∀ batch ∈ result · batch.grant = []
+
+rule r_each_reader_is_asked_by_itself must then (
+  ∀ stage ∈ StageKey
+  · (
+    ∀ own ∈ set[RepoPath]
+    · (
+      ∀ due ∈ DueNode
+      · (
+        match critiques(stage, own, due)
+        | [] → own = {}
+        | [@first, @second] → first.part ≠ second.part
+        | _ → false
+      )
+    )
+  )
 )
 
 pub record DueNode { node: NodeKey, why: Due, seen: ShortHash }
@@ -376,7 +436,7 @@ fn with_next(held: list[AskedFile], next: AskedFile, room: NonNeg) → list[list
 
 pub enum CompareQuestion = is_it_true | what_does_it_leave_open | does_it_earn_its_place
 
-pub record AskedBefore { compared: set[NodeKey], wrote: set[NodeKey] }
+pub record AskedBefore { compared: set[NodeKey], wrote: set[NodeKey], finds: bool = false }
 
 pub fn questions_about(node: NodeKey, so_far: AskedBefore) → set[CompareQuestion] = (
   match (node ∈ so_far.wrote, node ∈ so_far.compared)
@@ -466,6 +526,7 @@ rule r_work_on_a_design_writes_no_other_design must then (
             ∧ id_table ∉ of_others
             ∧ (
               (∃ one ∈ due · rework(stage, { file }, of_others, one) = batch)
+              ∨ (∃ one ∈ due · build_on(stage, { file }, of_others, one) = batch)
               ∨ (
                 ∃ so_far ∈ AskedBefore
                 · comparison(stage, [AskedFile { file, nodes = due }], so_far) = batch

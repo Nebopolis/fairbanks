@@ -328,18 +328,14 @@ impl OwedEdit<'_> {
     /// The first work on the design has nothing more to ask, and what follows it takes its place; its workers did not settle `left`.
     pub(crate) fn design_done(&mut self, left: BTreeMap<NodeKey, ShortHash>) {
         let q = self.queue_mut();
-        q.designs_left.extend(left);
-        let then = q.designs.pop_front().and_then(|run| run.then());
-        if let Some(then) = then {
+        if let Some(then) = q.design_ended(left).and_then(|run| run.then()) {
             q.designs.push_front(then);
         }
     }
 
     /// The first work on the design is not done, so it goes with what follows it; nobody finished `left`.
     pub(crate) fn design_dropped(&mut self, left: BTreeMap<NodeKey, ShortHash>) {
-        let q = self.queue_mut();
-        q.designs_left.extend(left);
-        q.designs.pop_front();
+        self.queue_mut().design_ended(left);
     }
 
     /// A retry can supply a missing caller or distinction before the review begins.
@@ -467,6 +463,15 @@ impl Queue {
         (self.entries.keys())
             .find(|key| key.by == Origin::Pass)
             .copied()
+    }
+
+    /// Takes the first work on the design, which ended, and keeps what it `left` where a settled host would ask for it again.
+    fn design_ended(&mut self, left: BTreeMap<NodeKey, ShortHash>) -> Option<DesignRun> {
+        let run = self.designs.pop_front()?;
+        if run.tended() {
+            self.designs_left.extend(left);
+        }
+        Some(run)
     }
 
     /// Nobody finished `round` of the first work on the design, since the branch moved.

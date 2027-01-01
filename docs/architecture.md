@@ -37,6 +37,7 @@ flowchart TD
     subgraph targets ["targets"]
         target_code["fair-target-code"]
         target_docs["fair-target-docs"]
+        target_design["fair-target-design"]
         target_verify["fair-target-verify"]
         rust_tests["fair-rust-tests"]
         accept["fair-accept"]
@@ -65,6 +66,7 @@ flowchart TD
     fairbanks --> fair_host
     fairbanks --> target_code
     fairbanks --> target_docs
+    fairbanks --> target_design
     fairbanks --> target_verify
     fair_mcp --> fair_protocol
     fair_host --> fair_protocol
@@ -81,6 +83,7 @@ flowchart TD
     target_verify --> accept
     rust_tests --> layer
     target_docs --> layer
+    target_design --> layer
     layer --> project
     project --> git
     project --> lift
@@ -92,13 +95,13 @@ flowchart TD
     driver --> facts
 ```
 
-The engine, which is `fair-carry` and the crates it builds on in that box, never names a target. The binary hands the three targets, `fair-target-code`, `fair-target-docs` and `fair-target-verify`, to the host, and `fair-carry` reaches them only through the contract in `fair-layer`.
+The engine, which is `fair-carry` and the crates it builds on in that box, never names a target. The binary hands the four targets, `fair-target-code`, `fair-target-docs`, `fair-target-design` and `fair-target-verify`, to the host, and `fair-carry` reaches them only through the contract in `fair-layer`.
 
 ### What each crate promises and trusts
 
 | Crate | Promises | Trusts |
 |---|---|---|
-| `fairbanks` | Reads the command line, and hands the agent runtime and the three targets to the host. | `fair-host` to run the job, and each target to declare the kinds of deliverable it carries. |
+| `fairbanks` | Reads the command line, and hands the agent runtime and the four targets to the host. | `fair-host` to run the job, and each target to declare the kinds of deliverable it carries. |
 | `fair-host` | Saves each move, then starts its work. | `fair-carry` to decide. |
 | `fair-mcp` | Gives a session the tools of its role. | The agent runtime to say who the session is. |
 | `fair-protocol` | Defines every call, its reply and the roles that may make it. | Every process of the user that runs the host, since only those can call it. Roles are no access control. |
@@ -111,6 +114,7 @@ The engine, which is `fair-carry` and the crates it builds on in that box, never
 | `fair-layer` | Defines what a target implements, and checks that the kinds of deliverable in use fit together. | A layer to judge its own results. |
 | `fair-target-code` | Carries a design to Rust crates and workspaces. | The host to run the workers. |
 | `fair-target-docs` | Carries a design to Markdown pages. | A worker to write the prose. |
+| `fair-target-design` | Says what workers do who question a design or build on it. | The engine to cut that work and to judge it. |
 | `fair-target-verify` | Carries a design to verification files, and checks the code with them. | The adapters to run the code and report what it did. |
 | `fair-accept` | Runs named tests in a scratch copy of the code. | The caller for the scope of each patch. |
 | `fair-rust-tests` | Says who writes a crate's tests and where accepted ones live. | The design's declarations. |
@@ -187,13 +191,15 @@ The diagram shows the usual moves. These rules hold:
 
 ## Work on the design itself
 
-Most layers write an output from the design. Two layers of the crate target write the design instead: `rework`, which writes a crate's design again in fewer lines, and `compare`, which finds where a node and its code disagree. They run when a person's `run` names them, and by themselves in a project whose settings say `tend_design = true`.
+Most layers write an output from the design. Two layers of the crate target write the design instead: `rework`, which writes a crate's design again in fewer lines, and `compare`, which finds where a node and its code disagree. They run when a person's `run` names them, and by themselves in a project whose settings say `tend_design = true`. Two layers of the design target do it for a design that may have no code: `critique`, which leaves findings on the design and writes nothing, and `build_on`, which changes the design so that they no longer hold. Only a person's `run` starts those.
 
 A host that tends the design picks one crate each time the job is settled and owes nothing. A crate whose nodes or code changed since somebody compared them gets a comparison. When there is none, a crate that no worker wrote again gets a rework. The land of a rework records the crate in `design/meta/confirmed.tsv`, so it is asked for once. What no worker finishes is not asked again in the job until the design or its code changes.
 
 This work never holds up an edit. The host keeps the crates a run named in a queue, and takes the first one only when the tip owes nothing else, before the checks that settle the job. Each round is an ordinary change with a few tasks. A commit that changes the design or an output sets the round aside, and a new round is cut once that commit's work is done. A rework has one round, and comparisons of the same crate follow it, done by sessions that did not write the new text. A comparison asks about each node three times at most, so two workers who disagree come to an end.
 
 The engine cuts these batches, not the layer, and it judges what they hand back. A batch of comparisons holds whole design files, as many as one worker can read together with their code. The first worker that compares a node also looks for what the node leaves open. When a correction changes the node, the next worker says only whether the new text is true, so the rounds come to an end. The design check runs on the result as it would land, for the worker that asks it and for the judge. It fails only on an error or a warning that the design did not have when the work began. The nodes that a worker compared are recorded in `design/meta/confirmed.tsv`, so they are compared again only when their text or their code changes.
+
+A critique is two batches with no grant, so its workers cannot write a file. One reads the design as somebody who has to rely on it. The other reads it as somebody who builds the wrong thing from it. Neither sees what the other finds. A round of `build_on` is one batch with the grant of a rework, and its brief lists every finding that is open on the design. A critique follows each such round. What it finds starts the next round, at most two of them in a run, so a run always ends with a critique and what that one found stays open. Unlike a rework, `build_on` does not write the design to the code as it stands. Code of that design is carried on after it lands, as after a person's edit.
 
 ## Plans and tasks
 

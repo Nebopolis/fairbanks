@@ -162,6 +162,8 @@ pub(super) enum StoryLayer {
     Pass,
     PassTwo,
     Rework,
+    Critique,
+    BuildOn,
     Link,
     Draft,
     Place,
@@ -178,6 +180,8 @@ impl StoryLayer {
             StoryLayer::Pass => fair_base::fixed!(LayerName, "pass"),
             StoryLayer::PassTwo => fair_base::fixed!(LayerName, "pass_two"),
             StoryLayer::Rework => fair_base::fixed!(LayerName, "rework"),
+            StoryLayer::Critique => fair_base::fixed!(LayerName, "critique"),
+            StoryLayer::BuildOn => fair_base::fixed!(LayerName, "build_on"),
             StoryLayer::Link => fair_base::fixed!(LayerName, "link"),
             StoryLayer::Draft => fair_base::fixed!(LayerName, "draft"),
             StoryLayer::Place => fair_base::fixed!(LayerName, "place"),
@@ -424,7 +428,7 @@ impl StoryNotes {
         kind.into_any()
     }
 
-    /// The source kind: its link pass, and with `designs` a rework before it and the comparisons in its place.
+    /// The source kind: its link pass, and with `designs` a rework, a critique and the work that builds on a design before it, and the comparisons in its place.
     fn source_kind(&self, designs: bool) -> AnyKind {
         let pass = |layer: StoryLayer| PassLayer {
             facts: LayerFacts::new(layer.name()),
@@ -445,6 +449,14 @@ impl StoryNotes {
             rework.facts.rows.states = BTreeSet::from([TieRole::code(CodeRole::CARRIES)]);
             rework.facts.rows.writes = BTreeSet::from([TieRole::code(CodeRole::CARRIES)]);
             layers.push(Box::new(rework));
+            for (layer, work) in [
+                (StoryLayer::Critique, DesignWork::Critique),
+                (StoryLayer::BuildOn, DesignWork::BuildOn),
+            ] {
+                let mut whole = pass(layer);
+                whole.facts.design_work = Some(work);
+                layers.push(Box::new(whole));
+            }
         }
         layers.push(Box::new(link));
         TargetKind {

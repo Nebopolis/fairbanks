@@ -651,7 +651,7 @@ pub trait StageAt: sealed::Viewed {
     /// The layer fails.
     fn open_count(&self) -> Result<usize, LayerError>;
 
-    /// The batches of the layer's work on the deliverable's design, where it does any and the deliverable takes it: one that writes the design again, or those that compare the nodes due it by `compared` with their code, those that changed first. None asks about a node of `before.spent`, a comparison asks less of a node of `before.compared`, and a rework asks about the deliverable.
+    /// The batches of the layer's work on the deliverable's design, where it does any and the deliverable takes it: one that writes the design again, those that compare the nodes due it by `compared` with their code, those that changed first, those that question the design, or the one that builds on it where `before.finds` says that it has something to take up. None asks about a node of `before.spent`, a comparison asks less of a node of `before.compared`, and work on the whole design asks about the deliverable.
     ///
     /// # Errors
     /// The layer's shape, a design file or a file a row names does not read.
@@ -1341,17 +1341,21 @@ impl<L: Layer> StageAt for Shaped<'_, '_, L> {
         if !decides.takes_design_work(self.shape()?) {
             return Ok(Vec::new());
         }
-        match work {
-            DesignWork::Rework => {
-                let batch = (!before.spent.contains(&self.over.deliverable().key))
-                    .then(|| crate::pass::rework(&self.over, &self.layer(), compared))
-                    .flatten();
-                Ok(batch.into_iter().collect())
-            }
+        let (over, by) = (&self.over, self.layer());
+        let whole_asked = before.spent.contains(&over.deliverable().key);
+        Ok(match work {
             DesignWork::Compare => {
-                crate::pass::comparisons(&self.over, &self.layer(), facts.room, compared, before)
+                crate::pass::comparisons(over, &by, facts.room, compared, before)?
             }
-        }
+            _ if whole_asked => Vec::new(),
+            DesignWork::Rework => Vec::from_iter(crate::pass::rework(over, &by, compared)),
+            DesignWork::Critique => crate::pass::critiques(over, &by, compared),
+            DesignWork::BuildOn => (before.finds)
+                .then(|| crate::pass::build_on(over, &by, compared))
+                .flatten()
+                .into_iter()
+                .collect(),
+        })
     }
 
     fn audits(&self) -> Result<bool, LayerError> {
