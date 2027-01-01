@@ -3112,12 +3112,16 @@ fn a_settled_tip_launches_no_reviewer_and_one_asked_for_reads_a_checkout_of_the_
         )
         .unwrap();
     host.look();
+    let findings = repo.read(".fair/findings");
+    let (said, record) = findings.trim_end().rsplit_once('\t').unwrap();
     assert_eq!(
-        repo.read(".fair/findings"),
+        said,
         format!(
-            "# fair-findings 1\n{node}\treported:review-unsatisfiable\tunsatisfiable\tAn older review's text. The answer memo reverses notes, but the diff names notes.\t\t⟦sender sent⟧\tcode:-\n"
+            "# fair-findings 1\n{node}\treported:review-unsatisfiable\tunsatisfiable\tAn older review's text. The answer memo reverses notes, but the diff names notes.\t\t⟦sender sent⟧"
         )
     );
+    // No code is tied to the node, so the row keeps what the design says of it.
+    assert!(record.starts_with("design:"), "{record}");
     assert_eq!(
         host.status(calls::Status {}).slot.stands,
         JobStands::Settled
