@@ -24,7 +24,7 @@ fn binary_of(on_path: list[Candidate]) → path? = (
 section work_carried_by_subagents
 
 const driver_calls: set[Call] = { Call.poll, Call.bind, Call.unbind, Call.show }
-const left_to_the_person: set[Call] = { Call.answer, Call.decide, Call.undo, Call.finish }
+const left_to_the_session: set[Call] = { Call.answer, Call.decide, Call.undo, Call.finish }
 const worker_calls: set[Call] = {
   Call.brief,
   Call.ties,
@@ -36,9 +36,9 @@ const worker_calls: set[Call] = {
   Call.reviewed,
   Call.design
 }
-rule r_the_driver_decides_nothing must then driver_calls ∩ left_to_the_person = {}
+rule r_the_driver_decides_nothing must then driver_calls ∩ left_to_the_session = {}
 rule r_an_external_session_has_every_tool_the_instructions_name must then (
-  ∀ c ∈ driver_calls ∪ left_to_the_person ∪ worker_calls
+  ∀ c ∈ driver_calls ∪ left_to_the_session ∪ worker_calls
   · ∃ r ∈ { Role.drives, Role.orchestrates } · r ∈ c.roles()
 )
 rule r_a_worker_can_say_which_worker_it_is must then worker_calls = Call.for_a_worker
