@@ -111,13 +111,12 @@ pub record Decimal { digits: NonNeg, places: NonNeg, exponent: int? }
 
 pub interface Word
   op word() → text
+pub type IdPrefix = text where self ≠ "" ∧ strings.made_of(self, lower_letters)
+  via met_by { answer = "a" }
+
 pub interface Numbered
-  op prefix() → text
+  op prefix() → IdPrefix
   op number() → NonNeg
-pub rule an_id_s_prefix_is_lower_case_letters must when Numbered.prefix then strings.made_of(
-  answer,
-  lower_letters
-)
 pub fn id_word(prefix: text, number: NonNeg) → text = strings.numbered(prefix, "", number)
   rule is_letters_and_digits must when strings.made_of(prefix, lower_letters) then is_plain_word(
     result
