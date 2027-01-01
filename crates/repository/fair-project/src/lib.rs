@@ -142,7 +142,9 @@ pub use message::CommitText;
 pub use message::{AnswerTrailer, NewMessage};
 pub(crate) use said::Overlay;
 pub use said::{ToolRefused, ToolSaid};
-pub use scratch::{MadeScratch, NewScratch, ScratchRefused};
+pub use scratch::{
+    HeldCodebase, HostStands, ListedScratch, MadeScratch, NewScratch, ScratchRefused,
+};
 pub use stated::{
     Departures, DesignAtFinish, FindingAt, Given, NonBlankWords, Report, StatedTie, StatedTies,
     Submitted,

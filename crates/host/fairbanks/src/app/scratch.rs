@@ -52,6 +52,19 @@ pub(crate) fn run(op: ScratchOp, out: &mut dyn Write) -> Result<bool, Error> {
                 .map_err(|why| nothing(why.to_string()))?;
             write!(out, "{made}")?;
         }
+        ScratchOp::List { json } => {
+            let spaces = opening.scratch_spaces(&kept_in()?)?;
+            if json {
+                serde_json::to_writer(&mut *out, &spaces).map_err(std::io::Error::other)?;
+                writeln!(out)?;
+            } else if spaces.is_empty() {
+                writeln!(out, "No scratch spaces.")?;
+            } else {
+                for space in spaces {
+                    writeln!(out, "{space}")?;
+                }
+            }
+        }
     }
     Ok(true)
 }

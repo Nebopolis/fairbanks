@@ -257,6 +257,16 @@ pub(crate) enum ScratchOp {
         #[arg(long = "in", value_name = "DIR")]
         into: Option<PathBuf>,
     },
+    /// List your scratch spaces, in `fairbanks/scratch` of your data folder.
+    ///
+    /// Each with its question, the commit of each codebase and how far the
+    /// landed one is ahead of it as this machine knows, how many nodes it
+    /// states and whether a host runs on it.
+    List {
+        /// Print the list as JSON.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 /// `merge`: git's merge of the ids, ties and confirmed tables under a design's `meta/`.

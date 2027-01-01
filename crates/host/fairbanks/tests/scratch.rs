@@ -271,3 +271,52 @@ fn a_host_of_the_design_deliverable_starts_on_a_space() {
     host.poke();
     host.drained();
 }
+
+#[test]
+fn the_list_shows_each_space_of_the_data_folder_and_why_one_does_not_read() {
+    let machine = Machine::new();
+    let colors = machine.colors();
+    assert_eq!(
+        machine.passes(&machine.path(""), &["scratch", "list"]),
+        "No scratch spaces.\n"
+    );
+    machine.passes(
+        &machine.path(""),
+        &[
+            "scratch",
+            "new",
+            "trial",
+            colors.to_str().unwrap(),
+            "--about",
+            "Which colors?",
+        ],
+    );
+    let space = machine.path("data/fairbanks/scratch/trial");
+    let held = machine.git(&space, &["rev-parse", "HEAD:code/colors"]);
+    machine.commit(&colors, &[("more", "a\n")]);
+    machine.commit(&colors, &[("more", "b\n")]);
+    write(
+        &space.join("design/idea.fair"),
+        "# fair\nenum shade =\n  | dark\n  | light\n",
+    );
+    Disk::make_dir(&machine.path("data/fairbanks/scratch/empty")).unwrap();
+
+    let printed = machine.passes(&machine.path(""), &["scratch", "list"]);
+
+    assert!(printed.contains("trial  "), "{printed}");
+    assert!(printed.contains("Which colors?"), "{printed}");
+    let line = format!("code/colors holds {held}, 2 commits behind what landed");
+    assert!(printed.contains(&line), "{printed}");
+    assert!(printed.contains("1 node\n"), "{printed}");
+    assert!(printed.contains("no host runs"), "{printed}");
+    assert!(printed.contains("does not read: "), "{printed}");
+
+    let backend = common::FakeBackend::new();
+    let options = common::options(backend.index(), false);
+    let host = common::background(&space, &backend, options).unwrap();
+    let json = machine.passes(&machine.path(""), &["scratch", "list", "--json"]);
+    drop(host);
+
+    assert!(json.contains("\"host\":\"running\""), "{json}");
+    assert!(json.contains("\"behind\":2"), "{json}");
+}

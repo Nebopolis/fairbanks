@@ -5,6 +5,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use fair_base::{BranchName, CommitId, RepoPath};
+use fair_form::{Fault, Format, Raw};
 
 use crate::run::run_in;
 use crate::{Git, GitCaller, GitError, RefName};
@@ -30,6 +31,18 @@ impl Landed {
         let address = address.strip_suffix("/.git").unwrap_or(address);
         let address = address.strip_suffix(".git").unwrap_or(address);
         address.rsplit(['/', ':']).next().unwrap_or(address)
+    }
+}
+
+/// The first object directory a repository's alternates file names.
+struct Alternates(PathBuf);
+
+impl Format for Alternates {
+    type Fault = Fault;
+
+    fn read(raw: Raw<'_>) -> Result<Alternates, Fault> {
+        let first = raw.text()?.lines().next().unwrap_or_default();
+        Ok(Alternates(PathBuf::from(first)))
     }
 }
 
@@ -92,6 +105,16 @@ impl Git {
             commit,
             date,
         }))
+    }
+
+    /// The main checkout of the repository on this machine whose objects this one borrows, as the clone [`add_submodule`] makes does.
+    #[must_use]
+    pub fn lender(&self) -> Option<PathBuf> {
+        let alternates = self.common_dir().join("objects/info/alternates");
+        let read = fair_os::Disk::read::<Alternates>(&alternates).ok()?;
+        let Alternates(objects) = read.present().ok()??;
+        // Its objects are `<checkout>/.git/objects`.
+        Some(objects.parent()?.parent()?.to_path_buf())
     }
 
     /// How many commits `to` holds that HEAD does not; `None` where this checkout's repository holds no `to`.

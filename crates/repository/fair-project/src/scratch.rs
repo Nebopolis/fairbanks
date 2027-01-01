@@ -7,10 +7,12 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use fair_base::{FileWrites, FilesWrite as _, Name, RepoPath};
+use fair_checkout::Claimed;
 use fair_form::{Fault, Format, Print, Printer, Raw};
 use fair_git::{Git, Landed};
-use fair_lang::LanguageVersion;
+use fair_lang::{Design, LanguageVersion};
 use fair_os::{Disk, Places, WorkingTree};
+use serde::Serialize;
 
 use crate::error::GitResult as _;
 use crate::imports::{Imports, project_version};
@@ -214,7 +216,193 @@ fn folders_of(design: &Path) -> Result<Vec<String>, ProjectError> {
     Ok(folders.into_iter().collect())
 }
 
+/// A scratch space as `scratch list` shows it.
+#[derive(Clone, Debug, Serialize)]
+pub struct ListedScratch {
+    /// Its folder's name.
+    pub name: String,
+    /// Its folder.
+    pub folder: PathBuf,
+    /// Its question.
+    pub about: Option<String>,
+    /// Each codebase it holds.
+    pub codebases: Vec<HeldCodebase>,
+    /// How many nodes it states, where its design reads.
+    pub nodes: Option<usize>,
+    /// Where a host of it stands.
+    pub host: HostStands,
+    /// Why it does not read whole.
+    pub unread: Option<String>,
+}
+
+/// A codebase a scratch space holds.
+#[derive(Clone, Debug, Serialize)]
+pub struct HeldCodebase {
+    /// Its name.
+    pub name: String,
+    /// The commit its submodule is at, where it is checked out.
+    pub commit: Option<String>,
+    /// How many commits the landed one is ahead, as far as this machine knows.
+    pub behind: Option<usize>,
+}
+
+/// Where a host of a checkout stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HostStands {
+    /// None runs.
+    None,
+    /// One runs.
+    Running,
+    /// One replaces its process.
+    Restarting,
+}
+
+impl HostStands {
+    fn of(checkout: &Path) -> HostStands {
+        if !Claimed::held(checkout) {
+            HostStands::None
+        } else if Claimed::of(checkout).is_some_and(|claimed| claimed.restarts()) {
+            HostStands::Restarting
+        } else {
+            HostStands::Running
+        }
+    }
+}
+
+impl fmt::Display for ListedScratch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}  {}", self.name, self.folder.display())?;
+        if let Some(about) = &self.about {
+            write!(f, "\n  {about}")?;
+        }
+        for HeldCodebase {
+            name,
+            commit,
+            behind,
+        } in &self.codebases
+        {
+            match commit {
+                Some(commit) => write!(f, "\n  {CODE}/{name} holds {commit}")?,
+                None => write!(f, "\n  {CODE}/{name} is not checked out")?,
+            }
+            match behind {
+                Some(0) => write!(f, ", the landed commit")?,
+                Some(1) => write!(f, ", 1 commit behind what landed")?,
+                Some(behind) => write!(f, ", {behind} commits behind what landed")?,
+                None => {}
+            }
+        }
+        match self.nodes {
+            Some(1) => write!(f, "\n  1 node")?,
+            Some(nodes) => write!(f, "\n  {nodes} nodes")?,
+            None => {}
+        }
+        let host = match self.host {
+            HostStands::None => "no host runs",
+            HostStands::Running => "a host runs",
+            HostStands::Restarting => "a host is restarting",
+        };
+        write!(f, "\n  {host}")?;
+        if let Some(why) = &self.unread {
+            write!(f, "\n  does not read: {why}")?;
+        }
+        Ok(())
+    }
+}
+
+/// How many nodes `design` states at the top of its files, its sections and `via` lines left out.
+fn stated_nodes(design: &Design) -> usize {
+    let top = |key| {
+        design
+            .node(key)
+            .is_some_and(|node| node.kind.name() == "section")
+    };
+    (design.parts().iter())
+        .filter_map(|part| part.as_node())
+        .filter(|node| !matches!(node.kind.name(), "section" | "via"))
+        .filter(|node| node.parent.is_none_or(top))
+        .count()
+}
+
 impl Opening {
+    /// Each folder of `root` as a scratch space, by name; none where `root` is not there. A folder that does not read is listed with the reason.
+    ///
+    /// # Errors
+    /// When `root` does not list.
+    pub fn scratch_spaces(&self, root: &Path) -> Result<Vec<ListedScratch>, ProjectError> {
+        let mut spaces = Vec::new();
+        for entry in Disk::list(root)?.unwrap_or_default() {
+            let folder = entry.path().to_path_buf();
+            if !Disk::is_folder(&folder) {
+                continue;
+            }
+            let mut space = ListedScratch {
+                name: entry.name().to_string_lossy().into_owned(),
+                host: HostStands::of(&folder),
+                folder,
+                about: None,
+                codebases: Vec::new(),
+                nodes: None,
+                unread: None,
+            };
+            if let Err(why) = self.read_space(&mut space) {
+                space.unread = Some(why.to_string());
+            }
+            spaces.push(space);
+        }
+        spaces.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(spaces)
+    }
+
+    /// Reads into `space` what its folder holds.
+    fn read_space(&self, space: &mut ListedScratch) -> Result<(), ProjectError> {
+        let design = Folder::read(&space.folder.join("design"), self)?;
+        let at = design.at()?;
+        let design_of = at.design();
+        space.about = (design_of.deliverables().iter())
+            .filter(|one| one.kind.to_string() == "design")
+            .map(|one| one.text_of(&fair_base::fixed!(Name, "about")).to_owned())
+            .find(|about| !about.is_empty());
+        // A node somebody just wrote has no row yet, and counts too.
+        let keyed = design_of.keyed_whole(None).ok().flatten();
+        space.nodes = Some(stated_nodes(keyed.as_ref().unwrap_or(design_of)));
+        let left_out = design.left_out()?;
+        if let Some(file) = left_out.first() {
+            space.unread = Some(format!("{} does not parse", file.display()));
+        }
+        for module in fair_git::submodules(&space.folder, self.caller()).git()? {
+            let Some(name) = module.path.as_str().strip_prefix("code/") else {
+                continue;
+            };
+            space
+                .codebases
+                .push(self.held_codebase(&space.folder.join(module.path.as_str()), name)?);
+        }
+        Ok(())
+    }
+
+    /// The codebase `name` as its submodule at `dir` holds it.
+    fn held_codebase(&self, dir: &Path, name: &str) -> Result<HeldCodebase, ProjectError> {
+        let mut held = HeldCodebase {
+            name: name.to_owned(),
+            commit: None,
+            behind: None,
+        };
+        // An empty folder lies in the space's own checkout.
+        if !Disk::exists(&dir.join(".git")) {
+            return Ok(held);
+        }
+        let git = Git::open(dir, self.caller().clone()).git()?;
+        held.commit = git.head().git()?.commit.map(|commit| commit.to_string());
+        // The repository it was cloned from knows what landed since; its own refs are as they were cloned.
+        let lender = (git.lender()).and_then(|dir| Git::open(&dir, self.caller().clone()).ok());
+        if let Some(landed) = lender.as_ref().unwrap_or(&git).landed().git()? {
+            held.behind = git.past_head(&landed.commit).git()?;
+        }
+        Ok(held)
+    }
+
     /// Makes the scratch space `asked` names: its repository on the branch `scratch`, each codebase as a submodule at its landed commit, its design, and one commit of them all.
     ///
     /// # Errors
