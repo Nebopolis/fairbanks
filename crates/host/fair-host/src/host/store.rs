@@ -435,3 +435,17 @@ impl Store {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use fair_form::{Format as _, Json};
+
+    use super::HostParts;
+
+    #[test]
+    fn host_parts_saved_with_no_choice_of_deliverables_read_as_all() {
+        let saved = br#"{"mode":"background","crew":{"members":{}}}"#;
+        let Json(parts) = Json::<HostParts>::read_bytes(saved).unwrap();
+        assert_eq!(parts.deliverables, None);
+    }
+}

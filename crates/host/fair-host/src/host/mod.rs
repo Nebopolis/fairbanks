@@ -588,21 +588,17 @@ testing_pub! {
 }
 
 impl Host {
-    /// Starts the host for the checkout `claim` is on in `mode`, carrying with the engine of `jobs`, its tasks run on the sessions of the runtime `jobs` gives for `mode`, and holds the claim until its job ends. In session, the serving session runs one task at a time through `step`: the host watches no commits and observes no worker. In external mode, the host opens work slots on `poll` for an external orchestrator to bind, watches commits, and observes checks and idleness without probing external workers. It commits on the branch the checkout is on; when that is a default branch, it first switches to the scratch branch, keeping uncommitted edits. It starts no work until [`Host::poke`], `resume` or the watcher asks, so the caller can first serve the socket workers use.
+    /// Starts the host for the checkout `claim` is on as `ask` says, carrying with the engine of `jobs`, its tasks run on the sessions of the runtime `jobs` gives for its mode, and holds the claim until its job ends. In session, the serving session runs one task at a time through `step`: the host watches no commits and observes no worker. In external mode, the host opens work slots on `poll` for an external orchestrator to bind, watches commits, and observes checks and idleness without probing external workers. It commits on the branch the checkout is on; when that is a default branch, it first switches to the scratch branch, keeping uncommitted edits. It starts no work until [`Host::poke`], `resume` or the watcher asks, so the caller can first serve the socket workers use.
     ///
     /// # Errors
-    /// When the checkout is not in a git repository with a commit, HEAD is detached, the job ran in the other mode, the saved state does not read while a land is begun, or a setting is not valid.
+    /// When the checkout is not in a git repository with a commit, HEAD is detached, the job ran in the other mode or on other deliverables, a word names no deliverable, the saved state does not read while a land is begun, or a setting is not valid.
     #[cfg(feature = "testing")]
     pub fn start(
         claim: Arc<Claim>,
         jobs: &Jobs,
-        mode: HostMode,
+        ask: StartAsk,
         options: Options,
     ) -> Result<Arc<Self>, Error> {
-        let ask = StartAsk {
-            mode: Some(mode),
-            deliverables: None,
-        };
         let (host, _, _) = Host::started(claim, jobs, options, ask)?;
         Ok(host)
     }

@@ -11279,3 +11279,40 @@ fn a_findings_number_is_not_given_again_after_unread_findings_are_dropped() {
     });
     assert_eq!(reported(&mut host), "3");
 }
+
+#[test]
+fn a_limited_hosts_recheck_keeps_the_rows_of_what_it_leaves_out() {
+    let mut files = notes(2, None);
+    files.push(("unchecked.txt".to_owned(), "wrong\n".to_owned()));
+    let story = Story::new(&files, Vec::new());
+    let head = story.head();
+    let tree = story.repo.at(&head).unwrap();
+    let run = story
+        .engine
+        .design_check()
+        .check(tree.at().unwrap())
+        .unwrap();
+    let open = fair_propagate::Rows::from(
+        (run.findings().unwrap().iter())
+            .filter_map(fair_propagate::Row::found)
+            .collect::<Vec<_>>(),
+    );
+    assert_eq!(open.iter().count(), 2, "{open:?}");
+    let words = vec!["part0".to_owned()];
+    let limited =
+        (story.engine.clone()).with_active(Some(&crate::Active::try_from(words).unwrap()));
+    let run = limited.design_check().check(tree.at().unwrap()).unwrap();
+    assert_eq!(run.findings().unwrap().iter().count(), 1);
+    let now = limited
+        .recheck(
+            &story.repo,
+            (&head, &run),
+            &open,
+            &fair_layer::Found::none(),
+        )
+        .unwrap();
+    assert!(
+        open.iter().all(|row| now.get(&row.id()).is_some()),
+        "{now:?}"
+    );
+}

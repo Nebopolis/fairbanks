@@ -11191,3 +11191,191 @@ fn a_call_refused_after_a_parallel_one_was_taken_leaves_that_one_to_its_verdict(
     let said = turn_end(&host, &worker).unwrap();
     assert!(said.starts_with("Submit 1: sent back"), "{said}");
 }
+
+/// The pages of two designs, `notes` and `door`, each a deliverable, with a check of the door's that holds its design as first written.
+fn two_pages(name: &str) -> (Repo, Arc<Host>) {
+    let repo = Repo::new(name);
+    let host = common::in_session(repo.path(), given()).unwrap();
+    repo.write("design/root.fair", &format!("{ROOT}{DOOR_DOC}"));
+    repo.write("design/notes/pub.fair", &notes("notes"));
+    repo.write("design/door/pub.fair", &door("door"));
+    common::commit_all(repo.path());
+    (repo, host)
+}
+
+/// The `door` folder, its one node saying `name`, and a check that holds it says `door`.
+fn door(name: &str) -> String {
+    format!(
+        "# fair\nrecord gate {{ text: text = \"{name}\" }}\ndeliver.check shut {{ program = \"grep\", args = [\"-q\", \"= .door.\", \"design/door/pub.fair\"] }}\n"
+    )
+}
+
+/// Does every task `host` gives, writing `text` in each page, until the job settles, and gives how many of them wrote the notes and the door.
+fn carry_all(host: &Host, text: &str) -> (usize, usize) {
+    let mut wrote = (0, 0);
+    loop {
+        match host.step(calls::Step {}).unwrap().next {
+            NextStep::Stands { stands, .. } => {
+                assert_eq!(stands, JobStands::Settled);
+                return wrote;
+            }
+            NextStep::Task { task: None, .. } => {
+                let kinds = [("design/notes/pub.fair", EditKind::Instructions)];
+                let given = common::reading("The test's edit.", &kinds);
+                host.reading(&Caller::default(), calls::Reading { given })
+                    .unwrap();
+            }
+            NextStep::Task {
+                workspace, brief, ..
+            } => {
+                let brief = common::heard(&brief);
+                if brief.contains("in `docs/door.md`") {
+                    wrote.1 += 1;
+                } else {
+                    wrote.0 += 1;
+                }
+                submit_named(host, &workspace, &brief, text);
+            }
+        }
+    }
+}
+
+/// What the checkout at HEAD holds of the door: its page, and each line of the carried state that names it.
+fn door_carried(repo: &Repo) -> String {
+    let kept = repo.git(&["grep", "--no-color", "-e", "door", "HEAD", "--", ".fair"]);
+    let page = repo.git(&["show", "HEAD:docs/door.md"]);
+    let lines: Vec<&str> = (kept.lines())
+        .map(|line| line.trim_start_matches(|c| c != ':'))
+        .collect();
+    format!("{page}\n{}", lines.join("\n"))
+}
+
+#[test]
+fn what_a_limited_host_leaves_out_keeps_its_outputs_and_its_record_and_stays_owed() {
+    let (repo, host) = two_pages("limited");
+    assert_eq!(carry_all(&host, "first\n"), (1, 1));
+    host.finish(common::MERGE).unwrap();
+    drop(host);
+    let before = door_carried(&repo);
+    assert!(before.contains("first"), "{before}");
+
+    let host = common::in_session_on(repo.path(), given(), &["notes_guide"]).unwrap();
+    repo.write("design/notes/pub.fair", &notes("jottings"));
+    repo.write("design/door/pub.fair", &door("hatch"));
+    common::commit_all(repo.path());
+    // It settles though the door's check fails, which is no check of its deliverables.
+    assert_eq!(carry_all(&host, "second\n"), (1, 0));
+    assert!(
+        repo.git(&["show", &format!("HEAD:{PAGE}")])
+            .contains("second")
+    );
+    assert_eq!(door_carried(&repo), before);
+    let status = host.status(calls::Status {});
+    assert_eq!(
+        status.deliverables.map(|active| active.to_string()),
+        Some("notes_guide".to_owned())
+    );
+    let ran = host
+        .check(&Caller::default(), check_call("design"))
+        .unwrap();
+    let CheckReply::Ran { result, .. } = ran else {
+        panic!("the design check ran: {ran:?}");
+    };
+    let said = excerpt(&result);
+    assert!(
+        said.contains("Checked for the deliverables notes_guide alone."),
+        "{said}"
+    );
+    host.finish(common::MERGE).unwrap();
+    drop(host);
+
+    // A full host owes the door with no new commit, and owes the notes nothing.
+    let host = common::in_session(repo.path(), given()).unwrap();
+    let (_, workspace, brief) = task(&host);
+    assert!(brief.contains("in `docs/door.md`"), "{brief}");
+    submit_named(&host, &workspace, &brief, "third\n");
+    assert!(matches!(
+        host.step(calls::Step {}).unwrap().next,
+        NextStep::Stands { .. }
+    ));
+}
+
+#[test]
+fn a_limited_host_reads_an_edit_of_what_it_leaves_out_with_no_reader() {
+    let (repo, host) = two_pages("limitedread");
+    assert_eq!(carry_all(&host, "first\n"), (1, 1));
+    host.finish(common::MERGE).unwrap();
+    drop(host);
+
+    let host = common::in_session_on(repo.path(), given(), &["notes_guide"]).unwrap();
+    repo.write("docs/door.md", "# Door\n\n## Door\n\nby hand\n");
+    common::commit_all(repo.path());
+    // The step gives neither a reading nor a task.
+    let next = host.step(calls::Step {}).unwrap().next;
+    assert!(
+        matches!(
+            next,
+            NextStep::Stands {
+                stands: JobStands::Settled,
+                ..
+            }
+        ),
+        "{next:?}"
+    );
+    assert_eq!(
+        host.status(calls::Status {}).unread,
+        Vec::<fair_project::OnLine>::new()
+    );
+}
+
+#[test]
+fn a_start_refuses_a_word_that_names_nothing_and_a_job_keeps_the_deliverables_it_ran_on() {
+    let repo = Repo::new("refusedwords");
+    repo.write("design/notes/pub.fair", &notes("notes"));
+    repo.git(&["add", "--all"]);
+    repo.git(&["commit", "--quiet", "-m", "The notes"]);
+    let branch = || repo.git(&["branch", "--show-current"]);
+    let words = |started: Result<Arc<Host>, fair_host::Error>| {
+        let crossed = started.map_err(Error::from);
+        match crossed {
+            Err(Error::Refused(refused)) => refused,
+            other => panic!("expected a refusal, got {:?}", other.err()),
+        }
+    };
+    let refused = words(common::in_session_on(repo.path(), given(), &["no.such"]));
+    let CallRefused::NamesNoDeliverable {
+        word,
+        kinds,
+        deliverables,
+    } = refused
+    else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(word, "no.such");
+    assert!(kinds.contains("code") && kinds.contains("page"), "{kinds}");
+    assert_eq!(deliverables, "notes_guide");
+    assert_eq!(branch(), "main", "a refused start starts nothing");
+
+    let host = common::in_session_on(repo.path(), given(), &["page"]).unwrap();
+    repo.write("design/notes/pub.fair", &notes("notes"));
+    common::commit_all(repo.path());
+    task(&host);
+    drop(host);
+    let refused = words(common::in_session_on(
+        repo.path(),
+        given(),
+        &["notes_guide"],
+    ));
+    assert_eq!(
+        refused,
+        CallRefused::DeliverablesRan("page".to_owned()),
+        "{refused:?}"
+    );
+    // A start that names none takes the job's own.
+    let host = common::in_session(repo.path(), given()).unwrap();
+    let kept = host.status(calls::Status {}).deliverables;
+    assert_eq!(
+        kept.map(|active| active.to_string()),
+        Some("page".to_owned())
+    );
+}

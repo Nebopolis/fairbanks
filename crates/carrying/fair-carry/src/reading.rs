@@ -694,7 +694,9 @@ impl StateRead<'_> {
         let (Ok(from), Ok(to)) = (from.at(), to.at()) else {
             return Ok(None);
         };
-        if !to.design().changes_only_deliverables(from.design())
+        // A span that touches no file of the design's text, as a limited host's may, leaves the design as it was.
+        if touched.iter().flatten().any(is_design_text)
+            && !to.design().changes_only_deliverables(from.design())
             && !says_what_it_said(from.design(), (to.design(), to.ties()), || {
                 nodes_said(from.design(), to.design())
             })

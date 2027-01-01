@@ -3243,3 +3243,142 @@ fn a_later_reading_is_answered_by_its_number_and_a_refused_call_names_itself() {
     );
     assert!(words.ends_with(&rendered(&Told::Unreturned(Returns::Read), role)));
 }
+
+#[test]
+fn a_start_hands_its_deliverables_to_the_configured_orchestrator() {
+    let (machine, root) = (Machine::new(), TempDir::repo());
+    let cfg = TempDir::new();
+    cfg.path()
+        .join("local.toml")
+        .write_whole(&Whole("orchestrator = [\"orch-bin\"]\n".to_owned()))
+        .unwrap();
+    let runner = Arc::new(fair_os::Scripted::new(|_run| {
+        Ok(fair_os::End::fake(
+            fair_os::By::Exit(fair_os::Exit::Code(1)),
+            fair_os::Printed::fake(fair_os::Emitted::empty(), fair_os::Emitted::empty()),
+        ))
+    }));
+    let plugin = Plugin::new(
+        Arc::new(FakeSession::new("sup-words".parse().ok(), None)),
+        machine.home().with_config(cfg.path().to_path_buf()),
+        Arc::clone(&machine.side) as Arc<dyn fair_protocol::HostSide>,
+        fair_base::OwnWords::words(&ARMS).widen(),
+    )
+    .with_swap(None)
+    .with_runner(Arc::clone(&runner) as Arc<dyn fair_os::Runner>);
+
+    run(
+        plugin,
+        root.path(),
+        &[call(1, "start", r#"{"deliverables":["page","design"]}"#)],
+    );
+
+    let runs = runner.given(|run, _| {
+        (run.command().get_args())
+            .map(|arg| Path::new(arg).display().to_string())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(
+        runs,
+        vec![vec![
+            root.path().display().to_string(),
+            "--deliverables".to_owned(),
+            "design,page".to_owned(),
+        ]]
+    );
+}
+
+#[test]
+fn a_start_names_its_deliverables_and_joining_a_host_with_others_warns() {
+    let (machine, root) = (Machine::new(), TempDir::repo());
+    let started = run(
+        machine.plugin("names", None),
+        root.path(),
+        &[call(
+            1,
+            "start",
+            r#"{"mode":"background","deliverables":["page"]}"#,
+        )],
+    );
+    assert!(
+        text(&started[0]).contains("It works on the deliverables page alone."),
+        "{}",
+        text(&started[0])
+    );
+
+    let (machine, root) = (Machine::new(), TempDir::repo());
+    let fake = Arc::new(FakeService::default());
+    let _served = serve(root.path(), &fake);
+    for arguments in [
+        r#"{"deliverables":["code"]}"#,
+        r#"{"mode":"background","deliverables":["code"]}"#,
+    ] {
+        let joined = run(
+            machine.plugin("joins", None),
+            root.path(),
+            &[call(1, "start", arguments)],
+        );
+        assert!(
+            text(&joined[0]).contains(
+                "The host works on every deliverable, whatever deliverables this call names."
+            ),
+            "{}",
+            text(&joined[0])
+        );
+    }
+}
+
+#[test]
+fn an_empty_list_of_deliverables_starts_nothing() {
+    let (machine, root) = (Machine::new(), TempDir::repo());
+    let replies = run(
+        machine.plugin("empty", None),
+        root.path(),
+        &[call(1, "start", r#"{"deliverables":[]}"#)],
+    );
+    assert!(failed(&replies[0]), "{:?}", replies[0]);
+    assert!(
+        text(&replies[0]).contains("the list of deliverables is empty"),
+        "{}",
+        text(&replies[0])
+    );
+    assert!(machine.side.starts().is_empty());
+}
+
+#[test]
+fn start_on_a_project_below_the_top_of_a_checkout_is_refused_and_starts_nothing() {
+    let (machine, root) = (Machine::new(), TempDir::repo());
+    let nested = root.path().join("nested");
+    Disk::make_dir(&nested.join("design")).unwrap();
+    (nested.join("design/project.fair"))
+        .write_whole(&Whole("# fair 1.0\n".to_owned()))
+        .unwrap();
+    let plain = root.path().join("plain");
+    Disk::make_dir(&plain).unwrap();
+
+    let refused = run(
+        machine.plugin("nested", None),
+        root.path(),
+        &[call(1, "start", r#"{"job":"nested"}"#)],
+    );
+    assert!(failed(&refused[0]), "{:?}", refused[0]);
+    assert!(
+        text(&refused[0]).contains("lies inside a checkout and is not its root"),
+        "{}",
+        text(&refused[0])
+    );
+    let from_within = run(
+        machine.plugin("within", None),
+        &nested,
+        &[call(1, "start", "{}")],
+    );
+    assert!(failed(&from_within[0]), "{:?}", from_within[0]);
+    assert!(machine.side.starts().is_empty());
+
+    let started = run(
+        machine.plugin("plain", None),
+        root.path(),
+        &[call(1, "start", r#"{"job":"plain"}"#)],
+    );
+    assert!(!failed(&started[0]), "{:?}", started[0]);
+}

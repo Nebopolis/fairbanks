@@ -2079,6 +2079,17 @@ path = "../../foundation/fair-os"
         );
     }
 
+    #[test]
+    fn a_settle_of_some_deliverables_runs_their_declared_checks_alone() {
+        let (_scratch, on, ties, _) = worker_check_fixture();
+        let settled = on.settling(BTreeSet::from([ties]));
+        let mut expected = vec![settled.design_check()];
+        expected.extend(settled.checks_of(ties));
+        let ids = |asks: Vec<CheckAsk>| asks.iter().map(CheckAsk::check).collect::<Vec<_>>();
+        assert_eq!(ids(settled.checks()), ids(expected.clone()));
+        assert!(on.checks().len() > expected.len());
+    }
+
     fn worker_check_fixture() -> (Scratch, CheckOn, NodeKey, NodeKey) {
         use fair_base::Name;
         use fair_lang::{Covering, KindDecl, KindName, PlainFolder};
