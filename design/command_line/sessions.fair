@@ -149,8 +149,8 @@ pub fn mcp(carried: Carried, check: bool) → McpDoes
     | false → result = McpDoes.serve_carried ⇔ carried = Carried.read
   )
 
-pub enum Target = code | docs | verify
-const targets: list[Target] = [Target.code, Target.docs, Target.verify]
+pub enum Target = code | docs | design | verify
+const targets: list[Target] = [Target.code, Target.docs, Target.design, Target.verify]
 const brief_inline: int = 200_000
 pub record Plugin { runtime: SessionSide, targets: list[Target], inline_result_chars: int }
 pub fn plugin(runtime: SessionSide) → Plugin = Plugin {

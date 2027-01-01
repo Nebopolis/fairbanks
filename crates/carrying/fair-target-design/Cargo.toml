@@ -1,0 +1,19 @@
+[package]
+name = "fair-target-design"
+description = "The design target: a design that workers question and build on as it stands, before or beside anything it ships"
+license = "AGPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The tier of a worker and the text a brief cites.
+fair-base = { workspace = true }
+# The deliverable's form, scope rule and fields.
+fair-lang = { workspace = true }
+# The layer contract the target implements.
+fair-layer = { path = "../fair-layer" }
+
+[lints]
+workspace = true

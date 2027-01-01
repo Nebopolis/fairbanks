@@ -326,7 +326,7 @@ pub struct TaskBrief {
     pub reset: bool,
     /// Whether the workspace keeps a previous worker's edits.
     pub kept: bool,
-    /// Whether the task carries back to the design and may call the design tool.
+    /// Whether the task carries back to the design or works on it, and may call the design tool.
     pub design: bool,
     /// The questions asked on the task that were answered or still wait, oldest first.
     pub questions: Vec<BriefQuestion>,

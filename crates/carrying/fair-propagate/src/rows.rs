@@ -248,23 +248,30 @@ impl fair_base::Word for RowCause {
     }
 }
 
-/// What a reported row's place held when the report was made, which a later tip is read against: the code its node's rows tie ([`fair_ties::TiesAt::code_shown`]), or its file's blob by the short hash of its id, each none where there was none. Saved as `code:` or `file:` and the hash, `-` for none.
+/// What a reported row's place held when the report was made, which a later tip is read against: the code its node's rows tie ([`fair_ties::TiesAt::code_shown`]), what the design says of a node that no code is tied to ([`fair_project::Compared::seen`]), or its file's blob by the short hash of its id. Saved as `code:`, `design:` or `file:` and the hash, `-` for none.
 #[derive(Clone, Debug, PartialEq, Eq, fair_base::Leaf, fair_base::SavedWord)]
 pub(crate) enum SpokeOf {
     /// The code tied to its node.
-    Code(Option<ShortHash>),
+    Code(ShortHash),
+    /// What the design says of its node, to which no code is tied; none for a node that is gone.
+    Design(Option<ShortHash>),
     /// Its file's blob.
     File(Option<ShortHash>),
 }
 
 impl SpokeOf {
-    /// What `tree` holds at `at`: the code tied to a node, or a path's blob; none for no one place.
+    /// What `tree` holds at `at`: the code tied to a node, or the node itself where none is, or a path's blob; none for no one place.
     fn at(at: &RowAt, tree: &Snapshot<'_>) -> Result<Option<SpokeOf>, PropagateError> {
         Ok(match at {
             RowAt::Node(node) => {
                 let project = tree.at()?;
                 let ties = project.ties_at().map_err(ProjectError::from)?;
-                Some(SpokeOf::Code(ties.code_shown(*node)))
+                Some(if let Some(code) = ties.code_shown(*node) {
+                    SpokeOf::Code(code)
+                } else {
+                    let compared = project.compared().map_err(ProjectError::from)?;
+                    SpokeOf::Design(compared.seen(*node))
+                })
             }
             RowAt::Path(path) => {
                 let blob = tree.blob(path)?;
@@ -285,7 +292,8 @@ impl fair_base::Word for SpokeOf {
     fn word(&self) -> impl std::fmt::Display + '_ {
         std::fmt::from_fn(move |f| {
             let (kind, hash) = match self {
-                SpokeOf::Code(hash) => ("code", hash),
+                SpokeOf::Code(hash) => ("code", &Some(*hash)),
+                SpokeOf::Design(hash) => ("design", hash),
                 SpokeOf::File(hash) => ("file", hash),
             };
             match hash {
@@ -303,14 +311,12 @@ impl FromStr for SpokeOf {
     fn from_str(text: &str) -> Result<SpokeOf, Unparsed> {
         let refused = || Unparsed::new("row's record", text);
         let (kind, hash) = text.split_once(':').ok_or_else(refused)?;
-        let hash = (hash != NONE).then_some(hash);
-        match kind {
-            "code" => Ok(SpokeOf::Code(
-                hash.map(str::parse).transpose().map_err(|_| refused())?,
-            )),
-            "file" => Ok(SpokeOf::File(
-                hash.map(str::parse).transpose().map_err(|_| refused())?,
-            )),
+        let hash: Option<ShortHash> =
+            ((hash != NONE).then(|| hash.parse()).transpose()).map_err(|_| refused())?;
+        match (kind, hash) {
+            ("code", Some(hash)) => Ok(SpokeOf::Code(hash)),
+            ("design", hash) => Ok(SpokeOf::Design(hash)),
+            ("file", hash) => Ok(SpokeOf::File(hash)),
             _ => Err(refused()),
         }
     }
@@ -840,7 +846,7 @@ impl Rows {
         }
     }
 
-    /// The rows, in id order, whose record says their place held otherwise when they were reported than `tree` holds it now: a node whose tied code changed or was first tied, or a file that changed or is gone. A row with no record is never outdated.
+    /// The rows, in id order, whose record says their place held otherwise when they were reported than `tree` holds it now: a node whose tied code changed or was first tied, a node with no code whose text in the design changed, or a file that changed or is gone. A row with no record is never outdated.
     ///
     /// # Errors
     /// The tree's files or ties do not read.

@@ -2913,15 +2913,19 @@ impl Carrying {
         let direction = run.entry().direction();
         let stage = slot.change.stage_of(task, slot.tasks)?;
         let model = self.model_of(task)?;
-        // Every layer's worker hands its result back with `done`, and only a carry back and the work on the design edit the design.
-        let edits = direction == Direction::Back || run.design_work().is_some();
+        // Every layer's worker hands its result back with `done`, and only a carry back and the work that writes the design edit it.
+        let design = match run.design_work() {
+            Some(work) if !work.writes() => Some(DesignAccess::Reads),
+            Some(_) => Some(DesignAccess::Edits),
+            None => (direction == Direction::Back).then_some(DesignAccess::Edits),
+        };
         Some(TaskStart {
             task,
             seat,
             input,
             kept,
             model,
-            design: edits.then_some(DesignAccess::Edits),
+            design,
             omit_project_instructions: stage.layer.facts().omit_project_instructions,
         })
     }
@@ -3041,11 +3045,12 @@ impl Carrying {
                 brief.push_own(fair_base::said!(part));
                 let (judged, kept): (Vec<&Row>, Vec<&Row>) =
                     (seen.rows.iter()).partition(|row| open.worker_judges(&row.id(), &kinds));
+                let (then_judged, then_kept) = then_rows(run);
                 list_rows(
                     &mut brief,
                     (
                         "you judge, one per line: its id, which `finding` closes it by,",
-                        "Where a row is right, change this task's output so it no longer holds, and close the row by its id, saying what changed. Where it is wrong, close it saying why. Otherwise leave it open: nothing waits on it.\n",
+                        then_judged,
                     ),
                     &judged,
                 );
@@ -3053,7 +3058,7 @@ impl Carrying {
                     &mut brief,
                     (
                         "a recheck or a person closes, one per line: its id,",
-                        "Where one of these is right, change this task's output so it no longer holds. Do not close them yourself.\n",
+                        then_kept,
                     ),
                     &kept,
                 );
@@ -3140,7 +3145,9 @@ impl StateRead<'_> {
             }
         };
         let mut placed = Growth::default();
-        let is_critic = matches!(run.entry().audit(), Some(AuditTask::Critic { .. }));
+        // What a critic finds wakes no other work: it goes to the worker who takes it up.
+        let is_critic = matches!(run.entry().audit(), Some(AuditTask::Critic { .. }))
+            || run.design_work() == Some(DesignWork::Critique);
         if !is_critic
             && let ReportedAs::Opens(row) = &report
             && row.kind().disagrees()
@@ -3315,6 +3322,21 @@ fn bounded_lines(text: &str, max_lines: usize, label: &str) -> String {
     let omitted = total - max_lines;
     let _ = writeln!(out, "... ({omitted} more {label} omitted for brevity)");
     out
+}
+
+/// What a brief says to do with the open rows that the worker of `run` judges, and with those that it does not.
+fn then_rows(run: &TaskRun) -> (&'static str, &'static str) {
+    if run.design_work().is_none_or(DesignWork::writes) {
+        (
+            "Where a row is right, change this task's output so it no longer holds, and close the row by its id, saying what changed. Where it is wrong, close it saying why. Otherwise leave it open: nothing waits on it.\n",
+            "Where one of these is right, change this task's output so it no longer holds. Do not close them yourself.\n",
+        )
+    } else {
+        (
+            "These are known, so do not report one again. Close one by its id only where it no longer holds, saying which line answers it.\n",
+            "These are known too. Do not report one again, and do not close them yourself.\n",
+        )
+    }
 }
 
 /// Adds to `brief` the open rows `rows` on a task's work that `head` says who closes, one per line, each by its id with what it says and the edit it suggests where it has one, then `then`; nothing for no rows.

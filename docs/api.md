@@ -133,10 +133,12 @@ An engine choice depends on the decision that `show` gives:
 | `note` | none | A direction for the workers. |
 | `model` | the project's settings | The model for every task of this run. |
 
-The layers `rework` and `compare` work on the design itself and write no code. Name one of them, with the folders of the design in `paths` and no other argument. The answer is `"waits"`, since the work starts once the job owes nothing else.
+The layers `rework`, `compare`, `critique` and `build_on` work on the design itself and write no code. Name one of them, with the folders of the design in `paths` and no other argument. With no path it takes each design that the layer works on. The answer is `"waits"`, since the work starts once the job owes nothing else.
 
 - `rework` writes the design of each crate under `paths` again, so that it says the same in fewer lines. Comparisons of the new text with the code follow it.
 - `compare` checks nodes against the code tied to them, and looks for what the nodes together leave open and a caller relies on. It corrects the design where the design is wrong, and reports a finding where the code is.
+- `critique` has two workers question the design of a [`deliver.design`](usage.md#a-design-that-workers-question-and-build-on). They change nothing. What they find stays open, and `show` with the id `rows` gives it.
+- `build_on` has a worker change that design so that the open findings no longer hold. New workers question it after that. The run ends when they find nothing, or after two such changes. A design with no finding to take up is questioned first.
 
 A result changes the design only when it adds no error and no warning to the check `design`. A reworked design must also have no more lines than before. Each code item that had a node must still have one, and each node must name the code that does what it says, or say why none does. Otherwise the design stays as it was, an event says why, and nobody is asked. A round in which no worker finishes ends the run. A crate that owes other work is left out, and an event names it.
 
@@ -282,6 +284,7 @@ The crates are not on a registry. Depend on them by git from `https://github.com
 | `fair-agent` | Connect an agent runtime. | `Backend`, `Launcher`, `Backends`, `SessionSide`, `Launch` |
 | `fair-layer` | Write a new kind of output. | `Target`, `TargetKind`, `Layer`, `LayerFacts` |
 | `fair-target-code`, `fair-target-docs`, `fair-target-verify` | Carry a design to Rust code, Markdown pages, and tests. | `Code`, `Docs`, `Verify` |
+| `fair-target-design` | Have workers question a design and build on it. | `Design` |
 | `fair-carry` | Decide what a job does next, with no input or output of its own. | `Engine`, `Carrying`, `SlotView`, `Decided` |
 | `fair-schedule`, `fair-propagate`, `fair-tiles` | Plan work, find what is stale, and cut it to size. | `Plan`, `TaskGraph`, `Works`, `Rows`, `Part`, `Cut` |
 | `fair-run`, `fair-accept`, `fair-rust-tests` | Run checks, try tests in a scratch copy, and find a crate's tests. | `Checks`, `CheckOn`, `RunOutcome` |

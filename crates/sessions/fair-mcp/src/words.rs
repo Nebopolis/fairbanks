@@ -88,7 +88,7 @@ describe_static! {
     calls::Cancel => "Set the running change or reading aside. Its commits stay, and the host reads and carries its edit again, with any later commits. A run ends instead, and starts again only on a new run, unless commits under it changed what it writes, when it runs again on top of them.",
     calls::Commit => "In tooled mode, commit the job's local design files to its design branch. The host reads the commit as it reads any other. A native project refuses it: use git commit there.",
     calls::Reviewed => "For a reviewer only: end your review, as your last call, even when you found nothing.",
-    calls::Design => "Read and query the design, ties, and existing code bindings in your workspace's design folder. Only a task whose brief says it carries back to the design may edit it.",
+    calls::Design => "Read and query the design, ties, and existing code bindings in your workspace's design folder. Only a task whose brief asks for a change of the design may edit it.",
     calls::Poll => "For a host running in mode external: return open work slots awaiting bind, active slots with working/idle state and any newly drained notices, host-retired workers since the previous poll, events since cursor, open events, checks running, and job standing. Pass wait_secs (up to 60) to block until new work, retirements, notices, or state changes arrive.",
     calls::Bind => "For a host running in mode external: bind a worker to an open slot (s<n>, reader<n>, or review<n>), prepare its host-owned worktree, and return its worker session id and worktree path. Leave include_brief false (default) so the worker calls brief into its own context; set include_brief true to return the rendered brief inline.",
     calls::Unbind => "For a host running in mode external: unbind a worker from its slot. Set keep_edits=true to snapshot uncommitted worktree edits so the next worker on that slot resumes from them.",
@@ -685,7 +685,7 @@ fn push_task_brief(brief: &TaskBrief, role: Role, into: &mut String) {
     if brief.design {
         let _ = writeln!(
             into,
-            "This task carries back to the design, so you may call {}.",
+            "This task works on the design, so you may call {}.",
             calls::Design::NAME
         );
     }

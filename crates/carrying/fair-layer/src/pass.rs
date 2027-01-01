@@ -94,7 +94,7 @@ enum Asks {
     /// A decision of the pass, as its text says.
     #[default]
     Decision,
-    /// Work on the design about these nodes, each with the hash of what there was to see of it as the batch was cut. A rework is about its deliverable.
+    /// Work on the design about these nodes, each with the hash of what there was to see of it as the batch was cut. Work on the whole design is about its deliverable.
     Design {
         work: DesignWork,
         about: BTreeMap<NodeKey, ShortHash>,
@@ -114,48 +114,118 @@ pub(crate) fn rework(
     by: &LayerName,
     compared: &Compared<'_>,
 ) -> Option<(Due, Batch)> {
-    let own: BTreeSet<RepoPath> = (over.nodes())
-        .map(|part| RepoPath::from(&part.file))
-        .collect();
-    if own.is_empty() {
-        return None;
-    }
-    let others: BTreeSet<RepoPath> = (over.design().parts().iter())
-        .map(|part| RepoPath::from(&part.file))
-        .filter(|file| !own.contains(file))
-        .collect();
-    let mut grant: BTreeSet<RepoEntry> = BTreeSet::new();
-    let mut text = CitedText::new().text("Write this design again:\n");
-    for file in &own {
-        text = (text.text("- ").cite(Cited::from(file.clone()))).text("\n");
-        let dir = file.dir();
-        grant.insert(if others.iter().any(|other| dir.holds(other).is_some()) {
-            RepoEntry::File(file.clone())
-        } else {
-            RepoEntry::Dir(dir)
-        });
-    }
-    grant.insert(RepoEntry::File(RepoPath::from(&DesignFile::IDS)));
-    let stage = StageKey {
-        deliverable: over.deliverable().key,
-        layer: by.clone(),
-    };
-    let part = fair_base::fixed!(UnitKey, "rework");
-    let said = LayerWords::new(Teller::layer(by.clone()), text);
-    let nodes = over.nodes().filter_map(|part| Some(part.as_node()?.key));
-    let deliverable = over.deliverable().key;
-    let due = if compared.reworked(deliverable) {
+    let own = own_files(over)?;
+    let due = if compared.reworked(over.deliverable().key) {
         Due::Changed
     } else {
         Due::Never
     };
-    let batch = Batch::new(stage, part, said, grant.into_iter().collect());
-    let batch = batch.asking(Asks::Design {
-        work: DesignWork::Rework,
-        about: BTreeMap::from([(deliverable, compared.seen_together(nodes))]),
-    });
-    Some((due, batch))
+    let asks = (fair_base::fixed!(UnitKey, "rework"), DesignWork::Rework);
+    let text = listing("Write this design again:\n", &own);
+    let grant = whole_grant(over, &own);
+    Some((due, whole(over, by, compared, asks, (text, grant))))
 }
+
+/// The batches in which readers who did not write the design of `over`'s deliverable question it, asked by the layer `by`: one for each of [`READERS`], who read by themselves at the same time and may write nothing.
+/// None for a deliverable with no node.
+pub(crate) fn critiques(
+    over: &Over<'_>,
+    by: &LayerName,
+    compared: &Compared<'_>,
+) -> Vec<(Due, Batch)> {
+    let Some(own) = own_files(over) else {
+        return Vec::new();
+    };
+    (READERS.into_iter())
+        .map(|(part, asked)| {
+            let text = listing(&format!("{asked}\nThe design:\n"), &own);
+            let asks = (part, DesignWork::Critique);
+            let batch = whole(over, by, compared, asks, (text, Vec::new()));
+            (Due::Never, batch)
+        })
+        .collect()
+}
+
+/// The batch that changes the design of `over`'s deliverable so that the findings open on it no longer hold, asked by the layer `by`, with the grant of a rework.
+/// None for a deliverable with no node.
+pub(crate) fn build_on(
+    over: &Over<'_>,
+    by: &LayerName,
+    compared: &Compared<'_>,
+) -> Option<(Due, Batch)> {
+    let own = own_files(over)?;
+    let asks = (fair_base::fixed!(UnitKey, "build_on"), DesignWork::BuildOn);
+    let text = listing("Build on this design:\n", &own);
+    let grant = whole_grant(over, &own);
+    let batch = whole(over, by, compared, asks, (text, grant));
+    Some((Due::Changed, batch))
+}
+
+/// The design files that hold a node of `over`'s deliverable; none for a deliverable with no node.
+fn own_files(over: &Over<'_>) -> Option<BTreeSet<RepoPath>> {
+    let own: BTreeSet<RepoPath> = (over.nodes())
+        .map(|part| RepoPath::from(&part.file))
+        .collect();
+    (!own.is_empty()).then_some(own)
+}
+
+/// `says`, and a line for each of `files`.
+fn listing(says: &str, files: &BTreeSet<RepoPath>) -> CitedText<FindingCites> {
+    (files.iter()).fold(CitedText::new().text(says), |text, file| {
+        (text.text("- ").cite(Cited::from(file.clone()))).text("\n")
+    })
+}
+
+/// What a worker who writes the whole design in `own` may write: each of those files, and any file of a folder that holds no other design.
+fn whole_grant(over: &Over<'_>, own: &BTreeSet<RepoPath>) -> Vec<RepoEntry> {
+    let others: BTreeSet<RepoPath> = (over.design().parts().iter())
+        .map(|part| RepoPath::from(&part.file))
+        .filter(|file| !own.contains(file))
+        .collect();
+    let mut grant: BTreeSet<RepoEntry> = (own.iter())
+        .map(|file| {
+            let dir = file.dir();
+            if others.iter().any(|other| dir.holds(other).is_some()) {
+                RepoEntry::File(file.clone())
+            } else {
+                RepoEntry::Dir(dir)
+            }
+        })
+        .collect();
+    grant.insert(RepoEntry::File(RepoPath::from(&DesignFile::IDS)));
+    grant.into_iter().collect()
+}
+
+/// The batch `part` that does `work` on the whole design of `over`'s deliverable, which it is about, with its text and its grant.
+fn whole(
+    over: &Over<'_>,
+    by: &LayerName,
+    compared: &Compared<'_>,
+    (part, work): (UnitKey, DesignWork),
+    (text, grant): (CitedText<FindingCites>, Vec<RepoEntry>),
+) -> Batch {
+    let deliverable = over.deliverable().key;
+    let stage = StageKey {
+        deliverable,
+        layer: by.clone(),
+    };
+    let said = LayerWords::new(Teller::layer(by.clone()), text);
+    let nodes = over.nodes().filter_map(|part| Some(part.as_node()?.key));
+    let about = BTreeMap::from([(deliverable, compared.seen_together(nodes))]);
+    Batch::new(stage, part, said, grant).asking(Asks::Design { work, about })
+}
+
+/// Who reads a design for a critique, each with the batch that asks it: one person misses what another looks for, and two answers made apart do not lean on each other.
+const READERS: [(UnitKey, &str); 2] = [
+    (fair_base::fixed!(UnitKey, "questions"), QUESTIONS),
+    (fair_base::fixed!(UnitKey, "loopholes"), LOOPHOLES),
+];
+
+/// What the reader asks who wants to rely on the design.
+const QUESTIONS: &str = "Read it as somebody who has to rely on it and knows only what it says. Write down the questions that this person brings: what happens when, who may, how many, in which order, what is left after a failure, who finds out. Then look for each answer in the design. A question it cannot answer, or answers in two ways, is a finding. So is a person, a machine or an outside system that takes part and is not there, a thing it takes for true with nothing that says so, and a claim about the world that the sources you can read contradict.";
+
+/// What the reader asks who wants to get away with the wrong thing.
+const LOOPHOLES: &str = "Read it as somebody who builds the wrong thing from it and wants nobody to notice. For each operation, rule and state, look for what still satisfies every line and lets somebody down: an operation that does nothing and answers that all went well, a rule that holds since its condition never does, a state that nothing enters or leaves, a limit that nothing keeps, two people who act at once, a failure halfway. The design tool runs it for you: ask it for a run, or whether a claim holds, before you say that it does not. Each such thing is a finding. So is a part that nobody would miss if it were gone.";
 
 /// What the earlier rounds of a run of work on a design did.
 #[derive(Clone, Debug, Default)]
@@ -164,6 +234,8 @@ pub struct AskedBefore {
     pub compared: BTreeSet<NodeKey>,
     /// The nodes the run asks about no more.
     pub spent: BTreeSet<NodeKey>,
+    /// Whether a finding that a worker can do something about is open on the design, which is all that building on it takes up.
+    pub finds: bool,
     /// How each node that a worker wrote differs now from what it said before the run, in the lines of the design's change; none for one that says again what it said.
     pub wrote: BTreeMap<NodeKey, Vec<String>>,
 }
@@ -408,5 +480,11 @@ impl Batch {
     #[must_use]
     pub fn compares(&self) -> Option<&BTreeMap<NodeKey, ShortHash>> {
         (self.about()).filter(|_| self.design_work() == Some(DesignWork::Compare))
+    }
+
+    /// The deliverable whose design its worker writes again, as [`Batch::about`] gives it; none for any other batch.
+    #[must_use]
+    pub fn reworks(&self) -> Option<&BTreeMap<NodeKey, ShortHash>> {
+        (self.about()).filter(|_| self.design_work() == Some(DesignWork::Rework))
     }
 }

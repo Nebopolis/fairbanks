@@ -515,9 +515,10 @@ fn a_check_of_one_place_finds_what_the_whole_one_does_there_and_decides_no_goal_
     fmt.args(["design", "fmt"]).arg(dir.path().join("design"));
     assert!(Processes.wait(Run::new(fmt, BOUND)).unwrap().succeeded());
 
-    let targets: [Box<dyn Target>; 3] = [
+    let targets: [Box<dyn Target>; 4] = [
         Box::new(fair_target_code::Code),
         Box::new(fair_target_docs::Docs),
+        Box::new(fair_target_design::Design),
         Box::new(fair_target_verify::Verify),
     ];
     let jobs = fair_host::Jobs::new(Arc::new(fair_agent::Fake::new()), &targets).unwrap();

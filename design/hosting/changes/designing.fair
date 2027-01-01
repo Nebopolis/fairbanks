@@ -13,14 +13,27 @@ record DesignRun {
   deliverable: NodeKey,
   asked: map[NodeKey, NonNeg],
   compared: set[NodeKey] = {},
-  wrote: set[NodeKey] = {}
+  wrote: set[NodeKey] = {},
+  builds: (NonNeg where self ≤ BUILDS) = 0
 }
 
 const DESIGN_BATCHES: (int where self ≥ 1) = 4
+const BUILDS: (int where self ≥ 1) = 2
 
 fn most_asks(work: DesignWork) → NonNeg
-  | DesignWork.rework → 1
+  | { DesignWork.rework, DesignWork.critique, DesignWork.build_on } → 1
   | DesignWork.compare → 3
+
+enum ClosedBy = worker | recheck | person
+
+fn takes_up(open: set[ClosedBy]) → bool = ClosedBy.worker ∈ open ∨ ClosedBy.recheck ∈ open
+
+fn asked_to_build_on(deliverable: NodeKey, open: set[ClosedBy]) → DesignRun = DesignRun {
+  work = match takes_up(open) | true → DesignWork.build_on | false → DesignWork.critique,
+  deliverable,
+  asked = {},
+  builds = BUILDS
+}
 
 fn asks_left(run: DesignRun, node: NodeKey) → int = (
   most_asks(run.work) - (match lookup(run.asked, node) | none → 0 | @times → times)
@@ -116,17 +129,41 @@ rule r_a_run_looks_for_what_a_node_leaves_open_until_a_worker_compared_it must t
   )
 )
 
-enum RunThen = goes_on | goes_on_as { work: DesignWork } | ends
+enum RunThen = goes_on | goes_on_as { work: DesignWork, builds: NonNeg } | ends
 
 fn after_round(end: RoundEnd) → RunThen
   | { RoundEnd.accepted_some, RoundEnd.branch_moved } → RunThen.goes_on
   | { RoundEnd.accepted_none, RoundEnd.dropped } → RunThen.ends
 
-fn after(run: DesignRun, found: DesignFound) → RunThen = (
-  match (found, run.work.followed_by())
-  | (round { etc }, _) → RunThen.goes_on
-  | (done { etc }, @work) when work ≠ none → RunThen.goes_on_as { work }
+fn builds_after(run: DesignRun) → NonNeg = max n ∈ { run.builds - 1, 0 } · n
+
+fn followed_by(run: DesignRun) → RunThen = (
+  match run.work
+  | DesignWork.rework → RunThen.goes_on_as { work = DesignWork.compare, builds = 0 }
+  | DesignWork.critique when run.builds > 0 → RunThen.goes_on_as {
+    work = DesignWork.build_on,
+    builds = run.builds
+  }
+  | DesignWork.build_on when run.asked ≠ {} → RunThen.goes_on_as {
+    work = DesignWork.critique,
+    builds = builds_after(run)
+  }
   | _ → RunThen.ends
+)
+
+fn after(run: DesignRun, found: DesignFound) → RunThen = (
+  match found
+  | round { etc } → RunThen.goes_on
+  | done { etc } → followed_by(run)
+  | owing → RunThen.ends
+)
+
+fn may_follow(run: DesignRun) → NonNeg = (
+  match run.work
+  | DesignWork.compare → 0
+  | DesignWork.rework → 1
+  | DesignWork.critique → 2 × run.builds
+  | DesignWork.build_on → 2 × builds_after(run) + 1
 )
 
 rule r_only_a_moved_branch_asks_again_for_nothing must then (
@@ -148,16 +185,43 @@ rule r_only_a_moved_branch_asks_again_for_nothing must then (
   )
 )
 
-rule r_what_follows_a_run_is_followed_by_nothing must then (
+rule r_what_follows_a_run_comes_to_an_end must then (
   ∀ run ∈ DesignRun
   · (
     ∀ found ∈ DesignFound
     · (
       match after(run, found)
-      | goes_on_as { @work } → after(DesignRun { ...run, work }, found) = RunThen.ends
+      | goes_on_as { @work, @builds } → (
+        may_follow(DesignRun { ...run, work, builds }) < may_follow(run)
+      )
       | _ → true
     )
   )
+)
+
+rule r_whoever_wrote_a_design_is_not_the_last_to_read_it must then (
+  ∀ run ∈ DesignRun
+  · (
+    ∀ found ∈ DesignFound
+    · (
+      found is done ∧ after(run, found) = RunThen.ends ∧ run.asked ≠ {}
+      ⇒ run.work ∉ { DesignWork.rework, DesignWork.build_on }
+    )
+  )
+)
+
+rule r_what_waits_for_a_person_is_no_reason_to_build must then (
+  ∀ deliverable ∈ NodeKey
+  · asked_to_build_on(deliverable, { ClosedBy.person }).work = DesignWork.critique
+)
+
+fn leaves_code_behind(work: DesignWork, end: RoundEnd) → bool = (
+  work = DesignWork.build_on ∧ end = RoundEnd.accepted_some
+)
+
+rule r_work_that_follows_the_code_leaves_none_behind must then (
+  ∀ work ∈ DesignWork
+  · ∀ end ∈ RoundEnd · leaves_code_behind(work, end) ⇒ work.may_write() ∧ ¬ work.follows_code()
 )
 
 section what_a_settled_host_goes_on_with
@@ -178,6 +242,10 @@ fn asks_of(at: DesignAt) → list[DueNode] = (
   | (_, true) → at.due
 )
 
+fn kept_of(run: DesignRun, asks: list[DueNode]) → list[DueNode] = (
+  match run.work.follows_code() | true → asks | false → []
+)
+
 fn unfinished_after(left: map[NodeKey, ShortHash], asks: list[DueNode]) → map[
   NodeKey,
   ShortHash
@@ -196,6 +264,18 @@ fn goes_on_with(at: DesignAt, left: map[NodeKey, ShortHash]) → DesignWork? = (
   | (false, _) → none
   | (_, false) → DesignWork.rework
   | (_, true) → DesignWork.compare
+)
+
+rule r_a_settled_host_does_no_work_that_leaves_the_code_behind must then (
+  ∀ at ∈ DesignAt
+  · (
+    ∀ left ∈ map[NodeKey, ShortHash]
+    · match goes_on_with(at, left) | none → true | @work → work.follows_code()
+  )
+)
+
+rule r_only_work_a_settled_host_asks_for_is_kept_from_it must then (
+  ∀ run ∈ DesignRun · ∀ asks ∈ list[DueNode] · kept_of(run, asks) ≠ [] ⇒ run.work.follows_code()
 )
 
 rule r_work_nobody_finishes_waits_for_a_change must then (
@@ -347,15 +427,23 @@ rule r_a_rework_is_held_to_all_that_a_correction_is must then (
 
 enum RowThen = goes | stamped | stays
 
-fn row_then(node_was: bool, node_is: bool, written_in_part_or_compared: bool) → RowThen
-  | true, false, _ → RowThen.goes
-  | _, true, true → RowThen.stamped
-  | _, _, _ → RowThen.stays
+fn row_then(
+  work: DesignWork,
+  node_was: bool,
+  node_is: bool,
+  written_in_part_or_compared: bool
+) → RowThen
+  | _, true, false, _ → RowThen.goes
+  | @does, _, true, true when does.follows_code() → RowThen.stamped
+  | _, _, _, _ → RowThen.stays
 
-rule r_a_row_left_alone_has_its_node_and_owes_nothing must then (
-  ∀ node_was, node_is, written ∈ bool
+rule r_a_row_left_alone_has_its_node_and_owes_only_what_was_built_on must then (
+  ∀ work ∈ DesignWork
   · (
-    row_then(node_was, node_is, written) = RowThen.stays
-    ⇒ (node_was ⇒ node_is) ∧ ¬ (node_is ∧ written)
+    ∀ node_was, node_is, written ∈ bool
+    · (
+      row_then(work, node_was, node_is, written) = RowThen.stays
+      ⇒ (node_was ⇒ node_is) ∧ (work.follows_code() ⇒ ¬ (node_is ∧ written))
+    )
   )
 )

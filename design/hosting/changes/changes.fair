@@ -6,6 +6,7 @@ use language.base { CheckEnd, Failure, Fails, ModelName, NonNeg, PartVersion, Re
 use language.base { Speaker, check_of_tree }
 use hosting.project.checks { WorkerCheckContext }
 use repository.project { ReadCommit, ViewCommit }
+use hosting.layers { DesignWork, Direction }
 
 section engine
 
@@ -186,6 +187,18 @@ enum SeatMove =
   | free { seat: SeatId }
 
 pub enum DesignAccess = `reads` | edits
+
+fn access_of(direction: Direction, work: DesignWork?) → DesignAccess? = (
+  match work
+  | none when direction = Direction.back → DesignAccess.edits
+  | none → none
+  | @does when does.may_write() → DesignAccess.edits
+  | _ → DesignAccess.reads
+)
+
+rule r_whoever_only_questions_a_design_may_not_edit_it must then (
+  ∀ direction ∈ Direction · access_of(direction, DesignWork.critique) = DesignAccess.reads
+)
 
 record TaskStart {
   task: TaskId,

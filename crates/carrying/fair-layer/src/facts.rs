@@ -23,15 +23,28 @@ pub enum DesignWork {
     Rework,
     /// Its nodes are compared with their code, and the one that is wrong corrected or reported.
     Compare,
+    /// Readers who did not write the design say what it cannot answer and what it lets through, each as a finding on a node, and write none of it.
+    Critique,
+    /// A worker changes the design so that the findings open on it no longer hold.
+    BuildOn,
 }
 
 impl DesignWork {
-    /// The work that follows it over the same design: a rework is compared with the code by workers who did not write it.
+    /// Whether its worker may write the design.
     #[must_use]
-    pub const fn then(self) -> Option<DesignWork> {
+    pub const fn writes(self) -> bool {
         match self {
-            DesignWork::Rework => Some(DesignWork::Compare),
-            DesignWork::Compare => None,
+            DesignWork::Rework | DesignWork::Compare | DesignWork::BuildOn => true,
+            DesignWork::Critique => false,
+        }
+    }
+
+    /// Whether it writes the design to the code as it stands, so the code carries what it wrote. Code that stands behind any other work is carried on.
+    #[must_use]
+    pub const fn follows_code(self) -> bool {
+        match self {
+            DesignWork::Rework | DesignWork::Compare => true,
+            DesignWork::Critique | DesignWork::BuildOn => false,
         }
     }
 }

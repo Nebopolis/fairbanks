@@ -506,3 +506,21 @@ deliver.page about_the_queue {
 ```
 
 The page says what the project does and for whom, how its main parts work together, and what it depends on. It has at most 250 words, and the job refuses a longer one. It picks what matters from `covers`, need not state each value and has no diagrams, whatever `coverage` and `diagrams` say. A program finds the file in [`design map`](#read-a-design), where the `choices` of the page have `kind` as `summary`.
+
+## A design that workers question and build on
+
+A `deliver.design` names a design that workers can question and build on. It ships nothing, so the design can be of something that has no code yet, or of a problem you think through:
+
+```fair
+via deliver.design {
+  path = "..",
+  about = "How the queue hands out work when a worker dies. How it does so now is in src/queue.rs."
+}
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `path` | required | The folder that the design is about, from the design folder. |
+| `about` | empty | What the design is for, and the files or addresses that say how things really are. Each worker is told this. |
+
+It brings two layers, `critique` and `build_on`, which [a run](api.md#start-a-run) names. The job does neither by itself. What a run finds is a finding on a node of the design. A choice that only you can make is a finding of kind `major`. Write your answer in the design and commit it, and the job offers to close the finding.
