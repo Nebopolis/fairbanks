@@ -121,9 +121,13 @@ impl Derives for Manifests {
         &self,
         design: &Design,
         files: &dyn Files,
+        works_on: &dyn Fn(NodeKey) -> bool,
     ) -> Result<Vec<(RepoDir, ManifestText)>, LayerError> {
         let mut manifests: BTreeMap<RepoDir, ManifestText> = BTreeMap::new();
         for own in design.deliverables().of(&WORKSPACE) {
+            if !works_on(own.deliverable().key) {
+                continue;
+            }
             let own_folder = own.ships();
             let mut folders = Vec::new();
             for member in design.deliverables().members_of(own) {

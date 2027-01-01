@@ -74,6 +74,9 @@ struct CheckOnData {
     /// The tree its work started from, whose failing findings the design check of this one does not fail on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     since: Option<TreeId>,
+    /// The deliverables whose declared checks a settle of it runs, every declared check where none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    settles: Option<BTreeSet<NodeKey>>,
 }
 
 impl Serialize for CheckOn {
@@ -791,6 +794,7 @@ impl CheckOn {
             included: Included::of(&checkout, &checkout, &ephemeral)?.digest,
             ephemeral,
             since: None,
+            settles: None,
             dir: checkout.dir().to_path_buf(),
             own,
         })))
@@ -826,6 +830,7 @@ impl CheckOn {
             consumers,
             ephemeral,
             since: self.0.since.clone(),
+            settles: self.0.settles.clone(),
         })))
     }
 
@@ -905,19 +910,35 @@ impl CheckOn {
             included: Included::of(&worktree, &repository.checkout(), &ephemeral)?.digest,
             ephemeral,
             since: None,
+            settles: None,
             dir: worktree.dir().to_path_buf(),
             own: false,
         })))
     }
 
-    /// The design check, then each check the tree declares; the design check alone when the tree's design does not read, whose run then says why.
+    /// This tree for a settle that runs the declared checks of the deliverables `keys` alone.
+    #[must_use]
+    pub fn settling(&self, keys: BTreeSet<NodeKey>) -> CheckOn {
+        CheckOn(Arc::new(CheckOnData {
+            settles: Some(keys),
+            ..(*self.0).clone()
+        }))
+    }
+
+    /// The design check, then each check the tree declares, of the deliverables it settles where it names some; the design check alone when the tree's design does not read, whose run then says why.
     #[must_use]
     pub fn checks(&self) -> Vec<CheckAsk> {
         let declared = match &self.0.declared {
             DeclaredChecks::Declared(declared) => declared.as_slice(),
             DeclaredChecks::Unread => &[],
         };
-        let declared = (declared.iter()).map(|check| {
+        let settled = |check: &&Declared| {
+            self.0.settles.as_ref().is_none_or(|keys| {
+                check.of.is_some_and(|of| keys.contains(&of))
+                    || check.targets.iter().any(|target| keys.contains(target))
+            })
+        };
+        let declared = (declared.iter()).filter(settled).map(|check| {
             self.asking(Asked::Declared {
                 declared: check.clone(),
                 target: CheckTarget::default(),

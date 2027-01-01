@@ -666,9 +666,10 @@ impl StateRead<'_> {
         })
     }
 
-    /// The readings the host takes of the span being read with no reader, read off the owner: none unless every path its commits touch is a file of the design's text and the design, from the span's start to its end, changes only nodes that declare a deliverable at either end or says what it said, since such a commit leaves a reader nothing to judge. Each commit reads as its message says, every path it touches a technical change, from where its reach puts it.
+    /// The readings the host takes of the span being read with no reader, read off the owner: none unless every path its commits touch is a file of the design's text, or on a limited host one no unit of its works writes or watches, and the design, from the span's start to its end, changes only nodes that declare a deliverable at either end or says what it said, since such a commit leaves a reader nothing to judge. Each commit reads as its message says, every path it touches a technical change, from where its reach puts it.
     pub(crate) fn host_readings(
         &self,
+        engine: &Engine,
         repository: &Repository,
     ) -> Result<Option<Vec<Reading>>, CarryError> {
         let span = self.span()?;
@@ -678,7 +679,7 @@ impl StateRead<'_> {
         let mut touched = Vec::new();
         for logged in &span.past.commits {
             let paths = repository.paths_of(&logged.commit)?;
-            if !paths.iter().all(is_design_text) {
+            if engine.active().is_none() && !paths.iter().all(is_design_text) {
                 return Ok(None);
             }
             touched.push(paths);
@@ -687,6 +688,9 @@ impl StateRead<'_> {
         let (Ok(from), Ok(to)) = (repository.at(&span.from), repository.at(&span.to)) else {
             return Ok(None);
         };
+        if engine.active().is_some() && self.works_reach(engine, (&from, &to), &touched) {
+            return Ok(None);
+        }
         let (Ok(from), Ok(to)) = (from.at(), to.at()) else {
             return Ok(None);
         };
@@ -715,6 +719,32 @@ impl StateRead<'_> {
             })
             .collect();
         Ok(Some(readings))
+    }
+
+    /// Whether a unit of the engine's works at either end of a span writes or watches one of the `touched` paths that is no file of the design's text, or an end does not read, which leaves that unsaid.
+    fn works_reach(
+        &self,
+        engine: &Engine,
+        (from, to): (&fair_project::Snapshot<'_>, &fair_project::Snapshot<'_>),
+        touched: &[Vec<RepoPath>],
+    ) -> bool {
+        [from, to].into_iter().any(|end| {
+            let Ok(at) = end.at() else {
+                return true;
+            };
+            let Ok(works) = Engine::works(&engine.read(at, self.found())) else {
+                return true;
+            };
+            (touched.iter().flatten())
+                .filter(|path| !is_design_text(path))
+                .any(|path| {
+                    works.iter().any(|(_, work)| {
+                        work.units()
+                            .values()
+                            .any(|unit| unit.writes(path) || unit.stated().watched().contains(path))
+                    })
+                })
+        })
     }
 
     /// Checks the reading the reader returned, which waits in the state, against the span off the owner; a refusal goes back to the reader.

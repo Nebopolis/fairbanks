@@ -206,6 +206,17 @@ pub enum CallRefused {
     },
     /// The job ran in another mode.
     ModeRan(HostMode),
+    /// The job works on other deliverables than a start names, as a person reads those it has.
+    DeliverablesRan(String),
+    /// A start names a word that is no kind of deliverable and no deliverable of the design.
+    NamesNoDeliverable {
+        /// The word.
+        word: String,
+        /// The kinds there are, as a person reads them.
+        kinds: String,
+        /// The deliverables there are, as a person reads them.
+        deliverables: String,
+    },
     /// The checkout refused, in the repository's words, with the call a person makes again once they act on it.
     Checkout {
         /// The repository's refusal.
@@ -329,6 +340,8 @@ fair_base::words!(CallRefused: FindingCites {
     CallRefused::NoDesign { looked, given } => ["no design in ", text(looked.display()), ": no .fair file is there, looked for from ", text(given.display())],
     CallRefused::NestedProject { project, top } => [text(project.display()), " is a project below the top of ", text(top.display()), ", where only check design runs. Run another check from that top, or name its job"],
     CallRefused::ModeRan(mode) => ["the job ran ", text(mode), ". Start it that way, or finish it first"],
+    CallRefused::DeliverablesRan(works) => ["the job works on ", text(works), ". Start it that way, or finish it first"],
+    CallRefused::NamesNoDeliverable { word, kinds, deliverables } => [text(word), " names no deliverable. The kinds are ", text(kinds), ", and the deliverables are ", text(deliverables)],
     CallRefused::Checkout { said, again: None } => [then(said)],
     CallRefused::Checkout { said, again: Some(CallAgain::Start) } => [then(said), "\nThen call start again"],
     CallRefused::Checkout { said, again: Some(CallAgain::FinishOrDrop) } => [

@@ -56,6 +56,7 @@ pub(super) fn status(shared: &Shared) -> HostStatus {
     };
     HostStatus {
         mode: job.mode,
+        deliverables: job.engine.active().cloned(),
         slot: slot.status(&head),
         asked,
         reading: now.host.crew.reader().cloned(),

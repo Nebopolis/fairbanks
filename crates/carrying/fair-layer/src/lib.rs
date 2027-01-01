@@ -33,6 +33,8 @@
 #![deny(dead_code, unreachable_pub, unnameable_types)]
 
 /// A brief in two parts, its rendered form, and an appendix's name.
+mod active;
+
 mod brief;
 /// What a change's edit is: its id, what stands, a hand edit.
 mod change;
@@ -76,6 +78,7 @@ mod words;
 /// What a position writes, by the moment it runs at.
 mod writing;
 
+pub use active::{Active, NoneNamed, Unnamed};
 pub use brief::{Appendix, BriefText};
 pub use change::{ChangeId, HandEdit, Stands, code_of};
 pub use doc_lints::{

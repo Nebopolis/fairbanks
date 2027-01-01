@@ -3289,7 +3289,7 @@ fn serving_a_folder_that_is_no_checkout_is_refused_and_writes_nothing_in_it() {
 
     assert!(
         fair_protocol::OnDisk
-            .serve(&root, &jobs, None, false)
+            .serve(&root, &jobs, fair_protocol::StartAsk::default(), false)
             .is_err()
     );
     assert_eq!(Disk::list(folder.path()).unwrap().unwrap().len(), 0);

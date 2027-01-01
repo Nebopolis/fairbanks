@@ -18,11 +18,11 @@ use fair_project::{CodeCommit, Compared, Due, ProjectAt, Repository, StatedTies,
 use fair_ties::{TieRole, TiesEditing};
 
 use crate::{
-    Accepting, AfterLanding, AnyDerives, AnyKind, AtLanding, AuditPolicy, BriefText, ChangeId,
-    ChangedFiles, CriticFinding, Deciding, Departing, DeriveName, DesignWork, Direction, Findings,
-    Found, GapClass, Gone, HandEdit, Index, Indexer, LandFacts, LandOver, Layer, LayerError,
-    LayerFacts, LayerWords, Noted, Offered, OrderFacts, Over, PartRead, PassFacts, Reads,
-    ReadsEdits, Referrers, RowHead, RowKind, Runs, RunsTasks, ShapeMoved, StageProgram,
+    Accepting, Active, AfterLanding, AnyDerives, AnyKind, AtLanding, AuditPolicy, BriefText,
+    ChangeId, ChangedFiles, CriticFinding, Deciding, Departing, DeriveName, DesignWork, Direction,
+    Findings, Found, GapClass, Gone, HandEdit, Index, Indexer, LandFacts, LandOver, Layer,
+    LayerError, LayerFacts, LayerWords, Noted, Offered, OrderFacts, Over, PartRead, PassFacts,
+    Reads, ReadsEdits, Referrers, RowHead, RowKind, Runs, RunsTasks, ShapeMoved, StageProgram,
     StatedCells, StepName, TargetKind, TaskFacts, TaskOver, Teller, TiesOf, Transform,
     Transforming, Unit, UnitKey, Units, Unrealized, Writes, Writing,
 };
@@ -1509,6 +1509,8 @@ pub struct InUse {
     check_env: Vec<(String, String)>,
     /// What runs each check of the project it reads.
     check_runner: Arc<dyn Runner>,
+    /// The deliverables it works on, all where none.
+    active: Option<Active>,
 }
 
 impl InUse {
@@ -1554,6 +1556,7 @@ impl InUse {
             rows,
             check_env: Vec::new(),
             check_runner: Arc::new(Processes),
+            active: None,
         };
         in_use.check(shared)?;
         Ok(in_use)
@@ -1685,7 +1688,39 @@ impl InUse {
         }
     }
 
-    /// The project `at`, read with each layer of each kind over each deliverable of its kind its design declares, in layer order, then the design's order; no shape is read yet, nor any hold resolved to a stage.
+    /// The same kinds for a host that works on the deliverables `active` names, all where none.
+    #[must_use]
+    pub fn with_active(&self, active: Option<&Active>) -> InUse {
+        InUse {
+            active: active.cloned(),
+            ..self.clone()
+        }
+    }
+
+    /// The deliverables it works on, all where none.
+    #[must_use]
+    pub fn active(&self) -> Option<&Active> {
+        self.active.as_ref()
+    }
+
+    /// Whether it works on the deliverable `key` of `design`.
+    #[must_use]
+    pub fn works_on(&self, design: &Design, key: NodeKey) -> bool {
+        self.active.as_ref().is_none_or(|active| {
+            (design.deliverables().get(&key))
+                .is_some_and(|deliverable| active.holds(design, deliverable))
+        })
+    }
+
+    /// The deliverables of `design` it works on, where it works on some alone.
+    #[must_use]
+    pub fn limited_to(&self, design: &Design) -> Option<BTreeSet<NodeKey>> {
+        self.active.as_ref()?;
+        let keys = (design.deliverables().iter()).map(|deliverable| deliverable.key);
+        Some(keys.filter(|key| self.works_on(design, *key)).collect())
+    }
+
+    /// The project `at`, read with each layer of each kind over each deliverable of its kind its design declares that it works on, in layer order, then the design's order; no shape is read yet, nor any hold resolved to a stage.
     #[must_use]
     pub fn read<'a>(&'a self, at: ProjectAt<'a>) -> Revision<'a> {
         self.read_found(at, Found::none())
@@ -1703,6 +1738,9 @@ impl InUse {
         let mut index = BTreeMap::new();
         for kind in self.kinds.iter() {
             for slot in kind.kind.slots(kind, design, found, runs) {
+                if !self.works_on(design, slot.stage().deliverable) {
+                    continue;
+                }
                 index.insert(slot.stage().key(), stages.len());
                 stages.push(slot);
             }
@@ -1814,8 +1852,10 @@ impl<'a> Revision<'a> {
     pub fn derive(&self) -> Result<Writes, (DeriveName, LayerError)> {
         let mut out = Writes::new();
         for derives in self.in_use.derived.iter() {
-            let writes = (derives.0.writes(self.at.design(), self.at.files()))
-                .map_err(|error| (derives.0.name(), error))?;
+            let writes = (derives.0.writes(self.at.design(), self.at.files(), &|key| {
+                self.in_use.works_on(self.at.design(), key)
+            }))
+            .map_err(|error| (derives.0.name(), error))?;
             out.extend(writes);
         }
         Ok(out)
@@ -1828,8 +1868,12 @@ impl<'a> Revision<'a> {
     pub fn derived_files(&self) -> Result<Writes, (DeriveName, LayerError)> {
         let mut out = Writes::new();
         for derives in self.in_use.derived.iter() {
-            let writes = (derives.0.derived(self.at.design(), self.at.files()))
-                .map_err(|error| (derives.0.name(), error))?;
+            let writes = (derives
+                .0
+                .derived(self.at.design(), self.at.files(), &|key| {
+                    self.in_use.works_on(self.at.design(), key)
+                }))
+            .map_err(|error| (derives.0.name(), error))?;
             out.extend(writes);
         }
         Ok(out)
@@ -1870,6 +1914,7 @@ mod tests {
             &self,
             _: &Design,
             _: &dyn Files,
+            _: &dyn Fn(fair_base::NodeKey) -> bool,
         ) -> Result<Vec<(RepoDir, Printout)>, LayerError> {
             Ok(Vec::new())
         }

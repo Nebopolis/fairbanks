@@ -227,6 +227,27 @@ impl Engine {
         }
     }
 
+    /// The engine for a host that works on the deliverables `active` names, all where none.
+    #[must_use]
+    pub fn with_active(self, active: Option<&crate::Active>) -> Engine {
+        Engine {
+            layers: self.layers.with_active(active),
+            ..self
+        }
+    }
+
+    /// The deliverables it works on, all where none.
+    #[must_use]
+    pub fn active(&self) -> Option<&crate::Active> {
+        self.layers.in_use().active()
+    }
+
+    /// The first word of `active` that names no kind and no deliverable of `design`.
+    #[must_use]
+    pub fn unnamed(&self, active: &crate::Active, design: &Design) -> Option<crate::Unnamed> {
+        active.unnamed(self.layers.in_use().language(), design)
+    }
+
     /// The layers in use.
     pub(crate) fn layers(&self) -> &Layers {
         &self.layers
@@ -444,6 +465,12 @@ impl Engine {
         open: &Rows,
         found: &Found,
     ) -> Result<Rows, CarryError> {
+        // What a limited host leaves out keeps its rows, so its recheck closes only what a full host would.
+        if self.active().is_some() {
+            let whole = self.clone().with_active(None);
+            let design = whole.design_check().check(repository.at(commit)?.at()?)?;
+            return whole.recheck(repository, (commit, &design), open, found);
+        }
         let Ok(findings) = design.findings() else {
             return Ok(open.clone());
         };

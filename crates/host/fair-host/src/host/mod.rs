@@ -93,9 +93,9 @@ use std::time::Duration;
 
 use fair_agent::Launcher;
 use fair_base::{BranchName, JobHash};
-use fair_carry::{Carrying, Engine, Head, IndexSource, Room};
+use fair_carry::{Active, Carrying, Engine, Head, IndexSource, Room};
 use fair_project::{Claim, Machine, Repository};
-use fair_protocol::HostMode;
+use fair_protocol::{HostMode, StartAsk};
 use fair_run::Checks;
 
 use crate::events::Events;
@@ -411,6 +411,36 @@ fn mode_of(asked: Option<HostMode>, saved: HostMode, ran: bool) -> Result<HostMo
     }
 }
 
+/// The deliverables a host works on, all where none: those `asked`, or with none those the job `saved`; a job that `ran` keeps its own until it finishes.
+fn deliverables_of(
+    asked: Option<Active>,
+    saved: Option<Active>,
+    ran: bool,
+) -> Result<Option<Active>, Error> {
+    match asked {
+        Some(asked) if ran && saved.as_ref() != Some(&asked) => Err(Error::from(
+            fair_protocol::CallRefused::DeliverablesRan(Active::said(saved.as_ref())),
+        )),
+        Some(asked) => Ok(Some(asked)),
+        None => Ok(saved),
+    }
+}
+
+/// Refuses a word of `active` that names nothing `engine` carries in the design at the tip of `repo`.
+fn named(engine: &Engine, repo: &Repository, active: &Active) -> Result<(), Error> {
+    let tree = repo.at(&repo.head()?)?;
+    match engine.unnamed(active, tree.at()?.design()) {
+        None => Ok(()),
+        Some(unnamed) => Err(Error::from(
+            fair_protocol::CallRefused::NamesNoDeliverable {
+                word: unnamed.word,
+                kinds: unnamed.kinds.join(", "),
+                deliverables: unnamed.deliverables.join(", "),
+            },
+        )),
+    }
+}
+
 /// The room the runtime gives a job's sessions in `mode`: the serving session alone in `in_session`, or as many concurrent slots as `machine` allows in `background` and `external`.
 fn room_of(mode: HostMode, machine: &Machine) -> Room {
     if mode.serves_step() {
@@ -529,14 +559,16 @@ impl Shared {
     }
 }
 
-/// `engine` and the checks of `repo`'s job, each check run by `runner` as `machine` sets it.
+/// `engine` for a host that works on `active`, and the checks of `repo`'s job, each check run by `runner` as `machine` sets it.
 fn checked(
     engine: Engine,
     repo: &Repository,
     machine: &Machine,
     runner: Arc<dyn fair_os::Runner>,
+    active: Option<&Active>,
 ) -> (Arc<Engine>, Checks) {
     let engine = engine
+        .with_active(active)
         .with_check_env(machine.checks.env())
         .with_check_runner(Arc::clone(&runner));
     let design = engine.design_check();
@@ -567,34 +599,47 @@ impl Host {
         mode: HostMode,
         options: Options,
     ) -> Result<Arc<Self>, Error> {
-        let (host, _) = Host::started(claim, jobs, options, Some(mode))?;
+        let ask = StartAsk {
+            mode: Some(mode),
+            deliverables: None,
+        };
+        let (host, _, _) = Host::started(claim, jobs, options, ask)?;
         Ok(host)
     }
 
-    /// Starts the host in the mode `asked`, or with none in the mode the job last ran in, on the runtime `jobs` gives for that mode, and gives the mode it runs in, which its job's saved state records.
+    /// Starts the host as `ask` says, each part it leaves out as the job last had it, on the runtime `jobs` gives for its mode, and gives the mode it runs in and the deliverables it works on, which its job's saved state records.
     pub(crate) fn started(
         claim: Arc<Claim>,
         jobs: &Jobs,
         options: Options,
-        asked: Option<HostMode>,
-    ) -> Result<(Arc<Self>, HostMode), Error> {
+        ask: StartAsk,
+    ) -> Result<(Arc<Self>, HostMode, Option<Active>), Error> {
         let runtime = Runtime::open(claim.root());
         let (store, mut read) = Store::open(&runtime)?;
-        let mode = mode_of(asked, read.host.mode, read.ran())?;
+        let mode = mode_of(ask.mode, read.host.mode, read.ran())?;
         read.host.mode = mode;
+        // A job that ran has its choice already, which an edit of its design does not refuse.
+        let named_now = ask.deliverables.clone().filter(|_| !read.ran());
+        let deliverables =
+            deliverables_of(ask.deliverables, read.host.deliverables.clone(), read.ran())?;
+        read.host.deliverables.clone_from(&deliverables);
         let backend = jobs.launcher(claim.root(), mode)?;
         let check_runner = Arc::clone(&options.check_runner);
         let (paused, index, runner, check_wait, watch, observe) = options.unpack(mode);
         let opening = jobs.opening_for(backend.as_ref())?;
         let started = crate::opening::start(&claim, &opening)?;
         let repo = started.repository;
+        if let Some(active) = &named_now {
+            named(&jobs.engine, &repo, active)?;
+        }
         let branch = repo.writer(&claim)?.job_branch()?;
         crate::park::forget_hostless(&runtime);
         // A host serves the job again, so the job is parked no more.
         fair_protocol::OnDisk.unpark(&claim)?;
         let machine = Machine::read(claim.root(), &repo.main_checkout())?;
         let engine = Engine::clone(&jobs.engine).indexed_by(index);
-        let (engine, checks) = checked(engine, &repo, &machine, check_runner);
+        let (engine, checks) =
+            checked(engine, &repo, &machine, check_runner, deliverables.as_ref());
         let job = Arc::new(Job {
             root: claim.root().clone(),
             hash: repo.job(),
@@ -645,7 +690,7 @@ impl Host {
                 _watcher: None,
                 calls,
             };
-            return Ok((Arc::new(host), mode));
+            return Ok((Arc::new(host), mode, deliverables));
         }
         calls.send(Box::new(move |owner: &mut Owner| {
             owner.tell_lost_checks();
@@ -670,7 +715,7 @@ impl Host {
             _watcher: watcher,
             calls,
         };
-        Ok((Arc::new(host), mode))
+        Ok((Arc::new(host), mode, deliverables))
     }
 
     /// Looks for commits to read now, as the watcher does when HEAD or its branch moves.

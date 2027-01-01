@@ -62,6 +62,8 @@ struct RunOf {
     read: Result<Checked, RunError>,
     /// The folder or node it checked alone, none where it checked the whole design.
     only: Option<NodePath>,
+    /// The deliverables whose findings it read, every one where none.
+    active: Option<fair_layer::Active>,
 }
 
 /// Why a revision's design check could not be joined: the project's part, or one stage's.
@@ -194,6 +196,7 @@ impl DesignCheck {
             of: Arc::new(RunOf {
                 read,
                 only: self.only.clone(),
+                active: self.in_use.active().cloned(),
             }),
             before: None,
         })
@@ -498,6 +501,9 @@ impl DesignRun {
                 failed
             }
         };
+        if let Some(active) = &self.of.active {
+            lines.push(format!("Checked for the deliverables {active} alone."));
+        }
         lines.push(format!("Read {files} .fair files."));
         if stood > 0 {
             lines.push(format!(

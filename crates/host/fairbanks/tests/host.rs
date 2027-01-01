@@ -8384,7 +8384,14 @@ fn checkout_claim_and_refusals_cross_the_protocol_with_failure_refused_and_repos
     let claim = Repository::claim(detached.path()).unwrap().unwrap();
     let lock = HostLock::bind(Arc::new(claim)).unwrap().unwrap();
     let jobs = common::jobs(&FakeBackend::new());
-    let Err(err) = jobs.start(lock, Some(HostMode::Background), false) else {
+    let Err(err) = jobs.start(
+        lock,
+        fair_protocol::StartAsk {
+            mode: Some(HostMode::Background),
+            deliverables: None,
+        },
+        false,
+    ) else {
         panic!("start on detached HEAD succeeded");
     };
     assert_eq!(err.failure(), Failure::REFUSED, "{err:?}");

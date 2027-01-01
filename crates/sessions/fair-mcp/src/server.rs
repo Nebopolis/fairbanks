@@ -25,8 +25,8 @@ use fair_os::{Disk, NextLine, WakingLines};
 use fair_protocol::calls::{self, Call as _, Connection, HostCall as _, Served};
 use fair_protocol::views::{JobHost, JobsInReach, ListedJob};
 use fair_protocol::{
-    CallRefused, Caller, EventId, HOLDS_WAIT, Home, HostClient, HostMode, HostSide, HostSocket,
-    HostedModes, JobStanding, OnDisk, Role, SeatAnswer, StartedHost, UserDir,
+    Active, CallRefused, Caller, EventId, HOLDS_WAIT, Home, HostClient, HostMode, HostSide,
+    HostSocket, HostedModes, JobStanding, OnDisk, Role, SeatAnswer, StartAsk, StartedHost, UserDir,
 };
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
@@ -209,6 +209,8 @@ struct Hosted {
     after: Option<EventId>,
     service: Connection,
     holding: Holding,
+    /// The deliverables the host works on, all where none.
+    deliverables: Option<Active>,
 }
 
 impl Hosted {
@@ -234,6 +236,11 @@ impl Hosted {
             Holding::Served(served) => served.mode,
             Holding::Joined { mode } => *mode,
         }
+    }
+
+    /// Whether `asked` names deliverables other than those the host works on.
+    fn works_on_other(&self, asked: Option<&Active>) -> bool {
+        asked.is_some_and(|asked| self.deliverables.as_ref() != Some(asked))
     }
 
     /// A client finished the host this session serves.
@@ -895,8 +902,14 @@ impl Server {
         let mut last = Error::Host(CallRefused::ClaimHeld.into());
         for _ in 0..RECLAIM_TRIES {
             let tried = match carried.hold {
-                Hosting::Served { paused, mode } => (self.claim(root, paused, Some(mode), None))
-                    .map(|claimed| claimed.map(|(held, _)| held)),
+                Hosting::Served { paused, mode } => {
+                    let ask = StartAsk {
+                        mode: Some(mode),
+                        deliverables: None,
+                    };
+                    self.claim(root, paused, ask, None)
+                }
+                .map(|claimed| claimed.map(|(held, _)| held)),
                 Hosting::Joined => self.join(root),
             };
             match tried {
@@ -1068,7 +1081,13 @@ impl Server {
         };
         let mut served = |role: Role, call: Served, job: Option<&JobRef>| match call {
             Served::Jobs(_) => self.jobs(role),
-            Served::Start(start) => self.start(job, start.mode, role),
+            Served::Start(start) => {
+                let ask = StartAsk {
+                    mode: start.mode,
+                    deliverables: start.deliverables,
+                };
+                self.start(job, ask, role)
+            }
         };
         Ok(tools::dispatch(called, roles, &mut host, &mut served).outcome(called, role))
     }
@@ -1289,8 +1308,18 @@ impl Server {
         Outcome::said(told, role)
     }
 
-    fn start(&self, job: Option<&JobRef>, asked_mode: Option<HostMode>, role: Role) -> Outcome {
+    fn start(&self, job: Option<&JobRef>, ask: StartAsk, role: Role) -> Outcome {
         let _starting = self.starting.lock().unwrap_or_else(PoisonError::into_inner);
+        let given = match job {
+            Some(JobRef::Path(path)) => Some(self.session.cwd.join(path)),
+            Some(JobRef::Hash(_)) => None,
+            None => Some(self.session.cwd.clone()),
+        };
+        if let Some(dir) = given.and_then(|dir| Disk::resolved(&dir).ok().flatten())
+            && let Err(err) = OnDisk.no_project_below(&dir)
+        {
+            return Outcome::refused(&err, role);
+        }
         let named = job.map(|job| self.resolve(&self.held_roots(), job));
         let root = match named {
             Some(Ok(root)) => root,
@@ -1324,14 +1353,14 @@ impl Server {
             }
             self.state().held.retain(|held| held.root != root);
         }
-        let outcome = if let Some(mode) = asked_mode {
-            match self.claim(&root, false, Some(mode), Some(mode)) {
+        let outcome = if let Some(mode) = ask.mode {
+            match self.claim(&root, false, ask, Some(mode)) {
                 Ok(Some((held, told))) => return self.hold_and_tell(held, &told, role),
                 Ok(None) => Outcome::refused(&ServerTold::StartBusy, role),
                 Err(err) => Outcome::broke(&err, role),
             }
         } else {
-            match self.start_default(&root, role) {
+            match self.start_default(&root, ask.deliverables, role) {
                 Ok((held, told)) => return self.hold_and_tell(held, &told, role),
                 Err(outcome) => outcome,
             }
@@ -1342,7 +1371,12 @@ impl Server {
 
     /// Starts or joins `root` when the caller omitted `mode`: joins an already-running host, else
     /// delegates to a configured external orchestrator, else claims the host locally in default mode.
-    fn start_default(&self, root: &Resolved, role: Role) -> Result<(Hosted, ServerTold), Outcome> {
+    fn start_default(
+        &self,
+        root: &Resolved,
+        deliverables: Option<Active>,
+        role: Role,
+    ) -> Result<(Hosted, ServerTold), Outcome> {
         match OnDisk.standing(root, self.session.caller.clone()) {
             JobStanding::Served(client) => {
                 if let Err(err) = self.user.note(root) {
@@ -1353,6 +1387,8 @@ impl Server {
                     job: JobHash::of(root),
                     root: root.to_path_buf(),
                     asked_mismatch: None,
+                    other_deliverables: held.works_on_other(deliverables.as_ref()),
+                    deliverables: held.deliverables.clone(),
                 };
                 return Ok((held, told));
             }
@@ -1361,18 +1397,27 @@ impl Server {
             JobStanding::Idle | JobStanding::Parked => {}
         }
         match self.user.orchestrator(root) {
-            Ok(Some(command)) => {
+            Ok(Some(mut command)) => {
+                if let Some(active) = &deliverables {
+                    let words: Vec<&str> = active.words().collect();
+                    command.arg("--deliverables").arg(words.join(","));
+                }
                 let held = self.launch_orchestrator(root, command, role)?;
                 let told = ServerTold::Orchestrated {
                     job: JobHash::of(root),
                     root: root.to_path_buf(),
+                    deliverables: held.deliverables.clone(),
                 };
                 return Ok((held, told));
             }
             Ok(None) => {}
             Err(err) => return Err(Outcome::refused(&err, role)),
         }
-        match self.claim(root, false, Some(HostMode::default()), None) {
+        let ask = StartAsk {
+            mode: Some(HostMode::default()),
+            deliverables,
+        };
+        match self.claim(root, false, ask, None) {
             Ok(Some(started)) => Ok(started),
             Ok(None) => Err(Outcome::refused(&ServerTold::StartBusy, role)),
             Err(err) => Err(Outcome::broke(&err, role)),
@@ -1446,20 +1491,22 @@ impl Server {
         }
     }
 
-    /// Serves the host of `root` in `mode`, or as the job last ran with none, or joins the one another session serves, and says which. None when the claim is held but no host answers.
+    /// Serves the host of `root` as `ask` says, each part it leaves out as the job last had it, or joins the one another session serves, and says which. None when the claim is held but no host answers.
     fn claim(
         &self,
         root: &Resolved,
         paused: bool,
-        mode: Option<HostMode>,
+        ask: StartAsk,
         asked: Option<HostMode>,
     ) -> Result<Option<(Hosted, ServerTold)>, Error> {
-        let served = OnDisk.serve(root, self.host.as_ref(), mode, paused)?;
+        let named = ask.deliverables.clone();
+        let served = OnDisk.serve(root, self.host.as_ref(), ask, paused)?;
         self.user.note(root)?;
         if let Some(started) = served {
             let StartedHost {
                 service,
                 mode,
+                deliverables,
                 socket,
                 after,
             } = started;
@@ -1468,11 +1515,13 @@ impl Server {
                 after,
                 service: Connection::Local(service, self.session.caller.clone()),
                 holding: Holding::Served(ServedHost { socket, mode }),
+                deliverables: deliverables.clone(),
             };
             let told = ServerTold::Started {
                 job: JobHash::of(root),
                 root: root.to_path_buf(),
                 mode,
+                deliverables,
             };
             return Ok(Some((held, told)));
         }
@@ -1486,6 +1535,8 @@ impl Server {
             job: JobHash::of(root),
             root: root.to_path_buf(),
             asked_mismatch,
+            other_deliverables: held.works_on_other(named.as_ref()),
+            deliverables: held.deliverables.clone(),
         };
         Ok(Some((held, told)))
     }
@@ -1511,7 +1562,7 @@ impl Server {
             JobStanding::Unreached(err) => return Err(Outcome::refused(&err, role)),
             JobStanding::Parked => {
                 // A paused host wakes no parked worker, so finish retires them as they are.
-                let claimed = (self.claim(&root, true, None, None))
+                let claimed = (self.claim(&root, true, StartAsk::default(), None))
                     .map_err(|err| Outcome::broke(&err, role))?;
                 let Some((held, _)) = claimed else {
                     return Err(refused(&ServerTold::FinishBusy));
@@ -1552,16 +1603,19 @@ impl Server {
 /// The host of `root` another session serves, joined through `client`, from its newest event.
 fn joined(root: &Resolved, client: HostClient) -> Hosted {
     let service = Connection::Socket(client);
-    let mode = calls::Status {}
+    let (mode, deliverables) = calls::Status {}
         .on(&service)
         .answered()
-        .map_or(HostMode::Background, |status| status.mode);
+        .map_or((HostMode::Background, None), |status| {
+            (status.mode, status.deliverables)
+        });
     let after = newest(&service);
     Hosted {
         root: root.clone(),
         after,
         service,
         holding: Holding::Joined { mode },
+        deliverables,
     }
 }
 

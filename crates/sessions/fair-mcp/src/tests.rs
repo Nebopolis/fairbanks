@@ -18,8 +18,9 @@ use fair_protocol::calls::{self, Connection, HostCall as _};
 use fair_protocol::events::{Event, Fact, FeedItem, Question, Told};
 use fair_protocol::prelude::{Said, TileKey};
 use fair_protocol::{
-    Caller, EventId, FakeService, HostLock, HostMode, Hostless, HostlessTurn, Hosts, JobSession,
-    JobStanding, OnDisk, Returns, Role, Service, SessionKind, StartedHost, UserDir,
+    Active, Caller, EventId, FakeService, HostLock, HostMode, Hostless, HostlessTurn, Hosts,
+    JobSession, JobStanding, OnDisk, Returns, Role, Service, SessionKind, StartAsk, StartedHost,
+    UserDir,
 };
 use serde::Deserialize;
 
@@ -85,6 +86,8 @@ impl TempDir {
 struct Side {
     hosts: Mutex<BTreeMap<PathBuf, Arc<FakeService>>>,
     starts: Mutex<Vec<(Option<HostMode>, bool)>>,
+    /// The deliverables each start asked for.
+    asked_for: Mutex<Vec<Option<Active>>>,
     /// How many ends of a session that served hosts it heard.
     ended: AtomicUsize,
     /// Whether a start of a host fails.
@@ -107,16 +110,19 @@ impl Hosts for Side {
     fn start(
         &self,
         lock: HostLock,
-        mode: Option<HostMode>,
+        ask: StartAsk,
         paused: bool,
     ) -> Result<StartedHost, fair_protocol::Error> {
+        let StartAsk { mode, deliverables } = ask;
         if self.refuses.load(Ordering::SeqCst) {
             return Err(fair_protocol::CallRefused::ClaimHeld.into());
         }
         self.starts.lock().unwrap().push((mode, paused));
+        self.asked_for.lock().unwrap().push(deliverables.clone());
         let fake = self.host(lock.claim().root());
         let mode = mode.unwrap_or_default();
         fake.set_mode(mode);
+        fake.set_deliverables(deliverables.clone());
         let service: Arc<dyn Service> = fake.clone();
         let socket = lock.serve(Arc::clone(&service));
         let local = Connection::Local(Arc::clone(&service), Caller::default());
@@ -130,6 +136,7 @@ impl Hosts for Side {
         Ok(StartedHost {
             service,
             mode,
+            deliverables,
             socket,
             after,
         })

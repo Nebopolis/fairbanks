@@ -7,20 +7,24 @@ use std::sync::Arc;
 
 use fair_agent::SessionId;
 
-use crate::{Error, EventId, HostLock, HostMode, HostSocket, Service};
+use crate::{Active, Error, EventId, HostLock, HostMode, HostSocket, Service};
+
+/// What a start asks of a host, each as the job last had it where none.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StartAsk {
+    /// How it runs its tasks.
+    pub mode: Option<HostMode>,
+    /// The deliverables it works on, all for a job that never ran.
+    pub deliverables: Option<Active>,
+}
 
 /// Starting a job's host in this process.
 pub trait Hosts: Send + Sync {
-    /// Starts the host of the checkout whose claim `lock` holds, in `mode`, or with none in the mode the job last ran in, paused when `paused`. It serves the host on the lock's socket and reads the newest event the host holds, and only then lets it cut its first change, so a feed that starts after that event misses none of the cut's. On an error the lock drops, which gives up its claim.
+    /// Starts the host of the checkout whose claim `lock` holds, as `ask` says, each part it leaves out as the job last had it, paused when `paused`. It serves the host on the lock's socket and reads the newest event the host holds, and only then lets it cut its first change, so a feed that starts after that event misses none of the cut's. On an error the lock drops, which gives up its claim.
     ///
     /// # Errors
-    /// When the checkout is no job a host can run, the job ran in the other mode, or a setting is not valid.
-    fn start(
-        &self,
-        lock: HostLock,
-        mode: Option<HostMode>,
-        paused: bool,
-    ) -> Result<StartedHost, Error>;
+    /// When the checkout is no job a host can run, the job ran in the other mode or on other deliverables, a word names no deliverable, or a setting is not valid.
+    fn start(&self, lock: HostLock, ask: StartAsk, paused: bool) -> Result<StartedHost, Error>;
 
     /// Runs `call` on the design of the project that holds `dir` below `root`, the top of its checkout, which the host of that checkout does not read; `None` where `dir` lies in no project below the top.
     ///
@@ -40,6 +44,8 @@ pub struct StartedHost {
     pub service: Arc<dyn Service>,
     /// The mode it runs in.
     pub mode: HostMode,
+    /// The deliverables it works on, all where none.
+    pub deliverables: Option<Active>,
     /// The socket that serves it, which gives up the claim when it drops.
     pub socket: HostSocket,
     /// The newest event the host held before its first cut, none when it held none.

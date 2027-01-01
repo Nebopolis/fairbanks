@@ -21,6 +21,9 @@ pub struct HostStatus {
     /// How this host runs its tasks.
     #[serde(default)]
     pub mode: HostMode,
+    /// The deliverables it works on, absent where it works on all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deliverables: Option<crate::Active>,
     /// The engine's part: where the job stands, the change, the open decisions, the stale outputs and the commits the edit took.
     pub slot: fair_carry::SlotStatus,
     /// The question someone chose to wait on, which holds the job ahead of where the engine says it stands.

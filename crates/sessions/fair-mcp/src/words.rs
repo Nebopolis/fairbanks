@@ -21,7 +21,9 @@ use fair_protocol::views::{
     BoundReply, Brief, CheckReply, Finished, JobsInReach, NextStep, Ran, ReviewBrief, StepReply,
     TaskBrief,
 };
-use fair_protocol::{Error, EventId, Home, HostMode, HostedModes, Returns, Role, SeatAnswer};
+use fair_protocol::{
+    Active, Error, EventId, Home, HostMode, HostedModes, Returns, Role, SeatAnswer,
+};
 
 use crate::tools::JobRef;
 
@@ -1117,6 +1119,8 @@ pub(crate) enum ServerTold {
         root: PathBuf,
         /// The mode the host runs in.
         mode: HostMode,
+        /// The deliverables it works on, all where none.
+        deliverables: Option<Active>,
     },
     /// The configured orchestrator started the host of the job at the checkout, and this session joined it as a client.
     Orchestrated {
@@ -1124,6 +1128,8 @@ pub(crate) enum ServerTold {
         job: JobHash,
         /// Its checkout.
         root: PathBuf,
+        /// The deliverables it works on, all where none.
+        deliverables: Option<Active>,
     },
     /// The configured external orchestrator exited unsuccessfully or timed out.
     OrchestratorRan(Box<fair_os::End>),
@@ -1137,6 +1143,10 @@ pub(crate) enum ServerTold {
         root: PathBuf,
         /// The requested mode that did not match the running host (or `in_session`/`external`, which only the serving session can drive).
         asked_mismatch: Option<HostMode>,
+        /// Whether the call named deliverables other than the host's.
+        other_deliverables: bool,
+        /// The deliverables it works on, all where none.
+        deliverables: Option<Active>,
     },
     /// Another session starts or stops the host, which did not answer, so a start goes again.
     StartBusy,
@@ -1196,12 +1206,23 @@ impl Renders for ServerTold {
                 into,
                 "The host of job {job} is already started in this session."
             ),
-            ServerTold::Started { job, root, mode } => push_started(*job, root, *mode, into),
-            ServerTold::Orchestrated { job, root } => write!(
+            ServerTold::Started {
+                job,
+                root,
+                mode,
+                deliverables,
+            } => push_started(*job, root, *mode, into)
+                .and_then(|()| push_limited(deliverables.as_ref(), into)),
+            ServerTold::Orchestrated {
+                job,
+                root,
+                deliverables,
+            } => write!(
                 into,
                 "Started the host of job {job} at {} through the configured orchestrator. This session joined it as a client.",
                 root.display()
-            ),
+            )
+            .and_then(|()| push_limited(deliverables.as_ref(), into)),
             ServerTold::OrchestratorRan(end) => push_orchestrator_ran(end, into),
             ServerTold::OrchestratorUnanswered => write!(
                 into,
@@ -1211,6 +1232,8 @@ impl Renders for ServerTold {
                 job,
                 root,
                 asked_mismatch,
+                other_deliverables,
+                deliverables,
             } => {
                 let how = if asked_mismatch.is_some() {
                     " The host runs its tasks as that session started it, whatever mode this call asks."
@@ -1222,6 +1245,16 @@ impl Renders for ServerTold {
                     "Another session already serves the host of job {job} at {}. This session joined it as a client.{how}",
                     root.display()
                 )
+                .and_then(|()| {
+                    if !*other_deliverables {
+                        return push_limited(deliverables.as_ref(), into);
+                    }
+                    let works = Active::said(deliverables.as_ref());
+                    write!(
+                        into,
+                        " The host works on {works}, whatever deliverables this call names."
+                    )
+                })
             }
             ServerTold::StartBusy => write!(
                 into,
@@ -1264,6 +1297,13 @@ fn push_orchestrator_ran(end: &fair_os::End, into: &mut String) -> std::fmt::Res
             end.by()
         )
     }
+}
+
+/// Names into `into` the deliverables a host works on, where it works on some alone.
+fn push_limited(active: Option<&Active>, into: &mut String) -> std::fmt::Result {
+    active.map_or(Ok(()), |active| {
+        write!(into, " It works on the deliverables {active} alone.")
+    })
 }
 
 /// Renders [`ServerTold::Started`] into `into`.
