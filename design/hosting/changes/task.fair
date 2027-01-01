@@ -36,7 +36,6 @@ pub enum StuckOn = broke | judged | repeats | failed | ended | unlaunched | unsu
 
 record TaskRun {
   state: TaskState,
-  input: ReadCommit,
   seat: SeatId?,
   kept: bool,
   left: bool,

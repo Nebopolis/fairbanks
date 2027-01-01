@@ -187,9 +187,6 @@ machine starting over Starting.state on StartEvent initial opened terminal taken
     | @started ∈ Started → started.first_tip = none
     | _ → true
   )
-  rule r_a_start_may_be_refused may when Writer.start then (
-    answer := refused { error = ProjectError { why = ProjectFailed.language } }
-  )
   rule r_a_tooled_start_takes_what_it_prepared must when Writer.start then (
     match answer
     | @started ∈ Started when started.repository.layout is tooled → send(StartEvent.take)
