@@ -47,20 +47,23 @@ fn fits_a_socket(asked: path?) → bool = (
 )
 
 effect note_end writes serve_run.ended
-  rule the_end_is_kept must then serve_run.ended'
+  rule the_end_is_kept must then serve_run.ended' := true
 effect note_loss writes serve_run.lost
-  rule the_loss_is_kept must then serve_run.lost'
+  rule the_loss_is_kept must then serve_run.lost' := true
 effect start_host writes serve_run.bound_at, serve_run.mode, serve_run.starts_paused
   rule binds_the_socket_asked must then (
-    serve_run.bound_at' ≠ none
-    ∧ (fits_a_socket(serve_run.asked) ⇒ serve_run.bound_at' = serve_run.asked)
-    ∧ serve_run.mode' = HostMode.external
-    ∧ serve_run.starts_paused' = serve_run.asked_paused
+    (
+      match fits_a_socket(serve_run.asked)
+      | true → serve_run.bound_at' := serve_run.asked
+      | false → serve_run.bound_at' :∈ path
+    )
+    ∧ serve_run.mode' := HostMode.external
+    ∧ serve_run.starts_paused' := serve_run.asked_paused
   )
 effect stop_host writes serve_run.bound_at
-  rule leaves_no_socket must then serve_run.bound_at' = none
+  rule leaves_no_socket must then serve_run.bound_at' := none
 effect print_socket writes serve_run.printed
-  rule prints_the_bound_path must then serve_run.printed' = serve_run.bound_at
+  rule prints_the_bound_path must then serve_run.printed' := serve_run.bound_at
 
 machine run_serve over serve_run.state on ServeEvent initial starting terminal finished, failed otherwise stay
   starting on host_started → ServeState.bound do start_host
