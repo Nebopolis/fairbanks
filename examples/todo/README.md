@@ -57,7 +57,7 @@ Open Claude Code in `/tmp/fairbanks-todo-carry` and run:
 /fairbanks:work-subagents
 ```
 
-The skill starts the host in `mode: "external"` and launches the background `fair-driver` subagent. On this first run, the host carries the design through `module_map`, `skeleton`, `bodies`, `comments`, and `verify`, runs `stubs` and `test`, and commits the generated Rust implementation, tests, and ties onto `carry-todo`. Answer any open events if `fair-driver` returns `STATUS: OPEN_EVENTS`, and wait until it reports `STATUS: SETTLED`.
+The skill starts the host in `mode: "external"` and launches the background `fair-driver` subagent. On this first run, the host carries the design through `module_map`, `skeleton`, `bodies`, `comments`, and `verify`, runs `stubs` and `test`, and commits the generated Rust implementation, tests, and ties onto `carry-todo`. The session settles the open events that `fair-driver` returns. Wait until it reports that the job has settled.
 
 ### 4. Make a design change and carry it
 

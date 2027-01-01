@@ -197,18 +197,18 @@ This command starts the host in `external` mode, in which the driver hands out t
 
 ## Watch the job settle
 
-A job has **settled** when all its work has landed. You need not watch it. The driver returns to your session when the job settles or needs you, with one of these statuses:
+A job has **settled** when all its work has landed. You need not watch it. The driver returns to your session when the job settles or needs a decision, with one of these statuses:
 
-| Status | What you do |
+| Status | What happens |
 |---|---|
-| `SETTLED` | Read what landed. Claude Code names it in one line, with any failed check and the number of open findings. A **finding** is a problem that a worker or a check reports. |
-| `OPEN_EVENTS` | Type your answer, or the option you choose, as a reply in the session. The job then goes on. |
-| `WAITING` | Clear the reason it gives. The job may be paused, for example, or your worktree may be on another branch. |
-| `FALLBACK_MAIN_DISPATCH` | Nothing. The driver cannot start subagents, so your session hands out the work itself. |
+| `SETTLED` | Claude Code names what landed, with any failed check and the number of open findings. A **finding** is a problem that a worker or a check reports. |
+| `OPEN_EVENTS` | Claude Code answers the question, or picks an option and gives its reason. The job then goes on. Tell it when you want another answer, or when you want to decide such things yourself. |
+| `WAITING` | Claude Code clears the reason, or names it when only you can. The job may be paused, for example, or your worktree may be on another branch. |
+| `FALLBACK_MAIN_DISPATCH` | The driver cannot start subagents, so your session hands out the work itself. |
 
-A project as small as this one can settle without a question. In a larger job you may have to decide one of these:
+A project as small as this one can settle without a question. In a larger job one of these may come up:
 
-| Decision | What happened | Your choices |
+| Decision | What happened | The choices |
 |---|---|---|
 | `conflict` | Finished work meets your own edit of the same files. | Build it again on top of your edit, or set it aside. The host plans work that is set aside again. |
 | `stuck` | A task cannot finish. | Try again and keep the worker's edits, start over without them, or drop the whole change. You may also be offered to land the finished part, or to reverse your edit. |

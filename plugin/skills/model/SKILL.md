@@ -149,7 +149,7 @@ The model you settle the change with is seldom the one you had questioned first.
 
 ## Have a host question it and build on it
 
-A fairbanks host has workers of its own question a design, change it for what they find, and question it again. Any agent can start one. Use it when the person asks for it, for a design that is the result itself, such as that of something not built yet, or where you have no `fairbanks:questioner`. The workers do not know what you think. They see the design, what you say it is for, and the files beside it.
+A fairbanks host has workers of its own question a design, change it for what they find, and question it again. Any agent can start one, and the agent that starts it takes it to its end: nobody has to be asked first or be there. Use it for a design that is the result itself, such as that of something not built yet, where you have no `fairbanks:questioner`, or when somebody asks for it. The workers do not know what you think. They see the design, what you say it is for, and the files beside it.
 
 1. **Give it a repository.** A host works on commits, so the folder is a git repository, on a branch that is not its default one:
 
@@ -177,8 +177,8 @@ A fairbanks host has workers of its own question a design, change it for what th
    - `critique`: two workers question the design and change nothing. What they find stays open.
    - `build_on`: a worker changes the design for what is open, and new workers question what came of it. It ends when they find nothing, or after two changes.
 6. **See what came of it.** A round takes some minutes, so do something else in between. `status` says where the host stands: nothing runs any more when it is `settled` or `owing`. Each round is a commit, and `show` with the id `rows` gives what is open. Read each change as you would read a colleague's. Where it is wrong, correct the design and commit: the host goes on from your commit.
-7. **Put the choices to the person.** A finding of kind `major` is a choice that the workers left to them. Ask, write the answer into the design where the hole `?` is, and commit. The host then offers to close the finding, with `decide`. Ask for `build_on` again when the answer changes much.
-8. **End it** with `finish`. The commits stay on the branch.
+7. **Settle the choices it leaves.** A finding of kind `major` is a choice that the workers left to you, and a question of the host is for you too, with `answer`. Take the answer from what you were asked to do, the sources and what the one who was let down counts on. When two answers fit equally well, take the one that is easiest to change later. Write it into the design where the hole `?` is, and commit. The host then offers to close the finding, with `decide`, which takes your reason. Ask for `build_on` again when the answer changes much. Leave a choice open only when a person kept it for themselves, or when it cannot be undone once it is built.
+8. **End it** with `finish`. The commits stay on the branch. Say in your report what you chose and why, so that somebody who sees it differently can say so.
 
 A design in a repository that has code is questioned in the same way: put the `via deliver.design` line in the folder of the design that it is for. It may cover a folder that a `deliver.code` names too. What `build_on` changes there is carried to the code after it lands, so use a worktree on a branch of its own.
 

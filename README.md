@@ -183,7 +183,7 @@ With Claude Code, a job goes like this:
 3. Run `fairbanks check design` until it passes.
 4. Commit the design. Then make a feature branch in a git worktree of its own, for example with `git worktree add --no-track -b my-feature ../my-feature main`. The job commits its results there. Commit later changes of the design there too.
 5. Open Claude Code in the worktree and run `/fairbanks:work-subagents`. This starts the job.
-6. Wait until the job settles, which means that nothing is left to write. It asks you when it needs a decision.
+6. Wait until the job settles, which means that nothing is left to write. Claude Code settles the decisions that come up, and tells you what it chose.
 7. Merge the branch, and ask Claude Code to finish the job.
 
 While a job runs, two commands tell you about it from the shell. `fairbanks attention` lists what waits on you, and `fairbanks why src/lib.rs:1` says which change a line comes from. [Commands at a glance](docs/usage.md#commands-at-a-glance) has the others.
