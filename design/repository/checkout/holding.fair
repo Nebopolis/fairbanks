@@ -1,13 +1,16 @@
 # fair
 use std.lock
 use std.observed { observed, outside }
+use std.process
 use std.store
 use language.base { Resolved }
 use foundation.os { Pid }
 
+via process.runs
+
 section files_of_a_claim
 
-store.dir runtime_dir { path = ".fairbanks" }
+pub store.dir runtime_dir { path = ".fairbanks" }
 store.file claim_file {
   path = "claim",
   under = runtime_dir,
@@ -37,23 +40,13 @@ component any_process
   via outside
 
 enum ClaimEvent =
-  | take {
-    root: Resolved via key,
-    taker: Pid,
-    written: bool via observed { by = filesystem },
-    cleared: bool via observed { by = filesystem }
-  } via observed { of = any_process }
-  | mark {
-    root: Resolved via key,
-    who: Pid,
-    restarting: bool,
-    written: bool via observed { by = filesystem }
-  } via observed { of = any_process }
-  | release {
-    root: Resolved via key,
-    who: Pid,
-    cleared: bool via observed { by = filesystem }
-  } via observed { of = any_process }
+  | take { root: Resolved via key, taker: Pid, written: bool, cleared: bool } via observed {
+    of = any_process
+  }
+  | mark { root: Resolved via key, who: Pid, restarting: bool, written: bool } via observed {
+    of = any_process
+  }
+  | release { root: Resolved via key, who: Pid, cleared: bool } via observed { of = any_process }
   | holder_execs { root: Resolved via key } via observed { of = lock.kernel }
   | holder_dies { root: Resolved via key, writing: bool } via observed { of = lock.kernel }
   | files_removed { root: Resolved via key } via observed { by = filesystem }
@@ -68,7 +61,7 @@ record ClaimFile {
 }
 var claims: list[ClaimFile]
 
-machine claim_lifecycle over ClaimFile.phase on ClaimEvent initial unclaimed for c ∈ claims
+machine claim_lifecycle over ClaimFile.phase on ClaimEvent initial stale for c ∈ claims
   open on take { @taker, @written, @cleared }
     | written → held do take_lock(c, taker), write_ignore(c), write_mark(c, false)
     | cleared → unclaimed do try_ignore(c), clear_record(c)
@@ -94,20 +87,22 @@ machine claim_lifecycle over ClaimFile.phase on ClaimEvent initial unclaimed for
 effect take_lock(c: ClaimFile, taker: Pid) writes c.file_lock.state, c.holder do lock.acquire(
   c.file_lock
 )
-  rule take_lock_names_its_holder must then c.holder' = taker
+  rule take_lock_names_its_holder must then c.holder' := taker
 effect unlock(c: ClaimFile) writes c.file_lock.state do lock.release(c.file_lock)
 effect write_ignore(c: ClaimFile) writes c.ignore
   rule an_ignore_file_that_is_there_is_kept must then (
-    c.ignore' = (match c.ignore | none → ignore_all | @kept → kept)
+    c.ignore' := (match c.ignore | none → ignore_all | @kept → kept)
   )
 effect try_ignore(c: ClaimFile) writes c.ignore
   rule an_ignore_file_is_written_whole_or_not_at_all must then (
     c.ignore' = c.ignore ∨ (c.ignore = none ∧ c.ignore' = ignore_all)
   )
+  rule an_ignore_file_may_stay_as_it_was may then c.ignore' := c.ignore
 effect write_mark(c: ClaimFile, restarting: bool) writes c.stored
-  rule write_mark_says_restart must then c.stored' = Claimed { process = c.holder, restarting }
+  rule write_mark_says_restart must then c.stored' := Claimed { process = c.holder, restarting }
 effect cut_mark(c: ClaimFile) writes c.stored
   rule a_mark_cut_short_leaves_the_old_record_or_none must then c.stored' ∈ { c.stored, none }
+  rule a_mark_cut_short_may_leave_the_old_record may then c.stored' := c.stored
 effect stop_in_a_mark(c: ClaimFile) writes c.stored
   rule a_process_stopped_in_a_mark_leaves_the_old_record_its_own_or_none must then (
     c.stored'
@@ -118,10 +113,11 @@ effect stop_in_a_mark(c: ClaimFile) writes c.stored
       Claimed { process = c.holder, restarting = false }
     }
   )
+  rule a_process_stopped_in_a_mark_may_leave_the_old_record may then c.stored' := c.stored
 effect clear_record(c: ClaimFile) writes c.stored
-  rule clear_record_empties must then c.stored' = none
+  rule clear_record_empties must then c.stored' := none
 effect forget_files(c: ClaimFile) writes c.stored, c.ignore
-  rule removed_files_hold_nothing must then c.stored' = none ∧ c.ignore' = none
+  rule removed_files_hold_nothing must then c.stored' := none ∧ c.ignore' := none
 
 section what_one_step_leaves
 

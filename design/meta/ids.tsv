@@ -121,6 +121,7 @@
 09cerqnt	record	hosting/changes/tasks		ConsolidatorCluster	5e6ceb2d
 09e5ztbj	rule	hosting/host	4hs2qckz	r_a_pause_starts_no_reading_and_keeps_a_held_task	e8c438a9
 09f4jm4z	effect	hosting/changes		leave_with	ae07cc29
+09gxbgnh	rule	repository/checkout	bebnx4wm	a_process_stopped_in_a_mark_may_leave_the_old_record	a5113826
 09h609f9	rule	hosting/layers	gnq3q3vj	place_pages_changes_its_page_alone	d181883f
 09hfbttz	rule	hosting/project/checks		r_a_check_that_passed_stands_while_no_program_reads_a_change	15c31741
 09rhsv4z	record	repository/project		CallerLines	bb4fe817
@@ -218,7 +219,7 @@
 0g7janc8	provision	repository/lift	5v4k7zx0		1ef73a03
 0gm25ned	record	hosting/host		ReviewAsk	865ac58b
 0gpd2fya	fn	hosting/changes/tasks		waiting_on_all	30d612f7
-0gpedkwq	rule	repository/checkout	qeqxmc12	write_mark_says_restart	bdd68751
+0gpedkwq	rule	repository/checkout	qeqxmc12	write_mark_says_restart	bb6d8a19
 0gpm00a0	section	facts		bodies	a2facb69
 0gyr3vc6	section	hosting/layers/code		code_target_kinds	a2facb69
 0h0njxdt	section	repository/project		what_a_person_must_act_on	a2facb69
@@ -978,7 +979,7 @@
 2ec7tmr5	enum	language/code		CommentScope	91373d29
 2ec8awty	effect	hosting/changes		count_session	7278ecd3
 2efnbbm7	enum	repository/checkout		Cause	92ccccf1
-2er80w38	enum	repository/checkout		ClaimEvent	2780e4b2
+2er80w38	enum	repository/checkout		ClaimEvent	229b4726
 2err5cgz	case	repository/git	zw47wtt0		da7dfba8
 2esbyr0t	effect	surface		drop_host	32309d9b
 2estgrpm	op	hosting/changes/tasks	5p69yd05	name	117026a1
@@ -2147,6 +2148,7 @@
 5fvc9hem	case	repository/git	fk8tkbw9		bcfaac41
 5fyg4djk	rule	hosting/layers/code		r_a_crate_a_person_ties_keeps_its_design	e4ad7fab
 5fzjwntc	rule	hosting/layers/verify/accepted		too_few_patches_accept_nothing	615e9068
+5fzsx06w	via	repository/checkout			6928e660
 5g6yrd6p	case	hosting/layers/propagate	dapr2w0p		7e3d781f
 5g71t8dy	enum	hosting/layers		AuditPolicy	65cc88ba
 5g8nzsv6	interface	hosting/layers		Layer	e60307b8
@@ -2626,6 +2628,7 @@
 6qkyxv75	fn	hosting/project/checks		built_in_word	615bae85
 6qmp20ex	fn	repository/lift		member_names	1f7d06b7
 6qx58pmy	op	repository/project	wrjcdt4z	code_at	9c910b0d
+6qxjabtc	rule	repository/checkout	xmvcq1xm	an_ignore_file_may_stay_as_it_was	f9468aa8
 6qz3s71n	op	hosting/changes/tasks	bs873eax	set_slot	83d5d311
 6r12baas	fn	hosting/layers/tiles		along	16b0a125
 6r5zyjp8	fn	hosting/changes/tasks		wait_where_they_can	dfa6c386
@@ -2993,6 +2996,7 @@
 7mzjpnyg	record	hosting/layers/propagate		Inputs	26ae4baa
 7n1jhnc1	fn	hosting/layers		files_unread	b55e0c4d
 7n254e9k	case	hosting/changes	kgj9wkrr		6b8f5d18
+7n28yqgg	rule	repository/checkout	1dqbamwx	a_mark_cut_short_may_leave_the_old_record	a5113826
 7n2ah799	fn	verify/accept		plan_lines	8cbb4cf9
 7n4phvd8	rule	hosting/changes		r_a_calls_runs_go_in_the_order_asked	a3d3d99d
 7n6k1gbd	const	hosting/changes/tasks		tile_docs	c331c767
@@ -3405,7 +3409,7 @@
 8pz1xsmx	fn	hosting/changes		entered	d303f3e5
 8q0nxqg8	rule	repository/project	h5sp2cc9	each_has_its_message	57c10973
 8q2n7fx5	case	verify/accept	jd3qkdx8		45d11817
-8q60nryf	rule	repository/checkout	10k3cjwa	clear_record_empties	1eaed9ca
+8q60nryf	rule	repository/checkout	10k3cjwa	clear_record_empties	0ab79d62
 8q8tbj54	case	hosting/layers/verify/accepted	jj0vjtd9		3dfddba4
 8qb87nff	op	hosting/changes/tasks	b3hbwq3z	add_all_downstream_sibling_wakes	a88b715b
 8qed1495	enum	surface		HookLine	f60c32a4
@@ -4456,7 +4460,7 @@ ba5wvdzf	rule	repository/project	y1z0tm3m	merge_forgets_no_departure	9a643f0e
 bac4stgq	enum	hosting/host		OwnerEvent	03ddaa6f
 bacnzgf2	rule	hosting/layers/verify	9vedd2m9	a_mismatch_at_many_steps_is_one	c836674e
 bad1psn9	fn	service		home_returns	e0f41279
-bad8nnra	rule	repository/checkout	kc6e8aa2	an_ignore_file_that_is_there_is_kept	37e44c53
+bad8nnra	rule	repository/checkout	kc6e8aa2	an_ignore_file_that_is_there_is_kept	ee9d9d65
 badz32nn	const			fair_mcp_lint	b7171589
 bagpqv53	case	repository/lift	gy6zpe8w		80387444
 baj5wgm1	type	repository/project		DesignCommit	7f02338c
@@ -4487,7 +4491,7 @@ bcv0sp95	rule	repository/project	9wnyyzew	r_a_land_that_moved_is_found_again_and
 bcx050ak	case	repository/git	bbnjxwa0		78aef031
 bcxt7r8n	fn	verify/accept		gives_error	e69ac551
 bcyvemky	case	hosting/layers/verify	wtjzts5q		f8e8c557
-bczt6txs	rule	repository/checkout	3eanz0vj	take_lock_names_its_holder	c395cd78
+bczt6txs	rule	repository/checkout	3eanz0vj	take_lock_names_its_holder	7d4cd1f6
 bczzfb8k	rule	hosting/changes		r_a_read_of_a_task_that_moved_is_not_taken	1daa1f25
 bd0xxyt2	rule	hosting/changes	nybq6m3s	r_a_settle_s_review_waits_behind_the_one_before	b31bfa90
 bd35fyzw	rule	hosting/layers/propagate		r_a_folder_names_each_file_in_it_and_no_other	dfd626fc
@@ -7968,7 +7972,7 @@ m7d90dzn	case	repository/project	zkahcavm		17845761
 m7h5c7je	rule	hosting/project/checks		r_a_lockfile_that_is_there_is_never_replaced	4e91e55a
 m7hdb0yh	record	language/code		CodeSignature	a08aa7a9
 m7p216wc	enum	language/code		Receiving	11d81fe2
-m7s2y99m	rule	repository/checkout	yp6z0df2	removed_files_hold_nothing	8f3204d0
+m7s2y99m	rule	repository/checkout	yp6z0df2	removed_files_hold_nothing	13ef9fd0
 m7s8raxz	op	hosting/layers	km0zxre7	kept	adad3064
 m7szaqa8	fn	hosting/layers/docs	84mb4fse	document_finds	ed2879f8
 m7zaf8gv	case	language/code	e2rxjc1r		e0cda160
@@ -8006,7 +8010,7 @@ ma4hvez1	fn	hosting/layers/tiles		names_of	d4093f74
 ma6rnbeg	fn	verify/accept		manifest_of	ec5d5ced
 ma6rxrh2	fn	hosting/project/checks		is_judged_here	93fc571f
 ma7x7c50	fn	hosting/layers/verify/accepted		phase_from_files	d5cebe36
-ma9yjctb	const	repository/checkout		runtime_dir	70986c7f
+ma9yjctb	const	repository/checkout		runtime_dir	5d1006c8
 maapzcf5	record	repository/git		CheckoutFiles	7e12d6b9
 maardah8	rule	hosting/project/checks		r_a_step_is_seen_by_those_who_wait	4dad89d4
 mab9jv2d	case	hosting/changes	s53hsy8b		179fce90
@@ -12003,7 +12007,7 @@ ydfc4gxe	fn	repository/git		land_made	f18bdf60
 ydgcwmvk	case	service	mevqqkm3		34174530
 ydm3286e	op	repository/git	vcs3p0td	numbered	0dfe37ab
 ydmf0p54	fn	hosting/changes/tasks		also	ecc4328a
-ydmygkq4	machine	repository/checkout		claim_lifecycle	47d2a41c
+ydmygkq4	machine	repository/checkout		claim_lifecycle	abbcafc3
 ydsevjkt	rule	repository/git	smvy04x8	hold_a_new_binary_blob_as_binary	b5305517
 ydvtj8k4	effect	surface		keep_for_after	f557b5a5
 ye0g79f5	rule	hosting/changes	3xsn0a22	r_a_pause_holds_work_until_it_is_let_go	a3b72400
