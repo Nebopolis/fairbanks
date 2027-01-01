@@ -13,6 +13,8 @@ mod kept;
 mod lift;
 /// Each command run on the jobs and the plugin.
 mod run;
+/// The scratch spaces: made, listed and promoted from.
+mod scratch;
 /// How far a long command is.
 mod told;
 /// The trials of what a design says by itself.

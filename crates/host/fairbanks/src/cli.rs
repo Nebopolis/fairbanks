@@ -72,6 +72,8 @@ pub(crate) enum Command {
     /// folder that holds no design yet, and it fails when it states nothing
     /// there.
     Lift(LiftArgs),
+    /// Make a design beside your projects that ships nothing.
+    Scratch(ScratchArgs),
     /// Have git merge the tables of a design by row.
     Merge(MergeArgs),
     /// Commit a tooled job's local files on its design branch.
@@ -220,6 +222,41 @@ pub(crate) enum Command {
 pub(crate) struct DesignArgs {
     #[command(subcommand)]
     pub(crate) op: DesignOp,
+}
+
+/// `scratch`: design projects that ship nothing.
+///
+/// A scratch space is a design project in a folder and git repository of its
+/// own. It holds each codebase it reasons over as a submodule at
+/// `code/NAME`, and imports that codebase's design where it has one. None of
+/// its deliverables ships. Something in it reaches a project only by
+/// `promote`.
+#[derive(Args)]
+#[command(subcommand_value_name = "OP")]
+pub(crate) struct ScratchArgs {
+    #[command(subcommand)]
+    pub(crate) op: ScratchOp,
+}
+
+/// An op of `scratch`.
+#[derive(Subcommand)]
+pub(crate) enum ScratchOp {
+    /// Make a scratch space over each CHECKOUT.
+    ///
+    /// Each codebase is held at the commit that landed on its default
+    /// branch, as this machine knows it. It needs no network.
+    New {
+        /// Its name, and its folder's.
+        name: String,
+        /// A folder in a git checkout of each codebase. With none, the checkout around the current directory, where there is one.
+        checkouts: Vec<PathBuf>,
+        /// The question the space is for.
+        #[arg(long, value_name = "TEXT")]
+        about: Option<String>,
+        /// The folder to make it in. Default: `fairbanks/scratch` in your data folder (`XDG_DATA_HOME`, else `~/.local/share`).
+        #[arg(long = "in", value_name = "DIR")]
+        into: Option<PathBuf>,
+    },
 }
 
 /// `merge`: git's merge of the ids, ties and confirmed tables under a design's `meta/`.

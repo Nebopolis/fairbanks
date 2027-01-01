@@ -94,6 +94,8 @@ mod patch;
 mod run;
 /// The repository as gix holds it: this crate's ids, paths, kinds and modes as gix's, a gix failure as a [`GitError`], the one read of a commit's facts, the object directory an opening's reads write to and its move into the store.
 mod store;
+/// A repository that holds others as submodules, made on disk.
+mod submodules;
 /// Trees and commits built, compared and merged.
 mod trees;
 /// A checkout's files walked as gix's directory walk lists them, for one of the reads this crate makes.
@@ -102,6 +104,9 @@ mod walk;
 mod worktrees;
 
 pub use driver::MergeDriver;
+pub use submodules::{
+    Landed, Submodule, add_submodule, commit_everything, start_repository, submodules,
+};
 
 /// The environment variable name a caller stamps on every git run: non-empty ASCII, holding no `=`, NUL, or whitespace.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

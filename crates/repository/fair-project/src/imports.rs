@@ -29,7 +29,7 @@ impl Format for PlainText {
 }
 
 /// Parses the `# fair MAJOR.MINOR` version header on line 1 of `project.fair`, if present.
-fn project_version(text: &str) -> Result<LanguageVersion, String> {
+pub(crate) fn project_version(text: &str) -> Result<LanguageVersion, String> {
     let first = text.lines().next().unwrap_or("").trim();
     let Some(rest) = first.strip_prefix("# fair") else {
         return Err(format!("`{first}` (missing `# fair MAJOR.MINOR`)"));
