@@ -32,6 +32,7 @@ fn snapshot_at(tree: TreeId) → Snapshot = Snapshot { tree, files = files_in(tr
 pub opaque record Snapshot { tree: TreeId, files: map[RepoPath, BlobId] } where (
   files = files_in(tree)
 )
+  via met_by { answer = snapshot_at(empty_tree) }
   pub op with(self, edit: TreeEdit) → Snapshot = snapshot_with(edited(self.files, edit))
     rule with_writes_the_edit_and_nothing_else must then (
       ∀ path ∈ RepoPath

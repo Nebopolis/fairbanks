@@ -1,7 +1,9 @@
 # fair
 use std.git { git, merge_base }
 use std.observed { observed }
+use std.process
 use std.sets
+use std.store
 use language.base { BlobId, CallAgain, RepoPath }
 
 section what_a_finish_does_with_the_design
@@ -285,14 +287,20 @@ enum FinishEvent =
     mains_at_decided: bool via observed { by = filesystem },
     design_was_read: bool via observed { by = filesystem }
   }
+store.file finish_refs {
+  path = ".git/refs/fair/finish",
+  holds = Finishing,
+  format = store.format.text
+}
+
 record Finishing {
   state: FinishState,
-  finish: Finish,
-  in_main: bool,
-  followed: bool,
-  design_ref: bool,
-  job_refs: bool,
-  copies: bool
+  finish: Finish via store.kept { in = finish_refs },
+  in_main: bool via store.kept { in = finish_refs },
+  followed: bool via store.kept { in = finish_refs },
+  design_ref: bool via store.kept { in = finish_refs },
+  job_refs: bool via store.kept { in = finish_refs },
+  copies: bool via store.kept { in = finish_refs }
 } where finish is merge ∨ ¬ in_main
 
 machine finishing_a_job over Finishing.state on FinishEvent initial decided terminal ended
@@ -309,8 +317,8 @@ machine finishing_a_job over Finishing.state on FinishEvent initial decided term
       }
     )
   )
-  rule r_a_merged_design_leaves_its_branch_only_once_the_main_holds_it must when process_event.crashed then design_ref ∧ ¬ design_ref' ∧ finish is merge ⇒ in_main'
-  rule r_a_finish_cut_short_finds_what_it_needs_again must when process_event.crashed then (
+  rule r_a_merged_design_leaves_its_branch_only_once_the_main_holds_it must when process.process_event.crashed then design_ref ∧ ¬ design_ref' ∧ finish is merge ⇒ in_main'
+  rule r_a_finish_cut_short_finds_what_it_needs_again must when process.process_event.crashed then (
     ¬ job_refs' ∧ job_refs ⇒ ¬ design_ref' ∧ followed'
   )
   rule r_a_design_or_a_main_that_moved_on_drops_nothing must when apply {
@@ -330,15 +338,16 @@ fn mains_stand(decided: Finish) → bool ∈ bool
 fn design_stands(decided: Finish) → bool ∈ bool
   via observed { of = git }
 effect move_mains writes in_main
-  rule r_a_merge_moves_the_design_main_once must then in_main' = (finish is merge)
+  rule r_a_merge_moves_the_design_main_once must then in_main' := (finish is merge)
 effect follow_design_main writes followed
-  rule r_each_checkout_that_follows_is_told_of must then followed'
+  rule r_each_checkout_that_follows_is_told_of must then followed' := true
 effect drop_design_ref writes design_ref
-  rule r_the_jobs_design_branch_goes must then ¬ design_ref'
+  rule r_the_jobs_design_branch_goes must then design_ref' := false
 effect drop_job_refs writes job_refs
-  rule r_its_journal_goes must then ¬ job_refs'
+  rule r_its_journal_goes must then job_refs' := false
 effect drop_copies writes copies
   rule r_copies_that_will_not_go_fail_no_finish must then copies' ⇒ copies
+  rule r_copies_may_stay_when_they_cannot_go may then copies' := copies
 
 enum JobRef = journal | design | laid_tree
 pub opaque record JobRefs { refs: set[JobRef] }
