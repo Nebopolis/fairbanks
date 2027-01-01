@@ -14,10 +14,10 @@ pub opaque record Fake { pub kept: Record = Record {}, root: path = "", caller_m
       rule fake_launch_records_a_working_session must then (
         match next_id(kept)
         | @id → (
-          answer = Result.ok { value = id }
+          answer := Result.ok { value = id }
           ∧ (
             kept'
-            = Record { ...asked(kept, Ask.launch, id), launched = put(kept.launched, id, placed) }
+            := Record { ...asked(kept, Ask.launch, id), launched = put(kept.launched, id, placed) }
           )
         )
       )
@@ -30,10 +30,10 @@ pub opaque record Fake { pub kept: Record = Record {}, root: path = "", caller_m
     op model = ModelName { text = name_of(tier) }
     op wake writes kept
       rule fake_wake_resumes_only_an_ended_session must then (
-        answer = known(session, session ∈ sets.keys(kept.states))
+        answer := known(session, session ∈ sets.keys(kept.states))
         ∧ (
           kept'
-          = (
+          := (
             match lookup(kept.states, session)
             | none → kept
             | @state → Record {
@@ -50,26 +50,26 @@ pub opaque record Fake { pub kept: Record = Record {}, root: path = "", caller_m
       via holds_by { rules = { asked.lists_each_session_it_did } }
       rule fake_park_stops_a_session_it_knows must then (
         match lookup(kept.states, session)
-        | none → answer = known(session, false) ∧ kept' = kept
-        | _ → answer = none ∧ kept' = asked(kept, Ask.park, session)
+        | none → answer := known(session, false) ∧ kept' := kept
+        | _ → answer := none ∧ kept' := asked(kept, Ask.park, session)
       )
     op retire writes kept
       via holds_by { rules = { asked.leaves_every_other_session_as_it_was } }
       rule fake_retire_stops_a_session_it_knows must then (
-        answer = none ∧ kept' = asked(kept, Ask.retire, session)
+        answer := none ∧ kept' := asked(kept, Ask.retire, session)
       )
     op remove writes kept
       via holds_by { rules = { asked.leaves_every_other_session_as_it_was } }
       rule fake_remove_drops_the_session must then (
-        answer = none
+        answer := none
         ∧ (
           kept'
-          = Record { ...asked(kept, Ask.remove, session), removed = kept.removed ++ [session] }
+          := Record { ...asked(kept, Ask.remove, session), removed = kept.removed ++ [session] }
         )
       )
     op forget writes kept
       rule fake_forget_records_the_folder must then (
-        answer = none ∧ kept' = Record { ...kept, forgotten = kept.forgotten ++ [dir] }
+        answer := none ∧ kept' := Record { ...kept, forgotten = kept.forgotten ++ [dir] }
       )
     op observe = Result.ok { value = listing_of(this.kept) }
     op usage = lookup(this.kept.usage, session)
@@ -82,7 +82,7 @@ pub opaque record Fake { pub kept: Record = Record {}, root: path = "", caller_m
   pub op set_state(self, session: SessionId, state: SessionState) writes self.kept
     rule a_running_session_has_no_reason_it_ended must then (
       self.kept'
-      = Record {
+      := Record {
         ...self.kept,
         states = put(self.kept.states, session, state),
         why = match state.ended() | true → self.kept.why | false → put(self.kept.why, session, none)
@@ -91,33 +91,35 @@ pub opaque record Fake { pub kept: Record = Record {}, root: path = "", caller_m
   pub op fail(self, session: SessionId, why: RuntimeReason) writes self.kept
     rule a_failed_session_keeps_the_reason_given must then (
       self.kept'
-      = Record {
+      := Record {
         ...self.kept,
         states = put(self.kept.states, session, SessionState.failed),
         why = put(self.kept.why, session, why)
       }
     )
   pub op lose(self, session: SessionId) writes self.kept
-    rule a_lost_session_is_unknown must then self.kept' = asked(self.kept, Ask.remove, session)
+    rule a_lost_session_is_unknown must then self.kept' := asked(self.kept, Ask.remove, session)
   pub op measure_progress(self, quiet: duration) writes self.kept
-    rule a_quiet_limit_is_what_was_set must then self.kept' = Record { ...self.kept, quiet = quiet }
+    rule a_quiet_limit_is_what_was_set must then (
+      self.kept' := Record { ...self.kept, quiet = quiet }
+    )
   pub op bound_context(self, tokens: NonNeg) writes self.kept
     rule a_context_bound_is_what_was_set must then (
-      self.kept' = Record { ...self.kept, fullest = tokens }
+      self.kept' := Record { ...self.kept, fullest = tokens }
     )
   pub op progress(self, session: SessionId) writes self.kept
     rule progress_adds_to_the_output must then (
       match used(self.kept, session)
-      | @u → self.kept' = with_usage(self.kept, session, Usage { ...u, output = u.output + 1 })
+      | @u → self.kept' := with_usage(self.kept, session, Usage { ...u, output = u.output + 1 })
     )
   pub op fill(self, session: SessionId, tokens: NonNeg) writes self.kept
     rule fill_sets_the_context must then (
       self.kept'
-      = with_usage(self.kept, session, Usage { ...used(self.kept, session), context = tokens })
+      := with_usage(self.kept, session, Usage { ...used(self.kept, session), context = tokens })
     )
   pub op limit(self, session: SessionId, limit: Limit?) writes self.kept
     rule a_limit_is_the_latest_turns must then (
-      self.kept' = Record { ...self.kept, limits = put(self.kept.limits, session, limit) }
+      self.kept' := Record { ...self.kept, limits = put(self.kept.limits, session, limit) }
     )
 
 pub record Record {
@@ -275,7 +277,9 @@ pub opaque record FakeSession {
     )
     op answered = Answered { out = shown_answer(reply) }
     op deliver writes delivered
-      rule fake_deliver_records_the_line must then answer = none ∧ delivered' = delivered ++ [line]
+      rule fake_deliver_records_the_line must then (
+        answer := none ∧ delivered' := delivered ++ [line]
+      )
     op hold_feed = none
   pub op new(session: SessionId?, name: SessionName?) → FakeSession = FakeSession {
     given_id = session,
