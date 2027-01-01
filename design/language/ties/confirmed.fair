@@ -53,16 +53,16 @@ pub opaque record ConfirmedTable { rows: Confirmed }
   )
   pub op `record`(self, tied: TiedItem, hash: ShortHash) writes self.rows
     rule r_an_item_is_confirmed_as_it_is_now must then (
-      self.rows' = confirmed_with(self.rows, ConfirmedOf.tied_item { tied }, hash)
+      self.rows' := confirmed_with(self.rows, ConfirmedOf.tied_item { tied }, hash)
     )
   pub op look(self, node: NodeKey, seen: ShortHash) writes self.rows
     rule r_a_node_is_confirmed_as_it_is_now must then (
-      self.rows' = confirmed_with(self.rows, ConfirmedOf.whole_node { node }, seen)
+      self.rows' := confirmed_with(self.rows, ConfirmedOf.whole_node { node }, seen)
     )
   pub op retain_tied(self, ties: TieRows) writes self.rows
     rule r_an_item_that_no_tie_names_is_forgotten must then (
       self.rows'
-      = confirmed_less(
+      := confirmed_less(
         self.rows,
         each subject ∈ sets.keys(self.rows)
         where (
@@ -76,7 +76,7 @@ pub opaque record ConfirmedTable { rows: Confirmed }
   pub op retain_nodes(self, nodes: map[NodeKey, TiedNode]) writes self.rows
     rule r_a_node_that_is_gone_is_forgotten must then (
       self.rows'
-      = confirmed_less(
+      := confirmed_less(
         self.rows,
         each subject ∈ sets.keys(self.rows)
         where subject is whole_node ∧ node_confirmed(subject) ∉ sets.keys(nodes)

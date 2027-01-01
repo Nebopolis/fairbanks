@@ -44,12 +44,13 @@ pub enum Place = file { path: InDeliverable } | heading { text: Cell }
     | _ → none
   )
 
-record TieKey {
+pub opaque record TieKey {
   node: NodeKey?,
   role: TieRole,
   target: (NodeKey, Place?)?,
   item: Cell?
 } where is_a_tie(node, role, target, item)
+  via met_by { answer = TieKey { node = "00000000", role = role_none, target = none, item = none } }
 
 fn is_a_tie(node: NodeKey?, role: TieRole, target: (NodeKey, Place?)?, item: Cell?) → bool = (
   match (role.inner, target)
@@ -79,7 +80,7 @@ fn code_at(key: TieKey) → CodeAt? = (
 )
 
 pub enum Recorder = host | worker
-record Said { by: Recorder, reason: Cell? }
+pub opaque record Said { by: Recorder, reason: Cell? }
 
 pub opaque record Link { kind: TieRole, target: (NodeKey, Place?)?, item: Cell? }
   pub op role(self) → TieRole = self.kind
@@ -186,18 +187,18 @@ pub opaque record Stamp { look: Look[ShortHash, ShortHash] }
   provides Word
     op word = stamp_word(this)
 
-type Rows = map[TieKey, Held[Said, Stamp?]]
+pub type Rows = map[TieKey, Held[Said, Stamp?]]
 
 fn is_stamped(key: TieKey) → bool = key.node ≠ none ∧ key.role ∈ { role_carries, role_tests }
 
 pub type OneForEachLink = set[Tie] where ∀ a, b ∈ self · a.key = b.key ⇒ a = b
 
-fn ties_in(rows: Rows) → set[Tie] = (
+pub fn ties_in(rows: Rows) → set[Tie] = (
   each row ∈ sets.entries(rows) · Tie { key = row.0, said = row.1.tie }
 )
   rule are_one_for_each_link must then result ∈ OneForEachLink
 
-fn rows_of(ties: OneForEachLink, was: Rows) → Rows = map_of(
+pub fn rows_of(ties: OneForEachLink, was: Rows) → Rows = map_of(
   each tie ∈ ties · (tie.key, said_at(tie.key, tie.said, lookup(was, tie.key)))
 )
   rule hold_those_ties must then ties_in(result) = ties

@@ -21,15 +21,17 @@ pub opaque record TiesEditing { revision: TiedParts, now: Rows }
   }
   pub op tie(self, tie: Tie) → Result[Fallen?, Failure] writes self.now
     rule r_a_tie_that_stands_is_put must then (
-      result = tie_stands(self.revision, tie.key) ∧ self.now' = put_if(result, self.now, tie)
+      match tie_stands(self.revision, tie.key)
+      | @stands → result := stands ∧ self.now' := put_if(stands, self.now, tie)
     )
   pub op tie_ahead(self, tie: Tie) → Result[Fallen?, Failure] writes self.now
     rule r_a_tie_ahead_of_its_code_is_put must then (
-      result = stands_ahead(self.revision, tie.key) ∧ self.now' = put_if(result, self.now, tie)
+      match stands_ahead(self.revision, tie.key)
+      | @stands → result := stands ∧ self.now' := put_if(stands, self.now, tie)
     )
   pub op untie(self, tie: Tie) → bool writes self.now
     rule r_the_row_of_the_key_goes must then (
-      result = (tie.key ∈ sets.keys(self.now)) ∧ self.now' = laid(self.now, {}, { tie.key })
+      result := (tie.key ∈ sets.keys(self.now)) ∧ self.now' := laid(self.now, {}, { tie.key })
     )
   pub op move_rows(self, moves: Moves) → Failure? writes self.now
     via cost.uses { n = length(sets.keys(self.now)) + length(moves.moved) }
@@ -45,6 +47,12 @@ pub opaque record TiesEditing { revision: TiedParts, now: Rows }
         ∧ failure ∈ failures_of(self.revision, moves_open(self.now, moves.moved))
       )
     )
+    rule r_move_rows_outcome may then (
+      match sets.one_of(failures_of(self.revision, moves_open(self.now, moves.moved)))
+      | none → result := none ∧ self.now' := rows_moved(self.revision, self.now, moves.moved)
+      | @failure → result := failure ∧ self.now' := self.now
+    )
+      via holds_by { rules = { sets.listed.lists_each_of_them } }
   pub op restamp(self, agreed: map[NodeKey, ShortHash]) → Result[bool, Failure] writes self.now
     via cost.uses { n = length(sets.keys(self.now)) + length(sets.keys(self.revision.nodes)) }
     via cost.budget { all = true }
@@ -59,6 +67,15 @@ pub opaque record TiesEditing { revision: TiedParts, now: Rows }
         ∧ self.now' = rows_stamped(self.revision, self.now, agreed)
       )
     )
+    rule r_restamp_outcome may then (
+      match sets.one_of(failures_of(self.revision, stamped_keys(self.now)))
+      | none → (
+        match rows_stamped(self.revision, self.now, agreed)
+        | @after → result := Result.ok { value = after ≠ self.now } ∧ self.now' := after
+      )
+      | @error → result := Result.err { error } ∧ self.now' := self.now
+    )
+      via holds_by { rules = { sets.listed.lists_each_of_them } }
   pub op restamp_same(
     self,
     was: map[NodeKey, ShortHash],
@@ -67,8 +84,8 @@ pub opaque record TiesEditing { revision: TiedParts, now: Rows }
     via cost.uses { n = length(sets.keys(self.now)) + length(sets.keys(self.revision.nodes)) }
     via cost.budget { all = true }
     rule r_a_look_goes_along_with_its_node must then (
-      result = (self.now' ≠ self.now)
-      ∧ self.now' = stamps_moved_along(self.revision.nodes, was, table_was.entries, self.now)
+      match stamps_moved_along(self.revision.nodes, was, table_was.entries, self.now)
+      | @after → result := (after ≠ self.now) ∧ self.now' := after
     )
   pub op place_pages(
     self,
@@ -77,8 +94,8 @@ pub opaque record TiesEditing { revision: TiedParts, now: Rows }
     headings: list[Cell]?
   ) → bool writes self.now
     rule r_the_rows_of_a_page_are_the_ones_given must then (
-      result = (self.now' ≠ self.now)
-      ∧ self.now' = pages_placed(self.now, page, sets.set_of(pages), headings)
+      match pages_placed(self.now, page, sets.set_of(pages), headings)
+      | @after → result := (after ≠ self.now) ∧ self.now' := after
     )
   pub op table(self) → TiesTable? = (
     match self.now = self.revision.table.entries
