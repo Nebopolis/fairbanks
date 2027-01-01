@@ -315,7 +315,7 @@ struct ReportRead<R> {
     evidence: Option<Cell>,
     /// What is open. For an edit you cannot meet, what you tried and what you left. With closes, why the row no longer holds.
     text: NonBlankWords,
-    /// The key of an open row your brief lists that this task's work makes no longer true. It closes when the change lands.
+    /// The key of an open row your brief lists that this task's work makes no longer true: its place, a space and its cause, such as `^54cz7fgr reported:disagreement`. It closes when the change lands.
     closes: Option<R>,
     /// What sort of finding it is. Required unless you give closes.
     #[serde(default)]
