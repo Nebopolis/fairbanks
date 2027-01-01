@@ -232,6 +232,9 @@ pub(crate) struct TaskRun {
     /// The reports taken or dropped so far, which the next one counts on from.
     #[serde(default)]
     reports_read: u32,
+    /// What was refused of its reports while its result waits to be judged, which sends that result back: its worker had handed it in before it could hear.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    reports_refused: Vec<crate::LayerWords>,
     /// What its worker said it did, once accepted.
     #[serde(default)]
     pub(crate) summary: fair_base::SentWords,
@@ -396,6 +399,7 @@ impl TaskRun {
             checks: Vec::new(),
             reports: Vec::new(),
             reports_read: 0,
+            reports_refused: Vec::new(),
             summary: fair_base::SentWords::default(),
             verify_outcomes: Vec::new(),
             written: Vec::new(),
@@ -483,6 +487,14 @@ impl TaskRun {
         self.reports.first()
     }
 
+    /// Whether its first report can be read now: one that names a place waits for the result of a worker who writes the design, since it speaks of the design as that result leaves it.
+    fn reads_report(&self) -> bool {
+        let speaks_of_result = self.design_work().is_some_and(DesignWork::writes);
+        self.report().is_some_and(|report| {
+            self.handed.is_some() || !speaks_of_result || !matches!(report, Report::Open { .. })
+        })
+    }
+
     /// The work on the design it does, none for a task that writes an output or decides rows.
     pub(crate) fn design_work(&self) -> Option<DesignWork> {
         self.entry.batch()?.design_work()
@@ -505,6 +517,9 @@ impl TaskRun {
             let dropped = u32::try_from(self.reports.len()).unwrap_or(u32::MAX);
             self.reports_read = self.reports_read.saturating_add(dropped);
             self.reports.clear();
+        }
+        if !matches!(state, TaskState::Handed { .. }) {
+            self.reports_refused.clear();
         }
         if !matches!(
             state,
@@ -848,7 +863,7 @@ impl TasksInner {
             if matches!(run.state(), TaskState::Stuck(_)) || run.uncarried.is_some() {
                 inner.deciding.insert(*id);
             }
-            if run.report().is_some() {
+            if run.reads_report() {
                 inner.reported.insert(*id);
             }
             if run.handed().is_some() || matches!(run.state(), TaskState::Settled { .. }) {
@@ -888,7 +903,7 @@ impl TasksInner {
         let is_needs_seat = matches!(run.state(), TaskState::NeedsSeat { .. });
         let is_working = matches!(run.state(), TaskState::Working { .. });
         let is_deciding = matches!(run.state(), TaskState::Stuck(_)) || run.uncarried.is_some();
-        let is_reported = run.report().is_some();
+        let is_reported = run.reads_report();
         let is_judging = run.handed().is_some() || matches!(run.state(), TaskState::Settled { .. });
         let has_rows = !run.rows.is_empty();
         let carries = run.state().carries();
@@ -3131,7 +3146,15 @@ impl StateRead<'_> {
                 text,
                 suggested,
             } => {
-                let place = match name_place(at.at(), place.place(), kind, &targets)? {
+                // A worker who writes the design speaks of it as its result leaves it, with the nodes it added. Text that the language does not take sends the result back by itself.
+                let left = match run.handed() {
+                    Some(handed) if run.design_work().is_some_and(DesignWork::writes) => {
+                        trees::brought(&tree, WrittenBy::Moved, &handed.diff)?.ok()
+                    }
+                    _ => None,
+                };
+                let spoken_over = left.as_ref().unwrap_or(&tree);
+                let place = match name_place(&spoken_over.at()?, place.place(), kind, &targets)? {
                     Ok(place) => place,
                     Err(refused) => return Ok(Err(refused)),
                 };
@@ -3140,7 +3163,8 @@ impl StateRead<'_> {
                     fair_base::Sent,
                 >::from(suggested));
                 ReportedAs::Opens(
-                    reported(&tree, place, kind, (text.into(), suggested))?.targeting(targets),
+                    reported(spoken_over, place, kind, (text.into(), suggested))?
+                        .targeting(targets),
                 )
             }
         };
@@ -3510,6 +3534,26 @@ impl Carrying {
             ReportTaken::Closes => {}
         }
         Some(taken)
+    }
+
+    /// The report `of` on `task` was refused for `why`. Where its worker handed a result in already, that result goes back with the refusal.
+    pub(crate) fn report_sends_back(
+        &mut self,
+        task: TaskId,
+        of: FindingNumber,
+        why: &ReportRefused,
+    ) {
+        let state = &mut self.state;
+        state.tasks.update(task, &mut state.clock, |run| {
+            if run.handed.is_some() {
+                run.reports_refused.push(fair_base::said!(
+                    fair_base::CitedText::new()
+                        .text(&format!("Your finding {of} was refused: "))
+                        .then(why)
+                        .text(". Report it again if it still holds, then submit again.")
+                ));
+            }
+        });
     }
 
     /// The running change's plan takes `growth`, each new task a part of its own that waits: the tasks woken. It moves the tasks it joins, adds or makes wait, and the plan's tiles and reads, which the slot holds and saves none of.
@@ -4160,6 +4204,9 @@ impl StateRead<'_> {
                             woke_notes: Vec::new(),
                         })))
                     };
+                if !run.reports_refused.is_empty() {
+                    return sent_back(run.reports_refused.clone());
+                }
                 if !workerless
                     && let Some((path, tool)) = [
                         (RepoPath::from(&fair_base::DesignFile::Ties), "ties"),

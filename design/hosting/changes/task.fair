@@ -445,6 +445,7 @@ record Judging {
   is_critic: bool,
   asks_of_others: EditAsked,
   changes_nothing: bool,
+  report_refused: bool,
   refused_unchecked: bool,
   result: ReadCommit,
   asked: set[text],
@@ -473,7 +474,11 @@ fn judge(at: Judging) → JudgeOut = (
 )
 
 fn judge_own_work(at: Judging) → JudgeOut = (
-  match (at.refused_unchecked, at.is_critic, checks_heard(at.asked, at.heard, at.result))
+  match (
+    at.report_refused ∨ at.refused_unchecked,
+    at.is_critic,
+    checks_heard(at.asked, at.heard, at.result)
+  )
   | (true, _, _) → refusal(at.by_worker, at.asks_of_others)
   | (_, true, _) → JudgeOut.verdict { comes_to = Verdict.holds }
   | (_, _, false) → JudgeOut.owe_checks
@@ -495,6 +500,32 @@ rule r_nothing_that_writes_holds_before_its_checks must then (
   · (
     judge(at) = JudgeOut.verdict { comes_to = Verdict.holds } ∧ ¬ at.is_critic
     ⇒ checks_heard(at.asked, at.heard, at.result) ∧ at.own_failures = 0
+  )
+)
+
+rule r_a_worker_hears_of_a_refused_report_before_its_result_is_taken must then (
+  ∀ at ∈ Judging · at.report_refused ⇒ judge(at) ≠ JudgeOut.verdict { comes_to = Verdict.holds }
+)
+
+record ReportAt { names_a_place: bool, by_who_writes_the_design: bool, handed_in: bool }
+
+enum SpokenOver = what_the_task_began_with | its_result
+
+fn reads_report(at: ReportAt) → bool = (
+  at.handed_in ∨ ¬ at.by_who_writes_the_design ∨ ¬ at.names_a_place
+)
+
+fn spoken_over(at: ReportAt) → SpokenOver = (
+  match at.by_who_writes_the_design ∧ at.handed_in
+  | true → SpokenOver.its_result
+  | false → SpokenOver.what_the_task_began_with
+)
+
+rule r_who_writes_the_design_speaks_of_it_as_the_result_leaves_it must then (
+  ∀ at ∈ ReportAt
+  · (
+    at.by_who_writes_the_design ∧ at.names_a_place ∧ reads_report(at)
+    ⇒ spoken_over(at) = SpokenOver.its_result
   )
 )
 

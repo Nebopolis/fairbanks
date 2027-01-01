@@ -218,3 +218,41 @@ fn a_choice_left_to_a_person_is_outdated_once_the_design_answers_it() {
     carry_on(&mut host, "Four");
     assert_eq!(host.carrying.slot().outdated().len(), 1, "{:?}", host.said);
 }
+
+#[test]
+fn a_choice_on_a_node_that_its_worker_adds_reaches_the_person() {
+    let story = story();
+    let mut host = settled(&story, &["next", "twice"]);
+    run(&mut host, note::StoryLayer::Critique);
+    question(&mut host, Some("how many shelves may stay empty"));
+    run(&mut host, note::StoryLayer::BuildOn);
+    let starts = all_at(&host, DesignWork::BuildOn);
+    let [start] = starts.as_slice() else {
+        panic!("one builds on it: {starts:?}");
+    };
+    let hole = "const most_empty: int = ?\nfn is_bare(empty: int) → bool = empty > most_empty\n";
+    let design = format!("{DESIGN}{hole}");
+    let leaves = |host: &mut Host<'_>, at: &str| {
+        let at = fair_project::FindingAt::Named(at.parse().unwrap());
+        let major = super::settle::major_at(at, "how many shelves may stay empty");
+        let told = host.carrying.mover().reported(start.task, major);
+        host.go(told.unwrap().0);
+    };
+
+    // Neither the design nor the result has this node, so the worker hears it while it holds the task.
+    leaves(&mut host, "least_empty");
+    let verdict = answer(&mut host, start, Some(&design));
+    let Verdict::SentBack { refused } = &verdict else {
+        panic!("{verdict:?}");
+    };
+    assert!(format!("{refused:?}").contains("finding 1"), "{refused:?}");
+
+    leaves(&mut host, "most_empty");
+    build(&mut host, "how many shelves may stay empty", &design);
+    carry_on(&mut host, "As many as you say");
+    question(&mut host, None);
+    assert!(host.working.is_empty(), "{:?}", host.said);
+    let rows = story.text(&story.head(), &crate::Rows::path()).unwrap();
+    let choice = format!("^{}\treported:major", story.node("most_empty"));
+    assert!(rows.contains(&choice), "{rows}");
+}
