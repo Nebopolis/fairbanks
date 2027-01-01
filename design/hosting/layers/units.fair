@@ -60,6 +60,7 @@ enum UnitTree =
 pub opaque record Units { tree: list[UnitTree], units: map[UnitKey, Unit] } where (
   ∀ key ∈ UnitKey · key ∈ sets.keys(units) ⇔ (∃ top ∈ tree · holds_leaf(top, key))
 )
+  via met_by { answer = Units { tree = [], units = {} } }
 
 fn holds_leaf(tree: UnitTree, key: UnitKey) → bool
   | UnitTree.unit { key = @own }, _ → own = key

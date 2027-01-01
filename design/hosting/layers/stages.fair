@@ -186,7 +186,7 @@ record Slot { state: ReadState, times_read: NonNeg }
 component revision_slot
   var slot: Slot
   effect count_read writes slot.times_read
-    rule read_counts_once must then slot.times_read' = slot.times_read + 1
+    rule read_counts_once must then slot.times_read' := slot.times_read + 1
   machine stage_read over slot.state on ReadEvent initial unread terminal held, failed
     unread on asked { @well }
       | well → held do count_read
