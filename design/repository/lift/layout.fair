@@ -642,21 +642,21 @@ machine crate_folder over CrateFolder.state on FolderEvent initial unmet termina
   )
 
 effect write_crate_line writes crate_lines
-  rule r_one_crate_line must then crate_lines' = crate_lines + 1
+  rule r_one_crate_line must then crate_lines' := crate_lines + 1
 
 effect write_imports writes imports_written
-  rule r_imports_written must then imports_written' = true
+  rule r_imports_written must then imports_written' := true
 
 effect write_workspace_line writes workspace_line
-  rule r_a_new_workspace_takes_a_line must then workspace_line'
+  rule r_a_new_workspace_takes_a_line must then workspace_line' := true
 
 effect write_outside_import(krate: Name) writes outside_imports
   rule r_each_outside_crate_is_imported_once must then (
-    outside_imports' = outside_imports ∪ { krate }
+    outside_imports' := outside_imports ∪ { krate }
   )
 
 effect refuse_carried writes refused
-  rule r_refused_where_carried must then refused' = (¬ ties_only)
+  rule r_refused_where_carried must then refused' := (¬ ties_only)
 
 section to_move_to_the_library
 
