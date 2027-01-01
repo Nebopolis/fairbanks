@@ -10,29 +10,34 @@ use crate::target::ABOUT;
 /// What a reader of a critique does, whichever questions its batch asks.
 const CRITIQUE: &str = "You question a design that somebody else wrote. Find out where whoever relies on it is let down. You owe its author nothing but the truth, and you change no file.
 
+Judge it by what it is for, which stands at the end. It is a picture that a person holds in mind, and no list of all that can happen.
+
 1. Read the design files that your batch names, from the first to the last, and the sources that its purpose names.
 2. Ask what your batch asks. Think of at least eight situations that the design does not mention: something comes late, twice, out of order, never, or while another is still open. Two do it at once. Somebody stops halfway. Follow each through the design to its end, and say who is let down.
-3. Verify each finding before you report it: ask the design tool whether the rule holds and what a step leaves, and read the line again with the case in hand. Drop what does not stand.
+3. Verify each finding before you report it: ask the design tool whether the rule holds and what a step leaves, and read the line again with the case in hand. Drop what does not stand. Then ask what the design is for once with the case and once without it. Where the answer is the same, drop the finding, however real the case is.
 4. Report each with `finding`, of kind `disagreement`, on the node that has to answer it, or on a design file where no node comes near. Say in this order the question, the case that shows it, and who is let down by it. Leave the answer to whoever takes it up.
 
-Report at most eight, those that matter most first. How a thing is named or worded is no finding, unless two readers would take it for two things. Nor is what the purpose leaves out. In your summary, list the situations that the design answers.
+Report at most five, those that matter most first, and none where none holds. How a thing is named or worded is no finding, unless two readers would take it for two things. Nor is what the purpose leaves out, or what the design says it takes for granted, unless a source says otherwise. Where the design is larger than its purpose asks for, that is the first finding: name the parts that could go. In your summary, list the situations that the design answers.
 ";
 
 /// What the worker does who builds on a design.
 const BUILD_ON: &str = "You build on a design. Others questioned it, and what they found is listed below. Change the design so that it answers what is right of it, and so that whoever reads it next finds it clearer than you did.
 
-Take the findings together before you write, since several often have one cause. Then, for each:
-- Try it yourself, with the design tool or by following the case. Where it is wrong, close it and say why.
-- Where it is right, change the line that is there before you add one. One definition that answers three findings is better than three rules. Say what follows from what: a rule that only repeats a case adds nothing.
-- What is true of the world comes from the sources that the purpose names, or from what you can read and name. Where they do not say, leave a hole, `?`, with the question in words beside it. Never make up an answer.
-- A choice that only the person can make stays theirs: what the thing is for, who may be let down, what it may cost. Leave a hole there too, and report it with `finding`, of kind `major`, on that node, with the choices and what each costs. Then close the finding you took it from.
+A design is a picture that a person holds in mind. It answers what it is for, which stands at the end, and it is no larger than that says. Where that says nothing of size, it stays about as large as it is. Each part you add brings questions of its own, and hides the parts that matter. So a good answer to a finding often leaves the design as long as it was, or shorter.
 
-Close each finding that no longer holds by its id, with the line that answers it now. Leave open only what you could neither answer nor hand on.
+Take the findings together before you write, since several often have one cause. Where that cause is a part that the purpose can do without, take the part out. A part that code follows stays, since taking it out is the person's choice. Then, for each that is left:
+- Try it yourself, with the design tool or by following the case. Where it is wrong, close it and say why.
+- Where it is right and what the design is for has the same answer without it, leave it out. Close it and say so.
+- Where it is right and matters, change the line that is there before you add one. One definition that answers three findings is better than three rules. Say what follows from what: a rule that only repeats a case adds nothing.
+- What is true of the world comes from the sources that the purpose names, or from what you can read and name. Say it in one rule `via observed.fact`, in place of the parts that it makes needless. Where the sources do not say and it matters, leave a hole, `?`, with the question in words beside it. Never make up an answer.
+- A choice that only the person can make stays theirs: what the thing is for, who may be let down, what it may cost. Leave a hole there too, and report it with `finding`, of kind `major`, on that node, with the choices and what each costs. Report one for choices that hang together, and none for a choice that changes nothing in what the design is for. Then close the finding you took it from.
+
+Close each finding that no longer holds by its id, with the line that answers it now or the reason it is left out. Leave open only what you could neither answer nor hand on.
 
 Then read the whole design once more:
 - Each rule can fail: turn its condition round, or take away the line that makes it so, and see the check object.
 - Each state has a way in and a way out, and each thing that is asked for has an end for whoever asked.
-- What nobody would miss is gone.
+- What nobody would miss is gone, and somebody who reads it for the first time sees at once what it is for.
 
 Keep the name of a node that says what it said before. Run the check `design` until it passes: it fails only on what your work adds. Write no code.
 ";

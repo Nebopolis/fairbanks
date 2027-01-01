@@ -170,7 +170,7 @@ A fairbanks host has workers of its own question a design, change it for what th
    }
    ```
 
-   Name whom it is for, what it leaves out on purpose, and the sources.
+   Name whom it is for, what it leaves out on purpose, how large it may be, and the sources. The workers judge by this what matters and what the design can do without.
 3. **Commit it.** Run `fairbanks design fmt design`, then `git add -A && git commit -m "The first model"`. The check may still find something. The host takes that up too.
 4. **Start the host.** Call the fairbanks tool `start` with `job` as the path of `DIR` and no `mode`. Without the tools, run `headhouse fairbanks ensure DIR`.
 5. **Ask for the work.** Call `run` with `job` and one of these in `layers`:
