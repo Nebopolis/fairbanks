@@ -1599,6 +1599,20 @@ fn finding_reads_repository_targets_and_refuses_ambiguous_commands() {
     ] {
         assert!(read(invalid).is_err(), "{invalid}");
     }
+    for (invalid, why) in [
+        (
+            r#"{"closes":"^54cz7fgr","text":"fixed"}"#,
+            "no row's id `^54cz7fgr`",
+        ),
+        (
+            r#"{"closes":". reported:major","node":"helper","text":"fixed"}"#,
+            "a close takes only closes and text",
+        ),
+    ] {
+        let refused = fair_protocol::Error::misnamed(&read(invalid).unwrap_err());
+        let said = fair_base::Plainly(&refused).to_string();
+        assert!(said.contains(why), "{said}");
+    }
 }
 
 #[test]

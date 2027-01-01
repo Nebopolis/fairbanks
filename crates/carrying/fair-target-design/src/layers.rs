@@ -32,7 +32,7 @@ Take the findings together before you write, since several often have one cause.
 - What is true of the world comes from the sources that the purpose names, or from what you can read and name. Say it in one rule `via observed.fact`, in place of the parts that it makes needless. Where the sources do not say and it matters, leave a hole, `?`, with the question in words beside it. Never make up an answer.
 - A choice that only the person can make stays theirs: what the thing is for, who may be let down, what it may cost. Leave a hole there too, and report it with `finding`, of kind `major`, on that node, with the choices and what each costs. Report one for choices that hang together, and none for a choice that changes nothing in what the design is for. Then close the finding you took it from.
 
-Close each finding that no longer holds by its id, with the line that answers it now or the reason it is left out. Leave open only what you could neither answer nor hand on.
+Close each finding that no longer holds by its whole key, with the line that answers it now or the reason it is left out. Leave open only what you could neither answer nor hand on.
 
 Then read the whole design once more:
 - Each rule can fail: turn its condition round, or take away the line that makes it so, and see the check object.

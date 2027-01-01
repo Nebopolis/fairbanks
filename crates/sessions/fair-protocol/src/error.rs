@@ -43,13 +43,13 @@ impl Error {
     /// An argument or value that did not read as its form, in its parse's words.
     #[must_use]
     pub fn misnamed(fault: &fair_form::Fault) -> Error {
-        Error::Invalid(Unread::Misnamed(form_failure(fault)))
+        Error::Invalid(Unread::Misnamed(form_failure(fault, fault)))
     }
 
     /// A wire line on the host socket that did not decode as its form.
     #[must_use]
     pub(crate) fn wire(fault: &fair_form::Fault) -> Error {
-        Error::Invalid(Unread::Wire(form_failure(fault)))
+        Error::Invalid(Unread::Wire(form_failure(fault, &fault.summary())))
     }
 }
 
@@ -432,7 +432,11 @@ impl Fails for FailureNote {
     }
 }
 
-fn form_failure(fault: &fair_form::Fault) -> SaidFailure<FindingCites> {
+/// The failure of `fault`, which `says` puts in words.
+fn form_failure(
+    fault: &fair_form::Fault,
+    says: &dyn std::fmt::Display,
+) -> SaidFailure<FindingCites> {
     let kind = if fault.is_io() {
         Failure::IO
     } else {
@@ -440,7 +444,7 @@ fn form_failure(fault: &fair_form::Fault) -> SaidFailure<FindingCites> {
     };
     SaidFailure::of(&FailureNote {
         kind,
-        words: fault.summary().to_string(),
+        words: says.to_string(),
     })
 }
 
