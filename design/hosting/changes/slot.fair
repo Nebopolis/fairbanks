@@ -31,15 +31,16 @@ fn reading_sent_back(at: PhaseKind, span: ReadingSpan) → Tell? = (
 pub enum JobCommitKind = change | drop | rows | settle_checks | ids | revert | `undo`
   subset of_slot = change | drop
 
-enum Flight =
-  | free
-  | refused_at
-  | under_way { begun: JobCommitKind }
-  | unrestored { begun: JobCommitKind }
+enum Flight = free | refused_at | under_way { begun: Begun } | unrestored { begun: Begun }
 
-fn begun(f: Flight) → JobCommitKind?
+fn begun_land(f: Flight) → Begun?
   | Flight.under_way { @begun } → begun
   | Flight.unrestored { @begun } → begun
+  | _ → none
+
+fn begun(f: Flight) → JobCommitKind?
+  | Flight.under_way { @begun } → begun.leaving.kind
+  | Flight.unrestored { @begun } → begun.leaving.kind
   | _ → none
 
 fn lands_change(f: Flight) = begun(f) ∈ JobCommitKind.of_slot
@@ -70,7 +71,7 @@ enum SlotEvent =
   | reader_closed { relaunched: bool, by_person: bool } via observed
   | planned { ask: Ask } via observed
   | tasks_moved { at: Open } via observed
-  | built { kind: JobCommitKind, unchanged: bool } via observed
+  | built { land: Begun, unchanged: bool } via observed
   | land_ran { end: LandEnd, in_flight: bool } via observed
   | head_seen via observed
   | cancelled via observed
@@ -111,9 +112,9 @@ effect move_flight(next: Flight) writes flight
 
 effect keep_begun writes flight
   rule r_begun_kept must then (
-    match begun(flight)
+    match begun_land(flight)
     | none → flight' := flight
-    | @kind → flight' := Flight.unrestored { begun = kind }
+    | @land → flight' := Flight.unrestored { begun = land }
   )
 
 effect begin(ask: Ask) writes was_dropped, carries_edit, lands_part, tasks_done, ask_owed
@@ -200,13 +201,16 @@ machine slot_moves over slot.phase on SlotEvent initial free otherwise stay
   running on tasks_moved { @at }
     | lands_change(flight) ∨ tasks_done → stay
     | else → stay do note_tasks(tasks_are_done(at))
-  free, reading, running, dropped, conflicted on built { @kind, @unchanged }
-    | begun(flight) ≠ none ∨ (flight = Flight.refused_at ∧ kind ∉ JobCommitKind.of_slot) → stay
-    | ¬ builds(kind, phase, tasks_done, paused) → stay
-    | ¬ unchanged → stay do move_flight(Flight.under_way { begun = kind })
+  free, reading, running, dropped, conflicted on built { @land, @unchanged }
     | (
-      kind ∈ JobCommitKind.of_slot
-      ∨ (kind = JobCommitKind.revert ∧ phase ∈ PhaseKind.holding ∧ carries_edit)
+      begun(flight) ≠ none
+      ∨ (flight = Flight.refused_at ∧ land.leaving.kind ∉ JobCommitKind.of_slot)
+    ) → stay
+    | ¬ builds(land.leaving.kind, phase, tasks_done, paused) → stay
+    | ¬ unchanged → stay do move_flight(Flight.under_way { begun = land })
+    | (
+      land.leaving.kind ∈ JobCommitKind.of_slot
+      ∨ (land.leaving.kind = JobCommitKind.revert ∧ phase ∈ PhaseKind.holding ∧ carries_edit)
     ) → free
     | else → stay
   free, reading, running, dropped, conflicted on land_ran { @end, @in_flight }
@@ -314,20 +318,26 @@ machine slot_moves over slot.phase on SlotEvent initial free otherwise stay
     | _ → ¬ span'.opened ∧ span'.relaunches = span.relaunches + 1
   )
   rule r_what_is_built_lands must when (
-    built { @kind, unchanged = false }
-    ∧ (flight = Flight.free ∨ (flight = Flight.refused_at ∧ kind ∈ JobCommitKind.of_slot))
-    ∧ builds(kind, phase, tasks_done, paused)
-  ) then flight' = Flight.under_way { begun = kind }
+    built { @land, unchanged = false }
+    ∧ (
+      flight = Flight.free
+      ∨ (flight = Flight.refused_at ∧ land.leaving.kind ∈ JobCommitKind.of_slot)
+    )
+    ∧ builds(land.leaving.kind, phase, tasks_done, paused)
+  ) then flight' = Flight.under_way { begun = land }
   rule r_a_build_that_changes_nothing_ends_the_change must when (
-    built { @kind, unchanged = true }
-    ∧ (flight = Flight.free ∨ (flight = Flight.refused_at ∧ kind ∈ JobCommitKind.of_slot))
-    ∧ builds(kind, phase, tasks_done, paused)
+    built { @land, unchanged = true }
+    ∧ (
+      flight = Flight.free
+      ∨ (flight = Flight.refused_at ∧ land.leaving.kind ∈ JobCommitKind.of_slot)
+    )
+    ∧ builds(land.leaving.kind, phase, tasks_done, paused)
   ) then (
     flight' = flight
     ∧ (
       match (
-        kind ∈ JobCommitKind.of_slot
-        ∨ (kind = JobCommitKind.revert ∧ phase ∈ PhaseKind.holding ∧ carries_edit)
+        land.leaving.kind ∈ JobCommitKind.of_slot
+        ∨ (land.leaving.kind = JobCommitKind.revert ∧ phase ∈ PhaseKind.holding ∧ carries_edit)
       )
       | true → phase' = PhaseKind.free
       | false → phase' = phase

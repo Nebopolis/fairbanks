@@ -35,9 +35,13 @@ pub enum StuckOn = broke | judged | repeats | failed | ended | unlaunched | unsu
   op person_decides(self) → bool = self = StuckOn.unsubmitted
 
 record TaskRun {
+  task: TaskId,
   state: TaskState,
+  current: ReadCommit,
   seat: SeatId?,
   kept: bool,
+  model: ModelName,
+  design: DesignAccess?,
   left: bool,
   on_why: StuckOn?,
   send_backs: NonNeg,

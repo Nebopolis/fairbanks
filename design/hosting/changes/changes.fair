@@ -258,9 +258,22 @@ interface Moves
   op relaunch(TaskHolder) → Relaunch
   op worker_check_plan(TaskId) → WorkerCheckPlan ∪ CarryError
 
+fn start_of(run: TaskRun, seat: SeatId) → TaskStart = TaskStart {
+  task = run.task,
+  seat,
+  input = run.current,
+  kept = run.kept,
+  model = run.model,
+  design = run.design
+}
+
 fn opens_again(next: Next, run: TaskRun) → bool = (
-  ∃ act ∈ next.actions
-  · act is seat { does = SeatMove.open { start = Start.task { @start } } } ∧ start.seat = run.seat
+  match run.seat
+  | none → false
+  | @seat → (
+    Action.seat { does = SeatMove.open { start = Start.task { start = start_of(run, seat) } } }
+    ∈ next.actions
+  )
 )
 
 component carrying
@@ -286,6 +299,21 @@ component carrying
       )
     )
   )
+  rule r_a_restore_may_return_the_saved_state may when Moves.restored then (
+    slot.phase'
+    := (match slot.phase ∈ PhaseKind.holding | true → slot.phase | false → PhaseKind.free)
+    ∧ slot.flight' := slot.flight
+    ∧ (
+      answer
+      := Carrying {
+        parts = each k ∈ sets.keys(input.saved.parts) · (k, 0),
+        now = 0,
+        paused = false,
+        ended = false,
+        spent = {}
+      }
+    )
+  )
   rule r_a_start_goes_on_from_where_the_job_stood must when Moves.started then send(
     SlotEvent.restarted
   )
@@ -293,26 +321,61 @@ component carrying
     SlotEvent.held_work { held = input.paused }
   )
   rule r_a_start_reads_back_the_land_it_finds must when (
-    Moves.started ∧ begun(slot.flight) ≠ none
+    Moves.started ∧ begun_land(slot.flight) ≠ none
   ) then (
-    ∃ act ∈ answer.actions
-    · (
-      act is land { ask = LandAsk { run = Journal.find { begun = @of_land } } }
-      ∧ of_land.leaving.kind = begun(slot.flight)
-    )
+    match begun_land(slot.flight)
+    | none → true
+    | @land → Action.land { ask = LandAsk { run = Journal.find { begun = land } } } ∈ answer.actions
   )
   rule r_a_start_opens_the_seat_of_a_task_that_works must when (
     Moves.started ∧ ¬ input.paused ∧ task_run.state = TaskState.working
   ) then opens_again(answer, task_run)
+  rule r_a_start_may_read_back_and_reopen may when Moves.started then (
+    answer
+    := Next {
+      actions = (
+        (
+          match begun_land(slot.flight)
+          | none → []
+          | @land → [Action.land { ask = LandAsk { run = Journal.find { begun = land } } }]
+        )
+        ++ (
+          match (¬ input.paused ∧ task_run.state = TaskState.working, task_run.seat)
+          | (true, @seat) when seat ≠ none → [
+            Action.seat {
+              does = SeatMove.open { start = Start.task { start = start_of(task_run, seat) } }
+            }
+          ]
+          | _ → []
+        )
+      ),
+      said = [],
+      settled = false
+    }
+  )
   rule r_a_look_at_head_ends_a_refusal must when Moves.seen then send(SlotEvent.head_seen)
   rule r_a_look_at_head_reads_back_a_land_that_did_not_come_back must when (
     Moves.seen ∧ slot.flight is Flight.unrestored
   ) then (
-    ∃ act ∈ answer.actions
-    · (
-      act is land { ask = LandAsk { run = Journal.find { begun = @of_land } } }
-      ∧ of_land.leaving.kind = begun(slot.flight)
+    match slot.flight
+    | Flight.unrestored { @begun } → (
+      Action.land { ask = LandAsk { run = Journal.find { begun } } } ∈ answer.actions
     )
+    | _ → true
+  )
+  rule r_a_look_at_head_may_read_back_an_unrestored_land may when Moves.seen then (
+    answer
+    := Next {
+      actions = (
+        match slot.flight
+        | Flight.unrestored { @begun } → [
+          Action.land { ask = LandAsk { run = Journal.find { begun } } }
+        ]
+        | _ → []
+      ),
+      said = [],
+      settled = false
+    }
   )
   rule r_a_readout_that_is_not_taken_is_not_spent must when Moves.took ∧ ¬ took(job, input) then (
     job.spent' = job.spent
@@ -320,6 +383,11 @@ component carrying
   rule r_a_read_that_moved_nothing_is_not_asked_again must when (
     Moves.took ∧ took(job, input) ∧ spends(input.at, job.now, job.now')
   ) then Action.read { asks = SlotRead { key = input.key } } ∉ answer.actions
+  rule r_a_readout_may_move_nothing may when Moves.took then (
+    job.spent' := job.spent
+    ∧ job.now' := job.now
+    ∧ answer := Next { actions = [], said = [], settled = false }
+  )
   rule r_the_slot_hears_how_each_land_ended must when Moves.landed then (
     send(SlotEvent.land_ran { end = input.ended, in_flight = true })
     ∨ send(SlotEvent.land_ran { end = input.ended, in_flight = false })
@@ -327,18 +395,21 @@ component carrying
   rule r_a_land_that_ran_moves_only_the_in_flight_land must when Moves.landed then (
     slot.flight' = slot.flight
     ∨ (
-      match begun(slot.flight)
+      match begun_land(slot.flight)
       | none → false
-      | @kind → (
+      | @land → (
         match input.ended
         | { LandEnd.landed, LandEnd.stale, LandEnd.unmoved } → slot.flight' = Flight.free
-        | { LandEnd.unrestored, LandEnd.failed } → slot.flight' = Flight.unrestored { begun = kind }
+        | { LandEnd.unrestored, LandEnd.failed } → slot.flight' = Flight.unrestored { begun = land }
         | LandEnd.refused → (
           slot.flight'
           = (match lands_change(slot.flight) | true → Flight.free | false → Flight.refused_at)
         )
       )
     )
+  )
+  rule r_a_land_may_be_for_another_flight may when Moves.landed then (
+    slot.flight' := slot.flight ∧ answer := Next { actions = [], said = [], settled = false }
   )
   rule r_a_land_that_moved_the_branch_is_ended_in_the_journal must when (
     Moves.landed
@@ -375,6 +446,11 @@ component carrying
       | _ → false
     )
   )
+  rule r_a_checked_result_may_be_dropped may when Moves.checked then (
+    work.heard' := work.heard
+    ∧ work.settle' := work.settle
+    ∧ answer := Next { actions = [], said = [], settled = false }
+  )
   rule r_a_recheck_moves_only_a_reading_that_waits must when Moves.recheck_reading then recheck_reading(job, reading_waits(slot))
   rule r_a_reading_that_waits_is_checked_again must when (
     Moves.recheck_reading ∧ reading_waits(slot)
@@ -385,6 +461,24 @@ component carrying
       }
     }
     ∈ answer.actions
+  )
+  rule r_a_recheck_reading_may_ask_its_read may when Moves.recheck_reading then (
+    answer
+    := Next {
+      actions = (
+        match reading_waits(slot)
+        | true → [
+          Action.read {
+            asks = SlotRead {
+              key = ReadKey { kind = ReadKind.reading, build = none, task = none, commit = none }
+            }
+          }
+        ]
+        | false → []
+      ),
+      said = [],
+      settled = false
+    }
   )
   rule r_the_span_hears_that_its_reader_ended must when Moves.session_ended then (
     match (input.holder, input.how)
@@ -413,6 +507,22 @@ component carrying
   rule r_work_let_go_opens_the_seat_of_a_task_that_works must when (
     Moves.pause ∧ ¬ input ∧ slot.paused ∧ task_run.state = TaskState.working
   ) then opens_again(answer, task_run)
+  rule r_a_pause_may_reopen_a_working_seat may when Moves.pause then (
+    answer
+    := Next {
+      actions = (
+        match (¬ input ∧ slot.paused ∧ task_run.state = TaskState.working, task_run.seat)
+        | (true, @seat) when seat ≠ none → [
+          Action.seat {
+            does = SeatMove.open { start = Start.task { start = start_of(task_run, seat) } }
+          }
+        ]
+        | _ → []
+      ),
+      said = [],
+      settled = false
+    }
+  )
   rule r_a_reader_is_relaunched_as_its_span_allows must when (
     Moves.relaunch ∧ input = TaskHolder.reader
   ) then (
@@ -440,12 +550,12 @@ component carrying
   rule r_a_worker_with_no_change_has_its_checks_run_as_declared must when (
     Moves.worker_check_plan ∧ slot.phase ∉ PhaseKind.holding
   ) then match answer | @plan ∈ WorkerCheckPlan → plan.context = WorkerCheckContext {} | _ → true
+  rule r_worker_check_plan_may_fail_in_git may when Moves.worker_check_plan then (
+    answer := CarryError { inner = Carried.project { why = Failure.git } }
+  )
   rule r_a_question_of_the_state_moves_nothing must when (
     Moves.status ∨ Moves.relaunch ∨ Moves.worker_check_plan
-  ) then job' = job ∧ slot' = slot ∧ task_run' = task_run ∧ work' = work
-  rule r_status_and_relaunch_keep_the_state must when Moves.status ∨ Moves.relaunch then (
-    job' := job ∧ slot' := slot ∧ task_run' := task_run ∧ work' := work
-  )
+  ) then job' := job ∧ slot' := slot ∧ task_run' := task_run ∧ work' := work
   rule r_a_reading_is_taken_only_of_a_span must when (
     Moves.reading ∧ slot.phase ≠ PhaseKind.reading
   ) then answer := refused { found = StateFoundKind.edit_clean }
