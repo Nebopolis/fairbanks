@@ -383,6 +383,7 @@ A host works on every deliverable your design declares. Name some when you start
 
 For example, `--deliverables design,page` works on the design and the documents and leaves the code alone.
 
+- A `via` line on the top folder of the design has no word of its own. Name its kind.
 - A word that names nothing is refused at the start.
 - The job keeps its choice until it finishes. A later start that names none takes it. A start that names another set is refused.
 - What the host leaves out keeps its outputs and its record. The next host that has it still owes the work.

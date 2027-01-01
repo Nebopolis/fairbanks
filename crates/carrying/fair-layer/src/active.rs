@@ -100,11 +100,12 @@ impl Active {
     }
 }
 
-/// The word that names `deliverable` alone: the folder whose `via` line declares it, else the path of its named value.
+/// The word that names `deliverable` alone: the folder whose `via` line declares it, else the path of its named value. The top folder has no word, so its `via` line is named by its kind.
 fn own_name(design: &Design, deliverable: &Deliverable) -> Option<String> {
     let node = design.node(deliverable.key)?;
     if node.kind == PartKind::Via {
-        return Some(deliverable.folder.word().to_string());
+        let folder = deliverable.folder.word().to_string();
+        return (!folder.is_empty()).then_some(folder);
     }
     node.label.path().map(ToString::to_string)
 }
